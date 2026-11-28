@@ -66,14 +66,16 @@ def test_trust_confirm_card_renders_with_border():
 
     对齐 codex selection_popup_common.rs: 弹窗是整块 ``user_message_style`` 背景
     (``Block::default().style(...)``, 无 border), 因此**不含** ``╭``/``╯`` 边框字符,
-    而是每行片段携带背景色 ``bg:#333B47`` (USER_MESSAGE_BG)。
+    而是每行片段携带背景色 ``bg:#F3F0EA`` (USER_MESSAGE_BG, 官网 --paper-2 暖纸底)。
     """
+    from tuan_cli.tui.common import USER_MESSAGE_BG as _BG
+
     tui = _tui()
     tui.prompt_trust("E:/some/workspace", on_confirm=lambda _ok: None)
     segs = tui._render_trust_confirm()
     text = "".join(seg for cls, seg in segs)
     assert "╭" not in text and "╯" not in text   # 无边框 (对齐 codex 悬浮背景块)
-    assert any("bg:#333B47" in cls for cls, _ in segs)   # 背景填充
+    assert any(f"bg:{_BG}" in cls for cls, _ in segs)   # 背景填充 (single-source)
     assert "E:/some/workspace" in text
 
 

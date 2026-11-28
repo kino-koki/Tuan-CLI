@@ -363,11 +363,11 @@ _STYLE_DICT = {
 STYLE = Style.from_dict(_STYLE_DICT) if _HAS_PT else None
 
 # 对话区符号约定 (Codex CLI 风格)
-# Codex 用户消息无 emoji 前缀, 采用左对齐浅灰半透明底 (history_prompt_style);
-# 这里保留一个前缀标记用于区分用户行, 但用 Codex 同款 "›" 而非 emoji。
-USER_MESSAGE_BULLET = "› "      # Codex 输入区同款前缀符号
-USER_MESSAGE_BG = "#333B47"     # history_prompt_style 深底 (255,255,255)@0.16 近似
-STATUS_BULLET = "• "             # Codex 助手消息前缀 (U+2022, dim) —— 非 ● (U+25CF)
+# 用户消息无 emoji 前缀, 采用左对齐浅底 (官网 --paper-2 暖纸底, 见 common._STYLE_DICT);
+# 这里保留一个前缀标记用于区分用户行, 但用同款 "›" 而非 emoji。
+USER_MESSAGE_BULLET = "› "      # 输入区同款前缀符号
+USER_MESSAGE_BG = "#F3F0EA"     # 官网 --paper-2 暖纸底 (single-source: tui.common._STYLE_DICT)
+STATUS_BULLET = "• "             # 助手消息前缀 (U+2022, faint) —— 非 ● (U+25CF)
 
 SUCCESS_MARK = "✓"
 FAILURE_MARK = "✗"

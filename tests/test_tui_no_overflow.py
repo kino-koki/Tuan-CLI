@@ -391,6 +391,61 @@ def test_stream_line_fits_one_row():
         assert w <= max(8, tui._log_width()), f"流式行宽 {w}"
 
 
+def test_stream_progressive_markdown_multi_row():
+    """流式期间渲染**渐进式 markdown 多行** (Claude Code 同款), 而非单行裁剪。
+
+    旧实现 `_fit(STATUS_BULLET + buf)` 只裁成**一行**: 超过终端宽度的流式内容
+    被截断丢弃, 且代码块/换行/粗体等 markdown 结构在流式期间完全不可见。
+    修复后 `_scrolled_lines` 走 `_render_markdown_message` 的多行换行逻辑, 再对
+    每行 `_fit` 保宽度。断言:
+      (a) 产出多行 (不把整段挤成一行);
+      (b) 每行显示宽度 ≤ 对话区宽;
+      (c) 代码围栏的语言标签 (```python) 在流式期间就可见。
+    """
+    tui = _make(80)
+    tui._events = []                      # 去掉欢迎盒, 只留流式内容
+    tui._streaming = True
+    tui._stream_buf = (
+        "以下是步骤:\n"
+        "1. 安装依赖\n"
+        "2. 配置环境变量\n\n"
+        "```python\n"
+        "def hello():\n"
+        "    return '中文代码'\n"
+        "```\n"
+        "完成 ✅"
+    )
+    rows = tui._scrolled_lines()
+    assert len(rows) > 3, f"应产出多行, 实际 {len(rows)} 行"
+    limit = max(8, tui._log_width())
+    for line in rows:
+        w = sum(_disp_width(s) for _, s in line)
+        assert w <= limit, f"流式行宽 {w} > {limit} —— {line!r}"
+    joined = "\n".join("".join(s for _, s in ln) for ln in rows)
+    # _render_markdown_message 把 ```python 围栏渲染成 "› python" 指示行
+    assert "› python" in joined, "代码围栏语言标签在流式期间应可见"
+
+
+def test_stream_progressive_markdown_wraps_long_cjk():
+    """超长 CJK 流式内容在流式期间被换行铺开, 每行仍 ≤ 对话区宽。
+
+    回归: 若流式仍走单行 `_fit`, 超长 CJK 会被**整段截断** (只剩一屏宽),
+    用户看到的流式正文残缺; 换行后全部可见且不超宽。
+    """
+    tui = _make(60)
+    tui._events = []
+    tui._streaming = True
+    tui._stream_buf = LONG_CJK
+    rows = tui._scrolled_lines()
+    assert len(rows) > 1, "超长 CJK 流式内容应被换行成多行"
+    limit = max(8, tui._log_width())
+    for line in rows:
+        w = sum(_disp_width(s) for _, s in line)
+        assert w <= limit, f"流式行宽 {w} > {limit}"
+    joined = "".join("".join(s for _, s in ln) for ln in rows)
+    assert len(joined) > 10, "流式正文不应被截断成一行残片"
+
+
 def test_tool_run_line_fits_one_row():
     """在途工具行 (长工具名 + 耗时) 同样裁到一屏宽。"""
     tui = _make(80)

@@ -924,10 +924,27 @@ class RenderMixin:
                 screen.append([("class:primary", self._fit(
                     f"▸ see {n} tool calls (Ctrl+O)"))])
 
-        # 流式
+        # 流式 —— 渐进式 markdown 渲染 (Claude Code 同款)
+        # 旧实现: screen.append([("class:text", self._fit(STATUS_BULLET + buf))])
+        #   问题: _fit 只裁到单行, 超过终端宽度的流式内容被**截断丢弃**, 且换行/
+        #   代码块/加粗等 markdown 结构在流式期间完全不可见 —— 必须等 end_stream
+        #   才看到正文结构。Claude Code 在流式期间就**逐行渐进渲染 markdown**。
+        # 现在: 复用 _render_markdown_message 的多行换行逻辑 (围栏、bullet), 再
+        #   对每行调 _fit 确保宽度不溢出。markdown 结构在流式期间可见, 但样式
+        #   简化为 class:text (与旧实现一致); end_stream 时 append_log 会用完整
+        #   _render_markdown_message 重绘 —— 样式此时才上色, 与历史消息一致。
+        # 性能: _render_markdown_message 每帧重跑, 但节流器 (_throttled_invalidate)
+        #   已限刷新至 ~20fps, 60 行 markdown 的解析成本 ~1ms, 在预算内。
         if self._streaming and self._stream_buf:
-            screen.append([("class:text", self._fit(
-                STATUS_BULLET + self._stream_buf.lstrip(chr(10))))])
+            buf = STATUS_BULLET + self._stream_buf.lstrip("\n")
+            md_lines = self._render_markdown_message(buf)
+            log_w = self._log_width()
+            for line in md_lines:
+                combined = "".join(seg for _, seg in line)
+                # markdown 逻辑行可能是一段长段落: 按显示宽度折行铺满对话区,
+                # 而不是 `_fit` 单行裁剪 (会把超长段落截断成残片丢弃)。
+                for seg_line in self._wrap_dw(combined, max(1, log_w)):
+                    screen.append([("class:text", seg_line)])
         elif self._busy and not self._running and not self._streaming and not self._moon_suppressed:
             # codex 忙碌状态行 "Working (Ns · esc to interrupt)" (替代旧月亮行)
             screen.append(self._working_status_line())
