@@ -35,7 +35,7 @@ class _Usage:
     """token 用量。用 getattr 读取, 因为上层 _extract_usage 按属性名逐个取。"""
 
     def __init__(self, data: Any) -> None:
-        self._d: Dict[str, Any] = data if isinstance(data, dict) else {}
+        self._d: dict[str, Any] = data if isinstance(data, dict) else {}
 
     def __getattr__(self, key: str) -> Any:
         if key.startswith("_"):
@@ -83,7 +83,7 @@ class _Message:
         self.refusal = d.get("refusal")
         # DeepSeek / OpenCode Zen 的推理内容字段, 非标准但广泛存在
         self.reasoning_content = d.get("reasoning_content")
-        self.tool_calls: List[_ToolCall] = [_ToolCall(x) for x in (d.get("tool_calls") or [])]
+        self.tool_calls: list[_ToolCall] = [_ToolCall(x) for x in (d.get("tool_calls") or [])]
 
 
 class _Choice:
@@ -109,7 +109,7 @@ class _Completion:
         self.object = d.get("object")
         self.model = d.get("model")
         self.system_fingerprint = d.get("system_fingerprint")
-        self.choices: List[_Choice] = [_Choice(c) for c in (d.get("choices") or [])]
+        self.choices: list[_Choice] = [_Choice(c) for c in (d.get("choices") or [])]
         self.usage = _Usage(d.get("usage"))
 
 
@@ -128,7 +128,7 @@ class OpenAIError(Exception):
 # 客户端
 # --------------------------------------------------------------------------- #
 class _Completions:
-    def __init__(self, client: "OpenAI") -> None:
+    def __init__(self, client: OpenAI) -> None:
         self._client = client
 
     def create(self, **kwargs: Any) -> Any:
@@ -141,7 +141,7 @@ class _Completions:
             raise _status_error(resp)
         return _Completion(resp.json())
 
-    def _stream(self, kwargs: Dict[str, Any]) -> Iterator[_Completion]:
+    def _stream(self, kwargs: dict[str, Any]) -> Iterator[_Completion]:
         body = dict(kwargs)
         body["stream"] = True
         with self._client._http.stream(
@@ -155,7 +155,7 @@ class _Completions:
 
 
 class _Chat:
-    def __init__(self, client: "OpenAI") -> None:
+    def __init__(self, client: OpenAI) -> None:
         self.completions = _Completions(client)
 
 
@@ -166,7 +166,6 @@ def _status_error(resp: _http.Response) -> OpenAIError:
         text = resp.text[:400]
     except Exception as exc:  # noqa: BLE001 - 错误信息缺失不应掩盖原始状态码
         log.warning("_status_error(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     detail = ""
     try:
         body = resp.json()
@@ -181,7 +180,6 @@ def _status_error(resp: _http.Response) -> OpenAIError:
             detail = body["detail"]
     except Exception as exc:  # noqa: BLE001
         log.warning("_status_error(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     msg = detail or (text.strip()[:200] if text else "")
     return OpenAIError(
         f"OpenAI 兼容接口错误 (HTTP {resp.status_code}): {msg}".strip(": "),
@@ -192,7 +190,7 @@ def _status_error(resp: _http.Response) -> OpenAIError:
 
 def _iter_sse_completions(lines: Iterator[str]) -> Iterator[_Completion]:
     """按 SSE 帧解析: 累积 data: 行, 空行结束一帧; ``data: [DONE]`` 结束流。"""
-    data_lines: List[str] = []
+    data_lines: list[str] = []
     for raw in lines:
         line = raw.rstrip("\r")
         if not line:
@@ -253,8 +251,8 @@ class OpenAI:
     def _endpoint(self, path: str) -> str:
         return f"{self._base_url}{path}"
 
-    def _headers(self) -> Dict[str, str]:
-        h: Dict[str, str] = {
+    def _headers(self) -> dict[str, str]:
+        h: dict[str, str] = {
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
         }
@@ -269,7 +267,7 @@ class OpenAI:
                 h["Authorization"] = f"Bearer {self._api_key}"
         return h
 
-    def _request(self, path: str, body: Dict[str, Any]) -> _http.Response:
+    def _request(self, path: str, body: dict[str, Any]) -> _http.Response:
         return self._http.post(
             self._endpoint(path), json=body, headers=self._headers(),
             timeout=self._timeout,
@@ -280,9 +278,8 @@ class OpenAI:
             self._http.close()
         except Exception as exc:  # noqa: BLE001
             log.warning("OpenAI.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    def __enter__(self) -> "OpenAI":
+    def __enter__(self) -> OpenAI:
         return self
 
     def __exit__(self, *exc: Any) -> Literal[False]:

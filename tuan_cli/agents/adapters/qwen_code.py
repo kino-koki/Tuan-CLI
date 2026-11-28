@@ -17,8 +17,8 @@ class QwenCodeAdapter(AgentAdapter):
     description = "阿里通义千问代码 CLI; 中文代码助手"
     command = ("qwen", "qwen-code")
     verify = "qwen"
-    # 打分权重: lingma (中文代码) 与 gantong (中文创意) 兼顾
-    weights = {"chat": 4, "collaboration": 3, "lingma": 4, "gantong": 4, "boundless": 3}
+    # 打分权重: auto (中文代码/创意) 兼顾
+    weights = {"chat": 4, "sync": 3, "auto": 4, "yolo": 3}
 
     async def build_command(self, task: TaskRequest) -> list:
         cmd = os.environ.get("TUAN_QWEN_CMD") or "qwen"

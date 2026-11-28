@@ -112,7 +112,7 @@ Tuan-App/android/                      ← 新增 Android 工程
 
 **路由器打分**（`router.py`）：
 - 显式指定 `agent`：直接用，未安装报错 `AGENT_NOT_FOUND`。
-- `agent="auto"`：按 `mode` 打分（`chat`→claude-code/hermes，`lingma`→codex/kimi-code，`gantong`→hermes/deepseek-harness，`collaboration`→claude-code，`boundless`→任意）。
+- `agent="auto"`：按 `mode` 打分（`chat`→claude-code/hermes，`lingma`→codex/kimi-code，`gantong`→hermes/deepseek-harness，`collaboration`→claude-code，`yolo`→任意）。
 - 健康度：`healthy=False` 的代理跳过。
 - 打分相同：按 `claude-code > deepseek-harness > codex > kimi-code > hermes` 优先级。
 

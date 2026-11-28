@@ -67,8 +67,8 @@ def _safe_url(value: Any) -> bool:
     return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
 
 
-def _reject_unknown(src: Dict[str, Any], allowed: tuple,
-                    label: str, problems: List[str]) -> None:
+def _reject_unknown(src: dict[str, Any], allowed: tuple,
+                    label: str, problems: list[str]) -> None:
     """严格白名单：对齐 Rust 编译期类型的「未知字段即错误」。"""
     if not isinstance(src, dict):
         problems.append(f"{label} 不是 dict")
@@ -103,10 +103,10 @@ class AppScreenshot:
 @dataclass
 class AppMetadata:
     review: Optional[AppReview] = None
-    categories: List[str] = field(default_factory=list)
-    sub_categories: List[str] = field(default_factory=list)
+    categories: list[str] = field(default_factory=list)
+    sub_categories: list[str] = field(default_factory=list)
     seo_description: Optional[str] = None
-    screenshots: Optional[List[AppScreenshot]] = None
+    screenshots: Optional[list[AppScreenshot]] = None
     developer: Optional[str] = None
     version: Optional[str] = None
     version_id: Optional[str] = None
@@ -129,15 +129,15 @@ class AppInfo:
     distribution_channel: Optional[str] = None
     branding: Optional[AppBranding] = None
     app_metadata: Optional[AppMetadata] = None
-    labels: List[str] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)
     install_url: Optional[str] = None
     is_accessible: Optional[bool] = None
     is_enabled: Optional[bool] = None
-    plugin_display_names: List[str] = field(default_factory=list)
+    plugin_display_names: list[str] = field(default_factory=list)
 
 
-def app_branding_from_api(src: Dict[str, Any],
-                          problems: Optional[List[str]] = None) -> AppBranding:
+def app_branding_from_api(src: dict[str, Any],
+                          problems: Optional[list[str]] = None) -> AppBranding:
     """对齐上游 6 字段显式解构。"""
     problems = problems if problems is not None else []
     _reject_unknown(src, BRANDING_FIELDS, "branding", problems)
@@ -147,15 +147,15 @@ def app_branding_from_api(src: Dict[str, Any],
     return AppBranding(**{k: src.get(k) for k in BRANDING_FIELDS})
 
 
-def app_review_from_api(src: Dict[str, Any],
-                        problems: Optional[List[str]] = None) -> AppReview:
+def app_review_from_api(src: dict[str, Any],
+                        problems: Optional[list[str]] = None) -> AppReview:
     problems = problems if problems is not None else []
     _reject_unknown(src, REVIEW_FIELDS, "review", problems)
     return AppReview(status=src.get("status"))
 
 
-def app_screenshot_from_api(src: Dict[str, Any],
-                            problems: Optional[List[str]] = None) -> AppScreenshot:
+def app_screenshot_from_api(src: dict[str, Any],
+                            problems: Optional[list[str]] = None) -> AppScreenshot:
     problems = problems if problems is not None else []
     _reject_unknown(src, SCREENSHOT_FIELDS, "screenshot", problems)
     if not _safe_url(src.get("url")):
@@ -163,8 +163,8 @@ def app_screenshot_from_api(src: Dict[str, Any],
     return AppScreenshot(**{k: src.get(k) for k in SCREENSHOT_FIELDS})
 
 
-def app_metadata_from_api(src: Dict[str, Any],
-                          problems: Optional[List[str]] = None) -> AppMetadata:
+def app_metadata_from_api(src: dict[str, Any],
+                          problems: Optional[list[str]] = None) -> AppMetadata:
     """对齐上游 11 字段；``review`` / ``screenshots`` 用 map 逐项转换。"""
     problems = problems if problems is not None else []
     _reject_unknown(src, METADATA_FIELDS, "app_metadata", problems)
@@ -186,8 +186,8 @@ def app_metadata_from_api(src: Dict[str, Any],
     )
 
 
-def app_info_from_api(app: Dict[str, Any],
-                      problems: Optional[List[str]] = None) -> AppInfo:
+def app_info_from_api(app: dict[str, Any],
+                      problems: Optional[list[str]] = None) -> AppInfo:
     """对齐上游显式转换函数（不用 ``From``，因为两边都不属于本模块）。
 
     严格返回**领域对象**；任何未知 wire 字段都不会出现在结果里。
@@ -220,14 +220,14 @@ def app_info_from_api(app: Dict[str, Any],
     )
 
 
-def validate_api_app_info(app: Dict[str, Any]) -> List[str]:
+def validate_api_app_info(app: dict[str, Any]) -> list[str]:
     """本地化增强：返回全部校验问题（未知字段 / 不安全 URL）。"""
-    problems: List[str] = []
+    problems: list[str] = []
     app_info_from_api(app, problems)
     return problems
 
 
-def field_counts() -> Dict[str, int]:
+def field_counts() -> dict[str, int]:
     """可观测：逐字段数量，供 parity 自检核销。"""
     return {
         "app_info": len(APP_INFO_FIELDS), "branding": len(BRANDING_FIELDS),

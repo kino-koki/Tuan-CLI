@@ -30,14 +30,14 @@ class AnthropicAdapter(ModelAdapter):
         self.timeout = httpx.Timeout(connect=connect_timeout, read=read_timeout or timeout,
                                      write=connect_timeout, pool=connect_timeout)
 
-    def chat(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None,
+    def chat(self, messages: list[dict[str, Any]], tools: Optional[list[dict[str, Any]]] = None,
              stream: bool = False, on_token: Optional[Callable[[str], None]] = None,
              on_reason: Optional[Callable[[str], None]] = None,
-             response_format: Optional[Dict[str, Any]] = None) -> ModelResponse:
+             response_format: Optional[dict[str, Any]] = None) -> ModelResponse:
         if not self.api_key:
             raise RuntimeError("未配置 Anthropic API Key，请设置 ANTHROPIC_API_KEY。")
         system, converted = self._convert_messages(messages)
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self.model, "system": system, "messages": converted,
             "max_tokens": self.max_tokens, "temperature": self.temperature,
         }
@@ -54,9 +54,9 @@ class AnthropicAdapter(ModelAdapter):
             return self._parse(response.json())
 
     @classmethod
-    def _convert_messages(cls, messages: List[Dict[str, Any]]) -> tuple[str, List[Dict[str, Any]]]:
+    def _convert_messages(cls, messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
         system = "\n\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
-        converted: List[Dict[str, Any]] = []
+        converted: list[dict[str, Any]] = []
         for message in messages:
             role = message.get("role")
             if role == "system":
@@ -76,7 +76,7 @@ class AnthropicAdapter(ModelAdapter):
                     }]})
                 continue
             if role == "assistant" and message.get("tool_calls"):
-                assistant_blocks: List[Dict[str, Any]] = []
+                assistant_blocks: list[dict[str, Any]] = []
                 if message.get("content"):
                     assistant_blocks.append({"type": "text", "text": message["content"]})
                 for call in message["tool_calls"]:
@@ -100,13 +100,13 @@ class AnthropicAdapter(ModelAdapter):
         return system, converted
 
     @staticmethod
-    def _convert_content_blocks(blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _convert_content_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """把 OpenAI 风格 content 块翻译为 Anthropic 块。
 
         image_url 数据 URI -> Anthropic image source (base64);
         远程 URL -> Anthropic image source (url); 其余块原样保留。
         """
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for b in blocks:
             if b.get("type") == "image_url":
                 url = b["image_url"]["url"]
@@ -122,14 +122,14 @@ class AnthropicAdapter(ModelAdapter):
         return out
 
     @staticmethod
-    def _convert_tool(tool: Dict[str, Any]) -> Dict[str, Any]:
+    def _convert_tool(tool: dict[str, Any]) -> dict[str, Any]:
         function = tool.get("function", {})
         return {"name": function.get("name", ""),
                 "description": function.get("description", ""),
                 "input_schema": function.get("parameters", {"type": "object", "properties": {}})}
 
     @staticmethod
-    def _parse(data: Dict[str, Any]) -> ModelResponse:
+    def _parse(data: dict[str, Any]) -> ModelResponse:
         content = data.get("content", []) or []
         text = "".join(b.get("text", "") for b in content if b.get("type") == "text")
         calls = [ToolCall(id=b.get("id", ""), name=b.get("name", ""),
@@ -141,19 +141,19 @@ class AnthropicAdapter(ModelAdapter):
                              usage={k: int(v) for k, v in usage.items()
                                     if isinstance(v, (int, float))})
 
-    def _stream(self, client: Any, url: str, headers: Dict[str, str], payload: Dict[str, Any],
+    def _stream(self, client: Any, url: str, headers: dict[str, str], payload: dict[str, Any],
                 on_token: Optional[Callable[[str], None]]) -> ModelResponse:
         payload["stream"] = True
-        parts: List[str] = []
-        calls: List[ToolCall] = []
+        parts: list[str] = []
+        calls: list[ToolCall] = []
         tool_id = ""
         tool_name = ""
         tool_input = ""
-        usage: Dict[str, int] = {}
+        usage: dict[str, int] = {}
         with client.stream("POST", url, headers=headers, json=payload) as response:
             response.raise_for_status()
             event = ""
-            data_lines: List[str] = []
+            data_lines: list[str] = []
             for line in response.iter_lines():
                 if line.startswith("event:"):
                     event = line[6:].strip()

@@ -23,7 +23,7 @@ from .model_lists import MODEL_LISTS
 
 
 # 档位枚举: free (不花钱、不绑卡即可跑通) / cheap (低价或有赠额, 多数需绑卡或实名) / standard (常规付费)
-TIER_ORDER: Dict[str, int] = {"free": 0, "cheap": 1, "standard": 2}
+TIER_ORDER: dict[str, int] = {"free": 0, "cheap": 1, "standard": 2}
 
 
 @dataclass
@@ -38,7 +38,7 @@ class ProviderPreset:
     free_tier: bool = False          # True = 注册即用、无需绑卡、有可持续免费额度
     region: str = "global"           # cn / global
     category: str = ""               # 分类标签
-    recommended_models: List[str] = field(default_factory=list)  # 可选模型列表
+    recommended_models: list[str] = field(default_factory=list)  # 可选模型列表
     docs_url: str = ""               # 官方文档链接
     key_hint: str = ""                 # API Key 格式提示 (交互输入时展示)
 
@@ -47,7 +47,7 @@ class ProviderPreset:
         """档位的数值序 (free=0 < cheap=1 < standard=2), 供排序/比较用。"""
         return TIER_ORDER.get(self.tier, 2)
 
-    def to_dict(self) -> Dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         """转换为旧格式的 dict (兼容 PROVIDER_PRESETS 接口)。"""
         return {
             "base_url": self.base_url,
@@ -61,15 +61,15 @@ class ProviderPreset:
 # A. 中国主流供应商 (14 家)
 # =====================================================================
 
-_A_CHINA_MAINSTREAM: List[ProviderPreset] = [
+_A_CHINA_MAINSTREAM: list[ProviderPreset] = [
     ProviderPreset(
         name="deepseek",
         base_url="https://api.deepseek.com",
-        model="deepseek-chat",
+        model="deepseek-v4-flash",
         api_key_env="DEEPSEEK_API_KEY",
-        desc="DeepSeek 官方 (deepseek-chat / deepseek-reasoner, 高性价比)",
+        desc="DeepSeek 官方 (deepseek-v4-flash / deepseek-v4-pro, 高性价比)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["deepseek-chat", "deepseek-reasoner", "deepseek-v4-flash"],
+        recommended_models=["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-chat"],
         docs_url="https://platform.deepseek.com/api-docs",
     ),
     # OpenCode Zen (AI SDK 网关): 免费档 deepseek-v4-free 零费用, 注册即用无需绑卡,
@@ -88,43 +88,45 @@ _A_CHINA_MAINSTREAM: List[ProviderPreset] = [
     ProviderPreset(
         name="qwen",
         base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-        model="qwen-plus",
+        model="qwen4-max",
         api_key_env="DASHSCOPE_API_KEY",
-        desc="阿里通义千问 (qwen-plus / qwen-max / qwen-turbo, 开源生态强)",
+        desc="阿里通义千问 (qwen4-max 旗舰 / qwen-plus / qwen-max, 开源生态强)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["qwen-plus", "qwen-max", "qwen-turbo", "qwen-long", "qwen-vl-plus"],
+        recommended_models=["qwen4-max", "qwen-plus", "qwen-max", "qwen-turbo", "qwen-long"],
         docs_url="https://help.aliyun.com/zh/model-studio/",
     ),
     ProviderPreset(
         name="moonshot",
         base_url="https://api.moonshot.cn/v1",
-        model="moonshot-v1-8k",
+        model="kimi-k3.1-pro",
         api_key_env="MOONSHOT_API_KEY",
-        desc="Moonshot Kimi (moonshot-v1-8k/32k/128k, 超长上下文)",
+        desc="Moonshot Kimi (kimi-k3.1-pro 旗舰, kimi-k2.7-code 编程, 超长上下文)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"],
+        recommended_models=["kimi-k3.1-pro", "kimi-k3", "kimi-k2.7-code", "moonshot-v1-128k"],
         docs_url="https://platform.moonshot.cn/docs",
     ),
     ProviderPreset(
         name="zhipu",
         base_url="https://open.bigmodel.cn/api/paas/v4",
-        model="glm-4-flash",
+        model="glm-5.3",
         api_key_env="ZHIPU_API_KEY",
-        desc="智谱 GLM (glm-4-flash 免费, glm-4-plus 高性能)",
+        desc="智谱 GLM (glm-5.3 旗舰, glm-4-flash 免费层, glm-5 系列高性能)",
         tier="free", free_tier=True, region="cn", category="中国主流",
-        recommended_models=["glm-4-flash", "glm-4-plus", "glm-4-long", "glm-4v-plus"],
+        recommended_models=["glm-5.3", "glm-4-flash", "glm-5", "glm-4.7-flash"],
         docs_url="https://open.bigmodel.cn/dev/howuse/introduction",
     ),
-    # 商汤日日新 SenseNova (Token Plan: sensenova.cn 官网注册;
-    # OpenAI 兼容端点 token.sensenova.cn/v1, 默认模型 sensenova-6.8-flash-lite。
+    # 商汤日日新 SenseNova (Token Plan: sensenova.ai 官网注册;
+    # OpenAI 兼容端点 token.sensenova.ai/v1, 6.8 正式版模型 sensenova-6.8-flash。
     # 企业大装置端点 api.sensenova.cn/compatible-mode/v2 亦可, 模型名不同)
-    # 2026-10 核实: Token Plan 公测期"完全免费开放" — Free 档 ¥0/月,
-    # 60000 积分/5h 限流 (sensenova-6.8-flash-lite / sensenova-u1-fast),
+    # 2026-11 核实: 旧域名 token.sensenova.cn 已停止 OpenAI 兼容服务 (一切请求均返回
+    # 400 OUT_OF_RANGE), 现统一用国际站 token.sensenova.ai/v1。
+    # Token Plan 公测期"完全免费开放" — Free 档 ¥0/月,
+    # 60000 积分/5h 限流 (sensenova-6.8-flash / sensenova-6.8-flash-lite),
     # 无需绑卡, 注册即可获取 API Key。
     ProviderPreset(
         name="sensenova",
-        base_url="https://token.sensenova.cn/v1",
-        model="sensenova-6.8-flash-lite",
+        base_url="https://token.sensenova.ai/v1",
+        model="sensenova-6.8-flash",
         api_key_env="SENSENOVA_API_KEY",
         desc="商汤日日新 SenseNova Token Plan 公测期完全免费 (6.8-flash-lite 多模态, 60k 积分/5h, 无需绑卡)",
         tier="free", free_tier=True, region="cn", category="免费层",
@@ -135,93 +137,102 @@ _A_CHINA_MAINSTREAM: List[ProviderPreset] = [
     ProviderPreset(
         name="doubao",
         base_url="https://ark.cn-beijing.volces.com/api/v3",
-        model="doubao-1.5-pro-256k",
+        model="doubao-seed-2.1-pro",
         api_key_env="ARK_API_KEY",
-        desc="字节豆包 (doubao-seed-evolving 旗舰, 超长上下文, 价格极低)",
+        desc="字节豆包 (doubao-seed-2.1-pro 旗舰, doubao-seed-evolving 自演化, 超长上下文)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["doubao-1.5-pro-256k", "doubao-1.5-lite-32k", "doubao-pro-256k"],
+        recommended_models=["doubao-seed-2.1-pro", "doubao-seed-2-1-turbo-260628", "doubao-seed-evolving"],
         docs_url="https://www.volcengine.com/docs/82379",
     ),
     ProviderPreset(
         name="stepfun",
         base_url="https://api.stepfun.com/v1",
-        model="step-5-preview",
+        model="step-3.7-flash",
         api_key_env="STEPFUN_API_KEY",
-        desc="阶跃星辰 StepFun (step-5-preview 1M 旗舰, step-3.7-flash 多模态推理)",
+        desc="阶跃星辰 StepFun (step-3.7-flash 多模态旗舰, step-5-preview 1M 上下文)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["step-5-preview", "step-3.7-flash", "step-3.5-flash"],
+        recommended_models=["step-3.7-flash", "step-5-preview", "step-3.5-flash"],
         docs_url="https://platform.stepfun.com/docs/zh/guides/models/list",
     ),
+    # MiniMax 2026-11 核实: 国际版 OpenAI 兼容端点为 api.minimaxi.chat (注意 minimaxi 双 i),
+    # 官方文档已迁移到 platform.minimaxi.com; 国内版仍可用 api.minimax.chat。
     ProviderPreset(
         name="minimax",
-        base_url="https://api.minimax.chat/v1",
-        model="MiniMax-M3",
+        base_url="https://api.minimaxi.chat/v1",
+        model="MiniMax-M3.1",
         api_key_env="MINIMAX_API_KEY",
-        desc="MiniMax (MiniMax-M3 1M 上下文多模态, M2.7/M2.5 高性价比)",
+        desc="MiniMax (MiniMax-M3.1 旗舰, MiniMax-M3 1M 上下文多模态, M2.7/M2.5 高性价比)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.1"],
-        docs_url="https://platform.minimax.io/docs/api-reference/api-overview",
+        recommended_models=["MiniMax-M3.1", "MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5"],
+        docs_url="https://platform.minimaxi.com/document",
     ),
+    # 百度文心 2026-11 核实: ERNIE 5.5 Flash Preview 已于 2026-11-11 在千帆上线 (280B/14B MoE, 1M 上下文);
+    # ERNIE 5.5 Flash Base 权重已于 2026-11-05 开源。ernie-5.1 仍可用作企业旗舰。
     ProviderPreset(
         name="baidu",
         base_url="https://qianfan.baidubce.com/v2",
-        model="ernie-5.1",
+        model="ernie-5.5-flash-preview",
         api_key_env="BAIDU_API_KEY",
-        desc="百度文心一言 ERNIE (ernie-5.1/5.0 旗舰, 4.5-Turbo 高性价比)",
+        desc="百度文心 ERNIE (ernie-5.5-flash-preview 最新 1M 上下文, ernie-5.1/5.0 企业旗舰, 4.5-Turbo 高性价比)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["ernie-5.1", "ernie-5.0", "ernie-4.5-turbo-128k", "ernie-4.5-21b-a3b"],
+        recommended_models=["ernie-5.5-flash-preview", "ernie-5.5-flash-base", "ernie-5.1", "ernie-5.0", "ernie-4.5-turbo-128k"],
         docs_url="https://cloud.baidu.com/doc/WENXINWORKSHOP/s/hlrk4akp7",
     ),
+    # 百川 2026-11 核实: Baichuan-M4 临床医疗 Agent 已发布 (2026-06, 与清华合作),
+    # API 模型 ID 列表: Baichuan-M4 / Baichuan-M3-Plus / Baichuan-M3 / Baichuan-M2-Plus / Baichuan-M2。
     ProviderPreset(
         name="baichuan",
         base_url="https://api.baichuan-ai.com/v1",
-        model="Baichuan-M3",
+        model="Baichuan-M4",
         api_key_env="BAICHUAN_API_KEY",
-        desc="百川智能 (Baichuan-M3 强推理, Baichuan4-Turbo 高性价比)",
+        desc="百川智能 (Baichuan-M4 临床医疗 Agent, Baichuan-M3 235B 强推理, Baichuan4-Turbo 通用)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["Baichuan-M3", "Baichuan-M2", "Baichuan4-Turbo", "Baichuan4-Air"],
-        docs_url="https://platform.baichuan-ai.com/quickstart",
+        recommended_models=["Baichuan-M4", "Baichuan-M3-Plus", "Baichuan-M3", "Baichuan-M2-Plus", "Baichuan-M2"],
+        docs_url="https://platform.baichuan-ai.com/docs/medical",
     ),
     ProviderPreset(
         name="yi",
         base_url="https://api.lingyiwanwu.com/v1",
         model="yi-lightning",
         api_key_env="YI_API_KEY",
-        desc="零一万物 Yi (yi-lightning 极速高性价比, yi-large 旗舰)",
-        tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["yi-lightning", "yi-large", "yi-large-turbo", "yi-vision"],
-        docs_url="https://platform.lingyiwanwu.com/docs/api-reference",
+        desc="零一万物 Yi (⚠️ 已于 2026-09-03 正式停止 API 服务)",
+        tier="cheap", free_tier=False, region="cn", category="已停服",
+        recommended_models=["yi-lightning", "yi-large"],
+        docs_url="https://platform.lingyiwanwu.com/",
     ),
+    # 讯飞星火 2026-11 核实: 新一代通用旗舰为 Spark-X2.6 (293B-A30B MoE, 1M 上下文)。
     ProviderPreset(
         name="spark",
         base_url="https://spark-api-open.xf-yun.com/v1",
-        model="generalv4",
+        model="Spark-X2.6",
         api_key_env="SPARK_API_KEY",
-        desc="讯飞星火 Spark (Spark 4.0 Ultra 通用旗舰, X1 深度推理)",
+        desc="讯飞星火 Spark (Spark-X2.6 新一代旗舰 1M 上下文, X1 深度推理, Spark 4.0 Ultra)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["generalv4", "x1", "generalv3.5"],
+        recommended_models=["Spark-X2.6", "x1", "generalv4", "generalv3.5"],
         docs_url="https://www.xfyun.cn/doc/spark/HTTP%E8%B0%83%E7%94%A8%E6%96%87%E6%A1%A3.html",
     ),
     ProviderPreset(
         name="sensenova-neo",
-        base_url="https://api.sensenova.cn/v1",
-        model="nova-p3",
+        base_url="https://api.sensenova.cn/compatible-mode/v2",
+        model="SenseChat-5",
         api_key_env="SENSENOVA_API_KEY",
-        desc="商汤日日新 SenseNova 企业大装置端点 (api.sensenova.cn, nova-p3/micro/pro 系列, 付费)",
+        desc="商汤日日新 SenseNova 企业大装置 OpenAI 兼容端点 (compatible-mode/v2, SenseChat-5 旗舰)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["nova-p3", "nova-micro", "nova-pro"],
+        recommended_models=["SenseChat-5", "SenseNova-V6.5-Pro", "nova-pro"],
         docs_url="https://platform.sensenova.cn/dev/api/overview",
     ),
+    # 腾讯混元 2026-11 核实: Hy4 正式版已上线 (总参数 770B, 激活 49B, 1M 上下文, 原生多模态),
+    # Hy4-flash 为低成本版 (224B/12B-A), hy4-preview 为早期预览版。TokenHub model 参数用 hy4/hy4-flash。
     ProviderPreset(
         name="hunyuan",
         base_url="https://tokenhub.tencentmaas.com/v1",
-        model="hy4-preview",
+        model="hy4",
         api_key_env="HUNYUAN_API_KEY",
-        desc="腾讯混元 Hunyuan (hy4-preview 770B/1M 上下文旗舰; 首次开通送 100 万 token "
-             "免费资源包, 1 年有效, 国内直连)",
+        desc="腾讯混元 Hunyuan (Hy4 正式版 770B/1M 上下文旗舰, Hy4-flash 高性价比; "
+             "首次开通送 100 万 token 免费资源包, 1 年有效, 国内直连)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["hy4-preview", "hy3"],
-        docs_url="https://cloud.tencent.com/document/product/1729",
+        recommended_models=["hy4", "hy4-flash", "hy4-preview", "hy3"],
+        docs_url="https://cloud.tencent.com/document/product/1823/132252",
         key_hint="腾讯云 TokenHub API Key (tokenhub.tencentmaas.com 控制台创建, 形如 tk-xxxx; 新用户免费 100 万 token)",
     ),
 ]
@@ -230,65 +241,65 @@ _A_CHINA_MAINSTREAM: List[ProviderPreset] = [
 # B. 国际主流供应商 (12 家)
 # =====================================================================
 
-_B_INTERNATIONAL: List[ProviderPreset] = [
+_B_INTERNATIONAL: list[ProviderPreset] = [
     ProviderPreset(
         name="openai",
         base_url="https://api.openai.com/v1",
-        model="gpt-4o-mini",
+        model="gpt-6.2-astra",
         api_key_env="OPENAI_API_KEY",
-        desc="OpenAI (gpt-4o / gpt-4o-mini / o1 / o3, 行业标杆)",
+        desc="OpenAI (gpt-6.2-astra 旗舰 1.05M 上下文 / gpt-6.2-sol 高性价比 / gpt-5.6 系列)",
         tier="standard", free_tier=False, region="global", category="国际主流",
-        recommended_models=["gpt-4o", "gpt-4o-mini", "o1", "o1-mini", "o3-mini", "gpt-4.1-mini"],
+        recommended_models=["gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
         docs_url="https://platform.openai.com/docs",
     ),
     ProviderPreset(
         name="anthropic",
         base_url="https://api.anthropic.com/v1",
-        model="claude-sonnet-4-20250514",
+        model="claude-opus-5-5",
         api_key_env="ANTHROPIC_API_KEY",
-        desc="Anthropic Claude (原生 Messages API, 需用 anthropic 适配器)",
+        desc="Anthropic Claude (claude-opus-5-5 旗舰 / claude-sonnet-5-5 / claude-haiku-5-5 / claude-fable-5-2, 需用 anthropic 适配器)",
         tier="standard", free_tier=False, region="global", category="国际主流",
-        recommended_models=["claude-sonnet-4-20250514", "claude-3-5-haiku-20241022", "claude-3-opus-20240229"],
+        recommended_models=["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
         docs_url="https://docs.anthropic.com/en/api",
     ),
     ProviderPreset(
         name="gemini",
         base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-        model="gemini-2.5-flash",
+        model="gemini-4-argon",
         api_key_env="GEMINI_API_KEY",
-        desc="Google Gemini (gemini-2.5-flash/pro, 免费额度慷慨)",
+        desc="Google Gemini (gemini-4-argon 旗舰 / gemini-4-carbon 深度推理 / gemini-4-hydrogen 快速智能体 / gemini-4-neon 最新, 免费额度慷慨)",
         tier="free", free_tier=True, region="global", category="国际主流",
-        recommended_models=["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+        recommended_models=["gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash"],
         docs_url="https://ai.google.dev/gemini-api/docs",
     ),
     ProviderPreset(
         name="mistral",
         base_url="https://api.mistral.ai/v1",
-        model="mistral-large-latest",
+        model="mistral-large-4",
         api_key_env="MISTRAL_API_KEY",
-        desc="Mistral AI (mistral-large-latest 旗舰, medium/small 高性价比)",
+        desc="Mistral AI (mistral-large-4 最新旗舰 1T MoE 1M 上下文 / medium/small 高性价比)",
         tier="cheap", free_tier=False, region="global", category="国际主流",
-        recommended_models=["mistral-large-latest", "mistral-medium-latest", "mistral-small-latest", "codestral-latest"],
+        recommended_models=["mistral-large-4", "mistral-large-latest", "mistral-medium-latest", "mistral-small-latest", "codestral-latest"],
         docs_url="https://docs.mistral.ai/api/",
     ),
     ProviderPreset(
         name="cohere",
         base_url="https://api.cohere.com/v2",
-        model="command-r-plus",
+        model="command-a-plus",
         api_key_env="COHERE_API_KEY",
-        desc="Cohere (command-a 旗舰, RAG 和企业级强)",
+        desc="Cohere (command-a-plus 最新旗舰 128K 上下文 48 语言 / command-a-reasoning 推理 / command-a-vision 多模态)",
         tier="free", free_tier=True, region="global", category="国际主流",
-        recommended_models=["command-r-plus", "command-r", "command-light"],
+        recommended_models=["command-a-plus", "command-a-plus-05-2026", "command-a-reasoning", "command-a-vision", "command-a-translate", "command-r-plus"],
         docs_url="https://docs.cohere.com/reference",
     ),
     ProviderPreset(
         name="xai",
         base_url="https://api.x.ai/v1",
-        model="grok-3",
+        model="grok-4.7",
         api_key_env="XAI_API_KEY",
-        desc="xAI Grok (grok-4.7 旗舰, 马斯克旗下)",
+        desc="xAI Grok (grok-4.7 旗舰, grok-4.6/4.5 次旗舰, 马斯克旗下)",
         tier="standard", free_tier=False, region="global", category="国际主流",
-        recommended_models=["grok-3", "grok-3-mini", "grok-2"],
+        recommended_models=["grok-4.7", "grok-4.6", "grok-4.5", "grok-build-0.1"],
         docs_url="https://docs.x.ai/api",
     ),
     ProviderPreset(
@@ -345,11 +356,11 @@ _B_INTERNATIONAL: List[ProviderPreset] = [
     ProviderPreset(
         name="perplexity",
         base_url="https://api.perplexity.ai",
-        model="sonar",
+        model="sonar-pro",
         api_key_env="PERPLEXITY_API_KEY",
-        desc="Perplexity (sonar-pro 系列, 联网搜索+推理)",
+        desc="Perplexity (sonar-pro 联网搜索 / sonar-reasoning-pro 深度推理 / sonar-deep-research; sonar 基础版已于 2026-09-27 弃用)",
         tier="standard", free_tier=False, region="global", category="国际主流",
-        recommended_models=["sonar", "sonar-pro", "sonar-reasoning"],
+        recommended_models=["sonar-pro", "sonar-reasoning-pro", "sonar-deep-research"],
         docs_url="https://docs.perplexity.ai/",
     ),
 ]
@@ -358,7 +369,7 @@ _B_INTERNATIONAL: List[ProviderPreset] = [
 # C. 聚合网关 (6 家, 全部为独立 name)
 # =====================================================================
 
-_C_AGGREGATORS: List[ProviderPreset] = [
+_C_AGGREGATORS: list[ProviderPreset] = [
     ProviderPreset(
         name="openrouter",
         base_url="https://openrouter.ai/api/v1",
@@ -439,7 +450,7 @@ _C_AGGREGATORS: List[ProviderPreset] = [
 # D. 云平台 (azure-openai 已在 B 中, 此处不重复登记; 仅列 B 区之外者)
 # =====================================================================
 
-_D_CLOUD_PLATFORMS: List[ProviderPreset] = [
+_D_CLOUD_PLATFORMS: list[ProviderPreset] = [
     ProviderPreset(
         name="volcengine",
         base_url="https://ark.cn-beijing.volces.com/api/v3",
@@ -500,7 +511,7 @@ _D_CLOUD_PLATFORMS: List[ProviderPreset] = [
 #     Z.AI 已移出 (与 zhipu 同属智谱一家, 不该在免费名单占两个名额)。
 # =====================================================================
 
-_E_FREE_TIER: List[ProviderPreset] = [
+_E_FREE_TIER: list[ProviderPreset] = [
     ProviderPreset(
         name="nvidia-nim",
         base_url="https://integrate.api.nvidia.com/v1",
@@ -512,18 +523,19 @@ _E_FREE_TIER: List[ProviderPreset] = [
         docs_url="https://docs.api.nvidia.com/nim-reference/",
         key_hint="NVIDIA 托管端点密钥形如 nvapi-xxxx (build.nvidia.com 获取)",
     ),
-    # Agnes AI (Sapiens AI, 新加坡): 2026-06 起全线模型无限期免费 API,
+    # Agnes AI (Sapiens AI, 新加坡): 2026-06 起全线 Flash 系列无限期免费 API,
     # OpenAI 兼容, 不限调用量 (仅限速), 无需绑定支付凭证。
-    # 文本 agnes-2.0-flash 支持 1M 上下文; 另有图像/视频免费模型。
+    # 2026-11 现状: agnes-3.0-flash 是当前免费主力, agnes-3.0-pro 为付费推理;
+    # agnes-2.5-flash 将于 2026-11-30 下线, agnes-2.0-flash 已弃用。
     ProviderPreset(
         name="agnes-ai",
         base_url="https://apihub.agnes-ai.com/v1",
-        model="agnes-2.0-flash",
+        model="agnes-3.0-flash",
         api_key_env="AGNES_AI_API_KEY",
-        desc="Agnes AI (Sapiens AI, 全线模型无限期免费: 文本/图像/视频, 1M 上下文)",
+        desc="Agnes AI (Sapiens AI, Flash 系列无限期免费: agnes-3.0-flash 1M 上下文, 图像/视频亦免费)",
         tier="free", free_tier=True, region="global", category="免费层",
-        recommended_models=["agnes-2.0-flash", "agnes-image-2.1-flash", "agnes-video-v2.0"],
-        docs_url="https://platform.agnes-ai.com",
+        recommended_models=["agnes-3.0-flash", "agnes-2.5-flash", "agnes-image-2.5-flash", "agnes-video-2.5"],
+        docs_url="https://wiki.agnes-ai.com",
         key_hint="Agnes AI API Key 在 platform.agnes-ai.com/settings/api 免费申请",
     ),
     # Z.AI = 智谱国际站 (与 zhipu/BigModel 同属一家, 仅端点与结算区域不同):
@@ -546,7 +558,7 @@ _E_FREE_TIER: List[ProviderPreset] = [
 # G. 补充供应商 (确保去重后总计 58 家唯一供应商)
 # =====================================================================
 
-_G_EXTRA: List[ProviderPreset] = [
+_G_EXTRA: list[ProviderPreset] = [
     ProviderPreset(
         name="anthropic-aws",
         base_url="https://bedrock-runtime.us-east-1.amazonaws.com",
@@ -660,23 +672,25 @@ _G_EXTRA: List[ProviderPreset] = [
     # ---- 2026-11 新增: 主流缺失批次 (端点可信, 官方 OpenAI 兼容) ----
     ProviderPreset(
         name="liquid",
-        base_url="https://api.liquid.ai/v1",
-        model="lfm-2.5-2.6b",
+        base_url="https://api.liquid.ai/openai/v1",
+        model="lfm2.5-24b-a2b",
         api_key_env="LIQUID_API_KEY",
-        desc="Liquid AI (LFM 系列高效推理, 有免费档 lfm-2.5-2.6b)",
+        desc="Liquid AI (LFM2.5 系列, lfm2.5-24b-a2b 最新旗舰, d1.2-ultra 推理系列)",
         tier="cheap", free_tier=False, region="global", category="国际主流",
-        recommended_models=["lfm-2.5-2.6b", "lfm-2.5-30b-a3b"],
-        docs_url="https://docs.liquid.ai",
+        recommended_models=["lfm2.5-24b-a2b", "lfm-2.5-30b-a3b", "d1.2-ultra"],
+        docs_url="https://docs.liquid.ai/api/overview",
     ),
+    # Sakana AI 2026-11 核实: OpenAI 兼容端点 api.sakana.ai/v1 (fish_ 前缀 key)。
+    # Namazu v1.0 基于 Kimi K2.6 微调 (日语/商业场景); Fugu Ultra v1.0 / Cyber v1.0 多 Agent 系统。
     ProviderPreset(
         name="sakana",
         base_url="https://api.sakana.ai/v1",
-        model="sakana-namazu",
+        model="sakana-namazu-v1.0",
         api_key_env="SAKANA_API_KEY",
-        desc="Sakana AI (Namazu 生物启发模型, Fugu 系列, OpenAI 兼容)",
+        desc="Sakana AI (Namazu v1.0 日语特化, Fugu Ultra/Cyber 多 Agent 系统, OpenAI 兼容)",
         tier="cheap", free_tier=False, region="global", category="国际主流",
-        recommended_models=["sakana-namazu", "sakana-fugu-ultra"],
-        docs_url="https://docs.sakana.ai",
+        recommended_models=["sakana-namazu-v1.0", "fugu-ultra-v1.0", "fugu-cyber-v1.0"],
+        docs_url="https://console.sakana.ai/models",
     ),
     ProviderPreset(
         name="thinkingmachines",
@@ -698,15 +712,17 @@ _G_EXTRA: List[ProviderPreset] = [
         recommended_models=["aion-3.0-mini", "aion-3.0"],
         docs_url="https://docs.aionlabs.ai",
     ),
+    # 小米 MiMo 2026-11 核实: V2.6 系列已发布 (2026-09-22: mimo-v2.6-pro / flash / pro-ultraspeed),
+    # 旧 mimo-v2.5-pro / mimo-v2.5 已于 2026-10-21 10:00 下线, 全部切换到 V2.6。
     ProviderPreset(
         name="xiaomi-mimo",
         base_url="https://api.xiaomimimo.com/v1",
-        model="mimo-v2.5-pro",
+        model="mimo-v2.6-pro",
         api_key_env="XIAOMI_API_KEY",
-        desc="小米 MiMo (mimo-v2.5 系列, 小米自研多模态推理, OpenAI 兼容)",
+        desc="小米 MiMo (mimo-v2.6-pro 旗舰 / flash 高速 / pro-ultraspeed 20x 出速, 小米自研多模态推理)",
         tier="cheap", free_tier=False, region="cn", category="中国主流",
-        recommended_models=["mimo-v2.5-pro", "mimo-v2.5"],
-        docs_url="https://platform.xiaomimimo.com",
+        recommended_models=["mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"],
+        docs_url="https://mimo.mi.com/docs/zh-CN",
     ),
 ]
 
@@ -714,7 +730,7 @@ _G_EXTRA: List[ProviderPreset] = [
 # F. 自托管/本地 (4 家)
 # =====================================================================
 
-_F_SELF_HOSTED: List[ProviderPreset] = [
+_F_SELF_HOSTED: list[ProviderPreset] = [
     ProviderPreset(
         name="ollama",
         base_url="http://localhost:11434/v1",
@@ -771,7 +787,7 @@ _F_SELF_HOSTED: List[ProviderPreset] = [
 # 去重合并
 # =====================================================================
 
-def _dedup_presets(presets: List[ProviderPreset]) -> List[ProviderPreset]:
+def _dedup_presets(presets: list[ProviderPreset]) -> list[ProviderPreset]:
     """按 name 去重, 保留第一次出现的。"""
     seen = set()
     result = []
@@ -783,7 +799,7 @@ def _dedup_presets(presets: List[ProviderPreset]) -> List[ProviderPreset]:
 
 
 # 所有供应商, 去重后
-ALL_PROVIDERS: List[ProviderPreset] = _dedup_presets(
+ALL_PROVIDERS: list[ProviderPreset] = _dedup_presets(
     _A_CHINA_MAINSTREAM + _B_INTERNATIONAL + _C_AGGREGATORS +
     _D_CLOUD_PLATFORMS + _E_FREE_TIER + _F_SELF_HOSTED + _G_EXTRA
 )
@@ -797,13 +813,13 @@ for _p in ALL_PROVIDERS:
         _p.model = _models[0].split("|")[0]
 
 # 名称集合, 用于快速查找
-ALL_PROVIDER_NAMES: List[str] = [p.name for p in ALL_PROVIDERS]
+ALL_PROVIDER_NAMES: list[str] = [p.name for p in ALL_PROVIDERS]
 
 # 名称 -> 预设 索引 (O(1) 查找, 用于同名覆盖/自定义编辑后的本地视图)
-PROVIDER_BY_NAME: Dict[str, "ProviderPreset"] = {p.name: p for p in ALL_PROVIDERS}
+PROVIDER_BY_NAME: dict[str, ProviderPreset] = {p.name: p for p in ALL_PROVIDERS}
 
 # 按分类组织
-PROVIDER_CATEGORIES: Dict[str, List[ProviderPreset]] = {}
+PROVIDER_CATEGORIES: dict[str, list[ProviderPreset]] = {}
 for _p in ALL_PROVIDERS:
     cat = _p.category or "其他"
     PROVIDER_CATEGORIES.setdefault(cat, []).append(_p)
@@ -813,12 +829,12 @@ for _p in ALL_PROVIDERS:
 FREE_TIER_NAMES: frozenset = frozenset(p.name for p in ALL_PROVIDERS if p.free_tier)
 
 
-def free_providers() -> List[ProviderPreset]:
+def free_providers() -> list[ProviderPreset]:
     """真·免费 (不花钱、不绑卡即可跑通) 的供应商清单。"""
     return [p for p in ALL_PROVIDERS if p.free_tier]
 
 
-def providers_by_tier(tier: str) -> List[ProviderPreset]:
+def providers_by_tier(tier: str) -> list[ProviderPreset]:
     """按档位取供应商: tier ∈ {free, cheap, standard}。"""
     return [p for p in ALL_PROVIDERS if p.tier == tier]
 
@@ -828,7 +844,7 @@ def get_provider(name: str) -> Optional[ProviderPreset]:
     return PROVIDER_BY_NAME.get(name)
 
 
-def get_provider_models(name: str) -> List[str]:
+def get_provider_models(name: str) -> list[str]:
     """获取某供应商当前可选模型清单 (未收录则返回空列表)。"""
     preset = get_provider(name)
     if preset is None:
@@ -836,7 +852,7 @@ def get_provider_models(name: str) -> List[str]:
     return list(preset.recommended_models)
 
 
-_TIER_ALIASES: Dict[str, str] = {
+_TIER_ALIASES: dict[str, str] = {
     # 常见别名归一 (大小写/空格/历史写法), 未命中时原样返回
     "0": "free", "1": "cheap", "2": "standard", "3": "standard",
     "free": "free", "cheap": "cheap", "standard": "standard",
@@ -861,13 +877,13 @@ def _normalize_tier(raw: Any) -> str:
     return _TIER_ALIASES.get(key, key if key in TIER_ORDER else "standard")
 
 
-def presets_from_catalog(data: Any) -> List[ProviderPreset]:
+def presets_from_catalog(data: Any) -> list[ProviderPreset]:
     """从本地目录 JSON (见 local_catalog.load_catalog) 重建供应商预设列表。
 
     仅提取结构合法的条目; 欠字段/错误类型的条目跳过,
     由呼叫方回退内置目录。
     """
-    out: List[ProviderPreset] = []
+    out: list[ProviderPreset] = []
     for p in data.get("providers") or []:
         if not isinstance(p, dict) or not isinstance(p.get("name"), str):
             continue
@@ -891,16 +907,16 @@ def presets_from_catalog(data: Any) -> List[ProviderPreset]:
     return out
 
 
-def get_free_providers() -> List[ProviderPreset]:
+def get_free_providers() -> list[ProviderPreset]:
     """获取所有有免费额度的供应商。"""
     return [p for p in ALL_PROVIDERS if p.free_tier]
 
 
-def get_cn_providers() -> List[ProviderPreset]:
+def get_cn_providers() -> list[ProviderPreset]:
     """获取所有中国地区供应商。"""
     return [p for p in ALL_PROVIDERS if p.region == "cn"]
 
 
-def get_global_providers() -> List[ProviderPreset]:
+def get_global_providers() -> list[ProviderPreset]:
     """获取所有全球供应商。"""
     return [p for p in ALL_PROVIDERS if p.region == "global"]

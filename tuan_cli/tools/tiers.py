@@ -24,7 +24,7 @@ from typing import Dict, FrozenSet, Iterable, List, Optional, Tuple
 
 # ---------------------------------------------------------------- 分层名单
 # core: 最小开发闭环 (缺了就没法完成"读-改-跑-验"基本任务)
-CORE_TOOLS: FrozenSet[str] = frozenset({
+CORE_TOOLS: frozenset[str] = frozenset({
     # 读
     "read_file", "read_files", "list_dir", "glob", "search_files",
     "find",                                   # 合并自 find_references/find_symbol
@@ -39,7 +39,7 @@ CORE_TOOLS: FrozenSet[str] = frozenset({
 })
 
 # deferred: 长尾 / 低频 / 专用 —— 默认不暴露, 由 tool_search 按需检索
-DEFERRED_TOOLS: FrozenSet[str] = frozenset({
+DEFERRED_TOOLS: frozenset[str] = frozenset({
     # ext_* 纯 Python 引擎 (18): 多数场景用不到, 按需检索
     "ext_ansi_strip", "ext_crypto_seal", "ext_crypto_unseal", "ext_diff",
     "ext_index_build", "ext_index_query", "ext_json_diff", "ext_json_merge",
@@ -67,7 +67,7 @@ DEFERRED_TOOLS: FrozenSet[str] = frozenset({
 # extended = 既不在 core 也不在 deferred 的所有已注册工具 (运行时派生, 无需手工维护)
 
 # 暴露档位 → 允许出现的分层
-EXPOSURE_MODES: Dict[str, Tuple[str, ...]] = {
+EXPOSURE_MODES: dict[str, tuple[str, ...]] = {
     "minimal": ("core",),
     "standard": ("core", "extended"),
     "full": ("core", "extended", "deferred"),
@@ -85,7 +85,7 @@ def tier_of(name: str) -> str:
     return "extended"
 
 
-def allowed_tiers(exposure: Optional[str]) -> Tuple[str, ...]:
+def allowed_tiers(exposure: Optional[str]) -> tuple[str, ...]:
     """把暴露档位解析为允许的分层元组 (未知档位回退默认)。"""
     key = (exposure or DEFAULT_EXPOSURE).strip().lower()
     return EXPOSURE_MODES.get(key, EXPOSURE_MODES[DEFAULT_EXPOSURE])
@@ -96,7 +96,7 @@ def is_exposed(name: str, exposure: Optional[str]) -> bool:
     return tier_of(name) in allowed_tiers(exposure)
 
 
-def filter_exposed(tools: Iterable, exposure: Optional[str]) -> List:
+def filter_exposed(tools: Iterable, exposure: Optional[str]) -> list:
     """按档位过滤 Tool 对象列表 (保持原顺序)。"""
     tiers = allowed_tiers(exposure)
     return [t for t in tools if tier_of(getattr(t, "name", "")) in tiers]
@@ -105,11 +105,11 @@ def filter_exposed(tools: Iterable, exposure: Optional[str]) -> List:
 # ---------------------------------------------------------------- auto 档位
 # 弱模型在长工具列表里更容易产出错格式调用, 且上下文预算小 —— 给最小集。
 # 这里只按"是否明显属弱/小模型"做保守判断, 未知模型一律按 standard (不冒险降级)。
-_WEAK_MODEL_HINTS: Tuple[str, ...] = (
+_WEAK_MODEL_HINTS: tuple[str, ...] = (
     "flash-lite", "flash_lite", "lite", "mini", "small", "tiny",
     "7b", "8b", "3b", "1.5b", "0.5b", "qwen2.5:7b", "phi", "gemma",
 )
-_STRONG_MODEL_HINTS: Tuple[str, ...] = (
+_STRONG_MODEL_HINTS: tuple[str, ...] = (
     "pro", "max", "opus", "gpt-5", "gpt-4", "o3", "o4", "r1",
     "deepseek-chat", "deepseek-reasoner", "sonnet", "gemini-2.5",
 )
@@ -147,7 +147,7 @@ def resolve_exposure(raw: Optional[str], model: Optional[str] = None) -> str:
 
 
 # ---------------------------------------------------------------- 统计 (供 CLI 展示)
-def exposure_summary(registry_tools: Iterable) -> Dict[str, int]:
+def exposure_summary(registry_tools: Iterable) -> dict[str, int]:
     """统计各分层下的工具数量 (供 `tuan tools` 展示; 不含隐藏别名)。"""
     counts = {"core": 0, "extended": 0, "deferred": 0}
     for t in registry_tools:

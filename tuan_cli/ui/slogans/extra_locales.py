@@ -20,11 +20,11 @@ from __future__ import annotations
 from typing import Dict, Tuple
 
 #: 补齐的语种 (其余 2 个已在 extra.LOCALES 中)
-LANGUAGES: Tuple[str, ...] = (
+LANGUAGES: tuple[str, ...] = (
     "zh-TW", "ja", "ko", "es", "pt-BR", "fr", "de", "ru",
 )
 
-LOCALES: Dict[str, Dict[str, Tuple[str, ...]]] = {
+LOCALES: dict[str, dict[str, tuple[str, ...]]] = {
     # ---------------------------------------------------------------- zh-TW
     "zh-TW": {
         "model.switch": (

@@ -25,16 +25,17 @@ import logging
 log = logging.getLogger(__name__)
 
 # ================================================================ 品牌元信息
-# 产品身份保留青小团, TUI 视觉令牌采用 Codex CLI 深色视觉语言。
+# 产品身份保留青小团, TUI 视觉令牌采用官网「暖纸底·极细线·olive-ink」设计语言。
+# 官网权威令牌来源: E:\官网\css\qingnai.css (:root)
 #
 # ─── 阶段 D (UX 双栈收敛): 主题 token 单一来源 ──────────────────────────────
 # 品牌色在此**唯一**定义, 其余模块 (splash/mascot/kimi_modules/配色方案)
 # 一律 import 这些 token, 不再各自硬编码 —— 将来主色变更只需改这一处。
-BRAND_PRIMARY = "#63A8F8"   # Codex 主强调蓝 (CHATGPT_BLUE_200) —— 唯一品牌色
-BRAND_ACCENT = BRAND_PRIMARY   # 辅助强调与主色同源
-BRAND_SECONDARY = "#5BC0BE"   # 青绿辅助强调 (splash/mascot/配色方案共用)
-BRAND_TEXT = "#E0E0E0"        # 正文
-BRAND_DIM = "#888888"         # 弱化文本
+BRAND_PRIMARY = "#5F6B43"   # olive-ink 主强调 (官网 :root --olive-ink) —— 唯一品牌色
+BRAND_ACCENT = "#7A8F5C"    # moss 辅助强调 (官网 :root --moss)
+BRAND_SECONDARY = "#B5C979" # lime 第三色(官网 :root --lime, 用于 plan/hunk 高亮)
+BRAND_TEXT = "#2B2824"      # 暖墨正文 (官网 :root --ink)
+BRAND_DIM = "#8A8478"       # 弱化文本 (官网 :root --faint)
 
 BRAND = {
     "name": "青小团",
@@ -47,30 +48,30 @@ BRAND = {
 # Codex 主强调蓝 (唯一品牌色)
 ACCENT_COLOR = BRAND_PRIMARY
 
-# ---------------------------------------------------------------- Rich 颜色名 (Codex 深色主题)
+# ---------------------------------------------------------------- Rich 颜色名 (官网「暖纸底·olive-ink」)
 # 保留 repl.py 已用的键名 (accent/dim/box/primary/text/muted/err/ok/warn),
-# 并补齐 Codex 角色色。
+# 并对齐官网色系统(:root 变量)。
 C = {
-    "primary": BRAND_PRIMARY,
-    "accent": BRAND_ACCENT,
-    "text": BRAND_TEXT,
-    "textstrong": "#F5F5F5",
-    "textdim": BRAND_DIM,
-    "textmuted": "#6B6B6B",
+    "primary": BRAND_PRIMARY,       # olive-ink #5F6B43
+    "accent": BRAND_ACCENT,          # moss #7A8F5C
+    "text": BRAND_TEXT,              # 暖墨 #2B2824
+    "textstrong": "#1A1815",         # 深墨 (官网 --ink-strong)
+    "textdim": BRAND_DIM,            # faint #8A8478
+    "textmuted": "#8A8478",          # faint
     "dim": BRAND_DIM,           # = textDim (repl.py 兼容别名)
-    "muted": "#6B6B6B",         # = textMuted (repl.py 兼容别名)
-    "border": "#5A5A5A",
-    "borderfocus": "#E8A838",
-    "box": "#5A5A5A",           # 外框 (repl.py 用, = border)
-    "ok": "#4EC87E",
-    "warn": "#E8A838",
-    "err": "#E85454",
-    "roleuser": BRAND_PRIMARY,  # 用户消息前缀强调 = Codex accent
-    "shellmode": "#BD93F9",
+    "muted": "#8A8478",         # = textMuted (repl.py 兼容别名)
+    "border": "#ECE8E0",            # 官网 --line 极细线
+    "borderfocus": "#C4914E",       # 官网 --warning
+    "box": "#ECE8E0",           # 外框 (repl.py 用, = border)
+    "ok": "#6C9B6C",               # 官网 --success
+    "warn": "#C4914E",             # 官网 --warning
+    "err": "#A84C4C",              # 官网 --error
+    "roleuser": BRAND_PRIMARY,  # 用户消息前缀强调 = olive-ink
+    "shellmode": BRAND_SECONDARY,  # lime #B5C979 (shell 高亮)
 }
 
-# ---------------------------------------------------------------- prompt_toolkit 样式 (Codex 深色)
-# 仅标题/徽章/提示符用 primary 蓝, 其余无样式 (继承终端默认)。
+# ---------------------------------------------------------------- prompt_toolkit 样式 (官网 olive-ink)
+# 仅标题/徽章/提示符用 primary olive, 其余无样式 (继承终端默认)。
 PT_STYLE = {
     "status": "",
     "title": BRAND_PRIMARY,
@@ -79,8 +80,8 @@ PT_STYLE = {
     "input": "",
     "bottom-toolbar": "",
     "badge": BRAND_PRIMARY,
-    "badge-plan": BRAND_PRIMARY,
-    "badge-yolo": "#E8A838",
+    "badge-plan": BRAND_SECONDARY,
+    "badge-yolo": "#C4914E",    # warn amber (官网 --warning)
     "prompt": BRAND_PRIMARY,
     "text-area.prompt": BRAND_PRIMARY,
     "context-ok": "",
@@ -110,7 +111,6 @@ def blank_pt_style() -> dict:
             base.setdefault(cls, _PT_RESET)
     except Exception as exc:  # prompt_toolkit 不可用时退化为自定义键
         log.warning("blank_pt_style(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return base
 
 
@@ -187,16 +187,17 @@ def context_style(pct: float) -> str:
     return "ok"
 
 
-# ---------------------------------------------------------------- Diff 颜色 (Kimi Code 原版, src/tui/theme/colors.ts)
-DIFF_ADDED = "#4EC87E"          # + 新增行 (diffAdded)
-DIFF_REMOVED = "#E85454"        # - 删除行 (diffRemoved)
-DIFF_ADDED_STRONG = "#7AD99B"   # 新增行 (高亮/选中) (diffAddedStrong)
-DIFF_REMOVED_STRONG = "#F08585"  # 删除行 (高亮/选中) (diffRemovedStrong)
-DIFF_GUTTER = "#6B6B6B"         # 行号槽 (diffGutter)
-DIFF_META = "#888888"           # @@ hunk 元信息 (diffMeta)
-DIFF_CONTEXT = "#888888"        # 上下文行 (textDim)
-DIFF_HEADER = BRAND_PRIMARY    # diff 头 (取 primary, fullscreen 兼容)
-DIFF_HUNK = "#BD93F9"           # @@ hunk 标记 (取 shellMode, fullscreen 兼容)
+# ---------------------------------------------------------------- Diff 颜色 (官网 olive-ink 语言)
+# diff 用全球共识: 新增=绿, 删除=红。取官网 success/error 色系。
+DIFF_ADDED = "#6C9B6C"          # + 新增行 (官网 --success)
+DIFF_REMOVED = "#A84C4C"        # - 删除行 (官网 --error)
+DIFF_ADDED_STRONG = "#7FAE7F"   # 新增行 (高亮/选中) (success lighten)
+DIFF_REMOVED_STRONG = "#BD6262" # 删除行 (高亮/选中) (error lighten)
+DIFF_GUTTER = "#8A8478"         # 行号槽 (官网 --faint)
+DIFF_META = "#8A8478"           # @@ hunk 元信息 (faint)
+DIFF_CONTEXT = "#8A8478"        # 上下文行 (textDim)
+DIFF_HEADER = BRAND_PRIMARY    # diff 头 (olive-ink primary)
+DIFF_HUNK = BRAND_SECONDARY     # @@ hunk 标记 (lime #B5C979)
 
 
 # ================================================================ 主题 / 配色切换 (Claude Code 对齐)
@@ -206,34 +207,35 @@ DIFF_HUNK = "#BD93F9"           # @@ hunk 标记 (取 shellMode, fullscreen 兼�
 CURRENT_THEME = "dark"
 CURRENT_COLOR = "brand"
 
-# 主题变体：dark 使用默认 C；light 提供浅色替代值。
+# 主题变体：官网色本身为浅纸底，"dark" 映射 C(olive-ink 深色)，
+# "light" 映射官网浅色变量 (:root --paper / --ink / --line)。
 _THEMES = {
     "dark": {},
     "light": {
-        "primary": "#0066CC",
-        "accent": "#00897B",
-        "text": "#1F1F1F",
-        "textstrong": "#000000",
-        "textdim": "#555555",
-        "textmuted": "#777777",
-        "dim": "#555555",
-        "muted": "#777777",
-        "border": "#AAAAAA",
-        "borderfocus": "#B8860B",
-        "box": "#AAAAAA",
-        "ok": "#2E7D32",
-        "warn": "#B8860B",
-        "err": "#C62828",
-        "roleuser": "#795548",
-        "shellmode": "#7B1FA2",
+        "primary": "#5F6B43",       # olive-ink
+        "accent": "#7A8F5C",        # moss
+        "text": "#2B2824",           # ink
+        "textstrong": "#1A1815",     # ink-strong
+        "textdim": "#8A8478",        # faint
+        "textmuted": "#8A8478",      # faint
+        "dim": "#8A8478",
+        "muted": "#8A8478",
+        "border": "#ECE8E0",         # line
+        "borderfocus": "#C4914E",    # warning
+        "box": "#ECE8E0",
+        "ok": "#6C9B6C",             # success
+        "warn": "#C4914E",           # warning
+        "err": "#A84C4C",            # error
+        "roleuser": "#5F6B43",
+        "shellmode": "#B5C979",      # lime
     },
 }
 
-# 配色方案：覆盖 primary/accent 主色。
+# 配色方案：覆盖 primary/accent 主色 (官网 olive-ink 系)
 _COLORS = {
     "brand": {},
     "blue": {"primary": BRAND_PRIMARY, "accent": BRAND_SECONDARY},
-    "green": {"primary": "#4EC87E", "accent": BRAND_SECONDARY},
+    "green": {"primary": "#6C9B6C", "accent": BRAND_SECONDARY},   # success green
 }
 
 

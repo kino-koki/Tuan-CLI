@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from typing import FrozenSet, List, Optional, Tuple
 
 # 字段名与取值范围 (min, max)
-_FIELD_RANGES: Tuple[Tuple[str, int, int], ...] = (
+_FIELD_RANGES: tuple[tuple[str, int, int], ...] = (
     ("minute", 0, 59),
     ("hour", 0, 23),
     ("dom", 1, 31),
@@ -55,11 +55,11 @@ class CronSchedule:
     """一个已校验的 cron 表达式, 可判断某分钟是否命中、计算最近一次触发时刻。"""
 
     raw: str
-    minutes: FrozenSet[int]
-    hours: FrozenSet[int]
-    doms: FrozenSet[int]
-    months: FrozenSet[int]
-    dows: FrozenSet[int]
+    minutes: frozenset[int]
+    hours: frozenset[int]
+    doms: frozenset[int]
+    months: frozenset[int]
+    dows: frozenset[int]
     dom_restricted: bool
     dow_restricted: bool
 
@@ -99,7 +99,7 @@ class CronSchedule:
 
 # ------------------------------------------------------------ 字段解析
 
-def _parse_field(token: str, lo: int, hi: int, field_name: str) -> Tuple[FrozenSet[int], bool]:
+def _parse_field(token: str, lo: int, hi: int, field_name: str) -> tuple[frozenset[int], bool]:
     """解析单个 cron 字段, 返回 (命中值集合, 是否被"限定"即非全量 *)."""
     token = token.strip()
     if not token:

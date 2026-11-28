@@ -73,19 +73,19 @@ class EgressDecision:
 
     allowed: bool
     reason: str = ""
-    env: Dict[str, str] = field(default_factory=dict)
-    masked_names: Tuple[str, ...] = ()
-    dropped_names: Tuple[str, ...] = ()
+    env: dict[str, str] = field(default_factory=dict)
+    masked_names: tuple[str, ...] = ()
+    dropped_names: tuple[str, ...] = ()
     invalid_base: bool = False
     block_local_applied: bool = False
-    broker: Optional["CredentialBroker"] = None
+    broker: Optional[CredentialBroker] = None
     # B2: 出网代理与声明一致性 (由 manager 在 prepare 后填入)
     proxy_enabled: bool = False
     enforcement: str = "text-layer-only"  # "text-layer-only" | "network-proxy"
     claim_consistent: bool = True
-    proxy_audit: List[Dict[str, Any]] = field(default_factory=list)
+    proxy_audit: list[dict[str, Any]] = field(default_factory=list)
 
-    def to_audit_dict(self) -> Dict[str, Any]:
+    def to_audit_dict(self) -> dict[str, Any]:
         """只记名字与计数，绝不记值。供 ``last_egress`` 可查询。"""
         return {
             "allowed": self.allowed,
@@ -115,7 +115,7 @@ class CredentialBroker:
     """
 
     def __init__(self) -> None:
-        self._secrets: Dict[str, str] = {}
+        self._secrets: dict[str, str] = {}
         self._inject_enabled: bool = False
 
     @property
@@ -140,7 +140,7 @@ class CredentialBroker:
             return None
         return self._secrets.get(sentinel)
 
-    def inject_headers(self, headers: Mapping[str, str]) -> Dict[str, str]:
+    def inject_headers(self, headers: Mapping[str, str]) -> dict[str, str]:
         """把 header 值里的 sentinel 还原（仅在显式开启后生效）。"""
         out = dict(headers) if isinstance(headers, Mapping) else {}
         if not self._inject_enabled:
@@ -161,7 +161,7 @@ class CredentialBroker:
 
 def build_child_env(base: Any, *, broker: Optional[CredentialBroker] = None,
                     mask_credentials: bool = True
-                    ) -> Tuple[Dict[str, str], Tuple[str, ...], Tuple[str, ...], bool]:
+                    ) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...], bool]:
     """构造子进程环境。返回 ``(env, masked_names, dropped_names, invalid_base)``。
 
     脏输入语义（深度轮反复强调的「静默折叠」）：
@@ -172,7 +172,7 @@ def build_child_env(base: Any, *, broker: Optional[CredentialBroker] = None,
     broker = broker if broker is not None else CredentialBroker()
     if not isinstance(base, Mapping):
         return {}, (), (), True
-    env: Dict[str, str] = {}
+    env: dict[str, str] = {}
     masked: list[str] = []
     dropped: list[str] = []
     for k, v in base.items():
@@ -188,7 +188,7 @@ def build_child_env(base: Any, *, broker: Optional[CredentialBroker] = None,
 
 
 def enforce_local_egress(verdict: Any, backend: str, *,
-                         block_local_when_denied: bool = True) -> Tuple[bool, str, bool]:
+                         block_local_when_denied: bool = True) -> tuple[bool, str, bool]:
     """local 后端没有 OS 级网络隔离能力：禁网请求必须明确拒绝，生效。
 
     返回 ``(allowed, reason, applied)``。强后端（docker/landlock/seatbelt/
@@ -224,7 +224,7 @@ class EgressGuard:
             block_local_when_denied if isinstance(block_local_when_denied, bool) else True)
 
     @classmethod
-    def from_policy(cls, policy: Any) -> "EgressGuard":
+    def from_policy(cls, policy: Any) -> EgressGuard:
         res: Mapping[str, Any] = {}
         if isinstance(policy, Mapping):
             raw = policy.get("resource")

@@ -67,7 +67,7 @@ def find_symbol(ctx: ToolContext, symbol: str, path: str = ".") -> str:
     if not root.exists():
         return f"[错误] 路径不存在: {root}"
     compiled = [re.compile(p.format(s=re.escape(symbol))) for p in _DEF_PATTERNS]
-    hits: List[str] = []
+    hits: list[str] = []
     for current, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in _SKIP]
         for fname in files:
@@ -91,7 +91,7 @@ def find_references(ctx: ToolContext, symbol: str, path: str = ".") -> str:
         return f"[错误] 路径不存在: {root}"
     # 引用 = 出现该标识符且不是定义行的位置
     compiled = [re.compile(p.format(s=re.escape(symbol))) for p in _DEF_PATTERNS]
-    hits: List[str] = []
+    hits: list[str] = []
     for current, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in _SKIP]
         for fname in files:
@@ -176,7 +176,7 @@ def doctor(ctx: ToolContext) -> str:
     用于排查"模型调用 / 工具不可调用"类问题 —— 不止安全模块能打, 开发代码与
     模型链路也应可观测、可诊断。
     """
-    lines: List[str] = []
+    lines: list[str] = []
     # 1) 工具注册表
     reg = ctx.kernel.get("tool_registry")
     if reg is not None:

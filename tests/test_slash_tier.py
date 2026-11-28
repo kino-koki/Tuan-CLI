@@ -1,11 +1,11 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """§2 slash 命令分层 + /mode 语义冲突消解回归测试。
 
 覆盖 tuan_cli/cli/cmd_slash.py 的:
 - slash_command_tier() 对核心层/专家层返回正确值
 - list_slash_commands() 返回数量 ≥ 55 (全集不变)
-- /mode 旧三档别名映射 (standard→collaboration, yolo→boundless, plan→chat)
-- /mode 五档新名 (gantong/lingma/chat/boundless/collaboration) 可切换
+- /mode 旧三档别名映射 (standard→collaboration, yolo→yolo, plan→chat)
+- /mode 四模式 (chat/sync/auto/yolo; 旧名 gantong/lingma→auto / collaboration→sync 可用) 可切换
 - /help 按 tier 分组 (核心层置顶)
 
 回归背景: 26.10.23 全天代办 §2 —— 55 个 slash 命令压垮 TUI "/" 菜单,
@@ -93,7 +93,7 @@ class TestListSlashCommandsUnchanged:
 
 # ---------------------------------------------------------------- /mode 别名
 class TestModeAlias:
-    """/mode 旧三档别名映射: standard→collaboration, yolo→boundless, plan→chat。
+    """/mode 旧三档别名映射: standard→collaboration, yolo→yolo, plan→chat。
 
     /mode 现使用 switch_mode (R1-R7 规则校验), 测试需 mock switch_mode 与 current_mode。
     """
@@ -136,12 +136,13 @@ class TestModeAlias:
         switch_data, infos, _ = self._handle_mode("standard")
         assert switch_data.get("target") == "standard"
         # 别名提示
-        assert any("standard" in m and "collaboration" in m for m in infos)
+        assert any("standard" in m and "sync" in m for m in infos)
 
-    def test_yolo_maps_to_boundless(self):
+    def test_yolo_maps_to_yolo(self):
+        """yolo 是四模式正名: 直接切换, 无旧档别名提示。"""
         switch_data, infos, _ = self._handle_mode("yolo")
         assert switch_data.get("target") == "yolo"
-        assert any("yolo" in m and "boundless" in m for m in infos)
+        assert not any("别名" in m for m in infos)
 
     def test_plan_maps_to_chat(self):
         switch_data, infos, _ = self._handle_mode("plan")
@@ -149,12 +150,17 @@ class TestModeAlias:
         assert any("plan" in m and "chat" in m for m in infos)
 
     def test_new_names_no_alias_hint(self):
-        """新五档直接切换, 无别名提示。"""
-        for name in ("gantong", "lingma", "chat", "boundless", "collaboration"):
+        """四模式正名直接切换, 无别名提示; 旧五模式名(别名)仍触发提示。"""
+        # 四模式正名: 无别名提示
+        for name in ("chat", "sync", "auto", "yolo"):
             switch_data, infos, _ = self._handle_mode(name)
             assert switch_data.get("target") == name
-            # 不应有别名提示
             assert not any("别名" in m for m in infos), f"{name} 不应触发别名提示"
+        # 旧五模式 ID 现在是别名, 应触发提示
+        for name in ("gantong", "lingma", "collaboration", "boundless"):  # 旧别名应全部映射
+            switch_data, infos, _ = self._handle_mode(name)
+            assert switch_data.get("target") == name
+            assert any("别名" in m for m in infos), f"{name} 应触发别名提示"
 
     def test_old_names_case_insensitive(self):
         """别名映射大小写不敏感。"""
@@ -163,21 +169,21 @@ class TestModeAlias:
             assert switch_data.get("target") is not None
 
     def test_mode_description_updated(self):
-        """_CMD_META["/mode"] 描述已更新。"""
+        """_CMD_META["/mode"] 描述已更新为四模式体系。"""
         from tuan_cli.cli.cmd_slash import slash_command_meta
         meta = slash_command_meta()
         desc = meta.get("/mode", "")
-        assert "感通" in desc
-        assert "灵码" in desc
-        assert "闲聊" in desc
-        assert "无界" in desc
-        assert "协同" in desc
+        assert "chat" in desc
+        assert "sync" in desc
+        assert "auto" in desc
+        assert "yolo" in desc
         assert "standard" in desc  # 旧名仍提示可用
+        assert "boundless" in desc  # 旧名仍提示可用
 
 
-# ---------------------------------------------------------------- /mode 五档
-class TestModeFiveTiers:
-    """/mode 五档新名 (gantong/lingma/chat/boundless/collaboration) 可切换。"""
+# ---------------------------------------------------------------- /mode 四档
+class TestModeFourTiers:
+    """/mode 四档正名 (chat/sync/auto/yolo) 可切换。"""
 
     def _handle_mode(self, arg: str):
         captured_switch = {}
@@ -210,23 +216,25 @@ class TestModeFiveTiers:
                     _handle_slash(f"/mode {arg}", None, FakeConfig(), ".")
         return captured_switch
 
-    def test_all_five_modes_accepted(self):
-        """五档新名均可切换, 不报错。"""
-        for mode_name in ("gantong", "lingma", "chat", "boundless", "collaboration"):
+    def test_all_four_modes_accepted(self):
+        """四档正名均可切换, 不报错。"""
+        for mode_name in ("chat", "sync", "auto", "yolo"):
             switch_data = self._handle_mode(mode_name)
             assert switch_data.get("target") == mode_name
 
-    def test_all_modes_stored_as_canonical_id(self):
-        """映射后的存储值是规范 ID。"""
+    def test_aliases_stored_as_canonical_id(self):
+        """旧档别名/旧五模式名映射到规范 ID 后仍可切换 (存储原始 target, 切换时解析)。"""
         expected = {
             "standard": "standard",
             "yolo": "yolo",
             "plan": "plan",
-            "gantong": "gantong",
-            "lingma": "lingma",
+            "auto": "auto",
             "chat": "chat",
+            "sync": "sync",
+            "gantong": "gantong",          # 存储, 切时解析为 auto
+            "lingma": "lingma",            # 存储, 切时解析为 auto
+            "collaboration": "collaboration",  # 存储, 切时解析为 sync
             "boundless": "boundless",
-            "collaboration": "collaboration",
         }
         for arg, expected_id in expected.items():
             switch_data = self._handle_mode(arg)
@@ -248,7 +256,7 @@ class TestModeFiveTiers:
 
         class FakeConfig:
             def __init__(self):
-                self.mode = "collaboration"
+                self.mode = "sync"
 
             def set_user(self, key, value):
                 pass
@@ -260,7 +268,7 @@ class TestModeFiveTiers:
             from tuan_cli.cli.cmd_slash import _handle_slash
             cfg = FakeConfig()
             _handle_slash("/mode", None, cfg, ".")
-        assert any("collaboration" in m for m in captured_info)
+        assert any("sync" in m for m in captured_info)
 
 
 # ---------------------------------------------------------------- /help 分组

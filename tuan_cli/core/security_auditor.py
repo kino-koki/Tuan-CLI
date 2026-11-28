@@ -71,15 +71,15 @@ class AuditRecord:
     action: str                           # allow / confirm / deny
     severity: str                         # none / low / medium / high / critical
     input_summary: str                    # 输入摘要 (命令/参数/内容, 截断到 500 字符)
-    reasons: List[str] = field(default_factory=list)  # 决策理由
-    context: Dict[str, Any] = field(default_factory=dict)  # 决策上下文 (trust_level/yolo/...)
-    features: Dict[str, Any] = field(default_factory=dict)  # 分类器特征 (如有)
+    reasons: list[str] = field(default_factory=list)  # 决策理由
+    context: dict[str, Any] = field(default_factory=dict)  # 决策上下文 (trust_level/yolo/...)
+    features: dict[str, Any] = field(default_factory=dict)  # 分类器特征 (如有)
     session_id: str = ""                  # 所属会话
     agent_id: str = ""                    # Agent 标识
     prev_hash: str = ""                   # 前一条记录的 HMAC (防篡改链)
     record_hash: str = ""                 # 本条记录的 HMAC
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "seq": self.seq, "ts": self.ts, "module": self.module,
             "action": self.action, "severity": self.severity,
@@ -90,7 +90,7 @@ class AuditRecord:
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "AuditRecord":
+    def from_dict(cls, d: dict[str, Any]) -> AuditRecord:
         return cls(
             seq=d.get("seq", 0), ts=d.get("ts", 0.0),
             module=d.get("module", ""), action=d.get("action", ""),
@@ -159,12 +159,17 @@ class SecurityAuditor:
         # → _on_security_event() → record() 是同线程重入路径, 非重入锁会死锁。
         self._lock = threading.RLock()
 
+        # 独立的磁盘写锁 (B3 续轮并发加固): 把 _append_encrypted 的 write/flush/
+        # 周期 fsync 从 self._lock 里摘出来串行化, 护栏线程不再为其它线程的磁盘
+        # I/O 买单。RLock: _close_log_fh 可能由持有写锁的失败路径调用, 需可重入。
+        self._write_lock = threading.RLock()
+
         # 重入深度守卫: 见模块级 _AUDIT_REENTRANT (跨实例共享 —— 多实例订阅
         # 同一全局总线时, per-instance 守卫拦不住跨实例自循环)。
         self._reentrant_depth = threading.local()
 
         # 内存缓冲 (最近 N 条明文, 查询用)
-        self._buffer: List[AuditRecord] = []
+        self._buffer: list[AuditRecord] = []
 
         # E4: 审计关联合并 / 跨会话异常检测 (纯观测, 不参与裁决)
         self._correlator = AuditCorrelator()
@@ -307,9 +312,9 @@ class SecurityAuditor:
         action: str,
         severity: str,
         input_summary: str,
-        reasons: Optional[List[str]] = None,
-        context: Optional[Dict[str, Any]] = None,
-        features: Optional[Dict[str, Any]] = None,
+        reasons: Optional[list[str]] = None,
+        context: Optional[dict[str, Any]] = None,
+        features: Optional[dict[str, Any]] = None,
     ) -> AuditRecord:
         """记录一条安全决策, AEAD 加密落盘, 返回记录。"""
         # 同线程重入守卫: 计数当前线程在 record 里的嵌套深度。
@@ -348,12 +353,19 @@ class SecurityAuditor:
         action: str,
         severity: str,
         input_summary: str,
-        reasons: Optional[List[str]] = None,
-        context: Optional[Dict[str, Any]] = None,
-        features: Optional[Dict[str, Any]] = None,
+        reasons: Optional[list[str]] = None,
+        context: Optional[dict[str, Any]] = None,
+        features: Optional[dict[str, Any]] = None,
         do_correlation: bool = True,
     ) -> AuditRecord:
         """record 的实际实现 (与公开 record 分离以便重入守卫包裹)。"""
+        # B3 续轮并发加固: self._lock 只保护**内存态** (seq 计数 + HMAC 哈希链 +
+        # buffer)。早期版本把 _append_encrypted (write+flush+周期 fsync 磁盘 I/O)
+        # 也放在 self._lock 内 —— 慢盘/杀软扫描下该锁被长时间占用, 安全护栏线程
+        # (经 bus.emit → record) 在锁上阻塞, 把安全测试拖过超时线 (全套件实测复现)。
+        # 现将磁盘写移到 self._lock 外、由独立的 _write_lock 串行化: 护栏线程不再
+        # 为**其它线程**的磁盘 I/O 买单。哈希链在锁内按 seq 顺序推进, 落盘次序
+        # 不影响链完整性; 写仍在 record() 返回前完成, 同步持久性语义不变。
         with self._lock:
             self._seq_counter += 1
             rec = AuditRecord(
@@ -380,43 +392,44 @@ class SecurityAuditor:
             if len(self._buffer) > self._IN_MEMORY_LIMIT:
                 self._buffer = self._buffer[-self._IN_MEMORY_LIMIT:]
 
-            # AEAD 加密落盘
-            self._append_encrypted(rec)
+        # AEAD 加密落盘 (self._lock 外, 由 _write_lock 串行化磁盘 I/O)
+        self._append_encrypted(rec)
 
-            # E4: 关联分析放在写盘之后、且整体 try/except —— 观测层绝不能
-            # 影响审计写入或上游安全裁决。告警只发到已存在的全局事件总线。
-            # do_correlation=False (同线程重入层) 时跳过, 切断自循环递归。
-            if do_correlation:
-                try:
-                    alerts = self._correlator.assess(rec)
-                    if alerts:
-                        self._publish_correlation_alerts(alerts)
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("审计关联失败 (不影响裁决): %s", exc)
+        # E4: 关联分析放在写盘之后、且整体 try/except —— 观测层绝不能
+        # 影响审计写入或上游安全裁决。告警只发到已存在的全局事件总线。
+        # do_correlation=False (同线程重入层) 时跳过, 切断自循环递归。
+        if do_correlation:
+            try:
+                alerts = self._correlator.assess(rec)
+                if alerts:
+                    self._publish_correlation_alerts(alerts)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("审计关联失败 (不影响裁决): %s", exc)
 
-            return rec
+        return rec
 
     def _append_encrypted(self, rec: AuditRecord) -> None:
-        """AEAD 加密并追加写入审计日志。"""
+        """AEAD 加密并追加写入审计日志 (调用方须持有 _write_lock)。"""
         try:
             data = json.dumps(rec.to_dict(), ensure_ascii=False).encode()
             encrypted = self._provider.seal_raw(data, self._crypto_key)
             line = base64.b64encode(encrypted) + b"\n"
-            fh = self._log_fh
-            if fh is None:
-                created = not self._log_file.exists()
-                fh = open(self._log_file, "ab")
-                self._log_fh = fh
-                if created:
-                    self._chmod_600(self._log_file)
-            fh.write(line)
-            fh.flush()
-            # fsync 降频 (5s): write+flush 已满足「进程退出前已落盘」; 逐条
-            # fsync 在慢盘上会把审计密集场景拖过超时线 (实测)。
-            now = time.time()
-            if now - self._last_fsync > 5.0:
-                os.fsync(fh.fileno())
-                self._last_fsync = now
+            with self._write_lock:
+                fh = self._log_fh
+                if fh is None:
+                    created = not self._log_file.exists()
+                    fh = open(self._log_file, "ab")
+                    self._log_fh = fh
+                    if created:
+                        self._chmod_600(self._log_file)
+                fh.write(line)
+                fh.flush()
+                # fsync 降频 (5s): write+flush 已满足「进程退出前已落盘」; 逐条
+                # fsync 在慢盘上会把审计密集场景拖过超时线 (实测)。
+                now = time.time()
+                if now - self._last_fsync > 5.0:
+                    os.fsync(fh.fileno())
+                    self._last_fsync = now
         except Exception as exc:
             # 写失败: 关闭持久句柄 (下次写入重新打开), 不让坏句柄卡死审计链。
             self._close_log_fh()
@@ -424,15 +437,18 @@ class SecurityAuditor:
 
     def _close_log_fh(self) -> None:
         """关闭持久审计写句柄 (写失败/实例清理时)。"""
-        fh, self._log_fh = self._log_fh, None
-        try:
-            if fh is not None:
-                fh.close()
-        except Exception as exc:
-            log.debug("审计日志句柄关闭失败: %s", exc)
+        # _write_lock 是 RLock: 本方法既可能由持有写锁的 _append_encrypted 失败
+        # 路径调用, 也可能由实例清理在锁外调用, RLock 保证前者不自死锁。
+        with self._write_lock:
+            fh, self._log_fh = self._log_fh, None
+            try:
+                if fh is not None:
+                    fh.close()
+            except Exception as exc:
+                log.debug("审计日志句柄关闭失败: %s", exc)
 
     @staticmethod
-    def _publish_correlation_alerts(alerts: List[Any]) -> None:
+    def _publish_correlation_alerts(alerts: list[Any]) -> None:
         """把聚合告警发到**已存在**的全局事件总线 (不主动创建, 避免副作用)。"""
         try:
             from . import security_bus
@@ -452,12 +468,12 @@ class SecurityAuditor:
 
     # ---------------------------------------------------------- E4 关联查询
 
-    def recent_alerts(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def recent_alerts(self, limit: int = 50) -> list[dict[str, Any]]:
         """最近的聚合告警 (给 `tuan harden status` / SIEM 导出消费)。"""
         return [a.to_dict() for a in self._correlator.recent_alerts(limit)]
 
-    def correlation_stats(self) -> Dict[str, Any]:
-        stats: Dict[str, Any] = self._correlator.stats()
+    def correlation_stats(self) -> dict[str, Any]:
+        stats: dict[str, Any] = self._correlator.stats()
         return stats
 
     # ---------------------------------------------------------- 查询
@@ -471,7 +487,7 @@ class SecurityAuditor:
         since: Optional[float] = None,
         until: Optional[float] = None,
         last_n: int = 100,
-    ) -> List[AuditRecord]:
+    ) -> list[AuditRecord]:
         """查询审计记录 (从内存缓冲)。"""
         with self._lock:
             results = list(self._buffer)
@@ -496,13 +512,13 @@ class SecurityAuditor:
                 return sum(1 for r in self._buffer if r.severity == severity)
             return len(self._buffer)
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """审计统计。"""
         with self._lock:
             records = list(self._buffer)
-        actions: Dict[str, int] = {}
-        severities: Dict[str, int] = {}
-        modules: Dict[str, int] = {}
+        actions: dict[str, int] = {}
+        severities: dict[str, int] = {}
+        modules: dict[str, int] = {}
         for r in records:
             actions[r.action] = actions.get(r.action, 0) + 1
             severities[r.severity] = severities.get(r.severity, 0) + 1
@@ -519,13 +535,13 @@ class SecurityAuditor:
 
     # ---------------------------------------------------------- 完整性验证
 
-    def verify_integrity(self) -> Dict[str, Any]:
+    def verify_integrity(self) -> dict[str, Any]:
         """验证审计日志的防篡改链完整性 (全量磁盘重放, 不依赖内存缓冲)。
 
         逐条从磁盘解密重放: 每条记录的 prev_hash 必须等于前一条的 record_hash,
         且每条记录的 record_hash 必须与其内容匹配。任何一条无法解密即判定损坏。
         """
-        records: List[AuditRecord] = []
+        records: list[AuditRecord] = []
         try:
             with open(self._log_file, "rb") as f:
                 for line in f:
@@ -589,7 +605,7 @@ class SecurityAuditor:
         ]
 
         # 按严重度分组
-        by_severity: Dict[str, List[AuditRecord]] = {}
+        by_severity: dict[str, list[AuditRecord]] = {}
         for r in records:
             by_severity.setdefault(r.severity, []).append(r)
 

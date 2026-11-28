@@ -3066,7 +3066,7 @@ error / 模型拒绝），未逐类建立等价裁决表**。本轮一点广度�
 | **N2** | 配置 ``timeout=0.5s``，慢速 drip server 每 0.3s 发 1 字节，实测 ``_exec_http`` 耗时 **2.71s**（5.4 倍）且 ``block=False``、``failures=[]`` | ``urlopen(timeout=)`` 是 socket 级超时不是墙钟；command 有看门狗强杀进程树，三类没有 |
 | **N3** | 模型异常 ``api_key=ghp_... OSC8 RLO`` 原样进 ``HookDecision.reason``（再经 ``ToolResult.content`` 回显）；HTTP 成功 reason 里的 token / RLO 同样原样采纳 | XIV 净化只覆盖 lifecycle 链路 |
 | **N4** | ``urlopen`` 默认跟随 302，POST 改 GET 静默发到**另一主机**（第二 server 收到 501） | URL 白名单 / SSRF 边界缺口 |
-| **N6** | prompt 返回 500000 字符，``reason`` 原样 500000 字符进决策对象 | 三类 hook stdout 无界 |
+| **N6** | prompt 返回 500000 字符，``reason`` 原样 500000 字符进决策对象 | 三类 hook stdout 无畏 |
 | **N7** | ``on_failure=allow`` + HTTP 500 放行、留 ``failure_allowed`` | **判定不该修**，显式逃生口，加回归锁住 |
 
 ### 修复
@@ -3186,7 +3186,7 @@ XV 把三类非进程 hook 收口到 ``hooks/nonprocess.execute()``、把文本�
 | 编号 | 修复前实测 | 判定 |
 |---|---|---|
 | **P1** | ``run_post`` 的 ``tool_result.content`` 含 ``ghp_`` 明文 + OSC 8 + RLO，url hook 的 POST body 与 command hook 的 stdin **原样**；``run_pre`` / ``run_notify`` / ``run_event`` / ``run_decision`` / ``UserPromptSubmit`` 同源 | XIV 只修了 lifecycle 通道，manager 五条链路**全漏** —— 真实凭据外泄给第三方 hook，又一处「收口后剩下的侧门」 |
-| **P2** | ``run_user_prompt_submit`` 把 command hook stdout **原样**注入模型 additionalContext：OSC 8 / RLO / ZWSP / bidi isolate 与伪造系统指令全部原样；30 个 hook 拼出 **30029 码点**（单 hook 截 1000、总长无界） | XV 只净化了三类非进程 hook 的 stdout 与 ``_parse_decision`` 的 ``reason``，唯一剩下的**入站**旁路 |
+| **P2** | ``run_user_prompt_submit`` 把 command hook stdout **原样**注入模型 additionalContext：OSC 8 / RLO / ZWSP / bidi isolate 与伪造系统指令全部原样；30 个 hook 拼出 **30029 码点**（单 hook 截 1000、总长无畏） | XV 只净化了三类非进程 hook 的 stdout 与 ``_parse_decision`` 的 ``reason``，唯一剩下的**入站**旁路 |
 | **P3** | ``run_post`` / ``run_notify`` / ``run_session`` 失败时只有 ``channel_failed`` / ``failed``；docstring 写「不阻断主流程」但实测 ``timeout=1.0s`` 的挂住 url 通知 hook **同步等待 1.00s** | 运维看不出「为什么这次失败没有阻断」；口径不实 |
 | **P4** | ``run_user_prompt_submit(123)`` 抛 ``TypeError: 'int' object is not subscriptable``；``dict`` 抛 ``unhashable type: 'slice'``；``bytes`` 静默失败；``list`` 恰好能跑 | 同一 public 入参四种不同行为 |
 | **N7'** | ``on_failure=allow`` + 通知类失败放行 | **判定不该修**，既有显式逃生口 |

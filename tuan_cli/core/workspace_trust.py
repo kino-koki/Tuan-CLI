@@ -67,7 +67,7 @@ def is_action_allowed(level: str, action: str) -> bool:
     return False
 
 
-def consult_for_shell(level: str, command: str) -> "tuple[str, str]":
+def consult_for_shell(level: str, command: str) -> tuple[str, str]:
     """为 shell 执行提供 fail-closed 裁决, 返回 (action, reason)。
 
     action ∈ {allow, confirm, deny}。本函数不替代 safety 引擎的红线判定,
@@ -105,7 +105,7 @@ class TrustRecord:
     decay_reason: str = ""     # E2: 最近一次自动衰减的原因 (可观测)
     decayed_at: float = 0.0    # E2: 最近一次自动衰减时间
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "path": self.path,
             "level": self.level,
@@ -120,7 +120,7 @@ class TrustRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "TrustRecord":
+    def from_dict(cls, data: dict[str, Any]) -> TrustRecord:
         return cls(
             path=str(data.get("path", "")),
             level=str(data.get("level", TrustLevel.UNKNOWN)),
@@ -151,9 +151,9 @@ class WorkspaceTrust:
     def __init__(self, home: Path) -> None:
         self.home = Path(home)
         self._trust_file = self.home / "workspace_trust.json"
-        self._records: Dict[str, TrustRecord] = {}
-        self._decay_checked: Dict[str, float] = {}  # E2: check_trust 指纹重算节流
-        self._last_used_saved: Dict[str, float] = {}  # E2: last_used 落盘节流
+        self._records: dict[str, TrustRecord] = {}
+        self._decay_checked: dict[str, float] = {}  # E2: check_trust 指纹重算节流
+        self._last_used_saved: dict[str, float] = {}  # E2: last_used 落盘节流
         self._load()
 
     def _load(self) -> None:
@@ -266,7 +266,7 @@ class WorkspaceTrust:
         """快速检查是否只读。"""
         return self.check_trust(path) == TrustLevel.UNTRUSTED
 
-    def list_trusted(self) -> List[TrustRecord]:
+    def list_trusted(self) -> list[TrustRecord]:
         """列出所有已信任的目录。"""
         return [r for r in self._records.values() if r.level == TrustLevel.TRUSTED]
 
@@ -328,7 +328,7 @@ class WorkspaceTrust:
 
         h = hashlib.sha256()
         entries = 0
-        top_dirs: List[str] = []
+        top_dirs: list[str] = []
         for child in sorted(root.iterdir(), key=lambda c: c.name):
             entries += 1
             if entries > _SCAN_MAX_ENTRIES:
@@ -337,7 +337,7 @@ class WorkspaceTrust:
                 top_dirs.append(child.name)
         h.update(("dirs:" + ",".join(sorted(top_dirs)) + "\n").encode("utf-8"))
 
-        sensitive: List[str] = []
+        sensitive: list[str] = []
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             rel_dir = os.path.relpath(dirpath, str(root))
             rel_dir = "" if rel_dir == "." else rel_dir.replace(os.sep, "/")
@@ -431,7 +431,7 @@ class WorkspaceTrust:
             return self.set_trust(path, TrustLevel.LIMITED)
         return record
 
-    def get_project_info(self, path: str) -> Dict[str, Any]:
+    def get_project_info(self, path: str) -> dict[str, Any]:
         """获取项目的信任信息 (供 UI / Web `trust_status` 展示)。
 
         E2: 先走 check_trust 触发衰减, 保证 Web 端显示的级别与 CLI、沙箱

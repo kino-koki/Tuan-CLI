@@ -13,7 +13,7 @@ import argparse
 from typing import Any
 
 # dispatch 子命令共用的五模式 (与 tuan_cli/agents/base.py TaskRequest.mode 对齐)
-_DISPATCH_MODES = ("chat", "collaboration", "qwen_office", "gantong", "lingma", "boundless")
+_DISPATCH_MODES = ("chat", "sync", "qwen_office", "auto", "yolo")
 
 
 class _DedupSub:
@@ -31,10 +31,10 @@ class _DedupSub:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._real, name)
 
-    def add_parser(self, name: str, **kwargs: Any) -> "argparse.ArgumentParser":
+    def add_parser(self, name: str, **kwargs: Any) -> argparse.ArgumentParser:
         if name in self._real.choices:
             return argparse.ArgumentParser(prog=name, add_help=False)
-        parser: "argparse.ArgumentParser" = self._real.add_parser(name, **kwargs)
+        parser: argparse.ArgumentParser = self._real.add_parser(name, **kwargs)
         return parser
 
 
@@ -71,14 +71,14 @@ def _register_subcommand_slices(sub: Any) -> None:
         _fn(sub)
 
 
-def _add_network_parser(sub: Any, name: str, help_text: str) -> "argparse.ArgumentParser":
+def _add_network_parser(sub: Any, name: str, help_text: str) -> argparse.ArgumentParser:
     """注册 `tuan <name> <configuration|con|config> [action key? value?]`。
 
     网络/搜索配置基础设施入口。``network`` 与 ``net`` 等价, command 层又提供
     ``configuration`` / ``con`` / ``config`` 三个等价别名, 满足「长写 tuan network
     configuration、短写 tuan net con」两种肌肉记忆。
     """
-    p: "argparse.ArgumentParser" = sub.add_parser(name, help=help_text)
+    p: argparse.ArgumentParser = sub.add_parser(name, help=help_text)
     p.set_defaults(func="cmd_network")
     nsub = p.add_subparsers(dest="network_cmd", required=True)
     for _n, _h in (
@@ -133,10 +133,10 @@ def register_subcommands(sub: Any) -> None:
         "--mode",
         choices=[
             "standard", "yolo", "plan",
-            "gantong", "lingma", "chat", "boundless", "collaboration", "qwen_office",
+            "chat", "sync", "auto", "yolo", "qwen_office",
         ],
         help="临时切换运行模式 (旧三档 standard/yolo/plan 或六模式 "
-             "gantong/lingma/chat/boundless/collaboration/qwen_office)",
+             "chat/sync/auto/yolo/qwen_office)",
     )
     p.add_argument(
         "--permission-mode",
@@ -201,10 +201,10 @@ def register_subcommands(sub: Any) -> None:
         "--mode",
         choices=[
             "standard", "yolo", "plan",
-            "gantong", "lingma", "chat", "boundless", "collaboration", "qwen_office",
+            "chat", "sync", "auto", "yolo", "qwen_office",
         ],
         help="临时切换运行模式 (旧三档 standard/yolo/plan 或六模式 "
-             "gantong/lingma/chat/boundless/collaboration/qwen_office)",
+             "chat/sync/auto/yolo/qwen_office)",
     )
     p.add_argument(
         "--permission-mode",
@@ -352,10 +352,10 @@ def register_subcommands(sub: Any) -> None:
         "--mode",
         choices=[
             "standard", "yolo", "plan",
-            "gantong", "lingma", "chat", "boundless", "collaboration", "qwen_office",
+            "chat", "sync", "auto", "yolo", "qwen_office",
         ],
         help="临时切换运行模式 (旧三档 standard/yolo/plan 或六模式 "
-             "gantong/lingma/chat/boundless/collaboration/qwen_office)",
+             "chat/sync/auto/yolo/qwen_office)",
     )
     p.set_defaults(func="cmd_agent")
 
@@ -447,7 +447,7 @@ def register_subcommands(sub: Any) -> None:
     )
 
     mode_p = sub.add_parser(
-        "mode", help="五模式切换 (感通/灵码/闲聊/无界/协同; 旧名 standard/yolo/plan 可用)"
+        "mode", help="五模式切换 (chat/sync/auto/yolo; 旧名 standard/yolo/plan 可用)"
     )
     mode_sub = mode_p.add_subparsers(dest="mode_cmd", required=True)
     mode_sub.add_parser("list", help="列出所有模式").set_defaults(func="cmd_mode")
@@ -1189,7 +1189,7 @@ def register_subcommands(sub: Any) -> None:
     sk.set_defaults(func="cmd_skills")
 
     # 同时注册独立 craft 命令 (两种入口等价)
-    cr = sub.add_parser("craft", help="Tuan-Craft 组件工坊 (感通模式组件)")
+    cr = sub.add_parser("craft", help="Tuan-Craft 组件工坊 (auto模式组件)")
     crsub = cr.add_subparsers(dest="skills_action")  # 复用 skills_action 分流
     crsub.add_parser("list", help="列出远程可用的 craft 组件")
     crsub.add_parser("installed", help="列出本地已安装的 craft 组件")

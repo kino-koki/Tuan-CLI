@@ -29,7 +29,7 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _common_ancestor(paths: List[Path]) -> Optional[Path]:
+def _common_ancestor(paths: list[Path]) -> Optional[Path]:
     """返回一组路径的最低公共祖先目录。
 
     用于把插件声明式技能 (可能分散于多个目录) 收敛为一个 _discover
@@ -65,22 +65,22 @@ class PluginManifest:
     license: str = ""
     repository: str = ""
     # 技能列表: [{name, description, path, auto_invoke}]
-    skills: List[Dict[str, Any]] = field(default_factory=list)
+    skills: list[dict[str, Any]] = field(default_factory=list)
     # 钩子: {install, uninstall, enable, disable} — shell 命令或脚本路径
-    hooks: Dict[str, str] = field(default_factory=dict)
+    hooks: dict[str, str] = field(default_factory=dict)
     # 依赖: {plugin-name: version-range}
-    dependencies: Dict[str, str] = field(default_factory=dict)
+    dependencies: dict[str, str] = field(default_factory=dict)
     # 兼容性: {min_tuan_version, min_dsh_version, platforms, requires}
-    compatibility: Dict[str, str] = field(default_factory=dict)
+    compatibility: dict[str, str] = field(default_factory=dict)
     # headersHelper: 生成 HTTP 头的命令
     headers_helper: str = ""
     # 元数据: 任意键值对 (含 tags / category 等 DSH 0.2 字段)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     # 格式来源标记: "tuan" (旧 plugin.json) | "dsh" (DSH 0.2 plugin.toml/plugin.json)
     format: str = "tuan"
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any], fmt: str = "tuan") -> "PluginManifest":
+    def from_dict(cls, data: dict[str, Any], fmt: str = "tuan") -> PluginManifest:
         compat = data.get("compatibility", {}) or {}
         # 规范化 compatibility: 允许字符串或 dict 字段混合
         if not isinstance(compat, dict):
@@ -104,7 +104,7 @@ class PluginManifest:
     def validate_dsh_compat(
         self,
         current_dsh_version: Optional[str] = None,
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """检查当前 DSH 版本是否满足 manifest.compatibility.min_dsh_version。
 
         返回 (ok, reason):
@@ -124,8 +124,8 @@ class PluginManifest:
             f"插件 {self.name} 需要 >={min_dsh}"
         )
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "name": self.name,
             "version": self.version,
         }
@@ -166,7 +166,7 @@ class PluginInfo:
     def qualified_name(self) -> str:
         return self.manifest.name
 
-    def skill_names(self) -> List[str]:
+    def skill_names(self) -> list[str]:
         """返回所有技能的限定名 (plugin:skill 格式)。"""
         return [
             f"{self.manifest.name}:{s['name']}"
@@ -177,7 +177,7 @@ class PluginInfo:
 
 # ================================================================ Semver 兼容性
 
-def _parse_version(v: str) -> Tuple[int, int, int]:
+def _parse_version(v: str) -> tuple[int, int, int]:
     """解析 semver 版本号。"""
     m = re.match(r"^(\d+)\.(\d+)\.(\d+)", v.strip())
     if m:
@@ -229,7 +229,7 @@ class PluginManager:
     def __init__(self, plugins_dir: Path) -> None:
         self.plugins_dir = Path(plugins_dir)
         self.plugins_dir.mkdir(parents=True, exist_ok=True)
-        self._cache: Dict[str, PluginInfo] = {}
+        self._cache: dict[str, PluginInfo] = {}
         self._dsh_version: Optional[str] = None
         self._dsh_version_checked: bool = False
         self._scan()
@@ -285,7 +285,7 @@ class PluginManager:
 
     def resolve_dsh_plugin_format(
         self, plugin_dir: Path,
-    ) -> Optional[Tuple[Dict[str, Any], str]]:
+    ) -> Optional[tuple[dict[str, Any], str]]:
         """检测并解析 DSH 0.2 格式的 plugin.toml / plugin.json。
 
         返回 (data, fmt) 其中 fmt ∈ {"dsh_toml", "dsh_json"}; 非插件目录返回 None。
@@ -359,7 +359,7 @@ class PluginManager:
             return None
         name = plugin_dir.name
         description = ""
-        metadata: Dict[str, Any] = {"dsh_native": True, "entry": str(entry)}
+        metadata: dict[str, Any] = {"dsh_native": True, "entry": str(entry)}
         # 尝试用 Node 读取导出契约 (非阻塞, 失败降级为目录名)
         try:
             loader = DshPluginLoader()
@@ -438,7 +438,7 @@ class PluginManager:
                 log.debug("PluginManager._scan(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
                 continue
 
-    def list_plugins(self) -> List[PluginInfo]:
+    def list_plugins(self) -> list[PluginInfo]:
         """列出所有已安装插件。"""
         return list(self._cache.values())
 
@@ -447,7 +447,7 @@ class PluginManager:
         return self._cache.get(name)
 
     def install_from_directory(
-        self, source: Path, name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
+        self, source: Path, name: Optional[str] = None, config: Optional[dict[str, Any]] = None
     ) -> PluginInfo:
         """从本地目录安装插件 (兼容旧 tuan plugin.json 与 DSH 0.2 plugin.toml)。
 
@@ -558,7 +558,7 @@ class PluginManager:
         self._run_hook(info.path, info.manifest, "disable")
         return True
 
-    def get_all_skills(self) -> List[Dict[str, Any]]:
+    def get_all_skills(self) -> list[dict[str, Any]]:
         """获取所有已启用插件的技能列表。"""
         skills = []
         for info in self._cache.values():
@@ -581,7 +581,7 @@ class PluginManager:
     def inject_skills_to_skill_manager(
         self,
         skill_manager: Any,
-        search_dirs: Optional[List[Tuple[Path, str]]] = None,
+        search_dirs: Optional[list[tuple[Path, str]]] = None,
     ) -> int:
         """把所有已启用插件的技能目录注入到 SkillManager._search_dirs。
 
@@ -655,7 +655,7 @@ class PluginManager:
                         insert_at += 1
         return injected
 
-    def resolve_skill(self, qualified_name: str) -> Optional[Dict[str, Any]]:
+    def resolve_skill(self, qualified_name: str) -> Optional[dict[str, Any]]:
         """解析限定技能名 (plugin:skill) → 技能信息。"""
         if ":" not in qualified_name:
             return None
@@ -721,10 +721,10 @@ class PluginManager:
                 )
         except Exception as exc:
             log.warning("PluginManager._run_hook(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass  # 钩子失败不阻断主流程
+            # 钩子失败不阻断主流程
 
     @staticmethod
-    def _resolve_hook_script(plugin_path: Path, hook_cmd: str) -> Optional[List[str]]:
+    def _resolve_hook_script(plugin_path: Path, hook_cmd: str) -> Optional[list[str]]:
         """若 hook_cmd 指向插件内脚本文件, 返回可执行命令列表; 否则返回 None。
 
         DSH 0.2 hooks 常写为 "scripts/install.sh"; 本方法做跨平台解析:
@@ -773,7 +773,7 @@ class HeadersHelper:
     """
 
     @staticmethod
-    def resolve(command: str, cwd: Optional[Path] = None, timeout: int = 10) -> Dict[str, str]:
+    def resolve(command: str, cwd: Optional[Path] = None, timeout: int = 10) -> dict[str, str]:
         """执行 headersHelper 命令, 返回 HTTP 头字典。"""
         if not command.strip():
             return {}
@@ -807,11 +807,10 @@ class HeadersHelper:
                 return headers
         except Exception as exc:
             log.warning("HeadersHelper.resolve(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return {}
 
     @staticmethod
-    def safe_resolve(command: str, cwd: Optional[Path] = None) -> Dict[str, str]:
+    def safe_resolve(command: str, cwd: Optional[Path] = None) -> dict[str, str]:
         """安全解析: 不继承凭证环境变量, 仅从指定目录执行。"""
         # 清除敏感环境变量
         clean_env = {k: v for k, v in os.environ.items()
@@ -834,7 +833,6 @@ class HeadersHelper:
                 return {str(k): str(v) for k, v in headers.items()}
         except Exception as exc:
             log.warning("HeadersHelper.safe_resolve(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return {}
 
 
@@ -1240,12 +1238,12 @@ class DshPluginLoader:
 
     # ------------------------------------------------------------- 子进程执行
 
-    def _run(self, plugin_url: str, op: str, config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def _run(self, plugin_url: str, op: str, config: Optional[dict[str, Any]]) -> dict[str, Any]:
         """执行引导脚本, 返回解析后的 JSON payload (dict)。"""
         return self._run_env(plugin_url, op, config, {})
 
-    def _run_env(self, plugin_url: str, op: str, config: Optional[Dict[str, Any]],
-                 extra_env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    def _run_env(self, plugin_url: str, op: str, config: Optional[dict[str, Any]],
+                 extra_env: Optional[dict[str, str]] = None) -> dict[str, Any]:
         """执行引导脚本 (可附加环境变量), 返回解析后的 JSON payload (dict)。"""
         import subprocess
 
@@ -1294,7 +1292,7 @@ class DshPluginLoader:
 
     # ------------------------------------------------------------- 公共 API
 
-    def describe(self, plugin_dir: Path) -> Dict[str, Any]:
+    def describe(self, plugin_dir: Path) -> dict[str, Any]:
         """读取插件导出契约 (name/inject/hasConfig/hasApply), 不实例化。"""
         entry = self.plugin_entry(plugin_dir)
         if entry is None:
@@ -1309,7 +1307,7 @@ class DshPluginLoader:
         log.debug("DshPluginLoader.describe(): %s", payload.get("error"))
         return {}
 
-    def list_skills(self, plugin_dir: Path, config: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def list_skills(self, plugin_dir: Path, config: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
         """加载插件并列出其注册 provider 的技能候选摘要。"""
         entry = self.plugin_entry(plugin_dir)
         if entry is None:
@@ -1322,7 +1320,7 @@ class DshPluginLoader:
         log.debug("DshPluginLoader.list_skills(): %s", payload.get("error"))
         return []
 
-    def get_skills(self, plugin_dir: Path, config: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def get_skills(self, plugin_dir: Path, config: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
         """加载插件并返回全部技能完整定义 (含 content)。"""
         entry = self.plugin_entry(plugin_dir)
         if entry is None:
@@ -1336,7 +1334,7 @@ class DshPluginLoader:
         return []
 
     def emit_mutation(self, plugin_dir: Path, actor: str = "edit",
-                      path: str = "SKILL.md") -> Dict[str, Any]:
+                      path: str = "SKILL.md") -> dict[str, Any]:
         """验证 observeHostMutation 接线: 派发 fs/observed 事件, 观察 host 是否响应。
 
         走 tuan-skills-bundle 真实事件过滤 (actor.name in {"edit","write"}),
@@ -1355,13 +1353,13 @@ class DshPluginLoader:
             return data
         return {"fired": 0, "mutationCount": 0, "listeners": 0, "emitErrors": [payload.get("error", "mutation 失败")]}
 
-    def load_provider_info(self, plugin_dir: Path, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def load_provider_info(self, plugin_dir: Path, config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """综合描述: 元数据 + 技能候选摘要, 供 info 命令展示。"""
         meta = self.describe(plugin_dir)
         skills = self.list_skills(plugin_dir, config)
         return {"meta": meta, "skills": skills}
 
-    def apply_plugin(self, plugin_dir: Path, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def apply_plugin(self, plugin_dir: Path, config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """完整运行时执行插件 apply(), 汇总注册结果。
 
         返回 {applied, providerCount, eventCount, skills, injectResolved}。
@@ -1394,7 +1392,7 @@ class DshPluginLoader:
                 return cand
         return None
 
-    def read_patch(self, plugin_dir: Path) -> Dict[str, Any]:
+    def read_patch(self, plugin_dir: Path) -> dict[str, Any]:
         """解析 DSH 0.2 cordis.patch.yml 为结构化 insert/remove 清单。
 
         DSH patch 语义 (dsh-app-boot): 顶层是操作列表, 每项为
@@ -1417,8 +1415,8 @@ class DshPluginLoader:
                 raw = yaml.safe_load(fh) or []
             if not isinstance(raw, list):
                 raw = [raw]
-            inserts: List[Dict[str, Any]] = []
-            removes: List[Dict[str, Any]] = []
+            inserts: list[dict[str, Any]] = []
+            removes: list[dict[str, Any]] = []
             for op in raw:
                 if not isinstance(op, dict):
                     continue
@@ -1437,11 +1435,11 @@ class DshPluginLoader:
 
     def apply_patch(
         self,
-        patch: Dict[str, Any],
+        patch: dict[str, Any],
         target: Path,
         *,
         overwrite: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """把 DSH cordis.patch.yml 的 insert/remove 应用到目标 YAML 的 services 段。
 
         DSH harness 引导语义 (dsh-app-boot): patch 是对目标配置文件的 `services`
@@ -1464,7 +1462,7 @@ class DshPluginLoader:
             return {"ok": False, "error": f"目标不存在且 remove 非空: {target}"}
 
         # 读现有 services (目标不存在 → 空)
-        services: List[Dict[str, Any]] = []
+        services: list[dict[str, Any]] = []
         if target.exists():
             try:
                 with open(target, encoding="utf-8") as fh:
@@ -1476,7 +1474,7 @@ class DshPluginLoader:
                 return {"ok": False, "error": f"读取目标失败: {exc}"}
 
         # remove: 按 id 或 name 匹配整行删除
-        removed: List[str] = []
+        removed: list[str] = []
         for row in removes:
             key = row.get("id") or row.get("name")
             if not key:
@@ -1487,7 +1485,7 @@ class DshPluginLoader:
                 removed.append(str(key))
 
         # insert: 按 id/name 整行替换 (存在) 或追加 (不存在)
-        inserted: List[str] = []
+        inserted: list[str] = []
         for row in inserts:
             key = row.get("id") or row.get("name")
             if not key:
@@ -1514,10 +1512,10 @@ class DshPluginLoader:
             return {"ok": False, "error": f"写入目标失败: {exc}"}
         return {"ok": True, "target": str(target), "inserted": inserted, "removed": removed}
 
-    def plugin_info(self, plugin_dir: Path, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def plugin_info(self, plugin_dir: Path, config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """聚合插件完整画像: 原生契约 + patch 清单 + provider 技能。"""
         plugin_dir = Path(plugin_dir)
-        info: Dict[str, Any] = {
+        info: dict[str, Any] = {
             "is_native": self.is_dsh_native(plugin_dir),
             "entry": str(self.plugin_entry(plugin_dir)) if self.is_dsh_native(plugin_dir) else None,
             "meta": self.describe(plugin_dir),
@@ -1531,7 +1529,7 @@ class DshPluginLoader:
 
     # ------------------------------------------------------------- Config schema
 
-    def schema_info(self, plugin_dir: Path) -> Dict[str, Any]:
+    def schema_info(self, plugin_dir: Path) -> dict[str, Any]:
         """读取插件 Config schema 的字段形状与默认值 (schemastery z.object)。
 
         返回 {hasConfig, fields: {key: {type, default}}}。加载失败返回空。
@@ -1546,7 +1544,7 @@ class DshPluginLoader:
         log.debug("DshPluginLoader.schema_info(): %s", payload.get("error"))
         return {"hasConfig": False, "fields": {}}
 
-    def validate_config(self, plugin_dir: Path, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def validate_config(self, plugin_dir: Path, config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """经插件 Config.parse 校验配置。
 
         返回 {valid: bool, config?: 规范化后的配置, error?: 错误消息}。

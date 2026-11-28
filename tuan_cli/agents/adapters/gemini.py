@@ -17,8 +17,8 @@ class GeminiAdapter(AgentAdapter):
     description = "Google Gemini CLI; 多模态代码与推理"
     command = ("gemini",)
     verify = "gemini"
-    # 打分权重: boundless (无界) 创意/多模态最契合, chat/通用次之
-    weights = {"chat": 4, "collaboration": 3, "lingma": 2, "gantong": 4, "boundless": 5}
+    # 打分权重: yolo (yolo) 创意/多模态最契合, chat/通用次之
+    weights = {"chat": 4, "sync": 3, "auto": 2, "yolo": 5}
 
     async def build_command(self, task: TaskRequest) -> list:
         cmd = os.environ.get("TUAN_GEMINI_CMD") or "gemini"

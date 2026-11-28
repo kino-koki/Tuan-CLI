@@ -76,24 +76,24 @@ class PermissionProfileView:
     can_write_cwd: bool = False
 
     @classmethod
-    def disabled(cls) -> "PermissionProfileView":
+    def disabled(cls) -> PermissionProfileView:
         return cls(no_fs_sandbox_policy=True,
                    has_full_disk_write_access=True)
 
     @classmethod
-    def external(cls) -> "PermissionProfileView":
+    def external(cls) -> PermissionProfileView:
         return cls(no_fs_sandbox_policy=True)
 
     @classmethod
-    def workspace_write(cls) -> "PermissionProfileView":
+    def workspace_write(cls) -> PermissionProfileView:
         return cls(can_write_cwd=True)
 
     @classmethod
-    def read_only(cls) -> "PermissionProfileView":
+    def read_only(cls) -> PermissionProfileView:
         return cls()
 
     @classmethod
-    def managed_restricted(cls) -> "PermissionProfileView":
+    def managed_restricted(cls) -> PermissionProfileView:
         """对齐上游测试：只允许写别处、不允许写 cwd -> 仍要警告。"""
         return cls(has_full_disk_write_access=False, can_write_cwd=False)
 
@@ -103,18 +103,18 @@ class AddDirDecision:
     """结构化决策（本地化增强，替代上游「只返回一句字符串」）。"""
 
     ignored: bool
-    dirs: List[str] = field(default_factory=list)
+    dirs: list[str] = field(default_factory=list)
     reason: str = ""
     warning: Optional[str] = None
     actionable_hint: Optional[str] = None
-    path_problems: List[str] = field(default_factory=list)
+    path_problems: list[str] = field(default_factory=list)
 
     @property
-    def effective_dirs(self) -> List[str]:
+    def effective_dirs(self) -> list[str]:
         """调用方**必须**用这个取实际生效的目录列表。"""
         return [] if self.ignored else list(self.dirs)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "ignored": self.ignored,
             "dirs": list(self.dirs),
@@ -127,7 +127,7 @@ class AddDirDecision:
 
 
 def validate_paths(additional_dirs: Sequence[str],
-                    *, base_cwd: Optional[str] = None) -> List[str]:
+                    *, base_cwd: Optional[str] = None) -> list[str]:
     """本地化安全增强：拒绝 ``..`` 逃逸 / 控制字符 / NUL / 空串。
 
     **刻意不做「越出 cwd」判定** —— ``--add-dir`` 的本意就是添加
@@ -136,7 +136,7 @@ def validate_paths(additional_dirs: Sequence[str],
     路径串（``..``、控制字符）送进去；symlink 由下游隔离层处理。
     ``base_cwd`` 仅用于把相对路径拼成绝对路径做 ``..`` 复核。
     """
-    problems: List[str] = []
+    problems: list[str] = []
     for raw in additional_dirs:
         if not isinstance(raw, str) or not raw.strip():
             problems.append("empty --add-dir entry")
@@ -217,7 +217,7 @@ def decide_add_dirs(
         path_problems=problems)
 
 
-def enforce(decision: AddDirDecision) -> Dict[str, Any]:
+def enforce(decision: AddDirDecision) -> dict[str, Any]:
     """fail-closed 出口：返回可直接给工具层的裁决，不给"忘了看警告"留空间。"""
     if decision.ignored:
         return {"allowed": False, "reason": decision.reason,
@@ -228,7 +228,7 @@ def enforce(decision: AddDirDecision) -> Dict[str, Any]:
             "effective_dirs": list(decision.dirs)}
 
 
-def constants() -> Dict[str, Any]:
+def constants() -> dict[str, Any]:
     return {"warning_template_en": WARNING_TEMPLATE_EN,
             "warning_template_zh": WARNING_TEMPLATE_ZH,
             "early_return_branches": 4}

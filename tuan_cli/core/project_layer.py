@@ -202,7 +202,7 @@ class ProjectLayer:
     def _index_file(self) -> Path:
         return home_dir() / "projects.json"
 
-    def _register_global(self, meta: Dict[str, Any]) -> None:
+    def _register_global(self, meta: dict[str, Any]) -> None:
         """把项目登记到全局索引 ~/.tuan/projects.json。"""
         f = self._index_file()
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -221,7 +221,7 @@ class ProjectLayer:
         )
         self._write_json(f, {"projects": items})
 
-    def list_projects(self) -> List[Dict[str, Any]]:
+    def list_projects(self) -> list[dict[str, Any]]:
         """列出已知项目 (从全局索引读, 顺带核对目录是否还在)。"""
         f = self._index_file()
         if not f.exists():
@@ -243,15 +243,15 @@ class ProjectLayer:
     # ------------------------------------------------------------ 小工具
 
     @staticmethod
-    def _read_json(path: Path) -> Dict[str, Any]:
+    def _read_json(path: Path) -> dict[str, Any]:
         try:
             with open(path, "r", encoding="utf-8") as f:
-                return cast(Dict[str, Any], json.load(f))
+                return cast(dict[str, Any], json.load(f))
         except (OSError, json.JSONDecodeError):
             return {}
 
     @staticmethod
-    def _write_json(path: Path, data: Dict[str, Any]) -> None:
+    def _write_json(path: Path, data: dict[str, Any]) -> None:
         tmp = path.with_suffix(path.suffix + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)

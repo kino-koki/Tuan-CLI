@@ -41,8 +41,8 @@ class Blackboard:
     """
 
     def __init__(self) -> None:
-        self._store: Dict[str, Any] = {}
-        self._log: List[Dict[str, str]] = []
+        self._store: dict[str, Any] = {}
+        self._log: list[dict[str, str]] = []
         self._lock = threading.Lock()
 
     def write(self, key: str, value: str, by: str = "worker") -> None:
@@ -54,7 +54,7 @@ class Blackboard:
         with self._lock:
             return self._store.get(key)
 
-    def get_all(self) -> Dict[str, Any]:
+    def get_all(self) -> dict[str, Any]:
         with self._lock:
             return dict(self._store)
 
@@ -83,7 +83,7 @@ class SwarmPlan:
     """planner 产出的拆解计划。"""
 
     goal: str
-    tasks: List[Dict[str, str]] = field(default_factory=list)  # [{id, title, prompt, depends_on}]
+    tasks: list[dict[str, str]] = field(default_factory=list)  # [{id, title, prompt, depends_on}]
     notes: str = ""
 
 
@@ -93,7 +93,7 @@ class Collaboration:
 
     goal: str
     plan: SwarmPlan
-    worker_results: List[SubResult]
+    worker_results: list[SubResult]
     accepted: str = ""          # acceptor 验收后的最终报告
     blackboard_log: str = ""
     elapsed: float = 0.0
@@ -161,7 +161,7 @@ class Swarm:
         max_workers: Optional[int] = None,
         planner_fn: Optional[Callable[[str], SwarmPlan]] = None,
         acceptor_fn: Optional[Callable[[str, SwarmPlan, str, Blackboard], str]] = None,
-        worker_overrides: Optional[Dict[str, Any]] = None,
+        worker_overrides: Optional[dict[str, Any]] = None,
         isolation: str = "process",
         pool: Optional[SubAgentPool] = None,
         n_hint: int = 4,
@@ -192,7 +192,7 @@ class Swarm:
 
     # ---------------------------------------------------------- 模型解析
 
-    def _default_worker_overrides(self) -> Dict[str, Any]:
+    def _default_worker_overrides(self) -> dict[str, Any]:
         """弱模型覆盖层: 从 model.worker 取 provider/model/base_url/api_key_env;
         缺省字段从主 model 继承 (保证只配 provider 也能跑)。"""
         main = self.config.get("model") or {}
@@ -207,7 +207,7 @@ class Swarm:
                 ov[k] = main[k]
         return ov
 
-    def planner_overrides(self) -> Dict[str, Any]:
+    def planner_overrides(self) -> dict[str, Any]:
         """强模型覆盖层: provider 留空 = 不切换 (用主模型)。"""
         p = dict(self.planner)
         provider = (p.get("provider") or "").strip()
@@ -264,31 +264,31 @@ class Swarm:
     # ---------------------------------------------------------- 执行
 
     @staticmethod
-    def _split_dep_ids(raw: Optional[str]) -> List[str]:
+    def _split_dep_ids(raw: Optional[str]) -> list[str]:
         """拆依赖声明: "T1" / "T1,T2" / "T1; T2" 均可。"""
         return [d for d in re.split(r"[,，;；\s]+", str(raw or "").strip()) if d]
 
     @staticmethod
-    def _build_waves(plan: SwarmPlan) -> List[List[Dict[str, str]]]:
+    def _build_waves(plan: SwarmPlan) -> list[list[dict[str, str]]]:
         """按 depends_on 把任务拓扑分波 (Kahn 式贪心), 波内任务互相独立可并发。
 
         - 未知依赖 id 视为已满足 (planner 幻觉不应导致死锁);
         - 自引用依赖忽略;
         - 剩余任务若有循环依赖, 兜底整体放进最后一波 (宁可并发序不理想, 不丢任务)。
         """
-        pos_of: Dict[str, List[int]] = {}
+        pos_of: dict[str, list[int]] = {}
         for i, t in enumerate(plan.tasks):
             tid = str(t.get("id") or f"T{i+1}")
             t["id"] = tid
             pos_of.setdefault(tid, []).append(i)
-        deps: List[set] = []
+        deps: list[set] = []
         for i, t in enumerate(plan.tasks):
             want: set = set()
             for d in Swarm._split_dep_ids(t.get("depends_on")):
                 if d != str(t["id"]):
                     want.update(pos_of.get(d, []))
             deps.append(want)
-        waves: List[List[Dict[str, str]]] = []
+        waves: list[list[dict[str, str]]] = []
         placed: set = set()
         todo = list(range(len(plan.tasks)))
         while todo:
@@ -303,7 +303,7 @@ class Swarm:
             waves.append([plan.tasks[i] for i in wave])
         return waves
 
-    def _build_worker_prompts(self, plan: SwarmPlan, board: Blackboard) -> List[SubTask]:
+    def _build_worker_prompts(self, plan: SwarmPlan, board: Blackboard) -> list[SubTask]:
         """把规划转成带"黑板上下文"的子任务 prompt。
 
         若某任务 depends_on 其它任务, 把被依赖方在黑板上的结果注入其 prompt,
@@ -312,8 +312,8 @@ class Swarm:
         return self._prompts_for(plan.tasks, board)
 
     @staticmethod
-    def _prompts_for(tasks: List[Dict[str, str]], board: Blackboard) -> List[SubTask]:
-        out: List[SubTask] = []
+    def _prompts_for(tasks: list[dict[str, str]], board: Blackboard) -> list[SubTask]:
+        out: list[SubTask] = []
         for t in tasks:
             prompt = t["prompt"]
             blocks = []
@@ -327,7 +327,7 @@ class Swarm:
         return out
 
     @staticmethod
-    def _order_results(results: List[SubResult], plan: SwarmPlan) -> List[SubResult]:
+    def _order_results(results: list[SubResult], plan: SwarmPlan) -> list[SubResult]:
         """分波执行不改变报告顺序: 按 plan.tasks 原顺序重排结果。"""
         order = {str(t["id"]): i for i, t in enumerate(plan.tasks)}
         return sorted(results, key=lambda r: order.get(str(r.task_id), len(order)))
@@ -345,7 +345,6 @@ class Swarm:
                 agent.model = self.kernel.require("model_adapter")
             except Exception as exc:  # noqa: BLE001
                 log.warning("Swarm._sync_main_agent_model(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def _strong_switch_on(self, phase: str) -> Any:
         """规划/验收前临时切到强模型, 返回还原上下文 (无需切换时返回 None)。
@@ -375,14 +374,12 @@ class Swarm:
             self.config.data = patch_replace(self.config.data, before)
         except Exception as exc:  # noqa: BLE001
             log.warning("Swarm._strong_switch_off(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         try:
             self.kernel.unprovide("model_adapter")
             if prev_adapter is not None:
                 self.kernel.provide("model_adapter", prev_adapter, owner="model")
         except Exception as exc:  # noqa: BLE001
             log.warning("Swarm._strong_switch_off(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         self._sync_main_agent_model()
 
     # ---------------------------------------------------------- 执行入口
@@ -414,7 +411,7 @@ class Swarm:
             isolation=self.isolation,
             model_overrides=self.worker_overrides,
         )
-        all_results: List[SubResult] = []
+        all_results: list[SubResult] = []
         for wave in self._build_waves(plan):
             # 每波用当前黑板构建 prompt —— 前波结果已在黑板上, 后波任务能读到
             results = pool.dispatch(self._prompts_for(wave, board), stream=False, on_error=None)

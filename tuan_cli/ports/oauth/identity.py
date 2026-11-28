@@ -152,7 +152,6 @@ def create_kimi_device_id(
         except Exception as exc:
             # Telemetry callback must not affect device id creation.
             log.warning("create_kimi_device_id(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     return new_id
 
 

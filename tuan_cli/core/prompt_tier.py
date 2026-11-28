@@ -68,7 +68,7 @@ log = logging.getLogger(__name__)
 
 COMPACT: str = "compact"
 FULL: str = "full"
-TIER_NAMES: Tuple[str, str] = (COMPACT, FULL)
+TIER_NAMES: tuple[str, str] = (COMPACT, FULL)
 
 #: 大上下文模型的下界: 上下文窗口 >= 128k (131_072) 的模型即视为「大上下文模型」,
 #: 拿 full 档提示词; 低于此值才是 compact 档。
@@ -92,7 +92,7 @@ DEFAULT_CONTEXT_WINDOW: int = LARGE_CONTEXT_WINDOW_MIN
 DEFAULT_TIER: str = "auto"
 
 #: 供应商级默认上下文窗口 (与 TUI 底栏展示口径保持一致)。
-PROVIDER_CONTEXT_WINDOWS: Dict[str, int] = {
+PROVIDER_CONTEXT_WINDOWS: dict[str, int] = {
     "deepseek": 128 * 1024,
     "moonshot": 128 * 1024,
     "kimi": 128 * 1024,
@@ -241,7 +241,7 @@ class PromptBudget:
         memory_notes_max_lines: int,
         project_doc_max_bytes: int,
         long_memory_max_chars: int,
-    ) -> Tuple[int, int, int, int]:
+    ) -> tuple[int, int, int, int]:
         """把用户配置值与本档上限取 min, 返回收紧后的四元组。
 
         只管「量」的收紧, 不管「有没有」—— 代码库地图是否注入由
@@ -256,7 +256,7 @@ class PromptBudget:
 
 
 #: 各档默认预算。full 档上限远超内置默认值, 保证 full == 历史行为。
-DEFAULT_TIER_BUDGETS: Dict[str, PromptBudget] = {
+DEFAULT_TIER_BUDGETS: dict[str, PromptBudget] = {
     COMPACT: PromptBudget(
         skill_limit=2,
         memory_notes_max_lines=100,
@@ -282,7 +282,7 @@ def budget_for_tier(
     因此「只配 compact」也不会让 full 档查表失败。
     """
     table = budgets if budgets else DEFAULT_TIER_BUDGETS
-    merged: Dict[str, PromptBudget] = dict(DEFAULT_TIER_BUDGETS)
+    merged: dict[str, PromptBudget] = dict(DEFAULT_TIER_BUDGETS)
     for key, value in table.items():
         name = str(key).strip().lower()
         if name in TIER_NAMES and isinstance(value, PromptBudget):
@@ -316,11 +316,10 @@ def _cfg_get(config: Any, dotted: str, default: Any = None) -> Any:
             return default if val is None else val
         except Exception as exc:  # noqa: BLE001 - 配置对象形态各异, 读失败走默认
             log.warning("_cfg_get(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     return default
 
 
-def budgets_from_config(config: Any) -> Optional[Dict[str, PromptBudget]]:
+def budgets_from_config(config: Any) -> Optional[dict[str, PromptBudget]]:
     """把 ``prompt.tiers`` 配置解析为 ``{档位: PromptBudget}``。
 
     配置缺字段时该档沿用内置默认值逐字段补齐, 保证半配置也不会产生残缺预算。
@@ -329,7 +328,7 @@ def budgets_from_config(config: Any) -> Optional[Dict[str, PromptBudget]]:
     table = _cfg_get(config, "prompt.tiers")
     if not isinstance(table, Mapping):
         return None
-    out: Dict[str, PromptBudget] = {}
+    out: dict[str, PromptBudget] = {}
     for tier_name, fields in table.items():
         key = str(tier_name).strip().lower()
         if key not in TIER_NAMES or not isinstance(fields, Mapping):
@@ -387,7 +386,7 @@ def resolve_prompt_budget(
     context_window: Optional[int] = None,
     tier: Optional[str] = None,
     budgets: Optional[Mapping[str, PromptBudget]] = None,
-) -> Tuple[str, int, PromptBudget]:
+) -> tuple[str, int, PromptBudget]:
     """一站式解析: 返回 ``(档位名, 推断窗口, 该档预算)``。
 
     供 Agent / 测试共用。config 可空 (纯参数调用), 此时完全依赖显式参数。

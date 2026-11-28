@@ -36,8 +36,8 @@ _PROBES = (
 
 def run_all_probes() -> dict:
     """纯 stdlib 全量自检，返回结构化报告。"""
-    results: Dict[str, dict] = {}
-    problems: List[str] = []
+    results: dict[str, dict] = {}
+    problems: list[str] = []
     total_checks = 0
     for name, fn in _PROBES:
         try:
@@ -67,7 +67,7 @@ def run_all_probes() -> dict:
 
 def probe_selftest() -> dict:
     """harness 自身：坏探针必须被判失败，不能吞成通过。"""
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:

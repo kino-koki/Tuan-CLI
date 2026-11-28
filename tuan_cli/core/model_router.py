@@ -31,7 +31,7 @@ class AgentModelRouter:
         self.config = config
         self.kernel = kernel
         self._model_switcher: Optional[Callable[..., Any]] = None
-        self.last_route: Optional[Dict[str, Any]] = None
+        self.last_route: Optional[dict[str, Any]] = None
 
     def maybe_route(
         self,

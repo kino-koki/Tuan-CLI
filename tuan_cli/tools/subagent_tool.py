@@ -34,12 +34,12 @@ _MAX_SUMMARY_LEN = 8000
 _MAX_CHAIN_DEPTH = 5
 
 
-def _load_named_agent(spec: Any) -> Tuple[str, Tuple[str, ...], Tuple[str, ...]]:
+def _load_named_agent(spec: Any) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """把一份命名 agent 定义映射为 (system_extra, 工具白名单, 额外排除)。"""
     return spec.system_extra, spec.tools, spec.exclude_tools
 
 
-def _fold_whitelist(excluded: set, whitelist: Tuple[str, ...], all_names: Any) -> set:
+def _fold_whitelist(excluded: set, whitelist: tuple[str, ...], all_names: Any) -> set:
     """把"白名单之外的全部工具"折算进排除集 (命名 agent 的工具约束)。
 
     不新增 Agent 签名, 复用既有 exclude_tools 端到端过滤。``all_names`` 可以是
@@ -65,7 +65,7 @@ def _resolve_subagent_params(
     name: str,
     *,
     depth: int = 0,
-) -> Tuple[set, str]:
+) -> tuple[set, str]:
     """解析子代理的隔离参数: (排除集, system_extra)。同步/后台两路径共用。
 
     - 默认排除: session/mcp 不需要子代理管理;
@@ -81,7 +81,7 @@ def _resolve_subagent_params(
     if depth >= _MAX_CHAIN_DEPTH:
         excluded.add("subagent")
 
-    tool_whitelist: Tuple[str, ...] = ()
+    tool_whitelist: tuple[str, ...] = ()
     system_extra = instructions.strip() if instructions else ""
     if name:
         from ..core.agents_registry import load_agent
@@ -101,7 +101,6 @@ def _resolve_subagent_params(
             _fold_whitelist(excluded, tool_whitelist, getattr(registry, "tools", []) or [])
         except Exception as exc:  # noqa: BLE001
             log.warning("_resolve_subagent_params(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     return excluded, system_extra
 
 
@@ -230,7 +229,6 @@ def _run_subagent(
             close_agent_session(sub_agent)
         except Exception as exc:  # noqa: BLE001
             log.warning("_run_subagent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # 截断过长的摘要
     if answer and len(answer) > _MAX_SUMMARY_LEN:

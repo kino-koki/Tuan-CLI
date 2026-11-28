@@ -143,37 +143,37 @@ class AppCommand:
     """类型化出站命令（对齐上游：调用点不再重复拼事件）。"""
 
     kind: CommandKind
-    payload: Dict[str, Any] = field(default_factory=dict)
+    payload: dict[str, Any] = field(default_factory=dict)
 
     # ------------------------------------------------------------ 构造器
     @classmethod
-    def interrupt(cls) -> "AppCommand":
+    def interrupt(cls) -> AppCommand:
         return cls(CommandKind.INTERRUPT)
 
     @classmethod
-    def run_user_shell_command(cls, command: str) -> "AppCommand":
+    def run_user_shell_command(cls, command: str) -> AppCommand:
         return cls(CommandKind.RUN_USER_SHELL_COMMAND, {"command": command})
 
     @classmethod
     def exec_approval(cls, id: str, decision: str,
-                      turn_id: Optional[str] = None) -> "AppCommand":
+                      turn_id: Optional[str] = None) -> AppCommand:
         return cls(CommandKind.EXEC_APPROVAL,
                    {"id": id, "turn_id": turn_id, "decision": decision})
 
     @classmethod
-    def patch_approval(cls, id: str, decision: str) -> "AppCommand":
+    def patch_approval(cls, id: str, decision: str) -> AppCommand:
         return cls(CommandKind.PATCH_APPROVAL, {"id": id, "decision": decision})
 
     @classmethod
-    def compact(cls) -> "AppCommand":
+    def compact(cls) -> AppCommand:
         return cls(CommandKind.COMPACT)
 
     @classmethod
-    def set_thread_name(cls, name: str) -> "AppCommand":
+    def set_thread_name(cls, name: str) -> AppCommand:
         return cls(CommandKind.SET_THREAD_NAME, {"name": name})
 
     @classmethod
-    def review(cls, target: str) -> "AppCommand":
+    def review(cls, target: str) -> AppCommand:
         return cls(CommandKind.REVIEW, {"target": target})
 
     @classmethod
@@ -181,7 +181,7 @@ class AppCommand:
                   cloud_submission: CloudSubmissionIntent,
                   client_user_message_id: str, items: list,
                   cwd: str, approval_policy: str, model: str,
-                  effort: Optional[str] = None) -> "AppCommand":
+                  effort: Optional[str] = None) -> AppCommand:
         """对齐上游 ``user_turn(..)`` 的关键字段（本地化为 str 而非 Rust 类型）。"""
         return cls(CommandKind.USER_TURN, {
             "turn_trigger": turn_trigger,
@@ -204,7 +204,7 @@ class AppCommand:
         return self.kind in IMPLEMENTED_KINDS
 
     # ------------------------------------------------------------ 序列化
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """会话录制用；``Redacted`` 值恒为 ``<redacted>``，递归生效。"""
         def clean(v: Any) -> Any:
             if isinstance(v, Redacted):
@@ -241,8 +241,8 @@ class UserVerificationResponse:
     proof: Optional[Redacted] = None
     error: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"kind": self.kind.value}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"kind": self.kind.value}
         if self.error is not None:
             out["error"] = self.error
         # 刻意不写 proof：对齐 serde(skip_serializing)
@@ -262,5 +262,5 @@ class UserVerificationFailure:
         self.message = message
         self.details = details
 
-    def to_dict(self) -> Dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         return {"message": self.message, "details": self.details}

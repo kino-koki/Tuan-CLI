@@ -1,14 +1,13 @@
-"""五模式注册表 —— ID → 元数据的单一来源。
+"""四模式注册表 —— ID → 元数据的单一来源。
 
-模式体系（§3 五模式完整切换 + §5 能力矩阵）：
-    感通 (gantong)     L3 高成本/不可逆二次确认，官方多模态
-    灵码 (lingma)      L3 代码开发，Shell + 审计 + 沙箱
-    闲聊 (chat)        L0 受限陪伴，仅对话与记忆沙箱
-    无界 (boundless)   L4 全能力，桌面白名单，Android 物理禁用
-    协同 (collaboration) L2 工作区读写 + 审计，Shell 禁用
+模式体系（§3 四模式完整切换 + §5 能力矩阵）：
+    chat  L0 受限陪伴，仅对话与记忆沙箱
+    sync  L2 工作区读写 + 审计，Shell 禁用
+    auto  L3 通用自动模式（多模态 + 代码开发合并）
+    yolo  L4 全能力，桌面白名单，Android 物理禁用
 
-历史三档别名（standard/yolo/plan）全部保留为别名（MODE_ALIASES），
-通过 get_mode_meta 统一解析，不丢失向后兼容性。
+历史旧名（standard/plan/gantong/lingma/collaboration/boundless）已全部
+删除，不再是合法模式 ID；调用方传入旧名将抛 ValueError。
 """
 
 from __future__ import annotations
@@ -19,47 +18,48 @@ from typing import Any, Dict, Tuple
 # 常量
 # =====================================================================
 
-MODE_IDS: Tuple[str, ...] = (
-    "gantong",
-    "lingma",
+MODE_IDS: tuple[str, ...] = (
     "chat",
-    "boundless",
-    "collaboration",
+    "sync",
+    "auto",
+    "yolo",
 )
 
-MODE_NAMES: Dict[str, str] = {
-    "gantong": "感通",
-    "lingma": "灵码",
-    "chat": "闲聊",
-    "boundless": "无界",
-    "collaboration": "协同",
+MODE_NAMES: dict[str, str] = {
+    "chat": "chat",
+    "sync": "sync",
+    "auto": "auto",
+    "yolo": "yolo",
 }
 
-MODE_LEVELS: Dict[str, str] = {
+MODE_LEVELS: dict[str, str] = {
     "chat": "L0",
-    "collaboration": "L2",
-    "gantong": "L3",
-    "lingma": "L3",
-    "boundless": "L4",
+    "sync": "L2",
+    "auto": "L3",
+    "yolo": "L4",
 }
 
-MODE_RISK: Dict[str, str] = {
+MODE_RISK: dict[str, str] = {
     "chat": "低",
-    "collaboration": "中",
-    "gantong": "高",
-    "lingma": "高",
-    "boundless": "极高",
+    "sync": "中",
+    "auto": "高",
+    "yolo": "极高",
 }
 
-# 历史三档别名映射（旧名 → 新 ID）
-MODE_ALIASES: Dict[str, str] = {
-    "standard": "collaboration",
-    "yolo": "boundless",
+# 历史别名映射（旧名 → 新四模式 ID）
+# 保留向后兼容：旧配置 mode.current: standard/boundless/plan/gantong/lingma/
+# collaboration 均可正常解析，不丢失用户配置。
+MODE_ALIASES: dict[str, str] = {
+    "standard": "sync",
+    "boundless": "yolo",
     "plan": "chat",
+    "gantong": "auto",
+    "lingma": "auto",
+    "collaboration": "sync",
 }
 
 # 权限等级数值序（用于比较升级/降级）
-_LEVEL_ORDER: Dict[str, int] = {
+_LEVEL_ORDER: dict[str, int] = {
     "L0": 0, "L1": 1, "L2": 2, "L3": 3, "L4": 4,
 }
 
@@ -69,13 +69,13 @@ _LEVEL_ORDER: Dict[str, int] = {
 
 # 每个模式的 capabilities 字典描述该模式允许的基础能力。
 # tool_allowlist 列出该模式下模型可调用的高权限工具名称子集。
-# platform_restrictions 描述 boundless 在非桌面平台的物理禁用策略（§5.6）。
+# platform_restrictions 描述 yolo 在非桌面平台的物理禁用策略（§5.6）。
 
-MODE_REGISTRY: Dict[str, Dict[str, Any]] = {
-    # ---- 闲聊 (L0) ----
+MODE_REGISTRY: dict[str, dict[str, Any]] = {
+    # ---- chat (L0) ----
     "chat": {
         "id": "chat",
-        "name": "闲聊",
+        "name": "chat",
         "level": "L0",
         "risk": "低",
         "description": "受限陪伴模式，仅对话与记忆沙箱，文件/Shell/MCP/网络物理禁用",
@@ -94,10 +94,10 @@ MODE_REGISTRY: Dict[str, Dict[str, Any]] = {
         },
     },
 
-    # ---- 协同 (L2) ----
-    "collaboration": {
-        "id": "collaboration",
-        "name": "协同",
+    # ---- sync (L2) ----
+    "sync": {
+        "id": "sync",
+        "name": "sync",
         "level": "L2",
         "risk": "中",
         "description": "工作区读写 + 审计；Shell 禁用；MCP 仅办公类白名单（文档转换/日历/项目看板）",
@@ -118,13 +118,13 @@ MODE_REGISTRY: Dict[str, Dict[str, Any]] = {
         },
     },
 
-    # ---- 感通 (L3) ----
-    "gantong": {
-        "id": "gantong",
-        "name": "感通",
+    # ---- auto (L3) ----
+    "auto": {
+        "id": "auto",
+        "name": "auto",
         "level": "L3",
         "risk": "高",
-        "description": "官方多模态 + 认证 MCP + 文件读写 + 审计；Shell 受限白名单",
+        "description": "通用自动模式（多模态 + 代码开发合并）+ 认证 MCP + 文件读写 + 审计；Shell 受限白名单",
         "loop": {"enabled": True, "max_iterations": 20},
         "capabilities": {
             "tools": [
@@ -143,38 +143,13 @@ MODE_REGISTRY: Dict[str, Dict[str, Any]] = {
         },
     },
 
-    # ---- 灵码 (L3) ----
-    "lingma": {
-        "id": "lingma",
-        "name": "灵码",
-        "level": "L3",
-        "risk": "高",
-        "description": "代码开发 + Shell + 审计 + 沙箱；MCP 代码白名单（代码搜索/CI-CD/依赖检查/单测执行）",
-        "loop": {"enabled": True, "max_iterations": 20},
-        "capabilities": {
-            "tools": [
-                "read_file", "write_file", "edit_file",
-                "list_files", "glob", "move_file", "delete_file",
-                "run_shell",
-                "memory_read", "memory_note_append",
-                "web_search", "web_fetch",
-            ],
-            "shell": True,
-            "mcp": True,
-            "network": True,
-            "file_write": True,
-            "memory_write": True,
-            "tts": True,
-        },
-    },
-
-    # ---- 无界 (L4) ----
-    "boundless": {
-        "id": "boundless",
-        "name": "无界",
+    # ---- yolo (L4) ----
+    "yolo": {
+        "id": "yolo",
+        "name": "yolo",
         "level": "L4",
         "risk": "极高",
-        "description": "全能力但需平台白名单 + 二次确认 + 审计 + 快照；Android 物理禁用",
+        "description": "全能力但需平台白名单 + 二次确认 + 审计 + 快照；Android 物理禁用（对齐 Claude-Code/OpenCode yolo 口径）",
         "loop": {"enabled": True, "max_iterations": 30},
         "capabilities": {
             "tools": [
@@ -194,9 +169,9 @@ MODE_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# boundless 在各平台的物理禁用/受限策略（§5.6）
+# yolo 在各平台的物理禁用/受限策略（§5.6）
 # 键: 平台名, 值: {能力名: 是否允许}
-BOUNDLESS_PLATFORM_RESTRICTIONS: Dict[str, Dict[str, bool]] = {
+YOLO_PLATFORM_RESTRICTIONS: dict[str, dict[str, bool]] = {
     # Android 物理禁用全部能力
     "android": {
         "shell": False,
@@ -224,7 +199,7 @@ BOUNDLESS_PLATFORM_RESTRICTIONS: Dict[str, Dict[str, bool]] = {
     "linux": {},
 }
 
-# 桌面平台白名单（boundless 仅允许在桌面平台启用）
+# 桌面平台白名单（yolo 仅允许在桌面平台启用）
 DESKTOP_PLATFORMS: frozenset[str] = frozenset({"desktop", "windows", "mac", "linux"})
 
 
@@ -234,27 +209,27 @@ def level_order(level: str) -> int:
 
 
 def resolve_mode_id(mode_id: str) -> str:
-    """解析模式 ID（含别名），返回标准 ID。
+    """解析模式 ID，返回标准 ID。
 
     参数:
-        mode_id: 模式 ID 或别名 (如 "standard" / "yolo" / "plan")。
+        mode_id: 模式 ID（四模式正名 chat/sync/auto/yolo）。
 
     返回:
-        标准模式 ID（如 "collaboration" / "boundless" / "chat"）。
+        标准模式 ID（如 "sync" / "yolo" / "chat"）。
 
     异常:
-        ValueError: 未知模式 ID。
+        ValueError: 未知模式 ID（含已删除的旧名）。
     """
     resolved = MODE_ALIASES.get(mode_id, mode_id)
     if resolved not in MODE_REGISTRY:
         raise ValueError(
             f"未知模式 ID: {mode_id!r} (可选: {'/'.join(MODE_IDS)}; "
-            f"别名: {'/'.join(MODE_ALIASES.keys())})"
+            f"旧名 standard/plan/gantong/lingma/collaboration/boundless 已删除)"
         )
     return resolved
 
 
-def get_mode_meta(mode_id: str) -> Dict[str, Any]:
+def get_mode_meta(mode_id: str) -> dict[str, Any]:
     """获取模式元数据（含别名解析）。
 
     参数:

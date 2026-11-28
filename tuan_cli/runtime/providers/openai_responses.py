@@ -29,9 +29,9 @@ from ._http import (
 )
 
 
-def _convert_messages_responses(system_prompt: str, history: List[Message]) -> List[Dict[str, Any]]:
+def _convert_messages_responses(system_prompt: str, history: list[Message]) -> list[dict[str, Any]]:
     """把 history（不含 system）转成 Responses API 的 input 项。system 单独走 instructions。"""
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for m in history:
         if m.role == Role.USER:
             content = m.content
@@ -44,7 +44,7 @@ def _convert_messages_responses(system_prompt: str, history: List[Message]) -> L
             text = content if isinstance(content, str) else "".join(
                 p.text or "" for p in content if p.type == "text"
             )
-            item: Dict[str, Any] = {"role": "assistant", "content": []}
+            item: dict[str, Any] = {"role": "assistant", "content": []}
             if text:
                 item["content"].append({"type": "output_text", "text": text})
             for tc in m.tool_calls:
@@ -68,7 +68,7 @@ def _convert_messages_responses(system_prompt: str, history: List[Message]) -> L
     return items
 
 
-def _convert_tool_responses(tool: Tool) -> Dict[str, Any]:
+def _convert_tool_responses(tool: Tool) -> dict[str, Any]:
     return {
         "type": "function",
         "name": tool.name,
@@ -93,7 +93,7 @@ class OpenAIResponsesChatProvider(ChatProvider):
         max_tokens: int = 8192,
         temperature: float = 0.7,
         is_nvidia: bool = False,
-        extra_headers: Optional[Dict[str, str]] = None,
+        extra_headers: Optional[dict[str, str]] = None,
         timeout: float = 120.0,
         connect_timeout: float = 10.0,
         read_timeout: float = 300.0,
@@ -114,11 +114,11 @@ class OpenAIResponsesChatProvider(ChatProvider):
     def _build_body(
         self,
         system_prompt: str,
-        tools: List[Tool],
-        history: List[Message],
+        tools: list[Tool],
+        history: list[Message],
         options: Optional[GenerateOptions],
-    ) -> Dict[str, Any]:
-        body: Dict[str, Any] = {
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
             "model": self.model_name,
             "input": _convert_messages_responses(system_prompt, history),
             "instructions": system_prompt,
@@ -138,8 +138,8 @@ class OpenAIResponsesChatProvider(ChatProvider):
     async def generate(
         self,
         system_prompt: str,
-        tools: List[Tool],
-        history: List[Message],
+        tools: list[Tool],
+        history: list[Message],
         options: Optional[GenerateOptions] = None,
         callbacks: Optional[Any] = None,
     ) -> StreamedMessage:
@@ -170,7 +170,7 @@ class OpenAIResponsesChatProvider(ChatProvider):
                 async with client.stream("POST", "/responses", json=body) as resp:
                     raise_for_status(resp)
                     # 跟踪当前 function_call 项：call_id -> name
-                    fn_name: Dict[str, str] = {}
+                    fn_name: dict[str, str] = {}
                     async for _event, data_str in iter_sse(resp):
                         try:
                             evt = json.loads(data_str)

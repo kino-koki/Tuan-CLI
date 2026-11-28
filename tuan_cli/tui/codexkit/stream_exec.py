@@ -45,10 +45,10 @@ class StreamAssembler:
 
     def __init__(self, max_chars: int = 1_000_000) -> None:
         self._lock = threading.RLock()
-        self._parts: List[str] = []
+        self._parts: list[str] = []
         self._last_seq = -1
         self._done = False
-        self._rejected: List[str] = []
+        self._rejected: list[str] = []
         self._max_chars = max_chars
 
     # A′ 实测修正：只删 ESC 字节会留下 ``[31m`` 这类 CSI 参数文本，
@@ -108,13 +108,13 @@ class StreamAssembler:
         with self._lock:
             return self._done
 
-    def rejected(self) -> Tuple[str, ...]:
+    def rejected(self) -> tuple[str, ...]:
         with self._lock:
             return tuple(self._rejected)
 
 
 def probe_streaming() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -178,10 +178,10 @@ class AsyncQuestionReply:
                                  and not isinstance(ttl_secs, bool)
                                  and math.isfinite(ttl_secs)
                                  and ttl_secs > 0) else 30.0
-        self._q: Dict[str, Question] = {}
-        self._answers: Dict[str, str] = {}
+        self._q: dict[str, Question] = {}
+        self._answers: dict[str, str] = {}
         self._closed: set = set()
-        self._rejections: List[str] = []
+        self._rejections: list[str] = []
 
     def register(self, qid: str, text: str, created_at: float = 0.0) -> bool:
         with self._lock:
@@ -237,13 +237,13 @@ class AsyncQuestionReply:
         """显式拒绝程序化代答（不是返回 False 就完事，留痕可查）。"""
         return self.reply(qid, answer, from_user=False)
 
-    def rejections(self) -> Tuple[str, ...]:
+    def rejections(self) -> tuple[str, ...]:
         with self._lock:
             return tuple(self._rejections)
 
 
 def probe_async_question_reply() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -293,10 +293,10 @@ _INDIRECT_FLAGS = frozenset({"-c", "/c", "-Command", "-command"})
 @dataclass(frozen=True)
 class ExecCommand:
     """类型化命令：只接受 argv 序列，**永不** ``shell=True``。"""
-    argv: Tuple[str, ...]
+    argv: tuple[str, ...]
 
     @staticmethod
-    def build(raw: Any) -> "ExecCommand":
+    def build(raw: Any) -> ExecCommand:
         if not isinstance(raw, (list, tuple)) or not raw:
             raise ValueError("argv 必须是非空序列")
         argv = tuple(str(x) for x in raw)
@@ -342,7 +342,7 @@ def run_bounded(cmd: ExecCommand, runner: Any,
 
 
 def probe_exec_command() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:

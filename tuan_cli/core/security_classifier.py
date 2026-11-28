@@ -38,11 +38,11 @@ class ClassificationResult:
     action: str  # "allow" | "deny" | "confirm" | "escalate"
     confidence: float  # 0.0 ~ 1.0, 越高越确信
     risk_level: str  # "none" | "low" | "medium" | "high" | "critical"
-    features: Dict[str, Any] = field(default_factory=dict)  # 触发的特征
-    reasons: List[str] = field(default_factory=list)  # 决策理由
+    features: dict[str, Any] = field(default_factory=dict)  # 触发的特征
+    reasons: list[str] = field(default_factory=list)  # 决策理由
     elapsed_ms: float = 0.0  # 分类耗时
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "action": self.action,
             "confidence": self.confidence,
@@ -162,10 +162,10 @@ class CommandFeatures:
     """
 
     @staticmethod
-    def extract(command: str) -> Dict[str, Any]:
+    def extract(command: str) -> dict[str, Any]:
         """提取命令的语义特征。"""
         c = command.strip()
-        features: Dict[str, Any] = {}
+        features: dict[str, Any] = {}
 
         # 安全修复: 语法级特征 (重定向 / 命令分隔符) 必须在**引号外**才成立。
         # 否则 `echo '> /dev/null'` 这种「提及」会被当成真实重定向,
@@ -406,7 +406,7 @@ class CommandFeatures:
 # ============================================================ 分类器规则
 
 # 特征风险权重: 正值 = 风险加分, 负值 = 安全减分
-_FEATURE_RISK_WEIGHTS: Dict[str, float] = {
+_FEATURE_RISK_WEIGHTS: dict[str, float] = {
     # 高风险特征 (GuardFall 攻击向量)
     "has_base64": 10,  # Base64 编码 (单独出现多为正常编解码, 仅在与管道/网络组合时升级)
     "has_hex_encoding": 15,  # 十六进制转义 = 混淆
@@ -486,7 +486,7 @@ class SecurityClassifier:
 
     def __init__(
         self,
-        feature_weights: Optional[Dict[str, float]] = None,
+        feature_weights: Optional[dict[str, float]] = None,
         threshold_deny: float = _THRESHOLD_DENY,
         threshold_confirm: float = _THRESHOLD_CONFIRM,
         hooks: Optional[Any] = None,
@@ -496,7 +496,7 @@ class SecurityClassifier:
             self._weights.update(feature_weights)
         self._threshold_deny = threshold_deny
         self._threshold_confirm = threshold_confirm
-        self._history: List[ClassificationResult] = []
+        self._history: list[ClassificationResult] = []
         # 多路防御: 可选挂载在线学习器 (perceptron), 与规则引擎/分类器并行判定。
         # fail-closed 原则: 学习器异常绝不放行, 仅当其明确投 deny/confirm 票时才收紧。
         self._learner: Any = None
@@ -514,7 +514,7 @@ class SecurityClassifier:
         self._learner = learner
 
     def learn(self, command: str, label: str, confidence: float = 1.0,
-              evidence: Optional[List[str]] = None) -> bool:
+              evidence: Optional[list[str]] = None) -> bool:
         """把一条 (命令, 标签) 反馈喂给挂载的学习器。
 
         label ∈ {"danger", "safe"}。学习器内部有硬红线护栏 (safe 标签绝不用于
@@ -555,15 +555,14 @@ class SecurityClassifier:
                 )
         except Exception as exc:  # noqa: BLE001 - 分类器兜底绝不能因规则层异常而崩溃
             log.warning("安全分类器降级: %s", exc)
-            pass
 
         # 1. 提取特征
         features = CommandFeatures.extract(command)
 
         # 2. 计算风险评分
         risk_score = 0.0
-        triggered: Dict[str, float] = {}
-        reasons: List[str] = []
+        triggered: dict[str, float] = {}
+        reasons: list[str] = []
 
         for feat_name, feat_val in features.items():
             if isinstance(feat_val, bool) and feat_val:
@@ -619,7 +618,6 @@ class SecurityClassifier:
             except Exception as exc:
                 # 学习器故障 → 忽略其票, 绝不让故障放大权限。
                 log.warning("安全分类器降级: %s", exc)
-                pass
 
         # 4. 决策
         elapsed = (time.monotonic() - started) * 1000
@@ -666,7 +664,7 @@ class SecurityClassifier:
     def classify_with_safety_engine(
         self,
         command: str,
-        safety_result: Optional[Dict[str, Any]] = None,
+        safety_result: Optional[dict[str, Any]] = None,
     ) -> ClassificationResult:
         """与 safety_engine 联合决策。
 
@@ -699,7 +697,7 @@ class SecurityClassifier:
         return self.classify(command)
 
     @property
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """返回分类器统计信息。"""
         if not self._history:
             return {"total": 0, "deny": 0, "confirm": 0, "allow": 0}

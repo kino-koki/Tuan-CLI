@@ -129,7 +129,7 @@ def _b(event: str, context: str, note: str) -> EventBinding:
 #: 18 个真实事件 → 16 个上下文。多对一是**显式共享**, 不是遗漏:
 #: ``model.streaming`` 与 ``model.waiting`` 同属 "结果还没交付",
 #: ``turn.retry`` 与 ``undo.applied`` 同属 "重来一次"。
-EVENT_BINDINGS: Dict[str, EventBinding] = {
+EVENT_BINDINGS: dict[str, EventBinding] = {
     b.event: b for b in (
         _b("session.start",       "startup",        "会话启动 / 欢迎横幅就绪"),
         _b("model.waiting",      "thinking",       "已提交, 等模型首个 token"),
@@ -154,13 +154,13 @@ EVENT_BINDINGS: Dict[str, EventBinding] = {
 }
 
 #: 这些事件**没有标语**。结构化安全告警不得被俏皮话降级。
-SECURITY_EVENTS: FrozenSet[str] = frozenset({
+SECURITY_EVENTS: frozenset[str] = frozenset({
     "security.blocked", "security.redline", "permission.denied",
     "confirm.required", "sandbox.degraded", "hook.failed",
 })
 
 #: 反向唯一映射: 每个上下文只有一个主事件 (共享事件不改写主事件)。
-CONTEXT_EVENTS: Dict[str, str] = {
+CONTEXT_EVENTS: dict[str, str] = {
     "startup": "session.start",
     "thinking": "model.waiting",
     "error": "turn.error",
@@ -181,7 +181,7 @@ CONTEXT_EVENTS: Dict[str, str] = {
 
 #: ``runtime_slogans.RuntimeSloganEngine`` 的 5 个阶段 → 各自独立事件。
 #: 这使活性引擎与标语库共用同一张对应表, 不是两套互不知情的系统。
-PHASE_EVENTS: Dict[str, str] = {
+PHASE_EVENTS: dict[str, str] = {
     "booting": "session.start",
     "waiting_model": "model.waiting",
     "streaming": "model.streaming",
@@ -189,7 +189,7 @@ PHASE_EVENTS: Dict[str, str] = {
     "retrying": "turn.retry",
 }
 
-ALL_CONTEXTS: Tuple[str, ...] = tuple(universal.CONTEXTS) + tuple(extra.CONTEXTS)
+ALL_CONTEXTS: tuple[str, ...] = tuple(universal.CONTEXTS) + tuple(extra.CONTEXTS)
 
 
 # ------------------------------------------------------------------ 注册表
@@ -212,7 +212,7 @@ class SloganEntry:
     #: 能触发该上下文的**全部**事件 (含主事件)。上一轮只记主事件,
     #: 导致 `model.streaming` 触发的标语反查出来显示 `model.waiting` ——
     #: 共享映射在运行时产生归属歧义。
-    events: Tuple[str, ...] = ()
+    events: tuple[str, ...] = ()
 
     @property
     def is_localized(self) -> bool:
@@ -223,7 +223,7 @@ def _sha8(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
 
 
-def build_registry() -> Tuple[SloganEntry, ...]:
+def build_registry() -> tuple[SloganEntry, ...]:
     """遍历 10 语种 × 16 上下文的所有候选词条, 生成全量注册表。
 
     词条来源由 ``picker.pool_entries()`` 标注, 不靠猜测。英文通用池
@@ -247,13 +247,13 @@ def build_registry() -> Tuple[SloganEntry, ...]:
     return tuple(out)
 
 
-_REGISTRY: Optional[Tuple[SloganEntry, ...]] = None
-_BY_ID: Dict[str, SloganEntry] = {}
-_BY_TEXT: Dict[Tuple[str, str, str], SloganEntry] = {}   # 原始文案反查 (兼容 API)
-_BY_CLEAN: Dict[Tuple[str, str, str], SloganEntry] = {}  # 净化后文案反查 (运行时分发用)
-_CLEAN_COLLISIONS: Tuple[str, ...] = ()                 # 净化后文案撞车的注册项 (fatal)
-_CLIPPED_IDS: Tuple[str, ...] = ()                     # 文案经净化后与原文不同 (信息项, 非 fatal)
-_UNRENDERABLE_IDS: Tuple[str, ...] = ()                # 净化后为空 / 仍超宽 (fatal)
+_REGISTRY: Optional[tuple[SloganEntry, ...]] = None
+_BY_ID: dict[str, SloganEntry] = {}
+_BY_TEXT: dict[tuple[str, str, str], SloganEntry] = {}   # 原始文案反查 (兼容 API)
+_BY_CLEAN: dict[tuple[str, str, str], SloganEntry] = {}  # 净化后文案反查 (运行时分发用)
+_CLEAN_COLLISIONS: tuple[str, ...] = ()                 # 净化后文案撞车的注册项 (fatal)
+_CLIPPED_IDS: tuple[str, ...] = ()                     # 文案经净化后与原文不同 (信息项, 非 fatal)
+_UNRENDERABLE_IDS: tuple[str, ...] = ()                # 净化后为空 / 仍超宽 (fatal)
 _INDEX_MISSES: int = 0                                  # 累计：历史 miss 证据，永不自动清零
 _UNRESOLVED_MISSES: int = 0                             # 自最近一次成功反查以来的**连续** miss
 _registry_lock = threading.RLock()
@@ -307,7 +307,7 @@ def _ensure_index_locked() -> None:
     _REGISTRY = reg
 
 
-def registry() -> Tuple[SloganEntry, ...]:
+def registry() -> tuple[SloganEntry, ...]:
     """全量注册表 (惰性、加锁幂等构建)。
 
     上一轮这里是无锁裸全局: 两个线程首次同时进入会各建一份 1695 条
@@ -351,7 +351,7 @@ def entry_for_clean(lang: str, context: str, clean_text: str) -> Optional[Slogan
         _ensure_index_locked()
         return _BY_CLEAN.get((lang, context, clean_text))
 
-def index_stats() -> Dict[str, int]:
+def index_stats() -> dict[str, int]:
     """索引规模自检, 供 ``audit()`` 与独立验证脚本核验。"""
     with _registry_lock:
         _ensure_index_locked()
@@ -373,26 +373,26 @@ class AuditReport:
     total_events: int
     total_contexts: int
     total_languages: int
-    orphan_slogans: Tuple[str, ...] = ()
-    events_without_pool: Tuple[str, ...] = ()
-    contexts_without_event: Tuple[str, ...] = ()
-    events_without_context: Tuple[str, ...] = ()
-    locale_gaps: Tuple[str, ...] = ()        # "lang:ctx" 无本语种词条
-    empty_pools: Tuple[str, ...] = ()
-    duplicate_ids: Tuple[str, ...] = ()
-    unsafe_bindings: Tuple[str, ...] = ()
-    phase_gaps: Tuple[str, ...] = ()
-    thin_pools: Tuple[str, ...] = ()         # 本语种词条 <3 (记录, 不算失败)
-    clipped_slogans: Tuple[str, ...] = ()    # 过不了统一净化出口 / 超宽的词条
+    orphan_slogans: tuple[str, ...] = ()
+    events_without_pool: tuple[str, ...] = ()
+    contexts_without_event: tuple[str, ...] = ()
+    events_without_context: tuple[str, ...] = ()
+    locale_gaps: tuple[str, ...] = ()        # "lang:ctx" 无本语种词条
+    empty_pools: tuple[str, ...] = ()
+    duplicate_ids: tuple[str, ...] = ()
+    unsafe_bindings: tuple[str, ...] = ()
+    phase_gaps: tuple[str, ...] = ()
+    thin_pools: tuple[str, ...] = ()         # 本语种词条 <3 (记录, 不算失败)
+    clipped_slogans: tuple[str, ...] = ()    # 过不了统一净化出口 / 超宽的词条
     sanitizer_source: str = "unavailable"
     sanitizer_shared: bool = False
     index_consistent: bool = False
-    clean_collisions: Tuple[str, ...] = ()   # 净化后文案撞车 -> 无法区分是哪条 (fatal)
+    clean_collisions: tuple[str, ...] = ()   # 净化后文案撞车 -> 无法区分是哪条 (fatal)
     runtime_index_misses: int = 0            # 累计历史 miss 证据 (信息项, 不影响 ok)
     unresolved_misses: int = 0               # 连续未处置 miss (fatal)
-    sanitized_slogans: Tuple[str, ...] = () # 文案需净化但能正确反查 (信息项, 非 fatal)
-    unrenderable_slogans: Tuple[str, ...] = ()  # 净化后为空/仍超宽 (fatal)
-    dispatch_stats: Dict[str, object] = field(default_factory=dict)  # 计数 + 分型快照 (异构)
+    sanitized_slogans: tuple[str, ...] = () # 文案需净化但能正确反查 (信息项, 非 fatal)
+    unrenderable_slogans: tuple[str, ...] = ()  # 净化后为空/仍超宽 (fatal)
+    dispatch_stats: dict[str, object] = field(default_factory=dict)  # 计数 + 分型快照 (异构)
 
     @property
     def ok(self) -> bool:
@@ -407,7 +407,7 @@ class AuditReport:
             and not self.unrenderable_slogans \
             and self.unresolved_misses == 0
 
-    def as_dict(self) -> Dict[str, object]:
+    def as_dict(self) -> dict[str, object]:
         return {
             "ok": self.ok,
             "total_slogans": self.total_slogans,
@@ -538,7 +538,6 @@ def audit() -> AuditReport:
             src = "ui.slogans._clean (shared with runtime_slogans)" if shared else src
         except Exception as exc:  # noqa: BLE001 - tui 依赖缺失时报告未共享
             log.warning("audit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     return AuditReport(
         total_slogans=len(reg),
@@ -634,7 +633,7 @@ def _fallback_ms() -> int:
     return int(time.monotonic() * 1000)
 
 
-_dispatch_log: "OrderedDict[str, list[SloganDecision]]" = OrderedDict()
+_dispatch_log: OrderedDict[str, list[SloganDecision]] = OrderedDict()
 _DISPATCH_CAP = 64
 _MAX_OWNERS = 128
 _dispatch_lock = threading.RLock()
@@ -646,7 +645,7 @@ _dispatch_lock = threading.RLock()
 #: (那会让 128 桶上界形同虚设), 但「谁、丢了几条、最后一条是什么」
 #: 可查, 证据丢失至少**可见**。
 _EVICT_CAP = 64
-_EVICTED: "deque[EvictionRecord]" = deque(maxlen=_EVICT_CAP)
+_EVICTED: deque[EvictionRecord] = deque(maxlen=_EVICT_CAP)
 #: 深度轮 7: **累计**被动淘汰次数（进程生命周期内）。``_EVICTED`` 只
 #: 保留最近 64 次，运维答不出「总共发生过多少次淘汰」。与
 #: ``_INDEX_MISSES`` 的「连续 / 累计」双层口径对齐：累计值是信息项，
@@ -670,7 +669,7 @@ _EVICT_TOTAL = 0
 #: 会与脏值桶撞 —— 这是有界固定键的固有碰撞面，不宣称零碰撞。
 _INVALID_OWNER_KEY = "owner:invalid"
 _INVALID_OWNER_CALLS = 0
-_INVALID_OWNER_TYPES: "Counter[str]" = Counter()
+_INVALID_OWNER_TYPES: Counter[str] = Counter()
 _INVALID_OWNER_TYPE_CAP = 32     # 类型名种类上界，超出归 "<other>"
 
 
@@ -717,8 +716,8 @@ def _coerce_owner(raw: object) -> str:
 _DECISIONS_TOTAL = 0        # 累计写入决策数（含被裁/被淘汰的）
 _BUCKET_TRIMS = 0           # 累计裁剪事件数
 _TRIMMED_DECISIONS = 0      # 累计被裁掉决策数
-_TRIMMED_REASONS: "Counter[str]" = Counter()   # 全局 reason 摘要
-_TRIMMED_BY_OWNER: "Dict[str, Counter[str]]" = {}  # per-owner 摘要
+_TRIMMED_REASONS: Counter[str] = Counter()   # 全局 reason 摘要
+_TRIMMED_BY_OWNER: dict[str, Counter[str]] = {}  # per-owner 摘要
 _TRIMMED_REASON_CAP = 64    # 摘要种类上界，超出归 "<other>"
 
 
@@ -761,12 +760,12 @@ class EvictionRecord:
     dropped: int
     last_reason: str
     at_ms: int
-    reason_counts: Tuple[Tuple[str, int], ...] = ()
+    reason_counts: tuple[tuple[str, int], ...] = ()
     #: 深度轮 8: 该会话在**存活期间被桶裁剪**丢掉的决策摘要。
     #: 旧版淘汰痕只汇总「淘汰那一刻桶里剩的 64 条」，实测更早的
     #: ``error:boom`` 已被裁剪、完全不可见。字段带默认值，兼容既有构造。
     trimmed_dropped: int = 0
-    trimmed_reason_counts: Tuple[Tuple[str, int], ...] = ()
+    trimmed_reason_counts: tuple[tuple[str, int], ...] = ()
 
 
 #: ``owner`` 零改动的上限（码点）。超过即归一定长指纹, 保证桶 key 有界。
@@ -858,7 +857,7 @@ def _norm_owner_impl(raw: str) -> str:
     return f"owner:{fp}"
 
 
-def dispatch_log(owner: Optional[str] = None) -> Tuple[SloganDecision, ...]:
+def dispatch_log(owner: Optional[str] = None) -> tuple[SloganDecision, ...]:
     """快照 (加锁, 不返回内部可变对象)。
 
     ``owner=None`` -> 全量 (兼容旧调用); 指定 owner -> 只看该会话。
@@ -918,7 +917,7 @@ def release_owner(owner: str) -> int:
         return len(bucket or ())
 
 
-def dispatch_log_stats() -> Dict[str, object]:
+def dispatch_log_stats() -> dict[str, object]:
     """日志规模自检: 桶数 / 决策总数 / 最大单桶长度 / 各层累计证据。"""
     with _dispatch_lock:
         buckets = [len(b) for b in _dispatch_log.values()]
@@ -938,7 +937,7 @@ def dispatch_log_stats() -> Dict[str, object]:
                     _INVALID_OWNER_TYPES.items()))}
 
 
-def bucket_trim_stats() -> Dict[str, object]:
+def bucket_trim_stats() -> dict[str, object]:
     """桶内裁剪的**全局累计**证据（脱敏、排序、加锁快照）。
 
     深度轮 8 实测: 一条 ``error:boom`` 会被 ``_DISPATCH_CAP`` 静默裁掉，
@@ -971,7 +970,7 @@ def reset_runtime_counters(include_dispatch_log: bool = False) -> None:
         reset_dispatch_log()
 
 
-def take_owner_log(owner: str) -> Tuple[SloganDecision, ...]:
+def take_owner_log(owner: str) -> tuple[SloganDecision, ...]:
     """取走一个会话的完整日志快照并释放它的桶。
 
     与 ``release_owner()`` 只返回条数不同，这里把**含会话最后一条
@@ -999,7 +998,7 @@ def evicted_total() -> int:
         return _EVICT_TOTAL
 
 
-def evicted_owner_log() -> Tuple[EvictionRecord, ...]:
+def evicted_owner_log() -> tuple[EvictionRecord, ...]:
     """最近 ``_EVICT_CAP`` 次 LRU **被动淘汰**的痕迹 (快照、加锁)。
 
     深度轮 5: D4 的 ``slogan_closed_trace()`` 只覆盖显式 ``close()``;
@@ -1219,7 +1218,7 @@ def pick_for_event(event: str, lang: Optional[str] = None, *,
     return d
 
 
-def verbs_for_phase(phase: str, lang: Optional[str] = None) -> Tuple[str, ...]:
+def verbs_for_phase(phase: str, lang: Optional[str] = None) -> tuple[str, ...]:
     """把活性引擎的 PHASE 映射到本标语库的候选池 (供 TUI 可选使用)。
 
     **刻意不改写** ``runtime_slogans._pool()``: 那个引擎的事件驱动、

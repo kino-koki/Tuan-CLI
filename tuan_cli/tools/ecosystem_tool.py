@@ -74,7 +74,7 @@ def _make_probe(
     )
 
 
-def _sources_tuple(target: str) -> Tuple[str, ...]:
+def _sources_tuple(target: str) -> tuple[str, ...]:
     """目标生态 → 桥接层 sources 元组 (与 cmd_ecosystem._sources_tuple 一致)。"""
     if target == "claude":
         return ("claude_code",)
@@ -83,9 +83,9 @@ def _sources_tuple(target: str) -> Tuple[str, ...]:
     return ("claude_code", "hermes")
 
 
-def _export_skill_targets(probe: Any, target: str) -> List[Tuple[str, Any]]:
+def _export_skill_targets(probe: Any, target: str) -> list[tuple[str, Any]]:
     """技能导出目标列表 (与 cmd_ecosystem._export_skill_targets 一致)。"""
-    targets: List[Tuple[str, Any]] = []
+    targets: list[tuple[str, Any]] = []
     if target in ("claude", "all") and probe.workspace is not None:
         targets.append(("claude", probe.workspace / ".claude" / "skills"))
     if target in ("hermes", "all") and probe.hermes_home is not None:
@@ -93,7 +93,7 @@ def _export_skill_targets(probe: Any, target: str) -> List[Tuple[str, Any]]:
     return targets
 
 
-def _fmt_errors(lines: List[str], errors: List[str], tag: str) -> None:
+def _fmt_errors(lines: list[str], errors: list[str], tag: str) -> None:
     for e in errors:
         lines.append(f"  [{tag}] 失败: {e}")
 
@@ -109,7 +109,7 @@ def _op_scan(
     s = probe.summarize()
     c, h = s["claude_code"], s["hermes"]
 
-    lines: List[str] = ["【生态扫描】只读探测, 未修改任何文件"]
+    lines: list[str] = ["【生态扫描】只读探测, 未修改任何文件"]
 
     lines.append("Claude Code (Anthropic):")
     lines.append(f"  CLI: {probe.claude_cli + (f' ({probe.claude_version})' if probe.claude_version else '') if probe.claude_cli else '未安装 (claude 不在 PATH)'}")
@@ -148,7 +148,7 @@ def _op_status(
     claude_present = bool(probe.claude_cli or probe.claude_home or probe.claude_project)
     hermes_present = bool(probe.hermes_cli or probe.hermes_home)
 
-    lines: List[str] = ["【生态状态】"]
+    lines: list[str] = ["【生态状态】"]
     lines.append(
         f"Claude Code: {'已检测到' if claude_present else '未检测到'}"
         f" (CLI: {'有' if probe.claude_cli else '无'};"
@@ -193,7 +193,7 @@ def _op_import_assets(
     probe = _make_probe(ctx, claude_home, hermes_home)
     sources = _sources_tuple(target)
     total = 0
-    lines: List[str] = [f"【生态导入】scope={scope} target={target}"]
+    lines: list[str] = [f"【生态导入】scope={scope} target={target}"]
 
     if scope in ("skills", "all"):
         from ..ecosystem.skills_bridge import import_skills
@@ -260,7 +260,7 @@ def _op_export_assets(
 
     probe = _make_probe(ctx, claude_home, hermes_home)
     total = 0
-    lines: List[str] = [f"【生态导出】scope={scope} target={target}"]
+    lines: list[str] = [f"【生态导出】scope={scope} target={target}"]
 
     if scope in ("skills", "all"):
         from ..ecosystem.skills_bridge import export_skills
@@ -335,7 +335,7 @@ class EcosystemToolPlugin(Plugin):
     """把 ecosystem 互操作子系统注册为名为 ``ecosystem`` 的 Agent 工具。"""
 
     name = "tools.ecosystem"
-    provides: List[str] = []
+    provides: list[str] = []
     requires = ["tool_registry"]
 
     def activate(self, kernel: Kernel) -> None:

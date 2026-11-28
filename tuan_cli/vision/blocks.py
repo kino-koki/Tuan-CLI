@@ -17,7 +17,7 @@ from typing import Any, List, Optional
 default_max_bytes: int = 15 * 1024 * 1024
 
 # 文件头魔数 → 媒体类型。先按字节判定, 再退回扩展名猜测。
-_MAGIC: List[tuple[bytes, str]] = [
+_MAGIC: list[tuple[bytes, str]] = [
     (b"\xff\xd8\xff", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "image/png"),
     (b"GIF87a", "image/gif"),

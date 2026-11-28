@@ -51,7 +51,7 @@ class AssetSummary:
     mcp_servers: int = 0       # .mcp.json / config.yaml 里声明的 server 数
     plugins: int = 0
 
-    def to_dict(self) -> Dict[str, int]:
+    def to_dict(self) -> dict[str, int]:
         return {
             "skills": self.skills,
             "agents": self.agents,
@@ -73,7 +73,7 @@ class EcosystemProbe:
     claude_version: str = ""
     hermes_cli: Optional[str] = None
     hermes_home: Optional[Path] = None          # ~/.hermes 或 $HERMES_HOME
-    hermes_profiles: List[Path] = field(default_factory=list)
+    hermes_profiles: list[Path] = field(default_factory=list)
     hermes_version: str = ""
     workspace: Optional[Path] = None
 
@@ -108,7 +108,7 @@ class EcosystemProbe:
         *,
         claude_home: Optional[str] = None,
         hermes_home: Optional[str] = None,
-    ) -> "EcosystemProbe":
+    ) -> EcosystemProbe:
         """探测本机 Claude Code 与 Hermes Agent 的安装情况。
 
         路径可显式注入 (测试/CI 用); 缺省时按标准位置探测:
@@ -147,9 +147,9 @@ class EcosystemProbe:
     # ------------------------------------------------------------ 盘点
 
     @property
-    def claude_agents_dirs(self) -> List[Path]:
+    def claude_agents_dirs(self) -> list[Path]:
         """Claude Code agents 目录 (项目优先, 用户级其次)。"""
-        out: List[Path] = []
+        out: list[Path] = []
         if self.claude_project is not None:
             out.append(self.claude_project / CLAUDE_AGENTS)
         if self.claude_home is not None:
@@ -157,9 +157,9 @@ class EcosystemProbe:
         return out
 
     @property
-    def claude_skills_dirs(self) -> List[Path]:
+    def claude_skills_dirs(self) -> list[Path]:
         """Claude Code skills 目录 (项目优先, 用户级其次)。"""
-        out: List[Path] = []
+        out: list[Path] = []
         if self.claude_project is not None:
             out.append(self.claude_project / CLAUDE_SKILLS)
         if self.claude_home is not None:
@@ -167,9 +167,9 @@ class EcosystemProbe:
         return out
 
     @property
-    def hermes_skills_dirs(self) -> List[Path]:
+    def hermes_skills_dirs(self) -> list[Path]:
         """Hermes skills 目录: 主 home + 各 profile。"""
-        out: List[Path] = []
+        out: list[Path] = []
         if self.hermes_home is not None:
             out.append(self.hermes_home / HERMES_SKILLS)
         for prof in self.hermes_profiles:
@@ -177,8 +177,8 @@ class EcosystemProbe:
         return out
 
     @property
-    def hermes_memories_dirs(self) -> List[Path]:
-        out: List[Path] = []
+    def hermes_memories_dirs(self) -> list[Path]:
+        out: list[Path] = []
         if self.hermes_home is not None:
             out.append(self.hermes_home / HERMES_MEMORIES)
         for prof in self.hermes_profiles:
@@ -188,7 +188,7 @@ class EcosystemProbe:
     # ------------------------------------------------------------ 计数
 
     @staticmethod
-    def _count_skills(dirs: List[Path]) -> int:
+    def _count_skills(dirs: list[Path]) -> int:
         """统计目录里的技能数: 单文件 <slug>.md 与目录包 <slug>/SKILL.md。
 
         隐藏目录 (如 Claude 官方安装的 ``.tabbit-stage-*`` 暂存目录) 不计入,
@@ -214,7 +214,7 @@ class EcosystemProbe:
         return n
 
     @staticmethod
-    def _count_md_files(dirs: List[Path]) -> int:
+    def _count_md_files(dirs: list[Path]) -> int:
         seen: set = set()
         for d in dirs:
             if not d.is_dir():
@@ -237,7 +237,6 @@ class EcosystemProbe:
                     n += len(servers) if isinstance(servers, dict) else 0
                 except Exception as exc:  # noqa: BLE001 - 畸形 JSON 只计 0
                     log.warning("EcosystemProbe._count_claude_mcp(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         return n
 
     def _count_hermes_mcp(self) -> int:
@@ -253,10 +252,9 @@ class EcosystemProbe:
                     n += len(servers) if isinstance(servers, dict) else 0
                 except Exception as exc:  # noqa: BLE001
                     log.warning("EcosystemProbe._count_hermes_mcp(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         return n
 
-    def summarize(self) -> Dict[str, AssetSummary]:
+    def summarize(self) -> dict[str, AssetSummary]:
         """返回 {ecosystem: AssetSummary}, 不读取文件正文。"""
         claude = AssetSummary()
         claude.agents = self._count_md_files(self.claude_agents_dirs)
@@ -283,7 +281,7 @@ class EcosystemProbe:
 
 def render_probe(p: EcosystemProbe) -> str:
     """把探测结果渲染为可打印文本 (tuan ecosystem scan/status)。"""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("Claude Code (Anthropic):")
     if p.claude_cli:
         lines.append(f"  CLI      : {p.claude_cli}" + (f"  ({p.claude_version})" if p.claude_version else ""))

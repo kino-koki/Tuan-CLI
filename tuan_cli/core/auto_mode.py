@@ -36,17 +36,17 @@ class RiskLevel(IntEnum):
 
 # ================================================================ 模式→YOLO 等价映射
 
-# 与 YOLO 同级的高权限模式 (§6.3): 无界 (boundless) 与历史 YOLO 模式等价,
+# 与 YOLO 同级的高权限模式 (§6.3): yolo (yolo) 与历史 YOLO 模式等价,
 # 自动批准大部分工具调用, 但硬红线 (rm -rf /、DROP TABLE 等) 仍由
 # command_guard / security_gate 拦截, 不会被本分类器放行。
-YOLO_EQUIVALENT_MODES: frozenset = frozenset({"boundless"})
+YOLO_EQUIVALENT_MODES: frozenset = frozenset({"yolo"})
 
 
 def is_mode_yolo_equivalent(mode_id: str) -> bool:
-    """判断给定模式是否与 YOLO 等价（无界 = 历史 yolo 别名）。
+    """判断给定模式是否与 YOLO 等价（yolo = 历史 yolo 别名）。
 
     参数:
-        mode_id: 模式 ID 或别名 (如 "boundless" / "yolo" / "chat")。
+        mode_id: 模式 ID 或别名 (如 "yolo" / "yolo" / "chat")。
 
     返回:
         True 表示该模式应享受 YOLO 同级的自动批准权限。
@@ -62,7 +62,7 @@ def is_mode_yolo_equivalent(mode_id: str) -> bool:
 # ================================================================ 工具风险分类
 
 # 工具名 → 默认风险等级 (无用户规则覆盖时的基线)
-TOOL_BASELINE_RISK: Dict[str, RiskLevel] = {
+TOOL_BASELINE_RISK: dict[str, RiskLevel] = {
     # 只读工具
     "read_file": RiskLevel.SAFE,
     "read_files": RiskLevel.SAFE,
@@ -102,7 +102,7 @@ TOOL_BASELINE_RISK: Dict[str, RiskLevel] = {
 }
 
 # Shell 命令危险模式 → 风险升级
-SHELL_RISK_PATTERNS: List[Tuple[re.Pattern, RiskLevel, str]] = [
+SHELL_RISK_PATTERNS: list[tuple[re.Pattern, RiskLevel, str]] = [
     # CRITICAL: 不可逆破坏性操作
     (re.compile(r"\brm\s+(-\w*\s+)*(--?rf|--?fr|-rf|-fr)\s+/"), RiskLevel.CRITICAL, "rm -rf / 级别操作"),
     (re.compile(r"\bdrop\s+table\b", re.IGNORECASE), RiskLevel.CRITICAL, "DROP TABLE"),
@@ -172,10 +172,10 @@ class AutoModeClassifier:
 
     def __init__(self, config: Any = None) -> None:
         self.config = config
-        self._rules: List[AutoModeRule] = self._load_rules()
-        self._session_history: Dict[str, int] = {}  # 工具名 → 本会话调用次数
-        self._confirmed_tools: Set[str] = set()      # 用户本次会话已确认的工具 (同类不再重复确认)
-        # 当前运行模式 (惰性读取, 用于 boundless → yolo 等价判定)
+        self._rules: list[AutoModeRule] = self._load_rules()
+        self._session_history: dict[str, int] = {}  # 工具名 → 本会话调用次数
+        self._confirmed_tools: set[str] = set()      # 用户本次会话已确认的工具 (同类不再重复确认)
+        # 当前运行模式 (惰性读取, 用于 yolo → yolo 等价判定)
         self._current_mode_id: Optional[str] = None
 
     def _get(self, key: str, default: Any = Any) -> Any:
@@ -199,13 +199,13 @@ class AutoModeClassifier:
         return self._current_mode_id
 
     def _is_yolo_mode(self) -> bool:
-        """判断当前模式是否与 YOLO 等价 (boundless → yolo)。"""
+        """判断当前模式是否与 YOLO 等价 (yolo → yolo)。"""
         return is_mode_yolo_equivalent(self.current_mode)
 
-    def _load_rules(self) -> List[AutoModeRule]:
+    def _load_rules(self) -> list[AutoModeRule]:
         """从配置加载自定义 auto mode 规则。"""
         raw_rules = self._get("permissions.auto_mode_rules", [])
-        rules: List[AutoModeRule] = []
+        rules: list[AutoModeRule] = []
         for r in raw_rules:
             if not isinstance(r, dict):
                 continue
@@ -221,7 +221,7 @@ class AutoModeClassifier:
             ))
         return rules
 
-    def assess(self, tool_name: str, args: Dict[str, Any]) -> RiskAssessment:
+    def assess(self, tool_name: str, args: dict[str, Any]) -> RiskAssessment:
         """评估单次工具调用的风险等级并给出决策。
 
         决策流程:
@@ -229,7 +229,7 @@ class AutoModeClassifier:
         2. Shell 命令危险模式匹配 (仅 run_shell/run_terminal_command)
         3. 工具基线风险分类
         4. 会话历史 (重复操作降低确认需求)
-        5. boundless → yolo 等价: 当前模式为 boundless 时, 自动批准大部分
+        5. yolo → yolo 等价: 当前模式为 yolo 时, 自动批准大部分
            工具调用 (对标历史 YOLO), 但硬红线仍由 command_guard / security_gate
            拦截, 不会被本分类器放行。
         """
@@ -247,15 +247,15 @@ class AutoModeClassifier:
         # 3. 工具基线风险
         baseline = TOOL_BASELINE_RISK.get(tool_name, RiskLevel.MODERATE)
 
-        # 4. boundless → yolo 等价: 无界模式自动批准 (硬红线由下游拦截)
+        # 4. yolo → yolo 等价: yolo模式自动批准 (硬红线由下游拦截)
         if self._is_yolo_mode() and baseline <= RiskLevel.MODERATE:
             return RiskAssessment(
                 level=baseline,
-                reason=f"无界模式 (boundless→yolo 等价): 自动批准工具 {tool_name}",
+                reason=f"yolo模式 (yolo→yolo 等价): 自动批准工具 {tool_name}",
                 tool_name=tool_name,
                 auto_approve=True,
                 needs_confirm=False,
-                rule_source="boundless_yolo_equiv",
+                rule_source="yolo_yolo_equiv",
             )
 
         # 5. 会话历史: 同一工具已确认过的, 降级为自动批准
@@ -273,10 +273,10 @@ class AutoModeClassifier:
         # 6. 按风险等级决策
         return self._decide_by_level(baseline, tool_name)
 
-    def _match_rules(self, tool_name: str, args: Dict[str, Any]) -> Optional[RiskAssessment]:
+    def _match_rules(self, tool_name: str, args: dict[str, Any]) -> Optional[RiskAssessment]:
         """匹配用户自定义规则表, 返回命中结果或 None。"""
         target = self._rule_target(tool_name, args)
-        hits: List[Tuple[str, str]] = []  # (action, description)
+        hits: list[tuple[str, str]] = []  # (action, description)
 
         for rule in self._rules:
             if not fnmatch.fnmatch(tool_name.lower(), rule.tool_pattern.lower()):
@@ -302,7 +302,7 @@ class AutoModeClassifier:
                     )
         return None
 
-    def _assess_shell_command(self, args: Dict[str, Any]) -> Optional[RiskAssessment]:
+    def _assess_shell_command(self, args: dict[str, Any]) -> Optional[RiskAssessment]:
         """分析 shell 命令的危险模式。"""
         command = str(args.get("command", ""))
         if not command.strip():
@@ -372,7 +372,7 @@ class AutoModeClassifier:
         self._rules = self._load_rules()
 
     @staticmethod
-    def _rule_target(tool_name: str, args: Dict[str, Any]) -> str:
+    def _rule_target(tool_name: str, args: dict[str, Any]) -> str:
         """提取规则匹配文本 (小写)。"""
         if tool_name in ("run_shell", "run_terminal_command"):
             return str(args.get("command", "")).lower()
@@ -386,7 +386,7 @@ class AutoModeClassifier:
 
 def assess_tool_risk(
     tool_name: str,
-    args: Dict[str, Any],
+    args: dict[str, Any],
     config: Any = None,
 ) -> RiskAssessment:
     """一次性评估工具风险 (无状态, 适合快速查询)。"""
@@ -396,7 +396,7 @@ def assess_tool_risk(
 
 def is_auto_approvable(
     tool_name: str,
-    args: Dict[str, Any],
+    args: dict[str, Any],
     config: Any = None,
 ) -> bool:
     """快速判断工具是否可自动批准。"""

@@ -52,8 +52,8 @@ class Span:
     end_time: float = 0.0
     status: str = "ok"             # ok | error | cancelled
     parent_id: Optional[str] = None
-    attributes: Dict[str, Any] = field(default_factory=dict)
-    events: List[Dict[str, Any]] = field(default_factory=list)
+    attributes: dict[str, Any] = field(default_factory=dict)
+    events: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def duration_ms(self) -> float:
@@ -68,15 +68,15 @@ class Span:
         self.end_time = time.time()
         self.status = status
 
-    def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
+    def add_event(self, name: str, attributes: Optional[dict[str, Any]] = None) -> None:
         self.events.append({
             "name": name,
             "timestamp": time.time(),
             "attributes": attributes or {},
         })
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "span_id": self.span_id,
             "trace_id": self.trace_id,
             "name": self.name,
@@ -118,9 +118,9 @@ class TelemetryCollector:
         self._telemetry_dir.mkdir(parents=True, exist_ok=True)
         self._max_spans = max_spans
         self._spans: deque[Span] = deque(maxlen=max_spans)
-        self._active_spans: Dict[str, Span] = {}
-        self._traces: Dict[str, Dict[str, Any]] = {}
-        self._metrics: Dict[str, Any] = {
+        self._active_spans: dict[str, Span] = {}
+        self._traces: dict[str, dict[str, Any]] = {}
+        self._metrics: dict[str, Any] = {
             "total_traces": 0,
             "total_spans": 0,
             "total_errors": 0,
@@ -134,7 +134,7 @@ class TelemetryCollector:
 
     @contextlib.contextmanager
     def span(self, name: str, trace_id: str = "", parent_id: Optional[str] = None,
-             attributes: Optional[Dict[str, Any]] = None) -> Any:
+             attributes: Optional[dict[str, Any]] = None) -> Any:
         """上下文管理器: 进入时开启 span, 退出时 (无论正常/异常) 自动关闭。"""
         s = self.start_span(name, trace_id=trace_id, parent_id=parent_id, attributes=attributes)
         try:
@@ -145,7 +145,7 @@ class TelemetryCollector:
         else:
             self.finish_span(s.span_id, status="ok")
 
-    def start_trace(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> str:
+    def start_trace(self, name: str, attributes: Optional[dict[str, Any]] = None) -> str:
         """开始一个新的 trace。"""
         with self._lock:
             trace_id = str(uuid.uuid4())
@@ -170,7 +170,7 @@ class TelemetryCollector:
         name: str,
         trace_id: str = "",
         parent_id: Optional[str] = None,
-        attributes: Optional[Dict[str, Any]] = None,
+        attributes: Optional[dict[str, Any]] = None,
     ) -> Span:
         """开始一个新的 span。"""
         with self._lock:
@@ -228,14 +228,14 @@ class TelemetryCollector:
             })
             self._metrics["total_tokens"] += tokens
 
-    def add_span_event(self, span_id: str, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
+    def add_span_event(self, span_id: str, name: str, attributes: Optional[dict[str, Any]] = None) -> None:
         """向活跃 span 添加事件。"""
         with self._lock:
             span = self._active_spans.get(span_id)
             if span:
                 span.add_event(name, attributes)
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """获取统计摘要。"""
         with self._lock:
             active_spans = [s.to_dict() for s in self._active_spans.values()]
@@ -279,7 +279,7 @@ class TelemetryCollector:
             log.debug("Telemetry export failed: %s", exc)
         return count
 
-    def get_recent_spans(self, n: int = 20) -> List[Dict[str, Any]]:
+    def get_recent_spans(self, n: int = 20) -> list[dict[str, Any]]:
         """获取最近 N 条 span。"""
         return [s.to_dict() for s in list(self._spans)[-n:]]
 
@@ -304,7 +304,7 @@ class TelemetryCollector:
             attrs = dict(s.attributes)
             attrs["status"] = s.status
             attrs["duration_ms"] = round(s.duration_ms, 2)
-            ctx: Dict[str, Any] = {
+            ctx: dict[str, Any] = {
                 "trace_id": (s.trace_id or "").replace("-", ""),
                 "span_id": (_hex(s.span_id)),
             }

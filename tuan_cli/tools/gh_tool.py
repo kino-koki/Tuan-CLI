@@ -73,7 +73,7 @@ def _gh_error(msg: str, exc: BaseException) -> str:
 
 # ================================================================ op 实现
 
-def _op_borrow(kw: Dict[str, Any]) -> str:
+def _op_borrow(kw: dict[str, Any]) -> str:
     """op=borrow —— 与 cmd_gh._handle_borrow 同构的参数构造。
 
     query 取 task 或 query; mode 默认 code (非法值回退 code, 与 borrow()
@@ -91,7 +91,7 @@ def _op_borrow(kw: Dict[str, Any]) -> str:
     return gh_borrow.format_borrow(res)
 
 
-def _op_search(kw: Dict[str, Any], *, code: bool) -> str:
+def _op_search(kw: dict[str, Any], *, code: bool) -> str:
     """op=search_repos / search_code —— GitHubClient 搜索 + 简洁行格式化。"""
     query = str(kw.get("query") or kw.get("task") or "").strip()
     if not query:
@@ -124,7 +124,7 @@ def _op_search(kw: Dict[str, Any], *, code: bool) -> str:
     return "\n".join(lines)
 
 
-def _op_repo_view(kw: Dict[str, Any]) -> str:
+def _op_repo_view(kw: dict[str, Any]) -> str:
     """op=repo_view —— 与 cmd_gh._run_rest 的 repo view 相同的 _rest 路径。"""
     repo = str(kw.get("repo") or kw.get("query") or "").strip().strip("/")
     if not repo:
@@ -154,7 +154,7 @@ def _op_repo_view(kw: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _op_api(kw: Dict[str, Any]) -> str:
+def _op_api(kw: dict[str, Any]) -> str:
     """op=api —— 只读 GET 任意 GitHub API 路径 (相对 https://api.github.com/)。
 
     只读闸门: 路径按整词含 POST/PATCH/PUT/DELETE, 或带 ``-X``/``--method``

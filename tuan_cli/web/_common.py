@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 
 _ASSET_DIR = Path(__file__).resolve().parent / "assets"
 
-_ASSET_CACHE: Dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但读盘更省
+_ASSET_CACHE: dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但读盘更省
 
 # 回环地址白名单: /api/* 全部**无鉴权**, 因此服务只应绑在本机回环上。
 # 与 CLI 的四道闸门同一条逻辑 —— 默认收紧, 越界必须显式且被明确告知。
@@ -63,7 +63,7 @@ def non_loopback_warning(host: str, port: int) -> str:
         "      仅在你完全信任该网络时才这么做; 否则请用默认的 127.0.0.1。\n"
     ).format(host=host, port=port)
 
-_SESSIONS: Dict[str, Dict[str, Any]] = {}
+_SESSIONS: dict[str, dict[str, Any]] = {}
 
 _SESSIONS_LOCK = threading.RLock()  # 嵌套获取 (save_sessions 在会话锁内落盘)
 
@@ -71,7 +71,7 @@ _SESSIONS_LOCK = threading.RLock()  # 嵌套获取 (save_sessions 在会话锁�
 _SETTINGS_LOCK = threading.RLock()
 
 # 待审批的危险操作: {request_id: {"event": Event, "result": bool}}
-_APPROVALS: Dict[str, Dict[str, Any]] = {}
+_APPROVALS: dict[str, dict[str, Any]] = {}
 
 #: SSE 心跳间隔 (秒): 无事件间隙超过该值就写一行注释, 防代理掐断空闲连接。
 _SSE_HEARTBEAT_SEC = 10.0
@@ -81,7 +81,7 @@ _APPROVALS_LOCK = threading.Lock()
 # 当前正在跑的对话轮 → 其 SSE 事件队列 (按线程标识索引)。
 # agent.run 的 on_* 回调与 confirm 回调都跑在同一个 worker 线程上,
 # 因此用 thread ident 就能把"审批请求"推给正确的那条 SSE 流。
-_ACTIVE_CHAT: Dict[int, "queue.Queue[tuple[str, Any]]"] = {}
+_ACTIVE_CHAT: dict[int, queue.Queue[tuple[str, Any]]] = {}
 
 def _sse(kind: str, data: Any) -> str:
     return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -98,7 +98,7 @@ def safety_engine() -> Any:
         _SAFETY_ENGINE = SafetyEngine()
     return _SAFETY_ENGINE
 
-def analyze_command(command: str) -> Dict[str, Any]:
+def analyze_command(command: str) -> dict[str, Any]:
     """对 shell 命令做安全评估 (与 CLI 同一引擎, 同一口径)。"""
     try:
         return safety_engine().score({"command": command, "type": "shell"}) or {}
@@ -143,7 +143,7 @@ def _md_to_html(text: str) -> str:
                    r'<a href="\2" target="_blank" rel="noopener">\1</a>', s)
         return s
 
-    out: List[str] = []
+    out: list[str] = []
     i = 0
     lines = (text or "").split("\n")
     while i < len(lines):
@@ -203,14 +203,14 @@ _SHARE_TMPL = """<!DOCTYPE html>
 <div class="ft">由 Tuan-CLI (青小团) 生成 · 本页为静态快照, 不含任何运行能力</div>
 </div></body></html>"""
 
-def render_share_html(session: Dict[str, Any]) -> str:
+def render_share_html(session: dict[str, Any]) -> str:
     """把一条会话渲染成**自包含静态 HTML** (无 JS / 无外链 / 无鉴权信息)。
 
     用途: 会话分享 —— 保存或发给他人即可阅读, 打开不需要任何服务在跑。
     """
     title = session.get("title") or "未命名会话"
     msgs = session.get("messages") or []
-    parts: List[str] = []
+    parts: list[str] = []
     for m in msgs:
         role = m.get("role")
         who = "你" if role == "user" else "TUAN"
@@ -236,7 +236,7 @@ def _html_escape(s: Any) -> str:
     import html as _h
     return _h.escape(str(s or ""), quote=False)
 
-def web_strings() -> Dict[str, str]:
+def web_strings() -> dict[str, str]:
     """取当前语言下所有 ``web.*`` 键, 供前端本地化 (与 CLI 共用同一份 locale)。"""
     try:
         import importlib
@@ -251,9 +251,9 @@ def web_strings() -> Dict[str, str]:
         log.debug("web_strings(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
         return {}
 
-def _list_dir(base: Path, target: Path, limit: int = 400) -> List[Dict[str, Any]]:
+def _list_dir(base: Path, target: Path, limit: int = 400) -> list[dict[str, Any]]:
     """列目录 (目录优先, 跳过噪声目录), 返回 [{name,path,dir,size}]。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     try:
         entries = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
     except (OSError, PermissionError):
@@ -270,7 +270,7 @@ def _list_dir(base: Path, target: Path, limit: int = 400) -> List[Dict[str, Any]
                     "dir": is_dir, "size": size})
     return out
 
-def _serializable(s: Dict[str, Any]) -> Dict[str, Any]:
+def _serializable(s: dict[str, Any]) -> dict[str, Any]:
     """去掉运行期字段 (agent/lock), 供持久化与列表展示。"""
     return {
         "id": s["id"],
@@ -279,13 +279,13 @@ def _serializable(s: Dict[str, Any]) -> Dict[str, Any]:
         "messages": s["messages"],
     }
 
-def _provider_model_ids(preset: Any) -> List[str]:
+def _provider_model_ids(preset: Any) -> list[str]:
     """供应商的可选模型 ID 列表 (剥掉 model_lists 的 |free/|paid 标注)。
 
     目录里清单项写作 "kimi-k3|paid", 而配置/请求里必须是不带竖线的纯 ID ——
     Web 设置面板与 CLI 的 tuan model 共用这一口径 (见 cmd_model._strip_model_label)。
     """
-    ids: List[str] = []
+    ids: list[str] = []
     for raw in list(getattr(preset, "recommended_models", None) or []) + [getattr(preset, "model", "")]:
         mid = str(raw).split("|", 1)[0].strip()
         if mid and mid not in ids:

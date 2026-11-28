@@ -79,19 +79,19 @@ class ServerPolicy:
     server: str
     tier: str = ServerTier.UNTRUSTED
     read_only: bool = True
-    tool_allowlist: List[str] = field(default_factory=list)
-    tool_denylist: List[str] = field(default_factory=list)
-    allowed_domains: List[str] = field(default_factory=list)
+    tool_allowlist: list[str] = field(default_factory=list)
+    tool_denylist: list[str] = field(default_factory=list)
+    allowed_domains: list[str] = field(default_factory=list)
     max_calls_per_session: int = 0        # 0 = 不限
     require_confirm: bool = False
     granted_at: float = 0.0
     note: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "ServerPolicy":
+    def from_dict(cls, d: dict[str, Any]) -> ServerPolicy:
         tier = str(d.get("tier", ServerTier.UNTRUSTED)).lower()
         if tier not in ServerTier.ALL:
             # 不认识的等级不能当成 trusted, 降级为最严格档
@@ -123,7 +123,7 @@ class AuthorizationDecision:
     def allowed(self) -> bool:
         return self.action == "allow"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"action": self.action, "reason": self.reason,
                 "tier": self.tier, "server": self.server, "tool": self.tool}
 
@@ -150,15 +150,15 @@ class MCPPolicyStore:
         self._session_id = str(session_id or "default")
         self._now = now_fn or time.time
         self._lock = threading.Lock()
-        self._policies: Dict[str, ServerPolicy] = {}
+        self._policies: dict[str, ServerPolicy] = {}
         # 会话内授权: session -> {(server, tool)} ; 空 tool 表示整台 server
-        self._grants: Dict[str, Set[Tuple[str, str]]] = {}
+        self._grants: dict[str, set[tuple[str, str]]] = {}
         # E1-TUI: 会话内临时策略 (只在内存, 绝不写盘)。request_grant 的
         # ONCE 分支用它携带完整权限域, 避免"未登记 server 被会话授权 = 全放行"。
-        self._session_policies: Dict[Tuple[str, str], ServerPolicy] = {}
+        self._session_policies: dict[tuple[str, str], ServerPolicy] = {}
         # 会话内拒绝/回撤: 优先级高于 anything, 用于"立刻反悔"
-        self._revoked: Dict[str, Set[Tuple[str, str]]] = {}
-        self._call_counts: Dict[str, int] = {}
+        self._revoked: dict[str, set[tuple[str, str]]] = {}
+        self._call_counts: dict[str, int] = {}
         self._locked = False
         self._locked_reason = ""
         self._load()
@@ -234,14 +234,14 @@ class MCPPolicyStore:
                     or self._policies.get(server)
                     or ServerPolicy(server=server))
 
-    def list_policies(self) -> List[ServerPolicy]:
+    def list_policies(self) -> list[ServerPolicy]:
         with self._lock:
             return [ServerPolicy.from_dict(p.to_dict()) for p in self._policies.values()]
 
     def grant(self, server: str, tier: str, *, read_only: bool = True,
-              tool_allowlist: Optional[List[str]] = None,
-              tool_denylist: Optional[List[str]] = None,
-              allowed_domains: Optional[List[str]] = None,
+              tool_allowlist: Optional[list[str]] = None,
+              tool_denylist: Optional[list[str]] = None,
+              allowed_domains: Optional[list[str]] = None,
               max_calls_per_session: int = 0,
               require_confirm: bool = False, note: str = "") -> ServerPolicy:
         """显式授予一台 server 的信任等级与权限域 (由用户确认后调用)。"""
@@ -288,13 +288,13 @@ class MCPPolicyStore:
         *,
         approval_channel: Optional[Any] = None,
         read_only: bool = True,
-        tool_allowlist: Optional[List[str]] = None,
-        tool_denylist: Optional[List[str]] = None,
-        allowed_domains: Optional[List[str]] = None,
+        tool_allowlist: Optional[list[str]] = None,
+        tool_denylist: Optional[list[str]] = None,
+        allowed_domains: Optional[list[str]] = None,
         max_calls_per_session: int = 0,
         require_confirm: bool = False,
         note: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """通过显式审批卡片请求信任授予 (E1 的 TUI 入口)。
 
         借鉴 Codex approval_overlay 的分层: 本方法**不判定**该信任等级是否
@@ -338,7 +338,7 @@ class MCPPolicyStore:
         # 这一层模型，本地化映射为会话内临时授权，并在返回值里显式标注，
         # 不静默当成持久化授权。
         prefix_localized = decision == ApprovalDecision.PREFIX
-        kwargs: Dict[str, Any] = dict(
+        kwargs: dict[str, Any] = dict(
             read_only=read_only,
             tool_allowlist=list(tool_allowlist or []),
             tool_denylist=list(tool_denylist or []),
@@ -428,7 +428,7 @@ class MCPPolicyStore:
             self._call_counts.pop(sid, None)
         return n
 
-    def session_state(self, *, session_id: Optional[str] = None) -> Dict[str, Any]:
+    def session_state(self, *, session_id: Optional[str] = None) -> dict[str, Any]:
         sid = str(session_id or self._session_id)
         with self._lock:
             return {
@@ -440,14 +440,14 @@ class MCPPolicyStore:
 
     # ------------------------------------------------------------ 授权判定
     @staticmethod
-    def _matches(tool: str, patterns: List[str]) -> bool:
+    def _matches(tool: str, patterns: list[str]) -> bool:
         return any(fnmatch.fnmatch(tool.lower(), str(p).lower()) for p in patterns)
 
     @staticmethod
-    def _extract_domains(args: Dict[str, Any]) -> List[str]:
+    def _extract_domains(args: dict[str, Any]) -> list[str]:
         """从参数里抽出 URL 的 host (用于 allowed_domains 校验)。"""
         from urllib.parse import urlparse
-        out: List[str] = []
+        out: list[str] = []
         for v in args.values():
             if isinstance(v, str) and ("://" in v or v.startswith("www.")):
                 try:
@@ -462,7 +462,7 @@ class MCPPolicyStore:
         return out
 
     def authorize(self, server: str, tool: str,
-                  args: Optional[Dict[str, Any]] = None, *,
+                  args: Optional[dict[str, Any]] = None, *,
                   session_id: Optional[str] = None) -> AuthorizationDecision:
         """调用前工具级授权。异常/不可验证一律 deny (fail-closed)。"""
         sid = str(session_id or self._session_id)
@@ -566,9 +566,9 @@ class MCPPolicyStore:
             with self._lock:
                 self._call_counts[sid] = self._call_counts.get(sid, 0) + 1
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self._lock:
-            tiers: Dict[str, int] = {}
+            tiers: dict[str, int] = {}
             for p in self._policies.values():
                 tiers[p.tier] = tiers.get(p.tier, 0) + 1
             return {

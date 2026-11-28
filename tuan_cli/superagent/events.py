@@ -56,14 +56,14 @@ class EventBus:
     """
 
     def __init__(self) -> None:
-        self._rules: List[ProgramRule] = []
-        self._sources: List[EventSource] = []
+        self._rules: list[ProgramRule] = []
+        self._sources: list[EventSource] = []
         self._router: Any = None       # Router (处理未关联事件)
-        self._workers: Dict[str, Any] = {}  # worker_id -> Worker (直达)
-        self._subscriptions: Dict[str, str] = {}  # thread_id -> worker_id
+        self._workers: dict[str, Any] = {}  # worker_id -> Worker (直达)
+        self._subscriptions: dict[str, str] = {}  # thread_id -> worker_id
         self._lock = threading.RLock()
-        self._status: Dict[str, EventStatus] = {}
-        self._listeners: List[Callable[[Trigger, EventStatus], None]] = []
+        self._status: dict[str, EventStatus] = {}
+        self._listeners: list[Callable[[Trigger, EventStatus], None]] = []
 
     # ---------------------------------------------------------- 注册
 
@@ -187,17 +187,16 @@ class EventBus:
                 fn(trg, status)
             except Exception as exc:  # noqa: BLE001
                 log.warning("EventBus._notify(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
-    def status_counts(self) -> Dict[str, int]:
+    def status_counts(self) -> dict[str, int]:
         """各状态计数 (面板/统计用)。"""
         with self._lock:
-            counts: Dict[str, int] = {}
+            counts: dict[str, int] = {}
             for s in self._status.values():
                 counts[s.value] = counts.get(s.value, 0) + 1
             return counts
 
-    def recent(self, limit: int = 20) -> List[Dict[str, Any]]:
+    def recent(self, limit: int = 20) -> list[dict[str, Any]]:
         """最近事件状态快照。"""
         with self._lock:
             items = [

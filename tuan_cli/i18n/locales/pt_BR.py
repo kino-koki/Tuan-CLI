@@ -161,7 +161,7 @@ TRANSLATIONS = {
     "setup.done": "Configuração concluída! Modelo atual: {model}",
     "setup.wip": "Seleção inválida, execute tuan setup novamente",
     "setup.full_title": "Configuração completa",
-    "setup.mode_prompt": "  Modo de execução [standard] (standard/yolo): ",
+    "setup.mode_prompt": "  Escolha o número do modo [1-4] (padrão 1 sync): ",
     "setup.effort_prompt": "  Esforço de raciocínio [high] (low/medium/high): ",
     "setup.temp_prompt": "  Temperatura [0.7] (0~2): ",
     "setup.max_tokens_prompt": "  Máx. tokens de saída [8192]: ",

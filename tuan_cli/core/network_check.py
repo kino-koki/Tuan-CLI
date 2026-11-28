@@ -38,7 +38,7 @@ _FALLBACK_URLS = (
 
 _lock = threading.Lock()
 #: 缓存的检测结果 {"offline": bool, "checked_at": float, "via": str}
-_cache: Dict[str, object] = {}
+_cache: dict[str, object] = {}
 
 
 def _configured_base_url() -> Optional[str]:
@@ -61,7 +61,6 @@ def _configured_base_url() -> Optional[str]:
             return url.rstrip("/")
     except Exception as exc:  # noqa: BLE001 - 配置读取失败不阻断网络检测
         log.warning("_configured_base_url(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return None
 
 
@@ -83,14 +82,14 @@ def _probe(url: str, timeout: float) -> bool:
         return False
 
 
-def probe_once(timeout: float = DEFAULT_TIMEOUT) -> Dict[str, object]:
+def probe_once(timeout: float = DEFAULT_TIMEOUT) -> dict[str, object]:
     """执行一次真实探测 (绕过缓存), 返回结构化结果。
 
     返回::
         {"offline": bool, "checked_at": float, "via": str|None,
          "checked": [探测过的 URL 列表]}
     """
-    urls: List[str] = []
+    urls: list[str] = []
     base = _configured_base_url()
     if base:
         urls.append(base)
@@ -102,7 +101,7 @@ def probe_once(timeout: float = DEFAULT_TIMEOUT) -> Dict[str, object]:
             reach_via = url
             break
 
-    result: Dict[str, object] = {
+    result: dict[str, object] = {
         "offline": reach_via is None,
         "checked_at": time.time(),
         "via": reach_via,
@@ -137,7 +136,7 @@ def is_offline(timeout: float = DEFAULT_TIMEOUT, force: bool = False) -> bool:
     return bool(probe_once(timeout=timeout)["offline"])
 
 
-def offline_status() -> Dict[str, object]:
+def offline_status() -> dict[str, object]:
     """带缓存的状态快照 (TUI 横幅渲染用)。
 
     返回与 :func:`probe_once` 同构的 dict; 无缓存时触发一次轻量探测。
@@ -170,5 +169,4 @@ def local_model_available() -> bool:
             return True
     except Exception as exc:  # noqa: BLE001 - 探测失败按「无本地模型」处理
         log.warning("local_model_available(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return False

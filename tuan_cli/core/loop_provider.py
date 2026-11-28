@@ -38,7 +38,6 @@ def _render_model_error(exc: Exception) -> str:
             return tmpl.render()
     except Exception as _fb_exc:  # noqa: BLE001
         log.warning("_render_model_error(): 非致命异常已忽略(设计内降级, 不改控制流): %s", _fb_exc)
-        pass
     return str(exc)
 
 
@@ -65,7 +64,7 @@ class LoopProvider(ABC):
     @abstractmethod
     def run_loop(
         self,
-        agent: "Agent",
+        agent: Agent,
         user_input: str,
         *,
         stream: bool = True,
@@ -89,19 +88,17 @@ class LoopProvider(ABC):
         """
         ...
 
-    def should_nudge(self, agent: "Agent") -> bool:
+    def should_nudge(self, agent: Agent) -> bool:
         """是否应该触发技能蒸馏提醒。可在子类中自定义策略。"""
         from .agent_helpers import should_nudge
         interval = int(agent.config.get("agent.skill_nudge_interval", 3))
         return should_nudge(agent.turn_count, interval)
 
-    def on_task_start(self, agent: "Agent", user_input: str) -> None:
+    def on_task_start(self, agent: Agent, user_input: str) -> None:
         """任务开始钩子。子类可覆写。"""
-        pass
 
-    def on_task_end(self, agent: "Agent", answer: str, iteration: int) -> None:
+    def on_task_end(self, agent: Agent, answer: str, iteration: int) -> None:
         """任务结束钩子。子类可覆写。"""
-        pass
 
     @staticmethod
     def _tool_messages_of_turn(messages: list, after_index: int) -> list:
@@ -109,7 +106,7 @@ class LoopProvider(ABC):
         return messages[after_index:] if 0 <= after_index < len(messages) else []
 
     @staticmethod
-    def _maybe_override_model(agent: "Agent", user_input: str) -> None:
+    def _maybe_override_model(agent: Agent, user_input: str) -> None:
         """自动路由覆盖: plan_execute / 卡住升级时由 AutoRouter 决定是否切换模型。
 
         与 ReAct 主循环保持一致: 仅当 override 非 0 时才真正切换模型,
@@ -125,12 +122,12 @@ class LoopProvider(ABC):
 
     def _chat_turn(
         self,
-        agent: "Agent",
+        agent: Agent,
         *,
         stream: bool,
         on_token: Optional[Callable[[str], None]],
         on_reason: Optional[Callable[[str], None]],
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Optional[dict[str, Any]]:
         """执行一次「调用模型 → usage 记账 → 解析 → 落消息」的完整回合。
 
         ReAct / PlannerExecute 两个 Loop 的重复逻辑统一收口到这里, 避免双份漂移。
@@ -156,8 +153,8 @@ class LoopProvider(ABC):
 
     def _execute_tool_calls(
         self,
-        agent: "Agent",
-        tool_calls: List[Any],
+        agent: Agent,
+        tool_calls: list[Any],
         *,
         on_tool: Optional[Callable[[str, str], None]],
         on_tool_result: Optional[Callable[[str, str], None]],
@@ -186,7 +183,7 @@ class ReActLoop(LoopProvider):
 
     def run_loop(
         self,
-        agent: "Agent",
+        agent: Agent,
         user_input: str,
         *,
         stream: bool = True,
@@ -315,7 +312,7 @@ class PlannerExecuteLoop(LoopProvider):
 
     def run_loop(
         self,
-        agent: "Agent",
+        agent: Agent,
         user_input: str,
         *,
         stream: bool = True,
@@ -385,7 +382,7 @@ class PlannerExecuteLoop(LoopProvider):
         self.on_task_end(agent, answer, len(steps))
         return answer
 
-    def _plan(self, agent: "Agent", task: str, on_token: Any = None) -> str:
+    def _plan(self, agent: Agent, task: str, on_token: Any = None) -> str:
         """用强模型规划任务步骤。"""
         plan_prompt = (
             f"请把下面的任务拆解成清晰的执行步骤 (3-8 步), 每步一行, 以数字编号。\n"
@@ -407,7 +404,7 @@ class PlannerExecuteLoop(LoopProvider):
             return task  # 规划失败, 把原任务当单步执行
 
     @staticmethod
-    def _parse_plan(plan: str) -> List[str]:
+    def _parse_plan(plan: str) -> list[str]:
         """从规划文本中解析步骤列表。"""
         import re
         steps = []
@@ -443,7 +440,7 @@ class DevLoopProvider(LoopProvider):
 
     def run_loop(
         self,
-        agent: "Agent",
+        agent: Agent,
         user_input: str,
         *,
         stream: bool = True,
@@ -491,7 +488,7 @@ class LoopRegistry:
     """
 
     def __init__(self) -> None:
-        self._loops: Dict[str, LoopProvider] = {}
+        self._loops: dict[str, LoopProvider] = {}
         self._current: Optional[LoopProvider] = None
 
     def register(self, loop: LoopProvider) -> None:
@@ -508,7 +505,7 @@ class LoopRegistry:
     def get_current(self) -> LoopProvider:
         return self._current or self._loops.get("react", ReActLoop())
 
-    def list_available(self) -> List[Dict[str, str]]:
+    def list_available(self) -> list[dict[str, str]]:
         return [{"name": l.name, "description": l.description} for l in self._loops.values()]
 
     @property

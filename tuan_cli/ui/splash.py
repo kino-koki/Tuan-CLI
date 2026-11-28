@@ -29,7 +29,6 @@ try:
     _HAS_PT = True
 except Exception as exc:
     log.warning("模块顶层: 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    pass
 
 _PRIMARY = BRAND_PRIMARY
 _ACCENT = BRAND_SECONDARY
@@ -68,7 +67,6 @@ class SplashTUI:
                     self._output = DummyOutput()
             except Exception as exc:
                 log.warning("SplashTUI.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def _ensure_app(self) -> None:
         """延迟创建 Application。"""
@@ -120,7 +118,6 @@ class SplashTUI:
                 self._app.exit()
             except Exception as exc:
                 log.warning("SplashTUI.set_kernel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def set_error(self, error: str) -> None:
         self._error = error
@@ -132,7 +129,6 @@ class SplashTUI:
                 self._app.exit()
             except Exception as exc:
                 log.warning("SplashTUI.set_error(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def set_progress(self, pct: int, status: str = "") -> None:
         self._progress = min(100, max(0, pct))

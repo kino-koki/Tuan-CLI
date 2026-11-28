@@ -79,7 +79,7 @@ class TrustedWorkspaceFile:
     resolved: Path
 
     @classmethod
-    def validate(cls, workspace: Path, candidate: str) -> Optional["TrustedWorkspaceFile"]:
+    def validate(cls, workspace: Path, candidate: str) -> Optional[TrustedWorkspaceFile]:
         if (not candidate or len(candidate) > MAX_CANDIDATE_CHARS
                 or len(candidate.encode("utf-8", "replace")) > MAX_CANDIDATE_BYTES
                 or ":" in candidate or any(ord(c) < 32 or ord(c) == 127
@@ -139,7 +139,7 @@ class TerminalHyperlink:
     destination_kind: DestinationKind = DestinationKind.WEB
 
     @classmethod
-    def web(cls, columns: range, destination: str) -> Optional["TerminalHyperlink"]:
+    def web(cls, columns: range, destination: str) -> Optional[TerminalHyperlink]:
         """超长/非法/不安全 scheme 的目标**降级为纯文本**（返回 None）。"""
         if (not destination
                 or len(destination.encode("utf-8", "replace"))
@@ -155,7 +155,7 @@ class TerminalHyperlink:
 
     @classmethod
     def trusted_workspace_file(cls, columns: range,
-                               file: TrustedWorkspaceFile) -> "TerminalHyperlink":
+                               file: TrustedWorkspaceFile) -> TerminalHyperlink:
         return cls(columns, file.url, DestinationKind.TRUSTED_FILE)
 
     def retarget_to_trusted_file(self, destination: str) -> bool:
@@ -173,7 +173,7 @@ class TerminalHyperlink:
 
     @classmethod
     def viewed_image(cls, columns: range,
-                     path: Path) -> Optional["TerminalHyperlink"]:
+                     path: Path) -> Optional[TerminalHyperlink]:
         """对齐上游：只有「解析后仍是能被识别为图片的普通文件」才链接。"""
         p = Path(path)
         if not _looks_like_image(p):
@@ -215,7 +215,7 @@ def _looks_like_image(p: Path) -> bool:
     return False
 
 
-def _ancestors(p: Path) -> List[Path]:
+def _ancestors(p: Path) -> list[Path]:
     """目标本身的父链（不含文件系统根，避免 /tmp 这类系统 symlink 误杀）。"""
     out = []
     cur = p.parent

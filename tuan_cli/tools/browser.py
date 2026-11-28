@@ -104,7 +104,7 @@ def _run_async(coro: Any, timeout: float) -> Any:
     不能直接 asyncio.run(): Tauri/Web 后端所在线程可能已经有事件循环在跑,
     同一线程再 asyncio.run 会抛 RuntimeError。放到新线程就两边都安全。
     """
-    result: Dict[str, Any] = {}
+    result: dict[str, Any] = {}
 
     def _worker() -> None:
         try:
@@ -139,7 +139,7 @@ def _make_llm(spec: str) -> Any:
     family, _, model = spec.partition(":")
 
     def _bump(name: Any, model_arg: Optional[str]) -> Any:
-        kwargs: Dict[str, Any] = {}
+        kwargs: dict[str, Any] = {}
         if model_arg:
             kwargs["model"] = model_arg
         try:
@@ -188,7 +188,7 @@ def _make_llm(spec: str) -> Any:
         raise RuntimeError(f"未知 LLM 配置 {family!r}: {exc}") from exc
 
     # auto: 按环境变量顺序挑一个能用的
-    tried: List[str] = []
+    tried: list[str] = []
     if ChatBrowserUse is not None and os.environ.get("BROWSER_USE_API_KEY"):
         return ChatBrowserUse()
     tried.append("browser-use(BROWSER_USE_API_KEY)")
@@ -211,7 +211,7 @@ def _make_llm(spec: str) -> Any:
 # ---------------------------------------------------------------- 会话缓存
 
 # 同一进程内复用浏览器会话, 避免每次工具调用都冷启动 Chromium (~2s)。
-_sessions: Dict[str, Any] = {}
+_sessions: dict[str, Any] = {}
 _session_lock = threading.Lock()
 
 
@@ -219,7 +219,7 @@ def _session_key(headless: bool) -> str:
     return "headless" if headless else "headed"
 
 
-def _get_session(cfg: Dict[str, Any], headless: bool, ctx: Optional[ToolContext]) -> Any:
+def _get_session(cfg: dict[str, Any], headless: bool, ctx: Optional[ToolContext]) -> Any:
     with _session_lock:
         key = _session_key(headless)
         if key in _sessions:
@@ -227,7 +227,7 @@ def _get_session(cfg: Dict[str, Any], headless: bool, ctx: Optional[ToolContext]
 
         from browser_use import Browser  # noqa: PLC0415 - 重量级, 延后导入
 
-        kwargs: Dict[str, Any] = {
+        kwargs: dict[str, Any] = {
             "headless": bool(headless),
             "accept_downloads": False,          # 默认不接下载, 避免在用户目录里乱写文件
             "highlight_elements": False,        # 截图给人看时不要带元素编号高亮
@@ -273,7 +273,7 @@ def _rel(path: str, workspace: str) -> str:
 def _format_report(history: Any, ctx: Optional[ToolContext]) -> str:
     """把 AgentHistoryList 压成一段模型可读的文本报告。"""
     ws = getattr(ctx, "workspace", "") if ctx is not None else ""
-    lines: List[str] = []
+    lines: list[str] = []
 
     try:
         final = history.final_result()
@@ -292,7 +292,6 @@ def _format_report(history: Any, ctx: Optional[ToolContext]) -> str:
         lines.append(f"步数: {history.number_of_steps()}")
     except Exception as exc:  # noqa: BLE001
         log.warning("_format_report(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     try:
         urls = [u for u in (history.urls() or []) if u]
@@ -348,7 +347,7 @@ def browser_task(
     if not task or not str(task).strip():
         return "缺少 task 参数: 请描述要浏览器完成的任务。"
 
-    cfg: Dict[str, Any] = {}
+    cfg: dict[str, Any] = {}
     try:
         k = getattr(ctx, "kernel", None)
         if k is not None:
@@ -379,7 +378,7 @@ def browser_task(
 
     from browser_use import Agent  # noqa: PLC0415
 
-    kwargs: Dict[str, Any] = dict(
+    kwargs: dict[str, Any] = dict(
         task=str(task).strip(),
         llm=llm,
         browser=browser,
@@ -405,7 +404,7 @@ def browser_task(
 
 def browser_status(ctx: ToolContext) -> str:
     """浏览器工具的健康检查 (依赖 / Chromium / 当前会话)。"""
-    cfg: Dict[str, Any] = {}
+    cfg: dict[str, Any] = {}
     try:
         k = getattr(ctx, "kernel", None)
         if k is not None:

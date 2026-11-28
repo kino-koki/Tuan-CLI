@@ -78,7 +78,7 @@ def path_class() -> type:
     return get_current_kaos().path_class()
 
 
-def stat(path: str, follow_symlinks: bool = True) -> "object":
+def stat(path: str, follow_symlinks: bool = True) -> object:
     return get_current_kaos().stat(path, follow_symlinks)
 
 

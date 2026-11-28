@@ -40,7 +40,7 @@ class SloganMixin:
     def _slogan_dispatch(self, event: str, *,
                              strict: bool = False,
                              at_ms: Optional[int] = None
-                             ) -> Optional["mapping.SloganDecision"]:
+                             ) -> Optional[mapping.SloganDecision]:
             """单一事件驱动入口 (真实接线, 不走静态示例)。
 
             成功返回 decision 并写 TUI 留痕 + 全局 owner 桶 (pick_for_event 内部做);

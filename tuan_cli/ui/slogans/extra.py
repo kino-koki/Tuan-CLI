@@ -18,13 +18,13 @@ from __future__ import annotations
 from typing import Dict, Tuple
 
 # 扩展场景清单
-CONTEXTS: Tuple[str, ...] = (
+CONTEXTS: tuple[str, ...] = (
     "model.switch", "budget.warn", "bg.start",
     "bg.progress", "pairing", "memory.write",
 )
 
 # 触发事件 -> 扩展场景 (远端配对沿用 pairing 池)
-EVENT_MAP: Dict[str, str] = {
+EVENT_MAP: dict[str, str] = {
     "model.switch": "model.switch",
     "model.change": "model.switch",
     "provider.switch": "model.switch",
@@ -41,7 +41,7 @@ EVENT_MAP: Dict[str, str] = {
 }
 
 # ---------------------------------------------------------------- 通用英文池 (6 × 10)
-GROUPS: Dict[str, Tuple[str, ...]] = {
+GROUPS: dict[str, tuple[str, ...]] = {
     "model.switch": (
         "New voice, same room.",
         "Switched. Listening.",
@@ -117,7 +117,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
 }
 
 # ---------------------------------------------------------------- 本地化扩展池
-LOCALES: Dict[str, Dict[str, Tuple[str, ...]]] = {
+LOCALES: dict[str, dict[str, tuple[str, ...]]] = {
     "zh-CN": {
         "model.switch": (
             "换了个人，还是这间屋。",

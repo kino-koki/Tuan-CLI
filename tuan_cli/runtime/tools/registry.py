@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .contract import ExecutableTool, ToolInfo, ToolSource
 import logging
+import builtins
 log = logging.getLogger(__name__)
 
 
@@ -19,7 +20,7 @@ class ToolRegistry:
 
     def __init__(self) -> None:
         # name -> (tool, source, disposal)
-        self._entries: Dict[str, "RegistryEntry"] = {}
+        self._entries: dict[str, RegistryEntry] = {}
 
     def register(
         self,
@@ -38,14 +39,13 @@ class ToolRegistry:
                 entry.disposal()
             except Exception as exc:  # noqa: BLE001
                 log.warning("ToolRegistry.unregister(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return True
 
     def resolve(self, name: str) -> Optional[ExecutableTool]:
         entry = self._entries.get(name)
         return entry.tool if entry is not None else None
 
-    def list(self) -> List[ToolInfo]:
+    def list(self) -> builtins.list[ToolInfo]:
         return [
             ToolInfo(
                 name=e.tool.name,
@@ -56,7 +56,7 @@ class ToolRegistry:
             for e in self._entries.values()
         ]
 
-    def names(self) -> List[str]:
+    def names(self) -> builtins.list[str]:
         return list(self._entries.keys())
 
 

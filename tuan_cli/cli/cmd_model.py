@@ -36,7 +36,7 @@ def build_kernel(*a: Any, **k: Any) -> Any:
 
 # ===================================================================== cmd_model
 
-def _show_provider_models(name: str, by_name: Optional[Dict[str, Any]] = None) -> None:
+def _show_provider_models(name: str, by_name: Optional[dict[str, Any]] = None) -> None:
     """打印某供应商的可选模型清单。
     by_name: 本地目录视图 (呼叫方传入); 缺省内置 get_provider。
     """
@@ -166,7 +166,7 @@ def _pick_model_interactive(preset: Any) -> tuple:
 class _ConfigOverride:
     """只读配置视图: 在基础 config 上覆盖若干键 (不写盘)。"""
 
-    def __init__(self, base: Any, overrides: Dict[str, Any]) -> None:
+    def __init__(self, base: Any, overrides: dict[str, Any]) -> None:
         self._base = base
         self._overrides = overrides
 
@@ -245,7 +245,7 @@ def _setup_custom_provider(config: Any) -> int:
 
 def _model_test(config: Any, args: Any = None) -> int:
     """连通性测试。"""
-    overrides: Dict[str, Any] = {}
+    overrides: dict[str, Any] = {}
     for attr, dotted in (("provider", "model.provider"), ("model", "model.model"),
                          ("base_url", "model.base_url"), ("api_key_env", "model.api_key_env")):
         val = getattr(args, attr, None) if args is not None else None
@@ -409,7 +409,7 @@ def cmd_model(args: Any) -> int:
         if not _view:  # 本地文件存在但无合法条目 -> 回退内置
             _view = _pc.ALL_PROVIDERS
         _by_name = {_p.name: _p for _p in _view}
-        _categories: Dict[str, List[Any]] = {}
+        _categories: dict[str, list[Any]] = {}
         for _p in _view:
             _categories.setdefault(_p.category or "其他", []).append(_p)
     else:
@@ -429,7 +429,7 @@ def cmd_model(args: Any) -> int:
         if key:
             console.print(f"  API Key: 已配置 (长度 {len(key)})")
         else:
-            console.print(f"  API Key: 未配置 — 调用模型会失败")
+            console.print("  API Key: 未配置 — 调用模型会失败")
             console.print(f"  设置: tuan models (交互式) 或 tuan /provider set {env_name or 'DEEPSEEK_API_KEY'} <KEY>")
         console.print(f"  temperature: {config.get('model.temperature', 0.7)}")
         console.print(f"  max_tokens:  {config.get('model.max_tokens', 8192)}")

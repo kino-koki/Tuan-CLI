@@ -28,7 +28,7 @@ class SessionStore:
         # 只落盘 139 行 (30%+ 丢失) 且部分行被截断。审计/事件溯源直接破坏。
         self._lock = threading.Lock()
 
-    def append(self, event_type: str, payload: Dict[str, Any]) -> None:
+    def append(self, event_type: str, payload: dict[str, Any]) -> None:
         record = {"ts": time.time(), "type": event_type, **payload}
         line = json.dumps(record, ensure_ascii=False) + "\n"
         with self._lock:
@@ -37,7 +37,7 @@ class SessionStore:
                 f.flush()
 
     def rotate(self, session_id: Optional[str] = None,
-               meta: Optional[Dict[str, Any]] = None) -> str:
+               meta: Optional[dict[str, Any]] = None) -> str:
         """开启一个新会话文件 (同一 home 下), 返回新 session_id。
 
         用途: 让每次 `Agent.run()` 拥有独立的 JSONL, 从而 `tuan replay` 能逐会话回放,
@@ -54,11 +54,11 @@ class SessionStore:
                                          **{k: v for k, v in meta.items() if k != "task"}})
         return sid
 
-    def read_all(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    def read_all(self, limit: Optional[int] = None) -> list[dict[str, Any]]:
         """读取全部事件记录 (规整前)。空文件/损坏行返回 []。"""
         if not self.file.exists():
             return []
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         with open(self.file, "r", encoding="utf-8") as f:
             for line in f:
                 try:
@@ -70,9 +70,9 @@ class SessionStore:
         return out
 
     @staticmethod
-    def load_messages(path: Path) -> List[Dict[str, Any]]:
+    def load_messages(path: Path) -> list[dict[str, Any]]:
         """从事件流重建 messages (用于 --resume)。"""
-        messages: List[Dict[str, Any]] = []
+        messages: list[dict[str, Any]] = []
         if not path.exists():
             return messages
         with open(path, "r", encoding="utf-8") as f:
@@ -86,7 +86,7 @@ class SessionStore:
         return messages
 
     @classmethod
-    def sum_usage(cls, path: Path) -> Dict[str, Any]:
+    def sum_usage(cls, path: Path) -> dict[str, Any]:
         """聚合会话流中的 usage 增量事件 (对标 Claude Code 的 /cost 跨会话统计)。
 
         返回:
@@ -99,10 +99,10 @@ class SessionStore:
         }
         无 usage 事件时返回空 dict。
         """
-        totals: Dict[str, int] = {}
+        totals: dict[str, int] = {}
         cost = 0.0
         calls = 0
-        models: Dict[str, int] = {}
+        models: dict[str, int] = {}
         if not path.exists():
             return {}
         try:
@@ -130,14 +130,14 @@ class SessionStore:
             return {}
         if not calls:
             return {}
-        result: Dict[str, Any] = {**totals, "cost_usd": round(cost, 6),
+        result: dict[str, Any] = {**totals, "cost_usd": round(cost, 6),
                                   "calls": calls, "models": models}
         return result
 
-    def list_sessions(self) -> List[Path]:
+    def list_sessions(self) -> list[Path]:
         # stat 包在循环内逐个兜底: 遍历间隙被清理掉的会话文件直接跳过,
         # 否则一个 FileNotFoundError 会让整个列表命令崩掉。
-        stamped: List[tuple[float, Path]] = []
+        stamped: list[tuple[float, Path]] = []
         for p in self.dir.glob("*.jsonl"):
             try:
                 stamped.append((p.stat().st_mtime, p))
@@ -147,7 +147,7 @@ class SessionStore:
         return [p for _, p in stamped]
 
     @classmethod
-    def read_meta(cls, path: Path) -> Optional[Dict[str, Any]]:
+    def read_meta(cls, path: Path) -> Optional[dict[str, Any]]:
         """读取会话首条 session.meta 事件 (若有)。用于区分后台/交互会话、取标题。"""
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -157,7 +157,7 @@ class SessionStore:
                     except json.JSONDecodeError:
                         continue
                     if rec.get("type") == "session.meta":
-                        return cast(Dict[str, Any], rec)
+                        return cast(dict[str, Any], rec)
                     # meta 通常写在最前; 遇到第一条非 meta 业务事件即可停止扫描
                     break
         except OSError:
@@ -166,7 +166,7 @@ class SessionStore:
 
     # ------------------------------------------------------------------ 分叉
 
-    def fork(self, at_message: Optional[int] = None, note: str = "") -> "SessionStore":
+    def fork(self, at_message: Optional[int] = None, note: str = "") -> SessionStore:
         """分叉当前会话: 复制截至第 ``at_message`` 条 user/assistant 消息的历史。
 
         生成一个 child session (新文件), 其 ``session.meta`` 记录分叉谱系
@@ -178,7 +178,7 @@ class SessionStore:
         child.dir = self.dir
         child.file = self.dir / f"{child.session_id}.jsonl"
         parent_meta = self.read_meta(self.file) or {}
-        meta_payload: Dict[str, Any] = {
+        meta_payload: dict[str, Any] = {
             "kind": "fork",
             "parent": self.session_id,
             "branch_point": at_message,
@@ -209,7 +209,7 @@ class SessionStore:
             pass
         return child
 
-    def branch_info(self) -> Dict[str, Any]:
+    def branch_info(self) -> dict[str, Any]:
         """返回当前会话的分叉谱系信息 (无则空 dict)。"""
         meta = self.read_meta(self.file) or {}
         if meta.get("kind") != "fork":
@@ -261,7 +261,7 @@ class SessionStore:
             path = self.file
         if not path.exists():
             return ""
-        lines: List[str] = []
+        lines: list[str] = []
         lines.append("# 对话记录")
         meta = self.read_meta(path)
         if meta:
@@ -309,7 +309,7 @@ class SessionStore:
             path = self.file
         if not path.exists():
             return ""
-        lines: List[str] = []
+        lines: list[str] = []
         try:
             with open(path, "r", encoding="utf-8") as f:
                 for line in f:

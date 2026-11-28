@@ -49,7 +49,7 @@ class OllamaStatus:
     """Ollama 服务状态。"""
     available: bool
     version: Optional[str] = None
-    models: Optional[List[OllamaModel]] = None
+    models: Optional[list[OllamaModel]] = None
     error: Optional[str] = None
     
     def __post_init__(self) -> None:
@@ -57,7 +57,7 @@ class OllamaStatus:
             self.models = []
 
 
-def _capture_cmd(cmd: List[str], timeout: float) -> tuple:
+def _capture_cmd(cmd: list[str], timeout: float) -> tuple:
     """运行命令并捕获 stdout; 输出重定向到**临时文件**而非管道。
 
     事故背景 (Windows 实测): ollama CLI 拉起后台守护进程并继承
@@ -186,7 +186,7 @@ class OllamaManager:
             log.debug("OllamaManager.pull_model(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return False
     
-    def list_available_models(self) -> List[str]:
+    def list_available_models(self) -> list[str]:
         """列出 Ollama 官方可用的模型。"""
         # 常用模型列表
         return [
@@ -214,7 +214,7 @@ def get_ollama_manager() -> OllamaManager:
     return _ollama_manager
 
 
-def detect_llamacpp(base_url: str = "http://localhost:8080/v1", timeout: float = 2.0) -> Dict[str, Any]:
+def detect_llamacpp(base_url: str = "http://localhost:8080/v1", timeout: float = 2.0) -> dict[str, Any]:
     """探测本地 llama.cpp 服务器 (OpenAI 兼容 /v1/models)。
 
     仅用标准库 urllib, 不引入额外依赖; 探测失败 (未启动/未安装) 时返回 available=False。
@@ -233,7 +233,7 @@ def detect_llamacpp(base_url: str = "http://localhost:8080/v1", timeout: float =
         return {"available": False, "models": [], "error": str(exc)}
 
 
-def detect_local_models() -> Dict[str, Any]:
+def detect_local_models() -> dict[str, Any]:
     """聚合探测本机已安装的本地模型 (Ollama + llama.cpp)。
 
     供 `tuan models local` 调用, 返回统一结构:
@@ -260,7 +260,7 @@ def detect_local_models() -> Dict[str, Any]:
     }
 
 
-def check_offline_status() -> Dict[str, Any]:
+def check_offline_status() -> dict[str, Any]:
     """检查离线模式状态 (Ollama + llama.cpp)。"""
     manager = get_ollama_manager()
     status = manager.check_status()

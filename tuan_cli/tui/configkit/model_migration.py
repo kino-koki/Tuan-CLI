@@ -93,7 +93,7 @@ class MigrationMenuOption(str, Enum):
     USE_EXISTING_MODEL = "UseExistingModel"
 
     @classmethod
-    def all(cls) -> List["MigrationMenuOption"]:
+    def all(cls) -> list[MigrationMenuOption]:
         """对齐 ``all() -> [Self; 2]``（顺序不可换）。"""
         return [cls.TRY_NEW_MODEL, cls.USE_EXISTING_MODEL]
 
@@ -107,12 +107,12 @@ class MigrationMenuOption(str, Enum):
 class ModelMigrationCopy:
     """对齐 ``ModelMigrationCopy`` 四字段。"""
 
-    heading: List[str] = field(default_factory=list)
-    content: List[str] = field(default_factory=list)
+    heading: list[str] = field(default_factory=list)
+    content: list[str] = field(default_factory=list)
     can_opt_out: bool = False
     markdown: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"heading": list(self.heading),
                 "content": list(self.content),
                 "can_opt_out": self.can_opt_out,
@@ -120,7 +120,7 @@ class ModelMigrationCopy:
 
 
 def _safe_model_name(value: str, label: str,
-                     problems: List[str]) -> str:
+                     problems: list[str]) -> str:
     if not isinstance(value, str) or not value:
         problems.append(f"{label} 为空")
         return ""
@@ -174,7 +174,7 @@ def migration_copy_for_models(
                        else DESCRIPTION_FALLBACK_EN).format(
             display=target_display_name)
 
-    content: List[str] = []
+    content: list[str] = []
     if migration_copy is None:
         content.append((RECOMMENDATION_ZH if zh else RECOMMENDATION_EN).format(
             current=current_model, target=target_model))
@@ -209,7 +209,7 @@ class ModelMigrationScreen:
     outcome: ModelMigrationOutcome = ModelMigrationOutcome.ACCEPTED
     highlighted_option: MigrationMenuOption = MigrationMenuOption.TRY_NEW_MODEL
     request_frame_count: int = 0
-    audit_trail: List[Dict[str, Any]] = field(default_factory=list)
+    audit_trail: list[dict[str, Any]] = field(default_factory=list)
 
     def _request_frame(self) -> None:
         self.request_frame_count += 1
@@ -301,12 +301,11 @@ class AltScreenGuard:
         self.tui = tui
         self.entered = False
 
-    def __enter__(self) -> "AltScreenGuard":
+    def __enter__(self) -> AltScreenGuard:
         try:
             self.tui.enter_alt_screen()
         except Exception as exc:  # noqa: BLE001 - 对齐上游 `let _ =`
             log.warning("AltScreenGuard.__enter__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         self.entered = True
         return self
 
@@ -315,7 +314,6 @@ class AltScreenGuard:
             self.tui.leave_alt_screen()
         except Exception as _fb_exc:  # noqa: BLE001 - 异常路径也必须恢复
             log.warning("AltScreenGuard.__exit__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", _fb_exc)
-            pass
         self.entered = False
         return False  # 不吞异常
 
@@ -357,7 +355,7 @@ def run_model_migration_prompt(
             guard.__exit__(None, None, None)
 
 
-def constants() -> Dict[str, Any]:
+def constants() -> dict[str, Any]:
     return {
         "outcomes": [o.value for o in ModelMigrationOutcome],
         "menu_options": [o.value for o in MigrationMenuOption.all()],

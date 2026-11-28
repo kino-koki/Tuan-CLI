@@ -48,7 +48,7 @@ class OnFailure(str, Enum):
 class PipelineStep:
     id: str
     tool: str
-    args: Dict[str, Any] = field(default_factory=dict)
+    args: dict[str, Any] = field(default_factory=dict)
     description: str = ""
     on_failure: OnFailure = OnFailure.ABORT
     condition: str = ""
@@ -64,12 +64,12 @@ class StepResult:
     output: str = ""
     error: str = ""
     duration: float = 0.0
-    args_used: Dict[str, Any] = field(default_factory=dict)
+    args_used: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class PipelineResult:
-    steps: List[StepResult] = field(default_factory=list)
+    steps: list[StepResult] = field(default_factory=list)
     total_duration: float = 0.0
     success_count: int = 0
     failed_count: int = 0
@@ -102,11 +102,11 @@ class Pipeline:
     def __init__(self, registry: Any, ctx: ToolContext) -> None:
         self.registry = registry
         self.ctx = ctx
-        self._variables: Dict[str, str] = {}
+        self._variables: dict[str, str] = {}
 
     def execute(
         self,
-        steps: List[PipelineStep],
+        steps: list[PipelineStep],
         on_step_start: Optional[Callable[[str, str], None]] = None,
         on_step_end: Optional[Callable[[str, str, bool], None]] = None,
     ) -> PipelineResult:
@@ -166,7 +166,7 @@ class Pipeline:
         result.final_output = self._variables.get("result", "")
         return result
 
-    def _execute_step(self, step: PipelineStep, args: Dict[str, Any]) -> StepResult:
+    def _execute_step(self, step: PipelineStep, args: dict[str, Any]) -> StepResult:
         start = time.time()
         tool = self.registry.get(step.tool)
 
@@ -194,8 +194,8 @@ class Pipeline:
                 duration=round(time.time() - start, 2),
             )
 
-    def _resolve_variables(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        resolved: Dict[str, Any] = {}
+    def _resolve_variables(self, args: dict[str, Any]) -> dict[str, Any]:
+        resolved: dict[str, Any] = {}
         for key, value in args.items():
             if isinstance(value, str):
                 resolved[key] = self._resolve_string(value)
@@ -207,7 +207,7 @@ class Pipeline:
 
     def _resolve_string(self, value: str) -> str:
         """替换字符串中的 ${var} 占位符; 未定义变量保留原样。"""
-        def repl(match: "re.Match[str]") -> str:
+        def repl(match: re.Match[str]) -> str:
             var_name = match.group(1)
             return self._variables.get(var_name, match.group(0))
         return _VAR_RE.sub(repl, value)
@@ -242,7 +242,7 @@ def pipeline_run(
     except json.JSONDecodeError as exc:
         return f"[错误] steps 不是合法 JSON: {exc}"
 
-    steps: List[PipelineStep] = []
+    steps: list[PipelineStep] = []
     for i, s in enumerate(steps_data):
         steps.append(PipelineStep(
             id=s.get("id", f"step_{i+1}"),
@@ -266,7 +266,7 @@ def pipeline_run(
 def pipeline_list_tools(ctx: ToolContext) -> str:
     """列出所有可用工具及其参数 schema。"""
     registry = ctx.kernel.require("tool_registry")
-    tools_info: List[str] = []
+    tools_info: list[str] = []
     for tool in registry.tools:
         params = json.dumps(tool.parameters, ensure_ascii=False, indent=2)
         tools_info.append(f"### {tool.name}\n{tool.description}\n参数:\n```json\n{params}\n```")

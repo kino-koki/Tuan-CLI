@@ -195,8 +195,8 @@ _SLASH_MAX_VISIBLE = 9   # 面板最大可见行数 (超出滚动, 与 Claude Co
 # 来源: 只读审计 tuan_cli/cli/ 注册处 —— cmd_slash.py 的 _handle_slash 各分支
 # 与 _HELP 文案、cmd_safe.py 用法 (status/list/allow/deny/.../bench/report)、
 # modes/registry.py 的模式注册表。仅做补全提示, 不改动 cli/ 执行逻辑;
-# 模式名只用 感通/灵码/闲聊/无界/协同。
-_SLASH_SUBCMDS: Dict[str, List[Tuple[str, str]]] = {
+# 模式名只用 chat/sync/auto/yolo。
+_SLASH_SUBCMDS: dict[str, list[tuple[str, str]]] = {
     "/safe": [
         ("bench", "安全基准测试 (可追加 --quick 快速模式)"),
         ("allow", "把命令加入本地白名单 (tuan safe allow <命令>)"),
@@ -235,11 +235,10 @@ _SLASH_SUBCMDS: Dict[str, List[Tuple[str, str]]] = {
     "/mode": [
         ("list", "列出全部运行模式"),
         ("show", "查看当前模式详情"),
-        ("gantong", "感通: L3 高成本/不可逆操作二次确认"),
-        ("lingma", "灵码: L3 代码开发, Shell + 审计 + 沙箱"),
-        ("chat", "闲聊: L0 受限陪伴, 仅对话与记忆"),
-        ("boundless", "无界: L4 全能力, 桌面白名单"),
-        ("collaboration", "协同: L2 工作区读写 + 审计, Shell 禁用"),
+        ("auto", "auto: L3 通用自动, Shell + MCP + 文件 + 审计"),
+        ("chat", "chat: L0 受限陪伴, 仅对话与记忆"),
+        ("yolo", "yolo: L4 全能力, 桌面白名单"),
+        ("sync", "sync: L2 工作区读写 + 审计, Shell 禁用"),
     ],
     "/provider": [
         ("set <ENV>", "设置供应商 API Key (provider set <ENV> <KEY>)"),
@@ -290,7 +289,7 @@ _SLASH_SUBCMDS: Dict[str, List[Tuple[str, str]]] = {
 }
 
 # 第三级: 子命令后的标志补全 (键 = "/命令 子命令", 值 = [(标志, 帮助)])
-_SLASH_FLAGS: Dict[str, List[Tuple[str, str]]] = {
+_SLASH_FLAGS: dict[str, list[tuple[str, str]]] = {
     "/safe bench": [
         ("--quick", "快速基准: 跳过 10k 全量用例, 只跑快速集"),
     ],
@@ -387,10 +386,10 @@ def _env_flag(name: str) -> bool:
     return v in ("1", "true", "yes", "on")
 
 
-def _split_flat_lines(paste: List[Tuple[str, str]]) -> List[List[Tuple[str, str]]]:
+def _split_flat_lines(paste: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
     """把扁平片段列表 (含 "\\n" 分隔) 切成逐行片段列表。"""
-    lines: List[List[Tuple[str, str]]] = []
-    cur: List[Tuple[str, str]] = []
+    lines: list[list[tuple[str, str]]] = []
+    cur: list[tuple[str, str]] = []
     for cls, seg in paste:
         if seg == "\n":
             lines.append(cur)
@@ -402,8 +401,8 @@ def _split_flat_lines(paste: List[Tuple[str, str]]) -> List[List[Tuple[str, str]
     return lines if lines else [[]]
 
 
-def _ask_user_plain(question: str, options: List[str]) -> str:
-    """无界面时 (headless / 应用未启动) 的纯文本提问兜底。
+def _ask_user_plain(question: str, options: list[str]) -> str:
+    """yolo面时 (headless / 应用未启动) 的纯文本提问兜底。
 
     **绝不能**在全屏 TUI 里调用 —— print/input 会直接写进 prompt_toolkit 掌管的
     屏幕。调用方 (QxtTUI.ask_user) 已先用 is_running 判定过。
@@ -457,7 +456,6 @@ class _MeasuredWindow(Window):
                 self.measured_width = w
         except Exception as exc:  # noqa: BLE001 - 测量失败不影响渲染
             log.warning("_MeasuredWindow.write_to_screen(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         super().write_to_screen(screen, mouse_handlers, write_position,
                                 parent_style, erase_bg, z_index)
 
@@ -487,7 +485,6 @@ class _TuiLogHandler(logging.Handler):
                 self._tui.append_log(msg, cls="class:textdim")
         except Exception as exc:  # noqa: BLE001
             log.warning("_TuiLogHandler.emit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 class _SlashCompleter(Completer):
@@ -509,16 +506,16 @@ class _SlashCompleter(Completer):
 
     def __init__(
         self,
-        words: List[str],
-        metas: Optional[Dict[str, str]] = None,
-        tiers: Optional[Dict[str, str]] = None,
-        history: Optional[List[str]] = None,
+        words: list[str],
+        metas: Optional[dict[str, str]] = None,
+        tiers: Optional[dict[str, str]] = None,
+        history: Optional[list[str]] = None,
     ) -> None:
         self._words = list(words)
         self._metas = dict(metas or {})
-        self._tiers: Dict[str, str] = dict(tiers or {})
+        self._tiers: dict[str, str] = dict(tiers or {})
         # C-3.5 历史优先: MRU 命令名表 (含前导 "/"), 最近使用排前面
-        self._history: List[str] = list(history or [])
+        self._history: list[str] = list(history or [])
 
     def get_completions(self, document: Any, complete_event: Any) -> Any:  # noqa: C901
         from ..cli.slash_tier import slash_command_tier
@@ -567,7 +564,7 @@ class _SlashCompleter(Completer):
 
         # ---- 命令级: 模糊匹配 (C-3.1) + 历史优先 (C-3.5) ----
         low = rest.lower().strip()
-        ranked: List[Tuple[int, int, int, str]] = []
+        ranked: list[tuple[int, int, int, str]] = []
         for idx, w in enumerate(self._words):
             name = w[1:]  # 去掉前导 "/"
             rank = _fuzzy_rank(name.lower(), low)
@@ -617,9 +614,9 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         workspace: str = ".",
         on_cancel: Optional[Callable[[], None]] = None,
         on_command: Optional[Callable[[str], Optional[str]]] = None,
-        commands: Optional[List[str]] = None,
-        command_meta: Optional[Dict[str, str]] = None,
-        command_tiers: Optional[Dict[str, str]] = None,
+        commands: Optional[list[str]] = None,
+        command_meta: Optional[dict[str, str]] = None,
+        command_tiers: Optional[dict[str, str]] = None,
     ) -> None:
         self.on_submit = on_submit
         self.on_cancel = on_cancel
@@ -627,17 +624,17 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self.title = title
         self.workspace = workspace
         # Kimi 同款 `+/命令` 补全词表: 传入则启用补全, 缺省 (兼容旧调用) 则不启用。
-        self._commands: List[str] = list(commands or [])
-        self._command_meta: Dict[str, str] = dict(command_meta or {})
+        self._commands: list[str] = list(commands or [])
+        self._command_meta: dict[str, str] = dict(command_meta or {})
         # 命令层级表 (命令 -> "core"|"expert"|"hidden"): 空前缀时仅展开核心层,
         # 前缀匹配时全量展开 (专家层命令按首字母可达)。缺省 None 保持旧行为。
-        self._command_tiers: Dict[str, str] = dict(command_tiers or {})
+        self._command_tiers: dict[str, str] = dict(command_tiers or {})
         # "/" 命令面板状态 (Claude Code 同款: 输入 / 自动高亮列出全部命令,
         # ↑↓ 选择, Enter/Tab 确认填入, Esc 关闭)。取代 prompt_toolkit 自带
         # 补全菜单 —— 后者在输入框位于屏幕底部时下拉菜单无处渲染 (被底栏/
         # 屏幕边缘裁掉), 且无法做整行高亮。见 _on_input_changed / _render_slash_menu。
         self._slash_open = False            # 面板是否展开
-        self._slash_items: List[str] = []   # 当前过滤后的命令列表
+        self._slash_items: list[str] = []   # 当前过滤后的命令列表
         self._slash_index = 0               # 高亮项索引
         self._slash_scroll = 0              # 滚动窗口起始索引
         self._slash_accepting = False       # 程序化写入文本时抑制联动 (防递归)
@@ -645,25 +642,25 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._slash_arg_prefix = ""         # 参数补全时回填用的命令前缀 (如 "/model ")
         # C-3.3: 面板条目与描述平行表 (_slash_items 第 i 项的帮助文本),
         # 命令级缺省回退 command_meta, 子命令/参数级用 _SLASH_SUBCMDS 帮助。
-        self._slash_metas: List[str] = []
+        self._slash_metas: list[str] = []
         # C-3.5: slash 命令最近使用历史 (MRU, 最近 10 条; 仅会话内存态, 不落盘)
-        self._slash_history: List[str] = []
+        self._slash_history: list[str] = []
         # C-5.2: 离线检测结果缓存 (footer 高频重绘, 30s 内不重复探测网络)
         self._offline_cache: Optional[bool] = None
         self._offline_ts: float = 0.0
 
         # 状态
-        self._events: List[Any] = []
+        self._events: list[Any] = []
         # 性能: 历史 screen 缓存。`_scrolled_lines` 每帧都要把 `_events` 全量渲染成
         # 逻辑行并逐行算换行高度 (`_line_heights`), 流式期间每帧全量重算导致卡顿。
         # 只有 `_events` 真的变化 (append/trim) 时才重建缓存, 否则复用。
         self._history_dirty = True
-        self._history_screen: Optional[List[List[Tuple[str, str]]]] = None
-        self._history_heights: Optional[List[int]] = None
+        self._history_screen: Optional[list[list[tuple[str, str]]]] = None
+        self._history_heights: Optional[list[int]] = None
         self._history_width: int = 0
         # 行高缓存: `_line_heights` 按 ``(width, text)`` 缓存每个逻辑行的换行高度,
         # 历史 screen 复用期间每帧只做 dict 查找 (2000+ 行历史原本每帧数万次 C 调用)。
-        self._height_cache: Dict[Tuple[int, str], int] = {}
+        self._height_cache: dict[tuple[int, str], int] = {}
         self._closed = False
         self._busy = False
         self._cancel_requested = threading.Event()
@@ -677,18 +674,18 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._slogan_owner: str = uuid.uuid4().hex[:12]
         # _slogan_log: list of (event, context, reason, origin, entry_id,
         # owner, at_ms) 元组, 上限 64; 测试用 row[0] 取事件。锁保护并发追加。
-        self._slogan_log: List[Tuple] = []
-        self._slogan_errors: List[Tuple[int, str, str]] = []
+        self._slogan_log: list[tuple] = []
+        self._slogan_errors: list[tuple[int, str, str]] = []
         self._slogan_lock = threading.Lock()
-        self._slogan_sealed: Tuple[Dict[str, Any], ...] = ()  # close() 封存快照
+        self._slogan_sealed: tuple[dict[str, Any], ...] = ()  # close() 封存快照
         self._phase: str = "idle"
         self._phase_since: float = time.monotonic()
         self._last_event_ms: int = 0
         self._tool_throttle_ms = 250
         self._tool_last_ms: int = 0
 
-        # 模式: 标准五模式 ID (set_mode 统一解析; standard 别名 → collaboration)
-        self._mode = "collaboration"
+        # 模式: 标准四模式 ID (set_mode 统一解析; standard 别名 → sync)
+        self._mode = "sync"
         self._plan_mode = False
         self._permission_mode = "default"
         self._no_key = False
@@ -699,7 +696,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._ctx_budget: Optional[int] = None
         self._context_pct: float = 0.0
         self._model_label = os.environ.get("TUAN_MODEL_LABEL", "")
-        self._tools: List[str] = []
+        self._tools: list[str] = []
 
         # 启动引导 (loading) 状态: 旧实现用粒子徽记加载屏 (与 Codex 脱节), 已删除。
         # 现在启动即渲染对话界面 (会话头 + 空输入区, 对齐 codex startup_draft),
@@ -713,19 +710,19 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         # 首次访问未知目录的信任确认态 (Kimi/Claude Code 风格卡片):
         # 由 prompt_trust() 挂起, _resolve_trust() 消费后经 on_confirm 回调写回
         # workspace_trust.json; 确认前 set_ready 不被调用 (由 cmd_chat._boot 完成)。
-        self._trust_pending: Optional[Dict[str, Any]] = None
+        self._trust_pending: Optional[dict[str, Any]] = None
         self._trust_index: int = 0  # 信任确认 radiolist 高亮项: 0=信任 / 1=不信任
         # 命令执行确认态 (Kimi 风格卡片): 由 confirm() 挂起 —— 工具线程阻塞在
         # threading.Event 上, 卡片渲染在对话区底部, 用户在输入框敲 y/n 后由
         # _resolve_confirm() 唤醒。取代旧的 run_in_terminal(print+input) 方案:
         # 后者把提示打到输入框位置, 长命令直接撑破边框且语义上属于"输入框内容"。
-        self._confirm_pending: Optional[Dict[str, Any]] = None
+        self._confirm_pending: Optional[dict[str, Any]] = None
         # 模型向用户提问态 (ask_user 工具): 与 confirm 同构 —— 工具线程阻塞在
         # Event 上, 卡片渲染在对话区底部, 用户 ↑↓ 选高亮 / Enter 确认 (也可直接
         # 敲编号或自由作答) 后由 _resolve_ask() 唤醒。
         # 此前 TUI 未实现该钩子, ask_user 直接 print()+input() 打到 stdout ——
         # 在全屏 TUI 里既冲垮布局 (溢出) 又无法正常输入 (选不了)。
-        self._ask_pending: Optional[Dict[str, Any]] = None
+        self._ask_pending: Optional[dict[str, Any]] = None
         self._ask_index: int = 0       # 选项高亮项 (自由作答时为 -1 之外的语义, 见 _ask_move)
         self._ask_free: bool = False   # 用户是否已进入"自由作答"模式 (输入非编号文本)
         self._frame = 0
@@ -740,25 +737,25 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._last_user_text = ""
         self._toast = ""          # 状态行临时提示 (复制成功等), 2 秒后消失
         self._toast_until = 0.0
-        self._running: List[str] = []
+        self._running: list[str] = []
         self._tool_start_times: dict = {}
         # 抑制月亮: 流式收尾到回合真正结束之间, 不渲染"刚答完还转月亮"的鬼影。
         # 新一轮输入 / 新工具开始时清零, 保证多step回合里后续思考仍会显示。
         self._moon_suppressed = False
 
         # 审计面板 (kimi 折叠思考): 收集模型推理 + 重试/工具审计日志
-        self._reason_buf: List[str] = []      # 本轮思考分片
+        self._reason_buf: list[str] = []      # 本轮思考分片
         self._reason_full = ""                # 本轮累计思考全文
         self._audit_visible = False           # Ctrl+O 折叠面板开关
-        self._audit_log: List[Tuple[str, str]] = []  # (cls, text) 审计行
+        self._audit_log: list[tuple[str, str]] = []  # (cls, text) 审计行
 
         # Kimi 移植面板状态 (Ctrl+R 会话选择器 / Ctrl+T 任务浏览器 / F2 MCP):
         # 必须在此初始化, 否则 `_handle_enter`/键位路由在面板未打开时访问
         # `self._sp_panel` 会抛 AttributeError (测试在无 app 下直接调 _handle_enter)。
-        self._sp_panel: Optional[Dict[str, Any]] = None    # 会话选择器面板
-        self._tb_panel: Optional[Dict[str, Any]] = None    # 任务浏览器面板
+        self._sp_panel: Optional[dict[str, Any]] = None    # 会话选择器面板
+        self._tb_panel: Optional[dict[str, Any]] = None    # 任务浏览器面板
         self._mcp_visible = False                          # MCP 状态面板开关
-        self._mcp_servers: List[Any] = []                  # MCP 服务器缓存
+        self._mcp_servers: list[Any] = []                  # MCP 服务器缓存
         # Codex 同款 "?" 快捷键帮助浮层 (bottom_pane/shortcut_overlay.rs):
         # 空输入时按 "?" 打开三栏 Compose/Session/Transcript, "?" / esc 关闭。
         self._help_open = False
@@ -767,7 +764,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         # 面板在渲染时同步取一次工作区 diff, 但按 _diff_fetched_at 节流 (默认 1.5s),
         # 避免模型连续改文件时每个重绘帧都 fork 一个 git 进程。
         self._diff_visible = False
-        self._diff_cache: List[Tuple[str, str]] = []   # 已渲染的 (cls, text) 行
+        self._diff_cache: list[tuple[str, str]] = []   # 已渲染的 (cls, text) 行
         self._diff_summary = ""                        # 顶部统计行 (N files +A -B)
         self._diff_error = ""                          # 非 git 仓库 / git 缺失等
         self._diff_fetched_at = 0.0
@@ -783,7 +780,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._view_top = 0        # 视口顶端对应的终端行号 (整段内容里的偏移)
         # 工具调用折叠 (Claude/TraeWork 风格 "see"): 本轮工具完成记录先折叠成
         # 一行摘要, Ctrl+O 展开查看每步细节 (同时镜像进审计面板)。
-        self._turn_tool_lines: List[str] = []
+        self._turn_tool_lines: list[str] = []
         self._tool_detail = False
 
         # prompt_toolkit
@@ -802,13 +799,19 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         # prompt_toolkit 3.0.53 无 placeholder 参数, 用 _PlaceholderProcessor 注入。
         self._input = TextArea(
             prompt=FormattedText([("class:primary", "› ")]),
-            multiline=False,
-            # 单行输入必须横向滚动: 若 wrap_lines=True 且 height=1, 中文/宽字符贴到
-            # 右边界触发裁剪式软换行 → 最后列宽核算错一位, 高亮重绘(思考动画)把错位
-            # 残影卷进输入栏, 表现为 IME 打字/粘贴/英文全变乱码。
+            # multiline=True —— Claude Code / Codex 同款: Alt+Enter / Ctrl+J 插入
+            # 换行, Enter 提交 (Enter 已被 interact.py 的 kb.add("enter") 显式覆盖,
+            # 优先于 pt 默认的 is_multiline new-line 行为)。高度随显式 \n 行数
+            # 增长 (1..10), 见 layout.py::_input_preferred_height。
+            multiline=True,
+            # wrap_lines=False 保持单行横向滚动: 若 wrap_lines=True 且 height=1,
+            # 中文/宽字符贴到右边界触发裁剪式软换行 → 最后列宽核算错一位, 高亮
+            # 重绘(思考动画)把错位残影卷进输入栏, 表现为 IME 打字/粘贴/英文全变
+            # 乱码。多行内容靠显式 \n, 高度由 _input_preferred_height 驱动。
             wrap_lines=False,
             scrollbar=False,
-            height=1,
+            height=Dimension(min=1, max=10,
+                             preferred=self._input_preferred_height()),
             history=InMemoryHistory(),
             # 空输入时显示 Codex 同款 placeholder "Ask Codex to do anything"。
             input_processors=[_PlaceholderProcessor()],  # type: ignore[list-item]
@@ -823,7 +826,6 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             self._input.buffer.on_text_changed += self._on_input_changed
         except Exception as exc:  # noqa: BLE001 - 测试桩/旧版 pt 无该事件时静默降级
             log.warning("QxtTUI.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         # 输入区: Codex 风格无边框 (仅 "› " 前缀 + 底部状态条), 直接占满底部。
         # 移除早期三层 ╭─╮ 细边框 —— Codex 输入区与消息区之间无绘制边框,
@@ -965,7 +967,6 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
                 enable_virtual_terminal()
         except Exception as exc:
             log.warning("QxtTUI.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         # 鼠标滚轮回看历史 (Claude Code 同款)。开启后终端把滚轮上报为转义序列,
         # 代价是**鼠标左键拖选复制被终端截走**(选不中文字)。可用
@@ -1138,7 +1139,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
     # 三栏 Compose / Session / Transcript (open first), 底部 "/keymap customize" 提示,
     # 关闭提示 "? / esc close"。快捷键标签按 Windows 平台规范 (ctrl+t / pgup / pgdn / enter)。
 
-    _HELP_GROUPS: List[Tuple[str, List[Tuple[str, str]]]] = [
+    _HELP_GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Compose", [
             ("/", "Commands"),
             ("@", "Mention files"),
@@ -1256,7 +1257,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
     # 供应商级默认上下文窗口表已上移到 core.prompt_tier.PROVIDER_CONTEXT_WINDOWS
     # (单一真相源: 同一份规则同时驱动底栏分母与提示词分层定档)。本类不再维护副本,
     # 避免两处数字漂移。
-    _PROVIDER_CONTEXT: Dict[str, int] = PROVIDER_CONTEXT_WINDOWS
+    _PROVIDER_CONTEXT: dict[str, int] = PROVIDER_CONTEXT_WINDOWS
 
     
 
@@ -1308,7 +1309,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
 
     # ============================================================ Markdown 渲染 (代码语法高亮)
     # pygments token 类别 -> 暗色主题十六进制前景 (GitHub Dark 风, 与品牌蓝协调)
-    _CODE_TOKEN_COLORS: Dict[str, str] = {
+    _CODE_TOKEN_COLORS: dict[str, str] = {
         "Keyword": "#FF7B72",
         "Keyword.Constant": "#79C0FF",
         "Name.Function": "#D2A8FF",

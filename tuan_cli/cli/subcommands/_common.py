@@ -5,12 +5,12 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-_DISPATCH_MODES = ("chat", "collaboration", "gantong", "lingma", "boundless")
+_DISPATCH_MODES = ("chat", "sync", "auto", "yolo")
 
 
 def _add_network_parser(
     sub: Any, name: str, help_text: str, aliases: tuple[str, ...] = ()
-) -> "argparse.ArgumentParser":
+) -> argparse.ArgumentParser:
     """注册 `tuan <name> <configuration|con|config> [action key? value?]`。
 
     网络/搜索配置基础设施入口。``network`` 与 ``net`` 通过 argparse 的
@@ -18,7 +18,7 @@ def _add_network_parser(
     ``con`` / ``config`` 三个等价别名, 满足「长写 tuan network configuration、
     短写 tuan net con」两种肌肉记忆。
     """
-    p: "argparse.ArgumentParser" = sub.add_parser(
+    p: argparse.ArgumentParser = sub.add_parser(
         name, aliases=list(aliases), help=help_text
     )
     p.set_defaults(func="cmd_network")

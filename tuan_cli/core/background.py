@@ -39,7 +39,7 @@ from .background_store import BackgroundStore, _is_process_alive
 log = logging.getLogger(__name__)
 
 
-def _load_skills(agent: "Agent", kernel: Kernel, skills: str) -> None:
+def _load_skills(agent: Agent, kernel: Kernel, skills: str) -> None:
     """预加载逗号分隔的技能到 agent 的隔离上下文 (subagent 同步路径同语义)。
 
     失败只记日志, 不阻断任务 (技能加载是增强项, 不是任务前提)。
@@ -82,10 +82,10 @@ class BackgroundJob:
     result: str = ""
     error: Optional[str] = None
     turns: int = 0
-    usage: Dict[str, int] = field(default_factory=dict)  # 结构化用量 (MA-6 信封)
-    _final_event: Dict[str, Any] = field(default_factory=dict)
+    usage: dict[str, int] = field(default_factory=dict)  # 结构化用量 (MA-6 信封)
+    _final_event: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "job_id": self.job_id,
             "task": self.task,
@@ -98,14 +98,14 @@ class BackgroundJob:
             "usage": dict(self.usage),
         }
 
-    def tail(self, n: int = 15) -> List[str]:
+    def tail(self, n: int = 15) -> list[str]:
         """最近 n 条会话流的文本摘要 (供 bg logs 查看进展)。"""
         try:
             lines = self.store.file.read_text(encoding="utf-8").splitlines()
         except Exception as exc:
             log.debug("读取后台会话流失败 (%s): %s", self.store.file, exc)
             return []
-        out: List[str] = []
+        out: list[str] = []
         for ln in lines[-n * 3:]:
             try:
                 rec = json.loads(ln)
@@ -131,7 +131,7 @@ class BackgroundRunner:
         self.kernel = kernel
         self.config = config
         self.workspace = workspace
-        self._jobs: Dict[str, BackgroundJob] = {}
+        self._jobs: dict[str, BackgroundJob] = {}
         self._lock = threading.Lock()
         self._enabled = bool(config.get("background.enabled", True))
         self._store = BackgroundStore(config.home)
@@ -327,7 +327,7 @@ class BackgroundRunner:
             _work()
         return job
 
-    def submit_detached(self, task: str, *, yolo: bool = False) -> Dict[str, Any]:
+    def submit_detached(self, task: str, *, yolo: bool = False) -> dict[str, Any]:
         """启动独立 worker，返回持久化任务信息。
 
         worker 不依赖当前 CLI 进程生命周期；后续 CLI 进程通过 manifest 查询同一任务。
@@ -355,7 +355,7 @@ class BackgroundRunner:
         # import (例如 background_worker 依赖缺失会瞬间退出)。若不校验, manifest 会停
         # 在 running 而进程早已死, 任务永远跑不完, CLI 还以为后台在干活。
         deadline = time.time() + 3.0
-        current: Optional[Dict[str, Any]] = None
+        current: Optional[dict[str, Any]] = None
         while time.time() < deadline:
             if not _is_process_alive(process.pid):
                 current = self._store.get(job_id)
@@ -369,9 +369,9 @@ class BackgroundRunner:
             time.sleep(0.1)
         return updated or current or {}
 
-    def list_jobs(self) -> List[BackgroundJob]:
+    def list_jobs(self) -> list[BackgroundJob]:
         self._store.reconcile_stale(float(self.config.get("background.heartbeat_timeout", 90)))
-        jobs: List[BackgroundJob] = []
+        jobs: list[BackgroundJob] = []
         for data in self._store.list():
             home = Path(getattr(self.config, "home", None) or self.workspace)
             store = SessionStore(home)
@@ -478,19 +478,19 @@ class BackgroundRunner:
 
     def submit_parallel(
         self,
-        tasks: List[str],
+        tasks: list[str],
         confirm: Optional[Callable[[str], bool]] = None,
         stream: bool = False,
         on_progress: Optional[Callable[[str, str], None]] = None,
         exclude_tools: tuple = (),
-    ) -> List[BackgroundJob]:
+    ) -> list[BackgroundJob]:
         """并行提交多个后台任务, 立即返回所有 job 句柄。
 
         与逐个调用 submit 的区别:
         - 原子性: 一次调用提交全部, 避免中途失败导致部分提交;
         - 聚合状态: status_all() 可以一键查看全部任务的进度。
         """
-        jobs: List[BackgroundJob] = []
+        jobs: list[BackgroundJob] = []
         for task in tasks:
             if not task or not task.strip():
                 continue
@@ -501,10 +501,10 @@ class BackgroundRunner:
             jobs.append(job)
         return jobs
 
-    def status_all(self) -> Dict[str, Any]:
+    def status_all(self) -> dict[str, Any]:
         """聚合查看所有任务的状态概览。"""
         jobs = self.list_jobs()
-        by_status: Dict[str, int] = {}
+        by_status: dict[str, int] = {}
         for j in jobs:
             by_status[j.status] = by_status.get(j.status, 0) + 1
         return {
@@ -513,13 +513,13 @@ class BackgroundRunner:
             "jobs": [j.to_dict() for j in jobs[:20]],
         }
 
-    def recover_queued(self) -> List[str]:
+    def recover_queued(self) -> list[str]:
         """CLI 进程重启后, 重启所有 queued 且无人接管的任务 (崩溃恢复)。
 
         场景: 上一个 CLI 进程在 submit_detached 后崩溃, worker 根本没起来; 或 worker
         进程已死但 manifest 仍停在 queued。返回成功重启的任务 job_id 列表。
         """
-        restarted: List[str] = []
+        restarted: list[str] = []
         for job_id in self._store.recoverable():
             data = self._store.get(job_id)
             if data is None:
@@ -540,8 +540,8 @@ class BackgroundRunner:
         return restarted
 
 
-def _sanitize_resume_messages(messages: List[Dict[str, Any]],
-                              max_items: int = 40) -> List[Dict[str, Any]]:
+def _sanitize_resume_messages(messages: list[dict[str, Any]],
+                              max_items: int = 40) -> list[dict[str, Any]]:
     """从会话流恢复的 messages 清洗为可安全重放的纯文本对话。
 
     - 剥掉 role=tool 与带 tool_calls 的 assistant (续作时旧工具结果失效,
@@ -549,7 +549,7 @@ def _sanitize_resume_messages(messages: List[Dict[str, Any]],
     - 只保留非空纯文本 user/assistant;
     - 只取最近 max_items 条 (控上下文体积, 首轮不触发 compact)。
     """
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for m in messages:
         role = m.get("role")
         if role == "tool":

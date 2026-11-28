@@ -96,7 +96,7 @@ class Trigger:
     channel: str = ""            # 具体渠道名 (群名/仓库名/PR 号)
     content: str = ""            # 事件正文
     sender: str = ""             # 发送者/作者
-    meta: Dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=_now)
     thread_id: str = ""          # 关联 Thread (可为空)
     ticket_id: str = ""          # 已关联的工单 (直达 Worker 用)
@@ -117,7 +117,7 @@ class Thread:
     topic: str = ""               # 话题描述 (如 "PR #42 的修复讨论")
     source: TriggerSource = TriggerSource.UNKNOWN
     channel: str = ""
-    triggers: List[str] = field(default_factory=list)  # trigger_id 列表
+    triggers: list[str] = field(default_factory=list)  # trigger_id 列表
     ticket_id: str = ""           # 已关联工单
     created_at: float = field(default_factory=_now)
     updated_at: float = field(default_factory=_now)
@@ -155,11 +155,11 @@ class Ticket:
     updated_at: float = field(default_factory=_now)
     started_at: float = 0.0
     finished_at: float = 0.0
-    meta: Dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
     # 先记录后执行 (Write-Ahead): 已持久化则重放时可安全恢复
     persisted: bool = False
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = {
             "ticket_id": self.ticket_id,
             "title": self.title,
@@ -183,7 +183,7 @@ class Ticket:
         return d
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "Ticket":
+    def from_dict(cls, d: dict[str, Any]) -> Ticket:
         try:
             status = TicketStatus(d.get("status", "pending"))
         except ValueError:

@@ -38,7 +38,7 @@ class EvolutionCandidate:
     apply: Callable[[], None]
     rollback: Callable[[], None]
     origin: str = "reflector"          # failure | denied | slow | repeated_ok | manual
-    meta: Dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -55,7 +55,7 @@ class EvolutionRecord:
     reason: str
     ts: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "candidate_id": self.candidate_id,
             "summary": self.summary,
@@ -82,10 +82,10 @@ class EvolutionLedger:
         with open(self._path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record.to_dict(), ensure_ascii=False) + "\n")
 
-    def load(self) -> List[Dict[str, Any]]:
+    def load(self) -> list[dict[str, Any]]:
         if not os.path.exists(self._path):
             return []
-        records: List[Dict[str, Any]] = []
+        records: list[dict[str, Any]] = []
         with open(self._path, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -117,11 +117,11 @@ class EvolutionLoop:
 
     def __init__(
         self,
-        run_task: Callable[[str], Dict[str, Any]],
-        tasks: List[str],
+        run_task: Callable[[str], dict[str, Any]],
+        tasks: list[str],
         ledger_path: Optional[str] = None,
         evaluator: Optional[Evaluator] = None,
-        critical_dims: Optional[List[str]] = None,
+        critical_dims: Optional[list[str]] = None,
     ) -> None:
         self._run_task = run_task
         self._tasks = list(tasks)
@@ -138,15 +138,15 @@ class EvolutionLoop:
     def ledger(self) -> EvolutionLedger:
         return self._ledger
 
-    def iterate(self, candidate_gen: Callable[[List[Any]], List[EvolutionCandidate]],
-                experiences: Optional[List[Any]] = None) -> List[EvolutionRecord]:
+    def iterate(self, candidate_gen: Callable[[list[Any]], list[EvolutionCandidate]],
+                experiences: Optional[list[Any]] = None) -> list[EvolutionRecord]:
         """运行一轮进化: 生成候选 → 逐个回归验证 → 接受/回滚 → 落账。
 
         experiences: 可选, 复盘得到的经验 (缺省为空, 由 candidate_gen 自行决定
         是否基于内部事件流生成候选)。
         """
         candidates = candidate_gen(experiences or [])
-        records: List[EvolutionRecord] = []
+        records: list[EvolutionRecord] = []
         for cand in candidates:
             gate = RegressionGate(
                 run_task=self._run_task,

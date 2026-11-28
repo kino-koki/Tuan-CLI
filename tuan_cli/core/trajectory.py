@@ -34,7 +34,7 @@ class Step:
     duration_ms: int = 0
     tokens: int = 0
     cost_usd: float = 0.0
-    raw: Dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict)
 
     @property
     def title(self) -> str:
@@ -48,29 +48,29 @@ class Step:
 class Trajectory:
     """从事件流重建的轨迹。"""
 
-    def __init__(self, session_id: str = "", steps: Optional[List[Step]] = None,
-                 meta: Optional[Dict[str, Any]] = None,
-                 raw_events: Optional[List[Dict[str, Any]]] = None) -> None:
+    def __init__(self, session_id: str = "", steps: Optional[list[Step]] = None,
+                 meta: Optional[dict[str, Any]] = None,
+                 raw_events: Optional[list[dict[str, Any]]] = None) -> None:
         self.session_id = session_id
-        self.steps: List[Step] = steps or []
-        self.meta: Dict[str, Any] = meta or {}
-        self.raw_events: List[Dict[str, Any]] = raw_events or []
+        self.steps: list[Step] = steps or []
+        self.meta: dict[str, Any] = meta or {}
+        self.raw_events: list[dict[str, Any]] = raw_events or []
         self._total_tokens = 0
         self._total_cost = 0.0
 
     # ---------------------------------------------------------- 构建
 
     @classmethod
-    def from_records(cls, records: List[Dict[str, Any]],
-                     session_id: str = "") -> "Trajectory":
+    def from_records(cls, records: list[dict[str, Any]],
+                     session_id: str = "") -> Trajectory:
         """从原始事件记录列表重建 Trajectory。"""
         recs = [normalize_record(r) for r in records]
-        steps: List[Step] = []
+        steps: list[Step] = []
         seq = 0
-        chunk_buf: List[str] = []
+        chunk_buf: list[str] = []
         chunk_start = 0.0
         pending_tool: Optional[Step] = None
-        meta: Dict[str, Any] = {}
+        meta: dict[str, Any] = {}
         total_tokens = 0
         total_cost = 0.0
 
@@ -186,14 +186,14 @@ class Trajectory:
         return traj
 
     @classmethod
-    def from_session_store(cls, store: Any, session_id: str = "") -> "Trajectory":
+    def from_session_store(cls, store: Any, session_id: str = "") -> Trajectory:
         """从 SessionStore 实例重建。"""
         sid = session_id or getattr(store, "session_id", "")
         return cls.from_records(store.read_all(), session_id=sid)
 
     # ---------------------------------------------------------- 指标
 
-    def metrics(self) -> Dict[str, Any]:
+    def metrics(self) -> dict[str, Any]:
         tools = [s for s in self.steps if s.kind == "tool"]
         ok = [s for s in tools if s.status == "completed"]
         fail = [s for s in tools if s.status == "failed"]
@@ -220,7 +220,7 @@ class Trajectory:
 
     def summary(self, max_chars: int = 2000) -> str:
         """给人看的紧凑摘要 (用户/助手交替 + 工具列表)。"""
-        lines: List[str] = []
+        lines: list[str] = []
         for s in self.steps:
             if s.kind == "message":
                 who = "用户" if s.role == "user" else "青小团"
@@ -261,7 +261,7 @@ class Trajectory:
                 out.append(f"- {s.kind}: {s.content[:200]}")
         return "\n".join(out)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
             "meta": self.meta,

@@ -51,12 +51,12 @@ class AcpServer:
     def __init__(
         self,
         agent_provider: AgentProvider,
-        agent_info: Dict[str, str],
+        agent_info: dict[str, str],
         model: str,
-        model_info: Dict[str, str],
-        get_slash_commands: Optional[Callable[[], List[Dict[str, str]]]] = None,
+        model_info: dict[str, str],
+        get_slash_commands: Optional[Callable[[], list[dict[str, str]]]] = None,
         workspace: str = ".",
-        tools: Optional[List[Dict[str, Any]]] = None,
+        tools: Optional[list[dict[str, Any]]] = None,
         enhanced: bool = False,
     ) -> None:
         self._agent_provider = agent_provider
@@ -81,7 +81,7 @@ class AcpServer:
 
         # 权限握手: toolCallId -> {event, decision}
         self._perm_lock = threading.Lock()
-        self._pending_perm: Dict[str, Dict[str, Any]] = {}
+        self._pending_perm: dict[str, dict[str, Any]] = {}
         self._last_tool_id: Optional[str] = None
         self._tid_counter = 0
         # 协商出的协议版本（enhanced 时由 initialize 填入）
@@ -89,7 +89,7 @@ class AcpServer:
 
     # -------------------------------------------------------------- 写通道
 
-    def _write(self, msg: Dict[str, Any]) -> None:
+    def _write(self, msg: dict[str, Any]) -> None:
         with self._write_lock:
             emit(self._writer, msg)
 
@@ -120,7 +120,7 @@ class AcpServer:
         ev = threading.Event()
         with self._perm_lock:
             self._pending_perm[tid] = {"event": ev, "decision": None}
-        perm_body: Dict[str, Any] = {
+        perm_body: dict[str, Any] = {
             "type": "permission_request",
             "toolCallId": tid,
             "permission": "ask_user",
@@ -219,7 +219,7 @@ class AcpServer:
 
     # -------------------------------------------------------------- 方法处理
 
-    def _handle_initialize(self, params: Dict[str, Any], req_id: Any) -> None:
+    def _handle_initialize(self, params: dict[str, Any], req_id: Any) -> None:
         slash = self._get_slash_commands()
         # 融合层: enhanced 模式做协议版本协商（不破坏无 protocolVersion 的旧客户端）。
         protocol_version = None
@@ -245,7 +245,7 @@ class AcpServer:
         self._session_update(type="initialized")
         self._session_update(type="available_commands_update", commands=slash)
 
-    def _handle_prompt(self, params: Dict[str, Any], req_id: Any) -> None:
+    def _handle_prompt(self, params: dict[str, Any], req_id: Any) -> None:
         if self._running:
             self._write(build_response(
                 req_id, error={"code": -32000, "message": "A prompt is already running"}))
@@ -265,7 +265,7 @@ class AcpServer:
             # 融合层富事件: enhanced 时把模型推理过程作为 agent_thought_chunk 回报。
             # 仅在 enhanced 模式下把 on_reason 传给 agent.run —— 保持原生契约不变,
             # 既有的非融合 Agent（不接收 on_reason 参数）继续零改造可用。
-            run_kwargs: Dict[str, Any] = dict(
+            run_kwargs: dict[str, Any] = dict(
                 stream=True,
                 on_token=self._on_token,
                 on_tool=self._on_tool,
@@ -284,12 +284,12 @@ class AcpServer:
             self._agent = None
             self._active_thread = None
 
-    def _handle_cancel(self, params: Dict[str, Any], req_id: Any) -> None:
+    def _handle_cancel(self, params: dict[str, Any], req_id: Any) -> None:
         if self._agent is not None and hasattr(self._agent, "cancel"):
             self._agent.cancel()
         self._write(build_response(req_id, {}))
 
-    def _handle_update(self, params: Dict[str, Any], req_id: Any) -> None:
+    def _handle_update(self, params: dict[str, Any], req_id: Any) -> None:
         """client -> server: 权限回执 / 斜杠命令。"""
         utype = params.get("type")
         if utype == "permission_response":
@@ -303,7 +303,7 @@ class AcpServer:
         # 其它 update 类型 (command 等) 暂不做服务端处理, 保留扩展点。
         self._write(build_response(req_id, {}))
 
-    def _handle_shutdown(self, params: Dict[str, Any], req_id: Any) -> None:
+    def _handle_shutdown(self, params: dict[str, Any], req_id: Any) -> None:
         if self._agent is not None and hasattr(self._agent, "cancel"):
             self._agent.cancel()
         self._write(build_response(req_id, {}))

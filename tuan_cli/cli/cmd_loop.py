@@ -32,7 +32,7 @@ def _build_registry() -> Any:
 
 def _cmd_loop_list(args: Any, json_mode: bool) -> int:
     reg = _build_registry()
-    loops: List[dict] = reg.list_available()
+    loops: list[dict] = reg.list_available()
     current = reg.current_name
     if json_mode:
         print(json.dumps({

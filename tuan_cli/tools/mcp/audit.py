@@ -41,7 +41,7 @@ class MCPAuditStore:
     def path(self) -> Path:
         return self._path
 
-    def record(self, entry: Dict[str, Any]) -> None:
+    def record(self, entry: dict[str, Any]) -> None:
         """追加一条审计记录。失败静默 (审计不阻断主流程)。
 
         落盘前对 entry 内所有字符串做敏感脱敏, 防止 MCP 参数里的真实密钥进日志。
@@ -53,9 +53,8 @@ class MCPAuditStore:
                 f.write(line + "\n")
         except Exception as exc:  # noqa: BLE001
             log.warning("MCP 审计记录失败: %s", exc)
-            pass
 
-    def read(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def read(self, limit: int = 100) -> list[dict[str, Any]]:
         """读取最近的 limit 条记录 (新记录在前)。"""
         if not self._path.exists():
             return []
@@ -64,7 +63,7 @@ class MCPAuditStore:
                 lines = [ln for ln in f if ln.strip()]
         except OSError:
             return []
-        entries: List[Dict[str, Any]] = []
+        entries: list[dict[str, Any]] = []
         for ln in lines[-limit:]:
             try:
                 entries.append(json.loads(ln))

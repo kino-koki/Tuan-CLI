@@ -18,13 +18,13 @@ from typing import Dict, Optional, Tuple
 __all__ = ["LANGUAGES", "normalize", "groups", "available"]
 
 # 与 i18n.LANGUAGES 一一对应
-LANGUAGES: Tuple[str, ...] = (
+LANGUAGES: tuple[str, ...] = (
     "zh-CN", "zh-TW", "en", "ja", "ko",
     "es", "pt-BR", "fr", "de", "ru",
 )
 
 # 文件名映射
-_MODULES: Dict[str, str] = {
+_MODULES: dict[str, str] = {
     "zh-CN": "zh_CN",
     "zh-TW": "zh_TW",
     "en": "en",
@@ -38,7 +38,7 @@ _MODULES: Dict[str, str] = {
 }
 
 # 别名归一 (吸收历史写法与常见变体)
-_ALIASES: Dict[str, str] = {
+_ALIASES: dict[str, str] = {
     "zh": "zh-CN", "zh-hans": "zh-CN", "zh-cn": "zh-CN", "chs": "zh-CN",
     # 历史遗留: 标语库初稿写作 zh-GAT, 归到 zh-TW 以免旧引用失效
     "zh-gat": "zh-TW",
@@ -54,7 +54,7 @@ _ALIASES: Dict[str, str] = {
     "ru-ru": "ru",
 }
 
-_cache: Dict[str, Optional[Dict[str, Tuple[str, ...]]]] = {}
+_cache: dict[str, Optional[dict[str, tuple[str, ...]]]] = {}
 
 
 def normalize(code: str) -> str:
@@ -71,7 +71,7 @@ def normalize(code: str) -> str:
     return _ALIASES.get(primary, "")
 
 
-def groups(code: str) -> Dict[str, Tuple[str, ...]]:
+def groups(code: str) -> dict[str, tuple[str, ...]]:
     """取某语种的分组标语池; 未识别语种或模块缺失时返回空 dict (永不抛异常)。"""
     std = normalize(code)
     if not std:

@@ -46,7 +46,7 @@ _TAIL_BYTES = 4096
 _JOB_CAP = 50
 
 # 进程内 job 注册表: {job_id: job_dict}; 多个 HTTP 工作线程会读, 后台线程会写。
-_JOBS: Dict[str, Dict[str, Any]] = {}
+_JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
 
 
@@ -54,7 +54,7 @@ _JOBS_LOCK = threading.Lock()
 # 渲染后端可用性探测 (自研: ffmpeg + Pillow)
 # ---------------------------------------------------------------------------
 
-def resolve_mh() -> Dict[str, Any]:
+def resolve_mh() -> dict[str, Any]:
     """探测自研渲染后端 (ffmpeg)。返回 ``{ok, mh_cmd, node_dir, mh_home, reason}``。
 
     保持旧 API 形状 (server /api/mh/status 展示用):
@@ -167,7 +167,7 @@ def validate_scene_js(scene_js: str) -> Optional[str]:
     return None
 
 
-def validate_mh_json(mh_json: Dict[str, Any]) -> Optional[str]:
+def validate_mh_json(mh_json: dict[str, Any]) -> Optional[str]:
     """校验 mh.json 基本字段: width/height/fps/duration 必须是 > 0 的数字。"""
     if not isinstance(mh_json, dict):
         return "mh_json 必须是 JSON 对象"
@@ -190,7 +190,8 @@ def _atomic_write(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
-def scaffold_project(base_dir: str, name: Optional[str] = None) -> Dict[str, Any]:
+def scaffold_project(base_dir: str, name: Optional[str] = None,
+                     template: Optional[str] = None) -> dict[str, Any]:
     """在 ``<base_dir>/.tuan/mh/<id>`` 脚手架一个新项目 (纯 Python, 无 mh new)。
 
     生成初版 ``mh.json`` (code_anim_render 兼容的 project_json: width/height/
@@ -211,19 +212,35 @@ def scaffold_project(base_dir: str, name: Optional[str] = None) -> Dict[str, Any
     proj = (root / pid).resolve()
     proj.relative_to(root)  # 触发越界保护
     proj.mkdir(parents=True, exist_ok=False)
-    # 初版 project_json: 一个 3 秒 720p 的最小可用示例 (背景 + 标题)
-    default_json: Dict[str, Any] = {
-        "width": 1280,
-        "height": 720,
-        "fps": 30,
-        "duration": 3.0,
-        "nodes": [
-            {"type": "bg", "start": 0.0, "end": 3.0,
-             "color": "#10121a", "color2": "#1a1d2e"},
-            {"type": "title", "start": 0.2, "end": 2.8,
-             "text": name or "Tuan Motion", "color": "#e8eaf0", "size": 64},
-        ],
-    }
+    # 初版 project_json: 优先用模板, 否则用 3 秒 720p 最小示例 (背景 + 标题)
+    default_json: dict[str, Any]
+    if template:
+        from .mh_templates import get_template
+        try:
+            default_json = get_template(template, name=name or "")
+        except ValueError:
+            default_json = {
+                "width": 1280, "height": 720, "fps": 30, "duration": 3.0,
+                "nodes": [
+                    {"type": "bg", "start": 0.0, "end": 3.0,
+                     "color": "#10121a", "color2": "#1a1d2e"},
+                    {"type": "title", "start": 0.2, "end": 2.8,
+                     "text": name or "Tuan Motion", "color": "#e8eaf0", "size": 64},
+                ],
+            }
+    else:
+        default_json = {
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "duration": 3.0,
+            "nodes": [
+                {"type": "bg", "start": 0.0, "end": 3.0,
+                 "color": "#10121a", "color2": "#1a1d2e"},
+                {"type": "title", "start": 0.2, "end": 2.8,
+                 "text": name or "Tuan Motion", "color": "#e8eaf0", "size": 64},
+            ],
+        }
     try:
         _atomic_write(proj / "mh.json",
                       json.dumps(default_json, ensure_ascii=False, indent=2))
@@ -242,7 +259,7 @@ def scaffold_project(base_dir: str, name: Optional[str] = None) -> Dict[str, Any
     }
 
 
-def read_project(project_dir: str) -> Dict[str, Any]:
+def read_project(project_dir: str) -> dict[str, Any]:
     """读取 ``mh.json`` + ``src/scene.js``; 文件缺失返回空串, 不抛。"""
     pdir = Path(project_dir)
     mh_json_path = pdir / "mh.json"
@@ -272,7 +289,7 @@ def read_project(project_dir: str) -> Dict[str, Any]:
     }
 
 
-def write_scene_js(project_dir: str, scene_js: str) -> Dict[str, Any]:
+def write_scene_js(project_dir: str, scene_js: str) -> dict[str, Any]:
     """静态校验 + 原子写 ``src/scene.js``。失败返回 ``{ok:False, error}``。"""
     err = validate_scene_js(scene_js)
     if err:
@@ -285,7 +302,7 @@ def write_scene_js(project_dir: str, scene_js: str) -> Dict[str, Any]:
     return {"ok": True, "scene_js": scene_js}
 
 
-def write_mh_json(project_dir: str, mh_json: Dict[str, Any]) -> Dict[str, Any]:
+def write_mh_json(project_dir: str, mh_json: dict[str, Any]) -> dict[str, Any]:
     """校验 + 原子写 ``mh.json``。失败返回 ``{ok:False, error}``。"""
     err = validate_mh_json(mh_json)
     if err:
@@ -312,7 +329,7 @@ def _prune_jobs_locked() -> None:
 
 
 def _start_job(kind: str, project_dir: str, out_path: Optional[str],
-               worker: Callable[[], Dict[str, Any]]) -> str:
+               worker: Callable[[], dict[str, Any]]) -> str:
     """启动后台渲染线程; 立即返回 job_id, 状态由 ``GET /api/mh/job?id=`` 轮询。
 
     自研实现: worker 在 daemon 线程跑 (调 code_anim_render.render_video 等),
@@ -321,7 +338,7 @@ def _start_job(kind: str, project_dir: str, out_path: Optional[str],
     finished_at/result)。前端轮询读 status/returncode/out_rel/stderr_tail/result。
     """
     job_id = uuid.uuid4().hex[:12]
-    job: Dict[str, Any] = {
+    job: dict[str, Any] = {
         "id": job_id,
         "kind": kind,
         "status": "running",
@@ -376,7 +393,7 @@ def _start_job(kind: str, project_dir: str, out_path: Optional[str],
 
 
 def render(project_dir: str, out_path: str,
-           opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+           opts: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """后台渲染视频 (自研 code_anim_render); 返回 ``{ok, job_id}``。
 
     project_dir 里需有 ``mh.json`` (code_anim_render.validate_project 兼容)。
@@ -407,8 +424,8 @@ def render(project_dir: str, out_path: str,
     return {"ok": True, "job_id": job_id}
 
 
-def preview(project_dir: str, times: List[float],
-            contact_sheet: bool = False) -> Dict[str, Any]:
+def preview(project_dir: str, times: list[float],
+            contact_sheet: bool = False) -> dict[str, Any]:
     """后台接触表预览 (自研 code_anim_render); 返回 ``{ok, job_id}``。
 
     在 project_dir 下生成 ``preview-<ts>.png`` 接触表 (多时间点缩略图网格)。
@@ -443,14 +460,14 @@ def preview(project_dir: str, times: List[float],
     return {"ok": True, "job_id": job_id}
 
 
-def get_job(job_id: str) -> Optional[Dict[str, Any]]:
+def get_job(job_id: str) -> Optional[dict[str, Any]]:
     """查询单个 job 状态 (深拷贝, 防调用方改内部表)。"""
     with _JOBS_LOCK:
         job = _JOBS.get((job_id or "").strip())
         return dict(job) if job else None
 
 
-def list_jobs(limit: int = 20) -> List[Dict[str, Any]]:
+def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
     """最近的 jobs (按 started_at 倒序, 截断到 limit)。"""
     with _JOBS_LOCK:
         ordered = sorted(_JOBS.values(), key=lambda j: j.get("started_at", 0),

@@ -145,9 +145,16 @@ def test_set_enum_validated(server, tuan_home):
     assert _post(server, "/api/config/set", {"key": "mode.default", "value": "yolo"})["ok"]
     j = _post(server, "/api/config/set", {"key": "mode.default", "value": "nope"}, True)
     assert j["ok"] is False and "可选值" in j["error"]
-    # 非法值不得落盘
-    cfg = Config()
-    assert cfg.get("mode.default") == "yolo"
+    # 非法值不得落盘: 直接读用户层 config.yaml 原始内容 —— 合法值 yolo 已写入,
+    # 被拒绝的 "nope" 绝不出现在盘上。(不能用 Config() 读回判断落盘值: 见下。)
+    disk = (tuan_home / "config.yaml").read_text(encoding="utf-8")
+    assert "yolo" in disk
+    assert "nope" not in disk
+    # 安全归一化: mode.default 只是展示层启动偏好, 不是权限开关。任何后续
+    # Config() 读取都把历史 default: yolo 归一化为出厂 chat
+    # (loader._normalize_mode_field), 切断「残留 default: yolo → 总是自动开
+    # 全权」路径 —— 这里锁定该保证。
+    assert Config().get("mode.default") == "chat"
 
 
 def test_set_int_and_bool_and_list(server, tuan_home):

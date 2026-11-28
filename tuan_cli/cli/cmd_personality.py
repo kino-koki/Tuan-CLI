@@ -65,9 +65,9 @@ def _cmd_personality_list() -> int:
         marker = " ★" if p["name"] == current else ""
         print(f"  {p['name']:<8} {p['key']:<15} {p['tagline']}{marker}")
 
-    print(f"\n  设置人设: tuan personality set <人设名>")
-    print(f"  恢复自动: tuan personality auto")
-    print(f"  优先级: USER.md 人设字段 > config agent.personality > 自动分配")
+    print("\n  设置人设: tuan personality set <人设名>")
+    print("  恢复自动: tuan personality auto")
+    print("  优先级: USER.md 人设字段 > config agent.personality > 自动分配")
     return 0
 
 
@@ -129,7 +129,7 @@ def _cmd_personality_set(name: str) -> int:
             return 1
         memory_store.update_user("人设", validated)
         print(f"✓ 人设已设置为: {validated}")
-        print(f"  (已写入 USER.md, 下次会话生效)")
+        print("  (已写入 USER.md, 下次会话生效)")
         return 0
     except Exception as exc:
         print(f"✗ 人设设置失败: {exc}")

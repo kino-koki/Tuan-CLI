@@ -23,14 +23,14 @@ from .upstream_spec import spec_identity, normalize_key_spec, KeySpecError
 # ---------------------------------------------------------------- 固定键位
 # 上游把这些视为不可重绑的保留键（见 keymap/voice_tests.rs:
 # ("ctrl-c", "fixed.interrupt_or_quit")）。本地化也不改，保证行为一致。
-FIXED_BINDINGS: Dict[str, str] = {
+FIXED_BINDINGS: dict[str, str] = {
     "ctrl-c": "fixed.interrupt_or_quit",
 }
 
 # ---------------------------------------------------------------- 默认键位表
 # 结构: context -> action -> 绑定元组。空元组 = 上游未绑定该动作。
 # 每个串都经过 normalize_key_spec() 校验，保证与上游规范化结果一致。
-CODEX_DEFAULT_BINDINGS: Dict[str, Dict[str, Tuple[str, ...]]] = {
+CODEX_DEFAULT_BINDINGS: dict[str, dict[str, tuple[str, ...]]] = {
     "app": {
         "open_agents": (),
         "open_transcript": ("ctrl-t",),
@@ -135,7 +135,7 @@ CODEX_DEFAULT_BINDINGS: Dict[str, Dict[str, Tuple[str, ...]]] = {
 
 # 本地化策略：键位保持与 Codex **完全相同**（这是「完全相同」最可验证的
 # 一部分），本地化只作用于文案、模型、路径、配色、审批作用域语义。
-TUAN_KEYMAP_OVERRIDES: Dict[str, Dict[str, Tuple[str, ...]]] = {}
+TUAN_KEYMAP_OVERRIDES: dict[str, dict[str, tuple[str, ...]]] = {}
 
 
 class KeymapConflict(ValueError):
@@ -158,17 +158,17 @@ class RuntimeKeymap:
     唯一性校验。调用方不应再保留旧快照，否则提示与处理器会漂移。
     """
 
-    bindings: Dict[str, Dict[str, Tuple[str, ...]]] = field(default_factory=dict)
-    errors: List[str] = field(default_factory=list)
+    bindings: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
 
     # ------------------------------------------------------------ 构造
     @classmethod
-    def defaults(cls) -> "RuntimeKeymap":
+    def defaults(cls) -> RuntimeKeymap:
         return cls.from_config({})
 
     @classmethod
     def from_config(cls, overrides: Optional[Mapping[str, Mapping[str, object]]] = None,
-                    *, strict: bool = True) -> "RuntimeKeymap":
+                    *, strict: bool = True) -> RuntimeKeymap:
         """按 context -> global -> defaults 优先级解析。
 
         ``overrides`` 形如 ``{"composer": {"submit": ["ctrl-enter"]}}``。
@@ -181,7 +181,7 @@ class RuntimeKeymap:
         """
         ov = dict(overrides or {})
         global_ov = dict(ov.pop("global", {}) or {})
-        merged: Dict[str, Dict[str, object]] = {
+        merged: dict[str, dict[str, object]] = {
             ctx: dict(actions) for ctx, actions in CODEX_DEFAULT_BINDINGS.items()
         }
         # 本地化覆盖（当前为空表，保留接口）
@@ -189,7 +189,7 @@ class RuntimeKeymap:
             merged.setdefault(ctx, {}).update(
                 {k: list(v) for k, v in actions.items()})
 
-        errors: List[str] = []
+        errors: list[str] = []
         for ctx, merged_actions in list(merged.items()):
             ctx_ov = dict(ov.get(ctx, {}) or {})
             ctx_ov_original = set(ctx_ov)
@@ -246,11 +246,11 @@ class RuntimeKeymap:
         return resolved
 
     # ------------------------------------------------------------ 校验
-    def validate_conflicts(self) -> List[str]:
+    def validate_conflicts(self) -> list[str]:
         """同一 context 内一键多动作 + 保留键占用（对齐上游职责 3）。"""
-        problems: List[str] = []
+        problems: list[str] = []
         for ctx, actions in self.bindings.items():
-            owner: Dict[str, str] = {}
+            owner: dict[str, str] = {}
             for action, binds in actions.items():
                 for b in binds:
                     if b in owner and owner[b] != action:
@@ -262,7 +262,7 @@ class RuntimeKeymap:
         return problems
 
     # ------------------------------------------------------------ 查询
-    def bindings_for(self, context: str, action: str) -> Tuple[str, ...]:
+    def bindings_for(self, context: str, action: str) -> tuple[str, ...]:
         return self.bindings.get(context, {}).get(action, ())
 
     def primary_hint(self, context: str, action: str) -> Optional[str]:
@@ -283,7 +283,7 @@ class RuntimeKeymap:
                 return action
         return None
 
-    def coverage(self) -> Dict[str, object]:
+    def coverage(self) -> dict[str, object]:
         total = sum(len(a) for a in CODEX_DEFAULT_BINDINGS.values())
         bound = sum(1 for acts in self.bindings.values()
                     for b in acts.values() if b)
@@ -296,7 +296,7 @@ class RuntimeKeymap:
         }
 
 
-def codex_approval_hints() -> Dict[str, str]:
+def codex_approval_hints() -> dict[str, str]:
     """供审批卡片直接消费的 Codex 主绑定提示。"""
     km = RuntimeKeymap.defaults()
     keys = ("approve", "approve_for_session", "approve_for_prefix",

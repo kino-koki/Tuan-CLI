@@ -29,9 +29,9 @@ SECRET_HINTS: tuple = (
 
 
 def sanitize_env(
-    base: Optional[Dict[str, str]] = None,
-    extra: Optional[Dict[str, str]] = None,
-) -> Dict[str, str]:
+    base: Optional[dict[str, str]] = None,
+    extra: Optional[dict[str, str]] = None,
+) -> dict[str, str]:
     """拷贝并抹除敏感环境变量, 防止密钥泄漏到沙箱子进程。
 
     - base: 源环境 (None = os.environ)
@@ -90,7 +90,7 @@ def is_sensitive_key(key: str) -> bool:
 def mask_sensitive_dict(data: Any) -> Any:
     """递归遮蔽 dict/list 中敏感字段的值, 其它字段原样返回 (供 `config dump` 使用)。"""
     if isinstance(data, Mapping):
-        out: Dict[Any, Any] = {}
+        out: dict[Any, Any] = {}
         for k, v in data.items():
             out[k] = REDACT_TAG if is_sensitive_key(str(k)) else mask_sensitive_dict(v)
         return out

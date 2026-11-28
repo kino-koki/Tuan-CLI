@@ -521,33 +521,33 @@
           "type": "string",
           "enum": [
             "standard",
-            "yolo",
             "plan",
             "gantong",
             "lingma",
+            "collaboration",
             "chat",
-            "boundless",
-            "collaboration"
+            "sync",
+            "auto",
+            "yolo"
           ],
           "default": "chat",
-          "description": "默认运行模式: 旧三档 standard(→collaboration) / yolo(→boundless) / plan(→chat) 保留为别名; 新五模式 gantong(感通) / lingma(灵码) / chat(闲聊) / boundless(无界) / collaboration(协同)。"
+          "description": "默认运行模式: 旧名 standard(→sync) / plan(→chat) / gantong(→auto) / lingma(→auto) / collaboration(→sync) / boundless(→yolo) 保留为别名; 四模式 chat / sync / auto / yolo。"
         },
         "current": {
           "type": "string",
           "enum": [
-            "gantong",
-            "lingma",
             "chat",
-            "boundless",
-            "collaboration"
+            "sync",
+            "auto",
+            "yolo"
           ],
           "default": "chat",
-          "description": "当前生效的模式 ID（五模式体系，§3）。默认 chat（最低权限）。"
+          "description": "当前生效的模式 ID（四模式体系，§3）。默认 chat（最低权限）。"
         },
         "locked": {
           "type": "boolean",
           "default": false,
-          "description": "是否锁定模式（§3 R7）：锁定后除 boundless→降级外所有切换均被拒绝。"
+          "description": "是否锁定模式（§3 R7）：锁定后除 yolo→降级外所有切换均被拒绝。"
         },
         "allow_switch": {
           "type": "array",
@@ -560,11 +560,11 @@
         "yolo_require_confirm": {
           "type": "array",
           "default": [],
-          "description": "YOLO 模式下仍强制确认的工具 (留空=全部自动批准)。"
+          "description": "yolo 模式下仍强制确认的工具 (留空=全部自动批准)。"
         }
       },
       "additionalProperties": true,
-      "description": "运行模式配置。支持旧三档别名（standard/yolo/plan）与新五模式（gantong/lingma/chat/boundless/collaboration）。"
+      "description": "运行模式配置。四模式 chat/sync/auto/yolo；旧名 standard→sync / plan→chat / gantong→auto / lingma→auto / collaboration→sync / boundless→yolo 保留为别名。"
     },
     "permissions": {
       "type": "object",

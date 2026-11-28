@@ -20,7 +20,7 @@ _COMMAND_TIMEOUT = 120
 _MAX_OUTPUT = 12000
 
 
-def _run(command: List[str], cwd: Path) -> str:
+def _run(command: list[str], cwd: Path) -> str:
     try:
         from ..core.proc import run_with_tree_kill
         result = run_with_tree_kill(command, cwd=str(cwd), capture_output=True, text=True,
@@ -38,7 +38,7 @@ def _run(command: List[str], cwd: Path) -> str:
 def project_languages(ctx: ToolContext) -> str:
     """识别工作区中的 Python/TypeScript 工程及其可用质量入口。"""
     root = Path(ctx.workspace)
-    result: Dict[str, Any] = {"workspace": str(root), "languages": []}
+    result: dict[str, Any] = {"workspace": str(root), "languages": []}
     if (root / "pyproject.toml").exists() or any(root.rglob("*.py")):
         result["languages"].append({"name": "python", "checks": ["compile", "pytest"]})
     package = root / "package.json"
@@ -66,7 +66,7 @@ def language_checks(ctx: ToolContext, language: str = "auto") -> str:
     targets = available if language == "auto" else [language]
     if not targets:
         return "[提示] 未识别 Python 或 TypeScript 工程。"
-    reports: List[str] = []
+    reports: list[str] = []
     for target in targets:
         if target == "python":
             reports.append(_run(["python", "-m", "compileall", "-q", "."], root))

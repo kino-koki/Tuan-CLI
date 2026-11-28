@@ -25,16 +25,16 @@ class Projector:
 
     def project(
         self,
-        messages: List[ContextMessage],
+        messages: list[ContextMessage],
         policy: Optional[ProjectionPolicy] = None,
-    ) -> List[ContextMessage]:
+    ) -> list[ContextMessage]:
         if policy is None or getattr(policy, "structure", "none") != "strict":
             return list(messages)
         return self._project_strict(list(messages))
 
     @staticmethod
-    def _project_strict(messages: List[ContextMessage]) -> List[ContextMessage]:
-        out: List[ContextMessage] = []
+    def _project_strict(messages: list[ContextMessage]) -> list[ContextMessage]:
+        out: list[ContextMessage] = []
         for message in messages:
             if message.role == Role.TOOL:
                 # 仅当已存在带 tool_calls 的 assistant 时才保留 tool 消息
@@ -47,5 +47,5 @@ class Projector:
         return out
 
     @staticmethod
-    def build_messages(system_prompt: str, history: List[ContextMessage]) -> List[ContextMessage]:
+    def build_messages(system_prompt: str, history: list[ContextMessage]) -> list[ContextMessage]:
         return build_messages(system_prompt, history)

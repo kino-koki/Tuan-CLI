@@ -43,21 +43,21 @@ def estimate_tokens(text: str) -> int:
     return int(cjk / 1.6 + other / 4)
 
 
-def _msg_text(msg: Dict[str, Any]) -> str:
+def _msg_text(msg: dict[str, Any]) -> str:
     content = msg.get("content") or ""
     if isinstance(content, list):
         return " ".join(str(p) for p in content)
     return str(content)
 
 
-def estimate_message(msg: Dict[str, Any]) -> int:
+def estimate_message(msg: dict[str, Any]) -> int:
     total = estimate_tokens(_msg_text(msg))
     for tc in msg.get("tool_calls", []) or []:
         total += estimate_tokens(str(tc))
     return total
 
 
-def estimate_messages(messages: List[Dict[str, Any]]) -> int:
+def estimate_messages(messages: list[dict[str, Any]]) -> int:
     return sum(estimate_message(m) for m in messages)
 
 
@@ -81,7 +81,7 @@ _PATH_RE = re.compile(r"(?:[\w\-.]+/){1,}[\w\-.]+|\.\w+[\w.\-/]*")
 _ROLE_BASE = {"user": 2.0, "assistant": 1.6, "tool": 0.8, "system": 0.0}
 
 
-def message_importance(msg: Dict[str, Any]) -> float:
+def message_importance(msg: dict[str, Any]) -> float:
     """启发式重要性评分 (0 ~ ~4): 用于压缩时决定保留优先级与质量评估。
 
     信号来源: 角色基础分 + 短指令高密度分 + 决策/错误/路径关键词加分,
@@ -107,10 +107,10 @@ def message_importance(msg: Dict[str, Any]) -> float:
 # ---------------------------------------------------------------- 消息分组
 
 
-def _group(messages: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+def _group(messages: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """把连续消息切成「协议合法」的组: 普通消息自成一组; assistant(tool_calls) 与其后
     连续的 tool 结果合并为一组。head/tail 选择以组为单位, 保证不拆分工具调用链。"""
-    groups: List[List[Dict[str, Any]]] = []
+    groups: list[list[dict[str, Any]]] = []
     i = 0
     n = len(messages)
     while i < n:
@@ -129,19 +129,19 @@ def _group(messages: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
     return groups
 
 
-def _flatten(groups: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
+def _flatten(groups: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     for g in groups:
         out.extend(g)
     return out
 
 
-def _group_tokens(g: List[Dict[str, Any]]) -> int:
+def _group_tokens(g: list[dict[str, Any]]) -> int:
     return sum(estimate_message(m) for m in g)
 
 
-def _group_importance(g: List[Dict[str, Any]],
-                      scorer: Callable[[Dict[str, Any]], float]) -> float:
+def _group_importance(g: list[dict[str, Any]],
+                      scorer: Callable[[dict[str, Any]], float]) -> float:
     """消息组的重要性 = 组内成员重要性之和 (整组保留的收益)。"""
     return sum(scorer(m) for m in g)
 
@@ -161,10 +161,10 @@ def build_compaction_summary_text(summary: str) -> str:
 
 
 def _rescue_groups(
-    middle: List[Tuple[int, List[Dict[str, Any]]]],
+    middle: list[tuple[int, list[dict[str, Any]]]],
     remaining: int,
-    scorer: Callable[[Dict[str, Any]], float],
-) -> List[Tuple[int, List[Dict[str, Any]]]]:
+    scorer: Callable[[dict[str, Any]], float],
+) -> list[tuple[int, list[dict[str, Any]]]]:
     """从被省略的中间区段里, 按「信息密度」贪婪捞回高价值消息组。
 
     只选取 token 代价 <= remaining 的组, 输出保持原始顺序, 保证消息时序不乱。
@@ -179,7 +179,7 @@ def _rescue_groups(
             density = _group_importance(g, scorer) / max(cost, 1)
             scored.append((density, idx, g))
     picked = sorted(scored, key=lambda t: t[0], reverse=True)
-    chosen: List[Tuple[int, List[Dict[str, Any]]]] = []
+    chosen: list[tuple[int, list[dict[str, Any]]]] = []
     used = 0
     for _, idx, g in picked:
         cost = _group_tokens(g)
@@ -191,14 +191,14 @@ def _rescue_groups(
 
 
 def compact_head_tail_elision(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     summary: str,
     *,
     max_tokens: int = 20_000,
     head_tokens: int = 2_000,
-    importance_scorer: Optional[Callable[[Dict[str, Any]], float]] = None,
-    stats: Optional[Dict[str, Any]] = None,
-) -> List[Dict[str, Any]]:
+    importance_scorer: Optional[Callable[[dict[str, Any]], float]] = None,
+    stats: Optional[dict[str, Any]] = None,
+) -> list[dict[str, Any]]:
     """构造 head / tail / elision 压缩形状 (原生 dict 版本, 对齐 kernel build_compaction_shape)。
 
     - system 前缀 (若存在) 永远置首且不被压缩。
@@ -208,7 +208,7 @@ def compact_head_tail_elision(
     - 末尾追加 summary 摘要消息。
     返回新的消息列表; 若总 token 已 <= max_tokens 则原样返回 (无需压缩)。
     """
-    system: List[Dict[str, Any]] = []
+    system: list[dict[str, Any]] = []
     body = messages
     if body and body[0].get("role") == "system":
         system = [body[0]]
@@ -242,7 +242,7 @@ def compact_head_tail_elision(
         tail_budget = available - head_budget
 
     # ---- 从末尾构建 tail ----
-    tail_groups: List[List[Dict[str, Any]]] = []
+    tail_groups: list[list[dict[str, Any]]] = []
     tail_rem = tail_budget
     head_end = len(groups)
     for i in range(len(groups) - 1, -1, -1):
@@ -258,7 +258,7 @@ def compact_head_tail_elision(
         break
 
     # ---- 从头构建 head (groups[:head_end]) ----
-    head_groups: List[List[Dict[str, Any]]] = []
+    head_groups: list[list[dict[str, Any]]] = []
     head_rem = head_budget
     for i in range(head_end):
         g = groups[i]
@@ -270,7 +270,7 @@ def compact_head_tail_elision(
         break
 
     # ---- 高价值救援: 富余预算捞回中段重要消息组 (仅开启重要性评分时) ----
-    rescued: List[Tuple[int, List[Dict[str, Any]]]] = []
+    rescued: list[tuple[int, list[dict[str, Any]]]] = []
     if importance_scorer is not None:
         remaining = (head_rem + tail_rem) + reserve  # 预留 + 头尾未花完都可用于救援
         middle = [
@@ -284,7 +284,7 @@ def compact_head_tail_elision(
     kept_tokens = sum(_group_tokens(g) for g in kept_groups)
     omitted = max(0, total - kept_tokens)
 
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     result.extend(system)
     result.extend(_flatten(head_groups))
     if rescued:
@@ -303,10 +303,10 @@ def compact_head_tail_elision(
 
 
 def compaction_metrics(
-    messages: List[Dict[str, Any]],
-    compacted: List[Dict[str, Any]],
-    importance_scorer: Optional[Callable[[Dict[str, Any]], float]] = None,
-) -> Dict[str, Any]:
+    messages: list[dict[str, Any]],
+    compacted: list[dict[str, Any]],
+    importance_scorer: Optional[Callable[[dict[str, Any]], float]] = None,
+) -> dict[str, Any]:
     """压缩质量评估: 压缩率 + 逐字保留率 + 摘要恢复率估计。
 
     - retention_verbatim: 原样保留的消息占全部重要性的比例 (0~1)。

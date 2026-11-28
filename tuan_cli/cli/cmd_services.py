@@ -115,7 +115,7 @@ def cmd_plugin(args: Any) -> int:
             console.print("[red]缺少插件源目录路径[/red]")
             return 1
         # --config JSON 字符串 → 校验并持久化 (DSH 原生插件)
-        plugin_config: Optional[Dict[str, Any]] = None
+        plugin_config: Optional[dict[str, Any]] = None
         config_raw = getattr(args, "config", None)
         if config_raw:
             try:
@@ -248,7 +248,7 @@ def _plugin_cmd_info(manager: Any, name: str) -> int:
                         for it in inject_res:
                             mark = "[green]✓[/green]" if it.get("resolved") else "[red]?[/red]"
                             parts.append(f"{it.get('service')} {mark}")
-                        console.print(f"  [dim]inject 依赖:[/dim] " + ", ".join(parts))
+                        console.print("  [dim]inject 依赖:[/dim] " + ", ".join(parts))
                     # Config schema 字段类型映射
                     fields = meta.get("configFields") or {}
                     if fields:
@@ -286,7 +286,7 @@ def _plugin_cmd_info(manager: Any, name: str) -> int:
                 except Exception:  # noqa: BLE001
                     console.print("  [dim]host mutation 观测: 未接线[/dim]")
             if has_patch:
-                console.print(f"\n[bold]cordis.patch.yml[/bold]")
+                console.print("\n[bold]cordis.patch.yml[/bold]")
                 console.print(f"  [dim]文件: {patch['file']}[/dim]")
                 for row in patch.get("insert", []):
                     cfg = row.get("config")

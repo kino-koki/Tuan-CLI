@@ -175,4 +175,3 @@ class SecurityPlugin(Plugin):
                 kernel.unprovide(svc)
             except Exception as exc:  # noqa: BLE001
                 log.warning("安全插件钩子异常(不影响主流程): %s", exc)
-                pass

@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import Dict, FrozenSet, Tuple, cast
 
 # ---------------------------------------------------------------- 规模事实
-SCALE: Dict[str, object] = {
+SCALE: dict[str, object] = {
     "upstream": "openai/codex",
     "ref": "main (tarball commit 2c502d8)",
     "crate": "codex-rs/tui (codex-tui)",
@@ -41,7 +41,7 @@ SCALE: Dict[str, object] = {
 # ---------------------------------------------------------------- 组件树
 # 165 个顶层模块，按功能域分组。分组是 Tuan 侧的组织方式，模块名本身
 # 逐字来自上游 lib.rs 的 mod 声明，可用于自动核销。
-MODULE_GROUPS: Dict[str, Tuple[str, ...]] = {
+MODULE_GROUPS: dict[str, tuple[str, ...]] = {
     "core_app": (
         "app", "app_backtrack", "app_command", "app_event", "app_event_sender",
         "app_info", "chatwidget", "tui", "cli", "ui_tree", "render", "style",
@@ -125,7 +125,7 @@ MODULE_GROUPS: Dict[str, Tuple[str, ...]] = {
 }
 
 # 上面分组里为了可读性放了少量占位/重复项；权威清单用这一份：
-TOP_LEVEL_MODULES: FrozenSet[str] = frozenset({
+TOP_LEVEL_MODULES: frozenset[str] = frozenset({
     "activation_key_guard", "additional_dirs", "analytics", "app", "app_backtrack",
     "app_command", "app_event", "app_event_sender", "app_info",
     "app_server_approval_conversions", "app_server_connection", "app_server_session",
@@ -173,7 +173,7 @@ TOP_LEVEL_MODULES: FrozenSet[str] = frozenset({
 
 # ---------------------------------------------------------------- 布局常量
 # 逐值来自上游文件；注释保留上游语义，便于核销。
-LAYOUT_CONSTANTS: Dict[str, object] = {
+LAYOUT_CONSTANTS: dict[str, object] = {
     "LIVE_PREFIX_COLS": 2,          # ui_consts.rs — 左侧 gutter/前缀列数
     "FOOTER_INDENT_COLS": 2,        # ui_consts.rs — 状态行对齐缩进
     "MAX_POPUP_ROWS": 8,            # bottom_pane/popup_consts.rs
@@ -186,20 +186,20 @@ LAYOUT_CONSTANTS: Dict[str, object] = {
 
 # ---------------------------------------------------------------- 键位规格规范化
 # 对齐 config/src/tui_keymap.rs::normalize_keybinding_spec / _stroke / _name
-_MODIFIER_ALIASES: Dict[str, str] = {
+_MODIFIER_ALIASES: dict[str, str] = {
     "ctrl": "ctrl", "control": "ctrl",
     "alt": "alt", "option": "alt",
     "shift": "shift",
     "super": "super", "cmd": "super", "command": "super",
 }
 _MODIFIER_ORDER = ("ctrl", "alt", "shift", "super")
-_KEY_ALIASES: Dict[str, str] = {
+_KEY_ALIASES: dict[str, str] = {
     "escape": "esc", "return": "enter", "spacebar": "space",
     "pgup": "page-up", "pageup": "page-up",
     "pgdn": "page-down", "pagedown": "page-down",
     "del": "delete",
 }
-_NAMED_KEYS: FrozenSet[str] = frozenset({
+_NAMED_KEYS: frozenset[str] = frozenset({
     "enter", "tab", "backspace", "esc", "delete", "up", "down", "left",
     "right", "home", "end", "page-up", "page-down", "space", "minus",
 })
@@ -219,7 +219,7 @@ def normalize_key_stroke(raw: str) -> str:
     if not segments:
         raise KeySpecError(f"非法键位 `{raw}`，可用如 `ctrl-a`。")
 
-    mods: Dict[str, bool] = {m: False for m in _MODIFIER_ORDER}
+    mods: dict[str, bool] = {m: False for m in _MODIFIER_ORDER}
     key_segments: list[str] = []
     saw_key = False
     for seg in segments:

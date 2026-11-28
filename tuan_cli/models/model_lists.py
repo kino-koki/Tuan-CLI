@@ -15,7 +15,7 @@ help.aliyun.com / platform.moonshot.cn / docs.bigmodel.cn / docs.volcengine.com)
 
 from typing import Dict, List
 
-MODEL_LISTS: Dict[str, List[str]] = {
+MODEL_LISTS: dict[str, list[str]] = {
     "openrouter": [
         "meta/muse-spark-1.2-contributor|paid",
         "deepseek/deepseek-v4-flash-vision-exp|paid",
@@ -535,7 +535,10 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "zyphra/zamba2-7b-instruct|paid",
     ],
     "novita": [
+        "qwen/qwen4-max|paid",
         "zai-org/glm-5.3|paid",
+        "tencent/hy4-flash|paid",
+        "deepseek/deepseek-v4.1-flash|paid",
         "deepseek/deepseek-v4-pro-0813|paid",
         "moonshotai/kimi-k3|paid",
         "tencent/hy3|paid",
@@ -810,6 +813,11 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "Mistral-7B-Instruct-v0.2|free",
     ],
     "together": [
+        "zai-org/GLM-5.3|paid",
+        "Qwen/Qwen3.8-Max|paid",
+        "Qwen/Qwen3.8-27B|paid",
+        "moonshotai/Kimi-K2.7-Code|paid",
+        "deepseek-ai/DeepSeek-V4-Flash-0731|paid",
         "Qwen/Qwen3.5-397B-A17B|paid",
         "Qwen/Qwen3.6-Plus|paid",
         "Qwen/Qwen3.5-9B|paid",
@@ -897,6 +905,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "intfloat/multilingual-e5-large-instruct|paid",
     ],
     "fireworks": [
+        "accounts/fireworks/models/deepseek-v4.1-flash|paid",
         "accounts/fireworks/models/deepseek-v4-pro|paid",
         "accounts/fireworks/models/deepseek-v4-flash|paid",
         "accounts/fireworks/models/deepseek-v4-pro-0813|paid",
@@ -981,6 +990,11 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "canopylabs/orpheus-arabic-saudi|free",
     ],
     "gemini": [
+        "gemini-4-argon|paid",
+        "gemini-4-carbon|paid",
+        "gemini-4-hydrogen|paid",
+        "gemini-4-neon|paid",
+        "gemini-3.8-flash|paid",
         "gemini-2.5-flash|paid",
         "gemini-2.5-pro|paid",
         "gemini-3.7-flash|paid",
@@ -998,6 +1012,8 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "gemini-2.0-flash-live-001|paid",
     ],
     "openai": [
+        "gpt-6.2-astra|paid",
+        "gpt-6.2-sol|paid",
         "gpt-5.6-sol|paid",
         "gpt-5.6-terra|paid",
         "gpt-5.6-luna|paid",
@@ -1038,8 +1054,12 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "deepseek-reasoner|paid",
     ],
     "anthropic": [
-        "claude-sonnet-5|paid",
+        "claude-opus-5-5|paid",
+        "claude-sonnet-5-5|paid",
+        "claude-haiku-5-5|paid",
+        "claude-fable-5-2|paid",
         "claude-opus-5|paid",
+        "claude-sonnet-5|paid",
         "claude-fable-5|paid",
         "claude-sonnet-4-6|paid",
         "claude-sonnet-4-5-20250929|paid",
@@ -1050,6 +1070,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "claude-haiku-4-5-20251001|paid",
     ],
     "qwen": [
+        "qwen4-max|paid",
         "qwen-plus|paid",
         "qwen-max|paid",
         "qwen-flash|paid",
@@ -1103,6 +1124,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "qwen3.5-omni-plus|paid",
     ],
     "moonshot": [
+        "kimi-k3.1-pro|paid",
         "kimi-k3|paid",
         "kimi-k2.7-code|paid",
         "kimi-k2.7-code-highspeed|paid",
@@ -1117,6 +1139,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
     ],
     "zhipu": [
         "glm-5.3|paid",
+        "glm-5.3-flash|paid",
         "glm-5.2|paid",
         "glm-5.1|paid",
         "glm-5|paid",
@@ -1150,6 +1173,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "rerank|paid",
     ],
     "doubao": [
+        "doubao-seed-2.1-pro|paid",
         "doubao-seed-evolving|paid",
         "doubao-seed-2-1-pro-260628|paid",
         "doubao-seed-2-1-turbo-260628|paid",
@@ -1245,33 +1269,34 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "nemotron-3.5-lightning-free|free",
         "muse-spark-1.3-contributor-free|free",
     ],
-    # 商汤日日新 SenseNova (免费层, Token Plan, token.sensenova.cn/v1):
-    # 2026-10 公测期完全免费 (Free 档 ¥0/月, 60k 积分/5h), 全部模型 |free;
-    # 付费 Lite/Pro 档位即将上线后需复查本清单。
+    # 商汤日日新 SenseNova (免费层, Token Plan, token.sensenova.ai/v1):
+    # 2026-11 域名从 .cn 更换为 .ai; 6.8 正式版已发布, Flash 正式版模型 sensenova-6.8-flash;
+    # 公测期完全免费 (Free 档 ¥0/月, 60k 积分/5h), 全部模型 |free。
     "sensenova": [
+        "sensenova-6.8-flash|free",
         "sensenova-6.8-flash-lite|free",
-        "sensenova-6.7-flash-lite|free",
-        "sensenova-u1-fast|free",
+        "sensenova-loop-9b|free",
+        "sensenova-u1.6|free",
+        "sensenova-u1.5-fast|free",
+        "sensenova-u1.5-lite|free",
     ],
     # 商汤日日新 SenseNova 企业大装置端点 (api.sensenova.cn/v1): nova 系列, 付费。
     "sensenova-neo": [
-        "nova-p3|paid",
-        "nova-micro|paid",
+        "SenseChat-5|paid",
+        "SenseNova-V6.5-Pro|paid",
         "nova-pro|paid",
     ],
-    # Agnes AI (免费层): 全线模型无限期免费, 故全部标注 |free。
+    # Agnes AI: agnes-3.0-flash 为当前免费主力 (agnes-2.5-flash 2026-11-30 下线,
+    # agnes-2.0-flash 已弃用); agnes-3.0-pro 为付费推理; 图像/视频免费系列。
     "agnes-ai": [
-        "agnes-2.0-flash|free",
-        "agnes-2.5-flash|free",
-        "agnes-2.5-pro|free",
-        "agnes-2.5-pro-alpha|free",
-        "agnes-2.5-pro-beta|free",
         "agnes-3.0-flash|free",
-        "agnes-image-2.1-flash|free",
+        "agnes-2.5-flash|free",
         "agnes-image-2.5-flash|free",
         "agnes-video-2.5|free",
-        "agnes-video-2.5-flash|free",
-        "agnes-video-v2.0|free",
+        "agnes-3.0-pro|paid",
+        "agnes-2.5-pro|paid",
+        "agnes-2.5-pro-alpha|paid",
+        "agnes-2.5-pro-beta|paid",
     ],
     # Z.AI 智谱国际站 (免费层): Flash 系列模型零价格无限量。
     "zai": [
@@ -1299,6 +1324,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
     # 下列第一项 = 推荐默认模型 (剥离标注后)。每条均带 |free/|paid 标注。
     # ──────────────────────────────────────────────────────────────
     "minimax": [
+        "MiniMax-M3.1|paid",
         "MiniMax-M3|paid",
         "MiniMax-M2.7|paid",
         "MiniMax-M2.7-highspeed|paid",
@@ -1310,12 +1336,14 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "M2-her|paid",
     ],
     "stepfun": [
-        "step-5-preview|paid",
         "step-3.7-flash|paid",
+        "step-5-preview|paid",
         "step-3.5-flash|paid",
         "step-3.5-flash-2603|paid",
     ],
     "baidu": [
+        "ernie-5.5-flash-preview|paid",
+        "ernie-5.5-flash-base|paid",
         "ernie-5.1|paid",
         "ernie-5.0|paid",
         "ernie-5.0-thinking-preview|paid",
@@ -1329,29 +1357,29 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "deepseek-v4-flash|paid",
     ],
     "baichuan": [
-        "Baichuan-M3|paid",
-        "Baichuan-M2|paid",
+        "Baichuan-M4|paid",
         "Baichuan-M3-Plus|paid",
+        "Baichuan-M3|paid",
         "Baichuan-M2-Plus|paid",
+        "Baichuan-M2|paid",
         "Baichuan4-Turbo|paid",
         "Baichuan4-Air|paid",
         "Baichuan4|paid",
     ],
+    # 零一万物 Yi: 2026-09-03 正式停止 API 服务
     "yi": [
         "yi-lightning|paid",
         "yi-large|paid",
-        "yi-large-turbo|paid",
-        "yi-large-fc|paid",
-        "yi-vision|paid",
-        "yi-medium|paid",
-        "yi-spark|paid",
     ],
     "spark": [
-        "generalv4|paid",
+        "Spark-X2.6|paid",
         "x1|paid",
+        "generalv4|paid",
         "generalv3.5|paid",
     ],
     "hunyuan": [
+        "hy4|paid",
+        "hy4-flash|paid",
         "hy4-preview|paid",
         "hy3|paid",
         "hunyuan-turbo|paid",
@@ -1396,6 +1424,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "deepseek-v4-flash|paid",
     ],
     "mistral": [
+        "mistral-large-4|paid",
         "mistral-large-latest|paid",
         "mistral-medium-latest|paid",
         "mistral-small-latest|paid",
@@ -1405,9 +1434,15 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "mistral-ocr-latest|paid",
     ],
     "cohere": [
+        "command-a-plus|paid",
+        "command-a-plus-05-2026|paid",
+        "command-a-reasoning|paid",
+        "command-a-vision|paid",
+        "command-a-translate|paid",
         "command-a|paid",
         "command-r-plus|paid",
         "command-r|paid",
+        "command-r7b|paid",
     ],
     "xai": [
         "grok-4.7|paid",
@@ -1421,9 +1456,8 @@ MODEL_LISTS: Dict[str, List[str]] = {
     ],
     "perplexity": [
         "sonar-pro|paid",
-        "sonar|paid",
-        "sonar-reasoning|paid",
         "sonar-reasoning-pro|paid",
+        "sonar-deep-research|paid",
     ],
     "amazon-bedrock": [
         "anthropic.claude-opus-5|paid",
@@ -1477,6 +1511,7 @@ MODEL_LISTS: Dict[str, List[str]] = {
     ],
     "cerebras": [
         "llama-3.3-70b|free",
+        "qwen-3.8-27b|free",
         "llama-4-scout-17b-16e-instruct|free",
         "llama-3.1-8b|free",
     ],
@@ -1598,12 +1633,14 @@ MODEL_LISTS: Dict[str, List[str]] = {
     ],
     # ---- 2026-11 新增: Liquid / Sakana / Thinking Machines / Aion Labs / 小米 MiMo ----
     "liquid": [
-        "lfm-2.5-2.6b|free",
+        "lfm2.5-24b-a2b|paid",
         "lfm-2.5-30b-a3b|paid",
+        "d1.2-ultra|paid",
     ],
     "sakana": [
-        "sakana-namazu|free",
-        "sakana-fugu-ultra|paid",
+        "sakana-namazu-v1.0|paid",
+        "fugu-ultra-v1.0|paid",
+        "fugu-cyber-v1.0|paid",
     ],
     "thinkingmachines": [
         "inkling-small|free",
@@ -1614,7 +1651,8 @@ MODEL_LISTS: Dict[str, List[str]] = {
         "aion-3.0|paid",
     ],
     "xiaomi-mimo": [
-        "mimo-v2.5-pro|paid",
-        "mimo-v2.5|paid",
+        "mimo-v2.6-pro|paid",
+        "mimo-v2.6-flash|paid",
+        "mimo-v2.6-pro-ultraspeed|paid",
     ],
 }

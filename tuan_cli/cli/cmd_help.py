@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 # ------------------------------------------------------------------ 分类
 # 四层边界: 对话管理 / 代码与工程 / 技能与记忆 / 系统与权限
 
-CATEGORIZED_HELP: "Dict[str, List[str]]" = {
+CATEGORIZED_HELP: dict[str, list[str]] = {
     "对话管理": [
         "/help", "/clear", "/new", "/compact", "/context", "/usage", "/cost", "/budget",
         "/resume", "/session", "/export", "/import", "/checkpoint", "/rewind", "/handoff",
@@ -45,7 +45,7 @@ CATEGORIZED_HELP: "Dict[str, List[str]]" = {
 }
 
 # 单命令详细用法 (用法 / 参数 / 示例); 未收录的回退一句话描述。
-_DETAIL: Dict[str, Dict[str, str]] = {
+_DETAIL: dict[str, dict[str, str]] = {
     "/help": {
         "usage": "/help [命令名] | /help keyboard",
         "params": "命令名: 如 /help diff; keyboard: 显示 TUI 快捷键",
@@ -94,7 +94,7 @@ _DETAIL: Dict[str, Dict[str, str]] = {
 }
 
 # TUI 快捷键 (供 /help keyboard)
-KEYBOARD_SHORTCUTS: List[List[str]] = [
+KEYBOARD_SHORTCUTS: list[list[str]] = [
     ["Enter", "发送消息"],
     ["Esc+Enter", "换行 (多行输入)"],
     ["/ 或 +/", "弹出斜杠命令补全菜单"],
@@ -104,7 +104,7 @@ KEYBOARD_SHORTCUTS: List[List[str]] = [
 ]
 
 
-def _meta() -> Dict[str, str]:
+def _meta() -> dict[str, str]:
     """取命令一句话描述表 (惰性导入, 避免循环依赖)。"""
     from .cmd_slash import slash_command_meta
     return slash_command_meta()
@@ -146,14 +146,14 @@ def help_for_command(name: str) -> str:
     return "\n".join(out)
 
 
-def all_commands_metadata() -> List[Dict[str, str]]:
+def all_commands_metadata() -> list[dict[str, str]]:
     """聚合全部斜杠命令 + 分类 + 描述, 供 tuan commands / ACP IDE 消费。"""
     meta = _meta()
-    cat_of: Dict[str, str] = {}
+    cat_of: dict[str, str] = {}
     for cat, names in CATEGORIZED_HELP.items():
         for n in names:
             cat_of[n] = cat
-    result: List[Dict[str, str]] = []
+    result: list[dict[str, str]] = []
     for name in sorted(meta.keys()):
         result.append({
             "name": name,
@@ -249,7 +249,6 @@ def _show_quickstart() -> None:
         candidates.append(Path(str(pkg)) / "docs" / "QUICKSTART.md")
     except Exception as exc:
         log.warning("_show_quickstart(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     quickstart_path = None
     for p in candidates:
@@ -258,7 +257,7 @@ def _show_quickstart() -> None:
             break
 
     if quickstart_path is None:
-        console.print(f"[red]快速上手指南未找到[/red]")
+        console.print("[red]快速上手指南未找到[/red]")
         console.print("[yellow]请确保 docs/QUICKSTART.md 文件存在于项目根目录。[/yellow]")
         return
 

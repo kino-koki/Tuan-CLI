@@ -61,14 +61,14 @@ class SourcedEvent:
     seq: int                      # 全局递增序号
     ts: float                     # 时间戳
     kind: str                     # 事件类型 (tool_call / assistant / user / ...)
-    payload: Dict[str, Any]       # 事件数据
+    payload: dict[str, Any]       # 事件数据
     session_id: str = ""          # 所属会话
     fork_id: str = ""             # 分叉 ID (空=原始会话)
     parent_seq: int = 0           # 父事件序号 (分叉点)
     semantics: str = "emit"       # 事件语义
-    tags: List[str] = field(default_factory=list)  # 标签 (用于筛选/回放)
+    tags: list[str] = field(default_factory=list)  # 标签 (用于筛选/回放)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = {
             "seq": self.seq, "ts": self.ts, "type": self.kind,
             "session_id": self.session_id, "fork_id": self.fork_id,
@@ -80,7 +80,7 @@ class SourcedEvent:
         return d
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "SourcedEvent":
+    def from_dict(cls, d: dict[str, Any]) -> SourcedEvent:
         payload = {k: v for k, v in d.items()
                    if k not in ("seq", "ts", "type", "session_id", "fork_id",
                                 "parent_seq", "semantics", "tags")}
@@ -104,7 +104,7 @@ class ForkPoint:
     reason: str = ""              # 分叉原因
     created_at: float = 0.0       # 创建时间
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "fork_id": self.fork_id, "source_session": self.source_session,
             "at_seq": self.at_seq, "reason": self.reason,
@@ -127,8 +127,8 @@ class EventSourcer:
         self._store = session_store
         self._home = home
         self._seq_counter = 0
-        self._events: List[SourcedEvent] = []
-        self._forks: Dict[str, ForkPoint] = {}
+        self._events: list[SourcedEvent] = []
+        self._forks: dict[str, ForkPoint] = {}
 
         # 如果有 store, 从现有事件流加载序号
         if session_store is not None:
@@ -162,20 +162,19 @@ class EventSourcer:
                         self._forks[fp.fork_id] = fp
         except Exception as exc:
             log.warning("EventSourcer._load_from_store(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # ---------------------------------------------------------- 写入
 
     def emit(
         self,
         kind: str,
-        payload: Dict[str, Any],
+        payload: dict[str, Any],
         *,
         session_id: str = "",
         fork_id: str = "",
         parent_seq: int = 0,
         semantics: str = "emit",
-        tags: Optional[List[str]] = None,
+        tags: Optional[list[str]] = None,
     ) -> SourcedEvent:
         """写入一个溯源事件。"""
         self._seq_counter += 1
@@ -199,7 +198,7 @@ class EventSourcer:
 
         return ev
 
-    def emit_parallel(self, events: List[Tuple[str, Dict[str, Any]]], **kwargs: Any) -> List[SourcedEvent]:
+    def emit_parallel(self, events: list[tuple[str, dict[str, Any]]], **kwargs: Any) -> list[SourcedEvent]:
         """写入并行事件组 (多个子代理同时执行)。"""
         results = []
         for kind, payload in events:
@@ -207,7 +206,7 @@ class EventSourcer:
             results.append(ev)
         return results
 
-    def emit_waterfall(self, stages: List[Tuple[str, Dict[str, Any]]], **kwargs: Any) -> List[SourcedEvent]:
+    def emit_waterfall(self, stages: list[tuple[str, dict[str, Any]]], **kwargs: Any) -> list[SourcedEvent]:
         """写入瀑布管线 (pre→exec→post, 不可重排)。"""
         results = []
         for kind, payload in stages:
@@ -215,7 +214,7 @@ class EventSourcer:
             results.append(ev)
         return results
 
-    def emit_bail(self, kind: str, payload: Dict[str, Any], **kwargs: Any) -> SourcedEvent:
+    def emit_bail(self, kind: str, payload: dict[str, Any], **kwargs: Any) -> SourcedEvent:
         """写入短路事件 (遇到则中止当前循环)。"""
         return self.emit(kind, payload, semantics="bail", **kwargs)
 
@@ -229,10 +228,10 @@ class EventSourcer:
         until: Optional[float] = None,
         since_seq: int = 0,
         until_seq: int = 0,
-        tags: Optional[List[str]] = None,
+        tags: Optional[list[str]] = None,
         fork_id: Optional[str] = None,
         limit: int = 1000,
-    ) -> List[SourcedEvent]:
+    ) -> list[SourcedEvent]:
         """查询事件流, 支持按类型/时间/序号/标签/fork 过滤。"""
         results = []
         for ev in self._events:
@@ -302,7 +301,7 @@ class EventSourcer:
         """获取分叉点信息。"""
         return self._forks.get(fork_id)
 
-    def list_forks(self) -> List[ForkPoint]:
+    def list_forks(self) -> list[ForkPoint]:
         """列出所有分叉点。"""
         return list(self._forks.values())
 
@@ -315,7 +314,7 @@ class EventSourcer:
         *,
         from_seq: Optional[int] = None,
         to_seq: Optional[int] = None,
-    ) -> List[SourcedEvent]:
+    ) -> list[SourcedEvent]:
         """从分叉点重放历史事件到新会话。
 
         从 fork_id 对应的 at_seq 开始, 把事件复制到 to_session_store。
@@ -349,7 +348,7 @@ class EventSourcer:
 
         return to_replay
 
-    def resume_from(self, fork_id: str) -> List[Dict[str, Any]]:
+    def resume_from(self, fork_id: str) -> list[dict[str, Any]]:
         """从分叉点恢复会话状态 (返回 messages 列表, 供 Agent 续聊)。"""
         fp = self._forks.get(fork_id)
         if fp is None:
@@ -396,7 +395,7 @@ class EventSourcer:
         traj = self.to_trajectory()
         return traj.to_markdown()  # type: ignore[no-any-return]  # 轨迹对象 Any 化返回
 
-    def export_dict(self) -> Dict[str, Any]:
+    def export_dict(self) -> dict[str, Any]:
         """导出为结构化字典。"""
         return {
             "session_id": self._get_session_id(),

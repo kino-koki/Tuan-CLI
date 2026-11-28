@@ -95,15 +95,15 @@ class TerminalResizeReflowConfig:
         self.limit = limit  # type: ignore[method-assign, assignment]
 
     @classmethod
-    def auto(cls) -> "TerminalResizeReflowConfig":
+    def auto(cls) -> TerminalResizeReflowConfig:
         return cls(MaxRowsMode.AUTO)
 
     @classmethod
-    def disabled(cls) -> "TerminalResizeReflowConfig":
+    def disabled(cls) -> TerminalResizeReflowConfig:
         return cls(MaxRowsMode.DISABLED)
 
     @classmethod
-    def limit(cls, n: int) -> "TerminalResizeReflowConfig":
+    def limit(cls, n: int) -> TerminalResizeReflowConfig:
         return cls(MaxRowsMode.LIMIT, n)
 
 
@@ -169,7 +169,7 @@ def resize_reflow_max_rows(
 def cap_for(config: TerminalResizeReflowConfig,
             terminal_name: TerminalName,
             running_in_vscode_terminal: bool = False
-            ) -> Tuple[Optional[int], str]:
+            ) -> tuple[Optional[int], str]:
     """本地化增强：返回 (上限, 原因)，便于审计为何截断。"""
     if config.mode is MaxRowsMode.DISABLED:
         return None, "用户显式禁用行数限制，保留全部行"
@@ -187,7 +187,7 @@ def cap_for(config: TerminalResizeReflowConfig,
     return _fallback_rows, "未知/其他终端走保守 fallback"
 
 
-def constants() -> Dict[str, int]:
+def constants() -> dict[str, int]:
     """可观测：逐值常量，供 parity 自检核销。"""
     return {
         "vscode": VSCODE_RESIZE_REFLOW_MAX_ROWS,

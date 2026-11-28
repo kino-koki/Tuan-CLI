@@ -34,7 +34,7 @@ class WebAuthStore:
     def __init__(self, auth_file: Path) -> None:
         self._auth_file = auth_file
         self._lock = threading.RLock()
-        self._sessions: Dict[str, Dict[str, Any]] = {}
+        self._sessions: dict[str, dict[str, Any]] = {}
         self._load()
 
     # ---------------- 磁盘 ----------------
@@ -66,7 +66,7 @@ class WebAuthStore:
             log.error("web_auth.json 写盘失败 (会话将在重启后丢失): %s", exc)
 
     # ---------------- 会话生命周期 ----------------
-    def create_session(self, identity: Dict[str, Any], token: str) -> str:
+    def create_session(self, identity: dict[str, Any], token: str) -> str:
         """新建会话, 返回随机 session-id。identity 至少含 login/id/avatar_url。"""
         sid = secrets.token_urlsafe(32)
         now = int(time.time())
@@ -85,7 +85,7 @@ class WebAuthStore:
         self._save()
         return sid
 
-    def verify_session(self, cookie_value: Optional[str]) -> Optional[Dict[str, Any]]:
+    def verify_session(self, cookie_value: Optional[str]) -> Optional[dict[str, Any]]:
         """校验 cookie 里的 session-id, 返回**不含 token** 的身份 dict, 无效/过期 → None。"""
         if not cookie_value:
             return None

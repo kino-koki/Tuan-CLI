@@ -1,0 +1,216 @@
+﻿bringing up nodes...
+bringing up nodes...
+
+........................................................................ [  0%]
+....s................................................................... [  1%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+......................................................................s. [  3%]
+.................................F...................................... [  4%]
+.......................................................F.FFF............ [  5%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+................................F..........F............................ [ 11%]
+....................s......................Fs........................... [ 12%]
+......F............................F.F.................................. [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 14%]
+............................................................F........... [ 15%]
+.................F...................................................... [ 16%]
+........................................................................ [ 17%]
+....F................................................................... [ 18%]
+.................F...................................................... [ 18%]
+........................................................................ [ 19%]
+....................................................F................... [ 20%]
+..............................F................s..s..................... [ 21%]
+........................................................................ [ 22%]
+.......................................F................................ [ 22%]
+.................F.................................................ss.ss [ 23%]
+s.ssssssssssssssss.ssss..........................................F...... [ 24%]
+................................................s....................... [ 25%]
+........................................................................ [ 26%]
+..............s.............F........................................... [ 26%]
+..................................................................F..... [ 27%]
+........................................................................ [ 28%]
+...................................................F...F.F..........sF.. [ 29%]
+F....................................................................... [ 29%]
+.......................................s................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+...................................F................................F... [ 33%]
+........................................................................ [ 33%]
+.....................F................F................F................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 41%]
+....................s...........F....................................... [ 42%]
+................................................F....................... [ 43%]
+..........................................................s............. [ 44%]
+........................................................................ [ 44%]
+........................F............................................... [ 45%]
+...............s........................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+................................F..................F.................... [ 51%]
+........................................................................ [ 52%]
+........................F............................................... [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+................................F....................................... [ 57%]
+.................................................................F...... [ 58%]
+...............................................F........................ [ 59%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+................F........................F............F................. [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+.............................................................s.......... [ 63%]
+..................s..................................................... [ 64%]
+.......................................................................s [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 70%]
+......................................................F................. [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+.........................s...................................s.......... [ 74%]
+..............................F......................................... [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+.....................................s.................................. [ 78%]
+..............................F......................................... [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 82%]
+....................................................................E..E [ 83%]
+.E......E....E.......E......................................F........... [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 85%]
+.........................................F.............................. [ 86%]
+........................................................................ [ 87%]
+...................................FF................................... [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 89%]
+..............................................F...F..................... [ 90%]
+........................................................................ [ 91%]
+...............s........................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 93%]
+...............................................F........................ [ 94%]
+.........................F...........ss................................. [ 95%]
+........EEEEE..EE.EEE.E..E....................E......E.................. [ 96%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+.F..F.....................................................               [100%]
+============================== warnings summary ===============================
+tests/test_bench_config_session.py::test_setup_full_writes_all_settings
+tests/test_bench_config_session.py::test_setup_full_invalid_inputs_fall_back_to_defaults
+  F:\workbuddy\resources\vendor\python\Lib\getpass.py:99: GetPassWarning: Can not control echo on the terminal.
+    return fallback_getpass(prompt, stream)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_b3viii_session_lifecycle.py::TestWiringAndMatrix::test_app_uses_activate_and_checks_active
+FAILED tests/test_cmd_config.py::TestConfigValidate::test_validate_all_ok - A...
+FAILED tests/test_cmd_config.py::TestConfigValidate::test_validate_missing_provider
+FAILED tests/test_cmd_config.py::TestConfigValidate::test_validate_no_api_key
+FAILED tests/test_cmd_config.py::TestConfigValidate::test_validate_bad_temperature
+FAILED tests/test_bench_config_session.py::test_validate_catches_bad_values
+FAILED tests/test_cmd_services.py::TestCmdPlugin::test_install_with_config_ok
+FAILED tests/test_cmd_services.py::TestPluginCmdInfoDsh::test_info_shows_persisted_config
+FAILED tests/test_bench_config_session.py::test_setup_full_writes_all_settings
+FAILED tests/test_bench_config_session.py::test_setup_full_invalid_inputs_fall_back_to_defaults
+FAILED tests/test_cmd_setup.py::TestSetupFull::test_writes_full_config - KeyE...
+FAILED tests/test_config.py::test_set_user_scalar_still_coerced - AssertionEr...
+FAILED tests/test_b2su_write_boundary.py::TestWriteBoundary::test_parent_symlink_swap_is_caught
+FAILED tests/test_context_gaps.py::test_slash_add_dir_wires - AssertionError:...
+FAILED tests/test_code_edit.py::test_load_project_rules - AssertionError: ass...
+FAILED tests/test_b3s_triggers.py::TestEndToEndTriggers::test_five_events_fire_on_real_operations
+FAILED tests/test_b3s_triggers.py::TestDecisionSemantics::test_worktree_create_deny_blocks_before_any_fs_change
+FAILED tests/test_b3s_triggers.py::TestDecisionSemantics::test_worktree_create_hook_failure_fails_closed
+FAILED tests/test_b3v_depth.py::TestWritePersistence::test_failed_write_does_not_dispatch_configchange
+FAILED tests/test_b3v_depth.py::TestProviderDiagnostics::test_app_backfills_config_hooks_and_passes_owner
+FAILED tests/test_b3vi_session_binding.py::TestWiringAndMatrix::test_app_calls_bind_after_setting_provider
+FAILED tests/test_b3xii_exit_semantics.py::TestModuleProbesAndHonestMatrix::test_gap_probes_registered_and_green
+FAILED tests/test_e4_correlation.py::TestAuditorWiring::test_record_produces_alert_and_stats_exposes_it
+FAILED tests/test_e4_correlation.py::TestAuditorWiring::test_cross_session_after_restart_with_replay
+FAILED tests/test_e4_correlation.py::TestAuditorWiring::test_audit_chain_still_intact_with_correlation
+FAILED tests/test_e4_correlation.py::TestAuditorReentrancyGuard::test_subscribed_global_bus_does_not_recursively_emit
+FAILED tests/test_e4_correlation.py::TestAuditorReentrancyGuard::test_reentrant_layer_skips_correlation
+FAILED tests/test_codexkit_depth.py::TestBLineBaseline::test_module_depth_quantifies_water
+FAILED tests/test_enhancements.py::test_cmd_diff_clean_workspace - assert False
+FAILED tests/test_cli_parity.py::test_permission_mode_plan_maps_to_plan - Ass...
+FAILED tests/test_cli_parity.py::test_permission_mode_default_maps_to_standard
+FAILED tests/test_cli_parity.py::test_explicit_mode_wins_over_permission_mode
+FAILED tests/test_mode_override.py::test_bare_tuan_uses_config_standard - Ass...
+FAILED tests/test_mode_override.py::test_bare_tuan_respects_config_yolo - Ass...
+FAILED tests/test_b3xii_exit_semantics.py::TestModuleProbesAndHonestMatrix::test_probe_failure_is_not_swallowed
+FAILED tests/test_no_silent_except_security.py::test_core_audit_chain_has_no_silent_except
+FAILED tests/test_b3xiii_lifecycle.py::TestRealLifecycleTriggers::test_worktree_remove_real_git
+FAILED tests/test_b3xiii_lifecycle.py::TestPreventableAndRetry::test_worktree_remove_block_keeps_directory
+FAILED tests/test_robustness.py::test_retry_exhausted_returns_error_via_callback
+FAILED tests/test_parser.py::TestModuleEntryDispatch::test_claude_parity_module_entry
+FAILED tests/test_b3xiii_lifecycle.py::TestHonestMatrix::test_gap_probes_still_green
+FAILED tests/test_b3xiv_lifecycle_safety.py::TestSanitization::test_f5_semantic_fields_preserved
+FAILED tests/test_b3xiv_lifecycle_safety.py::TestSanitization::test_f6_hook_reason_sanitized
+FAILED tests/test_b3xiv_lifecycle_safety.py::TestProductionTriggerFailClosed::test_f7_worktree_remove_refuses_real_git
+FAILED tests/test_b3xvi_payload_context_gate.py::TestInboundContext::test_p2_command_stdout_control_chars_stripped
+FAILED tests/test_free_tier_custom.py::test_sensenova_in_free_tier - Assertio...
+FAILED tests/test_tool_consolidation.py::test_real_kernel_visible_tool_count_reduced
+FAILED tests/test_tui_input_layer.py::TestTerminalHyperlinks::test_workspace_rejects_symlink_escape
+FAILED tests/test_graph_presets.py::test_media_download_roundtrip - urllib.er...
+FAILED tests/test_tui_parity.py::TestAttribution::test_license_and_notice_verbatim
+FAILED tests/test_tui_parity.py::TestAttribution::test_parity_doc_exists - Un...
+FAILED tests/test_tui_approval_overlay.py::TestAttribution::test_license_files_reproduced_verbatim
+FAILED tests/test_tui_approval_overlay.py::TestAttribution::test_notice_has_codex_attribution_and_disclaimer
+FAILED tests/test_web_mh_workbench.py::test_scaffold_write_read_roundtrip - u...
+FAILED tests/test_web_settings.py::test_set_enum_validated - AssertionError: ...
+FAILED tests/test_security_auditor_provider.py::test_auditor_software_provider_persist_and_reload
+FAILED tests/test_security_auditor_provider.py::test_auditor_export_markdown_contains_algorithm
+ERROR tests/test_tui_diff_panel.py::TestFetch::test_parses_real_diff - FileNo...
+ERROR tests/test_tui_diff_panel.py::TestFetch::test_counts_added_and_removed
+ERROR tests/test_tui_diff_panel.py::TestFetch::test_clean_tree - FileNotFound...
+ERROR tests/test_tui_diff_panel.py::TestFetch::test_subdir_inside_repo_does_not_leak_parent_diff
+ERROR tests/test_tui_diff_panel.py::TestRender::test_render_contains_title_and_hint
+ERROR tests/test_tui_diff_panel.py::TestThrottle::test_throttled_fetch - File...
+ERROR tests/test_worktree_layer.py::test_switch_returns_path - FileNotFoundEr...
+ERROR tests/test_worktree_layer.py::test_switch_returns_real_worktree_path - ...
+ERROR tests/test_worktree_layer.py::test_create_duplicate_fails - FileNotFoun...
+ERROR tests/test_worktree_layer.py::test_worktree_isolation_between_main_and_exp
+ERROR tests/test_worktree_layer.py::test_invalid_name_rejected - FileNotFound...
+ERROR tests/test_worktree_layer.py::test_created_worktree_has_own_branch - Fi...
+ERROR tests/test_worktree_sessions.py::test_remove_agent_worktree_refuses_user_worktree
+ERROR tests/test_worktree_sessions.py::test_cleanup_stale_agent_worktrees - F...
+ERROR tests/test_worktree_sessions.py::test_create_agent_worktree_and_reuse
+ERROR tests/test_worktree_sessions.py::test_orchestration_uses_real_worktree_in_git_repo
+ERROR tests/test_worktree_sessions.py::test_remove_agent_worktree_clean - Fil...
+ERROR tests/test_worktree_sessions.py::test_remove_agent_worktree_fail_closed_dirty
+ERROR tests/test_worktree_layer.py::test_subdirectory_of_git_repo_is_not_root
+ERROR tests/test_worktree_layer.py::test_create_list_remove - FileNotFoundErr...
+57 failed, 9006 passed, 48 skipped, 2 warnings, 20 errors in 249.57s (0:04:09)

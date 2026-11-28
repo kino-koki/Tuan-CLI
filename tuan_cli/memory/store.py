@@ -108,7 +108,7 @@ class MemoryStore:
         )
 
     def append_memory(
-        self, fact: str, section: str = "事实", tags: Optional[List[str]] = None
+        self, fact: str, section: str = "事实", tags: Optional[list[str]] = None
     ) -> str:
         """把一条事实追加进 MEMORY.md, 并同步进 FTS 索引和标签索引。
 
@@ -140,7 +140,7 @@ class MemoryStore:
     @staticmethod
     def _append_rotated(path: Path, new_line: str, max_lines: int) -> None:
         """追加一行并在超过上限时丢弃最旧的行 (保持文件为最近 max_lines 条)。"""
-        lines: List[str] = []
+        lines: list[str] = []
         if path.exists():
             try:
                 lines = path.read_text(encoding="utf-8").splitlines()
@@ -259,7 +259,7 @@ class MemoryStore:
         kind: str,
         content: str,
         source: str = "",
-        tags: Optional[List[str]] = None,
+        tags: Optional[list[str]] = None,
     ) -> None:
         """索引一条记忆到 FTS 和标签数据库。"""
         now = str(int(time.time()))
@@ -288,7 +288,7 @@ class MemoryStore:
                 except sqlite3.Error as exc:
                     log.warning("标签索引写入失败 (已忽略): %s", exc)
 
-    def search(self, query: str, limit: int = 5) -> List[Dict[str, str]]:
+    def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
         """全文检索记忆。"""
         if not self._db:
             return []
@@ -297,7 +297,7 @@ class MemoryStore:
             if not terms:
                 return []
             # trigram 要求查询词 >= 3 字符, 短词走 LIKE; 先 FTS 后 LIKE 兜底
-            hits: List[Dict[str, str]] = []
+            hits: list[dict[str, str]] = []
             fts_terms = [t for t in terms[:6] if len(t) >= 3]
             if fts_terms:
                 fts_query = " OR ".join(f'"{t}"' for t in fts_terms)
@@ -324,13 +324,13 @@ class MemoryStore:
 
     # ------------------------------------------------------------- 增强检索
 
-    def search_by_tags(self, tags: List[str], limit: int = 10) -> List[Dict[str, str]]:
+    def search_by_tags(self, tags: list[str], limit: int = 10) -> list[dict[str, str]]:
         """按标签检索记忆。"""
         if not self._tags_db or not tags:
             return []
 
         with self._lock:
-            results: List[Dict[str, str]] = []
+            results: list[dict[str, str]] = []
             for tag in tags:
                 try:
                     rows = self._tags_db.execute(
@@ -353,7 +353,7 @@ class MemoryStore:
 
             # 去重
             seen = set()
-            unique: List[Dict[str, str]] = []
+            unique: list[dict[str, str]] = []
             for r in results:
                 key = r["content"][:100]
                 if key not in seen:
@@ -366,7 +366,7 @@ class MemoryStore:
         hours: int = 24,
         kind: Optional[str] = None,
         limit: int = 20,
-    ) -> List[Dict[str, str]]:
+    ) -> list[dict[str, str]]:
         """按时间范围检索记忆。"""
         if not self._tags_db:
             return []
@@ -416,7 +416,7 @@ class MemoryStore:
         self,
         text: str,
         kind: str = DEFAULT_MEMORY_KIND,
-        tags: Optional[List[str]] = None,
+        tags: Optional[list[str]] = None,
         source: str = "auto",
     ) -> Optional[int]:
         """写入一条 Auto Memory (带四类分类)。
@@ -460,7 +460,7 @@ class MemoryStore:
 
     def find_similar(
         self, text: str, kind: Optional[str] = None, threshold: float = 0.8
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Optional[dict[str, Any]]:
         """在同类记忆中查找相似条目 (用于去重)。
 
         策略: 归一化后子串包含 + Jaccard 字符 n-gram 相似度, 命中阈值即视为重复。
@@ -509,7 +509,7 @@ class MemoryStore:
 
     def search_by_kind(
         self, kind: str, query: str = "", limit: int = 10
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """按 Auto Memory 分类检索记忆; query 非空时叠加内容 LIKE 过滤。"""
         if not self._tags_db or kind not in MEMORY_KINDS:
             return []
@@ -545,7 +545,7 @@ class MemoryStore:
 
     def list_by_kind(
         self, kind: Optional[str] = None, limit: int = 50
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """列出记忆条目 (可按 kind 过滤), 供 /memory list 使用。"""
         if not self._tags_db:
             return []
@@ -617,7 +617,7 @@ class MemoryStore:
         2. 检索最近 24h 的记忆
         3. 合并去重, 按 kind 优先级 (user > feedback > project > reference) 排序
         """
-        recalled: List[Dict[str, Any]] = []
+        recalled: list[dict[str, Any]] = []
         seen_contents: set[str] = set()
 
         def _push(content: str, kind: str, label: str) -> None:
@@ -677,10 +677,10 @@ class MemoryStore:
             )
         )
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """获取记忆统计信息。"""
         with self._lock:
-            stats: Dict[str, Any] = {
+            stats: dict[str, Any] = {
                 "memory_lines": 0,
                 "user_lines": 0,
                 "fts_entries": 0,

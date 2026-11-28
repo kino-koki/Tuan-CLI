@@ -29,7 +29,7 @@ from typing import List, Optional, Tuple
 # ================================================================ 危险调用表
 # (模块限定名, 函数名, severity, label)
 # 限定名为 None 表示全局函数 (如 eval/exec/compile)
-_DANGEROUS_CALLS: List[Tuple[Optional[str], str, str, str]] = [
+_DANGEROUS_CALLS: list[tuple[Optional[str], str, str, str]] = [
     # ---- critical: 命令执行 / 代码注入 (硬拦截) ----
     (None, "eval", "critical", "eval (任意代码执行)"),
     (None, "exec", "critical", "exec (任意代码执行)"),
@@ -100,7 +100,7 @@ class ScanFinding:
 @dataclass
 class ScanResult:
     """AST 扫描结果。"""
-    findings: List[ScanFinding] = field(default_factory=list)
+    findings: list[ScanFinding] = field(default_factory=list)
     parse_error: Optional[str] = None
 
     @property
@@ -125,7 +125,7 @@ class ScanResult:
         """生成用户可读的摘要。"""
         if not self.findings:
             return ""
-        lines: List[str] = []
+        lines: list[str] = []
         lines.append(f"AST 扫描发现 {len(self.findings)} 处问题:")
         for f in self.findings:
             icon = {"critical": "🔴", "high": "🟠", "medium": "🟡"}.get(f.severity, "⚪")
@@ -140,9 +140,9 @@ class ScanResult:
 class _DangerousCallVisitor(ast.NodeVisitor):
     """遍历 AST, 收集危险函数调用。"""
 
-    def __init__(self, source_lines: List[str]) -> None:
+    def __init__(self, source_lines: list[str]) -> None:
         self.source_lines = source_lines
-        self.findings: List[ScanFinding] = []
+        self.findings: list[ScanFinding] = []
         # 追踪 import: "import os" → {"os"}, "from os import system" → {("os", "system")}
         self._imported_modules: set = set()  # {"os", "subprocess", ...}
         self._imported_attrs: set = set()    # {("os", "system"), ("subprocess", "run"), ...}
@@ -265,7 +265,7 @@ class _DangerousCallVisitor(ast.NodeVisitor):
 
     def _get_arg_snippet(self, node: ast.Call) -> str:
         """生成调用片段 (参数部分), 用于展示。"""
-        args: List[str] = []
+        args: list[str] = []
         for arg in node.args:
             if isinstance(arg, ast.Constant):
                 args.append(repr(arg.value))
@@ -364,8 +364,8 @@ def scan_python_source(source: str, filename: str = "<string>") -> ScanResult:
     return ScanResult(findings=visitor.findings)
 
 
-def _scan_string_literals(tree: ast.AST, source_lines: List[str],
-                          findings: List[ScanFinding]) -> None:
+def _scan_string_literals(tree: ast.AST, source_lines: list[str],
+                          findings: list[ScanFinding]) -> None:
     """正则兜底: 扫描字符串常量中可能包含的命令执行模式。
 
     例如: os.system("rm -rf /") 已被 AST 捕获, 但 eval("os.system(...)")
@@ -398,8 +398,8 @@ def _scan_string_literals(tree: ast.AST, source_lines: List[str],
                 break  # 每个字符串只报一次
 
 
-def _scan_indirect_calls(tree: ast.AST, source_lines: List[str],
-                         findings: List[ScanFinding]) -> None:
+def _scan_indirect_calls(tree: ast.AST, source_lines: list[str],
+                         findings: list[ScanFinding]) -> None:
     """扫描间接调用模式: 赋值后调用 (如 cmd = os.system; cmd("...")）。
 
     捕获: x = os.system → x("...") 或 import os as o; o.system("...")
@@ -471,7 +471,7 @@ _PYTHON_FILE_FLAGS_RE = re.compile(
 )
 
 
-def extract_python_sources(command: str, workspace: str = "") -> List[Tuple[str, str]]:
+def extract_python_sources(command: str, workspace: str = "") -> list[tuple[str, str]]:
     """从 shell 命令中提取 Python 源码。
 
     支持:
@@ -486,7 +486,7 @@ def extract_python_sources(command: str, workspace: str = "") -> List[Tuple[str,
     Returns:
         [(filename, source), ...] 列表; 无法提取时返回空列表
     """
-    results: List[Tuple[str, Optional[str]]] = []
+    results: list[tuple[str, Optional[str]]] = []
 
     # 先尝试匹配 -c 内联代码
     for m in _PYTHON_EXE_RE.finditer(command):
@@ -520,7 +520,7 @@ def extract_python_sources(command: str, workspace: str = "") -> List[Tuple[str,
     return [(f, s) for f, s in results if s is not None]
 
 
-def _try_read_python_file(script_path: str, workspace: str = "") -> Tuple[str, Optional[str]]:
+def _try_read_python_file(script_path: str, workspace: str = "") -> tuple[str, Optional[str]]:
     """尝试读取 Python 脚本文件, 返回 (filename, source)。
 
     读取失败时返回 (filename, None), 调用方应跳过。
@@ -558,8 +558,8 @@ def scan_shell_command(command: str, workspace: str = "") -> Optional[ScanResult
     if not sources:
         return None
 
-    all_findings: List[ScanFinding] = []
-    parse_errors: List[str] = []
+    all_findings: list[ScanFinding] = []
+    parse_errors: list[str] = []
     for filename, source in sources:
         result = scan_python_source(source, filename=filename)
         all_findings.extend(result.findings)

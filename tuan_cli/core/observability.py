@@ -37,7 +37,7 @@ class AgentObservability:
         self.config = config
         self._telemetry = None
         self._trace_id = ""
-        self.total_usage: Dict[str, int] = {}
+        self.total_usage: dict[str, int] = {}
 
         if config.get("observability.telemetry.enabled", False):
             try:
@@ -69,7 +69,7 @@ class AgentObservability:
         if not usage:
             return
         cfg = config or self.config
-        delta: Dict[str, int] = {}
+        delta: dict[str, int] = {}
         for key in ("prompt_tokens", "completion_tokens",
                      "prompt_cache_hit_tokens", "prompt_cache_miss_tokens"):
             val = usage.get(key) if isinstance(usage, dict) else getattr(usage, key, None)
@@ -114,7 +114,7 @@ class AgentObservability:
 
     # ---- Span 管理 ----
 
-    def start_span(self, name: str, trace_id: str = "", attributes: Optional[Dict] = None) -> Any:
+    def start_span(self, name: str, trace_id: str = "", attributes: Optional[dict] = None) -> Any:
         """创建可观测性 span。默认关闭 → 返回 None。"""
         if self._telemetry is not None:
             return self._telemetry.start_span(name, trace_id=trace_id or self._trace_id, attributes=attributes)
@@ -125,7 +125,7 @@ class AgentObservability:
         if self._telemetry is not None:
             self._telemetry.finish_span(span_id, status=status)
 
-    def add_span_event(self, span: Any, event_name: str, attributes: Optional[Dict] = None) -> None:
+    def add_span_event(self, span: Any, event_name: str, attributes: Optional[dict] = None) -> None:
         """给 span 添加事件。"""
         if span is not None and self._telemetry is not None:
             span.add_event(event_name, attributes or {})
@@ -157,7 +157,7 @@ class AgentObservability:
 
     # ---- 状态查询 ----
 
-    def status(self) -> Dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         """返回可观测性状态, 供 /stats 展示。"""
         enabled = self._telemetry is not None
         return {

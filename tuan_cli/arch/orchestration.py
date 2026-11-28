@@ -41,8 +41,8 @@ class AgentContext:
     agent_id: str
     parent_id: Optional[str] = None
     depth: int = 0
-    data: Dict[str, Any] = field(default_factory=dict)
-    notes: List[str] = field(default_factory=list)
+    data: dict[str, Any] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
 
     def set(self, k: str, v: Any) -> None:
         self.data[k] = v
@@ -59,8 +59,8 @@ class SubAgentResult:
     answer: str = ""
     worktree: Optional[str] = None
     # 该代理产出的"制品": 相对路径 -> 内容, 用于冲突检测
-    artifacts: Dict[str, str] = field(default_factory=dict)
-    children: List["SubAgentResult"] = field(default_factory=list)
+    artifacts: dict[str, str] = field(default_factory=dict)
+    children: list[SubAgentResult] = field(default_factory=list)
     error: Optional[str] = None
 
 
@@ -74,13 +74,13 @@ class HumanApprovalGate:
       callback  —— 用自定义函数询问人类 (交互环境)
     """
 
-    def __init__(self, mode: str = "auto", callback: Optional[Callable[[Dict[str, Any]], bool]] = None) -> None:
+    def __init__(self, mode: str = "auto", callback: Optional[Callable[[dict[str, Any]], bool]] = None) -> None:
         if mode not in ("auto", "deny", "callback"):
             raise ValueError("mode 必须是 auto/deny/callback")
         self.mode = mode
         self.callback = callback
 
-    def request(self, proposal: Dict[str, Any]) -> bool:
+    def request(self, proposal: dict[str, Any]) -> bool:
         if self.mode == "auto":
             return True
         if self.mode == "deny":
@@ -94,7 +94,7 @@ class HumanApprovalGate:
 @dataclass
 class Conflict:
     resource: str  # 资源标识 (文件路径)
-    candidates: List[Tuple[str, str]]  # [(agent_id, content), ...]
+    candidates: list[tuple[str, str]]  # [(agent_id, content), ...]
     kind: str = "content-divergence"
 
 
@@ -102,14 +102,14 @@ class ConflictDetector:
     """跨代理检测对同一资源的竞争性改写。"""
 
     @staticmethod
-    def detect(results: List[SubAgentResult]) -> List[Conflict]:
+    def detect(results: list[SubAgentResult]) -> list[Conflict]:
         # 汇总所有代理 (含嵌套) 的 artifacts
-        by_resource: Dict[str, List[Tuple[str, str]]] = {}
+        by_resource: dict[str, list[tuple[str, str]]] = {}
         for r in results:
             for res in _iter_results(r):
                 for path, content in res.artifacts.items():
                     by_resource.setdefault(path, []).append((res.agent_id, content))
-        conflicts: List[Conflict] = []
+        conflicts: list[Conflict] = []
         for resource, cands in by_resource.items():
             if len(cands) > 1 and len({c for _, c in cands}) > 1:
                 conflicts.append(Conflict(resource=resource, candidates=cands))
@@ -137,16 +137,16 @@ class ConflictResolver:
         self,
         strategy: str = "last-writer-wins",
         gate: Optional[HumanApprovalGate] = None,
-        priority: Optional[Dict[str, int]] = None,
+        priority: Optional[dict[str, int]] = None,
     ) -> None:
         self.strategy = strategy
         self.gate = gate or HumanApprovalGate("auto")
         self.priority = priority or {}
 
-    def _winner(self, candidates: List[Tuple[str, str]]) -> Tuple[str, str]:
+    def _winner(self, candidates: list[tuple[str, str]]) -> tuple[str, str]:
         return max(candidates, key=lambda ac: self.priority.get(ac[0], 0))
 
-    def resolve(self, conflict: Conflict) -> Tuple[Resolution, Optional[str]]:
+    def resolve(self, conflict: Conflict) -> tuple[Resolution, Optional[str]]:
         if self.strategy == "auto-merge":
             merged = "\n\n".join(f"# from {aid}\n{content}" for aid, content in conflict.candidates)
             return Resolution.AUTO_MERGED, merged
@@ -173,12 +173,12 @@ class AgentSpec:
     depth: int = 0
     parent_id: Optional[str] = None
     loop_name: str = "react"
-    tools: List[str] = field(default_factory=list)
+    tools: list[str] = field(default_factory=list)
     # 嵌套子规格 (编排器会替你套 3 层)
-    children: List["AgentSpec"] = field(default_factory=list)
+    children: list[AgentSpec] = field(default_factory=list)
 
 
-def default_executor(goal: str, ctx: AgentContext, worktree: Path) -> Tuple[str, Dict[str, str]]:
+def default_executor(goal: str, ctx: AgentContext, worktree: Path) -> tuple[str, dict[str, str]]:
     """默认执行器: 把一个标记文件写到独立工作树, 返回 (answer, artifacts)。
 
     真实环境里这里会跑 Agent Loop + 工具; 这里用确定性实现便于测试与演示架构。
@@ -195,7 +195,7 @@ class SubAgent:
     def __init__(
         self,
         spec: AgentSpec,
-        executor: Callable[[str, AgentContext, Path], Tuple[str, Dict[str, str]]] = default_executor,
+        executor: Callable[[str, AgentContext, Path], tuple[str, dict[str, str]]] = default_executor,
         base_workspace: Optional[str] = None,
     ) -> None:
         self.spec = spec
@@ -236,13 +236,11 @@ class SubAgent:
                     layer.remove_agent_worktree(wt_name)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("SubAgent.run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             else:
                 try:
                     shutil.rmtree(wt, ignore_errors=True)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("SubAgent.run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         return result
 
     def _make_worktree(self) -> Any:
@@ -256,16 +254,15 @@ class SubAgent:
                     return Path(info.path), layer, info.name
             except Exception as exc:  # noqa: BLE001  (非仓库/权限/命令失败 -> 降级)
                 log.warning("SubAgent._make_worktree(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return Path(tempfile.mkdtemp(prefix=f"tuan-wt-{self.spec.id}-")), None, None
 
 
 @dataclass
 class OrchestrationResult:
-    results: List[SubAgentResult] = field(default_factory=list)
-    conflicts: List[Conflict] = field(default_factory=list)
-    resolutions: List[Tuple[str, Resolution, Optional[str]]] = field(default_factory=list)
-    merged_artifacts: Dict[str, str] = field(default_factory=dict)
+    results: list[SubAgentResult] = field(default_factory=list)
+    conflicts: list[Conflict] = field(default_factory=list)
+    resolutions: list[tuple[str, Resolution, Optional[str]]] = field(default_factory=list)
+    merged_artifacts: dict[str, str] = field(default_factory=dict)
 
 
 class Orchestrator:
@@ -273,7 +270,7 @@ class Orchestrator:
 
     def __init__(
         self,
-        executor: Callable[[str, AgentContext, Path], Tuple[str, Dict[str, str]]] = default_executor,
+        executor: Callable[[str, AgentContext, Path], tuple[str, dict[str, str]]] = default_executor,
         resolver: Optional[ConflictResolver] = None,
         max_concurrency: int = 5,
         base_workspace: Optional[str] = None,
@@ -286,15 +283,15 @@ class Orchestrator:
         self.per_agent_timeout = per_agent_timeout
         self._lock = threading.Lock()
 
-    def spawn(self, specs: List[AgentSpec]) -> OrchestrationResult:
+    def spawn(self, specs: list[AgentSpec]) -> OrchestrationResult:
         specs = specs[: self.max_concurrency] if len(specs) > self.max_concurrency else specs
-        results: List[SubAgentResult] = []
+        results: list[SubAgentResult] = []
 
         def _run(spec: AgentSpec) -> SubAgentResult:
             return SubAgent(spec, executor=self.executor, base_workspace=self.base_workspace).run()
 
         from concurrent.futures import wait as _futures_wait, FIRST_EXCEPTION
-        futures_map: Dict = {}
+        futures_map: dict = {}
         with ThreadPoolExecutor(max_workers=self.max_concurrency) as pool:
             for spec in specs:
                 fut = pool.submit(_run, spec)
@@ -324,8 +321,8 @@ class Orchestrator:
                 ))
 
         conflicts = ConflictDetector.detect(results)
-        resolutions: List[Tuple[str, Resolution, Optional[str]]] = []
-        merged: Dict[str, str] = {}
+        resolutions: list[tuple[str, Resolution, Optional[str]]] = []
+        merged: dict[str, str] = {}
         for c in conflicts:
             r, content = self.resolver.resolve(c)
             resolutions.append((c.resource, r, content))
@@ -387,7 +384,7 @@ def kernel_executor(
         ".zip", ".tar", ".gz", ".rar", ".7z",
     })
 
-    def _exec(goal: str, ctx: AgentContext, worktree: Path) -> Tuple[str, Dict[str, str]]:
+    def _exec(goal: str, ctx: AgentContext, worktree: Path) -> tuple[str, dict[str, str]]:
         import logging as _log
         import time as _time
 
@@ -453,7 +450,7 @@ def kernel_executor(
             )
 
         # ---- Phase 3: 收集制品 (有大小/数量限制) ----
-        artifacts: Dict[str, str] = {}
+        artifacts: dict[str, str] = {}
         try:
             file_count = 0
             for p in sorted(worktree.rglob("*")):
@@ -473,10 +470,8 @@ def kernel_executor(
                     file_count += 1
                 except Exception as exc:  # noqa: BLE001
                     log.warning("_exec(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         except Exception as exc:  # noqa: BLE001
             log.warning("_exec(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         _log_exec.debug(
             "kernel_executor: %s 完成 in %.1fs, answer=%d chars, artifacts=%d files",

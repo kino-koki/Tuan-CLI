@@ -67,7 +67,7 @@ class KeyBinding:
     def __init__(self, spec: str):
         self.spec = spec
 
-    def is_same_physical_key(self, other: "KeyBinding") -> bool:
+    def is_same_physical_key(self, other: KeyBinding) -> bool:
         return normalize_physical_key(self.spec) == \
                normalize_physical_key(other.spec)
 
@@ -119,7 +119,7 @@ class ActivationKeyGuard:
     @classmethod
     def new_at(cls, key: KeyBinding, now: float,
                reported_repeats_only: bool,
-               clock: Optional[Callable[[], float]] = None) -> "ActivationKeyGuard":
+               clock: Optional[Callable[[], float]] = None) -> ActivationKeyGuard:
         """对齐上游构造器签名（确定性时间入口）。"""
         return cls(key, now=now, reported_repeats_only=reported_repeats_only,
                    clock=clock)

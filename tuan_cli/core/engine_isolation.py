@@ -59,21 +59,21 @@ class EngineIsolation:
         self.isolation_enabled = bool(isolation_enabled)
         self.timeout = float(timeout)
         # 路由统计: 用于证明"隔离真的生效了", 而不是嘴上说说
-        self.stats: Dict[str, int] = {
+        self.stats: dict[str, int] = {
             "inprocess_safety": 0,   # 判定类(强制进程内)
             "inprocess_default": 0,  # 未开启隔离
             "subprocess": 0,         # 真正走了子进程
             "fallback_inprocess": 0, # 子进程失败后回落
         }
         self.errors: list[str] = []
-        self._clients: Dict[str, Any] = {}
+        self._clients: dict[str, Any] = {}
         # 进程内引擎实例缓存: 与原 tools/external.py 的 _ENGINE_INSTANCES 行为一致,
         # 避免每次调用重新实例化(某些引擎初始化较重)。
-        self._instances: Dict[str, Any] = {}
+        self._instances: dict[str, Any] = {}
 
     # ------------------------------------------------------------------ 配置
     @classmethod
-    def from_config(cls, config: Optional[dict] = None) -> "EngineIsolation":
+    def from_config(cls, config: Optional[dict] = None) -> EngineIsolation:
         """从配置读取 engine.isolation 开关(默认关闭, 保持既有行为)。"""
         cfg = config or {}
         enabled = cfg.get("engine", {}).get("isolation", False)
@@ -85,7 +85,7 @@ class EngineIsolation:
         self,
         engine: str,
         method: str,
-        params: Optional[Dict[str, Any]] = None,
+        params: Optional[dict[str, Any]] = None,
         timeout: Optional[float] = None,
     ) -> Any:
         """调用引擎方法, 自动选择执行位置。"""
@@ -117,7 +117,7 @@ class EngineIsolation:
             return self._call_inprocess(engine, method, params)
 
     # ---------------------------------------------------------------- 执行体
-    def _call_inprocess(self, engine: str, method: str, params: Dict[str, Any]) -> Any:
+    def _call_inprocess(self, engine: str, method: str, params: dict[str, Any]) -> Any:
         """进程内直调 —— 与 tools/external.py 的历史路径逐字节等价。
 
         同时兼容两种引擎接口:
@@ -163,7 +163,7 @@ class EngineIsolation:
         self,
         engine: str,
         method: str,
-        params: Dict[str, Any],
+        params: dict[str, Any],
         timeout: float,
     ) -> Any:
         """真正的子进程隔离: 复用 IpcClient 的 JSONL stdio 协议。"""
@@ -182,7 +182,6 @@ class EngineIsolation:
                 client.close()
             except Exception as exc:
                 log.warning("EngineIsolation.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             self._clients.pop(name, None)
 
     def report(self) -> str:
@@ -226,7 +225,6 @@ def _load_config() -> dict:
             return cfg.data
     except Exception as exc:
         log.warning("_load_config(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     try:
         from tuan_cli.config.defaults import DEFAULT_CONFIG
 

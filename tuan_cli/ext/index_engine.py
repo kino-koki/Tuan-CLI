@@ -44,9 +44,9 @@ _SYMBOL_PATTERNS["typescript"] = _SYMBOL_PATTERNS["javascript"]
 _SYMBOL_PATTERNS["c"] = [(re.compile(r"^\w[\w\s\*]*\s+\**(\w+)\s*\("), "func")]
 
 
-def _extract_symbols(content: str, lang: str) -> Tuple[List[str], List[dict]]:
+def _extract_symbols(content: str, lang: str) -> tuple[list[str], list[dict]]:
     """按语言提取符号; 返回 (名字列表, [{name,kind,line} 列表])。"""
-    details: List[dict] = []
+    details: list[dict] = []
     seen = set()
     for pattern_def in _SYMBOL_PATTERNS.get(lang, []):
         regex, kind = pattern_def
@@ -58,7 +58,7 @@ def _extract_symbols(content: str, lang: str) -> Tuple[List[str], List[dict]]:
                 if key not in seen:
                     seen.add(key)
                     details.append({"name": name, "kind": kind, "line": i})
-    names: List[str] = list(dict.fromkeys(d["name"] for d in details))
+    names: list[str] = list(dict.fromkeys(d["name"] for d in details))
     return names, details
 
 
@@ -106,15 +106,14 @@ class IndexEngine:
             ext = os.path.splitext(path)[1].lower()
             lang = _LANG_MAP.get(ext, "unknown")
 
-            names: List[str] = []
-            details: List[dict] = []
+            names: list[str] = []
+            details: list[dict] = []
             try:
                 with open(path, "r", encoding="utf-8") as f:
                     content = f.read()
                 names, details = _extract_symbols(content, lang)
             except Exception as exc:
                 log.warning("IndexEngine.index(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
             fp = self._fnv1a(path)
             indexed.append({

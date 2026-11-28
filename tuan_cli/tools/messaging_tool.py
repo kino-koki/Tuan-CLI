@@ -46,7 +46,7 @@ def _send_message(ctx: ToolContext, to: str, message: str) -> str:
     msg_id = bus.send(session_id, to, message)
     if msg_id:
         return f"消息已发送至会话 {to} (id={msg_id})"
-    return f"[错误] 发送失败"
+    return "[错误] 发送失败"
 
 
 def _receive_messages(ctx: ToolContext) -> str:

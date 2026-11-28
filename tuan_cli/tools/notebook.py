@@ -41,7 +41,7 @@ EDIT_MODES = ("replace", "insert", "delete")
 
 
 # ------------------------------------------------------------------ notebook IO
-def _load_notebook(path: Path) -> Dict[str, Any]:
+def _load_notebook(path: Path) -> dict[str, Any]:
     """读取并校验 nbformat 4 notebook（失败抛 ValueError，错误信息可直接给模型）。"""
     try:
         raw = path.read_text(encoding="utf-8")
@@ -65,17 +65,17 @@ def _load_notebook(path: Path) -> Dict[str, Any]:
     return nb
 
 
-def _save_notebook(path: Path, nb: Dict[str, Any]) -> None:
+def _save_notebook(path: Path, nb: dict[str, Any]) -> None:
     text = json.dumps(nb, ensure_ascii=False, indent=1) + "\n"
     _atomic_write_text(path, text)
 
 
-def _cell_id(cell: Dict[str, Any], index: int) -> str:
+def _cell_id(cell: dict[str, Any], index: int) -> str:
     raw = cell.get("id")
     return str(raw) if raw else f"cell-{index}"
 
 
-def _find_cell_index(cells: List[Dict[str, Any]], cell_id: str) -> int:
+def _find_cell_index(cells: list[dict[str, Any]], cell_id: str) -> int:
     for i, cell in enumerate(cells):
         if str(cell.get("id", "")) == cell_id:
             return i
@@ -89,7 +89,7 @@ def _find_cell_index(cells: List[Dict[str, Any]], cell_id: str) -> int:
     raise ValueError(f"未找到单元格 cell_id={cell_id!r}")
 
 
-def _source_to_list(source: str) -> List[str]:
+def _source_to_list(source: str) -> list[str]:
     """把整体字符串转成 nbformat 的 source 行列表（保留行尾换行语义）。"""
     if not source:
         return []
@@ -97,8 +97,8 @@ def _source_to_list(source: str) -> List[str]:
     return lines
 
 
-def _new_cell(cell_type: str, source: str, nbformat_minor: int) -> Dict[str, Any]:
-    cell: Dict[str, Any] = {
+def _new_cell(cell_type: str, source: str, nbformat_minor: int) -> dict[str, Any]:
+    cell: dict[str, Any] = {
         "cell_type": cell_type,
         "metadata": {},
         "source": _source_to_list(source),
@@ -133,7 +133,7 @@ def notebook_read(ctx: ToolContext, notebook_path: str, cell_id: str = "") -> st
     cells = nb["cells"]
     minor = int(nb.get("nbformat_minor", 0) or 0)
     ctx.mark_read(str(p))
-    out: List[str] = [
+    out: list[str] = [
         f"# {_rel(ctx, p)} (nbformat 4.{minor}, {len(cells)} 个单元格)"]
     for i, cell in enumerate(cells):
         ctype = str(cell.get("cell_type", "?"))
@@ -180,7 +180,7 @@ def notebook_edit(
             return "[错误] notebook 不存在; 新建请使用 edit_mode=insert"
         nb = {"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}
 
-    cells: List[Dict[str, Any]] = nb["cells"]
+    cells: list[dict[str, Any]] = nb["cells"]
     minor = int(nb.get("nbformat_minor", 0) or 0)
 
     if mode == "insert":

@@ -27,9 +27,9 @@ class ToolCall:
 @dataclass
 class ModelResponse:
     content: str = ""
-    tool_calls: List[ToolCall] = field(default_factory=list)
+    tool_calls: list[ToolCall] = field(default_factory=list)
     finish_reason: str = "stop"
-    usage: Dict[str, int] = field(default_factory=dict)
+    usage: dict[str, int] = field(default_factory=dict)
     reasoning: str = ""  # deepseek-reasoner 等模型的思维链
 
 
@@ -41,11 +41,11 @@ class ModelAdapter:
 
     def chat(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
+        messages: list[dict[str, Any]],
+        tools: Optional[list[dict[str, Any]]] = None,
         stream: bool = False,
         on_token: Optional[Callable[[str], None]] = None,
         on_reason: Optional[Callable[[str], None]] = None,
-        response_format: Optional[Dict[str, Any]] = None,
+        response_format: Optional[dict[str, Any]] = None,
     ) -> ModelResponse:
         raise NotImplementedError

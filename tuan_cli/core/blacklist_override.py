@@ -41,7 +41,7 @@ except Exception as exc:  # noqa: BLE001
     home_dir = None  # type: ignore
 
 _OVERRIDE_FILE = "blacklist-override.json"
-_suppressed_cache: Set[str] = set()
+_suppressed_cache: set[str] = set()
 _cache_loaded = False
 
 
@@ -64,7 +64,7 @@ def _load_raw() -> dict:
     return {}
 
 
-def _load_suppressed() -> Set[str]:
+def _load_suppressed() -> set[str]:
     global _suppressed_cache, _cache_loaded
     if _cache_loaded:
         return _suppressed_cache
@@ -82,7 +82,7 @@ def reset_cache() -> None:
     _cache_loaded = False
 
 
-def suppressed_labels() -> Set[str]:
+def suppressed_labels() -> set[str]:
     """返回当前被抑制的 label 关键字集合 (内存缓存)。"""
     return set(_load_suppressed())
 
@@ -141,6 +141,6 @@ def release(keyword: str) -> bool:
     return True
 
 
-def list_suppressed() -> List[str]:
+def list_suppressed() -> list[str]:
     """已抑制关键字列表 (排序后)。"""
     return sorted(suppressed_labels())

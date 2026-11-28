@@ -141,7 +141,7 @@ def cmd_handoff(args: Any) -> int:
         console.print(f"  归档:   {rec.get('archived', True)}")
         if rec.get("project_id"):
             console.print(f"  项目:   {rec['project_id']}")
-        console.print(f"\n[dim]交接摘要:[/dim]")
+        console.print("\n[dim]交接摘要:[/dim]")
         for line in str(rec.get("summary", "")).splitlines():
             console.print(f"    {line}")
         return 0

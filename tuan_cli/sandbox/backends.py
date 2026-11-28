@@ -17,7 +17,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 log = logging.getLogger(__name__)
 
 
-def _sh_ok(args: List[str], timeout: float = 5.0) -> bool:
+def _sh_ok(args: list[str], timeout: float = 5.0) -> bool:
     try:
         proc = subprocess.run(args, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, timeout=timeout)
@@ -97,7 +97,7 @@ def _token_acl_available() -> bool:
 
 
 # 强度降序: landlock(linux bwrap) → docker → seatbelt(mac) → token-acl/win → jobobject
-_BACKENDS: List[Tuple[str, Callable[[], bool]]] = [
+_BACKENDS: list[tuple[str, Callable[[], bool]]] = [
     ("landlock", _bwrap_available),
     ("docker", _docker_available),
     ("seatbelt", _seatbelt_available),
@@ -109,11 +109,11 @@ _BACKENDS: List[Tuple[str, Callable[[], bool]]] = [
 # 探测结果缓存 (进程级): 后端可用性是 OS 属性, 进程内不变。探测会起
 # 子进程, 安全护栏逐命令重复探测会拖慢整条链 (实测把审计密集测试拖过
 # 超时线) —— 首次探测后缓存, 测试用 monkeypatch 替换 pick_backend 时不受影响。
-_PROBE_CACHE: Dict[str, bool] = {}
-_DETECTED: Optional[List[Dict[str, object]]] = None
+_PROBE_CACHE: dict[str, bool] = {}
+_DETECTED: Optional[list[dict[str, object]]] = None
 
 
-def detect_backends() -> List[Dict[str, object]]:
+def detect_backends() -> list[dict[str, object]]:
     """探测所有后端的可用性, 返回降序列表 (可靠, 不抛异常)。
 
     结果按进程缓存 (后端可用性是 OS 属性, 进程内不变) —— 探测会起子进程,
@@ -122,7 +122,7 @@ def detect_backends() -> List[Dict[str, object]]:
     global _DETECTED
     if _DETECTED is not None:
         return list(_DETECTED)
-    out: List[Dict[str, object]] = []
+    out: list[dict[str, object]] = []
     for name, probe in _BACKENDS:
         ok = _probe_cached(name, probe)
         out.append({"name": name, "available": ok,
@@ -157,7 +157,7 @@ def _probe_detail(name: str, ok: bool) -> str:
     return f"{hint} {'可用' if ok else '不可用'}"
 
 
-def pick_backend(prefer: str = "auto") -> Tuple[str, bool]:
+def pick_backend(prefer: str = "auto") -> tuple[str, bool]:
     """选择要用的后端, 返回 (name, available)。
 
     - prefer == 'local' → 强制 local (总有兜底).

@@ -61,20 +61,20 @@ class SafetyPolicy:
     """可配置但不可放宽破坏性阈值的安全策略。"""
 
     # 用户自定义 (仅能在 SAFE 内加白, 不能把 GUARDED/FORBIDDEN 降级为 SAFE)。
-    allow_extra: List[str] = field(default_factory=list)   # 额外放行的"主词"
-    guard_extra: List[str] = field(default_factory=list)   # 额外加为受保护
+    allow_extra: list[str] = field(default_factory=list)   # 额外放行的"主词"
+    guard_extra: list[str] = field(default_factory=list)   # 额外加为受保护
     # 是否在受保护命令前打印影响提示 (默认开)。
     verbose_guarded: bool = True
 
 
-def _command_words(argv: List[str]) -> List[str]:
+def _command_words(argv: list[str]) -> list[str]:
     """提取命令的"位置词"序列, 排除一切 flag 及其取值。
 
     这是分类的核心: 破坏性/变更判定只作用在这些**命令词**上,
     从而避免把 ``-f key=delete`` ``-H 头 value`` 里的字段值/头值误判为动词
     (修复误伤: ``api -H ... search remove`` 中 remove 是查询数据, 不是删除命令)。
     """
-    words: List[str] = []
+    words: list[str] = []
     i = 0
     n = len(argv)
     while i < n:
@@ -95,7 +95,7 @@ def _command_words(argv: List[str]) -> List[str]:
     return words
 
 
-def _extract_method(argv: List[str]) -> Optional[str]:
+def _extract_method(argv: list[str]) -> Optional[str]:
     """从 argv 中解析 http 方法覆盖 (-X/-x/--method)。"""
     for i, tok in enumerate(argv):
         t = tok.lower()
@@ -115,7 +115,7 @@ def _extract_method(argv: List[str]) -> Optional[str]:
     return None
 
 
-def classify(argv: List[str], policy: Optional[SafetyPolicy] = None) -> Action:
+def classify(argv: list[str], policy: Optional[SafetyPolicy] = None) -> Action:
     """对一条即将交给 gh 的命令 argv 做安全分级。纯函数, 便于测试。
 
     判定基于「命令位置词」而非全部 token, 破坏性判定不可被 --yes/--force 绕过。

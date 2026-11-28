@@ -47,8 +47,8 @@ class AgentResilience:
         # sticky 窗口: 备用成功后窗口内直接走备用, 不再重复打已故障的主模型
         self._sticky_seconds = float(config.get("model.failover.sticky_seconds", 120.0))
         # 备用候选缓存: (主 provider/model) → 备用适配器信息 (避免每次失败重建)
-        self._fallback_cache: Dict[str, Any] = {}
-        self._sticky: Optional[Dict[str, Any]] = None
+        self._fallback_cache: dict[str, Any] = {}
+        self._sticky: Optional[dict[str, Any]] = None
         self._failover_count = 0
         # 备用调用只给 1 次重试 (原 + 1), 不给重试风暴
         self._fallback_retry = RetryPolicy(
@@ -64,11 +64,10 @@ class AgentResilience:
                 on("model.switched", self._on_model_switched)
             except Exception as exc:  # noqa: BLE001
                 log.warning("AgentResilience.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # ------------------------------------------------------------ 故障转移
 
-    def _on_model_switched(self, payload: Optional[Dict[str, Any]] = None) -> None:
+    def _on_model_switched(self, payload: Optional[dict[str, Any]] = None) -> None:
         """用户热切换模型后, 旧的 sticky/缓存一律失效 (新主模型直接接管)。"""
         self._sticky = None
         self._fallback_cache.clear()
@@ -101,7 +100,7 @@ class AgentResilience:
         cur_provider: str,
         avail: set,
         need_vision: bool,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Optional[dict[str, Any]]:
         """解析单个显式 fallback 项 (model.fallbacks 成员)。
 
         每项可以是:
@@ -181,7 +180,7 @@ class AgentResilience:
             return None
         return {"provider": fb_provider, "model": fb_model, "adapter": adapter}
 
-    def _build_fallback_adapter(self, primary: Any) -> Optional[Dict[str, Any]]:
+    def _build_fallback_adapter(self, primary: Any) -> Optional[dict[str, Any]]:
         """按候选顺序挑选备用供应商并构建适配器 (不改动用户配置, 线程安全)。
 
         候选规则:
@@ -267,7 +266,7 @@ class AgentResilience:
 
     def _call_fallback(
         self,
-        fb: Dict[str, Any],
+        fb: dict[str, Any],
         messages: list,
         tools: list,
         stream: bool,
@@ -358,7 +357,6 @@ class AgentResilience:
             })
         except Exception as exc:  # noqa: BLE001
             log.warning("AgentResilience._failover(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         log.warning("模型故障转移: %s/%s → %s/%s (主模型故障: %s)",
                     self.config.get("model.provider"), self.config.get("model.model"),
                     fb["provider"], fb["model"], str(primary_exc)[:160])
@@ -451,11 +449,11 @@ class AgentResilience:
                                       on_token, on_reason, label, exc)
             raise
 
-    def status(self) -> Dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         """返回韧性组件 (熔断/限流/重试) 的运行状态, 供 /status 展示。"""
         breaker = self._circuit_breaker
         if breaker is None:
-            breaker_state: Dict[str, Any] = {"enabled": False, "state": "closed"}
+            breaker_state: dict[str, Any] = {"enabled": False, "state": "closed"}
         else:
             breaker_state = breaker.stats()
             breaker_state.setdefault("failure_threshold", getattr(breaker, "failure_threshold", 0))
@@ -463,7 +461,7 @@ class AgentResilience:
 
         limiter = self._rate_limiter
         if limiter is None:
-            limiter_info: Dict[str, Any] = {"active": False, "max_rpm": 0, "max_concurrent": 0}
+            limiter_info: dict[str, Any] = {"active": False, "max_rpm": 0, "max_concurrent": 0}
         else:
             limiter_info = {
                 "active": bool(getattr(limiter, "active", False)),
@@ -473,7 +471,7 @@ class AgentResilience:
 
         rp = self.retry_policy
         if rp is None:
-            retry_info: Dict[str, Any] = {"max_retries": 0, "backoff": 0.0, "retry_on": []}
+            retry_info: dict[str, Any] = {"max_retries": 0, "backoff": 0.0, "retry_on": []}
         else:
             retry_info = {
                 "max_retries": getattr(rp, "max_retries", 0),
@@ -486,7 +484,7 @@ class AgentResilience:
         sticky_target = None
         if sticky_active and sticky:
             sticky_target = f"{sticky['provider']}/{sticky['model']}"
-        failover_info: Dict[str, Any] = {
+        failover_info: dict[str, Any] = {
             "enabled": bool(getattr(self, "failover_enabled", False)),
             "count": int(getattr(self, "_failover_count", 0)),
             "active": sticky_active,

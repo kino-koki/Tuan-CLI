@@ -26,7 +26,7 @@ class RouteSession:
     escalated_until: int = -1           # 救场窗口覆盖到的 turn (>= 当前则仍用强模型)
 
 
-def _is_tool_failed(msg: Dict[str, Any]) -> bool:
+def _is_tool_failed(msg: dict[str, Any]) -> bool:
     """判断一条 tool 消息是否代表执行失败 (供卡住升级使用)。
 
     依次看: 消息顶层 status (core/tool_executor 写入) → content 字典的 status →
@@ -74,7 +74,7 @@ class AutoRouter:
         return int(self.config.get("router.stuck_threshold", 3) or 3)
 
     # ---- 状态更新 ----
-    def observe_turn(self, session: RouteSession, tool_messages: List[Dict[str, Any]]) -> None:
+    def observe_turn(self, session: RouteSession, tool_messages: list[dict[str, Any]]) -> None:
         """根据本轮工具结果更新卡住计数。
 
         Args:
@@ -122,6 +122,6 @@ class AutoRouter:
         return 0
 
 
-def tool_messages_of_turn(messages: List[Dict[str, Any]], after_index: int) -> List[Dict[str, Any]]:
+def tool_messages_of_turn(messages: list[dict[str, Any]], after_index: int) -> list[dict[str, Any]]:
     """截取本次工具执行后新增的消息 (after_index 含头, 到列表末尾)。"""
     return messages[after_index:] if 0 <= after_index < len(messages) else []

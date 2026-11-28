@@ -22,8 +22,8 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _read_records(src: Path) -> List[Dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
+def _read_records(src: Path) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
     try:
         for line in Path(src).read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -54,7 +54,7 @@ def export_session_zip(src: Path, dest: Path) -> Path:
     )
 
     title = ""
-    files_written: List[str] = []
+    files_written: list[str] = []
     for r in records:
         if not title and r.get("type") == "session.meta":
             title = str(r.get("task") or "")
@@ -80,7 +80,7 @@ def export_session_zip(src: Path, dest: Path) -> Path:
     }
 
     # 配置快照 (密钥绝不导出)
-    config_snapshot: Dict[str, Any] = {"note": "配置快照不可用"}
+    config_snapshot: dict[str, Any] = {"note": "配置快照不可用"}
     try:  # 延迟构建内核: 纯导出场景不应拉起模型栈
         from ..app import build_kernel
         cfg = build_kernel().require("config")
@@ -92,7 +92,6 @@ def export_session_zip(src: Path, dest: Path) -> Path:
         }
     except Exception as exc:  # noqa: BLE001
         log.warning("export_session_zip(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     summary_lines = [
         f"# 会话导出: {src.stem}",

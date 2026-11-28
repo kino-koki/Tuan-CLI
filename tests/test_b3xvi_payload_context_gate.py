@@ -8,7 +8,7 @@ XV 把三类非进程 hook 收口到 ``hooks/nonprocess.execute()``、把文本�
 | 编号 | 修复前实测 | 修复后 |
 |---|---|---|
 | **P1** | ``run_post`` 的 ``tool_result.content`` 含 ``ghp_`` 明文 + OSC 8 + RLO，url hook 的 POST body / command hook 的 stdin **原样**；``run_pre`` / ``run_notify`` 同源。XIV 只修了 lifecycle 通道，manager 五条链路全漏 | 六条链路 + 两类执行器统一过 ``_exec`` 单一出口的 ``safe_payload``；出站 ``[REDACTED]``、控制字符全清，留 ``payload_sanitized`` 审计 |
-| **P2** | ``run_user_prompt_submit`` 把 command hook stdout **原样**注入模型 additionalContext：OSC 8 / RLO / ZWSP / bidi isolate 与伪造系统指令全部原样；30 个 hook 拼出 **30029 码点**（单 hook 1000、总长无界） | 单一出口 ``safe_hook_text`` + 总长硬上界 4000 + ``additional_context_injected`` / ``capped`` 留痕 |
+| **P2** | ``run_user_prompt_submit`` 把 command hook stdout **原样**注入模型 additionalContext：OSC 8 / RLO / ZWSP / bidi isolate 与伪造系统指令全部原样；30 个 hook 拼出 **30029 码点**（单 hook 1000、总长无畏） | 单一出口 ``safe_hook_text`` + 总长硬上界 4000 + ``additional_context_injected`` / ``capped`` 留痕 |
 | **P3** | ``run_post`` / ``run_notify`` / ``run_session`` 失败时只有 ``channel_failed`` / ``failed``，运维看不出「为什么没阻断」；docstring 写「不阻断主流程」但实测 ``timeout=1.0s`` 同步等待 **1.00s** | 统一 ``channel_notification`` 结构化留痕（status / kind / elapsed / bounded / detached），docstring 改如实 |
 | **P4** | ``run_user_prompt_submit(123)`` 抛 ``TypeError: 'int' object is not subscriptable``；dict 抛 ``unhashable type: 'slice'``；bytes 静默失败；list 恰好能跑 —— 同一入参四种行为 | 非 str 统一回落空串 + ``invalid_prompt_type`` 留痕，绝不抛异常；``None`` 保持既有静默兼容 |
 

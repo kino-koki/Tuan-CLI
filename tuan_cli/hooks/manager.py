@@ -118,7 +118,7 @@ EXTENDED_HOOK_EVENTS = (
 # 漂移；每个事件的 exit-code-2 / stderr 去向语义都在那张表里可核验。
 # 如实：事件面可配置 != 有生产触发点，也不等于 CC 全事件逐值对齐
 #（CC 持续新增事件；部分事件在本地 CLI 没有对应生命周期）。
-OFFICIAL_EXTRA_EVENTS: Tuple[str, ...] = tuple(sorted(
+OFFICIAL_EXTRA_EVENTS: tuple[str, ...] = tuple(sorted(
     set(_xs.OFFICIAL_EVENTS) - set(CORE_HOOK_EVENTS)
     - set(EXTENDED_HOOK_EVENTS)))
 HOOK_EVENTS = (CORE_HOOK_EVENTS + EXTENDED_HOOK_EVENTS
@@ -161,7 +161,7 @@ class HookDecision:
 
     block: bool = False
     reason: str = ""
-    args: Optional[Dict[str, Any]] = None
+    args: Optional[dict[str, Any]] = None
     failure_kind: str = ""
     # B3 XIII: 官方 PermissionDenied 的
     # ``hookSpecificOutput.retry: true`` —— 告诉模型可以重试被拒绝的
@@ -183,7 +183,7 @@ class HookFailure:
     tool_name: str = ""
     ts: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"uid": self.uid, "event": self.event,
                 "hook_type": self.hook_type, "kind": self.kind,
                 "detail": self.detail, "tool_name": self.tool_name,
@@ -205,7 +205,7 @@ class HookExit:
     stdout: str
     event: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"rc": self.rc, "stderr": self.stderr[:400],
                 "stdout": self.stdout[:400], "event": self.event}
 
@@ -222,12 +222,12 @@ class _HookSpec:
     """
     event: str
     matcher: str
-    command: List[str]
+    command: list[str]
     timeout: float
     blocking: bool
     allow_edit_args: bool
     description: str = ""
-    raw: Dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict)
     # 新 hook 类型
     hook_type: str = "command"  # command / url / prompt / subagent
     url: str = ""  # HTTP hook URL
@@ -259,10 +259,10 @@ class HookManager:
         self.allow_blocking = True
         self.allow_edit_args = False
         self.audit_log = True
-        self._specs: List[_HookSpec] = []
+        self._specs: list[_HookSpec] = []
         # B1: 故障闭合默认策略 + 有界失败记录 + 线程局部「最近一次失败」
         self.on_failure = DEFAULT_ON_FAILURE
-        self._failures: List[HookFailure] = []
+        self._failures: list[HookFailure] = []
         self._max_failures = 200
         self._tls = threading.local()
 
@@ -305,7 +305,7 @@ class HookManager:
     # ------------------------------------------------------------------ 配置
 
     @staticmethod
-    def _read_cfg(config: Any) -> Optional[Dict[str, Any]]:
+    def _read_cfg(config: Any) -> Optional[dict[str, Any]]:
         """从 Config 对象或 dict 取出 hooks 块。"""
         if config is None:
             return None
@@ -335,7 +335,7 @@ class HookManager:
         if hook_type not in ("command", "url", "prompt", "subagent"):
             hook_type = "command"  # 未知类型降级为 command
 
-        cmd: List[str] = []
+        cmd: list[str] = []
         url = ""
         prompt_text = ""
         model_override = str(item.get("model", "") or "")
@@ -425,7 +425,7 @@ class HookManager:
 
     # ------------------------------------------------------------------ 执行
 
-    def _exit_gate(self, spec: "_HookSpec", policy: str) -> "tuple[_xs.ExitVerdict | None, bool]":
+    def _exit_gate(self, spec: _HookSpec, policy: str) -> tuple[_xs.ExitVerdict | None, bool]:
         """逐事件 exit-code-2 闸门。
 
         返回 ``(verdict, skip_failure_block)``：
@@ -491,9 +491,9 @@ class HookManager:
             "non2_nonzero_nonblocking_error", "exit0")
         return v, skip
 
-    def run_pre(self, tool_name: str, args: Dict[str, Any],
+    def run_pre(self, tool_name: str, args: dict[str, Any],
                 dangerous: bool = False, impact: Optional[str] = None,
-                tool_schema: Optional[Dict[str, Any]] = None) -> HookDecision:
+                tool_schema: Optional[dict[str, Any]] = None) -> HookDecision:
         """PreToolUse: 返回决策 (可阻断 / 可改写参数)。
 
         安全: 阻断仅当 hook.blocking 且全局 allow_blocking 均为 True;
@@ -612,7 +612,7 @@ class HookManager:
                                 "hook 请求改写参数但未被授权")
         return decision
 
-    def run_event(self, event: str, payload: Optional[Dict[str, Any]] = None,
+    def run_event(self, event: str, payload: Optional[dict[str, Any]] = None,
                   tool_name: str = "") -> HookDecision:
         """B3 续轮 XIII：**通用事件裁决出口**（给新增 18 个官方事件用）。
 
@@ -710,7 +710,7 @@ class HookManager:
         return decision
 
     def run_decision(self, event: str, tool_name: str = "",
-                     payload: Optional[Dict[str, Any]] = None) -> HookDecision:
+                     payload: Optional[dict[str, Any]] = None) -> HookDecision:
         """B3: 决策类扩展事件的**统一裁决出口**。
 
         与 ``run_notify`` 不同，这里会解析 hook 的 stdout。支持 CC 原生
@@ -806,7 +806,7 @@ class HookManager:
                             parsed.get("reason", ""))
         return decision
 
-    def _exec_notify(self, spec: _HookSpec, pl: Dict[str, Any],
+    def _exec_notify(self, spec: _HookSpec, pl: dict[str, Any],
                      label: str) -> None:
         """B3 XVI P3：非裁决链路的**单一**执行 + 结构化留痕出口。
 
@@ -829,7 +829,7 @@ class HookManager:
             "kind=%s elapsed=%dms bounded=%s detached=%s"
             % (label, status, kind, elapsed, bounded, detached))
 
-    def run_post(self, tool_name: str, args: Dict[str, Any],
+    def run_post(self, tool_name: str, args: dict[str, Any],
                  result: Any = None) -> None:
         """PostToolUse: 只读审计, stdout 忽略, 异常隔离。
 
@@ -857,7 +857,7 @@ class HookManager:
                 continue
             self._exec_notify(spec, payload, "run_post")
 
-    def run_notify(self, event: str, payload: Optional[Dict[str, Any]] = None) -> None:
+    def run_notify(self, event: str, payload: Optional[dict[str, Any]] = None) -> None:
         """通知类事件的统一派发 (Stop/SubagentStop/PreCompact/SessionStart/SessionEnd)。
 
         只读通知: stdout 忽略、异常隔离、**不改变动作裁决**。
@@ -888,7 +888,7 @@ class HookManager:
                 continue
             self._exec_notify(spec, pl, "run_notify")
 
-    def run_session(self, event: str, payload: Optional[Dict[str, Any]] = None) -> None:
+    def run_session(self, event: str, payload: Optional[dict[str, Any]] = None) -> None:
         """SessionStart / SessionEnd: 只读通知 (run_notify 的会话别名)。"""
         self.run_notify(event, payload)
 
@@ -903,7 +903,7 @@ class HookManager:
           OSC 8 / RLO / ZWSP / bidi isolate 与伪造系统指令全部原样。
           XV 只净化了三类非进程 hook 的 stdout 与 ``_parse_decision``
           的 ``reason``，这里是唯一剩下的**入站**旁路。
-        - 30 个 hook 实测拼出 **30029 码点**（单 hook 1000，总长无界）。
+        - 30 个 hook 实测拼出 **30029 码点**（单 hook 1000，总长yolo）。
         - ``prompt`` 非 str 时三种不同行为：int/dict/bool 抛底层
           TypeError、bytes 静默失败、list 恰好能跑。现在统一回落空串
           并留痕，绝不抛异常。
@@ -923,7 +923,7 @@ class HookManager:
                         "prompt 非 str（%s），按空串处理，不抛异常"
                         % type(prompt).__name__)
             prompt = ""
-        outs: List[str] = []
+        outs: list[str] = []
         total = 0
         for spec in self._specs:
             if spec.event != "UserPromptSubmit":
@@ -983,7 +983,7 @@ class HookManager:
             self._failures = self._failures[-self._max_failures:]
         self._audit(spec.event, spec.raw, "failed", f"{kind}: {detail}")
 
-    def failures(self) -> List[Dict[str, Any]]:
+    def failures(self) -> list[dict[str, Any]]:
         """返回本实例的 hook 失败记录 (只读副本)。"""
         return [f.to_dict() for f in list(self._failures)]
 
@@ -996,7 +996,7 @@ class HookManager:
         """当前全局故障策略 (block / ask / allow)。"""
         return self.on_failure
 
-    def _exec(self, spec: _HookSpec, payload: Dict[str, Any]) -> Optional[str]:
+    def _exec(self, spec: _HookSpec, payload: dict[str, Any]) -> Optional[str]:
         """执行单条 hook, 返回结果文本; 超时/异常返回 None。
 
         支持四种类型:
@@ -1051,7 +1051,7 @@ class HookManager:
             return oc.stdout
         return self._exec_command(spec, pl)
 
-    def _exec_command(self, spec: _HookSpec, payload: Dict[str, Any]) -> Optional[str]:
+    def _exec_command(self, spec: _HookSpec, payload: dict[str, Any]) -> Optional[str]:
         """执行传统 argv 脚本。
 
         采用「看门狗线程 + 进程树强杀」而非 subprocess.run(timeout=...):
@@ -1136,7 +1136,7 @@ class HookManager:
         return out
 
     @staticmethod
-    def _kill_tree(proc: "subprocess.Popen") -> None:
+    def _kill_tree(proc: subprocess.Popen) -> None:
         """强杀进程树 (含子孙), 跨平台。Windows 用 taskkill /T /F。
 
         注意: 如果进程已退出, 各种强杀操作会抛异常, 统一 catch 并忽略。
@@ -1168,12 +1168,12 @@ class HookManager:
     # B3 XV: ``_exec_http`` / ``_exec_prompt`` / ``_exec_subagent`` 三个
     # 重复执行器已删除，权威实现只有 ``hooks/nonprocess.execute()`` 一份。
     # 删除理由（实测）：旧 HTTP 用 socket 级 timeout 而非墙钟、默认跟随
-    # 302、stdout 无界、失败 detail 不净化；旧 prompt/subagent 完全不传
+    # 302、stdout yolo、失败 detail 不净化；旧 prompt/subagent 完全不传
     # timeout，调用方能无限挂住。保留三份旧实现只会产生两套真值。
     # 全仓源码扫描回归确认无残留 ``_exec_http(`` / ``_exec_prompt(`` /
     # ``_exec_subagent(`` 调用点。
 
-    def _parse_decision(self, stdout: str) -> Optional[Dict[str, Any]]:
+    def _parse_decision(self, stdout: str) -> Optional[dict[str, Any]]:
         """B3 XV 单一净化出口：所有 hook stdout 的 ``reason`` 在返回前
         过 ``core.safe_text.safe_hook_text``（与 XIV lifecycle、
         XV nonprocess 共用同一函数对象）。
@@ -1190,7 +1190,7 @@ class HookManager:
             parsed["reason"] = safe_hook_text(parsed["reason"], 400)
         return parsed
 
-    def _parse_decision_raw(self, stdout: str) -> Optional[Dict[str, Any]]:
+    def _parse_decision_raw(self, stdout: str) -> Optional[dict[str, Any]]:
         """解析 hook stdout 为统一决策 dict。
 
         B3 R3：旧实现只认 ``args`` / ``block`` / ``decision``，用户按
@@ -1303,7 +1303,7 @@ class HookManager:
             log.debug("hook.executed 审计事件发送失败: %s", exc)
 
     def __repr__(self) -> str:
-        specs_by_event: Dict[str, int] = {}
+        specs_by_event: dict[str, int] = {}
         for s in self._specs:
             specs_by_event[s.event] = specs_by_event.get(s.event, 0) + 1
         return (
@@ -1313,9 +1313,9 @@ class HookManager:
 
     # ------------------------------------------------------------------ 枚举
 
-    def list_hooks(self) -> List[Dict[str, Any]]:
+    def list_hooks(self) -> list[dict[str, Any]]:
         """列出所有已配置 hook (脱敏, 仅供展示)。"""
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for spec in self._specs:
             out.append({
                 "event": spec.event,

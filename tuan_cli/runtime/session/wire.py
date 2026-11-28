@@ -29,7 +29,7 @@ class WireStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
     # ---------------------------------------------------------- 写入
-    def append_record(self, record: Dict[str, Any]) -> None:
+    def append_record(self, record: dict[str, Any]) -> None:
         line = {"type": record["type"], "time": record.get("time", int(time.time() * 1000))}
         for key, value in record.items():
             if key not in ("type", "time"):
@@ -38,7 +38,7 @@ class WireStore:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
 
     # ---------------------------------------------------------- 读取
-    def read_journal(self) -> Iterator[Dict[str, Any]]:
+    def read_journal(self) -> Iterator[dict[str, Any]]:
         if not self.path.exists():
             return
         with open(self.path, "r", encoding="utf-8") as f:
@@ -73,7 +73,7 @@ class WireStore:
 
 # ============================================================ 离线重建
 
-def replay(journal: Iterator[Dict[str, Any]]) -> ContextMemory:
+def replay(journal: Iterator[dict[str, Any]]) -> ContextMemory:
     """从 wire journal 重建 ContextMemory。"""
     memory = ContextMemory()
     for record in journal:

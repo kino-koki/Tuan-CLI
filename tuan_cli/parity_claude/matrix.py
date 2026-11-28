@@ -32,7 +32,7 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _existing_security_wiring() -> Dict[str, Any]:
+def _existing_security_wiring() -> dict[str, Any]:
     """硬约束：B 线每一轮都必须验证没有重开前 13 轮修好的侧门。"""
     try:
         from ..tui.corekit.app import assert_wiring_intact
@@ -46,8 +46,8 @@ def _existing_security_wiring() -> Dict[str, Any]:
                 "problems": [f"接线校验不可用: {type(exc).__name__}: {exc}"]}
 
 
-def summary(probes: Dict[str, superiority.ProbeResult] | None = None
-            ) -> Dict[str, Any]:
+def summary(probes: dict[str, superiority.ProbeResult] | None = None
+            ) -> dict[str, Any]:
     probes = probes if probes is not None else superiority.probe_all()
     ahead = superiority.verified_ahead(probes)
     by_status = {s: sum(1 for m in catalog.MODULES if m.status == s)
@@ -58,7 +58,7 @@ def summary(probes: Dict[str, superiority.ProbeResult] | None = None
     dims_all_ok = all(probes[d].ok for d in catalog.SUPERIORITY_DIMENSIONS)
     dims_have_ahead = all(dim_ahead[d] for d in catalog.SUPERIORITY_DIMENSIONS)
     b_waves = [w["wave"] for w in catalog.WAVES if w["wave"].startswith("B")]
-    b_waves_done: List[str] = ["B1"]  # B2 部分落地但未全清(os_sandbox 仍 gap)，如实不加入
+    b_waves_done: list[str] = ["B1"]  # B2 部分落地但未全清(os_sandbox 仍 gap)，如实不加入
     fully_superior = (
         by_status[catalog.STATUS_GAP] == 0
         and dims_all_ok
@@ -95,11 +95,11 @@ def summary(probes: Dict[str, superiority.ProbeResult] | None = None
     }
 
 
-def validate(probes: Dict[str, superiority.ProbeResult] | None = None
-             ) -> List[str]:
+def validate(probes: dict[str, superiority.ProbeResult] | None = None
+             ) -> list[str]:
     """返回问题描述列表；空列表 = 矩阵与接线自洽。"""
     probes = probes if probes is not None else superiority.probe_all()
-    problems: List[str] = list(evidence.verify_evidence())
+    problems: list[str] = list(evidence.verify_evidence())
     s = summary(probes)
 
     # ---- 派生一致性
@@ -133,7 +133,7 @@ def validate(probes: Dict[str, superiority.ProbeResult] | None = None
     return problems
 
 
-def constants() -> Dict[str, Any]:
+def constants() -> dict[str, Any]:
     return {"statuses": list(catalog.STATUSES),
             "waves": [x["wave"] for x in catalog.WAVES],
             "fully_superior_criteria": [

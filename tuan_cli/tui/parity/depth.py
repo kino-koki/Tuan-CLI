@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 #                 "problems": [str, ...]}。不许抛异常出门（由 run_probe 兜住）。
 ProbeFn = Callable[[], dict]
 
-PROBE_REGISTRY: Dict[str, ProbeFn] = {}
+PROBE_REGISTRY: dict[str, ProbeFn] = {}
 _REGISTRY_READY = False
 
 
@@ -62,7 +62,6 @@ def _ensure_registry() -> None:
         importlib.import_module("tuan_cli.tui.codexkit")
     except Exception as exc:  # noqa: BLE001 - 导入失败由 missing 如实暴露
         log.warning("_ensure_registry(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 @dataclass(frozen=True)
@@ -71,7 +70,7 @@ class ProbeResult:
     ok: bool
     checks: int
     evidence: str
-    problems: Tuple[str, ...] = ()
+    problems: tuple[str, ...] = ()
     elapsed_ms: float = 0.0
 
     def to_dict(self) -> dict:
@@ -119,7 +118,7 @@ def run_probe(module: str) -> ProbeResult:
                            (time.perf_counter() - t0) * 1000)
 
 
-def run_all() -> Dict[str, ProbeResult]:
+def run_all() -> dict[str, ProbeResult]:
     _ensure_registry()
     return {m: run_probe(m) for m in sorted(PROBE_REGISTRY)}
 
@@ -132,7 +131,7 @@ def depth_audit() -> dict:
     """
     _ensure_registry()
     from .matrix import parity_status, ALIGNED, LOCALIZED
-    claimed: List[str] = [r.module for r in parity_status()
+    claimed: list[str] = [r.module for r in parity_status()
                           if r.status in (ALIGNED, LOCALIZED)]
     results = {m: run_probe(m) for m in claimed}
     verified = [m for m, r in results.items() if r.ok]
@@ -152,7 +151,7 @@ def assert_depth_intact() -> dict:
     """供 ``validate()`` 调用：任一新增对齐项没探针/探针失败都算问题。"""
     _ensure_registry()
     from .matrix import NEW_DEPTH_MODULES
-    problems: List[str] = []
+    problems: list[str] = []
     checked = 0
     for m in NEW_DEPTH_MODULES:
         r = run_probe(m)
@@ -189,4 +188,3 @@ for _pkg, _fn in (
             PROBE_REGISTRY["__package__:" + _pkg] = _wrap_package_probe(_pkg, _fn)
     except Exception as exc:  # noqa: BLE001 - 包不可导入时不注册，audit 会如实暴露
         log.warning("模块顶层: 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass

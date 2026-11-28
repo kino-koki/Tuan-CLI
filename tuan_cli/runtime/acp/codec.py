@@ -31,9 +31,9 @@ class LineBuffer:
     def __init__(self) -> None:
         self._buf = b""
 
-    def feed(self, chunk: bytes) -> List[bytes]:
+    def feed(self, chunk: bytes) -> list[bytes]:
         self._buf += chunk
-        lines: List[bytes] = []
+        lines: list[bytes] = []
         while True:
             idx = self._buf.find(b"\n")
             if idx < 0:
@@ -42,7 +42,7 @@ class LineBuffer:
             self._buf = self._buf[idx + 1:]
         return lines
 
-    def flush(self) -> List[bytes]:
+    def flush(self) -> list[bytes]:
         if self._buf:
             out = [self._buf]
             self._buf = b""
@@ -53,20 +53,20 @@ class LineBuffer:
         self._buf = b""
 
 
-def dumps(frame: Dict[str, Any]) -> str:
+def dumps(frame: dict[str, Any]) -> str:
     """把一个 JSON-RPC 帧序列化成单行字符串。"""
     return json.dumps(frame, ensure_ascii=False)
 
 
-def encode_request(id: Any, method: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def encode_request(id: Any, method: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """构造一条 JSON-RPC 请求 (client -> server 或 server -> client 反向 RPC)。"""
-    msg: Dict[str, Any] = {"jsonrpc": JSONRPC, "id": id, "method": method}
+    msg: dict[str, Any] = {"jsonrpc": JSONRPC, "id": id, "method": method}
     if params is not None:
         msg["params"] = params
     return msg
 
 
-def encode_response(id: Any, result: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def encode_response(id: Any, result: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """构造一条 JSON-RPC 成功响应。"""
     return {
         "jsonrpc": JSONRPC,
@@ -75,28 +75,28 @@ def encode_response(id: Any, result: Optional[Dict[str, Any]] = None) -> Dict[st
     }
 
 
-def encode_error(id: Any, code: int, message: str, data: Optional[Any] = None) -> Dict[str, Any]:
+def encode_error(id: Any, code: int, message: str, data: Optional[Any] = None) -> dict[str, Any]:
     """构造一条 JSON-RPC 错误响应。"""
-    error: Dict[str, Any] = {"code": code, "message": message}
+    error: dict[str, Any] = {"code": code, "message": message}
     if data is not None:
         error["data"] = data
     return {"jsonrpc": JSONRPC, "id": id, "error": error}
 
 
-def encode_notification(method: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def encode_notification(method: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """构造一条 JSON-RPC 通知 (无 ``id``，接收方不回响应)。"""
-    msg: Dict[str, Any] = {"jsonrpc": JSONRPC, "method": method}
+    msg: dict[str, Any] = {"jsonrpc": JSONRPC, "method": method}
     if params is not None:
         msg["params"] = params
     return msg
 
 
-def encode_cancel_request(request_id: Any) -> Dict[str, Any]:
+def encode_cancel_request(request_id: Any) -> dict[str, Any]:
     """构造 ``$/cancel_request`` 通知 (携带待取消请求的 id)。"""
     return encode_notification(CANCEL_REQUEST_NOTIFICATION, {"requestId": request_id})
 
 
-def parse_frame(line: str) -> Dict[str, Any]:
+def parse_frame(line: str) -> dict[str, Any]:
     """解析单行 JSON-RPC 文本为归一化字典。
 
     返回固定结构的 dict，缺失字段填 ``None``，便于测试与路由断言：
@@ -135,7 +135,7 @@ def parse_frame(line: str) -> Dict[str, Any]:
     }
 
 
-def is_request(frame: Dict[str, Any]) -> bool:
+def is_request(frame: dict[str, Any]) -> bool:
     """是否为一条请求 (有 method 且有 id，且非响应)。"""
     if frame.get("method") is None:
         return False
@@ -144,12 +144,12 @@ def is_request(frame: Dict[str, Any]) -> bool:
     return frame.get("id") is not None
 
 
-def is_notification(frame: Dict[str, Any]) -> bool:
+def is_notification(frame: dict[str, Any]) -> bool:
     """是否为一条通知 (有 method 且无 id)。"""
     return frame.get("method") is not None and frame.get("id") is None
 
 
-def is_response(frame: Dict[str, Any]) -> bool:
+def is_response(frame: dict[str, Any]) -> bool:
     """是否为一条响应 (有 id 且带 result 或 error，无 method)。"""
     return frame.get("method") is None and frame.get("id") is not None and (
         frame.get("result") is not None or frame.get("error") is not None

@@ -39,7 +39,7 @@ class SseMcpClient(HttpMcpClient):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._sse_task: Optional[asyncio.Task] = None
-        self._sse_headers: Dict[str, str] = {}
+        self._sse_headers: dict[str, str] = {}
         self._endpoint_fut: Optional[asyncio.Future] = None
 
     async def connect(self) -> None:
@@ -81,7 +81,7 @@ class SseMcpClient(HttpMcpClient):
                 "GET", self._url, headers=self._sse_headers
             ) as resp:
                 event_type = ""
-                data_lines: List[str] = []
+                data_lines: list[str] = []
                 async for _raw in resp.aiter_lines():
                     line = _raw.rstrip("\r")
                     if line == "":
@@ -111,7 +111,6 @@ class SseMcpClient(HttpMcpClient):
                         listener({"error": exc, "stderr": None})
                     except Exception as exc:
                         log.warning("SseMcpClient._sse_listen(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
 
     def _dispatch_sse_event(self, event_type: str, data: str) -> None:
         """根据 SSE 事件类型分派：``endpoint`` 事件把回调靶点写回 ``_endpoint_fut``。"""

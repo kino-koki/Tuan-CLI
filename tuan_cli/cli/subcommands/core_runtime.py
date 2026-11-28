@@ -71,10 +71,10 @@ def register_core_runtime(sub: Any) -> None:
         "--mode",
         choices=[
             "standard", "yolo", "plan",
-            "gantong", "lingma", "chat", "boundless", "collaboration",
+            "chat", "sync", "auto", "yolo",
         ],
         help="临时切换运行模式 (旧三档 standard/yolo/plan 或五模式 "
-             "gantong/lingma/chat/boundless/collaboration)",
+             "chat/sync/auto/yolo)",
     )
     p.add_argument(
         "--permission-mode",
@@ -139,10 +139,10 @@ def register_core_runtime(sub: Any) -> None:
         "--mode",
         choices=[
             "standard", "yolo", "plan",
-            "gantong", "lingma", "chat", "boundless", "collaboration",
+            "chat", "sync", "auto", "yolo",
         ],
         help="临时切换运行模式 (旧三档 standard/yolo/plan 或五模式 "
-             "gantong/lingma/chat/boundless/collaboration)",
+             "chat/sync/auto/yolo)",
     )
     p.add_argument(
         "--permission-mode",
@@ -314,10 +314,10 @@ def register_core_runtime(sub: Any) -> None:
         "--mode",
         choices=[
             "standard", "yolo", "plan",
-            "gantong", "lingma", "chat", "boundless", "collaboration",
+            "chat", "sync", "auto", "yolo",
         ],
         help="临时切换运行模式 (旧三档 standard/yolo/plan 或五模式 "
-             "gantong/lingma/chat/boundless/collaboration)",
+             "chat/sync/auto/yolo)",
     )
     p.set_defaults(func="cmd_agent")
 

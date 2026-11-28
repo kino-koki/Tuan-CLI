@@ -132,7 +132,7 @@ def _walk_payload(value: Any, depth: int, budget: list,
         changed[0] += 1
         return "<bytes:%d>" % len(value)
     if isinstance(value, dict):
-        out: Dict[str, Any] = {}
+        out: dict[str, Any] = {}
         for i, (k, v) in enumerate(value.items()):
             if i >= MAX_PAYLOAD_ITEMS:
                 out["<...>"] = "<%d 项省略>" % (len(value) - MAX_PAYLOAD_ITEMS)
@@ -152,7 +152,7 @@ def _walk_payload(value: Any, depth: int, budget: list,
     return "<%s>" % type(value).__name__
 
 
-def safe_payload(payload: Any) -> Tuple[Dict[str, Any], int]:
+def safe_payload(payload: Any) -> tuple[dict[str, Any], int]:
     """返回 ``(净化后 payload, 被改动字段数)``。
 
     非 dict 一律抛 ``TypeError``，由调用方按决策类 fail-closed —— 绝不把
@@ -208,7 +208,7 @@ def validate() -> list:
         problems.append("safe_payload 不幂等（lifecycle 二次净化会误报改动）")
     if safe_payload({"a": float("nan")})[0]["a"] != "<non-finite-float>":
         problems.append("safe_payload 未处理 non-finite float")
-    cyc: Dict[Any, Any] = {}
+    cyc: dict[Any, Any] = {}
     cyc["self"] = cyc
     try:
         safe_payload(cyc)

@@ -20,7 +20,7 @@ class CursorQuery:
     page_size: int | None = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "CursorQuery":
+    def from_dict(cls, raw: dict[str, Any]) -> CursorQuery:
         before_id = raw.get("before_id")
         after_id = raw.get("after_id")
         if before_id is not None and after_id is not None:

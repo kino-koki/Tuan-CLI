@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Dict, Tuple
 
 # 10 个主体上下文 -> 30 条通用文案
-GROUPS: Dict[str, Tuple[str, ...]] = {
+GROUPS: dict[str, tuple[str, ...]] = {
     # A · 启动 / 开工
     "startup": (
         "Let's see what's here.",
@@ -347,7 +347,7 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
 }
 
 # 主体上下文清单 (顺序即语义顺序, 供文档/校验使用)
-CONTEXTS: Tuple[str, ...] = (
+CONTEXTS: tuple[str, ...] = (
     "startup", "thinking", "error", "undo", "done",
     "explore", "idle", "together", "guard", "signoff",
 )

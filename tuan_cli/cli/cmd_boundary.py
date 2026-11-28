@@ -77,13 +77,13 @@ def _boundary_check(args: Any) -> int:
 
     # Subagent 层
     if isolate:
-        console.print(f"  [yellow]Subagent[/yellow]: [bold]建议隔离子代理[/bold]")
+        console.print("  [yellow]Subagent[/yellow]: [bold]建议隔离子代理[/bold]")
         console.print(f"      [dim]→ {result['isolate_reason']}[/dim]")
         cfg = config.get("subagent.auto_isolate", True)
         console.print(f"      [dim]开关: subagent.auto_isolate={cfg} "
                       f"({'生效' if cfg else '已关(不隔离)'})[/dim]")
     else:
-        console.print(f"  [green]Subagent[/green]: 不隔离 (主会话直接执行)")
+        console.print("  [green]Subagent[/green]: 不隔离 (主会话直接执行)")
 
     # Worktree 层
     if worktree:
@@ -93,13 +93,13 @@ def _boundary_check(args: Any) -> int:
         console.print(f"      [dim]开关: worktree.auto_create={cfg} "
                       f"({'生效' if cfg else '已关(不开)'})[/dim]")
     else:
-        console.print(f"  [green]Worktree[/green]: 不触发并行实验")
+        console.print("  [green]Worktree[/green]: 不触发并行实验")
 
     # Chat 层
     console.print(f"  [dim]Chat[/dim]: 超阈值自动交接阈值 = {chat_threshold}")
 
-    console.print(f"\n[dim]注: 本命令是纯决策预判 (不执行任务), 实际执行在 "
-                  f"tuan dev / tuan run 时按同一决策函数触发[/dim]")
+    console.print("\n[dim]注: 本命令是纯决策预判 (不执行任务), 实际执行在 "
+                  "tuan dev / tuan run 时按同一决策函数触发[/dim]")
     return 0
 
 

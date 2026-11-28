@@ -59,6 +59,7 @@ from .tools.audit_tool import AuditToolPlugin
 from .tools.dispatch_tool import DispatchToolPlugin
 from .tools.video_watch_tool import VideoWatchPlugin
 from .tools.video_render_tool import VideoRenderPlugin
+from .tools.video_gen_tool import VideoGenPlugin
 from .tools.reach_tool import ReachPlugin
 from .core.security_plugin import SecurityPlugin
 from .core.collaboration_plugin import CollaborationPlugin
@@ -145,6 +146,8 @@ def build_kernel(
     # 自研视频渲染能力 (claude-video + MotionHarness 融合, 纯 Python + ffmpeg)
     # 接入 Agent 工具面 —— agent 可直接从 prompt 生成短视频 (无需 Web 端点)
     kernel.register(VideoRenderPlugin())
+    # AI 扩散视频生成 (远端 API: together Wan2.2 / openai sora-2)
+    kernel.register(VideoGenPlugin())
     # tuan-reach: 多平台联网读取能力层 (Agent-Reach 理念自研) 接入 Agent 工具面
     kernel.register(ReachPlugin())
     # 代码开发工具集: 依赖图 / 后端模板生成 / 沙箱执行 (此前未注册, 模型拿不到)
@@ -303,7 +306,6 @@ def create_agent(
         setattr(config, "_hooks", agent.ctx.hooks)
     except Exception as exc:  # noqa: BLE001
         logger.warning("create_agent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 自定义斜杠命令: 把 <home>/commands 与 <workspace>/.tuan/commands 挂进分发链
     # (运行期包装 _handle_slash, 幂等; 失败不影响主流程)。延迟导入避免 cli <-> app 环。
     # bare / safe_mode 模式下不安装用户自定义命令。
@@ -331,7 +333,7 @@ def _builtin_skills_dir() -> Path:
         return Path(__file__).resolve().parent / "resources" / "skills" / "builtin"
 
 
-def _skills_manifest_path(manager: "SkillManager") -> Path:
+def _skills_manifest_path(manager: SkillManager) -> Path:
     """内置技能播种清单 (记录每个 skill 播种时的内容指纹)。"""
     return Path(manager.dir) / ".builtin-skills.json"
 

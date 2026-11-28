@@ -58,7 +58,7 @@ MODULES = (
     "streaming", "async_question_reply", "exec_command", "tests",
 )
 
-PROBES: Dict[str, Callable[[], dict]] = {
+PROBES: dict[str, Callable[[], dict]] = {
     "auto_review_denials": AH.probe_auto_review_denials,
     "insert_history": AH.probe_insert_history,
     "rendered_selection": AH.probe_rendered_selection,
@@ -95,7 +95,6 @@ try:
             _depth.register(_m)(_probe)
 except Exception as exc:  # noqa: BLE001 - 注册失败由 depth_audit 如实暴露
     log.warning("模块顶层: 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    pass
 
 
 def codexkit_report() -> dict:
@@ -103,9 +102,9 @@ def codexkit_report() -> dict:
             "selftest": ST.run_all_probes()}
 
 
-def codexkit_validate() -> List[str]:
+def codexkit_validate() -> list[str]:
     """自检：10 个探针全绿 + 纯 stdlib harness 全绿 + 既有安全接线。"""
-    problems: List[str] = []
+    problems: list[str] = []
     for m in MODULES:
         try:
             r = _to_probe_result(m)

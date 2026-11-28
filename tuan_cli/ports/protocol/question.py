@@ -26,7 +26,7 @@ class QuestionOption:
     description: Optional[str] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "QuestionOption":
+    def from_dict(cls, raw: dict[str, Any]) -> QuestionOption:
         if not isinstance(raw.get("id"), str) or raw["id"] == "":
             raise ValueError("question option.id is required")
         if not isinstance(raw.get("label"), str) or raw["label"] == "":
@@ -47,7 +47,7 @@ class QuestionItem:
     other_description: Optional[str] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "QuestionItem":
+    def from_dict(cls, raw: dict[str, Any]) -> QuestionItem:
         if not isinstance(raw.get("id"), str) or raw["id"] == "":
             raise ValueError("question.id is required")
         if not isinstance(raw.get("question"), str) or raw["question"] == "":
@@ -78,7 +78,7 @@ class QuestionRequest:
     tool_call_id: Optional[str] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "QuestionRequest":
+    def from_dict(cls, raw: dict[str, Any]) -> QuestionRequest:
         for key in ("question_id", "session_id"):
             if not isinstance(raw.get(key), str) or raw[key] == "":
                 raise ValueError(f"question.{key} is required")
@@ -190,7 +190,7 @@ class QuestionResponse:
     note: Optional[str] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "QuestionResponse":
+    def from_dict(cls, raw: dict[str, Any]) -> QuestionResponse:
         answers = raw.get("answers")
         if not isinstance(answers, dict):
             raise ValueError("question response.answers is required")

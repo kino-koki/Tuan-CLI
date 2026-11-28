@@ -44,7 +44,7 @@ class ResponseCache:
                 path = Path.home() / ".tuan" / "cache" / "responses.json"
         self.path = Path(path)
         self._lock = threading.Lock()
-        self._mem: Dict[str, Dict[str, Any]] = {}
+        self._mem: dict[str, dict[str, Any]] = {}
         self._loaded = False
 
     # ------------------------------------------------------------ 内部 IO
@@ -69,7 +69,6 @@ class ResponseCache:
             tmp.replace(self.path)
         except Exception as exc:  # noqa: BLE001
             log.warning("ResponseCache._flush(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # ------------------------------------------------------------ 键生成
     @staticmethod

@@ -490,7 +490,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `validate_thread_op()` 拒绝空 thread_id。
   - `app_event_sender.py`：**voice_only 白名单先判定再记日志**（被丢弃
     事件不进日志）、Ops 不双记、发送失败吞错并记 error、10 个便捷
-    方法。tokio 无界通道 → 可注入 sink + **有界队列**（满则拒绝计数）。
+    方法。tokio 无畏通道 → 可注入 sink + **有界队列**（满则拒绝计数）。
   - `app_info.py`：wire→domain **显式转换函数**（对齐 Rust 孤儿规则，
     不用 `From`），15 / 6 / 11 / 1 / 3 字段逐项解构；动态 Python 无
     编译期类型保护，故加**严格字段白名单** + http/https URL 校验，
@@ -604,7 +604,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Tuan-Chat 桌面端 (Tuan/)
 - **启动流程重塑 (T-1)**: 冷启动 BootSplash（Logo 动效 + init→connect→ready 三阶段清单 + 进度条，`?skipBoot=1` 跳过）；Onboarding 向导改为 3 步（选 Provider → 填 API Key → 选模式），可跳过、可随时重开（设置 → 重新打开引导，即时弹出）。
 - **Ctrl+K 命令面板 (T-4)**: 拼音首字母模糊匹配、最近 5 条置顶、Tab 补全、导出会话 MD / 删除当前 / 清空全部动作；完成/失败/待确认桌面通知（仅后台弹）。
-- **设置与外观 (T-2/T-7)**: 设置页 5 分组（外观/模型/安全/通知/实验）；暗/亮/跟随系统三态即时切换；3 主题（暗/亮/护眼绿）+ 4 强调色 + 3 字体档 + 3 款 ASCII 吉祥物；严格模式在模式页禁用「无界」。
+- **设置与外观 (T-2/T-7)**: 设置页 5 分组（外观/模型/安全/通知/实验）；暗/亮/跟随系统三态即时切换；3 主题（暗/亮/护眼绿）+ 4 强调色 + 3 字体档 + 3 款 ASCII 吉祥物；严格模式在模式页禁用「无畏」。
 - **会话管理 (T-3)**: 侧栏最近 20 条截断、标题+内容搜索、删除二次确认、触屏左滑删/右滑新建/下拉刷新；MD/JSON 单条与全部导出、清空全部二次确认；离线徽章。
 - **PWA 与移动端 (T-6)**: Service Worker 注册 + 「安装到桌面/主屏幕」入口。
 

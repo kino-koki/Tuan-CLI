@@ -74,16 +74,16 @@ class UnknownSloganContext(ValueError):
 
 
 # 主体上下文 + 扩展场景
-CONTEXTS: Tuple[str, ...] = universal.CONTEXTS
-EXTRA_CONTEXTS: Tuple[str, ...] = extra.CONTEXTS
-ALL_CONTEXTS: Tuple[str, ...] = CONTEXTS + EXTRA_CONTEXTS
+CONTEXTS: tuple[str, ...] = universal.CONTEXTS
+EXTRA_CONTEXTS: tuple[str, ...] = extra.CONTEXTS
+ALL_CONTEXTS: tuple[str, ...] = CONTEXTS + EXTRA_CONTEXTS
 
 # mascot.py 的 5 态 -> 标语上下文
 #   IDLE/THINKING/WORKING/ALERT/DONE
 # 注: ALERT 映射为 guard, 但**安全拦截的结构化输出不要替换成标语** ——
 #     那会把告警降维成俏皮话; guard 只用于非拦截的谨慎提示。
 #     mapping.SECURITY_EVENTS 把这条纪律做成了 fail-closed 契约。
-STATE_MAP: Dict[str, str] = {
+STATE_MAP: dict[str, str] = {
     "idle": "idle",
     "thinking": "thinking",
     "working": "explore",
@@ -99,16 +99,16 @@ MIN_INTERVAL_S: float = 5.0
 # 深度轮 3 实测: 固定 64 **小于真实 key 空间**, 避重形同虚设 ——
 # 10 语种 x 16 上下文 x 2 种窗口 (本地池 / 兼容池) = 320 个 key。
 # 遍历一轮后起始 key 的窗口被驱逐 3/3 次, 下一次取词可能立刻重复上一条。
-# 所以上限按实际词池维度算, 而不是拍一个魔数; 仍有上界, 不会无界增长。
+# 所以上限按实际词池维度算, 而不是拍一个魔数; 仍有上界, 不会yolo增长。
 _MAX_WINDOWS: int = (
     len(LANGUAGES) * (len(universal.CONTEXTS) + len(extra.CONTEXTS)) * 2 + 64
 )  # = 10 * 16 * 2 + 64 = 384
 
-_windows: "OrderedDict[Tuple[str, str], Deque[str]]" = OrderedDict()
+_windows: OrderedDict[tuple[str, str], deque[str]] = OrderedDict()
 _windows_lock = threading.RLock()
 
 # 兜底: 池异常为空时也不返回空串 (仅兼容路径使用)
-_FALLBACK: Dict[str, str] = {
+_FALLBACK: dict[str, str] = {
     "startup": "Ready.",
     "thinking": "Thinking…",
     "error": "That didn't land.",
@@ -151,12 +151,12 @@ class PoolEntry:
         return self.origin in ("locale", "locale-patch", "locale-extra")
 
 
-def _dedup(items: Tuple[str, ...]) -> Tuple[str, ...]:
+def _dedup(items: tuple[str, ...]) -> tuple[str, ...]:
     """保序去重, 去掉空串。"""
     return tuple(dict.fromkeys(i for i in items if i))
 
 
-def _build_pool_entries(ctx: str, resolved: str) -> Tuple[PoolEntry, ...]:
+def _build_pool_entries(ctx: str, resolved: str) -> tuple[PoolEntry, ...]:
     """构建 (语种, 上下文) 候选池的实际实现 (纯函数, 供有界缓存复用)。
 
     规则:
@@ -212,16 +212,16 @@ def _build_pool_entries(ctx: str, resolved: str) -> Tuple[PoolEntry, ...]:
 #: 2000 次分发里占掉近半耗时。缓存以**已解析**的语种为 key, 语言切换
 #: 只会产生新 key, 不会读到旧语种结果。
 @lru_cache(maxsize=512)
-def _pool_entries_cached(ctx: str, resolved: str) -> Tuple[PoolEntry, ...]:
+def _pool_entries_cached(ctx: str, resolved: str) -> tuple[PoolEntry, ...]:
     return _build_pool_entries(ctx, resolved)
 
 
-def pool_entries(ctx: str, lang: Optional[str] = None) -> Tuple[PoolEntry, ...]:
+def pool_entries(ctx: str, lang: Optional[str] = None) -> tuple[PoolEntry, ...]:
     """构建 (语种, 上下文) 的候选池, 每条带来源标注 (有界缓存)。"""
     return _pool_entries_cached(ctx, resolve_lang(lang))
 
 
-def pool(ctx: str, lang: Optional[str] = None) -> Tuple[str, ...]:
+def pool(ctx: str, lang: Optional[str] = None) -> tuple[str, ...]:
     """候选文案 (兼容旧 API, 不带来源)。"""
     return tuple(e.text for e in pool_entries(ctx, lang))
 
@@ -245,7 +245,7 @@ _resolve_lang = resolve_lang
 
 # ------------------------------------------------------------------ 避重
 
-def _window_locked(key: Tuple[str, str], size: int) -> Deque[str]:
+def _window_locked(key: tuple[str, str], size: int) -> deque[str]:
     """调用方必须持 ``_windows_lock``。
 
     LRU: 每次访问 ``move_to_end``; 超限时 ``popitem(last=False)`` 淘汰
@@ -267,7 +267,7 @@ def _window_locked(key: Tuple[str, str], size: int) -> Deque[str]:
     return win
 
 
-def _choose(items: Tuple[str, ...], key: Tuple[str, str],
+def _choose(items: tuple[str, ...], key: tuple[str, str],
             rng: Any = None) -> str:
     """随机取一条并尽量避开滑动窗口; 池太小时允许重复 (不阻塞)。
 
@@ -284,15 +284,15 @@ def _choose(items: Tuple[str, ...], key: Tuple[str, str],
         # 实测两个独立 rng 依次分发时, 第二个因窗口里已有 items[0]
         # 被拒 12 次, choice 调用 1 -> 13, 回放失效。注入 rng 时用
         # 一次性局部窗口, 生产路径 (rng=None) 完全不变。
-        win: Deque[str] = deque(maxlen=max(4, min(20, len(items) // 2)))
+        win: deque[str] = deque(maxlen=max(4, min(20, len(items) // 2)))
         return _choose_with(items, win, pick_one)
     with _windows_lock:
         win = _window_locked(key, max(4, min(20, len(items) // 2)))
         return _choose_with(items, win, pick_one)
 
 
-def _choose_with(items: Tuple[str, ...], win: Deque[str],
-                 pick_one: Callable[[Tuple[str, ...]], str]) -> str:
+def _choose_with(items: tuple[str, ...], win: deque[str],
+                 pick_one: Callable[[tuple[str, ...]], str]) -> str:
     """避重抽取的公共体, 使全局窗口与回放局部窗口共用同一语义。"""
     # 小池短路: 池 <= 窗口容量时不可能避开全部, 别白抽 12 次
     if len(items) <= 2:
@@ -346,7 +346,7 @@ def pick(ctx: str, lang: Optional[str] = None, rng: Optional[Any] = None) -> str
 
 
 def pick_local_first(ctx: str, lang: Optional[str] = None,
-                     rng: Optional[Any] = None) -> Tuple[str, str]:
+                     rng: Optional[Any] = None) -> tuple[str, str]:
     """事件分发专用: **优先本语种词条**, 英文通用池只作最后兜底。
 
     ``audit()`` 已保证每个 (语种, 上下文) 至少有一条本语种词条, 但普通
@@ -402,7 +402,7 @@ class SloganPicker:
         self.min_interval = interval
         self._clock = clock
         self._lock = threading.RLock()
-        self._last: Dict[Tuple[str, str], Tuple[str, float]] = {}
+        self._last: dict[tuple[str, str], tuple[str, float]] = {}
 
     def pick(self, ctx: str, lang: Optional[str] = None) -> str:
         """取词; 距上次换词不足 ``min_interval`` 时复用上一条。"""
@@ -428,6 +428,6 @@ class SloganPicker:
             self._last.clear()
 
 
-def languages() -> Tuple[str, ...]:
+def languages() -> tuple[str, ...]:
     """支持的语种清单。"""
     return LANGUAGES

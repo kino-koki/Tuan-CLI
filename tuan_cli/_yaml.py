@@ -137,7 +137,7 @@ def _split_trailing_comment(s: str) -> str:
 
 
 def _decode_double(body: str) -> str:
-    out: List[str] = []
+    out: list[str] = []
     i, n = 0, len(body)
     while i < n:
         ch = body[i]
@@ -246,7 +246,7 @@ def _looks_like_mapping(s: str) -> bool:
     return False
 
 
-def _split_key(s: str) -> Tuple[Optional[str], Optional[str]]:
+def _split_key(s: str) -> tuple[Optional[str], Optional[str]]:
     """拆出 ``key, rest``; 冒号必须在引号外、括号外, 且后接空白或行尾。"""
     in_s = in_d = False
     depth = 0
@@ -271,12 +271,12 @@ def _split_key(s: str) -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-def _split_top(body: str, sep: str) -> List[str]:
+def _split_top(body: str, sep: str) -> list[str]:
     """按顶层 sep 切分, 忽略引号与括号内的 sep。"""
-    parts: List[str] = []
+    parts: list[str] = []
     depth = 0
     in_s = in_d = False
-    cur: List[str] = []
+    cur: list[str] = []
     for ch in body:
         if ch == "'" and not in_d:
             in_s = not in_s
@@ -312,7 +312,7 @@ def _parse_flow(s: str, line_no: int) -> Any:
         body = s[1:-1].strip()
         if not body:
             return {}
-        out: Dict[Any, Any] = {}
+        out: dict[Any, Any] = {}
         for part in _split_top(body, ","):
             part = part.strip()
             if _looks_like_mapping(part):
@@ -328,13 +328,13 @@ def _parse_flow(s: str, line_no: int) -> Any:
 # 块标量 (| 和 >)
 # --------------------------------------------------------------------------- #
 def _parse_block_scalar(
-    lines: List[str],
+    lines: list[str],
     i: int,
     parent_indent: int,
     indicator: str,
     ends_nl: bool,
     line_no: int,
-) -> Tuple[str, int]:
+) -> tuple[str, int]:
     m = _BLOCK_SCALAR_RE.match(indicator)
     if not m:
         raise ScannerError(f"第 {line_no} 行: 非法块标量指示符 {indicator!r}")
@@ -357,7 +357,7 @@ def _parse_block_scalar(
     if content_indent is None:
         return ("" if chomp != "+" else "\n"), i
 
-    body: List[str] = []
+    body: list[str] = []
     while j < n:
         raw = lines[j]
         if _is_blank(raw):
@@ -391,9 +391,9 @@ def _parse_block_scalar(
     return (trimmed + "\n") if terminated_by_newline else trimmed, j
 
 
-def _fold_lines(body: List[str]) -> str:
+def _fold_lines(body: list[str]) -> str:
     """折叠块: 相邻非空行用空格连接, 空行折叠为单个换行。"""
-    out: List[str] = []
+    out: list[str] = []
     pending_nl = False
     for line in body:
         if line.strip() == "":
@@ -413,11 +413,11 @@ def _fold_lines(body: List[str]) -> str:
 # 多行普通标量 (缩进续行, 教程 note/narrative 大量使用)
 # --------------------------------------------------------------------------- #
 def _parse_plain_value(
-    lines: List[str],
+    lines: list[str],
     i: int,
     key_indent: int,
     first: str,
-) -> Tuple[Any, int]:
+) -> tuple[Any, int]:
     """解析普通标量, 并折叠缩进更深的续行。
 
     折叠规则 (对齐 YAML 块上下文的 plain 标量):
@@ -427,7 +427,7 @@ def _parse_plain_value(
     - 结尾不追加换行 (PyYAML 行为: 普通标量不携带文档结尾换行)
     """
     n = len(lines)
-    parts: List[str] = [first.strip()]
+    parts: list[str] = [first.strip()]
     while i < n:
         raw = lines[i]
         if _is_blank(raw):
@@ -445,7 +445,7 @@ def _parse_plain_value(
         i += 1
 
     # 折叠
-    out: List[str] = []
+    out: list[str] = []
     pending_newline = False
     for p in parts:
         if p == "":
@@ -466,11 +466,11 @@ def _parse_plain_value(
 # 块结构解析
 # --------------------------------------------------------------------------- #
 def _parse_node(
-    lines: List[str],
+    lines: list[str],
     i: int,
     min_indent: int,
     ends_nl: bool,
-) -> Tuple[Any, int]:
+) -> tuple[Any, int]:
     n = len(lines)
     while i < n and _is_noise(lines[i]):
         i += 1
@@ -490,7 +490,7 @@ def _parse_node(
     return val, nxt
 
 
-def _parse_child(lines: List[str], i: int, indent: int, ends_nl: bool) -> Tuple[Any, int]:
+def _parse_child(lines: list[str], i: int, indent: int, ends_nl: bool) -> tuple[Any, int]:
     """解析 ``key:`` 之下的子节点。
 
     先按子缩进 (``indent + 1``) 找; 找不到时再允许**与父键同缩进的序列**。
@@ -519,9 +519,9 @@ def _parse_child(lines: List[str], i: int, indent: int, ends_nl: bool) -> Tuple[
 
 
 def _parse_seq(
-    lines: List[str], i: int, indent: int, ends_nl: bool
-) -> Tuple[List[Any], int]:
-    items: List[Any] = []
+    lines: list[str], i: int, indent: int, ends_nl: bool
+) -> tuple[list[Any], int]:
+    items: list[Any] = []
     n = len(lines)
     while i < n:
         if _is_noise(lines[i]):
@@ -554,14 +554,14 @@ def _parse_seq(
 
 
 def _parse_map(
-    lines: List[str],
+    lines: list[str],
     i: int,
     indent: int,
     ends_nl: bool,
     first: Optional[str],
-) -> Tuple[Dict[Any, Any], int]:
+) -> tuple[dict[Any, Any], int]:
     """解析映射。``first`` 非空时表示首行已由调用方抽出 (用于 ``- key: value``)。"""
-    out: Dict[Any, Any] = {}
+    out: dict[Any, Any] = {}
     n = len(lines)
 
     def _take(k: Any, val: Any, nxt: int) -> int:
@@ -587,12 +587,12 @@ def _parse_map(
 
 
 def _continue_map(
-    out: Dict[Any, Any],
-    lines: List[str],
+    out: dict[Any, Any],
+    lines: list[str],
     i: int,
     indent: int,
     ends_nl: bool,
-) -> Tuple[Dict[Any, Any], int]:
+) -> tuple[dict[Any, Any], int]:
     n = len(lines)
     while i < n:
         if _is_noise(lines[i]):
@@ -621,10 +621,10 @@ def _continue_map(
 
 
 def _assign_value(
-    out: Dict[Any, Any],
+    out: dict[Any, Any],
     key: Any,
     rest: str,
-    lines: List[str],
+    lines: list[str],
     i: int,
     key_indent: int,
     ends_nl: bool,
@@ -694,7 +694,7 @@ def load(text: Any, Loader: Any = None) -> Any:  # noqa: A002 - 对齐 PyYAML �
     return _impl_safe_load(text, Loader=Loader)
 
 
-def safe_load_all(text: Any) -> List[Any]:
+def safe_load_all(text: Any) -> list[Any]:
     """多文档解析。本实现只返回第一个文档, 多文档请使用 PyYAML。"""
     return [_impl_safe_load(text)]
 
@@ -730,7 +730,7 @@ def _quote_scalar(value: Any) -> str:
     return s
 
 
-def _dump_node(value: Any, indent: int, out: List[str]) -> None:
+def _dump_node(value: Any, indent: int, out: list[str]) -> None:
     pad = " " * indent
     if isinstance(value, dict):
         if not value:
@@ -754,7 +754,7 @@ def _dump_node(value: Any, indent: int, out: List[str]) -> None:
             return
         for item in value:
             if isinstance(item, dict) and item:
-                sub: List[str] = []
+                sub: list[str] = []
                 _dump_node(item, indent + 2, sub)
                 if sub:
                     out.append(f"{pad}- {sub[0][indent + 2:]}")
@@ -792,7 +792,7 @@ def _impl_safe_dump(
     obj = data
     if sort_keys and isinstance(obj, dict):
         obj = {k: obj[k] for k in sorted(obj)}
-    out: List[str] = []
+    out: list[str] = []
     _dump_node(obj, 0, out)
     text = "\n".join(out) + "\n"
     if stream is not None:

@@ -28,7 +28,7 @@ from .protocol import (
 
 
 # ===================================================================== 纯映射
-def approval_request_to_permission_options(req: Dict[str, Any]) -> List[Dict[str, Any]]:
+def approval_request_to_permission_options(req: dict[str, Any]) -> list[dict[str, Any]]:
     """构造下发客户端的 PermissionOption[]。
 
     plan_review 场景扩展为 ``plan_opt_<i>`` / ``plan_approve`` / ``plan_revise`` /
@@ -58,7 +58,7 @@ def approval_request_to_permission_options(req: Dict[str, Any]) -> List[Dict[str
 
 
 def permission_response_to_approval_response(
-    req: Dict[str, Any], response: RequestPermissionResponse,
+    req: dict[str, Any], response: RequestPermissionResponse,
 ) -> ApprovalResponse:
     """客户端响应 -> 引擎 ApprovalResponse。"""
     if response.outcome == "cancelled":
@@ -77,7 +77,7 @@ def permission_response_to_approval_response(
     return ApprovalResponse(decision="rejected")
 
 
-def build_permission_tool_call_update(req: Dict[str, Any]) -> Dict[str, Any]:
+def build_permission_tool_call_update(req: dict[str, Any]) -> dict[str, Any]:
     """构造把 permission 请求关联到具体 tool call 的 ToolCallUpdate。
 
     toolCallId 用前缀线缆 id ``${turnId}:${rawId}``，与所有 tool_call 通知一致，
@@ -86,7 +86,7 @@ def build_permission_tool_call_update(req: Dict[str, Any]) -> Dict[str, Any]:
     raw_id = req.get("toolCallId") or req.get("toolName") or "approval"
     turn_id = req.get("turnId")
     tool_call_id = acp_tool_call_id(turn_id, raw_id) if isinstance(turn_id, int) else raw_id
-    content: List[Dict[str, Any]] = []
+    content: list[dict[str, Any]] = []
     headline = _display_block_to_acp_content(req.get("display"))
     if headline is not None:
         content.append(headline)
@@ -106,7 +106,7 @@ class AcpInteractionBridge:
         self._session_id = session_id
         self._in_flight: set = set()
 
-    async def handle_approval(self, req: Dict[str, Any]) -> ApprovalResponse:
+    async def handle_approval(self, req: dict[str, Any]) -> ApprovalResponse:
         """桥一个 ApprovalRequest；RPC 失败 -> rejected。"""
         tool_call = build_permission_tool_call_update(req)
         options = approval_request_to_permission_options(req)
@@ -122,7 +122,7 @@ class AcpInteractionBridge:
 
 
 # ===================================================================== 内部辅助
-def _parse_response(resp: Dict[str, Any]) -> RequestPermissionResponse:
+def _parse_response(resp: dict[str, Any]) -> RequestPermissionResponse:
     outcome = (resp or {}).get("outcome") or {}
     return RequestPermissionResponse(
         outcome=outcome.get("outcome", "cancelled"),
@@ -130,7 +130,7 @@ def _parse_response(resp: Dict[str, Any]) -> RequestPermissionResponse:
     )
 
 
-def _map_plan_review_option(display: Dict[str, Any], option_id: str) -> ApprovalResponse:
+def _map_plan_review_option(display: dict[str, Any], option_id: str) -> ApprovalResponse:
     if option_id == PLAN_APPROVE_OPTION_ID:
         return ApprovalResponse(decision="approved")
     if option_id == PLAN_REVISE_OPTION_ID:
@@ -149,7 +149,7 @@ def _map_plan_review_option(display: Dict[str, Any], option_id: str) -> Approval
     return ApprovalResponse(decision="rejected")
 
 
-def _display_block_to_acp_content(display: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _display_block_to_acp_content(display: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     if not isinstance(display, dict):
         return None
     kind = display.get("kind")

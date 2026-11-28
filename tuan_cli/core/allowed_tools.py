@@ -24,11 +24,11 @@ from typing import Dict, List, Optional
 class AllowedTools:
     """解析后的 allowedTools 规格。"""
     tools: set[str] = field(default_factory=set)          # 普通工具名
-    bash_scopes: List[str] = field(default_factory=list)  # Bash 作用域 (glob/prefix)
+    bash_scopes: list[str] = field(default_factory=list)  # Bash 作用域 (glob/prefix)
     _bash_all: bool = False
 
     @classmethod
-    def parse(cls, raw: Optional[str]) -> "AllowedTools":
+    def parse(cls, raw: Optional[str]) -> AllowedTools:
         obj = cls()
         if not raw:
             return obj
@@ -93,10 +93,10 @@ class DeniedTools:
     白名单/YOLO —— 用户显式声明"不许用"就该不许用。
     """
     tools: set[str] = field(default_factory=set)          # 普通工具名
-    bash_scopes: List[str] = field(default_factory=list)  # Bash 作用域
+    bash_scopes: list[str] = field(default_factory=list)  # Bash 作用域
 
     @classmethod
-    def parse(cls, raw: Optional[str]) -> "DeniedTools":
+    def parse(cls, raw: Optional[str]) -> DeniedTools:
         obj = cls()
         if not raw:
             return obj
@@ -167,12 +167,12 @@ def mode_tool_filter(tool_name: str, mode_id: str) -> bool:
     """按模式过滤工具调用。返回 True=允许, False=拒绝。
 
     逻辑:
-    - 若模式白名单为空 (如 boundless on android), 拒绝所有工具 (fail-closed)。
+    - 若模式白名单为空 (如 yolo on android), 拒绝所有工具 (fail-closed)。
     - 否则检查 tool_name 是否在白名单中。
     """
     from ..modes.policy import get_mode_policy
     policy = get_mode_policy(mode_id)
     allowlist = policy.tool_allowlist()
     if not allowlist:
-        return False  # 无白名单=默认拒绝（fail-closed，如 boundless on android）
+        return False  # 无白名单=默认拒绝（fail-closed，如 yolo on android）
     return tool_name in allowlist

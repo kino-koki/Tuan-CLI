@@ -1,4 +1,4 @@
-"""external_dispatch agent 工具测试 (tuan_cli/tools/dispatch_tool.py)。
+﻿"""external_dispatch agent 工具测试 (tuan_cli/tools/dispatch_tool.py)。
 
 离线验证 (镜像 tests/test_tool_ecosystem.py 的内核夹具):
 - 插件注册 / ``tools.dispatch.enabled`` 开关 (stub kernel, 不依赖全量装配);
@@ -67,8 +67,7 @@ def test_tool_registered_with_schema(dispatch_ctx):
     assert tool.handler is _dispatch_handler
     props = tool.parameters["properties"]
     assert props["op"]["enum"] == ["list", "route", "status"]
-    assert props["mode"]["enum"] == ["chat", "collaboration", "gantong",
-                                     "lingma", "boundless"]
+    assert props["mode"]["enum"] == ["chat", "sync", "auto", "yolo"]
     assert "task" in props and "agent" in props and "dry_run" in props
     assert tool.parameters["required"] == []
 

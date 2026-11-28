@@ -293,3 +293,100 @@ def test_footer_contains_indicator_when_scrolled(tui):
     tui._scroll_log(-vp)
     footer = "".join(s for _, s in tui._render_footer())
     assert "↑" in footer
+
+
+# ---------------------------------------------------------------- 折行数估算
+
+def test_line_heights_matches_prompt_toolkit_greedy_wrap():
+    """`_line_heights` 必须复现 prompt_toolkit 的逐字符贪心换行规则。
+
+    背景 —— 旧实现用 `ceil(显示宽/列宽)` 估算折行数。这对纯 ASCII 正好
+    (每字 1 列, 剩余列始终整除), 但 prompt_toolkit 的 `wrap_lines` 是**逐
+    字符贪心** (containers.py: `if x + char_width > width: y += 1; x = 0`),
+    宽字符跨过右边界时会被整体推到下一行, 当前行剩余列被浪费。中文每字 2
+    列, 在奇数宽度下边界对齐概率只有 50%, 于是中英混排段落普遍比 ceil 多
+    1 行 —— 虚拟视口切片随之与实际渲染错位, 用户看到"滚轮看历史时内容跳
+    行/被截断"。
+
+    这里对一组 CJK/ASCII 混排样本, 逐字符重放 prompt_toolkit 的贪心规则
+    算出真实行数, 断言 `_line_heights` 的估算与之一致。
+    """
+    from prompt_toolkit.utils import get_cwidth
+
+    def pt_real_rows(text: str, width: int) -> int:
+        rows, x = 1, 0
+        for ch in text:
+            cw = get_cwidth(ch)
+            if x + cw > width:
+                rows += 1
+                x = 0
+            x += cw
+        return max(1, rows)
+
+    cases = [
+        ("AAAAA", 20),
+        ("A" * 25, 20),
+        ("A" * 20, 20),
+        ("中文中文中文中文中文", 20),          # 10 列, 单行
+        ("中文中文中文中文中文中", 20),        # 12 列, 2 行
+        ("中文中文中文中文中文中文中文中文中文中文", 20),  # 20 列, 恰好 1 行
+        ("中文中文中文中文中文中文中文中文中文中文中", 20),  # 22 列, 3 行
+        ("AB中文中文中文中文中文中文中", 20),  # ASCII+CJK 混排
+        ("中文ABC中文ABC中文ABC中", 20),       # 交替混排
+        ("中" * 11, 11),                       # 奇数宽度 + CJK: 旧 ceil 会低估
+        ("中" * 6, 10),                        # 12 列 / 10
+        ("A" * 9 + "中" * 6, 10),              # 混排跨边界
+    ]
+    for text, width in cases:
+        t = _tui(n=0, width=width)
+        try:
+            # 直接放一个 (cls, text) 事件, 绕过 append_log 的截断/换行处理
+            t._events = [("class:text", text)]
+            heights = t._line_heights(t._scrolled_lines())
+            assert heights, "应至少有一行"
+            est = heights[0]
+            real = pt_real_rows(text, width)
+            assert est == real, (
+                f"w={width} est={est} real={real} text={text!r}"
+            )
+        finally:
+            try:
+                t._width_patcher.stop()
+            except Exception:
+                pass
+
+
+def test_line_heights_wide_char_never_underestimates_vs_greedy():
+    """`_greedy_wrap_height` 在随机混排下也必须等于贪心真实行数。
+
+    纯 ASCII / 纯 CJK 的边界情形已由上条覆盖; 这里用一组随机长度与混比的
+    字符串兜底, 确保**任何**折行估算都不会低于真实渲染行数 (低估=跳行)。
+    """
+    import random
+
+    from prompt_toolkit.utils import get_cwidth
+
+    from tuan_cli.tui.common import _greedy_wrap_height
+
+    def pt_real_rows(text: str, width: int) -> int:
+        rows, x = 1, 0
+        for ch in text:
+            cw = get_cwidth(ch)
+            if x + cw > width:
+                rows += 1
+                x = 0
+            x += cw
+        return max(1, rows)
+
+    rng = random.Random(20261128)
+    pool = ["中", "文", "A", "B", "字", "x", "🎉"]  # 🎉 是宽字符 (2 列)
+    widths = [10, 11, 20, 21, 37, 40, 80]
+    for width in widths:
+        for _ in range(300):
+            n = rng.randint(1, 80)
+            text = "".join(rng.choice(pool) for _ in range(n))
+            est = _greedy_wrap_height(text, width)
+            real = pt_real_rows(text, width)
+            assert est == real, (
+                f"w={width} est={est} real={real} text={text!r}"
+            )

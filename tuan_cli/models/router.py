@@ -39,11 +39,11 @@ class ModelPreset:
     max_difficulty: int = 3          # 该模型适合的最大任务难度
     cost_per_1k_input: float = 0.0   # 每 1k 输入 token 的成本 (USD)
     cost_per_1k_output: float = 0.0  # 每 1k 输出 token 的成本 (USD)
-    capabilities: List[str] = field(default_factory=list)  # 能力标签
+    capabilities: list[str] = field(default_factory=list)  # 能力标签
 
 
 # 内置模型预设 —— 按 tier 分层, 覆盖主流供应商
-MODEL_PRESETS: List[ModelPreset] = [
+MODEL_PRESETS: list[ModelPreset] = [
     # ---- Tier 1: 免费 / 极低价 (适合简单任务) ----
     ModelPreset(
         provider="deepseek", model="deepseek-chat",
@@ -191,7 +191,7 @@ MODEL_PRESETS: List[ModelPreset] = [
 # 当模型不在 MODEL_PRESETS 中时, 按 provider_catalog 的 tier 字段提供合理默认价,
 # 避免所有未知模型都用同一个粗糙默认价 (0.001/1k), 导致成本统计失真。
 # tier 值: free (0) | cheap (1) | standard (2)
-_TIER_DEFAULT_COST: Dict[str, Dict[str, float]] = {
+_TIER_DEFAULT_COST: dict[str, dict[str, float]] = {
     "free": {"input": 0.0, "output": 0.0},
     "cheap": {"input": 0.0001, "output": 0.0003},
     "standard": {"input": 0.0015, "output": 0.006},
@@ -232,7 +232,7 @@ class CostTracker:
     """成本追踪器: 记录并汇总所有模型调用的成本。"""
 
     def __init__(self) -> None:
-        self._records: List[CostRecord] = []
+        self._records: list[CostRecord] = []
         self._session_start = time.time()
 
     def record(
@@ -240,7 +240,7 @@ class CostTracker:
         provider: str,
         model: str,
         task_difficulty: int,
-        usage: Dict[str, int],
+        usage: dict[str, int],
         duration: float = 0.0,
     ) -> CostRecord:
         """记录一次模型调用的成本。"""
@@ -276,7 +276,7 @@ class CostTracker:
         return sum(r.cost_usd for r in self._records)
 
     @property
-    def total_tokens(self) -> Dict[str, int]:
+    def total_tokens(self) -> dict[str, int]:
         return {
             "prompt": sum(r.prompt_tokens for r in self._records),
             "completion": sum(r.completion_tokens for r in self._records),
@@ -284,7 +284,7 @@ class CostTracker:
         }
 
     @property
-    def records(self) -> List[CostRecord]:
+    def records(self) -> list[CostRecord]:
         return list(self._records)
 
     def summary(self) -> str:
@@ -308,7 +308,7 @@ class CostTracker:
         ]
 
         # 按模型分组统计
-        by_model: Dict[str, List[CostRecord]] = {}
+        by_model: dict[str, list[CostRecord]] = {}
         for r in self._records:
             key = f"{r.provider}/{r.model}"
             by_model.setdefault(key, []).append(r)
@@ -323,7 +323,7 @@ class CostTracker:
                         f"${model_cost:.4f}")
 
         # 按难度分布
-        diff_counts: Dict[int, int] = {}
+        diff_counts: dict[int, int] = {}
         for r in self._records:
             diff_counts[r.task_difficulty] = diff_counts.get(r.task_difficulty, 0) + 1
         if diff_counts:
@@ -368,9 +368,9 @@ class ModelRouter:
     def select_model(
         self,
         difficulty: int,
-        available_providers: Optional[List[str]] = None,
-        required_capabilities: Optional[List[str]] = None,
-    ) -> Tuple[str, str]:
+        available_providers: Optional[list[str]] = None,
+        required_capabilities: Optional[list[str]] = None,
+    ) -> tuple[str, str]:
         """根据难度选择最合适的模型。
 
         Args:
@@ -381,7 +381,7 @@ class ModelRouter:
         Returns:
             (provider, model) 元组
         """
-        candidates: List[ModelPreset] = []
+        candidates: list[ModelPreset] = []
 
         for preset in self._available_presets:
             # 检查供应商是否可用
@@ -420,8 +420,8 @@ class ModelRouter:
         self,
         task: str,
         context: str = "",
-        available_providers: Optional[List[str]] = None,
-    ) -> Dict[str, Any]:
+        available_providers: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
         """完整的路由流程: 估算难度 → 选择模型 → 返回路由决策。"""
         difficulty = self.estimate_difficulty(task, context)
         provider, model = self.select_model(difficulty, available_providers)
@@ -460,7 +460,7 @@ class ModelRouter:
     # ------------------------------------------------------------ 自动路由决策
 
     @staticmethod
-    def available_provider_names() -> List[str]:
+    def available_provider_names() -> list[str]:
         """返回当前环境「已配置密钥」的供应商名。
 
         失败保险的核心: 自动路由**绝不**切换到用户没有配置密钥的供应商,
@@ -505,9 +505,9 @@ class ModelRouter:
         current_provider: Optional[str] = None,
         current_model: Optional[str] = None,
         has_images: bool = False,
-        available_providers: Optional[List[str]] = None,
+        available_providers: Optional[list[str]] = None,
         difficulty_override: int = 0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """能力感知的自动路由决策 (外层包装: 叠加 C-5.4 离线自动降级)。
 
         实际决策逻辑见 :meth:`_decide_raw`; 本层在其产出后调用
@@ -527,9 +527,9 @@ class ModelRouter:
         current_provider: Optional[str] = None,
         current_model: Optional[str] = None,
         has_images: bool = False,
-        available_providers: Optional[List[str]] = None,
+        available_providers: Optional[list[str]] = None,
         difficulty_override: int = 0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """能力感知的自动路由决策: 返回是否应切换模型及目标。
 
         决策规则 (省钱 + 不降质 + 失败保险):
@@ -585,7 +585,7 @@ class ModelRouter:
         # 路由目标更贵且无额外能力 → 不切换
         return self._decision(chosen, difficulty, False, "保持当前模型 (路由目标更贵且无额外能力)")
 
-    def _decision(self, chosen: Any, difficulty: int, switch: bool, reason: str) -> Dict[str, Any]:
+    def _decision(self, chosen: Any, difficulty: int, switch: bool, reason: str) -> dict[str, Any]:
         return {
             "difficulty": difficulty,
             "provider": chosen.provider if chosen else self.default_provider,
@@ -617,11 +617,10 @@ def _pick_local_model() -> str:
             return str(status["llamacpp"]["models"][0])
     except Exception as exc:  # noqa: BLE001 - 探测失败按无本地模型处理
         log.warning("_pick_local_model(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return ""
 
 
-def apply_offline_fallback(decision: Dict[str, Any]) -> Dict[str, Any]:
+def apply_offline_fallback(decision: dict[str, Any]) -> dict[str, Any]:
     """把云端路由决策按网络状态改写 (C-5.4 / C-5.6)。
 
     - 在线: 原样返回; 若此前处于离线降级则清标记 (网络恢复自动切回云端);

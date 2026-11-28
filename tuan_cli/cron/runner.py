@@ -31,9 +31,9 @@ class CronRunner:
         self.workspace = workspace
         self.home = home
 
-    def run_job(self, job: Dict[str, Any], *, stream: bool = False) -> Dict[str, Any]:
+    def run_job(self, job: dict[str, Any], *, stream: bool = False) -> dict[str, Any]:
         """执行单个 cron 任务, 返回 {ok, output, error} 并把结果写进会话流。"""
-        store: Optional["CronStore"] = self.kernel.get("cron_store")
+        store: Optional[CronStore] = self.kernel.get("cron_store")
         max_out = int(self.config.get("cron.max_output_chars", 4000)) if self.config else 4000
         session = SessionStore(self.home)
         session.append("session.meta", {
@@ -50,7 +50,7 @@ class CronRunner:
         # (否则守护心跳停摆, 后面所有到期任务全部饿死)。到点强判失败,
         # 工作线程留作 daemon 线程, 由进程退出回收。
         timeout = float(self.config.get("cron.job_timeout", 600)) if self.config else 600.0
-        holder: Dict[str, str] = {}
+        holder: dict[str, str] = {}
 
         def _target() -> None:
             try:
@@ -148,7 +148,7 @@ def run_due_jobs(
     home: Path,
     *,
     stream: bool = False,
-    on_job: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
+    on_job: Optional[Callable[[dict[str, Any], dict[str, Any]], None]] = None,
 ) -> int:
     """执行所有到期任务, 返回执行数量。tick 与守护共用。"""
     store = kernel.get("cron_store")
@@ -176,7 +176,7 @@ def run_due_jobs(
         return done
 
 
-def _write_output(job: Dict[str, Any], out: str, err: Optional[str]) -> None:
+def _write_output(job: dict[str, Any], out: str, err: Optional[str]) -> None:
     """把任务结果写入 job.output 指定的文件 (供监控/CI 消费), 失败静默。"""
     target = job.get("output")
     if not target:
@@ -192,7 +192,7 @@ def _write_output(job: Dict[str, Any], out: str, err: Optional[str]) -> None:
         pass
 
 
-def _notify(job: Dict[str, Any], err: Optional[str]) -> None:
+def _notify(job: dict[str, Any], err: Optional[str]) -> None:
     """任务执行完成后发送桌面通知 (失败/成功都提示, 失败带原因)。"""
     try:
         from ..ext.notify_engine import NotifyEngine
@@ -204,7 +204,6 @@ def _notify(job: Dict[str, Any], err: Optional[str]) -> None:
         NotifyEngine().notify({"title": title, "message": message})
     except Exception as exc:  # noqa: BLE001
         log.warning("_notify(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 # 延迟导入避免循环引用 (CronStore 在 store.py)

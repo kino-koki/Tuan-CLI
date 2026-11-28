@@ -49,9 +49,9 @@ class PluginError(Exception):
 def plugin(
     name: str,
     version: str = "0.1.0",
-    provides: Optional[List[str]] = None,
-    requires: Optional[List[str]] = None,
-) -> Callable[[Type[Plugin]], Type[Plugin]]:
+    provides: Optional[list[str]] = None,
+    requires: Optional[list[str]] = None,
+) -> Callable[[type[Plugin]], type[Plugin]]:
     """装饰器: 一行声明插件元数据, 无需手动设置类属性。
 
     用法::
@@ -62,7 +62,7 @@ def plugin(
                 kernel.provide("my_svc", MyImpl(), owner=self.name)
     """
 
-    def decorator(cls: Type[Plugin]) -> Type[Plugin]:
+    def decorator(cls: type[Plugin]) -> type[Plugin]:
         cls.name = name
         cls.version = version
         cls.provides = list(provides or [])
@@ -88,12 +88,12 @@ class Plugin:
 
     name: str = ""
     version: str = "0.1.0"
-    _class_provides: List[str] = []   # 类级别默认值 (不会被 __init__ 修改)
-    _class_requires: List[str] = []   # 类级别默认值 (不会被 __init__ 修改)
+    _class_provides: list[str] = []   # 类级别默认值 (不会被 __init__ 修改)
+    _class_requires: list[str] = []   # 类级别默认值 (不会被 __init__ 修改)
 
     def __init__(self, name: str = "", version: str = "",
-                 provides: Optional[List[str]] = None,
-                 requires: Optional[List[str]] = None) -> None:
+                 provides: Optional[list[str]] = None,
+                 requires: Optional[list[str]] = None) -> None:
         if name:
             self.name = name
         if version:
@@ -122,10 +122,10 @@ class Plugin:
                 or []
             )
 
-    def activate(self, kernel: "Kernel") -> None:
+    def activate(self, kernel: Kernel) -> None:
         """插件被激活时调用, 通常在此向内核注册服务。"""
 
-    def deactivate(self, kernel: "Kernel") -> None:
+    def deactivate(self, kernel: Kernel) -> None:
         """插件被停用时调用。"""
 
 
@@ -141,13 +141,13 @@ class ServiceContainer:
     """
 
     def __init__(self) -> None:
-        self._services: Dict[str, Any] = {}
-        self._factories: Dict[str, Callable[[], Any]] = {}
-        self._service_owner: Dict[str, str] = {}
+        self._services: dict[str, Any] = {}
+        self._factories: dict[str, Callable[[], Any]] = {}
+        self._service_owner: dict[str, str] = {}
         # 多贡献者增强叠加存储: service -> [(owner, placement, impl)]
-        self._contributions: Dict[str, List[Tuple[str, str, Any]]] = {}
-        self._on_provide: Dict[str, List[Callable[[str, Any], None]]] = {}
-        self._on_require: Dict[str, List[Callable[[str, Any], None]]] = {}
+        self._contributions: dict[str, list[tuple[str, str, Any]]] = {}
+        self._on_provide: dict[str, list[Callable[[str, Any], None]]] = {}
+        self._on_require: dict[str, list[Callable[[str, Any], None]]] = {}
         self._lock = threading.RLock()
 
     def provide(self, service: str, impl: Any, owner: str = "") -> None:
@@ -187,7 +187,7 @@ class ServiceContainer:
         with self._lock:
             return service in self._services or service in self._factories
 
-    def available_services(self) -> "set[str]":
+    def available_services(self) -> set[str]:
         """当前可获取的全部服务名 (含懒工厂; 不触发实例化)。"""
         with self._lock:
             return set(self._services) | set(self._factories)
@@ -221,7 +221,7 @@ class ServiceContainer:
         for i, impl in enumerate(contributors):
             self.extend_service(service, impl, owner=f"{owner}#{i}" if owner else owner, placement=placement)
 
-    def contributions(self, service: str) -> List[Tuple[str, str, Any]]:
+    def contributions(self, service: str) -> list[tuple[str, str, Any]]:
         """取某服务的全部叠加贡献者: [(owner, placement, impl)]。"""
         with self._lock:
             return list(self._contributions.get(service, []))
@@ -295,7 +295,7 @@ class ServiceContainer:
                 return inst
         raise PluginError(f"所需服务不存在: {service}")
 
-    def typed(self, service: str, typ: Type[T]) -> T:
+    def typed(self, service: str, typ: type[T]) -> T:
         """类型安全的服务访问。"""
         inst = self.require(service)
         if not isinstance(inst, typ):
@@ -314,13 +314,13 @@ class ServiceContainer:
         self._on_require.setdefault(service, []).append(hook)
 
     @property
-    def services(self) -> List[str]:
+    def services(self) -> list[str]:
         with self._lock:
             all_svcs = set(self._services.keys()) | set(self._factories.keys())
             return sorted(all_svcs)
 
     @property
-    def service_owners(self) -> Dict[str, str]:
+    def service_owners(self) -> dict[str, str]:
         return dict(self._service_owner)
 
 
@@ -332,7 +332,7 @@ class AggregateProxy:
     下一个贡献者。attribute 读取取首个提供该属性的贡献者 (基础优先)。
     """
 
-    def __init__(self, order: List[Tuple[str, str, Any]], on_fail: str = "skip") -> None:
+    def __init__(self, order: list[tuple[str, str, Any]], on_fail: str = "skip") -> None:
         self.__dict__["_order"] = order
         self.__dict__["_on_fail"] = on_fail
         self.__dict__["_cache"] = {}  # 缓存已创建的 invoker, 避免每次 __getattr__ 重建
@@ -396,10 +396,10 @@ class Middleware:
     """事件中间件: 在事件派发前拦截/修改 payload。"""
     priority: int = 100  # 越小越先执行
     name: str = ""
-    handler: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]] = field(
+    handler: Callable[[dict[str, Any]], Optional[dict[str, Any]]] = field(
         default=lambda payload: payload
     )
-    event_filter: Optional[List[str]] = field(default=None)
+    event_filter: Optional[list[str]] = field(default=None)
     # event_filter 为 None 表示匹配所有事件; 非空则只对列表中的事件生效
 
 
@@ -413,7 +413,7 @@ class MiddlewareEventBus:
     """
 
     def __init__(self) -> None:
-        self._middleware: List[Middleware] = []
+        self._middleware: list[Middleware] = []
         self._middleware_lock = threading.Lock()
 
     def add_middleware(self, mw: Middleware) -> None:
@@ -429,7 +429,7 @@ class MiddlewareEventBus:
             self._middleware = [m for m in self._middleware if m.name != name]
             return len(self._middleware) < before
 
-    def process(self, event_type: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def process(self, event_type: str, payload: dict[str, Any]) -> Optional[dict[str, Any]]:
         """通过中间件管线处理 payload。返回 None 表示事件被阻止。"""
         # 快照: 在锁内复制列表, 避免迭代期间被 add/remove 修改
         with self._middleware_lock:
@@ -449,7 +449,7 @@ class MiddlewareEventBus:
         return result
 
     @property
-    def middleware_names(self) -> List[str]:
+    def middleware_names(self) -> list[str]:
         with self._middleware_lock:
             return [m.name for m in self._middleware]
 
@@ -461,7 +461,7 @@ class KernelEvent:
     seq: int
     ts: float
     type: str
-    payload: Dict[str, Any]
+    payload: dict[str, Any]
 
 
 # =================================================================== 插件容器
@@ -475,10 +475,10 @@ class Kernel:
     - @plugin 装饰器简化插件声明
     """
 
-    def __init__(self, on_event_overflow: Optional[Callable[[List[KernelEvent]], None]] = None) -> None:
-        self._plugins: Dict[str, Plugin] = {}
-        self._hooks: Dict[str, List[Callable[[Dict[str, Any]], None]]] = {}
-        self._events: List[KernelEvent] = []
+    def __init__(self, on_event_overflow: Optional[Callable[[list[KernelEvent]], None]] = None) -> None:
+        self._plugins: dict[str, Plugin] = {}
+        self._hooks: dict[str, list[Callable[[dict[str, Any]], None]]] = {}
+        self._events: list[KernelEvent] = []
         self._lock = threading.RLock()
         self._seq = 0
         self._on_event_overflow = on_event_overflow
@@ -526,7 +526,7 @@ class Kernel:
                 }
                 raise PluginError(f"插件依赖无法满足: {detail}")
 
-    def _unsatisfied_requires(self, plugin: Plugin, activated: set[str]) -> List[str]:
+    def _unsatisfied_requires(self, plugin: Plugin, activated: set[str]) -> list[str]:
         """返回 plugin 尚未满足的依赖列表 (空列表 = 全部满足, 可以激活)。
 
         满足条件 (任一即可):
@@ -553,7 +553,7 @@ class Kernel:
                 self.emit("plugin.error", {"name": plugin.name, "error": str(exc)})
 
     @property
-    def plugins(self) -> Dict[str, Plugin]:
+    def plugins(self) -> dict[str, Plugin]:
         return dict(self._plugins)
 
     # ------------------------------------------------------------------ 服务 (兼容层 -> ServiceContainer)
@@ -575,7 +575,7 @@ class Kernel:
 
     # ------------------------------------------------------------------ 事件
 
-    def on(self, event_type: Union[str, Any], handler: Callable[[Dict[str, Any]], None]) -> None:
+    def on(self, event_type: Union[str, Any], handler: Callable[[dict[str, Any]], None]) -> None:
         """订阅内核事件。
 
         event_type: EventType 枚举值 (推荐) 或字符串 (向后兼容); "*" 为通配。
@@ -584,7 +584,7 @@ class Kernel:
         with self._lock:
             self._hooks.setdefault(key, []).append(handler)
 
-    def emit(self, event_type: Union[str, Any], payload: Optional[Dict[str, Any]] = None) -> None:
+    def emit(self, event_type: Union[str, Any], payload: Optional[dict[str, Any]] = None) -> None:
         """发射内核事件 (经中间件管线处理)。
 
         event_type: EventType 枚举值 (推荐) 或字符串 (向后兼容)。
@@ -655,5 +655,5 @@ class Kernel:
         log.error("事件处理器异常 (type=%s): %s", event_type, exc)
 
     @property
-    def events(self) -> List[KernelEvent]:
+    def events(self) -> list[KernelEvent]:
         return list(self._events)

@@ -41,7 +41,7 @@ def _gen_dir(workspace: Path) -> Path:
     return workspace / _GEN_DIR
 
 
-def _row(path: Path) -> Dict[str, Any]:
+def _row(path: Path) -> dict[str, Any]:
     st = path.stat()
     return {
         "file": path.name,
@@ -93,7 +93,7 @@ def cmd_image(args: Any) -> int:
             console.print("  [dim](空)[/dim]")
             return 0
         total_bytes = sum(r["size_bytes"] for r in rows)
-        by_prefix: Dict[str, int] = {}
+        by_prefix: dict[str, int] = {}
         for r in rows:
             pfx = _prefix_from_name(r["file"])
             by_prefix[pfx] = by_prefix.get(pfx, 0) + 1

@@ -11,7 +11,6 @@ from typing import Any, Tuple
 
 from ..ui.format import Table
 
-from ..self_improve.plugin import SelfImprovePlugin
 from ..ui.plain_console import console
 
 
@@ -21,7 +20,7 @@ def build_kernel(*a: Any, **k: Any) -> Any:
     return _f(*a, **k)
 
 
-def _load_service(args: Any) -> Tuple[Any, Any]:
+def _load_service(args: Any) -> tuple[Any, Any]:
     kernel = build_kernel(profile=getattr(args, "profile", "default"),
                             patch_file=getattr(args, "patch", None))
     # build_kernel 已 activate_all, self_improve 服务已就绪

@@ -76,7 +76,7 @@ def canonicalize(event_type: str) -> str:
     return event_type
 
 
-def normalize_record(record: Dict[str, Any]) -> Dict[str, Any]:
+def normalize_record(record: dict[str, Any]) -> dict[str, Any]:
     """把一条原始事件记录规整为规范形态 (不改原 dict, 返回新 dict)。
 
     处理:
@@ -95,15 +95,15 @@ def normalize_record(record: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------ 工具构造器
-def session_update(status: str, **extra: Any) -> Dict[str, Any]:
+def session_update(status: str, **extra: Any) -> dict[str, Any]:
     return {"type": AgentEvent.SESSION_UPDATE, "status": status, **extra}
 
 
-def task_update(status: str, **extra: Any) -> Dict[str, Any]:
+def task_update(status: str, **extra: Any) -> dict[str, Any]:
     return {"type": AgentEvent.TASK_UPDATE, "status": status, **extra}
 
 
-def tool_call(name: str, arguments: str = "", tool_call_id: str = "") -> Dict[str, Any]:
+def tool_call(name: str, arguments: str = "", tool_call_id: str = "") -> dict[str, Any]:
     return {
         "type": AgentEvent.TOOL_CALL,
         "name": name,
@@ -113,7 +113,7 @@ def tool_call(name: str, arguments: str = "", tool_call_id: str = "") -> Dict[st
 
 
 def tool_call_update(tool_call_id: str, status: str = "completed",
-                    result: str = "", name: str = "") -> Dict[str, Any]:
+                    result: str = "", name: str = "") -> dict[str, Any]:
     return {
         "type": AgentEvent.TOOL_CALL_UPDATE,
         "toolCallId": tool_call_id,
@@ -123,5 +123,5 @@ def tool_call_update(tool_call_id: str, status: str = "completed",
     }
 
 
-def agent_message_chunk(text: str) -> Dict[str, Any]:
+def agent_message_chunk(text: str) -> dict[str, Any]:
     return {"type": AgentEvent.AGENT_MESSAGE_CHUNK, "text": text}

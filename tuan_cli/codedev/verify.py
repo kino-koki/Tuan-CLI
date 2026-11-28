@@ -52,10 +52,10 @@ class Diagnostic:
 @dataclass
 class VerificationReport:
     cwd: str
-    ran: List[str] = field(default_factory=list)        # 实际执行的检测器
-    diagnostics: List[Diagnostic] = field(default_factory=list)
+    ran: list[str] = field(default_factory=list)        # 实际执行的检测器
+    diagnostics: list[Diagnostic] = field(default_factory=list)
     elapsed_ms: float = 0.0
-    raw: Dict[str, str] = field(default_factory=dict)   # 检测器 → 原始输出(截断)
+    raw: dict[str, str] = field(default_factory=dict)   # 检测器 → 原始输出(截断)
 
     @property
     def ok(self) -> bool:
@@ -65,8 +65,8 @@ class VerificationReport:
     def error_count(self) -> int:
         return sum(1 for d in self.diagnostics if d.severity == "error")
 
-    def by_file(self) -> Dict[str, List[Diagnostic]]:
-        out: Dict[str, List[Diagnostic]] = {}
+    def by_file(self) -> dict[str, list[Diagnostic]]:
+        out: dict[str, list[Diagnostic]] = {}
         for d in self.diagnostics:
             out.setdefault(d.file, []).append(d)
         return out
@@ -85,7 +85,7 @@ class VerificationReport:
 
 
 # 常见错误 → 修复提示（按 code 命中；弱模型拿到直接照做）
-_HINTS: Dict[str, str] = {
+_HINTS: dict[str, str] = {
     "F401": "该导入未使用, 删除或移动到 __all__",
     "F811": "重复定义/重名, 改名或删除其一",
     "F821": "未定义名称, 需 import 或拼写修正",
@@ -100,7 +100,7 @@ _HINTS: Dict[str, str] = {
     "E999": "语法错误, 先修复语法",
 }
 
-_LINE_PATTERNS: Dict[str, re.Pattern] = {
+_LINE_PATTERNS: dict[str, re.Pattern] = {
     "ruff": re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?:(?P<sev>error|warning): )?(?P<code>\w+) (?P<msg>.*)$"),
     "flake8": re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?:(?P<sev>error|warning): )?(?P<code>\w+) (?P<msg>.*)$"),
     "mypy": re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?P<sev>error|warning|note): (?P<msg>.*)$"),
@@ -111,11 +111,11 @@ _LINE_PATTERNS: Dict[str, re.Pattern] = {
 }
 
 
-def _parse(name: str, text: str) -> List[Diagnostic]:
+def _parse(name: str, text: str) -> list[Diagnostic]:
     pat = _LINE_PATTERNS.get(name)
     if not pat:
         return []
-    out: List[Diagnostic] = []
+    out: list[Diagnostic] = []
     for line in text.splitlines():
         m = pat.match(line.strip())
         if not m:
@@ -145,14 +145,14 @@ def _parse(name: str, text: str) -> List[Diagnostic]:
 class Verifier:
     """运行项目检测器并解析成统一 Diagnostic。"""
 
-    def __init__(self, allow: Optional[List[str]] = None, deny: Optional[List[str]] = None,
+    def __init__(self, allow: Optional[list[str]] = None, deny: Optional[list[str]] = None,
                  timeout: float = 120.0) -> None:
         self.allow = allow
         self.deny = deny
         self.timeout = timeout
 
-    def _select(self, cwd: str) -> List[Tuple[str, List[str]]]:
-        chosen: List[Tuple[str, List[str]]] = []
+    def _select(self, cwd: str) -> list[tuple[str, list[str]]]:
+        chosen: list[tuple[str, list[str]]] = []
         for name, markers, cmd, _ in _DETECTORS:
             if self.allow and name not in self.allow:
                 continue
@@ -162,7 +162,7 @@ class Verifier:
                 chosen.append((name, cmd))
         return chosen
 
-    def verify(self, cwd: str | Path, extra_commands: Optional[List[List[str]]] = None,
+    def verify(self, cwd: str | Path, extra_commands: Optional[list[list[str]]] = None,
                kernel: Any = None, confirm: Optional[Callable[[str], bool]] = None,
                ) -> VerificationReport:
         cwd = str(cwd)
@@ -210,10 +210,10 @@ class Verifier:
         return report
 
     @staticmethod
-    def available() -> List[str]:
+    def available() -> list[str]:
         """当前环境实际可用的检测器（命令在 PATH 中）。"""
         import shutil
-        out: List[str] = []
+        out: list[str] = []
         for name, _, cmd, _ in _DETECTORS:
             exe = cmd[0]
             if exe in ("npx", "go", "cargo"):

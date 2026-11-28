@@ -35,7 +35,7 @@ def todo_file_path(workspace: Path) -> Path:
     return Path(workspace) / TODO_FILE_NAME
 
 
-def load_disk_todos(workspace: Path) -> List[Dict[str, Any]]:
+def load_disk_todos(workspace: Path) -> list[dict[str, Any]]:
     """从工作区加载任务清单; 文件缺失/损坏时返回空列表 (容错, 不抛错)。"""
     path = todo_file_path(workspace)
     try:
@@ -46,11 +46,10 @@ def load_disk_todos(workspace: Path) -> List[Dict[str, Any]]:
             return [t for t in data if isinstance(t, dict) and t.get("content")]
     except Exception as exc:  # noqa: BLE001 - 损坏的清单不应阻断 Agent
         log.warning("load_disk_todos(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return []
 
 
-def save_disk_todos(workspace: Path, todos: List[Dict[str, Any]]) -> Path:
+def save_disk_todos(workspace: Path, todos: list[dict[str, Any]]) -> Path:
     """把任务清单写入工作区 .tuan/todo.json; 返回写入路径。"""
     path = todo_file_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -64,11 +63,11 @@ def save_disk_todos(workspace: Path, todos: List[Dict[str, Any]]) -> Path:
 # ------------------------------------------------------------------ 校验 (与 session_tools 同语义)
 
 
-def _validate_todos(todos: Any) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
+def _validate_todos(todos: Any) -> tuple[Optional[list[dict[str, Any]]], Optional[str]]:
     """返回 (cleaned, error_msg)。cleaned 与 error_msg 互斥。"""
     if not isinstance(todos, list) or not todos:
         return None, "[错误] todo_write 需要非空的 todos 数组 (全量覆盖语义)"
-    cleaned: List[Dict[str, Any]] = []
+    cleaned: list[dict[str, Any]] = []
     for i, item in enumerate(todos, 1):
         if not isinstance(item, dict):
             return None, f"[错误] 第 {i} 项不是对象: {item!r}"
@@ -120,20 +119,18 @@ def _todo_write_handler(ctx: ToolContext, todos: Any = None, **_kwargs: Any) -> 
         ctx.kernel.emit("todos.updated", {"todos": list(cleaned)})
     except Exception as exc:  # noqa: BLE001
         log.warning("_todo_write_handler(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 派发 TaskCompleted（对每个新完成任务）
     for t in newly_completed:
         try:
             _LC.emit("TaskCompleted", {"task": dict(t)})
         except Exception as exc:  # noqa: BLE001 - 通知类吞异常
             log.warning("_todo_write_handler(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     done = sum(1 for t in cleaned if t["status"] == "completed")
     return f"任务清单已更新 ({done}/{len(cleaned)} 完成)。"
 
 
 def _todo_list_handler(ctx: ToolContext, **_kwargs: Any) -> str:
-    todos: List[Dict[str, Any]] = list(getattr(ctx, "todos", None) or [])
+    todos: list[dict[str, Any]] = list(getattr(ctx, "todos", None) or [])
     if not todos:
         # 内存态为空时从工作区恢复 (跨会话/新 Agent 场景)
         todos = load_disk_todos(Path(getattr(ctx, "workspace", ".") or "."))

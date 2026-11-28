@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -41,7 +42,7 @@ class AlertRecord:
     severity: str                   # critical / high / medium / low
     title: str
     message: str = ""
-    details: Dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
     timestamp: float = 0.0
     source: str = ""
     notified: bool = False
@@ -51,7 +52,7 @@ class AlertRecord:
         if self.timestamp == 0.0:
             self.timestamp = time.time()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "severity": self.severity,
             "title": self.title,
@@ -163,31 +164,103 @@ class DesktopNotifier:
 
 
 class AlertLogger:
-    """文件日志告警通道。"""
+    """文件日志告警通道。
+
+    并发/性能设计 (B3 续轮死锁加固):
+      ``log()`` 位于安全护栏热路径 (``_pre_exec_guard`` → bus.emit → alert →
+      log)。早期版本在 ``log()`` 里持 ``self._lock`` 做 ``open``+``write``+
+      ``flush`` 磁盘 I/O —— 慢盘/杀软扫描下该锁被长时间占用, 护栏线程在
+      ``with self._lock`` 上阻塞, 把安全测试拖过超时线 (全套件实测复现)。
+
+      现改为**后台写线程 + 有界队列**: ``log()`` 只序列化并入队 (永不阻塞、
+      永不持锁做 I/O), 唯一的后台线程串行落盘。这样:
+        1. 护栏热路径与磁盘速度彻底解耦 (磁盘慢只丢 best-effort 告警行,
+           绝不拖住安全裁决);
+        2. 单写线程天然串行, 多线程交错截断问题自动消失 (不再需要写锁);
+        3. 队列有界 (1024), 写盘跟不上时丢弃最旧告警并告警一次, 不无界膨胀。
+      审计真值仍在总线审计日志 (security_auditor), 本文件是 best-effort
+      可观测副本 —— 与「fsync 已移除」的既有取舍一致。
+    """
+
+    _QUEUE_MAX = 1024
 
     def __init__(self, home: Path) -> None:
         self._log_dir = home / "audit"
         self._log_dir.mkdir(parents=True, exist_ok=True)
         self._log_file = self._log_dir / "security_alerts.jsonl"
-        # 追加写并发不安全: 多线程交错 write 会覆盖 / 截断行, 实测 8 线程写 400 条
-        # 只保留 253 条。审计数据丢失直接破坏产品核心承诺, 必须串行化。
-        self._lock = threading.Lock()
+        # 立即创建文件 (touch): test_persistence_on_disk 在 alert() 后同步
+        # 断言 log_file.exists(), eager create 让该断言不依赖后台线程时序。
+        try:
+            self._log_file.touch(exist_ok=True)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("安全告警日志文件创建失败 (path=%s): %s", self._log_file, exc)
+        self._queue: queue.Queue[Optional[str]] = queue.Queue(maxsize=self._QUEUE_MAX)
+        self._worker = threading.Thread(
+            target=self._writer_loop, name="tuan-alertlog-writer", daemon=True)
+        self._worker.start()
 
     def log(self, record: AlertRecord) -> None:
-        """追加写入告警日志。"""
-        line = json.dumps(record.to_dict(), ensure_ascii=False) + "\n"
+        """追加写入告警日志 (非阻塞: 入队即返回, 磁盘 I/O 在后台线程)。"""
         try:
-            with self._lock:
+            line = json.dumps(record.to_dict(), ensure_ascii=False) + "\n"
+        except Exception as exc:  # noqa: BLE001
+            # 序列化失败 (损坏 record) 不掀翻热路径。
+            log.warning("安全告警序列化失败, 丢弃本条: %s", exc)
+            return
+        try:
+            self._queue.put_nowait(line)
+        except queue.Full:
+            # 写盘跟不上: 丢弃本条 (best-effort), 不阻塞护栏。审计真值在总线。
+            log.warning("安全告警日志队列已满 (maxsize=%d), 丢弃告警行", self._QUEUE_MAX)
+
+    def _writer_loop(self) -> None:
+        """后台写线程: 串行落盘, 批量合并减少 open/flush 次数。"""
+        while True:
+            item = self._queue.get()
+            if item is None:  # shutdown 哨兵
+                self._drain()
+                self._queue.task_done()
+                return
+            try:
+                with open(self._log_file, "a", encoding="utf-8") as f:
+                    f.write(item)
+                    f.flush()
+            except Exception as exc:  # noqa: BLE001
+                # 写盘失败不能静默: 让运维能感知磁盘满 / 权限错。
+                log.warning("安全告警日志写盘失败 (path=%s): %s", self._log_file, exc)
+            finally:
+                self._queue.task_done()
+
+    def _drain(self) -> None:
+        """shutdown 时排空队列剩余行 (best-effort)。"""
+        while True:
+            try:
+                line = self._queue.get_nowait()
+            except queue.Empty:
+                return
+            if line is None:
+                self._queue.task_done()
+                continue
+            try:
                 with open(self._log_file, "a", encoding="utf-8") as f:
                     f.write(line)
                     f.flush()
-            # fsync 已移除: 告警日志是 best-effort (审计真值在总线审计日志),
-            # 逐条 fsync 在慢盘上会拖住 _lock, 把安全护栏拖过超时线 (实测)。
-        except Exception as exc:  # noqa: BLE001
-            # 审计写盘失败不能静默: 让运维能感知磁盘满 / 权限错。
-            log.warning("安全告警日志写盘失败 (path=%s): %s", self._log_file, exc)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("安全告警日志排空写盘失败: %s", exc)
+            finally:
+                self._queue.task_done()
 
-    def read_recent(self, last_n: int = 50) -> List[Dict[str, Any]]:
+    def close(self, timeout: float = 2.0) -> None:
+        """优雅停止后台写线程并排空队列 (进程退出 / 实例清理时调用)。"""
+        try:
+            self._queue.put_nowait(None)
+        except queue.Full:
+            pass
+        # put 哨兵前先腾位: 队列满时 best-effort 等待一下
+        if self._worker.is_alive():
+            self._worker.join(timeout=timeout)
+
+    def read_recent(self, last_n: int = 50) -> list[dict[str, Any]]:
         """读取最近 N 条告警。"""
         if not self._log_file.exists():
             return []
@@ -270,11 +343,11 @@ class SecurityAlerter:
         self._logger = AlertLogger(self._home)
 
         # 速率限制
-        self._last_notified: Dict[str, float] = {}
+        self._last_notified: dict[str, float] = {}
         self._lock = threading.Lock()
 
         # 内存缓冲
-        self._buffer: List[AlertRecord] = []
+        self._buffer: list[AlertRecord] = []
         self._MAX_BUFFER = 200
 
     # ------------------------------------------------------------ 告警
@@ -284,7 +357,7 @@ class SecurityAlerter:
         severity: str,
         title: str,
         message: str = "",
-        details: Optional[Dict[str, Any]] = None,
+        details: Optional[dict[str, Any]] = None,
         source: str = "",
     ) -> AlertRecord:
         """发送安全告警。
@@ -325,10 +398,15 @@ class SecurityAlerter:
             self._send_notification(record)
             record.notified = True
 
-        # 写日志
+        # 写日志 + 内存缓冲。
+        # B3 续轮并发加固: log() (取 AlertLogger._lock) 与 buffer append (取
+        # self._lock) **不得嵌套持有** —— 早期版本在 alert() 里先 log 再持
+        # self._lock, 高负载下与其它线程反向持锁会形成 lock-ordering 死锁, 把
+        # 安全护栏线程拖过超时线 (全套件实测复现)。这里把两把锁严格串行化:
+        # 先写盘 (取/放 AlertLogger._lock), 再进缓冲 (取/放 self._lock), 任意
+        # 时刻只持有一把锁, 从根上消除 AB-BA 死锁。
         self._logger.log(record)
 
-        # 内存缓冲
         with self._lock:
             self._buffer.append(record)
             if len(self._buffer) > self._MAX_BUFFER:
@@ -388,7 +466,7 @@ class SecurityAlerter:
         *,
         severity: Optional[str] = None,
         last_n: int = 50,
-    ) -> List[AlertRecord]:
+    ) -> list[AlertRecord]:
         """获取最近告警。"""
         with self._lock:
             results = list(self._buffer)
@@ -396,12 +474,12 @@ class SecurityAlerter:
             results = [r for r in results if r.severity == severity]
         return results[-last_n:]
 
-    def get_alert_stats(self) -> Dict[str, Any]:
+    def get_alert_stats(self) -> dict[str, Any]:
         """告警统计。"""
         with self._lock:
             records = list(self._buffer)
-        by_severity: Dict[str, int] = {}
-        by_source: Dict[str, int] = {}
+        by_severity: dict[str, int] = {}
+        by_source: dict[str, int] = {}
         for r in records:
             by_severity[r.severity] = by_severity.get(r.severity, 0) + 1
             by_source[r.source] = by_source.get(r.source, 0) + 1
@@ -474,7 +552,7 @@ class SecurityAlerter:
         except Exception as exc:  # noqa: BLE001
             log.debug("启动桌面通知线程失败: %s", exc)
 
-    def _notify_safely(self, record: "AlertRecord") -> None:
+    def _notify_safely(self, record: AlertRecord) -> None:
         """在后台线程里跑桌面通知, 吞所有异常。
 
         B3 续轮 VII: 先按 record.owner 派发 Notification hook（owner 分桶

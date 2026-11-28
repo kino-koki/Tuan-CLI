@@ -33,14 +33,13 @@ def _get_kernel() -> Any:
         return build_kernel(bare=True)
     except Exception as exc:  # noqa: BLE001
         log.warning("_get_kernel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     from ..core.kernel import Kernel
     return Kernel()
 
 
 def _cmd_kernel_events(args: Any, json_mode: bool) -> int:
     kernel = _get_kernel()
-    events: List[Dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
     for ev in kernel.events:
         events.append({
             "seq": getattr(ev, "seq", None),
@@ -52,7 +51,7 @@ def _cmd_kernel_events(args: Any, json_mode: bool) -> int:
     if limit > 0:
         events = events[-limit:]
     # 按类型统计
-    by_type: Dict[str, int] = {}
+    by_type: dict[str, int] = {}
     for ev in events:
         by_type[ev["type"]] = by_type.get(ev["type"], 0) + 1
     if json_mode:
@@ -83,9 +82,9 @@ def _cmd_kernel_services(args: Any, json_mode: bool) -> int:
     if container is None:
         console.print("[red]内核无服务容器[/red]")
         return 1
-    owners: Dict[str, str] = dict(getattr(container, "service_owners", {}))
-    svcs: List[str] = list(getattr(container, "services", []))
-    rows: List[Dict[str, Any]] = []
+    owners: dict[str, str] = dict(getattr(container, "service_owners", {}))
+    svcs: list[str] = list(getattr(container, "services", []))
+    rows: list[dict[str, Any]] = []
     for s in svcs:
         contribs = []
         try:
@@ -123,7 +122,7 @@ def _cmd_kernel_middleware(args: Any, json_mode: bool) -> int:
     if bus is None:
         console.print("[red]内核无事件总线[/red]")
         return 1
-    names: List[str] = list(getattr(bus, "middleware_names", []))
+    names: list[str] = list(getattr(bus, "middleware_names", []))
     if json_mode:
         print(json.dumps({"count": len(names), "middleware": names},
                          ensure_ascii=False, indent=2))

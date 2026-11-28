@@ -66,7 +66,7 @@ class TextBlock:
 
     text: str
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"type": "text", "text": self.text}
 
 
@@ -76,7 +76,7 @@ class ThinkingBlock:
 
     thinking: str
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"type": "thinking", "thinking": self.thinking}
 
 
@@ -86,9 +86,9 @@ class ToolUseBlock:
 
     id: str
     name: str
-    input: Dict[str, Any]
+    input: dict[str, Any]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "type": "tool_use",
             "id": self.id,
@@ -105,8 +105,8 @@ class ToolResultBlock:
     content: Any
     is_error: Optional[bool] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "tool_result",
             "tool_use_id": self.tool_use_id,
             "content": self.content,
@@ -132,23 +132,23 @@ class SystemInitMessage:
 
     cwd: str
     session_id: str
-    tools: List[str]
-    mcp_servers: List[Dict[str, Any]]
+    tools: list[str]
+    mcp_servers: list[dict[str, Any]]
     model: str
     permission_mode: str
-    slash_commands: List[str]
+    slash_commands: list[str]
     api_key_source: str
     claude_code_version: str
     output_style: str
     uuid: str
-    agents: Optional[List[str]] = None
-    skills: Optional[List[str]] = None
-    plugins: Optional[List[Dict[str, Any]]] = None
-    betas: Optional[List[str]] = None
+    agents: Optional[list[str]] = None
+    skills: Optional[list[str]] = None
+    plugins: Optional[list[dict[str, Any]]] = None
+    betas: Optional[list[str]] = None
     fast_mode_state: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "system",
             "subtype": "init",
             "cwd": self.cwd,
@@ -186,11 +186,11 @@ class SystemCompactBoundaryMessage:
          "preserved_segment"?: {"head_uuid", "anchor_uuid", "tail_uuid"}}
     """
 
-    compact_metadata: Dict[str, Any]
+    compact_metadata: dict[str, Any]
     uuid: str
     session_id: str
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "type": "system",
             "subtype": "compact_boundary",
@@ -222,14 +222,14 @@ class SystemTaskMessage:
     task_type: Optional[str] = None
     workflow_name: Optional[str] = None
     prompt: Optional[str] = None
-    usage: Optional[Dict[str, Any]] = None
+    usage: Optional[dict[str, Any]] = None
     status: Optional[str] = None
     output_file: Optional[str] = None
     summary: Optional[str] = None
     last_tool_name: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "system",
             "subtype": self.subtype,
             "task_id": self.task_id,
@@ -266,8 +266,8 @@ class SystemStatusMessage:
     session_id: str
     permission_mode: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "system",
             "subtype": "status",
             "status": self.status,
@@ -295,7 +295,7 @@ class SystemApiRetryMessage:
     session_id: str
     error_status: Optional[int] = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "type": "system",
             "subtype": "api_retry",
@@ -322,13 +322,13 @@ class StreamEventMessage:
     verbatim, never reshaped. ``parent_tool_use_id`` is omitted when ``None``.
     """
 
-    event: Dict[str, Any]
+    event: dict[str, Any]
     uuid: str
     session_id: str
     parent_tool_use_id: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "stream_event",
             "event": self.event,
             "uuid": self.uuid,
@@ -343,14 +343,14 @@ class StreamEventMessage:
 class AssistantMessage:
     """``{type:"assistant", message:{role:"assistant", content:[...]}, ...}``."""
 
-    content: List[Any]
+    content: list[Any]
     uuid: str
     session_id: str
     parent_tool_use_id: Optional[str] = None
     error: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "assistant",
             "message": {"role": "assistant", "content": self.content},
             "uuid": self.uuid,
@@ -376,8 +376,8 @@ class UserMessage:
     session_id: str
     parent_tool_use_id: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "user",
             "message": {"role": "user", "content": self.content},
             "uuid": self.uuid,
@@ -410,19 +410,19 @@ class ResultMessage:
     is_error: bool
     num_turns: int
     total_cost_usd: float
-    usage: Dict[str, Any]
-    model_usage: Dict[str, Any]
+    usage: dict[str, Any]
+    model_usage: dict[str, Any]
     uuid: str
     session_id: str
     result: Optional[str] = None
     stop_reason: Optional[str] = None
-    permission_denials: Optional[List[Dict[str, Any]]] = None
+    permission_denials: Optional[list[dict[str, Any]]] = None
     structured_output: Optional[Any] = None
-    errors: Optional[List[str]] = None
+    errors: Optional[list[str]] = None
     fast_mode_state: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "type": "result",
             "subtype": self.subtype,
             "duration_ms": self.duration_ms,
@@ -473,7 +473,7 @@ def encode_message(msg: Any) -> str:
     return line
 
 
-def parse_input_line(line: Any) -> Optional[Dict[str, Any]]:
+def parse_input_line(line: Any) -> Optional[dict[str, Any]]:
     """Parse one stdin NDJSON line into its raw dict.
 
     Returns ``None`` (never raises) for empty / whitespace-only lines and for

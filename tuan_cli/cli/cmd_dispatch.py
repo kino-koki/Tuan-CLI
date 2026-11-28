@@ -11,7 +11,7 @@
                                    启动 WebSocket 调度服务器 (供手机/浏览器遥控)
 
 全局: `--format json` 机器可读输出 (供 Tuan-Chat 与脚本消费);
-`--mode` 五模式 (chat/collaboration/gantong/lingma/boundless)。
+`--mode` 四模式 (chat/sync/auto/yolo)。
 
 注意: `tuan agents` 已被多会话管理面板占用, 故调度层命令命名 dispatch,
 与 README「Agent-of-Agents 调度层」及 docs/TUAN-DISPATCH-PROTOCOL.md 对齐。
@@ -33,7 +33,7 @@ from ..ui.format import Table
 import logging
 log = logging.getLogger(__name__)
 
-_MODES = ("chat", "collaboration", "gantong", "lingma", "boundless")
+_MODES = ("chat", "sync", "auto", "yolo")
 
 
 def _new_task(prompt: str, args: Any) -> TaskRequest:
@@ -76,7 +76,7 @@ def _dump(obj: Any) -> None:
 
 # ---------------------------------------------------------------- status
 
-async def _collect(args: Any) -> List[AgentInfo]:
+async def _collect(args: Any) -> list[AgentInfo]:
     from ..agents.discovery import discover_agents, probe_agent
 
     only = getattr(args, "agent_id", None)
@@ -85,7 +85,7 @@ async def _collect(args: Any) -> List[AgentInfo]:
     return await discover_agents()
 
 
-def _status_table(infos: List[AgentInfo]) -> Table:
+def _status_table(infos: list[AgentInfo]) -> Table:
     table = Table(title=f"Agent-of-Agents · 本机代理探测 ({len(infos)} 家)")
     table.add_column("代理")
     table.add_column("命令")
@@ -231,7 +231,6 @@ async def _run_task(task: TaskRequest, verbose: bool) -> int:
                 await _aclose()
         except Exception as exc:
             log.warning("_run_task(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     return 1
 
 

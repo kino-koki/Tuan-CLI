@@ -63,7 +63,7 @@ class KernelAcpBridge:
         self._kernel = kernel
         self._workspace = workspace
         self._agent: Any = None
-        self._turn_tool_ids: Dict[int, str] = {}
+        self._turn_tool_ids: dict[int, str] = {}
         self._mode: Any = None
         self._model: str = ""
         # 反向 RPC 出口：连接对象 + 当前会话 id。缺任一项时权限请求一律拒绝
@@ -193,7 +193,7 @@ class KernelAcpBridge:
         return decision in ("approved", "allow", "allow_once", "approved_always")
 
     # ----------------------------------------------------------- 用户提问出口
-    async def ask_user(self, question: str, options: List[str]) -> str:
+    async def ask_user(self, question: str, options: list[str]) -> str:
         """``ask_user`` 的 ACP 实现：经 ``elicitation/create`` 向 IDE 用户提问。
 
         这是 TUI ``QxtTUI.ask_user`` 卡片在 IDE 侧的等价物 —— 上一轮只在 TUI
@@ -226,7 +226,6 @@ class KernelAcpBridge:
                     return ""
             except Exception as exc:  # noqa: BLE001
                 logger.warning("KernelAcpBridge.ask_user(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         opts = [o for o in (options or []) if str(o).strip()]
         payload = [{"value": str(o), "label": str(o)} for o in opts]
         try:
@@ -251,7 +250,6 @@ class KernelAcpBridge:
                     return ""
             except Exception as exc:  # noqa: BLE001
                 logger.warning("KernelAcpBridge.ask_user(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         if action not in ("accept", "acceptWithChanges"):
             return ""
         content = result.get("content")
@@ -272,7 +270,7 @@ class KernelAcpBridge:
         bridge = self
 
         class _AcpUIHandle:
-            def ask_user(self, question: str, options: List[str]) -> str:
+            def ask_user(self, question: str, options: list[str]) -> str:
                 loop = bridge._loop
                 if loop is None or loop.is_closed():
                     return ""
@@ -290,7 +288,7 @@ class KernelAcpBridge:
     # ----------------------------------------------------------- agent_provider 接口
     async def prompt(
         self, session_id: str, input_text: str, signal: Any,
-    ) -> AsyncIterator[Dict[str, Any]]:
+    ) -> AsyncIterator[dict[str, Any]]:
         """驱动一次 prompt，产出引擎事件流（供 AcpSession 翻译）。"""
         # 先记住当前事件循环与会话 —— 必须在建 agent 之前, 权限回调要用。
         self._loop = asyncio.get_running_loop()
@@ -298,8 +296,8 @@ class KernelAcpBridge:
             self._session_id = session_id
         agent = self._ensure_agent()
         turn_id = 1
-        queue: "asyncio.Queue[Dict[str, Any]]" = asyncio.Queue()
-        tool_ids: Dict[str, str] = {}
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        tool_ids: dict[str, str] = {}
 
         def on_token(delta: str) -> None:
             queue.put_nowait({"type": "assistant.delta", "delta": delta or ""})
@@ -325,7 +323,7 @@ class KernelAcpBridge:
                 "error": {"code": "agent.error", "message": msg},
             })
 
-        async def agen() -> AsyncIterator[Dict[str, Any]]:
+        async def agen() -> AsyncIterator[dict[str, Any]]:
             loop = asyncio.get_event_loop()
             run_fut = loop.run_in_executor(
                 None,
@@ -373,9 +371,8 @@ class KernelAcpBridge:
                 agent.cancel()
             except Exception as exc:
                 logger.warning("KernelAcpBridge.cancel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
-    def available_commands(self) -> List[Dict[str, Any]]:
+    def available_commands(self) -> list[dict[str, Any]]:
         try:
             from ..cli.cmd_slash import list_slash_commands
 
@@ -384,7 +381,7 @@ class KernelAcpBridge:
             logger.debug("KernelAcpBridge.available_commands(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return []
 
-    def list_sessions(self) -> List[str]:
+    def list_sessions(self) -> list[str]:
         """返回本桥已知的会话 id。
 
         KernelAcpBridge 是单会话桥: 构造时传入或 prompt 时设置的 ``_session_id``
@@ -392,7 +389,7 @@ class KernelAcpBridge:
         """
         return [self._session_id] if self._session_id else []
 
-    def new_session(self, params: Dict[str, Any]) -> str:
+    def new_session(self, params: dict[str, Any]) -> str:
         import uuid
 
         return str(uuid.uuid4().hex)
@@ -428,7 +425,6 @@ class KernelAcpBridge:
                 "session_id": session_id, "model_id": model_id})
         except Exception as exc:  # noqa: BLE001 - 通知类吞异常
             logger.warning("KernelAcpBridge.set_model(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def from_existing_acp_server(acp_server: Any) -> Any:

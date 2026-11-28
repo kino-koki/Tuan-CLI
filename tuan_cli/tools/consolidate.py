@@ -29,18 +29,18 @@ class Family:
     """一个待合并的工具家族。"""
     name: str                              # 复合工具名
     description: str                       # 面向模型的一段话
-    ops: Dict[str, str]                    # op 名 -> 被合并工具的注册名
-    op_docs: Dict[str, str] = field(default_factory=dict)  # op 名 -> 一句话说明
+    ops: dict[str, str]                    # op 名 -> 被合并工具的注册名
+    op_docs: dict[str, str] = field(default_factory=dict)  # op 名 -> 一句话说明
     group: str = "merged"
 
 
 # 直接隐藏的纯重复工具 (与保留者功能重合, 无独特能力可吸收)
-REDUNDANT_ALIASES: Dict[str, str] = {
+REDUNDANT_ALIASES: dict[str, str] = {
     # 重复名 -> 保留者 (仅隐藏, 不新建复合)
     "list_agents": "agents_list",
 }
 
-FAMILIES: List[Family] = [
+FAMILIES: list[Family] = [
     Family(
         name="git",
         description="Git 操作入口 (status/diff/log)。查看工作区状态、查看改动 diff、查看提交历史。",
@@ -162,7 +162,7 @@ FAMILIES: List[Family] = [
 ]
 
 
-def apply_consolidation(kernel: Kernel) -> Dict[str, object]:
+def apply_consolidation(kernel: Kernel) -> dict[str, object]:
     """执行全部合并 (幂等)。
 
     必须在 ``kernel.activate_all()`` **之后**调用 —— 插件激活顺序由 requires 拓扑决定,
@@ -179,7 +179,7 @@ def apply_consolidation(kernel: Kernel) -> Dict[str, object]:
             registry.hide(alias)
 
     # 2) 家族合并: 生成复合工具, 成员降级为隐藏别名
-    applied: Dict[str, object] = {}
+    applied: dict[str, object] = {}
     for fam in FAMILIES:
         try:
             tool = registry.merge(

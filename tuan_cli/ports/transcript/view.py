@@ -17,15 +17,15 @@ class ViewRegistry(Generic[C]):
         self._marker_renderers: dict = {}
         self._fallback_tool: Optional[C] = options.get("fallbackTool")
 
-    def register_tool(self, key: str, renderer: C) -> "ViewRegistry[C]":
+    def register_tool(self, key: str, renderer: C) -> ViewRegistry[C]:
         self._tool_renderers[key.lower()] = renderer
         return self
 
-    def register_input(self, origin_kind: str, renderer: C) -> "ViewRegistry[C]":
+    def register_input(self, origin_kind: str, renderer: C) -> ViewRegistry[C]:
         self._input_renderers[origin_kind] = renderer
         return self
 
-    def register_marker(self, marker: str, renderer: C) -> "ViewRegistry[C]":
+    def register_marker(self, marker: str, renderer: C) -> ViewRegistry[C]:
         self._marker_renderers[marker] = renderer
         return self
 

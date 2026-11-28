@@ -161,7 +161,7 @@ TRANSLATIONS = {
     "setup.done": "설정 완료! 현재 모델: {model}",
     "setup.wip": "잘못된 선택입니다. tuan setup을 다시 실행하세요",
     "setup.full_title": "전체 설정",
-    "setup.mode_prompt": "  실행 모드 [standard] (standard/yolo): ",
+    "setup.mode_prompt": "  모드 번호 선택 [1-4] (기본 1 sync): ",
     "setup.effort_prompt": "  추론 수준 [high] (low/medium/high): ",
     "setup.temp_prompt": "  온도 [0.7] (0~2): ",
     "setup.max_tokens_prompt": "  최대 출력 토큰 [8192]: ",

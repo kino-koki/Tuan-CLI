@@ -1,6 +1,6 @@
 """审批策略树 (ApprovalPolicyTree) —— 策略可编程的分层审批 + 审计联动。
 
-阶段 C「人机协同审批增强」的核心: 把审批从"二选一确认"升级为
+阶段 C「人机sync审批增强」的核心: 把审批从"二选一确认"升级为
 **按风险等级分层策略 + 可编程规则 + 审计追溯**。
 
 与 ``ui/approval_overlay.py`` 的关系 (互补, 不重复):
@@ -80,10 +80,10 @@ class AuditEvent:
     decision: str
     reason: str
     actor: str
-    context: Dict[str, Any] = field(default_factory=dict)
+    context: dict[str, Any] = field(default_factory=dict)
     ts: float = field(default_factory=time.time)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "event_id": self.event_id,
             "action": self.action,
@@ -128,17 +128,17 @@ class ApprovalPolicyTree:
 
     def __init__(
         self,
-        rules: Optional[List[ApprovalRule]] = None,
+        rules: Optional[list[ApprovalRule]] = None,
         default_layer: RiskLayer = RiskLayer.ASK,
-        audit_sink: Optional[List[AuditEvent]] = None,
+        audit_sink: Optional[list[AuditEvent]] = None,
     ) -> None:
-        self._rules: List[ApprovalRule] = list(rules) if rules else []
+        self._rules: list[ApprovalRule] = list(rules) if rules else []
         self._rules.sort(key=lambda r: r.priority, reverse=True)
         self._default_layer = default_layer
         self._sink = audit_sink if audit_sink is not None else []
 
     @property
-    def rules(self) -> List[ApprovalRule]:
+    def rules(self) -> list[ApprovalRule]:
         return list(self._rules)
 
     @property
@@ -151,7 +151,7 @@ class ApprovalPolicyTree:
         self._rules.sort(key=lambda r: r.priority, reverse=True)
 
     def decide(self, action: str, actor: str = "system",
-               context: Optional[Dict[str, Any]] = None) -> ApprovalDecision:
+               context: Optional[dict[str, Any]] = None) -> ApprovalDecision:
         """裁决一个动作。空/异常动作保守拒绝。"""
         ctx = dict(context or {})
         if not action or not str(action).strip():
@@ -182,7 +182,7 @@ class ApprovalPolicyTree:
             audit_event=event)
 
     def _audit(self, action: str, layer: RiskLayer, reason: str,
-               actor: str, context: Dict[str, Any]) -> AuditEvent:
+               actor: str, context: dict[str, Any]) -> AuditEvent:
         event = AuditEvent(
             event_id=str(uuid.uuid4()),
             action=action,
@@ -196,6 +196,6 @@ class ApprovalPolicyTree:
         self._sink.append(event)
         return event
 
-    def audit_log(self) -> List[Dict[str, Any]]:
+    def audit_log(self) -> list[dict[str, Any]]:
         """导出审计事件流 (只读快照)。"""
         return [e.to_dict() for e in self._sink]

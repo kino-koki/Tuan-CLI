@@ -32,7 +32,7 @@ class McpTimeoutError(McpError):
 class McpToolNameCollision(Exception):
     """同名 MCP 工具碰撞：输家被丢弃，派发此错误记录碰撞信息。"""
 
-    def __init__(self, message: str, collisions: "list") -> None:
+    def __init__(self, message: str, collisions: list) -> None:
         super().__init__(message)
         self.collisions = collisions
 

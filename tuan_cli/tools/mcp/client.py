@@ -48,9 +48,9 @@ class MCPSecurityPolicy:
 
     def __init__(
         self,
-        allowed_tools: Optional[Set[str]] = None,
-        denied_tools: Optional[Set[str]] = None,
-        require_confirm_tools: Optional[Set[str]] = None,
+        allowed_tools: Optional[set[str]] = None,
+        denied_tools: Optional[set[str]] = None,
+        require_confirm_tools: Optional[set[str]] = None,
         max_calls_per_minute: int = 60,
         audit_enabled: bool = True,
         sandbox_enabled: bool = False,
@@ -63,7 +63,7 @@ class MCPSecurityPolicy:
         # 沙箱隔离: 启用后 MCP server 子进程以脱敏环境 + 临时隔离目录运行,
         # 且每次工具调用前经安全闸门 fail-closed 判定 (见 _sandbox_gate)。
         self.sandbox_enabled = sandbox_enabled
-        self._call_times: List[float] = []
+        self._call_times: list[float] = []
         self._lock = threading.Lock()
     
     def check_tool_allowed(self, tool_name: str) -> tuple[bool, str]:
@@ -102,7 +102,7 @@ class MCPSecurityPolicy:
             self._call_times.append(now)
             return True, ""
     
-    def audit_call(self, tool_name: str, arguments: Dict[str, Any], result: str, success: bool) -> Dict[str, Any]:
+    def audit_call(self, tool_name: str, arguments: dict[str, Any], result: str, success: bool) -> dict[str, Any]:
         """记录审计日志。"""
         if not self.audit_enabled:
             return {}
@@ -132,8 +132,8 @@ class MCPClient:
         self,
         name: str,
         command: str,
-        args: Optional[List[str]] = None,
-        env: Optional[Dict[str, str]] = None,
+        args: Optional[list[str]] = None,
+        env: Optional[dict[str, str]] = None,
         timeout: float = 30.0,
         security_policy: Optional[MCPSecurityPolicy] = None,
         max_retries: int = 2,
@@ -151,13 +151,13 @@ class MCPClient:
         self._thread: Optional[threading.Thread] = None
         self._read_task: Any = None
         self._req_id = 0
-        self._pending: Dict[Any, "asyncio.Future"] = {}
-        self._tools: List[Dict[str, Any]] = []
+        self._pending: dict[Any, asyncio.Future] = {}
+        self._tools: list[dict[str, Any]] = []
         self._lock = threading.Lock()
         self._initialized = False
         # 安全策略
         self.security_policy = security_policy or MCPSecurityPolicy()
-        self._audit_log: List[Dict[str, Any]] = []
+        self._audit_log: list[dict[str, Any]] = []
         # 审计持久化存储 (可注入; 默认全局单例落到 ~/.tuan/mcp-audit.jsonl)
         self._audit_store: Optional[MCPAuditStore] = None
         self._sandbox_dir: Optional[str] = None
@@ -168,13 +168,12 @@ class MCPClient:
         """注入审计存储 (默认为 ~/.tuan/mcp-audit.jsonl 单例)。"""
         self._audit_store = store
 
-    def _persist_audit(self, entry: Dict[str, Any]) -> None:
+    def _persist_audit(self, entry: dict[str, Any]) -> None:
         """把审计记录落到磁盘 (默认存储 + 注入存储)。"""
         try:
             self._audit_log.append(entry)
         except Exception as exc:  # noqa: BLE001
             log.warning("MCPClient._persist_audit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         if entry and (self._audit_store is not None or self.security_policy.audit_enabled):
             store = self._audit_store or _get_global_audit_store()
             record = dict(entry)
@@ -182,7 +181,7 @@ class MCPClient:
             record.setdefault("tool", entry.get("tool", ""))
             store.record(record)
 
-    def _sandbox_gate(self, tool_name: str, arguments: Dict[str, Any]) -> str | None:
+    def _sandbox_gate(self, tool_name: str, arguments: dict[str, Any]) -> str | None:
         """沙箱模式下的调用前安全闸门 (fail-closed): 命中危险操作直接拒绝。
 
         复用统一安全闸门 SecurityGate.decide_mcp_tool —— 它内部对 MCP 工具名 + 参数
@@ -203,7 +202,7 @@ class MCPClient:
             return f"[MCP 沙箱拦截] 安全闸门异常, 保守拒绝调用: {tool_name}"
         return None
 
-    def _sandbox_boot_env(self) -> Dict[str, str]:
+    def _sandbox_boot_env(self) -> dict[str, str]:
         """沙箱模式: 脱敏后的子进程环境 (抹除密钥类变量), 防止密钥泄漏到 MCP server。"""
         from .sandbox import _sanitize_env
 
@@ -241,7 +240,6 @@ class MCPClient:
                     self._proc.terminate()
             except Exception as exc:
                 log.warning("MCPClient.start(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             if self._loop is not None:
                 self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread = None
@@ -279,7 +277,6 @@ class MCPClient:
                 self._proc.terminate()
             except Exception as exc:
                 log.warning("MCPClient._boot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             raise
         self._tools = (result or {}).get("tools", [])
         self._initialized = True
@@ -293,7 +290,6 @@ class MCPClient:
                 asyncio.run_coroutine_threadsafe(self._shutdown_async(), self._loop).result(self.timeout)
             except Exception as exc:
                 log.warning("MCPClient.stop(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             self._loop.call_soon_threadsafe(self._loop.stop)
         self._proc = None
         self._initialized = False
@@ -311,39 +307,34 @@ class MCPClient:
             await asyncio.wait_for(self._request("shutdown", {}), timeout=5.0)
         except Exception as exc:
             log.warning("MCPClient._shutdown_async(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         try:
             await self._send_notify("exit", {})
         except Exception as exc:
             log.warning("MCPClient._shutdown_async(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         if self._proc.stdin is not None:
             try:
                 self._proc.stdin.close()
             except Exception as exc:
                 log.warning("MCPClient._shutdown_async(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         try:
             self._proc.terminate()
         except Exception as exc:
             log.warning("MCPClient._shutdown_async(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         try:
             await asyncio.wait_for(self._proc.wait(), timeout=5.0)
         except Exception as exc:
             log.warning("MCPClient._shutdown_async(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # ---------------------------------------------------------- 工具发现
 
-    def list_tools(self) -> List[Dict[str, Any]]:
+    def list_tools(self) -> list[dict[str, Any]]:
         if self._proc is None:
             self.start()
         return self._tools
 
     # ---------------------------------------------------------- 调用
 
-    def call_tool(self, tool_name: str, arguments: Dict[str, Any]) -> str:
+    def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
         """调用 MCP 工具 (带安全检查和重试)。"""
         if self._proc is None:
             self.start()
@@ -411,7 +402,7 @@ class MCPClient:
             return text
         return str(result)
     
-    def get_audit_log(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def get_audit_log(self, limit: int = 100) -> list[dict[str, Any]]:
         """获取审计日志。"""
         return self._audit_log[-limit:]
     
@@ -421,10 +412,10 @@ class MCPClient:
 
     # ---------------------------------------------------------- JSON-RPC 内部
 
-    def _rpc(self, method: str, params: Dict[str, Any]) -> Any:
+    def _rpc(self, method: str, params: dict[str, Any]) -> Any:
         if self._loop is None:
             raise MCPError("MCP 客户端未启动")
-        fut: "Future[Any]" = asyncio.run_coroutine_threadsafe(
+        fut: Future[Any] = asyncio.run_coroutine_threadsafe(
             self._request(method, params), self._loop
         )
         try:
@@ -432,7 +423,7 @@ class MCPClient:
         except asyncio.TimeoutError:
             raise MCPError(f"MCP 调用超时: {method}")
 
-    async def _request(self, method: str, params: Dict[str, Any]) -> Any:
+    async def _request(self, method: str, params: dict[str, Any]) -> Any:
         self._req_id += 1
         rid = self._req_id
         fut = self._loop.create_future()  # type: ignore[union-attr]
@@ -450,8 +441,8 @@ class MCPClient:
         finally:
             self._pending.pop(rid, None)
 
-    async def _send(self, method: str, params: Dict[str, Any], rid: Optional[int] = None) -> None:
-        msg: Dict[str, Any] = {"jsonrpc": "2.0", "method": method}
+    async def _send(self, method: str, params: dict[str, Any], rid: Optional[int] = None) -> None:
+        msg: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if rid is not None:
             msg["id"] = rid
         msg["params"] = params
@@ -461,7 +452,7 @@ class MCPClient:
         self._proc.stdin.write(line.encode("utf-8") + b"\n")
         await self._proc.stdin.drain()
 
-    async def _send_notify(self, method: str, params: Dict[str, Any]) -> None:
+    async def _send_notify(self, method: str, params: dict[str, Any]) -> None:
         await self._send(method, params)  # 通知不带 id
 
     async def _read_loop(self) -> None:

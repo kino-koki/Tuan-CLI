@@ -1,4 +1,4 @@
-"""TUI 对话区排版 + 双 ✨ 修复 + /命令 提示 回归测试。"""
+﻿"""TUI 对话区排版 + 双 ✨ 修复 + /命令 提示 回归测试。"""
 
 from tuan_cli.tui.tui import QxtTUI, USER_MESSAGE_BULLET, USER_MESSAGE_BG
 
@@ -45,53 +45,52 @@ def test_msg_to_lines_user_block_bg():
 
 # ---------------------------------------------------------------- mode 徽标 (五模式命名)
 
-def test_set_mode_resolves_five_mode_aliases():
-    """set_mode 统一解析旧三档别名 → 标准五模式 ID (yolo→boundless 等)。"""
+def test_set_mode_resolves_four_mode_aliases():
+    """set_mode 统一解析旧别名 → 标准四模式 ID (collaboration→sync, gantong→auto 等)。"""
     tui = _tui()
-    # 旧三档别名
+    # 旧别名
     tui.set_mode("yolo")
-    assert tui._mode == "boundless"
+    assert tui._mode == "yolo"
     tui.set_mode("standard")
-    assert tui._mode == "collaboration"
+    assert tui._mode == "sync"
     tui.set_mode("plan")
     assert tui._mode == "plan"          # plan 是只读态, 保留独立徽标
     assert tui._plan_mode is True
-    # 五模式 ID 直传
-    tui.set_mode("boundless")
-    assert tui._mode == "boundless"
+    # 四模式 ID 直传
+    tui.set_mode("yolo")
+    assert tui._mode == "yolo"
     assert tui._plan_mode is False
-    tui.set_mode("gantong")
-    assert tui._mode == "gantong"
+    tui.set_mode("auto")
+    assert tui._mode == "auto"
     tui.set_mode("chat")
     assert tui._mode == "chat"
+    # 旧模式 ID 全部归一化为四模式
+    tui.set_mode("gantong")
+    assert tui._mode == "auto"
     tui.set_mode("lingma")
-    assert tui._mode == "lingma"
-    tui.set_mode("collaboration")
-    assert tui._mode == "collaboration"
+    assert tui._mode == "auto"
+    tui.set_mode("sync")
+    assert tui._mode == "sync"
 
 
 def test_mode_badge_labels_and_styles():
-    """徽标: 五模式中文名 + 按等级映射颜色; plan 用 magenta。"""
+    """徽标: 四模式 ID 作为 label + 按等级映射颜色; plan 用 magenta。"""
     tui = _tui()
-    tui.set_mode("boundless")
+    tui.set_mode("yolo")
     cls, label = tui._mode_badge()
-    assert label == "无界"
-    assert cls == "class:error"          # L4 → 红 (原 yolo)
-    tui.set_mode("gantong")
+    assert label == "yolo"
+    assert cls == "class:error"          # L4 → 红
+    tui.set_mode("auto")
     cls, label = tui._mode_badge()
-    assert label == "感通"
+    assert label == "auto"
     assert cls == "class:primary"        # L3 → 蓝
-    tui.set_mode("lingma")
+    tui.set_mode("sync")
     cls, label = tui._mode_badge()
-    assert label == "灵码"
-    assert cls == "class:primary"
-    tui.set_mode("collaboration")
-    cls, label = tui._mode_badge()
-    assert label == "协同"
+    assert label == "sync"
     assert cls == "class:primary"        # L2 → 蓝
     tui.set_mode("chat")
     cls, label = tui._mode_badge()
-    assert label == "闲聊"
+    assert label == "chat"
     assert cls == "class:textdim"        # L0 → dim
     tui.set_mode("plan")
     cls, label = tui._mode_badge()

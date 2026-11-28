@@ -40,7 +40,7 @@ __all__ = [
 DEFAULT_LANGUAGE = "zh-CN"
 
 # native: 该语言的本地自称 (菜单里用它展示); english: 英文名 (注入系统提示用)
-LANGUAGES: Dict[str, Dict[str, str]] = {
+LANGUAGES: dict[str, dict[str, str]] = {
     "zh-CN": {"native": "简体中文",             "english": "Simplified Chinese"},
     "zh-TW": {"native": "繁體中文",             "english": "Traditional Chinese"},
     "en":    {"native": "English",              "english": "English"},
@@ -70,7 +70,7 @@ _ALIASES = {
 # ------------------------------------------------------------------ 运行时状态
 
 _current: str = DEFAULT_LANGUAGE
-_modules: Dict[str, Optional[Any]] = {}
+_modules: dict[str, Optional[Any]] = {}
 
 
 def normalize_language(value: str) -> str:
@@ -102,7 +102,7 @@ def set_language(lang: str) -> str:
     return _current
 
 
-def available_languages() -> Dict[str, Dict[str, str]]:
+def available_languages() -> dict[str, dict[str, str]]:
     """支持的语言清单副本 (供 setup 向导等外部调用方遍历)。"""
     return {code: dict(info) for code, info in LANGUAGES.items()}
 
@@ -195,5 +195,4 @@ def ensure_language(config: Any = None) -> str:
             config.set_user("language", chosen)  # 写盘, 下次不再询问
         except Exception as exc:  # noqa: BLE001
             log.warning("ensure_language(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     return chosen

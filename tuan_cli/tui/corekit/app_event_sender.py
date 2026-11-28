@@ -23,8 +23,8 @@
 
 本地化修改（如实列出）：
   - tokio ``UnboundedSender`` -> 可注入 sink 可调用对象 + 有界队列；
-    **队列满时拒绝并计数**（本地化增强：上游无界队列在异常路径可能
-    无限增长，这里不引入无界内存增长）；
+    **队列满时拒绝并计数**（本地化增强：上游yolo队列在异常路径可能
+    无限增长，这里不引入yolo内存增长）；
   - ``Arc<AtomicBool>`` -> ``threading.Event``；
   - ``session_log`` / ``tracing`` -> 可注入 logger；
   - **新增提交前校验**：``validate_thread_op()`` 拒绝缺 thread_id 的
@@ -63,7 +63,7 @@ class AppEventSender:
         self._dropped_invalid = 0
         self._dropped_full = 0
         self._send_errors = 0
-        self._inbound_log: List[Dict[str, Any]] = []
+        self._inbound_log: list[dict[str, Any]] = []
 
     # ------------------------------------------------------------ voice_only
     def set_voice_only(self, enabled: bool) -> None:
@@ -123,7 +123,7 @@ class AppEventSender:
             self._logger("error", f"failed to send event: {exc!r}")
             return False
 
-    def drain(self, limit: Optional[int] = None) -> List[AppEvent]:
+    def drain(self, limit: Optional[int] = None) -> list[AppEvent]:
         """本地化：取出排队事件（供测试与离线重放）。"""
         with self._lock:
             n = len(self._queue) if limit is None else min(limit, len(self._queue))
@@ -157,7 +157,7 @@ class AppEventSender:
             thread_id, AppCommand.patch_approval(id, decision)))
 
     def request_permissions_response(self, thread_id: str, id: str,
-                                     response: Dict[str, Any]) -> bool:
+                                     response: dict[str, Any]) -> bool:
         """本地化：上游用专用 AppCommand 构造器，此处用 payload 保留语义。"""
         from .app_command import CommandKind
         return self.send(AppEvent.submit_thread_op(
@@ -165,7 +165,7 @@ class AppEventSender:
                                   {"id": id, "response": response})))
 
     def user_input_answer(self, thread_id: str, id: str,
-                          response: Dict[str, Any]) -> bool:
+                          response: dict[str, Any]) -> bool:
         from .app_command import CommandKind
         return self.send(AppEvent.submit_thread_op(
             thread_id, AppCommand(CommandKind.USER_INPUT_ANSWER,
@@ -173,8 +173,8 @@ class AppEventSender:
 
     def resolve_elicitation(self, thread_id: str, server_name: str,
                             request_id: str, decision: str,
-                            content: Optional[Dict[str, Any]] = None,
-                            meta: Optional[Dict[str, Any]] = None) -> bool:
+                            content: Optional[dict[str, Any]] = None,
+                            meta: Optional[dict[str, Any]] = None) -> bool:
         from .app_command import CommandKind
         return self.send(AppEvent.submit_thread_op(
             thread_id, AppCommand(CommandKind.RESOLVE_ELICITATION, {
@@ -183,7 +183,7 @@ class AppEventSender:
 
     def resolve_user_verification(self, thread_id: str, server_name: str,
                                   request_id: str,
-                                  response: Dict[str, Any]) -> bool:
+                                  response: dict[str, Any]) -> bool:
         from .app_command import CommandKind
         return self.send(AppEvent.submit_thread_op(
             thread_id, AppCommand(CommandKind.RESOLVE_USER_VERIFICATION, {
@@ -191,7 +191,7 @@ class AppEventSender:
                 "response": response})))
 
     # ------------------------------------------------------------ 可观测
-    def stats(self) -> Dict[str, int]:
+    def stats(self) -> dict[str, int]:
         with self._lock:
             return {
                 "sent": self._sent,
@@ -204,6 +204,6 @@ class AppEventSender:
                 "capacity": self._capacity,
             }
 
-    def inbound_log(self) -> List[Dict[str, Any]]:
+    def inbound_log(self) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._inbound_log)

@@ -18,7 +18,7 @@ import re
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .base import Backend, Channel
 
@@ -28,7 +28,7 @@ _TIMEOUT = 20
 
 # ---------------------------------------------------------------- http 基座
 
-def http_get(url: str, timeout: int = _TIMEOUT, headers: Dict[str, str] = None) -> Tuple[int, bytes, Dict[str, str]]:
+def http_get(url: str, timeout: int = _TIMEOUT, headers: Optional[dict[str, str]] = None) -> tuple[int, bytes, dict[str, str]]:
     """极简 HTTP GET: 返回 (status, body_bytes, resp_headers)。异常上抛。"""
     hdrs = {"User-Agent": _UA, "Accept-Encoding": "gzip"}
     if headers:
@@ -52,9 +52,9 @@ def _html_to_text(html: str) -> str:
     return html.strip()
 
 
-def _meta_og(html: str, keys: Tuple[str, ...]) -> Dict[str, str]:
+def _meta_og(html: str, keys: tuple[str, ...]) -> dict[str, str]:
     """从 HTML 提取 og:/twitter: meta 标签。"""
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for m in re.finditer(r'<meta[^>]+(?:property|name)=["\']([^"\']+)["\'][^>]*content=["\']([^"\']*)', html, re.I):
         k = m.group(1).lower()
         if any(k.endswith(x) for x in keys) and m.group(2):
@@ -75,7 +75,7 @@ def _ssrf_guard(url: str) -> None:
 
 # ---------------------------------------------------------------- web
 
-def _web_fetch(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _web_fetch(target: str) -> tuple[bool, str, dict[str, Any]]:
     _ssrf_guard(target)
     status, data, hdrs = http_get(target)
     ctype = (hdrs.get("Content-Type") or "").lower()
@@ -93,7 +93,7 @@ def _web_fetch(target: str) -> Tuple[bool, str, Dict[str, Any]]:
 _GH_REPO_RE = re.compile(r"github\.com/([\w.-]+)/([\w.-]+)", re.I)
 
 
-def _gh_api(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _gh_api(target: str) -> tuple[bool, str, dict[str, Any]]:
     m = _GH_REPO_RE.search(target)
     if not m:
         return False, "", {"reason": "URL 中未识别到 owner/repo"}
@@ -124,7 +124,7 @@ def _gh_api(target: str) -> Tuple[bool, str, Dict[str, Any]]:
     return True, "\n".join(parts), {"owner": owner, "repo": repo}
 
 
-def _gh_raw(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _gh_raw(target: str) -> tuple[bool, str, dict[str, Any]]:
     m = _GH_REPO_RE.search(target)
     if not m:
         return False, "", {"reason": "URL 中未识别到 owner/repo"}
@@ -143,11 +143,11 @@ def _gh_raw(target: str) -> Tuple[bool, str, Dict[str, Any]]:
 
 # ---------------------------------------------------------------- rss
 
-def _rss_fetch(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _rss_fetch(target: str) -> tuple[bool, str, dict[str, Any]]:
     _ssrf_guard(target)
     _st, data, _h = http_get(target)
     root = ET.fromstring(data)
-    items: List[Dict[str, str]] = []
+    items: list[dict[str, str]] = []
 
     def _txt(el: Any) -> str:
         return re.sub(r"\s+", " ", "".join(el.itertext())).strip() if el is not None else ""
@@ -163,19 +163,19 @@ def _rss_fetch(target: str) -> Tuple[bool, str, Dict[str, Any]]:
     else:  # Atom
         ns = "{http://www.w3.org/2005/Atom}"
         title = _txt(root.find(f"{ns}title"))
-        for it in root.findall(f"{ns}entry")[:20]:
-            link = it.find(f"{ns}link")
-            items.append({"title": _txt(it.find(f"{ns}title")),
-                          "link": (link.get("href") if link is not None else ""),
-                          "date": _txt(it.find(f"{ns}updated")),
-                          "summary": _txt(it.find(f"{ns}summary"))[:300]})
+        for entry in root.findall(f"{ns}entry")[:20]:
+            link = entry.find(f"{ns}link")
+            items.append({"title": _txt(entry.find(f"{ns}title")),
+                          "link": (link.get("href") or "" if link is not None else ""),
+                          "date": _txt(entry.find(f"{ns}updated")),
+                          "summary": _txt(entry.find(f"{ns}summary"))[:300]})
     if not items and not title:
         return False, "", {"reason": "不是有效的 RSS/Atom 源"}
     lines = [f"订阅源: {title} (共列 {len(items)} 条)"]
-    for it in items:
-        lines.append(f"  - {it['title'] or '(无标题)'}  {it.get('date', '')}"
-                     f"\n    {it.get('link', '')}"
-                     + (f"\n    {it['summary']}" if it.get("summary") else ""))
+    for item in items:
+        lines.append(f"  - {item['title'] or '(无标题)'}  {item.get('date', '')}"
+                     f"\n    {item.get('link', '')}"
+                     + (f"\n    {item['summary']}" if item.get("summary") else ""))
     return True, "\n".join(lines), {"items": len(items)}
 
 
@@ -184,7 +184,7 @@ def _rss_fetch(target: str) -> Tuple[bool, str, Dict[str, Any]]:
 _YT_RE = re.compile(r"(?:youtube\.com/watch\?v=|youtu\.be/)([\w-]{6,})", re.I)
 
 
-def _yt_ytdlp(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _yt_ytdlp(target: str) -> tuple[bool, str, dict[str, Any]]:
     from ..videowatch._ff import ytdlp_available, _run
     if not ytdlp_available():
         return False, "", {"reason": "yt-dlp 未安装"}
@@ -198,7 +198,7 @@ def _yt_ytdlp(target: str) -> Tuple[bool, str, Dict[str, Any]]:
                   f"时长: {dur}\n播放: {views}"), {}
 
 
-def _yt_oembed(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _yt_oembed(target: str) -> tuple[bool, str, dict[str, Any]]:
     vid_m = _YT_RE.search(target)
     if not vid_m:
         return False, "", {"reason": "未识别到视频 ID"}
@@ -218,7 +218,7 @@ def _yt_oembed(target: str) -> Tuple[bool, str, Dict[str, Any]]:
 _BILI_RE = re.compile(r"bilibili\.com/video/(BV[\w]+)", re.I)
 
 
-def _bili_api(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _bili_api(target: str) -> tuple[bool, str, dict[str, Any]]:
     m = _BILI_RE.search(target)
     if not m:
         return False, "", {"reason": "未识别到 BV 号"}
@@ -236,13 +236,13 @@ def _bili_api(target: str) -> Tuple[bool, str, Dict[str, Any]]:
         f"时长: {d.get('duration', 0)}s\n简介: {str(d.get('desc', ''))[:500]}"), {}
 
 
-def _bili_og(target: str) -> Tuple[bool, str, Dict[str, Any]]:
+def _bili_og(target: str) -> tuple[bool, str, dict[str, Any]]:
     _ssrf_guard(target)
     _st, data, _h = http_get(target, headers={"Referer": "https://www.bilibili.com/"})
     metas = _meta_og(data.decode("utf-8", errors="replace"), ("og:title", "og:description"))
     if not metas:
         return False, "", {"reason": "页面无 og 标签"}
-    return True, f"B站视频 (og 标签)\n" + "\n".join(f"{k}: {v}" for k, v in metas.items()), {}
+    return True, "B站视频 (og 标签)\n" + "\n".join(f"{k}: {v}" for k, v in metas.items()), {}
 
 
 # ---------------------------------------------------------------- 频道表
@@ -252,7 +252,7 @@ def _is_rss(target: str) -> bool:
     return any(k in low for k in (".xml", "/rss", "/feed", "rss=", "feed="))
 
 
-def build_channels() -> List[Channel]:
+def build_channels() -> list[Channel]:
     """构造内置频道 (每次调用全新实例, 便于测试注入)。"""
     return [
         Channel(

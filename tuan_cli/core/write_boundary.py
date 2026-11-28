@@ -74,7 +74,7 @@ def _cfg(ctx: Any, dotted: str, default: Any) -> Any:
         return default
 
 
-def boundary_enabled(ctx: Any) -> Tuple[bool, str]:
+def boundary_enabled(ctx: Any) -> tuple[bool, str]:
     """返回 (是否启用, 额外说明)。配置非法按 fail-closed 启用。"""
     raw = _cfg(ctx, FLAG, False)
     if raw is None:
@@ -86,10 +86,10 @@ def boundary_enabled(ctx: Any) -> Tuple[bool, str]:
     )
 
 
-def writable_roots(ctx: Any) -> List[Path]:
+def writable_roots(ctx: Any) -> list[Path]:
     """显式授予可写的额外根（per-session 内存态，Agent 不能自助授权）。"""
     raw = getattr(ctx, WRITABLE_DIRS_ATTR, None) or []
-    out: List[Path] = []
+    out: list[Path] = []
     for d in raw:
         try:
             out.append(Path(d).resolve())
@@ -98,7 +98,7 @@ def writable_roots(ctx: Any) -> List[Path]:
     return out
 
 
-def allowed_roots(ctx: Any) -> List[Path]:
+def allowed_roots(ctx: Any) -> list[Path]:
     try:
         ws = Path(ctx.workspace).resolve()
     except (OSError, TypeError, ValueError):  # noqa: BLE001
@@ -114,7 +114,7 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
-def _roots_contain(path: Path, roots: List[Path]) -> bool:
+def _roots_contain(path: Path, roots: list[Path]) -> bool:
     return bool(roots) and any(_inside(path, r) for r in roots)
 
 

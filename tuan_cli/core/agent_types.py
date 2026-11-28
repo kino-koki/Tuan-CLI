@@ -32,7 +32,7 @@ class AgentType:
 
 
 # 内置类型 (对标 Claude Code 的 general-purpose / Explore / Plan)
-_BUILTIN_TYPES: List[AgentType] = [
+_BUILTIN_TYPES: list[AgentType] = [
     AgentType(
         name="general-purpose",
         description=(
@@ -77,7 +77,7 @@ _BUILTIN_TYPES: List[AgentType] = [
 ]
 
 
-def readonly_tool_names(registry: "ToolRegistry") -> List[str]:
+def readonly_tool_names(registry: ToolRegistry) -> list[str]:
     """收集注册表里「非只读」的工具名, 用作 read_only 类型的 exclude_tools。
 
     注意: task 工具自身不是只读工具, 会被一并排除 —— 从物理上杜绝了
@@ -101,7 +101,7 @@ _FRONT_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)  # 与 SkillManag
 
 # 进程内缓存: TaskToolPlugin.activate 时加载一次并固化进工具 description;
 # 用户改动 agents/*.md 后重启会话生效 (与 Claude Code 一致)。
-_custom_types: List[AgentType] = []
+_custom_types: list[AgentType] = []
 _custom_loaded: bool = False
 
 
@@ -130,14 +130,14 @@ def _parse_agent_file(path: Path) -> Optional[AgentType]:
     )
 
 
-def load_custom_types(home: Union[str, Path]) -> List[AgentType]:
+def load_custom_types(home: Union[str, Path]) -> list[AgentType]:
     """扫描 <home>/agents/*.md 加载自定义 subagent 类型 (幂等, 可重复调用刷新)。
 
     与内置同名的自定义文件被忽略 (内置优先, 防止覆盖内置类型的防写护栏)。
     """
     global _custom_types, _custom_loaded
     agents_dir = Path(home) / "agents"
-    types: List[AgentType] = []
+    types: list[AgentType] = []
     if agents_dir.is_dir():
         builtin_names = {t.name for t in _BUILTIN_TYPES}
         for path in sorted(agents_dir.glob("*.md")):
@@ -149,7 +149,7 @@ def load_custom_types(home: Union[str, Path]) -> List[AgentType]:
     return list(types)
 
 
-def all_types() -> List[AgentType]:
+def all_types() -> list[AgentType]:
     """内置 + 已加载的自定义类型 (自定义未加载时自动惰性补扫常见位置)。"""
     global _custom_types, _custom_loaded
     if not _custom_loaded:
@@ -171,7 +171,7 @@ def get_agent_type(name: str) -> Optional[AgentType]:
     return None
 
 
-def type_names() -> List[str]:
+def type_names() -> list[str]:
     """全部可用类型名 (用作 task 工具参数的 enum)。"""
     return [t.name for t in all_types()]
 

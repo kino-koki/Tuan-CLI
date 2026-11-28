@@ -45,9 +45,9 @@ class PeerSession:
     status: str = "active"          # active | idle | background
     pid: int = 0
     model: str = ""
-    capabilities: List[str] = field(default_factory=list)
+    capabilities: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
             "name": self.name,
@@ -61,7 +61,7 @@ class PeerSession:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "PeerSession":
+    def from_dict(cls, data: dict[str, Any]) -> PeerSession:
         return cls(
             session_id=str(data.get("session_id", "")),
             name=str(data.get("name", "")),
@@ -86,9 +86,9 @@ class CrossMessage:
     timestamp: float
     message_type: str = "text"       # text | task | result | error
     read: bool = False
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "message_id": self.message_id,
             "from_session": self.from_session,
@@ -102,7 +102,7 @@ class CrossMessage:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "CrossMessage":
+    def from_dict(cls, data: dict[str, Any]) -> CrossMessage:
         return cls(
             message_id=str(data.get("message_id", "")),
             from_session=str(data.get("from_session", "")),
@@ -133,7 +133,7 @@ class MessageBus:
         self._messaging_dir = self.home / "messaging"
         self._messaging_dir.mkdir(parents=True, exist_ok=True)
         self._registry_path = self._messaging_dir / "_registry.json"
-        self._registry: Dict[str, PeerSession] = {}
+        self._registry: dict[str, PeerSession] = {}
         self._load_registry()
 
     def _load_registry(self) -> None:
@@ -162,7 +162,7 @@ class MessageBus:
         working_dir: str,
         pid: int = 0,
         model: str = "",
-        capabilities: Optional[List[str]] = None,
+        capabilities: Optional[list[str]] = None,
     ) -> None:
         """注册当前会话。"""
         now = time.time()
@@ -193,15 +193,15 @@ class MessageBus:
             self._registry[session_id].last_active = time.time()
             self._save_registry()
 
-    def list_agents(self, include_self: bool = False, self_id: str = "") -> List[PeerSession]:
+    def list_agents(self, include_self: bool = False, self_id: str = "") -> list[PeerSession]:
         """列出活跃会话。
 
         清理超过 5 分钟无心跳的会话。
         """
         now = time.time()
         stale_threshold = 300  # 5 分钟
-        active: List[PeerSession] = []
-        stale: List[str] = []
+        active: list[PeerSession] = []
+        stale: list[str] = []
 
         for sid, session in self._registry.items():
             if now - session.last_active > stale_threshold:
@@ -225,7 +225,7 @@ class MessageBus:
         to_session: str,
         content: str,
         message_type: str = "text",
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: Optional[dict[str, Any]] = None,
     ) -> CrossMessage:
         """发送消息到目标会话。"""
         from_info = self._registry.get(from_session)
@@ -249,14 +249,14 @@ class MessageBus:
 
         return msg
 
-    def receive(self, session_id: str, mark_read: bool = True) -> List[CrossMessage]:
+    def receive(self, session_id: str, mark_read: bool = True) -> list[CrossMessage]:
         """接收目标会话的未读消息。"""
         queue_path = self._messaging_dir / f"{session_id}.jsonl"
         if not queue_path.exists():
             return []
 
-        messages: List[CrossMessage] = []
-        remaining: List[str] = []
+        messages: list[CrossMessage] = []
+        remaining: list[str] = []
 
         try:
             lines = queue_path.read_text(encoding="utf-8").splitlines()
@@ -301,10 +301,8 @@ class MessageBus:
                         count += 1
                 except Exception as exc:
                     log.warning("MessageBus.unread_count(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         except Exception as exc:
             log.warning("MessageBus.unread_count(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return count
 
     def discard_messages(self, session_id: str) -> int:
@@ -318,7 +316,6 @@ class MessageBus:
             count = sum(1 for l in lines if l.strip())
         except Exception as exc:
             log.warning("MessageBus.discard_messages(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         from .atomicio import atomic_write_text
         atomic_write_text(queue_path, "")
         return count

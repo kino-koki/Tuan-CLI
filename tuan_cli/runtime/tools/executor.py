@@ -81,7 +81,6 @@ def _coerce(result: Any, tool_name: str) -> ExecutableToolResult:
                 return ExecutableToolResult(**result)
             except Exception as exc:  # noqa: BLE001
                 log.warning("_coerce(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return make_error_result(
             f'Tool "{tool_name}" returned a malformed result (missing "output").'
         )
@@ -128,12 +127,12 @@ class ToolExecutor:
     def __init__(
         self,
         registry: ToolRegistry,
-        subscribers: Optional[List[Callable[[BeforeToolExecuteEvent], Awaitable[None]]]] = None,
+        subscribers: Optional[list[Callable[[BeforeToolExecuteEvent], Awaitable[None]]]] = None,
         trace: Any = None,
     ) -> None:
         self.registry = registry
         self.trace = trace
-        self._before_execute: List[Callable[[BeforeToolExecuteEvent], Awaitable[None]]] = list(
+        self._before_execute: list[Callable[[BeforeToolExecuteEvent], Awaitable[None]]] = list(
             subscribers or []
         )
         self._scheduler = ToolScheduler[ExecutableToolResult]()
@@ -156,7 +155,7 @@ class ToolExecutor:
 
     async def execute(
         self,
-        calls: List[ToolCall],
+        calls: list[ToolCall],
         *,
         signal: Any = None,
         turn_id: int = 0,
@@ -167,7 +166,7 @@ class ToolExecutor:
             return
 
         preflighted = [self._preflight(c) for c in calls]
-        prepared: List[PreparedTask] = []
+        prepared: list[PreparedTask] = []
         stop_batch = False
 
         for pre in preflighted:
@@ -190,7 +189,7 @@ class ToolExecutor:
                 stop_batch = True
 
         futures = [self._scheduler.add(p.task) for p in prepared]
-        results: List[ExecutableToolResult] = []
+        results: list[ExecutableToolResult] = []
         for fut in futures:
             try:
                 results.append(await fut)
@@ -206,7 +205,7 @@ class ToolExecutor:
 
     # ---- preflight ---------------------------------------------------------
 
-    def _preflight(self, call: ToolCall) -> "_Preflighted":
+    def _preflight(self, call: ToolCall) -> _Preflighted:
         parsed = parse_tool_call_arguments(call.arguments)
         args = parsed.data
         tool = self.registry.resolve(call.name)
@@ -241,8 +240,8 @@ class ToolExecutor:
 
     async def _prepare(
         self,
-        pre: "_Preflighted",
-        all_calls: List[ToolCall],
+        pre: _Preflighted,
+        all_calls: list[ToolCall],
         signal: Any,
         turn_id: int,
         trace: Any,
@@ -323,7 +322,7 @@ class ToolExecutor:
             stop_batch_after_this=bool(getattr(execution, "stop_batch_after_this", False)),
         )
 
-    def _skipped_task(self, pre: "_Preflighted") -> PreparedTask:
+    def _skipped_task(self, pre: _Preflighted) -> PreparedTask:
         return PreparedTask(
             task=SchedulerTask(
                 accesses=ToolAccesses.none(),

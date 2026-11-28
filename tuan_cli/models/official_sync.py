@@ -26,7 +26,7 @@ def _now_iso() -> str:
 
 # 各供应商官方模型清单端点 (OpenAI 兼容 GET /v1/models)。
 # parse: 点路径 —— 首段 'models'/'data' 取列表, 各元素取其 'id' (纯 str 直接收)。
-OFFICIAL_MODEL_ENDPOINTS: Dict[str, Dict[str, str]] = {
+OFFICIAL_MODEL_ENDPOINTS: dict[str, dict[str, str]] = {
     "liquid": {"url": "https://api.liquid.ai/v1/models", "parse": "models[].id"},
     "sakana": {"url": "https://api.sakana.ai/v1/models", "parse": "data[].id"},
     "thinkingmachines": {"url": "https://api.tm.ink/v1/models", "parse": "data[].id"},
@@ -35,7 +35,7 @@ OFFICIAL_MODEL_ENDPOINTS: Dict[str, Dict[str, str]] = {
 }
 
 
-def _parse_models(data: Any, spec: Dict[str, str]) -> List[str]:
+def _parse_models(data: Any, spec: dict[str, str]) -> list[str]:
     """按 spec["parse"] 的点路径归一化成模型 ID 列表。
 
     支持两种形式:
@@ -66,7 +66,7 @@ def _parse_models(data: Any, spec: Dict[str, str]) -> List[str]:
     if not isinstance(arr, list):
         return []
 
-    ids: List[str] = []
+    ids: list[str] = []
     for item in arr:
         if isinstance(item, str) and item:
             ids.append(item)
@@ -111,15 +111,15 @@ def is_stale(*, home: Any = None, max_age: float = DEFAULT_TTL) -> bool:
     return (time.time() - ts) > max_age
 
 
-def _merge_models(existing: Optional[List[str]], new_ids: List[str]) -> List[str]:
+def _merge_models(existing: Optional[list[str]], new_ids: list[str]) -> list[str]:
     """新清单与旧清单合并: 新模型优先, 旧条目保留其 |free/|paid 标注。"""
-    label_map: Dict[str, str] = {}
+    label_map: dict[str, str] = {}
     if existing:
         for item in existing:
             if "|" in item:
                 mid, label = item.rsplit("|", 1)
                 label_map[mid] = label
-    out: List[str] = []
+    out: list[str] = []
     seen: set = set()
     for mid in new_ids:
         if mid in seen:
@@ -137,7 +137,7 @@ def _merge_models(existing: Optional[List[str]], new_ids: List[str]) -> List[str
 
 
 def sync_models_online(*, home: Any = None, ttl_seconds: float = DEFAULT_TTL,
-                       force: bool = False) -> Dict[str, Any]:
+                       force: bool = False) -> dict[str, Any]:
     """拉取各官方端点并合并进本地目录。返回 {provider: (ok, n, error)}。
 
     ``force=True`` 忽略 TTL 缓存 (用极短 TTL 强制联网)。任一供应商失败则跳过,
@@ -146,7 +146,7 @@ def sync_models_online(*, home: Any = None, ttl_seconds: float = DEFAULT_TTL,
     from ..ecosystem import registry
 
     effective_ttl = 1 if force else ttl_seconds
-    results: Dict[str, Dict[str, Any]] = {}
+    results: dict[str, dict[str, Any]] = {}
     changed = 0
 
     for provider, spec in OFFICIAL_MODEL_ENDPOINTS.items():

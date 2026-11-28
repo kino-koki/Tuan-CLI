@@ -66,7 +66,7 @@ _DEFAULT_PROVIDER: Optional[Callable[[], Any]] = None
 # 只有「同一线程、同一事件、hook 回调里又触发自己」才是递归。
 _REENTRY_LOCAL = threading.local()
 _STATS_LOCK = threading.Lock()
-_REENTRY_STATS: Dict[str, int] = {
+_REENTRY_STATS: dict[str, int] = {
     "notify_suppressed": 0, "decision_suppressed": 0}
 
 # B3 续轮 V: provider 是**进程级单会话假设**。实测两次
@@ -83,7 +83,7 @@ _PROVIDER_OVERRIDES: int = 0
 #
 # 刻意**不做 LRU 静默淘汰**：安全相关绑定被悄悄挤掉会让老会话突然
 # 派发到别处（或静默 no-op），比注册失败危险。超出上界直接拒绝。
-_SESSIONS: Dict[str, Any] = {}
+_SESSIONS: dict[str, Any] = {}
 _SESSION_LOCK = threading.Lock()
 _MAX_SESSIONS = 64
 # B3 续轮 VIII: 注册被拒**必须可见**。上一轮 register_session 返回 False，
@@ -100,12 +100,12 @@ _SESSION_CONFLICTS: int = 0
 # 单槽 provider 做不到。但 contextvar **不跨 threading.Thread**（实测子
 # 线程拿到 None），所以后台线程的 owner 必须由调用方烘进数据（见
 # security_alert.AlertRecord.owner），不能靠这里隐式传递。
-_CURRENT_OWNER: "contextvars.ContextVar[Optional[str]]" = \
+_CURRENT_OWNER: contextvars.ContextVar[Optional[str]] = \
     contextvars.ContextVar("tuan_current_session_owner", default=None)
 
 # owner 查表落空的证据：纯诊断项，不参与裁决（与 evicted_total /
 # unresolved_misses 同一处理），但决策类会另外 fail-closed（见 _decide）。
-_OWNER_MISSES: Dict[str, int] = {}
+_OWNER_MISSES: dict[str, int] = {}
 _MAX_MISS_KEYS = 64
 
 # ``_UNSET`` 与 ``None`` 必须区分：None 是「确实没配 hooks」的合法值，
@@ -310,7 +310,7 @@ def _bump_owner_miss(owner: str) -> None:
         _OWNER_MISSES[key] = _OWNER_MISSES.get(key, 0) + 1
 
 
-def owner_miss_stats() -> Dict[str, int]:
+def owner_miss_stats() -> dict[str, int]:
     """只读诊断：哪些 owner 查表落空、各多少次。"""
     with _SESSION_LOCK:
         return dict(_OWNER_MISSES)
@@ -326,7 +326,7 @@ def hooks_for_owner(owner: Optional[str]) -> Any:
     return h
 
 
-def session_registry_diagnostics() -> Dict[str, Any]:
+def session_registry_diagnostics() -> dict[str, Any]:
     with _SESSION_LOCK:
         return {
             "owners": sorted(_SESSIONS),
@@ -544,7 +544,7 @@ def close_agent_session(agent: Any) -> bool:
         return False
 
 
-def provider_diagnostics() -> Dict[str, Any]:
+def provider_diagnostics() -> dict[str, Any]:
     """只读诊断：让「全局 provider 被覆盖」不再静默。
 
     纯信息项，**不参与任何裁决**（与前面几轮的 evicted_total /
@@ -653,7 +653,7 @@ class HookTrigger:
             failure_kind="trigger_error",
         )
 
-    def _notify(self, event: str, payload: Dict[str, Any]) -> bool:
+    def _notify(self, event: str, payload: dict[str, Any]) -> bool:
         """通知类：异常一律吞掉，返回是否真的派发了。
 
         B3 续轮 V: **同线程同事件重入直接跳过**。实测一个 in-process
@@ -684,7 +684,7 @@ class HookTrigger:
         finally:
             inflight.discard(event)
 
-    def _decide(self, event: str, payload: Dict[str, Any],
+    def _decide(self, event: str, payload: dict[str, Any],
                 tool_name: str = "") -> HookDecision:
         """决策类：无 hooks → no-op；hook 通道异常 → fail-closed。
 
@@ -748,7 +748,7 @@ class HookTrigger:
             tool_name="worktree_create",
         )
 
-    def elicitation(self, *, question: str, options: Optional[List[str]] = None,
+    def elicitation(self, *, question: str, options: Optional[list[str]] = None,
                     server: str = "", source: str = "") -> HookDecision:
         """向用户提问之前触发（决策类，block = 取消提问，不代答）。"""
         return self._decide(

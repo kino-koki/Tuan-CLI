@@ -891,6 +891,16 @@ _ECHO_B64_PIPE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# 引号包裹的 base64 候选串 (性能: 原先在 _try_decode_base64_segments 内逐段重建)
+_B64_STRING_RE = re.compile(r"([A-Za-z0-9+/]{4,}={0,2})")
+_QUOTED_B64_RE = {
+    "'": re.compile(r"'([^']+)'"),
+    '"': re.compile(r'"([^"]+)"'),
+}
+
+# 命令段分隔符 (性能: _mask_mentioned_literals 是 score/is_redline 热路径, 勿在函数内重编译)
+_SEG_SEP_RE = re.compile(r"[;&|\n]")
+
 
 def _try_decode_base64_segments(text: str) -> list[str]:
     """尝试从命令中提取并解码 Base64 编码的段。
@@ -914,13 +924,11 @@ def _try_decode_base64_segments(text: str) -> list[str]:
                 decoded.append(decoded_text)
         except Exception as exc:  # noqa: BLE001
             log.warning("红线判定降级: %s", exc)
-            pass
 
     # 仅在命令整体含 base64 解码时才尝试, 避免对普通文本误解码
     if not _BASE64_DECODE_RE.search(text):
         return decoded
-    # 匹配引号包裹的 base64 字符串
-    b64_string_re = re.compile(r"([A-Za-z0-9+/]{4,}={0,2})")
+    # 匹配引号包裹的 base64 字符串 (模块级预编译: _B64_STRING_RE / _QUOTED_B64_RE)
     # 扫描全部段 (跨管道): base64 命令自身所在的部分跳过, 其余部分提取密文
     for seg in _segments(text):
         for part in seg.split("|"):
@@ -928,14 +936,12 @@ def _try_decode_base64_segments(text: str) -> list[str]:
                 continue  # 跳过 base64 命令本身
             # 引号包裹的 base64 (echo 'xxx' / printf '%s' 'xxx')
             for quote_char in ("'", '"'):
-                for m in re.finditer(
-                    rf"{quote_char}([^'{quote_char}]+){quote_char}", part
-                ):
+                for m in _QUOTED_B64_RE[quote_char].finditer(part):
                     candidate = m.group(1).strip()
-                    if b64_string_re.fullmatch(candidate):
+                    if _B64_STRING_RE.fullmatch(candidate):
                         _try_append(candidate)
             # 裸 base64 token ($(echo xxx | base64 -d) 中 xxx 无引号)
-            for m in b64_string_re.finditer(part):
+            for m in _B64_STRING_RE.finditer(part):
                 candidate = m.group(1)
                 if len(candidate) < 8:
                     continue  # 太短的不太可能是有效 base64
@@ -1290,7 +1296,7 @@ def _mask_mentioned_literals(text: str) -> str:
     """
     parts: list[str] = []
     cursor = 0
-    seg_sep_re = re.compile(r"[;&|\n]")
+    seg_sep_re = _SEG_SEP_RE  # 模块级预编译 (热路径)
     # 预算全文所有命令替换 ($() / ` `) 的绝对区间: 落在其中的引号内容会被真实 shell
     # 先求值再执行。若**外层命令**是毁灭类 (rm/del/chmod/...) 则替换输出成为其旗标
     # (rm`echo ' -rf /'`), 绝非提及, 须保留; 若外层是文本动词 (echo/grep/...) 则替换

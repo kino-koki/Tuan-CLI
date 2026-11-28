@@ -105,7 +105,6 @@ def cmd_setup(args: Any) -> int:
             mark_onboarding_done()
         except Exception as exc:  # noqa: BLE001 - 标记写失败不影响跳过语义
             log.warning("cmd_setup(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         console.print("  已跳过设置向导。可用 `tuan setup` 随时重跑。")
         return 0
 
@@ -114,7 +113,6 @@ def cmd_setup(args: Any) -> int:
         _LC.emit("Setup", {"quick": bool(getattr(args, "quick", False))})
     except Exception as exc:  # noqa: BLE001 - 通知类吞异常
         log.warning("cmd_setup(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     kernel = build_kernel()
     config = kernel.require("config")
@@ -206,7 +204,7 @@ _CURATED_PROVIDERS = [
 def _wizard_first_run(config: Any) -> int:
     """C-1 首次精简三步向导: Step1 选 Provider -> Step2 填 API Key -> Step3 选模式。
 
-    默认推荐模式「协同」(collaboration)。完成后写配置 + onboarding 完成标记。
+    默认推荐模式「sync」。完成后写配置 + onboarding 完成标记。
     """
     import getpass  # noqa: F401  (保留显式导入便于检索)
 
@@ -253,21 +251,21 @@ def _wizard_first_run(config: Any) -> int:
     else:
         console.print("\n  第 2 步 / 3: 本地模型无需 API Key, 跳过 ✅")
 
-    # ---- Step3: 选默认模式 (五模式, 默认推荐「协同」) ----
+    # ---- Step3: 选默认模式 (五模式, 默认推荐「sync」) ----
     console.print("\n  第 3 步 / 3: 选择默认工作模式")
     from ..modes.registry import MODE_REGISTRY
 
-    mode_ids = ["collaboration", "gantong", "lingma", "chat", "boundless"]
+    mode_ids = ["sync", "auto", "chat", "yolo"]
     for i, mid in enumerate(mode_ids, 1):
         meta = MODE_REGISTRY.get(mid, {})
-        tag = " (推荐)" if mid == "collaboration" else ""
+        tag = " (推荐)" if mid == "sync" else ""
         console.print(f"    {i}. {meta.get('name', mid):<6} [{meta.get('level', '?')}] "
                       f"{meta.get('description', '')[:34]}{tag}")
     try:
-        raw = input("  选择编号 [1-5] (默认 1 协同): ").strip() or "1"
-        mode_picked = mode_ids[max(1, min(int(raw), 5)) - 1]
+        raw = input(f"  选择编号 [1-{len(mode_ids)}] (默认 1 sync): ").strip() or "1"
+        mode_picked = mode_ids[max(1, min(int(raw), len(mode_ids))) - 1]
     except (ValueError, EOFError, KeyboardInterrupt):
-        mode_picked = "collaboration"
+        mode_picked = "sync"
 
     # ---- 写配置 ----
     config.set_user("model.provider", provider)
@@ -276,7 +274,7 @@ def _wizard_first_run(config: Any) -> int:
         config.set_user("model.base_url", base_url)
     if api_key_env:
         config.set_user("model.api_key_env", api_key_env)
-    config.set_user("mode.default", mode_picked)
+    config.set_user("mode.current", mode_picked)
 
     # C-1.5: 写 onboarding 完成标记 (下次不再自动弹向导)
     try:
@@ -285,7 +283,6 @@ def _wizard_first_run(config: Any) -> int:
         mark_onboarding_done()
     except Exception as exc:  # noqa: BLE001
         log.warning("_wizard_first_run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     console.print(f"\n  ✅ 初始化完成! 供应商={provider}  模型={model_name}  模式={mode_picked}")
     console.print("  输入 `tuan` 开始对话, 或 `tuan run \"任务\"` 跑一次性任务。")
@@ -384,7 +381,7 @@ def _save_api_key(env_name: str, key: str) -> None:
     console.print(f"  {t('setup.key_saved', path=env_path)}")
 
 
-def _ask_choice(prompt: str, options: List[str], default: str) -> str:
+def _ask_choice(prompt: str, options: list[str], default: str) -> str:
     """通用枚举选择。"""
     try:
         raw = input(prompt).strip().lower()
@@ -415,7 +412,18 @@ def _setup_full(config: Any) -> int:
         if key:
             _save_api_key(api_key_env, key)
 
-    mode = _ask_choice(t("setup.mode_prompt"), ["standard", "yolo"], "standard")
+    from ..modes.registry import MODE_REGISTRY
+    mode_ids = ["sync", "auto", "chat", "yolo"]
+    for i, mid in enumerate(mode_ids, 1):
+        meta = MODE_REGISTRY.get(mid, {})
+        tag = " (推荐)" if mid == "sync" else ""
+        console.print(f"    {i}. {meta.get('name', mid):<6} [{meta.get('level', '?')}] "
+                      f"{meta.get('description', '')[:34]}{tag}")
+    try:
+        raw = input(t("setup.mode_prompt")).strip() or "1"
+        mode = mode_ids[max(1, min(int(raw), len(mode_ids))) - 1]
+    except (ValueError, EOFError, KeyboardInterrupt):
+        mode = "sync"
     effort = _ask_choice(t("setup.effort_prompt"), ["low", "medium", "high"], "high")
     try:
         temp = float(input(t("setup.temp_prompt")).strip() or "0.7")
@@ -436,7 +444,7 @@ def _setup_full(config: Any) -> int:
         config.set_user("model.api_key_env", api_key_env)
     config.set_user("model.temperature", temp)
     config.set_user("model.max_tokens", mt)
-    config.set_user("mode.default", mode)
+    config.set_user("mode.current", mode)
     config.set_user("agent.effort", effort)
     # 安全加固: 分层沙箱隔离 (高风险命令自动路由到隔离执行域)
     _ask_sandbox_setup(config)
@@ -499,9 +507,9 @@ def _bench_cache(args: Any) -> int:
     console.print(f"  轮次: {rounds}")
     console.print(f"  首轮任务: {task}\n")
 
-    rows: List[tuple] = []
+    rows: list[tuple] = []
     errors = 0
-    prev: Dict[str, int] = {}
+    prev: dict[str, int] = {}
     for i in range(rounds):
         prompt = task if i == 0 else f"继续。请基于以上对话，深入展开第 {i + 1} 部分，补充新的细节和见解。"
         t0 = time.time()
@@ -588,7 +596,7 @@ def _bench_latency(args: Any) -> int:
     console.print(f"  轮次: {rounds}")
     console.print(f"  请求: {task!r}\n")
 
-    latencies: List[float] = []
+    latencies: list[float] = []
     tokens = 0
     errors = 0
     for i in range(rounds):

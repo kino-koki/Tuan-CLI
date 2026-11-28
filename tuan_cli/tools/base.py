@@ -42,7 +42,7 @@ class ToolResult:
     elapsed: float = 0.0  # 执行耗时 (秒)
     error_type: Optional[str] = None  # 异常类型名 (仅 error 状态)
     cached: bool = False  # 是否命中缓存
-    images: Optional[List["ImageRef"]] = None  # 工具返回的图片 (多模态); 仅视觉模型可见
+    images: Optional[list[ImageRef]] = None  # 工具返回的图片 (多模态); 仅视觉模型可见
 
     def __str__(self) -> str:
         if self.images:
@@ -50,8 +50,8 @@ class ToolResult:
             return self.content + f"\n[附带 {n} 张图片, 供支持视觉的模型查看]"
         return self.content
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {"status": self.status, "content": self.content}
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"status": self.status, "content": self.content}
         if self.elapsed > 0:
             d["elapsed"] = round(self.elapsed, 3)
         if self.error_type:
@@ -81,14 +81,14 @@ class ToolContext:
     hooks: Optional[Any] = None                              # 用户级 Hooks 管理器 (HookManager), 支持 Pre/Post 编排
     plan_mode: bool = False                                  # Plan 模式: 只读, 禁止修改类工具
     plan_approved: bool = False                              # Plan 审批门: 模型请求退出 Plan 模式时须用户批准, 批准后置真放行修改类操作
-    conversation: Optional[List[Dict[str, Any]]] = None      # 主对话消息列表 (与 Agent.messages 同一对象, checkpoint 截断用)
-    checkpoints: Optional[List[Dict[str, Any]]] = None       # 会话内检查点栈 (checkpoint 工具维护)
+    conversation: Optional[list[dict[str, Any]]] = None      # 主对话消息列表 (与 Agent.messages 同一对象, checkpoint 截断用)
+    checkpoints: Optional[list[dict[str, Any]]] = None       # 会话内检查点栈 (checkpoint 工具维护)
     # 后台任务 Runner (task 工具懒缓存): submit 与 background_status 必须共用同一实例才能查到 job
     background_runner: Optional[Any] = None
     # background_monitor 的增量游标 (job_id -> JSONL 行数), 每会话一份, 懒初始化
-    _monitor_cursors: Optional[Dict[str, int]] = None
+    _monitor_cursors: Optional[dict[str, int]] = None
     # 会话任务清单 (todo_write/todo_read 维护): [{content, status}], 会话内共享
-    todos: Optional[List[Dict[str, Any]]] = None
+    todos: Optional[list[dict[str, Any]]] = None
     # 宿主 Agent 的反向引用 (Agent.__init__ 注入): plan-mode 等工具需要同步 agent.plan_mode
     agent: Optional[Any] = None
     # 会话级 allowedTools (--allowed-tools / settings.json allowedTools): 命中者免确认;
@@ -138,14 +138,13 @@ class ToolContext:
                 self.on_progress(tool_name, message)
             except Exception as exc:
                 log.warning("ToolContext.heartbeat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
 
 @dataclass
 class Tool:
     name: str
     description: str
-    parameters: Dict[str, Any]                     # JSON Schema
+    parameters: dict[str, Any]                     # JSON Schema
     handler: Callable[..., str]
     dangerous: bool = False                        # 需要用户确认
     yolo_confirm: bool = False                     # YOLO 模式下仍强制确认 (最后红线)
@@ -156,7 +155,7 @@ class Tool:
     # 用于"多工具合并成一个"后把旧名单降级为兼容别名 (调用方/旧脚本不受影响)。
     hidden: bool = False
 
-    def schema(self) -> Dict[str, Any]:
+    def schema(self) -> dict[str, Any]:
         return {
             "type": "function",
             "function": {
@@ -174,26 +173,26 @@ class Tool:
 class ToolSet:
     """一个具名、可切换的工具子集。"""
 
-    def __init__(self, name: str, predicate: Callable[["Tool"], bool]) -> None:
+    def __init__(self, name: str, predicate: Callable[[Tool], bool]) -> None:
         self.name = name
         self._predicate = predicate
 
-    def select(self, tools: "List[Tool]") -> "List[Tool]":
+    def select(self, tools: list[Tool]) -> list[Tool]:
         return [t for t in tools if self._predicate(t)]
 
 
-def _ts_all(_t: "Tool") -> bool:
+def _ts_all(_t: Tool) -> bool:
     return True
 
 
-def _ts_read_only(t: "Tool") -> bool:
+def _ts_read_only(t: Tool) -> bool:
     return bool(t.read_only)
 
 
 # standard: 全量 (Standard 模式, 危险操作由权限闸门负责确认)
 # yolo:     全量 (YOLO 模式, 危险操作自动批准, 工具集本身与 standard 一致)
 # plan:     仅只读子集 (Plan 模式, 模型只能观察、不能修改)
-TOOL_SETS: Dict[str, ToolSet] = {
+TOOL_SETS: dict[str, ToolSet] = {
     "standard": ToolSet("standard", _ts_all),
     "yolo": ToolSet("yolo", _ts_all),
     "plan": ToolSet("plan", _ts_read_only),
@@ -208,7 +207,7 @@ def resolve_tool_set(name: Optional[str]) -> ToolSet:
 
 class ToolRegistry:
     def __init__(self, cache: Optional[ToolResultCache] = None) -> None:
-        self._tools: Dict[str, Tool] = {}
+        self._tools: dict[str, Tool] = {}
         self.cache = cache
         # 可选的 MCP Tool Search 引擎: 上下文降耗与按需检索 (见 mcp_tool_search.py)。
         # 非 None 时, schemas() 会在 MCP 工具 schema 侵占上下文过阈值时自动降耗。
@@ -226,7 +225,7 @@ class ToolRegistry:
         tool_set: Optional[str] = None,
         exclude_tools: Optional[Any] = None,
         exposure: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """返回传给模型的工具清单 (OpenAI function 声明)。
 
         tool_set:
@@ -250,7 +249,7 @@ class ToolRegistry:
             tools = self.tool_search_engine.reduce(tools)
         return [t.schema() for t in tools]
 
-    def searchable_tools(self) -> List["Tool"]:
+    def searchable_tools(self) -> list[Tool]:
         """可按名调用且**可被 tool_search 检索**的工具 (不含隐藏别名)。"""
         return [t for t in self._tools.values() if not getattr(t, "hidden", False)]
 
@@ -266,12 +265,12 @@ class ToolRegistry:
         self,
         name: str,
         description: str,
-        ops: Dict[str, str],
+        ops: dict[str, str],
         *,
         group: str = "merged",
-        op_docs: Optional[Dict[str, str]] = None,
+        op_docs: Optional[dict[str, str]] = None,
         hide_members: bool = True,
-    ) -> Optional["Tool"]:
+    ) -> Optional[Tool]:
         """把多个已有工具合并为一个按 ``op`` 分发的复合工具。
 
         - ops: {op 名 -> 被合并工具的注册名}
@@ -281,7 +280,7 @@ class ToolRegistry:
         - hide_members=True 时把成员降级为隐藏别名 (仍可按名调用, 向后兼容)。
         返回新建的复合工具; 成员缺失时跳过缺失项 (全部缺失则返回 None)。
         """
-        members: Dict[str, Tool] = {}
+        members: dict[str, Tool] = {}
         for op, member_name in ops.items():
             m = self._tools.get(member_name)
             if m is not None:
@@ -290,7 +289,7 @@ class ToolRegistry:
             return None
 
         docs = op_docs or {}
-        properties: Dict[str, Any] = {
+        properties: dict[str, Any] = {
             "op": {
                 "type": "string",
                 "enum": list(members.keys()),
@@ -346,7 +345,7 @@ class ToolRegistry:
         *,
         tool_set: Optional[str] = None,
         exclude_tools: Optional[Any] = None,
-    ) -> "List[Tool]":
+    ) -> list[Tool]:
         """同 schemas(), 但返回 Tool 对象 (供测试/调试)。"""
         ts = resolve_tool_set(tool_set)
         tools = ts.select(list(self._tools.values()))
@@ -356,7 +355,7 @@ class ToolRegistry:
         return tools
 
     @property
-    def tools(self) -> List[Tool]:
+    def tools(self) -> list[Tool]:
         return list(self._tools.values())
 
     def dispatch(self, name: str, arguments_json: str, ctx: ToolContext) -> str:
@@ -554,13 +553,11 @@ class ToolRegistry:
                     "tool_name": name, "reason": "用户未批准该操作。"})
             except Exception as exc:  # noqa: BLE001 - 通知类吞异常
                 log.warning("ToolRegistry._approve_dangerous(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             if ctx.ui is not None:
                 try:
                     ctx.ui.mascot_set("alert")
                 except Exception as exc:
                     log.warning("ToolRegistry._approve_dangerous(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             reason = "用户未批准该操作。"
             if getattr(ctx, "safety_advice", None):
                 reason += f" {ctx.safety_advice}"
@@ -606,7 +603,7 @@ class ToolRegistry:
 
     def _exec_and_record(
         self, tool: Tool, name: str, args: dict, arguments_json: str,
-        ctx: ToolContext, ledger: Any, targets: Optional[List[str]], cfg: Any,
+        ctx: ToolContext, ledger: Any, targets: Optional[list[str]], cfg: Any,
     ) -> ToolResult:
         """执行工具并记录: 账本快照→执行→缓存→PostToolUse hooks→错误回滚。"""
         hooks = getattr(ctx, "hooks", None)
@@ -636,7 +633,6 @@ class ToolRegistry:
                                   summary=_ledger_summary(name, args, targets or []))
                 except Exception as exc:
                     log.warning("ToolRegistry._exec_and_record(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             if self.cache is not None:
                 if tool.dangerous:
                     self.cache.clear()
@@ -652,7 +648,6 @@ class ToolRegistry:
                         status="ok", content=out, tool_name=name, elapsed=elapsed))
                 except Exception as exc:
                     log.warning("ToolRegistry._exec_and_record(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             if isinstance(result, ToolResult):
                 return result
             return ToolResult(status="ok", content=out, tool_name=name, elapsed=elapsed)
@@ -664,7 +659,6 @@ class ToolRegistry:
                     ledger.restore(_snaps)
                 except Exception as _fb_exc:
                     log.warning("ToolRegistry._exec_and_record(): 非致命异常已忽略(设计内降级, 不改控制流): %s", _fb_exc)
-                    pass
             self._emit_exec(ctx, name, "error", elapsed=elapsed, error_type=type(exc).__name__)
             # PostToolUseFailure：决策类，动作已发生（工具执行失败），只作反馈
             try:
@@ -674,7 +668,6 @@ class ToolRegistry:
                     "error": str(exc)})
             except Exception as _fb_exc:  # noqa: BLE001 - 通知类吞异常
                 log.warning("ToolRegistry._exec_and_record(): 非致命异常已忽略(设计内降级, 不改控制流): %s", _fb_exc)
-                pass
             return ToolResult(
                 status="error",
                 content=f"[错误] 工具 {name} 执行失败: {type(exc).__name__}: {exc}",
@@ -770,10 +763,9 @@ class ToolRegistry:
             kernel.emit("tool.executed", payload)
         except Exception as exc:
             log.warning("ToolRegistry._emit_exec(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
-def string_prop(desc: str) -> Dict[str, str]:
+def string_prop(desc: str) -> dict[str, str]:
     return {"type": "string", "description": desc}
 
 
@@ -809,7 +801,7 @@ def _rel(ctx: ToolContext, path: str) -> str:
 
 
 # 写类工具 → 目标路径提取器。dispatch_result 在执行前据此快照, 实现精细回滚。
-_MUTATION_EXTRACTORS: Dict[str, Callable[[dict, ToolContext], List[str]]] = {
+_MUTATION_EXTRACTORS: dict[str, Callable[[dict, ToolContext], list[str]]] = {
     "write_file": lambda a, c: [a["path"]] if a.get("path") else [],
     "edit_file": lambda a, c: [a["path"]] if a.get("path") else [],
     "delete_file": lambda a, c: [a["path"]] if a.get("path") else [],
@@ -822,13 +814,13 @@ _MUTATION_EXTRACTORS: Dict[str, Callable[[dict, ToolContext], List[str]]] = {
 }
 
 
-def _build_impact_preview(name: str, args: dict, ctx: ToolContext, targets: List[str]) -> str:
+def _build_impact_preview(name: str, args: dict, ctx: ToolContext, targets: list[str]) -> str:
     """执行前的影响半径预览: 告诉用户这一步会动到哪里、改了什么。
 
     这是「最小影响半径」的事前可见化——主流 Agent 普遍只事后展示 diff,
     几乎不在确认前结构化呈现"将创建/覆盖/删除哪些文件、改了哪几行"。
     """
-    lines: List[str] = []
+    lines: list[str] = []
     if name == "edit_file":
         path = args.get("path", "")
         old = args.get("old_string", "")
@@ -878,7 +870,7 @@ def _build_impact_preview(name: str, args: dict, ctx: ToolContext, targets: List
     return "\n".join(lines)
 
 
-def _ledger_summary(name: str, args: dict, targets: List[str]) -> str:
+def _ledger_summary(name: str, args: dict, targets: list[str]) -> str:
     if name == "write_file":
         return f"write {len(args.get('content', ''))} 字符 → {_rel_to_ctx(args.get('path', ''), targets)}"
     if name == "edit_file":
@@ -892,5 +884,5 @@ def _ledger_summary(name: str, args: dict, targets: List[str]) -> str:
     return name
 
 
-def _rel_to_ctx(rel: str, targets: List[str]) -> str:
+def _rel_to_ctx(rel: str, targets: list[str]) -> str:
     return rel or (targets[0] if targets else "")

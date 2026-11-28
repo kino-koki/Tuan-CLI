@@ -26,13 +26,13 @@ log = logging.getLogger(__name__)
 
 
 _lock = threading.Lock()
-_ui_cache: Optional[Dict[str, Any]] = None
+_ui_cache: Optional[dict[str, Any]] = None
 _vim_mode: Optional[bool] = None
 _statusline: Optional[str] = None
-_listeners: List[Any] = []
+_listeners: list[Any] = []
 
 
-def _read_ui_section() -> Dict[str, Any]:
+def _read_ui_section() -> dict[str, Any]:
     """从用户配置读 ``ui`` 段 (缺失/损坏/无权限一律返回空字典)。"""
     try:
         from pathlib import Path
@@ -88,7 +88,6 @@ def set_vim_mode(enabled: bool) -> None:
             cb(bool(enabled))
         except Exception as exc:  # noqa: BLE001 - 单个前端异常不影响其他前端
             log.warning("set_vim_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def statusline_command() -> str:

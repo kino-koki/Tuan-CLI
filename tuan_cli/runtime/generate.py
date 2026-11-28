@@ -29,8 +29,8 @@ from .contract import (
 async def generate(
     provider: ChatProvider,
     system_prompt: str,
-    tools: List,
-    history: List[Message],
+    tools: list,
+    history: list[Message],
     callbacks: Optional[GenerateCallbacks] = None,
     options: Optional[GenerateOptions] = None,
 ) -> GenerateResult:
@@ -51,8 +51,8 @@ async def generate(
         system_prompt, tools, history, options, callbacks
     )
 
-    text_buf: List[str] = []
-    reasoning_buf: List[str] = []
+    text_buf: list[str] = []
+    reasoning_buf: list[str] = []
     # 按 tool_call id 合并增量；无 id 时退化为出现顺序索引
     pending_tool_calls: dict = {}
     usage = Usage()

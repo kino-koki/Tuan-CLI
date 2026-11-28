@@ -487,20 +487,37 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   :root[data-color-scheme="light"] .tk-o{color:#6a6a5e}
 
   /* ===== 斜杠命令面板 (对标 TUI /cmd 补全) ===== */
-  #slash{display:none;position:absolute;left:0;right:0;bottom:calc(100% + var(--space-1));
-         background:var(--color-surface);border:var(--p-hairline) solid var(--color-line);
-         border-radius:var(--radius-lg);box-shadow:var(--shadow-pop,0 8px 28px rgba(0,0,0,.28));
-         max-height:320px;overflow:auto;scrollbar-width:thin;z-index:var(--z-pop,40);padding:var(--space-1)}
+  /* ===== Web slash 面板 (web 工作台自己的语言: 任务栏浮层, 官网暖纸底) ===== */
+  #slash{display:none;position:absolute;left:var(--space-3);right:var(--space-3);
+         bottom:calc(100% + var(--space-2));
+         background:var(--color-bg);border:var(--p-hairline) solid var(--color-line);
+         border-radius:var(--radius-md);box-shadow:var(--shadow-pop);
+         max-height:360px;overflow-y:auto;scrollbar-width:thin;
+         z-index:var(--z-pop,40);padding:var(--space-2) 0}
   #slash.open{display:block}
-  #slash .sl-head{font-size:var(--text-2xs);color:var(--color-text-faint);padding:var(--space-1) var(--space-2);
-          text-transform:uppercase;letter-spacing:.05em}
-  #slash .sl{display:flex;align-items:baseline;gap:var(--space-2);padding:var(--space-1-5) var(--space-2);
-          border-radius:var(--radius-md);cursor:pointer}
+  #slash .sl-head{font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--color-text-faint);
+          padding:var(--space-1) var(--space-3) var(--space-2);
+          text-transform:uppercase;letter-spacing:.08em;
+          border-bottom:var(--p-hairline) solid var(--color-line);
+          margin-bottom:var(--space-1)}
+  #slash .sl{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;
+          gap:var(--space-3);padding:var(--space-2) var(--space-3);
+          cursor:pointer;position:relative;
+          transition:background var(--duration-fast) var(--ease-out)}
   #slash .sl.sel{background:var(--color-accent-soft)}
-  #slash .sl .nm{font-family:var(--font-mono);font-size:var(--text-sm);color:var(--color-accent);flex:none}
-  #slash .sl .ds{font-size:var(--text-2xs);color:var(--color-text-muted);line-height:1.4;
-          overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #slash .sl-empty{padding:var(--space-3);color:var(--color-text-faint);font-size:var(--text-xs)}
+  #slash .sl.sel::before{content:\'\';position:absolute;left:0;top:var(--space-1);bottom:var(--space-1);
+          width:2px;background:var(--color-accent);border-radius:0 2px 2px 0}
+  #slash .sl .nm{font-family:var(--font-mono);font-size:var(--text-sm);color:var(--color-accent);
+          font-weight:var(--weight-medium);flex:none}
+  #slash .sl .ds{font-family:var(--font-ui);font-size:var(--text-xs);color:var(--color-text-muted);
+          line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #slash .sl .tier{font-family:var(--font-mono);font-size:9px;color:var(--color-text-faint);
+          text-transform:uppercase;letter-spacing:.06em;flex:none;
+          padding:1px var(--space-1);border:var(--p-hairline) solid var(--color-line);
+          border-radius:var(--radius-xs);opacity:.7}
+  #slash .sl .tier.core{color:var(--color-accent);border-color:rgba(122,156,34,.3);opacity:1}
+  #slash .sl-empty{padding:var(--space-4);color:var(--color-text-faint);
+          font-size:var(--text-xs);text-align:center;font-family:var(--font-ui)}
 
   /* ===== 工作区信任对话框 (对标 TUI prompt_trust) ===== */
   #trust .box{max-width:440px}
@@ -649,14 +666,14 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   #mode-row .chip:active{box-shadow:0 1px 3px var(--color-line)}
   #mode-row .chip .mi{flex:none;opacity:.95}
   #mode-row .chip .mshort{display:none}
-  /* 五模式按权限分档: 闲聊中性 → 协同蓝 → 灵码中性+强描边(无紫色令牌)
-     → 感通暖色 → 无界危险色 (最醒目, 暗示高权限) */
+  /* 五模式按权限分档: chat中性 → sync蓝 → auto中性+强描边(无紫色令牌)
+     → auto暖色 → yolo危险色 (最醒目, 暗示高权限) */
   #mode-row .chip[data-mode="chat"]{background:var(--color-surface);color:var(--color-text-muted);border-color:var(--color-line)}
-  #mode-row .chip[data-mode="collaboration"]{background:var(--color-accent-soft);color:var(--color-accent);border-color:var(--color-accent-bd)}
-  #mode-row .chip[data-mode="lingma"]{background:var(--color-surface);color:var(--color-text-strong);border-color:var(--color-line-strong)}
-  #mode-row .chip[data-mode="gantong"]{background:var(--color-surface);color:var(--color-warn);border-color:var(--color-warn)}
-  #mode-row .chip[data-mode="boundless"]{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
-  #mode-row .chip[data-mode="boundless"]:hover{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
+  #mode-row .chip[data-mode="sync"]{background:var(--color-accent-soft);color:var(--color-accent);border-color:var(--color-accent-bd)}
+  #mode-row .chip[data-mode="auto"]{background:var(--color-surface);color:var(--color-warn);border-color:var(--color-warn)}
+  #mode-row .chip[data-mode="auto"]:hover{background:var(--color-accent-soft);color:var(--color-warn);border-color:var(--color-warn)}
+  #mode-row .chip[data-mode="yolo"]{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
+  #mode-row .chip[data-mode="yolo"]:hover{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
   /* 模型 chip: 显示 provider/model 的 model 段, 点击跳设置面板 */
   #mode-row #model-chip{background:var(--color-bg);color:var(--color-text);border-color:var(--color-line-strong);max-width:200px}
   #mode-row #model-chip:hover{background:var(--color-accent-soft);color:var(--color-accent);border-color:var(--color-accent-bd)}
@@ -745,6 +762,14 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   .mh-pal:active { cursor: grabbing; transform: none; }
   .mh-pal .pn { font-weight: var(--weight-semibold); display: block; }
   .mh-pal .pd { color: var(--color-text-faint); font-size: 10px; display: block; margin-top: 1px; }
+  .mh-pal-group { font-size: 10px; color: var(--color-text-faint); text-transform: uppercase;
+                  letter-spacing: .06em; margin: 8px 0 2px; padding-left: 2px; }
+  .mh-tpl { background: var(--color-surface-raised); border: var(--p-hairline) solid var(--color-line);
+            border-radius: var(--radius-sm); padding: 5px 8px; font-size: 10px; cursor: pointer;
+            margin-bottom: 3px; line-height: 1.3; transition: border-color var(--duration-base) var(--ease-out); }
+  .mh-tpl:hover { border-color: var(--color-accent-bd); background: var(--color-accent-soft); }
+  .mh-tpl .tn { font-weight: var(--weight-semibold); color: var(--color-text); display: block; }
+  .mh-tpl .td { color: var(--color-text-faint); display: block; margin-top: 1px; }
 
   /* 中央: 节点画布 */
   #mh-canvas-wrap { flex: 1; position: relative; overflow: hidden;
@@ -992,9 +1017,12 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       </div>
     </div>
     <div id="inputbar">
-      <!-- 模式 / 模型切换行: 从输入卡里提出独立成行, 760 / 480 两档均有规则 -->
-      <div id="mode-row">
-        <button id="t-mode" class="chip btn" type="button" title="点击切换模式"></button>
+      <!-- 模式切换: 四个模式 chip 直接点选, 当前高亮; 替代旧的循环点击 -->
+      <div id="mode-row" role="radiogroup" aria-label="模式切换">
+        <button class="chip mode-chip" data-mode="chat" role="radio" aria-checked="false" type="button" title="纯对话，不执行工具"></button>
+        <button class="chip mode-chip" data-mode="sync" role="radio" aria-checked="false" type="button" title="读写文档表格，办公协作"></button>
+        <button class="chip mode-chip" data-mode="auto" role="radio" aria-checked="false" type="button" title="通用自动模式（代码+创意）"></button>
+        <button class="chip mode-chip" data-mode="yolo" role="radio" aria-checked="false" type="button" title="高权限，敏感操作会先确认"></button>
         <button id="model-chip" class="chip" type="button" title="切换模型"><span class="ml">?</span></button>
         <span id="mode-hint"></span>
       </div>
@@ -1073,14 +1101,23 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   <div id="mh-main">
     <aside id="mh-palette">
       <h3>节点调色板</h3>
+      <div class="mh-pal-group">基础</div>
       <div class="mh-pal" data-type="Code" draggable="true"><span class="pn">Code</span><span class="pd">源代码片段</span></div>
       <div class="mh-pal" data-type="Highlight" draggable="true"><span class="pn">Highlight</span><span class="pd">高亮指定行</span></div>
       <div class="mh-pal" data-type="Typewriter" draggable="true"><span class="pn">Typewriter</span><span class="pd">逐字显示</span></div>
       <div class="mh-pal" data-type="DataFlow" draggable="true"><span class="pn">DataFlow</span><span class="pd">数据流箭头</span></div>
+      <div class="mh-pal-group">媒体 / 可视化</div>
       <div class="mh-pal" data-type="Caption" draggable="true"><span class="pn">Caption</span><span class="pd">字幕 / 标注</span></div>
+      <div class="mh-pal" data-type="Image" draggable="true"><span class="pn">Image</span><span class="pd">图片叠加</span></div>
+      <div class="mh-pal" data-type="Chart" draggable="true"><span class="pn">Chart</span><span class="pd">柱/折线图</span></div>
+      <div class="mh-pal" data-type="Caption2" draggable="true"><span class="pn">CaptionBar</span><span class="pd">底部字幕栏</span></div>
+      <div class="mh-pal" data-type="Logo" draggable="true"><span class="pn">Logo</span><span class="pd">品牌水印</span></div>
+      <div class="mh-pal-group">组合</div>
       <div class="mh-pal" data-type="Transition" draggable="true"><span class="pn">Transition</span><span class="pd">过渡 (淡入/滑动)</span></div>
       <div class="mh-pal" data-type="Background" draggable="true"><span class="pn">Background</span><span class="pd">背景渐变</span></div>
       <div class="mh-pal" data-type="Export" draggable="true"><span class="pn">Export</span><span class="pd">分辨率/帧率/编码</span></div>
+      <div class="mh-pal-group">模板</div>
+      <div id="mh-template-list" style="font-size:11px;color:var(--muted);padding:4px 0;">加载中…</div>
     </aside>
 
     <div id="mh-canvas-wrap">
@@ -1928,40 +1965,48 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   }
 
   /* ---- 模式 / 推理投入 chip (可点击切换) ---- */
-  var MODE_ORDER=['chat','collaboration','lingma','gantong','boundless'];
-  var MODE_LABEL={chat:'闲聊',collaboration:'协同',lingma:'灵码',gantong:'感通',boundless:'无界'};
-  var MODE_ALIAS={standard:'collaboration',yolo:'boundless',plan:'chat'};
+  var MODE_LABEL={chat:'chat',sync:'sync',auto:'auto',yolo:'yolo'};
+  var MODE_ALIAS={standard:'sync',plan:'chat',gantong:'auto',lingma:'auto',collaboration:'sync'};
   var EFFORT_ORDER=['low','medium','high'];
   function resolveModeId(m){return MODE_ALIAS[m]||m;}
   /* 模式图标: 14x14 线性 SVG, 用 currentColor 继承 chip 的文字色, 不写死颜色 */
   var MODE_ICON={
     chat:'<path d="M2.5 3.5h11v7.5H6.5l-4 3V3.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
-    collaboration:'<circle cx="5.5" cy="5.5" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 12.5c.4-2 1.7-3 3.5-3s3.1 1 3.5 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9.5 12.5c.3-1.5 1.3-2.3 2.5-2.3s2.2.8 2.5 2.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
-    lingma:'<path d="M6 4.5L2.5 8 6 11.5M10 4.5L13.5 8 10 11.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-    gantong:'<path d="M8 1.5l1.1 3.4L12.5 6l-3.4 1.1L8 10.5 6.9 7.1 3.5 6l3.4-1.1L8 1.5z" fill="currentColor"/><circle cx="13" cy="3" r="1" fill="currentColor"/><circle cx="3" cy="13" r="1" fill="currentColor"/>',
-    boundless:'<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 8h11M8 2.5c1.7 1.7 1.7 9.3 0 11M8 2.5c-1.7 1.7-1.7 9.3 0 11" fill="none" stroke="currentColor" stroke-width="1.1"/>'
+    sync:'<circle cx="5.5" cy="5.5" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 12.5c.4-2 1.7-3 3.5-3s3.1 1 3.5 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9.5 12.5c.3-1.5 1.3-2.3 2.5-2.3s2.2.8 2.5 2.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    auto:'<path d="M6 4.5L2.5 8 6 11.5M10 4.5L13.5 8 10 11.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+    yolo:'<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 8h11M8 2.5c1.7 1.7 1.7 9.3 0 11M8 2.5c-1.7 1.7-1.7 9.3 0 11" fill="none" stroke="currentColor" stroke-width="1.1"/>'
   };
   /* 模式一句话说明 (无 emoji), 显示在切换行右侧 */
   var MODE_HINT={
     chat:'纯对话，不执行工具',
-    collaboration:'读写文档表格，办公协作',
-    lingma:'读写代码，跑测试与构建',
-    gantong:'多模态与 MCP 创作',
-    boundless:'高权限，敏感操作会先确认'
+    sync:'读写文档表格，办公协作',
+    auto:'通用自动模式（代码+创意）',
+    yolo:'高权限，敏感操作会先确认'
   };
   function updateModeChip(mode){
-    var el=document.getElementById('t-mode');if(!el)return;
     var id=resolveModeId(mode||'chat');
-    var lbl=MODE_LABEL[id]||id;
-    var icon=MODE_ICON[id]||MODE_ICON.chat;
-    el.setAttribute('data-mode',id);
-    el.innerHTML='<svg class="mi" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'+icon+'</svg>'
-      +'<span class="mt">'+esc(lbl)+'</span><span class="mshort">'+esc(lbl.charAt(0))+'</span>';
-    el.className='chip btn'+(id==='chat'?' mode-chat':(id==='boundless'?' mode-yolo':(id==='collaboration'?' mode-plan':'')));
-    el.title='当前模式: '+lbl+' ('+id+') · 点击切换';
     var hintEl=document.getElementById('mode-hint');
     if(hintEl)hintEl.textContent=MODE_HINT[id]||'';
-    el._mode=id;
+    /* 更新四个模式chip 的选中态 + 首次注入内容(图标+文字) */
+    var chips=document.querySelectorAll('.mode-chip');
+    for(var i=0;i<chips.length;i++){
+      var chip=chips[i];
+      var mid=chip.dataset.mode;
+      var lbl=MODE_LABEL[mid]||mid;
+      var icon=MODE_ICON[mid]||MODE_ICON.chat;
+      /* 只在 chip 为空时注入静态内容 (图标 + 标签), 避免重复 innerHTML 操作 */
+      if(!chip._populated){
+        chip._populated=1;
+        chip.innerHTML='<svg class="mi" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'+icon+'</svg>'
+          +'<span class="mt">'+esc(lbl)+'</span><span class="mshort">'+esc(lbl.charAt(0))+'</span>';
+      }
+      var active=mid===id;
+      chip.setAttribute('aria-checked',active?'true':'false');
+      chip.classList.toggle('active',active);
+      chip.title=active?'当前模式: '+lbl+' ('+mid+')':MODE_HINT[mid]||lbl;
+      chip._mode=mid;
+    }
+    window._curMode=id;
   }
   /* 模型 chip: 从 j.model (字符串 "provider/model") 或 j.model_info / j.model.model 取 model 段,
      取不到显示 ?; 点击打开设置面板并定位到"模型与供应商" */
@@ -1983,29 +2028,29 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     el.innerHTML='<b>effort</b> '+esc(effort||'high');
     el._effort=effort||'high';
   }
-  function cycleMode(){
-    var el=document.getElementById('t-mode');if(!el)return;
-    var cur=resolveModeId(el._mode||'chat');
-    var i=MODE_ORDER.indexOf(cur);
-    var next=MODE_ORDER[(i+1)%MODE_ORDER.length];
+  /* 四模式 chip 直接点选 (替代旧的循环点击), 选中即切换 */
+  function setMode(mode){
     fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({mode:next})}).then(function(r){return r.json();}).then(function(j){
-      if(j.ok){updateModeChip(j.mode);}else{updateModeChip(cur);}
-    }).catch(function(){updateModeChip(cur);});
+      body:JSON.stringify({mode:mode})}).then(function(r){return r.json();}).then(function(j){
+      if(j.ok){updateModeChip(j.mode);}
+      else{ /* 失败时保持原选中态 */ }
+    }).catch(function(){});
   }
-  function cycleEffort(){
-    var el=document.getElementById('t-effort');if(!el)return;
-    var i=EFFORT_ORDER.indexOf(el._effort||'high');
-    var next=EFFORT_ORDER[(i+1)%EFFORT_ORDER.length];
-    fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({effort:next})}).then(function(r){return r.json();}).then(function(j){
-      if(j.ok){updateEffortChip(j.effort);}else{updateEffortChip(el._effort);}
-    }).catch(function(){updateEffortChip(el._effort);});
-  }
-  /* chip 已从界面移除 (mode/effort/git 改由斜杠命令 /plan /mode /effort /diff 驱动),
-     此处仅保留点击入口以防将来重新加回 chips; 元素不存在则跳过。 */
-  var _tModeEl=document.getElementById('t-mode');if(_tModeEl)_tModeEl.addEventListener('click',cycleMode);
-  var _tEffortEl=document.getElementById('t-effort');if(_tEffortEl)_tEffortEl.addEventListener('click',cycleEffort);
+  /* 绑定四模式 chip 点击事件 (只绑一次) */
+  (function wireModeChips(){
+    var chips=document.querySelectorAll('.mode-chip');
+    for(var i=0;i<chips.length;i++){
+      (function(chip){
+        chip._wired=1;
+        chip.addEventListener('click',function(){
+          var m=chip.dataset.mode;
+          /* 避免重复点击当前模式 */
+          if(window._curMode===m)return;
+          setMode(m);
+        });
+      })(chips[i]);
+    }
+  })();
 
   /* ---- git 分支 chip ---- */
   function updateGitChip(git){
@@ -2666,27 +2711,100 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
      斜杠命令面板 (对标 TUI /cmd 补全: 输入 / 即弹出, ↑↓ 选, 回车插入)
      ================================================================ */
   var slashCommands=[], slashOpen=false, slashItems=[], slashSel=0;
+  var q_cache='';   /* 记录当前过滤词, 供 renderSlash 判断是否标 expert 记号 */
+  /* MRU 历史: 记录最近用过的斜杠命令, 空输入 "/" 时按最近使用排到最前 (TUI 同款) */
+  var SLASH_MRU_KEY='tuan_slash_mru';
+  var slashMRU=(function(){
+    try{ var r=JSON.parse(localStorage.getItem(SLASH_MRU_KEY)||'[]'); return Array.isArray(r)?r.slice(0,10):[]; }
+    catch(e){ return []; }
+  })();
+  function recordSlashUse(name){
+    slashMRU=slashMRU.filter(function(n){return n!==name;});
+    slashMRU.unshift(name);
+    slashMRU=slashMRU.slice(0,10);
+    try{ localStorage.setItem(SLASH_MRU_KEY,JSON.stringify(slashMRU)); }catch(e){}
+  }
+  /* 模糊匹配打分 (TUI 同款): 前缀 > 子串 > 子序列, 返回 -1 表示不匹配 */
+  function slashFuzzy(name,q){
+    if(!q)return 0;
+    var n=name.toLowerCase();
+    if(n===q)return 100;
+    if(n.indexOf(q)===0)return 90;
+    var idx=n.indexOf(q);
+    if(idx>0){
+      var score=50-idx;   /* 越靠前分越高 */
+      if(idx>0 && n[idx-1]===' '||n[idx-1]==='-')score+=10;   /* 词边界加分 */
+      return score;
+    }
+    /* 子序列匹配 */
+    var qi=0;
+    for(var i=0;i<n.length&&qi<q.length;i++){ if(n[i]===q[qi])qi++; }
+    if(qi===q.length){
+      /* 子序列基础分 10, 连续子序列加分 */
+      var consec=0,best=0;
+      for(var j=0;j<q.length;j++){ if(n.indexOf(q[j])!==-1){consec++;best=Math.max(best,consec);}else consec=0; }
+      return 10+best*2;
+    }
+    return -1;
+  }
   function loadSlash(){
     fetch('/api/slash').then(function(r){return r.json();}).then(function(j){
       slashCommands=j.commands||[];
     }).catch(function(){});
   }
+  /* 构建 slash 菜单 (TUI 同款):
+     - 空 "/" 只显示 core 层命令, MRU 历史优先提到最前;
+     - 输入前缀时全量命令模糊匹配, 按 前缀>子串>子序列 打分排序, MRU 同分提权。 */
   function openSlash(q){
     slashOpen=true; slashSel=0;
-    q=(q||'').toLowerCase();
-    slashItems=slashCommands.filter(function(c){
-      if(!q)return true;
-      return c.name.toLowerCase().indexOf(q)!==-1 || (c.desc||'').toLowerCase().indexOf(q)!==-1;
-    });
+    q=(q||'').toLowerCase().trim();
+    var scored=[];
+    for(var i=0;i<slashCommands.length;i++){
+      var c=slashCommands[i];
+      var tier=c.tier||'expert';
+      if(!q){
+        /* 空输入: 只显示 core 层, 其余收起 (TUI 同款, 避免菜单爆长) */
+        if(tier!=='core')continue;
+        var mruIdx=slashMRU.indexOf(c.name);
+        scored.push({c:c,score:mruIdx>=0?(1000-mruIdx):0});
+      }else{
+        var s=slashFuzzy(c.name,q);
+        if(s<0){
+          /* name 不匹配时, 描述子串匹配给个低分兜底 */
+          var d=(c.desc||'').toLowerCase();
+          if(d&&d.indexOf(q)!==-1)s=30; else continue;
+        }
+        /* MRU 历史同分提权 (每前进一位 +15, 最多 +135) */
+        var mi=slashMRU.indexOf(c.name);
+        if(mi>=0)s+=135-mi*15;
+        scored.push({c:c,score:s});
+      }
+    }
+    scored.sort(function(a,b){ return b.score-a.score || a.c.name.localeCompare(b.c.name); });
+    slashItems=scored.slice(0,30).map(function(x){return x.c;});
     renderSlash();
   }
   function closeSlash(){slashOpen=false;document.getElementById('slash').classList.remove('open');}
   function renderSlash(){
     var el=document.getElementById('slash-list');
     if(!slashItems.length){el.innerHTML='<div class="sl-empty">无匹配命令</div>';document.getElementById('slash').classList.add('open');return;}
-    el.innerHTML=slashItems.map(function(c,i){
-      return '<div class="sl'+(i===0?' sel':'')+'" data-i="'+i+'"><span class="nm">'+esc(c.name)+'</span>'
-        +'<span class="ds">'+esc(c.desc||'')+'</span></div>';
+    var tierCount={};
+    for(var t=0;t<slashItems.length;t++){
+      var ti=slashItems[t].tier||'expert';tierCount[ti]=(tierCount[ti]||0)+1;
+    }
+    var headText=q_cache
+      ?('搜索: '+q_cache+' · '+slashItems.length+' 个命令')
+      :('命令 ('+slashItems.length+') · ↑↓ 选择 · Enter 执行');
+    el.innerHTML='<div class="sl-head">'+headText+'</div>'
+      +slashItems.map(function(c,i){
+      var tier=c.tier||'expert';
+      var tierLabel=tier==='core'?'常用':(tier==='expert'?'扩展':'隐藏');
+      var tierClass=tier==='core'?'tier core':'tier';
+      return '<div class="sl'+(i===0?' sel':'')+'" data-i="'+i+'">'
+        +'<span class="nm">'+esc(c.name)+'</span>'
+        +'<span class="ds">'+esc(c.desc||'')+'</span>'
+        +'<span class="'+tierClass+'">'+tierLabel+'</span>'
+        +'</div>';
     }).join('');
     document.getElementById('slash').classList.add('open');
     Array.prototype.forEach.call(el.querySelectorAll('.sl'),function(row){
@@ -2698,6 +2816,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     slashSel=(slashSel+d+slashItems.length)%slashItems.length;
     Array.prototype.forEach.call(document.querySelectorAll('#slash .sl'),function(el,i){
       el.classList.toggle('sel',i===slashSel);
+      if(i===slashSel)el.scrollIntoView({block:'nearest'});
     });
   }
   /* 无参命令: 选中即执行, 省掉"回车补全 → 再回车执行"的二次按键。
@@ -2705,6 +2824,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   var SLASH_NOARG={ '/model':1,'/models':1,'/provider':1,'/export':1,'/diff':1,'/clear':1,'/plan':1 };
   function pickSlash(i){
     var c=slashItems[i];if(!c)return;
+    recordSlashUse(c.name);
     inp.value=c.name+' ';closeSlash();autoGrow();
     if(SLASH_NOARG[c.name]){
       sendMsg();   /* 立即执行; sendMsg 内部会清空输入框 */
@@ -2714,7 +2834,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   }
   function updateSlash(){
     var v=inp.value;
-    if(/^\/[^\s]*$/.test(v)){openSlash(v.slice(1));}else{closeSlash();}
+    if(/^\/[^\s]*$/.test(v)){q_cache=v.slice(1);openSlash(q_cache);}else{closeSlash();}
   }
 
   /* ================================================================
@@ -2760,13 +2880,10 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     if(cmd==='export'){exportMarkdown();return true;}
     if(cmd==='diff'){togglePanel(true);loadTab('diff');return true;}
     if(cmd==='plan'){
-      var _mEl=document.getElementById('t-mode');
-      var cur=(_mEl&&_mEl._mode)||'chat';
-      var next=cur==='chat'?'collaboration':'chat';
-      fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({mode:next})}).then(function(r){return r.json();}).then(function(j){
-        if(j.ok)updateModeChip(j.mode);
-      }).catch(function(){});
+      /* 切换 chat / sync (旧 /plan 语义, 对标 TUI 的模式切换) */
+      var cur=window._curMode||'chat';
+      var next=cur==='chat'?'sync':'chat';
+      setMode(next);
       return true;
     }
     if(cmd==='mode'&&arg){
@@ -3564,6 +3681,10 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       Caption:     {label:'Caption',     fields:[['text','text','字幕文本'],['start','num','start (s)'],['duration','num','duration (s)']]},
       Transition:  {label:'Transition',  fields:[['kind','select:fade,slide','类型'],['start','num','start (s)'],['duration','num','duration (s)']]},
       Background:  {label:'Background',  fields:[['colors','text','颜色 (逗号分隔)'],['direction','text','方向 (135deg)']]},
+      Image:       {label:'Image',       fields:[['path','text','图片路径 (相对工作区)'],['x','num','x'],['y','num','y'],['w','num','w'],['h','num','h'],['fit','select:contain,cover','fit'],['opacity','num','不透明度 (0-1)'],['start','num','start (s)'],['duration','num','duration (s)']]},
+      Chart:       {label:'Chart',       fields:[['chart_type','select:bar,line','图表类型'],['data','textarea','每行: 标签,数值'],['x','num','x'],['y','num','y'],['w','num','w'],['h','num','h'],['accent','text','强调色'],['start','num','start (s)'],['duration','num','duration (s)']]},
+      Caption2:    {label:'CaptionBar',  fields:[['text','textarea','字幕文本'],['effect','select:fade,typewriter,slide','效果'],['font_size','num','字号'],['bg_opacity','num','背景不透明度'],['start','num','start (s)'],['duration','num','duration (s)']]},
+      Logo:        {label:'Logo',        fields:[['text','text','Logo 文字'],['position','select:top_left,top_right,bottom_left,bottom_right,center','位置'],['font_size','num','字号'],['badge','select:0,1','圆形徽章'],['opacity','num','不透明度'],['start','num','start (s)'],['duration','num','duration (s)']]},
       Export:      {label:'Export',      fields:[['resolution','text','分辨率 (1920x1080)'],['fps','num','fps'],['codec','select:h264,hevc,prores','编码']]}
     };
     var mhG = {nodes:[], edges:[], nextId:1, sel:null};
@@ -3845,6 +3966,32 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
         });
       });
     }
+    function mhLoadTemplates(){
+      var el = mh$('mh-template-list'); if(!el) return;
+      mhApi('/api/mh/templates').then(function(j){
+        if(j.error || !j.templates){ el.textContent = '加载模板失败'; return; }
+        el.innerHTML = '';
+        (j.templates||[]).forEach(function(t){
+          var d = document.createElement('div');
+          d.className = 'mh-tpl';
+          d.innerHTML = '<span class="tn">'+(t.name||t.id)+'</span><span class="td">'+(t.resolution||'')+' · '+(t.duration||0)+'s</span>';
+          d.title = t.description || t.id;
+          d.addEventListener('click', function(){
+            if(!confirm('用模板 "'+(t.name||t.id)+'" 新建项目? (将创建一个新项目)')) return;
+            var nm = prompt('项目名称 (可留空)', t.name || '');
+            mhApi('/api/mh/project', {method:'POST', headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({template: t.id, name: nm || t.name})}).then(function(r){
+              if(r.error){ mhSetBanner('模板创建失败: '+r.error, 'err'); return; }
+              mhProjectId = r.project_id;
+              var ta = mh$('mh-scene-js'); if(ta && r.scene_js!=null) ta.value = r.scene_js;
+              mhLoadProjects();
+              mhSetBanner('已用模板 '+(t.name||t.id)+' 创建项目 '+r.project_id, 'ok');
+            });
+          });
+          el.appendChild(d);
+        });
+      }).catch(function(){ el.textContent = '模板不可用'; });
+    }
     function mhLoadProject(pid){
       mhProjectId = pid;
       mhApi('/api/mh/project?id='+encodeURIComponent(pid)).then(function(j){
@@ -3870,6 +4017,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
         } else {
           mhSetBanner('视频渲染就绪 (自研 ffmpeg 渲染)', 'ok');
           mhLoadProjects();
+          mhLoadTemplates();
         }
       });
     }

@@ -29,7 +29,7 @@ from .kernel import Kernel
 from .model_router import AgentModelRouter
 from .resilience import AgentResilience
 from .observability import AgentObservability
-from .prompts import build_system_prompt, build_task_context
+from .prompts import build_system_prompt, build_task_context, is_short_task
 from .prompt_tier import (COMPACT, FULL, PromptBudget, budget_for_tier,
                           resolve_prompt_budget, resolve_soul_tier)
 from .tool_executor import ToolExecutor
@@ -48,6 +48,7 @@ from .agent_goal import GoalMixin
 from .agent_vision import VisionMixin
 from .agent_compat import CompatMixin
 from .agent_hooks import HooksMixin
+from .agent_prompt import AgentPromptMixin
 from ..tools.base import ToolContext
 from ..vision import build_user_content
 from ..vision.blocks import ImageRef
@@ -55,7 +56,7 @@ from ..vision.blocks import ImageRef
 log = logging.getLogger(__name__)
 
 
-class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
+class Agent(AgentPromptMixin, GoalMixin, VisionMixin, CompatMixin, HooksMixin):
     def __init__(
         self,
         kernel: Kernel,
@@ -75,13 +76,13 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         self.model = kernel.require("model_adapter")
         self.registry = kernel.require("tool_registry")
         self.session = kernel.get("session_store")
-        self.messages: List[Dict[str, Any]] = []
+        self.messages: list[dict[str, Any]] = []
         self.turn_count = 0
         self.total_usage = {"prompt_tokens": 0, "completion_tokens": 0}
         self._cancel_event = threading.Event()
         # 本轮用户原始输入 (供 Auto Memory 在 Stop 事件后分析, 不含系统前缀)
         self._last_user_input: str = ""
-        self.exclude_tools: Set[str] = set(exclude_tools or ())
+        self.exclude_tools: set[str] = set(exclude_tools or ())
         # 子代理角色指令 (AgentType.system_extra): 追加到系统提示末尾 (空串则无感)
         self.system_extra = system_extra or ""
         self.yolo = config.is_yolo()
@@ -106,7 +107,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         # 反向引用: 让工具 handler 能同步 agent 级状态 (如 enter/exit_plan_mode 同步 plan_mode)
         self.ctx.agent = self
         # 多模态: 用户挂接的图片缓冲 (一次性, 随下一轮 user 消息发送后清空)
-        self.pending_images: List[ImageRef] = []
+        self.pending_images: list[ImageRef] = []
         # 当前生效的工具集名 (Plan/YOLO/Standard), 供主循环取用对应工具清单
         self._tool_set: str = self._compute_tool_set()
         # 工具暴露档位 (minimal|standard|full): 控制传给模型的 tools 列表大小。
@@ -182,7 +183,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         # 可插拔 Loop: 从 kernel 读取 LoopProvider, 无则用默认 ReAct
         self._loop_provider: LoopProvider = kernel.get("loop_provider") or ReActLoop()
 
-    def load_history(self, messages: List[Dict[str, Any]],
+    def load_history(self, messages: list[dict[str, Any]],
                      system_prompt: Optional[str] = None) -> int:
         """C-4.6: 把历史消息完整装载进 agent 上下文 (恢复会话用)。
 
@@ -297,8 +298,9 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
             project_doc_max_bytes=doc_bytes,
             long_memory_max_chars=long_mem_chars,
             user_mode=self.user_mode,
-            tier=self._soul_tier,
+            tier=self._effective_soul_tier(),
             config=self.config,
+            task_hint=task_hint,
         )
         # 类型化子代理的角色指令 (task 工具的 AgentType.system_extra)
         if self.system_extra:
@@ -520,7 +522,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
 
     def _execute_tools(
         self,
-        tool_calls: List[Dict[str, Any]],
+        tool_calls: list[dict[str, Any]],
         on_tool: Optional[Callable[[str, str], None]] = None,
         on_tool_result: Optional[Callable[[str, str], None]] = None,
     ) -> None:
@@ -556,7 +558,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
     # ------------------------------------------------------------ 编码验证闭环 (verify_loop)
     def _run_verify_loop(
         self,
-        tool_calls: List[Dict[str, Any]],
+        tool_calls: list[dict[str, Any]],
         on_token: Optional[Callable[[str], None]] = None,
     ) -> None:
         """写工具执行后触发验证闭环 (core/verify_loop), 失败把错误喂回模型自修复。
@@ -681,7 +683,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         # 以及测试用 Agent.__new__ 绕过 __init__ 的场景。
         tool_set = getattr(self, "_tool_set", None) or self.effective_tool_set()
         if has_kw or any(p.name == "tool_set" for p in params):
-            kwargs: Dict[str, Any] = {
+            kwargs: dict[str, Any] = {
                 "tool_set": tool_set,
                 "exclude_tools": getattr(self, "exclude_tools", set()),
             }
@@ -719,7 +721,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         return any(c in t for c in cls._CONTINUE_CUES)
 
     @staticmethod
-    def _parse_assistant_message(result: Any) -> Dict[str, Any]:
+    def _parse_assistant_message(result: Any) -> dict[str, Any]:
         """把模型响应 (ModelResponse / dict / str) 转成标准 assistant 消息字典。
 
         统一入口: _nudge_round、_run_react_inline、LoopProvider 都需要此逻辑,
@@ -765,7 +767,6 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
                 self.session.rotate(session_id, meta={"task": (user_input or "")[:200]})
             except Exception as exc:  # noqa: BLE001
                 log.warning("Agent._prepare_run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         self._session_append("session.update", status="initialized")
         self._session_append("task.update", status="running")
 
@@ -793,7 +794,14 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
             self._tool_executor._trace_id = run_trace
 
         # 系统提示 + 任务上下文
+        # 短任务优化: 首轮且命中短任务特征时用精简 system (省约 600 tokens)。
+        # 只影响首轮注入的 system 内容; 后续轮复用首份, 不破坏 prompt cache。
         if not self.messages:
+            if is_short_task(user_input):
+                try:
+                    self._system_prompt = self._build_system(task_hint=user_input)
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("短任务精简 system 构建失败 (沿用默认): %s", exc)
             self.messages.append({"role": "system", "content": self._system_prompt})
 
         hook_ctx = self._run_prompt_submit_hooks(user_input)
@@ -807,7 +815,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         )
         prefix = "\n\n".join(x for x in (task_ctx, hook_ctx) if x)
         _expanded_input = self._resolve_cross_refs(user_input)
-        user_msg: Dict[str, Any] = {
+        user_msg: dict[str, Any] = {
             "role": "user",
             "content": (prefix + "\n\n" + _expanded_input) if prefix else _expanded_input,
         }
@@ -907,7 +915,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
 
     def _run_with_loop(
         self,
-        loop: "LoopProvider",
+        loop: LoopProvider,
         user_input: str,
         *,
         stream: bool = True,
@@ -1076,7 +1084,7 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
 
         return self._teardown_run(answer, run_trace, raw_on_token, on_error)
 
-    def context_stats(self) -> Dict[str, Any]:
+    def context_stats(self) -> dict[str, Any]:
         """返回上下文统计: 预算、已用、压缩阈值等。"""
         budget = self.config.get("context.budget_tokens", 60000)
         estimated = estimate_messages(self.messages)
@@ -1087,9 +1095,9 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
             "compact_trigger": self.config.get("context.compact_trigger", None),
         }
 
-    def resilience_status(self) -> Dict[str, Any]:
+    def resilience_status(self) -> dict[str, Any]:
         """返回韧性组件 (熔断/限流/重试) 的运行状态 —— 委托给 AgentResilience。"""
-        return cast(Dict[str, Any], self._resilience.status())
+        return cast(dict[str, Any], self._resilience.status())
 
     def _compress_if_needed(self) -> None:
         """压缩上下文 (如需要)。"""
@@ -1104,6 +1112,6 @@ class Agent(GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         self.messages, dropped = self.context_manager.compact_force(self.messages)
         return dropped
 
-    def _summarize(self, messages: List[Dict[str, Any]]) -> str:
+    def _summarize(self, messages: list[dict[str, Any]]) -> str:
         """从旧消息中提取结构化关键信息, 用于上下文压缩。"""
         return summarize_messages(messages)

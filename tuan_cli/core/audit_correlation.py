@@ -47,12 +47,12 @@ class CorrelationAlert:
     action: str
     severity: str
     count: int
-    sessions: Tuple[str, ...]
+    sessions: tuple[str, ...]
     message: str
     first_ts: float
     last_ts: float
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "kind": self.kind, "fingerprint": self.fingerprint,
             "module": self.module, "action": self.action,
@@ -120,14 +120,14 @@ class AuditCorrelator:
 
         self._lock = threading.Lock()
         # (ts, fingerprint, session_id, severity_rank)
-        self._events: Deque[Tuple[float, str, str, int]] = deque()
+        self._events: deque[tuple[float, str, str, int]] = deque()
         # fingerprint -> 见过的 session 集合 (跨会话检测, 不受滑动窗口淘汰)
-        self._sessions: Dict[str, Set[str]] = {}
+        self._sessions: dict[str, set[str]] = {}
         # (fingerprint, 窗口桶) -> 已告警, 避免同一波事件每条都刷屏
-        self._alerted: Set[Tuple[str, int]] = set()
-        self._alerts: List[CorrelationAlert] = []
+        self._alerted: set[tuple[str, int]] = set()
+        self._alerts: list[CorrelationAlert] = []
         # fingerprint -> 历史最高严重度 (升级检测)
-        self._peak_severity: Dict[str, int] = {}
+        self._peak_severity: dict[str, int] = {}
 
     # -------------------------------------------------------------- 内部
     def _prune(self, now: float) -> None:
@@ -175,7 +175,7 @@ class AuditCorrelator:
             log.warning("审计关联历史重放失败: %s", exc)
         return n
 
-    def assess(self, rec: Any) -> List[CorrelationAlert]:
+    def assess(self, rec: Any) -> list[CorrelationAlert]:
         """评估一条新记录, 返回本次触发的聚合告警 (可能为空)。"""
         try:
             now = float(self._now())
@@ -186,11 +186,11 @@ class AuditCorrelator:
             sev = str(getattr(rec, "severity", "") or "").lower()
             rank = _SEVERITY_ORDER.get(sev, 0)
             ts = float(getattr(rec, "ts", 0) or now)
-            out: List[CorrelationAlert] = []
+            out: list[CorrelationAlert] = []
 
             with self._lock:
                 # 先 append 再 prune: 否则 _max_events 裁剪发生在新增之前,
-                # 窗口会稳定地多出 1 条 (长驻进程里就是无界偏差的起点)。
+                # 窗口会稳定地多出 1 条 (长驻进程里就是yolo偏差的起点)。
                 self._events.append((ts, fp, sid, rank))
                 self._prune(now)
                 seen = self._sessions.setdefault(fp, set())
@@ -253,11 +253,11 @@ class AuditCorrelator:
             log.warning("审计关联评估失败 (不影响裁决): %s", exc)
             return []
 
-    def recent_alerts(self, limit: int = 50) -> List[CorrelationAlert]:
+    def recent_alerts(self, limit: int = 50) -> list[CorrelationAlert]:
         with self._lock:
             return list(self._alerts[-max(0, int(limit)):])
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "window_events": len(self._events),

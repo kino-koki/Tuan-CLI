@@ -321,12 +321,11 @@ def _cache_store(ctx: Any, query: str, limit: int, engine: str,
             tmp.unlink(missing_ok=True)
         except Exception as exc:  # noqa: BLE001
             log.warning("_cache_store(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def _collect_pages(ctx: Any, query: str, engine: str, base: str, limit: int,
                    timeout: float, snippet_max: int, parse_fn: Any, per_page: int,
-                   page_param: str, step: int) -> "list[dict[str, str]] | str":
+                   page_param: str, step: int) -> list[dict[str, str]] | str:
     """分页抓取单个搜索引擎的结果并按 URL 去重, 直到凑够 ``limit`` 条或触发页数上限。
 
     首页抓取失败返回错误字符串, 后续分页失败则用已收集的结果继续。
@@ -361,7 +360,7 @@ def _collect_pages(ctx: Any, query: str, engine: str, base: str, limit: int,
 
 
 def _engine_duckduckgo(ctx: Any, query: str, limit: int, timeout: float,
-                       snippet_max: int) -> "list[dict[str, str]] | str":
+                       snippet_max: int) -> list[dict[str, str]] | str:
     ttl = float(ctx.config("network.search_cache_ttl", 21600))
     cached = _cache_load(ctx, query, limit, "duckduckgo", ttl, snippet_max)
     if cached is not None:
@@ -375,7 +374,7 @@ def _engine_duckduckgo(ctx: Any, query: str, limit: int, timeout: float,
 
 
 def _engine_bing(ctx: Any, query: str, limit: int, timeout: float,
-                 snippet_max: int) -> "list[dict[str, str]] | str":
+                 snippet_max: int) -> list[dict[str, str]] | str:
     ttl = float(ctx.config("network.search_cache_ttl", 21600))
     cached = _cache_load(ctx, query, limit, "bing", ttl, snippet_max)
     if cached is not None:
@@ -397,7 +396,7 @@ _DEFAULT_ENGINES = ["duckduckgo", "bing"]
 
 
 def _search_pages(ctx: Any, query: str, limit: int, timeout: float,
-                  snippet_max: int) -> "list[dict[str, str]] | str":
+                  snippet_max: int) -> list[dict[str, str]] | str:
     """按 ``network.search_engines`` 顺序尝试各引擎, 主引擎失败自动切换下一个。
 
     - 某引擎硬失败 (首页网络错误) 就换下一个;

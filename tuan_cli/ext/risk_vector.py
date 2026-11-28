@@ -68,7 +68,7 @@ _OBF_SIGNALS = (
     (r"\bxargs\b", 4.0),
 )
 
-DEFAULT_WEIGHTS: Dict[str, float] = {
+DEFAULT_WEIGHTS: dict[str, float] = {
     "credential": 0.25,
     "data_flow": 0.20,
     "filesystem": 0.15,
@@ -100,7 +100,7 @@ class RiskVector:
     credential: float = 0.0
     data_flow: float = 0.0
     obfuscation: float = 0.0
-    weights: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
+    weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
 
     engine_floor: float = 0.0
     """引擎判定下限: SafetyEngine 的模式库远比信号表全面 (2310 条对抗载荷沉淀),
@@ -126,7 +126,7 @@ class RiskVector:
         if c >= 2: return "low"
         return "safe"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "filesystem": self.filesystem, "network": self.network,
             "process": self.process, "credential": self.credential,
@@ -135,8 +135,8 @@ class RiskVector:
         }
 
 
-def assess(command: str, weights: Optional[Dict[str, float]] = None,
-           safety_score: Optional[Dict[str, Any]] = None) -> RiskVector:
+def assess(command: str, weights: Optional[dict[str, float]] = None,
+           safety_score: Optional[dict[str, Any]] = None) -> RiskVector:
     """对一条命令做多维风险评估。
 
     command: **原始**命令文本 (内部会先走既有引擎的 ``_normalize`` 做混淆还原,

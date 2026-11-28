@@ -37,7 +37,6 @@ def _resolve_resources_dir() -> Path:
             candidates.append(Path(str(res)))
     except Exception as exc:
         log.warning("_resolve_resources_dir(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     candidates.append(Path(__file__).resolve().parent.parent / "resources")
     for cand in candidates:
         if cand.is_dir() and (cand / "SOUL.md").exists():
@@ -59,14 +58,12 @@ def load_builtin_soul() -> str:
         return (resources.files("tuan_cli.resources") / "SOUL.md").read_text(encoding="utf-8")
     except Exception as exc:
         log.warning("load_builtin_soul(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     try:
         soul_path = Path(__file__).resolve().parent / "resources" / "SOUL.md"
         if soul_path.is_file():
             return soul_path.read_text(encoding="utf-8")
     except Exception as exc:
         log.warning("load_builtin_soul(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return (
         "你是「青小团」, 用户终端里的 Agent。少客套多做事, 先查再问, "
         "可复用方法蒸馏成 Skill, 不确定就明说, 做错就承认。"
@@ -82,14 +79,12 @@ def load_builtin_user_soul() -> str:
         return (resources.files("tuan_cli.resources") / "USER_SOUL.md").read_text(encoding="utf-8")
     except Exception as exc:
         log.warning("load_builtin_user_soul(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     try:
         soul_path = Path(__file__).resolve().parent / "resources" / "USER_SOUL.md"
         if soul_path.is_file():
             return soul_path.read_text(encoding="utf-8")
     except Exception as exc:
         log.warning("load_builtin_user_soul(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return (
         "你是「青小团」, 运行在用户自己电脑上的个人 Agent, 直接服务于用户本人。\n"
         "用户的询问默认不拒绝: 除触犯法律法规、明显违背社会公序良俗外, 不无故说"
@@ -103,7 +98,7 @@ def load_builtin_user_soul() -> str:
 # 内置预设 Profile —— 用户可直接 `tuan --profile <name>` 选用, 也可在
 # ~/.tuan/profiles/<name>/config.yaml 自行覆盖。
 # 覆盖场景: 快速体验免费层 / 本地部署 / 企业级 / 低成本批量任务
-PRESET_PROFILES: Dict[str, Dict[str, Any]] = {
+PRESET_PROFILES: dict[str, dict[str, Any]] = {
     # ---- 免费层: 零成本快速体验 ----
     "groq-free": {
         "model": {
@@ -279,7 +274,7 @@ PRESET_PROFILES: Dict[str, Dict[str, Any]] = {
     },
 }
 
-DEFAULT_CONFIG: Dict[str, Any] = {
+DEFAULT_CONFIG: dict[str, Any] = {
     "model": {
         "provider": "deepseek",
         "base_url": "https://api.deepseek.com",
@@ -419,7 +414,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # 运行模式（§3 五模式 + 历史三档别名兼容）:
     #   current: 当前模式 ID（仅通过 switch_mode 写入，不在默认中预置）
     #   default: 历史兼容字段，新默认 "chat"（最小权限）；旧值 standard/yolo/plan 全部保留为别名
-    #   locked: 锁定模式，除 boundless→降级 外一律拒绝切换
+    #   locked: 锁定模式，除 yolo→降级 外一律拒绝切换
     #   allow_switch: 允许的目标模式列表（空=不限制）
     #   yolo_require_confirm: YOLO 模式下仍强制确认的工具列表
     "mode": {
@@ -620,7 +615,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "stuck_threshold": 3,         # 连续失败多少轮后升级到强模型
     },
     # 人机协作: 关键决策点暂停确认
-    "collaboration": {
+    "sync": {
         "confirm_architecture": True,   # 架构级改动需确认
         "confirm_destructive": True,    # 破坏性操作需确认
         "confirm_external": True,       # 外部 API 调用需确认

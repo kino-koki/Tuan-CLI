@@ -87,7 +87,7 @@ class SandboxManager:
         
         return self._container_name
     
-    def _exec_in_container(self, command: str, timeout: int = 60) -> Dict[str, Any]:
+    def _exec_in_container(self, command: str, timeout: int = 60) -> dict[str, Any]:
         """在容器中执行命令。"""
         if not self._container_name:
             self._create_container()
@@ -110,7 +110,7 @@ class SandboxManager:
             "stderr": result.stderr,
         }
     
-    def snapshot_files(self, paths: List[str]) -> str:
+    def snapshot_files(self, paths: list[str]) -> str:
         """创建文件快照。"""
         if not self._snapshot_dir:
             self._snapshot_dir = Path(tempfile.mkdtemp(prefix="tuan_snapshot_"))
@@ -156,7 +156,6 @@ class SandboxManager:
                 )
             except Exception as exc:
                 log.warning("沙箱工具异常(设计内降级): %s", exc)
-                pass
             self._container_name = None
         
         if self._working_dir and self._working_dir.exists():
@@ -165,11 +164,10 @@ class SandboxManager:
                 shutil.rmtree(self._working_dir)
             except Exception as exc:
                 log.warning("沙箱工具异常(设计内降级): %s", exc)
-                pass
 
 
 # 全局沙箱管理器实例
-_sandbox_managers: Dict[str, SandboxManager] = {}
+_sandbox_managers: dict[str, SandboxManager] = {}
 
 
 def _get_sandbox(workspace: str) -> SandboxManager:

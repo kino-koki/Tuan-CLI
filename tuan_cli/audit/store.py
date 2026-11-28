@@ -112,11 +112,11 @@ def _redact_value(key: str, value: Any) -> Any:
     return value
 
 
-def redact(payload: Dict[str, Any]) -> Dict[str, Any]:
+def redact(payload: dict[str, Any]) -> dict[str, Any]:
     """递归脱敏一个事件载荷, 返回新的脱敏副本 (不修改原对象)。"""
     if not isinstance(payload, dict):
         return payload
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     for key, value in payload.items():
         if isinstance(value, dict):
             out[key] = redact(value)
@@ -136,8 +136,8 @@ class AuditEvent:
     seq: int
     ts: float
     type: str
-    payload: Dict[str, Any]
-    raw: Dict[str, Any] = field(default_factory=dict)  # 脱敏前原文 (仅内存, 不落盘)
+    payload: dict[str, Any]
+    raw: dict[str, Any] = field(default_factory=dict)  # 脱敏前原文 (仅内存, 不落盘)
 
     def to_line(self) -> str:
         """落盘行: 仅含脱敏后的 payload。"""
@@ -151,7 +151,7 @@ class AuditEvent:
         return json.dumps(rec, ensure_ascii=False, default=str)
 
     @staticmethod
-    def from_line(line: str) -> "AuditEvent":
+    def from_line(line: str) -> AuditEvent:
         rec = json.loads(line)
         return AuditEvent(
             seq=rec.get("seq", 0),
@@ -160,14 +160,14 @@ class AuditEvent:
             payload=rec.get("payload", {}),
         )
 
-    def matches(self, query: "AuditQuery") -> bool:
+    def matches(self, query: AuditQuery) -> bool:
         return query.match(self)
 
 
 @dataclass
 class AuditQuery:
     """审计查询条件。"""
-    types: Tuple[str, ...] = ()
+    types: tuple[str, ...] = ()
     since: Optional[float] = None
     until: Optional[float] = None
     keyword: str = ""
@@ -203,7 +203,7 @@ class AuditStore:
         self.persist = persist
         self.max_bytes = max(1024, int(max_bytes))
         self.max_files = max(1, int(max_files))
-        self._buffer: List[AuditEvent] = []
+        self._buffer: list[AuditEvent] = []
         self._seq = 0
         self._lock = threading.Lock()
         self._path: Optional[Path] = None
@@ -218,7 +218,7 @@ class AuditStore:
         # query() 按 seq 去重会静默吞掉重启后的新事件。
         self._seq = self._max_seq_on_disk()
 
-    def _rotated_paths(self) -> List[Path]:
+    def _rotated_paths(self) -> list[Path]:
         """当前日志 + 全部轮转文件路径 (最新在前: 本体, .1, .2 ...)。"""
         if self._path is None:
             return []
@@ -278,7 +278,7 @@ class AuditStore:
 
     # ------------------------------------------------------------- 写入
 
-    def log(self, event_type: str, payload: Dict[str, Any]) -> None:
+    def log(self, event_type: str, payload: dict[str, Any]) -> None:
         """记录一条审计事件 (自动脱敏 + 落盘 + 入缓冲)。"""
         if not self.enabled:
             return
@@ -300,7 +300,7 @@ class AuditStore:
 
     # ------------------------------------------------------------- 查询
 
-    def query(self, query: Optional[AuditQuery] = None) -> List[AuditEvent]:
+    def query(self, query: Optional[AuditQuery] = None) -> list[AuditEvent]:
         """按条件查询审计记录 (先查内存缓冲, 若启用持久化则合并落盘记录)。"""
         q = query or AuditQuery()
         with self._lock:
@@ -331,13 +331,13 @@ class AuditStore:
             buffered = buffered[:q.limit]
         return buffered
 
-    def recent(self, n: int = 20, types: Tuple[str, ...] = ()) -> List[AuditEvent]:
+    def recent(self, n: int = 20, types: tuple[str, ...] = ()) -> list[AuditEvent]:
         q = AuditQuery(types=types) if types else AuditQuery()
         return self.query(q)[-n:]
 
-    def _iter_disk_events(self) -> List[AuditEvent]:
+    def _iter_disk_events(self) -> list[AuditEvent]:
         """读取全部落盘记录 (含轮转文件, 解析失败的行跳过)。"""
-        out: List[AuditEvent] = []
+        out: list[AuditEvent] = []
         if self.persist and self._path is not None:
             for p in self._rotated_paths():
                 if not p.exists():
@@ -356,7 +356,7 @@ class AuditStore:
                     continue
         return out
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """审计统计: 覆盖内存缓冲 + 落盘全量 (此前仅统计缓冲, 落盘后数字失真)。"""
         with self._lock:
             events = list(self._buffer)
@@ -366,7 +366,7 @@ class AuditStore:
             if ev.seq not in seen:
                 seen.add(ev.seq)
                 events.append(ev)
-        by_type: Dict[str, int] = {}
+        by_type: dict[str, int] = {}
         for ev in events:
             by_type[ev.type] = by_type.get(ev.type, 0) + 1
         tss = sorted(e.ts for e in events)
@@ -382,7 +382,7 @@ class AuditStore:
         }
 
     def export(self, path: Any, fmt: str = "jsonl",
-               query: Optional[AuditQuery] = None) -> Dict[str, Any]:
+               query: Optional[AuditQuery] = None) -> dict[str, Any]:
         """导出审计记录到文件 (仅脱敏后 payload, 绝不含 raw 原文)。
 
         fmt: jsonl (默认, 一行一条) / json (数组) / csv (seq,ts,iso,type,payload_json)

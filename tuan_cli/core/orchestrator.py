@@ -60,7 +60,7 @@ class GroupStateStore:
         safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in group_id)
         return os.path.join(self._dir, f"{safe}.json")
 
-    def save(self, group_id: str, data: Dict[str, Any]) -> str:
+    def save(self, group_id: str, data: dict[str, Any]) -> str:
         """原子写群组状态。"""
         path = self._path(group_id)
         parent = os.path.dirname(path)
@@ -79,13 +79,13 @@ class GroupStateStore:
                 pass
         return path
 
-    def load(self, group_id: str) -> Optional[Dict[str, Any]]:
+    def load(self, group_id: str) -> Optional[dict[str, Any]]:
         path = self._path(group_id)
         if not os.path.exists(path):
             return None
         try:
             with open(path, "r", encoding="utf-8") as f:
-                data: Dict[str, Any] = json.load(f)
+                data: dict[str, Any] = json.load(f)
                 return data
         except (json.JSONDecodeError, OSError):
             return None
@@ -93,7 +93,7 @@ class GroupStateStore:
     def exists(self, group_id: str) -> bool:
         return os.path.exists(self._path(group_id))
 
-    def list_groups(self) -> List[str]:
+    def list_groups(self) -> list[str]:
         if not os.path.isdir(self._dir):
             return []
         return sorted(f[:-5] for f in os.listdir(self._dir) if f.endswith(".json"))
@@ -104,7 +104,7 @@ class OrchestrationNode:
     """DAG 中的一个任务节点。"""
 
     node_id: str
-    deps: List[str] = field(default_factory=list)   # 依赖的节点 ID
+    deps: list[str] = field(default_factory=list)   # 依赖的节点 ID
     state: NodeState = NodeState.PENDING
     result: Any = None                              # 执行产物
     attempts: int = 0
@@ -113,7 +113,7 @@ class OrchestrationNode:
     started_at: float = 0.0
     finished_at: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "node_id": self.node_id,
             "deps": list(self.deps),
@@ -127,7 +127,7 @@ class OrchestrationNode:
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "OrchestrationNode":
+    def from_dict(cls, d: dict[str, Any]) -> OrchestrationNode:
         return cls(
             node_id=d.get("node_id", ""),
             deps=list(d.get("deps", [])),
@@ -151,7 +151,7 @@ class Orchestrator:
 
     def __init__(
         self,
-        executor: Callable[[OrchestrationNode, Dict[str, Any]], Any],
+        executor: Callable[[OrchestrationNode, dict[str, Any]], Any],
         persist_dir: str = ".tuan/groups",
         backoff_base: float = 1.0,
         backoff_max: float = 30.0,
@@ -160,13 +160,13 @@ class Orchestrator:
         self._store = GroupStateStore(persist_dir)
         self._backoff_base = backoff_base
         self._backoff_max = backoff_max
-        self._nodes: Dict[str, OrchestrationNode] = {}
-        self._blackboard: Dict[str, Any] = {}
+        self._nodes: dict[str, OrchestrationNode] = {}
+        self._blackboard: dict[str, Any] = {}
         self._current_group: Optional[str] = None
 
     # ---------------------------------------------------------- 规划
     def plan(self, group_id: str,
-             nodes: List[Tuple[str, List[str]]]) -> Dict[str, Any]:
+             nodes: list[tuple[str, list[str]]]) -> dict[str, Any]:
         """定义任务 DAG: nodes = [(node_id, [dep_ids]), ...]。覆写旧计划。"""
         self._validate_dag(nodes)
         self._nodes = {}
@@ -177,7 +177,7 @@ class Orchestrator:
         self._persist()
         return {"group_id": group_id, "nodes": len(self._nodes)}
 
-    def _validate_dag(self, nodes: List[Tuple[str, List[str]]]) -> None:
+    def _validate_dag(self, nodes: list[tuple[str, list[str]]]) -> None:
         """校验: 无重复 ID、依赖存在、无环。"""
         ids = [n[0] for n in nodes]
         if len(ids) != len(set(ids)):
@@ -202,7 +202,7 @@ class Orchestrator:
             remaining -= ready
 
     # ---------------------------------------------------------- 执行
-    def execute(self, group_id: str) -> Dict[str, Any]:
+    def execute(self, group_id: str) -> dict[str, Any]:
         """执行或恢复一个群组 (断点恢复: 已完成节点复用结果)。
 
         用显式 work-loop 而非单次遍历: 失败节点可重新入队重试,
@@ -215,7 +215,7 @@ class Orchestrator:
 
         # work queue: 待处理节点 (拓扑序)。用 index 游标 + 重试栈。
         pending = list(order)   # 待处理
-        retry_stack: List[str] = []   # 失败待重试节点
+        retry_stack: list[str] = []   # 失败待重试节点
 
         while pending or retry_stack:
             # 优先重试栈 (保持 LIFO, 失败节点优先重试)
@@ -299,13 +299,13 @@ class Orchestrator:
         if delay > 0:
             time.sleep(min(delay, 5.0))  # 测试/交互不长时间阻塞
 
-    def _topo_order(self) -> List[str]:
+    def _topo_order(self) -> list[str]:
         """Kahn 拓扑排序, 保证执行顺序满足依赖。"""
-        in_deg: Dict[str, int] = {}
+        in_deg: dict[str, int] = {}
         for nid, node in self._nodes.items():
             in_deg[nid] = len([d for d in node.deps if d in self._nodes])
         ready = [nid for nid, deg in in_deg.items() if deg == 0]
-        order: List[str] = []
+        order: list[str] = []
         while ready:
             ready.sort()
             nid = ready.pop(0)
@@ -343,12 +343,12 @@ class Orchestrator:
             self._nodes = {}
             self._blackboard = {}
 
-    def resume(self, group_id: str) -> Dict[str, Any]:
+    def resume(self, group_id: str) -> dict[str, Any]:
         """从持久化状态恢复执行 (断点恢复)。"""
         self._load_or_init(group_id)
         return self.execute(group_id)
 
-    def state(self, group_id: str) -> Dict[str, Any]:
+    def state(self, group_id: str) -> dict[str, Any]:
         """查看群组状态快照 (供 UI/审计)。"""
         self._load_or_init(group_id)
         return {
@@ -357,5 +357,5 @@ class Orchestrator:
             "blackboard": dict(self._blackboard),
         }
 
-    def list_groups(self) -> List[str]:
+    def list_groups(self) -> list[str]:
         return self._store.list_groups()

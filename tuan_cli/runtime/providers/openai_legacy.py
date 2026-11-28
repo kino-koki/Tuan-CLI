@@ -36,7 +36,7 @@ from ._http import (
 )
 
 
-def _convert_tool(tool: Tool) -> Dict[str, Any]:
+def _convert_tool(tool: Tool) -> dict[str, Any]:
     return {
         "type": "function",
         "function": {
@@ -47,7 +47,7 @@ def _convert_tool(tool: Tool) -> Dict[str, Any]:
     }
 
 
-def _sanitize_outgoing(d: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _sanitize_outgoing(d: dict[str, Any]) -> Optional[dict[str, Any]]:
     """发送前清洗单条 OpenAI 兼容消息 (防 HTTP 400 粘性)。
 
     空 content ("" / [] / None) 会被严格端点 (DeepSeek/商汤等) 直接 400;
@@ -84,7 +84,7 @@ def _sanitize_outgoing(d: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return d
 
 
-def _audit_history(history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _audit_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """多轮历史结构审计 —— 400 粘性的根治兜底。
 
     严格端点 (OpenAI 官方 / DeepSeek / 商汤 / Agnes 等) 对消息序列有硬性要求,
@@ -118,7 +118,7 @@ def _audit_history(history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 referenced.add(cid)
     paired = declared & referenced
 
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for d in hist:
         role = d.get("role", "")
         if role == "tool":
@@ -172,8 +172,8 @@ def _audit_history(history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
-def _convert_messages(system_prompt: str, history: List[Message]) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
+def _convert_messages(system_prompt: str, history: list[Message]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     if system_prompt:
         out.append({"role": "system", "content": system_prompt})
     raw = []
@@ -185,7 +185,7 @@ def _convert_messages(system_prompt: str, history: List[Message]) -> List[Dict[s
     return out
 
 
-def _debug_dump_body(body: Dict[str, Any]) -> None:
+def _debug_dump_body(body: dict[str, Any]) -> None:
     """TUAN_DEBUG_BODY=1 时向 stderr 打印请求体结构摘要 (定位 HTTP 400 用)。"""
     if not os.environ.get("TUAN_DEBUG_BODY"):
         return
@@ -242,7 +242,7 @@ class OpenAILegacyChatProvider(ChatProvider):
         max_tokens: int = 8192,
         temperature: float = 0.7,
         is_nvidia: bool = False,
-        extra_headers: Optional[Dict[str, str]] = None,
+        extra_headers: Optional[dict[str, str]] = None,
         timeout: float = 120.0,
         connect_timeout: float = 10.0,
         read_timeout: float = 300.0,
@@ -263,15 +263,15 @@ class OpenAILegacyChatProvider(ChatProvider):
     def _build_body(
         self,
         system_prompt: str,
-        tools: List[Tool],
-        history: List[Message],
+        tools: list[Tool],
+        history: list[Message],
         options: Optional[GenerateOptions],
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         max_tokens = (
             options.max_completion_tokens if options and options.max_completion_tokens
             else self._max_tokens
         )
-        body: Dict[str, Any] = {
+        body: dict[str, Any] = {
             "model": self.model_name,
             "messages": _convert_messages(system_prompt, history),
             "stream": True,
@@ -295,8 +295,8 @@ class OpenAILegacyChatProvider(ChatProvider):
     async def generate(
         self,
         system_prompt: str,
-        tools: List[Tool],
-        history: List[Message],
+        tools: list[Tool],
+        history: list[Message],
         options: Optional[GenerateOptions] = None,
         callbacks: Optional[Any] = None,
     ) -> StreamedMessage:

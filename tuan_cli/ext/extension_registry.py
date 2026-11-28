@@ -75,15 +75,15 @@ class Resolved:
     name: str
     on_error: OnError
     base: Optional[Contributor] = None
-    pre: List[Contributor] = field(default_factory=list)   # 已按 priority 排序
-    post: List[Contributor] = field(default_factory=list)  # 已按 priority 排序
+    pre: list[Contributor] = field(default_factory=list)   # 已按 priority 排序
+    post: list[Contributor] = field(default_factory=list)  # 已按 priority 排序
 
     def is_empty(self) -> bool:
         return self.base is None and not self.pre and not self.post
 
-    def pluck(self, attr: str) -> List[Any]:
+    def pluck(self, attr: str) -> list[Any]:
         """收集某属性在 pre→base→post 顺序下的运行实例。"""
-        chain: List[Any] = []
+        chain: list[Any] = []
         for c in self.pre:
             chain.append(getattr(c.runtime(), attr))
         if self.base is not None:
@@ -97,7 +97,7 @@ class ExtensionRegistry:
     """分层扩展注册表。线程安全。"""
 
     def __init__(self, on_error: OnError = OnError.DEGRADE) -> None:
-        self._contrib: Dict[str, List[Contributor]] = {}
+        self._contrib: dict[str, list[Contributor]] = {}
         self._default_on_error: OnError = on_error
         self._lock = threading.RLock()
         self._auto_loaded = False
@@ -168,7 +168,7 @@ class ExtensionRegistry:
 
     # ------------------------------------------------------- resolution
 
-    def contributors(self, name: str) -> List[Contributor]:
+    def contributors(self, name: str) -> list[Contributor]:
         """返回某个能力 key 排序后的全部贡献者。"""
         with self._lock:
             contribs = list(self._contrib.get(name, []))
@@ -184,9 +184,9 @@ class ExtensionRegistry:
         """
         self._autoload()
         contribs = self.contributors(name)
-        pre: List[Contributor] = []
+        pre: list[Contributor] = []
         base: Optional[Contributor] = None
-        post: List[Contributor] = []
+        post: list[Contributor] = []
         for c in contribs:
             if c.placement in (Placement.REPLACE, Placement.BASE):
                 base = c
@@ -208,20 +208,20 @@ class ExtensionRegistry:
             post=post,
         )
 
-    def names(self) -> List[str]:
+    def names(self) -> list[str]:
         """列出全部已注册能力 key。"""
         with self._lock:
             return sorted(self._contrib.keys())
 
     # -------------------------------------------- chain invocation / guard
 
-    def invoke(self, name: str, method: str, *args: Any, **kwargs: Any) -> List[Any]:
+    def invoke(self, name: str, method: str, *args: Any, **kwargs: Any) -> list[Any]:
         """按 pre→base→post 顺序调用某方法, 返回各贡献者该方法的结果列表。
 
         用于"增强链"语义: 每个贡献者都执行同一方法, 结果聚合返回。
         """
         resolved = self.resolve(name)
-        results: List[Any] = []
+        results: list[Any] = []
         for c in (resolved.pre + ([resolved.base] if resolved.base else []) + resolved.post):
             fn = getattr(c.runtime(), method)
             try:
@@ -326,7 +326,7 @@ class ExtensionRegistry:
                 log.warning("扩展脚本 %s 加载失败: %s", py, exc)
 
 
-def _sort(contribs: List[Contributor]) -> None:
+def _sort(contribs: list[Contributor]) -> None:
     """按 layer (builtin 优先) + priority 排序。"""
     contribs.sort(key=lambda c: (c.layer == Layer.THIRD_PARTY, c.priority, c.name))
 

@@ -66,7 +66,7 @@ def _message(exc: Exception) -> str:
     return str(exc).strip() or exc.__class__.__name__
 
 
-def friendly_error(exc: Exception, context: Optional[Dict[str, Any]] = None) -> FriendlyError:
+def friendly_error(exc: Exception, context: Optional[dict[str, Any]] = None) -> FriendlyError:
     """把异常映射为友好的中文错误提示 + 恢复建议。"""
     context = context or {}
     msg = _message(exc)
@@ -170,7 +170,7 @@ def friendly_error(exc: Exception, context: Optional[Dict[str, Any]] = None) -> 
 # ------------------------------------------------------------------ 顶层兜底
 
 def handle_exception(exc: Exception, *, verbose: bool = False,
-                     enabled: bool = True, context: Optional[Dict[str, Any]] = None) -> int:
+                     enabled: bool = True, context: Optional[dict[str, Any]] = None) -> int:
     """顶层异常兜底: 打印友好错误, 返回进程退出码 (1)。
 
     enabled=False (配置 ui.friendly_errors=false) 时, 原样抛出 traceback。

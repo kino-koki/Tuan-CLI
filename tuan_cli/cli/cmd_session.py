@@ -63,7 +63,7 @@ def _count_session_messages(path: Path) -> int:
     return n
 
 
-def _resolve_session_target(files: List[Path], target: str) -> List[Path]:
+def _resolve_session_target(files: list[Path], target: str) -> list[Path]:
     """把会话目标解析为文件列表。"""
     if target == "all":
         return list(files)
@@ -73,7 +73,7 @@ def _resolve_session_target(files: List[Path], target: str) -> List[Path]:
     return [f for f in files if f.stem.startswith(target)]
 
 
-def _print_tree(res: Any, roots: List[str]) -> None:
+def _print_tree(res: Any, roots: list[str]) -> None:
     """用缩进打印会话分叉树 (以多个根开始, 每层缩进子分支)。"""
     by_id = {s["session_id"]: s for s in res.list_sessions()}
 
@@ -270,7 +270,7 @@ def cmd_session(args: Any) -> int:
         ages = [(time.time() - f.stat().st_mtime) / 86400 for f in files]
         oldest = max(ages) if ages else 0
         newest = min(ages) if ages else 0
-        console.print(f"会话统计")
+        console.print("会话统计")
         console.print(f"  总数: {len(files)} 个会话")
         console.print(f"  总大小: {total_size / 1024:.0f}KB ({total_size / 1024 / 1024:.1f}MB)")
         console.print(f"  总消息: {total_msgs} 条")
@@ -283,7 +283,7 @@ def cmd_session(args: Any) -> int:
             month = _dt.datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y-%m")
             month_counts[month] = month_counts.get(month, 0) + 1
         if month_counts:
-            console.print(f"  月度分布:")
+            console.print("  月度分布:")
             for month in sorted(month_counts)[-6:]:
                 bar = "#" * min(month_counts[month], 30)
                 console.print(f"    {month}: {month_counts[month]:3d} {bar}")
@@ -457,7 +457,7 @@ def cmd_session(args: Any) -> int:
 # session 组补充 handler (修复死子命令: 有 argparse 入口、无分发实现)
 # =====================================================================
 
-def _resolve_session_path(files: List[Path], target: str) -> Any:
+def _resolve_session_path(files: list[Path], target: str) -> Any:
     """解析会话目标 (编号/ID/前缀/latest) 为单个文件, 找不到返回 None。"""
     if target == "latest":
         return files[0] if files else None
@@ -600,7 +600,7 @@ def _session_events(args: Any) -> int:
     return 0
 
 
-def _session_wire(args: Any, files: List[Path]) -> int:
+def _session_wire(args: Any, files: list[Path]) -> int:
     """WireStore 上下文记录流只读体检 (类型分布/时间跨度/协议版本)。"""
     from ..runtime.session.wire import WireStore
     session = getattr(args, "session", None)
@@ -647,7 +647,7 @@ def _session_wire(args: Any, files: List[Path]) -> int:
     return 0
 
 
-def _session_query(args: Any, files: List[Path]) -> int:
+def _session_query(args: Any, files: list[Path]) -> int:
     """EventSourcer API 化查询 (类型/时间窗/序号/标签多维过滤)。"""
     from ..core.event_sourcer import EventSourcer
     from ..memory.sessions import SessionStore
@@ -689,7 +689,7 @@ def _session_query(args: Any, files: List[Path]) -> int:
     return 0
 
 
-def _session_sourcer(args: Any, files: List[Path]) -> int:
+def _session_sourcer(args: Any, files: list[Path]) -> int:
     """EventSourcer 内存态分叉/回放 API (fork/list/get/replay/resume)。"""
     from ..core.event_sourcer import EventSourcer
     from ..memory.sessions import SessionStore
@@ -770,7 +770,7 @@ def _session_sourcer(args: Any, files: List[Path]) -> int:
     return 2
 
 
-def _session_digest(args: Any, files: List[Path]) -> int:
+def _session_digest(args: Any, files: list[Path]) -> int:
     """无 LLM 的结构化摘要提取预览 (上下文压缩会保留哪些关键信息)。"""
     from ..core.agent_helpers import summarize_messages
     from ..memory.sessions import SessionStore
@@ -829,7 +829,7 @@ def _session_traj_analyze(args: Any) -> int:
         print(f"  - 来源分布 : {dict(sorted(stats.by_source.items(), key=lambda kv: -kv[1]))}")
     if stats.tool_latencies:
         avg = {k: sum(v) / len(v) for k, v in stats.tool_latencies.items()}
-        print(f"  - 工具均延迟: " + ", ".join(f"{k}={v:.0f}ms" for k, v in sorted(avg.items())))
+        print("  - 工具均延迟: " + ", ".join(f"{k}={v:.0f}ms" for k, v in sorted(avg.items())))
     print(f"  - 安全事件 : {stats.security_events}  拒绝: {stats.denied_events}  错误: {stats.error_events}")
     return 0
 

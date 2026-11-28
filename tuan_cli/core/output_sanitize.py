@@ -27,7 +27,7 @@ from typing import Tuple
 
 # 需要整体移除的 Unicode 区间 (码位为闭区间)。
 # 覆盖: 麻将/扑克牌、主要 emoji 区、杂项符号、装饰符号、带彩色图标的常用符号。
-_EMOJI_RANGES: Tuple[Tuple[int, int], ...] = (
+_EMOJI_RANGES: tuple[tuple[int, int], ...] = (
     (0x1F000, 0x1FAFF),   # 麻将/扑克/杂项图形/表情/交通/补充 emoji
     (0x2600, 0x26FF),     # Misc Symbols (⚠ ☀ ☁ …)
     (0x2700, 0x27BF),     # Dingbats (✅ ❌ ✂ ✈ …)
@@ -52,7 +52,7 @@ _DANGLING = re.compile(r"[\u200d\ufe0e\ufe0f]+")
 _TRAILING_WS = re.compile(r"[ \t]+(?=\r?$)", re.MULTILINE)
 
 
-def strip_emoji(text: str) -> Tuple[str, int]:
+def strip_emoji(text: str) -> tuple[str, int]:
     """移除文本中的 emoji / pictograph。
 
     Args:

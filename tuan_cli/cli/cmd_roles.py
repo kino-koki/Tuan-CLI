@@ -24,7 +24,7 @@ from typing import Any, Dict, List
 from ..ui.plain_console import console
 
 
-def _role_brief(r: Any) -> Dict[str, Any]:
+def _role_brief(r: Any) -> dict[str, Any]:
     """角色 → 摘要 dict (JSON 友好)。"""
     return {
         "role_id": r.role_id,

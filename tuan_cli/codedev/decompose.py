@@ -28,20 +28,20 @@ except Exception:  # noqa: BLE001
 class Subtask:
     id: str
     goal: str
-    focus_files: List[str]
+    focus_files: list[str]
     context_pack: str
 
 
 @dataclass
 class DevSpec:
     task: str
-    subtasks: List[Subtask] = field(default_factory=list)
+    subtasks: list[Subtask] = field(default_factory=list)
     plan_md: str = ""
 
-    def to_agent_specs(self, tool_set: str = "standard", max_depth: int = 0) -> List["AgentSpec"]:
+    def to_agent_specs(self, tool_set: str = "standard", max_depth: int = 0) -> list[AgentSpec]:
         if AgentSpec is None:
             return []
-        specs: List[AgentSpec] = []
+        specs: list[AgentSpec] = []
         for st in self.subtasks:
             specs.append(AgentSpec(
                 id=st.id,
@@ -62,7 +62,7 @@ class Decomposer:
         self.add_verify = add_verify
 
     def decompose(self, task: str, retrieval: RetrievalResult) -> DevSpec:
-        subtasks: List[Subtask] = []
+        subtasks: list[Subtask] = []
 
         # 1) 按文件聚类检索命中 → 每个文件一个实现子任务
         by_file: dict[str, list] = {}
@@ -105,7 +105,7 @@ class Decomposer:
         return DevSpec(task=task, subtasks=subtasks, plan_md=self._render_plan(task, subtasks))
 
     # ------------------------------------------------------------------ 辅助
-    def _pack_for_files(self, retrieval: RetrievalResult, files: List[str]) -> str:
+    def _pack_for_files(self, retrieval: RetrievalResult, files: list[str]) -> str:
         hits = [h for h in retrieval.hits if h.symbol.file in set(files)]
         if not hits:
             return retrieval.pack()
@@ -119,12 +119,12 @@ class Decomposer:
         )
         return scoped.pack()
 
-    def _guess_test_files(self, retrieval: RetrievalResult) -> List[str]:
+    def _guess_test_files(self, retrieval: RetrievalResult) -> list[str]:
         files = {h.symbol.file for h in retrieval.hits}
         tests = [f for f in files if ("test" in f.lower() or f.startswith("tests/"))]
         return tests[:3]
 
-    def _render_plan(self, task: str, subtasks: List[Subtask]) -> str:
+    def _render_plan(self, task: str, subtasks: list[Subtask]) -> str:
         lines = [f"# 开发计划：{task}", "", "分解为可并行子任务（每个子代理带独立上下文）:", ""]
         for i, st in enumerate(subtasks, 1):
             focus = ", ".join(st.focus_files) or "（全仓库验证）"

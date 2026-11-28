@@ -59,7 +59,7 @@ BRAND_COLOR = "#D97757"
 # ===== 全局配对注册表 =====
 
 # code -> {"created_at": float, "status": str, "agents_info": list, "session": DispatchSession}
-_pairing_sessions: Dict[str, dict] = {}
+_pairing_sessions: dict[str, dict] = {}
 
 
 def _gen_pair_code() -> str:
@@ -82,7 +82,6 @@ def _audit(event: dict) -> None:
             sys.stderr.write(f"[dispatch] audit 落盘失败: {exc}\n")
         except Exception as exc:
             log.warning("_audit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 class DispatchSession:
@@ -94,11 +93,11 @@ class DispatchSession:
         self.hostname = hostname
         self.session_id: Optional[str] = None
         self.paired_at: Optional[float] = None
-        self.agents_info: List[Any] = []
+        self.agents_info: list[Any] = []
         self.current_task_id: Optional[str] = None
         self.current_task_cancel: Optional[asyncio.Event] = None  # asyncio.Event for cancel
-        self.approval_events: Dict[str, asyncio.Event] = {}
-        self.approval_decisions: Dict[str, str] = {}
+        self.approval_events: dict[str, asyncio.Event] = {}
+        self.approval_decisions: dict[str, str] = {}
         self.connected_at = time.time()
 
     def is_paired(self) -> bool:
@@ -117,7 +116,6 @@ class DispatchSession:
                 await self.ws.close()
             except Exception as exc:  # noqa: BLE001
                 log.warning("DispatchSession.send(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
 
 async def handle_connection(ws: Any) -> None:
@@ -341,7 +339,7 @@ async def main_async(args: Any) -> None:
 
     async with websockets.serve(handle_connection, args.host, args.port):
         if args.verbose:
-            print(f"[tuan-dispatch] 运行中, 等待连接...")
+            print("[tuan-dispatch] 运行中, 等待连接...")
         await asyncio.Future()
 
 

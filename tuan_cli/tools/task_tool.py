@@ -52,11 +52,11 @@ def _make_pool(ctx: ToolContext) -> SubAgentPool:
     )
 
 
-def _get_runner(ctx: ToolContext) -> "BackgroundRunner":
+def _get_runner(ctx: ToolContext) -> BackgroundRunner:
     """懒创建并缓存在 ctx 上的后台 Runner —— submit 与 status 必须共用同一实例。"""
     from ..core.background import BackgroundRunner  # 延迟导入, 避免循环依赖
 
-    runner: Optional["BackgroundRunner"] = getattr(ctx, "background_runner", None)
+    runner: Optional[BackgroundRunner] = getattr(ctx, "background_runner", None)
     if runner is None:
         runner = BackgroundRunner(ctx.kernel, ctx.kernel.get("config"), ctx.workspace)
         ctx.background_runner = runner

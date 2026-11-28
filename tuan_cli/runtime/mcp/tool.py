@@ -25,14 +25,14 @@ def create_mcp_tool(
     qualified_name: str,
     tool_def: MCPToolDefinition,
     client: MCPClient,
-    options: Optional[Dict[str, Any]] = None,
+    options: Optional[dict[str, Any]] = None,
 ) -> ExecutableTool:
     """创建一个 kernel 可执行 MCP 工具。"""
     options = options or {}
     tool_name = tool_def.name
 
-    def resolve_execution(args: Any) -> Dict[str, Any]:
-        async def execute(ctx: ExecutableToolContext) -> Dict[str, Any]:
+    def resolve_execution(args: Any) -> dict[str, Any]:
+        async def execute(ctx: ExecutableToolContext) -> dict[str, Any]:
             if options.get("is_removed") and options["is_removed"]() is True:
                 return {
                     "output": (
@@ -66,7 +66,7 @@ async def _retry_after_reconnect(
     tool_name: str,
     args: Any,
     ctx: ExecutableToolContext,
-    options: Dict[str, Any],
+    options: dict[str, Any],
 ) -> Any:
     reconnect = options.get("reconnect")
     signal = getattr(ctx, "signal", None)
@@ -82,7 +82,7 @@ async def _retry_after_reconnect(
             return await client.call_tool(tool_name, args or {}, signal)
         except Exception as exc:
             log.warning("_retry_after_reconnect(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass  # 探活失败，进入重连
+            # 探活失败，进入重连
 
     try:
         fresh_client = await reconnect(signal)

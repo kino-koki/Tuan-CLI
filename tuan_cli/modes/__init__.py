@@ -1,4 +1,4 @@
-"""五模式切换子系统 —— 感通/灵码/闲聊/无界/协同。"""
+"""五模式切换子系统 —— chat/sync/auto/yolo。"""
 
 from .registry import (
     MODE_ALIASES,

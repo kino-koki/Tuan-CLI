@@ -52,7 +52,7 @@ class UnattendedPolicy:
         return errors
 
     @classmethod
-    def from_mapping(cls, config: Any) -> "UnattendedPolicy":
+    def from_mapping(cls, config: Any) -> UnattendedPolicy:
         """从配置字典解析，兼容三种键位置。
 
         支持：

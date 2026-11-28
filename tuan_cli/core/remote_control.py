@@ -50,7 +50,7 @@ class RemoteSession:
     confirm_attempts: int = 0             # 确认尝试计数 (防爆破)
     requires_confirmation: bool = False   # 最近一条远程 prompt 是否需用户确认
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
             "created_at": self.created_at,
@@ -119,11 +119,11 @@ class RemoteControl:
     def __init__(self, home: Path, host: str = "localhost", port: int = 0,
                  hooks: Optional[Any] = None) -> None:
         self.home = Path(home)
-        self._sessions: Dict[str, RemoteSession] = {}
+        self._sessions: dict[str, RemoteSession] = {}
         self._host = host
         self._port = port or self._find_free_port()
         self._server = None
-        self._callbacks: Dict[str, Callable] = {}
+        self._callbacks: dict[str, Callable] = {}
         # 配对确认爆破防护
         self._confirm_failures: int = 0
         self._confirm_locked_until: float = 0.0
@@ -144,7 +144,7 @@ class RemoteControl:
             s.bind(("", 0))
             return int(s.getsockname()[1])
 
-    def start_pairing(self, session_id: str) -> Dict[str, Any]:
+    def start_pairing(self, session_id: str) -> dict[str, Any]:
         """开始配对流程。
 
         返回:
@@ -246,7 +246,6 @@ class RemoteControl:
                 callback(session_id, prompt)
             except Exception as exc:
                 log.warning("RemoteControl.send_prompt(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return True
 
     def send_notification(self, session_id: str, title: str, body: str, priority: str = "normal") -> bool:
@@ -260,19 +259,18 @@ class RemoteControl:
                 callback(session_id, title, body, priority)
             except Exception as exc:
                 log.warning("RemoteControl.send_notification(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return True
 
     def on(self, event: str, callback: Callable) -> None:
         """注册事件回调。"""
         self._callbacks[event] = callback
 
-    def list_sessions(self) -> List[Dict[str, Any]]:
+    def list_sessions(self) -> list[dict[str, Any]]:
         """列出所有远程会话。"""
         self._cleanup_expired()
         return [rs.to_dict() for rs in self._sessions.values()]
 
-    def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+    def get_session(self, session_id: str) -> Optional[dict[str, Any]]:
         """获取指定远程会话信息。"""
         rs = self._sessions.get(session_id)
         return rs.to_dict() if rs else None
@@ -314,13 +312,12 @@ class RemoteControl:
                     )
             except Exception as exc:
                 log.warning("RemoteControl._load_sessions(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
-    def generate_qr_data(self, pairing_info: Dict[str, Any]) -> str:
+    def generate_qr_data(self, pairing_info: dict[str, Any]) -> str:
         """生成 QR 码数据 (纯文本格式, 可被外部 QR 库编码)。"""
         return str(pairing_info["url"])
 
-    def get_status(self, session_id: str) -> Dict[str, Any]:
+    def get_status(self, session_id: str) -> dict[str, Any]:
         """获取远程控制状态 (供 /remote-control 展示)。"""
         rs = self._sessions.get(session_id)
         if rs is None:
@@ -341,10 +338,10 @@ class RemoteControl:
 # 无论是否有推送对象, 都写一条日志留证。任何异常都吞掉, 通知通道绝不反噬主流程。
 
 _NOTIFY_LOCK = threading.Lock()
-_notify_rc: Optional["RemoteControl"] = None
+_notify_rc: Optional[RemoteControl] = None
 
 
-def _shared_rc() -> Optional["RemoteControl"]:
+def _shared_rc() -> Optional[RemoteControl]:
     """懒构建一个共享 RemoteControl 实例 (配对/推送状态持久在 ~/.tuan)。"""
     global _notify_rc
     if _notify_rc is not None:
@@ -422,7 +419,6 @@ def notify(
             _trig.notification(title=title, body=body, kind=kind)
     except Exception as exc:  # noqa: BLE001 - 通知 hook 失败不影响主流程
         log.warning("notify(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     pushed = False
     try:
         rc = _shared_rc()
@@ -435,5 +431,4 @@ def notify(
                     pushed = True
     except Exception as exc:  # noqa: BLE001
         log.warning("notify(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return pushed

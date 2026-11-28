@@ -26,13 +26,13 @@ class EvaluationResult:
 
     task_id: str                     # 任务标识 (如任务描述哈希或会话 ID)
     total_score: float               # 加权总分 0..100
-    dims: Dict[str, float]           # 各维度评分 0..100 (原始, 未加权)
-    weights: Dict[str, float]        # 各维度权重 (和为 1.0)
-    notes: List[str] = field(default_factory=list)   # 人工/自动补充说明
+    dims: dict[str, float]           # 各维度评分 0..100 (原始, 未加权)
+    weights: dict[str, float]        # 各维度权重 (和为 1.0)
+    notes: list[str] = field(default_factory=list)   # 人工/自动补充说明
     passed: bool = True              # 是否通过 (total_score >= pass_threshold)
     ts: float = 0.0                  # 评测时间戳 (epoch 秒)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "task_id": self.task_id,
             "total_score": round(self.total_score, 2),
@@ -44,7 +44,7 @@ class EvaluationResult:
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "EvaluationResult":
+    def from_dict(cls, d: dict[str, Any]) -> EvaluationResult:
         return cls(
             task_id=d.get("task_id", ""),
             total_score=d.get("total_score", 0.0),
@@ -57,7 +57,7 @@ class EvaluationResult:
 
 
 # 默认维度权重: 正确性最重要, 其次是完整性, 性能/风格较轻。
-DEFAULT_WEIGHTS: Dict[str, float] = {
+DEFAULT_WEIGHTS: dict[str, float] = {
     "correctness": 0.4,
     "completeness": 0.3,
     "performance": 0.15,
@@ -72,7 +72,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
 # 缺省字段按安全值处理 (不假设成功, 不虚高分)。
 
 
-def _num(a: Dict[str, Any], key: str, default: float = 0.0) -> float:
+def _num(a: dict[str, Any], key: str, default: float = 0.0) -> float:
     try:
         v = a.get(key, default)
         return float(v)
@@ -80,7 +80,7 @@ def _num(a: Dict[str, Any], key: str, default: float = 0.0) -> float:
         return default
 
 
-def _correctness_scorer(a: Dict[str, Any]) -> float:
+def _correctness_scorer(a: dict[str, Any]) -> float:
     """正确性: 产物未报错 + 测试通过率。报错即重罚。"""
     ok = bool(a.get("ok", False))
     if not ok:
@@ -94,7 +94,7 @@ def _correctness_scorer(a: Dict[str, Any]) -> float:
     return 80.0
 
 
-def _completeness_scorer(a: Dict[str, Any]) -> float:
+def _completeness_scorer(a: dict[str, Any]) -> float:
     """完整性: 依据产物字段覆盖度估算 (files_touched / notes 数)。"""
     files = _num(a, "files_touched")
     notes = len(a.get("notes") or [])
@@ -104,7 +104,7 @@ def _completeness_scorer(a: Dict[str, Any]) -> float:
     return min(100.0, score)
 
 
-def _performance_scorer(a: Dict[str, Any]) -> float:
+def _performance_scorer(a: dict[str, Any]) -> float:
     """性能: 越快分越高 (0s 满分, 60s 及以上为 0)。"""
     elapsed = _num(a, "elapsed")
     if elapsed <= 0:
@@ -114,7 +114,7 @@ def _performance_scorer(a: Dict[str, Any]) -> float:
     return round(100.0 * (1.0 - elapsed / 60.0), 1)
 
 
-def _style_scorer(a: Dict[str, Any]) -> float:
+def _style_scorer(a: dict[str, Any]) -> float:
     """风格: 无错误 + 有说明 + 触及文件较多 => 略高分; 否则中性。"""
     base = 60.0 if a.get("ok") else 40.0
     if a.get("notes"):
@@ -125,7 +125,7 @@ def _style_scorer(a: Dict[str, Any]) -> float:
 
 
 # 默认维度评分器映射 (在评分函数定义后声明, 供 Evaluator 默认装配)。
-_DEFAULT_SCORERS: Dict[str, Callable[[Dict[str, Any]], float]] = {
+_DEFAULT_SCORERS: dict[str, Callable[[dict[str, Any]], float]] = {
     "correctness": _correctness_scorer,
     "completeness": _completeness_scorer,
     "performance": _performance_scorer,
@@ -151,14 +151,14 @@ class Evaluator:
 
     def __init__(
         self,
-        extend_dims: Optional[Dict[str, Callable[[Dict[str, Any]], float]]] = None,
-        extend_weights: Optional[Dict[str, float]] = None,
+        extend_dims: Optional[dict[str, Callable[[dict[str, Any]], float]]] = None,
+        extend_weights: Optional[dict[str, float]] = None,
         pass_threshold: float = 60.0,
     ) -> None:
-        self._scorers: Dict[str, Callable[[Dict[str, Any]], float]] = dict(_DEFAULT_SCORERS)
+        self._scorers: dict[str, Callable[[dict[str, Any]], float]] = dict(_DEFAULT_SCORERS)
         if extend_dims:
             self._scorers.update(extend_dims)
-        self._weights: Dict[str, float] = dict(DEFAULT_WEIGHTS)
+        self._weights: dict[str, float] = dict(DEFAULT_WEIGHTS)
         if extend_weights:
             self._weights.update(extend_weights)
         self._normalize_weights()
@@ -173,16 +173,16 @@ class Evaluator:
             self._weights[k] = self._weights[k] / total
 
     @property
-    def dims(self) -> List[str]:
+    def dims(self) -> list[str]:
         return list(self._scorers.keys())
 
     @property
-    def weights(self) -> Dict[str, float]:
+    def weights(self) -> dict[str, float]:
         return dict(self._weights)
 
-    def evaluate(self, task_id: str, artifact: Dict[str, Any]) -> EvaluationResult:
+    def evaluate(self, task_id: str, artifact: dict[str, Any]) -> EvaluationResult:
         """对一个任务产物评分。缺失维度按中性分处理 (不虚高)。"""
-        dim_scores: Dict[str, float] = {}
+        dim_scores: dict[str, float] = {}
         for dim, scorer in self._scorers.items():
             try:
                 dim_scores[dim] = max(0.0, min(100.0, float(scorer(artifact))))

@@ -34,7 +34,7 @@ _AMPLITUDE = 0.45  # 峰幅 (避免削波)
 
 def synth_wav(text: str, out_path: str, *,
               rate: int = _SAMPLE_RATE, base_freq: float = 220.0,
-              lang: str = "zh") -> Dict[str, Any]:
+              lang: str = "zh") -> dict[str, Any]:
     """确定性合成旁白 WAV (stdlib 兜底引擎)。
 
     把文本切成"音节单元" (按语言: 中文按字/英文按词), 每个音节生成一段
@@ -101,7 +101,7 @@ def synth_wav(text: str, out_path: str, *,
 
 def synthesize_narration(text: str, out_path: str, *,
                          voice: str = "", lang: str = "zh",
-                         engine: str = "auto") -> Dict[str, Any]:
+                         engine: str = "auto") -> dict[str, Any]:
     """合成旁白音频轨, 自动探测外部 TTS 引擎, 兜底 synth_wav。
 
     ``engine``:
@@ -124,7 +124,7 @@ def synthesize_narration(text: str, out_path: str, *,
 
 
 def _try_edge_tts(text: str, out_path: str, *,
-                  voice: str, lang: str) -> Optional[Dict[str, Any]]:
+                  voice: str, lang: str) -> Optional[dict[str, Any]]:
     """edge-tts 神经网络 TTS (需网络); 不可用返回 None。"""
     try:
         import asyncio
@@ -157,7 +157,7 @@ async def _edge_save(edge_tts: Any, text: str, voice_id: str,
 
 
 def _try_pyttsx3(text: str, out_path: str, *,
-                 voice: str, lang: str) -> Optional[Dict[str, Any]]:
+                 voice: str, lang: str) -> Optional[dict[str, Any]]:
     """pyttsx3 本地 SAPI TTS (Windows); 不可用返回 None。"""
     try:
         import pyttsx3

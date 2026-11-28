@@ -39,7 +39,7 @@ def _resolve_workspace(raw: Optional[str]) -> Path:
     return Path.cwd().resolve()
 
 
-def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+def _read_json(path: Path) -> Optional[dict[str, Any]]:
     """读取 JSON 文件 (纯只读); 缺失/损坏返回 None。"""
     if not path.is_file():
         return None
@@ -50,7 +50,7 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
-def _msg_count(s: Dict[str, Any]) -> int:
+def _msg_count(s: dict[str, Any]) -> int:
     msgs = s.get("messages")
     if isinstance(msgs, list):
         return len(msgs)
@@ -59,7 +59,7 @@ def _msg_count(s: Dict[str, Any]) -> int:
     return 0
 
 
-def _session_row(sid: str, s: Dict[str, Any]) -> Dict[str, Any]:
+def _session_row(sid: str, s: dict[str, Any]) -> dict[str, Any]:
     created = s.get("created", "-")
     return {
         "id": sid,
@@ -80,7 +80,7 @@ def cmd_web_audit(args: Any) -> int:
     sessions_data = _read_json(sessions_path)
     settings_data = _read_json(settings_path)
 
-    sessions: List[Dict[str, Any]] = []
+    sessions: list[dict[str, Any]] = []
     if sessions_data:
         for sid, s in sessions_data.items():
             if isinstance(s, dict):
@@ -142,7 +142,7 @@ def cmd_web_audit(args: Any) -> int:
     return 0
 
 
-def _print_sessions(payload: Dict[str, Any]) -> None:
+def _print_sessions(payload: dict[str, Any]) -> None:
     console.print(f"[bold]Web 会话 · {payload['sessions_file']}[/bold]")
     if not payload["sessions_initialized"]:
         console.print("  [dim](未初始化; 启动 tuan web 交互后自动建立)[/dim]")

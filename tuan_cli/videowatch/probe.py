@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 from ._ff import ffprobe_json
 
 
-def probe_video(path: str) -> Dict[str, Any]:
+def probe_video(path: str) -> dict[str, Any]:
     """探测视频元数据, 返回结构化 dict。
 
     失败 (无 ffprobe / 非媒体文件) 时返回 {"error": ...}, 调用方 fail-closed。
@@ -36,10 +36,10 @@ def probe_video(path: str) -> Dict[str, Any]:
         if "/" in rate:
             num, den = rate.split("/", 1)
             n, d = _num(num), _num(den)
-            if n is not None and d not in (None, 0.0):
+            if n is not None and d:
                 fps = n / d
 
-    meta: Dict[str, Any] = {
+    meta: dict[str, Any] = {
         "path": str(path),
         "duration": round(duration, 3) if duration is not None else None,
         "width": (video or {}).get("width"),

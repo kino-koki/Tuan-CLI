@@ -58,10 +58,10 @@ class AgentSpec:
     name: str
     description: str
     body: str                                  # 系统提示正文 (markdown)
-    tools: Tuple[str, ...] = ()                # 工具白名单 (空 = 继承全部可用)
-    exclude_tools: Tuple[str, ...] = ()        # 额外排除的工具
+    tools: tuple[str, ...] = ()                # 工具白名单 (空 = 继承全部可用)
+    exclude_tools: tuple[str, ...] = ()        # 额外排除的工具
     model: str = ""                            # 可选模型偏好
-    file_patterns: Tuple[str, ...] = ()        # 可选: 适用文件名/目录约束
+    file_patterns: tuple[str, ...] = ()        # 可选: 适用文件名/目录约束
     source_kind: str = "builtin"               # builtin | user | project
     source_path: str = ""
 
@@ -86,9 +86,9 @@ def _unquote(v: str) -> str:
     return v
 
 
-def _split_tools(v: str) -> Tuple[str, ...]:
+def _split_tools(v: str) -> tuple[str, ...]:
     """解析单行逗号/空白分隔、或缩进 `- name` 列表块。"""
-    out: List[str] = []
+    out: list[str] = []
     for line in v.splitlines():
         line = line.strip().lstrip("-").strip()
         if not line:
@@ -99,9 +99,9 @@ def _split_tools(v: str) -> Tuple[str, ...]:
     return tuple(out)
 
 
-def _parse_frontmatter(text: str) -> Dict[str, str]:
+def _parse_frontmatter(text: str) -> dict[str, str]:
     """抽取并用极简规则解析 markdown 开头的 ``---`` frontmatter 块。"""
-    meta: Dict[str, str] = {}
+    meta: dict[str, str] = {}
     m = re.match(r"^\ufeff?---\r?\n", text)
     if not m:
         return meta
@@ -200,7 +200,7 @@ def _extract_body(text: str) -> str:
 
 # ---------------------------------------------------------------- 发现
 
-def _files_in(dir_path: Path) -> List[Path]:
+def _files_in(dir_path: Path) -> list[Path]:
     if not dir_path or not dir_path.exists() or not dir_path.is_dir():
         return []
     return sorted(p for p in dir_path.glob("*.md") if p.is_file())
@@ -212,13 +212,13 @@ def discover_agents(
     *,
     _builtin_dir: Optional[Path] = None,
     _claude_user_dir: Optional[Path] = None,
-) -> Dict[str, AgentSpec]:
+) -> dict[str, AgentSpec]:
     """按三层扫描命名 agent, 返回 ``{name: AgentSpec}``。
 
     优先级 project > user > builtin: 高海拔成熟同名覆盖低层。扫描失败跳过低层,
     永不因某个目录异常而整体失败。
     """
-    layers: List[Tuple[int, Path, str]] = []
+    layers: list[tuple[int, Path, str]] = []
     bdir = _builtin_dir or Path(str(BUILTIN_AGENTS_DIR))
     if bdir is not None:
         layers.append((_LAYER_WEIGHT["builtin"], bdir, "builtin"))
@@ -233,7 +233,7 @@ def discover_agents(
     if workspace:
         layers.append((_LAYER_WEIGHT["project"], Path(workspace) / ".claude" / "agents", "project"))
 
-    result: Dict[str, AgentSpec] = {}
+    result: dict[str, AgentSpec] = {}
     for weight, d, kind in sorted(layers, key=lambda t: t[0]):
         try:
             files = _files_in(d)
@@ -268,7 +268,7 @@ def load_agent(
 
 # ---------------------------------------------------------------- 辅助
 
-def format_agent_list(agents: Dict[str, AgentSpec]) -> str:
+def format_agent_list(agents: dict[str, AgentSpec]) -> str:
     """把发现的 agent 渲染成可打印清单 (供 agents_list 工具返回)。"""
     if not agents:
         return "(未发现任何自定义 agent)"

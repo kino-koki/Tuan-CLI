@@ -24,7 +24,7 @@ XIII 接了 13 个生产触发点，XIV 修了 lifecycle 出站通道的失败�
   改 GET 发到**另一个主机**（第二 server 收到 501）。这是 URL 白名单
   与 SSRF 边界缺口。
 - **N6**：prompt hook 返回 500000 字符，``reason`` 原样 500000 字符进
-  决策对象；三类 hook 的 stdout 无界。
+  决策对象；三类 hook 的 stdout yolo。
 
 ## 本模块做什么
 
@@ -93,7 +93,7 @@ class ChannelOutcome:
     detached: bool = False      # 超时后后台线程仍在跑（结果丢弃）
     truncated: bool = False
     redirect_followed: bool = False
-    audit_events: List[Tuple[str, str]] = field(default_factory=list)
+    audit_events: list[tuple[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -108,7 +108,7 @@ class ChannelOutcome:
 
 
 def _ok(event: str, hook_type: str, stdout: str, elapsed: float,
-        audits: List[Tuple[str, str]], *, truncated: bool = False) -> ChannelOutcome:
+        audits: list[tuple[str, str]], *, truncated: bool = False) -> ChannelOutcome:
     """成功路径：区分「有裁决输出」与「成功但无裁决」（N1 的核心）。"""
     no_decision = not stdout.strip()
     if not no_decision:
@@ -138,7 +138,7 @@ def _ok(event: str, hook_type: str, stdout: str, elapsed: float,
 
 
 def _fail(event: str, hook_type: str, kind: str, detail: str,
-          elapsed: float, audits: List[Tuple[str, str]], *,
+          elapsed: float, audits: list[tuple[str, str]], *,
           detached: bool = False, bounded: bool = True) -> ChannelOutcome:
     assert kind in FAILURE_KINDS, kind
     clean = safe_hook_text(detail, 400)
@@ -165,7 +165,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _read_bounded(resp: Any, deadline: float) -> Tuple[bytes, bool, bool]:
+def _read_bounded(resp: Any, deadline: float) -> tuple[bytes, bool, bool]:
     """真墙钟有界读取。
 
     优先 ``read1``（单次底层 recv，不等读满）—— 慢速 drip 每发一字节就
@@ -195,9 +195,9 @@ def _read_bounded(resp: Any, deadline: float) -> Tuple[bytes, bool, bool]:
     return bytes(buf[:MAX_STDOUT]), truncated, soft
 
 
-def _run_http(spec: Any, payload: Dict[str, Any], timeout: float,
+def _run_http(spec: Any, payload: dict[str, Any], timeout: float,
               t0: float, deadline: float,
-              audits: List[Tuple[str, str]]) -> ChannelOutcome:
+              audits: list[tuple[str, str]]) -> ChannelOutcome:
     url = str(getattr(spec, "url", "") or "")
     if not url.lower().startswith(("http://", "https://")):
         return _fail(spec.event, "url", "invalid_spec",
@@ -247,7 +247,7 @@ def _run_http(spec: Any, payload: Dict[str, Any], timeout: float,
 
 
 def _bounded_call(fn: Callable[[], str], timeout: float,
-                  t0: float, audits: List[Tuple[str, str]],
+                  t0: float, audits: list[tuple[str, str]],
                   event: str, hook_type: str, label: str) -> ChannelOutcome:
     """prompt / subagent 的有界等待。
 
@@ -255,7 +255,7 @@ def _bounded_call(fn: Callable[[], str], timeout: float,
     线程。超时后主线程立即返回失败裁决，后台 daemon 线程继续跑完但结果
     丢弃（``detached=True``）。这是「调用方不挂死」，**不是**强杀。
     """
-    box: Dict[str, Any] = {}
+    box: dict[str, Any] = {}
 
     def run() -> None:
         try:
@@ -292,9 +292,9 @@ def _bounded_call(fn: Callable[[], str], timeout: float,
                truncated=truncated)
 
 
-def _run_prompt(spec: Any, payload: Dict[str, Any], kernel: Any,
+def _run_prompt(spec: Any, payload: dict[str, Any], kernel: Any,
                 timeout: float, t0: float,
-                audits: List[Tuple[str, str]]) -> ChannelOutcome:
+                audits: list[tuple[str, str]]) -> ChannelOutcome:
     if kernel is None:
         return _fail(spec.event, "prompt", "no_kernel",
                      "Prompt hook: 无内核，模型不可用",
@@ -324,9 +324,9 @@ def _run_prompt(spec: Any, payload: Dict[str, Any], kernel: Any,
                          "Prompt 模型调用")
 
 
-def _run_subagent(spec: Any, payload: Dict[str, Any], kernel: Any,
+def _run_subagent(spec: Any, payload: dict[str, Any], kernel: Any,
                   workspace: str, timeout: float, t0: float,
-                  audits: List[Tuple[str, str]]) -> ChannelOutcome:
+                  audits: list[tuple[str, str]]) -> ChannelOutcome:
     if kernel is None:
         return _fail(spec.event, "subagent", "no_kernel",
                      "Subagent hook: 无内核，无法创建隔离 Agent",
@@ -351,13 +351,13 @@ def _run_subagent(spec: Any, payload: Dict[str, Any], kernel: Any,
                          "Subagent 运行")
 
 
-def execute(spec: Any, payload: Dict[str, Any], kernel: Any,
+def execute(spec: Any, payload: dict[str, Any], kernel: Any,
             workspace: str, default_timeout: float = 30.0) -> ChannelOutcome:
     """三类非进程 hook 的唯一权威执行入口。绝不抛异常。"""
     event = str(getattr(spec, "event", "") or "")
     hook_type = str(getattr(spec, "hook_type", "") or "")
     t0 = time.monotonic()
-    audits: List[Tuple[str, str]] = []
+    audits: list[tuple[str, str]] = []
     if hook_type not in HOOK_TYPES:
         return _fail(event, hook_type or "unknown", "invalid_spec",
                      "未知非进程 hook 类型", time.monotonic() - t0, audits)

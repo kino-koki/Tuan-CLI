@@ -38,7 +38,7 @@ def prepare_sandbox(
     workspace: str,
     task_id: str,
     parent: Optional[Path] = None,
-    ignore: Optional[List[str]] = None,
+    ignore: Optional[list[str]] = None,
 ) -> Path:
     """复制工作区到临时沙箱目录, 返回沙箱根。主仓库绝不被改动。"""
     src = Path(workspace).resolve()
@@ -72,7 +72,7 @@ def run_in_sandbox(
     exclude_tools: tuple = (),
     yolo: bool = False,
     timeout: float = 180.0,
-    model_overrides: Optional[Dict[str, Any]] = None,
+    model_overrides: Optional[dict[str, Any]] = None,
     cleanup: bool = True,
     worker_module: str = "tuan_cli.core._sandbox_entry",
     system_extra: str = "",
@@ -97,7 +97,7 @@ def run_in_sandbox(
         err_path = tmpdir / f"tuan-err-{suffix}.log"
         if resp_path.exists():
             resp_path.unlink()
-        req: Dict[str, Any] = {
+        req: dict[str, Any] = {
             "profile": profile,
             "task": task.prompt,
             "workspace": str(sandbox),

@@ -63,7 +63,7 @@ class ExtractedMemory:
     text: str
     source: str = "auto"
 
-    def as_dict(self) -> Dict[str, Any]:
+    def as_dict(self) -> dict[str, Any]:
         return {"kind": self.kind, "text": self.text, "source": self.source}
 
 
@@ -76,7 +76,7 @@ class AutoMemoryExtractor:
     def __init__(self, store: Optional[MemoryStore] = None, enabled: bool = True) -> None:
         self.store = store
         self.enabled = bool(enabled)
-        self._bg_threads: List[threading.Thread] = []
+        self._bg_threads: list[threading.Thread] = []
 
     # ------------------------------------------------------------------ 分类
 
@@ -90,7 +90,7 @@ class AutoMemoryExtractor:
         if len(stripped) < 4:
             return None
 
-        def hit(patterns: List[str]) -> bool:
+        def hit(patterns: list[str]) -> bool:
             for p in patterns:
                 try:
                     if re.search(p, low):
@@ -123,9 +123,9 @@ class AutoMemoryExtractor:
         t = re.sub(r"[。\.]+\s*$", "", t)
         return t
 
-    def extract(self, user_text: str, assistant_text: str = "") -> List[ExtractedMemory]:
+    def extract(self, user_text: str, assistant_text: str = "") -> list[ExtractedMemory]:
         """分析一回合对话, 返回提取到的记忆列表 (仅基于用户消息)。"""
-        results: List[ExtractedMemory] = []
+        results: list[ExtractedMemory] = []
         if not user_text or not self.enabled:
             return results
         # 按句子切分, 逐句判定 (一句话里可能含多个信号, 取最强一句)
@@ -150,7 +150,7 @@ class AutoMemoryExtractor:
         user_text: str,
         assistant_text: str = "",
         kernel: Any = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """处理一回合: 抽取 → 去重 → 落盘 → 发审计事件。同步调用 (测试友好)。
 
         Returns:
@@ -161,7 +161,7 @@ class AutoMemoryExtractor:
         extracted = self.extract(user_text, assistant_text)
         if not extracted:
             return []
-        written: List[Dict[str, Any]] = []
+        written: list[dict[str, Any]] = []
         for em in extracted:
             new_id = self.store.add_auto_memory(em.text, kind=em.kind, source="auto")
             if new_id is not None:
@@ -222,8 +222,8 @@ def should_extract_for_mode(mode_id: str) -> bool:
 
     按模式的 memory_write_allowed 能力决定:
     - chat: 允许（但强制只写记忆沙箱，不写工作区文件）
-    - collaboration/gantong/lingma/boundless: 允许
-    - boundless on android: 禁用（平台策略）
+    - sync/auto/yolo: 允许
+    - yolo on android: 禁用（平台策略）
     """
     from ..modes.policy import get_mode_policy
     return get_mode_policy(mode_id).memory_write_allowed()

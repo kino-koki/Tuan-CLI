@@ -18,8 +18,8 @@ class AiderAdapter(AgentAdapter):
     description = "AI 结对编程; 仓库内精准代码编辑"
     command = ("aider",)
     verify = "aider"
-    # 打分权重: lingma (灵码, 代码编辑) 最契合; collaboration 次之
-    weights = {"chat": 3, "collaboration": 4, "lingma": 5, "gantong": 2, "boundless": 2}
+    # 打分权重: auto (代码编辑) 最契合; sync 次之
+    weights = {"chat": 3, "sync": 4, "auto": 5, "yolo": 2}
 
     async def build_command(self, task: TaskRequest) -> list:
         cmd = os.environ.get("TUAN_AIDER_CMD") or "aider"

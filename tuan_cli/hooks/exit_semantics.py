@@ -98,7 +98,7 @@ def _row(event: str, exit2: str, dest: str, **kw: Any) -> EventSemantics:
 
 # ---------------------------------------------------------------- 官方逐事件真值表
 # 依据：官方 Hooks 参考「Exit code 2 behavior per event」+ 交叉核对表。
-_SEMANTICS: Dict[str, EventSemantics] = {
+_SEMANTICS: dict[str, EventSemantics] = {
     e.event: e for e in (
         # ---- 工具生命周期
         _row("PreToolUse", EXIT2_BLOCKS_FEED_CLAUDE, STDERR_CLAUDE,
@@ -182,15 +182,15 @@ _SEMANTICS: Dict[str, EventSemantics] = {
 
 # 官方事件面（按可核验清单登记，33 项）。CC 会持续新增事件，故以
 # 「配置不再被静默丢弃」为契约，不宣称与某一版本逐值相等。
-OFFICIAL_EVENTS: FrozenSet[str] = frozenset(_SEMANTICS)
+OFFICIAL_EVENTS: frozenset[str] = frozenset(_SEMANTICS)
 
-NO_MATCHER_EVENTS: FrozenSet[str] = frozenset(
+NO_MATCHER_EVENTS: frozenset[str] = frozenset(
     e.event for e in _SEMANTICS.values() if e.no_matcher)
 
-ANY_NONZERO_FAILS_EVENTS: FrozenSet[str] = frozenset(
+ANY_NONZERO_FAILS_EVENTS: frozenset[str] = frozenset(
     e.event for e in _SEMANTICS.values() if e.any_nonzero_fails)
 
-EXIT_IGNORED_EVENTS: FrozenSet[str] = frozenset(
+EXIT_IGNORED_EVENTS: frozenset[str] = frozenset(
     e.event for e in _SEMANTICS.values() if e.exit_ignored)
 
 # ---------------------------------------------------------------- 决策通道分类
@@ -204,7 +204,7 @@ EXIT_IGNORED_EVENTS: FrozenSet[str] = frozenset(
 # 这里是显式真值源（不靠 ``blocks_on_exit2`` 隐式推断，因为
 # PermissionDenied 虽忽略 exit code 却支持 hookSpecificOutput.retry，
 # PermissionRequest 虽 exit 2 不生效却只有 JSON decision 能 deny）。
-DECISION_CAPABLE_EVENTS: FrozenSet[str] = frozenset({
+DECISION_CAPABLE_EVENTS: frozenset[str] = frozenset({
     # 顶层 decision:"block" / hookSpecificOutput 类
     "PreToolUse", "PermissionRequest", "PreModelSwitch",
     "UserPromptSubmit", "UserPromptExpansion", "PostToolUse",
@@ -217,7 +217,7 @@ DECISION_CAPABLE_EVENTS: FrozenSet[str] = frozenset({
     "PermissionDenied",
 })
 
-NOTIFY_ONLY_EVENTS: FrozenSet[str] = frozenset(
+NOTIFY_ONLY_EVENTS: frozenset[str] = frozenset(
     OFFICIAL_EVENTS - DECISION_CAPABLE_EVENTS)
 
 # ---------------------------------------------------------------- 本地生命周期
@@ -225,7 +225,7 @@ NOTIFY_ONLY_EVENTS: FrozenSet[str] = frozenset(
 # 不造空转触发点（那正是「转圈标语装忙」要反对的东西），也不把
 # 「本地不适用」包装成「已对齐」。配置这些事件仍可加载、仍可经
 # 统一出口派发（供外部集成/未来宿主），但本地 CLI 不会凭空触发。
-NO_LOCAL_LIFECYCLE: FrozenSet[str] = frozenset({
+NO_LOCAL_LIFECYCLE: frozenset[str] = frozenset({
     "FileChanged",       # 无文件监视器 / CLAUDE_ENV_FILE watch list
     "TeammateIdle",      # 无 agent team 编排
     "SubagentStart",     # ports/protocol 有事件类，但生产侧无派发点
@@ -243,7 +243,7 @@ NO_LOCAL_LIFECYCLE: FrozenSet[str] = frozenset({
 # 触发点」的错觉 —— 那恰恰是用户反对的「广度代替深度」。改名为
 # ``LOCAL_CAPABLE``（仅表示本地有对应概念/能力），**实际接线清单**
 # 由 ``lifecycle.WIRED_EVENTS`` 单独维护，两张表分开核销。
-LOCAL_CAPABLE_EVENTS: FrozenSet[str] = frozenset(
+LOCAL_CAPABLE_EVENTS: frozenset[str] = frozenset(
     OFFICIAL_EVENTS - NO_LOCAL_LIFECYCLE)
 
 

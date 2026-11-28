@@ -36,9 +36,9 @@ def _plan_path(workspace: Path) -> Path:
     return workspace / ".tuan" / "plan.md"
 
 
-def _parse_header(text: str) -> Dict[str, Any]:
+def _parse_header(text: str) -> dict[str, Any]:
     """解析存档头的 UTC 时间与来源, 返回 (meta, body_start)。"""
-    meta: Dict[str, Any] = {"saved_at": None, "source": None}
+    meta: dict[str, Any] = {"saved_at": None, "source": None}
     m = re.search(r"- 存档时间 \(UTC\):\s*(.+)", text)
     if m:
         meta["saved_at"] = m.group(1).strip()
@@ -48,7 +48,7 @@ def _parse_header(text: str) -> Dict[str, Any]:
     return meta
 
 
-def _diff_stats(a: str, b: str) -> Dict[str, int]:
+def _diff_stats(a: str, b: str) -> dict[str, int]:
     """简化差异统计: 行级 added/removed (LCS 长度)。"""
     la = a.splitlines()
     lb = b.splitlines()

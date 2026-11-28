@@ -26,7 +26,7 @@ class Action(str, Enum):
     DENY = "deny"        # 拒绝 (fail-closed)
 
     @staticmethod
-    def _rank(a: "Action") -> int:
+    def _rank(a: Action) -> int:
         return {
             Action.DENY: 3,
             Action.ISOLATE: 2,
@@ -34,7 +34,7 @@ class Action(str, Enum):
             Action.ALLOW: 0,
         }.get(a, 0)
 
-    def stricter_than(self, other: "Action") -> bool:
+    def stricter_than(self, other: Action) -> bool:
         return self._rank(self) > self._rank(other)
 
 
@@ -56,7 +56,7 @@ class Verdict:
     layer: str = ""                               # 命中的滤网层 (base/intent/trust/resource/hard)
     reason: str = ""
     severity: str = SEV["none"]
-    suggestions: List[str] = field(default_factory=list)
+    suggestions: list[str] = field(default_factory=list)
 
     # ---------- 由 L2/L3 填充的执行元数据 ----------
     isolate: bool = False                         # 需要隔离执行
@@ -67,7 +67,7 @@ class Verdict:
     memory_mb: int = 0                            # 0 = 不限
     timeout: float = 0.0                          # 0 = 用调用方默认
     workspace_mode: str = "direct"                # direct | copy_diff_apply
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     @property
     def blocks(self) -> bool:
@@ -79,7 +79,7 @@ class Verdict:
         """无需任何确认/隔离即可放行 (仅 ALLOW)。"""
         return self.action == Action.ALLOW and not self.isolate
 
-    def merged(self, other: "Verdict") -> "Verdict":
+    def merged(self, other: Verdict) -> Verdict:
         """把另一层滤网的结果合并进来: 取更严 action, 覆写/拼接原因与元数据。
 
         元数据字段: 若 other 里显式非默认, 则覆写当前值 (逐层只可能更严)。
@@ -138,7 +138,7 @@ class Payload:
     """
 
     tool_name: str = ""
-    text: List[str] = field(default_factory=list)   # 可执行文本字段
+    text: list[str] = field(default_factory=list)   # 可执行文本字段
     command: str = ""                                # 主命令 (run_shell/run_tests 等)
     method: str = "shell"                            # shell|write|edit|read|code|mcp|web
     workspace: str = ""
@@ -146,7 +146,7 @@ class Payload:
     plan_mode: bool = False
     yolo: bool = False
     require_confirm: bool = False
-    meta: Dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
 
     @property
     def any_text(self) -> bool:
@@ -154,19 +154,19 @@ class Payload:
 
 
 def deny(layer: str, reason: str, severity: str = SEV["high"],
-         suggestions: Optional[List[str]] = None) -> Verdict:
+         suggestions: Optional[list[str]] = None) -> Verdict:
     return Verdict(Action.DENY, layer=layer, reason=reason,
                    severity=severity, suggestions=suggestions or [])
 
 
 def confirm(layer: str, reason: str, severity: str = SEV["medium"],
-            suggestions: Optional[List[str]] = None) -> Verdict:
+            suggestions: Optional[list[str]] = None) -> Verdict:
     return Verdict(Action.CONFIRM, layer=layer, reason=reason,
                    severity=severity, suggestions=suggestions or [])
 
 
 def isolate(layer: str, reason: str, severity: str = SEV["high"],
-            suggestions: Optional[List[str]] = None, **meta: Any) -> Verdict:
+            suggestions: Optional[list[str]] = None, **meta: Any) -> Verdict:
     return Verdict(Action.ISOLATE, layer=layer, reason=reason,
                    severity=severity, suggestions=suggestions or [],
                    isolate=True, **meta)

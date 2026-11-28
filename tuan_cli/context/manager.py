@@ -41,7 +41,7 @@ def estimate_tokens(text: str) -> int:
     return int(cjk / 1.6 + other / 4)
 
 
-def estimate_messages(messages: List[Dict[str, Any]]) -> int:
+def estimate_messages(messages: list[dict[str, Any]]) -> int:
     total = 0
     for m in messages:
         content = m.get("content") or ""
@@ -53,7 +53,7 @@ def estimate_messages(messages: List[Dict[str, Any]]) -> int:
     return total
 
 
-def _same_content(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+def _same_content(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """两消息是否「内容相同」: role + content + tool_calls 形状一致 (tool 结果绝不合并)。"""
     if a.get("role") != b.get("role") or a.get("role") == "tool":
         return False
@@ -71,8 +71,8 @@ class ContextManager:
         budget_tokens: int = 60000,
         strategy: str = "smart",
         compact_trigger: Optional[int] = None,  # 超过该 token 预算才触发 (None=用 budget)
-        summarize: Optional[Callable[[List[Dict[str, Any]]], str]] = None,
-        importance_scorer: Optional[Callable[[Dict[str, Any]], float]] = None,
+        summarize: Optional[Callable[[list[dict[str, Any]]], str]] = None,
+        importance_scorer: Optional[Callable[[dict[str, Any]], float]] = None,
         dedupe: bool = False,  # 压缩前自动折叠连续重复消息 (默认关: 保持历史行为)
     ) -> None:
         self.keep_recent = keep_recent
@@ -83,14 +83,14 @@ class ContextManager:
         self._summarize = summarize  # (消息列表) -> summary_text
         self._importance = importance_scorer or message_importance
         self._dedupe = dedupe
-        self._stats: Dict[str, Any] = {
+        self._stats: dict[str, Any] = {
             "compactions": 0, "dropped": 0, "deduped": 0,
             "last": {}, "history": [],
         }
 
     # ------------------------------------------------------------ 统计
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """压缩统计快照: 次数 / 累计折叠 / 累计去重 / 最近质量指标 / 历史。"""
         return {
             "compactions": self._stats["compactions"],
@@ -100,7 +100,7 @@ class ContextManager:
             "history": list(self._stats["history"]),
         }
 
-    def _record(self, before: int, dropped: int, metrics: Optional[Dict[str, Any]]) -> None:
+    def _record(self, before: int, dropped: int, metrics: Optional[dict[str, Any]]) -> None:
         s = self._stats
         s["compactions"] += 1
         s["dropped"] += dropped
@@ -110,12 +110,12 @@ class ContextManager:
             s["history"] = s["history"][-20:]  # 只留最近 20 次, 防无限增长
 
     def drop_consecutive_duplicates(
-        self, messages: List[Dict[str, Any]]
-    ) -> List[Dict[str, Any]]:
+        self, messages: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         """折叠连续重复消息 (同 role+content, tool 结果除外), 返回去重后的列表。"""
         if not messages:
             return messages
-        out: List[Dict[str, Any]] = [messages[0]]
+        out: list[dict[str, Any]] = [messages[0]]
         for m in messages[1:]:
             if not _same_content(out[-1], m):
                 out.append(m)
@@ -124,7 +124,25 @@ class ContextManager:
 
     # ------------------------------------------------------------ 压缩
 
-    def compact_if_needed(self, messages: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], int]:
+    def _slim_old_tools(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """旧 tool 结果预瘦身: 离末尾 > keep_recent 的 tool 结果，超长则截断为前 200 字符。
+
+        在整体压缩触发前先做，让早期大输出 (大文件/长日志) 不再每轮全量重发。
+        原地修改，返回瘦身后的消息列表 (in-place，不复制)。
+        预计长会话中段可省 30–50% token。
+        """
+        tail_start = max(0, len(messages) - self.keep_recent)
+        for i, m in enumerate(messages):
+            if i >= tail_start:
+                break
+            if m.get("role") != "tool":
+                continue
+            content = m.get("content") or ""
+            if isinstance(content, str) and len(content) > 200:
+                m["content"] = content[:200] + "\n…[早期工具输出已折叠]"
+        return messages
+
+    def compact_if_needed(self, messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
         """返回 (压缩后的消息列表, 被折叠的消息条数)。无需压缩则返回原样 (dropped=0)。
 
         对标 Claude Code 的 compact: 系统提示前缀永远不动 (缓存友好), 只把中间段
@@ -133,6 +151,10 @@ class ContextManager:
         预算, 再次折叠只会把摘要与 elision 标记当新正文反复压缩 (丢最近消息、条数回弹),
         因此融合路径只跑一趟即止。
         """
+        # 预瘦身: 不等整体压缩触发，先裁剪离末尾 > keep_recent 的超长 tool 结果
+        if self.keep_recent > 0:
+            messages = self._slim_old_tools(messages)
+
         total_dropped = 0
         current = messages
 
@@ -158,11 +180,11 @@ class ContextManager:
                 break
         return current, total_dropped
 
-    def needs_compact(self, messages: List[Dict[str, Any]]) -> bool:
+    def needs_compact(self, messages: list[dict[str, Any]]) -> bool:
         """预判是否即将触发自动压缩 (供 PreCompact hook 与调用方提前感知)。"""
         return estimate_messages(messages) > self.compact_trigger
 
-    def compact_force(self, messages: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], int]:
+    def compact_force(self, messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
         """强制压缩 (对标 Claude Code /compact): 忽略预算阈值, 折叠中间历史直到无法再压缩。"""
         total_dropped = 0
         current = messages
@@ -177,7 +199,7 @@ class ContextManager:
             current = compacted
         return current, total_dropped
 
-    def _compact_once_force(self, messages: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], int]:
+    def _compact_once_force(self, messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
         """强制单次压缩: 忽略预算阈值, 但**永远保留最近 keep_recent 条**。
 
         此前实现把 max_tokens=0 直接喂给 elision, 导致 head/tail 预算双双为 0,
@@ -190,7 +212,7 @@ class ContextManager:
             return messages, 0
         return self._compact_once_native(system, body)
 
-    def _compact_once(self, messages: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], int]:
+    def _compact_once(self, messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
         """单次压缩 (不动 system 前缀)。
 
         优先使用 head/tail/elision 压缩形状 (同时保留最旧与最新上下文, 只省略中间);
@@ -211,8 +233,8 @@ class ContextManager:
         return self._compact_once_native(system, body)
 
     def _compact_once_native(
-        self, system: List[Dict[str, Any]], body: List[Dict[str, Any]]
-    ) -> tuple[List[Dict[str, Any]], int]:
+        self, system: list[dict[str, Any]], body: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], int]:
         """原生压缩: 保留最近 keep_recent, 折叠中间为一条摘要 (或占位提示)。"""
         boundary = max(0, len(body) - self.keep_recent)
         # tool 消息必须跟在包含对应 tool_calls 的 assistant 消息之后，不能从
@@ -231,14 +253,14 @@ class ContextManager:
             except Exception:
                 summary = ""
             if summary:
-                summary_msg: Dict[str, Any] = {
+                summary_msg: dict[str, Any] = {
                     "role": "user",
                     "content": f"[早期上下文摘要 · 已折叠 {dropped} 条历史]\n{summary}",
                 }
                 return system + [summary_msg] + recent, dropped
 
         # none 策略 / 摘要失败: 直接丢弃中间, 留一个占位提示
-        placeholder: Dict[str, Any] = {
+        placeholder: dict[str, Any] = {
             "role": "user",
             "content": f"[上下文压缩] 为节省空间, 已折叠中间的 {dropped} 条历史。"
                        "如需回顾, 可用 memory_search 检索长期记忆或 read_file 看文件现状。",
@@ -246,8 +268,8 @@ class ContextManager:
         return system + [placeholder] + recent, dropped
 
     def _compact_once_fusion(
-        self, system: List[Dict[str, Any]], body: List[Dict[str, Any]]
-    ) -> tuple[List[Dict[str, Any]], int]:
+        self, system: list[dict[str, Any]], body: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], int]:
         """head/tail/elision 压缩形状 (保留首尾, 省略中间)。
 
         无摘要能力时优雅退回原生策略, 保证不丢上下文。
@@ -278,8 +300,8 @@ class ContextManager:
         return compacted, dropped
 
     @staticmethod
-    def _serialize(messages: List[Dict[str, Any]]) -> str:
-        parts: List[str] = []
+    def _serialize(messages: list[dict[str, Any]]) -> str:
+        parts: list[str] = []
         for m in messages:
             role = m.get("role", "?")
             content = m.get("content") or ""

@@ -49,7 +49,6 @@ def _archive_plan(ctx: ToolContext, plan_text: str) -> str:
             ctx.kernel.emit("plan_mode.saved", {"path": path, "len": len(plan_text)})
         except Exception as exc:  # noqa: BLE001
             log.warning("_archive_plan(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return path
     except Exception as exc:  # noqa: BLE001
         log.debug("_archive_plan(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
@@ -67,12 +66,10 @@ def _set_plan_mode(ctx: ToolContext, on: bool) -> None:
             agent.plan_mode = on
         except Exception as exc:  # noqa: BLE001
             log.warning("_set_plan_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     try:
         ctx.kernel.emit("plan_mode.changed", {"enabled": on})
     except Exception as exc:  # noqa: BLE001
         log.warning("_set_plan_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 # ------------------------------------------------------------------ todo_write / todo_read
@@ -80,7 +77,7 @@ def _set_plan_mode(ctx: ToolContext, on: bool) -> None:
 def _todo_write_handler(ctx: ToolContext, todos: Any = None, **_kwargs: Any) -> str:
     if not isinstance(todos, list) or not todos:
         return "[错误] todo_write 需要非空的 todos 数组 (全量覆盖语义)"
-    cleaned: List[Dict[str, Any]] = []
+    cleaned: list[dict[str, Any]] = []
     for i, item in enumerate(todos, 1):
         if not isinstance(item, dict):
             return f"[错误] 第 {i} 项不是对象: {item!r}"
@@ -99,13 +96,12 @@ def _todo_write_handler(ctx: ToolContext, todos: Any = None, **_kwargs: Any) -> 
         ctx.kernel.emit("todos.updated", {"todos": list(cleaned)})
     except Exception as exc:  # noqa: BLE001
         log.warning("_todo_write_handler(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     done = sum(1 for t in cleaned if t["status"] == "completed")
     return f"任务清单已更新 ({done}/{len(cleaned)} 完成)。"
 
 
 def _todo_read_handler(ctx: ToolContext, **_kwargs: Any) -> str:
-    todos: List[Dict[str, Any]] = getattr(ctx, "todos", None) or []
+    todos: list[dict[str, Any]] = getattr(ctx, "todos", None) or []
     if not todos:
         return "(任务清单为空)"
     icons = {"pending": "☐", "in_progress": "◔", "completed": "☑"}
@@ -228,7 +224,6 @@ def _ask_user_handler(ctx: ToolContext, question: Any = "", options: Any = None,
             return f"用户回答: {ans}" if ans else "用户未回答本次提问 (已跳过), 请基于现有信息继续并说明你的假设。"
         except Exception as exc:  # noqa: BLE001 - 钩子失效时走下面的安全分支
             log.warning("_ask_user_handler(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # **安全阀**: 全屏 TUI 正在接管屏幕时, 绝不能 print()+input() —— 那会把文本
     # 直接写进 prompt_toolkit 的屏幕缓冲, 冲垮布局 (用户报告的"溢出"), 且

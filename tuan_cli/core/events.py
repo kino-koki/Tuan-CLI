@@ -81,18 +81,18 @@ class EventType(str, Enum):
 # ---- 便捷 emit/on 函数 ----
 
 def emit_event(
-    kernel: "Kernel",
+    kernel: Kernel,
     event: Union[EventType, str],
-    payload: Optional[Dict[str, Any]] = None,
+    payload: Optional[dict[str, Any]] = None,
 ) -> None:
     """类型安全的事件发射: 接受 EventType 枚举或字符串, IDE 可补全。"""
     kernel.emit(event, payload)
 
 
 def on_event(
-    kernel: "Kernel",
+    kernel: Kernel,
     event: Union[EventType, str],
-    handler: Callable[[Dict[str, Any]], None],
+    handler: Callable[[dict[str, Any]], None],
 ) -> None:
     """类型安全的事件订阅: 接受 EventType 枚举或字符串, IDE 可补全。"""
     kernel.on(event, handler)

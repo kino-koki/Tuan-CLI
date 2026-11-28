@@ -161,7 +161,7 @@ TRANSLATIONS = {
     "setup.done": "Настройка завершена! Текущая модель: {model}",
     "setup.wip": "Неверный выбор, запустите tuan setup заново",
     "setup.full_title": "Полная настройка",
-    "setup.mode_prompt": "  Режим запуска [standard] (standard/yolo): ",
+    "setup.mode_prompt": "  Выберите номер режима [1-4] (по умолчанию 1 sync): ",
     "setup.effort_prompt": "  Уровень рассуждений [high] (low/medium/high): ",
     "setup.temp_prompt": "  Температура [0.7] (0~2): ",
     "setup.max_tokens_prompt": "  Макс. токенов вывода [8192]: ",

@@ -43,7 +43,6 @@ def _kill(proc: Any) -> None:
         pass
     except Exception as exc:
         log.warning("_kill(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 @dataclass
@@ -71,7 +70,7 @@ class TaskRequest:
     id: str
     prompt: str
     agent: str = "auto"  # "auto" 或具体 adapter id
-    mode: str = "chat"  # chat / collaboration / gantong / lingma / boundless
+    mode: str = "chat"  # chat / sync / auto / yolo
     cwd: Optional[str] = None
     attachments: list = field(default_factory=list)
     timeout_sec: int = 600
@@ -230,7 +229,6 @@ class AgentAdapter(ABC):
                 await proc.wait()
             except Exception as exc:
                 log.warning("AgentAdapter._probe_version(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return None, "version probe timeout (5s)"
         except Exception as e:
             proc.kill()
@@ -238,7 +236,6 @@ class AgentAdapter(ABC):
                 await proc.wait()
             except Exception as exc:
                 log.warning("AgentAdapter._probe_version(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return None, f"{type(e).__name__}: {e}"
         # 有些 CLI 的 --version 输出在 stderr (如 codex)
         text = ((out or b"") + (err or b"")).decode("utf-8", errors="replace").strip()
@@ -390,4 +387,3 @@ class AgentAdapter(ABC):
                     os.unlink(prompt_file)
                 except Exception as exc:
                     log.warning("AgentAdapter.run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass

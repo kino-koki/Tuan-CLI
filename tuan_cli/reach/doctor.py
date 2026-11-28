@@ -13,13 +13,13 @@ from .base import Channel
 from .channels import build_channels
 
 
-def probe_channel(channel: Channel, timeout: float = 15.0) -> Dict[str, Any]:
+def probe_channel(channel: Channel, timeout: float = 15.0) -> dict[str, Any]:
     """探测单个频道: 依次尝试后端链, 返回首个成功或全部失败记录。"""
     target = channel.probe_target
     if not target:
         return {"channel": channel.name, "status": "skip",
                 "note": "无轻量探测目标 (按需可达)", "backends": []}
-    tried: List[Dict[str, Any]] = []
+    tried: list[dict[str, Any]] = []
     for backend in channel.backends:
         t0 = time.perf_counter()
         try:
@@ -35,7 +35,7 @@ def probe_channel(channel: Channel, timeout: float = 15.0) -> Dict[str, Any]:
     return {"channel": channel.name, "status": "fail", "backends": tried}
 
 
-def doctor(prober: Callable[[Channel], Dict[str, Any]] = probe_channel) -> Dict[str, Any]:
+def doctor(prober: Callable[[Channel], dict[str, Any]] = probe_channel) -> dict[str, Any]:
     """全频道体检。prober 可注入 (测试用)。"""
     channels = build_channels()
     rows = [prober(c) for c in channels]
@@ -44,7 +44,7 @@ def doctor(prober: Callable[[Channel], Dict[str, Any]] = probe_channel) -> Dict[
             "skip": sum(1 for r in rows if r["status"] == "skip"), "channels": rows}
 
 
-def render(report: Dict[str, Any]) -> str:
+def render(report: dict[str, Any]) -> str:
     """doctor 报告 → 文本 (CLI / 工具输出用)。"""
     skip_n = report.get("skip", 0)
     head = (f"tuan-reach 体检: {report['ok']} 可用 / {report['fail']} 失败"

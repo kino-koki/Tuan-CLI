@@ -43,8 +43,8 @@ class UserPrefsMemory:
     项目事实（代码、文件路径、临时细节）的调用都会抛 ValueError，防止记忆膨胀。
     """
 
-    def __init__(self, store: Optional[Dict[str, str]] = None):
-        self._prefs: Dict[str, str] = dict(store or {})
+    def __init__(self, store: Optional[dict[str, str]] = None):
+        self._prefs: dict[str, str] = dict(store or {})
 
     def set_pref(self, key: str, value: str) -> None:
         self._prefs[key] = value

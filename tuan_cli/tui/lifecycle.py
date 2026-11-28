@@ -43,7 +43,6 @@ class LifecycleMixin:
                 self._slogan_dispatch("session.exit")
             except Exception as exc:  # noqa: BLE001
                 log.warning("LifecycleMixin.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             sealed = mapping.take_owner_log(self._slogan_owner)
             with self._slogan_lock:
                 self._slogan_sealed = sealed

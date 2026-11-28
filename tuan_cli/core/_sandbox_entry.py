@@ -32,7 +32,7 @@ def _main() -> int:
     req_path = Path(sys.argv[1])
     resp_path = Path(sys.argv[2])
 
-    req: Dict[str, Any] = {}
+    req: dict[str, Any] = {}
     try:
         req = json.loads(req_path.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE401

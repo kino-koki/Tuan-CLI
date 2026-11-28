@@ -51,7 +51,7 @@ def otel_available() -> bool:
 
 # ------------------------------------------------------------------ OTLP payload 构建
 
-def _event_to_span_json(ev: EnrichedTelemetryEvent, trace_id: Optional[str] = None) -> Dict[str, Any]:
+def _event_to_span_json(ev: EnrichedTelemetryEvent, trace_id: Optional[str] = None) -> dict[str, Any]:
     """把一条遥测事件转成 OTLP/HTTP 的 span JSON (简化 proto-json 子集)。
 
     ``trace_id`` 来自调用方给定的批次 trace; 若空, 则回落到事件自带上下文里的
@@ -103,7 +103,7 @@ def build_otlp_traces_payload(
     events: Sequence[EnrichedTelemetryEvent],
     service_name: str = _SERVICE_NAME,
     trace_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """按 OTLP/HTTP 协议 (proto-json) 把事件打包为 resourceSpans。
 
     ``trace_id`` 可显式指定以聚合整批事件到同一 trace; 默认逐事件回落。
@@ -130,9 +130,9 @@ def build_otlp_traces_payload(
 
 
 def build_otlp_metrics_payload(
-    counters: Dict[str, int],
+    counters: dict[str, int],
     service_name: str = _SERVICE_NAME,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """把增量计数器聚合为 Sum 指标 (metric export 便捷出口)。"""
     sums = [
         {
@@ -154,7 +154,7 @@ def build_otlp_metrics_payload(
 
 # ------------------------------------------------------------------ 零依赖 OTLP/HTTP 回退
 
-def _post_json(url: str, payload: Dict[str, Any]) -> bool:
+def _post_json(url: str, payload: dict[str, Any]) -> bool:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url, data=data,
@@ -188,7 +188,7 @@ class OtlpTransport(TelemetryTransport):
         self._provider: Any = None
         self._sdk_lock = threading.Lock()
 
-    def _should_sample(self, events: Sequence[EnrichedTelemetryEvent]) -> List[EnrichedTelemetryEvent]:
+    def _should_sample(self, events: Sequence[EnrichedTelemetryEvent]) -> list[EnrichedTelemetryEvent]:
         """按采样率确定性过滤事件 (同一事件名稳定命中), 降流量。"""
         if self.sample_rate >= 1.0 or not events:
             return list(events)
@@ -253,7 +253,6 @@ class OtlpTransport(TelemetryTransport):
                 provider.shutdown()
             except Exception as exc:  # noqa: BLE001
                 log.warning("OtlpTransport.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             self._provider = None
 
     def __del__(self) -> None:  # 兜底: 尽力关闭底层面板
@@ -261,7 +260,6 @@ class OtlpTransport(TelemetryTransport):
             self.close()
         except Exception as exc:  # noqa: BLE001
             log.warning("OtlpTransport.__del__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     async def send_metrics(self) -> bool:
         """把当前进程计数器快照导出为 OTLP Metrics (Sum), 成功返回 True。"""
@@ -278,7 +276,7 @@ class OtlpTransport(TelemetryTransport):
             log.warning("OTLP metrics export failed: %s", exc)
             return False
 
-    def _send_metrics_via_sdk(self, counters: Dict[str, int]) -> bool:
+    def _send_metrics_via_sdk(self, counters: dict[str, int]) -> bool:
         from opentelemetry.metrics import get_meter
         meter = get_meter(self.service_name)
         for name, val in counters.items():
@@ -299,7 +297,6 @@ class OtlpTransport(TelemetryTransport):
                     }) + "\n")
         except Exception as exc:  # noqa: BLE001
             log.warning("OtlpTransport.save_to_disk(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     async def retry_disk_events(self) -> None:
         return
@@ -310,22 +307,22 @@ class OtlpTransport(TelemetryTransport):
 class Span:
     __slots__ = ("name", "start", "attributes")
 
-    def __init__(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(self, name: str, attributes: Optional[dict[str, Any]] = None) -> None:
         self.name = name
         self.start = time.time()
-        self.attributes: Dict[str, Any] = dict(attributes or {})
+        self.attributes: dict[str, Any] = dict(attributes or {})
 
 
 _tls = threading.local()
 
 
-def _current_stack() -> List[Span]:
+def _current_stack() -> list[Span]:
     if not hasattr(_tls, "spans"):
         _tls.spans = []
     return _tls.spans  # type: ignore[no-any-return]  # thread-local 属性为 Any
 
 
-def record_span(name: str, attributes: Optional[Dict[str, Any]] = None) -> Span:
+def record_span(name: str, attributes: Optional[dict[str, Any]] = None) -> Span:
     """开启并压入一个 span (traces), 支持嵌套; 与事件无关, 纯本地计时。"""
     span = Span(name, attributes)
     _current_stack().append(span)
@@ -343,7 +340,6 @@ def end_span() -> None:
             _emit_span(span)
         except Exception as exc:  # noqa: BLE001
             log.warning("end_span(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def _emit_span(span: Span) -> None:
@@ -356,7 +352,7 @@ def _emit_span(span: Span) -> None:
             sp.set_attribute(k, _as_str(v))
 
 
-_counters: Dict[str, int] = {}
+_counters: dict[str, int] = {}
 _counters_lock = threading.Lock()
 
 
@@ -366,6 +362,6 @@ def record_counter(name: str, value: int = 1) -> None:
         _counters[name] = _counters.get(name, 0) + int(value)
 
 
-def snapshot_counters() -> Dict[str, int]:
+def snapshot_counters() -> dict[str, int]:
     with _counters_lock:
         return dict(_counters)

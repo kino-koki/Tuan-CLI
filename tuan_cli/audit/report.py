@@ -31,7 +31,7 @@ class AuditReportGenerator:
         fmt: str = "markdown",
         query: Optional[AuditQuery] = None,
         title: str = "青小团审计报告",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """生成审计报告。
         
         Args:
@@ -58,7 +58,7 @@ class AuditReportGenerator:
         else:
             raise ValueError(f"不支持的格式: {fmt}")
     
-    def _generate_json(self, events: List[AuditEvent], path: str) -> Dict[str, Any]:
+    def _generate_json(self, events: list[AuditEvent], path: str) -> dict[str, Any]:
         """生成 JSON 格式报告。"""
         records = []
         for ev in events:
@@ -75,7 +75,7 @@ class AuditReportGenerator:
         atomic_write_text(target, json.dumps(records, ensure_ascii=False, indent=2))
         return {"path": str(target), "count": len(records), "fmt": "json"}
     
-    def _generate_csv(self, events: List[AuditEvent], path: str) -> Dict[str, Any]:
+    def _generate_csv(self, events: list[AuditEvent], path: str) -> dict[str, Any]:
         """生成 CSV 格式报告。"""
         import io
         target = Path(path)
@@ -96,8 +96,8 @@ class AuditReportGenerator:
         return {"path": str(target), "count": len(events), "fmt": "csv"}
     
     def _generate_markdown(
-        self, events: List[AuditEvent], path: str, title: str
-    ) -> Dict[str, Any]:
+        self, events: list[AuditEvent], path: str, title: str
+    ) -> dict[str, Any]:
         """生成 Markdown 格式报告。"""
         lines = []
         lines.append(f"# {title}")
@@ -107,7 +107,7 @@ class AuditReportGenerator:
         lines.append("")
         
         # 统计摘要
-        type_counts: Dict[str, int] = {}
+        type_counts: dict[str, int] = {}
         for ev in events:
             type_counts[ev.type] = type_counts.get(ev.type, 0) + 1
         
@@ -145,11 +145,11 @@ class AuditReportGenerator:
         return {"path": str(target), "count": len(events), "fmt": "markdown"}
     
     def _generate_html(
-        self, events: List[AuditEvent], path: str, title: str
-    ) -> Dict[str, Any]:
+        self, events: list[AuditEvent], path: str, title: str
+    ) -> dict[str, Any]:
         """生成 HTML 格式报告。"""
         # 统计
-        type_counts: Dict[str, int] = {}
+        type_counts: dict[str, int] = {}
         for ev in events:
             type_counts[ev.type] = type_counts.get(ev.type, 0) + 1
         
@@ -253,8 +253,8 @@ class AuditReportGenerator:
         return {"path": str(target), "count": len(events), "fmt": "html"}
     
     def _generate_soc2(
-        self, events: List[AuditEvent], path: str, title: str
-    ) -> Dict[str, Any]:
+        self, events: list[AuditEvent], path: str, title: str
+    ) -> dict[str, Any]:
         """生成 SOC2 合规报告格式。"""
         # SOC2 相关事件类型
         soc2_event_types = [
@@ -348,7 +348,7 @@ def generate_report(
     fmt: str = "markdown",
     query: Optional[AuditQuery] = None,
     title: str = "青小团审计报告",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """便捷函数: 生成审计报告。"""
     generator = AuditReportGenerator(store)
     return generator.generate(output_path, fmt, query, title)

@@ -24,9 +24,9 @@ class Experience:
     tool: str
     summary: str
     count: int = 1
-    detail: Dict[str, Any] = field(default_factory=dict)
+    detail: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = {"kind": self.kind, "tool": self.tool, "summary": self.summary, "count": self.count}
         if self.detail:
             d["detail"] = self.detail
@@ -50,11 +50,11 @@ class Reflector:
         self._kernel = kernel
         self._window_s = window_s
 
-    def reflect(self, events: Optional[List[Any]] = None) -> List[Experience]:
+    def reflect(self, events: Optional[list[Any]] = None) -> list[Experience]:
         """从给定事件列表 (缺省取内核事件流) 抽取经验。"""
         if events is None:
             events = list(self._kernel.events) if self._kernel is not None else []
-        execs: List[Dict[str, Any]] = []
+        execs: list[dict[str, Any]] = []
         for ev in events:
             payload = ev.payload if hasattr(ev, "payload") else ev
             if isinstance(payload, dict) and payload.get("type") == "tool.executed":
@@ -65,17 +65,17 @@ class Reflector:
                 execs.append(payload)
         return self._analyze(execs)
 
-    def _in_window(self, ev: Dict[str, Any]) -> bool:
+    def _in_window(self, ev: dict[str, Any]) -> bool:
         """时间窗过滤: 无 window 配置则全量保留。"""
         if self._window_s is None:
             return True
         ts = ev.get("ts") or ev.get("elapsed_ts") or 0
         return bool(ts) and (time.time() - float(ts)) <= self._window_s
 
-    def _analyze(self, execs: List[Dict[str, Any]]) -> List[Experience]:
+    def _analyze(self, execs: list[dict[str, Any]]) -> list[Experience]:
         # (tool) → 计数 / (tool, error_type) → 计数
         failures: Counter = Counter()
-        failure_types: Dict[str, str] = {}
+        failure_types: dict[str, str] = {}
         denied: Counter = Counter()
         slow: Counter = Counter()
         ok: Counter = Counter()
@@ -87,7 +87,7 @@ class Reflector:
             status = e.get("status", "ok")
             if status == "error":
                 et = e.get("error_type")
-                key: Tuple[str, str] = (name, et or "unknown")
+                key: tuple[str, str] = (name, et or "unknown")
                 failures[key] += 1
                 if et:
                     failure_types[name] = et
@@ -98,7 +98,7 @@ class Reflector:
                 if (e.get("elapsed") or 0) >= self.SLOW_THRESHOLD:
                     slow[name] += 1
 
-        out: List[Experience] = []
+        out: list[Experience] = []
 
         # 失败: 按 (工具, 错误类型) 聚类, 同源错误合并为一条
         for (name, et), cnt in failures.items():

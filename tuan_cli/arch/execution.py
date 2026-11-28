@@ -38,12 +38,12 @@ class SemanticEvent:
 
     kind: EventSemantics
     source: str
-    payload: Dict[str, Any] = field(default_factory=dict)
+    payload: dict[str, Any] = field(default_factory=dict)
     seq: int = 0
     ts: float = field(default_factory=time.time)
     correlation_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "kind": str(self.kind),
             "source": self.source,
@@ -70,22 +70,22 @@ class SemanticBus:
     _MAX_HISTORY: int = 1000
 
     def __init__(self) -> None:
-        self._handlers: Dict[str, List[Callable[[SemanticEvent], None]]] = {}
-        self._middlewares: List[Callable[[SemanticEvent], SemanticEvent]] = []
+        self._handlers: dict[str, list[Callable[[SemanticEvent], None]]] = {}
+        self._middlewares: list[Callable[[SemanticEvent], SemanticEvent]] = []
         self._seq = 0
-        self._history: List[SemanticEvent] = []
+        self._history: list[SemanticEvent] = []
         # ---- 统计 ----
         self._published_count: int = 0
-        self._handler_errors: List[Dict[str, Any]] = []  # [{event_kind, handler, error, ts}]
-        self._middleware_errors: List[Dict[str, Any]] = []
-        self._handler_call_counts: Dict[str, int] = {}   # handler_name -> 调用次数
+        self._handler_errors: list[dict[str, Any]] = []  # [{event_kind, handler, error, ts}]
+        self._middleware_errors: list[dict[str, Any]] = []
+        self._handler_call_counts: dict[str, int] = {}   # handler_name -> 调用次数
         self._blocked_count: int = 0                     # 被中间件拦截 (返回 None) 的事件数
 
-    def subscribe(self, kind: "EventSemantics | str", handler: Callable[[SemanticEvent], None]) -> None:
+    def subscribe(self, kind: EventSemantics | str, handler: Callable[[SemanticEvent], None]) -> None:
         key = kind.value if isinstance(kind, EventSemantics) else str(kind)
         self._handlers.setdefault(key, []).append(handler)
 
-    def unsubscribe(self, kind: "EventSemantics | str", handler: Callable[[SemanticEvent], None]) -> bool:
+    def unsubscribe(self, kind: EventSemantics | str, handler: Callable[[SemanticEvent], None]) -> bool:
         """移除指定 handler。返回是否成功移除。"""
         key = kind.value if isinstance(kind, EventSemantics) else str(kind)
         handlers = self._handlers.get(key, [])
@@ -147,10 +147,10 @@ class SemanticBus:
             _run_handler(h, "*")
         return event
 
-    def history(self) -> List[SemanticEvent]:
+    def history(self) -> list[SemanticEvent]:
         return list(self._history)
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """返回总线运行统计快照。"""
         return {
             "published": self._published_count,
@@ -163,18 +163,18 @@ class SemanticBus:
             "handler_call_counts": dict(self._handler_call_counts),
         }
 
-    def stats_snapshot(self) -> Dict[str, Any]:
+    def stats_snapshot(self) -> dict[str, Any]:
         """返回原子快照 (包含 handler 调用计数的深拷贝)。"""
         s = self.stats()
         s["handler_call_counts"] = dict(self._handler_call_counts)
         return s
 
-    def subscribe_count(self, kind: "EventSemantics | str") -> int:
+    def subscribe_count(self, kind: EventSemantics | str) -> int:
         """返回指定语义的订阅者数量。"""
         key = kind.value if isinstance(kind, EventSemantics) else str(kind)
         return len(self._handlers.get(key, []))
 
-    def recent_errors(self, limit: int = 10) -> List[Dict[str, Any]]:
+    def recent_errors(self, limit: int = 10) -> list[dict[str, Any]]:
         """返回最近 N 条 handler/middleware 错误。"""
         all_errs = self._handler_errors + self._middleware_errors
         all_errs.sort(key=lambda e: e.get("ts", 0), reverse=True)
@@ -198,17 +198,17 @@ class LoopContext:
     goal: str
     agent_id: str = "main"
     parent_id: Optional[str] = None
-    tools: List[str] = field(default_factory=list)
+    tools: list[str] = field(default_factory=list)
     model: str = "default"
     max_steps: int = 12
     # 模型决策函数 (注入式, 便于测试与替换真模型):
     #   输入 observation_history: List[SemanticEvent], 返回决策 dict
-    decide_fn: Optional[Callable[[List[SemanticEvent]], Dict[str, Any]]] = None
+    decide_fn: Optional[Callable[[list[SemanticEvent]], dict[str, Any]]] = None
     # 工具执行函数: 输入 (name, args) -> result str
-    execute_fn: Optional[Callable[[str, Dict[str, Any]], str]] = None
+    execute_fn: Optional[Callable[[str, dict[str, Any]], str]] = None
     # 权限门: 输入 ToolCall -> (allowed: bool, reason: str)
-    gate_fn: Optional[Callable[["ToolCall"], tuple[bool, str]]] = None
-    state: Dict[str, Any] = field(default_factory=dict)
+    gate_fn: Optional[Callable[[ToolCall], tuple[bool, str]]] = None
+    state: dict[str, Any] = field(default_factory=dict)
     bus: Optional[SemanticBus] = None
 
 
@@ -217,7 +217,7 @@ class LoopResult:
     success: bool
     steps: int
     final_answer: str
-    transcript: List[SemanticEvent] = field(default_factory=list)
+    transcript: list[SemanticEvent] = field(default_factory=list)
     cost_tokens: int = 0
 
 
@@ -229,7 +229,7 @@ class BaseAgentLoop:
     def __init__(self, bus: Optional[SemanticBus] = None) -> None:
         self.bus = bus or SemanticBus()
 
-    def emit(self, kind: EventSemantics, source: str, payload: Dict[str, Any]) -> SemanticEvent:
+    def emit(self, kind: EventSemantics, source: str, payload: dict[str, Any]) -> SemanticEvent:
         return self.bus.publish(SemanticEvent(kind=kind, source=source, payload=payload))
 
     def run(self, ctx: LoopContext) -> LoopResult:  # pragma: no cover - 抽象
@@ -255,7 +255,7 @@ class LoopRegistry:
         此类保留仅供 arch 层单元测试和 LoopProviderBridge 原型验证。
     """
 
-    _registry: Dict[str, type[BaseAgentLoop]] = {}
+    _registry: dict[str, type[BaseAgentLoop]] = {}
 
     @classmethod
     def register(cls, name: str, loop_cls: type[BaseAgentLoop]) -> None:
@@ -268,7 +268,7 @@ class LoopRegistry:
         return cls._registry[name]
 
     @classmethod
-    def names(cls) -> List[str]:
+    def names(cls) -> list[str]:
         return list(cls._registry)
 
     @classmethod
@@ -289,7 +289,7 @@ class ReActLoop(BaseAgentLoop):
     def run(self, ctx: LoopContext) -> LoopResult:
         if ctx.decide_fn is None or ctx.execute_fn is None:
             raise ValueError("ReActLoop 需要 decide_fn 与 execute_fn")
-        history: List[SemanticEvent] = []
+        history: list[SemanticEvent] = []
         self.emit(EventSemantics.DECIDE, ctx.agent_id, {"phase": "plan", "goal": ctx.goal})
         answer = ""
         for step in range(1, ctx.max_steps + 1):
@@ -323,7 +323,7 @@ LoopRegistry.register("react", ReActLoop)
 @dataclass
 class ToolCall:
     name: str
-    args: Dict[str, Any]
+    args: dict[str, Any]
     call_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
 
@@ -336,8 +336,8 @@ class ToolOutcome:
     error: str = ""
     elapsed: float = 0.0
     executed: bool = False          # 是否真正进入执行阶段 (被 gate/hook 拦截则为 False)
-    pre_notes: List[str] = field(default_factory=list)
-    post_notes: List[str] = field(default_factory=list)
+    pre_notes: list[str] = field(default_factory=list)
+    post_notes: list[str] = field(default_factory=list)
 
 
 class ToolPipeline:
@@ -353,9 +353,9 @@ class ToolPipeline:
 
     def __init__(self, hooks: Any = None, bus: Optional[SemanticBus] = None,
                  agent_id: str = "main",
-                 schema_resolver: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None) -> None:
-        self.pre_stages: List[Callable[[ToolCall, LoopContext], ToolCall]] = []
-        self.post_stages: List[Callable[[ToolCall, ToolOutcome, LoopContext], ToolOutcome]] = []
+                 schema_resolver: Optional[Callable[[str], Optional[dict[str, Any]]]] = None) -> None:
+        self.pre_stages: list[Callable[[ToolCall, LoopContext], ToolCall]] = []
+        self.post_stages: list[Callable[[ToolCall, ToolOutcome, LoopContext], ToolOutcome]] = []
         self.hooks = hooks  # 既有 HookManager (可选)
         self.bus = bus
         self.agent_id = agent_id
@@ -369,7 +369,7 @@ class ToolPipeline:
         self.post_stages.append(fn)
 
     @property
-    def schema_resolver(self) -> Optional[Callable[[str], Optional[Dict[str, Any]]]]:
+    def schema_resolver(self) -> Optional[Callable[[str], Optional[dict[str, Any]]]]:
         return self._schema_resolver
 
     def run(self, call: ToolCall, ctx: LoopContext) -> ToolOutcome:
@@ -454,7 +454,6 @@ class ToolPipeline:
                 outcome.post_notes.append("hook:post")
             except Exception as exc:
                 log.warning("ToolPipeline.run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
         self._audit(outcome, ctx, started)
         return outcome
@@ -487,7 +486,6 @@ class ToolPipeline:
                 })
             except Exception as exc:
                 log.warning("ToolPipeline._audit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
 
 class LoopProviderBridge:
@@ -520,7 +518,7 @@ class LoopProviderBridge:
         self.description = getattr(inner, "description", f"arch-loop:{inner.name}")
         self.should_nudge = lambda agent, interval=3: False  # 默认不蒸馏
         self._error_count = 0
-        self._last_errors: List[str] = []
+        self._last_errors: list[str] = []
 
     @property
     def error_count(self) -> int:
@@ -534,7 +532,7 @@ class LoopProviderBridge:
         self._last_errors = []
 
         # ---- 内部状态: 跨步观察历史 ----
-        _observe_history: List[Dict[str, Any]] = []  # [{tool, result, ok}, ...]
+        _observe_history: list[dict[str, Any]] = []  # [{tool, result, ok}, ...]
 
         # ---- decide_fn: 把 agent 模型调用包装成 arch.decide_fn 签名 ----
         def _decide(history: list) -> dict:
@@ -568,7 +566,7 @@ class LoopProviderBridge:
                 return {"action": "finish", "answer": ""}
             # 提取 tool_calls
             if hasattr(result, "content"):
-                msg_dict: Dict[str, Any] = {
+                msg_dict: dict[str, Any] = {
                     "role": "assistant",
                     "content": result.content or "",
                     "tool_calls": [
@@ -677,7 +675,6 @@ class LoopProviderBridge:
             agent._session_append("task.start", goal=user_input, loop=self.name)
         except Exception as exc:  # noqa: BLE001
             log.warning("LoopProviderBridge.on_task_start(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def on_task_end(self, agent: Any, answer: Any, iteration: Any) -> None:
         """任务结束: 记录结果与统计到 session。"""
@@ -692,9 +689,8 @@ class LoopProviderBridge:
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("LoopProviderBridge.on_task_end(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """返回桥接运行统计。"""
         return {
             "loop_name": self.name,

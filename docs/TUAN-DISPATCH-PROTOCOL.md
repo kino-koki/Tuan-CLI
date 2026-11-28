@@ -47,7 +47,7 @@
     {"id": "deepseek-harness",  "name": "DeepSeek Harness",  "path": "C:\\dsh\\dsh.exe",               "healthy": true,  "version": "0.6.x", "score": 100},
     {"id": "kimi-code",         "name": "Kimi Code",         "path": "/opt/kimi/bin/kimi-code",       "healthy": true,  "version": "unknown", "score": 70}
   ],
-  "mode": "chat"                 // 桌面当前 Tuan-CLI 模式 (chat/collaboration/gantong/lingma/boundless)
+  "mode": "chat"                 // 桌面当前 Tuan-CLI 模式 (chat/collaboration/gantong/lingma/yolo)
 }
 ```
 
@@ -267,7 +267,7 @@ tuan dispatch run <提示词>         # 实际派活：路由 → 流式执行 �
 tuan dispatch serve --port 8788    # 启动 WebSocket 服务端（等价 python -m tuan_cli.web.dispatch_server）
 ```
 
-- 公共参数：`--mode {chat,collaboration,gantong,lingma,boundless}`（默认 chat）、`--agent <id>`（显式指定，同 §4.1 语义）、`--format json`（机器可读，供 Tuan-Chat 与脚本消费）。
+- 公共参数：`--mode {chat,collaboration,gantong,lingma,yolo}`（默认 chat）、`--agent <id>`（显式指定，同 §4.1 语义）、`--format json`（机器可读，供 Tuan-Chat 与脚本消费）。
 - `status` 的退出码：有在线代理 = 0，全部未安装 = 1（供脚本判断）。
 - `run` 的审批语义：CLI 非交互模式下审批请求按 `auto_approve_low_risk` 自动决断并明示；需要人工把关请用 WebSocket 通道（手机端弹审批卡）。
 - `run` 超时：`--timeout <秒>`（默认 600）为**总墙钟**超时，触发后终止子进程并以退出码 1 收尾。

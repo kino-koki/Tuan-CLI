@@ -32,7 +32,7 @@ IS_MACOS = sys.platform == "darwin"
 # ----------------------------------------------------------------- 安全 syscall 白名单
 # 仅允许"无害"的基础 syscall; 其余一律 SECCOMP_RET_KILL (或 ERRNO)。
 # 覆盖典型 Python/编译型子进程所需的最小集。
-SAFE_SYSCALL_ALLOWLIST: List[str] = [
+SAFE_SYSCALL_ALLOWLIST: list[str] = [
     # 进程/内存
     "read", "write", "close", "fstat", "mmap", "mprotect", "munmap",
     "brk", "rt_sigaction", "rt_sigprocmask", "sigreturn", "clone",
@@ -53,7 +53,7 @@ SAFE_SYSCALL_ALLOWLIST: List[str] = [
 
 # 默认拦截并杀掉的"高危" syscall (即便不在显式拒绝列表, 白名单之外的也杀)
 # 这些通常不应出现在常规 Agent 子任务中:
-DANGEROUS_SYSCALLS: List[str] = [
+DANGEROUS_SYSCALLS: list[str] = [
     "ptrace", "mount", "umount2", "kexec_load", "reboot", "swapon",
     "swapoff", "setuid", "setgid", "setns", "unshare", "personality",
     "bpf", "userfaultfd", "perf_event_open", "fanotify_init",
@@ -71,7 +71,7 @@ class SyscallResult:
     stderr: str = ""
     timed_out: bool = False
     blocked: bool = False        # True = 被 seccomp 拦截 (SIGSYS)
-    blocked_syscalls: List[str] = field(default_factory=list)
+    blocked_syscalls: list[str] = field(default_factory=list)
     mechanism: str = "none"  # seccomp | job-object | fallback
     # E3: 是否真的拿到了 OS 级强制隔离。降级到普通子进程时必须为 False,
     # 否则上层 (SandboxManager._run_syscall) 会把它当成"已强隔离执行"放行,
@@ -233,7 +233,6 @@ def _terminate_job_tree(kernel32: Any, job: Any, proc: Any,
             return "TerminateJobObject"
     except Exception as exc:
         log.warning("_terminate_job_tree(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 兜底 1: taskkill /T (整树) /F (强制), 不依赖 Job 句柄是否仍有效
     try:
         done = subprocess.run(
@@ -245,25 +244,23 @@ def _terminate_job_tree(kernel32: Any, job: Any, proc: Any,
             return "taskkill /T /F"
     except Exception as exc:
         log.warning("_terminate_job_tree(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 兜底 2: 至少杀掉直接子进程, 绝不返回"已清理"却留孤儿
     try:
         proc.kill()
     except Exception as exc:
         log.warning("_terminate_job_tree(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return "proc.kill (Job 终止失败)"
 
 
 def _windows_job_object_sandbox(
-    cmd: List[str],
+    cmd: list[str],
     timeout: float,
     memory_limit_mb: int = 512,
     cpu_rate_pct: int = 50,
     active_process_limit: int = 16,
     kill_timeout_seconds: float = 5.0,
     cwd: Optional[str] = None,
-    env: Optional[Dict[str, str]] = None,
+    env: Optional[dict[str, str]] = None,
 ) -> SyscallResult:
     """Windows: 用 Job Object 限制子进程的 CPU/内存/活跃进程数。
 
@@ -331,15 +328,14 @@ def _windows_job_object_sandbox(
             kernel32.CloseHandle(job)
         except Exception as exc:
             log.warning("_windows_job_object_sandbox(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 # ----------------------------------------------------------------- Linux seccomp
 def _linux_seccomp_sandbox(
-    cmd: List[str],
+    cmd: list[str],
     timeout: float,
-    allowlist: Optional[List[str]] = None,
-    env: Optional[Dict[str, str]] = None,
+    allowlist: Optional[list[str]] = None,
+    env: Optional[dict[str, str]] = None,
 ) -> SyscallResult:
     """Linux: 在 fork 出的子进程里安装 seccomp 白名单过滤器, 再 exec 目标命令。
 
@@ -360,7 +356,6 @@ def _linux_seccomp_sandbox(
             os.setsid()  # type: ignore[attr-defined]  # 独立会话, 超时 killpg 只杀本子树, 不波及父进程组
         except Exception as exc:
             log.warning("_linux_seccomp_sandbox(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         try:
             f = seccomp.SyscallFilter(seccomp.DEF_ALLOW)
             # DEF_ALLOW 默认放行; 这里改为默认拒绝, 仅白名单放行
@@ -370,14 +365,12 @@ def _linux_seccomp_sandbox(
                     f.add_rule(seccomp.ALLOW, name)
                 except Exception as exc:
                     log.warning("_linux_seccomp_sandbox(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             # 放行架构必需的几个
             for must in ("execve", "execveat", "arch_prctl", "prctl", "rt_sigreturn"):
                 try:
                     f.add_rule(seccomp.ALLOW, must)
                 except Exception as exc:
                     log.warning("_linux_seccomp_sandbox(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             f.load()
         except Exception:
             os._exit(127)  # 过滤器安装失败, 直接失败 (fail-closed)
@@ -436,16 +429,16 @@ _NET_SYSCALLS = frozenset({
 
 # ----------------------------------------------------------------- 统一入口
 def run_syscall_sandboxed(
-    cmd: List[str],
+    cmd: list[str],
     timeout: float = 30.0,
     memory_limit_mb: int = 512,
     cpu_rate_pct: int = 50,
     active_process_limit: int = 16,
     kill_timeout_seconds: float = 5.0,
-    allowlist: Optional[List[str]] = None,
+    allowlist: Optional[list[str]] = None,
     block_network: bool = False,
     cwd: Optional[str] = None,
-    env: Optional[Dict[str, str]] = None,
+    env: Optional[dict[str, str]] = None,
 ) -> SyscallResult:
     """跨平台 syscall 级沙箱执行。
 
@@ -475,7 +468,6 @@ def run_syscall_sandboxed(
         except Exception as exc:
             # unshare 失败 -> 降级但仍然从白名单移除网络 syscall (兜底)
             log.warning("run_syscall_sandboxed(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     if IS_WINDOWS:
         try:
@@ -524,12 +516,10 @@ def run_syscall_sandboxed(
                     resource.setrlimit(resource.RLIMIT_AS, (mb, mb))  # type: ignore[attr-defined]
                 except Exception as exc:
                     log.warning("run_syscall_sandboxed(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
                 try:
                     os.setsid()  # type: ignore[attr-defined]  # 新会话: 超时 killpg 只杀本子树
                 except Exception as exc:
                     log.warning("run_syscall_sandboxed(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             lx_proc = subprocess.Popen(  # noqa: S603
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

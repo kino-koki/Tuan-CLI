@@ -38,7 +38,7 @@ def guard_command(
     if not cmd.strip():
         return None
 
-    # 0) 模式级 Shell 禁用（chat/collaboration 等模式直接禁用 shell）
+    # 0) 模式级 Shell 禁用（chat/sync 等模式直接禁用 shell）
     if mode is not None:
         from ..modes.policy import get_mode_policy
         if not get_mode_policy(mode).shell_allowed():

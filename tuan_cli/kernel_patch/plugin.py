@@ -51,4 +51,3 @@ class KernelPatchPlugin(Plugin):
             kernel.emit("patch.deactivated", {"name": self.name, "reverted": reverted})
         except Exception as exc:  # noqa: BLE001
             log.warning("KernelPatchPlugin.deactivate(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass

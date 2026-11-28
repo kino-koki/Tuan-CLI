@@ -37,7 +37,7 @@ def _cfg(args: Any) -> Config:
                   patch_file=getattr(args, "patch", None))
 
 
-def _probe(args: Any, config: Optional[Config] = None) -> "EcosystemProbe":
+def _probe(args: Any, config: Optional[Config] = None) -> EcosystemProbe:
     from ..ecosystem.detect import EcosystemProbe
 
     cfg = config or _cfg(args)
@@ -273,8 +273,8 @@ def _cmd_export(args: Any) -> int:
     return 0
 
 
-def _export_skill_targets(probe: Any, dest: str) -> List[tuple]:
-    targets: List[tuple] = []
+def _export_skill_targets(probe: Any, dest: str) -> list[tuple]:
+    targets: list[tuple] = []
     if dest in ("claude", "all") and probe.workspace is not None:
         targets.append(("claude", probe.workspace / ".claude" / "skills"))
     if dest in ("hermes", "all") and probe.hermes_home is not None:
@@ -312,7 +312,7 @@ def _export_memory(config: Any, probe: Any, dest: str) -> int:
 
 # ---------------------------------------------------------------- link / serve
 
-def _tuan_command() -> List[str]:
+def _tuan_command() -> list[str]:
     """定位 tuan 可执行命令: 恒用当前解释器 `-m` 根包形式。
 
     不能优先 `shutil.which("tuan")`: PATH 里的入口可能是**别的解释器/旧版本**
@@ -367,7 +367,7 @@ def _cmd_link(args: Any) -> int:
         else:
             console.print("[Hermes] 接入命令 (加 --apply 可自动写入):")
             console.print(f"         hermes config set mcp.servers.tuan.command {server_entry['command']}")
-            console.print(f"         hermes config set mcp.servers.tuan.args '[\"ecosystem\",\"serve\"]'")
+            console.print("         hermes config set mcp.servers.tuan.args '[\"ecosystem\",\"serve\"]'")
     else:
         console.print("[Hermes] 未检测到 ~/.hermes (可设 ecosystem.hermes.home)。")
     return 0

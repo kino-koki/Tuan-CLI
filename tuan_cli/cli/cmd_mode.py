@@ -1,4 +1,4 @@
-"""`tuan mode` —— 五模式切换命令 (感通/灵码/闲聊/无界/协同).
+"""`tuan mode` —— 四模式切换命令 (auto/chat/sync/yolo).
 
 用法:
     tuan mode list             列出所有 5 个模式 (等级 + 风险)
@@ -7,12 +7,12 @@
     tuan mode switch <mode_id> 切换模式 (--force 跳过 R2/R3 二次确认)
 
 底层依赖 tuan_cli.modes (唯一事实来源):
-    registry.MODE_REGISTRY  五模式元数据 (ID / 等级 / 风险 / 能力)
+    registry.MODE_REGISTRY  四模式元数据 (ID / 等级 / 风险 / 能力)
     switcher.check_transition  R1–R7 切换规则 (纯函数)
     switcher.switch_mode       校验 + 持久化 + 事件 + 审计
-    policy.ModePolicy          能力矩阵 (含平台特化, boundless 非桌面禁用)
+    policy.ModePolicy          能力矩阵 (含平台特化, yolo 非桌面禁用)
 
-历史三档别名 (standard / yolo / plan) 全部保留为别名, 通过 resolve_mode_id 解析。
+历史旧名 (standard/plan/gantong/lingma/collaboration/boundless) 已全部删除。
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from rich.console import Console
 
 from ..modes.policy import get_mode_policy
 from ..modes.registry import (
-    MODE_ALIASES,
     MODE_IDS,
     get_mode_meta,
     resolve_mode_id,
@@ -38,7 +37,7 @@ from ..modes.switcher import current_mode, switch_mode
 # ---------------------------------------------------------------------------
 
 # 能力矩阵标签顺序 + policy 属性名 (与 §5 能力矩阵一致)
-_CAP_ROWS: Tuple[Tuple[str, str], ...] = (
+_CAP_ROWS: tuple[tuple[str, str], ...] = (
     ("Shell 执行", "shell"),
     ("MCP 调用", "mcp"),
     ("网络访问", "network"),
@@ -48,28 +47,23 @@ _CAP_ROWS: Tuple[Tuple[str, str], ...] = (
 )
 
 # 各模式能力的补充说明 (仅在能力"允许"时追加括注)
-_QUALIFIERS: Dict[str, Dict[str, str]] = {
+_QUALIFIERS: dict[str, dict[str, str]] = {
     "chat": {
         "memory_write": "沙箱",
         "tts": "不限",
     },
-    "collaboration": {
+    "sync": {
         "mcp": "办公白名单",
         "network": "按需确认",
         "memory_write": "沙箱",
     },
-    "gantong": {
+    "auto": {
         "shell": "受限白名单",
-        "mcp": "认证",
+        "mcp": "认证 + 代码白名单",
         "network": "按需确认",
         "memory_write": "沙箱",
     },
-    "lingma": {
-        "mcp": "代码白名单",
-        "network": "按需确认",
-        "memory_write": "沙箱",
-    },
-    "boundless": {
+    "yolo": {
         "shell": "二次确认",
         "file_write": "二次确认",
         "network": "二次确认",
@@ -81,7 +75,7 @@ _LABEL_WIDTH = 14  # 能力标签 (含冒号) 的对齐宽度
 _USAGE = """\
 用法: tuan mode <subcommand>
 
-五模式切换 (感通/灵码/闲聊/无界/协同)
+四模式切换 (auto/chat/sync/yolo)
 
 子命令:
   list              列出所有模式 (等级 + 风险)
@@ -89,8 +83,8 @@ _USAGE = """\
   show [mode_id]    显示模式详情与能力矩阵 (默认当前模式)
   switch <mode_id>  切换模式 (--force 跳过 R2/R3 二次确认)
 
-模式 ID: gantong / lingma / chat / boundless / collaboration
-别名:   standard→collaboration / yolo→boundless / plan→chat
+模式 ID: auto / chat / sync / yolo
+(旧名 standard/plan/gantong/lingma/collaboration/boundless 已删除)
 """
 
 
@@ -179,11 +173,7 @@ def _mode_list() -> int:
         )
 
     console.print()
-    console.print(
-        "[dim]别名: "
-        + " / ".join(f"{k}→{v}" for k, v in MODE_ALIASES.items())
-        + "[/dim]"
-    )
+    console.print("[dim]历史旧名已删除: standard/plan/gantong/lingma/collaboration/boundless[/dim]")
     return 0
 
 
@@ -246,7 +236,7 @@ def _mode_show(mode_id: Optional[str]) -> int:
         f"  {_pad('工具白名单:', _LABEL_WIDTH)}{len(tools)} 个工具"
     )
 
-    if meta["id"] == "boundless":
+    if meta["id"] == "yolo":
         console.print(f"  [dim]平台: {platform} (Android/iOS/Web 物理禁用)[/dim]")
 
     return 0
@@ -255,7 +245,7 @@ def _mode_show(mode_id: Optional[str]) -> int:
 def _cap_text(mode_id: str, cap: str, allowed: bool) -> str:
     """渲染单个能力的文本 (允许/禁用 + 括注)。"""
     if not allowed:
-        note = "禁用 (平台策略)" if mode_id == "boundless" else "禁用"
+        note = "禁用 (平台策略)" if mode_id == "yolo" else "禁用"
         return f"[red]{note}[/red]"
     qualifier = _QUALIFIERS.get(mode_id, {}).get(cap)
     if qualifier:

@@ -21,6 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+import builtins
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ def _atomic_write(path: Path, content: str) -> None:
         raise
 
 
-def _cp_time(cp: Dict[str, Any]) -> float:
+def _cp_time(cp: dict[str, Any]) -> float:
     """安全读取检查点时间戳 (畸形值按 0 处理, 不炸排序/TTL 判定)。"""
     try:
         return float(cp.get("created_at", 0))
@@ -82,7 +83,7 @@ class CheckpointStore:
             subdir = _cfg_get(config, "checkpoint.subdir", CHECKPOINTS_SUBDIR)
         self.dir = self.workspace / subdir
         self._index_path = self.dir / "checkpoints.json"
-        self._index: List[Dict[str, Any]] = []
+        self._index: list[dict[str, Any]] = []
         self._last_mark: Optional[int] = getattr(ledger, "_seq", None) if ledger else None
         if self.enabled:
             self._load()
@@ -130,7 +131,7 @@ class CheckpointStore:
     def _prune_expired(self) -> None:
         """清理过期 (超 TTL) 与超量检查点, 保持索引有界。"""
         now = time.time()
-        keep: List[Dict[str, Any]] = []
+        keep: list[dict[str, Any]] = []
         for cp in self._index:
             age = now - _cp_time(cp)
             if cp.get("ledger_marker") is not None and age <= self.ttl:
@@ -151,14 +152,12 @@ class CheckpointStore:
                         mdf.unlink()
                     except Exception as exc:
                         log.warning("CheckpointStore._prune_expired(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
 
-    def _remove_cp(self, cp: Dict[str, Any]) -> None:
+    def _remove_cp(self, cp: dict[str, Any]) -> None:
         try:
             (self.dir / f"cp_{cp['id']}.md").unlink(missing_ok=True)
         except Exception as exc:
             log.warning("CheckpointStore._remove_cp(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # ---------------------------------------------------------------- API
 
@@ -174,7 +173,7 @@ class CheckpointStore:
                     continue
         return f"ckp{n + 1}"
 
-    def auto_checkpoint(self, files: List[str], summary: str = "") -> Optional[Dict[str, Any]]:
+    def auto_checkpoint(self, files: builtins.list[str], summary: str = "") -> Optional[dict[str, Any]]:
         """写工具成功后的自动建点。记录 (mark 标记, 触碰文件, 摘要)。
 
         files: 本次触碰的工作区相对路径。
@@ -182,7 +181,7 @@ class CheckpointStore:
         if not self.enabled or not self.auto:
             return None
         marker = self.ledger.mark() if self.ledger is not None else None
-        cp: Dict[str, Any] = {
+        cp: dict[str, Any] = {
             "id": self._next_id(),
             "created_at": time.time(),
             "ledger_marker": marker,
@@ -196,7 +195,7 @@ class CheckpointStore:
         log.debug("自动检查点 %s 已建立 (files=%s)", cp["id"], len(cp["files"]))
         return cp
 
-    def _write_summary(self, cp: Dict[str, Any]) -> None:
+    def _write_summary(self, cp: dict[str, Any]) -> None:
         try:
             self.dir.mkdir(parents=True, exist_ok=True)
             lines = [
@@ -209,11 +208,11 @@ class CheckpointStore:
         except Exception as exc:
             log.debug("检查点摘要落盘失败: %s", exc)
 
-    def list(self) -> List[Dict[str, Any]]:
+    def list(self) -> builtins.list[dict[str, Any]]:
         self._prune_expired()
         return list(reversed(self._index))  # 新的在前
 
-    def find(self, checkpoint_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    def find(self, checkpoint_id: Optional[str]) -> Optional[dict[str, Any]]:
         if checkpoint_id:
             for cp in self._index:
                 if cp["id"] == checkpoint_id:
@@ -223,7 +222,7 @@ class CheckpointStore:
 
     def restore(self, checkpoint_id: str = "", *,
                 mode: str = "both",
-                undo_cb: Optional[Callable[[int], List[str]]] = None,
+                undo_cb: Optional[Callable[[int], builtins.list[str]]] = None,
                 truncate_cb: Optional[Callable[[int], int]] = None,
                 target_msg_len: Optional[int] = None) -> str:
         """分模式恢复到指定检查点。
@@ -240,7 +239,7 @@ class CheckpointStore:
         if cp is None:
             return "没有可恢复的检查点。" if not checkpoint_id else f"未找到检查点 {checkpoint_id}"
         marker = cp.get("ledger_marker")
-        parts: List[str] = []
+        parts: list[str] = []
 
         do_code = mode in ("both", "code") and undo_cb is not None and marker is not None
         do_conv = mode in ("both", "conversation") and truncate_cb is not None and target_msg_len is not None
@@ -283,7 +282,7 @@ class CheckpointStore:
             head += "\n" + (context_summary(int(cp.get("ledger_marker", -1))) or "")
         return head
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
             "auto": self.auto,

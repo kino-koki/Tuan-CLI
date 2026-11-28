@@ -63,16 +63,16 @@ class ExitReason(str, Enum):
 class AppExitInfo:
     """对齐 ``AppExitInfo`` 六字段。"""
 
-    token_usage: Dict[str, Any] = field(default_factory=dict)
+    token_usage: dict[str, Any] = field(default_factory=dict)
     thread_id: Optional[str] = None
-    resume_hint: Optional[Dict[str, Any]] = None
-    disconnect_info: Optional[Dict[str, Any]] = None
+    resume_hint: Optional[dict[str, Any]] = None
+    disconnect_info: Optional[dict[str, Any]] = None
     update_action: Optional[Any] = None
     exit_reason: ExitReason = ExitReason.USER_REQUESTED
     fatal_message: Optional[str] = None
 
     @classmethod
-    def fatal(cls, message: str) -> "AppExitInfo":
+    def fatal(cls, message: str) -> AppExitInfo:
         """对齐上游：其余字段全部置空。"""
         return cls(exit_reason=ExitReason.FATAL, fatal_message=message)
 
@@ -88,7 +88,7 @@ def rollout_path_is_resumable(path: str) -> bool:
 def resumable_thread(thread_id: Optional[str],
                      thread_name: Optional[str],
                      rollout_path: Optional[str]
-                     ) -> Optional[Dict[str, Any]]:
+                     ) -> Optional[dict[str, Any]]:
     """对齐上游 ``resumable_thread()`` 的 Option 链。"""
     if not thread_id or not rollout_path:
         return None
@@ -107,7 +107,7 @@ class AppState:
     backtrack_primed: bool = False
     task_running: bool = False
     overlay: Optional[str] = None
-    events: List[Dict[str, Any]] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)
 
     def request_exit(self, reason: ExitReason,
                      message: Optional[str] = None) -> AppExitInfo:
@@ -135,8 +135,8 @@ class AppState:
 class SecurityWiringReport:
     """本地化：逐项记录既有安全接线是否完好。"""
 
-    checks: Dict[str, bool] = field(default_factory=dict)
-    problems: List[str] = field(default_factory=list)
+    checks: dict[str, bool] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
 
     @property
     def intact(self) -> bool:
@@ -215,7 +215,7 @@ def assert_wiring_intact() -> SecurityWiringReport:
     return r
 
 
-def app_constants() -> Dict[str, Any]:
+def app_constants() -> dict[str, Any]:
     return {
         "thread_event_channel_capacity": THREAD_EVENT_CHANNEL_CAPACITY,
         "external_editor_hint": EXTERNAL_EDITOR_HINT,

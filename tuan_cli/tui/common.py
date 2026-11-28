@@ -21,7 +21,7 @@ import time
 from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from tuan_cli.ui.theme import BRAND_PRIMARY
+from tuan_cli.ui.theme import BRAND_PRIMARY, BRAND_ACCENT, BRAND_SECONDARY
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +31,6 @@ try:
     _wcswidth_impl = _wcswidth_fn
 except Exception as exc:  # noqa: BLE001
     log.warning("模块顶层: 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    pass
 
 
 def _wcswidth(s: str) -> int:
@@ -64,6 +63,36 @@ def _display_width(s: str) -> int:
         if w >= 0:
             return int(w)
     return sum(max(0, _wcswidth(ch)) for ch in s)
+
+
+@lru_cache(maxsize=4096)
+def _greedy_wrap_height(text: str, width: int) -> int:
+    """模拟 prompt_toolkit 的逐字符贪心换行, 返回真实终端行数。
+
+    prompt_toolkit (containers.py:2023) 每写一个字符都检查
+    ``x + char_width > width``, 超过就 ``y += 1; x = 0`` —— 宽字符若跨过
+    右边界会被**整体推到下一行**, 当前行的剩余列被浪费。纯 ASCII 时剩余列
+    始终是 ``width % 1 == 0``, ceil(总宽/列宽) 刚好正确; 但中日韩文字每字
+    2 列, 边界对齐概率只有 50%, 因此中英混排段落普遍比 ceil 多 1 行。
+
+    这里的循环与 prompt_toolkit 逐字节对齐, 返回值与真实渲染行数一致。
+    """
+    if not text:
+        return 1
+    rows = 1
+    x = 0
+    for ch in text:
+        cw = _wcswidth(ch)
+        if cw < 0:
+            cw = 0
+        if cw == 0:
+            continue
+        if x + cw > width:
+            rows += 1
+            x = 0
+        x += cw
+    return rows
+
 
 from ..i18n import t
 from ..core.prompt_tier import PROVIDER_CONTEXT_WINDOWS
@@ -175,27 +204,28 @@ if _HAS_PT:
 
 
 # ---- 配色: Codex CLI 深色视觉语言 (chatgpt-blue 200 #63A8F8 主强调) ----
-# TUI 整体观感对齐开源 Codex CLI (openai/codex, codex-rs/tui/src/style.rs):
-#   UI_ACCENT = CHATGPT_BLUE_200 (99,168,248) 为选中/强调主色,
-#   语义色 status_style: success→green / failure→red / attention→yellow,
-#   secondary_text_style: 前景与背景 0.6 blend 的弱化文字。
-# 法定署名见仓库根 NOTICE。
-_PRIMARY = BRAND_PRIMARY      # Codex 主强调蓝 (CHATGPT_BLUE_200): 选中/强调/输入提示符
-_BLUE_DIM = BRAND_PRIMARY     # 次级蓝: 与主强调同源 (Codex accent 不加粗时弱化)
+# TUI 整体观感对齐官网「暖纸底·极细线·olive-ink」设计语言
+# (e:\官网\css\qingnai.css :root):
+#   强调主色 = olive-ink #5F6B43 (选中/标题/输入提示符),
+#   语义色: success #6C9B6C / warning #C4914E / error #A84C4C,
+#   极细线 #ECE8E0, 弱化文字 faint #8A8478。
+# 在深色终端背景上, 这些色以前景形式呈现 (背景由终端控制)。
+_PRIMARY = BRAND_PRIMARY      # olive-ink 主强调: 选中/强调/输入提示符
+_BLUE_DIM = BRAND_ACCENT      # 次级强调: moss #7A8F5C (弱化强调)
 
-# 通用界面 (对话 / 输入 / 底栏) 的深色字号层次
-_TEXT = "#E0E0E0"
-_TEXT_STRONG = "#F5F5F5"
-_DIM = "#888888"
-_MUTED = "#6B6B6B"
-_BORDER = "#4A4A4A"       # 弱化边框: 暗灰, 与面板背景区分但不抢眼 (OpenCode 克制边框)
-_ACCENT = BRAND_PRIMARY   # 辅助强调统一为 Codex 蓝
-_BG_PANEL = "#1E2836"     # 面板背景色 (补全菜单用，与 _BORDER 同色系)
-_SUCCESS = "#4EC87E"
-_WARNING = "#E8A838"
-_ERROR = "#E85454"
-_ROLEUSER = BRAND_PRIMARY  # 用户消息前缀强调改为 Codex accent (原暖金 #FFCB6B 移除)
-_SHELL = "#BD93F9"
+# 通用界面 (对话 / 输入 / 底栏) 的字号层次 (官网 ink/faint 语言)
+_TEXT = "#2B2824"          # ink 暖墨正文
+_TEXT_STRONG = "#1A1815"   # ink-strong 深墨标题
+_DIM = "#8A8478"           # faint 弱化
+_MUTED = "#8A8478"         # faint
+_BORDER = "#ECE8E0"        # line 极细线 (官网 :root --line)
+_ACCENT = BRAND_ACCENT     # 辅助强调统一为 moss
+_BG_PANEL = "#F3F0EA"      # 面板背景: 官网 --paper-2 暖纸 (亮背景终端下使用)
+_SUCCESS = "#6C9B6C"       # 官网 --success
+_WARNING = "#C4914E"       # 官网 --warning
+_ERROR = "#A84C4C"         # 官网 --error
+_ROLEUSER = BRAND_PRIMARY  # 用户消息前缀强调: olive-ink
+_SHELL = BRAND_SECONDARY   # lime #B5C979 (shell 高亮)
 
 try:
     from .. import __version__  # pyproject.toml 的真实版本
@@ -228,8 +258,8 @@ _SLASH_MAX_VISIBLE = 9   # 面板最大可见行数 (超出滚动, 与 Claude Co
 # 来源: 只读审计 tuan_cli/cli/ 注册处 —— cmd_slash.py 的 _handle_slash 各分支
 # 与 _HELP 文案、cmd_safe.py 用法 (status/list/allow/deny/.../bench/report)、
 # modes/registry.py 的模式注册表。仅做补全提示, 不改动 cli/ 执行逻辑;
-# 模式名只用 感通/灵码/闲聊/无界/协同。
-_SLASH_SUBCMDS: Dict[str, List[Tuple[str, str]]] = {
+# 模式名只用 chat/sync/auto/yolo。
+_SLASH_SUBCMDS: dict[str, list[tuple[str, str]]] = {
     "/safe": [
         ("bench", "安全基准测试 (可追加 --quick 快速模式)"),
         ("allow", "把命令加入本地白名单 (tuan safe allow <命令>)"),
@@ -268,11 +298,10 @@ _SLASH_SUBCMDS: Dict[str, List[Tuple[str, str]]] = {
     "/mode": [
         ("list", "列出全部运行模式"),
         ("show", "查看当前模式详情"),
-        ("gantong", "感通: L3 高成本/不可逆操作二次确认"),
-        ("lingma", "灵码: L3 代码开发, Shell + 审计 + 沙箱"),
-        ("chat", "闲聊: L0 受限陪伴, 仅对话与记忆"),
-        ("boundless", "无界: L4 全能力, 桌面白名单"),
-        ("collaboration", "协同: L2 工作区读写 + 审计, Shell 禁用"),
+        ("auto", "auto: L3 通用自动, Shell + MCP + 文件 + 审计"),
+        ("chat", "chat: L0 受限陪伴, 仅对话与记忆"),
+        ("yolo", "yolo: L4 全能力, 桌面白名单"),
+        ("sync", "sync: L2 工作区读写 + 审计, Shell 禁用"),
     ],
     "/approvals": [
         ("read-only", "只读: 修改类工具拦截 (Plan 只读)"),
@@ -353,11 +382,10 @@ try:  # pragma: no cover - 仅 import 期副作用
             _SLASH_SUBCMDS[_head] = [(s, _bm.get(_head, "")) for s in sorted(_subs)]
 except Exception as exc:  # noqa: BLE001 - 派生失败不影响其余补全
     log.warning("模块顶层: 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    pass
 
 
 # 第三级: 子命令后的标志补全 (键 = "/命令 子命令", 值 = [(标志, 帮助)])
-_SLASH_FLAGS: Dict[str, List[Tuple[str, str]]] = {
+_SLASH_FLAGS: dict[str, list[tuple[str, str]]] = {
     "/safe bench": [
         ("--quick", "快速基准: 跳过 10k 全量用例, 只跑快速集"),
     ],
@@ -385,9 +413,9 @@ def _fuzzy_rank(name: str, query: str) -> int:
 # prompt_toolkit 缺失时 (仅 import 本模块) 也要能安全导入:
 # STYLE 降级为 None, 真正使用 TUI 时自会因缺少 pt 而报清晰错误。
 _STYLE_DICT = {
-    # 盒子 (吉祥物 / 模型 / 目录) 保持主品牌蓝
-    "title": _PRIMARY,        # 盒子: 吉祥物 / 标题 (蓝)
-    "boxsub": _BLUE_DIM,      # 盒子: 副标题 / 信息行 (Directory/Model/Version, 蓝)
+    # 盒子 (吉祥物 / 模型 / 目录) 保持主品牌 olive-ink
+    "title": _PRIMARY,        # 盒子: 吉祥物 / 标题 (olive-ink)
+    "boxsub": _BLUE_DIM,      # 盒子: 副标题 / 信息行 (moss)
     "dim": _DIM,
     "text": _TEXT,
     "textstrong": _TEXT_STRONG,
@@ -397,32 +425,28 @@ _STYLE_DICT = {
     "error": _ERROR,
     "warning": _WARNING,
     "success": _SUCCESS,
-    "primary": _PRIMARY,      # 盒子边框 / 输入框提示符 (蓝)
-    "roleuser": _ROLEUSER,    # 用户消息前缀: Codex accent 蓝 (原暖金 #FFCB6B 已移除)
-    # OpenCode 风格角色徽章: 后台自主任务 (@agent) 用青绿, 与用户蓝/助手灰区分。
-    # OpenCode 的 agent 角色徽章常用绿色系; 在 Codex 深蓝主体上取柔和青绿,
-    # 让「后台任务」这一类别在对话区一眼可辨。
-    "roleagent": "#5FD3B3",
-    "border": _BORDER,        # 输入框边框: 灰
-    "shellmode": _SHELL,
-    # Codex CollaborationModeIndicator::Plan 用 magenta (footer.rs:164)。
-    # 深底上取亮洋红, 与蓝 accent 区分。
-    "plan": "#E879F9",
-    # ---- "/" 命令面板 (Claude Code 同款: 高亮选择 + 描述) ----
-    "slashbg": "bg:#16202C",          # 面板背景 (深色终端下与对话区区分)
-    "slashsel": "bg:#234163 #E0E0E0",      # 选中行: 柔和强调蓝底 (去纯白粗体反显, OpenCode 克制高亮)
-    "slashcmd": _PRIMARY,             # 命令名 (品牌蓝)
-    "slashdesc": _DIM,                # 命令描述 (弱化)
-    "slashhint": _MUTED,              # 面板底部操作提示
+    "primary": _PRIMARY,      # 盒子边框 / 输入框提示符 (olive-ink)
+    "roleuser": _ROLEUSER,    # 用户消息前缀: olive-ink
+    # 后台自主任务 (@agent) 用 moss 绿 (#7A8F5C), 与用户 olive-ink/助手灰区分。
+    "roleagent": "#7A8F5C",
+    "border": _BORDER,        # 输入框边框: 官网极细线 #ECE8E0
+    "shellmode": _SHELL,      # lime
+    # plan 模式: lime #B5C979 (与官网 brand-secondary 同源)
+    "plan": "#B5C979",
+    # ---- "/" 命令面板 (官网: 高亮选择 + 描述) ----
+    "slashbg": "bg:#F3F0EA",            # 面板背景 (官网 --paper-2 暖纸)
+    "slashsel": "bg:#5F6B43 #FBFAF7",   # 选中行: olive-ink 底 + 暖纸前景
+    "slashcmd": _PRIMARY,               # 命令名 (olive-ink)
+    "slashdesc": _DIM,                  # 命令描述 (faint)
+    "slashhint": _MUTED,                # 面板底部操作提示
     # ---- Diff 实时面板 (Ctrl+D) ----
-    # 用 git 通用配色: 新增=绿, 删除=红。这是 diff 的全球共识, 不按地区习惯翻转 ——
-    # 与「涨跌红绿」的行情配色无关, 这里按开发者肌肉记忆走。
-    "diffadd": "#7ED492",             # + 行: 绿
-    "diffdel": "#F08A8A",             # - 行: 红
+    # 用 git 通用配色: 新增=绿, 删除=红。这是 diff 的全球共识。
+    "diffadd": "#6C9B6C",             # + 行: 官网 success green
+    "diffdel": "#A84C4C",             # - 行: 官网 error red
     # ---- 补全菜单 ("/" 命令提示)：对齐主色板 ----
     "completion-menu":                         f"bg:{_BG_PANEL} {_TEXT}",
     "completion-menu.completion":              f"bg:{_BG_PANEL} {_TEXT}",
-    "completion-menu.completion.current":      f"bg:{_PRIMARY} {_TEXT}",
+    "completion-menu.completion.current":      f"bg:{_PRIMARY} #FBFAF7",
     "completion-menu.meta.completion":         f"bg:{_BG_PANEL} {_DIM}",
     "completion-menu.meta.completion.current": f"bg:{_PRIMARY} {_MUTED}",
     "completion-menu.multi-column-meta":       f"bg:{_BG_PANEL} {_DIM}",
@@ -433,9 +457,9 @@ STYLE = Style.from_dict(_STYLE_DICT) if _HAS_PT else None
 # 对话区符号约定 (Codex CLI 风格)
 # Codex 用户消息无 emoji 前缀, 采用左对齐浅灰半透明底 (history_prompt_style);
 # 这里保留一个前缀标记用于区分用户行, 但用 Codex 同款 "›" 而非 emoji。
-USER_MESSAGE_BULLET = "› "      # Codex 输入区同款前缀符号
-USER_MESSAGE_BG = "#333B47"     # history_prompt_style 深底 (255,255,255)@0.16 近似
-STATUS_BULLET = "• "             # Codex 助手消息前缀 (U+2022, dim) —— 非 ● (U+25CF)
+USER_MESSAGE_BULLET = "› "      # 输入区同款前缀符号
+USER_MESSAGE_BG = "#F3F0EA"     # 官网 --paper-2 暖纸底 (用户消息浅底区分)
+STATUS_BULLET = "• "             # 助手消息前缀 (U+2022, faint)
 
 SUCCESS_MARK = "✓"
 FAILURE_MARK = "✗"
@@ -458,10 +482,10 @@ def _env_flag(name: str) -> bool:
     return v in ("1", "true", "yes", "on")
 
 
-def _split_flat_lines(paste: List[Tuple[str, str]]) -> List[List[Tuple[str, str]]]:
+def _split_flat_lines(paste: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
     """把扁平片段列表 (含 "\\n" 分隔) 切成逐行片段列表。"""
-    lines: List[List[Tuple[str, str]]] = []
-    cur: List[Tuple[str, str]] = []
+    lines: list[list[tuple[str, str]]] = []
+    cur: list[tuple[str, str]] = []
     for cls, seg in paste:
         if seg == "\n":
             lines.append(cur)
@@ -473,8 +497,8 @@ def _split_flat_lines(paste: List[Tuple[str, str]]) -> List[List[Tuple[str, str]
     return lines if lines else [[]]
 
 
-def _ask_user_plain(question: str, options: List[str]) -> str:
-    """无界面时 (headless / 应用未启动) 的纯文本提问兜底。
+def _ask_user_plain(question: str, options: list[str]) -> str:
+    """yolo面时 (headless / 应用未启动) 的纯文本提问兜底。
 
     **绝不能**在全屏 TUI 里调用 —— print/input 会直接写进 prompt_toolkit 掌管的
     屏幕。调用方 (QxtTUI.ask_user) 已先用 is_running 判定过。
@@ -528,7 +552,6 @@ class _MeasuredWindow(Window):
                 self.measured_width = w
         except Exception as exc:  # noqa: BLE001 - 测量失败不影响渲染
             log.warning("_MeasuredWindow.write_to_screen(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         super().write_to_screen(screen, mouse_handlers, write_position,
                                 parent_style, erase_bg, z_index)
 
@@ -558,7 +581,6 @@ class _TuiLogHandler(logging.Handler):
                 self._tui.append_log(msg, cls="class:textdim")
         except Exception as exc:  # noqa: BLE001
             log.warning("_TuiLogHandler.emit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 class _SlashCompleter(Completer):
@@ -580,16 +602,16 @@ class _SlashCompleter(Completer):
 
     def __init__(
         self,
-        words: List[str],
-        metas: Optional[Dict[str, str]] = None,
-        tiers: Optional[Dict[str, str]] = None,
-        history: Optional[List[str]] = None,
+        words: list[str],
+        metas: Optional[dict[str, str]] = None,
+        tiers: Optional[dict[str, str]] = None,
+        history: Optional[list[str]] = None,
     ) -> None:
         self._words = list(words)
         self._metas = dict(metas or {})
-        self._tiers: Dict[str, str] = dict(tiers or {})
+        self._tiers: dict[str, str] = dict(tiers or {})
         # C-3.5 历史优先: MRU 命令名表 (含前导 "/"), 最近使用排前面
-        self._history: List[str] = list(history or [])
+        self._history: list[str] = list(history or [])
 
     def get_completions(self, document: Any, complete_event: Any) -> Any:  # noqa: C901
         from ..cli.slash_tier import slash_command_tier
@@ -638,7 +660,7 @@ class _SlashCompleter(Completer):
 
         # ---- 命令级: 模糊匹配 (C-3.1) + 历史优先 (C-3.5) ----
         low = rest.lower().strip()
-        ranked: List[Tuple[int, int, int, str]] = []
+        ranked: list[tuple[int, int, int, str]] = []
         for idx, w in enumerate(self._words):
             name = w[1:]  # 去掉前导 "/"
             rank = _fuzzy_rank(name.lower(), low)
@@ -694,7 +716,8 @@ __all__ = [
     "_SPLASH_FRAMES", "_STYLE_DICT", "_SUCCESS", "_SlashCompleter", "_TEXT",
     "_TEXT_STRONG", "_TuiLogHandler", "_WARNING", "_ask_user_plain", "_bm",
     "_bridge_meta", "_disp_width", "_display_width", "_env_flag", "_fuzzy_rank",
-    "_head", "_known_subcommands", "_split_flat_lines", "_subs", "_wcswidth",
+    "_greedy_wrap_height", "_head", "_known_subcommands", "_split_flat_lines",
+    "_subs", "_wcswidth",
     "_wcswidth_impl", "annotations", "logging", "lru_cache", "math",
     "os", "re", "shutil", "sys", "t",
     "threading", "time", "to_filter",

@@ -35,6 +35,7 @@ import uuid
 from .proc import normalize_shell_command
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+import builtins
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ class ShellJob:
         self.error: Optional[str] = None
         self.pid: Optional[int] = None
         self.ended_at: Optional[float] = None
-        self._lines: List[str] = []
+        self._lines: list[str] = []
         self._bytes = 0
         self._lock = threading.Lock()
         self._proc: Optional[subprocess.Popen] = None
@@ -169,7 +170,7 @@ class ShellJob:
 
     # ---------------------------------------------------------- 查询
     @property
-    def live_lines(self) -> List[str]:
+    def live_lines(self) -> list[str]:
         with self._lock:
             return list(self._lines)
 
@@ -188,7 +189,7 @@ class ShellJob:
         window = lines[offset:offset + limit]
         return "\n".join(window), total
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "job_id": self.job_id,
             "command": self.command,
@@ -222,7 +223,7 @@ class BackgroundShellManager:
         self.home = Path(home) if home is not None else _default_home()
         self.dir = self.home / "background_shell"
         self.dir.mkdir(parents=True, exist_ok=True)
-        self._jobs: Dict[str, ShellJob] = {}
+        self._jobs: dict[str, ShellJob] = {}
         self._lock = threading.Lock()
 
     # ---------------------------------------------------------- 启动
@@ -240,7 +241,7 @@ class BackgroundShellManager:
 
     def start(self, command: str, cwd: Optional[str] = None,
               timeout: Optional[float] = None,
-              env: Optional[Dict[str, str]] = None) -> ShellJob:
+              env: Optional[dict[str, str]] = None) -> ShellJob:
         """异步启动一条 shell 命令, 立即返回 job (不阻塞)。
 
         ``timeout`` 为可选软超时 (达到后自动 kill 进程树, 防失控)。
@@ -353,8 +354,8 @@ class BackgroundShellManager:
             return None
         return self._rehydrate(job_id)
 
-    def list(self, *, limit: int = 20) -> List[ShellJob]:
-        jobs: List[ShellJob] = []
+    def list(self, *, limit: int = 20) -> builtins.list[ShellJob]:
+        jobs: list[ShellJob] = []
         with self._lock:
             for job in list(self._jobs.values()):
                 jobs.append(job)
@@ -376,7 +377,7 @@ class BackgroundShellManager:
         return jobs[:limit]
 
     def status_dict(self, job_id: Optional[str] = None,
-                    *, tail: int = 0) -> Dict[str, Any]:
+                    *, tail: int = 0) -> dict[str, Any]:
         """聚合状态; 不指定 job_id 时返回全部任务的概览。"""
         if job_id:
             job = self.get(job_id)
@@ -403,7 +404,7 @@ class BackgroundShellManager:
         job = self.get(job_id)
         return job.tail(n) if job else f"[错误] 后台任务 {job_id} 未找到"
 
-    def tail_since(self, job_id: str, offset: int = 0, limit: int = 100) -> Dict[str, Any]:
+    def tail_since(self, job_id: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
         """增量读一段后台任务的新输出。返回 dict: text / next_offset / ok。"""
         job = self.get(job_id)
         if job is None:
@@ -480,8 +481,8 @@ class BackgroundShellManager:
         return removed
 
 
-def _count_status(jobs: List[ShellJob]) -> Dict[str, int]:
-    by: Dict[str, int] = {}
+def _count_status(jobs: list[ShellJob]) -> dict[str, int]:
+    by: dict[str, int] = {}
     for j in jobs:
         by[j.status] = by.get(j.status, 0) + 1
     return by
@@ -516,7 +517,7 @@ def strip_bg_prefix(command: str) -> str:
 
 def run_in_background(command: str, cwd: Optional[str] = None,
                       timeout: Optional[float] = None,
-                      env: Optional[Dict[str, str]] = None) -> ShellJob:
+                      env: Optional[dict[str, str]] = None) -> ShellJob:
     """工具层便捷入口: 解析 ``! cmd`` 并异步执行, 返回 job。"""
     real = strip_bg_prefix(command).strip()
     if not real:

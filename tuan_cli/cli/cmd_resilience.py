@@ -31,7 +31,7 @@ from ._ui_singleton import console
 
 # ---------------------------------------------------------------- 配置键提取
 
-def _cfg_retry(config: Any) -> Dict[str, Any]:
+def _cfg_retry(config: Any) -> dict[str, Any]:
     """重试策略配置。"""
     return {
         "max_retries": int(config.get("agent.max_retries", 3) or 0),
@@ -41,7 +41,7 @@ def _cfg_retry(config: Any) -> Dict[str, Any]:
     }
 
 
-def _cfg_ratelimit(config: Any) -> Dict[str, Any]:
+def _cfg_ratelimit(config: Any) -> dict[str, Any]:
     """限流配置。"""
     rl = config.get("model.rate_limit", {}) or {}
     if isinstance(rl, dict):
@@ -53,7 +53,7 @@ def _cfg_ratelimit(config: Any) -> Dict[str, Any]:
     return {"enabled": False, "max_rpm": 0, "max_concurrent": 1}
 
 
-def _cfg_breaker(config: Any) -> Dict[str, Any]:
+def _cfg_breaker(config: Any) -> dict[str, Any]:
     """熔断器配置。"""
     cb = config.get("circuit_breaker", {}) or {}
     if isinstance(cb, dict):
@@ -66,7 +66,7 @@ def _cfg_breaker(config: Any) -> Dict[str, Any]:
     return {"enabled": False, "failure_threshold": 5, "cooldown": 30.0, "success_threshold": 1}
 
 
-def _cfg_failover(config: Any) -> Dict[str, Any]:
+def _cfg_failover(config: Any) -> dict[str, Any]:
     """故障转移配置。"""
     fo = config.get("model.failover", {}) or {}
     fallbacks = config.get("model.fallbacks", []) or []
@@ -81,14 +81,14 @@ def _cfg_failover(config: Any) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- 实时状态
 
-def _runtime_status() -> Dict[str, Any]:
+def _runtime_status() -> dict[str, Any]:
     """从 Agent 的内核构建器拿韧性运行时状态 (无 Agent 时降级为配置态)。"""
     from ..core.resilience import AgentResilience
     from ..app import build_kernel
 
     kernel = build_kernel()
     res = AgentResilience(kernel.config if hasattr(kernel, "config") else Config(), kernel)
-    status: Dict[str, Any] = res.status()
+    status: dict[str, Any] = res.status()
     return status
 
 
@@ -176,12 +176,12 @@ def _resilience_status(json_mode: bool) -> int:
     return 0
 
 
-def _load_failover_history(limit: int) -> List[Dict[str, Any]]:
+def _load_failover_history(limit: int) -> list[dict[str, Any]]:
     """读取 ~/.tuan/failover_history.jsonl 的最近 limit 条故障转移记录。"""
     path = Path.home() / ".tuan" / "failover_history.jsonl"
     if not path.exists():
         return []
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -310,11 +310,11 @@ def _resilience_breaker(args: Any, json_mode: bool) -> int:
     console.print("\n[bold]=== 熔断器状态 ===[/bold]\n")
     state = stats.get("state", "closed")
     if state == "closed":
-        console.print(f"  状态: [green]CLOSED[/green] (正常放行)")
+        console.print("  状态: [green]CLOSED[/green] (正常放行)")
     elif state == "half_open":
-        console.print(f"  状态: [yellow]HALF_OPEN[/yellow] (冷却到期, 放行试探请求)")
+        console.print("  状态: [yellow]HALF_OPEN[/yellow] (冷却到期, 放行试探请求)")
     else:
-        console.print(f"  状态: [red]OPEN[/red] (已熔断, 快速失败)")
+        console.print("  状态: [red]OPEN[/red] (已熔断, 快速失败)")
     console.print(f"  连续失败: {stats.get('failures', 0)} "
                   f"(阈值 {breaker.failure_threshold})")
     console.print(f"  连续成功: {stats.get('successes', 0)} "
@@ -355,7 +355,7 @@ def _resilience_limiter(args: Any, json_mode: bool) -> int:
     limiter = RateLimiter.from_config(config)
     # RateLimiter 未实现 snapshot(); 用其声明属性构建等价快照 (waiting/last_wait/
     # in_flight 未被限流器追踪, 恒为 0), 避免命令因 AttributeError 崩溃。
-    snap: Dict[str, Any] = {
+    snap: dict[str, Any] = {
         "active": limiter.active,
         "rate": limiter.rate,
         "max_concurrent": getattr(limiter, "_max_concurrent", 0),
@@ -424,7 +424,7 @@ def _resilience_classify(args: Any, json_mode: bool) -> int:
     error_type = getattr(args, "type", None) or "runtime"
 
     # 构造待测异常: 支持常见类型, 便于模拟真实错误
-    type_map: Dict[str, type] = {
+    type_map: dict[str, type] = {
         "runtime": RuntimeError,
         "value": ValueError,
         "timeout": TimeoutError,

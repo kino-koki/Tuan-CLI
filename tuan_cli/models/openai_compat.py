@@ -121,12 +121,12 @@ class OpenAICompatAdapter(ModelAdapter):
 
     def chat(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
+        messages: list[dict[str, Any]],
+        tools: Optional[list[dict[str, Any]]] = None,
         stream: bool = False,
         on_token: Optional[Callable[[str], None]] = None,
         on_reason: Optional[Callable[[str], None]] = None,
-        response_format: Optional[Dict[str, Any]] = None,
+        response_format: Optional[dict[str, Any]] = None,
     ) -> ModelResponse:
         # 纵深防御: 统一补齐 assistant.tool_calls 的 type="function" 字段。
         # 这是所有 OpenAI 兼容端点的唯一出口, 在此规范化可保证无论上游哪个构造点
@@ -140,7 +140,7 @@ class OpenAICompatAdapter(ModelAdapter):
         # 不属于 chat/completions 协议, 严格端点 (OpenAI/通义/智谱等) 会以
         # "Unrecognized request argument" 400 拒绝; 各家的前缀缓存均为服务端自动
         # 生效 (DeepSeek/OpenAI/Moonshot 等), 无需显式断点。
-        kwargs: Dict[str, Any] = {"model": self.model, "messages": messages}
+        kwargs: dict[str, Any] = {"model": self.model, "messages": messages}
         if _is_openai_reasoning_model(self.model):
             kwargs["max_completion_tokens"] = self.max_tokens
         else:
@@ -161,8 +161,8 @@ class OpenAICompatAdapter(ModelAdapter):
 
     @staticmethod
     def _ensure_tool_call_types(
-        messages: List[Dict[str, Any]],
-    ) -> List[Dict[str, Any]]:
+        messages: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
         """确保 assistant.tool_calls 每项含 ``type="function"`` (OpenAI 兼容规范必需)。
 
         严格端点 (如 SenseNova) 会对缺 ``type`` 的 tool_call 返回 400
@@ -170,7 +170,7 @@ class OpenAICompatAdapter(ModelAdapter):
         仅在确有修改时才复制 (copy-on-write), 不污染调用方持有的原始 messages
         (Agent 的会话历史仍需保持原对象身份)。
         """
-        out: Optional[List[Dict[str, Any]]] = None
+        out: Optional[list[dict[str, Any]]] = None
         for i, m in enumerate(messages):
             if not isinstance(m, dict) or m.get("role") != "assistant":
                 continue
@@ -195,7 +195,7 @@ class OpenAICompatAdapter(ModelAdapter):
         return out if out is not None else messages
 
     @staticmethod
-    def _sanitize_outbound(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _sanitize_outbound(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """发送前按 chat/completions 协议清洗消息, 消除常见的 400 参数/结构问题。
 
         - 剔除非协议字段 (如本地记录用的 ``status``), 严格端点会以
@@ -209,7 +209,7 @@ class OpenAICompatAdapter(ModelAdapter):
         返回新列表, 不修改调用方持有的会话历史。
         """
         allowed = {"role", "content", "name", "tool_calls", "tool_call_id"}
-        cleaned: List[Dict[str, Any]] = []
+        cleaned: list[dict[str, Any]] = []
         declared: set = set()
         referenced: set = set()
         for raw in messages:
@@ -225,7 +225,7 @@ class OpenAICompatAdapter(ModelAdapter):
             cleaned.append(m)
         paired = declared & referenced
 
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for m in cleaned:
             role = m.get("role")
             if role == "tool":
@@ -254,14 +254,14 @@ class OpenAICompatAdapter(ModelAdapter):
 
     # ------------------------------------------------------------------ 内部
 
-    def _chat_stream(self, kwargs: Dict[str, Any], on_token: Any, on_reason: Any) -> ModelResponse:
+    def _chat_stream(self, kwargs: dict[str, Any], on_token: Any, on_reason: Any) -> ModelResponse:
         kwargs["stream"] = True
         kwargs["stream_options"] = {"include_usage": True}
-        content_parts: List[str] = []
-        reasoning_parts: List[str] = []
-        tool_acc: Dict[int, Dict[str, str]] = {}
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_acc: dict[int, dict[str, str]] = {}
         finish_reason = "stop"
-        usage: Dict[str, int] = {}
+        usage: dict[str, int] = {}
 
         for chunk in self.client.chat.completions.create(**kwargs):
             if getattr(chunk, "usage", None):
@@ -300,7 +300,7 @@ class OpenAICompatAdapter(ModelAdapter):
     # ------------------------------------------------------------ 错误分类
 
     @staticmethod
-    def classify_error(exc: Exception) -> Tuple[str, Optional[int]]:
+    def classify_error(exc: Exception) -> tuple[str, Optional[int]]:
         """把异常归类为 ('rate_limit'|'timeout'|'server'|'auth'|'other', status_code)。"""
         from .. import _http as httpx
         # 传输层异常 (可能包在业务异常里)
@@ -336,7 +336,7 @@ class OpenAICompatAdapter(ModelAdapter):
         )
 
 
-def _extract_usage(usage: Any) -> Dict[str, int]:
+def _extract_usage(usage: Any) -> dict[str, int]:
     """统一抽取 token 用量, 含 DeepSeek 的 prompt cache 命中字段。
 
     DeepSeek / OpenCode Zen 在 usage 里返回:
@@ -348,7 +348,7 @@ def _extract_usage(usage: Any) -> Dict[str, int]:
     if not usage:
         return {}
     src = usage if isinstance(usage, dict) else usage
-    out: Dict[str, int] = {}
+    out: dict[str, int] = {}
     for key in (
         "prompt_tokens", "completion_tokens",
         "prompt_cache_hit_tokens", "prompt_cache_miss_tokens",

@@ -38,7 +38,7 @@ class Watchdog:
         interval: float = 15.0,
         stall_seconds: float = 300.0,
         max_runtime: float = 1800.0,
-        judge_fn: Optional[Callable[[Any], Dict[str, Any]]] = None,
+        judge_fn: Optional[Callable[[Any], dict[str, Any]]] = None,
         heal_fn: Optional[Callable[[str, str], str]] = None,
         enabled: bool = True,
     ) -> None:
@@ -54,7 +54,7 @@ class Watchdog:
         self._thread: Optional[threading.Thread] = None
         self._checks = 0
         self._interventions = 0
-        self._log: List[Dict[str, Any]] = []
+        self._log: list[dict[str, Any]] = []
 
     # ---------------------------------------------------------- 生命周期
 
@@ -79,10 +79,10 @@ class Watchdog:
 
     # ---------------------------------------------------------- 巡检
 
-    def check_once(self) -> List[Dict[str, Any]]:
+    def check_once(self) -> list[dict[str, Any]]:
         """执行一轮巡检, 返回本轮发现的问题列表。"""
         self._checks += 1
-        findings: List[Dict[str, Any]] = []
+        findings: list[dict[str, Any]] = []
         if self.worker_pool is None:
             return findings
         now = time.time()
@@ -117,7 +117,6 @@ class Watchdog:
                         findings.append(finding)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("Watchdog.check_once(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         # 工单层面的异常状态巡检 (BLOCKED 长时间无人处理)
         if self.router is not None:
             for t in self.router.ticket_summary():
@@ -128,7 +127,7 @@ class Watchdog:
                     findings.append(finding)
         return findings
 
-    def _intervene(self, kind: str, ticket_id: str, reason: str) -> Dict[str, Any]:
+    def _intervene(self, kind: str, ticket_id: str, reason: str) -> dict[str, Any]:
         """介入: 记录 + 触发修复 (heal_fn 若提供)。"""
         self._interventions += 1
         entry = {
@@ -162,7 +161,7 @@ class Watchdog:
 
     # ---------------------------------------------------------- 状态
 
-    def metrics(self) -> Dict[str, Any]:
+    def metrics(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
             "checks": self._checks,

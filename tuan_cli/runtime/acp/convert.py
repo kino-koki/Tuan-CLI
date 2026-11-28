@@ -22,9 +22,9 @@ from typing import Any, Dict, List, Union
 from ..contract import ContentPart
 
 
-def acp_blocks_to_content_parts(blocks: List[Dict[str, Any]]) -> List[ContentPart]:
+def acp_blocks_to_content_parts(blocks: list[dict[str, Any]]) -> list[ContentPart]:
     """ACP ContentBlock[] -> kernel ContentPart[]（用户 prompt 输入用）。"""
-    out: List[ContentPart] = []
+    out: list[ContentPart] = []
     for block in blocks or []:
         btype = block.get("type")
         if btype == "text":
@@ -54,9 +54,9 @@ def acp_blocks_to_content_parts(blocks: List[Dict[str, Any]]) -> List[ContentPar
     return out
 
 
-def content_parts_to_acp(parts: List[ContentPart]) -> List[Dict[str, Any]]:
+def content_parts_to_acp(parts: list[ContentPart]) -> list[dict[str, Any]]:
     """kernel ContentPart[] -> ACP ContentBlock[]（回显 / 历史重放用）。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for part in parts or []:
         if part.type == "text":
             out.append({"type": "text", "text": part.text or ""})
@@ -73,7 +73,7 @@ def content_parts_to_acp(parts: List[ContentPart]) -> List[Dict[str, Any]]:
     return out
 
 
-def tool_result_to_acp(output: Any) -> List[Dict[str, Any]]:
+def tool_result_to_acp(output: Any) -> list[dict[str, Any]]:
     """工具输出 -> ACP ToolCallContent[]（text 内容块）。
 
     工具结果转 ACP 内容块：字符串原样，对象/数组 JSON 化，

@@ -39,11 +39,11 @@ def check_survival_items(
     config: Any = None,
     memory_store: Any = None,
     skill_manager: Any = None,
-) -> List[SurvivalItem]:
+) -> list[SurvivalItem]:
     """逐项检查 compact 后必须重建的状态。只读, 不修改任何文件。"""
     home = Path(home)
     ws = Path(workspace)
-    items: List[SurvivalItem] = []
+    items: list[SurvivalItem] = []
 
     # 1. SOUL.md 身份: home/SOUL.md 存在即从磁盘读; 不存在则用内置回退文案 (仍可用)。
     soul = home / "SOUL.md"

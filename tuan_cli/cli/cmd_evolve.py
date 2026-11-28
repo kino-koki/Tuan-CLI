@@ -29,7 +29,7 @@ def _resolve_ledger(raw: Optional[str]) -> str:
     return str(home / ".tuan" / "evolution.jsonl")
 
 
-def _split_tasks(raw: str) -> List[str]:
+def _split_tasks(raw: str) -> list[str]:
     return [t.strip() for t in raw.split(";") if t.strip()]
 
 

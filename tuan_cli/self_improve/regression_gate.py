@@ -32,12 +32,12 @@ class RegressionVerdict:
     baseline_total: float
     candidate_total: float
     delta: float
-    baseline_dims: Dict[str, float] = field(default_factory=dict)
-    candidate_dims: Dict[str, float] = field(default_factory=dict)
-    rejected_dims: List[str] = field(default_factory=list)   # 触发拒绝的维度
+    baseline_dims: dict[str, float] = field(default_factory=dict)
+    candidate_dims: dict[str, float] = field(default_factory=dict)
+    rejected_dims: list[str] = field(default_factory=list)   # 触发拒绝的维度
     reason: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "accepted": self.accepted,
             "baseline_total": round(self.baseline_total, 2),
@@ -64,10 +64,10 @@ class RegressionGate:
 
     def __init__(
         self,
-        run_task: Callable[[str], Dict[str, Any]],
-        tasks: List[str],
+        run_task: Callable[[str], dict[str, Any]],
+        tasks: list[str],
         evaluator: Optional[Evaluator] = None,
-        critical_dims: Optional[List[str]] = None,
+        critical_dims: Optional[list[str]] = None,
     ) -> None:
         self._run_task = run_task
         self._tasks = list(tasks)
@@ -79,11 +79,11 @@ class RegressionGate:
         artifact = self._run_task(task_id) or {"ok": False, "error": "empty artifact"}
         return self._evaluator.evaluate(task_id, artifact)
 
-    def baseline(self) -> Dict[str, EvaluationResult]:
+    def baseline(self) -> dict[str, EvaluationResult]:
         """跑基线任务集 (不应用候选)。"""
         return {t: self._score_task(t) for t in self._tasks}
 
-    def evaluate(self, candidate: Dict[str, Any]) -> RegressionVerdict:
+    def evaluate(self, candidate: dict[str, Any]) -> RegressionVerdict:
         """评估候选: 先测基线, 再应用候选测改进, 对比。失败时回滚。"""
         if not self._tasks:
             return RegressionVerdict(
@@ -112,8 +112,8 @@ class RegressionGate:
 
         # 3) 改进后测分
         cand_total = 0.0
-        cand_dims: Dict[str, float] = {}
-        rejected: List[str] = []
+        cand_dims: dict[str, float] = {}
+        rejected: list[str] = []
         try:
             cand = {t: self._score_task(t) for t in self._tasks}
             cand_total = sum(r.total_score for r in cand.values()) / len(cand)
@@ -128,7 +128,6 @@ class RegressionGate:
                         rollback()
                     except Exception as exc:  # noqa: BLE001 - 回滚失败不掩盖判定
                         log.warning("RegressionGate.evaluate(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
 
         # 4) 判定
         delta = cand_total - base_total
@@ -153,15 +152,15 @@ class RegressionGate:
             delta=delta, baseline_dims=base_dims, candidate_dims=cand_dims,
             rejected_dims=[], reason="candidate scored lower")
 
-    def _aggregate_dims(self, results: Dict[str, EvaluationResult]) -> Dict[str, float]:
+    def _aggregate_dims(self, results: dict[str, EvaluationResult]) -> dict[str, float]:
         """跨任务聚合各维度均值 (用于红线判定)。"""
-        agg: Dict[str, List[float]] = {}
+        agg: dict[str, list[float]] = {}
         for r in results.values():
             for dim, score in r.dims.items():
                 agg.setdefault(dim, []).append(score)
         return {k: sum(v) / len(v) for k, v in agg.items()}
 
-    def _reject(self, base_total: float, base_dims: Dict[str, float],
+    def _reject(self, base_total: float, base_dims: dict[str, float],
                 reason: str) -> RegressionVerdict:
         return RegressionVerdict(
             accepted=False, baseline_total=base_total, candidate_total=base_total,

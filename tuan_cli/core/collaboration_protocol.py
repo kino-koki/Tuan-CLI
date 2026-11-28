@@ -68,12 +68,12 @@ class CollabMessage:
     key: str  # 消息关联的黑板 key
     value: Any  # 消息内容
     priority: MessagePriority = MessagePriority.NORMAL
-    depends_on: List[str] = field(default_factory=list)  # 依赖的 key 列表
+    depends_on: list[str] = field(default_factory=list)  # 依赖的 key 列表
     timestamp: float = field(default_factory=time.time)
     version: int = 0  # key 的版本号
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "msg_id": self.msg_id,
             "msg_type": self.msg_type.value,
@@ -104,7 +104,7 @@ class Conflict:
     resolved_value: Any = None  # 解决后的值
     resolver: str = ""  # 谁解决的
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "key": self.key,
             "sender_a": self.sender_a,
@@ -133,11 +133,11 @@ class CollaborationProtocol:
     """
 
     def __init__(self) -> None:
-        self._store: Dict[str, Any] = {}
-        self._versions: Dict[str, int] = {}
-        self._messages: List[CollabMessage] = []
-        self._conflicts: List[Conflict] = []
-        self._subscribers: Dict[str, List[Callable[[str, Any], None]]] = {}
+        self._store: dict[str, Any] = {}
+        self._versions: dict[str, int] = {}
+        self._messages: list[CollabMessage] = []
+        self._conflicts: list[Conflict] = []
+        self._subscribers: dict[str, list[Callable[[str, Any], None]]] = {}
         self._lock = threading.Lock()
         self._msg_counter = 0
 
@@ -154,8 +154,8 @@ class CollaborationProtocol:
         sender: str = "unknown",
         msg_type: MessageType = MessageType.RESULT,
         priority: MessagePriority = MessagePriority.NORMAL,
-        depends_on: Optional[List[str]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        depends_on: Optional[list[str]] = None,
+        metadata: Optional[dict[str, Any]] = None,
     ) -> CollabMessage:
         """写入黑板, 带版本控制和冲突检测。"""
         with self._lock:
@@ -273,11 +273,10 @@ class CollaborationProtocol:
                 cb(key, value)
             except Exception as exc:  # noqa: BLE001
                 log.warning("CollaborationProtocol._notify_subscribers(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # ---------------------------------------------------------- 冲突解决
 
-    def get_unresolved_conflicts(self) -> List[Conflict]:
+    def get_unresolved_conflicts(self) -> list[Conflict]:
         """获取未解决的冲突。"""
         with self._lock:
             return [c for c in self._conflicts if not c.resolved]
@@ -322,7 +321,7 @@ class CollaborationProtocol:
 
     # ---------------------------------------------------------- 查询
 
-    def get_all(self) -> Dict[str, Any]:
+    def get_all(self) -> dict[str, Any]:
         """获取所有黑板内容。"""
         with self._lock:
             return dict(self._store)
@@ -332,7 +331,7 @@ class CollaborationProtocol:
         sender: Optional[str] = None,
         msg_type: Optional[MessageType] = None,
         limit: int = 100,
-    ) -> List[CollabMessage]:
+    ) -> list[CollabMessage]:
         """查询消息历史。"""
         with self._lock:
             msgs = self._messages
@@ -361,7 +360,7 @@ class CollaborationProtocol:
                     )
             return "\n\n".join(parts)
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """返回统计信息。"""
         with self._lock:
             return {

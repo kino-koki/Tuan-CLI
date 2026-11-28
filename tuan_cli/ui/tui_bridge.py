@@ -98,7 +98,7 @@ class TuiUI:
         pass
 
     # ------------------------------------------------------------ 模型提问
-    def ask_user(self, question: str, options: Optional[List[str]] = None) -> str:
+    def ask_user(self, question: str, options: Optional[list[str]] = None) -> str:
         """TUI 内提问: 渲染可选择卡片并阻塞等待 (与 QxtTUI.ask_user 同路径)。
 
         `ask_user` 工具 (session_tools._ask_user_handler) 优先探测 `ctx.ui` 上的

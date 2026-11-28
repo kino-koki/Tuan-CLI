@@ -94,8 +94,8 @@ class AcpServer(AcpConn):
         self,
         agent_provider: Any,
         *,
-        agent_info: Optional[Dict[str, str]] = None,
-        auth_methods: Optional[List[Dict[str, Any]]] = None,
+        agent_info: Optional[dict[str, str]] = None,
+        auth_methods: Optional[list[dict[str, Any]]] = None,
         workspace: str = ".",
         auth_secret: Optional[str] = None,
     ) -> None:
@@ -107,9 +107,9 @@ class AcpServer(AcpConn):
         self._auth_secret = auth_secret
         self._authenticated = False
 
-        self._sessions: Dict[str, AcpSession] = {}
+        self._sessions: dict[str, AcpSession] = {}
         self._req_id = 0
-        self._pending: Dict[Any, "asyncio.Future[Dict[str, Any]]"] = {}
+        self._pending: dict[Any, asyncio.Future[dict[str, Any]]] = {}
         self._writer: Any = None
 
         # server 自身即AcpConn（反向 RPC 的对端是 client）。把它交给 bridge，
@@ -121,23 +121,22 @@ class AcpServer(AcpConn):
                 binder(self, "")
             except Exception as exc:  # noqa: BLE001 - 绑定失败不阻断启动（权限将走拒绝）
                 log.warning("AcpServer.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # ============================================================ AcpConn 实现
-    async def session_update(self, notification: Dict[str, Any]) -> None:
+    async def session_update(self, notification: dict[str, Any]) -> None:
         """发送一条 ``session/update`` 通知。"""
         await self._write(encode_notification(SESSION_UPDATE, notification))
 
     async def request_permission(
-        self, *, session_id: str, options: List[Dict[str, Any]], tool_call: Dict[str, Any]
-    ) -> Dict[str, Any]:
+        self, *, session_id: str, options: list[dict[str, Any]], tool_call: dict[str, Any]
+    ) -> dict[str, Any]:
         """发起 ``session/request_permission`` 反向 RPC，阻塞等客户端响应。
 
         RPC 失败（异常或客户端回 error）时由调用方（interaction_bridge）兜底为 rejected。
         """
         rid = self._next_req_id()
         loop = asyncio.get_event_loop()
-        fut: "asyncio.Future[Dict[str, Any]]" = loop.create_future()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[rid] = fut
         await self._write(
             encode_request(
@@ -154,8 +153,8 @@ class AcpServer(AcpConn):
         return resp.get("result", {}) or {}
 
     async def elicitation_create(
-        self, *, session_id: str, message: str, options: List[Dict[str, Any]]
-    ) -> Dict[str, Any]:
+        self, *, session_id: str, message: str, options: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         """发起 ``elicitation/create`` 反向 RPC：向 IDE 用户提问（带选项）。
 
         这是「模型给选项让用户选」在 IDE 侧的出口 —— 与 TUI 的
@@ -167,9 +166,9 @@ class AcpServer(AcpConn):
         """
         rid = self._next_req_id()
         loop = asyncio.get_event_loop()
-        fut: "asyncio.Future[Dict[str, Any]]" = loop.create_future()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[rid] = fut
-        schema: Dict[str, Any] = (
+        schema: dict[str, Any] = (
             {
                 "type": "object",
                 "properties": {
@@ -245,7 +244,7 @@ class AcpServer(AcpConn):
         await self.serve(reader, writer)
 
     # ============================================================ 请求路由
-    async def _handle_request(self, frame: Dict[str, Any]) -> None:
+    async def _handle_request(self, frame: dict[str, Any]) -> None:
         method = frame["method"]
         req_id = frame["id"]
         params = frame.get("params") or {}
@@ -266,7 +265,7 @@ class AcpServer(AcpConn):
             return
         await self._write(encode_response(req_id, result if result is not None else {}))
 
-    def _handle_notification(self, frame: Dict[str, Any]) -> None:
+    def _handle_notification(self, frame: dict[str, Any]) -> None:
         method = frame["method"]
         params = frame.get("params") or {}
         handler = self._notification_handlers.get(method)
@@ -279,7 +278,7 @@ class AcpServer(AcpConn):
             self.log.warning("notification %s handler failed: %s", method, exc)
 
     # ============================================================ method handlers
-    async def _h_initialize(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_initialize(self, params: dict[str, Any]) -> dict[str, Any]:
         negotiated = _version.negotiate_version(params.get("protocolVersion", 1))
         agent_capabilities = {
             "loadSession": True,
@@ -308,14 +307,14 @@ class AcpServer(AcpConn):
             "agentInfo": self._agent_info,
         }
 
-    async def _h_session_new(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
         session_id = await self._call_new_session(params)
         acp = AcpSession(self, session_id, self._agent_provider)
         self._sessions[session_id] = acp
         self._schedule_available_commands(acp)
         return {"sessionId": session_id, "configOptions": [], "modes": []}
 
-    async def _h_session_load(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_load(self, params: dict[str, Any]) -> dict[str, Any]:
         # 精简版：load/resume 与 new 同构（真正重载历史由 agent_provider 负责）。
         session_id = params.get("sessionId") or str(uuid.uuid4().hex)
         acp = self._sessions.get(session_id) or AcpSession(self, session_id, self._agent_provider)
@@ -323,10 +322,10 @@ class AcpServer(AcpConn):
         self._schedule_available_commands(acp)
         return {"sessionId": session_id, "configOptions": [], "modes": []}
 
-    async def _h_session_resume(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_resume(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._h_session_load(params)
 
-    async def _h_session_fork(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_fork(self, params: dict[str, Any]) -> dict[str, Any]:
         # 优先接 agent_provider.fork_session（引擎 fork）；缺省时降级为 new。
         fn = getattr(self._agent_provider, "fork_session", None)
         new_sid = None
@@ -344,7 +343,7 @@ class AcpServer(AcpConn):
         self._schedule_available_commands(acp)
         return {"sessionId": new_sid, "configOptions": [], "modes": []}
 
-    async def _h_session_list(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_list(self, params: dict[str, Any]) -> dict[str, Any]:
         fn = getattr(self._agent_provider, "list_sessions", None)
         if callable(fn):
             try:
@@ -352,34 +351,33 @@ class AcpServer(AcpConn):
                 return {"sessions": [{"sessionId": s} for s in sessions]}
             except Exception as exc:
                 log.warning("AcpServer._h_session_list(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return {"sessions": [{"sessionId": s} for s in self._sessions.keys()]}
 
-    async def _h_session_close(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_close(self, params: dict[str, Any]) -> dict[str, Any]:
         sid = params.get("sessionId")
         await self._call_void("close_session", sid)
         self._sessions.pop(sid, None)  # type: ignore[arg-type]  # sid 缺失时无操作
         return {}
 
-    async def _h_session_delete(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_delete(self, params: dict[str, Any]) -> dict[str, Any]:
         sid = params.get("sessionId")
         await self._call_void("delete_session", sid)
         self._sessions.pop(sid, None)  # type: ignore[arg-type]  # sid 缺失时无操作
         return {}
 
-    async def _h_session_set_mode(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_set_mode(self, params: dict[str, Any]) -> dict[str, Any]:
         sid = params.get("sessionId")
         mode = params.get("modeId") or params.get("mode")
         await self._call_void("set_mode", sid, mode)
         return {}
 
-    async def _h_session_set_model(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_set_model(self, params: dict[str, Any]) -> dict[str, Any]:
         sid = params.get("sessionId")
         model_id = params.get("modelId")
         await self._call_void("set_model", sid, model_id)
         return {}
 
-    async def _h_session_prompt(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_session_prompt(self, params: dict[str, Any]) -> dict[str, Any]:
         session_id = params.get("sessionId")
         if not session_id:
             raise ValueError("session/prompt requires a sessionId")
@@ -387,7 +385,7 @@ class AcpServer(AcpConn):
         blocks = params.get("prompt") or []
         return await acp.prompt(blocks)
 
-    async def _h_authenticate(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_authenticate(self, params: dict[str, Any]) -> dict[str, Any]:
         """内部鉴权握手：校验客户端提交的密钥，成功后置 authenticated。
 
         未配置 ``auth_secret`` 时保持旧行为直接放行（authenticated=True）。
@@ -413,14 +411,13 @@ class AcpServer(AcpConn):
             "error": {"type": "invalid_credentials", "message": "鉴权密钥错误或缺失"},
         }
 
-    async def _h_logout(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _h_logout(self, params: dict[str, Any]) -> dict[str, Any]:
         fn = getattr(self._agent_provider, "logout", None)
         if callable(fn):
             try:
                 fn()
             except Exception as exc:
                 log.warning("AcpServer._h_logout(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         self._authenticated = False
         return {}
 
@@ -432,13 +429,13 @@ class AcpServer(AcpConn):
         return self._authenticated
 
     # ============================================================ notification handlers
-    def _h_session_cancel(self, params: Dict[str, Any]) -> None:
+    def _h_session_cancel(self, params: dict[str, Any]) -> None:
         sid = params.get("sessionId")
         acp = self._sessions.get(sid)  # type: ignore[arg-type]  # sid 缺失时返回 None
         if acp is not None:
             acp.cancel()
 
-    def _h_cancel_request(self, params: Dict[str, Any]) -> None:
+    def _h_cancel_request(self, params: dict[str, Any]) -> None:
         rid = params.get("requestId")
         fut = self._pending.pop(rid, None) if rid is not None else None
         if fut is not None and not fut.done():
@@ -449,7 +446,7 @@ class AcpServer(AcpConn):
 
     # ============================================================ 内部工具
     @property
-    def _request_handlers(self) -> Dict[str, Callable[[Dict[str, Any]], Any]]:
+    def _request_handlers(self) -> dict[str, Callable[[dict[str, Any]], Any]]:
         return {
             INITIALIZE: self._h_initialize,
             SESSION_NEW: self._h_session_new,
@@ -467,7 +464,7 @@ class AcpServer(AcpConn):
         }
 
     @property
-    def _notification_handlers(self) -> Dict[str, Callable[[Dict[str, Any]], None]]:
+    def _notification_handlers(self) -> dict[str, Callable[[dict[str, Any]], None]]:
         return {
             SESSION_CANCEL: self._h_session_cancel,
             CANCEL_REQUEST_NOTIFICATION: self._h_cancel_request,
@@ -489,7 +486,7 @@ class AcpServer(AcpConn):
         loop = asyncio.get_event_loop()
         loop.call_soon(lambda: asyncio.ensure_future(acp.emit_available_commands_update()))
 
-    async def _call_new_session(self, params: Dict[str, Any]) -> str:
+    async def _call_new_session(self, params: dict[str, Any]) -> str:
         fn = getattr(self._agent_provider, "new_session", None)
         if callable(fn):
             try:
@@ -498,7 +495,6 @@ class AcpServer(AcpConn):
                     return sid
             except Exception as exc:
                 log.warning("AcpServer._call_new_session(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return str(uuid.uuid4().hex)
 
     async def _call_void(self, name: str, *args: Any) -> None:
@@ -513,7 +509,7 @@ class AcpServer(AcpConn):
         self._req_id += 1
         return self._req_id
 
-    async def _write(self, frame: Dict[str, Any]) -> None:
+    async def _write(self, frame: dict[str, Any]) -> None:
         if self._writer is None:
             return
         s = json.dumps(frame, ensure_ascii=False) + "\n"
@@ -524,7 +520,6 @@ class AcpServer(AcpConn):
                 await w.drain()
             except Exception as exc:
                 log.warning("AcpServer._write(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         else:
             w.write(s)
             flush = getattr(w, "flush", None)
@@ -533,7 +528,6 @@ class AcpServer(AcpConn):
                     flush()
                 except Exception as exc:
                     log.warning("AcpServer._write(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
 
 # ============================================================ 流/重定向辅助

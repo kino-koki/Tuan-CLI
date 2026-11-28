@@ -122,14 +122,14 @@ def _ensure_dir(path: Path) -> Optional[Path]:
         return None
 
 
-def _fallback_candidates() -> List[Path]:
+def _fallback_candidates() -> list[Path]:
     """opt-in 自动工作区候选链: 首选不可用时的回退 (按序尝试)。
 
     首选 (``~\\Tuan-Workspace``, 跨机器可移植) 不可写时, 退到 tuan 自己的
     home (``~/.tuan/workspace``, 与配置/会话同源)。位置选择永不应成为启动
     阻塞项: 若全部失败, 调用方回退 CWD。
     """
-    out: List[Path] = []
+    out: list[Path] = []
     try:
         from .config.loader import home_dir
 
@@ -139,7 +139,7 @@ def _fallback_candidates() -> List[Path]:
     return out
 
 
-def _builtin_candidates() -> List[Path]:
+def _builtin_candidates() -> list[Path]:
     """完整内置候选链 (仅 opt-in 自动工作区模式使用): 首选 + 回退。"""
     return [DEFAULT_WORKSPACE_DIR, *_fallback_candidates()]
 
@@ -197,7 +197,7 @@ def auto_workspace() -> str:
     return os.path.abspath(os.getcwd())
 
 
-def workspace_source() -> Tuple[str, str]:
+def workspace_source() -> tuple[str, str]:
     """返回 ``(工作目录绝对路径, 来源标签)`` —— 供 ``tuan workspace`` 展示。
 
     来源标签: ``env`` | ``config`` | ``cwd`` | ``default (内置独立工作区)``。
@@ -225,7 +225,7 @@ def ensure_default_workspace() -> str:
     return default_workspace()
 
 
-def workspace_explicitly_set(argv: Optional[List[str]] = None) -> Optional[str]:
+def workspace_explicitly_set(argv: Optional[list[str]] = None) -> Optional[str]:
     """检测用户是否**显式**指定了工作目录; 是则返回来源标签, 否则 None。
 
     显式来源: ``TUAN_WORKSPACE`` 环境变量 / ``--workspace`` 命令行参数 /
@@ -250,7 +250,7 @@ def _auto_workspace_opted_in() -> bool:
     return os.environ.get(AUTO_WORKSPACE_ENV_VAR, "").strip() not in ("", "0", "false", "False")
 
 
-def maybe_enter_default_workspace(argv: Optional[List[str]] = None) -> Optional[str]:
+def maybe_enter_default_workspace(argv: Optional[list[str]] = None) -> Optional[str]:
     """按需进入默认工作目录。
 
     现行默认 (2026-10-18 起): **不跳转** —— 尊重用户启动时的当前目录, 直接

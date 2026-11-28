@@ -51,16 +51,16 @@ class ProbeResult:
     dim: str
     ok: bool
     detail: str
-    checks: List[str] = field(default_factory=list)
+    checks: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"dim": self.dim, "ok": self.ok,
                 "detail": self.detail, "checks": list(self.checks)}
 
 
 def _probe_fail_closed_default() -> ProbeResult:
     """注入一个必然 spawn 失败的 PreToolUse hook，断言默认阻断。"""
-    checks: List[str] = []
+    checks: list[str] = []
     try:
         from ..hooks.manager import HookManager
         cfg = {
@@ -105,7 +105,7 @@ def _probe_fail_closed_default() -> ProbeResult:
 
 
 def _probe_audit_replay() -> ProbeResult:
-    checks: List[str] = []
+    checks: list[str] = []
     try:
         from ..harden.crypto_provider import SoftwareProvider
         from ..core.audit_correlation import AuditCorrelator, CorrelationAlert
@@ -147,7 +147,7 @@ def _probe_audit_replay() -> ProbeResult:
 
 
 def _probe_config_correctness() -> ProbeResult:
-    checks: List[str] = []
+    checks: list[str] = []
     try:
         from ..config.security_schema import validate_security_config
         e1, _ = validate_security_config({"sandbox": "not-a-dict"})
@@ -181,7 +181,7 @@ def _probe_config_correctness() -> ProbeResult:
 
 
 def _probe_least_authority() -> ProbeResult:
-    checks: List[str] = []
+    checks: list[str] = []
     try:
         from ..tools.mcp.policy import MCPPolicyStore, ServerTier
         with tempfile.TemporaryDirectory(prefix="tuan-probe-") as td, \
@@ -212,7 +212,7 @@ def _probe_least_authority() -> ProbeResult:
 
 
 def _probe_local_offline_i18n() -> ProbeResult:
-    checks: List[str] = []
+    checks: list[str] = []
     try:
         from .. import i18n
         langs = i18n.available_languages()
@@ -234,7 +234,7 @@ def _probe_local_offline_i18n() -> ProbeResult:
 
 
 def _probe_verifiable_parity() -> ProbeResult:
-    checks: List[str] = []
+    checks: list[str] = []
     try:
         from ..tui.parity import parity_validate, matrix
         problems = parity_validate()
@@ -242,7 +242,7 @@ def _probe_verifiable_parity() -> ProbeResult:
         if problems:
             return ProbeResult(catalog.SUPERIORITY_DIMENSIONS[5], False,
                                f"parity_validate 有问题: {problems[:2]}", checks)
-        s: Dict[str, Any] = matrix.summary()
+        s: dict[str, Any] = matrix.summary()
         checks.append(f"Codex TUI 模块树 {s['total_modules']} 个")
         if s["total_modules"] != 165:
             return ProbeResult(catalog.SUPERIORITY_DIMENSIONS[5], False,
@@ -276,7 +276,7 @@ def _probe_verifiable_parity() -> ProbeResult:
                            f"探针异常: {type(exc).__name__}: {exc}", checks)
 
 
-PROBES: Dict[str, Callable[[], ProbeResult]] = {
+PROBES: dict[str, Callable[[], ProbeResult]] = {
     catalog.SUPERIORITY_DIMENSIONS[0]: _probe_fail_closed_default,
     catalog.SUPERIORITY_DIMENSIONS[1]: _probe_audit_replay,
     catalog.SUPERIORITY_DIMENSIONS[2]: _probe_config_correctness,
@@ -286,15 +286,15 @@ PROBES: Dict[str, Callable[[], ProbeResult]] = {
 }
 
 
-def probe_all() -> Dict[str, ProbeResult]:
+def probe_all() -> dict[str, ProbeResult]:
     return {dim: fn() for dim, fn in PROBES.items()}
 
 
-def verified_ahead(results: Dict[str, ProbeResult]) -> Dict[str, Any]:
+def verified_ahead(results: dict[str, ProbeResult]) -> dict[str, Any]:
     """只有探针通过的维度，其 ahead 模块才计入「已证实领先」。"""
     ahead = evidence.ahead_by_dimension()
-    verified: Dict[str, List[str]] = {}
-    unverified: Dict[str, List[str]] = {}
+    verified: dict[str, list[str]] = {}
+    unverified: dict[str, list[str]] = {}
     for dim, mods in ahead.items():
         r = results.get(dim)
         if r is not None and r.ok:
@@ -311,6 +311,6 @@ def verified_ahead(results: Dict[str, ProbeResult]) -> Dict[str, Any]:
     }
 
 
-def constants() -> Dict[str, Any]:
+def constants() -> dict[str, Any]:
     return {"dimensions": list(catalog.SUPERIORITY_DIMENSIONS),
             "probes": list(PROBES)}

@@ -68,23 +68,23 @@ class ProgramStatus:
     kind: Optional[ProgramStatusKind] = None
 
     @classmethod
-    def idle(cls) -> "ProgramStatus":
+    def idle(cls) -> ProgramStatus:
         return cls("idle")
 
     @classmethod
-    def working(cls) -> "ProgramStatus":
+    def working(cls) -> ProgramStatus:
         return cls("working")
 
     @classmethod
-    def blocked(cls, kind: ProgramStatusKind) -> "ProgramStatus":
+    def blocked(cls, kind: ProgramStatusKind) -> ProgramStatus:
         return cls("blocked", kind)
 
     @classmethod
-    def done(cls) -> "ProgramStatus":
+    def done(cls) -> ProgramStatus:
         return cls("done")
 
     @classmethod
-    def error(cls) -> "ProgramStatus":
+    def error(cls) -> ProgramStatus:
         return cls("error")
 
     def iterm_label(self) -> str:
@@ -200,7 +200,7 @@ class _SessionStatusState:
             if self._status is not CachedStatus.CLEARED:
                 self._status = CachedStatus.INVALIDATED
 
-    def snapshot(self) -> Tuple[str, str, int]:
+    def snapshot(self) -> tuple[str, str, int]:
         with self._lock:
             return self._status.value, self._detail, self._emits
 
@@ -270,7 +270,7 @@ def invalidate_terminal_program_status() -> None:
     _SESSION_STATUS_STATE.invalidate()
 
 
-def session_status_snapshot() -> Tuple[str, str, int]:
+def session_status_snapshot() -> tuple[str, str, int]:
     """本地化增强：可观测缓存状态（测试/审计用）。"""
     return _SESSION_STATUS_STATE.snapshot()
 

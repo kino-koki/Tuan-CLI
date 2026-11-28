@@ -45,7 +45,7 @@ def register_misc_compat(sub: Any) -> None:
     sk.set_defaults(func="cmd_skills")
 
     # 同时注册独立 craft 命令 (两种入口等价)
-    cr = sub.add_parser("craft", help="Tuan-Craft 组件工坊 (感通模式组件)")
+    cr = sub.add_parser("craft", help="Tuan-Craft 组件工坊 (auto模式组件)")
     crsub = cr.add_subparsers(dest="skills_action")  # 复用 skills_action 分流
     crsub.add_parser("list", help="列出远程可用的 craft 组件")
     crsub.add_parser("installed", help="列出本地已安装的 craft 组件")

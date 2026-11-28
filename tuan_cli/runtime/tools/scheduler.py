@@ -31,19 +31,19 @@ class SchedulerTask(Generic[T]):
 @dataclass
 class _Scheduled:
     task: SchedulerTask
-    future: "asyncio.Future"
+    future: asyncio.Future
 
 
 class ToolScheduler(Generic[T]):
     """细粒度工具调度器。"""
 
     def __init__(self) -> None:
-        self._active: List[_Scheduled] = []
-        self._queued: List[_Scheduled] = []
+        self._active: list[_Scheduled] = []
+        self._queued: list[_Scheduled] = []
 
     # ---- 对外 API ----------------------------------------------------------
 
-    def add(self, task: SchedulerTask[T]) -> "asyncio.Future":
+    def add(self, task: SchedulerTask[T]) -> asyncio.Future:
         """提交一个任务，返回其完成 future。
 
         若与已激活或已排队（在其之前）的任务冲突则排队，否则立即开始。
@@ -57,7 +57,7 @@ class ToolScheduler(Generic[T]):
             self._start(scheduled)
         return future
 
-    async def run_batch(self, tasks: List[SchedulerTask[T]]) -> List[T]:
+    async def run_batch(self, tasks: list[SchedulerTask[T]]) -> list[T]:
         """调度一批任务并等待全部完成，按输入顺序返回结果。"""
         futures = [self.add(t) for t in tasks]
         return list(await asyncio.gather(*futures))
@@ -67,11 +67,11 @@ class ToolScheduler(Generic[T]):
     def _is_blocked(
         self,
         task: SchedulerTask[T],
-        queued_before: List[_Scheduled],
+        queued_before: list[_Scheduled],
     ) -> bool:
         return self._conflicts_any(task, self._active) or self._conflicts_any(task, queued_before)
 
-    def _conflicts_any(self, task: SchedulerTask[T], candidates: List[_Scheduled]) -> bool:
+    def _conflicts_any(self, task: SchedulerTask[T], candidates: list[_Scheduled]) -> bool:
         return any(
             ToolAccesses.conflict(task.accesses, c.task.accesses) for c in candidates
         )
@@ -99,7 +99,7 @@ class ToolScheduler(Generic[T]):
         self._start_queued()
 
     def _start_queued(self) -> None:
-        still: List[_Scheduled] = []
+        still: list[_Scheduled] = []
         for task in self._queued:
             if self._is_blocked(task.task, still):
                 still.append(task)

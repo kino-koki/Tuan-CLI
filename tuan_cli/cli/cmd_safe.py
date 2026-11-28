@@ -445,7 +445,7 @@ def _cmd_bench(args: Any) -> int:
         except Exception:  # noqa: BLE001
             prev_archive = None
 
-    console.print(f"\n[bold]=== 青小团 · 安全基准 (一键复现) ===[/bold]\n")
+    console.print("\n[bold]=== 青小团 · 安全基准 (一键复现) ===[/bold]\n")
     console.print(f"[dim]引擎: 本仓库代码 + 当前 Python 运行时 ({py})\n[/dim]")
 
     results: dict[str, Any] = {}

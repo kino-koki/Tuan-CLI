@@ -41,7 +41,7 @@ KNOWN_PROVIDERS = tuple(list(ALL_PROVIDER_NAMES) + ["openai-compatible", "anthro
 # 58 家开箱即用的供应商预设: 选了就自动带好 base_url / 推荐模型 / 密钥变量。
 # 用户 `tuan models` 直接挑一家即可, 不用手填任何地址。
 # 保持向后兼容: 旧代码中 `PROVIDER_PRESETS["deepseek"]` 仍可工作。
-PROVIDER_PRESETS: Dict[str, Dict[str, str]] = {
+PROVIDER_PRESETS: dict[str, dict[str, str]] = {
     p.name: p.to_dict() for p in ALL_PROVIDERS
 }
 # 补充 anthropic-gw (向后兼容, 与 anthropic 共享 base_url/api_key)
@@ -82,6 +82,22 @@ def create_adapter(config: Any) -> ModelAdapter:
 
     provider = config.get("model.provider", "deepseek")
     base_url = config.get("model.base_url")
+
+    # ---- SenseNova 旧域名自动迁移 (2026-11) ----
+    # token.sensenova.cn 已停止 OpenAI 兼容服务, 一切请求均返回
+    # 400 OUT_OF_RANGE。老用户 config 里残留的旧域名会粘性报错,
+    # 这里做透明迁移, 用户无需手动改配置。
+    if isinstance(base_url, str) and "token.sensenova.cn" in base_url:
+        base_url = base_url.replace(
+            "token.sensenova.cn", "token.sensenova.ai",
+        )
+        # config 可能是简单对象, set_user 不一定存在; 失败时静默降级 (仅本次生效)
+        if hasattr(config, "set_user"):
+            try:
+                config.set_user("model.base_url", base_url)
+            except Exception:  # noqa: BLE001
+                pass
+
     # ---- 思考型模型智能放宽读超时 ----
     # 这类模型思考期可能长时间不吐 token, 分片空闲一旦超过 read_timeout 就被
     # httpx 判超时 → 反复重试 → "卡死"。口径统一见 timeout_policy: 陈旧的
@@ -102,7 +118,7 @@ def create_adapter(config: Any) -> ModelAdapter:
             )
     # 显式标注共同基类: 否则 mypy 会按 anthropic 分支把变量收窄成
     # type[AnthropicAdapter], else 分支赋 OpenAICompatAdapter 即报不兼容。
-    adapter_cls: Type[ModelAdapter]
+    adapter_cls: type[ModelAdapter]
     if provider == "anthropic":
         from .anthropic import AnthropicAdapter  # 延迟导入: 避免启动时加载 httpx
         adapter_cls = AnthropicAdapter

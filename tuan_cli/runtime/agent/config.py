@@ -26,7 +26,7 @@ class LoopControl:
     compaction_trigger_ratio: float = 0.8
 
     @staticmethod
-    def defaults() -> "LoopControl":
+    def defaults() -> LoopControl:
         return LoopControl()
 
 

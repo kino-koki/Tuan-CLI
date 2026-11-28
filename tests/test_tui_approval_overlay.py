@@ -348,8 +348,8 @@ class TestE7CardWiring:
 class TestAttribution:
     def test_license_files_reproduced_verbatim(self):
         root = Path(__file__).resolve().parents[1]
-        lic = (root / "THIRD_PARTY_LICENSES" / "Codex-LICENSE.txt").read_text()
-        notice = (root / "THIRD_PARTY_LICENSES" / "Codex-NOTICE.txt").read_text()
+        lic = (root / "THIRD_PARTY_LICENSES" / "Codex-LICENSE.txt").read_text(encoding="utf-8")
+        notice = (root / "THIRD_PARTY_LICENSES" / "Codex-NOTICE.txt").read_text(encoding="utf-8")
         assert "Apache License" in lic and "Version 2.0" in lic
         # 上游 NOTICE 用的是不换行空格 (U+00A0), 原文照抄不改
         flat = notice.replace("\xa0", " ")
@@ -358,7 +358,7 @@ class TestAttribution:
 
     def test_notice_has_codex_attribution_and_disclaimer(self):
         root = Path(__file__).resolve().parents[1]
-        text = (root / "NOTICE").read_text()
+        text = (root / "NOTICE").read_text(encoding="utf-8")
         assert "openai/codex" in text and "Apache License 2.0" in text
         assert "NO Rust source code is copied" in text
         assert "does not endorse" in text

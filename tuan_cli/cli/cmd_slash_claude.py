@@ -159,7 +159,6 @@ def cmd_cd(agent: Any, arg: str) -> None:
         _LC.emit("CwdChanged", {"cwd": target})
     except Exception as exc:  # noqa: BLE001 - 通知类吞异常
         log.warning("cmd_cd(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     ui.success(f"当前目录: {os.getcwd()}")
 
 
@@ -461,7 +460,6 @@ def cmd_theme(agent: Any, arg: str) -> None:
             config.set_user("ui.theme", name)
         except Exception as exc:
             log.warning("cmd_theme(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     ui.success(f"已切换主题: {name}")
 
 
@@ -484,7 +482,6 @@ def cmd_color(agent: Any, arg: str) -> None:
             config.set_user("ui.color", scheme)
         except Exception as exc:
             log.warning("cmd_color(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     ui.success(f"已切换配色: {scheme}")
 
 
@@ -523,7 +520,6 @@ def cmd_loop(agent: Any, arg: str) -> None:
                 config.set_user("loop.provider", name)
             except Exception as exc:
                 log.warning("cmd_loop(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         # 若切换到 DevLoop，提示已就绪
         if name == "devloop":
             ui.info("  自主开发循环已就绪。提交任务后 Agent 会自动 检索→验证→分解→编排。")

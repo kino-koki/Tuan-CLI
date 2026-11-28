@@ -59,7 +59,7 @@ class MessageBus:
         self._inbox_dir.mkdir(parents=True, exist_ok=True)
         self._registry_dir.mkdir(parents=True, exist_ok=True)
 
-    def register(self, session_id: str, meta: Optional[Dict[str, Any]] = None) -> None:
+    def register(self, session_id: str, meta: Optional[dict[str, Any]] = None) -> None:
         """注册当前会话 (写入心跳文件, 暴露 session_id/模型/工作区)。"""
         from .atomicio import atomic_write_text
         reg_file = self._registry_dir / f"{session_id}.json"
@@ -86,7 +86,6 @@ class MessageBus:
                 atomic_write_text(reg_file, json.dumps(info, ensure_ascii=False))
         except Exception as exc:  # noqa: BLE001
             log.warning("MessageBus.heartbeat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def unregister(self, session_id: str) -> None:
         """注销会话。"""
@@ -122,15 +121,15 @@ class MessageBus:
         log.info("消息已发送: %s → %s (id=%s)", from_session, to_session, msg.id)
         return msg.id
 
-    def receive(self, session_id: str, mark_read: bool = True) -> List[BusMessage]:
+    def receive(self, session_id: str, mark_read: bool = True) -> list[BusMessage]:
         """读取指定会话的所有未过期、未读消息。"""
         inbox = self._inbox_dir / f"{session_id}.jsonl"
         if not inbox.exists():
             return []
 
         now = time.time()
-        messages: List[BusMessage] = []
-        remaining_lines: List[str] = []
+        messages: list[BusMessage] = []
+        remaining_lines: list[str] = []
 
         try:
             with open(inbox, "r", encoding="utf-8") as f:
@@ -183,10 +182,10 @@ class MessageBus:
 
         return messages
 
-    def list_agents(self, include_self: bool = True, session_id: str = "") -> List[Dict[str, Any]]:
+    def list_agents(self, include_self: bool = True, session_id: str = "") -> list[dict[str, Any]]:
         """列出所有活跃的会话/代理 (心跳在 STALE 时限内)。"""
         now = time.time()
-        agents: List[Dict[str, Any]] = []
+        agents: list[dict[str, Any]] = []
 
         for reg_file in self._registry_dir.glob("*.json"):
             try:

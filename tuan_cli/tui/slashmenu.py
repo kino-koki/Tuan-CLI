@@ -186,7 +186,6 @@ class SlashMenuMixin:
                     self._app.invalidate()
                 except Exception as exc:  # noqa: BLE001
                     log.warning("SlashMenuMixin._close_slash_menu(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
     def _record_slash_usage(self, text: str) -> None:
             """记录最近使用的 slash 命令 (MRU, C-3.5 历史优先)。
@@ -204,7 +203,6 @@ class SlashMenuMixin:
                 del self._slash_history[10:]
             except Exception as exc:  # noqa: BLE001
                 log.warning("SlashMenuMixin._record_slash_usage(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def _arg_completions(self, cmd: str, partial: str) -> List[str]:
             """命令参数补全候选: /model 返回模型 ID 全集, /provider 返回供应商名。
@@ -278,7 +276,6 @@ class SlashMenuMixin:
                     self._input.buffer.text = cmd
                 except Exception as exc:
                     log.warning("SlashMenuMixin._accept_slash(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             self._slash_open = False
             self._slash_items = []
             self._slash_metas = []
@@ -289,7 +286,6 @@ class SlashMenuMixin:
                     self._app.invalidate()
                 except Exception as exc:  # noqa: BLE001
                     log.warning("SlashMenuMixin._accept_slash(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             return True
 
     def _slash_menu_rows(self) -> int:

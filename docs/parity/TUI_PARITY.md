@@ -351,7 +351,7 @@ infra             tests
 | 可视化指令 | 英文常量 | 中文常量为默认，英文原文保留供核销；ASCII-only 约束不变 |
 | `custom_terminal` 图片 | kitty / sixel | 不实现（`not_applicable`），字段保留为空，不谎称支持 |
 | 遥测/更新 | OpenAI 服务 | 本地统计，不上报、不接更新通道 |
-| 事件通道（本轮） | tokio `UnboundedSender` | 可注入 sink + **有界队列**（满则拒绝计数），不引入无界内存增长 |
+| 事件通道（本轮） | tokio `UnboundedSender` | 可注入 sink + **有界队列**（满则拒绝计数），不引入无畏内存增长 |
 | 事件日志（本轮） | `session_log` / `tracing` | 可注入 logger；**未知事件名一律不记**（防敏感字段进日志） |
 | wire 转换（本轮） | Rust 编译期类型 | **严格字段白名单**，未知字段拒绝而非透传；URL 限 http/https |
 | 脱敏（本轮） | Debug / Serialize 输出 `<redacted>` | `repr`/`str`/`format`/`to_dict`/`==` 全脱敏，`reveal()` 唯一出口且计数（更严格） |

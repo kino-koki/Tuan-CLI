@@ -24,8 +24,8 @@ class Table:
     ) -> None:
         self._title = title
         self._show_header = show_header
-        self._columns: List[dict] = []
-        self._rows: List[List[str]] = []
+        self._columns: list[dict] = []
+        self._rows: list[list[str]] = []
 
     def add_column(self, name: str, justify: str = "left", **_kw: object) -> None:
         self._columns.append({"name": name, "justify": justify})
@@ -33,8 +33,8 @@ class Table:
     def add_row(self, *cells: str) -> None:
         self._rows.append([str(c) for c in cells])
 
-    def _col_widths(self) -> List[int]:
-        widths: List[int] = []
+    def _col_widths(self) -> list[int]:
+        widths: list[int] = []
         for i, col in enumerate(self._columns):
             header_len = len(col["name"]) if self._show_header else 0
             data_max = max((len(row[i]) if i < len(row) else 0) for row in self._rows) if self._rows else 0
@@ -54,7 +54,7 @@ class Table:
 
         widths = self._col_widths()
         sep = "  ".join("-" * w for w in widths)
-        lines: List[str] = []
+        lines: list[str] = []
 
         if self._title:
             lines.append(self._title)

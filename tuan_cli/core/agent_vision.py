@@ -30,7 +30,7 @@ class VisionMixin:
     """
 
     # 这些属性由 Agent.__init__ 设置
-    pending_images: List["ImageRef"]
+    pending_images: list[ImageRef]
     model: Any
     workspace: str
     config: Any

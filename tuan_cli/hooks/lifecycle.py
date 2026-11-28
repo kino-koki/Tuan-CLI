@@ -102,7 +102,7 @@ log = logging.getLogger(__name__)
 # 操作，不是 monkeypatch emit 自己）。coverage() 会核销三张表。
 # 本轮由 ``lifecycle.emit`` 真实接线的事件（**只有这些**有本轮新增的
 # 生产派发代码）。分开登记是为了不让「既有机制已接」被算成本轮成果。
-LIFECYCLE_WIRED_EVENTS: FrozenSet[str] = frozenset({
+LIFECYCLE_WIRED_EVENTS: frozenset[str] = frozenset({
     "PreCompact", "PostCompact", "CwdChanged", "PostToolBatch",
     "PostToolUseFailure", "PermissionDenied", "PreModelSwitch",
     "PostModelSwitch", "InstructionsLoaded", "Setup",
@@ -111,18 +111,18 @@ LIFECYCLE_WIRED_EVENTS: FrozenSet[str] = frozenset({
 
 # 既有机制已接（CORE 生命周期 + B3 续轮 5 个扩展事件），本轮零改动，
 # 仅作为「有真实生产触发点」登记，不计入本轮接线成果。
-LEGACY_WIRED_EVENTS: FrozenSet[str] = frozenset({
+LEGACY_WIRED_EVENTS: frozenset[str] = frozenset({
     "SessionStart", "SessionEnd", "PreToolUse", "PostToolUse",
     "UserPromptSubmit", "Stop", "SubagentStop", "Notification",
     "DirectoryAdded", "ConfigChange", "WorktreeCreate",
     "Elicitation", "ElicitationResult", "PermissionRequest",
 })
 
-WIRED_EVENTS: FrozenSet[str] = frozenset(
+WIRED_EVENTS: frozenset[str] = frozenset(
     LIFECYCLE_WIRED_EVENTS | LEGACY_WIRED_EVENTS)
 
 # 与 CC 的**显式语义差异**（不是缺口，也不假装等价）。
-SEMANTIC_DIFFERENCES: Dict[str, str] = {
+SEMANTIC_DIFFERENCES: dict[str, str] = {
     "ConfigChange": "Tuan 在写盘成功后派发（post-hoc 通知），CC 在变更前可阻断；"
                     "B3 V 的「写盘失败不派发」契约本轮零改动",
     "Elicitation": "Tuan 不允许模型自问自答（CC 允许程序化代答）——刻意更严",
@@ -144,7 +144,7 @@ SEMANTIC_DIFFERENCES: Dict[str, str] = {
 
 _REENTRY = threading.local()
 _STATS_LOCK = threading.Lock()
-_STATS: Dict[str, int] = {
+_STATS: dict[str, int] = {
     "emitted": 0, "decision": 0, "notify": 0, "blocked": 0,
     "noop_no_hooks": 0, "reentry_suppressed": 0, "errors_swallowed": 0,
     "unknown_event": 0,
@@ -176,7 +176,7 @@ def _clean_str(s: str, limit: int = _MAX_STR) -> str:
     return _safe_hook_text(s, limit)
 
 
-def _sanitize_payload(payload: Any) -> Tuple[Dict[str, Any], int]:
+def _sanitize_payload(payload: Any) -> tuple[dict[str, Any], int]:
     """返回 (净化后 payload, 被改动字段数)。非 dict 一律拒绝，交给 emit
     按决策类 fail-closed —— 绝不把脏值变成「没配 hook」而放行。"""
     return _safe_payload(payload)
@@ -207,7 +207,7 @@ def _noop(event: str, source: str) -> LifecycleOutcome:
     return LifecycleOutcome(event, False, False, False, "", False, source)
 
 
-def _resolve_hooks(hooks: Any, owner: Optional[str]) -> Tuple[Any, str, Optional[str]]:
+def _resolve_hooks(hooks: Any, owner: Optional[str]) -> tuple[Any, str, Optional[str]]:
     """显式 hooks > owner 分桶 > 当前会话 > default。
 
     **B3 XIV（F1/F2）**：返回第三项 ``failure``，把三种「拿不到 hooks」
@@ -267,7 +267,7 @@ def _bump(key: str) -> None:
         _STATS[key] = _STATS.get(key, 0) + 1
 
 
-def emit(event: str, payload: Optional[Dict[str, Any]] = None, *,
+def emit(event: str, payload: Optional[dict[str, Any]] = None, *,
          hooks: Any = None, owner: Optional[str] = None,
          tool_name: str = "", prevent: Optional[bool] = None) -> LifecycleOutcome:
     """按官方真值表派发一个生命周期事件。
@@ -370,7 +370,7 @@ def emit(event: str, payload: Optional[Dict[str, Any]] = None, *,
         inflight.discard(event)
 
 
-def emit_preventable(event: str, payload: Optional[Dict[str, Any]] = None,
+def emit_preventable(event: str, payload: Optional[dict[str, Any]] = None,
                      **kw: Any) -> bool:
     """便捷入口：可预防动作，返回是否应当**阻止**该动作。"""
     return emit(event, payload, prevent=True, **kw).blocked

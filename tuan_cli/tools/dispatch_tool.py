@@ -34,7 +34,7 @@ from ..tools.base import Tool, ToolContext, string_prop
 log = logging.getLogger(__name__)
 
 _VALID_OPS = ("list", "route", "status")
-_VALID_MODES = ("chat", "collaboration", "gantong", "lingma", "boundless")
+_VALID_MODES = ("chat", "sync", "auto", "yolo")
 _DEFAULT_TIMEOUT = 600  # 与 `tuan dispatch` CLI 的 --timeout 默认一致
 
 _EMPTY_HINT = (
@@ -67,7 +67,7 @@ def _run_async(coro: Any, timeout: float) -> Any:
     同一线程再 asyncio.run 会抛 RuntimeError。放到新线程就两边都安全
     (与 tuan_cli/tools/browser.py 的同步/异步桥同一手法)。
     """
-    result: Dict[str, Any] = {}
+    result: dict[str, Any] = {}
 
     def _worker() -> None:
         try:
@@ -135,15 +135,15 @@ def _badge(info: Any) -> str:
     return "! 疑似同名"
 
 
-def _discover() -> List[Any]:
+def _discover() -> list[Any]:
     """并行探测本机全部代理 (复用 tuan dispatch 的 discovery 入口)。"""
 
-    async def _go() -> List[Any]:
+    async def _go() -> list[Any]:
         from ..agents.discovery import discover_agents
 
         return await discover_agents()
 
-    infos: List[Any] = _run_async(_go(), timeout=120)
+    infos: list[Any] = _run_async(_go(), timeout=120)
     return infos
 
 
@@ -155,7 +155,7 @@ def _op_list(ctx: ToolContext, **_: Any) -> str:
     from ..agents.adapters import ADAPTERS
 
     online = sum(1 for i in infos if i.healthy)
-    lines: List[str] = [f"【外部代理清单】共 {len(infos)} 家, 可用 {online} 家"]
+    lines: list[str] = [f"【外部代理清单】共 {len(infos)} 家, 可用 {online} 家"]
     for info in infos:
         inst = ADAPTERS.get(info.id)
         cmds = "/".join(inst.command) if inst else "-"
@@ -174,7 +174,7 @@ def _op_list(ctx: ToolContext, **_: Any) -> str:
 
 # ================================================================ op: route
 
-async def _execute_task(task: Any, adapter: Any) -> Tuple[int, str, str]:
+async def _execute_task(task: Any, adapter: Any) -> tuple[int, str, str]:
     """真实执行任务: 消费 adapter.run() 事件流并收集文本输出。
 
     与 `tuan dispatch run` (cmd_dispatch._run_task) 的执行路径一致:
@@ -188,7 +188,7 @@ async def _execute_task(task: Any, adapter: Any) -> Tuple[int, str, str]:
         # 工具/CLI 场景无交互审批通道: 与 tuan dispatch run 相同, 按低风险自动放行
         return "allow" if task.auto_approve_low_risk else "deny"
 
-    texts: List[str] = []
+    texts: list[str] = []
     deadline = time.monotonic() + task.timeout_sec
     agen = adapter.run(task, approve_callback=_approve)
     try:
@@ -244,7 +244,7 @@ def _op_route(ctx: ToolContext, task: Any = "", agent: Any = None,
     timeout_sec = _dispatch_timeout(cfg, timeout)
     t = _new_task(ctx, prompt, agent_id, mode, cwd, timeout_sec)
 
-    async def _decide() -> Dict[str, Any]:
+    async def _decide() -> dict[str, Any]:
         from ..agents.router import route_explain
 
         return await route_explain(t)
@@ -284,7 +284,7 @@ def _op_route(ctx: ToolContext, task: Any = "", agent: Any = None,
     # 执行走 _execute_task —— 即 cmd_dispatch._run_task 的 adapter.run 事件流。
     t0 = time.time()
 
-    async def _run() -> Tuple[int, str, str]:
+    async def _run() -> tuple[int, str, str]:
         return await _execute_task(t, chosen)
 
     code, out, status = _run_async(_run(), timeout=timeout_sec + 60)
@@ -311,12 +311,12 @@ def _op_status(ctx: ToolContext, **_: Any) -> str:
     verified = sum(1 for i in infos if i.healthy and i.score >= 100)
     cfg = _cfg_of(ctx)
 
-    lines: List[str] = [
+    lines: list[str] = [
         "【外部派活状态】",
         f"探测代理: {len(infos)} 家 (可用 {online}, 版本校验通过 {verified})",
     ]
 
-    async def _advise() -> Dict[str, Any]:
+    async def _advise() -> dict[str, Any]:
         from ..agents.base import TaskRequest
         from ..agents.router import route_explain
 
@@ -366,7 +366,7 @@ class DispatchToolPlugin(Plugin):
     # 注意: 插件名不能用 tools.dispatch —— 该名已被 dispatch_tasks 的
     # DispatchPlugin (tuan_cli/tools/dispatch.py) 占用, 重复注册会 PluginError。
     name = "tools.external_dispatch"
-    provides: List[str] = []
+    provides: list[str] = []
     requires = ["tool_registry"]
 
     def activate(self, kernel: Kernel) -> None:
@@ -405,7 +405,7 @@ class DispatchToolPlugin(Plugin):
                     "mode": {
                         "type": "string",
                         "enum": list(_VALID_MODES),
-                        "description": "route 用: 路由模式 (chat/collaboration/gantong/lingma/boundless), 默认 chat",
+                        "description": "route 用: 路由模式 (chat/sync/auto/yolo), 默认 chat",
                     },
                     "cwd": string_prop("route 用: 外部代理工作目录 (默认当前会话工作区)"),
                     "timeout": {

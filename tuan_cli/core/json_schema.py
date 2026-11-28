@@ -39,7 +39,7 @@ class SchemaResult:
         self.raw = raw              # 模型原始回答
         self.attempts = attempts    # 实际尝试次数
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "ok": self.ok,
             "value": self.value,
@@ -51,7 +51,7 @@ class SchemaResult:
 
 # ================================================================ Schema 加载
 
-def load_schema(spec: str) -> Tuple[Dict[str, Any], Optional[str]]:
+def load_schema(spec: str) -> tuple[dict[str, Any], Optional[str]]:
     """加载 JSON Schema。
 
     ``spec`` 可以是:
@@ -94,7 +94,7 @@ def load_schema(spec: str) -> Tuple[Dict[str, Any], Optional[str]]:
 
 # ================================================================ 文本注入
 
-def build_instruction(schema: Dict[str, Any], *, strict: bool = True) -> str:
+def build_instruction(schema: dict[str, Any], *, strict: bool = True) -> str:
     """构造注入系统提示的结构化输出指令。"""
     schema_json = json.dumps(schema, ensure_ascii=False, indent=2)
     strict_line = (
@@ -117,7 +117,7 @@ def untag_fence(text: str) -> str:
     return m.group(1).strip() if m else text.strip()
 
 
-def extract_json(text: str) -> Tuple[Any, Optional[str]]:
+def extract_json(text: str) -> tuple[Any, Optional[str]]:
     """从模型回答中抽取 JSON。
 
     依次尝试:
@@ -143,9 +143,9 @@ def extract_json(text: str) -> Tuple[Any, Optional[str]]:
     return None, "无法从输出中提取 JSON"
 
 
-def _scan_json(text: str) -> Tuple[Any, Optional[str]]:
+def _scan_json(text: str) -> tuple[Any, Optional[str]]:
     """用括号配对扫描最外层 JSON 对象/数组, 容忍前后缀文本。"""
-    stack: List[str] = []
+    stack: list[str] = []
     start = -1
     pairs = {"{": "}", "[": "]"}
     i = 0
@@ -185,14 +185,14 @@ def _scan_json(text: str) -> Tuple[Any, Optional[str]]:
 
 # ================================================================ 轻量校验器
 
-def validate_against(value: Any, schema: Any, path: str = "$") -> List[str]:
+def validate_against(value: Any, schema: Any, path: str = "$") -> list[str]:
     """校验 ``value`` 是否满足 ``schema``, 返回错误列表 (空=通过)。
 
     若环境中安装了真正的 ``jsonschema`` 库则委托给它, 否则用内置校验器。
     """
     try:
         import jsonschema  # noqa: F401
-        errors: List[str] = []
+        errors: list[str] = []
         validator = jsonschema.Draft7Validator(schema)
         for e in sorted(validator.iter_errors(value), key=lambda x: list(x.path)):
             errors.append(f"{e.json_path or '$'}: {e.message}")
@@ -201,7 +201,7 @@ def validate_against(value: Any, schema: Any, path: str = "$") -> List[str]:
         return _native_validate(value, schema, path)
 
 
-def _native_validate(value: Any, schema: Any, path: str) -> List[str]:
+def _native_validate(value: Any, schema: Any, path: str) -> list[str]:
     if schema is True:
         return []
     if schema is False:
@@ -209,7 +209,7 @@ def _native_validate(value: Any, schema: Any, path: str) -> List[str]:
     if not isinstance(schema, dict):
         return []
 
-    errs: List[str] = []
+    errs: list[str] = []
 
     if "oneOf" in schema:
         if not any(not _native_validate(value, sub, path) for sub in schema["oneOf"]):
@@ -372,7 +372,7 @@ def _check_format(value: str, fmt: str) -> bool:
     return True  # 未知 format 不强制
 
 
-def _match_pattern_keys(value: Dict[str, Any], pats: Dict[str, Any]) -> set:
+def _match_pattern_keys(value: dict[str, Any], pats: dict[str, Any]) -> set:
     return {k for k in value if any(re.search(p, k) for p in pats)}
 
 
@@ -427,7 +427,7 @@ def _typename(value: Any) -> str:
 
 # ================================================================ 顶层编排
 
-def produce_structured(schema: Dict[str, Any], model_hint: str = "请按 schema 输出",
+def produce_structured(schema: dict[str, Any], model_hint: str = "请按 schema 输出",
                        *, max_attempts: int = 3, strict: bool = True,
                        repair_fn: Any = None) -> SchemaResult:
     """简化的独立校验入口 (无 Agent 编排时用)。
@@ -461,7 +461,7 @@ def match_oneof_branch(value: Any, schema: Any) -> Optional[str]:
     return None
 
 
-def dispatch_builtin(schema: Dict[str, Any], value: Any, handlers: Any,
+def dispatch_builtin(schema: dict[str, Any], value: Any, handlers: Any,
                      *, key: str = "name", on_unknown: Any = None) -> Any:
     """多态分发: 依据 ``value`` 中的 ``key`` 字段从 ``handlers`` 选执行器。
 
@@ -483,7 +483,7 @@ def dispatch_builtin(schema: Dict[str, Any], value: Any, handlers: Any,
 
 # ================================================================ 顶层编排
 
-def run_structured(executor: Any, schema: Dict[str, Any], *,
+def run_structured(executor: Any, schema: dict[str, Any], *,
                    max_attempts: int = 3, strict: bool = True,
                    initial_task: str = "", on_attempt: Any = None) -> SchemaResult:
     """带修复重试的完整结构化输出流程。
@@ -516,13 +516,13 @@ def run_structured(executor: Any, schema: Dict[str, Any], *,
     return last
 
 
-def _append_repairs(raw: str, repair_msgs: List[dict]) -> str:
+def _append_repairs(raw: str, repair_msgs: list[dict]) -> str:
     """执行器只接受纯文本时, 把修复指令编码进下一条任务提示。"""
     content = repair_msgs[0]["content"] if repair_msgs else "请修正输出"
     return content
 
 
-def _try_candidate(raw: str, schema: Dict[str, Any]) -> Optional[SchemaResult]:
+def _try_candidate(raw: str, schema: dict[str, Any]) -> Optional[SchemaResult]:
     """对一次原始回答做抽取+校验, 通过返回 SchemaResult(ok=True), 否则 None。"""
     value, err = extract_json(raw)
     if err:
@@ -534,14 +534,14 @@ def _try_candidate(raw: str, schema: Dict[str, Any]) -> Optional[SchemaResult]:
     return SchemaResult(ok=True, value=value, raw=raw)
 
 
-def repair_answer(schema: Dict[str, Any], raw: str,
-                  *, strict: bool = True, max_hints: int = 6) -> List[Dict[str, Any]]:
+def repair_answer(schema: dict[str, Any], raw: str,
+                  *, strict: bool = True, max_hints: int = 6) -> list[dict[str, Any]]:
     """生成"修复提示"消息 (供 Agent 下一轮改进), 并返回应追加的消息列表。
 
     把当前失败原因整理成一条 user 指令, 让模型原地修正后重出 JSON。
     """
     value, extract_err = extract_json(raw)
-    problems: List[str] = []
+    problems: list[str] = []
     if extract_err:
         problems.append(f"你的输出无法被解析为 JSON: {extract_err}")
     else:
@@ -555,7 +555,7 @@ def repair_answer(schema: Dict[str, Any], raw: str,
     return [{"role": "user", "content": hint}]
 
 
-def summarize_errors(errors: List[str], max_group: int = 5) -> List[str]:
+def summarize_errors(errors: list[str], max_group: int = 5) -> list[str]:
     """把逐字段错误精炼成修复提示 (按属性分组, 每条取最具体的原因)。
 
     例如多个字段报错会被压缩成 "字段 X/Y/Z 不合法" 加详情的组合, 避免把
@@ -564,14 +564,14 @@ def summarize_errors(errors: List[str], max_group: int = 5) -> List[str]:
     if not errors:
         return errors
     # 提取每条错误的位置前缀 (如 $.pages 或 $.items[0]) 用于分组
-    grouped: Dict[str, List[str]] = {}
+    grouped: dict[str, list[str]] = {}
     for e in errors:
         m = re.match(r"^([^:：]+)[:：]\s*(.*)$", e)
         if m:
             grouped.setdefault(m.group(1), []).append(m.group(2))
         else:
             grouped.setdefault("", []).append(e)
-    summary: List[str] = []
+    summary: list[str] = []
     for at, details in grouped.items():
         if not details:
             continue

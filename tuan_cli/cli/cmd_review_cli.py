@@ -229,7 +229,7 @@ def cmd_batch(args: Any) -> int:
     agent 句柄），CLI 层构造完整 agent 会拖慢启动。校验后提示用户把命令送进
     REPL，避免静默假装成功。
     """
-    items: List[str] = []
+    items: list[str] = []
     raw = getattr(args, "commands", None)
     if raw:
         items = [x.strip() for x in raw if x.strip()]

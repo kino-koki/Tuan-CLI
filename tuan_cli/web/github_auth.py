@@ -36,7 +36,7 @@ _HTTP_TIMEOUT = 10  # 秒: 设备流 + 身份接口都用短超时, 出错快速
 
 # ================================================================ 底层 HTTP 封装
 
-def _http_post_form(url: str, fields: Dict[str, str], timeout: int = _HTTP_TIMEOUT) -> Dict[str, Any]:
+def _http_post_form(url: str, fields: dict[str, str], timeout: int = _HTTP_TIMEOUT) -> dict[str, Any]:
     """POST application/x-www-form-urlencoded, Accept JSON, 返回解析后的 JSON dict。
 
     非 2xx 或非 JSON 一律抛 :class:`OAuthError` (fail-closed)。
@@ -65,7 +65,7 @@ def _http_post_form(url: str, fields: Dict[str, str], timeout: int = _HTTP_TIMEO
     return _decode_json(raw, status)
 
 
-def _decode_json(raw: str, status: int) -> Dict[str, Any]:
+def _decode_json(raw: str, status: int) -> dict[str, Any]:
     try:
         data = json.loads(raw)
     except Exception as exc:  # noqa: BLE001
@@ -75,7 +75,7 @@ def _decode_json(raw: str, status: int) -> Dict[str, Any]:
     return data
 
 
-def _http_get_json(url: str, token: str, timeout: int = _HTTP_TIMEOUT) -> Dict[str, Any]:
+def _http_get_json(url: str, token: str, timeout: int = _HTTP_TIMEOUT) -> dict[str, Any]:
     """带 Bearer token 的 GET, 返回 JSON dict; 非 200 抛 :class:`OAuthError`。"""
     req = urllib.request.Request(
         url,
@@ -102,7 +102,7 @@ def _http_get_json(url: str, token: str, timeout: int = _HTTP_TIMEOUT) -> Dict[s
 
 # ================================================================ 设备流三步
 
-def start_device_flow(config: Optional[Dict[str, str]] = None) -> DeviceAuthorization:
+def start_device_flow(config: Optional[dict[str, str]] = None) -> DeviceAuthorization:
     """第 1 步: 向 GitHub 申请设备授权码 (user_code + verification_uri)。
 
     请求体只有 client_id + scope, 不在本函数里轮询 —— 轮询由 poll_for_token 负责。
@@ -120,7 +120,7 @@ def start_device_flow(config: Optional[Dict[str, str]] = None) -> DeviceAuthoriz
         return _device_auth_lenient(payload)
 
 
-def _device_auth_lenient(data: Dict[str, Any]) -> DeviceAuthorization:
+def _device_auth_lenient(data: dict[str, Any]) -> DeviceAuthorization:
     raw_user_code = data.get("user_code")
     user_code = raw_user_code if isinstance(raw_user_code, str) else ""
     raw_device_code = data.get("device_code")
@@ -143,7 +143,7 @@ def _device_auth_lenient(data: Dict[str, Any]) -> DeviceAuthorization:
     )
 
 
-def _token_from_payload(payload: Dict[str, Any]) -> TokenInfo:
+def _token_from_payload(payload: dict[str, Any]) -> TokenInfo:
     """把 GitHub token 响应转成 TokenInfo。
 
     GitHub 设备流**不返回** refresh_token, 故不能直接用 ports/oauth 里严格要求
@@ -171,7 +171,7 @@ def poll_for_token(
     device_auth: DeviceAuthorization,
     timeout: int = 300,
     on_interval: Optional[Callable[[int], None]] = None,
-    config: Optional[Dict[str, str]] = None,
+    config: Optional[dict[str, str]] = None,
 ) -> TokenInfo:
     """第 2 步: 轮询 token 端点直到用户在浏览器里完成授权 / 超时 / 被拒。
 
@@ -215,7 +215,7 @@ def poll_for_token(
         raise OAuthError(f"GitHub 设备流轮询失败: {result.error_code} {result.description}")
 
 
-def _error_status(payload: Dict[str, Any]) -> int:
+def _error_status(payload: dict[str, Any]) -> int:
     """把 GitHub token 错误响应映射到一个能被 classify_poll_result 识别的 status。
 
     GitHub 设备流错误回 200 + {"error": "..."}, 而 classify_poll_result 期望
@@ -227,7 +227,7 @@ def _error_status(payload: Dict[str, Any]) -> int:
     return 500  # 未知错误 → 触发 classify_poll_result 抛 OAuthError (含错误文本)
 
 
-def poll_once(device_code: str, config: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+def poll_once(device_code: str, config: Optional[dict[str, str]] = None) -> dict[str, Any]:
     """单次轮询 token 端点 (供 Web /api/auth/github/poll 用, 前端负责反复调用)。
 
     返回结构:
@@ -258,7 +258,7 @@ def poll_once(device_code: str, config: Optional[Dict[str, str]] = None) -> Dict
     raise OAuthError(f"GitHub 设备流轮询失败: {result.error_code} {result.description}")
 
 
-def fetch_github_identity(token: str, include_orgs: bool = True) -> Dict[str, Any]:
+def fetch_github_identity(token: str, include_orgs: bool = True) -> dict[str, Any]:
     """第 3 步: 用 access_token 读当前用户身份 (login/id/name/avatar_url [+ orgs])。"""
     user = _http_get_json(f"{_GITHUB_API}/user", token)
     orgs: list = []

@@ -47,8 +47,8 @@ class Worker:
         self,
         worker_id: str,
         ticket: Ticket,
-        run_fn: Callable[[Ticket, "Worker"], str],
-        report_callback: Callable[[str, Dict[str, Any]], None],
+        run_fn: Callable[[Ticket, Worker], str],
+        report_callback: Callable[[str, dict[str, Any]], None],
         workdir: Optional[str] = None,
         max_runtime: float = 1800.0,
     ) -> None:
@@ -60,7 +60,7 @@ class Worker:
         self.max_runtime = max_runtime
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
-        self._pending_events: List[Trigger] = []
+        self._pending_events: list[Trigger] = []
         self._events_lock = threading.Lock()
         self._progress = ""
         self._result = ""
@@ -116,14 +116,14 @@ class Worker:
         with self._events_lock:
             self._pending_events.append(trg)
 
-    def drain_events(self) -> List[Trigger]:
+    def drain_events(self) -> list[Trigger]:
         """Worker 执行逻辑可定期取走新到事件 (异步 ReAct 的"新输入")。"""
         with self._events_lock:
             evs = list(self._pending_events)
             self._pending_events.clear()
         return evs
 
-    def wait_for_input(self, timeout: float = 300.0) -> List[Trigger]:
+    def wait_for_input(self, timeout: float = 300.0) -> list[Trigger]:
         """阻塞等待用户答复 (NEEDS_INPUT 后的异步 ReAct 恢复)。
 
         Worker 调用 report_needs_input() 后, 用此方法挂起等待新输入;
@@ -145,7 +145,7 @@ class Worker:
             time.sleep(0.05)
         return []
 
-    def request_input(self, question: str, timeout: float = 300.0) -> List[Trigger]:
+    def request_input(self, question: str, timeout: float = 300.0) -> list[Trigger]:
         """报告需要用户输入并挂起等待答复 (异步 ReAct 闭环 API)。
 
         先汇报 NEEDS_INPUT (Router → 面板/TUI 呈现「需要你回答」),
@@ -194,8 +194,8 @@ class WorkerPool:
         self.workdir_root = workdir_root or ""
         self.make_runner = make_runner   # 注入 runner 工厂 (测试/真实)
         self.bus = bus                   # EventBus (订阅直通注册/注销用, 可空)
-        self._workers: Dict[str, Worker] = {}
-        self._ticket_to_worker: Dict[str, str] = {}
+        self._workers: dict[str, Worker] = {}
+        self._ticket_to_worker: dict[str, str] = {}
         self._lock = threading.Lock()
         self._reserved_slots = 0          # 人工跟进/状态请求的保留名额
 
@@ -251,7 +251,7 @@ class WorkerPool:
 
     # ---------------------------------------------------------- 汇报回传
 
-    def _on_worker_report(self, worker_id: str, report: Dict[str, Any]) -> None:
+    def _on_worker_report(self, worker_id: str, report: dict[str, Any]) -> None:
         # Worker 结束 (完成/失败/取消): 取消订阅直通, 避免已结束的 Worker 继续
         # 接收 Thread 后续事件 (泄漏)。needs_input 仍存活, 保留订阅 (等回复)。
         if report.get("status") in ("done", "failed", "cancelled"):
@@ -278,7 +278,6 @@ class WorkerPool:
             self.bus.unregister_worker(worker_id)
         except Exception as exc:  # noqa: BLE001 - 注销失败不影响主流程
             log.warning("WorkerPool._release_subscription(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def on_ticket_update(self, ticket_id: str, trg: Trigger) -> bool:
         """把 Ticket 的后续事件推给对应 Worker。
@@ -297,7 +296,7 @@ class WorkerPool:
 
     # ---------------------------------------------------------- 状态
 
-    def status(self) -> List[Dict[str, Any]]:
+    def status(self) -> list[dict[str, Any]]:
         with self._lock:
             out = []
             for wid, w in self._workers.items():

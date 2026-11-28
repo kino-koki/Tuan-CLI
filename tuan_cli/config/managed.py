@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 class SettingsSource:
     """单个设置源 (文件或环境变量)。"""
 
-    def __init__(self, name: str, priority: int, data: Dict[str, Any]) -> None:
+    def __init__(self, name: str, priority: int, data: dict[str, Any]) -> None:
         self.name = name
         self.priority = priority   # 数值越大优先级越高
         self.data = data
@@ -53,8 +53,8 @@ class ManagedSettings:
 
     def __init__(self, home: Path, hooks: Any = None) -> None:
         self.home = Path(home)
-        self._sources: List[SettingsSource] = []
-        self._locked_fields: Set[str] = set()
+        self._sources: list[SettingsSource] = []
+        self._locked_fields: set[str] = set()
         self.hooks = hooks
         self._load_all()
 
@@ -86,7 +86,7 @@ class ManagedSettings:
         if env_data:
             self._sources.append(SettingsSource("environment", 30, env_data))
 
-    def _load_org_settings(self) -> Dict[str, Any]:
+    def _load_org_settings(self) -> dict[str, Any]:
         """加载组织级设置。"""
         # 检查环境变量
         env_path = os.environ.get("TUAN_MANAGED_SETTINGS")
@@ -111,20 +111,20 @@ class ManagedSettings:
                 return data
         return {}
 
-    def _load_json(self, path: Path) -> Dict[str, Any]:
+    def _load_json(self, path: Path) -> dict[str, Any]:
         """安全加载 JSON 文件。"""
         if not path.exists():
             return {}
         try:
-            return cast(Dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+            return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
         except Exception as exc:
             log.debug("ManagedSettings._load_json(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {}
 
-    def _load_env(self) -> Dict[str, Any]:
+    def _load_env(self) -> dict[str, Any]:
         """从 TUAN_* 环境变量加载设置。"""
         import logging
-        data: Dict[str, Any] = {}
+        data: dict[str, Any] = {}
         prefix = "TUAN_"
         for key, value in os.environ.items():
             if not key.startswith(prefix) or key == "TUAN_HOME":
@@ -160,7 +160,7 @@ class ManagedSettings:
                     current[parts[-1]] = value
         return data
 
-    def merge(self, project_dir: Optional[Path] = None) -> Dict[str, Any]:
+    def merge(self, project_dir: Optional[Path] = None) -> dict[str, Any]:
         """合并所有设置源, 返回最终配置。
 
         项目级设置从 ``<project>/.tuan/settings.json`` 加载 (最高优先级);
@@ -183,13 +183,13 @@ class ManagedSettings:
         sources.sort(key=lambda s: s.priority)
 
         # 深合并
-        result: Dict[str, Any] = {}
+        result: dict[str, Any] = {}
         for source in sources:
             self._deep_merge(result, source.data)
 
         return result
 
-    def _deep_merge(self, base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    def _deep_merge(self, base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
         """深合并: override 覆盖 base 的同名键。
 
         注意: 插入新键时必须深拷贝 value, 否则 base 会与原 source (如全局
@@ -223,7 +223,7 @@ class ManagedSettings:
         """检查字段是否被组织级锁定。"""
         return field in self._locked_fields
 
-    def list_sources(self) -> List[Dict[str, Any]]:
+    def list_sources(self) -> list[dict[str, Any]]:
         """列出所有活跃的设置源 (供 /status 展示)。"""
         return [
             {"name": s.name, "priority": s.priority, "key_count": len(s.data)}
@@ -241,4 +241,3 @@ class ManagedSettings:
                     source="managed_settings", origin="reload")
             except Exception as exc:  # noqa: BLE001 - 通知失败不影响主流程
                 log.warning("ManagedSettings.reload(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass

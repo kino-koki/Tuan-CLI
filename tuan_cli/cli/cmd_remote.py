@@ -40,7 +40,6 @@ def _get_rc() -> Any:
         rc._load_sessions()
     except Exception as exc:  # noqa: BLE001
         log.warning("_get_rc(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return rc
 
 
@@ -73,7 +72,7 @@ def cmd_remote(args: Any) -> int:
                 console.print(f"  连接时间: {st.get('connected_at')}")
             return 0
 
-        sessions: List[Dict[str, Any]] = rc.list_sessions()
+        sessions: list[dict[str, Any]] = rc.list_sessions()
         if json_mode:
             print(json.dumps({
                 "count": len(sessions),

@@ -60,7 +60,9 @@ def test_retry_exhausted_returns_error_via_callback(tmp_path, tuan_home):
     # 不崩溃, 通过 on_error 返回错误文本
     assert errors, "应触发 on_error"
     assert "模型错误" in out
-    assert "重试" in errors[0]
+    # 重试耗尽: 文案如实报告「共尝试 N 次」(不再虚标「已重试 N 次」—— N 是总尝试
+    # 次数, 重试次数应为 N-1)。锁定准确措辞, 防回归回退到误导性的「已重试」。
+    assert "共尝试" in errors[0]
 
 
 def test_context_bar_renders_and_computes_pct():

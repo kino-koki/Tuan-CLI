@@ -29,7 +29,7 @@ from ..contract import ContentPart, Tool, ToolCall
 # ----------------------------------------------------------------- 结果类型
 
 # 输出可以是纯文本，也可以是多模态内容块列表（简化 port：本层仅关心文本拼接）
-ExecutableToolOutput = Union[str, List[ContentPart]]
+ExecutableToolOutput = Union[str, list[ContentPart]]
 
 DEFAULT_TOOL_RESULT_MAX_CHARS = 50_000
 DEFAULT_TOOL_RESULT_MAX_RETAINED_CHARS = 10_000_000
@@ -104,7 +104,7 @@ class RunnableToolExecution:
 
     approval_rule: str
     execute: Callable[[ExecutableToolContext], Awaitable[ExecutableToolResult]]
-    accesses: "ToolAccesses" = field(default_factory=lambda: ToolAccesses.all())
+    accesses: ToolAccesses = field(default_factory=lambda: ToolAccesses.all())
     matches_rule: Optional[Callable[[str], bool]] = None
     description: Optional[str] = None
     display: Any = None
@@ -120,9 +120,9 @@ class ExecutableTool(Protocol):
 
     name: str
     description: str
-    parameters: Dict[str, Any]
+    parameters: dict[str, Any]
 
-    def resolve_execution(self, input: Any) -> "ToolExecution | Awaitable[ToolExecution]":
+    def resolve_execution(self, input: Any) -> ToolExecution | Awaitable[ToolExecution]:
         ...
 
 
@@ -135,10 +135,10 @@ class ToolDefinition:
 
     name: str
     description: str
-    parameters: Optional[Dict[str, Any]] = None
+    parameters: Optional[dict[str, Any]] = None
     source: ToolSource = "builtin"
     disclosure: str = "inline"  # 'inline' | 'deferred'
-    info: Optional[Dict[str, Any]] = None
+    info: Optional[dict[str, Any]] = None
 
 
 @dataclass
@@ -148,7 +148,7 @@ class ToolInfo:
     name: str
     source: ToolSource
     description: str = ""
-    parameters: Optional[Dict[str, Any]] = None
+    parameters: Optional[dict[str, Any]] = None
 
 
 # ----------------------------------------------------------------- 资源访问
@@ -211,11 +211,11 @@ class ToolAccesses(list):
     """资源访问集合（list 子类），并附带 ``conflict`` 静态方法做两两冲突判定。"""
 
     @classmethod
-    def none(cls) -> "ToolAccesses":
+    def none(cls) -> ToolAccesses:
         return cls()
 
     @classmethod
-    def all(cls) -> "ToolAccesses":
+    def all(cls) -> ToolAccesses:
         return cls([ToolResourceAccess(kind="all")])
 
     @classmethod
@@ -224,39 +224,39 @@ class ToolAccesses(list):
         operation: str,
         path: str,
         recursive: bool = False,
-    ) -> "ToolAccesses":
+    ) -> ToolAccesses:
         return cls([ToolResourceAccess(kind="file", operation=operation, path=path, recursive=recursive)])
 
     @classmethod
-    def read_file(cls, path: str) -> "ToolAccesses":
+    def read_file(cls, path: str) -> ToolAccesses:
         return cls.file("read", path)
 
     @classmethod
-    def read_tree(cls, path: str) -> "ToolAccesses":
+    def read_tree(cls, path: str) -> ToolAccesses:
         return cls.file("read", path, recursive=True)
 
     @classmethod
-    def write_file(cls, path: str) -> "ToolAccesses":
+    def write_file(cls, path: str) -> ToolAccesses:
         return cls.file("write", path)
 
     @classmethod
-    def write_tree(cls, path: str) -> "ToolAccesses":
+    def write_tree(cls, path: str) -> ToolAccesses:
         return cls.file("write", path, recursive=True)
 
     @classmethod
-    def read_write_file(cls, path: str) -> "ToolAccesses":
+    def read_write_file(cls, path: str) -> ToolAccesses:
         return cls.file("readwrite", path)
 
     @classmethod
-    def read_write_tree(cls, path: str) -> "ToolAccesses":
+    def read_write_tree(cls, path: str) -> ToolAccesses:
         return cls.file("readwrite", path, recursive=True)
 
     @classmethod
-    def search_tree(cls, path: str) -> "ToolAccesses":
+    def search_tree(cls, path: str) -> ToolAccesses:
         return cls.file("search", path, recursive=True)
 
     @staticmethod
-    def conflict(left: "ToolAccesses", right: "ToolAccesses") -> bool:
+    def conflict(left: ToolAccesses, right: ToolAccesses) -> bool:
         """任一写操作与另一访问重叠即冲突。"""
         return any(_resource_conflict(l, r) for l in left for r in right)
 

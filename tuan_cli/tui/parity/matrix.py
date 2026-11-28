@@ -41,7 +41,7 @@ _STATUSES = (ALIGNED, LOCALIZED, NOT_APPLICABLE, PENDING)
 
 # ---------------------------------------------------------------- 显式状态
 # 本轮（第 10 轮）真实落地的对齐，每条都能指向文件与测试。
-EXPLICIT_ALIGNED: Dict[str, str] = {
+EXPLICIT_ALIGNED: dict[str, str] = {
     "keymap": "parity/keymap.py::RuntimeKeymap — precedence / unbind / 冲突检测",
     "keymap_setup": "parity/keymap.py::from_config 支持 context/global 覆盖与显式解绑",
     "key_hint": "parity/upstream_spec.py::normalize_key_spec 规范化 + primary_hint",
@@ -97,13 +97,13 @@ EXPLICIT_ALIGNED: Dict[str, str] = {
 
 # A 线续轮 XI 新增对齐项：**每一项都必须有运行时探针且通过**。
 # validate() 会逐一执行 depth.run_probe()，失败即矩阵自检不通过。
-NEW_DEPTH_MODULES: FrozenSet[str] = frozenset({
+NEW_DEPTH_MODULES: frozenset[str] = frozenset({
     "auto_review_denials", "insert_history", "rendered_selection",
     "local_settings", "clock_format", "external_agent_config_migration",
     "streaming", "async_question_reply", "exec_command", "tests",
 })
 
-EXPLICIT_LOCALIZED: Dict[str, str] = {
+EXPLICIT_LOCALIZED: dict[str, str] = {
     "style": "Kimi Code MIT 视觉 token（NOTICE 第 1 条），中文界面",
     "color": "自有配色；敏感标记用 [!敏感] 而非上游英文",
     "theme_picker": "本地主题选择，不接 OpenAI 账号体系",
@@ -164,7 +164,7 @@ EXPLICIT_LOCALIZED: Dict[str, str] = {
 }
 
 # OpenAI 专属 / 与本地 CLI 无关的能力，明确记为不适用（不是缺口）
-NOT_APPLICABLE_MODULES: FrozenSet[str] = frozenset({
+NOT_APPLICABLE_MODULES: frozenset[str] = frozenset({
     "local_chatgpt_auth", "managed_new_thread_defaults", "subscription",
     "oss_selection", "npm_registry", "backend_banners", "backend_id",
     "app_server_connection", "app_server_session",
@@ -194,13 +194,13 @@ class ComponentStatus:
     status: str
     note: str = ""
 
-    def to_dict(self) -> Dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         return {"module": self.module, "status": self.status, "note": self.note}
 
 
-def parity_status() -> List[ComponentStatus]:
+def parity_status() -> list[ComponentStatus]:
     """返回 165 个模块的完整状态（顺序稳定，便于 diff 与回归）。"""
-    out: List[ComponentStatus] = []
+    out: list[ComponentStatus] = []
     for mod in sorted(TOP_LEVEL_MODULES):
         if mod in EXPLICIT_ALIGNED:
             out.append(ComponentStatus(mod, ALIGNED, EXPLICIT_ALIGNED[mod]))
@@ -214,7 +214,7 @@ def parity_status() -> List[ComponentStatus]:
     return out
 
 
-def summary() -> Dict[str, object]:
+def summary() -> dict[str, object]:
     from . import depth as _depth          # 延迟导入，避免循环
     rows = parity_status()
     counts = {s: sum(1 for r in rows if r.status == s) for s in _STATUSES}
@@ -247,10 +247,10 @@ def summary() -> Dict[str, object]:
     }
 
 
-def gaps(limit: int = 0) -> List[Tuple[str, str]]:
+def gaps(limit: int = 0) -> list[tuple[str, str]]:
     """待对齐清单（后续轮次的工作队列）。按功能域分组排序。"""
     pending = {r.module for r in parity_status() if r.status == PENDING}
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for group, mods in MODULE_GROUPS.items():
         for m in mods:
             if m in pending:
@@ -261,9 +261,9 @@ def gaps(limit: int = 0) -> List[Tuple[str, str]]:
     return uniq[:limit] if limit else uniq
 
 
-def group_summary() -> Dict[str, Dict[str, int]]:
+def group_summary() -> dict[str, dict[str, int]]:
     rows = {r.module: r.status for r in parity_status()}
-    out: Dict[str, Dict[str, int]] = {}
+    out: dict[str, dict[str, int]] = {}
     for group, mods in MODULE_GROUPS.items():
         c = {s: 0 for s in _STATUSES}
         for m in mods:
@@ -273,10 +273,10 @@ def group_summary() -> Dict[str, Dict[str, int]]:
     return out
 
 
-def validate() -> List[str]:
+def validate() -> list[str]:
     """自检：状态覆盖完整、无未知模块、无非法状态。"""
     rows = parity_status()
-    problems: List[str] = []
+    problems: list[str] = []
     if len(rows) != SCALE["top_level_modules"]:
         problems.append(f"模块数 {len(rows)} != {SCALE['top_level_modules']}")
     if {r.module for r in rows} != set(TOP_LEVEL_MODULES):

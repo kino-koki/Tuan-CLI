@@ -61,7 +61,7 @@ def _auth_guidance() -> str:
     )
 
 
-def _handle_audit(gh_args: List[str]) -> int:
+def _handle_audit(gh_args: list[str]) -> int:
     """tuan gh audit [N] [--clear] —— 查看/清空安全审计日志 (拦截/取消/放行记录)。"""
     from ..gh.audit import audit_log_path
     try:
@@ -144,7 +144,7 @@ def _handle_doctor() -> int:
     return 0 if ok else 1
 
 
-def _handle_auth_status(gh_args: List[str], args: Any) -> int:
+def _handle_auth_status(gh_args: list[str], args: Any) -> int:
     """tuan gh auth-status [--refresh] —— 认证状态 + 可选刷新引导。原样透传 gh 输出。"""
     refresh = _pop_flag(gh_args, "refresh")
     rc, out, err = NativeGH(policy=load_policy()).run(gh_args or ["auth", "status"])
@@ -159,7 +159,7 @@ def _handle_auth_status(gh_args: List[str], args: Any) -> int:
 
 # ---------------------------------------------------------------- 子命令处理
 
-def _handle_borrow(gh_args: List[str]) -> int:
+def _handle_borrow(gh_args: list[str]) -> int:
     """borrow <任务> [--mode code|repo] [--limit N] [--json]"""
     from ..tools import gh_borrow
     query = _pop_option(gh_args, "query") or " ".join(
@@ -182,7 +182,7 @@ def _handle_borrow(gh_args: List[str]) -> int:
     return 0
 
 
-def _handle_policy(gh_args: List[str]) -> int:
+def _handle_policy(gh_args: list[str]) -> int:
     """policy [show|guard <词...>|allow <词...>|verbose on|off] 管理 (仅能收紧, 不能放宽破坏性)。"""
     pol = load_policy()
     sub = gh_args[1] if len(gh_args) > 1 else "show"
@@ -212,7 +212,7 @@ def _handle_policy(gh_args: List[str]) -> int:
     return 1
 
 
-def _run_native(gh_args: List[str], args: Any) -> int:
+def _run_native(gh_args: list[str], args: Any) -> int:
     """原生 gh 透传 (含安全闸门)。"""
     gh = NativeGH(policy=load_policy())
     try:
@@ -230,7 +230,7 @@ def _run_native(gh_args: List[str], args: Any) -> int:
     return rc
 
 
-def _run_rest(gh_args: List[str], args: Any) -> int:
+def _run_rest(gh_args: list[str], args: Any) -> int:
     """无本机 gh 时的内置 REST 回退 (仅支持少量只读能力)。"""
     from ..tools import gh_borrow
     client = gh_borrow.GitHubClient()
@@ -272,7 +272,7 @@ def _run_rest(gh_args: List[str], args: Any) -> int:
 # ---------------------------------------------------------------- 入口
 
 def cmd_gh(args: Any) -> int:
-    gh_args: List[str] = list(getattr(args, "gh_args", None) or [])
+    gh_args: list[str] = list(getattr(args, "gh_args", None) or [])
     rest = bool(getattr(args, "rest", False))
 
     if not gh_args or gh_args[0] in ("help", "--help", "-h"):
@@ -303,7 +303,7 @@ def cmd_gh(args: Any) -> int:
 
 # ---------------------------------------------------------------- 解析辅助
 
-def _pop_flag(argv: List[str], key: str) -> bool:
+def _pop_flag(argv: list[str], key: str) -> bool:
     """若 argv 含 ``--key`` / ``--key=1`` / ``-key`` 则移除并返回 True。"""
     removed = False
     i = 0
@@ -321,7 +321,7 @@ def _pop_flag(argv: List[str], key: str) -> bool:
     return removed
 
 
-def _pop_option(argv: List[str], key: str, *, default: Optional[str] = None) -> Optional[str]:
+def _pop_option(argv: list[str], key: str, *, default: Optional[str] = None) -> Optional[str]:
     """弹出 ``--key VALUE`` / ``--key=VALUE``, 返回 VALUE; 无则 default。"""
     out: Optional[str] = default
     i = 0
@@ -339,10 +339,10 @@ def _pop_option(argv: List[str], key: str, *, default: Optional[str] = None) -> 
     return out
 
 
-def _pop_positional(argv: List[str]) -> List[str]:
+def _pop_positional(argv: list[str]) -> list[str]:
     """收集并移除剩余非旗标的位置参数。"""
-    pos: List[str] = []
-    rest: List[str] = []
+    pos: list[str] = []
+    rest: list[str] = []
     for t in argv:
         if t.startswith("-"):
             rest.append(t)

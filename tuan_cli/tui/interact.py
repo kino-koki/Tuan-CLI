@@ -53,7 +53,9 @@ class InteractMixin:
     _scroll_to_bottom: Callable[..., Any]
     _scroll_to_top: Callable[..., Any]
     _session_picker_open: Callable[..., Any]
+    _slash_index: int
     _slash_items: Any
+    _slash_metas: List[str]
     _slash_move: Callable[..., Any]
     _slash_open: Any
     _sp_accept: Callable[..., Any]
@@ -82,6 +84,7 @@ class InteractMixin:
     toggle_audit: Callable[..., Any]
     toggle_diff: Callable[..., Any]
     toggle_mcp_status: Callable[..., Any]
+    toggle_todo: Callable[..., Any]
 
     def _set_clipboard(self, event: Any, text: str, label: str) -> None:
             """写系统剪贴板并给用户一条可感知的状态提示。
@@ -109,7 +112,7 @@ class InteractMixin:
     def _copy_last_user(self, event: Any) -> None:
             self._set_clipboard(event, self._last_user_text, "输入")
 
-    def _build_keys(self) -> "KeyBindings":
+    def _build_keys(self) -> KeyBindings:
             kb = KeyBindings()
 
             @kb.add("c-c")
@@ -123,6 +126,20 @@ class InteractMixin:
             @kb.add("enter")
             def _(event: Any) -> None:
                 self._handle_enter(event)
+
+            # ---- 多行输入 (Claude Code / Codex 同款) ----
+            # Alt+Enter 与 Ctrl+J 插入换行, Enter 提交。多数终端把 Shift+Enter
+            # 也报成 ControlM (和 Enter 不可区分), 因此以 Alt+Enter 为主要换行键
+            # (与 Claude Code 官方一致); Ctrl+J (\n) 作为兜底, 在所有终端都可达。
+            # prompt_toolkit 的 TextArea(multiline=True) 默认把 Enter 也当换行,
+            # 上面显式绑定 "enter" 已优先覆盖; 这里补齐两个换行键。
+            @kb.add("escape", "enter", eager=True)
+            def _(event: Any) -> None:
+                event.current_buffer.newline()
+
+            @kb.add("c-j")
+            def _(event: Any) -> None:
+                event.current_buffer.newline()
 
             @kb.add("c-o")
             def _(event: Any) -> None:
@@ -144,7 +161,6 @@ class InteractMixin:
                     event.app.invalidate()
                 except Exception as exc:  # noqa: BLE001 - 输入框未就绪 (极早期启动)
                     log.warning("InteractMixin._(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             # ---- 复制文本 (不能复制很难受) ----
             # F6: 复制最后一条助手回复到系统剪贴板; F7: 复制最后一条用户输入。
@@ -428,9 +444,19 @@ class InteractMixin:
                 return
             # "/" 命令面板展开: Enter 确认高亮项 (填入输入框, 不直接执行 —— 与
             # Claude Code 一致, 填好后可继续输参数或再按回车执行)
+            # 修复: 当用户已完整输入命令(如 /web)时, 输入框文本已与高亮项精确
+            # 匹配, 此时第一次 Enter 应直接执行命令, 而非仅回填导致需要二次 Enter。
             if self._slash_open and self._slash_items:
-                self._accept_slash(event)
-                return
+                text = self._input.text.strip()
+                idx = max(0, min(self._slash_index, len(self._slash_items) - 1))
+                if text and text == self._slash_items[idx]:
+                    # 已完整输入命令 → 关闭面板, 落入下方执行逻辑
+                    self._slash_open = False
+                    self._slash_items = []
+                    self._slash_metas = []
+                else:
+                    self._accept_slash(event)
+                    return
             text = self._input.text.strip()
             # 信任确认态: 优先按 y/n 解析; 若用户直接输入了别的内容, 说明他就是要用这个
             # 工作区 —— 自动记为信任, 并把这句当作正常消息继续往下走。
@@ -545,7 +571,6 @@ class InteractMixin:
                     event.app.invalidate()
                 except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
                     log.warning("InteractMixin._mouse_wheel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
                 return
             # 一格滚轮 = _MOUSE_WHEEL_LINES 终端行, 快速滑动才能翻整屏
             self._scroll_log(-self._MOUSE_WHEEL_LINES if up else self._MOUSE_WHEEL_LINES)
@@ -553,4 +578,3 @@ class InteractMixin:
                 event.app.invalidate()
             except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
                 log.warning("InteractMixin._mouse_wheel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass

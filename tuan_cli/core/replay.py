@@ -30,13 +30,13 @@ def _resolve_path(id_or_path: str, home: Path) -> Optional[Path]:
     return matches[0] if matches else None
 
 
-def list_sessions(home: Optional[Path] = None) -> List[Dict[str, Any]]:
+def list_sessions(home: Optional[Path] = None) -> list[dict[str, Any]]:
     """列出历史会话: 每条含 session_id / mtime / title / 事件数。"""
     home = home or home_dir()
     sess_dir = home / "sessions"
     if not sess_dir.exists():
         return []
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for f in sorted(sess_dir.glob("*.jsonl"), key=lambda x: x.stat().st_mtime, reverse=True):
         try:
             n = sum(1 for _ in open(f, "r", encoding="utf-8"))
@@ -63,7 +63,7 @@ def load_trajectory(id_or_path: str, home: Optional[Path] = None) -> Optional[Tr
     return Trajectory.from_session_store(store, session_id=path.stem)
 
 
-def reconstruct_messages(id_or_path: str, home: Optional[Path] = None) -> List[Dict[str, Any]]:
+def reconstruct_messages(id_or_path: str, home: Optional[Path] = None) -> list[dict[str, Any]]:
     """从事件流重建 messages (复用 SessionStore.load_messages)。"""
     home = home or home_dir()
     path = _resolve_path(id_or_path, home)
@@ -78,7 +78,7 @@ def render_replay(id_or_path: str, home: Optional[Path] = None) -> str:
     if traj is None:
         return f"[回放] 找不到会话: {id_or_path}"
     m = traj.metrics()
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(f"═══ 会话回放 · {traj.session_id} ═══")
     if traj.meta.get("task"):
         lines.append(f"任务: {traj.meta['task']}")

@@ -41,20 +41,20 @@ class Personality:
     tagline: str
 
     #: 语气特征 (形容词列表)
-    tone: List[str]
+    tone: list[str]
 
     #: 行为特征 (动词短语列表)
-    behaviors: List[str]
+    behaviors: list[str]
 
     #: 典型口头禅 (可选, 增加辨识度)
-    catchphrases: List[str]
+    catchphrases: list[str]
 
     #: 完整注入文本 (渲染时直接使用)
     block: str
 
 
 # 10 种人设 —— 覆盖主流偏好场景
-PERSONALITIES: List[Personality] = [
+PERSONALITIES: list[Personality] = [
     Personality(
         name="专业",
         key="professional",
@@ -228,13 +228,13 @@ PERSONALITIES: List[Personality] = [
 ]
 
 #: 人设名 → Personality 对象 (快速查找)
-PERSONALITY_BY_NAME: Dict[str, Personality] = {p.name: p for p in PERSONALITIES}
+PERSONALITY_BY_NAME: dict[str, Personality] = {p.name: p for p in PERSONALITIES}
 
 #: 人设 key → Personality 对象 (快速查找)
-PERSONALITY_BY_KEY: Dict[str, Personality] = {p.key: p for p in PERSONALITIES}
+PERSONALITY_BY_KEY: dict[str, Personality] = {p.key: p for p in PERSONALITIES}
 
 #: 所有可用的人设名列表
-PERSONALITY_NAMES: List[str] = [p.name for p in PERSONALITIES]
+PERSONALITY_NAMES: list[str] = [p.name for p in PERSONALITIES]
 
 
 # ============================================================ 人设解析
@@ -259,7 +259,6 @@ def resolve_personality(
             user_text = memory_store.read_user() or ""
         except Exception as exc:
             log.warning("resolve_personality(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     name = _extract_personality_from_user(user_text)
     if name:
         return _validate_or_default(name)
@@ -347,7 +346,7 @@ def render_personality_block(name: str) -> str:
     return p.block
 
 
-def get_personality_info(name: str) -> Dict[str, Any]:
+def get_personality_info(name: str) -> dict[str, Any]:
     """获取人设的元信息 (用于 UI 展示)。"""
     name = _validate_or_default(name)
     p = PERSONALITY_BY_NAME[name]
@@ -361,6 +360,6 @@ def get_personality_info(name: str) -> Dict[str, Any]:
     }
 
 
-def list_personalities() -> List[Dict[str, Any]]:
+def list_personalities() -> list[dict[str, Any]]:
     """列出所有可用人设 (用于 CLI / 文档)。"""
     return [get_personality_info(p.name) for p in PERSONALITIES]

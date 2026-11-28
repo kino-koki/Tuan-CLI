@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # backend 函数签名: (target) -> (ok, text, meta)
-BackendFn = Callable[[str], Tuple[bool, str, Dict[str, Any]]]
+BackendFn = Callable[[str], tuple[bool, str, dict[str, Any]]]
 
 
 @dataclass
@@ -29,7 +29,7 @@ class Channel:
     name: str
     description: str
     match: Callable[[str], bool]
-    backends: List[Backend]
+    backends: list[Backend]
     probe_target: str = ""  # doctor 用轻量探测目标; 空则用首个到达的请求
 
     def applies(self, target: str) -> bool:
@@ -46,8 +46,8 @@ class ReachResult:
     text: str
     channel: str = ""
     backend: str = ""
-    meta: Dict[str, Any] = field(default_factory=dict)
-    attempts: List[Dict[str, Any]] = field(default_factory=list)
+    meta: dict[str, Any] = field(default_factory=dict)
+    attempts: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
 
     def summary(self) -> str:

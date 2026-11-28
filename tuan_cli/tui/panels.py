@@ -310,7 +310,6 @@ class PanelsMixin:
                 model.all_tasks = collect_tasks()
             except Exception as exc:  # noqa: BLE001
                 log.warning("PanelsMixin._tb_stop(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             model.refresh()
             self._render_tb_rows()
             if self._app and self._app.is_running:
@@ -358,4 +357,3 @@ class PanelsMixin:
                     self._app.invalidate()
                 except Exception as exc:  # noqa: BLE001
                     log.warning("PanelsMixin._toggle_help(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass

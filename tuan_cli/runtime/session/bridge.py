@@ -42,7 +42,7 @@ class KernelSessionBridge:
         使 replay() 能重建出相同上下文。
         """
         raw_messages = SessionStore.load_messages(self.session_store.file)
-        messages: List[ContextMessage] = []
+        messages: list[ContextMessage] = []
         for raw in raw_messages:
             if not isinstance(raw, dict):
                 continue
@@ -74,7 +74,7 @@ class KernelSessionBridge:
         return replay(self.wire_store.read_journal())
 
     # ---------------------------------------------------------- 便捷
-    def build_messages(self, system_prompt: str) -> List[ContextMessage]:
+    def build_messages(self, system_prompt: str) -> list[ContextMessage]:
         return build_messages(system_prompt, self.context_memory.get())
 
 

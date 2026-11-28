@@ -61,13 +61,17 @@ def test_tier_rank_orders_free_cheapest_first():
 
 
 def test_agnes_in_free_tier_category():
-    """Agnes AI 归入"免费层"分类, 模型全部带 |free 标注。"""
+    """Agnes AI 归入"免费层"分类, 至少含一个免费主力模型。
+
+    2026-11 起 Agnes 免费层含付费 pro 系列 (agnes-3.0-pro 等), 但
+    flash 系列无限期免费, 默认模型 agnes-3.0-flash 必须带 |free 标注。
+    """
     free_names = {p.name for p in PROVIDER_CATEGORIES.get("免费层", [])}
     assert "agnes-ai" in free_names
     p = get_provider("agnes-ai")
     assert p.free_tier is True and p.category == "免费层"
-    for m in get_provider_models("agnes-ai"):
-        assert m.endswith("|free"), f"agnes-ai 出现非免费标注: {m}"
+    assert p.model == "agnes-3.0-flash"
+    assert "agnes-3.0-flash|free" in get_provider_models("agnes-ai")
 
 
 def test_zai_default_model():
@@ -124,8 +128,8 @@ def test_sensenova_in_free_tier():
     assert p.category == "免费层"
     assert p.free_tier is True and p.tier == "free"
     assert p.region == "cn"  # 国内平台
-    assert p.base_url.startswith("https://token.sensenova.cn/")
-    assert p.model == "sensenova-6.8-flash-lite"
+    assert p.base_url.startswith("https://token.sensenova.ai/")
+    assert p.model == "sensenova-6.8-flash"
     free_names = {x.name for x in PROVIDER_CATEGORIES.get("免费层", [])}
     assert "sensenova" in free_names
     models = get_provider_models("sensenova")

@@ -28,14 +28,14 @@ _PORTABLE_KEYS = ("name", "description", "version", "tags", "activation", "trigg
 
 @dataclass
 class SkillImportResult:
-    imported: List[str] = field(default_factory=list)
-    skipped: List[str] = field(default_factory=list)
-    errors: List[str] = field(default_factory=list)
+    imported: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
-def find_skill_files(dirs: List[Path]) -> List[Path]:
+def find_skill_files(dirs: list[Path]) -> list[Path]:
     """扫描目录列表, 返回所有技能入口文件 (SKILL.md 或 <slug>.md)。"""
-    out: List[Path] = []
+    out: list[Path] = []
     seen: set = set()
     for d in dirs:
         if not d.is_dir():
@@ -61,7 +61,7 @@ def import_skills(
     skill_manager: object,
     probe: EcosystemProbe,
     *,
-    sources: Tuple[str, ...] = ("claude_code", "hermes"),
+    sources: tuple[str, ...] = ("claude_code", "hermes"),
 ) -> SkillImportResult:
     """把 Claude Code / Hermes 的技能导入 tuan 用户级技能库。
 

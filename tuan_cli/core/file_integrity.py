@@ -48,7 +48,7 @@ class FileSnapshot:
     recorded_at: float      # 快照记录时间
     mode: int = 0o644       # 文件权限
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "path": self.path, "sha256": self.sha256,
             "size": self.size, "mtime": self.mtime,
@@ -56,7 +56,7 @@ class FileSnapshot:
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "FileSnapshot":
+    def from_dict(cls, d: dict[str, Any]) -> FileSnapshot:
         return cls(
             path=d["path"], sha256=d["sha256"],
             size=d.get("size", 0), mtime=d.get("mtime", 0.0),
@@ -75,7 +75,7 @@ class IntegrityChange:
     detected_at: float = 0.0
     details: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -115,7 +115,7 @@ class FileIntegrityMonitor:
         self._home = Path(home) if home else Path.home() / ".tuan"
         self._snapshot_dir = self._home / self._SNAPSHOT_DIR_NAME
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
-        self._changes: List[IntegrityChange] = []
+        self._changes: list[IntegrityChange] = []
         self._lock = threading.Lock()
         self._on_change = on_change
 
@@ -128,8 +128,8 @@ class FileIntegrityMonitor:
         self,
         directory: str | Path,
         label: str = "",
-        include_patterns: Optional[List[str]] = None,
-        exclude_patterns: Optional[List[str]] = None,
+        include_patterns: Optional[list[str]] = None,
+        exclude_patterns: Optional[list[str]] = None,
     ) -> int:
         """对目录建完整性快照。
 
@@ -147,7 +147,7 @@ class FileIntegrityMonitor:
             log.warning("快照目标不是目录: %s", directory)
             return 0
 
-        snapshots: Dict[str, FileSnapshot] = {}
+        snapshots: dict[str, FileSnapshot] = {}
         count = 0
 
         for file_path in self._walk_files(directory, include_patterns, exclude_patterns):
@@ -171,9 +171,9 @@ class FileIntegrityMonitor:
         self,
         directory: str | Path,
         label: str = "",
-        include_patterns: Optional[List[str]] = None,
-        exclude_patterns: Optional[List[str]] = None,
-    ) -> List[IntegrityChange]:
+        include_patterns: Optional[list[str]] = None,
+        exclude_patterns: Optional[list[str]] = None,
+    ) -> list[IntegrityChange]:
         """检查目录完整性, 返回变更列表。
 
         对比当前文件状态与已保存的快照, 检测:
@@ -190,8 +190,8 @@ class FileIntegrityMonitor:
             log.debug("无已有快照, 跳过完整性检查: %s", directory)
             return []
 
-        current_files: Set[str] = set()
-        changes: List[IntegrityChange] = []
+        current_files: set[str] = set()
+        changes: list[IntegrityChange] = []
 
         # 检查现有文件
         for file_path in self._walk_files(directory, include_patterns, exclude_patterns):
@@ -265,7 +265,6 @@ class FileIntegrityMonitor:
                         self._on_change(change)
                     except Exception as exc:  # noqa: BLE001
                         log.warning("FileIntegrityMonitor.check_directory(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
 
         return changes
 
@@ -278,7 +277,7 @@ class FileIntegrityMonitor:
         change_type: Optional[str] = None,
         path_pattern: Optional[str] = None,
         last_n: int = 100,
-    ) -> List[IntegrityChange]:
+    ) -> list[IntegrityChange]:
         """查询变更历史。"""
         import fnmatch
         with self._lock:
@@ -293,12 +292,12 @@ class FileIntegrityMonitor:
 
         return results[-last_n:]
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """变更统计。"""
         with self._lock:
             records = list(self._changes)
-        by_type: Dict[str, int] = {}
-        by_severity: Dict[str, int] = {}
+        by_type: dict[str, int] = {}
+        by_severity: dict[str, int] = {}
         for c in records:
             by_type[c.change_type] = by_type.get(c.change_type, 0) + 1
             by_severity[c.severity] = by_severity.get(c.severity, 0) + 1
@@ -371,7 +370,7 @@ class FileIntegrityMonitor:
         name = f"{label}_{dir_hash}" if label else dir_hash
         return self._snapshot_dir / f"{name}.json"
 
-    def _save_snapshot(self, path: Path, snapshots: Dict[str, FileSnapshot]) -> None:
+    def _save_snapshot(self, path: Path, snapshots: dict[str, FileSnapshot]) -> None:
         """保存快照到磁盘 (原子写, 崩溃不留半截快照)。"""
         from .atomicio import atomic_write_text
         data = {k: v.to_dict() for k, v in snapshots.items()}
@@ -380,7 +379,7 @@ class FileIntegrityMonitor:
         except OSError as exc:
             log.error("保存快照失败 %s: %s", path, exc)
 
-    def _load_snapshot(self, path: Path) -> Dict[str, FileSnapshot]:
+    def _load_snapshot(self, path: Path) -> dict[str, FileSnapshot]:
         """加载快照。"""
         if not path.exists():
             return {}
@@ -416,8 +415,8 @@ class FileIntegrityMonitor:
     @staticmethod
     def _walk_files(
         directory: Path,
-        include_patterns: Optional[List[str]] = None,
-        exclude_patterns: Optional[List[str]] = None,
+        include_patterns: Optional[list[str]] = None,
+        exclude_patterns: Optional[list[str]] = None,
     ) -> Any:
         """遍历目录下的文件。"""
         import fnmatch
@@ -462,4 +461,3 @@ class FileIntegrityMonitor:
                 self._changes = [IntegrityChange(**d) for d in data[-self._MAX_CHANGES:]]
         except Exception as exc:
             log.warning("FileIntegrityMonitor._load_changes(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass

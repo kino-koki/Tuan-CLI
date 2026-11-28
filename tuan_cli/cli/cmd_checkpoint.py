@@ -47,7 +47,7 @@ def _fmt_time(ts: float) -> str:
         return "-"
 
 
-def _cp_dict(cp: Dict[str, Any]) -> Dict[str, Any]:
+def _cp_dict(cp: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": cp.get("id"),
         "created_at": cp.get("created_at"),
@@ -115,7 +115,7 @@ def cmd_checkpoint(args: Any) -> int:
         return 0
 
     # 默认 list
-    cps: List[Dict[str, Any]] = store.list()
+    cps: list[dict[str, Any]] = store.list()
     if json_mode:
         print(json.dumps({
             "workspace": str(ws),

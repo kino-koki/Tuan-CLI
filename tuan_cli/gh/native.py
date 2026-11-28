@@ -30,14 +30,13 @@ EXIT_NEED_CONFIRM = 2
 EXIT_ERROR = 1
 
 
-def audit_sink_default(argv: List[str], decision: str, event: str, detail: str) -> None:
+def audit_sink_default(argv: list[str], decision: str, event: str, detail: str) -> None:
     """默认审计 sink: 写 ~/.tuan/logs/gh-audit.log。"""
     audit_append(argv, decision, event, detail)
 
 
-def _audit_mute(_argv: List[str], _decision: str, _event: str, _detail: str) -> None:
+def _audit_mute(_argv: list[str], _decision: str, _event: str, _detail: str) -> None:
     """静默 sink: 不写盘, 用于测试。"""
-    pass
 
 # 受保护操作需要显式确认: 交互终端会提示 y/N; 非交互必须带 --confirm (tuan 专属)。
 CONFIRM_FLAGS = ("--confirm", "--tuan-confirm")
@@ -47,7 +46,7 @@ class GHNotInstalledError(RuntimeError):
     pass
 
 
-def _runner_default(argv: List[str], timeout: Optional[int] = 300, env: Optional[dict] = None) -> Tuple[int, str, str]:
+def _runner_default(argv: list[str], timeout: Optional[int] = 300, env: Optional[dict] = None) -> tuple[int, str, str]:
     """默认: 直接派生 gh, 捕获输出 (text), 返回 (rc, stdout, stderr)。"""
     proc = subprocess.run(argv, capture_output=True, text=True,
                           timeout=timeout, env=env)
@@ -59,13 +58,13 @@ class NativeGH:
 
     def __init__(
         self,
-        runner: Optional[Callable[..., Tuple[int, str, str]]] = None,
+        runner: Optional[Callable[..., tuple[int, str, str]]] = None,
         policy: Optional[SafetyPolicy] = None,
         gh_path: Optional[str] = None,
         env: Optional[dict] = None,
         prompter: Optional[Callable[[str], str]] = None,
         interactive: Optional[bool] = None,
-        audit_sink: Optional[Callable[[List[str], str, str, str], None]] = None,
+        audit_sink: Optional[Callable[[list[str], str, str, str], None]] = None,
     ) -> None:
         self._runner = runner or _runner_default
         self.policy = policy or SafetyPolicy()
@@ -80,7 +79,7 @@ class NativeGH:
         # 破坏性操作拦截审计
         # 审计落盘 sink: (argv, decision_str, event, detail) -> None。
         # 默认写到 ~/.tuan/logs/gh-audit.log; 测试可注入空 sink 关闭。
-        self._blocked_log: Optional[Callable[[List[str], Action], None]] = None
+        self._blocked_log: Optional[Callable[[list[str], Action], None]] = None
         self._audit_sink = audit_sink or audit_sink_default
 
     def _is_interactive(self) -> bool:
@@ -105,8 +104,8 @@ class NativeGH:
         return "gh (版本不可用)"
 
     # ---- 对外主入口 ----
-    def run(self, argv: List[str], *, stream: bool = True,
-            label: str = "gh", _confirmed: Optional[bool] = None) -> Tuple[int, str, str]:
+    def run(self, argv: list[str], *, stream: bool = True,
+            label: str = "gh", _confirmed: Optional[bool] = None) -> tuple[int, str, str]:
         """对一条 `gh` 指令: 分级 → 拦截/确认 → 派生。返回 (rc, out, err)。
 
         - SAFE       直接放行 (原生体验);
@@ -140,7 +139,7 @@ class NativeGH:
         full = [self._gh_path] + list(argv)
         return self._runner(full)
 
-    def _ask_confirm(self, argv: List[str]) -> bool:
+    def _ask_confirm(self, argv: list[str]) -> bool:
         """受保护操作的真实确认: 交互则提问; 非交互一律拒绝 (须显式 --confirm)。"""
         if not self._is_interactive():
             return False  # 非交互: 只能靠 --confirm (已被上方 had_confirm 捕获)
@@ -151,10 +150,10 @@ class NativeGH:
         return reply.strip().lower() in ("y", "yes", "y")
 
     @staticmethod
-    def _strip_confirm(argv: List[str]) -> List[str]:
+    def _strip_confirm(argv: list[str]) -> list[str]:
         return [a for a in argv if a.lower() not in CONFIRM_FLAGS]
 
-    def _log_blocked(self, argv: List[str], decision: Action) -> None:
+    def _log_blocked(self, argv: list[str], decision: Action) -> None:
         """破坏性拦截写审计日志 (可观测; 不阻断拦截本身)。"""
         if self._blocked_log is None:
             return
@@ -162,19 +161,17 @@ class NativeGH:
             self._blocked_log(list(argv), decision)
         except Exception as exc:  # noqa: BLE001 - 审计失败不影响安全拦截
             log.warning("NativeGH._log_blocked(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    def _emit(self, argv: List[str], decision: str, event: str, detail: str) -> None:
+    def _emit(self, argv: list[str], decision: str, event: str, detail: str) -> None:
         """统一审计出口: 落盘 / 可观测。写盘失败不影响安全判定。"""
         try:
             self._audit_sink(list(argv), decision, event, detail)
         except Exception as exc:  # noqa: BLE001
             log.warning("NativeGH._emit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # ---- 便捷只读方法 (无 gh 时走 REST 回退) ----
     def gh_api(self, path: str, params: Optional[dict] = None,
-               method_preference: Optional[str] = None) -> Tuple[int, str, str]:
+               method_preference: Optional[str] = None) -> tuple[int, str, str]:
         """`gh api <path>` 只读访问的便捷封装。返回 (rc, out, err)。"""
         argv = ["api", path]
         if method_preference and method_preference not in ("GET", "HEAD"):
@@ -189,17 +186,17 @@ class NativeGH:
         return self.run(argv, stream=False)
 
 
-def _refusal(argv: List[str]) -> str:
+def _refusal(argv: list[str]) -> str:
     cmd = " gh " + " ".join(argv)
     return f"[安全拦截] 拒绝执行: {cmd}\n{FORBIDDEN_HINT}"
 
 
-def _cancelled(argv: List[str]) -> str:
+def _cancelled(argv: list[str]) -> str:
     cmd = "gh " + " ".join(argv)
     return f"[已取消] 受保护操作未获确认, 已停止: {cmd}\n补充: 交互终端会提示 y/N; 非交互环境请显式追加 --confirm。"
 
 
-def _guard_notice(argv: List[str]) -> str:
+def _guard_notice(argv: list[str]) -> str:
     cmd = "gh " + " ".join(argv)
     return f"[提示] 受保护操作 (远端状态变更): {cmd}"
 
@@ -215,7 +212,7 @@ def _install_hint() -> str:
     )
 
 
-def build_argv(cmd: str) -> List[str]:
+def build_argv(cmd: str) -> list[str]:
     """把一行 ``gh ...`` 命令切分成 argv (简单健壮的分词, 兼容引号)。"""
     import shlex
     return shlex.split(cmd, posix=os.name != "nt") if cmd.strip() else []

@@ -136,7 +136,7 @@ def resolve_script_path(path: str, workspace: str = "") -> Optional[str]:
     return None
 
 
-def scan_script_for_isolation(script_path: str) -> Tuple[bool, Optional[ScanResult], str]:
+def scan_script_for_isolation(script_path: str) -> tuple[bool, Optional[ScanResult], str]:
     """扫描脚本文件，判断是否需要隔离执行。
 
     Args:
@@ -289,7 +289,7 @@ def get_isolation_timeout(ctx: Any) -> float:
         return 60.0
 
 
-def check_script_isolation(command: str, ctx: Any) -> Optional[Dict[str, Any]]:
+def check_script_isolation(command: str, ctx: Any) -> Optional[dict[str, Any]]:
     """检查命令是否需要脚本隔离执行。
 
     在 shell.py 的安全检查链中调用 (AST 扫描之后、执行之前)。

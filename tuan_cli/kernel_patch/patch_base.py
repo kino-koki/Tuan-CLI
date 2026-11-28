@@ -39,8 +39,8 @@ SKIP_ORIGINAL = object()
 
 # ===================================================================== 版本工具
 
-def _version_tuple(v: str) -> Tuple[int, ...]:
-    out: List[int] = []
+def _version_tuple(v: str) -> tuple[int, ...]:
+    out: list[int] = []
     for part in str(v).replace("v", "").split("."):
         digits = ""
         for ch in part:
@@ -123,13 +123,13 @@ class TargetPatcher:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # target -> (owner_module, attr_path, previous_value)
-        self._saved: Dict[str, Tuple[Any, str, Any]] = {}
+        self._saved: dict[str, tuple[Any, str, Any]] = {}
 
     def current_value(self, target: str) -> Any:
         host, attr = self._resolve_host(target)
         return getattr(host, attr)
 
-    def _resolve_host(self, target: str) -> Tuple[Any, str]:
+    def _resolve_host(self, target: str) -> tuple[Any, str]:
         """target 点路径 -> 末尾「宿主对象」与末段属性名。
 
         取「最长可导入模块前缀」作为宿主, 剩余段作属性遍历:
@@ -186,7 +186,7 @@ class TargetPatcher:
                 n += 1
         return n
 
-    def applied_targets(self) -> List[str]:
+    def applied_targets(self) -> list[str]:
         with self._lock:
             return list(self._saved.keys())
 
@@ -248,11 +248,11 @@ class KernelPatchManager:
 
     def __init__(self, kernel: Any = None) -> None:
         self.kernel = kernel
-        self._specs: Dict[str, PatchSpec] = {}
-        self._order: List[str] = []
+        self._specs: dict[str, PatchSpec] = {}
+        self._order: list[str] = []
         self._patcher = TargetPatcher()
-        self._applied: List[str] = []       # 应用顺序 (LIFO 回滚)
-        self._skipped: Dict[str, str] = {}  # name -> 跳过原因
+        self._applied: list[str] = []       # 应用顺序 (LIFO 回滚)
+        self._skipped: dict[str, str] = {}  # name -> 跳过原因
         self._lock = threading.RLock()
 
     # ---------------------------------------------------------- 注册 / 发现
@@ -266,7 +266,7 @@ class KernelPatchManager:
                 self._order.append(spec.name)
         self._order.sort(key=lambda n: (self._specs[n].priority, n))
 
-    def discover(self, module: Any = None) -> "KernelPatchManager":
+    def discover(self, module: Any = None) -> KernelPatchManager:
         """从模块的 patch_impl 注册继承到本管理器 (幂等, 可叠加多次 cwd)。"""
         from .patch_base import _default_registry
         src = _default_registry()
@@ -276,7 +276,7 @@ class KernelPatchManager:
                     self.register(spec)
         return self
 
-    def specs(self) -> List[PatchSpec]:
+    def specs(self) -> list[PatchSpec]:
         with self._lock:
             return [self._specs[n] for n in self._order]
 
@@ -292,7 +292,7 @@ class KernelPatchManager:
 
     # ---------------------------------------------------------- 应用 / 回滚
 
-    def apply_all(self) -> Tuple[int, int]:
+    def apply_all(self) -> tuple[int, int]:
         """应用全部已注册补丁, 返回 (已应用, 跳过)。"""
         applied_n = 0
         skipped_n = 0
@@ -305,7 +305,7 @@ class KernelPatchManager:
                 self._skipped[spec.name] = reason
         return applied_n, skipped_n
 
-    def apply(self, name: str) -> Tuple[bool, str]:
+    def apply(self, name: str) -> tuple[bool, str]:
         spec = self._specs.get(name)
         if spec is None:
             return False, "unknown"
@@ -359,7 +359,7 @@ class KernelPatchManager:
 
     # ---------------------------------------------------------- 状态
 
-    def status(self) -> Dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         return {
             "kernel_version": _current_version(),
             "registered": [s.name for s in self.specs()],
@@ -377,7 +377,6 @@ class KernelPatchManager:
             self.kernel.emit(f"patch.{event}", {"name": name, **extra})
         except Exception as exc:  # noqa: BLE001
             log.warning("KernelPatchManager._emit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def _current_version() -> str:

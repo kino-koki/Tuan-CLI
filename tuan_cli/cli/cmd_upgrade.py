@@ -27,9 +27,9 @@ PYPI_URL = f"https://pypi.org/pypi/{PACKAGE_NAME}/json"
 
 # ---------------------------------------------------------------- 版本比较
 
-def _vparts(v: str) -> List[Tuple[int, int, str]]:
+def _vparts(v: str) -> list[tuple[int, int, str]]:
     """把版本号拆成可比较段, 容忍零填充数字 (0.2.017 == 数字 17) 与预览后缀。"""
-    parts: List[Tuple[int, int, str]] = []
+    parts: list[tuple[int, int, str]] = []
     for seg in re.split(r"[.\-_+]", (v or "").strip().lower()):
         if not seg:
             continue
@@ -58,7 +58,7 @@ def compare_versions(a: str, b: str) -> int:
 
 # ---------------------------------------------------------------- PyPI 查询
 
-def fetch_latest(timeout: float = 10.0) -> Tuple[str, str]:
+def fetch_latest(timeout: float = 10.0) -> tuple[str, str]:
     """从 PyPI 查询最新版本与一句话简介。
 
     Raises:
@@ -74,7 +74,7 @@ def fetch_latest(timeout: float = 10.0) -> Tuple[str, str]:
     return str(info.get("version", "")).strip(), str(info.get("summary", "")).strip()
 
 
-def _pip_install_cmd(target: str) -> List[str]:
+def _pip_install_cmd(target: str) -> list[str]:
     """用当前解释器对应的 pip 安装 (venv 隔离正确)。"""
     return [sys.executable, "-m", "pip", "install", "--upgrade",
             f"{PACKAGE_NAME}=={target}" if target else PACKAGE_NAME]

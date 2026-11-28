@@ -32,8 +32,8 @@ def cmd_project(args: Any) -> int:
     if sub == "init":
         info = layer.init(force=bool(getattr(args, "force", False)))
         console.print(f"已初始化项目: {info.project_id} @ {info.path}")
-        console.print(f"  .tuan 结构: config.yaml / goal.json / memory.db / "
-                      f"sessions.json / snapshots / subagents / worktrees")
+        console.print("  .tuan 结构: config.yaml / goal.json / memory.db / "
+                      "sessions.json / snapshots / subagents / worktrees")
         return 0
 
     if sub == "info":

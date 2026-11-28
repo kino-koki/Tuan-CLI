@@ -62,7 +62,6 @@ def _mcp_list(args: Any) -> int:
                 remote_status[entry.name] = entry
         except Exception as exc:  # noqa: BLE001
             log.warning("_mcp_list(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def _is_remote(s: dict) -> bool:
         transport = s.get("transport")

@@ -33,7 +33,7 @@ from typing import Any, Dict, Generator, Tuple
 # ---- 桥接表: slash 名 -> (CLI func 名, dispatch 属性名, 无参时的默认子命令) ----
 # 只收录"读"命令 (纯查询/审计/列表/诊断), 保证 TUI 里执行立即返回、无副作用。
 # 默认子命令让 ``/cmd`` 无参时与 ``tuan cmd`` 的默认动作对齐, 避免空输出。
-_BRIDGE_TABLE: Dict[str, Tuple[str, str, str]] = {
+_BRIDGE_TABLE: dict[str, tuple[str, str, str]] = {
     "/obs":       ("cmd_obs",         "obs_cmd",         "cost"),
     "/telemetry": ("cmd_telemetry",   "telemetry_cmd",   "stats"),
     "/roles":     ("cmd_roles",       "roles_cmd",       "list"),
@@ -103,14 +103,14 @@ _BRIDGE_EXCLUDED = (
 
 # CLI 顶层命令名 ≠ slash 名时的覆盖 (默认取 head.lstrip("/"))。
 # parity/codedev 在 CLI 里注册为 tui/__dev_codedev, slash 名是别名。
-_CLI_NAME_OVERRIDE: Dict[str, str] = {
+_CLI_NAME_OVERRIDE: dict[str, str] = {
     "/parity":    "tui",
     "/codedev":   "__dev_codedev",
     "/tui":       "tui",
 }
 
 
-def bridge_table() -> Dict[str, Tuple[str, str, str]]:
+def bridge_table() -> dict[str, tuple[str, str, str]]:
     """返回桥接表副本 (供补全/帮助枚举)。"""
     return dict(_BRIDGE_TABLE)
 

@@ -87,7 +87,6 @@ def _is_user_set(config: Any, dotted: str) -> bool:
                 return True
     except Exception as exc:  # noqa: BLE001
         log.warning("_is_user_set(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 2. 回退: data 视图值 != 内置默认 → 运行时已覆盖 (代码/测试/CLI 注入)
     try:
         from ..config.defaults import DEFAULT_CONFIG
@@ -139,7 +138,6 @@ def resolve_max_iterations(config: Any, explicit: Optional[int] = None) -> int:
                 return v
     except Exception as exc:  # noqa: BLE001
         log.warning("resolve_max_iterations(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 4. 兜底
     for key in ("agent.max_iterations", "fusion.agent_loop_max_iterations"):
         raw = config.get(key, None)

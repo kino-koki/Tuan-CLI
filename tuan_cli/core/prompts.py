@@ -116,7 +116,6 @@ def _read_instruction_capped(path: Path, max_bytes: int) -> str:
                 "path": str(path), "bytes": len(raw), "truncated": True})
         except Exception as exc:  # noqa: BLE001 - 通知类吞异常
             log.warning("_read_instruction_capped(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return out
     # 未截断：也派发（fired 但 body 不进 payload）
     try:
@@ -124,7 +123,6 @@ def _read_instruction_capped(path: Path, max_bytes: int) -> str:
             "path": str(path), "bytes": len(raw), "truncated": False})
     except Exception as exc:  # noqa: BLE001
         log.warning("_read_instruction_capped(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return raw.decode("utf-8", errors="replace").strip()
 
 
@@ -133,14 +131,14 @@ def _is_repo_root(path: Path) -> bool:
     return (path / ".git").exists()
 
 
-def _project_chain(workspace: Path) -> List[Path]:
+def _project_chain(workspace: Path) -> list[Path]:
     """工作区 → 最近 git 仓库根的目录链 (含两端, 由远及近排列)。
 
     向上遇到 git 仓库根即止 —— 项目层指令绝不飘出仓库边界;
     工作区自身不在任何 git 仓库内时只返回 [workspace]。
     """
     cur = workspace
-    chain: List[Path] = [cur]
+    chain: list[Path] = [cur]
     found_git = _is_repo_root(cur)
     # 盘符根的 parent 是它自身, 用 cur != cur.parent 防死循环
     while not found_git and cur != cur.parent:
@@ -172,7 +170,7 @@ def _discover_project_instructions(
     user_mode=True (用户助手模式): 排除 TUAN.md —— 它是开发 Agent 的项目指令,
     不应注入面向用户的助手提示词。
     """
-    parts: List[str] = []
+    parts: list[str] = []
     names = _USER_INSTRUCTION_FILES if user_mode else _INSTRUCTION_FILES
 
     # 1. 用户全局层 (两个位置都收, 均带绝对路径标注以便区分来源)
@@ -205,7 +203,7 @@ def _get_system_context() -> str:
     包含: OS、Shell 类型、Python 版本、Git 信息、平台架构。
     这些信息随环境变化, 但在同一会话内保持稳定。
     """
-    parts: List[str] = []
+    parts: list[str] = []
 
     # OS 和平台
     parts.append(f"OS={platform.system()} {platform.release()}")
@@ -229,7 +227,7 @@ def _get_git_context(workspace: str) -> str:
     ws = Path(workspace)
     if not (ws / ".git").exists():
         return ""
-    parts: List[str] = []
+    parts: list[str] = []
     # 当前分支
     try:
         branch = subprocess.run(
@@ -241,7 +239,6 @@ def _get_git_context(workspace: str) -> str:
             parts.append(f"Branch={branch}")
     except Exception as exc:
         log.warning("_get_git_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 最近一次 commit
     try:
         log_out = subprocess.run(
@@ -253,7 +250,6 @@ def _get_git_context(workspace: str) -> str:
             parts.append(f"LastCommit={log_out}")
     except Exception as exc:
         log.warning("_get_git_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # 是否有未提交改动
     try:
         status = subprocess.run(
@@ -268,7 +264,6 @@ def _get_git_context(workspace: str) -> str:
             parts.append("Clean=true")
     except Exception as exc:
         log.warning("_get_git_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return ", ".join(parts) if parts else ""
 
 
@@ -379,6 +374,7 @@ def build_system_prompt_stable(
     reply_language: str = "zh-CN",
     user_mode: bool = False,
     tier: str = "",
+    short_task: bool = False,
 ) -> str:
     """组装「绝对稳定」前缀 —— 可安全做 prompt cache。
 
@@ -396,8 +392,12 @@ def build_system_prompt_stable(
       - "compact" → 使用 SOUL_COMPACT.md (精简, ~2K 字), 跳过所有额外段。
       - "full" → 使用 SOUL_FULL.md (完整, ~20K 字), 跳过所有额外段 (SOUL_FULL 已包含全部)。
       - "" → 原有行为: SOUL.md + 额外段 (纪律/协议/Windows/联网/代码/安全/技能/记忆)。
+
+    short_task: 短任务模式 (is_short_task 判定结果)。True 时跳过操作纪律、执行协议、
+      上网查证、代码开发流程等长段 —— 这些段合计约 600 tokens, 对简单查询/闲聊
+      完全是浪费。short_task 是离散 bool, 不破坏缓存契约 (同值同输出)。
     """
-    parts: List[str] = []
+    parts: list[str] = []
 
     # 1. SOUL (最稳定, 放最前, 便于缓存命中)
     soul_text = _build_soul_block(home, user_mode=user_mode, tier=tier)
@@ -424,30 +424,54 @@ def build_system_prompt_stable(
     # 2. 行为准则 (核心操作规则, 与 SOUL.md 互补而非重复)
     # 零 emoji 排在最前: 它是产物质量底线 (HTML/PPT 场景下 emoji 会渲染成豆腐
     # 方框), 且用户明确要求「一定不能使用」, 需要最高的遵循优先级。
-    rules = [
-        _no_emoji_rule(),
-        _reply_rule(reply_language),
-        "2. mcp__ 前缀工具来自外部 MCP Server, 调用前先检查 schema (参数名和类型是工具特定的)。",
-        "3. plan 模式下只分析不修改文件, 等用户确认后再执行。",
-        "4. 复杂任务 (3+ 步骤) 用 TodoWrite 追踪, 同一时间只允许 1 个任务处于 in_progress。",
-        "5. 回答中引用代码时用 file:line 格式 (如 src/app.py:42), 让开发者能直接跳转。",
-        "6. 更新长期记忆时, 只提取 2 个以上会话中出现的模式; 单次出现不算模式。",
-        "7. 多个 MCP 工具调用时并行获取所有 schema, 再执行调用。",
-        "8. 最终报告以普通文本提供, 不主动写入文件 (除非用户要求); 始终包含相关文件名和绝对路径。",
-    ]
+    # 短任务只留 emoji + 回复语言 + MCP schema 检查 (最基础三条), 略去开发流程规则。
+    if short_task:
+        rules = [
+            _no_emoji_rule(),
+            _reply_rule(reply_language),
+            "3. mcp__ 前缀工具来自外部 MCP Server, 调用前先检查 schema (参数名和类型是工具特定的)。",
+        ]
+    else:
+        rules = [
+            _no_emoji_rule(),
+            _reply_rule(reply_language),
+            "2. mcp__ 前缀工具来自外部 MCP Server, 调用前先检查 schema (参数名和类型是工具特定的)。",
+            "3. plan 模式下只分析不修改文件, 等用户确认后再执行。",
+            "4. 复杂任务 (3+ 步骤) 用 TodoWrite 追踪, 同一时间只允许 1 个任务处于 in_progress。",
+            "5. 回答中引用代码时用 file:line 格式 (如 src/app.py:42), 让开发者能直接跳转。",
+            "6. 更新长期记忆时, 只提取 2 个以上会话中出现的模式; 单次出现不算模式。",
+            "7. 多个 MCP 工具调用时并行获取所有 schema, 再执行调用。",
+            "8. 最终报告以普通文本提供, 不主动写入文件 (除非用户要求); 始终包含相关文件名和绝对路径。",
+        ]
     parts.append("准则:\n" + "\n".join(rules))
 
-    # 3. 操作纪律 (稳定段, 与 SOUL.md「前沿策略层」同章节同步; 借鉴 2026 年
-    #    公开讨论的 Anthropic Fable 5 提示词泄露物体现的分层策略引擎思路,
-    #    青小团自研表达, 不复制原文。)
-    parts.append(_discipline_block())
+    # 3. 操作纪律 + 3b. 执行协议 + 4. 上网查证 + 5. 代码开发流程:
+    #    短任务 (简单查询/闲聊) 跳过这四段, 省约 600 tokens。
+    if not short_task:
+        parts.append(_discipline_block())
+        parts.append(_execution_protocol_block())
+        parts.append(
+            "\n## 上网查证\n"
+            "你拥有 web_search (搜索引擎) 和 web_fetch (抓取网页) 工具。当遇到以下情况时, "
+            "请主动使用这些工具:\n"
+            "- 不确定某个 API/库的最新用法或版本变化\n"
+            "- 需要查找某个错误的解决方案\n"
+            "- 需要确认某个技术概念的细节\n"
+            "- 需要查找某个工具/服务的文档\n"
+            "在回答中, 如果你参考了网上查到的信息, 请明确注明:\n"
+            "- 引用的网站/网页 URL\n"
+            "- 从该来源提取的关键信息\n"
+            "- 这样用户可以自行验证信息的准确性\n"
+            "注意: 不要编造 URL。如果 web_search 没有找到相关信息, 如实说明。"
+        )
+        parts.append(
+            "\n## 代码开发流程\n"
+            "改代码时: 先读目标文件 (read_file) → grep 找引用 (search_files) → 理解上下文 → "
+            "精确编辑 (edit_file) → 跑测试验证 (run_shell)。 "
+            "如果用户要求 git commit, 用 Conventional Commits 格式 (feat:/fix:/refactor:/docs: 等前缀)。"
+        )
 
-    # 3b. 执行协议 (稳定段, 与 SOUL.md「执行协议」章节同步; 与操作纪律互补:
-    #    纪律管「信息怎么来」, 协议管「动作怎么做」。第一梯队系统提示词均无
-    #    完整覆盖此六条的组合, 是青小团的执行层差异点。)
-    parts.append(_execution_protocol_block())
-
-    # 3. Windows 命令外骨骼 (当 Shell 包含 PowerShell/cmd 时注入)
+    # 3c. Windows 命令外骨骼 (平台相关, 与 short_task 无关, 始终注入)
     if "win" in platform.system().lower() or "Windows" in platform.system():
         win_guidance = (
             "\n## Windows 命令外骨骼\n"
@@ -466,32 +490,6 @@ def build_system_prompt_stable(
             "`[你的意图] powershell windows command` 或 `[你的意图] cmd windows`。"
         )
         parts.append(win_guidance)
-
-    # 4. 上网查证能力指引
-    web_guidance = (
-        "\n## 上网查证\n"
-        "你拥有 web_search (搜索引擎) 和 web_fetch (抓取网页) 工具。当遇到以下情况时, "
-        "请主动使用这些工具:\n"
-        "- 不确定某个 API/库的最新用法或版本变化\n"
-        "- 需要查找某个错误的解决方案\n"
-        "- 需要确认某个技术概念的细节\n"
-        "- 需要查找某个工具/服务的文档\n"
-        "在回答中, 如果你参考了网上查到的信息, 请明确注明:\n"
-        "- 引用的网站/网页 URL\n"
-        "- 从该来源提取的关键信息\n"
-        "- 这样用户可以自行验证信息的准确性\n"
-        "注意: 不要编造 URL。如果 web_search 没有找到相关信息, 如实说明。"
-    )
-    parts.append(web_guidance)
-
-    # 5. 代码开发能力 (精简版: SOUL.md 已覆盖详细规范, 此处只放流程提醒)
-    code_dev_guidance = (
-        "\n## 代码开发流程\n"
-        "改代码时: 先读目标文件 (read_file) → grep 找引用 (search_files) → 理解上下文 → "
-        "精确编辑 (edit_file) → 跑测试验证 (run_shell)。 "
-        "如果用户要求 git commit, 用 Conventional Commits 格式 (feat:/fix:/refactor:/docs: 等前缀)。"
-    )
-    parts.append(code_dev_guidance)
 
     # 6. 安全操作提醒 (精简版: SOUL.md 已覆盖完整安全准则)
     sandbox_guidance = (
@@ -587,7 +585,7 @@ def build_system_prompt_dynamic(
     long_memory_max_chars: 长期记忆注入字符上限 (提示词分层 compact 档会调小;
     见 core.prompt_tier)。
     """
-    parts: List[str] = []
+    parts: list[str] = []
 
     # 1. 运行环境 (系统上下文注入, 对标 Claude Code)
     sys_ctx = _get_system_context()
@@ -626,7 +624,7 @@ def build_system_prompt_dynamic(
                 parts.append(persona_block)
         except Exception as exc:
             log.warning("build_system_prompt_dynamic(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass  # 人设注入失败不应阻断提示词构建
+            # 人设注入失败不应阻断提示词构建
 
     # 5. 长期记忆: 读全量但限长 (FTS5 结构化记忆; 上限由提示词分层预算决定)
     if memory_store and hasattr(memory_store, "read_memory"):
@@ -678,7 +676,6 @@ def build_system_prompt_dynamic(
                 )
             except Exception as exc:  # noqa: BLE001 - 埋点失败不影响提示词构建
                 log.warning("build_system_prompt_dynamic(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # 9. 输出风格 (对标 Claude Code 的 Output Styles): default 不注入。
     if output_style:
@@ -708,6 +705,7 @@ def build_system_prompt(
     user_mode: bool = False,
     tier: str = "",
     config: Any = None,
+    task_hint: str = "",
 ) -> str:
     """组装完整系统提示 = 稳定前缀 + 动态后缀 (兼容入口, 不破坏现有调用方)。
 
@@ -716,18 +714,23 @@ def build_system_prompt(
       仅不再利用分段做缓存 (供需要把 system 当整体看待的调用方)。
     - user_mode=True (用户助手模式): SOUL 换 USER_SOUL.md + 透明条款 +
       项目指令排除 TUAN.md (开发指令), 面向坐在终端前的用户本人。
+    - task_hint: 本轮用户输入摘要。短任务 (is_short_task 判定) 时跳过稳定段冗余部分
+      (纪律/协议/上网/代码), 单轮省约 600 tokens。空串 = 长任务, 保持全量注入。
     - 注入预算 (skill_limit / memory_notes_max_lines / project_doc_max_bytes /
       long_memory_max_chars) 由调用方按提示词分层传入, 见 core.prompt_tier;
       本入口只负责装配, 不做分层判定。
 
     无论开关如何, 返回字符串都等于 stable + 动态, 保证调用方拿到一致结果。
     """
+    # 短任务判定: 仅当 task_hint 非空且命中短任务特征时跳过冗余稳定段
+    short_task = bool(task_hint) and is_short_task(task_hint)
     # memory_notes_enabled 未显式传入时默认开启; 供 agent/测试关闭。
     if memory_notes_enabled is None:
         memory_notes_enabled = True
 
     stable = build_system_prompt_stable(
-        home, workspace, reply_language=reply_language, user_mode=user_mode, tier=tier,
+        home, workspace, reply_language=reply_language, user_mode=user_mode,
+        tier=tier, short_task=short_task,
     )
     dynamic = build_system_prompt_dynamic(
         home, workspace,
@@ -898,7 +901,7 @@ def build_task_context(
     包含: 与当前任务相关的记忆召回 (关键词命中 + 近 24h, 走 recall_context 合并去重)
     + 相关技能召回。无相关内容时返回空串, 调用方据此决定是否追加。
     """
-    blocks: List[str] = []
+    blocks: list[str] = []
     if memory_store and task_hint:
         try:
             if hasattr(memory_store, "recall_context"):
@@ -914,7 +917,6 @@ def build_task_context(
                     blocks.append(f"[与任务相关的记忆]\n{mem}")
         except Exception as exc:
             log.warning("build_task_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     if skill_manager and task_hint:
         try:
             # 语义匹配激活: 任务描述 → 标签映射 → 最相关技能

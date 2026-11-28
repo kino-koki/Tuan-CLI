@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 # 补充模式: CRITICAL_PATTERNS 未覆盖的写入场景常见危险命令。
 # 这些模式仅用于 write_scan, 不加入 CRITICAL_PATTERNS 以免影响 shell 引擎的精确 token 分析。
-_EXTRA_WRITE_PATTERNS: List[Tuple[str, str]] = [
+_EXTRA_WRITE_PATTERNS: list[tuple[str, str]] = [
     # rm -rf 危险目标 (根目录 / 用户主目录)
     # 注: shell 引擎的 has_recursive_rm 函数做精确 token 分析, 此处正则兜底覆盖文件内容扫描。
     (r"\brm\s+\S*-[rRfF]+\S*\s+/",
@@ -37,7 +37,7 @@ _EXTRA_WRITE_PATTERNS: List[Tuple[str, str]] = [
 _ALL_PATTERNS = _CRITICAL_PATTERNS + _EXTRA_WRITE_PATTERNS
 
 
-def scan_content_for_danger(content: str) -> Tuple[bool, List[dict] | None]:
+def scan_content_for_danger(content: str) -> tuple[bool, list[dict] | None]:
     """扫描文件内容, 检测是否包含危险命令。
 
     Args:
@@ -51,7 +51,7 @@ def scan_content_for_danger(content: str) -> Tuple[bool, List[dict] | None]:
     if not content:
         return False, None
 
-    matches: List[dict] = []
+    matches: list[dict] = []
     lines = content.splitlines()
 
     for pattern, label in _ALL_PATTERNS:
@@ -73,7 +73,7 @@ def scan_content_for_danger(content: str) -> Tuple[bool, List[dict] | None]:
     return False, None
 
 
-def format_matches_for_user(matches: List[dict]) -> str:
+def format_matches_for_user(matches: list[dict]) -> str:
     """将匹配结果格式化为用户可读的警告信息。"""
     if not matches:
         return ""

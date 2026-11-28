@@ -30,10 +30,10 @@ class MCPContentBlock:
     data: Optional[str] = None
     mimeType: Optional[str] = None
     uri: Optional[str] = None
-    resource: Optional[Dict[str, Any]] = None
+    resource: Optional[dict[str, Any]] = None
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "MCPContentBlock":
+    def from_dict(cls, d: dict[str, Any]) -> MCPContentBlock:
         if not isinstance(d, dict):
             return cls(type="text", text=str(d))
         return cls(
@@ -50,10 +50,10 @@ class MCPContentBlock:
 class MCPToolResult:
     """一次 MCP 工具调用结果（对应 ``MCPToolResult``）。"""
 
-    content: List[MCPContentBlock]
+    content: list[MCPContentBlock]
     isError: bool = False
     structuredContent: Optional[Any] = None
-    meta: Optional[Dict[str, Any]] = None  # 对应 _meta
+    meta: Optional[dict[str, Any]] = None  # 对应 _meta
 
 
 @dataclass
@@ -62,7 +62,7 @@ class MCPToolDefinition:
 
     name: str
     description: str = ""
-    inputSchema: Dict[str, Any] = field(default_factory=dict)
+    inputSchema: dict[str, Any] = field(default_factory=dict)
 
 
 # ===================================================================== MCPClient 协议
@@ -76,13 +76,13 @@ class MCPClient(Protocol):
     （支持 ``asyncio.Event`` 或任意带 ``is_set()`` 的对象）。
     """
 
-    async def list_tools(self) -> List[MCPToolDefinition]:
+    async def list_tools(self) -> list[MCPToolDefinition]:
         ...
 
     async def call_tool(
         self,
         name: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         signal: Any = None,
     ) -> MCPToolResult:
         ...
@@ -96,11 +96,11 @@ class MCPClient(Protocol):
     async def close(self) -> None:
         ...
 
-    def on_unexpected_close(self, listener: Callable[["UnexpectedCloseReason"], None]) -> None:
+    def on_unexpected_close(self, listener: Callable[[UnexpectedCloseReason], None]) -> None:
         ...
 
 
-UnexpectedCloseReason = Dict[str, Any]  # {"error"?: Exception, "stderr"?: str}
+UnexpectedCloseReason = dict[str, Any]  # {"error"?: Exception, "stderr"?: str}
 
 
 # ===================================================================== ExecutableTool（kernel 侧）
@@ -111,7 +111,7 @@ class ExecutableToolContext:
     """工具执行上下文（对应 ``ExecutableToolContext`` 的最小子集）。"""
 
     signal: Any = None
-    on_update: Optional[Callable[[Dict[str, Any]], None]] = None
+    on_update: Optional[Callable[[dict[str, Any]], None]] = None
     turn_id: int = 0
     tool_call_id: str = ""
 
@@ -138,7 +138,7 @@ class ExecutableTool:
 
     name: str
     description: str
-    parameters: Dict[str, Any]
+    parameters: dict[str, Any]
     resolve_execution: Callable[[Any], Any]
 
     def resolveExecution(self, args: Any) -> Any:  # 兼容 camelCase 调用方

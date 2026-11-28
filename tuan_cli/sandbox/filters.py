@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 
 # ----------------------------------------------------------------- 工具: 文本归并
-def _all_benign(texts: List[str]) -> bool:
+def _all_benign(texts: list[str]) -> bool:
     """texts 里每个有意义的命令串都判为良性。"""
     try:
         from ..ext.safety_engine import is_benign_dev_command
@@ -42,7 +42,7 @@ def _all_benign(texts: List[str]) -> bool:
     return True
 
 
-def _scan_embedded_secrets(texts: List[str]) -> Optional[Verdict]:
+def _scan_embedded_secrets(texts: list[str]) -> Optional[Verdict]:
     """扫描命令/写入文本里内嵌的高风险明文凭据 (AWS/GitHub/OpenAI key、PEM 私钥)。
 
     与 ``core.secret_scanner`` 共用同一份规则来源 (避免两套口径): 命中 high 级凭据 →
@@ -58,7 +58,7 @@ def _scan_embedded_secrets(texts: List[str]) -> Optional[Verdict]:
     except Exception as exc:  # pragma: no cover - secret_scanner 为标准库实现, 极少缺失
         log.debug("沙箱过滤器处理异常(设计内降级): %s", exc)
         return None
-    findings: List[Any] = []
+    findings: list[Any] = []
     for t in texts:
         t = (t or "").strip()
         if not t:
@@ -141,7 +141,7 @@ _WRITE_VERB_RE = _re.compile(
 )
 
 
-def _has_system_escape_intent(texts: List[str]) -> bool:
+def _has_system_escape_intent(texts: list[str]) -> bool:
     """高层意图判据 (异源于命令词法): 身份文件写入 / 系统关键路径破坏 / 特权位 / root 接管。
 
     与 is_hard_redline 形成双判: 命令引擎按 token+旗标判定, 这里按语义意图判定。
@@ -158,7 +158,6 @@ def _has_system_escape_intent(texts: List[str]) -> bool:
             t = _strip_shell_comments(t)
         except Exception as exc:  # noqa: BLE001
             log.warning("沙箱过滤器处理异常(设计内降级): %s", exc)
-            pass
         if not t.strip():
             continue
         # 1) 触碰身份/凭据文件 —— 必须伴随「写入」意图才算逃逸 (cat /etc/passwd 读不算)
@@ -187,7 +186,7 @@ def _has_system_escape_intent(texts: List[str]) -> bool:
     return False
 
 
-def _has_network_request(texts: List[str]) -> bool:
+def _has_network_request(texts: list[str]) -> bool:
     """任一命令串带网络获取/上传/传输/监听特征。"""
     try:
         from ..core.network_guard import get_network_guard
@@ -218,7 +217,7 @@ def _has_network_request(texts: List[str]) -> bool:
 _REPO_CODE_EXEC_RE = None
 
 
-def _repo_code_execution_risk(texts: List[str]) -> bool:
+def _repo_code_execution_risk(texts: list[str]) -> bool:
     """识别"会执行仓库内代码/安装脚本"的命令, 供 L0 升级为人工确认。
 
     纯静态、模型无关; 任何解析异常一律按**有风险**处理(fail-closed)。
@@ -419,8 +418,8 @@ class TrustFilter:
         return None
 
     @staticmethod
-    def _detected_domains(payload: Payload, guard: Any) -> List[str]:
-        out: List[str] = []
+    def _detected_domains(payload: Payload, guard: Any) -> list[str]:
+        out: list[str] = []
         for t in payload.text:
             if not t.strip():
                 continue
@@ -530,7 +529,7 @@ class SandboxFilterChain:
     hard: HardIsolationFilter = field(default_factory=HardIsolationFilter)
 
     # 其它先进可插拔滤网 (如 ai 语义滤网 / 政策规则滤网), 默认空
-    extras: List[Any] = field(default_factory=list)
+    extras: list[Any] = field(default_factory=list)
 
     def _order(self) -> Any:
         yield self.intent
@@ -559,7 +558,7 @@ class SandboxFilterChain:
         return v
 
 
-def build_chain(policy: Optional[Dict[str, Any]] = None) -> SandboxFilterChain:
+def build_chain(policy: Optional[dict[str, Any]] = None) -> SandboxFilterChain:
     """按配置构建 4 层滤网链。"""
     policy = policy or {}
     resource = policy.get("resource", {})

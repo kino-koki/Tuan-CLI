@@ -92,7 +92,7 @@ __all__ = [
 # ------------------------------------------------------------------ 阶段
 
 #: 真实运行时阶段；不是「动画帧」，必须由事件驱动。
-PHASES: Tuple[str, ...] = (
+PHASES: tuple[str, ...] = (
     "booting",        # 启动 / 加载内核
     "waiting_model",  # 已提交，等模型首个 token
     "streaming",      # 正在接收流式分片
@@ -100,7 +100,7 @@ PHASES: Tuple[str, ...] = (
     "retrying",       # 失败重试 / 回炉
 )
 
-LANGUAGES: Tuple[str, ...] = (
+LANGUAGES: tuple[str, ...] = (
     "zh-CN", "zh-TW", "en", "ja", "ko", "es", "pt-BR", "fr", "de", "ru",
 )
 
@@ -110,7 +110,7 @@ LANGUAGES: Tuple[str, ...] = (
 # 挂上中文后应当能复现视频里的笑点；但引擎的 stall 诊断会在真的没进展时
 # 把「装忙」揭穿，幽默和诚实各归其位。
 
-_BANK: Dict[str, Dict[str, Tuple[str, ...]]] = {
+_BANK: dict[str, dict[str, tuple[str, ...]]] = {
     "zh-CN": {
         "booting": ("正在起身", "正在热锅", "正在铺开摊子", "正在点灯",
                     "正在把摊子支起来", "正在醒面"),
@@ -223,7 +223,7 @@ _BANK: Dict[str, Dict[str, Tuple[str, ...]]] = {
 #: 忙碌但长时间无任何真实进展时的诊断文案。{sec} 会被静默秒数替换。
 #: 刻意保持**单行短文案**：header 是 height=1 控件，_clip_parts 会硬裁，
 #: 完整阶段信息与可操作建议放在 Liveness.diagnostic / .advice 里，不塞进这行。
-_STALL_TEXT: Dict[str, str] = {
+_STALL_TEXT: dict[str, str] = {
     "zh-CN": "疑似摸鱼 · 已 {sec}s 没收到模型/工具/流式的任何动静",
     "zh-TW": "疑似摸魚 · 已 {sec}s 沒收到模型/工具/串流的任何動靜",
     "en": "Possibly slacking · no model/tool/stream event for {sec}s",
@@ -243,7 +243,7 @@ _STALL_TEXT: Dict[str, str] = {
 #: 裁没。更根本的是：**内置诊断文案绕过了 ``sanitize_verb`` 的宽度/不可见
 #: 字符约束**，等于净化层留了一道侧门。现在短版与自定义词走同一条
 #: ``_fit_headline()`` 通道。
-_STALL_SHORT: Dict[str, str] = {
+_STALL_SHORT: dict[str, str] = {
     "zh-CN": "疑似摸鱼 · {sec}s 无进展",
     "zh-TW": "疑似摸魚 · {sec}s 無進展",
     "en": "Possibly slacking · {sec}s idle",
@@ -257,13 +257,13 @@ _STALL_SHORT: Dict[str, str] = {
 }
 
 #: 阶段 -> 诊断类别。决定该给哪一类可操作建议，而不是所有阶段都劝人查网络。
-_PHASE_KIND: Dict[str, str] = {
+_PHASE_KIND: dict[str, str] = {
     "booting": "model", "waiting_model": "model", "retrying": "model",
     "streaming": "stream", "running_tool": "tool",
 }
 
 #: 可操作建议（10 语言 × 3 类）。只进结构化字段与诊断行，不进 header 短文案。
-_ADVICE_TEXT: Dict[str, Dict[str, str]] = {
+_ADVICE_TEXT: dict[str, dict[str, str]] = {
     "zh-CN": {"model": "等模型首个响应：检查网络/模型服务，或 Esc 中断",
               "stream": "流式输出中断：Esc 中断后重试，或检查连接",
               "tool": "工具执行中：长命令属正常，Esc 可中断；持续无输出再查进程"},
@@ -297,7 +297,7 @@ _ADVICE_TEXT: Dict[str, Dict[str, str]] = {
 }
 
 #: 阶段 -> 「慢」的措辞（进完整诊断行，不进 header）。
-_SLOW_TEXT: Dict[str, str] = {
+_SLOW_TEXT: dict[str, str] = {
     "zh-CN": "比预期慢", "zh-TW": "比預期慢", "en": "slower than expected",
     "ja": "想定より遅い", "ko": "예상보다 느림", "es": "más lento de lo previsto",
     "pt-BR": "mais lento que o esperado", "fr": "plus lent que prévu",
@@ -308,7 +308,7 @@ _SLOW_TEXT: Dict[str, str] = {
 
 #: 各阶段「多久没有真实事件才算异常」。这是 D2 的核心：单一 15s 太浅。
 #: 等模型首 token 最慢，流式分片断了最快暴露，长命令工具本就该跑很久。
-PHASE_BUDGET_MS: Dict[str, int] = {
+PHASE_BUDGET_MS: dict[str, int] = {
     "booting": 30_000,
     "waiting_model": 45_000,
     "streaming": 6_000,
@@ -369,7 +369,7 @@ from ..ui.slogans._clean import (  # noqa: F401  (re-export, 保持旧 API)
 import logging
 log = logging.getLogger(__name__)
 
-def slogan_bank(lang: str) -> Dict[str, Tuple[str, ...]]:
+def slogan_bank(lang: str) -> dict[str, tuple[str, ...]]:
     """返回该语言的完整词库；未知语言回退英文（调用方负责显式选择语言）。"""
     return _BANK.get(lang, _BANK["en"])
 
@@ -391,10 +391,10 @@ class SpinnerVerbsConfig:
     逐项覆盖，``slow_ratio`` 控制「慢」提示的触发比例。
     """
     mode: str = "default"
-    verbs: Tuple[str, ...] = ()
+    verbs: tuple[str, ...] = ()
     interval_ms: int = _DEFAULT_INTERVAL_MS
     stall_ms: int = _DEFAULT_STALL_MS
-    phase_budgets_ms: Tuple[Tuple[str, int], ...] = ()   # frozen 友好，不用 dict
+    phase_budgets_ms: tuple[tuple[str, int], ...] = ()   # frozen 友好，不用 dict
     slow_ratio: float = _DEFAULT_SLOW_RATIO
     stall_ms_override: Optional[int] = None
     source: str = "builtin"
@@ -603,7 +603,7 @@ def load_config(path: Optional[Path] = None) -> SpinnerVerbsConfig:
     # 只有显式出现 stall_ms 才算全局覆盖；缺省时走分阶段预算表。
     override: Optional[int] = stall if "stall_ms" in section else None
 
-    budgets: Tuple[Tuple[str, int], ...] = ()
+    budgets: tuple[tuple[str, int], ...] = ()
     raw_budgets = section.get("phase_budgets_ms")
     if raw_budgets is not None:
         if not isinstance(raw_budgets, dict):
@@ -682,7 +682,7 @@ class Liveness:
     last_event: Optional[EventRecord]
     advice: str
     diagnostic: str
-    evidence: Tuple[EventRecord, ...]
+    evidence: tuple[EventRecord, ...]
     source: str
 
     @property
@@ -741,8 +741,8 @@ class RuntimeSloganEngine:
         self._last_event_at: Optional[float] = None
         self._last_change_at: float = 0.0
         self._seq = 0
-        self._pools: Dict[str, Tuple[str, ...]] = {}
-        self._evidence: Deque[EventRecord] = deque(maxlen=_EVIDENCE_CAPACITY)
+        self._pools: dict[str, tuple[str, ...]] = {}
+        self._evidence: deque[EventRecord] = deque(maxlen=_EVIDENCE_CAPACITY)
 
     # ------------------------------------------------------------ 统一时钟
     def _now(self, value: object) -> float:
@@ -775,7 +775,7 @@ class RuntimeSloganEngine:
         kind = _PHASE_KIND.get(phase, "model")
         return self._advice.get(kind, self._advice["model"])
 
-    def reload(self, path: Optional[Path] = None) -> Tuple[bool, str]:
+    def reload(self, path: Optional[Path] = None) -> tuple[bool, str]:
         """显式热重载：原子切换，失败保留旧配置。
 
         返回 ``(changed, reason)``。刻意**不做文件监听/轮询**：长驻 TUI 里
@@ -834,7 +834,7 @@ class RuntimeSloganEngine:
         return True, "ok"
 
     # ------------------------------------------------------------ 词池
-    def _pool(self, phase: str) -> Tuple[str, ...]:
+    def _pool(self, phase: str) -> tuple[str, ...]:
         with self._lock:
             cached = self._pools.get(phase)
             if cached is not None:
@@ -1048,7 +1048,7 @@ class RuntimeSloganEngine:
                               slow_after_ms=lv.slow_after_ms)
 
     # ------------------------------------------------------------ 诊断
-    def snapshot(self) -> Dict[str, object]:
+    def snapshot(self) -> dict[str, object]:
         """向后兼容的诊断字典（旧字段全保留），并暴露新的活性维度。"""
         with self._lock:
             lv = self._liveness_locked(self._now(None))

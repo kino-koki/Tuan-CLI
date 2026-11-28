@@ -82,7 +82,6 @@ def home_dir() -> Path:
             migrate_legacy_home(target)
         except Exception as exc:  # noqa: BLE001 - 迁移属尽力而为, 绝不阻断启动
             log.warning("home_dir(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     return target
 
 
@@ -228,7 +227,7 @@ def remove_api_key(env_name: str, home: Optional[Path] = None) -> Path:
     return env_path
 
 
-def deep_merge(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
+def deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     """深合并: overlay 中的 dict 递归合并, 其他类型直接覆盖。"""
     out = copy.deepcopy(base)
     for key, value in overlay.items():
@@ -239,7 +238,7 @@ def deep_merge(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def patch_replace(base: Dict[str, Any], patch: Dict[str, Any], _prefix: str = "") -> Dict[str, Any]:
+def patch_replace(base: dict[str, Any], patch: dict[str, Any], _prefix: str = "") -> dict[str, Any]:
     """patch 语义: 以点分隔路径定位, 整值替换 (与 dsh --patch 一致)。
 
     patch 文件格式示例:
@@ -271,7 +270,7 @@ def _chmod_600(path: Path) -> None:
         log.debug("设置配置文件权限失败 (%s): %s", path, exc)
 
 
-def _load_yaml(path: Path) -> Dict[str, Any]:
+def _load_yaml(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
@@ -284,7 +283,7 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
         return {}
 
 
-def _dump_yaml_impl(data: Dict[str, Any], path: Path) -> bool:
+def _dump_yaml_impl(data: dict[str, Any], path: Path) -> bool:
     """写入 YAML 配置核心实现 (原子写, 返回是否成功)。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
@@ -302,7 +301,7 @@ def _dump_yaml_impl(data: Dict[str, Any], path: Path) -> bool:
             pass
 
 
-def dump_yaml_checked(data: Dict[str, Any], path: Path) -> bool:
+def dump_yaml_checked(data: dict[str, Any], path: Path) -> bool:
     """同 dump_yaml 但如实返回落盘成败 (B3: ConfigChange 只在成功时派发)。"""
     try:
         return _dump_yaml_impl(data, path)
@@ -311,7 +310,7 @@ def dump_yaml_checked(data: Dict[str, Any], path: Path) -> bool:
         return False
 
 
-def dump_yaml(data: Dict[str, Any], path: Path) -> None:
+def dump_yaml(data: dict[str, Any], path: Path) -> None:
     """写入 YAML 配置 (临时文件 + 原子替换, 崩溃不留下半截配置)。"""
     try:
         _dump_yaml_impl(data, path)
@@ -319,7 +318,32 @@ def dump_yaml(data: Dict[str, Any], path: Path) -> None:
         log.warning("配置写入失败 (%s): %s", path, exc)
 
 
-def to_yaml_str(data: Dict[str, Any]) -> str:
+def _normalize_mode_field(merged: dict[str, Any]) -> None:
+    """读取用户层后把历史遗留的 ``mode.default: yolo`` 归一化为出厂 chat。
+
+    旧三档时代 ``mode.default`` 同时充当「启动偏好」与「权限开关」，导致用户
+    config.yaml 里残留一行 ``mode.default: yolo`` 就永久开启全权（表现为
+    "总是自动开 yolo"）。现按 §3 语义拆分：
+
+        - ``mode.current``  运行时唯一权威（is_yolo / tool_auto_approve 只看它）
+        - ``mode.default``  仅作展示层启动偏好（徽标 / `tuan mode` 显示），
+          **不再参与任何权限判定**
+
+    即便用户文件里仍残留 ``default: yolo``（历史 setup 写入），本次运行也
+    一律归一化为 chat，直到用户重新 ``tuan setup`` / ``tuan mode set`` 才改变。
+    幂等：归一化后 default 已非 yolo，后续调用直接 no-op。
+    """
+    mode_data = merged.get("mode")
+    if not isinstance(mode_data, dict):
+        return
+    raw_default = str(mode_data.get("default", "") or "").strip()
+    if raw_default and raw_default in ("yolo", "boundless"):
+        # default 是历史 yolo 值 → 归一化为出厂 chat; 权限提升必须由
+        # switch_mode（写 current）或 --mode/--yolo 显式触发。
+        mode_data["default"] = "chat"
+
+
+def to_yaml_str(data: dict[str, Any]) -> str:
     """把配置序列化为 YAML 字符串 (用于 tuan config dump 打印)。"""
     try:
         return str(_yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
@@ -351,6 +375,8 @@ class Config:
             merged = deep_merge(merged, _load_yaml(self.profile_dir / "config.yaml"))
         if patch_file:
             merged = patch_replace(merged, _load_yaml(Path(patch_file)))
+        # 历史 mode.default: yolo 归一化为 chat, 切断"总是自动开 yolo"路径。
+        _normalize_mode_field(merged)
         self.data = merged
 
     # ------------------------------------------------------------ 访问
@@ -427,7 +453,6 @@ class Config:
             HookTrigger(self.hooks).config_change(source=source, key=key, origin=origin)
         except Exception as exc:  # noqa: BLE001 - 通知失败不影响主流程
             log.warning("Config._fire_config_change(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     @staticmethod
     def _autofill_preset_fields(value: Any) -> Any:
@@ -498,13 +523,15 @@ class Config:
     def mode(self) -> str:
         """当前运行模式 ID（五模式体系）。
 
-        优先读取 mode.current（新字段），回退到 mode.default（历史兼容）。
-        旧三档别名 standard/yolo/plan 自动映射为新模式 ID。
+        ``mode.current`` 是唯一权威 —— 会话运行态只能由 ``switch_mode`` 写入。
+        历史版本曾回退到 ``mode.default``, 但 default 是「启动偏好」而非权限
+        开关, 回退会让 config.yaml 里一行 ``default: yolo`` 永久开启全权
+        (表现为"总是自动开 yolo")。旧三档别名 standard/yolo/plan 自动映射为
+        新模式 ID。
         """
-        from .defaults import DEFAULT_CONFIG
         from ..modes.registry import resolve_mode_id
         mode_data = self.get("mode", {}) or {}
-        raw = mode_data.get("current") or mode_data.get("default") or "chat"
+        raw = mode_data.get("current") or "chat"
         return resolve_mode_id(str(raw))
 
     @mode.setter
@@ -516,17 +543,22 @@ class Config:
         except ValueError:
             raise ValueError(
                 f"未知运行模式: {value!r} "
-                f"(五模式: gantong/lingma/chat/boundless/collaboration; "
-                f"别名: standard→collaboration / yolo→boundless / plan→chat)"
+                f"(五模式: chat/sync/auto/yolo; "
+                f"别名: standard→sync / boundless→yolo / plan→chat; "
             )
         self.set_user("mode.current", resolved)
 
     def is_yolo(self) -> bool:
-        """是否为 YOLO 模式（历史兼容：mode.default == "yolo" 或 mode.current == "boundless"）。"""
-        mode_data = self.get("mode", {}) or {}
-        raw_default = mode_data.get("default", "")
-        current = mode_data.get("current", "")
-        return bool(raw_default == "yolo" or current == "boundless")
+        """是否为 YOLO 模式。
+
+        只以 **mode.current** 为权威 —— 会话运行态由 switch_mode 显式写入。
+        mode.default 是「启动偏好」, 不是权限开关: 历史版本曾把它当运行态读,
+        导致用户 config.yaml 里残留一行 ``mode.default: yolo`` 就永久开启全权
+        (表现为"总是自动开 yolo")。现按 §3 语义区分:
+        default 仅用于新会话预置, current 才是本次会话真正生效的模式。
+        旧名 boundless（无界）经 resolve_mode_id 归一化为 yolo 后同样生效。
+        """
+        return self.mode == "yolo"
 
     def tool_auto_approve(self, tool_name: str) -> bool:
         if not self.is_yolo():

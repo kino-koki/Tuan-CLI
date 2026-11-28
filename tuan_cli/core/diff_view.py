@@ -45,7 +45,7 @@ def colorize_unified_diff(text: str) -> str:
     return "\n".join(out)
 
 
-def summarize_diff(text: str) -> Tuple[int, int, int]:
+def summarize_diff(text: str) -> tuple[int, int, int]:
     """返回 (新增行数, 删除行数, 涉及文件数)。"""
     added = sum(1 for l in text.splitlines() if l.startswith("+") and not l.startswith("+++"))
     removed = sum(1 for l in text.splitlines() if l.startswith("-") and not l.startswith("---"))
@@ -71,7 +71,7 @@ def render_edit_diff(old: str, new: str, filename: str = "file") -> str:
 _LEDGER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
 
-def last_edit_diff(workspace: str | Path) -> Optional[Tuple[str, str]]:
+def last_edit_diff(workspace: str | Path) -> Optional[tuple[str, str]]:
     """从 .tuan/ledger 找最近一次 edit_file/write 记录, 返回 (文件名, 着色 diff)。
 
     账本格式由 core/ledger.py 定义; 这里容错解析, 读不到就返回 None。

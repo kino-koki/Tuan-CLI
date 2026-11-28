@@ -1,4 +1,4 @@
-"""Agent-of-Agents 调度层测试。
+﻿"""Agent-of-Agents 调度层测试。
 
 覆盖:
 - 事件模型 (EventType / AgentEvent / TaskRequest / AgentInfo)
@@ -154,8 +154,8 @@ def test_route_explicit_unhealthy(monkeypatch):
 
 
 def test_route_auto_picks_highest_weight(healthy_agents):
-    # lingma 模式: codex weights=5 最高 -> 应选 codex
-    a, err = asyncio.run(route(TaskRequest(id="t", prompt="p", mode="lingma")))
+    # auto 模式: codex weights=5 最高 -> 应选 codex
+    a, err = asyncio.run(route(TaskRequest(id="t", prompt="p", mode="auto")))
     assert err is None
     assert a is not None
     assert a.id == "codex"
@@ -302,9 +302,9 @@ def test_route_explain_reports_candidates(monkeypatch):
     _stub_detect(monkeypatch, "hermes", AgentInfo(id="hermes", name="hermes", healthy=True, score=70))
     _stub_detect(monkeypatch, "kimi-code", AgentInfo(id="kimi-code", name="kimi", healthy=True, score=100))
     _stub_detect(monkeypatch, "codex", AgentInfo(id="codex", name="codex", healthy=True, score=100))
-    ex = asyncio.run(route_explain(TaskRequest(id="t", prompt="p", mode="lingma")))
+    ex = asyncio.run(route_explain(TaskRequest(id="t", prompt="p", mode="auto")))
     assert ex["error"] is None
-    assert ex["agent"] == "codex"  # lingma 权重 5 最高
+    assert ex["agent"] == "codex"  # auto 权重 5 最高
     selected = [r for r in ex["candidates"] if r["selected"]]
     assert len(selected) == 1
     assert selected[0]["id"] == "codex"

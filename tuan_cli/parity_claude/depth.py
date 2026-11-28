@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 
 # 模块级运行时探针注册表。当前为空 —— 下一轮起每消一个 gap / partial
 # 就必须在这里注册一个真调代码的探针，否则不认「已验证」。
-MODULE_PROBES: Dict[str, Callable[[], dict]] = {}
+MODULE_PROBES: dict[str, Callable[[], dict]] = {}
 _PROBES_READY = False
 
 
@@ -60,7 +60,6 @@ def _ensure_probes() -> None:
         importlib.import_module("tuan_cli.parity_claude.module_probes").register_all()
     except Exception as exc:  # noqa: BLE001 - 注册失败由 probe_verified=0 如实暴露
         log.warning("_ensure_probes(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 def register(module: str) -> Callable[[Callable[[], dict]], Callable[[], dict]]:
@@ -76,9 +75,9 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def _path_evidence(m: Any) -> Tuple[bool, List[str]]:
-    ok: List[str] = []
-    bad: List[str] = []
+def _path_evidence(m: Any) -> tuple[bool, list[str]]:
+    ok: list[str] = []
+    bad: list[str] = []
     root = _repo_root()
     for rel in (m.evidence or ()):
         if not isinstance(rel, str) or not rel:
@@ -90,7 +89,7 @@ def _path_evidence(m: Any) -> Tuple[bool, List[str]]:
 def module_depth_audit() -> dict:
     """对全部非 gap / 非 na 模块逐项核销三层证据。"""
     _ensure_probes()
-    rows: Dict[str, dict] = {}
+    rows: dict[str, dict] = {}
     for m in catalog.MODULES:
         if m.status in (catalog.STATUS_GAP, catalog.STATUS_NA):
             continue
@@ -133,7 +132,7 @@ def gap_probe_audit() -> dict:
     必须有独立可观测入口，否则注册了也看不见。
     """
     _ensure_probes()
-    out: Dict[str, dict] = {}
+    out: dict[str, dict] = {}
     for name, fn in sorted(MODULE_PROBES.items()):
         try:
             r = fn()
@@ -165,7 +164,7 @@ def gap_queue() -> dict:
     符号。结果是下一轮的工作队列，不是已完成清单。
     """
     root = _repo_root()
-    items: List[dict] = []
+    items: list[dict] = []
     for m in catalog.MODULES:
         if m.status != catalog.STATUS_GAP:
             continue
@@ -173,7 +172,7 @@ def gap_queue() -> dict:
         # 18.8s，挂在 summary() 上会把每次矩阵查询拖垮。改成只核销
         # **本模块自己声明的 evidence 文件**（26 x <=3 个小文件），
         # 语义更精确（「声明的证据里有没有这个能力」），也可复现。
-        exists: List[str] = []
+        exists: list[str] = []
         hits = 0
         for rel in (m.evidence or ()):
             if not isinstance(rel, str) or not (root / rel).exists():
@@ -184,7 +183,6 @@ def gap_queue() -> dict:
                     encoding="utf-8").count(m.name)
             except Exception as exc:  # noqa: BLE001
                 log.warning("gap_queue(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         items.append({
             "name": m.name, "domain": m.domain, "wave": m.wave,
             "evidence_paths": list(m.evidence or ()),
@@ -192,7 +190,7 @@ def gap_queue() -> dict:
             "symbol_hits_in_declared_evidence": hits,
             "note": (m.note or "").strip()[:180],
         })
-    by_wave: Dict[str, int] = {}
+    by_wave: dict[str, int] = {}
     for it in items:
         by_wave[it["wave"]] = by_wave.get(it["wave"], 0) + 1
     return {

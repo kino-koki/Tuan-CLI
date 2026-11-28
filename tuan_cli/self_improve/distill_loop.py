@@ -41,14 +41,14 @@ class DistillProposal:
     name: str
     description: str
     body: str
-    tags: List[str] = field(default_factory=list)
-    source_tools: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
+    source_tools: list[str] = field(default_factory=list)
     task_summary: str = ""
 
     def render(self) -> str:
         """渲染给用户看的提议摘要。"""
         lines = [
-            f"检测到可复用工作流, 建议存为技能:",
+            "检测到可复用工作流, 建议存为技能:",
             f"  名称: {self.name}",
             f"  描述: {self.description}",
             f"  标签: {', '.join(self.tags)}",
@@ -126,9 +126,9 @@ class DistillLoop:
         self.min_tool_calls = min_tool_calls
 
         self.task_text: str = ""
-        self.tool_calls: List[str] = []
+        self.tool_calls: list[str] = []
         self.pending: Optional[DistillProposal] = None
-        self.confirmed: List[DistillProposal] = []
+        self.confirmed: list[DistillProposal] = []
 
     # ------------------------------------------------------------ 会话记录
 
@@ -175,7 +175,7 @@ class DistillLoop:
             + "\n"
         )
         # 标签: 工具映射 + 任务关键词粗提取
-        tags: List[str] = []
+        tags: list[str] = []
         for t in tools:
             tags.extend(_TOOL_TAG_MAP.get(t.lower(), []))
         tags = list(dict.fromkeys(tags))

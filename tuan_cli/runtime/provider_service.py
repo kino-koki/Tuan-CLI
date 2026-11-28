@@ -19,11 +19,12 @@ from .providers import (
 )
 from .providers._http import is_nvidia_provider
 import logging
+import builtins
 log = logging.getLogger(__name__)
 
 
 # 各内置 provider 的默认 base_url（未知 openai-compatible 必须显式给 base_url）
-_DEFAULT_BASE_URLS: Dict[str, str] = {
+_DEFAULT_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
     "nvidia": "https://integrate.api.nvidia.com/v1",
     "deepseek": "https://api.deepseek.com/v1",
@@ -44,7 +45,7 @@ class ProviderConfig:
     protocol: Optional[str] = None  # 'openai' | 'openai_responses' | 'anthropic'
     max_tokens: int = 8192
     temperature: float = 0.7
-    extra_headers: Optional[Dict[str, str]] = None
+    extra_headers: Optional[dict[str, str]] = None
     effort: Optional[str] = None  # 推理投入 low/medium/high (Fable 5 等 always-on thinking 模型深度控制)
     # --- 超时三段式 (与 legacy 传输层保持一致, 见 models/openai_compat.py) ---
     # connect_timeout: 建连/写请求体/池等待的上限, 短即可;
@@ -128,9 +129,9 @@ class ProviderService:
     """
 
     def __init__(self, active: Optional[ProviderConfig] = None) -> None:
-        self._providers: Dict[str, ProviderConfig] = {}
+        self._providers: dict[str, ProviderConfig] = {}
         self._active_id: Optional[str] = None
-        self._listeners: List[Callable[[], None]] = []
+        self._listeners: list[Callable[[], None]] = []
         if active is not None:
             self.register("active", active)
             self._active_id = "active"
@@ -158,7 +159,7 @@ class ProviderService:
                 f"供应商凭证不可用: 环境变量 {env_name} 未设置 (key 原文留在所有者本机)"
             )
         # 复用团组登记的 provider 元数据 (type/model/base_url/protocol) 若有
-        meta: Dict[str, Any] = {}
+        meta: dict[str, Any] = {}
         for entry in team_group.list_providers():
             if entry.get("provider_id") == provider_id:
                 meta = dict(entry.get("meta") or {})
@@ -194,7 +195,7 @@ class ProviderService:
         pid = provider_id or self._active_id
         return self._providers.get(pid) if pid else None
 
-    def list(self) -> List[str]:
+    def list(self) -> builtins.list[str]:
         return list(self._providers.keys())
 
     def on_change(self, cb: Callable[[], None]) -> None:
@@ -206,7 +207,6 @@ class ProviderService:
                 cb()
             except Exception as exc:  # noqa: BLE001
                 log.warning("ProviderService._notify(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def build(self, provider_id: Optional[str] = None) -> ChatProvider:
         """构造当前激活（或指定）provider 的 ChatProvider 实例。"""

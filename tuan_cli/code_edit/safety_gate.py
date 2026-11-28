@@ -32,7 +32,7 @@ class Action:
     kind: str  # delete_files | run_command | bump_version | overwrite | edit_code |
                # read_secret | external_write | git_push_force
     description: str
-    targets: List[str] = field(default_factory=list)
+    targets: list[str] = field(default_factory=list)
     command: Optional[str] = None
     version_old: Optional[str] = None
     version_new: Optional[str] = None
@@ -100,11 +100,11 @@ class SafetyGate:
     def __init__(
         self,
         confirm_fn: Optional[Callable[[str], bool]] = None,
-        audit_log: Optional[List[AuditEvent]] = None,
+        audit_log: Optional[list[AuditEvent]] = None,
     ):
         self._confirm_fn = confirm_fn or _default_confirm
-        self._audit: List[AuditEvent] = audit_log if audit_log is not None else []
-        self._perms: Dict[str, PermissionGrant] = {}
+        self._audit: list[AuditEvent] = audit_log if audit_log is not None else []
+        self._perms: dict[str, PermissionGrant] = {}
 
     # ---- 预览层 ----
     def preview(self, action: Action, diff: str = "") -> str:
@@ -136,9 +136,9 @@ class SafetyGate:
         return ok
 
     # ---- 复核层 ----
-    def recheck(self, action: Action) -> List[str]:
+    def recheck(self, action: Action) -> list[str]:
         """执行前二次校验，返回发现的风险提示（空=通过）。"""
-        warnings: List[str] = []
+        warnings: list[str] = []
         if action.uncommitted:
             warnings.append("目标含未提交改动，删除/覆盖前请确认非进行中工作")
         if action.kind == "delete_files" and len(action.targets) > 10:
@@ -173,7 +173,7 @@ class SafetyGate:
         return True
 
     @property
-    def audit_trail(self) -> List[AuditEvent]:
+    def audit_trail(self) -> list[AuditEvent]:
         return list(self._audit)
 
 

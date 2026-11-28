@@ -52,8 +52,8 @@ class StdioMcpClient:
         client_version: Optional[str] = None,
     ) -> None:
         self._command = _cfg(config, "command")
-        self._args: List[str] = list(_cfg(config, "args") or [])
-        self._env_extra: Dict[str, str] = dict(_cfg(config, "env") or {})
+        self._args: list[str] = list(_cfg(config, "args") or [])
+        self._env_extra: dict[str, str] = dict(_cfg(config, "env") or {})
         self._cwd: Optional[str] = _cfg(config, "cwd")
         self.startup_timeout = (startup_timeout_ms or 30_000) / 1000.0
         self.tool_timeout = (tool_timeout_ms / 1000.0) if tool_timeout_ms else None
@@ -65,11 +65,11 @@ class StdioMcpClient:
         self._reader_task: Optional[asyncio.Task] = None
         self._stderr_task: Optional[asyncio.Task] = None
         self._req_id = 0
-        self._pending: Dict[int, "asyncio.Future"] = {}
+        self._pending: dict[int, asyncio.Future] = {}
         self._closed = False
         self._ready = False
         self._last_error: Optional[BaseException] = None
-        self._stderr_chunks: List[str] = []
+        self._stderr_chunks: list[str] = []
         self._stderr_len = 0
         self._unexpected_close_listener: Optional[Callable[[UnexpectedCloseReason], None]] = None
 
@@ -127,12 +127,10 @@ class StdioMcpClient:
                 await asyncio.wait_for(self._request("shutdown", {}), timeout=5.0)
             except Exception as exc:
                 logger.warning("StdioMcpClient.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             try:
                 await self._notify("exit", {})
             except Exception as exc:
                 logger.warning("StdioMcpClient.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         await self._close_proc()
 
     async def _close_proc(self) -> None:
@@ -150,12 +148,10 @@ class StdioMcpClient:
                 proc.stdin.close()
             except Exception as exc:
                 logger.warning("StdioMcpClient._close_proc(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         try:
             proc.terminate()
         except Exception as exc:
             logger.warning("StdioMcpClient._close_proc(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         try:
             await asyncio.wait_for(proc.wait(), timeout=5.0)
         except Exception:
@@ -163,14 +159,13 @@ class StdioMcpClient:
                 proc.kill()
             except Exception as exc:
                 logger.warning("StdioMcpClient._close_proc(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # ------------------------------------------------------------- MCP 接口
 
-    async def list_tools(self) -> List[MCPToolDefinition]:
+    async def list_tools(self) -> list[MCPToolDefinition]:
         result = await self._request("tools/list", {})
         raw = (result or {}).get("tools", []) if isinstance(result, dict) else []
-        out: List[MCPToolDefinition] = []
+        out: list[MCPToolDefinition] = []
         for t in raw:
             if not isinstance(t, dict):
                 continue
@@ -186,7 +181,7 @@ class StdioMcpClient:
     async def call_tool(
         self,
         name: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         signal: Any = None,
     ) -> MCPToolResult:
         params = {"name": name, "arguments": args or {}}
@@ -218,13 +213,13 @@ class StdioMcpClient:
 
     # ------------------------------------------------------------- JSON-RPC 帧
 
-    async def _request(self, method: str, params: Dict[str, Any]) -> Any:
+    async def _request(self, method: str, params: dict[str, Any]) -> Any:
         if self._proc is None or self._proc.stdin is None:
             raise McpConnectionError("MCP server 进程未运行")
         self._req_id += 1
         rid = self._req_id
         loop = asyncio.get_running_loop()
-        fut: "asyncio.Future" = loop.create_future()
+        fut: asyncio.Future = loop.create_future()
         self._pending[rid] = fut
         try:
             await self._send(method, params, rid)
@@ -232,11 +227,11 @@ class StdioMcpClient:
         finally:
             self._pending.pop(rid, None)
 
-    async def _notify(self, method: str, params: Dict[str, Any]) -> None:
+    async def _notify(self, method: str, params: dict[str, Any]) -> None:
         await self._send(method, params, None)
 
-    async def _send(self, method: str, params: Dict[str, Any], rid: Optional[int]) -> None:
-        msg: Dict[str, Any] = {"jsonrpc": "2.0", "method": method}
+    async def _send(self, method: str, params: dict[str, Any], rid: Optional[int]) -> None:
+        msg: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if rid is not None:
             msg["id"] = rid
         msg["params"] = params
@@ -250,7 +245,7 @@ class StdioMcpClient:
         except (BrokenPipeError, ConnectionError) as exc:
             raise McpConnectionError("写入 MCP server stdin 失败") from exc
 
-    async def _respond_error(self, rid: "int | str", code: int, message: str) -> None:
+    async def _respond_error(self, rid: int | str, code: int, message: str) -> None:
         msg = {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
         data = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
         proc = self._proc
@@ -320,7 +315,7 @@ class StdioMcpClient:
 
     # ------------------------------------------------------------- 工具方法
 
-    def _merge_env(self) -> Dict[str, str]:
+    def _merge_env(self) -> dict[str, str]:
         """合并父进程环境 + 配置 env（对应 mergeStdioEnv，简化为直接合并）。"""
         merged = {k: v for k, v in os.environ.items() if v is not None}
         merged.update(self._env_extra)
@@ -348,7 +343,6 @@ class StdioMcpClient:
             listener(reason)
         except Exception as exc:
             logger.warning("StdioMcpClient._fire_unexpected_close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     @staticmethod
     def _rpc_error(err: Any) -> McpError:

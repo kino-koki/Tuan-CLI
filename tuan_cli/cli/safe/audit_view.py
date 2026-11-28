@@ -221,7 +221,7 @@ def _cmd_alerts(args: Any) -> int:
                 console.print(f"  [{color}]{sev:>8}[/{color}]  {n}")
         by_src = stats.get("by_source", {}) or {}
         if by_src:
-            console.print(f"\n  [bold]按来源[/bold]:")
+            console.print("\n  [bold]按来源[/bold]:")
             for src, n in sorted(by_src.items(), key=lambda kv: -kv[1]):
                 console.print(f"    {src}  {n}")
         console.print("\n[dim]提示: tuan safe alerts 看明细; --export md 导出报告[/dim]")

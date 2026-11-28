@@ -245,7 +245,6 @@ class PermissionPolicy:
                         f"Auto 模式自动批准: {assessment.reason}")
             except Exception as exc:  # noqa: BLE001 - 分类器异常时回退常规决策 (fail-safe)
                 log.warning("PermissionPolicy.decide(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
         if not getattr(tool, "dangerous", False):
             return PermissionDecision("allow", "只读或非危险工具")

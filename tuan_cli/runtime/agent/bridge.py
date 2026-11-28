@@ -42,7 +42,7 @@ class _AgentToolExecutor(ToolExecutor):
 
     async def execute(
         self,
-        calls: List[ToolCall],
+        calls: list[ToolCall],
         options: dict,
     ) -> AsyncIterator[ToolExecutionResult]:
         registry = self._agent.registry
@@ -66,8 +66,8 @@ class KernelAgentLoopAdapter:
         self,
         provider: Any,
         system_prompt: str,
-        tools: List,
-        history: List[Message],
+        tools: list,
+        history: list[Message],
         *,
         callbacks: Optional[Callable[[LoopStreamEvent], None]] = None,
         options: Any = None,
@@ -88,8 +88,8 @@ class KernelAgentLoopAdapter:
 async def run_agent_loop(
     provider: Any,
     system_prompt: str,
-    tools: List,
-    history: List[Message],
+    tools: list,
+    history: list[Message],
     *,
     callbacks: Optional[Callable[[LoopStreamEvent], None]] = None,
     options: Any = None,  # 预留（kernel GenerateOptions 透传位，本端口未直接使用）

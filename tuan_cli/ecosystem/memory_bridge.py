@@ -33,15 +33,15 @@ _SECTION_SEP = "\n§\n"
 
 @dataclass
 class MemoryImportResult:
-    memory_added: List[str] = field(default_factory=list)
-    user_added: List[str] = field(default_factory=list)
-    memory_skipped: List[str] = field(default_factory=list)
+    memory_added: list[str] = field(default_factory=list)
+    user_added: list[str] = field(default_factory=list)
+    memory_skipped: list[str] = field(default_factory=list)
     soul_copied: bool = False
     soul_error: str = ""
-    errors: List[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
-def parse_hermes_entries(text: str) -> List[str]:
+def parse_hermes_entries(text: str) -> list[str]:
     """把 Hermes 记忆文件拆成条目列表 (按 ``§`` 分隔, 去空)。
 
     条目可能是多行的; 每条独立成句, 结尾无分隔符。
@@ -60,7 +60,7 @@ def parse_hermes_entries(text: str) -> List[str]:
 
 def import_hermes_memory(
     memory_store: object,
-    hermes_memories_dirs: List[Path],
+    hermes_memories_dirs: list[Path],
     *,
     force_soul: bool = False,
     hermes_home: Optional[Path] = None,
@@ -138,7 +138,7 @@ class MemoryExportResult:
     memory_over: bool = False
     user_over: bool = False
     target: str = ""
-    errors: List[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
 def export_to_hermes(
@@ -188,7 +188,7 @@ def _normalize_sections(text: str) -> str:
     if not text.strip():
         return ""
     lines = [ln for ln in text.splitlines()]
-    out: List[str] = []
+    out: list[str] = []
     blank_run = 0
     for ln in lines:
         if ln.strip() == "":

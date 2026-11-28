@@ -21,13 +21,13 @@ class McpToolCollision:
 
     qualified: str
     tool_name: str
-    collides_with: Dict[str, Any]  # {"kind":"same_server","tool_name":...} | {"kind":"other_server","server_name":...}
+    collides_with: dict[str, Any]  # {"kind":"same_server","tool_name":...} | {"kind":"other_server","server_name":...}
 
 
 @dataclass
 class RegisterResult:
-    registered: List[str]
-    collisions: List[McpToolCollision] = field(default_factory=list)
+    registered: list[str]
+    collisions: list[McpToolCollision] = field(default_factory=list)
 
 
 class McpToolRegistry:
@@ -36,9 +36,9 @@ class McpToolRegistry:
     def __init__(self, registry: Any = None) -> None:
         # registry: 可选外部 ToolRegistry（tuan_cli.tools.base.ToolRegistry），
         # 提供时把 MCP 工具桥接为 BaseTool 一并注册进去。
-        self._tools: Dict[str, ExecutableTool] = {}
-        self._by_server: Dict[str, List[str]] = {}
-        self._server_of: Dict[str, str] = {}
+        self._tools: dict[str, ExecutableTool] = {}
+        self._by_server: dict[str, list[str]] = {}
+        self._server_of: dict[str, str] = {}
         self._registry = registry
 
     # ----------------------------------------------------------- 注册/反注册
@@ -47,13 +47,13 @@ class McpToolRegistry:
         self,
         server_name: str,
         client: MCPClient,
-        raw_tools: List[MCPToolDefinition],
+        raw_tools: list[MCPToolDefinition],
         enabled_names: Optional[set] = None,
     ) -> RegisterResult:
         self.unregister_server(server_name)
-        registered: List[str] = []
-        collisions: List[McpToolCollision] = []
-        seen_this: Dict[str, str] = {}
+        registered: list[str] = []
+        collisions: list[McpToolCollision] = []
+        seen_this: dict[str, str] = {}
 
         for tool in raw_tools:
             if enabled_names is not None and tool.name not in enabled_names:
@@ -108,7 +108,7 @@ class McpToolRegistry:
         return self._tools.get(name)
 
     @property
-    def tools(self) -> List[ExecutableTool]:
+    def tools(self) -> list[ExecutableTool]:
         return list(self._tools.values())
 
     # ----------------------------------------------------------- 状态驱动
@@ -134,10 +134,10 @@ class McpToolRegistry:
 async def register_mcp_server(
     server_name: str,
     client: MCPClient,
-    raw_tools: List[MCPToolDefinition],
+    raw_tools: list[MCPToolDefinition],
     registry: Any,
     enabled_names: Optional[set] = None,
-) -> List[ExecutableTool]:
+) -> list[ExecutableTool]:
     """便捷函数：把某 server（已连接的 client + 工具清单）注册进 registry。
 
     ``registry`` 可为 ``McpToolRegistry`` 或外部 ``tools.base.ToolRegistry``

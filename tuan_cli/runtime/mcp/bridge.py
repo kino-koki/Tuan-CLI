@@ -21,7 +21,7 @@ def _stringify_output(output: Any) -> str:
     if isinstance(output, str):
         return output
     if isinstance(output, list):
-        parts: List[str] = []
+        parts: list[str] = []
         for p in output:
             if isinstance(p, ContentPart):
                 if p.type == "text":
@@ -84,11 +84,11 @@ def bridge_to_existing_mcp(manager: Any, registry: Any = None) -> Any:
     return mcp_reg
 
 
-def get_all_mcp_tools(manager: Any) -> List[Any]:
+def get_all_mcp_tools(manager: Any) -> list[Any]:
     """收集当前所有已连接 server 的 MCP 工具，适配为 ``tools.base.Tool`` 便于 CLI 注册。"""
     from ...tools.base import Tool as BaseTool
 
-    tools: List[Any] = []
+    tools: list[Any] = []
     for entry in manager.list():
         if entry.status != "connected":
             continue

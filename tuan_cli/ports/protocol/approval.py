@@ -39,7 +39,7 @@ class ApprovalRequest:
     turn_id: Optional[int] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "ApprovalRequest":
+    def from_dict(cls, raw: dict[str, Any]) -> ApprovalRequest:
         _require_str(raw, "approval_id")
         _require_str(raw, "session_id")
         _require_str(raw, "tool_call_id")
@@ -86,7 +86,7 @@ class ApprovalResponse:
     selected_label: Optional[str] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "ApprovalResponse":
+    def from_dict(cls, raw: dict[str, Any]) -> ApprovalResponse:
         if "decision" not in raw:
             raise ValueError("approval response.decision is required")
         try:

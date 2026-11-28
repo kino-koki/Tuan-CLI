@@ -37,11 +37,11 @@ class ContentPart:
 
     type: str  # "text" | "image_url" | "input_audio"
     text: Optional[str] = None
-    image_url: Optional[Dict[str, str]] = None  # {"url": "https://..." | "data:..."}
-    input_audio: Optional[Dict[str, str]] = None  # {"data": "...", "format": "wav"}
+    image_url: Optional[dict[str, str]] = None  # {"url": "https://..." | "data:..."}
+    input_audio: Optional[dict[str, str]] = None  # {"data": "...", "format": "wav"}
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"type": self.type}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"type": self.type}
         if self.text is not None:
             out["text"] = self.text
         if self.image_url is not None:
@@ -56,7 +56,7 @@ def text_part(text: str) -> ContentPart:
 
 
 def image_url_part(url: str, detail: Optional[str] = None) -> ContentPart:
-    img: Dict[str, str] = {"url": url}
+    img: dict[str, str] = {"url": url}
     if detail:
         img["detail"] = detail
     return ContentPart(type="image_url", image_url=img)
@@ -69,8 +69,8 @@ class Message:
     """一条对话消息。content 可以是纯文本或内容块列表（多模态）。"""
 
     role: Role
-    content: Union[str, List[ContentPart]] = ""
-    tool_calls: List["ToolCall"] = field(default_factory=list)
+    content: Union[str, list[ContentPart]] = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
     # tool 角色消息专用
     tool_call_id: Optional[str] = None
     name: Optional[str] = None
@@ -80,8 +80,8 @@ class Message:
             return self.content
         return "".join(p.text or "" for p in self.content if p.type == "text")
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"role": str(self.role)}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"role": str(self.role)}
         if self.tool_call_id is not None:
             out["tool_call_id"] = self.tool_call_id
         if self.name is not None:
@@ -105,13 +105,13 @@ def create_system_message(content: str) -> Message:
     return Message(role=Role.SYSTEM, content=content)
 
 
-def create_user_message(content: Union[str, List[ContentPart]]) -> Message:
+def create_user_message(content: Union[str, list[ContentPart]]) -> Message:
     return Message(role=Role.USER, content=content)
 
 
 def create_assistant_message(
-    content: Union[str, List[ContentPart]] = "",
-    tool_calls: Optional[List["ToolCall"]] = None,
+    content: Union[str, list[ContentPart]] = "",
+    tool_calls: Optional[list[ToolCall]] = None,
 ) -> Message:
     return Message(role=Role.ASSISTANT, content=content, tool_calls=tool_calls or [])
 
@@ -128,7 +128,7 @@ class Tool:
 
     name: str
     description: str
-    parameters: Dict[str, Any]  # JSON Schema
+    parameters: dict[str, Any]  # JSON Schema
     deferred: bool = False
 
 
@@ -152,7 +152,7 @@ class Usage:
     input_cache_read_tokens: int = 0
     input_cache_creation_tokens: int = 0
 
-    def to_dict(self) -> Dict[str, int]:
+    def to_dict(self) -> dict[str, int]:
         return {
             "prompt_tokens": self.input_tokens,
             "completion_tokens": self.output_tokens,
@@ -222,8 +222,8 @@ class StreamedMessage:
     # 类级默认值：provider 常通过 StreamedMessage.__new__() 构造再手动赋值，
     # 这些字段必须始终存在。
     id: Optional[str] = None
-    usage: Optional["Usage"] = None
-    finish_reason: Optional["FinishReason"] = None
+    usage: Optional[Usage] = None
+    finish_reason: Optional[FinishReason] = None
     raw_finish_reason: Optional[str] = None
     trace_id: Optional[str] = None
     request_id: Optional[str] = None
@@ -239,7 +239,7 @@ class GenerateOptions:
     """generate 的可选参数。"""
 
     signal: Optional[Any] = None  # asyncio.CancelledError / 自定义取消令牌
-    auth: Optional[Dict[str, str]] = None  # 额外鉴权头（如 api_key 之外的 header）
+    auth: Optional[dict[str, str]] = None  # 额外鉴权头（如 api_key 之外的 header）
     max_completion_tokens: Optional[int] = None
     thinking: Optional[bool] = None
     cache_key: Optional[str] = None  # 部分厂商支持 prompt 缓存键（nvidia 不支持 → 发送前剔除）
@@ -280,10 +280,10 @@ class ChatProvider:
     async def generate(
         self,
         system_prompt: str,
-        tools: List[Tool],
-        history: List[Message],
+        tools: list[Tool],
+        history: list[Message],
         options: Optional[GenerateOptions] = None,
-        callbacks: Optional["GenerateCallbacks"] = None,
+        callbacks: Optional[GenerateCallbacks] = None,
     ) -> StreamedMessage:
         raise NotImplementedError
 
@@ -395,7 +395,7 @@ def is_insufficient_quota_code(status_code: int, body: Optional[Any]) -> bool:
     return False
 
 
-def parse_retry_after_ms(headers: Optional[Dict[str, str]] = None, body: Optional[Any] = None) -> Optional[int]:
+def parse_retry_after_ms(headers: Optional[dict[str, str]] = None, body: Optional[Any] = None) -> Optional[int]:
     """从响应头或 body 解析重试等待毫秒数。"""
     if headers:
         raw = headers.get("retry-after") or headers.get("Retry-After")
@@ -421,7 +421,7 @@ def classify_api_error(
     *,
     message: str = "",
     request_id: Optional[str] = None,
-    headers: Optional[Dict[str, str]] = None,
+    headers: Optional[dict[str, str]] = None,
 ) -> ChatProviderError:
     """根据 HTTP 状态码 + body 把错误归一为具体 ChatProviderError 子类。"""
     retry_after = parse_retry_after_ms(headers, body)

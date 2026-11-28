@@ -35,7 +35,7 @@ from typing import Any, Callable, Dict, List, Optional
 from ..runtime.gateway import ModelGateway
 
 # 阶段顺序 (intent 名)
-STAGE_NAMES: List[str] = [
+STAGE_NAMES: list[str] = [
     "brief", "research", "script", "scene", "gate",
     "narration", "music", "compose", "render",
 ]
@@ -46,7 +46,7 @@ class PipelineContext:
     """流水线累积上下文: brief + 各阶段产物。"""
 
     brief: str = ""
-    stages: Dict[str, Any] = field(default_factory=dict)
+    stages: dict[str, Any] = field(default_factory=dict)
 
     def get(self, stage: str, key: str, default: Any = None) -> Any:
         s = self.stages.get(stage)
@@ -59,18 +59,18 @@ class VideoPipeline:
     """OpenMontage 式 9 阶段视频流水线 (ModelGateway 驱动)。"""
 
     def __init__(self, gw: Optional[ModelGateway] = None,
-                 stages: Optional[List[str]] = None) -> None:
+                 stages: Optional[list[str]] = None) -> None:
         self.gw = gw or ModelGateway()
         self.stages = list(stages or STAGE_NAMES)
 
     def run(self, brief: str, *,
             executor: Optional[Callable[[str, str, PipelineContext],
-                                        Dict[str, Any]]] = None,
-            renderer: Optional[Callable[[Dict[str, Any], str],
-                                        Dict[str, Any]]] = None,
+                                        dict[str, Any]]] = None,
+            renderer: Optional[Callable[[dict[str, Any], str],
+                                        dict[str, Any]]] = None,
             out_path: str = "pipeline_out.mp4",
             tts: Optional[Callable[[str, str, PipelineContext],
-                                   Dict[str, Any]]] = None) -> Dict[str, Any]:
+                                   dict[str, Any]]] = None) -> dict[str, Any]:
         """执行流水线, 返回 {brief, stages: {stage: result}, rendered}。
 
         任一段失败 → 抛 ValueError (fail-closed)。
@@ -116,7 +116,7 @@ class VideoPipeline:
     # --- 默认 TTS: narration_tts.synthesize_narration (fail-closed 兜底) ---
 
     def _default_tts(self, text: str, voice: str,
-                     ctx: PipelineContext) -> Dict[str, Any]:
+                     ctx: PipelineContext) -> dict[str, Any]:
         from . import narration_tts
         # 默认 TTS 无调用方传入输出路径: 按 text+voice 派生确定性临时路径
         # (同输入同文件, 与 narration_tts 确定性合成的语义一致)。
@@ -124,9 +124,9 @@ class VideoPipeline:
         out_path = str(Path(tempfile.gettempdir()) / f"tuan_narration_{digest}.wav")
         return narration_tts.synthesize_narration(text, out_path, voice=voice)
 
-    def _attach_narration_audio(self, narration: Dict[str, Any], ctx: PipelineContext,
+    def _attach_narration_audio(self, narration: dict[str, Any], ctx: PipelineContext,
                                 tts_fn: Callable[[str, str, PipelineContext],
-                                                 Dict[str, Any]]) -> None:
+                                                 dict[str, Any]]) -> None:
         """旁白文本 → 音频轨, 暂存在 narration 阶段 (待 compose 后合并)。
 
         TTS 失败只记 ``narration.tts_error`` (不中断流水线, 成片仍可出);
@@ -172,7 +172,7 @@ class VideoPipeline:
     # --- 默认执行器: 经网关 call_intent (fail-closed) ---
 
     def _default_executor(self, stage: str, prompt: str,
-                          ctx: PipelineContext) -> Dict[str, Any]:
+                          ctx: PipelineContext) -> dict[str, Any]:
         schema = _STAGE_SCHEMAS.get(stage)
         return self.gw.call_intent(stage, prompt, json_schema=schema)
 
@@ -209,9 +209,9 @@ class VideoPipeline:
     # --- render 阶段: 用 code_anim_render 出片 ---
 
     def _stage_render(self, ctx: PipelineContext,
-                      renderer: Optional[Callable[[Dict[str, Any], str],
-                                                  Dict[str, Any]]],
-                      out_path: str) -> Dict[str, Any]:
+                      renderer: Optional[Callable[[dict[str, Any], str],
+                                                  dict[str, Any]]],
+                      out_path: str) -> dict[str, Any]:
         pj = ctx.get("compose", "project_json")
         if not isinstance(pj, dict):
             raise ValueError("compose 阶段未产出合法 project_json (fail-closed)")
@@ -227,7 +227,7 @@ class VideoPipeline:
 
 
 # 每阶段的结构化输出 schema (供 json_schema 透传)
-_STAGE_SCHEMAS: Dict[str, Dict[str, Any]] = {
+_STAGE_SCHEMAS: dict[str, dict[str, Any]] = {
     "research": {
         "type": "object",
         "properties": {

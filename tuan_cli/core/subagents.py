@@ -69,7 +69,7 @@ class SubTask:
     # 子 Agent 可临时排除的工具 (默认继承主 Agent 的 exclude_tools)
     exclude_tools: Sequence[str] = field(default_factory=tuple)
     # 子 Agent 的 effort / 模式等运行时提示 (可选)
-    meta: Dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -84,7 +84,7 @@ class SubResult:
     elapsed: float = 0.0
     error: Optional[str] = None
     # 子 Agent 内部产生的工具调用摘要 (供主循环审计, 不回灌上下文)
-    tool_calls: List[Dict[str, str]] = field(default_factory=list)
+    tool_calls: list[dict[str, str]] = field(default_factory=list)
     # Claude Code 对标: 状态行信息 (model, effort, elapsed)
     status_line: str = ""  # 格式: "model=xxx · effort=high · 12.3s"
 
@@ -115,7 +115,7 @@ class SubAgentPool:
         default_timeout: float = 180.0,
         isolation: str = "process",
         worker_module: str = "tuan_cli.core._sandbox_entry",
-        model_overrides: Optional[Dict[str, Any]] = None,
+        model_overrides: Optional[dict[str, Any]] = None,
         max_retries: int = 1,
         isolated_workdir: Optional[bool] = None,
     ) -> None:
@@ -155,15 +155,14 @@ class SubAgentPool:
                 default_timeout = configured
             except Exception as exc:  # noqa: BLE001
                 log.warning("SubAgentPool.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         self.default_timeout = default_timeout
         # 任务状态追踪 (/subagent status 用)
-        self._task_status: Dict[str, Dict[str, Any]] = {}
-        self._task_workdirs: Dict[str, Path] = {}
+        self._task_status: dict[str, dict[str, Any]] = {}
+        self._task_workdirs: dict[str, Path] = {}
 
     # ------------------------------------------------------------ 状态查询
 
-    def task_status(self) -> List[Dict[str, Any]]:
+    def task_status(self) -> list[dict[str, Any]]:
         """所有子任务的状态快照 (/subagent status 用)。"""
         with self._lock:
             return [dict(v) for v in self._task_status.values()]
@@ -177,7 +176,7 @@ class SubAgentPool:
         on_sub_token: Optional[Callable[[str, str], None]] = None,
         on_sub_tool: Optional[Callable[[str, str, str], None]] = None,
         on_error: Optional[Callable[[str], None]] = None,
-    ) -> List[SubResult]:
+    ) -> list[SubResult]:
         """并发执行所有子任务, 返回与输入顺序一致的 SubResult 列表。
 
         on_sub_tool(task_id, name, args) 用于把子 Agent 的工具活动透出到主 UI。
@@ -186,7 +185,7 @@ class SubAgentPool:
             return []
         # 任务少就别开多余线程
         workers = min(self.max_workers, len(tasks))
-        results: List[Optional[SubResult]] = [None] * len(tasks)
+        results: list[Optional[SubResult]] = [None] * len(tasks)
 
         def _run(idx: int, task: SubTask) -> None:
             results[idx] = self._run_one(
@@ -208,7 +207,6 @@ class SubAgentPool:
                     })
                 except Exception as exc:
                     log.warning("SubAgentPool._run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
         # 把全局 model_overrides (如 herdr 弱模型) 写进每个子任务, 仅当任务本身未指定
         for t in tasks:
@@ -271,7 +269,7 @@ class SubAgentPool:
         # 线程级软隔离 (兼容 / 无 subprocess 环境)
         return self._run_one_thread(task, stream, on_sub_token, on_sub_tool, on_error, timeout, model_overrides)
 
-    def _run_one_sandbox(self, task: SubTask, timeout: float, model_overrides: Optional[Dict[str, Any]] = None) -> SubResult:
+    def _run_one_sandbox(self, task: SubTask, timeout: float, model_overrides: Optional[dict[str, Any]] = None) -> SubResult:
         """进程级沙箱: 在临时副本里跑子 Agent, 结果只回传文本, 主仓库不被回写。"""
         from .sandbox import run_in_sandbox
 
@@ -298,7 +296,7 @@ class SubAgentPool:
         on_sub_tool: Optional[Callable[[str, str, str], None]] = None,
         on_error: Optional[Callable[[str], None]] = None,
         timeout: Optional[float] = None,
-        model_overrides: Optional[Dict[str, Any]] = None,
+        model_overrides: Optional[dict[str, Any]] = None,
     ) -> SubResult:
         if timeout is None:
             timeout = self.default_timeout
@@ -346,7 +344,7 @@ class SubAgentPool:
                     agent.ctx.yolo = self.main_agent.ctx.yolo
                     agent.ctx.on_auto_approve = self.main_agent.ctx.on_auto_approve
 
-                captured: List[Dict[str, str]] = []
+                captured: list[dict[str, str]] = []
 
                 def _on_tool(name: str, args: str) -> None:
                     captured.append({"name": name, "args": args[:200]})
@@ -401,7 +399,6 @@ class SubAgentPool:
                         self.config.data = patch_replace(self.config.data, before)
                     except Exception as exc:  # noqa: BLE001
                         log.warning("SubAgentPool._worker(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
                     # 把切换前的适配器实例装回内核
                     try:
                         self.kernel.unprovide("model_adapter")
@@ -409,10 +406,9 @@ class SubAgentPool:
                             self.kernel.provide("model_adapter", prev_adapter, owner="model")
                     except Exception as exc:  # noqa: BLE001
                         log.warning("SubAgentPool._worker(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
 
         # 超时控制: 用线程包装, 超时则标记失败而非无限阻塞
-        result_holder: Dict[str, SubResult] = {}
+        result_holder: dict[str, SubResult] = {}
 
         def _target() -> None:
             result_holder["r"] = _worker()
@@ -464,5 +460,5 @@ class SubAgentPool:
 
 
 # 便捷构造: 从纯文本 prompt 列表造 SubTask
-def make_tasks(prompts: Sequence[str], prefix: str = "T") -> List[SubTask]:
+def make_tasks(prompts: Sequence[str], prefix: str = "T") -> list[SubTask]:
     return [SubTask(task_id=f"{prefix}{i+1}", prompt=p) for i, p in enumerate(prompts)]

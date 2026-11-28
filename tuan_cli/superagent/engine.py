@@ -76,7 +76,7 @@ class SuperAgent:
         max_workers: int = 5,
         workdir_root: Optional[str] = None,
         make_runner: Optional[Callable[[], Callable[[Any, Worker], str]]] = None,
-        assess_fn: Optional[Callable[[Trigger], Dict[str, Any]]] = None,
+        assess_fn: Optional[Callable[[Trigger], dict[str, Any]]] = None,
         watchdog_enabled: bool = True,
         persist: bool = True,
     ) -> None:
@@ -131,10 +131,10 @@ class SuperAgent:
         # 状态跟踪
         self._started = False
         self._lock = threading.RLock()
-        self._speculative: List[Dict[str, Any]] = []   # 投机执行记录
+        self._speculative: list[dict[str, Any]] = []   # 投机执行记录
         self._recovered = 0
         # 投机执行结果回调 (TUI 挂钩用): fn(entry_dict) —— 完成/失败时触发一次。
-        self._on_speculate_result: Optional[Callable[[Dict[str, Any]], None]] = None
+        self._on_speculate_result: Optional[Callable[[dict[str, Any]], None]] = None
 
     # ---------------------------------------------------------- 生命周期
 
@@ -156,7 +156,6 @@ class SuperAgent:
                 w.stop()   # 请求 Worker 协作式终止 (run_fn 应检查 should_stop)
             except Exception as exc:  # noqa: BLE001
                 log.warning("SuperAgent.stop(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         self._started = False
 
     def is_running(self) -> bool:
@@ -190,7 +189,7 @@ class SuperAgent:
         """
         self.router.observe(content, sender=sender, source=source)
 
-    def recent_context(self, limit: int = 10) -> List[Dict[str, Any]]:
+    def recent_context(self, limit: int = 10) -> list[dict[str, Any]]:
         """最近对话上下文快照 (TUI / CLI 状态展示用)。"""
         return self.router.recent_context(limit=limit)
 
@@ -237,7 +236,6 @@ class SuperAgent:
                             worker.report_progress(f"生成中… {worker._progress[-60:]}")
                         except Exception as exc:  # noqa: BLE001 - 进度上报失败不阻断任务
                             log.warning("SuperAgent._on_token(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                            pass
 
                 try:
                     # 协作式终止: 任务开跑前先看是否已被 stop()
@@ -269,14 +267,14 @@ class SuperAgent:
         return _factory
 
     def speculate(self, prompt: str, title: str = "",
-                  context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  context: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """投机执行: 后台提前尝试, 有价值再交付, 无价值直接放弃。
 
         对标 DeepSeek「静默复现并修复」: 收到会议邀约先查日程冲突/搜集背景/
         准备回复草稿; 群聊讨论问题时尝试复现故障、寻找修复方案。
         """
         spec_id = f"spec-{uuid.uuid4().hex[:8]}"
-        entry: Dict[str, Any] = {
+        entry: dict[str, Any] = {
             "id": spec_id,
             "title": title or prompt[:50],
             "prompt": prompt,
@@ -317,7 +315,6 @@ class SuperAgent:
                         cb(dict(entry))
                     except Exception as exc:  # noqa: BLE001 - 展示回调绝不阻断投机线程
                         log.warning("SuperAgent._run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
 
         t = threading.Thread(target=_run, name=f"superagent-spec-{spec_id}", daemon=True)
         t.start()
@@ -384,7 +381,7 @@ class SuperAgent:
 
     # ---------------------------------------------------------- 状态查询
 
-    def status(self) -> Dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         return {
             "started": self._started,
             "work_mode": self.work_mode.value,

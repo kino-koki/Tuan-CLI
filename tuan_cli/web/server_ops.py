@@ -19,13 +19,13 @@ class ServerOpsMixin:
     # ---- 跨 mixin 共享实例状态 (纯声明; 由 WebServer.__init__ 初始化) ----
     kernel: Any
     workspace: str
-    _budget_notified: Dict[str, int]
+    _budget_notified: dict[str, int]
     _disabled_plugins: set
     _disabled_tools: set
-    _settings: Dict[str, Any]
+    _settings: dict[str, Any]
 
     # ---------------- 安全状态面板 ----------------
-    def security_info(self) -> Dict[str, Any]:
+    def security_info(self) -> dict[str, Any]:
         """读取安全基准存档 (bench/security-bench.json), 供前端展示。"""
         bench = Path(self.workspace or ".") / "bench" / "security-bench.json"
         try:
@@ -48,13 +48,13 @@ class ServerOpsMixin:
     )
 
 
-    def security_detail(self) -> Dict[str, Any]:
+    def security_detail(self) -> dict[str, Any]:
         """安全真实信息 —— 把引擎实际产生的东西呈现出来, 而不只是一张静态卡片。
 
         内容: 基准数字 + 四道闸门清单 + 近期拦截记录 (从会话历史里提取被拒的工具调用)。
         """
         info = self.security_info()
-        recent: List[Dict[str, Any]] = []
+        recent: list[dict[str, Any]] = []
         try:
             with _SESSIONS_LOCK:
                 for s in _SESSIONS.values():
@@ -72,7 +72,6 @@ class ServerOpsMixin:
                                 })
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerOpsMixin.security_detail(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return {
             "available": bool(info.get("available")),
             "benchmark": info.get("benchmark"),
@@ -106,7 +105,7 @@ class ServerOpsMixin:
             return f"git diff 失败: {exc}"
 
 
-    def context_info(self) -> Dict[str, Any]:
+    def context_info(self) -> dict[str, Any]:
         """上下文与 token 用量 (按会话统计字符数并估算 token)。
 
         估算口径: 混合中英文按 ~3 字符/token (CJK 约 1.5, ASCII 约 4, 折中取 3);
@@ -117,7 +116,7 @@ class ServerOpsMixin:
                 if self.kernel is not None else 128000
         except Exception:  # noqa: BLE001
             window = 128000
-        sessions: List[Dict[str, Any]] = []
+        sessions: list[dict[str, Any]] = []
         with _SESSIONS_LOCK:
             for s in _SESSIONS.values():
                 chars = 0
@@ -176,35 +175,32 @@ class ServerOpsMixin:
             rc_notify(title, body, kind="budget")
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerOpsMixin.check_budget_alert(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
-    def mcp_status(self) -> List[Dict[str, Any]]:
+    def mcp_status(self) -> list[dict[str, Any]]:
         """已接入的 MCP server 状态。"""
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         try:
             clients = self.kernel.get("mcp_clients") if self.kernel is not None else None
             if isinstance(clients, dict):
                 for name, c in clients.items():
-                    tools: List[str] = []
+                    tools: list[str] = []
                     try:
                         tl = getattr(c, "tools", None)
                         if isinstance(tl, (list, tuple)):
                             tools = [getattr(t, "name", str(t)) for t in tl][:40]
                     except Exception as exc:  # noqa: BLE001
                         log.warning("ServerOpsMixin.mcp_status(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
                     out.append({"name": str(name), "connected": True,
                                 "tool_count": len(tools), "tools": tools})
             elif clients:
                 out.append({"name": "mcp_clients", "connected": True, "tool_count": 0, "tools": []})
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerOpsMixin.mcp_status(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return out
 
 
-    def mcp_toggle(self, name: str, enabled: bool) -> Dict[str, Any]:
+    def mcp_toggle(self, name: str, enabled: bool) -> dict[str, Any]:
         """热插拔某个 MCP server —— 断开/重连。"""
         try:
             clients = self.kernel.get("mcp_clients") if self.kernel is not None else None
@@ -225,12 +221,12 @@ class ServerOpsMixin:
             return {"ok": False, "error": str(exc)}
 
 
-    def mcp_connect(self, name: str) -> Dict[str, Any]:
+    def mcp_connect(self, name: str) -> dict[str, Any]:
         return self.mcp_toggle(name, True)
 
 
     # ---------------- Skills 管理 ----------------
-    def skills_list(self) -> List[Dict[str, Any]]:
+    def skills_list(self) -> list[dict[str, Any]]:
         """列出所有已安装技能 (含用户级 + 内置仓库 + 工作区本地)。
 
         kernel 缺失 → 返回 [] (前端显示"无技能"); 其他异常 → log.error 并返回 [],
@@ -258,7 +254,7 @@ class ServerOpsMixin:
             return []
 
 
-    def skill_save(self, name: str, description: str, body: str) -> Dict[str, Any]:
+    def skill_save(self, name: str, description: str, body: str) -> dict[str, Any]:
         if not name or not body:
             return {"ok": False, "error": "name 和 body 必填"}
         try:
@@ -270,7 +266,7 @@ class ServerOpsMixin:
             return {"ok": False, "error": str(exc)}
 
 
-    def skill_delete(self, name: str) -> Dict[str, Any]:
+    def skill_delete(self, name: str) -> dict[str, Any]:
         try:
             sm = self.kernel.require("skill_manager")
             slug = sm.slugify(name) if hasattr(sm, "slugify") else name.lower().replace(" ", "-")
@@ -284,7 +280,7 @@ class ServerOpsMixin:
             return {"ok": False, "error": str(exc)}
 
 
-    def skill_search(self, query: str, limit: int) -> List[Dict[str, Any]]:
+    def skill_search(self, query: str, limit: int) -> list[dict[str, Any]]:
         try:
             sm = self.kernel.require("skill_manager")
             results = sm.search(query, limit=max(1, min(limit, 20))) if hasattr(sm, "search") else []
@@ -294,7 +290,7 @@ class ServerOpsMixin:
             return []
 
 
-    def skill_read(self, name: str) -> Dict[str, Any]:
+    def skill_read(self, name: str) -> dict[str, Any]:
         try:
             sm = self.kernel.require("skill_manager")
             sk = sm.load(name)
@@ -309,9 +305,9 @@ class ServerOpsMixin:
 
     # ---------------- Agent Dispatch (Agent of Agents) ----------------
     def dispatch_agent(
-        self, instruction: str, agent: str, skills: List[str],
-        timeout: int, exclude_tools: List[str],
-    ) -> Dict[str, Any]:
+        self, instruction: str, agent: str, skills: list[str],
+        timeout: int, exclude_tools: list[str],
+    ) -> dict[str, Any]:
         """委派子 Agent 执行任务 (隔离上下文, 不污染主会话)。"""
         if not instruction.strip():
             return {"ok": False, "error": "instruction 必填"}
@@ -361,10 +357,9 @@ class ServerOpsMixin:
                             })
                 except Exception as exc:  # noqa: BLE001
                     log.warning("ServerOpsMixin.dispatch_agent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             # Agent.run 没有独立 timeout 参数 → 独立线程 + 硬超时
-            box: Dict[str, Any] = {}
+            box: dict[str, Any] = {}
 
             def _work() -> None:
                 try:
@@ -397,7 +392,7 @@ class ServerOpsMixin:
 
 
     # ---------------- Model Router 状态 ----------------
-    def router_status(self) -> Dict[str, Any]:
+    def router_status(self) -> dict[str, Any]:
         """当前模型路由配置 + 上一次路由决策。"""
         try:
             cfg = self.kernel.require("config")
@@ -415,7 +410,7 @@ class ServerOpsMixin:
 
 
     # ---------------- Agent Registry ----------------
-    def agents_registry_list(self) -> Dict[str, Any]:
+    def agents_registry_list(self) -> dict[str, Any]:
         """CLI 外部 Agent 适配器清单 (Agent of Agents 调度目标)。
 
         注意: ThreadingHTTPServer 的工作线程里 asyncio.get_event_loop() 很可能
@@ -453,7 +448,7 @@ class ServerOpsMixin:
 
 
     # ---------------- Computer Use: 截屏 + OCR ----------------
-    def take_screenshot(self) -> Dict[str, Any]:
+    def take_screenshot(self) -> dict[str, Any]:
         """全屏截屏 → PNG → base64。
 
         可选依赖:
@@ -531,7 +526,7 @@ class ServerOpsMixin:
             return {"ok": False, "error": f"截屏失败: {exc}"}
 
 
-    def run_ocr(self, image_b64: str) -> Dict[str, Any]:
+    def run_ocr(self, image_b64: str) -> dict[str, Any]:
         """OCR 文本化：把截屏 base64 转成文本描述。
 
         可选依赖:
@@ -565,7 +560,7 @@ class ServerOpsMixin:
 
 
     # ---------------- 插件 / 工具 热插拔 ----------------
-    def plugins_snapshot(self) -> Dict[str, Any]:
+    def plugins_snapshot(self) -> dict[str, Any]:
         """可视化插件面板的数据: 工具 (按暴露分层分组) + 内核插件。
 
         两类都可热插拔 (无需重启、无需输命令):
@@ -574,7 +569,7 @@ class ServerOpsMixin:
         """
         from ..tools.tiers import tier_of
 
-        tools_items: List[Dict[str, Any]] = []
+        tools_items: list[dict[str, Any]] = []
         try:
             reg = self.kernel.get("tool_registry") if self.kernel is not None else None
             if reg is not None:
@@ -590,9 +585,8 @@ class ServerOpsMixin:
                     })
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerOpsMixin.plugins_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-        plugin_items: List[Dict[str, Any]] = []
+        plugin_items: list[dict[str, Any]] = []
         try:
             plugins = self.kernel.plugins if self.kernel is not None else {}
             for name, p in sorted(plugins.items()):
@@ -606,7 +600,6 @@ class ServerOpsMixin:
                 })
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerOpsMixin.plugins_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         return {"ok": True, "groups": [
             {"kind": "tool", "title": "工具", "items": tools_items},
@@ -634,11 +627,10 @@ class ServerOpsMixin:
                     removed += 1
                 except Exception as exc:  # noqa: BLE001
                     log.warning("ServerOpsMixin._unprovide_owned(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         return removed
 
 
-    def toggle_plugin(self, kind: str, name: str, enabled: bool) -> Dict[str, Any]:
+    def toggle_plugin(self, kind: str, name: str, enabled: bool) -> dict[str, Any]:
         """热插拔开关 (可逆)。返回 {ok, ...}。"""
         if kind == "tool":
             if enabled:
@@ -654,7 +646,6 @@ class ServerOpsMixin:
                         a.exclude_tools = set(self._disabled_tools)
             except Exception as exc:  # noqa: BLE001
                 log.warning("ServerOpsMixin.toggle_plugin(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return {"ok": True, "kind": kind, "name": name, "enabled": enabled}
         if kind == "plugin":
             if self.kernel is None:
@@ -679,7 +670,7 @@ class ServerOpsMixin:
         return {"ok": False, "error": f"未知类型: {kind}"}
 
 
-    def git_status(self) -> Dict[str, Any]:
+    def git_status(self) -> dict[str, Any]:
         """工作区 git 状态: 当前分支 + 是否有未提交改动 (供前端展示分支 chip)。
 
         非 git 仓库 / git 缺失时优雅降级 (branch=None, dirty=False)。
@@ -707,7 +698,7 @@ class ServerOpsMixin:
             return {"branch": None, "dirty": False, "repo": False}
 
 
-    def trust_status(self) -> Dict[str, Any]:
+    def trust_status(self) -> dict[str, Any]:
         """工作区信任状态 (对标 CLI 的 WorkspaceTrust / TUI prompt_trust)。"""
         try:
             from ..config.loader import home_dir
@@ -720,7 +711,7 @@ class ServerOpsMixin:
                     "needs_confirmation": True}
 
 
-    def set_trust_level(self, level: str) -> Dict[str, Any]:
+    def set_trust_level(self, level: str) -> dict[str, Any]:
         """设置工作区信任级别并持久化。level ∈ trusted/limited/untrusted。"""
         level = str(level or "").strip().lower()
         if level not in ("trusted", "limited", "untrusted"):
@@ -744,7 +735,6 @@ class ServerOpsMixin:
                             setattr(a.ctx, "workspace_trust_level", lvl)
                         except Exception as exc:  # noqa: BLE001
                             log.warning("ServerOpsMixin.set_trust_level(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                            pass
             return {"ok": True, "level": level, **self.trust_status()}
         except Exception as exc:  # noqa: BLE001
             log.debug("ServerOpsMixin.set_trust_level(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)

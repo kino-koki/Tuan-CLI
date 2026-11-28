@@ -63,7 +63,6 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
             proc.kill()
         except Exception as exc:  # noqa: BLE001
             log.warning("_kill_process_tree(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def run_with_tree_kill(
@@ -74,13 +73,13 @@ def run_with_tree_kill(
     capture_output: bool = True,
     text: bool = True,
     shell: bool = False,
-    env: Optional[Dict[str, str]] = None,
+    env: Optional[dict[str, str]] = None,
     errors: Optional[str] = None,
 ) -> subprocess.CompletedProcess:
     """执行命令; 超时/异常时整树清理后重抛 (语义与 subprocess.run 一致)。"""
     if shell and isinstance(cmd, str):
         cmd = normalize_shell_command(cmd)
-    kwargs: Dict[str, Any] = dict(cwd=cwd, text=text, env=env, errors=errors)
+    kwargs: dict[str, Any] = dict(cwd=cwd, text=text, env=env, errors=errors)
     if capture_output:
         kwargs["stdout"] = subprocess.PIPE
         kwargs["stderr"] = subprocess.PIPE
@@ -128,6 +127,5 @@ def wait_with_tree_kill(proc: subprocess.Popen, timeout: float) -> Optional[int]
                 proc.kill()
             except Exception as exc:  # noqa: BLE001
                 log.warning("wait_with_tree_kill(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             proc.wait()
         return None

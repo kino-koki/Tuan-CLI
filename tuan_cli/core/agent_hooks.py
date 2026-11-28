@@ -32,7 +32,7 @@ class HooksMixin:
         ctx = getattr(self, "ctx", None)
         return getattr(ctx, "hooks", None) if ctx is not None else None
 
-    def _notify_hook(self, event: str, payload: Dict[str, Any]) -> None:
+    def _notify_hook(self, event: str, payload: dict[str, Any]) -> None:
         """触发通知类 hook (Stop/SubagentStop/PreCompact), 异常隔离、不阻断主流程。"""
         hooks = self._hooks()
         if hooks is None or not hooks.enabled_for(event):

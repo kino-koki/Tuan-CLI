@@ -361,14 +361,14 @@ class TestParityCLI:
 class TestAttribution:
     def test_license_and_notice_verbatim(self):
         root = Path(__file__).resolve().parents[1]
-        lic = (root / "THIRD_PARTY_LICENSES" / "Codex-LICENSE.txt").read_text()
-        notice = (root / "NOTICE").read_text()
+        lic = (root / "THIRD_PARTY_LICENSES" / "Codex-LICENSE.txt").read_text(encoding="utf-8")
+        notice = (root / "NOTICE").read_text(encoding="utf-8")
         assert "Apache License" in lic and "Version 2.0" in lic
         assert "openai/codex" in notice
         assert "1216" in notice and "492414" in notice  # 更正后的口径
 
     def test_parity_doc_exists(self):
         root = Path(__file__).resolve().parents[1]
-        doc = (root / "docs" / "parity" / "TUI_PARITY.md").read_text()
+        doc = (root / "docs" / "parity" / "TUI_PARITY.md").read_text(encoding="utf-8")
         assert "1216" in doc and "492414" in doc
         assert "完全相同" in doc and "本地化" in doc

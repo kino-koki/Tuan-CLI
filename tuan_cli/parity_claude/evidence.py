@@ -40,14 +40,14 @@ def path_exists(rel: str) -> bool:
     return p.exists()
 
 
-def missing_paths(mod: catalog.Module) -> List[str]:
+def missing_paths(mod: catalog.Module) -> list[str]:
     return [e for e in mod.evidence if not path_exists(e)]
 
 
-def verify_evidence() -> List[str]:
+def verify_evidence() -> list[str]:
     """返回问题描述列表；空列表 = 全部证据可核验。"""
-    problems: List[str] = []
-    seen: Dict[str, int] = {}
+    problems: list[str] = []
+    seen: dict[str, int] = {}
     for m in catalog.MODULES:
         seen[m.name] = seen.get(m.name, 0) + 1
         if m.domain not in catalog.DOMAINS:
@@ -86,9 +86,9 @@ def verify_evidence() -> List[str]:
     return problems
 
 
-def evidence_report() -> Dict[str, Any]:
+def evidence_report() -> dict[str, Any]:
     """可观测：每个状态的证据覆盖率。"""
-    by_status: Dict[str, Dict[str, int]] = {}
+    by_status: dict[str, dict[str, int]] = {}
     for s in catalog.STATUSES:
         mods = [m for m in catalog.MODULES if m.status == s]
         with_ev = [m for m in mods if m.evidence and not missing_paths(m)]
@@ -101,8 +101,8 @@ def evidence_report() -> Dict[str, Any]:
     }
 
 
-def domain_counts() -> Dict[str, Dict[str, int]]:
-    out: Dict[str, Dict[str, int]] = {}
+def domain_counts() -> dict[str, dict[str, int]]:
+    out: dict[str, dict[str, int]] = {}
     for d in catalog.DOMAINS:
         mods = [m for m in catalog.MODULES if m.domain == d]
         row = {s: sum(1 for m in mods if m.status == s)
@@ -112,23 +112,23 @@ def domain_counts() -> Dict[str, Dict[str, int]]:
     return out
 
 
-def gaps() -> List[Tuple[str, str, str]]:
+def gaps() -> list[tuple[str, str, str]]:
     """返回 ``(domain, module, wave)``，按 wave 再 domain 排序。"""
     rows = [(m.domain, m.name, m.wave) for m in catalog.MODULES
             if m.status == catalog.STATUS_GAP]
     return sorted(rows, key=lambda r: (r[2], r[0], r[1]))
 
 
-def ahead_by_dimension() -> Dict[str, List[str]]:
-    out: Dict[str, List[str]] = {d: [] for d in catalog.SUPERIORITY_DIMENSIONS}
+def ahead_by_dimension() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {d: [] for d in catalog.SUPERIORITY_DIMENSIONS}
     for m in catalog.MODULES:
         if m.status == catalog.STATUS_AHEAD:
             out[m.ahead_dim].append(m.name)
     return out
 
 
-def wave_load() -> Dict[str, List[str]]:
-    out: Dict[str, List[str]] = {w["wave"]: [] for w in catalog.WAVES}
+def wave_load() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {w["wave"]: [] for w in catalog.WAVES}
     for m in catalog.MODULES:
         if m.wave and m.wave in out:
             out[m.wave].append(m.name)

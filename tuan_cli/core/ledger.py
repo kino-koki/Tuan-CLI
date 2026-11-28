@@ -63,7 +63,7 @@ class MutationLedger:
         self.auto_rollback = _cfg_get(config, "ledger.auto_rollback_on_error", True)
         self.keep_snapshots = _cfg_get(config, "ledger.keep_snapshots", True)
         self.max_records = int(_cfg_get(config, "ledger.max_records", 200))
-        self._records: List[Dict[str, Any]] = []
+        self._records: list[dict[str, Any]] = []
         self._seq = 0
         self._snap_seq = 0  # 快照标签独立计数, 不占用变更凭证 id (保证 m0001/m0002 连续)
         # 持久化账本 (JSONL): 即使进程退出也能审计/恢复 (恢复需配合快照目录)
@@ -113,13 +113,13 @@ class MutationLedger:
 
     # ------------------------------------------------------------------ 核心 API
 
-    def snapshot(self, targets: List[str]) -> List[Dict[str, Any]]:
+    def snapshot(self, targets: list[str]) -> list[dict[str, Any]]:
         """对一组工作区相对路径做执行前快照。
 
         返回 snaps: [{rel, snap(快照路径或 None), existed(bool), kind(file|dir)}]。
         调用方应在工具 handler 执行前调用, 执行成功后再 record()。
         """
-        snaps: List[Dict[str, Any]] = []
+        snaps: list[dict[str, Any]] = []
         if not self.enabled:
             return snaps
         self._snap_seq += 1
@@ -142,7 +142,7 @@ class MutationLedger:
                     snaps.append({"rel": rel, "snap": None, "existed": False, "kind": "file"})
         return snaps
 
-    def record(self, tool: str, targets: List[str], snaps: List[Dict[str, Any]],
+    def record(self, tool: str, targets: list[str], snaps: list[dict[str, Any]],
                summary: str = "", kind: str = "mutation") -> str:
         """登记一条变更凭证。返回记录 id。"""
         rid = self._next_id()
@@ -163,7 +163,7 @@ class MutationLedger:
         self._append_journal(rec)
         return rid
 
-    def _append_journal(self, rec: Dict[str, Any]) -> None:
+    def _append_journal(self, rec: dict[str, Any]) -> None:
         """追加到 JSONL 审计日志 (含快照路径, 使 undo 可跨进程持久)。"""
         if not self.enabled:
             return
@@ -242,7 +242,7 @@ class MutationLedger:
         except Exception as exc:
             log.warning("账本凭证重写失败 (%s): %s", self.journal_path, exc)
 
-    def _restore_one(self, snap: Dict[str, Any]) -> None:
+    def _restore_one(self, snap: dict[str, Any]) -> None:
         ap = self._resolve(snap["rel"])
         # 边界防护: journal/快照被篡改时, 恢复/删除绝不能逃出工作区
         base = self.workspace.resolve()
@@ -275,7 +275,7 @@ class MutationLedger:
             except Exception as exc:
                 log.debug("回滚删除失败 (%s): %s", ap, exc)
 
-    def restore(self, snaps: List[Dict[str, Any]]) -> None:
+    def restore(self, snaps: list[dict[str, Any]]) -> None:
         """从一组快照恢复文件系统 (逆向应用)。"""
         for snap in snaps:
             try:
@@ -283,7 +283,7 @@ class MutationLedger:
             except Exception as exc:
                 log.warning("回滚快照失败 (%s): %s", snap.get("rel"), exc)
 
-    def _cleanup_snaps(self, snaps: List[Dict[str, Any]]) -> None:
+    def _cleanup_snaps(self, snaps: list[dict[str, Any]]) -> None:
         if self.keep_snapshots:
             return
         for snap in snaps:
@@ -294,11 +294,11 @@ class MutationLedger:
                 except Exception as exc:
                     log.debug("快照清理失败 (%s): %s", sp, exc)
 
-    def undo_last(self, n: int = 1) -> List[str]:
+    def undo_last(self, n: int = 1) -> list[str]:
         """撤销最近 n 条变更 (逆序恢复), 返回人类可读描述列表。"""
         if n < 1:
             n = 1
-        done: List[str] = []
+        done: list[str] = []
         for _ in range(min(n, len(self._records))):
             rec = self._records.pop()
             try:
@@ -327,9 +327,9 @@ class MutationLedger:
                 return f"已撤销 [{rec['id']}] {rec['tool']} 对 {rel} 的变更"
         return None
 
-    def undo_all(self) -> List[str]:
+    def undo_all(self) -> list[str]:
         """撤销全部已记录变更 (逆序), 返回描述列表。"""
-        done: List[str] = []
+        done: list[str] = []
         for rec in reversed(self._records):
             try:
                 self.restore(rec.get("snaps") or [])
@@ -344,12 +344,12 @@ class MutationLedger:
         """返回当前变更记录数, 作为检查点标记 (配合 undo_since 使用)。"""
         return len(self._records)
 
-    def undo_since(self, marker: int) -> List[str]:
+    def undo_since(self, marker: int) -> list[str]:
         """撤销 marker 之后记录的全部变更 (逆序), 返回描述列表。
 
         用于会话检查点恢复: 只回滚 save 之后发生的写操作, 更早的保持不动。
         """
-        done: List[str] = []
+        done: list[str] = []
         while len(self._records) > max(0, marker):
             rec = self._records.pop()
             try:
@@ -362,7 +362,7 @@ class MutationLedger:
         self.persist()
         return done
 
-    def history(self) -> List[Dict[str, Any]]:
+    def history(self) -> list[dict[str, Any]]:
         """返回变更凭证列表 (元数据, 供 /impact 展示)。"""
         out = []
         for rec in self._records:
@@ -376,7 +376,7 @@ class MutationLedger:
             })
         return out
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """当前影响半径统计: 涉及文件数 / 操作数。"""
         files: set[str] = set()
         for rec in self._records:

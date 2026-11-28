@@ -56,18 +56,18 @@ class PolicyRule:
     description: str = ""
 
     # 匹配条件 (任一匹配即触发)
-    tools: Optional[List[str]] = None          # 工具名匹配 (支持 * 通配)
-    patterns: Optional[List[str]] = None       # 正则模式匹配 (匹配参数文本)
-    file_paths: Optional[List[str]] = None     # 文件路径匹配 (glob 模式)
-    domains: Optional[List[str]] = None        # 网络域名匹配
+    tools: Optional[list[str]] = None          # 工具名匹配 (支持 * 通配)
+    patterns: Optional[list[str]] = None       # 正则模式匹配 (匹配参数文本)
+    file_paths: Optional[list[str]] = None     # 文件路径匹配 (glob 模式)
+    domains: Optional[list[str]] = None        # 网络域名匹配
 
     # 元数据
     source: str = "user"            # org / user / project / builtin
     created_at: float = 0.0
-    tags: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "id": self.id, "name": self.name, "action": self.action,
             "priority": self.priority, "enabled": self.enabled,
             "description": self.description, "source": self.source,
@@ -84,7 +84,7 @@ class PolicyRule:
         return d
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "PolicyRule":
+    def from_dict(cls, d: dict[str, Any]) -> PolicyRule:
         return cls(
             id=d.get("id", ""), name=d.get("name", ""),
             action=d.get("action", "ask"),
@@ -211,12 +211,12 @@ class SecurityPolicyEngine:
     def __init__(
         self,
         home: Optional[Path] = None,
-        extra_builtin: Optional[List[PolicyRule]] = None,
+        extra_builtin: Optional[list[PolicyRule]] = None,
     ) -> None:
         self._home = Path(home) if home else Path.home() / ".tuan"
-        self._rules: List[PolicyRule] = []
+        self._rules: list[PolicyRule] = []
         self._lock = threading.Lock()
-        self._compiled_patterns: Dict[str, re.Pattern] = {}
+        self._compiled_patterns: dict[str, re.Pattern] = {}
 
         # 加载内置规则
         self._rules.extend(_BUILTIN_RULES)
@@ -234,8 +234,8 @@ class SecurityPolicyEngine:
     def evaluate_tool(
         self,
         tool_name: str,
-        args: Dict[str, Any],
-        context: Optional[Dict[str, Any]] = None,
+        args: dict[str, Any],
+        context: Optional[dict[str, Any]] = None,
     ) -> PolicyVerdict:
         """评估工具调用是否符合策略。
 
@@ -253,7 +253,7 @@ class SecurityPolicyEngine:
             rules = list(self._rules)
 
         # 收集所有匹配的规则
-        matches: List[PolicyRule] = []
+        matches: list[PolicyRule] = []
         for rule in rules:
             if not rule.enabled:
                 continue
@@ -321,7 +321,6 @@ class SecurityPolicyEngine:
                             log.debug("安全策略规则已热加载")
                 except Exception as exc:
                     log.warning("安全策略评估降级: %s", exc)
-                    pass
                 time.sleep(interval)
         t = threading.Thread(target=_watcher, daemon=True)
         t.start()
@@ -363,7 +362,7 @@ class SecurityPolicyEngine:
             rules_data = [rules_data]
 
         count = 0
-        new_rules: List[PolicyRule] = []
+        new_rules: list[PolicyRule] = []
         for item in rules_data:
             if not isinstance(item, dict):
                 continue
@@ -408,7 +407,7 @@ class SecurityPolicyEngine:
             self._save_user_rules()
         return removed
 
-    def list_rules(self, source: Optional[str] = None) -> List[PolicyRule]:
+    def list_rules(self, source: Optional[str] = None) -> list[PolicyRule]:
         """列出规则。"""
         with self._lock:
             rules = list(self._rules)
@@ -424,12 +423,12 @@ class SecurityPolicyEngine:
         data = {"rules": [r.to_dict() for r in rules]}
         return str(yaml.dump(data, allow_unicode=True, default_flow_style=False, sort_keys=False))
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """策略统计。"""
         with self._lock:
             rules = list(self._rules)
-        by_action: Dict[str, int] = {}
-        by_source: Dict[str, int] = {}
+        by_action: dict[str, int] = {}
+        by_source: dict[str, int] = {}
         for r in rules:
             by_action[r.action] = by_action.get(r.action, 0) + 1
             by_source[r.source] = by_source.get(r.source, 0) + 1
@@ -446,8 +445,8 @@ class SecurityPolicyEngine:
         self,
         rule: PolicyRule,
         tool_name: str,
-        args: Dict[str, Any],
-        context: Dict[str, Any],
+        args: dict[str, Any],
+        context: dict[str, Any],
     ) -> bool:
         """检查规则是否匹配给定的工具调用。"""
         # 工具名匹配
@@ -501,7 +500,7 @@ class SecurityPolicyEngine:
         return bool(self._compiled_patterns[pattern].search(text))
 
     @staticmethod
-    def _extract_text(args: Dict[str, Any]) -> str:
+    def _extract_text(args: dict[str, Any]) -> str:
         """从参数中提取文本。"""
         parts = []
         for key in ("command", "content", "text", "code", "sql", "script", "url"):
@@ -544,7 +543,6 @@ class SecurityPolicyEngine:
                     self._rules.append(rule)
         except Exception as exc:
             log.warning("安全策略评估降级: %s", exc)
-            pass
 
 
 # ============================================================ 模块级便捷函数

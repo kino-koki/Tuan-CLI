@@ -770,7 +770,7 @@ class TestCleanIndex:
 
 @pytest.mark.usefixtures("_clean_state")
 class TestOwnerBuckets:
-    """B: 上一轮只限每桶长度, 桶数无界 -> 内存泄漏。"""
+    """B: 上一轮只限每桶长度, 桶数无畏 -> 内存泄漏。"""
 
     def test_bucket_count_is_bounded_by_lru(self):
         M = mapping._MAX_OWNERS

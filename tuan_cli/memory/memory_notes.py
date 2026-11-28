@@ -59,7 +59,7 @@ class MemoryNotesStore:
             pass
         return ""
 
-    def lines(self) -> List[str]:
+    def lines(self) -> list[str]:
         """返回逐行列表 (不含结尾换行符)。"""
         content = self.read()
         if not content:
@@ -75,7 +75,7 @@ class MemoryNotesStore:
         cap = self.max_lines if limit is None else int(limit)
         return self.line_count() >= cap
 
-    def search(self, keyword: str) -> List[str]:
+    def search(self, keyword: str) -> list[str]:
         """行内搜索: 返回包含 keyword 的行 (大小写不敏感)。"""
         if not keyword:
             return []

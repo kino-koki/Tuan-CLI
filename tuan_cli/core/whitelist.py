@@ -24,6 +24,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
+import builtins
 
 log = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ def interactive_confirm(
 # ------------------------------------------------------------ 白名单存储
 
 # 默认白名单 (只读命令, 永远安全)
-_DEFAULT_WHITELIST: List[Dict[str, str]] = [
+_DEFAULT_WHITELIST: list[dict[str, str]] = [
     {"command": "ls", "description": "列出目录内容"},
     {"command": "cat", "description": "查看文件内容"},
     {"command": "head", "description": "查看文件头部"},
@@ -100,7 +101,7 @@ class WhitelistManager:
         self.home = home or Path(os.environ.get("TUAN_HOME", Path.home() / ".tuan"))
         self._lock = threading.RLock()
         self._path = self.home / "whitelist.json"
-        self._entries: List[Dict[str, str]] = []
+        self._entries: list[dict[str, str]] = []
         self._load()
 
     def _load(self) -> None:
@@ -214,7 +215,7 @@ class WhitelistManager:
                     return True
         return False
 
-    def list(self) -> List[Dict[str, str]]:
+    def list(self) -> builtins.list[dict[str, str]]:
         """列出所有白名单条目."""
         with self._lock:
             return list(self._entries)

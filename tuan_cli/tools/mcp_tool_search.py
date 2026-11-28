@@ -36,7 +36,7 @@ DEFAULT_TOP_K: int = 5
 # 搜索 stub 的最小注入成本, 用于即使索引被禁用也能稳定触发搜索。
 _SEARCH_STUB_COST_TOKENS: int = 120
 
-_STOPWORDS: Set[str] = {
+_STOPWORDS: set[str] = {
     "a", "an", "the", "of", "to", "in", "on", "for", "and", "or", "with",
     "tool", "mcp", "mcp__", "server", "this", "that", "from", "function",
     "工具", "用于", "提供", "当前", "以及", "一个", "来自", "的", "并", "个",
@@ -57,7 +57,7 @@ def estimate_tokens(schema_or_text: Any) -> int:
     return max(1, int(len(schema_or_text) / CHARS_PER_TOKEN))
 
 
-def _tokenize(text: str) -> Set[str]:
+def _tokenize(text: str) -> set[str]:
     """提取文本的 token 小写集合 (过滤停用词/纯符号)。"""
     tokens = {w for w in re.split(r"[^0-9a-zA-Z\u4e00-\u9fff]+", (text or "").lower()) if w}
     return {t for t in tokens if t not in _STOPWORDS}
@@ -76,10 +76,10 @@ class ContextBudget:
         self.context_window = max(1000, int(context_window))
         self.threshold = max(0.0, min(1.0, float(threshold)))
 
-    def mcp_only(self, tools: List[Tool]) -> List[Tool]:
+    def mcp_only(self, tools: list[Tool]) -> list[Tool]:
         return [t for t in tools if (t.name or "").startswith("mcp__")]
 
-    def measure(self, tools: List[Tool]) -> Tuple[int, int]:
+    def measure(self, tools: list[Tool]) -> tuple[int, int]:
         """返回 (全部工具 schema token 数, 其中 MCP 工具的 schema token 数)。"""
         total = mcp_tokens = 0
         for t in tools:
@@ -123,11 +123,11 @@ class MCPToolSearchEngine:
         # 已被模型通过检索"发现"并保持驻留的工具名 (上限 max_sticky 个)。
         # 驻留后其在降耗模式下仍以完整 schema 保留在上下文中, 无需重复检索。
         self.max_sticky = max(0, int(max_sticky))
-        self._sticky: List[str] = []
-        self._tools: List[Tool] = []
-        self._index: Dict[str, Set[str]] = {}  # 关键词 -> {工具名, ...}
+        self._sticky: list[str] = []
+        self._tools: list[Tool] = []
+        self._index: dict[str, set[str]] = {}  # 关键词 -> {工具名, ...}
         self._lock = threading.Lock()
-        self._search_calls: List[str] = []
+        self._search_calls: list[str] = []
         self._stub: Optional[Tool] = None
 
     # ------------------------------------------------------------ 目录维护
@@ -163,7 +163,7 @@ class MCPToolSearchEngine:
     # ------------------------------------------------------------ 检索
 
     def search(self, query: str, top_k: Optional[int] = None,
-               sticky: bool = False) -> List[Dict[str, Any]]:
+               sticky: bool = False) -> list[dict[str, Any]]:
         """按相关性返回命中的 MCP 工具完整 schema (OpenAI function 声明)。
 
         打分: 名称/描述 token 与查询 token 重合数为主序, 名称精确命中 +3 (名称是
@@ -178,7 +178,7 @@ class MCPToolSearchEngine:
             return []
         q_tokens = _tokenize(query)
 
-        scored: List[Tuple[float, Tool]] = []
+        scored: list[tuple[float, Tool]] = []
         for tool in self._tools:
             name_l = _tokenize(tool.name)
             text = f"{tool.name} {tool.description}"
@@ -198,7 +198,7 @@ class MCPToolSearchEngine:
             self.pin([t.name for _, t in hits])
         return [t.schema() for _, t in hits]
 
-    def pin(self, names: List[str]) -> None:
+    def pin(self, names: list[str]) -> None:
         """把命名的 MCP 工具加入驻留集 (FIFO, 上限 max_sticky)。"""
         if self.max_sticky <= 0:
             return
@@ -261,10 +261,10 @@ class MCPToolSearchEngine:
         return f"找到 {len(hits)} 个匹配的 MCP 工具 (已驻留供后续直接调用):\n{body}"
 
     @property
-    def stub_schema(self) -> Dict[str, Any]:
+    def stub_schema(self) -> dict[str, Any]:
         return self._stub.schema() if self._stub is not None else {}
 
-    def install(self, registry: Any) -> "MCPToolSearchEngine":
+    def install(self, registry: Any) -> MCPToolSearchEngine:
         """把搜索 stub 注册进 tool_registry 使其可 dispatch, 并返回自身。
 
         完整 MCP 工具 schema 移入索引后, 模型通过调用 ``mcp__tool_search`` 按需检索;
@@ -277,7 +277,7 @@ class MCPToolSearchEngine:
             reg_get(self._stub)
         return self
 
-    def is_search_mode(self, tools: List[Tool]) -> bool:
+    def is_search_mode(self, tools: list[Tool]) -> bool:
         """是否应对当前工具列表启用搜索模式 (降耗)。"""
         if self.enabled is False:
             return False
@@ -287,7 +287,7 @@ class MCPToolSearchEngine:
         # enabled=True 强制启用, 即使未超阈也降耗
         return self.enabled is True and mcp_tokens > 0
 
-    def reduce(self, tools: List[Tool]) -> List[Tool]:
+    def reduce(self, tools: list[Tool]) -> list[Tool]:
         """返回模型可见的工具列表。
 
         - 若 MCP 成本未超阈值 (且未强制): 原样返回, 并剔除可能已注册的搜索 stub
@@ -326,7 +326,7 @@ class MCPToolSearchEngine:
 
     # ------------------------------------------------------------ 观测
 
-    def context_report(self) -> Dict[str, Any]:
+    def context_report(self) -> dict[str, Any]:
         """上下文占用报告 (供 CLI/诊断/TUI 展示)。"""
         total, mcp_tokens = self.budget.measure(self._tools)
         return {

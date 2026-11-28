@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 
-def check_monthly_update(config_dir: Optional[str] = None) -> Dict[str, Any]:
+def check_monthly_update(config_dir: Optional[str] = None) -> dict[str, Any]:
     """检查是否需要月度黑名单更新。
 
     每月第一个工作日提醒更新黑名单。

@@ -242,7 +242,7 @@ class DevLoop:
 
     # ------------------------------------------------------------ 并行调研
 
-    def parallel_research(self, task: str, aspects: List[str], stream: bool = True,
+    def parallel_research(self, task: str, aspects: list[str], stream: bool = True,
                           on_sub_tool: Optional[Callable[[str, str, str], None]] = None) -> str:
         """在开始实现前, 把任务的多个独立调研面并发派出隔离子 Agent 并行摸一遍。"""
         from .subagents import SubAgentPool, make_tasks
@@ -266,7 +266,7 @@ class DevLoop:
     def run_with_roles(
         self,
         task: str,
-        roles: Optional[List[str]] = None,
+        roles: Optional[list[str]] = None,
         stream: bool = True,
         on_token: Optional[Callable[[str], None]] = None,
         on_tool: Optional[Callable[[str, str], None]] = None,

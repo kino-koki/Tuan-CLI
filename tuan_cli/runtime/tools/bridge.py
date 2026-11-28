@@ -31,7 +31,7 @@ def wrap_existing_tool(
     *,
     workspace: str = ".",
     source: str = "builtin",
-) -> "_WrappedTool":
+) -> _WrappedTool:
     """把 ``tuan_cli.tools.base.Tool`` 适配成 kernel ``ExecutableTool``。
 
     推导规则：
@@ -214,7 +214,7 @@ class KernelToolExecutorAdapter:
 
     async def execute(
         self,
-        calls: List[Any],
+        calls: list[Any],
         *,
         signal: Any = None,
         turn_id: int = 0,
@@ -223,7 +223,7 @@ class KernelToolExecutorAdapter:
     ) -> AsyncIterator[ToolExecutionResult]:
         from tuan_cli.tools.base import ToolContext
 
-        messages: List[dict] = []
+        messages: list[dict] = []
         core_calls = [
             {"id": c.id, "function": {"name": c.name, "arguments": c.arguments}} for c in calls
         ]

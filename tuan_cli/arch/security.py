@@ -48,11 +48,11 @@ class ImmutableSecurityPolicy:
     name: str = "default"
     version: str = "1"
     # 允许执行的二进制 (命令级白名单); 空 = 仅 allow_read_only
-    allow_binaries: List[str] = field(default_factory=list)
+    allow_binaries: list[str] = field(default_factory=list)
     # 禁止执行的二进制
-    deny_binaries: List[str] = field(default_factory=list)
+    deny_binaries: list[str] = field(default_factory=list)
     # syscall 白名单 (传给 seccomp)
-    syscall_allow: List[str] = field(default_factory=list)
+    syscall_allow: list[str] = field(default_factory=list)
     # 是否禁止网络
     block_network: bool = True
     # 内存上限 (MB)
@@ -62,7 +62,7 @@ class ImmutableSecurityPolicy:
     # 是否允许写宿主工作区 (False = 仅隔离沙箱可写)
     allow_host_writes: bool = False
     # 扩展字段 (任意键值, 仍受不可变约束)
-    extras: Dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
 
     _SEALED: bool = field(default=False, repr=False, compare=False)
     _signature: Optional[str] = field(default=None, repr=False, compare=False)
@@ -123,7 +123,7 @@ class ImmutableSecurityPolicy:
         atomic_write_text(path, json.dumps(doc, ensure_ascii=False, indent=2))
 
     @classmethod
-    def load(cls, path: str | os.PathLike, master_key: bytes) -> "ImmutableSecurityPolicy":
+    def load(cls, path: str | os.PathLike, master_key: bytes) -> ImmutableSecurityPolicy:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
         policy_doc = doc["policy"]
         signature = doc["signature"]
@@ -166,10 +166,10 @@ class SyscallSandbox:
 
     def run(
         self,
-        cmd: List[str],
+        cmd: list[str],
         workdir: Optional[str] = None,
         timeout: Optional[float] = None,
-        env: Optional[Dict[str, str]] = None,
+        env: Optional[dict[str, str]] = None,
     ) -> _plat.SyscallResult:
         if not cmd:
             raise PolicyViolation("空命令")
@@ -196,7 +196,7 @@ class SyscallSandbox:
         return result
 
 
-def _sanitize_env(base: Dict[str, str]) -> Dict[str, str]:
+def _sanitize_env(base: dict[str, str]) -> dict[str, str]:
     from ..core.security_utils import sanitize_env
     return sanitize_env(base)
 
@@ -234,13 +234,13 @@ class CryptoVault:
         return hashlib.pbkdf2_hmac("sha256", passphrase.encode(), salt, iterations)
 
     # ---- 高层 API ----
-    def seal_text(self, plaintext: str) -> Dict[str, str]:
+    def seal_text(self, plaintext: str) -> dict[str, str]:
         return self.seal_bytes(plaintext.encode("utf-8"))
 
-    def open_text(self, envelope: Dict[str, str]) -> str:
+    def open_text(self, envelope: dict[str, str]) -> str:
         return self.open_bytes(envelope).decode("utf-8")
 
-    def seal_bytes(self, data: bytes) -> Dict[str, str]:
+    def seal_bytes(self, data: bytes) -> dict[str, str]:
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         except Exception as exc:
@@ -256,7 +256,7 @@ class CryptoVault:
             "ct_b64": _b64(ct),
         }
 
-    def open_bytes(self, envelope: Dict[str, str]) -> bytes:
+    def open_bytes(self, envelope: dict[str, str]) -> bytes:
         alg = envelope.get("alg", "CTR-HMAC")
         if alg == "AES-256-GCM":
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -267,7 +267,7 @@ class CryptoVault:
         return self._open_fallback(envelope)
 
     # ---- 回退实现 (纯 Python) ----
-    def _seal_fallback(self, data: bytes) -> Dict[str, str]:
+    def _seal_fallback(self, data: bytes) -> dict[str, str]:
         # 回退路径: 先把任意字节 base64 成 ASCII 明文, 再走 CTR+HMAC, 避免 UTF-8 丢字节
         eng = _crypto.CryptoEngine()
         res = eng.seal({
@@ -285,7 +285,7 @@ class CryptoVault:
             "mac_b64": res["mac_b64"],
         }
 
-    def _open_fallback(self, envelope: Dict[str, str]) -> bytes:
+    def _open_fallback(self, envelope: dict[str, str]) -> bytes:
         eng = _crypto.CryptoEngine()
         res = eng.open({
             "passphrase": self._passphrase if self._uses_passphrase else self._key.decode("latin-1"),

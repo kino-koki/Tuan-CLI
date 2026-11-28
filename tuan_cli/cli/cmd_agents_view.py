@@ -126,13 +126,13 @@ def _last_summary(path: Path, max_chars: int = 40) -> str:
     return "(无摘要)"
 
 
-def collect_sessions(sessions_dir: Path, limit: int = 100) -> List[Dict[str, Any]]:
+def collect_sessions(sessions_dir: Path, limit: int = 100) -> list[dict[str, Any]]:
     """采集全部会话行数据 (纯函数, 便于测试)。"""
     if not sessions_dir.exists():
         return []
     files = sorted(sessions_dir.glob("*.jsonl"),
                    key=lambda f: f.stat().st_mtime, reverse=True)[:limit]
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     now = time.time()
     for f in files:
         try:
@@ -164,7 +164,7 @@ def _fmt_duration(seconds: float) -> str:
     return f"{int(seconds // 86400)}d"
 
 
-def render_table(rows: List[Dict[str, Any]]) -> Table:
+def render_table(rows: list[dict[str, Any]]) -> Table:
     """把会话行渲染成 rich Table (纯渲染, 不打印)。"""
     table = Table(title="Agent View —— 会话面板", show_lines=False, expand=True)
     table.add_column("Session", style="cyan", no_wrap=True)
@@ -221,7 +221,7 @@ def watch_loop(
 
 # ------------------------------------------------------------ kill
 
-def kill_session(sessions_dir: Path, sid_prefix: str) -> Dict[str, Any]:
+def kill_session(sessions_dir: Path, sid_prefix: str) -> dict[str, Any]:
     """终止一个后台会话。返回结果 dict (纯函数, 便于测试)。
 
     做法: 按 id 前缀定位 jsonl, 追加一条 ``job.cancel`` 事件 (状态机即变为 cancelled);
@@ -251,7 +251,6 @@ def kill_session(sessions_dir: Path, sid_prefix: str) -> Dict[str, Any]:
             job_marked = False
     except Exception as exc:  # noqa: BLE001
         log.warning("kill_session(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return {
         "ok": True,
         "session_id": path.stem,

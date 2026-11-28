@@ -14,8 +14,8 @@ MAX_TELEMETRY_NUMBER_MAGNITUDE = 2**53 - 1
 # A telemetry value may only be a primitive. ``bool`` must be checked before
 # ``int`` because bool is a subclass of int in Python.
 TelemetryPrimitive = Optional[Union[bool, int, float, str]]
-TelemetryProperties = Dict[str, TelemetryPrimitive]
-TelemetryContext = Dict[str, TelemetryPrimitive]
+TelemetryProperties = dict[str, TelemetryPrimitive]
+TelemetryContext = dict[str, TelemetryPrimitive]
 
 
 @dataclass

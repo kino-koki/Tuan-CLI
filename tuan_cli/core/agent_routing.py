@@ -17,14 +17,14 @@ if TYPE_CHECKING:
 
 class AgentRoutingMixin:
     # ---- 跨 mixin 共享实例状态 (纯声明; 由 Agent.__init__ 初始化) ----
-    config: "Config"
-    kernel: "Kernel"
+    config: Config
+    kernel: Kernel
     model: Any
     registry: Any
     plan_mode: bool
     yolo: bool
-    pending_images: List["ImageRef"]
-    _router: "AgentModelRouter"
+    pending_images: list[ImageRef]
+    _router: AgentModelRouter
 
     def _maybe_route_model(self, task: str, override: int = 0, has_images: Optional[bool] = None) -> None:
         """按 router 配置自动选择/切换模型 —— 委托给 AgentModelRouter。"""
@@ -104,7 +104,7 @@ class AgentRoutingMixin:
         # 以及测试用 Agent.__new__ 绕过 __init__ 的场景。
         tool_set = getattr(self, "_tool_set", None) or self.effective_tool_set()
         if has_kw or any(p.name == "tool_set" for p in params):
-            kwargs: Dict[str, Any] = {
+            kwargs: dict[str, Any] = {
                 "tool_set": tool_set,
                 "exclude_tools": getattr(self, "exclude_tools", set()),
             }

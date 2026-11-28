@@ -76,7 +76,7 @@ def _cmd_redteam(args: Any) -> int:
             # bypass_matrix 不支持 --category, 通过环境变量传递给脚本 (见下)
             import os as _os
             _os.environ["TUAN_REDTEAM_CATEGORY"] = category
-        console.print(f"[bold]红队自检[/bold] 加载对抗载荷 → 验证拦截率...\n")
+        console.print("[bold]红队自检[/bold] 加载对抗载荷 → 验证拦截率...\n")
         r = subprocess.run(cmd, capture_output=True, text=True,
                            errors="replace", timeout=600)
         if not tmp_out.exists():
@@ -101,7 +101,7 @@ def _cmd_redteam(args: Any) -> int:
         sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         return 0
 
-    console.print(f"\n[bold]=== 红队自检报告 ===[/bold]\n")
+    console.print("\n[bold]=== 红队自检报告 ===[/bold]\n")
     console.print(f"  载荷总数      : {total}")
     console.print(f"  绕过          : [red]{bypass}[/red]")
     console.print(f"  误杀          : {false_pos}")
@@ -169,7 +169,7 @@ def _cmd_scan(args: Any) -> int:
         return 1
 
     console.print(f"[bold]扫描密钥泄露[/bold] 目录: {root}")
-    console.print(f"[dim]跳过目录: .git/node_modules/.venv 等 (--no-skip-dirs 可关)[/dim]")
+    console.print("[dim]跳过目录: .git/node_modules/.venv 等 (--no-skip-dirs 可关)[/dim]")
 
     if no_skip:
         findings = scan_directory(root, skip_dirs=[], max_files=max_files)
@@ -442,7 +442,6 @@ def _cmd_guard(args: Any) -> int:
         ))
     except Exception as exc:  # noqa: BLE001
         log.warning("_cmd_guard(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return 1
 
 
@@ -471,10 +470,10 @@ def _cmd_secrets(args: Any) -> int:
         home / "secrets.json", home / "secrets.yaml",
     ]
     # 收集发现 (路径, 发现) —— 统一为 dict 形态
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     seen_paths: set[str] = set()
 
-    def _as_dict(f: Any) -> Dict[str, Any]:
+    def _as_dict(f: Any) -> dict[str, Any]:
         if isinstance(f, dict):
             return f
         data = f.to_dict()  # SecretFinding 数据类
@@ -502,7 +501,7 @@ def _cmd_secrets(args: Any) -> int:
     low_n = by_sev.get("low", 0)
 
     # 在线凭据暴露判定: 取 config 引用/环境变量中的真实 key, 与发现脱敏前缀比对
-    live_exposed: List[Dict[str, Any]] = []
+    live_exposed: list[dict[str, Any]] = []
     try:
         from ...config.loader import Config
 
@@ -528,7 +527,6 @@ def _cmd_secrets(args: Any) -> int:
                     })
     except Exception as exc:  # noqa: BLE001
         log.warning("_cmd_secrets(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     exposed = bool(high_n or live_exposed)
 
@@ -670,7 +668,7 @@ def _cmd_rules(args: Any) -> int:
     # --- 反查模式: 给定一条命令, 找出它命中的所有规则 (独特: 规则透明化+可审计) ---
     if for_cmd:
         import re as _re
-        hits: List[Dict[str, Any]] = []
+        hits: list[dict[str, Any]] = []
         for label, pats, color in groups:
             for pat, desc in pats:
                 try:

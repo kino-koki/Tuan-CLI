@@ -59,9 +59,9 @@ class FlowNode:
 
     node_id: str
     ntype: str  # 节点类型 (调用方 exec_fn 据此分发)
-    params: Dict[str, Any] = field(default_factory=dict)
-    inputs: List[Port] = field(default_factory=list)   # 输入端口
-    outputs: List[Port] = field(default_factory=list)  # 输出端口
+    params: dict[str, Any] = field(default_factory=dict)
+    inputs: list[Port] = field(default_factory=list)   # 输入端口
+    outputs: list[Port] = field(default_factory=list)  # 输出端口
 
     # --- 运行时状态 ---
     status: str = "pending"  # pending/running/completed/failed/skipped
@@ -83,7 +83,7 @@ class FlowNode:
                 return p
         return None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "node_id": self.node_id,
             "ntype": self.ntype,
@@ -104,7 +104,7 @@ class FlowEdge:
     dst_node: str
     dst_port: str
 
-    def key(self) -> Tuple[str, str, str, str]:
+    def key(self) -> tuple[str, str, str, str]:
         return (self.src_node, self.src_port, self.dst_node, self.dst_port)
 
 
@@ -133,7 +133,7 @@ class NodeLog:
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "node_id": self.node_id,
             "ntype": self.ntype,
@@ -149,7 +149,7 @@ class NodeLog:
 #:   * node: FlowNode
 #:   * inputs: {input_port_name: 上游输出值}
 #:   * ctx: 执行上下文 (含 force、logger、缓存键等)
-ExecFn = Callable[[FlowNode, Dict[str, Any], Dict[str, Any]], Any]
+ExecFn = Callable[[FlowNode, dict[str, Any], dict[str, Any]], Any]
 
 
 # ---------------------------------------------------------------------------
@@ -170,10 +170,11 @@ class DataFlowGraph:
         result = runner.run()
     """
 
-    def __init__(self) -> None:
-        self._nodes: Dict[str, FlowNode] = {}
-        self._edges: List[FlowEdge] = []
+    def __init__(self, workspace: Optional[str] = None) -> None:
+        self._nodes: dict[str, FlowNode] = {}
+        self._edges: list[FlowEdge] = []
         self._lock = threading.Lock()
+        self.workspace: Optional[str] = workspace  # 供 executors 解析相对路径
 
     # --- 图构建 ---
 
@@ -181,9 +182,9 @@ class DataFlowGraph:
         self,
         node_id: str,
         ntype: str,
-        params: Optional[Dict[str, Any]] = None,
-        inputs: Optional[List[Tuple[str, str]]] = None,   # [(name, ptype)]
-        outputs: Optional[List[Tuple[str, str]]] = None,  # [(name, ptype)]
+        params: Optional[dict[str, Any]] = None,
+        inputs: Optional[list[tuple[str, str]]] = None,   # [(name, ptype)]
+        outputs: Optional[list[tuple[str, str]]] = None,  # [(name, ptype)]
     ) -> FlowNode:
         """添加节点。``inputs``/``outputs`` 为 [(端口名, 类型)] 列表。"""
         with self._lock:
@@ -232,39 +233,39 @@ class DataFlowGraph:
     # --- 图查询 ---
 
     @property
-    def nodes(self) -> Dict[str, FlowNode]:
+    def nodes(self) -> dict[str, FlowNode]:
         return dict(self._nodes)
 
     @property
-    def edges(self) -> List[FlowEdge]:
+    def edges(self) -> list[FlowEdge]:
         return list(self._edges)
 
-    def node_ids(self) -> List[str]:
+    def node_ids(self) -> list[str]:
         return list(self._nodes.keys())
 
-    def upstream_of(self, node_id: str) -> Set[str]:
+    def upstream_of(self, node_id: str) -> set[str]:
         """直接上游节点集合。"""
         return {e.src_node for e in self._edges if e.dst_node == node_id}
 
-    def downstream_of(self, node_id: str) -> Set[str]:
+    def downstream_of(self, node_id: str) -> set[str]:
         """直接下游节点集合。"""
         return {e.dst_node for e in self._edges if e.src_node == node_id}
 
-    def in_degree(self) -> Dict[str, int]:
+    def in_degree(self) -> dict[str, int]:
         """各节点入度 (上游数量)。"""
-        deg: Dict[str, int] = {nid: 0 for nid in self._nodes}
+        deg: dict[str, int] = {nid: 0 for nid in self._nodes}
         for e in self._edges:
             deg[e.dst_node] += 1
         return deg
 
-    def topological_order(self) -> List[str]:
+    def topological_order(self) -> list[str]:
         """Kahn 拓扑序; 含环时抛 ValueError (fail-closed: 绝不执行含环图)。"""
         deg = self.in_degree()
         # 只对图中节点计数; 连线可能引用已被移除节点, 需先过滤。
         valid = set(self._nodes)
         queue = [nid for nid, d in deg.items() if d == 0 and nid in valid]
-        order: List[str] = []
-        adj: Dict[str, List[str]] = {}
+        order: list[str] = []
+        adj: dict[str, list[str]] = {}
         for e in self._edges:
             if e.src_node in valid and e.dst_node in valid:
                 adj.setdefault(e.src_node, []).append(e.dst_node)
@@ -312,15 +313,15 @@ class GraphRunner:
     """
 
     def __init__(self, graph: DataFlowGraph, exec_fn: ExecFn,
-                 cache: Optional[Dict[str, Any]] = None,
+                 cache: Optional[dict[str, Any]] = None,
                  force: bool = False) -> None:
         self.graph = graph
         self.exec_fn = exec_fn
         # 外部可注入持久化缓存 (dict-like); 默认进程内。
         self._cache = cache if cache is not None else {}
         self.force = force  # True: 忽略缓存全部重跑
-        self._logs: List[NodeLog] = []
-        self._results: Dict[str, Any] = {}
+        self._logs: list[NodeLog] = []
+        self._results: dict[str, Any] = {}
 
     # --- 缓存 ---
 
@@ -334,7 +335,7 @@ class GraphRunner:
             return repr(value)
 
     def _node_cache_key(self, node: FlowNode,
-                        upstream_results: Dict[str, Any]) -> str:
+                        upstream_results: dict[str, Any]) -> str:
         """节点缓存键 = f(type, params, 上游各输出)。"""
         parts = [node.ntype, repr(sorted(node.params.items(), key=lambda kv: kv[0]))]
         for e in self.graph.edges:
@@ -345,16 +346,16 @@ class GraphRunner:
 
     # --- 执行 ---
 
-    def run(self) -> Dict[str, Any]:
+    def run(self) -> dict[str, Any]:
         """执行整图, 返回 {node_id: result}。含环/缺执行器则抛异常 (fail-closed)。"""
         order = self.graph.topological_order()  # 环检测
         if self.exec_fn is None:  # 防御性判空 (ExecFn 为 Callable, 恒真, 用 is None 明确语义)
             raise ValueError("GraphRunner 需要 exec_fn")
         self._logs = []
         self._results = {}
-        upstream_results: Dict[str, Any] = {}
-        node_status: Dict[str, str] = {}
-        upstream_sig: Dict[str, str] = {}
+        upstream_results: dict[str, Any] = {}
+        node_status: dict[str, str] = {}
+        upstream_sig: dict[str, str] = {}
 
         for nid in order:
             node = self.graph.nodes[nid]
@@ -372,7 +373,7 @@ class GraphRunner:
             self._mark(nid, node, "running")
 
             # 收集本节点输入: 上游输出值 (按输入端口名)
-            inputs: Dict[str, Any] = {}
+            inputs: dict[str, Any] = {}
             for e in self.graph.edges:
                 if e.dst_node == nid:
                     inputs[e.dst_port] = upstream_results.get(e.src_node, None)
@@ -443,20 +444,20 @@ class GraphRunner:
     # --- 结果查询 ---
 
     @property
-    def logs(self) -> List[NodeLog]:
+    def logs(self) -> list[NodeLog]:
         return list(self._logs)
 
     def result(self, node_id: str) -> Optional[Any]:
         return self._results.get(node_id)
 
-    def status(self) -> Dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         """执行状态快照 (前端轮询用)。"""
         return {
             "nodes": {nid: n.to_dict() for nid, n in self.graph.nodes.items()},
             "logs": [lg.to_dict() for lg in self._logs],
         }
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """序列化整图 (供 /api 返回 / 持久化)。"""
         return {
             "nodes": [
@@ -477,7 +478,7 @@ class GraphRunner:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any], exec_fn: ExecFn) -> "GraphRunner":
+    def from_dict(cls, data: dict[str, Any], exec_fn: ExecFn) -> GraphRunner:
         """从序列化图重建 (前端保存/加载)。"""
         g = DataFlowGraph()
         for n in data.get("nodes", []):
@@ -495,8 +496,8 @@ class GraphRunner:
 # 便捷: 内置基础节点执行器 (文本/常量/合并) —— 供测试与最小可用闭环
 # ---------------------------------------------------------------------------
 
-def builtin_exec_fn(node: FlowNode, inputs: Dict[str, Any],
-                    ctx: Dict[str, Any]) -> Any:
+def builtin_exec_fn(node: FlowNode, inputs: dict[str, Any],
+                    ctx: dict[str, Any]) -> Any:
     """最小内置执行器: 覆盖 text/concat/identity 三类节点。
 
     供测试与"最小可用闭环"演示; 真实视频节点由调用方提供更完整 exec_fn。

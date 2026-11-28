@@ -55,7 +55,6 @@ class ServerSessionsMixin:
             tmp.replace(self._session_file)
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerSessionsMixin.save_sessions(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
     # ---------------- Web UI 设置持久化 (T-2.6) ----------------
@@ -82,16 +81,15 @@ class ServerSessionsMixin:
             tmp.replace(self._settings_file)
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerSessionsMixin.save_settings(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
-    def settings_snapshot(self) -> Dict[str, Any]:
+    def settings_snapshot(self) -> dict[str, Any]:
         """当前 Web UI 用户偏好快照 (/api/settings GET 返回体)。"""
         with _SETTINGS_LOCK:
             return dict(self._settings)
 
 
-    def apply_settings(self, values: Dict[str, Any]) -> None:
+    def apply_settings(self, values: dict[str, Any]) -> None:
         """合并写入 Web UI 用户偏好: 任意键均接受并存储, 随后落盘持久化。"""
         with _SETTINGS_LOCK:
             self._settings.update(values)

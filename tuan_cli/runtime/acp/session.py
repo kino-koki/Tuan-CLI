@@ -77,7 +77,7 @@ class AcpSession:
         return name if name in command_names else None
 
     # -------------------------------------------------------------- 可用命令
-    def available_commands(self) -> List[Dict[str, Any]]:
+    def available_commands(self) -> list[dict[str, Any]]:
         fn = getattr(self._agent_provider, "available_commands", None)
         if callable(fn):
             try:
@@ -95,16 +95,15 @@ class AcpSession:
         except Exception as exc:
             # 通知失败不应中断主链路
             log.warning("AcpSession.emit_available_commands_update(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # -------------------------------------------------------------- prompt 驱动
-    async def prompt(self, blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    async def prompt(self, blocks: list[dict[str, Any]]) -> dict[str, Any]:
         """驱动一次 prompt，返回 ``{"stopReason": ...}``。
 
         过程中通过 ``conn.session_update`` 流式下发通知；``turn.ended`` 结算 stopReason
         （end_turn / cancelled / refusal）。
         """
-        parts: List[ContentPart] = acp_blocks_to_content_parts(blocks)
+        parts: list[ContentPart] = acp_blocks_to_content_parts(blocks)
         text = "".join(p.text or "" for p in parts if p.type == "text")
 
         # slash 意图检测（本地处理，不进模型）
@@ -122,10 +121,10 @@ class AcpSession:
         self._current_turn_id = turn_id
         self._registry = ToolCallRegistry(self._session_id)
         self._cancel_signal = asyncio.Event()
-        response: Dict[str, Any] = {"stopReason": "end_turn"}
+        response: dict[str, Any] = {"stopReason": "end_turn"}
 
         try:
-            agen: AsyncIterator[Dict[str, Any]] = self._agent_provider.prompt(
+            agen: AsyncIterator[dict[str, Any]] = self._agent_provider.prompt(
                 self._session_id, text, self._cancel_signal
             )
             async for ev in agen:
@@ -144,7 +143,7 @@ class AcpSession:
         return response
 
     # -------------------------------------------------------------- 事件分发
-    async def _dispatch(self, ev: Dict[str, Any], turn_id: int) -> Optional[Dict[str, Any]]:
+    async def _dispatch(self, ev: dict[str, Any], turn_id: int) -> Optional[dict[str, Any]]:
         et = ev.get("type")
         reg = self._registry
         if et == "assistant.delta":
@@ -195,7 +194,7 @@ class AcpSession:
         # 其它事件（compaction.* 等）在精简版忽略。
         return None
 
-    async def _emit(self, notification: Dict[str, Any]) -> None:
+    async def _emit(self, notification: dict[str, Any]) -> None:
         """同步写出一条 ``session/update`` 通知（inline，保证通知先于结算响应到达）。"""
         if notification is None:
             return
@@ -204,7 +203,6 @@ class AcpSession:
         except Exception as exc:
             # 通知失败不应中断驱动流
             log.warning("AcpSession._emit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # -------------------------------------------------------------- 取消/清理
     def cancel(self) -> None:
@@ -216,7 +214,6 @@ class AcpSession:
                 self._agent_provider.cancel(self._session_id, self._current_turn_id)
             except Exception as exc:
                 log.warning("AcpSession.cancel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def dispose(self) -> None:
         self._disposed = True

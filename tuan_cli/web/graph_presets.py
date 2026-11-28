@@ -21,12 +21,12 @@ import copy
 from typing import Any, Dict, List
 
 
-def _ports(names: List[str]) -> List[Dict[str, str]]:
+def _ports(names: list[str]) -> list[dict[str, str]]:
     """把端口名列表转成序列化的端口描述 [{name, ptype}]。"""
     return [{"name": n, "ptype": "any"} for n in names]
 
 
-def _code_demo_project() -> Dict[str, Any]:
+def _code_demo_project() -> dict[str, Any]:
     """代码动画示例 project_json: 语法高亮逐行揭示 + 标题 + 粒子点缀。"""
     code = (
         "def render(project, t):\n"
@@ -54,7 +54,7 @@ def _code_demo_project() -> Dict[str, Any]:
 
 
 #: 预置示例图 (id → {name, desc, data})。
-PRESETS: Dict[str, Dict[str, Any]] = {
+PRESETS: dict[str, dict[str, Any]] = {
     "code_demo": {
         "name": "代码动画演示",
         "desc": "codeanim 单节点出整片 mp4 (语法高亮逐行揭示 + 标题 + 粒子), 零外部依赖",
@@ -118,7 +118,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def list_presets() -> List[Dict[str, Any]]:
+def list_presets() -> list[dict[str, Any]]:
     """预置图目录 (前端「载入示例」下拉): [{id, name, desc, nodes, edges}]。"""
     items = []
     for pid, pre in PRESETS.items():
@@ -133,7 +133,7 @@ def list_presets() -> List[Dict[str, Any]]:
     return items
 
 
-def preset_graph(preset_id: str) -> Dict[str, Any]:
+def preset_graph(preset_id: str) -> dict[str, Any]:
     """取一份预置图的深拷贝 (含 name/data); 未知 id 抛 ValueError (fail-closed)。"""
     pre = PRESETS.get(preset_id)
     if pre is None:
@@ -142,9 +142,9 @@ def preset_graph(preset_id: str) -> Dict[str, Any]:
     return copy.deepcopy(pre)
 
 
-def get_preset_data(preset_id: str) -> Dict[str, Any]:
+def get_preset_data(preset_id: str) -> dict[str, Any]:
     """取预置图的序列化图数据 (可直接 run/save); 未知 id 抛 ValueError。"""
-    data: Dict[str, Any] = preset_graph(preset_id)["data"]
+    data: dict[str, Any] = preset_graph(preset_id)["data"]
     return data
 
 

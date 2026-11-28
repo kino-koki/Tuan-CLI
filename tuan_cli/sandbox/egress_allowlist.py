@@ -140,12 +140,12 @@ def claim_matches(claim_domain: str, host: str) -> bool:
 class NetworkClaim:
     """一次调用的逐命令出网声明。真实值只有域名，不含任何凭据。"""
 
-    required_domains: Tuple[str, ...] = ()
+    required_domains: tuple[str, ...] = ()
     strict: bool = False
     source: str = "none"          # tool_args | payload_meta | global_policy | none
-    invalid_values: Tuple[str, ...] = ()   # 只记被拒输入的**形态**，不记原文
+    invalid_values: tuple[str, ...] = ()   # 只记被拒输入的**形态**，不记原文
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"required_domains": list(self.required_domains),
                 "strict": self.strict, "source": self.source,
                 "invalid_count": len(self.invalid_values)}
@@ -228,11 +228,11 @@ class AllowlistDecision:
     allowed: bool
     reason: str
     claim: NetworkClaim
-    detected: Tuple[str, ...] = ()
-    unmatched: Tuple[str, ...] = ()
+    detected: tuple[str, ...] = ()
+    unmatched: tuple[str, ...] = ()
     undetectable: bool = False
 
-    def to_audit_dict(self) -> Dict[str, Any]:
+    def to_audit_dict(self) -> dict[str, Any]:
         return {"allowed": self.allowed, "reason": self.reason,
                 "claim": self.claim.to_dict(),
                 "detected_count": len(self.detected),
@@ -283,7 +283,7 @@ def evaluate_claim(claim: NetworkClaim,
                              tuple(detected))
 
 
-def claim_to_verdict_extra(claim: NetworkClaim) -> Dict[str, Any]:
+def claim_to_verdict_extra(claim: NetworkClaim) -> dict[str, Any]:
     """写进 ``verdict.extra`` 的脱敏结构，供执行层 / 代理读取。"""
     d = claim.to_dict()
     d[CLAIM_KEY] = True
@@ -305,19 +305,19 @@ def claim_from_verdict(verdict: Any) -> NetworkClaim:
     return c
 
 
-def profile_domains(obj: Any) -> Tuple[str, ...]:
+def profile_domains(obj: Any) -> tuple[str, ...]:
     """给 ``SandboxProfile.allowed_domains`` 用的清单（已归一化、去重）。
 
     B2: 支持两种输入 —— NetworkClaim (返回其声明域) 或 SandboxProfile
     (读取其 ``allowed_domains`` 字段); 后者用于 manager → provider 传递。
     """
     if hasattr(obj, "required_domains"):
-        domains: Tuple[str, ...] = obj.required_domains
+        domains: tuple[str, ...] = obj.required_domains
         return domains
     raw = getattr(obj, "allowed_domains", None)
     if not isinstance(raw, (list, tuple)):
         return ()
-    out: List[str] = []
+    out: list[str] = []
     for x in raw:
         n = normalize_domain(x)
         if n and n not in out:

@@ -42,18 +42,18 @@ class EventPipeline:
 
     def __init__(self) -> None:
         # waterfall 管线 (pre→exec→post)
-        self._pre_execute: List[PipelineStage] = []
+        self._pre_execute: list[PipelineStage] = []
         self._execute: Optional[PipelineStage] = None
-        self._post_execute: List[PipelineStage] = []
+        self._post_execute: list[PipelineStage] = []
 
         # bail 条件 (遇到则中止)
-        self._bail_guards: List[Callable[[Dict[str, Any]], bool]] = []
+        self._bail_guards: list[Callable[[dict[str, Any]], bool]] = []
 
         # serial 事件处理器
-        self._serial_handlers: List[Callable[..., Any]] = []
+        self._serial_handlers: list[Callable[..., Any]] = []
 
         # parallel 事件处理器
-        self._parallel_handlers: List[Callable[..., Any]] = []
+        self._parallel_handlers: list[Callable[..., Any]] = []
 
     def register_pre_execute(self, name: str, handler: Callable, order: int = 0) -> None:
         """注册 pre-execute 阶段 (安全策略在此注册, 不可重排)。"""
@@ -71,7 +71,7 @@ class EventPipeline:
         self._post_execute.append(stage)
         self._post_execute.sort(key=lambda s: s.order)
 
-    def register_bail_guard(self, guard: Callable[[Dict[str, Any]], bool]) -> None:
+    def register_bail_guard(self, guard: Callable[[dict[str, Any]], bool]) -> None:
         """注册 bail guard (返回 True 则中止当前工具执行)。"""
         self._bail_guards.append(guard)
 
@@ -83,7 +83,7 @@ class EventPipeline:
         """注册并行事件处理器。"""
         self._parallel_handlers.append(handler)
 
-    def execute_waterfall(self, context: Dict[str, Any]) -> Dict[str, Any]:
+    def execute_waterfall(self, context: dict[str, Any]) -> dict[str, Any]:
         """执行 waterfall 管线 (pre→exec→post)。
 
         Args:
@@ -92,7 +92,7 @@ class EventPipeline:
         Returns:
             管线执行结果 {ok, result, stages_completed, ...}
         """
-        stages_completed: List[str] = []
+        stages_completed: list[str] = []
         ctx = dict(context)
 
         # Bail guard 检查
@@ -162,7 +162,7 @@ class EventPipeline:
             "stages_completed": stages_completed,
         }
 
-    def execute_parallel(self, tasks: List[Callable[..., Any]]) -> List[Any]:
+    def execute_parallel(self, tasks: list[Callable[..., Any]]) -> list[Any]:
         """执行并行事件组。"""
         import concurrent.futures
         results = []
@@ -176,7 +176,7 @@ class EventPipeline:
                     results.append((idx, {"error": str(exc)}))
         return [r for _, r in sorted(results)]
 
-    def execute_serial(self, events: List[Dict[str, Any]]) -> List[Any]:
+    def execute_serial(self, events: list[dict[str, Any]]) -> list[Any]:
         """执行串行事件序列 (严格顺序)。"""
         results = []
         for event in events:
@@ -206,11 +206,11 @@ class LoopRegistry:
             "core.loop_registry.LoopRegistry 已弃用, 请使用 core.loop_provider.LoopRegistry",
             DeprecationWarning, stacklevel=2,
         )
-        self._loops: Dict[str, "LoopProvider"] = {}
+        self._loops: dict[str, LoopProvider] = {}
         self._pipeline = EventPipeline()
         self._current_name: str = ""
 
-    def register(self, name: str, loop: "LoopProvider") -> None:
+    def register(self, name: str, loop: LoopProvider) -> None:
         """注册一个 LoopProvider。"""
         self._loops[name] = loop
         log.debug("Loop registered: %s (%s)", name, loop.description)
@@ -224,11 +224,11 @@ class LoopRegistry:
             return True
         return False
 
-    def get(self, name: str) -> Optional["LoopProvider"]:
+    def get(self, name: str) -> Optional[LoopProvider]:
         """按名称获取 LoopProvider。"""
         return self._loops.get(name)
 
-    def select(self, config: Any = None) -> "LoopProvider":
+    def select(self, config: Any = None) -> LoopProvider:
         """根据配置选择 LoopProvider。
 
         优先级: config.loop.provider > config.router.plan_execute > 默认 react
@@ -274,14 +274,14 @@ class LoopRegistry:
         """获取事件管线。"""
         return self._pipeline
 
-    def list_available(self) -> List[Dict[str, str]]:
+    def list_available(self) -> list[dict[str, str]]:
         """列出所有可用 loop。"""
         return [
             {"name": name, "description": loop.description}
             for name, loop in self._loops.items()
         ]
 
-    def healthcheck(self) -> Dict[str, Any]:
+    def healthcheck(self) -> dict[str, Any]:
         """健康检查: 每个注册 loop 的状态。"""
         return {
             "total": len(self._loops),

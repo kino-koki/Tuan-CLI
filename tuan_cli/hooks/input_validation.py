@@ -51,13 +51,13 @@ class ValidationResult:
     「已通过 schema 校验」。
     """
 
-    sanitized: Dict[str, Any]
-    dropped: List[str] = field(default_factory=list)
+    sanitized: dict[str, Any]
+    dropped: list[str] = field(default_factory=list)
     deny: bool = False
     reason: str = ""
     enforced: bool = False
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "dropped": list(self.dropped), "deny": self.deny,
             "reason": self.reason, "enforced": self.enforced,
@@ -65,7 +65,7 @@ class ValidationResult:
         }
 
 
-_JSON_TYPES: Dict[str, Any] = {
+_JSON_TYPES: dict[str, Any] = {
     "string": str,
     "integer": int,
     "number": (int, float),
@@ -92,8 +92,8 @@ def _type_ok(value: Any, expected: str) -> bool:
 
 def validate_updated_input(
     new_input: Any,
-    original: Dict[str, Any],
-    schema: Optional[Dict[str, Any]],
+    original: dict[str, Any],
+    schema: Optional[dict[str, Any]],
     tool_name: str = "",
 ) -> ValidationResult:
     """校验 hook 返回的改参 dict；返回可执行的 sanitized 或 deny。

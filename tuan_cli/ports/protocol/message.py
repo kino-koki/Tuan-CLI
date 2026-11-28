@@ -264,7 +264,7 @@ class Message:
     metadata: Optional[dict[str, Any]] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "Message":
+    def from_dict(cls, raw: dict[str, Any]) -> Message:
         for key in ("id", "session_id", "role"):
             if not isinstance(raw.get(key), str) or raw[key] == "":
                 raise ValueError(f"message.{key} is required")

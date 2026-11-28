@@ -58,7 +58,7 @@ class WorkerSpec:
     model: Optional[str] = None
     member: Optional[str] = None  # 目标团组成员 (可选, 用于归属/权限)
     nonce: Optional[str] = None  # 防重放 nonce (涉供应商时推荐)
-    meta: Dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -74,7 +74,7 @@ class WorkerResult:
     provider: Optional[str] = None
     duration_ms: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "worker_id": self.worker_id,
             "capability": self.capability,
@@ -96,11 +96,11 @@ class CoordinatorReport:
     ok: int
     failed: int
     skipped: int
-    results: List[WorkerResult] = field(default_factory=list)
+    results: list[WorkerResult] = field(default_factory=list)
     started_at: float = 0.0
     duration_ms: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "goal": self.goal,
             "total": self.total,
@@ -134,27 +134,27 @@ class TeamAgentCoordinator:
         self._sec = security
         self._max_parallel = max(1, int(max_parallel))
         self._timeout = float(worker_timeout)
-        self._executors: Dict[str, Callable[[WorkerSpec, Dict[str, Any]], Any]] = {}
+        self._executors: dict[str, Callable[[WorkerSpec, dict[str, Any]], Any]] = {}
         self._lock = threading.RLock()
         # 派发期暂存的授权结论 (worker_id -> grant verdict), 传给执行函数
-        self._grant_ctx: Dict[str, Dict[str, Any]] = {}
+        self._grant_ctx: dict[str, dict[str, Any]] = {}
 
     # ---------------------------------------------------------- 路由注册
 
     def register_executor(
-        self, capability: str, fn: Callable[[WorkerSpec, Dict[str, Any]], Any],
+        self, capability: str, fn: Callable[[WorkerSpec, dict[str, Any]], Any],
     ) -> None:
         """注册某能力的执行函数 (重复注册覆盖)。"""
         with self._lock:
             self._executors[capability] = fn
 
-    def registered_capabilities(self) -> List[str]:
+    def registered_capabilities(self) -> list[str]:
         with self._lock:
             return sorted(self._executors.keys())
 
     # ---------------------------------------------------------- 派发
 
-    def dispatch(self, goal: str, workers: List[WorkerSpec], actor: str = "") -> CoordinatorReport:
+    def dispatch(self, goal: str, workers: list[WorkerSpec], actor: str = "") -> CoordinatorReport:
         """并行派发 workers, 聚合结果。goal/actor 仅用于审计与报告标注。"""
         if not workers:
             raise CoordinatorError("没有可派发的 worker")
@@ -164,8 +164,8 @@ class TeamAgentCoordinator:
             detail={"goal": goal, "workers": [w.worker_id for w in workers]},
         )
         # 先做授权前置 (涉供应商的), 失败的标记 skipped, 不进线程池
-        authorized: List[WorkerSpec] = []
-        pre_results: Dict[str, WorkerResult] = {}
+        authorized: list[WorkerSpec] = []
+        pre_results: dict[str, WorkerResult] = {}
         for w in workers:
             if w.provider:
                 try:
@@ -182,7 +182,7 @@ class TeamAgentCoordinator:
                 authorized.append(w)
 
         # 并行执行
-        results: List[WorkerResult] = list(pre_results.values())
+        results: list[WorkerResult] = list(pre_results.values())
         if authorized:
             with concurrent.futures.ThreadPoolExecutor(
                 max_workers=min(self._max_parallel, len(authorized)),
@@ -212,9 +212,9 @@ class TeamAgentCoordinator:
         )
         return report
 
-    def _authorize(self, w: WorkerSpec) -> Dict[str, Any]:
+    def _authorize(self, w: WorkerSpec) -> dict[str, Any]:
         """涉供应商 worker 的授权前置 (加固版, fail-closed)。"""
-        verdict: Dict[str, Any] = self._sec.verify_grant_hardened(
+        verdict: dict[str, Any] = self._sec.verify_grant_hardened(
             self._resolve_grant_id(w), cast(str, w.provider), model=w.model, nonce=w.nonce,
         )
         return verdict
@@ -276,7 +276,7 @@ def load_team_coordinator(
     if capability_registry is not None:
         try:
             for name, handler in capability_registry.iter_callables():
-                def _exec(spec: WorkerSpec, ctx: Dict[str, Any],
+                def _exec(spec: WorkerSpec, ctx: dict[str, Any],
                           _h: Any = handler) -> Any:
                     return _h({"prompt": spec.prompt, "meta": spec.meta, "ctx": ctx})
                 coord.register_executor(name, _exec)

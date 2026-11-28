@@ -186,6 +186,7 @@ def _auto_register() -> None:
         ".cmd_handoff", ".cmd_ledger", ".cmd_integrity", ".cmd_alerts",
         ".cmd_storage", ".cmd_posture", ".cmd_telemetry", ".cmd_roles",
         ".cmd_diff", ".cmd_plan", ".cmd_web_audit", ".cmd_claude_parity",
+        ".cmd_experts",
     ):
         importlib.import_module(_cmd_mod, __package__)
     # 导入 commands.py，它会通过 PEP 562 惰性路由注册所有命令
@@ -267,10 +268,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=[
             "standard", "yolo", "plan",
-            "gantong", "lingma", "chat", "boundless", "collaboration",
+            "chat", "sync", "auto", "yolo",
         ],
         help="运行模式: 旧三档 standard(默认,需确认) / yolo(自动批准,硬红线仍阻止) / plan(只读规划) "
-             "或五模式 gantong(感通) / lingma(灵码) / chat(闲聊) / boundless(无界) / collaboration(协同); "
+             "或四模式 chat / sync / auto / yolo; "
              "切换请用 tuan mode switch <id>",
     )
     parser.add_argument(
@@ -411,7 +412,34 @@ def _rewrite_dev_codedev(argv: Any) -> Any:
     return argv
 
 
+def _ensure_utf8_safe_stdio() -> None:
+    """把 stdout/stderr 的编码错误处理改为非致命 (best-effort, 绝不抛错)。
+
+    背景: CLI 输出大量 Unicode (✗ ✅ · 中文 / emoji / 框线)。在 Windows 上若
+    stdout 是**管道/重定向** (非 TTY), 解释器默认用 locale 编码 (中文 Windows 为
+    GBK/cp936) 且 ``errors="strict"`` —— 打印一个不在 GBK 里的字符 (如 ✗ U+2717)
+    就抛 UnicodeEncodeError, 整条子命令直接失败。TUI 路径有 win_compat 兜底, 但
+    普通 CLI 子命令 (如 ``tuan claude parity``) 不经 TUI, 管道场景无人守护。
+
+    这里只把 ``errors`` 改为 ``"replace"`` (不可编码字符退化为 ``?``), **保留**
+    stream 原有编码: 既消除崩溃, 又不改变输出编码 (避免与按 locale 解码的调用方/
+    管道下游产生编码错配)。已是宽容错误处理 / 非 TTY / 不支持 reconfigure 时静默
+    跳过; UTF-8 控制台下本就不受影响。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is None:
+                continue
+            if getattr(stream, "errors", None) in ("replace", "backslashreplace",
+                                                   "xmlcharrefreplace"):
+                continue
+            stream.reconfigure(errors="replace")  # type: ignore[union-attr]
+        except Exception as exc:  # noqa: BLE001 - 非 TTY / 不支持 reconfigure 时忽略
+            log.debug("_ensure_utf8_safe_stdio(): 非致命异常已忽略: %s", exc)
+
+
 def main() -> int:
+    _ensure_utf8_safe_stdio()
     # 先把 ~/.tuan/.env 里的密钥加载进环境 (所有子命令共用)
     from ..config import load_dotenv
 
@@ -423,7 +451,6 @@ def main() -> int:
         install_top_level_handler()
     except Exception as exc:  # noqa: BLE001 - 钩子安装失败不阻断启动
         log.warning("main(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     sys._tuan_friendly_errors = True  # type: ignore[attr-defined]
 
     parser = build_parser()
@@ -445,7 +472,7 @@ def main() -> int:
         return handle_exception(exc, verbose=False)
 
 
-def _dispatch(parser: "argparse.ArgumentParser", args: Any) -> int:
+def _dispatch(parser: argparse.ArgumentParser, args: Any) -> int:
     """解析完成后的实际分发 (被 main() 的 try/except 包裹)。"""
     # 交互式/计划/免确认启动形态 (无子命令且非 --print) 直接走内置 Python TUI
     # (tuan_cli/tui/tui.py::QxtTUI, 仅依赖 rich + prompt_toolkit, 开箱即用,
@@ -529,7 +556,6 @@ def _dispatch(parser: "argparse.ArgumentParser", args: Any) -> int:
                     return rc
         except Exception as exc:  # noqa: BLE001 - 引导失败绝不阻断启动
             log.warning("_dispatch(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     # ---- C-4.2/C-4.3: 顶层 --continue / --resume <id> 续会话 ----
     # 把续接目标交给 _prepare_agent 里既有的 args.resume 恢复逻辑 (零新增路径)。
     top_resume = getattr(args, "top_resume", None)

@@ -87,7 +87,7 @@ class Cell:
         return max(1, display_width(self.symbol))
 
     def set_diff_option(self, option: CellDiffOption,
-                        width: int = 0) -> "Cell":
+                        width: int = 0) -> Cell:
         self.diff_option = option
         if option is CellDiffOption.FORCED_WIDTH:
             self.forced_width = width
@@ -107,7 +107,7 @@ class Rect:
     def right(self) -> int:
         return self.x + self.width
 
-    def contains(self, pos: Tuple[int, int]) -> bool:
+    def contains(self, pos: tuple[int, int]) -> bool:
         px, py = pos
         return self.x <= px < self.right() and self.y <= py < self.bottom()
 
@@ -117,13 +117,13 @@ class Buffer:
 
     def __init__(self, area: Rect):
         self.area = area
-        self.content: List[Cell] = [Cell() for _ in range(area.width * area.height)]
+        self.content: list[Cell] = [Cell() for _ in range(area.width * area.height)]
 
     def resize(self, area: Rect) -> None:
         self.area = area
         self.content = [Cell() for _ in range(area.width * area.height)]
 
-    def pos_of(self, index: int) -> Tuple[int, int]:
+    def pos_of(self, index: int) -> tuple[int, int]:
         w = self.area.width or 1
         return (self.area.x + index % w, self.area.y + index // w)
 
@@ -160,7 +160,7 @@ class ClearToEnd(DrawCommand):
 
 
 # ---------------------------------------------------------------- OSC 8
-def osc8_hyperlink_parts(symbol: str) -> Optional[Tuple[str, str]]:
+def osc8_hyperlink_parts(symbol: str) -> Optional[tuple[str, str]]:
     """逐分支对齐上游 ``osc8_hyperlink_parts``。
 
     ``ESC]8;;<dest>BEL<visible>ESC]8;;BEL`` -> (dest, visible)；
@@ -184,7 +184,7 @@ def osc8_hyperlink_parts(symbol: str) -> Optional[Tuple[str, str]]:
 
 
 # ---------------------------------------------------------------- diff
-def diff_buffers(a: Buffer, b: Buffer) -> List[DrawCommand]:
+def diff_buffers(a: Buffer, b: Buffer) -> list[DrawCommand]:
     """对齐上游 ``diff_buffers``（含全部四个边界条件）。
 
     返回 ``Put`` / ``ClearToEnd`` 序列。刻意保持与上游相同的扫描顺序，
@@ -193,7 +193,7 @@ def diff_buffers(a: Buffer, b: Buffer) -> List[DrawCommand]:
     """
     if a.area != b.area:
         # 本地化：尺寸变化时整屏重绘（上游由 resize 先同步两个 buffer）
-        updates: List[DrawCommand] = []
+        updates: list[DrawCommand] = []
         for y in range(b.area.height):
             for x in range(b.area.width):
                 c = b.get(b.area.x + x, b.area.y + y)
@@ -251,14 +251,14 @@ def diff_buffers(a: Buffer, b: Buffer) -> List[DrawCommand]:
 class TerminalBackend:
     """可注入后端协议（本地化替代 crossterm）。"""
 
-    def __init__(self, size: Tuple[int, int] = (80, 24)):
+    def __init__(self, size: tuple[int, int] = (80, 24)):
         self._size = size
-        self.writes: List[str] = []
+        self.writes: list[str] = []
         self.hidden_cursor = False
         self.cursor_style: Optional[str] = None
         self.synchronized_depth = 0
 
-    def size(self) -> Tuple[int, int]:
+    def size(self) -> tuple[int, int]:
         return self._size
 
     def write(self, data: str) -> None:
@@ -295,9 +295,9 @@ class Frame:
 
     viewport_area: Rect
     buffer: Buffer
-    cursor_position: Optional[Tuple[int, int]] = None
+    cursor_position: Optional[tuple[int, int]] = None
     cursor_style: Optional[str] = None
-    image_placements: List[Any] = field(default_factory=list)
+    image_placements: list[Any] = field(default_factory=list)
 
     def area(self) -> Rect:
         return self.viewport_area
@@ -321,10 +321,10 @@ class Terminal:
         self.hidden_cursor = False
         self.last_cursor_style: Optional[str] = None
         self.viewport_area = Rect(0, 0, sw, sh)
-        self.last_known_screen_size: Tuple[int, int] = (sw, sh)
-        self.last_known_cursor_pos: Tuple[int, int] = (0, 0)
+        self.last_known_screen_size: tuple[int, int] = (sw, sh)
+        self.last_known_cursor_pos: tuple[int, int] = (0, 0)
         self.visible_history_rows = 0
-        self._frame_stats: List[Dict[str, int]] = []
+        self._frame_stats: list[dict[str, int]] = []
 
     # ------------------------------------------------------------ 缓冲
     def current_buffer(self) -> Buffer:
@@ -343,7 +343,7 @@ class Terminal:
         self.current = 1 - self.current
 
     # ------------------------------------------------------------ 尺寸
-    def resize(self, screen_size: Tuple[int, int]) -> None:
+    def resize(self, screen_size: tuple[int, int]) -> None:
         self.last_known_screen_size = screen_size
 
     def set_viewport_area(self, area: Rect) -> None:
@@ -374,7 +374,7 @@ class Terminal:
         self.flush_updates(diff_buffers(self.previous_buffer(),
                                         self.current_buffer()))
 
-    def draw(self, render: Callable[[Frame], None]) -> Dict[str, int]:
+    def draw(self, render: Callable[[Frame], None]) -> dict[str, int]:
         """一帧：同步更新包裹 -> render -> diff -> flush -> 恢复光标。"""
         area = Rect(0, 0, *self.backend.size())
         if self.viewport_area.width != area.width or \
@@ -412,7 +412,7 @@ class Terminal:
             self.backend.show_cursor()
             self.hidden_cursor = False
 
-    def __enter__(self) -> "Terminal":
+    def __enter__(self) -> Terminal:
         return self
 
     def __exit__(self, *exc: object) -> Literal[False]:

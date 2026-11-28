@@ -18,7 +18,7 @@ from ._ff import ffmpeg_run
 
 # 档位: (每秒抽帧率, 最少帧数, 最大帧数)
 # transcript 档 = 0 帧 (只看字幕, 不抽帧)。
-TIERS: Dict[str, Dict[str, float]] = {
+TIERS: dict[str, dict[str, float]] = {
     "transcript": {"rate": 0.0, "min": 0, "cap": 0},
     "swift":      {"rate": 0.25, "min": 6, "cap": 24},
     "balanced":   {"rate": 0.5, "min": 8, "cap": 48},
@@ -39,7 +39,7 @@ def normalize_tier(detail: Optional[str]) -> str:
 def plan_timestamps(duration: float, tier: str,
                     start: Optional[float] = None,
                     end: Optional[float] = None,
-                    max_frames: Optional[int] = None) -> List[float]:
+                    max_frames: Optional[int] = None) -> list[float]:
     """按档位预算规划采样时间点 (均匀布点, 含段首不含段尾)。
 
     duration<=0 或 transcript 档 → 空列表。
@@ -69,10 +69,10 @@ def _gray16(jpg_path: Path, timeout: float = 30.0) -> Optional[bytes]:
     优先 PIL (省一次进程); 无 PIL 用 ffmpeg。失败 → None (该帧不参与去重)。
     """
     try:
-        from PIL import Image  # type: ignore
+        from PIL import Image
         with Image.open(jpg_path) as im:
             g = im.convert("L").resize((THUMB_SIZE, THUMB_SIZE))
-            return g.tobytes()
+            return bytes(g.tobytes())
     except Exception:  # noqa: BLE001 - 回退 ffmpeg
         pass
     import subprocess as _sp
@@ -100,14 +100,14 @@ def mean_abs_diff(a: Optional[bytes], b: Optional[bytes]) -> Optional[float]:
     return total / len(a)
 
 
-def extract_frames(video_path: str, timestamps: List[float], out_dir: Path,
-                   dedup: bool = True, width: int = FRAME_WIDTH) -> Dict[str, Any]:
+def extract_frames(video_path: str, timestamps: list[float], out_dir: Path,
+                   dedup: bool = True, width: int = FRAME_WIDTH) -> dict[str, Any]:
     """按时间点抽帧 (JPEG), 可选去重。返回 {frames: [{t, path, kept}], dropped}。
 
     单帧失败跳过并计数, 不中断整批 (长视频部分时间点 seek 失败是常态)。
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    frames: List[Dict[str, Any]] = []
+    frames: list[dict[str, Any]] = []
     last_thumb: Optional[bytes] = None
     dropped = 0
     failed = 0

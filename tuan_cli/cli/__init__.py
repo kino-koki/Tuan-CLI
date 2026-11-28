@@ -69,7 +69,6 @@ def _enter_default_workspace(args: list) -> None:
         maybe_enter_default_workspace(args)
     except Exception as exc:  # noqa: BLE001 - 位置选择不可阻塞启动
         log.warning("_enter_default_workspace(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 def _run_desktop(args: list) -> int:

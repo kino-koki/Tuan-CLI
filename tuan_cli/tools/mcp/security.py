@@ -140,7 +140,7 @@ class InjectionCheckResult:
     """注入检测结果。"""
 
     safe: bool  # True = 未检测到注入
-    threats: List[Dict[str, str]] = field(default_factory=list)  # [{pattern, description}]
+    threats: list[dict[str, str]] = field(default_factory=list)  # [{pattern, description}]
     sanitized_text: str = ""  # 消毒后的文本 (去除可疑部分)
     scan_time_ms: float = 0.0
 
@@ -148,7 +148,7 @@ class InjectionCheckResult:
     def threat_count(self) -> int:
         return len(self.threats)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "safe": self.safe,
             "threat_count": self.threat_count,
@@ -180,16 +180,16 @@ class MCPSecurityGuard:
         self._block_on_injection = block_on_injection
         # 用 deque(maxlen=) 替代 list + 切片裁剪: append 与裁剪是 O(1) 原子操作,
         # 不再出现实测 1000 次扫描只保留 498 条 (≈50% 丢失) 的情况。
-        self._audit_log: "deque[Dict[str, Any]]" = deque(maxlen=500)
+        self._audit_log: deque[dict[str, Any]] = deque(maxlen=500)
         self._audit_lock = threading.Lock()
-        self._registered_tools: Dict[str, Dict[str, Any]] = {}
+        self._registered_tools: dict[str, dict[str, Any]] = {}
 
     def scan_tool_description(
         self, tool_name: str, description: str
     ) -> InjectionCheckResult:
         """扫描 MCP 工具描述中是否包含提示注入。"""
         started = time.monotonic()
-        threats: List[Dict[str, str]] = []
+        threats: list[dict[str, str]] = []
 
         # 1. 长度检查
         if len(description) > self._max_desc_len:
@@ -256,14 +256,14 @@ class MCPSecurityGuard:
         return result
 
     def scan_tool_params(
-        self, tool_name: str, params: Dict[str, Any]
+        self, tool_name: str, params: dict[str, Any]
     ) -> InjectionCheckResult:
         """扫描 MCP 工具调用的参数中是否包含注入。"""
         started = time.monotonic()
-        threats: List[Dict[str, str]] = []
+        threats: list[dict[str, str]] = []
 
         # 把所有参数值转成文本做扫描
-        text_parts: List[str] = []
+        text_parts: list[str] = []
         for key, value in params.items():
             if isinstance(value, str):
                 text_parts.append(f"{key}={value}")
@@ -312,12 +312,12 @@ class MCPSecurityGuard:
 
         return result.safe
 
-    def get_audit_log(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_audit_log(self, limit: int = 50) -> list[dict[str, Any]]:
         """获取审计日志。"""
         with self._audit_lock:
             return list(reversed(list(self._audit_log)[-limit:]))
 
-    def get_tool_summary(self) -> Dict[str, Any]:
+    def get_tool_summary(self) -> dict[str, Any]:
         """获取已注册工具的安全摘要。"""
         total = len(self._registered_tools)
         unsafe = sum(1 for t in self._registered_tools.values() if not t["safe"])

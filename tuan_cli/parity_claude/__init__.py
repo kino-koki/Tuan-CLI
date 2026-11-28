@@ -44,7 +44,7 @@ __all__ = [
 ]
 
 
-def claude_parity_report() -> Dict[str, Any]:
+def claude_parity_report() -> dict[str, Any]:
     """``tuan claude parity`` 的结构化报告（含探针结果）。"""
     probes = superiority.probe_all()
     return {

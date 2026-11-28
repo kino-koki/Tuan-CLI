@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 _RESERVED_SENDER = "__system__"
 
 # 优先级映射: 工具参数 (字符串) -> 协议枚举
-_PRIORITY_MAP: Dict[str, MessagePriority] = {
+_PRIORITY_MAP: dict[str, MessagePriority] = {
     "low": MessagePriority.LOW,
     "normal": MessagePriority.NORMAL,
     "high": MessagePriority.HIGH,
@@ -169,7 +169,6 @@ def _format_msg(m: Any) -> str:
             recipient = f" → {rcpt}"
     except Exception as exc:  # noqa: BLE001
         log.warning("_format_msg(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return (
         f"[{ts}] {m.sender} ({m.msg_type.value}/{m.priority.value}"
         f"{recipient}) {m.key} (v{m.version}): {val}"
@@ -196,7 +195,7 @@ def _team_read_updates_handler(
             types = _NOTE_TYPES
         elif mt == "update":
             types = _UPDATE_TYPES
-        msgs: List[Any] = []
+        msgs: list[Any] = []
         if types:
             for t in types:
                 msgs.extend(protocol.get_messages(msg_type=t, limit=limit))
@@ -250,7 +249,7 @@ def _team_list_members_handler(
     try:
         protocol = _require_protocol(ctx)
         msgs = protocol.get_messages(limit=limit)
-        seen: List[str] = []
+        seen: list[str] = []
         for m in msgs:
             s = m.sender
             if not s or s == _RESERVED_SENDER or s in seen:

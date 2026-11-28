@@ -167,7 +167,7 @@ def _trust_decay(trust: Any, path: Optional[str], json_mode: bool,
     # -- 默认: 衰减检测 (全部受信工作区, 或指定路径) --
     import time as _t
 
-    def _check_one(p: str) -> Dict[str, Any]:
+    def _check_one(p: str) -> dict[str, Any]:
         reason = trust.check_for_decay(p)
         return {"path": p, "needs_decay": reason is not None,
                 "reason": reason}
@@ -282,7 +282,7 @@ def _trust_matrix(json_mode: bool) -> int:
     actions = ["read", "plan", "write", "edit", "run_shell", "task"]
     matrix = []
     for lv in levels:
-        row: Dict[str, Any] = {"level": lv}
+        row: dict[str, Any] = {"level": lv}
         for act in actions:
             allowed = is_action_allowed(lv, act)
             row[act] = "allow" if allowed else "deny"
@@ -349,7 +349,7 @@ def _trust_audit(trust: Any, json_mode: bool) -> int:
     import sys
 
     records = trust.list_trusted()
-    dist: Dict[str, int] = {lv: 0 for lv in
+    dist: dict[str, int] = {lv: 0 for lv in
                             ("trusted", "limited", "untrusted", "unknown")}
     decayed = 0
     for rec in records:
@@ -430,7 +430,6 @@ def _trust_status(trust: Any, all_: bool) -> None:
             console.print(f"    [dim]  最近使用: {ts}[/dim]")
         except Exception as exc:  # noqa: BLE001
             log.warning("trust 命令辅助操作失败(不影响主流程): %s", exc)
-            pass
 
     console.print("\n[dim]统计: " + ", ".join(
         f"{lv}={sum(1 for r in records if r.level == lv)}"

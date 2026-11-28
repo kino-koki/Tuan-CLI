@@ -18,12 +18,12 @@ from .step_request import StepRequest
 @dataclass
 class StepRequestBatch:
     driver: StepRequest
-    merged: List[StepRequest]
+    merged: list[StepRequest]
 
 
 class StepRequestQueue:
     def __init__(self) -> None:
-        self._items: List[StepRequest] = []
+        self._items: list[StepRequest] = []
 
     def enqueue(self, request: StepRequest, at: str = "tail") -> None:
         if at == "head":
@@ -42,8 +42,8 @@ class StepRequestQueue:
         driver_index = next((i for i, it in enumerate(self._items) if not it.mergeable), 0)
         driver = self._items[driver_index]
 
-        merged: List[StepRequest] = []
-        rest: List[StepRequest] = []
+        merged: list[StepRequest] = []
+        rest: list[StepRequest] = []
         for i, item in enumerate(self._items):
             if i == driver_index:
                 continue
@@ -55,7 +55,7 @@ class StepRequestQueue:
         self._items = rest
         return StepRequestBatch(driver=driver, merged=merged)
 
-    def drain(self) -> List[StepRequest]:
+    def drain(self) -> list[StepRequest]:
         return self._items
 
     def abort_turn_scoped(self) -> None:

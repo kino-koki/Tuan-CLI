@@ -78,7 +78,7 @@ class EventCategory(str, Enum):
 
 
 # 上游 voice_only 白名单里放行的事件（逐名对齐 app_event_sender.rs）
-VOICE_ONLY_ALLOWLIST: FrozenSet[str] = frozenset({
+VOICE_ONLY_ALLOWLIST: frozenset[str] = frozenset({
     "RealtimeConversationStart", "RealtimeConversationStop",
     "RealtimeConversationSpeech", "RealtimeWebrtcOfferCreated",
     "RealtimeWebrtcConnected", "StopRealtimeConversation",
@@ -87,7 +87,7 @@ VOICE_ONLY_ALLOWLIST: FrozenSet[str] = frozenset({
 })
 
 # OpenAI 专属事件名：明确记为不适用，不假装实现
-NOT_APPLICABLE_EVENTS: FrozenSet[str] = frozenset({
+NOT_APPLICABLE_EVENTS: frozenset[str] = frozenset({
     "AccountEmailLoaded", "OpenDaemonMenu", "ConfirmDaemonRestart",
     "OpenAppLink", "OpenDesktopThread", "SendAddCreditsNudgeEmail",
     "FetchConnectorsList", "FetchPluginsList", "FetchHooksList",
@@ -96,7 +96,7 @@ NOT_APPLICABLE_EVENTS: FrozenSet[str] = frozenset({
     "OpenMarketplaceUpgradeLoading", "OpenPluginDetailLoading",
 })
 
-LOCAL_EVENT_NAMES: FrozenSet[str] = frozenset({
+LOCAL_EVENT_NAMES: frozenset[str] = frozenset({
     TRANSCRIPT_COPY_CLOSED, "SubmitThreadOp", "CodexOp", "Exit",
     "InsertHistory", "RefreshViewedThread", "NewSession", "ClearUi",
     "SelectTranscriptCopy", "CopySelection", "LookupMessageHistoryEntry",
@@ -114,23 +114,23 @@ class AppEvent:
     """类型化事件值。``name`` 对齐上游变体名，``data`` 携带字段。"""
 
     name: str
-    data: Dict[str, Any] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)
     category: EventCategory = EventCategory.UI
 
     @classmethod
-    def codex_op(cls, op: AppCommand) -> "AppEvent":
+    def codex_op(cls, op: AppCommand) -> AppEvent:
         """对齐 ``AppEvent::CodexOp(AppCommand)``。"""
         return cls("CodexOp", {"op": op}, EventCategory.CODEX_OP)
 
     @classmethod
     def submit_thread_op(cls, thread_id: str,
-                         op: AppCommand) -> "AppEvent":
+                         op: AppCommand) -> AppEvent:
         """对齐 ``AppEvent::SubmitThreadOp { thread_id, op }``。"""
         return cls("SubmitThreadOp", {"thread_id": thread_id, "op": op},
                    EventCategory.THREAD_OP)
 
     @classmethod
-    def transcript_copy_closed(cls) -> "AppEvent":
+    def transcript_copy_closed(cls) -> AppEvent:
         """第 11 轮 ``CopyInputGuard`` 的释放事件。"""
         return cls(TRANSCRIPT_COPY_CLOSED, {}, EventCategory.TRANSCRIPT)
 
@@ -162,7 +162,7 @@ class AppEvent:
         return self.name in LOCAL_EVENT_NAMES or \
             self.name in VOICE_ONLY_ALLOWLIST
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """录制用；``AppCommand`` 走自己的脱敏序列化。"""
         def clean(v: Any) -> Any:
             if isinstance(v, AppCommand):
@@ -192,7 +192,7 @@ def validate_thread_op(event: AppEvent) -> Optional[str]:
     return None
 
 
-def event_catalog() -> Dict[str, int]:
+def event_catalog() -> dict[str, int]:
     """可观测：事件名集合规模，供 parity 自检。"""
     return {
         "local_events": len(LOCAL_EVENT_NAMES),

@@ -50,7 +50,7 @@ class VerificationResult:
 class ReflectResult:
     """反思结果。"""
     decision: ReflectDecision
-    verifications: List[VerificationResult] = field(default_factory=list)
+    verifications: list[VerificationResult] = field(default_factory=list)
     diagnosis: str = ""          # 自动诊断说明
     suggested_fix: str = ""      # 建议的修正方案
     failure_count: int = 0       # 连续失败次数
@@ -75,9 +75,9 @@ class Verifier:
         self.workspace = Path(workspace)
         self.timeout = timeout
 
-    def detect_available(self) -> List[str]:
+    def detect_available(self) -> list[str]:
         """检测工作区中可用的验证工具。"""
-        available: List[str] = []
+        available: list[str] = []
         root = self.workspace
 
         # Python 测试
@@ -179,11 +179,11 @@ class Verifier:
                 duration=time.time() - start,
             )
 
-    def run_all(self, tools: Optional[List[str]] = None) -> List[VerificationResult]:
+    def run_all(self, tools: Optional[list[str]] = None) -> list[VerificationResult]:
         """运行所有 (或指定) 验证工具。"""
         if tools is None:
             tools = self.detect_available()
-        results: List[VerificationResult] = []
+        results: list[VerificationResult] = []
         for tool in tools:
             result = self.run_verification(tool)
             results.append(result)
@@ -196,7 +196,7 @@ class Verifier:
     def _extract_error_summary(output: str, tool: str) -> str:
         """从验证输出中提取关键错误信息。"""
         lines = output.strip().splitlines()
-        error_lines: List[str] = []
+        error_lines: list[str] = []
 
         for line in lines[-30:]:  # 只看最后 30 行
             lower = line.lower()
@@ -224,7 +224,7 @@ class Reflector:
     def __init__(
         self,
         workspace: str,
-        verify_tools: Optional[List[str]] = None,
+        verify_tools: Optional[list[str]] = None,
         max_auto_fix: int = 2,
         timeout: int = 120,
     ) -> None:
@@ -233,14 +233,14 @@ class Reflector:
         self.max_auto_fix = max_auto_fix
         self.verifier = Verifier(workspace, timeout=timeout)
         self._failure_streak = 0
-        self._history: List[ReflectResult] = []
+        self._history: list[ReflectResult] = []
 
     @property
     def failure_count(self) -> int:
         return self._failure_streak
 
     @property
-    def history(self) -> List[ReflectResult]:
+    def history(self) -> list[ReflectResult]:
         return list(self._history)
 
     def reset(self) -> None:
@@ -252,7 +252,7 @@ class Reflector:
         self,
         task: str,
         last_output: str = "",
-        tools: Optional[List[str]] = None,
+        tools: Optional[list[str]] = None,
         on_verify: Optional[Callable[[str, bool], None]] = None,
     ) -> ReflectResult:
         """执行一轮反思: 运行验证 → 分析结果 → 做出决策。
@@ -268,7 +268,7 @@ class Reflector:
         """
         # 1. 运行验证
         verify_tools = tools or self.verify_tools or self.verifier.detect_available()
-        verifications: List[VerificationResult] = []
+        verifications: list[VerificationResult] = []
 
         if verify_tools:
             verifications = self.verifier.run_all(verify_tools)
@@ -323,10 +323,10 @@ class Reflector:
         return result
 
     def _diagnose_failures(
-        self, failed: List[VerificationResult], last_output: str
+        self, failed: list[VerificationResult], last_output: str
     ) -> str:
         """自动诊断失败原因。"""
-        diagnoses: List[str] = []
+        diagnoses: list[str] = []
 
         for v in failed:
             if v.name == "pytest":
@@ -386,9 +386,9 @@ class Reflector:
 
         return "; ".join(diagnoses)
 
-    def _suggest_fix(self, failed: List[VerificationResult], diagnosis: str) -> str:
+    def _suggest_fix(self, failed: list[VerificationResult], diagnosis: str) -> str:
         """根据诊断结果建议修正方案。"""
-        suggestions: List[str] = []
+        suggestions: list[str] = []
 
         for v in failed:
             if v.name == "pytest":
@@ -425,7 +425,7 @@ class Reflector:
             return f"仅修复编译错误: {diagnosis}"
         return f"缩小范围, 逐步修复以下问题: {diagnosis}"
 
-    def _format_summary(self, verifications: List[VerificationResult], status: str) -> str:
+    def _format_summary(self, verifications: list[VerificationResult], status: str) -> str:
         """格式化验证摘要。"""
         parts = []
         for v in verifications:
@@ -458,7 +458,7 @@ class Reflector:
             prompt_parts.append(f"建议修正: {result.suggested_fix}")
 
         if result.decision == ReflectDecision.DEGRADE and result.degraded_task:
-            prompt_parts.append(f"\n⚠️ 连续失败, 建议降级为更小的任务:")
+            prompt_parts.append("\n⚠️ 连续失败, 建议降级为更小的任务:")
             prompt_parts.append(f"  {result.degraded_task}")
             prompt_parts.append("请按此降级任务重新规划, 逐步修复问题。")
 

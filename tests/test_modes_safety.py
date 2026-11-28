@@ -1,8 +1,8 @@
-"""§6 安全接线测试 —— 模式 → 既有安全模块的附加过滤。
+﻿"""§6 安全接线测试 —— 模式 → 既有安全模块的附加过滤。
 
 覆盖:
 - chat 模式下 shell / file_write / mcp 被配置层拒绝（非提示词拒绝）
-- boundless on android → 全部能力禁用
+- yolo on android → 全部能力禁用
 - collaboration shell → 禁用
 - SecurityGate 带 mode 参数时 mode 过滤生效
 - SecurityGate 不带 mode 参数时行为不变（向后兼容）
@@ -52,26 +52,26 @@ class TestSecurityGateModeShell:
 
     def test_collaboration_mode_denies_shell(self):
         """collaboration 模式禁用 Shell → SecurityGate 拒绝。"""
-        gate = SecurityGate(mode="collaboration")
+        gate = SecurityGate(mode="sync")
         verdict = gate.decide_shell("ls -la")
         assert verdict.blocks()
         assert verdict.action == "deny"
 
-    def test_lingma_mode_allows_shell(self):
-        """lingma 模式允许 Shell → SecurityGate 放行。"""
-        gate = SecurityGate(mode="lingma")
+    def test_auto_mode_allows_shell(self):
+        """auto 模式允许 Shell → SecurityGate 放行。"""
+        gate = SecurityGate(mode="auto")
         verdict = gate.decide_shell("ls -la")
         assert verdict.allows()
 
-    def test_gantong_mode_allows_shell(self):
-        """gantong 模式允许 Shell → SecurityGate 放行。"""
-        gate = SecurityGate(mode="gantong")
+    def test_auto_mode_allows_shell(self):
+        """auto 模式允许 Shell → SecurityGate 放行。"""
+        gate = SecurityGate(mode="auto")
         verdict = gate.decide_shell("ls -la")
         assert verdict.allows()
 
-    def test_boundless_desktop_allows_shell(self):
-        """boundless 桌面允许 Shell → SecurityGate 放行。"""
-        gate = SecurityGate(mode="boundless")
+    def test_yolo_desktop_allows_shell(self):
+        """yolo 桌面允许 Shell → SecurityGate 放行。"""
+        gate = SecurityGate(mode="yolo")
         verdict = gate.decide_shell("ls -la")
         assert verdict.allows()
 
@@ -104,19 +104,19 @@ class TestSecurityGateModeMCP:
 
     def test_collaboration_mode_allows_mcp(self):
         """collaboration 模式允许 MCP → SecurityGate 放行。"""
-        gate = SecurityGate(mode="collaboration")
+        gate = SecurityGate(mode="sync")
         verdict = gate.decide_mcp_tool("web_search")
         assert verdict.allows()
 
-    def test_lingma_mode_allows_mcp(self):
-        """lingma 模式允许 MCP → SecurityGate 放行。"""
-        gate = SecurityGate(mode="lingma")
+    def test_auto_mode_allows_mcp(self):
+        """auto 模式允许 MCP → SecurityGate 放行。"""
+        gate = SecurityGate(mode="auto")
         verdict = gate.decide_mcp_tool("mcp__code__search")
         assert verdict.allows()
 
-    def test_boundless_desktop_allows_mcp(self):
-        """boundless 桌面允许 MCP → SecurityGate 放行。"""
-        gate = SecurityGate(mode="boundless")
+    def test_yolo_desktop_allows_mcp(self):
+        """yolo 桌面允许 MCP → SecurityGate 放行。"""
+        gate = SecurityGate(mode="yolo")
         verdict = gate.decide_mcp_tool("mcp__github__create_issue")
         assert verdict.allows()
 
@@ -140,19 +140,19 @@ class TestSecurityGateModeFileWrite:
 
     def test_collaboration_mode_allows_file_write(self):
         """collaboration 模式允许文件写入 → SecurityGate 放行。"""
-        gate = SecurityGate(mode="collaboration")
+        gate = SecurityGate(mode="sync")
         verdict = gate.decide_file_write("/tmp/hello.txt", "hello")
         assert verdict.allows()
 
-    def test_lingma_mode_allows_file_write(self):
-        """lingma 模式允许文件写入 → SecurityGate 放行。"""
-        gate = SecurityGate(mode="lingma")
+    def test_auto_mode_allows_file_write(self):
+        """auto 模式允许文件写入 → SecurityGate 放行。"""
+        gate = SecurityGate(mode="auto")
         verdict = gate.decide_file_write("/tmp/hello.txt", "hello")
         assert verdict.allows()
 
-    def test_boundless_desktop_allows_file_write(self):
-        """boundless 桌面允许文件写入 → SecurityGate 放行。"""
-        gate = SecurityGate(mode="boundless")
+    def test_yolo_desktop_allows_file_write(self):
+        """yolo 桌面允许文件写入 → SecurityGate 放行。"""
+        gate = SecurityGate(mode="yolo")
         verdict = gate.decide_file_write("/tmp/hello.txt", "hello")
         assert verdict.allows()
 
@@ -220,9 +220,9 @@ class TestSecurityGateUnifiedDispatch:
         verdict = gate.decide("file_write", "hello", path="/tmp/x")
         assert verdict.blocks()
 
-    def test_dispatch_lingma_allows_all(self):
-        """decide() 在 lingma 模式下放行 shell/mcp/file_write。"""
-        gate = SecurityGate(mode="lingma")
+    def test_dispatch_auto_allows_all(self):
+        """decide() 在 auto 模式下放行 shell/mcp/file_write。"""
+        gate = SecurityGate(mode="auto")
         assert gate.decide("shell", "ls -la").allows()
         assert gate.decide("mcp_tool", "web_search").allows()
         assert gate.decide("file_write", "hello", path="/tmp/x").allows()
@@ -249,47 +249,47 @@ class TestModeToolFilter:
 
     def test_collaboration_allows_file_tools(self):
         """collaboration 模式允许文件操作工具。"""
-        assert mode_tool_filter("read_file", "collaboration") is True
-        assert mode_tool_filter("write_file", "collaboration") is True
-        assert mode_tool_filter("edit_file", "collaboration") is True
+        assert mode_tool_filter("read_file", "sync") is True
+        assert mode_tool_filter("write_file", "sync") is True
+        assert mode_tool_filter("edit_file", "sync") is True
 
     def test_collaboration_denies_shell(self):
         """collaboration 模式拒绝 run_shell。"""
-        assert mode_tool_filter("run_shell", "collaboration") is False
+        assert mode_tool_filter("run_shell", "sync") is False
 
-    def test_lingma_allows_run_shell(self):
-        """lingma 模式允许 run_shell。"""
-        assert mode_tool_filter("run_shell", "lingma") is True
+    def test_auto_allows_run_shell(self):
+        """auto 模式允许 run_shell。"""
+        assert mode_tool_filter("run_shell", "auto") is True
 
-    def test_gantong_allows_run_shell(self):
-        """gantong 模式允许 run_shell。"""
-        assert mode_tool_filter("run_shell", "gantong") is True
+    def test_auto_allows_run_shell(self):
+        """auto 模式允许 run_shell。"""
+        assert mode_tool_filter("run_shell", "auto") is True
 
-    def test_boundless_desktop_allows_all(self):
-        """boundless 桌面允许所有工具。"""
-        assert mode_tool_filter("run_shell", "boundless") is True
-        assert mode_tool_filter("write_file", "boundless") is True
-        assert mode_tool_filter("web_fetch", "boundless") is True
+    def test_yolo_desktop_allows_all(self):
+        """yolo 桌面允许所有工具。"""
+        assert mode_tool_filter("run_shell", "yolo") is True
+        assert mode_tool_filter("write_file", "yolo") is True
+        assert mode_tool_filter("web_fetch", "yolo") is True
 
-    def test_boundless_android_denies_all(self):
-        """boundless on android 拒绝所有工具（平台策略）。"""
-        # boundless android 通过 policy 返回空白名单
-        policy = get_mode_policy("boundless", platform="android")
+    def test_yolo_android_denies_all(self):
+        """yolo on android 拒绝所有工具（平台策略）。"""
+        # yolo android 通过 policy 返回空白名单
+        policy = get_mode_policy("yolo", platform="android")
         assert policy.tool_allowlist() == set()
         # 通过 monkeypatch 模拟 android 平台的 mode_tool_filter
         import tuan_cli.modes.policy as policy_mod
         original = policy_mod.get_mode_policy
         policy_mod.get_mode_policy = lambda mode_id: original(mode_id, platform="android")
         try:
-            assert mode_tool_filter("run_shell", "boundless") is False
-            assert mode_tool_filter("write_file", "boundless") is False
+            assert mode_tool_filter("run_shell", "yolo") is False
+            assert mode_tool_filter("write_file", "yolo") is False
         finally:
             policy_mod.get_mode_policy = original
 
     def test_unknown_tool_denied(self):
         """未知工具在所有模式下均拒绝。"""
         assert mode_tool_filter("nonexistent_tool", "chat") is False
-        assert mode_tool_filter("nonexistent_tool", "lingma") is False
+        assert mode_tool_filter("nonexistent_tool", "auto") is False
 
 
 # =====================================================================
@@ -309,12 +309,12 @@ class TestGuardCommandMode:
 
     def test_collaboration_mode_blocks_shell(self):
         """collaboration 模式禁用 Shell → guard_command 拦截。"""
-        out = guard_command("ls -la", mode="collaboration")
+        out = guard_command("ls -la", mode="sync")
         assert out is not None
-        assert "collaboration" in out
+        assert "sync" in out
 
-    def test_lingma_mode_allows_shell(self, monkeypatch):
-        """lingma 模式允许 Shell → guard_command 放行。"""
+    def test_auto_mode_allows_shell(self, monkeypatch):
+        """auto 模式允许 Shell → guard_command 放行。"""
         monkeypatch.setattr("tuan_cli.ext.safety_engine.is_hard_redline", lambda c: False)
         monkeypatch.setattr("tuan_cli.core.security_bus.get_security_bus", _FakeBus)
 
@@ -324,10 +324,10 @@ class TestGuardCommandMode:
                 return NetworkDecision(action="allow", risk_level="none", reasons=[], detected_domains=[])
 
         monkeypatch.setattr("tuan_cli.core.network_guard.get_network_guard", lambda: _FakeGuard())
-        assert guard_command("ls -la", mode="lingma") is None
+        assert guard_command("ls -la", mode="auto") is None
 
-    def test_gantong_mode_allows_shell(self, monkeypatch):
-        """gantong 模式允许 Shell → guard_command 放行。"""
+    def test_auto_mode_allows_shell(self, monkeypatch):
+        """auto 模式允许 Shell → guard_command 放行。"""
         monkeypatch.setattr("tuan_cli.ext.safety_engine.is_hard_redline", lambda c: False)
         monkeypatch.setattr("tuan_cli.core.security_bus.get_security_bus", _FakeBus)
 
@@ -337,10 +337,10 @@ class TestGuardCommandMode:
                 return NetworkDecision(action="allow", risk_level="none", reasons=[], detected_domains=[])
 
         monkeypatch.setattr("tuan_cli.core.network_guard.get_network_guard", lambda: _FakeGuard())
-        assert guard_command("ls -la", mode="gantong") is None
+        assert guard_command("ls -la", mode="auto") is None
 
-    def test_boundless_desktop_allows_shell(self, monkeypatch):
-        """boundless 桌面允许 Shell → guard_command 放行。"""
+    def test_yolo_desktop_allows_shell(self, monkeypatch):
+        """yolo 桌面允许 Shell → guard_command 放行。"""
         monkeypatch.setattr("tuan_cli.ext.safety_engine.is_hard_redline", lambda c: False)
         monkeypatch.setattr("tuan_cli.core.security_bus.get_security_bus", _FakeBus)
 
@@ -350,7 +350,7 @@ class TestGuardCommandMode:
                 return NetworkDecision(action="allow", risk_level="none", reasons=[], detected_domains=[])
 
         monkeypatch.setattr("tuan_cli.core.network_guard.get_network_guard", lambda: _FakeGuard())
-        assert guard_command("ls -la", mode="boundless") is None
+        assert guard_command("ls -la", mode="yolo") is None
 
     def test_no_mode_backward_compat(self, monkeypatch):
         """不带 mode 参数时行为不变。"""
@@ -392,28 +392,28 @@ class TestShouldExtractForMode:
 
     def test_collaboration_mode_enabled(self):
         """collaboration 模式启用自动记忆提取。"""
-        assert should_extract_for_mode("collaboration") is True
+        assert should_extract_for_mode("sync") is True
 
-    def test_gantong_mode_enabled(self):
-        """gantong 模式启用自动记忆提取。"""
-        assert should_extract_for_mode("gantong") is True
+    def test_auto_mode_enabled(self):
+        """auto 模式启用自动记忆提取。"""
+        assert should_extract_for_mode("auto") is True
 
-    def test_lingma_mode_enabled(self):
-        """lingma 模式启用自动记忆提取。"""
-        assert should_extract_for_mode("lingma") is True
+    def test_auto_mode_enabled(self):
+        """auto 模式启用自动记忆提取。"""
+        assert should_extract_for_mode("auto") is True
 
-    def test_boundless_desktop_enabled(self):
-        """boundless 桌面启用自动记忆提取。"""
-        assert should_extract_for_mode("boundless") is True
+    def test_yolo_desktop_enabled(self):
+        """yolo 桌面启用自动记忆提取。"""
+        assert should_extract_for_mode("yolo") is True
 
-    def test_boundless_android_disabled(self):
-        """boundless on android 禁用自动记忆提取。"""
+    def test_yolo_android_disabled(self):
+        """yolo on android 禁用自动记忆提取。"""
         # 模拟 android 平台
         import tuan_cli.modes.policy as policy_mod
         original = policy_mod.get_mode_policy
         policy_mod.get_mode_policy = lambda mode_id: original(mode_id, platform="android")
         try:
-            assert should_extract_for_mode("boundless") is False
+            assert should_extract_for_mode("yolo") is False
         finally:
             policy_mod.get_mode_policy = original
 

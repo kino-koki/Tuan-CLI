@@ -58,7 +58,6 @@ def is_first_run(home: Optional[Path] = None) -> bool:
                 return False
     except Exception as exc:  # noqa: BLE001 - 配置读失败不阻塞首次引导
         log.warning("is_first_run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return True
 
 

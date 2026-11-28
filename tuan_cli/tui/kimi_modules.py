@@ -124,11 +124,11 @@ class SessionPickerModel:
     """会话选择器模型: 目录范围过滤 + 当前选中 + 刷新 (Kimi SessionPickerApp 的窄接口)。"""
 
     def __init__(self, sessions: Sequence[SessionEntry]) -> None:
-        self.all_sessions: List[SessionEntry] = list(sessions)
+        self.all_sessions: list[SessionEntry] = list(sessions)
         self.scope: str = "current"
         self.current_dir: str = os.getcwd()
         self.selected_index: int = 0
-        self.filtered: List[SessionEntry] = []
+        self.filtered: list[SessionEntry] = []
         self.refresh()
 
     def refresh(self) -> None:
@@ -204,9 +204,9 @@ class TaskBrowserModel:
     """任务浏览器模型: 过滤 (all|active) + 选中 + 消息提示 (Kimi TaskBrowserModel 窄接口)。"""
 
     def __init__(self, tasks: Sequence[TaskView]) -> None:
-        self.all_tasks: List[TaskView] = list(tasks)
+        self.all_tasks: list[TaskView] = list(tasks)
         self.filter_mode: str = "all"
-        self.filtered: List[TaskView] = []
+        self.filtered: list[TaskView] = []
         self.message: str = ""
         self.message_expires_at: float | None = None
         self.selected_index: int = 0
@@ -278,7 +278,7 @@ def render_mcp_prompt(servers: Sequence[McpServerInfo]) -> str:
         "connecting": "…",
         "disconnected": "·",
     }
-    parts: List[str] = []
+    parts: list[str] = []
     for s in servers:
         g = glyphs.get(s.status, "·")
         tool_suffix = f"({s.tools})" if s.status == "connected" and s.tools else ""
@@ -286,14 +286,14 @@ def render_mcp_prompt(servers: Sequence[McpServerInfo]) -> str:
     return "  MCP: " + "  ".join(parts)
 
 
-def render_mcp_panel(servers: Sequence[McpServerInfo]) -> List[Tuple[str, str]]:
+def render_mcp_panel(servers: Sequence[McpServerInfo]) -> list[tuple[str, str]]:
     """MCP 状态面板的富文本行 (风格: style, text)。
 
     供 TUI 自绘面板使用; 无服务器时返回单行「未配置 MCP 服务器」。
     """
     if not servers:
         return [("class:textdim", "  未配置 MCP 服务器 (MCP 未启用或 .tuan/mcp.json 为空)")]
-    rows: List[Tuple[str, str]] = []
+    rows: list[tuple[str, str]] = []
     status_cls_map = {
         "connected": "class:success",
         "error": "class:error",
@@ -310,7 +310,7 @@ def render_mcp_panel(servers: Sequence[McpServerInfo]) -> List[Tuple[str, str]]:
     return rows
 
 
-def collect_sessions(home: Optional[Path] = None) -> List[SessionEntry]:
+def collect_sessions(home: Optional[Path] = None) -> list[SessionEntry]:
     """从 tuan_cli.memory.sessions.SessionStore 聚合会话列表。
 
     后端缺位 / 无会话目录返回 []。绝不抛异常 (TUI 高频调用场景)。
@@ -320,7 +320,7 @@ def collect_sessions(home: Optional[Path] = None) -> List[SessionEntry]:
         from tuan_cli.config.loader import home_dir as _home_dir
         h = Path(home) if home is not None else Path(_home_dir())
         store = SessionStore(h)
-        out: List[SessionEntry] = []
+        out: list[SessionEntry] = []
         for p in store.list_sessions():
             try:
                 meta = store.read_meta(p) or {}
@@ -355,7 +355,7 @@ def collect_sessions(home: Optional[Path] = None) -> List[SessionEntry]:
         return []
 
 
-def collect_tasks(home: Optional[Path] = None) -> List[TaskView]:
+def collect_tasks(home: Optional[Path] = None) -> list[TaskView]:
     """从 tuan_cli.core.background_store.BackgroundStore 聚合后台任务。
 
     后端缺位 / 无任务目录返回 []。绝不抛异常。
@@ -365,7 +365,7 @@ def collect_tasks(home: Optional[Path] = None) -> List[TaskView]:
         from tuan_cli.config.loader import home_dir as _home_dir
         h = Path(home) if home is not None else Path(_home_dir())
         store = BackgroundStore(h)
-        out: List[TaskView] = []
+        out: list[TaskView] = []
         for jp in sorted(store.jobs_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
             try:
                 data = json.loads(jp.read_text(encoding="utf-8"))
@@ -389,7 +389,7 @@ def collect_tasks(home: Optional[Path] = None) -> List[TaskView]:
         return []
 
 
-def collect_mcp_servers() -> List[McpServerInfo]:
+def collect_mcp_servers() -> list[McpServerInfo]:
     """聚合 MCP 服务器状态。
 
     优先取 tuan_cli.web.server 的 mcp_status() (运行时真实状态); 拿不到时
@@ -412,7 +412,7 @@ def collect_mcp_servers() -> List[McpServerInfo]:
         # json.loads 返回 Any，mcpServers 缺失时为 None（.items() 前由外层
         # try/except 兜底），显式 Any 标注仅用于类型检查
         servers: Any = data.get("mcpServers") if isinstance(data, dict) else {}
-        out: List[McpServerInfo] = []
+        out: list[McpServerInfo] = []
         for name, spec in servers.items():
             if not isinstance(spec, dict):
                 continue
@@ -447,7 +447,7 @@ def _usage_to_int(value: Any) -> int | None:
         return None
 
 
-def _remaining_quota(row: UsageRow) -> Tuple[int, float, int]:
+def _remaining_quota(row: UsageRow) -> tuple[int, float, int]:
     """剩余配额 (Kimi 同款): (remaining, ratio, total)。"""
     if row.limit <= 0:
         return 0, 0, 1
@@ -518,14 +518,14 @@ def build_usage_rows(
     completion_tokens: int,
     budget_tokens: int = 0,
     context_used: int = 0,
-) -> List[UsageRow]:
+) -> list[UsageRow]:
     """把本地会话 token 计数映射成 Kimi 风格配额行。
 
     - 上下文预算行: used=context_used, limit=budget (来自 context.budget_tokens)
     - 总 token 行: used=prompt+completion, limit=同预算 (供比例参考)
     - prompt / completion 行: 无配额, 仅展示数量 (limit=0 → 纯文本, 无进度条)
     """
-    rows: List[UsageRow] = []
+    rows: list[UsageRow] = []
     if budget_tokens > 0:
         rows.append(UsageRow(
             label="Context budget",
@@ -595,7 +595,7 @@ def render_usage_panel(rows: Sequence[UsageRow]) -> Any:
     label_width = max(len(r.label) for r in rows)
     label_width = max(label_width, 6)
 
-    lines: List[RenderableType] = []
+    lines: list[RenderableType] = []
     for row in rows:
         lines.append(format_usage_row(row, label_width))
 

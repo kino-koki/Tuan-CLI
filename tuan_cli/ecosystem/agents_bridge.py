@@ -22,14 +22,14 @@ from ..core.agents_registry import parse_agent_md
 
 @dataclass
 class AgentBridgeResult:
-    imported: List[str] = field(default_factory=list)
-    exported: List[str] = field(default_factory=list)
-    skipped: List[str] = field(default_factory=list)
-    errors: List[str] = field(default_factory=list)
+    imported: list[str] = field(default_factory=list)
+    exported: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
 def import_claude_agents(
-    claude_agents_dirs: List[Path],
+    claude_agents_dirs: list[Path],
     tuan_agents_dir: Path,
     *,
     overwrite: bool = False,

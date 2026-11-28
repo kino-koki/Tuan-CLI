@@ -34,7 +34,7 @@ class LocalSettings:
     - 会话层 ``clear_session()`` 只清自己一层，不动 project/user。
     """
 
-    SCHEMA: Dict[str, type] = {
+    SCHEMA: dict[str, type] = {
         "tui.vim_mode": bool,
         "tui.clock_format": str,
         "tui.selection_wrap": bool,
@@ -43,9 +43,9 @@ class LocalSettings:
     }
 
     def __init__(self) -> None:
-        self._user: Dict[str, Any] = {}
-        self._project: Dict[str, Any] = {}
-        self._session: Dict[str, Any] = {}
+        self._user: dict[str, Any] = {}
+        self._project: dict[str, Any] = {}
+        self._session: dict[str, Any] = {}
 
     @staticmethod
     def _valid(key: str, value: Any) -> bool:
@@ -98,7 +98,7 @@ class LocalSettings:
 
 
 def probe_local_settings() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -185,7 +185,7 @@ class ClockFormat:
 
 
 def probe_clock_format() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -218,13 +218,13 @@ def probe_clock_format() -> dict:
 @dataclass(frozen=True)
 class MigrationResult:
     ok: bool
-    values: Dict[str, Any]
-    dropped: Tuple[str, ...]
-    reasons: Tuple[str, ...]
+    values: dict[str, Any]
+    dropped: tuple[str, ...]
+    reasons: tuple[str, ...]
     rendered: str = ""
 
 
-_ALLOWED: Dict[str, Tuple[type, ...]] = {
+_ALLOWED: dict[str, tuple[type, ...]] = {
     "model": (str,),
     "effort": (str,),
     "approval_policy": (str,),
@@ -233,7 +233,7 @@ _ALLOWED: Dict[str, Tuple[type, ...]] = {
 }
 
 
-def fill_template_once(template: str, mapping: Dict[str, str]) -> str:
+def fill_template_once(template: str, mapping: dict[str, str]) -> str:
     """**单次**扫描替换：替换值不参与后续匹配。
 
     旧 ``template.replace("{from}", cur).replace("{to}", tgt)`` 在
@@ -257,9 +257,9 @@ def migrate_external_agent_config(raw: Any,
     """
     if not isinstance(raw, dict):
         return MigrationResult(False, {}, (), ("raw_not_mapping",))
-    values: Dict[str, Any] = {}
-    dropped: List[str] = []
-    reasons: List[str] = []
+    values: dict[str, Any] = {}
+    dropped: list[str] = []
+    reasons: list[str] = []
     for k, v in raw.items():
         if k not in _ALLOWED:
             dropped.append(str(k))
@@ -282,7 +282,7 @@ def migrate_external_agent_config(raw: Any,
 
 
 def probe_external_agent_config_migration() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:

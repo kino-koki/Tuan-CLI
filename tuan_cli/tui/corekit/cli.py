@@ -42,13 +42,13 @@ from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, List, Tuple
 
 # 逐值对齐上游公开 flag 名
-PUBLIC_FLAGS: FrozenSet[str] = frozenset({
+PUBLIC_FLAGS: frozenset[str] = frozenset({
     "prompt", "strict-config", "ask-for-approval", "search",
     "no-alt-screen", "no-daemon",
 })
 
 # 上游 #[clap(skip)] 的内部参数（不作为公开 flag）
-INTERNAL_SKIP_ARGS: FrozenSet[str] = frozenset({
+INTERNAL_SKIP_ARGS: frozenset[str] = frozenset({
     "daemon_cli_executable", "resume_picker", "resume_last",
     "resume_session_id", "resume_show_all",
     "resume_include_non_interactive", "agents_overview",
@@ -57,7 +57,7 @@ INTERNAL_SKIP_ARGS: FrozenSet[str] = frozenset({
 })
 
 # OpenAI 专属、本地 CLI 不需要（如实标注，不假装实现）
-NOT_APPLICABLE_FLAGS: FrozenSet[str] = frozenset({
+NOT_APPLICABLE_FLAGS: frozenset[str] = frozenset({
     "daemon_cli_executable", "agents_overview", "no-daemon", "search",
     "resume_picker", "resume_last", "resume_session_id",
     "resume_show_all", "resume_include_non_interactive",
@@ -69,7 +69,7 @@ BYPASS_UPSTREAM = "dangerously_bypass_approvals_and_sandbox"
 BYPASS_LOCAL = "yolo"
 
 # 上游两条冲突（逐条对齐 mark_tui_args）
-CONFLICT_RULES: Tuple[Tuple[str, str, str], ...] = (
+CONFLICT_RULES: tuple[tuple[str, str, str], ...] = (
     (BYPASS_UPSTREAM, "approval_policy",
      "危险绕过审批与沙箱 不能与 指定审批策略 共存"),
     ("auto_review", "approval_policy",
@@ -90,11 +90,11 @@ class Cli:
     # 内部/危险开关（不进公开 flag）
     dangerously_bypass_approvals_and_sandbox: bool = False
     auto_review: bool = False
-    config_overrides: Dict[str, str] = field(default_factory=dict)
+    config_overrides: dict[str, str] = field(default_factory=dict)
 
-    def validate(self) -> List[str]:
+    def validate(self) -> list[str]:
         """fail-closed 冲突检测 + 内部参数不可见检查。"""
-        problems: List[str] = []
+        problems: list[str] = []
         if self.dangerously_bypass_approvals_and_sandbox \
                 and self.approval_policy is not None:
             problems.append(CONFLICT_RULES[0][2])
@@ -109,9 +109,9 @@ class Cli:
     def is_safe_to_start(self) -> bool:
         return not self.validate()
 
-    def to_public_flags(self) -> Dict[str, object]:
+    def to_public_flags(self) -> dict[str, object]:
         """对齐 ``#[clap(skip)]``：内部参数绝不出现在公开 flag 里。"""
-        out: Dict[str, object] = {
+        out: dict[str, object] = {
             "strict-config": self.strict_config,
             "search": self.web_search,
             "no-alt-screen": self.no_alt_screen,
@@ -126,15 +126,15 @@ class Cli:
         return out
 
 
-def parse_args(argv: List[str]) -> Tuple[Cli, List[str]]:
+def parse_args(argv: list[str]) -> tuple[Cli, list[str]]:
     """最小解析器；返回 (Cli, 问题列表)。
 
     刻意不自动「修复」冲突：调用方看到问题列表就必须拒绝启动。
     """
     cli = Cli()
-    problems: List[str] = []
+    problems: list[str] = []
     i = 0
-    positional: List[str] = []
+    positional: list[str] = []
     while i < len(argv):
         a = argv[i]
         if a == "--strict-config":
@@ -166,6 +166,6 @@ def parse_args(argv: List[str]) -> Tuple[Cli, List[str]]:
     return cli, problems
 
 
-def conflict_rules() -> List[Tuple[str, str, str]]:
+def conflict_rules() -> list[tuple[str, str, str]]:
     """可观测：供 parity 自检核销两条上游冲突规则。"""
     return list(CONFLICT_RULES)

@@ -51,7 +51,7 @@ class TranscriptAttachment:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptAttachment":
+    def from_dict(cls, d: Any) -> TranscriptAttachment:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("attachment must be an object")
         aid = d.get("attachmentId")
@@ -93,7 +93,7 @@ class TranscriptInteraction:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptInteraction":
+    def from_dict(cls, d: Any) -> TranscriptInteraction:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("interaction must be an object")
         iid = d.get("interactionId")
@@ -124,7 +124,7 @@ class TodoItem:
         return {"title": self.title, "status": self.status}
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TodoItem":
+    def from_dict(cls, d: Any) -> TodoItem:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("todo item must be an object")
         title = d.get("title")
@@ -147,7 +147,7 @@ class TranscriptTodo:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptTodo":
+    def from_dict(cls, d: Any) -> TranscriptTodo:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("todo must be an object")
         tid = d.get("todoId")
@@ -191,7 +191,7 @@ class TranscriptPrompt:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptPrompt":
+    def from_dict(cls, d: Any) -> TranscriptPrompt:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("prompt must be an object")
         pid = d.get("promptId")
@@ -264,7 +264,7 @@ class TranscriptTask:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptTask":
+    def from_dict(cls, d: Any) -> TranscriptTask:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("task must be an object")
         tid = d.get("taskId")
@@ -319,7 +319,7 @@ class TranscriptUsage:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptUsage":
+    def from_dict(cls, d: Any) -> TranscriptUsage:
         if d is None:
             return cls()
         if not isinstance(d, dict):
@@ -348,7 +348,7 @@ class StepUsage:
         }
 
     @classmethod
-    def from_dict(cls, d: Any) -> "StepUsage":
+    def from_dict(cls, d: Any) -> StepUsage:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("step usage must be an object")
         return cls(
@@ -384,7 +384,7 @@ class StepTiming:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "StepTiming":
+    def from_dict(cls, d: Any) -> StepTiming:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("step timing must be an object")
         return cls(
@@ -421,7 +421,7 @@ class StepRetry:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "StepRetry":
+    def from_dict(cls, d: Any) -> StepRetry:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("step retry must be an object")
         return cls(
@@ -461,7 +461,7 @@ class TextFrame:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TextFrame":
+    def from_dict(cls, d: Any) -> TextFrame:
         return cls(
             frame_id=d["frameId"],
             role=d["role"],
@@ -482,7 +482,7 @@ class ThinkingFrame:
         return {"kind": "thinking", "frameId": self.frame_id, "text": self.text}
 
     @classmethod
-    def from_dict(cls, d: Any) -> "ThinkingFrame":
+    def from_dict(cls, d: Any) -> ThinkingFrame:
         return cls(frame_id=d["frameId"], text=d.get("text", ""))
 
 
@@ -507,7 +507,7 @@ class ToolFrameProgress:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "ToolFrameProgress":
+    def from_dict(cls, d: Any) -> ToolFrameProgress:
         return cls(
             kind=d["kind"],
             text=d.get("text"),
@@ -529,7 +529,7 @@ class AgentRef:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "AgentRef":
+    def from_dict(cls, d: Any) -> AgentRef:
         return cls(agent_id=d["agentId"], role=d.get("role"))
 
 
@@ -585,7 +585,7 @@ class ToolCallFrame:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "ToolCallFrame":
+    def from_dict(cls, d: Any) -> ToolCallFrame:
         progress = d.get("progress")
         agent_refs = d.get("agentRefs")
         return cls(
@@ -625,7 +625,7 @@ class NoticeFrame:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "NoticeFrame":
+    def from_dict(cls, d: Any) -> NoticeFrame:
         return cls(
             frame_id=d["frameId"],
             level=d["level"],
@@ -708,7 +708,7 @@ class TranscriptStep:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptStep":
+    def from_dict(cls, d: Any) -> TranscriptStep:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("step must be an object")
         raw_frames = d.get("frames", [])
@@ -773,7 +773,7 @@ class TranscriptTurn:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptTurn":
+    def from_dict(cls, d: Any) -> TranscriptTurn:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("turn must be an object")
         raw_steps = d.get("steps", [])
@@ -833,7 +833,7 @@ class TranscriptMarker:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptMarker":
+    def from_dict(cls, d: Any) -> TranscriptMarker:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("marker must be an object")
         return cls(
@@ -858,7 +858,7 @@ class TranscriptTaskRef:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptTaskRef":
+    def from_dict(cls, d: Any) -> TranscriptTaskRef:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("taskref must be an object")
         return cls(ref_id=d["refId"], task_id=d["taskId"], at=d.get("at"))
@@ -912,7 +912,7 @@ class GoalMeta:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "GoalMeta":
+    def from_dict(cls, d: Any) -> GoalMeta:
         if not isinstance(d, dict):
             raise TranscriptDecodeError("goal meta must be an object")
         return cls(
@@ -941,7 +941,7 @@ class ModesMeta:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "ModesMeta":
+    def from_dict(cls, d: Any) -> ModesMeta:
         if d is None:
             return cls()
         if not isinstance(d, dict):
@@ -966,7 +966,7 @@ class AgentUsageMeta:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "AgentUsageMeta":
+    def from_dict(cls, d: Any) -> AgentUsageMeta:
         if d is None:
             return cls()
         if not isinstance(d, dict):
@@ -1012,7 +1012,7 @@ class AgentStatusMeta:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "AgentStatusMeta":
+    def from_dict(cls, d: Any) -> AgentStatusMeta:
         if d is None:
             return cls()
         if not isinstance(d, dict):
@@ -1049,7 +1049,7 @@ class TranscriptMeta:
         return d
 
     @classmethod
-    def from_dict(cls, d: Any) -> "TranscriptMeta":
+    def from_dict(cls, d: Any) -> TranscriptMeta:
         if d is None:
             return cls()
         if not isinstance(d, dict):

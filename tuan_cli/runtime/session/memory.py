@@ -51,8 +51,8 @@ def is_prompt_owned_injection(message: ContextMessage, prompt: ContextMessage) -
 
 
 def compute_undo_cut(
-    state: List[ContextMessage], count: int
-) -> Tuple[int, int, bool]:
+    state: list[ContextMessage], count: int
+) -> tuple[int, int, bool]:
     """从末尾向前数 `count` 个 undo anchor，返回 (cut_index, removed_count, stopped_at_compaction)。
 
     - 遇到 injection 来源的消息直接跳过（不计入、不截断）。
@@ -88,11 +88,11 @@ def compute_undo_cut(
 class ContextMemory:
     """内存上下文存储器。"""
 
-    def __init__(self, messages: List[ContextMessage] | None = None) -> None:
-        self._messages: List[ContextMessage] = list(messages) if messages else []
+    def __init__(self, messages: list[ContextMessage] | None = None) -> None:
+        self._messages: list[ContextMessage] = list(messages) if messages else []
 
     # ---------------------------------------------------------- 读取
-    def get(self) -> List[ContextMessage]:
+    def get(self) -> list[ContextMessage]:
         return list(self._messages)
 
     def __len__(self) -> int:
@@ -139,7 +139,7 @@ class ContextMemory:
         return
 
     # ---------------------------------------------------------- undo
-    def undo(self, count: int) -> Tuple[int, int, bool]:
+    def undo(self, count: int) -> tuple[int, int, bool]:
         """撤销最近 `count` 个用户输入回合。返回 compute_undo_cut 的结果。"""
         if count <= 0:
             return -1, 0, False
@@ -149,7 +149,7 @@ class ContextMemory:
         return cut_index, removed_count, stopped
 
     # ---------------------------------------------------------- 压缩
-    def apply_compaction(self, input: "CompactionInput | str | dict") -> CompactionResult:
+    def apply_compaction(self, input: CompactionInput | str | dict) -> CompactionResult:
         """用一条摘要替换历史（压缩）。"""
         if isinstance(input, str):
             summary = input
@@ -189,7 +189,7 @@ class ContextMemory:
 # ============================================================ 便捷函数
 
 def build_messages(
-    system_prompt: str, history: List[ContextMessage]
-) -> List[ContextMessage]:
+    system_prompt: str, history: list[ContextMessage]
+) -> list[ContextMessage]:
     """组装发送给模型的消息列表：[system] + history。"""
     return [create_system_message(system_prompt), *history]  # type: ignore[list-item]  # create_system_message 返回 Message 超类型

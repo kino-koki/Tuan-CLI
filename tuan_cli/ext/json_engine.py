@@ -22,7 +22,7 @@ def _pointer_get(obj: Any, pointer: str) -> Any:
     return obj
 
 
-def _deep_diff(base: Any, overlay: Any, path: str = "") -> List[Any]:
+def _deep_diff(base: Any, overlay: Any, path: str = "") -> list[Any]:
     """逐路径 diff"""
     diffs = []
     if isinstance(base, dict) and isinstance(overlay, dict):

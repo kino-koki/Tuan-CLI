@@ -63,7 +63,7 @@ def _ttl() -> float:
         return 21600.0
 
 
-def _entry_row(path: Path, ttl: float) -> Optional[Dict[str, Any]]:
+def _entry_row(path: Path, ttl: float) -> Optional[dict[str, Any]]:
     """读单个缓存条目为可序列化行; 损坏条目返回含 error 标记的行。"""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -93,10 +93,10 @@ def _entry_row(path: Path, ttl: float) -> Optional[Dict[str, Any]]:
     }
 
 
-def _scan(cache_dir: Path, ttl: float) -> List[Dict[str, Any]]:
+def _scan(cache_dir: Path, ttl: float) -> list[dict[str, Any]]:
     if not cache_dir.is_dir():
         return []
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for p in sorted(cache_dir.glob("*.json")):
         r = _entry_row(p, ttl)
         if r:

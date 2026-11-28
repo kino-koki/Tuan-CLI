@@ -52,14 +52,14 @@ class UserCommand:
         return self.kind == "py"
 
 
-def command_dirs(config: Any, workspace: str = "") -> List[Path]:
+def command_dirs(config: Any, workspace: str = "") -> list[Path]:
     """指令来源: 用户级 <home>/commands → 项目级 .tuan/commands → 项目级 .claude/commands。
 
     末尾目录优先级最高 (加载时表[名称]被后续覆盖) —— Claude Code 的标准位置
     <workspace>/.claude/commands 放在最末, 使从 Claude Code 迁移的用户命令
     开箱即用且不违法既有 .tuan 语义。
     """
-    dirs: List[Path] = []
+    dirs: list[Path] = []
     home = getattr(config, "home", None)
     if home is None:
         from ..config.loader import home_dir
@@ -91,7 +91,7 @@ def parse_command(path: Path) -> Optional[UserCommand]:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return None
-    meta: Dict[str, str] = {}
+    meta: dict[str, str] = {}
     body = text
     m = _FRONT_RE.match(text)
     if m:
@@ -113,9 +113,9 @@ def parse_command(path: Path) -> Optional[UserCommand]:
     )
 
 
-def load_user_commands(config: Any, workspace: str = "") -> Dict[str, UserCommand]:
+def load_user_commands(config: Any, workspace: str = "") -> dict[str, UserCommand]:
     """扫描两级目录构建命令表 (.md 模板 + .py 代码命令); 项目级覆盖同名用户级。"""
-    table: Dict[str, UserCommand] = {}
+    table: dict[str, UserCommand] = {}
     for d in command_dirs(config, workspace):
         if not d.is_dir():
             continue
@@ -127,12 +127,12 @@ def load_user_commands(config: Any, workspace: str = "") -> Dict[str, UserComman
 
 
 def expand_command(uc: UserCommand, arg: str, workspace: str = "",
-                   extra_env: Optional[Dict[str, str]] = None) -> str:
+                   extra_env: Optional[dict[str, str]] = None) -> str:
     """把模板展开成最终提示词 (@file → !`cmd` → $ARGUMENTS/$N)。"""
     text = uc.body
 
     # 1) @<path>: 注入工作区文件内容 (相对路径; 不存在则原样保留)
-    def _read_file(m: "re.Match[str]") -> str:
+    def _read_file(m: re.Match[str]) -> str:
         rel = m.group(1).strip()
         p = Path(rel)
         if not p.is_absolute():
@@ -148,7 +148,7 @@ def expand_command(uc: UserCommand, arg: str, workspace: str = "",
     text = re.sub(r"@([^\s`]+)", _read_file, text)
 
     # 2) !`cmd`: 预执行并嵌入 stdout (失败/超时以占位说明呈现, 不中断)
-    def _run_shell(m: "re.Match[str]") -> str:
+    def _run_shell(m: re.Match[str]) -> str:
         cmd = m.group(1).strip()
         if not cmd:
             return ""
@@ -183,7 +183,7 @@ def expand_command(uc: UserCommand, arg: str, workspace: str = "",
 
 # ------------------------------------------------------------------ 安装进分发链
 
-_TABLE: Dict[str, UserCommand] = {}
+_TABLE: dict[str, UserCommand] = {}
 _DISABLED: set[str] = set()   # 运行期停用的命令名 (热插拔: disable 即拔出)
 
 
@@ -282,9 +282,9 @@ def set_command_enabled(name: str, enabled: bool) -> Optional[bool]:
     return name not in _DISABLED
 
 
-def describe_commands() -> List[Dict[str, Any]]:
+def describe_commands() -> list[dict[str, Any]]:
     """命令全景 (供 /commands list 渲染)。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for name, uc in sorted(_TABLE.items()):
         out.append({
             "name": name,
@@ -297,7 +297,7 @@ def describe_commands() -> List[Dict[str, Any]]:
     return out
 
 
-def _sync_ui_lists(table: Dict[str, UserCommand]) -> None:
+def _sync_ui_lists(table: dict[str, UserCommand]) -> None:
     """把用户命令追加进输入栏补全与 /help 帮助文本 (各一次性, 幂等)。"""
     names = [f"/{uc.name}" for uc in sorted(table.values(), key=lambda c: c.name)]
     if not names:
@@ -308,7 +308,6 @@ def _sync_ui_lists(table: Dict[str, UserCommand]) -> None:
         _repl._SLASH_COMMANDS.extend(new)
     except Exception as exc:  # noqa: BLE001
         log.warning("_sync_ui_lists(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     # /help 追加段落 (只在首次安装时拼一次, 用标记防重复)
     import tuan_cli.cli.commands as _cmds
     marker = "\n\n## 自定义斜杠命令"

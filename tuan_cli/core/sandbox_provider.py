@@ -44,7 +44,7 @@ class SandboxResult:
     sandbox_backend: str = ""
     enforced: bool = True  # True = 沙箱真正生效; False = 降级 (应视为失败)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "ok": self.ok, "stdout": self.stdout, "stderr": self.stderr,
             "returncode": self.returncode, "error": self.error,
@@ -57,12 +57,12 @@ class SandboxProfile:
     """沙箱安全策略配置。"""
     network: bool = True          # 是否允许网络访问
     filesystem_ro: bool = False   # 工作区是否只读
-    writable_paths: List[str] = field(default_factory=list)  # 额外可写路径
-    blocked_paths: List[str] = field(default_factory=list)    # 阻止访问的路径
+    writable_paths: list[str] = field(default_factory=list)  # 额外可写路径
+    blocked_paths: list[str] = field(default_factory=list)    # 阻止访问的路径
     max_memory_mb: int = 0        # 内存上限 (0=不限)
     max_cpu_seconds: int = 0      # CPU 时间上限 (0=不限)
-    env_allowlist: List[str] = field(default_factory=list)    # 允许传递的环境变量
-    allowed_domains: List[str] = field(default_factory=list)  # B2: 出网域名白名单
+    env_allowlist: list[str] = field(default_factory=list)    # 允许传递的环境变量
+    allowed_domains: list[str] = field(default_factory=list)  # B2: 出网域名白名单
 
 
 class SandboxProvider(abc.ABC):
@@ -78,11 +78,11 @@ class SandboxProvider(abc.ABC):
     @abc.abstractmethod
     def run(
         self,
-        command: List[str],
+        command: list[str],
         workspace: str,
         *,
         profile: Optional[SandboxProfile] = None,
-        env: Optional[Dict[str, str]] = None,
+        env: Optional[dict[str, str]] = None,
         timeout: float = 120.0,
     ) -> SandboxResult:
         """在沙箱中执行命令, 返回结果。
@@ -97,7 +97,7 @@ class SandboxProvider(abc.ABC):
         ...
 
     @abc.abstractmethod
-    def healthcheck(self) -> Dict[str, Any]:
+    def healthcheck(self) -> dict[str, Any]:
         """探测沙箱后端是否可用, 返回 {"available": bool, "detail": str, ...}。"""
         ...
 
@@ -106,7 +106,7 @@ class SandboxProvider(abc.ABC):
         return bool(self.healthcheck().get("available", False))
 
     @staticmethod
-    def create(backend: str = "local") -> "SandboxProvider":
+    def create(backend: str = "local") -> SandboxProvider:
         """工厂: 按名称创建沙箱后端。未知名称 fail-closed 抛异常。"""
         registry = {
             "local": LocalSandbox,
@@ -122,7 +122,7 @@ class SandboxProvider(abc.ABC):
         return cls()  # type: ignore[abstract]  # 注册表内均为具体实现类
 
     @staticmethod
-    def available_backends() -> List[str]:
+    def available_backends() -> list[str]:
         """返回所有可用后端名称列表。"""
         all_names = ["local", "landlock", "seatbelt", "token-acl"]
         return [n for n in all_names if SandboxProvider.create(n).is_available()]
@@ -130,7 +130,7 @@ class SandboxProvider(abc.ABC):
     # ---------------------------------------------------------- 工具方法
 
     @staticmethod
-    def _sanitize_env(env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    def _sanitize_env(env: Optional[dict[str, str]] = None) -> dict[str, str]:
         """抹除敏感环境变量, 防止密钥泄漏到沙箱子进程。"""
         from .security_utils import sanitize_env
         return sanitize_env(env)
@@ -172,7 +172,7 @@ class LocalSandbox(SandboxProvider):
                 sandbox_backend=self.name, enforced=False,
             )
 
-    def healthcheck(self) -> Dict[str, Any]:
+    def healthcheck(self) -> dict[str, Any]:
         return {"available": True, "detail": "本地执行 (无 OS 级隔离)"}
 
 
@@ -275,7 +275,7 @@ class LandlockSandbox(SandboxProvider):
         cmd.extend(command)
         return cmd
 
-    def healthcheck(self) -> Dict[str, Any]:
+    def healthcheck(self) -> dict[str, Any]:
         bwrap = shutil.which("bwrap")
         if not bwrap:
             return {"available": False, "detail": "bwrap 未安装"}
@@ -398,7 +398,7 @@ class SeatbeltSandbox(SandboxProvider):
 
         return "\n".join(lines)
 
-    def healthcheck(self) -> Dict[str, Any]:
+    def healthcheck(self) -> dict[str, Any]:
         if sys.platform != "darwin":
             return {"available": False, "detail": "非 macOS 平台"}
         sandbox_exec = shutil.which("sandbox-exec")
@@ -500,9 +500,9 @@ class WindowsTokenAclSandbox(SandboxProvider):
                 )
         except Exception as exc:
             log.warning("沙箱 provider 异常(设计内降级): %s", exc)
-            pass  # 防火墙操作失败不应阻塞主流程
+            # 防火墙操作失败不应阻塞主流程
 
-    def healthcheck(self) -> Dict[str, Any]:
+    def healthcheck(self) -> dict[str, Any]:
         if sys.platform != "win32":
             return {"available": False, "detail": "非 Windows 平台"}
         # 检查是否有管理员权限 (创建受限令牌需要)

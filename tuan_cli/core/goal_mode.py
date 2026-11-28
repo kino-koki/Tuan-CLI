@@ -63,7 +63,7 @@ def _verify_command_for(step_desc: str) -> str:
     return "python -m pytest -q"
 
 
-def _parse_steps(text: str) -> List[str]:
+def _parse_steps(text: str) -> list[str]:
     """把 LLM 返回解析成步骤列表。容忍 JSON 数组 / 编号列表两种形态。"""
     text = (text or "").strip()
     if not text:
@@ -72,7 +72,7 @@ def _parse_steps(text: str) -> List[str]:
     try:
         data = json.loads(text)
         if isinstance(data, list):
-            steps: List[str] = []
+            steps: list[str] = []
             for item in data:
                 if isinstance(item, str):
                     steps.append(item.strip())
@@ -113,7 +113,7 @@ class GoalEngine:
         workspace_dir: str,
         *,
         llm: Optional[Callable[[str], str]] = None,
-        runner: Optional[Callable[[str], Tuple[bool, str]]] = None,
+        runner: Optional[Callable[[str], tuple[bool, str]]] = None,
         max_auto_iterations: int = DEFAULT_MAX_AUTO_ITERATIONS,
         auto_continue: bool = True,
         enabled: bool = True,
@@ -124,7 +124,7 @@ class GoalEngine:
         self.max_auto_iterations = int(max_auto_iterations)
         self.auto_continue = bool(auto_continue)
         self.enabled = bool(enabled)
-        self.state: Optional[Dict[str, Any]] = None
+        self.state: Optional[dict[str, Any]] = None
         self.load()
 
     # ------------------------------------------------------------ 持久化
@@ -164,7 +164,7 @@ class GoalEngine:
         os.replace(tmp, path)
 
     # ------------------------------------------------------------ 目标操作
-    def set_goal(self, description: str) -> Dict[str, Any]:
+    def set_goal(self, description: str) -> dict[str, Any]:
         """设置目标: 生成目标 ID, 拆解为子步骤, 落盘。"""
         description = description.strip()
         steps = self._decompose(description)
@@ -186,7 +186,7 @@ class GoalEngine:
         log.info("Goal 已设置: %s (拆为 %d 步)", description[:80], len(steps))
         return self.state
 
-    def _decompose(self, description: str) -> List[str]:
+    def _decompose(self, description: str) -> list[str]:
         """调用 LLM 拆解目标; 无 LLM / 解析失败时退化为启发式切分。"""
         if self.llm is not None:
             try:
@@ -214,21 +214,21 @@ class GoalEngine:
         except OSError as exc:  # noqa: BLE001
             log.debug("goal.json 删除失败: %s", exc)
 
-    def status(self) -> Optional[Dict[str, Any]]:
+    def status(self) -> Optional[dict[str, Any]]:
         """返回当前目标状态 dict (只读视图); 无目标时 None。"""
         return self.state
 
     # ------------------------------------------------------------ 执行闭环
-    def _open_step(self) -> Optional[Dict[str, Any]]:
+    def _open_step(self) -> Optional[dict[str, Any]]:
         """返回第一个未完成的步骤。"""
         if not self.state:
             return None
-        for step in cast(List[Dict[str, Any]], self.state.get("steps", [])):
+        for step in cast(list[dict[str, Any]], self.state.get("steps", [])):
             if step["status"] != DONE:
                 return step
         return None
 
-    def _verify_step(self, step: Dict[str, Any], response: str) -> bool:
+    def _verify_step(self, step: dict[str, Any], response: str) -> bool:
         """验证当前步骤是否达成。
 
         优先级: 确定性 runner (测试/lint 类步骤) > LLM YES/NO 判定 > 保守 False。
@@ -275,7 +275,7 @@ class GoalEngine:
             return None
 
         step["status"] = IN_PROGRESS
-        prompt_step: Optional[Dict[str, Any]] = step
+        prompt_step: Optional[dict[str, Any]] = step
         if self._verify_step(step, response):
             step["status"] = DONE
             step["note"] = "已验证达成"
@@ -306,7 +306,7 @@ class GoalEngine:
         )
 
     # ------------------------------------------------------------ 展示
-    def summary_lines(self) -> List[str]:
+    def summary_lines(self) -> list[str]:
         """生成 /goal status 的展示行 (中文)。"""
         st = self.state
         if not st:

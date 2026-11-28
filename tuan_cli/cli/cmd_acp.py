@@ -18,7 +18,6 @@ import sys
 from typing import Any
 
 from .. import __version__
-from ..acp.server import AcpServer
 from ..config import Config
 from ..i18n import ensure_language
 from ..logging_conf import log
@@ -51,7 +50,6 @@ def _get_slash_commands() -> list:
         return all_commands_metadata()
     except Exception as exc:  # noqa: BLE001
         log.warning("_get_slash_commands(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     try:
         from .cmd_slash import list_slash_commands, slash_command_meta
 
@@ -114,6 +112,8 @@ def cmd_acp(args: Any) -> int:
             auth_secret=auth_secret,
         )
     else:
+        from ..acp.server import AcpServer
+
         provider = config.get("model.provider", "unknown")
         model = config.get("model.model", "unknown")
         model_info = {"id": model, "provider": provider}

@@ -19,16 +19,6 @@ import sys
 from pathlib import Path
 from typing import Any, List, cast
 
-from ..harden import (
-    AuditExporter,
-    EgressRestrictedNetworkGuard,
-    get_crypto_provider,
-    available_providers,
-    write_sbom,
-    generate_sbom,
-    generate_lock,
-    verify_lock,
-)
 from ..core.security_bus import SecurityEvent
 
 
@@ -85,6 +75,8 @@ def _audit_export(args: Any) -> int:
     push = getattr(args, "push", None)
     src = getattr(args, "from_", None) or _resolve_bus_log()
 
+    from ..harden import AuditExporter
+
     exporter = AuditExporter(formats=fmts, out_dir=out_dir, push_url=push)
     if not Path(src).exists():
         sys.stderr.write(
@@ -101,6 +93,8 @@ def _audit_export(args: Any) -> int:
 
 
 def _sbom(args: Any) -> int:
+    from ..harden import generate_sbom, write_sbom
+
     out = getattr(args, "out", None) or "sbom.spdx.json"
     data = generate_sbom()
     path = write_sbom(out)
@@ -111,6 +105,8 @@ def _sbom(args: Any) -> int:
 
 
 def _crypto_provider(args: Any) -> int:
+    from ..harden import available_providers, get_crypto_provider
+
     avail = available_providers()
     active = get_crypto_provider("auto").name
     print("[harden] 可用密码学后端:")
@@ -131,6 +127,8 @@ def _network_check(args: Any) -> int:
         return 1
     cidrs = list(getattr(args, "egress_cidr", None) or [])
     one_way = bool(getattr(args, "one_way", False))
+    from ..harden import EgressRestrictedNetworkGuard
+
     guard = EgressRestrictedNetworkGuard(egress_cidr_allow=cidrs, one_way_mode=one_way)
     decision = guard.check(command)
     print("[harden] 网络策略:")
@@ -143,6 +141,8 @@ def _network_check(args: Any) -> int:
 
 
 def _repro_lock(args: Any) -> int:
+    from ..harden import generate_lock, verify_lock
+
     if getattr(args, "verify", False):
         ok, diff = verify_lock(getattr(args, "out", None) or "requirements.lock")
         if ok:
@@ -213,7 +213,7 @@ def _status(args: Any) -> int:
         enforce = bool(sb.get("enforce_required", True))
         deny_net = bool((sb.get("resource", {}) or {}).get("deny_network_by_default", False))
         allowed = sb.get("allowed_domains", []) or []
-        strong: List[str] = [cast(str, b["name"]) for b in detect_backends()
+        strong: list[str] = [cast(str, b["name"]) for b in detect_backends()
                   if b.get("available") and b.get("name") != "local"]
         print("[harden] 安全基线:")
         print(f"  - 无强后端时 fail-closed : {'OK 开启' if enforce else '!! 关闭 (会静默降级为裸执行)'}")

@@ -1,8 +1,9 @@
 """阶段 D —— 主题 token 单一来源一致性测试。
 
 验证目标:
-  1. 品牌色 (primary #63A8F8 / secondary #5BC0BE) 在 `ui/theme.py` **唯一**定义,
-     其余模块一律 import token, 不再各自硬编码 (D2 主题统一)。
+  1. 品牌色 (primary olive-ink #5F6B43 / accent moss #7A8F5C / secondary lime #B5C979)
+     在 `ui/theme.py` **唯一**定义, 其余模块一律 import token, 不再各自硬编码 (D2 主题统一)。
+     视觉令牌对齐官网「暖纸底·极细线·olive-ink」设计语言 (e:\官网\css\qingnai.css :root)。
   2. 关键消费点 (splash / mascot / kimi_modules / tui / common) 的常量
      确实派生自 token —— 值相等, 但来源是 import 而非字面量。
   3. 渲染冒烟: C / PT_STYLE / blank_pt_style / 配色方案 可用且值正确。
@@ -19,8 +20,9 @@ import pytest
 PKG = Path(__file__).resolve().parents[1] / "tuan_cli"
 THEME = PKG / "ui" / "theme.py"
 
-BRAND_PRIMARY = "#63A8F8"
-BRAND_SECONDARY = "#5BC0BE"
+BRAND_PRIMARY = "#5F6B43"    # olive-ink (官网 --olive-ink)
+BRAND_ACCENT = "#7A8F5C"     # moss (官网 --moss, 独立辅助强调)
+BRAND_SECONDARY = "#B5C979"  # lime (官网 --lime)
 
 # 应派生自 token 的模块级常量 (模块相对路径 -> 属性名)。
 # 这些模块**不得**再出现硬编码品牌色字面量。
@@ -61,12 +63,11 @@ def _module_assigns(path: Path) -> dict:
 
 class TestBrandSingleSource:
     def test_theme_defines_authoritative_tokens(self):
-        """theme.py 必须定义唯一品牌色 token, 且等于既定品牌色值。"""
+        """theme.py 必须定义唯一品牌色 token, 且等于官网色值。"""
         assigns = _module_assigns(THEME)
-        assert assigns.get("BRAND_PRIMARY") == f'"{BRAND_PRIMARY}"'
-        assert assigns.get("BRAND_SECONDARY") == f'"{BRAND_SECONDARY}"'
-        # 辅助强调与主色同源 (引用同一 token, 非独立字面量)
-        assert assigns.get("BRAND_ACCENT") == "BRAND_PRIMARY"
+        assert assigns.get("BRAND_PRIMARY") == f'"{BRAND_PRIMARY}"'       # olive-ink
+        assert assigns.get("BRAND_ACCENT") == f'"{BRAND_ACCENT}"'         # moss (独立辅助强调)
+        assert assigns.get("BRAND_SECONDARY") == f'"{BRAND_SECONDARY}"'   # lime
 
     def test_c_dict_derives_from_tokens(self):
         """C 颜色表 primary/accent/roleuser 必须引用 token, 非字面量。"""
@@ -75,10 +76,11 @@ class TestBrandSingleSource:
         # C 是 dict 字面量, 检查关键值引用 token
         src = _read_text(THEME)
         c_section = re.search(r"C = \{.*?\n\}", src, re.S).group(0)  # type: ignore[union-attr]
-        for key in ("primary", "accent", "roleuser"):
+        for key in ("primary", "roleuser"):
             assert re.search(
-                rf'"{key}":\s*BRAND_(?:PRIMARY|ACCENT)', c_section
-            ), f"C['{key}'] 应派生自 BRAND_PRIMARY/BRAND_ACCENT"
+                rf'"{key}":\s*BRAND_PRIMARY', c_section
+            ), f"C['{key}'] 应派生自 BRAND_PRIMARY"
+        assert re.search(r'"accent":\s*BRAND_ACCENT', c_section), "C['accent'] 应派生自 BRAND_ACCENT"
         assert '"text": BRAND_TEXT' in c_section
         assert '"textdim": BRAND_DIM' in c_section
 
@@ -86,7 +88,7 @@ class TestBrandSingleSource:
         """PT_STYLE 标题/徽章/提示符必须引用 token。"""
         src = _read_text(THEME)
         pt_section = re.search(r"PT_STYLE = \{.*?\n\}", src, re.S).group(0)  # type: ignore[union-attr]
-        for key in ("title", "badge", "badge-plan", "prompt", "text-area.prompt"):
+        for key in ("title", "badge", "prompt", "text-area.prompt"):
             assert re.search(
                 rf'"{key}":\s*BRAND_PRIMARY', pt_section
             ), f"PT_STYLE['{key}'] 应派生自 BRAND_PRIMARY"
@@ -95,7 +97,7 @@ class TestBrandSingleSource:
         """配色方案 blue/green 的 accent 必须引用 BRAND_SECONDARY。"""
         src = _read_text(THEME)
         assert '"blue": {"primary": BRAND_PRIMARY, "accent": BRAND_SECONDARY}' in src
-        assert '"green": {"primary": "#4EC87E", "accent": BRAND_SECONDARY}' in src
+        assert '"green": {"primary": "#6C9B6C", "accent": BRAND_SECONDARY}' in src
 
     def test_blank_pt_style_uses_token(self):
         """blank_pt_style 内联 primary 必须为 token 派生。"""
@@ -118,13 +120,15 @@ class TestConsumerDerivation:
         src = _read_text(path)
         assigns = _module_assigns(path)
 
-        # 1) 硬编码品牌色字面量不得出现在这些模块 (独立语境除外)
-        #    注释里引用 #63A8F8 是文档说明, 允许; 仅检测代码赋值部分。
+        # 硬编码品牌色字面量不得出现在这些模块 (独立语境除外)。
+        #   注释里引用色值是文档说明, 允许; 仅检测代码赋值部分。
+        # 官网色系: olive #5F6B43 / moss #7A8F5C / lime #B5C979; 旧 Codex 蓝 #63A8F8 应清除。
+        LEGACY_BRAND_LITERALS = ("#63A8F8", "#5BC0BE")
         code_only = "\n".join(
             ln for ln in src.splitlines() if not ln.strip().startswith("#")
         )
-        assert "#63A8F8" not in code_only, f"{rel} 残留硬编码 #63A8F8"
-        assert "#5BC0BE" not in code_only, f"{rel} 残留硬编码 #5BC0BE"
+        for legacy in LEGACY_BRAND_LITERALS:
+            assert legacy not in code_only, f"{rel} 残留硬编码 {legacy}"
 
         # 2) 属性必须引用 token (import 派生), 值等于品牌色
         for attr in attrs:
@@ -197,9 +201,9 @@ class TestRenderSmoke:
     def test_c_is_valid(self):
         from tuan_cli.ui import theme
         assert theme.C["primary"] == BRAND_PRIMARY
-        assert theme.C["accent"] == BRAND_PRIMARY
+        assert theme.C["accent"] == BRAND_ACCENT
         assert theme.C["roleuser"] == BRAND_PRIMARY
-        assert theme.C["text"] == "#E0E0E0"
+        assert theme.C["text"] == "#2B2824"
 
     def test_pt_style_valid(self):
         from tuan_cli.ui import theme
@@ -210,7 +214,6 @@ class TestRenderSmoke:
     def test_brand_dict(self):
         from tuan_cli.ui import theme
         assert theme.BRAND["primary"] == BRAND_PRIMARY
-        assert theme.BRAND["accent"] == BRAND_PRIMARY
         assert theme.ACCENT_COLOR == BRAND_PRIMARY
 
     def test_color_scheme_switch(self):
@@ -224,10 +227,11 @@ class TestRenderSmoke:
         """消费模块常量值 == token 值 (渲染一致性冒烟)。"""
         from tuan_cli.ui import mascot, splash, theme
         assert splash._PRIMARY == theme.BRAND_PRIMARY
-        assert splash._ACCENT == theme.BRAND_SECONDARY
+        assert splash._ACCENT == theme.BRAND_SECONDARY   # splash/mascot 用 lime
         assert mascot._PRIMARY == theme.BRAND_PRIMARY
-        assert mascot._ACCENT == theme.BRAND_SECONDARY
+        assert mascot._ACCENT == theme.BRAND_SECONDARY   # lime
 
         from tuan_cli.tui import common
         assert common._PRIMARY == theme.BRAND_PRIMARY
         assert common._ROLEUSER == theme.BRAND_PRIMARY
+        assert common._ACCENT == theme.BRAND_ACCENT      # common 用 moss 强调

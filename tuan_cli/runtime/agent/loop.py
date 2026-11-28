@@ -85,15 +85,15 @@ class LoopRunResult:
     reason: Any = None
 
     @staticmethod
-    def completed(steps: int, truncated: bool = False) -> "LoopRunResult":
+    def completed(steps: int, truncated: bool = False) -> LoopRunResult:
         return LoopRunResult("completed", steps, truncated)
 
     @staticmethod
-    def failed(steps: int, error: Any) -> "LoopRunResult":
+    def failed(steps: int, error: Any) -> LoopRunResult:
         return LoopRunResult("failed", steps, error=error)
 
     @staticmethod
-    def cancelled(steps: int, reason: Any) -> "LoopRunResult":
+    def cancelled(steps: int, reason: Any) -> LoopRunResult:
         return LoopRunResult("cancelled", steps, reason=reason)
 
 
@@ -125,7 +125,7 @@ class ToolExecutor:
 
     async def execute(
         self,
-        calls: List[ToolCall],
+        calls: list[ToolCall],
         options: dict,
     ) -> AsyncIterator[ToolExecutionResult]:
         raise NotImplementedError
@@ -180,7 +180,7 @@ class _Hook:
     """
 
     def __init__(self) -> None:
-        self._handlers: List[tuple[str, Callable[[Any], Awaitable[None]]]] = []
+        self._handlers: list[tuple[str, Callable[[Any], Awaitable[None]]]] = []
 
     def register(self, id: str, fn: Callable[[Any], Awaitable[None]]) -> _Disposable:
         self._handlers.append((id, fn))
@@ -262,8 +262,8 @@ class AgentLoopService:
         self,
         provider: Any,
         system_prompt: str,
-        tools: List,
-        history: List[Message],
+        tools: list,
+        history: list[Message],
         *,
         tool_executor: ToolExecutor,
         loop_control: Optional[LoopControl] = None,
@@ -272,14 +272,14 @@ class AgentLoopService:
         self.provider = provider
         self.system_prompt = system_prompt
         self.tools = tools
-        self._history: List[Message] = list(history)
+        self._history: list[Message] = list(history)
         self.tool_executor = tool_executor
         self.loop_control = loop_control or LoopControl.defaults()
         self._on_event = on_event
 
         self._queue = StepRequestQueue()
         # 元素为 (handler, before_set, after_set) 三元组
-        self._error_handlers: List[Tuple[LoopErrorHandler, set, set]] = []
+        self._error_handlers: list[tuple[LoopErrorHandler, set, set]] = []
         self._final_message: Optional[Message] = None
 
         self.hooks = type(
@@ -315,15 +315,15 @@ class AgentLoopService:
     def _remove_handler(self, id: str) -> None:
         self._error_handlers = [e for e in self._error_handlers if e[0].id != id]
 
-    def _ordered_error_handlers(self) -> List[LoopErrorHandler]:
+    def _ordered_error_handlers(self) -> list[LoopErrorHandler]:
         """按 before/after 约束做稳定拓扑排序（插入顺序为并列时的兜底次序）。"""
         nodes = list(self._error_handlers)  # (handler, before_set, after_set)
-        index: Dict[str, int] = {}
+        index: dict[str, int] = {}
         for i, (h, _, _) in enumerate(nodes):
             index.setdefault(h.id, i)
         n = len(nodes)
         # 边 i -> j 表示 handler[i] 必须先于 handler[j] 执行。
-        edges: Dict[int, list] = {i: [] for i in range(n)}
+        edges: dict[int, list] = {i: [] for i in range(n)}
         indeg = [0] * n
         for i, (h, before, after) in enumerate(nodes):
             for bid in before:
@@ -336,7 +336,7 @@ class AgentLoopService:
                 if j is not None and j != i:
                     edges[j].append(i)
                     indeg[i] += 1
-        ordered: List[LoopErrorHandler] = []
+        ordered: list[LoopErrorHandler] = []
         remaining = set(range(n))
         while remaining:
             picked = next((i for i in range(n) if i in remaining and indeg[i] == 0), None)

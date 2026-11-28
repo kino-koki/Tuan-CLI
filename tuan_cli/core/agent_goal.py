@@ -32,7 +32,7 @@ class GoalMixin:
     # 这些属性由 Agent.__init__ 设置, 类型标注仅为 IDE 提示
     _goal: Optional[str]
     _goal_check_prompt: Optional[str]
-    messages: List[Dict[str, Any]]
+    messages: list[dict[str, Any]]
     model: Any
     _cancel_event: Any  # 宿主 Agent 提供 (取消信号)
     _session_append: Callable[..., Any]  # 宿主 Agent 提供 (会话事件写入)
@@ -121,6 +121,6 @@ class GoalMixin:
                 f"请继续推进直到目标满足。当前进度需要继续。"
             )
             if raw_on_token:
-                raw_on_token(f"\n[Goal] 目标未达成, 继续推进...\n")
+                raw_on_token("\n[Goal] 目标未达成, 继续推进...\n")
             self.messages.append({"role": "user", "content": continue_prompt})
             self._session_append("goal.continue", goal=self._goal, iteration=iteration)

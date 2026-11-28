@@ -95,10 +95,10 @@ NEW_SIDE_CHAT_DETAIL_ZH = "从主会话开始"
 REOPEN_DETAIL_ZH = "重新打开侧边会话"
 SIDE_CHAT_TITLE_ZH = "侧边会话"
 
-FIXED_FOOTER_HINTS: Tuple[Tuple[str, str], ...] = (
+FIXED_FOOTER_HINTS: tuple[tuple[str, str], ...] = (
     ("Enter", "open"), ("Esc", "back"), ("↑/↓", "move"),
 )
-FIXED_FOOTER_HINTS_ZH: Tuple[str, ...] = ("打开", "返回", "移动")
+FIXED_FOOTER_HINTS_ZH: tuple[str, ...] = ("打开", "返回", "移动")
 
 
 @dataclass(frozen=True)
@@ -113,7 +113,7 @@ def body_row(area: Rect, y: int) -> Rect:
                 max(0, area.width - BODY_ROW_SHRINK), 1)
 
 
-def resize_hint(full: str, width: int, *, zh: bool = True) -> Tuple[str, bool]:
+def resize_hint(full: str, width: int, *, zh: bool = True) -> tuple[str, bool]:
     """返回 ``(文本, 是否用了短提示)``；逐字对齐上游短提示。"""
     if _text_width(full) <= max(0, width):
         return full, False
@@ -122,7 +122,7 @@ def resize_hint(full: str, width: int, *, zh: bool = True) -> Tuple[str, bool]:
 
 def footer(keymap: Optional[Any] = None, *,
            area: Optional[Rect] = None,
-           zh: bool = True) -> List[FooterHint]:
+           zh: bool = True) -> list[FooterHint]:
     """对齐：三项固定提示 + 可选 ``hide_pane`` 链式追加。"""
     acts = FIXED_FOOTER_HINTS_ZH if zh else tuple(a for _, a in FIXED_FOOTER_HINTS)
     hints = [FooterHint(k, acts[i])
@@ -164,7 +164,7 @@ def _div_ceil(a: int, b: int) -> int:
 
 
 def choice_rows(area: Rect, count: int, choice: int
-                ) -> Tuple[int, range]:
+                ) -> tuple[int, range]:
     """**渲染与命中测试共用的唯一分页计算**（逐值对齐上游）。"""
     height = 2 if body_row(area, area.y).width < WIDE_WIDTH else 1
     visible = _div_ceil(max(0, area.height - 5), height)
@@ -189,7 +189,7 @@ def choice_at(area: Rect, count: int, choice: int,
 
 
 def choice_detail(index: int, ids: Sequence[Any], *,
-                  zh: bool = True) -> Tuple[str, str]:
+                  zh: bool = True) -> tuple[str, str]:
     """返回 ``(title, detail)``；最后一项是「新建侧边会话」。"""
     marker_at = None  # 由 paint 决定 '›' / ' '
     if index == len(ids):
@@ -208,7 +208,7 @@ class PaintedRow:
     style: str
     kind: str = "choice"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"y": self.y, "text": self.text,
                 "style": self.style, "kind": self.kind}
 
@@ -216,9 +216,9 @@ class PaintedRow:
 def paint(focused: bool, area: Rect, ids: Sequence[Any],
           choice: int, *, keymap: Optional[Any] = None,
           resize: Optional[str] = None, zh: bool = True,
-          ) -> Dict[str, Any]:
+          ) -> dict[str, Any]:
     """对齐 ``paint()``：返回可测的渲染计划而非直接写 ``Buffer``。"""
-    plan: Dict[str, Any] = {"focused": focused, "area": area.to_dict(),
+    plan: dict[str, Any] = {"focused": focused, "area": area.to_dict(),
                             "rows": [], "footer": [], "truncated": False}
     if area.width <= 0 or area.height <= 0:
         return plan  # 对齐 Clear 后空区域直接返回
@@ -268,9 +268,9 @@ def paint(focused: bool, area: Rect, ids: Sequence[Any],
 
 
 def hit_test_matches_render(area: Rect, ids: Sequence[Any],
-                            choice: int) -> List[str]:
+                            choice: int) -> list[str]:
     """本地化增强：逐行核对「点到的选项 == 渲染的选项」。"""
-    problems: List[str] = []
+    problems: list[str] = []
     count = len(ids) + 1
     height, rows = choice_rows(area, count, choice)
     painted = paint(True, area, ids, choice)
@@ -287,7 +287,7 @@ def hit_test_matches_render(area: Rect, ids: Sequence[Any],
     return problems
 
 
-def constants() -> Dict[str, Any]:
+def constants() -> dict[str, Any]:
     return {"wide_width": WIDE_WIDTH, "chat_tab": CHAT_TAB,
             "chat_tab_width": len(CHAT_TAB),
             "resize_short_hint": RESIZE_SHORT_HINT,

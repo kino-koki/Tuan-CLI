@@ -37,10 +37,10 @@ class StateStore:
         self.file = self.dir / "state.json"
         self.queue_file = self.dir / "outbox.json"   # 先记录后执行队列
         self._lock = threading.RLock()
-        self._state: Dict[str, Any] = {
+        self._state: dict[str, Any] = {
             "tickets": {}, "threads": {}, "subscriptions": {}, "context": [],
         }
-        self._outbox: List[Dict[str, Any]] = []
+        self._outbox: list[dict[str, Any]] = []
         self._load()
 
     # ---------------------------------------------------------- 加载/保存
@@ -88,11 +88,11 @@ class StateStore:
             d = self._state["tickets"].get(ticket_id)
             return Ticket.from_dict(d) if d else None
 
-    def all_tickets(self) -> List[Ticket]:
+    def all_tickets(self) -> list[Ticket]:
         with self._lock:
             return [Ticket.from_dict(d) for d in self._state["tickets"].values()]
 
-    def pending_tickets(self) -> List[Ticket]:
+    def pending_tickets(self) -> list[Ticket]:
         """中断/未完成工单 (供重启恢复)。"""
         out = []
         for t in self.all_tickets():
@@ -103,7 +103,7 @@ class StateStore:
 
     # ---------------------------------------------------------- Outbox (WAL)
 
-    def enqueue(self, op: Dict[str, Any]) -> None:
+    def enqueue(self, op: dict[str, Any]) -> None:
         """先记录后执行: 把操作写入持久队列, 返回前已落盘。"""
         with self._lock:
             self._outbox.append(op)
@@ -118,7 +118,7 @@ class StateStore:
                 return True
             return False
 
-    def outbox(self) -> List[Dict[str, Any]]:
+    def outbox(self) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._outbox)
 
@@ -129,7 +129,7 @@ class StateStore:
             self._state["subscriptions"][thread_id] = worker_id
             self._save()
 
-    def subscriptions(self) -> Dict[str, str]:
+    def subscriptions(self) -> dict[str, str]:
         with self._lock:
             return dict(self._state["subscriptions"])
 
@@ -140,7 +140,7 @@ class StateStore:
 
     # ---------------------------------------------------------- 观察上下文 (跨任务上下文持久化)
 
-    def save_context(self, entry: Dict[str, Any], limit: int = 40) -> None:
+    def save_context(self, entry: dict[str, Any], limit: int = 40) -> None:
         """把一条观察上下文追加进持久状态 (环形缓冲, 保留最近 limit 条)。
 
         与 Router 的内存环形缓冲同构: 崩溃/重启后 recent_context() 仍可用。
@@ -152,14 +152,14 @@ class StateStore:
                 del ctx[:len(ctx) - limit]
             self._save()
 
-    def load_context(self) -> List[Dict[str, Any]]:
+    def load_context(self) -> list[dict[str, Any]]:
         """读取全部持久化上下文 (供 Router 重启回填)。"""
         with self._lock:
             return list(self._state.get("context", []))
 
     # ---------------------------------------------------------- 统计
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "tickets": len(self._state["tickets"]),

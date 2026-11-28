@@ -20,17 +20,17 @@ NOTIF_SESSION_UPDATE = "session/update"
 NOTIF_TASK_UPDATE = "task/update"
 
 
-def build_request(method: str, params: Optional[Dict[str, Any]] = None, req_id: Any = 1) -> Dict[str, Any]:
+def build_request(method: str, params: Optional[dict[str, Any]] = None, req_id: Any = 1) -> dict[str, Any]:
     """构造一条 JSON-RPC 请求 (server 内部用于测试/回显, 主要用 emit_*)。"""
-    msg: Dict[str, Any] = {"jsonrpc": "2.0", "method": method, "id": req_id}
+    msg: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "id": req_id}
     if params is not None:
         msg["params"] = params
     return msg
 
 
-def build_response(req_id: Any, result: Optional[Dict[str, Any]] = None,
-                   error: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    msg: Dict[str, Any] = {"jsonrpc": "2.0", "id": req_id}
+def build_response(req_id: Any, result: Optional[dict[str, Any]] = None,
+                   error: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    msg: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id}
     if error is not None:
         msg["error"] = error
     else:
@@ -38,27 +38,27 @@ def build_response(req_id: Any, result: Optional[Dict[str, Any]] = None,
     return msg
 
 
-def build_notification(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+def build_notification(method: str, params: dict[str, Any]) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "method": method, "params": params}
 
 
 def build_initialize_result(
     session_id: str,
-    agent_info: Dict[str, str],
+    agent_info: dict[str, str],
     model: str,
-    model_info: Dict[str, str],
-    tools: Iterable[Dict[str, Any]],
-    slash_commands: Iterable[Dict[str, str]],
+    model_info: dict[str, str],
+    tools: Iterable[dict[str, Any]],
+    slash_commands: Iterable[dict[str, str]],
     workspace_folder: str,
-    auth_methods: Optional[Iterable[Dict[str, Any]]] = None,
+    auth_methods: Optional[Iterable[dict[str, Any]]] = None,
     protocol_version: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """`initialize` 的回执体 (对齐 kimi/opencode ACP 字段)。
 
     ``protocol_version``（融合层新增）：开启 ``fusion.acp_enhanced`` 时由
     ``negotiate_version`` 得出并回传，便于遵循 ACP 约定的 IDE 校验兼容性。
     """
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "sessionId": session_id,
         "session": {"sessionId": session_id},
         "agentInfo": agent_info,
@@ -74,14 +74,14 @@ def build_initialize_result(
     return result
 
 
-def emit(writer: Any, msg: Dict[str, Any]) -> None:
+def emit(writer: Any, msg: dict[str, Any]) -> None:
     """线程安全地写出一条 NDJSON 消息 (writer: 带 .write/.flush 的对象)。"""
     line = json.dumps(msg, ensure_ascii=False)
     writer.write(line + "\n")
     writer.flush()
 
 
-def read_messages(reader: Any) -> Iterator[Dict[str, Any]]:
+def read_messages(reader: Any) -> Iterator[dict[str, Any]]:
     """从 reader (支持 .readline()) 逐行解析 NDJSON-RPC 消息。"""
     for raw in reader:
         if isinstance(raw, bytes):
@@ -114,9 +114,9 @@ class LineBuffer:
     def __init__(self) -> None:
         self._buf = b""
 
-    def feed(self, chunk: bytes) -> List[bytes]:
+    def feed(self, chunk: bytes) -> list[bytes]:
         self._buf += chunk
-        lines: List[bytes] = []
+        lines: list[bytes] = []
         while True:
             idx = self._buf.find(b"\n")
             if idx < 0:
@@ -125,7 +125,7 @@ class LineBuffer:
             self._buf = self._buf[idx + 1:]
         return lines
 
-    def flush(self) -> List[bytes]:
+    def flush(self) -> list[bytes]:
         if self._buf:
             out = [self._buf]
             self._buf = b""
@@ -136,7 +136,7 @@ class LineBuffer:
         self._buf = b""
 
 
-def parse_frame(line: str) -> Dict[str, Any]:
+def parse_frame(line: str) -> dict[str, Any]:
     """解析单行 JSON-RPC 文本为归一化字典。
 
     返回固定结构 ``{"jsonrpc","id","method","params","result","error"}``，缺失填
@@ -167,7 +167,7 @@ def parse_frame(line: str) -> Dict[str, Any]:
     }
 
 
-def read_messages_robust(reader: Any) -> Iterator[Dict[str, Any]]:
+def read_messages_robust(reader: Any) -> Iterator[dict[str, Any]]:
     """错误容忍的 NDJSON-RPC 消息迭代器（融合层）。
 
     与 ``read_messages`` 行为兼容：逐行解析、跳过空行与非法帧。区别是用

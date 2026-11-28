@@ -34,10 +34,10 @@ def _read_text_safe(path: Path, limit: int = 200_000) -> str:
         return ""
 
 
-def detect_project(workspace: Path) -> Dict[str, Any]:
+def detect_project(workspace: Path) -> dict[str, Any]:
     """扫描工作区, 返回项目元信息 (纯只读, 不写盘)。"""
     ws = Path(workspace)
-    info: Dict[str, Any] = {
+    info: dict[str, Any] = {
         "name": ws.name or "project",
         "languages": [],
         "package_manager": "",
@@ -80,7 +80,6 @@ def detect_project(workspace: Path) -> Dict[str, Any]:
                         break
                 except Exception as exc:  # noqa: BLE001
                     log.warning("detect_project(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
     if has_py:
         info["languages"].append("python")
 
@@ -94,7 +93,7 @@ def detect_project(workspace: Path) -> Dict[str, Any]:
         info["package_manager"] = "pip"
 
     # ---- Node ----
-    pkg_json: Dict[str, Any] = {}
+    pkg_json: dict[str, Any] = {}
     if has("package.json"):
         info["languages"].append("javascript")
         info["package_manager"] = "npm"
@@ -173,14 +172,14 @@ def detect_project(workspace: Path) -> Dict[str, Any]:
     return info
 
 
-def render_tuan_md(info: Dict[str, Any]) -> str:
+def render_tuan_md(info: dict[str, Any]) -> str:
     """把检测结果渲染成 TUAN.md 正文。"""
     langs = "、".join(info["languages"]) or "未识别"
     pkm = info["package_manager"] or "未检测到"
     tfw = info["test_framework"] or "未检测到"
     fws = "、".join(info["frameworks"]) or "未检测到"
 
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(f"# TUAN.md — 青小团项目规则: {info['name']}")
     lines.append("")
     lines.append("> 本文件由 `/init` 自动生成, 描述项目概况与常用命令, 供 Agent 快速上手。")

@@ -21,8 +21,8 @@ class HermesAdapter(AgentAdapter):
     description = "本地通用代理; 任务执行与编排"
     command = ("hermes",)
     verify = "hermes"
-    # 打分权重: gantong (感通, 创意工坊) 模式最契合; 通用任务也可用
-    weights = {"chat": 3, "collaboration": 2, "lingma": 2, "gantong": 5, "boundless": 3}
+    # 打分权重: auto (创意工坊) 模式最契合; 通用任务也可用
+    weights = {"chat": 3, "sync": 2, "auto": 2, "yolo": 3}
 
     async def build_command(self, task: TaskRequest) -> list:
         # 允许用户通过环境变量覆盖命令名 (如 hermes-agent / my-hermes)

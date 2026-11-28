@@ -405,7 +405,7 @@ class TestUnregisteredOwner:
         assert after == before + 1
 
     def test_miss_stats_is_bounded(self):
-        """尾部归并 <other>，不做无界增长。"""
+        """尾部归并 <other>，不做无畏增长。"""
         for i in range(80):
             HookTrigger(owner="m-%d" % i).config_change(source="x")
         d = owner_miss_stats()

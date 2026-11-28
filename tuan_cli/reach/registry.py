@@ -13,17 +13,17 @@ from typing import Any, Dict, List, Optional
 from .base import Channel, ReachResult
 from .channels import build_channels
 
-_CHANNELS: Optional[List[Channel]] = None
+_CHANNELS: Optional[list[Channel]] = None
 
 
-def _channels() -> List[Channel]:
+def _channels() -> list[Channel]:
     global _CHANNELS
     if _CHANNELS is None:
         _CHANNELS = build_channels()
     return _CHANNELS
 
 
-def list_channels() -> List[Dict[str, Any]]:
+def list_channels() -> list[dict[str, Any]]:
     """频道清单 (名称/描述/后端链), 供 /reach channels 与 doctor。"""
     return [{"name": c.name, "description": c.description,
              "backends": [b.name for b in c.backends]} for c in _channels()]
@@ -50,7 +50,7 @@ def fetch(target: str, channel: Optional[str] = None) -> ReachResult:
             return ReachResult(ok=False, text="", error=f"未知频道 {channel!r} (可用: {known})")
     else:
         ch = route(target)
-    attempts: List[Dict[str, Any]] = []
+    attempts: list[dict[str, Any]] = []
     for backend in ch.backends:
         try:
             ok, text, meta = backend.fn(target)

@@ -38,7 +38,7 @@ _MAX_FEATURES = 64
 # 学习超参
 _DEFAULT_LR = 0.9           # 基础学习率 (高: 1~2 次反馈即跨过阈值)
 
-# 权重硬边界: 感知器可以学习, 但不能把单个特征推到无界 —— 连续反馈 (或误标)
+# 权重硬边界: 感知器可以学习, 但不能把单个特征推到yolo —— 连续反馈 (或误标)
 # 会把权重单调放大, 最终让一条普通命令越过 deny。上下界让「学习」始终有界,
 # 与 security_classifier 的 ±_LEARNER_MAX_DELTA 校准带形成双保险。
 _WEIGHT_MIN = -60.0
@@ -79,7 +79,7 @@ def _sign_state_text(text: str, key: bytes) -> str:
 class LearnerState:
     """学习者状态 (权重 + 元数据), 可整体序列化。"""
 
-    weights: Dict[str, float] = field(default_factory=dict)
+    weights: dict[str, float] = field(default_factory=dict)
     version: int = 1
     updates: int = 0                 # 累计在线更新次数
     created_at: float = 0.0
@@ -88,7 +88,7 @@ class LearnerState:
     n_danger: int = 0
     n_safe: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
             "weights": self.weights,
@@ -100,7 +100,7 @@ class LearnerState:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "LearnerState":
+    def from_dict(cls, data: dict[str, Any]) -> LearnerState:
         st = cls()
         st.version = int(data.get("version", 1))
         w = data.get("weights", {})
@@ -128,7 +128,7 @@ class SecurityLearner:
     def __init__(
         self,
         home: Optional[Path] = None,
-        initial_weights: Optional[Dict[str, float]] = None,
+        initial_weights: Optional[dict[str, float]] = None,
         lr: float = _DEFAULT_LR,
         persist: bool = True,
     ) -> None:
@@ -143,7 +143,7 @@ class SecurityLearner:
 
         # 特征键顺序 (与 CommandFeatures.extract 对齐, 保证向量同构)
         from .security_classifier import CommandFeatures, _FEATURE_RISK_WEIGHTS
-        self._feature_keys: List[str] = list(_FEATURE_RISK_WEIGHTS.keys())
+        self._feature_keys: list[str] = list(_FEATURE_RISK_WEIGHTS.keys())
 
         # 冷启动: 优先加载已持久化权重, 否则用静态权重 (行为零回归)
         self._state = self._load_state() or LearnerState(
@@ -155,7 +155,7 @@ class SecurityLearner:
         for k in self._feature_keys:
             self._state.weights.setdefault(k, _FEATURE_RISK_WEIGHTS.get(k, 0.0))
 
-        self._last_update: Dict[str, Any] = {}
+        self._last_update: dict[str, Any] = {}
 
     # ------------------------------------------------------------ 持久化
 
@@ -210,14 +210,14 @@ class SecurityLearner:
 
     # ------------------------------------------------------------ 特征向量
 
-    def _vectorize(self, command: str) -> List[float]:
+    def _vectorize(self, command: str) -> list[float]:
         """把命令映射为特征向量 (与 security_classifier 同构)。
 
         布尔特征 -> 0.0/1.0; 数值特征 -> 归一化到 [0, 1]。
         """
         from .security_classifier import CommandFeatures
         feats = CommandFeatures.extract(command)
-        vec: List[float] = []
+        vec: list[float] = []
         for k in self._feature_keys:
             v = feats.get(k, False)
             if isinstance(v, bool):
@@ -230,7 +230,7 @@ class SecurityLearner:
         # 截断到上限
         return vec[:_MAX_FEATURES]
 
-    def _weights_vec(self) -> List[float]:
+    def _weights_vec(self) -> list[float]:
         return [self._state.weights.get(k, 0.0) for k in self._feature_keys]
 
     @staticmethod
@@ -258,7 +258,7 @@ class SecurityLearner:
         w = self._weights_vec()
         return sum(a * b for a, b in zip(vec, w))
 
-    def risk_score_with_features(self, command: str) -> Tuple[float, Dict[str, float]]:
+    def risk_score_with_features(self, command: str) -> tuple[float, dict[str, float]]:
         """返回 (score, triggered_weights)。
 
         冷启动 (从未更新) 时返回 (0.0, {}) —— 让调用方 (SecurityClassifier)
@@ -270,7 +270,7 @@ class SecurityLearner:
         vec = self._vectorize(command)
         w = self._weights_vec()
         score = 0.0
-        triggered: Dict[str, float] = {}
+        triggered: dict[str, float] = {}
         for i, k in enumerate(self._feature_keys[:len(vec)]):
             if vec[i] > 0 and w[i] != 0:
                 triggered[k] = w[i]
@@ -282,7 +282,7 @@ class SecurityLearner:
     def observe(self, command: str, label: str,
                 confidence: float = 0.5,
                 evidence: Optional[Sequence[str]] = None,
-                source: str = "") -> Dict[str, Any]:
+                source: str = "") -> dict[str, Any]:
         """在线学习一步。
 
         label: "danger" | "safe" —— 用户/审计对该命令的实际判定。
@@ -426,14 +426,14 @@ class SecurityLearner:
         return self._state
 
     @property
-    def weights(self) -> Dict[str, float]:
+    def weights(self) -> dict[str, float]:
         return dict(self._state.weights)
 
     @property
     def is_persistent(self) -> bool:
         return self._weights_path is not None and self._weights_path.is_file()
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         from .security_classifier import _FEATURE_RISK_WEIGHTS
         deltas = {
             k: round(float(w) - float(_FEATURE_RISK_WEIGHTS.get(k, 0.0)), 2)
@@ -456,7 +456,7 @@ class SecurityLearner:
             "last_update": self._last_update,
         }
 
-    def explain(self, command: str) -> Dict[str, Any]:
+    def explain(self, command: str) -> dict[str, Any]:
         """解释一条命令的多路裁决 (静态基线 / 学习权重 / 护栏)。
 
         返回学习器口径的静态分与学习分 (同一套归一化特征向量, 可直接比较)、
@@ -473,7 +473,7 @@ class SecurityLearner:
         )
 
         vec = self._vectorize(command)
-        contribs: List[Dict[str, Any]] = []
+        contribs: list[dict[str, Any]] = []
         static_score = 0.0
         learned_score = 0.0
         for i, k in enumerate(self._feature_keys[:len(vec)]):
@@ -499,7 +499,7 @@ class SecurityLearner:
                 return "confirm"
             return "allow"
 
-        guardrails: Dict[str, Optional[bool]] = {
+        guardrails: dict[str, Optional[bool]] = {
             "hard_redline": None,
             "redline": None,
             "benign_whitelist": None,
@@ -531,7 +531,7 @@ class SecurityLearner:
             "bounds": [_WEIGHT_MIN, _WEIGHT_MAX],
         }
 
-    def reset(self, initial_weights: Optional[Dict[str, float]] = None) -> None:
+    def reset(self, initial_weights: Optional[dict[str, float]] = None) -> None:
         """重置为冷启动 (可选给定初始权重)。"""
         from .security_classifier import _FEATURE_RISK_WEIGHTS
         base = dict(initial_weights or _FEATURE_RISK_WEIGHTS)

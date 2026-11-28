@@ -48,7 +48,7 @@ def _p(regex: str) -> re.Pattern:
     return re.compile(regex)
 
 
-_RULES: List[SecretRule] = [
+_RULES: list[SecretRule] = [
     SecretRule(
         secret_type="aws_access_key",
         pattern=_p(r"\bAKIA[0-9A-Z]{16}\b"),
@@ -135,9 +135,9 @@ def _mask_hit(text: str) -> str:
     return f"{text[:4]}…{text[-4:]}"
 
 
-def scan_text(content: str, *, path: str = "") -> List[SecretFinding]:
+def scan_text(content: str, *, path: str = "") -> list[SecretFinding]:
     """扫描一段文本, 返回命中的密钥发现 (按出现顺序)。绝不抛异常。"""
-    findings: List[SecretFinding] = []
+    findings: list[SecretFinding] = []
     if not content:
         return findings
     lines = content.splitlines()
@@ -169,7 +169,7 @@ _DEFAULT_SKIP_DIRS = {
 _MAX_FILE_BYTES = 1_000_000
 
 
-def scan_file(file_path: Path) -> List[SecretFinding]:
+def scan_file(file_path: Path) -> list[SecretFinding]:
     """扫描单个文件 (读取失败/过大/二进制则跳过)。"""
     try:
         p = Path(file_path)
@@ -192,7 +192,7 @@ def scan_directory(
     *,
     skip_dirs: Optional[Iterable[str]] = None,
     max_files: int = 2000,
-) -> List[SecretFinding]:
+) -> list[SecretFinding]:
     """递归扫描目录中的所有文本文件, 聚合发现。
 
     - 跳过 ``skip_dirs`` 指定的目录 (默认 ``_DEFAULT_SKIP_DIRS``);
@@ -203,7 +203,7 @@ def scan_directory(
     if not root.exists():
         return []
     skip = set(_DEFAULT_SKIP_DIRS if skip_dirs is None else skip_dirs)
-    findings: List[SecretFinding] = []
+    findings: list[SecretFinding] = []
     scanned = 0
     for dirpath, dirnames, filenames in os.walk(root):
         # 原地剪枝: 不进入跳过目录
@@ -219,7 +219,7 @@ def scan_directory(
 
 # ------------------------------------------------------------ 与安全总线集成
 
-def emit_findings(bus: Any, findings: List[SecretFinding]) -> int:
+def emit_findings(bus: Any, findings: list[SecretFinding]) -> int:
     """把高危发现汇入安全事件总线, 返回汇入条数 (bus 为 None 时返回 0)。
 
     用于审计留痕: 扫描出的密钥泄露事件可在 ``security_bus`` / 审计日志中追溯。
@@ -252,7 +252,7 @@ def emit_findings(bus: Any, findings: List[SecretFinding]) -> int:
     return n
 
 
-def summarize(findings: List[SecretFinding]) -> str:
+def summarize(findings: list[SecretFinding]) -> str:
     """生成人类可读的扫描报告 (CLI / TUI 输出用)。"""
     if not findings:
         return "✓ 未发现明文密钥泄露"

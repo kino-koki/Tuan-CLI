@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 # 索引缓存: ext_index_build 的结果供 ext_index_query 复用 (进程内)。
 # 按工作区隔离, 避免切换工作区后查到上一个工作区残留的旧索引 (stale)。
-_INDEX_CACHE: Dict[str, Any] = {}
+_INDEX_CACHE: dict[str, Any] = {}
 
 
 def _maybe_json(value: Any) -> Any:

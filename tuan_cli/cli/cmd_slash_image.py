@@ -103,6 +103,5 @@ def _cmd_image_generate(agent: Any, arg: str) -> None:
                     ui.info("(已自动挂接, 视觉模型下轮可查看)")
                 except Exception as exc:  # noqa: BLE001
                     log.warning("_cmd_image_generate(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
     except Exception as exc:  # noqa: BLE001
         ui.error(f"图片生成失败: {exc}")

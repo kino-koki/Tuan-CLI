@@ -161,7 +161,7 @@ TRANSLATIONS = {
     "setup.done": "セットアップ完了! 現在のモデル: {model}",
     "setup.wip": "無効な選択です。tuan setup を再実行してください",
     "setup.full_title": "詳細セットアップ",
-    "setup.mode_prompt": "  実行モード [standard] (standard/yolo): ",
+    "setup.mode_prompt": "  モード番号を選択 [1-4] (既定 1 sync): ",
     "setup.effort_prompt": "  推論レベル [high] (low/medium/high): ",
     "setup.temp_prompt": "  温度 [0.7] (0~2): ",
     "setup.max_tokens_prompt": "  最大出力トークン [8192]: ",

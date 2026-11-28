@@ -42,13 +42,13 @@ def _resolve_session_file(sid: str) -> Optional[Path]:
     return files[0] if files else None
 
 
-def _reconstruct_usage(path: Path) -> Dict[str, int]:
+def _reconstruct_usage(path: Path) -> dict[str, int]:
     """从会话 JSONL 的 usage 事件重建 total_usage (跨进程可观测)。
 
     每条 usage 事件形如 {"type": "usage", "delta": {prompt_tokens, ...}}:
     token 计数嵌套在 delta 里。聚合为总量; 同时兼容顶层平铺格式。
     """
-    total: Dict[str, int] = {}
+    total: dict[str, int] = {}
     if not path.exists():
         return total
     with path.open("r", encoding="utf-8") as fh:

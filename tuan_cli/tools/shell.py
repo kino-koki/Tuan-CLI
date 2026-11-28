@@ -240,7 +240,7 @@ def _get_confirmer() -> MultiStageConfirm:
         return _confirmer
 
 
-def _ask_confirm(confirm_fn: Any, warning: str) -> "tuple[bool, bool]":
+def _ask_confirm(confirm_fn: Any, warning: str) -> tuple[bool, bool]:
     """安全调用一次确认通道。
 
     返回 (用户是否同意, 确认通道是否故障)。通道异常时按 fail-closed 语义
@@ -258,7 +258,7 @@ _ALLOW: Any = object()
 
 # 阶段函数共享状态: 在阶段之间传递派生数据 (如 gate_verdict 的确认要求、
 # safety_check 的判定结果), 避免阶段函数互相依赖或污染 ctx。
-GuardState = Dict[str, Any]
+GuardState = dict[str, Any]
 
 
 def _emit_guard_security_event(command: str, event_type: str, payload: dict) -> None:
@@ -628,7 +628,7 @@ def _guard_safety_check(ctx: ToolContext, command: str, state: GuardState) -> An
         # 却 return _ALLOW 静默放行。安全组件故障时必须拒绝执行。
         log.error("safety_check 异常, fail-closed 拒绝执行: %s", exc)
         return (f"[已拦截] safety_check 服务异常 (fail-closed, 不静默放行): "
-                f"{type(exc).__name__}: {exc}")
+                f"{safe_exception_text(exc)}")
     state["safety_verdict"] = verdict
     risk = (verdict.get("risk") or "none").lower()
     block = bool(verdict.get("block"))
@@ -747,7 +747,7 @@ def _guard_exfil(ctx: ToolContext, command: str, state: GuardState) -> Any:
 
 
 # 审计 P1-07: 良性前缀命令 -> 对应的构建/测试文件 (真正执行体所在)
-_BUILD_FILE_HINTS: Dict[str, tuple] = {
+_BUILD_FILE_HINTS: dict[str, tuple] = {
     "make": ("Makefile", "makefile", "GNUmakefile"),
     "npm": ("package.json",),
     "pnpm": ("package.json",),
@@ -864,7 +864,6 @@ def _kill_proc_tree(proc: subprocess.Popen) -> None:
             proc.kill()
         except Exception as exc:
             log.warning("_kill_proc_tree(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> Any:

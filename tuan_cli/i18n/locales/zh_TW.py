@@ -161,7 +161,7 @@ TRANSLATIONS = {
     "setup.done": "設定完成! 目前模型: {model}",
     "setup.wip": "無效選擇, 請重新執行 tuan setup",
     "setup.full_title": "完整設定",
-    "setup.mode_prompt": "  運行模式 [standard] (standard/yolo): ",
+    "setup.mode_prompt": "  選擇模式編號 [1-5] (預設 1 協同): ",
     "setup.effort_prompt": "  推理投入 [high] (low/medium/high): ",
     "setup.temp_prompt": "  溫度 [0.7] (0~2): ",
     "setup.max_tokens_prompt": "  最大輸出 token [8192]: ",

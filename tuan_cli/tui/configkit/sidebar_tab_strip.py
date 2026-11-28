@@ -92,7 +92,7 @@ class Rect:
                 and self.x <= px < self.right
                 and self.y <= py < self.bottom)
 
-    def to_dict(self) -> Dict[str, int]:
+    def to_dict(self) -> dict[str, int]:
         return {"x": self.x, "y": self.y,
                 "width": self.width, "height": self.height}
 
@@ -108,7 +108,7 @@ class TabTarget(Generic[Id]):
 class TabStrip(Generic[Id]):
     """对齐 ``TabStrip<'a, Id>`` 三字段。"""
 
-    ids: Tuple[Id, ...]
+    ids: tuple[Id, ...]
     selected: Optional[Id] = None
     tab_width: int = 0
 
@@ -121,7 +121,7 @@ class TabStrip(Generic[Id]):
                 return i
         return None
 
-    def targets(self, area: Rect) -> Tuple[List[Tuple[int, Id, Rect]], Rect]:
+    def targets(self, area: Rect) -> tuple[list[tuple[int, Id, Rect]], Rect]:
         """逐值对齐上游几何；**render 与 hit 共用这一份**。"""
         width = max(0, area.width - RIGHT_RESERVE)
         plus = min(width, PLUS_WIDTH)
@@ -133,7 +133,7 @@ class TabStrip(Generic[Id]):
         sel = self.selected_index()
         first = (sel + 1 - count) if sel is not None else 0
         first = max(0, first)
-        tabs: List[Tuple[int, Id, Rect]] = []
+        tabs: list[tuple[int, Id, Rect]] = []
         for index in range(first, min(first + count, len(self.ids))):
             x = area.x + (index - first) * tab_width
             tabs.append((index, self.ids[index],
@@ -155,10 +155,10 @@ class TabStrip(Generic[Id]):
         self, area: Rect, add_state: TabState,
         selected_state: TabState,
         label: Callable[[int, Id], str],
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """本地化：返回渲染计划（供 hit/render 一致性自检）。"""
         tabs, add = self.targets(area)
-        plan: List[Dict[str, Any]] = []
+        plan: list[dict[str, Any]] = []
         for index, ident, rect in tabs:
             state = (selected_state
                      if add_state is TabState.ABSENT
@@ -173,7 +173,7 @@ class TabStrip(Generic[Id]):
 
     def render(self, area: Rect, add_state: TabState,
                selected_state: TabState,
-               label: Callable[[int, Id], str]) -> List[Dict[str, Any]]:
+               label: Callable[[int, Id], str]) -> list[dict[str, Any]]:
         """对齐 ``render()``：样式三态映射 + `" + "` 用 add_state。"""
         return self.render_plan(area, add_state, selected_state, label)
 
@@ -181,9 +181,9 @@ class TabStrip(Generic[Id]):
         self, area: Rect, add_state: TabState,
         selected_state: TabState,
         label: Callable[[int, Id], str],
-    ) -> List[str]:
+    ) -> list[str]:
         """本地化增强：逐格核对「点到的 == 看到的」，返回问题列表。"""
-        problems: List[str] = []
+        problems: list[str] = []
         plan = self.render_plan(area, add_state, selected_state, label)
         for entry in plan:
             r = entry["rect"]
@@ -212,7 +212,7 @@ def style_token(state: TabState) -> str:
     }[state]
 
 
-def constants() -> Dict[str, Any]:
+def constants() -> dict[str, Any]:
     return {"plus_width": PLUS_WIDTH, "right_reserve": RIGHT_RESERVE,
             "add_label": ADD_LABEL, "tab_height": TAB_HEIGHT,
             "states": [s.value for s in TabState]}

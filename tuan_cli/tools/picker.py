@@ -21,7 +21,7 @@ from .base import Tool, ToolContext, string_prop
 _KW_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{1,}|[一-鿿]{2,}")
 
 
-def _extract_keywords(task: str) -> List[str]:
+def _extract_keywords(task: str) -> list[str]:
     """从任务描述里粗提取关键词 (去重、保序)。"""
     return list(dict.fromkeys(_KW_RE.findall(task or "")))
 

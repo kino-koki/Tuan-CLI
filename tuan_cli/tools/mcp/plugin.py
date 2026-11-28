@@ -83,7 +83,7 @@ def _log_mcp_failure(server_name: str, exc: BaseException, *, remote: bool = Fal
         log.warning("%s 接入失败: %s", prefix, exc)
 
 
-def _build_security_policy(server_config: Dict[str, Any], global_config: Any) -> MCPSecurityPolicy:
+def _build_security_policy(server_config: dict[str, Any], global_config: Any) -> MCPSecurityPolicy:
     """构建安全策略 (服务器级配置覆盖全局配置)。"""
     security_config = server_config.get("security", {})
 
@@ -126,7 +126,7 @@ def _build_security_policy(server_config: Dict[str, Any], global_config: Any) ->
     )
 
 
-def _build_stdio_clients(config: Any, multitransport_enabled: bool) -> List[MCPClient]:
+def _build_stdio_clients(config: Any, multitransport_enabled: bool) -> list[MCPClient]:
     """构建 stdio 客户端（仅 ``command`` 类 server）。远程 server 交由融合层处理。"""
     servers = config.get("mcp.servers", []) or []
     clients = []
@@ -159,12 +159,12 @@ def _build_stdio_clients(config: Any, multitransport_enabled: bool) -> List[MCPC
 def register_mcp_tool(
     registry: Any,
     server_name: str,
-    spec: Dict[str, Any],
+    spec: dict[str, Any],
     security_policy: Optional[MCPSecurityPolicy],
-    call_fn: Callable[[str, Dict[str, Any]], str],
+    call_fn: Callable[[str, dict[str, Any]], str],
     safe_names: bool = False,
     on_tool: Optional[Callable] = None,
-) -> Optional["Tool"]:
+) -> Optional[Tool]:
     """把单个 MCP 工具注册进原生 ``tool_registry``。
 
     原生 stdio 与融合层（http/sse）共用此函数，保证安全策略（黑名单/注入扫描/确认）
@@ -226,7 +226,6 @@ def register_mcp_tool(
                 return f"[MCP 安全拦截] 工具 {remote_name} 参数检测到注入: {', '.join(threats)}"
         except Exception as exc:  # noqa: BLE001
             log.warning("handler(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         # 如果需要确认, 检查上下文
         if needs_confirm:
             confirm_fn = getattr(_ctx, 'confirm', None)
@@ -267,7 +266,7 @@ class MCPPlugin(Plugin):
 
     def __init__(self) -> None:
         super().__init__()
-        self._clients: List[MCPClient] = []
+        self._clients: list[MCPClient] = []
         self._mt: Any = None  # 融合层多传输管理器（仅开关开启时存在）
         self._safe_names: bool = False
         self._engine: Any = None  # MCP Tool Search 引擎 (以下载模式下不为 None)
@@ -355,7 +354,7 @@ class MCPPlugin(Plugin):
         except Exception as exc:  # noqa: BLE001
             log.error("MCP 融合层（多传输）启动失败: %s", exc)
 
-    def _register_tool(self, registry: Any, client: MCPClient, spec: Dict[str, Any]) -> None:
+    def _register_tool(self, registry: Any, client: MCPClient, spec: dict[str, Any]) -> None:
         register_mcp_tool(
             registry,
             client.name,
@@ -372,7 +371,6 @@ class MCPPlugin(Plugin):
                 client.stop()
             except Exception as exc:  # noqa: BLE001
                 log.warning("MCPPlugin.deactivate(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         if self._engine is not None:
             try:
                 registry = kernel.get("tool_registry")
@@ -380,12 +378,10 @@ class MCPPlugin(Plugin):
                     registry.tool_search_engine = None
             except Exception as exc:  # noqa: BLE001
                 log.warning("MCPPlugin.deactivate(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             self._engine = None
         if self._mt is not None:
             try:
                 self._mt.shutdown()
             except Exception as exc:  # noqa: BLE001
                 log.warning("MCPPlugin.deactivate(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             self._mt = None

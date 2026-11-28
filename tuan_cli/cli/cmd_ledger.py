@@ -46,7 +46,7 @@ def _fmt_time(ts: float) -> str:
         return "-"
 
 
-def _rec_dict(rec: Dict[str, Any]) -> Dict[str, Any]:
+def _rec_dict(rec: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": rec.get("id", ""),
         "ts": rec.get("ts", 0),

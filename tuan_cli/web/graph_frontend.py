@@ -117,16 +117,33 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
 <main>
   <aside>
     <h3>节点类型</h3>
+    <h4 style="margin:6px 0 4px;color:var(--muted);font-size:11px;">基础</h4>
     <div class="palette-item" draggable="true" data-type="text">text
       <small>常量文本输出</small></div>
     <div class="palette-item" draggable="true" data-type="identity">identity
       <small>透传输入</small></div>
     <div class="palette-item" draggable="true" data-type="concat">concat
       <small>拼接多输入</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">LLM / 动效</h4>
     <div class="palette-item" draggable="true" data-type="llm_call">llm_call
       <small>经 ModelGateway 直调模型</small></div>
     <div class="palette-item" draggable="true" data-type="codeanim">codeanim
       <small>出单帧 / 整片视频</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">扩散生成</h4>
+    <div class="palette-item" draggable="true" data-type="diffusion_image">扩散 · 文生图
+      <small>FLUX / SDXL / gpt-image-1</small></div>
+    <div class="palette-item" draggable="true" data-type="diffusion_video">扩散 · 视频生成
+      <small>Wan2.2 T2V/I2V · sora-2</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">音频</h4>
+    <div class="palette-item" draggable="true" data-type="audio_tts">TTS 旁白
+      <small>edge-tts / pyttsx3 / 内置</small></div>
+    <div class="palette-item" draggable="true" data-type="audio_music">音频合成
+      <small>ffmpeg lavfi 正弦/方波</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">编码 / 保存</h4>
+    <div class="palette-item" draggable="true" data-type="video_encode">视频编码
+      <small>多图→mp4 (ffmpeg)</small></div>
+    <div class="palette-item" draggable="true" data-type="media_save">媒体保存
+      <small>复制上游产物到 workspace</small></div>
   </aside>
   <div id="canvas"></div>
   <div id="results">
@@ -163,6 +180,12 @@ const NODE_META = {
   concat:  {inputs:["a","b"], outputs:["out"], params:{separator:" "}},
   llm_call:{inputs:[], outputs:["out","project_json"], params:{prompt:"Explain AI in one line", intent:"", provider_id:"", max_tokens:200}},
   codeanim:{inputs:["project_json"], outputs:["out"], params:{mode:"frame", t:0, fps:30, project_json:{width:640,height:360,fps:30,duration:2,nodes:[{type:"bg",start:0,end:2,props:{type:"solid"}}]}}},
+  diffusion_image:{inputs:[], outputs:["image"], params:{prompt:"A serene mountain landscape at sunset", model:"", width:1024, height:1024, steps:0, seed:0}},
+  diffusion_video:{inputs:["image"], outputs:["video"], params:{prompt:"Cinematic slow motion of ocean waves", image_path:"", model:"", duration:5.0, aspect_ratio:"16:9"}},
+  audio_tts:{inputs:[], outputs:["audio"], params:{text:"欢迎使用 Tuan-CLI 视频工作台", voice:"", lang:"zh", engine:"auto"}},
+  audio_music:{inputs:[], outputs:["audio"], params:{duration:5.0, freq:440.0, waveform:"sine", volume:0.5}},
+  video_encode:{inputs:["image","audio"], outputs:["video"], params:{fps:30, duration:3.0}},
+  media_save:{inputs:["media"], outputs:["out"], params:{}},
 };
 
 function nid(){ return "n" + (nextId++); }
@@ -240,6 +263,43 @@ function bodyFor(n){
       <label>t</label><input data-param="t" value="${esc(p.t??"")}">
       <label>fps</label><input data-param="fps" value="${esc(p.fps??"")}">
       <label>project_json (JSON)</label><textarea data-param="project_json" data-json="1">${esc(JSON.stringify(p.project_json||{width:640,height:360,fps:30,duration:2,nodes:[{type:"bg",start:0,end:2,props:{type:"solid"}}]}))}</textarea>`;
+    case "diffusion_image": return `<label>prompt</label><textarea data-param="prompt">${esc(p.prompt||"")}</textarea>
+      <label>model (留空=自动)</label><input data-param="model" value="${esc(p.model||"")}" list="imgModelOptions">
+      <datalist id="imgModelOptions"></datalist>
+      <label>width</label><input data-param="width" value="${esc(p.width??"")}">
+      <label>height</label><input data-param="height" value="${esc(p.height??"")}">
+      <label>steps (0=默认)</label><input data-param="steps" value="${esc(p.steps??"")}">
+      <label>seed (0=随机)</label><input data-param="seed" value="${esc(p.seed??"")}">`;
+    case "diffusion_video": return `<label>prompt</label><textarea data-param="prompt">${esc(p.prompt||"")}</textarea>
+      <label>image_path (留空=T2V)</label><input data-param="image_path" value="${esc(p.image_path||"")}">
+      <label>model (留空=自动)</label><input data-param="model" value="${esc(p.model||"")}" list="vidModelOptions">
+      <datalist id="vidModelOptions"></datalist>
+      <label>duration (秒)</label><input data-param="duration" value="${esc(p.duration??"")}">
+      <label>aspect_ratio</label><select data-param="aspect_ratio">
+        <option value="16:9" ${p.aspect_ratio==="16:9"?"selected":""}>16:9</option>
+        <option value="9:16" ${p.aspect_ratio==="9:16"?"selected":""}>9:16</option>
+        <option value="1:1" ${p.aspect_ratio==="1:1"?"selected":""}>1:1</option></select>`;
+    case "audio_tts": return `<label>text</label><textarea data-param="text">${esc(p.text||"")}</textarea>
+      <label>voice (留空=默认)</label><input data-param="voice" value="${esc(p.voice||"")}">
+      <label>lang</label><select data-param="lang">
+        <option value="zh" ${p.lang==="zh"?"selected":""}>中文</option>
+        <option value="en" ${p.lang==="en"?"selected":""}>English</option></select>
+      <label>engine</label><select data-param="engine">
+        <option value="auto" ${p.engine==="auto"?"selected":""}>自动</option>
+        <option value="synth" ${p.engine==="synth"?"selected":""}>内置 (离线)</option>
+        <option value="edge-tts" ${p.engine==="edge-tts"?"selected":""}>edge-tts</option>
+        <option value="pyttsx3" ${p.engine==="pyttsx3"?"selected":""}>pyttsx3</option></select>`;
+    case "audio_music": return `<label>duration (秒)</label><input data-param="duration" value="${esc(p.duration??"")}">
+      <label>freq (Hz)</label><input data-param="freq" value="${esc(p.freq??"")}">
+      <label>waveform</label><select data-param="waveform">
+        <option value="sine" ${p.waveform==="sine"?"selected":""}>正弦</option>
+        <option value="square" ${p.waveform==="square"?"selected":""}>方波</option>
+        <option value="triangle" ${p.waveform==="triangle"?"selected":""}>三角</option></select>
+      <label>volume (0-1)</label><input data-param="volume" value="${esc(p.volume??"")}">`;
+    case "video_encode": return `<label>fps</label><input data-param="fps" value="${esc(p.fps??"")}">
+      <label>duration (单图循环秒数)</label><input data-param="duration" value="${esc(p.duration??"")}">
+      <small style="color:var(--muted);font-size:11px;">接入: image(可多上游) + audio</small>`;
+    case "media_save": return `<small style="color:var(--muted);font-size:11px;">复制上游媒体产物到 workspace/media/</small>`;
     default: return "";
   }
 }
@@ -373,22 +433,28 @@ $("#runBtn").onclick = async () => {
   refreshRuns();
   (res.logs||[]).forEach(showLog);
   Object.entries(res.results||{}).forEach(([k,v]) => showOut(k,v));
-  // 找 codeanim 整片产物 → 预览 (用 media_rel 拼 /api/media 以便 HTTP 回放)
+  // 找 codeanim / diffusion / audio 产物 → 预览 (用 media_rel 拼 /api/media 以便 HTTP 回放)
   lastMedia = null;
   Object.entries(res.results||{}).forEach(([k,v]) => {
     if(v && (v.media_rel || v.out_path || (v.png_data_url&&v.png_data_url.startsWith("data:")))){
-      const isVid = v.media_rel ? /\\.(mp4|webm)$/i.test(v.media_rel) : /\\.(mp4|webm)$/i.test(String(v.out_path||""));
+      const rel = String(v.media_rel || v.out_path || "");
+      const isVid = /\\.(mp4|webm)$/i.test(rel);
+      const isAud = /\\.(wav|mp3|ogg|flac)$/i.test(rel);
       let url = null, name = k+".bin", ctype = "application/octet-stream";
       if(v.media_rel){
         url = "/api/media?path="+encodeURIComponent(v.media_rel);
         name = v.media_rel.split(/[\\/]/).pop();
-        ctype = isVid ? "video/mp4" : "image/png";
+        ctype = isVid ? "video/mp4" : (isAud ? "audio/wav" : "image/png");
         $("#media").innerHTML += isVid
           ? `<video controls src="${url}"></video>`
-          : `<img src="${url}">`;
+          : (isAud ? `<audio controls src="${url}"></audio>`
+                   : `<img src="${url}">`);
       } else if(isVid){
         $("#media").innerHTML += `<video controls src="${esc(v.out_path)}"></video>`;
         url = v.out_path; name = k+".mp4"; ctype = "video/mp4";
+      } else if(isAud){
+        $("#media").innerHTML += `<audio controls src="${esc(v.out_path)}"></audio>`;
+        url = v.out_path; name = k+".wav"; ctype = "audio/wav";
       } else {
         $("#media").innerHTML += `<img src="${esc(v.png_data_url||v.out_path)}">`;
         url = v.out_path || v.png_data_url; name = k+".png"; ctype = "image/png";
@@ -498,13 +564,16 @@ async function refreshRuns(){
     sel.appendChild(o);
   });
 }
-// 阶段22: 拉取本机已启动的本地模型网关, 填充 llm_call 的 provider_id 下拉提示
+// 拉取可用模型目录, 填充 llm_call/diffusion_* 的下拉提示
 async function refreshProviders(){
   try{
     const res = await api("/api/graph/models");
-    const dl = $("#providerOptions"); if(!dl) return;
-    dl.innerHTML = "";
-    (res.providers||[]).forEach(p => { const o=document.createElement("option"); o.value=p.provider; o.textContent=p.label; dl.appendChild(o); });
+    const dl = $("#providerOptions"); if(dl){ dl.innerHTML = "";
+      (res.providers||[]).forEach(p => { const o=document.createElement("option"); o.value=p.provider; o.textContent=p.label; dl.appendChild(o); }); }
+    const dlImg = $("#imgModelOptions"); if(dlImg){ dlImg.innerHTML = "";
+      (res.image_models||[]).forEach(m => { const o=document.createElement("option"); o.value=m.model; o.textContent=m.label; dlImg.appendChild(o); }); }
+    const dlVid = $("#vidModelOptions"); if(dlVid){ dlVid.innerHTML = "";
+      (res.video_models||[]).forEach(m => { const o=document.createElement("option"); o.value=m.model; o.textContent=m.label; dlVid.appendChild(o); }); }
   }catch(e){ /* 面板不可用时静默 */ }
 }
 function bar(msg, ok){ $("#bars").innerHTML = `<div class="bar ${ok?"ok":"err"}">${esc(msg)}</div>`; }

@@ -44,7 +44,7 @@ def _default_home() -> Path:
 
 # ---------------------------------------------------------------- 内置导出
 
-def export_catalog() -> Dict[str, Any]:
+def export_catalog() -> dict[str, Any]:
     """把内置供应商目录 + 模型清单序列化为可落盘的 dict。"""
     providers = []
     for p in ALL_PROVIDERS:
@@ -72,7 +72,7 @@ def export_catalog() -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- 读写
 
-def load_catalog(home: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+def load_catalog(home: Optional[Path] = None) -> Optional[dict[str, Any]]:
     """读本地目录; 文件缺失 / schema 无效 / JSON 损坏时返回 None (调用方回退内置)。
 
     只读, 不修文件 —— 损坏时静默回退, 由 `tuan models update` 重建。
@@ -91,7 +91,7 @@ def load_catalog(home: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     return data
 
 
-def write_catalog(data: Dict[str, Any], home: Optional[Path] = None) -> Path:
+def write_catalog(data: dict[str, Any], home: Optional[Path] = None) -> Path:
     """原子写本地目录 (tmp + rename), 返回写入路径。
 
     ``generated_at`` 只在调用方未提供时才盖章 —— 写盘原语不得篡改调用方
@@ -118,7 +118,7 @@ def _now_iso() -> str:
 
 # ---------------------------------------------------------------- 合并
 
-def merge_catalog(builtin: Dict[str, Any], local: Dict[str, Any]) -> Dict[str, Any]:
+def merge_catalog(builtin: dict[str, Any], local: dict[str, Any]) -> dict[str, Any]:
     """以内置为基线合并本地目录: 本地新增保留, 同名条目本地优先。
 
     - providers: 按 name 去重; 内置全部在内, 本地同名覆盖, 本地新增追加。
@@ -134,7 +134,7 @@ def merge_catalog(builtin: Dict[str, Any], local: Dict[str, Any]) -> Dict[str, A
     builtin_providers = {p["name"]: p for p in builtin.get("providers", [])}
     local_providers = {p["name"]: p for p in local.get("providers", []) if isinstance(p, dict)}
     # 内置全部 + 本地新增 (同名已由本地覆盖)
-    seen: Dict[str, Any] = {}
+    seen: dict[str, Any] = {}
     for p in builtin.get("providers", []):
         seen[p.get("name")] = p
     for name, p in local_providers.items():
@@ -143,7 +143,7 @@ def merge_catalog(builtin: Dict[str, Any], local: Dict[str, Any]) -> Dict[str, A
 
     bl = builtin.get("model_lists") or {}
     ll = local.get("model_lists") or {}
-    lists: Dict[str, List[str]] = {k: list(v) for k, v in bl.items()}
+    lists: dict[str, list[str]] = {k: list(v) for k, v in bl.items()}
     for k, v in ll.items():
         if isinstance(v, list):
             lists[k] = list(v)
@@ -158,7 +158,7 @@ CUSTOM_PROVIDER_CATEGORY = "自定义供应商"
 DEFAULT_CUSTOM_API_KEY_ENV = "CUSTOM_API_KEY"
 
 
-def add_custom_provider(entry: Any, *, home: Optional[Path] = None) -> Dict[str, Any]:
+def add_custom_provider(entry: Any, *, home: Optional[Path] = None) -> dict[str, Any]:
     """把自定义供应商持久化进本地目录 (一等公民)。
 
     复用 ``ports.oauth.custom_registry.CustomRegistryProviderEntry`` (含 .id/.api/
@@ -178,7 +178,7 @@ def add_custom_provider(entry: Any, *, home: Optional[Path] = None) -> Dict[str,
                 else DEFAULT_CUSTOM_API_KEY_ENV)
     display_name = str(getattr(entry, "name", "") or provider_id)
 
-    model_ids: List[str] = []
+    model_ids: list[str] = []
     for m in model_entries.values() if hasattr(model_entries, "values") else model_entries:
         mid = getattr(m, "id", m) if not isinstance(m, str) else m
         if isinstance(mid, str) and mid:
@@ -212,7 +212,7 @@ def add_custom_provider(entry: Any, *, home: Optional[Path] = None) -> Dict[str,
     return provider_dict
 
 
-def refresh_catalog(home: Optional[Path] = None) -> Tuple[int, int]:
+def refresh_catalog(home: Optional[Path] = None) -> tuple[int, int]:
     """把内置最新清单合并进本地目录并写盘。返回 (供应商数, 模型数)。"""
     local = load_catalog(home)
     builtin = export_catalog()
@@ -224,14 +224,14 @@ def refresh_catalog(home: Optional[Path] = None) -> Tuple[int, int]:
     return catalog_summary(merged)
 
 
-def catalog_summary(data: Dict[str, Any]) -> Tuple[int, int]:
+def catalog_summary(data: dict[str, Any]) -> tuple[int, int]:
     """返回 (供应商数, 模型数)。"""
     n_prov = len(data.get("providers") or [])
     n_models = sum(len(v) for v in (data.get("model_lists") or {}).values())
     return n_prov, n_models
 
 
-def diff_catalog(home: Optional[Path] = None) -> Dict[str, Any]:
+def diff_catalog(home: Optional[Path] = None) -> dict[str, Any]:
     """内置 vs 本地: 统计本地缺失/过期的条目 (仅报告, 不写盘)。"""
     local = load_catalog(home)
     builtin = export_catalog()

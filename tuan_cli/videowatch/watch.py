@@ -53,7 +53,7 @@ def _download_direct(url: str, dest: Path) -> None:
         raise ValueError(f"直链下载失败: {exc}") from exc
 
 
-def resolve_source(source: str, workdir: Path) -> Dict[str, Any]:
+def resolve_source(source: str, workdir: Path) -> dict[str, Any]:
     """把 本地路径 / 视频URL 归一化为本地文件。
 
     返回 {path, cleanup: Callable, origin}。URL 优先 yt-dlp (数百站点),
@@ -107,7 +107,7 @@ def watch_video(source: str, workspace: str = ".",
                 no_dedup: bool = False,
                 question: Optional[str] = None,
                 max_frames: Optional[int] = None,
-                allow_whisper: bool = True) -> Dict[str, Any]:
+                allow_whisper: bool = True) -> dict[str, Any]:
     """观看一个视频, 返回结构化"观看包"。
 
     返回 dict: {source, origin, meta, detail, transcript: {source, segments, tried},
@@ -122,7 +122,7 @@ def watch_video(source: str, workspace: str = ".",
     resolved = resolve_source(source, Path(tempfile.gettempdir()))
     vpath = resolved["path"]
     cleanup = resolved["cleanup"]
-    notes: List[str] = []
+    notes: list[str] = []
     try:
         meta = probe_video(vpath)
         if meta.get("error"):
@@ -147,14 +147,14 @@ def watch_video(source: str, workspace: str = ".",
             notes.append("transcript 档无字幕可用, 自动降级为 swift 抽帧")
         ts = plan_timestamps(float(meta["duration"] or 0.0), eff_tier,
                              start=start, end=end, max_frames=max_frames)
-        fr: Dict[str, Any] = {"frames": [], "dropped": 0, "failed": 0}
+        fr: dict[str, Any] = {"frames": [], "dropped": 0, "failed": 0}
         if ts:
             if not caps["ffmpeg"]:
                 notes.append("ffmpeg 不可用, 跳过抽帧 (转写仍有效)")
             else:
                 fr = extract_frames(vpath, ts, pack_dir, dedup=not no_dedup)
 
-        result: Dict[str, Any] = {
+        result: dict[str, Any] = {
             "source": source,
             "origin": resolved["origin"],
             "detail": tier,
@@ -185,10 +185,10 @@ def watch_video(source: str, workspace: str = ".",
 
 # ---------------------------------------------------------------- 摘要
 
-def summarize(result: Dict[str, Any], max_segments: int = _TRANSCRIPT_EXCERPT_SEGMENTS) -> str:
+def summarize(result: dict[str, Any], max_segments: int = _TRANSCRIPT_EXCERPT_SEGMENTS) -> str:
     """把观看包渲染成模型/用户都易读的文本摘要 (工具输出用)。"""
     meta = result.get("meta") or {}
-    lines: List[str] = []
+    lines: list[str] = []
     dur = meta.get("duration")
     dur_s = f"{int(dur // 60)}:{int(dur % 60):02d}" if isinstance(dur, (int, float)) else "?"
     lines.append(f"视频: {result.get('source')}  ({dur_s}, "

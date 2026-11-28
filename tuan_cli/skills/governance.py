@@ -34,7 +34,7 @@ class AuditRow:
     incomplete: bool
     valid: bool
 
-    def as_dict(self) -> Dict[str, object]:
+    def as_dict(self) -> dict[str, object]:
         return {
             "slug": self.slug, "name": self.name, "origin": self.origin,
             "use_count": self.use_count, "days_idle": round(self.days_idle, 1),
@@ -49,9 +49,9 @@ def _days_idle(s: Skill) -> float:
     return max(0.0, (time.time() - s.updated_at) / 86400.0)
 
 
-def audit(manager: SkillManager) -> List[AuditRow]:
+def audit(manager: SkillManager) -> list[AuditRow]:
     """审计全部技能: 僵尸 + 元数据不全 + frontmatter 合法性。"""
-    rows: List[AuditRow] = []
+    rows: list[AuditRow] = []
     for s in manager.list_all():
         idle = _days_idle(s)
         zombie = idle >= ZOMBIE_DAYS and s.use_count == 0
@@ -104,7 +104,7 @@ def consolidate(
     manager: SkillManager,
     dry_run: bool = True,
     threshold: float = 0.7,
-) -> List[MergeProposal]:
+) -> list[MergeProposal]:
     """检测相似技能对, 返回合并提议。
 
     - 每对里来源优先级高者保留 (keeper), 低者并入 (loser)。
@@ -113,7 +113,7 @@ def consolidate(
       (仅当 loser 是用户级 origin=='user' 时才删; 只读技能只报告不删)。
     """
     skills = manager.list_all()
-    proposals: List[MergeProposal] = []
+    proposals: list[MergeProposal] = []
     seen = set()
     for i in range(len(skills)):
         for j in range(i + 1, len(skills)):
@@ -158,9 +158,9 @@ def _do_merge(manager: SkillManager, keeper: Skill, loser: Skill) -> None:
             pass
 
 
-def lint(manager: SkillManager, slug: str) -> List[str]:
+def lint(manager: SkillManager, slug: str) -> list[str]:
     """检查单个技能: frontmatter 合法性 + 正文结构 + 链接有效性。返回问题列表。"""
-    issues: List[str] = []
+    issues: list[str] = []
     s = manager.load(slug)
     if s is None:
         return [f"技能不存在: {slug}"]

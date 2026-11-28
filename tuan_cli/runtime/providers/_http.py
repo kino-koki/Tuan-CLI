@@ -76,7 +76,7 @@ def build_client(
     timeout: float = 120.0,
     connect_timeout: float = 10.0,
     read_timeout: Optional[float] = None,
-    extra_headers: Optional[Dict[str, str]] = None,
+    extra_headers: Optional[dict[str, str]] = None,
 ) -> httpx.AsyncClient:
     """构造一个带默认超时与鉴权头的 httpx 异步客户端。
 
@@ -103,7 +103,7 @@ def build_client(
     )
 
 
-async def iter_sse(response: httpx.Response) -> AsyncIterator[Tuple[str, str]]:
+async def iter_sse(response: httpx.Response) -> AsyncIterator[tuple[str, str]]:
     """逐条解析 SSE 流，yield (event, data_str)。
 
     OpenAI 流式只用 `data:`（event 默认 "message"）；Anthropic 用 `event:` + `data:`。

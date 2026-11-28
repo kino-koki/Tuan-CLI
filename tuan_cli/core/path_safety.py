@@ -101,7 +101,7 @@ class PathViolation:
     risk_level: str = "none"          # none / low / medium / high / critical
     original_path: str = ""
     resolved_path: str = ""
-    violations: List[str] = field(default_factory=list)
+    violations: list[str] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return self.safe
@@ -126,7 +126,7 @@ class PathSafety:
         self,
         workspace: str = "",
         home: Optional[str] = None,
-        extra_sensitive_patterns: Optional[List[str]] = None,
+        extra_sensitive_patterns: Optional[list[str]] = None,
     ) -> None:
         self._workspace = self._normalize(workspace) if workspace else ""
         self._home = self._normalize(home) if home else str(Path.home() / ".tuan")
@@ -158,7 +158,7 @@ class PathSafety:
         """
         ws = self._normalize(workspace) if workspace else self._workspace
         original = path
-        violations: List[str] = []
+        violations: list[str] = []
 
         # 1) 路径遍历攻击检测
         if self._has_traversal_attack(path):

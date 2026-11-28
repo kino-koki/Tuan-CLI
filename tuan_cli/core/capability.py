@@ -35,6 +35,7 @@ import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+import builtins
 
 log = logging.getLogger(__name__)
 
@@ -59,10 +60,10 @@ class AgentCapability:
     origin: str = ""
     enabled: bool = True
     restricted: bool = False  # 受限模式下强制关闭
-    handler: Optional[Callable[[Dict[str, Any]], Any]] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    handler: Optional[Callable[[dict[str, Any]], Any]] = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self, hide_handler: bool = True) -> Dict[str, Any]:
+    def to_dict(self, hide_handler: bool = True) -> dict[str, Any]:
         out = {
             "name": self.name,
             "description": self.description,
@@ -88,7 +89,7 @@ class CapabilityRegistry:
     """
 
     def __init__(self) -> None:
-        self._caps: Dict[str, AgentCapability] = {}
+        self._caps: dict[str, AgentCapability] = {}
         self._lock = threading.RLock()
         self._mode = "standard"
 
@@ -98,7 +99,7 @@ class CapabilityRegistry:
         with self._lock:
             self._caps[cap.name] = cap
 
-    def register_many(self, caps: List[AgentCapability]) -> None:
+    def register_many(self, caps: builtins.list[AgentCapability]) -> None:
         for c in caps:
             self.register(c)
 
@@ -124,22 +125,22 @@ class CapabilityRegistry:
         with self._lock:
             return sum(1 for c in self._caps.values() if c.enabled)
 
-    def list(self) -> List[Dict[str, Any]]:
+    def list(self) -> builtins.list[dict[str, Any]]:
         """导出能力矩阵 (用户可见, 不含 handler 引用)。"""
         with self._lock:
             return [c.to_dict() for c in self._caps.values()]
 
-    def by_source(self) -> Dict[str, List[str]]:
+    def by_source(self) -> dict[str, builtins.list[str]]:
         """按理念来源分组 (展示「融合了哪些 Agent」)。"""
         with self._lock:
-            out: Dict[str, List[str]] = {}
+            out: dict[str, list[str]] = {}
             for c in self._caps.values():
                 out.setdefault(c.source or "tuan", []).append(c.name)
             return out
 
     # ---------------------------------------------------------- 启停/模式
 
-    def iter_callables(self) -> List[Tuple[str, Callable[[Dict[str, Any]], Any]]]:
+    def iter_callables(self) -> builtins.list[tuple[str, Callable[[dict[str, Any]], Any]]]:
         """返回有 handler 的能力列表 [(name, handler), ...]，供协调器安全接入。
 
         快照返回 (不持锁迭代)，只暴露可调用入口，不泄漏内部字典结构。
@@ -167,7 +168,7 @@ class CapabilityRegistry:
             cap.enabled = False
             return True
 
-    def set_mode(self, mode: str) -> Dict[str, Any]:
+    def set_mode(self, mode: str) -> dict[str, Any]:
         """按模式装配默认能力集。受限/安全模式关闭高副作用能力。"""
         with self._lock:
             self._mode = mode
@@ -193,7 +194,7 @@ class CapabilityRegistry:
 
     # ---------------------------------------------------------- 调用
 
-    def invoke(self, name: str, payload: Optional[Dict[str, Any]] = None) -> Any:
+    def invoke(self, name: str, payload: Optional[dict[str, Any]] = None) -> Any:
         """调用某能力的统一入口 (fail-closed)。
 
         - 未启用 → RuntimeError
@@ -221,18 +222,18 @@ class CapabilityRegistry:
 
 # 把「声明型」能力映射到真实运行时入口, 让 invoke() 真正可用。
 # 每个路由: payload -> 结果; 缺少必要参数即抛带指引的 KeyError。
-_CAPABILITY_ROUTES: Dict[str, Callable[[Dict[str, Any]], Any]] = {}
+_CAPABILITY_ROUTES: dict[str, Callable[[dict[str, Any]], Any]] = {}
 
 
 def _register_route(name: str) -> Callable:
     """装饰器: 注册一个能力的内置运行时路由。"""
-    def deco(fn: Callable[[Dict[str, Any]], Any]) -> Callable[[Dict[str, Any]], Any]:
+    def deco(fn: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], Any]:
         _CAPABILITY_ROUTES[name] = fn
         return fn
     return deco
 
 
-def _require(payload: Dict[str, Any], *keys: str) -> Dict[str, Any]:
+def _require(payload: dict[str, Any], *keys: str) -> dict[str, Any]:
     """校验 payload 必填键, 缺失即抛带指引的 KeyError。"""
     missing = [k for k in keys if k not in payload or payload[k] in (None, "")]
     if missing:
@@ -241,7 +242,7 @@ def _require(payload: Dict[str, Any], *keys: str) -> Dict[str, Any]:
 
 
 @_register_route("team_group")
-def _route_team_group(payload: Dict[str, Any]) -> Any:
+def _route_team_group(payload: dict[str, Any]) -> Any:
     """团组状态查询 (只读, 不需要敏感参数)。"""
     from .team_group import load_team_group
     from ..config import home_dir
@@ -251,7 +252,7 @@ def _route_team_group(payload: Dict[str, Any]) -> Any:
 
 
 @_register_route("team_security")
-def _route_team_security(payload: Dict[str, Any]) -> Any:
+def _route_team_security(payload: dict[str, Any]) -> Any:
     """团组安全状态: 当前轮换状态 + 用量策略查询。"""
     from .team_group import load_team_group
     from .team_security import load_team_security
@@ -262,14 +263,14 @@ def _route_team_security(payload: Dict[str, Any]) -> Any:
         raise RuntimeError("团组未创建, 无安全状态可查")
     sec = load_team_security(store)
     gid = payload.get("grant_id")
-    out: Dict[str, Any] = {"group": store.export_public()}
+    out: dict[str, Any] = {"group": store.export_public()}
     if gid:
         out["usage"] = sec.usage_of(gid)
     return out
 
 
 @_register_route("team_agents")
-def _route_team_agents(payload: Dict[str, Any]) -> Any:
+def _route_team_agents(payload: dict[str, Any]) -> Any:
     """团组协调器: 派发 worker 计划 (goal + workers)。"""
     from .team_group import load_team_group
     from .team_security import load_team_security
@@ -295,7 +296,7 @@ def _route_team_agents(payload: Dict[str, Any]) -> Any:
 
 
 @_register_route("external_expert_team")
-def _route_external_expert_team(payload: Dict[str, Any]) -> Any:
+def _route_external_expert_team(payload: dict[str, Any]) -> Any:
     """专家团: 调度本机外部 CLI agent 组成开发团。
 
     invoke() 是同步门面, 故在此用 asyncio.run 跑完 TeamLead.run 协程,
@@ -335,7 +336,7 @@ def _route_external_expert_team(payload: Dict[str, Any]) -> Any:
     return report.to_dict()
 
 
-def builtin_capabilities() -> List[AgentCapability]:
+def builtin_capabilities() -> list[AgentCapability]:
     """内置能力清单 (理念来源标注 + 落点)。
 
     薄壳门面: 不重复实现, 只是把已有模块收口到统一清单。
@@ -383,7 +384,7 @@ def builtin_capabilities() -> List[AgentCapability]:
         ("multimodal_input", "多模态识图/语音输入 (doubao-cli 式)", "doubao-cli/豆包",
          "tools.image+speech_input", False),
     ]
-    out: List[AgentCapability] = []
+    out: list[AgentCapability] = []
     for name, desc, source, origin, restricted in caps:
         out.append(AgentCapability(
             name=name, description=desc, source=source, origin=origin,

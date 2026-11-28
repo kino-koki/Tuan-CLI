@@ -72,7 +72,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_body(self) -> Dict[str, Any]:
+    def _read_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", 0) or 0)
         if length <= 0:
             return {}
@@ -556,11 +556,11 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 return
 
-        q: "queue.Queue[tuple[str, Any]]" = queue.Queue()
+        q: queue.Queue[tuple[str, Any]] = queue.Queue()
         # 有序片段流 (text / tool / reason): 前端据此把工具块内联到正文中,
         # 并随会话一起落盘 —— 否则重开历史时工具调用会整体丢失。
-        parts: List[Dict[str, Any]] = []
-        last_tool: Dict[str, Any] = {}
+        parts: list[dict[str, Any]] = []
+        last_tool: dict[str, Any] = {}
 
         def on_token(t: str) -> None:
             if parts and parts[-1].get("type") == "text":
@@ -570,7 +570,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             q.put(("delta", t))
 
         def on_tool(name: str, args: Any) -> None:
-            part: Dict[str, Any] = {"type": "tool", "name": name, "args": (args or "")[:400], "out": ""}
+            part: dict[str, Any] = {"type": "tool", "name": name, "args": (args or "")[:400], "out": ""}
             parts.append(part)
             last_tool["p"] = part
             q.put(("tool", {"name": name, "args": (args or "")[:400]}))
@@ -609,7 +609,7 @@ class _WebHandler(BaseHTTPRequestHandler):
 
         thread = threading.Thread(target=_run, daemon=True)
         thread.start()
-        text_parts: List[str] = []
+        text_parts: list[str] = []
         last_write = time.monotonic()
         try:
             while thread.is_alive() or not q.empty():
@@ -637,7 +637,6 @@ class _WebHandler(BaseHTTPRequestHandler):
                 agent.cancel()
             except Exception as exc:  # noqa: BLE001
                 log.warning("_WebHandler._chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return
         self.wfile.write(_sse("done", {"text": "".join(text_parts)}).encode("utf-8"))
         self.wfile.flush()

@@ -4,7 +4,7 @@
 - Tuan-Skills  : https://github.com/kino-koki/Tuan-Skills
                  专用 Skills 注册中心, 用户可上传/拉取 skill 合集
 - Tuan-Craft   : https://github.com/kino-koki/Tuan-Craft
-                 为 Tuan 的「感通」模式打造的组件工坊
+                 为 Tuan 的「auto」模式打造的组件工坊
 
 协议极其简单 (避免中心化 package registry 的运维负担):
 1. 仓库根放 ``registry.json`` (skills) 或 ``craft-index.json`` (components)
@@ -56,10 +56,10 @@ class RegistryEntry:
     sha: str = ""             # 内容指纹 (通常等于 SKILL.md hash)
     path: str = ""            # 仓库内相对路径, 例如 "skills/code-review"
     kind: str = "skill"       # skill | craft
-    tags: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any], *, kind: str = "skill") -> "RegistryEntry":
+    def from_dict(cls, d: dict[str, Any], *, kind: str = "skill") -> RegistryEntry:
         return cls(
             name=d["name"],
             version=d.get("version", "0.1.0"),
@@ -72,7 +72,7 @@ class RegistryEntry:
         )
 
 
-def _fetch_json(url: str, *, ttl_seconds: int = 3600) -> Optional[Dict[str, Any]]:
+def _fetch_json(url: str, *, ttl_seconds: int = 3600) -> Optional[dict[str, Any]]:
     """拉 JSON 注册表, 先查本地缓存 (TTL)。失败返回 None。"""
     cache_key = hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()
     cache_file = _REGISTRY_CACHE_DIR / f"{cache_key}.json"
@@ -84,29 +84,27 @@ def _fetch_json(url: str, *, ttl_seconds: int = 3600) -> Optional[Dict[str, Any]
         now = __import__("time").time()
         if now - age < ttl_seconds:
             try:
-                return cast(Dict[str, Any], json.loads(cache_file.read_text("utf-8")))
+                return cast(dict[str, Any], json.loads(cache_file.read_text("utf-8")))
             except Exception as exc:
                 log.warning("_fetch_json(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     try:
         req = urllib.request.Request(url, headers={"User-Agent": f"tuan-cli/{__version__}"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             raw = resp.read()
         cache_file.write_bytes(raw)
-        return cast(Dict[str, Any], json.loads(raw))
+        return cast(dict[str, Any], json.loads(raw))
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         # 网络失败 → 若有过期缓存则降级, 没有就返回 None
         if cache_file.exists():
             try:
-                return cast(Dict[str, Any], json.loads(cache_file.read_text("utf-8")))
+                return cast(dict[str, Any], json.loads(cache_file.read_text("utf-8")))
             except Exception as exc:
                 log.warning("_fetch_json(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return None
 
 
-def list_skills() -> List[RegistryEntry]:
+def list_skills() -> list[RegistryEntry]:
     """列出 Tuan-Skills 远程注册的所有 skill。"""
     data = _fetch_json(_SKILLS_REGISTRY)
     if not data:
@@ -115,7 +113,7 @@ def list_skills() -> List[RegistryEntry]:
     return [RegistryEntry.from_dict(it, kind="skill") for it in items]
 
 
-def list_craft() -> List[RegistryEntry]:
+def list_craft() -> list[RegistryEntry]:
     """列出 Tuan-Craft 组件工坊的所有组件。"""
     data = _fetch_json(_CRAFT_REGISTRY)
     if not data:

@@ -48,7 +48,7 @@ class DenialRecord:
     seq: int
     decision: str
 
-    def key(self) -> Tuple[str, str, str, int]:
+    def key(self) -> tuple[str, str, str, int]:
         return (self.owner, self.tool, self.reason, self.seq)
 
 
@@ -70,7 +70,7 @@ class DenialLedger:
         if not isinstance(cap, int) or isinstance(cap, bool) or cap < 1:
             raise ValueError("cap 必须是正整数")
         self._cap = min(cap, self.MAX_CAP)
-        self._buckets: Dict[str, List[DenialRecord]] = {}
+        self._buckets: dict[str, list[DenialRecord]] = {}
         self._dropped = 0
 
     def record(self, owner: str, tool: str, reason: str, seq: int,
@@ -112,7 +112,7 @@ class DenialLedger:
             return {"allowed": False, "reason": "allow_not_acknowledged"}
         return {"allowed": True, "reason": "acknowledged_allow"}
 
-    def for_owner(self, owner: str) -> Tuple[DenialRecord, ...]:
+    def for_owner(self, owner: str) -> tuple[DenialRecord, ...]:
         return tuple(self._buckets.get(owner, ()))
 
     def dropped(self) -> int:
@@ -120,7 +120,7 @@ class DenialLedger:
 
 
 def probe_auto_review_denials() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -174,7 +174,7 @@ class HistoryBuffer:
     """
 
     def __init__(self, base_id: int = 0) -> None:
-        self._cells: List[HistoryCell] = []
+        self._cells: list[HistoryCell] = []
         self._base_id = base_id
         # A′ 实测修正：base_id 只用于 backtrack 失效判定，**不能**当
         # cell_id 单调下界 —— 否则 base_id=7 时连 append(id=1) 都被拒。
@@ -223,7 +223,7 @@ class HistoryBuffer:
 
 
 def probe_insert_history() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -285,8 +285,8 @@ class SelectionGeometry:
     """
 
     @staticmethod
-    def col_widths(line: str) -> List[int]:
-        out: List[int] = []
+    def col_widths(line: str) -> list[int]:
+        out: list[int] = []
         for ch in line:
             o = ord(ch)
             if o < 32 or 0x7F <= o < 0xA0:
@@ -303,9 +303,9 @@ class SelectionGeometry:
         return out
 
     @staticmethod
-    def targets(rect: Rect, lines: List[str]) -> List[Tuple[int, int, str]]:
+    def targets(rect: Rect, lines: list[str]) -> list[tuple[int, int, str]]:
         """[(row, col, char)]：col 是**渲染列**（宽字符占 2 列）。"""
-        out: List[Tuple[int, int, str]] = []
+        out: list[tuple[int, int, str]] = []
         for r in range(min(rect.h, len(lines))):
             line = lines[rect.y + r] if rect.y + r < len(lines) else ""
             col = 0
@@ -318,17 +318,17 @@ class SelectionGeometry:
                 col += w
         return out
 
-    def hit(self, rect: Rect, lines: List[str], row: int, col: int) -> Optional[str]:
+    def hit(self, rect: Rect, lines: list[str], row: int, col: int) -> Optional[str]:
         for r, c, ch in self.targets(rect, lines):
             if r == row and c == col:
                 return ch
         return None
 
-    def render_plan(self, rect: Rect, lines: List[str]) -> List[Tuple[int, int, str]]:
+    def render_plan(self, rect: Rect, lines: list[str]) -> list[tuple[int, int, str]]:
         return self.targets(rect, lines)
 
-    def hit_matches_render(self, rect: Rect, lines: List[str]) -> List[str]:
-        p: List[str] = []
+    def hit_matches_render(self, rect: Rect, lines: list[str]) -> list[str]:
+        p: list[str] = []
         plan = self.render_plan(rect, lines)
         for r, c, ch in plan:
             got = self.hit(rect, lines, r, c)
@@ -338,7 +338,7 @@ class SelectionGeometry:
 
 
 def probe_rendered_selection() -> dict:
-    p: List[str] = []
+    p: list[str] = []
     n = 0
 
     def chk(cond: bool, label: str) -> None:

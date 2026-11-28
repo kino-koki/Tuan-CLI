@@ -195,7 +195,6 @@ def _preselect_language() -> None:
         cfg.set_user("language", chosen)
     except Exception as exc:  # noqa: BLE001 - 语言预置绝不阻断 TUI 启动
         log.warning("_preselect_language(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 def set_language_global(lang: str) -> None:
@@ -220,7 +219,6 @@ def _prepare_agent(args: Any, workspace: str, session_id: str, on_progress: Any 
             workspace, config=None, bare=bool(getattr(args, "bare", False)))
     except Exception as exc:  # noqa: BLE001
         log.warning("_prepare_agent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     if on_progress:
         on_progress(30, "构建内核…")
     kernel = build_kernel(
@@ -349,7 +347,7 @@ def cmd_chat(args: Any) -> int:
     # 全屏 TUI 模式 (青小团 kimi-fusion: 单 Application, 加载屏内嵌, 无双屏切换崩溃)
     if getattr(args, "tui", False):
         from ..tui.tui import QxtTUI
-        state: Dict[str, Any] = {"agent": None, "kernel": None, "config": None, "mode": "standard"}
+        state: dict[str, Any] = {"agent": None, "kernel": None, "config": None, "mode": "standard"}
 
         def submit_in_tui(text: str) -> Optional[str]:
             agent = state["agent"]
@@ -401,7 +399,6 @@ def cmd_chat(args: Any) -> int:
                     tui.set_context_used(_real if _real > 0 else _est)
             except Exception as exc:
                 log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             # Super-Agent 融合 (观察, 非接单): 用户对话消息记录进 Router 的
             # 跨任务上下文。只记录不研判不开单 —— 用户消息已由主 Agent 处理,
             # 不能再喂给 Router 开单 (否则双份执行工具)。引擎若尚未创建则跳过
@@ -412,7 +409,6 @@ def cmd_chat(args: Any) -> int:
                     _sa.observe_text(text, sender="你", source="local")
             except Exception as exc:  # noqa: BLE001 - 观察失败不阻断对话
                 log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return answer or t("tui.no_output")
 
         def command_in_tui(text: str) -> Optional[str]:
@@ -434,14 +430,12 @@ def cmd_chat(args: Any) -> int:
                     tui.set_mode(current_mode())
             except Exception as exc:
                 log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             # 若刚通过 /provider 设置密钥, 立即清除"未配置"横幅 (无需重启)
             try:
                 tui.set_no_key(not state["config"].api_key(),
                                    env=_no_key_env(state["config"]))
             except Exception as exc:
                 log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return t("tui.cmd_done") if handled else t("tui.exiting")
 
         tui = QxtTUI(submit_in_tui, title="青小团", workspace=workspace,
@@ -500,7 +494,6 @@ def cmd_chat(args: Any) -> int:
                                 _notify(f"工作区信任已自动降级为 limited: {_decay_reason}")
                             except Exception as exc:  # noqa: BLE001
                                 log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                                pass
                     if _level == TrustLevel.UNKNOWN:
                         def _on_trust(trusted: bool) -> None:
                             try:
@@ -513,13 +506,11 @@ def cmd_chat(args: Any) -> int:
                                         TrustLevel.TRUSTED if trusted else TrustLevel.UNTRUSTED)
                             except Exception as exc:  # noqa: BLE001
                                 log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                                pass
                         if hasattr(tui, "prompt_trust"):
                             tui.prompt_trust(workspace, on_confirm=_on_trust)
                     setattr(agent.ctx, "workspace_trust_level", _level)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
                 _finish_ready()
             except Exception as exc:
                 import traceback as _tb
@@ -561,7 +552,6 @@ def cmd_chat(args: Any) -> int:
                                   session_id=session_id)
                 except Exception as exc:
                     log.warning("cmd_chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         finally:
             if state["agent"] is not None:
                 _run_session_hooks(state["agent"], "SessionEnd", {"workspace": workspace})
@@ -582,7 +572,7 @@ def cmd_chat(args: Any) -> int:
     return rc
 
 
-def _run_session_hooks(agent: Any, event: str, payload: Optional[Dict[str, Any]]) -> None:
+def _run_session_hooks(agent: Any, event: str, payload: Optional[dict[str, Any]]) -> None:
     """触发会话级 Hooks (SessionStart/SessionEnd), 异常隔离、不影响主流程。"""
     ctx = getattr(agent, "ctx", None)
     hooks = getattr(ctx, "hooks", None) if ctx is not None else None
@@ -619,7 +609,6 @@ def _security_alerter(event: Any) -> None:
         eng.notify({"title": "青小团 · 安全事件", "message": msg})
     except Exception as exc:  # noqa: BLE001
         log.warning("_security_alerter(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 def _setup_security_alerts() -> None:
@@ -636,7 +625,6 @@ def _setup_security_alerts() -> None:
         )
     except Exception as exc:  # noqa: BLE001
         log.warning("_setup_security_alerts(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 def _run_chat_repl(agent: Any, config: Config, workspace: str, mode: str, effort: str,
@@ -710,7 +698,6 @@ def _run_turn(agent: Any, user_input: str, config: Config, stream: bool | None =
             console.print(f"[四层边界] 检测到并行实验意图, 已为你创建 worktree: {wt.path}")
     except Exception as exc:  # noqa: BLE001
         log.warning("_run_turn(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     # ---- 四层边界 · Subagent 层: 重任务自动隔离执行; 失败回退主会话 ----
     try:
@@ -827,7 +814,7 @@ log = logging.getLogger(__name__)
 
 def cmd_doctor(args: Any) -> int:
     """环境健康检查: 配置 / 依赖 / 引擎 / 网络 / 模型连通 / 工作区, 分级输出。"""
-    issues: List[tuple] = []
+    issues: list[tuple] = []
 
     def mark(level: str) -> str:
         return {"ok": "✓", "warn": "!", "err": "✗"}[level]
@@ -1074,34 +1061,32 @@ def _apply_settings_file(agent: Any, config: Any, settings_path: str) -> None:
 def _apply_mode_override(kernel: Any, mode: Optional[str], yes: bool = False) -> str:
     """应用模式覆盖 (不写用户配置, 避免污染后续启动)。
 
-    旧三档体系 (standard/yolo/plan) 向后兼容; 新五模式通过 switch_mode 走 TUI/Web。
-    ``--permission-mode auto`` 是内部标记 (对标 Claude Code Auto Mode): 不写入
-    ``mode.default`` (避免污染五模式体系校验), 由调用方读取返回的 ``"auto"`` 设置
-    ``agent.ctx.auto_mode``。返回值为字符串, 供调用方分派。
+    运行时唯一权威是 ``mode.current`` (§3): ``is_yolo`` / ``tool_auto_approve`` /
+    会话模式全部只看它。``mode.default`` 仅作展示层启动偏好 (徽标 / `tuan mode`
+    显示), **不再参与权限判定** —— 历史版本曾以 ``mode.default`` 作为会话回退,
+    导致 config.yaml 里残留 ``default: yolo`` 就自动开启全权 (表现为"总是自动开
+    yolo"), 本轮起彻底切断该路径。
+
+    ``--mode`` / ``--yolo`` 是显式用户意图, 仍然生效;
+    ``--permission-mode auto`` (Claude Code Auto Mode) 映射到四模式体系的
+    ``auto`` 模式, 由调用方读取返回的 ``"auto"`` 设置 ``agent.ctx.auto_mode``。
     """
     if yes:
         effective = "yolo"
     elif mode:
         effective = mode
     else:
-        # 读取原始配置值 (不经过五模式别名解析), 保持旧三档兼容
+        # 无显式覆盖: 直接采用运行时权威 mode.current (由 switch_mode 写入)。
         config = kernel.require("config")
-        mode_data = config.get("mode", {}) or {}
-        effective = str(mode_data.get("default") or "standard")
-    # auto 是内部标记, 不写入 mode.default (避免五模式校验拒绝), 原样返回。
-    if effective == "auto":
-        return "auto"
-    if effective != str(kernel.require("config").get("mode", {}).get("default", "standard")):
-        config = kernel.require("config")
-        config.data.setdefault("mode", {})["default"] = effective
+        effective = config.mode   # 走 Config.mode property: current 优先, 别名归一化
     return effective
 
 
 _PERMISSION_MODE_MAP = {
-    # Claude Code 权限模式 -> 青小团内部模式
-    "default": "standard",
-    "acceptEdits": "standard",
-    "plan": "plan",
+    # Claude Code 权限模式 -> 青小团内部模式 (四模式正名)
+    "default": "sync",
+    "acceptEdits": "sync",
+    "plan": "chat",
     "auto": "auto",              # Auto 模式 (对标 Claude Code): 分类器按风险分级, 安全操作自动批准
     "dontAsk": "yolo",
     "bypassPermissions": "yolo",

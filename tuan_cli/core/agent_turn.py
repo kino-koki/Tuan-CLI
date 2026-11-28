@@ -24,21 +24,21 @@ log = logging.getLogger("tuan_cli.core.agent")
 
 class AgentTurnMixin:
     # ---- 跨 mixin 共享实例状态 (纯声明, 运行期不赋值; 由 Agent.__init__ 初始化) ----
-    config: "Config"
-    kernel: "Kernel"
+    config: Config
+    kernel: Kernel
     workspace: str
-    messages: List[Dict[str, Any]]
+    messages: list[dict[str, Any]]
     model: Any
-    ctx: "ToolContext"
+    ctx: ToolContext
     session: Any
     turn_count: int
-    exclude_tools: Set[str]
-    pending_images: List["ImageRef"]
+    exclude_tools: set[str]
+    pending_images: list[ImageRef]
     _cancel_event: threading.Event
     _last_user_input: str
     _system_prompt: str
-    _tool_executor: "ToolExecutor"
-    _obs: "AgentObservability"
+    _tool_executor: ToolExecutor
+    _obs: AgentObservability
 
     # ---- 由兄弟 mixin 提供的方法 ----
     _schemas: Callable[[], Any]
@@ -166,7 +166,7 @@ class AgentTurnMixin:
 
     def _execute_tools(
         self,
-        tool_calls: List[Dict[str, Any]],
+        tool_calls: list[dict[str, Any]],
         on_tool: Optional[Callable[[str, str], None]] = None,
         on_tool_result: Optional[Callable[[str, str], None]] = None,
     ) -> None:
@@ -203,7 +203,7 @@ class AgentTurnMixin:
     # ------------------------------------------------------------ 编码验证闭环 (verify_loop)
     def _run_verify_loop(
         self,
-        tool_calls: List[Dict[str, Any]],
+        tool_calls: list[dict[str, Any]],
         on_token: Optional[Callable[[str], None]] = None,
     ) -> None:
         """写工具执行后触发验证闭环 (core/verify_loop), 失败把错误喂回模型自修复。
@@ -281,7 +281,7 @@ class AgentTurnMixin:
 
 
     @staticmethod
-    def _parse_assistant_message(result: Any) -> Dict[str, Any]:
+    def _parse_assistant_message(result: Any) -> dict[str, Any]:
         """把模型响应 (ModelResponse / dict / str) 转成标准 assistant 消息字典。
 
         统一入口: _nudge_round、_run_react_inline、LoopProvider 都需要此逻辑,
@@ -328,7 +328,6 @@ class AgentTurnMixin:
                 self.session.rotate(session_id, meta={"task": (user_input or "")[:200]})
             except Exception as exc:  # noqa: BLE001
                 log.warning("AgentTurnMixin._prepare_run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         self._session_append("session.update", status="initialized")
         self._session_append("task.update", status="running")
 
@@ -370,7 +369,7 @@ class AgentTurnMixin:
         )
         prefix = "\n\n".join(x for x in (task_ctx, hook_ctx) if x)
         _expanded_input = self._resolve_cross_refs(user_input)
-        user_msg: Dict[str, Any] = {
+        user_msg: dict[str, Any] = {
             "role": "user",
             "content": (prefix + "\n\n" + _expanded_input) if prefix else _expanded_input,
         }

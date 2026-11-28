@@ -59,7 +59,7 @@ _HELP = """
 ── 核心层 (Core, / 弹出菜单默认展示) ──
   /help      显示帮助
   /model     切换/查看模型
-  /mode      切换运行模式 (感通/灵码/闲聊/无界/协同; 旧名 standard/yolo/plan 可用)
+  /mode      切换运行模式 (chat/sync/auto/yolo; 旧名 standard/plan/collaboration/gantong/lingma/boundless 可用)
   /memory    查看记忆
   /clear     清空对话上下文 (OpenCode /new 别名)
   /compact   手动压缩上下文 (折叠旧历史)
@@ -201,13 +201,13 @@ def slash_command_tier(name: str) -> str:
     return "expert"
 
 
-def slash_command_tiers() -> Dict[str, str]:
+def slash_command_tiers() -> dict[str, str]:
     """枚举内置命令 -> tier 的映射表 (供 TUI 补全过滤器使用)。"""
     return {n: slash_command_tier(n) for n in SLASH_COMMAND_NAMES}
 
 
 # 命令一句话描述 (补全菜单 display_meta / /help 用); 未收录的命令回退通用提示。
-_CMD_META: Dict[str, str] = {
+_CMD_META: dict[str, str] = {
     "/add-dir": "把工作区外目录纳入本会话可读上下文 (/add-dir [路径])",
     "/help": "显示帮助",
     "/tools": "列出可用工具",
@@ -217,7 +217,7 @@ _CMD_META: Dict[str, str] = {
     "/provider": "查看/设置/清除 API Key",
     "/usage": "本次会话 token 用量",
     "/cost": "本次会话花费",
-    "/mode": "切换运行模式 (感通/灵码/闲聊/无界/协同; 旧名 standard/yolo/plan 可用)",
+    "/mode": "切换运行模式 (chat/sync/auto/yolo; 旧名 standard/plan/collaboration/gantong/lingma/boundless 可用)",
     "/effort": "切换推理档位",
     "/plan": "进入/退出只读规划模式",
     "/permissions": "权限模式设置",
@@ -297,7 +297,7 @@ _CMD_META: Dict[str, str] = {
 }
 
 
-def slash_command_meta() -> Dict[str, str]:
+def slash_command_meta() -> dict[str, str]:
     """命令描述表 (补全菜单 meta / 帮助展示)。"""
     return dict(_CMD_META)
 
@@ -316,7 +316,6 @@ def list_slash_commands() -> list:
                 names.append(n)
     except Exception as exc:  # noqa: BLE001
         log.warning("list_slash_commands(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return names
 
 
@@ -398,7 +397,7 @@ def _cmd_status(agent: Any, config: Any) -> None:
         ui.info(f"  人设: {info['name']} ({info['key']}) — {info['tagline']}")
     except Exception as exc:
         log.warning("_cmd_status(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass  # 人设模块不可用不影响状态显示
+        # 人设模块不可用不影响状态显示
     ui.info(f"  会话消息: {len(agent.messages)} 条")
     st = agent.context_stats()
     ui.info(f"  上下文: {st.get('estimated_tokens', '?')} / {st.get('budget_tokens', '?')} tokens")
@@ -464,7 +463,6 @@ def _cmd_budget(agent: Any, config: Any, arg: str) -> None:
         ui.info(f"  本会话估算已花费: ${spent:.4f}")
     except Exception as exc:  # noqa: BLE001
         log.warning("_cmd_budget(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 def _cmd_checkpoint(agent: Any, arg: str) -> None:
@@ -531,7 +529,6 @@ def _cmd_add_dir(agent: Any, arg: str) -> None:
             })
         except Exception as exc:
             log.warning("_cmd_add_dir(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def _cmd_web(agent: Any, arg: str) -> None:
@@ -867,7 +864,6 @@ def _cmd_team(agent: Any, arg: str) -> None:
                 evts = [json.loads(l) for l in lines[-30:] if l.strip()]
             except Exception as exc:  # noqa: BLE001
                 log.warning("_cmd_team(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         if not evts:
             ui.info("  审计链为空。")
             return
@@ -1074,9 +1070,9 @@ def _workflow_authoring(agent: Any, eng: Any, topic: str) -> None:
 def _workflow_deep_research(agent: Any, eng: Any, topic: str) -> None:
     """/workflow deep-research <主题> —— 编排"深度研究"工作流 (检索→分析→综合报告)。"""
     steps = [
-        [{"title": f"检索源A", "role": "general-purpose",
+        [{"title": "检索源A", "role": "general-purpose",
           "prompt": f"针对「{topic}」做第一轮资料检索: 找权威来源、关键数据、核心论点。列出来源链接与摘要。"},
-         {"title": f"检索源B", "role": "general-purpose",
+         {"title": "检索源B", "role": "general-purpose",
           "prompt": f"针对「{topic}」做第二轮补充检索: 覆盖竞品、对比、反方观点、最新进展。"}],
         [{"title": "分析", "role": "general-purpose",
           "prompt": f"整合「{topic}」的检索材料: 交叉验证、去重、提炼关键发现与数据。输出结构化分析。"}],
@@ -1175,7 +1171,7 @@ def _cmd_personality(agent: Any, config: Any, arg: str) -> None:
             return
         memory_store.update_user("人设", validated)
         ui.info(f"✓ 人设已设置为: {validated}")
-        ui.info(f"  下次会话生效 (提示词将在新对话中重建)")
+        ui.info("  下次会话生效 (提示词将在新对话中重建)")
         return
 
     if sub == "auto":
@@ -1323,7 +1319,6 @@ def _cmd_language(agent: Any, config: Any, arg: str) -> None:
             config.set_user("language", applied)
     except Exception as exc:  # noqa: BLE001
         log.warning("_cmd_language(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     info = available_languages().get(applied, {})
     ui.success(f"界面语言已切换为: {applied} ({info.get('native', '')})")
 
@@ -1469,7 +1464,7 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
             meta = get_mode_meta(cur)
             policy = get_mode_policy(cur)
             ui.info(f"  当前: {meta['name']} ({cur}) · {meta['level']} · 风险: {meta['risk']}")
-            ui.info(f"  可用: /mode <id> 切换 | /mode list 列出全部 | /mode show 查看详情")
+            ui.info("  可用: /mode <id> 切换 | /mode list 列出全部 | /mode show 查看详情")
             for mid in MODE_IDS:
                 m = get_mode_meta(mid)
                 marker = " ✓" if mid == cur else ""

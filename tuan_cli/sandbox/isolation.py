@@ -47,10 +47,10 @@ class Snapshot:
     """一个工作区的内容指纹: relpath -> sha1 (只记录普通文件)。"""
 
     root: str
-    files: Dict[str, str] = field(default_factory=dict)
+    files: dict[str, str] = field(default_factory=dict)
 
     @classmethod
-    def capture(cls, workspace: str, ignore: Optional[set] = None) -> "Snapshot":
+    def capture(cls, workspace: str, ignore: Optional[set] = None) -> Snapshot:
         root = os.path.realpath(workspace)
         ignore = ignore or _IGNORED
         snap = cls(root)
@@ -74,9 +74,9 @@ class Snapshot:
                     continue
         return snap
 
-    def diff(self, other: "Snapshot") -> List[Dict[str, str]]:
+    def diff(self, other: Snapshot) -> list[dict[str, str]]:
         """对比另一个快照, 返回变更列表 (added/modified/deleted)。"""
-        changes: List[Dict[str, str]] = []
+        changes: list[dict[str, str]] = []
         for rel, sha in self.files.items():
             if rel not in other.files:
                 changes.append({"path": rel, "status": "deleted"})
@@ -87,14 +87,14 @@ class Snapshot:
                 changes.append({"path": rel, "status": "added"})
         return sorted(changes, key=lambda c: c["path"])
 
-    def apply(self, other: "Snapshot", *, dry_run: bool = False,
+    def apply(self, other: Snapshot, *, dry_run: bool = False,
               on_apply: Optional[Callable[[str, str], None]] = None,
-              backup: bool = True) -> List[str]:
+              backup: bool = True) -> list[str]:
         """把 other 的状态回放到 self 的工作区 (即 apply).
 
         other 通常是"隔离副本运行后"的新快照。dry_run=True 只统计。
         """
-        applied: List[str] = []
+        applied: list[str] = []
         root = Path(self.root)
         for rel, sha in other.files.items():
             src = os.path.join(other.root, rel)
@@ -192,7 +192,7 @@ class DiffEntry:
     binary: bool = False
     sensitive: bool = False
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "path": self.path, "status": self.status,
             "size_before": self.size_before, "size_after": self.size_after,
@@ -204,7 +204,7 @@ class DiffEntry:
 @dataclass
 class DiffPreview:
     """一次副本会话的完整变更清单 (供 CLI / TUI / Web 消费的结构化数据)。"""
-    entries: List[DiffEntry] = field(default_factory=list)
+    entries: list[DiffEntry] = field(default_factory=list)
     original: str = ""
     copy: str = ""
     fingerprint: str = ""       # 生成预览时副本快照的指纹 (TOCTOU 复检用)
@@ -217,7 +217,7 @@ class DiffPreview:
     def sensitive_count(self) -> int:
         return sum(1 for e in self.entries if e.sensitive)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "total": self.total,
             "sensitive_count": self.sensitive_count,
@@ -251,7 +251,7 @@ class DiffPreview:
         return "\n".join(lines)
 
 
-def _snapshot_fingerprint(snap: "Snapshot") -> str:
+def _snapshot_fingerprint(snap: Snapshot) -> str:
     """副本快照指纹: sorted(relpath:sha1) 的 sha256, 用于确认后 TOCTOU 复检。"""
     h = hashlib.sha256()
     for rel in sorted(snap.files):
@@ -259,7 +259,7 @@ def _snapshot_fingerprint(snap: "Snapshot") -> str:
     return h.hexdigest()
 
 
-def _read_preview(path: str) -> "tuple[str, bool]":
+def _read_preview(path: str) -> tuple[str, bool]:
     """读取文本片段; 二进制返回 (空, True)。不跟随符号链接外泄。"""
     try:
         with open(path, "rb") as f:
@@ -273,7 +273,7 @@ def _read_preview(path: str) -> "tuple[str, bool]":
         return "", True
 
 
-def build_diff_preview(wd: "IsolatedWorkdir") -> DiffPreview:
+def build_diff_preview(wd: IsolatedWorkdir) -> DiffPreview:
     """从隔离副本构建结构化预览 (不修改任何文件, 不写回)。"""
     if wd._base is None:
         # 审计 P2-30: 不变量用显式异常, 不用 assert (python -O 下会消失)
@@ -315,10 +315,10 @@ class ApplyResult:
     """确认并 apply 的结果 (不抛异常给主链路)。"""
     applied: bool = False
     reason: str = ""
-    files: List[str] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)
     preview: Optional[DiffPreview] = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "applied": self.applied, "reason": self.reason,
             "files": list(self.files),
@@ -326,8 +326,8 @@ class ApplyResult:
         }
 
 
-def confirm_apply(wd: "IsolatedWorkdir", confirm: Optional[Callable[[str], bool]],
-                  *, card_renderer: Optional[Callable[[Dict[str, Any]], str]] = None,
+def confirm_apply(wd: IsolatedWorkdir, confirm: Optional[Callable[[str], bool]],
+                  *, card_renderer: Optional[Callable[[dict[str, Any]], str]] = None,
                   max_preview_lines: int = _PREVIEW_MAX_LINES) -> ApplyResult:
     """展示 diff -> 用户确认 -> **复检副本未被改动** -> apply。
 
@@ -405,16 +405,16 @@ class IsolatedWorkdir:
     path: str
     _base: Optional[Snapshot] = None
 
-    def solid(self) -> "IsolatedWorkdir":
+    def solid(self) -> IsolatedWorkdir:
         self._base = Snapshot.capture(self.original)
         return self
 
-    def diff(self) -> List[Dict[str, str]]:
+    def diff(self) -> list[dict[str, str]]:
         if self._base is None:
             raise RuntimeError("未 solid(), 无法 diff")  # 审计 P2-30
         return self._base.diff(Snapshot.capture(self.path))
 
-    def apply(self, *, dry_run: bool = False) -> List[str]:
+    def apply(self, *, dry_run: bool = False) -> list[str]:
         if self._base is None:
             raise RuntimeError("未 solid(), 无法 apply")  # 审计 P2-30
         base_orig = Snapshot(self.original, dict(self._base.files))
@@ -425,7 +425,6 @@ class IsolatedWorkdir:
             shutil.rmtree(self.path, ignore_errors=True)
         except Exception as exc:  # pragma: no cover
             log.warning("沙箱隔离裁决异常(设计内降级): %s", exc)
-            pass
 
 
 def isolate_workdir(workspace: str, parent: Optional[str] = None) -> IsolatedWorkdir:

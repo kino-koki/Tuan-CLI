@@ -26,7 +26,7 @@ _RULE_KEYS = {"tool", "pattern", "action", "param", "value", "exclude"}
 _RULE_STR_KEYS = ("tool", "pattern", "param", "value", "exclude")
 
 
-def _bool_field(errors: List[str], section: str, val: Any, *,
+def _bool_field(errors: list[str], section: str, val: Any, *,
                 dangerous_when_false: str | None = None,
                 dangerous_when_true: str | None = None) -> None:
     if val is None:
@@ -40,7 +40,7 @@ def _bool_field(errors: List[str], section: str, val: Any, *,
         errors.append(f"行为变更: {section}=true ({dangerous_when_true})")
 
 
-def _str_list(errors: List[str], section: str, val: Any) -> None:
+def _str_list(errors: list[str], section: str, val: Any) -> None:
     if val is None:
         return
     if not isinstance(val, (list, tuple)):
@@ -51,7 +51,7 @@ def _str_list(errors: List[str], section: str, val: Any) -> None:
         errors.append(f"类型错误: {section} 含非字符串元素 (索引 {bad[:5]})")
 
 
-def _validate_rules(errors: List[str], warnings: List[str], rules: Any) -> None:
+def _validate_rules(errors: list[str], warnings: list[str], rules: Any) -> None:
     if rules is None:
         return
     if not isinstance(rules, (list, tuple)):
@@ -86,14 +86,14 @@ def _validate_rules(errors: List[str], warnings: List[str], rules: Any) -> None:
                 f"{tag} 是 deny 规则, exclude 会被忽略 (fail-closed, 拒绝规则不允许被放宽)")
 
 
-def validate_security_config(config: Any) -> Tuple[List[str], List[str]]:
+def validate_security_config(config: Any) -> tuple[list[str], list[str]]:
     """校验 sandbox / permissions / 安全相关开关。
 
     返回 (errors, warnings)。**缺失字段不报错** —— 由 DEFAULT_CONFIG 兜底;
     只有显式写出且类型/取值非法、或显式关闭关键防线时才报。
     """
-    errors: List[str] = []
-    warnings: List[str] = []
+    errors: list[str] = []
+    warnings: list[str] = []
 
     def get(key: str) -> Any:
         try:

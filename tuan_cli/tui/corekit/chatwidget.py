@@ -94,7 +94,7 @@ class ActiveCell:
         return (len(self.text), self.mutations, self.text[:64],
                 self.time_dependent)
 
-    def transcript_lines(self) -> List[str]:
+    def transcript_lines(self) -> list[str]:
         if not self.text:
             return []
         return self.text.splitlines()[-MAX_REPLAY_TRANSCRIPT_CELLS:]
@@ -104,7 +104,7 @@ class ActiveCell:
 class ChatWidget:
     """聊天界面的可验证契约骨架。"""
 
-    committed_cells: List[str] = field(default_factory=list)
+    committed_cells: list[str] = field(default_factory=list)
     active_cell: ActiveCell = field(default_factory=ActiveCell)
     agent_turn_running: bool = False
     mcp_startup_status: McpStartupStatus = McpStartupStatus.IDLE
@@ -112,8 +112,8 @@ class ChatWidget:
     model_display_name: str = DEFAULT_MODEL_DISPLAY_NAME
     status_line_items: tuple = DEFAULT_STATUS_LINE_ITEMS
     _cached_tail_key: Optional[tuple] = None
-    _cached_tail: List[str] = field(default_factory=list)
-    _stats: Dict[str, int] = field(default_factory=lambda: {
+    _cached_tail: list[str] = field(default_factory=list)
+    _stats: dict[str, int] = field(default_factory=lambda: {
         "commits": 0, "tail_rebuilds": 0, "tail_reuses": 0,
         "busy_updates": 0, "transcript_truncations": 0})
 
@@ -131,7 +131,7 @@ class ChatWidget:
     def append_active(self, chunk: str) -> None:
         self.active_cell.append(chunk)
 
-    def live_tail(self) -> List[str]:
+    def live_tail(self) -> list[str]:
         """对齐上游：committed + 缓存的 render-only live tail。
 
         缓存键变化时重建，否则复用（不每帧重建）。
@@ -147,7 +147,7 @@ class ChatWidget:
             self._stats["tail_reuses"] += 1
         return list(self._cached_tail)
 
-    def overlay_lines(self) -> List[str]:
+    def overlay_lines(self) -> list[str]:
         return list(self.committed_cells) + self.live_tail()
 
     # ------------------------------------------------------------ 双生命周期
@@ -176,14 +176,14 @@ class ChatWidget:
         self._cached_tail = []
 
     # ------------------------------------------------------------ 可观测
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         return {**self._stats,
                 "committed": len(self.committed_cells),
                 "live_tail_len": len(self._cached_tail),
                 "task_running": self.task_running,
                 "mcp_startup": self.mcp_startup_status.value}
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "model_display_name": self.model_display_name,
             "status_line_items": list(self.status_line_items),
@@ -194,7 +194,7 @@ class ChatWidget:
         }
 
 
-def chatwidget_constants() -> Dict[str, Any]:
+def chatwidget_constants() -> dict[str, Any]:
     return {
         "default_model_display_name": DEFAULT_MODEL_DISPLAY_NAME,
         "default_status_line_items": list(DEFAULT_STATUS_LINE_ITEMS),

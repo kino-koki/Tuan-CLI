@@ -234,7 +234,7 @@ def test_config_write_failure_rollback(tmp_path):
     before = json.dumps(cfg.data, sort_keys=True)
     # 把用户配置路径指到目录 -> dump 必然失败
     cfg.user_config_path = tmp_path / "config.yaml" / "sub"
-    cfg.set_user("security.safety_mode", "boundless")
+    cfg.set_user("security.safety_mode", "yolo")
     assert json.dumps(cfg.data, sort_keys=True) == before, \
         "落盘失败时内存视图不得变化"
 

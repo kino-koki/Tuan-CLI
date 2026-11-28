@@ -299,7 +299,7 @@ def _eval(node: Any, scope: dict) -> Any:
 
 class RuleEngine:
     def __init__(self) -> None:
-        self.rules: List[Any] = []
+        self.rules: list[Any] = []
 
     def load_yaml_text(self, text: str) -> int:
         self.rules = self._parse_rules(text)

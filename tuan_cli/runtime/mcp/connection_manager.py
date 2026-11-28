@@ -23,6 +23,7 @@ from .config import (
 from .errors import McpConnectionError, McpError, McpStartupError
 from .types import McpServerConfigLike, MCPClient, MCPToolDefinition
 import logging
+import builtins
 log = logging.getLogger(__name__)
 
 
@@ -30,9 +31,9 @@ log = logging.getLogger(__name__)
 class McpConnectionManager:
     """管理多个 MCP server 的连接生命周期与状态。"""
 
-    def __init__(self, options: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(self, options: Optional[dict[str, Any]] = None) -> None:
         self._options = options or {}
-        self._entries: Dict[str, "_InternalEntry"] = {}
+        self._entries: dict[str, _InternalEntry] = {}
         self._listeners: set = set()
         self._default_startup_timeout = (
             self._options.get("startup_timeout_ms") or DEFAULT_STARTUP_TIMEOUT_MS
@@ -42,18 +43,18 @@ class McpConnectionManager:
 
     # ----------------------------------------------------------- 订阅
 
-    def on_status_change(self, listener: Callable[["McpServerEntry"], None]) -> Callable[[], None]:
+    def on_status_change(self, listener: Callable[[McpServerEntry], None]) -> Callable[[], None]:
         self._listeners.add(listener)
         return lambda: self._listeners.discard(listener)
 
-    def list(self) -> List["McpServerEntry"]:
+    def list(self) -> builtins.list[McpServerEntry]:
         return [_public(e) for e in self._entries.values()]
 
-    def get(self, name: str) -> Optional["McpServerEntry"]:
+    def get(self, name: str) -> Optional[McpServerEntry]:
         e = self._entries.get(name)
         return _public(e) if e is not None else None
 
-    def resolved(self, name: str) -> Optional[Dict[str, Any]]:
+    def resolved(self, name: str) -> Optional[dict[str, Any]]:
         e = self._entries.get(name)
         if e is None or e.status != "connected" or e.client is None or e.raw_tools is None:
             return None
@@ -70,8 +71,8 @@ class McpConnectionManager:
 
     # ----------------------------------------------------------- 连接
 
-    async def connect_all(self, configs: Dict[str, Any]) -> None:
-        tasks: List[asyncio.Task] = []
+    async def connect_all(self, configs: dict[str, Any]) -> None:
+        tasks: list[asyncio.Task] = []
         for name, config in configs.items():
             e = _InternalEntry(
                 name=name,
@@ -131,7 +132,7 @@ class McpConnectionManager:
 
     # ----------------------------------------------------------- 内部
 
-    async def _connect_one(self, e: "_InternalEntry") -> None:
+    async def _connect_one(self, e: _InternalEntry) -> None:
         timeout = _cfg_int(e.config, "startupTimeoutMs") or self._default_startup_timeout
         tool_timeout = _cfg_int(e.config, "toolTimeoutMs") or self._default_tool_timeout
         client: Optional[MCPClient] = None
@@ -158,7 +159,7 @@ class McpConnectionManager:
 
     def _create_client(self, config: Any, startup_timeout: int, tool_timeout: Optional[int]) -> MCPClient:
         transport = getattr(config, "transport", None)
-        kwargs: Dict[str, Any] = dict(
+        kwargs: dict[str, Any] = dict(
             startup_timeout_ms=startup_timeout,
             tool_timeout_ms=tool_timeout,
             env_lookup=self._env_lookup,
@@ -169,8 +170,8 @@ class McpConnectionManager:
             return SseMcpClient(config, **kwargs)
         return HttpMcpClient(config, **kwargs)
 
-    def _watch_unexpected_close(self, e: "_InternalEntry", client: MCPClient) -> None:
-        def _listener(reason: Dict[str, Any]) -> None:
+    def _watch_unexpected_close(self, e: _InternalEntry, client: MCPClient) -> None:
+        def _listener(reason: dict[str, Any]) -> None:
             if e.client is not client:
                 return
             e.status = "failed"
@@ -185,9 +186,8 @@ class McpConnectionManager:
             client.on_unexpected_close(_listener)
         except Exception as exc:
             log.warning("McpConnectionManager._watch_unexpected_close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    async def _close_client(self, e: "_InternalEntry") -> None:
+    async def _close_client(self, e: _InternalEntry) -> None:
         client = e.client
         e.client = None
         if client is None:
@@ -196,16 +196,14 @@ class McpConnectionManager:
             await client.close()
         except Exception as exc:
             log.warning("McpConnectionManager._close_client(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    def _emit(self, e: "_InternalEntry") -> None:
+    def _emit(self, e: _InternalEntry) -> None:
         view = _public(e)
         for listener in list(self._listeners):
             try:
                 listener(view)
             except Exception as exc:
                 log.warning("McpConnectionManager._emit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
 
 # ----------------------------------------------------------------------- 内部数据结构
@@ -238,7 +236,7 @@ class _InternalEntry:
         self.config = config
         self.status = status
         self.client: Optional[MCPClient] = None
-        self.raw_tools: Optional[List[MCPToolDefinition]] = None
+        self.raw_tools: Optional[list[MCPToolDefinition]] = None
         self.enabled_names: Optional[set] = None
         self.error: Optional[str] = None
 
@@ -275,7 +273,7 @@ def _cfg_int(config: Any, key: str) -> Optional[int]:
     return int(v) if isinstance(v, (int, float)) else None
 
 
-def _cfg_list(config: Any, key: str) -> Optional[List[str]]:
+def _cfg_list(config: Any, key: str) -> Optional[list[str]]:
     v = _cfg_attr(config, key)
     return list(v) if v is not None else None
 
@@ -290,7 +288,7 @@ def _format_startup_error(error: Exception, client: Optional[MCPClient]) -> str:
     return f"{base}\nstderr: {tail}" if tail else base
 
 
-def _format_unexpected_close(name: str, reason: Dict[str, Any]) -> str:
+def _format_unexpected_close(name: str, reason: dict[str, Any]) -> str:
     parts = [f'MCP server "{name}" closed unexpectedly']
     err = reason.get("error")
     if err is not None:

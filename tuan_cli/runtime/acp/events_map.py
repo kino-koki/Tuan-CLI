@@ -63,18 +63,18 @@ def infer_tool_kind(name: str) -> str:
 
 
 # ===================================================================== 纯映射函数
-def assistant_delta_to_session_update(session_id: str, delta: str) -> Dict[str, Any]:
+def assistant_delta_to_session_update(session_id: str, delta: str) -> dict[str, Any]:
     return agent_message_chunk(session_id, delta)
 
 
-def thinking_delta_to_session_update(session_id: str, delta: str) -> Dict[str, Any]:
+def thinking_delta_to_session_update(session_id: str, delta: str) -> dict[str, Any]:
     return agent_thought_chunk(session_id, delta)
 
 
 def tool_call_start_to_session_update(
     session_id: str, turn_id: int, raw_id: str, *, name: str,
     args: Any, description: Optional[str] = None, display: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """``tool.call.started`` 的 CREATE（当此前没有 delta 懒创建过）。"""
     """``tool.call.started`` 的 CREATE（当此前没有 delta 懒创建过）。"""
     content = [{"type": "content", "content": {"type": "text", "text": stringify_args(args)}}]
@@ -96,7 +96,7 @@ def tool_call_start_to_session_update(
 def tool_call_lazy_create(
     session_id: str, turn_id: int, raw_id: str, *, name: Optional[str] = None,
     arguments_part: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """首个 ``tool.call.delta`` 到达时懒创建 pending 的 tool_call (CREATE)。
 
     引擎在 provider 流式阶段先发 ``tool.call.delta``、随后才发 ``tool.call.started``
@@ -117,7 +117,7 @@ def tool_call_lazy_create(
 def tool_call_started_upgrade(
     session_id: str, turn_id: int, raw_id: str, *, name: str,
     args: Any, description: Optional[str] = None, display: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """``tool.call.started`` 到达、且已懒创建过时，发 UPDATE 升级（绝不第二个 CREATE）。
 
     把 started 携带的完整 metadata（title/kind/rawInput/locations/diff）落到已存在的
@@ -141,7 +141,7 @@ def tool_call_started_upgrade(
 
 def tool_call_delta_update(
     session_id: str, turn_id: int, raw_id: str, cumulative_args: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """流式 args delta 的 REPLACE 内容 UPDATE（cumulative_args 为累加后的全量参数串）。"""
     return tool_call_update(
         session_id,
@@ -153,7 +153,7 @@ def tool_call_delta_update(
 
 def tool_progress_to_session_update(
     session_id: str, turn_id: int, raw_id: str, text: Optional[str],
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, Any]]:
     """仅 ``status`` 类且带文本的 progress 才发（刷新 tool card 标题），其余返回 None。"""
     if not text:
         return None
@@ -162,8 +162,8 @@ def tool_progress_to_session_update(
 
 def tool_result_to_session_update(
     session_id: str, turn_id: int, raw_id: str, output: Any, is_error: bool,
-    locations: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
+    locations: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
     """终态 ``tool_call_update``：status 翻转 completed/failed，内容替换为最终输出。"""
     return tool_call_update(
         session_id,
@@ -176,7 +176,7 @@ def tool_result_to_session_update(
 
 
 def turn_end_reason_to_stop_reason(
-    reason: str, error: Optional[Dict[str, Any]] = None,
+    reason: str, error: Optional[dict[str, Any]] = None,
 ) -> str:
     """TurnEndReason -> ACP stopReason。
 
@@ -196,11 +196,11 @@ def turn_end_reason_to_stop_reason(
     return "end_turn"
 
 
-def usage_update_notification(session_id: str, used: int, size: int) -> Dict[str, Any]:
+def usage_update_notification(session_id: str, used: int, size: int) -> dict[str, Any]:
     return usage_update(session_id, used, size)
 
 
-def plan_from_items(session_id: str, items: List[Dict[str, str]]) -> Optional[Dict[str, Any]]:
+def plan_from_items(session_id: str, items: list[dict[str, str]]) -> Optional[dict[str, Any]]:
     """TodoList 投影为 ACP ``plan``（空 -> None）。"""
     if not items:
         return None
@@ -222,7 +222,7 @@ def _map_todo_status(status: str) -> str:
     }.get(status, "pending")
 
 
-def _display_block_to_acp_content(display: Any) -> Optional[Dict[str, Any]]:
+def _display_block_to_acp_content(display: Any) -> Optional[dict[str, Any]]:
     """ToolInputDisplay(diff/file_io/plan_review) -> ACP content 条目（极简版）。"""
     if not isinstance(display, dict):
         return None
@@ -244,7 +244,7 @@ def _display_block_to_acp_content(display: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _tool_call_locations(name: str, args: Any, display: Any) -> Optional[List[Dict[str, Any]]]:
+def _tool_call_locations(name: str, args: Any, display: Any) -> Optional[list[dict[str, Any]]]:
     """尽力推导 tool call 的 file location（仅绝对路径，否则 None）。极简版仅看 args.path。"""
     if not isinstance(args, dict):
         return None
@@ -272,13 +272,13 @@ class ToolCallRegistry:
     def __init__(self, session_id: str) -> None:
         self._session_id = session_id
         # acp_id -> {"args": str}
-        self._states: Dict[str, Dict[str, str]] = {}
+        self._states: dict[str, dict[str, str]] = {}
         # acp_id -> locations（started 时派生，result 时回挂）
-        self._locations: Dict[str, List[Dict[str, Any]]] = {}
+        self._locations: dict[str, list[dict[str, Any]]] = {}
 
     def handle_delta(
         self, turn_id: int, raw_id: str, *, name: Optional[str] = None, arguments_part: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         key = acp_tool_call_id(turn_id, raw_id)
         if key in self._states:
             # 后续 delta：累加片段发 REPLACE 内容 UPDATE。
@@ -294,7 +294,7 @@ class ToolCallRegistry:
     def handle_started(
         self, turn_id: int, raw_id: str, *, name: str, args: Any,
         description: Optional[str] = None, display: Any = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         key = acp_tool_call_id(turn_id, raw_id)
         lazy_created = key in self._states
         self._states[key] = {"args": stringify_args(args)}
@@ -311,7 +311,7 @@ class ToolCallRegistry:
             description=description, display=display,
         )
 
-    def locations_for(self, turn_id: int, raw_id: str) -> Optional[List[Dict[str, Any]]]:
+    def locations_for(self, turn_id: int, raw_id: str) -> Optional[list[dict[str, Any]]]:
         return self._locations.get(acp_tool_call_id(turn_id, raw_id))
 
     def clear(self, turn_id: int, raw_id: str) -> None:

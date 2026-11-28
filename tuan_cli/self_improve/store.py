@@ -29,11 +29,11 @@ class SelfImproveRuleStore:
 
     def __init__(self, path: str) -> None:
         self._path = path
-        self._rules: List[Dict[str, Any]] = []
+        self._rules: list[dict[str, Any]] = []
         self._loaded = False
 
     # ---------------------------------------------------------- 落盘/加载
-    def write(self, rules: List[Dict[str, Any]], fname: str = "self_improve.jsonl") -> str:
+    def write(self, rules: list[dict[str, Any]], fname: str = "self_improve.jsonl") -> str:
         """把规则原子写入 JSONL (临时文件 + os.replace, 崩溃不留下半截文件)。"""
         path = os.path.join(os.path.dirname(self._path), fname) if os.path.isdir(self._path) \
             else self._path
@@ -65,7 +65,7 @@ class SelfImproveRuleStore:
             self._rules = []
             self._loaded = True
             return 0
-        rules: List[Dict[str, Any]] = []
+        rules: list[dict[str, Any]] = []
         with open(p, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -81,7 +81,7 @@ class SelfImproveRuleStore:
         return len(rules)
 
     # ---------------------------------------------------------- 查询
-    def query(self, tool_name: str, args: Dict[str, Any] | str) -> Optional[Dict[str, Any]]:
+    def query(self, tool_name: str, args: dict[str, Any] | str) -> Optional[dict[str, Any]]:
         """查询是否命中 learned 护栏规则。
 
         返回命中的规则 dict (含 action/message), 未命中返回 None。
@@ -110,7 +110,7 @@ class SelfImproveRuleStore:
         return None
 
     @property
-    def rules(self) -> List[Dict[str, Any]]:
+    def rules(self) -> list[dict[str, Any]]:
         if not self._loaded:
             self.load()
         return list(self._rules)

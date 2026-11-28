@@ -90,7 +90,7 @@ def register_trust_policy(sub: Any) -> None:
     )
 
     mode_p = sub.add_parser(
-        "mode", help="五模式切换 (感通/灵码/闲聊/无界/协同; 旧名 standard/yolo/plan 可用)"
+        "mode", help="五模式切换 (chat/sync/auto/yolo; 旧名 standard/yolo/plan 可用)"
     )
     mode_sub = mode_p.add_subparsers(dest="mode_cmd", required=True)
     mode_sub.add_parser("list", help="列出所有模式").set_defaults(func="cmd_mode")
@@ -190,6 +190,32 @@ def register_trust_policy(sub: Any) -> None:
     rsg.add_argument("--json", action="store_true", help="输出 JSON")
     rsg.set_defaults(roles_cmd="suggest")
     p.add_argument("--json", action="store_true", help="输出 JSON")
+
+    # ---- experts (专家 Agent 系统, 第 46 个独特功能: 有性格有分工能协作) ----
+    # 融合 DS-Bot (身份路由) + ZCode (子运行时 fan-out): 12 位专家 = 角色 × 人设
+    p = sub.add_parser(
+        "experts",
+        help="专家 Agent 系统: 12 位有性格有分工的专家 (角色×人设), 按任务推荐/组建团队",
+    )
+    p.set_defaults(func="cmd_experts", experts_cmd="list")
+    esub = p.add_subparsers(dest="experts_cmd", required=False)
+    els = esub.add_parser("list", help="列出全部专家 (默认)")
+    els.add_argument("--json", action="store_true", help="输出 JSON")
+    els.set_defaults(experts_cmd="list")
+    egt = esub.add_parser("get", help="查看单个专家详情 (系统提示/擅长/技术栈)")
+    egt.add_argument("expert_id", help="专家 id (sec_guard/builder/test_whisperer/...)")
+    egt.add_argument("--json", action="store_true", help="输出 JSON")
+    egt.set_defaults(experts_cmd="get")
+    esg = esub.add_parser("suggest", help="按任务描述推荐最匹配专家")
+    esg.add_argument("task", help="任务描述 (关键词匹配)")
+    esg.add_argument("--json", action="store_true", help="输出 JSON")
+    esg.set_defaults(experts_cmd="suggest")
+    etm = esub.add_parser("team", help="按任务组建专家团队 (并行协作)")
+    etm.add_argument("task", help="任务描述 (组建 top-k 专家团队)")
+    etm.add_argument("--max-experts", type=int, default=3, help="团队规模上限 (默认 3)")
+    etm.add_argument("--dry-run", action="store_true", help="仅展示团队分配, 不执行")
+    etm.add_argument("--json", action="store_true", help="输出 JSON")
+    etm.set_defaults(experts_cmd="team")
 
     # ---- boundary (四层边界自动决策可预判, 第 73 个独特功能) ----
     p = sub.add_parser(

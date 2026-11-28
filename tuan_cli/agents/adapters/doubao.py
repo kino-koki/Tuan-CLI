@@ -17,8 +17,8 @@ class DoubaoAdapter(AgentAdapter):
     description = "字节豆包 CLI; 多模态识图与中文对话"
     command = ("doubao", "doubao-cli")
     verify = "doubao"
-    # 打分权重: gantong (中文创意/识图) 与 chat 兼顾
-    weights = {"chat": 4, "collaboration": 3, "lingma": 3, "gantong": 5, "boundless": 3}
+    # 打分权重: auto (中文创意/识图) 与 chat 兼顾
+    weights = {"chat": 4, "sync": 3, "auto": 3, "yolo": 3}
 
     async def build_command(self, task: TaskRequest) -> list:
         cmd = os.environ.get("TUAN_DOUBAO_CMD") or "doubao"

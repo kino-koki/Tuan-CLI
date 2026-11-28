@@ -41,7 +41,7 @@ MAX_DELEGATE_OUTPUT = 6000
 DEFAULT_DELEGATE_TIMEOUT = 240
 
 
-def _run_headless(cmd: List[str], task: str, timeout: int) -> str:
+def _run_headless(cmd: list[str], task: str, timeout: int) -> str:
     """以参数数组方式执行外部 Agent (不经 shell, 防注入), 返回输出文本。
 
     task 始终作为**最后一个参数**追加 —— 所有 9 家 CLI 的 headless 模式
@@ -69,7 +69,7 @@ def _run_headless(cmd: List[str], task: str, timeout: int) -> str:
 # 环境变量覆盖: TUAN_<NAME>_CMD 让用户改命令名/路径（与 Adapter 对齐）。
 
 
-def _env_cmd(env_key: str, *candidates: str) -> Optional[List[str]]:
+def _env_cmd(env_key: str, *candidates: str) -> Optional[list[str]]:
     """按优先级探测候选命令，支持环境变量覆盖。"""
     override = os.environ.get(env_key)
     if override:
@@ -82,53 +82,53 @@ def _env_cmd(env_key: str, *candidates: str) -> Optional[List[str]]:
     return None
 
 
-def _claude_cmd() -> Optional[List[str]]:
+def _claude_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_CLAUDE_CMD", "claude")
     return [*base, "-p", "--output-format", "text"] if base else None
 
 
-def _codex_cmd() -> Optional[List[str]]:
+def _codex_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_CODEX_CMD", "codex")
     return [*base, "exec"] if base else None
 
 
-def _hermes_cmd() -> Optional[List[str]]:
+def _hermes_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_HERMES_CMD", "hermes")
     return [*base, "chat", "-q"] if base else None
 
 
-def _deepseek_cmd() -> Optional[List[str]]:
+def _deepseek_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_DEEPSEEK_CMD", "dsh", "deepseek-harness")
     return [*base, "--prompt"] if base else None
 
 
-def _kimi_cmd() -> Optional[List[str]]:
+def _kimi_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_KIMI_CMD", "kimi-code", "kimi")
     return [*base, "--prompt"] if base else None
 
 
-def _gemini_cmd() -> Optional[List[str]]:
+def _gemini_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_GEMINI_CMD", "gemini")
     return [*base, "-p"] if base else None
 
 
-def _aider_cmd() -> Optional[List[str]]:
+def _aider_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_AIDER_CMD", "aider")
     return [*base, "--message"] if base else None
 
 
-def _qwen_cmd() -> Optional[List[str]]:
+def _qwen_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_QWEN_CMD", "qwen", "qwen-code")
     return [*base, "-p"] if base else None
 
 
-def _doubao_cmd() -> Optional[List[str]]:
+def _doubao_cmd() -> Optional[list[str]]:
     base = _env_cmd("TUAN_DOUBAO_CMD", "doubao", "doubao-cli")
     return [*base, "-p"] if base else None
 
 
 # aider 需要额外参数 (--yes-always --no-pretty)；用 wrapper 处理
-def _aider_full_cmd() -> Optional[List[str]]:
+def _aider_full_cmd() -> Optional[list[str]]:
     base = _aider_cmd()
     return [*base, "--yes-always", "--no-pretty"] if base else None
 
@@ -203,7 +203,7 @@ def doubao_run(ctx: ToolContext, task: str, timeout: int = DEFAULT_DELEGATE_TIME
 # (工具名, 处理函数, 命令探测器, 中文描述)
 
 
-_TOOLS: List[Tuple[str, Any, Any, str]] = [
+_TOOLS: list[tuple[str, Any, Any, str]] = [
     ("claude_code_run", claude_code_run, _claude_cmd,
      "把任务委派给 Claude Code (headless claude -p) 执行并返回结果。"
      "Claude Code 以其自身配置/记忆/技能/MCP server 完整环境运行。"),

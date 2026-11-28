@@ -132,7 +132,7 @@ class RetryPolicy:
         self.max_timeout_retries = max(1, int(max_timeout_retries))
 
     @classmethod
-    def from_config(cls, config: Any) -> "RetryPolicy":
+    def from_config(cls, config: Any) -> RetryPolicy:
         return cls(
             max_retries=config.get("agent.max_retries", 3),
             backoff=config.get("agent.retry_backoff", 2.0),
@@ -247,7 +247,7 @@ class RateLimiter:
         self._lock = threading.Lock()
 
     @classmethod
-    def from_config(cls, config: Any) -> "RateLimiter":
+    def from_config(cls, config: Any) -> RateLimiter:
         """按 model.rate_limit 配置构造; 未启用或全 0 时返回不限流实例。"""
         if not config.get("model.rate_limit.enabled", False):
             return cls(0, 0)
@@ -332,7 +332,7 @@ class CircuitBreaker:
         self._opened_at = 0.0
 
     @classmethod
-    def from_config(cls, config: Any) -> "CircuitBreaker":
+    def from_config(cls, config: Any) -> CircuitBreaker:
         """按 agent.circuit_breaker.* 配置构造; 未启用时返回透传实例 (不触发任何熔断)。"""
         if not config.get("agent.circuit_breaker.enabled", False):
             return cls(enabled=False)

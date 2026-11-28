@@ -25,7 +25,7 @@ class ModelPlugin(Plugin):
     def switch_model(
         cls,
         kernel: Kernel,
-        overrides: Optional[Dict[str, Any]] = None,
+        overrides: Optional[dict[str, Any]] = None,
         *,
         persist: bool = False,
     ) -> Any:

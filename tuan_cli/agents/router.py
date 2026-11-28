@@ -38,7 +38,7 @@ REGISTRATION_PRIORITY = [
 ]
 
 
-async def route(task: TaskRequest) -> Tuple[Optional[AgentAdapter], Optional[str]]:
+async def route(task: TaskRequest) -> tuple[Optional[AgentAdapter], Optional[str]]:
     """路由任务到适配器。
 
     返回 (adapter, error_message):

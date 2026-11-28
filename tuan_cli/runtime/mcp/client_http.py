@@ -103,24 +103,21 @@ class HttpMcpClient:
                 await self._rpc("shutdown", {})
             except Exception as exc:
                 log.warning("HttpMcpClient.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             try:
                 await self._rpc_notify("exit", {})
             except Exception as exc:
                 log.warning("HttpMcpClient.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         try:
             await self._client.aclose()
         except Exception as exc:
             log.warning("HttpMcpClient.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # ------------------------------------------------------------- MCP 接口
 
-    async def list_tools(self) -> List[MCPToolDefinition]:
+    async def list_tools(self) -> list[MCPToolDefinition]:
         result = await self._rpc("tools/list", {})
         raw = (result or {}).get("tools", []) if isinstance(result, dict) else []
-        out: List[MCPToolDefinition] = []
+        out: list[MCPToolDefinition] = []
         for t in raw:
             if not isinstance(t, dict):
                 continue
@@ -136,7 +133,7 @@ class HttpMcpClient:
     async def call_tool(
         self,
         name: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         signal: Any = None,
     ) -> MCPToolResult:
         params = {"name": name, "arguments": args or {}}
@@ -166,7 +163,7 @@ class HttpMcpClient:
 
     # ------------------------------------------------------------- 传输
 
-    async def _rpc(self, method: str, params: Dict[str, Any]) -> Any:
+    async def _rpc(self, method: str, params: dict[str, Any]) -> Any:
         self._req_id += 1
         rid = self._req_id
         body = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
@@ -183,15 +180,14 @@ class HttpMcpClient:
             return envelope.get("result")
         return envelope
 
-    async def _rpc_notify(self, method: str, params: Dict[str, Any]) -> None:
+    async def _rpc_notify(self, method: str, params: dict[str, Any]) -> None:
         body = {"jsonrpc": "2.0", "method": method, "params": params}
         try:
             await self._post(body, expect_response=False)
         except Exception as exc:
             log.warning("HttpMcpClient._rpc_notify(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    async def _post(self, body: Dict[str, Any], expect_response: bool = True) -> Any:
+    async def _post(self, body: dict[str, Any], expect_response: bool = True) -> Any:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
@@ -218,7 +214,7 @@ class HttpMcpClient:
         ct = resp.headers.get("content-type") or ""
         text = resp.text
         if "text/event-stream" in ct or text.lstrip().startswith("event:") or "data:" in text:
-            data_parts: List[str] = []
+            data_parts: list[str] = []
             for line in text.splitlines():
                 line = line.strip()
                 if line.startswith("data:"):

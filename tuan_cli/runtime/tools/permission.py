@@ -66,7 +66,7 @@ class PermissionPolicyResult:
     """
 
     kind: PermissionDecision
-    reason: Optional[Dict[str, Any]] = None
+    reason: Optional[dict[str, Any]] = None
     message: Optional[str] = None
     execution_metadata: Any = None
     resolve_approval: Optional[Callable[..., Any]] = None
@@ -77,7 +77,7 @@ class PermissionPolicyResult:
 class PermissionPolicy(Protocol):
     name: str
 
-    def evaluate(self, context: PolicyContext) -> "PermissionPolicyResult | None | Awaitable[PermissionPolicyResult | None]":
+    def evaluate(self, context: PolicyContext) -> PermissionPolicyResult | None | Awaitable[PermissionPolicyResult | None]:
         ...
 
 
@@ -215,7 +215,7 @@ def _nested_get(args: Any, dotted: str) -> Any:
     return cur
 
 
-def match_param_value(rule: Dict[str, Any], tool_name: str, args: Any) -> Optional[bool]:
+def match_param_value(rule: dict[str, Any], tool_name: str, args: Any) -> Optional[bool]:
     """``Tool(param:value)`` 精确粒度规则匹配 (对标 Claude Code 三层权限)。
 
     规则形如::
@@ -248,7 +248,7 @@ def match_param_value(rule: Dict[str, Any], tool_name: str, args: Any) -> Option
 
 
 def match_permission_rule(
-    rule: Dict[str, Any],
+    rule: dict[str, Any],
     tool_name: str,
     args: Any,
     accesses: ToolAccesses,
@@ -267,7 +267,7 @@ def match_permission_rule(
     pattern = rule.get("pattern")
     if not pattern:
         return True
-    subjects: List[str] = []
+    subjects: list[str] = []
     for access in accesses:
         if isinstance(access, ToolResourceAccess) and access.kind == "file":
             subjects.append(access.path)
@@ -278,7 +278,7 @@ def match_permission_rule(
 class UserConfiguredRulePolicy:
     name = "user-configured-rule"
 
-    def __init__(self, rules: List[Dict[str, Any]]) -> None:
+    def __init__(self, rules: list[dict[str, Any]]) -> None:
         self.rules = rules
 
     def evaluate(self, context: PolicyContext) -> Optional[PermissionPolicyResult]:
@@ -332,13 +332,13 @@ class PermissionPolicyService:
     def __init__(
         self,
         mode: PermissionMode = PermissionMode.MANUAL,
-        rules: Optional[List[Dict[str, Any]]] = None,
-        policies: Optional[List[Any]] = None,
+        rules: Optional[list[dict[str, Any]]] = None,
+        policies: Optional[list[Any]] = None,
     ) -> None:
         self.mode_holder = _ModeHolder(mode)
         self.rules = list(rules or [])
         if policies is not None:
-            self.policies: List[Any] = list(policies)
+            self.policies: list[Any] = list(policies)
         else:
             self.policies = [
                 AutoModeApprovePolicy(self.mode_holder),

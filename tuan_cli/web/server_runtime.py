@@ -40,10 +40,10 @@ class ServerRuntimeMixin:
     # ---- 由兄弟 mixin 提供的方法 ----
     _ask_approval: Callable[..., Any]
     _cfg: Callable[[], Any]
-    mode_effort: Callable[[], Dict[str, Any]]
+    mode_effort: Callable[[], dict[str, Any]]
     save_sessions: Callable[[], Any]
 
-    def slash_commands(self) -> List[Dict[str, str]]:
+    def slash_commands(self) -> list[dict[str, str]]:
         """斜杠命令清单 (名称 + 描述), 供前端命令面板发现/补全 (与 TUI 共用同一权威清单)。"""
         try:
             from ..cli.cmd_slash import list_slash_commands, slash_command_meta
@@ -86,7 +86,6 @@ class ServerRuntimeMixin:
                 self._cfg().data.setdefault("agent", {})["effort"] = me["effort"]
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerRuntimeMixin.make_agent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return agent
 
 
@@ -112,7 +111,6 @@ class ServerRuntimeMixin:
                     a.cancel()
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerRuntimeMixin.cancel_current(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
     def serve_forever(self, banner: Optional[Callable[[str, str, str], None]] = None) -> None:

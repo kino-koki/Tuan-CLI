@@ -18,8 +18,8 @@ log = logging.getLogger("tuan_cli.core.agent")
 
 class AgentPromptMixin:
     # ---- 跨 mixin 共享实例状态 (纯声明; 由 Agent.__init__ 初始化) ----
-    config: "Config"
-    kernel: "Kernel"
+    config: Config
+    kernel: Kernel
     workspace: str
     session: Any
     user_mode: bool
@@ -33,7 +33,9 @@ class AgentPromptMixin:
     _last_user_input: str
     #: 最近一轮意图路由决策 (见 core/intent_router.py); 仅当本轮有用户输入时非 None。
     #: 由 _effective_soul_tier 在每次 _build_system 期间刷新, 供日志/调试/后续按意图收紧工具集使用。
-    _intent_route: Optional[RouteDecision]
+    #: 类级默认 None: 未初始化/路由未跑时, agent._intent_route 返回 None 而非 AttributeError
+    #: (测试与日志常直接读取该属性)。
+    _intent_route: Optional[RouteDecision] = None
 
     def _resolve_prompt_tier(self) -> Any:
         """解析提示词分层: 返回 (档位名, 推断窗口, 该档预算)。
@@ -166,6 +168,7 @@ class AgentPromptMixin:
             user_mode=self.user_mode,
             tier=self._effective_soul_tier(),
             config=self.config,
+            task_hint=task_hint,
         )
         # 类型化子代理的角色指令 (task 工具的 AgentType.system_extra)
         if self.system_extra:

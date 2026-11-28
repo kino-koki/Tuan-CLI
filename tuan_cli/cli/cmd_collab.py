@@ -72,7 +72,7 @@ def _save_protocol(proto: Any) -> None:
 
 # ------------------------------------------------------------------ 消息/冲突渲染
 
-def _msg_brief(m: Any) -> Dict[str, Any]:
+def _msg_brief(m: Any) -> dict[str, Any]:
     return {
         "msg_id": m.msg_id,
         "msg_type": getattr(m.msg_type, "value", str(m.msg_type)),

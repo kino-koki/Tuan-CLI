@@ -74,7 +74,7 @@ class FastFileIndex:
         self._root = Path(self.workspace)
         self._cache_dir = self._root / _CACHE_DIR / _CACHE_NAME
         self._index_path = self._cache_dir / "index.json"
-        self._entries: Dict[str, dict] = {}
+        self._entries: dict[str, dict] = {}
         self._loaded = False
         self.last_build: BuildStats | None = None
         # 构造即从磁盘缓存恢复 (若有), 做到「重启后可恢复」开箱可用。
@@ -196,14 +196,14 @@ class FastFileIndex:
 
     # ------------------------------------------------------------------ 查询
 
-    def find(self, pattern: str, limit: int = 20) -> List[dict]:
+    def find(self, pattern: str, limit: int = 20) -> list[dict]:
         """按文件名 / 路径子串检索, 返回命中条目 (按路径排序)。"""
         pat = (pattern or "").lower()
         hits = [e for e in self._entries.values() if pat in e["relpath"].lower()]
         hits.sort(key=lambda e: e["relpath"])
         return hits[:limit]
 
-    def rank(self, keywords: List[str], limit: int = 10) -> List[Tuple[str, int, str]]:
+    def rank(self, keywords: list[str], limit: int = 10) -> list[tuple[str, int, str]]:
         """按关键词给文件打分排序。
 
         权重: 关键词命中顶层符号 +3, 命中文件名/路径 +2, 命中首行片段 +1。
@@ -212,10 +212,10 @@ class FastFileIndex:
         if isinstance(keywords, str):
             keywords = [keywords]
         kws = [k.strip().lower() for k in (keywords or []) if k and str(k).strip()]
-        scored: List[Tuple[str, int, str]] = []
+        scored: list[tuple[str, int, str]] = []
         for rel, e in self._entries.items():
             score = 0
-            sym_hits: List[str] = []
+            sym_hits: list[str] = []
             path_hit = False
             head_hit = False
             rel_low = rel.lower()
@@ -237,10 +237,10 @@ class FastFileIndex:
         return scored[:limit]
 
     @staticmethod
-    def _reason(kws: List[str], sym_hits: List[str],
+    def _reason(kws: list[str], sym_hits: list[str],
                 path_hit: bool, head_hit: bool) -> str:
         """生成一句中文打分理由。"""
-        parts: List[str] = []
+        parts: list[str] = []
         if sym_hits:
             uniq = list(dict.fromkeys(sym_hits))[:3]
             extra = " 等" if len(set(sym_hits)) > len(uniq) else ""
@@ -255,7 +255,7 @@ class FastFileIndex:
         parts.append(tail)
         return "，".join(parts)
 
-    def related(self, path: str, limit: int = 5) -> List[Tuple[str, str]]:
+    def related(self, path: str, limit: int = 5) -> list[tuple[str, str]]:
         """按 import/from 引用边找相关文件。
 
         解析目标文件的 import / from 语句得到模块名, 在索引里找模块对应的
@@ -271,7 +271,7 @@ class FastFileIndex:
         except OSError:
             return []
         # 收集被 import 的模块名 (忽略相对导入)。
-        modules: List[str] = []
+        modules: list[str] = []
         for line in content.splitlines():
             m = _IMPORT_RE.match(line)
             if not m:
@@ -287,7 +287,7 @@ class FastFileIndex:
             stem = r[:-3] if r.endswith(".py") else Path(r).stem
             return stem.replace("/", ".")
 
-        results: List[Tuple[str, str]] = []
+        results: list[tuple[str, str]] = []
         seen_outr: set = set()
         for mod in modules:
             for r2 in self._entries:
@@ -313,7 +313,7 @@ class FastFileIndex:
 
     def stats(self) -> dict:
         """返回索引规模 / 语言分布 / 最近一次 build 情况。"""
-        by_lang: Dict[str, int] = {}
+        by_lang: dict[str, int] = {}
         total_loc = 0
         for e in self._entries.values():
             by_lang[e["lang"]] = by_lang.get(e["lang"], 0) + 1

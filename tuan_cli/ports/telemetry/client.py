@@ -90,7 +90,7 @@ class TelemetryClient:
         if input.session_id is not None:
             self._session_id = input.session_id
 
-    def with_context(self, input: TelemetryContextIds) -> "TelemetryClient":
+    def with_context(self, input: TelemetryContextIds) -> TelemetryClient:
         return ScopedTelemetryClient(self, input)
 
     def set_system_metrics_collector(
@@ -208,7 +208,7 @@ class ScopedTelemetryClient(TelemetryClient):
     def set_context(self, input: TelemetryContextIds) -> None:
         self._parent.set_context(input)
 
-    def with_context(self, input: TelemetryContextIds) -> "TelemetryClient":
+    def with_context(self, input: TelemetryContextIds) -> TelemetryClient:
         return ScopedTelemetryClient(self._parent, merge_context(self._context, input))
 
     def set_system_metrics_collector(

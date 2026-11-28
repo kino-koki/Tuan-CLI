@@ -71,7 +71,6 @@ class _StdoutGuard:
                 target.writelines(lines)
             except Exception as exc:  # noqa: BLE001
                 log.warning("_StdoutGuard.writelines(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def flush(self) -> None:
         with self.lock:
@@ -80,7 +79,6 @@ class _StdoutGuard:
                 target.flush()
             except Exception as exc:  # noqa: BLE001
                 log.warning("_StdoutGuard.flush(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # -- 协议写唯一通道：持锁、置位、直写真 stdout、flush、复位 --
 
@@ -172,7 +170,6 @@ class HeadlessDriver:
             real.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
         except Exception as exc:  # noqa: BLE001
             log.warning("HeadlessDriver._install_guard(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         self._guard = _StdoutGuard(real, sys.stderr)
         sys.stdout = self._guard
 
@@ -262,14 +259,13 @@ class HeadlessDriver:
 
     def _send_init(self) -> None:
         """发射 system/init —— 壳收到才标记引擎就绪。"""
-        tools: List[str] = []
+        tools: list[str] = []
         try:
             tools = sorted(t.name for t in self._agent.registry.tools_for())
         except Exception as exc:  # noqa: BLE001
             log.warning("HeadlessDriver._send_init(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-        slash_commands: List[str] = []
+        slash_commands: list[str] = []
         try:
             from ..cli.cmd_help import all_commands_metadata
 
@@ -278,7 +274,6 @@ class HeadlessDriver:
                               if isinstance(c, dict) and c.get("name")]
         except Exception as exc:  # noqa: BLE001
             log.warning("HeadlessDriver._send_init(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         self._emit(SystemInitMessage(
             cwd=os.path.abspath(self._workspace),
@@ -299,9 +294,9 @@ class HeadlessDriver:
 
     # ------------------------------------------------------------------ usage 归集
 
-    def _collect_usage(self) -> Dict[str, int]:
+    def _collect_usage(self) -> dict[str, int]:
         """从 agent 累计用量拼 Anthropic 形状 usage。"""
-        raw: Dict[str, int] = getattr(self._agent, "total_usage", {}) or {}
+        raw: dict[str, int] = getattr(self._agent, "total_usage", {}) or {}
         return {
             "input_tokens": int(raw.get("prompt_tokens", 0) or 0),
             "output_tokens": int(raw.get("completion_tokens", 0) or 0),
@@ -309,7 +304,7 @@ class HeadlessDriver:
             "cache_read_input_tokens": 0,
         }
 
-    def _model_usage(self, usage: Dict[str, int], cost: float) -> Dict[str, Dict[str, Any]]:
+    def _model_usage(self, usage: dict[str, int], cost: float) -> dict[str, dict[str, Any]]:
         """result.modelUsage：per-model 明细（coreSchemas ModelUsageSchema）。"""
         return {
             self._model_name: {
@@ -337,7 +332,7 @@ class HeadlessDriver:
         if isinstance(content, str):
             return content
         if isinstance(content, list):
-            parts: List[str] = []
+            parts: list[str] = []
             for block in content:
                 if isinstance(block, str):
                     parts.append(block)
@@ -480,7 +475,6 @@ class HeadlessDriver:
                     agent.cancel()
                 except Exception as exc:  # noqa: BLE001
                     log.warning("HeadlessDriver.serve(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         finally:
             # EOF / 中断：在途 turn 的 result 必须 flush 完再退。
             if self._worker is not None:
@@ -491,7 +485,6 @@ class HeadlessDriver:
                 close_agent_session(self._agent)
             except Exception as exc:  # noqa: BLE001
                 log.warning("HeadlessDriver.serve(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return 0
 
 

@@ -57,8 +57,8 @@ class TieredContext:
     def __init__(self, budget_tokens: int = 200_000, hot_capacity: int = 40) -> None:
         self.budget = budget_tokens
         self.hot_capacity = hot_capacity
-        self.hot: List[ContextEntry] = []
-        self.warm: List[ContextEntry] = []   # 摘要块, 带 cache_anchor
+        self.hot: list[ContextEntry] = []
+        self.warm: list[ContextEntry] = []   # 摘要块, 带 cache_anchor
         self._seq = 0
         self.compactions = 0
 
@@ -103,10 +103,9 @@ class TieredContext:
                                      "summary_len": len(summary)})
         except Exception as exc:  # noqa: BLE001 - 通知类吞异常（动作已发生）
             log.warning("TieredContext._maybe_compact(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     @staticmethod
-    def _summarize(entries: List[ContextEntry]) -> str:
+    def _summarize(entries: list[ContextEntry]) -> str:
         """从一组上下文条目中提取关键信息, 生成结构化摘要。
 
         策略 (extractive, 无 LLM 依赖):
@@ -116,7 +115,7 @@ class TieredContext:
         - 拼接成紧凑摘要, 控制在 800 字符以内
         """
         import re
-        parts: List[str] = []
+        parts: list[str] = []
         # 1) system 消息: 取前 200 字符
         for e in entries:
             if e.role == "system":
@@ -158,7 +157,7 @@ class TieredContext:
             ("[已限流]", "rate-limited"), ("[已禁用]", "disabled"),
             ("[安全拦截]", "blocked"), ("[cached]", "cached"),
         ]
-        tool_names: List[str] = []
+        tool_names: list[str] = []
         for e in entries:
             if e.role == "tool":
                 content = e.content.strip()
@@ -176,7 +175,7 @@ class TieredContext:
             _FILLER_WORDS = {"工具", "的", "被", "了", "在", "和", "与", "或",
                               "用", "将", "从", "到", "对", "为", "MCP", "mcp"}
             seen_tools: set = set()
-            unique: List[str] = []
+            unique: list[str] = []
             for t in tool_names:
                 content_part = t.split("(")[0]  # 去掉状态后缀 (ok)/(err) 等
                 # 跳过状态前缀
@@ -206,11 +205,11 @@ class TieredContext:
         return f"{prefix}{body}"
 
     # ---- 渲染 (给模型) ----
-    def render(self) -> List[Dict[str, Any]]:
+    def render(self) -> list[dict[str, Any]]:
         """渲染成 messages, 带 cache_control 锚点 (Anthropic/兼容格式)。"""
-        messages: List[Dict[str, Any]] = []
+        messages: list[dict[str, Any]] = []
         for e in list(self.warm) + list(self.hot):
-            msg: Dict[str, Any] = {"role": e.role, "content": e.content}
+            msg: dict[str, Any] = {"role": e.role, "content": e.content}
             if e.cache_anchor:
                 msg["cache_control"] = {"type": "ephemeral"}
             messages.append(msg)
@@ -219,7 +218,7 @@ class TieredContext:
     def total_tokens(self) -> int:
         return sum(e.tokens for e in self.warm) + sum(e.tokens for e in self.hot)
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         return {
             "hot": len(self.hot),
             "warm": len(self.warm),
@@ -238,13 +237,13 @@ class ContextEventLog:
         self.sourcer = EventSourcer()  # 内存态, 不依赖 SessionStore
         self.session_id = session_id or f"ctx-{uuid.uuid4().hex[:8]}"
 
-    def record(self, kind: str, payload: Dict[str, Any], tags: Optional[List[str]] = None) -> SourcedEvent:
+    def record(self, kind: str, payload: dict[str, Any], tags: Optional[list[str]] = None) -> SourcedEvent:
         return self.sourcer.emit(kind, payload, session_id=self.session_id, tags=tags)
 
-    def query(self, **kwargs: Any) -> List[SourcedEvent]:
+    def query(self, **kwargs: Any) -> list[SourcedEvent]:
         return self.sourcer.query(**kwargs)
 
-    def events(self) -> List[SourcedEvent]:
+    def events(self) -> list[SourcedEvent]:
         return list(self.sourcer._events)
 
     def count(self) -> int:
@@ -252,7 +251,7 @@ class ContextEventLog:
 
     # EventSourcer.replay 需要一个 "session store" (有 .append / .session_id);
     # 这里让 ContextEventLog 自身充当该角色, 把重放事件并入自己的 sourcer。
-    def append(self, d: Dict[str, Any]) -> None:
+    def append(self, d: dict[str, Any]) -> None:
         """供 EventSourcer.replay 回调: 把重放事件并入本日志。"""
         self.sourcer._events.append(SourcedEvent.from_dict(d))
 
@@ -260,8 +259,8 @@ class ContextEventLog:
     def fork(self, at_seq: int, reason: str = "") -> str:
         return self.sourcer.fork(at_seq, reason)
 
-    def replay(self, fork_id: str, to_log: Optional["ContextEventLog"] = None,
-               to_seq: Optional[int] = None) -> List[SourcedEvent]:
+    def replay(self, fork_id: str, to_log: Optional[ContextEventLog] = None,
+               to_seq: Optional[int] = None) -> list[SourcedEvent]:
         target = to_log if to_log else None
         return self.sourcer.replay(fork_id, to_session_store=target, to_seq=to_seq)
 
@@ -272,7 +271,7 @@ def fork_and_replay(
     at_seq: int,
     reason: str = "branch",
     child: Optional[ContextEventLog] = None,
-) -> "tuple[str, ContextEventLog]":
+) -> tuple[str, ContextEventLog]:
     """从 source 的 at_seq 处分叉, 重放历史到 child (若无则新建), 返回 (fork_id, child)。"""
     fork_id = source.fork(at_seq, reason)
     child = child or ContextEventLog(session_id=f"{source.session_id}-fork")
@@ -286,8 +285,8 @@ class DistilledCandidate:
     name: str
     description: str
     trigger: str
-    steps: List[str]
-    source_tools: List[str]
+    steps: list[str]
+    source_tools: list[str]
     frequency: int
     confidence: float
 
@@ -312,7 +311,7 @@ class SkillDistiller:
             self._native_available = False
 
     def distill(self, log: ContextEventLog, min_frequency: int = 2,
-                max_ngram: int = 3) -> List[DistilledCandidate]:
+                max_ngram: int = 3) -> list[DistilledCandidate]:
         """从事件日志蒸馏技能候选。
 
         策略: 统计相邻 tool.executed 序列的 n-gram 出现频率 (支持 2-gram 和 3-gram),
@@ -335,7 +334,7 @@ class SkillDistiller:
                 key = tuple(tool_names[i:i + n])
                 patterns[key] += 1
 
-        candidates: List[DistilledCandidate] = []
+        candidates: list[DistilledCandidate] = []
         seen_names: set = set()
         for seq, freq in patterns.most_common():
             if freq < min_frequency:

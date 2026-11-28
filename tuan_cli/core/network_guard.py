@@ -211,12 +211,12 @@ class NetworkDecision:
 
     action: str  # "allow" | "confirm" | "deny"
     risk_level: str  # "none" | "low" | "medium" | "high"
-    reasons: List[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
     is_upload: bool = False  # 是否涉及数据上传
     is_remote_exec: bool = False  # 是否涉及远程执行
-    detected_domains: List[str] = field(default_factory=list)  # 检测到的域名
+    detected_domains: list[str] = field(default_factory=list)  # 检测到的域名
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "action": self.action,
             "risk_level": self.risk_level,
@@ -241,8 +241,8 @@ class NetworkGuard:
 
     def __init__(
         self,
-        allowed_domains: Optional[Set[str]] = None,
-        blocked_domains: Optional[Set[str]] = None,
+        allowed_domains: Optional[set[str]] = None,
+        blocked_domains: Optional[set[str]] = None,
         deny_remote_exec: bool = True,
         deny_data_exfil: bool = True,
         require_confirm_upload: bool = True,
@@ -257,7 +257,7 @@ class NetworkGuard:
         self._lock = threading.Lock()
         # ---- 出口加固 (CIDR 白名单 + 单向模式) ----
         self._one_way_mode = bool(one_way_mode)
-        self._egress_cidrs: List[ipaddress._BaseNetwork] = []
+        self._egress_cidrs: list[ipaddress._BaseNetwork] = []
         if egress_cidr_allow:
             for cidr in egress_cidr_allow:
                 try:
@@ -319,7 +319,7 @@ class NetworkGuard:
         # 基类已 deny (如敏感域名) 则不再叠加
         if decision.action == "deny":
             return decision
-        ips: Set[str] = set()
+        ips: set[str] = set()
         # IPv4 字面量
         for m in _EGRESS_IPV4_RE.finditer(command):
             ips.add(m.group(0))
@@ -369,10 +369,10 @@ class NetworkGuard:
     # ---------------------------------------------------------- 基类评估 (不含 egress/one-way)
     def _base_check(self, command: str) -> NetworkDecision:
         """对命令做域名白/黑名单 + 风险分级评估 (不含 egress/one-way 叠加)。"""
-        reasons: List[str] = []
+        reasons: list[str] = []
         is_upload = False
         is_remote_exec = False
-        detected_domains: List[str] = []
+        detected_domains: list[str] = []
 
         # 1. 检测是否为网络命令
         is_network_cmd = (
@@ -538,7 +538,7 @@ class NetworkGuard:
             self._blocked_domains.add(domain.lower())
 
     @property
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         return {
             "allowed_domains": len(self._allowed_domains),
             "blocked_domains": len(self._blocked_domains),

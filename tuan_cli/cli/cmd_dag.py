@@ -31,7 +31,7 @@ from typing import Any, Dict, List
 from ..ui.plain_console import console
 
 
-def _demo_tasks() -> List[Dict[str, str]]:
+def _demo_tasks() -> list[dict[str, str]]:
     """内置示例任务计划 (依赖链 + 并行分支 + 关键路径)。"""
     return [
         {"id": "T1", "title": "分析需求", "prompt": "分析需求", "role": "architect"},
@@ -43,7 +43,7 @@ def _demo_tasks() -> List[Dict[str, str]]:
     ]
 
 
-def _load_plan(path: str) -> List[Dict[str, str]]:
+def _load_plan(path: str) -> list[dict[str, str]]:
     """从 JSON 文件加载任务计划; 支持 --json 内联或 @file 路径。"""
     src = path.strip()
     if src.startswith("@"):
@@ -60,7 +60,7 @@ def _load_plan(path: str) -> List[Dict[str, str]]:
             raise ValueError(f"无法解析任务计划: {path!r} (不是文件也不是合法 JSON)") from None
     if not isinstance(raw, list):
         raise ValueError("任务计划必须是 JSON 数组")
-    out: List[Dict[str, str]] = []
+    out: list[dict[str, str]] = []
     for item in raw:
         if not isinstance(item, dict):
             raise ValueError(f"任务项必须是对象, 得到: {type(item).__name__}")
@@ -74,7 +74,7 @@ def _load_plan(path: str) -> List[Dict[str, str]]:
     return out
 
 
-def _render_plan(dag: Any, tasks: List[Dict[str, str]], json_mode: bool,
+def _render_plan(dag: Any, tasks: list[dict[str, str]], json_mode: bool,
                  break_cycles: bool = False) -> int:
     """渲染 DAG 分析: 状态摘要 + 关键路径 + 波次 + 环。"""
     if json_mode:
@@ -83,7 +83,7 @@ def _render_plan(dag: Any, tasks: List[Dict[str, str]], json_mode: bool,
         cycles = dag.detect_cycles()
         # 波次模拟: 依次完成可执行波次 (用克隆图, 不破坏原图)
         sim_dag = _clone_dag(dag)
-        waves: List[List[str]] = []
+        waves: list[list[str]] = []
         while True:
             wave = [n.task_id for n in sim_dag.get_wave(5)]
             if not wave:
@@ -110,12 +110,12 @@ def _render_plan(dag: Any, tasks: List[Dict[str, str]], json_mode: bool,
 
     # 关键路径
     if path:
-        console.print(f"\n[bold]关键路径[/bold] (最长依赖链 = 最短完成时间):")
+        console.print("\n[bold]关键路径[/bold] (最长依赖链 = 最短完成时间):")
         console.print("  " + " → ".join(path))
 
     # 波次
     sim_dag = _clone_dag(dag)
-    sim_waves: List[List[str]] = []
+    sim_waves: list[list[str]] = []
     while True:
         wave = [n.task_id for n in sim_dag.get_wave(5)]
         if not wave:
@@ -167,7 +167,7 @@ def _clone_dag(dag: Any) -> Any:
     return new
 
 
-def _build_dag_no_break(tasks: List[Dict[str, str]]) -> Any:
+def _build_dag_no_break(tasks: list[dict[str, str]]) -> Any:
     """构建 DAG, 不自动打破循环 (用于 check 门禁检测原始计划里的环)。
 
     与 TaskDAG.from_plan 不同, 保留原始依赖边, 让 detect_cycles 能真正

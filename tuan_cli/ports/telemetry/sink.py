@@ -142,7 +142,6 @@ class EventSink:
         except Exception as exc:
             # Telemetry must never make shutdown fail.
             log.warning("EventSink.flush_sync(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def _maybe_auto_flush(self) -> None:
         try:
@@ -160,7 +159,6 @@ class EventSink:
                 asyncio.run(self.flush())
             except Exception as exc:
                 log.warning("EventSink._periodic_loop(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
 
 __all__ = [

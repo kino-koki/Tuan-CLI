@@ -65,7 +65,7 @@ class MigrationResult:
     tui_written: bool = False
     mcp_written: bool = False
     total_sessions: int = 0
-    errors: List[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
 def _copy_mcp_if_present(source_home: str, target_home: str) -> bool:

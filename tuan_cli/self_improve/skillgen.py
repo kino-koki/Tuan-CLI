@@ -17,9 +17,9 @@ class SkillGenerator:
         self.skills_dir = skills_dir
         os.makedirs(skills_dir, exist_ok=True)
 
-    def draft(self, exps: List[Experience]) -> List[str]:
+    def draft(self, exps: list[Experience]) -> list[str]:
         """为 repeated_ok 经验生成技能草稿, 返回生成的文件路径列表。"""
-        paths: List[str] = []
+        paths: list[str] = []
         for exp in exps:
             if exp.kind != "repeated_ok":
                 continue

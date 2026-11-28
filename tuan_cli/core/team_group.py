@@ -61,14 +61,14 @@ class TeamGroup:
     secret: str  # HMAC-SHA256 密钥 (纯本地, 绝不外传)
     owner: str  # 团主 member_id
     created_at: float = field(default_factory=time.time)
-    members: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    grants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    members: dict[str, dict[str, Any]] = field(default_factory=dict)
+    grants: dict[str, dict[str, Any]] = field(default_factory=dict)
     # 已签发但本机不持有原文的供应商凭证 (owner 录入时只留指纹, 原文进本机 keyring/环境)
-    provider_keys: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    provider_keys: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     # ---------------------------------------------------------- 持久化
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "group_id": self.group_id,
             "name": self.name,
@@ -81,7 +81,7 @@ class TeamGroup:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "TeamGroup":
+    def from_dict(cls, data: dict[str, Any]) -> TeamGroup:
         return cls(
             group_id=str(data.get("group_id") or ""),
             name=str(data.get("name") or ""),
@@ -127,7 +127,7 @@ class TeamGroupStore:
         """审计日志: 与团组文件同目录的 JSONL 追加链 (纯本地)。"""
         return self._path.parent / "team_audit.jsonl"
 
-    def _audit(self, action: str, actor: str = "", detail: Optional[Dict[str, Any]] = None) -> None:
+    def _audit(self, action: str, actor: str = "", detail: Optional[dict[str, Any]] = None) -> None:
         """追加一条审计记录 (JSONL, 时间降序追加)。写失败不阻断主流程。"""
         rec = {
             "ts": time.time(),
@@ -143,12 +143,12 @@ class TeamGroupStore:
         except OSError as exc:  # noqa: BLE001
             log.debug("团组审计写入失败 (不阻断): %s", exc)
 
-    def read_audit(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def read_audit(self, limit: int = 100) -> list[dict[str, Any]]:
         """读取最近 ``limit`` 条审计 (时间降序)。"""
         p = self._audit_path
         if not p.exists():
             return []
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         try:
             with p.open("r", encoding="utf-8") as f:
                 for line in f:
@@ -265,7 +265,7 @@ class TeamGroupStore:
             except OSError as exc:
                 log.warning("团组文件清理失败 (%s): %s", p, exc)
 
-    def export_public(self) -> Dict[str, Any]:
+    def export_public(self) -> dict[str, Any]:
         """对外快照 (不含 secret, 供 web/API 展示)。"""
         if self._group is None:
             return {"created": False}
@@ -285,7 +285,7 @@ class TeamGroupStore:
     def add_member(
         self, member_id: str, display_name: str = "", role: str = "member",
         actor: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """加入成员 (仅 owner/admin 可操作)。上限 100 人, member_id 唯一。"""
         g = self._require_group()
         self._require_role(actor, {"owner", "admin"})
@@ -332,7 +332,7 @@ class TeamGroupStore:
         self._audit("revoke_member", actor=actor, detail={"member": member_id})
         return True
 
-    def list_members(self, include_revoked: bool = False) -> List[Dict[str, Any]]:
+    def list_members(self, include_revoked: bool = False) -> list[dict[str, Any]]:
         g = self._require_group()
         out = []
         for m in g.members.values():
@@ -341,7 +341,7 @@ class TeamGroupStore:
             out.append({k: v for k, v in m.items() if k != "secret"})
         return out
 
-    def get_member(self, member_id: str) -> Optional[Dict[str, Any]]:
+    def get_member(self, member_id: str) -> Optional[dict[str, Any]]:
         g = self._require_group()
         info = g.members.get(member_id)
         if info is None or info.get("revoked"):
@@ -351,8 +351,8 @@ class TeamGroupStore:
     # ---------------------------------------------------------- 供应商凭证
 
     def register_provider_key(
-        self, provider_id: str, key_fingerprint: str, owner: str, meta: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        self, provider_id: str, key_fingerprint: str, owner: str, meta: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
         """owner 登记一个供应商凭证 (只存指纹, 不存原文)。
 
         原文 key 留在 owner 本机 (环境变量/keyring), 团组内只流转「可否使用」
@@ -377,7 +377,7 @@ class TeamGroupStore:
         self._audit("register_provider", actor=g.owner, detail={"provider": provider_id})
         return dict(entry)
 
-    def list_providers(self) -> List[Dict[str, Any]]:
+    def list_providers(self) -> list[dict[str, Any]]:
         g = self._require_group()
         return [dict(v) for v in g.provider_keys.values()]
 
@@ -385,8 +385,8 @@ class TeamGroupStore:
 
     def issue_grant(
         self, provider_id: str, member: str, days: int,
-        model_scope: Optional[List[str]] = None, owner: str = "",
-    ) -> Dict[str, Any]:
+        model_scope: Optional[list[str]] = None, owner: str = "",
+    ) -> dict[str, Any]:
         """owner 给成员签发供应商使用授权 (签名令牌, 时限 ≤90 天)。"""
         g = self._require_group()
         owner = (owner or "").strip() or g.owner
@@ -444,7 +444,7 @@ class TeamGroupStore:
         self._audit("revoke_grant", actor=actor, detail={"grant_id": grant_id})
         return True
 
-    def list_grants(self, member: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_grants(self, member: Optional[str] = None) -> list[dict[str, Any]]:
         g = self._require_group()
         out = []
         for grant in g.grants.values():
@@ -459,7 +459,7 @@ class TeamGroupStore:
 
     def verify_grant(
         self, grant_id: str, provider_id: str, model: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """**使用前验证**: 验签 + TTL + scope + 成员有效性, fail-closed。
 
         返回 ``{"ok": True, ...}`` 或抛 :class:`TeamGroupError`。
@@ -507,13 +507,13 @@ class TeamGroupStore:
 
     # ---------------------------------------------------------- 内部
 
-    def _grant_expired(self, grant: Dict[str, Any]) -> bool:
+    def _grant_expired(self, grant: dict[str, Any]) -> bool:
         return time.time() > float(grant.get("expires_at") or 0)
 
     @staticmethod
     def _grant_payload(
         grant_id: str, provider: str, member: str, expires_at: float,
-        scope: Dict[str, Any],
+        scope: dict[str, Any],
     ) -> str:
         """签名字符串: 字段规范化拼接 (scope 用 JSON 保证稳定)。"""
         scope_json = json.dumps(scope, sort_keys=True, ensure_ascii=False)
@@ -536,7 +536,7 @@ class TeamGroupStore:
 
     # ---------------------------------------------------------- 跨机分享 (远程/局域网)
 
-    def export_invite(self, days_valid: int = 7) -> Dict[str, Any]:
+    def export_invite(self, days_valid: int = 7) -> dict[str, Any]:
         """导出团组邀请令牌 (供远程/局域网成员跨机加入)。
 
         **安全**: 令牌含 group_id + name + secret (HMAC 密钥), 否则远端无法
@@ -555,7 +555,7 @@ class TeamGroupStore:
         }
 
     @staticmethod
-    def import_invite(token: Dict[str, Any]) -> Dict[str, Any]:
+    def import_invite(token: dict[str, Any]) -> dict[str, Any]:
         """校验邀请令牌结构 + 有效期 (不落盘, 仅供加入流程读取元数据)。"""
         if token.get("kind") != "tuan-group-invite":
             raise TeamGroupError("邀请令牌格式无效")

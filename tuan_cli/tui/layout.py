@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from .common import *  # noqa: F401,F403
+from .common import _greedy_wrap_height, _wcswidth  # noqa: F401  显式导入, 避免 * 导入遗漏
 
 import logging
 log = logging.getLogger(__name__)
@@ -60,6 +61,21 @@ class LayoutMixin:
             except Exception:
                 rows = 24
         return max(3, rows - 4)
+
+    def _input_preferred_height(self) -> int:
+        """输入框首选高度: 随内容显式换行 (\n) 行数增长, 1..10 行。
+
+        Claude Code / Codex 同款: 单行时占 1 行 (不撑破底部布局), 多行时
+        逐行增长到上限, 超出后靠光标定位 (textarea 内部滚动) 查看更多。
+        只数显式 \n, 不含软换行 (wrap_lines=False) —— 软换行会让高度抖动。
+        """
+        try:
+            text = self._input.text
+        except Exception:
+            return 1
+        if not text:
+            return 1
+        return max(1, min(10, text.count("\n") + 1))
 
     def _terminal_cols(self) -> int:
         """终端总列宽 (面板宽度/可用性判定用)。"""
@@ -175,8 +191,14 @@ class LayoutMixin:
             key = (width, text)
             h = cache.get(key)
             if h is None:
-                disp = _display_width(text)
-                h = max(1, math.ceil(disp / width))
+                # prompt_toolkit 的 wrap_lines 是**逐字符贪心换行**
+                # (containers.py: `if x + char_width > width: y += 1; x = 0`)。
+                # 宽字符跨过右边界时会被整体推到下一行, 当前行的剩余列被浪费,
+                # 因此真实行数会**超过** ceil(总宽/列宽)。旧实现用 ceil 估算,
+                # 对纯 ASCII 正好, 但中文/中日韩混排会**低估** 1 行甚至更多,
+                # 视口切片随之与实际渲染错位 —— 表现即"滚轮看历史时内容
+                # 跳行/被截断"。这里按同一贪心规则逐字符模拟, 与渲染一致。
+                h = _greedy_wrap_height(text, width)
                 # 有界缓存: 超限清空 (键是 (width,text), 内存占用与历史量级相当)
                 if len(cache) > 20000:
                     cache.clear()
@@ -293,7 +315,6 @@ class LayoutMixin:
                     return int(w)
         except Exception as exc:
             log.warning("LayoutMixin._term_width(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         try:
             return shutil.get_terminal_size((80, 24)).columns
         except Exception as exc:
@@ -365,7 +386,6 @@ class LayoutMixin:
                     return int(w)
         except Exception as exc:
             log.warning("LayoutMixin._box_width(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         try:
             return shutil.get_terminal_size((80, 24)).columns
         except Exception as exc:
@@ -482,6 +502,5 @@ class LayoutMixin:
                 return "~" + os.sep + rel.replace(os.sep, "/")
         except Exception as exc:  # noqa: BLE001 - 目录格式化失败回退原路径
             log.warning("LayoutMixin._format_home_dir(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return path
 

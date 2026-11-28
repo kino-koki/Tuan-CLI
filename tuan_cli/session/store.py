@@ -24,7 +24,7 @@ def sessions_dir() -> Path:
     return d
 
 
-def create_store(meta: Optional[Dict[str, object]] = None) -> SessionStore:
+def create_store(meta: Optional[dict[str, object]] = None) -> SessionStore:
     """开启一个新会话存储 (新 JSONL 文件)。
 
     meta 非空时在首行写 session.meta (供标题/后台徽标识别)。
@@ -35,7 +35,7 @@ def create_store(meta: Optional[Dict[str, object]] = None) -> SessionStore:
     return store
 
 
-def list_recent(limit: int = 20) -> List[Path]:
+def list_recent(limit: int = 20) -> list[Path]:
     """列出最近 N 个会话文件 (按修改时间倒序)。"""
     d = sessions_dir()
     files = [p for p in d.glob("*.jsonl")]
@@ -92,7 +92,7 @@ def remove_session(target: str, *, all_sessions: bool = False,
         return 0
 
 
-def load_history(path: Path) -> List[Dict[str, object]]:
+def load_history(path: Path) -> list[dict[str, object]]:
     """从会话文件重建消息历史 (user/assistant 列表, 不含 system)。"""
     return SessionStore.load_messages(path)
 

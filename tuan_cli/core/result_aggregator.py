@@ -34,7 +34,7 @@ class ResultEntry:
     quality_score: float = 0.0  # 0.0 ~ 1.0
     elapsed: float = 0.0
     tool_calls: int = 0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     _content_hash: str = field(default="")
 
     def __post_init__(self) -> None:
@@ -48,7 +48,7 @@ class ResultEntry:
     def content_hash(self) -> str:
         return self._content_hash
 
-    def similarity(self, other: "ResultEntry") -> float:
+    def similarity(self, other: ResultEntry) -> float:
         """计算两个结果的相似度 (简单的 Jaccard 相似度)。"""
         if not self.content or not other.content:
             return 0.0
@@ -70,8 +70,8 @@ class AggregationDecision:
 
     decision_type: str  # "dedup" | "conflict" | "priority" | "merge"
     description: str
-    affected_tasks: List[str]
-    details: Dict[str, Any] = field(default_factory=dict)
+    affected_tasks: list[str]
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 # ============================================================ 聚合结果
@@ -80,14 +80,14 @@ class AggregationDecision:
 class AggregatedResult:
     """最终聚合结果。"""
 
-    entries: List[ResultEntry]
+    entries: list[ResultEntry]
     merged_content: str
-    conflicts: List[Dict[str, Any]]
-    decisions: List[AggregationDecision]
-    quality_summary: Dict[str, float]
+    conflicts: list[dict[str, Any]]
+    decisions: list[AggregationDecision]
+    quality_summary: dict[str, float]
     elapsed: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "entry_count": len(self.entries),
             "conflict_count": len(self.conflicts),
@@ -115,10 +115,10 @@ class ResultAggregator:
         dedup_threshold: float = 0.85,
         conflict_threshold: float = 0.3,
     ) -> None:
-        self._entries: List[ResultEntry] = []
+        self._entries: list[ResultEntry] = []
         self._dedup_threshold = dedup_threshold
         self._conflict_threshold = conflict_threshold
-        self._decisions: List[AggregationDecision] = []
+        self._decisions: list[AggregationDecision] = []
 
     def add_result(
         self,
@@ -129,7 +129,7 @@ class ResultAggregator:
         quality_score: float = 0.0,
         elapsed: float = 0.0,
         tool_calls: int = 0,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: Optional[dict[str, Any]] = None,
     ) -> None:
         """添加一个 Agent 的执行结果。"""
         entry = ResultEntry(
@@ -177,13 +177,13 @@ class ResultAggregator:
             elapsed=elapsed,
         )
 
-    def _deduplicate(self, entries: List[ResultEntry]) -> List[ResultEntry]:
+    def _deduplicate(self, entries: list[ResultEntry]) -> list[ResultEntry]:
         """去重: 移除高度相似的结果, 保留质量更高的。"""
         if len(entries) <= 1:
             return list(entries)
 
-        keep: List[ResultEntry] = []
-        removed: List[str] = []
+        keep: list[ResultEntry] = []
+        removed: list[str] = []
 
         for entry in entries:
             is_dup = False
@@ -213,9 +213,9 @@ class ResultAggregator:
 
         return keep
 
-    def _detect_conflicts(self, entries: List[ResultEntry]) -> List[Dict[str, Any]]:
+    def _detect_conflicts(self, entries: list[ResultEntry]) -> list[dict[str, Any]]:
         """检测矛盾的结果。"""
-        conflicts: List[Dict[str, Any]] = []
+        conflicts: list[dict[str, Any]] = []
 
         # 简单的冲突检测: 检查结果中是否包含矛盾的结论
         # 例如: "应该用 X" vs "不应该用 X"
@@ -262,9 +262,9 @@ class ResultAggregator:
 
         return conflicts
 
-    def _assess_quality(self, entries: List[ResultEntry]) -> Dict[str, float]:
+    def _assess_quality(self, entries: list[ResultEntry]) -> dict[str, float]:
         """评估每个结果的质量。"""
-        quality: Dict[str, float] = {}
+        quality: dict[str, float] = {}
         for entry in entries:
             score = entry.quality_score
             # 基于内容质量自动评分 (如果未提供)
@@ -306,20 +306,20 @@ class ResultAggregator:
 
     def _merge_results(
         self,
-        entries: List[ResultEntry],
-        conflicts: List[Dict[str, Any]],
+        entries: list[ResultEntry],
+        conflicts: list[dict[str, Any]],
     ) -> str:
         """合并所有结果为最终交付物。"""
         if not entries:
             return "(无结果)"
 
         # 按角色分组
-        by_role: Dict[str, List[ResultEntry]] = {}
+        by_role: dict[str, list[ResultEntry]] = {}
         for entry in entries:
             role = entry.role or "unknown"
             by_role.setdefault(role, []).append(entry)
 
-        parts: List[str] = []
+        parts: list[str] = []
 
         # 按角色顺序输出
         role_order = [
@@ -355,7 +355,7 @@ class ResultAggregator:
         return "\n\n".join(parts).strip()
 
     @property
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         return {
             "total_entries": len(self._entries),
             "decisions": len(self._decisions),

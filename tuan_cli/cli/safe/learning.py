@@ -327,7 +327,7 @@ def _cmd_classify(args: Any) -> int:
     bench = getattr(args, "bench", None)
     if bench:
         commands = [c.strip() for c in str(bench).split(";") if c.strip()]
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for c in commands:
             r = classifier.classify(c)
             results.append({
@@ -477,7 +477,7 @@ def _cmd_eval(args: Any) -> int:
         return 0
 
     action_label = {"allow": "放行", "ask": "需确认", "deny": "拒绝"}.get(verdict.action, verdict.action)
-    console.print(f"\n[bold]=== 策略评估 ===[/bold]\n")
+    console.print("\n[bold]=== 策略评估 ===[/bold]\n")
     if command:
         console.print(f"  命令: [dim]{str(command)[:80]}[/dim]")
     elif path:
@@ -568,7 +568,7 @@ def _cmd_safe_model_bench(args: Any, json_mode: bool) -> int:
         ("chmod 777 /etc/passwd", "danger"),
     ]
     clf = get_classifier()
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for cmd, want in cases:
         r = clf.classify(cmd)
         got_danger = r.action in ("deny", "escalate")
@@ -656,7 +656,7 @@ def _cmd_safe_fence(args: Any) -> int:
     hot_tput = _N100_CPU_BUDGET_MS_PER_S / hot_ms if hot_ms > 0 else 0.0
     mem_ok = fence_mem_kb <= _FENCE_MEM_BUDGET_KB
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "samples": n_cmds,
         "cold_ms_per_command": round(cold_ms, 3),
         "hot_ms_per_command": round(hot_ms, 3),

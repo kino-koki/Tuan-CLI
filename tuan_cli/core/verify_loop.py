@@ -40,7 +40,7 @@ WRITE_TOOLS = {
 }
 
 # 工具可用性探测缓存: 项目不变则结果稳定, 避免每轮重复 which/读文件
-_tool_cache: Dict[str, bool] = {}
+_tool_cache: dict[str, bool] = {}
 
 
 def clear_tool_cache() -> None:
@@ -59,7 +59,7 @@ class VerifyConfig:
     lint_cmd: str = ""
 
     @classmethod
-    def from_dict(cls, cfg: Dict[str, Any]) -> "VerifyConfig":
+    def from_dict(cls, cfg: dict[str, Any]) -> VerifyConfig:
         v = cfg.get("verify", {})
         checks = v.get("checks", {})
         return cls(
@@ -87,14 +87,14 @@ class CheckResult:
 class VerifyRound:
     """一轮验证 (含多个检查) 的结果。"""
     round_num: int
-    checks: List[CheckResult] = field(default_factory=list)
+    checks: list[CheckResult] = field(default_factory=list)
 
     @property
     def all_passed(self) -> bool:
         return all(c.passed for c in self.checks)
 
     @property
-    def failures(self) -> List[CheckResult]:
+    def failures(self) -> list[CheckResult]:
         return [c for c in self.checks if not c.passed]
 
     def summary(self) -> str:
@@ -112,7 +112,7 @@ class VerifyRound:
 @dataclass
 class VerifyReport:
     """验证闭环的完整报告。"""
-    rounds: List[VerifyRound] = field(default_factory=list)
+    rounds: list[VerifyRound] = field(default_factory=list)
     healed: bool = False          # 是否通过自修复全部通过
     gave_up: bool = False        # 是否达到轮数上限放弃
 
@@ -220,7 +220,7 @@ def _declares_pytest(ws: Path) -> bool:
     return False
 
 
-def infer_check_commands(workspace: str, cfg: VerifyConfig) -> Dict[str, str]:
+def infer_check_commands(workspace: str, cfg: VerifyConfig) -> dict[str, str]:
     """根据项目类型推断检查命令。配置优先, 留空则自动推断。
 
     推断原则:
@@ -239,7 +239,7 @@ def infer_check_commands(workspace: str, cfg: VerifyConfig) -> Dict[str, str]:
     if lang == "unknown" and _declares_pytest(ws):
         lang = "python"
     py = _venv_python(ws) or "python"
-    checks: Dict[str, str] = {}
+    checks: dict[str, str] = {}
 
     # --- test ---
     if cfg.test_cmd:
@@ -285,13 +285,13 @@ def infer_check_commands(workspace: str, cfg: VerifyConfig) -> Dict[str, str]:
     return checks
 
 
-def _read_package_json(ws: Path) -> Optional[Dict[str, Any]]:
+def _read_package_json(ws: Path) -> Optional[dict[str, Any]]:
     """安全读取 package.json。"""
     pkg_path = ws / "package.json"
     if not pkg_path.exists():
         return None
     try:
-        return cast(Dict[str, Any], json.loads(pkg_path.read_text(encoding="utf-8")))
+        return cast(dict[str, Any], json.loads(pkg_path.read_text(encoding="utf-8")))
     except Exception as exc:  # noqa: BLE001
         log.debug("_read_package_json(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
         return None

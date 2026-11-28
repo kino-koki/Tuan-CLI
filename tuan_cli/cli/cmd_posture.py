@@ -41,9 +41,9 @@ def _verdict(level: str) -> str:
             "FAIL": "[red]FAIL[/red]"}.get(level, "[dim]SKIP[/dim]")
 
 
-def _collect(home: Path) -> List[Dict[str, Any]]:
+def _collect(home: Path) -> list[dict[str, Any]]:
     """收集各子系统健康判定。"""
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
 
     # 1. 文件完整性
     try:

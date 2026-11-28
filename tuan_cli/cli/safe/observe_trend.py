@@ -42,7 +42,6 @@ def _cmd_watch(args: Any) -> int:
                 min_sev = str(cfg_sev)
         except Exception as exc:  # noqa: BLE001
             log.warning("_cmd_watch(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     min_sev = str(min_sev)
     json_mode = bool(getattr(args, "json", False))
 
@@ -283,7 +282,7 @@ def _cmd_trends(args: Any) -> int:
         return 0
 
     # 读取全部事件行
-    events: List[Dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
     try:
         with src.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -528,7 +527,7 @@ def _cmd_safe_fingerprint(args: Any) -> int:
         if json_mode:
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         else:
-            console.print(f"[bold]告警 → dict[/bold]")
+            console.print("[bold]告警 → dict[/bold]")
             for k, v in result.items():
                 console.print(f"  [cyan]{k}[/cyan]: {json.dumps(v, ensure_ascii=False)[:100]}")
         return 0
@@ -564,7 +563,7 @@ def _cmd_safe_fingerprint(args: Any) -> int:
             "fingerprint": fp,
         }, ensure_ascii=False, indent=2) + "\n")
     else:
-        console.print(f"[bold]审计指纹[/bold] (同一手法 → 同一指纹)")
+        console.print("[bold]审计指纹[/bold] (同一手法 → 同一指纹)")
         console.print(f"  模块: [cyan]{module}[/cyan] · 动作: [cyan]{action}[/cyan]")
         if reason:
             console.print(f"  原因: {reason[:60]}")
@@ -628,14 +627,14 @@ def _cmd_safe_correlator(args: Any) -> int:
         return 0
 
     console.print("\n[bold]=== 审计关联器 (AuditCorrelator) ===[/bold]\n")
-    console.print(f"  [bold]配置[/bold]:")
+    console.print("  [bold]配置[/bold]:")
     console.print(f"    滑动窗口: [cyan]{cfg['window_seconds']}s[/cyan] "
                   f"· 爆发阈值: [cyan]{cfg['burst_threshold']}[/cyan] 次 "
                   f"· 跨会话复用: [cyan]{cfg['cross_session_threshold']}[/cyan] 会话")
     console.print(f"    窗口事件上限: {cfg['max_window_events']} "
                   f"· 指纹上限: {cfg['max_fingerprints']} "
                   f"· 告警上限: {cfg['max_alerts']}")
-    console.print(f"\n  [bold]当前状态[/bold]:")
+    console.print("\n  [bold]当前状态[/bold]:")
     console.print(f"    窗口事件: [cyan]{len(corr._events)}[/cyan] "
                   f"· 活跃指纹: [cyan]{len(corr._sessions)}[/cyan]")
     console.print(f"    告警总数: {stats.get('total_alerts', 0)} "

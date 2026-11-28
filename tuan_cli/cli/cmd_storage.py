@@ -47,7 +47,7 @@ def _fmt_size(n: int) -> str:
     return f"{value:.1f} TB"
 
 
-def _dir_size(d: Path) -> Tuple[int, int]:
+def _dir_size(d: Path) -> tuple[int, int]:
     """返回 (总字节, 文件数)。跳过损坏的符号链接。"""
     total = 0
     count = 0
@@ -64,9 +64,9 @@ def _dir_size(d: Path) -> Tuple[int, int]:
     return total, count
 
 
-def _subsystem_scan(home: Path) -> List[Dict[str, Any]]:
+def _subsystem_scan(home: Path) -> list[dict[str, Any]]:
     """扫 .tuan 下每个子系统目录, 返回占用列表。"""
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     if not home.is_dir():
         return rows
     for child in sorted(home.iterdir()):
@@ -128,7 +128,7 @@ def _cmd_storage_top(args: Any) -> int:
     try:
         home = _get_home(getattr(args, "home", None))
         n = int(getattr(args, "n", 20) or 20)
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for root, dirs, files in os.walk(home):
             for f in files:
                 try:
@@ -175,7 +175,7 @@ def _cmd_storage_tree(args: Any) -> int:
             console.print(f"[red]子系统不存在: {subsystem}[/red]")
             return 1
         size, count = _dir_size(target)
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for root, dirs, files in os.walk(target):
             for f in files:
                 try:

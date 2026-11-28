@@ -89,7 +89,7 @@ class RequestError(HTTPError):
 class HTTPStatusError(HTTPError):
     """raise_for_status() 抛出的非 2xx 错误。"""
 
-    def __init__(self, message: str, *, response: "Optional[Response]" = None) -> None:
+    def __init__(self, message: str, *, response: Optional[Response] = None) -> None:
         super().__init__(message)
         self.response = response
 
@@ -153,8 +153,8 @@ class Timeout:
 class Headers:
     """响应头映射 (httpx.Headers 子集)。"""
 
-    def __init__(self, raw: Iterable[Tuple[str, str]]) -> None:
-        self._items: Dict[str, str] = {}
+    def __init__(self, raw: Iterable[tuple[str, str]]) -> None:
+        self._items: dict[str, str] = {}
         for key, value in raw:
             k = str(key).lower()
             if k in self._items:
@@ -171,13 +171,13 @@ class Headers:
     def get(self, key: str, default: Optional[str] = None) -> Optional[str]:
         return self._items.get(str(key).lower(), default)
 
-    def items(self) -> List[Tuple[str, str]]:
+    def items(self) -> list[tuple[str, str]]:
         return list(self._items.items())
 
-    def keys(self) -> List[str]:
+    def keys(self) -> list[str]:
         return list(self._items.keys())
 
-    def __iter__(self) -> Iterator[Tuple[str, str]]:
+    def __iter__(self) -> Iterator[tuple[str, str]]:
         return iter(self._items.items())
 
     def __len__(self) -> int:
@@ -193,7 +193,7 @@ class Headers:
 _PROXY_HOST_RE = re.compile(r"^(?:(?:https?|socks5)?://)?([^/@:]+)(?::(\d+))?$")
 
 
-def _proxy_for(url: str, explicit: Optional[str]) -> Optional[Tuple[str, int]]:
+def _proxy_for(url: str, explicit: Optional[str]) -> Optional[tuple[str, int]]:
     """解析代理地址。explicit 优先, 其次环境变量。返回 (host, port) 或 None。"""
     parts = urllib.parse.urlsplit(url)
     scheme = parts.scheme or "http"
@@ -238,7 +238,7 @@ def _connect_socket(
     *,
     connect_timeout: float,
     read_timeout: float,
-    proxy: Optional[Tuple[str, int]],
+    proxy: Optional[tuple[str, int]],
 ) -> socket.socket:
     """建立到目标 (可能经代理隧道) 的明文 socket, 并设置读写超时。
 
@@ -273,13 +273,13 @@ def _open(
     method: str,
     url: str,
     *,
-    headers: Dict[str, str],
+    headers: dict[str, str],
     body: Optional[bytes],
     timeout: Union[Timeout, float],
     proxy: Optional[str],
     verify: Union[bool, str],
     follow_redirects: bool = True,
-) -> Tuple[str, HTTPResponse]:
+) -> tuple[str, HTTPResponse]:
     """发送请求并返回 (最终 URL, 未读取正文的 HTTPResponse)。"""
     if isinstance(timeout, (int, float)):
         t = Timeout(timeout, connect=timeout)
@@ -298,7 +298,7 @@ def _open(
     # 否则 provider 端点返回 302 时, API 密钥会随重定向原样发往第三方主机; 同理
     # HTTPS→HTTP 降级也属跨源 (scheme 变化), 一并剥离, 避免凭据落入明文信道。
     _SENSITIVE_HEADERS = ("authorization", "proxy-authorization", "cookie")
-    prev_origin: Optional[Tuple[str, str, int]] = None
+    prev_origin: Optional[tuple[str, str, int]] = None
     for _ in range(_MAX_REDIRECTS + 1):
         parts = urllib.parse.urlsplit(current_url)
         scheme = parts.scheme or "https"
@@ -387,12 +387,10 @@ def _open(
                 response.read()
             except Exception as exc:  # noqa: BLE001 - 重定向时尽力读完
                 log.warning("_open(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             try:
                 conn.close()
             except Exception as exc:  # noqa: BLE001
                 log.warning("_open(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             current_url = urllib.parse.urljoin(current_url, location)
             prev_origin = origin  # 记录来源源, 供下一跳跨源判定
             if code == 303 or (code in (301, 302) and method in ("POST", "PUT")):
@@ -419,7 +417,7 @@ class Response:
     def __init__(
         self,
         status_code: int,
-        headers: Iterable[Tuple[str, str]],
+        headers: Iterable[tuple[str, str]],
         *,
         url: str = "",
         stream: Optional[HTTPResponse] = None,
@@ -542,7 +540,6 @@ class Response:
                 gen.close()
             except Exception as exc:  # noqa: BLE001
                 log.warning("Response.aiter_lines(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # -- 生命周期 ----------------------------------------------------------- #
     def close(self) -> None:
@@ -559,9 +556,8 @@ class Response:
                     stream.close()
             except Exception as exc:  # noqa: BLE001
                 log.warning("Response.close(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
-    def __enter__(self) -> "Response":
+    def __enter__(self) -> Response:
         return self
 
     def __exit__(self, *exc: Any) -> Literal[False]:
@@ -617,7 +613,7 @@ class Client:
     def __init__(
         self,
         base_url: str = "",
-        headers: Optional[Dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
         timeout: Union[Timeout, float] = _DEFAULT_TIMEOUT,
         *,
         proxy: Optional[str] = None,
@@ -640,7 +636,7 @@ class Client:
                 self._proxy = None
 
     # -- 请求 --------------------------------------------------------------- #
-    def _merged_headers(self, extra: Optional[Dict[str, str]]) -> Dict[str, str]:
+    def _merged_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
         out = dict(self.headers)
         if extra:
             out.update({k: str(v) for k, v in extra.items()})
@@ -651,7 +647,7 @@ class Client:
         method: str,
         url: str,
         *,
-        headers: Optional[Dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
         json: Any = None,
         content: Optional[Union[bytes, str]] = None,
         data: Any = None,
@@ -694,7 +690,6 @@ class Client:
                 conn.close()
             except Exception as exc:  # noqa: BLE001
                 log.warning("Client.close_connection(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     def post(self, url: str, **kw: Any) -> Response:
         return self.request("POST", url, **kw)
@@ -713,7 +708,7 @@ class Client:
         method: str,
         url: str,
         *,
-        headers: Optional[Dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
         json: Any = None,
         content: Optional[Union[bytes, str]] = None,
         data: Any = None,
@@ -750,7 +745,7 @@ class Client:
         method: str,
         url: str,
         *,
-        headers: Optional[Dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
         json: Any = None,
         content: Optional[Union[bytes, str]] = None,
         data: Any = None,
@@ -768,7 +763,7 @@ class Client:
     def close(self) -> None:
         pass
 
-    def __enter__(self) -> "Client":
+    def __enter__(self) -> Client:
         return self
 
     def __exit__(self, *exc: Any) -> Literal[False]:
@@ -789,7 +784,7 @@ class AsyncClient:
     def __init__(
         self,
         base_url: str = "",
-        headers: Optional[Dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
         timeout: Union[Timeout, float] = _DEFAULT_TIMEOUT,
         *,
         proxy: Optional[str] = None,
@@ -827,7 +822,7 @@ class AsyncClient:
         method: str,
         url: str,
         *,
-        headers: Optional[Dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
         json: Any = None,
         content: Optional[Union[bytes, str]] = None,
         data: Any = None,
@@ -846,7 +841,7 @@ class AsyncClient:
     async def aclose(self) -> None:
         pass
 
-    async def __aenter__(self) -> "AsyncClient":
+    async def __aenter__(self) -> AsyncClient:
         return self
 
     async def __aexit__(self, *exc: Any) -> bool:
@@ -872,7 +867,7 @@ def request(
     method: str,
     url: str,
     *,
-    headers: Optional[Dict[str, str]] = None,
+    headers: Optional[dict[str, str]] = None,
     json: Any = None,
     content: Optional[Union[bytes, str]] = None,
     data: Any = None,
@@ -905,7 +900,6 @@ def request(
         Client.close_connection(resp)
     except Exception as exc:  # noqa: BLE001 - 尽力关闭
         log.warning("request(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return Response(resp.status, headers_list, url=final_url, body=body_bytes)
 
 

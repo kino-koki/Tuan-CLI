@@ -23,7 +23,6 @@ _manager_lock = threading.Lock()
 
 class IpcError(Exception):
     """IPC 通信错误"""
-    pass
 
 
 class IpcClient:
@@ -35,9 +34,9 @@ class IpcClient:
         self.proc: Optional[subprocess.Popen] = None
         self._write_lock = threading.Lock()
         self._read_thread: Optional[threading.Thread] = None
-        self._responses: Dict[int, queue.Queue] = {}
-        self._streams: Dict[int, queue.Queue] = {}
-        self._request_stream: Dict[int, Any] = {}
+        self._responses: dict[int, queue.Queue] = {}
+        self._streams: dict[int, queue.Queue] = {}
+        self._request_stream: dict[int, Any] = {}
         self._ready = threading.Event()
         self._closed = False
         self._seq = 0
@@ -123,12 +122,10 @@ class IpcClient:
                 proc.kill()
             except Exception as exc:  # noqa: BLE001
                 log.warning("IpcClient._cleanup_partial(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             try:
                 proc.wait(timeout=3)
             except Exception as exc:  # noqa: BLE001
                 log.warning("IpcClient._cleanup_partial(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         thread, self._read_thread = self._read_thread, None
         if thread is not None and thread.is_alive():
             thread.join(timeout=3)
@@ -180,7 +177,7 @@ class IpcClient:
             for q in list(self._streams.values()):
                 q.put({"ok": False, "error": "engine closed" + detail})
 
-    def request(self, method: str, params: Optional[Dict[str, Any]] = None, timeout: float = 60.0,
+    def request(self, method: str, params: Optional[dict[str, Any]] = None, timeout: float = 60.0,
                 on_stream: Any = None) -> Any:
         """发送请求并等待响应; on_stream 回调接收流式 chunk。"""
         req_id = self._next_id()
@@ -216,7 +213,7 @@ class IpcClient:
         else:
             raise IpcError(resp.get("error", f"Engine error: {method}"))
 
-    def stream(self, method: str, params: Optional[Dict[str, Any]] = None) -> queue.Queue:
+    def stream(self, method: str, params: Optional[dict[str, Any]] = None) -> queue.Queue:
         """发送流式请求"""
         req_id = self._next_id()
         if params is None:
@@ -297,8 +294,8 @@ class IpcClient:
 class ExternalEngineManager:
     """外部引擎管理器 - 供 CLI 和工具层使用"""
 
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
-        self.clients: Dict[str, IpcClient] = {}
+    def __init__(self, config: Optional[dict[str, Any]] = None):
+        self.clients: dict[str, IpcClient] = {}
         self.config = config or {}
         with _manager_lock:
             _live_managers.add(self)
@@ -311,7 +308,7 @@ class ExternalEngineManager:
             self.clients[name] = client
         return self.clients[name]
 
-    def call(self, engine: str, method: str, params: Optional[Dict[str, Any]] = None, timeout: float = 60.0) -> Any:
+    def call(self, engine: str, method: str, params: Optional[dict[str, Any]] = None, timeout: float = 60.0) -> Any:
         """调用引擎方法"""
         client = self._ensure_client(engine)
         return client.request(method, params, timeout=timeout)

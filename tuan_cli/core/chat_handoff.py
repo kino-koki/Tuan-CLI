@@ -45,7 +45,7 @@ class HandoffReport:
     def preview(self, n: int = 300) -> str:
         return self.summary[:n] + ("…" if len(self.summary) > n else "")
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "old_session_id": self.old_session_id,
             "new_session_id": self.new_session_id,
@@ -83,7 +83,7 @@ _FILE_PATTERN = re.compile(
 
 
 def build_summary(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     generate_fn: Optional[Callable[[str], str]] = None,
 ) -> str:
     """生成会话交接摘要。
@@ -108,11 +108,10 @@ def build_summary(
                 return out.strip()
         except Exception as exc:  # noqa: BLE001
             log.warning("build_summary(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     return _heuristic_summary(messages)
 
 
-def _heuristic_summary(messages: List[Dict[str, Any]]) -> str:
+def _heuristic_summary(messages: list[dict[str, Any]]) -> str:
     """启发式摘要: 不调 LLM, 从消息里提取目标/已完成/待办/关键文件。"""
     users = [
         str(m.get("content", ""))
@@ -182,7 +181,7 @@ class ChatHandoff:
         estimated_tokens: int,
         model_max_tokens: int,
         old_session_id: str,
-        messages: List[Dict[str, Any]],
+        messages: list[dict[str, Any]],
         generate_fn: Optional[Callable[[str], str]] = None,
         project_id: str = "",
     ) -> Optional[HandoffReport]:
@@ -211,7 +210,7 @@ class ChatHandoff:
     def handoff(
         self,
         old_session_id: str,
-        messages: List[Dict[str, Any]],
+        messages: list[dict[str, Any]],
         generate_fn: Optional[Callable[[str], str]] = None,
         project_id: str = "",
     ) -> HandoffReport:
@@ -245,13 +244,13 @@ class ChatHandoff:
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(f)
 
-    def list_handoffs(self) -> List[Dict[str, Any]]:
+    def list_handoffs(self) -> list[dict[str, Any]]:
         f = self.tuan_dir / "handoffs.json"
         if not f.exists():
             return []
         try:
             return cast(
-                List[Dict[str, Any]],
+                list[dict[str, Any]],
                 json.loads(f.read_text(encoding="utf-8")).get("handoffs", []),
             )
         except (OSError, json.JSONDecodeError):

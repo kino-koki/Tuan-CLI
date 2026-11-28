@@ -34,7 +34,7 @@ class AuditPlugin(Plugin):
         kernel.on("*", self._on_event)
         kernel.emit("audit.ready", {"enabled": enabled, "persist": persist})
 
-    def _on_event(self, payload: Dict[str, Any]) -> None:
+    def _on_event(self, payload: dict[str, Any]) -> None:
         if self.store is None:
             return
         event_type = payload.get("type") if "type" in payload else None

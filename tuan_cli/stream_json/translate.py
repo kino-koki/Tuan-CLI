@@ -79,11 +79,11 @@ class StreamTranslator:
         self._block_index = -1
         self._open_kind: Optional[str] = None  # None | "text" | "thinking"
         # 当前 assistant 段尚未收尾的内容块（dict 列表，直接 to_dict 友好）
-        self._pending: List[Dict[str, Any]] = []
+        self._pending: list[dict[str, Any]] = []
         # 最近一次 on_tool 分配的 tool_use_id（on_tool_result 无 id，按序消费）
         self._last_tool_id: Optional[str] = None
         # 错误收集（on_error）
-        self.errors: List[str] = []
+        self.errors: list[str] = []
         # 统计
         self.num_assistant_msgs = 0
         self.num_user_msgs = 0
@@ -104,9 +104,8 @@ class StreamTranslator:
                 sys.stderr.flush()
             except Exception as exc:  # noqa: BLE001
                 log.warning("StreamTranslator._safe_emit(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
-    def _stream_event(self, event: Dict[str, Any],
+    def _stream_event(self, event: dict[str, Any],
                       parent_tool_use_id: Optional[str] = None) -> None:
         if not self._partial:
             return
@@ -131,7 +130,7 @@ class StreamTranslator:
         self._close_open_block()
         self._block_index += 1
         if kind == "text":
-            block: Dict[str, Any] = {"type": "text", "text": ""}
+            block: dict[str, Any] = {"type": "text", "text": ""}
         else:
             block = {"type": "thinking", "thinking": ""}
         self._stream_event({
@@ -201,7 +200,7 @@ class StreamTranslator:
     def on_tool(self, name: str, args_str: str) -> None:
         """模型发起一次工具调用：tool_use 块 + 随后完整 assistant 信封。"""
         try:
-            parsed: Dict[str, Any]
+            parsed: dict[str, Any]
             try:
                 parsed = json.loads(args_str) if args_str else {}
                 if not isinstance(parsed, dict):
@@ -231,7 +230,7 @@ class StreamTranslator:
             })
 
             # 组装完整 assistant 信封：此前累积的文本/思维块 + 本次 tool_use
-            content: List[Any] = list(self._pending)
+            content: list[Any] = list(self._pending)
             content.append(ToolUseBlock(id=tid, name=name, input=parsed).to_dict())
             self._safe_emit(AssistantMessage(
                 content=content,
@@ -315,7 +314,7 @@ class StreamTranslator:
             sys.stderr.write(f"[translate.finish_turn] {exc!r}\n")
 
 
-def make_callbacks(t: StreamTranslator) -> Dict[str, Any]:
+def make_callbacks(t: StreamTranslator) -> dict[str, Any]:
     """把翻译器包装成 agent.run 的 kwargs（on_token/on_reason/on_tool/...）。"""
     return {
         "on_token": t.on_token,

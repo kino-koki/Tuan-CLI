@@ -39,8 +39,8 @@ MAX_TOOL_DESC = 800              # 工具描述长度上限 (防提示词注入)
 RUN_TIMEOUT = 300                # tuan_run 子进程超时 (秒)
 
 
-def _tool(name: str, description: str, schema: Dict[str, Any],
-          handler: Callable[[Dict[str, Any]], Tuple[str, bool]]) -> Dict[str, Any]:
+def _tool(name: str, description: str, schema: dict[str, Any],
+          handler: Callable[[dict[str, Any]], tuple[str, bool]]) -> dict[str, Any]:
     """构造 MCP 工具定义 (描述截断, 防注入)。"""
     return {
         "name": name,
@@ -50,16 +50,16 @@ def _tool(name: str, description: str, schema: Dict[str, Any],
     }
 
 
-def _ok(text: str) -> Tuple[str, bool]:
+def _ok(text: str) -> tuple[str, bool]:
     return text[:MAX_OUTPUT_CHARS], False
 
 
-def _err(text: str) -> Tuple[str, bool]:
+def _err(text: str) -> tuple[str, bool]:
     return text[:MAX_OUTPUT_CHARS], True
 
 
-def _prop(desc: str, ptype: str = "string", default: Any = None) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"type": ptype, "description": desc}
+def _prop(desc: str, ptype: str = "string", default: Any = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"type": ptype, "description": desc}
     if default is not None:
         out["default"] = default
     return out
@@ -104,8 +104,8 @@ class McpToolServer:
 
     # ------------------------------------------------------------ 工具清单
 
-    def _build_tools(self) -> List[Dict[str, Any]]:
-        tools: List[Dict[str, Any]] = []
+    def _build_tools(self) -> list[dict[str, Any]]:
+        tools: list[dict[str, Any]] = []
 
         tools.append(_tool(
             "tuan_status",
@@ -295,7 +295,7 @@ class McpToolServer:
 
     # ------------------------------------------------------------ 处理器
 
-    def _h_status(self, _: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_status(self, _: dict[str, Any]) -> tuple[str, bool]:
         from .detect import EcosystemProbe
 
         probe = EcosystemProbe.probe(
@@ -316,7 +316,7 @@ class McpToolServer:
         }
         return _ok(json.dumps(payload, ensure_ascii=False))
 
-    def _h_run(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_run(self, args: dict[str, Any]) -> tuple[str, bool]:
         import subprocess
 
         task = str(args.get("task", "")).strip()
@@ -338,7 +338,7 @@ class McpToolServer:
             return _err(f"tuan run 退出码 {proc.returncode}: {out or proc.stderr or ''}")
         return _ok(out or "(无输出)")
 
-    def _h_memory_search(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_memory_search(self, args: dict[str, Any]) -> tuple[str, bool]:
         from ..memory.store import MemoryStore
 
         store = MemoryStore(self.home, fts_enabled=True)
@@ -352,7 +352,7 @@ class McpToolServer:
                  for h in hits]
         return _ok("\n".join(lines))
 
-    def _h_memory_write(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_memory_write(self, args: dict[str, Any]) -> tuple[str, bool]:
         from ..memory.store import MemoryStore
 
         fact = str(args.get("fact", "")).strip()
@@ -366,7 +366,7 @@ class McpToolServer:
             return _err(f"写入记忆失败: {exc}")
         return _ok(f"已写入: {line}")
 
-    def _h_skill_list(self, _: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_skill_list(self, _: dict[str, Any]) -> tuple[str, bool]:
         from ..skills.manager import SkillManager
 
         try:
@@ -379,7 +379,7 @@ class McpToolServer:
         lines = [f"- **{s.name}** ({s.slug}) [{s.origin}] {s.description[:80]}" for s in skills]
         return _ok("\n".join(lines))
 
-    def _h_skill_read(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_skill_read(self, args: dict[str, Any]) -> tuple[str, bool]:
         from ..skills.manager import SkillManager
 
         name = str(args.get("name", "")).strip()
@@ -395,7 +395,7 @@ class McpToolServer:
         head = f"# {skill.name}\n{skill.description}\n"
         return _ok(head + skill.body)
 
-    def _h_agent_list(self, _: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_agent_list(self, _: dict[str, Any]) -> tuple[str, bool]:
         from ..core.agents_registry import discover_agents, format_agent_list
 
         try:
@@ -407,7 +407,7 @@ class McpToolServer:
             return _err(f"读取 Agent 失败: {exc}")
         return _ok(format_agent_list(agents))
 
-    def _h_context_files(self, _: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_context_files(self, _: dict[str, Any]) -> tuple[str, bool]:
         parts = []
         for name in ("TUAN.md", "QXT.md", "AGENTS.md", "CLAUDE.md", ".tuan.md"):
             for base in ([self.workspace] if self.workspace else []) + [self.home]:
@@ -425,7 +425,7 @@ class McpToolServer:
         parts.append(f"== SOUL.md == {'存在 (' + str(soul.stat().st_size) + ' 字节)' if soul.exists() else '未配置'}")
         return _ok("\n\n".join(parts) or "(无上下文文件)")
 
-    def _h_codeanim_render(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_codeanim_render(self, args: dict[str, Any]) -> tuple[str, bool]:
         """渲染 code-animation 项目 JSON → mp4 (写入 workspace/media)。"""
         import tempfile
 
@@ -464,7 +464,7 @@ class McpToolServer:
         }
         return _ok(json.dumps(payload, ensure_ascii=False))
 
-    def _h_codeanim_frame(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_codeanim_frame(self, args: dict[str, Any]) -> tuple[str, bool]:
         """渲染 code-animation 项目在时间 t 的单帧为 PNG (快速预览)。"""
         import base64
         import io
@@ -508,7 +508,7 @@ class McpToolServer:
         }
         return _ok(json.dumps(payload, ensure_ascii=False))
 
-    def _h_llm_call(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_llm_call(self, args: dict[str, Any]) -> tuple[str, bool]:
         """阶段 6: 通过 ModelGateway 直调模型 (intent 路由 / provider_id / json_schema)。"""
         from ..runtime.gateway import ModelGateway
 
@@ -558,7 +558,7 @@ class McpToolServer:
         }
         return _ok(json.dumps(payload, ensure_ascii=False))
 
-    def _h_models_list(self, _: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_models_list(self, _: dict[str, Any]) -> tuple[str, bool]:
         """阶段 6: 列出模型目录已知 Provider 元数据 (不含密钥, 紧凑行防超上限截断)。"""
         try:
             from ..models.provider_catalog import ALL_PROVIDERS
@@ -591,7 +591,7 @@ class McpToolServer:
              "free_tier": bool(p.free_tier), "region": p.region}
             for p in ALL_PROVIDERS
         ]
-        fallback_rows: List[Dict[str, Any]] = minimal
+        fallback_rows: list[dict[str, Any]] = minimal
         text = json.dumps({"providers": fallback_rows}, ensure_ascii=False)
         if len(text) > MAX_OUTPUT_CHARS:
             # 逐条剔除尾部直到 JSON 落回上限内
@@ -600,7 +600,7 @@ class McpToolServer:
             text = json.dumps({"providers": fallback_rows, "truncated": True}, ensure_ascii=False)
         return _ok(text)
 
-    def _h_video_pipeline_run(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_video_pipeline_run(self, args: dict[str, Any]) -> tuple[str, bool]:
         """阶段 10: OpenMontage 式 9 阶段视频流水线 (fail-closed)。"""
         from ..web.video_pipeline import VideoPipeline, STAGE_NAMES
 
@@ -646,7 +646,7 @@ class McpToolServer:
         }
         return _ok(json.dumps(payload, ensure_ascii=False))
 
-    def _h_narration_tts(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_narration_tts(self, args: dict[str, Any]) -> tuple[str, bool]:
         """阶段 12: 多语言叙事 TTS (fail-closed)。"""
         from ..web.narration_tts import synthesize_narration
 
@@ -687,7 +687,7 @@ class McpToolServer:
             "lang": res.get("lang", lang),
         }, ensure_ascii=False))
 
-    def _h_run_shell(self, args: Dict[str, Any]) -> Tuple[str, bool]:
+    def _h_run_shell(self, args: dict[str, Any]) -> tuple[str, bool]:
         """[危险] 对外 MCP 通道执行 shell 命令。
 
         **本轮实测缺口（先复现再修）**：这是全仓唯一一处「外部 Agent 直接
@@ -812,7 +812,7 @@ class McpToolServer:
 
     # ------------------------------------------------------------ 协议层
 
-    def tools(self) -> List[Dict[str, Any]]:
+    def tools(self) -> list[dict[str, Any]]:
         """返回对外可见的工具定义 (去掉内部 handler)。"""
         return [{k: v for k, v in t.items() if k != "_handler"} for t in self._tools]
 
@@ -846,7 +846,7 @@ class McpToolServer:
             return self._response(req_id, {})
         return self._error_response(req_id, -32601, f"Method not found: {method}")
 
-    def _handle_tool_call(self, msg: Dict[str, Any]) -> str:
+    def _handle_tool_call(self, msg: dict[str, Any]) -> str:
         req_id = msg.get("id")
         params = msg.get("params") or {}
         if not isinstance(params, dict):

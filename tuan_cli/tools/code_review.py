@@ -34,7 +34,7 @@ class ReviewIssue:
 
 @dataclass
 class ReviewReport:
-    issues: List[ReviewIssue] = field(default_factory=list)
+    issues: list[ReviewIssue] = field(default_factory=list)
     files_reviewed: int = 0
     total_lines: int = 0
     score: float = 100.0
@@ -57,7 +57,7 @@ class ReviewReport:
 
     def to_report(self) -> str:
         lines = [
-            f"代码评审报告",
+            "代码评审报告",
             f"{'=' * 40}",
             f"评审文件: {self.files_reviewed} 个, 共 {self.total_lines} 行",
             f"评分: {self.score:.0f}/100 {'✓ 通过' if self.passed else '✗ 需修复'}",
@@ -100,8 +100,8 @@ _SECURITY_PATTERNS = [
 ]
 
 
-def _scan_security(content: str, filepath: str) -> List[ReviewIssue]:
-    issues: List[ReviewIssue] = []
+def _scan_security(content: str, filepath: str) -> list[ReviewIssue]:
+    issues: list[ReviewIssue] = []
     lines = content.splitlines()
     for line_num, line in enumerate(lines, 1):
         stripped = line.strip()
@@ -122,8 +122,8 @@ def _scan_security(content: str, filepath: str) -> List[ReviewIssue]:
     return issues
 
 
-def _scan_logic(content: str, filepath: str) -> List[ReviewIssue]:
-    issues: List[ReviewIssue] = []
+def _scan_logic(content: str, filepath: str) -> list[ReviewIssue]:
+    issues: list[ReviewIssue] = []
     lines = content.splitlines()
     for line_num, line in enumerate(lines, 1):
         stripped = line.strip()
@@ -151,8 +151,8 @@ def _scan_logic(content: str, filepath: str) -> List[ReviewIssue]:
     return issues
 
 
-def _scan_style(content: str, filepath: str) -> List[ReviewIssue]:
-    issues: List[ReviewIssue] = []
+def _scan_style(content: str, filepath: str) -> list[ReviewIssue]:
+    issues: list[ReviewIssue] = []
     lines = content.splitlines()
     ext = Path(filepath).suffix
     for line_num, line in enumerate(lines, 1):
@@ -172,8 +172,8 @@ def _scan_style(content: str, filepath: str) -> List[ReviewIssue]:
     return issues
 
 
-def _scan_complexity(content: str, filepath: str) -> List[ReviewIssue]:
-    issues: List[ReviewIssue] = []
+def _scan_complexity(content: str, filepath: str) -> list[ReviewIssue]:
+    issues: list[ReviewIssue] = []
     lines = content.splitlines()
     func_start = 0
     func_name = ""
@@ -202,7 +202,7 @@ def _scan_complexity(content: str, filepath: str) -> List[ReviewIssue]:
     return issues
 
 
-def _calculate_score(issues: List[ReviewIssue]) -> float:
+def _calculate_score(issues: list[ReviewIssue]) -> float:
     score = 100.0
     for issue in issues:
         if issue.severity == "critical":
@@ -214,13 +214,13 @@ def _calculate_score(issues: List[ReviewIssue]) -> float:
     return max(0, score)
 
 
-def _get_review_files(ctx: ToolContext, path: str = "", patterns: Optional[List[str]] = None) -> List[Path]:
+def _get_review_files(ctx: ToolContext, path: str = "", patterns: Optional[list[str]] = None) -> list[Path]:
     root = Path(ctx.workspace) / path if path else Path(ctx.workspace)
     if not root.exists():
         return []
     if patterns is None:
         patterns = ["*.py", "*.js", "*.ts", "*.jsx", "*.tsx", "*.go", "*.rs", "*.java"]
-    files: List[Path] = []
+    files: list[Path] = []
     skip_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__",
                  ".tox", ".mypy_cache", ".pytest_cache", "dist", "build"}
     for current, dirs, filenames in os.walk(root):
@@ -288,7 +288,7 @@ def code_review_quick(ctx: ToolContext, file_path: str = "") -> str:
     except OSError as exc:
         return f"[错误] 读取文件失败: {exc}"
 
-    issues: List[ReviewIssue] = []
+    issues: list[ReviewIssue] = []
     issues.extend(_scan_security(content, file_path))
     issues.extend(_scan_logic(content, file_path))
 

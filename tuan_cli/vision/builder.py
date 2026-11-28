@@ -31,7 +31,7 @@ def _image_block(ref: ImageRef) -> dict:
     return {"type": "image_url", "image_url": {"url": ref.data_uri()}}
 
 
-def _dropped_note(dropped: List[ImageRef], prefix: str = "") -> str:
+def _dropped_note(dropped: list[ImageRef], prefix: str = "") -> str:
     """超限/损坏图片的文本注记: 只记路径/来源, 不发送图片字节。"""
     if not dropped:
         return ""
@@ -40,16 +40,16 @@ def _dropped_note(dropped: List[ImageRef], prefix: str = "") -> str:
 
 
 def _select_images(
-    images: List[ImageRef],
+    images: list[ImageRef],
     max_aggregate_bytes: int,
     max_image_count: int,
-) -> tuple[List[ImageRef], List[ImageRef]]:
+) -> tuple[list[ImageRef], list[ImageRef]]:
     """按聚合预算挑选可发送的图片: 返回 (送达, 降级)。
 
     规则: 按序累加字节 (远程 URL 按估算值计), 张数与字节任一超限即截断。
     """
-    accepted: List[ImageRef] = []
-    dropped: List[ImageRef] = []
+    accepted: list[ImageRef] = []
+    dropped: list[ImageRef] = []
     total = 0
     for ref in images:
         if len(accepted) >= max_image_count:
@@ -68,12 +68,12 @@ def _select_images(
 
 def build_user_content(
     text: str,
-    images: List[ImageRef],
+    images: list[ImageRef],
     vision_capable: bool,
     provider: str = "openai",
     max_aggregate_bytes: int = DEFAULT_MAX_AGGREGATE_BYTES,
     max_image_count: int = DEFAULT_MAX_IMAGE_COUNT,
-) -> Union[str, List[dict]]:
+) -> Union[str, list[dict]]:
     """构造一条 user 消息的 content。
 
     - 无图: 返回纯文本 str (保持与原管线兼容)。
@@ -93,7 +93,7 @@ def build_user_content(
     if not accepted:
         note = _dropped_note(images, "注意: 图片超出聚合预算, 均未送达模型。")
         return text + (f"\n\n[{note}]" if note else "")
-    blocks: List[dict] = [{"type": "text", "text": text}]
+    blocks: list[dict] = [{"type": "text", "text": text}]
     for ref in accepted:
         try:
             blocks.append(_image_block(ref))
@@ -109,11 +109,11 @@ def build_user_content(
 
 def build_tool_content(
     text: str,
-    images: List[ImageRef],
+    images: list[ImageRef],
     vision_capable: bool,
     max_aggregate_bytes: int = DEFAULT_MAX_AGGREGATE_BYTES,
     max_image_count: int = DEFAULT_MAX_IMAGE_COUNT,
-) -> Union[str, List[dict]]:
+) -> Union[str, list[dict]]:
     """构造工具结果消息的 content (工具返回图片时)。
 
     工具返回图片且模型支持视觉: 文本块 + 图片块 (同样受聚合预算约束);
@@ -122,7 +122,7 @@ def build_tool_content(
     if not images or not vision_capable:
         return text
     accepted, dropped = _select_images(images, max_aggregate_bytes, max_image_count)
-    blocks: List[dict] = [{"type": "text", "text": text}]
+    blocks: list[dict] = [{"type": "text", "text": text}]
     for ref in accepted:
         try:
             blocks.append(_image_block(ref))

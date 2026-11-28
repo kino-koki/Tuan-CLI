@@ -42,6 +42,8 @@ _KNOWN_NODE_TYPES = frozenset({
     "transition", "particles", "kinetic", "beat",
     # 阶段 8 givemotion 式动效补全 (shape_morph / camera / path_motion / hand_drawn)
     "shape_morph", "camera", "path_motion", "hand_drawn",
+    # 阶段 11 媒体节点 (image / chart / caption / logo)
+    "image", "chart", "caption", "logo",
 })
 
 #: 后台渲染硬超时 (秒)。
@@ -58,11 +60,11 @@ _DEFAULT_ACCENT = (79, 195, 247)
 _DEFAULT_GUTTER = (100, 116, 139)
 
 # 进程内 job 注册表: {job_id: job_dict}; 多个 HTTP 工作线程会读, 后台线程会写。
-_JOBS: Dict[str, Dict[str, Any]] = {}
+_JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
 
 #: 字体缓存: {(path, size): ImageFont}。
-_FONT_CACHE: Dict[Tuple[str, int], Any] = {}
+_FONT_CACHE: dict[tuple[str, int], Any] = {}
 
 #: 候选等宽字体 (Windows / 通用)。
 _MONO_FONT_CANDIDATES = (
@@ -125,7 +127,7 @@ def _fade_out(t: float, end: float, dur: float) -> float:
     return _clamp((end - t) / dur)
 
 
-def _hex_color(v: Any, default: Tuple[int, int, int]) -> Tuple[int, int, int]:
+def _hex_color(v: Any, default: tuple[int, int, int]) -> tuple[int, int, int]:
     """解析 '#rrggbb' / '#rgb' / (r,g,b) 为 0-255 元组; 失败返回 default。"""
     if isinstance(v, str):
         s = v.strip().lstrip("#")
@@ -148,7 +150,7 @@ def _hex_color(v: Any, default: Tuple[int, int, int]) -> Tuple[int, int, int]:
     return default
 
 
-def _blend(c1: Tuple[int, int, int], c2: Tuple[int, int, int], a: float) -> Tuple[int, int, int]:
+def _blend(c1: tuple[int, int, int], c2: tuple[int, int, int], a: float) -> tuple[int, int, int]:
     """线性混合 c1→c2 (a=0 → c1, a=1 → c2)。"""
     a = _clamp(a)
     return (int(c1[0] + (c2[0] - c1[0]) * a),
@@ -337,7 +339,7 @@ def validate_project(project_json: Any) -> Optional[str]:
     return None
 
 
-def _node_active(node: Dict[str, Any], t: float) -> bool:
+def _node_active(node: dict[str, Any], t: float) -> bool:
     """节点是否在时间 t 处于 [start, end] 范围内。"""
     start = _num(node.get("start"), 0.0)
     end = _num(node.get("end"), 0.0)
@@ -351,7 +353,7 @@ def _node_active(node: Dict[str, Any], t: float) -> bool:
 # ---------------------------------------------------------------------------
 
 #: 各语言关键字表 (用于高亮)。
-_KEYWORDS: Dict[str, List[str]] = {
+_KEYWORDS: dict[str, list[str]] = {
     "python": ["def", "class", "return", "import", "from", "if", "elif", "else",
                "for", "while", "try", "except", "finally", "with", "as", "in",
                "not", "and", "or", "lambda", "yield", "pass", "break", "continue",
@@ -370,12 +372,12 @@ _KEYWORDS: Dict[str, List[str]] = {
 }
 
 
-def _tokenize_code(lang: str, line: str) -> List[Tuple[str, str]]:
+def _tokenize_code(lang: str, line: str) -> list[tuple[str, str]]:
     """把一行代码切成 [(kind, text)]; kind ∈ {plain, keyword, string, comment, number, fn, punct}。
 
     仅用于**着色**, 不解析语义; 失败时整行按 plain 返回。
     """
-    tokens: List[Tuple[str, str]] = []
+    tokens: list[tuple[str, str]] = []
     i = 0
     n = len(line)
     lang = (lang or "").lower()
@@ -429,7 +431,7 @@ def _tokenize_code(lang: str, line: str) -> List[Tuple[str, str]]:
 
 
 # 高亮配色 (深色主题): kind -> (r,g,b)
-_SYNTAX_COLORS: Dict[str, Tuple[int, int, int]] = {
+_SYNTAX_COLORS: dict[str, tuple[int, int, int]] = {
     "keyword": (197, 134, 192),   # 紫
     "string": (152, 195, 121),    # 绿
     "comment": (92, 99, 112),     # 灰
@@ -440,7 +442,7 @@ _SYNTAX_COLORS: Dict[str, Tuple[int, int, int]] = {
 }
 
 
-def _render_code_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_code_node(draw: Any, node: dict[str, Any], t: float,
                       canvas_w: int, canvas_h: int) -> None:
     """渲染 ``code`` 节点: 带行号的动画代码块。"""
     props = node.get("props") or {}
@@ -463,7 +465,7 @@ def _render_code_node(draw: Any, node: Dict[str, Any], t: float,
 
     # 行高亮: highlight 可为 [[startLine,endLine],...] 或 {line:[start,end]}
     highlights = props.get("highlight")
-    highlight_ranges: List[Tuple[int, int, float, float]] = []  # (start_line, end_line, t0, t1)
+    highlight_ranges: list[tuple[int, int, float, float]] = []  # (start_line, end_line, t0, t1)
     if isinstance(highlights, list):
         for item in highlights:
             if isinstance(item, (list, tuple)) and len(item) >= 2:
@@ -540,7 +542,6 @@ def _render_code_node(draw: Any, node: Dict[str, Any], t: float,
                 draw.rectangle([x + 2, y0, x + 6, y1], fill=accent)
             except Exception as exc:  # noqa: BLE001
                 log.warning("_render_code_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     for idx in range(total_lines):
         if idx >= visible_lines and reveal in ("lines", "characters"):
@@ -566,7 +567,6 @@ def _render_code_node(draw: Any, node: Dict[str, Any], t: float,
                       font=font, fill=gutter_color)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_code_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         # 代码 (按 token 着色)
         _draw_colored_code(draw, font, code_x, code_y + idx * line_h, line_txt,
                            lang, fg, alpha)
@@ -579,7 +579,6 @@ def _render_code_node(draw: Any, node: Dict[str, Any], t: float,
                                     code_y + idx * line_h + font_size], fill=fg)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("_render_code_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
 
 def _text_width(font: Any, text: str) -> float:
@@ -594,7 +593,7 @@ def _text_width(font: Any, text: str) -> float:
 
 
 def _draw_colored_code(draw: Any, font: Any, x: float, y: float, line: str,
-                       lang: str, fg: Tuple[int, int, int], alpha: float) -> None:
+                       lang: str, fg: tuple[int, int, int], alpha: float) -> None:
     """按 token 着色绘制一行代码 (逐 token 累积 x 偏移)。"""
     tokens = _tokenize_code(lang, line)
     cx = x
@@ -606,7 +605,6 @@ def _draw_colored_code(draw: Any, font: Any, x: float, y: float, line: str,
             draw.text((cx, y), text, font=font, fill=color)
         except Exception as exc:  # noqa: BLE001
             log.warning("_draw_colored_code(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         cx += _text_width(font, text)
 
 
@@ -614,7 +612,7 @@ def _draw_colored_code(draw: Any, font: Any, x: float, y: float, line: str,
 # 其它节点渲染: title / subtitle / box / dataflow / bg
 # ---------------------------------------------------------------------------
 
-def _render_title_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_title_node(draw: Any, node: dict[str, Any], t: float,
                        canvas_w: int, canvas_h: int) -> None:
     """渲染 ``title`` 节点: 大标题。"""
     props = node.get("props") or {}
@@ -651,10 +649,9 @@ def _render_title_node(draw: Any, node: Dict[str, Any], t: float,
         draw.text((px, y), text, font=font, fill=color)
     except Exception as exc:  # noqa: BLE001
         log.warning("_render_title_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
-def _render_subtitle_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_subtitle_node(draw: Any, node: dict[str, Any], t: float,
                           canvas_w: int, canvas_h: int) -> None:
     """渲染 ``subtitle`` 节点: 底部说明条 (可打字机)。"""
     props = node.get("props") or {}
@@ -691,17 +688,15 @@ def _render_subtitle_node(draw: Any, node: Dict[str, Any], t: float,
                                radius=8, fill=(bg[0], bg[1], bg[2]))
     except Exception as exc:  # noqa: BLE001
         log.warning("_render_subtitle_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     if fade < 1.0:
         color = _blend((0, 0, 0), color, fade)
     try:
         draw.text((px, y), shown, font=font, fill=color)
     except Exception as exc:  # noqa: BLE001
         log.warning("_render_subtitle_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
-def _render_box_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_box_node(draw: Any, node: dict[str, Any], t: float,
                      canvas_w: int, canvas_h: int) -> None:
     """渲染 ``box`` 节点: 圆角矩形 / 标注框。"""
     props = node.get("props") or {}
@@ -742,10 +737,9 @@ def _render_box_node(draw: Any, node: Dict[str, Any], t: float,
             draw.text((x + 10, y + 8), str(label), font=lfont, fill=lcolor)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_box_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
-def _render_dataflow_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_dataflow_node(draw: Any, node: dict[str, Any], t: float,
                           canvas_w: int, canvas_h: int) -> None:
     """渲染 ``dataflow`` 节点: 两点间的流动点 / 虚线。"""
     props = node.get("props") or {}
@@ -788,7 +782,6 @@ def _render_dataflow_node(draw: Any, node: Dict[str, Any], t: float,
                     draw.line([ax, ay, bx, by], fill=color, width=width)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("_render_dataflow_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
     # 流动点
     if dot:
         px = x1 + (x2 - x1) * progress
@@ -798,10 +791,9 @@ def _render_dataflow_node(draw: Any, node: Dict[str, Any], t: float,
             draw.ellipse([px - rad, py - rad, px + rad, py + rad], fill=color)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_dataflow_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
-def _render_bg_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_bg_node(draw: Any, node: dict[str, Any], t: float,
                     canvas_w: int, canvas_h: int) -> None:
     """渲染 ``bg`` 节点: 背景 (solid / gradient / grid)。"""
     props = node.get("props") or {}
@@ -829,7 +821,6 @@ def _render_bg_node(draw: Any, node: Dict[str, Any], t: float,
             draw.rectangle([0, 0, canvas_w, canvas_h], fill=c1)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_bg_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         # 滚动网格线 (随 t 缓慢滚动)
         offset = int((t * 24) % grid_size)
         for gx in range(-offset, canvas_w + grid_size, grid_size):
@@ -837,19 +828,16 @@ def _render_bg_node(draw: Any, node: Dict[str, Any], t: float,
                 draw.line([gx, 0, gx, canvas_h], fill=grid_color, width=1)
             except Exception as exc:  # noqa: BLE001
                 log.warning("_render_bg_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         for gy in range(-offset, canvas_h + grid_size, grid_size):
             try:
                 draw.line([0, gy, canvas_w, gy], fill=grid_color, width=1)
             except Exception as exc:  # noqa: BLE001
                 log.warning("_render_bg_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
     else:  # solid
         try:
             draw.rectangle([0, 0, canvas_w, canvas_h], fill=c1)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_bg_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 # ---------------------------------------------------------------------------
@@ -861,7 +849,7 @@ def _render_bg_node(draw: Any, node: Dict[str, Any], t: float,
 # 全部为纯函数 (只读 project_json + t), 无全局可变状态, 保持 frame-stable。
 # ---------------------------------------------------------------------------
 
-def _render_transition_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_transition_node(draw: Any, node: dict[str, Any], t: float,
                             canvas_w: int, canvas_h: int) -> None:
     """渲染 ``transition`` 节点: 场景转场遮罩。
 
@@ -919,10 +907,9 @@ def _render_transition_node(draw: Any, node: Dict[str, Any], t: float,
                            fill=(overlay[0], overlay[1], overlay[2]))
     except Exception as exc:  # noqa: BLE001 - 绘制失败静默 (frame 仍可渲染)
         log.warning("_render_transition_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
-def _render_particles_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_particles_node(draw: Any, node: dict[str, Any], t: float,
                            canvas_w: int, canvas_h: int) -> None:
     """渲染 ``particles`` 节点: 粒子爆发。
 
@@ -980,10 +967,9 @@ def _render_particles_node(draw: Any, node: Dict[str, Any], t: float,
             draw.ellipse([px - size, py - size, px + size, py + size], fill=c)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_particles_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
-def _render_kinetic_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_kinetic_node(draw: Any, node: dict[str, Any], t: float,
                          canvas_w: int, canvas_h: int) -> None:
     """渲染 ``kinetic`` 节点: 动能排版 (逐字弹入 / 缩放 / 旋转)。
 
@@ -1046,7 +1032,6 @@ def _render_kinetic_node(draw: Any, node: Dict[str, Any], t: float,
                               size_scale, c, 1.0, char_w)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_kinetic_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def _draw_scaled_text(draw: Any, font: Any, text: str, cx: float, cy: float,
@@ -1062,7 +1047,6 @@ def _draw_scaled_text(draw: Any, font: Any, text: str, cx: float, cy: float,
                   font=scaled_font, fill=c)
     except Exception as exc:  # noqa: BLE001
         log.warning("_draw_scaled_text(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
 def _draw_rotated_text(draw: Any, font: Any, text: str, cx: float, cy: float,
@@ -1087,10 +1071,9 @@ def _draw_rotated_text(draw: Any, font: Any, text: str, cx: float, cy: float,
         draw._image.paste(tmp, (int(cx - tmp.width / 2), int(cy - tmp.height / 2)), tmp)
     except Exception as exc:  # noqa: BLE001
         log.warning("_draw_rotated_text(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
-def _render_beat_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_beat_node(draw: Any, node: dict[str, Any], t: float,
                       canvas_w: int, canvas_h: int) -> None:
     """渲染 ``beat`` 节点: 音乐卡点脉冲。
 
@@ -1134,10 +1117,9 @@ def _render_beat_node(draw: Any, node: Dict[str, Any], t: float,
             draw.rectangle([0, 0, canvas_w, canvas_h], fill=base)
     except Exception as exc:  # noqa: BLE001
         log.warning("_render_beat_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
-def _render_shape_morph_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_shape_morph_node(draw: Any, node: dict[str, Any], t: float,
                              canvas_w: int, canvas_h: int) -> None:
     """渲染 ``shape_morph`` 节点: 形状渐变 (circle→square→triangle→hex, 逐顶点插值)。
 
@@ -1188,10 +1170,9 @@ def _render_shape_morph_node(draw: Any, node: Dict[str, Any], t: float,
             draw.polygon(pts, fill=color)
     except Exception as exc:  # noqa: BLE001
         log.warning("_render_shape_morph_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
-def _shape_vertices(name: str, size: float, n: int) -> List[Tuple[float, float]]:
+def _shape_vertices(name: str, size: float, n: int) -> list[tuple[float, float]]:
     """把形状参数化为 n 个顶点 (单位圆上极坐标, 返回相对中心的偏移)。
 
     顶点数固定为 n 便于跨形状插值: 圆用 n 等分; 多边形按角数等分 + 顶点对齐;
@@ -1200,7 +1181,7 @@ def _shape_vertices(name: str, size: float, n: int) -> List[Tuple[float, float]]
     import math as _m
 
     name = (name or "circle").lower()
-    verts: List[Tuple[float, float]] = []
+    verts: list[tuple[float, float]] = []
     if name == "square":
         # 4 角: 对角对齐 → 按 n 个采样取多边形边界近似 (简单法: 用 4 个主方向角)
         corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
@@ -1214,7 +1195,7 @@ def _shape_vertices(name: str, size: float, n: int) -> List[Tuple[float, float]]
                           size * (c[1] + (nxt[1] - c[1]) * frac)))
         return verts
     if name == "triangle":
-        angs: List[float] = [90, 210, 330]
+        angs: list[float] = [90, 210, 330]
     elif name == "hex":
         angs = [0, 60, 120, 180, 240, 300]
     elif name == "star":
@@ -1247,7 +1228,7 @@ def _shape_vertices(name: str, size: float, n: int) -> List[Tuple[float, float]]
     return verts
 
 
-def _render_camera_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_camera_node(draw: Any, node: dict[str, Any], t: float,
                         canvas_w: int, canvas_h: int) -> None:
     """渲染 ``camera`` 节点: 相机跟随 (平移/缩放/旋转取景框, 叠加目标指示)。
 
@@ -1298,7 +1279,6 @@ def _render_camera_node(draw: Any, node: Dict[str, Any], t: float,
                        outline=color, width=max(2, _int(props.get("stroke_w"), 2)))
     except Exception as exc:  # noqa: BLE001
         log.warning("_render_camera_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     if show_target:
         cross = max(4, int(vw * 0.1))
         try:
@@ -1306,7 +1286,6 @@ def _render_camera_node(draw: Any, node: Dict[str, Any], t: float,
             draw.line([cx, cy - cross, cx, cy + cross], fill=color, width=2)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_camera_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
 def _ease_kind(t: float, name: str) -> float:
@@ -1322,7 +1301,7 @@ def _ease_kind(t: float, name: str) -> float:
     return t
 
 
-def _render_path_motion_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_path_motion_node(draw: Any, node: dict[str, Any], t: float,
                              canvas_w: int, canvas_h: int) -> None:
     """渲染 ``path_motion`` 节点: 物体沿路径运动 (贝塞尔/折线/圆/螺旋)。
 
@@ -1387,16 +1366,14 @@ def _render_path_motion_node(draw: Any, node: Dict[str, Any], t: float,
                 draw.ellipse([bp[0] - r, bp[1] - r, bp[0] + r, bp[1] + r], fill=bc)
             except Exception as exc:  # noqa: BLE001
                 log.warning("_render_path_motion_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
     try:
         draw.ellipse([px - size, py - size, px + size, py + size], fill=color)
     except Exception as exc:  # noqa: BLE001
         log.warning("_render_path_motion_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
 
-def _path_point(ptype: str, props: Dict[str, Any], t: float,
-                canvas_w: int, canvas_h: int) -> Optional[Tuple[float, float]]:
+def _path_point(ptype: str, props: dict[str, Any], t: float,
+                canvas_w: int, canvas_h: int) -> Optional[tuple[float, float]]:
     """按路径类型计算 t∈[0,1] 处的点坐标; 非法参数返回 None。"""
     import math as _m
 
@@ -1451,7 +1428,7 @@ def _path_point(ptype: str, props: Dict[str, Any], t: float,
     return None
 
 
-def _render_hand_drawn_node(draw: Any, node: Dict[str, Any], t: float,
+def _render_hand_drawn_node(draw: Any, node: dict[str, Any], t: float,
                             canvas_w: int, canvas_h: int) -> None:
     """渲染 ``hand_drawn`` 节点: 手绘自绘 (笔画渐进显现 + 轻微抖动)。
 
@@ -1494,7 +1471,7 @@ def _render_hand_drawn_node(draw: Any, node: Dict[str, Any], t: float,
     if total_len <= 0:
         return
     # 确定性抖动 (基于顶点 index + t 帧, 保证 frame-stable)
-    def _jit(i: int) -> Tuple[float, float]:
+    def _jit(i: int) -> tuple[float, float]:
         if jitter <= 0:
             return 0.0, 0.0
         seed = (i * 2654435761 + int(t * 60) * 40503) & 0xFFFFFFFF
@@ -1518,12 +1495,298 @@ def _render_hand_drawn_node(draw: Any, node: Dict[str, Any], t: float,
                       fill=color, width=width)
         except Exception as exc:  # noqa: BLE001
             log.warning("_render_hand_drawn_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         acc += seg_len
 
 
+# ---------------------------------------------------------------------------
+# 阶段 11: 媒体节点 (image / chart / caption / logo)
+# ---------------------------------------------------------------------------
+
+def _render_image_node(draw: Any, node: dict[str, Any], t: float,
+                       canvas_w: int, canvas_h: int) -> None:
+    """渲染 ``image`` 节点: 将 PNG/JPEG 图片合成到画布上, 支持缩放/淡入淡出。
+
+    props: path (相对 workspace 或绝对), x, y, w, h, fit ("cover"/"contain"),
+           opacity (0-1), fade (淡入秒数)。
+    """
+    props = node.get("props") or {}
+    if not isinstance(props, dict):
+        props = {}
+    path = str(props.get("path") or "")
+    if not path:
+        return
+    from PIL import Image as _PILImage
+    from pathlib import Path as _P
+    p = _P(path)
+    if not p.is_absolute():
+        ws = str((node.get("_workspace") or ""))
+        if ws:
+            p = _P(ws) / p
+    try:
+        img = _PILImage.open(str(p)).convert("RGB")
+    except Exception as exc:  # noqa: BLE001
+        log.debug("_render_image_node(): 加载图片失败: %s", exc)
+        return
+    x = _num(props.get("x"), 0)
+    y = _num(props.get("y"), 0)
+    w = _num(props.get("w"), float(img.width))
+    h = _num(props.get("h"), float(img.height))
+    fit = str(props.get("fit") or "contain")
+    node_start = _num(node.get("start"), 0.0)
+    node_end = _num(node.get("end"), 1.0)
+    fade_dur = _num(props.get("fade"), 0.3)
+    fade = _fade_in(t, node_start, fade_dur) * _fade_out(t, node_end, fade_dur)
+    if fade <= 0:
+        return
+    # 等比缩放
+    iw, ih = img.size
+    if fit == "cover":
+        scale = max(w / max(1, iw), h / max(1, ih))
+    else:
+        scale = min(w / max(1, iw), h / max(1, ih))
+    nw, nh = max(1, int(iw * scale)), max(1, int(ih * scale))
+    # Pillow 10 移除了 Image.LANCZOS 常量 (迁至 Image.Resampling.LANCZOS), 做兼容取值。
+    _resample = getattr(getattr(_PILImage, "Resampling", _PILImage), "LANCZOS",
+                        getattr(_PILImage, "LANCZOS", 1))
+    resized = img.resize((nw, nh), _resample)
+    # 居中偏移
+    ox = x + (w - nw) / 2
+    oy = y + (h - nh) / 2
+    opacity = _clamp(_num(props.get("opacity"), 1.0)) * fade
+    if opacity >= 0.99:
+        draw._image.paste(resized, (int(ox), int(oy)))  # noqa: SLF001
+    else:
+        # 半透明合成: 将原图转 RGBA 叠加
+        overlay = resized.convert("RGBA")
+        alpha = overlay.split()[3].point(lambda p: int(p * opacity))
+        overlay.putalpha(alpha)
+        draw._image.paste(overlay, (int(ox), int(oy)), overlay)  # noqa: SLF001
+
+
+def _render_chart_node(draw: Any, node: dict[str, Any], t: float,
+                       canvas_w: int, canvas_h: int) -> None:
+    """渲染 ``chart`` 节点: 柱状图 / 折线图动画。
+
+    props: x, y, w, h, chart_type ("bar"/"line"), data [{label, value}],
+           accent (色), bg (柱底色), animate (bool), font_size。
+    """
+    props = node.get("props") or {}
+    if not isinstance(props, dict):
+        props = {}
+    data = props.get("data")
+    if not isinstance(data, list) or not data:
+        return
+    x = _num(props.get("x"), 80)
+    y = _num(props.get("y"), 80)
+    w = max(100, _num(props.get("w"), 500))
+    h = max(100, _num(props.get("h"), 300))
+    chart_type = str(props.get("chart_type") or "bar")
+    accent = _hex_color(props.get("accent"), _DEFAULT_ACCENT)
+    axis_color = _hex_color(props.get("axis_color"), (100, 116, 139))
+    label_color = _hex_color(props.get("label_color"), _DEFAULT_FG)
+    font_size = max(10, _int(props.get("font_size"), 14))
+    font = _sans_font(font_size)
+    node_start = _num(node.get("start"), 0.0)
+    node_end = _num(node.get("end"), 1.0)
+    fade = _fade_in(t, node_start, 0.3) * _fade_out(t, node_end, 0.3)
+    if fade <= 0:
+        return
+    animate = bool(props.get("animate", True))
+    progress = _ease(fade) if animate else 1.0
+    # 坐标轴
+    draw.line([(x, y + h), (x + w, y + h)], fill=axis_color, width=2)
+    draw.line([(x, y), (x, y + h)], fill=axis_color, width=2)
+    values = [max(0, _num(d.get("value"), 0)) for d in data]
+    max_val = max(values) if values else 1
+    n = len(data)
+    if chart_type == "bar":
+        bar_w = w / max(1, n) * 0.7
+        gap = w / max(1, n) * 0.3
+        for i, d in enumerate(data):
+            bx = x + i * (bar_w + gap) + gap / 2
+            bar_h = (values[i] / max_val) * h * progress
+            by = y + h - bar_h
+            draw.rectangle([bx, by, bx + bar_w, y + h], fill=accent)
+            label = str(d.get("label") or "")
+            if label:
+                tw = _text_width(font, label)
+                try:
+                    draw.text((bx + bar_w / 2 - tw / 2, y + h + 6), label,
+                              font=font, fill=label_color)
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("bar 标签绘制失败 (忽略): %s", exc)
+    else:  # line
+        if n < 2:
+            return
+        step_x = w / max(1, n - 1)
+        points = []
+        for i, d in enumerate(data):
+            px = x + i * step_x
+            py = y + h - (values[i] / max_val) * h * progress
+            points.append((px, py))
+        draw.line(points, fill=accent, width=3, joint="curve")
+        for px, py in points:
+            r = 4
+            draw.ellipse([px - r, py - r, px + r, py + r], fill=accent)
+        for i, d in enumerate(data):
+            label = str(d.get("label") or "")
+            if label:
+                tw = _text_width(font, label)
+                try:
+                    draw.text((points[i][0] - tw / 2, y + h + 6), label,
+                              font=font, fill=label_color)
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("折线标签绘制失败 (忽略): %s", exc)
+
+
+def _render_caption_node(draw: Any, node: dict[str, Any], t: float,
+                         canvas_w: int, canvas_h: int) -> None:
+    """渲染 ``caption`` 节点: 底部字幕栏, 自动换行, 打字机/淡入效果。
+
+    props: text, y (bottom偏移), font_size, color, bg_color, bg_opacity (0-1),
+           effect ("fade"/"typewriter"/"slide"), max_width (自动换行宽度)。
+    """
+    props = node.get("props") or {}
+    if not isinstance(props, dict):
+        props = {}
+    text = str(props.get("text") or "")
+    if not text:
+        return
+    font_size = max(12, _int(props.get("font_size"), 24))
+    font = _sans_font(font_size)
+    color = _hex_color(props.get("color"), (255, 255, 255))
+    bg_color = _hex_color(props.get("bg_color"), (0, 0, 0))
+    bg_opacity = _clamp(_num(props.get("bg_opacity"), 0.6))
+    effect = str(props.get("effect") or "fade")
+    max_width = _num(props.get("max_width"), canvas_w * 0.8)
+    y_offset = _num(props.get("y"), 60)  # 距底部距离
+    node_start = _num(node.get("start"), 0.0)
+    node_end = _num(node.get("end"), 1.0)
+    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    if fade <= 0:
+        return
+    # 打字机效果: 按时间截取字符
+    elapsed = t - node_start
+    if effect == "typewriter":
+        char_rate = _num(props.get("char_rate"), 20.0)  # 字/秒
+        n_chars = int(elapsed * char_rate)
+        text = text[:max(0, n_chars)]
+    # 自动换行
+    lines: list[str] = []
+    for raw_line in text.split("\n"):
+        cur = ""
+        for ch in raw_line:
+            test = cur + ch
+            if _text_width(font, test) > max_width and cur:
+                lines.append(cur)
+                cur = ch
+            else:
+                cur = test
+        if cur:
+            lines.append(cur)
+    if not lines:
+        return
+    line_h = font_size + 8
+    total_h = len(lines) * line_h
+    box_y = canvas_h - y_offset - total_h
+    box_w = max((_text_width(font, ln) for ln in lines), default=100) + 24
+    box_x = (canvas_w - box_w) / 2
+    # 背景条
+    if bg_opacity > 0:
+        a = bg_opacity * fade
+        bgc = _blend((18, 20, 26), bg_color, a)
+        try:
+            draw.rounded_rectangle([box_x, box_y, box_x + box_w, box_y + total_h],
+                                   radius=6, fill=bgc)
+        except Exception:  # noqa: BLE001
+            draw.rectangle([box_x, box_y, box_x + box_w, box_y + total_h], fill=bgc)
+    # 滑入效果
+    slide_offset: float = 0
+    if effect == "slide":
+        slide_offset = (1 - _ease(fade)) * 30
+    txt_color = _blend((18, 20, 26), color, fade)
+    for i, ln in enumerate(lines):
+        tw = _text_width(font, ln)
+        tx = (canvas_w - tw) / 2
+        ty = box_y + i * line_h + 4 + slide_offset
+        try:
+            draw.text((tx, ty), ln, font=font, fill=txt_color)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("字幕行绘制失败 (忽略): %s", exc)
+
+
+def _render_logo_node(draw: Any, node: dict[str, Any], t: float,
+                      canvas_w: int, canvas_h: int) -> None:
+    """渲染 ``logo`` 节点: 水印 / 品牌 Logo (文字), 固定角落或居中。
+
+    props: text, position ("top_left"/"top_right"/"bottom_left"/
+           "bottom_right"/"center"), margin, font_size, color, opacity,
+           badge (bool, 是否画圆形底色), badge_color。
+    """
+    props = node.get("props") or {}
+    if not isinstance(props, dict):
+        props = {}
+    position = str(props.get("position") or "bottom_right")
+    margin = _num(props.get("margin"), 20)
+    opacity = _clamp(_num(props.get("opacity"), 0.7))
+    node_start = _num(node.get("start"), 0.0)
+    node_end = _num(node.get("end"), 1.0)
+    fade = _fade_in(t, node_start, 0.3) * _fade_out(t, node_end, 0.3)
+    if fade <= 0:
+        return
+    opacity *= fade
+    text = str(props.get("text") or "Logo")
+    font_size = max(10, _int(props.get("font_size"), 16))
+    font = _sans_font(font_size)
+    color = _hex_color(props.get("color"), (255, 255, 255))
+    badge = bool(props.get("badge"))
+    badge_color = _hex_color(props.get("badge_color"), _DEFAULT_ACCENT)
+    txt_color = _blend((18, 20, 26), color, opacity)
+    badge_c = _blend((18, 20, 26), badge_color, opacity)
+    tw = _text_width(font, text)
+    th = font_size
+    # 文字块尺寸 (含徽章留白)
+    pad = 8
+    block_w = tw + (pad * 2 + th if badge else 0)
+    block_h = th + pad * 2
+    # 位置坐标 (对齐锚点)
+    positions = {
+        "top_left": (margin, margin, "lt"),
+        "top_right": (canvas_w - margin, margin, "rt"),
+        "bottom_left": (margin, canvas_h - margin, "lb"),
+        "bottom_right": (canvas_w - margin, canvas_h - margin, "rb"),
+        "center": (canvas_w / 2, canvas_h / 2, "ct"),
+    }
+    px, py, anch = positions.get(position, positions["bottom_right"])
+    # 计算块左上角
+    if anch == "lt":
+        ox, oy = px, py
+    elif anch == "rt":
+        ox, oy = px - block_w, py
+    elif anch == "lb":
+        ox, oy = px, py - block_h
+    elif anch == "rb":
+        ox, oy = px - block_w, py - block_h
+    else:  # ct
+        ox, oy = px - block_w / 2, py - block_h / 2
+    # 圆形徽章
+    if badge:
+        r = th / 2 + 2
+        cx = ox + pad + r
+        cy = oy + block_h / 2
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=badge_c)
+        tx = ox + pad + th + pad * 2
+    else:
+        tx = ox + pad
+    ty = oy + pad
+    try:
+        draw.text((tx, ty), text, font=font, fill=txt_color)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("badge 文本绘制失败 (忽略): %s", exc)
+
+
 # 节点分发: type -> 渲染函数
-_NODE_RENDERERS: Dict[str, Callable[[Any, Dict[str, Any], float, int, int], None]] = {
+_NODE_RENDERERS: dict[str, Callable[[Any, dict[str, Any], float, int, int], None]] = {
     "code": _render_code_node,
     "title": _render_title_node,
     "subtitle": _render_subtitle_node,
@@ -1540,6 +1803,11 @@ _NODE_RENDERERS: Dict[str, Callable[[Any, Dict[str, Any], float, int, int], None
     "camera": _render_camera_node,
     "path_motion": _render_path_motion_node,
     "hand_drawn": _render_hand_drawn_node,
+    # 阶段 11 媒体节点
+    "image": _render_image_node,
+    "chart": _render_chart_node,
+    "caption": _render_caption_node,
+    "logo": _render_logo_node,
 }
 
 
@@ -1547,8 +1815,8 @@ _NODE_RENDERERS: Dict[str, Callable[[Any, Dict[str, Any], float, int, int], None
 # 帧绘制 (纯函数)
 # ---------------------------------------------------------------------------
 
-def draw_frame(project_json: Dict[str, Any], t: float,
-               profiler: Optional[Dict[str, Any]] = None) -> Any:
+def draw_frame(project_json: dict[str, Any], t: float,
+               profiler: Optional[dict[str, Any]] = None) -> Any:
     """绘制时间 t 的单帧。**纯函数**: 只读 project_json + t, 无全局可变状态。
 
     先画背景 (首个 bg 节点, 否则深色默认), 再按列表顺序渲染所有
@@ -1569,6 +1837,11 @@ def draw_frame(project_json: Dict[str, Any], t: float,
     nodes = project_json.get("nodes")
     if not isinstance(nodes, list):
         nodes = []
+    # 注入 workspace 到节点 (供 image 等节点解析相对路径)
+    ws_root = str(project_json.get("workspace") or "")
+    for n in nodes:
+        if isinstance(n, dict) and ws_root and "_workspace" not in n:
+            n["_workspace"] = ws_root
     # 背景节点 (type == "bg") 优先绘制
     bg_nodes = [n for n in nodes
                 if isinstance(n, dict) and str(n.get("type")) == "bg"]
@@ -1601,7 +1874,7 @@ def draw_frame(project_json: Dict[str, Any], t: float,
     return img
 
 
-def _render_with_profiler(profiler: Optional[Dict[str, Any]], ntype: str,
+def _render_with_profiler(profiler: Optional[dict[str, Any]], ntype: str,
                           renderer: Callable[..., Any], *args: Any) -> None:
     """调用单个节点渲染器; 若传了 profiler, 记录该节点耗时。"""
     start = time.perf_counter()
@@ -1620,10 +1893,10 @@ def _render_with_profiler(profiler: Optional[Dict[str, Any]], ntype: str,
 # 渲染 job (render_video / render_contact_sheet)
 # ---------------------------------------------------------------------------
 
-def _start_render_job(kind: str, worker: Callable[[], Dict[str, Any]]) -> str:
+def _start_render_job(kind: str, worker: Callable[[], dict[str, Any]]) -> str:
     """启动后台渲染 job; 立即返回 job_id, 完成状态由 ``GET /api/codeanim/job`` 轮询。"""
     job_id = uuid.uuid4().hex[:12]
-    job: Dict[str, Any] = {
+    job: dict[str, Any] = {
         "id": job_id,
         "kind": kind,
         "status": "running",
@@ -1642,7 +1915,7 @@ def _start_render_job(kind: str, worker: Callable[[], Dict[str, Any]]) -> str:
 
     def _run() -> None:
         error_msg = ""
-        result: Optional[Dict[str, Any]] = None
+        result: Optional[dict[str, Any]] = None
         try:
             result = worker()
         except Exception as exc:  # noqa: BLE001
@@ -1701,10 +1974,10 @@ def _probe_encoder(ffmpeg: str) -> Optional[str]:
     return None
 
 
-def render_video(project_json: Dict[str, Any], out_path: str, *,
+def render_video(project_json: dict[str, Any], out_path: str, *,
                  fps: int = 30, on_progress: Optional[Callable[[int, int], None]] = None,
                  profile: bool = False,
-                 workspace: Optional[str] = None) -> Dict[str, Any]:
+                 workspace: Optional[str] = None) -> dict[str, Any]:
     """同步渲染视频 (Pillow 逐帧 + ffmpeg rawvideo 管道编码)。
 
     返回 ``{"out_path","frames","fps","elapsed","size_bytes"}``。
@@ -1750,11 +2023,11 @@ def render_video(project_json: Dict[str, Any], out_path: str, *,
                                 stderr=subprocess.PIPE, shell=False)
     except FileNotFoundError as exc:
         raise RuntimeError(f"ffmpeg 启动失败: {exc}") from exc
-    frame_profiles: List[Dict[str, Any]] = []
+    frame_profiles: list[dict[str, Any]] = []
     try:
         for i in range(total_frames):
             t = i / fps
-            prof: Optional[Dict[str, Any]] = {} if profile else None
+            prof: Optional[dict[str, Any]] = {} if profile else None
             frame = draw_frame(project_json, t, profiler=prof)
             if prof is not None:
                 frame_profiles.append(prof)
@@ -1765,13 +2038,11 @@ def render_video(project_json: Dict[str, Any], out_path: str, *,
                     on_progress(i + 1, total_frames)
                 except Exception as exc:  # noqa: BLE001 - 回调异常忽略
                     log.warning("render_video(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
     except Exception:
         try:
             proc.kill()
         except Exception as exc:  # noqa: BLE001
             log.warning("render_video(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         raise
     finally:
         if proc.stdin is not None:
@@ -1779,7 +2050,6 @@ def render_video(project_json: Dict[str, Any], out_path: str, *,
                 proc.stdin.close()
             except Exception as exc:  # noqa: BLE001
                 log.warning("render_video(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
     stderr_b = b""
     if proc.stderr is not None:
         stderr_b = proc.stderr.read() or b""
@@ -1792,7 +2062,7 @@ def render_video(project_json: Dict[str, Any], out_path: str, *,
     audio_result = _mix_audio_tracks(ffmpeg, project_json, str(out), duration,
                                      workspace=workspace)
     size_bytes = out.stat().st_size if out.is_file() else 0
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "out_path": str(out),
         "frames": total_frames,
         "fps": fps,
@@ -1805,11 +2075,11 @@ def render_video(project_json: Dict[str, Any], out_path: str, *,
     return result
 
 
-def _profile_summary(frame_profiles: List[Dict[str, Any]],
-                     total_frames: int) -> Dict[str, Any]:
+def _profile_summary(frame_profiles: list[dict[str, Any]],
+                     total_frames: int) -> dict[str, Any]:
     """把逐帧 profiler 聚合为性能摘要 (逐节点耗时 + 帧时间序列热力图)。"""
-    agg: Dict[str, Dict[str, float]] = {}
-    frame_ms: List[float] = []
+    agg: dict[str, dict[str, float]] = {}
+    frame_ms: list[float] = []
     for prof in frame_profiles:
         fms = float(prof.get("frame_ms") or 0.0)
         frame_ms.append(fms)
@@ -1846,9 +2116,9 @@ def _profile_summary(frame_profiles: List[Dict[str, Any]],
     }
 
 
-def _mix_audio_tracks(ffmpeg: str, project_json: Dict[str, Any],
+def _mix_audio_tracks(ffmpeg: str, project_json: dict[str, Any],
                       video_path: str, duration: float,
-                      workspace: Optional[str] = None) -> Dict[str, Any]:
+                      workspace: Optional[str] = None) -> dict[str, Any]:
     """把 project_json 的 ``audio`` 音轨混入已编码视频 (cinecode 式)。
 
     audio 支持两种形态:
@@ -1879,7 +2149,7 @@ def _mix_audio_tracks(ffmpeg: str, project_json: Dict[str, Any],
         return {"mixed": False, "tracks": 0}
     root = Path(workspace).resolve() if workspace else None
     # 逐条解析
-    resolved: List[Dict[str, Any]] = []
+    resolved: list[dict[str, Any]] = []
     for tr in tracks:
         if not isinstance(tr, dict):
             raise RuntimeError("audio 轨道必须是对象 (fail-closed)")
@@ -1945,8 +2215,8 @@ def _mix_audio_tracks(ffmpeg: str, project_json: Dict[str, Any],
     return {"mixed": True, "tracks": n, "audio_codec": "aac"}
 
 
-def render_contact_sheet(project_json: Dict[str, Any], times: List[float],
-                         out_path: str) -> Dict[str, Any]:
+def render_contact_sheet(project_json: dict[str, Any], times: list[float],
+                         out_path: str) -> dict[str, Any]:
     """绘制接触表 (多时间点缩略图网格) 为单张 PNG。
 
     返回 ``{"out_path","times","size_bytes"}``。
@@ -1981,7 +2251,7 @@ def render_contact_sheet(project_json: Dict[str, Any], times: List[float],
     }
 
 
-def start_render_job(project_json: Dict[str, Any], out_path: str,
+def start_render_job(project_json: dict[str, Any], out_path: str,
                      fps: int = 30, profile: bool = False,
                      workspace: Optional[str] = None) -> str:
     """后台渲染视频; 返回 job_id。``profile=True`` 时结果含 ``perf``。"""
@@ -1991,7 +2261,7 @@ def start_render_job(project_json: Dict[str, Any], out_path: str,
                              workspace=workspace))
 
 
-def start_contact_job(project_json: Dict[str, Any], times: List[float],
+def start_contact_job(project_json: dict[str, Any], times: list[float],
                       out_path: str) -> str:
     """后台接触表; 返回 job_id。"""
     return _start_render_job(
@@ -1999,14 +2269,14 @@ def start_contact_job(project_json: Dict[str, Any], times: List[float],
         lambda: render_contact_sheet(project_json, times, out_path))
 
 
-def get_job(job_id: str) -> Optional[Dict[str, Any]]:
+def get_job(job_id: str) -> Optional[dict[str, Any]]:
     """查询单个 job 状态 (深拷贝, 防调用方改内部表)。"""
     with _JOBS_LOCK:
         job = _JOBS.get((job_id or "").strip())
         return dict(job) if job else None
 
 
-def list_jobs(limit: int = 20) -> List[Dict[str, Any]]:
+def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
     """最近的 jobs (按 started_at 倒序, 截断到 limit)。"""
     with _JOBS_LOCK:
         ordered = sorted(_JOBS.values(), key=lambda j: j.get("started_at", 0),
@@ -2020,7 +2290,7 @@ def _reset_jobs() -> None:
         _JOBS.clear()
 
 
-def status() -> Dict[str, Any]:
+def status() -> dict[str, Any]:
     """整体可用性状态: ``{available, ffmpeg, reason}``。"""
     if not _pillow_available():
         return {"available": False, "ffmpeg": "", "reason": "Pillow 不可用 (需 PIL)"}

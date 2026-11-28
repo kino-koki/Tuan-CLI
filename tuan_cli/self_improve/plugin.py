@@ -115,8 +115,8 @@ class SelfImproveService:
 
     # ------------------------------------------------------------ 复盘 (dry-run)
 
-    def summarize(self) -> Dict[str, Any]:
-        exps: List[Experience] = self._reflector.reflect()
+    def summarize(self) -> dict[str, Any]:
+        exps: list[Experience] = self._reflector.reflect()
         rg = RuleGenerator(self._rules_dir)
         sg = SkillGenerator(self._skills_dir)
         rules = rg.generate(exps)
@@ -130,15 +130,15 @@ class SelfImproveService:
 
     # ------------------------------------------------------------ 固化 (apply)
 
-    def apply(self) -> Dict[str, Any]:
-        exps: List[Experience] = self._reflector.reflect()
+    def apply(self) -> dict[str, Any]:
+        exps: list[Experience] = self._reflector.reflect()
         rg = RuleGenerator(self._rules_dir)
         sg = SkillGenerator(self._skills_dir)
         rules = rg.generate(exps)
         # 落盘并即时加载到 store —— 形成"复盘→规则→实时闭环"
         rule_path = self._store.write(rules) if rules else None
         draft_paths = sg.draft(exps)
-        result: Dict[str, Any] = {
+        result: dict[str, Any] = {
             "rules_written": rule_path,
             "rules_count": len(rules),
             "rules_loaded": self._store.count(),
@@ -152,7 +152,7 @@ class SelfImproveService:
 
     # ------------------------------------------------------------ 蒸馏闭环
 
-    def distill(self) -> Dict[str, Any]:
+    def distill(self) -> dict[str, Any]:
         """触发一轮自动技能蒸馏: 事件流 → 经验 → 技能 → 同步 SkillManager。"""
         if self._distiller is None:
             return {"enabled": False, "new_skills": [], "reason": "distiller unavailable"}
@@ -180,7 +180,7 @@ class SelfImproveService:
             log.debug("SelfImproveService.feedback(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return False
 
-    def distilled_skills(self) -> List[Dict[str, Any]]:
+    def distilled_skills(self) -> list[dict[str, Any]]:
         """列出当前所有蒸馏技能 (含 draft)。"""
         if self._distiller is None:
             return []

@@ -28,13 +28,13 @@ from ..config import home_dir
 from ..ui.plain_console import console
 
 
-def _scan_exported(home: Path) -> List[Dict[str, Any]]:
+def _scan_exported(home: Path) -> list[dict[str, Any]]:
     """盘点 ~/.tuan/telemetry/ 下已导出的 JSONL 文件 (跨进程可见的遥测)。
 
     返回每份文件的 {file, size, spans, first_ts, last_ts}; 跳过坏文件。
     """
     telemetry_dir = Path(home) / "telemetry"
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     if not telemetry_dir.is_dir():
         return out
     for jl in sorted(telemetry_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime):
@@ -70,7 +70,7 @@ def _scan_exported(home: Path) -> List[Dict[str, Any]]:
     return out
 
 
-def _load_exported_spans(home: Path, limit: int) -> List[Dict[str, Any]]:
+def _load_exported_spans(home: Path, limit: int) -> list[dict[str, Any]]:
     """从磁盘导出的 JSONL 读取最近 limit 条 span (跨进程可见)。
 
     按文件 mtime 升序读取所有导出文件, 保留尾部 limit 条 (最新的在后)。
@@ -78,7 +78,7 @@ def _load_exported_spans(home: Path, limit: int) -> List[Dict[str, Any]]:
     telemetry_dir = Path(home) / "telemetry"
     if not telemetry_dir.is_dir():
         return []
-    all_spans: List[Dict[str, Any]] = []
+    all_spans: list[dict[str, Any]] = []
     for jl in sorted(telemetry_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime):
         try:
             with jl.open("r", encoding="utf-8") as fh:
@@ -239,7 +239,7 @@ def _cmd_telemetry_otlp(args: Any, home: Path, json_mode: bool) -> int:
             def __init__(self, url: str) -> None:
                 self.url = url
 
-            async def send(self, events: List[Any]) -> None:
+            async def send(self, events: list[Any]) -> None:
                 import urllib.request
                 payload = {
                     "resourceSpans": [{

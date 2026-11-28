@@ -160,7 +160,7 @@ def cmd_cron(args: Any) -> int:
         if job is None:
             console.print(f"未找到任务 {args.id}")
             return 1
-        fields: Dict[str, Any] = {}
+        fields: dict[str, Any] = {}
         if getattr(args, "interval", None):
             fields["interval_minutes"] = args.interval
         if getattr(args, "cron", None):

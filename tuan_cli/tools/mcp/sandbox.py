@@ -23,7 +23,7 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _refuse_if_redline(command: str) -> Optional[Dict[str, Any]]:
+def _refuse_if_redline(command: str) -> Optional[dict[str, Any]]:
     """执行前安全闸门: 命中致命红线直接拒绝 (fail-closed)。"""
     try:
         from ...ext.security_gate import SecurityGate
@@ -37,7 +37,6 @@ def _refuse_if_redline(command: str) -> Optional[Dict[str, Any]]:
             }
     except Exception as exc:  # noqa: BLE001 - 异常时放行给后续执行 (执行器自身也有护栏)
         log.warning("MCP 沙箱操作异常(设计内忽略): %s", exc)
-        pass
     return None
 
 
@@ -92,7 +91,6 @@ class MCPSandbox:
                         (dst / item.name).write_bytes(item.read_bytes())
                     except Exception as exc:
                         log.warning("MCP 沙箱操作异常(设计内忽略): %s", exc)
-                        pass
     
     def _copy_readwrite(self, src: str, dst: Path) -> None:
         """可写复制工作区。"""
@@ -107,14 +105,13 @@ class MCPSandbox:
                         (dst / item.name).write_bytes(item.read_bytes())
                     except Exception as exc:
                         log.warning("MCP 沙箱操作异常(设计内忽略): %s", exc)
-                        pass
     
     def execute_in_sandbox(
         self,
         command: str,
-        env: Optional[Dict[str, str]] = None,
+        env: Optional[dict[str, str]] = None,
         timeout: int = 30,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """在沙箱中执行命令。"""
         # 执行前安全闸门: 命中致命红线直接拒绝 (远程/MCP 工具调用前最后一道防线)
         blocked = _refuse_if_redline(command)
@@ -146,9 +143,9 @@ class MCPSandbox:
     def _execute_docker(
         self,
         command: str,
-        env: Optional[Dict[str, str]] = None,
+        env: Optional[dict[str, str]] = None,
         timeout: int = 30,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """在 Docker 容器中执行。"""
         docker_env = _sanitize_env(dict(os.environ), env)
 
@@ -217,15 +214,14 @@ class MCPSandbox:
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("MCP 沙箱操作异常(设计内忽略): %s", exc)
-            pass
     
     def _execute_local(
         self,
         command: str,
-        env: Optional[Dict[str, str]] = None,
+        env: Optional[dict[str, str]] = None,
         timeout: int = 30,
         sandbox_dir: Optional[Path] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """本地执行 (有限隔离)。"""
         exec_env = _sanitize_env(dict(os.environ), env)
         
@@ -272,14 +268,13 @@ class MCPSandbox:
                 shutil.rmtree(self._temp_dir)
             except Exception as exc:
                 log.warning("MCP 沙箱操作异常(设计内忽略): %s", exc)
-                pass
             self._temp_dir = None
 
 
 def mcp_sandbox_execute(
     ctx: Any,
     tool_name: str,
-    arguments: Dict[str, Any],
+    arguments: dict[str, Any],
     command: str,
     **kwargs: Any,
 ) -> str:

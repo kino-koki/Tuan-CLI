@@ -62,7 +62,7 @@ def _run_workflow(
         tasks = [{"task": str(tasks)}]
 
     # 规范化: 字符串任务转为 dict
-    normalized: List[Dict[str, str]] = []
+    normalized: list[dict[str, str]] = []
     for t in tasks[:_MAX_TASKS]:
         if isinstance(t, str):
             normalized.append({"task": t})
@@ -75,7 +75,7 @@ def _run_workflow(
     if not normalized:
         return "[错误] 工作流无有效任务"
 
-    results: List[str] = []
+    results: list[str] = []
 
     if mode == "sequential":
         # 串行: 每个子任务完成后将结果注入下一个子任务的上下文
@@ -173,7 +173,6 @@ def _execute_subtask(
             close_agent_session(sub_agent)
         except Exception as exc:  # noqa: BLE001
             log.warning("_execute_subtask(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     return answer or "(无输出)"
 

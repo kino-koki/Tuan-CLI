@@ -45,10 +45,10 @@ class DevRole:
     key: str  # 稳定 id, 如 "architect"
     title: str  # 展示名, 如 "架构师"
     instruction: str  # 注入给外部 agent 的角色指令 (system-style preamble)
-    preferred: List[str] = field(default_factory=list)  # 偏好 agent id (降序)
+    preferred: list[str] = field(default_factory=list)  # 偏好 agent id (降序)
 
 
-def default_roles() -> List[DevRole]:
+def default_roles() -> list[DevRole]:
     """默认专家团角色 (覆盖一个典型开发闭环)。"""
     return [
         DevRole(
@@ -106,7 +106,7 @@ class RoleReport:
     events: int = 0
     duration_ms: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "role": self.role,
             "title": self.title,
@@ -128,10 +128,10 @@ class TeamReport:
     ok: int
     failed: int
     missing: int
-    roles: List[RoleReport] = field(default_factory=list)
+    roles: list[RoleReport] = field(default_factory=list)
     duration_ms: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "goal": self.goal,
             "total": self.total,
@@ -159,7 +159,7 @@ class TeamLead:
 
     def __init__(
         self,
-        roles: Optional[List[DevRole]] = None,
+        roles: Optional[list[DevRole]] = None,
         *,
         cwd: Optional[str] = None,
         timeout_sec: int = 600,
@@ -170,11 +170,11 @@ class TeamLead:
         self.roles = roles or default_roles()
         self.cwd = cwd
         self.timeout_sec = timeout_sec
-        self._health: Dict[str, Any] = {}  # agent_id -> AgentInfo
+        self._health: dict[str, Any] = {}  # agent_id -> AgentInfo
 
     # ---------------------------------------------------------- 发现
 
-    async def discover(self) -> List[Any]:
+    async def discover(self) -> list[Any]:
         """探测本机已装的外部 agent (并行, 结果缓存供路由)。"""
         from ..agents.discovery import discover_agents
 
@@ -182,7 +182,7 @@ class TeamLead:
         self._health = {i.id: i for i in infos}
         return infos
 
-    def healthy_agents(self) -> List[str]:
+    def healthy_agents(self) -> list[str]:
         """当前健康 (PATH 命中) 的 agent id 列表。"""
         return [aid for aid, info in self._health.items() if info.healthy]
 
@@ -203,14 +203,14 @@ class TeamLead:
             return aid
         return None
 
-    def plan(self) -> Dict[str, Optional[str]]:
+    def plan(self) -> dict[str, Optional[str]]:
         """给出 角色 -> agent 的分配计划 (缺位为 None)。"""
         return {r.key: self.assign_role(r) for r in self.roles}
 
     # ---------------------------------------------------------- 派发
 
     async def run(
-        self, goal: str, *, extra_context: str = "", roles: Optional[List[str]] = None,
+        self, goal: str, *, extra_context: str = "", roles: Optional[list[str]] = None,
     ) -> TeamReport:
         """组团并并行执行。goal 是开发目标; extra_context 追加上下文。"""
         started = time.time()
@@ -227,7 +227,7 @@ class TeamLead:
         tasks = [self._run_role(r, prompt_suffix) for r in selected]
         role_reports = await asyncio.gather(*tasks, return_exceptions=True)
 
-        reports: List[RoleReport] = []
+        reports: list[RoleReport] = []
         for r, res in zip(selected, role_reports):
             if isinstance(res, RoleReport):
                 reports.append(res)
@@ -262,12 +262,12 @@ class TeamLead:
         task = TaskRequest(
             id=f"tl-{role.key}-{int(time.time())}",
             prompt=f"{role.instruction}{prompt_suffix}",
-            agent=agent_id, mode="collaboration", cwd=self.cwd,
+            agent=agent_id, mode="sync", cwd=self.cwd,
             timeout_sec=self.timeout_sec,
         )
         started = time.time()
-        chunks: List[str] = []
-        err: List[str] = []
+        chunks: list[str] = []
+        err: list[str] = []
         n_events = 0
         status = "ok"
         error_msg = ""
@@ -313,7 +313,7 @@ class TeamLead:
 
 
 def make_team_lead(
-    roles: Optional[List[DevRole]] = None, *, cwd: Optional[str] = None,
+    roles: Optional[list[DevRole]] = None, *, cwd: Optional[str] = None,
     timeout_sec: int = 600,
 ) -> TeamLead:
     """构造一个 TeamLead (roles 默认为标准开发闭环)。"""
@@ -333,17 +333,17 @@ class AuditedTeamLead:
         self.lead = lead
         self._store = store
 
-    async def discover(self) -> List[Any]:
+    async def discover(self) -> list[Any]:
         return await self.lead.discover()
 
-    def healthy_agents(self) -> List[str]:
+    def healthy_agents(self) -> list[str]:
         return self.lead.healthy_agents()
 
-    def plan(self) -> Dict[str, Optional[str]]:
+    def plan(self) -> dict[str, Optional[str]]:
         return self.lead.plan()
 
     async def run(
-        self, goal: str, *, extra_context: str = "", roles: Optional[List[str]] = None,
+        self, goal: str, *, extra_context: str = "", roles: Optional[list[str]] = None,
         actor: str = "",
     ) -> TeamReport:
         plan = self.lead.plan()
@@ -360,7 +360,7 @@ class AuditedTeamLead:
         })
         return report
 
-    def _audit(self, action: str, actor: str, detail: Dict[str, Any]) -> None:
+    def _audit(self, action: str, actor: str, detail: dict[str, Any]) -> None:
         if self._store is None:
             return
         try:
@@ -371,7 +371,7 @@ class AuditedTeamLead:
 
 def make_audited_team_lead(
     store: Optional[Any] = None,
-    roles: Optional[List[DevRole]] = None, *, cwd: Optional[str] = None,
+    roles: Optional[list[DevRole]] = None, *, cwd: Optional[str] = None,
     timeout_sec: int = 600,
 ) -> AuditedTeamLead:
     """构造带审计的专家团 (store 可为团组 store 或 None)。"""

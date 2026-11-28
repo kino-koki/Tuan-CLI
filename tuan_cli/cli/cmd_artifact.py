@@ -66,7 +66,7 @@ def _preview(path: Path, max_chars: int = 90) -> str:
     return text[:max_chars] if text else "(空)"
 
 
-def _row(path: Path) -> Dict[str, Any]:
+def _row(path: Path) -> dict[str, Any]:
     st = path.stat()
     return {
         "file": path.name,

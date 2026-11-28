@@ -71,11 +71,11 @@ class SecurityEvent:
 
     event_type: str
     timestamp: float
-    payload: Dict[str, Any]
+    payload: dict[str, Any]
     source: str = ""  # 来源模块 (safety_engine / network_guard / mcp_guard / classifier)
     severity: str = "info"  # info / low / medium / high / critical
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "event_type": self.event_type,
             "timestamp": self.timestamp,
@@ -110,15 +110,15 @@ class SecurityEventBus:
         persist_path: Optional[Path] = None,
         async_alerter: bool = False,
     ) -> None:
-        self._handlers: Dict[str, List[Callable[[SecurityEvent], None]]] = {}
+        self._handlers: dict[str, list[Callable[[SecurityEvent], None]]] = {}
         # 通配 handler 用弱引用: auditor 等订阅方的生命周期由所属对象管理,
         # 强引用会让上百个测试创建的 auditor 永远挂在全局总线上, 每个安全
         # 事件扇出到所有历史 auditor (实测把全量套件拖过超时线)。弱引用让
         # 失去宿主的 handler 自动失效。普通函数/lambda (测试内联订阅) 用
         # 强引用保活 (weakref.ref + keepalive), 否则内联 lambda 会被回收。
-        self._wildcard_handlers: List[weakref.ref] = []
-        self._wildcard_keepalive: List[Callable[[SecurityEvent], None]] = []
-        self._events: List[SecurityEvent] = []
+        self._wildcard_handlers: list[weakref.ref] = []
+        self._wildcard_keepalive: list[Callable[[SecurityEvent], None]] = []
+        self._events: list[SecurityEvent] = []
         self._lock = threading.Lock()
         self._persist_path = persist_path
         # 实时告警回调: 对 critical/high 级安全事件实时通知 (桌面通知/蜂鸣等)。
@@ -128,17 +128,17 @@ class SecurityEventBus:
         # 不阻塞安全决策热路径 (桌面通知底层同步 spawn powershell 可能阻塞 ~10s)。
         # 默认 False 保持同步, 向后兼容。
         self._async_alerter = async_alerter
-        self._alert_queue: Optional["queue.Queue[SecurityEvent]"] = None
+        self._alert_queue: Optional[queue.Queue[SecurityEvent]] = None
         self._alert_worker: Optional[threading.Thread] = None
         self._alert_worker_started = threading.Lock()
         self._alert_pending = 0
         self._alert_cv = threading.Condition()
         # 统计计数器
-        self._counts: Dict[str, int] = {}
-        self._severity_counts: Dict[str, int] = {}
+        self._counts: dict[str, int] = {}
+        self._severity_counts: dict[str, int] = {}
         # 批量写入优化: 减少磁盘 I/O
         self._write_lock = threading.Lock()
-        self._pending_writes: List[str] = []
+        self._pending_writes: list[str] = []
         self._last_flush: float = time.time()
         # fsync 节流: 高/critical 事件每条都触发 flush; 慢盘上逐条 fsync
         # 会把审计密集的测试/会话拖过超时线。落盘 (write) 本身已满足
@@ -178,7 +178,7 @@ class SecurityEventBus:
                 del self._handlers[event_type]
             return True
 
-    def set_alerter(self, alerter: Optional[Callable[["SecurityEvent"], None]]) -> None:
+    def set_alerter(self, alerter: Optional[Callable[[SecurityEvent], None]]) -> None:
         """注册实时告警回调 (桌面通知/蜂鸣等)。
 
         由交互式会话在启动时调用; 传入 None 可关闭告警。告警回调自身需保证
@@ -265,7 +265,7 @@ class SecurityEventBus:
 
             # 快照 handler 列表 (锁内快照+清理失效引用, 锁外派发)
             handlers = list(self._handlers.get(event.event_type, []))
-            wildcards: List[Callable[[SecurityEvent], None]] = []
+            wildcards: list[Callable[[SecurityEvent], None]] = []
             alive: list[weakref.ref] = []
             for ref in self._wildcard_handlers:
                 h = ref()
@@ -361,7 +361,7 @@ class SecurityEventBus:
         ))
 
     def emit_network_blocked(
-        self, command: str, reasons: List[str]
+        self, command: str, reasons: list[str]
     ) -> None:
         """快捷方法: 发射网络拦截事件。"""
         self.emit(SecurityEvent(
@@ -374,7 +374,7 @@ class SecurityEventBus:
 
     def emit_sandbox_blocked(
         self, command: str, layer: str, reason: str,
-        severity: str = "critical", suggestions: Optional[List[str]] = None,
+        severity: str = "critical", suggestions: Optional[list[str]] = None,
     ) -> None:
         """快捷方法: 发射沙箱滤网拦截事件 (L0-L3 任一滤网 deny)。"""
         self.emit(SecurityEvent(
@@ -391,7 +391,7 @@ class SecurityEventBus:
         ))
 
     def emit_mcp_injection(
-        self, tool_name: str, threats: List[Dict[str, str]], server: str = ""
+        self, tool_name: str, threats: list[dict[str, str]], server: str = ""
     ) -> None:
         """快捷方法: 发射 MCP 注入检测事件。"""
         self.emit(SecurityEvent(
@@ -413,7 +413,7 @@ class SecurityEventBus:
         event_type: Optional[str] = None,
         severity: Optional[str] = None,
         limit: int = 100,
-    ) -> List[SecurityEvent]:
+    ) -> list[SecurityEvent]:
         """查询安全事件。"""
         with self._lock:
             events = self._events
@@ -423,7 +423,7 @@ class SecurityEventBus:
                 events = [e for e in events if e.severity == severity]
             return list(reversed(events[-limit:]))
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """返回安全事件统计。"""
         with self._lock:
             return {

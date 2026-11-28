@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 # 各要素的归一化标记（只取不会出现在正文里的「标题级」词，避免误判正文为分段）
-_MARKERS: Dict[str, str] = {
+_MARKERS: dict[str, str] = {
     "goal": r"(goal|目标|任务目标|要做什么)",
     "context": r"(context|上下文|背景)",
     "constraints": r"(constraints|约束)",
@@ -44,12 +44,12 @@ class TaskSpec:
     constraints: str = ""
     done_when: str = ""
     raw: str = ""
-    context_files: List[str] = field(default_factory=list)
-    constraint_deps: List[str] = field(default_factory=list)
+    context_files: list[str] = field(default_factory=list)
+    constraint_deps: list[str] = field(default_factory=list)
 
     REQUIRED: tuple = ("goal", "context", "constraints", "done_when")
 
-    def missing(self) -> List[str]:
+    def missing(self) -> list[str]:
         """返回缺失的必填字段名（中文）。"""
         label_cn = {
             "goal": "Goal（目标）",
@@ -98,7 +98,7 @@ TEMPLATE = """# 代码编辑任务
 """
 
 
-def parse_task_spec(raw: str, partial: Optional[Dict[str, str]] = None) -> TaskSpec:
+def parse_task_spec(raw: str, partial: Optional[dict[str, str]] = None) -> TaskSpec:
     """把自由文本解析为 TaskSpec。
 
     - 若含四要素标记（**Goal** / ## Context / 约束: 等），按段归属；
@@ -107,7 +107,7 @@ def parse_task_spec(raw: str, partial: Optional[Dict[str, str]] = None) -> TaskS
     """
     raw = (raw or "").strip()
     spec = TaskSpec(raw=raw)
-    sections: Dict[str, List[str]] = {k: [] for k in _MARKERS}
+    sections: dict[str, list[str]] = {k: [] for k in _MARKERS}
     current: Optional[str] = None
 
     for line in raw.splitlines():

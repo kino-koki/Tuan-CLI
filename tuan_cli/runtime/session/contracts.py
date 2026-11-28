@@ -49,23 +49,23 @@ class Origin:
     trigger: Optional[str] = None
     owner_prompt_id: Optional[str] = None
     # 其余字段（skillName / pluginId / taskId / jobId / event ...）统一进 extra
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     # ---------------------------------------------------------- 便捷构造
     @classmethod
-    def user(cls) -> "Origin":
+    def user(cls) -> Origin:
         return cls(kind=OriginKind.USER)
 
     @classmethod
-    def compaction_summary(cls) -> "Origin":
+    def compaction_summary(cls) -> Origin:
         return cls(kind=OriginKind.COMPACTION_SUMMARY)
 
     @classmethod
-    def injection(cls, variant: Optional[str] = None) -> "Origin":
+    def injection(cls, variant: Optional[str] = None) -> Origin:
         return cls(kind=OriginKind.INJECTION, variant=variant)
 
     @classmethod
-    def from_dict(cls, data: Optional[Dict[str, Any]]) -> Optional["Origin"]:
+    def from_dict(cls, data: Optional[dict[str, Any]]) -> Optional[Origin]:
         if not isinstance(data, dict):
             return None
         kind_raw = data.get("kind")
@@ -83,8 +83,8 @@ class Origin:
             extra=extra,
         )
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"kind": str(self.kind)}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"kind": str(self.kind)}
         if self.variant is not None:
             out["variant"] = self.variant
         if self.trigger is not None:
@@ -107,7 +107,7 @@ class ContextMessage(Message):
     note: Optional[str] = None
     is_error: Optional[bool] = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         out = super().to_dict()
         if self.id is not None:
             out["id"] = self.id
@@ -120,11 +120,11 @@ class ContextMessage(Message):
         return out
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ContextMessage":
+    def from_dict(cls, data: dict[str, Any]) -> ContextMessage:
         role = Role(data["role"]) if isinstance(data.get("role"), str) else Role.USER
         raw_content = data.get("content", "")
         if isinstance(raw_content, str):
-            content: Union[str, List[ContentPart]] = raw_content
+            content: Union[str, list[ContentPart]] = raw_content
         elif isinstance(raw_content, list):
             content = [
                 ContentPart(
@@ -167,12 +167,12 @@ class ContextMessage(Message):
 class LoopToolResult:
     """tool.result 事件的结果体。"""
 
-    output: Union[str, List[ContentPart]] = ""
+    output: Union[str, list[ContentPart]] = ""
     is_error: Optional[bool] = None
     note: Optional[str] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"output": self.output}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"output": self.output}
         if self.is_error is not None:
             out["is_error"] = self.is_error
         if self.note is not None:
@@ -180,10 +180,10 @@ class LoopToolResult:
         return out
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "LoopToolResult":
+    def from_dict(cls, data: dict[str, Any]) -> LoopToolResult:
         out = data.get("output", "")
         if isinstance(out, list):
-            out_val: Union[str, List[ContentPart]] = [
+            out_val: Union[str, list[ContentPart]] = [
                 ContentPart(
                     type=p.get("type", "text"),
                     text=p.get("text"),
@@ -224,8 +224,8 @@ class LoopRecordedEvent:
     usage: Optional[Any] = None
     result: Optional[LoopToolResult] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"type": self.type}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"type": self.type}
         for key in ("uuid", "step_uuid", "step", "turn_id", "tool_call_id",
                     "name", "args", "parent_uuid", "finish_reason"):
             val = getattr(self, key)
@@ -240,7 +240,7 @@ class LoopRecordedEvent:
         return out
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "LoopRecordedEvent":
+    def from_dict(cls, data: dict[str, Any]) -> LoopRecordedEvent:
         raw_part = data.get("part")
         part = (
             ContentPart(
@@ -298,4 +298,4 @@ class CompactionResult:
     tokens_after: int
     kept_user_message_count: int
     dropped_count: int
-    messages: List[ContextMessage]
+    messages: list[ContextMessage]

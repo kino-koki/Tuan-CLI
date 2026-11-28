@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 # A′ 自查修正：初版写了一个不存在的 ``exit_semantics_bridge`` 哨兵
 # import，模块刚加载就会 ImportError，两个探针一个都注册不上。改成
 # 全程延迟导入：包导入期不拉起 hooks / TUI 依赖链，注册时再取 depth。
-def _imports() -> Tuple[Any, Any, Any]:
+def _imports() -> tuple[Any, Any, Any]:
     from tuan_cli.hooks import exit_semantics as XS
     from tuan_cli.hooks import manager as HM
     from tuan_cli.hooks.input_validation import validate_updated_input
@@ -48,7 +48,7 @@ def _imports() -> Tuple[Any, Any, Any]:
 
 class _FakeKernel:
     def __init__(self) -> None:
-        self.events: List[Tuple[str, Dict[str, Any]]] = []
+        self.events: list[tuple[str, dict[str, Any]]] = []
 
     def get(self, name: str, default: Any = None) -> Any:
         return default
@@ -73,7 +73,7 @@ def _make_script(rc: int, stdout: str, stderr: str) -> dict:
     return {"command": [sys.executable, str(p)], "_dir": d}
 
 
-def _mgr(block: Dict[str, Any]) -> Any:
+def _mgr(block: dict[str, Any]) -> Any:
     _, HM, _ = _imports()
     cfg = {"hooks": dict(block)}
     return HM.HookManager(cfg, kernel=_FakeKernel())
@@ -81,7 +81,7 @@ def _mgr(block: Dict[str, Any]) -> Any:
 
 def probe_hook_events_extended() -> dict:
     """真调：exit-code-2 语义 / CC 官方 PermissionRequest 协议 / 33 事件面。"""
-    problems: List[str] = []
+    problems: list[str] = []
     checks = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -139,7 +139,7 @@ def probe_hook_events_extended() -> dict:
     chk(d.block is True, "WorktreeCreate 非零 rc 被 JSON allow 绕过")
 
     # ---- H5：18 个新事件配置全部加载（不再静默丢弃）
-    blk: Dict[str, Any] = {"enabled": True}
+    blk: dict[str, Any] = {"enabled": True}
     for e in HM.OFFICIAL_EXTRA_EVENTS:
         s = _make_script(0, "{}", "")
         blk[e] = [{"command": s["command"]}]
@@ -178,7 +178,7 @@ def probe_hook_events_extended() -> dict:
 
 def probe_hook_updated_input_validation() -> dict:
     """真调：updatedInput schema 校验 / bridge 旁路 / ToolPipeline 生产构造方。"""
-    problems: List[str] = []
+    problems: list[str] = []
     checks = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -221,7 +221,7 @@ def probe_hook_updated_input_validation() -> dict:
                     mode: str = "w") -> str:
             return "OK:" + path
 
-    bridge_cases: List[Tuple[str, Dict[str, Any], bool]] = [
+    bridge_cases: list[tuple[str, dict[str, Any], bool]] = [
         ("未知键", {"path": "x", "content": "ok", "UNKNOWN": "pwn"}, False),
         ("缺 required", {"path": "x"}, True),
         ("类型不符", {"path": 123, "content": "ok"}, True),
@@ -246,7 +246,7 @@ def probe_hook_updated_input_validation() -> dict:
     ex = ToolExecutor(registry=Reg())
     chk(ex.pipeline is not None, "ToolExecutor 未构造生产 ToolPipeline")
     if ex.pipeline is not None:
-        resolver = cast(Callable[[str], Optional[Dict[str, Any]]],
+        resolver = cast(Callable[[str], Optional[dict[str, Any]]],
                         ex.pipeline.schema_resolver)
         got = resolver("write_file")
         chk(isinstance(got, dict) and "required" in got,
@@ -281,7 +281,7 @@ def probe_hook_lifecycle_triggers() -> dict:
     真权限拒绝、真批量执行、真模型切换），不是只检查文件存在。
     ``lifecycle.coverage()`` 三表核销与 4 个可预防动作真阻断也在内。
     """
-    problems: List[str] = []
+    problems: list[str] = []
     checks = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -330,14 +330,14 @@ def probe_hook_lifecycle_triggers() -> dict:
             "sys.exit(0)\n" % (str(LOG), stdout), encoding="utf-8")
         return {"command": [sys.executable, str(p)]}
 
-    blk: Dict[str, Any] = {"enabled": True}
+    blk: dict[str, Any] = {"enabled": True}
     for ev in LC.LIFECYCLE_WIRED_EVENTS:
         blk[ev] = [hookfile(ev)]
     mgr = HM.HookManager({"hooks": blk}, kernel=K())
     TR.set_default_hooks_provider(lambda: mgr)
     LC.reset_stats()
 
-    def fired() -> List[str]:
+    def fired() -> list[str]:
         if not LOG.exists():
             return []
         return [json.loads(x)["event"]
@@ -375,8 +375,8 @@ def probe_hook_lifecycle_triggers() -> dict:
     # 绝不静默算作「真跑通过」。端到端真跑由 pytest 批次覆盖（那里
     # rich 是项目正常运行时依赖，已安装）。
     cli_runtime = True
-    source_only_events: List[str] = []
-    runtime_only_events: List[str] = []
+    source_only_events: list[str] = []
+    runtime_only_events: list[str] = []
     try:
         from tuan_cli.cli.cmd_slash_claude import cmd_cd
         from tuan_cli.cli import cmd_setup as CS
@@ -549,7 +549,7 @@ def probe_hook_lifecycle_fail_closed() -> dict:
     from tuan_cli.hooks import manager as HM
     from tuan_cli.hooks import triggers as TR
 
-    problems: List[str] = []
+    problems: list[str] = []
     checks = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -574,7 +574,7 @@ def probe_hook_lifecycle_fail_closed() -> dict:
             + "sys.stdout.write(%r)\n" % stdout, encoding="utf-8")
         return {"command": [sys.executable, str(f)]}
 
-    def mgr(block: Dict[str, Any]) -> Any:
+    def mgr(block: dict[str, Any]) -> Any:
         return HM.HookManager({"hooks": dict(block)}, kernel=_FakeKernel())
 
     old_provider = TR.get_default_hooks_provider()
@@ -606,7 +606,7 @@ def probe_hook_lifecycle_fail_closed() -> dict:
             "确实没配 hook 却被拦（破坏既有 no-op 契约）")
 
         # F3 / F4：emit 永不抛
-        dirty_payloads: Tuple[Any, ...] = ("not-a-dict", 123, ["a", "b"],
+        dirty_payloads: tuple[Any, ...] = ("not-a-dict", 123, ["a", "b"],
                                             object())
         for dirty in dirty_payloads:
             r = LC.emit("PreCompact", dirty,
@@ -734,7 +734,7 @@ def probe_hook_nonprocess_equivalence() -> dict:
     from tuan_cli.hooks import manager as HM
     from tuan_cli.hooks import nonprocess as NP
 
-    problems: List[str] = []
+    problems: list[str] = []
     checks = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -746,7 +746,7 @@ def probe_hook_nonprocess_equivalence() -> dict:
     class K:
         def __init__(self, adapter: Any = None) -> None:
             self.a = adapter
-            self.events: List[Tuple[str, Any]] = []
+            self.events: list[tuple[str, Any]] = []
 
         def get(self, n: str, d: Any = None) -> Any:
             return self.a if n == "model_adapter" else d
@@ -757,7 +757,7 @@ def probe_hook_nonprocess_equivalence() -> dict:
         def on(self, *a: Any, **k: Any) -> None:
             pass
 
-    def statuses(k: Any) -> List[Any]:
+    def statuses(k: Any) -> list[Any]:
         return [p.get("status") for t, p in k.events if t == "hook.executed"]
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -815,7 +815,7 @@ def probe_hook_nonprocess_equivalence() -> dict:
     th2 = threading.Thread(target=s2.serve_forever, daemon=True)
     th1.start(); th2.start()
 
-    def mgr(spec: Dict[str, Any], policy: str = "block",
+    def mgr(spec: dict[str, Any], policy: str = "block",
             kernel: Any = None) -> Any:
         return HM.HookManager(
             {"hooks": {"enabled": True, "on_failure": policy,
@@ -974,7 +974,7 @@ def probe_hook_payload_context_gate() -> dict:
     from tuan_cli.hooks import manager as HM
     from tuan_cli.hooks import nonprocess as NP
 
-    problems: List[str] = []
+    problems: list[str] = []
     checks = 0
 
     def chk(cond: bool, label: str) -> None:
@@ -985,7 +985,7 @@ def probe_hook_payload_context_gate() -> dict:
 
     class K:
         def __init__(self) -> None:
-            self.events: List[Tuple[str, Any]] = []
+            self.events: list[tuple[str, Any]] = []
 
         def get(self, n: str, d: Any = None) -> Any:
             return d
@@ -996,7 +996,7 @@ def probe_hook_payload_context_gate() -> dict:
         def on(self, *a: Any, **k: Any) -> None:
             pass
 
-    def statuses(k: Any) -> List[Any]:
+    def statuses(k: Any) -> list[Any]:
         return [p.get("status") for t, p in k.events if t == "hook.executed"]
 
     SECRET = "ghp_" + "C" * 36
@@ -1022,7 +1022,7 @@ def probe_hook_payload_context_gate() -> dict:
     th = threading.Thread(target=s.serve_forever, daemon=True)
     th.start()
 
-    def mgr(event: str, specs: List[Dict[str, Any]]) -> Tuple[Any, Any]:
+    def mgr(event: str, specs: list[dict[str, Any]]) -> tuple[Any, Any]:
         k = K()
         return HM.HookManager(
             {"hooks": {"enabled": True, "on_failure": "block",

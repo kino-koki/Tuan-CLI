@@ -24,13 +24,13 @@ from .base import Tool, ToolContext
 
 
 def _run_dispatch(
-    tasks: List[str],
+    tasks: list[str],
     ctx: ToolContext,
     max_workers: int = 0,
     prompt_prefix: str = "",
     mode: str = "parallel",
-    task_roles: Optional[List[str]] = None,
-    task_dependencies: Optional[List[str]] = None,
+    task_roles: Optional[list[str]] = None,
+    task_dependencies: Optional[list[str]] = None,
 ) -> str:
     """由工具处理器调用: 并发执行一批子任务并返回汇总。
 
@@ -104,9 +104,9 @@ def _run_dispatch(
 
 
 def _dispatch_dag(
-    tasks: List[str],
-    task_dependencies: Union[str, List[Any]],
-    pool: "SubAgentPool",
+    tasks: list[str],
+    task_dependencies: Union[str, list[Any]],
+    pool: SubAgentPool,
     prompt_prefix: str,
     ctx: ToolContext,
 ) -> str:
@@ -158,11 +158,11 @@ def _dispatch_dag(
 
 
 def _dispatch_with_roles(
-    tasks: List[str],
-    task_roles: List[str],
-    pool: "SubAgentPool",
+    tasks: list[str],
+    task_roles: list[str],
+    pool: SubAgentPool,
     prompt_prefix: str,
-    kernel: "Kernel",
+    kernel: Kernel,
 ) -> str:
     """Role 模式: 按角色分配系统提示。"""
     from ..core.subagents import SubTask

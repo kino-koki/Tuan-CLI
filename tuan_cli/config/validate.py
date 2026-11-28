@@ -15,7 +15,7 @@ import os
 from typing import Any, Dict, List, Tuple
 
 # (点路径, 期望类型, 可选范围/校验)
-_RULES: List[Tuple[str, Any, Any]] = [
+_RULES: list[tuple[str, Any, Any]] = [
     ("model.temperature", float, (0.0, 2.0)),
     ("model.max_tokens", int, (1, 1_000_000)),
     ("model.context_window", int, (0, 10_000_000)),
@@ -37,16 +37,18 @@ _RULES: List[Tuple[str, Any, Any]] = [
     ("background.poll_interval", (int, float), (0.1, 60)),
 ]
 
-def _build_enum_rules() -> List[Tuple[str, tuple]]:
+def _build_enum_rules() -> list[tuple[str, tuple]]:
     """构建枚举校验规则 (mode.current 使用权威 MODE_IDS 清单)。"""
     try:
         from ..modes.registry import MODE_IDS
         mode_ids = MODE_IDS
     except Exception:  # noqa: BLE001
-        mode_ids = ("gantong", "lingma", "chat", "boundless", "collaboration")
+        mode_ids = ("chat", "sync", "auto", "yolo")
     return [
-        # mode.default 允许旧三档别名 + 新五模式; mode.current 仅新五模式 (MODE_IDS)
-        ("mode.default", tuple(["standard", "yolo", "plan"]) + mode_ids),
+        # mode.default 允许五模式 + 旧三档别名 (standard/plan 及旧名 boundless);
+        # yolo 自 L4 正名起已是五模式之一, 不再出现在别名清单里。
+        # mode.current 仅新五模式 (MODE_IDS)
+        ("mode.default", tuple(["standard", "plan", "boundless"]) + mode_ids),
         ("mode.current", mode_ids),
         ("agent.effort", ("low", "medium", "high", "xhigh", "max")),
         ("agent.max_effort_level", ("low", "medium", "high", "xhigh", "max")),
@@ -57,13 +59,13 @@ def _build_enum_rules() -> List[Tuple[str, tuple]]:
     ]
 
 
-_ENUM_RULES: List[Tuple[str, tuple]] = _build_enum_rules()
+_ENUM_RULES: list[tuple[str, tuple]] = _build_enum_rules()
 
 
-def validate(config: Any) -> Tuple[List[str], List[str]]:
+def validate(config: Any) -> tuple[list[str], list[str]]:
     """返回 (errors, warnings)。error 阻断性, warning 提示性。"""
-    errors: List[str] = []
-    warnings: List[str] = []
+    errors: list[str] = []
+    warnings: list[str] = []
 
     for dotted, typ, rng in _RULES:
         val = config.get(dotted)
@@ -85,8 +87,9 @@ def validate(config: Any) -> Tuple[List[str], List[str]]:
             if dotted == "mode.current":
                 errors.append(
                     f"非法运行模式: mode.current={val!r} "
-                    f"(五模式: gantong/lingma/chat/boundless/collaboration; "
-                    f"旧三档别名 standard→collaboration / yolo→boundless / plan→chat 仅用于 mode.default)"
+                    f"(四模式: chat/sync/auto/yolo; "
+                    f"旧别名 standard→sync / plan→chat / "
+                    f"gantong/lingma→auto / boundless→yolo 仅用于 mode.default)"
                 )
             else:
                 errors.append(f"非法枚举: {dotted}={val!r} 不在 {allowed} 中")

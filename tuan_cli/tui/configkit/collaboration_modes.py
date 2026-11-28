@@ -82,7 +82,7 @@ class CollaborationModeMask:
     developer_instructions: Optional[str] = None
     prompts_omitted: bool = True  # 本地化标记（见模块头）
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "mode": self.mode.value if self.mode else None,
@@ -93,7 +93,7 @@ class CollaborationModeMask:
         }
 
 
-def _safe_text(value: Any, label: str, problems: List[str]) -> Optional[str]:
+def _safe_text(value: Any, label: str, problems: list[str]) -> Optional[str]:
     if value is None:
         return None
     if not isinstance(value, str):
@@ -108,8 +108,8 @@ def _safe_text(value: Any, label: str, problems: List[str]) -> Optional[str]:
     return value
 
 
-def mask_from_wire(raw: Dict[str, Any],
-                   problems: Optional[List[str]] = None) -> CollaborationModeMask:
+def mask_from_wire(raw: dict[str, Any],
+                   problems: Optional[list[str]] = None) -> CollaborationModeMask:
     """对齐 ``list()`` 里的逐 mask 重建，外加严格字段白名单。"""
     problems = problems if problems is not None else []
     for k in raw:
@@ -136,7 +136,7 @@ def mask_from_wire(raw: Dict[str, Any],
 
 # ---------------------------------------------------------------- 预设筛选
 def filtered_presets(catalog_masks: Sequence[CollaborationModeMask]
-                     ) -> List[CollaborationModeMask]:
+                     ) -> list[CollaborationModeMask]:
     """对齐：只保留 ``mode.is_some_and(is_tui_visible)``。"""
     return [m for m in catalog_masks
             if m.mode is not None and m.mode.is_tui_visible()]
@@ -199,17 +199,17 @@ class DiscoveryStatus(str, Enum):
 @dataclass(frozen=True)
 class DiscoveryResult:
     status: DiscoveryStatus
-    masks: List[CollaborationModeMask] = field(default_factory=list)
+    masks: list[CollaborationModeMask] = field(default_factory=list)
     warning: Optional[str] = None
     request_id: Optional[str] = None
-    problems: List[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
 
     @property
     def usable(self) -> bool:
         """调用方必须显式处理 UNAVAILABLE，绝不静默当空。"""
         return self.status in (DiscoveryStatus.OK, DiscoveryStatus.EMPTY)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"status": self.status.value,
                 "masks": [m.to_dict() for m in self.masks],
                 "warning": self.warning,
@@ -219,7 +219,7 @@ class DiscoveryResult:
 
 
 def discover(
-    requester: Optional[Callable[[str, Dict[str, Any]], Any]] = None,
+    requester: Optional[Callable[[str, dict[str, Any]], Any]] = None,
     *, request_id: Optional[str] = None,
     timeout_secs: float = DISCOVERY_TIMEOUT_SECS,
     clock: Optional[Callable[[], float]] = None,
@@ -257,7 +257,7 @@ def discover(
         return DiscoveryResult(
             status=DiscoveryStatus.PROTOCOL_ERROR, request_id=rid,
             warning="collaborationMode/list 响应缺少 data 列表")
-    problems: List[str] = []
+    problems: list[str] = []
     masks = [mask_from_wire(x, problems) if isinstance(x, dict)
              else CollaborationModeMask() for x in response["data"]]
     if problems:
@@ -270,7 +270,7 @@ def discover(
         masks=masks, request_id=rid)
 
 
-def constants() -> Dict[str, Any]:
+def constants() -> dict[str, Any]:
     return {"timeout_secs": DISCOVERY_TIMEOUT_SECS,
             "request_prefix": DISCOVERY_REQUEST_PREFIX,
             "mask_fields": list(MASK_FIELDS),

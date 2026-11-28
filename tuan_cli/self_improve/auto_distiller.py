@@ -48,8 +48,8 @@ class DistilledSkill:
     name: str
     description: str
     trigger: str               # 触发条件 (什么场景下自动使用)
-    steps: List[str]           # 推荐流程
-    source_tools: List[str]    # 来源工具
+    steps: list[str]           # 推荐流程
+    source_tools: list[str]    # 来源工具
     source_count: int          # 源经验出现次数
     confidence: float          # 置信度 (0-1)
     created_at: float = 0.0
@@ -89,7 +89,7 @@ created_at: {time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(self.created_at))
 - 置信度: {self.confidence:.2f}
 """
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name, "description": self.description,
             "trigger": self.trigger, "steps": self.steps,
@@ -104,19 +104,19 @@ class PatternCluster:
     """模式聚类 —— 把相关经验聚合为一个潜在技能。"""
 
     def __init__(self) -> None:
-        self.tool_patterns: Dict[str, List[Experience]] = defaultdict(list)
-        self.sequence_patterns: Dict[str, List[str]] = defaultdict(list)
+        self.tool_patterns: dict[str, list[Experience]] = defaultdict(list)
+        self.sequence_patterns: dict[str, list[str]] = defaultdict(list)
 
     def add(self, exp: Experience) -> None:
         """添加一个经验到聚类。"""
         self.tool_patterns[exp.tool].append(exp)
 
-    def add_sequence(self, tools: List[str]) -> None:
+    def add_sequence(self, tools: list[str]) -> None:
         """添加一个工具调用序列模式。"""
         key = " → ".join(tools)
         self.sequence_patterns[key].extend(tools)
 
-    def get_candidates(self, min_count: int = 3, min_confidence: float = 0.6) -> List[Dict[str, Any]]:
+    def get_candidates(self, min_count: int = 3, min_confidence: float = 0.6) -> list[dict[str, Any]]:
         """获取技能候选: 高频成功工具 + 常见序列。"""
         candidates = []
 
@@ -166,7 +166,7 @@ class AutoDistiller:
 
         self._reflector = Reflector()
         self._cluster = PatternCluster()
-        self._skills: Dict[str, DistilledSkill] = {}
+        self._skills: dict[str, DistilledSkill] = {}
         self._distill_count = 0
 
         # 蒸馏配置 (支持从 config 覆盖)
@@ -235,7 +235,7 @@ class AutoDistiller:
 
     # ---------------------------------------------------------- 核心蒸馏
 
-    def distill(self) -> List[DistilledSkill]:
+    def distill(self) -> list[DistilledSkill]:
         """执行一轮蒸馏, 返回新生成/更新的技能列表。"""
         self._distill_count += 1
         new_skills = []
@@ -289,7 +289,7 @@ class AutoDistiller:
 
         return new_skills
 
-    def _extract_experiences(self) -> List[Experience]:
+    def _extract_experiences(self) -> list[Experience]:
         """从事件流提取经验。"""
         if self._store is None:
             return []
@@ -301,9 +301,9 @@ class AutoDistiller:
             return []
 
     @staticmethod
-    def _merge_experiences(exps: List[Experience]) -> List[Experience]:
+    def _merge_experiences(exps: list[Experience]) -> list[Experience]:
         """按 (kind, tool) 合并同源经验: 计数相加, 保留最新 summary。"""
-        merged: Dict[tuple, Experience] = {}
+        merged: dict[tuple, Experience] = {}
         for e in exps:
             key = (e.kind, e.tool)
             if key in merged:
@@ -314,14 +314,14 @@ class AutoDistiller:
                 merged[key] = e
         return list(merged.values())
 
-    def _extract_sequences(self, experiences: List[Experience]) -> None:
+    def _extract_sequences(self, experiences: list[Experience]) -> None:
         """从经验中提取工具调用序列模式。"""
         tool_calls = [e for e in experiences if e.kind in ("repeated_ok", "failure")]
         for i in range(len(tool_calls) - 1):
             seq = [tool_calls[i].tool, tool_calls[i + 1].tool]
             self._cluster.add_sequence(seq)
 
-    def _candidate_to_skill(self, candidate: Dict[str, Any]) -> Optional[DistilledSkill]:
+    def _candidate_to_skill(self, candidate: dict[str, Any]) -> Optional[DistilledSkill]:
         """把候选模式转化为 DistilledSkill (含质量门控)。"""
         if candidate["type"] == "single_tool":
             tool = candidate["tool"]
@@ -330,8 +330,8 @@ class AutoDistiller:
 
             steps = [
                 f"调用 {tool} 前, 先通过 safety 引擎评估影响半径",
-                f"对危险参数先走 plan / dry-run, 确认无误再执行",
-                f"执行后用结构化 ToolResult 判断 status, 失败则重试",
+                "对危险参数先走 plan / dry-run, 确认无误再执行",
+                "执行后用结构化 ToolResult 判断 status, 失败则重试",
             ]
             return DistilledSkill(
                 name=f"learned-{tool.replace('_', '-')}",
@@ -444,7 +444,7 @@ class AutoDistiller:
 
     # ---------------------------------------------------------- 注入
 
-    def get_active_skills(self) -> List[DistilledSkill]:
+    def get_active_skills(self) -> list[DistilledSkill]:
         """获取所有激活的蒸馏技能 (供系统提示注入)。"""
         return [s for s in self._skills.values() if s.active and s.confidence >= 0.3]
 
@@ -464,7 +464,7 @@ class AutoDistiller:
 
     # ---------------------------------------------------------- 管理
 
-    def list_skills(self) -> List[Dict[str, Any]]:
+    def list_skills(self) -> list[dict[str, Any]]:
         """列出所有蒸馏技能。"""
         return [s.to_dict() for s in self._skills.values()]
 
@@ -476,7 +476,7 @@ class AutoDistiller:
             return True
         return False
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         """蒸馏统计。"""
         active = [s for s in self._skills.values() if s.active]
         return {

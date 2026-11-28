@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 # Claude 工具名 -> 本仓库工具名
-_TOOL_ALIASES: Dict[str, str] = {
+_TOOL_ALIASES: dict[str, str] = {
     "bash": "run_shell",
     "shell": "run_shell",
     "read": "read_file",
@@ -60,7 +60,7 @@ _TOOL_ALIASES: Dict[str, str] = {
 }
 
 # Claude defaultMode -> 本仓库会话模式
-_MODE_MAP: Dict[str, Optional[str]] = {
+_MODE_MAP: dict[str, Optional[str]] = {
     "default": None,
     "plan": "plan",
     "acceptEdits": "auto",
@@ -75,13 +75,13 @@ _ENTRY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)$")
 class SettingsResult:
     """翻译结果。由调用方在会话启动时消费, 不落盘。"""
 
-    config_patch: Dict[str, Any] = field(default_factory=dict)
-    additional_directories: List[str] = field(default_factory=list)
-    allowed_tools: List[str] = field(default_factory=list)
-    disallowed_tools: List[str] = field(default_factory=list)
+    config_patch: dict[str, Any] = field(default_factory=dict)
+    additional_directories: list[str] = field(default_factory=list)
+    allowed_tools: list[str] = field(default_factory=list)
+    disallowed_tools: list[str] = field(default_factory=list)
     mode: Optional[str] = None
-    env: Dict[str, str] = field(default_factory=dict)
-    warnings: List[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
 
 
 def _norm_path(spec: str) -> str:
@@ -92,7 +92,7 @@ def _norm_path(spec: str) -> str:
     return spec
 
 
-def _path_patterns(spec: str) -> List[str]:
+def _path_patterns(spec: str) -> list[str]:
     """把 Claude 路径写法转成 fnmatch pattern, 同时覆盖相对/绝对/反斜杠。"""
     spec = _norm_path(spec)
     if not spec:
@@ -107,7 +107,7 @@ def _path_patterns(spec: str) -> List[str]:
     return patterns
 
 
-def _translate_entry(entry: str, action: str) -> Optional[List[Dict[str, Any]]]:
+def _translate_entry(entry: str, action: str) -> Optional[list[dict[str, Any]]]:
     """单条 ``Tool(spec)`` 权限项 -> 若干本仓库规则 (None 表示不支持)。"""
     entry = str(entry).strip()
     if not entry:
@@ -169,7 +169,7 @@ def _translate_entry(entry: str, action: str) -> Optional[List[Dict[str, Any]]]:
     return [{"tool": tool, "action": action}]
 
 
-def _as_str_list(value: Any) -> Optional[List[str]]:
+def _as_str_list(value: Any) -> Optional[list[str]]:
     if value is None:
         return []
     if not isinstance(value, list):
@@ -190,7 +190,7 @@ def load_settings(path: str) -> SettingsResult:
         raise ValueError("settings 文件顶层必须是 JSON 对象")
 
     res = SettingsResult()
-    rules: List[Dict[str, Any]] = []
+    rules: list[dict[str, Any]] = []
 
     for key in data:
         if key not in ("model", "permissions", "env", "allowedTools",
@@ -261,20 +261,20 @@ def load_settings(path: str) -> SettingsResult:
     return res
 
 
-def apply_env(env: Dict[str, str]) -> None:
+def apply_env(env: dict[str, str]) -> None:
     """把 settings.env 注入进程环境; 已存在的变量不覆盖 (不劫持用户环境)。"""
     for k, v in env.items():
         os.environ.setdefault(k, v)
 
 
-def merge_rules(existing: Any, new_rules: List[Dict[str, Any]]) -> List[Any]:
+def merge_rules(existing: Any, new_rules: list[dict[str, Any]]) -> list[Any]:
     """把翻译出的规则追加到既有规则表末尾 (deny/ask/allow 优先级由决策层排序)。"""
-    out: List[Any] = list(existing or ()) if isinstance(existing, (list, tuple)) else []
+    out: list[Any] = list(existing or ()) if isinstance(existing, (list, tuple)) else []
     out.extend(new_rules)
     return out
 
 
-def split_tool_list(value: Optional[str]) -> List[str]:
+def split_tool_list(value: Optional[str]) -> list[str]:
     """解析逗号分隔工具列表 (与 ``--allowedTools`` 用法一致)。"""
     if not value:
         return []
@@ -285,5 +285,5 @@ def normalize_tool_name(name: str) -> str:
     return _TOOL_ALIASES.get(str(name).strip().lower(), str(name).strip())
 
 
-def tool_list(names: List[str]) -> List[str]:
+def tool_list(names: list[str]) -> list[str]:
     return [normalize_tool_name(n) for n in names]

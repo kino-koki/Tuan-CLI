@@ -36,9 +36,9 @@ def _spdx_id(name: str, idx: int) -> str:
     return f"SPDXRef-Package-{safe}-{idx}"
 
 
-def _iter_installed() -> List[Dict[str, str]]:
+def _iter_installed() -> list[dict[str, str]]:
     """枚举已安装发行包 (name, version)。"""
-    out: List[Dict[str, str]] = []
+    out: list[dict[str, str]] = []
     try:
         dists = list(importlib.metadata.distributions())
     except Exception as exc:  # pragma: no cover
@@ -71,8 +71,8 @@ def generate_sbom(
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc_ns = f"https://kino-koki.github.io/sbom/{project_name}-{project_version}-{ts}"
 
-    packages: List[dict] = []
-    relationships: List[dict] = []
+    packages: list[dict] = []
+    relationships: list[dict] = []
 
     # 根组件: 项目本体 (SPDXID 与 project_name 解耦, 避免自定义项目名时 ID 硬编码不一致)
     root_id = _spdx_id(project_name, 0)

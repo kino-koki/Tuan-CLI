@@ -48,10 +48,10 @@ class CopyInputGuard:
             raise TypeError("CopyInputGuard 需要可调用的发送器")
         self._sender = sender
         self._released = False
-        self._events: List[str] = []
+        self._events: list[str] = []
 
     # ------------------------------------------------------------ 生命周期
-    def __enter__(self) -> "CopyInputGuard":
+    def __enter__(self) -> CopyInputGuard:
         return self
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> Literal[False]:
@@ -87,7 +87,6 @@ class CopyInputGuard:
             self.release()
         except Exception as exc:
             log.warning("剪贴板护栏降级: %s", exc)
-            pass
 
     # ------------------------------------------------------------ 可观测
     @property
@@ -95,7 +94,7 @@ class CopyInputGuard:
         return self._released
 
     @property
-    def events(self) -> List[str]:
+    def events(self) -> list[str]:
         return list(self._events)
 
     @property
@@ -134,6 +133,6 @@ class QueuedSubmissions:
         return self._count
 
 
-def guard_with(submissions: "QueuedSubmissions") -> CopyInputGuard:
+def guard_with(submissions: QueuedSubmissions) -> CopyInputGuard:
     """便利构造：guard 释放时自动恢复排队提交。"""
     return CopyInputGuard(submissions.on_event)

@@ -124,7 +124,7 @@ class SecurityGate:
         remote: bool = False,
         rules_engine: Any = None,
         auditor: Any = None,  # 可选: SecurityAuditor 实例, 记录每条决策的 provenance
-        mode: Optional[str] = None,  # 可选: 五模式 ID (chat/lingma/gantong/boundless/collaboration)
+        mode: Optional[str] = None,  # 可选: 四模式 ID (chat/sync/auto/yolo)
     ) -> None:
         # yolo 仅影响「可确认」层级的放行; 红线/信任级别始终 fail-closed。
         self.yolo = bool(yolo)

@@ -24,15 +24,15 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class McpImportResult:
-    imported: List[str] = field(default_factory=list)
-    skipped: List[str] = field(default_factory=list)
-    errors: List[str] = field(default_factory=list)
+    imported: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
     exported_path: str = ""
 
 
 # ---------------------------------------------------------------- 解析
 
-def parse_claude_mcp_json(path: Path) -> List[Dict[str, Any]]:
+def parse_claude_mcp_json(path: Path) -> list[dict[str, Any]]:
     """解析 Claude Code 项目 ``.mcp.json`` → server 声明列表。"""
     if not path.exists():
         return []
@@ -56,7 +56,7 @@ def parse_claude_mcp_json(path: Path) -> List[Dict[str, Any]]:
     return out
 
 
-def parse_hermes_config(path: Path) -> List[Dict[str, Any]]:
+def parse_hermes_config(path: Path) -> list[dict[str, Any]]:
     """解析 Hermes ``config.yaml`` 的 ``mcp.servers`` → server 声明列表。
 
     Hermes 的 mcp.servers 形如 ``{name: {command, args, env, ...}}``;
@@ -87,7 +87,7 @@ def parse_hermes_config(path: Path) -> List[Dict[str, Any]]:
     return out
 
 
-def _existing_servers(tuan_servers: Any) -> Dict[str, Any]:
+def _existing_servers(tuan_servers: Any) -> dict[str, Any]:
     if isinstance(tuan_servers, list):
         return {s.get("name", ""): s for s in tuan_servers if isinstance(s, dict)}
     if isinstance(tuan_servers, dict):
@@ -97,7 +97,7 @@ def _existing_servers(tuan_servers: Any) -> Dict[str, Any]:
 
 def import_mcp_servers(
     config_setter: Any,
-    servers: List[Dict[str, Any]],
+    servers: list[dict[str, Any]],
     *,
     overwrite: bool = False,
 ) -> McpImportResult:
@@ -138,7 +138,7 @@ def import_mcp_servers(
 
 # ---------------------------------------------------------------- 导出
 
-def _sanitize_env(env: Dict[str, str]) -> Dict[str, str]:
+def _sanitize_env(env: dict[str, str]) -> dict[str, str]:
     """把疑似密钥的 env 值替换为占位符 (不搬运密钥明文)。"""
     out = {}
     for k, v in (env or {}).items():
@@ -162,7 +162,7 @@ def export_to_claude_mcp_json(
     for s in _existing_servers(tuan_servers).values():
         if not isinstance(s, dict) or not s.get("command"):
             continue
-        entry: Dict[str, Any] = {"command": s["command"], "args": list(s.get("args", []) or [])}
+        entry: dict[str, Any] = {"command": s["command"], "args": list(s.get("args", []) or [])}
         if include_env and s.get("env"):
             entry["env"] = _sanitize_env(s["env"])
         servers[s.get("name", "server")] = entry
@@ -187,7 +187,7 @@ def export_to_hermes_config(
     在现有 ``mcp.servers`` 上按名合并 (YAML 由内置 stdlib 实现解析, 不依赖 PyYAML)。
     """
     result = McpImportResult()
-    data: Dict[str, Any] = {}
+    data: dict[str, Any] = {}
     if hermes_config.exists():
         try:
             data = yaml.safe_load(hermes_config.read_text(encoding="utf-8")) or {}

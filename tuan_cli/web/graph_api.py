@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -23,7 +24,7 @@ from .dataflow_graph import DataFlowGraph, FlowNode, GraphRunner, builtin_exec_f
 
 # codeanim project_json 的 JSON schema —— llm_call(intent='video_gen') 自动注入,
 # 让模型输出结构化 project 可直接喂给 codeanim 生成动画视频 (一句话→视频)。
-VIDEO_GEN_SCHEMA: Dict[str, Any] = {
+VIDEO_GEN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "width": {"type": "integer", "minimum": 1},
@@ -64,7 +65,7 @@ class GraphStore:
     def _ensure(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def list_graphs(self) -> List[Dict[str, Any]]:
+    def list_graphs(self) -> list[dict[str, Any]]:
         if not self.root.exists():
             return []
         items = []
@@ -83,19 +84,19 @@ class GraphStore:
         items.sort(key=lambda x: x["updated"], reverse=True)
         return items[:MAX_GRAPHS]
 
-    def load(self, graph_id: str) -> Optional[Dict[str, Any]]:
+    def load(self, graph_id: str) -> Optional[dict[str, Any]]:
         if not self._safe_id(graph_id):
             return None
         fp = self.root / f"{graph_id}.json"
         if not fp.exists():
             return None
         try:
-            loaded: Dict[str, Any] = json.loads(fp.read_text(encoding="utf-8"))
+            loaded: dict[str, Any] = json.loads(fp.read_text(encoding="utf-8"))
             return loaded
         except (OSError, ValueError):
             return None
 
-    def save(self, graph_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    def save(self, graph_id: str, data: dict[str, Any]) -> dict[str, Any]:
         if not self._safe_id(graph_id):
             raise ValueError("graph_id 含非法字符 (fail-closed)")
         self._ensure()
@@ -135,8 +136,8 @@ class RunLog:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def record(self, graph_id: str, name: str, ok: bool,
-               error: Optional[str], summary: Dict[str, Any],
-               data: Dict[str, Any]) -> Dict[str, Any]:
+               error: Optional[str], summary: dict[str, Any],
+               data: dict[str, Any]) -> dict[str, Any]:
         self._ensure()
         run_id = f"run_{int(time.time() * 1000)}"
         rec = {
@@ -156,7 +157,7 @@ class RunLog:
         self._prune()
         return rec
 
-    def list_runs(self) -> List[Dict[str, Any]]:
+    def list_runs(self) -> list[dict[str, Any]]:
         if not self.root.exists():
             return []
         items = []
@@ -177,14 +178,14 @@ class RunLog:
         items.sort(key=lambda x: x["ts"], reverse=True)
         return items[:MAX_RUNS]
 
-    def load(self, run_id: str) -> Optional[Dict[str, Any]]:
+    def load(self, run_id: str) -> Optional[dict[str, Any]]:
         if not run_id or "/" in run_id or "\\" in run_id or ".." in run_id:
             return None
         fp = self.root / f"{run_id}.json"
         if not fp.exists():
             return None
         try:
-            loaded: Dict[str, Any] = json.loads(fp.read_text(encoding="utf-8"))
+            loaded: dict[str, Any] = json.loads(fp.read_text(encoding="utf-8"))
             return loaded
         except (OSError, ValueError):
             return None
@@ -206,9 +207,9 @@ class RunLog:
 # 视频套件感知执行器
 # ---------------------------------------------------------------------------
 
-def suite_exec_fn(node: FlowNode, inputs: Dict[str, Any],
-                  ctx: Dict[str, Any]) -> Any:
-    """视频套件执行器: builtin + llm_call + codeanim。"""
+def suite_exec_fn(node: FlowNode, inputs: dict[str, Any],
+                  ctx: dict[str, Any]) -> Any:
+    """视频套件执行器: builtin + llm_call + codeanim + 扩散/音频/编码节点。"""
     ntype = node.ntype
     # 先走内置基础节点
     if ntype in ("text", "identity", "concat"):
@@ -217,10 +218,22 @@ def suite_exec_fn(node: FlowNode, inputs: Dict[str, Any],
         return _exec_llm_call(node, inputs)
     if ntype == "codeanim":
         return _exec_codeanim(node, inputs, ctx)
+    if ntype == "diffusion_image":
+        return _exec_diffusion_image(node, inputs, ctx)
+    if ntype == "diffusion_video":
+        return _exec_diffusion_video(node, inputs, ctx)
+    if ntype == "audio_tts":
+        return _exec_audio_tts(node, inputs, ctx)
+    if ntype == "audio_music":
+        return _exec_audio_music(node, inputs, ctx)
+    if ntype == "video_encode":
+        return _exec_video_encode(node, inputs, ctx)
+    if ntype == "media_save":
+        return _exec_media_save(node, inputs, ctx)
     raise ValueError(f"未知节点类型: {ntype} (suite_exec_fn 不支持, fail-closed)")
 
 
-def _exec_llm_call(node: FlowNode, inputs: Dict[str, Any]) -> Dict[str, Any]:
+def _exec_llm_call(node: FlowNode, inputs: dict[str, Any]) -> dict[str, Any]:
     """llm_call 节点: 经 ModelGateway 直调模型, 返回 {text, json, project_json, provider_id, model}。
     ``project_json`` 为结构化 json 输出 (供下游 codeanim 作为 project_json 输入), 无则 None。
     intent='video_gen' 且未显式给 json_schema 时, 自动注入 codeanim 的 project_json schema,
@@ -248,7 +261,7 @@ def _exec_llm_call(node: FlowNode, inputs: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
-def _coerce_project(value: Any) -> Optional[Dict[str, Any]]:
+def _coerce_project(value: Any) -> Optional[dict[str, Any]]:
     """从上游输出 / 节点参数中提取 project_json dict; 无法提取返回 None。
 
     上游若是 llm_call 输出 dict (含 project_json/json 键), 取其结构化字段;
@@ -259,8 +272,8 @@ def _coerce_project(value: Any) -> Optional[Dict[str, Any]]:
     return value if isinstance(value, dict) else None
 
 
-def _exec_codeanim(node: FlowNode, inputs: Dict[str, Any],
-                   ctx: Dict[str, Any]) -> Dict[str, Any]:
+def _exec_codeanim(node: FlowNode, inputs: dict[str, Any],
+                   ctx: dict[str, Any]) -> dict[str, Any]:
     """codeanim 节点: 调 code_anim_render 出单帧 (默认) 或整片。"""
     from . import code_anim_render as car
 
@@ -314,6 +327,330 @@ def _codeanim_out_path(workspace: str) -> str:
     return str(base / f"graph_{int(_t.time() * 1000)}.mp4")
 
 
+# ---------------------------------------------------------------------------
+# 扩散 / 音频 / 编码 节点 (ComfyUI 式媒体工作流核心)
+# ---------------------------------------------------------------------------
+
+def _workspace_of(ctx: dict[str, Any]) -> str:
+    g = ctx.get("graph")
+    return getattr(g, "workspace", None) or "."
+
+
+def _media_out_path(workspace: str, suffix: str, prefix: str = "media") -> str:
+    import time as _t
+    base = Path(workspace) / "media"
+    base.mkdir(parents=True, exist_ok=True)
+    return str(base / f"{prefix}_{int(_t.time() * 1000)}{suffix}")
+
+
+def _save_bytes(data: bytes, path: str) -> None:
+    Path(path).write_bytes(data)
+
+
+def _image_path_from(value: Any, workspace: str) -> str:
+    """从上游输出 / 节点参数提取图片路径。
+
+    支持: 上游 diffusion_image / media_save 返回的 dict (out_path/image/path),
+    或直接的字符串路径。相对路径按 workspace 解析。
+    """
+    if isinstance(value, dict):
+        value = value.get("out_path") or value.get("image") or value.get("path")
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    p = Path(value)
+    if not p.is_absolute():
+        p = Path(workspace) / value
+    return str(p)
+
+
+def _exec_diffusion_image(node: FlowNode, inputs: dict[str, Any],
+                          ctx: dict[str, Any]) -> dict[str, Any]:
+    """diffusion_image: 调 DiffusionClient.text_to_image, 落盘 PNG, 返回路径。"""
+    from ..media.diffusion_client import DiffusionClient, detect_provider, IMAGE_MODELS
+
+    p = node.params
+    prompt = str(p.get("prompt") or inputs.get("prompt") or "")
+    if not prompt:
+        raise ValueError("diffusion_image 缺 prompt (fail-closed)")
+    provider = str(p.get("provider") or "auto")
+    prov = detect_provider(provider)
+    if not prov:
+        raise ValueError("diffusion_image: 未检测到 provider "
+                         "(设置 TOGETHER_API_KEY / STABILITY_API_KEY / OPENAI_API_KEY)")
+    model = str(p.get("model") or "")
+    if not model:
+        # 按 provider 取默认模型
+        defaults = {
+            "together": "black-forest-labs/FLUX.1-schnell",
+            "stability": "stable-diffusion-xl-1024-v1-0",
+            "openai": "gpt-image-1",
+        }
+        model = defaults.get(prov, "")
+    # 支持 "model1,model2" 形式 (graph preset 可能列多个)
+    model = model.split(",")[0].strip()
+
+    api_key_env = {"together": "TOGETHER_API_KEY",
+                   "stability": "STABILITY_API_KEY",
+                   "openai": "OPENAI_API_KEY"}.get(prov, "")
+    api_key = os.environ.get(api_key_env, "")
+    if not api_key:
+        raise ValueError(f"diffusion_image: 缺少 {api_key_env}")
+
+    width = int(p.get("width") or 1024)
+    height = int(p.get("height") or 1024)
+    steps = int(p.get("steps") or 30)
+
+    client = DiffusionClient()
+    result = client.text_to_image(prov, model, prompt, width=width, height=height,
+                                  steps=steps, api_key=api_key)
+    if "error" in result:
+        raise ValueError(f"diffusion_image 失败: {result['error']}")
+
+    out = _media_out_path(_workspace_of(ctx), ".png", "diffusion_img")
+    _save_bytes(result["data"], out)
+    workspace = _workspace_of(ctx)
+    return {"out_path": out, "image": out,
+            "media_rel": _media_rel(workspace, out),
+            "provider": prov, "model": model, "width": width, "height": height}
+
+
+def _exec_diffusion_video(node: FlowNode, inputs: dict[str, Any],
+                          ctx: dict[str, Any]) -> dict[str, Any]:
+    """diffusion_video: T2V (无 image 输入) 或 I2V (有 image 输入)。"""
+    from ..media.diffusion_client import DiffusionClient, detect_provider
+
+    p = node.params
+    prompt = str(p.get("prompt") or inputs.get("prompt") or "")
+    workspace = _workspace_of(ctx)
+
+    # image 输入可选: 上游 diffusion_image / media_save 都能接
+    image_path = ""
+    if "image" in inputs:
+        image_path = _image_path_from(inputs.get("image"), workspace)
+    elif p.get("image_path"):
+        image_path = _image_path_from(p.get("image_path"), workspace)
+
+    provider = str(p.get("provider") or "auto")
+    prov = detect_provider(provider)
+    if not prov:
+        raise ValueError("diffusion_video: 未检测到 provider")
+    model = str(p.get("model") or "")
+    if not model:
+        defaults_t2v = {"together": "Wan-AI/Wan2.2-T2V-A14B", "openai": "sora-2"}
+        defaults_i2v = {"together": "Wan-AI/Wan2.2-I2V-A14B", "openai": "sora-2"}
+        defaults = defaults_i2v if image_path else defaults_t2v
+        model = defaults.get(prov, "")
+    model = model.split(",")[0].strip()
+
+    api_key_env = {"together": "TOGETHER_API_KEY",
+                   "openai": "OPENAI_API_KEY"}.get(prov, "")
+    api_key = os.environ.get(api_key_env, "")
+    if not api_key:
+        raise ValueError(f"diffusion_video: 缺少 {api_key_env}")
+
+    duration = float(p.get("duration") or 5.0)
+    aspect_ratio = str(p.get("aspect_ratio") or "16:9")
+
+    client = DiffusionClient()
+    if image_path:
+        result = client.image_to_video(prov, model, image_path, prompt,
+                                       duration=duration, aspect_ratio=aspect_ratio,
+                                       api_key=api_key)
+    else:
+        if not prompt:
+            raise ValueError("diffusion_video T2V 缺 prompt (fail-closed)")
+        result = client.text_to_video(prov, model, prompt,
+                                      duration=duration, aspect_ratio=aspect_ratio,
+                                      api_key=api_key)
+    if "error" in result:
+        raise ValueError(f"diffusion_video 失败: {result['error']}")
+
+    out = _media_out_path(workspace, ".mp4", "diffusion_vid")
+    _save_bytes(result["data"], out)
+    return {"out_path": out, "video": out,
+            "media_rel": _media_rel(workspace, out),
+            "provider": prov, "model": model,
+            "mode": "i2v" if image_path else "t2v"}
+
+
+def _exec_audio_tts(node: FlowNode, inputs: dict[str, Any],
+                    ctx: dict[str, Any]) -> dict[str, Any]:
+    """audio_tts: 调 narration_tts 生成 wav 音频。"""
+    from .narration_tts import synthesize_narration
+
+    p = node.params
+    text = str(p.get("text") or inputs.get("text") or "")
+    if not text:
+        raise ValueError("audio_tts 缺 text (fail-closed)")
+    voice = str(p.get("voice") or "")
+    lang = str(p.get("lang") or "zh")
+    engine = str(p.get("engine") or "auto")
+    workspace = _workspace_of(ctx)
+    out = _media_out_path(workspace, ".wav", "tts")
+    try:
+        result = synthesize_narration(text, out, voice=voice, lang=lang, engine=engine)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"audio_tts 失败: {exc}") from exc
+    if isinstance(result, dict) and result.get("error"):
+        raise ValueError(f"audio_tts: {result['error']}")
+    return {"out_path": out, "audio": out, "duration": result.get("duration", 0),
+            "engine": result.get("engine", ""),
+            "media_rel": _media_rel(workspace, out),
+            "text": text}
+
+
+def _exec_audio_music(node: FlowNode, inputs: dict[str, Any],
+                      ctx: dict[str, Any]) -> dict[str, Any]:
+    """audio_music: 用 ffmpeg 合成简单和弦/环境音 (无外部 API)。"""
+    from .code_anim_render import find_ffmpeg
+    import subprocess
+
+    p = node.params
+    duration = float(p.get("duration") or 5.0)
+    freq = int(p.get("freq") or 220)  # A3
+    waveform = str(p.get("waveform") or "sine")  # sine/square/triangle
+    volume = float(p.get("volume") or 0.3)
+    workspace = _workspace_of(ctx)
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        raise ValueError("audio_music: ffmpeg 不可用")
+
+    out = _media_out_path(workspace, ".wav", "music")
+    # ffmpeg 用 lavfi 的 sine/aevalsrc 生成音调
+    cmd = [
+        ffmpeg, "-y",
+        "-f", "lavfi",
+        "-i", f"{waveform}=frequency={freq}:duration={duration}",
+        "-af", f"volume={volume}",
+        "-c:a", "pcm_s16le",
+        str(out),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=60)
+        if proc.returncode != 0:
+            raise RuntimeError(f"ffmpeg 合成失败: {proc.stderr.decode('utf-8', 'replace')[:300]}")
+    except (subprocess.TimeoutExpired, RuntimeError, OSError) as exc:
+        raise ValueError(f"audio_music: {exc}") from exc
+
+    return {"out_path": out, "audio": out,
+            "media_rel": _media_rel(workspace, out),
+            "duration": duration, "freq": freq, "waveform": waveform}
+
+
+def _exec_video_encode(node: FlowNode, inputs: dict[str, Any],
+                       ctx: dict[str, Any]) -> dict[str, Any]:
+    """video_encode: 用 ffmpeg 把图像序列 + 可选音频编码成 mp4。
+
+    接受: inputs.image (单张或列表) + inputs.audio (可选)
+    """
+    from .code_anim_render import find_ffmpeg
+    import subprocess
+
+    p = node.params
+    fps = int(p.get("fps") or 30)
+    duration = float(p.get("duration") or 5.0)
+    workspace = _workspace_of(ctx)
+
+    # 收集图像列表
+    images: list[str] = []
+    if "image" in inputs:
+        val = inputs["image"]
+        if isinstance(val, list):
+            images = [_image_path_from(v, workspace) for v in val]
+        else:
+            images = [_image_path_from(val, workspace)]
+    elif p.get("images"):
+        imgs = p["images"]
+        images = [_image_path_from(v, workspace) for v in (imgs if isinstance(imgs, list) else [imgs])]
+    images = [im for im in images if im]
+    if not images:
+        raise ValueError("video_encode: 无图像输入 (fail-closed)")
+
+    audio_path = ""
+    if "audio" in inputs:
+        audio_path = _image_path_from(inputs["audio"], workspace)
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        raise ValueError("video_encode: ffmpeg 不可用")
+
+    out = _media_out_path(workspace, ".mp4", "encode")
+
+    # 单张图 → loop 视频; 多张图 → concat demuxer
+    import tempfile
+    if len(images) == 1:
+        cmd = [
+            ffmpeg, "-y",
+            "-loop", "1", "-i", images[0],
+            "-t", str(duration), "-r", str(fps),
+        ]
+    else:
+        # 写 concat 列表
+        list_file = Path(workspace) / "media" / f".concat_{int(time.time() * 1000)}.txt"
+        with open(list_file, "w", encoding="utf-8") as fh:
+            for im in images:
+                fh.write(f"file '{im}'\n")
+        cmd = [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(list_file)]
+        try:
+            list_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    if audio_path:
+        cmd += ["-i", audio_path, "-c:a", "aac", "-shortest"]
+    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps), str(out)]
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=120)
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr.decode("utf-8", "replace")[:300])
+    except (subprocess.TimeoutExpired, RuntimeError, OSError) as exc:
+        raise ValueError(f"video_encode: {exc}") from exc
+
+    return {"out_path": out, "video": out,
+            "media_rel": _media_rel(workspace, out),
+            "fps": fps, "duration": duration, "images": len(images),
+            "has_audio": bool(audio_path)}
+
+
+def _exec_media_save(node: FlowNode, inputs: dict[str, Any],
+                     ctx: dict[str, Any]) -> dict[str, Any]:
+    """media_save: 把上游输出 (image/video/audio) 复制到 workspace 公开目录, 返回相对路径。
+
+    端口 image / video / audio 任一接入均可; 上游若是 dict 含 out_path 直接复用。
+    """
+    workspace = _workspace_of(ctx)
+    # 找到第一个非空的媒体端口
+    for key in ("image", "video", "audio"):
+        if key in inputs:
+            val = inputs[key]
+            if isinstance(val, dict) and val.get("out_path"):
+                src = Path(val["out_path"])
+            elif isinstance(val, str):
+                src = Path(workspace) / val if not Path(val).is_absolute() else Path(val)
+            else:
+                continue
+            if not src.is_file():
+                raise ValueError(f"media_save: {key} 源文件不存在: {src}")
+            # 已经在 workspace/media 下就直接返回
+            media_base = (Path(workspace) / "media").resolve()
+            try:
+                rel = src.resolve().relative_to(media_base)
+                return {"out_path": str(src), "path": str(rel).replace("\\", "/"),
+                        "kind": key, "media_rel": str(rel).replace("\\", "/")}
+            except (ValueError, OSError):
+                pass
+            # 复制到 media/
+            dst_dir = Path(workspace) / "media"
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            dst = dst_dir / src.name
+            dst.write_bytes(src.read_bytes())
+            return {"out_path": str(dst), "path": src.name, "kind": key,
+                    "media_rel": src.name}
+    raise ValueError("media_save: 无媒体输入 (image/video/audio 端口任一)")
+
+
 def _media_rel(workspace: str, out_path: str) -> str:
     """把绝对输出路径映射为相对 workspace/media/ 的子路径 (供前端 /api/media)。"""
     try:
@@ -328,22 +665,26 @@ def _media_rel(workspace: str, out_path: str) -> str:
 # 执行封装
 # ---------------------------------------------------------------------------
 
-def build_runner(data: Dict[str, Any], exec_fn: Optional[Callable[..., Any]] = None,
-                 cache: Optional[Dict[str, Any]] = None,
-                 force: bool = False) -> GraphRunner:
+def build_runner(data: dict[str, Any], exec_fn: Optional[Callable[..., Any]] = None,
+                 cache: Optional[dict[str, Any]] = None,
+                 force: bool = False, workspace: Optional[str] = None) -> GraphRunner:
     """从序列化图数据构建 GraphRunner (默认用 suite_exec_fn)。"""
     fn = exec_fn or suite_exec_fn
-    return _from_dict_with_cache(data, fn, cache, force)
+    return _from_dict_with_cache(data, fn, cache, force, workspace=workspace)
 
 
-def _from_dict_with_cache(data: Dict[str, Any], exec_fn: Callable[..., Any],
-                          cache: Optional[Dict[str, Any]],
-                          force: bool) -> GraphRunner:
+def _from_dict_with_cache(data: dict[str, Any], exec_fn: Callable[..., Any],
+                          cache: Optional[dict[str, Any]],
+                          force: bool, workspace: Optional[str] = None) -> GraphRunner:
     """重建 runner (带持久化缓存注入)。"""
-    g = DataFlowGraph()
+    g = DataFlowGraph(workspace=workspace)
     for n in data.get("nodes", []):
+        # 兼容前端 id / 后端 node_id 两种序列化键
+        nid = n.get("node_id") or n.get("id")
+        if not nid:
+            raise ValueError(f"节点缺 node_id/id (fail-closed): {n}")
         g.add_node(
-            n["node_id"], n["ntype"], n.get("params", {}),
+            nid, n.get("ntype") or n.get("type"), n.get("params", {}),
             inputs=[(p["name"], p.get("ptype", "any")) for p in n.get("inputs", [])],
             outputs=[(p["name"], p.get("ptype", "any")) for p in n.get("outputs", [])],
         )
@@ -352,10 +693,10 @@ def _from_dict_with_cache(data: Dict[str, Any], exec_fn: Callable[..., Any],
     return GraphRunner(g, exec_fn, cache=cache or {}, force=force)
 
 
-def run_graph(data: Dict[str, Any], *,
+def run_graph(data: dict[str, Any], *,
               exec_fn: Optional[Callable[..., Any]] = None,
-              cache: Optional[Dict[str, Any]] = None,
-              force: bool = False) -> Dict[str, Any]:
+              cache: Optional[dict[str, Any]] = None,
+              force: bool = False, workspace: Optional[str] = None) -> dict[str, Any]:
     """执行图并返回 {results, logs, nodes}。
 
     fail-closed 契约:
@@ -363,7 +704,8 @@ def run_graph(data: Dict[str, Any], *,
     * 任一节点执行失败 → 此处聚合首个失败节点并抛 ValueError
       (避免"静默跳过"吞掉错误, 前端应显示而非假装成功)。
     """
-    runner = build_runner(data, exec_fn=exec_fn, cache=cache, force=force)
+    runner = build_runner(data, exec_fn=exec_fn, cache=cache, force=force,
+                          workspace=workspace)
     results = runner.run()
     # 聚合失败: 只要有一个节点 failed, 整图视为失败 (fail-closed)
     failed = [lg for lg in runner.logs if lg.status == "failed"]

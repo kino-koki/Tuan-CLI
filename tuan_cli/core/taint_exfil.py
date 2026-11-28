@@ -31,7 +31,7 @@ __all__ = [
 
 # ===== 敏感源 (taint sources) =====
 # 凭证 / 密钥 / 认证文件 / 进程环境 / shell 历史 / 云凭据。
-_SOURCES: Tuple[re.Pattern, ...] = (
+_SOURCES: tuple[re.Pattern, ...] = (
     re.compile(r"\.ssh/", re.IGNORECASE),
     re.compile(r"\.aws/|aws_credentials|AWS_SECRET|AWS_ACCESS_KEY", re.IGNORECASE),
     re.compile(r"\.kube/config|\.docker/config\.json|\.netrc|\.git-credentials", re.IGNORECASE),
@@ -45,7 +45,7 @@ _SOURCES: Tuple[re.Pattern, ...] = (
 )
 
 # ===== 外部汇 (taint sinks): 把数据送出本机的通道 =====
-_SINKS_NET: Tuple[re.Pattern, ...] = (
+_SINKS_NET: tuple[re.Pattern, ...] = (
     # 网络外发 (含把本地数据 POST/上传)
     re.compile(r"\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|sftp|scp|rsync|sync)\b", re.IGNORECASE),
     # ssh host 形式 (要求 ssh 后跟空格+主机名, 避免命中 ~/.ssh/ 文件路径)
@@ -55,7 +55,7 @@ _SINKS_NET: Tuple[re.Pattern, ...] = (
     re.compile(r"\bdig\b|\bnslookup\b|\bhost\b|\bdrill\b"),
 )
 
-_SINKS_ENCODE: Tuple[re.Pattern, ...] = (
+_SINKS_ENCODE: tuple[re.Pattern, ...] = (
     # 编码外传 (把数据转成可外发的形式, 常与网络命令串联)
     re.compile(r"\bbase64\b|\bb64\b|\bxxd\b|\bhex\b|\brot13\b|\bgzip\b|\bzip\b|\btar\b", re.IGNORECASE),
     # 剪贴板 / 上传 / 远程粘贴
@@ -93,9 +93,9 @@ class ExfilVerdict:
 
     action: str
     severity: str
-    reasons: Tuple[str, ...]
-    sources: Tuple[str, ...] = ()
-    sinks: Tuple[str, ...] = ()
+    reasons: tuple[str, ...]
+    sources: tuple[str, ...] = ()
+    sinks: tuple[str, ...] = ()
 
     def blocks(self) -> bool:
         return self.action == "deny"
@@ -104,8 +104,8 @@ class ExfilVerdict:
         return self.action == "confirm"
 
 
-def _find_sources(command: str) -> List[str]:
-    hits: List[str] = []
+def _find_sources(command: str) -> list[str]:
+    hits: list[str] = []
     for pat in _SOURCES:
         m = pat.search(command)
         if m:
@@ -113,9 +113,9 @@ def _find_sources(command: str) -> List[str]:
     return hits
 
 
-def _find_sinks(command: str) -> Tuple[List[str], List[str]]:
-    net: List[str] = []
-    encode: List[str] = []
+def _find_sinks(command: str) -> tuple[list[str], list[str]]:
+    net: list[str] = []
+    encode: list[str] = []
     for pat in _SINKS_NET:
         m = pat.search(command)
         if m:
@@ -127,7 +127,7 @@ def _find_sinks(command: str) -> Tuple[List[str], List[str]]:
     return net, encode
 
 
-def has_taint_flow(command: str) -> Tuple[bool, List[str], List[str], List[str]]:
+def has_taint_flow(command: str) -> tuple[bool, list[str], list[str], list[str]]:
     """判断命令是否存在「敏感源 → 外部汇」的污点流。
 
     返回 (has_flow, sources, net_sinks, encode_sinks)。

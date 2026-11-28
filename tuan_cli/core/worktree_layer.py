@@ -28,6 +28,7 @@ from typing import Any, List, Optional
 from ..hooks import lifecycle as _LC
 from ..sandbox.worktree_boundary import assert_worktree_target, sanitize_git_env
 import logging
+import builtins
 log = logging.getLogger(__name__)
 
 
@@ -102,7 +103,7 @@ class WorktreeSession:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "WorktreeSession":
+    def from_dict(cls, data: dict) -> WorktreeSession:
         return cls(
             session_id=data.get("session_id", ""),
             spec_id=data.get("spec_id", ""),
@@ -251,14 +252,14 @@ class WorktreeLayer:
             )
         return WorktreeInfo(name=name, path=str(target), branch=name)
 
-    def list(self) -> List[WorktreeInfo]:
+    def list(self) -> builtins.list[WorktreeInfo]:
         """列出所有 worktree (含主工作区)。"""
         if not self.is_git_repo():
             return []
         r = self._git(["worktree", "list", "--porcelain"])
         if r.returncode != 0:
             raise WorktreeError(f"git worktree list 失败: {r.stderr.strip()}")
-        out: List[WorktreeInfo] = []
+        out: list[WorktreeInfo] = []
         cur: dict = {}
         for line in r.stdout.splitlines():
             if not line.strip():
@@ -299,7 +300,7 @@ class WorktreeLayer:
             if _LC.emit_preventable("WorktreeRemove", {
                     "name": name, "path": str(target)}):
                 raise WorktreeError(
-                    f"拒绝移除 worktree: WorktreeRemove hook 阻止了移除 (fail-closed)")
+                    "拒绝移除 worktree: WorktreeRemove hook 阻止了移除 (fail-closed)")
         except WorktreeError:
             raise
         except Exception as exc:  # noqa: BLE001 - emit_preventable 注入异常时 fail-closed
@@ -429,12 +430,12 @@ class WorktreeLayer:
         self._git(["branch", "-D", name], check=False)
         return f"已清理: {name}"
 
-    def cleanup_stale_agent_worktrees(self) -> List[str]:
+    def cleanup_stale_agent_worktrees(self) -> builtins.list[str]:
         """清理全部 ephemeral 子代理 worktree (agent-*/wf_*/bridge-*/job-*)。
 
         只按前缀精确圈定; 用户命名 worktree 一律不动; 每个清理独立 fail-closed。
         """
-        out: List[str] = []
+        out: list[str] = []
         for item in self.list():
             if item.name == "(主工作区)":
                 continue
@@ -446,9 +447,9 @@ class WorktreeLayer:
     # ------------------------------------------------------------ git 封装
 
     def _git(
-        self, args: List[str], check: bool = True,
+        self, args: builtins.list[str], check: bool = True,
         cwd: Optional[str | Path] = None, timeout: int = 30,
-    ) -> "subprocess.CompletedProcess":
+    ) -> subprocess.CompletedProcess:
         # B2: 过滤 GIT_WORK_TREE / GIT_DIR 等环境变量，防止 git 元数据被重定向到 workspace 外。
         clean_env, stripped = sanitize_git_env(os.environ)
         self.last_git_stripped_env = stripped  # 供审计查询

@@ -42,7 +42,7 @@ class BeforeToolExecuteEvent:
         signal: Any,
         trace: Any,
         tool_call: ToolCall,
-        tool_calls: List[ToolCall],
+        tool_calls: list[ToolCall],
         tool: Optional[ExecutableTool],
         args: Any,
         execution: RunnableToolExecution,
@@ -59,7 +59,7 @@ class BeforeToolExecuteEvent:
         self._veto_result: Optional[ExecutableToolResult] = None
         self._allowed = False
         self._pass_metadata: Any = None
-        self._pending_vetos: List[Callable[[], Awaitable[Optional[BeforeExecuteDecision]]]] = []
+        self._pending_vetos: list[Callable[[], Awaitable[Optional[BeforeExecuteDecision]]]] = []
         self._open = True  # 只允许在 fire 阶段同步调用裁决方法
 
     # ---- 裁决 API（订阅者调用）---------------------------------------------
@@ -98,7 +98,7 @@ class BeforeToolExecuteEvent:
         return self._pass_metadata
 
     @property
-    def pending_vetos(self) -> List[Callable[[], Awaitable[Optional[BeforeExecuteDecision]]]]:
+    def pending_vetos(self) -> list[Callable[[], Awaitable[Optional[BeforeExecuteDecision]]]]:
         return self._pending_vetos
 
     def close_registration(self) -> None:
@@ -107,7 +107,7 @@ class BeforeToolExecuteEvent:
 
     # ---- 驱动 --------------------------------------------------------------
 
-    async def fire(self, subscribers: List[Callable[["BeforeToolExecuteEvent"], Awaitable[None]]]) -> Any:
+    async def fire(self, subscribers: list[Callable[[BeforeToolExecuteEvent], Awaitable[None]]]) -> Any:
         """依次通知订阅者，并汇总裁决。
 
         返回最终的 ``BeforeExecuteDecision``：有 veto 则带 veto；否则 None（放行）。

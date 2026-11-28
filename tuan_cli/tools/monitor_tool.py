@@ -53,7 +53,7 @@ def _set_cursor(ctx: ToolContext, job_id: str, offset: int) -> None:
     ctx._monitor_cursors[job_id] = int(offset)
 
 
-def _read_from_offset(store: Any, offset: int) -> tuple[List[Dict[str, Any]], int]:
+def _read_from_offset(store: Any, offset: int) -> tuple[list[dict[str, Any]], int]:
     """增量读: 返回 (新增事件记录, 新的行数游标)。
 
     以「文件总行数」为游标 (append-only JSONL 单调递增)。读取失败返回 ([], offset)。
@@ -64,7 +64,7 @@ def _read_from_offset(store: Any, offset: int) -> tuple[List[Dict[str, Any]], in
         log.debug("_read_from_offset(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
         return [], offset
     total = len(lines)
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for ln in lines[offset:]:
         try:
             rec = json.loads(ln)
@@ -76,7 +76,7 @@ def _read_from_offset(store: Any, offset: int) -> tuple[List[Dict[str, Any]], in
 
 # ------------------------------------------------------------------ 快照渲染
 
-def _render_event(rec: Dict[str, Any]) -> str:
+def _render_event(rec: dict[str, Any]) -> str:
     """把一条后台事件渲染成一行可读文本。"""
     et = str(rec.get("type", ""))
     ts = rec.get("ts", 0)
@@ -155,7 +155,7 @@ def _monitor_handler(ctx: ToolContext, job_id: Any = "", tail: Any = 20,
     tail_cap = int(tail) if tail else 20
     shown += [r for r in job_events if r.get("type") not in _LIFECYCLE_EVENTS][-tail_cap:]
     shown.sort(key=lambda r: float(r.get("ts", 0) or 0))
-    parts: List[str] = []
+    parts: list[str] = []
     if shown:
         parts.append(f"[{job.status}] {job.task[:100]} 新增事件:")
         for rec in shown:

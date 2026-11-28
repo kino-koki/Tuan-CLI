@@ -33,12 +33,12 @@ class SearchDirection(str, Enum):
     FORWARD = "forward"
     BACKWARD = "backward"
 
-    def reversed(self) -> "SearchDirection":
+    def reversed(self) -> SearchDirection:
         return (SearchDirection.BACKWARD if self is SearchDirection.FORWARD
                 else SearchDirection.FORWARD)
 
     @classmethod
-    def default(cls) -> "SearchDirection":
+    def default(cls) -> SearchDirection:
         return cls.FORWARD
 
 
@@ -72,7 +72,7 @@ def _is_regional_indicator(ch: str) -> bool:
     return 0x1F1E6 <= ord(ch) <= 0x1F1FF
 
 
-def iter_graphemes(text: str) -> Iterable[Tuple[int, str]]:
+def iter_graphemes(text: str) -> Iterable[tuple[int, str]]:
     """产出 ``(起始字节偏移? 不, 是字符索引, 簇文本)``。
 
     **索引口径**：与 Rust 的 ``grapheme_indices`` 一致，返回的是 **UTF-8
@@ -91,11 +91,11 @@ def iter_graphemes(text: str) -> Iterable[Tuple[int, str]]:
     i = 0
     n = len(text)
     cluster_start = 0
-    cluster_chars: List[str] = []
+    cluster_chars: list[str] = []
     pending_zwj = False
     ri_count = 0
 
-    def emit(start: int, chars: List[str]) -> Tuple[int, str]:
+    def emit(start: int, chars: list[str]) -> tuple[int, str]:
         return start, "".join(chars)
 
     while i < n:
@@ -151,7 +151,7 @@ def iter_graphemes(text: str) -> Iterable[Tuple[int, str]]:
         yield emit(cluster_start, cluster_chars)
 
 
-def matching_ranges(text: str, query: str) -> List[range]:
+def matching_ranges(text: str, query: str) -> list[range]:
     """返回字面匹配的范围列表，每个范围覆盖**完整 grapheme 簇**。
 
     对齐上游：
@@ -167,7 +167,7 @@ def matching_ranges(text: str, query: str) -> List[range]:
         return []
 
     clusters = list(iter_graphemes(text))
-    out: List[range] = []
+    out: list[range] = []
     qchars = len(query)
     for start, _ in clusters:
         if not text[start:].startswith(query):
@@ -185,7 +185,7 @@ def matching_ranges(text: str, query: str) -> List[range]:
 
 
 def matching_ranges_backward(text: str, query: str,
-                             before: int | None = None) -> List[range]:
+                             before: int | None = None) -> list[range]:
     """本地化增强：Vim ``?`` 反向搜索的便利封装（上游由调用方负责导航）。
 
     只返回 ``before`` 之前、按位置升序排列的匹配；导航与游标移动仍由

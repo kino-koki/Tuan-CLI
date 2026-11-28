@@ -65,10 +65,10 @@ def convert_content_block(block: MCPContentBlock) -> ContentPart:
     return _dropped(f"content block of unsupported type '{t}'")
 
 
-def _apply_binary_cap(parts: List[ContentPart]) -> Any:
-    out: List[ContentPart] = []
+def _apply_binary_cap(parts: list[ContentPart]) -> Any:
+    out: list[ContentPart] = []
     truncated = False
-    notices: List[str] = []
+    notices: list[str] = []
     for p in parts:
         if p.type == "text":
             out.append(p)
@@ -93,13 +93,13 @@ def _apply_binary_cap(parts: List[ContentPart]) -> Any:
     return out, truncated, notices
 
 
-def _collapse_single_text(parts: List[ContentPart]) -> Any:
+def _collapse_single_text(parts: list[ContentPart]) -> Any:
     if len(parts) == 1 and parts[0].type == "text":
         return parts[0].text
     return parts
 
 
-def result_to_output(result: MCPToolResult, qualified_tool_name: str) -> Dict[str, Any]:
+def result_to_output(result: MCPToolResult, qualified_tool_name: str) -> dict[str, Any]:
     """把 MCP 调用结果转换为 koong 输出字典 ``{output, is_error, note, truncated}``。
 
     output 为 ``str``（单文本折叠）或 ``List[ContentPart]``（多块/媒体）。
@@ -109,7 +109,7 @@ def result_to_output(result: MCPToolResult, qualified_tool_name: str) -> Dict[st
 
     has_text = any(p.type == "text" and p.text and p.text.strip() for p in parts)
 
-    extras: Dict[str, Any] = {}
+    extras: dict[str, Any] = {}
     if result.structuredContent is not None and not has_text:
         extras["structuredContent"] = result.structuredContent
     if result.meta is not None:

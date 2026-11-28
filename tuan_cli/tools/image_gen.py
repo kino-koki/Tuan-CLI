@@ -109,7 +109,6 @@ def _generate_dalle(
             body_text = exc.read().decode("utf-8", errors="replace")[:500]
         except Exception as _fb_exc:
             log.warning("_generate_dalle(): 非致命异常已忽略(设计内降级, 不改控制流): %s", _fb_exc)
-            pass
         return {"error": f"OpenAI API 错误 {exc.code}: {body_text}"}
     except Exception as exc:  # noqa: BLE001
         log.debug("_generate_dalle(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
@@ -168,7 +167,6 @@ def _generate_stability(
             body_text = exc.read().decode("utf-8", errors="replace")[:500]
         except Exception as _fb_exc:
             log.warning("_generate_stability(): 非致命异常已忽略(设计内降级, 不改控制流): %s", _fb_exc)
-            pass
         return {"error": f"Stability API 错误 {exc.code}: {body_text}"}
     except Exception as exc:  # noqa: BLE001
         log.debug("_generate_stability(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
@@ -205,22 +203,51 @@ def generate_image(
 
     # 自动探测 provider
     if provider == "auto":
-        if os.environ.get("OPENAI_API_KEY"):
+        if os.environ.get("TOGETHER_API_KEY"):
+            provider = "together"
+        elif os.environ.get("OPENAI_API_KEY"):
             provider = "openai"
         elif os.environ.get("STABILITY_API_KEY"):
             provider = "stability"
         else:
             return (
                 "[image_gen] 未检测到图片生成 API Key。请设置以下环境变量之一:\n"
-                "  - OPENAI_API_KEY (OpenAI DALL-E 3)\n"
-                "  - STABILITY_API_KEY (Stability AI)\n"
-                "或者手动指定: /image generate <描述> --provider openai"
+                "  - TOGETHER_API_KEY (together.ai: FLUX / SD3 / Qwen-Image / Seedream)\n"
+                "  - OPENAI_API_KEY (OpenAI DALL-E 3 / gpt-image-1)\n"
+                "  - STABILITY_API_KEY (Stability AI SDXL)\n"
+                "或者手动指定: /image generate <描述> --provider together"
             )
 
     # 进度心跳
     ctx.heartbeat("image_gen", f"正在使用 {provider} 生成图片...")
 
-    if provider == "openai":
+    if provider == "together":
+        api_key = os.environ.get("TOGETHER_API_KEY", "")
+        try:
+            base_url = ctx.config("tools.image_gen.together_base_url")
+        except Exception:  # noqa: BLE001
+            base_url = ""
+        from ..media.diffusion_client import DiffusionClient
+        client = DiffusionClient()
+        # 简单解析 size "WxH"
+        parts = size.split("x")
+        w, h = (int(parts[0]), int(parts[1])) if len(parts) == 2 else (1024, 1024)
+        result = client.text_to_image(
+            "together", "black-forest-labs/FLUX.1-schnell", prompt,
+            width=w, height=h, api_key=api_key, base_url=base_url or "",
+        )
+        if "error" in result:
+            return f"[image_gen] 生成失败: {result['error']}"
+        img_bytes = result["data"]
+        gen_dir = _ensure_gen_dir(workspace)
+        filename = _gen_filename()
+        save_path = gen_dir / filename
+        save_path.write_bytes(img_bytes)
+        size_kb = len(img_bytes) // 1024
+        return (f"图片已生成并保存: {save_path}\n"
+                f"大小: {size_kb} KB  |  尺寸: {size}  |  后端: together (FLUX.1-schnell)\n"
+                f"描述: {prompt}")
+    elif provider == "openai":
         api_key = os.environ.get("OPENAI_API_KEY", "")
         try:
             base_url = ctx.config("tools.image_gen.openai_base_url")
@@ -309,15 +336,17 @@ class ImageGenPlugin(Plugin):
 
         registry.register(Tool(
             name="image_generate",
-            description="AI 图片生成: 根据文字描述生成图片 (支持 OpenAI DALL-E / Stability AI)",
+            description="AI 图片生成: 文字描述生成图片 (支持 together.ai FLUX / "
+                        "OpenAI DALL-E / Stability AI SDXL)",
             parameters={
                 "type": "object",
                 "properties": {
                     "prompt": string_prop("图片描述 (越详细效果越好)"),
                     "provider": {
                         "type": "string",
-                        "description": "后端: auto/openai/stability (默认 auto, 自动检测)",
-                        "enum": ["auto", "openai", "stability"],
+                        "description": "后端: auto/together/openai/stability "
+                                       "(默认 auto, 优先 together)",
+                        "enum": ["auto", "together", "openai", "stability"],
                     },
                     "size": {
                         "type": "string",

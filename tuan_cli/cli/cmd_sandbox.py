@@ -292,7 +292,7 @@ def _sandbox_trace(args: Any) -> int:
     json_mode = bool(getattr(args, "json", False))
     limit = int(getattr(args, "limit", 20) or 20)
 
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     # 优先持久总线 (~/.tuan/security-audit.jsonl)
     try:
         from ..core.security_bus import get_security_bus

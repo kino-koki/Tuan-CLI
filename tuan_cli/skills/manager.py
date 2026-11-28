@@ -78,15 +78,15 @@ class Skill:
     path: Path
     updated_at: float = 0.0
     use_count: int = 0
-    tags: List[str] = field(default_factory=list)   # 语义标签: ["debugging", "python"]
+    tags: list[str] = field(default_factory=list)   # 语义标签: ["debugging", "python"]
     priority: int = 0                                # 越高越先注入
     # 扩展元数据 (向后兼容: 旧文件缺省即默认值)
     version: int = 1
     activation: str = "lazy"                         # lazy | auto | always | proactive
-    triggers: List[str] = field(default_factory=list)
-    provides: List[str] = field(default_factory=list)  # 本技能提供的能力
-    requires: List[str] = field(default_factory=list)  # 需要的能力 (依赖)
-    suggests: List[str] = field(default_factory=list)  # 交叉引用: 关联技能 slug
+    triggers: list[str] = field(default_factory=list)
+    provides: list[str] = field(default_factory=list)  # 本技能提供的能力
+    requires: list[str] = field(default_factory=list)  # 需要的能力 (依赖)
+    suggests: list[str] = field(default_factory=list)  # 交叉引用: 关联技能 slug
     source: str = "manual"                           # manual | self-improve | auto-distill
     # ---- frontmatter 超集 (Codex/Claude Code 开放标准) ----
     display_name: str = ""                            # UI 展示名
@@ -130,9 +130,9 @@ class SkillManager:
 
     # ------------------------------------------------------------- 多仓库目录
 
-    def _build_search_dirs(self) -> List[Tuple[Path, str]]:
+    def _build_search_dirs(self) -> list[tuple[Path, str]]:
         """按优先级从高到低构建技能搜索目录列表: [(path, origin), ...]。"""
-        dirs: List[Tuple[Path, str]] = []
+        dirs: list[tuple[Path, str]] = []
         # 1. 项目级 (最高优先级)
         if self.workspace is not None:
             dirs.append((self.workspace / ".tuan" / "skills", "project"))
@@ -150,7 +150,6 @@ class SkillManager:
                 hermes_home = str(self.config.get("ecosystem.hermes.home", "") or "")
             except Exception as exc:  # noqa: BLE001 - 配置损坏时按默认开启
                 log.warning("SkillManager._build_search_dirs(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         if cc_enabled:
             if self.workspace is not None:
                 dirs.append((self.workspace / ".claude" / "skills", "project"))
@@ -166,7 +165,7 @@ class SkillManager:
                     if prof_dir.is_dir():
                         dirs.append((prof_dir / "skills", "user"))
         # 3. 额外级 (配置 skills.extra_dirs)
-        extra: List[str] = []
+        extra: list[str] = []
         if self.config is not None:
             try:
                 val = self.config.get("skills.extra_dirs", [])
@@ -206,7 +205,7 @@ class SkillManager:
         """重新计算搜索目录 (工作区/配置变化后调用)。"""
         self._search_dirs = self._build_search_dirs()
 
-    def _discover(self) -> Dict[str, Tuple[Path, str]]:
+    def _discover(self) -> dict[str, tuple[Path, str]]:
         """扫描所有搜索目录, 返回 slug → (path, origin) 的映射。
 
         同名技能按目录优先级取最高者 (先扫描的目录优先)。
@@ -214,7 +213,7 @@ class SkillManager:
           - 单文件: <dir>/<slug>.md
           - 目录型技能包: <dir>/<slug>/SKILL.md (目录内可含脚本/资源)
         """
-        found: Dict[str, Tuple[Path, str]] = {}
+        found: dict[str, tuple[Path, str]] = {}
         for dpath, origin in self._search_dirs:
             if not dpath.is_dir():
                 continue
@@ -354,7 +353,7 @@ class SkillManager:
 
     def _parse(self, path: Path, origin: str = "user") -> Skill:
         text = path.read_text(encoding="utf-8")
-        meta: Dict[str, str] = {}
+        meta: dict[str, str] = {}
         body = text
         m = _FRONT_RE.match(text)
         if m:
@@ -409,9 +408,9 @@ class SkillManager:
             origin=origin,
         )
 
-    def list_all(self) -> List[Skill]:
+    def list_all(self) -> list[Skill]:
         """合并所有搜索目录的技能, 同名取最高优先级, 按热度/时间排序。"""
-        skills: List[Skill] = []
+        skills: list[Skill] = []
         for slug, (path, origin) in self._discover().items():
             try:
                 skills.append(self._parse(path, origin=origin))
@@ -567,7 +566,7 @@ class SkillManager:
         "monitor": ["observability"],
     }
 
-    def search(self, query: str, limit: int = 5) -> List[Skill]:
+    def search(self, query: str, limit: int = 5) -> list[Skill]:
         """语义匹配检索: 任务描述 → 标签映射 + 关键词打分, 返回最相关的技能。
 
         匹配策略 (提到才读):
@@ -630,7 +629,7 @@ class SkillManager:
         scored.sort(key=lambda x: x[0], reverse=True)
         return [s for _, s in scored[:limit]]
 
-    def activate_for_task(self, task_hint: str, limit: int = 5) -> List[Skill]:
+    def activate_for_task(self, task_hint: str, limit: int = 5) -> list[Skill]:
         """为特定任务激活最相关的技能 (提到才读的核心入口)。
 
         与 search() 的区别:
@@ -643,7 +642,7 @@ class SkillManager:
             return []
         return results
 
-    def render_for_prompt(self, skills: List[Skill], full_body: bool = False) -> str:
+    def render_for_prompt(self, skills: list[Skill], full_body: bool = False) -> str:
         """渲染技能上下文 —— 注册表模式 (提到才读, 防上下文膨胀)。
 
         - activation=always 的技能: 渲染完整正文 (始终需要的操作守则),
@@ -661,7 +660,7 @@ class SkillManager:
             return ""
         parts = ["## 可复用技能 (按需加载: 相关技能先用 skill_read 读取完整步骤再执行)"]
         budget = 0 if full_body else _ALWAYS_BODY_TOTAL_MAX_LINES
-        demoted: List[str] = []
+        demoted: list[str] = []
         for s in skills:
             desc = s.short_description or s.description
             # 构建关系标注

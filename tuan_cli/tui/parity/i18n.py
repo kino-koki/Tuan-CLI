@@ -22,7 +22,7 @@ import logging
 log = logging.getLogger(__name__)
 
 # Codex 原文（英文）与本地化译文。key 采用 ``域.动作`` 形式。
-PARITY_MESSAGES: Dict[str, Dict[str, str]] = {
+PARITY_MESSAGES: dict[str, dict[str, str]] = {
     "en": {
         # ---- approval_overlay.rs 的选项标签
         "approval.approve": "Yes",
@@ -147,7 +147,6 @@ def pt(key: str, *, lang: Optional[str] = None, **kwargs: object) -> str:
             return str(override)
     except Exception as exc:  # noqa: BLE001
         log.warning("pt(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
 
     # 2) 内置表：当前语言 -> zh-CN -> en
     text: Optional[str] = None

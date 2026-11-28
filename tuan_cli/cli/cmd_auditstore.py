@@ -70,7 +70,7 @@ def _fmt_ts(ts: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
 
 
-def _ev_row(ev: Any) -> Dict[str, Any]:
+def _ev_row(ev: Any) -> dict[str, Any]:
     """把 AuditEvent 转成可 JSON 序列化的行 (纯读取, 无副作用)。"""
     return {
         "seq": getattr(ev, "seq", 0),
@@ -83,7 +83,7 @@ def _ev_row(ev: Any) -> Dict[str, Any]:
     }
 
 
-def _print_events(rows: List[Dict[str, Any]], title: str, show_payload: bool = False) -> None:
+def _print_events(rows: list[dict[str, Any]], title: str, show_payload: bool = False) -> None:
     console.print(f"[bold]{title} ({len(rows)} 项)[/bold]\n")
     if not rows:
         console.print("  [dim](空)[/dim]")

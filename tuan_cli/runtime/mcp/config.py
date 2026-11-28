@@ -35,9 +35,9 @@ def _cfg_get(config: Any, key: str, default: Any = None) -> Any:
     return getattr(config, key, default)
 
 
-def _init_data(args: tuple, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+def _init_data(args: tuple, kwargs: dict[str, Any]) -> dict[str, Any]:
     """把 ``Cls(data)`` / ``Cls(**fields)`` / ``Cls(data, **overrides)`` 归一为 dict。"""
-    data: Dict[str, Any] = {}
+    data: dict[str, Any] = {}
     if len(args) == 1 and isinstance(args[0], (dict, ConfigModel)):
         src = args[0]
         data.update(src.model_dump() if isinstance(src, ConfigModel) else dict(src))
@@ -86,7 +86,7 @@ def resolve_config(raw: Any) -> Any:
         raise McpStartupError(str(exc)) from exc
 
 
-def load_mcp_config(path_or_dict: Any) -> Dict[str, Any]:
+def load_mcp_config(path_or_dict: Any) -> dict[str, Any]:
     """解析 ``{mcpServers: {...}}``（或扁平 ``{name: config}``）为 ``name -> ConfigModel``。
 
     接受：
@@ -107,15 +107,15 @@ def load_mcp_config(path_or_dict: Any) -> Dict[str, Any]:
     if not isinstance(servers, dict):
         raise McpStartupError("MCP servers 必须是对象")
 
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     for name, cfg in servers.items():
         out[name] = resolve_config(cfg)
     return out
 
 
-def merge_mcp_configs(*configs: Dict[str, Any]) -> Dict[str, Any]:
+def merge_mcp_configs(*configs: dict[str, Any]) -> dict[str, Any]:
     """多层配置合并（后者覆盖前者，简化为单层合并）。"""
-    merged: Dict[str, Any] = {}
+    merged: dict[str, Any] = {}
     for cfg in configs:
         if not cfg:
             continue
@@ -124,9 +124,9 @@ def merge_mcp_configs(*configs: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def compute_enabled_names(
-    tools: List[Any],
-    enabled_tools: Optional[List[str]] = None,
-    disabled_tools: Optional[List[str]] = None,
+    tools: list[Any],
+    enabled_tools: Optional[list[str]] = None,
+    disabled_tools: Optional[list[str]] = None,
 ) -> set:
     """根据 enabled/disabled 过滤，返回实际启用的工具名集合。"""
     names = [t.name if hasattr(t, "name") else t for t in tools]
@@ -144,10 +144,10 @@ def is_remote_config(config: Any) -> bool:
     return _cfg_get(config, "transport") in ("http", "sse")
 
 
-def build_remote_headers(config: Any, env_lookup: Optional[Callable[[str], str]] = None) -> Optional[Dict[str, str]]:
+def build_remote_headers(config: Any, env_lookup: Optional[Callable[[str], str]] = None) -> Optional[dict[str, str]]:
     """构造远程（http/sse）请求头，注入 bearer token。"""
     env_lookup = env_lookup or (lambda n: os.environ.get(n) or "")
-    headers: Dict[str, str] = dict(_cfg_get(config, "headers") or {})
+    headers: dict[str, str] = dict(_cfg_get(config, "headers") or {})
     token_env = _cfg_get(config, "bearerTokenEnvVar")
     if token_env is not None:
         token = env_lookup(token_env)

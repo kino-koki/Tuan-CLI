@@ -40,7 +40,7 @@ def _index_path(workspace: Path) -> Path:
     return workspace / ".tuan" / "fastindex" / "index.json"
 
 
-def _load(path: Path) -> Optional[Dict[str, Any]]:
+def _load(path: Path) -> Optional[dict[str, Any]]:
     """读取索引 (纯只读); 缺失/损坏返回 None。"""
     if not path.is_file():
         return None
@@ -53,7 +53,7 @@ def _load(path: Path) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _entries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _entries(data: dict[str, Any]) -> list[dict[str, Any]]:
     out = [e for e in data.get("entries", {}).values() if isinstance(e, dict)]
     return out
 
@@ -68,7 +68,7 @@ def cmd_fastindex(args: Any) -> int:
     entries = _entries(data) if data else []
 
     # 语言分布
-    by_lang: Dict[str, int] = {}
+    by_lang: dict[str, int] = {}
     total_loc = 0
     total_symbols = 0
     total_bytes = 0
@@ -79,7 +79,7 @@ def cmd_fastindex(args: Any) -> int:
         total_symbols += len(e.get("symbols", []) or [])
         total_bytes += int(e.get("size", 0) or 0)
 
-    stats: Dict[str, Any] = {
+    stats: dict[str, Any] = {
         "version": data.get("version") if data else None,
         "file_count": len(entries),
         "total_loc": total_loc,
@@ -150,8 +150,8 @@ def cmd_fastindex(args: Any) -> int:
     return 0
 
 
-def _max_by(entries: List[Dict[str, Any]], key: "Callable[[Dict[str, Any]], float]") -> Dict[str, Any]:
-    best: Optional[Dict[str, Any]] = None
+def _max_by(entries: list[dict[str, Any]], key: Callable[[dict[str, Any]], float]) -> dict[str, Any]:
+    best: Optional[dict[str, Any]] = None
     for e in entries:
         v = key(e)
         if best is None or v > float(best["value"]):

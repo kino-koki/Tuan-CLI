@@ -80,7 +80,7 @@ class UI:
     def __init__(self, console: Optional[Console] = None, home: Optional[Path] = None) -> None:
         self.console = console or _plain_console
         self.home = Path(home) if home else Path.home() / ".tuan"
-        self._session: Optional["PromptSession"] = None
+        self._session: Optional[PromptSession] = None
         self._pt_disabled = not _HAS_PT
         self._cwd = os.getcwd()
         self._session_name = "No session yet"
@@ -96,13 +96,13 @@ class UI:
         # 长输出折叠: 最近一次被折叠的内容, 供 /more 展开
         self._last_collapsed: Optional[str] = None
         # git 探测缓存: (monotonic, branch, dirty), None 表示未缓存
-        self._git_cache: Optional[Tuple[float, str, bool]] = None
+        self._git_cache: Optional[tuple[float, str, bool]] = None
 
     # 状态栏每次重绘都会问一次 git; 无缓存时每条消息后都要 fork 两个 git 子进程,
     # 大 workspace 下 2s timeout 会真撞上。3 秒 TTL 足够新鲜, 又不会打满子进程。
     _GIT_PROBE_TTL = 3.0
 
-    def _git_state(self) -> Tuple[str, bool]:
+    def _git_state(self) -> tuple[str, bool]:
         """一次探测拿到 (分支名, 是否有未提交改动), 结果按 TTL 缓存。
 
         render_banner() / status_bar() 都从这里取, 共享同一份缓存条目。
@@ -164,7 +164,7 @@ class UI:
         muted_s = C["muted"]
         hl = "─" * inner
 
-        def _line(content: Any) -> "Text":
+        def _line(content: Any) -> Text:
             """把内容包成 │ ... │ 一行 (右填空白对齐右框)。"""
             cw = _disp_width(str(content))
             pad = max(1, inner - cw)
@@ -242,7 +242,7 @@ class UI:
         line1 = left + " " * gap + ctx
         console.print(Text(line1, style=C["muted"]))
 
-    def _build_session(self) -> Optional["PromptSession"]:
+    def _build_session(self) -> Optional[PromptSession]:
         if self._pt_disabled:
             return None
         try:

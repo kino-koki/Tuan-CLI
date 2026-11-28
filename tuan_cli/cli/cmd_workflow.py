@@ -34,7 +34,7 @@ def _get_wf_id(args: Any) -> str:
 
 def _cmd_workflow_list(args: Any, json_mode: bool) -> int:
     eng = _get_engine()
-    wfs: List[Dict[str, Any]] = eng.list()
+    wfs: list[dict[str, Any]] = eng.list()
     if json_mode:
         print(json.dumps({"count": len(wfs), "workflows": wfs},
                          ensure_ascii=False, indent=2))
@@ -63,7 +63,7 @@ def _cmd_workflow_status(args: Any, json_mode: bool) -> int:
         console.print("[red]缺少工作流 ID[/red] (用法: tuan workflow status <id>)")
         return 1
     try:
-        st: Dict[str, Any] = eng.status(wf_id)
+        st: dict[str, Any] = eng.status(wf_id)
     except KeyError:
         console.print(f"[red]未找到工作流: {wf_id}[/red]")
         return 1
@@ -91,7 +91,7 @@ def _cmd_workflow_result(args: Any, json_mode: bool) -> int:
         console.print("[red]缺少工作流 ID[/red] (用法: tuan workflow result <id>)")
         return 1
     try:
-        res: Dict[str, Any] = eng.result(wf_id)
+        res: dict[str, Any] = eng.result(wf_id)
     except KeyError:
         console.print(f"[red]未找到工作流: {wf_id}[/red]")
         return 1

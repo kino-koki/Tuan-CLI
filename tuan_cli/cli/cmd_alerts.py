@@ -54,11 +54,11 @@ def _sev_color(severity: str) -> str:
 
 
 def _filter_records(
-    records: List[Dict[str, Any]],
+    records: list[dict[str, Any]],
     severity: Optional[str],
     source: Optional[str],
     last_n: int,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     if severity:
         records = [r for r in records if r.get("severity") == severity]
     if source:
@@ -66,7 +66,7 @@ def _filter_records(
     return records[-last_n:]
 
 
-def _record_dict(r: Dict[str, Any]) -> Dict[str, Any]:
+def _record_dict(r: dict[str, Any]) -> dict[str, Any]:
     return {
         "severity": r.get("severity", "low"),
         "title": r.get("title", ""),
@@ -129,8 +129,8 @@ def _cmd_alerts_stats(args: Any) -> int:
         console.print(f"[red]告警日志读取失败: {exc}[/red]")
         return 1
 
-    by_severity: Dict[str, int] = {}
-    by_source: Dict[str, int] = {}
+    by_severity: dict[str, int] = {}
+    by_source: dict[str, int] = {}
     for r in records:
         sev = r.get("severity", "unknown")
         by_severity[sev] = by_severity.get(sev, 0) + 1

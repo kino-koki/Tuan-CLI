@@ -35,17 +35,24 @@ COMPACTION_INSTRUCTION = (
 # ============================================================ token 估算
 
 def estimate_tokens(text: str) -> int:
-    """ASCII 每 4 字符≈1 token，非 ASCII 每字符≈1 token。"""
+    """ASCII 每 4 字符≈1 token，CJK 每 1.6 字符≈1 token，其余非 ASCII 每字符≈1 token。
+
+    与 context/manager.py + compaction_fusion.py 统一: 对中文文本不再高估 ~60%，
+    让压缩触发点与真实预算更接近，避免过早丢弃还有余量的上下文。
+    """
     if not text:
         return 0
     ascii_count = 0
-    non_ascii_count = 0
+    cjk_count = 0
+    other_count = 0
     for char in text:
         if ord(char) <= 127:
             ascii_count += 1
+        elif "\u4e00" <= char <= "\u9fff":
+            cjk_count += 1
         else:
-            non_ascii_count += 1
-    return math.ceil(ascii_count / 4) + non_ascii_count
+            other_count += 1
+    return math.ceil(ascii_count / 4 + cjk_count / 1.6 + other_count)
 
 
 def estimate_tokens_for_content_part(part: ContentPart) -> int:
@@ -73,7 +80,7 @@ def estimate_tokens_for_message(message: ContextMessage) -> int:
     return total
 
 
-def estimate_tokens_for_messages(messages: List[ContextMessage]) -> int:
+def estimate_tokens_for_messages(messages: list[ContextMessage]) -> int:
     return sum(estimate_tokens_for_message(m) for m in messages)
 
 
@@ -97,13 +104,13 @@ def is_real_user_input(message: ContextMessage) -> bool:
     return message.role == Role.USER and compaction_user_message_disposition(message.origin) == "keep"
 
 
-def collect_compactable_user_messages(history: List[ContextMessage]) -> List[ContextMessage]:
+def collect_compactable_user_messages(history: list[ContextMessage]) -> list[ContextMessage]:
     return [m for m in history if is_real_user_input(m) and not is_compaction_summary_message(m)]
 
 
 # ============================================================ 文本截断辅助
 
-def _extract_text(content: Union[str, List[ContentPart]]) -> str:
+def _extract_text(content: Union[str, list[ContentPart]]) -> str:
     if isinstance(content, str):
         return content
     return "".join(p.text or "" for p in content if isinstance(p, ContentPart) and p.type == "text")
@@ -167,14 +174,14 @@ def _truncate_user_message(message: ContextMessage, max_tokens: int) -> ContextM
 
 @dataclass
 class CompactionUserSelection:
-    head: List[ContextMessage]
-    tail: List[ContextMessage]
+    head: list[ContextMessage]
+    tail: list[ContextMessage]
     elided: bool
     omitted_tokens: int
 
 
 def select_compaction_user_messages(
-    messages: List[ContextMessage],
+    messages: list[ContextMessage],
     max_tokens: int = COMPACT_MAX_TOKENS,
     head_tokens: int = COMPACT_HEAD_TOKENS,
     estimate: Callable[[ContextMessage], int] = estimate_tokens_for_message,
@@ -187,7 +194,7 @@ def select_compaction_user_messages(
     head_budget = min(max(head_tokens, 0), max_tokens)
     tail_budget = max_tokens - head_budget
 
-    tail: List[ContextMessage] = []
+    tail: list[ContextMessage] = []
     tail_remaining = tail_budget
     head_end_exclusive = len(messages)
     tail_boundary_dropped_prefix: Optional[ContextMessage] = None
@@ -214,7 +221,7 @@ def select_compaction_user_messages(
     if tail_boundary_dropped_prefix is not None:
         head_candidates.append(tail_boundary_dropped_prefix)
 
-    head: List[ContextMessage] = []
+    head: list[ContextMessage] = []
     head_remaining = head_budget
     for message in head_candidates:
         if head_remaining <= 0:
@@ -266,17 +273,17 @@ def create_compaction_summary_message(text: str) -> ContextMessage:
 
 
 def build_compaction_shape(
-    history: List[ContextMessage],
+    history: list[ContextMessage],
     summary_text: str,
     *,
     head_tokens: int = COMPACT_HEAD_TOKENS,
     tail_tokens: int = COMPACT_MAX_TOKENS,
     estimate: Callable[[ContextMessage], int] = estimate_tokens_for_message,
-) -> List[ContextMessage]:
+) -> list[ContextMessage]:
     """构造压缩后的消息列表：[head..., elision?, tail..., summary]。"""
     compactable = collect_compactable_user_messages(history)
     selection = select_compaction_user_messages(compactable, tail_tokens, head_tokens, estimate)
-    kept: List[ContextMessage] = list(selection.head)
+    kept: list[ContextMessage] = list(selection.head)
     if selection.elided:
         kept.append(create_compaction_elision_message(selection.omitted_tokens))
     kept.extend(selection.tail)
@@ -291,10 +298,10 @@ MAX_OVERFLOW_SHRINK_ATTEMPTS = 3
 
 
 def _take_recent_messages_within_budget(
-    messages: List[ContextMessage],
+    messages: list[ContextMessage],
     token_budget: int,
     estimate: Callable[[ContextMessage], int],
-) -> List[ContextMessage]:
+) -> list[ContextMessage]:
     start = len(messages)
     tokens = 0
     for i in range(len(messages) - 1, -1, -1):
@@ -312,10 +319,10 @@ def _take_recent_messages_within_budget(
 
 
 def shrink_compaction_history_after_overflow(
-    messages: List[ContextMessage],
+    messages: list[ContextMessage],
     attempt: int,
     estimate: Callable[[ContextMessage], int] = estimate_tokens_for_message,
-) -> List[ContextMessage]:
+) -> list[ContextMessage]:
     if len(messages) <= 1:
         return list(messages)
     ratio = COMPACTION_OVERFLOW_SHRINK_RATIOS[min(attempt - 1, len(COMPACTION_OVERFLOW_SHRINK_RATIOS) - 1)]
@@ -324,7 +331,7 @@ def shrink_compaction_history_after_overflow(
     return _take_recent_messages_within_budget(messages, token_budget, estimate)
 
 
-def strip_dynamic_tool_context(messages: List[ContextMessage]) -> List[ContextMessage]:
+def strip_dynamic_tool_context(messages: list[ContextMessage]) -> list[ContextMessage]:
     """剥离动态工具上下文（无该特性时原样返回）。"""
     return list(messages)
 
@@ -361,11 +368,11 @@ class FullCompaction:
     # ---------------------------------------------------------- 执行一次压缩
     async def run(
         self,
-        history: List[ContextMessage],
-        generate_fn: Callable[[str, List[ContextMessage]], Any],
+        history: list[ContextMessage],
+        generate_fn: Callable[[str, list[ContextMessage]], Any],
         *,
         source: str = "auto",
-    ) -> List[ContextMessage]:
+    ) -> list[ContextMessage]:
         """生成摘要并返回压缩后的消息列表。generate_fn 为注入的摘要生成函数。"""
         model_messages = strip_dynamic_tool_context(history) + [cast(ContextMessage, create_user_message(COMPACTION_INSTRUCTION))]
 

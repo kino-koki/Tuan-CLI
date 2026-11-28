@@ -102,14 +102,14 @@ def display_cols(s: str) -> int:
     return total
 
 
-def _clusters(s: str) -> List[str]:
+def _clusters(s: str) -> list[str]:
     """按 grapheme 近似分簇：基字符 + 其后连续的组合标记/变体选择符。
 
     不做完整 UAX #29（零依赖约束），但足够保证**截断不落在组合序列中间** ——
     旧实现 ``s[:48]`` 会把 ``e\u0301`` 切成孤立的 ``\u0301`` 挂到前一个字上。
     净化后 ZWJ 已删除，emoji 序列天然拆成独立簇，无需处理 ZWJ 连接。
     """
-    out: List[str] = []
+    out: list[str] = []
     cur = ""
     for ch in s:
         if cur and unicodedata.category(ch)[0] != "M":
@@ -152,7 +152,7 @@ def _sanitize_once(raw: str) -> str:
     # 按 grapheme 簇累加，双上限都在**簇边界**上截断。
     cols = 0
     chars = 0
-    kept: List[str] = []
+    kept: list[str] = []
     for cl in _clusters(s):
         cw = display_cols(cl)
         if cols + cw > _MAX_VERB_COLS or chars + len(cl) > _MAX_VERB_CHARS:
@@ -175,7 +175,7 @@ def _fit_headline(s: str) -> str:
     if not clean:
         return ""
     cols = 0
-    kept: List[str] = []
+    kept: list[str] = []
     for cl in _clusters(clean):
         cw = display_cols(cl)
         if cols + cw > _MAX_VERB_COLS:

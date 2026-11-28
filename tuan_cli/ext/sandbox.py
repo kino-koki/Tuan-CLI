@@ -47,7 +47,7 @@ class SandboxBackend:
     def available(self) -> bool:
         return False
 
-    def wrap(self, command: str, profile: "SandboxProfile") -> str:
+    def wrap(self, command: str, profile: SandboxProfile) -> str:
         """返回包裹后的命令字符串 (在隔离域内执行 command)。"""
         return command
 
@@ -62,14 +62,14 @@ class SandboxProfile:
     memory_mb: int = 512
     pids: int = 200
     network: str = "deny"                       # deny | allowlist
-    network_allow: List[str] = field(default_factory=list)
-    readonly_paths: List[str] = field(default_factory=lambda: ["/usr", "/lib", "/bin", "/sbin"])
-    forbidden_paths: List[str] = field(default_factory=lambda: ["~/.ssh", "~/.aws", "~/.config/gcloud"])
+    network_allow: list[str] = field(default_factory=list)
+    readonly_paths: list[str] = field(default_factory=lambda: ["/usr", "/lib", "/bin", "/sbin"])
+    forbidden_paths: list[str] = field(default_factory=lambda: ["~/.ssh", "~/.aws", "~/.config/gcloud"])
     idle_timeout: int = 30
     max_lifetime: int = 300
 
     @classmethod
-    def from_config(cls, cfg: Any) -> "SandboxProfile":
+    def from_config(cls, cfg: Any) -> SandboxProfile:
         def g(key: Any, default: Any) -> Any:
             try:
                 v = cfg.get(f"security.sandbox.{key}", default)
@@ -123,7 +123,7 @@ class NoopBackend(SandboxBackend):
     tier = SandboxTier.HOST
 
 
-_BACKENDS_BY_TIER: Dict[int, List[SandboxBackend]] = {
+_BACKENDS_BY_TIER: dict[int, list[SandboxBackend]] = {
     SandboxTier.L1_PROCESS: [BwrapBackend()],
     SandboxTier.L2_MICROVM: [RunscBackend(), BwrapBackend()],  # L2 缺 runsc 时降级 L1
     SandboxTier.HOST: [NoopBackend()],
@@ -138,7 +138,7 @@ def pick_backend(tier: SandboxTier, profile: Optional[SandboxProfile] = None) ->
     return NoopBackend()
 
 
-def sandbox_status() -> Dict[str, Any]:
+def sandbox_status() -> dict[str, Any]:
     """各后端可用性 (供 `tuan safe vm-status` 与 Web 面板展示)。"""
     return {
         "backends": [{"name": b.name, "tier": int(b.tier), "available": b.available()}

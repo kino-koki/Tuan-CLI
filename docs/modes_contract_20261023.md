@@ -16,14 +16,14 @@
 2. **不得修改** `ext/safety_redline.py`、`ext/safety_score.py`、`ext/security_gate.py` 的**判定逻辑本体**；
    `security_gate.py` 只允许**新增 `mode` 入参做附加过滤**（追加式，不改既有分支结论）。
 3. 所有能力开关必须在**配置层/代码层真实生效**，不得只靠提示词。
-4. 模式名只能用 `感通 / 灵码 / 闲聊 / 无界 / 协同`，ID 只能用
-   `gantong / lingma / chat / boundless / collaboration`。
+4. 模式名只能用 `感通 / 灵码 / 闲聊 / 无畏 / 协同`，ID 只能用
+   `gantong / lingma / chat / yolo / collaboration`。
 
 ## 2. 命名红线
 
 - `tuan_cli/resources/modes/**` 下**严禁出现**字符串 `灵感`、`无限`、`工作模式`。
 - `standard` / `yolo` / `plan` 作为**英文旧别名保留**（这是 §2.1 的明确要求），但只作别名，不作为新模式名。
-- 中文展示名固定：`感通`、`灵码`、`闲聊`、`无界`、`协同`。
+- 中文展示名固定：`感通`、`灵码`、`闲聊`、`无畏`、`协同`。
 
 ## 3. 目录骨架
 
@@ -38,7 +38,7 @@ tuan_cli/resources/modes/
   gantong/{mode.yaml, prompts/system.md, prompts/memory.md, prompts/guard.md}
   lingma/...
   chat/...
-  boundless/...
+  yolo/...
   collaboration/...
 tuan_cli/cli/
   cmd_mode.py                 # tuan mode list/show/switch/current
@@ -59,9 +59,9 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class ModeSpec:
-    id: str                 # "gantong" | "lingma" | "chat" | "boundless" | "collaboration"
-    name: str               # "感通" | "灵码" | "闲聊" | "无界" | "协同"
-    level: int              # 0..4  (L0 闲聊 / L2 协同 / L3 感通,灵码 / L4 无界)
+    id: str                 # "gantong" | "lingma" | "chat" | "yolo" | "collaboration"
+    name: str               # "感通" | "灵码" | "闲聊" | "无畏" | "协同"
+    level: int              # 0..4  (L0 闲聊 / L2 协同 / L3 感通,灵码 / L4 无畏)
     risk: str               # "低" | "中" | "高" | "极高"
     desc: str               # 一句话定位
     loop: str               # "reactive" | "plan_execute" | "devloop" | "react" | "auto"
@@ -69,9 +69,9 @@ class ModeSpec:
     tags: tuple = ()        # 关键能力标签
 
 class ModeRegistry:
-    ALL_IDS: tuple = ("gantong", "lingma", "chat", "boundless", "collaboration")
+    ALL_IDS: tuple = ("gantong", "lingma", "chat", "yolo", "collaboration")
     #: 英文旧三档别名（§2.1 强制保留）。禁止加入任何中文旧名。
-    LEGACY_ALIASES: dict = {"standard": "collaboration", "yolo": "boundless", "plan": "chat"}
+    LEGACY_ALIASES: dict = {"standard": "collaboration", "yolo": "yolo", "plan": "chat"}
 
     def __init__(self, extra: Optional[Iterable[ModeSpec]] = None) -> None: ...
     def list(self) -> list:                  # 5 条, 按 ALL_IDS 顺序
@@ -90,7 +90,7 @@ class ModeRegistry:
 | gantong | 感通 | 3 | 高 | react |
 | lingma | 灵码 | 3 | 高 | devloop |
 | chat | 闲聊 | 0 | 低 | reactive |
-| boundless | 无界 | 4 | 极高 | auto |
+| yolo | 无畏 | 4 | 极高 | auto |
 | collaboration | 协同 | 2 | 中 | plan_execute |
 
 **配置层**（S1 拥有）：
@@ -139,11 +139,11 @@ def set_current_mode(mode_id: str, config=None) -> None
 |---|---|
 | R1 | `chat` → 任意：需显式切换，**禁止自动升级权限**（自动调用路径下拒绝） |
 | R2 | `collaboration` → `lingma`/`gantong`：只提示不自动切 |
-| R3 | `gantong`/`lingma` → `boundless`：需风险披露 + 二次确认，`force=False` 时拒绝 |
-| R4 | `boundless` → 任意：随时降级，立即收紧 |
+| R3 | `gantong`/`lingma` → `yolo`：需风险披露 + 二次确认，`force=False` 时拒绝 |
+| R4 | `yolo` → 任意：随时降级，立即收紧 |
 | R5 | 任意 → `chat`：允许，立即收回除「对话 + 记忆沙箱 + TTS」外的一切能力 |
-| R6 | `boundless` 在 `android`（或非桌面白名单平台）：**直接拒绝，不给确认机会** |
-| R7 | `mode.locked=True`：除 `boundless` 降级外一律拒绝 |
+| R6 | `yolo` 在 `android`（或非桌面白名单平台）：**直接拒绝，不给确认机会** |
+| R7 | `mode.locked=True`：除 `yolo` 降级外一律拒绝 |
 
 **持久化**：`config.set_user("mode.current", <规范ID>)`。
 **事件**：`core.events` 发 `mode.changed`，字段 `from` / `to` / `reason` / `ts`。
@@ -177,7 +177,7 @@ def list_capability_matrix(mode_id: str) -> list          # [(能力, 状态), .
 
 **能力矩阵（§5.3–§5.7 逐条落死）**：
 
-| 项 | chat | collaboration | gantong | lingma | boundless |
+| 项 | chat | collaboration | gantong | lingma | yolo |
 |---|---|---|---|---|---|
 | file_read | ❌ 物理禁用 | ✅ | ✅ | ✅ | ✅(桌面)/❌(android) |
 | file_write | ❌ 物理禁用 | ✅ 审计 | ✅ 审计 | ✅ 审计 | 同左 |
@@ -211,7 +211,7 @@ def load_mode_resource(mode_id: str, rel: str) -> str
 - 资源路径：`tuan_cli/resources/modes/<id>/prompts/{system,memory,guard}.md`
 - 内容**逐字照抄** `26.10.23全天代办.md` §4.1–§4.5 的三件套（含 markdown 代码块内的正文，去掉外层 ```markdown 围栏）。
 - 每个模式另需 `mode.yaml`（§3 表数据 + `desc`）。
-- 锚点校验：感通含 `72 份` 与 `companies`；灵码含 `不承诺`；闲聊含 `物理禁用`；无界含 `硬红线`；协同含 `草稿`。
+- 锚点校验：感通含 `72 份` 与 `companies`；灵码含 `不承诺`；闲聊含 `物理禁用`；无畏含 `硬红线`；协同含 `草稿`。
 
 ## 8. CLI / slash 五通路（Owner: S7）
 
@@ -221,7 +221,7 @@ def load_mode_resource(mode_id: str, rel: str) -> str
 - `cli/parser_commands.py`：新增 `mode` 顶级子命令（照 `model` 的写法）。
 - `cli/commands.py`：注册 `cmd_mode`。
 - `cli/cmd_slash.py`：`/mode` 改为五档 + `/mode list` + `/mode <id>`；`_CMD_META["/mode"]` 改为
-  `"切换运行模式 (感通/灵码/闲聊/无界/协同, 旧 standard/yolo/plan 仍可用)"`；
+  `"切换运行模式 (感通/灵码/闲聊/无畏/协同, 旧 standard/yolo/plan 仍可用)"`；
   `/help` 按 `slash_command_tier` 分组、核心层置顶。
 - `cli/cmd_chat.py`：`tuan chat --mode <id>`（会话级；`--save` 持久化）。
 - **`SLASH_COMMAND_NAMES` 全集必须严格保持 55 个，一个不多一个不少。**
@@ -235,7 +235,7 @@ def load_mode_resource(mode_id: str, rel: str) -> str
 | S2 | `tuan_cli/modes/switcher.py`、`tests/test_modes_switch.py` |
 | S3 | `tuan_cli/modes/policy.py`、`tests/test_modes_policy.py` |
 | S4 | `tuan_cli/modes/prompts.py`、`tests/test_modes_prompts.py` |
-| S5 | `tuan_cli/resources/modes/{gantong,lingma,boundless}/**` |
+| S5 | `tuan_cli/resources/modes/{gantong,lingma,yolo}/**` |
 | S6 | `tuan_cli/resources/modes/{chat,collaboration}/**`、全部 5 个 `mode.yaml`、`MANIFEST.in` |
 | S7 | `cli/cmd_mode.py`、`cli/parser_commands.py`、`cli/commands.py`、`cli/cmd_slash.py`、`cli/cmd_chat.py` |
 | S8 | `cli/cmd_slash_tier.py`、`tui/tui.py`（仅 `_SlashCompleter`）、`cli/cmd_onboarding.py`、`cli/cmd_tutorial.py`、`tests/test_slash_tier.py` |

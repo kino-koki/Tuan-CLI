@@ -30,7 +30,7 @@ class ToolResultCache:
     def __init__(self, max_entries: int = 200, ttl: float = 60.0) -> None:
         self.max_entries = max_entries
         self.ttl = ttl
-        self._store: Dict[str, _Entry] = {}
+        self._store: dict[str, _Entry] = {}
 
     @staticmethod
     def _key(name: str, arguments_json: str, workspace: str = "") -> str:
@@ -75,7 +75,7 @@ class ToolResultCache:
     def clear(self) -> None:
         self._store.clear()
 
-    def stats(self) -> Tuple[int, int]:
+    def stats(self) -> tuple[int, int]:
         """返回 (缓存条目数, 当前时间下未过期数)。"""
         now = time.time()
         alive = sum(1 for e in self._store.values() if e.expires >= now)

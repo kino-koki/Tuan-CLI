@@ -89,10 +89,10 @@ class EgressPlan:
     backend: str
     reason: str
     claim: NetworkClaim
-    env: Dict[str, str] = field(default_factory=dict)
+    env: dict[str, str] = field(default_factory=dict)
     wants_proxy: bool = False
     proxy_url: str = ""
-    guard_audit: Dict[str, Any] = field(default_factory=dict)
+    guard_audit: dict[str, Any] = field(default_factory=dict)
     degraded: bool = False
     claim_consistent: bool = True
     # EgressGuard 创建的凭据代理对象；代理转发时需要它来还原 sentinel。
@@ -115,7 +115,7 @@ class EgressPlan:
             MODE_DEGRADED: "text-layer-only-explicit-downgrade",
         }[self.mode]
 
-    def to_audit_dict(self) -> Dict[str, Any]:
+    def to_audit_dict(self) -> dict[str, Any]:
         return {
             # ``allowed`` 是 B2 首轮 EgressDecision.to_audit_dict() 的既有
             # 可观测契约（test_b2_boundaries / 运维脚本都读它）。统一出口
@@ -133,7 +133,7 @@ class EgressPlan:
         }
 
 
-def _resource(policy: Any) -> Dict[str, Any]:
+def _resource(policy: Any) -> dict[str, Any]:
     r = policy.get("resource", {}) if isinstance(policy, Mapping) else {}
     return r if isinstance(r, dict) else {}
 

@@ -137,7 +137,6 @@ class RenderMixin:
                         self._app.invalidate()
                     except Exception as exc:  # noqa: BLE001 - 应用已退出
                         log.warning("RenderMixin._statusline_segment(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
 
             self._sl_thread = threading.Thread(
                 target=_run, name="tuan-statusline", daemon=True)
@@ -587,15 +586,15 @@ class RenderMixin:
     def _mode_badge(self) -> Tuple[str, str]:
         """底部状态栏模式徽标 (fragment 对)。
 
-        展示名: 五模式用中文名 (感通/灵码/闲聊/无界/协同), plan 只读态用 "plan"。
-        颜色按等级映射: chat→dim, collaboration→warning, gantong/lingma→primary,
-        boundless→error (原 yolo 的红), plan→magenta (codex footer.rs:164)。
+        展示名: 四模式用英文 ID (auto/chat/sync/yolo), plan 只读态用 "plan"。
+        颜色按等级映射: chat→dim, sync→warning, auto→primary,
+        yolo→error (原 yolo 的红), plan→magenta (codex footer.rs:164)。
         """
-        mode = self._mode or "standard"
-        # plan 是只读规划态, 独立于五模式, 用 codex 的 magenta。
+        mode = self._mode or "sync"
+        # plan 是只读规划态, 独立于四模式, 用 codex 的 magenta。
         if mode == "plan":
             return ("class:plan", "plan")
-        # 徽标文本: 优先中文名, 未知 ID 回退原文 (绝不让渲染帧抛错)。
+        # 徽标文本: 优先 MODE_NAMES, 未知 ID 回退原文 (绝不让渲染帧抛错)。
         try:
             from ..modes.registry import MODE_NAMES
             label = MODE_NAMES.get(mode, mode)
@@ -607,9 +606,9 @@ class RenderMixin:
             level = MODE_LEVELS.get(mode, "")
         except Exception:
             level = ""
-        if level == "L4":          # boundless: 原 yolo 红
+        if level == "L4":          # yolo: 原 yolo 红
             cls = "class:error"
-        elif level in ("L3", "L2"):  # gantong/lingma/collaboration: 蓝
+        elif level in ("L3", "L2"):  # auto/sync: 蓝
             cls = "class:primary"
         elif level == "L0":        # chat: dim
             cls = "class:textdim"
@@ -663,7 +662,6 @@ class RenderMixin:
             label += f" · {time.strftime('%H:%M', time.localtime())}"
         except Exception as exc:  # noqa: BLE001 - 时钟失败绝不影响完成分隔线
             log.warning("RenderMixin._completion_footer_text(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return label
 
     def _working_status_line(self) -> List[Tuple[str, str]]:
@@ -1106,7 +1104,6 @@ class RenderMixin:
                 _is_offline = _is_offline_impl
             except Exception as exc:  # noqa: BLE001 - network_check 尚未就绪: 横幅暂不激活
                 log.warning("RenderMixin._render_footer(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             if _is_offline is not None:
                 try:
                     now = time.monotonic()
@@ -1119,7 +1116,6 @@ class RenderMixin:
                                      f"  ⚠ 离线模式 — 已切换至本地模型 {offline_label}"))
                 except Exception as exc:  # noqa: BLE001 - 探测异常不阻断底栏渲染
                     log.warning("RenderMixin._render_footer(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             # Kimi 同款命令行提示: 仅当启用了命令补全且空闲时展示, 保持简短
             if self._commands and not self._busy and not self._streaming:
@@ -1172,7 +1168,6 @@ class RenderMixin:
                         left.extend(seg)
             except Exception as exc:  # noqa: BLE001 - Super-Agent 提示绝不阻断底栏渲染
                 log.warning("RenderMixin._render_footer(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
         # 回卷位置指示: 一旦用户上翻离开底部就高亮提示 (Claude Code 同款),
         left.extend(self._scroll_indicator())

@@ -13,7 +13,7 @@ from typing import Dict
 
 from ..base import AgentAdapter
 
-ADAPTERS: Dict[str, AgentAdapter] = {}
+ADAPTERS: dict[str, AgentAdapter] = {}
 
 
 def register_adapter(adapter: AgentAdapter) -> None:

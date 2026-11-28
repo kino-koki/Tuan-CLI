@@ -23,9 +23,9 @@ class RuleGenerator:
         self.rules_dir = rules_dir
         os.makedirs(rules_dir, exist_ok=True)
 
-    def generate(self, exps: List[Experience]) -> List[Dict[str, Any]]:
+    def generate(self, exps: list[Experience]) -> list[dict[str, Any]]:
         """把经验转为规则 dict 列表 (尚未落盘)。"""
-        rules: List[Dict[str, Any]] = []
+        rules: list[dict[str, Any]] = []
         for exp in exps:
             if exp.kind == "denied":
                 rules.append(self._guard_rule(exp))
@@ -34,7 +34,7 @@ class RuleGenerator:
             # slow / repeated_ok 不生成阻断规则, 留给 skillgen
         return rules
 
-    def _guard_rule(self, exp: Experience) -> Dict[str, Any]:
+    def _guard_rule(self, exp: Experience) -> dict[str, Any]:
         return {
             "id": f"self-improve-guard-{exp.tool}",
             "severity": "high",
@@ -44,7 +44,7 @@ class RuleGenerator:
             "meta": {"source": "self-improve", "generated_at": datetime.now().isoformat(timespec="seconds")},
         }
 
-    def _lint_rule(self, exp: Experience) -> Dict[str, Any]:
+    def _lint_rule(self, exp: Experience) -> dict[str, Any]:
         et = exp.detail.get("error_type", "unknown")
         return {
             "id": f"self-improve-lint-{exp.tool}",
@@ -55,7 +55,7 @@ class RuleGenerator:
             "meta": {"source": "self-improve", "generated_at": datetime.now().isoformat(timespec="seconds")},
         }
 
-    def write(self, rules: List[Dict[str, Any]], fname: str = "self_improve.jsonl") -> str:
+    def write(self, rules: list[dict[str, Any]], fname: str = "self_improve.jsonl") -> str:
         """落盘为 .jsonl, 返回文件路径。"""
         path = os.path.join(self.rules_dir, fname)
         with open(path, "w", encoding="utf-8") as f:
@@ -63,7 +63,7 @@ class RuleGenerator:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         return path
 
-    def summarize(self, rules: List[Dict[str, Any]]) -> str:
+    def summarize(self, rules: list[dict[str, Any]]) -> str:
         if not rules:
             return "（无新规则生成）"
         lines = [f"将生成 {len(rules)} 条规则:"]

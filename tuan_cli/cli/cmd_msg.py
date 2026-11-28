@@ -48,7 +48,7 @@ def cmd_msg(args: Any) -> int:
     bus = _get_bus()
 
     if sub == "agents":
-        agents: List[Dict[str, Any]] = bus.list_agents()
+        agents: list[dict[str, Any]] = bus.list_agents()
         if json_mode:
             print(json.dumps({
                 "count": len(agents),
@@ -170,7 +170,7 @@ def _cmd_msg_archive(args: Any, json_mode: bool) -> int:
         return 0
 
     # --- 会话注册表 (_registry.json) ---
-    registry: Dict[str, Any] = {}
+    registry: dict[str, Any] = {}
     reg_malformed = 0
     reg_path = archive_dir / "_registry.json"
     if reg_path.is_file():
@@ -184,12 +184,12 @@ def _cmd_msg_archive(args: Any, json_mode: bool) -> int:
             reg_malformed += 1
 
     # --- 消息队列 (<sid>.jsonl) ---
-    queues: List[Dict[str, Any]] = []
+    queues: list[dict[str, Any]] = []
     q_malformed = 0
     for p in sorted(archive_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime,
                     reverse=True):
         sid = p.stem
-        msgs: List[Dict[str, Any]] = []
+        msgs: list[dict[str, Any]] = []
         bad = 0
         try:
             for line in p.open("r", encoding="utf-8-sig"):

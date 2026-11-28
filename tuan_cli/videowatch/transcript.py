@@ -26,9 +26,9 @@ def _to_seconds(h: str, m: str, s: str, ms: str) -> float:
     return int(h) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000.0
 
 
-def parse_srt(text: str) -> List[Dict[str, Any]]:
+def parse_srt(text: str) -> list[dict[str, Any]]:
     """解析 SRT 字幕 → [{start, end, text}]。容错: 空块/坏时间戳跳过。"""
-    segs: List[Dict[str, Any]] = []
+    segs: list[dict[str, Any]] = []
     blocks = re.split(r"\r?\n\r?\n", text.strip())
     for block in blocks:
         lines = [ln for ln in block.splitlines() if ln.strip()]
@@ -57,9 +57,9 @@ def parse_srt(text: str) -> List[Dict[str, Any]]:
     return segs
 
 
-def parse_vtt(text: str) -> List[Dict[str, Any]]:
+def parse_vtt(text: str) -> list[dict[str, Any]]:
     """解析 WebVTT 字幕 → [{start, end, text}]。"""
-    segs: List[Dict[str, Any]] = []
+    segs: list[dict[str, Any]] = []
     blocks = re.split(r"\r?\n\r?\n", text.strip())
     for block in blocks:
         lines = [ln for ln in block.splitlines() if ln.strip()]
@@ -84,7 +84,7 @@ def parse_vtt(text: str) -> List[Dict[str, Any]]:
     return segs
 
 
-def parse_subtitle_text(text: str, hint: str = "") -> List[Dict[str, Any]]:
+def parse_subtitle_text(text: str, hint: str = "") -> list[dict[str, Any]]:
     """按内容/扩展名自动选择 SRT 或 VTT 解析器。"""
     if hint.lower().endswith(".vtt") or text.lstrip().startswith("WEBVTT"):
         return parse_vtt(text)
@@ -98,7 +98,7 @@ def find_sidecar(video_path: str) -> Optional[Path]:
     p = Path(video_path)
     if not p.parent.is_dir():
         return None
-    candidates: List[Path] = []
+    candidates: list[Path] = []
     for child in sorted(p.parent.iterdir()):
         if not child.is_file() or child.suffix.lower() not in (".srt", ".vtt"):
             continue
@@ -112,7 +112,7 @@ def find_sidecar(video_path: str) -> Optional[Path]:
     return candidates[0] if candidates else None
 
 
-def _read_sidecar(video_path: str) -> Optional[Dict[str, Any]]:
+def _read_sidecar(video_path: str) -> Optional[dict[str, Any]]:
     sc = find_sidecar(video_path)
     if sc is None:
         return None
@@ -126,7 +126,7 @@ def _read_sidecar(video_path: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _extract_embedded(video_path: str, workdir: Path) -> Optional[Dict[str, Any]]:
+def _extract_embedded(video_path: str, workdir: Path) -> Optional[dict[str, Any]]:
     """抽取第一条内嵌字幕流为 SRT。无字幕轨/无 ffmpeg → None。"""
     out = workdir / "embedded.srt"
     rc, _err = ffmpeg_run([
@@ -155,7 +155,7 @@ def _extract_audio(video_path: str, workdir: Path) -> Optional[Path]:
     return wav
 
 
-def _whisper_transcribe(wav: Path) -> Optional[Dict[str, Any]]:
+def _whisper_transcribe(wav: Path) -> Optional[dict[str, Any]]:
     """本地 Whisper 转写 (faster-whisper 优先)。不可用/失败 → None。"""
     flavor = _whisper_flavor()
     if not flavor:
@@ -182,13 +182,13 @@ def _whisper_transcribe(wav: Path) -> Optional[Dict[str, Any]]:
 
 
 def build_transcript(video_path: str, workdir: Path,
-                     meta: Optional[Dict[str, Any]] = None,
-                     allow_whisper: bool = True) -> Dict[str, Any]:
+                     meta: Optional[dict[str, Any]] = None,
+                     allow_whisper: bool = True) -> dict[str, Any]:
     """字幕优先转写链入口。返回 {source, file?, segments, tried}。
 
     tried 记录每一步是否尝试及失败原因, 供 /watch 输出可观测的能力链。
     """
-    tried: List[str] = []
+    tried: list[str] = []
     hit = _read_sidecar(video_path)
     if hit:
         hit["tried"] = tried

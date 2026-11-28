@@ -32,7 +32,7 @@ class ServerConfigMixin:
             return None
 
 
-    def mode_effort(self) -> Dict[str, Any]:
+    def mode_effort(self) -> dict[str, Any]:
         """当前生效模式 (standard/yolo/plan) 与推理投入 (low/medium/high)。
 
         优先级: Web 工作台里的手动覆盖 (self._mode) > 配置默认值。
@@ -44,11 +44,12 @@ class ServerConfigMixin:
             mode = self._mode
         elif cfg is not None:
             try:
-                mode = str(cfg.get("mode.default", "standard") or "standard")
+                # mode.current 是运行时唯一权威 (§3); mode.default 仅偏好不参与权限。
+                mode = str(cfg.mode or "chat")
             except Exception:  # noqa: BLE001
-                mode = "standard"
+                mode = "chat"
         else:
-            mode = "standard"
+            mode = "chat"
         if self._effort:
             effort = self._effort
         elif cfg is not None:
@@ -61,15 +62,15 @@ class ServerConfigMixin:
         return {"mode": mode, "effort": effort}
 
 
-    def apply_mode(self, mode: str) -> Dict[str, Any]:
+    def apply_mode(self, mode: str) -> dict[str, Any]:
         """设置运行模式并实时作用于当前所有会话 agent (以及后续新建的)。
 
-        五模式体系 (感通/灵码/闲聊/无界/协同)，旧三档 standard/yolo/plan 作为别名保留。
+        四模式体系 (chat/sync/auto/yolo)，旧三档 standard/yolo/plan 作为别名保留。
         使用 switch_mode 执行 R1–R7 切换规则校验，同时把覆盖写回配置。
         """
         mode = str(mode or "").strip().lower()
         # 五模式 ID + 旧三档别名
-        VALID_MODES = {"gantong", "lingma", "chat", "boundless", "collaboration",
+        VALID_MODES = {"chat", "sync", "auto", "yolo",
                         "standard", "yolo", "plan"}
         if mode not in VALID_MODES:
             return {"ok": False, "error": f"未知模式: {mode}"}
@@ -87,9 +88,9 @@ class ServerConfigMixin:
                 cfg.data.setdefault("mode", {})["current"] = resolved
             except Exception as exc:  # noqa: BLE001
                 warnings.append(f"持久化模式失败: {exc}")
-        # 向后兼容: boundless → yolo=True, chat → plan_mode=True
+        # 向后兼容: yolo → yolo=True, chat → plan_mode=True
         pm = resolved == "chat"
-        yl = resolved == "boundless"
+        yl = resolved == "yolo"
         with _SESSIONS_LOCK:
             for s in _SESSIONS.values():
                 a = s.get("agent")
@@ -112,7 +113,7 @@ class ServerConfigMixin:
         return out
 
 
-    def apply_effort(self, effort: str) -> Dict[str, Any]:
+    def apply_effort(self, effort: str) -> dict[str, Any]:
         """设置推理投入档位 (low/medium/high), 实时作用于配置 (agent 运行期读取)。"""
         effort = str(effort or "").strip().lower()
         if effort not in ("low", "medium", "high"):
@@ -137,7 +138,7 @@ class ServerConfigMixin:
     # min/max 与 config/validate.py 的 _RULES 同口径 —— Web 端写入前就拦住越界值,
     # 而不是等 `tuan config validate` 才报错。
     # sec 即前端左侧导航分组, 需与 frontend.py 的 SET_CATS 保持一致。
-    _SETTINGS_META: List[Dict[str, Any]] = [
+    _SETTINGS_META: list[dict[str, Any]] = [
         # ---- 运行 ----
         {"sec": "运行", "key": "mode.default", "label": "运行模式", "type": "enum",
          "enum": ["standard", "plan", "yolo"], "hint": "plan=只读规划 / yolo=放权 / standard=默认"},
@@ -299,13 +300,13 @@ class ServerConfigMixin:
         return value
 
 
-    def config_snapshot(self) -> Dict[str, Any]:
+    def config_snapshot(self) -> dict[str, Any]:
         """当前设置快照 (值 + 元数据 + 供应商/模型清单 + 已配置的密钥情况)。"""
         cfg = self._cfg()
-        values: Dict[str, Any] = {}
+        values: dict[str, Any] = {}
         for s in self._SETTINGS_META:
             values[s["key"]] = cfg.get(s["key"]) if cfg is not None else None
-        providers: List[Dict[str, Any]] = []
+        providers: list[dict[str, Any]] = []
         try:
             from ..config.loader import read_api_key
             from ..models.provider_catalog import ALL_PROVIDERS
@@ -324,7 +325,7 @@ class ServerConfigMixin:
                     except Exception:  # noqa: BLE001
                         ids = []
                 # 免费/付费标注 (仅用于前端在模型名旁打标签)
-                tags: Dict[str, str] = {}
+                tags: dict[str, str] = {}
                 for raw in list(p.recommended_models or []):
                     mid, sep, tag = str(raw).partition("|")
                     if sep and tag.strip():
@@ -339,7 +340,6 @@ class ServerConfigMixin:
                 })
         except Exception as exc:  # noqa: BLE001
             log.warning("ServerConfigMixin.config_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         model = {}
         if cfg is not None:
             model = {"provider": cfg.get("model.provider"), "model": cfg.get("model.model"),
@@ -349,7 +349,7 @@ class ServerConfigMixin:
                 "workspace": self.workspace, "engine": self.engine_label}
 
 
-    def apply_setting(self, key: str, value: Any) -> Dict[str, Any]:
+    def apply_setting(self, key: str, value: Any) -> dict[str, Any]:
         """写入单个设置 (持久化到用户层 config.yaml, 并作用于当前会话)。"""
         meta = next((s for s in self._SETTINGS_META if s["key"] == key), None)
         if meta is None:
@@ -382,7 +382,7 @@ class ServerConfigMixin:
 
 
     def apply_model(self, provider: str, model: str, api_key: str = "",
-                    base_url: str = "", api_key_env: str = "") -> Dict[str, Any]:
+                    base_url: str = "", api_key_env: str = "") -> dict[str, Any]:
         """切换供应商/模型 (对标 CLI cmd_model), 可选同时写入 API Key。
 
         目录内供应商: 端点与密钥环境变量取预设; 目录外供应商 (自定义 OpenAI
@@ -458,7 +458,7 @@ class ServerConfigMixin:
                 "base_url": cfg.get("model.base_url"), "api_key_env": env}, "note": key_note}
 
 
-    def apply_apikey(self, env: str, key: str) -> Dict[str, Any]:
+    def apply_apikey(self, env: str, key: str) -> dict[str, Any]:
         """设置 (key 非空) 或清除 (key 空) 某个供应商的 API Key。
 
         审计 P1-14: env 名必须匹配 ``*_API_KEY`` 白名单形态。此前任意环境变量名

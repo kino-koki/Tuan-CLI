@@ -19,14 +19,14 @@ from ..contract import (
 from ._http import build_client, iter_sse, raise_for_status, strip_prompt_cache_key
 
 
-def _convert_messages_anthropic(system_prompt: str, history: List[Message]) -> Dict[str, Any]:
+def _convert_messages_anthropic(system_prompt: str, history: list[Message]) -> dict[str, Any]:
     """返回 {"system": system_prompt, "messages": [...]}。Anthropic 的 system 是独立顶层字段。
 
     Note: ``_build_body`` 会把这里的字符串 system 重写为块数组 + cache_control 断点
     (当 ``options.cache_stable_prefix`` 显式声明时)。此处保持字符串形式是为了让
     单元测试/调试路径可以直接检查原始 system 文本。
     """
-    messages: List[Dict[str, Any]] = []
+    messages: list[dict[str, Any]] = []
     for m in history:
         if m.role == Role.TOOL:
             # Anthropic: 工具结果放在 user 消息的 tool_result 块
@@ -47,7 +47,7 @@ def _convert_messages_anthropic(system_prompt: str, history: List[Message]) -> D
             if isinstance(content, str):
                 messages.append({"role": "user", "content": content})
             else:
-                blocks: List[Dict[str, Any]] = []
+                blocks: list[dict[str, Any]] = []
                 for p in content:
                     if p.type == "text":
                         blocks.append({"type": "text", "text": p.text or ""})
@@ -76,7 +76,7 @@ def _convert_messages_anthropic(system_prompt: str, history: List[Message]) -> D
     return {"system": system_prompt, "messages": messages}
 
 
-def _convert_tools_anthropic(tools: List[Tool]) -> List[Dict[str, Any]]:
+def _convert_tools_anthropic(tools: list[Tool]) -> list[dict[str, Any]]:
     return [
         {"name": t.name, "description": t.description, "input_schema": t.parameters}
         for t in tools
@@ -108,7 +108,7 @@ class AnthropicChatProvider(ChatProvider):
         model: str = "claude-3-5-sonnet-latest",
         max_tokens: int = 8192,
         temperature: float = 0.7,
-        extra_headers: Optional[Dict[str, str]] = None,
+        extra_headers: Optional[dict[str, str]] = None,
         timeout: float = 120.0,
         connect_timeout: float = 10.0,
         read_timeout: float = 300.0,
@@ -129,12 +129,12 @@ class AnthropicChatProvider(ChatProvider):
     def _build_body(
         self,
         system_prompt: str,
-        tools: List[Tool],
-        history: List[Message],
+        tools: list[Tool],
+        history: list[Message],
         options: Optional[GenerateOptions],
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         conv = _convert_messages_anthropic(system_prompt, history)
-        body: Dict[str, Any] = {
+        body: dict[str, Any] = {
             "model": self.model_name,
             "max_tokens": (options.max_completion_tokens if options else None) or self._max_tokens,
             "temperature": self._temperature,
@@ -151,7 +151,7 @@ class AnthropicChatProvider(ChatProvider):
             if system_prompt:
                 body["system"] = system_prompt
         elif system_prompt:
-            blocks: List[Dict[str, Any]] = [
+            blocks: list[dict[str, Any]] = [
                 {
                     "type": "text",
                     "text": stable,
@@ -176,8 +176,8 @@ class AnthropicChatProvider(ChatProvider):
     async def generate(
         self,
         system_prompt: str,
-        tools: List[Tool],
-        history: List[Message],
+        tools: list[Tool],
+        history: list[Message],
         options: Optional[GenerateOptions] = None,
         callbacks: Optional[Any] = None,
     ) -> StreamedMessage:
@@ -208,7 +208,7 @@ class AnthropicChatProvider(ChatProvider):
             try:
                 async with client.stream("POST", "/messages", json=body) as resp:
                     raise_for_status(resp)
-                    tool_blocks: Dict[str, Dict[str, Any]] = {}
+                    tool_blocks: dict[str, dict[str, Any]] = {}
                     current_tool_block_id: Optional[str] = None
                     async for _event, data_str in iter_sse(resp):
                         try:

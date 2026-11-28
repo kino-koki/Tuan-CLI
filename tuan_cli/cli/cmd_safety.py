@@ -44,13 +44,13 @@ def _get_home(home_raw: Optional[str]) -> Path:
     return Path(home_dir())
 
 
-def _read_security_events(home: Path, window: float) -> List[Dict[str, Any]]:
+def _read_security_events(home: Path, window: float) -> list[dict[str, Any]]:
     """读取明文安全事件流 (只读文件, 零写副作用)。"""
     for cand in (home / "security-audit.jsonl",
                  home / "audit" / "security_events.jsonl"):
         try:
             if cand.exists() and cand.stat().st_size > 0:
-                rows: List[Dict[str, Any]] = []
+                rows: list[dict[str, Any]] = []
                 with cand.open("r", encoding="utf-8", errors="replace") as fh:
                     for line in fh:
                         line = line.strip()
@@ -69,7 +69,7 @@ def _read_security_events(home: Path, window: float) -> List[Dict[str, Any]]:
     return []
 
 
-def _score_sev(rows: List[Any], sev_key: str = "severity") -> float:
+def _score_sev(rows: list[Any], sev_key: str = "severity") -> float:
     """按严重度加权累计扣分 (单条扣分, 越重越狠)。
 
     接受 dict 或带 .severity 属性的对象 (IntegrityChange/AuditRecord)。
@@ -84,9 +84,9 @@ def _score_sev(rows: List[Any], sev_key: str = "severity") -> float:
     return total
 
 
-def _collect_line_scores(home: Path, window: float) -> List[Dict[str, Any]]:
+def _collect_line_scores(home: Path, window: float) -> list[dict[str, Any]]:
     """采集四条线的原始扣分 (纯只读), 供加权合成。"""
-    lines: List[Dict[str, Any]] = []
+    lines: list[dict[str, Any]] = []
 
     # 1. 安全事件流 (明文)
     try:
@@ -172,7 +172,7 @@ def cmd_safety(args: Any) -> int:
 
     # 加权合成: 每条线归一化扣分 = raw * line_weight; 总分 = 100 - Σ
     weighted_total = 0.0
-    line_parts: List[Dict[str, Any]] = []
+    line_parts: list[dict[str, Any]] = []
     for ln in lines:
         contrib = ln["raw"] * _LINE_WEIGHT.get(ln["name"], 0.1)
         weighted_total += contrib

@@ -43,7 +43,7 @@ class Mention:
     resolved: bool = False   # 是否成功解析
     summary: str = ""        # 注入用的内容 (摘要)
     error: str = ""          # 解析失败时的错误说明
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 class CrossSessionResolver:
@@ -61,9 +61,9 @@ class CrossSessionResolver:
 
     # ------------------------------------------------------------ 解析
 
-    def find_mentions(self, text: str) -> List[Mention]:
+    def find_mentions(self, text: str) -> list[Mention]:
         """从文本里抽出所有白名单 @mention。"""
-        out: List[Mention] = []
+        out: list[Mention] = []
         for m in _MENTION_RE.finditer(text):
             if m.group(1):  # session[:#idx]
                 if m.group(2):
@@ -113,7 +113,7 @@ class CrossSessionResolver:
         meta = SessionStore.read_meta(path) or {}
         # 摘要: 优先读 meta 里的 task, 其次拼 event 摘要
         task = str(meta.get("task", ""))
-        lineage: List[str] = []
+        lineage: list[str] = []
         if meta.get("kind") == "fork":
             lineage.append(f"分叉自 {meta.get('parent')}" +
                            (f" @第{meta.get('branch_point')}条" if meta.get('branch_point') else ""))
@@ -123,7 +123,7 @@ class CrossSessionResolver:
         tmp_store.dir = path.parent
         tmp_store.file = path
         body = tmp_store.export_summary()
-        parts: List[str] = []
+        parts: list[str] = []
         if task:
             parts.append(f"任务: {task}")
         if lineage:
@@ -183,7 +183,7 @@ class CrossSessionResolver:
     def _find_message(self, path: Path, idx: int) -> Any:
         """扫描会话文件里第 idx 条 user/assistant 消息。返回 (message_dict 或 None, 总数)。"""
         count = 0
-        found: Optional[Dict[str, Any]] = None
+        found: Optional[dict[str, Any]] = None
         try:
             with open(path, "r", encoding="utf-8") as f:
                 for line in f:
@@ -200,7 +200,7 @@ class CrossSessionResolver:
             raise  # 由调用方转为错误文本
         return found, count
 
-    def _fill_message(self, mention: Mention, found: Dict[str, Any], idx: int,
+    def _fill_message(self, mention: Mention, found: dict[str, Any], idx: int,
                       scope: str, uri: Optional[str] = None) -> None:
         role = found.get("role", "assistant")
         content = found.get("content", "")
@@ -219,7 +219,6 @@ class CrossSessionResolver:
                      for tc in tcs], ensure_ascii=False)[:1200]
             except Exception as exc:  # noqa: BLE001
                 log.warning("CrossSessionResolver._fill_message(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         mention.summary = summary
         mention.resolved = True
         mention.extra = {"index": idx, "role": role}
@@ -228,7 +227,7 @@ class CrossSessionResolver:
 
     # ------------------------------------------------------------ 批量解析与注入
 
-    def resolve_all(self, text: str) -> List[Mention]:
+    def resolve_all(self, text: str) -> list[Mention]:
         mentions = self.find_mentions(text)
         for m in mentions:
             self.resolve(m)
@@ -243,8 +242,8 @@ class CrossSessionResolver:
         mentions = self.find_mentions(text)
         if not mentions:
             return text
-        blocks: List[str] = []
-        errors: List[str] = []
+        blocks: list[str] = []
+        errors: list[str] = []
         for m in mentions:
             self.resolve(m)
             if m.resolved and m.summary:
@@ -254,7 +253,7 @@ class CrossSessionResolver:
                 errors.append(m.error)
         if not blocks and not errors:
             return text
-        tail: List[str] = []
+        tail: list[str] = []
         if blocks:
             tail.append("\n\n—— 以下为引用的其它会话/消息内容 (只读上下文) ——\n" +
                         "\n\n".join(blocks))
@@ -272,10 +271,10 @@ class CrossSessionResolver:
             return Path(self.home) / "sessions"
         raise ValueError("未配置会话目录 (需要 home 或 session_store)")
 
-    def list_sessions(self) -> List[Dict[str, Any]]:
+    def list_sessions(self) -> list[dict[str, Any]]:
         """列出可引用的会话 (含标题/任务/分叉谱系/时间), 供用户挑 id 做 @session 引用。"""
         d = self._sessions_dir()
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         if not d.exists():
             return out
         for p in sorted(d.glob("*.jsonl"), key=lambda x: x.name, reverse=True):
@@ -295,9 +294,9 @@ class CrossSessionResolver:
             })
         return out
 
-    def lineage(self, session_id: str) -> List[Dict[str, Any]]:
+    def lineage(self, session_id: str) -> list[dict[str, Any]]:
         """返回 lineage 链: 从根祖先到 ``session_id`` (含自身), 由远及近。"""
-        chain: List[Dict[str, Any]] = []
+        chain: list[dict[str, Any]] = []
         cur: str | None = session_id
         seen: set = set()
         while cur and cur not in seen:
@@ -313,13 +312,13 @@ class CrossSessionResolver:
         chain.reverse()
         return chain
 
-    def descendants(self, session_id: str) -> List[Dict[str, Any]]:
+    def descendants(self, session_id: str) -> list[dict[str, Any]]:
         """返回该会话的所有子孙分支 (BFS, 沿 fork.parent 反向建树)。"""
-        by_parent: Dict[str, List[Dict[str, Any]]] = {}
+        by_parent: dict[str, list[dict[str, Any]]] = {}
         for info in self.list_sessions():
             if info["forked"] and info["parent"]:
                 by_parent.setdefault(info["parent"], []).append(info)
-        result: List[Dict[str, Any]] = []
+        result: list[dict[str, Any]] = []
         stack = [session_id]
         while stack:
             cur = stack.pop()
@@ -328,14 +327,14 @@ class CrossSessionResolver:
                 stack.append(child["session_id"])
         return result
 
-    def search(self, query: str, last_n: int = 20) -> List[Dict[str, Any]]:
+    def search(self, query: str, last_n: int = 20) -> list[dict[str, Any]]:
         """按关键词搜索会话内容。
 
         搜索范围: 会话元数据 (task) + 最近的消息内容。
         返回匹配的会话列表, 按相关度排序。
         """
         query_lower = query.lower()
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
 
         for info in self.list_sessions()[:100]:
             score = 0
@@ -362,7 +361,6 @@ class CrossSessionResolver:
                                 continue
                 except Exception as exc:
                     log.warning("CrossSessionResolver.search(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             if score > 0:
                 results.append({"session_id": info["session_id"], "score": score, **info})
@@ -370,7 +368,7 @@ class CrossSessionResolver:
         results.sort(key=lambda x: x["score"], reverse=True)
         return results[:last_n]
 
-    def compare(self, session_id_a: str, session_id_b: str) -> Dict[str, Any]:
+    def compare(self, session_id_a: str, session_id_b: str) -> dict[str, Any]:
         """比较两个会话的差异。
 
         返回: 事件数差异、工具使用差异、安全事件差异等。
@@ -397,22 +395,22 @@ class CrossSessionResolver:
             },
         }
 
-    def _read_meta(self, session_id: str) -> Dict[str, Any]:
+    def _read_meta(self, session_id: str) -> dict[str, Any]:
         """读取会话元数据。"""
         path = self._session_path(session_id)
         if not path.exists():
             return {}
         return SessionStore.read_meta(path) or {}
 
-    def _read_events_summary(self, session_id: str) -> Dict[str, Any]:
+    def _read_events_summary(self, session_id: str) -> dict[str, Any]:
         """读取会话事件摘要。"""
         path = self._session_path(session_id)
         if not path.exists():
             return {"total": 0, "by_type": {}, "by_tool": {}}
 
         total = 0
-        by_type: Dict[str, int] = {}
-        by_tool: Dict[str, int] = {}
+        by_type: dict[str, int] = {}
+        by_tool: dict[str, int] = {}
         try:
             with open(path, "r", encoding="utf-8") as f:
                 for line in f:
@@ -429,7 +427,6 @@ class CrossSessionResolver:
                         continue
         except Exception as exc:
             log.warning("CrossSessionResolver._read_events_summary(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         return {"total": total, "by_type": by_type, "by_tool": by_tool}
 

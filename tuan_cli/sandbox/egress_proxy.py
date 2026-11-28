@@ -63,7 +63,7 @@ class ProxyAuditRecord:
     reason: str = ""
     injected_count: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"kind": self.kind, "host": self.host, "port": self.port,
                 "allowed": self.allowed, "reason": self.reason,
                 "injected_count": self.injected_count}
@@ -73,7 +73,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
     """每个连接一个线程；异常一律关闭连接并留痕，绝不静默放行。"""
 
     def handle(self) -> None:
-        proxy: "EgressProxy" = self.server.proxy  # type: ignore[attr-defined]
+        proxy: EgressProxy = self.server.proxy  # type: ignore[attr-defined]
         try:
             self.request.settimeout(proxy.timeout)
             fp = self.request.makefile("rb")
@@ -110,8 +110,8 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                                           f"{type(exc).__name__}"))
 
     @staticmethod
-    def _read_headers(fp: Any) -> Dict[str, str]:
-        out: Dict[str, str] = {}
+    def _read_headers(fp: Any) -> dict[str, str]:
+        out: dict[str, str] = {}
         for _ in range(256):
             raw = fp.readline(65536)
             if raw in (b"\r\n", b"\n", b""):
@@ -129,7 +129,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
         except OSError:
             pass
 
-    def _deny(self, proxy: "EgressProxy", rec: ProxyAuditRecord) -> None:
+    def _deny(self, proxy: EgressProxy, rec: ProxyAuditRecord) -> None:
         proxy._audit(rec)
         body = b"blocked by tuan egress allowlist\n"
         self._send(b"HTTP/1.1 403 Forbidden\r\n"
@@ -137,8 +137,8 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                    b"Content-Length: " + str(len(body)).encode() +
                    b"\r\nConnection: close\r\n\r\n" + body)
 
-    def _handle_connect(self, proxy: "EgressProxy", target: str,
-                        headers: Dict[str, str]) -> None:
+    def _handle_connect(self, proxy: EgressProxy, target: str,
+                        headers: dict[str, str]) -> None:
         host, port = self._split_authority(target)
         if not host:
             self._deny(proxy, ProxyAuditRecord("connect", target[:64], 0,
@@ -165,8 +165,8 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
         except OSError:
             pass
 
-    def _handle_plain_http(self, proxy: "EgressProxy", fp: Any, method: str,
-                           target: str, headers: Dict[str, str]) -> None:
+    def _handle_plain_http(self, proxy: EgressProxy, fp: Any, method: str,
+                           target: str, headers: dict[str, str]) -> None:
         try:
             u = urlsplit(target)
         except ValueError:
@@ -221,7 +221,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                                       "", injected_count=count))
 
     @staticmethod
-    def _split_authority(target: str) -> Tuple[str, int]:
+    def _split_authority(target: str) -> tuple[str, int]:
         try:
             if ":" not in target:
                 return target, 443
@@ -260,7 +260,7 @@ class _ProxyServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, addr: Tuple[str, int], proxy: "EgressProxy") -> None:
+    def __init__(self, addr: tuple[str, int], proxy: EgressProxy) -> None:
         self.proxy = proxy
         super().__init__(addr, _ProxyHandler)
 
@@ -279,7 +279,7 @@ class EgressProxy:
             and 0 < timeout <= 120 else 5.0
         self._host = host
         self._port = port
-        self._audit_log: List[Dict[str, Any]] = []
+        self._audit_log: list[dict[str, Any]] = []
         self._audit_cap = audit_cap
         self._lock = threading.Lock()
         self._server: Optional[_ProxyServer] = None
@@ -318,7 +318,7 @@ class EgressProxy:
         self._server = None
         self._thread = None
 
-    def __enter__(self) -> "EgressProxy":
+    def __enter__(self) -> EgressProxy:
         self.start()
         return self
 
@@ -326,7 +326,7 @@ class EgressProxy:
         self.stop()
 
     @property
-    def env_overrides(self) -> Dict[str, str]:
+    def env_overrides(self) -> dict[str, str]:
         """注入子进程环境，强制出网经过本代理；NO_PROXY 清空防绕过。"""
         u = self.url
         if not u:
@@ -342,7 +342,7 @@ class EgressProxy:
             if len(self._audit_log) > self._audit_cap:
                 del self._audit_log[:-self._audit_cap]
 
-    def audit(self) -> List[Dict[str, Any]]:
+    def audit(self) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(x) for x in self._audit_log]
 

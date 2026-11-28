@@ -37,7 +37,7 @@ def _workspace(args: Any) -> str:
     return str(Path.cwd().resolve())
 
 
-def _verification_dict(v: Any) -> Dict[str, Any]:
+def _verification_dict(v: Any) -> dict[str, Any]:
     return {
         "name": v.name,
         "passed": v.passed,
@@ -104,7 +104,7 @@ def _cmd_verify_all(args: Any, json_mode: bool) -> int:
     ws = _workspace(args)
     verifier = Verifier(ws)
     tools_arg = getattr(args, "tools", None)
-    tools: Optional[List[str]] = None
+    tools: Optional[list[str]] = None
     if tools_arg:
         tools = [t.strip() for t in tools_arg.split(",") if t.strip()]
     results = verifier.run_all(tools)

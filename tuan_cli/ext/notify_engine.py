@@ -14,7 +14,7 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _run_cmd(cmd: Any, timeout: Any = 5) -> Tuple[int, str]:
+def _run_cmd(cmd: Any, timeout: Any = 5) -> tuple[int, str]:
     """执行命令, 返回 (returncode, stderr 片段)。
 
     Windows 注意: 不能用 ``subprocess.run(capture_output=True, timeout=)``。
@@ -45,12 +45,10 @@ def _run_cmd(cmd: Any, timeout: Any = 5) -> Tuple[int, str]:
                         proc.kill()
                     except Exception as exc:
                         log.warning("_run_cmd(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
                     try:
                         proc.wait(timeout=1.0)
                     except Exception as exc:
                         log.warning("_run_cmd(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
                     return -1, f"timeout after {timeout}s"
                 out.flush()
             with open(tmp, "rb") as f:

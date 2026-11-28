@@ -35,10 +35,10 @@ class AgentRole:
     name: str  # 人类可读名称
     description: str  # 角色描述
     system_prompt: str  # 专属系统提示
-    recommended_tools: Set[str] = field(default_factory=set)  # 推荐工具集
-    excluded_tools: Set[str] = field(default_factory=set)  # 排除的工具
-    quality_criteria: List[str] = field(default_factory=list)  # 质量标准
-    collaboration_hints: List[str] = field(default_factory=list)  # 协作提示
+    recommended_tools: set[str] = field(default_factory=set)  # 推荐工具集
+    excluded_tools: set[str] = field(default_factory=set)  # 排除的工具
+    quality_criteria: list[str] = field(default_factory=list)  # 质量标准
+    collaboration_hints: list[str] = field(default_factory=list)  # 协作提示
     max_iterations: int = 15  # 最大迭代次数
     preferred_model_tier: str = "any"  # any / strong / weak
 
@@ -60,7 +60,7 @@ class AgentRole:
 
 # ============================================================ 预定义角色
 
-ROLES: Dict[str, AgentRole] = {}
+ROLES: dict[str, AgentRole] = {}
 
 
 def _register(role: AgentRole) -> AgentRole:
@@ -291,7 +291,7 @@ def get_role(role_id: str) -> Optional[AgentRole]:
     return ROLES.get(role_id)
 
 
-def list_roles() -> List[AgentRole]:
+def list_roles() -> list[AgentRole]:
     """列出所有可用角色。"""
     return list(ROLES.values())
 

@@ -81,7 +81,7 @@ class TestBackendWiring:
 
         cfg = Config()
         cfg.set_user("model.provider", "sensenova")
-        cfg.set_user("model.base_url", "https://token.sensenova.cn/v1")
+        cfg.set_user("model.base_url", "https://token.sensenova.ai/v1")
         cfg.set_user("model.model", model)
         cfg.set_user("model.read_timeout", read_timeout)
         return cfg

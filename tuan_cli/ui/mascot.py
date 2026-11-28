@@ -89,7 +89,7 @@ class Mascot:
         self._started_at = time.monotonic()
 
     # ---------------------------------------------------------- 状态控制
-    def set(self, state: str) -> "Mascot":
+    def set(self, state: str) -> Mascot:
         if state in STATES:
             self.state = state
         return self

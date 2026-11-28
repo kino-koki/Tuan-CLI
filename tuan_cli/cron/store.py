@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from . import schedule as _cron_schedule
 from .schedule import CronParseError
+import builtins
 
 
 class CronStore:
@@ -32,7 +33,7 @@ class CronStore:
         # 必须用 RLock 串行化所有读改写对。
         self._lock = threading.RLock()
 
-    def _read(self) -> List[Dict[str, Any]]:
+    def _read(self) -> builtins.list[dict[str, Any]]:
         if not self.file.exists():
             return []
         try:
@@ -45,7 +46,7 @@ class CronStore:
                 pass
             return []
 
-    def _write(self, jobs: List[Dict[str, Any]]) -> None:
+    def _write(self, jobs: builtins.list[dict[str, Any]]) -> None:
         """临时文件 + 原子替换写入, 崩溃不留下半截 jobs.json。"""
         self.dir.mkdir(parents=True, exist_ok=True)
         fd, temp_name = tempfile.mkstemp(prefix="jobs.", suffix=".tmp", dir=self.dir)
@@ -62,7 +63,7 @@ class CronStore:
                 pass
 
     def add(self, name: str, prompt: str, interval_minutes: int,
-            schedule: Optional[str] = None) -> Dict[str, Any]:
+            schedule: Optional[str] = None) -> dict[str, Any]:
         """新增任务。
 
         - ``interval_minutes``: 每隔 N 分钟执行一次 (旧语义, 兼容);
@@ -98,7 +99,7 @@ class CronStore:
             self._write(kept)
         return len(kept) != len(jobs)
 
-    def get(self, job_id: str) -> Optional[Dict[str, Any]]:
+    def get(self, job_id: str) -> Optional[dict[str, Any]]:
         with self._lock:
             for j in self._read():
                 if j["id"] == job_id:
@@ -131,15 +132,15 @@ class CronStore:
                 self._write(jobs)
         return found
 
-    def list(self) -> List[Dict[str, Any]]:
+    def list(self) -> builtins.list[dict[str, Any]]:
         with self._lock:
             return self._read()
 
-    def due(self) -> List[Dict[str, Any]]:
+    def due(self) -> builtins.list[dict[str, Any]]:
         now = time.time()
         now_dt = _dt.fromtimestamp(now)
         with self._lock:
-            due: List[Dict[str, Any]] = []
+            due: list[dict[str, Any]] = []
             for j in self._read():
                 # 畸形条目 (手工编辑/旧版本残留缺字段) 绝不能让整轮调度崩掉:
                 # 缺字段 / 类型非法 / 未启用 的条目一律跳过。

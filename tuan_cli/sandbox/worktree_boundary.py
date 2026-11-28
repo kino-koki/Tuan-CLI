@@ -48,9 +48,9 @@ class BoundaryProof:
     workspace: str
     target: str
     reason: str = ""
-    stripped_env: Tuple[str, ...] = ()
+    stripped_env: tuple[str, ...] = ()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"within": self.within, "workspace": self.workspace,
                 "target": self.target, "reason": self.reason,
                 "stripped_env": list(self.stripped_env)}
@@ -89,7 +89,7 @@ def assert_worktree_target(workspace: Any, target: Any) -> BoundaryProof:
     return BoundaryProof(True, str(ws), str(tg), "target 在 workspace 边界内")
 
 
-def sanitize_git_env(env: Any) -> Tuple[Dict[str, str], Tuple[str, ...]]:
+def sanitize_git_env(env: Any) -> tuple[dict[str, str], tuple[str, ...]]:
     """剥离可重定向 git 元数据位置的变量。
 
     返回 ``(clean_env, stripped_names)``。脏输入（非 Mapping / 非 str
@@ -97,7 +97,7 @@ def sanitize_git_env(env: Any) -> Tuple[Dict[str, str], Tuple[str, ...]]:
     """
     if not isinstance(env, Mapping):
         return {}, tuple(_REDIRECT_ENV)
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for k, v in env.items():
         if not isinstance(k, str) or not isinstance(v, str):
             continue
@@ -108,7 +108,7 @@ def sanitize_git_env(env: Any) -> Tuple[Dict[str, str], Tuple[str, ...]]:
     return out, stripped
 
 
-def inspect_git_command(args: Iterable[str]) -> Tuple[bool, str]:
+def inspect_git_command(args: Iterable[str]) -> tuple[bool, str]:
     """拒绝显式把 git 切到别处的参数（``-C <path>`` / ``--git-dir`` 等）。
 
     这是**辅助**防线：主要边界靠 ``cwd=workspace`` + ``sanitize_git_env``
@@ -130,7 +130,7 @@ def inspect_git_command(args: Iterable[str]) -> Tuple[bool, str]:
     return True, ""
 
 
-def strip_credentials_from_git_env(env: Any) -> Dict[str, str]:
+def strip_credentials_from_git_env(env: Any) -> dict[str, str]:
     """便捷入口：先按 egress 口径净化凭据，再剥离 git 重定向变量。
 
     真实凭据交给 ``egress.build_child_env`` 处理（sentinel），这里只做
@@ -142,6 +142,6 @@ def strip_credentials_from_git_env(env: Any) -> Dict[str, str]:
     return out
 
 
-def current_git_redirect_vars() -> Tuple[str, ...]:
+def current_git_redirect_vars() -> tuple[str, ...]:
     """可观测：当前进程环境里有哪些重定向变量（只记名字，不记值）。"""
     return tuple(k for k in _REDIRECT_ENV if k in os.environ)

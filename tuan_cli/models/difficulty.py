@@ -76,7 +76,7 @@ _RELEASE_TOKENS = re.compile(
 
 # ---------------------------------------------------------------- 实现
 
-def _kw_count(text: str, words: List[str]) -> int:
+def _kw_count(text: str, words: list[str]) -> int:
     """按出现频次累计命中数 (子串匹配, 支持中英混排)。"""
     n = 0
     for kw in words:

@@ -15,6 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
+import builtins
 
 log = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ class BackgroundStore:
     def path(self, job_id: str) -> Path:
         return self.jobs_dir / f"{job_id}.json"
 
-    def create(self, job_id: str, task: str, workspace: str, profile: str = "default") -> Dict[str, Any]:
+    def create(self, job_id: str, task: str, workspace: str, profile: str = "default") -> dict[str, Any]:
         now = time.time()
         data = {
             "job_id": job_id, "task": task, "workspace": workspace, "profile": profile,
@@ -105,7 +106,7 @@ class BackgroundStore:
         self.write(data)
         return data
 
-    def write(self, data: Dict[str, Any]) -> None:
+    def write(self, data: dict[str, Any]) -> None:
         target = self.path(str(data["job_id"]))
         data = {**data, "updated_at": time.time()}
         fd, temp_name = tempfile.mkstemp(prefix=target.stem + ".", suffix=".tmp", dir=target.parent)
@@ -121,14 +122,14 @@ class BackgroundStore:
             except FileNotFoundError:
                 pass
 
-    def get(self, job_id: str) -> Optional[Dict[str, Any]]:
+    def get(self, job_id: str) -> Optional[dict[str, Any]]:
         try:
-            return cast(Dict[str, Any], json.loads(self.path(job_id).read_text(encoding="utf-8")))
+            return cast(dict[str, Any], json.loads(self.path(job_id).read_text(encoding="utf-8")))
         except (FileNotFoundError, json.JSONDecodeError, OSError):
             return None
 
-    def list(self) -> List[Dict[str, Any]]:
-        result: List[Dict[str, Any]] = []
+    def list(self) -> builtins.list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
         for path in self.jobs_dir.glob("bg-*.json"):
             try:
                 result.append(json.loads(path.read_text(encoding="utf-8")))
@@ -156,14 +157,14 @@ class BackgroundStore:
                 changed += 1
         return changed
 
-    def recoverable(self, timeout: float = 90.0) -> List[str]:
+    def recoverable(self, timeout: float = 90.0) -> builtins.list[str]:
         """返回处于 queued 状态 (worker 从未启动或已退出) 且可恢复重启的任务 job_id 列表。
 
         queued 任务意味着没有任何 worker 进程在跑它 (worker 启动后会立刻翻成 running
         并写入 pid); 若其 manifest 的 pid 对应的进程已不存在, 则可安全重启。
         """
         now = time.time()
-        out: List[str] = []
+        out: list[str] = []
         for data in self.list():
             if data.get("status") != "queued":
                 continue
@@ -173,12 +174,12 @@ class BackgroundStore:
                 out.append(str(data["job_id"]))
         return out
 
-    def mark_recovered(self, job_id: str, pid: int) -> Optional[Dict[str, Any]]:
+    def mark_recovered(self, job_id: str, pid: int) -> Optional[dict[str, Any]]:
         """恢复重启: 翻回 queued→running 并写入新 worker pid / 心跳。"""
         return self.update(job_id, status="running", pid=pid,
                            heartbeat=time.time(), started_at=time.time())
 
-    def update(self, job_id: str, **changes: Any) -> Optional[Dict[str, Any]]:
+    def update(self, job_id: str, **changes: Any) -> Optional[dict[str, Any]]:
         data = self.get(job_id)
         if data is None:
             return None

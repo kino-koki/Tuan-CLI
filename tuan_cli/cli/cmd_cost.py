@@ -29,12 +29,12 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _load_history() -> List[Dict[str, Any]]:
+def _load_history() -> list[dict[str, Any]]:
     """读取成本历史 (JSONL)。文件不存在返回空。"""
     hist = Path(home_dir()) / "cost_history.jsonl"
     if not hist.exists():
         return []
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     try:
         for line in hist.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -88,7 +88,7 @@ def cmd_cost(args: Any) -> int:
     return 0
 
 
-def _cost_report(rows: List[Dict[str, Any]], json_mode: bool) -> None:
+def _cost_report(rows: list[dict[str, Any]], json_mode: bool) -> None:
     """按天/模型/供应商聚合报告 (默认)。
 
     区分两种记录 (差异化: 决策配额 vs 实际用量双口径):
@@ -163,7 +163,7 @@ def _cost_report(rows: List[Dict[str, Any]], json_mode: bool) -> None:
     console.print("\n[dim]提示: tuan cost last 看明细 / top 看最热模型 / budget 看燃烧率 / --json 给 CI[/dim]")
 
 
-def _cost_last(rows: List[Dict[str, Any]], last_n: int, json_mode: bool) -> None:
+def _cost_last(rows: list[dict[str, Any]], last_n: int, json_mode: bool) -> None:
     """最近 N 条路由决策明细。"""
     tail = rows[-last_n:]
     if json_mode:
@@ -178,7 +178,7 @@ def _cost_last(rows: List[Dict[str, Any]], last_n: int, json_mode: bool) -> None
         console.print(f"      [dim]{r.get('reason', '')}[/dim]")
 
 
-def _cost_top(rows: List[Dict[str, Any]], top_k: int, json_mode: bool) -> None:
+def _cost_top(rows: list[dict[str, Any]], top_k: int, json_mode: bool) -> None:
     """最热/最频繁的模型 Top-K。"""
     by_model = Counter(
         (r.get("provider") or "?") + "/" + (r.get("model") or "?") for r in rows
@@ -192,12 +192,12 @@ def _cost_top(rows: List[Dict[str, Any]], top_k: int, json_mode: bool) -> None:
         console.print(f"  {i:2d}. {m}  {n} 次")
 
 
-def _cost_json(rows: List[Dict[str, Any]]) -> None:
+def _cost_json(rows: list[dict[str, Any]]) -> None:
     """原始 JSONL 转 JSON 数组 (SIEM / 流水线消费)。"""
     sys.stdout.write(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
 
 
-def _cost_budget(rows: List[Dict[str, Any]], json_mode: bool) -> None:
+def _cost_budget(rows: list[dict[str, Any]], json_mode: bool) -> None:
     """预算燃烧率视图: 已用 / 剩余 / 趋势 (差异化: Claude Code 只有单次硬上限)。
 
     读取 ``router.budget_limit`` (USD), 结合成本历史估算:
@@ -287,7 +287,7 @@ def _cost_budget(rows: List[Dict[str, Any]], json_mode: bool) -> None:
         if days_left is not None:
             console.print(f"[bold]按当前速率可撑[/bold]: ~{days_left:.1f} 天")
         if over:
-            console.print(f"[red]✗ 已超预算上限! 建议降低模型档位或检查路由策略[/red]")
+            console.print("[red]✗ 已超预算上限! 建议降低模型档位或检查路由策略[/red]")
         elif warning:
             console.print(f"[yellow]⚠ 已用 {spent_pct:.0f}%, 接近预算上限[/yellow]")
 
@@ -298,13 +298,13 @@ def _cost_budget(rows: List[Dict[str, Any]], json_mode: bool) -> None:
         if budget > 0 and forecast_over:
             console.print(f"[red]✗ 按当前速率将超预算 (预计 ${forecast_cost:.4f} > 上限 ${budget:.2f})[/red]")
         elif budget > 0:
-            console.print(f"[green]✓ 按当前速率月底在预算内[/green]")
+            console.print("[green]✓ 按当前速率月底在预算内[/green]")
 
     console.print("\n[dim]口径: 每决策按 $0.01 保守估算, 展示量级而非精确费用; "
                   "精确费用需 token 计价 (见 --json 结构)。[/dim]")
 
 
-def _cost_trend(rows: List[Dict[str, Any]], days: int, json_mode: bool) -> None:
+def _cost_trend(rows: list[dict[str, Any]], days: int, json_mode: bool) -> None:
     """成本历史趋势 ASCII 柱状图 (差异化: Claude Code 无任何可视化)。
 
     按天聚合路由决策数, 用 ASCII 柱状图直观呈现「哪天最活跃 / 是否放缓」,
@@ -315,7 +315,7 @@ def _cost_trend(rows: List[Dict[str, Any]], days: int, json_mode: bool) -> None:
 
     # 只保留最近 N 天的日期桶 (含今天)
     today = _dt.now()
-    dates: List[str] = []
+    dates: list[str] = []
     for offset in range(days - 1, -1, -1):
         d = today - _dt.timedelta(days=offset) if hasattr(_dt, "timedelta") else None
         if d is None:
@@ -324,8 +324,8 @@ def _cost_trend(rows: List[Dict[str, Any]], days: int, json_mode: bool) -> None:
             d = today - _td(days=offset)
         dates.append(d.strftime("%Y-%m-%d"))
 
-    dec: Dict[str, int] = {d: 0 for d in dates}
-    tok: Dict[str, int] = {d: 0 for d in dates}
+    dec: dict[str, int] = {d: 0 for d in dates}
+    tok: dict[str, int] = {d: 0 for d in dates}
     for r in rows:
         day = (r.get("ts") or "")[:10]
         if day in dec:
@@ -355,9 +355,9 @@ def _cost_trend(rows: List[Dict[str, Any]], days: int, json_mode: bool) -> None:
 
     # 柱高 10 行, 顶部标数值
     height = 10
-    chart: List[str] = []
+    chart: list[str] = []
     for row in range(height, 0, -1):
-        line_parts: List[str] = []
+        line_parts: list[str] = []
         for d in dates:
             v = dec[d]
             if v == 0:
@@ -385,8 +385,8 @@ def _cost_trend(rows: List[Dict[str, Any]], days: int, json_mode: bool) -> None:
 
     # 双口径: token 趋势 (若有)
     if max_tok > 0:
-        console.print(f"\n[bold]实际 token 趋势[/bold] (仅 kind=usage 记录)")
-        tok_line: List[str] = []
+        console.print("\n[bold]实际 token 趋势[/bold] (仅 kind=usage 记录)")
+        tok_line: list[str] = []
         for d in dates:
             v = tok[d]
             if v == 0:
@@ -401,7 +401,7 @@ def _cost_trend(rows: List[Dict[str, Any]], days: int, json_mode: bool) -> None:
                   f"tuan cost budget 看燃烧率 / report 看聚合[/dim]")
 
 
-def _cost_efficiency(rows: List[Dict[str, Any]], json_mode: bool) -> None:
+def _cost_efficiency(rows: list[dict[str, Any]], json_mode: bool) -> None:
     """成本效率归因 (差异化: Claude Code 无「每 token 单价」可观测性)。
 
     对 ``kind=usage`` 的实际用量记录, 按模型/供应商聚合 token 总量与估算费用,
@@ -425,7 +425,7 @@ def _cost_efficiency(rows: List[Dict[str, Any]], json_mode: bool) -> None:
         return
 
     # 聚合: 模型级 + 供应商级 (key 用 provider/model 组合)
-    agg: Dict[str, Dict[str, Any]] = {}
+    agg: dict[str, dict[str, Any]] = {}
     for r in usage_rows:
         provider = r.get("provider") or "?"
         model = r.get("model") or "?"
@@ -442,7 +442,7 @@ def _cost_efficiency(rows: List[Dict[str, Any]], json_mode: bool) -> None:
             bucket["calls"] += 1
 
     # 计算每 1k token 成本 (tokens=0 视为无穷大, 排最后)
-    efficiency: List[Dict[str, Any]] = []
+    efficiency: list[dict[str, Any]] = []
     for ekey, eb in agg.items():
         etokens = float(eb["tokens"])
         ecost = float(eb["cost"])
@@ -476,7 +476,7 @@ def _cost_efficiency(rows: List[Dict[str, Any]], json_mode: bool) -> None:
     model_rows = [e for e in efficiency if e["model"]]
     provider_rows = [e for e in efficiency if not e["model"]]
 
-    def _render_rows(title: str, rows_e: List[Dict[str, Any]]) -> None:
+    def _render_rows(title: str, rows_e: list[dict[str, Any]]) -> None:
         if not rows_e:
             return
         console.print(f"[bold]{title}[/bold]")

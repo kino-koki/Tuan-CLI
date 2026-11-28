@@ -157,7 +157,6 @@ def _system_roots() -> list:
             roots.append(Path(p))
         except Exception as exc:  # noqa: BLE001
             log.warning("_system_roots(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     # Windows: SystemRoot (通常 C:\Windows) 与 Program Files
     # (仅限 Windows, 避免在 POSIX 上产生无意义的相对路径)
     if os.name == "nt":
@@ -166,13 +165,11 @@ def _system_roots() -> list:
             roots.append(Path(sysroot))
         except Exception as exc:  # noqa: BLE001
             log.warning("_system_roots(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         for p in (r"C:\Program Files", r"C:\Program Files (x86)"):
             try:
                 roots.append(Path(p))
             except Exception as exc:  # noqa: BLE001
                 log.warning("_system_roots(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         # POSIX 风格路径在 Windows 上会被解析成盘符根下的同名目录
         # (例如 /etc → C:\etc)。把常见对应物也纳入关键目录, 跨平台拒绝一致。
         for name in ("etc", "root", "var", "home", "usr", "bin", "sbin",
@@ -181,7 +178,6 @@ def _system_roots() -> list:
                 roots.append(Path(os.path.join(Path(sysroot).anchor, name)))
             except Exception as exc:  # noqa: BLE001
                 log.warning("_system_roots(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
     return roots
 
 
@@ -211,7 +207,6 @@ def _is_system_critical(target: Path) -> bool:
             return True
     except Exception as exc:  # noqa: BLE001
         log.warning("_is_system_critical(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     for root in _system_roots():
         try:
             target.relative_to(root)  # 不抛 = target == root 或在其下
@@ -228,7 +223,6 @@ def _is_system_critical(target: Path) -> bool:
             return True
     except Exception as exc:  # noqa: BLE001
         log.warning("_is_system_critical(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return False
 
 

@@ -61,7 +61,6 @@ def _known_top_keys() -> set:
         keys |= set(DEFAULT_CONFIG.keys())
     except Exception as exc:  # noqa: BLE001 - 导入失败退回兼容段
         log.warning("_known_top_keys(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return keys | _LEGACY_TOP_KEYS
 
 
@@ -89,7 +88,7 @@ def _f(
     fixable: bool = False,
     fixed: bool = False,
     path: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """构造一条结构化 finding。status ∈ {"ok","warn","error"}。"""
     return {
         "category": category,
@@ -105,9 +104,9 @@ def _f(
 # ------------------------------------------------------------------ 配置检查
 
 
-def _check_config(home: Path, fix: bool) -> List[Dict[str, Any]]:
+def _check_config(home: Path, fix: bool) -> list[dict[str, Any]]:
     """检查 ~/.tuan/config.yaml 语法 / 必填字段 / 未知字段 / 版本。"""
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     cfg_path = home / "config.yaml"
     if not cfg_path.exists():
         findings.append(
@@ -217,7 +216,6 @@ def _check_config(home: Path, fix: bool) -> List[Dict[str, Any]]:
                 )
         except Exception as exc:  # noqa: BLE001 - packaging 可选 / 版本号解析失败
             log.warning("_check_config(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     return findings
 
@@ -225,7 +223,7 @@ def _check_config(home: Path, fix: bool) -> List[Dict[str, Any]]:
 # ------------------------------------------------------------------ 技能检查
 
 
-def _parse_frontmatter(path: Path) -> Tuple[Dict[str, Any], str, Optional[str]]:
+def _parse_frontmatter(path: Path) -> tuple[dict[str, Any], str, Optional[str]]:
     """读取技能文件, 返回 (meta_dict, body, error)。error 非 None 表示解析失败。"""
     try:
         text = path.read_text(encoding="utf-8")
@@ -247,16 +245,16 @@ def _parse_frontmatter(path: Path) -> Tuple[Dict[str, Any], str, Optional[str]]:
     return meta, body, None
 
 
-def _check_skills(home: Path, workspace: Path, fix: bool) -> List[Dict[str, Any]]:
+def _check_skills(home: Path, workspace: Path, fix: bool) -> list[dict[str, Any]]:
     """扫描用户级 + 项目级技能目录, 校验每个 SKILL.md / *.md 技能的 frontmatter。"""
-    findings: List[Dict[str, Any]] = []
-    skill_dirs: List[Path] = [
+    findings: list[dict[str, Any]] = []
+    skill_dirs: list[Path] = [
         home / "skills",
         home / ".agents" / "skills",
         workspace / ".tuan" / "skills",
         workspace / ".agents" / "skills",
     ]
-    seen_slugs: Dict[str, Path] = {}
+    seen_slugs: dict[str, Path] = {}
     scanned = 0
     for d in skill_dirs:
         if not d.is_dir():
@@ -282,10 +280,10 @@ def _check_skills(home: Path, workspace: Path, fix: bool) -> List[Dict[str, Any]
 
 
 def _check_one_skill(
-    path: Path, seen_slugs: Dict[str, Path], fix: bool
-) -> List[Dict[str, Any]]:
+    path: Path, seen_slugs: dict[str, Path], fix: bool
+) -> list[dict[str, Any]]:
     """校验单个技能文件: name/description 必填, 正文非空, slug 不重复。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     slug = path.parent.name if path.name == "SKILL.md" else path.stem
     meta, body, err = _parse_frontmatter(path)
     rel = str(path)
@@ -337,7 +335,7 @@ def _check_one_skill(
 
 
 def _fix_skill_frontmatter(
-    path: Path, meta: Dict[str, Any], missing: List[str]
+    path: Path, meta: dict[str, Any], missing: list[str]
 ) -> bool:
     """给缺字段的技能 frontmatter 补占位值 (安全可逆: 仅追加行, 不改正文)。"""
     try:
@@ -360,9 +358,9 @@ def _fix_skill_frontmatter(
 # ------------------------------------------------------------------ 项目指令检查
 
 
-def _check_project_docs(workspace: Path) -> List[Dict[str, Any]]:
+def _check_project_docs(workspace: Path) -> list[dict[str, Any]]:
     """检查 TUAN.md / AGENTS.md / CLAUDE.md 可读性 / 体积 / 编码。"""
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     found_any = False
     for name in _PROJECT_DOC_NAMES:
         p = workspace / name
@@ -416,9 +414,9 @@ def _check_project_docs(workspace: Path) -> List[Dict[str, Any]]:
 # ------------------------------------------------------------------ 环境检查
 
 
-def _check_env(home: Path, workspace: Path, fix: bool) -> List[Dict[str, Any]]:
+def _check_env(home: Path, workspace: Path, fix: bool) -> list[dict[str, Any]]:
     """Python 版本 / git / 工作区可写 / venv 检测。"""
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
 
     # Python 版本 >= 3.10
     v = sys.version_info
@@ -503,9 +501,9 @@ def _check_env(home: Path, workspace: Path, fix: bool) -> List[Dict[str, Any]]:
 # ------------------------------------------------------------------ 缓存自检
 
 
-def _check_cache(home: Path) -> List[Dict[str, Any]]:
+def _check_cache(home: Path) -> list[dict[str, Any]]:
     """system prompt 稳定段哈希 + 记忆存储可读写。"""
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
 
     # system prompt 稳定段哈希: 取 prompts 模块里"稳定前缀"的可导入入口;
     # 若 prompts.py 尚未显式分段 (差距分析 A1), 则退化为对整个 prompts 源码做哈希,
@@ -553,9 +551,9 @@ def _check_cache(home: Path) -> List[Dict[str, Any]]:
 # ------------------------------------------------------------------ 网络检查 (可选)
 
 
-def _check_network(home: Path) -> List[Dict[str, Any]]:
+def _check_network(home: Path) -> list[dict[str, Any]]:
     """--network: 探测已配置 API endpoint 的可达性。"""
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     cfg_path = home / "config.yaml"
     base_url = ""
     if cfg_path.exists():
@@ -567,7 +565,6 @@ def _check_network(home: Path) -> List[Dict[str, Any]]:
             base_url = model.get("base_url") or ""
         except Exception as exc:  # noqa: BLE001
             log.warning("_check_network(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
     if not base_url:
         findings.append(_f("network", "warn", "未配置 model.base_url, 跳过网络探测"))
         return findings
@@ -597,13 +594,13 @@ def _check_network(home: Path) -> List[Dict[str, Any]]:
 # ------------------------------------------------------------------ DSH 原生插件
 
 
-def _check_dsh_plugins() -> List[Dict[str, Any]]:
+def _check_dsh_plugins() -> list[dict[str, Any]]:
     """DSH 0.2 原生插件系统自检: 官方 bundle 是否可识别/describe/apply 全链路。
 
     category = plugins. 缺 bundle 时 warn (非故障, 官方生态可能未部署);
     bundle 存在但加载/契约失败时 error (真实缺口, 需修复)。
     """
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     bundle = Path(r"G:\Tuan-CLI-Official\plugins\tuan-skills-bundle")
     entry = bundle / "lib" / "index.js"
     if not entry.exists():
@@ -671,11 +668,11 @@ def run_checks(
     fix: bool = False,
     network: bool = False,
     home: Optional[Path] = None,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """运行全部诊断, 返回结构化 findings (纯函数, 不打印)。"""
     home = Path(home) if home else home_dir()
     workspace = Path(workspace) if workspace else Path.cwd()
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     findings += _check_config(home, fix)
     findings += _check_skills(home, workspace, fix)
     findings += _check_project_docs(workspace)
@@ -687,7 +684,7 @@ def run_checks(
     return findings
 
 
-def _exit_code(findings: List[Dict[str, Any]]) -> int:
+def _exit_code(findings: list[dict[str, Any]]) -> int:
     """0=通过或仅有提示性警告, 2=有错误。
     警告类型 (config 未配置 / 技能缺字段等) 不算故障,
     脚本化集成 tuan doctor && ... 不应因提示而失败;
@@ -702,7 +699,7 @@ def _exit_code(findings: List[Dict[str, Any]]) -> int:
 _MARK = {"ok": ("✅", "green"), "warn": ("⚠️", "yellow"), "error": ("❌", "red")}
 
 
-def _render_rich(findings: List[Dict[str, Any]]) -> None:
+def _render_rich(findings: list[dict[str, Any]]) -> None:
     """用 rich 表格 + 颜色标记打印报告。"""
     from rich.console import Console
     from rich.table import Table
@@ -738,10 +735,10 @@ def _render_rich(findings: List[Dict[str, Any]]) -> None:
         console.print("\n[green]全部通过 ✅[/green]")
 
 
-def _render_json(findings: List[Dict[str, Any]]) -> int:
+def _render_json(findings: list[dict[str, Any]]) -> int:
     import json
 
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "version": __version__,
         "exit_code": _exit_code(findings),
         "summary": {

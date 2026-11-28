@@ -60,7 +60,7 @@ class RotationState:
     rotated_at: float = 0.0
     grace_until: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "previous_secret": self.previous_secret,
             "rotated_at": self.rotated_at,
@@ -68,7 +68,7 @@ class RotationState:
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "RotationState":
+    def from_dict(cls, d: dict[str, Any]) -> RotationState:
         return cls(
             previous_secret=str(d.get("previous_secret") or ""),
             rotated_at=float(d.get("rotated_at") or 0),
@@ -81,16 +81,16 @@ class UsagePolicy:
     """授权用量策略 (附加在授权 scope 上)。"""
 
     max_uses: int = 0  # 0 = 不限
-    allowed_hours: Set[int] = field(default_factory=set)  # 空 = 不限
+    allowed_hours: set[int] = field(default_factory=set)  # 空 = 不限
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "max_uses": int(self.max_uses),
             "allowed_hours": sorted(self.allowed_hours),
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "UsagePolicy":
+    def from_dict(cls, d: dict[str, Any]) -> UsagePolicy:
         hours = d.get("allowed_hours") or []
         return cls(
             max_uses=int(d.get("max_uses") or 0),
@@ -120,10 +120,10 @@ class TeamGroupSecurity:
         # 附加状态 (持久化在 .tuan/team_security.json)
         self._state_path: Optional[Path] = None
         self._rotation = RotationState()
-        self._nonces: Dict[str, float] = {}  # nonce -> expires_at
-        self._challenges: Dict[str, Dict[str, Any]] = {}  # challenge_id -> meta
-        self._usage: Dict[str, Dict[str, Any]] = {}  # grant_id -> {count, first_at}
-        self._policies: Dict[str, UsagePolicy] = {}  # grant_id -> policy
+        self._nonces: dict[str, float] = {}  # nonce -> expires_at
+        self._challenges: dict[str, dict[str, Any]] = {}  # challenge_id -> meta
+        self._usage: dict[str, dict[str, Any]] = {}  # grant_id -> {count, first_at}
+        self._policies: dict[str, UsagePolicy] = {}  # grant_id -> policy
         self._nonce_ttl = DEFAULT_NONCE_TTL
 
     # ---------------------------------------------------------- 持久化
@@ -180,7 +180,7 @@ class TeamGroupSecurity:
 
     # ---------------------------------------------------------- 密钥轮换
 
-    def rotate_secret(self, actor: str = "", grace_days: int = 7) -> Dict[str, Any]:
+    def rotate_secret(self, actor: str = "", grace_days: int = 7) -> dict[str, Any]:
         """轮换团组 HMAC 密钥 (仅 owner)。立即用新密钥重签所有未撤销授权。
 
         「宽限期」语义: 已签发的授权在 ``grace_days`` 内仍然有效 (因为已用新
@@ -233,7 +233,7 @@ class TeamGroupSecurity:
             "resigned_grants": resigned,
         }
 
-    def _signing_secrets(self) -> List[str]:
+    def _signing_secrets(self) -> list[str]:
         """当前生效的密钥列表 (轮换后仅新密钥; 保留旧密钥指纹用于审计查询)。"""
         g = self._store.group
         if g is None:
@@ -274,7 +274,7 @@ class TeamGroupSecurity:
 
     # ---------------------------------------------------------- challenge-response
 
-    def issue_challenge(self, ttl_seconds: int = 120) -> Dict[str, Any]:
+    def issue_challenge(self, ttl_seconds: int = 120) -> dict[str, Any]:
         """下发一次性 challenge (要求操作者用团组密钥 HMAC 应答)。"""
         g = self._store.group
         if g is None:
@@ -290,7 +290,7 @@ class TeamGroupSecurity:
             self._save_state()
         return {"challenge_id": cid, "challenge": challenge, "expires_at": now + ttl_seconds}
 
-    def verify_challenge(self, challenge_id: str, signature: str, actor: str = "") -> Dict[str, Any]:
+    def verify_challenge(self, challenge_id: str, signature: str, actor: str = "") -> dict[str, Any]:
         """验证 challenge 响应 (HMAC(challenge, secret))。一次通过即失效。"""
         g = self._store.group
         if g is None:
@@ -324,7 +324,7 @@ class TeamGroupSecurity:
     def set_grant_policy(
         self, grant_id: str, max_uses: int = 0, allowed_hours: Optional[Iterable[int]] = None,
         actor: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """为某条授权设置用量策略 (max_uses / allowed_hours)。owner/admin。"""
         g = self._store.group
         if g is None:
@@ -346,7 +346,7 @@ class TeamGroupSecurity:
         )
         return policy.to_dict()
 
-    def usage_of(self, grant_id: str) -> Dict[str, Any]:
+    def usage_of(self, grant_id: str) -> dict[str, Any]:
         """查询某条授权的使用计数 (审计/展示)。"""
         with self._lock:
             u = self._usage.get(grant_id) or {"count": 0}
@@ -364,7 +364,7 @@ class TeamGroupSecurity:
         self, grant_id: str, provider_id: str,
         model: Optional[str] = None,
         nonce: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """完整加固路径 (推荐替代 verify_grant)。
 
         顺序: 防重放 → 原始验签 (HMAC+TTL+scope+成员) → 时段 → 次数。
@@ -417,7 +417,7 @@ class TeamGroupSecurity:
 
     def rotate_secret_verified(
         self, actor: str, challenge_id: str, signature: str, grace_days: int = 7,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """敏感操作: 轮换密钥 (要求 challenge-response)。"""
         self.verify_challenge(challenge_id, signature, actor=actor)
         return self.rotate_secret(actor=actor, grace_days=grace_days)

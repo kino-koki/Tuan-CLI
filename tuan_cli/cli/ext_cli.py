@@ -22,7 +22,7 @@ from ..core.ipc_client import ExternalEngineManager, IpcError
 from ..ui.plain_console import console
 
 # 引擎分类: 用于 `ext engines` 的分组展示 (现在全是 Python)
-_ENGINE_GROUPS: Dict[str, str] = {
+_ENGINE_GROUPS: dict[str, str] = {
     "diff": "Python", "patch": "Python", "merge3": "Python",
     "crypto": "Python", "index": "Python", "ansi": "Python",
     "safety": "Python", "json": "Python", "search": "Python",
@@ -62,7 +62,7 @@ def _ext_engines(args: Any) -> int:
         console.print("未发现任何可用引擎。")
         return 0
     from collections import defaultdict
-    by_group: Dict[str, List[str]] = defaultdict(list)
+    by_group: dict[str, list[str]] = defaultdict(list)
     for name in avail:
         by_group[_ENGINE_GROUPS.get(name, "Python")].append(name)
     table = Table(title="可用的外部能力引擎", show_lines=False)

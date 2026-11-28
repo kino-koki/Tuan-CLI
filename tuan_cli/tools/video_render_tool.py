@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -114,9 +114,9 @@ def video_render(ctx: ToolContext, prompt: str = "", out_path: str = "",
         "prompt": prompt,
         "nodes": nodes,
     }
-    err = car.validate_project(project)
-    if err:
-        return f"[video_render] project 校验失败: {err}"
+    verr: Optional[str] = car.validate_project(project)
+    if verr:
+        return f"[video_render] project 校验失败: {verr}"
 
     if not car.ffmpeg_available():
         return ("[video_render] ffmpeg 不可用 —— 请安装 ffmpeg 并加入 PATH "

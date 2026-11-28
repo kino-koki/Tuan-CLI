@@ -82,7 +82,7 @@ class RevertRequest:
     prompt: str
     reason: str = "backtrack_confirm"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"thread_id": self.thread_id,
                 "nth_user_message": self.nth_user_message,
                 "prompt": self.prompt, "reason": self.reason}
@@ -98,8 +98,8 @@ class BacktrackState:
     overlay_preview_active: bool = False
     select_exit_key: Optional[str] = None
     phase: BacktrackPhase = BacktrackPhase.IDLE
-    user_messages: List[str] = field(default_factory=list)
-    history: List[Dict[str, Any]] = field(default_factory=list)
+    user_messages: list[str] = field(default_factory=list)
+    history: list[dict[str, Any]] = field(default_factory=list)
 
     def _record(self, action: str, **kw: Any) -> None:
         self.history.append({"action": action, **kw})
@@ -118,7 +118,7 @@ class BacktrackState:
 
     # ------------------------------------------------------------ 六步状态机
     def start(self, thread_id: str,
-              user_messages: List[str]) -> None:
+              user_messages: list[str]) -> None:
         self.bind_thread(thread_id)
         self.user_messages = list(user_messages)
         self.nth_user_message = NO_SELECTION
@@ -221,7 +221,7 @@ class BacktrackState:
         return (SIDE_EDIT_PREVIOUS_UNAVAILABLE_MESSAGE_ZH if zh
                 else SIDE_EDIT_PREVIOUS_UNAVAILABLE_MESSAGE)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "primed": self.primed, "base_id": self.base_id,
             "nth_user_message": self.nth_user_message,

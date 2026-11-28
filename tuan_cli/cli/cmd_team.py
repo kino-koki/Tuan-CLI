@@ -214,7 +214,7 @@ def _cmd_import_invite(args: Any) -> int:
         return _err(exc)
     if args.json:
         return _ok({"ok": True, "meta": meta})
-    console.print(f"[green]✓ 邀请有效[/green]")
+    console.print("[green]✓ 邀请有效[/green]")
     console.print(f"  团组: {meta['name']} ({meta['group_id']})")
     console.print(f"  团主: {meta['owner']}")
     return 0
@@ -229,7 +229,7 @@ def _cmd_rotate(args: Any) -> int:
         return _err(exc)
     if args.json:
         return _ok({"ok": True, "rotation": r})
-    console.print(f"[green]✓ 密钥已轮换[/green]")
+    console.print("[green]✓ 密钥已轮换[/green]")
     console.print(f"  重签授权: {r['resigned_grants']} 条")
     console.print(f"  宽限至: {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['grace_until']))}")
     console.print("  [yellow]⚠ 旧邀请令牌已失效, 需重新邀请[/yellow]")

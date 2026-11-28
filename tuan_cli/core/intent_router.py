@@ -112,7 +112,7 @@ _COMMAND_MAX_LEN: int = 50
 _EDIT_VERBS_RE = re.compile(
     r"""\b
         (?: edit | write | create | refactor | implement | fix | add | remove |
-            delete | update | modify | change | rename | move | build |
+            delete | update | modify | change | rename | move | mv | build |
             debug | patch | extend | rewrite | cleanup | clean\s?up |
             optimize | extract | inline | split | merge | integrate |
             install | uninstall | configure | setup | set\s?up | generate |
@@ -185,7 +185,7 @@ _QUESTION_START_ZH = (
 _QUESTION_TAIL_RE = re.compile(r"[?？]\s*$")
 
 # 聊天特征: 短句、无编辑动词、无文件路径、无代码标识、无强命令前缀。通常用于
-# 寒暄/致谢/情绪表达/闲聊。这里用白名单式排除 —— 未命中其它三类且足够短就归 CHAT。
+# 寒暄/致谢/情绪表达/chat。这里用白名单式排除 —— 未命中其它三类且足够短就归 CHAT。
 _CHAT_MAX_LEN: int = 40
 
 
@@ -228,6 +228,10 @@ def classify_intent(user_input: str) -> Intent:
         # 但若同时含明确编辑动词 (如 "fix git config") 且带文件路径, 升级 code_task
         if _EDIT_VERBS_RE.search(text) and _FILE_PATH_RE.search(text):
             return Intent.CODE_TASK
+        # 命令词开头但以问号结尾 → 强疑问信号优先 (如 "list 和 tuple 有什么区别?")。
+        # 否则这类「以命令词开头的完整疑问句」会被误判成 COMMAND, 丢给 shell 执行。
+        if _QUESTION_TAIL_RE.search(text):
+            return Intent.QUESTION
         return Intent.COMMAND
 
     has_edit = _EDIT_VERBS_RE.search(text) is not None or _contains_any(text, _EDIT_VERBS_ZH)
@@ -244,8 +248,7 @@ def classify_intent(user_input: str) -> Intent:
     # 5. 强疑问信号
     starts_question = (
         _QUESTION_START_RE.match(text) is not None
-        or text.startswith(_QUESTION_START_ZH)  # type: ignore[arg-type]
-        or any(text.startswith(z) for z in _QUESTION_START_ZH)
+        or text.startswith(_QUESTION_START_ZH)
     )
     ends_question = _QUESTION_TAIL_RE.search(text) is not None
     if starts_question or ends_question:

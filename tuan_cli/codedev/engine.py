@@ -50,18 +50,18 @@ class DevelopResult:
     task: str
     context_pack: str
     spec: Optional[DevSpec] = None
-    diagnostics: List[Any] = field(default_factory=list)
-    artifacts: Dict[str, str] = field(default_factory=dict)
-    subagent_summaries: List[str] = field(default_factory=list)
+    diagnostics: list[Any] = field(default_factory=list)
+    artifacts: dict[str, str] = field(default_factory=dict)
+    subagent_summaries: list[str] = field(default_factory=list)
     skill: str = ""
     cost_factor: float = 1.0           # 估算成本倍数（相对单次直跑）
     cost_budget_pct: float = 20.0
     within_budget: bool = True
-    notes: List[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 # 子代理执行器签名: (goal, AgentContext, Path) -> (answer, artifacts)
-_Exec = Callable[[str, Any, Path], Tuple[str, Dict[str, str]]]
+_Exec = Callable[[str, Any, Path], tuple[str, dict[str, str]]]
 
 
 class CodeDevEngine:
@@ -80,7 +80,7 @@ class CodeDevEngine:
         self.verifier = verifier or Verifier()
         self.cost_budget_pct = cost_budget_pct
         self._cache_index = cache_index
-        self._index_cache: Dict[str, CodeIndex] = {}
+        self._index_cache: dict[str, CodeIndex] = {}
 
     # ---------------------------------------------------------------- 检索
     def _index(self, root: str) -> CodeIndex:
@@ -108,7 +108,6 @@ class CodeDevEngine:
                 return idx
         except Exception as exc:  # noqa: BLE001
             log.warning("CodeDevEngine._load_disk_index(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return None
 
     def _save_disk_index(self, root: str, idx: CodeIndex) -> None:
@@ -116,7 +115,6 @@ class CodeDevEngine:
             idx.save(self._disk_index_path(root))
         except Exception as exc:  # noqa: BLE001
             log.warning("CodeDevEngine._save_disk_index(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def forge_context(self, task: str, top_k: int = 8, root: Optional[str] = None) -> RetrievalResult:
         root = root or self.workspace or default_workspace()
@@ -162,7 +160,7 @@ class CodeDevEngine:
         _force_spawn: bool = False,
     ) -> DevelopResult:
         cwd = cwd or self.workspace or default_workspace()
-        notes: List[str] = []
+        notes: list[str] = []
 
         # 1) 检索（确定性, 零模型调用）
         retrieval = self.forge_context(task, top_k=top_k, root=cwd)
@@ -200,7 +198,7 @@ class CodeDevEngine:
 
         # 4) 编排：并发子代理（每个只拿自己那部分上下文）
         if spec and _HAS_ARCH and Orchestrator is not None:
-            agent_specs: List[Any] = spec.to_agent_specs()
+            agent_specs: list[Any] = spec.to_agent_specs()
             if agent_specs:
                 exec_: _Exec = executor or self._default_executor()
                 orch = Orchestrator(executor=exec_, max_concurrency=min(5, len(agent_specs)))
@@ -229,7 +227,7 @@ class CodeDevEngine:
         return result
 
     # ---------------------------------------------------------------- 自检
-    def doctor(self) -> Dict[str, Any]:
+    def doctor(self) -> dict[str, Any]:
         return {
             "workspace": self.workspace,
             "arch_orchestration": _HAS_ARCH,
@@ -240,7 +238,7 @@ class CodeDevEngine:
     # ---------------------------------------------------------------- 默认执行器
     def _default_executor(self) -> _Exec:
         """无内核/模型时的确定性占位执行器（便于测试与离线演练）。"""
-        def _exec(goal: str, ctx: Any, worktree: Path) -> Tuple[str, Dict[str, str]]:
+        def _exec(goal: str, ctx: Any, worktree: Path) -> tuple[str, dict[str, str]]:
             out = worktree / "result.txt"
             out.write_text(f"planned: {goal}\n", encoding="utf-8")
             return f"completed (simulated): {goal[:120]}", {"result.txt": out.read_text(encoding="utf-8")}

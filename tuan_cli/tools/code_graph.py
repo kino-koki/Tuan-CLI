@@ -20,13 +20,13 @@ from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
 
 
-def _get_python_files(ctx: ToolContext, path: str = ".") -> List[Path]:
+def _get_python_files(ctx: ToolContext, path: str = ".") -> list[Path]:
     """获取指定路径下的所有Python文件。"""
     root = Path(ctx.workspace) / path
     if not root.exists():
         return []
     
-    files: List[Path] = []
+    files: list[Path] = []
     skip_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__",
                  ".tox", ".mypy_cache", ".pytest_cache", "dist", "build"}
     
@@ -40,7 +40,7 @@ def _get_python_files(ctx: ToolContext, path: str = ".") -> List[Path]:
     return files
 
 
-def _extract_imports(file_path: Path) -> List[str]:
+def _extract_imports(file_path: Path) -> list[str]:
     """从Python文件中提取导入的模块。"""
     try:
         with open(file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -84,9 +84,9 @@ def _extract_imports(file_path: Path) -> List[str]:
     return imports
 
 
-def _build_dependency_graph(files: List[Path], workspace: Path) -> Dict[str, List[str]]:
+def _build_dependency_graph(files: list[Path], workspace: Path) -> dict[str, list[str]]:
     """构建依赖图。"""
-    graph: Dict[str, List[str]] = {}
+    graph: dict[str, list[str]] = {}
     
     for file_path in files:
         try:
@@ -102,7 +102,7 @@ def _build_dependency_graph(files: List[Path], workspace: Path) -> Dict[str, Lis
     return graph
 
 
-def _generate_dot(graph: Dict[str, List[str]]) -> str:
+def _generate_dot(graph: dict[str, list[str]]) -> str:
     """生成DOT格式的依赖图。"""
     lines = ["digraph CodeDependency {", "    rankdir=LR;", "    node [shape=box];"]
     
@@ -149,7 +149,7 @@ def _generate_dot(graph: Dict[str, List[str]]) -> str:
     return "\n".join(lines)
 
 
-def _generate_mermaid(graph: Dict[str, List[str]]) -> str:
+def _generate_mermaid(graph: dict[str, list[str]]) -> str:
     """生成Mermaid格式的依赖图。"""
     lines = ["graph LR"]
     

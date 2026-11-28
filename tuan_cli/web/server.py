@@ -37,6 +37,7 @@ from .github_auth import (
 from . import mh_runner as _mh_runner
 from . import code_anim_render as _codeanim
 from . import graph_api as _graph_api
+from .media_queue import MediaJob, MediaQueue
 from ..ports.oauth.constants import GITHUB_DEVICE_FLOW_CONFIG
 from .web_sessions_auth import (
     WebAuthStore as _WebAuthStore,
@@ -49,7 +50,7 @@ import logging
 log = logging.getLogger(__name__)
 
 _ASSET_DIR = Path(__file__).resolve().parent / "assets"
-_ASSET_CACHE: Dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但读盘更省
+_ASSET_CACHE: dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但读盘更省
 
 # 回环地址白名单: /api/* 全部**无鉴权**, 因此服务只应绑在本机回环上。
 # 与 CLI 的四道闸门同一条逻辑 —— 默认收紧, 越界必须显式且被明确告知。
@@ -74,14 +75,14 @@ def non_loopback_warning(host: str, port: int) -> str:
         "      仅在你完全信任该网络时才这么做; 否则请用默认的 127.0.0.1。\n"
     ).format(host=host, port=port)
 
-_SESSIONS: Dict[str, Dict[str, Any]] = {}
+_SESSIONS: dict[str, dict[str, Any]] = {}
 _SESSIONS_LOCK = threading.RLock()  # 嵌套获取 (save_sessions 在会话锁内落盘)
 
 # T-2.6: Web UI 用户偏好 (任意键) 读写锁 —— ThreadingHTTPServer 每请求一线程, 防并发写盘交错。
 _SETTINGS_LOCK = threading.RLock()
 
 # 待审批的危险操作: {request_id: {"event": Event, "result": bool}}
-_APPROVALS: Dict[str, Dict[str, Any]] = {}
+_APPROVALS: dict[str, dict[str, Any]] = {}
 #: SSE 心跳间隔 (秒): 无事件间隙超过该值就写一行注释, 防代理掐断空闲连接。
 _SSE_HEARTBEAT_SEC = 10.0
 
@@ -90,7 +91,7 @@ _APPROVALS_LOCK = threading.Lock()
 # 当前正在跑的对话轮 → 其 SSE 事件队列 (按线程标识索引)。
 # agent.run 的 on_* 回调与 confirm 回调都跑在同一个 worker 线程上,
 # 因此用 thread ident 就能把"审批请求"推给正确的那条 SSE 流。
-_ACTIVE_CHAT: Dict[int, "queue.Queue[tuple[str, Any]]"] = {}
+_ACTIVE_CHAT: dict[int, queue.Queue[tuple[str, Any]]] = {}
 
 
 def _sse(kind: str, data: Any) -> str:
@@ -133,7 +134,7 @@ def _run_log(workspace: Optional[str] = None) -> Any:
     return _RUN_LOG
 
 
-def analyze_command(command: str) -> Dict[str, Any]:
+def analyze_command(command: str) -> dict[str, Any]:
     """对 shell 命令做安全评估 (与 CLI 同一引擎, 同一口径)。"""
     try:
         return safety_engine().score({"command": command, "type": "shell"}) or {}
@@ -181,7 +182,7 @@ def _md_to_html(text: str) -> str:
                    r'<a href="\2" target="_blank" rel="noopener">\1</a>', s)
         return s
 
-    out: List[str] = []
+    out: list[str] = []
     i = 0
     lines = (text or "").split("\n")
     while i < len(lines):
@@ -243,14 +244,14 @@ _SHARE_TMPL = """<!DOCTYPE html>
 </div></body></html>"""
 
 
-def render_share_html(session: Dict[str, Any]) -> str:
+def render_share_html(session: dict[str, Any]) -> str:
     """把一条会话渲染成**自包含静态 HTML** (无 JS / 无外链 / 无鉴权信息)。
 
     用途: 会话分享 —— 保存或发给他人即可阅读, 打开不需要任何服务在跑。
     """
     title = session.get("title") or "未命名会话"
     msgs = session.get("messages") or []
-    parts: List[str] = []
+    parts: list[str] = []
     for m in msgs:
         role = m.get("role")
         who = "你" if role == "user" else "TUAN"
@@ -278,7 +279,7 @@ def _html_escape(s: Any) -> str:
     return _h.escape(str(s or ""), quote=False)
 
 
-def web_strings() -> Dict[str, str]:
+def web_strings() -> dict[str, str]:
     """取当前语言下所有 ``web.*`` 键, 供前端本地化 (与 CLI 共用同一份 locale)。"""
     try:
         import importlib
@@ -294,9 +295,9 @@ def web_strings() -> Dict[str, str]:
         return {}
 
 
-def _list_dir(base: Path, target: Path, limit: int = 400) -> List[Dict[str, Any]]:
+def _list_dir(base: Path, target: Path, limit: int = 400) -> list[dict[str, Any]]:
     """列目录 (目录优先, 跳过噪声目录), 返回 [{name,path,dir,size}]。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     try:
         entries = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
     except (OSError, PermissionError):
@@ -314,7 +315,7 @@ def _list_dir(base: Path, target: Path, limit: int = 400) -> List[Dict[str, Any]
     return out
 
 
-def _serializable(s: Dict[str, Any]) -> Dict[str, Any]:
+def _serializable(s: dict[str, Any]) -> dict[str, Any]:
     """去掉运行期字段 (agent/lock), 供持久化与列表展示。"""
     return {
         "id": s["id"],
@@ -327,7 +328,7 @@ def _serializable(s: Dict[str, Any]) -> Dict[str, Any]:
 class _WebHTTPServer(ThreadingHTTPServer):
     """绑定 WebServer owner, 供 handler 经 self.server.owner 访问配置。"""
 
-    def __init__(self, addr: Any, owner: "WebServer") -> None:
+    def __init__(self, addr: Any, owner: WebServer) -> None:
         super().__init__(addr, _WebHandler)
         self.owner = owner
 
@@ -349,7 +350,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     @property
-    def _owner(self) -> "WebServer":
+    def _owner(self) -> WebServer:
         return self.server.owner  # type: ignore[no-any-return, attr-defined]
 
     def _text(self, code: int, text: str, ctype: str = "text/plain; charset=utf-8") -> None:
@@ -360,7 +361,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_body(self) -> Dict[str, Any]:
+    def _read_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", 0) or 0)
         if length <= 0:
             return {}
@@ -631,6 +632,10 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/mh/projects":
             self._json(200, {"ok": True, "projects": self._owner.mh_list_projects()})
             return
+        if path == "/api/mh/templates":
+            from .mh_templates import list_templates
+            self._json(200, {"ok": True, "templates": list_templates()})
+            return
         if path == "/api/mh/project":
             qs = parse_qs(parsed.query)
             pid = (qs.get("id") or [""])[0]
@@ -709,18 +714,29 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "graph": data})
             return
         if path == "/api/graph/models":
-            # 阶段22: 供 llm_call 参数面板的 provider_id 下拉, 检测本机已启动的本地模型网关
+            # 供 llm_call/diffusion_* 参数面板的下拉, 分组返回 LLM/扩散图/扩散视频模型
+            providers = []
             try:
                 from ..models.offline import detect_local_models
                 status = detect_local_models()
-                providers = []
                 for p in ("ollama", "llamacpp"):
                     info = status.get(p) or {}
                     for m in (info.get("models") or []):
                         providers.append({"provider": f"{p}:{m}", "label": f"{p} · {m}"})
-                self._json(200, {"ok": True, "providers": providers})
             except Exception as exc:  # noqa: BLE001
-                self._json(200, {"ok": True, "providers": [], "error": str(exc)})
+                log.debug("本地模型探测失败 (忽略): %s", exc)
+            # 扩散模型目录 (来自 DiffusionClient catalog)
+            image_models, video_models = [], []
+            try:
+                from ..media.diffusion_client import IMAGE_MODELS, VIDEO_MODELS
+                image_models = [{"provider": pid, "model": m, "label": f"{pid} · {m}"}
+                                for pid, models in IMAGE_MODELS.items() for m in models]
+                video_models = [{"provider": pid, "model": m, "label": f"{pid} · {m}"}
+                                for pid, models in VIDEO_MODELS.items() for m in models]
+            except Exception as exc:  # noqa: BLE001
+                log.debug("扩散模型目录加载失败 (忽略): %s", exc)
+            self._json(200, {"ok": True, "providers": providers,
+                             "image_models": image_models, "video_models": video_models})
             return
         if path == "/api/graph/validate":
             qs = parse_qs(parsed.query)
@@ -749,11 +765,35 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "run": rec})
             return
+        # ============== 媒体任务队列 (Phase 3, GET) ==============
+        if path == "/api/media/jobs":
+            qs = parse_qs(parsed.query)
+            status_filter = (qs.get("status") or [""])[0] or None
+            limit = int((qs.get("limit") or ["50"])[0])
+            mq = self._owner._media_queue
+            self._json(200, {"ok": True,
+                             "jobs": mq.list_jobs(limit=limit, status=status_filter) if mq else [],
+                             "stats": mq.stats() if mq else {}})
+            return
+        if path == "/api/media/job":
+            qs = parse_qs(parsed.query)
+            jid = (qs.get("id") or [""])[0]
+            mq = self._owner._media_queue
+            media_job: Optional[MediaJob] = mq.get(jid) if mq else None
+            if media_job is None:
+                self._json(404, {"ok": False, "error": f"任务 {jid!r} 不存在"})
+                return
+            self._json(200, {"ok": True, "job": media_job.to_dict()})
+            return
+        if path == "/api/media/stats":
+            mq = self._owner._media_queue
+            self._json(200, {"ok": True, "stats": mq.stats() if mq else {}})
+            return
         self._json(404, {"ok": False, "error": "not found"})
 
     # ---------------- 运行历史 (阶段20) ----------------
     @staticmethod
-    def _summarize_run(out: Dict[str, Any]) -> Dict[str, Any]:
+    def _summarize_run(out: dict[str, Any]) -> dict[str, Any]:
         """从 run_graph 结果提取摘要 (节点状态 / 媒体产物 / 输出统计)。
 
         节点状态以 ``out["logs"]`` (NodeLog, 权威) 为准; ``out["results"]``
@@ -783,8 +823,8 @@ class _WebHandler(BaseHTTPRequestHandler):
         }
 
     def _safe_record_run(self, gid: str, gname: str, ok: bool,
-                         error: Optional[str], summary: Dict[str, Any],
-                         data: Dict[str, Any]) -> None:
+                         error: Optional[str], summary: dict[str, Any],
+                         data: dict[str, Any]) -> None:
         """记录运行历史; 记录失败不阻断主流程 (best-effort)。"""
         try:
             _run_log(self._owner.workspace).record(
@@ -792,7 +832,6 @@ class _WebHandler(BaseHTTPRequestHandler):
                 {"nodes": data.get("nodes") or [], "edges": data.get("edges") or []})
         except Exception as exc:  # noqa: BLE001
             log.warning("_WebHandler._safe_record_run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
@@ -1058,7 +1097,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             body = self._read_body()
             res = self._owner.mh_create_project(
                 name=str(body.get("name") or ""),
-                identity=self._owner.current_identity(self))
+                identity=self._owner.current_identity(self),
+                template=str(body.get("template") or "") or None)
             self._json(200 if res.get("ok") else 503, res)
             return
         if path == "/api/mh/render":
@@ -1124,7 +1164,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             gid = str(body.get("graph_id") or "")
             gname = str(body.get("name") or "")
             try:
-                out = run_graph(data, force=bool(body.get("force")))
+                out = run_graph(data, force=bool(body.get("force")),
+                                workspace=self._owner.workspace)
             except Exception as exc:  # noqa: BLE001
                 # 阶段20: 失败也记录运行历史 (供诊断/复现)
                 self._safe_record_run(gid, gname, False, str(exc), {}, data)
@@ -1133,6 +1174,42 @@ class _WebHandler(BaseHTTPRequestHandler):
             # 阶段20: 成功记录运行历史 (含结果摘要与媒体产物)
             self._safe_record_run(gid, gname, True, None, self._summarize_run(out), data)
             self._json(200, {"ok": True, **out})
+            return
+        # ============== 媒体任务队列 (Phase 3, POST) ==============
+        if path == "/api/media/submit":
+            body = self._read_body()
+            kind = str(body.get("kind") or "")
+            raw_params = body.get("params")
+            params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
+            if not kind:
+                self._json(400, {"ok": False, "error": "kind 必填 (t2i/t2v/i2v/tts/music/encode/codeanim)"})
+                return
+            mq = self._owner._media_queue
+            if mq is None:
+                self._json(503, {"ok": False, "error": "媒体队列未初始化"})
+                return
+            # 根据 kind 构造执行函数 (调用 DiffusionClient / narration_tts / ffmpeg)
+            try:
+                fn = self._owner._build_media_fn(kind, params)
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            job = mq.submit(kind, params, fn)
+            self._json(200, {"ok": True, "job_id": job.id, "kind": kind})
+            return
+        if path == "/api/media/cancel":
+            body = self._read_body()
+            jid = str(body.get("job_id") or "")
+            mq = self._owner._media_queue
+            if mq is None or not mq.cancel(jid):
+                self._json(404, {"ok": False, "error": f"任务 {jid!r} 不可取消"})
+                return
+            self._json(200, {"ok": True, "job_id": jid})
+            return
+        if path == "/api/media/clear":
+            mq = self._owner._media_queue
+            n = mq.clear_finished() if mq else 0
+            self._json(200, {"ok": True, "cleared": n})
             return
         self._json(404, {"ok": False, "error": "not found"})
 
@@ -1509,11 +1586,11 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 return
 
-        q: "queue.Queue[tuple[str, Any]]" = queue.Queue()
+        q: queue.Queue[tuple[str, Any]] = queue.Queue()
         # 有序片段流 (text / tool / reason): 前端据此把工具块内联到正文中,
         # 并随会话一起落盘 —— 否则重开历史时工具调用会整体丢失。
-        parts: List[Dict[str, Any]] = []
-        last_tool: Dict[str, Any] = {}
+        parts: list[dict[str, Any]] = []
+        last_tool: dict[str, Any] = {}
 
         def on_token(t: str) -> None:
             if parts and parts[-1].get("type") == "text":
@@ -1523,7 +1600,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             q.put(("delta", t))
 
         def on_tool(name: str, args: Any) -> None:
-            part: Dict[str, Any] = {"type": "tool", "name": name, "args": (args or "")[:400], "out": ""}
+            part: dict[str, Any] = {"type": "tool", "name": name, "args": (args or "")[:400], "out": ""}
             parts.append(part)
             last_tool["p"] = part
             q.put(("tool", {"name": name, "args": (args or "")[:400]}))
@@ -1562,7 +1639,7 @@ class _WebHandler(BaseHTTPRequestHandler):
 
         thread = threading.Thread(target=_run, daemon=True)
         thread.start()
-        text_parts: List[str] = []
+        text_parts: list[str] = []
         last_write = time.monotonic()
         try:
             while thread.is_alive() or not q.empty():
@@ -1590,7 +1667,6 @@ class _WebHandler(BaseHTTPRequestHandler):
                 agent.cancel()
             except Exception as exc:  # noqa: BLE001
                 log.warning("_WebHandler._chat(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return
         self.wfile.write(_sse("done", {"text": "".join(text_parts)}).encode("utf-8"))
         self.wfile.flush()
@@ -1612,13 +1688,13 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._owner.check_budget_alert(session_id)
 
 
-def _provider_model_ids(preset: Any) -> List[str]:
+def _provider_model_ids(preset: Any) -> list[str]:
     """供应商的可选模型 ID 列表 (剥掉 model_lists 的 |free/|paid 标注)。
 
     目录里清单项写作 "kimi-k3|paid", 而配置/请求里必须是不带竖线的纯 ID ——
     Web 设置面板与 CLI 的 tuan model 共用这一口径 (见 cmd_model._strip_model_label)。
     """
-    ids: List[str] = []
+    ids: list[str] = []
     for raw in list(getattr(preset, "recommended_models", None) or []) + [getattr(preset, "model", "")]:
         mid = str(raw).split("|", 1)[0].strip()
         if mid and mid not in ids:
@@ -1647,23 +1723,25 @@ class WebServer:
         # Web 工作台内的模式/推理投入覆盖 (None = 跟随配置默认值)
         self._mode: Optional[str] = None
         self._effort: Optional[str] = None
+        # 媒体任务队列 (ComfyUI 式后台调度)
+        self._media_queue: Optional[MediaQueue] = MediaQueue()
         self._httpd: Optional[ThreadingHTTPServer] = None
         self._save_timer: Optional[threading.Timer] = None
         self._session_file = Path(workspace or ".") / ".tuan" / "web_sessions.json"
         # T-2.6: Web UI 用户偏好落盘文件 (主题/字号/预算告警阈值等任意键, 重启后保留)
         self._settings_file = Path(workspace or ".") / ".tuan" / "web_settings.json"
-        self._settings: Dict[str, Any] = {}
+        self._settings: dict[str, Any] = {}
         # GitHub 登录 (设备流) 会话存储: <workspace>/.tuan/web_auth.json
         # 未配置 TUAN_GITHUB_CLIENT_ID 时占位符 client_id → github_configured() = False,
         # /api/auth/status 返回 auth_optional:true, 前端可隐藏登录入口。
         self._auth_store = _WebAuthStore(Path(workspace or ".") / ".tuan" / "web_auth.json")
         # T-5.2: 预算告警去重状态 —— 会话id -> 已告警档位 (0 未告警 / 80 已达阈值 / 100 已用满)
-        self._budget_notified: Dict[str, int] = {}
+        self._budget_notified: dict[str, int] = {}
         # 审计 P0-03/P0-04: /api/* 统一鉴权 token (每进程随机, 注入到首页 HTML 的
         # cookie + meta 中; 跨源页面因同源策略与 SameSite=Lax 无法携带)。
         self.api_token: str = secrets.token_urlsafe(32)
         # 审计 P0-04: 高危 shell 审批票据 (一次性 / 绑定命令 / 60s 过期)
-        self._pending_approvals: Dict[str, Dict[str, Any]] = {}
+        self._pending_approvals: dict[str, dict[str, Any]] = {}
         self._approval_lock = threading.Lock()
         self.load_sessions()
         self.load_settings()
@@ -1723,7 +1801,6 @@ class WebServer:
             tmp.replace(self._session_file)
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.save_sessions(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # ---------------- Web UI 设置持久化 (T-2.6) ----------------
     def load_settings(self) -> None:
@@ -1748,14 +1825,13 @@ class WebServer:
             tmp.replace(self._settings_file)
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.save_settings(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    def settings_snapshot(self) -> Dict[str, Any]:
+    def settings_snapshot(self) -> dict[str, Any]:
         """当前 Web UI 用户偏好快照 (/api/settings GET 返回体)。"""
         with _SETTINGS_LOCK:
             return dict(self._settings)
 
-    def apply_settings(self, values: Dict[str, Any]) -> None:
+    def apply_settings(self, values: dict[str, Any]) -> None:
         """合并写入 Web UI 用户偏好: 任意键均接受并存储, 随后落盘持久化。"""
         with _SETTINGS_LOCK:
             self._settings.update(values)
@@ -1767,7 +1843,7 @@ class WebServer:
         """GitHub OAuth App client_id 是否已配置 (占位符 = 未配置)。"""
         return GITHUB_DEVICE_FLOW_CONFIG.get("client_id", "") != "Ov23li00000000000000"
 
-    def current_identity(self, handler: "_WebHandler") -> Dict[str, Any]:
+    def current_identity(self, handler: _WebHandler) -> dict[str, Any]:
         """从请求 Cookie 解析当前登录身份 (供**其他** /api 端点鉴权用)。
 
         返回 {} 表示未登录 (fail-closed)。不抛异常, 便于各端点直接判空。
@@ -1776,7 +1852,7 @@ class WebServer:
         ident = self._auth_store.verify_session(cookie_val)
         return ident or {}
 
-    def _auth_status(self, handler: "_WebHandler") -> Dict[str, Any]:
+    def _auth_status(self, handler: _WebHandler) -> dict[str, Any]:
         """构造 /api/auth/status 返回体。"""
         if not self.github_configured():
             return {"authenticated": False, "auth_optional": True,
@@ -1807,12 +1883,12 @@ class WebServer:
             log.warning("团组密钥库加载失败: %s", exc)
             return None
 
-    def tg_snapshot(self) -> Dict[str, Any]:
+    def tg_snapshot(self) -> dict[str, Any]:
         """/api/teamgroup/snapshot: 团组状态 + 能力矩阵 (一次性总览)。"""
         store = self._team_group_store()
         if store is None:
             return {"ok": False, "error": "团组密钥库不可用"}
-        out: Dict[str, Any] = {"ok": True, "group": store.export_public()}
+        out: dict[str, Any] = {"ok": True, "group": store.export_public()}
         if store.group is not None:
             out["members"] = store.list_members(include_revoked=True)
             out["providers"] = store.list_providers()
@@ -1827,7 +1903,7 @@ class WebServer:
             out["capability_sources"] = {}
         return out
 
-    def tg_create(self, name: str, owner_member_id: str, owner_name: str = "") -> Dict[str, Any]:
+    def tg_create(self, name: str, owner_member_id: str, owner_name: str = "") -> dict[str, Any]:
         """/api/teamgroup/create: 创建团组。"""
         store = self._team_group_store()
         if store is None:
@@ -1840,7 +1916,7 @@ class WebServer:
         return {"ok": True, "group": store.export_public()}
 
     def tg_add_member(self, member_id: str, display_name: str, role: str,
-                      actor: str) -> Dict[str, Any]:
+                      actor: str) -> dict[str, Any]:
         """/api/teamgroup/member/add: 加入成员 (owner/admin)。"""
         store = self._team_group_store()
         if store is None:
@@ -1853,7 +1929,7 @@ class WebServer:
         return {"ok": True, "member": info}
 
     def tg_register_provider(self, provider_id: str, key_fingerprint: str,
-                             owner: str) -> Dict[str, Any]:
+                             owner: str) -> dict[str, Any]:
         """/api/teamgroup/provider/register: 团主登记供应商凭证 (仅存指纹)。"""
         store = self._team_group_store()
         if store is None:
@@ -1866,8 +1942,8 @@ class WebServer:
         return {"ok": True, "provider": entry}
 
     def tg_issue_grant(self, provider_id: str, member: str, days: int,
-                       models: Optional[List[str]] = None,
-                       owner: str = "") -> Dict[str, Any]:
+                       models: Optional[list[str]] = None,
+                       owner: str = "") -> dict[str, Any]:
         """/api/teamgroup/grant/issue: 团主签发供应商使用授权 (≤90 天)。"""
         store = self._team_group_store()
         if store is None:
@@ -1880,7 +1956,7 @@ class WebServer:
         return {"ok": True, "grant": grant}
 
     def tg_verify_grant(self, grant_id: str, provider_id: str,
-                        model: Optional[str] = None) -> Dict[str, Any]:
+                        model: Optional[str] = None) -> dict[str, Any]:
         """/api/teamgroup/grant/verify: 使用前验证 (验签+TTL+scope, fail-closed)。"""
         store = self._team_group_store()
         if store is None:
@@ -1892,7 +1968,7 @@ class WebServer:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "verdict": verdict}
 
-    def tg_revoke_grant(self, grant_id: str, actor: str) -> Dict[str, Any]:
+    def tg_revoke_grant(self, grant_id: str, actor: str) -> dict[str, Any]:
         """/api/teamgroup/grant/revoke: 撤销授权 (owner/admin)。"""
         store = self._team_group_store()
         if store is None:
@@ -1904,7 +1980,7 @@ class WebServer:
             return {"ok": False, "error": str(exc)}
         return {"ok": True}
 
-    def tg_revoke_member(self, member_id: str, actor: str) -> Dict[str, Any]:
+    def tg_revoke_member(self, member_id: str, actor: str) -> dict[str, Any]:
         """/api/teamgroup/member/revoke: 移除成员 (连带撤销其授权)。"""
         store = self._team_group_store()
         if store is None:
@@ -1916,7 +1992,7 @@ class WebServer:
             return {"ok": False, "error": str(exc)}
         return {"ok": True}
 
-    def team_board(self) -> Dict[str, Any]:
+    def team_board(self) -> dict[str, Any]:
         """/api/team/board: 返回黑板所有键值 + 消息历史 + 冲突数。"""
         proto = self._team_protocol()
         if proto is None:
@@ -1944,7 +2020,7 @@ class WebServer:
     def team_post(
         self, key: str, value: str, msg_type: str,
         sender: str, recipient: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """/api/team/post: 写入黑板一条消息。"""
         proto = self._team_protocol()
         if proto is None:
@@ -1957,7 +2033,7 @@ class WebServer:
         except Exception:  # noqa: BLE001
             mt = "status"  # MessageType 是 str Enum, 接受字面量
         # recipient 写入 metadata; protocol.write 只支持广播 (*)
-        meta: Dict[str, Any] = {}
+        meta: dict[str, Any] = {}
         if recipient and recipient != "*":
             meta["recipient"] = recipient
             value = f"[→ {recipient}] {value}"
@@ -1967,7 +2043,7 @@ class WebServer:
         )
         return {"ok": True}
 
-    def team_clear(self) -> Dict[str, Any]:
+    def team_clear(self) -> dict[str, Any]:
         """/api/team/clear: 清空黑板 (仅已登录用户可操作)。"""
         proto = self._team_protocol()
         if proto is None:
@@ -1975,8 +2051,105 @@ class WebServer:
         proto.clear()
         return {"ok": True}
 
+    # ---------------- 媒体任务队列 (Phase 3) ----------------
+    def _build_media_fn(self, kind: str, params: dict[str, Any]) -> Callable[[dict[str, Any]], Any]:
+        """根据 kind 构造后台执行函数 (供 MediaQueue.submit 使用)。
+
+        返回 fn(params) -> result 的闭包; fn 在后台线程执行, 返回值存入 job.result。
+        params 中的相对路径 (image_path / out_path) 会在 fn 内部解析为绝对路径
+        (相对 workspace)。
+        """
+        workspace = self.workspace or "."
+
+        def _abs(p: str) -> str:
+            if not p:
+                return p
+            from pathlib import Path as _P
+            pp = _P(p)
+            return str(pp if pp.is_absolute() else _P(workspace) / pp)
+
+        if kind == "t2i":
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                from ..media.diffusion_client import DiffusionClient
+                out = p.get("out_path") or "media/t2i_out.png"
+                out_abs = _abs(out)
+                Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                r = DiffusionClient().text_to_image(
+                    prompt=p.get("prompt") or "",
+                    provider=p.get("provider") or "auto",
+                    model=p.get("model") or "",
+                    width=int(p.get("width") or 1024),
+                    height=int(p.get("height") or 1024),
+                    steps=int(p.get("steps") or 0),
+                    seed=int(p.get("seed") or 0) or None,
+                )
+                if "error" in r:
+                    raise ValueError(r["error"])
+                Path(out_abs).write_bytes(r["data"])
+                return {"out_path": out_abs, "provider": r.get("provider"),
+                        "model": r.get("model")}
+            return fn
+
+        if kind in ("t2v", "i2v"):
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                from ..media.diffusion_client import DiffusionClient
+                out = p.get("out_path") or f"media/{kind}_out.mp4"
+                out_abs = _abs(out)
+                Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                image_path = _abs(p.get("image_path") or "") if kind == "i2v" else ""
+                r = DiffusionClient().image_to_video(
+                    prompt=p.get("prompt") or "",
+                    image_path=image_path,
+                    provider=p.get("provider") or "auto",
+                    model=p.get("model") or "",
+                    duration=float(p.get("duration") or 5.0),
+                    aspect_ratio=p.get("aspect_ratio") or "16:9",
+                )
+                if "error" in r:
+                    raise ValueError(r["error"])
+                Path(out_abs).write_bytes(r["data"])
+                return {"out_path": out_abs, "provider": r.get("provider"),
+                        "model": r.get("model")}
+            return fn
+
+        if kind == "tts":
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                from .narration_tts import synthesize_narration
+                text = p.get("text") or ""
+                out = p.get("out_path") or "media/tts_out.wav"
+                out_abs = _abs(out)
+                Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                return synthesize_narration(text, out_abs,
+                                            voice=p.get("voice") or "",
+                                            lang=p.get("lang") or "zh",
+                                            engine=p.get("engine") or "auto")
+            return fn
+
+        if kind == "music":
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                import subprocess
+                from .code_anim_render import find_ffmpeg
+                ff = find_ffmpeg() or "ffmpeg"
+                out = p.get("out_path") or "media/music_out.wav"
+                out_abs = _abs(out)
+                Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                dur = float(p.get("duration") or 5.0)
+                freq = float(p.get("freq") or 440.0)
+                wave = p.get("waveform") or "sine"
+                vol = float(p.get("volume") or 0.5)
+                cmd = [ff, "-y", "-f", "lavfi",
+                       "-i", f"{wave}=frequency={freq}:duration={dur}",
+                       "-af", f"volume={vol}", out_abs]
+                r = subprocess.run(cmd, capture_output=True, timeout=60)
+                if r.returncode != 0:
+                    raise RuntimeError(f"ffmpeg 合成失败: {r.stderr.decode('utf-8', 'replace')[:200]}")
+                return {"out_path": out_abs, "duration": dur, "freq": freq, "waveform": wave}
+            return fn
+
+        raise ValueError(f"未知任务类型: {kind}")
+
     # ---------------- MotionHarness 代码动画工作台 ----------------
-    def mh_status(self) -> Dict[str, Any]:
+    def mh_status(self) -> dict[str, Any]:
         """/api/mh/status: mh CLI + Node 22 可用性探测 (不硬依赖, 仅展示)。"""
         res = _mh_runner.resolve_mh()
         return {
@@ -1991,10 +2164,13 @@ class WebServer:
         """``<workspace>/.tuan/mh`` 项目根 (resolve)。"""
         return (Path(self.workspace or ".").resolve() / ".tuan" / "mh")
 
-    def mh_create_project(self, name: str = "", identity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def mh_create_project(self, name: str = "",
+                          identity: Optional[dict[str, Any]] = None,
+                          template: Optional[str] = None) -> dict[str, Any]:
         """POST /api/mh/project: 脚手架一个新 mh 项目, 返回初版 mh.json + scene.js。"""
         try:
-            created = _mh_runner.scaffold_project(self.workspace, name=name or None)
+            created = _mh_runner.scaffold_project(self.workspace, name=name or None,
+                                                  template=template)
         except RuntimeError as exc:
             return {"ok": False, "error": str(exc)}
         except Exception as exc:  # noqa: BLE001
@@ -2024,7 +2200,7 @@ class WebServer:
             "scene_js": read["scene_js"],
         }
 
-    def mh_read_project(self, project_id: str) -> Dict[str, Any]:
+    def mh_read_project(self, project_id: str) -> dict[str, Any]:
         """GET /api/mh/project?id=: 读当前 mh.json + scene.js。"""
         target = _mh_runner.resolve_project_dir(self.workspace, project_id)
         if target is None:
@@ -2040,12 +2216,12 @@ class WebServer:
             "scene_js": read["scene_js"],
         }
 
-    def mh_list_projects(self) -> List[Dict[str, Any]]:
+    def mh_list_projects(self) -> list[dict[str, Any]]:
         """GET /api/mh/projects: 列出 mh 根目录下的所有项目 (按 updated_at 倒序)。"""
         root = self._mh_root()
         if not root.is_dir():
             return []
-        items: List[Dict[str, Any]] = []
+        items: list[dict[str, Any]] = []
         for child in root.iterdir():
             if not child.is_dir():
                 continue
@@ -2069,7 +2245,7 @@ class WebServer:
         return items
 
     def mh_write_scene(self, project_id: str, scene_js: str,
-                       identity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                       identity: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """PUT /api/mh/scene: 静态校验 + 原子写 src/scene.js。"""
         target = _mh_runner.resolve_project_dir(self.workspace, project_id)
         if target is None:
@@ -2088,7 +2264,7 @@ class WebServer:
                 pass
         return res
 
-    def mh_write_mhjson(self, project_id: str, mh_json: Dict[str, Any]) -> Dict[str, Any]:
+    def mh_write_mhjson(self, project_id: str, mh_json: dict[str, Any]) -> dict[str, Any]:
         """PUT /api/mh/mhjson: 基本字段校验 + 原子写 mh.json。"""
         target = _mh_runner.resolve_project_dir(self.workspace, project_id)
         if target is None:
@@ -2098,7 +2274,7 @@ class WebServer:
         return _mh_runner.write_mh_json(str(target), mh_json)
 
     def mh_render(self, project_id: str, out: str = "", codec: str = "",
-                  fps: Any = None) -> Dict[str, Any]:
+                  fps: Any = None) -> dict[str, Any]:
         """POST /api/mh/render: 启动后台渲染 job, 返回 job_id 供前端轮询。"""
         target = _mh_runner.resolve_project_dir(self.workspace, project_id)
         if target is None:
@@ -2119,7 +2295,7 @@ class WebServer:
             out_abs.relative_to(target)
         except ValueError:
             return {"ok": False, "error": "out 路径越界"}
-        opts: Dict[str, Any] = {}
+        opts: dict[str, Any] = {}
         if codec:
             opts["codec"] = codec
         if fps is not None:
@@ -2129,8 +2305,8 @@ class WebServer:
             res["out_rel"] = f"{target.name}/{safe_out}"  # 供前端拼 /api/mh/media
         return res
 
-    def mh_preview(self, project_id: str, times: List[Any],
-                   contact_sheet: bool = False) -> Dict[str, Any]:
+    def mh_preview(self, project_id: str, times: list[Any],
+                   contact_sheet: bool = False) -> dict[str, Any]:
         """POST /api/mh/preview: 启动后台关键帧预览 job, 返回 job_id。"""
         target = _mh_runner.resolve_project_dir(self.workspace, project_id)
         if target is None:
@@ -2140,8 +2316,8 @@ class WebServer:
         return _mh_runner.preview(str(target), times or [], contact_sheet=contact_sheet)
 
     # ---------------- Code-anim 渲染后端 (WebServer 方法) ----------------
-    def codeanim_render(self, project_json: Dict[str, Any], out: str = "",
-                        profile: bool = False) -> Dict[str, Any]:
+    def codeanim_render(self, project_json: dict[str, Any], out: str = "",
+                        profile: bool = False) -> dict[str, Any]:
         """POST /api/codeanim/render: 启动后台渲染视频 job, 返回 job_id。
 
         project_json 必须通过 validate_project; out 仅接受文件名 (无路径分隔符),
@@ -2173,12 +2349,12 @@ class WebServer:
                                             workspace=self.workspace)
         return {"ok": True, "job_id": job_id, "out_rel": safe_out}
 
-    def codeanim_contact(self, project_json: Dict[str, Any], times: List[Any]) -> Dict[str, Any]:
+    def codeanim_contact(self, project_json: dict[str, Any], times: list[Any]) -> dict[str, Any]:
         """POST /api/codeanim/contact: 启动后台接触表 job, 返回 job_id。"""
         err = _codeanim.validate_project(project_json)
         if err:
             return {"ok": False, "error": err}
-        safe_times: List[float] = []
+        safe_times: list[float] = []
         for t in (times or []):
             if isinstance(t, (int, float)) and not isinstance(t, bool):
                 safe_times.append(float(t))
@@ -2216,7 +2392,7 @@ class WebServer:
         self.save_sessions()
 
     # ---------------- 安全状态面板 ----------------
-    def security_info(self) -> Dict[str, Any]:
+    def security_info(self) -> dict[str, Any]:
         """读取安全基准存档 (bench/security-bench.json), 供前端展示。"""
         bench = Path(self.workspace or ".") / "bench" / "security-bench.json"
         try:
@@ -2237,13 +2413,13 @@ class WebServer:
         {"name": "write_gate", "label": "文件写闸门", "desc": "写入系统关键路径 / 越界路径"},
     )
 
-    def security_detail(self) -> Dict[str, Any]:
+    def security_detail(self) -> dict[str, Any]:
         """安全真实信息 —— 把引擎实际产生的东西呈现出来, 而不只是一张静态卡片。
 
         内容: 基准数字 + 四道闸门清单 + 近期拦截记录 (从会话历史里提取被拒的工具调用)。
         """
         info = self.security_info()
-        recent: List[Dict[str, Any]] = []
+        recent: list[dict[str, Any]] = []
         try:
             with _SESSIONS_LOCK:
                 for s in _SESSIONS.values():
@@ -2261,7 +2437,6 @@ class WebServer:
                                 })
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.security_detail(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return {
             "available": bool(info.get("available")),
             "benchmark": info.get("benchmark"),
@@ -2293,7 +2468,7 @@ class WebServer:
         except Exception as exc:  # noqa: BLE001
             return f"git diff 失败: {exc}"
 
-    def context_info(self) -> Dict[str, Any]:
+    def context_info(self) -> dict[str, Any]:
         """上下文与 token 用量 (按会话统计字符数并估算 token)。
 
         估算口径: 混合中英文按 ~3 字符/token (CJK 约 1.5, ASCII 约 4, 折中取 3);
@@ -2304,7 +2479,7 @@ class WebServer:
                 if self.kernel is not None else 128000
         except Exception:  # noqa: BLE001
             window = 128000
-        sessions: List[Dict[str, Any]] = []
+        sessions: list[dict[str, Any]] = []
         with _SESSIONS_LOCK:
             for s in _SESSIONS.values():
                 chars = 0
@@ -2362,33 +2537,30 @@ class WebServer:
             rc_notify(title, body, kind="budget")
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.check_budget_alert(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-    def mcp_status(self) -> List[Dict[str, Any]]:
+    def mcp_status(self) -> list[dict[str, Any]]:
         """已接入的 MCP server 状态。"""
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         try:
             clients = self.kernel.get("mcp_clients") if self.kernel is not None else None
             if isinstance(clients, dict):
                 for name, c in clients.items():
-                    tools: List[str] = []
+                    tools: list[str] = []
                     try:
                         tl = getattr(c, "tools", None)
                         if isinstance(tl, (list, tuple)):
                             tools = [getattr(t, "name", str(t)) for t in tl][:40]
                     except Exception as exc:  # noqa: BLE001
                         log.warning("WebServer.mcp_status(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
                     out.append({"name": str(name), "connected": True,
                                 "tool_count": len(tools), "tools": tools})
             elif clients:
                 out.append({"name": "mcp_clients", "connected": True, "tool_count": 0, "tools": []})
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.mcp_status(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return out
 
-    def mcp_toggle(self, name: str, enabled: bool) -> Dict[str, Any]:
+    def mcp_toggle(self, name: str, enabled: bool) -> dict[str, Any]:
         """热插拔某个 MCP server —— 断开/重连。"""
         try:
             clients = self.kernel.get("mcp_clients") if self.kernel is not None else None
@@ -2408,11 +2580,11 @@ class WebServer:
             log.debug("WebServer.mcp_toggle(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {"ok": False, "error": str(exc)}
 
-    def mcp_connect(self, name: str) -> Dict[str, Any]:
+    def mcp_connect(self, name: str) -> dict[str, Any]:
         return self.mcp_toggle(name, True)
 
     # ---------------- Skills 管理 ----------------
-    def skills_list(self) -> List[Dict[str, Any]]:
+    def skills_list(self) -> list[dict[str, Any]]:
         """列出所有已安装技能 (含用户级 + 内置仓库 + 工作区本地)。"""
         try:
             sm = self.kernel.require("skill_manager") if self.kernel is not None else None
@@ -2435,7 +2607,7 @@ class WebServer:
             log.debug("WebServer.skills_list(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return []
 
-    def skill_save(self, name: str, description: str, body: str) -> Dict[str, Any]:
+    def skill_save(self, name: str, description: str, body: str) -> dict[str, Any]:
         if not name or not body:
             return {"ok": False, "error": "name 和 body 必填"}
         try:
@@ -2446,7 +2618,7 @@ class WebServer:
             log.debug("WebServer.skill_save(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {"ok": False, "error": str(exc)}
 
-    def skill_delete(self, name: str) -> Dict[str, Any]:
+    def skill_delete(self, name: str) -> dict[str, Any]:
         try:
             sm = self.kernel.require("skill_manager")
             slug = sm.slugify(name) if hasattr(sm, "slugify") else name.lower().replace(" ", "-")
@@ -2459,7 +2631,7 @@ class WebServer:
             log.debug("WebServer.skill_delete(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {"ok": False, "error": str(exc)}
 
-    def skill_search(self, query: str, limit: int) -> List[Dict[str, Any]]:
+    def skill_search(self, query: str, limit: int) -> list[dict[str, Any]]:
         try:
             sm = self.kernel.require("skill_manager")
             results = sm.search(query, limit=max(1, min(limit, 20))) if hasattr(sm, "search") else []
@@ -2468,7 +2640,7 @@ class WebServer:
             log.debug("WebServer.skill_search(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return []
 
-    def skill_read(self, name: str) -> Dict[str, Any]:
+    def skill_read(self, name: str) -> dict[str, Any]:
         try:
             sm = self.kernel.require("skill_manager")
             sk = sm.load(name)
@@ -2482,9 +2654,9 @@ class WebServer:
 
     # ---------------- Agent Dispatch (Agent of Agents) ----------------
     def dispatch_agent(
-        self, instruction: str, agent: str, skills: List[str],
-        timeout: int, exclude_tools: List[str],
-    ) -> Dict[str, Any]:
+        self, instruction: str, agent: str, skills: list[str],
+        timeout: int, exclude_tools: list[str],
+    ) -> dict[str, Any]:
         """委派子 Agent 执行任务 (隔离上下文, 不污染主会话)。"""
         if not instruction.strip():
             return {"ok": False, "error": "instruction 必填"}
@@ -2534,10 +2706,9 @@ class WebServer:
                             })
                 except Exception as exc:  # noqa: BLE001
                     log.warning("WebServer.dispatch_agent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             # Agent.run 没有独立 timeout 参数 → 独立线程 + 硬超时
-            box: Dict[str, Any] = {}
+            box: dict[str, Any] = {}
 
             def _work() -> None:
                 try:
@@ -2569,7 +2740,7 @@ class WebServer:
             return {"ok": False, "error": str(exc)}
 
     # ---------------- Model Router 状态 ----------------
-    def router_status(self) -> Dict[str, Any]:
+    def router_status(self) -> dict[str, Any]:
         """当前模型路由配置 + 上一次路由决策。"""
         try:
             cfg = self.kernel.require("config")
@@ -2586,7 +2757,7 @@ class WebServer:
             return {"enabled": False, "auto_switch": True, "available": False}
 
     # ---------------- Agent Registry ----------------
-    def agents_registry_list(self) -> Dict[str, Any]:
+    def agents_registry_list(self) -> dict[str, Any]:
         """CLI 外部 Agent 适配器清单 (Agent of Agents 调度目标)。
 
         注意: ThreadingHTTPServer 的工作线程里 asyncio.get_event_loop() 很可能
@@ -2623,7 +2794,7 @@ class WebServer:
             return {"agents": [], "error": str(exc)}
 
     # ---------------- Computer Use: 截屏 + OCR ----------------
-    def take_screenshot(self) -> Dict[str, Any]:
+    def take_screenshot(self) -> dict[str, Any]:
         """全屏截屏 → PNG → base64。
 
         可选依赖:
@@ -2700,7 +2871,7 @@ class WebServer:
             log.debug("WebServer.take_screenshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {"ok": False, "error": f"截屏失败: {exc}"}
 
-    def run_ocr(self, image_b64: str) -> Dict[str, Any]:
+    def run_ocr(self, image_b64: str) -> dict[str, Any]:
         """OCR 文本化：把截屏 base64 转成文本描述。
 
         可选依赖:
@@ -2733,7 +2904,7 @@ class WebServer:
             return {"ok": False, "error": f"OCR 预处理失败: {exc}"}
 
     # ---------------- 插件 / 工具 热插拔 ----------------
-    def plugins_snapshot(self) -> Dict[str, Any]:
+    def plugins_snapshot(self) -> dict[str, Any]:
         """可视化插件面板的数据: 工具 (按暴露分层分组) + 内核插件。
 
         两类都可热插拔 (无需重启、无需输命令):
@@ -2742,7 +2913,7 @@ class WebServer:
         """
         from ..tools.tiers import tier_of
 
-        tools_items: List[Dict[str, Any]] = []
+        tools_items: list[dict[str, Any]] = []
         try:
             reg = self.kernel.get("tool_registry") if self.kernel is not None else None
             if reg is not None:
@@ -2758,9 +2929,8 @@ class WebServer:
                     })
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.plugins_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
-        plugin_items: List[Dict[str, Any]] = []
+        plugin_items: list[dict[str, Any]] = []
         try:
             plugins = self.kernel.plugins if self.kernel is not None else {}
             for name, p in sorted(plugins.items()):
@@ -2774,7 +2944,6 @@ class WebServer:
                 })
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.plugins_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         return {"ok": True, "groups": [
             {"kind": "tool", "title": "工具", "items": tools_items},
@@ -2801,10 +2970,9 @@ class WebServer:
                     removed += 1
                 except Exception as exc:  # noqa: BLE001
                     log.warning("WebServer._unprovide_owned(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         return removed
 
-    def toggle_plugin(self, kind: str, name: str, enabled: bool) -> Dict[str, Any]:
+    def toggle_plugin(self, kind: str, name: str, enabled: bool) -> dict[str, Any]:
         """热插拔开关 (可逆)。返回 {ok, ...}。"""
         if kind == "tool":
             if enabled:
@@ -2820,7 +2988,6 @@ class WebServer:
                         a.exclude_tools = set(self._disabled_tools)
             except Exception as exc:  # noqa: BLE001
                 log.warning("WebServer.toggle_plugin(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             return {"ok": True, "kind": kind, "name": name, "enabled": enabled}
         if kind == "plugin":
             if self.kernel is None:
@@ -2880,7 +3047,7 @@ class WebServer:
             log.debug("WebServer._cfg(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return None
 
-    def mode_effort(self) -> Dict[str, Any]:
+    def mode_effort(self) -> dict[str, Any]:
         """当前生效模式 (standard/yolo/plan) 与推理投入 (low/medium/high)。
 
         优先级: Web 工作台里的手动覆盖 (self._mode) > 配置默认值。
@@ -2892,11 +3059,12 @@ class WebServer:
             mode = self._mode
         elif cfg is not None:
             try:
-                mode = str(cfg.get("mode.default", "standard") or "standard")
+                # mode.current 是运行时唯一权威 (§3); mode.default 仅偏好不参与权限。
+                mode = str(cfg.mode or "chat")
             except Exception:  # noqa: BLE001
-                mode = "standard"
+                mode = "chat"
         else:
-            mode = "standard"
+            mode = "chat"
         if self._effort:
             effort = self._effort
         elif cfg is not None:
@@ -2908,15 +3076,15 @@ class WebServer:
             effort = "high"
         return {"mode": mode, "effort": effort}
 
-    def apply_mode(self, mode: str) -> Dict[str, Any]:
+    def apply_mode(self, mode: str) -> dict[str, Any]:
         """设置运行模式并实时作用于当前所有会话 agent (以及后续新建的)。
 
-        五模式体系 (感通/灵码/闲聊/无界/协同)，旧三档 standard/yolo/plan 作为别名保留。
+        四模式体系 (chat/sync/auto/yolo)，旧三档 standard/yolo/plan 作为别名保留。
         使用 switch_mode 执行 R1–R7 切换规则校验，同时把覆盖写回配置。
         """
         mode = str(mode or "").strip().lower()
         # 五模式 ID + 旧三档别名
-        VALID_MODES = {"gantong", "lingma", "chat", "boundless", "collaboration",
+        VALID_MODES = {"chat", "sync", "auto", "yolo",
                         "standard", "yolo", "plan"}
         if mode not in VALID_MODES:
             return {"ok": False, "error": f"未知模式: {mode}"}
@@ -2933,10 +3101,9 @@ class WebServer:
                 cfg.data.setdefault("mode", {})["current"] = resolved
             except Exception as exc:  # noqa: BLE001
                 log.warning("WebServer.apply_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
-        # 向后兼容: boundless → yolo=True, chat → plan_mode=True
+        # 向后兼容: yolo → yolo=True, chat → plan_mode=True
         pm = resolved == "chat"
-        yl = resolved == "boundless"
+        yl = resolved == "yolo"
         with _SESSIONS_LOCK:
             for s in _SESSIONS.values():
                 a = s.get("agent")
@@ -2952,11 +3119,10 @@ class WebServer:
                         a.effective_tool_set()
                 except Exception as exc:  # noqa: BLE001
                     log.warning("WebServer.apply_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         return {"ok": True, "mode": resolved, "name": resolved, "reason": reason,
                 **self.mode_effort()}
 
-    def apply_effort(self, effort: str) -> Dict[str, Any]:
+    def apply_effort(self, effort: str) -> dict[str, Any]:
         """设置推理投入档位 (low/medium/high), 实时作用于配置 (agent 运行期读取)。"""
         effort = str(effort or "").strip().lower()
         if effort not in ("low", "medium", "high"):
@@ -2968,10 +3134,9 @@ class WebServer:
                 cfg.data.setdefault("agent", {})["effort"] = effort
             except Exception as exc:  # noqa: BLE001
                 log.warning("WebServer.apply_effort(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return {"ok": True, "effort": effort, **self.mode_effort()}
 
-    def git_status(self) -> Dict[str, Any]:
+    def git_status(self) -> dict[str, Any]:
         """工作区 git 状态: 当前分支 + 是否有未提交改动 (供前端展示分支 chip)。
 
         非 git 仓库 / git 缺失时优雅降级 (branch=None, dirty=False)。
@@ -2998,7 +3163,7 @@ class WebServer:
             log.debug("WebServer.git_status(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {"branch": None, "dirty": False, "repo": False}
 
-    def trust_status(self) -> Dict[str, Any]:
+    def trust_status(self) -> dict[str, Any]:
         """工作区信任状态 (对标 CLI 的 WorkspaceTrust / TUI prompt_trust)。"""
         try:
             from ..config.loader import home_dir
@@ -3010,7 +3175,7 @@ class WebServer:
             return {"path": self.workspace, "trust_level": "unknown",
                     "needs_confirmation": True}
 
-    def set_trust_level(self, level: str) -> Dict[str, Any]:
+    def set_trust_level(self, level: str) -> dict[str, Any]:
         """设置工作区信任级别并持久化。level ∈ trusted/limited/untrusted。"""
         level = str(level or "").strip().lower()
         if level not in ("trusted", "limited", "untrusted"):
@@ -3034,32 +3199,37 @@ class WebServer:
                             setattr(a.ctx, "workspace_trust_level", lvl)
                         except Exception as exc:  # noqa: BLE001
                             log.warning("WebServer.set_trust_level(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                            pass
             return {"ok": True, "level": level, **self.trust_status()}
         except Exception as exc:  # noqa: BLE001
             log.debug("WebServer.set_trust_level(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
-    def slash_commands(self) -> List[Dict[str, str]]:
-        """斜杠命令清单 (名称 + 描述), 供前端命令面板发现/补全 (与 TUI 共用同一权威清单)。"""
+    def slash_commands(self) -> list[dict[str, str]]:
+        """斜杠命令清单 (名称 + 描述 + 层级), 供前端命令面板发现/补全 (与 TUI 共用同一权威清单)。
+
+        tier 取值: core (空 "/" 菜单直接显示) / expert (需前缀或 /more 展开) /
+        hidden (仅 /help 全量列出)。前端据此实现 TUI 同款分层补全。
+        """
         try:
             from ..cli.cmd_slash import list_slash_commands, slash_command_meta
+            from ..cli.slash_tier import slash_command_tier
         except Exception as exc:  # noqa: BLE001
             log.debug("WebServer.slash_commands(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return []
         meta = slash_command_meta()
         out = []
         for name in list_slash_commands():
-            out.append({"name": name, "desc": meta.get(name, "")})
+            out.append({"name": name, "desc": meta.get(name, ""),
+                        "tier": slash_command_tier(name)})
         return out
 
     # ---------------- 设置 (对标 TUI 的 /config /model /permissions) ----------------
     # 通用标量设置: 前端据此渲染表单, 写回走 /api/config/set。
-    # type: enum(下拉) / int(数字) / float(小数) / bool(开关) / list(逗号分隔文本) / string(文本)
+    # 字段类型 (前端渲染用): enum(下拉) / int(数字) / float(小数) / bool(开关) / list(逗号分隔文本) / string(文本)
     # min/max 与 config/validate.py 的 _RULES 同口径 —— Web 端写入前就拦住越界值,
     # 而不是等 `tuan config validate` 才报错。
     # sec 即前端左侧导航分组, 需与 frontend.py 的 SET_CATS 保持一致。
-    _SETTINGS_META: List[Dict[str, Any]] = [
+    _SETTINGS_META: list[dict[str, Any]] = [
         # ---- 运行 ----
         {"sec": "运行", "key": "mode.default", "label": "运行模式", "type": "enum",
          "enum": ["standard", "plan", "yolo"], "hint": "plan=只读规划 / yolo=放权 / standard=默认"},
@@ -3219,13 +3389,13 @@ class WebServer:
             return v
         return value
 
-    def config_snapshot(self) -> Dict[str, Any]:
+    def config_snapshot(self) -> dict[str, Any]:
         """当前设置快照 (值 + 元数据 + 供应商/模型清单 + 已配置的密钥情况)。"""
         cfg = self._cfg()
-        values: Dict[str, Any] = {}
+        values: dict[str, Any] = {}
         for s in self._SETTINGS_META:
             values[s["key"]] = cfg.get(s["key"]) if cfg is not None else None
-        providers: List[Dict[str, Any]] = []
+        providers: list[dict[str, Any]] = []
         try:
             from ..config.loader import read_api_key
             from ..models.provider_catalog import ALL_PROVIDERS
@@ -3244,7 +3414,7 @@ class WebServer:
                     except Exception:  # noqa: BLE001
                         ids = []
                 # 免费/付费标注 (仅用于前端在模型名旁打标签)
-                tags: Dict[str, str] = {}
+                tags: dict[str, str] = {}
                 for raw in list(p.recommended_models or []):
                     mid, sep, tag = str(raw).partition("|")
                     if sep and tag.strip():
@@ -3259,7 +3429,6 @@ class WebServer:
                 })
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.config_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         model = {}
         if cfg is not None:
             model = {"provider": cfg.get("model.provider"), "model": cfg.get("model.model"),
@@ -3268,7 +3437,7 @@ class WebServer:
                 "providers": providers, "model": model,
                 "workspace": self.workspace, "engine": self.engine_label}
 
-    def apply_setting(self, key: str, value: Any) -> Dict[str, Any]:
+    def apply_setting(self, key: str, value: Any) -> dict[str, Any]:
         """写入单个设置 (持久化到用户层 config.yaml, 并作用于当前会话)。"""
         meta = next((s for s in self._SETTINGS_META if s["key"] == key), None)
         if meta is None:
@@ -3300,7 +3469,7 @@ class WebServer:
         return {"ok": True, "key": key, "value": coerced}
 
     def apply_model(self, provider: str, model: str, api_key: str = "",
-                    base_url: str = "", api_key_env: str = "") -> Dict[str, Any]:
+                    base_url: str = "", api_key_env: str = "") -> dict[str, Any]:
         """切换供应商/模型 (对标 CLI cmd_model), 可选同时写入 API Key。
 
         目录内供应商: 端点与密钥环境变量取预设; 目录外供应商 (自定义 OpenAI
@@ -3375,7 +3544,7 @@ class WebServer:
         return {"ok": True, "model": {"provider": provider, "model": model,
                 "base_url": cfg.get("model.base_url"), "api_key_env": env}, "note": key_note}
 
-    def apply_apikey(self, env: str, key: str) -> Dict[str, Any]:
+    def apply_apikey(self, env: str, key: str) -> dict[str, Any]:
         """设置 (key 非空) 或清除 (key 空) 某个供应商的 API Key。"""
         env = (env or "").strip()
         if not env or "=" in env:
@@ -3422,7 +3591,6 @@ class WebServer:
                 self._cfg().data.setdefault("agent", {})["effort"] = me["effort"]
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.make_agent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return agent
 
     def set_agent_factory(self, fn: Any) -> None:
@@ -3446,7 +3614,6 @@ class WebServer:
                     a.cancel()
         except Exception as exc:  # noqa: BLE001
             log.warning("WebServer.cancel_current(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def serve_forever(self, banner: Optional[Callable[[str, str, str], None]] = None) -> None:
         self._httpd = _WebHTTPServer((self.host, self.port), self)

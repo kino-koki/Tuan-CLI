@@ -54,7 +54,7 @@ def _resolve_workspace() -> Path:
     return ws
 
 
-def _load_ledger_events(ws: Path) -> List[Dict[str, Any]]:
+def _load_ledger_events(ws: Path) -> list[dict[str, Any]]:
     """从工作区 .tuan/ledger 读取全部变更凭证。"""
     ledger = ws / ".tuan" / "ledger"
     if not ledger.exists():
@@ -62,7 +62,7 @@ def _load_ledger_events(ws: Path) -> List[Dict[str, Any]]:
     cand = ledger if ledger.is_file() else (ledger / "events.jsonl")
     if not cand.exists():
         return []
-    events: List[Dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
     try:
         for line in cand.read_text(encoding="utf-8", errors="replace").splitlines():
             line = line.strip()
@@ -77,12 +77,12 @@ def _load_ledger_events(ws: Path) -> List[Dict[str, Any]]:
     return events
 
 
-def _summarize(events: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
     """聚合摘要: 按类型/文件统计。"""
     from ..core.diff_view import summarize_diff
 
-    by_type: Dict[str, int] = {}
-    by_file: Dict[str, Dict[str, int]] = {}
+    by_type: dict[str, int] = {}
+    by_file: dict[str, dict[str, int]] = {}
     added = removed = files = 0
     for ev in events:
         typ = str(ev.get("type") or "unknown")
@@ -99,7 +99,6 @@ def _summarize(events: List[Dict[str, Any]]) -> Dict[str, Any]:
                 files += f
             except Exception as exc:  # noqa: BLE001
                 log.warning("_summarize(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             bf = by_file.setdefault(path, {"edits": 0, "added": 0, "removed": 0})
             bf["edits"] += 1
     return {
@@ -123,15 +122,15 @@ def _render_plain_diff(old: str, new: str, filename: str) -> str:
     return "\n".join(diff)
 
 
-def _scope_stats(events: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _scope_stats(events: list[dict[str, Any]]) -> dict[str, Any]:
     """影响半径统计: 涉及文件数 / 操作数 / 文件清单 (第 94 个独特功能)。
 
     语义与 :meth:`core.ledger.MutationLedger.stats` 一致, 但基于
     **落盘变更凭证** (跨进程可用), 而非内存态 ``_records``。
     """
     files: set[str] = set()
-    by_type: Dict[str, int] = {}
-    by_file: Dict[str, int] = {}
+    by_type: dict[str, int] = {}
+    by_file: dict[str, int] = {}
     for ev in events:
         typ = str(ev.get("type") or "unknown")
         by_type[typ] = by_type.get(typ, 0) + 1

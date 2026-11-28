@@ -52,13 +52,13 @@ class TrajectoryEvent:
     seq: int
     ts: float
     event_type: str                # user / assistant / tool_call / tool / system / security / verify
-    payload: Dict[str, Any] = field(default_factory=dict)
+    payload: dict[str, Any] = field(default_factory=dict)
     source: str = ""               # 来源模块 (shell / mcp / safety / ...)
     tool_name: str = ""            # 工具名 (如有)
     duration_ms: float = 0.0       # 耗时 (毫秒)
     status: str = "ok"             # ok / error / denied / timeout
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "seq": self.seq, "ts": self.ts, "event_type": self.event_type,
             "payload": self.payload, "source": self.source,
@@ -72,16 +72,16 @@ class TrajectoryStats:
     """轨迹统计结果。"""
     total_events: int = 0
     total_duration_ms: float = 0.0
-    by_type: Dict[str, int] = field(default_factory=dict)
-    by_tool: Dict[str, int] = field(default_factory=dict)
-    by_status: Dict[str, int] = field(default_factory=dict)
-    by_source: Dict[str, int] = field(default_factory=dict)
-    tool_latencies: Dict[str, List[float]] = field(default_factory=dict)
+    by_type: dict[str, int] = field(default_factory=dict)
+    by_tool: dict[str, int] = field(default_factory=dict)
+    by_status: dict[str, int] = field(default_factory=dict)
+    by_source: dict[str, int] = field(default_factory=dict)
+    tool_latencies: dict[str, list[float]] = field(default_factory=dict)
     security_events: int = 0
     denied_events: int = 0
     error_events: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "total_events": self.total_events,
             "total_duration_ms": self.total_duration_ms,
@@ -104,7 +104,7 @@ class TrajectorySnapshot:
     """回放快照 (用于断点恢复 / 分叉)。"""
     session_id: str
     fork_point: int                # 分叉点序号
-    events: List[TrajectoryEvent]
+    events: list[TrajectoryEvent]
     created_at: float = 0.0
     label: str = ""
 
@@ -141,11 +141,11 @@ class TrajectoryReplay:
     def __init__(self, session_dir: Optional[Path] = None) -> None:
         self._session_dir = session_dir or Path.home() / ".tuan" / "sessions"
         self._snapshots_dir = self._session_dir / ".trajectories"
-        self._cache: Dict[str, List[TrajectoryEvent]] = {}
+        self._cache: dict[str, list[TrajectoryEvent]] = {}
 
     # ------------------------------------------------------------ 会话列表
 
-    def list_sessions(self, last_n: int = 20) -> List[Dict[str, Any]]:
+    def list_sessions(self, last_n: int = 20) -> list[dict[str, Any]]:
         """列出最近的会话。"""
         if not self._session_dir.exists():
             return []
@@ -181,7 +181,7 @@ class TrajectoryReplay:
         until_ts: Optional[float] = None,
         last_n: Optional[int] = None,
         on_event: Optional[Callable[[TrajectoryEvent], None]] = None,
-    ) -> List[TrajectoryEvent]:
+    ) -> list[TrajectoryEvent]:
         """回放会话事件流, 支持多维筛选。
 
         Args:
@@ -224,7 +224,6 @@ class TrajectoryReplay:
                     on_event(event)
                 except Exception as exc:
                     log.warning("TrajectoryReplay.replay(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
         return filtered
 
@@ -314,7 +313,7 @@ class TrajectoryReplay:
             log.debug("TrajectoryReplay.restore_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return None
 
-    def list_snapshots(self) -> List[Dict[str, Any]]:
+    def list_snapshots(self) -> list[dict[str, Any]]:
         """列出所有快照。"""
         if not self._snapshots_dir.exists():
             return []
@@ -332,7 +331,6 @@ class TrajectoryReplay:
                 })
             except Exception as exc:
                 log.warning("TrajectoryReplay.list_snapshots(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         return results
 
     # ------------------------------------------------------------ 导出
@@ -377,7 +375,7 @@ class TrajectoryReplay:
 
     # ------------------------------------------------------------ 内部方法
 
-    def _load_events(self, session_id: str) -> List[TrajectoryEvent]:
+    def _load_events(self, session_id: str) -> list[TrajectoryEvent]:
         """加载会话事件。"""
         if session_id in self._cache:
             return self._cache[session_id]
@@ -386,7 +384,7 @@ class TrajectoryReplay:
         if not session_file.exists():
             return []
 
-        events: List[TrajectoryEvent] = []
+        events: list[TrajectoryEvent] = []
         try:
             with open(session_file, "r", encoding="utf-8") as f:
                 seq = 0
@@ -413,12 +411,11 @@ class TrajectoryReplay:
                         continue
         except Exception as exc:
             log.warning("TrajectoryReplay._load_events(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         self._cache[session_id] = events
         return events
 
-    def _read_session_meta(self, path: Path) -> Dict[str, Any]:
+    def _read_session_meta(self, path: Path) -> dict[str, Any]:
         """读取会话元数据 (不加载全部事件)。"""
         meta = {"event_count": 0, "last_ts": 0, "duration_s": 0}
         first_ts = 0
@@ -439,7 +436,6 @@ class TrajectoryReplay:
                 meta["duration_s"] = round(meta["last_ts"] - first_ts, 1)
         except Exception as exc:
             log.warning("TrajectoryReplay._read_session_meta(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return meta
 
     def _save_snapshot(self, snapshot: TrajectorySnapshot) -> None:
@@ -459,4 +455,3 @@ class TrajectoryReplay:
             atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
         except Exception as exc:
             log.warning("TrajectoryReplay._save_snapshot(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass

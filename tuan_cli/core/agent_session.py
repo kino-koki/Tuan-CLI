@@ -17,17 +17,17 @@ log = logging.getLogger("tuan_cli.core.agent")
 
 class AgentSessionMixin:
     # ---- 跨 mixin 共享实例状态 (纯声明; 由 Agent.__init__ 初始化) ----
-    config: "Config"
+    config: Config
     session: Any
     turn_count: int
     context_manager: ContextManager
-    _obs: "AgentObservability"
-    _resilience: "AgentResilience"
+    _obs: AgentObservability
+    _resilience: AgentResilience
 
     # ---- 由兄弟 mixin 提供的方法 ----
     _notify_hook: Callable[..., None]
 
-    def load_history(self, messages: List[Dict[str, Any]],
+    def load_history(self, messages: list[dict[str, Any]],
                      system_prompt: Optional[str] = None) -> int:
         """C-4.6: 把历史消息完整装载进 agent 上下文 (恢复会话用)。
 
@@ -81,7 +81,7 @@ class AgentSessionMixin:
         return self._obs.cache_hit_rate()
 
 
-    def context_stats(self) -> Dict[str, Any]:
+    def context_stats(self) -> dict[str, Any]:
         """返回上下文统计: 预算、已用、压缩阈值等。"""
         budget = self.config.get("context.budget_tokens", 60000)
         estimated = estimate_messages(self.messages)
@@ -93,7 +93,7 @@ class AgentSessionMixin:
         }
 
 
-    def resilience_status(self) -> Dict[str, Any]:
+    def resilience_status(self) -> dict[str, Any]:
         """返回韧性组件 (熔断/限流/重试) 的运行状态 —— 委托给 AgentResilience。"""
         return self._resilience.status()
 
@@ -113,6 +113,6 @@ class AgentSessionMixin:
         return dropped
 
 
-    def _summarize(self, messages: List[Dict[str, Any]]) -> str:
+    def _summarize(self, messages: list[dict[str, Any]]) -> str:
         """从旧消息中提取结构化关键信息, 用于上下文压缩。"""
         return summarize_messages(messages)

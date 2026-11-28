@@ -26,7 +26,7 @@ def audit_log_path(home: Optional[Path] = None) -> Path:
 
 
 def append_event(
-    argv: List[str],
+    argv: list[str],
     decision: str,
     event: str = "blocked",
     detail: str = "",

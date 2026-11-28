@@ -119,19 +119,19 @@ class SkillMeta:
     path: Optional[Path] = None
     version: int = 1
     activation: str = "lazy"  # lazy | auto | always | proactive
-    triggers: List[str] = field(default_factory=list)
-    provides: List[str] = field(default_factory=list)
-    requires: List[str] = field(default_factory=list)
-    suggests: List[str] = field(default_factory=list)  # 交叉引用: 相关技能 slug
+    triggers: list[str] = field(default_factory=list)
+    provides: list[str] = field(default_factory=list)
+    requires: list[str] = field(default_factory=list)
+    suggests: list[str] = field(default_factory=list)  # 交叉引用: 相关技能 slug
     priority: int = 50  # 0-100
     scope: str = "session"  # session | project | global
     use_count: int = 0
     updated_at: float = 0.0
 
     # 条件
-    languages: List[str] = field(default_factory=list)
-    file_types: List[str] = field(default_factory=list)
-    project_types: List[str] = field(default_factory=list)
+    languages: list[str] = field(default_factory=list)
+    file_types: list[str] = field(default_factory=list)
+    project_types: list[str] = field(default_factory=list)
 
     @property
     def is_auto(self) -> bool:
@@ -152,10 +152,10 @@ class ActivationContext:
 
     task_text: str = ""
     workspace: str = "."
-    mentioned_skills: Set[str] = field(default_factory=set)
-    detected_languages: Set[str] = field(default_factory=set)
-    detected_project_types: Set[str] = field(default_factory=set)
-    detected_files: List[str] = field(default_factory=list)
+    mentioned_skills: set[str] = field(default_factory=set)
+    detected_languages: set[str] = field(default_factory=set)
+    detected_project_types: set[str] = field(default_factory=set)
+    detected_files: list[str] = field(default_factory=list)
 
 
 class EnhancedSkillManager:
@@ -172,7 +172,7 @@ class EnhancedSkillManager:
         self.dir = home / "skills"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.memory = memory_store
-        self._cache: Dict[str, SkillMeta] = {}
+        self._cache: dict[str, SkillMeta] = {}
         self._cache_time: float = 0
 
     # ============================================================ 读写 (兼容旧版)
@@ -238,7 +238,7 @@ class EnhancedSkillManager:
 
     def _parse(self, path: Path) -> SkillMeta:
         text = path.read_text(encoding="utf-8")
-        meta: Dict[str, Any] = {}
+        meta: dict[str, Any] = {}
         m = _FRONT_RE.match(text)
         body = text
         if m:
@@ -249,7 +249,7 @@ class EnhancedSkillManager:
             body = text[m.end():]
 
         # 解析列表字段 (YAML 简单列表: "[a, b]" 或 "a, b")
-        def _parse_list(val: str) -> List[str]:
+        def _parse_list(val: str) -> list[str]:
             if not val:
                 return []
             val = val.strip()
@@ -277,7 +277,7 @@ class EnhancedSkillManager:
             project_types=_parse_list(meta.get("project_types", "")),
         )
 
-    def list_all(self) -> List[SkillMeta]:
+    def list_all(self) -> list[SkillMeta]:
         now = time.monotonic()
         if self._cache and now - self._cache_time < 10.0:
             return list(self._cache.values())
@@ -288,7 +288,6 @@ class EnhancedSkillManager:
                 skills[s.name] = s
             except Exception as exc:
                 log.warning("EnhancedSkillManager.list_all(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         self._cache = skills
         self._cache_time = now
         return list(skills.values())
@@ -302,8 +301,8 @@ class EnhancedSkillManager:
     def activate_skills(
         self,
         ctx: ActivationContext,
-        explicit_mentions: Optional[List[str]] = None,
-    ) -> List[SkillMeta]:
+        explicit_mentions: Optional[list[str]] = None,
+    ) -> list[SkillMeta]:
         """根据上下文激活 skill, 解析依赖, 返回最终注入列表。
 
         激活流程:
@@ -319,7 +318,7 @@ class EnhancedSkillManager:
         """
         all_skills = {s.name: s for s in self.list_all()}
         mentions = set(explicit_mentions or ctx.mentioned_skills)
-        activated: Dict[str, SkillMeta] = {}
+        activated: dict[str, SkillMeta] = {}
 
         # Phase 1: 基础激活
         for name, skill in all_skills.items():
@@ -374,7 +373,7 @@ class EnhancedSkillManager:
         result = sorted(activated.values(), key=_sort_key)
         return result
 
-    def _triggers_match(self, triggers: List[str], task_text: str) -> bool:
+    def _triggers_match(self, triggers: list[str], task_text: str) -> bool:
         """检查 triggers 是否匹配任务文本。
 
         支持:
@@ -522,7 +521,7 @@ class EnhancedSkillManager:
                 return False
         return True
 
-    def _find_provider(self, capability: str, skills: Dict[str, SkillMeta]) -> Optional[SkillMeta]:
+    def _find_provider(self, capability: str, skills: dict[str, SkillMeta]) -> Optional[SkillMeta]:
         """查找提供指定能力的 skill (按 priority 排序取最高的)。"""
         providers = [
             s for s in skills.values()
@@ -565,7 +564,6 @@ class EnhancedSkillManager:
                         break
             except Exception as exc:
                 log.warning("EnhancedSkillManager.detect_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
         ctx.detected_files = files[:200]
         for f in files:
@@ -579,7 +577,7 @@ class EnhancedSkillManager:
     # ============================================================ 触发词提取
 
     @staticmethod
-    def _extract_triggers(text: str) -> List[str]:
+    def _extract_triggers(text: str) -> list[str]:
         """从文本中自动提取触发关键词。"""
         # 简单 TF 提取: 长度 > 3 的词, 去停用词
         stops = {
@@ -589,7 +587,7 @@ class EnhancedSkillManager:
             "一个", "我们", "可以", "使用", "进行", "通过",
         }
         words = re.findall(r"[\w\u4e00-\u9fff]{3,}", text.lower())
-        freq: Dict[str, int] = {}
+        freq: dict[str, int] = {}
         for w in words:
             if w not in stops:
                 freq[w] = freq.get(w, 0) + 1
@@ -599,7 +597,7 @@ class EnhancedSkillManager:
 
     # ============================================================ 渲染
 
-    def render_for_prompt(self, skills: List[SkillMeta], task_text: str = "") -> str:
+    def render_for_prompt(self, skills: list[SkillMeta], task_text: str = "") -> str:
         """把激活的 skill 渲染为系统提示注入文本。
 
         按相关性分组显示:

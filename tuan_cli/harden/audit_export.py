@@ -136,7 +136,7 @@ class AuditExporter:
         self.push_url = push_url
         self.push_timeout = push_timeout
         self.host = host
-        self._files: Dict[str, TextIO] = {}
+        self._files: dict[str, TextIO] = {}
         self._bus = None
         if out_dir:
             os.makedirs(out_dir, exist_ok=True)

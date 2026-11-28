@@ -70,7 +70,7 @@ class StepRequest:
         self._state = StepRequestState.MATERIALIZED
         self.on_settled()
 
-    def resolve_context_messages(self) -> List[Message]:
+    def resolve_context_messages(self) -> list[Message]:
         """物化时回灌到 loop 历史上下文的消息（子类实现）。"""
         raise NotImplementedError
 
@@ -96,7 +96,7 @@ class MessageStepRequest(StepRequest):
     def message(self) -> Message:
         return self._message
 
-    def resolve_context_messages(self) -> List[Message]:
+    def resolve_context_messages(self) -> list[Message]:
         return [self._message]
 
 
@@ -112,5 +112,5 @@ class ContinuationStepRequest(StepRequest):
             opts.mergeable = False
         super().__init__(opts)
 
-    def resolve_context_messages(self) -> List[Message]:
+    def resolve_context_messages(self) -> list[Message]:
         return []

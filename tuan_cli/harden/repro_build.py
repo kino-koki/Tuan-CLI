@@ -28,7 +28,7 @@ _HASH_PREFIX = "# lock-hash: "
 _PIP_TIMEOUT = 60.0
 
 
-def _pip_freeze() -> List[str]:
+def _pip_freeze() -> list[str]:
     """运行 ``pip freeze --all`` 返回原始行 (按依赖隔离, 可被测试 monkeypatch)。"""
     from ..core.proc import run_with_tree_kill
     proc = run_with_tree_kill(
@@ -40,7 +40,7 @@ def _pip_freeze() -> List[str]:
     return (proc.stdout or "").splitlines()
 
 
-def _normalize(lines: List[str]) -> List[str]:
+def _normalize(lines: list[str]) -> list[str]:
     """过滤掉空行/注释, 去掉环境相关行 (如 -e 可编辑安装 / 文件路径)。"""
     out = []
     for ln in lines:
@@ -53,7 +53,7 @@ def _normalize(lines: List[str]) -> List[str]:
     return sorted(out)
 
 
-def compute_lock_hash(normalized: List[str]) -> str:
+def compute_lock_hash(normalized: list[str]) -> str:
     payload = "\n".join(normalized).encode("utf-8")
     return "sha256:" + hashlib.sha256(payload).hexdigest()
 
@@ -101,7 +101,7 @@ def _read_lock_hash(path: str) -> str:
     return ""
 
 
-def verify_lock(path: str = "requirements.lock") -> Tuple[bool, List[str]]:
+def verify_lock(path: str = "requirements.lock") -> tuple[bool, list[str]]:
     """校验当前环境是否与锁文件一致。
 
     返回 (ok, diff_lines): ok=False 时 diff_lines 描述漂移。

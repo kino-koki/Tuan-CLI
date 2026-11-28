@@ -45,7 +45,7 @@ DETECTION_ORDER = [
 ]
 
 
-async def discover_agents() -> List[AgentInfo]:
+async def discover_agents() -> list[AgentInfo]:
     """并行探测所有代理, 返回 AgentInfo 列表 (按 DETECTION_ORDER 排序)。"""
     tasks = []
     for adapter_id in DETECTION_ORDER:
@@ -53,7 +53,7 @@ async def discover_agents() -> List[AgentInfo]:
         if adapter is not None:
             tasks.append(adapter.detect())
     infos = await asyncio.gather(*tasks, return_exceptions=True)
-    result: List[AgentInfo] = []
+    result: list[AgentInfo] = []
     for i, info in enumerate(infos):
         if isinstance(info, AgentInfo):
             result.append(info)
@@ -78,7 +78,7 @@ async def probe_agent(adapter_id: str) -> AgentInfo:
     return await adapter.detect()
 
 
-def summarize(infos: List[AgentInfo]) -> dict:
+def summarize(infos: list[AgentInfo]) -> dict:
     """把探测结果收敛成一行摘要 (供 UI / 状态栏 / 启动清单复用)。
 
     返回 {"online": n, "total": n, "verified": n, "line": "3/5 在线"}:

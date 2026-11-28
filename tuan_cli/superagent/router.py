@@ -51,26 +51,26 @@ class Router:
         self,
         agent: Any = None,
         work_mode: WorkMode = WorkMode.OBSERVE,
-        assess_fn: Optional[Callable[[Trigger], Dict[str, Any]]] = None,
+        assess_fn: Optional[Callable[[Trigger], dict[str, Any]]] = None,
         auto_rule: Optional[Callable[[Trigger], bool]] = None,
     ) -> None:
         self.agent = agent                    # 主 Agent (用于模型研判, 可注入)
         self.work_mode = work_mode            # 主动候选接单模式
         self.assess_fn = assess_fn            # 注入研判函数 (测试/可定制)
         self.auto_rule = auto_rule            # auto 模式的启用规则
-        self.threads: Dict[str, Thread] = {}
-        self.tickets: Dict[str, Ticket] = {}
-        self._sources: Dict[str, TriggerSource] = {}  # trigger_id -> source
+        self.threads: dict[str, Thread] = {}
+        self.tickets: dict[str, Ticket] = {}
+        self._sources: dict[str, TriggerSource] = {}  # trigger_id -> source
         self._worker_pool: Any = None
         self._bus: Any = None
         self._store: Any = None   # StateStore (引擎装配时注入, 工单动作落盘用)
-        self._listeners: List[Callable[[str, Dict[str, Any]], None]] = []
+        self._listeners: list[Callable[[str, dict[str, Any]], None]] = []
         self._assess_count = 0
         self._dispatch_count = 0
         # 跨任务上下文 (DeepSeek: Router 维护全局上下文, 供模型研判与 Worker 复用)。
         # 环形缓冲: 记录最近用户/外部对话片段, 让「外部事件研判」有对话背景可依,
         # 而不是孤立判断单条 Trigger。线程安全 (TUI 前台收消息, Watchdog 后台读)。
-        self._ctx: Deque[Dict[str, Any]] = deque(maxlen=40)
+        self._ctx: deque[dict[str, Any]] = deque(maxlen=40)
         self._ctx_lock = threading.RLock()
         self._ctx_ts = 0.0
 
@@ -78,17 +78,16 @@ class Router:
         self._worker_pool = worker_pool
         self._bus = bus
 
-    def add_listener(self, fn: Callable[[str, Dict[str, Any]], None]) -> None:
+    def add_listener(self, fn: Callable[[str, dict[str, Any]], None]) -> None:
         """监听 Router 决策 (事件名: dispatch / assess / ticket_update)。"""
         self._listeners.append(fn)
 
-    def _notify(self, name: str, payload: Dict[str, Any]) -> None:
+    def _notify(self, name: str, payload: dict[str, Any]) -> None:
         for fn in self._listeners:
             try:
                 fn(name, payload)
             except Exception as exc:  # noqa: BLE001
                 log.warning("Router._notify(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # ---------------------------------------------------------- 事件处理
 
@@ -106,7 +105,7 @@ class Router:
         content = (text or "").strip()
         if not content:
             return
-        entry: Dict[str, Any] = {
+        entry: dict[str, Any] = {
             "role": "user",
             "content": content[:500],
             "sender": sender or "你",
@@ -145,7 +144,7 @@ class Router:
             self._ctx_ts = max((it.get("ts", 0.0) for it in items), default=self._ctx_ts)
         return len(items)
 
-    def recent_context(self, limit: int = 10) -> List[Dict[str, Any]]:
+    def recent_context(self, limit: int = 10) -> list[dict[str, Any]]:
         """最近对话上下文 (供模型研判 / Worker 任务构建复用)。"""
         with self._ctx_lock:
             items = list(self._ctx)[-limit:]
@@ -201,7 +200,7 @@ class Router:
 
     # ---------------------------------------------------------- 研判
 
-    def _assess(self, trg: Trigger) -> Dict[str, Any]:
+    def _assess(self, trg: Trigger) -> dict[str, Any]:
         """第二级过滤: 模型研判是否需要行动。
 
         返回 {"actionable": bool, "would_accept": bool, "reason": str,
@@ -216,7 +215,7 @@ class Router:
             return self._model_assess(trg, base)
         return base
 
-    def _heuristic_assess(self, trg: Trigger) -> Dict[str, Any]:
+    def _heuristic_assess(self, trg: Trigger) -> dict[str, Any]:
         """无模型时的启发式研判 (可独立测试)。
 
         规则:
@@ -264,7 +263,7 @@ class Router:
             "observe_only": True,
         }
 
-    def _model_assess(self, trg: Trigger, base: Dict[str, Any]) -> Dict[str, Any]:
+    def _model_assess(self, trg: Trigger, base: dict[str, Any]) -> dict[str, Any]:
         """用主 Agent 模型做语义研判 (需要真实模型时注入, 测试桩返回 base)。"""
         # 主 Agent 的模型调用; 失败时退回启发式
         try:
@@ -272,7 +271,7 @@ class Router:
             prompt = (
                 "你是 Super-Agent 的 Router。判断下面这条外部事件是否需要启动工作。\n"
                 "规则: 明确请求 (修复/实现/处理) 应开单; 普通讨论只在明确指向缺陷/待办时开单;\n"
-                "无关闲聊不行动。只输出 JSON: {\"actionable\": bool, \"reason\": str, \"title\": str}\n\n"
+                "无关chat不行动。只输出 JSON: {\"actionable\": bool, \"reason\": str, \"title\": str}\n\n"
                 f"{ctx_block}\n"
                 f"来源: {trg.source.value}:{trg.channel}\n发送者: {trg.sender}\n内容: {trg.content}"
             )
@@ -315,7 +314,7 @@ class Router:
 
     # ---------------------------------------------------------- 分派
 
-    def _dispatch_ticket(self, trg: Trigger, decision: Dict[str, Any]) -> Optional[Ticket]:
+    def _dispatch_ticket(self, trg: Trigger, decision: dict[str, Any]) -> Optional[Ticket]:
         """创建工单并分派给 Worker。
 
         observe 模式 (推断候选) 不开单; 明确请求或 auto 模式开单。
@@ -480,7 +479,7 @@ class Router:
 
     # ---------------------------------------------------------- 状态
 
-    def on_worker_report(self, worker_id: str, report: Dict[str, Any]) -> None:
+    def on_worker_report(self, worker_id: str, report: dict[str, Any]) -> None:
         """Worker 汇报状态/结果 (Worker 不直接向用户回复)。"""
         ticket_id = report.get("ticket_id", "")
         ticket = self.tickets.get(ticket_id)
@@ -517,9 +516,9 @@ class Router:
                     log.warning("save_ticket failed on report: %s", ticket.ticket_id)
         self._notify("ticket_update", {"ticket_id": ticket.ticket_id, "report": report})
 
-    def ticket_summary(self) -> List[Dict[str, Any]]:
+    def ticket_summary(self) -> list[dict[str, Any]]:
         """工单状态快照 (面板用)。"""
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for t in self.tickets.values():
             out.append({
                 "ticket_id": t.ticket_id,
@@ -535,7 +534,7 @@ class Router:
         out.sort(key=lambda x: -x["updated_at"])
         return out
 
-    def metrics(self) -> Dict[str, Any]:
+    def metrics(self) -> dict[str, Any]:
         return {
             "threads": len(self.threads),
             "tickets": len(self.tickets),

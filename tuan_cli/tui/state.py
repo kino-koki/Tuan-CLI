@@ -35,6 +35,7 @@ class StateMixin:
     _render_footer: Callable[[], Any]
     _render_help_overlay: Callable[[], Any]
     _render_slash_menu: Callable[[], Any]
+    _render_todo_panel: Callable[[], Any]
     _show_welcome: Callable[[], None]
     _slash_menu_rows: Callable[[], int]
     _slogan_dispatch: Callable[..., Any]
@@ -105,8 +106,8 @@ class StateMixin:
         self._turn_started = 0.0
         self._last_streamed_ts = 0.0  # 流式最后更新时间, 驱动 idle 检测
 
-        # 模式: 标准五模式 ID (set_mode 统一解析; standard 别名 → collaboration)
-        self._mode = "collaboration"
+        # 模式: 标准四模式 ID (set_mode 统一解析; standard 别名 → sync)
+        self._mode = "sync"
         self._plan_mode = False
         self._permission_mode = "default"
         self._no_key = False
@@ -219,7 +220,6 @@ class StateMixin:
             _prefs.add_listener(self._on_vim_mode_changed)
         except Exception as exc:  # noqa: BLE001 - 偏好模块异常时静默保持默认 emacs 键位
             log.warning("StateMixin.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         # 对话区内容由 `_render_conversation` 自行按视口切片 (只返回当前可见的那些
         # 终端行), 因此**不注册** get_cursor_position —— 让它保持默认 Point(0,0):
         # 切片高度恰好等于窗口高度, Window 无需再自行滚动, 二者互不干扰。
@@ -230,17 +230,21 @@ class StateMixin:
         )
         self._footer_control = FormattedTextControl(self._render_footer)
         # Codex CLI 风格输入区: 无边框, 左 "›" 前缀 (bold primary, 2 列),
+        # Codex CLI 风格输入区: 无边框, 左 "›" 前缀 (bold primary, 2 列),
         # 空输入时显示 dim 灰 placeholder "Ask Codex to do anything"。
         # prompt_toolkit 3.0.53 无 placeholder 参数, 用 _PlaceholderProcessor 注入。
+        #
+        # multiline=True —— Claude Code / Codex 同款: Shift+Enter / Alt+Enter /
+        # Ctrl+J 插入换行, Enter 提交 (见 interact.py 的 kb.add("enter") 覆盖
+        # 默认 is_multiline new-line 行为)。高度随内容行数增长, 最多 10 行。
+        # wrap_lines=False 保持单行横向滚动 (避免中文/宽字符贴右边界触发裁剪式
+        # 软换行的 IME 错位问题), 多行内容靠 \n 显式换行。
         self._input = TextArea(
             prompt=FormattedText([("class:primary", "› ")]),
-            multiline=False,
-            # 单行输入必须横向滚动: 若 wrap_lines=True 且 height=1, 中文/宽字符贴到
-            # 右边界触发裁剪式软换行 → 最后列宽核算错一位, 高亮重绘(思考动画)把错位
-            # 残影卷进输入栏, 表现为 IME 打字/粘贴/英文全变乱码。
+            multiline=True,
             wrap_lines=False,
             scrollbar=False,
-            height=1,
+            height=Dimension(min=1, max=10, preferred=self._input_preferred_height()),
             history=InMemoryHistory(),
             # 空输入时显示 Codex 同款 placeholder "Ask Codex to do anything"。
             # cast: 无 prompt_toolkit 时 _PlaceholderProcessor 退化为占位类 (见
@@ -257,7 +261,6 @@ class StateMixin:
             self._input.buffer.on_text_changed += self._on_input_changed
         except Exception as exc:  # noqa: BLE001 - 测试桩/旧版 pt 无该事件时静默降级
             log.warning("StateMixin.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         # 输入区: Codex 风格无边框 (仅 "› " 前缀 + 底部状态条), 直接占满底部。
         # 移除早期三层 ╭─╮ 细边框 —— Codex 输入区与消息区之间无绘制边框,
@@ -399,7 +402,6 @@ class StateMixin:
                 enable_virtual_terminal()
         except Exception as exc:
             log.warning("StateMixin.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         # 鼠标滚轮回看历史 (Claude Code 同款)。开启后终端把滚轮上报为转义序列,
         # 代价是**鼠标左键拖选复制被终端截走**(选不中文字)。可用
@@ -459,11 +461,9 @@ class StateMixin:
                     return
             except Exception as exc:
                 log.warning("StateMixin._push_history(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
             history.append_string(text)
         except Exception as exc:
             log.warning("StateMixin._push_history(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
 
     # ============================================================ 启动引导 (加载屏)
@@ -536,7 +536,6 @@ class StateMixin:
             mod_logger.propagate = False
         except Exception as exc:  # noqa: BLE001
             log.warning("StateMixin.attach_ui(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def detach_ui(self) -> None:
         """撤销 attach_ui 的全局副作用, 恢复被替换的 _ui_singleton._ui 与 logger。
@@ -645,7 +644,6 @@ class StateMixin:
                                                     cls="class:dim")
                 except Exception as exc:  # noqa: BLE001 - 事件展示绝不阻断引擎
                     log.warning("StateMixin._bind_superagent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             eng.router.add_listener(_on_sa_event)
 
@@ -665,12 +663,10 @@ class StateMixin:
                             cls="class:error")
                 except Exception as exc:  # noqa: BLE001
                     log.warning("StateMixin._bind_superagent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
             eng._on_speculate_result = _on_spec_result
         except Exception as exc:  # noqa: BLE001 - Super-Agent 绑定失败不阻断 TUI 启动
             log.warning("StateMixin._bind_superagent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     def set_no_key(self, no_key: bool, env: str = "") -> None:
         """刷新"未配置 API Key"横幅状态 (配置密钥后立即清除, 无需重启会话)。"""
@@ -695,7 +691,6 @@ class StateMixin:
             agent.ctx.confirm = self.confirm
         except Exception as exc:
             log.warning("StateMixin.set_ready(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         if mode:
             # 显式传入的运行模式优先 (standard / yolo / plan)
             self.set_mode(mode)
@@ -724,7 +719,6 @@ class StateMixin:
             self.append_log(t("tui.scroll_hint"), cls="class:textdim")
         except Exception as exc:  # noqa: BLE001
             log.warning("StateMixin.set_ready(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         self._reset_renderer()
         if self._app and self._app.is_running:
             self._app.invalidate()
@@ -765,7 +759,6 @@ class StateMixin:
                     r.erase(leave_alternate_screen=False)
                 except Exception as exc:
                     log.warning("StateMixin._do_reset(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
                 if hasattr(r, "reset"):
                     try:
                         # 关键: 显式留在备用屏内, 避免 quit_alternate_screen()
@@ -774,7 +767,6 @@ class StateMixin:
                         r.reset()
             except Exception as exc:
                 log.warning("StateMixin._do_reset(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
         try:
             loop = getattr(app, "loop", None)
@@ -783,7 +775,6 @@ class StateMixin:
                 return
         except Exception as exc:
             log.warning("StateMixin._reset_renderer(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         _do_reset()
 
     def boot_error(self, message: str) -> None:
@@ -919,31 +910,27 @@ class StateMixin:
     def set_mode(self, mode: str) -> None:
         """设置运行模式, 底部状态栏徽标随之更新。
 
-        接受旧三档别名 (standard / yolo / plan) 与五模式 ID (gantong / lingma /
-        chat / boundless / collaboration), 统一经 modes.registry.resolve_mode_id
-        解析为标准五模式 ID 后存 ``self._mode``。展示名 (徽标文本) 用中文名,
-        徽标颜色按等级映射 (见 ``_mode_badge_style``)。
+        接受历史别名 (standard / plan / gantong / lingma / collaboration /
+        boundless) 与四模式 ID (auto / chat / sync / yolo), 统一经
+        modes.registry.resolve_mode_id 解析为标准四模式 ID 后存 ``self._mode``。
+        展示名 (徽标文本) 用英文 ID, 徽标颜色按等级映射 (见 ``_mode_badge_style``)。
 
         兼容: plan 别名解析为 chat, 同时保持 ``_plan_mode`` 语义 (plan 是只读
-        规划态, 独立于五模式, 徽标仍以 plan 呈现)。
+        规划态, 独立于四模式, 徽标仍以 plan 呈现)。
         """
-        raw = (mode or "standard").strip().lower()
-        # plan 是只读规划态, 保留为独立徽标 (不并入五模式 ID)
+        raw = (mode or "sync").strip().lower()
+        # plan 是只读规划态, 保留为独立徽标 (不并入四模式 ID)
         if raw == "plan":
             self._plan_mode = True
             self._mode = "plan"
-        elif raw == "auto":
-            # auto 是内部标记 (Claude Code Auto Mode), 按 standard 呈现, 不改变五模式。
-            self._plan_mode = False
-            self._mode = "standard"
         else:
             self._plan_mode = False
             try:
                 from ..modes.registry import resolve_mode_id
-                self._mode = resolve_mode_id(raw)   # 标准五模式 ID
+                self._mode = resolve_mode_id(raw)   # 标准四模式 ID
             except Exception:
-                # 未知/未初始化 (modes 不可用): 保守回退为 standard, 绝不抛给渲染帧。
-                self._mode = "standard"
+                # 未知/未初始化 (modes 不可用): 保守回退为 sync, 绝不抛给渲染帧。
+                self._mode = "sync"
         if self._app and self._app.is_running:
             self._app.invalidate()
 
@@ -952,7 +939,7 @@ class StateMixin:
         if enabled:
             self._mode = "plan"
         elif self._mode == "plan":
-            self._mode = "standard"
+            self._mode = "sync"
 
     def set_context_info(self, estimated: int, budget: int) -> None:
         self._ctx_tokens = int(estimated)
@@ -1133,7 +1120,6 @@ class StateMixin:
             app.invalidate()
         except Exception as exc:  # noqa: BLE001
             log.warning("StateMixin.confirm(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         # 阻塞等待用户应答。带 0.5s 心跳轮询是防死锁兜底: 若卡片被取消或应用
         # 已退出 (用户 Ctrl-Q), 不能让工具线程永远挂在这里。
@@ -1231,7 +1217,6 @@ class StateMixin:
             app.invalidate()
         except Exception as exc:  # noqa: BLE001
             log.warning("StateMixin.ask_user(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         # 阻塞等待。0.5s 心跳轮询防死锁: 卡片被取消或应用退出时不能永远挂着。
         while not done.wait(timeout=0.5):
@@ -1269,7 +1254,6 @@ class StateMixin:
                             cls="class:success")
         except Exception as exc:  # noqa: BLE001
             log.warning("StateMixin._resolve_ask(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         ev = pending.get("event")
         if ev is not None:
             ev.set()
@@ -1341,7 +1325,6 @@ class StateMixin:
             set_terminal_title(TERMINAL_TITLE)
         except Exception as exc:  # noqa: BLE001 - 标题设置绝不阻断启动
             log.warning("StateMixin.run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         animator = threading.Thread(target=self._animate, name="tuan-anim", daemon=True)
         animator.start()
         try:

@@ -85,7 +85,7 @@ class FriendlyTemplate:
 # ------------------------------------------------------------------ 契约固定文案
 # C-2.3 / C-2.4 / C-2.5 逐字采用契约措辞, 不要意译改写。
 
-TEMPLATES: Dict[str, FriendlyTemplate] = {
+TEMPLATES: dict[str, FriendlyTemplate] = {
     "auth": FriendlyTemplate(
         title="API Key 无效或已过期",
         reason="模型服务端拒绝了本次认证请求。",
@@ -142,7 +142,7 @@ def friendly_for(exc: Exception) -> Optional[FriendlyTemplate]:
     供 error_handler 在外部分类之上叠加业务模板 (优先采用固定文案)。
     """
     if isinstance(exc, TuanCliError):
-        fields: Dict[str, Any] = {}
+        fields: dict[str, Any] = {}
         if isinstance(exc, ModelError):
             # ModelError 的 message 通常就是模型名
             fields["model"] = exc.message or "(未指定)"

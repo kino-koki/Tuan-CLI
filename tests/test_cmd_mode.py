@@ -69,8 +69,8 @@ class TestCapText:
     def test_denied(self):
         assert "禁用" in P._cap_text("chat", "shell", False)
 
-    def test_denied_boundless(self):
-        r = P._cap_text("boundless", "shell", False)
+    def test_denied_yolo(self):
+        r = P._cap_text("yolo", "shell", False)
         assert "平台策略" in r
 
     def test_allowed_with_qualifier(self):
@@ -139,17 +139,17 @@ class TestModeSwitch:
     def test_switch_denied(self, monkeypatch):
         monkeypatch.setattr(P, "switch_mode",
                             lambda target, **k: (False, "denied"))
-        assert P.cmd_mode(_args(mode_cmd="switch", mode_id="boundless")) == 1
+        assert P.cmd_mode(_args(mode_cmd="switch", mode_id="yolo")) == 1
 
     def test_switch_value_error(self, monkeypatch):
         monkeypatch.setattr(P, "switch_mode",
                             lambda target, **k: (_ for _ in ()).throw(ValueError("v")))
-        assert P.cmd_mode(_args(mode_cmd="switch", mode_id="boundless")) == 1
+        assert P.cmd_mode(_args(mode_cmd="switch", mode_id="yolo")) == 1
 
     def test_switch_other_error(self, monkeypatch):
         monkeypatch.setattr(P, "switch_mode",
                             lambda target, **k: (_ for _ in ()).throw(RuntimeError("x")))
-        assert P.cmd_mode(_args(mode_cmd="switch", mode_id="boundless")) == 1
+        assert P.cmd_mode(_args(mode_cmd="switch", mode_id="yolo")) == 1
 
     def test_switch_kernel_fail_ok(self, monkeypatch):
         monkeypatch.setattr(P, "switch_mode", lambda target, **k: (True, "ok"))

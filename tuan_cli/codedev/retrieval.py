@@ -48,6 +48,26 @@ STOPWORDS = {
     "should", "want", "how", "can", "will", "the", "my", "our", "their",
 }
 
+# ── 索引正则预编译 (性能: 逐文件索引时原先在函数体内 re.compile) ──
+_RE_JSLIKE = re.compile(
+    r"(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)"
+    r"|(?:export\s+)?class\s+([A-Za-z0-9_]+)"
+    r"|(?:const|let|var)\s+([A-Za-z0-9_]+)\s*="
+    r"|(?:export\s+)?(?:async\s+)?function\s*\*\s*([A-Za-z0-9_]+)"
+)
+_RE_RUST = re.compile(
+    r"(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)"
+    r"|(?:pub\s+)?struct\s+([A-Za-z0-9_]+)"
+    r"|(?:pub\s+)?enum\s+([A-Za-z0-9_]+)"
+    r"|(?:pub\s+)?trait\s+([A-Za-z0-9_]+)"
+    r"|(?:pub\s+)?type\s+([A-Za-z0-9_]+)"
+    r"|(?:pub\s+)?mod\s+([A-Za-z0-9_]+)"
+)
+_RE_RUST_IMPL = re.compile(r"impl(?:<[^>]*>)?\s+\w+\s*")
+_RE_RUST_FN = re.compile(r"(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)")
+_RE_GO_FUNC = re.compile(r"func\s+(?:\([^)]+\)\s+)?([A-Za-z0-9_]+)")
+_RE_GO_TYPE = re.compile(r"type\s+([A-Za-z0-9_]+)\s+(struct|interface)")
+
 # 中文开发术语 → 英文关键词（帮助中文任务命中英文符号名）
 ZH_TO_EN = {
     "登录": "login", "登出": "logout", "注销": "logout", "注册": "register signup",
@@ -75,17 +95,17 @@ _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
-def _split_ident(name: str) -> List[str]:
+def _split_ident(name: str) -> list[str]:
     """把 camelCase / snake_case / PascalCase 拆成小写 token 列表。"""
     parts = _CAMEL_RE.sub(" ", name).split()
-    out: List[str] = []
+    out: list[str] = []
     for p in parts:
         out.extend(t for t in p.split("_") if t)
     return [t.lower() for t in out if t]
 
 
-def _tokenize(text: str) -> List[str]:
-    toks: List[str] = []
+def _tokenize(text: str) -> list[str]:
+    toks: list[str] = []
     for raw in _TOKEN_RE.findall(text.lower()):
         # 还原中文映射里可能带空格的英文短语
         toks.append(raw)
@@ -94,7 +114,7 @@ def _tokenize(text: str) -> List[str]:
         if zh in text:
             toks.extend(en.split())
     # 去停用词 + 拆标识符
-    out: List[str] = []
+    out: list[str] = []
     for t in toks:
         if t in STOPWORDS:
             continue
@@ -110,10 +130,10 @@ class Symbol:
     start: int                # 1-indexed 起始行
     end: int                  # 1-indexed 结束行
     doc: str = ""
-    refs: Set[str] = field(default_factory=set)   # 该符号引用到的名字（含导入）
-    tokens: Set[str] = field(default_factory=set)  # 检索用 token 集合
+    refs: set[str] = field(default_factory=set)   # 该符号引用到的名字（含导入）
+    tokens: set[str] = field(default_factory=set)  # 检索用 token 集合
 
-    def score(self, qtokens: Set[str]) -> float:
+    def score(self, qtokens: set[str]) -> float:
         if not qtokens:
             return 0.0
         name_tokens = set(_split_ident(self.name))
@@ -130,13 +150,13 @@ class RetrievalHit:
     symbol: Symbol
     score: float
     snippet: str             # 带行号的代码片段
-    neighbors: List[Symbol]  # 调用图邻居（被谁调用 / 调用了谁）
+    neighbors: list[Symbol]  # 调用图邻居（被谁调用 / 调用了谁）
 
 
 @dataclass
 class RetrievalResult:
     query: str
-    hits: List[RetrievalHit]
+    hits: list[RetrievalHit]
     files_scanned: int
     symbols_indexed: int
     elapsed_ms: float
@@ -145,7 +165,7 @@ class RetrievalResult:
         """把检索结果渲染成可直接塞进 prompt 的 context pack。"""
         if not self.hits:
             return "(检索未命中相关代码, 任务可能是全新模块)"
-        lines: List[str] = []
+        lines: list[str] = []
         lines.append(f"# 相关代码上下文（检索自 {self.files_scanned} 个文件, "
                      f"{self.symbols_indexed} 个符号, 耗时 {self.elapsed_ms:.0f}ms）")
         for i, h in enumerate(self.hits, 1):
@@ -166,16 +186,16 @@ class CodeIndex:
     """项目级符号索引（确定性, 无模型）。"""
 
     def __init__(self) -> None:
-        self.symbols: List[Symbol] = []
-        self._by_file: Dict[str, List[Symbol]] = {}
-        self._name_index: Dict[str, List[int]] = {}   # 小写名字 → symbol 下标
-        self._inv: Dict[str, List[int]] = {}          # token → symbol 下标
+        self.symbols: list[Symbol] = []
+        self._by_file: dict[str, list[Symbol]] = {}
+        self._name_index: dict[str, list[int]] = {}   # 小写名字 → symbol 下标
+        self._inv: dict[str, list[int]] = {}          # token → symbol 下标
         self.root: Optional[str] = None
         self.files_scanned = 0
-        self._file_meta: Dict[str, float] = {}        # rel → mtime (磁盘缓存指纹)
+        self._file_meta: dict[str, float] = {}        # rel → mtime (磁盘缓存指纹)
 
     # ------------------------------------------------------------------ 构建
-    def build(self, root: str | Path, skip_dirs: Optional[Set[str]] = None) -> "CodeIndex":
+    def build(self, root: str | Path, skip_dirs: Optional[set[str]] = None) -> CodeIndex:
         root = Path(root)
         self.root = str(root)
         skip = (skip_dirs or DEFAULT_SKIP_DIRS)
@@ -183,7 +203,7 @@ class CodeIndex:
             self._index_file(root, path)
         return self
 
-    def _iter_files(self, root: Path, skip: Set[str]) -> Any:
+    def _iter_files(self, root: Path, skip: set[str]) -> Any:
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if d not in skip]
             for fn in filenames:
@@ -227,10 +247,10 @@ class CodeIndex:
         except SyntaxError:
             return
         lines = text.splitlines()
-        module_imports: Set[str] = set()
+        module_imports: set[str] = set()
 
-        def _collect_refs(node: ast.AST) -> Set[str]:
-            refs: Set[str] = set()
+        def _collect_refs(node: ast.AST) -> set[str]:
+            refs: set[str] = set()
             for n in ast.walk(node):
                 if isinstance(n, ast.Name):
                     refs.add(n.id)
@@ -254,14 +274,14 @@ class CodeIndex:
                     if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         self._emit_py(rel, sub, lines, module_imports, prefix=f"{node.name}.")
 
-    def _emit_py(self, rel: Any, node: Any, lines: Any, imports: Set[str], prefix: str) -> None:
+    def _emit_py(self, rel: Any, node: Any, lines: Any, imports: set[str], prefix: str) -> None:
         name = prefix + node.name
         start, end = getattr(node, "lineno", 1), getattr(node, "end_lineno", 1)
         doc = ast.get_docstring(node) or ""
         refs = set(imports)
         refs |= {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
         refs |= {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
-        toks: Set[str] = set(_split_ident(name))
+        toks: set[str] = set(_split_ident(name))
         toks |= set(_tokenize(doc))
         toks |= {x for d in refs for x in _split_ident(d)}
         kind = "class" if isinstance(node, ast.ClassDef) else "method" if prefix else "function"
@@ -269,12 +289,7 @@ class CodeIndex:
 
     def _index_jslike(self, rel: str, text: str) -> None:
         lines = text.splitlines()
-        pat = re.compile(
-            r"(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)"
-            r"|(?:export\s+)?class\s+([A-Za-z0-9_]+)"
-            r"|(?:const|let|var)\s+([A-Za-z0-9_]+)\s*="
-            r"|(?:export\s+)?(?:async\s+)?function\s*\*\s*([A-Za-z0-9_]+)"
-        )
+        pat = _RE_JSLIKE
         for m in pat.finditer(text):
             name = next(g for g in m.groups() if g)
             start = text[:m.start()].count("\n") + 1
@@ -290,14 +305,7 @@ class CodeIndex:
     def _index_rust(self, rel: str, text: str) -> None:
         """Rust: fn / struct / enum / trait / impl / pub mod / type alias."""
         lines = text.splitlines()
-        pat = re.compile(
-            r"(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)"
-            r"|(?:pub\s+)?struct\s+([A-Za-z0-9_]+)"
-            r"|(?:pub\s+)?enum\s+([A-Za-z0-9_]+)"
-            r"|(?:pub\s+)?trait\s+([A-Za-z0-9_]+)"
-            r"|(?:pub\s+)?type\s+([A-Za-z0-9_]+)"
-            r"|(?:pub\s+)?mod\s+([A-Za-z0-9_]+)"
-        )
+        pat = _RE_RUST
         for m in pat.finditer(text):
             name = next(g for g in m.groups() if g)
             start = text[:m.start()].count("\n") + 1
@@ -309,8 +317,8 @@ class CodeIndex:
             kind = "function" if "fn" in m.group(0) else "class"
             self._register(Symbol(name, kind, rel, start, end, doc, set(), toks))
         # impl 块内的方法
-        impl_pat = re.compile(r"impl(?:<[^>]*>)?\s+\w+\s*")
-        fn_in_impl = re.compile(r"(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)")
+        impl_pat = _RE_RUST_IMPL
+        fn_in_impl = _RE_RUST_FN
         for impl_m in impl_pat.finditer(text):
             impl_start = text[:impl_m.start()].count("\n") + 1
             brace_start = text.find('{', impl_m.end())
@@ -344,8 +352,8 @@ class CodeIndex:
     def _index_go(self, rel: str, text: str) -> None:
         """Go: func / type struct / type interface / package-level const/var."""
         lines = text.splitlines()
-        func_pat = re.compile(r"func\s+(?:\([^)]+\)\s+)?([A-Za-z0-9_]+)")
-        type_pat = re.compile(r"type\s+([A-Za-z0-9_]+)\s+(struct|interface)")
+        func_pat = _RE_GO_FUNC
+        type_pat = _RE_GO_TYPE
         for m in func_pat.finditer(text):
             name = m.group(1)
             start = text[:m.start()].count("\n") + 1
@@ -374,7 +382,7 @@ class CodeIndex:
             # 整句都没拆出 token（纯标点等）：退化为按文件列表返回
             qtoks = set(_split_ident(query)) or {"main"}
 
-        scored: List[Tuple[float, int]] = []
+        scored: list[tuple[float, int]] = []
         for idx, sym in enumerate(self.symbols):
             s = sym.score(qtoks)
             if s > 0:
@@ -382,8 +390,8 @@ class CodeIndex:
         scored.sort(key=lambda x: x[0], reverse=True)
         scored = scored[: top_k * 3]  # 候选放大, 后面按文件去重
 
-        hits: List[RetrievalHit] = []
-        seen_files: Set[str] = set()
+        hits: list[RetrievalHit] = []
+        seen_files: set[str] = set()
         for score, idx in scored:
             if len(hits) >= top_k:
                 break
@@ -412,15 +420,15 @@ class CodeIndex:
             return ""
         lo = max(1, sym.start - ctx_lines)
         hi = min(len(lines), sym.end + ctx_lines)
-        out: List[str] = []
+        out: list[str] = []
         for ln in range(lo, hi + 1):
             out.append(f"{ln:>5} | {lines[ln - 1]}")
         return "\n".join(out)
 
-    def _neighbors(self, sym: Symbol, max_n: int = 4) -> List[Symbol]:
+    def _neighbors(self, sym: Symbol, max_n: int = 4) -> list[Symbol]:
         """关联符号：优先返回「引用了该符号名字」的其它符号（调用图邻居）,
         不足时用同文件模块内符号补齐（弱模型最需看到同模块上下文）。"""
-        out: List[Symbol] = []
+        out: list[Symbol] = []
         sym_tokens = set(_split_ident(sym.name))
         for other in self.symbols:
             if other is sym:
@@ -439,7 +447,7 @@ class CodeIndex:
 
     # ------------------------------------------------------------------ 增量更新
 
-    def update_incremental(self, root: str | Path, skip_dirs: Optional[Set[str]] = None) -> int:
+    def update_incremental(self, root: str | Path, skip_dirs: Optional[set[str]] = None) -> int:
         """增量更新索引: 只重新索引变更/新增的文件, 跳过未变化的文件。
 
         返回新增/更新的符号数。适合频繁调用 (如 DevLoop 每轮验证后刷新)。
@@ -451,7 +459,7 @@ class CodeIndex:
             return len(self.symbols)
         skip = skip_dirs or DEFAULT_SKIP_DIRS
         updated = 0
-        current_files: Set[str] = set()
+        current_files: set[str] = set()
         for path in self._iter_files(root, skip):
             rel = str(path.relative_to(root))
             current_files.add(rel)
@@ -524,7 +532,7 @@ class CodeIndex:
                 return False
         return True
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """序列化 (不含派生索引, 加载时重建)。"""
         return {
             "version": 1,
@@ -559,7 +567,7 @@ class CodeIndex:
             return False
 
     @classmethod
-    def load(cls, path: str | Path) -> Optional["CodeIndex"]:
+    def load(cls, path: str | Path) -> Optional[CodeIndex]:
         """从磁盘加载索引; 失败/版本不符返回 None。"""
         import json
 
@@ -587,7 +595,7 @@ class CodeIndex:
         return idx
 
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         return {
             "files_scanned": self.files_scanned,
             "symbols_indexed": len(self.symbols),

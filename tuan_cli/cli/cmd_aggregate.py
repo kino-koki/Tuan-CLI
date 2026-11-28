@@ -28,7 +28,7 @@ from typing import Any, Dict, List
 from ..ui.plain_console import console
 
 
-def _load_results(path: str) -> List[Dict[str, Any]]:
+def _load_results(path: str) -> list[dict[str, Any]]:
     """从 JSON 文件加载多 Agent 结果。"""
     src = path.strip()
     if src.startswith("@"):
@@ -44,7 +44,7 @@ def _load_results(path: str) -> List[Dict[str, Any]]:
             raise ValueError(f"无法解析结果: {path!r}") from None
     if not isinstance(raw, list):
         raise ValueError("结果必须是 JSON 数组")
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for item in raw:
         if not isinstance(item, dict):
             raise ValueError("结果项必须是对象")
@@ -52,7 +52,7 @@ def _load_results(path: str) -> List[Dict[str, Any]]:
     return out
 
 
-def _demo_results() -> List[Dict[str, Any]]:
+def _demo_results() -> list[dict[str, Any]]:
     """内置示例: 含重复 (相似) 与冲突的结果。"""
     return [
         {"task_id": "T1", "agent_id": "agent_a", "role": "implementer",

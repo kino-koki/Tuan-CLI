@@ -1,12 +1,11 @@
-"""测试: 五模式提示词装配器（§4.6 提示词验收）。
+﻿"""测试: 四模式提示词装配器（§4.6 提示词验收）。
 
 覆盖:
-    - 五模式各输出三份非空提示词
-    - 锚点校验: 感通含 "72 份" 或 "companies"; 灵码含 "不承诺";
-      闲聊含 "物理禁用"; 无界含 "硬红线"; 协同含 "草稿"
+    - 四模式各输出三份非空提示词
+    - 锚点校验: auto含 "companies"; chat含 "物理禁用"; yolo含 "硬红线"; sync含 "草稿"
     - 全文检索旧名 "灵感"/"无限"/"工作模式" → 0 命中（旧名不出现）
     - 无效模式 ID 抛出 ValueError
-    - 历史三档别名 (standard/yolo/plan) 全部仍可解析
+    - 历史三档别名 (standard/plan) 全部仍可解析
 """
 from __future__ import annotations
 
@@ -24,8 +23,8 @@ def _blob(prompts: ModePrompts) -> str:
 
 
 # 旧名检索规则：
-#   "灵感"  —— 旧名（感通模式曾用名），提示词中应以 "感通" 出现，不得含 "灵感"。
-#   "无限"  —— 旧名（无界模式曾用名）。提示词含 "无限制"（不等于无限制），
+#   "灵感"  —— 旧名，提示词中不得出现。
+#   "无限"  —— 旧名。提示词含 "无限制"（不等于无限制），
 #              此为常见汉语词，非旧模式名；用负向先行断言排除 "无限制" 误命中。
 #   "工作模式" —— 旧名（泛指），提示词中不得出现。
 _LEGACY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -36,13 +35,13 @@ _LEGACY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 # =====================================================================
-# 五模式各输出三份非空提示词
+# 四模式各输出三份非空提示词
 # =====================================================================
 
 
 @pytest.mark.parametrize("mode_id", list(MODE_IDS))
 def test_each_mode_yields_three_nonempty_prompts(mode_id: str) -> None:
-    """五模式各输出三份非空提示词。"""
+    """四模式各输出三份非空提示词。"""
     prompts = build_mode_prompts(mode_id)
     assert isinstance(prompts, ModePrompts), f"{mode_id}: 非 ModePrompts"
     assert prompts.system and prompts.system.strip(), f"{mode_id}: system 空"
@@ -55,34 +54,28 @@ def test_each_mode_yields_three_nonempty_prompts(mode_id: str) -> None:
 # =====================================================================
 
 
-def test_gantong_anchor_72_companies() -> None:
-    """感通 (gantong) 锚点: 含 "72 份" 或 "companies"。"""
-    blob = _blob(build_mode_prompts("gantong"))
-    assert "72 份" in blob or "companies" in blob, "感通锚点缺失"
-
-
-def test_lingma_anchor_no_promise() -> None:
-    """灵码 (lingma) 锚点: 含 "不承诺"。"""
-    blob = _blob(build_mode_prompts("lingma"))
-    assert "不承诺" in blob, "灵码锚点缺失"
+def test_auto_anchor_companies() -> None:
+    """auto 锚点: 含 "companies"。"""
+    blob = _blob(build_mode_prompts("auto"))
+    assert "companies" in blob, "auto锚点缺失"
 
 
 def test_chat_anchor_physical_disabled() -> None:
-    """闲聊 (chat) 锚点: 含 "物理禁用"。"""
+    """chat 锚点: 含 "物理禁用"。"""
     blob = _blob(build_mode_prompts("chat"))
-    assert "物理禁用" in blob, "闲聊锚点缺失"
+    assert "物理禁用" in blob, "chat锚点缺失"
 
 
-def test_boundless_anchor_hardline() -> None:
-    """无界 (boundless) 锚点: 含 "硬红线"。"""
-    blob = _blob(build_mode_prompts("boundless"))
-    assert "硬红线" in blob, "无界锚点缺失"
+def test_yolo_anchor_hardline() -> None:
+    """yolo 锚点: 含 "硬红线"。"""
+    blob = _blob(build_mode_prompts("yolo"))
+    assert "硬红线" in blob, "yolo锚点缺失"
 
 
-def test_collaboration_anchor_draft() -> None:
-    """协同 (collaboration) 锚点: 含 "草稿"。"""
-    blob = _blob(build_mode_prompts("collaboration"))
-    assert "草稿" in blob, "协同锚点缺失"
+def test_sync_anchor_draft() -> None:
+    """sync 锚点: 含 "草稿"。"""
+    blob = _blob(build_mode_prompts("sync"))
+    assert "草稿" in blob, "sync锚点缺失"
 
 
 # =====================================================================
@@ -94,7 +87,7 @@ def test_collaboration_anchor_draft() -> None:
 def test_no_legacy_names_in_prompts(mode_id: str) -> None:
     """全文检索旧名 "灵感"/"无限"/"工作模式" → 0 命中。
 
-    "无限" 使用负向先行断言排除 "无限制"（boundless 提示词含
+    "无限" 使用负向先行断言排除 "无限制"（yolo 提示词含
     "不等于无限制"，属常见汉语词，非旧模式名）。
     """
     blob = _blob(build_mode_prompts(mode_id))
@@ -127,13 +120,14 @@ def test_invalid_mode_id_message_mentions_mode() -> None:
 @pytest.mark.parametrize(
     "alias,expected_mode",
     [
-        ("standard", "collaboration"),
-        ("yolo", "boundless"),
+        ("standard", "sync"),
         ("plan", "chat"),
+        ("gantong", "auto"),
+        ("lingma", "auto"),
     ],
 )
 def test_legacy_aliases_resolve(alias: str, expected_mode: str) -> None:
-    """历史三档别名 (standard/yolo/plan) 全部仍可解析。"""
+    """历史别名 (standard/plan/gantong/lingma) 全部仍可解析。"""
     prompts = build_mode_prompts(alias)
     assert isinstance(prompts, ModePrompts)
     # 别名解析后应与目标模式内容一致

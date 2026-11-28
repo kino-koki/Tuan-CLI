@@ -119,11 +119,11 @@ class CryptoProvider(ABC):
 
     @abstractmethod
     def seal(self, plaintext: bytes, passphrase: str,
-             salt: Optional[bytes] = None, iterations: int = 100000) -> Dict[str, str]:
+             salt: Optional[bytes] = None, iterations: int = 100000) -> dict[str, str]:
         """加密, 返回与 crypto_engine 兼容的信封字典。"""
 
     @abstractmethod
-    def open(self, sealed: Dict[str, str], passphrase: str) -> bytes:
+    def open(self, sealed: dict[str, str], passphrase: str) -> bytes:
         """解密信封, 认证失败抛 ValueError。"""
 
     @abstractmethod
@@ -176,7 +176,7 @@ class SoftwareProvider(CryptoProvider):
 
     # ---------- seal / open ----------
     def seal(self, plaintext: bytes, passphrase: str,
-             salt: Optional[bytes] = None, iterations: int = 100000) -> Dict[str, str]:
+             salt: Optional[bytes] = None, iterations: int = 100000) -> dict[str, str]:
         iterations = _check_iterations(iterations)
         salt = salt or os.urandom(16)
         if _HAS_CRYPTOGRAPHY:
@@ -204,7 +204,7 @@ class SoftwareProvider(CryptoProvider):
             "cipher": "ctr-hmac",
         }
 
-    def open(self, sealed: Dict[str, str], passphrase: str) -> bytes:
+    def open(self, sealed: dict[str, str], passphrase: str) -> bytes:
         iterations = _check_iterations(int(sealed.get("iterations", 100000)))
         salt = base64.b64decode(sealed["salt_b64"])
         ct = base64.b64decode(sealed["ciphertext_b64"])
@@ -317,7 +317,7 @@ class GmsslProvider(CryptoProvider):
         return bytes(out)
 
     def seal(self, plaintext: bytes, passphrase: str,
-             salt: Optional[bytes] = None, iterations: int = 100000) -> Dict[str, str]:
+             salt: Optional[bytes] = None, iterations: int = 100000) -> dict[str, str]:
         iterations = _check_iterations(iterations)
         salt = salt or os.urandom(16)
         key = hashlib.pbkdf2_hmac("sha256", passphrase.encode(), salt, iterations)[:16]
@@ -333,7 +333,7 @@ class GmsslProvider(CryptoProvider):
             "cipher": "sm4-ctr-hmac-sm3",
         }
 
-    def open(self, sealed: Dict[str, str], passphrase: str) -> bytes:
+    def open(self, sealed: dict[str, str], passphrase: str) -> bytes:
         iterations = _check_iterations(int(sealed.get("iterations", 100000)))
         salt = base64.b64decode(sealed["salt_b64"])
         ct = base64.b64decode(sealed["ciphertext_b64"])
@@ -412,10 +412,10 @@ class HsmProvider(CryptoProvider):
         )
 
     def seal(self, plaintext: bytes, passphrase: str,
-             salt: Optional[bytes] = None, iterations: int = 100000) -> Dict[str, str]:
+             salt: Optional[bytes] = None, iterations: int = 100000) -> dict[str, str]:
         raise self._unsupported("seal")
 
-    def open(self, sealed: Dict[str, str], passphrase: str) -> bytes:
+    def open(self, sealed: dict[str, str], passphrase: str) -> bytes:
         raise self._unsupported("open")
 
     def hmac_sign(self, data: bytes, key: bytes) -> bytes:
@@ -446,9 +446,9 @@ _PROVIDERS = {
 }
 
 
-def available_providers() -> List[str]:
+def available_providers() -> list[str]:
     """返回当前环境可实例化的后端名 (依赖齐备的)。"""
-    out: List[str] = []
+    out: list[str] = []
     for name, cls in _PROVIDERS.items():
         try:
             cls()

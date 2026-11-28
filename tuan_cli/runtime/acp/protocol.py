@@ -55,13 +55,13 @@ class AcpConn(Protocol):
     写回 stdout。``conn`` 这个名字刻意贴近 TS 的 ``AcpClient``。
     """
 
-    async def session_update(self, notification: Dict[str, Any]) -> None:
+    async def session_update(self, notification: dict[str, Any]) -> None:
         """发送一条 ``session/update`` 通知。"""
         ...
 
     async def request_permission(
-        self, *, session_id: str, options: List[Dict[str, Any]], tool_call: Dict[str, Any]
-    ) -> Dict[str, Any]:
+        self, *, session_id: str, options: list[dict[str, Any]], tool_call: dict[str, Any]
+    ) -> dict[str, Any]:
         """发起 ``session/request_permission`` 反向 RPC，阻塞等待客户端响应。"""
         ...
 
@@ -88,16 +88,16 @@ class RequestPermissionResponse:
 
 
 # ===================================================================== SessionUpdate 构造器
-def _wrap(session_id: str, **update: Any) -> Dict[str, Any]:
+def _wrap(session_id: str, **update: Any) -> dict[str, Any]:
     return {"sessionId": session_id, "update": update}
 
 
-def agent_message_chunk(session_id: str, text: str) -> Dict[str, Any]:
+def agent_message_chunk(session_id: str, text: str) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="agent_message_chunk",
                  content={"type": "text", "text": text})
 
 
-def agent_thought_chunk(session_id: str, text: str) -> Dict[str, Any]:
+def agent_thought_chunk(session_id: str, text: str) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="agent_thought_chunk",
                  content={"type": "text", "text": text})
 
@@ -110,10 +110,10 @@ def tool_call(
     kind: str = "other",
     status: str = "in_progress",
     raw_input: Any = None,
-    content: Optional[List[Dict[str, Any]]] = None,
-    locations: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
-    upd: Dict[str, Any] = {
+    content: Optional[list[dict[str, Any]]] = None,
+    locations: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    upd: dict[str, Any] = {
         "sessionUpdate": "tool_call",
         "toolCallId": tool_call_id,
         "title": title,
@@ -138,10 +138,10 @@ def tool_call_update(
     kind: Optional[str] = None,
     raw_input: Any = None,
     raw_output: Any = None,
-    content: Optional[List[Dict[str, Any]]] = None,
-    locations: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
-    upd: Dict[str, Any] = {"sessionUpdate": "tool_call_update", "toolCallId": tool_call_id}
+    content: Optional[list[dict[str, Any]]] = None,
+    locations: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    upd: dict[str, Any] = {"sessionUpdate": "tool_call_update", "toolCallId": tool_call_id}
     if status is not None:
         upd["status"] = status
     if title is not None:
@@ -159,53 +159,53 @@ def tool_call_update(
     return _wrap(session_id, **upd)
 
 
-def available_commands_update(session_id: str, commands: List[Dict[str, Any]]) -> Dict[str, Any]:
+def available_commands_update(session_id: str, commands: list[dict[str, Any]]) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="available_commands_update",
                  availableCommands=list(commands))
 
 
-def current_mode_update(session_id: str, current_mode_id: str) -> Dict[str, Any]:
+def current_mode_update(session_id: str, current_mode_id: str) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="current_mode_update", currentModeId=current_mode_id)
 
 
-def config_option_update(session_id: str, config_options: List[Dict[str, Any]]) -> Dict[str, Any]:
+def config_option_update(session_id: str, config_options: list[dict[str, Any]]) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="config_option_update",
                  configOptions=list(config_options))
 
 
-def usage_update(session_id: str, used: int, size: int) -> Dict[str, Any]:
+def usage_update(session_id: str, used: int, size: int) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="usage_update", used=used, size=size)
 
 
-def session_info_update(session_id: str, title: Optional[str]) -> Dict[str, Any]:
+def session_info_update(session_id: str, title: Optional[str]) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="session_info_update", title=title)
 
 
-def plan(session_id: str, entries: List[Dict[str, Any]]) -> Dict[str, Any]:
+def plan(session_id: str, entries: list[dict[str, Any]]) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="plan", entries=list(entries))
 
 
-def plan_update(session_id: str, entries: List[Dict[str, Any]]) -> Dict[str, Any]:
+def plan_update(session_id: str, entries: list[dict[str, Any]]) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="plan_update", entries=list(entries))
 
 
-def plan_removed(session_id: str) -> Dict[str, Any]:
+def plan_removed(session_id: str) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="plan_removed")
 
 
-def user_message_chunk(session_id: str, text: str) -> Dict[str, Any]:
+def user_message_chunk(session_id: str, text: str) -> dict[str, Any]:
     return _wrap(session_id, sessionUpdate="user_message_chunk",
                  content={"type": "text", "text": text})
 
 
 # ===================================================================== 顶层便捷构造器
-def session_update(session_id: str, **body: Any) -> Dict[str, Any]:
+def session_update(session_id: str, **body: Any) -> dict[str, Any]:
     """构造一条完整的 ``session/update`` 通知（**body** 即 ``update`` 内层字段）。"""
     return _wrap(session_id, **body)
 
 
 def request_permission(
-    session_id: str, options: List[Dict[str, Any]], tool_call: Dict[str, Any]
-) -> Dict[str, Any]:
+    session_id: str, options: list[dict[str, Any]], tool_call: dict[str, Any]
+) -> dict[str, Any]:
     """构造 ``session/request_permission`` 反向 RPC 的参数体（供 conn.request_permission 使用）。"""
     return {"sessionId": session_id, "options": list(options), "toolCall": tool_call}

@@ -47,7 +47,7 @@ class DAGNode:
     prompt: str
     role: str = "implementer"  # 执行角色
     priority: int = 0  # 优先级 (越高越先执行)
-    dependencies: Set[str] = field(default_factory=set)  # 依赖的 task_id 集合
+    dependencies: set[str] = field(default_factory=set)  # 依赖的 task_id 集合
     status: TaskStatus = TaskStatus.PENDING
     result: Optional[str] = None
     error: Optional[str] = None
@@ -56,7 +56,7 @@ class DAGNode:
     started_at: Optional[float] = None
     completed_at: Optional[float] = None
     assigned_to: str = ""  # 分配给哪个 Agent
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def elapsed(self) -> float:
@@ -69,7 +69,7 @@ class DAGNode:
     def can_retry(self) -> bool:
         return self.retries < self.max_retries
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "task_id": self.task_id,
             "title": self.title,
@@ -101,7 +101,7 @@ class TaskDAG:
     """
 
     def __init__(self) -> None:
-        self._nodes: Dict[str, DAGNode] = {}
+        self._nodes: dict[str, DAGNode] = {}
         self._lock = threading.Lock()
 
     def add_node(
@@ -112,7 +112,7 @@ class TaskDAG:
         role: str = "implementer",
         priority: int = 0,
         max_retries: int = 1,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: Optional[dict[str, Any]] = None,
     ) -> DAGNode:
         """添加任务节点。"""
         with self._lock:
@@ -134,7 +134,7 @@ class TaskDAG:
             if task_id in self._nodes:
                 self._nodes[task_id].dependencies.add(depends_on)
 
-    def add_dependencies(self, task_id: str, depends_on: List[str]) -> None:
+    def add_dependencies(self, task_id: str, depends_on: list[str]) -> None:
         """声明 task_id 依赖多个任务。"""
         with self._lock:
             if task_id in self._nodes:
@@ -207,7 +207,7 @@ class TaskDAG:
 
     # ---------------------------------------------------------- 查询
 
-    def get_ready_tasks(self) -> List[DAGNode]:
+    def get_ready_tasks(self) -> list[DAGNode]:
         """获取所有依赖已满足、可以执行的任务。"""
         with self._lock:
             ready = []
@@ -238,20 +238,20 @@ class TaskDAG:
             ready.sort(key=lambda n: -n.priority)
             return ready
 
-    def get_wave(self, max_concurrent: int = 5) -> List[DAGNode]:
+    def get_wave(self, max_concurrent: int = 5) -> list[DAGNode]:
         """获取下一波可执行任务 (受并发度限制)。"""
         ready = self.get_ready_tasks()
         return ready[:max_concurrent]
 
-    def get_all_nodes(self) -> List[DAGNode]:
+    def get_all_nodes(self) -> list[DAGNode]:
         """获取所有节点。"""
         with self._lock:
             return list(self._nodes.values())
 
-    def get_status_summary(self) -> Dict[str, Any]:
+    def get_status_summary(self) -> dict[str, Any]:
         """获取状态摘要。"""
         with self._lock:
-            counts: Dict[str, int] = defaultdict(int)
+            counts: dict[str, int] = defaultdict(int)
             for node in self._nodes.values():
                 counts[node.status.value] += 1
             return {
@@ -262,7 +262,7 @@ class TaskDAG:
 
     # ---------------------------------------------------------- 关键路径分析
 
-    def critical_path(self) -> List[str]:
+    def critical_path(self) -> list[str]:
         """计算关键路径 (最长依赖链)。
 
         关键路径 = 从源节点到汇节点的最长路径,
@@ -272,8 +272,8 @@ class TaskDAG:
             # 拓扑排序
             # 注意: in_degree 必须为**所有**节点初始化 0, 否则零入度的源节点
             # 不会出现在 items() 里, BFS 队列为空, 关键路径退化为单节点。
-            in_degree: Dict[str, int] = {nid: 0 for nid in self._nodes}
-            children: Dict[str, List[str]] = defaultdict(list)
+            in_degree: dict[str, int] = {nid: 0 for nid in self._nodes}
+            children: dict[str, list[str]] = defaultdict(list)
             for node in self._nodes.values():
                 for dep in node.dependencies:
                     if dep in self._nodes:
@@ -281,8 +281,8 @@ class TaskDAG:
                         in_degree[node.task_id] += 1
 
             # BFS 拓扑排序 + 最长路径
-            dist: Dict[str, int] = {nid: 0 for nid in self._nodes}
-            prev: Dict[str, Optional[str]] = {nid: None for nid in self._nodes}
+            dist: dict[str, int] = {nid: 0 for nid in self._nodes}
+            prev: dict[str, Optional[str]] = {nid: None for nid in self._nodes}
             queue = deque(
                 nid for nid, deg in in_degree.items() if deg == 0
             )
@@ -313,13 +313,13 @@ class TaskDAG:
 
     # ---------------------------------------------------------- 死锁检测
 
-    def detect_cycles(self) -> List[List[str]]:
+    def detect_cycles(self) -> list[list[str]]:
         """检测循环依赖 (DAG 不应有环, 但用户输入可能引入)。"""
         with self._lock:
             WHITE, GRAY, BLACK = 0, 1, 2
             color = {nid: WHITE for nid in self._nodes}
-            parent: Dict[str, Optional[str]] = {nid: None for nid in self._nodes}
-            cycles: List[List[str]] = []
+            parent: dict[str, Optional[str]] = {nid: None for nid in self._nodes}
+            cycles: list[list[str]] = []
 
             def dfs(nid: str) -> bool:
                 color[nid] = GRAY
@@ -372,7 +372,7 @@ class TaskDAG:
     @classmethod
     def from_plan(
         cls,
-        tasks: List[Dict[str, str]],
+        tasks: list[dict[str, str]],
         default_role: str = "implementer",
     ) -> TaskDAG:
         """从规划结果构建 DAG。

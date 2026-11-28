@@ -31,7 +31,7 @@ from ..models.base import ModelAdapter, ModelCapabilities, ModelResponse, ToolCa
 from .timeout_policy import resolve_read_timeout
 
 
-def _to_kernel_message(d: Dict[str, Any]) -> Message:
+def _to_kernel_message(d: dict[str, Any]) -> Message:
     role = Role(d.get("role", "user"))
     content = d.get("content", "")
     if isinstance(content, list):
@@ -43,7 +43,7 @@ def _to_kernel_message(d: Dict[str, Any]) -> Message:
             elif ptype == "image_url" and isinstance(p.get("image_url"), dict):
                 parts.append(image_url_part(p["image_url"].get("url", "")))
         content = parts or ""
-    tcs: List[ToolCall] = []
+    tcs: list[ToolCall] = []
     for tc in d.get("tool_calls", []) or []:
         fn = tc.get("function", {})
         if isinstance(fn, dict):
@@ -61,7 +61,7 @@ def _to_kernel_message(d: Dict[str, Any]) -> Message:
     )
 
 
-def _to_kernel_tool(t: Dict[str, Any]) -> Tool:
+def _to_kernel_tool(t: dict[str, Any]) -> Tool:
     if "function" in t and isinstance(t["function"], dict):
         f = t["function"]
         return Tool(name=f.get("name", ""), description=f.get("description", ""), parameters=f.get("parameters", {}))
@@ -86,16 +86,16 @@ class KernelModelAdapter(ModelAdapter):
 
     def chat(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
+        messages: list[dict[str, Any]],
+        tools: Optional[list[dict[str, Any]]] = None,
         stream: bool = False,
         on_token: Optional[Callable[[str], None]] = None,
         on_reason: Optional[Callable[[str], None]] = None,
-        response_format: Optional[Dict[str, Any]] = None,
+        response_format: Optional[dict[str, Any]] = None,
     ) -> ModelResponse:
         # 拆分 system / history（kernel 的 system 单独传）
         system_prompt = ""
-        history: List[Message] = []
+        history: list[Message] = []
         for m in messages:
             if m.get("role") == "system" and not system_prompt:
                 system_prompt = m.get("content", "") if isinstance(m.get("content"), str) else ""
@@ -132,10 +132,21 @@ def create_kernel_adapter(config: Any) -> KernelModelAdapter:
     model_name = str(config.get("model.model", "") or "")
     read_timeout = resolve_read_timeout(config.get("model.read_timeout", 300.0), model_name)
 
+    base_url = config.get("model.base_url")
+    # SenseNova 旧域名自动迁移 (2026-11): token.sensenova.cn 已停服,
+    # 旧域名一律 400 OUT_OF_RANGE, 透明迁到 token.sensenova.ai。
+    if isinstance(base_url, str) and "token.sensenova.cn" in base_url:
+        base_url = base_url.replace("token.sensenova.cn", "token.sensenova.ai")
+        if hasattr(config, "set_user"):
+            try:
+                config.set_user("model.base_url", base_url)
+            except Exception:  # noqa: BLE001
+                pass
+
     provider_cfg = ProviderConfig(
         type=config.get("model.provider", "openai"),
         model=model_name,
-        base_url=config.get("model.base_url"),
+        base_url=base_url,
         api_key=config.api_key(),
         api_key_env=config.get("model.api_key_env"),
         protocol=config.get("model.kernel_protocol"),  # 可选：openai / openai_responses / anthropic

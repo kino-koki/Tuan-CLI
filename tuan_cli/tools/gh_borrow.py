@@ -36,7 +36,7 @@ MAX_SNIPPET_BYTES = 20000
 
 # ================================================================ 底层执行封装
 
-def _default_runner(args: List[str], timeout: int = 25) -> Tuple[int, str, str]:
+def _default_runner(args: list[str], timeout: int = 25) -> tuple[int, str, str]:
     """执行外部命令 (默认 subprocess), 返回 (rc, stdout, stderr)。可注入用于测试。"""
     try:
         proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
@@ -54,8 +54,8 @@ class GitHubClient:
     def __init__(
         self,
         token: Optional[str] = None,
-        runner: Optional[Callable[[List[str]], Tuple[int, str, str]]] = None,
-        http_get: Optional[Callable[[str, Dict[str, str]], Tuple[int, str]]] = None,
+        runner: Optional[Callable[[list[str]], tuple[int, str, str]]] = None,
+        http_get: Optional[Callable[[str, dict[str, str]], tuple[int, str]]] = None,
     ) -> None:
         self.token = token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
         self._runner = runner or _default_runner
@@ -66,7 +66,7 @@ class GitHubClient:
         return shutil.which("gh") is not None
 
     # ---- gh 后端 ----
-    def _gh_api(self, path: str, params: Optional[Dict[str, str]] = None) -> dict:
+    def _gh_api(self, path: str, params: Optional[dict[str, str]] = None) -> dict:
         args = ["gh", "api", path, "-H", "Accept: application/vnd.github+json"]
         if self.token:
             args += ["-H", f"Authorization: Bearer {self.token}"]
@@ -79,7 +79,7 @@ class GitHubClient:
         return cast(dict, json.loads(out))
 
     # ---- REST 回退 ----
-    def _rest(self, url: str, params: Optional[Dict[str, str]] = None) -> dict:
+    def _rest(self, url: str, params: Optional[dict[str, str]] = None) -> dict:
         headers = {"Accept": "application/vnd.github+json", "User-Agent": "tuan_cli-cli"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
@@ -97,7 +97,7 @@ class GitHubClient:
         return cast(dict, json.loads(text))
 
     # ---- 搜索 ----
-    def search_repos(self, query: str, limit: int = DEFAULT_LIMIT) -> List[dict]:
+    def search_repos(self, query: str, limit: int = DEFAULT_LIMIT) -> list[dict]:
         if self.has_gh():
             data = self._gh_api(
                 "search/repositories",
@@ -108,9 +108,9 @@ class GitHubClient:
                 "https://api.github.com/search/repositories",
                 {"q": query, "per_page": str(limit), "sort": "stars", "order": "desc"},
             )
-        return cast(List[dict], data.get("items", []))
+        return cast(list[dict], data.get("items", []))
 
-    def search_code(self, query: str, limit: int = DEFAULT_LIMIT) -> List[dict]:
+    def search_code(self, query: str, limit: int = DEFAULT_LIMIT) -> list[dict]:
         if self.has_gh():
             data = self._gh_api("search/code", {"q": query, "per_page": str(limit)})
         else:
@@ -118,7 +118,7 @@ class GitHubClient:
                 "https://api.github.com/search/code",
                 {"q": query, "per_page": str(limit)},
             )
-        return cast(List[dict], data.get("items", []))
+        return cast(list[dict], data.get("items", []))
 
     # ---- 取文件内容 (只读, 截断) ----
     def get_file_content(self, repo: str, path: str, ref: Optional[str] = None) -> str:
@@ -133,7 +133,6 @@ class GitHubClient:
                     return base64.b64decode(data["content"]).decode("utf-8", "replace")
             except Exception as exc:
                 log.warning("GitHubClient.get_file_content(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         # 回退: raw.githubusercontent.com
         branch = ref or "main"
         raw = f"https://raw.githubusercontent.com/{repo}/{branch}/{path}"
@@ -181,7 +180,7 @@ def borrow(
     max_bytes: int = MAX_SNIPPET_BYTES,
     token: Optional[str] = None,
     client: Optional[GitHubClient] = None,
-) -> Dict[str, object]:
+) -> dict[str, object]:
     """自主发现相似开源项目并借鉴。
 
     mode="code": 搜代码匹配, 取每个匹配文件的片段 (带署名);
@@ -189,7 +188,7 @@ def borrow(
     返回结构: {query, mode, pledge, items:[BorrowItem...]}
     """
     client = client or GitHubClient(token=token)
-    items: List[BorrowItem] = []
+    items: list[BorrowItem] = []
 
     if mode == "repo":
         for it in client.search_repos(query, limit):
@@ -230,14 +229,14 @@ def borrow(
 
 # ================================================================ 渲染
 
-def format_borrow(result: Dict[str, object]) -> str:
+def format_borrow(result: dict[str, object]) -> str:
     """把借鉴结果渲染为终端可读的 Markdown。"""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(f"# GitHub 借鉴: `{result['query']}` (mode={result['mode']})")
     lines.append("")
     lines.append(f"> {result['pledge']}")
     lines.append("")
-    items = cast(List[Dict[str, Any]], result.get("items") or [])
+    items = cast(list[dict[str, Any]], result.get("items") or [])
     if not items:
         lines.append("_未找到匹配的开源项目 (可换关键词或降低限制)。_")
         return "\n".join(lines)

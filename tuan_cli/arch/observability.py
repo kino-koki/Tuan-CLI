@@ -33,12 +33,12 @@ class TrajectoryStep:
     kind: str                       # decide / emit / observe / reflect / terminate
     summary: str = ""
     tool: str = ""
-    args: Dict[str, Any] = field(default_factory=dict)
+    args: dict[str, Any] = field(default_factory=dict)
     observation: str = ""
     ts: float = field(default_factory=time.time)
     # 加密存储的模型 I/O (见 StepViewer)
-    _input_cipher: Optional[Dict[str, str]] = field(default=None, repr=False)
-    _output_cipher: Optional[Dict[str, str]] = field(default=None, repr=False)
+    _input_cipher: Optional[dict[str, str]] = field(default=None, repr=False)
+    _output_cipher: Optional[dict[str, str]] = field(default=None, repr=False)
 
 
 class TrajectoryStore:
@@ -46,11 +46,11 @@ class TrajectoryStore:
 
     def __init__(self, session_id: str = "") -> None:
         self.session_id = session_id or f"sess-{uuid.uuid4().hex[:8]}"
-        self._steps: Dict[str, TrajectoryStep] = {}
+        self._steps: dict[str, TrajectoryStep] = {}
         self._seq = 0
 
     def add_step(self, agent_id: str, kind: str, summary: str = "",
-                 parent_id: Optional[str] = None, tool: str = "", args: Optional[Dict[str, Any]] = None,
+                 parent_id: Optional[str] = None, tool: str = "", args: Optional[dict[str, Any]] = None,
                  observation: str = "") -> TrajectoryStep:
         self._seq += 1
         sid = uuid.uuid4().hex[:10]
@@ -65,16 +65,16 @@ class TrajectoryStore:
     def get(self, step_id: str) -> Optional[TrajectoryStep]:
         return self._steps.get(step_id)
 
-    def steps(self, agent_id: Optional[str] = None) -> List[TrajectoryStep]:
+    def steps(self, agent_id: Optional[str] = None) -> list[TrajectoryStep]:
         out = [s for s in self._steps.values() if agent_id is None or s.agent_id == agent_id]
         return sorted(out, key=lambda s: s.seq)
 
     def render_tree(self) -> str:
         """渲染 Trajectory 视图 (文本树)。"""
-        by_parent: Dict[Optional[str], List[TrajectoryStep]] = defaultdict(list)
+        by_parent: dict[Optional[str], list[TrajectoryStep]] = defaultdict(list)
         for s in self._steps.values():
             by_parent[s.parent_id].append(s)
-        lines: List[str] = [f"Trajectory[{self.session_id}] steps={len(self._steps)}"]
+        lines: list[str] = [f"Trajectory[{self.session_id}] steps={len(self._steps)}"]
         roots = sorted(by_parent.get(None, []), key=lambda s: s.seq)
 
         def _walk(step: TrajectoryStep, depth: int) -> None:
@@ -93,7 +93,7 @@ class TrajectoryStore:
         return "\n".join(lines)
 
 
-def _short(d: Dict[str, Any]) -> str:
+def _short(d: dict[str, Any]) -> str:
     return ", ".join(f"{k}={str(v)[:20]}" for k, v in list(d.items())[:3])
 
 
@@ -147,14 +147,14 @@ class CrossSessionAttributor:
     """把最终产出回溯到贡献来源, 构建跨会话溯源图。"""
 
     def __init__(self) -> None:
-        self._graph: Dict[str, List[TrajectoryStep]] = defaultdict(list)
+        self._graph: dict[str, list[TrajectoryStep]] = defaultdict(list)
 
     def ingest(self, store: TrajectoryStore) -> None:
         for s in store.steps():
             self._graph[s.session_id].append(s)
 
     def attribute(self, target_step_id: str,
-                  store: TrajectoryStore) -> List[Attribution]:
+                  store: TrajectoryStore) -> list[Attribution]:
         """从目标步骤向上回溯父链, 聚合每个来源会话/代理的贡献权重。
 
         权重 = 该来源在回溯链中出现的次数 (越靠近目标、越频繁, 贡献越大)。
@@ -163,7 +163,7 @@ class CrossSessionAttributor:
         if step is None:
             return []
         # 向上回溯
-        chain: List[TrajectoryStep] = []
+        chain: list[TrajectoryStep] = []
         cur: Optional[TrajectoryStep] = step
         seen = set()
         while cur is not None and cur.step_id not in seen:
@@ -172,14 +172,14 @@ class CrossSessionAttributor:
             cur = store.get(cur.parent_id) if cur.parent_id else None
 
         # 按 (session, agent) 聚合贡献次数
-        contrib: Dict[tuple, float] = defaultdict(float)
+        contrib: dict[tuple, float] = defaultdict(float)
         total: float = 0.0
         for i, s in enumerate(chain):
             # 越靠近目标权重越高 (depth penalty)
             w = 1.0 / (1 + i)
             contrib[(s.session_id, s.agent_id)] += w
             total += w
-        out: List[Attribution] = []
+        out: list[Attribution] = []
         for (sid, aid), w in contrib.items():
             out.append(Attribution(
                 session_id=sid, agent_id=aid, weight=round(w / total, 3),

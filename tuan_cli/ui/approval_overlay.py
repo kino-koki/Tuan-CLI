@@ -73,7 +73,7 @@ class ApprovalOption:
     decision: ApprovalDecision
     hint: str = ""          # 键位提示 (Codex: ShortcutHint)
 
-    def to_dict(self) -> Dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         return {"label": self.label, "decision": self.decision.value,
                 "hint": self.hint}
 
@@ -85,10 +85,10 @@ class ApprovalRequest:
     kind: str
     title: str
     body: str = ""
-    options: List[ApprovalOption] = field(default_factory=list)
+    options: list[ApprovalOption] = field(default_factory=list)
     expected_code: Optional[str] = None   # 高危: 必须精确键入该码
     sensitive: bool = False
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.kind not in _REQUEST_KINDS:
@@ -114,7 +114,7 @@ class ApprovalRequest:
                                f"{h['cancel']} / Esc"),
             ]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "kind": self.kind, "title": self.title, "body": self.body,
             "options": [o.to_dict() for o in self.options],
@@ -137,10 +137,10 @@ def _disp_width(s: str) -> int:
     return w
 
 
-def _wrap_dw(text: str, width: int) -> List[str]:
+def _wrap_dw(text: str, width: int) -> list[str]:
     if width <= 0:
         return [text]
-    out: List[str] = []
+    out: list[str] = []
     cur = ""
     for ch in text:
         cw = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
@@ -177,7 +177,7 @@ def render_approval_card(request: ApprovalRequest, width: int = 78) -> str:
     """
     width = max(40, min(int(width), 200))
     inner = width - 2
-    lines: List[str] = ["╭" + "─" * (width - 2) + "╮"]
+    lines: list[str] = ["╭" + "─" * (width - 2) + "╮"]
     top = ("⚠ " if request.sensitive else "? ") + request.title
     if request.sensitive:
         top += "  [!敏感]"
@@ -276,7 +276,7 @@ def resolve_decision(text: Optional[str],
 
 
 def route_decision(request: ApprovalRequest,
-                   decision: ApprovalDecision) -> Dict[str, Any]:
+                   decision: ApprovalDecision) -> dict[str, Any]:
     """路由决策事件 —— **不做任何安全判定** (Codex 契约 3)。
 
     返回结构化事件供调用方 (E1 策略库 / E7 confirm_apply / 审计) 消费。
@@ -298,7 +298,7 @@ def route_decision(request: ApprovalRequest,
 
 # ---------------------------------------------------------------- 请求构造
 
-def build_file_change_request(preview: Dict[str, Any], *,
+def build_file_change_request(preview: dict[str, Any], *,
                               require_code: bool = True) -> ApprovalRequest:
     """E7: 从 ``DiffPreview.to_dict()`` 构造变更确认卡片。
 
@@ -306,7 +306,7 @@ def build_file_change_request(preview: Dict[str, Any], *,
     "这段 diff 是否安全" (契约 3)。
     """
     entries = list(preview.get("entries") or [])
-    body_lines: List[str] = [
+    body_lines: list[str] = [
         f"副本: {preview.get('copy', '')}",
         f"原始: {preview.get('original', '')}",
         f"变更文件: {preview.get('total', len(entries))} 个"
@@ -378,13 +378,13 @@ def build_mcp_trust_request(server: str, tier: str, *,
 class ApprovalResult:
     request: ApprovalRequest
     decision: ApprovalDecision
-    event: Dict[str, Any]
+    event: dict[str, Any]
 
     @property
     def granted(self) -> bool:
         return self.decision.granted
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"request": self.request.to_dict(),
                 "decision": self.decision.value, "event": self.event}
 
@@ -435,7 +435,7 @@ def headless_approval(request: ApprovalRequest) -> ApprovalResult:
     return run_approval(request, stdin_read_line)
 
 
-def make_confirm_callable(ctx: Any) -> Tuple[Callable[[Dict[str, Any]], str],
+def make_confirm_callable(ctx: Any) -> tuple[Callable[[dict[str, Any]], str],
                                              Callable[[str], bool]]:
     """为 E7 的 ``confirm_apply`` 造 ``(renderer, confirm_fn)``。
 
@@ -453,9 +453,9 @@ def make_confirm_callable(ctx: Any) -> Tuple[Callable[[Dict[str, Any]], str],
     headless 缺口在这里补上 —— 不是放宽, 而是提供一个同样要求显式决策的
     默认通道。
     """
-    pending: Dict[str, ApprovalRequest] = {}
+    pending: dict[str, ApprovalRequest] = {}
 
-    def renderer(preview: Dict[str, Any]) -> str:
+    def renderer(preview: dict[str, Any]) -> str:
         has_ui = callable(getattr(ctx, "confirm", None))
         req = build_file_change_request(preview, require_code=not has_ui)
         pending["req"] = req

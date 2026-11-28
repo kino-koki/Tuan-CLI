@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-PATCHES: Dict[str, Dict[str, Tuple[str, ...]]] = {
+PATCHES: dict[str, dict[str, tuple[str, ...]]] = {
     "de": {
         "together": (
             "Zusammen geht's leichter.",   # de.py docstring 自己建议的第一条
@@ -38,7 +38,7 @@ PATCHES: Dict[str, Dict[str, Tuple[str, ...]]] = {
 #: 截成半句 (西班牙语那条变成 "…más tempra", 葡萄牙语变成 "…até")。
 #: 用户看到的会是残句 —— 这不是「对应上了」。刻意改写原文件会让它
 #: docstring 里的分布统计变成假文档, 所以在这里做显式替换并留痕。
-REPLACEMENTS: Dict[str, str] = {
+REPLACEMENTS: dict[str, str] = {
     "No por mucho madrugar amanece más temprano.": "Con calma, se llega.",
     "Água mole em pedra dura, tanto bate até que fura.": "Água mole, pedra dura.",
     "Chercher une aiguille dans une botte de foin.": "Chercher une aiguille.",

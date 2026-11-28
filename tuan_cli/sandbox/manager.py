@@ -35,16 +35,32 @@ from .egress_plan import plan_egress, MODE_UNPROVABLE, MODE_DEGRADED
 
 log = logging.getLogger(__name__)
 
+
+def _safe_exc(exc: BaseException) -> str:
+    """把异常安全转成日志文本, 绝不因异常对象自身的 __str__ 抛错而掀翻日志。
+
+    设计背景: 代码里大量 ``log.debug("...: %s", exc)`` 直接传原始异常对象,
+    logging 的 ``%`` 格式化会调用 ``str(exc)`` —— 若异常对象损坏 (__str__ 抛错),
+    日志本身抛错, 反而掀翻「安全路径 fallback」这条本就处理损坏异常的路径
+    (见 tests/test_b2se_background_side_door.py::TestSafeExceptionText)。
+    统一改用 safe_exception_text: 内部已 try 包住 str() 并回退保守文本。
+    """
+    from ..core.security_utils import safe_exception_text
+    try:
+        return safe_exception_text(exc)
+    except Exception:  # noqa: BLE001 — 展示原语绝不抛
+        return type(exc).__name__
+
 # 命令文本层 URL/host 启发式（不作为最终判定, 只供 egress_allowlist 做一致性断言）
 _URL_RE = _re = __import__("re").compile(r"(?i)\b(?:https?|ftp|ssh|git)://([a-z0-9.-]+)", __import__("re").I)
 _HOST_RE = _hr = __import__("re").compile(r"(?i)(?:--host\s*=?\s*|--server\s*=?\s*)([a-z0-9.-]+)")
 
-def _extract_domains(command: str) -> List[str]:
+def _extract_domains(command: str) -> list[str]:
     """从命令文本中提取域名 (只作为 egress_allowlist 一致性断言的辅助,
     不作为最终判定; 实际强制在出网代理 CONNECT/HTTP 主机层)。"""
     if not isinstance(command, str):
         return []
-    out: List[str] = []
+    out: list[str] = []
     for m in _URL_RE.findall(command):
         n = normalize_domain(m)
         if n and n not in out:
@@ -55,7 +71,7 @@ def _extract_domains(command: str) -> List[str]:
             out.append(n)
     return out
 
-DEFAULT_POLICY: Dict[str, Any] = {
+DEFAULT_POLICY: dict[str, Any] = {
     "enabled": True,
     "backend": "auto",                 # auto | local | docker | landlock | seatbelt | jobobject
     "enforce_required": True,          # 无强后端时 fail-closed 拒绝; 与 config/defaults.py 一致, 禁止静默降级裸执行
@@ -108,8 +124,8 @@ class SandboxExecResult:
     # E7: copy-diff-apply 结果的可观测字段 (全部有默认值, 不破坏既有构造)
     workspace_mode: str = "direct"
     applied: bool = False
-    applied_files: List[str] = field(default_factory=list)
-    diff_preview: Optional[Dict[str, Any]] = None
+    applied_files: list[str] = field(default_factory=list)
+    diff_preview: Optional[dict[str, Any]] = None
     confirm_reason: str = ""
 
     def as_shell_text(self) -> str:
@@ -126,7 +142,7 @@ class SandboxExecResult:
 class SandboxManager:
     """统一 4 层滤网入口。"""
 
-    def __init__(self, policy: Optional[Dict[str, Any]] = None,
+    def __init__(self, policy: Optional[dict[str, Any]] = None,
                  auditor: Any = None, bus: Any = None) -> None:
         self.policy = _merge_policy(policy or {})
         self.chain: SandboxFilterChain = build_chain(self.policy) if self.policy.get("enabled", True) else SandboxFilterChain()
@@ -136,23 +152,23 @@ class SandboxManager:
         # B2: 出网边界守卫 (从 sandbox.resource 策略读 egress_* 开关)
         self._egress = EgressGuard.from_policy(self.policy)
         # B2: 最近一次出网裁决 (审计可查; 只记名字与计数, 不记值)
-        self._last_egress: Dict[str, Any] = {
+        self._last_egress: dict[str, Any] = {
             "allowed": True, "reason": "",
             "masked_count": 0, "masked_names": [], "dropped_count": 0,
             "invalid_base": False, "block_local_applied": False,
         }
         # B2: 逐命令域名声明裁决结果 (egress_allowlist) + 最近代理审计
-        self.last_allowlist: Dict[str, Any] = {
+        self.last_allowlist: dict[str, Any] = {
             "allowed": True, "reason": "", "claim": {"source": "none"},
             "detected": [], "unmatched": [], "undetectable": False,
         }
-        self.last_proxy_audit: List[Dict[str, Any]] = []
+        self.last_proxy_audit: list[dict[str, Any]] = []
         # B2: 无人值守策略 (denyInsteadOfPrompting)
         self._unattended_policy: UnattendedPolicy = UnattendedPolicy.from_mapping(self.policy)
-        self._unattended_log: List[Dict[str, Any]] = []
+        self._unattended_log: list[dict[str, Any]] = []
 
     @property
-    def last_egress(self) -> Dict[str, Any]:
+    def last_egress(self) -> dict[str, Any]:
         """只读快照 (返回引用; 调用方应只读, 不持有长期缓存)。"""
         return self._last_egress
 
@@ -171,17 +187,17 @@ class SandboxManager:
         return _TOOL_METHOD.get(fn_name, "other")
 
     @staticmethod
-    def _extract_text(fn_args: Any) -> List[str]:
+    def _extract_text(fn_args: Any) -> list[str]:
         if isinstance(fn_args, str):
             try:
                 import json as _json
                 fn_args = _json.loads(fn_args) if fn_args.strip().startswith(("{", "[")) else {"command": fn_args}
             except Exception as exc:
-                log.debug("安全路径 fallback 降级: %s", exc)
+                log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
                 fn_args = {"command": fn_args}
         if not isinstance(fn_args, dict):
             return []
-        out: List[str] = []
+        out: list[str] = []
         for key, val in fn_args.items():
             if key in _EXEC_FIELDS and isinstance(val, str) and val.strip():
                 out.append(val)
@@ -247,8 +263,7 @@ class SandboxManager:
                         source="sandbox", severity=verdict.severity,
                     ))
         except Exception as exc:  # noqa: BLE001 - 审计失败不影响主流程
-            log.warning("沙箱管理器操作异常(设计内降级): %s", exc)
-            pass
+            log.warning("沙箱管理器操作异常(设计内降级): %s", _safe_exc(exc))
 
     # ------------------------------------------------------------ 主评估
     def assess(self, payload: Payload) -> Verdict:
@@ -257,7 +272,7 @@ class SandboxManager:
         try:
             verdict = self.chain.evaluate(payload)
         except Exception as exc:  # noqa: BLE001 - 滤网自身故障必须 fail-closed
-            log.error("沙箱滤网异常: %s", exc)
+            log.error("沙箱滤网异常: %s", _safe_exc(exc))
             verdict = Verdict(Action.DENY, layer="base", severity=SEV["critical"],
                               reason=f"沙箱评估内部故障, fail-closed ({type(exc).__name__})")
         self._emit_audit(verdict, payload)
@@ -270,7 +285,7 @@ class SandboxManager:
                 verdict.suggestions = format_suggestions(cmd)
         return verdict
 
-    def assess_tool(self, fn_name: str, fn_args: Any, ctx: Any) -> Tuple[bool, str]:
+    def assess_tool(self, fn_name: str, fn_args: Any, ctx: Any) -> tuple[bool, str]:
         """全工具统一入口: 返回 (denied, block_msg)。供 ToolExecutor 调用。"""
         if self._disabled:
             return False, ""
@@ -302,7 +317,7 @@ class SandboxManager:
             detected = self._detected_domains(command or "")
             decision = evaluate_claim(claim, detected)
         except Exception as exc:  # noqa: BLE001
-            log.debug("沙箱管理器操作异常(设计内降级): %s", exc)
+            log.debug("沙箱管理器操作异常(设计内降级): %s", _safe_exc(exc))
             from ..core.security_utils import safe_exception_text
             return True, f"egress_allowlist fail-closed: {safe_exception_text(exc)}"
         self.last_allowlist = decision.to_audit_dict()
@@ -335,15 +350,15 @@ class SandboxManager:
                 if not confirm(f"[沙箱确认] {verdict.reason}\n请确认是否继续?"):
                     return True, f"[沙箱信任滤网] 用户拒绝: {verdict.reason}"
             except Exception as exc:
-                log.debug("沙箱管理器操作异常(设计内降级): %s", exc)
+                log.debug("沙箱管理器操作异常(设计内降级): %s", _safe_exc(exc))
                 return True, f"[沙箱信任滤网] 确认通道异常, fail-closed: {verdict.reason}"
         return False, ""
 
-    def unattended_decisions(self) -> List[Dict[str, Any]]:
+    def unattended_decisions(self) -> list[dict[str, Any]]:
         """返回 denyInsteadOfPrompting 决策记录 (供审计查询)。"""
         return list(self._unattended_log)
 
-    def _detected_domains(self, command: str) -> List[str]:
+    def _detected_domains(self, command: str) -> list[str]:
         """供 patch.object 使用; 直接调用 _extract_domains。"""
         return _extract_domains(command)
 
@@ -417,7 +432,7 @@ class SandboxManager:
         try:
             plan = plan_egress(verdict, backend, self.policy, dict(os.environ))
         except Exception as exc:  # noqa: BLE001
-            log.debug("安全路径 fallback 降级: %s", exc)
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             from ..core.security_utils import safe_exception_text
             return SandboxExecResult(
                 returncode=-1, backend=backend, enforced=False,
@@ -440,7 +455,7 @@ class SandboxManager:
             try:
                 self.last_proxy_audit = ep.audit()
             except Exception as exc:
-                log.debug("安全路径 fallback 降级: %s", exc)
+                log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
                 self.last_proxy_audit = []
 
         if backend in ("jobobject",) and os.name == "nt":
@@ -465,7 +480,7 @@ class SandboxManager:
             return SandboxExecResult(returncode=-1, backend=backend,
                                      enforced=False, error="超时")
         except Exception as exc:
-            log.debug("安全路径 fallback 降级: %s", exc)
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             from ..core.security_utils import safe_exception_text
             return SandboxExecResult(returncode=-1, backend=backend,
                                      enforced=False, error=safe_exception_text(exc))
@@ -493,7 +508,7 @@ class SandboxManager:
             try:
                 preview = build_diff_preview(wd)
             except Exception as exc:  # noqa: BLE001
-                log.debug("安全路径 fallback 降级: %s", exc)
+                log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
                 from ..core.security_utils import safe_exception_text
                 res.returncode = -1
                 res.error = (f"生成变更预览失败 (fail-closed, 不写回): "
@@ -527,7 +542,7 @@ class SandboxManager:
                          f"\n[E7] 用户已确认, 已写回 {len(outcome.files)} 个文件"
             return res
         except Exception as exc:  # noqa: BLE001
-            log.debug("安全路径 fallback 降级: %s", exc)
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             from ..core.security_utils import safe_exception_text
             return SandboxExecResult(
                 returncode=-1, workspace_mode="copy_diff_apply", enforced=False,
@@ -538,7 +553,7 @@ class SandboxManager:
                 wd.cleanup()
 
     def _run_syscall(self, command: str, timeout: float, block_net: bool,
-                     cwd: str, backend: str, env: Optional[Dict[str, str]] = None) -> SandboxExecResult:
+                     cwd: str, backend: str, env: Optional[dict[str, str]] = None) -> SandboxExecResult:
         """调用 OS 原语执行, 并如实汇报是否真的拿到了强制隔离。
 
         E3: 旧实现把 ``enforced=True`` 写死 —— 只要 platform 层没抛异常,
@@ -565,7 +580,7 @@ class SandboxManager:
                                      returncode=res.returncode, backend=res.mechanism or backend,
                                      enforced=bool(res.enforced), error=note)
         except Exception as exc:
-            log.debug("安全路径 fallback 降级: %s", exc)
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             from ..core.security_utils import safe_exception_text
             return SandboxExecResult(returncode=-1, backend=backend,
                                      enforced=False, error=safe_exception_text(exc))
@@ -573,7 +588,7 @@ class SandboxManager:
     @staticmethod
     def _run_provider(backend: str, command: str, cwd: str, timeout: float,
                       block_net: bool, verdict: Verdict,
-                      env: Optional[Dict[str, str]] = None) -> SandboxExecResult:
+                      env: Optional[dict[str, str]] = None) -> SandboxExecResult:
         from ..core.security_utils import safe_exception_text
         try:
             from ..core.sandbox_provider import SandboxProvider, SandboxProfile
@@ -590,12 +605,12 @@ class SandboxManager:
                                      backend=backend, enforced=result.enforced,
                                      error=result.error)
         except Exception as exc:
-            log.debug("安全路径 fallback 降级: %s", exc)
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             return SandboxExecResult(returncode=-1, backend=backend,
                                      enforced=False, error=safe_exception_text(exc))
 
     # ------------------------------------------------------------ 配置
-    def _allowed_domains(self, ctx: Any) -> Optional[List[str]]:
+    def _allowed_domains(self, ctx: Any) -> Optional[list[str]]:
         # 优先取沙箱策略自带白名单 (sandbox.allowed_domains), 保证无 kernel 也可用、可测;
         # 否则回落 kernel 配置 (permissions.network.allow_domains 优先, sandbox.allowed_domains 兜底)。
         p_ad = self.policy.get("allowed_domains")
@@ -611,23 +626,21 @@ class SandboxManager:
                 if sd:
                     return list(sd)
         except Exception as exc:  # pragma: no cover
-            log.warning("沙箱管理器操作异常(设计内降级): %s", exc)
-            pass
+            log.warning("沙箱管理器操作异常(设计内降级): %s", _safe_exc(exc))
         return None
 
     @classmethod
-    def from_kernel(cls, kernel: Any) -> "SandboxManager":
+    def from_kernel(cls, kernel: Any) -> SandboxManager:
         cfg = None
         auditor = None
         try:
             cfg = kernel.get("config")
         except Exception as exc:  # pragma: no cover
-            log.warning("沙箱管理器操作异常(设计内降级): %s", exc)
-            pass
+            log.warning("沙箱管理器操作异常(设计内降级): %s", _safe_exc(exc))
         try:
             auditor = kernel.get("security_auditor")
         except Exception as exc:  # pragma: no cover
-            log.debug("安全路径 fallback 降级: %s", exc)
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             auditor = None
         policy = cfg.get("sandbox", {}) if cfg is not None else {}
         bus = None
@@ -635,17 +648,17 @@ class SandboxManager:
             from ..core.security_bus import get_security_bus
             bus = get_security_bus()
         except Exception as exc:  # pragma: no cover
-            log.debug("安全路径 fallback 降级: %s", exc)
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             bus = None
         return cls(policy, auditor=auditor, bus=bus)
 
 
-def _merge_policy(raw: Dict[str, Any]) -> Dict[str, Any]:
+def _merge_policy(raw: dict[str, Any]) -> dict[str, Any]:
     merged = json_deep_merge(DEFAULT_POLICY, raw)
     return merged
 
 
-def json_deep_merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
+def json_deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     import copy
     out = copy.deepcopy(base)
     for k, v in over.items():

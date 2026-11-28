@@ -56,10 +56,10 @@ class IndexResult:
     workspace: str
     total_files: int
     total_loc: int
-    by_lang: Dict[str, Dict[str, int]] = field(default_factory=dict)
-    key_files: List[str] = field(default_factory=list)
+    by_lang: dict[str, dict[str, int]] = field(default_factory=dict)
+    key_files: list[str] = field(default_factory=list)
     tree: str = ""
-    entries: List[FileStat] = field(default_factory=list)
+    entries: list[FileStat] = field(default_factory=list)
 
     def map_text(self, max_tree_lines: int = 60) -> str:
         """生成钉进系统提示的紧凑地图文本。"""
@@ -99,14 +99,14 @@ class CodebaseIndexer:
         if not root.is_dir():
             return IndexResult(workspace=self.workspace, total_files=0, total_loc=0, tree="(工作区不存在)")
 
-        entries: List[FileStat] = []
-        by_lang: Dict[str, Dict[str, int]] = {}
-        key_files: List[str] = []
+        entries: list[FileStat] = []
+        by_lang: dict[str, dict[str, int]] = {}
+        key_files: list[str] = []
         total_loc = 0
         scanned = 0
 
         # 先收集文件 (os.walk, 跳过噪声目录)
-        walked: List[Tuple[str, List[str], List[str]]] = []
+        walked: list[tuple[str, list[str], list[str]]] = []
         for cur, dirs, files in os.walk(root):
             dirs[:] = [d for d in sorted(dirs) if d not in _SKIP_DIRS]
             walked.append((cur, dirs, files))
@@ -150,13 +150,13 @@ class CodebaseIndexer:
         return self._cache
 
     def _render_tree(self, root: Path, max_lines: int = 400,
-                     loc_by_rel: Optional[Dict[str, int]] = None) -> str:
+                     loc_by_rel: Optional[dict[str, int]] = None) -> str:
         """生成带行数标注的目录树 (目录在前, 文件按行数排序)。
 
         ``loc_by_rel`` 复用 build() 已统计的逐文件行数, 避免对每文件二次打开
         (旧实现 _render_tree 会再 walk + 重开每个文件计数, 大型仓库 I/O 翻倍)。
         """
-        lines: List[str] = []
+        lines: list[str] = []
         skip = _SKIP_DIRS
         loc_by_rel = loc_by_rel or {}
 
@@ -204,7 +204,7 @@ class CodebaseIndexer:
         walk(root, "")
         return "\n".join(lines)
 
-    def find(self, pattern: str, limit: int = 20) -> List[FileStat]:
+    def find(self, pattern: str, limit: int = 20) -> list[FileStat]:
         """按文件名子串/扩展名快速检索文件 (供工具与 agent 用)。"""
         pat = pattern.lower()
         hits = [e for e in self._cache.entries if pat in e.path.lower()] if self._cache else []

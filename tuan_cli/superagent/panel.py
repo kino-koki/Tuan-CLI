@@ -29,7 +29,7 @@ class PanelItem:
     action: str = ""             # 人需要做的动作 (如 "回答" "验收" "提供资源")
     ticket_id: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "priority": self.priority,
             "label": self.label,
@@ -61,9 +61,9 @@ class Panel:
     def __init__(self, router: Any = None) -> None:
         self.router = router
 
-    def build(self) -> List[PanelItem]:
+    def build(self) -> list[PanelItem]:
         """按优先级排序的待办面板 (人需要动作的在前)。"""
-        items: List[PanelItem] = []
+        items: list[PanelItem] = []
         if self.router is None:
             return items
         for t in self.router.ticket_summary():
@@ -92,7 +92,7 @@ class Panel:
         items.sort(key=lambda x: (x.priority, _age(x)))
         return items
 
-    def needs_human(self) -> List[PanelItem]:
+    def needs_human(self) -> list[PanelItem]:
         """只返回需要人采取动作的条目 (待回答/待审阅/受阻/失败)。"""
         return [i for i in self.build() if i.action]
 
@@ -105,7 +105,7 @@ class Panel:
         items = self.build()
         if not items:
             return "(当前没有工单)"
-        lines: List[str] = []
+        lines: list[str] = []
         for i in items:
             action = f" → 需要你: {i.action}" if i.action else ""
             lines.append(f"[{i.label}] {i.title}{action}")

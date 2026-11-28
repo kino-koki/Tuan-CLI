@@ -25,12 +25,12 @@ from ._ui_singleton import console
 from .parser import _register_command
 
 
-def _builtin_names() -> List[str]:
+def _builtin_names() -> list[str]:
     from ..core.agent_types import _BUILTIN_TYPES
     return [t.name for t in _BUILTIN_TYPES]
 
 
-def _type_to_dict(t: Any) -> Dict[str, Any]:
+def _type_to_dict(t: Any) -> dict[str, Any]:
     return {
         "name": getattr(t, "name", ""),
         "description": getattr(t, "description", ""),
@@ -40,11 +40,11 @@ def _type_to_dict(t: Any) -> Dict[str, Any]:
     }
 
 
-def _scan_custom(home: Any) -> List[Dict[str, Any]]:
+def _scan_custom(home: Any) -> list[dict[str, Any]]:
     """扫描自定义类型文件 (不依赖进程内缓存, 纯读盘)。"""
     from ..core.agent_types import AgentType, _parse_agent_file
 
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     agents_dir = __import__("pathlib").Path(home) / "agents"
     if not agents_dir.is_dir():
         return out

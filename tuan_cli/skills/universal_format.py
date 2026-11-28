@@ -38,12 +38,12 @@ class SkillPackage:
     description: str
     body: str                               # markdown 正文
     source_format: str = "unknown"           # 来源格式标识
-    metadata: Dict[str, str] = field(default_factory=dict)
+    metadata: dict[str, str] = field(default_factory=dict)
     version: str = "0.1.0"
     license: str = ""
     compatibility: str = ""                  # 环境要求
-    allowed_tools: List[str] = field(default_factory=list)
-    tags: List[str] = field(default_factory=list)
+    allowed_tools: list[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
     source_path: Optional[str] = None        # 原始文件路径
 
     def to_skill_md(self) -> str:
@@ -86,7 +86,7 @@ class SkillPackage:
 _FRONT_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
 # 已知格式的文件名/路径模式
-FORMAT_DETECTORS: List[Tuple[str, Callable[[Path], bool]]] = [
+FORMAT_DETECTORS: list[tuple[str, Callable[[Path], bool]]] = [
     # SKILL.md (Agent Skills 标准)
     ("skill_md", lambda p: p.name == "SKILL.md"),
     # .cursorrules (Cursor Legacy)
@@ -138,7 +138,7 @@ class FormatAdapter:
             log.debug("FormatAdapter._read_text(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return ""
 
-    def _parse_frontmatter(self, text: str) -> Tuple[Dict[str, str], str]:
+    def _parse_frontmatter(self, text: str) -> tuple[dict[str, str], str]:
         """解析 YAML frontmatter, 返回 (meta_dict, body)。"""
         meta = {}
         m = _FRONT_RE.match(text)
@@ -212,7 +212,7 @@ class CursorRulesAdapter(FormatAdapter):
                 break
         return SkillPackage(
             name=name,
-            description=f"Cursor rules migrated from .cursorrules",
+            description="Cursor rules migrated from .cursorrules",
             body=text.strip(),
             source_format=self.format_id,
             metadata={"original_format": "cursorrules"},
@@ -299,7 +299,7 @@ class WindsurfRulesAdapter(FormatAdapter):
                 break
         return SkillPackage(
             name=name,
-            description=f"Windsurf rules migrated from .windsurfrules",
+            description="Windsurf rules migrated from .windsurfrules",
             body=text.strip(),
             source_format=self.format_id,
             metadata={"original_format": "windsurfrules"},
@@ -352,7 +352,7 @@ class ClineRulesAdapter(FormatAdapter):
                 break
         return SkillPackage(
             name=name,
-            description=f"Cline agent rules migrated from .clinerules",
+            description="Cline agent rules migrated from .clinerules",
             body=text.strip(),
             source_format=self.format_id,
             metadata={"original_format": "clinerules"},
@@ -428,7 +428,7 @@ class GenericFrontmatterAdapter(FormatAdapter):
 
 # ================================================================ 适配器注册表
 
-ALL_ADAPTERS: List[FormatAdapter] = [
+ALL_ADAPTERS: list[FormatAdapter] = [
     SkillMdAdapter(),
     CursorRulesAdapter(),
     ClaudeMdAdapter(),
@@ -459,7 +459,7 @@ def parse_skill_file(file_path: Path) -> Optional[SkillPackage]:
     return None
 
 
-def parse_skill_directory(dir_path: Path) -> List[SkillPackage]:
+def parse_skill_directory(dir_path: Path) -> list[SkillPackage]:
     """扫描目录, 解析所有可识别的技能文件。
 
     支持:
@@ -468,7 +468,7 @@ def parse_skill_directory(dir_path: Path) -> List[SkillPackage]:
     - 子目录包含 SKILL.md (嵌套技能)
     - rules/*.md (Cursor Rules 目录)
     """
-    packages: List[SkillPackage] = []
+    packages: list[SkillPackage] = []
     if not dir_path.is_dir():
         return packages
 
@@ -521,7 +521,7 @@ def parse_skill_directory(dir_path: Path) -> List[SkillPackage]:
 def import_from_agent_project(
     project_path: Path,
     target_name: Optional[str] = None,
-) -> List[SkillPackage]:
+) -> list[SkillPackage]:
     """从任意 Agent 项目导入技能。
 
     扫描项目目录中的所有已知格式, 转换为标准 SkillPackage。
@@ -538,7 +538,7 @@ def import_from_agent_project(
     if not project_path.is_dir():
         return []
 
-    all_pkgs: List[SkillPackage] = []
+    all_pkgs: list[SkillPackage] = []
 
     # 扫描项目根目录
     root_pkgs = parse_skill_directory(project_path)
@@ -569,7 +569,7 @@ def import_from_agent_project(
                 all_pkgs.extend(pkgs)
 
     # 去重 (按 name)
-    seen: Dict[str, SkillPackage] = {}
+    seen: dict[str, SkillPackage] = {}
     for pkg in all_pkgs:
         key = pkg.name.lower()
         if key not in seen:
@@ -585,17 +585,17 @@ def import_from_agent_project(
 
 
 def batch_import(
-    paths: List[Path],
+    paths: list[Path],
     output_dir: Path,
     overwrite: bool = False,
-) -> Dict[str, str]:
+) -> dict[str, str]:
     """批量导入: 解析多个路径, 输出为标准 SKILL.md 文件。
 
     返回 {name: output_path} 映射。
     """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    results: Dict[str, str] = {}
+    results: dict[str, str] = {}
 
     for path in paths:
         path = Path(path).resolve()
@@ -625,7 +625,7 @@ def batch_import(
 
 # ================================================================ 格式信息
 
-FORMAT_INFO: Dict[str, Dict[str, str]] = {
+FORMAT_INFO: dict[str, dict[str, str]] = {
     "skill_md": {
         "name": "Agent Skills (SKILL.md)",
         "description": "开放标准, 被 Claude Code / Cursor / Windsurf / Gemini CLI 支持",

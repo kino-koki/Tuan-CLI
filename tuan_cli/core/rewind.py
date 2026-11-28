@@ -43,7 +43,7 @@ class SnapshotInfo:
     event_count: int
     path: Path
 
-    def as_row(self) -> Dict[str, Any]:
+    def as_row(self) -> dict[str, Any]:
         return {
             "index": self.index,
             "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.ts)),
@@ -105,7 +105,7 @@ class RewindManager:
 
     def snapshot(
         self,
-        messages: List[Dict[str, Any]],
+        messages: list[dict[str, Any]],
         reason: str = "user_input",
         session_id: str = "",
         event_count: int = 0,
@@ -153,14 +153,14 @@ class RewindManager:
 
     # ------------------------------------------------------------ 列举 / 回退
 
-    def list_snapshots(self) -> List[SnapshotInfo]:
+    def list_snapshots(self) -> list[SnapshotInfo]:
         """按时间从早到晚列出全部快照 (index 0 = 最早)。"""
         # 按文件内 ts 从早到晚排 (见 _snap_mtime_key)。
         files = [p for _, p in sorted(
             ((self._snap_mtime_key(i, p), p)
              for i, p in enumerate(self.snapshot_dir.glob("*.json")))
         )]
-        out: List[SnapshotInfo] = []
+        out: list[SnapshotInfo] = []
         for i, p in enumerate(files):
             try:
                 with open(p, "r", encoding="utf-8") as f:
@@ -178,11 +178,11 @@ class RewindManager:
             ))
         return out
 
-    def _load(self, info: SnapshotInfo) -> Dict[str, Any]:
+    def _load(self, info: SnapshotInfo) -> dict[str, Any]:
         with open(info.path, "r", encoding="utf-8") as f:
-            return cast(Dict[str, Any], json.load(f))
+            return cast(dict[str, Any], json.load(f))
 
-    def restore(self, messages: List[Dict[str, Any]], index: int = -1) -> int:
+    def restore(self, messages: list[dict[str, Any]], index: int = -1) -> int:
         """把 messages 原位替换为指定快照的内容 (丢弃之后的对话)。
 
         index: 快照序号 (0=最早, -1=最新, 即 `/rewind` 默认行为=回退一个快照)。
@@ -203,7 +203,7 @@ class RewindManager:
         messages[:] = copy.deepcopy(data.get("messages", []))
         return len(messages)
 
-    def restore_previous(self, messages: List[Dict[str, Any]]) -> int:
+    def restore_previous(self, messages: list[dict[str, Any]]) -> int:
         """`/rewind` 无参语义: 回退到上一个快照 (最新快照的前一个)。
 
         自动快照是在"用户输入前"保存的, 所以最新快照通常就是当前轮开始前的状态;
@@ -224,7 +224,7 @@ def rewind_session_file(
     workspace: str | Path,
     index: Optional[int] = None,
     max_snapshots: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """CLI 层: 把指定会话的 jsonl 事件流截断到某个快照。
 
     策略: 在 workspace 的 .tuan/snapshots 里找 session_id 匹配的快照, 取其
@@ -246,7 +246,7 @@ def rewind_session_file(
     target = snaps[index if index is not None else -1]
 
     # 读原事件流
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     with open(session_file, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -283,7 +283,7 @@ def rewind_session_file(
     }
 
 
-def _count_business_events(records: List[Dict[str, Any]]) -> int:
+def _count_business_events(records: list[dict[str, Any]]) -> int:
     """统计业务事件数 (排除 session.meta / rewind.applied 等元事件)。"""
     skip = {"session.meta", "rewind.applied"}
     return sum(1 for r in records if r.get("type") not in skip)

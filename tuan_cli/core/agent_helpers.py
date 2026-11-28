@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 # ===================================================================== 上下文摘要
 
-def summarize_messages(messages: List[Dict[str, Any]]) -> str:
+def summarize_messages(messages: list[dict[str, Any]]) -> str:
     """从旧消息中提取结构化关键信息, 用于上下文压缩。
 
     规则提取 (不依赖 LLM, 避免递归调用):
@@ -137,7 +137,7 @@ class ChunkFlusher:
         self._sink = sink
         self._max_chars = max(1, int(max_chars))
         self._max_interval = max(0.01, float(max_interval))
-        self._buf: List[str] = []
+        self._buf: list[str] = []
         self._len = 0
         self._last = time.monotonic()
         self._lock = threading.Lock()
@@ -169,7 +169,7 @@ class ChunkFlusher:
 
 # ===================================================================== 用量/成本
 
-def estimate_total_cost(config: Any, total_usage: Dict[str, int]) -> float:
+def estimate_total_cost(config: Any, total_usage: dict[str, int]) -> float:
     """估算当前会话总花费 (USD)。"""
     try:
         from ..models.router import estimate_cost
@@ -185,7 +185,7 @@ def estimate_total_cost(config: Any, total_usage: Dict[str, int]) -> float:
         return 0.0
 
 
-def cache_hit_rate(total_usage: Dict[str, int]) -> Optional[float]:
+def cache_hit_rate(total_usage: dict[str, int]) -> Optional[float]:
     """DeepSeek 前缀缓存命中率: hit / (hit + miss)。无数据返回 None。"""
     hit = total_usage.get("prompt_cache_hit_tokens", 0)
     miss = total_usage.get("prompt_cache_miss_tokens", 0)
@@ -197,7 +197,7 @@ def cache_hit_rate(total_usage: Dict[str, int]) -> Optional[float]:
 
 # ===================================================================== 验证闭环配置
 
-def detect_verify_write_tools(tool_calls: List[Dict[str, Any]]) -> bool:
+def detect_verify_write_tools(tool_calls: list[dict[str, Any]]) -> bool:
     """检测一批工具调用中是否包含写操作。"""
     WRITE = {"write_file", "edit_file", "delete_file", "move_file", "delete_dir"}
     names = {tc.get("function", {}).get("name") for tc in tool_calls if isinstance(tc, dict)}

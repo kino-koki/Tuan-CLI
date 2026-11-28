@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Tuple
+import builtins
 
 _TRUE = frozenset({"1", "1.0", "true", "t", "yes", "y", "on", "是", "对", "启用"})
 _FALSE = frozenset({"0", "0.0", "false", "f", "no", "n", "off", "否", "不", "停用", ""})
@@ -34,7 +35,7 @@ _REQUIRED = {
 }
 
 # 字段名 -> 类型标记 (仅作文档与报错用, 实际转换看下面的函数)
-_FIELD_KIND: Dict[str, str] = {
+_FIELD_KIND: dict[str, str] = {
     "enabled": "bool",
     "startupTimeoutMs": "int",
     "toolTimeoutMs": "int",
@@ -110,13 +111,13 @@ def _to_bool(v: Any, field: str) -> Optional[bool]:
     raise ValidationError(f"{field}: 期望 boolean, 收到 {v!r}")
 
 
-def _to_str_list(v: Any, field: str) -> Optional[List[str]]:
+def _to_str_list(v: Any, field: str) -> Optional[list[str]]:
     if v is None:
         return None
     if isinstance(v, str):
         return [v]
     if isinstance(v, (list, tuple)):
-        out: List[str] = []
+        out: list[str] = []
         for i, x in enumerate(v):
             s = _to_str(x, f"{field}[{i}]")
             if s is not None:
@@ -125,11 +126,11 @@ def _to_str_list(v: Any, field: str) -> Optional[List[str]]:
     raise ValidationError(f"{field}: 期望 array, 收到 {type(v).__name__}")
 
 
-def _to_str_dict(v: Any, field: str) -> Optional[Dict[str, str]]:
+def _to_str_dict(v: Any, field: str) -> Optional[dict[str, str]]:
     if v is None:
         return None
     if isinstance(v, dict):
-        out: Dict[str, str] = {}
+        out: dict[str, str] = {}
         for k, val in v.items():
             s = _to_str(val, f"{field}[{k!r}]")
             if s is not None:
@@ -138,7 +139,7 @@ def _to_str_dict(v: Any, field: str) -> Optional[Dict[str, str]]:
     raise ValidationError(f"{field}: 期望 object, 收到 {type(v).__name__}")
 
 
-_COERCERS: Dict[str, Callable[[Any, str], Any]] = {
+_COERCERS: dict[str, Callable[[Any, str], Any]] = {
     "enabled": _to_bool,
     "startupTimeoutMs": _to_int,
     "toolTimeoutMs": _to_int,
@@ -168,7 +169,7 @@ class ConfigModel:
     ``__iter__`` / ``keys`` / ``values`` / ``items`` / ``__eq__``。
     """
 
-    def __init__(self, data: Dict[str, Any]) -> None:
+    def __init__(self, data: builtins.dict[str, Any]) -> None:
         object.__setattr__(self, "_data", dict(data))
 
     def __getattr__(self, key: str) -> Any:
@@ -212,10 +213,10 @@ class ConfigModel:
     def __len__(self) -> int:
         return len(self._data)
 
-    def model_dump(self, **_: Any) -> Dict[str, Any]:
+    def model_dump(self, **_: Any) -> builtins.dict[str, Any]:
         return dict(self._data)
 
-    def dict(self, **_: Any) -> Dict[str, Any]:
+    def dict(self, **_: Any) -> builtins.dict[str, Any]:
         return dict(self._data)
 
     def __eq__(self, other: object) -> bool:
@@ -254,7 +255,7 @@ def validate_server_config(
     """
     if not isinstance(raw, dict):
         raise ValidationError(f"配置必须是对象, 收到 {type(raw).__name__}")
-    data: Dict[str, Any] = dict(raw)
+    data: dict[str, Any] = dict(raw)
 
     transport = data.get("transport")
     if transport is None or (isinstance(transport, str) and not transport.strip()):

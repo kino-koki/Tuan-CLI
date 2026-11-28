@@ -38,7 +38,7 @@ def _resolve_workspace(raw: Optional[str]) -> Path:
     return Path.cwd().resolve()
 
 
-def _load(workspace: Path) -> List[Dict[str, Any]]:
+def _load(workspace: Path) -> list[dict[str, Any]]:
     """读取工作区任务清单 (纯只读, 文件缺失/损坏返回空)。"""
     from ..tools.todo_tool import load_disk_todos
     return load_disk_todos(workspace)
@@ -121,15 +121,15 @@ def cmd_todo(args: Any) -> int:
         return 1
 
 
-def _by_status(todos: List[Dict[str, Any]]) -> Dict[str, int]:
-    out: Dict[str, int] = {}
+def _by_status(todos: list[dict[str, Any]]) -> dict[str, int]:
+    out: dict[str, int] = {}
     for t in todos:
         s = str(t.get("status", "pending"))
         out[s] = out.get(s, 0) + 1
     return out
 
 
-def _progress(todos: List[Dict[str, Any]]) -> tuple:
+def _progress(todos: list[dict[str, Any]]) -> tuple:
     total = len(todos)
     done = sum(1 for t in todos if t.get("status") == "completed")
     pct = round(done * 100 / total) if total else 0

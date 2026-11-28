@@ -43,7 +43,7 @@ def is_remote_server(cfg: Any) -> bool:
 
 def format_mcp_tool_result(result: MCPToolResult) -> str:
     """把 kernel 的 ``MCPToolResult`` 文本化（与原生 ``MCPClient._format_result`` 语义一致）。"""
-    parts: List[str] = []
+    parts: list[str] = []
     for block in result.content:
         if not isinstance(block, MCPContentBlock):
             parts.append(str(block))
@@ -78,7 +78,7 @@ class MultiTransportMCP:
 
     # ----------------------------------------------------------- 生命周期
 
-    def start(self, servers: Dict[str, Any]) -> None:
+    def start(self, servers: dict[str, Any]) -> None:
         """连接一批远程 server（dict 配置，键为 server 名）。"""
         remote = {name: cfg for name, cfg in servers.items() if is_remote_server(cfg)}
         if not remote:
@@ -110,7 +110,6 @@ class MultiTransportMCP:
                 ).result(self._timeout)
             except Exception as exc:  # noqa: BLE001
                 log.warning("MultiTransportMCP.shutdown(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
         self._stop_loop()
 
     def _stop_loop(self) -> None:
@@ -132,8 +131,8 @@ class MultiTransportMCP:
     def register_tools(
         self,
         registry: Any,
-        security_policies: Dict[str, Any],
-        register_fn: Callable[[Any, str, Dict[str, Any], Any, Callable[[str, Dict[str, Any]], str], bool], None],
+        security_policies: dict[str, Any],
+        register_fn: Callable[[Any, str, dict[str, Any], Any, Callable[[str, dict[str, Any]], str], bool], None],
     ) -> None:
         """把已连接 server 的工具注册进原生 ``tool_registry``（碰撞安全命名）。
 
@@ -151,7 +150,7 @@ class MultiTransportMCP:
             for td in resolved["raw_tools"]:
                 if resolved["enabled_names"] and td.name not in resolved["enabled_names"]:
                     continue
-                def _call_remote(tn: str, kw: Dict[str, Any], s: str = entry.name) -> str:
+                def _call_remote(tn: str, kw: dict[str, Any], s: str = entry.name) -> str:
                     return self.call_tool(s, tn, kw)
 
                 register_fn(
@@ -165,7 +164,7 @@ class MultiTransportMCP:
 
     # ----------------------------------------------------------- 调用
 
-    def call_tool(self, server: str, tool: str, args: Dict[str, Any]) -> str:
+    def call_tool(self, server: str, tool: str, args: dict[str, Any]) -> str:
         if self._manager is None:
             return f"[MCP 错误] server '{server}' 未连接"
         resolved = self._manager.resolved(server)
@@ -181,7 +180,7 @@ class MultiTransportMCP:
 
     # ----------------------------------------------------------- 状态
 
-    def status(self) -> List[Any]:
+    def status(self) -> list[Any]:
         if self._manager is None:
             return []
         return list(self._manager.list())

@@ -239,6 +239,25 @@ _VAR_DEF_RE = re.compile(
 _ARRAY_ASSIGN_RE = re.compile(
     r"(?:^|[;|&\n])\s*([A-Za-z_]\w*)=\(\s*([^)]*?)\s*\)")
 
+# ── 热路径预编译 (性能: 以下函数在每次命令归一化 / 每次参数展开时被调用,
+#    原先在函数体内 re.compile/re.fullmatch, 现提升到模块级一次性编译) ──
+# 参数展开 `${...}` 扫描 (每次 _expand_param_ops 调用)
+_PARAM_OP_RE = re.compile(r"\$\{([^{}]*)\}")
+# 参数展开 默认值 / 切片 / 替换 的精确匹配 (单个 ${...} 求值时使用)
+_PARAM_DEFAULT_RE = re.compile(r"([A-Za-z_]\w*):?(-|:=|\+)(.*)", re.S)
+_PARAM_SLICE_RE = re.compile(r"([A-Za-z_]\w*):(-?\d+)(?::(-?\d+))?")
+_PARAM_REPLACE_RE = re.compile(r"([A-Za-z_]\w*)(//|/#|/%|/)(.+)", re.S)
+# 参数展开 前缀/后缀剥离 与 数组索引 (单个 ${...} 求值时使用)
+_PARAM_STRIP_RE = re.compile(r"([A-Za-z_]\w*)(##|%%|#|%)(.+)", re.S)
+_PARAM_ARRAY_RE = re.compile(r"([A-Za-z_]\w*)\[([^]]*)\]")
+# 命令替换 $() / `...` 就地内联 (每次 _inline_command_subs 调用)
+_CMD_SUB_RE = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+# ANSI-C / locale 引号赋值预捕获 (每次 _normalize 调用)
+_ANSI_C_ASSIGN_RE = re.compile(
+    r"(?:^|[;|&\n])\s*([A-Za-z_]\w*)=\$'([^']*)'"
+    r"|(?:^|[;|&\n])\s*([A-Za-z_]\w*)=\$\"([^\"]*)\""
+)
+
 
 def _expand_param_ops(text: str, env: dict[str, str],
                       arrays: dict[str, list[str]]) -> str:
@@ -257,8 +276,6 @@ def _expand_param_ops(text: str, env: dict[str, str],
     无法静态求值 (变量未定义 / 模式含未定义变量 / 含通配符模式) 时保留原文,
     由 _has_unresolved_dangerous_substitution 做 fail-closed 兜底判定。
     """
-    _PARAM_OP_RE = re.compile(r"\$\{([^{}]*)\}")
-
     def _eval_one(expr: str) -> Any:
         expr = expr.strip()
         if not expr:
@@ -271,7 +288,7 @@ def _expand_param_ops(text: str, env: dict[str, str],
                 return None
             return env.get(inner)
         # 2) 默认值 ${var:-def} / ${var-def} / ${var:=def} / ${var:+alt}
-        m = re.fullmatch(r"([A-Za-z_]\w*):?(-|:=|\+)(.*)", expr, re.S)
+        m = _PARAM_DEFAULT_RE.fullmatch(expr)
         if m:
             name, op, val = m.group(1), m.group(2), m.group(3)
             has = name in env and env.get(name) != ""
@@ -284,7 +301,7 @@ def _expand_param_ops(text: str, env: dict[str, str],
                 return val
             return val if op in ("-", ":-") else ""
         # 3) 切片 ${var:off:len} / ${var:off}
-        m = re.fullmatch(r"([A-Za-z_]\w*):(-?\d+)(?::(-?\d+))?", expr)
+        m = _PARAM_SLICE_RE.fullmatch(expr)
         if m:
             name, off = m.group(1), int(m.group(2))
             s = env.get(name)
@@ -294,7 +311,7 @@ def _expand_param_ops(text: str, env: dict[str, str],
                 return s[off:]
             return s[off:off + int(m.group(3))]
         # 4) 替换 ${var/pat/repl} / ${var//pat/repl} / ${var/#pat/repl} / ${var/%pat/repl}
-        m = re.fullmatch(r"([A-Za-z_]\w*)(//|/#|/%|/)(.+)", expr, re.S)
+        m = _PARAM_REPLACE_RE.fullmatch(expr)
         if m:
             name, op, rest = m.group(1), m.group(2), m.group(3)
             s = env.get(name)
@@ -310,7 +327,7 @@ def _expand_param_ops(text: str, env: dict[str, str],
             if op == "/%":
                 return s[: -len(pat)] + repl if s.endswith(pat) else s
         # 5) 前缀/后缀剥离 ${var#pat} / ${var##pat} / ${var%pat} / ${var%%pat}
-        m = re.fullmatch(r"([A-Za-z_]\w*)(##|%%|#|%)(.+)", expr, re.S)
+        m = _PARAM_STRIP_RE.fullmatch(expr)
         if m:
             name, op, pat = m.group(1), m.group(2), m.group(3)
             s = env.get(name)
@@ -320,7 +337,7 @@ def _expand_param_ops(text: str, env: dict[str, str],
                 return s[len(pat):] if s.startswith(pat) else s
             return s[: -len(pat)] if s.endswith(pat) else s
         # 6) 数组 ${arr[i]} / ${arr[*]} / ${arr[@]}
-        m = re.fullmatch(r"([A-Za-z_]\w*)\[([^]]*)\]", expr)
+        m = _PARAM_ARRAY_RE.fullmatch(expr)
         if m:
             name, idx = m.group(1), m.group(2).strip()
             els = arrays.get(name)
@@ -538,8 +555,6 @@ def _inline_command_subs(text: str, max_iter: int = 8) -> str:
     中 -rf 旗标浮回命令行), 且对嵌套 ``$(echo $(rm -rf /))`` 通过迭代收敛到内层。
     迭代上限防止病态输入 (如无限嵌套) 拖垮检测。
     """
-    _CMD_SUB_RE = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
-
     def _sub(m: Any) -> str:
         body = m.group(1) if m.group(1) is not None else m.group(2)
 
@@ -658,7 +673,6 @@ def _resolve_symlinks(text: str) -> str:
                 return real
         except Exception as exc:  # noqa: BLE001
             log.warning("安全规范化降级: %s", exc)
-            pass
         return token
 
     # 安全修复: 逐行处理后再用换行拼回。
@@ -797,7 +811,7 @@ _GLOB_MAX_ITERATIONS = 5000  # 单次展开最多执行的目录迭代次数 (�
 _GLOB_MAX_TOTAL_CHARS = 1500
 
 
-def _bounded_glob(pattern: str) -> List[str]:
+def _bounded_glob(pattern: str) -> list[str]:
     """带深度/次数/条数约束的 glob 展开。无 `**` 时走原生非递归 glob (天然受限)。"""
     if '**' not in pattern:
         try:
@@ -806,7 +820,7 @@ def _bounded_glob(pattern: str) -> List[str]:
         except Exception as exc:  # noqa: BLE001
             log.debug("安全规范化降级: %s", exc)
             return []
-    out: List[str] = []
+    out: list[str] = []
     budget = {"left": _GLOB_MAX_ITERATIONS}
 
     def walk(base: Any, parts: Any, depth: Any) -> None:  # noqa: ANN001
@@ -1044,10 +1058,6 @@ def _normalize(text: str) -> str:
     # 替换成 `rm /` 而漏判递归删除。这里先把含 ANSI-C 值的赋值完整收集进 env,
     # 从文本中移除定义后再让后续 ANSI-C 解码与普通变量赋值继续处理剩余部分。
     env: dict[str, str] = {}
-    _ANSI_C_ASSIGN_RE = re.compile(
-        r"(?:^|[;|&\n])\s*([A-Za-z_]\w*)=\$'([^']*)'"
-        r"|(?:^|[;|&\n])\s*([A-Za-z_]\w*)=\$\"([^\"]*)\""
-    )
 
     def _capture_ansi_assign(m: Any) -> str:
         name1, val1, name2, val2 = m.group(1), m.group(2), m.group(3), m.group(4)

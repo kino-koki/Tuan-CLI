@@ -114,7 +114,7 @@ class TokenUsage:
         }
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "TokenUsage":
+    def from_dict(cls, raw: dict[str, Any]) -> TokenUsage:
         return cls(
             input_other=raw.get("inputOther", 0),
             output=raw.get("output", 0),
@@ -629,7 +629,7 @@ class Event(_EventBase):
     session_id: Optional[str] = None
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "Event":
+    def from_dict(cls, raw: dict[str, Any]) -> Event:
         ev = cls(type=raw.get("type", ""), agent_id=raw.get("agent_id"), session_id=raw.get("session_id"))
         extra = {
             k: v

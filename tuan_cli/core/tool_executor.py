@@ -47,13 +47,12 @@ def _is_mcp_dangerous(tool_name: str, fn_args: str) -> bool:
                 return True
     except Exception as exc:  # noqa: BLE001
         log.warning("_is_mcp_dangerous(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return False
 
 
 # ================================================================ 参数/文本工具
 
-def _parse_args(fn_args: Any) -> Dict[str, Any]:
+def _parse_args(fn_args: Any) -> dict[str, Any]:
     """把工具参数统一成 dict (支持 JSON 字符串 / dict 直传)。"""
     if isinstance(fn_args, dict):
         return fn_args
@@ -96,7 +95,7 @@ def _redline_in(text: str) -> bool:
 
 # 只读工具白名单: 仅用于非注册表工具 (如 MCP) 的并行判定回退。
 # 注册表内工具一律以各自的 read_only 标志为准 (见 _is_readonly_tool)。
-PARALLEL_SAFE_TOOLS: Set[str] = {
+PARALLEL_SAFE_TOOLS: set[str] = {
     "read_file", "search_files", "glob", "list_dir",
     "git_status", "web_fetch", "web_search",
     "memory_search", "skill_list", "pipeline_list_tools",
@@ -111,7 +110,7 @@ MAX_PARALLEL_WORKERS: int = 4
 
 # 工具级别速率限制: 每个工具名 → (最大调用次数, 时间窗口秒)
 # 注意: 必须使用注册表中的真实工具名, 否则限制对实际工具不生效。
-TOOL_RATE_LIMITS: Dict[str, tuple[int, float]] = {
+TOOL_RATE_LIMITS: dict[str, tuple[int, float]] = {
     "write_file": (30, 60.0),      # 1 分钟内最多 30 次写文件
     "edit_file": (60, 60.0),       # 1 分钟内最多 60 次编辑
     # run_shell: 快模型连续跑命令是常态 (每条 1~3s, 一分钟能跑 20-60 条),
@@ -129,12 +128,12 @@ TOOL_RATE_LIMITS: Dict[str, tuple[int, float]] = {
 class _ToolRateLimiter:
     """工具级别速率限制器: 滑动窗口计数。"""
 
-    def __init__(self, limits: Optional[Dict[str, tuple[int, float]]] = None) -> None:
+    def __init__(self, limits: Optional[dict[str, tuple[int, float]]] = None) -> None:
         self._limits = dict(limits or TOOL_RATE_LIMITS)
-        self._counts: Dict[str, List[float]] = {}  # tool_name → [timestamps]
+        self._counts: dict[str, list[float]] = {}  # tool_name → [timestamps]
 
     def check(self, tool_name: str,
-              overrides: Optional[Dict[str, Any]] = None) -> Optional[str]:
+              overrides: Optional[dict[str, Any]] = None) -> Optional[str]:
         """检查工具是否超过速率限制。返回 None=允许, 字符串=拒绝原因。
 
         overrides: ``tools.rate_limits`` 配置段, 支持按工具覆盖:
@@ -202,10 +201,10 @@ class _WriteStormDetector:
     """
 
     def __init__(self) -> None:
-        self._write_timestamps: List[float] = []
-        self._delete_timestamps: List[float] = []
-        self._write_events: List[tuple] = []      # (monotonic_ts, file_path)
-        self._written_files: Dict[str, int] = {}  # 窗口内 file_path -> count
+        self._write_timestamps: list[float] = []
+        self._delete_timestamps: list[float] = []
+        self._write_events: list[tuple] = []      # (monotonic_ts, file_path)
+        self._written_files: dict[str, int] = {}  # 窗口内 file_path -> count
         self._alerted = False  # 避免窗口内重复告警
         self._alerted_at = 0.0
 
@@ -293,7 +292,7 @@ class ToolExecutor:
     def __init__(
         self,
         registry: Any,
-        messages: Optional[List[Dict[str, Any]]] = None,
+        messages: Optional[list[dict[str, Any]]] = None,
         session_append: Optional[Callable[..., None]] = None,
         tool_content_fn: Optional[Callable[[Any], Any]] = None,
         vision_ctx_fn: Optional[Callable[[], tuple]] = None,
@@ -302,11 +301,14 @@ class ToolExecutor:
         telemetry: Any = None,
         trace_id: str = "",
         on_write: Optional[Callable[[str, str], None]] = None,
+        max_result_chars: int = 8000,
     ) -> None:
         self.registry = registry
         self.messages = messages  # Agent 的消息列表 (tool 结果写入此列表)
         self._session_append = session_append or (lambda *a, **kw: None)
         self._tool_content_fn = tool_content_fn or (lambda x: x)
+        # Token 节流: 单个工具结果注入上下文的最大字符数 (大文件/长日志截断兜底)
+        self.MAX_TOOL_RESULT_CHARS = max_result_chars
         # 视觉上下文: 返回 (vision_capable, provider), 工具结果带图片时用
         self._vision_ctx_fn = vision_ctx_fn or (lambda: (False, "openai"))
         # B3: 可选执行通道 (只读并行策略用)，schema 从 registry 解析
@@ -329,7 +331,7 @@ class ToolExecutor:
         # E5: 写操作风暴检测器
         self._write_storm = _WriteStormDetector()
 
-    def _resolve_tool_schema(self, tool_name: str) -> Optional[Dict[str, Any]]:
+    def _resolve_tool_schema(self, tool_name: str) -> Optional[dict[str, Any]]:
         """从 registry 取工具 schema (供 hook updatedInput 校验)。"""
         try:
             tool = self.registry.get(tool_name) if hasattr(self.registry, "get") else None
@@ -340,7 +342,6 @@ class ToolExecutor:
                 return params
         except Exception as exc:
             log.warning("ToolExecutor._resolve_tool_schema(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         return None
 
     # -------------------------------------------------------- 批量执行
@@ -409,7 +410,6 @@ class ToolExecutor:
                 )
         except Exception as exc:  # noqa: BLE001
             log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
         if fn_name.startswith("mcp__"):
             # MCP 校验点分两种威胁类, 互补, 不是重复:
@@ -449,7 +449,6 @@ class ToolExecutor:
                         )
                 except Exception as exc:  # noqa: BLE001
                     log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
         elif fn_name == "run_shell":
             cmd = args.get("command", "") if isinstance(args, dict) else str(fn_args)
@@ -474,7 +473,6 @@ class ToolExecutor:
                         )
                 except Exception as exc:  # noqa: BLE001
                     log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
 
         elif fn_name in ("write_file", "edit_file", "str_replace"):
             path = ""
@@ -500,7 +498,6 @@ class ToolExecutor:
                         )
                 except Exception as exc:  # noqa: BLE001
                     log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
             if gate is not None and content:
                 v = gate.decide("file_write", content, path=path)
                 recorded_via_gate = True
@@ -511,7 +508,7 @@ class ToolExecutor:
                         list(v.reasons),
                     )
             if denied is None and content and _redline_in(content):
-                denied = (f"[安全拦截] 写入内容含致命操作, 已阻止写入。", ["redline"])
+                denied = ("[安全拦截] 写入内容含致命操作, 已阻止写入。", ["redline"])
 
         else:
             # 其它内置工具: 递归扫描所有文本参数红线 (纵深防御)
@@ -542,7 +539,6 @@ class ToolExecutor:
                 )
             except Exception as exc:  # noqa: BLE001
                 log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
         if denied is not None:
             return True, denied[0]
@@ -565,7 +561,7 @@ class ToolExecutor:
                 self._sandbox = False
         return self._sandbox or None
 
-    def _sandbox_gate_check(self, fn_name: str, fn_args: Any, args: Dict[str, Any], ctx: Any) -> Any:
+    def _sandbox_gate_check(self, fn_name: str, fn_args: Any, args: dict[str, Any], ctx: Any) -> Any:
         """用 4 层沙箱滤网做统一纵深判定, 返回 ``(denied, message)``。
 
         只短路 DENY; CONFIRM 交由既有确认通道 (run_shell 由 shell.py 确认,
@@ -593,7 +589,6 @@ class ToolExecutor:
                         setattr(ctx, "_sandbox_verdict", verdict)
                     except Exception as exc:  # noqa: BLE001
                         log.warning("ToolExecutor._sandbox_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                        pass
                 return None
             # 非 shell 工具: 全工具统一过意图+信任滤网 (堵文件写/MCP 侧门)
             denied, msg = manager.assess_tool(fn_name, fn_args, ctx)
@@ -606,9 +601,9 @@ class ToolExecutor:
 
     def execute_batch(
         self,
-        tool_calls: List[Dict[str, Any]],
+        tool_calls: list[dict[str, Any]],
         ctx: Any,
-        exclude_tools: Optional[Set[str]] = None,
+        exclude_tools: Optional[set[str]] = None,
         on_tool: Optional[Callable[[str, str], None]] = None,
         on_tool_result: Optional[Callable[[str, str], None]] = None,
     ) -> None:
@@ -651,21 +646,20 @@ class ToolExecutor:
             _LC.emit("PostToolBatch", {"count": len(tool_calls)})
         except Exception as exc:  # noqa: BLE001 - 通知类吞异常（动作已发生）
             log.warning("ToolExecutor.execute_batch(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
 
     # -------------------------------------------------------- 并行执行
 
     def _execute_parallel(
         self,
-        tool_calls: List[Dict[str, Any]],
+        tool_calls: list[dict[str, Any]],
         ctx: Any,
-        exclude: Set[str],
+        exclude: set[str],
         on_tool: Optional[Callable] = None,
         on_tool_result: Optional[Callable] = None,
     ) -> None:
         """并发执行多个只读工具。"""
 
-        def _run_one(tc: Dict) -> tuple:
+        def _run_one(tc: dict) -> tuple:
             fn_name = tc["function"]["name"]
             fn_args = tc["function"].get("arguments", "{}")
             if on_tool:
@@ -689,7 +683,7 @@ class ToolExecutor:
             return (tc.get("id", ""), fn_name, result_text, elapsed)
 
         workers = min(len(tool_calls), self.max_workers)
-        results: Dict[str, tuple] = {}
+        results: dict[str, tuple] = {}
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(_run_one, tc): tc for tc in tool_calls}
@@ -741,7 +735,7 @@ class ToolExecutor:
                 status = tool_msg.get("status", _status_of(result_text))
                 self._telemetry.record_tool_call(fn_name, elapsed, success=(status == "ok"))
 
-    def _rate_overrides(self, ctx: "ToolContext") -> Dict[str, Any]:
+    def _rate_overrides(self, ctx: ToolContext) -> dict[str, Any]:
         """读取 ``tools.rate_limits`` 配置 (按工具覆盖限速, 0 = 不限)。"""
         try:
             v = ctx.config("tools.rate_limits")
@@ -752,9 +746,9 @@ class ToolExecutor:
 
     def _execute_single(
         self,
-        tc: Dict[str, Any],
+        tc: dict[str, Any],
         ctx: Any,
-        exclude: Set[str],
+        exclude: set[str],
         on_tool: Optional[Callable] = None,
         on_tool_result: Optional[Callable] = None,
     ) -> None:
@@ -838,7 +832,7 @@ class ToolExecutor:
                             self._on_write(file_path, diff)
             except Exception as exc:  # noqa: BLE001
                 log.warning("ToolExecutor._execute_single(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass  # diff 生成失败不阻断主流程
+                # diff 生成失败不阻断主流程
 
         # 自动检查点: 写工具成功后, 若注册了 checkpoint_store 服务则自动落一个检查点
         if fn_name in ("write_file", "edit_file", "str_replace") and _is_ok(result_text):
@@ -904,6 +898,13 @@ class ToolExecutor:
         # 自定义 tool_content_fn 若原样放行 ToolResult, 在此收敛为文本。
         if type(content).__name__ == "ToolResult":
             content = str(content)
+        # Token 节流: 超长文本工具输出 (大文件/长日志) 截断, 避免单次注入
+        # 数千 token 冲爆上下文预算。图片内容块列表不在此截断 (视觉数据走专用通道)。
+        if isinstance(content, str) and len(content) > self.MAX_TOOL_RESULT_CHARS:
+            content = (
+                content[: self.MAX_TOOL_RESULT_CHARS]
+                + "\n…[工具输出已截断, 完整结果 %d 字符见调用记录]" % len(content)
+            )
         return content
 
     def _check_write_storm(self, fn_name: str, fn_args: Any) -> Optional[str]:
@@ -940,7 +941,7 @@ class ToolExecutor:
                 store = None
         if store is None:
             return None
-        files: List[str] = []
+        files: list[str] = []
         try:
             import json as _json
             args_dict = _json.loads(fn_args) if isinstance(fn_args, str) else fn_args
@@ -950,7 +951,6 @@ class ToolExecutor:
                     files.append(str(path))
         except Exception as exc:  # noqa: BLE001
             log.warning("ToolExecutor._auto_checkpoint(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-            pass
         auto = getattr(store, "auto", True)
         if not auto:
             return None
@@ -961,7 +961,7 @@ class ToolExecutor:
             return None
 
 
-def _make_diff_summary(fn_name: str, args: Dict[str, Any], result: str) -> Optional[str]:
+def _make_diff_summary(fn_name: str, args: dict[str, Any], result: str) -> Optional[str]:
     """为写工具生成简化的 diff 摘要, 供 TUI 内联展示。"""
     try:
         if fn_name == "write_file":
@@ -982,7 +982,6 @@ def _make_diff_summary(fn_name: str, args: Dict[str, Any], result: str) -> Optio
             return "\n".join(diff_lines[:30])  # 最多 30 行
     except Exception as exc:  # noqa: BLE001
         log.warning("_make_diff_summary(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        pass
     return None
 
 

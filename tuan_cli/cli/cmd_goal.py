@@ -42,7 +42,7 @@ def _goal_path(workspace: Path) -> Path:
     return workspace / ".tuan" / "goal.json"
 
 
-def _load(path: Path) -> Optional[Dict[str, Any]]:
+def _load(path: Path) -> Optional[dict[str, Any]]:
     """直接解析 goal.json (纯只读); 文件缺失/损坏/无目标返回 None。"""
     if not path.is_file():
         return None
@@ -59,7 +59,7 @@ def _load(path: Path) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _progress(state: Dict[str, Any]) -> tuple:
+def _progress(state: dict[str, Any]) -> tuple:
     steps = state.get("steps", [])
     total = len(steps)
     done = sum(1 for s in steps if s.get("status") == "done")
@@ -79,7 +79,7 @@ def cmd_goal(args: Any) -> int:
     path = _goal_path(workspace)
     state = _load(path)
 
-    def _summary_payload() -> Dict[str, Any]:
+    def _summary_payload() -> dict[str, Any]:
         if state is None:
             return {"workspace": str(workspace), "goal_file": str(path),
                     "initialized": False, "active": False, "goal": None}

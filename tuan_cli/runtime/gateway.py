@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 # 结构化输出
 # ---------------------------------------------------------------------------
 
-def extract_json(text: str) -> Optional[Dict[str, Any]]:
+def extract_json(text: str) -> Optional[dict[str, Any]]:
     """从模型输出文本中稳健提取 JSON 对象。
 
     处理: 纯 JSON / 被 ```json ... ``` 包裹 / 前后有散文的 JSON 块。
@@ -47,7 +47,7 @@ def extract_json(text: str) -> Optional[Dict[str, Any]]:
     if fence:
         t = fence.group(1).strip()
     try:
-        loaded: Dict[str, Any] = json.loads(t)
+        loaded: dict[str, Any] = json.loads(t)
         return loaded
     except (ValueError, TypeError):
         pass
@@ -55,7 +55,7 @@ def extract_json(text: str) -> Optional[Dict[str, Any]]:
     end = t.rfind("}")
     if start != -1 and end != -1 and end > start:
         try:
-            parsed_tail: Dict[str, Any] = json.loads(t[start:end + 1])
+            parsed_tail: dict[str, Any] = json.loads(t[start:end + 1])
             return parsed_tail
         except (ValueError, TypeError):
             return None
@@ -72,7 +72,7 @@ class IntentRoute:
 
     intent: str              # 意图名 (如 "plan"/"script"/"compose")
     provider_id: Optional[str] = None  # 指定 provider; None 用激活 provider
-    json_schema: Optional[Dict[str, Any]] = None  # 期望的结构化输出 schema
+    json_schema: Optional[dict[str, Any]] = None  # 期望的结构化输出 schema
     max_tokens: int = 8192
     temperature: float = 0.7
 
@@ -87,8 +87,8 @@ class ModelGateway:
     底层用 legacy ``ModelAdapter`` (同步, 与项目主调用路径一致)。
     """
 
-    def __init__(self, routes: Optional[Dict[str, IntentRoute]] = None) -> None:
-        self.routes: Dict[str, IntentRoute] = dict(routes or {})
+    def __init__(self, routes: Optional[dict[str, IntentRoute]] = None) -> None:
+        self.routes: dict[str, IntentRoute] = dict(routes or {})
         # 适配器工厂: 可注入 (测试/替代实现); 默认用 models.create_adapter。
         self._adapter_factory: Callable[..., ModelAdapter] = create_adapter
 
@@ -107,7 +107,7 @@ class ModelGateway:
     def remove_route(self, intent: str) -> None:
         self.routes.pop(intent, None)
 
-    def list_routes(self) -> List[Dict[str, Any]]:
+    def list_routes(self) -> list[dict[str, Any]]:
         return [
             {
                 "intent": r.intent,
@@ -128,12 +128,12 @@ class ModelGateway:
         system_prompt: Optional[str] = None,
         intent: Optional[str] = None,
         provider_id: Optional[str] = None,
-        tools: Optional[List[Dict[str, Any]]] = None,
-        json_schema: Optional[Dict[str, Any]] = None,
+        tools: Optional[list[dict[str, Any]]] = None,
+        json_schema: Optional[dict[str, Any]] = None,
         max_tokens: Optional[int] = None,
         temperature: Optional[float] = None,
         on_token: Optional[Callable[[str], None]] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """统一生成入口: 按意图/指定 provider 选适配器 → 调用 → 结构化解析。
 
         返回 ``{text, tool_calls, json, provider_id}``。
@@ -160,7 +160,7 @@ class ModelGateway:
         )
 
         # 结构化输出: 若适配器支持 json_mode 才注入 response_format。
-        response_format: Optional[Dict[str, Any]] = None
+        response_format: Optional[dict[str, Any]] = None
         if json_schema is not None and self._supports_json(adapter):
             response_format = {
                 "type": "json_schema",
@@ -171,7 +171,7 @@ class ModelGateway:
                 },
             }
 
-        messages: List[Dict[str, Any]] = []
+        messages: list[dict[str, Any]] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
@@ -187,7 +187,7 @@ class ModelGateway:
         text = resp.content or ""
         tool_calls = resp.tool_calls or []
 
-        parsed: Optional[Dict[str, Any]] = None
+        parsed: Optional[dict[str, Any]] = None
         if json_schema is not None:
             parsed = extract_json(text)
             if parsed is None:
@@ -273,8 +273,8 @@ class ModelGateway:
     # --- 便捷: 面向自动化的意图调用 ---
 
     def call_intent(self, intent: str, prompt: str,
-                    json_schema: Optional[Dict[str, Any]] = None,
-                    **kw: Any) -> Dict[str, Any]:
+                    json_schema: Optional[dict[str, Any]] = None,
+                    **kw: Any) -> dict[str, Any]:
         """按意图调用 (自动应用路由的 json_schema/超参)。"""
         route = self.routes.get(intent)
         if route is None:

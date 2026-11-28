@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, TYPE_CHECKING
 import logging
+import builtins
 log = logging.getLogger(__name__)
 
 
@@ -62,10 +63,10 @@ class WorkflowTask:
 
 @dataclass
 class WorkflowStep:
-    tasks: List[WorkflowTask]
+    tasks: list[WorkflowTask]
     step_idx: int = 0      # 由引擎在持久化时分配
     status: str = "pending"  # pending | running | done | failed
-    results: List[Dict[str, Any]] = field(default_factory=list)
+    results: list[dict[str, Any]] = field(default_factory=list)
 
 
 class WorkflowStore:
@@ -78,7 +79,7 @@ class WorkflowStore:
     def path(self, wf_id: str) -> Path:
         return self.dir / f"{wf_id}.json"
 
-    def write(self, data: Dict[str, Any]) -> None:
+    def write(self, data: dict[str, Any]) -> None:
         """原子落盘: 先写临时文件再 rename, 避免读端读到半截 JSON。
 
         编排线程与查询方并发访问, 普通 ``write_text`` 先截断再写会让并发 ``get``
@@ -101,18 +102,18 @@ class WorkflowStore:
                 pass
             raise
 
-    def get(self, wf_id: str) -> Optional[Dict[str, Any]]:
+    def get(self, wf_id: str) -> Optional[dict[str, Any]]:
         p = self.path(wf_id)
         if not p.exists():
             return None
         try:
-            data: Dict[str, Any] = json.loads(p.read_text(encoding="utf-8"))
+            data: dict[str, Any] = json.loads(p.read_text(encoding="utf-8"))
             return data
         except (OSError, json.JSONDecodeError):
             return None
 
-    def list(self) -> List[Dict[str, Any]]:
-        out: List[Dict[str, Any]] = []
+    def list(self) -> builtins.list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
         if not self.dir.exists():
             return out
         for p in self.dir.glob("*.json"):
@@ -136,7 +137,7 @@ class DynamicWorkflowEngine:
     def __init__(
         self,
         home: Path,
-        pool_factory: Optional[Callable[["DynamicWorkflowEngine"], Any]] = None,
+        pool_factory: Optional[Callable[[DynamicWorkflowEngine], Any]] = None,
     ) -> None:
         self.store = WorkflowStore(home)
         self.pool_factory = pool_factory
@@ -148,9 +149,9 @@ class DynamicWorkflowEngine:
         # 每步最大并行任务数 (硬上限, 防资源打爆)
         self.max_parallel = 5
         self._lock = threading.RLock()
-        self._workflows: Dict[str, Dict[str, Any]] = {}
-        self._threads: Dict[str, threading.Thread] = {}
-        self._stop: Dict[str, threading.Event] = {}
+        self._workflows: dict[str, dict[str, Any]] = {}
+        self._threads: dict[str, threading.Thread] = {}
+        self._stop: dict[str, threading.Event] = {}
 
     def configure(self, kernel: Kernel, config: Config, workspace: str,
                   main_agent: Any = None, max_parallel: int = 5) -> None:
@@ -163,7 +164,7 @@ class DynamicWorkflowEngine:
 
     # ------------------------------------------------------------ 读/写 (加锁 + 落盘)
 
-    def _read(self, wf_id: str) -> Dict[str, Any]:
+    def _read(self, wf_id: str) -> dict[str, Any]:
         with self._lock:
             rec = self._workflows.get(wf_id)
             if rec is None:
@@ -173,7 +174,7 @@ class DynamicWorkflowEngine:
                 self._workflows[wf_id] = rec
             return rec
 
-    def _mutate(self, wf_id: str, change: Callable[[Dict[str, Any]], None]) -> Dict[str, Any]:
+    def _mutate(self, wf_id: str, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         with self._lock:
             rec = self._read(wf_id)
             change(rec)
@@ -182,7 +183,7 @@ class DynamicWorkflowEngine:
 
     # ------------------------------------------------------------ 创建 / 签发
 
-    def create(self, name: str, steps: Sequence[Sequence[Dict[str, Any]]],
+    def create(self, name: str, steps: Sequence[Sequence[dict[str, Any]]],
                parallel: bool = True, note: str = "") -> str:
         """创建一个工作流并立即返回 wf_id (编排线程异步执行)。
 
@@ -221,7 +222,7 @@ class DynamicWorkflowEngine:
 
     # ------------------------------------------------------------ 动态加步骤
 
-    def add_step(self, wf_id: str, tasks: Sequence[Dict[str, Any]]) -> int:
+    def add_step(self, wf_id: str, tasks: Sequence[dict[str, Any]]) -> int:
         """动态追加一步 (运行中也可), 返回新步骤的 idx。"""
         rec = self._read(wf_id)
         if rec.get("status") in ("done", "failed", "cancelled"):
@@ -249,7 +250,7 @@ class DynamicWorkflowEngine:
 
     # ------------------------------------------------------------ 状态
 
-    def status(self, wf_id: str) -> Dict[str, Any]:
+    def status(self, wf_id: str) -> dict[str, Any]:
         rec = self._read(wf_id)
         steps = []
         for st in rec.get("steps", []):
@@ -270,7 +271,7 @@ class DynamicWorkflowEngine:
             "updated_at": rec.get("updated_at"),
         }
 
-    def list(self) -> List[Dict[str, Any]]:
+    def list(self) -> builtins.list[dict[str, Any]]:
         return [{
             "workflow_id": r.get("workflow_id"),
             "name": r.get("name", ""),
@@ -279,10 +280,10 @@ class DynamicWorkflowEngine:
             "created_at": r.get("created_at"),
         } for r in self.store.list()]
 
-    def result(self, wf_id: str) -> Dict[str, Any]:
+    def result(self, wf_id: str) -> dict[str, Any]:
         """返回按步骤聚合的结果报告 (供主 Agent 消费)。"""
         rec = self._read(wf_id)
-        lines: List[str] = []
+        lines: list[str] = []
         ok_total = 0
         for st in rec.get("steps", []):
             lines.append(f"### 步骤 {st.get('step_idx') + 1} · {st.get('status')}")
@@ -364,13 +365,14 @@ class DynamicWorkflowEngine:
             self._mark_running(wf_id, step_idx)
             self._execute_step(wf_id, step_idx, stop)
             if stop.is_set():
-                def _do_cancel(r: Dict[str, Any], _idx: int = step_idx) -> None:
+                _cancel_idx = int(step_idx)
+                def _do_cancel(r: dict[str, Any], _idx: int = _cancel_idx) -> None:
                     set_step_status(r["steps"][_idx], "cancelled")
                 self._mutate(wf_id, _do_cancel)
                 return
             # 一步结束, 循环重读清单以拾取动态追加步骤
 
-    def _next_pending_step(self, rec: Dict[str, Any]) -> Optional[int]:
+    def _next_pending_step(self, rec: dict[str, Any]) -> Optional[int]:
         for st in rec.get("steps", []):
             if st.get("status") == "pending":
                 idx = st.get("step_idx")
@@ -378,7 +380,7 @@ class DynamicWorkflowEngine:
         return None
 
     def _mark_running(self, wf_id: str, step_idx: int) -> None:
-        def _do(r: Dict[str, Any]) -> None:
+        def _do(r: dict[str, Any]) -> None:
             set_step_status(r["steps"][step_idx], "running")
             r["steps"][step_idx]["started_at"] = time.time()
         self._mutate(wf_id, _do)
@@ -391,7 +393,7 @@ class DynamicWorkflowEngine:
         parallel = bool(rec.get("parallel", True))
         subtasks = _to_subtasks(tasks_rec)
         if not subtasks:
-            def _do_done(r: Dict[str, Any], _idx: int = step_idx) -> None:
+            def _do_done(r: dict[str, Any], _idx: int = step_idx) -> None:
                 set_step_status(r["steps"][_idx], "done")
             self._mutate(wf_id, _do_done)
             return
@@ -411,7 +413,7 @@ class DynamicWorkflowEngine:
             self._mutate(wf_id, _fail_pool)
             return
 
-        results: List[Any] = []
+        results: list[Any] = []
         try:
             if parallel:
                 # 并行模式: 分批派发, 硬上限 max_parallel/批, 防资源打爆
@@ -480,14 +482,14 @@ class DynamicWorkflowEngine:
 
     # ------------------------------------------------------------ 续跑 (fx4)
 
-    def resume_all(self) -> List[str]:
+    def resume_all(self) -> builtins.list[str]:
         """进程重启后自动续跑所有未结束的工作流 (running/pending)。
 
         回收崩溃遗留的状态: 凡处于 ``running`` 的步骤, 其 ``running`` 任务复位为
         ``pending`` (崩溃时这些任务的结果从未落盘, 重跑才一致), 步骤回到 ``pending``
         重新编排; 对已经 ``done`` 的任务保持完成, ``_execute_step`` 会跳过它们, 避免重复劳动。
         """
-        resumed: List[str] = []
+        resumed: list[str] = []
         for rec in self.store.list():
             wf_id = rec.get("workflow_id")
             if not wf_id:
@@ -507,7 +509,7 @@ class DynamicWorkflowEngine:
         return resumed
 
     @staticmethod
-    def _recycle_running_steps(rec: Dict[str, Any]) -> bool:
+    def _recycle_running_steps(rec: dict[str, Any]) -> bool:
         """把崩溃遗留的 running 步骤/任务复位为 pending, 返回是否有回收。"""
         recycled = False
         for st in rec.get("steps", []):
@@ -547,7 +549,6 @@ class DynamicWorkflowEngine:
                 })
             except Exception as exc:  # noqa: BLE001
                 log.warning("DynamicWorkflowEngine._finish(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                pass
 
     # ------------------------------------------------------------ 池构造 (测试可注入)
 
@@ -576,7 +577,7 @@ class DynamicWorkflowEngine:
         return pool
 
 
-def _to_subtasks(tasks_rec: Sequence[Dict[str, Any]]) -> List[Any]:
+def _to_subtasks(tasks_rec: Sequence[dict[str, Any]]) -> list[Any]:
     from .subagents import SubTask
     out = []
     for t in tasks_rec:
@@ -592,7 +593,7 @@ def _to_subtasks(tasks_rec: Sequence[Dict[str, Any]]) -> List[Any]:
     return out
 
 
-def _mark_aborted(results: List[Any], subtasks: Sequence[Any], reason: str) -> List[Any]:
+def _mark_aborted(results: list[Any], subtasks: Sequence[Any], reason: str) -> list[Any]:
     """池在运行期抛异常时, 给未产生结果的任务补一个失败结果, 保证状态完整。"""
     from .subagents import SubResult
     done_ids = {getattr(r, "task_id", "") for r in results}
@@ -604,11 +605,11 @@ def _mark_aborted(results: List[Any], subtasks: Sequence[Any], reason: str) -> L
     return out
 
 
-def set_step_status(step: Dict[str, Any], status: str) -> None:
+def set_step_status(step: dict[str, Any], status: str) -> None:
     step["status"] = status
 
 
-def set_task_results(step: Dict[str, Any], results: List[Any], force_error: str = "") -> None:
+def set_task_results(step: dict[str, Any], results: list[Any], force_error: str = "") -> None:
     for t in step.get("tasks", []):
         t["status"] = "failed"
         t["error"] = force_error or "池初始化失败"
@@ -620,7 +621,7 @@ def new_workflow_id() -> str:
 
 # ------------------------------------------------------------ 进程级单例引擎
 
-_ENGINES: Dict[str, DynamicWorkflowEngine] = {}
+_ENGINES: dict[str, DynamicWorkflowEngine] = {}
 _ENGINES_LOCK = threading.Lock()
 
 
@@ -641,7 +642,6 @@ def get_engine(home: Path, auto_resume: bool = True) -> DynamicWorkflowEngine:
                     eng.resume_all()
                 except Exception as exc:  # noqa: BLE001 - 续跑失败不阻断引擎可用
                     log.warning("get_engine(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                    pass
         return eng
 
 
@@ -651,7 +651,7 @@ def close_engines() -> None:
         _ENGINES.clear()
 
 
-def parse_steps(steps_json: Any) -> List[List[Dict[str, Any]]]:
+def parse_steps(steps_json: Any) -> list[list[dict[str, Any]]]:
     """把工具传进来的 steps (可能是 JSON 字符串或列表) 规范为 [[taskdict, ...]]。"""
     if steps_json is None:
         return []
@@ -662,7 +662,7 @@ def parse_steps(steps_json: Any) -> List[List[Dict[str, Any]]]:
             return []
     if not isinstance(steps_json, list):
         return []
-    steps: List[List[Dict[str, Any]]] = []
+    steps: list[list[dict[str, Any]]] = []
     for st in steps_json:
         if isinstance(st, list):
             steps.append([t for t in st if isinstance(t, dict)])

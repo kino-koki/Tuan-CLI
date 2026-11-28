@@ -61,7 +61,7 @@ def _fmt_ts(ts: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
 
 
-def _ticket_row(t: Any) -> Dict[str, Any]:
+def _ticket_row(t: Any) -> dict[str, Any]:
     """把 Ticket 对象转成可 JSON 序列化的行 (纯读取, 无副作用)。"""
     return {
         "ticket_id": getattr(t, "ticket_id", ""),
@@ -76,7 +76,7 @@ def _ticket_row(t: Any) -> Dict[str, Any]:
     }
 
 
-def _print_rows(rows: List[Dict[str, Any]], title: str) -> None:
+def _print_rows(rows: list[dict[str, Any]], title: str) -> None:
     console.print(f"[bold]{title} ({len(rows)} 项)[/bold]\n")
     if not rows:
         console.print("  [dim](空)[/dim]")
