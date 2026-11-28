@@ -136,6 +136,10 @@ class AgentAdapter(ABC):
     # 打分权重, 用于 router 在 auto 模式下排序 (值越大越优先)
     weights: dict = {}  # mode -> score
 
+    # 图标: SVG inner 标记 (viewBox="0 0 24 24", 16x16 渲染), 供 Web UI 展示。
+    # 默认空 -> 前端回退到首字母圆点。
+    icon: str = ""
+
     async def detect(self) -> AgentInfo:
         """探测代理是否安装 (真正异步, 可被 asyncio.gather 并行)。
 

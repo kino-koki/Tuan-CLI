@@ -20,6 +20,17 @@ class AiderAdapter(AgentAdapter):
     verify = "aider"
     # 打分权重: auto (代码编辑) 最契合; sync 次之
     weights = {"chat": 3, "sync": 4, "auto": 5, "yolo": 2}
+    # 图标: Aider 代码方块 (Python 蓝黄双色)
+    icon = (
+        '<rect x="3" y="4" width="18" height="16" rx="2" fill="none" '
+        'stroke="#6E9BCC" stroke-width="1.5"/>'
+        '<path d="M8 10 L5.5 12 L8 14" stroke="#3776AB" stroke-width="1.8" '
+        'fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M16 10 L18.5 12 L16 14" stroke="#FFD43B" stroke-width="1.8" '
+        'fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<line x1="13" y1="8" x2="11" y2="16" stroke="#FFD43B" '
+        'stroke-width="1.5" stroke-linecap="round"/>'
+    )
 
     async def build_command(self, task: TaskRequest) -> list:
         cmd = os.environ.get("TUAN_AIDER_CMD") or "aider"

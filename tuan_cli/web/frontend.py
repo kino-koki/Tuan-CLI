@@ -61,8 +61,11 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
            border-right:var(--p-hairline) solid var(--color-line);
            display:flex;flex-direction:column;position:relative}
   .brand{display:flex;align-items:center;gap:var(--space-2-5,10px);padding:var(--space-5) var(--space-5) 0}
-  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--color-accent);flex:none;
-              box-shadow:0 0 0 3px var(--color-accent-soft)}
+  /* 品牌 Logo mark (手绘"团"字, mask 染统一品牌色 olive-ink, 深浅主题自适配) */
+  .brand .mark{width:26px;height:26px;flex:none;
+               background:var(--color-text-strong);
+               -webkit-mask:url(/assets/tuan-logo-mask.png) center/contain no-repeat;
+                       mask:url(/assets/tuan-logo-mask.png) center/contain no-repeat}
   .brand .tuan{font-size:15px;font-weight:var(--weight-semibold);letter-spacing:.03em;
               color:var(--color-text-strong);font-family:var(--font-ui)}
   #newbtn{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-4) var(--space-3) var(--space-2);
@@ -243,7 +246,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
 
   /* ===== 输入区 (官方 composer: 32px 大圆角 + 右下模型标识) ===== */
   #inputbar{border-top:var(--p-hairline) solid var(--color-line);padding:var(--space-4) 6vw var(--space-4);
-            background:var(--color-bg);flex:none}
+            background:var(--color-bg);flex:none;position:relative}
   #composer{max-width:var(--p-content-max);margin:0 auto;background:var(--color-composer-bg);
             border:var(--p-hairline) solid var(--color-composer-line);border-radius:var(--radius-composer);
             display:flex;flex-wrap:wrap;align-items:flex-end;padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);
@@ -674,6 +677,11 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   #mode-row .chip[data-mode="auto"]:hover{background:var(--color-accent-soft);color:var(--color-warn);border-color:var(--color-warn)}
   #mode-row .chip[data-mode="yolo"]{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
   #mode-row .chip[data-mode="yolo"]:hover{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
+  /* 选中态 .active: 实底 + 白字 + 轻阴影, 与未选 chip 形成明确对比 */
+  #mode-row .chip.mode-chip.active[data-mode="chat"]{background:var(--color-text-muted);color:var(--color-bg);border-color:var(--color-text-muted);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  #mode-row .chip.mode-chip.active[data-mode="sync"]{background:var(--color-accent);color:#fff;border-color:var(--color-accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  #mode-row .chip.mode-chip.active[data-mode="auto"]{background:var(--color-warn);color:#fff;border-color:var(--color-warn);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  #mode-row .chip.mode-chip.active[data-mode="yolo"]{background:var(--color-danger);color:#fff;border-color:var(--color-danger);box-shadow:0 1px 4px rgba(0,0,0,.12)}
   /* 模型 chip: 显示 provider/model 的 model 段, 点击跳设置面板 */
   #mode-row #model-chip{background:var(--color-bg);color:var(--color-text);border-color:var(--color-line-strong);max-width:200px}
   #mode-row #model-chip:hover{background:var(--color-accent-soft);color:var(--color-accent);border-color:var(--color-accent-bd)}
@@ -732,6 +740,9 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
                      color var(--duration-base) var(--ease-out); white-space: nowrap; }
   #viewnav .vn-btn:hover { color: var(--color-text); background: var(--color-hover); }
   #viewnav .vn-btn.active { background: var(--color-accent); color: #fff; }
+  /* 右面板打开时 viewnav 左移让位, 避免遮挡 rp-tabs (右上角悬浮钮与面板tab重叠) */
+  body.rp-open #viewnav { right: calc(340px + 14px); }
+  @media (max-width:760px){ body.rp-open #viewnav { right: 14px; } }
 
   /* =================================================================
      MotionHarness (mh) 节点编辑器视图 —— 三栏: 调色板 / 画布 / 检查器+项目
@@ -956,6 +967,42 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   .tg-mcount { font-size: var(--text-xs); color: var(--color-text-faint); font-weight: 400; }
   .tg-hint { font-size: 10px; color: var(--color-text-faint); font-weight: 400; }
   .tg-caps { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  /* ===== 今日新增: 专家团 + Agent 图标 (ZCode 风格) ===== */
+  .nx-row { display:flex; flex-wrap:wrap; gap:10px; align-items:stretch; }
+  .nx-item { display:flex; align-items:center; gap:8px; padding:8px 10px;
+             background:var(--color-surface-raised); border:var(--p-hairline) solid var(--color-line);
+             border-radius:var(--radius-md); min-width:150px; flex:1 1 auto; max-width:230px;
+             transition:border-color var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out); }
+  .nx-item:hover { border-color:var(--color-line-strong); transform:translateY(-1px); }
+  .nx-ico { width:26px; height:26px; flex:none; display:flex; align-items:center; justify-content:center; }
+  .nx-ico svg { width:24px; height:24px; display:block; }
+  .nx-meta { display:flex; flex-direction:column; min-width:0; }
+  .nx-name { font-size:var(--text-sm); font-weight:var(--weight-semibold); color:var(--color-text-strong);
+             white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .nx-sub { font-size:11px; color:var(--color-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* 专家图标动画 (借鉴 ZCode 灵动感) */
+  .ex-shield{animation:exShield 2.4s ease-in-out infinite}
+  @keyframes exShield{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+  .ex-spin-slow{animation:exSpin 6s linear infinite}
+  @keyframes exSpin{to{transform:rotate(360deg)}}
+  .ex-bob{animation:exBob 2s ease-in-out infinite}
+  @keyframes exBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+  .ex-pulse{animation:exPulse 1.6s ease-in-out infinite}
+  @keyframes exPulse{0%,100%{opacity:1}50%{opacity:.55}}
+  .ex-search{animation:exSearch 2.8s ease-in-out infinite}
+  @keyframes exSearch{0%,100%{transform:translate(0,0)}25%{transform:translate(2px,-2px)}50%{transform:translate(-1px,1px)}75%{transform:translate(1px,0)}}
+  .ex-zen{animation:exZen 5s ease-in-out infinite}
+  @keyframes exZen{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+  .ex-wave{animation:exWave 2.6s ease-in-out infinite}
+  @keyframes exWave{0%,100%{transform:rotate(0)}30%{transform:rotate(-8deg)}60%{transform:rotate(8deg)}}
+  .ex-glow{animation:exGlow 2s ease-in-out infinite}
+  @keyframes exGlow{0%,100%{filter:drop-shadow(0 0 2px rgba(168,85,247,.6))}50%{filter:drop-shadow(0 0 8px rgba(168,85,247,.9))}}
+  .ex-grow{animation:exGrow 2.2s ease-in-out infinite}
+  @keyframes exGrow{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.85)}}
+  .ex-focus{animation:exFocus 2.4s ease-in-out infinite}
+  @keyframes exFocus{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+  .ex-rotate{animation:exRotate 8s linear infinite}
+  @keyframes exRotate{to{transform:rotate(360deg)}}
   .tg-cap { display: flex; align-items: flex-start; gap: 8px; padding: 8px;
             background: var(--color-bg); border: var(--p-hairline) solid var(--color-line);
             border-radius: var(--radius-sm); }
@@ -979,7 +1026,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   </nav>
 
   <aside id="sidebar">
-    <div class="brand"><span class="dot"></span><span class="tuan">TUAN</span></div>
+    <div class="brand"><span class="mark"></span><span class="tuan">TUAN</span></div>
     <button id="newbtn">
       <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
       <span class="lbl" data-i18n="web.new_session">新建会话</span>
@@ -1027,6 +1074,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
         <span id="mode-hint"></span>
       </div>
       <div id="think-pill"><span class="dot"></span><span id="think-label" data-i18n="web.thinking">思考中</span><span class="tt" id="think-time">0.0s</span></div>
+      <div id="slash"><div class="sl-head" data-i18n="web.cmd_palette">命令面板 · 输入筛选, ↑↓ 选择, 回车插入</div><div id="slash-list"></div></div>
       <div id="composer">
         <div id="file-area"></div>
         <textarea id="inp" rows="1" data-i18n-ph="web.input" placeholder="输入消息..."></textarea>
@@ -1072,8 +1120,6 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
 </div></div>
 
 <div id="mention"></div>
-
-<div id="slash"><div class="sl-head" data-i18n="web.cmd_palette">命令面板 · 输入筛选, ↑↓ 选择, 回车插入</div><div id="slash-list"></div></div>
 
 <div id="trust"><div class="box">
   <div class="hd" data-i18n="web.trust_title">信任此工作区？</div>
@@ -1279,6 +1325,20 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     <div class="team-card">
       <div class="tc-title">Agent 能力矩阵 <span class="tg-mcount" id="tg-ccount"></span> <span class="tg-hint">融合多家 Agent 核心理念</span></div>
       <div id="tg-caps" class="tg-caps"></div>
+    </div>
+    <!-- 今日新增: 专家团 (ZCode 风格图标+动画) + Agent-of-Agents 图标 -->
+    <div class="team-card">
+      <div class="tc-title">今日新增 <span class="tg-hint">专家团 · 借鉴 ZCode 图标动画 · 各后端 Agent 图标</span></div>
+      <div class="tg-caps">
+        <div class="tg-cap" style="grid-column:1/-1">
+          <div class="tg-cap-name" style="margin-bottom:6px">🧩 专家团 (12 位预置专家)</div>
+          <div id="nx-experts" class="nx-row"></div>
+        </div>
+        <div class="tg-cap" style="grid-column:1/-1">
+          <div class="tg-cap-name" style="margin-bottom:6px">🤖 Agent-of-Agents 后端 (10 家适配器)</div>
+          <div id="nx-agents" class="nx-row"></div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -2403,6 +2463,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   function togglePanel(force){
     var open=(typeof force==='boolean')?force:!rpanel.classList.contains('open');
     rpanel.classList.toggle('open',open);
+    document.body.classList.toggle('rp-open',open);
     if(open)loadTab(document.querySelector('.rp-tab.active').dataset.tab);
   }
   function loadTab(tab){
@@ -3539,7 +3600,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       var panel = tg$('tg-panel');
       if(!panel) return;
       panel.hidden = !open;
-      if(open) tgRefresh();
+      if(open){ tgRefresh(); loadNewToday(); }
     }
     function tgRender(snapshot){
       var g = snapshot.group || {};
@@ -3606,6 +3667,48 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
         if(j.error){ tgBanner(j.error, 'err'); return; }
         tgBanner('');
         tgRender(j);
+      });
+    }
+    /* ===== 今日新增: 专家团图标动画 + Agent-of-Agents 图标 ===== */
+    function nxIconSvg(inner){
+      return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true">'+inner+'</svg>';
+    }
+    function nxDefaultIco(name){
+      /* 无图标回退: 首字母圆点 */
+      var ch=(name||'?').charAt(0).toUpperCase();
+      return nxIconSvg('<circle cx="12" cy="12" r="10" fill="#7A9C22" opacity="0.2"/>'
+        +'<text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="bold" fill="#5F6B43" font-family="sans-serif">'+ch+'</text>');
+    }
+    function nxRenderExperts(list){
+      var el=document.getElementById('nx-experts'); if(!el) return;
+      var h='';
+      (list||[]).forEach(function(e){
+        var ico = e.icon ? nxIconSvg(e.icon) : nxDefaultIco(e.name);
+        h += '<div class="nx-item"><div class="nx-ico"><div class="'+(e.anim||'')+'">'+ico+'</div></div>'
+          + '<div class="nx-meta"><div class="nx-name">'+tmEsc(e.name)+'</div>'
+          + '<div class="nx-sub">'+tmEsc(e.role_name||'')+' · '+tmEsc(e.personality_name||'')+'</div></div></div>';
+      });
+      el.innerHTML = h || '<div class="rp-empty">暂无专家</div>';
+    }
+    function nxRenderAgents(list){
+      var el=document.getElementById('nx-agents'); if(!el) return;
+      var h='';
+      (list||[]).forEach(function(a){
+        var ico = a.icon ? nxIconSvg(a.icon) : nxDefaultIco(a.name);
+        var st = a.healthy ? '<span class="tg-role">就绪</span>' : '<span class="tg-hint">未安装</span>';
+        h += '<div class="nx-item"><div class="nx-ico">'+ico+'</div>'
+          + '<div class="nx-meta"><div class="nx-name">'+tmEsc(a.name)+'</div>'
+          + '<div class="nx-sub">'+tmEsc(a.version||a.description||'')+' '+st+'</div></div></div>';
+      });
+      el.innerHTML = h || '<div class="rp-empty">暂无 Agent</div>';
+    }
+    function loadNewToday(){
+      return Promise.all([
+        fetch('/api/experts/registry').then(function(r){return r.json();}).catch(function(){return {experts:[]};}),
+        fetch('/api/agents/registry').then(function(r){return r.json();}).catch(function(){return {agents:[]};})
+      ]).then(function(rs){
+        nxRenderExperts((rs[0]&&rs[0].experts)||[]);
+        nxRenderAgents((rs[1]&&rs[1].agents)||[]);
       });
     }
     function tgCreate(){

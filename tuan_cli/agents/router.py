@@ -35,6 +35,7 @@ REGISTRATION_PRIORITY = [
     "deepseek-harness",
     "kimi-code",
     "hermes",
+    "antigravity",
 ]
 
 

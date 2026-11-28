@@ -36,7 +36,7 @@
 ## 项目结构
 
 - Python 核心包: `tuan_cli/`（agent/core/tools/memory 等模块，kernel 为自研实现）
-- 交互式 TUI: `tuan_cli/tui/`（视觉令牌沿用 Kimi Code 风格，依 MIT 许可署名，见 `NOTICE`）
+- 交互式 TUI: `tuan_cli/tui/`（视觉令牌采用官网「暖纸底·olive-ink/moss/lime」设计语言，交互范式对齐 Kimi Code，见 `NOTICE`）
 - 项目级指令优先级: `TUAN.md` > `AGENTS.md` > `CLAUDE.md` > `.tuan.md`
 
 ---

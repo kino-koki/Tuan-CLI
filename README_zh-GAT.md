@@ -37,7 +37,7 @@
 ## 攤開來講
 
 **Q：它真的是「獨立自研」嗎？不遮不掩說清楚。**
-兩件事分開看。**程式碼**是自研的：核心與絕大部分能力（`core/`、`runtime/`、`arch/`、`tools/`、`ports/` 等）從架構到實作逐行手寫，只對相關**協定**做介面對齊。但**理念與設計**確實大量借鑒、融合了已知的 Agent 專案——這沒什麼好遮掩的，恰恰是站在前人肩膀上。**程式碼是清的，理念是借的**。唯一連「風格」都保留的部分是終端 TUI——`--tui` 的操作手感與配色刻意沿用 Kimi Code 的招牌風格（`#4FA8FF` 主色、moon 旋轉、兩行狀態列），因為「手感好就不瞎折騰」，版權與署名見 [NOTICE](NOTICE)。完整受借鑒清單見下文[受借鑒與融合](#受借鑒與融合)。
+兩件事分開看。**程式碼**是自研的：核心與絕大部分能力（`core/`、`runtime/`、`arch/`、`tools/`、`ports/` 等）從架構到實作逐行手寫，只對相關**協定**做介面對齊。但**理念與設計**確實大量借鑒、融合了已知的 Agent 專案——這沒什麼好遮掩的，恰恰是站在前人肩膀上。**程式碼是清的，理念是借的**。唯一連「風格」都保留的部分是終端 TUI——`--tui` 的操作手感與配色現為項目官網「暖紙底·olive-ink/moss/lime」設計語言（`BRAND_PRIMARY="#5F6B43"`），互動範式（agent 多步迴圈、命令面板 UX）仍對齊 Kimi Code，版權與署名見 [NOTICE](NOTICE)。完整受借鑒清單見下文[受借鑒與融合](#受借鑒與融合)。
 
 **Q：幹嘛我下指令前總攔我？**
 是功能不是 bug。危險指令預設要確認；YOLO 撞上硬紅線一樣拒。嫌囉嗦就 `tuan safe allow <cmd>` 白名單放行，別關安全。
@@ -87,7 +87,7 @@ class MyTool(Plugin):
 | 借鑒對象 | 借鑒了什麼 |
 |---|---|
 | **DeepSeek Harness / Cordis** | 微核心 + 服務註冊表 + append-only 事件總線的架構理念（`core/kernel.py` 有註解標註） |
-| **Kimi Code** | 終端 TUI 的操作手感與配色風格（見 [NOTICE](NOTICE)） |
+| **Kimi Code** | 終端 TUI 的互動範式（多步 agent 迴圈、命令面板 UX）（見 [NOTICE](NOTICE)） |
 | **Claude Code** | `/` 斜線指令體系、命名 Agents（`.claude/agents` 相容）、Goal 模式、DevLoop 等互動範式的介面對齊 |
 | **ACP（Agent Client Protocol）** | 作為 server/client 對齊其訊息與握手語義，讓 IDE 能驅動青小團 |
 | **MCP（Model Context Protocol）** | 作為 client 對齊其協定，接上工具生態 |

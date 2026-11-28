@@ -61,6 +61,10 @@ class Expert:
     handles_keywords: list[str] = field(default_factory=list)  # 路由关键词
     preferred_languages: list[str] = field(default_factory=list)  # 擅长语言/框架
     _cached_prompt: Optional[str] = field(default=None, repr=False, compare=False)  # system_prompt 缓存
+    # 图标: SVG inner 标记 (viewBox="0 0 24 24", 前端 16-20px 渲染)。借 ZCode 风格:
+    # 每个专家一个专属图标 + 可选 CSS 动画类 (通过 to_dict 的 "anim" 字段下发)。
+    icon: str = ""
+    anim: str = ""  # CSS 动画类名 (如 "ex-bob", "ex-pulse"), 前端 <style> 里定义
 
     # 派生字段 (启动时校验)
 
@@ -118,6 +122,8 @@ class Expert:
             "tagline": self.tagline,
             "handles": self.handles_keywords,
             "preferred": self.preferred_languages,
+            "icon": self.icon,
+            "anim": self.anim,
         }
 
 
@@ -135,6 +141,15 @@ def _build_experts() -> list[Expert]:
             tagline="安全漏洞猎手, 一眼看出注入点, 嘴上不饶人但心里最稳",
             handles_keywords=["安全", "漏洞", "注入", "认证", "授权", "加密", "security", "vulnerability"],
             preferred_languages=["oauth", "jwt", "tls"],
+            icon=(
+                '<defs><linearGradient id="ex-sec" x1="0" y1="0" x2="1" y2="1">'
+                '<stop offset="0%" stop-color="#EF4444"/><stop offset="100%" stop-color="#B91C1C"/>'
+                '</linearGradient></defs>'
+                '<path d="M12 3 L20 6 V11 C20 16 16.5 19.5 12 21 C7.5 19.5 4 16 4 11 V6 Z" '
+                'fill="url(#ex-sec)"/><path d="M8.5 12 L11 14.5 L15.5 10" stroke="white" '
+                'stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+            ),
+            anim="ex-shield",
         ),
         Expert(
             expert_id="code_critic",
@@ -144,6 +159,12 @@ def _build_experts() -> list[Expert]:
             tagline="代码审查者, 直言不讳, 专挑命名不清和边界漏洞",
             handles_keywords=["审查", "review", "检查", "代码质量", "重构建议", "最佳实践"],
             preferred_languages=["python", "typescript", "go"],
+            icon=(
+                '<circle cx="12" cy="12" r="9" fill="none" stroke="#F59E0B" stroke-width="2"/>'
+                '<path d="M8 8 L16 16 M16 8 L8 16" stroke="#F59E0B" stroke-width="2" '
+                'stroke-linecap="round"/>'
+            ),
+            anim="ex-spin-slow",
         ),
         # --- 构建 & 测试线 ---
         Expert(
@@ -154,6 +175,13 @@ def _build_experts() -> list[Expert]:
             tagline="实现专家, 冲鸭！接到需求立马开干, 交付快",
             handles_keywords=["实现", "开发", "编码", "写代码", "implement", "build", "create", "功能"],
             preferred_languages=["python", "javascript", "rust"],
+            icon=(
+                '<rect x="3" y="4" width="18" height="16" rx="2" fill="#22C55E" opacity="0.2"/>'
+                '<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="#22C55E" stroke-width="1.8"/>'
+                '<path d="M8 12 L11 15 L16 9" stroke="#22C55E" stroke-width="2" fill="none" '
+                'stroke-linecap="round" stroke-linejoin="round"/>'
+            ),
+            anim="ex-bob",
         ),
         Expert(
             expert_id="test_whisperer",
@@ -163,6 +191,13 @@ def _build_experts() -> list[Expert]:
             tagline="测试专家, 用数据和覆盖率说话, 边界条件不放过",
             handles_keywords=["测试", "test", "pytest", "unittest", "覆盖率", "coverage", "回归"],
             preferred_languages=["pytest", "jest", "vitest"],
+            icon=(
+                '<path d="M4 5 H20 L13 13 V19 L11 21 V13 Z" fill="#06B6D4" opacity="0.25"/>'
+                '<path d="M4 5 H20 L13 13 V19 L11 21 V13 Z" fill="none" stroke="#06B6D4" stroke-width="1.8" stroke-linejoin="round"/>'
+                '<circle cx="17" cy="8" r="2.5" fill="none" stroke="#06B6D4" stroke-width="1.5"/>'
+                '<path d="M17 6.5 V8 L17.8 8.6" stroke="#06B6D4" stroke-width="1.2" fill="none" stroke-linecap="round"/>'
+            ),
+            anim="ex-pulse",
         ),
         Expert(
             expert_id="bug_hunter",
@@ -172,6 +207,13 @@ def _build_experts() -> list[Expert]:
             tagline="调试专家, 追踪根因如侦探, 复现 + 分析 + 最小修复",
             handles_keywords=["调试", "debug", "修复", "fix", "bug", "错误", "error", "崩溃"],
             preferred_languages=["gdb", "pdb", "chrome-devtools"],
+            icon=(
+                '<circle cx="12" cy="13" r="8" fill="#8B5CF6" opacity="0.2"/>'
+                '<circle cx="12" cy="13" r="8" fill="none" stroke="#8B5CF6" stroke-width="2"/>'
+                '<path d="M14 5 L18 9 L14 13 L10 9 Z" fill="#8B5CF6"/>'
+                '<path d="M9 15 L7 19 L11 17 Z" fill="#8B5CF6" opacity="0.8"/>'
+            ),
+            anim="ex-search",
         ),
         # --- 设计 & 文档线 ---
         Expert(
@@ -182,6 +224,14 @@ def _build_experts() -> list[Expert]:
             tagline="架构师, 看透本质, 模块化 + 可扩展 + 依赖方向清晰",
             handles_keywords=["架构", "设计", "architecture", "模块", "重构", "refactor", "依赖"],
             preferred_languages=["clean-architecture", "ddd"],
+            icon=(
+                '<rect x="3" y="3" width="7" height="7" rx="1.5" fill="#10B981"/>'
+                '<rect x="14" y="3" width="7" height="7" rx="1.5" fill="#10B981" opacity="0.6"/>'
+                '<rect x="3" y="14" width="7" height="7" rx="1.5" fill="#10B981" opacity="0.6"/>'
+                '<rect x="14" y="14" width="7" height="7" rx="1.5" fill="#10B981" opacity="0.3"/>'
+                '<path d="M10 10 L14 14 M10 14 L14 10" stroke="#10B981" stroke-width="1.5" opacity="0.5"/>'
+            ),
+            anim="ex-zen",
         ),
         Expert(
             expert_id="doc_weaver",
@@ -191,6 +241,13 @@ def _build_experts() -> list[Expert]:
             tagline="文档专家, 温柔细致, README 和 API 文档都不含糊",
             handles_keywords=["文档", "documentation", "readme", "changelog", "api doc", "指南"],
             preferred_languages=["markdown", "sphinx", "mkdocs"],
+            icon=(
+                '<path d="M6 3 H15 L19 7 V21 H6 Z" fill="#EC4899" opacity="0.15"/>'
+                '<path d="M6 3 H15 L19 7 V21 H6 Z" fill="none" stroke="#EC4899" stroke-width="1.8" stroke-linejoin="round"/>'
+                '<path d="M15 3 V7 H19" fill="none" stroke="#EC4899" stroke-width="1.8" stroke-linejoin="round"/>'
+                '<path d="M9 12 H16 M9 15 H16 M9 18 H14" stroke="#EC4899" stroke-width="1.5" stroke-linecap="round"/>'
+            ),
+            anim="ex-wave",
         ),
         # --- 极客 & 研究 ---
         Expert(
@@ -201,6 +258,14 @@ def _build_experts() -> list[Expert]:
             tagline="技术探索者, 乐于分享, 总能找到更优雅的解法或新工具",
             handles_keywords=["新技术", "工具推荐", "优化", "性能", "performance", "探索", "尝试"],
             preferred_languages=["新框架", "开源"],
+            icon=(
+                '<defs><linearGradient id="ex-geek" x1="0" y1="0" x2="1" y2="1">'
+                '<stop offset="0%" stop-color="#6366F1"/><stop offset="100%" stop-color="#A855F7"/>'
+                '</linearGradient></defs>'
+                '<path d="M12 2 C12.8 8 15.8 11 22 12 C15.8 13 12.8 16 12 22 '
+                'C11.2 16 8.2 13 2 12 C8.2 11 11.2 8 12 2 Z" fill="url(#ex-geek)"/>'
+            ),
+            anim="ex-glow",
         ),
         Expert(
             expert_id="data_sage",
@@ -210,6 +275,12 @@ def _build_experts() -> list[Expert]:
             tagline="数据分析专家, 用事实说话, 区分相关性和因果性",
             handles_keywords=["数据", "分析", "统计", "metrics", "data", "sql", "图表"],
             preferred_languages=["pandas", "sql", "numpy"],
+            icon=(
+                '<rect x="3" y="12" width="4" height="9" rx="1" fill="#3B82F6"/>'
+                '<rect x="10" y="7" width="4" height="14" rx="1" fill="#3B82F6" opacity="0.7"/>'
+                '<rect x="17" y="3" width="4" height="18" rx="1" fill="#3B82F6" opacity="0.4"/>'
+            ),
+            anim="ex-grow",
         ),
         Expert(
             expert_id="ux_whisperer",
@@ -219,6 +290,12 @@ def _build_experts() -> list[Expert]:
             tagline="用户体验专家, 风趣地指出 UX 问题, 用类比讲清楚",
             handles_keywords=["用户体验", "ux", "ui", "界面", "交互", "前端", "frontend"],
             preferred_languages=["react", "css", "accessibility"],
+            icon=(
+                '<circle cx="9" cy="9" r="4" fill="none" stroke="#F97316" stroke-width="2"/>'
+                '<circle cx="15" cy="15" r="4" fill="none" stroke="#F97316" stroke-width="2" opacity="0.6"/>'
+                '<path d="M6 6 L8 8 M16 16 L18 18" stroke="#F97316" stroke-width="1.5" stroke-linecap="round"/>'
+            ),
+            anim="ex-focus",
         ),
         Expert(
             expert_id="ops_guard",
@@ -228,6 +305,13 @@ def _build_experts() -> list[Expert]:
             tagline="运维专家, 直奔主题, CI/CD + 部署 + 监控都在行",
             handles_keywords=["部署", "deploy", "ci/cd", "docker", "k8s", "监控", "运维"],
             preferred_languages=["docker", "kubernetes", "github-actions"],
+            icon=(
+                '<circle cx="12" cy="12" r="3.5" fill="#0EA5E9"/>'
+                '<circle cx="12" cy="12" r="9" fill="none" stroke="#0EA5E9" stroke-width="1.5" opacity="0.5"/>'
+                '<path d="M12 3 L13.5 7 M12 21 L10.5 17 M3 12 L7 10.5 M21 12 L17 13.5" '
+                'stroke="#0EA5E9" stroke-width="1.5" stroke-linecap="round"/>'
+            ),
+            anim="ex-rotate",
         ),
         Expert(
             expert_id="product_voice",
@@ -237,6 +321,12 @@ def _build_experts() -> list[Expert]:
             tagline="产品思维专家, 像朋友聊天一样帮你理清需求和优先级",
             handles_keywords=["需求", "产品", "prd", "用户故事", "优先级", "roadmap", "规划"],
             preferred_languages=["用户画像", "mvp"],
+            icon=(
+                '<path d="M4 4 H20 V14 H12 L7 19 V14 H4 Z" fill="#FACC15" opacity="0.25"/>'
+                '<path d="M4 4 H20 V14 H12 L7 19 V14 H4 Z" fill="none" stroke="#FACC15" stroke-width="1.8" stroke-linejoin="round"/>'
+                '<path d="M8 8 H16 M8 11 H13" stroke="#FACC15" stroke-width="1.5" stroke-linecap="round"/>'
+            ),
+            anim="ex-bob",
         ),
     ]
 

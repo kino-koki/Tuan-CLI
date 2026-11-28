@@ -18,7 +18,7 @@
 | 来源 | 理念 | 落地 |
 |---|---|---|
 | DeepSeek Harness / Cordis | 插件容器 + 服务注册表 + append-only 事件总线 | `core/kernel.py` |
-| Kimi Code | TUI 交互手感与配色 | `tui/` |
+| Kimi Code | TUI 交互范式（多步 agent 循环、命令面板 UX） | `tui/` |
 | Claude Code | `/` 斜杠命令、命名 Agent、Goal、DevLoop | `cli/`、`agents/`、`modes/` |
 | Hermes Agent | 三层记忆、技能自进化、SOUL、cron | `memory/`、`self_improve/`、`cron/` |
 | ACP | 客户端/服务端握手语义 | `runtime/acp/` |

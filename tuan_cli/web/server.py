@@ -438,6 +438,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             cached = fp.read_bytes()
             _ASSET_CACHE[name] = cached
         ctype = "text/css; charset=utf-8" if name.endswith(".css") else "application/octet-stream"
+        if name.endswith(".png"):
+            ctype = "image/png"
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(cached)))
@@ -602,6 +604,9 @@ class _WebHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/agents/registry":
             self._json(200, {"ok": True, "agents": self._owner.agents_registry_list()})
+            return
+        if path == "/api/experts/registry":
+            self._json(200, {"ok": True, "experts": self._owner.experts_registry_list()})
             return
         if path == "/api/screenshot":
             self._json(200, self._owner.take_screenshot())
@@ -2784,6 +2789,7 @@ class WebServer:
                         "healthy": getattr(info, "healthy", False) if info else False,
                         "score": getattr(info, "score", 0) if info else 0,
                         "version": getattr(info, "version", "") if info else "",
+                        "icon": getattr(adapter, "icon", ""),
                     })
             finally:
                 if loop is not None:
@@ -2792,6 +2798,29 @@ class WebServer:
         except Exception as exc:  # noqa: BLE001
             log.debug("WebServer.agents_registry_list(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {"agents": [], "error": str(exc)}
+
+    # ---------------- Expert Registry ----------------
+    def experts_registry_list(self) -> dict[str, Any]:
+        """预置专家团清单 (含图标 + 动画, 供 Web UI「今日新增」面板展示)。"""
+        try:
+            from ..core.expert_agents import EXPERT_ROSTER
+            experts = []
+            for e in EXPERT_ROSTER.list_all():
+                experts.append({
+                    "expert_id": e.expert_id,
+                    "name": e.name,
+                    "role_name": e.role.name,
+                    "personality_name": e.personality.name,
+                    "tagline": e.tagline,
+                    "handles": e.handles_keywords,
+                    "preferred": e.preferred_languages,
+                    "icon": e.icon,
+                    "anim": e.anim,
+                })
+            return {"experts": experts}
+        except Exception as exc:  # noqa: BLE001
+            log.debug("WebServer.experts_registry_list(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return {"experts": [], "error": str(exc)}
 
     # ---------------- Computer Use: 截屏 + OCR ----------------
     def take_screenshot(self) -> dict[str, Any]:

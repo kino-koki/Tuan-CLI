@@ -314,8 +314,14 @@ infra             tests
 | 11 ✅ | `input_keymap`（7） | **已完成**：`tui/inputkit/` 7 个模块 + 88 例回归；Vim 搜索、激活键守卫、复制守卫、双缓冲 diff、OSC 状态、语义超链接、可视化指令 |
 | 12 ✅ | `core_app`（9） | **已完成**：`tui/corekit/` 9 个模块 + 76 例回归；类型化事件/命令、脱敏 newtype、六步回退状态机、双生命周期 busy、审批冲突 fail-closed、四档重排上限；**6 项既有安全接线校验全绿** |
 | 13 ✅ | `config_models` + `misc`（5） | **已完成**：`tui/configkit/` 5 个模块 + 106 例回归；修链式 replace 二次替换、发现失败不冒充空、`--add-dir` 忽略即拒绝；两处 hit/render 几何同源自检；**6 项既有安全接线仍全绿** |
-| 14 | `streaming_async` + `tools_exec` + `history_transcript`（5） | `streaming` / `async_question_reply` / `exec_command` / `rendered_selection` / `insert_history` |
-| 15 | 剩余 5 个 | `local_settings` / `clock_format` / `external_agent_config_migration` / `tests` / `auto_review_denials`，清零 `pending` |
+| 14 ✅ | `streaming_async` + `tools_exec` + `history_transcript`（5） | **已完成**：`tui/codexkit/` `stream_exec.py` + `approval_history.py`；`streaming` / `async_question_reply` / `exec_command` / `rendered_selection` / `insert_history` 均有运行时探针（`test_codexkit_depth.py`），112 例回归全绿 |
+| 15 ✅ | 剩余 5 个 | **已完成**：`local_settings` / `clock_format` / `external_agent_config_migration` / `tests` / `auto_review_denials`，`pending == 0` |
+
+> **A14/A15 已清零 `pending`**（2026-11-28）。此后 A 线的可观测缺口转为
+> **深度覆盖**：165 个模块全部进入 `EXPLICIT_ALIGNED`/`LOCALIZED`，但只有
+> 10 个有**逐模块运行时探针**（`depth_coverage_pct` 仍偏低）；其余 92 个
+> 靠包级 `__package__:...` validate 覆盖。下一步（A16）是给每个已声明对齐的
+> 模块补一个最小探针，把 `depth_audit` 的 `verified/claimed` 推向 100%。
 
 > **A/B 双线并行（2026-11-07 起）**：本节是 **A 线**（把 TUI 对齐
 > OpenAI Codex）。同日启动的 **B 线**是「全模块超 Claude Code v2.1.319」，
@@ -334,7 +340,7 @@ infra             tests
 | 位置 | Codex 原文 | Tuan 本地化 |
 |---|---|---|
 | 全部 UI 文案 | 英文 | 10 语言 i18n，默认简体中文 |
-| 视觉 token | Codex 主题 | Kimi Code MIT 视觉 token（NOTICE 第 1 条）+ 自有吉祥物 |
+| 视觉 token | Codex 主题 | 官网「暖纸底·olive-ink/moss/lime」设计语言（`theme.py` BRAND_PRIMARY）+ 自有吉祥物 |
 | 渲染后端 | ratatui `Widget`/`Buffer` | prompt_toolkit/rich 盒子渲染器 |
 | 模型目录 | OpenAI 模型 | 本地/多厂商模型清单 |
 | 登录/引导 | ChatGPT 账号 | 本地首启语言选择器，无账号 |

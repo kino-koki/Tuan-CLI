@@ -51,7 +51,7 @@ La idea central: **el modelo piensa; el harness hace que ese pensamiento corra d
 ## Respuestas directas
 
 **Q: ¿Esto es realmente independiente? ¿Cuánto es desarrollado en casa?**
-Dos cosas, mantenidas separadas. **El código es escrito por nosotros**: el kernel y la inmensa mayoría de capacidades (`core/`, `runtime/`, `arch/`, `tools/`, `ports/`…) se construyeron línea por línea en Python, alineados a protocolos externos solo por interoperabilidad. **Las ideas y el diseño son tomadas prestadas** — este proyecto fusiona deliberadamente conceptos de proyectos de agentes conocidos, y decirlo abiertamente vale más que esconderlo. La única parte donde se conserva incluso el *estilo* es la piel de terminal `--tui`, que siguiendo a propósito la sensación de interacción y paleta distintivas de **Kimi Code** (`#4FA8FF` primario, el spinner de fases lunares, la barra de estado de dos líneas), acreditado en [NOTICE](NOTICE). La lista completa de atribución está en [Inspiración y atribución](#inspiración-y-atribución). **El código es nuestro; las ideas son compartidas.**
+Dos cosas, mantenidas separadas. **El código es escrito por nosotros**: el kernel y la inmensa mayoría de capacidades (`core/`, `runtime/`, `arch/`, `tools/`, `ports/`…) se construyeron línea por línea en Python, alineados a protocolos externos solo por interoperabilidad. **Las ideas y el diseño son tomadas prestadas** — este proyecto fusiona deliberadamente conceptos de proyectos de agentes conocidos, y decirlo abiertamente vale más que esconderlo. La única parte donde se conserva incluso el *estilo* es la piel de terminal `--tui`, que ahora emplea el lenguaje de diseño del sitio web oficial (base papel cálido, acentos olive-ink/moss/lime — `BRAND_PRIMARY="#5F6B43"`), con los paradigmas de interacción de Kimi Code (bucle agente multi-paso, UX de paleta de comandos) como referencia de alineación de interfaz, acreditado en [NOTICE](NOTICE). La lista completa de atribución está en [Inspiración y atribución](#inspiración-y-atribución). **El código es nuestro; las ideas son compartidas.**
 
 **Q: ¿Por qué me bloquea antes de ejecutar comandos?**
 Es función, no bug. Los comandos peligrosos piden primero; YOLO respeta las líneas rojas duras. ¿Es demasiado parlanchín? `tuan safe allow <cmd>` para la lista blanca — no desactives la seguridad.
@@ -102,7 +102,7 @@ Tuan-CLI no nació de la nada: su diseño se construye explícitamente sobre los
 | Fuente | Qué tomamos prestado |
 |---|---|
 | **DeepSeek Harness / Cordis** | Arquitectura de contenedor de plugins + registro de servicios + bus de eventos append-only (anotado en `core/kernel.py`) |
-| **Kimi Code** | El tacto de interacción del TUI de terminal y la paleta (ver [NOTICE](NOTICE)) |
+| **Kimi Code** | Paradigmas de interacción del TUI de terminal (ver [NOTICE](NOTICE)) |
 | **Claude Code** | Sistema de comandos `/`, agentes nombrados (compatible `.claude/agents`), modo Goal, DevLoop — alineación de interfaz |
 | **Hermes Agent** | Memoria de tres niveles, bucle de auto-evolución de skills, identidad SOUL, herramientas auto-registrables, semántica cron — alineado; `tuan ecosystem` sincroniza memoria/skills/SOUL bidireccionalmente con él |
 | **ACP (Agent Client Protocol)** | Como client/server, alineado a la semántica de mensajes y handshake para que un IDE maneje Tuan-CLI |

@@ -15,6 +15,7 @@ from typing import List
 
 from .adapters import ADAPTERS, register_adapter
 from .adapters.aider import AiderAdapter
+from .adapters.antigravity import AntigravityAdapter
 from .adapters.claude_code import ClaudeCodeAdapter
 from .adapters.codex import CodeXAdapter
 from .adapters.deepseek_harness import DeepSeekHarnessAdapter
@@ -25,9 +26,11 @@ from .adapters.kimi_code import KimiCodeAdapter
 from .adapters.qwen_code import QwenCodeAdapter
 from .base import AgentAdapter, AgentInfo
 
-# 注册全部适配器 (v0.4.2 扩充至 9 家: 原 5 家 + gemini/aider/qwen-code/doubao)
+# 注册全部适配器 (v0.4.2 扩充至 9 家: 原 5 家 + gemini/aider/qwen-code/doubao;
+# v0.4.x 再扩充 antigravity → 10 家)
 for _cls in (ClaudeCodeAdapter, CodeXAdapter, HermesAdapter, DeepSeekHarnessAdapter,
-             KimiCodeAdapter, GeminiAdapter, AiderAdapter, QwenCodeAdapter, DoubaoAdapter):
+             KimiCodeAdapter, GeminiAdapter, AiderAdapter, QwenCodeAdapter, DoubaoAdapter,
+             AntigravityAdapter):
     _inst = _cls()
     register_adapter(_inst)
 
@@ -42,6 +45,7 @@ DETECTION_ORDER = [
     "aider",
     "qwen-code",
     "doubao",
+    "antigravity",
 ]
 
 

@@ -51,7 +51,7 @@ Die Kernidee: **das Modell denkt, der Harness lässt es sicher und kontrolliert 
 ## Gerade Antworten
 
 **F: Ist das wirklich unabhängig? Wie viel ist selbst entwickelt?**
-Zwei Dinge, sauber getrennt. **Der Code ist selbst geschrieben**: der Kernel und der allergrößte Teil der Fähigkeiten (`core/`, `runtime/`, `arch/`, `tools/`, `ports/`…) sind zeilenweise in Python gebaut, nur für Interoperabilität an externe Protokolle angeglichen. **Die Ideen und das Design sind entlehnt** — dieses Projekt fusioniert bewusst Konzepte aus bekannten Agent-Projekten, und das offen zu sagen ist besser als verstecken. Der eine Teil, wo sogar der *Stil* übernommen wird, ist die `--tui`-Terminal-Hülle, die bewusst das **Kimi Code**-Unterschriftsgefühl und die Palette übernimmt (`#4FA8FF` primär, der Mondphasen-Spinner, die zweizeilige Statusleiste), gutgeschrieben in [NOTICE](NOTICE). Die komplette Liste steht in [Inspiration & Attribution](#inspiration--attribution). **Code ist unserer; Ideen sind geteilt.**
+Zwei Dinge, sauber getrennt. **Der Code ist selbst geschrieben**: der Kernel und der allergrößte Teil der Fähigkeiten (`core/`, `runtime/`, `arch/`, `tools/`, `ports/`…) sind zeilenweise in Python gebaut, nur für Interoperabilität an externe Protokolle angeglichen. **Die Ideen und das Design sind entlehnt** — dieses Projekt fusioniert bewusst Konzepte aus bekannten Agent-Projekten, und das offen zu sagen ist besser als verstecken. Der eine Teil, wo sogar der *Stil* übernommen wird, ist die `--tui`-Terminal-Hülle, die jetzt die Designsprache der offiziellen Website verwendet (warmes Papierfundament, Olive-Ink/Moss/Lime-Akzente — `BRAND_PRIMARY="#5F6B43"`), mit den Kimi-Code-Interaktionsparadigmen (mehrstufige Agent-Schleife, UX der Befehlspalette) als Schnittstellen-Alignment-Referenz, gutgeschrieben in [NOTICE](NOTICE). Die komplette Liste steht in [Inspiration & Attribution](#inspiration--attribution). **Code ist unserer; Ideen sind geteilt.**
 
 **F: Warum blockiert es mich, bevor ich Befehle ausführe?**
 Feature, kein Bug. Gefährliche Befehle fragen zuerst; YOLO respektiert harte Redlines. Zu schwatzhaft? `tuan safe allow <cmd>` für die Whitelist — Sicherheit nicht ausschalten.
@@ -102,7 +102,7 @@ Tuan-CLI ist nicht aus dem Nichts entstanden — sein Design stützt sich ausdr�
 | Quelle | Was wir übernommen haben |
 |---|---|
 | **DeepSeek Harness / Cordis** | Mikrokern + Service-Registry + Append-only-Eventbus (annotiert in `core/kernel.py`) |
-| **Kimi Code** | Bediengefühl und Palette des Terminal-TUI (siehe [NOTICE](NOTICE)) |
+| **Kimi Code** | Interaktionsparadigmen des Terminal-TUI (siehe [NOTICE](NOTICE)) |
 | **Claude Code** | `/`-Slash-Befehlssystem, benannte Agents (`.claude/agents`-kompatibel), Goal-Modus, DevLoop — Interface-Angleichung |
 | **Hermes Agent** | Dreistufiger Speicher, Skill-Selbstevolutions-Schleife, SOUL-Identität, self-registering Tools, Cron-Semantik — abgestimmt; `tuan ecosystem` synchronisiert Memory/Skills/SOUL bidirektional damit |
 | **ACP (Agent Client Protocol)** | Als Client/Server auf die Semantik von Nachrichten und Handshake abgestimmt, damit ein IDE Tuan-CLI steuern kann |

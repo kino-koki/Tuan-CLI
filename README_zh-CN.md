@@ -47,7 +47,7 @@
 ## 快问快答
 
 **Q：它是「独立自研」吗？不遮不掩说说。**
-**代码**是自研的：内核与绝大部分能力（`core/`、`runtime/`、`arch/`、`tools/`、`ports/` 等）从架构到实现逐行手写，只对相关**协议**做接口对齐。但**理念与设计**确实大量借鉴、融合了已知的 Agent 项目——这不是需要遮掩的事，恰恰是站在前人肩膀上。两件事请分开看：**代码是清的，理念是借的**。唯一连「风格」都保留的部分是终端 TUI——`--tui` 的交互手感与配色刻意沿用 Kimi Code 的招牌风格（`#4FA8FF` 主色、moon 旋转加载、两行状态栏），因为「手感好就不折腾」，版权与署名见 [NOTICE](NOTICE)。完整的受借鉴清单见下文[受借鉴与融合](#受借鉴与融合)。
+**代码**是自研的：内核与绝大部分能力（`core/`、`runtime/`、`arch/`、`tools/`、`ports/` 等）从架构到实现逐行手写，只对相关**协议**做接口对齐。但**理念与设计**确实大量借鉴、融合了已知的 Agent 项目——这不是需要遮掩的事，恰恰是站在前人肩膀上。两件事请分开看：**代码是清的，理念是借的**。唯一连「风格」都保留的部分是终端 TUI——`--tui` 的交互手感与配色现为项目官网「暖纸底·olive-ink/moss/lime」设计语言（`BRAND_PRIMARY="#5F6B43"`），交互范式（agent 多步循环、命令面板 UX）仍对齐 Kimi Code，版权与署名见 [NOTICE](NOTICE)。完整的受借鉴清单见下文[受借鉴与融合](#受借鉴与融合)。
 
 **Q：凭什么命令执行前总拦我？**
 特性，不是 bug。危险命令默认要确认；YOLO 命中硬红线也一样拒。嫌烦就 `tuan safe allow <cmd>` 显式放行，别关安全。
@@ -140,7 +140,7 @@ tuan dispatch serve --port 8788            # WebSocket 在 ws://HOST:8788/tuan/d
 | 借鉴对象 | 借鉴了什么 |
 |---|---|
 | **DeepSeek Harness / Cordis** | 插件容器 + 服务注册表 + append-only 事件总线的架构理念（`core/kernel.py` 有注释标注） |
-| **Kimi Code** | 终端 TUI 的交互手感与配色风格（见 [NOTICE](NOTICE)） |
+| **Kimi Code** | 终端 TUI 的交互范式（多步 agent 循环、命令面板 UX）（见 [NOTICE](NOTICE)） |
 | **Claude Code** | `/` 斜杠命令体系、命名 Agents（`.claude/agents` 兼容）、Goal 模式、DevLoop 等交互范式的接口对齐 |
 | **Hermes Agent** | 三层记忆、技能自进化闭环、SOUL 身份、自注册工具、cron 机制的语义对齐；`tuan ecosystem` 把双方记忆/技能/SOUL 双向同步 |
 | **ACP（Agent Client Protocol）** | 作为 server/client 对齐其消息与握手语义，让 IDE 能驱动青小团 |

@@ -9,7 +9,7 @@ texts directly retrievable, as each upstream license requires.
 |---|---|---|---|
 | `Codex-LICENSE.txt` | openai/codex (`codex-rs/tui`) | Apache License 2.0 | 9) Approval overlay interaction contracts |
 | `Codex-NOTICE.txt` | openai/codex (verbatim upstream NOTICE; also acknowledges Ratatui, MIT) | Apache 2.0 / MIT | 9) |
-| `Kimi-Code-LICENSE.txt` | MoonshotAI/kimi-code | MIT | 1)-7) TUI visual tokens + `ports/{protocol,oauth,migration_legacy,transcript,telemetry,kaos}` |
+| `Kimi-Code-LICENSE.txt` | MoonshotAI/kimi-code | MIT | `ports/{protocol,oauth,migration_legacy,transcript,telemetry,kaos}` 各层 Python 移植（TUI 视觉令牌已于 v0.5.0 替换为官网设计语言，MIT 文本按善意保留） |
 
 Other acknowledged sources (Claude Code, Hermes Agent, DeepSeek Harness /
 Cordis, ACP, MCP) contribute design patterns, interface conventions, or
