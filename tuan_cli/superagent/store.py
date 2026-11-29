@@ -5,7 +5,8 @@
 - 主进程重启后, 中断的派工可重新启动, 附带恢复说明;
 - 执行端先检查目录/Git 历史/平台状态, 再决定如何继续;
 - 派工、输入投递、消息发送等工作先记录、后执行 (Write-Ahead);
-- 持久队列 + 重试处理投递失败。
+- 持久队列 (outbox) 记录待投递操作, 进程重启后未确认的操作仍在队列中可
+  重新处理 (重放由上层业务决定, 不在此层实现幂等重试)。
 
 注意: 持久状态 ≠ 持续存活的进程。进程重启会终止后台作业, 恢复机制不能
 保证外部动作恰好执行一次 (恰好一次需要外部幂等键)。
@@ -90,14 +91,23 @@ class StateStore:
 
     def all_tickets(self) -> list[Ticket]:
         with self._lock:
-            return [Ticket.from_dict(d) for d in self._state["tickets"].values()]
+            return self._all_tickets_locked()
+
+    def _all_tickets_locked(self) -> list[Ticket]:
+        return [Ticket.from_dict(d) for d in self._state["tickets"].values()]
 
     def pending_tickets(self) -> list[Ticket]:
         """中断/未完成工单 (供重启恢复)。"""
+        with self._lock:
+            return self._pending_locked()
+
+    def _pending_locked(self) -> list[Ticket]:
+        # 未完成状态集合: 待开始 / 运行中 / 待重试 / 受阻。
+        pending_states = (TicketStatus.PENDING, TicketStatus.RUNNING,
+                          TicketStatus.RETRYING, TicketStatus.BLOCKED)
         out = []
-        for t in self.all_tickets():
-            if t.status in (TicketStatus.PENDING, TicketStatus.RUNNING,
-                            TicketStatus.RETRYING, TicketStatus.BLOCKED):
+        for t in self._all_tickets_locked():
+            if t.status in pending_states:
                 out.append(t)
         return out
 
@@ -161,11 +171,20 @@ class StateStore:
 
     def stats(self) -> dict[str, Any]:
         with self._lock:
+            # 复用锁内路径统计 recoverable, 直接从 dict 读 status, 避免每次
+            # 全量重建 Ticket 对象 (stats() 被监控/面板高频调用时是 O(n)
+            # 重复构造开销)。
+            pending_vals = {s.value for s in
+                             (TicketStatus.PENDING, TicketStatus.RUNNING,
+                              TicketStatus.RETRYING, TicketStatus.BLOCKED)}
+            recoverable = sum(
+                1 for d in self._state["tickets"].values()
+                if d.get("status") in pending_vals)
             return {
                 "tickets": len(self._state["tickets"]),
                 "threads": len(self._state["threads"]),
                 "subscriptions": len(self._state["subscriptions"]),
                 "context": len(self._state.get("context", [])),
                 "outbox": len(self._outbox),
-                "recoverable": len(self.pending_tickets()),
+                "recoverable": recoverable,
             }
