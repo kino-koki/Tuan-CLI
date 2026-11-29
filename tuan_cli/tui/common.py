@@ -185,7 +185,7 @@ if _HAS_PT:
         fragments, placeholder 消失。对齐 codex-rs/tui 输入框 placeholder 行为。
         """
 
-        def __init__(self, text: str = "Ask Codex to do anything",
+        def __init__(self, text: str = "Ask Tuan-CLI to do anything",
                      style: str = "class:textdim") -> None:
             self._text = text
             self._style = style
