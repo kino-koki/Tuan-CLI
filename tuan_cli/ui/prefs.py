@@ -51,6 +51,33 @@ def _read_ui_section() -> dict[str, Any]:
         return {}
 
 
+def _write_ui_section(updates: dict[str, Any]) -> None:
+    """把键写回 config.yaml 的 ``ui`` 段 (持久化; 失败静默)。
+
+    读取-修改-写回整份 config, 只改 ui 段的指定键。任何异常降级为缓存写
+    (内存生效、重启丢失), 绝不阻断调用方。
+    """
+    try:
+        from pathlib import Path
+
+        from .. import _yaml as yaml
+        from ..config import home_dir
+
+        cfg = Path(home_dir()) / "config.yaml"
+        data: dict[str, Any] = {}
+        if cfg.exists():
+            loaded = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
+            data = loaded if isinstance(loaded, dict) else {}
+        ui = dict(data.get("ui") or {}) if isinstance(data.get("ui"), dict) else {}
+        ui.update(updates)
+        data["ui"] = ui
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
+                       encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 - 写盘失败仅降级缓存
+        log.warning("_write_ui_section(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+
 def _ui_get(key: str, default: Any) -> Any:
     """读 ui 段单个键 (整段只加载一次)。"""
     global _ui_cache
@@ -102,12 +129,17 @@ def statusline_command() -> str:
 
 
 def set_statusline_command(cmd: str) -> None:
-    """设置/清除 (空串) 自定义底栏命令; TUI 下一次刷新即采用。"""
+    """设置/清除 (空串) 自定义底栏命令; TUI 下一次刷新即采用。
+
+    持久化到 config.yaml 的 ui 段 (跨重启生效)。写盘失败仅内存生效。
+    """
     global _statusline, _ui_cache
+    val = str(cmd or "")
     with _lock:
-        _statusline = str(cmd or "")
+        _statusline = val
         if _ui_cache is not None:
             _ui_cache["statusline_command"] = _statusline
+        _write_ui_section({"statusline_command": val})
 
 
 def add_listener(fn: Callable[[bool], None]) -> None:

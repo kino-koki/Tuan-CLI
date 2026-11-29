@@ -118,6 +118,11 @@ class RenderMixin:
             self._sl_text = ""
             return ""
         now = time.monotonic()
+        # getattr 兜底: 测试/未完整初始化实例可能缺这些属性, 首次访问惰性补默认。
+        if not hasattr(self, "_sl_thread"):
+            self._sl_thread = None
+            self._sl_next = 0.0
+            self._sl_text = ""
         th = self._sl_thread
         if th is not None and th.is_alive():
             return self._sl_text
@@ -1224,6 +1229,12 @@ class RenderMixin:
             git_branch = self._git_branch()
             if git_branch:
                 left.append(("class:shellmode", f" · {git_branch.replace(' ', '')}"))
+
+            # 自定义状态行片段 (/statusline <命令>, Claude Code statusline 同款):
+            # 后台执行 + 15s 缓存, 输出截断 120 字符, 显示为次要色。
+            _sl_seg = self._statusline_segment()
+            if _sl_seg:
+                left.append(("class:textdim", f" | {_sl_seg}"))
 
             # Super-Agent 活动提示: 绑定引擎有存活 Worker 或待人工处理项时,
             # 在底栏左端追加轻量徽标 (让"后台自主任务"对用户可见, 而非隐藏)。

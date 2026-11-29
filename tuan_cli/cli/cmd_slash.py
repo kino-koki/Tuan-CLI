@@ -163,7 +163,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
     "/help", "/hooks", "/image", "/init", "/images", "/impact", "/import", "/log",
     "/loop", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
-    "/keybindings",
+    "/keybindings", "/statusline",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
     "/web", "/workflow", "/workflow-authoring", "/deep-research", "/code",
@@ -212,6 +212,7 @@ _CMD_META: dict[str, str] = {
     "/add-dir": "把工作区外目录纳入本会话可读上下文 (/add-dir [路径])",
     "/help": "显示帮助",
     "/keybindings": "查看/编辑键位与和弦序列 (~/.tuan/keybindings.json)",
+    "/statusline": "设置自定义底栏命令 (/statusline <命令>; off 清除)",
     "/tools": "列出可用工具",
     "/skills": "列出技能",
     "/memory": "查看记忆",
@@ -1352,6 +1353,28 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                 ui.info(f"  {line}")
         except Exception as exc:  # noqa: BLE001 - 键位模块异常不阻断命令
             ui.info(f"键位读取失败: {exc}")
+    elif head == "/statusline":
+        # 自定义状态行 (Claude Code statusline 同款): 无参显示当前命令,
+        # 带参设置 (后台执行输出到底栏, 15s 刷新), 空串清除。持久化到 config.yaml。
+        try:
+            from ..ui import prefs as _sp
+            if arg.strip() == "":
+                cur = _sp.statusline_command()
+                if cur:
+                    ui.info(f"当前状态行命令: {cur}")
+                    ui.info("清除: /statusline (带空串参数会报错, 用 /statusline off)")
+                else:
+                    ui.info("未设置自定义状态行 (内置状态栏生效)")
+                    ui.info("设置: /statusline <shell命令>, 清除: /statusline off")
+            elif arg.strip().lower() == "off":
+                _sp.set_statusline_command("")
+                ui.info("已清除自定义状态行, 恢复内置状态栏")
+            else:
+                _sp.set_statusline_command(arg.strip())
+                ui.info(f"状态行命令已设置: {arg.strip()} (输出显示在底栏, 15s 刷新)")
+                ui.info("清除: /statusline off")
+        except Exception as exc:  # noqa: BLE001 - 状态行异常不阻断命令
+            ui.info(f"状态行设置失败: {exc}")
     elif head == "/tools":
         tools = agent.registry.tools
         for tool in tools:
