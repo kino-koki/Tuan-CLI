@@ -230,9 +230,8 @@ class GhToolPlugin(Plugin):
                         "type": "string",
                         "enum": list(_OPS),
                         "description": (
-                            "操作类型: borrow=借鉴相似开源实现(主用); "
-                            "search_repos=搜索仓库; search_code=搜索代码; "
-                            "repo_view=查看仓库概览; api=只读 GET API"),
+                            "borrow=借鉴相似实现(主用); search_repos/search_code=搜索; "
+                            "repo_view=仓库概览; api=只读GET"),
                     },
                     "task": string_prop("借鉴任务描述 (op=borrow, 与 query 等价)"),
                     "query": string_prop("搜索/借鉴关键词"),
@@ -240,8 +239,7 @@ class GhToolPlugin(Plugin):
                     "limit": {"type": "integer",
                               "description": "返回条数上限 (默认 5, 上限 50)"},
                     "repo": string_prop("仓库全名 owner/repo (op=repo_view)"),
-                    "path": string_prop("API 路径, 相对 https://api.github.com/ "
-                                        "(op=api), 例如 repos/owner/repo"),
+                    "path": string_prop("API 路径 (op=api), 如 repos/owner/repo"),
                 },
                 "required": ["op"],
             },

@@ -117,17 +117,17 @@ def build_task_tool() -> Tool:
     return Tool(
         name="task",
         description=(
-            "把独立子任务委派给隔离子代理执行 (适合大量检索/与主线无关的子任务)。"
+            "把独立子任务委派给隔离子代理 (适合大量检索/与主线无关的子任务)。"
             f"可用 subagent_type:\n{render_types_for_prompt()}\n"
-            "前台执行阻塞至完成回灌上下文; run_in_background=true 立即返回 job_id, "
-            "之后 background_status 查询。只读类型子代理无法写文件。"
+            "前台阻塞至完成回灌; run_in_background=true 立即返回 job_id, "
+            "之后 background_status 查。只读类型无法写文件。"
         ),
         parameters={
             "type": "object",
             "properties": {
                 "description": string_prop("任务的 3-5 词短描述 (供展示进度用)"),
                 "prompt": {"type": "string",
-                           "description": "交给子代理的完整任务说明 (自包含, 它看不到你们的对话历史)"},
+                           "description": "完整任务说明 (自包含, 子代理看不到对话历史)"},
                 "subagent_type": {
                     "type": "string",
                     "enum": type_names(),

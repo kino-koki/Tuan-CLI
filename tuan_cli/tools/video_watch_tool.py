@@ -63,7 +63,7 @@ class VideoWatchPlugin(Plugin):
                     "detail": {
                         "type": "string",
                         "enum": ["transcript", "swift", "balanced", "deep"],
-                        "description": "观看档位: transcript 只看字幕 / swift 24帧 / balanced 48帧 / deep 96帧",
+                        "description": "档位: transcript字幕/swift24帧/balanced48帧/deep96帧",
                     },
                     "start": {"type": "number", "description": "起始秒 (可选, 只看片段)"},
                     "end": {"type": "number", "description": "结束秒 (可选, 只看片段)"},

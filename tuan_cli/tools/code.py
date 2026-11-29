@@ -425,7 +425,7 @@ class CodeToolPlugin(Plugin):
             parameters={
                 "type": "object",
                 "properties": {
-                    "target": string_prop("git diff 参数, 如 'HEAD~3' / 'main..HEAD' / 'a..b', 留空看未暂存改动"),
+                    "target": string_prop("git diff 参数, 如 'HEAD~3'/'main..HEAD'/'a..b', 留空看未暂存"),
                     "staged": {"type": "boolean", "description": "true=查看已暂存改动 (git diff --cached)"},
                     "stat": {"type": "boolean", "description": "是否附带 --stat 统计, 默认 true"},
                 },

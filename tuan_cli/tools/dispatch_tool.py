@@ -379,9 +379,9 @@ class DispatchToolPlugin(Plugin):
             name="external_dispatch",
             description=(
                 "外部代理调度: 探测本机 CLI 编码代理(claude-code/codex/dsh/"
-                "hermes/gemini 等), 预览路由或真实派活。op=list 列清单(默认); "
-                "route 派活(dry_run=true 默认只预览, false 才真实执行); "
-                "status 查子系统状态。"
+                "hermes/gemini 等), 预览路由或真实派活。"
+                "op=list 列清单; route 派活(dry_run 默认只预览, false 才执行); "
+                "status 查状态。"
             ),
             parameters={
                 "type": "object",
@@ -393,8 +393,8 @@ class DispatchToolPlugin(Plugin):
                     },
                     "task": string_prop("route 用: 要派给外部代理的任务描述 (必填)"),
                     "agent": string_prop(
-                        "route 用: 目标代理 id (如 claude-code / codex / dsh / hermes);"
-                        " 省略则由路由器按模式权重自动选择"),
+                        "route 用: 目标代理 id (如 claude-code/codex/dsh);"
+                        " 省略则按模式权重自动选"),
                     "dry_run": {
                         "type": "boolean",
                         "description": "route 用: 仅预览不执行 (默认 true);"

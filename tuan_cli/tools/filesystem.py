@@ -833,11 +833,11 @@ class FilesystemPlugin(Plugin):
         ))
         registry.register(Tool(
             name="read_files",
-            description="并行批量读多文件, 一次往返拿全文(对标 Codebuff 快速并行读)。"
-                        "ThreadPoolExecutor 并行; 单文件超tools.read_files.max_bytes(默认200KB)"
-                        "只提示不读, 改用read_file分段; NUL二进制文件跳过; "
-                        "单文件失败(不存在/权限/编码)只在该块标注错误不中断其他; "
-                        "每成功读取的文件自动记为已读放行edit。",
+            description="并行批量读多文件, 一次往返拿全文。"
+                        "单文件超 tools.read_files.max_bytes(默认200KB) 只提示不读, "
+                        "改用 read_file 分段; 二进制文件跳过; "
+                        "单文件失败只在该块标注不中断其他; "
+                        "每成功读取的文件自动记为已读放行 edit。",
             parameters={
                 "type": "object",
                 "properties": {
@@ -869,10 +869,10 @@ class FilesystemPlugin(Plugin):
         ))
         registry.register(Tool(
             name="edit_file",
-            description="精确替换文本, old_string 须唯一。两种方式: "
-                        "(1) old_string/new_string 单组替换; "
-                        "(2) replacements=[{old_string,new_string},...] 多组按序替换, "
-                        "任一组未找到或不唯一则整体回滚不写入。覆盖已存在文件前须先 read_file。",
+            description="精确替换, old_string 须唯一。两种: "
+                        "(1) old_string/new_string 单组; "
+                        "(2) replacements 多组按序, 任一未找到或不唯一整体回滚不写。"
+                        "覆盖已存在文件前须先 read_file。",
             parameters={
                 "type": "object",
                 "properties": {
@@ -898,10 +898,10 @@ class FilesystemPlugin(Plugin):
         ))
         registry.register(Tool(
             name="edit_files",
-            description="多文件事务性编辑: 全部通过才落盘, 任一失败整体拒绝(对标 Codebuff 批量事务写)。"
-                        "items每项{path,old_string?,new_string?,replacements?}。两阶段: "
-                        "(1)逐文件过Read守卫+每组old存在且唯一, 任一失败整体拒绝不写; "
-                        "(2)全通过逐文件原子写, 返回diff摘要。",
+            description="多文件事务性编辑: 全部通过才落盘, 任一失败整体拒绝。"
+                        "items每项{path,old_string?,new_string?,replacements?}。"
+                        "(1)逐文件过Read守卫+每组old唯一, 任一失败整体拒绝不写; "
+                        "(2)全通过原子写, 返回diff摘要。",
             parameters={
                 "type": "object",
                 "properties": {

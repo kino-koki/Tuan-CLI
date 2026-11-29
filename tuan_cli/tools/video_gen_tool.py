@@ -133,10 +133,7 @@ class VideoGenPlugin(Plugin):
                     "image_path": string_prop(
                         "输入图片路径 (可选, 提供则走 I2V; 相对工作区)"
                     ),
-                    "model": string_prop(
-                        "模型 ID (默认按 provider 自动选: "
-                        "together → Wan2.2-T2V/I2V, openai → sora-2)"
-                    ),
+                    "model": string_prop("模型ID (默认按 provider 选: together→Wan2.2, openai→sora-2)"),
                     "provider": {
                         "type": "string",
                         "description": "后端 (默认 auto)",

@@ -294,7 +294,7 @@ def _list_agents(ctx: ToolContext) -> str:
 
 
 REGISTRY_DIR_EXPLAIN = (
-    "agent Markdown 放 .claude/agents/ (frontmatter 声明 name/description/tools)。"
+    "命名 agent 放 .claude/agents/ (frontmatter 声明 name/description/tools)"
 )
 
 
@@ -312,10 +312,9 @@ class SubagentPlugin(Plugin):
         registry.register(Tool(
             name="subagent",
             description=(
-                "在隔离上下文中执行子任务, 只返回摘要。适合研究任务、并行工作、"
-                "大量文件读取等不希望污染主会话上下文的场景。"
-                "设 run_in_background=true 则立即返回 job_id, 之后用 background_status"
-                " 查询结果, 等待期间可继续处理其他工作。"
+                "隔离子代理执行子任务, 只返回摘要。适合研究/并行/大量文件读取等"
+                "不希望污染主会话的场景。run_in_background=true 立即返回 job_id, "
+                "background_status 查结果。"
             ),
             parameters={
                 "type": "object",
