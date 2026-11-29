@@ -97,6 +97,7 @@ class SuperAgent:
         work_mode: WorkMode = WorkMode.OBSERVE,
         max_workers: int = 5,
         max_speculative: int = 3,
+        spec_timeout: float = 120.0,           # 投机执行超时 (秒): 超时视为无价值放弃
         workdir_root: Optional[str] = None,
         make_runner: Optional[Callable[[], Callable[[Any, Worker], str]]] = None,
         assess_fn: Optional[Callable[[Trigger], dict[str, Any]]] = None,
@@ -108,6 +109,7 @@ class SuperAgent:
         self.work_mode = work_mode
         self.max_workers = max_workers
         self.max_speculative = max_speculative
+        self.spec_timeout = spec_timeout
         # 投机执行并发上限 (信号量): 超限直接放弃, 投机本就是"有价值再交付,
         # 无价值放弃", 资源紧张时放弃是正确语义, 防止无限起线程耗尽资源。
         self._spec_sem = threading.BoundedSemaphore(max_speculative)
@@ -329,7 +331,31 @@ class SuperAgent:
         with self._lock:
             self._speculative.append(entry)
 
+        # 信号量释放幂等: 投机可能因超时在定时器线程提前释放, 主线程 finally
+        # 也可能释放 —— 用标志 + 锁保证恰好一次 (BoundedSemaphore 超上限会抛错)。
+        def _release_slot_once() -> None:
+            with self._lock:
+                if entry.get("_sem_released"):
+                    return
+                entry["_sem_released"] = True
+            self._spec_sem.release()
+
+        def _deliver_once() -> None:
+            # 交付闭环: 恰好一次, 失败兜底 (failed/timeout 也触发, valuable=False,
+            # 供 TUI 挂钩决定"有价值再交付, 无价值直接放弃")。
+            if entry.get("_delivered"):
+                return
+            entry["_delivered"] = True
+            cb = self._on_speculate_result
+            if cb is not None:
+                try:
+                    cb(dict(entry))
+                except Exception as exc:  # noqa: BLE001 - 展示回调绝不阻断投机线程
+                    log.warning("SuperAgent._run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
         def _run() -> None:
+            worker: Optional[Worker] = None
+            timer: Optional[threading.Timer] = None
             try:
                 runner = self.workers._make_runner()
                 # 投机用临时 Ticket
@@ -338,6 +364,25 @@ class SuperAgent:
                                 authorization="inferred")
                 worker = Worker(worker_id=f"spec-{uuid.uuid4().hex[:6]}", ticket=ticket,
                                 run_fn=runner, report_callback=lambda w_id, r: None)
+                # 投机超时: 模型/工具挂起时不能无限占用信号量名额。
+                # 超时触发 worker.stop() (协作式终止) 并标记 timeout 无价值放弃;
+                # 若 run_fn 不检查 should_stop, 线程仍可能挂起 (daemon, 进程退出回收),
+                # 但信号量已释放, 投机并发上限不被卡死。
+                if self.spec_timeout > 0:
+                    def _on_timeout() -> None:
+                        try:
+                            if worker is not None:
+                                worker.stop()
+                        except Exception:  # noqa: BLE001
+                            pass
+                        entry["status"] = "timeout"
+                        entry["result"] = f"投机执行超过 {self.spec_timeout:.0f}s, 放弃"
+                        entry["valuable"] = False
+                        _release_slot_once()
+                        _deliver_once()
+                    timer = threading.Timer(self.spec_timeout, _on_timeout)
+                    timer.daemon = True
+                    timer.start()
                 result = runner(ticket, worker)
                 entry["result"] = result or ""
                 entry["status"] = "done"
@@ -352,15 +397,10 @@ class SuperAgent:
                 entry["result"] = f"{type(exc).__name__}: {exc}"
                 entry["valuable"] = False
             finally:
-                self._spec_sem.release()
-                # 交付闭环: 恰好一次, 失败兜底 (failed 也触发, 携带 valuable=False,
-                # 供 TUI 挂钩决定"有价值再交付, 无价值直接放弃")。
-                cb = self._on_speculate_result
-                if cb is not None:
-                    try:
-                        cb(dict(entry))
-                    except Exception as exc:  # noqa: BLE001 - 展示回调绝不阻断投机线程
-                        log.warning("SuperAgent._run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+                if timer is not None:
+                    timer.cancel()
+                _release_slot_once()
+                _deliver_once()
 
         t = threading.Thread(target=_run, name=f"superagent-spec-{spec_id}", daemon=True)
         t.start()
