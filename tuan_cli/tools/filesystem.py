@@ -869,19 +869,19 @@ class FilesystemPlugin(Plugin):
         ))
         registry.register(Tool(
             name="edit_file",
-            description="精确替换, old_string 须唯一。两种: "
+            description="精确替换, old_string 须唯一。"
                         "(1) old_string/new_string 单组; "
-                        "(2) replacements 多组按序, 任一未找到或不唯一整体回滚不写。"
+                        "(2) replacements 多组按序, 任一不唯一整体回滚。"
                         "覆盖已存在文件前须先 read_file。",
             parameters={
                 "type": "object",
                 "properties": {
                     "path": string_prop("文件路径"),
-                    "old_string": string_prop("被替换原文 (单组方式)"),
-                    "new_string": string_prop("新文本 (单组方式)"),
+                    "old_string": string_prop("被替换原文(单组)"),
+                    "new_string": string_prop("新文本(单组)"),
                     "replacements": {
                         "type": "array",
-                        "description": "多组替换列表, 每项 {old_string, new_string} (multi-cut)",
+                        "description": "多组替换[{old_string,new_string}](多组方式)",
                         "items": {
                             "type": "object",
                             "properties": {
@@ -900,8 +900,8 @@ class FilesystemPlugin(Plugin):
             name="edit_files",
             description="多文件事务性编辑: 全部通过才落盘, 任一失败整体拒绝。"
                         "items每项{path,old_string?,new_string?,replacements?}。"
-                        "(1)逐文件过Read守卫+每组old唯一, 任一失败整体拒绝不写; "
-                        "(2)全通过原子写, 返回diff摘要。",
+                        "先逐文件Read守卫+old唯一, 任一失败整体拒; "
+                        "全通过原子写返回diff。",
             parameters={
                 "type": "object",
                 "properties": {
@@ -912,8 +912,8 @@ class FilesystemPlugin(Plugin):
                             "type": "object",
                             "properties": {
                                 "path": string_prop("文件路径"),
-                                "old_string": string_prop("被替换原文 (单组方式)"),
-                                "new_string": string_prop("新文本 (单组方式)"),
+                                "old_string": string_prop("被替换原文(单组)"),
+                                "new_string": string_prop("新文本(单组)"),
                                 "replacements": {
                                     "type": "array",
                                     "description": "多组替换列表, 每项 {old, new} (亦兼容 {old_string,new_string})",

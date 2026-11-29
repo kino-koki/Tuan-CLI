@@ -219,9 +219,9 @@ class GhToolPlugin(Plugin):
         registry.register(Tool(
             name="gh",
             description=(
-                "GitHub 只读集成 (绝不改 GitHub 状态): borrow 借鉴相似开源实现"
-                " (带署名); search_repos/search_code 搜索; repo_view 概览; "
-                "api 任意只读 GET (路径含 POST/PATCH/PUT/DELETE 写词被拒)。"
+                "GitHub 只读集成 (绝不改状态): borrow 借鉴相似开源实现(带署名); "
+                "search_repos/search_code 搜索; repo_view 概览; "
+                "api 任意只读 GET(写方法词被拒)。"
             ),
             parameters={
                 "type": "object",
@@ -229,9 +229,7 @@ class GhToolPlugin(Plugin):
                     "op": {
                         "type": "string",
                         "enum": list(_OPS),
-                        "description": (
-                            "borrow=借鉴相似实现(主用); search_repos/search_code=搜索; "
-                            "repo_view=概览; api=只读GET"),
+                        "description": "op: borrow借鉴(主)/search_repos/search_code/repo_view/api",
                     },
                     "task": string_prop("借鉴任务描述 (op=borrow, 与 query 等价)"),
                     "query": string_prop("搜索/借鉴关键词"),

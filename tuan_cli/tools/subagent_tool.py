@@ -325,7 +325,7 @@ class SubagentPlugin(Plugin):
                     "exclude_tools": string_prop("逗号分隔的工具名列表 (可选, 从子代理工具集中排除)"),
                     "name": string_prop(
                         "命名 agent 名 (可选; 命中 .claude/agents/ 则作为系统提示+"
-                        "工具白名单, agents_list 查看可用)"
+                        "工具白名单, agents_list 查看)"
                         + REGISTRY_DIR_EXPLAIN),
                     "timeout": {"type": "integer", "description": "超时秒(默认180)"},
                     "run_in_background": {"type": "boolean", "default": False,
