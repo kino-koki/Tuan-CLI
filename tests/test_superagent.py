@@ -309,8 +309,10 @@ def test_recover_pending(tmp_path):
     eng.start()
     assert eng._recovered >= 1
     recovered = eng.store.get_ticket(t1.ticket_id)
-    assert recovered.status == TicketStatus.RETRYING
-    assert "已从上次运行恢复" in recovered.progress
+    # 未执行过的 PENDING 工单恢复后保持 PENDING (语义: 等待派工, 非中断重试);
+    # 恢复说明标注"尚未开始"。
+    assert recovered.status == TicketStatus.PENDING
+    assert "尚未开始" in recovered.progress
     eng.stop()
 
 

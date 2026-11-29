@@ -362,13 +362,27 @@ class SuperAgent:
     # ---------------------------------------------------------- 恢复
 
     def _recover_pending(self) -> None:
-        """主进程重启后, 恢复未完成工单 (带恢复说明)。"""
+        """主进程重启后, 恢复未完成工单 (按原状态区分恢复策略)。
+
+        语义区分:
+        - PENDING (从未开始执行): 保持 PENDING, 恢复 = 重新派工, 无需 RETRYING;
+        - RUNNING / RETRYING / BLOCKED (中断中): 置 RETRYING, 附恢复说明,
+          执行端先检查外部状态 (目录/Git/平台) 再决定如何继续, 避免重复执行。
+        """
         if self.store is None:
             return
         for ticket in self.store.pending_tickets():
-            # 恢复说明: 执行端需先检查目录/Git 历史/平台状态再决定如何继续
+            if ticket.status == TicketStatus.PENDING:
+                # 从未执行: 保持 PENDING, 恢复即重新派工, 不标 RETRYING。
+                note = self._recovery_note(ticket)
+                ticket.progress = f"已从上次运行恢复 (尚未开始): {note}"
+                self.store.save_ticket(ticket)
+                self._recovered += 1
+                log.info("superagent re-dispatched pending ticket %s: %s", ticket.ticket_id, note)
+                continue
+            # 中断中 (RUNNING/RETRYING/BLOCKED): 先检查外部状态再继续, 避免重复执行。
             note = self._recovery_note(ticket)
-            ticket.progress = f"已从上次运行恢复: {note}"
+            ticket.progress = f"已从上次运行恢复 (中断于运行中): {note}"
             ticket.status = TicketStatus.RETRYING
             self.store.save_ticket(ticket)
             self._recovered += 1
