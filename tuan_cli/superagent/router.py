@@ -53,11 +53,15 @@ class Router:
         work_mode: WorkMode = WorkMode.OBSERVE,
         assess_fn: Optional[Callable[[Trigger], dict[str, Any]]] = None,
         auto_rule: Optional[Callable[[Trigger], bool]] = None,
+        speculate_fn: Optional[Callable[[str, str], None]] = None,
     ) -> None:
         self.agent = agent                    # 主 Agent (用于模型研判, 可注入)
         self.work_mode = work_mode            # 主动候选接单模式
         self.assess_fn = assess_fn            # 注入研判函数 (测试/可定制)
         self.auto_rule = auto_rule            # auto 模式的启用规则
+        # 投机执行回调 (引擎装配时注入 SuperAgent.speculate): Router 在研判到
+        # "有讨论/问题价值但不接单"的事件时, 后台静默复现 (侧效, 不改研判结论)。
+        self.speculate_fn = speculate_fn
         self.threads: dict[str, Thread] = {}
         self.tickets: dict[str, Ticket] = {}
         self._sources: dict[str, TriggerSource] = {}  # trigger_id -> source
@@ -185,6 +189,9 @@ class Router:
         self._assess_count += 1
 
         if not decision.get("actionable", False):
+            # 不接单, 但可能值得"静默复现并修复": 后台投机 (有价值再交付,
+            # 无价值直接放弃)。侧效 —— 不改变研判结论/返回状态。
+            self._maybe_speculate(trg, decision)
             self._notify("assess", {"trigger_id": trg.trigger_id, "actionable": False})
             return EventStatus.ASSESSED if decision.get("would_accept", False) else EventStatus.IGNORED
 
@@ -194,7 +201,9 @@ class Router:
             self._dispatch_count += 1
             return EventStatus.ROUTED
 
-        # observe 模式: 正面判断只记录「本来会接单」, 实际不开单
+        # observe 模式: 正面判断只记录「本来会接单」, 实际不开单。
+        # 同样可投机: 有讨论/缺陷价值但没实际开单的事件, 后台静默复现。
+        self._maybe_speculate(trg, decision)
         self._notify("assess", {"trigger_id": trg.trigger_id, "actionable": True, "would_accept": True, "opened": False})
         return EventStatus.ASSESSED
 
@@ -311,6 +320,53 @@ class Router:
         if not content:
             return f"{trg.kind.value}@{trg.channel or trg.source.value}"
         return content[:50] + ("…" if len(content) > 50 else "")
+
+    # ---------------------------------------------------------- 投机执行
+
+    # 投机触发的启发式: 内容需足够长 (问题描述), 且含讨论/缺陷/报错特征。
+    # 纯闲聊 (天气/问候/emoji) 不值得后台复现。
+    _SPEC_MIN_LEN = 40
+    _SPEC_MARKERS = (
+        "问题", "报错", "错误", "失败", "异常", "崩溃", "bug", "修复", "复现",
+        "怎么", "为什么", "如何", "怎么办", "讨论", "?", "？",
+        "traceback", "error", "exception", "fail",
+    )
+
+    def _maybe_speculate(self, trg: Trigger, decision: dict[str, Any]) -> None:
+        """不接单事件的投机触发 (侧效): 静默复现并修复, 有价值再交付。
+
+        触发条件 (全部满足):
+        - 引擎注入了 speculate_fn (否则无投机执行器);
+        - 内容达到最小长度且有讨论/缺陷/报错特征 (非纯闲聊);
+        - 该 Thread 尚无关联工单 (已接单的事件不需静默复现)。
+        不改变研判结论与返回状态 —— 投机是后台侧效, 失败静默放弃。
+        """
+        if self.speculate_fn is None:
+            return
+        thread = self.threads.get(trg.thread_id)
+        if thread is not None and thread.ticket_id:
+            return  # 已接单, 无需投机
+        content = (trg.content or "").strip()
+        if len(content) < self._SPEC_MIN_LEN:
+            return
+        low = content.lower()
+        if not any(m in low for m in self._SPEC_MARKERS):
+            return
+        try:
+            # 后台投机: 复现问题/找方案, 引擎内部有价值再交付, 无价值放弃。
+            # 传 (prompt, title): speculate_fn 签名与 SuperAgent.speculate 对齐,
+            # 避免 Router 依赖 SuperAgent 内部 (只经可注入回调通信)。
+            self.speculate_fn(
+                f"[{trg.source.value}:{trg.channel}] {trg.sender}: {trg.content}",
+                self._guess_title(trg),
+            )
+            self._notify("speculate", {
+                "trigger_id": trg.trigger_id,
+                "thread_id": trg.thread_id,
+                "title": self._guess_title(trg),
+            })
+        except Exception as exc:  # noqa: BLE001 - 投机失败不阻断研判
+            log.debug("Router._maybe_speculate(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
     # ---------------------------------------------------------- 分派
 

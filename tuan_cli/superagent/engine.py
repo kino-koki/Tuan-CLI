@@ -121,10 +121,14 @@ class SuperAgent:
         self.bus = EventBus()
 
         # Router (研判 + 分派)
+        # 投机执行接入: Router 研判到"不接单但有讨论/缺陷价值"的事件时,
+        # 调用 speculate (静默复现并修复)。这里用闭包注入, 让 Router 只依赖
+        # 可注入回调, 不耦合 SuperAgent 内部; 无投机需求时可传 None。
         self.router = Router(
             agent=agent,
             work_mode=work_mode,
             assess_fn=assess_fn,
+            speculate_fn=lambda prompt, title: self.speculate(prompt, title=title),
         )
         self.router._store = self.store   # 工单动作落盘 (accept/retry/reply)
         # 跨任务上下文回填: 重启后从 StateStore 恢复 recent_context() 可用。
