@@ -163,7 +163,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
     "/help", "/hooks", "/image", "/init", "/images", "/impact", "/import", "/log",
     "/loop", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
-    "/keybindings", "/statusline", "/output-style",
+    "/keybindings", "/statusline", "/output-style", "/vim",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
     "/web", "/workflow", "/workflow-authoring", "/deep-research", "/code",
@@ -214,6 +214,7 @@ _CMD_META: dict[str, str] = {
     "/keybindings": "查看/编辑键位与和弦序列 (~/.tuan/keybindings.json)",
     "/statusline": "设置自定义底栏命令 (/statusline <命令>; off 清除)",
     "/output-style": "切换输出风格 (default/concise/explanatory/learning 或自定义文件)",
+    "/vim": "切换 vi 编辑模式 (/vim on|off; NORMAL/INSERT 双态, Esc/i/hjkl/% 等)",
     "/tools": "列出可用工具",
     "/skills": "列出技能",
     "/memory": "查看记忆",
@@ -1406,6 +1407,26 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                 ui.info(f"输出风格已设为自定义: {target} (需 <workspace>/{target} 或 .tuan/output-style.md)")
         except Exception as exc:  # noqa: BLE001 - 输出风格异常不阻断命令
             ui.info(f"输出风格设置失败: {exc}")
+    elif head == "/vim":
+        # vi 编辑模式 (Claude Code /vim 同款): 无参显示当前状态, on|off 切换。
+        # 开启后输入框为 NORMAL/INSERT 双态: Esc 回 NORMAL (hjkl/w/b/0/$/^ 移动,
+        # % 括号配对, i/a/o 回 INSERT 编辑), 持久化 config.yaml 的 ui.vim_mode。
+        try:
+            from ..ui import prefs as _sp
+            arg_str = arg.strip().lower()
+            if arg_str in ("on", "off"):
+                _sp.set_vim_mode_persist(arg_str == "on")
+                if arg_str == "on":
+                    ui.info("已启用 vi 编辑模式 (NORMAL/INSERT 双态)")
+                    ui.info("  Esc 回 NORMAL · i/a/o 进 INSERT · hjkl/w/b/0/$/^ 移动 · % 括号配对")
+                else:
+                    ui.info("已关闭 vi 编辑模式, 恢复默认 (emacs) 编辑")
+            else:
+                cur = bool(_sp.vim_mode())
+                ui.info(f"vi 编辑模式: {'已启用' if cur else '未启用'}")
+                ui.info("切换: /vim on · /vim off")
+        except Exception as exc:  # noqa: BLE001 - vi 模式异常不阻断命令
+            ui.info(f"vi 模式设置失败: {exc}")
     elif head == "/tools":
         tools = agent.registry.tools
         for tool in tools:

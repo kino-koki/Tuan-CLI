@@ -1021,6 +1021,16 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
                 output=DummyOutput(),
             )
 
+        # vim 编辑模式 (/vim on|off): 按偏好套用 editing_mode 并注册偏好变更
+        # 回调 (弱引用)。会话内 /vim 切换即时改键位, 无需重建应用。
+        # 放在 try/except 之后, 两条构造路径 (真实终端 / DummyOutput 回退) 都生效。
+        self._apply_vim_mode()
+        try:
+            from ..ui import prefs as _prefs
+            _prefs.add_listener(self._on_vim_mode_changed)
+        except Exception:  # noqa: BLE001 - 监听失败不影响 TUI
+            pass
+
     # ============================================================ 键位
 
     

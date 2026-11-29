@@ -117,6 +117,16 @@ def set_vim_mode(enabled: bool) -> None:
             log.warning("set_vim_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
 
+def set_vim_mode_persist(enabled: bool) -> None:
+    """用户显式切换 (/vim on|off): 设值 + 持久化 config.yaml 的 ui.vim_mode。
+
+    与 ``set_vim_mode`` 的区别在于写盘 —— 用户配置项应跨重启生效。
+    写盘失败仅内存生效 (见 ``_write_ui_section`` 的降级)。
+    """
+    set_vim_mode(enabled)
+    _write_ui_section({"vim_mode": bool(enabled)})
+
+
 def statusline_command() -> str:
     """自定义底栏命令 (空串表示使用内置状态栏)。"""
     global _statusline, _ui_cache
