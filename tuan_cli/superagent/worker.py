@@ -170,6 +170,15 @@ class Worker:
         self._last_progress_at = time.time()
         self._report("needs_input", progress=question)
 
+    def note_activity(self) -> None:
+        """记录一次实质活动, 不改变 progress 也不上报。
+
+        供流式 token 这类"有实质产出但不必每 token 都上报"的路径调用:
+        仅刷新 ``_last_progress_at``, 让 Watchdog 的时间戳化停滞判据
+        能识别"仍在稳定产出"的 Worker, 避免稳定慢速流被误判为停滞。
+        """
+        self._last_progress_at = time.time()
+
     @property
     def last_progress_at(self) -> float:
         """最近一次实质进展的时间戳 (0 表示从未上报)。"""

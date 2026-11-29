@@ -253,6 +253,9 @@ class SuperAgent:
                 _throttle = {"last": 0.0}
 
                 def _on_token(tok: str) -> None:
+                    # 每个 token 都是实质活动: 刷新 Watchdog 停滞判据的时间戳,
+                    # 即使节流未命中上报, 稳定慢速流也不会被误判为停滞。
+                    worker.note_activity()
                     # 流式 token 汇入 progress 并节流上报 (供 Watchdog 判断实质进展,
                     # 也把"正在生成"的进展推回 TUI 对话区, 而非只写私有缓冲)。
                     worker._progress = (worker._progress + tok)[-120:]
