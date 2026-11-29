@@ -99,10 +99,13 @@ class Watchdog:
                 )
                 findings.append(finding)
                 continue
-            # 停滞: 长时间无进展 (无进度更新)
-            if elapsed > self.stall_seconds and not progress:
+            # 停滞: 距上次实质进展超过阈值 (基于时间戳, 而非"有无 progress 字符串"——
+            # 能抓住"卡在同一进度消息"的真实停滞, 也不误判刚有进展的 worker)。
+            progress_age = w.get("progress_age", elapsed)
+            if progress_age > self.stall_seconds:
                 finding = self._intervene(
-                    "stall", ticket_id, f"Worker {w['worker_id']} 停滞 {elapsed:.0f}s 无进展"
+                    "stall", ticket_id,
+                    f"Worker {w['worker_id']} 停滞 {progress_age:.0f}s 无实质进展"
                 )
                 findings.append(finding)
                 continue

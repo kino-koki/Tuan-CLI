@@ -68,6 +68,9 @@ class Worker:
         self._finished = False
         self._started_at = 0.0
         self._elapsed = 0.0
+        # 实质进展追踪: 最近一次进度上报的时间戳。Watchdog 用它做停滞判据,
+        # 而非只看"有没有 progress 字符串"——能抓住"卡在同一进度消息"的真实停滞。
+        self._last_progress_at = 0.0
 
     # ---------------------------------------------------------- 生命周期
 
@@ -159,11 +162,25 @@ class Worker:
 
     def report_progress(self, progress: str) -> None:
         self._progress = progress
+        self._last_progress_at = time.time()
         self._report("progress", progress=progress)
 
     def report_needs_input(self, question: str) -> None:
         self._progress = question
+        self._last_progress_at = time.time()
         self._report("needs_input", progress=question)
+
+    @property
+    def last_progress_at(self) -> float:
+        """最近一次实质进展的时间戳 (0 表示从未上报)。"""
+        return self._last_progress_at
+
+    @property
+    def progress_age(self) -> float:
+        """距上次进展的秒数 (未上报过则用启动以来时长, 视为"很旧")。"""
+        if self._last_progress_at <= 0:
+            return time.time() - self._started_at
+        return time.time() - self._last_progress_at
 
     def _report(self, status: str, **kw: Any) -> None:
         payload = {"ticket_id": self.ticket.ticket_id, "status": status}
@@ -313,6 +330,7 @@ class WorkerPool:
                     "finished": w._finished,
                     "elapsed": round(time.time() - w._started_at, 1) if w._started_at else 0.0,
                     "progress": w._progress[:120],
+                    "progress_age": round(w.progress_age, 1),  # 距上次进展秒数 (停滞判据)
                     "pending_events": len(w._pending_events),
                 })
             return out
