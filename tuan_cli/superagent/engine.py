@@ -96,6 +96,7 @@ class SuperAgent:
         agent: Any = None,                     # 主 Agent (Router 模型研判用)
         work_mode: WorkMode = WorkMode.OBSERVE,
         max_workers: int = 5,
+        max_speculative: int = 3,
         workdir_root: Optional[str] = None,
         make_runner: Optional[Callable[[], Callable[[Any, Worker], str]]] = None,
         assess_fn: Optional[Callable[[Trigger], dict[str, Any]]] = None,
@@ -106,6 +107,10 @@ class SuperAgent:
         self.agent = agent
         self.work_mode = work_mode
         self.max_workers = max_workers
+        self.max_speculative = max_speculative
+        # 投机执行并发上限 (信号量): 超限直接放弃, 投机本就是"有价值再交付,
+        # 无价值放弃", 资源紧张时放弃是正确语义, 防止无限起线程耗尽资源。
+        self._spec_sem = threading.BoundedSemaphore(max_speculative)
         self.workdir_root = workdir_root or (os.getcwd())
         self.persist = persist
 
@@ -306,6 +311,14 @@ class SuperAgent:
             "result": "",
             "valuable": False,
         }
+        # 并发上限: 非阻塞获取信号量, 超限直接放弃 (投机不占关键资源,
+        # 资源紧张时放弃是"无价值直接放弃"语义的自然延伸)。
+        if not self._spec_sem.acquire(blocking=False):
+            entry["status"] = "skipped"
+            entry["result"] = f"投机并发已达上限 ({self.max_speculative}), 放弃"
+            entry["valuable"] = False
+            self._speculative.append(entry)
+            return entry
         with self._lock:
             self._speculative.append(entry)
 
@@ -332,6 +345,7 @@ class SuperAgent:
                 entry["result"] = f"{type(exc).__name__}: {exc}"
                 entry["valuable"] = False
             finally:
+                self._spec_sem.release()
                 # 交付闭环: 恰好一次, 失败兜底 (failed 也触发, 携带 valuable=False,
                 # 供 TUI 挂钩决定"有价值再交付, 无价值直接放弃")。
                 cb = self._on_speculate_result
@@ -422,6 +436,14 @@ class SuperAgent:
             },
             "panel": [i.to_dict() for i in self.panel.build()],
             "speculative": self._speculative,
+            "speculative_stats": {
+                "limit": self.max_speculative,
+                "running": sum(1 for s in self._speculative if s["status"] == "running"),
+                "done": sum(1 for s in self._speculative if s["status"] == "done"),
+                "failed": sum(1 for s in self._speculative if s["status"] == "failed"),
+                "skipped": sum(1 for s in self._speculative if s["status"] == "skipped"),
+                "valuable": sum(1 for s in self._speculative if s.get("valuable")),
+            },
             "recovered": self._recovered,
             "store": self.store.stats() if self.store else None,
         }
