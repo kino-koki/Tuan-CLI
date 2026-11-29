@@ -36,15 +36,13 @@ _BUILTIN_TYPES: list[AgentType] = [
     AgentType(
         name="general-purpose",
         description=(
-            "通用研究与多步执行子代理。拥有与主代理相同的全部工具, "
-            "适合复杂检索、代码搜索和需要动手的多步骤任务。"
+            "通用研究与多步执行, 拥有与主代理相同全部工具。"
         ),
     ),
     AgentType(
         name="explore",
         description=(
-            "只读代码库探索者。用于跨文件搜索关键词、梳理调用关系、回答"
-            "\"这段逻辑在哪/如何工作\"一类问题; 无法写入任何文件。"
+            "只读代码库探索, 跨文件搜索/梳理调用链; 无法写文件。"
         ),
         system_extra=(
             "你是代码库探索专家。只做只读调查: 定位代码、梳理调用链、汇总事实。\n"
@@ -55,8 +53,7 @@ _BUILTIN_TYPES: list[AgentType] = [
     AgentType(
         name="plan",
         description=(
-            "只读实现规划者。先充分探索代码, 再产出分步实施计划 "
-            "(涉及哪些文件/函数、每步怎么改、有何取舍); 不实际改代码。"
+            "只读规划, 先探索再产出分步实施计划; 不改代码。"
         ),
         system_extra=(
             "你是软件架构规划专家。先充分阅读相关代码, 再输出一份可执行的"
@@ -67,7 +64,7 @@ _BUILTIN_TYPES: list[AgentType] = [
     ),
     AgentType(
         name="coder",
-        description="通用软件工程执行者, 可读写文件并运行命令, 用于落实具体的编码改动。",
+        description="软件工程执行者, 可读写文件+运行命令。",
         system_extra=(
             "你是资深软件工程师。聚焦完成交给你的具体编码任务: 改动最小化,"
             "遵循周边代码风格, 完成后自查 (跑相关测试/类型检查)。"
@@ -181,7 +178,7 @@ def render_types_for_prompt() -> str:
     builtin_ids = {id(t) for t in _BUILTIN_TYPES}
     lines = []
     for t in all_types():
-        tag = ", 只读" if t.read_only else ""
-        suffix = "" if id(t) in builtin_ids else " (自定义)"
+        tag = "/RO" if t.read_only else ""
+        suffix = "" if id(t) in builtin_ids else "(自)"
         lines.append(f"- {t.name}{tag}{suffix}: {t.description}")
     return "\n".join(lines)

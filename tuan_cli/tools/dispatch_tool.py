@@ -378,12 +378,10 @@ class DispatchToolPlugin(Plugin):
         registry.register(Tool(
             name="external_dispatch",
             description=(
-                "外部代理调度 (Agent-of-Agents): 探测本机安装的 CLI 编码代理"
-                " (claude-code/codex/dsh/kimi-code/hermes/gemini/aider/qwen-code/doubao),"
-                " 预览任务路由, 或把任务真实派给某个外部代理执行。"
-                " op=list 列出代理与可用性 (默认); op=route 派活"
-                " (dry_run=true 默认只预览选中代理与命令, dry_run=false 才真实执行"
-                " —— 会启动外部代理子进程); op=status 查看调度子系统状态。"
+                "外部代理调度: 探测本机 CLI 编码代理(claude-code/codex/dsh/"
+                "hermes/gemini 等), 预览路由或真实派活。op=list 列清单(默认); "
+                "route 派活(dry_run=true 默认只预览, false 才真实执行); "
+                "status 查子系统状态。"
             ),
             parameters={
                 "type": "object",

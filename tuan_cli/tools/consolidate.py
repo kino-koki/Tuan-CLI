@@ -218,10 +218,16 @@ FAMILIES: list[Family] = [
     Family(
         name="agent_ops",
         description="代理管理",
-        ops={"list": "agents_list", "monitor": "background_monitor",
-             "doctor": "doctor"},
-        op_docs={"list": "列表", "monitor": "监控", "doctor": "诊断"},
+        ops={"monitor": "background_monitor", "doctor": "doctor"},
+        op_docs={"monitor": "监控", "doctor": "诊断"},
         group="agent",
+    ),
+    Family(
+        name="plan",
+        description="Plan 模式",
+        ops={"enter": "enter_plan_mode", "exit": "exit_plan_mode"},
+        op_docs={"enter": "进入", "exit": "退出存档"},
+        group="session",
     ),
 ]
 

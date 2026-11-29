@@ -294,8 +294,7 @@ def _list_agents(ctx: ToolContext) -> str:
 
 
 REGISTRY_DIR_EXPLAIN = (
-    "定义方法: 把 Markdown 放到 项目 .claude/agents/、~/.claude/agents/ 或 "
-    "~/.tuan/agents/, frontmatter 声明 name/description/tools, 正文为系统提示。"
+    "agent Markdown 放 .claude/agents/ (frontmatter 声明 name/description/tools)。"
 )
 
 
@@ -326,16 +325,14 @@ class SubagentPlugin(Plugin):
                     "skills": string_prop("逗号分隔的技能名列表 (可选, 子代理启动时预加载)"),
                     "exclude_tools": string_prop("逗号分隔的工具名列表 (可选, 从子代理工具集中排除)"),
                     "name": string_prop(
-                        "命名 agent 名 (可选, 对标 Claude Code .claude/agents/; "
-                        "命中后以其定义作为系统提示并施加工具白名单/排除). 用 agents_list 查看可用. "
+                        "命名 agent 名 (可选; 命中 .claude/agents/ 定义则作为"
+                        "系统提示+工具白名单/排除, agents_list 查看可用)"
                         + REGISTRY_DIR_EXPLAIN),
-                    "timeout": {"type": "integer", "description": "超时秒数 (默认 180)"},
+                    "timeout": {"type": "integer", "description": "超时秒(默认180)"},
                     "run_in_background": {"type": "boolean", "default": False,
                                           "description": "true=后台运行, 立即返回 job_id"},
                     "depth": {"type": "integer", "default": 0,
-                              "description": "递归链深 (主会话=0, 子代理=1, 孙代理=2…); "
-                                             "达到 5 时不再能 spawn 孙代理 (防无限递归). "
-                                             "通常无需显式传入, 子代理自动继承 +1"},
+                              "description": "递归链深(主0/子1), 达5不再能 spawn"},
                 },
                 "required": ["task"],
             },
@@ -346,10 +343,9 @@ class SubagentPlugin(Plugin):
         registry.register(Tool(
             name="subagent_resume",
             description=(
-                "续作一个已结束的后台子代理 (subagent run_in_background=true / task "
-                "run_in_background=true 产生的 job_id): 复用同一会话上下文追加指令继续跑, "
-                "job_id 不变。设 run_in_background=true 则立即返回, 之后用 "
-                "background_status 查询。对标 Claude Code 的 send_message 续作。"
+                "续作已结束的后台子代理(job_id 来自 subagent/task 后台模式): "
+                "复用同一会话追加指令继续跑, job_id 不变。"
+                "run_in_background=true 立即返回, 之后 background_status 查询。"
             ),
             parameters={
                 "type": "object",
@@ -367,9 +363,7 @@ class SubagentPlugin(Plugin):
         ))
         registry.register(Tool(
             name="agents_list",
-            description=(
-                "列出可用的命名 agent (自定义子代理). 用于 subagent 工具按名调用前先查看. "
-                + REGISTRY_DIR_EXPLAIN),
+            description="列出可用命名 agent (自定义子代理), subagent 按名调用前先查看",
             parameters={"type": "object", "properties": {}},
             handler=_list_agents,
             group="agent",

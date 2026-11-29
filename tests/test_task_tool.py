@@ -98,7 +98,8 @@ def test_agent_type_registry():
     assert get_agent_type("no-such-type") is None
     # 清单可渲染给模型看
     text = render_types_for_prompt()
-    assert "- explore" in text and "只读" in text
+    # 只读标记压缩为 /RO (省 token), 行内仍有该后缀
+    assert "- explore" in text and "/RO" in text
 
 
 def test_readonly_tool_names_computation():

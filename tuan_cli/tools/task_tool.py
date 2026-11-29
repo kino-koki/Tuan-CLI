@@ -117,11 +117,10 @@ def build_task_tool() -> Tool:
     return Tool(
         name="task",
         description=(
-            "把一个独立子任务委派给指定类型的隔离子代理执行 (适合需要大量检索/探索、\n"
-            "或与主线工作互不依赖的子任务)。可用 subagent_type:\n"
-            f"{render_types_for_prompt()}\n"
-            "前台执行会阻塞至完成并把结果回灌上下文; 设 run_in_background=true 则立即\n"
-            "返回 job_id, 之后用 background_status 查询结果。只读类型的子代理无法修改任何文件。"
+            "把独立子任务委派给隔离子代理执行 (适合大量检索/与主线无关的子任务)。"
+            f"可用 subagent_type:\n{render_types_for_prompt()}\n"
+            "前台执行阻塞至完成回灌上下文; run_in_background=true 立即返回 job_id, "
+            "之后 background_status 查询。只读类型子代理无法写文件。"
         ),
         parameters={
             "type": "object",
@@ -132,7 +131,7 @@ def build_task_tool() -> Tool:
                 "subagent_type": {
                     "type": "string",
                     "enum": type_names(),
-                    "description": f"子代理类型, 默认 general-purpose:\n{render_types_for_prompt()}",
+                    "description": "子代理类型, 默认 general-purpose (取值见工具说明)",
                 },
                 "run_in_background": {"type": "boolean", "default": False,
                                       "description": "true=后台运行, 立即返回 job_id"},
