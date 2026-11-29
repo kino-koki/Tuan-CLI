@@ -368,14 +368,14 @@ class EcosystemToolPlugin(Plugin):
                     "scope": {
                         "type": "string",
                         "enum": list(_VALID_SCOPES),
-                        "description": "资产范围 (import/export 用): all|skills|agents|memory, 默认 all",
+                        "description": "资产范围(all/skills/agents/memory, 默认all)",
                     },
                     "target": {
                         "type": "string",
                         "enum": list(_VALID_TARGETS),
-                        "description": "目标生态 (import/export 用): claude|hermes|all, 默认 all",
+                        "description": "目标生态(claude/hermes/all, 默认all)",
                     },
-                    "claude_home": string_prop("覆盖 Claude Code 主目录 (默认 ~/.claude; 测试/自定义环境用)"),
+                    "claude_home": string_prop("覆盖 ~/.claude 主目录"),
                     "hermes_home": string_prop("覆盖 Hermes 主目录 (默认 $HERMES_HOME 或 ~/.hermes)"),
                 },
                 "required": [],

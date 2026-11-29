@@ -391,14 +391,12 @@ class DispatchToolPlugin(Plugin):
                         "enum": list(_VALID_OPS),
                         "description": "操作: list=代理清单(默认); route=路由/派活; status=子系统状态",
                     },
-                    "task": string_prop("route 用: 要派给外部代理的任务描述 (必填)"),
+                    "task": string_prop("route用: 派给外部代理的任务描述"),
                     "agent": string_prop(
-                        "route 用: 目标代理 id (如 claude-code/codex/dsh);"
-                        " 省略则按模式权重自动选"),
+                        "route用: 目标代理id(如claude-code); 省略则自动选"),
                     "dry_run": {
                         "type": "boolean",
-                        "description": "route 用: 仅预览不执行 (默认 true);"
-                                       " false 会真实启动外部代理子进程",
+                        "description": "route用: 仅预览不执行(默认true); false启动子进程",
                     },
                     "mode": {
                         "type": "string",
