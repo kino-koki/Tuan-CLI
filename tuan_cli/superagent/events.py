@@ -55,7 +55,7 @@ class EventBus:
     线程安全: emit() 可从任意线程 (IM webhook / 文件监视线程) 调用。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_status: int = 500) -> None:
         self._rules: list[ProgramRule] = []
         self._sources: list[EventSource] = []
         self._router: Any = None       # Router (处理未关联事件)
@@ -63,6 +63,7 @@ class EventBus:
         self._subscriptions: dict[str, str] = {}  # thread_id -> worker_id
         self._lock = threading.RLock()
         self._status: dict[str, EventStatus] = {}
+        self._max_status = max_status   # 状态快照容量上限 (防长跑内存泄漏)
         self._listeners: list[Callable[[Trigger, EventStatus], None]] = []
 
     # ---------------------------------------------------------- 注册
@@ -145,18 +146,25 @@ class EventBus:
             self._notify(trg, EventStatus.FILTERED)
             return EventStatus.FILTERED
 
-        # 订阅直通: 已关联 Thread 的后续事件直接送到 Worker
-        worker_id = self._subscriptions.get(trg.thread_id, "")
-        if worker_id:
-            worker = self._workers.get(worker_id)
-            if worker is not None:
-                self._record(trg, EventStatus.DELIVERED)
-                self._notify(trg, EventStatus.DELIVERED)
-                try:
-                    worker.on_thread_event(trg)
-                except Exception:  # noqa: BLE001
-                    log.exception("worker.on_thread_event failed: %s", worker_id)
-                return EventStatus.DELIVERED
+        # 订阅直通: 已关联 Thread 的后续事件直接送到 Worker。
+        # 持锁读订阅表 (其他方法均已持锁, 此处此前漏锁造成并发不一致);
+        # 并排除已结束的 Worker —— 已结束者若不检查, 事件会送进死队列
+        # 而永久丢失, 此时应退化到 Router 重路由兜底。
+        with self._lock:
+            worker_id = self._subscriptions.get(trg.thread_id, "")
+            worker = self._workers.get(worker_id) if worker_id else None
+            # 判据用"未结束"而非线程存活: 从未 start 的 Worker (is_alive=False)
+            # 仍可接收队列事件, 不能误判为不可投递; 真正结束 (_finished) 才退化。
+            accepts = bool(worker is not None
+                          and not getattr(worker, "_finished", False))
+        if worker is not None and accepts:
+            self._record(trg, EventStatus.DELIVERED)
+            self._notify(trg, EventStatus.DELIVERED)
+            try:
+                worker.on_thread_event(trg)
+            except Exception:  # noqa: BLE001
+                log.exception("worker.on_thread_event failed: %s", worker_id)
+            return EventStatus.DELIVERED
 
         # 交 Router
         router = self._router
@@ -177,6 +185,12 @@ class EventBus:
 
     def _record(self, trg: Trigger, status: EventStatus) -> None:
         with self._lock:
+            # 容量上限: 长跑会话中 _status 无限增长 (内存泄漏)。
+            # 超限时丢最旧的 (dict 保持插入序), 状态统计只关心近期事件。
+            if len(self._status) >= self._max_status:
+                oldest = next(iter(self._status), None)
+                if oldest is not None:
+                    del self._status[oldest]
             self._status[trg.trigger_id] = status
 
     def _notify(self, trg: Trigger, status: EventStatus) -> None:
