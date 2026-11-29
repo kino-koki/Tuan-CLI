@@ -46,18 +46,40 @@ from .worker import Worker, WorkerPool
 log = logging.getLogger(__name__)
 
 
-def _looks_like_error(result: str) -> bool:
-    """投机结果价值判定: 异常信息 (Traceback/Error/Exception) 视为无价值。
+import re
 
-    「有价值再交付, 无价值直接放弃」的判别函数: 只把有实质产出的结果
-    标记为 valuable, 失败兜底信息不算交付内容。
+# 投机价值判定: 最小实质产出长度 (低于此视为"无实质产出", 交付方放弃)。
+# 3 字 "ok" / 纯标点不算交付内容; "修复方案: ..." 这类实质产出通常远超此长度。
+MIN_VALUABLE_LEN = 12
+
+
+def _looks_like_error(result: str) -> bool:
+    """投机结果价值判定: 异常信息 (Traceback / 错误行) 视为无价值。
+
+    「有价值再交付, 无价值直接放弃」的判别函数。改进点:
+    - 扫描完整字符串 (原实现只看前 200 字), 抓 Traceback 头 + 错误类型行,
+      避免"错误信息在末尾"漏判;
+    - 用错误行模式 (``XxxError: msg`` / 行首 ``File "...", line N``) 而非裸
+      "error" 词, 避免误伤正常文案 (如 "no error handling");
+    - 独立于长度检查: 短错误信息 (如 "失败: 超时") 也应判错, 长度检查
+      (MIN_VALUABLE_LEN) 由调用处负责, 只用于排除"正常但太短"的产出。
     """
     if not result:
         return False
-    head = result[:200].lower()
-    markers = ("traceback", "exception", "error:", "error\n", "失败", "异常",
-               "error(", "typeerror", "valueerror", "keyerror", "runtimeerror")
-    return any(m in head for m in markers)
+    s = result
+    # 1) Python Traceback 头 (整串扫描, 不限前 200 字)
+    if "Traceback (most recent call last)" in s:
+        return True
+    # 2) 错误类型行: ``XxxError: msg`` / ``XxxException: msg`` (行首或缩进后)
+    err_pat = re.compile(r"(?:^|\n)\s*[A-Z][A-Za-z0-9]*(?:Error|Exception)\s*:\s*\S", re.M)
+    if err_pat.search(s):
+        return True
+    # 3) 失败/异常关键词 (仅当出现在前几行的行首, 有错误上下文)
+    for ln in s.splitlines()[:5]:
+        low = ln.strip().lower()
+        if low.startswith(("error:", "exception:", "error(", "失败", "异常")):
+            return True
+    return False
 
 
 class SuperAgent:
@@ -299,9 +321,12 @@ class SuperAgent:
                 result = runner(ticket, worker)
                 entry["result"] = result or ""
                 entry["status"] = "done"
-                # 价值判定: 有实质产出才算有价值 (空/异常信息视为无价值, 交付方放弃)。
-                entry["valuable"] = bool(entry["result"]) and not _looks_like_error(
-                    entry["result"])
+                # 价值判定: 有实质产出 (长度达标且非错误信息) 才算有价值,
+                # 空/纯垃圾/异常信息视为无价值, 交付方放弃。
+                entry["valuable"] = (
+                    len((entry["result"] or "").strip()) >= MIN_VALUABLE_LEN
+                    and not _looks_like_error(entry["result"])
+                )
             except Exception as exc:  # noqa: BLE001
                 entry["status"] = "failed"
                 entry["result"] = f"{type(exc).__name__}: {exc}"
