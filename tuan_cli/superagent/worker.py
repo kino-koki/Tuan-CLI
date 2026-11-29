@@ -68,6 +68,7 @@ class Worker:
         self._finished = False
         self._started_at = 0.0
         self._elapsed = 0.0
+        self._finished_at = 0.0   # 实际结束时刻 (供状态展示/裁剪排序)
         # 实质进展追踪: 最近一次进度上报的时间戳。Watchdog 用它做停滞判据,
         # 而非只看"有没有 progress 字符串"——能抓住"卡在同一进度消息"的真实停滞。
         self._last_progress_at = 0.0
@@ -87,6 +88,7 @@ class Worker:
             self._result = result or ""
             self._finished = True
             self._elapsed = time.time() - self._started_at
+            self._finished_at = time.time()
             # 状态机: stop() 请求过 (should_stop) 且执行因协作式终止返回
             # (如默认 runner 返回"已取消"), 应落 CANCELLED 而非 DONE,
             # 避免"被取消的工单误报为可审阅结果"的非法迁移。
@@ -98,6 +100,7 @@ class Worker:
             self._error = f"{type(exc).__name__}: {exc}"
             self._finished = True
             self._elapsed = time.time() - self._started_at
+            self._finished_at = time.time()
             self._report("failed", error=self._error, elapsed=self._elapsed)
 
     def stop(self) -> None:
@@ -214,6 +217,7 @@ class WorkerPool:
         workdir_root: Optional[str] = None,
         make_runner: Optional[Callable[[], Callable[[Ticket, Worker], str]]] = None,
         bus: Any = None,
+        retention_seconds: float = 300.0,
     ) -> None:
         self.router = router
         self.max_workers = max(1, min(max_workers, 5))
@@ -224,6 +228,9 @@ class WorkerPool:
         self._ticket_to_worker: dict[str, str] = {}
         self._lock = threading.Lock()
         self._reserved_slots = 0          # 人工跟进/状态请求的保留名额
+        # 已结束 Worker 的保留窗口: 超期后从注册表裁掉 (防长跑内存膨胀)。
+        # 保留期内的终态 Worker 仍可被状态展示/排查看到。
+        self._finished_retention = float(max(60.0, retention_seconds))
 
     # ---------------------------------------------------------- 调度
 
@@ -231,6 +238,7 @@ class WorkerPool:
         """为工单分配 Worker 并启动执行。返回 worker_id (0 表示受限)。"""
         worker_id = ""
         with self._lock:
+            self._prune_finished()
             active = sum(1 for w in self._workers.values() if w.is_alive)
             if active >= self.max_workers:
                 return ""  # 名额已满 (Router 会标 BLOCKED)
@@ -337,16 +345,45 @@ class WorkerPool:
         worker.stop()
         return True
 
+    def _prune_finished(self, now: Optional[float] = None) -> None:
+        """裁剪保留期外的已结束 Worker (防长跑会话内存膨胀)。
+
+        长跑会话中 _workers 只增不减: 每个 Worker 对象连同其 ticket/run_fn
+        闭包被永久持有, 且 status() 对已结束 Worker 仍按 now - started_at
+        计算 elapsed —— 停摆 Worker 的 elapsed 会一直增长, 把已完成的执行
+        误显示成"还在跑很久"。这里在保留窗口外清理终态 Worker。
+
+        注意: 只裁 _finished 为真的 Worker; NEEDS_INPUT (挂起等答复) 的
+        Worker _finished=False, 不受影响, 订阅直通仍可达。
+        """
+        now = time.time() if now is None else now
+        stale = [
+            wid for wid, w in self._workers.items()
+            if w._finished and w._finished_at
+            and (now - w._finished_at) > self._finished_retention
+        ]
+        for wid in stale:
+            self._workers.pop(wid, None)
+            # 先收集再删除: 边遍历边改字典会抛 RuntimeError。
+            doomed = [tid for tid, w_id in self._ticket_to_worker.items() if w_id == wid]
+            for tid in doomed:
+                self._ticket_to_worker.pop(tid, None)
+
     # ---------------------------------------------------------- 状态
 
     def status(self) -> list[dict[str, Any]]:
         with self._lock:
+            self._prune_finished()
             out = []
             for wid, w in self._workers.items():
                 # 状态字段从工单状态派生 (RUNNING/REVIEW/FAILED/NEEDS_INPUT…),
                 # 供 CLI/TUI 状态展示, 而非 CLI 里 get('status','?') 永远显示 ?。
                 st = getattr(w.ticket, "status", None)
                 status_val = st.value if st is not None else ("done" if w._finished else "running")
+                # 已结束 Worker 用实际耗时 (不再随 now 增长); 运行中用实时时长。
+                elapsed = w._elapsed if (w._finished and w._elapsed > 0) else (
+                    round(time.time() - w._started_at, 1) if w._started_at else 0.0
+                )
                 out.append({
                     "worker_id": wid,
                     "ticket_id": w.ticket.ticket_id,
@@ -354,7 +391,7 @@ class WorkerPool:
                     "status": status_val,
                     "alive": w.is_alive,
                     "finished": w._finished,
-                    "elapsed": round(time.time() - w._started_at, 1) if w._started_at else 0.0,
+                    "elapsed": round(elapsed, 1),
                     "progress": w._progress[:120],
                     "progress_age": round(w.progress_age, 1),  # 距上次进展秒数 (停滞判据)
                     "pending_events": len(w._pending_events),
@@ -363,6 +400,7 @@ class WorkerPool:
 
     def active_count(self) -> int:
         with self._lock:
+            self._prune_finished()
             return sum(1 for w in self._workers.values() if w.is_alive)
 
 

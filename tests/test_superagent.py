@@ -1190,3 +1190,86 @@ def test_worker_cancelled_state_machine(tmp_path):
         assert "已取消" in ticket.progress
     finally:
         eng.stop()
+
+
+# ---------------------------------------------------------------- WorkerPool 终态裁剪
+
+def test_worker_pool_prunes_finished_and_freezes_elapsed(tmp_path):
+    """终态 Worker 保留期外被裁剪; 终态 elapsed 固定不随 now 增长。
+
+    回归: 此前 _workers 只增不减 (长跑内存膨胀), 且 status() 对已结束
+    Worker 仍按 now - started_at 计算 elapsed —— 停摆 Worker 的 elapsed
+    一直增长, 把已完成的执行误显示成"还在跑很久"。
+    """
+    from tuan_cli.superagent.models import Ticket
+    pool = WorkerPool(max_workers=3, workdir_root=str(tmp_path),
+                      make_runner=lambda: _fake_runner, retention_seconds=60.0)
+    for i in range(3):
+        # 直接构造工单分派, 不经 Router 研判
+        tk = Ticket(title=f"任务{i}", prompt=f"任务{i}", authorization="explicit")
+        wid = pool.dispatch(tk)
+        assert wid, "名额内应返回 worker_id"
+    # 等 Worker 全部结束
+    deadline = time.time() + 5
+    while time.time() < deadline and pool.active_count() != 0:
+        time.sleep(0.02)
+    assert pool.active_count() == 0
+
+    # 保留期内仍可见 (供状态展示/排查)
+    st = pool.status()
+    assert len(st) == 3, f"保留期内应保留 3 个终态 Worker: {len(st)}"
+    for row in st:
+        assert row["finished"] is True and row["alive"] is False
+        assert row["elapsed"] <= 0.5, f"终态 elapsed 应固定且很小: {row['elapsed']}"
+    e0 = [r["elapsed"] for r in st][0]
+
+    # 终态 elapsed 不随时间增长
+    time.sleep(0.5)
+    e1 = [r["elapsed"] for r in pool.status()][0]
+    assert e1 == e0, f"终态 elapsed 不应增长: {e0} -> {e1}"
+
+    # 保留期外被裁剪, ticket→worker 映射同步清理
+    for w in pool._workers.values():
+        w._finished_at = time.time() - 61   # 伪造超期
+    assert pool.status() == [], "超期终态 Worker 应被裁掉"
+    assert pool._ticket_to_worker == {}, "ticket→worker 映射应同步清理"
+    assert pool.active_count() == 0
+
+
+def test_worker_pool_prune_spare_live_worker(tmp_path):
+    """裁剪只清终态 Worker, 存活者 (含 NEEDS_INPUT 挂起者) 不受影响。"""
+    def _slow(ticket, worker):
+        deadline = time.time() + 5
+        while not worker.should_stop and time.time() < deadline:
+            time.sleep(0.01)
+        return "慢任务结束"
+
+    from tuan_cli.superagent.models import Ticket
+    pool = WorkerPool(max_workers=3, workdir_root=str(tmp_path),
+                     make_runner=lambda: _slow, retention_seconds=60.0)
+    tk = Ticket(title="长任务", prompt="长任务", authorization="explicit")
+    wid = pool.dispatch(tk)
+    assert wid
+    time.sleep(0.05)
+    live = pool._workers[wid]
+    assert live.is_alive and not live._finished
+
+    # 第二个 Worker 被协作式终止 (落 CANCELLED, _finished=True), 再伪造其
+    # 结束时刻超期 —— 与存活者并存, 验证裁剪不误伤。
+    tk2 = Ticket(title="要终止的任务", prompt="要终止", authorization="explicit")
+    wid2 = pool.dispatch(tk2)
+    pool._workers[wid2].stop()
+    deadline = time.time() + 5
+    while time.time() < deadline and not pool._workers[wid2]._finished:
+        time.sleep(0.02)
+    assert pool._workers[wid2]._finished
+    pool._workers[wid2]._finished_at = time.time() - 61   # 伪造超期
+
+    st = pool.status()
+    ids = [r["worker_id"] for r in st]
+    assert wid in ids, f"存活 Worker 不应被裁: {ids}"
+    assert wid2 not in ids, f"超期终态 Worker 应被裁: {ids}"
+    row = [r for r in st if r["worker_id"] == wid][0]
+    assert row["alive"] is True and row["finished"] is False
+    assert row["elapsed"] > 0, "存活 Worker elapsed 应实时增长"
+    pool._workers[wid].stop()
