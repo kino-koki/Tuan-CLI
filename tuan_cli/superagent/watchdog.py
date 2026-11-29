@@ -41,6 +41,8 @@ class Watchdog:
         judge_fn: Optional[Callable[[Any], dict[str, Any]]] = None,
         heal_fn: Optional[Callable[[str, str], str]] = None,
         enabled: bool = True,
+        intervene_cooldown: float = 600.0,
+        max_log: int = 200,
     ) -> None:
         self.router = router
         self.worker_pool = worker_pool
@@ -50,6 +52,12 @@ class Watchdog:
         self.judge_fn = judge_fn     # 模型判断方向/进展 (可选)
         self.heal_fn = heal_fn       # 修复动作 (可选)
         self.enabled = enabled
+        # 介入冷却: 同一 (kind, ticket_id) 在窗口内只介入一次。
+        # 否则停滞/blocked 的工单每轮巡检 (默认 15s) 都被重复介入 ——
+        # interventions 计数虚高、_log 膨胀、ticket.progress 每轮被覆盖。
+        self.intervene_cooldown = intervene_cooldown
+        self._last_intervene: dict[tuple[str, str], float] = {}
+        self._max_log = max_log
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._checks = 0
@@ -135,7 +143,9 @@ class Watchdog:
                         "blocked_stale", t["ticket_id"], "工单长期受阻, 需要人工资源或决策"
                     )
                     findings.append(finding)
-        return findings
+        # 冷却期内的重复介入不上报为本轮 finding (仍记录在 _log 供排查,
+        # 但不计入 interventions 计数, 也不重复改工单状态)。
+        return [f for f in findings if not f.get("suppressed")]
 
     def _intervene(self, kind: str, ticket_id: str, reason: str,
                    context: Optional[dict[str, Any]] = None) -> dict[str, Any]:
@@ -144,17 +154,34 @@ class Watchdog:
         注入 Worker 现场上下文 (worker_id/elapsed/progress_age/progress),
         使修复动作能精准定位"哪个 worker 卡住、卡了多久、卡在什么进度",
         而非仅凭 ticket_id 泛泛修复。
+
+        冷却去重: 同一 (kind, ticket_id) 在 intervene_cooldown 秒内只
+        真正介入一次。否则持续卡死的 Worker 每轮巡检 (默认 15s) 都被
+        重复介入 —— interventions 计数虚高、工单 progress 每轮被覆盖、
+        _log 无限膨胀。冷却期内的重复发现仅记 suppressed 日志, 不计数、
+        不触发 heal、不改工单状态。
         """
-        self._interventions += 1
-        entry = {
+        now = time.time()
+        key = (kind, ticket_id)
+        last = self._last_intervene.get(key, 0.0)
+        suppressed = (now - last) < self.intervene_cooldown
+        entry: dict[str, Any] = {
             "kind": kind,
             "ticket_id": ticket_id,
             "reason": reason,
-            "time": time.time(),
+            "time": now,
             "healed": False,
+            "suppressed": suppressed,
         }
         if context:
             entry["context"] = context
+        if suppressed:
+            self._log.append(entry)
+            self._trim_log()
+            return entry
+
+        self._last_intervene[key] = now
+        self._interventions += 1
         if self.heal_fn is not None:
             try:
                 # 向后兼容: 优先传三参, 若 heal_fn 只接受两参则回退 (设计内降级)。
@@ -167,6 +194,7 @@ class Watchdog:
             except Exception as exc:  # noqa: BLE001
                 entry["note"] = f"修复失败: {exc}"
         self._log.append(entry)
+        self._trim_log()
         # 同步到 Router 工单状态
         if self.router is not None:
             ticket = self.router.tickets.get(ticket_id)
@@ -177,9 +205,14 @@ class Watchdog:
                 elif kind == "blocked_stale":
                     ticket.status = TicketStatus.BLOCKED
                     ticket.progress = f"Watchdog: {reason}"
-                ticket.updated_at = time.time()
+                ticket.updated_at = now
         log.warning("watchdog intervene: %s ticket=%s reason=%s", kind, ticket_id, reason)
         return entry
+
+    def _trim_log(self) -> None:
+        """日志容量上限: 长跑会话中 _log 无限增长会拖慢 metrics() 的切片。"""
+        if len(self._log) > self._max_log:
+            del self._log[: len(self._log) - self._max_log]
 
     # ---------------------------------------------------------- 状态
 
