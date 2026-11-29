@@ -28,6 +28,7 @@ class PanelItem:
     detail: str = ""
     action: str = ""             # 人需要做的动作 (如 "回答" "验收" "提供资源")
     ticket_id: str = ""
+    updated_at: float = 0.0      # 工单最近更新时间 (排序用真实时间序)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -37,6 +38,7 @@ class PanelItem:
             "detail": self.detail,
             "action": self.action,
             "ticket_id": self.ticket_id,
+            "updated_at": self.updated_at,
         }
 
 
@@ -80,16 +82,11 @@ class Panel:
                 detail=detail,
                 action=action,
                 ticket_id=t["ticket_id"],
+                updated_at=t.get("updated_at", 0.0),
             ))
-        # 同优先级内: 最近创建的工单排前面 (ticket_id 是字符串, 用其数字后缀比较)
-        def _age(x: PanelItem) -> float:
-            sid = x.ticket_id
-            # 形如 tkt-103e298558b5; 用最后 8 位 hex 反序近似时间序
-            try:
-                return -int(sid.rsplit("-", 1)[-1], 16) if "-" in sid else 0.0
-            except (ValueError, IndexError):
-                return 0.0
-        items.sort(key=lambda x: (x.priority, _age(x)))
+        # 同优先级内: 最近更新的工单排前面 (用真实时间戳; 曾用 ticket_id 的
+        # 随机 hex 反序"近似时间序", 但 UUID 非单调, 等于把随机顺序当时间序)。
+        items.sort(key=lambda x: (x.priority, -x.updated_at))
         return items
 
     def needs_human(self) -> list[PanelItem]:
