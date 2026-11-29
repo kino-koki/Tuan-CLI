@@ -320,6 +320,23 @@ class WorkerPool:
                 return True
         return False
 
+    def stop_ticket(self, ticket_id: str) -> bool:
+        """请求停止该工单的 Worker (协作式终止卡住的执行)。
+
+        供 Watchdog 自愈调用: 停滞/超时/方向偏离的 Worker 被协作式终止,
+        让工单进入可重试状态。返回是否找到并请求了停止 (False 表示无存活
+        Worker, 调用方无需再动作)。
+        """
+        with self._lock:
+            worker_id = self._ticket_to_worker.get(ticket_id, "")
+        if not worker_id:
+            return False
+        worker = self._workers.get(worker_id)
+        if worker is None:
+            return False
+        worker.stop()
+        return True
+
     # ---------------------------------------------------------- 状态
 
     def status(self) -> list[dict[str, Any]]:

@@ -152,10 +152,13 @@ class SuperAgent:
         self.bus.set_router(self.router)
 
         # Watchdog (外部监督)
+        # 默认自愈: 停滞/超时/方向偏离的 Worker 被协作式终止 (此前 Watchdog
+        # 只记录并标记 RETRYING, 却无人真正停止卡住的执行 —— 自愈缺口)。
         self.watchdog = Watchdog(
             router=self.router,
             worker_pool=self.workers,
             enabled=watchdog_enabled,
+            heal_fn=self._watchdog_heal,
         )
 
         # Panel (人机交互)
@@ -193,6 +196,29 @@ class SuperAgent:
 
     def is_running(self) -> bool:
         return self._started
+
+    # ---------------------------------------------------------- Watchdog 自愈
+
+    def _watchdog_heal(self, kind: str, ticket_id: str,
+                       context: Optional[dict[str, Any]] = None) -> str:
+        """默认 Watchdog 自愈动作: 协作式终止卡住的执行。
+
+        此前 Watchdog 发现停滞/超时/方向偏离后只记录 + 标记工单 RETRYING,
+        却没有真正停止卡住的 Worker —— 卡死线程继续占 Worker 名额, 重试
+        也无从开始。此自愈补上缺失动作:
+        - timeout/stall/off_track: 请求对应 Worker 协作式终止 (stop_ticket),
+          让执行真正停下, 工单进入可重试路径;
+        - blocked_stale: 工单长期受阻需人工, 不终止 (非执行卡死), 仅提示。
+        返回描述性 note, 供 Watchdog entry 记录。
+        """
+        if kind in ("timeout", "stall", "off_track"):
+            stopped = self.workers.stop_ticket(ticket_id)
+            if stopped:
+                return (f"自愈: 已请求停止卡住的 Worker (kind={kind}), "
+                        f"工单可重试; worker={context.get('worker_id') if context else '?'}")
+            return f"自愈: 无存活 Worker 需停止 (kind={kind}); 工单已标记可重试"
+        # blocked_stale: 不终止, 等待人工资源/决策 (非执行卡死)。
+        return f"自愈: {kind} 需人工资源/决策, 保持 BLOCKED 等待处理"
 
     # ---------------------------------------------------------- 事件入口
 
