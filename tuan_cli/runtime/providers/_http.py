@@ -21,6 +21,38 @@ log = logging.getLogger(__name__)
 # NVIDIA 兼容端点的主机后缀（用于按 baseUrl 判定 nvidia，兼顾“OpenAI 兼容方式指向 NVIDIA”的情况）
 _NVIDIA_HOST_RE = re.compile(r"(^|\.)nvidia\.(com|net|io|ai)$", re.IGNORECASE)
 
+# 服务端 400 报 "Unrecognized request argument: stream_options" / "unknown field: xxx"
+# 之类时，从中提取被拒字段名，供发送方自动剔除后重试一次 (自愈)。
+_UNRECOGNIZED_FIELD_RE = re.compile(
+    r"(?:unrecognized request argument|unrecognized key|invalid parameter"
+    r"|unknown field|unsupported parameter|unexpected field)"
+    r"[:\s]*[\"']?([a-zA-Z_][a-zA-Z0-9_.]*)[\"']?",
+    re.IGNORECASE,
+)
+
+
+def rejected_field(body: Any) -> Optional[str]:
+    """从 400 错误体提取被拒字段名 (unrecognized/unknown argument)。
+
+    严格 OpenAI 兼容网关 (SenseNova/SiliconFlow/通义/GLM/one-api 等) 会以
+    400 拒绝 stream_options 等扩展字段。提取字段名让上层剔除后重试。
+    """
+    text = ""
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            text = str(err.get("message") or err.get("code") or "")
+        elif isinstance(err, str):
+            text = err
+        elif isinstance(body.get("message"), str):
+            text = body["message"]
+        elif isinstance(body.get("detail"), str):
+            text = body["detail"]
+    elif isinstance(body, str):
+        text = body
+    m = _UNRECOGNIZED_FIELD_RE.search(text)
+    return m.group(1) if m else None
+
 # OpenAI 推理模型 (o1/o3/o4/gpt-5/codex-mini 系列) 的 Chat Completions 参数限制:
 # temperature 只能取默认值 (1)、max_tokens 必须换成 max_completion_tokens, 否则 400。
 # 网关模型名常带 "openai/" 前缀, 判定前先剥离。

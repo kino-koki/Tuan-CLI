@@ -11,11 +11,15 @@ httpx 直连，零额外依赖。
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from typing import Any, AsyncIterator, Dict, List, Optional
 
+log = logging.getLogger(__name__)
+
 from ..contract import (
+    APIStatusError,
     ChatProvider,
     FinishReason,
     GenerateOptions,
@@ -32,6 +36,7 @@ from ._http import (
     is_openai_reasoning_model,
     iter_sse,
     raise_for_status,
+    rejected_field,
     strip_prompt_cache_key,
 )
 
@@ -306,15 +311,6 @@ class OpenAILegacyChatProvider(ChatProvider):
         if self._is_nvidia:
             strip_prompt_cache_key(body)
 
-        client = build_client(
-            self._base_url,
-            self._api_key,
-            timeout=self._timeout,
-            connect_timeout=self._connect_timeout,
-            read_timeout=self._read_timeout,
-            extra_headers=self._extra_headers,
-        )
-
         sm = StreamedMessage.__new__(StreamedMessage)
         sm.id = None
         sm.usage = None
@@ -324,49 +320,72 @@ class OpenAILegacyChatProvider(ChatProvider):
         sm.request_id = None
 
         async def _gen() -> AsyncIterator[StreamedMessagePart]:
+            # 自愈式重试：严格 OpenAI 兼容网关 (SenseNova/SiliconFlow/通义/GLM 等)
+            # 会以 400 Unrecognized request argument: stream_options 之类拒绝扩展
+            # 字段。提取被拒字段名，从 body 剔除后重试（最多 2 次，防止无限循环）。
+            client = build_client(
+                self._base_url,
+                self._api_key,
+                timeout=self._timeout,
+                connect_timeout=self._connect_timeout,
+                read_timeout=self._read_timeout,
+                extra_headers=self._extra_headers,
+            )
             try:
-                async with client.stream(
-                    "POST", "/chat/completions", json=body
-                ) as resp:
-                    raise_for_status(resp)
-                    async for _event, data_str in iter_sse(resp):
-                        try:
-                            chunk = json.loads(data_str)
-                        except json.JSONDecodeError:
+                for _attempt in range(3):  # 最多 3 次：原始 + 2 次剔除重试
+                    try:
+                        async with client.stream(
+                            "POST", "/chat/completions", json=body
+                        ) as resp:
+                            raise_for_status(resp)
+                            async for _event, data_str in iter_sse(resp):
+                                try:
+                                    chunk = json.loads(data_str)
+                                except json.JSONDecodeError:
+                                    continue
+                                if callbacks and callbacks.on_trace_id and chunk.get("id") and not sm.trace_id:
+                                    sm.trace_id = chunk.get("id")
+                                    callbacks.on_trace_id(chunk["id"])
+                                choices = chunk.get("choices") or []
+                                if choices:
+                                    delta = choices[0].get("delta") or {}
+                                    if delta.get("content"):
+                                        yield StreamedMessagePart(type="text_delta", text=delta["content"])
+                                    for tc in delta.get("tool_calls") or []:
+                                        yield StreamedMessagePart(
+                                            type="tool_call_part",
+                                            id=tc.get("id"),
+                                            name=(tc.get("function") or {}).get("name"),
+                                            arguments_delta=(tc.get("function") or {}).get("arguments", ""),
+                                            index=tc.get("index"),
+                                        )
+                                    raw_fr = choices[0].get("finish_reason")
+                                    if raw_fr:
+                                        sm.raw_finish_reason = raw_fr
+                                        sm.finish_reason = _map_finish_reason(raw_fr)
+                                if chunk.get("usage"):
+                                    u = chunk["usage"]
+                                    sm.usage = Usage(
+                                        input_tokens=u.get("prompt_tokens", 0),
+                                        output_tokens=u.get("completion_tokens", 0),
+                                        input_cache_read_tokens=u.get("prompt_tokens_details", {}).get(
+                                            "cached_tokens", 0
+                                        )
+                                        if isinstance(u.get("prompt_tokens_details"), dict)
+                                        else 0,
+                                    )
+                                if sm.finish_reason and sm.usage:
+                                    yield StreamedMessagePart(type="finish", finish_reason=sm.finish_reason)
+                            break  # 流完成，退出重试循环
+                    except APIStatusError as exc:
+                        if exc.status_code != 400:
+                            raise
+                        rejected = rejected_field(exc.body)
+                        if rejected and rejected in body:
+                            log.info("剔除被拒字段 %r 后重试 (端点不支持该扩展)", rejected)
+                            body.pop(rejected)
                             continue
-                        if callbacks and callbacks.on_trace_id and chunk.get("id") and not sm.trace_id:
-                            sm.trace_id = chunk.get("id")
-                            callbacks.on_trace_id(chunk["id"])
-                        choices = chunk.get("choices") or []
-                        if choices:
-                            delta = choices[0].get("delta") or {}
-                            if delta.get("content"):
-                                yield StreamedMessagePart(type="text_delta", text=delta["content"])
-                            for tc in delta.get("tool_calls") or []:
-                                yield StreamedMessagePart(
-                                    type="tool_call_part",
-                                    id=tc.get("id"),
-                                    name=(tc.get("function") or {}).get("name"),
-                                    arguments_delta=(tc.get("function") or {}).get("arguments", ""),
-                                    index=tc.get("index"),
-                                )
-                            raw_fr = choices[0].get("finish_reason")
-                            if raw_fr:
-                                sm.raw_finish_reason = raw_fr
-                                sm.finish_reason = _map_finish_reason(raw_fr)
-                        if chunk.get("usage"):
-                            u = chunk["usage"]
-                            sm.usage = Usage(
-                                input_tokens=u.get("prompt_tokens", 0),
-                                output_tokens=u.get("completion_tokens", 0),
-                                input_cache_read_tokens=u.get("prompt_tokens_details", {}).get(
-                                    "cached_tokens", 0
-                                )
-                                if isinstance(u.get("prompt_tokens_details"), dict)
-                                else 0,
-                            )
-                        if sm.finish_reason and sm.usage:
-                            yield StreamedMessagePart(type="finish", finish_reason=sm.finish_reason)
+                        raise
             finally:
                 await client.aclose()
 

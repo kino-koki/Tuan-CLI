@@ -17,12 +17,45 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, Iterator, List, Literal, Optional
 
 from . import _http
 
 import logging
 log = logging.getLogger(__name__)
+
+# 服务端 400 报 "Unrecognized request argument: stream_options" / "invalid field: stream_options"
+# 之类时，从中提取被拒字段名，供发送方自动剔除重试。
+_UNRECOGNIZED_FIELD_RE = re.compile(
+    r"(?:unrecognized request argument|unrecognized key|invalid parameter"
+    r"|unknown field|unsupported parameter|unexpected field)"
+    r"[:\s]*[\"']?([a-zA-Z_][a-zA-Z0-9_.]*)[\"']?",
+    re.IGNORECASE,
+)
+_SENTINEL = object()  # 标记字段不存在，区别于 pop 出来的真实 None 值
+
+
+def _resp_error_text(resp: _http.Response) -> str:
+    """尽力从 400 响应中取出错误正文，用于字段名提取。"""
+    try:
+        body = resp.json()
+        if isinstance(body, dict):
+            err = body.get("error")
+            if isinstance(err, dict):
+                return str(err.get("message") or err.get("code") or "")
+            if isinstance(err, str):
+                return err
+            if isinstance(body.get("message"), str):
+                return body["message"]
+            if isinstance(body.get("detail"), str):
+                return body["detail"]
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        return resp.text[:400]
+    except Exception:  # noqa: BLE001
+        return ""
 
 # OpenAI SDK 的 base_url 语义: 用户给 "https://api.openai.com/v1", SDK 在其后拼接
 # "/chat/completions"。这里保持一致, 不要替用户猜 /v1 是否存在。
@@ -144,14 +177,25 @@ class _Completions:
     def _stream(self, kwargs: dict[str, Any]) -> Iterator[_Completion]:
         body = dict(kwargs)
         body["stream"] = True
-        with self._client._http.stream(
-            "POST", self._client._endpoint("/chat/completions"),
-            json=body, headers=self._client._headers(),
-            timeout=self._client._timeout,
-        ) as resp:
-            if not resp.is_success:
+        while True:
+            with self._client._http.stream(
+                "POST", self._client._endpoint("/chat/completions"),
+                json=body, headers=self._client._headers(),
+                timeout=self._client._timeout,
+            ) as resp:
+                if resp.is_success:
+                    yield from _iter_sse_completions(resp.iter_lines())
+                    return
+                # 自愈式重试：严格网关可能不认 stream_options 等扩展字段，返回
+                # 400 Unrecognized request argument: xxx。提取被拒字段名，剔除后重试一次。
+                rejected = _UNRECOGNIZED_FIELD_RE.search(_resp_error_text(resp))
+                if rejected and resp.status_code == 400:
+                    field = rejected.group(1)
+                    removed = body.pop(field, _SENTINEL)
+                    if removed is not _SENTINEL:
+                        log.info("剔除被拒字段 %r 后重试 (端点不支持该扩展)", field)
+                        continue
                 raise _status_error(resp)
-            yield from _iter_sse_completions(resp.iter_lines())
 
 
 class _Chat:
