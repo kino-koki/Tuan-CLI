@@ -163,6 +163,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
     "/help", "/hooks", "/image", "/init", "/images", "/impact", "/import", "/log",
     "/loop", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
+    "/keybindings",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
     "/web", "/workflow", "/workflow-authoring", "/deep-research", "/code",
@@ -210,6 +211,7 @@ def slash_command_tiers() -> dict[str, str]:
 _CMD_META: dict[str, str] = {
     "/add-dir": "把工作区外目录纳入本会话可读上下文 (/add-dir [路径])",
     "/help": "显示帮助",
+    "/keybindings": "查看/编辑键位与和弦序列 (~/.tuan/keybindings.json)",
     "/tools": "列出可用工具",
     "/skills": "列出技能",
     "/memory": "查看记忆",
@@ -1339,6 +1341,17 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                 ui.info(categorized_help_text())
         except Exception:  # noqa: BLE001 - 回退到静态帮助文本
             ui.info(_HELP)
+    elif head == "/keybindings":
+        # 用户可编辑键位与和弦序列 (Claude Code 同款): 列出当前生效键位表。
+        # 编辑方式: 直接改 ~/.tuan/keybindings.json (动作 → 键序列), 重启生效。
+        try:
+            from ..tui.keybindings import format_bindings, load_user_bindings
+            user = load_user_bindings()
+            ui.info(f"当前键位表 (用户覆盖 {len(user)} 项, 文件: ~/.tuan/keybindings.json)")
+            for line in format_bindings(user):
+                ui.info(f"  {line}")
+        except Exception as exc:  # noqa: BLE001 - 键位模块异常不阻断命令
+            ui.info(f"键位读取失败: {exc}")
     elif head == "/tools":
         tools = agent.registry.tools
         for tool in tools:

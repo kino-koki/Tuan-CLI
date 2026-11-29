@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from .common import *  # noqa: F401,F403
+from .keybindings import load_user_bindings, parse_chord, user_keys
 
 import logging
 log = logging.getLogger(__name__)
@@ -115,15 +116,25 @@ class InteractMixin:
     def _build_keys(self) -> KeyBindings:
             kb = KeyBindings()
 
-            @kb.add("c-c")
+            # ---- 用户可编辑键位 (Claude Code 同款 keybindings_chords) ----
+            # 从 ~/.tuan/keybindings.json 读取覆盖, _bind 把动作的默认键序列替换
+            # 为用户指定键序列 (含和弦)。覆盖只改键序列, handler 不变。
+            user_bindings = load_user_bindings()
+
+            def _bind(action: str, default: str, **kw: Any) -> Any:
+                keys = user_keys(action, user_bindings, default)
+                seq = parse_chord(keys)
+                return kb.add(*seq, **kw)
+
+            @_bind("exit", "c-c")
             def _(event: Any) -> None:
                 self._request_exit(event)
 
-            @kb.add("c-q")
+            @_bind("exit", "c-q")
             def _(event: Any) -> None:
                 self._request_exit(event)
 
-            @kb.add("enter")
+            @_bind("submit", "enter")
             def _(event: Any) -> None:
                 self._handle_enter(event)
 
@@ -133,22 +144,22 @@ class InteractMixin:
             # (与 Claude Code 官方一致); Ctrl+J (\n) 作为兜底, 在所有终端都可达。
             # prompt_toolkit 的 TextArea(multiline=True) 默认把 Enter 也当换行,
             # 上面显式绑定 "enter" 已优先覆盖; 这里补齐两个换行键。
-            @kb.add("escape", "enter", eager=True)
+            @_bind("insert_newline", "escape enter", eager=True)
             def _(event: Any) -> None:
                 event.current_buffer.newline()
 
-            @kb.add("c-j")
+            @_bind("insert_newline", "c-j")
             def _(event: Any) -> None:
                 event.current_buffer.newline()
 
-            @kb.add("c-o")
+            @_bind("toggle_audit", "c-o")
             def _(event: Any) -> None:
                 self.toggle_audit()
 
             # ---- 命令面板 (OpenCode ctrl+p): 打开 "/" 命令面板 ----
             # OpenCode 用 ctrl+p 唤起命令面板; 我们复用 Claude Code 同款 "/" 面板,
             # ctrl+p 等价于在输入框预填 "/" 并弹出面板 (空前缀列出全部命令)。
-            @kb.add("c-p")
+            @_bind("open_command_panel", "c-p")
             def _(event: Any) -> None:
                 if self._booting or self._boot_error or self._trust_pending:
                     return
@@ -166,54 +177,54 @@ class InteractMixin:
             # F6: 复制最后一条助手回复到系统剪贴板; F7: 复制最后一条用户输入。
             # prompt_toolkit 的剪贴板是 Application 级, 用 app.clipboard.set_text
             # 写系统剪贴板 (Windows 下自动走 win32/msvcrt)。
-            @kb.add("f6")
+            @_bind("copy_last_answer", "f6")
             def _(event: Any) -> None:
                 self._copy_last_answer(event)
 
-            @kb.add("f7")
+            @_bind("copy_last_input", "f7")
             def _(event: Any) -> None:
                 self._copy_last_user(event)
 
             # ---- 对话区回卷 (Claude Code 同款): 整屏翻页 / 逐行 / 到顶到底 ----
             # (不用 Ctrl+U/Ctrl+D: 会被输入框的编辑键抢占, 见 TextArea buffer 绑定)
-            @kb.add("pageup")
+            @_bind("scroll_up_page", "pageup")
             def _(event: Any) -> None:
                 self._scroll_log(-self._viewport_rows())
                 event.app.invalidate()
 
-            @kb.add("pagedown")
+            @_bind("scroll_down_page", "pagedown")
             def _(event: Any) -> None:
                 self._scroll_log(self._viewport_rows())
                 event.app.invalidate()
 
             # Shift+PgUp/PgDn: 逐行微调 (整屏翻页有时太粗, 尤其快到顶/底时)
-            @kb.add("s-pageup")
+            @_bind("scroll_up_line", "s-pageup")
             def _(event: Any) -> None:
                 self._scroll_log(-1)
                 event.app.invalidate()
 
-            @kb.add("s-pagedown")
+            @_bind("scroll_down_line", "s-pagedown")
             def _(event: Any) -> None:
                 self._scroll_log(1)
                 event.app.invalidate()
 
             # Ctrl+↑/↓: 同样逐行翻 (终端不总把 Shift+PgUp 传对时的等价键)
-            @kb.add("c-up")
+            @_bind("scroll_up_line", "c-up")
             def _(event: Any) -> None:
                 self._scroll_log(-1)
                 event.app.invalidate()
 
-            @kb.add("c-down")
+            @_bind("scroll_down_line", "c-down")
             def _(event: Any) -> None:
                 self._scroll_log(1)
                 event.app.invalidate()
 
-            @kb.add("home")
+            @_bind("scroll_to_top", "home")
             def _(event: Any) -> None:
                 self._scroll_to_top()
                 event.app.invalidate()
 
-            @kb.add("end")
+            @_bind("scroll_to_bottom", "end")
             def _(event: Any) -> None:
                 self._scroll_to_bottom()
                 event.app.invalidate()
@@ -256,7 +267,7 @@ class InteractMixin:
                 self._mouse_wheel(event, up=False)
 
             # ---- "/" 命令面板: Tab 确认填入, ↑↓ 游走菜单 (关闭时回退默认行为), Esc 关闭 ----
-            @kb.add("c-i")  # Tab
+            @_bind("panel_accept", "c-i")  # Tab
             def _(event: Any) -> None:
                 if self._mention_open and self._mention_items:
                     self._accept_mention(event)
@@ -270,7 +281,7 @@ class InteractMixin:
                 else:
                     b.start_completion(select_first=True)
 
-            @kb.add("down")
+            @_bind("panel_down", "down")
             def _(event: Any) -> None:
                 if self._sp_panel:
                     self._sp_move(1)
@@ -302,7 +313,7 @@ class InteractMixin:
                     # 早先这里"匹配却不代理"吞掉了按键, 导致历史导航失效。
                     b.auto_down(count=event.arg or 1)
 
-            @kb.add("up")
+            @_bind("panel_up", "up")
             def _(event: Any) -> None:
                 if self._sp_panel:
                     self._sp_move(-1)
@@ -333,28 +344,28 @@ class InteractMixin:
                     # 同 down: 面板关闭时交还默认行为, 修复 ↑ 历史导航被吞。
                     b.auto_up(count=event.arg or 1)
 
-            @kb.add("c-d")
+            @_bind("toggle_diff", "c-d")
             def _(event: Any) -> None:
                 """Ctrl+D 开合右侧 diff 实时面板 (Claude Code 同款)。"""
                 self.toggle_diff()
                 event.app.invalidate()
 
             # ---- Kimi 移植: Ctrl+R 会话选择器 / Ctrl+T 后台任务浏览器 / F2 MCP 状态 ----
-            @kb.add("c-r")
+            @_bind("open_session_picker", "c-r")
             def _(event: Any) -> None:
                 """Ctrl+R: 打开会话选择器 (Kimi Code 同款, 浏览/恢复会话)。"""
                 if not self._session_picker_open():
                     self._open_session_picker()
                 event.app.invalidate()
 
-            @kb.add("c-t")
+            @_bind("open_task_browser", "c-t")
             def _(event: Any) -> None:
                 """Ctrl+T: 打开后台任务浏览器 (Kimi Code 同款, 查看/停止任务)。"""
                 if not self._task_browser_open():
                     self._open_task_browser()
                 event.app.invalidate()
 
-            @kb.add("f2")
+            @_bind("toggle_mcp_status", "f2")
             def _(event: Any) -> None:
                 """F2: 开合 MCP 服务器状态面板。
 
@@ -367,7 +378,7 @@ class InteractMixin:
                 self.toggle_mcp_status()
                 event.app.invalidate()
 
-            @kb.add("f3")
+            @_bind("toggle_todo", "f3")
             def _(event: Any) -> None:
                 """F3: 开合右侧任务清单执行面板 (Agent todo 进度只读展示)。"""
                 self.toggle_todo()
@@ -395,7 +406,7 @@ class InteractMixin:
                     self._tb_stop()
                     return
 
-            @kb.add("escape")
+            @_bind("panel_close", "escape")
             def _(event: Any) -> None:
                 # Esc 逐层关闭: 面板 > 审计 > diff > "@" 面板 > "/" 命令面板
                 if self._sp_panel:
@@ -426,7 +437,7 @@ class InteractMixin:
             # Codex 同款 "?": 空输入时开合快捷键帮助浮层 (shortcut_overlay.rs)。
             # 只在输入框为空且非 busy/streaming/面板态时响应 —— "?" 本身仍是可输入字符,
             # 不能劫持用户正想打问号的消息。
-            @kb.add("?")
+            @_bind("toggle_help", "?")
             def _(event: Any) -> None:
                 if (self._help_open
                         or (not self._busy and not self._streaming
