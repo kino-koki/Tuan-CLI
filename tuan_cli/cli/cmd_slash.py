@@ -163,7 +163,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
     "/help", "/hooks", "/image", "/init", "/images", "/impact", "/import", "/log",
     "/loop", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
-    "/keybindings", "/statusline",
+    "/keybindings", "/statusline", "/output-style",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
     "/web", "/workflow", "/workflow-authoring", "/deep-research", "/code",
@@ -213,6 +213,7 @@ _CMD_META: dict[str, str] = {
     "/help": "显示帮助",
     "/keybindings": "查看/编辑键位与和弦序列 (~/.tuan/keybindings.json)",
     "/statusline": "设置自定义底栏命令 (/statusline <命令>; off 清除)",
+    "/output-style": "切换输出风格 (default/concise/explanatory/learning 或自定义文件)",
     "/tools": "列出可用工具",
     "/skills": "列出技能",
     "/memory": "查看记忆",
@@ -1375,6 +1376,36 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                 ui.info("清除: /statusline off")
         except Exception as exc:  # noqa: BLE001 - 状态行异常不阻断命令
             ui.info(f"状态行设置失败: {exc}")
+    elif head == "/output-style":
+        # 输出风格 (Claude Code /output-style 同款): 无参显示当前+列出可用,
+        # 带参切换 (default/concise/explanatory/learning 或自定义文件路径)。
+        # 持久化 config.yaml 的 ui.output_style, agent 下次构建 prompt 即生效。
+        try:
+            _STYLES = ("default", "concise", "explanatory", "learning")
+            target = arg.strip()
+            cur = str(config.get("ui.output_style", "default") or "default")
+            if target == "":
+                ui.info(f"当前输出风格: {cur}")
+                ui.info("可用风格: " + " / ".join(_STYLES))
+                ui.info("也可用 <workspace>/<文件> 或 <workspace>/.tuan/output-style.md 自定义风格文件路径")
+                ui.info("设置: /output-style <风格>; 恢复默认: /output-style default")
+            elif target.lower() in _STYLES:
+                config.set_user("ui.output_style", target.lower())
+                ui.info(f"输出风格已设为: {target.lower()}")
+                if target.lower() == "default":
+                    ui.info("已恢复默认 (不注入风格提示词)")
+                elif target.lower() == "explanatory":
+                    ui.info("教学式说明: 回答穿插设计取舍与原理")
+                elif target.lower() == "learning":
+                    ui.info("协作学习: 留 TODO(human) 步骤让用户亲手补全")
+                else:
+                    ui.info("简洁直给: 结论优先, 不铺垫")
+            else:
+                # 自定义风格文件路径
+                config.set_user("ui.output_style", target)
+                ui.info(f"输出风格已设为自定义: {target} (需 <workspace>/{target} 或 .tuan/output-style.md)")
+        except Exception as exc:  # noqa: BLE001 - 输出风格异常不阻断命令
+            ui.info(f"输出风格设置失败: {exc}")
     elif head == "/tools":
         tools = agent.registry.tools
         for tool in tools:

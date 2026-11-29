@@ -259,7 +259,7 @@ fully_superior = (
 | `vim_mode` | 部分 | B10 | Vim mode (/vim), % motion, chord support — 有 vim_search 与 keymap 上下文，但缺完整 NORMAL/INSERT 状态机与 % 匹配 | `keymap.py`, `vim_search.py` |
 | `keybindings_chords` | 已对齐 | B10 | /keybindings, ~/.tuan/keybindings.json, chords — 用户可编辑键位文件与和弦序列 (动作→键序列覆盖, 含 c-t x 和弦) | `tui/keybindings.py`, `tui/interact.py`, `cli/cmd_slash.py`, `tests/test_tui_keybindings.py` |
 | `statusline` | 已对齐 | B10 | status line / cost in status line — 自定义状态行: `/statusline <命令>` 后台执行 + 15s 缓存, 输出截断 120 字符显示在底栏 git 分支后, `off` 清除, 持久化 config.yaml 的 `ui.statusline_command` | `ui/prefs.py`, `tui/render.py`, `cli/cmd_slash.py`, `tests/test_tui_statusline.py` |
-| `output_styles` | **缺口** | B10 | Output styles (Explanatory / Learning) — 缺输出风格切换 | `prompts.py` |
+| `output_styles` | 已对齐 | B10 | Output styles (Explanatory / Learning) — `/output-style` 切换 default/concise/explanatory/learning 或自定义风格文件, 持久化 `ui.output_style`, agent 构建 prompt 时注入 | `core/prompts.py`, `cli/cmd_slash.py`, `config/defaults.py`, `tests/test_output_style.py`, `tests/test_output_style_cmd.py` |
 | `prompt_suggestions` | 已对齐 | B10 | Context-aware prompt suggestions — 输入 `@<partial>` 弹出工作区文件候选, ↑↓ 选择, Enter/Tab 填入, Esc 关闭 (Claude Code 同款 @-mention) | `tui/slashmenu.py`, `tui/render.py`, `tests/test_tui_mention.py` |
 | `i18n_10_languages` | **领先** | — | English-only UI — 10 语言 README + i18n 运行时，默认简体中文；CC 为英文单语 | ``, `README_zh-CN.md`, `README_de.md` |
 
