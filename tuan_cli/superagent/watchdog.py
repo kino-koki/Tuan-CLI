@@ -95,7 +95,9 @@ class Watchdog:
             # 超时
             if elapsed > self.max_runtime:
                 finding = self._intervene(
-                    "timeout", ticket_id, f"Worker {w['worker_id']} 运行超过 {self.max_runtime:.0f}s"
+                    "timeout", ticket_id, f"Worker {w['worker_id']} 运行超过 {self.max_runtime:.0f}s",
+                    context={"worker_id": w["worker_id"], "elapsed": elapsed,
+                             "progress": progress, "progress_age": w.get("progress_age")}
                 )
                 findings.append(finding)
                 continue
@@ -105,7 +107,9 @@ class Watchdog:
             if progress_age > self.stall_seconds:
                 finding = self._intervene(
                     "stall", ticket_id,
-                    f"Worker {w['worker_id']} 停滞 {progress_age:.0f}s 无实质进展"
+                    f"Worker {w['worker_id']} 停滞 {progress_age:.0f}s 无实质进展",
+                    context={"worker_id": w["worker_id"], "elapsed": elapsed,
+                             "progress": progress, "progress_age": progress_age}
                 )
                 findings.append(finding)
                 continue
@@ -115,7 +119,10 @@ class Watchdog:
                     verdict = self.judge_fn(w)
                     if verdict.get("off_track"):
                         finding = self._intervene(
-                            "off_track", ticket_id, verdict.get("reason", "方向偏离目标")
+                            "off_track", ticket_id, verdict.get("reason", "方向偏离目标"),
+                            context={"worker_id": w["worker_id"], "elapsed": elapsed,
+                                     "progress": progress, "progress_age": w.get("progress_age"),
+                                     "verdict": verdict}
                         )
                         findings.append(finding)
                 except Exception as exc:  # noqa: BLE001
@@ -130,8 +137,14 @@ class Watchdog:
                     findings.append(finding)
         return findings
 
-    def _intervene(self, kind: str, ticket_id: str, reason: str) -> dict[str, Any]:
-        """介入: 记录 + 触发修复 (heal_fn 若提供)。"""
+    def _intervene(self, kind: str, ticket_id: str, reason: str,
+                   context: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        """介入: 记录 + 触发修复 (heal_fn 若提供)。
+
+        注入 Worker 现场上下文 (worker_id/elapsed/progress_age/progress),
+        使修复动作能精准定位"哪个 worker 卡住、卡了多久、卡在什么进度",
+        而非仅凭 ticket_id 泛泛修复。
+        """
         self._interventions += 1
         entry = {
             "kind": kind,
@@ -140,9 +153,15 @@ class Watchdog:
             "time": time.time(),
             "healed": False,
         }
+        if context:
+            entry["context"] = context
         if self.heal_fn is not None:
             try:
-                note = self.heal_fn(kind, ticket_id)
+                # 向后兼容: 优先传三参, 若 heal_fn 只接受两参则回退 (设计内降级)。
+                try:
+                    note = self.heal_fn(kind, ticket_id, dict(context) if context else None)
+                except TypeError:
+                    note = self.heal_fn(kind, ticket_id)
                 entry["healed"] = True
                 entry["note"] = note
             except Exception as exc:  # noqa: BLE001
