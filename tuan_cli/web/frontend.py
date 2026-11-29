@@ -377,6 +377,37 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   #approve .acts button.allow{background:var(--color-danger);color:#fff;border-color:transparent}
   #approve .acts button.allow:hover{opacity:.9}
 
+  /* ===== ask_user 弹窗 (Agent 提问 / 选项 / 自由作答) ===== */
+  #ask{display:none;position:fixed;inset:0;background:var(--color-scrim-strong);z-index:var(--z-modal);
+       justify-content:center;align-items:center;padding:var(--space-5)}
+  #ask.open{display:flex}
+  #ask .box{background:var(--color-surface-raised);border:var(--p-hairline) solid var(--color-line-strong);
+            border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);max-width:560px;width:100%;
+            max-height:86vh;overflow-y:auto;padding:var(--space-5)}
+  #ask .hd{font-size:var(--text-base);font-weight:var(--weight-semibold);color:var(--color-text-strong);
+           margin-bottom:var(--space-2)}
+  #ask .q{font-size:var(--text-sm);color:var(--color-text);margin-bottom:var(--space-3);
+          white-space:pre-wrap;word-break:break-word}
+  #ask .opts{display:flex;flex-direction:column;gap:var(--space-2);margin-bottom:var(--space-3)}
+  #ask .opts button{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);
+                    font-size:var(--text-sm);font-family:var(--font-ui);cursor:pointer;text-align:left;
+                    border:var(--p-hairline) solid var(--color-line-strong);background:transparent;
+                    color:var(--color-text);transition:background var(--duration-base) var(--ease-out)}
+  #ask .opts button:hover{background:var(--color-hover)}
+  #ask .free{display:flex;gap:var(--space-2);margin-bottom:var(--space-3)}
+  #ask .free input{flex:1;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);
+                   font-size:var(--text-sm);font-family:var(--font-ui);
+                   border:var(--p-hairline) solid var(--color-line-strong);
+                   background:var(--color-surface);color:var(--color-text)}
+  #ask .acts{display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)}
+  #ask .acts button{padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);
+                    font-size:var(--text-sm);font-family:var(--font-ui);cursor:pointer;
+                    border:var(--p-hairline) solid var(--color-line-strong);background:transparent;
+                    color:var(--color-text);transition:background var(--duration-base) var(--ease-out)}
+  #ask .acts button:hover{background:var(--color-hover)}
+  #ask .acts button.primary{background:var(--color-accent);color:#fff;border-color:transparent}
+  #ask .acts button.primary:hover{opacity:.9}
+
   /* ===== @ 文件提及下拉 ===== */
   #mention{display:none;position:absolute;left:0;right:0;bottom:calc(100% + var(--space-1));
            background:var(--color-surface-raised);border:var(--p-hairline) solid var(--color-line-strong);
@@ -540,8 +571,9 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   #settings.open{display:flex}
   /* 面板底色用主背景而非浮层色, 让卡片靠投影与描边分层, 而不是靠整块大色块压住内容 */
   #settings .sbox{background:var(--color-bg);border:var(--p-hairline) solid var(--color-line-strong);
-            border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);width:min(880px,94vw);height:auto;
-            max-height:min(720px,92vh);display:flex;flex-direction:column;overflow:hidden}
+            border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);
+            width:min(880px,94vw);height:min(640px,88vh);max-height:min(640px,88vh);
+            display:flex;flex-direction:column;overflow:hidden}
   #settings .shead{display:flex;align-items:center;justify-content:space-between;padding:var(--space-4) var(--space-6);
             border-bottom:var(--p-hairline) solid var(--color-line);flex:none;background:var(--color-surface-raised)}
   #settings .stitle{font-size:var(--text-base);font-weight:var(--weight-semibold);color:var(--color-text-strong);font-family:var(--font-ui);letter-spacing:.01em}
@@ -1116,6 +1148,18 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   <div class="acts">
     <button id="ap-deny" data-i18n="web.approve_deny">拒绝</button>
     <button id="ap-allow" class="allow" data-i18n="web.approve_allow">允许执行</button>
+  </div>
+</div></div>
+
+<!-- Agent ask_user 提问弹窗 -->
+<div id="ask"><div class="box">
+  <div class="hd">Agent 想问你</div>
+  <div class="q" id="ask-q"></div>
+  <div class="opts" id="ask-opts"></div>
+  <div class="free"><input id="ask-input" type="text" placeholder="自定义回答…" /></div>
+  <div class="acts">
+    <button id="ask-skip">跳过</button>
+    <button id="ask-submit" class="primary">回答</button>
   </div>
 </div></div>
 
@@ -2382,6 +2426,13 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
             body:JSON.stringify({id:j.id,decision:d})}).catch(function(){});
         });
       }
+      else if(ev==='ask'){
+        /* Agent 提问: 弹 ask_user 窗口, 把答案回填 /api/ask */
+        showAsk({id:j.id,question:j.question,options:j.options},function(answer){
+          fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({id:j.id,answer:answer})}).catch(function(){});
+        });
+      }
       else if(ev==='error'){
         /* 出错也要把流式光标收掉并复位发送状态 —— 此前只有 done 事件才收,
            Agent 被打断/出错时蓝色光标一直闪, 让人误以为任务还在跑。 */
@@ -2674,6 +2725,54 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   document.getElementById('ap-deny').addEventListener('click',function(){closeApproval('deny');});
 
   /* ================================================================
+     Agent ask_user 弹窗 —— 模型提问 + 可点选项 + 自由作答输入框
+     SSE 推 "ask" 事件 {id, question, options} → showAsk() 渲染
+     用户提交 → POST /api/ask {id, answer} → 服务端 resolve_ask() 唤醒 agent
+     ================================================================ */
+  var pendingAsk=null;
+  function showAsk(payload,onAnswer){
+    pendingAsk={id:payload.id,onAnswer:onAnswer};
+    document.getElementById('ask-q').textContent=payload.question||'';
+    var opts=payload.options||[];
+    var optsEl=document.getElementById('ask-opts');
+    optsEl.innerHTML='';
+    for(var i=0;i<opts.length;i++){
+      (function(o){
+        var b=document.createElement('button');
+        b.type='button';b.textContent=o;
+        b.addEventListener('click',function(){
+          submitAsk(o);
+        });
+        optsEl.appendChild(b);
+      })(opts[i]);
+    }
+    var inp=document.getElementById('ask-input');
+    inp.value='';
+    document.getElementById('ask').classList.add('open');
+    inp.focus();
+  }
+  function submitAsk(answer){
+    var p=pendingAsk;pendingAsk=null;
+    document.getElementById('ask').classList.remove('open');
+    if(p&&p.onAnswer)p.onAnswer(answer);
+  }
+  function closeAsk(){
+    /* 跳过: 提交空串 → 服务端按"用户未回答"降级 */
+    var p=pendingAsk;pendingAsk=null;
+    document.getElementById('ask').classList.remove('open');
+    if(p&&p.onAnswer)p.onAnswer('');
+  }
+  document.getElementById('ask-submit').addEventListener('click',function(){
+    submitAsk(document.getElementById('ask-input').value.trim());
+  });
+  document.getElementById('ask-skip').addEventListener('click',function(){
+    closeAsk();
+  });
+  document.getElementById('ask-input').addEventListener('keydown',function(e){
+    if(e.key==='Enter'){e.preventDefault();submitAsk(this.value.trim());}
+  });
+
+  /* ================================================================
      ! 执行 shell (经安全引擎评估; 高危先弹审批)
      ================================================================ */
   function runShell(cmd,approved){
@@ -2937,15 +3036,98 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     var parts=msg.slice(1).split(/\s+/);
     var cmd=(parts[0]||'').toLowerCase();
     var arg=parts.slice(1).join(' ').trim();
-    if(cmd==='clear'){return false;} /* 交给 sendMsg 既有逻辑 */
+    if(cmd==='clear'){return false;}
+    if(cmd==='new'){ if(current){fetch('/api/sessions/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:current})}).catch(function(){});} clearMessages();showWelcome();inp.value='';return true; }
     if(cmd==='export'){exportMarkdown();return true;}
     if(cmd==='diff'){togglePanel(true);loadTab('diff');return true;}
-    if(cmd==='plan'){
-      /* 切换 chat / sync (旧 /plan 语义, 对标 TUI 的模式切换) */
-      var cur=window._curMode||'chat';
-      var next=cur==='chat'?'sync':'chat';
-      setMode(next);
+    /* 异步命令展示气泡: 先插"加载中"占位, fetch 完成后回填 */
+    function localNote(title,body){var m=msgEl('assistant');var w=m.el.querySelector('.who');if(w)w.textContent='⚡ 命令';appendText(m.body,'**'+title+'**\n\n'+body);scrollBottom();return m.body;}
+    function fmtN(n){n=Number(n)||0;if(n>=1e6)return(n/1e6).toFixed(2)+'M';if(n>=1e3)return(n/1e3).toFixed(1)+'k';return String(n);}
+    function slashAsync(title,url,render){
+      var body=localNote(title,'加载中…');
+      fetch(url).then(function(r){return r.json();}).then(function(j){
+        body.innerHTML='';appendText(body,render(j));
+      }).catch(function(e){body.innerHTML='';appendText(body,'加载失败: '+e);});
+    }
+    if(cmd==='context'||cmd==='usage'){
+      slashAsync('/context 上下文用量','/api/context',function(j){
+        var tot=j.total_est_tokens||0,win=j.window||0;
+        var s=win?('窗口 '+fmtN(win)+' · 已用 '+fmtN(tot)+' ('+Math.round(tot/win*100)+'%)\n\n'):'est.'+fmtN(tot)+' tokens\n\n';
+        (j.sessions||[]).slice(0,10).forEach(function(x){s+='- '+(x.title||x.id)+' · '+x.messages+' 条 · est.'+fmtN(x.est_tokens)+'\n';});
+        return s||'(无会话)';
+      });
       return true;
+    }
+    if(cmd==='status'||cmd==='cost'){
+      slashAsync('/status 运行状态','/api/agent-status',function(j){
+        var u=j.usage||{};
+        var s='- 模型: **'+(j.provider||'?')+' / '+(j.model||'?')+'** · 模式: '+(j.mode||'?')+' · 推理投入: '+(j.effort||'?')+'\n';
+        s+='- 会话消息: '+j.messages+' 条\n';
+        s+='- Token: prompt '+fmtN(u.prompt_tokens)+' + completion '+fmtN(u.completion_tokens)+' = **'+fmtN(u.total_tokens)+'**\n';
+        s+='- 成本(估算): **$'+(j.cost_est_usd||0).toFixed(4)+'**\n';
+        var rb=j.resilience||{};
+        s+='- 韧性: 熔断 '+rb.circuit_breaker+' · 限流 '+(rb.rate_limited?'已触发':'未触发');
+        return s;
+      });
+      return true;
+    }
+    if(cmd==='tools'){
+      slashAsync('/tools 工具清单','/api/plugins',function(j){
+        var s='';(j.tools||[]).forEach(function(t){s+='- **'+(t.name||t)+'**'+(t.description?(' — '+String(t.description).split('\n')[0]):'')+'\n';});
+        return s||'(未启用工具注册表)';
+      });
+      return true;
+    }
+    if(cmd==='skills'){
+      slashAsync('/skills 技能清单','/api/skills',function(j){
+        var list=Array.isArray(j)?j:(j.skills||[]);var s='';
+        list.forEach(function(x){s+='- **'+(x.name||x.slug||'?')+'**'+(x.description?(' — '+String(x.description).split('\n')[0]):'')+'\n';});
+        return s||'(无技能)';
+      });
+      return true;
+    }
+    if(cmd==='mcp'){
+      slashAsync('/mcp 服务器状态','/api/mcp',function(j){
+        var list=j.servers||[];if(!list.length)return '(未配置 MCP 服务器)';var s='';
+        list.forEach(function(x){s+='- **'+(x.name||'?')+'** · '+(x.status||x.state||'?')+(x.tools?(' · '+x.tools.length+' 工具'):'')+'\n';});
+        return s;
+      });
+      return true;
+    }
+    if(cmd==='undo'){
+      fetch('/api/undo',{method:'POST'}).then(function(r){return r.json();}).then(function(j){
+        localNote('/undo 撤销改动', j.ok?('✅ '+(j.message||'已撤销')):('⚠️ '+(j.error||'无可撤销改动')));
+      }).catch(function(e){localNote('/undo 撤销改动','⚠️ 失败: '+e);});
+      return true;
+    }
+    if(cmd==='compact'){
+      fetch('/api/compact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:current})}).then(function(r){return r.json();}).then(function(j){
+        localNote('/compact 压缩上下文', j.ok?('✅ '+(j.message||('已压缩 '+j.compacted+' 条'))):('⚠️ '+(j.error||'压缩失败')));
+      }).catch(function(e){localNote('/compact 压缩上下文','⚠️ 失败: '+e);});
+      return true;
+    }
+    if(cmd==='help'){
+      localNote('/help Web 端可用命令',
+        '| 命令 | 作用 |\n|---|---|\n'+
+        '| `/status` `/cost` | 运行状态 + token/成本 |\n'+
+        '| `/usage` `/context` | 上下文与 token 用量 |\n'+
+        '| `/tools` | 已加载工具清单 |\n'+
+        '| `/skills` | 已安装技能 |\n'+
+        '| `/mcp` | MCP 服务器状态 |\n'+
+        '| `/undo` | 撤销最近文件改动 |\n'+
+        '| `/compact` | 压缩当前会话上下文 |\n'+
+        '| `/model` `/provider` | 切换模型/供应商(开设置面板) |\n'+
+        '| `/mode <chat\\|sync\\|auto\\|yolo>` | 切换运行模式 |\n'+
+        '| `/effort <low..max>` | 切换推理档位 |\n'+
+        '| `/plan` | 切换规划模式 |\n'+
+        '| `/diff` | 打开右侧 Diff 面板 |\n'+
+        '| `/export` | 导出会话 Markdown |\n'+
+        '| `/clear` `/new` | 清空/新建会话 |\n\n'+
+        '其余命令将作为普通消息发给 Agent。');
+      return true;
+    }
+    if(cmd==='plan'){
+      var cur=window._curMode||'chat';var next=cur==='chat'?'sync':'chat';setMode(next);return true;
     }
     if(cmd==='mode'&&arg){
       fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -2961,12 +3143,6 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       }).catch(function(){});
       return true;
     }
-    /* /model 与 /provider: 直接打开设置面板的「模型与供应商」页选模型,
-       而不是把 /model 当普通消息发给 Agent (那只会得到一句文字回复, 无法真正
-       切换模型)。
-       注意: 斜杠面板选中后会把命令补成 "<cmd> " (带尾空格) 再交回输入框, 所以
-       这里既要认 "/model" 也要认 "/model " 两种形态 —— 否则用户第一次回车
-       补全后必须再按一次回车才生效。 */
     if(cmd==='model'||cmd==='provider'||cmd==='models'){
       openSettings();
       SET.cat='模型与供应商';
@@ -2981,7 +3157,6 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       }
       return true;
     }
-    /* 其它斜杠命令 (如 /help /status /model ...) 作为普通消息发给 Agent 尝试 */
     return false;
   }
 
@@ -3007,25 +3182,38 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     }).catch(function(e){ c.innerHTML='<div class="rp-empty">读取失败: '+esc(e.message)+'</div>'; });
   }
   function renderSettingsNav(){
-    var nav=document.getElementById('settings-nav'); nav.innerHTML='';
-    /* 16 个分类靠滚动查找太慢, 顶部放一个筛选框, 输入即过滤 (筛选词保存在 SET.q,
-       renderSettingsNav 每次重建输入框, 所以值必须从 SET.q 回填) */
-    var f=document.createElement('input');
-    f.type='search'; f.id='settings-filter'; f.autocomplete='off';
-    f.placeholder='搜索设置…'; f.value=SET.q||'';
-    f.addEventListener('input',function(){SET.q=f.value;renderSettingsNav();});
-    nav.appendChild(f);
+    var nav=document.getElementById('settings-nav');
+    /* 搜索框只建一次 (nav._wired 守卫): 每次输入字符如果重建整个 nav 会销毁
+       搜索框自身导致失焦。按钮列表放在单独 .nav-btns wrap 里, 每次只重建 wrap。 */
+    if(!nav._wired){
+      nav._wired=1;
+      var f=document.createElement('input');
+      f.type='search'; f.id='settings-filter'; f.autocomplete='off';
+      f.placeholder='搜索设置…'; f.value=SET.q||'';
+      f.addEventListener('input',function(){SET.q=f.value;renderSettingsNav();});
+      nav.appendChild(f);
+      nav.addEventListener('click',function(e){
+        var b=e.target.closest('button[data-cat]');
+        if(!b)return;
+        SET.cat=b.dataset.cat;SET.q='';
+        document.getElementById('settings-filter').value='';
+        renderSettingsNav();renderSettings();
+      });
+    }
+    var oldWrap=nav.querySelector('.nav-btns');
+    if(oldWrap)oldWrap.remove();
+    var wrap=document.createElement('div');wrap.className='nav-btns';
     var q=(SET.q||'').trim().toLowerCase();
     var hit=0;
     SET_CATS.forEach(function(cat){
       if(q&&cat.toLowerCase().indexOf(q)===-1){return;}
       hit++;
       var b=document.createElement('button');
-      b.textContent=cat;
+      b.textContent=cat;b.dataset.cat=cat;
       if(cat===SET.cat)b.classList.add('active');
-      b.addEventListener('click',function(){SET.cat=cat;SET.q='';renderSettingsNav();renderSettings();});
-      nav.appendChild(b);
+      wrap.appendChild(b);
     });
+    nav.appendChild(wrap);
     if(hit===0){
       var e=document.createElement('div');e.className='nav-empty';
       e.textContent='没有匹配「'+(SET.q||'')+'」的设置项';

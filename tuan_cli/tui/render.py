@@ -49,6 +49,7 @@ class RenderMixin:
     _history_dirty: bool
     _history_screen: Optional[List[List[Tuple[str, str]]]]
     _history_width: int
+    _log_window: Any
     _mode: str
     _model_label: str
     _moon_suppressed: bool
@@ -360,8 +361,16 @@ class RenderMixin:
         每行按终端显示宽度裁剪 (CJK 宽字符感知), 防止超宽描述顶破布局。
         """
         items = self._slash_items
+        # 每帧重建点击命中表: 仅 slash 菜单 (独立 Window, 屏幕行稳定) 在此估算。
+        # trust/ask 卡渲染在虚拟视口底部、选项行不软换行 → 由 _render_conversation
+        # (对话区控件自身渲染回调, 始终运行) 填充, 见各 _fill_click_map_* 文档。
+        self._click_map = {}
         if not items:
             return []
+        try:
+            self._fill_click_map_slash(items)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("RenderMixin._render_slash_menu(): 填充点击表异常已忽略: %s", exc)
         width = self._term_width()
         visible = min(len(items), _SLASH_MAX_VISIBLE)
         start = self._slash_scroll
@@ -416,6 +425,141 @@ class RenderMixin:
             if r_i < len(rows) - 1:
                 out.append(("", "\n"))
         return out
+
+    def _fill_click_map_slash(self, items: List[str]) -> None:
+        """把 slash 菜单可见项的屏幕绝对行号写入 _click_map。
+
+        slash 菜单渲染在底部 HSplit (help_overlay → slash_menu → 输入框 → footer),
+        位于屏幕右下方。反推菜单顶部行 y0:
+
+            y0 = term_rows - footer(1) - input_h - slash_rows
+
+        若 help 浮层同时展开 (渲染在 slash 上方), 还要再减 help_rows。每个可见
+        菜单项 (range(start, start+visible)) 占 1 行 (wrap_lines=False), 第 i 项
+        屏幕行 = y0 + (i - start), 映射为 f"slash:{i}"。
+
+        仅在菜单展开时调用; 不展开时 _click_map 已清空 → 点击不误触。
+        """
+        try:
+            term_rows = int(self._app.output.get_size().rows) if self._app else 0
+        except Exception:
+            term_rows = 0
+        if term_rows <= 0:
+            try:
+                term_rows = shutil.get_terminal_size((80, 24)).lines
+            except Exception:
+                term_rows = 24
+        input_h = 1
+        try:
+            input_h = int(self._input_preferred_height())
+        except Exception:
+            input_h = 1
+        try:
+            slash_rows = int(self._slash_menu_rows())
+        except Exception:
+            slash_rows = _SLASH_MAX_VISIBLE
+        y0 = term_rows - 1 - input_h - slash_rows
+        if getattr(self, "_help_open", False):
+            try:
+                y0 -= int(self._help_overlay_rows())
+            except Exception:
+                pass
+        visible = min(len(items), _SLASH_MAX_VISIBLE)
+        start = self._slash_scroll
+        for k, i in enumerate(range(start, min(start + visible, len(items)))):
+            row_y = y0 + k
+            if 0 <= row_y < term_rows:
+                self._click_map[int(row_y)] = f"slash:{i}"
+
+    # ---- trust/ask 卡点击命中 (路径 A: _click_map 估算, 不依赖 write_to_screen) ----
+    # 卡片渲染在虚拟视口底部 (`_scrolled_lines` 末尾 append → `_viewport_slice` 切片
+    # 后位于可见末尾), 内容按 `_box_width()` 裁剪, **远窄于** `_log_width()` 对话区宽,
+    # 选项行 (如 `› 1. 信任此文件夹（完整权限）`) 永不触发 wrap_lines 软换行 → 行高恒
+    # 为 1。因此选项的逻辑行索引 == 屏幕绝对行号, 直接用视口总行数反推即可命中。
+    # (问题正文/命令正文用 _wrap_dw 折行, 但都在选项行**之前**, 不影响选项行偏移。)
+
+    def _view_rows_for_click(self) -> int:
+        """返回当前视口的可见行数 (供 trust/ask 点击命中反推绝对行号)。
+
+        优先取 `_MeasuredWindow.measured_height` (prompt_toolkit 上一帧 write_to_screen
+        写入的真实高度); 首帧未记录时退化为 `_viewport_rows()` 估算, 与切片逻辑同源,
+        两帧后收敛为精确值。
+        """
+        try:
+            h = int(getattr(self._log_window, "measured_height", 0) or 0)
+            if h > 0:
+                return h
+        except Exception:
+            pass
+        try:
+            return int(self._viewport_rows())
+        except Exception:
+            return 0
+
+    def _fill_click_map_trust(self) -> None:
+        """把信任确认卡两个选项的屏幕绝对行号写入 _click_map (value="trust:0"/"trust:1")。
+
+        卡片在虚拟视口内的布局 (见 _render_trust_confirm):
+            行 0          顶部 inset 留白 (_menu_blank)
+            行 1          标题 "信任此文件夹？"
+            行 2          文件夹路径
+            行 3..3+D-1   描述 (每行 1 行, D = 行数)
+            行 3+D        "选项:" 标头
+            行 4+D        选项 0 ("› 1. 信任…")
+            行 5+D        选项 0 描述
+            行 6+D        选项 1 ("  2. 不信任")
+            行 7+D        选项 1 描述
+            行 8+D        底部 inset 留白
+            行 9+D        footer 提示
+
+        视口可见行数 = vp; 卡片是 `_scrolled_lines` 末尾 append 的内容, 首行 = vp - 卡片
+        总行数 (10+D)。选项 0 绝对行 = vp - (10+D) + (4+D) = vp - 6; 选项 1 = vp - 4。
+        """
+        try:
+            desc_lines = len(t("tui.trust_desc").split("\n"))
+            vp = self._view_rows_for_click()
+            if vp <= 0:
+                return
+            card_total = 10 + desc_lines
+            base = vp - card_total
+            for k, offset in ((0, 4 + desc_lines), (1, 6 + desc_lines)):
+                row_y = base + offset
+                if 0 <= row_y < vp:
+                    self._click_map[int(row_y)] = f"trust:{k}"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("RenderMixin._fill_click_map_trust(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+    def _fill_click_map_ask(self) -> None:
+        """把提问卡每个选项的屏幕绝对行号写入 _click_map (value="ask:i")。
+
+        卡片在虚拟视口内的布局 (见 _render_ask_card, 有选项时):
+            行 0                    顶部 inset 留白
+            行 1                    标题 "? 模型需要你拍板"
+            行 2..2+Q-1             问题正文折行 (Q = 折行后行数, 可能 > 原始行数)
+            行 2+Q                  空行 (opts 非空时的前置空行)
+            行 3+Q .. 3+Q+N-1       选项 i (每选项 1 行, 行内 clip_dw 不折行)
+            行 3+Q+N                选项提示 (↑↓ 选择…)
+            行 4+Q+N                底部 inset 留白
+
+        选项 i 绝对行 = vp - (4+Q+N) + (3+Q+i) = vp - 1 - N + i。
+        Q 在运行中抵消 —— 选项紧贴视口底部向上反推, 与问题折行高度无关。
+        """
+        try:
+            pending = self._ask_pending or {}
+            opts: List[str] = list(pending.get("options") or [])
+            if not opts:
+                return  # 无预设选项 (自由输入) 无可点目标
+            n = len(opts)
+            vp = self._view_rows_for_click()
+            if vp <= 0:
+                return
+            base = vp - (4 + n)
+            for i in range(n):
+                row_y = base + i
+                if 0 <= row_y < vp:
+                    self._click_map[int(row_y)] = f"ask:{i}"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("RenderMixin._fill_click_map_ask(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
     def _render_mention_menu(self) -> Any:
         """"@" 文件内联建议面板: 高亮行 + 文件路径 + 提示 (Claude Code 同款)。
@@ -1069,6 +1213,14 @@ class RenderMixin:
         回看上面记录"的关键: 内容再长也只渲染可见的那几行, 翻页即改切片起点。
         """
         screen = self._viewport_slice(self._scrolled_lines())
+        # trust/ask 卡渲染在虚拟视口底部、选项行按 box 宽度裁剪不软换行 → 选项的
+        # 逻辑行索引 == 屏幕绝对行号, 切片完成后按视口可见行数反推绝对行填进
+        # _click_map (slash 菜单由 _render_slash_menu 独立填; 二者不同屏, 不冲突)。
+        # 仅在卡片可见时写入, 防止关闭后残留坐标被点击误触。
+        if self._trust_pending:
+            self._fill_click_map_trust()
+        if self._ask_pending:
+            self._fill_click_map_ask()
         if not screen:
             return [("class:textdim", t("tui.ready_empty"))]
         flat: List[Tuple[str, str]] = []

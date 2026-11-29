@@ -88,6 +88,13 @@ _SSE_HEARTBEAT_SEC = 10.0
 
 _APPROVALS_LOCK = threading.Lock()
 
+# Agent `ask_user` 工具挂起的问题: {request_id: {"event": Event, "answer": str}}
+# 与 _APPROVALS 同源设计 —— 跑在 agent worker 线程上的 _ask_user_web() 阻塞等
+# threading.Event; 前端 POST /api/ask 命中 /api/ask → resolve_ask() 把答案写回并
+# set event, worker 线程拿到字符串继续跑。超时按"用户未回答"降级。
+_QUESTIONS: dict[str, dict[str, Any]] = {}
+_QUESTIONS_LOCK = threading.Lock()
+
 # 当前正在跑的对话轮 → 其 SSE 事件队列 (按线程标识索引)。
 # agent.run 的 on_* 回调与 confirm 回调都跑在同一个 worker 线程上,
 # 因此用 thread ident 就能把"审批请求"推给正确的那条 SSE 流。
@@ -96,6 +103,26 @@ _ACTIVE_CHAT: dict[int, queue.Queue[tuple[str, Any]]] = {}
 
 def _sse(kind: str, data: Any) -> str:
     return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+class _WebAskUI:
+    """Agent `ask_user` 工具的 web 适配器 (注入到 agent.ctx.ui)。
+
+    TUI 下 ctx.ui 是 TuiUI; Web 下换成本类。session_tools._ask_user_handler
+    优先探测 ctx.ui.ask_user，命中即走弹窗流程，不再掉到 sys.stdin。
+    """
+
+    def __init__(self, ask_fn: Callable[..., str]) -> None:
+        # ask_fn: WebServer._ask_user_web(question, options) -> str
+        self._ask_fn = ask_fn
+
+    def ask_user(self, question: str, options: Optional[list[str]] = None) -> str:
+        """向前端推 ask 弹窗并阻塞等答案; 超时返回默认继续文本。"""
+        try:
+            return self._ask_fn(str(question), list(options) if options else None)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("_WebAskUI.ask_user(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return ""
 
 
 # ---------------------------------------------------------------- 安全引擎 (懒加载单例)
@@ -564,6 +591,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/context":
             self._json(200, {"ok": True, **self._owner.context_info()})
             return
+        if path == "/api/agent-status":
+            self._json(200, self._owner.agent_status())
+            return
         if path == "/api/mcp":
             self._json(200, {"ok": True, "servers": self._owner.mcp_status()})
             return
@@ -896,6 +926,21 @@ class _WebHandler(BaseHTTPRequestHandler):
             ok = self._owner.resolve_approval(
                 str(body.get("id") or ""), str(body.get("decision") or "deny"))
             self._json(200, {"ok": ok})
+            return
+        if path == "/api/ask":
+            # Agent ask_user 弹窗的答案回填 (与 /api/approve 同源)
+            body = self._read_body()
+            ok = self._owner.resolve_ask(
+                str(body.get("id") or ""), str(body.get("answer") or ""))
+            self._json(200, {"ok": ok})
+            return
+        if path == "/api/undo":
+            self._json(200, self._owner.undo_last())
+            return
+        if path == "/api/compact":
+            body = self._read_body()
+            res = self._owner.compact_session(str(body.get("session") or ""))
+            self._json(200 if res.get("ok") else 400, res)
             return
         if path == "/api/plugins/toggle":
             body = self._read_body()
@@ -2473,6 +2518,97 @@ class WebServer:
         except Exception as exc:  # noqa: BLE001
             return f"git diff 失败: {exc}"
 
+    # ---------------- Agent 状态聚合 (供 web 端 /status /usage /cost slash) ----------------
+    def agent_status(self) -> dict[str, Any]:
+        """聚合 agent 运行状态 + token 用量 + 成本, 对应 TUI 的 /status + /usage + /cost。"""
+        cfg: Any = None
+        try:
+            cfg = self.kernel.require("config") if self.kernel is not None else None
+        except Exception:
+            cfg = None
+        prov = str(cfg.get("model.provider", "?")) if cfg else "?"
+        model = str(cfg.get("model.model", "?")) if cfg else "?"
+        effort = str(cfg.get("agent.effort", "high")) if cfg else "high"
+        mode = ""
+        try:
+            mode = str(cfg.mode) if cfg else ""
+        except Exception:
+            mode = ""
+        # 取任意一个活跃 agent (最近构建的那一个)
+        agent = None
+        with _SESSIONS_LOCK:
+            for s in _SESSIONS.values():
+                a = s.get("agent")
+                if a is not None:
+                    agent = a
+        usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        ctx_stats: dict[str, Any] = {}
+        resilience: dict[str, Any] = {}
+        msg_count = 0
+        if agent is not None:
+            usage = dict(getattr(agent, "total_usage", usage) or usage)
+            try:
+                ctx_stats = agent.context_stats() or {}
+            except Exception:
+                ctx_stats = {}
+            try:
+                resilience = agent.resilience_status() or {}
+            except Exception:
+                resilience = {}
+            msg_count = len(getattr(agent, "messages", []) or [])
+        pt = int(usage.get("prompt_tokens", 0))
+        ct = int(usage.get("completion_tokens", 0))
+        # 成本估算 (deepseek 量级: 输入 $0.14/M, 输出 $0.28/M), 仅估算非账单
+        cost = pt / 1e6 * 0.14 + ct / 1e6 * 0.28
+        return {
+            "ok": True,
+            "provider": prov, "model": model, "effort": effort, "mode": mode,
+            "messages": msg_count,
+            "usage": {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct},
+            "cost_est_usd": round(cost, 4),
+            "context": ctx_stats,
+            "resilience": {
+                "circuit_breaker": (resilience.get("circuit_breaker") or {}).get("state", "n/a"),
+                "rate_limited": bool((resilience.get("rate_limiter") or {}).get("active")),
+            },
+        }
+
+    # ---------------- Undo / Compact (供 web 端 slash, 事务化账本优先) ----------------
+    def undo_last(self) -> dict[str, Any]:
+        """撤销最近一次文件改动 (事务化账本优先, 无账本时明确报错而非误用 git)。"""
+        agent = None
+        with _SESSIONS_LOCK:
+            for s in _SESSIONS.values():
+                a = s.get("agent")
+                if a is not None:
+                    agent = a
+        ledger = None
+        if agent is not None:
+            ctx = getattr(agent, "ctx", None)
+            ledger = getattr(ctx, "ledger", None) if ctx is not None else None
+        if ledger is not None and not ledger.empty():
+            try:
+                undone = ledger.undo_last(1)
+                ledger.persist()
+                if undone:
+                    return {"ok": True, "message": "; ".join(str(d) for d in undone)}
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "error": f"撤销失败: {exc}"}
+        return {"ok": False, "error": "无可撤销的改动 (账本为空; 仅记录本次会话内 Agent 的文件改动)"}
+
+    def compact_session(self, session_id: Optional[str] = None) -> dict[str, Any]:
+        """压缩当前会话上下文 (对应 TUI /compact)。"""
+        with _SESSIONS_LOCK:
+            s = _SESSIONS.get(session_id or "")
+            agent = s.get("agent") if s else None
+        if agent is None:
+            return {"ok": False, "error": "当前会话没有活跃 Agent"}
+        try:
+            n = agent.compact()
+            return {"ok": True, "compacted": n, "message": f"已压缩 {n} 条消息到摘要"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": f"压缩失败: {exc}"}
+
     def context_info(self) -> dict[str, Any]:
         """上下文与 token 用量 (按会话统计字符数并估算 token)。
 
@@ -3067,6 +3203,47 @@ class WebServer:
             rec["event"].set()
         return True
 
+    # ---------------- Agent `ask_user` 工具 (web 弹窗提问) ----------------
+    def _ask_user_web(self, question: str,
+                      options: Optional[list[str]] = None) -> str:
+        """把 Agent 的 ask_user 提问转成前端弹窗并阻塞等待答案。
+
+        - 跑在 agent worker 线程: 用 thread ident 找到当前轮的 SSE 队列,
+          把 ("ask", {...}) 事件推进队列 (与 _ask_approval 同源)。
+        - 前端弹窗收集答案后 POST /api/ask → resolve_ask() 回填答案并 set event。
+        - 超时 (300s) / 无 UI 上下文 / 异常时, 返回安全的"未回答"文本,
+          由 session_tools 按"用户未回答"分支处理 (不中断 agent)。
+        """
+        q = _ACTIVE_CHAT.get(threading.get_ident())
+        if q is None:
+            log.debug("_ask_user_web(): 无 UI 上下文 (无 _ACTIVE_CHAT), 返回默认继续文本")
+            return ""
+        req_id = uuid.uuid4().hex[:8]
+        ev = threading.Event()
+        with _QUESTIONS_LOCK:
+            _QUESTIONS[req_id] = {"event": ev, "answer": ""}
+        try:
+            q.put(("ask", {"id": req_id,
+                           "question": str(question or ""),
+                           "options": list(options or [])}))
+            got = ev.wait(timeout=300)
+        finally:
+            with _QUESTIONS_LOCK:
+                rec = _QUESTIONS.pop(req_id, None)
+        if not got:
+            return ""  # 超时: 按"用户未回答"处理
+        return str(rec.get("answer") or "") if rec else ""
+
+    def resolve_ask(self, req_id: str, answer: str) -> bool:
+        """前端 ask_user 弹窗的答案回填 (与 resolve_approval 同源)。"""
+        with _QUESTIONS_LOCK:
+            rec = _QUESTIONS.get(req_id)
+            if rec is None:
+                return False
+            rec["answer"] = str(answer or "")
+            rec["event"].set()
+        return True
+
     # ---------------- 模式 / 推理投入 / 工作区信任 / git / 斜杠命令 ----------------
     def _cfg(self) -> Any:
         """取配置对象; 无 kernel 时返回 None (调用方自降级)。"""
@@ -3601,6 +3778,14 @@ class WebServer:
         # exclude_tools: 面板上被关掉的工具 (热插拔)
         agent = create_agent(self.kernel, self.workspace, confirm=self._ask_approval,
                              exclude_tools=tuple(sorted(self._disabled_tools)))
+        # 注入 ask_user web 适配器: Agent 的 ask_user 工具走前端弹窗而非 sys.stdin。
+        # 覆盖 create_agent 中的 _shared_ui 默认值 (web 模式下 _shared_ui 会落到
+        # TUI / input() 分支)。
+        try:
+            if getattr(agent, "ctx", None) is not None:
+                agent.ctx.ui = _WebAskUI(self._ask_user_web)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("WebServer.make_agent(): 注入 ctx.ui 失败(ask_user 将降级): %s", exc)
         # 应用 Web 工作台内的模式/推理投入覆盖 (若有)
         me = self.mode_effort()
         try:

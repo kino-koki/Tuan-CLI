@@ -27,6 +27,7 @@ class InteractMixin:
     _boot_error: Any
     _booting: Any
     _busy: Any
+    _click_map: Dict[int, str]
     _cancel_requested: Any
     _close_session_picker: Callable[..., Any]
     _close_slash_menu: Callable[..., Any]
@@ -256,7 +257,10 @@ class InteractMixin:
                 if name == "SCROLL_DOWN":
                     self._mouse_wheel(event, up=False)
                     return
-                # 点击/移动: 不消费, 交回默认 (终端自己做选中复制)
+                if name == "MOUSE_UP":
+                    self._on_click(event)
+                    return
+                # 其余 (MOUSE_DOWN/MOUSE_MOVE 等): 不消费, 交回终端原生拖选复制
 
             @kb.add("s-up")
             def _(event: Any) -> None:
@@ -450,6 +454,43 @@ class InteractMixin:
 
             return kb
 
+    def _apply_vim_mode(self) -> None:
+        """按偏好设置输入框编辑模式 (vim NORMAL/INSERT 状态机由 prompt_toolkit 驱动)。
+
+        prompt_toolkit 的默认绑定里已含完整 vi 键位 (i/a/o 进 INSERT, Esc 回 NORMAL,
+        hjkl/w/b/0/$/^ 移动, % 括号配对, 复制粘贴等), 且每个绑定都按 ``vi_mode()`` /
+        ``insert_mode()`` 过滤。这些 filter 每次按键时读 ``app.editing_mode`` 的**当前值**,
+        因此只要切换 ``app.editing_mode`` 即可, 不需要重建 KeyBindings。
+        """
+        enabled = False
+        try:
+            from ..ui import prefs as _prefs
+            enabled = bool(_prefs.vim_mode())
+        except Exception as exc:  # noqa: BLE001 - 偏好不可用时保持 emacs
+            log.debug("InteractMixin._apply_vim_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+        self._vim_mode_enabled = enabled
+        if self._app is None:
+            return
+        self._set_editing_mode(enabled)
+
+    def _set_editing_mode(self, enabled: bool) -> None:
+        """把 app.editing_mode 切到 VI / EMACS (filter 读当前值, 切换即时生效)。"""
+        if self._app is None:
+            return
+        try:
+            from prompt_toolkit.application.application import EditingMode
+            self._app.editing_mode = EditingMode.VI if enabled else EditingMode.EMACS
+        except Exception as exc:  # noqa: BLE001 - 模式切换失败不影响输入
+            log.warning("InteractMixin._set_editing_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+    def _on_vim_mode_changed(self, enabled: bool) -> None:
+        """prefs.set_vim_mode 的回调: 会话内热切换 (/vim on|off) 即时改编辑模式。
+
+        以弱引用注册 (见 prefs.add_listener), TUI 实例被回收后自动注销。
+        """
+        self._vim_mode_enabled = bool(enabled)
+        self._set_editing_mode(bool(enabled))
+
     def _handle_enter(self, event: Any) -> None:
             # 模型提问态优先级最高: 模型在等用户拍板, 输入框此刻就是选项答复通道
             # (↑↓ 已由键位路由到 _ask_move; Enter 取高亮项 / 编号 / 自由文本)。
@@ -608,3 +649,48 @@ class InteractMixin:
                 event.app.invalidate()
             except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
                 log.warning("InteractMixin._mouse_wheel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+    def _on_click(self, event: Any) -> None:
+            """左键 MOUSE_UP 点击: 命中卡片/菜单可见选项时触发对应动作。
+
+            坐标来源: render 阶段把各选项的屏幕绝对行号写入 ``_click_map``
+            (key=屏幕行 0 起, value="target:idx")。点击时按 y 反查并分发:
+            trust/ask/slash。MOUSE_DOWN 不消费 (保留终端拖选起点), 仅 MOUSE_UP
+            触发动作 —— 与终端原生复制可共存。
+            命中后调用 invalidate 让 prompt_toolkit 重绘, 但本身不消费事件
+            (返回 None), 让终端继续完成后续处理。
+            """
+            try:
+                data = getattr(event, "data", None)
+                pos = getattr(data, "position", None)
+                if not pos or len(pos) < 2:
+                    return
+                y = int(pos[1])
+                # 点击后清空映射: 下帧渲染时会重新填充, 避免滞留旧坐标误触。
+                target = self._click_map.pop(y, None)
+                self._click_map.clear()
+                if not target:
+                    return
+                if target.startswith("trust:"):
+                    idx = int(target.split(":", 1)[1])
+                    self._trust_index = 0 if idx == 0 else 1
+                    self._resolve_trust("y" if idx == 0 else "n")
+                elif target.startswith("ask:"):
+                    idx = int(target.split(":", 1)[1])
+                    pending = self._ask_pending or {}
+                    opts = pending.get("options") or []
+                    if 0 <= idx < len(opts):
+                        self._ask_index = idx
+                        self._resolve_ask("")
+                elif target.startswith("slash:"):
+                    idx = int(target.split(":", 1)[1])
+                    # 守卫: 仅当菜单当前展开才响应, 防止关闭后残留坐标误触。
+                    if self._slash_open and 0 <= idx < len(self._slash_items):
+                        self._slash_index = idx
+                        self._accept_slash(event)
+                try:
+                    event.app.invalidate()
+                except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
+                    log.warning("InteractMixin._on_click(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("InteractMixin._on_click(): 鼠标点击处理异常已忽略(设计内降级, 不改控制流): %s", exc)

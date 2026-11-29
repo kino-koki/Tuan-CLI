@@ -107,6 +107,10 @@ class StateMixin:
         self._slash_metas: List[str] = []
         # C-3.5: slash 命令最近使用历史 (MRU, 最近 10 条; 仅会话内存态, 不落盘)
         self._slash_history: List[str] = []
+        # 鼠标点击命中表: key=屏幕绝对行 (0 起), value="target:idx" (如 "slash:3")。
+        # render 阶段每帧填充 (先清空), 鼠标 MOUSE_UP 处理器按 y 反查并分发动作。
+        # 仅在对应卡片/菜单可见时才有映射项, 不可见时不写入 → 点击不会误触。
+        self._click_map: Dict[int, str] = {}
         # "@" 文件内联建议 (Claude Code 同款 prompt_suggestions): 输入 "@<partial>"
         # 时在输入框上方弹出工作区文件候选, ↑↓ 选择, Enter/Tab 确认替换 token,
         # Esc 关闭。状态与 slash 面板平行 (互斥展开)。
