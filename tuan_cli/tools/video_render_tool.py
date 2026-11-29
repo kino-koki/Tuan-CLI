@@ -161,11 +161,7 @@ class VideoRenderPlugin(Plugin):
                 "properties": {
                     "prompt": string_prop("内容描述 (简单模式, 用作标题文本; 与 nodes_json 二选一)"),
                     "nodes_json": string_prop(
-                        "节点数组 JSON (高级模式, 自由组合运动图形; 与 prompt 二选一)。"
-                        "示例: [{\"type\":\"bg\",\"start\":0,\"end\":5,\"color\":\"#10121a\"},"
-                        "{\"type\":\"title\",\"start\":0.2,\"end\":4.8,\"text\":\"Hello\","
-                        "\"anim\":\"slide\"},{\"type\":\"code\",\"start\":1,\"end\":5,"
-                        "\"code\":\"print('hi')\",\"language\":\"python\"}]"
+                        "节点数组 JSON (高级模式, 与 prompt 二选一; 用视频生成或脚本自动组装节点)。"
                     ),
                     "out_path": string_prop("输出 mp4 文件名 (可选, 默认 video-<ts>.mp4)"),
                     "width": {"type": "integer", "description": "视频宽度 (默认 1280, 上限 7680)"},

@@ -99,10 +99,9 @@ class ToolSearchPlugin(Plugin):
         registry.register(Tool(
             name="tool_search",
             description=(
-                "按关键词检索**未直接暴露在工具列表里**的长尾工具 (deferred/extended), "
-                "返回其完整参数 schema, 可直接按返回的签名调用。"
-                "当你需要做某件专门的事 (如 ext_* 引擎 / codedev_* / pipeline_* / "
-                "图像生成 / 沙箱 / 模板 / 代码图谱) 但当前工具列表里找不到时, 先用本工具检索。"
+                "按关键词检索未直接暴露在工具列表里的长尾工具 (deferred/extended), "
+                "返回完整参数 schema 可直接调用。需要专门的事 (ext_*/codedev_*/"
+                "pipeline_*/图像/沙箱/模板/代码图谱) 但列表找不到时先检索。"
             ),
             parameters={
                 "type": "object",

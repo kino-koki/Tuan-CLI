@@ -219,12 +219,9 @@ class GhToolPlugin(Plugin):
         registry.register(Tool(
             name="gh",
             description=(
-                "GitHub 只读集成工具 (绝不修改 GitHub 状态): "
-                "op=borrow 自主借鉴相似开源实现 (带署名, 非全抄, 主用); "
-                "op=search_repos / search_code 搜索仓库/代码; "
-                "op=repo_view 查看仓库概览; "
-                "op=api 执行任意只读 GET API (路径含 POST/PATCH/PUT/DELETE 等"
-                "写/删方法词会被拒绝)。写操作请由用户通过本机 gh 执行。"
+                "GitHub 只读集成 (绝不改 GitHub 状态): borrow 借鉴相似开源实现"
+                " (带署名); search_repos/search_code 搜索; repo_view 概览; "
+                "api 任意只读 GET (路径含 POST/PATCH/PUT/DELETE 写词被拒)。"
             ),
             parameters={
                 "type": "object",

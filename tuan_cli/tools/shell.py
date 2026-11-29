@@ -995,8 +995,7 @@ def _start_background(ctx: ToolContext, command: str, timeout: int = 0) -> str:
 bg_shell_action_prop = {
     "type": "string",
     "enum": ["status", "logs", "wait", "cancel", "list", "prune"],
-    "description": "操作: status=查状态; logs=取输出尾部; wait=阻塞等待结束; "
-                   "cancel=终止; list=列出全部后台任务; prune=清理已结束任务的占位",
+    "description": "status=查状态/logs=取尾/wait=等待/cancel=终止/list=列/prune=清",
 }
 
 
