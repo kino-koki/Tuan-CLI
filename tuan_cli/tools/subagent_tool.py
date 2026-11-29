@@ -294,7 +294,7 @@ def _list_agents(ctx: ToolContext) -> str:
 
 
 REGISTRY_DIR_EXPLAIN = (
-    "命名 agent 放 .claude/agents/ (frontmatter 声明 name/description/tools)"
+    " .claude/agents/ 放 md (frontmatter: name/description/tools)"
 )
 
 
@@ -324,8 +324,8 @@ class SubagentPlugin(Plugin):
                     "skills": string_prop("逗号分隔的技能名列表 (可选, 子代理启动时预加载)"),
                     "exclude_tools": string_prop("逗号分隔的工具名列表 (可选, 从子代理工具集中排除)"),
                     "name": string_prop(
-                        "命名 agent 名 (可选; 命中 .claude/agents/ 定义则作为"
-                        "系统提示+工具白名单/排除, agents_list 查看可用)"
+                        "命名 agent 名 (可选; 命中 .claude/agents/ 则作为系统提示+"
+                        "工具白名单, agents_list 查看可用)"
                         + REGISTRY_DIR_EXPLAIN),
                     "timeout": {"type": "integer", "description": "超时秒(默认180)"},
                     "run_in_background": {"type": "boolean", "default": False,

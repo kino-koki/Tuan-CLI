@@ -35,15 +35,11 @@ class AgentType:
 _BUILTIN_TYPES: list[AgentType] = [
     AgentType(
         name="general-purpose",
-        description=(
-            "通用研究与多步执行, 拥有与主代理相同全部工具。"
-        ),
+        description="通用研究与多步执行, 拥有与主代理相同全部工具。",
     ),
     AgentType(
         name="explore",
-        description=(
-            "只读代码库探索, 跨文件搜索/梳理调用链; 无法写文件。"
-        ),
+        description="只读探索, 跨文件搜索/梳理调用链; 无法写文件。",
         system_extra=(
             "你是代码库探索专家。只做只读调查: 定位代码、梳理调用链、汇总事实。\n"
             "不得修改任何文件或系统状态; 结论必须给出具体文件路径 (尽量带行号) 作为依据。"
@@ -52,9 +48,7 @@ _BUILTIN_TYPES: list[AgentType] = [
     ),
     AgentType(
         name="plan",
-        description=(
-            "只读规划, 先探索再产出分步实施计划; 不改代码。"
-        ),
+        description="只读规划, 先探索再产出分步实施计划; 不改代码。",
         system_extra=(
             "你是软件架构规划专家。先充分阅读相关代码, 再输出一份可执行的"
             "分步实施计划: 每步写明改动哪个文件的哪个函数、为什么这么改,"

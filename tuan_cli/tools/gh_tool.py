@@ -231,7 +231,7 @@ class GhToolPlugin(Plugin):
                         "enum": list(_OPS),
                         "description": (
                             "borrow=借鉴相似实现(主用); search_repos/search_code=搜索; "
-                            "repo_view=仓库概览; api=只读GET"),
+                            "repo_view=概览; api=只读GET"),
                     },
                     "task": string_prop("借鉴任务描述 (op=borrow, 与 query 等价)"),
                     "query": string_prop("搜索/借鉴关键词"),
