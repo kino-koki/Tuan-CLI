@@ -76,7 +76,6 @@ class Router:
         # 而不是孤立判断单条 Trigger。线程安全 (TUI 前台收消息, Watchdog 后台读)。
         self._ctx: deque[dict[str, Any]] = deque(maxlen=40)
         self._ctx_lock = threading.RLock()
-        self._ctx_ts = 0.0
 
     def attach(self, worker_pool: Any, bus: Any) -> None:
         self._worker_pool = worker_pool
@@ -118,7 +117,6 @@ class Router:
         }
         with self._ctx_lock:
             self._ctx.append(entry)
-            self._ctx_ts = time.time()
             # 跨任务上下文落盘: 崩溃/重启后 recent_context() 仍可用。
             store = self._store
         if store is not None:
@@ -143,9 +141,10 @@ class Router:
         if not items:
             return 0
         with self._ctx_lock:
-            for it in items:
+            # 按 ts 升序回填: 保证 recent_context() 的"最近上下文"是时间序
+            # (磁盘条目若乱序, 研判 prompt 拼接的"近期对话"会错位)。
+            for it in sorted(items, key=lambda e: e.get("ts", 0.0)):
                 self._ctx.append(it)
-            self._ctx_ts = max((it.get("ts", 0.0) for it in items), default=self._ctx_ts)
         return len(items)
 
     def recent_context(self, limit: int = 10) -> list[dict[str, Any]]:

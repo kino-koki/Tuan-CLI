@@ -1125,7 +1125,7 @@ def test_context_persisted_and_restored(tmp_path):
     assert len(ctx) == 2, f"重启后应恢复 2 条上下文: {ctx}"
     assert ctx[0]["content"] == "排查登录超时"
     assert ctx[1]["content"] == "定位到限流配置"
-    assert eng2.router._ctx_ts > 0
+    assert ctx[1].get("ts", 0) > 0
     eng2.stop()
 
 
