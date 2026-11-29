@@ -410,7 +410,21 @@ class InteractMixin:
                     self._tb_stop()
                     return
 
-            @_bind("panel_close", "escape")
+            # Esc 只在「有面板/菜单打开」时才由我们接管 (filter 为假时不匹配)。
+            # prompt_toolkit 的键位处理只调用 matches[-1] (后注册者胜出), 我们的
+            # 绑定若无条件接管 Esc, 会吞掉 vi 模式默认绑定 _back_to_navigation
+            # (INSERT -> NORMAL), 导致 /vim on 后 Esc 无法回 NORMAL。
+            from prompt_toolkit.filters import Condition as _Cond
+
+            def _panel_open_filter() -> _Cond:
+                """Esc 绑定的 filter: 仅当有面板/菜单打开时为真。"""
+                return _Cond(lambda: bool(
+                    self._sp_panel or self._tb_panel
+                    or getattr(self, "_mcp_visible", False)
+                    or self._mention_open or self._slash_open
+                    or self._help_open))
+
+            @_bind("panel_close", "escape", filter=_panel_open_filter())
             def _(event: Any) -> None:
                 # Esc 逐层关闭: 面板 > 审计 > diff > "@" 面板 > "/" 命令面板
                 if self._sp_panel:

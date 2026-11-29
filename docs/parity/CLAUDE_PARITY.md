@@ -256,7 +256,7 @@ fully_superior = (
 |---|---|---|---|---|
 | `fullscreen_tui` | 已对齐 | — | fullscreen TUI — prompt_toolkit/rich 全屏 TUI 与审批覆盖层 | `tui.py`, `fullscreen.py` |
 | `codex_tui_parity` | **领先** | — | (none — CC TUI is proprietary, no public parity matrix) — 13 轮把 165 个 Codex TUI 模块做成可机器核验矩阵（键位/布局/组件树/文案），CC 无可对等的公开可核验对齐层 | ``, `TUI_PARITY.md` |
-| `vim_mode` | 部分 | B10 | Vim mode (/vim), % motion, chord support — 有 vim_search 与 keymap 上下文，但缺完整 NORMAL/INSERT 状态机与 % 匹配 | `keymap.py`, `vim_search.py` |
+| `vim_mode` | 已对齐 | B10 | Vim mode (/vim), % motion, chord support — `/vim on\|off` 切换 prompt_toolkit VI 编辑模式 (NORMAL/INSERT 双态: i/a/o 进 INSERT, Esc 回 NORMAL, hjkl/w/b/0/$/^ 移动, % 括号配对, 完整 vi 键位), 持久化 `ui.vim_mode`, 偏好变更即时热切换; panel_close 的 Esc 加 filter 仅在面板打开时匹配, 不劫持 vi 的 Esc→NORMAL | `tui/interact.py`, `tui/tui.py`, `ui/prefs.py`, `cli/cmd_slash.py`, `cli/slash_tier.py`, `tests/test_tui_vim_mode.py` |
 | `keybindings_chords` | 已对齐 | B10 | /keybindings, ~/.tuan/keybindings.json, chords — 用户可编辑键位文件与和弦序列 (动作→键序列覆盖, 含 c-t x 和弦) | `tui/keybindings.py`, `tui/interact.py`, `cli/cmd_slash.py`, `tests/test_tui_keybindings.py` |
 | `statusline` | 已对齐 | B10 | status line / cost in status line — 自定义状态行: `/statusline <命令>` 后台执行 + 15s 缓存, 输出截断 120 字符显示在底栏 git 分支后, `off` 清除, 持久化 config.yaml 的 `ui.statusline_command` | `ui/prefs.py`, `tui/render.py`, `cli/cmd_slash.py`, `tests/test_tui_statusline.py` |
 | `output_styles` | 已对齐 | B10 | Output styles (Explanatory / Learning) — `/output-style` 切换 default/concise/explanatory/learning 或自定义风格文件, 持久化 `ui.output_style`, agent 构建 prompt 时注入 | `core/prompts.py`, `cli/cmd_slash.py`, `config/defaults.py`, `tests/test_output_style.py`, `tests/test_output_style_cmd.py` |
