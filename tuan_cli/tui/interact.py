@@ -258,6 +258,9 @@ class InteractMixin:
             # ---- "/" 命令面板: Tab 确认填入, ↑↓ 游走菜单 (关闭时回退默认行为), Esc 关闭 ----
             @kb.add("c-i")  # Tab
             def _(event: Any) -> None:
+                if self._mention_open and self._mention_items:
+                    self._accept_mention(event)
+                    return
                 if self._slash_open and self._slash_items:
                     self._accept_slash(event)
                     return
@@ -281,6 +284,10 @@ class InteractMixin:
                     return
                 if self._trust_pending:
                     self._trust_index = 1
+                    event.app.invalidate()
+                    return
+                if self._mention_open and self._mention_items:
+                    self._mention_move(1)
                     event.app.invalidate()
                     return
                 if self._slash_open and self._slash_items:
@@ -309,6 +316,10 @@ class InteractMixin:
                     return
                 if self._trust_pending:
                     self._trust_index = 0
+                    event.app.invalidate()
+                    return
+                if self._mention_open and self._mention_items:
+                    self._mention_move(-1)
                     event.app.invalidate()
                     return
                 if self._slash_open and self._slash_items:
@@ -386,7 +397,7 @@ class InteractMixin:
 
             @kb.add("escape")
             def _(event: Any) -> None:
-                # Esc 逐层关闭: 面板 > 审计 > diff > "/" 命令面板
+                # Esc 逐层关闭: 面板 > 审计 > diff > "@" 面板 > "/" 命令面板
                 if self._sp_panel:
                     self._close_session_picker()
                     event.app.invalidate()
@@ -397,6 +408,10 @@ class InteractMixin:
                     return
                 if getattr(self, "_mcp_visible", False):
                     self.toggle_mcp_status()
+                    event.app.invalidate()
+                    return
+                if self._mention_open:
+                    self._close_mention_menu()
                     event.app.invalidate()
                     return
                 if self._slash_open:
@@ -432,6 +447,10 @@ class InteractMixin:
                 self._resolve_ask(self._input.text)
                 self._input.buffer.reset()
                 event.app.invalidate()
+                return
+            # "@" 文件内联建议展开: Enter 确认高亮文件 (替换 token, 不直接执行)
+            if self._mention_open and self._mention_items:
+                self._accept_mention(event)
                 return
             # Kimi 面板确认: 会话选择器 Enter=恢复, 任务浏览器 Enter=看输出
             if self._sp_panel:

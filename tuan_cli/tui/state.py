@@ -83,6 +83,16 @@ class StateMixin:
         self._slash_metas: List[str] = []
         # C-3.5: slash 命令最近使用历史 (MRU, 最近 10 条; 仅会话内存态, 不落盘)
         self._slash_history: List[str] = []
+        # "@" 文件内联建议 (Claude Code 同款 prompt_suggestions): 输入 "@<partial>"
+        # 时在输入框上方弹出工作区文件候选, ↑↓ 选择, Enter/Tab 确认替换 token,
+        # Esc 关闭。状态与 slash 面板平行 (互斥展开)。
+        self._mention_open = False           # 面板是否展开
+        self._mention_items: List[str] = []  # 当前过滤后的文件候选 (相对路径)
+        self._mention_index = 0              # 高亮项索引
+        self._mention_scroll = 0             # 滚动窗口起始索引
+        self._mention_accepting = False      # 程序化写入文本时抑制联动 (防递归)
+        self._mention_prefix = ""            # "@" token 起始位置 (含 @, 不含后续 partial)
+        self._mention_partial = ""           # 当前已输入的 partial (用于过滤)
         # C-5.2: 离线检测结果缓存 (footer 高频重绘, 30s 内不重复探测网络)
         self._offline_cache: Optional[bool] = None
         self._offline_ts: float = 0.0

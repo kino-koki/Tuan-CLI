@@ -36,6 +36,15 @@ class SlashMenuMixin:
     _slash_open: Any
     _slash_scroll: Any
     _trust_pending: Any
+    _mention_open: Any
+    _mention_items: List[str]
+    _mention_index: Any
+    _mention_scroll: Any
+    _mention_accepting: Any
+    _mention_prefix: Any
+    _mention_partial: Any
+    _mention_files_cache: Any
+    _mention_files_ts: Any
 
     def _on_input_changed(self, buffer: Any = None) -> None:
             """输入文本变化 → 命令面板开合/过滤 (Claude Code 同款体验)。
@@ -46,7 +55,7 @@ class SlashMenuMixin:
             - 出现空格 (命令已定, 开始输参数) / 删空 / 非命令输入 → 关闭面板;
             - boot / 信任确认 / 命令确认 / 思考进行中 → 不展开 (输入框是答复通道)。
             """
-            if self._slash_accepting:
+            if self._slash_accepting or self._mention_accepting:
                 return
             try:
                 text = self._input.text
@@ -55,6 +64,13 @@ class SlashMenuMixin:
                 return
             if (not self._commands or self._booting or self._boot_error
                     or self._trust_pending or self._confirm_pending):
+                self._close_slash_menu()
+                self._close_mention_menu()
+                return
+            # "@" 文件内联建议 (Claude Code 同款 prompt_suggestions): 输入 "@<partial>"
+            # (词边界, 前一个字符为空白/行首) → 打开 mention 面板, 候选为工作区文件;
+            # 否则关闭 mention 面板继续 slash 逻辑。
+            if self._update_mention_state(text):
                 self._close_slash_menu()
                 return
             # 命令参数补全: /model <partial> 或 /provider <partial> 时列出候选值
@@ -186,6 +202,197 @@ class SlashMenuMixin:
                     self._app.invalidate()
                 except Exception as exc:  # noqa: BLE001
                     log.warning("SlashMenuMixin._close_slash_menu(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+    # ============================================================ "@" 文件内联建议
+
+    def _update_mention_state(self, text: str) -> bool:
+        """按当前输入文本更新 mention 面板开合; 返回是否命中 mention 分支。
+
+        规则 (Claude Code 同款 @-mention):
+        - 最近一个 "@" 处于词边界 (行首或前一个是空白) → 展开面板, 按其后的
+          partial (到空白/行尾为止) 过滤工作区文件候选;
+        - 无 "@" token / 光标在 token 之前 / 非词边界 → 关闭 mention 面板, 返回 False。
+        """
+        try:
+            pos = self._input.buffer.cursor_position
+        except Exception:  # noqa: BLE001 - 极端早期输入框未就绪
+            pos = len(text)
+        # 找光标前最近一个 "@" (token 起点), 且必须是词边界: 行首或前一字符为空白。
+        at = text.rfind("@", 0, pos)
+        if at < 0:
+            self._close_mention_menu()
+            return False
+        if at > 0 and not text[at - 1].isspace():
+            self._close_mention_menu()
+            return False
+        # partial = "@" 之后到下一个空白/行尾 (光标可能在 partial 中间)。
+        after = text[at + 1:pos]
+        if any(ch.isspace() for ch in after):
+            # token 内已有空白 → 该 "@" 不是完整 mention token, 回退最近无空白者。
+            self._close_mention_menu()
+            return False
+        self._mention_prefix = at
+        self._mention_partial = after
+        cands = self._mention_candidates(after)
+        if not cands:
+            self._close_mention_menu()
+            return False
+        self._mention_items = cands
+        self._mention_index = 0
+        self._mention_scroll = 0
+        self._mention_open = True
+        return True
+
+    def _mention_candidates(self, partial: str) -> List[str]:
+        """工作区文件候选: 增量枚举 (缓存 30s), 按路径前缀/子串过滤。
+
+        候选为相对 posix 路径, 跳过噪声目录与隐藏目录; 排序保持「目录浅 +
+        路径短」优先, 让顶层文件排在深层依赖之前。partial 为空列出全部
+        (面板可滚动); 否则按前缀 > 子串过滤。
+        """
+        try:
+            files = self._workspace_files()
+        except Exception as exc:  # noqa: BLE001 - 枚举失败不阻断输入
+            log.debug("SlashMenuMixin._mention_candidates(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return []
+        if not files:
+            return []
+        low = partial.lower()
+        if low:
+            prefix = [f for f in files if f.lower().startswith(low)]
+            if prefix:
+                files = prefix
+            else:
+                files = [f for f in files if low in f.lower()]
+        # 排序: 目录深度 (斜杠数) 小者优先, 同级按路径字典序。
+        files.sort(key=lambda f: (f.count("/"), f))
+        return files[:_MENTION_MAX_ITEMS]
+
+    def _workspace_files(self) -> List[str]:
+        """增量枚举工作区文件 (缓存 30s, 上限 _MENTION_MAX_SCAN 个)。
+
+        用 FastFileIndex 的持久化索引优先 (已有则无需全量 walk); 否则回退
+        一次性 os.walk。返回相对 posix 路径列表。异常静默返回空 (面板不显示)。
+        """
+        import time as _t
+        now = _t.monotonic()
+        cache = getattr(self, "_mention_files_cache", None)
+        ts = getattr(self, "_mention_files_ts", 0.0)
+        if cache is not None and (now - ts) < 30.0:
+            return cache
+        ws = getattr(self, "workspace", None) or "."
+        files: List[str] = []
+        try:
+            from ..context.fast_index import FastFileIndex
+            idx = FastFileIndex(str(ws))
+            entries = idx._entries  # noqa: SLF001 - 只读复用内部持久化索引
+            for rel in entries:
+                if not rel.startswith(".") and "/." not in rel:
+                    files.append(rel)
+        except Exception as exc:  # noqa: BLE001 - 索引不可用回退 walk
+            log.debug("SlashMenuMixin._workspace_files(): 索引回退, 非致命异常已忽略: %s", exc)
+            files = []
+        # FastFileIndex 可能构造成功但索引为空 (未建/已过期), 此时回退一次 walk,
+        # 保证初次会话 (无持久化索引) 也能列出候选。
+        if not files:
+            files = self._walk_workspace_files(str(ws))
+        self._mention_files_cache = files[:_MENTION_MAX_SCAN]
+        self._mention_files_ts = now
+        return self._mention_files_cache
+
+    def _walk_workspace_files(self, ws: str) -> List[str]:
+        """os.walk 回退枚举 (跳过噪声/隐藏目录, 忽略非普通文件)。"""
+        import os as _os
+        try:
+            from ..context.indexer import _SKIP_DIRS
+        except Exception:  # noqa: BLE001
+            _SKIP_DIRS = frozenset()
+        out: List[str] = []
+        try:
+            for cur, dirs, fnames in _os.walk(ws):
+                dirs[:] = [d for d in dirs
+                           if d not in _SKIP_DIRS and not d.startswith(".")]
+                for fn in fnames:
+                    if fn.startswith("."):
+                        continue
+                    rel = _os.path.relpath(_os.path.join(cur, fn), ws).replace("\\", "/")
+                    if rel.startswith(".") or "/." in rel:
+                        continue
+                    out.append(rel)
+                    if len(out) >= _MENTION_MAX_SCAN:
+                        return out
+        except OSError:
+            pass
+        return out
+
+    def _close_mention_menu(self) -> None:
+        """关闭 mention 面板 (幂等)。"""
+        self._mention_open = False
+        self._mention_items = []
+        self._mention_index = 0
+        self._mention_scroll = 0
+        if self._app and self._app.is_running:
+            try:
+                self._app.invalidate()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("SlashMenuMixin._close_mention_menu(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+    def _mention_move(self, delta: int) -> None:
+        """mention 面板内移动高亮 (循环滚动)。"""
+        if not self._mention_items:
+            return
+        n = len(self._mention_items)
+        self._mention_index = (self._mention_index + delta) % n
+        self._mention_clamp_scroll()
+
+    def _mention_clamp_scroll(self) -> None:
+        visible = min(_SLASH_MAX_VISIBLE, len(self._mention_items))
+        if self._mention_index < self._mention_scroll:
+            self._mention_scroll = self._mention_index
+        elif self._mention_index >= self._mention_scroll + visible:
+            self._mention_scroll = self._mention_index - visible + 1
+
+    def _accept_mention(self, event: Any = None) -> bool:
+        """Enter/Tab 确认: 把高亮文件替换到 "@" token 处 (不直接执行)。
+
+        与 Claude Code 一致: 选中只做内联替换, 用户可继续输入, 再按回车执行。
+        """
+        if not (self._mention_open and self._mention_items):
+            return False
+        idx = max(0, min(self._mention_index, len(self._mention_items) - 1))
+        rel = self._mention_items[idx]
+        at = self._mention_prefix
+        text = self._input.text
+        # token 起止: "@" 到下一个空白/行尾 (或光标前), 整段替换为 "@<rel> "。
+        end = at + 1
+        while end < len(text) and not text[end].isspace():
+            end += 1
+        new_text = text[:at] + "@" + rel + " " + text[end:]
+        cursor = at + 1 + len(rel) + 1
+        try:
+            from prompt_toolkit.document import Document
+
+            self._mention_accepting = True
+            try:
+                self._input.buffer.document = Document(new_text, cursor_position=cursor)
+            finally:
+                self._mention_accepting = False
+        except Exception:  # noqa: BLE001 - 极端环境退回纯文本赋值
+            self._mention_accepting = False
+            try:
+                self._input.buffer.text = new_text
+            except Exception as exc:
+                log.warning("SlashMenuMixin._accept_mention(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+        self._close_mention_menu()
+        return True
+
+    def _mention_menu_rows(self) -> int:
+        """mention 面板高度 (布局期 callable 求值): 条目数封顶, 至少 1 行。"""
+        n = len(self._mention_items)
+        rows = max(1, min(n, _SLASH_MAX_VISIBLE))
+        if 0 < n <= _SLASH_MAX_VISIBLE:
+            rows += 1
+        return rows
 
     def _record_slash_usage(self, text: str) -> None:
             """记录最近使用的 slash 命令 (MRU, C-3.5 历史优先)。

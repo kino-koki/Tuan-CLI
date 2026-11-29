@@ -253,6 +253,10 @@ _MAX_REASON_LEN = 30000  # 思考全文上限, 超出截断并标注
 # ---- "/" 命令面板 (Claude Code 同款 slash menu) ----
 _SLASH_MAX_VISIBLE = 9   # 面板最大可见行数 (超出滚动, 与 Claude Code 观感一致)
 
+# ---- "@" 文件内联建议 (Claude Code 同款 prompt_suggestions) ----
+_MENTION_MAX_ITEMS = 50  # 面板候选上限 (超出截断, 防大仓库全量列出)
+_MENTION_MAX_SCAN = 2000 # 增量枚举工作区文件上限 (防超大仓库拖慢)
+
 
 # ---- C-3 补全元数据: 命令 -> 子命令 -> 标志 (多级补全数据源) ----
 # 来源: 只读审计 tuan_cli/cli/ 注册处 —— cmd_slash.py 的 _handle_slash 各分支
@@ -710,7 +714,8 @@ __all__ = [
     "TransformationInput", "Tuple", "USER_MESSAGE_BG", "USER_MESSAGE_BULLET", "VERSION",
     "VSplit", "Window", "_ACCENT", "_BG_PANEL", "_BLUE_DIM",
     "_BORDER", "_BRIDGE", "_DIM", "_ERROR", "_HAS_PT",
-    "_MAX_LOG_LEN", "_MAX_REASON_LEN", "_MAX_STREAM_BUF", "_MOON_FRAMES", "_MOON_INTERVAL",
+    "_MAX_LOG_LEN", "_MAX_REASON_LEN", "_MAX_STREAM_BUF", "_MENTION_MAX_ITEMS",
+    "_MENTION_MAX_SCAN", "_MOON_FRAMES", "_MOON_INTERVAL",
     "_MUTED", "_MeasuredWindow", "_MissingKeys", "_PRIMARY", "_PlaceholderProcessor",
     "_ROLEUSER", "_SHELL", "_SLASH_FLAGS", "_SLASH_MAX_VISIBLE", "_SLASH_SUBCMDS",
     "_SPLASH_FRAMES", "_STYLE_DICT", "_SUCCESS", "_SlashCompleter", "_TEXT",

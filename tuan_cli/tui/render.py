@@ -67,6 +67,10 @@ class RenderMixin:
     _slash_metas: List[str]
     _slash_open: bool
     _slash_scroll: int
+    _mention_index: int
+    _mention_items: List[str]
+    _mention_open: bool
+    _mention_scroll: int
     _sp_panel: Optional[Dict[str, Any]]
     _stream_buf: str
     _streaming: bool
@@ -400,6 +404,52 @@ class RenderMixin:
             # C-3.4: 无溢出时面板底部固定帮助行 (_slash_menu_rows 已多留 1 行)
             rows.append([("class:slashhint",
                           self._clip_dw("? 帮助 — ↑↓ 选择 · Enter 填入 · Esc 关闭", width))])
+        out: List[Tuple[str, str]] = []
+        for r_i, row in enumerate(rows):
+            for cls, seg in row:
+                out.append((cls, seg))
+            if r_i < len(rows) - 1:
+                out.append(("", "\n"))
+        return out
+
+    def _render_mention_menu(self) -> Any:
+        """"@" 文件内联建议面板: 高亮行 + 文件路径 + 提示 (Claude Code 同款)。
+
+        每行按终端显示宽度裁剪 (CJK 宽字符感知), 防止超宽路径顶破布局。
+        与 slash 菜单共用同一样式类, 位置同样在输入框上方。
+        """
+        items = self._mention_items
+        if not items:
+            return []
+        width = self._term_width()
+        visible = min(len(items), _SLASH_MAX_VISIBLE)
+        start = self._mention_scroll
+        if self._mention_index >= start + visible:
+            start = self._mention_index - visible + 1
+        elif self._mention_index < start:
+            start = self._mention_index
+        window = range(start, min(start + visible, len(items)))
+        rows: List[List[Tuple[str, str]]] = []
+        from .win_compat import menu_glyph
+        sel_mark = menu_glyph("select")
+        for i in window:
+            rel = items[i]
+            sel = (i == self._mention_index)
+            mark = f"{sel_mark} " if sel else "  "
+            # 行 = 高亮标记 + "@" + 路径 (路径前加 @ 与 Claude Code 观感一致)
+            head = self._clip_dw(f"{mark}@{rel}", width)
+            sel_cls = "class:slashsel" if sel else ""
+            rows.append([
+                (sel_cls or "class:slashcmd", head),
+                (sel_cls, ""),
+            ])
+        if len(items) > _SLASH_MAX_VISIBLE:
+            hidden = len(items) - visible
+            hint = t("tui.slash_more", n=hidden, pos=f"{self._mention_index + 1}/{len(items)}")
+            rows.append([("class:slashhint", self._clip_dw(f"{hint}  · ? 帮助", width))])
+        else:
+            rows.append([("class:slashhint",
+                          self._clip_dw("↑↓ 选择 · Enter/Tab 填入 · Esc 关闭", width))])
         out: List[Tuple[str, str]] = []
         for r_i, row in enumerate(rows):
             for cls, seg in row:

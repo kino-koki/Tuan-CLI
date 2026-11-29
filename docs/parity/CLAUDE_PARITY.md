@@ -260,7 +260,7 @@ fully_superior = (
 | `keybindings_chords` | **缺口** | B10 | /keybindings, ~/.claude/keybindings.json, chords — 缺用户可编辑键位文件与和弦序列 | `keymap.py` |
 | `statusline` | **缺口** | B10 | status line / cost in status line — 缺可配置状态行 | `` |
 | `output_styles` | **缺口** | B10 | Output styles (Explanatory / Learning) — 缺输出风格切换 | `prompts.py` |
-| `prompt_suggestions` | **缺口** | B10 | Context-aware prompt suggestions — 缺上下文感知的建议 | `` |
+| `prompt_suggestions` | 已对齐 | B10 | Context-aware prompt suggestions — 输入 `@<partial>` 弹出工作区文件候选, ↑↓ 选择, Enter/Tab 填入, Esc 关闭 (Claude Code 同款 @-mention) | `tui/slashmenu.py`, `tui/render.py`, `tests/test_tui_mention.py` |
 | `i18n_10_languages` | **领先** | — | English-only UI — 10 语言 README + i18n 运行时，默认简体中文；CC 为英文单语 | ``, `README_zh-CN.md`, `README_de.md` |
 
 #### Git / 后台任务 `git_background`

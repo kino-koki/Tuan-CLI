@@ -645,6 +645,16 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._slash_metas: list[str] = []
         # C-3.5: slash 命令最近使用历史 (MRU, 最近 10 条; 仅会话内存态, 不落盘)
         self._slash_history: list[str] = []
+        # "@" 文件内联建议 (Claude Code 同款 prompt_suggestions): 输入 "@<partial>"
+        # 时在输入框上方弹出工作区文件候选, ↑↓ 选择, Enter/Tab 确认替换 token,
+        # Esc 关闭。状态与 slash 面板平行 (互斥展开)。
+        self._mention_open = False           # 面板是否展开
+        self._mention_items: list[str] = []  # 当前过滤后的文件候选 (相对路径)
+        self._mention_index = 0              # 高亮项索引
+        self._mention_scroll = 0             # 滚动窗口起始索引
+        self._mention_accepting = False      # 程序化写入文本时抑制联动 (防递归)
+        self._mention_prefix = ""            # "@" token 起始位置 (含 @, 不含后续 partial)
+        self._mention_partial = ""           # 当前已输入的 partial (用于过滤)
         # C-5.2: 离线检测结果缓存 (footer 高频重绘, 30s 内不重复探测网络)
         self._offline_cache: Optional[bool] = None
         self._offline_ts: float = 0.0
@@ -875,6 +885,20 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             ),
             filter=Condition(lambda: self._slash_open and bool(self._slash_items)),
         )
+        # "@" 文件内联建议: 输入 "@<partial>" 在输入框上方弹出 (Claude Code 同款),
+        # 复用 slash 面板样式与高度契约, ↑↓ 选择 · Enter/Tab 填入 · Esc 关闭。
+        self._mention_control = FormattedTextControl(
+            self._render_mention_menu, show_cursor=False, focusable=False,
+        )
+        mention_menu = ConditionalContainer(
+            Window(
+                self._mention_control,
+                height=self._mention_menu_rows,
+                style="class:slashbg",
+                wrap_lines=False,
+            ),
+            filter=Condition(lambda: self._mention_open and bool(self._mention_items)),
+        )
         # Codex 同款 "?" 快捷键帮助浮层: 覆盖输入区上方, 三栏 Compose/Session/
         # Transcript + 底部 "/keymap customize" 提示 (对齐 shortcut_overlay.rs)。
         self._help_control = FormattedTextControl(
@@ -893,6 +917,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             HSplit([
                 help_overlay,
                 slash_menu,
+                mention_menu,
                 self._input_frame,
                 Window(self._footer_control, height=1),
             ]),
