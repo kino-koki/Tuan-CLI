@@ -14,6 +14,30 @@ from .common import *  # noqa: F401,F403
 import logging
 log = logging.getLogger(__name__)
 
+# ask_user 5 分钟无回应自动继续 (用户要求: Agent 提问 5 分钟内无回应则继续任务)
+# 但危险/裁决类问题不自动继续, 必须等用户明确作答
+_ASK_TIMEOUT_SECONDS = 300  # 5 分钟
+
+# 危险/必须用户裁决的关键词 (出现即不自动继续)
+_DANGEROUS_PATTERNS = (
+    "确认删除", "确认覆盖", "确认格式化", "确认执行", "确认发送",
+    "是否继续删除", "是否覆盖", "是否格式化", "是否执行",
+    "删除确认", "覆盖确认", "清空", "格式化",
+    "危险操作", "不可撤销", "无法撤销", "高风险",
+    "支付", "转账", "提交到", "push", "deploy", "发布",
+    "请确认", "请裁决", "请选择", "必须确认", "必须裁决",
+    "confirm deletion", "confirm overwrite", "dangerous", "irreversible",
+)
+
+
+def _is_dangerous_question(question: str) -> bool:
+    """检测是否为危险/必须用户裁决的提问 (禁止自动继续)。"""
+    q = question.lower()
+    for pattern in _DANGEROUS_PATTERNS:
+        if pattern in q or pattern.lower() in q:
+            return True
+    return False
+
 
 class StateMixin:
     """状态域: 生命周期、流式输出、日志、会话与信任确认状态机。"""
@@ -241,7 +265,7 @@ class StateMixin:
         self._footer_control = FormattedTextControl(self._render_footer)
         # Codex CLI 风格输入区: 无边框, 左 "›" 前缀 (bold primary, 2 列),
         # Codex CLI 风格输入区: 无边框, 左 "›" 前缀 (bold primary, 2 列),
-        # 空输入时显示 dim 灰 placeholder "Ask Codex to do anything"。
+        # 空输入时显示 dim 灰 placeholder "Ask Tuan-CLI to do anything"。
         # prompt_toolkit 3.0.53 无 placeholder 参数, 用 _PlaceholderProcessor 注入。
         #
         # multiline=True —— Claude Code / Codex 同款: Shift+Enter / Alt+Enter /
@@ -345,10 +369,9 @@ class StateMixin:
         )
         layout = Layout(
             HSplit([
-                # 主体 (对话区 + 审计面板) 与右侧 diff 面板并排 (Claude Code /diff 同款)。
-                # VSplit 而非手工拼字符: 让 prompt_toolkit 自己分配宽度, 避免在窄终端
-                # 下把对话区压成一条缝。
-                VSplit([
+                # 对话区占满剩余高度: 显式 weight=1 让 prompt_toolkit 把所有剩余
+                # 行分配给这里, bottom 只取自然高度贴底, 否则二者平分 → 输入框悬中。
+                HSplit([VSplit([
                     HSplit([
                         conversation,
                         # 审计面板: 仅当展开时占空间
@@ -390,7 +413,7 @@ class StateMixin:
                             and self._diff_panel_available()
                         ),
                     ),
-                ]),
+                ])], height=Dimension(min=1, weight=1)),
                 bottom,
             ])
         )
@@ -658,11 +681,14 @@ class StateMixin:
             eng.router.add_listener(_on_sa_event)
 
             # 投机执行结果 → 对话区 (OpenCode 风格 @agent 徽章, 只展示有价值/失败)。
+            # 兑现「有价值再交付, 无价值直接放弃」: 无价值产出 (短文本/纯错误
+            # 信息) 与超时静默丢弃, 不向用户展示噪音; 失败/有价值才展示。
             def _on_spec_result(entry: Dict[str, Any]) -> None:
                 try:
                     st = entry.get("status", "")
                     title = entry.get("title", "")
-                    if st == "done":
+                    valuable = entry.get("valuable", False)
+                    if st == "done" and valuable:
                         result = entry.get("result", "") or ""
                         self._append_agent_line(
                             f"投机执行完成 · {title} · {result[:300]}",
@@ -671,6 +697,7 @@ class StateMixin:
                         self._append_agent_line(
                             f"投机执行失败 · {title}",
                             cls="class:error")
+                    # done+无价值 / timeout: 静默放弃 (不展示), 兑现交付语义。
                 except Exception as exc:  # noqa: BLE001
                     log.warning("StateMixin._bind_superagent(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
@@ -1229,11 +1256,32 @@ class StateMixin:
             log.warning("StateMixin.ask_user(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
         # 阻塞等待。0.5s 心跳轮询防死锁: 卡片被取消或应用退出时不能永远挂着。
+        # 5 分钟无回应自动继续 (用户要求): 非危险问题超时后注入"继续"作为答案,
+        # 让 Agent 不再卡在等待; 危险/裁决类问题 (含删除/覆盖/部署等关键词)
+        # 必须等用户明确作答, 永不超时。
+        dangerous = _is_dangerous_question(q)
+        waited = 0.0
         while not done.wait(timeout=0.5):
             if self._ask_pending is not pending:
                 break
             if not getattr(app, "is_running", True):
                 pending["result"] = None
+                break
+            waited += 0.5
+            if not dangerous and waited >= _ASK_TIMEOUT_SECONDS:
+                pending["result"] = "继续"
+                self._ask_pending = None
+                self._ask_free = False
+                try:
+                    self.append_log(
+                        t("tui.ask_timeout_continue", timeout=5),
+                        cls="class:warn",
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("ask_user timeout log: 非致命异常已忽略: %s", exc)
+                ev = pending.get("event")
+                if ev is not None:
+                    ev.set()
                 break
         return str(pending.get("result") or "")
 
