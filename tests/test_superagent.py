@@ -281,6 +281,23 @@ def test_speculate_result_callback_fires(engine):
     assert got[0]["status"] in ("done", "failed")
 
 
+def test_speculate_prunes_records(engine):
+    """投机记录上限裁剪: 长时间运行不无限增长 (类似 WorkerPool 裁剪)。"""
+    from tuan_cli.superagent import engine as engine_mod
+    limit = engine_mod.MAX_SPECULATIVE_RECORDS
+    for i in range(limit + 20):
+        engine.speculate(f"复现问题 {i}", title=f"投机: 问题 {i}")
+    deadline = time.time() + 5
+    while time.time() < deadline and len(engine._speculative) > limit:
+        time.sleep(0.05)
+    assert len(engine._speculative) <= limit, \
+        f"投机记录应裁剪到 {limit} 内, 实际 {len(engine._speculative)}"
+    # 终态统计与快照一致 (锁内聚合无撕裂)
+    stats = engine.status()["speculative_stats"]
+    total = stats["running"] + stats["done"] + stats["failed"] + stats["skipped"]
+    assert total == len(engine._speculative), "统计与快照应一致"
+
+
 # ---------------------------------------------------------------- 持久化 + 恢复
 
 def test_persistence_roundtrip(tmp_path):

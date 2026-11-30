@@ -52,6 +52,12 @@ import re
 # 3 字 "ok" / 纯标点不算交付内容; "修复方案: ..." 这类实质产出通常远超此长度。
 MIN_VALUABLE_LEN = 12
 
+# 投机执行记录保留上限: 超出后裁剪最旧的终态条目 (running 保留)。
+# 长时间运行 (TUI 常驻) 下 _speculative 若无限增长会内存膨胀, 类似
+# WorkerPool 的终态 Worker 裁剪; 终态 (done/failed/skipped) 不再变化,
+# 裁剪只丢弃历史, 不影响投机语义。
+MAX_SPECULATIVE_RECORDS = 100
+
 
 def _looks_like_error(result: str) -> bool:
     """投机结果价值判定: 异常信息 (Traceback / 错误行) 视为无价值。
@@ -352,10 +358,13 @@ class SuperAgent:
             entry["status"] = "skipped"
             entry["result"] = f"投机并发已达上限 ({self.max_speculative}), 放弃"
             entry["valuable"] = False
-            self._speculative.append(entry)
+            with self._lock:
+                self._speculative.append(entry)
+                self._prune_speculative()
             return entry
         with self._lock:
             self._speculative.append(entry)
+            self._prune_speculative()
 
         # 信号量释放幂等: 投机可能因超时在定时器线程提前释放, 主线程 finally
         # 也可能释放 —— 用标志 + 锁保证恰好一次 (BoundedSemaphore 超上限会抛错)。
@@ -441,10 +450,31 @@ class SuperAgent:
                     timer.cancel()
                 _release_slot_once()
                 _deliver_once()
+                # 终态已写 (done/failed/timeout), 裁剪旧记录防内存膨胀。
+                # 持锁: status() 并发遍历 _speculative 时保持一致。
+                with self._lock:
+                    self._prune_speculative()
 
         t = threading.Thread(target=_run, name=f"superagent-spec-{spec_id}", daemon=True)
         t.start()
         return entry
+
+    def _prune_speculative(self) -> None:
+        """裁剪投机记录到上限 (保留最近, running 永不裁)。
+
+        仅在持 ``self._lock`` 时调用 (speculate 入队 / _run 终态)。
+        """
+        if len(self._speculative) <= MAX_SPECULATIVE_RECORDS:
+            return
+        # 裁剪最旧的终态条目 (done/failed/skipped), running 与最新保留。
+        doomed: list[int] = []
+        for i, s in enumerate(self._speculative):
+            if s.get("status") not in ("running",):
+                doomed.append(i)
+            if len(self._speculative) - len(doomed) <= MAX_SPECULATIVE_RECORDS:
+                break
+        for i in reversed(doomed):
+            self._speculative.pop(i)
 
     # ---------------------------------------------------------- 恢复
 
@@ -536,18 +566,28 @@ class SuperAgent:
                 "recent": self.router.recent_context(limit=5),
             },
             "panel": [i.to_dict() for i in self.panel.build()],
-            "speculative": self._speculative,
-            "speculative_stats": {
+            "speculative": self._speculative_snapshot(),
+            "speculative_stats": self._speculative_stats(),
+            "recovered": self._recovered,
+            "store": self.store.stats() if self.store else None,
+        }
+
+    def _speculative_snapshot(self) -> list[dict[str, Any]]:
+        """投机记录快照 (锁内拷贝, 避免与 _run 线程改写字段并发读取撕裂)。"""
+        with self._lock:
+            return [dict(s) for s in self._speculative]
+
+    def _speculative_stats(self) -> dict[str, Any]:
+        """投机统计 (锁内聚合, 与 append/裁剪/终态改写互斥)。"""
+        with self._lock:
+            return {
                 "limit": self.max_speculative,
                 "running": sum(1 for s in self._speculative if s["status"] == "running"),
                 "done": sum(1 for s in self._speculative if s["status"] == "done"),
                 "failed": sum(1 for s in self._speculative if s["status"] == "failed"),
                 "skipped": sum(1 for s in self._speculative if s["status"] == "skipped"),
                 "valuable": sum(1 for s in self._speculative if s.get("valuable")),
-            },
-            "recovered": self._recovered,
-            "store": self.store.stats() if self.store else None,
-        }
+            }
 
     def summary(self) -> str:
         """一行摘要 (状态栏用)。"""
