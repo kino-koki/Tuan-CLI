@@ -93,6 +93,8 @@ def guard_env(
 
     env = dict(base if base is not None else os.environ)
     try:
+        from .wrap import install_wrappers
+
         rt = ensure_broker(
             ask_policy=ask_policy,
             allow_hosts=allow_hosts,
@@ -100,6 +102,7 @@ def guard_env(
             allow_dirs=[str(guard_dir())],
         )
         shim = install_shim()
+        wbin = install_wrappers()
     except Exception:  # noqa: BLE001
         env["TUAN_GUARD_PORT"] = ""
         env["TUAN_GUARD_ERROR"] = "1"
@@ -117,6 +120,10 @@ def guard_env(
         # 挡住"脚本自己 unset BASH_ENV 再跑"的最省事写法: 记一条审计而不是发疯
         "TUAN_GUARD_SESSION": "1",
     })
+    # PATH 层包装: 覆盖 sh/zsh/"脚本里 exec 二进制"这些 BASH_ENV 到不了的地方
+    path = env.get("PATH", "")
+    env["PATH"] = str(wbin) + (os.pathsep + path if path else "")
+    env["TUAN_GUARD_WRAP_DIR"] = str(wbin)
     return env
 
 

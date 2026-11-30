@@ -20,6 +20,16 @@ def register_safety_cli(sub: Any) -> None:
     sfx.add_argument("--workspace", default="", help="工作区 (默认当前目录)")
     sfx.add_argument("--json", action="store_true", help="输出 JSON (便于脚本/审计接入)")
     sfx.set_defaults(safe_cmd="effects")
+    sg = ssub.add_parser(
+        "inherit",
+        help="安全继承: 子 agent 的每条命令都回 Tuan 审批 (与模型无关)",
+    )
+    sg.add_argument("guard_action", nargs="?", default="status",
+                    choices=["status", "start", "stop", "check", "shim", "env"],
+                    help="status 看代理/令牌/审计; check 判一条命令; shim 打印钩子; env 打印注入变量")
+    sg.add_argument("--command", default="", help="check 要判定的命令")
+    sg.add_argument("--json", action="store_true", help="JSON 输出")
+    sg.set_defaults(safe_cmd="inherit")
     ssub.add_parser("status", help="安全系统状态 + 审计概览").set_defaults(
         safe_cmd="status"
     )

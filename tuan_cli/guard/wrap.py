@@ -1,0 +1,108 @@
+"""PATH 包装器: 让 sh / zsh / "脚本里 exec 一个二进制" 也过 Tuan。
+
+bash 侧有 BASH_ENV 钩子; 但 `sh`(dash) 不读 ENV, zsh 只对交互 shell 读 ZDOTDIR。
+所以再加一层: 在 PATH 最前面放一组同名包装脚本 (`rm` / `curl` / `git` ...), 它们
+先问代理, 拒绝就 exit 126, 允许才 exec 真正的二进制。
+
+这不是"更聪明的识别", 而是把**执行点**收进同一个裁决: 只要命令最终要落到这些
+高危二进制之一, 无论外面套的是哪个 shell、写的是相对名还是脚本变量展开, 都会
+经过这里。边界(绝对路径 / 静态链接 / 已运行进程内的语言 API)写在文档里。
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import sys
+from pathlib import Path
+
+# 包装哪些名字: 选"一次误用就不可逆"的那批, 不追求全覆盖(全覆盖会拖慢日常)
+WRAPPED = (
+    "rm", "rmdir", "unlink", "dd", "shred", "wipefs", "fdisk", "sfdisk", "parted",
+    "mkfs", "mkfs.ext4", "mkfs.xfs", "chmod", "chown", "chgrp", "mount", "umount",
+    "sudo", "su", "doas", "ssh", "scp", "rsync", "curl", "wget", "nc", "ncat",
+    "socat", "telnet", "git", "docker", "podman", "kubectl", "helm", "terraform",
+    "systemctl", "service", "crontab", "at", "iptables", "nft", "useradd",
+    "userdel", "passwd", "chpasswd", "insmod", "modprobe", "shutdown", "reboot",
+    "poweroff", "halt", "kill", "pkill", "python", "python3", "node", "perl",
+    "ruby", "php", "npm", "pnpm", "yarn", "pip", "pip3",
+)
+
+
+def wrapper_text(real: str, python: str) -> str:
+    return (
+        "#!/bin/sh\n"
+        "# tuan-guard PATH 包装器 (自动生成)\n"
+        f'TUAN_GUARD_REAL={shlex.quote(real)}\n'
+        f'TUAN_GUARD_PY={shlex.quote(python)}\n'
+        'if [ -z "$TUAN_GUARD_PORT" ] || [ -z "$TUAN_GUARD_TOKEN" ]; then\n'
+        '  exec "$TUAN_GUARD_REAL" "$@"\n'   # 没有代理环境 = 不是被委派的子进程, 原样放行
+        "fi\n"
+        'exec "$TUAN_GUARD_PY" -m tuan_cli.guard.wrap "$TUAN_GUARD_REAL" "$@"\n'
+    )
+
+
+def bin_dir() -> Path:
+    from .broker import runtime_dir
+
+    return runtime_dir() / "bin"
+
+
+def install_wrappers() -> Path:
+    """生成包装器目录 (幂等)。返回目录绝对路径, 供 guard_env 放进 PATH 最前。"""
+    import shutil
+
+    d = bin_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(d, 0o700)
+    except OSError:
+        pass
+    python = sys.executable or "/usr/bin/env python3"
+    seen = set()
+    for name in WRAPPED:
+        real = shutil.which(name, path=os.pathsep.join(
+            p for p in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep) if p != str(d)
+        ))
+        if not real or real in seen:
+            continue
+        seen.add(real)
+        fp = d / name
+        text = wrapper_text(os.path.realpath(real), python)
+        try:
+            if not fp.exists() or fp.read_text(encoding="utf-8") != text:
+                fp.write_text(text, encoding="utf-8")
+                os.chmod(fp, 0o700)
+        except OSError:
+            continue
+    return d
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(argv if argv is not None else sys.argv[1:])
+    if not args:
+        print("[tuan-guard] 包装器用法: wrap <real> <args...>", file=sys.stderr)
+        return 126
+    real, rest = args[0], args[1:]
+    cmd = shlex.join([real] + rest)
+    try:
+        from .client import check_command
+
+        ok, msg = check_command(cmd, os.getcwd())
+    except Exception as exc:  # noqa: BLE001
+        print(f"[tuan-guard] 无法联系审批代理 ({type(exc).__name__}); 按拒绝处理", file=sys.stderr)
+        return 126
+    if not ok:
+        print(f"[tuan-guard] {msg}", file=sys.stderr)
+        print("[tuan-guard] 该命令已被 Tuan 拦截 (与用哪个模型无关)", file=sys.stderr)
+        return 126
+    try:
+        os.execv(real, [real] + rest)
+    except OSError as exc:
+        print(f"[tuan-guard] 执行失败: {exc}", file=sys.stderr)
+        return 127
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

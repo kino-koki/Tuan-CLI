@@ -45,6 +45,67 @@ def _repo_root() -> Path:
 
 # ---------------------------------------------------------------- 分发入口
 
+def _cmd_guard(args: Any) -> int:
+    """安全继承的入口: 代理状态 / 单条裁决 / 钩子与注入变量。"""
+    from ..guard import broker as gbroker
+    from ..guard.client import guard_env
+    from ..guard.policy import decide
+
+    action = getattr(args, "guard_action", "status") or "status"
+
+    if action == "start":
+        rt = gbroker.ensure_broker(reuse=True)
+        print(f"guard broker: 127.0.0.1:{rt['port']} (token 已写入 runtime.json 0600)")
+        return 0
+    if action == "stop":
+        gbroker.stop_broker()
+        print("guard broker: 已停止")
+        return 0
+    if action == "check":
+        cmd = getattr(args, "command", "") or ""
+        if not cmd:
+            print("用法: tuan safe guard check --command '<命令>'")
+            return 2
+        v = decide(cmd, os.getcwd())
+        if getattr(args, "json", False):
+            print(json.dumps({
+                "decision": v.decision.value, "rule": v.rule, "why": v.why,
+                "advice": v.advice, "severity": v.severity,
+                "source": v.source,
+            }, ensure_ascii=False))
+        else:
+            print(v.explain())
+        return 0 if not v.denied else 3
+    if action == "shim":
+        from ..guard.shim import install_shim
+
+        print(install_shim())
+        return 0
+    if action == "env":
+        for k, val in sorted(guard_env(dict(os.environ)).items()):
+            if k in ("BASH_ENV", "PATH", "TUAN_GUARD_PORT", "TUAN_GUARD_TOKEN",
+                     "TUAN_GUARD_DIR", "TUAN_GUARD_FAILCLOSED"):
+                print(f"{k}={val}")
+        return 0
+
+    rt = gbroker.read_runtime()
+    if not rt:
+        print("guard broker: 未运行 (委派子 agent 时会自动拉起)")
+        return 1
+    print(f"guard broker: 127.0.0.1:{rt.get('port')} pid={rt.get('pid')}")
+    print(f"ask_policy: {rt.get('ask_policy', '-')}  (ask 档在无人值守时默认拒绝)")
+    run_dir = gbroker.runtime_dir()
+    print(f"runtime: {run_dir / 'runtime.json'} (0600)")
+    print(f"shim:    {run_dir / 'bash_env_v5.sh'}")
+    print(f"PATH 包装器: {run_dir / 'bin'} ({len(list((run_dir / 'bin').glob('*')))} 个)")
+    audit = (gbroker._home() / "audit" / "guard.jsonl")
+    if audit.exists():
+        lines = audit.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+        denied = sum(1 for l in lines[-200:] if '"decision": "deny"' in l)
+        print(f"审计: {audit} (最近 {len(lines[-200:])} 条中 deny {denied})")
+    return 0
+
+
 def _cmd_effects(args: Any) -> int:
     """效应层单命令分析: 把"为什么拦"从"像不像"换成"会怎样"。
 
@@ -109,6 +170,8 @@ def cmd_safe(args: Any) -> int:
         return _cmd_suggest(args)
     elif safe_cmd == "effects":
         return _cmd_effects(args)
+    elif safe_cmd == "inherit":
+        return _cmd_guard(args)
     else:
         # 25 个扩展子命令 (safety_cli.py 注册但 dispatch 曾缺失, 全部落入
         # "未知子命令"): 惰性路由到 safe/ 子模块的 _cmd_* handler。
