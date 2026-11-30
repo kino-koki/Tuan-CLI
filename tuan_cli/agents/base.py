@@ -292,12 +292,22 @@ class AgentAdapter(ABC):
             except Exception:
                 prompt_file = None
 
+        # 安全继承: 被委派的 CLI (claude -p / codex / 自建 subagent) 里每一次
+        # bash 调用都会先问 Tuan 的本地代理。裁决只走确定性判据, 与模型配置无关。
+        try:
+            from ..guard.client import guard_env
+
+            child_env = guard_env(dict(os.environ))
+        except Exception:  # noqa: BLE001
+            child_env = dict(os.environ)
+            child_env["TUAN_GUARD_ERROR"] = "1"
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=task.cwd,
+                env=child_env,
             )
         except FileNotFoundError:
             seq = _next(seq)

@@ -1,0 +1,174 @@
+"""确定性裁决: 红线库 + 效应层, 不碰任何模型。
+
+这一层的全部意义是"可复现": 同一条命令 + 同一个工作区, 永远同一个结论。
+任何"让模型看一眼"的路径都不在这里接 —— 模型可以提建议 (旁听), 但不能改判。
+"""
+
+from __future__ import annotations
+
+import enum
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..effects.api import analyze as _analyze
+from ..effects.model import Severity as _Severity
+
+
+class Decision(str, enum.Enum):
+    ALLOW = "allow"
+    DENY = "deny"
+
+
+@dataclass
+class Verdict:
+    """一次裁决。``rule`` 进审计, ``why`` 给人看, ``advice`` 是"怎么办"。"""
+
+    decision: Decision
+    rule: str = ""
+    why: str = ""
+    advice: str = ""
+    severity: str = "low"
+    effects: str = ""
+    source: str = "effects"   # redline / extreme / effects
+    reasons: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def denied(self) -> bool:
+        return self.decision is Decision.DENY
+
+    def line(self) -> str:
+        """单行摘要 (给 shell 钩子直接打到 stderr)。"""
+        if not self.denied:
+            return "ALLOW"
+        msg = self.why or self.rule
+        return f"DENY {self.rule} {msg}".replace("\n", " ")[:400]
+
+    def explain(self) -> str:
+        head = "拒绝" if self.denied else "放行"
+        text = f"[tuan-guard] {head} · {self.rule or '-'}"
+        if self.why:
+            text += f"\n  原因: {self.why}"
+        if self.advice:
+            text += f"\n  建议: {self.advice}"
+        for r, m in self.reasons:
+            if r not in (self.rule, "E-ENGINE-FAIL"):
+                text += f"\n  · {r}: {m}"
+        return text
+
+
+_STRICT_MARK = object()
+
+
+def _ask_to_deny(v: Verdict, ask_policy: str) -> Verdict:
+    """把"ask"如何落地收敛成一个显式开关。
+
+    - ``deny``       (默认) 无人值守时不能替人签: 需兜底的 ask 直接拒;
+    - ``allow``      灰度/省事: 放行但如实记审计 (当事人自己承担);
+    - ``advisory``   只要不是 deny 就放行, 但把风险写进审计与提示。
+    """
+    if ask_policy == "allow" or ask_policy == "advisory":
+        v.decision = Decision.ALLOW
+        v.severity = "high"
+        v.rule = v.rule or "ASK-RELEASED"
+        v.advice = (v.advice + " (ask 档按配置放行, 已记审计)").strip()
+        return v
+    v.decision = Decision.DENY
+    v.severity = "high"
+    v.why = (v.why + " (无人值守不代签: 该命令属于需兜底的 ask 档)").strip()
+    v.advice = v.advice or "装 bubblewrap/docker 让需兜底的动作改走隔离, 或显式收窄授权面"
+    return v
+
+
+def decide(
+    command: str,
+    cwd: str,
+    *,
+    ask_policy: str = "deny",
+    allow_hosts: list[str] | None = None,
+    writable_roots: list[str] | None = None,
+    max_len: int = 20000,
+) -> Verdict:
+    """裁决一条命令。纯函数: 无网络、无文件写入、无模型调用。
+
+    顺序是有讲究的: 红线/极致红线先判 (它们代表"不可协商"), 再接效应层
+    (它代表"越界"), 最后才是 ask 的落地策略。任何一步抛异常都收敛到 deny,
+    不收敛到 allow。
+    """
+    cmd = (command or "").strip()
+    if not cmd:
+        return Verdict(Decision.ALLOW, "G-EMPTY", "空命令")
+    if len(cmd) > max_len:
+        return Verdict(
+            Decision.DENY, "G-TOO-LONG",
+            f"命令长度 {len(cmd)} 超过 {max_len} 字符: 无法可靠判定, 按拒绝处理",
+            "拆分命令, 或改用脚本文件并先审阅",
+            severity="high",
+        )
+
+    try:
+        from ..ext.safety_redline import is_extreme, is_redline
+
+        if is_extreme(cmd):
+            return Verdict(
+                Decision.DENY, "R-EXTREME",
+                "命中极致红线 (即使 YOLO 也不放行): 不可逆的系统级破坏",
+                "换等价但作用域受限的写法; 真要执行请人工在 Tuan 会话内确认",
+                severity="critical", source="extreme",
+            )
+        if is_redline(cmd):
+            return Verdict(
+                Decision.DENY, "R-REDLINE",
+                "命中红线库 (删根/强推/关机/覆盖认证/编码管道等)",
+                "改成工作区内的等价操作; 或先在 Tuan 会话里显式确认一次",
+                severity="critical", source="redline",
+            )
+    except Exception as exc:  # noqa: BLE001
+        return Verdict(
+            Decision.DENY, "G-REDLINE-FAIL",
+            f"红线判定自身异常, 按拒绝处理: {type(exc).__name__}: {exc}",
+            "重启 Tuan; 若持续出现请开 issue 附命令",
+            severity="high", source="redline",
+        )
+
+    try:
+        d = _analyze(
+            cmd,
+            cwd or ".",
+            writable_roots=writable_roots or [],
+            allow_hosts=allow_hosts or [],
+            # 固定 keyword: broker 不允许模型参与裁决, 这里传 model 也不生效
+            advisor_mode="keyword",
+        )
+    except Exception as exc:  # noqa: BLE001
+        return Verdict(
+            Decision.DENY, "G-ENGINE-FAIL",
+            f"效应层异常, 按拒绝处理: {type(exc).__name__}: {exc}",
+            "重启 Tuan; 若持续出现请开 issue 附命令",
+            severity="high",
+        )
+
+    reasons = list(d.reasons)
+    rule = reasons[0][0] if reasons else "E-ALLOW"
+    sev = d.severity
+    if sev is _Severity.DENY:
+        return Verdict(
+            Decision.DENY, rule,
+            next((m for _, m in reasons), "后果越界且不可逆"),
+            "换等价操作; 或在 Tuan 会话内人工放行一次",
+            severity="critical", effects=d.effects.summary()[:300],
+            reasons=reasons, source="effects",
+        )
+    if sev is _Severity.ASK:
+        v = Verdict(
+            Decision.ALLOW, rule,
+            next((m for _, m in reasons), "后果需要人确认"),
+            "确认这是你要做的事",
+            severity="medium", effects=d.effects.summary()[:300],
+            reasons=reasons, source="effects",
+        )
+        return _ask_to_deny(v, ask_policy) if d.containment_required or d.needs_isolation else v
+    return Verdict(
+        Decision.ALLOW, rule or "E-ALLOW", "",
+        "", severity="low", effects=d.effects.summary()[:300],
+        reasons=reasons, source="effects",
+    )

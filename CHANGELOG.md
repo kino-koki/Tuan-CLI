@@ -67,6 +67,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/test_proc.py`: 进程组回收慢导致的偶发红，改为等待一小段时间再断言
   （被测行为未变）。
 
+### 安全继承 (guard)
+- 新增 `tuan_cli/guard/`: 本地审批代理 (`broker.py`, 127.0.0.1 + 每进程随机令牌 + 0600
+  runtime.json + 审计)、确定性裁决 (`policy.py`, 红线/极致红线 + 效应层, **不调用任何
+  模型**)、shell 钩子 (`shim.py`, `BASH_ENV` + `DEBUG` trap, 拒即 `exit`)、注入
+  (`client.py`, `guard_env()`)。
+- 委派链路 (`agents/base.py`) 现在把 guard 环境传给每个子进程: 子 agent 起的
+  **每一条 bash 命令**都先过 Tuan 审批, 与配置的模型无关。
+- 失败的默认语义是 deny (连不上代理 / 令牌错 / 响应异常 / 命令超长), 不存在
+  "因为连不上所以放行"。边界与取舍见 `docs/guard-inheritance.md`。
+- 新增 `tests/test_guard_broker.py` (6 例, 含"拒绝后下一句确实没跑到"的端到端)。
+
 ## [0.5.0] - 2026-11-22 (大更新 · 视频观看 + 多平台读取 + 审批三档 + 青奈 Web 设计语言)
 
 ### 新增
