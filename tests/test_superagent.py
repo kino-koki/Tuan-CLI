@@ -1089,6 +1089,49 @@ def test_speculate_failure_not_valuable(tmp_path):
     assert got[0]["valuable"] is False
 
 
+def test_speculate_timeout_then_late_return_keeps_timeout(tmp_path):
+    """竞态: 超时定时器已触发后执行线程才返回, 终态保持 timeout 不覆盖。
+
+    回归: 此前 runner 在定时器触发 (status="timeout", 已释放信号量并交付)
+    之后才返回, _run 无条件置 status="done" + valuable 判定 —— 记录显示
+    "done/valuable", 但 TUI 挂钩已收到"超时放弃", 迟到结果冒充完整交付。
+    """
+    import threading as _threading
+
+    def _slow_runner(ticket, worker):
+        # 跑满 0.4s, 期间 0.1s 的定时器会触发并 stop() 本 worker。
+        end = time.time() + 0.4
+        while time.time() < end:
+            time.sleep(0.01)
+        return "这是超时后才返回的迟到结果, 长度足够但必须被放弃"
+
+    eng = SuperAgent(home=str(tmp_path), work_mode=WorkMode.AUTO,
+                     max_workers=1, workdir_root=str(tmp_path),
+                     persist=False, watchdog_enabled=False,
+                     make_runner=lambda: _slow_runner,
+                     spec_timeout=0.1)
+    got: list = []
+    eng._on_speculate_result = got.append
+    entry = eng.speculate("复现", title="投机: 竞态")
+    deadline = time.time() + 3
+    while time.time() < deadline and not got:
+        time.sleep(0.02)
+    assert got, "超时应触发回调"
+    # 交付的回调必须是 timeout (放弃), 而非 done
+    assert got[0]["status"] == "timeout", f"回调应 timeout: {got[0]}"
+    assert got[0]["valuable"] is False
+    # 记录本身也不得被迟到结果覆盖成 done/valuable
+    assert entry["status"] == "timeout", f"记录终态应 timeout: {entry}"
+    assert entry["valuable"] is False
+    # 恰好一次交付, 且信号量已归还 (可再次投机)
+    assert entry.get("_delivered") is True
+    e2 = eng.speculate("复现2", title="投机: 竞态2")
+    deadline = time.time() + 3
+    while time.time() < deadline and e2.get("status") == "running":
+        time.sleep(0.02)
+    assert e2["status"] != "running", "超时后信号量应已释放, 第二次投机可正常开始"
+
+
 def test_speculate_error_result_not_valuable(tmp_path):
     """异常信息结果 (Traceback) 视为无价值: 交付方放弃。"""
     def _error_runner(ticket, worker):

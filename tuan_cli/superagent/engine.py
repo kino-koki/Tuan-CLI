@@ -396,6 +396,12 @@ class SuperAgent:
                 # 但信号量已释放, 投机并发上限不被卡死。
                 if self.spec_timeout > 0:
                     def _on_timeout() -> None:
+                        # 竞态保护: 执行线程可能恰在定时器触发瞬间已完成并置
+                        # status="done" (结果已交付)。此时超时不应再改写成
+                        # timeout —— 否则已展示的"投机执行完成"会被记录覆盖成
+                        # "超时放弃", 且信号量已由 finally 释放。
+                        if entry.get("status") == "done":
+                            return
                         try:
                             if worker is not None:
                                 worker.stop()
@@ -410,6 +416,14 @@ class SuperAgent:
                     timer.daemon = True
                     timer.start()
                 result = runner(ticket, worker)
+                # 竞态保护: 超时定时器可能已在 worker.stop() 后触发并置
+                # status="timeout" (信号量已释放、交付已送达)。若执行线程此刻
+                # 才返回, 不能再把终态覆盖成 "done" —— 否则 _speculative 记录
+                # 与已交付的 TUI 回调矛盾 (已告知用户"超时放弃", 记录却写
+                # "done/valuable"), 且迟到结果会冒充完整交付。
+                if entry.get("status") == "timeout":
+                    entry["result"] = result or ""
+                    return
                 entry["result"] = result or ""
                 entry["status"] = "done"
                 # 价值判定: 有实质产出 (长度达标且非错误信息) 才算有价值,
