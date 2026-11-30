@@ -16,8 +16,6 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from .models import TicketStatus
-
 log = logging.getLogger(__name__)
 
 
@@ -195,17 +193,10 @@ class Watchdog:
                 entry["note"] = f"修复失败: {exc}"
         self._log.append(entry)
         self._trim_log()
-        # 同步到 Router 工单状态
+        # 同步到 Router 工单状态 (经 Router 线程安全方法, 而非直接改写
+        # router.tickets 字段 —— Watchdog 线程与 Worker/TUI 线程并发访问)。
         if self.router is not None:
-            ticket = self.router.tickets.get(ticket_id)
-            if ticket is not None:
-                if kind in ("timeout", "stall", "off_track"):
-                    ticket.status = TicketStatus.RETRYING
-                    ticket.progress = f"Watchdog 介入: {reason}"
-                elif kind == "blocked_stale":
-                    ticket.status = TicketStatus.BLOCKED
-                    ticket.progress = f"Watchdog: {reason}"
-                ticket.updated_at = now
+            self.router.apply_intervention(kind, ticket_id, reason, now)
         log.warning("watchdog intervene: %s ticket=%s reason=%s", kind, ticket_id, reason)
         return entry
 

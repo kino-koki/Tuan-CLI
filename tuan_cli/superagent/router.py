@@ -76,6 +76,12 @@ class Router:
         # 而不是孤立判断单条 Trigger。线程安全 (TUI 前台收消息, Watchdog 后台读)。
         self._ctx: deque[dict[str, Any]] = deque(maxlen=40)
         self._ctx_lock = threading.RLock()
+        # 工单/线程注册表锁: Router 被多线程并发访问 —— TUI 前台线程 (on_event/
+        # accept/retry/reply), Worker 后台线程 (on_worker_report), Watchdog 线程
+        # (_intervene 改写工单)。tickets/threads/_sources 与单个 Ticket 字段的
+        # 读写若无锁保护, 会出现「工单状态被旧报告覆盖」「字典遍历中改写」等竞态。
+        # RLock 允许同一线程重入 (如 _notify 回调再入 ticket_summary)。
+        self._ticket_lock = threading.RLock()
 
     def attach(self, worker_pool: Any, bus: Any) -> None:
         self._worker_pool = worker_pool
@@ -384,27 +390,29 @@ class Router:
             thread_id=trg.thread_id,
             authorization=decision.get("authorization", "explicit"),
         )
-        thread = self.threads.get(trg.thread_id)
-        if thread is not None:
-            thread.ticket_id = ticket.ticket_id
-        self.tickets[ticket.ticket_id] = ticket
+        with self._ticket_lock:
+            thread = self.threads.get(trg.thread_id)
+            if thread is not None:
+                thread.ticket_id = ticket.ticket_id
+            self.tickets[ticket.ticket_id] = ticket
 
-        worker_id = ""
-        if self._worker_pool is not None:
-            # 先置状态再启动 Worker, 避免竞态: 若 Worker 立即完成并把工单
-            # 标为 REVIEW, 不能被下面 "dispatch 后置 RUNNING" 覆盖 (先记录后执行)。
-            ticket.status = TicketStatus.RUNNING
-            ticket.started_at = time.time()
-            worker_id = self._worker_pool.dispatch(ticket)
-        if not worker_id:
-            ticket.status = TicketStatus.BLOCKED
-            ticket.started_at = 0.0
-        ticket.worker_id = worker_id
+            worker_id = ""
+            if self._worker_pool is not None:
+                # 先置状态再启动 Worker, 避免竞态: 若 Worker 立即完成并把工单
+                # 标为 REVIEW, 不能被下面 "dispatch 后置 RUNNING" 覆盖 (先记录后执行)。
+                ticket.status = TicketStatus.RUNNING
+                ticket.started_at = time.time()
+                worker_id = self._worker_pool.dispatch(ticket)
+            if not worker_id:
+                ticket.status = TicketStatus.BLOCKED
+                ticket.started_at = 0.0
+            ticket.worker_id = worker_id
 
-        # 订阅: Thread 后续事件直达 Worker
-        if self._bus is not None and worker_id:
-            self._bus.subscribe(trg.thread_id, worker_id)
+            # 订阅: Thread 后续事件直达 Worker
+            if self._bus is not None and worker_id:
+                self._bus.subscribe(trg.thread_id, worker_id)
 
+        # _notify 在锁外: 回调可能再入 Router, 避免持锁重入。
         self._notify("dispatch", {
             "ticket_id": ticket.ticket_id,
             "title": ticket.title,
@@ -424,16 +432,20 @@ class Router:
         ticket = self.tickets.get(ticket_id)
         if ticket is None:
             return None
-        if ticket.status in (TicketStatus.REVIEW, TicketStatus.DRAFT):
-            ticket.status = TicketStatus.DONE
-            ticket.updated_at = time.time()
-            if self._store is not None:
-                self._store.save_ticket(ticket)
-            self._notify("ticket_update", {
-                "ticket_id": ticket.ticket_id,
-                "report": {"status": "accepted", "progress": "已验收 · 结果已采纳",
-                           "result": ticket.result[:120]},
-            })
+        with self._ticket_lock:
+            if ticket.status in (TicketStatus.REVIEW, TicketStatus.DRAFT):
+                ticket.status = TicketStatus.DONE
+                ticket.updated_at = time.time()
+                store = self._store
+            else:
+                store = None
+        if store is not None:
+            store.save_ticket(ticket)
+        self._notify("ticket_update", {
+            "ticket_id": ticket.ticket_id,
+            "report": {"status": "accepted", "progress": "已验收 · 结果已采纳",
+                       "result": ticket.result[:120]},
+        })
         return ticket
 
     def retry_ticket(self, ticket_id: str) -> Optional[Ticket]:
@@ -444,22 +456,24 @@ class Router:
         ticket = self.tickets.get(ticket_id)
         if ticket is None:
             return None
-        if ticket.status not in (TicketStatus.FAILED, TicketStatus.BLOCKED):
-            return None
-        ticket.error = ""
-        ticket.progress = "重试中…"
-        ticket.status = TicketStatus.RUNNING
-        ticket.started_at = time.time()
-        ticket.updated_at = time.time()
-        worker_id = ""
-        if self._worker_pool is not None:
-            worker_id = self._worker_pool.dispatch(ticket)
-        if not worker_id:
-            ticket.status = TicketStatus.BLOCKED
-            ticket.started_at = 0.0
-        ticket.worker_id = worker_id
-        if self._store is not None:
-            self._store.save_ticket(ticket)
+        with self._ticket_lock:
+            if ticket.status not in (TicketStatus.FAILED, TicketStatus.BLOCKED):
+                return None
+            ticket.error = ""
+            ticket.progress = "重试中…"
+            ticket.status = TicketStatus.RUNNING
+            ticket.started_at = time.time()
+            ticket.updated_at = time.time()
+            worker_id = ""
+            if self._worker_pool is not None:
+                worker_id = self._worker_pool.dispatch(ticket)
+            if not worker_id:
+                ticket.status = TicketStatus.BLOCKED
+                ticket.started_at = 0.0
+            ticket.worker_id = worker_id
+            store = self._store
+        if store is not None:
+            store.save_ticket(ticket)
         self._notify("ticket_update", {
             "ticket_id": ticket.ticket_id,
             "report": {"status": "retrying", "progress": "已重试 · 重新分派"},
@@ -480,57 +494,62 @@ class Router:
         ticket = self.tickets.get(ticket_id)
         if ticket is None:
             return None
-        if ticket.status != TicketStatus.NEEDS_INPUT:
-            return None
-        # 把答复作为新事件注入 (直达对应 Worker, 保证送达)
-        trg = Trigger(
-            kind=TriggerKind.MESSAGE,
-            source=TriggerSource.LOCAL,
-            channel="panel",
-            content=reply,
-            sender="你",
-        )
-        trg.thread_id = ticket.thread_id
-        trg.ticket_id = ticket.ticket_id
-        # 1) 主路径: 直达该工单的 Worker (经 WorkerPool.on_ticket_update 路由)。
-        #    这保证答复可靠送达, 不依赖 EventBus 订阅是否已注册。
-        delivered = False
-        if self._worker_pool is not None:
-            delivered = self._worker_pool.on_ticket_update(ticket_id, trg)
-        # 2) 兜底: 仅当直达未成功 (Worker 已结束/不存在) 时, 才经 bus.emit
-        #    走 Router 重路由, 把答复作为 Thread 后续事件记录。
-        if not delivered:
-            if self._bus is not None:
-                self._bus.emit(trg)
-            else:
-                self._update_ticket_from_event(ticket, trg)
-        ticket.updated_at = time.time()
-        if self._store is not None:
-            self._store.save_ticket(ticket)
+        with self._ticket_lock:
+            if ticket.status != TicketStatus.NEEDS_INPUT:
+                return None
+            # 把答复作为新事件注入 (直达对应 Worker, 保证送达)
+            trg = Trigger(
+                kind=TriggerKind.MESSAGE,
+                source=TriggerSource.LOCAL,
+                channel="panel",
+                content=reply,
+                sender="你",
+            )
+            trg.thread_id = ticket.thread_id
+            trg.ticket_id = ticket.ticket_id
+            # 1) 主路径: 直达该工单的 Worker (经 WorkerPool.on_ticket_update 路由)。
+            #    这保证答复可靠送达, 不依赖 EventBus 订阅是否已注册。
+            delivered = False
+            if self._worker_pool is not None:
+                delivered = self._worker_pool.on_ticket_update(ticket_id, trg)
+            # 2) 兜底: 仅当直达未成功 (Worker 已结束/不存在) 时, 才经 bus.emit
+            #    走 Router 重路由, 把答复作为 Thread 后续事件记录。
+            if not delivered:
+                if self._bus is not None:
+                    self._bus.emit(trg)
+                else:
+                    self._update_ticket_from_event(ticket, trg)
+            ticket.updated_at = time.time()
+            store = self._store
+        if store is not None:
+            store.save_ticket(ticket)
         return ticket
 
     def _update_ticket_from_event(self, ticket: Ticket, trg: Trigger) -> None:
         """已有工单收到后续事件: 作为更新输入 (直达或重路由)。"""
-        ticket.progress = f"收到新事件 ({trg.kind.value}): {trg.content[:80]}"
-        ticket.updated_at = time.time()
-        # 若 Worker 支持, 把更新推给 Worker
-        if ticket.worker_id and self._worker_pool is not None:
+        with self._ticket_lock:
+            ticket.progress = f"收到新事件 ({trg.kind.value}): {trg.content[:80]}"
+            ticket.updated_at = time.time()
+            worker_id = ticket.worker_id
+        # 若 Worker 支持, 把更新推给 Worker (锁外调用, 避免持锁跨线程投递)
+        if worker_id and self._worker_pool is not None:
             self._worker_pool.on_ticket_update(ticket.ticket_id, trg)
 
     # ---------------------------------------------------------- Thread
 
     def _get_or_create_thread(self, trg: Trigger) -> Thread:
         key = f"{trg.source.value}:{trg.channel}"
-        for t in self.threads.values():
-            if t.source == trg.source and t.channel == trg.channel:
-                if trg.trigger_id not in t.triggers:
-                    t.triggers.append(trg.trigger_id)
-                t.updated_at = time.time()
-                return t
-        thread = Thread(topic=self._guess_title(trg), source=trg.source, channel=trg.channel)
-        thread.triggers.append(trg.trigger_id)
-        self.threads[thread.thread_id] = thread
-        return thread
+        with self._ticket_lock:
+            for t in self.threads.values():
+                if t.source == trg.source and t.channel == trg.channel:
+                    if trg.trigger_id not in t.triggers:
+                        t.triggers.append(trg.trigger_id)
+                    t.updated_at = time.time()
+                    return t
+            thread = Thread(topic=self._guess_title(trg), source=trg.source, channel=trg.channel)
+            thread.triggers.append(trg.trigger_id)
+            self.threads[thread.thread_id] = thread
+            return thread
 
     # ---------------------------------------------------------- 状态
 
@@ -540,33 +559,37 @@ class Router:
         ticket = self.tickets.get(ticket_id)
         if ticket is None:
             return
-        if report.get("status") == "done":
-            ticket.status = TicketStatus.REVIEW
-            ticket.result = report.get("result", "")
-            ticket.finished_at = time.time()
-        elif report.get("status") == "failed":
-            ticket.status = TicketStatus.FAILED
-            ticket.error = report.get("error", "Worker 失败")
-            ticket.finished_at = time.time()
-        elif report.get("status") == "cancelled":
-            # 协作式终止: 工单落 CANCELLED (不再可审阅), 带最后结果快照。
-            ticket.status = TicketStatus.CANCELLED
-            ticket.result = report.get("result", "") or ticket.result
-            ticket.progress = "已取消"
-            ticket.finished_at = time.time()
-        elif report.get("status") == "progress":
-            ticket.status = TicketStatus.RUNNING
-            ticket.progress = report.get("progress", "")
-        elif report.get("status") == "needs_input":
-            ticket.status = TicketStatus.NEEDS_INPUT
-            ticket.progress = report.get("progress", "")
-        ticket.updated_at = time.time()
-        # 落盘: 终态 (done/failed/cancelled) 与 needs_input 状态变化需持久,
-        # 否则重启后工单状态丢失 (progress 高频跳过, 避免频繁写盘)。
+        with self._ticket_lock:
+            if report.get("status") == "done":
+                ticket.status = TicketStatus.REVIEW
+                ticket.result = report.get("result", "")
+                ticket.finished_at = time.time()
+            elif report.get("status") == "failed":
+                ticket.status = TicketStatus.FAILED
+                ticket.error = report.get("error", "Worker 失败")
+                ticket.finished_at = time.time()
+            elif report.get("status") == "cancelled":
+                # 协作式终止: 工单落 CANCELLED (不再可审阅), 带最后结果快照。
+                ticket.status = TicketStatus.CANCELLED
+                ticket.result = report.get("result", "") or ticket.result
+                ticket.progress = "已取消"
+                ticket.finished_at = time.time()
+            elif report.get("status") == "progress":
+                ticket.status = TicketStatus.RUNNING
+                ticket.progress = report.get("progress", "")
+            elif report.get("status") == "needs_input":
+                ticket.status = TicketStatus.NEEDS_INPUT
+                ticket.progress = report.get("progress", "")
+            ticket.updated_at = time.time()
+            # 落盘: 终态 (done/failed/cancelled) 与 needs_input 状态变化需持久,
+            # 否则重启后工单状态丢失 (progress 高频跳过, 避免频繁写盘)。
+            if report.get("status") in ("done", "failed", "cancelled", "needs_input"):
+                store = self._store
+        # _notify 在锁外: 回调可能再入 Router (ticket_summary/渲染), 避免持锁重入。
         if report.get("status") in ("done", "failed", "cancelled", "needs_input"):
-            if self._store is not None:
+            if store is not None:
                 try:
-                    self._store.save_ticket(ticket)
+                    store.save_ticket(ticket)
                 except Exception:  # noqa: BLE001 - 落盘失败不阻断汇报
                     log.warning("save_ticket failed on report: %s", ticket.ticket_id)
         self._notify("ticket_update", {"ticket_id": ticket.ticket_id, "report": report})
@@ -574,27 +597,53 @@ class Router:
     def ticket_summary(self) -> list[dict[str, Any]]:
         """工单状态快照 (面板用)。"""
         out: list[dict[str, Any]] = []
-        for t in self.tickets.values():
-            out.append({
-                "ticket_id": t.ticket_id,
-                "title": t.title,
-                "status": t.status.value,
-                "authorization": t.authorization,
-                "worker_id": t.worker_id,
-                "progress": t.progress[:120],
-                "has_result": bool(t.result),
-                "error": t.error[:120],
-                "updated_at": t.updated_at,
-            })
+        with self._ticket_lock:
+            for t in self.tickets.values():
+                out.append({
+                    "ticket_id": t.ticket_id,
+                    "title": t.title,
+                    "status": t.status.value,
+                    "authorization": t.authorization,
+                    "worker_id": t.worker_id,
+                    "progress": t.progress[:120],
+                    "has_result": bool(t.result),
+                    "error": t.error[:120],
+                    "updated_at": t.updated_at,
+                })
         out.sort(key=lambda x: -x["updated_at"])
         return out
 
     def metrics(self) -> dict[str, Any]:
+        with self._ticket_lock:
+            threads_n = len(self.threads)
+            tickets_n = len(self.tickets)
+            status = {s.value: sum(1 for t in self.tickets.values() if t.status == s)
+                      for s in TicketStatus}
         return {
-            "threads": len(self.threads),
-            "tickets": len(self.tickets),
+            "threads": threads_n,
+            "tickets": tickets_n,
             "assess": self._assess_count,
             "dispatch": self._dispatch_count,
-            "status": {s.value: sum(1 for t in self.tickets.values() if t.status == s)
-                       for s in TicketStatus},
+            "status": status,
         }
+
+    def apply_intervention(self, kind: str, ticket_id: str, reason: str,
+                           now: float) -> bool:
+        """Watchdog 介入时同步工单状态 (线程安全)。
+
+        返回是否找到并更新了工单。供 Watchdog._intervene 调用, 替代其直接
+        改写 router.tickets[..].status —— 否则 Watchdog 线程与 Worker/TUI 线程
+        并发改写同一工单字段, 无锁保护会互相覆盖。
+        """
+        with self._ticket_lock:
+            ticket = self.tickets.get(ticket_id)
+            if ticket is None:
+                return False
+            if kind in ("timeout", "stall", "off_track"):
+                ticket.status = TicketStatus.RETRYING
+                ticket.progress = f"Watchdog 介入: {reason}"
+            elif kind == "blocked_stale":
+                ticket.status = TicketStatus.BLOCKED
+                ticket.progress = f"Watchdog: {reason}"
+            ticket.updated_at = now
+        return True

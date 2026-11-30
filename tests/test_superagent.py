@@ -714,10 +714,18 @@ def test_retry_ticket_not_retryable(tmp_path):
 
 def test_reply_ticket_needs_input(tmp_path):
     """回答 NEEDS_INPUT 工单: 答复作为新事件注入 (直达或重路由)。"""
+    # 用会真实挂起等输入的 runner: 工单自然进入 NEEDS_INPUT (而非手动置位,
+    # 后者与 worker 并发完成互相覆盖, 制造 flaky 竞态)。
+    def _awaiting_runner(ticket, worker):
+        worker.report_progress("开始处理")
+        replies = worker.request_input("需要你确认是否部署", timeout=5.0)
+        got = [e.content for e in replies]
+        return f"收到答复: {got}"
+
     eng = SuperAgent(home=str(tmp_path), work_mode=WorkMode.AUTO,
                      max_workers=1, workdir_root=str(tmp_path),
                      persist=False, watchdog_enabled=False,
-                     make_runner=lambda: _fake_runner)
+                     make_runner=lambda: _awaiting_runner)
     eng.start()
     try:
         ticket = eng.router._dispatch_ticket(
@@ -726,8 +734,11 @@ def test_reply_ticket_needs_input(tmp_path):
              "title": "确认部署", "prompt": "请确认部署"},
         )
         assert ticket is not None
-        ticket.status = TicketStatus.NEEDS_INPUT
-        ticket.progress = "需要你确认是否部署"
+        # 等 worker 通过 request_input 进入 NEEDS_INPUT (report_needs_input 已上报)。
+        deadline = time.time() + 3
+        while time.time() < deadline and ticket.status != TicketStatus.NEEDS_INPUT:
+            time.sleep(0.02)
+        assert ticket.status == TicketStatus.NEEDS_INPUT, "worker 应进入 request_input 挂起"
         replied = eng.reply_ticket(ticket.ticket_id, "确认, 部署")
         assert replied is not None
         assert replied.updated_at > 0
