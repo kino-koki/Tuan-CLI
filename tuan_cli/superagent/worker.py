@@ -297,13 +297,12 @@ class WorkerPool:
         """取消该 Worker 的订阅直通并注销 (Worker 已完成, 不再接收事件)。"""
         if self.bus is None:
             return
-        # 找该 Worker 对应的 Thread (经 Router 的 tickets/threads 反查)
+        # 找该 Worker 对应的 Thread (经 Router 线程安全反查, 而非直接遍历
+        # router.tickets —— 后者在 Worker 线程与 TUI 线程并发改写 tickets 时
+        # 可能触发 "dictionary changed size during iteration" RuntimeError)。
         thread_id = ""
         if self.router is not None:
-            ticket = next(
-                (t for t in self.router.tickets.values() if t.worker_id == worker_id),
-                None,
-            )
+            ticket = self.router.ticket_by_worker(worker_id)
             if ticket is not None and ticket.thread_id:
                 thread_id = ticket.thread_id
         if thread_id:

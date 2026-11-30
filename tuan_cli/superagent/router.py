@@ -183,8 +183,9 @@ class Router:
         trg.thread_id = thread.thread_id
 
         # 已有工单关联: 后续事件作为更新的输入
-        if thread.ticket_id and thread.ticket_id in self.tickets:
-            ticket = self.tickets[thread.ticket_id]
+        with self._ticket_lock:
+            ticket = self.tickets.get(thread.ticket_id) if thread.ticket_id else None
+        if ticket is not None:
             self._update_ticket_from_event(ticket, trg)
             self._notify("ticket_update", {"ticket_id": ticket.ticket_id, "trigger_id": trg.trigger_id})
             return EventStatus.ROUTED
@@ -626,6 +627,24 @@ class Router:
             "dispatch": self._dispatch_count,
             "status": status,
         }
+
+    def get_ticket(self, ticket_id: str) -> Optional[Ticket]:
+        """线程安全读取单个工单 (供外部在 Router 锁内快照)。"""
+        with self._ticket_lock:
+            return self.tickets.get(ticket_id)
+
+    def ticket_by_worker(self, worker_id: str) -> Optional[Ticket]:
+        """线程安全按 Worker 反查工单 (供 WorkerPool 订阅注销时用)。
+
+        替代外部直接遍历 ``router.tickets.values()`` —— 后者在 Worker 线程
+        与 TUI 线程并发改写 tickets 时可能触发 "dictionary changed size
+        during iteration" RuntimeError。
+        """
+        with self._ticket_lock:
+            for t in self.tickets.values():
+                if t.worker_id == worker_id:
+                    return t
+        return None
 
     def apply_intervention(self, kind: str, ticket_id: str, reason: str,
                            now: float) -> bool:
