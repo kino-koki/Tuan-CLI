@@ -1028,8 +1028,8 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         try:
             from ..ui import prefs as _prefs
             _prefs.add_listener(self._on_vim_mode_changed)
-        except Exception:  # noqa: BLE001 - 监听失败不影响 TUI
-            pass
+        except Exception as exc:  # noqa: BLE001 - 监听失败不影响 TUI
+            log.debug("vim 模式监听注册失败 (不影响键位切换): %s", exc)
 
     # ============================================================ 键位
 

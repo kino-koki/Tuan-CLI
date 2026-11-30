@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 
 import pytest
 
@@ -57,5 +58,14 @@ def test_wait_timeout_kills_whole_group():
     rc = wait_with_tree_kill(proc, timeout=1)
     assert rc is None
     assert proc.poll() is not None
-    with pytest.raises(ProcessLookupError):
-        os.killpg(proc.pid, 0)  # 组内已无存活成员
+    # 进程组彻底消亡需要内核回收, 并行跑满 CPU 时会晚几十毫秒; 这里等一小会儿
+    # 再断言, 否则测试本身会因为"回收慢"而红 (被测行为其实是对的)
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            break
+        if time.monotonic() > deadline:
+            pytest.fail("进程组在超时被杀后仍有存活成员")
+        time.sleep(0.05)

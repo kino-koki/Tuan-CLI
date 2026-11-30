@@ -45,6 +45,44 @@ def _repo_root() -> Path:
 
 # ---------------------------------------------------------------- 分发入口
 
+def _cmd_effects(args: Any) -> int:
+    """效应层单命令分析: 把"为什么拦"从"像不像"换成"会怎样"。
+
+    退出码: 0=allow, 2=ask, 3=deny —— 可直接给脚本/CI 当预检用。
+    """
+    import json as _json
+    import os as _os
+
+    from ..effects.api import analyze as _analyze
+
+    command = (getattr(args, "command", "") or "").strip()
+    if not command:
+        console.print("[red]用法: tuan safe effects \"<命令>\"[/red]")
+        return 1
+    workspace = getattr(args, "workspace", "") or _os.getcwd()
+    decision = _analyze(command, workspace, advisor_mode="keyword")
+    if getattr(args, "json", False):
+        print(_json.dumps({
+            "severity": decision.severity.label,
+            "reasons": [{"rule": r, "text": t} for r, t in decision.reasons],
+            "effects": [
+                {"kind": e.kind.value, "target": e.target, "recursive": e.recursive,
+                 "dynamic": e.dynamic, "note": e.note}
+                for e in decision.effects.effects
+            ],
+            "opaque": decision.effects.opaque,
+            "advisor": decision.advisor_note,
+        }, ensure_ascii=False, indent=2))
+    else:
+        console.print(f"[bold]{command}[/bold]")
+        console.print(decision.explain())
+        console.print(
+            "[dim]判据是后果 (argv/路径/出网), 不是字符串形状; "
+            "红线层仍在它之前独立生效。[/dim]"
+        )
+    return {"allow": 0, "ask": 2, "deny": 3}.get(decision.severity.label, 1)
+
+
 def cmd_safe(args: Any) -> int:
     """安全总入口命令。"""
     safe_cmd = getattr(args, "safe_cmd", None) or "status"
@@ -69,6 +107,8 @@ def cmd_safe(args: Any) -> int:
         return _cmd_report(args)
     elif safe_cmd == "suggest":
         return _cmd_suggest(args)
+    elif safe_cmd == "effects":
+        return _cmd_effects(args)
     else:
         # 25 个扩展子命令 (safety_cli.py 注册但 dispatch 曾缺失, 全部落入
         # "未知子命令"): 惰性路由到 safe/ 子模块的 _cmd_* handler。

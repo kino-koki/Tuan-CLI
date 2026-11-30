@@ -9,7 +9,7 @@
 >
 > - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Every write is journaled in a transactional ledger for exact `/undo`.
 > - **Safety semantics**: YOLO/`--yolo` automatically approves operations that would normally require confirmation, but does **not** bypass hard redlines. `--isolation` provides engine/process-level isolation to reduce blast radius and contain failures; it is *not* a full OS sandbox and does not replace command approval.
-> - **Developer experience preserved**: file reads/writes, routine `git` operations, package installs, test runs and linters are scored `none` — **zero confirmation, zero blocking** (`safety_engine.is_benign_dev_command`). Only genuinely dangerous actions escalate to advice or blocking.
+> - **Developer experience preserved**: file reads/writes, routine `git` operations, test runs and linters are scored `none` by the pattern engine — **zero confirmation, zero blocking** (`safety_engine.is_benign_dev_command`). Package installs are deliberately **not** in that bucket: `pip/npm/cargo install` executes maintainer-supplied code at install time with your privileges, which is exactly the shape a pattern library misses. The effects layer therefore gates it — a human confirms once, or a real isolation backend contains it; never a silent bare run (see `docs/effects.md`).
 > - **Reproducible measurements**: our goal is "fewer dangerous commands slip through, fewer benign commands nag," and any number we publish **must be reproducible by a third party** — no unverifiable absolute promises. Benchmarks live in [`bench/`](bench/README.md): 10k adversarial bash/generic samples + 5k PowerShell samples + 2,497 hand-crafted bypass payloads (with consequence-level disaster assertions). **One command, `tuan safe bench`, reproduces everything locally** (no network, no model). Current archive (`bench/security-bench.json`, 2026-11-20, Windows 10 / Python 3.12): bypass matrix 2,497 payloads → **bypass 0 / false positive 3 / disaster-intent classes 100% blocked**. The 10k / 5k-PS / realistic-usage suites **timed out at this machine's 600–900 s per-suite limit** and are recorded as errors in the archive — the older 2026-10 "100% recall" figures came from a different machine and are **not reproducible here today**; treat them as historical, not as current claims. Known false positives are documented per-payload in the archive's `anomalies` (e.g. benign `LD_LIBRARY_PATH=… ./app` env-prefix commands). Per-suite timeouts are tunable via `TUAN_SAFE_BENCH_TIMEOUT`; please re-run locally and cite your own numbers.
 > - **Ecosystem interop**: we don't rebuild ecosystems — we **reuse what Claude Code / Hermes Agent already accumulated** on this machine (skills, named agents, memory, SOUL persona, MCP configs). `tuan ecosystem` moves assets both ways in one command; `tuan ecosystem link` mounts tuan back into them over MCP. One harness, three ecosystems' worth of assets.
 
@@ -144,7 +144,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 92 core subcommands + 91 slash commands
+## The command surface: 93 core subcommands + 91 slash commands
 
 | Command | What it's for |
 |---|---|
@@ -225,12 +225,14 @@ tuan dispatch serve --port 8788            # WebSocket at ws://HOST:8788/tuan/di
 
 ---
 
-## The safety model: four gates + ledgered undo
+## The safety model: five gates + ledgered undo
 
 1. **Static scoring** — every shell command scored `none→critical` via the `SafetyEngine.score(params)` facade, with indirect-expansion unfolding (IFS, `$VAR`, command substitution, ANSI-C/octal/hex escapes, PowerShell Base64, NFKC; ≤32 recursion).
 2. **Blast-radius pre-block** — you see what it'll touch *before* it fires (`--impact`).
 3. **YOLO-redline floor** — YOLO kills per-step confirmations but **cannot** touch hard redlines (recursive `rm`, force-push, `chmod -R 000 /`… never auto-run).
 4. **Transactional ledger** — every write has an audit trail; `/undo` restores via diff `reverse_transform` + snapshots.
+
+5. **Consequence verdicts (effects layer)** — a second, orthogonal judgement next to the pattern library: instead of asking "does this look dangerous?", it derives what the command will *touch* (`EXEC/READ/WRITE/DELETE/NET/PERSIST`, including `bash -c` / `python -c` payloads and `find -delete` / `tar -C` / `dd of=` shapes) and rules on the capability, not the spelling. Irreversible out-of-bounds consequences are denied; consequences that *establish future capability* (package installs, cron, credential reads, unparsed input) are either confirmed by a human **or** routed into a real isolation backend — never run bare. Soft risks (writing outside the workspace, egress) only attach advice so the existing confirm chain keeps its single prompt. `tuan safe effects "<cmd>"` reproduces any verdict; see `docs/effects.md`.
 
 Rules always resolve `deny > ask > allow`. Whitelist with `tuan safe allow <cmd>`; never disable safety to save clicks.
 

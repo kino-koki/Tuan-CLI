@@ -14,6 +14,26 @@ import logging
 log = logging.getLogger(__name__)
 
 
+def ensure_private_dir(path: "os.PathLike[str] | str", mode: int = 0o700) -> None:
+    """确保目录存在且权限为 ``mode`` (默认 0700), 并**修复历史遗留的错误权限**。
+
+    起因: 旧版 security_auditor 把文件的 0600 权限套在**目录**上, 目录失去 x 位后
+    连所有者都进不去, 之后所有审计写入/读取 EACCES。代码已修, 但已经跑过旧版本的
+    机器上目录仍是 0600 —— 只改代码不修历史状态, 用户那边依旧全红。所以这里做
+    幂等自愈: 每次进入都校准一次 (不递归, 只处理这一个目录)。
+    """
+    try:
+        import os as _os
+        _os.makedirs(path, exist_ok=True)
+        if _os.name == "nt":
+            return  # Windows 由 ACL 管控, chmod 只能切只读位
+        cur = _os.stat(path).st_mode & 0o777
+        if cur != mode:
+            _os.chmod(path, mode)
+    except OSError as exc:
+        log.debug("私有目录校准失败 (不影响读写时忽略): %s", exc)
+
+
 # 敏感环境变量名片段 (统一来源, 所有沙箱/安全模块从此处导入)
 SECRET_HINTS: tuple = (
     "API_KEY", "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE_KEY",

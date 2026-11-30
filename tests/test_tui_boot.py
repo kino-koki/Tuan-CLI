@@ -91,7 +91,12 @@ def test_set_ready_switches_to_chat_and_populates():
     # codex 同款会话头: 无欢迎盒, 只有 ">_ Tuan-CLI (vX)" + 目录行 (工作区路径)
     assert ">_ Tuan-CLI" in joined
     assert "Tuan-CLI" in joined
-    assert os.path.normcase(os.getcwd()) in os.path.normcase(joined)
+    # 会话头会把家目录下的路径缩写成 "~/..." —— 断言两种形式都算对,
+    # 否则这条用例只在 cwd 不在家目录时通过 (环境相关的假红)
+    cwd = os.getcwd()
+    home = os.path.expanduser("~")
+    shown = os.path.join("~", os.path.relpath(cwd, home)) if cwd.startswith(home + os.sep) else cwd
+    assert os.path.normcase(cwd) in os.path.normcase(joined) or shown in joined
     # 工作区已按会话头目录行展示 (不再有 ASCII 盒的 "Directory:" 字段)
     assert "Directory:" not in joined
     # 工具列表已填充 (无侧栏, 存于 _tools)

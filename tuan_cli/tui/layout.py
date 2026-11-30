@@ -71,7 +71,8 @@ class LayoutMixin:
         """
         try:
             text = self._input.text
-        except Exception:
+        except Exception as exc:
+            log.debug("读取输入框文本失败, 退回单行高度: %s", exc)
             return 1
         if not text:
             return 1

@@ -12,6 +12,14 @@ def register_safety_cli(sub: Any) -> None:
 
     p = sub.add_parser("safe", help="安全总入口: 白名单 / 本地黑名单减负 / 状态 / 更新")
     ssub = p.add_subparsers(dest="safe_cmd", required=False)
+    sfx = ssub.add_parser(
+        "effects",
+        help="效应层: 解析一条命令的后果 (写到哪/删到哪/连到哪/执行谁), 与写法无关",
+    )
+    sfx.add_argument("command", help="要分析的命令")
+    sfx.add_argument("--workspace", default="", help="工作区 (默认当前目录)")
+    sfx.add_argument("--json", action="store_true", help="输出 JSON (便于脚本/审计接入)")
+    sfx.set_defaults(safe_cmd="effects")
     ssub.add_parser("status", help="安全系统状态 + 审计概览").set_defaults(
         safe_cmd="status"
     )

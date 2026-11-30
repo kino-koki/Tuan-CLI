@@ -414,8 +414,8 @@ class SuperAgent:
                         try:
                             if worker is not None:
                                 worker.stop()
-                        except Exception:  # noqa: BLE001
-                            pass
+                        except Exception as exc:  # noqa: BLE001
+                            log.debug("投机执行超时清理 worker 失败: %s", exc)
                         entry["status"] = "timeout"
                         entry["result"] = f"投机执行超过 {self.spec_timeout:.0f}s, 放弃"
                         entry["valuable"] = False

@@ -462,8 +462,8 @@ class RenderMixin:
         if getattr(self, "_help_open", False):
             try:
                 y0 -= int(self._help_overlay_rows())
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("帮助浮层行高计算失败, 按 0 处理: %s", exc)
         visible = min(len(items), _SLASH_MAX_VISIBLE)
         start = self._slash_scroll
         for k, i in enumerate(range(start, min(start + visible, len(items)))):
@@ -489,11 +489,12 @@ class RenderMixin:
             h = int(getattr(self._log_window, "measured_height", 0) or 0)
             if h > 0:
                 return h
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("视口实测高度不可用, 回落估算: %s", exc)
         try:
             return int(self._viewport_rows())
-        except Exception:
+        except Exception as exc:
+            log.debug("视口行数估算失败, 返回 0: %s", exc)
             return 0
 
     def _fill_click_map_trust(self) -> None:

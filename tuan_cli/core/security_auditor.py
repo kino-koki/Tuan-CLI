@@ -184,7 +184,7 @@ class SecurityAuditor:
         # 审计日志路径
         self._log_dir = self._home / "audit"
         self._log_dir.mkdir(parents=True, exist_ok=True)
-        self._chmod_600(self._log_dir)
+        self._chmod_dir(self._log_dir)
         self._log_file = self._log_dir / "security_audit.aead"
         # 持久写句柄: 避免每条审计记录都 open/close (高并发审计时的系统调用开销)。
         # 惰性打开; 写失败时关闭并回落到逐条打开。
@@ -217,16 +217,27 @@ class SecurityAuditor:
         return f"{self._provider.name}/{self._provider.algorithm}"
 
     @staticmethod
+    def _chmod_dir(path: Any) -> None:
+        """收紧审计**目录**权限 (POSIX 0700)。
+
+        此前这里误用了 _chmod_600: 目录被设成 0600 后**失去 x 位**, 连目录所有者
+        都无法进入该目录, 随后 open() 审计文件必然 EACCES —— 也就是 Linux 上
+        「加密审计链」实际一条都写不进去 (只有 Windows 上碰巧没事)。
+        目录要 0700 (rwx), 文件才要 0600 (rw)。
+        """
+        # 走共享自愈函数: 冷启动顺手修复旧版本留下的 0600 目录
+        from .security_utils import ensure_private_dir
+        ensure_private_dir(path, 0o700)
+
+    @staticmethod
     def _chmod_600(path: Any) -> None:
         """收紧审计目录/文件权限 (POSIX 0600; Windows 上尽力而为, 失败静默)。"""
         try:
             if os.name == "nt":
-                import stat
-                if hasattr(os.stat(path), "st_attr"):
-                    return  # 尊重平台既有 ACL
-                os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
-            else:
-                os.chmod(path, 0o600)
+                # Windows 由 ACL 管控; os.chmod 在这里只能切换"只读"位,
+                # 真按 0600 设置反而会让审计文件变只读、后续追加全部失败。
+                return
+            os.chmod(path, 0o600)
         except OSError:
             pass
 

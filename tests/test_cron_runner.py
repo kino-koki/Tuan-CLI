@@ -142,8 +142,10 @@ def test_write_output_no_target_is_noop(tmp_path):
 
 
 def test_write_output_bad_path_silent(tmp_path):
-    # 非法路径 (如系统盘根目录只读区) 应静默, 不抛异常
-    _write_output({"id": "x", "output": "Z:\\no\\such\\dir\\out.md"}, "内容", None)
+    # 写不进去的目标必须静默失败、不抛异常。用"目标是个目录"来构造 ——
+    # 旧写法用的是 Windows 盘符路径, 在 POSIX 上它只是一个**合法的相对文件名**,
+    # 结果测试真的在仓库根目录里造出一个 "Z:\no\such\dir\out.md" 文件。
+    _write_output({"id": "x", "output": str(tmp_path)}, "内容", None)
 
 
 def test_run_job_writes_output_file(tmp_path):

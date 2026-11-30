@@ -760,6 +760,235 @@ _BUILD_FILE_HINTS: dict[str, tuple] = {
 }
 
 
+def _effects_config(ctx: ToolContext, key: str, default: Any) -> Any:
+    """读效应层配置; kernel/config 缺失时静默用默认 (配置缺失≠安全放行)。"""
+    try:
+        v = ctx.config(key, default)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("读配置 %s 失败, 用默认 %r: %s", key, default, exc)
+        return default
+    return default if v is None else v
+
+
+def _effects_isolation_backend(ctx: ToolContext) -> str | None:
+    """探测"真隔离"后端。``local`` 不算 —— 它是回落路径, 不是隔离。
+
+    只有 landlock(bwrap)/docker/seatbelt/token-acl/jobobject 这些真有 OS 级
+    约束的后端才能把"不该裸跑的后果"接住; 拿 local 冒充隔离是自欺。
+    """
+    try:
+        from ..sandbox.backends import pick_backend
+        prefer = str(_effects_config(ctx, "security.sandbox.backend", "auto") or "auto")
+        name, available = pick_backend(prefer)
+        if available and name != "local":
+            return name
+    except Exception as exc:  # noqa: BLE001
+        log.debug("探测隔离后端失败 (按不可用处理): %s", exc)
+    return None
+
+
+def _effects_isolate(ctx: ToolContext, decision: Any, backend: str) -> None:
+    """把"需隔离"的后果交给既有沙箱路由, 而不是拦住它。
+
+    这是与"堵"并行的另一条路: 命令照跑, 但跑在没有工作区外写权限、
+    没有网络的域里。裁决对象与 _guard_script_isolation 同构, 由
+    _route_sandbox_isolation() 消费。
+    """
+    try:
+        from ..sandbox.verdict import Action, Verdict
+    except Exception as exc:  # noqa: BLE001
+        log.debug("沙箱裁决模型不可用, 退回确认路径: %s", exc)
+        return
+    prev = getattr(ctx, "_sandbox_verdict", None)
+    if prev is not None and getattr(prev, "action", None) is Action.DENY:
+        return  # 已有更严裁决, 不降级
+    setattr(ctx, "_sandbox_verdict", Verdict(
+        action=Action.ISOLATE,
+        layer="effects",
+        reason="效应层: 需隔离执行 — " + "; ".join(r for r, _ in decision.reasons)[:200],
+        severity="high",
+        isolate=True,
+        backend=backend,
+        enforced=True,
+        backend_available=True,
+    ))
+
+
+def _effects_user_authorized(ctx: ToolContext, command: str) -> bool:
+    """该命令是否已被用户显式授权 (白名单 / 会话 allowedTools)。
+
+    授权对象是"这条命令", 不是"这类后果" —— 所以只覆盖 ask 档 (软/兜底),
+    deny 档仍然照判: 用户授权 `rm -rf /tmp/x` 不代表授权"删系统"。
+    """
+    try:
+        session_allowed = getattr(ctx, "allowed_tools", None)
+        if session_allowed is not None and \
+                getattr(session_allowed, "allows_bash", lambda c: False)(command):
+            return True
+        return bool(_get_whitelist_manager().is_whitelisted(command))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("读取用户授权失败 (按未授权处理): %s", exc)
+        return False
+
+
+def _guard_effects(ctx: ToolContext, command: str, state: GuardState) -> Any:
+    """阶段 1.5: 效应层 —— 按「后果」判, 不按「写法」猜。
+
+    与阶段 1 (红线) 是**并列判据**, 不是替代:
+      * 红线问"像不像危险命令", 靠模式库, 换个写法就漏;
+      * 效应层问"会写到哪、删到哪、连到哪、执行谁", 换个写法照样成立;
+        所以 `find / -delete`、`tar -C /`、`mv /etc/x .` 这些红线未必记得住的
+        写法, 在这里与 `rm -rf /` 是同一类后果。
+
+    三档处理, 刻意不把一切都做成"堵":
+      * deny  —— 不可逆且越出容器的破坏 (删系统骨架/递归删区外/密钥外泄/
+                 写后执行)。任何模式都不自动执行, 有确认通道则交人放行一次。
+      * ask+需兜底 —— 能建立"未来能力"或不可静态判定的后果 (装包/装 cron/
+                 读密钥/写后含未审内容…)。**要么人点头, 要么进真隔离域**;
+                 两者都没有就不跑 (无人值守下这是唯一诚实的选择)。
+      * ask    —— 只是"工作区外"或"风险偏高但可逆"。挂建议给确认环节,
+                 不额外弹窗, 也不阻断 —— 旧管线怎么处理就怎么处理。
+
+    deny 不受 YOLO 影响; ask 的兜底在 YOLO 下由"进隔离"完成 (YOLO 是
+    "别打断我", 不是"替我签字", 更不是"裸跑危险后果")。
+    """
+    mode = str(_effects_config(ctx, "effects.mode", "enforce") or "enforce").strip().lower()
+    if mode in ("off", "disabled", "0", "false"):
+        return None
+    try:
+        from ..effects.api import analyze as _analyze_effects
+        from ..effects.model import Severity as _EffSeverity
+
+        workspace = getattr(ctx, "workspace", None) or os.getcwd()
+        decision = _analyze_effects(
+            command,
+            workspace,
+            # 配置键与 config/defaults.py 的 [effects] 段一致 (旧路径 safety.effects.*
+            # 保留作兼容, 但默认值只在 effects.* 上 —— 两处不一致会导致"改了没生效")
+            writable_roots=_effects_config(ctx, "effects.writable_roots",
+                                           _effects_config(ctx, "safety.effects.writable_roots", [])),
+            allow_hosts=_effects_config(ctx, "effects.allow_hosts",
+                                        _effects_config(ctx, "safety.effects.allow_hosts", [])),
+            advisor_mode=_effects_config(ctx, "effects.advisor",
+                                         _effects_config(ctx, "safety.effects.advisor", None)),
+            intent=str(getattr(ctx, "user_intent", "") or ""),
+        )
+    except Exception as exc:  # noqa: BLE001
+        # 效应层自身故障: 不伪装成"安全放行", 也不假装拦住了 —— 如实记下,
+        # 后续阶段 (红线/确认/分类器) 仍然在跑
+        log.error("效应层分析失败 (后续阶段照常执行): %s", exc)
+        state["effects_error"] = safe_exception_text(exc)
+        return None
+
+    state["effects"] = decision
+    state["effects_severity"] = decision.severity
+
+    if mode == "shadow":
+        log.info("[effects/shadow] %s", decision.explain().replace("\n", " | "))
+        return None
+
+    if decision.severity is _EffSeverity.DENY:
+        ctx.safety_severity = "critical"
+        _emit_guard_security_event(command, "security.command.blocked", {
+            "reason": "effects: " + ",".join(r for r, _ in decision.reasons),
+            "severity": "critical",
+            "effects": decision.effects.summary()[:300],
+        })
+        advice = decision.explain()
+        if ctx.confirm is not None:
+            # 不可逆的越界: 可以交人放行一次, 但不能自动执行
+            warning = (
+                "⚠️ 这条命令的后果不可逆且越出工作区 (与写法无关):\n"
+                f"{command}\n{advice}\n"
+                "确认执行吗? (仅本次生效, 请确认已有备份)"
+            )
+            agreed, channel_error = _ask_confirm(ctx.confirm, warning)
+            if channel_error:
+                return f"[已拦截] 确认通道异常, 安全降级拒绝: {command}"
+            if agreed:
+                _emit_guard_security_event(command, "security.command.blocked", {
+                    "reason": "effects_deny_released_by_human",
+                    "severity": "critical",
+                })
+                return None
+            return f"[已拦截] 用户未放行该后果: {command}\n{advice}"
+        return (
+            "[已拦截] 后果越界 (效应层, 与写法无关):\n"
+            f"  {command}\n"
+            f"{advice}\n"
+            "  → 用 `tuan safe effects \"<命令>\"` 可复现同一裁决; "
+            "要在工作区内完成同样的事, 换等价操作即可。"
+        )
+
+    if decision.severity is not _EffSeverity.ASK:
+        return None
+
+    # ---- ask: 先看能不能"不堵而是隔离"
+    if decision.containment_required or decision.needs_isolation:
+        backend = _effects_isolation_backend(ctx)
+        if backend:
+            _effects_isolate(ctx, decision, backend)
+            _emit_guard_security_event(command, "security.command.isolated", {
+                "reason": "effects: " + ",".join(r for r, _ in decision.reasons),
+                "severity": "high",
+                "backend": backend,
+            })
+            log.info("效应层: 该后果改走隔离执行 (backend=%s): %s", backend, command)
+            return None
+        if decision.containment_required and ctx.confirm is None:
+            _emit_guard_security_event(command, "security.command.blocked", {
+                "reason": "effects_ask_no_channel_no_sandbox",
+                "severity": "high",
+            })
+            return (
+                "[已拦截] 该后果既没有人点头、也没有隔离域兜住 (无人值守不代签):\n"
+                f"  {command}\n{decision.explain()}\n"
+                "  → 装 bubblewrap/docker 后会自动改走隔离执行; "
+                "或以 allow_hosts / writable_roots 显式收窄授权面。"
+            )
+
+    if _effects_user_authorized(ctx, command):
+        # 用户显式授权 (tuan safe allow / --allowedTools): 不再追问, 只留审计。
+        # deny 档在此之上, 不会被授权绕过 (红线亦然)。
+        _emit_guard_security_event(command, "security.command.allowed", {
+            "reason": "effects_ask_user_authorized: " + ",".join(r for r, _ in decision.reasons),
+            "severity": "medium",
+        })
+        return None
+
+    if decision.containment_required and ctx.confirm is not None and not getattr(ctx, "yolo", False):
+        warning = (
+            "⚠️ 这条命令会建立「后续能力」或后果无法静态判定 (效应层):\n"
+            f"{command}\n{decision.explain()}\n"
+            "确认执行吗? (仅本次生效)"
+        )
+        agreed, channel_error = _ask_confirm(ctx.confirm, warning)
+        if channel_error:
+            return f"[已拦截] 确认通道异常, 安全降级拒绝: {command}"
+        if not agreed:
+            _emit_guard_security_event(command, "security.command.blocked", {
+                "reason": "effects_ask_declined",
+                "severity": "high",
+            })
+            return f"[已拦截] 用户未放行该后果: {command}\n{decision.explain()}"
+        return None
+
+    # ---- ask(软): 只挂建议, 不重复弹窗, 也不阻断 —— 交既有确认链决定
+    if getattr(ctx, "yolo", False):
+        _emit_guard_security_event(command, "security.command.allowed", {
+            "reason": "effects_ask_under_yolo: " + ",".join(r for r, _ in decision.reasons),
+            "severity": "medium",
+        })
+        return None
+    advice_text = "效应层: " + "; ".join(f"{r} {t}" for r, t in decision.reasons)
+    prior = getattr(ctx, "safety_advice", None)
+    ctx.safety_advice = (prior + "\n" if prior else "") + advice_text
+    if getattr(ctx, "safety_severity", None) in (None, "none", "low"):
+        ctx.safety_severity = "high"
+    log.info("效应层建议 (不阻断): %s", advice_text)
+    return None
+
+
 def _guard_build_prescan(ctx: ToolContext, command: str, state: GuardState) -> Any:
     """阶段 1.7: 构建文件内容预扫描 (审计 P1-07)。
 
@@ -809,6 +1038,7 @@ _GUARD_STAGES = (
     _guard_script_isolation,    # 阶段 0.6 脚本隔离裁决
     _guard_network,             # 网络出口门控
     _guard_redline,             # 阶段 1   硬红线
+    _guard_effects,             # 阶段 1.5 效应层 (按后果判, 写法无关)
     _guard_build_prescan,       # 阶段 1.7 构建文件内容预扫描 (审计 P1-07)
     _guard_disallowed,          # 阶段 1.5 会话级 disallowedTools
     _guard_whitelist,           # 阶段 2   白名单 (命中可 _ALLOW 短路)

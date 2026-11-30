@@ -57,12 +57,16 @@ class TestSubcommands:
         assert rc == 0
         assert "可用密码学后端" in capsys.readouterr().out
 
-    def test_sbom(self, capsys):
+    def test_sbom(self, capsys, tmp_path, monkeypatch):
+        # 默认输出到 CWD: 在仓库根跑测试会把 sbom.spdx.json 写进工作树,
+        # 让"跑一遍测试"变成"改一遍仓库"。用 tmp 目录隔离。
+        monkeypatch.chdir(tmp_path)
         rc = P.cmd_harden(_args(harden_cmd="sbom"))
         assert rc == 0
         assert "SBOM" in capsys.readouterr().out
 
-    def test_repro_lock(self, capsys):
+    def test_repro_lock(self, capsys, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
         rc = P.cmd_harden(_args(harden_cmd="repro-lock"))
         assert rc == 0
         assert "可复现锁" in capsys.readouterr().out

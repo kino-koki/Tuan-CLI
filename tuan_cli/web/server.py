@@ -2593,6 +2593,7 @@ class WebServer:
                 if undone:
                     return {"ok": True, "message": "; ".join(str(d) for d in undone)}
             except Exception as exc:  # noqa: BLE001
+                log.warning("撤销失败: %s", exc)
                 return {"ok": False, "error": f"撤销失败: {exc}"}
         return {"ok": False, "error": "无可撤销的改动 (账本为空; 仅记录本次会话内 Agent 的文件改动)"}
 
@@ -2607,6 +2608,7 @@ class WebServer:
             n = agent.compact()
             return {"ok": True, "compacted": n, "message": f"已压缩 {n} 条消息到摘要"}
         except Exception as exc:  # noqa: BLE001
+            log.warning("会话压缩失败: %s", exc)
             return {"ok": False, "error": f"压缩失败: {exc}"}
 
     def context_info(self) -> dict[str, Any]:

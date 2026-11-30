@@ -50,11 +50,12 @@ def _resp_error_text(resp: _http.Response) -> str:
                 return body["message"]
             if isinstance(body.get("detail"), str):
                 return body["detail"]
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        log.debug("响应体不是可解析 JSON, 回退纯文本: %s", exc)
     try:
         return resp.text[:400]
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        log.debug("读取响应文本失败: %s", exc)
         return ""
 
 # OpenAI SDK 的 base_url 语义: 用户给 "https://api.openai.com/v1", SDK 在其后拼接

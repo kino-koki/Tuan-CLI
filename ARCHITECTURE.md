@@ -186,13 +186,28 @@ Router 按难度/卡住情况升降级模型 → 所有安全事件落盘审计�
     `tuan safe restore <关键字>`、`tuan safe blacklist` 查看清单。
   - 提示：README 中提到的 `nc` 端口探测、`tar|ssh` 外传等 **fail-closed 保守误杀**，
     同样可经 `tuan safe reduce` 按 label 关键字调回，无需改代码。
+- **效应层（`effects/`，与红线并列的第二套判据）**：红线问"像不像危险命令"，效应层问
+  "会写到哪、删到哪、连到哪、执行谁"。`effects/parse.py` 把命令拆成
+  `EXEC/READ/WRITE/DELETE/NET/PERSIST` 六类效应（含 `bash -c` / `python -c` 递归、
+  命令替换抽取、`mv` 记源删除、`find -delete`/`tar -C`/`dd of=`/`docker -v` 折叠），
+  `policy.py` 按"越界"给 `E-*` 规则号与三档裁决（`allow < ask < deny`，只升不降），
+  `advisor.py` 的旁听者（确定性 keyword / 可选本地小模型）只能收紧、不能放松。
+  接入点 `tools/shell.py::_guard_effects`（阶段 1.5，紧跟红线之后）：
+  - `deny`（删系统骨架/递归删区外/密钥外泄/写后执行）→ 永不自动执行，有确认通道时可人工放行一次；
+  - `ask + 需兜底`（装包/装 cron/读密钥/未审脚本/解析失败）→ **有真隔离后端就改走隔离执行**
+    （复用 `sandbox/verdict.py` + `_route_sandbox_isolation()`），否则要人点头，两者都没有就拒绝；
+  - `ask`（软档：工作区外写、出网、`git clean`）→ 只挂建议，把决定权留给既有确认链，
+    不重复弹窗、不额外阻断。
+  细节与规则号清单见 `docs/effects.md`；`tuan safe effects "<cmd>"` 可复现任一裁决。
 - 白名单：`tuan safe allow <命令>` 把可信命令加入（红线命令拒绝加入）；`tuan safe deny` 移除。
 - 多阶段确认：极高风险 5 次、高风险 3 次确认（见 `ext/security_gate.py`），含 TOCTOU 脚本检测。
 - **系统级沙箱强隔离（`sandbox/`）**：`SandboxManager` 提供 L0 意图 / L1 信任 / L2 资源 /
   L3 强隔离四层滤网。L3 强隔离依赖后端可用性（Windows jobobject、Linux landlock、Docker 等）；
-  **默认 `enforce_required=False`** —— 即缺少强后端时**降级**为过滤 + 副本 diff 执行，而非拒绝。
-  需要"无强后端即拒绝"的严格语义时，将 `enforce_required` 置为 `True`，此时无强后端会
-  fail-closed 拒绝执行。选型时请按威胁模型决定是否开启严格模式。
+  **默认 `enforce_required=True`**（`sandbox/manager.py::DEFAULT_POLICY` 与 `config/defaults.py`
+  一致）—— 需要强隔离却探测不到强后端时**fail-closed 拒绝**，不静默降级为裸执行。
+  若部署确实没有强后端、又要跑高危命令，把 `sandbox.enforce_required` 显式置为 `False`
+  并由审批/审计承担后果；`tuan safe harden` 会把这一项列为安全降级。
+  （旧文本写的是 `False`，与代码相反 —— 文档骗人比代码有洞更危险，已纠正。）
 
 ### 4.5 Router（模型路由）
 - 文件：`models/router.py` · `core/auto_route.py` · `models/provider_catalog.py`

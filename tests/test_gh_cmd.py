@@ -29,6 +29,18 @@ def fake_gh_env(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
 
+    # POSIX: shutil.which("gh") 不会认 .cmd, 同目录再放一个可执行的 gh 脚本,
+    # 让同一套断言在 Linux/macOS 也真实跑 (而不是整组测试在非 Windows 上跳过)。
+    posix = bin_dir / "gh"
+    posix.write_text(
+        "#!/bin/sh\n"
+        'echo "CMDLINE: $*"\n'
+        f'case "$*" in *"delete repo"*) echo DELETED > "{marker}" ;; esac\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    posix.chmod(0o755)
+
     import tuan_cli.cli.cmd_gh as _gh
     monkeypatch.setattr(_loader, "home_dir", lambda: tmp_path)
     return _gh, marker

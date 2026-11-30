@@ -106,9 +106,11 @@ def test_list_presets_directory():
 # server 路由
 # ---------------------------------------------------------------------------
 
-def _make_server():
+def _make_server(workspace: str):
     from tuan_cli.web.server import WebServer
-    srv = WebServer(kernel=None, workspace="g:\\Tuan-CLI", port=0)
+    # 旧写法把 Windows 路径 "g:\\Tuan-CLI" 直接当 workspace: 在 POSIX 上它是
+    # 相对路径, 测试一跑就在仓库里 create 出一个名为 "g:\Tuan-CLI" 的目录。
+    srv = WebServer(kernel=None, workspace=workspace, port=0)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     for _ in range(200):
@@ -129,8 +131,9 @@ def _get(port, path):
         return e.code, json.loads(e.read().decode("utf-8"))
 
 
-def test_http_presets_routes():
-    srv, port, t = _make_server()
+def test_http_presets_routes(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)   # 服务器 workspace 用 CWD, 不能落在仓库根
+    srv, port, t = _make_server(str(tmp_path))
     try:
         st, body = _get(port, "/api/graph/presets")
         assert st == 200 and body["ok"]
@@ -300,14 +303,15 @@ def test_graph_models_endpoint():
 # 阶段18: /api/media 下载闭环 (code_demo 渲染 → HTTP 取回)
 # ---------------------------------------------------------------------------
 
-def test_media_download_roundtrip():
+def test_media_download_roundtrip(tmp_path, monkeypatch):
     """code_demo preset 渲染出 mp4 → /api/media 按 media_rel 取回, 字节一致。"""
     import pathlib
     import urllib.request
     import urllib.parse
     from tuan_cli.web.graph_api import build_runner
     data = get_preset_data("code_demo")
-    # GraphRunner 无 workspace 注入 → 产物落 cwd/media/ (测试 cwd=g:\Tuan-CLI)
+    monkeypatch.chdir(tmp_path)   # 产物落 cwd/media/, 用 tmp 目录隔离
+    # GraphRunner 无 workspace 注入 → 产物落 cwd/media/
     runner = build_runner(data)
     results = runner.run()
     vals = [v for v in results.values() if isinstance(v, dict) and v.get("media_rel")]
@@ -320,8 +324,8 @@ def test_media_download_roundtrip():
     assert target.is_file(), f"产物应存在于 {target}"
     raw_expected = target.read_bytes()
     assert len(raw_expected) > 100, "mp4 应有实际字节"
-    # 经 /api/media 取回 (服务器 workspace=g:\Tuan-CLI, 同 cwd)
-    srv, port, t = _make_server()
+    # 经 /api/media 取回 (服务器 workspace 与 cwd 一致)
+    srv, port, t = _make_server(str(pathlib.Path.cwd()))
     try:
         url = f"http://127.0.0.1:{port}/api/media?path={urllib.parse.quote(media_rel)}"
         with urllib.request.urlopen(url, timeout=10) as r:

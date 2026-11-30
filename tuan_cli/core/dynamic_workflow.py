@@ -225,8 +225,14 @@ class DynamicWorkflowEngine:
     def add_step(self, wf_id: str, tasks: Sequence[dict[str, Any]]) -> int:
         """动态追加一步 (运行中也可), 返回新步骤的 idx。"""
         rec = self._read(wf_id)
-        if rec.get("status") in ("done", "failed", "cancelled"):
+        # 只有"失败/取消"是真终态。`done` 不能一概拒绝: 一步的流程可能在
+        # `_start_workflow` 返回后的几十毫秒里就跑完了, 用户紧接着追加一步
+        # 会撞上"已结束"。没有编排线程在跑时允许追加并重新起跑 —— 这本来就是
+        # "动态追加"的语义。
+        if rec.get("status") in ("failed", "cancelled"):
             raise RuntimeError(f"工作流已结束 ({rec['status']}), 无法追加步骤")
+        th = self._threads.get(wf_id)
+        still_running = th is not None and th.is_alive()
         stamp = uuid.uuid4().hex[:6]  # 防同秒多次追加的 task_id 碰撞
         new_tasks = []
         for j, t in enumerate(tasks or []):
@@ -240,9 +246,12 @@ class DynamicWorkflowEngine:
                 "error": "",
             })
         with self._lock:
+            rec = self._read(wf_id)  # 重新读: 上面这段可能有别的线程写过
             new_idx = len(rec["steps"])
             rec["steps"].append({"step_idx": new_idx, "status": "pending", "tasks": new_tasks})
             rec["updated_at"] = time.time()
+            if rec.get("status") == "done" and not still_running:
+                rec["status"] = "running"   # 让编排循环不会一进来就返回
             self.store.write(rec)
         # 若当前已完成且无编排线程, 需新起线程跑追加步骤
         self._kick(wf_id)

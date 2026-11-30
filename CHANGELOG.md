@@ -9,6 +9,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
+## [0.5.1] - 2026-11-30 (补丁 · 效应层: 按后果判, 并给"不堵"留一条路)
+
+### 新增
+- **效应层 `tuan_cli/effects/`**（与红线并列的第二套判据，不是替代）：
+  `parse.py` 把命令拆成 `EXEC/READ/WRITE/DELETE/NET/PERSIST` 六类效应（`bash -c` /
+  `python -c` 递归、命令替换抽取、`mv` 记源删除、`find -delete` / `tar -C` /
+  `dd of=` / `docker -v` 折叠、`sudo/env/timeout` 前缀剥离）；`policy.py` 按"越界"
+  产出 `E-*` 规则号与 `allow < ask < deny` 三档（只升不降）；`advisor.py` 的旁听者
+  （确定性 keyword / 可选本地小模型）只能收紧、不能放松。
+- **护栏阶段 1.5 `_guard_effects`**（紧跟 `_guard_redline`）：`deny` 永不自动执行
+  （可人工放行一次）；`ask + 需兜底`（装包/装 cron/读密钥/未审脚本/解析失败）
+  **有真隔离后端就改走隔离执行**（复用 `sandbox/verdict.py` + `_route_sandbox_isolation()`），
+  否则要人点头，两者都无则拒绝；软档（区外写/出网/`git clean`）只挂建议，
+  不重复弹窗、不额外阻断。`local` 后端不算隔离。
+- `tuan safe effects "<cmd>"`（`--json`）复现任一裁决，退出码 0/2/3；配置段
+  `[effects] mode/advisor/writable_roots/allow_hosts`（默认 `enforce`）。
+- `docs/effects.md`；README / ARCHITECTURE 4.4 同步。
+
+### 修复
+- **审计目录权限 P0**：`security_auditor` 对日志**目录**用了文件权限 `0600`，
+  目录失去 `x` 位后 Linux 上审计写入全部 EACCES（Windows 侥幸不出事）。改为
+  `_chmod_dir(0700)`；Windows 分支的死代码 `hasattr(st, "st_attr")` 改为直接返回。
+- 9 处静默 `except` 补日志（`_openai_sdk` ×2 / `superagent.engine` / `tui.layout` /
+  `tui.render` ×3 / `tui.tui` / `web.server` ×2），`test_no_silent_except_security` 恢复全绿。
+- `git clean` 不再被当作"递归清空工作区根"；`systemctl/crontab` 按**子命令**判持久化
+  （`restart` 不是 `enable`）；根路径 `"/"` 不再把所有路径都判成系统目录；
+  解释器（`venv/bin/python` 等）不再按"未审二进制"处理。
+- 首启提示渲染出字面量 `{env}`（i18n 模板没传参）已修。
+- `tests/test_gh_cmd.py` 补 POSIX `gh` fixture；`tests/test_tui_boot.py` 不再要求
+  cwd 必须在家目录之外。
+- 文档与代码对齐：`ARCHITECTURE.md` 曾写 `sandbox.enforce_required` 默认 `False`，
+  实际代码是 `True`（fail-closed），已按代码纠正并把差异写明。
+
+### 追加 (对抗性复查轮 · 同一补丁内)
+- **新增规则**: `E-REMOTE-EXEC`（`curl … | sh` 这类"网络内容直接进解释器"，deny）、
+  `E-STATE-DESTROY`（`git reset --hard` / `docker … prune` / `kubectl delete` /
+  `terraform destroy`，ask 软 —— 隔离救不回已销毁的状态）、`E-SUPPLY-LOCK`
+  （按 lockfile 恢复依赖，只挂建议）、`E-WRITABLE-ROOT-DELETE`（递归删掉被授权的
+  可写目录本身）。
+- **解析补齐**: `eval` / `xargs` / 前置赋值（`FOO=1 rm -rf /` 曾因 prog 被读成
+  `FOO=1` 而零效应静默放行）、`mkfs`/`fdisk`/`wipefs` 等设备级破坏、`node -e
+  rmSync('/')` 一类内联载荷、`$HOME` 等已知变量与命令内赋值的静态展开。
+- **误杀收敛**: `find . -name '*.tmp' -delete` 不再被判成"清空工作区"
+  （`find -delete` 删的是匹配项）；`git push/pull/fetch` 不再按"未知出网"弹窗
+  （强推单独走 `E-STATE-DESTROY`）；`git clean -n` 演练不留痕；lockfile 安装
+  与本地安装降为软档 —— 目标是"日常动作零打扰，越界后果仍拦得住"。
+
+### 修复 (确定性排序 / 竞态)
+- `session/store.list_recent`: 同一秒落盘的多个会话时间戳相等，"最近"列表
+  交给目录遍历顺序 → 顺序随机。改为 `(mtime_ns, ctime_ns, name)` 全序。
+- `web/graph_api.GraphStore`: 两次保存落在同一毫秒时 `updated` 相等，列表说
+  "最新在前"实际给出最旧的。保存时改成**严格单调递增**时间戳。
+- `core/dynamic_workflow.add_step`: 一步的流程可能在 `create()` 返回后几十毫秒
+  就跑完，用户紧接着追加会撞上"工作流已结束"。只有 failed/cancelled 才是
+  不可续终态；done 且无编排线程时允许追加并重新起跑。
+- `tests/test_proc.py`: 进程组回收慢导致的偶发红，改为等待一小段时间再断言
+  （被测行为未变）。
+
 ## [0.5.0] - 2026-11-22 (大更新 · 视频观看 + 多平台读取 + 审批三档 + 青奈 Web 设计语言)
 
 ### 新增

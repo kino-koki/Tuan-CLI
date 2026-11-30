@@ -28,6 +28,13 @@ class _NS:
     pass
 
 
+@pytest.fixture(autouse=True)
+def _isolate_cwd(tmp_path, monkeypatch):
+    """harden 的部分子命令默认输出到 CWD (sbom.spdx.json / requirements.lock);
+    在仓库根跑测试会把工作树改脏, 所以整个文件的用例都在临时目录里跑。"""
+    monkeypatch.chdir(tmp_path)
+
+
 def _run(cmd: str, **kwargs) -> tuple[int, str, str]:
     ns = _NS()
     ns.harden_cmd = cmd

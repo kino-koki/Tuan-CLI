@@ -746,7 +746,8 @@ class StateMixin:
         self._show_welcome()
         hint = t("tui.readonly_hint")
         if no_key:
-            hint += " " + t("tui.no_key_hint")
+            # 模板里有 {env}: 不传就渲染出字面量 "{env}" (首启直接看到占位符)
+            hint += " " + t("tui.no_key_hint", env=prov or "API Key")
         # 接线: 把 _ui_singleton.ui 替换为 TUI 桥接, 使 slash 命令 / 后台线程
         # 的输出进入渲染层 (append_log), 不再直接打 stdout 挤爆全屏界面。
         self.attach_ui()

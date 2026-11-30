@@ -649,6 +649,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_records": 200,              # 账本内存保留的最大变更凭证数 (超出丢弃最旧)
         "impact_preview": True,          # 确认提示中展示事前影响半径预览 (将创建/覆盖/删除哪些文件)
     },
+    # 效应层 (effects, 默认 enforce): 与红线模式库**并列的第二判据**。
+    # 红线问"像不像危险命令", 效应层问"会写到哪 / 删到哪 / 连到哪 / 执行谁"。
+    # 后者不依赖载荷形状, 所以换个写法 (find -delete / tar -C / / mv) 照样成立。
+    #   off     完全不参与 (仅调试用, 会失去写法无关的那一层)
+    #   shadow  只记录不拦 (灰度期看误杀, 日志里搜 [effects/shadow])
+    #   enforce 越界即拒绝或需确认 (推荐默认)
+    "effects": {
+        "mode": "enforce",
+        "advisor": "keyword",        # off | keyword | local (local 需自备推理运行时, 不自动下载)
+        "writable_roots": [],        # 工作区与临时目录之外的额外可写根 (显式授权)
+        "allow_hosts": [],           # 出网白名单; 不在其中一律要人点头
+    },
     "hooks": {
         # 支持事件: PreToolUse / PostToolUse / UserPromptSubmit / Stop /
         #   SubagentStop / PreCompact / SessionStart / SessionEnd

@@ -81,7 +81,10 @@ class GraphStore:
                 })
             except (OSError, ValueError):
                 continue
-        items.sort(key=lambda x: x["updated"], reverse=True)
+        # 同一秒内连续保存 (UI 自动保存很常见) 会让旧写法的时间戳完全相等,
+        # 再按稳定排序就变成"先写的那份在前" —— 列表说"最新在前"却给了最旧的。
+        # 用浮点时间戳 + 名称兜底, 保证全序, 且与旧档案 (整数) 兼容。
+        items.sort(key=lambda x: (float(x["updated"] or 0), str(x["id"])), reverse=True)
         return items[:MAX_GRAPHS]
 
     def load(self, graph_id: str) -> Optional[dict[str, Any]]:
@@ -103,7 +106,7 @@ class GraphStore:
         record = {
             "id": graph_id,
             "name": str(data.get("name") or graph_id),
-            "updated": int(time.time()),
+            "updated": self._next_stamp(),
             "data": data.get("data") or data,
         }
         fp = self.root / f"{graph_id}.json"
@@ -111,6 +114,26 @@ class GraphStore:
         tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
         tmp.replace(fp)
         return record
+
+    def _next_stamp(self) -> float:
+        """给这次保存一个**严格大于**此前所有记录的时间戳。
+
+        两次保存可能落在同一毫秒 (UI 自动保存、脚本批量生成都是如此);
+        只按时间戳排序时相等就退化成"谁先被 glob 到谁在前", 列表说着
+        "最新在前"实际给出最旧的。这里在毫秒粒度上做单调递增。
+        """
+        stamp = round(time.time(), 3)
+        try:
+            for fp in self.root.glob("*.json"):
+                try:
+                    prev = float(json.loads(fp.read_text(encoding="utf-8")).get("updated") or 0)
+                except (OSError, ValueError, TypeError):
+                    continue
+                if prev >= stamp:
+                    stamp = round(prev + 0.001, 3)
+        except OSError:
+            pass
+        return stamp
 
     @staticmethod
     def _safe_id(graph_id: str) -> bool:

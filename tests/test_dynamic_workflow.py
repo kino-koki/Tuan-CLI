@@ -158,10 +158,26 @@ def test_add_step_task_ids_unique_across_rapid_adds(tmp_path):
             seen.add(t["task_id"])
 
 
-def test_add_step_after_done_raises(tmp_path):
+def test_add_step_after_done_is_allowed_and_resumes(tmp_path):
+    """已 done 的工作流仍可追加: 一步的流程可能在 create() 返回后毫秒级跑完,
+    用户紧接着追加会撞上"已结束"。只有 failed / cancelled 才是不可续的终态。"""
     eng = DynamicWorkflowEngine(tmp_path, pool_factory=lambda e: FakePool(_always_ok))
     wf_id = eng.create("已结束", [[{"title": "a", "prompt": "p"}]])
     assert _wait_status(eng, wf_id, {"done"}) == "done"
+    idx = eng.add_step(wf_id, [{"title": "追加", "prompt": "p"}])
+    assert idx == 1
+    assert _wait_status(eng, wf_id, {"done"}) == "done"
+    assert len(eng.status(wf_id)["steps"]) == 2
+
+
+def test_add_step_after_cancel_still_raises(tmp_path):
+    def _slow(*_a, **_k):
+        time.sleep(0.3)
+        return SubResult(status="done", result="ok")
+
+    eng = DynamicWorkflowEngine(tmp_path, pool_factory=lambda e: FakePool(_slow))
+    wf_id = eng.create("取消", [[{"title": "a", "prompt": "p"}]])
+    assert eng.cancel(wf_id) is True
     with pytest.raises(RuntimeError):
         eng.add_step(wf_id, [{"title": "晚了", "prompt": "p"}])
 

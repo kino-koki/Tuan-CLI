@@ -210,6 +210,8 @@ class AuditStore:
         if self.persist and self.enabled:
             try:
                 self.dir.mkdir(parents=True, exist_ok=True)
+                from ..core.security_utils import ensure_private_dir
+                ensure_private_dir(self.dir, 0o700)
                 self._path = self.dir / "audit.log"
             except OSError as exc:
                 log.warning("审计目录创建失败 (降级为仅内存): %s", exc)
