@@ -535,14 +535,15 @@ class RenderMixin:
         卡片在虚拟视口内的布局 (见 _render_ask_card, 有选项时):
             行 0                    顶部 inset 留白
             行 1                    标题 "? 模型需要你拍板"
-            行 2..2+Q-1             问题正文折行 (Q = 折行后行数, 可能 > 原始行数)
+            行 2..1+Q               问题正文折行 (Q 行, 可能 > 原始行数)
             行 2+Q                  空行 (opts 非空时的前置空行)
-            行 3+Q .. 3+Q+N-1       选项 i (每选项 1 行, 行内 clip_dw 不折行)
+            行 3+Q .. 2+Q+N         选项 i (每选项 1 行, 行内 clip_dw 不折行)
             行 3+Q+N                选项提示 (↑↓ 选择…)
             行 4+Q+N                底部 inset 留白
+                                卡片总行数 = 5+Q+N
 
-        选项 i 绝对行 = vp - (4+Q+N) + (3+Q+i) = vp - 1 - N + i。
-        Q 在运行中抵消 —— 选项紧贴视口底部向上反推, 与问题折行高度无关。
+        选项 i 绝对行 = vp - (5+Q+N) + (3+Q+i) = vp - 2 - N + i。
+        Q 在运算中抵消 —— 选项紧贴视口底部向上反推, 与问题折行高度无关。
         """
         try:
             pending = self._ask_pending or {}
@@ -553,7 +554,7 @@ class RenderMixin:
             vp = self._view_rows_for_click()
             if vp <= 0:
                 return
-            base = vp - (4 + n)
+            base = vp - (2 + n)
             for i in range(n):
                 row_y = base + i
                 if 0 <= row_y < vp:

@@ -211,6 +211,84 @@ def test_many_options_still_fit_viewport(tui):
             p.stop()
 
 
+# ---------------------------------------------------------------- 鼠标点击命中表
+
+def _card_visual_lines(tui):
+    """把 _render_ask_card 的扁平段列表按 ("", "\\n") 切为视觉行文本。
+
+    卡片返回的是**扁平段列表** (每行 = padding 段 + 内容段), 行与行之间用
+    ("", "\\n") 分隔。点击命中表按屏幕绝对行寻址, 因此必须按真实视觉行
+    定位选项, 而不是段索引。
+    """
+    lines, cur = [], []
+    for seg in tui._render_ask_card():
+        cls, txt = seg[0], seg[1]
+        if cls == "" and txt == "\n":
+            lines.append("".join(cur))
+            cur = []
+        else:
+            cur.append(txt)
+    if cur:
+        lines.append("".join(cur))
+    return lines
+
+
+def _check_click_map_matches_render(t, opts, question):
+    """断言 _fill_click_map_ask 写入的绝对行 = 真实卡片渲染的选项行。
+
+    视口高度取 _view_rows_for_click() —— 命中表与鼠标 Y 坐标都用这个
+    (measured_height, 即 prompt_toolkit 上一帧真实屏幕高度), 而非
+    _viewport_rows() 估算值; 两者在未收敛帧会不同, 用错会导致测试误判。
+    """
+    t._ask_pending = {"question": question, "options": opts}
+    t._ask_index = 0
+    vp = t._view_rows_for_click()
+    lines = _card_visual_lines(t)
+    card_total = len(lines)
+    rel = {}
+    for i, o in enumerate(opts):
+        hits = [k for k, s in enumerate(lines) if f"{i+1}. {o}" in s]
+        assert hits, f"卡片视觉行中找不到选项 {i}={o!r}\n行={lines!r}"
+        rel[i] = hits[-1]
+    t._click_map = {}
+    t._fill_click_map_ask()
+    for i, o in enumerate(opts):
+        expect = vp - card_total + rel[i]
+        assert 0 <= expect < vp, f"选项 {i} 行 {expect} 越界 (视口 {vp})"
+        got = t._click_map.get(expect)
+        assert got == f"ask:{i}", (
+            f"选项 {i} 绝对行应为 {expect} (卡内视觉行 {rel[i]}), "
+            f"实际 {sorted(t._click_map.items())}"
+        )
+    # 选项在卡片内逐行紧邻 (每行一个选项)
+    gaps = [rel[i + 1] - rel[i] for i in range(len(opts) - 1)]
+    assert all(g == 1 for g in gaps), f"选项行间隔应为 1: {gaps}"
+
+
+def test_click_map_matches_real_ask_rendering(tui):
+    """点击命中表必须与真实卡片渲染逐行对齐 (否则点选项会选错)。
+
+    回归: 反推公式 ``vp - (5+Q+N) + (3+Q+i)`` 漏算问题块尾部空行,
+    实际选项 0 落在卡片视觉行 4+Q → 每个选项都错位一行, 点"全部删除"
+    会点到问题行。
+    """
+    opts = ["甲方案", "乙方案", "丙方案", "丁方案"]
+    _check_click_map_matches_render(tui, opts, "这是一段很长的确认问题" * 8)
+
+
+def test_click_map_short_question_no_offset(tui):
+    """问题高度不同 (少折行) 时选项行同样自适应, 不产生固定偏移错位。"""
+    _check_click_map_matches_render(tui, ["是", "否"], "短问题")
+
+
+def test_click_map_no_options_no_mapping(tui):
+    """无选项时不应注册任何点击映射 (否则空行被误触)。"""
+    tui._ask_pending = {"question": "确认吗?", "options": []}
+    tui._click_map = {}
+    tui._fill_click_map_ask()
+    assert tui._click_map == {}, f"无选项不应有映射: {tui._click_map}"
+
+
 # ---------------------------------------------------------------- 桥接 + 工具
 
 def test_tuiui_bridge_forwards_ask_user(tui):
