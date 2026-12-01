@@ -106,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     if not ok:
         print(f"[tuan-guard] {msg}", file=sys.stderr)
         print("[tuan-guard] 该命令已被 Tuan 拦截 (与用哪个模型无关)", file=sys.stderr)
+        print("[tuan-guard] 怎么办: 改成工作区内等价写法, 或 tuan safe inherit run --command '<命令>' 在隔离里跑, 或回到 Tuan 会话人工确认一次", file=sys.stderr)
         return 126
     try:
         os.execv(real, [real] + rest)

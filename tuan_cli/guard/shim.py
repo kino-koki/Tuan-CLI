@@ -94,6 +94,7 @@ if [ -n "$TUAN_GUARD_PORT" ] && [ -n "$TUAN_GUARD_TOKEN" ]; then
       DENY)
         echo "[tuan-guard] ${_ans#DENY }" >&2
         echo "[tuan-guard] 该命令已被 Tuan 拦截 (与用哪个模型无关)" >&2
+        echo "[tuan-guard] 怎么办: 改成工作区内等价写法, 或 tuan safe inherit run --command '<命令>' 在隔离里跑, 或回到 Tuan 会话人工确认一次" >&2
         # 不用 `return 1` 指望 extdebug 跳过: 这里直接退出, 保证命令一步都不执行。
         # 代价是脚本会中止 —— 这是"拒绝"该有的代价, 不是 bug。
         exit 1
