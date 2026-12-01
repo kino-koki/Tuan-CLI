@@ -158,16 +158,28 @@ class RunLog:
     def _ensure(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
 
+    def _next_stamp(self) -> int:
+        """严格单调的毫秒戳: 同一毫秒连跑两次不会互相覆盖 (覆盖会丢历史)。"""
+        now = int(time.time() * 1000)
+        stamps = []
+        for fp in self.root.glob("run_*.json"):
+            try:
+                stamps.append(int(fp.stem.split("_", 1)[1]))
+            except (IndexError, ValueError):
+                continue
+        return max([now] + [s + 1 for s in stamps if s >= now])
+
     def record(self, graph_id: str, name: str, ok: bool,
                error: Optional[str], summary: dict[str, Any],
                data: dict[str, Any]) -> dict[str, Any]:
         self._ensure()
-        run_id = f"run_{int(time.time() * 1000)}"
+        stamp = self._next_stamp()
+        run_id = f"run_{stamp}"
         rec = {
             "run_id": run_id,
             "graph_id": str(graph_id or ""),
             "name": str(name or graph_id or "未命名"),
-            "ts": int(time.time() * 1000),
+            "ts": stamp,
             "ok": bool(ok),
             "error": error,
             "summary": summary,
