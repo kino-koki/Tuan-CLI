@@ -99,10 +99,27 @@ def _audit(record: dict[str, Any]) -> None:
         log.warning("guard 审计写入失败 (裁决不受影响): %s", exc)
 
 
+_MAX_INFLIGHT = 32   # 同时处理的请求上限: 子 agent 再多也不至于把代理拖垮
+
+
 class _Handler(socketserver.StreamRequestHandler):
     """一行请求, 一行响应。刻意不实现任何"富协议": 少一层就是少一个面。"""
 
     def handle(self) -> None:
+        srv = self.server
+        if not srv.slot_acquire():
+            # 排队满了: 与其无限堆积线程, 不如让这一条按"拒绝"处理 (fail-closed)
+            try:
+                self.wfile.write(b"DENY G-BUSY \xe5\xae\xa1\xe6\x89\xb9\xe4\xbb\xa3\xe7\x90\x86\xe6\x8b\xa5\xe6\x8b\x9c\n")
+            except OSError:
+                pass
+            return
+        try:
+            self._handle_inner()
+        finally:
+            srv.slot_release()
+
+    def _handle_inner(self) -> None:
         try:
             self.connection.settimeout(_CONN_TIMEOUT)
             raw = self.rfile.readline(_MAX_REQUEST)
@@ -173,7 +190,17 @@ class _Server(socketserver.ThreadingTCPServer):
 
     def __init__(self, addr: tuple[str, int], broker: "GuardBroker") -> None:
         self.broker = broker
+        self._slots = threading.BoundedSemaphore(_MAX_INFLIGHT)
         super().__init__(addr, _Handler)
+
+    def slot_acquire(self) -> bool:
+        return self._slots.acquire(blocking=False)
+
+    def slot_release(self) -> None:
+        try:
+            self._slots.release()
+        except ValueError:
+            pass
 
 
 class GuardBroker:

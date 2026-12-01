@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `G-PATH-RESET` / `G-ENV-STRIP`: 固定 PATH、`env -i`、`unset TUAN_GUARD_*`
   一律拒 —— 它们不是"某条危险命令", 而是"摘掉安全网"这个行为本身;
   `PATH=$PATH:…` 追加式仍放行。
+- 审批代理并发上限 32 (`G-BUSY` 按拒绝处理): 子 agent 再多也不会把代理拖成 OOM。
 
 ### 修复 (全部由矩阵打出)
 - 极严红线误杀: `rm -rf node_modules` / `rm -rf dist build` 被

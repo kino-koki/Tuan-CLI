@@ -77,3 +77,19 @@ def test_shim_blocks_command_in_child_bash(tmp_path, monkeypatch) -> None:
                         capture_output=True, text=True, timeout=30)
     assert r2.returncode == 0 and "alive" in r2.stdout
     b.stop_broker()
+
+
+def test_broker_has_bounded_inflight(tmp_path, monkeypatch) -> None:
+    """并发上限存在且真的会满: 满了按拒绝 (fail-closed), 不无限堆线程。"""
+    monkeypatch.setenv("TUAN_HOME", str(tmp_path))
+    from tuan_cli.guard.broker import GuardBroker, _MAX_INFLIGHT
+
+    br = GuardBroker(allow_dirs=[str(tmp_path)])
+    br.start()
+    try:
+        assert all(br._srv.slot_acquire() for _ in range(_MAX_INFLIGHT))
+        assert br._srv.slot_acquire() is False
+    finally:
+        for _ in range(_MAX_INFLIGHT):
+            br._srv.slot_release()
+        br.stop()

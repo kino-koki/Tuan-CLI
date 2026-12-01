@@ -29,6 +29,7 @@ Tuan 起一个只监听 `127.0.0.1` 的审批代理; 被委派的 agent (claude 
 - 运行时: `<TUAN_HOME>/guard/runtime.json` (0600, 含端口与令牌), 钩子文件
   `<TUAN_HOME>/guard/bash_env_v5.sh`, 审计 `<TUAN_HOME>/audit/guard.jsonl`。
 - 令牌是每进程随机生成的; Tuan 退出后旧令牌即失效 (代理不在, 钩子 fail-closed)。
+- 代理同时处理的请求上限 32, 排队满时返回 `G-BUSY` 并按拒绝处理。
 
 
 ## 对抗矩阵 (可自己跑)
