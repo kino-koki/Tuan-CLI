@@ -84,14 +84,12 @@ def _cmd_guard(args: Any) -> int:
             }, ensure_ascii=False))
         else:
             print(v.explain())
-        try:
-            gbroker._audit({
-                "ts": __import__("time").strftime("%Y-%m-%dT%H:%M:%S"),
-                "session": "cli", "cwd": os.getcwd(), "command": cmd[:500],
-                "decision": v.decision.value, "rule": v.rule, "source": "cli-check",
-            })
-        except Exception:  # noqa: BLE001
-            pass
+        # _audit 自身已兜住写入失败并记日志; 这里不吞异常, 也不影响裁决
+        gbroker._audit({
+            "ts": __import__("time").strftime("%Y-%m-%dT%H:%M:%S"),
+            "session": "cli", "cwd": os.getcwd(), "command": cmd[:500],
+            "decision": v.decision.value, "rule": v.rule, "source": "cli-check",
+        })
         return 0 if not v.denied else 3
     if action == "shim":
         from ..guard.shim import install_shim
