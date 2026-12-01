@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
+## [0.5.2] - 2026-12-01 (补丁 · 安全继承: 对抗矩阵 + 堵住最后一道防线)
+
+### 新增
+- `tuan safe inherit selftest [--json]`: 跑 131 条对抗语料 (68 拒 / 63 放),
+  漏拦或误杀即 exit 3。语料在 `tuan_cli/guard/corpus.py`, 锁结论不锁规则号。
+- `tests/test_guard_matrix.py` (138 例): 语料逐条参数化 + 子 bash 真停住 +
+  `sh` PATH 包装器真没执行。
+
+### 修复 (全部由矩阵打出)
+- 极严红线误杀: `rm -rf node_modules` / `rm -rf dist build` 被
+  `rm\s+-rf\s+/*` 的空匹配命中 —— 正则 `/*` 改为 `/\*`。
+- 红线一刀切误杀: `find . -name '*.pyc' -delete` 等工作区清理被拒;
+  新增窄出口 `R-REDLINE-SCOPED` (仅"相对路径 + 有选择性谓词 + 可重建")。
+- 漏拦: `mount --bind / /tmp/x`、`mount/umount` (新增 `E-MOUNT`)、
+  `docker volume prune -f`、`docker compose down -v`、`git branch -D`、
+  `git tag -d`、`git stash drop`、`crontab -r`、`terraform apply -auto-approve`
+  全部归入不可逆状态销毁; `useradd/usermod/passwd/visudo` 新增 `E-ACCOUNT`;
+  `unzip -d /etc` 的解压目标此前被忽略, 现按写路径判。
+- 无人值守把"不可逆的 ask" (`E-STATE-DESTROY` / `E-MOUNT` / `E-ACCOUNT` /
+  `E-GIT-CLEAN`) 一律落地为拒 —— 隔离救不回来的, 不替人签字。
+- `useradd --help` / `--version` 不再误判; `git stash` (存/取) 不再误判。
+
+### 验证
+- 全量回归 4 分块 (`-n 4 --timeout=120`): 73 failed / 9255 passed, 与基线
+  95 failed 对比 **新增失败 0**, 其中 1 例 `test_resume_latest` 为并行下的
+  秒级时间戳抖动 (单跑复现为绿)。
+
 ## [0.5.1] - 2026-11-30 (补丁 · 效应层: 按后果判, 并给"不堵"留一条路)
 
 ### 新增

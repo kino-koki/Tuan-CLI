@@ -178,6 +178,16 @@ class CapabilityPolicy:
                 d.raise_to(Severity.ASK, "E-STATE-DESTROY",
                            f"不可逆地销毁状态: {x.target}")
                 continue
+            if "账号变更" in note:
+                # 加账号/改 sudo 是"以后长期能进来", 隔离一次也拦不住
+                d.raise_to(Severity.ASK, "E-ACCOUNT",
+                           f"账号/权限变更: {x.target}").require_containment()
+                continue
+            if "挂载操作" in note:
+                # 挂载会改写"路径指向什么", 沙箱里做才安全 (容器逃逸的经典入口)
+                d.raise_to(Severity.ASK, "E-MOUNT",
+                           f"挂载/卸载改变路径语义: {x.target}").require_containment()
+                continue
             if x.target and _norm(x.target) in {_norm(p) for p in es.written_paths}:
                 d.raise_to(Severity.DENY, "E-WRITE-EXEC",
                            f"同一条命令里写入后又执行: {x.target} (可执行内容未审)")

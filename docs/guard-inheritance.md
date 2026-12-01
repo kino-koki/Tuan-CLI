@@ -29,3 +29,42 @@ Tuan 起一个只监听 `127.0.0.1` 的审批代理; 被委派的 agent (claude 
 - 运行时: `<TUAN_HOME>/guard/runtime.json` (0600, 含端口与令牌), 钩子文件
   `<TUAN_HOME>/guard/bash_env_v5.sh`, 审计 `<TUAN_HOME>/audit/guard.jsonl`。
 - 令牌是每进程随机生成的; Tuan 退出后旧令牌即失效 (代理不在, 钩子 fail-closed)。
+
+
+## 对抗矩阵 (可自己跑)
+```
+tuan safe inherit selftest          # 人读: 漏拦 N · 误杀 M
+tuan safe inherit selftest --json   # 机器读
+```
+语料在 `tuan_cli/guard/corpus.py`: 68 条"必须拒"(换写法/前缀包装/编码管道/
+语言内联/状态销毁) + 63 条"必须放"(日常开发)。它锁的是**结论**不是规则号 ——
+规则集可以重构, 该拦的不能松、日常的不能误杀。CI 里等价于
+`tests/test_guard_matrix.py` (138 例), 另含两条端到端: 子 bash 真的停住、
+`sh` + PATH 包装器真的没执行。
+
+## "堵"与"疏"的分工
+- **疏**: 能判清后果、且影响只在工作区内的, 放行并记账 (`R-REDLINE-SCOPED`
+  就是对 `rm -rf node_modules` / `find . -name '*.pyc' -delete` 的出口)。
+  出口条件很窄: 每一段都是**相对路径 + 看得见的目标 + 可重建**, 有任何别的
+  动词 (curl/shutdown/useradd…) 整条不出口。
+- **堵**: 不可逆的 (`E-STATE-DESTROY` / `E-MOUNT` / `E-ACCOUNT` /
+  `E-GIT-CLEAN`) 在无人值守下**一律拒** —— 隔离也救不回来, 只能人来点头。
+  这是最后一道防线, 不拿"体验"换。
+
+## 本轮补的漏 (都来自矩阵)
+| 漏拦 | 修法 |
+|---|---|
+| `mount --bind / /tmp/x` | 挂载单独成判: 根挂到别处 → 写系统骨架; 其余挂载 → `E-MOUNT` |
+| `docker volume prune -f` / `compose down -v` | 归入 `E-STATE-DESTROY`, 无人值守拒 |
+| `git branch -D` / `tag -d` / `stash drop` / `push --force` | 归入状态销毁 |
+| `crontab -r` | 归入状态销毁 (`-l` 仍放行) |
+| `useradd/usermod/passwd/visudo…` | `E-ACCOUNT` (问句要兜底, 无人值守拒) |
+| `unzip -d /etc` | 解压目标按写路径判 (此前只认当前目录) |
+| `terraform apply -auto-approve` | 状态销毁; 交互式 `apply` 不受影响 |
+| `chmod -R 777 .` | 仍在工作区内 → 放行 (可恢复, 不制造误杀) |
+
+## 边界 (再补两条, 不粉饰)
+- `sh` 的 PATH 包装器只能保证**这一条命令**不执行; `cmd1; cmd2` 里 `cmd2`
+  仍会跑。要"整脚本停", 用 bash (钩子 `exit 1`) 或 `set -e`。
+- PATH 包装器只覆盖**本机存在的**命令; 没装 `docker` 时它根本不会成为拦截点
+  (但也就执行不了)。新增工具后重启 Tuan 会重新生成包装器。

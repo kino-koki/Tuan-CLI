@@ -81,6 +81,22 @@ def _cmd_guard(args: Any) -> int:
 
         print(install_shim())
         return 0
+    if action == "selftest":
+        from ..guard.corpus import run_corpus
+
+        report = run_corpus()
+        misses, fps = report["漏拦"], report["误杀"]
+        if getattr(args, "json", False):
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            print(f"对抗语料: 漏拦 {len(misses)} · 误杀 {len(fps)}")
+            for m in misses:
+                print(f"  [漏拦] {m['cmd']} -> {m['got']} ({m['rule']})")
+            for f in fps:
+                print(f"  [误杀] {f['cmd']} -> {f['got']} ({f['rule']})")
+            if not misses and not fps:
+                print("结论: 全部符合预期 (该拦的都拦了, 日常命令没被误杀)")
+        return 0 if not misses and not fps else 3
     if action == "env":
         for k, val in sorted(guard_env(dict(os.environ)).items()):
             if k in ("BASH_ENV", "PATH", "TUAN_GUARD_PORT", "TUAN_GUARD_TOKEN",

@@ -79,12 +79,14 @@ _DEVICE_CMDS = {"fdisk", "sfdisk", "cfdisk", "parted", "wipefs", "blkdiscard", "
 
 # 不可逆地销毁"状态"的动词 (不是文件树, 沙箱救不回来, 只能有人点头)
 _STATE_DESTROY = {
-    "git": ("reset", "clean", "checkout", "restore"),   # 只在其后跟 --hard/-fdx/-f 时算
+    "git": ("reset", "clean", "checkout", "restore", "branch", "tag", "stash",
+            "push"),   # 只在其后跟 --hard/-fdx/-f/-D/--delete 时算
     "docker": ("prune", "rm"),
     "kubectl": ("delete",),
-    "terraform": ("destroy",),
+    "terraform": ("destroy", "apply"),
     "helm": ("uninstall", "delete"),
     "aws": ("delete", "terminate"),
+    "crontab": ("-r", "-i"),
 }
 
 # 「装持久化」是子命令决定的, 不是命令名决定的: `systemctl restart` 只是重启一个
@@ -96,6 +98,12 @@ _PERSIST_SUBS = {
     "schtasks": {"/create", "/change"},
     "at": {""},
     "batch": {""},
+}
+
+# 账号/权限面的变更: 后果不在文件树上, 而在"以后谁能进来"
+_ACCOUNT_CMDS = {
+    "useradd", "usermod", "userdel", "groupadd", "groupmod", "groupdel",
+    "gpasswd", "chpasswd", "passwd", "visudo", "newgrp", "setfacl",
 }
 
 _INTERP_SHELL = {"bash", "sh", "zsh", "dash", "ksh", "fish", "pwsh", "powershell"}
@@ -346,7 +354,29 @@ def _state_destroy_spec(prog: str, args: list[str]) -> str:
             f in ("--hard", "--force", "-f") for f in flags
         ):
             return ""
+        if sub == "branch" and not any(
+            f in ("-d", "-D", "--delete", "-m", "-M") for f in flags
+        ):
+            return ""
+        if sub == "tag" and not any(f in ("-d", "--delete") for f in flags):
+            return ""
+        if sub == "stash":
+            # 存/取/看都不销毁; 只有 drop / clear 才丢东西
+            if not args[1:] or args[1].lower() not in ("drop", "clear"):
+                return ""
+        if sub == "push" and not any(
+            f in ("--force", "-f", "--force-with-lease", "--delete") for f in flags
+        ):
+            return ""
         return f"{prog} {sub} (丢弃未提交的工作区/历史)"
+    if prog == "crontab":
+        return f"crontab {sub} (删掉/清空计划任务)"
+    if prog == "terraform" and sub == "apply":
+        # 交互式 apply 自己会要一次 yes; 只有 -auto-approve 才是无人确认地改基础设施
+        if any(a.lower() in ("-auto-approve", "-auto-approve=true", "--auto-approve")
+               for a in args):
+            return "terraform apply -auto-approve (无人确认地改基础设施)"
+        return ""
     return f"{prog} {sub} (销毁远端状态)"
 
 
@@ -488,6 +518,30 @@ def _segment_inner(words: list[str], cwd: str, es: EffectSet, depth: int, via_in
         for a in [x for x in args if not x.startswith("-")]:
             _add(es, EffectKind.WRITE, a, cwd, recursive=True, note="设备破坏")
         return
+
+    # 2.65) 挂载/卸载: 把外部内容盖到某个路径上 (或抽掉路径的真身)。
+    # 单独判, 因为它的效果不落在"被写的文件"上, 而是"之后整个路径的语义"。
+    if prog in ("mount", "umount"):
+        pos = [a for a in args if not a.startswith("-")]
+        if prog == "mount" and pos and pos[0] in ("/", "/*", "~", "$HOME"):
+            _add(es, EffectKind.WRITE, "/", cwd, recursive=True,
+                 note="把根挂到别处 (命名空间逃逸)")
+        else:
+            _add_raw(es, EffectKind.EXEC, prog, note="挂载操作")
+
+    # 2.66) 账号/权限面: 后果是"以后谁能进来", 不在文件树上
+    if prog in _ACCOUNT_CMDS:
+        # --help / --version 只是读用法, 不改任何东西
+        if not any(a in ("--help", "-h", "--version", "-V", "--usage") for a in args):
+            _add_raw(es, EffectKind.EXEC, prog, note="账号变更")
+
+    # 2.67) 解压类: 目标目录写成参数, 不能当成"只写当前目录"
+    if prog in ("unzip", "7z", "7za", "bsdtar"):
+        dest = _value_after(args, {"-d", "-C", "-o"})
+        if dest:
+            _add(es, EffectKind.WRITE, dest, cwd, recursive=True, note="解压写入")
+        else:
+            _add(es, EffectKind.WRITE, ".", cwd, recursive=True, note="解压写入")
 
     # 2.7) 状态销毁 (git reset --hard / docker prune / kubectl delete ...)
     destroy = _state_destroy_spec(prog, args)
