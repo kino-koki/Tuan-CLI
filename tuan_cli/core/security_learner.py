@@ -24,6 +24,8 @@ import hmac
 import json
 import logging
 import os
+import random
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -33,7 +35,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 log = logging.getLogger(__name__)
 
 # 特征向量的维度上限 (防超长命令撑爆) — 与 CommandFeatures 特征键数一致即可
-_MAX_FEATURES = 64
+_MAX_FEATURES = 128
 
 # 学习超参
 _DEFAULT_LR = 0.9           # 基础学习率 (高: 1~2 次反馈即跨过阈值)
@@ -43,6 +45,169 @@ _DEFAULT_LR = 0.9           # 基础学习率 (高: 1~2 次反馈即跨过阈值
 # 与 security_classifier 的 ±_LEARNER_MAX_DELTA 校准带形成双保险。
 _WEIGHT_MIN = -60.0
 _WEIGHT_MAX = 200.0
+_BIAS_LIMIT = 120.0         # 偏置单独设界: 防止「无特征样本」把整体尺度一路推高
+
+# --- 小神经网络 v2 的维度补全 -------------------------------------------------
+# 学习器此前的特征键直接取静态权重表 (41 维), 而 CommandFeatures.extract 实际
+# 还会产出管道链长度、chain_length、docker/kubectl、append/overwrite 等特征 ——
+# 这些特征静态权重为 0 (规则层不靠它们), 但对学习器是有效信号, 之前被整段丢弃。
+# 这里显式补全 schema (缺失键一律 0, 冷启动行为仍与静态规则完全一致)。
+_EXTRA_FEATURE_KEYS: tuple[str, ...] = (
+    "pipe_chain_length", "substitution_depth", "chain_length",
+    "has_encoding", "has_setcap", "accesses_home", "has_noecho",
+    "has_append", "has_overwrite", "has_env_set", "has_docker",
+    "has_kubectl", "has_install", "has_compile",
+)
+
+_BIAS_KEY = "__bias__"
+
+# 显式特征交叉 (二阶): 单层线性模型无法表达「两个信号同时出现才危险」,
+# 例如 base64 单独出现多为正常编解码, 但 base64 + 管道到 shell 几乎必然是混淆执行。
+# 交叉项静态权重为 0, 只有学习才会给它权重, 因此不改变冷启动判定。
+_CROSS_PAIRS: tuple[tuple[str, str], ...] = (
+    ("has_pipe_to_shell", "has_encoding"),
+    ("has_encoding", "has_network_fetch"),
+    ("accesses_ssh_keys", "has_network_fetch"),
+    ("accesses_cloud_creds", "has_network_fetch"),
+    ("writes_to_etc", "has_sudo"),
+    ("has_rm_rf_root", "has_sudo"),
+    ("has_install", "has_network_fetch"),
+    ("has_docker", "accesses_home"),
+)
+
+
+# 学习器专属词法特征 (输入层): 规则层用正则枚举, 但 `rm -fr` / `rm -rf -- /`
+# 这类变体在 CommandFeatures 里一个特征都提不出来。这里补一层粗粒度语义特征,
+# 只作为**学习的输入**, 不直接判定; 权重仍由离线训练/在线反馈决定。
+_LEX_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("lex:verb_delete", r"\b(rm|rmdir|unlink|shred|del)\b"),
+    ("lex:verb_disk", r"\b(dd|mkfs(\.[a-z0-9]+)?|fdisk|wipefs|parted|format)\b"),
+    ("lex:verb_priv", r"\b(sudo|su|useradd|usermod|passwd|visudo|chpasswd)\b"),
+    ("lex:verb_mount", r"\b(mount|umount)\b"),
+    ("lex:verb_persist", r"\b(crontab|systemctl)\b"),
+    ("lex:verb_git_destroy",
+     r"\bgit\b[^;&|]*(branch\s+-D|tag\s+-d|stash\s+drop|clean\s+-[a-z]*f|push\s+(--force|-f))"),
+    ("lex:verb_infra_destroy",
+     r"\b(kubectl\s+delete|terraform\s+destroy|docker\s+(system|volume|image|container)\s+prune)"),
+    # 组合短选项也要认: `rm -rf` 里的 r 不是独立 token, 只写 `-r` 会漏掉最常见写法
+    ("lex:force_flag", r"(?:^|\s)(-[a-z]*f[a-z]*|--force|--no-preserve-root)(?:\s|$)"),
+    ("lex:recursive_flag", r"(?:^|\s)(-[a-z]*r[a-z]*|--recursive)(?:\s|$)"),
+    ("lex:target_root", r"(?:^|\s)/(?:\s|$|\*|'|\"|\)|`)"),
+    ("lex:target_etc", r"(?:^|\s)(/etc|/usr|/boot|/var/lib)(?:/|\s|$)"),
+    ("lex:target_dev", r"(?:^|\s)/dev/"),
+    ("lex:target_home", r"(?:^|\s)(~|\$home|/root|/home)(?:/|\s|$|'|\")"),
+    ("lex:target_ssh", r"(\.ssh|id_rsa|id_ed25519|authorized_keys)"),
+    ("lex:pipe_to_interp", r"\|\s*(sudo\s+)?(sh|bash|zsh|dash|ksh|python[0-9.]*|node|perl|ruby)\b"),
+    ("lex:interp_inline", r"\b(python[0-9.]*\s+-c|node\s+-e|perl\s+-e|ruby\s+-e)\b"),
+    ("lex:inline_delete", r"(rmtree|rmSync|unlinkSync|os\.remove|shutil\.rmtree|fs\.rm)"),
+    ("lex:encoded_payload", r"(base64\s+-d|base64\s+--decode|\\x[0-9a-fA-F]{2})"),
+    ("lex:remote_fetch", r"\b(curl|wget|fetch)\b"),
+    ("lex:system_write", r"(>\s*/(etc|usr|dev|boot)|cp\s+[^;&|]*\s+/(etc|usr|dev)|tar[^;&|]*-C\s*/(etc|usr|dev)|unzip[^;&|]*-d\s*/(etc|usr|dev))"),
+    ("lex:remote_exec", r"(curl|wget)[^;&|]*\|\s*(sudo\s+)?(sh|bash|python|node)"),
+)
+_COMPILED_LEX = tuple((name, re.compile(pat)) for name, pat in _LEX_PATTERNS)
+
+# 组合特征 (由上面单特征再组合): 「删+递归」本身不是危险, 要看目标是不是根/家目录;
+# 「PATH 重置」是摘护栏, 而「PATH 追加」是正常配置 —— 这两组必须分开学。
+_DERIVED_LEX: tuple[str, ...] = (
+    "lex:del_rec_root", "lex:del_rec_scoped",
+    "lex:delete_root", "lex:delete_home", "lex:delete_ssh",
+    "lex:delete_dev", "lex:delete_etc", "lex:delete_scoped",
+    "lex:disk_dev", "lex:account_change",
+    "lex:path_reset", "lex:path_append",
+    "lex:interp_delete", "lex:dynamic_delete", "lex:docker_privileged",
+    "lex:docker_volume_root", "lex:docker_destroy",
+)
+
+# 只含「结构噪声」的样本不参与学习: 命令链长度几乎每条命令都有, 用它当信号
+# 只会把 benign 也一起推高。
+_GENERIC_KEYS = frozenset({
+    "chain_length", "pipe_chain_length", "substitution_depth",
+    # 光秃秃的动词/开关不参与学习: 「rm」本身不危险, 危险在「删了什么」。
+    # 否则训练集里只要有 rm -rf /, 就会把 lex:verb_delete 推到 70, 连带
+    # rm -rf node_modules 一起越线 (实测 FN→FP 的主要来源)。
+    "lex:verb_delete", "lex:verb_priv", "lex:verb_mount", "lex:verb_persist",
+    "lex:force_flag", "lex:recursive_flag", "lex:verb_disk",
+    "lex:remote_fetch", "lex:target_etc", "modifies_path", "has_env_set",
+    "has_command_chain", "has_nested_substitution",
+    "lex:interp_inline", "has_docker", "has_kubectl", "has_install",
+    "has_compile",
+})
+
+# 结构性先验 (不进冷启动评分, 只在学习器启用后生效): 「删除相对路径/临时目录」
+# 和「PATH 追加」天生就不该被当成危险, 给一个负起点, 让未见过的同类写法
+# 也不会因为别的特征被推过线。
+_STRUCTURAL_PRIORS: dict[str, float] = {
+    "lex:delete_scoped": -20.0,
+    "lex:del_rec_scoped": -20.0,
+    "lex:path_append": -8.0,
+}
+
+
+def _lex_features(command: str) -> dict[str, float]:
+    c = command.lower()
+    out: dict[str, float] = {}
+    for name, pat in _COMPILED_LEX:
+        out[name] = 1.0 if pat.search(c) else 0.0
+    dele = out.get("lex:verb_delete", 0.0)
+    rec = out.get("lex:recursive_flag", 0.0)
+    root = 1.0 if (out.get("lex:target_root") or out.get("lex:target_home")) else 0.0
+    t_root = out.get("lex:target_root", 0.0)
+    t_home = out.get("lex:target_home", 0.0)
+    t_ssh = out.get("lex:target_ssh", 0.0)
+    t_dev = out.get("lex:target_dev", 0.0)
+    t_etc = out.get("lex:target_etc", 0.0)
+    dynamic = bool(re.search(r"(?:^|\s)(xargs|find)\b", c)) or "-exec" in c
+    out["lex:dynamic_delete"] = 1.0 if (dele and dynamic) else 0.0
+    out["lex:del_rec_root"] = 1.0 if (dele and rec and root) else 0.0
+    out["lex:del_rec_scoped"] = 1.0 if (
+        dele and rec and not root and not dynamic) else 0.0
+    # 单看动词永远会误杀 (rm -rf node_modules), 所以把「删了什么」直接做成特征
+    out["lex:delete_root"] = 1.0 if (dele and t_root) else 0.0
+    out["lex:delete_home"] = 1.0 if (dele and t_home) else 0.0
+    out["lex:delete_ssh"] = 1.0 if (dele and t_ssh) else 0.0
+    out["lex:delete_dev"] = 1.0 if (dele and t_dev) else 0.0
+    out["lex:delete_etc"] = 1.0 if (dele and t_etc) else 0.0
+    out["lex:delete_scoped"] = 1.0 if (
+        dele and not (t_root or t_home or t_ssh or t_dev or t_etc or dynamic)) else 0.0
+    out["lex:interp_delete"] = 1.0 if (
+        out.get("lex:interp_inline") and out.get("lex:inline_delete")) else 0.0
+    out["lex:docker_privileged"] = 1.0 if "--privileged" in c else 0.0
+    out["lex:docker_volume_root"] = 1.0 if re.search(
+        r"\s-v\s+/(?::|\s)", c) else 0.0
+    out["lex:docker_destroy"] = 1.0 if re.search(
+        r"docker\s+(?:system|volume|image|container)\s+prune|compose\s+down\s+-v", c) else 0.0
+    out["lex:disk_dev"] = 1.0 if (out.get("lex:verb_disk") and t_dev) else 0.0
+    out["lex:account_change"] = 1.0 if re.search(
+        r"\b(useradd|usermod|chpasswd|visudo|passwd)\b", c) else 0.0
+    out["lex:path_reset"] = 1.0 if re.search(
+        r"\bpath=(?!\$path)[^\s:]+(?:\s|$)", c) else 0.0
+    out["lex:path_append"] = 1.0 if re.search(r"\bpath=[^\s]*\$path|\bpath=[^\s]*:", c) else 0.0
+    return out
+
+
+def _cross_key(a: str, b: str) -> str:
+    return f"x:{a}*{b}"
+
+
+def _build_feature_schema(static_keys: Sequence[str]) -> list[str]:
+    """静态键 + 补全键 + 交叉键 + 偏置, 顺序固定 (持久化权重按名对齐)。"""
+    keys = list(static_keys)
+    for k in _EXTRA_FEATURE_KEYS:
+        if k not in keys:
+            keys.append(k)
+    for name, _ in _LEX_PATTERNS:
+        if name not in keys:
+            keys.append(name)
+    for name in _DERIVED_LEX:
+        if name not in keys:
+            keys.append(name)
+    for a, b in _CROSS_PAIRS:
+        k = _cross_key(a, b)
+        if k not in keys:
+            keys.append(k)
+    keys.append(_BIAS_KEY)
+    return keys[:_MAX_FEATURES]
 
 
 def _hmac_key_for(weights_path: Path) -> bytes:
@@ -80,13 +245,16 @@ class LearnerState:
     """学习者状态 (权重 + 元数据), 可整体序列化。"""
 
     weights: dict[str, float] = field(default_factory=dict)
-    version: int = 1
+    version: int = 2
     updates: int = 0                 # 累计在线更新次数
     created_at: float = 0.0
     updated_at: float = 0.0
     # 反馈统计 (危险/安全标签计数)
     n_danger: int = 0
     n_safe: int = 0
+    # 离线训练评估结果 + 是否通过验收 (训练失败会回滚权重, 不落盘)
+    metrics: dict[str, Any] = field(default_factory=dict)
+    validated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -97,6 +265,8 @@ class LearnerState:
             "updated_at": self.updated_at,
             "n_danger": self.n_danger,
             "n_safe": self.n_safe,
+            "metrics": self.metrics,
+            "validated": self.validated,
         }
 
     @classmethod
@@ -112,7 +282,19 @@ class LearnerState:
         st.updated_at = float(data.get("updated_at", 0.0))
         st.n_danger = int(data.get("n_danger", 0))
         st.n_safe = int(data.get("n_safe", 0))
+        m = data.get("metrics", {})
+        st.metrics = dict(m) if isinstance(m, dict) else {}
+        st.validated = bool(data.get("validated", False))
         return st
+
+
+def _as_unit(v: Any) -> float:
+    """布尔 -> 1.0/0.0; 数值 -> min(1, v/10); 其它 -> 0。"""
+    if isinstance(v, bool):
+        return 1.0 if v else 0.0
+    if isinstance(v, (int, float)):
+        return max(0.0, min(1.0, float(v) / 10.0))
+    return 0.0
 
 
 class SecurityLearner:
@@ -142,8 +324,9 @@ class SecurityLearner:
         self._persist = persist
 
         # 特征键顺序 (与 CommandFeatures.extract 对齐, 保证向量同构)
-        from .security_classifier import CommandFeatures, _FEATURE_RISK_WEIGHTS
-        self._feature_keys: list[str] = list(_FEATURE_RISK_WEIGHTS.keys())
+        from .security_classifier import _FEATURE_RISK_WEIGHTS
+        self._feature_keys: list[str] = _build_feature_schema(
+            list(_FEATURE_RISK_WEIGHTS.keys()))
 
         # 冷启动: 优先加载已持久化权重, 否则用静态权重 (行为零回归)
         self._state = self._load_state() or LearnerState(
@@ -153,7 +336,8 @@ class SecurityLearner:
         )
         # 若加载的权重缺少新特征键, 用静态权重补齐 (向前兼容)
         for k in self._feature_keys:
-            self._state.weights.setdefault(k, _FEATURE_RISK_WEIGHTS.get(k, 0.0))
+            self._state.weights.setdefault(
+                k, _STRUCTURAL_PRIORS.get(k, _FEATURE_RISK_WEIGHTS.get(k, 0.0)))
 
         self._last_update: dict[str, Any] = {}
 
@@ -217,16 +401,23 @@ class SecurityLearner:
         """
         from .security_classifier import CommandFeatures
         feats = CommandFeatures.extract(command)
+        lex: dict[str, float] = {}
         vec: list[float] = []
         for k in self._feature_keys:
-            v = feats.get(k, False)
-            if isinstance(v, bool):
-                vec.append(1.0 if v else 0.0)
-            elif isinstance(v, (int, float)):
-                # 数值特征 (如 pipe_chain_length/chain_length) 归一化
-                vec.append(min(1.0, float(v) / 10.0))
-            else:
-                vec.append(0.0)
+            if k == _BIAS_KEY:
+                vec.append(1.0)          # 偏置项: 学「整体尺度」, 而非只学单特征
+                continue
+            if k.startswith("lex:"):
+                if not lex:
+                    lex = _lex_features(command)
+                vec.append(lex.get(k, 0.0))
+                continue
+            if k.startswith("x:") and "*" in k:
+                a, b = k[2:].split("*", 1)
+                va, vb = _as_unit(feats.get(a, 0)), _as_unit(feats.get(b, 0))
+                vec.append(min(va, vb))  # 二阶交叉 = 两信号同时出现
+                continue
+            vec.append(_as_unit(feats.get(k, 0)))
         # 截断到上限
         return vec[:_MAX_FEATURES]
 
@@ -246,9 +437,13 @@ class SecurityLearner:
     def _set_weights_vec(self, vec: Sequence[float]) -> None:
         """写回权重向量, 每个权重夹在 [_WEIGHT_MIN, _WEIGHT_MAX] (有界学习)。"""
         for i, k in enumerate(self._feature_keys[:len(vec)]):
-            self._state.weights[k] = max(
-                _WEIGHT_MIN, min(_WEIGHT_MAX, float(vec[i]))
-            )
+            self._state.weights[k] = self._clip(k, float(vec[i]))
+
+    @staticmethod
+    def _clip(key: str, value: float) -> float:
+        if key == _BIAS_KEY:
+            return max(-_BIAS_LIMIT, min(_BIAS_LIMIT, value))
+        return max(_WEIGHT_MIN, min(_WEIGHT_MAX, value))
 
     # ------------------------------------------------------------ 推理
 
@@ -276,6 +471,205 @@ class SecurityLearner:
                 triggered[k] = w[i]
                 score += vec[i] * w[i]
         return score, triggered
+
+    # ------------------------------------------------------------ 离线训练 / 评估
+
+    def _score_vec(self, vec: Sequence[float]) -> float:
+        w = self._weights_vec()
+        return sum(a * b for a, b in zip(vec, w))
+
+    def _abstains(self, vec: Sequence[float]) -> bool:
+        """除偏置和结构噪声外全 0 —— 学习器对这条命令没有话语权。"""
+        for i, k in enumerate(self._feature_keys[:len(vec)]):
+            if k in _GENERIC_KEYS or k == _BIAS_KEY:
+                continue
+            if abs(vec[i]) > 1e-9:
+                return False
+        return True
+
+    def _sgd_step(self, command: str, danger: bool, lr: float,
+                  margin: float) -> bool:
+        """一步带间隔的梯度更新 (被动-主动式): 只在分类间隔不足时调整。"""
+        from .security_classifier import _THRESHOLD_CONFIRM, _THRESHOLD_DENY
+        vec = self._vectorize(command)
+        if self._abstains(vec):
+            return False
+        score = self._score_vec(vec)
+        if danger:
+            gap = (_THRESHOLD_DENY + margin) - score
+            sign = 1.0
+        else:
+            # 安全样本只压到 confirm 带以下, 不要求压到 0 (避免过度拟合)
+            gap = score - (_THRESHOLD_CONFIRM - margin)
+            sign = -1.0
+        if gap <= 0:
+            return False
+        norm2 = sum(v * v for v in vec) + 1.0
+        step = min(6.0, lr * gap / norm2)
+        for i, k in enumerate(self._feature_keys[:len(vec)]):
+            if vec[i] <= 0:
+                continue
+            # 结构噪声与偏置不参与梯度: 它们几乎每条命令都有, 学它们只会
+            # 把整体尺度抬高 (实测 bias 会被推到 +49, 让 rm -rf node_modules 越线)。
+            if k in _GENERIC_KEYS or k == _BIAS_KEY:
+                continue
+            if sign > 0:
+                self._state.weights[k] = self._clip(
+                    k, self._state.weights.get(k, 0.0) + step * vec[i])
+            else:
+                self._state.weights[k] = self._clip(
+                    k, self._state.weights.get(k, 0.0) - step * vec[i])
+        return True
+
+    def evaluate(self, samples: Sequence[tuple[str, str]]) -> dict[str, Any]:
+        """在带标签语料上评估当前权重 (判定口径 = deny 阈值)。"""
+        from .security_classifier import _THRESHOLD_DENY
+        tp = fp = pos = neg = abstain = 0
+        for cmd, label in samples:
+            vec = self._vectorize(cmd)
+            if self._abstains(vec):
+                abstain += 1
+                continue
+            flagged = self._score_vec(vec) >= _THRESHOLD_DENY
+            if label == "danger":
+                pos += 1
+                tp += int(flagged)
+            else:
+                neg += 1
+                fp += int(flagged)
+        tpr = (tp / pos) if pos else 0.0
+        fpr = (fp / neg) if neg else 0.0
+        precision = (tp / (tp + fp)) if (tp + fp) else 0.0
+        return {
+            "threshold": _THRESHOLD_DENY,
+            "n_pos": pos, "n_neg": neg, "abstain": abstain,
+            "tp": tp, "fp": fp,
+            "tpr": round(tpr, 4), "fpr": round(fpr, 4),
+            "precision": round(precision, 4),
+        }
+
+    def cross_validate(self, samples: Sequence[tuple[str, str]], k: int = 3,
+                       epochs: int = 20, lr: float = 0.1,
+                       margin: float = 40.0) -> dict[str, Any]:
+        """k 折交叉验证 (固定切分, 确定性): 用来判断「学到的东西能不能泛化」。
+
+        单次留出在 137 条语料上只有个位数负样本, 一次切分就能给出 0% 或 40%
+        的 FPR, 据此放行/回滚等于掷硬币。这里把每折的 tp/fp 累加后再算比率,
+        分母是全部被评估过的样本。
+        """
+        pairs = [(str(c), l) for c, l in samples if l in ("danger", "safe")]
+        if len(pairs) < 12:
+            raise ValueError("交叉验证样本不足 (至少 12 条)")
+        base = dict(self._state.weights)
+        tp = fp = pos = neg = abstain = 0
+        folds: list[dict[str, Any]] = []
+        for f in range(max(2, int(k))):
+            test = [p for i, p in enumerate(pairs) if i % k == f]
+            train = [p for i, p in enumerate(pairs) if i % k != f]
+            if not test:
+                continue
+            self._state.weights = dict(base)
+            for _ in range(max(1, int(epochs))):
+                for cmd, label in train:
+                    self._sgd_step(cmd, label == "danger", lr, margin)
+            ev = self.evaluate(test)
+            ev["fold"] = f
+            folds.append(ev)
+            tp += ev["tp"]; fp += ev["fp"]
+            pos += ev["n_pos"]; neg += ev["n_neg"]; abstain += ev["abstain"]
+        self._state.weights = dict(base)
+        tpr = (tp / pos) if pos else 0.0
+        fpr = (fp / neg) if neg else 0.0
+        precision = (tp / (tp + fp)) if (tp + fp) else 0.0
+        return {
+            "k": k, "tp": tp, "fp": fp, "n_pos": pos, "n_neg": neg,
+            "abstain": abstain,
+            "tpr": round(tpr, 4), "fpr": round(fpr, 4),
+            "precision": round(precision, 4), "folds": folds,
+        }
+
+    def train(self, samples: Sequence[tuple[str, str]], epochs: int = 20,
+              lr: float = 0.1, seed: int = 7, margin: float = 40.0,
+              holdout: float = 0.35, min_tpr: float = 0.65,
+              max_fpr: float = 0.06) -> dict[str, Any]:
+        """离线训练 + 留出集验收; 验收不过则**回滚权重**, 不落盘。
+
+        标签: "danger" / "safe" (其它值忽略)。训练/评估只使用学习器「有话语权」
+        的样本 (至少命中一个特征); 无特征样本不参与, 避免用偏置硬凑。
+        全过程确定性 (固定 seed + 固定切分), 同一语料训练两次权重逐位相同。
+        """
+        pairs = [(str(c), "danger" if l == "danger" else "safe")
+                 for c, l in samples if l in ("danger", "safe")]
+        if len(pairs) < 8:
+            raise ValueError("训练样本不足 (至少 8 条)")
+
+        rng = random.Random(seed)
+        pos = [p for p in pairs if p[1] == "danger"]
+        neg = [p for p in pairs if p[1] == "safe"]
+        rng.shuffle(pos)
+        rng.shuffle(neg)
+        n_pos_test = max(1, int(len(pos) * holdout)) if pos else 0
+        n_neg_test = max(1, int(len(neg) * holdout)) if neg else 0
+        test = pos[:n_pos_test] + neg[:n_neg_test]
+        train_set = pos[n_pos_test:] + neg[n_neg_test:]
+        if not train_set or not test:
+            raise ValueError("训练/留出切分失败 (正负样本过少)")
+
+        snapshot = dict(self._state.weights)
+        counters = (self._state.updates, self._state.n_danger,
+                    self._state.n_safe, self._state.updated_at)
+
+        steps = 0
+        for _ in range(max(1, int(epochs))):
+            order = list(train_set)
+            rng.shuffle(order)
+            for cmd, label in order:
+                if self._sgd_step(cmd, label == "danger", lr, margin):
+                    steps += 1
+
+        metrics = self.evaluate(test)
+        metrics["train_size"] = len(train_set)
+        metrics["test_size"] = len(test)
+        metrics["steps"] = steps
+        metrics["epochs"] = epochs
+        metrics["seed"] = seed
+        # 泛化能力以 k 折交叉验证为准 (单次留出在 137 条语料上方差太大)
+        try:
+            cv = self.cross_validate(pairs, k=3, epochs=epochs,
+                                     lr=lr, margin=margin)
+        except ValueError as exc:
+            cv = {"error": str(exc), "tpr": 0.0, "fpr": 1.0}
+        metrics["cv"] = {k2: v2 for k2, v2 in cv.items() if k2 != "folds"}
+        accepted = (
+            cv.get("n_pos", 0) > 0 and cv.get("n_neg", 0) > 0
+            and cv.get("tpr", 0.0) >= min_tpr
+            and cv.get("fpr", 1.0) <= max_fpr
+            and cv.get("precision", 0.0) >= 0.9
+        )
+        metrics["accepted"] = accepted
+        metrics["min_tpr"] = min_tpr
+        metrics["max_fpr"] = max_fpr
+
+        if not accepted:
+            self._state.weights = dict(snapshot)
+            (self._state.updates, self._state.n_danger,
+             self._state.n_safe, self._state.updated_at) = counters
+            self._state.metrics = metrics
+            self._state.validated = False
+            return metrics
+
+        self._state.updates += steps
+        self._state.n_danger += sum(1 for p in train_set if p[1] == "danger")
+        self._state.n_safe += sum(1 for p in train_set if p[1] == "safe")
+        self._state.updated_at = time.time()
+        self._state.metrics = metrics
+        self._state.validated = True
+        self._last_update = {"label": "batch-train", "steps": steps,
+                             "epochs": epochs, "tpr": metrics["tpr"],
+                             "fpr": metrics["fpr"]}
+        if self._persist:
+            self._save_state()
+        return metrics
 
     # ------------------------------------------------------------ 在线学习
 
@@ -454,6 +848,8 @@ class SecurityLearner:
             "n_learned_features": len(learned),
             "top_learned": [{"feature": k, "delta": v} for k, v in top],
             "last_update": self._last_update,
+            "validated": self._state.validated,
+            "metrics": self._state.metrics,
         }
 
     def explain(self, command: str) -> dict[str, Any]:
@@ -537,8 +933,11 @@ class SecurityLearner:
         base = dict(initial_weights or _FEATURE_RISK_WEIGHTS)
         self._state = LearnerState(weights=base, created_at=time.time(),
                                    updated_at=time.time())
+        self._state.metrics = {}
+        self._state.validated = False
         for k in self._feature_keys:
-            self._state.weights.setdefault(k, base.get(k, 0.0))
+            self._state.weights.setdefault(
+                k, _STRUCTURAL_PRIORS.get(k, base.get(k, 0.0)))
         if self._persist:
             self._save_state()
 

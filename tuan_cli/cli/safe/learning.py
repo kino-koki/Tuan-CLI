@@ -167,6 +167,21 @@ def _cmd_safe_warn(args: Any) -> int:
     return 0
 
 
+def _print_metrics(m: Dict[str, Any]) -> None:
+    for key, label_text in (("tpr", "危险召回率"), ("fpr", "良性误杀率"),
+                            ("precision", "精确率")):
+        if key in m:
+            console.print(f"  {label_text}: [cyan]{m[key]:.2%}[/cyan]")
+    console.print(f"  样本: 正 {m.get('n_pos', 0)} / 负 {m.get('n_neg', 0)}  "
+                  f"无话语权(跳过) {m.get('abstain', 0)}")
+    cv = m.get("cv")
+    if isinstance(cv, dict) and "tpr" in cv:
+        console.print(f"  3折CV: tpr={cv['tpr']:.2%} fpr={cv['fpr']:.2%} "
+                      f"precision={cv.get('precision', 0):.2%}")
+    if m.get("steps"):
+        console.print(f"  更新步数: {m['steps']}  epochs={m.get('epochs')}")
+
+
 def _cmd_safe_learn(args: Any) -> int:
     """安全决策在线学习 (第 125 个独特功能)。
 
@@ -185,6 +200,44 @@ def _cmd_safe_learn(args: Any) -> int:
     json_mode = bool(getattr(args, "json", False))
     command = getattr(args, "command", None)
     label = getattr(args, "label", None)
+
+    if getattr(args, "reset", False):
+        learner = _attach_learner()
+        learner.reset()
+        if json_mode:
+            print(json.dumps({"reset": True, "stats": learner.stats()},
+                             ensure_ascii=False, indent=2))
+            return 0
+        console.print("[green]已回滚到冷启动权重 (学习结果与验收记录已清空)[/green]")
+        return 0
+
+    if getattr(args, "train", False) or getattr(args, "eval", False):
+        from ...core.security_classifier import get_classifier
+        from ...guard.corpus import BENIGN, DANGEROUS
+
+        samples = ([(c, "danger") for c, _ in DANGEROUS]
+                   + [(c, "safe") for c, _ in BENIGN])
+        learner = _attach_learner()
+        if getattr(args, "eval", False) and not getattr(args, "train", False):
+            metrics = learner.evaluate(samples)
+            payload: dict[str, Any] = {"eval": metrics, "stats": learner.stats()}
+            if json_mode:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+                return 0
+            console.print("[bold]学习器当前权重 · 语料评估[/bold]")
+            _print_metrics(metrics)
+            return 0
+
+        epochs = max(1, int(getattr(args, "epochs", 20) or 20))
+        metrics = learner.train(samples, epochs=epochs, min_tpr=0.65, max_fpr=0.05)
+        payload = {"train": metrics, "stats": learner.stats()}
+        if json_mode:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0 if metrics.get("accepted") else 3
+        console.print("[bold]离线训练 + 3 折交叉验证验收[/bold]")
+        _print_metrics(metrics)
+        console.print(f"  验收: {'[green]通过, 权重已落盘[/green]' if metrics.get('accepted') else '[red]未通过, 权重已回滚 (保持冷启动)[/red]'}")
+        return 0 if metrics.get("accepted") else 3
 
     if getattr(args, "stats", False):
         learner = _attach_learner()

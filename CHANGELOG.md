@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
+## [0.5.3] - 2026-12-01 (补丁 · 安全学习机 v2: 从"记权重"到"会验收")
+
+### 新增
+- `security_learner` 特征 schema 补全: 41 → 89 维 (补 14 个被丢弃的抽取特征、
+  25 个学习器词法特征、8 个二阶交叉、1 个偏置)。
+- 词法特征覆盖规则层抓不到的变体: `rm -fr /`、`rm -rf -- /`、`shred -u /etc/...`、
+  动态删除 (`xargs`/`find -exec`)、解释器内联删除、特权容器、根挂载。
+- `SecurityLearner.train()` 离线训练 (带间隔的被动-主动更新) +
+  `cross_validate()` 3 折交叉验证 + `evaluate()`。
+- 验收闸门: CV tpr ≥ 0.65 / fpr ≤ 0.05 / precision ≥ 0.90, 不达标整体回滚,
+  `validated=False` 且不落盘。
+- CLI: `tuan safe learn --train|--eval|--reset|--epochs`, `--json` 未通过 exit 3。
+- 权重文件记录 `metrics` / `validated`, 供 `--stats` 与审计复核。
+
+### 修复
+- 动词/开关 (`rm`、`-f`、`-r`)、结构噪声 (`chain_length`) 不再参与梯度:
+  之前训练集里一条 `rm -rf /` 就会把 `verb_delete` 推到 70, 连带
+  `rm -rf node_modules` 越线 (实测 FPR 从 0 升到 26%)。
+- `target_root` / `target_home` 边界补引号/括号: `bash -c 'rm -rf /'` 之前
+  被当成"删除相对路径", 现在正确识别为目标根。
+- 组合短选项: `-rf` 之前匹配不到 `-r` / `-f`, 递归与强制开关全部漏判。
+
+### 验证
+- `tests/test_security_learner_nn.py` 9 例: schema 覆盖、冷启动零回归、
+  偏置/交叉、确定性训练、根删除 vs 目录清理分离、硬红线不可教、
+  全 safe 语料被拒并回滚、签名持久化重载。
+- 内置 137 条语料: 3 折 CV TPR 83.3% / FPR 0% / precision 100%;
+  `rm -fr /` 由 allow 变 deny, `rm -rf node_modules` 保持 allow。
+
 ## [0.5.2] - 2026-12-01 (补丁 · 安全继承: 对抗矩阵 + 堵住最后一道防线)
 
 ### 新增

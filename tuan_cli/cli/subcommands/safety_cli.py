@@ -317,6 +317,14 @@ def register_safety_cli(sub: Any) -> None:
     slearn.add_argument("--explain", action="store_true",
                         help="解释命令的多路裁决 (静态基线/学习权重/护栏)")
     slearn.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
+    slearn.add_argument("--train", action="store_true",
+                        help="用内置对抗语料离线训练 + 交叉验证验收")
+    slearn.add_argument("--eval", action="store_true",
+                        help="在当前权重上评估内置语料 (不改权重)")
+    slearn.add_argument("--epochs", type=int, default=20,
+                        help="离线训练轮数 (默认 20)")
+    slearn.add_argument("--reset", action="store_true",
+                        help="回滚到冷启动权重 (清空学习结果与验收记录)")
     slearn.set_defaults(safe_cmd="learn")
     # 安全决策模型权重查看/重置/基准 (第 125 个独特功能)
     smodel = ssub.add_parser(
