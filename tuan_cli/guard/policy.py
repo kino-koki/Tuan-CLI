@@ -60,6 +60,8 @@ _STRICT_MARK = object()
 
 # 只影响"自己这一小块工作区"、且人随时能重建的动作: 红线的出口只对它们开。
 _LOCAL_CLEANUP_PROGS = frozenset({"rm", "rmdir", "find"})
+# 无副作用的收尾段: `rm -rf node_modules; echo done` 不该因 echo 整条被拒。
+_NOOP_PROGS = frozenset({"echo", "printf", "true", ":", "exit", "sleep"})
 # find 的选择性谓词: 没有它 = 对整个根无差别删除, 不出口。
 _FIND_SELECTIVE = frozenset({
     "-name", "-iname", "-path", "-ipath", "-regex", "-mtime", "-mmin",
@@ -120,6 +122,19 @@ def _recoverable_local_cleanup(command: str) -> bool:
 
     if not command.strip():
         return False
+    # `sh -c "rm -rf node_modules; echo done"` 要按内联脚本本身判, 不能按字面分段
+    try:
+        whole = _strip_wrappers(shlex.split(command))
+    except ValueError:
+        return False
+    import os as _os
+
+    if whole and _os.path.basename(whole[0]) in (
+            "bash", "sh", "dash", "zsh", "ksh", "ash", "busybox"):
+        for i, t in enumerate(whole):
+            if t.startswith("-") and not t.startswith("--") and "c" in t[1:] and i + 1 < len(whole):
+                return _recoverable_local_cleanup(whole[i + 1])
+        return False
     for seg in _SHELL_SPLIT_RE.split(command):
         try:
             toks = shlex.split(seg)
@@ -131,6 +146,8 @@ def _recoverable_local_cleanup(command: str) -> bool:
         import os
 
         prog = os.path.basename(toks[0])
+        if prog in _NOOP_PROGS:
+            continue
         if prog not in _LOCAL_CLEANUP_PROGS:
             return False
         if prog in ("rm", "rmdir"):

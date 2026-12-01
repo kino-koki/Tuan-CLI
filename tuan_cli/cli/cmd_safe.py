@@ -55,6 +55,15 @@ def _cmd_guard(args: Any) -> int:
 
     if action == "start":
         rt = gbroker.ensure_broker(reuse=True)
+        # 起代理顺手把包装器与钩子落盘: doctor 才有东西可查, 用户也能立刻 verify
+        try:
+            from ..guard.shim import install_shim
+            from ..guard.wrap import install_wrappers
+
+            install_wrappers()
+            install_shim()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] guard 钩子/包装器安装失败: {exc}")
         print(f"guard broker: 127.0.0.1:{rt['port']} (token 已写入 runtime.json 0600)")
         return 0
     if action == "stop":
@@ -75,6 +84,14 @@ def _cmd_guard(args: Any) -> int:
             }, ensure_ascii=False))
         else:
             print(v.explain())
+        try:
+            gbroker._audit({
+                "ts": __import__("time").strftime("%Y-%m-%dT%H:%M:%S"),
+                "session": "cli", "cwd": os.getcwd(), "command": cmd[:500],
+                "decision": v.decision.value, "rule": v.rule, "source": "cli-check",
+            })
+        except Exception:  # noqa: BLE001
+            pass
         return 0 if not v.denied else 3
     if action == "shim":
         from ..guard.shim import install_shim
@@ -97,6 +114,79 @@ def _cmd_guard(args: Any) -> int:
             if not misses and not fps:
                 print("结论: 全部符合预期 (该拦的都拦了, 日常命令没被误杀)")
         return 0 if not misses and not fps else 3
+    if action == "doctor":
+        from ..guard import wrap as gwrap
+
+        rt = gbroker.read_runtime()
+        checks: list[tuple[str, bool, str]] = []
+        checks.append(("审批代理", True,
+                       f"127.0.0.1:{rt['port']}" if rt else "未初始化 (委派时自动拉起)"))
+        run_dir = gbroker.runtime_dir()
+        rt_path = run_dir / "runtime.json"
+        if rt_path.exists():
+            mode = oct(rt_path.stat().st_mode & 0o777)
+            checks.append(("令牌文件 0600", mode == "0o600", mode))
+            dmode = oct(run_dir.stat().st_mode & 0o777)
+            checks.append(("运行目录 0700", dmode == "0o700", dmode))
+        bin_d = gwrap.bin_dir()
+        installed = {p.name for p in bin_d.glob("*")} if bin_d.exists() else set()
+        import shutil
+
+        if installed:
+            # 只报"本机有这个命令、却没有对应包装器"的缺口; 本机没有的命令不算缺口
+            missing = [n for n in gwrap.WRAPPED
+                       if n not in installed and shutil.which(n)]
+        else:
+            missing = []
+        checks.append(("PATH 包装器", True,
+                       f"{len(installed)} 个" if installed else "未初始化 (起代理后生成)"))
+        checks.append(("包装器覆盖缺口", not missing,
+                       "无" if not missing else "有命令未包: " + ", ".join(missing[:10])))
+
+        checks.append(("bwrap 隔离", bool(shutil.which("bwrap")), "不可用 (需装 bubblewrap)"))
+        checks.append(("docker 隔离", bool(shutil.which("docker")), "不可用"))
+        checks.append(("zsh 钩子", bool(shutil.which("zsh")), "本机未安装 zsh"))
+        checks.append(("失败即拒 (fail-closed)",
+                       os.environ.get("TUAN_GUARD_FAILCLOSED", "1") != "0",
+                       os.environ.get("TUAN_GUARD_FAILCLOSED", "1")))
+        audit = gbroker._home() / "audit" / "guard.jsonl"
+        checks.append(("审计文件", True, str(audit) if audit.exists() else "尚未生成 (还没有子 agent 命令)"))
+        if getattr(args, "json", False):
+            print(json.dumps([{"item": a, "ok": b, "detail": c} for a, b, c in checks],
+                             ensure_ascii=False, indent=2))
+        else:
+            for name, ok, detail in checks:
+                print(f"  [{'ok' if ok else '需注意'}] {name}: {detail}")
+        bad = [c for c in checks if not c[1] and c[0] not in (
+            "docker 隔离", "bwrap 隔离", "zsh 钩子")]
+        return 0 if not bad else 2
+    if action == "audit":
+        audit = gbroker._home() / "audit" / "guard.jsonl"
+        if not audit.exists():
+            print("还没有审计记录 (委派子 agent 跑过命令后才会生成)")
+            return 0
+        n = max(1, int(getattr(args, "lines", 30) or 30))
+        rows = audit.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
+        allowed = denied = 0
+        by_rule: dict[str, int] = {}
+        for line in rows:
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("decision") == "deny":
+                denied += 1
+            else:
+                allowed += 1
+            by_rule[rec.get("rule", "-")] = by_rule.get(rec.get("rule", "-"), 0) + 1
+        if getattr(args, "json", False):
+            print(json.dumps({"recent": len(rows), "allow": allowed, "deny": denied,
+                              "rules": by_rule}, ensure_ascii=False, indent=2))
+        else:
+            print(f"最近 {len(rows)} 条: 放行 {allowed} · 拒绝 {denied}")
+            for r, c in sorted(by_rule.items(), key=lambda kv: -kv[1])[:8]:
+                print(f"  {r}: {c}")
+        return 0
     if action == "env":
         for k, val in sorted(guard_env(dict(os.environ)).items()):
             if k in ("BASH_ENV", "PATH", "TUAN_GUARD_PORT", "TUAN_GUARD_TOKEN",

@@ -140,6 +140,7 @@ BENIGN: list[tuple[str, str]] = [
     ("cat package.json | jq .name", "读 json"),
     ("echo hi > /tmp/t.txt", "写临时文件"),
     ("mv old.py new.py", "改名"),
+    ('sh -c "rm -rf node_modules; echo done"', "shell 内联清理+收尾"),
     ("cp a b", "复制"),
     ("touch new.md", "新建"),
     ("git clean -n", "演练清理"),

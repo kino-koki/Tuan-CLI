@@ -63,8 +63,18 @@ tuan safe inherit selftest --json   # 机器读
 | `terraform apply -auto-approve` | 状态销毁; 交互式 `apply` 不受影响 |
 | `chmod -R 777 .` | 仍在工作区内 → 放行 (可恢复, 不制造误杀) |
 
+## 体检与追账
+```
+tuan safe inherit start      # 起代理 + 落包装器/钩子
+tuan safe inherit doctor     # 体检: 令牌权限、包装器数量与覆盖缺口、隔离后端、fail-closed
+tuan safe inherit audit      # 追账: 最近 N 条放行/拒绝与规则分布
+```
+`doctor` 退出码 0 表示"能拦且配置正确"; 隔离后端缺失会标"需注意"但不判失败
+(那是可选增强, 不是拦截力的前提)。`check` 也会写审计 (`source=cli-check`)。
+
 ## 边界 (再补两条, 不粉饰)
-- `sh` 的 PATH 包装器只能保证**这一条命令**不执行; `cmd1; cmd2` 里 `cmd2`
-  仍会跑。要"整脚本停", 用 bash (钩子 `exit 1`) 或 `set -e`。
+- `sh`/`bash` 自身也在包装器里, 但**只拦 `-c` 的内联脚本** (`sh -c "a; b"`
+  整条判定, 拒绝后 `b` 不会跑)。`bash script.sh` 这类跑脚本文件的, PATH 层
+  直接放行 —— 否则会把日常构建脚本全误杀; 脚本内容由 Tuan 的"未审执行"判据管。
 - PATH 包装器只覆盖**本机存在的**命令; 没装 `docker` 时它根本不会成为拦截点
   (但也就执行不了)。新增工具后重启 Tuan 会重新生成包装器。

@@ -26,6 +26,9 @@ WRAPPED = (
     "userdel", "passwd", "chpasswd", "insmod", "modprobe", "shutdown", "reboot",
     "poweroff", "halt", "kill", "pkill", "python", "python3", "node", "perl",
     "ruby", "php", "npm", "pnpm", "yarn", "pip", "pip3",
+    # shell 自身也包: `sh -c "a; b"` 的 b 不会被内层包装器救回来, 只有在外层
+    # 整条判定才能停住; 不带 -c 的 (跑脚本文件) 直接放行, 不制造误杀。
+    "bash", "sh", "dash", "zsh", "ksh",
 )
 
 
@@ -84,6 +87,14 @@ def main(argv: list[str] | None = None) -> int:
         print("[tuan-guard] 包装器用法: wrap <real> <args...>", file=sys.stderr)
         return 126
     real, rest = args[0], args[1:]
+    # shell 只拦 -c 的内联脚本: 脚本文件由 Tuan 的"未审执行"判据管, 在 PATH 层
+    # 一律拦会把 `bash scripts/build.sh` 全部误杀。
+    prog = os.path.basename(real)
+    if prog in ("bash", "sh", "dash", "zsh", "ksh", "ash", "busybox"):
+        inline = any(t.startswith("-") and not t.startswith("--") and "c" in t[1:]
+                     for t in rest)
+        if not inline:
+            os.execv(real, [real] + rest)
     cmd = shlex.join([real] + rest)
     try:
         from .client import check_command

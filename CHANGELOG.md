@@ -14,8 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 新增
 - `tuan safe inherit selftest [--json]`: 跑 131 条对抗语料 (68 拒 / 63 放),
   漏拦或误杀即 exit 3。语料在 `tuan_cli/guard/corpus.py`, 锁结论不锁规则号。
-- `tests/test_guard_matrix.py` (138 例): 语料逐条参数化 + 子 bash 真停住 +
-  `sh` PATH 包装器真没执行。
+- `tests/test_guard_matrix.py` (145 例): 语料逐条参数化 + 子 bash 真停住 +
+  `sh -c` 整条判定后不再跑后续段。
+- `tuan safe inherit doctor`: 体检令牌权限/包装器覆盖缺口/隔离后端/fail-closed。
+- `tuan safe inherit audit`: 最近 N 条的放行/拒绝与规则分布; `check` 也落审计。
 
 ### 修复 (全部由矩阵打出)
 - 极严红线误杀: `rm -rf node_modules` / `rm -rf dist build` 被
@@ -30,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 无人值守把"不可逆的 ask" (`E-STATE-DESTROY` / `E-MOUNT` / `E-ACCOUNT` /
   `E-GIT-CLEAN`) 一律落地为拒 —— 隔离救不回来的, 不替人签字。
 - `useradd --help` / `--version` 不再误判; `git stash` (存/取) 不再误判。
+- `sh -c "…; …"` 后续段继续执行的缺口: shell 自身加入包装器, 但只拦 `-c`
+  内联脚本 (`bash script.sh` 仍放行, 避免误杀构建脚本); 红线出口同步支持
+  按内联脚本判定 (`sh -c "rm -rf node_modules; echo done"` 正常放行)。
 
 ### 验证
 - 全量回归 4 分块 (`-n 4 --timeout=120`): 73 failed / 9255 passed, 与基线

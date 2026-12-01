@@ -72,12 +72,10 @@ def test_sh_path_wrapper_denies_state_destroy(tmp_path, monkeypatch) -> None:
 
     b.stop_broker()
     env = guard_env(dict(os.environ))
-    # git push --force 在 /tmp 不是仓库, 真跑只会 "not a git repository"。
-    # 边界 (如实锁住, 不假装没有): PATH 包装器能保证"这一条命令不执行",
-    # 但 sh 会把 `;` 后面的段继续跑 —— 中止整脚本需要 set -e / 走 bash 钩子。
+    # sh 自身也被包装: `-c` 的内联脚本整条判定, 拒绝后 `;` 后面的段也不再跑。
     r = subprocess.run(["sh", "-c", "git push --force; echo AFTER_DENY"],
                        env=env, capture_output=True, text=True, timeout=30)
-    assert "repository" not in (r.stderr or "").lower(), "被拒的命令不应被执行"
+    assert "AFTER_DENY" not in r.stdout, "拒绝后 sh 不应继续执行后面的段"
     assert "DENY" in (r.stderr or ""), "拒绝原因要打到 stderr"
     b.stop_broker()
 
@@ -94,3 +92,27 @@ def test_sh_path_wrapper_allows_normal_command(tmp_path, monkeypatch) -> None:
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and "ok" in r.stdout
     b.stop_broker()
+
+
+def test_cli_doctor_and_audit_are_usable(tmp_path) -> None:
+    """`doctor` 能体检, `check` 落审计, `audit` 能追账 —— 这是可运维性的最小闭环。"""
+    import sys
+
+    env = dict(os.environ, TUAN_HOME=str(tmp_path))
+    py = [sys.executable, "-m", "tuan_cli", "safe", "inherit"]
+
+    start = subprocess.run(py + ["start"], env=env, capture_output=True, text=True, timeout=30)
+    assert start.returncode == 0, start.stderr
+    doc = subprocess.run(py + ["doctor"], env=env, capture_output=True, text=True, timeout=30)
+    assert doc.returncode == 0, doc.stdout + doc.stderr
+    assert "PATH 包装器" in doc.stdout and "覆盖缺口" in doc.stdout
+
+    denied = subprocess.run(py + ["check", "--command", "docker volume prune -f"],
+                            env=env, capture_output=True, text=True, timeout=30)
+    assert denied.returncode == 3
+
+    audit = subprocess.run(py + ["audit", "--lines", "5"],
+                           env=env, capture_output=True, text=True, timeout=30)
+    assert "拒绝 1" in audit.stdout
+
+    subprocess.run(py + ["stop"], env=env, capture_output=True, text=True, timeout=30)
