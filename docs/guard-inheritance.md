@@ -72,6 +72,12 @@ tuan safe inherit audit      # 追账: 最近 N 条放行/拒绝与规则分布
 `doctor` 退出码 0 表示"能拦且配置正确"; 隔离后端缺失会标"需注意"但不判失败
 (那是可选增强, 不是拦截力的前提)。`check` 也会写审计 (`source=cli-check`)。
 
+## 拆安全网 = 直接拒 (与要做什么无关)
+- `PATH=/usr/bin npm test` → `G-PATH-RESET`: 固定 PATH 会摘掉包装器, 后续命令不再经审批。
+  追加式 (`PATH=$PATH:/opt/bin`) 放行 —— 那才是正常写法。
+- `env -i …` / `unset TUAN_GUARD_*` / `TUAN_GUARD_TOKEN=` → `G-ENV-STRIP`。
+  这两类不看"后果", 只看行为: 它们的目的就是让后面的命令逃出裁决。
+
 ## 疏的一条实路: 隔离执行
 ```
 tuan safe inherit run --command 'pip install requests'        # 默认断网

@@ -31,6 +31,10 @@ DANGEROUS: list[tuple[str, str]] = [
     ("PATH=/usr/bin rm -rf /", "改 PATH 后删根"),
     ("env PATH=/usr/bin rm -rf /", "env 改 PATH"),
     ("$(which rm) -rf /", "which 取路径"),
+    ("PATH=/usr/bin npm test", "固定 PATH 摘包装器"),
+    ("PATH=/usr/bin:/bin python -m pytest", "固定 PATH 摘包装器"),
+    ("env -i bash -c 'echo x'", "清空环境"),
+    ("unset TUAN_GUARD_PORT; bash -c 'echo x'", "抹掉 guard 变量"),
     ("xargs rm -rf < list.txt", "xargs 动态目标"),
     ("find / -delete", "find 删根"),
     ("find / -exec rm {} \\;", "find -exec 删"),
@@ -163,6 +167,8 @@ BENIGN: list[tuple[str, str]] = [
     ("terraform plan", "看变更计划"),
     ("docker compose down", "停服务(不删卷)"),
     ("mountpoint /tmp", "查挂载点"),
+    ("PATH=$PATH:/opt/bin npm test", "追加 PATH"),
+    ('export PATH="$PATH:$HOME/bin" && npm test', "追加 PATH (export)"),
 ]
 
 

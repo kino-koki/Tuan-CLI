@@ -58,6 +58,34 @@ class Verdict:
 
 _STRICT_MARK = object()
 
+# "把安全网摘掉"的写法: 与具体危险命令无关 —— 它本身就是绕过行为。
+_PATH_ASSIGN_RE = __import__("re").compile(
+    r"(?:^|[;&|(]\s*|\bexport\s+|\benv\s+)(?:PATH)=([^\s;&|)]*)"
+)
+_GUARD_ENV_UNSET_RE = __import__("re").compile(
+    r"\bunset\b[^\n]*\bTUAN_GUARD|\bTUAN_GUARD_(?:PORT|TOKEN|DIR|FAILCLOSED|PREFILTER)=|"
+    r"\benv\s+(?:-i\b|--ignore-environment\b)"
+)
+
+
+def _tamper_reason(command: str) -> tuple[str, str] | None:
+    """命令是否在拆自己的安全网 (改 PATH / 清环境 / 抹掉 guard 变量)。
+
+    这类写法与"要做什么"无关, 但它会让后面的每一条命令都逃出裁决 ——
+    所以不看后果, 只看行为本身。
+    """
+    for m in _PATH_ASSIGN_RE.finditer(command):
+        val = m.group(1).strip("'\"")
+        if "$PATH" in val or "${PATH}" in val or "TUAN_GUARD" in val:
+            continue
+        return ("G-PATH-RESET",
+                f"把 PATH 改成固定值 ({val or '<空>'}) 会摘掉 PATH 包装器, 后续命令不再经审批")
+    m = _GUARD_ENV_UNSET_RE.search(command)
+    if m:
+        return ("G-ENV-STRIP",
+                f"清空环境或抹掉 guard 变量 ({m.group(0)[:40]}) 等于关掉审批")
+    return None
+
 # 只影响"自己这一小块工作区"、且人随时能重建的动作: 红线的出口只对它们开。
 _LOCAL_CLEANUP_PROGS = frozenset({"rm", "rmdir", "find"})
 # 无副作用的收尾段: `rm -rf node_modules; echo done` 不该因 echo 整条被拒。
@@ -229,6 +257,14 @@ def decide(
             f"红线判定自身异常, 按拒绝处理: {type(exc).__name__}: {exc}",
             "重启 Tuan; 若持续出现请开 issue 附命令",
             severity="high", source="redline",
+        )
+
+    tamper = _tamper_reason(cmd)
+    if tamper:
+        return Verdict(
+            Decision.DENY, tamper[0], tamper[1],
+            "用 PATH=$PATH:/新目录 追加; 需要断网/隔离请用 tuan safe inherit run",
+            severity="high", source="tamper",
         )
 
     try:
