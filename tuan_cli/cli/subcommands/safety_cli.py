@@ -26,11 +26,13 @@ def register_safety_cli(sub: Any) -> None:
     )
     sg.add_argument("guard_action", nargs="?", default="status",
                     choices=["status", "start", "stop", "check", "shim", "env", "selftest",
-                 "doctor", "audit"],
+                 "doctor", "audit", "run"],
                     help="status 看代理/令牌/审计; check 判一条命令; selftest 跑对抗语料; shim 打印钩子; env 打印注入变量")
     sg.add_argument("--command", default="", help="check 要判定的命令")
     sg.add_argument("--json", action="store_true", help="JSON 输出")
     sg.add_argument("--lines", type=int, default=30, help="audit/doctor 展示最近多少条")
+    sg.add_argument("--net", action="store_true", help="run: 允许出网 (默认隔离内断网)")
+    sg.add_argument("--timeout", type=float, default=120.0, help="run: 超时秒数")
     sg.set_defaults(safe_cmd="inherit")
     ssub.add_parser("status", help="安全系统状态 + 审计概览").set_defaults(
         safe_cmd="status"

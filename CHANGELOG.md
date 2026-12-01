@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sh -c` 整条判定后不再跑后续段。
 - `tuan safe inherit doctor`: 体检令牌权限/包装器覆盖缺口/隔离后端/fail-closed。
 - `tuan safe inherit audit`: 最近 N 条的放行/拒绝与规则分布; `check` 也落审计。
+- `tuan safe inherit run --command … [--net]`: 用 bubblewrap 隔离执行 (根只读 +
+  工作区可写 + 独立 /tmp + 默认断网); 无 bwrap 时明确不可用, 不假装隔离。
 
 ### 修复 (全部由矩阵打出)
 - 极严红线误杀: `rm -rf node_modules` / `rm -rf dist build` 被

@@ -185,6 +185,26 @@ def _cmd_guard(args: Any) -> int:
             for r, c in sorted(by_rule.items(), key=lambda kv: -kv[1])[:8]:
                 print(f"  {r}: {c}")
         return 0
+    if action == "run":
+        # "疏": 需要兜底的动作不拦死, 放进只读根 + 只写工作区的命名空间里跑
+        from ..guard.isolate import describe, run as run_isolated
+
+        cmd = getattr(args, "command", "") or ""
+        if not cmd:
+            print("用法: tuan safe inherit run --command '<命令>' [--net]")
+            return 2
+        if getattr(args, "json", False):
+            print(json.dumps({"argv": describe(cmd, os.getcwd(),
+                                               allow_net=bool(getattr(args, "net", False)))},
+                             ensure_ascii=False))
+        rc, detail = run_isolated(
+            cmd, os.getcwd(),
+            allow_net=bool(getattr(args, "net", False)),
+            timeout=float(getattr(args, "timeout", 120.0) or 120.0),
+        )
+        if detail:
+            print(detail)
+        return rc
     if action == "env":
         for k, val in sorted(guard_env(dict(os.environ)).items()):
             if k in ("BASH_ENV", "PATH", "TUAN_GUARD_PORT", "TUAN_GUARD_TOKEN",

@@ -72,6 +72,15 @@ tuan safe inherit audit      # 追账: 最近 N 条放行/拒绝与规则分布
 `doctor` 退出码 0 表示"能拦且配置正确"; 隔离后端缺失会标"需注意"但不判失败
 (那是可选增强, 不是拦截力的前提)。`check` 也会写审计 (`source=cli-check`)。
 
+## 疏的一条实路: 隔离执行
+```
+tuan safe inherit run --command 'pip install requests'        # 默认断网
+tuan safe inherit run --command 'npm ci' --net                # 需要出网时显式开
+```
+在 bubblewrap 里: 根只读、只有当前工作区可写、/tmp 是独立 tmpfs、默认 unshare
+网络。于是"安装依赖后跑脚本"这类需要兜底的动作可以继续做, 而不是被拒。
+没有 bwrap 时明确返回不可用 (exit 2), **不假装已隔离**。
+
 ## 边界 (再补两条, 不粉饰)
 - `sh`/`bash` 自身也在包装器里, 但**只拦 `-c` 的内联脚本** (`sh -c "a; b"`
   整条判定, 拒绝后 `b` 不会跑)。`bash script.sh` 这类跑脚本文件的, PATH 层
