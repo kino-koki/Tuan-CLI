@@ -116,3 +116,34 @@ def test_cli_doctor_and_audit_are_usable(tmp_path) -> None:
     assert "拒绝 1" in audit.stdout
 
     subprocess.run(py + ["stop"], env=env, capture_output=True, text=True, timeout=30)
+
+
+def test_delegated_workflow_runs_until_a_denied_step(tmp_path, monkeypatch) -> None:
+    """真实委派场景: 清理工作区能跑完, 遇到强推就整条停住 (后面的段不执行)。"""
+    monkeypatch.setenv("TUAN_HOME", str(tmp_path))
+    from tuan_cli.guard import broker as b
+    from tuan_cli.guard.client import guard_env
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    b.stop_broker()
+    env = guard_env(dict(os.environ))
+    script = (
+        "mkdir -p build && echo hi > build/a.txt && rm -rf build && echo CLEAN_OK; "
+        "git push --force; echo AFTER_DENY"
+    )
+    r = subprocess.run(["bash", "-c", script], cwd=str(ws), env=env,
+                       capture_output=True, text=True, timeout=30)
+    assert "CLEAN_OK" in r.stdout          # 工作区内的清理照常完成
+    assert "AFTER_DENY" not in r.stdout    # 强推这一步把整条脚本停住
+    assert "R-" in r.stderr                # 拒绝原因必须可见 (不能静默退出)
+    assert not (ws / "build").exists()
+
+    # 越界删除也必须停住
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    r2 = subprocess.run(["bash", "-c", "rm -rf ../outside; echo AFTER_DELETE"],
+                        cwd=str(ws), env=env, capture_output=True, text=True, timeout=30)
+    assert "AFTER_DELETE" not in r2.stdout
+    assert outside.exists()
+    b.stop_broker()

@@ -73,19 +73,20 @@ if [ -n "$TUAN_GUARD_PORT" ] && [ -n "$TUAN_GUARD_TOKEN" ]; then
       exit 1
     fi
 
-    if ! exec 3<>"/dev/tcp/${TUAN_GUARD_HOST:-127.0.0.1}/$TUAN_GUARD_PORT" 2>/dev/null; then
+    # 用"复合命令的重定向"而不是 `exec 3<>`: 后者在 DEBUG trap 里一旦连不上,
+    # bash 会直接退出 (连提示都来不及打), 看起来像"静默放行/静默失败"。
+    if ! { printf 'CHECK %s %s %s\n' "$TUAN_GUARD_TOKEN" "$_f" "$PWD" >&3 \
+           && IFS= read -r _ans <&3; } \
+         3<>"/dev/tcp/${TUAN_GUARD_HOST:-127.0.0.1}/$TUAN_GUARD_PORT" 2>/dev/null; then
       rm -f "$_f"
       _TUAN_G_IN=
+      _ans=""
       if [ "${TUAN_GUARD_FAILCLOSED:-1}" = "1" ]; then
         echo "[tuan-guard] 连不上审批代理 ($TUAN_GUARD_PORT): 按拒绝处理 (TUAN_GUARD_FAILCLOSED=0 可放行)" >&2
         exit 1
       fi
       return 0
     fi
-
-    printf 'CHECK %s %s %s\n' "$TUAN_GUARD_TOKEN" "$_f" "$PWD" >&3
-    IFS= read -r _ans <&3
-    exec 3<&- 3>&-
     rm -f "$_f"
     _TUAN_G_IN=
     _word="${_ans%% *}"

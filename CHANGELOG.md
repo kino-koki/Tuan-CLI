@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   一律拒 —— 它们不是"某条危险命令", 而是"摘掉安全网"这个行为本身;
   `PATH=$PATH:…` 追加式仍放行。
 - 审批代理并发上限 32 (`G-BUSY` 按拒绝处理): 子 agent 再多也不会把代理拖成 OOM。
+- `bash -c` 改为逐条判定 (钩子), `sh -c` 仍整条判定: 脚本里"先清理后强推"
+  会在强推处停住, 前面的清理不被连坐。
+- `env` 进入包装器: `env -i bash -c …` 在 PATH 层就被 `G-ENV-STRIP` 拒掉。
+- 修钩子连代理的静默失败: `exec 3<>` 在 DEBUG trap 里连接失败会让 bash 直接退出,
+  改为复合命令重定向并补上拒绝提示。
+- 修极严红线正则把 `rm -rf /tmp/x` 判成删根 (缺边界), `~/x`、`$HOME/x` 不再按
+  "删家目录"处理 (仍是红线, 但级别正确); 工作区清理出口支持 cwd 内的绝对路径,
+  并拒绝 `../x` 这类越界目标。
 
 ### 修复 (全部由矩阵打出)
 - 极严红线误杀: `rm -rf node_modules` / `rm -rf dist build` 被

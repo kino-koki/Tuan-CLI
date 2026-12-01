@@ -89,7 +89,8 @@ def _tamper_reason(command: str) -> tuple[str, str] | None:
 # 只影响"自己这一小块工作区"、且人随时能重建的动作: 红线的出口只对它们开。
 _LOCAL_CLEANUP_PROGS = frozenset({"rm", "rmdir", "find"})
 # 无副作用的收尾段: `rm -rf node_modules; echo done` 不该因 echo 整条被拒。
-_NOOP_PROGS = frozenset({"echo", "printf", "true", ":", "exit", "sleep"})
+_NOOP_PROGS = frozenset({"echo", "printf", "true", ":", "exit", "sleep",
+                         "mkdir", "touch", "cd", "test", "[", "pwd"})
 # find 的选择性谓词: 没有它 = 对整个根无差别删除, 不出口。
 _FIND_SELECTIVE = frozenset({
     "-name", "-iname", "-path", "-ipath", "-regex", "-mtime", "-mmin",
@@ -129,16 +130,30 @@ def _strip_wrappers(tokens: list[str]) -> list[str]:
     return tokens
 
 
-def _plain_target(tok: str) -> bool:
-    """目标是否是"看得见的相对路径": 无变量/通配/命令替换, 非绝对, 非家目录。"""
+def _plain_target(tok: str, cwd: str = "") -> bool:
+    """目标是否"看得见": 无变量/通配/命令替换, 且落在当前工作区内。
+
+    绝对路径也允许 —— 只要它真在 cwd 里面 (脚本里写 $PWD/build 很常见,
+    那不是越界, 只是写得具体)。
+    """
     import os
 
     if not tok or _TOKEN_SAFE_RE.search(tok):
         return False
-    return not (tok.startswith("/") or tok.startswith("~") or os.path.isabs(tok))
+    if tok.startswith("~"):
+        return False
+    if not cwd:
+        return not os.path.isabs(tok)
+    try:
+        root = os.path.realpath(cwd)
+        target = os.path.realpath(tok if os.path.isabs(tok) else os.path.join(root, tok))
+        # 必须真的落在 cwd 里面: `../x` / `/tmp/other` 都不算"工作区清理"
+        return os.path.commonpath([root, target]) == root
+    except ValueError:
+        return False
 
 
-def _recoverable_local_cleanup(command: str) -> bool:
+def _recoverable_local_cleanup(command: str, cwd: str = "") -> bool:
     """整条命令是否只是"清理工作区里可重建的东西"。
 
     红线库对 `rm -rf` / `find -delete` 是一刀切 (交互场景靠人工确认兜底),
@@ -161,7 +176,7 @@ def _recoverable_local_cleanup(command: str) -> bool:
             "bash", "sh", "dash", "zsh", "ksh", "ash", "busybox"):
         for i, t in enumerate(whole):
             if t.startswith("-") and not t.startswith("--") and "c" in t[1:] and i + 1 < len(whole):
-                return _recoverable_local_cleanup(whole[i + 1])
+                return _recoverable_local_cleanup(whole[i + 1], cwd)
         return False
     for seg in _SHELL_SPLIT_RE.split(command):
         try:
@@ -180,13 +195,13 @@ def _recoverable_local_cleanup(command: str) -> bool:
             return False
         if prog in ("rm", "rmdir"):
             targets = [t for t in toks[1:] if not t.startswith("-")]
-            if not targets or not all(_plain_target(t) for t in targets):
+            if not targets or not all(_plain_target(t, cwd) for t in targets):
                 return False
             continue
         # find: 根相对 + 有选择性谓词 + 只做 -delete
         rest = [t for t in toks[1:] if not t.startswith("-")]
         root = rest[0] if rest else "."
-        if not _plain_target(root) and root != ".":
+        if not _plain_target(root, cwd) and root != ".":
             return False
         if "-delete" not in toks or not (_FIND_SELECTIVE & set(toks)):
             return False
@@ -290,7 +305,7 @@ def decide(
         if is_redline(cmd):
             # 红线的出口: 只有"工作区内、看得见目标、可重建的删除"才放行。
             # 其余一律拒 —— 红线仍是最后一道防线, 这里只是不让它误杀日常清理。
-            if d.severity is _Severity.ALLOW and _recoverable_local_cleanup(cmd):
+            if d.severity is _Severity.ALLOW and _recoverable_local_cleanup(cmd, cwd):
                 return Verdict(
                     Decision.ALLOW, "R-REDLINE-SCOPED",
                     "红线命中, 但目标是工作区内可重建路径 (等价于常规清理)",

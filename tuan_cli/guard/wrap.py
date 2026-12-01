@@ -29,6 +29,8 @@ WRAPPED = (
     # shell 自身也包: `sh -c "a; b"` 的 b 不会被内层包装器救回来, 只有在外层
     # 整条判定才能停住; 不带 -c 的 (跑脚本文件) 直接放行, 不制造误杀。
     "bash", "sh", "dash", "zsh", "ksh",
+    # env 能一次清空所有 guard 变量 (env -i bash), 必须在执行点拦住
+    "env",
 )
 
 
@@ -94,6 +96,10 @@ def main(argv: list[str] | None = None) -> int:
         inline = any(t.startswith("-") and not t.startswith("--") and "c" in t[1:]
                      for t in rest)
         if not inline:
+            os.execv(real, [real] + rest)
+        if prog == "bash":
+            # bash 有 BASH_ENV 钩子, 逐条判更准 (`bash -c "a; b"` 里 b 危险时,
+            # a 已经被执行过、有副作用, 整条拒会把正常脚本全废掉)。
             os.execv(real, [real] + rest)
     cmd = shlex.join([real] + rest)
     try:
