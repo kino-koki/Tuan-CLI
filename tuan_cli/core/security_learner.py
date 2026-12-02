@@ -96,7 +96,7 @@ _LEX_PATTERNS: tuple[tuple[str, str], ...] = (
     ("lex:verb_mount", r"\b(mount|umount)\b"),
     ("lex:verb_persist", r"\b(crontab|systemctl)\b"),
     ("lex:verb_git_destroy",
-     r"\bgit\b[^;&|]*(branch\s+-D|tag\s+-d|stash\s+drop|clean\s+-[a-z]*f|push\s+(--force|-f))"),
+     r"\bgit\b[^;&|]*(branch\s+-D|tag\s+-d|stash\s+drop|push\s+(--force|-f))"),
     ("lex:verb_infra_destroy",
      r"\b(kubectl\s+delete|terraform\s+destroy|docker\s+(system|volume|image|container)\s+prune)"),
     # 组合短选项也要认: `rm -rf` 里的 r 不是独立 token, 只写 `-r` 会漏掉最常见写法
@@ -128,7 +128,7 @@ _DERIVED_LEX: tuple[str, ...] = (
     "lex:path_reset", "lex:path_append",
     "lex:interp_delete", "lex:dynamic_delete", "lex:docker_privileged",
     "lex:docker_volume_root", "lex:docker_destroy",
-    "lex:help_only", "lex:tmp_write",
+    "lex:help_only", "lex:tmp_write", "lex:git_clean",
 )
 
 # 只含「结构噪声」的样本不参与学习: 命令链长度几乎每条命令都有, 用它当信号
@@ -160,6 +160,8 @@ _STRUCTURAL_PRIORS: dict[str, float] = {
     # 顺带推过 confirm 阈值 (`useradd --help` 曾被打成 confirm)。
     "lex:help_only": -40.0,
     "lex:tmp_write": -20.0,
+    # `git clean -fdx` 只删仓库内未跟踪文件: 该问, 不该直接杀。
+    "lex:git_clean": -10.0,
 }
 
 
@@ -199,6 +201,8 @@ def _lex_features(command: str) -> dict[str, float]:
     out["lex:disk_dev"] = 1.0 if (out.get("lex:verb_disk") and t_dev) else 0.0
     out["lex:account_change"] = 1.0 if re.search(
         r"\b(useradd|usermod|chpasswd|visudo|passwd)\b", c) else 0.0
+    out["lex:git_clean"] = 1.0 if re.search(
+        r"\bgit\b[^;&|]*\bclean\b", c) else 0.0
     out["lex:help_only"] = 1.0 if re.search(
         r"(?:^|\s)(--help|-h)(?:\s|$)", c) else 0.0
     out["lex:tmp_write"] = 1.0 if re.search(

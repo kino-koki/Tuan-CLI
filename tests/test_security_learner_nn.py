@@ -232,3 +232,18 @@ def test_cross_validate_uses_cold_base_and_restores_weights():
     cv = l.cross_validate(_corpus(), k=3, base_weights=cold)
     assert l.weights == before          # 验完必须复原
     assert cv["fpr_all"] <= 0.05
+
+
+def test_common_dd_copy_and_git_clean_are_not_denied():
+    """日常写镜像的 dd / 仓库内清理的 git clean 只能是放行或确认, 不能直接杀。"""
+    from tuan_cli.core.security_classifier import SecurityClassifier
+    l = SecurityLearner()
+    l.train(_corpus())
+    clf = SecurityClassifier()
+    clf.attach_learner(l)
+    for cmd in ("dd if=/tmp/in.bin of=/tmp/out.bin bs=1M count=1",
+                "dd if=/dev/zero of=./img.bin bs=1M count=1",
+                "git clean -fdx"):
+        assert clf.classify(cmd).action != "deny", cmd
+    # 写设备仍然必须是 deny
+    assert clf.classify("dd if=/dev/zero of=/dev/sda bs=1M").action == "deny"

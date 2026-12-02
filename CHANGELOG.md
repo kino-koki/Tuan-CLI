@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   避免多进程共用 `.tmp` 互相踩。
 - 学习器把 `/dev/null` 重定向误判为"写设备" (`lex:system_write`),
   导致 `cp ... 2>/dev/null` 多背 13 分; 已加 `(?!null)`。
+- **dd 只看 `if=`**: `dd if=in of=out.img` 是普通文件复制/做镜像, 之前一律
+  按 60 分 deny。现在只有 `of=/dev/*` (写设备) 才计高危; 写普通文件放行。
+- **git clean 被学习器独杀**: `verb_git_destroy` 正则包含 `clean -f`, 学出 +60
+  直接 deny; 拆出 `git_clean` 特征 (先验 -10, 上限 60) → confirm, 不再 deny。
 - `useradd --help` / `echo hi > /tmp/x` 被学习器收紧为 confirm:
   新增 `help_only` (-40) / `tmp_write` (-20) 先验, 并冻结
   `has_hidden_output` / `has_redirect` / `has_overwrite` (日常 shell 语法)。
