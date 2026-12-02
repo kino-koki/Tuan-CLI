@@ -141,10 +141,7 @@ class TestRender:
 
 class TestBinding:
     def test_f3_bound(self):
-        from pathlib import Path as _P
-        import tuan_cli.tui as _pkg
-        pkg_dir = _P(_pkg.__file__).parent
-        src = "\n".join(
-            p.read_text(encoding="utf-8") for p in sorted(pkg_dir.glob("*.py"))
-        )
-        assert '@kb.add("f3")' in src, "应绑定 F3"
+        from prompt_toolkit.keys import Keys
+        tui = _make_tui()
+        keys = [b.keys for b in tui._build_keys().bindings]
+        assert (Keys.F3,) in keys, "应绑定 F3"

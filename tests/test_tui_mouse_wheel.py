@@ -366,3 +366,54 @@ def test_scroll_hint_mentions_mouse():
 
     hint = t("tui.scroll_back_hint") + t("tui.scroll_hint")
     assert ("滚轮" in hint) or ("wheel" in hint.lower()) or ("鼠标" in hint)
+
+# ============================================================ 原始转义串解析
+
+
+def _vt100_handler(tui):
+    from prompt_toolkit.keys import Keys as _K
+
+    kb = tui._build_keys()
+    handlers = [
+        b.handler for b in kb.bindings
+        if b.keys and str(getattr(b.keys[0], "value", "")) == _K.Vt100MouseEvent.value
+    ]
+    assert handlers, "Vt100 鼠标通道未注册绑定"
+    return handlers[-1]
+
+
+def test_vt100_raw_sgr_scroll_up_is_decoded_and_scrolls():
+    """实机 xterm 上报的是原始串, 不是 MouseEvent —— 必须自己解析。"""
+    tui = _tui(n=50)
+    tui._scroll_to_bottom()
+    top_before = tui._scroll_state()[1]
+    handler = _vt100_handler(tui)
+    ev = _FakeEvent(KeyPress(Keys.Vt100MouseEvent, "\x1b[<64;40;10M"))
+    assert handler(ev) is None  # 滚轮必须消费
+    assert tui._scroll_state()[1] < top_before
+
+
+def test_vt100_raw_classic_and_shift_are_handled():
+    """经典 X10 编码 (ESC[M + 3 字节) 同样要能上滚; Shift 滚轮交回终端。"""
+    from prompt_toolkit.mouse_events import MouseModifier
+
+    tui = _tui(n=50)
+    tui._scroll_to_bottom()
+    top_before = tui._scroll_state()[1]
+    handler = _vt100_handler(tui)
+    handler(_FakeEvent(KeyPress(Keys.Vt100MouseEvent, "\x1b[M`!#")))
+    assert tui._scroll_state()[1] < top_before
+
+    # Shift+滚轮: 返回 NotImplemented, 让终端做原生滚动/选择
+    ev = _FakeEvent(KeyPress(Keys.Vt100MouseEvent, "\x1b[<68;40;10M"))
+    assert handler(ev) is NotImplemented
+
+
+def test_urxvt_and_windows_encodings_decode():
+    """urxvt 不带 '<' 的码 (96/97) 与 Windows ';' 串都要能识别为滚轮。"""
+    tui = _tui(n=50)
+    for raw, expect in [("\x1b[96;40;10M", MouseEventType.SCROLL_UP),
+                        ("\x1b[97;40;10M", MouseEventType.SCROLL_DOWN),
+                        ("LEFT;SCROLL_UP;5;7", MouseEventType.SCROLL_UP)]:
+        ev = tui._decode_mouse_data(raw)
+        assert ev is not None and ev.event_type is expect, raw

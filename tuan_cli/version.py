@@ -55,4 +55,4 @@
 #         (Codex 同款 read-only/auto/full-access); TUI F3 任务清单执行面板
 #         (.tuan/todo.json 持久化 todo 只读展示); /web 工作台全面换装青奈
 #         设计语言 (暖纸底/olive+lime/3px 圆角/Georgia+苹方+IBM Plex Mono)。
-__version__ = "0.5.4"
+__version__ = "0.5.5"

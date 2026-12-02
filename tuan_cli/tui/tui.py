@@ -47,7 +47,7 @@ try:
     from prompt_toolkit import Application
     from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.layout import (ConditionalContainer, Dimension, HSplit,
-                                        Layout, VSplit, Window)
+                                        Layout, VerticalAlign, VSplit, Window)
     from prompt_toolkit.filters import Condition, to_filter
     from prompt_toolkit.layout.controls import FormattedTextControl
     from prompt_toolkit.data_structures import Point
@@ -820,8 +820,10 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             # 乱码。多行内容靠显式 \n, 高度由 _input_preferred_height 驱动。
             wrap_lines=False,
             scrollbar=False,
-            height=Dimension(min=1, max=10,
-                             preferred=self._input_preferred_height()),
+            # preferred 必须是 callable: 传结果是构造时固化的一次快照, 之后
+            # 输入多行再也不会长高 (Codex 同款多行输入体验失效)。
+            height=lambda: Dimension(min=1, max=10,
+                                     preferred=self._input_preferred_height()),
             history=InMemoryHistory(),
             # 空输入时显示 Codex 同款 placeholder "Ask Codex to do anything"。
             input_processors=[_PlaceholderProcessor()],  # type: ignore[list-item]
@@ -913,21 +915,28 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             ),
             filter=Condition(lambda: self._help_open),
         )
-        bottom = ConditionalContainer(
-            HSplit([
-                help_overlay,
-                slash_menu,
-                mention_menu,
-                self._input_frame,
-                Window(self._footer_control, height=1),
-            ]),
-            filter=_ready,
+        # 底部区高度钉死在 preferred 上 (max == preferred): 否则外层 HSplit 的
+        # max 分配阶段会把多余行也塞给 bottom, 输入框被顶到屏幕中部、输入框与
+        # 状态栏之间留一大片空白。高度随菜单/多行输入动态变化, 但**绝不多占**。
+        bottom_hs = HSplit([
+            help_overlay,
+            slash_menu,
+            mention_menu,
+            self._input_frame,
+            Window(self._footer_control, height=1),
+        ], align=VerticalAlign.TOP)
+        bottom_hs.height = lambda: Dimension(
+            min=2, preferred=self._bottom_rows(), max=self._bottom_rows(),
         )
+        bottom = ConditionalContainer(bottom_hs, filter=_ready)
         layout = Layout(
             HSplit([
                 # 主体 (对话区 + 审计面板) 与右侧 diff 面板并排 (Claude Code /diff 同款)。
                 # VSplit 而非手工拼字符: 让 prompt_toolkit 自己分配宽度, 避免在窄终端
                 # 下把对话区压成一条缝。
+                # weight=1: 主体吃掉所有剩余行, 底部输入区只取自然高度贴底。
+                # 缺这一条时 prompt_toolkit 会把多余行也分给 bottom, 输入框被
+                # 顶到屏幕中部、下方留一大片空白 (实测 24 行终端输入框在 13 行)。
                 VSplit([
                     HSplit([
                         conversation,
@@ -970,7 +979,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
                             and self._diff_panel_available()
                         ),
                     ),
-                ]),
+                ], height=Dimension(min=1, weight=1)),
                 bottom,
             ])
         )

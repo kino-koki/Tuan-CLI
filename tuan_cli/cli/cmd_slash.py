@@ -101,6 +101,10 @@ _HELP = """
   [...]/init      扫描工作区生成 TUAN.md 项目规则
   [...]/log       最近工具调用历史 ( /log [N] 默认 15 条 )
   [...]/mcp-tools MCP Tool Search 上下文占用 (report/on/off/search)
+  [...]/keybindings 查看/编辑键位与和弦序列 ( ~/.tuan/keybindings.json )
+  [...]/statusline 设置自定义底栏命令 ( /statusline <命令>; off 清除 )
+  [...]/output-style 切换输出风格 (default/concise/explanatory/learning)
+  [...]/vim      切换 vi 编辑模式 ( /vim on|off )
   [...]/more      展开上一条被折叠的长输出
   [...]/offline   离线模式 (Ollama 本地模型管理)
   [...]/personality 人设管理 ( /personality [list|show|set <人设名>|auto] )

@@ -78,6 +78,25 @@ class LayoutMixin:
             return 1
         return max(1, min(10, text.count("\n") + 1))
 
+    def _bottom_rows(self) -> int:
+        """底部区总高度: 多行输入 + 状态栏 + 当前展开的浮层/菜单。
+
+        布局期 callable 求值。外层 HSplit 用它作为 bottom 的 preferred 与
+        **max**: bottom 绝不多占一行, 剩余行全部留给对话区, 输入框才能贴底。
+        """
+        try:
+            rows = self._input_preferred_height() + 1  # 输入 + footer
+            if getattr(self, "_help_open", False):
+                rows += self._help_overlay_rows()
+            if getattr(self, "_slash_open", False) and getattr(self, "_slash_items", None):
+                rows += self._slash_menu_rows()
+            if getattr(self, "_mention_open", False) and getattr(self, "_mention_items", None):
+                rows += self._mention_menu_rows()
+        except Exception as exc:  # noqa: BLE001 - 布局期绝不抛
+            log.debug("LayoutMixin._bottom_rows(): 非致命异常已忽略: %s", exc)
+            return 2
+        return max(2, rows)
+
     def _terminal_cols(self) -> int:
         """终端总列宽 (面板宽度/可用性判定用)。"""
         try:

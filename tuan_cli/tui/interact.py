@@ -241,26 +241,33 @@ class InteractMixin:
             # Shift+方向键也一并接: 部分终端把滚轮降级报成它。
             @kb.add(Keys.Vt100MouseEvent)
             @kb.add(Keys.WindowsMouseEvent)
-            def _(event: Any) -> None:
-                data = getattr(event, "data", None)
+            def _(event: Any) -> Any:
+                # 关键: 这里的 event.data 是**原始转义串** ("\x1b[<64;40;10M"),
+                # 不是 MouseEvent。旧代码直接读 data.event_type 恒为空 →
+                # 滚轮永远匹配不上, 用户实测"滚轮没反应"的根因。
+                data = self._decode_mouse_data(getattr(event, "data", None))
+                if data is None:
+                    return NotImplemented
                 etype = getattr(data, "event_type", None)
                 name = getattr(etype, "name", "") or str(etype)
                 # Shift 修饰: 交回终端/默认绑定 —— 让 Shift+拖选走**终端原生复制**,
-                # Shift+滚轮走终端原生滚动。prompt_toolkit 已把 VT100/SGR 序列里的
-                # modifier (Shift) 解析进 data.modifiers (见 mouse_events.MouseEvent)。
+                # Shift+滚轮走终端原生滚动。
                 modifiers: frozenset = getattr(data, "modifiers", frozenset()) or frozenset()
                 if any(getattr(m, "name", "") == "SHIFT" for m in modifiers):
-                    return  # 不消费
+                    return NotImplemented
                 if name == "SCROLL_UP":
                     self._mouse_wheel(event, up=True)
-                    return
+                    return None
                 if name == "SCROLL_DOWN":
                     self._mouse_wheel(event, up=False)
-                    return
+                    return None
                 if name == "MOUSE_UP":
-                    self._on_click(event)
-                    return
+                    pos = getattr(data, "position", None)
+                    if self._on_click(event, pos=pos):
+                        return None
+                    return NotImplemented
                 # 其余 (MOUSE_DOWN/MOUSE_MOVE 等): 不消费, 交回终端原生拖选复制
+                return NotImplemented
 
             @kb.add("s-up")
             def _(event: Any) -> None:
@@ -636,6 +643,98 @@ class InteractMixin:
                         or self._confirm_pending
                         or (self._slash_open and self._slash_items))
 
+    def _decode_mouse_data(self, raw: Any) -> Any:
+        """把 prompt_toolkit 的鼠标原始串解析成 ``MouseEvent``。
+
+        ``Keys.Vt100MouseEvent`` / ``Keys.WindowsMouseEvent`` 的 ``event.data``
+        是终端上报的原始转义串或 ``"button;type;x;y"``, **不是** MouseEvent。
+        不解析就读 ``data.event_type`` 永远拿到 None —— 滚轮因此完全失效。
+        支持三种编码: X10 经典 (``ESC [ M`` + 3 字节)、SGR (``ESC [ < n;x;y M/m``,
+        xterm 默认)、Windows 控制台 (``button;type;x;y``)。
+        """
+        if raw is None:
+            return None
+        if getattr(raw, "event_type", None) is not None:
+            return raw  # 已是 MouseEvent (部分终端/测试注入)
+        if not isinstance(raw, str):
+            return None
+        try:
+            from prompt_toolkit.mouse_events import (MouseButton, MouseEvent,
+                                                     MouseEventType,
+                                                     MouseModifier)
+            from prompt_toolkit.data_structures import Point
+
+            text = raw
+            # Windows 原生控制台: "LEFT;SCROLL_UP;12;5" (坐标为 1 基)
+            if not text.startswith("\x1b["):
+                parts = text.split(";")
+                if len(parts) < 4:
+                    return None
+                # Windows 控制台上报的已经是 0 基屏幕坐标, 不能再减 1
+                return MouseEvent(
+                    position=Point(x=max(0, int(parts[2])),
+                                   y=max(0, int(parts[3]))),
+                    event_type=MouseEventType(parts[1]),
+                    button=MouseButton(parts[0]),
+                    modifiers=frozenset(),
+                )
+            if text.startswith("\x1b[M") and len(text) >= 6:
+                code = ord(text[3]) - 32  # 经典编码: byte = 32 + button
+                x = ord(text[4]) - 32
+                y = ord(text[5]) - 32
+                final = "M"
+            elif text.startswith("\x1b[") and text[-1] in "mM":
+                body = text[2:-1]
+                sgr = body.startswith("<")
+                if sgr:
+                    body = body[1:]
+                parts = body.split(";")
+                if len(parts) != 3:
+                    return None
+                code, x, y = (int(parts[0]), int(parts[1]), int(parts[2]))
+                if not sgr:
+                    # urxvt 编码在按钮码上统一加 32: 96/97 = 滚轮上/下
+                    code -= 32
+                final = text[-1]
+            else:
+                return None
+            x -= 1
+            y -= 1
+            mods = set()
+            if code & 4:
+                mods.add(MouseModifier.SHIFT)
+            if code & 8:
+                mods.add(MouseModifier.ALT)
+            if code & 16:
+                mods.add(MouseModifier.CONTROL)
+            base = code & ~(4 | 8 | 16)
+            if base == 64:
+                etype, button = MouseEventType.SCROLL_UP, MouseButton.UNKNOWN
+            elif base == 65:
+                etype, button = MouseEventType.SCROLL_DOWN, MouseButton.UNKNOWN
+            elif base == 32:
+                etype, button = MouseEventType.MOUSE_MOVE, MouseButton.LEFT
+            elif base == 33:
+                etype, button = MouseEventType.MOUSE_MOVE, MouseButton.MIDDLE
+            elif base == 34:
+                etype, button = MouseEventType.MOUSE_MOVE, MouseButton.RIGHT
+            elif base == 35:
+                etype, button = MouseEventType.MOUSE_MOVE, MouseButton.NONE
+            else:
+                etype = (MouseEventType.MOUSE_UP if final == "m"
+                         else MouseEventType.MOUSE_DOWN)
+                button = {0: MouseButton.LEFT, 1: MouseButton.MIDDLE,
+                          2: MouseButton.RIGHT}.get(base & 3, MouseButton.UNKNOWN)
+            return MouseEvent(
+                position=Point(x=max(0, x), y=max(0, y)),
+                event_type=etype,
+                button=button,
+                modifiers=frozenset(mods),
+            )
+        except Exception as exc:  # noqa: BLE001 - 解析失败绝不拖垮界面
+            log.debug("InteractMixin._decode_mouse_data(): 忽略无法解析的鼠标事件: %s", exc)
+            return None
+
     def _mouse_wheel(self, event: Any, up: bool) -> None:
             """滚轮事件入口: 按终端行上下平移对话区视口。
 
@@ -664,27 +763,25 @@ class InteractMixin:
             except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
                 log.warning("InteractMixin._mouse_wheel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
-    def _on_click(self, event: Any) -> None:
+    def _on_click(self, event: Any, pos: Any = None) -> bool:
             """左键 MOUSE_UP 点击: 命中卡片/菜单可见选项时触发对应动作。
 
             坐标来源: render 阶段把各选项的屏幕绝对行号写入 ``_click_map``
             (key=屏幕行 0 起, value="target:idx")。点击时按 y 反查并分发:
-            trust/ask/slash。MOUSE_DOWN 不消费 (保留终端拖选起点), 仅 MOUSE_UP
-            触发动作 —— 与终端原生复制可共存。
-            命中后调用 invalidate 让 prompt_toolkit 重绘, 但本身不消费事件
-            (返回 None), 让终端继续完成后续处理。
+            trust/ask/slash。仅 MOUSE_UP 触发动作 —— 与终端原生复制可共存。
+            返回 True 表示已消费 (命中), False 交给 prompt_toolkit 默认处理。
             """
             try:
-                data = getattr(event, "data", None)
-                pos = getattr(data, "position", None)
+                if pos is None:
+                    pos = getattr(getattr(event, "data", None), "position", None)
                 if not pos or len(pos) < 2:
-                    return
+                    return False
                 y = int(pos[1])
                 # 点击后清空映射: 下帧渲染时会重新填充, 避免滞留旧坐标误触。
                 target = self._click_map.pop(y, None)
                 self._click_map.clear()
                 if not target:
-                    return
+                    return False
                 if target.startswith("trust:"):
                     idx = int(target.split(":", 1)[1])
                     self._trust_index = 0 if idx == 0 else 1
@@ -706,5 +803,7 @@ class InteractMixin:
                     event.app.invalidate()
                 except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
                     log.warning("InteractMixin._on_click(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+                return True
             except Exception as exc:  # noqa: BLE001
                 log.warning("InteractMixin._on_click(): 鼠标点击处理异常已忽略(设计内降级, 不改控制流): %s", exc)
+                return False

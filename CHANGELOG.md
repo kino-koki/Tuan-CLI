@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
+## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
+
+### 修复
+- **输入框悬在屏幕中部**: 底部区原来没有高度上限, prompt_toolkit 的 HSplit
+  在 max 分配阶段把剩余行也分给 bottom, 24 行终端里输入框停在第 13 行、与
+  第 23 行状态栏之间空 10 行。现在 bottom 的 `preferred == max`(随多行输入/
+  slash/mention/help 浮层动态求值), 主体 `weight=1`, 输入框恒定贴底
+  (实测 24 行: 输入 22 行 / 状态栏 23 行; 三行输入时 20–22 行)。
+- **多行输入不长高**: TextArea 的 `height.preferred` 传的是构造时求值的整数
+ 快照, 之后敲换行不再增高。改为布局期 callable, 1..10 行动态增长。
+- **鼠标滚轮完全无效**: `Keys.Vt100MouseEvent` / `Keys.WindowsMouseEvent`
+  的 `event.data` 是终端原始串 (`ESC[<64;40;10M` / `LEFT;SCROLL_UP;x;y`),
+  旧绑定却按 `MouseEvent` 读 `data.event_type`, 恒为 None → 滚轮事件被吞掉。
+  新增解码器支持 X10 经典 / SGR / urxvt / Windows 四种编码, 滚轮上/下各 3
+  行; Shift+滚轮交回终端原生滚动与拖选; 点击复用同一解码坐标。
+- 上翻后底栏原有的 `↑ N/M · pgup/pgdn` 位置提示继续生效, 不再重复叠加。
+- `/help` 补齐 `/keybindings` `/statusline` `/output-style` `/vim`。
+- TUI 回归测试同步改为断言真实键位注册与 callable 高度, 不再扫源码字符串。
+
 ## [0.5.4] - 2026-12-02 (补丁 · 学习机加固: 验收防泄漏 + 不可下调地板)
 
 ### 修复 (都是真实可触发的问题, 不是理论风险)
