@@ -201,6 +201,23 @@ def _cmd_safe_learn(args: Any) -> int:
     command = getattr(args, "command", None)
     label = getattr(args, "label", None)
 
+    if getattr(args, "verify", False):
+        learner = _attach_learner()
+        report = learner.verify()
+        if json_mode:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0 if report["ok"] else 3
+        console.print("[bold]安全学习器自检[/bold]")
+        console.print(f"  特征 {report['n_features']}  权重 {report['n_weights']}  "
+                      f"更新 {report['updates']}  已验证 {report['validated']}")
+        for k, v in report["hard_floor"].items():
+            console.print(f"  高危地板: [cyan]{k}[/cyan] = {v}")
+        if report["ok"]:
+            console.print("[green]结构/边界/地板全部通过[/green]")
+        else:
+            console.print(f"[red]发现问题: {report['issues']}[/red]")
+        return 0 if report["ok"] else 3
+
     if getattr(args, "reset", False):
         learner = _attach_learner()
         learner.reset()
