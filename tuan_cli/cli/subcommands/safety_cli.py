@@ -325,6 +325,8 @@ def register_safety_cli(sub: Any) -> None:
                         help="离线训练轮数 (默认 20)")
     slearn.add_argument("--reset", action="store_true",
                         help="回滚到冷启动权重 (清空学习结果与验收记录)")
+    slearn.add_argument("--verify", action="store_true",
+                        help="自检权重结构/边界/高危地板, 有问题 exit 3")
     slearn.set_defaults(safe_cmd="learn")
     # 安全决策模型权重查看/重置/基准 (第 125 个独特功能)
     smodel = ssub.add_parser(

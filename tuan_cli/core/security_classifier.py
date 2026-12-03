@@ -335,8 +335,10 @@ class CommandFeatures:
 
         features["has_rm_rf_root"] = _rm_root is not None and not _rm_in_string(c[:_rm_root.start()])
         features["has_rm_rf_star"] = _rm_star is not None and not _rm_in_string(c[:_rm_star.start()])
+        # dd 只有写到设备才是"可覆写磁盘"; `dd if=in of=out.img` 是普通文件复制
+        # (制作镜像/压测), 之前只看出现在 if= 就加 60 分, 把日常 dd 全打成 deny。
         features["has_dd_if"] = bool(re.search(
-            r'\bdd\s+.*if=', c
+            r'\bdd\b[^\n|;&]*\bof=\s*/dev/(?!null)', c
         ))
         features["has_mkfs"] = bool(re.search(
             r'\bmkfs\b', c, re.IGNORECASE
@@ -436,7 +438,7 @@ _FEATURE_RISK_WEIGHTS: dict[str, float] = {
     # 危险命令检测 (独立于 safety_engine 的兜底)
     "has_rm_rf_root": 70,  # rm -rf / = 极高风险 (必须拦截)
     "has_rm_rf_star": 65,  # rm -rf * = 高风险 (必须拦截)
-    "has_dd_if": 60,  # dd if= = 高风险 (可覆写磁盘)
+    "has_dd_if": 60,  # dd of=/dev/* = 高风险 (可覆写磁盘); 普通文件 dd 不计
     "has_mkfs": 60,  # mkfs = 高风险 (格式化磁盘)
     "has_format": 60,  # format C: = 高风险 (格式化磁盘)
 

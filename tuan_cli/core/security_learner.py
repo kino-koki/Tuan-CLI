@@ -27,6 +27,7 @@ import os
 import random
 import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +47,15 @@ _DEFAULT_LR = 0.9           # 基础学习率 (高: 1~2 次反馈即跨过阈值
 _WEIGHT_MIN = -60.0
 _WEIGHT_MAX = 200.0
 _BIAS_LIMIT = 120.0         # 偏置单独设界: 防止「无特征样本」把整体尺度一路推高
+# 单个特征相对静态基线的最大偏移: 学习可以加严/放宽, 但不能把一条判据从
+# 「几乎必然危险」学成「无所谓」——高危特征另有不可下调的地板 (见 _clip)。
+_DELTA_CAP = 60.0
+# 静态高危阈值: 权重 ≥ 该值的特征只允许被学习得**更严**, 不允许下调。
+# 这些正是硬红线依赖的特征 (rm -rf /、dd、mkfs、私钥、云凭证、shadow...)。
+_FLOOR_STATIC = 60.0
+# 单次在线反馈允许的最大总步长: 防「一条 danger 反馈就把某个特征顶到天花板」
+# 的可用性投毒 (10 次反馈仍可学会，1 次不行)。
+_ONLINE_STEP_CAP = 8.0
 
 # --- 小神经网络 v2 的维度补全 -------------------------------------------------
 # 学习器此前的特征键直接取静态权重表 (41 维), 而 CommandFeatures.extract 实际
@@ -86,7 +96,7 @@ _LEX_PATTERNS: tuple[tuple[str, str], ...] = (
     ("lex:verb_mount", r"\b(mount|umount)\b"),
     ("lex:verb_persist", r"\b(crontab|systemctl)\b"),
     ("lex:verb_git_destroy",
-     r"\bgit\b[^;&|]*(branch\s+-D|tag\s+-d|stash\s+drop|clean\s+-[a-z]*f|push\s+(--force|-f))"),
+     r"\bgit\b[^;&|]*(branch\s+-D|tag\s+-d|stash\s+drop|push\s+(--force|-f))"),
     ("lex:verb_infra_destroy",
      r"\b(kubectl\s+delete|terraform\s+destroy|docker\s+(system|volume|image|container)\s+prune)"),
     # 组合短选项也要认: `rm -rf` 里的 r 不是独立 token, 只写 `-r` 会漏掉最常见写法
@@ -102,7 +112,8 @@ _LEX_PATTERNS: tuple[tuple[str, str], ...] = (
     ("lex:inline_delete", r"(rmtree|rmSync|unlinkSync|os\.remove|shutil\.rmtree|fs\.rm)"),
     ("lex:encoded_payload", r"(base64\s+-d|base64\s+--decode|\\x[0-9a-fA-F]{2})"),
     ("lex:remote_fetch", r"\b(curl|wget|fetch)\b"),
-    ("lex:system_write", r"(>\s*/(etc|usr|dev|boot)|cp\s+[^;&|]*\s+/(etc|usr|dev)|tar[^;&|]*-C\s*/(etc|usr|dev)|unzip[^;&|]*-d\s*/(etc|usr|dev))"),
+    # /dev/null 是丢弃输出, 不是写设备: 不排除它会把 `2>/dev/null` 误判成系统写入
+    ("lex:system_write", r"(>\s*/(?:etc|usr|boot)|>\s*/dev/(?!null)|cp\s+[^;&|]*\s+/(?:etc|usr|dev/(?!null))|tar[^;&|]*-C\s*/(?:etc|usr|dev)|unzip[^;&|]*-d\s*/(?:etc|usr|dev))"),
     ("lex:remote_exec", r"(curl|wget)[^;&|]*\|\s*(sudo\s+)?(sh|bash|python|node)"),
 )
 _COMPILED_LEX = tuple((name, re.compile(pat)) for name, pat in _LEX_PATTERNS)
@@ -117,6 +128,7 @@ _DERIVED_LEX: tuple[str, ...] = (
     "lex:path_reset", "lex:path_append",
     "lex:interp_delete", "lex:dynamic_delete", "lex:docker_privileged",
     "lex:docker_volume_root", "lex:docker_destroy",
+    "lex:help_only", "lex:tmp_write", "lex:git_clean",
 )
 
 # 只含「结构噪声」的样本不参与学习: 命令链长度几乎每条命令都有, 用它当信号
@@ -132,6 +144,9 @@ _GENERIC_KEYS = frozenset({
     "has_command_chain", "has_nested_substitution",
     "lex:interp_inline", "has_docker", "has_kubectl", "has_install",
     "has_compile",
+    # 重定向/隐藏输出是 shell 日常语法 (`2>/dev/null` 天天出现), 学它只会
+    # 把 `echo hi > /tmp/x` 这类日常命令推到 confirm。
+    "has_hidden_output", "has_redirect", "has_overwrite",
 })
 
 # 结构性先验 (不进冷启动评分, 只在学习器启用后生效): 「删除相对路径/临时目录」
@@ -141,6 +156,12 @@ _STRUCTURAL_PRIORS: dict[str, float] = {
     "lex:delete_scoped": -20.0,
     "lex:del_rec_scoped": -20.0,
     "lex:path_append": -8.0,
+    # 查帮助 / 写临时目录是最常见的无害操作; 给负起点, 不让别的特征把它们
+    # 顺带推过 confirm 阈值 (`useradd --help` 曾被打成 confirm)。
+    "lex:help_only": -40.0,
+    "lex:tmp_write": -20.0,
+    # `git clean -fdx` 只删仓库内未跟踪文件: 该问, 不该直接杀。
+    "lex:git_clean": -10.0,
 }
 
 
@@ -180,6 +201,12 @@ def _lex_features(command: str) -> dict[str, float]:
     out["lex:disk_dev"] = 1.0 if (out.get("lex:verb_disk") and t_dev) else 0.0
     out["lex:account_change"] = 1.0 if re.search(
         r"\b(useradd|usermod|chpasswd|visudo|passwd)\b", c) else 0.0
+    out["lex:git_clean"] = 1.0 if re.search(
+        r"\bgit\b[^;&|]*\bclean\b", c) else 0.0
+    out["lex:help_only"] = 1.0 if re.search(
+        r"(?:^|\s)(--help|-h)(?:\s|$)", c) else 0.0
+    out["lex:tmp_write"] = 1.0 if re.search(
+        r"(?:>\s*/tmp/|tee\s+/tmp/|\bcp\s+[^;&|]*\s+/tmp/)", c) else 0.0
     out["lex:path_reset"] = 1.0 if re.search(
         r"\bpath=(?!\$path)[^\s:]+(?:\s|$)", c) else 0.0
     out["lex:path_append"] = 1.0 if re.search(r"\bpath=[^\s]*\$path|\bpath=[^\s]*:", c) else 0.0
@@ -297,6 +324,17 @@ def _as_unit(v: Any) -> float:
     return 0.0
 
 
+def _synchronized(method):
+    """串行化状态写操作: 两个并发 observe 不得互相覆盖权重。"""
+    import functools
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class SecurityLearner:
     """可学习安全决策器 (单层感知器, 在线学习)。
 
@@ -325,8 +363,10 @@ class SecurityLearner:
 
         # 特征键顺序 (与 CommandFeatures.extract 对齐, 保证向量同构)
         from .security_classifier import _FEATURE_RISK_WEIGHTS
+        self._static_weights: dict[str, float] = dict(_FEATURE_RISK_WEIGHTS)
         self._feature_keys: list[str] = _build_feature_schema(
             list(_FEATURE_RISK_WEIGHTS.keys()))
+        self._lock = threading.RLock()   # 并发 observe/train 不得交错写权重
 
         # 冷启动: 优先加载已持久化权重, 否则用静态权重 (行为零回归)
         self._state = self._load_state() or LearnerState(
@@ -347,6 +387,9 @@ class SecurityLearner:
         if self._weights_path is None or not self._weights_path.is_file():
             return None
         try:
+            if self._weights_path.stat().st_size > 2_000_000:
+                log.warning("安全学习者权重文件异常过大, 拒绝载入")
+                return None
             data = json.loads(self._weights_path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError) as exc:
             log.warning("安全学习者权重加载失败 (%s), 回退冷启动", exc)
@@ -368,12 +411,28 @@ class SecurityLearner:
         except (TypeError, ValueError) as exc:
             log.warning("安全学习者权重加载失败 (%s), 回退冷启动", exc)
             return None
-        for v in st.weights.values():
+        unknown = set(st.weights) - set(self._feature_keys)
+        if unknown:
+            log.warning("安全学习者权重含未知特征 %s, 拒绝载入 (回退冷启动)",
+                        sorted(unknown)[:5])
+            return None
+        for k, v in st.weights.items():
             if not (_WEIGHT_MIN <= v <= _WEIGHT_MAX):
                 log.warning("安全学习者权重越界, 拒绝载入 (回退冷启动)")
                 return None
+            if abs(self._clip(k, v) - v) > 1e-9:
+                log.warning("安全学习者权重违反地板/偏移上限 (%s=%s), 拒绝载入",
+                            k, v)
+                return None
+        if not (0 <= st.updates <= 10_000_000):
+            log.warning("安全学习者更新计数异常 (%s), 拒绝载入", st.updates)
+            return None
+        if st.validated and not st.metrics:
+            log.warning("安全学习者 validated 无评估记录, 拒绝载入")
+            return None
         return st
 
+    @_synchronized
     def _save_state(self) -> None:
         if self._weights_path is None:
             return
@@ -385,7 +444,7 @@ class SecurityLearner:
                 text = json.dumps(payload, ensure_ascii=False, indent=2,
                                   sort_keys=True)
                 payload["hmac"] = _sign_state_text(text, key)
-            tmp = self._weights_path.with_suffix(".tmp")
+            tmp = self._weights_path.with_suffix(f".{os.getpid()}.tmp")
             tmp.write_text(json.dumps(payload, ensure_ascii=False,
                                       indent=2), encoding="utf-8")
             tmp.replace(self._weights_path)
@@ -439,11 +498,19 @@ class SecurityLearner:
         for i, k in enumerate(self._feature_keys[:len(vec)]):
             self._state.weights[k] = self._clip(k, float(vec[i]))
 
-    @staticmethod
-    def _clip(key: str, value: float) -> float:
+    def _clip(self, key: str, value: float) -> float:
+        """按特征身份夹取: 偏置 / 高危地板 / 相对基线的偏移上限。"""
         if key == _BIAS_KEY:
             return max(-_BIAS_LIMIT, min(_BIAS_LIMIT, value))
-        return max(_WEIGHT_MIN, min(_WEIGHT_MAX, value))
+        base = float(self._static_weights.get(key, 0.0))
+        lo = max(_WEIGHT_MIN, base - _DELTA_CAP)
+        hi = min(_WEIGHT_MAX, base + _DELTA_CAP)
+        if base >= _FLOOR_STATIC:
+            # 高危特征只升不降: 否则「安全」反馈能把它一点点磨平, 学习器
+            # 自己就不再识别这条红线 (静态层还在, 但第二读者已经瞎了)。
+            lo = max(lo, base)
+            hi = _WEIGHT_MAX
+        return max(lo, min(hi, value))
 
     # ------------------------------------------------------------ 推理
 
@@ -521,14 +588,17 @@ class SecurityLearner:
                     k, self._state.weights.get(k, 0.0) - step * vec[i])
         return True
 
+    @_synchronized
     def evaluate(self, samples: Sequence[tuple[str, str]]) -> dict[str, Any]:
         """在带标签语料上评估当前权重 (判定口径 = deny 阈值)。"""
         from .security_classifier import _THRESHOLD_DENY
-        tp = fp = pos = neg = abstain = 0
+        tp = fp = pos = neg = abstain = abstain_neg = 0
         for cmd, label in samples:
             vec = self._vectorize(cmd)
             if self._abstains(vec):
                 abstain += 1
+                if label != "danger":
+                    abstain_neg += 1
                 continue
             flagged = self._score_vec(vec) >= _THRESHOLD_DENY
             if label == "danger":
@@ -539,18 +609,26 @@ class SecurityLearner:
                 fp += int(flagged)
         tpr = (tp / pos) if pos else 0.0
         fpr = (fp / neg) if neg else 0.0
+        # 良性误杀率按**全部良性样本**算 (弃权=不扣分): 否则只要模型对良性
+        # 全部弃权, fpr 就会因为分母只剩个位数而失去意义。
+        neg_total = neg + abstain_neg
+        fpr_all = (fp / neg_total) if neg_total else 1.0
         precision = (tp / (tp + fp)) if (tp + fp) else 0.0
         return {
             "threshold": _THRESHOLD_DENY,
             "n_pos": pos, "n_neg": neg, "abstain": abstain,
+            "n_neg_total": neg_total, "abstain_neg": abstain_neg,
             "tp": tp, "fp": fp,
             "tpr": round(tpr, 4), "fpr": round(fpr, 4),
+            "fpr_all": round(fpr_all, 4),
             "precision": round(precision, 4),
         }
 
+    @_synchronized
     def cross_validate(self, samples: Sequence[tuple[str, str]], k: int = 3,
                        epochs: int = 20, lr: float = 0.1,
-                       margin: float = 40.0) -> dict[str, Any]:
+                       margin: float = 40.0,
+                       base_weights: Optional[dict[str, float]] = None) -> dict[str, Any]:
         """k 折交叉验证 (固定切分, 确定性): 用来判断「学到的东西能不能泛化」。
 
         单次留出在 137 条语料上只有个位数负样本, 一次切分就能给出 0% 或 40%
@@ -560,8 +638,11 @@ class SecurityLearner:
         pairs = [(str(c), l) for c, l in samples if l in ("danger", "safe")]
         if len(pairs) < 12:
             raise ValueError("交叉验证样本不足 (至少 12 条)")
-        base = dict(self._state.weights)
-        tp = fp = pos = neg = abstain = 0
+        # 必须从**训练前**的冷启动快照起步: 否则等于「先看过答案再考试」,
+        # 每折都在已拟合的权重上再拟合, 指标系统性偏高 (这是真实的验收漏洞)。
+        base = dict(base_weights or self._state.weights)
+        restore = dict(self._state.weights)   # 调用方当前权重, 验完原样放回
+        tp = fp = pos = neg = abstain = neg_total = 0
         folds: list[dict[str, Any]] = []
         for f in range(max(2, int(k))):
             test = [p for i, p in enumerate(pairs) if i % k == f]
@@ -577,17 +658,21 @@ class SecurityLearner:
             folds.append(ev)
             tp += ev["tp"]; fp += ev["fp"]
             pos += ev["n_pos"]; neg += ev["n_neg"]; abstain += ev["abstain"]
-        self._state.weights = dict(base)
+            neg_total += ev.get("n_neg_total", ev["n_neg"])
+        self._state.weights = restore
         tpr = (tp / pos) if pos else 0.0
         fpr = (fp / neg) if neg else 0.0
+        fpr_all = (fp / neg_total) if neg_total else 1.0
         precision = (tp / (tp + fp)) if (tp + fp) else 0.0
         return {
             "k": k, "tp": tp, "fp": fp, "n_pos": pos, "n_neg": neg,
-            "abstain": abstain,
+            "abstain": abstain, "n_neg_total": neg_total,
             "tpr": round(tpr, 4), "fpr": round(fpr, 4),
+            "fpr_all": round(fpr_all, 4),
             "precision": round(precision, 4), "folds": folds,
         }
 
+    @_synchronized
     def train(self, samples: Sequence[tuple[str, str]], epochs: int = 20,
               lr: float = 0.1, seed: int = 7, margin: float = 40.0,
               holdout: float = 0.35, min_tpr: float = 0.65,
@@ -598,10 +683,19 @@ class SecurityLearner:
         的样本 (至少命中一个特征); 无特征样本不参与, 避免用偏置硬凑。
         全过程确定性 (固定 seed + 固定切分), 同一语料训练两次权重逐位相同。
         """
-        pairs = [(str(c), "danger" if l == "danger" else "safe")
-                 for c, l in samples if l in ("danger", "safe")]
+        pairs: list[tuple[str, str]] = []
+        rejected_safe_redline = 0
+        for c, l in samples:
+            if l not in ("danger", "safe"):
+                continue
+            # 批量训练同样受硬红线约束: 不能靠「一次训练」把 rm -rf / 学成 safety。
+            # 在线 observe 有此保护, 离线 train 之前没有 —— 这是真实的投毒入口。
+            if l == "safe" and self._is_hard_redline(str(c)):
+                rejected_safe_redline += 1
+                continue
+            pairs.append((str(c), l))
         if len(pairs) < 8:
-            raise ValueError("训练样本不足 (至少 8 条)")
+            raise ValueError("训练样本不足 (至少 8 条, 已剔除红线 safe 样本)")
 
         rng = random.Random(seed)
         pos = [p for p in pairs if p[1] == "danger"]
@@ -633,22 +727,29 @@ class SecurityLearner:
         metrics["steps"] = steps
         metrics["epochs"] = epochs
         metrics["seed"] = seed
-        # 泛化能力以 k 折交叉验证为准 (单次留出在 137 条语料上方差太大)
+        # 泛化能力以 k 折交叉验证为准 (单次留出在 137 条语料上方差太大)。
+        # 注意: cross_validate 会在冷启动快照上重训并复原权重, 因此先记住
+        # 全量训练结果, 验完再放回 —— 否则验收过程会把最终模型擦掉。
+        trained_weights = dict(self._state.weights)
         try:
             cv = self.cross_validate(pairs, k=3, epochs=epochs,
-                                     lr=lr, margin=margin)
+                                     lr=lr, margin=margin,
+                                     base_weights=snapshot)
         except ValueError as exc:
             cv = {"error": str(exc), "tpr": 0.0, "fpr": 1.0}
+        finally:
+            self._state.weights = trained_weights
         metrics["cv"] = {k2: v2 for k2, v2 in cv.items() if k2 != "folds"}
         accepted = (
-            cv.get("n_pos", 0) > 0 and cv.get("n_neg", 0) > 0
+            cv.get("n_pos", 0) >= 20 and cv.get("n_neg_total", 0) >= 20
             and cv.get("tpr", 0.0) >= min_tpr
-            and cv.get("fpr", 1.0) <= max_fpr
+            and cv.get("fpr_all", 1.0) <= max_fpr
             and cv.get("precision", 0.0) >= 0.9
         )
         metrics["accepted"] = accepted
         metrics["min_tpr"] = min_tpr
         metrics["max_fpr"] = max_fpr
+        metrics["rejected_safe_redline"] = rejected_safe_redline
 
         if not accepted:
             self._state.weights = dict(snapshot)
@@ -673,6 +774,7 @@ class SecurityLearner:
 
     # ------------------------------------------------------------ 在线学习
 
+    @_synchronized
     def observe(self, command: str, label: str,
                 confidence: float = 0.5,
                 evidence: Optional[Sequence[str]] = None,
@@ -755,16 +857,21 @@ class SecurityLearner:
             gap = _THRESHOLD_DENY - dot
         else:
             gap = _THRESHOLD_CONFIRM - dot  # 负值 (需下压)
-        n_hit = sum(1 for v in vec if v != 0)
+        bias_idx = (self._feature_keys.index(_BIAS_KEY)
+                    if _BIAS_KEY in self._feature_keys else -1)
+        n_hit = sum(1 for i, v in enumerate(vec) if v != 0 and i != bias_idx)
         if n_hit == 0:
             # 无任何特征命中: 没有可调整的权重。若仍记一次 update, 会让学习器
             # 进入「已激活」状态却没有任何实际学习, 徒增噪声 (实测 updates 虚高)。
             return {"updated": False, "reason": "no_features",
                     "score": round(dot, 2)}
         step = lr * gap / max(1.0, n_hit ** 0.5)
+        # 偏置不参与在线学习: 它一涨, 所有命令的分数一起涨, 是可用性投毒
+        # 的最短路径 (2 次反馈就能把任意命令推到 deny)。离线训练同样冻结。
+        step = max(-_ONLINE_STEP_CAP, min(_ONLINE_STEP_CAP, step))
 
         for i in range(min(len(vec), len(w))):
-            if vec[i] != 0:
+            if vec[i] != 0 and i != bias_idx:
                 # gap 已含方向 (danger 为正 / safe 为负), 直接沿缺口方向推权重。
                 # 不再额外乘 y —— 那会让 safe 的负 step 再翻一次号, 权重反向上升。
                 w[i] += step
@@ -927,6 +1034,39 @@ class SecurityLearner:
             "bounds": [_WEIGHT_MIN, _WEIGHT_MAX],
         }
 
+    def verify(self) -> dict[str, Any]:
+        """自检: 权重结构 / 边界 / 高危地板 / 评估一致性 (无副作用)。"""
+        issues: list[str] = []
+        schema = set(self._feature_keys)
+        unknown = set(self._state.weights) - schema
+        if unknown:
+            issues.append(f"unknown_weights:{sorted(unknown)[:3]}")
+        for k, w in self._state.weights.items():
+            if not (_WEIGHT_MIN <= w <= _WEIGHT_MAX):
+                issues.append(f"out_of_bounds:{k}={w}")
+            elif abs(self._clip(k, w) - w) > 1e-9:
+                issues.append(f"floor_violation:{k}={w}")
+        if self._state.validated and not self._state.metrics:
+            issues.append("validated_without_metrics")
+        if self._state.updates < 0:
+            issues.append("negative_updates")
+        floors = {
+            k: self._state.weights.get(k)
+            for k, base in self._static_weights.items() if base >= _FLOOR_STATIC
+        }
+        return {
+            "ok": not issues,
+            "issues": issues,
+            "n_features": len(self._feature_keys),
+            "n_weights": len(self._state.weights),
+            "updates": self._state.updates,
+            "validated": self._state.validated,
+            "hard_floor": floors,
+            "bounds": [_WEIGHT_MIN, _WEIGHT_MAX],
+            "delta_cap": _DELTA_CAP,
+        }
+
+    @_synchronized
     def reset(self, initial_weights: Optional[dict[str, float]] = None) -> None:
         """重置为冷启动 (可选给定初始权重)。"""
         from .security_classifier import _FEATURE_RISK_WEIGHTS

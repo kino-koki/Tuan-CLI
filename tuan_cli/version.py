@@ -44,6 +44,7 @@
 #         强化、服务级破坏升红线等); 「真实接入」补齐 (Notebook/Artifact/
 #         Messaging/Subagent/Workflow 五个工具插件接入 Agent 工具面);
 #         构建/测试文件内容预扫描 (P1-07)。
+# v0.5.4: 学习机加固 (验收防泄漏/高危地板/在线步长上限/载入结构校验/并发锁)
 # v0.5.3: 安全学习机 v2 (词法特征/偏置/交叉/离线训练/3折验收/回滚)
 # v0.5.2: 对抗矩阵自检 (tuan safe inherit selftest), 红线工作区出口, 账号/挂载/解压
 #         与 git 分支/标签/暂存、crontab / terraform 补齐, 全量回归 0 新增失败
@@ -54,4 +55,4 @@
 #         (Codex 同款 read-only/auto/full-access); TUI F3 任务清单执行面板
 #         (.tuan/todo.json 持久化 todo 只读展示); /web 工作台全面换装青奈
 #         设计语言 (暖纸底/olive+lime/3px 圆角/Georgia+苹方+IBM Plex Mono)。
-__version__ = "0.5.3"
+__version__ = "0.5.5"

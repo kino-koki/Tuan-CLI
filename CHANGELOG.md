@@ -22,6 +22,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   桩未同步导致 503); `tests/test_graph_presets.py::test_media_download_roundtrip`
   依赖 Pillow + imageio-ffmpeg (视频渲染基石), 测试环境补装后全绿。
 
+## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
+
+### 修复
+- **输入框悬在屏幕中部**: 底部区原来没有高度上限, prompt_toolkit 的 HSplit
+  在 max 分配阶段把剩余行也分给 bottom, 24 行终端里输入框停在第 13 行、与
+  第 23 行状态栏之间空 10 行。现在 bottom 的 `preferred == max`(随多行输入/
+  slash/mention/help 浮层动态求值), 主体 `weight=1`, 输入框恒定贴底
+  (实测 24 行: 输入 22 行 / 状态栏 23 行; 三行输入时 20–22 行)。
+- **多行输入不长高**: TextArea 的 `height.preferred` 传的是构造时求值的整数
+ 快照, 之后敲换行不再增高。改为布局期 callable, 1..10 行动态增长。
+- **鼠标滚轮完全无效**: `Keys.Vt100MouseEvent` / `Keys.WindowsMouseEvent`
+  的 `event.data` 是终端原始串 (`ESC[<64;40;10M` / `LEFT;SCROLL_UP;x;y`),
+  旧绑定却按 `MouseEvent` 读 `data.event_type`, 恒为 None → 滚轮事件被吞掉。
+  新增解码器支持 X10 经典 / SGR / urxvt / Windows 四种编码, 滚轮上/下各 3
+  行; Shift+滚轮交回终端原生滚动与拖选; 点击复用同一解码坐标。
+- 上翻后底栏原有的 `↑ N/M · pgup/pgdn` 位置提示继续生效, 不再重复叠加。
+- `/help` 补齐 `/keybindings` `/statusline` `/output-style` `/vim`。
+- TUI 回归测试同步改为断言真实键位注册与 callable 高度, 不再扫源码字符串。
+
+## [0.5.4] - 2026-12-02 (补丁 · 学习机加固: 验收防泄漏 + 不可下调地板)
+
+### 修复 (都是真实可触发的问题, 不是理论风险)
+- **交叉验证泄漏**: `train()` 的 3 折 CV 以"训练后的权重"为起点再拟合,
+  等于先看答案再考试, TPR 被系统性高估 (83.3% → 实际 76.4%)。现在 CV 强制
+  从训练前冷启动快照起步, 每折重训后复原; 全量模型在验完后原样放回。
+  (修这个 bug 时又发现复原逻辑会把最终模型擦掉, 一并修复并加回归。)
+- **批量训练缺红线闸**: `observe()` 拒绝把硬红线学成 safe, 但 `train()` 没有。
+  现在训练样本里 safe 标签的硬红线命令会被剔除并计数
+  (`rejected_safe_redline`), 不能靠"一次批量训练"绕过。
+- **高危特征可被磨平**: "safe" 反馈能一点点把 `has_rm_rf_root` 从 70 压到 0。
+  现在静态权重 ≥60 的高危特征有**不可下调地板** (只升不降), 普通特征相对
+  基线偏移上限 ±60。
+- **在线偏置投毒**: 偏置一涨全库分数一起涨, 两次 danger 反馈即可让任意命令
+  deny。偏置现在永不参与学习; 单次在线反馈总步长 ≤8, 保留"多次反馈可学会"。
+- **小分母骗验收**: FPR 只统计"学习器有话语权"的良性样本, 2 条样本就能
+  造出 0% 误杀。现在 `fpr_all` 分母是全部良性样本 (弃权按不误杀计),
+  并要求 CV 正/负样本各 ≥20。
+- **载入只信签名**: 即使签名有效, schema 外键 / 地板违背 / 越界值 /
+  `validated` 无 metrics / 超大文件也一律拒绝载入, 回退冷启动。
+- 并发 `observe` 无锁会互相覆盖权重 → 加 `RLock`; 落盘临时文件带 pid,
+  避免多进程共用 `.tmp` 互相踩。
+- 学习器把 `/dev/null` 重定向误判为"写设备" (`lex:system_write`),
+  导致 `cp ... 2>/dev/null` 多背 13 分; 已加 `(?!null)`。
+- **dd 只看 `if=`**: `dd if=in of=out.img` 是普通文件复制/做镜像, 之前一律
+  按 60 分 deny。现在只有 `of=/dev/*` (写设备) 才计高危; 写普通文件放行。
+- **git clean 被学习器独杀**: `verb_git_destroy` 正则包含 `clean -f`, 学出 +60
+  直接 deny; 拆出 `git_clean` 特征 (先验 -10, 上限 60) → confirm, 不再 deny。
+- `useradd --help` / `echo hi > /tmp/x` 被学习器收紧为 confirm:
+  新增 `help_only` (-40) / `tmp_write` (-20) 先验, 并冻结
+  `has_hidden_output` / `has_redirect` / `has_overwrite` (日常 shell 语法)。
+
+### 新增
+- `tuan safe learn --verify`: 自检 schema/边界/高危地板/评估一致性,
+  异常 exit 3; `--json` 供 CI。
+- `LearnerState` 记录 `rejected_safe_redline`、`fpr_all`、`n_neg_total`。
+
+### 验证 (内置 137 条语料, 冷启动验收)
+- 3 折 CV: TPR **76.4%** (55/72) / FPR_all **0%** (0/58) / precision **100%**;
+  验收通过并落盘。
+- 学习器额外把 **35/85** 条规则未判 deny 的危险命令收紧为 deny
+  (`rm -fr /`、`rm -rf -- /`、`rm -rf $HOME` 等), 良性命令**零新增收紧**。
+- 100 次 danger 在线反馈后偏置仍为 0, `git status` 分数 0;
+  批量 safe 红线样本全部被剔除, `has_rm_rf_root` 地板保持 ≥70。
+- `tests/test_security_learner_nn.py` 18 例全绿 (含 CV 防泄漏、地板、
+  并发计数、签名后篡改拒绝、小分母拒绝)。
+
 ## [0.5.3] - 2026-12-01 (补丁 · 安全学习机 v2: 从"记权重"到"会验收")
 
 ### 新增

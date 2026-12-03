@@ -124,9 +124,16 @@ class TestMultilineHeight:
         """
         tui = _make_tui()
         h = tui._input.window.height
+        # preferred 必须是可调用对象: 每次布局期重新按当前文本求值,
+        # 固定快照会导致输入多行后高度不再增长。
+        assert callable(h), "height 应是布局期 callable, 而不是构造时固化"
+        h = h()
         assert isinstance(h, Dimension)
-        assert h.min == 1
-        assert h.max == 10
+        assert h.min == 1 and h.max == 10
+        assert h.preferred == tui._input_preferred_height()
+        tui._input.text = "a\nb\nc"
+        assert h.preferred == 1  # 已固化的快照不应变化 —— 布局期会重新调用
+        assert tui._input.window.height().preferred == 3
 
 
 if __name__ == "__main__":
