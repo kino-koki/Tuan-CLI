@@ -31,6 +31,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..core.kernel import Kernel, Plugin
@@ -127,6 +128,118 @@ def _doubao_cmd() -> Optional[list[str]]:
     return [*base, "-p"] if base else None
 
 
+# ---------------------------------------------------------------- 深度融入:
+# ZCode / Coze / CodeArts Agent 委派 (2026-12-02)
+# 三个工具经反编译提取其能力后, 将 CLI 调用作为委派通道加入。
+# 注意: ZCode 是 Node.js CLI, 需要 system Node 或 DSH bundled Node。
+
+_ZCODE_CJS = Path(r"G:\ZCODE\resources\glm\zcode.cjs")
+_ZCODE_NODE = os.environ.get("TUAN_ZCODE_NODE", "")
+
+
+def _find_node() -> Optional[str]:
+    """查找 Node.js 可执行文件 (DSH bundled 优先, 然后 system PATH)。"""
+    # 1. DSH bundled Node (固定路径)
+    dsh_node = os.environ.get("DSH_NODE")
+    if dsh_node and Path(dsh_node).exists():
+        return dsh_node
+    for candidate in (
+        r"C:\Users\seewo\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe",
+    ):
+        if Path(candidate).exists():
+            return candidate
+    # 2. 显式环境变量
+    override = os.environ.get("TUAN_NODE_CMD")
+    if override:
+        path = shutil.which(override)
+        return path
+    # 3. System PATH
+    path = shutil.which("node")
+    return path
+
+
+def _zcode_cmd() -> Optional[list[str]]:
+    """探测 ZCode CLI。ZCode 是 Node.js CLI, 用 node zcode.cjs -p 调 headless。"""
+    if not _ZCODE_CJS.exists():
+        return None
+    node = _find_node()
+    if node is None:
+        return None
+    return [node, str(_ZCODE_CJS), "-p"]
+
+
+def _zcode_ensure_provider_config() -> str:
+    """确保 ZCode 的 provider 配置可被 zcode.cjs 定位。
+
+    zcode.cjs 查找配置的两个路径:
+      1. {zcode_dir}/provider/zcode-builtin.json   (优先)
+      2. {zcode_dir}/../../../../../config/provider/zcode-builtin.json
+    但 ZCode 安装时配置文件实际放在 resources/config/provider/ 下,
+    导致 headless (-p) 模式报 "无法定位 CLI ZCode Built-in Provider Config"。
+
+    本函数把实际配置复制到 zcode.cjs 优先查找的位置 (无害修复,
+    不修改 ZCode 安装, 只是补一个查找路径)。
+    """
+    try:
+        # zcode.cjs 目录 = G:\ZCODE\resources\glm
+        glm_dir = _ZCODE_CJS.parent
+        target = glm_dir / "provider" / "zcode-builtin.json"
+        if target.exists():
+            return str(target)  # 已就位
+
+        # 实际配置文件
+        actual = Path(r"G:\ZCODE\resources\config\provider\zcode-builtin.json")
+        if actual.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            import shutil as _sh
+            _sh.copy2(actual, target)
+            return str(target)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("_zcode_ensure_provider_config(): %s", exc)
+    return ""
+
+
+def _codearts_cmd() -> Optional[list[str]]:
+    """探测 CodeArts Agent CLI (VS Code 基座, bin/codearts-agent.cmd)。"""
+    cmd_path = Path(r"F:\CodeArts Agent\bin\codearts-agent.cmd")
+    if cmd_path.exists():
+        return [str(cmd_path)]
+    base = _env_cmd("TUAN_CODEARTS_CMD", "codearts-agent")
+    return base
+
+
+def _coze_cmd() -> Optional[list[str]]:
+    """探测 Coze CLI (Electron 壳, 主用 coze-daemon 做 MCP 交互)。"""
+    exe_path = Path(r"H:\Coze\versions\1.1.46\Coze.exe")
+    if exe_path.exists():
+        return [str(exe_path)]
+    base = _env_cmd("TUAN_COZE_CMD", "coze")
+    return base
+
+
+def _zcode_full_cmd() -> Optional[list[str]]:
+    """构造 ZCode headless 命令。
+
+    注意: ZCode 的 -p/--prompt 是取值参数, task 会由 _run_headless 追加在末尾,
+    因此 -p 必须放在命令前缀的最后一个位置, 确保最终形如:
+        node zcode.cjs --mode yolo --no-color -p "<task>"
+    """
+    base = _zcode_cmd()
+    if base is None:
+        return None
+    return [base[0], base[1], "--mode", "yolo", "--no-color", "-p"]
+
+
+def _codearts_full_cmd() -> Optional[list[str]]:
+    base = _codearts_cmd()
+    return [*base, "--headless"] if base else None
+
+
+def _coze_full_cmd() -> Optional[list[str]]:
+    base = _coze_cmd()
+    return [*base, "--headless"] if base else None
+
+
 # aider 需要额外参数 (--yes-always --no-pretty)；用 wrapper 处理
 def _aider_full_cmd() -> Optional[list[str]]:
     base = _aider_cmd()
@@ -199,6 +312,39 @@ def doubao_run(ctx: ToolContext, task: str, timeout: int = DEFAULT_DELEGATE_TIME
     return _run_headless(cmd, task, timeout)
 
 
+# ---------------------------------------------------------------- 深度融入
+# ZCode / Coze / CodeArts Agent 委派处理函数 (2026-12-02)
+
+
+def zcode_run(ctx: ToolContext, task: str, timeout: int = DEFAULT_DELEGATE_TIMEOUT) -> str:
+    cmd = _zcode_full_cmd()
+    if cmd is None:
+        return "[不可用] 未检测到 ZCode CLI (G:\\ZCODE\\resources\\glm\\zcode.cjs) 或 Node.js。"
+    # 确保 provider 配置可定位 (headless 模式必需)
+    _zcode_ensure_provider_config()
+    result = _run_headless(cmd, task, timeout)
+    # 模型选择提示: ZCode 需要用户先登录 (zcode login)
+    if "Select a model before sending" in result or "login" in result.lower()[:200]:
+        return (result + "\n\n[提示] ZCode 需要先登录并选择模型。"
+                "请在终端运行 `node G:\\ZCODE\\resources\\glm\\zcode.cjs login` "
+                "完成浏览器授权后重试。")
+    return result
+
+
+def codearts_agent_run(ctx: ToolContext, task: str, timeout: int = DEFAULT_DELEGATE_TIMEOUT) -> str:
+    cmd = _codearts_full_cmd()
+    if cmd is None:
+        return "[不可用] 未检测到 CodeArts Agent CLI (F:\\CodeArts Agent\\bin\\codearts-agent.cmd)。"
+    return _run_headless(cmd, task, timeout)
+
+
+def coze_run(ctx: ToolContext, task: str, timeout: int = DEFAULT_DELEGATE_TIMEOUT) -> str:
+    cmd = _coze_full_cmd()
+    if cmd is None:
+        return "[不可用] 未检测到 Coze CLI (H:\\Coze\\versions\\1.1.46\\Coze.exe)。"
+    return _run_headless(cmd, task, timeout)
+
+
 # ============================================================ 工具规格表
 # (工具名, 处理函数, 命令探测器, 中文描述)
 
@@ -229,11 +375,22 @@ _TOOLS: list[tuple[str, Any, Any, str]] = [
     ("doubao_run", doubao_run, _doubao_cmd,
      "把任务委派给字节豆包 CLI (headless doubao -p) 执行并返回结果。"
      "多模态识图与中文对话。"),
+    # ------------------------------------------------------------ 深度融入
+    ("zcode_run", zcode_run, _zcode_full_cmd,
+     "把任务委派给 ZCode CLI (智谱AI, headless zcode -p) 执行并返回结果。"
+     "ZCode 具备 18 个官方插件 (browser-use/computer-use/design/pdf/pptx/xlsx/docx), "
+     "以其完整插件环境运行。需要 Node.js。"),
+    ("codearts_agent_run", codearts_agent_run, _codearts_full_cmd,
+     "把任务委派给 CodeArts Agent (华为, VS Code 基座) 执行并返回结果。"
+     "CodeArts 具备 33 个代码智能技能 (单元测试生成/代码分析/PRD/PPTX)。"),
+    ("coze_run", coze_run, _coze_full_cmd,
+     "把任务委派给 Coze (字节跳动, Electron 壳) 执行并返回结果。"
+     "Coze 具备 MCP Go SDK 服务器 (coze-daemon) 与浏览器自动化运行时。"),
 ]
 
 
 class EcosystemPlugin(Plugin):
-    """生态插件: 按需注册 9 家 CLI Agent 委派工具。
+    """生态插件: 按需注册 12 家 CLI Agent 委派工具 (9 家原有 + ZCode/Coze/CodeArts)。
 
     仅在对应 CLI 存在于 PATH 时注册, 避免在无该生态的机器上制造不可用工具。
     Agent-of-Agents 契约: 这些工具让模型直接调用本机已装的其他 Agent ——
@@ -267,4 +424,5 @@ __all__ = [
     "claude_code_run", "codex_run", "hermes_run",
     "deepseek_run", "kimi_code_run", "gemini_run",
     "aider_run", "qwen_code_run", "doubao_run",
+    "zcode_run", "coze_run", "codearts_agent_run",
 ]

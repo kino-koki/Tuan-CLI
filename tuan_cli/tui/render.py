@@ -659,12 +659,12 @@ class RenderMixin:
         group_cols: List[List[List[Tuple[str, str]]]] = []
         for gtitle, entries in self._HELP_GROUPS:
             col: List[List[Tuple[str, str]]] = [
-                [("class:textstrong", gtitle)]
+                [("class:panelstrong", gtitle)]
             ]
             for key, action in entries:
                 col.append([
-                    ("class:primary", key),
-                    ("class:textdim", action),
+                    ("class:panelaccent", key),
+                    ("class:paneldim", action),
                 ])
             group_cols.append(col)
 
@@ -739,17 +739,17 @@ class RenderMixin:
 
         # 组装最终输出: 标题 + 空行 + 栏行 + 尾部空行 + "/keymap customize" + 空行 + close。
         out_lines: List[List[Tuple[str, str]]] = [
-            [("class:textstrong", "  Keyboard shortcuts")],
+            [("class:panelstrong", "  Keyboard shortcuts")],
             [("", "")],
         ]
         out_lines.extend(rows)
         out_lines.append([("", "")])
         out_lines.append([
-            ("class:primary", "  /keymap"),
-            ("class:textdim", " customize"),
+            ("class:panelaccent", "  /keymap"),
+            ("class:paneldim", " customize"),
         ])
         out_lines.append([("", "")])
-        out_lines.append([("class:textdim", "  ? / esc close")])
+        out_lines.append([("class:paneldim", "  ? / esc close")])
 
         # 扁平化为 FormattedTextControl 的 fragments, 每行按宽度裁剪。
         out: List[Tuple[str, str]] = []
@@ -870,8 +870,11 @@ class RenderMixin:
 
         对齐 status_indicator_widget.rs: activity_indicator + summary_shimmer("Working")
         + " " + "({pretty_elapsed} • {interrupt} to interrupt)".dim()。
+        前缀改为**旋转 moon 动画帧** (由心跳线程每 90ms 推进 _moon_frame),
+        模拟 Codex CLI 的思考指示器 (生成中/工具运行时转动, 不再静态 "•")。
         """
-        parts: List[Tuple[str, str]] = [("class:textdim", "• ")]
+        frame = _MOON_FRAMES[self._moon_frame % len(_MOON_FRAMES)]
+        parts: List[Tuple[str, str]] = [("class:textdim", frame + " ")]
         parts.append(("class:textstrong", "Working"))
         elapsed = self._elapsed_since_turn()
         parts.append(("class:textdim", f" ({elapsed} • esc to interrupt)"))
@@ -1026,16 +1029,17 @@ class RenderMixin:
         # 助手消息走 Markdown 渲染。
         if role == "user":
             bullet = USER_MESSAGE_BULLET
-            userbg = f"class:text bg:{USER_MESSAGE_BG}"
-            bcls = "class:textdim"        # 前缀 › : dim (codex "› ".bold().dim())
-            ccls = f"class:primary bg:{USER_MESSAGE_BG}"  # 正文: accent + 浅灰底
-            cont = f"class:text bg:{USER_MESSAGE_BG}"
+            # 用户消息卡是**浅灰面板** (bg:{USER_MESSAGE_BG}), 必须用深字面板类
+            # (class:panel*), 不能沿用深底的浅字 `class:text/primary` —— 浅字压
+            # 浅底, 对比崩坏。面板类见 common._STYLE_DICT (深色主题迁移的补齐)。
+            bcls = f"class:paneldim bg:{USER_MESSAGE_BG}"     # 前缀 › : 面板深灰
+            ccls = f"class:panelaccent bg:{USER_MESSAGE_BG}"  # 正文: 面板深蓝强调
+            cont = f"class:paneltext bg:{USER_MESSAGE_BG}"    # 续行: 面板深墨
         else:
             # log/助手: 直接走 Markdown (代码块语法高亮), 不再逐行纯文本。
-            # 统一灰色底层: 助手消息与用户消息刷同一种灰底 (用户选择"全部统一灰色",
-            # 消除"一块灰一块不灰"的割裂感)。
-            rows = self._render_markdown_message(text)
-            return [self._with_user_bg(row) for row in rows]
+            # 深色主题: 助手消息保持**深底浅字** (透明背景), 由根样式 `""` 兜底深灰;
+            # 不再叠加浅灰面板底色, 与用户消息的浅灰卡片形成明暗层次。
+            return self._render_markdown_message(text)
         # 事件可能已带 bullet 前缀 (写入时角色标记), 渲染时防重复叠加 (修复双 ✨)。
         raw = str(text).lstrip("\n")
         if raw.startswith(bullet):
@@ -1057,22 +1061,6 @@ class RenderMixin:
                 out.append(seg)
             else:
                 out.append([(cont, "  " + ln)])
-        return out
-
-    def _with_user_bg(self, row: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
-        """给一行 fragment 统一补灰底 (class 后追加 ``bg:USER_MESSAGE_BG``)。
-
-        ``_render_markdown_message`` 返回的 fragment class 可能是 ``class:text``、
-        ``class:code_xxx`` 或空串 ``""``。空 class 直接拼接会得到 ``" bg:..."``
-        (前导空格, prompt_toolkit 可能报错), 所以空 class 单独构造。
-        """
-        bg = f" bg:{USER_MESSAGE_BG}"
-        out: List[Tuple[str, str]] = []
-        for cls, seg in row:
-            if cls:
-                out.append((cls + bg, seg))
-            else:
-                out.append((bg.lstrip(), seg))
         return out
 
     def _colored_lines(self, cls: str, text: str) -> List[List[Tuple[str, str]]]:
@@ -1575,15 +1563,15 @@ class RenderMixin:
         out: List[Tuple[str, str]] = []
         out += self._menu_blank(width)                      # 顶部 inset V=1
         out.append(("", "\n"))
-        out += row([("class:warning", t("tui.trust_title"))])
+        out += row([("class:panelwarning", t("tui.trust_title"))])
         out.append(("", "\n"))
-        out += row([("class:boxsub", t("tui.trust_folder") + ": "),
-                    ("class:text", clip_dw(ws, max(1, width - 4 - _disp_width(t("tui.trust_folder") + ": "))))])
+        out += row([("class:paneltitle", t("tui.trust_folder") + ": "),
+                    ("class:paneltext", clip_dw(ws, max(1, width - 4 - _disp_width(t("tui.trust_folder") + ": "))))])
         out.append(("", "\n"))
         for ln in t("tui.trust_desc").split("\n"):
-            out += row([("class:textdim", ln)])
+            out += row([("class:paneldim", ln)])
             out.append(("", "\n"))
-        out += row([("class:success", t("tui.trust_opt"))])
+        out += row([("class:panelsuccess", t("tui.trust_opt"))])
         out.append(("", "\n"))
         # 选项列表 (↑↓ 选择 · Enter 确认; 也可直接输入 1/2 或 y/n):
         # 此前这两行选项被遗漏渲染, 导致对话框"有标题没选项、完全无法进入工作区"。
@@ -1594,10 +1582,10 @@ class RenderMixin:
         )):
             _sel = self._trust_index == _i
             _mark = "› " if _sel else "  "
-            out += row([("class:accent" if _sel else "class:textdim",
+            out += row([("class:panelaccent" if _sel else "class:paneldim",
                          f"{_mark}{_i + 1}. {_label}")])
             out.append(("", "\n"))
-            out += row([("class:textdim", "   " + clip_dw(_desc, max(1, width - 4)))])
+            out += row([("class:paneldim", "   " + clip_dw(_desc, max(1, width - 4)))])
             out.append(("", "\n"))
         out += self._menu_blank(width)                      # 底部 inset V=1
         out.append(("", "\n"))
@@ -1622,18 +1610,18 @@ class RenderMixin:
         out: List[Tuple[str, str]] = []
         out += self._menu_blank(width)                      # 顶部 inset V=1
         out.append(("", "\n"))
-        out += row([("class:warning", t("tui.confirm_title"))])
+        out += row([("class:panelwarning", t("tui.confirm_title"))])
         out.append(("", "\n"))
         # 命令正文逐行铺开; 超宽行折行而非截断, 保证命令尾部可见
         for ln in str(pending.get("prompt", "")).split("\n"):
             for seg in self._wrap_dw(ln, max(1, width - 4)):
-                out += row([("class:text", seg)])
+                out += row([("class:paneltext", seg)])
                 out.append(("", "\n"))
         expected = pending.get("expected")
         if expected is not None:
-            out += row([("class:boxsub", t("tui.confirm_code_hint", code=expected))])
+            out += row([("class:paneltitle", t("tui.confirm_code_hint", code=expected))])
             out.append(("", "\n"))
-        out += row([("class:success", t("tui.confirm_opt"))])
+        out += row([("class:panelsuccess", t("tui.confirm_opt"))])
         out.append(("", "\n"))
         out += self._menu_blank(width)                      # 底部 inset V=1
         out.append(("", "\n"))
@@ -1658,26 +1646,26 @@ class RenderMixin:
         out: List[Tuple[str, str]] = []
         out += self._menu_blank(width)                      # 顶部 inset V=1
         out.append(("", "\n"))
-        out += row([("class:warning", "? " + clip_dw(t("tui.ask_title"), max(1, width - 4)))])
+        out += row([("class:panelwarning", "? " + clip_dw(t("tui.ask_title"), max(1, width - 4)))])
         out.append(("", "\n"))
         # 问题正文: 逐行折行铺开, 保证长问题不溢出卡片
         for ln in str(pending.get("question", "")).split("\n"):
             for seg in self._wrap_dw(ln, max(1, width - 4)):
-                out += row([("class:text", seg)])
+                out += row([("class:paneltext", seg)])
                 out.append(("", "\n"))
         # 选项: 高亮项加 › 前缀 + 反显, 未选项缩进对齐 (对齐 codex list_selection_view)
         if opts:
             out.append(("", "\n"))
             for i, o in enumerate(opts):
                 marker = "› " if i == sel else "  "
-                cls = "class:success" if i == sel else "class:text"
+                cls = "class:panelsuccess" if i == sel else "class:paneltext"
                 out += row([(cls, marker + clip_dw(f"{i + 1}. {o}", max(1, width - 4)))])
                 out.append(("", "\n"))
-            out += row([("class:textdim",
+            out += row([("class:paneldim",
                          clip_dw(t("tui.ask_opt_hint"), max(1, width - 4)))])
             out.append(("", "\n"))
         else:
-            out += row([("class:textdim",
+            out += row([("class:paneldim",
                          clip_dw(t("tui.ask_free_hint"), max(1, width - 4)))])
             out.append(("", "\n"))
         out += self._menu_blank(width)                      # 底部 inset V=1

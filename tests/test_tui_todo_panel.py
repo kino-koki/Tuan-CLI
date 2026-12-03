@@ -147,4 +147,10 @@ class TestBinding:
         src = "\n".join(
             p.read_text(encoding="utf-8") for p in sorted(pkg_dir.glob("*.py"))
         )
-        assert '@kb.add("f3")' in src, "应绑定 F3"
+        # 键位经 _bind(action, default) 注册 (默认 F3, 支持用户覆盖), 且实际
+        # _build_keys() 产出 f3 绑定。早期用 @kb.add 直绑, 重构到 _bind 后旧字面
+        # 检查失效, 这里锁定"动作默认键"而非装饰器实现细节。
+        assert '@_bind("toggle_todo", "f3")' in src, "应绑定 F3"
+        from tuan_cli.tui.tui import QxtTUI  # noqa: E402
+        kb = QxtTUI(on_submit=lambda _x: "ok")._build_keys()
+        assert ("f3",) in {tuple(b.keys) for b in kb.bindings}, "F3 未实际注册"

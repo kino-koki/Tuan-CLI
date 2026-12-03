@@ -21,7 +21,7 @@ import time
 from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from tuan_cli.ui.theme import BRAND_PRIMARY, BRAND_ACCENT, BRAND_SECONDARY
+from tuan_cli.ui.theme import BRAND_CODEX_BLUE, BRAND_CODEX_BLUE_DIM
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +82,10 @@ def _greedy_wrap_height(text: str, width: int) -> int:
     rows = 1
     x = 0
     for ch in text:
+        if ch == "\n":
+            rows += 1
+            x = 0
+            continue
         cw = _wcswidth(ch)
         if cw < 0:
             cw = 0
@@ -185,8 +189,8 @@ if _HAS_PT:
         fragments, placeholder 消失。对齐 codex-rs/tui 输入框 placeholder 行为。
         """
 
-        def __init__(self, text: str = "Ask Tuan-CLI to do anything",
-                     style: str = "class:textdim") -> None:
+        def __init__(self, text: str = "Ask Codex to do anything",
+                     style: str = "class:slashdesc") -> None:
             self._text = text
             self._style = style
 
@@ -204,28 +208,33 @@ if _HAS_PT:
 
 
 # ---- 配色: Codex CLI 深色视觉语言 (chatgpt-blue 200 #63A8F8 主强调) ----
-# TUI 整体观感对齐官网「暖纸底·极细线·olive-ink」设计语言
-# (e:\官网\css\qingnai.css :root):
-#   强调主色 = olive-ink #5F6B43 (选中/标题/输入提示符),
-#   语义色: success #6C9B6C / warning #C4914E / error #A84C4C,
-#   极细线 #ECE8E0, 弱化文字 faint #8A8478。
-# 在深色终端背景上, 这些色以前景形式呈现 (背景由终端控制)。
-_PRIMARY = BRAND_PRIMARY      # olive-ink 主强调: 选中/强调/输入提示符
-_BLUE_DIM = BRAND_ACCENT      # 次级强调: moss #7A8F5C (弱化强调)
+# TUI 整体观感对齐开源 Codex CLI (codex-rs/tui/src/style.rs):
+#   主强调 = Codex 蓝 #63A8F8 (BRAND_CODEX_BLUE token, 选中/标题/输入提示符),
+#   深底 #1E1E1E + 浅字 #D4D4D4, 浅灰面板 #F2F2F2 + 深字 (_PANEL_*)。
+# 主强调/次级强调经 theme token 单一来源; 其余 TUI 专属色在此明确定义。
+_PRIMARY = BRAND_CODEX_BLUE    # Codex CLI chatgpt-blue 200: 主强调 (深底前景, 单一来源 token)
+_BLUE_DIM = BRAND_CODEX_BLUE_DIM  # 次级强调: 亮蓝
 
-# 通用界面 (对话 / 输入 / 底栏) 的字号层次 (官网 ink/faint 语言)
-_TEXT = "#2B2824"          # ink 暖墨正文
-_TEXT_STRONG = "#1A1815"   # ink-strong 深墨标题
-_DIM = "#8A8478"           # faint 弱化
-_MUTED = "#8A8478"         # faint
-_BORDER = "#ECE8E0"        # line 极细线 (官网 :root --line)
-_ACCENT = BRAND_ACCENT     # 辅助强调统一为 moss
-_BG_PANEL = "#F3F0EA"      # 面板背景: 官网 --paper-2 暖纸 (亮背景终端下使用)
-_SUCCESS = "#6C9B6C"       # 官网 --success
-_WARNING = "#C4914E"       # 官网 --warning
-_ERROR = "#A84C4C"         # 官网 --error
-_ROLEUSER = BRAND_PRIMARY  # 用户消息前缀强调: olive-ink
-_SHELL = BRAND_SECONDARY   # lime #B5C979 (shell 高亮)
+# 通用界面 (对话 / 输入 / 底栏) 的字号层次 —— Codex CLI 深灰底浅字
+_TEXT = "#D4D4D4"         # 正文浅灰
+_TEXT_STRONG = "#FFFFFF"  # 标题白
+_DIM = "#9A9A9A"          # 弱化
+_MUTED = "#9A9A9A"        # 弱化
+_BORDER = "#3A3A3A"       # 极细线 (深底)
+_ACCENT = BRAND_CODEX_BLUE       # 辅助强调亮蓝 (单一来源 token)
+_BG_PANEL = "#F2F2F2"     # 浅灰面板背景 (输入栏/菜单/浮层)
+_SUCCESS = "#7ED492"      # success 绿 (深底)
+_WARNING = "#E3B341"      # warning 黄 (深底)
+_ERROR = "#F47067"        # error 红 (深底)
+_ROLEUSER = BRAND_CODEX_BLUE     # 用户消息前缀强调: 亮蓝 (单一来源 token)
+_SHELL = "#B5C979"        # lime (shell 高亮)
+
+# 浅灰面板 (输入栏/菜单/浮层) 上的前景/强调 —— 与深底区分, 保证对比可读
+_PANEL_TEXT = "#1A1A1A"     # 面板正文深墨
+_PANEL_DIM = "#6B6B6B"      # 面板弱化
+_PANEL_ACCENT = "#2F5C8F"   # 面板强调深蓝
+_PANEL_SEL_BG = "#2F5C8F"   # 面板选中底 (深蓝)
+_PANEL_SEL_FG = "#FFFFFF"   # 面板选中前景
 
 try:
     from .. import __version__  # pyproject.toml 的真实版本
@@ -417,9 +426,11 @@ def _fuzzy_rank(name: str, query: str) -> int:
 # prompt_toolkit 缺失时 (仅 import 本模块) 也要能安全导入:
 # STYLE 降级为 None, 真正使用 TUI 时自会因缺少 pt 而报清晰错误。
 _STYLE_DICT = {
-    # 盒子 (吉祥物 / 模型 / 目录) 保持主品牌 olive-ink
-    "title": _PRIMARY,        # 盒子: 吉祥物 / 标题 (olive-ink)
-    "boxsub": _BLUE_DIM,      # 盒子: 副标题 / 信息行 (moss)
+    # 终端整体深灰底 (Codex CLI) —— 根样式兜底, 使未着色区域也是深灰而非白
+    "": "bg:#1E1E1E",
+    # 盒子 (吉祥物 / 模型 / 目录) 主强调亮蓝
+    "title": _PRIMARY,
+    "boxsub": _BLUE_DIM,
     "dim": _DIM,
     "text": _TEXT,
     "textstrong": _TEXT_STRONG,
@@ -429,31 +440,42 @@ _STYLE_DICT = {
     "error": _ERROR,
     "warning": _WARNING,
     "success": _SUCCESS,
-    "primary": _PRIMARY,      # 盒子边框 / 输入框提示符 (olive-ink)
-    "roleuser": _ROLEUSER,    # 用户消息前缀: olive-ink
-    # 后台自主任务 (@agent) 用 moss 绿 (#7A8F5C), 与用户 olive-ink/助手灰区分。
-    "roleagent": "#7A8F5C",
-    "border": _BORDER,        # 输入框边框: 官网极细线 #ECE8E0
-    "shellmode": _SHELL,      # lime
-    # plan 模式: lime #B5C979 (与官网 brand-secondary 同源)
-    "plan": "#B5C979",
-    # ---- "/" 命令面板 (官网: 高亮选择 + 描述) ----
-    "slashbg": "bg:#F3F0EA",            # 面板背景 (官网 --paper-2 暖纸)
-    "slashsel": "bg:#5F6B43 #FBFAF7",   # 选中行: olive-ink 底 + 暖纸前景
-    "slashcmd": _PRIMARY,               # 命令名 (olive-ink)
-    "slashdesc": _DIM,                  # 命令描述 (faint)
-    "slashhint": _MUTED,                # 面板底部操作提示
+    "primary": _PRIMARY,
+    "roleuser": _ROLEUSER,
+    # 后台自主任务 (@agent) 亮绿, 与用户蓝/助手灰区分。
+    "roleagent": "#5FD3B3",
+    "border": _BORDER,
+    "shellmode": _SHELL,
+    # plan 模式: Codex CollaborationModeIndicator::Plan 用 magenta (footer.rs:164)。
+    # 深底上取亮洋红, 与蓝 accent 区分 (历史 lime 是旧官网主题残留, 已更正)。
+    "plan": "#E879F9",
+    # ---- "/" 命令面板 (浅灰浮层: 深字) ----
+    "slashbg": f"bg:{_BG_PANEL}",            # 面板背景 (浅灰)
+    "slashsel": f"bg:{_PANEL_SEL_BG} {_PANEL_SEL_FG}",   # 选中行: 深蓝底 + 白前景
+    "slashcmd": _PANEL_ACCENT,               # 命令名 (面板深蓝)
+    "slashdesc": _PANEL_DIM,                 # 命令描述 (面板弱化)
+    "slashhint": _PANEL_DIM,                 # 面板底部操作提示
+    # ---- 浅灰面板 (用户消息卡 / 选项浮层) 上的语义色: 深字, 与深底主区区分 ----
+    # 用户消息与 trust/ask/confirm 卡片都渲染在 `bg:{USER_MESSAGE_BG}` (浅灰) 上,
+    # 不能沿用深底的浅色 `class:text/warning/success/...` (浅字压浅底, 对比崩坏)。
+    # 这里给浅灰面板单独一套深色前景类, 由 render.py 的卡片渲染器使用。
+    "paneltitle": _PANEL_ACCENT,   # 面板标题 (深蓝)
+    "paneltext": _PANEL_TEXT,      # 面板正文 (深墨)
+    "panelstrong": "#0F0F0F",      # 面板标题强 (近黑, 浅底可读)
+    "paneldim": _PANEL_DIM,        # 面板弱化 (深灰)
+    "panelaccent": _PANEL_ACCENT,  # 面板强调 (深蓝)
+    "panelsuccess": "#2E7D4F",     # 面板成功 (深绿, 浅底可读)
+    "panelwarning": "#8A6D1F",     # 面板警告 (深琥珀, 浅底可读)
     # ---- Diff 实时面板 (Ctrl+D) ----
-    # 用 git 通用配色: 新增=绿, 删除=红。这是 diff 的全球共识。
-    "diffadd": "#6C9B6C",             # + 行: 官网 success green
-    "diffdel": "#A84C4C",             # - 行: 官网 error red
-    # ---- 补全菜单 ("/" 命令提示)：对齐主色板 ----
-    "completion-menu":                         f"bg:{_BG_PANEL} {_TEXT}",
-    "completion-menu.completion":              f"bg:{_BG_PANEL} {_TEXT}",
-    "completion-menu.completion.current":      f"bg:{_PRIMARY} #FBFAF7",
-    "completion-menu.meta.completion":         f"bg:{_BG_PANEL} {_DIM}",
-    "completion-menu.meta.completion.current": f"bg:{_PRIMARY} {_MUTED}",
-    "completion-menu.multi-column-meta":       f"bg:{_BG_PANEL} {_DIM}",
+    "diffadd": "#7ED492",             # + 行: success green (深底)
+    "diffdel": "#F47067",             # - 行: error red (深底)
+    # ---- 补全菜单 ("/" 命令提示) ----
+    "completion-menu":                         f"bg:{_BG_PANEL} {_PANEL_TEXT}",
+    "completion-menu.completion":              f"bg:{_BG_PANEL} {_PANEL_TEXT}",
+    "completion-menu.completion.current":      f"bg:{_PANEL_SEL_BG} {_PANEL_SEL_FG}",
+    "completion-menu.meta.completion":         f"bg:{_BG_PANEL} {_PANEL_DIM}",
+    "completion-menu.meta.completion.current": f"bg:{_PANEL_SEL_BG} {_PANEL_SEL_FG}",
+    "completion-menu.multi-column-meta":       f"bg:{_BG_PANEL} {_PANEL_DIM}",
     "completion-menu.border":                  _BORDER,
 }
 STYLE = Style.from_dict(_STYLE_DICT) if _HAS_PT else None
@@ -462,7 +484,7 @@ STYLE = Style.from_dict(_STYLE_DICT) if _HAS_PT else None
 # Codex 用户消息无 emoji 前缀, 采用左对齐浅灰半透明底 (history_prompt_style);
 # 这里保留一个前缀标记用于区分用户行, 但用 Codex 同款 "›" 而非 emoji。
 USER_MESSAGE_BULLET = "› "      # 输入区同款前缀符号
-USER_MESSAGE_BG = "#F3F0EA"     # 官网 --paper-2 暖纸底 (用户消息浅底区分)
+USER_MESSAGE_BG = "#F2F2F2"     # 浅灰底 (用户消息面板, Codex 风格)
 STATUS_BULLET = "• "             # 助手消息前缀 (U+2022, faint)
 
 SUCCESS_MARK = "✓"

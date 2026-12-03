@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +36,10 @@ def _make_tui(cols: int = 140) -> QxtTUI:
 @pytest.fixture()
 def git_repo(tmp_path):
     """一个含已跟踪改动的真实 git 仓库, 用于验证解析与统计。"""
+    # 本机未安装 git / git 不在 PATH 时无法构造仓库, 跳过 (diff 面板在无 git 环境
+    # 下已有 test_not_a_repo_shows_error 覆盖可读降级, 不依赖真实 git)。
+    if shutil.which("git") is None:
+        pytest.skip("本机无 git, 跳过依赖真实 git 仓库的 diff 解析测试")
     run = lambda *a: subprocess.run(  # noqa: E731
         ["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True,
     )
@@ -227,4 +232,10 @@ class TestStylesAndI18n:
         src = "\n".join(
             p.read_text(encoding="utf-8") for p in sorted(pkg_dir.glob("*.py"))
         )
-        assert '@kb.add("c-d")' in src, "应绑定 Ctrl+D"
+        # 键位经 _bind(action, default) 注册 (默认 Ctrl+D, 支持用户覆盖), 且实际
+        # _build_keys() 产出 c-d 绑定。早期用 @kb.add 直绑, 重构到 _bind 后旧字面
+        # 检查失效, 这里锁定"动作默认键"而非装饰器实现细节。
+        assert '@_bind("toggle_diff", "c-d")' in src, "应绑定 Ctrl+D"
+        from tuan_cli.tui.tui import QxtTUI  # noqa: E402
+        kb = QxtTUI(on_submit=lambda _x: "ok")._build_keys()
+        assert ("c-d",) in {tuple(b.keys) for b in kb.bindings}, "Ctrl+D 未实际注册"

@@ -61,8 +61,10 @@ def _tui(rows: int = 40, lines: int = 80) -> QxtTUI:
 class TestVisibleRowsCeiling:
     def test_no_panels(self):
         tui = _tui(rows=40)
-        # 终端 40 - 输入框 3 - 底栏 1
-        assert tui._visible_log_rows() == 36
+        # 终端 40 - 输入框 1 (空输入, _input_preferred_height 动态为 1) - 底栏 1
+        # 早期硬编码输入框恒 3 行, 输入框重构为 Codex 单行 (空输入 1 行) 后
+        # 预算应为 40-2=38; 若仍用 36 会白白少算 2 行视口 (切片偏少)。
+        assert tui._visible_log_rows() == 38
 
     def test_audit_panel_shrinks_viewport(self):
         """Ctrl+O 展开审计面板后, 视口必须显著变小, 否则切片会溢出窗口。"""

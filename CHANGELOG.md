@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to this project will be documented in this file.
 
@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## 版本策略 (Version Policy)
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
+
+## [Unreleased] (Web 工作台 · 跨导航与回归修复)
+
+### 新增
+- **Web 工作台互达闭环**: 主工作台侧栏 footer 新增「数据流图」入口 (`#btn-graph` →
+  `/web/graph`), 数据流图工作台头部新增「← 返回」链接 (`/`)。此前两个工作台
+  各自独立, 切换只能手输 URL; 现在主界面一键进图, 图工作台一键回主界面。
+  i18n 新增 `web.graph_workbench` 键 × 10 语言。
+  `tests/test_graph_frontend.py::test_workbench_cross_navigation` 钉死。
+- **工作台视频渲染回归**: `tests/test_web_mh_workbench.py::test_scaffold_write_read_roundtrip`
+  的桩 `fake_scaffold` 签名补 `template` 参数 (生产 `scaffold_project` 已含该参数,
+  桩未同步导致 503); `tests/test_graph_presets.py::test_media_download_roundtrip`
+  依赖 Pillow + imageio-ffmpeg (视频渲染基石), 测试环境补装后全绿。
 
 ## [0.5.3] - 2026-12-01 (补丁 · 安全学习机 v2: 从"记权重"到"会验收")
 

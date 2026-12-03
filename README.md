@@ -1,7 +1,7 @@
 # Tuan-CLI
 
 > **"Model + Harness = Agent."** — Split "how to think" from "how to run it safely," and hand you both keys.
-> A safety-first, model-agnostic, pure-Python AI Agent harness. `v0.5.0` · MIT · Python ≥ 3.10
+> A safety-first, model-agnostic, pure-Python AI Agent harness. `v0.5.3` · MIT · Python ≥ 3.10
 
 > ### Positioning: a safety-first agent — without sacrificing developer experience
 >
@@ -225,7 +225,9 @@ tuan dispatch serve --port 8788            # WebSocket at ws://HOST:8788/tuan/di
 
 ---
 
-## The safety model: five gates + ledgered undo
+## The safety model: a layered system + ledgered undo
+
+The model is a **layered system**, not a single gate — each layer is independent, and the strictest verdict always wins (`deny > ask > allow`):
 
 1. **Static scoring** — every shell command scored `none→critical` via the `SafetyEngine.score(params)` facade, with indirect-expansion unfolding (IFS, `$VAR`, command substitution, ANSI-C/octal/hex escapes, PowerShell Base64, NFKC; ≤32 recursion).
 2. **Blast-radius pre-block** — you see what it'll touch *before* it fires (`--impact`).
@@ -234,7 +236,15 @@ tuan dispatch serve --port 8788            # WebSocket at ws://HOST:8788/tuan/di
 
 5. **Consequence verdicts (effects layer)** — a second, orthogonal judgement next to the pattern library: instead of asking "does this look dangerous?", it derives what the command will *touch* (`EXEC/READ/WRITE/DELETE/NET/PERSIST`, including `bash -c` / `python -c` payloads and `find -delete` / `tar -C` / `dd of=` shapes) and rules on the capability, not the spelling. Irreversible out-of-bounds consequences are denied; consequences that *establish future capability* (package installs, cron, credential reads, unparsed input) are either confirmed by a human **or** routed into a real isolation backend — never run bare. Soft risks (writing outside the workspace, egress) only attach advice so the existing confirm chain keeps its single prompt. `tuan safe effects "<cmd>"` reproduces any verdict; see `docs/effects.md`.
 
+6. **System-level sandbox isolation** — `SandboxManager` runs four filter layers (L0 intent / L1 trust / L2 resource / L3 strong isolation); when a dangerous command genuinely needs real isolation and no strong backend (Windows jobobject / Linux landlock / Docker) is present, it **fail-closed denies** rather than silently degrading to a bare run (`sandbox.enforce_required`; `tuan harden status` audits this as a security downgrade).
+
+7. **Subagent guard inheritance (0.5.2)** — a localhost-only approval proxy hands delegated agents (`claude -p`, `codex`, subagents) a `BASH_ENV` + address + token, so **every non-interactive bash command they spawn comes back to Tuan for a verdict**; a denied command does not run (the DEBUG hook exits 1). Model-agnostic (no LLM in the verdict path), fail-closed, 32 in-flight cap (`G-BUSY` → deny). `tuan safe inherit selftest|doctor|audit|run`; see `docs/guard-inheritance.md`.
+
+8. **Security learner (0.5.3)** — a tiny pure-stdlib neural net (102-dim, a few hundred params) that learns "allow vs kill" from labeled commands and sits **between the rule layer and the classifier, only ever tightening** (max-combine; static thresholds 60/30 unchanged). Online: `tuan safe learn --command … --label danger|safe`; offline: `--train` with a 3-fold cross-validation acceptance gate (rollback + no persistence if CV fails). See `docs/security-learning.md`.
+
 Rules always resolve `deny > ask > allow`. Whitelist with `tuan safe allow <cmd>`; never disable safety to save clicks.
+
+**Security deep-dives:** [`docs/effects.md`](docs/effects.md) · [`docs/guard-inheritance.md`](docs/guard-inheritance.md) · [`docs/security-learning.md`](docs/security-learning.md)
 
 ---
 
@@ -305,7 +315,7 @@ tuan --print run "Hi, one line."   # smoke
 ```
 
 - **i18n discipline**: README_zh-CN is the authoritative master; every locale is a vivid, zero-drift localization — **no mechanical translation.**
-- **Version**: `v0.5.0` (a `0.x` line — the API is not yet frozen); breaking adjustments come with a heads-up + migration notes, and `1.0` is reserved for the API freeze.
+- **Version**: `v0.5.3` (a `0.x` line — the API is not yet frozen); breaking adjustments come with a heads-up + migration notes, and `1.0` is reserved for the API freeze.
 - **Deep dive**: engine signatures & a step-by-step tool walkthrough live in the appendix of `README_zh-CN.md`.
 
 ---

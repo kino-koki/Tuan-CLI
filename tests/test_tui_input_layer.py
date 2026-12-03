@@ -419,7 +419,13 @@ class TestTerminalHyperlinks:
     def test_workspace_rejects_symlink_escape(self, tmp_path):
         outside = tmp_path.parent / "outside_escape_target.md"
         outside.write_text("secret")
-        (tmp_path / "link.md").symlink_to(outside)
+        try:
+            (tmp_path / "link.md").symlink_to(outside)
+        except (OSError, NotImplementedError) as exc:
+            # Windows 无 Developer Mode / 管理员权限时 os.symlink 抛 WinError 1314
+            # (客户端没有所需的特权); 本机无法构造符号链接, 也就无法验证该攻击
+            # 向量 —— 跳过而非硬失败 (安全断言在有符号链接能力的系统上仍生效)。
+            pytest.skip(f"本机无法创建符号链接, 跳过符号链接逃逸测试: {exc}")
         assert th.TrustedWorkspaceFile.validate(tmp_path, "link.md") is None
 
     def test_workspace_requires_regular_file(self, tmp_path):

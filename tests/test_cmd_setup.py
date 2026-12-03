@@ -197,19 +197,31 @@ class TestSetupFull:
         monkeypatch.setattr(S.console, "print", lambda *a, **k: None)
         monkeypatch.setattr(S, "_pick_setup_provider",
                             lambda: ("ollama", "llama3.1", "", ""))
-        monkeypatch.setattr("builtins.input",
-                            lambda p="": {"mode": "yolo", "effort": "medium",
-                                          "temp": "0.5", "mt": "4096"}.get(
-                                              p[:20].lower(), "0.5"))
+        # _setup_full 用数字菜单选模式 (mode_ids=[sync,auto,chat,yolo]) 并按提示文案
+        # 分发 input。此处按提示片段返回, 选模式 4 -> yolo。
+        def _fake_input(p=""):
+            pl = str(p).lower()
+            if "模式" in pl or "mode" in pl:
+                return "4"
+            if "投入" in pl or "effort" in pl:
+                return "medium"
+            if "温度" in pl or "temp" in pl:
+                return "0.5"
+            if "token" in pl:
+                return "4096"
+            return "0.5"
+        monkeypatch.setattr("builtins.input", _fake_input)
         # 沙箱选项选 2 (仅审批, 不写 security.sandbox.enabled=True)
         monkeypatch.setattr(S, "_ask_sandbox_setup", lambda cfg: None)
         cfg = FakeConfig()
         rc = S._setup_full(cfg)
         assert rc == 0
         assert cfg.data["model.provider"] == "ollama"
-        assert cfg.data["mode.default"] in ("standard", "yolo")
-        assert "model.temperature" in cfg.data
-        assert "model.max_tokens" in cfg.data
+        # 回归: mode.current 是运行时唯一权威 (default 已切断权限判定), 正名四模式 ID。
+        assert cfg.data["mode.current"] == "yolo"
+        assert cfg.data["agent.effort"] == "medium"
+        assert cfg.data["model.temperature"] == 0.5
+        assert cfg.data["model.max_tokens"] == 4096
 
 
 # ============================================================ cmd_bench

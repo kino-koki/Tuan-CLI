@@ -37,6 +37,12 @@ BRAND_SECONDARY = "#B5C979" # lime 第三色(官网 :root --lime, 用于 plan/hu
 BRAND_TEXT = "#2B2824"      # 暖墨正文 (官网 :root --ink)
 BRAND_DIM = "#8A8478"       # 弱化文本 (官网 :root --faint)
 
+# Codex CLI 深色视觉语言 (TUI 迁移目标): 主强调不再是 olive-ink, 而是 Codex 蓝。
+# 单独定义 token, 供 tui/common.py import —— 维持「颜色只在一处定义」的单一来源,
+# 官网 olive-ink 品牌色与 Codex TUI 色并存 (前者供 splash/mascot/repl, 后者供 TUI)。
+BRAND_CODEX_BLUE = "#63A8F8"      # Codex CLI chatgpt-blue 200 (UI_ACCENT) 主强调
+BRAND_CODEX_BLUE_DIM = "#7FB4F0"  # 次级强调: 亮蓝 (弱化/次级蓝, Codex accent 不加粗时)
+
 BRAND = {
     "name": "青小团",
     "name_en": "Tuan-CLI",

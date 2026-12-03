@@ -25,7 +25,7 @@
 | Provider（模型/后端） | 58 |
 | 运行时第三方依赖 | **2**（rich、prompt_toolkit） |
 | 语言 README | 10 |
-| 版本 | 0.5.0 |
+| 版本 | 0.5.3 |
 | 安全闸门 | 4（硬红线 / YOLO 红线 / 事务账本 / 写边界） |
 | 主循环 | 3（ReAct / Planner-Execute / DevLoop） |
 | 内存层 | 3（短期 / 中期 / 长期） |

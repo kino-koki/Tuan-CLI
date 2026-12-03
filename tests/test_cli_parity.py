@@ -26,19 +26,28 @@ def test_permission_mode_dontask_maps_to_yolo():
 
 
 def test_permission_mode_plan_maps_to_plan():
+    """--permission-mode plan -> 四模式正名中的 plan 等价模式 chat (只读规划)。
+
+    回归: _PERMISSION_MODE_MAP 返回的是四模式正名 ID (chat/sync/auto/yolo),
+    旧三档别名 standard/plan 经 MODE_ALIASES 归一化 (plan→chat), 故此处断言 chat。
+    """
     args = _parse(["--permission-mode", "plan", "dev", "t"])
-    assert resolve_mode_from_permission(args) == "plan"
+    assert resolve_mode_from_permission(args) == "chat"
 
 
 def test_permission_mode_default_maps_to_standard():
+    """--permission-mode default -> 四模式正名中的 standard 等价模式 sync。
+
+    回归: default 对应旧三档 standard, 正名后为 sync (MODE_ALIASES standard→sync)。
+    """
     args = _parse(["run", "t", "--permission-mode", "default"])
-    assert resolve_mode_from_permission(args) == "standard"
+    assert resolve_mode_from_permission(args) == "sync"
 
 
 def test_explicit_mode_wins_over_permission_mode():
     # resolve_mode_from_permission 只处理 permission_mode; 显式 mode 在 _prepare_agent 优先
     args = _parse(["run", "t", "--mode", "yolo", "--permission-mode", "default"])
-    assert resolve_mode_from_permission(args) == "standard"  # 该函数只看 permission_mode
+    assert resolve_mode_from_permission(args) == "sync"  # 该函数只看 permission_mode
     # 但 _prepare_agent 用 (args.mode or resolve) 组合, 故显式 mode 覆盖
 
 

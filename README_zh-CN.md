@@ -1,7 +1,7 @@
-﻿# 青小团 · Tuan-CLI
+# 青小团 · Tuan-CLI
 
 > **「Model + Harness = Agent」** —— 把「会思考」和「靠谱地跑」拆开，两者都交到你手里。
-> 一个安全优先、模型无关、纯 Python 的 AI Agent Harness。`v0.5.0` · MIT · Python ≥ 3.10
+> 一个安全优先、模型无关、纯 Python 的 AI Agent Harness。`v0.5.3` · MIT · Python ≥ 3.10
 
 > ### 定位：安全优先的 Agent，尽量不牺牲开发体验
 >
@@ -229,6 +229,8 @@ tuan --print run "你好，一句话介绍你自己"
 
 规则优先级恒为 `deny > ask > allow`。要更顺手就用 `tuan safe allow <cmd>` 白名单，而不是一键关安全。
 
+**安全深入文档：**[`docs/effects.md`](docs/effects.md) · [`docs/guard-inheritance.md`](docs/guard-inheritance.md) · [`docs/security-learning.md`](docs/security-learning.md)
+
 ---
 
 ## 安全基准：一条命令复现
@@ -281,7 +283,7 @@ tuan --print run "你好，一句话介绍你自己"     # 冒烟
 ```
 
 - **多语言文档纪律**：以 `README_zh-CN.md`（本文件）为权威母本，新增内容同步到全部 10 份，对译求「生动、零漂移」，**禁机械直译**。
-- **版本**：`v0.5.0`（`0.x` 阶段 API 未冻结）；破坏性调整提前预告 + 迁移提示，`1.0` 预留给 API 冻结。
+- **版本**：`v0.5.3`（`0.x` 阶段 API 未冻结）；破坏性调整提前预告 + 迁移提示，`1.0` 预留给 API 冻结。
 - **深挖**：九大引擎签名与新增工具走查见文末「附录」，插桩/二开/调试党请直接翻 `README_zh-CN.md` 尾部。
 
 ---

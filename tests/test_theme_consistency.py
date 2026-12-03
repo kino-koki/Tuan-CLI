@@ -26,11 +26,13 @@ BRAND_SECONDARY = "#B5C979"  # lime (官网 --lime)
 
 # 应派生自 token 的模块级常量 (模块相对路径 -> 属性名)。
 # 这些模块**不得**再出现硬编码品牌色字面量。
+# 注: tui/tui.py 不再定义自己的调色板 —— 它已收敛到 tui/common.py 的规范
+# 暗色样式表 (deep dark theme 迁移), 因此不再列入消费方; tui/common.py 的
+# Codex 蓝主强调派生自 theme.BRAND_CODEX_BLUE token。
 TOKEN_CONSUMERS = {
     "ui/splash.py": ("_PRIMARY", "_ACCENT", "_DIM", "_TEXT"),
     "ui/mascot.py": ("_PRIMARY", "_ACCENT"),
     "tui/kimi_modules.py": ("_PRIMARY", "_ACCENT", "_TEXT", "_DIM"),
-    "tui/tui.py": ("_PRIMARY", "_BLUE_DIM", "_ACCENT", "_ROLEUSER"),
     "tui/common.py": ("_PRIMARY", "_BLUE_DIM", "_ACCENT", "_ROLEUSER"),
 }
 
@@ -232,6 +234,7 @@ class TestRenderSmoke:
         assert mascot._ACCENT == theme.BRAND_SECONDARY   # lime
 
         from tuan_cli.tui import common
-        assert common._PRIMARY == theme.BRAND_PRIMARY
-        assert common._ROLEUSER == theme.BRAND_PRIMARY
-        assert common._ACCENT == theme.BRAND_ACCENT      # common 用 moss 强调
+        assert common._PRIMARY == theme.BRAND_CODEX_BLUE
+        assert common._ROLEUSER == theme.BRAND_CODEX_BLUE
+        assert common._ACCENT == theme.BRAND_CODEX_BLUE     # TUI 主强调已迁到 Codex 蓝 (原 moss/olive 弃用)
+        assert common._BLUE_DIM == theme.BRAND_CODEX_BLUE_DIM

@@ -1,4 +1,4 @@
-﻿"""TUI 对话区排版 + 双 ✨ 修复 + /命令 提示 回归测试。"""
+"""TUI 对话区排版 + 双 ✨ 修复 + /命令 提示 回归测试。"""
 
 from tuan_cli.tui.tui import QxtTUI, USER_MESSAGE_BULLET, USER_MESSAGE_BG
 
@@ -38,8 +38,10 @@ def test_msg_to_lines_user_block_bg():
     """
     tui = _tui()
     lines = tui._msg_to_lines("user", f"{USER_MESSAGE_BULLET}第一行\n第二行")
-    assert lines[0][0] == ("class:textdim", "› ")  # 前缀: dim, 独立分段
-    assert lines[0][1] == (f"class:primary bg:{USER_MESSAGE_BG}", "第一行")  # 正文 accent + 浅灰底
+    # 浅灰面板卡: 前缀/正文用深字面板类 (class:panel*), 不再是深底的浅字
+    # class:textdim/primary —— 浅字压浅底会对比崩坏 (深色主题迁移补齐)。
+    assert lines[0][0] == (f"class:paneldim bg:{USER_MESSAGE_BG}", "› ")  # 前缀: 面板深灰, 独立分段
+    assert lines[0][1] == (f"class:panelaccent bg:{USER_MESSAGE_BG}", "第一行")  # 正文面板深蓝 + 浅灰底
     assert any(f"bg:{USER_MESSAGE_BG}" in cls for cls, _ in lines[1])  # 续行浅灰底延续
 
 
@@ -343,16 +345,20 @@ def test_bind_superagent_idempotent_and_safe():
 def test_style_dict_border_weakened():
     """边框/分隔线色弱化为暗灰 —— 与面板背景区分但不抢眼 (OpenCode 克制边框)。"""
     from tuan_cli.tui.tui import _STYLE_DICT
-    assert _STYLE_DICT["border"] == "#4A4A4A"
+    assert _STYLE_DICT["border"] == "#3A3A3A"
 
 
 def test_style_dict_slashsel_restrained():
-    """slash 选中行克制化: 柔和蓝底 + 常规亮度, 去掉纯白粗体反显。"""
+    """slash 选中行克制化: 深蓝底 + 白前景 (浅灰面板上高对比选中态), 不加粗。
+
+    深色主题迁移后面板为浅灰 (#F2F2F2), 选中行用深蓝底 (#2F5C8F) 撑出选中态,
+    白字保证可读 (纯白粗体反显已随旧面板移除, 但选中行本身仍需高对比)。
+    """
     from tuan_cli.tui.tui import _STYLE_DICT
     sel = _STYLE_DICT["slashsel"]
-    assert "bg:#234163" in sel
+    assert "bg:#2F5C8F" in sel
     assert "bold" not in sel
-    assert "#FFFFFF" not in sel
+    assert "#FFFFFF" in sel
 
 
 def test_scroll_indicator_uses_accent_not_warning():

@@ -193,11 +193,13 @@ class SuperAgent:
     def stop(self) -> None:
         """停止 Super-Agent (协作式终止全部存活 Worker + 停 Watchdog)。"""
         self.watchdog.stop()
-        for w in self.workers._workers.values():
-            try:
-                w.stop()   # 请求 Worker 协作式终止 (run_fn 应检查 should_stop)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("SuperAgent.stop(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+        try:
+            # shutdown 内部: 请求全部 Worker 协作式终止 + join 线程 + 清空注册表。
+            # 原实现仅遍历 stop() 不 join (daemon 线程随解释器强杀, 不等待退出),
+            # 可能仍在写状态/回调时进程退出。
+            self.workers.shutdown()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("SuperAgent.stop(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
         self._started = False
 
     def is_running(self) -> bool:

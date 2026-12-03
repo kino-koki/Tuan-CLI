@@ -11,6 +11,7 @@ from .common import *  # noqa: F401,F403
 from .common import _greedy_wrap_height, _wcswidth  # noqa: F401  显式导入, 避免 * 导入遗漏
 
 import logging
+import shutil
 log = logging.getLogger(__name__)
 
 
@@ -68,6 +69,10 @@ class LayoutMixin:
         Claude Code / Codex 同款: 单行时占 1 行 (不撑破底部布局), 多行时
         逐行增长到上限, 超出后靠光标定位 (textarea 内部滚动) 查看更多。
         只数显式 \n, 不含软换行 (wrap_lines=False) —— 软换行会让高度抖动。
+
+        额外按终端总行数钳制: 窗口被拖得很矮时, 10 行输入框会吞掉几乎全部
+        屏幕, 对话区被挤到几行甚至 0 行 (表现为"输入栏溢出/对话区消失")。
+        这里把上限限制在终端行数的一定比例内, 至少保底 3 行对话区。
         """
         try:
             text = self._input.text
@@ -76,7 +81,23 @@ class LayoutMixin:
             return 1
         if not text:
             return 1
-        return max(1, min(10, text.count("\n") + 1))
+        rows = self._visible_terminal_rows()
+        # 输入框最多占终端高度的 40% (且不超过 10), 留 60%+ 给对话区/底栏
+        cap = max(1, min(10, int(rows * 0.4)))
+        return max(1, min(cap, text.count("\n") + 1))
+
+    def _visible_terminal_rows(self) -> int:
+        """终端总行数 (探测失败回退 shutil/24)。"""
+        try:
+            rows = self._app.output.get_size().rows if self._app else 0
+        except Exception:
+            rows = 0
+        if rows <= 0:
+            try:
+                rows = shutil.get_terminal_size((80, 24)).lines
+            except Exception:
+                rows = 24
+        return int(rows)
 
     def _terminal_cols(self) -> int:
         """终端总列宽 (面板宽度/可用性判定用)。"""
@@ -136,8 +157,16 @@ class LayoutMixin:
                 rows = shutil.get_terminal_size((80, 24)).lines
             except Exception:
                 rows = 24
-        # 输入框边框 3 行 + 底栏 1 行
-        budget = rows - 4
+        # 输入框实际高度 (随内容增长, 1..10) + 底栏 1 行。
+        # 早期用固定 `rows - 4` 假设输入框恒 3 行, 但输入框会随多行输入长到
+        # 10 行 (见 _input_preferred_height), 此时对话区视口预算**偏大**,
+        # 切片多出的行会触发 Window 内部滚动 —— 表现为上翻后内容被顶掉/溢出。
+        # 这里动态读取真实输入高度, 让视口预算始终准确。
+        try:
+            input_h = int(self._input_preferred_height())
+        except Exception:
+            input_h = 3
+        budget = rows - (input_h + 1)
         # "/" 命令面板: 最多 _SLASH_MAX_VISIBLE 行 + 1 行边框
         if getattr(self, "_slash_open", False) and getattr(self, "_slash_items", None):
             try:

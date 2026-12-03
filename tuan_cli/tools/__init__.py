@@ -43,6 +43,18 @@ from .gh_tool import GhToolPlugin
 from .ecosystem_tool import EcosystemToolPlugin
 from .audit_tool import AuditToolPlugin
 from .dispatch_tool import DispatchToolPlugin
+# 深度融入: ZCode / Coze / CodeArts Agent 能力 (Python 重写)
+from .documents import DocumentsPlugin
+from .computer_use import ComputerUsePlugin
+from .node_repl import NodeReplPlugin
+from .visualize import VisualizePlugin
+from .design import DesignPlugin
+from .image_search import ImageSearchPlugin
+from .skill_creator import SkillCreatorPlugin
+from .code_analysis import CodeAnalysisPlugin
+from .file_sync import FileSyncPlugin
+from .simulator import SimulatorPlugin
+from .web_gui import WebGuiPlugin
 
 __all__ = [
     "Tool", "ToolContext", "ToolRegistry",
@@ -98,6 +110,20 @@ def builtin_tool_plugins() -> list[Any]:
         # 注意插件名是 tools.external_dispatch —— tools.dispatch 已被 DispatchPlugin 占用。
         DispatchToolPlugin(),
         # 必须最后: 在全部工具注册完之后做合并 (成员降级为隐藏别名)
+        # 深度融入: ZCode 文档生成 / Coze CUA / ZCode node-repl (Python 重写)
+        DocumentsPlugin(),
+        ComputerUsePlugin(),
+        NodeReplPlugin(),
+        # 深度融入第二轮: ZCode visualize/design/image-search/skill-creator +
+        # Coze code-analysis/file-sync + CodeArts web-gui + 模拟器 (Python 重写)
+        VisualizePlugin(),
+        DesignPlugin(),
+        ImageSearchPlugin(),
+        SkillCreatorPlugin(),
+        CodeAnalysisPlugin(),
+        FileSyncPlugin(),
+        SimulatorPlugin(),
+        WebGuiPlugin(),
         ConsolidatePlugin(),
     ]
 

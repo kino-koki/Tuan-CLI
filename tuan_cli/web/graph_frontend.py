@@ -28,6 +28,9 @@ body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--b
   color:var(--text); height:100vh; display:flex; flex-direction:column; }
 header { padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line);
   display:flex; align-items:center; gap:12px; }
+header .backlink { color:var(--muted); text-decoration:none; font-size:13px;
+  padding:6px 10px; border:1px solid var(--line); border-radius:6px; white-space:nowrap; }
+header .backlink:hover { color:var(--accent); border-color:var(--accent); }
 header h1 { font-size:15px; margin:0; font-weight:600; }
 header .sp { flex:1; }
 header input { background:var(--panel2); border:1px solid var(--line); color:var(--text);
@@ -96,6 +99,7 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
 </head>
 <body>
 <header>
+  <a href="/" class="backlink" title="返回主工作台">← 返回</a>
   <h1>数据流图工作台</h1>
   <input id="gname" placeholder="图名称 (如 demo)" value="demo">
   <button id="saveBtn" class="primary">保存</button>

@@ -184,7 +184,7 @@ def test_status_unavailable(server, monkeypatch):
 def test_scaffold_write_read_roundtrip(server, monkeypatch, tmp_path):
     """桩 scaffold_project: 直接在 mh 根下创建项目目录 + 写出 mh.json + scene.js。"""
 
-    def fake_scaffold(base_dir, name=None):
+    def fake_scaffold(base_dir, name=None, template=None):
         root = mh_runner._mh_root(base_dir)
         root.mkdir(parents=True, exist_ok=True)
         proj = root / "proj-x"

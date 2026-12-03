@@ -6,7 +6,7 @@
 
 ## 1. 现状（2026-11-22）
 
-- 当前版本 `0.5.0`，公共 API **未冻结**：CLI 子命令表面、配置 schema、工具协议、插件契约都还可能变。
+- 当前版本 `0.5.3`，公共 API **未冻结**：CLI 子命令表面、配置 schema、工具协议、插件契约都还可能变。
 - `0.4.x` 阶段已走完：生态互操作、Agent-of-Agents 调度层、能力层（视频观看 / 多平台读取 / 审批三档 / TUI 执行面板）均已发版。
 - 质量门禁已就位：安全基准 CI（`bench/security-bench.json` 对比）、版本策略门禁（`scripts/check_version_policy.py`）、mypy、pytest（含超时防挂起）。
 

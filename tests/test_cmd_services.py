@@ -130,6 +130,8 @@ class TestCmdPlugin:
         # 空列表提示
         assert "没有插件" in text
 
+    @pytest.mark.skipif(not (Path(BUNDLE_DIR) / "lib" / "index.js").exists(),
+                        reason="缺少 tuan-skills-bundle 原生插件")
     def test_install_with_config_ok(self, monkeypatch, tmp_path) -> None:
         """tuan plugin install --config 合法: rc=0 且持久化 cordis.config.json。"""
         from tuan_cli.skills.plugin_sdk import PluginManager
@@ -399,6 +401,8 @@ class TestPluginCmdInfoDsh:
         assert rc == 0
         assert "host mutation 观测" not in out
 
+    @pytest.mark.skipif(not (Path(BUNDLE_DIR) / "lib" / "index.js").exists(),
+                        reason="缺少 tuan-skills-bundle 原生插件")
     def test_info_shows_persisted_config(self, tmp_path, capsys) -> None:
         """install --config 持久化的 cordis.config.json 在 info 中展示为生效配置。"""
         from pathlib import Path

@@ -25,7 +25,7 @@
 | **Kernel** | 插件容器：插件生命周期、服务注册表、事件总线 | `core/kernel.py` | `Kernel` · `Plugin` · `@plugin` · `ServiceContainer` · `MiddlewareEventBus` |
 | **Plugin** | 能力即插件：工具 / 模型 / 记忆 / 安全 / Loop 都注册为服务 | `core/loop_plugin.py` 及各 `@plugin` 类 | `LoopPlugin` · `provide()` / `require()` |
 | **Loop** | Agent 主循环策略：ReAct / 规划-执行 / 开发循环，可热切换 | `core/loop_provider.py` · `core/loop_plugin.py` | `LoopRegistry` · `ReActLoop` · `PlannerExecuteLoop` · `DevLoopProvider` · `set_current()` |
-| **Security** | 红线拦截、白名单放行、审计落盘、本地黑名单减负 | `ext/safety_engine.py` · `core/whitelist.py` · `core/security_bus.py` · `core/blacklist_override.py` · `ext/security_gate.py` | `is_redline()` · `is_hard_redline()` · `score()` · `WhitelistManager` · `SecurityEventBus` · `emit_command_blocked()` |
+| **Security** | 红线拦截、白名单放行、审计落盘、本地黑名单减负、效应层判定、子代理安全继承、学习机收紧 | `ext/safety_engine.py` · `core/whitelist.py` · `core/security_bus.py` · `core/blacklist_override.py` · `ext/security_gate.py` · `effects/` · `guard/` · `core/security_learner.py` · `sandbox/` | `is_redline()` · `is_hard_redline()` · `score()` · `WhitelistManager` · `SecurityEventBus` · `emit_command_blocked()` · `effects.analyze()` · `guard.broker` · `SecurityLearner` |
 | **Router** | 按任务难度自动升级/降级模型，省成本不降质，fail-safe | `models/router.py` · `core/auto_route.py` · `models/provider_catalog.py` | `ModelRouter.decide()` · `AutoRouter` · `RouteSession` · `decide_override()` |
 
 ---
@@ -206,8 +206,21 @@ Router 按难度/卡住情况升降级模型 → 所有安全事件落盘审计�
   **默认 `enforce_required=True`**（`sandbox/manager.py::DEFAULT_POLICY` 与 `config/defaults.py`
   一致）—— 需要强隔离却探测不到强后端时**fail-closed 拒绝**，不静默降级为裸执行。
   若部署确实没有强后端、又要跑高危命令，把 `sandbox.enforce_required` 显式置为 `False`
-  并由审批/审计承担后果；`tuan safe harden` 会把这一项列为安全降级。
+  并由审批/审计承担后果；`tuan harden status` 会把这一项列为安全降级。
   （旧文本写的是 `False`，与代码相反 —— 文档骗人比代码有洞更危险，已纠正。）
+- **子代理安全继承（`guard/`，0.5.2）**：Tuan 起只监听 `127.0.0.1` 的审批代理，被委派的
+  agent（`claude -p` / `codex` / 子 agent）经 `BASH_ENV` + 地址 + 令牌接入，其每个
+  非交互 bash 命令先回 Tuan 判一遍，被拒即不执行（钩子 `exit 1`）。判据只一份
+  （红线 + `effects/`），与模型无关（不调 LLM），fail-closed（代理不可达/令牌错一律
+  deny，可 `TUAN_GUARD_FAILCLOSED=0` 显式降级），在途上限 32（满则 `G-BUSY` 按拒）。
+  `tuan safe inherit selftest|doctor|audit|run`；细节见 `docs/guard-inheritance.md`。
+- **安全学习机（`core/security_learner.py`，0.5.3）**：几十个参数的纯标准库小网络，
+  回答"这条命令该放还是该杀"，插在规则层（`ext/security_gate`）与特征加权打分
+  （`core/security_classifier`）之间，**只收紧、不放松**（max 合成，阈值 60/30 不变）。
+  v2：特征补全 41→102 维（含被丢弃的 14 个抽取特征、学习器词法特征、二阶交叉、偏置）、
+  离线训练 + 3 折交叉验证验收闸门（不达标整体回滚、不落盘）、在线逐条反馈
+  （`tuan safe learn --command … --label danger|safe` / `--train` / `--eval` / `--reset`）。
+  细节见 `docs/security-learning.md`。
 
 ### 4.5 Router（模型路由）
 - 文件：`models/router.py` · `core/auto_route.py` · `models/provider_catalog.py`

@@ -32,6 +32,20 @@ class _FakeConfig:
     def api_key(self):
         return self._api_key
 
+    @property
+    def mode(self):
+        """镜像真实 Config.mode: mode.current 权威, 缺省 chat, 别名归一化。
+
+        回归: _validate_config 读 config.mode, 而此前 _FakeConfig 无该属性 ->
+        AttributeError。真实 Config 的 mode 只认 mode.current (default 已切断
+        权限判定), 故此处与 loader.py 的语义保持一致。
+        """
+        from tuan_cli.modes.registry import resolve_mode_id
+
+        mode_data = self._data.get("mode", {}) or {}
+        raw = mode_data.get("current") or "chat"
+        return resolve_mode_id(str(raw))
+
 
 @pytest.fixture(autouse=True)
 def _patch(monkeypatch):

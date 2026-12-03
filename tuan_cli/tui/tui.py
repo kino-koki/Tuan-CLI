@@ -23,7 +23,6 @@ from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..ui.slogans import mapping
-from ..ui.theme import BRAND_PRIMARY
 from .runtime_slogans import RuntimeSloganEngine
 from .state import StateMixin
 from .render import RenderMixin
@@ -34,7 +33,10 @@ from .panels import PanelsMixin
 from .slogan import SloganMixin
 from .lifecycle import LifecycleMixin
 
-from .common import _wcswidth, _display_width  # 宽度真值单一来源 (4096 有界缓存)
+from .common import (_wcswidth, _display_width, _STYLE_DICT,  # 宽度真值单一来源 + 规范暗色样式表
+                     USER_MESSAGE_BG, USER_MESSAGE_BULLET, STATUS_BULLET,
+                     SUCCESS_MARK, FAILURE_MARK,
+                     _PlaceholderProcessor)  # 对话区符号 + 输入框占位 (single-source: common)
 
 from ..i18n import t
 from ..core.prompt_tier import PROVIDER_CONTEXT_WINDOWS
@@ -58,9 +60,6 @@ try:
     from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.completion import Completer, Completion
     from prompt_toolkit.keys import Keys
-    from prompt_toolkit.layout.processors import (Processor,
-                                                   Transformation,
-                                                   TransformationInput)
     _HAS_PT = True
 except Exception:
     # prompt_toolkit 是可选依赖, 缺失时本模块仍必须可导入 —— cli/cmd_chat.py 会
@@ -96,73 +95,12 @@ if not _HAS_PT:  # pragma: no cover - 仅在无 prompt_toolkit 环境
         )
 
 
-class _PlaceholderProcessor:
-    """占位处理器: prompt_toolkit 缺失时仅让模块级 `input_processors` 构造可通过。
+# 配色统一走 `tuan_cli.tui.common` (规范暗色视觉语言, 单一权威来源):
+#   Codex CLI 深底 (#1E1E1E) + 浅字 (#D4D4D4) + 亮蓝主强调 (#63A8F8),
+#   浅灰面板 (#F2F2F2) + 深字 (_PANEL_*)。历史上有两套并列的 `_STYLE_DICT`
+#   (本模块与 common), 迁移中途出现「活动样式表未同步暗色主题」的分裂 ——
+#   此处删除本模块重复副本, `STYLE` 直接由 common 的规范表构建, 消除漂移。
 
-    真正实例化时 (TUI 启动) 会因缺少 pt 而在别处报清晰错误, 这里只是占位基类。
-    """
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        raise RuntimeError(
-            "prompt_toolkit 未安装, 无法渲染输入框 placeholder; 安装 prompt_toolkit"
-        )
-
-
-if _HAS_PT:
-
-    class _PlaceholderProcessor(Processor):  # type: ignore[no-redef]
-        """Codex 同款输入框 placeholder (空输入时显示 dim 灰提示文本)。
-
-        prompt_toolkit 3.0.53 的 ``TextArea`` 尚无 ``placeholder`` 参数 (那是
-        更新版才加的), 因此用自定义 ``Processor`` 在**空文档**时把提示文本注入
-        fragments 末尾 (``BeforeInput`` 已把 "› " 前缀注入 fragments 头部)。
-
-        空文档时 document.text 为空、光标恒在 0, 恒等映射 source_to_display /
-        display_to_source 即可 (0→0), placeholder 仅是视觉提示层, 不参与光标
-        定位; 一旦用户键入任意字符, document.text 非空, 本处理器立即透传原
-        fragments, placeholder 消失。对齐 codex-rs/tui 输入框 placeholder 行为。
-        """
-
-        def __init__(self, text: str = "Ask Codex to do anything",
-                     style: str = "class:textdim") -> None:
-            self._text = text
-            self._style = style
-
-        def apply_transformation(
-            self, ti: TransformationInput,
-        ) -> Transformation:
-            doc = ti.document
-            # 仅在空文档 (无输入) 且无选区时显示 placeholder; 否则透传。
-            if doc.text == "" and not doc.selection:
-                fragments = ti.fragments + [(self._style, self._text)]
-                # 文本长度与 document.text 不一致 (placeholder 是视觉提示),
-                # 但空文档下光标恒在 0, 恒等映射是精确的。
-                return Transformation(fragments, (lambda i: i), (lambda i: i))
-            return Transformation(ti.fragments)
-
-
-# ---- 配色: Codex CLI 深色视觉语言 (chatgpt-blue 200 #63A8F8 主强调) ----
-# TUI 整体观感对齐开源 Codex CLI (openai/codex, codex-rs/tui/src/style.rs):
-#   UI_ACCENT = CHATGPT_BLUE_200 (99,168,248) 为选中/强调主色,
-#   语义色 status_style: success→green / failure→red / attention→yellow,
-#   secondary_text_style: 前景与背景 0.6 blend 的弱化文字。
-# 法定署名见仓库根 NOTICE。
-_PRIMARY = BRAND_PRIMARY      # Codex 主强调蓝 (CHATGPT_BLUE_200): 选中/强调/输入提示符
-_BLUE_DIM = BRAND_PRIMARY     # 次级蓝: 与主强调同源 (Codex accent 不加粗时弱化)
-
-# 通用界面 (对话 / 输入 / 底栏) 的深色字号层次
-_TEXT = "#E0E0E0"
-_TEXT_STRONG = "#F5F5F5"
-_DIM = "#888888"
-_MUTED = "#6B6B6B"
-_BORDER = "#4A4A4A"       # 弱化边框: 暗灰, 与面板背景区分但不抢眼 (OpenCode 克制边框)
-_ACCENT = BRAND_PRIMARY   # 辅助强调统一为 Codex 蓝
-_BG_PANEL = "#1E2836"     # 面板背景色 (补全菜单用，与 _BORDER 同色系)
-_SUCCESS = "#4EC87E"
-_WARNING = "#E8A838"
-_ERROR = "#E85454"
-_ROLEUSER = BRAND_PRIMARY  # 用户消息前缀强调改为 Codex accent (原暖金 #FFCB6B 移除)
-_SHELL = "#BD93F9"
 
 try:
     from .. import __version__  # pyproject.toml 的真实版本
@@ -316,61 +254,14 @@ def _fuzzy_rank(name: str, query: str) -> int:
 
 # prompt_toolkit 缺失时 (仅 import 本模块) 也要能安全导入:
 # STYLE 降级为 None, 真正使用 TUI 时自会因缺少 pt 而报清晰错误。
-_STYLE_DICT = {
-    # 盒子 (吉祥物 / 模型 / 目录) 保持主品牌蓝
-    "title": _PRIMARY,        # 盒子: 吉祥物 / 标题 (蓝)
-    "boxsub": _BLUE_DIM,      # 盒子: 副标题 / 信息行 (Directory/Model/Version, 蓝)
-    "dim": _DIM,
-    "text": _TEXT,
-    "textstrong": _TEXT_STRONG,
-    "textdim": _DIM,
-    "textmuted": _MUTED,
-    "accent": _ACCENT,
-    "error": _ERROR,
-    "warning": _WARNING,
-    "success": _SUCCESS,
-    "primary": _PRIMARY,      # 盒子边框 / 输入框提示符 (蓝)
-    "roleuser": _ROLEUSER,    # 用户消息前缀: Codex accent 蓝 (原暖金 #FFCB6B 已移除)
-    # OpenCode 风格角色徽章: 后台自主任务 (@agent) 用青绿, 与用户蓝/助手灰区分。
-    # OpenCode 的 agent 角色徽章常用绿色系; 在 Codex 深蓝主体上取柔和青绿,
-    # 让「后台任务」这一类别在对话区一眼可辨。
-    "roleagent": "#5FD3B3",
-    "border": _BORDER,        # 输入框边框: 灰
-    "shellmode": _SHELL,
-    # Codex CollaborationModeIndicator::Plan 用 magenta (footer.rs:164)。
-    # 深底上取亮洋红, 与蓝 accent 区分。
-    "plan": "#E879F9",
-    # ---- "/" 命令面板 (Claude Code 同款: 高亮选择 + 描述) ----
-    "slashbg": "bg:#16202C",          # 面板背景 (深色终端下与对话区区分)
-    "slashsel": "bg:#234163 #E0E0E0",      # 选中行: 柔和强调蓝底 (去纯白粗体反显, OpenCode 克制高亮)
-    "slashcmd": _PRIMARY,             # 命令名 (品牌蓝)
-    "slashdesc": _DIM,                # 命令描述 (弱化)
-    "slashhint": _MUTED,              # 面板底部操作提示
-    # ---- Diff 实时面板 (Ctrl+D) ----
-    # 用 git 通用配色: 新增=绿, 删除=红。这是 diff 的全球共识, 不按地区习惯翻转 ——
-    # 与「涨跌红绿」的行情配色无关, 这里按开发者肌肉记忆走。
-    "diffadd": "#7ED492",             # + 行: 绿
-    "diffdel": "#F08A8A",             # - 行: 红
-    # ---- 补全菜单 ("/" 命令提示)：对齐主色板 ----
-    "completion-menu":                         f"bg:{_BG_PANEL} {_TEXT}",
-    "completion-menu.completion":              f"bg:{_BG_PANEL} {_TEXT}",
-    "completion-menu.completion.current":      f"bg:{_PRIMARY} {_TEXT}",
-    "completion-menu.meta.completion":         f"bg:{_BG_PANEL} {_DIM}",
-    "completion-menu.meta.completion.current": f"bg:{_PRIMARY} {_MUTED}",
-    "completion-menu.multi-column-meta":       f"bg:{_BG_PANEL} {_DIM}",
-    "completion-menu.border":                  _BORDER,
-}
+# `_STYLE_DICT` 来自 common (规范暗色样式表, 单一权威来源); 本模块不再维护副本。
 STYLE = Style.from_dict(_STYLE_DICT) if _HAS_PT else None
 
-# 对话区符号约定 (Codex CLI 风格)
-# 用户消息无 emoji 前缀, 采用左对齐浅底 (官网 --paper-2 暖纸底, 见 common._STYLE_DICT);
-# 这里保留一个前缀标记用于区分用户行, 但用同款 "›" 而非 emoji。
-USER_MESSAGE_BULLET = "› "      # 输入区同款前缀符号
-USER_MESSAGE_BG = "#F3F0EA"     # 官网 --paper-2 暖纸底 (single-source: tui.common._STYLE_DICT)
-STATUS_BULLET = "• "             # 助手消息前缀 (U+2022, faint) —— 非 ● (U+25CF)
-
-SUCCESS_MARK = "✓"
-FAILURE_MARK = "✗"
+# 对话区符号约定 (USER_MESSAGE_BULLET / USER_MESSAGE_BG / STATUS_BULLET /
+# SUCCESS_MARK / FAILURE_MARK) 统一由 common 导入 (见文件顶部 import), 本模块
+# 不再维护副本 —— 历史上有 tui 与 common 两套 `USER_MESSAGE_BG` (#F3F0EA 暖纸 vs
+# #F2F2F2 浅灰), 用户消息卡渲染 (render.py 用 common) 与测试/符号 (tui 用本地)
+# 因此各说各话, 深色主题迁移中途的漂移。此处收敛到 common 单一权威来源。
 
 
 _disp_width = _display_width  # 同一宽度真值 (B3 回归: 视口行高与单行裁剪不得再用两套算法)
@@ -808,7 +699,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         # 空输入时显示 dim 灰 placeholder "Ask Codex to do anything"。
         # prompt_toolkit 3.0.53 无 placeholder 参数, 用 _PlaceholderProcessor 注入。
         self._input = TextArea(
-            prompt=FormattedText([("class:primary", "› ")]),
+            prompt=FormattedText([("class:panelaccent", "› ")]),
             # multiline=True —— Claude Code / Codex 同款: Alt+Enter / Ctrl+J 插入
             # 换行, Enter 提交 (Enter 已被 interact.py 的 kb.add("enter") 显式覆盖,
             # 优先于 pt 默认的 is_multiline new-line 行为)。高度随显式 \n 行数
@@ -944,7 +835,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
                                 ),
                                 width=lambda: self._diff_panel_width(),
                                 wrap_lines=False,
-                                style="class:slashbg",
+                                style="class:text",
                             ),
                         ]),
                         filter=Condition(
@@ -962,7 +853,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
                                 ),
                                 width=lambda: self._diff_panel_width(),
                                 wrap_lines=False,
-                                style="class:slashbg",
+                                style="class:text",
                             ),
                         ]),
                         filter=Condition(

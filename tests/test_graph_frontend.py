@@ -58,6 +58,21 @@ def test_graph_frontend_no_cdn():
     assert "https://" not in GRAPH_HTML.replace("https://www.w3.org", "")
 
 
+def test_workbench_cross_navigation():
+    """主工作台与数据流图工作台应互相可达, 不靠手输 URL。
+
+    回归: 两个工作台长期各自独立, 主界面无入口进 /web/graph, 图工作台
+    也无返回主界面的链接 —— 用户必须手动输入 URL 才能切换。
+    """
+    from tuan_cli.web.frontend import FRONTEND_HTML
+    # 主工作台: 顶部视图切换器 + 侧栏 footer 均应有指向数据流图工作台的入口
+    assert 'href="/web/graph"' in FRONTEND_HTML
+    assert 'web.graph_workbench' in FRONTEND_HTML
+    assert 'data-view-target="team"' in FRONTEND_HTML  # 视图切换器存在
+    # 图工作台: 头部应有返回主工作台的链接
+    assert '<a href="/" class="backlink"' in GRAPH_HTML
+
+
 def test_api_media_serves_workspace_file(tmp_path):
     """GET /api/media?path=<rel> 回放 workspace/media/ 下产物 (png 200)。"""
     srv = _make_server(tmp_path)

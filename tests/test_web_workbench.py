@@ -481,3 +481,47 @@ def test_frontend_noarg_slash_executes_in_one_enter():
     assert "sendMsg();" in FRONTEND_HTML, "pickSlash 应能直接执行"
     for cmd in ("/model", "/export", "/diff", "/plan"):
         assert cmd in FRONTEND_HTML, f"无参命令表缺少 {cmd}"
+
+
+def test_frontend_status_chips_wired():
+    """推理投入 (effort) 与 git 分支两个只读状态 chip 必须存在且被 loadInfo 点亮。
+
+    回归: updateEffortChip/updateGitChip 此前目标元素 #t-effort/#git-chip 缺失,
+    且 loadInfo 未调用这两个更新函数 —— 状态 chip 功能是死的 (静默 no-op),
+    用户看不到当前推理档位与 git 分支。此处钉住元素 + 接线两处。
+    """
+    from tuan_cli.web.frontend import FRONTEND_HTML
+
+    # 1) chip 元素必须存在于 mode-row
+    assert 'id="t-effort"' in FRONTEND_HTML, "缺少推理投入 (effort) chip"
+    assert 'id="git-chip"' in FRONTEND_HTML, "缺少 git 分支 chip"
+    # 2) loadInfo 必须调用两个更新函数 (数据来自 /api/info 的 effort / git 字段)
+    assert "updateEffortChip(j.effort);" in FRONTEND_HTML, "loadInfo 未点亮 effort chip"
+    assert "updateGitChip(j.git);" in FRONTEND_HTML, "loadInfo 未点亮 git chip"
+    # 3) 只读样式: 信息 chip 不响应点击/hover
+    assert "#mode-row #t-effort" in FRONTEND_HTML, "缺 effort chip 只读样式"
+    assert "#mode-row #git-chip" in FRONTEND_HTML, "缺 git chip 只读样式"
+
+
+def test_frontend_i18n_keys_exist_in_locales():
+    """前端引用的每个 web.* 键都必须在 zh-CN / en locale 里定义。
+
+    回归: 信任对话框 (trust_*)、命令面板头 (cmd_palette)、设置标签 (settings) 等
+    9 个 web.* 键在前端 HTML 里用了 data-i18n, 但 10 个 locale 全部没定义 —— 切到
+    英文/日文等语言时这些字符串仍是中文 (applyI18n 对缺失键静默保留默认文本)。
+    """
+    import importlib
+    import re
+
+    from tuan_cli.web.frontend import FRONTEND_HTML
+
+    used = set(re.findall(r'data-i18n(?:-ph)?="(web\.[A-Za-z0-9_.]+)"', FRONTEND_HTML))
+    used |= set(re.findall(r"tr\(\s*['\"](web\.[A-Za-z0-9_.]+)['\"]", FRONTEND_HTML))
+    used |= set(re.findall(r"\(web\.([A-Za-z0-9_.]+)\)", FRONTEND_HTML))
+    assert used, "前端应引用 web.* i18n 键"
+
+    for code in ("zh_CN", "en"):
+        mod = importlib.import_module(f"tuan_cli.i18n.locales.{code}")
+        table = getattr(mod, "TRANSLATIONS", {}) or {}
+        missing = sorted(k for k in used if k not in table)
+        assert not missing, f"{code} locale 缺少前端引用的 web.* 键: {missing}"

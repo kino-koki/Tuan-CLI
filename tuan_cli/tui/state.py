@@ -278,12 +278,14 @@ class StateMixin:
         # wrap_lines=False 保持单行横向滚动 (避免中文/宽字符贴右边界触发裁剪式
         # 软换行的 IME 错位问题), 多行内容靠 \n 显式换行。
         self._input = TextArea(
-            prompt=FormattedText([("class:primary", "› ")]),
+            prompt=FormattedText([("class:panelaccent", "› ")]),
             multiline=True,
             wrap_lines=False,
             scrollbar=False,
             height=Dimension(min=1, max=10, preferred=self._input_preferred_height()),
             history=InMemoryHistory(),
+            # 输入区浅灰面板: 白底深字 + 深蓝提示符 (与深灰消息区形成明暗分层)。
+            style=f"bg:{_BG_PANEL} {_PANEL_TEXT}",
             # 空输入时显示 Codex 同款 placeholder "Ask Codex to do anything"。
             # cast: 无 prompt_toolkit 时 _PlaceholderProcessor 退化为占位类 (见
             # common.py), TextArea 只在有 pt 的路径上真正实例化, 运行期必为 Processor。
@@ -391,7 +393,7 @@ class StateMixin:
                                 ),
                                 width=lambda: self._diff_panel_width(),
                                 wrap_lines=False,
-                                style="class:slashbg",
+                                style="class:text",
                             ),
                         ]),
                         filter=Condition(
@@ -409,7 +411,7 @@ class StateMixin:
                                 ),
                                 width=lambda: self._diff_panel_width(),
                                 wrap_lines=False,
-                                style="class:slashbg",
+                                style="class:text",
                             ),
                         ]),
                         filter=Condition(
@@ -850,13 +852,14 @@ class StateMixin:
         self._streaming = True
         self._streamed = True
         self._stream_buf += delta
-        # 缓冲有界: 模型吐超长回复时把前段固化为日志, 避免内存/渲染无限膨胀
+        # 缓冲有界: 模型吐超长回复时把前段固化为日志, 避免内存/渲染无限膨胀。
+        # 注意"流式超长"标记必须放在**行首**: 前段最多 _MAX_STREAM_BUF 字符,
+        # append_log 默认把单条截断到 _MAX_LOG_LEN, 若标记放在行尾会被截掉,
+        # 用户只看到一段无头无尾的巨文且看不到"已分段"提示 (回归: 超长回复
+        # 的截断提示消失)。标记前置后截断保留它, 用户始终能读明白发生了什么。
         if len(self._stream_buf) > _MAX_STREAM_BUF:
             head, self._stream_buf = self._stream_buf[:_MAX_STREAM_BUF], self._stream_buf[_MAX_STREAM_BUF:]
-            self._events.append(f"{STATUS_BULLET}{head.lstrip(chr(10))}…[流式超长, 已分段]")
-            self._history_dirty = True
-            if len(self._events) > 5000:
-                del self._events[: len(self._events) - 4000]
+            self.append_log(f"{STATUS_BULLET}[流式超长, 已分段] {head.lstrip(chr(10))}")
         # slogans: 流式开始/分片 -> 节流推进阶段与活性 (B3 XVI 接线)
         self._slogan_stream_started()
         self._throttled_invalidate()
@@ -1048,10 +1051,17 @@ class StateMixin:
         """追加一条事件日志 (超长自动截断, 防巨文本挤爆渲染)。
 
         max_len=0 表示不截断; 默认 2000 字符, 超出后截断并标注省略字数。
+
+        去重: 追加前与上一条已提交的**纯文本**事件比对 (剥离角色前缀/首尾空白),
+        完全相同则跳过。修"几乎所有命令反复输出: 大多数为2条重复、几乎一样的返回"
+        —— 流式收尾 (end_stream) 与回合收尾 (_run_submit 的 result 兜底) 或日志
+        双通道 (root + tuan_cli 转发器) 会把同一条内容提交两次。
         """
         text = str(text)
         if max_len and len(text) > max_len:
             text = text[:max_len] + f"…[已截断 {len(text) - max_len} 字符]"
+        if self._is_duplicate_event(text):
+            return
         if cls:
             self._events.append((cls, text))
         else:
@@ -1062,6 +1072,37 @@ class StateMixin:
             del self._events[: len(self._events) - 4000]
         if self._app and self._app.is_running:
             self._app.invalidate()
+
+    def _is_duplicate_event(self, text: str) -> bool:
+        """判断 `text` 是否与上一条已提交的事件几乎相同。
+
+        对字符串事件 (纯文本) 与元组事件 (带类别富行) 都做文本比对, 列表事件
+        (多 fragment 富行) 不参与。比较前剥离角色前缀 (USER_MESSAGE_BULLET/
+        STATUS_BULLET) 与首尾空白, 再判空/判同。连续两条内容一致 → 视为重复
+        提交, 返回 True 丢弃。修"几乎所有命令反复输出: 2条重复、几乎一样的返回"。
+        """
+        if not text:
+            return True
+        norm = text.strip()
+        for pre in (USER_MESSAGE_BULLET, STATUS_BULLET):
+            if norm.startswith(pre):
+                norm = norm[len(pre):].strip()
+        if not norm:
+            return True
+        for ev in reversed(self._events):
+            if isinstance(ev, tuple):
+                ev_text = str(ev[1]).strip()
+            elif isinstance(ev, list):
+                return False  # 多 fragment 富行不参与文本去重
+            else:
+                ev_text = str(ev).strip()
+            for pre in (USER_MESSAGE_BULLET, STATUS_BULLET):
+                if ev_text.startswith(pre):
+                    ev_text = ev_text[len(pre):].strip()
+            if ev_text == norm:
+                return True
+            return False  # 只比对最近一条
+        return False
 
     def _append_agent_line(self, text: str, cls: str = "class:textdim",
                            max_len: int = _MAX_LOG_LEN) -> None:
@@ -1340,7 +1381,7 @@ class StateMixin:
         try:
             result = self.on_submit(text)
             self.end_stream()
-            if result and not self._streamed:
+            if result and not self._streamed and not self._is_duplicate_event(result):
                 self.append_log(result)
         except Exception as exc:
             # on_error 已 append_log 并 end_any_tool —— 跳过重复展示

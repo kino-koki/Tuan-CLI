@@ -149,6 +149,10 @@ _HELP = """
   [...]/language   切换界面语言 ( /language [代码]; 无参列出可用 )
   [...]/teamlead   外部专家团: 调度本机已安装的 CLI agent 组成开发团 ( /teamlead discover|plan|run )
   [...]/team       团组管理: 查看/审计本地团组状态 ( /team [show|audit] )
+  [...]/keybindings  查看/编辑键位与和弦序列 ( ~/.tuan/keybindings.json; /keybindings edit 打开 )
+  [...]/statusline  设置自定义底栏命令 ( /statusline <命令>; off 清除 )
+  [...]/output-style 切换输出风格 ( default/concise/explanatory/learning 或自定义文件 )
+  [...]/vim       切换 vi 编辑模式 ( /vim on|off; NORMAL/INSERT 双态, Esc/i/hjkl/% 等 )
 
 提示: Enter 发送 · Esc+Enter 换行 · 多行可用三引号
 TUI 中: 输入 / 或 +/ 即会弹出命令补全菜单 (Tab 切换, 回车执行; 仅列核心层, 输入首字母可展开专家层)"""

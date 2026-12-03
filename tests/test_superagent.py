@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -1344,3 +1345,42 @@ def test_worker_pool_prune_spare_live_worker(tmp_path):
     assert row["alive"] is True and row["finished"] is False
     assert row["elapsed"] > 0, "存活 Worker elapsed 应实时增长"
     pool._workers[wid].stop()
+
+
+def test_worker_pool_dispatch_respects_capacity(tmp_path):
+    """并发 dispatch 不超额定: max_workers=2 时并发 10 个恰好 2 个成功。
+
+    回归: 名额检查 (active<max) 与 Worker 注册原分处两个临界区, 并发
+    dispatch 可同时通过名额检查再各自注册, 导致超额定 Worker 并发执行
+    (如 max_workers=2 却同时跑 3+)。合并为同一临界区后应恰好 max 个成功。
+    """
+    def _slow(ticket, worker):
+        deadline = time.time() + 3
+        while not worker.should_stop and time.time() < deadline:
+            time.sleep(0.01)
+        return "慢任务结束"
+
+    from tuan_cli.superagent.models import Ticket
+    pool = WorkerPool(max_workers=2, workdir_root=str(tmp_path),
+                      make_runner=lambda: _slow, retention_seconds=60.0)
+    results: list[str] = []
+    results_lock = threading.Lock()
+
+    def _dispatch(i: int) -> None:
+        tk = Ticket(title=f"任务{i}", prompt=f"任务{i}", authorization="explicit")
+        wid = pool.dispatch(tk)
+        with results_lock:
+            results.append(wid)
+
+    threads = [threading.Thread(target=_dispatch, args=(i,)) for i in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5)
+
+    granted = [wid for wid in results if wid]
+    assert len(granted) == 2, \
+        f"并发 dispatch 应恰好 2 个成功 (max_workers=2), 实际 {len(granted)}: {results}"
+    # 名额已满的 dispatch 返回空串, 由 Router 标 BLOCKED
+    assert len(granted) == sum(1 for wid in results if wid)
+    pool.shutdown()

@@ -3,9 +3,9 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "tuan_cli-sbom",
-  "documentNamespace": "https://kino-koki.github.io/sbom/tuan_cli-0.5.0-2026-11-28T09:55:17Z",
+  "documentNamespace": "https://kino-koki.github.io/sbom/tuan_cli-0.5.0-2026-11-30T04:05:53Z",
   "creationInfo": {
-    "created": "2026-11-28T09:55:17Z",
+    "created": "2026-11-30T04:05:53Z",
     "creators": [
       "Tool: tuan_cli-harden-sbom"
     ],
@@ -193,7 +193,17 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-h11-18",
+      "SPDXID": "SPDXRef-Package-greenlet-18",
+      "name": "greenlet",
+      "versionInfo": "3.5.6",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-h11-19",
       "name": "h11",
       "versionInfo": "0.16.0",
       "supplier": "NOASSERTION",
@@ -203,7 +213,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-hf-xet-19",
+      "SPDXID": "SPDXRef-Package-hf-xet-20",
       "name": "hf-xet",
       "versionInfo": "1.8.0",
       "supplier": "NOASSERTION",
@@ -213,7 +223,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-httpcore-20",
+      "SPDXID": "SPDXRef-Package-httpcore-21",
       "name": "httpcore",
       "versionInfo": "1.0.9",
       "supplier": "NOASSERTION",
@@ -223,7 +233,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-httpcore2-21",
+      "SPDXID": "SPDXRef-Package-httpcore2-22",
       "name": "httpcore2",
       "versionInfo": "2.16.0",
       "supplier": "NOASSERTION",
@@ -233,7 +243,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-httpx-22",
+      "SPDXID": "SPDXRef-Package-httpx-23",
       "name": "httpx",
       "versionInfo": "0.28.1",
       "supplier": "NOASSERTION",
@@ -243,7 +253,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-httpx2-23",
+      "SPDXID": "SPDXRef-Package-httpx2-24",
       "name": "httpx2",
       "versionInfo": "2.16.0",
       "supplier": "NOASSERTION",
@@ -253,7 +263,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-huggingface-hub-24",
+      "SPDXID": "SPDXRef-Package-huggingface-hub-25",
       "name": "huggingface_hub",
       "versionInfo": "2.4.0",
       "supplier": "NOASSERTION",
@@ -263,7 +273,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-idna-25",
+      "SPDXID": "SPDXRef-Package-idna-26",
       "name": "idna",
       "versionInfo": "3.20",
       "supplier": "NOASSERTION",
@@ -273,7 +283,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-imageio-ffmpeg-26",
+      "SPDXID": "SPDXRef-Package-imageio-ffmpeg-27",
       "name": "imageio-ffmpeg",
       "versionInfo": "0.8.1",
       "supplier": "NOASSERTION",
@@ -283,7 +293,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-iniconfig-27",
+      "SPDXID": "SPDXRef-Package-iniconfig-28",
       "name": "iniconfig",
       "versionInfo": "2.3.1",
       "supplier": "NOASSERTION",
@@ -293,7 +303,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-Jinja2-28",
+      "SPDXID": "SPDXRef-Package-Jinja2-29",
       "name": "Jinja2",
       "versionInfo": "3.1.6",
       "supplier": "NOASSERTION",
@@ -303,7 +313,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-jiter-29",
+      "SPDXID": "SPDXRef-Package-jiter-30",
       "name": "jiter",
       "versionInfo": "0.19.0",
       "supplier": "NOASSERTION",
@@ -313,7 +323,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-librt-30",
+      "SPDXID": "SPDXRef-Package-librt-31",
       "name": "librt",
       "versionInfo": "0.16.0",
       "supplier": "NOASSERTION",
@@ -323,7 +333,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-lxml-31",
+      "SPDXID": "SPDXRef-Package-lxml-32",
       "name": "lxml",
       "versionInfo": "6.1.3",
       "supplier": "NOASSERTION",
@@ -333,7 +343,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-markdown-it-py-32",
+      "SPDXID": "SPDXRef-Package-markdown-it-py-33",
       "name": "markdown-it-py",
       "versionInfo": "4.2.0",
       "supplier": "NOASSERTION",
@@ -343,7 +353,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-MarkupSafe-33",
+      "SPDXID": "SPDXRef-Package-MarkupSafe-34",
       "name": "MarkupSafe",
       "versionInfo": "3.0.4",
       "supplier": "NOASSERTION",
@@ -353,7 +363,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-mdurl-34",
+      "SPDXID": "SPDXRef-Package-mdurl-35",
       "name": "mdurl",
       "versionInfo": "0.1.2",
       "supplier": "NOASSERTION",
@@ -363,7 +373,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-modelscope-35",
+      "SPDXID": "SPDXRef-Package-modelscope-36",
       "name": "modelscope",
       "versionInfo": "1.40.3",
       "supplier": "NOASSERTION",
@@ -373,7 +383,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-modelscope-hub-36",
+      "SPDXID": "SPDXRef-Package-modelscope-hub-37",
       "name": "modelscope-hub",
       "versionInfo": "0.7.1",
       "supplier": "NOASSERTION",
@@ -383,7 +393,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-mpmath-37",
+      "SPDXID": "SPDXRef-Package-mpmath-38",
       "name": "mpmath",
       "versionInfo": "1.3.0",
       "supplier": "NOASSERTION",
@@ -393,7 +403,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-multidict-38",
+      "SPDXID": "SPDXRef-Package-multidict-39",
       "name": "multidict",
       "versionInfo": "7.2.1",
       "supplier": "NOASSERTION",
@@ -403,7 +413,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-mypy-39",
+      "SPDXID": "SPDXRef-Package-mypy-40",
       "name": "mypy",
       "versionInfo": "2.4.1",
       "supplier": "NOASSERTION",
@@ -413,7 +423,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-mypy-extensions-40",
+      "SPDXID": "SPDXRef-Package-mypy-extensions-41",
       "name": "mypy_extensions",
       "versionInfo": "1.2.0",
       "supplier": "NOASSERTION",
@@ -423,7 +433,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-networkx-41",
+      "SPDXID": "SPDXRef-Package-networkx-42",
       "name": "networkx",
       "versionInfo": "3.7",
       "supplier": "NOASSERTION",
@@ -433,7 +443,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-numpy-42",
+      "SPDXID": "SPDXRef-Package-numpy-43",
       "name": "numpy",
       "versionInfo": "2.5.4",
       "supplier": "NOASSERTION",
@@ -443,7 +453,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-openai-43",
+      "SPDXID": "SPDXRef-Package-openai-44",
       "name": "openai",
       "versionInfo": "3.49.0",
       "supplier": "NOASSERTION",
@@ -453,7 +463,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-packaging-44",
+      "SPDXID": "SPDXRef-Package-packaging-45",
       "name": "packaging",
       "versionInfo": "26.3",
       "supplier": "NOASSERTION",
@@ -463,7 +473,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pathspec-45",
+      "SPDXID": "SPDXRef-Package-pathspec-46",
       "name": "pathspec",
       "versionInfo": "1.1.1",
       "supplier": "NOASSERTION",
@@ -473,7 +483,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pillow-46",
+      "SPDXID": "SPDXRef-Package-pillow-47",
       "name": "pillow",
       "versionInfo": "13.0.0",
       "supplier": "NOASSERTION",
@@ -483,7 +493,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pip-47",
+      "SPDXID": "SPDXRef-Package-pip-48",
       "name": "pip",
       "versionInfo": "24.3.1",
       "supplier": "NOASSERTION",
@@ -493,7 +503,17 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pluggy-48",
+      "SPDXID": "SPDXRef-Package-playwright-49",
+      "name": "playwright",
+      "versionInfo": "1.65.2",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-pluggy-50",
       "name": "pluggy",
       "versionInfo": "1.7.0",
       "supplier": "NOASSERTION",
@@ -503,7 +523,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-prompt-toolkit-49",
+      "SPDXID": "SPDXRef-Package-prompt-toolkit-51",
       "name": "prompt_toolkit",
       "versionInfo": "3.0.53",
       "supplier": "NOASSERTION",
@@ -513,7 +533,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-propcache-50",
+      "SPDXID": "SPDXRef-Package-propcache-52",
       "name": "propcache",
       "versionInfo": "0.5.4",
       "supplier": "NOASSERTION",
@@ -523,7 +543,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-psutil-51",
+      "SPDXID": "SPDXRef-Package-psutil-53",
       "name": "psutil",
       "versionInfo": "7.2.2",
       "supplier": "NOASSERTION",
@@ -533,7 +553,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pyarrow-52",
+      "SPDXID": "SPDXRef-Package-pyarrow-54",
       "name": "pyarrow",
       "versionInfo": "26.0.1",
       "supplier": "NOASSERTION",
@@ -543,7 +563,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pycparser-53",
+      "SPDXID": "SPDXRef-Package-pycparser-55",
       "name": "pycparser",
       "versionInfo": "3.12",
       "supplier": "NOASSERTION",
@@ -553,7 +573,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pydantic-54",
+      "SPDXID": "SPDXRef-Package-pydantic-56",
       "name": "pydantic",
       "versionInfo": "2.14.3",
       "supplier": "NOASSERTION",
@@ -563,7 +583,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pydantic-core-55",
+      "SPDXID": "SPDXRef-Package-pydantic-core-57",
       "name": "pydantic_core",
       "versionInfo": "2.50.4",
       "supplier": "NOASSERTION",
@@ -573,7 +593,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-Pygments-56",
+      "SPDXID": "SPDXRef-Package-Pygments-58",
       "name": "Pygments",
       "versionInfo": "2.21.0",
       "supplier": "NOASSERTION",
@@ -583,7 +603,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pytest-57",
+      "SPDXID": "SPDXRef-Package-pytest-59",
       "name": "pytest",
       "versionInfo": "9.2.0",
       "supplier": "NOASSERTION",
@@ -593,7 +613,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pytest-asyncio-58",
+      "SPDXID": "SPDXRef-Package-pytest-asyncio-60",
       "name": "pytest-asyncio",
       "versionInfo": "1.4.1.post1",
       "supplier": "NOASSERTION",
@@ -603,7 +623,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pytest-timeout-59",
+      "SPDXID": "SPDXRef-Package-pytest-timeout-61",
       "name": "pytest-timeout",
       "versionInfo": "2.4.0",
       "supplier": "NOASSERTION",
@@ -613,7 +633,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-python-docx-60",
+      "SPDXID": "SPDXRef-Package-python-docx-62",
       "name": "python-docx",
       "versionInfo": "1.2.0",
       "supplier": "NOASSERTION",
@@ -623,7 +643,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-PyYAML-61",
+      "SPDXID": "SPDXRef-Package-PyYAML-63",
       "name": "PyYAML",
       "versionInfo": "6.0.3",
       "supplier": "NOASSERTION",
@@ -633,7 +653,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-regex-62",
+      "SPDXID": "SPDXRef-Package-regex-64",
       "name": "regex",
       "versionInfo": "2026.11.7",
       "supplier": "NOASSERTION",
@@ -643,7 +663,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-requests-63",
+      "SPDXID": "SPDXRef-Package-requests-65",
       "name": "requests",
       "versionInfo": "2.34.2",
       "supplier": "NOASSERTION",
@@ -653,7 +673,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-rich-64",
+      "SPDXID": "SPDXRef-Package-rich-66",
       "name": "rich",
       "versionInfo": "15.0.0",
       "supplier": "NOASSERTION",
@@ -663,7 +683,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-safetensors-65",
+      "SPDXID": "SPDXRef-Package-safetensors-67",
       "name": "safetensors",
       "versionInfo": "0.8.0",
       "supplier": "NOASSERTION",
@@ -673,7 +693,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-sentencepiece-66",
+      "SPDXID": "SPDXRef-Package-sentencepiece-68",
       "name": "sentencepiece",
       "versionInfo": "0.2.3",
       "supplier": "NOASSERTION",
@@ -683,7 +703,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-setuptools-67",
+      "SPDXID": "SPDXRef-Package-setuptools-69",
       "name": "setuptools",
       "versionInfo": "84.2.1",
       "supplier": "NOASSERTION",
@@ -693,7 +713,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-shellingham-68",
+      "SPDXID": "SPDXRef-Package-shellingham-70",
       "name": "shellingham",
       "versionInfo": "1.5.4",
       "supplier": "NOASSERTION",
@@ -703,7 +723,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-sniffio-69",
+      "SPDXID": "SPDXRef-Package-sniffio-71",
       "name": "sniffio",
       "versionInfo": "1.3.1",
       "supplier": "NOASSERTION",
@@ -713,7 +733,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-soundfile-70",
+      "SPDXID": "SPDXRef-Package-soundfile-72",
       "name": "soundfile",
       "versionInfo": "0.14.0",
       "supplier": "NOASSERTION",
@@ -723,7 +743,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-sympy-71",
+      "SPDXID": "SPDXRef-Package-sympy-73",
       "name": "sympy",
       "versionInfo": "1.14.0",
       "supplier": "NOASSERTION",
@@ -733,7 +753,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-tokenizers-72",
+      "SPDXID": "SPDXRef-Package-tokenizers-74",
       "name": "tokenizers",
       "versionInfo": "0.23.3",
       "supplier": "NOASSERTION",
@@ -743,7 +763,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-torch-73",
+      "SPDXID": "SPDXRef-Package-torch-75",
       "name": "torch",
       "versionInfo": "2.15.0",
       "supplier": "NOASSERTION",
@@ -753,7 +773,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-torchaudio-74",
+      "SPDXID": "SPDXRef-Package-torchaudio-76",
       "name": "torchaudio",
       "versionInfo": "2.11.1",
       "supplier": "NOASSERTION",
@@ -763,7 +783,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-tqdm-75",
+      "SPDXID": "SPDXRef-Package-tqdm-77",
       "name": "tqdm",
       "versionInfo": "4.70.1",
       "supplier": "NOASSERTION",
@@ -773,7 +793,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-transformers-76",
+      "SPDXID": "SPDXRef-Package-transformers-78",
       "name": "transformers",
       "versionInfo": "5.22.2",
       "supplier": "NOASSERTION",
@@ -783,7 +803,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-truststore-77",
+      "SPDXID": "SPDXRef-Package-truststore-79",
       "name": "truststore",
       "versionInfo": "0.10.5",
       "supplier": "NOASSERTION",
@@ -793,7 +813,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-typer-78",
+      "SPDXID": "SPDXRef-Package-typer-80",
       "name": "typer",
       "versionInfo": "0.28.0",
       "supplier": "NOASSERTION",
@@ -803,7 +823,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-typing-extensions-79",
+      "SPDXID": "SPDXRef-Package-typing-extensions-81",
       "name": "typing_extensions",
       "versionInfo": "4.16.0",
       "supplier": "NOASSERTION",
@@ -813,7 +833,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-typing-inspection-80",
+      "SPDXID": "SPDXRef-Package-typing-inspection-82",
       "name": "typing-inspection",
       "versionInfo": "0.4.5",
       "supplier": "NOASSERTION",
@@ -823,7 +843,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-tzdata-81",
+      "SPDXID": "SPDXRef-Package-tzdata-83",
       "name": "tzdata",
       "versionInfo": "2026.6",
       "supplier": "NOASSERTION",
@@ -833,7 +853,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-urllib3-82",
+      "SPDXID": "SPDXRef-Package-urllib3-84",
       "name": "urllib3",
       "versionInfo": "2.8.0",
       "supplier": "NOASSERTION",
@@ -843,7 +863,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-wcwidth-83",
+      "SPDXID": "SPDXRef-Package-wcwidth-85",
       "name": "wcwidth",
       "versionInfo": "0.9.4",
       "supplier": "NOASSERTION",
@@ -853,7 +873,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-xxhash-84",
+      "SPDXID": "SPDXRef-Package-xxhash-86",
       "name": "xxhash",
       "versionInfo": "4.0.2",
       "supplier": "NOASSERTION",
@@ -951,337 +971,347 @@
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-h11-18",
+      "relatedSpdxElement": "SPDXRef-Package-greenlet-18",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-hf-xet-19",
+      "relatedSpdxElement": "SPDXRef-Package-h11-19",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-httpcore-20",
+      "relatedSpdxElement": "SPDXRef-Package-hf-xet-20",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-httpcore2-21",
+      "relatedSpdxElement": "SPDXRef-Package-httpcore-21",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-httpx-22",
+      "relatedSpdxElement": "SPDXRef-Package-httpcore2-22",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-httpx2-23",
+      "relatedSpdxElement": "SPDXRef-Package-httpx-23",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-huggingface-hub-24",
+      "relatedSpdxElement": "SPDXRef-Package-httpx2-24",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-idna-25",
+      "relatedSpdxElement": "SPDXRef-Package-huggingface-hub-25",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-imageio-ffmpeg-26",
+      "relatedSpdxElement": "SPDXRef-Package-idna-26",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-iniconfig-27",
+      "relatedSpdxElement": "SPDXRef-Package-imageio-ffmpeg-27",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-Jinja2-28",
+      "relatedSpdxElement": "SPDXRef-Package-iniconfig-28",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-jiter-29",
+      "relatedSpdxElement": "SPDXRef-Package-Jinja2-29",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-librt-30",
+      "relatedSpdxElement": "SPDXRef-Package-jiter-30",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-lxml-31",
+      "relatedSpdxElement": "SPDXRef-Package-librt-31",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-markdown-it-py-32",
+      "relatedSpdxElement": "SPDXRef-Package-lxml-32",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-MarkupSafe-33",
+      "relatedSpdxElement": "SPDXRef-Package-markdown-it-py-33",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-mdurl-34",
+      "relatedSpdxElement": "SPDXRef-Package-MarkupSafe-34",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-modelscope-35",
+      "relatedSpdxElement": "SPDXRef-Package-mdurl-35",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-modelscope-hub-36",
+      "relatedSpdxElement": "SPDXRef-Package-modelscope-36",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-mpmath-37",
+      "relatedSpdxElement": "SPDXRef-Package-modelscope-hub-37",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-multidict-38",
+      "relatedSpdxElement": "SPDXRef-Package-mpmath-38",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-mypy-39",
+      "relatedSpdxElement": "SPDXRef-Package-multidict-39",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-mypy-extensions-40",
+      "relatedSpdxElement": "SPDXRef-Package-mypy-40",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-networkx-41",
+      "relatedSpdxElement": "SPDXRef-Package-mypy-extensions-41",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-numpy-42",
+      "relatedSpdxElement": "SPDXRef-Package-networkx-42",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-openai-43",
+      "relatedSpdxElement": "SPDXRef-Package-numpy-43",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-packaging-44",
+      "relatedSpdxElement": "SPDXRef-Package-openai-44",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pathspec-45",
+      "relatedSpdxElement": "SPDXRef-Package-packaging-45",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pillow-46",
+      "relatedSpdxElement": "SPDXRef-Package-pathspec-46",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pip-47",
+      "relatedSpdxElement": "SPDXRef-Package-pillow-47",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pluggy-48",
+      "relatedSpdxElement": "SPDXRef-Package-pip-48",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-prompt-toolkit-49",
+      "relatedSpdxElement": "SPDXRef-Package-playwright-49",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-propcache-50",
+      "relatedSpdxElement": "SPDXRef-Package-pluggy-50",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-psutil-51",
+      "relatedSpdxElement": "SPDXRef-Package-prompt-toolkit-51",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pyarrow-52",
+      "relatedSpdxElement": "SPDXRef-Package-propcache-52",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pycparser-53",
+      "relatedSpdxElement": "SPDXRef-Package-psutil-53",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pydantic-54",
+      "relatedSpdxElement": "SPDXRef-Package-pyarrow-54",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pydantic-core-55",
+      "relatedSpdxElement": "SPDXRef-Package-pycparser-55",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-Pygments-56",
+      "relatedSpdxElement": "SPDXRef-Package-pydantic-56",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pytest-57",
+      "relatedSpdxElement": "SPDXRef-Package-pydantic-core-57",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pytest-asyncio-58",
+      "relatedSpdxElement": "SPDXRef-Package-Pygments-58",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-pytest-timeout-59",
+      "relatedSpdxElement": "SPDXRef-Package-pytest-59",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-python-docx-60",
+      "relatedSpdxElement": "SPDXRef-Package-pytest-asyncio-60",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-PyYAML-61",
+      "relatedSpdxElement": "SPDXRef-Package-pytest-timeout-61",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-regex-62",
+      "relatedSpdxElement": "SPDXRef-Package-python-docx-62",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-requests-63",
+      "relatedSpdxElement": "SPDXRef-Package-PyYAML-63",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-rich-64",
+      "relatedSpdxElement": "SPDXRef-Package-regex-64",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-safetensors-65",
+      "relatedSpdxElement": "SPDXRef-Package-requests-65",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-sentencepiece-66",
+      "relatedSpdxElement": "SPDXRef-Package-rich-66",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-setuptools-67",
+      "relatedSpdxElement": "SPDXRef-Package-safetensors-67",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-shellingham-68",
+      "relatedSpdxElement": "SPDXRef-Package-sentencepiece-68",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-sniffio-69",
+      "relatedSpdxElement": "SPDXRef-Package-setuptools-69",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-soundfile-70",
+      "relatedSpdxElement": "SPDXRef-Package-shellingham-70",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-sympy-71",
+      "relatedSpdxElement": "SPDXRef-Package-sniffio-71",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-tokenizers-72",
+      "relatedSpdxElement": "SPDXRef-Package-soundfile-72",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-torch-73",
+      "relatedSpdxElement": "SPDXRef-Package-sympy-73",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-torchaudio-74",
+      "relatedSpdxElement": "SPDXRef-Package-tokenizers-74",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-tqdm-75",
+      "relatedSpdxElement": "SPDXRef-Package-torch-75",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-transformers-76",
+      "relatedSpdxElement": "SPDXRef-Package-torchaudio-76",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-truststore-77",
+      "relatedSpdxElement": "SPDXRef-Package-tqdm-77",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-typer-78",
+      "relatedSpdxElement": "SPDXRef-Package-transformers-78",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-typing-extensions-79",
+      "relatedSpdxElement": "SPDXRef-Package-truststore-79",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-typing-inspection-80",
+      "relatedSpdxElement": "SPDXRef-Package-typer-80",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-tzdata-81",
+      "relatedSpdxElement": "SPDXRef-Package-typing-extensions-81",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-urllib3-82",
+      "relatedSpdxElement": "SPDXRef-Package-typing-inspection-82",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-wcwidth-83",
+      "relatedSpdxElement": "SPDXRef-Package-tzdata-83",
       "relationshipType": "DEPENDS_ON"
     },
     {
       "spdxElementId": "SPDXRef-Package-tuan-cli-0",
-      "relatedSpdxElement": "SPDXRef-Package-xxhash-84",
+      "relatedSpdxElement": "SPDXRef-Package-urllib3-84",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-tuan-cli-0",
+      "relatedSpdxElement": "SPDXRef-Package-wcwidth-85",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-tuan-cli-0",
+      "relatedSpdxElement": "SPDXRef-Package-xxhash-86",
       "relationshipType": "DEPENDS_ON"
     }
   ]

@@ -107,6 +107,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
         border-radius:var(--radius-md);padding:var(--space-1-5) var(--space-2);color:var(--color-text-muted);
         cursor:pointer;font-size:var(--text-xs);font-family:var(--font-ui);
         display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1-5);
+        text-decoration:none;white-space:nowrap;
         transition:background var(--duration-base) var(--ease-out),color var(--duration-base) var(--ease-out)}
   #sidebar .foot .tb-btn:hover{background:var(--color-hover);color:var(--color-text)}
   #sidebar .foot .tb-btn svg{flex:none}
@@ -719,6 +720,14 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   #mode-row #model-chip:hover{background:var(--color-accent-soft);color:var(--color-accent);border-color:var(--color-accent-bd)}
   #mode-row #model-chip .ml{font-family:var(--font-mono);font-size:var(--text-2xs);overflow:hidden;
                             text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+  /* 信息 chip (推理投入 effort / git 分支): 只读状态, 不响应 hover 点击。
+     用 id 而非 .info 类是为了在 updateGitChip 直接改 className 后样式仍生效。 */
+  #mode-row #t-effort,#mode-row #git-chip{background:var(--color-bg);color:var(--color-text-muted);
+                    border-color:var(--color-line-strong);cursor:default;max-width:180px}
+  #mode-row #t-effort:hover,#mode-row #git-chip:hover{background:var(--color-bg);color:var(--color-text-muted);
+                    border-color:var(--color-line-strong)}
+  #mode-row #git-chip.dirty{color:var(--color-warn);border-color:var(--color-warn)}
+  #mode-row #t-effort b,#mode-row #git-chip b{font-weight:var(--weight-medium);color:var(--color-text)}
   /* 当前模式一句话说明 (无 emoji) */
   #mode-hint{flex:1;min-width:0;font-size:var(--text-2xs);color:var(--color-text-faint);line-height:1.4;
              text-align:right;margin-left:var(--space-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -769,7 +778,8 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
                      font-family: var(--font-ui); font-size: var(--text-xs); font-weight: var(--weight-medium);
                      padding: 4px 12px; border-radius: var(--radius-full); cursor: pointer;
                      line-height: 1.4; transition: background var(--duration-base) var(--ease-out),
-                     color var(--duration-base) var(--ease-out); white-space: nowrap; }
+                     color var(--duration-base) var(--ease-out); white-space: nowrap;
+                     text-decoration: none; display: inline-flex; align-items: center; }
   #viewnav .vn-btn:hover { color: var(--color-text); background: var(--color-hover); }
   #viewnav .vn-btn.active { background: var(--color-accent); color: #fff; }
   /* 右面板打开时 viewnav 左移让位, 避免遮挡 rp-tabs (右上角悬浮钮与面板tab重叠) */
@@ -1055,6 +1065,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     <button class="vn-btn active" data-view-target="chat" type="button">对话</button>
     <button class="vn-btn" data-view-target="mh" type="button">动画</button>
     <button class="vn-btn" data-view-target="team" type="button">团队</button>
+    <a class="vn-btn" href="/web/graph" title="数据流图工作台">数据流图</a>
   </nav>
 
   <aside id="sidebar">
@@ -1084,6 +1095,10 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span data-i18n="web.settings">设置</span>
       </button>
+      <a class="tb-btn" id="btn-graph" href="/web/graph" title="数据流图工作台">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="3" r="1.4"/><circle cx="13" cy="3" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="3" cy="13" r="1.4"/><circle cx="13" cy="13" r="1.4"/><path d="M4.3 3.6 6.7 7M9.3 7l2.4-3.4M4.3 11.6 6.7 9M9.3 9l2.4 2.6"/></svg>
+        <span data-i18n="web.graph_workbench">数据流图</span>
+      </a>
       <span class="sp"></span>
     </div>
     <div class="foot" style="padding-top:var(--space-05,2px)"><div id="sidefoot">…</div></div>
@@ -1103,6 +1118,8 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
         <button class="chip mode-chip" data-mode="auto" role="radio" aria-checked="false" type="button" title="通用自动模式（代码+创意）"></button>
         <button class="chip mode-chip" data-mode="yolo" role="radio" aria-checked="false" type="button" title="高权限，敏感操作会先确认"></button>
         <button id="model-chip" class="chip" type="button" title="切换模型"><span class="ml">?</span></button>
+        <span id="t-effort" class="chip" title="推理投入 (effort)"></span>
+        <span id="git-chip" class="chip" title="git 分支"></span>
         <span id="mode-hint"></span>
       </div>
       <div id="think-pill"><span class="dot"></span><span id="think-label" data-i18n="web.thinking">思考中</span><span class="tt" id="think-time">0.0s</span></div>
@@ -2055,9 +2072,13 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     fetch('/api/info').then(function(r){return r.json();}).then(function(j){
       T=j.i18n||{};applyI18n();
       modelLabel=(j.model||'?').split('/').slice(-1)[0]||j.model||'';
-      /* 模式 chip 与模型 chip 的可见性: 数据来自 /api/info 的 mode / model 字段 */
+      /* 模式 chip 与模型 chip 的可见性: 数据来自 /api/info 的 mode / model 字段。
+         同时点亮推理投入 (effort) 与 git 分支两个只读状态 chip —— 此前这两个
+         chip 元素缺失且 loadInfo 未调用对应更新函数, 功能是死的 (静默 no-op)。 */
       updateModeChip(j.mode);
       updateModelChip(j);
+      updateEffortChip(j.effort);
+      updateGitChip(j.git);
       document.getElementById('ws-name').textContent=j.workspace||'';
       document.getElementById('sidefoot').textContent='TUAN Tuan-CLI · '+(j.workspace||'');
       /* 工作区信任: 首次打开未知目录时弹确认 (对标 TUI prompt_trust) */

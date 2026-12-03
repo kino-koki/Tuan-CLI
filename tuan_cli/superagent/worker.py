@@ -62,6 +62,11 @@ class Worker:
         self._thread: Optional[threading.Thread] = None
         self._pending_events: list[Trigger] = []
         self._events_lock = threading.Lock()
+        # 状态字段锁: _progress/_finished/_elapsed/_started_at/_last_progress_at/
+        # _finished_at/_result/_error 由 Worker 线程写 (run_loop/report_*),
+        # TUI 线程读 (status()/progress_age/last_progress_at), 无锁会读到
+        # 撕裂态 (如 _finished=True 但 _elapsed=0)。统一保护。
+        self._state_lock = threading.Lock()
         self._progress = ""
         self._result = ""
         self._error = ""
@@ -85,22 +90,25 @@ class Worker:
     def _run_loop(self) -> None:
         try:
             result = self.run_fn(self.ticket, self)
-            self._result = result or ""
-            self._finished = True
-            self._elapsed = time.time() - self._started_at
-            self._finished_at = time.time()
-            # 状态机: stop() 请求过 (should_stop) 且执行因协作式终止返回
-            # (如默认 runner 返回"已取消"), 应落 CANCELLED 而非 DONE,
-            # 避免"被取消的工单误报为可审阅结果"的非法迁移。
-            if self.should_stop:
+            with self._state_lock:
+                self._result = result or ""
+                self._finished = True
+                self._elapsed = time.time() - self._started_at
+                self._finished_at = time.time()
+                # 状态机: stop() 请求过 (should_stop) 且执行因协作式终止返回
+                # (如默认 runner 返回"已取消"), 应落 CANCELLED 而非 DONE,
+                # 避免"被取消的工单误报为可审阅结果"的非法迁移。
+                cancelled = self.should_stop
+            if cancelled:
                 self._report("cancelled", result=self._result, elapsed=self._elapsed)
             else:
                 self._report("done", result=self._result, elapsed=self._elapsed)
         except Exception as exc:  # noqa: BLE001
-            self._error = f"{type(exc).__name__}: {exc}"
-            self._finished = True
-            self._elapsed = time.time() - self._started_at
-            self._finished_at = time.time()
+            with self._state_lock:
+                self._error = f"{type(exc).__name__}: {exc}"
+                self._finished = True
+                self._elapsed = time.time() - self._started_at
+                self._finished_at = time.time()
             self._report("failed", error=self._error, elapsed=self._elapsed)
 
     def stop(self) -> None:
@@ -164,13 +172,15 @@ class Worker:
     # ---------------------------------------------------------- 汇报
 
     def report_progress(self, progress: str) -> None:
-        self._progress = progress
-        self._last_progress_at = time.time()
+        with self._state_lock:
+            self._progress = progress
+            self._last_progress_at = time.time()
         self._report("progress", progress=progress)
 
     def report_needs_input(self, question: str) -> None:
-        self._progress = question
-        self._last_progress_at = time.time()
+        with self._state_lock:
+            self._progress = question
+            self._last_progress_at = time.time()
         self._report("needs_input", progress=question)
 
     def note_activity(self) -> None:
@@ -180,19 +190,22 @@ class Worker:
         仅刷新 ``_last_progress_at``, 让 Watchdog 的时间戳化停滞判据
         能识别"仍在稳定产出"的 Worker, 避免稳定慢速流被误判为停滞。
         """
-        self._last_progress_at = time.time()
+        with self._state_lock:
+            self._last_progress_at = time.time()
 
     @property
     def last_progress_at(self) -> float:
         """最近一次实质进展的时间戳 (0 表示从未上报)。"""
-        return self._last_progress_at
+        with self._state_lock:
+            return self._last_progress_at
 
     @property
     def progress_age(self) -> float:
         """距上次进展的秒数 (未上报过则用启动以来时长, 视为"很旧")。"""
-        if self._last_progress_at <= 0:
-            return time.time() - self._started_at
-        return time.time() - self._last_progress_at
+        with self._state_lock:
+            if self._last_progress_at <= 0:
+                return time.time() - self._started_at
+            return time.time() - self._last_progress_at
 
     def _report(self, status: str, **kw: Any) -> None:
         payload = {"ticket_id": self.ticket.ticket_id, "status": status}
@@ -237,30 +250,32 @@ class WorkerPool:
     def dispatch(self, ticket: Ticket) -> str:
         """为工单分配 Worker 并启动执行。返回 worker_id (0 表示受限)。"""
         worker_id = ""
+        run_fn = self._make_runner()
+        worker = None
+        # 名额检查 + 注册在同一临界区: 否则并发 dispatch 可同时通过名额检查
+        # (active<max) 再各自注册, 导致超额定 Worker 并发执行。
         with self._lock:
             self._prune_finished()
             active = sum(1 for w in self._workers.values() if w.is_alive)
             if active >= self.max_workers:
                 return ""  # 名额已满 (Router 会标 BLOCKED)
             worker_id = f"wk-{uuid.uuid4().hex[:8]}"
-
-        run_fn = self._make_runner()
-        workdir = self._make_workdir(ticket, worker_id)
-        worker = Worker(
-            worker_id=worker_id,
-            ticket=ticket,
-            run_fn=run_fn,
-            report_callback=self._on_worker_report,
-            workdir=workdir,
-        )
-        with self._lock:
+            workdir = self._make_workdir(ticket, worker_id)
+            worker = Worker(
+                worker_id=worker_id,
+                ticket=ticket,
+                run_fn=run_fn,
+                report_callback=self._on_worker_report,
+                workdir=workdir,
+            )
             self._workers[worker_id] = worker
             self._ticket_to_worker[ticket.ticket_id] = worker_id
         # 注册到 EventBus: 让 Thread 订阅直通真正生效 (Subscription → Worker 直达,
         # 而非每次退化为 Router 重路由)。Worker 结束时会取消订阅 (见 _on_worker_report)。
-        if self.bus is not None:
+        if self.bus is not None and worker is not None:
             self.bus.register_worker(worker_id, worker)
-        worker.start()
+        if worker is not None:
+            worker.start()
         return worker_id
 
     def _make_runner(self) -> Callable[[Ticket, Worker], str]:
@@ -323,8 +338,15 @@ class WorkerPool:
         if worker_id:
             worker = self._workers.get(worker_id)
             if worker is not None:
-                worker.on_thread_event(trg)
-                return True
+                # 只投递到存活且未结束的 Worker: 若 Worker 已 _finished,
+                # 事件永远不被处理, 应返回 False 让 Router 重路由兜底
+                # (否则 Router 误以为已送达, 后续事件丢失)。
+                # _finished 读持 _state_lock (Worker 线程 run_loop 并发写终态)。
+                with worker._state_lock:
+                    finished = worker._finished
+                if worker.is_alive and not finished:
+                    worker.on_thread_event(trg)
+                    return True
         return False
 
     def stop_ticket(self, ticket_id: str) -> bool:
@@ -344,6 +366,28 @@ class WorkerPool:
         worker.stop()
         return True
 
+    def shutdown(self, timeout: float = 5.0) -> None:
+        """优雅停机: 请求所有 Worker 协作式终止并 join 其线程。
+
+        原实现无统一退出入口, daemon 线程随解释器强杀, 不 join ——
+        Worker 可能仍在写状态/回调时进程退出。shutdown 先 stop() 全部
+        (协作式), 再 join (限时), 之后清空注册表, 保证退出确定性。
+        """
+        with self._lock:
+            workers = list(self._workers.values())
+        for w in workers:
+            w.stop()
+        deadline = time.time() + timeout
+        for w in workers:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            if w._thread is not None:
+                w._thread.join(timeout=remaining)
+        with self._lock:
+            self._workers.clear()
+            self._ticket_to_worker.clear()
+
     def _prune_finished(self, now: Optional[float] = None) -> None:
         """裁剪保留期外的已结束 Worker (防长跑会话内存膨胀)。
 
@@ -356,11 +400,12 @@ class WorkerPool:
         Worker _finished=False, 不受影响, 订阅直通仍可达。
         """
         now = time.time() if now is None else now
-        stale = [
-            wid for wid, w in self._workers.items()
-            if w._finished and w._finished_at
-            and (now - w._finished_at) > self._finished_retention
-        ]
+        # 读 Worker 状态字段持 _state_lock (Worker 线程 run_loop 并发写终态)。
+        stale = []
+        for wid, w in self._workers.items():
+            with w._state_lock:
+                if w._finished and w._finished_at and (now - w._finished_at) > self._finished_retention:
+                    stale.append(wid)
         for wid in stale:
             self._workers.pop(wid, None)
             # 先收集再删除: 边遍历边改字典会抛 RuntimeError。
@@ -378,20 +423,25 @@ class WorkerPool:
                 # 状态字段从工单状态派生 (RUNNING/REVIEW/FAILED/NEEDS_INPUT…),
                 # 供 CLI/TUI 状态展示, 而非 CLI 里 get('status','?') 永远显示 ?。
                 st = getattr(w.ticket, "status", None)
-                status_val = st.value if st is not None else ("done" if w._finished else "running")
-                # 已结束 Worker 用实际耗时 (不再随 now 增长); 运行中用实时时长。
-                elapsed = w._elapsed if (w._finished and w._elapsed > 0) else (
-                    round(time.time() - w._started_at, 1) if w._started_at else 0.0
-                )
+                # Worker 状态字段与 Worker 线程 (run_loop/report_*) 并发读写:
+                # 持 _state_lock 读取, 避免读到 _finished=True 但 _elapsed=0 的撕裂态。
+                with w._state_lock:
+                    finished = w._finished
+                    elapsed = w._elapsed if (finished and w._elapsed > 0) else (
+                        round(time.time() - w._started_at, 1) if w._started_at else 0.0
+                    )
+                    progress = w._progress[:120]
+                    started_at = w._started_at
+                status_val = st.value if st is not None else ("done" if finished else "running")
                 out.append({
                     "worker_id": wid,
                     "ticket_id": w.ticket.ticket_id,
                     "title": w.ticket.title[:60],
                     "status": status_val,
                     "alive": w.is_alive,
-                    "finished": w._finished,
+                    "finished": finished,
                     "elapsed": round(elapsed, 1),
-                    "progress": w._progress[:120],
+                    "progress": progress,
                     "progress_age": round(w.progress_age, 1),  # 距上次进展秒数 (停滞判据)
                     "pending_events": len(w._pending_events),
                 })

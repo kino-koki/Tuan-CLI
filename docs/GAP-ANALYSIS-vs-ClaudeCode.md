@@ -5,7 +5,7 @@
 
 ## 对照基线
 
-| 维度 | Claude Code v2.1.289 | Tuan-CLI（当前 0.5.0） | 结论 |
+| 维度 | Claude Code v2.1.289 | Tuan-CLI（当前 0.5.3） | 结论 |
 |---|---|---|---|
 | Slash 命令 | ~80+（含 `/workflow` `/goal` `/design` `/code-review` 等） | 91 个（`SLASH_COMMAND_NAMES` 唯一命令，2026-11-22 补 `/watch` `/reach` `/approvals` 后核实） | **已对齐** |
 | CLI 子命令 | `claude ...` 全量 | 92 核心 + 扩展（含嵌套共 194） | 部分对齐 |
