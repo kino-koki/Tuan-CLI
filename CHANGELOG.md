@@ -9,6 +9,197 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
+## [Unreleased]
+
+### 公告 · API 冻结准备与 deprecation window 起算
+
+> 这是一份**破坏性变更治理公告**, 不是 1.0 发布声明。公共 API 仍处于 `0.x`
+> 未冻结阶段; 本节只确立「从现在起删东西要走什么流程」。正式冻结须经
+> `docs/API_FREEZE_REVIEW.md` 评审签字后另行公告。
+
+- **冻结候选面清单化**: 新增 `bench/api-contract.json`, 机器可读收录 6 个面
+  共 367 条 —— 95 个 Web API 端点 / 8 个包级导出 / 21 个配置键 /
+  42 个插件协议签名 / 11 个安全判定函数 / 95 个斜杠命令 + 95 个子命令。
+- **端点清单自动生成**: `docs/API_ENDPOINTS.md` 由
+  `scripts/api_contract.py --update` 从 `web/server.py` 的 `do_*` 分派生成,
+  禁止手改; `--check` 校验文档漂移。
+- **deprecation window 可执行化** (本公告的核心): 删除或改签名不再只靠自觉。
+  `bench/api-deprecations.json` 是唯一合法登记处, 由
+  `python scripts/api_contract.py --deprecate <face> <item> --remove-in <版本>
+  --reason ... --changelog ...` 写入; 登记必须带原因与 CHANGELOG 锚点,
+  且 `remove_in` 至少跨一个**小版本**。未登记就删除 → CI 直接红;
+  登记了但窗口未满 → 同样红; 窗口届满后删除 → 放行并在报告里列出。
+  **起算口径**: 在 `0.5.5` 登记条目, 最早 `0.6.0` 才允许移除。
+- **Web API 端完善**: 统一 `X-Tuan-API-Version: 1` / `X-Tuan-Contract`
+  响应头、新增免鉴权的 `GET /api/meta` 版本探测、`PATCH`/`TRACE`/`HEAD`
+  返回 405 JSON + `Allow`、`OPTIONS /api/*` 返回 204、请求体上限 10 MiB
+  (超限 413 / 畸形 Content-Length 400)、未捕获异常统一 500 JSON。
+  **既有载荷形状完全不变** (版本只走响应头), 对当前前端零破坏。
+- **包级导出对齐**: `tuan_cli/__init__.py` 用 PEP 562 惰性导出补齐
+  `Kernel` / `Plugin` / `plugin` / `ServiceContainer` / `MiddlewareEventBus`,
+  修掉 `docs/API_FREEZE.md` 声明冻结但 `__all__` 未导出的纸面契约问题。
+- **`tuan doctor` 兼容性体检**: 新增 `api_contract` 检查项, 现场重算契约面
+  与基线比对; 删除/改签名/文档漂移报 error, 新增报 ok 提示。
+- **CI 门禁**: `scripts/verify_doc_numbers.py` 接入契约门禁;
+  `.github/workflows/ci.yml` 新增 `API freeze contract gate`;
+  `publish.yml` 新增发布 tag 与包版本一致性校验。
+- **文档**: `docs/API_FREEZE.md` 新增 §6 Web API 冻结候选面、§7 契约快照与门禁;
+  `docs/ROADMAP.md` 阶段二勾选契约快照 / Web API 完善 / 导出对齐 / 契约测试 /
+  doctor 体检; 新增 `docs/API_FREEZE_REVIEW.md` 正式冻结评审清单。
+- **测试**: 新增 `tests/test_api_contract.py` (30 例) 与
+  `tests/test_api_deprecation.py` (27 例); 修复
+  `tests/test_dynamic_workflow.py` 在 xdist 并行下的一处竞态断言。
+
+### 续 · 冻结评审 D 组三面补齐 (9 个面 / 471 条)
+
+- **工具协议** (70 条): `tools/tiers.py` 的 `CORE_TOOLS` / `DEFERRED_TOOLS` /
+  `EXPOSURE_MODES` / `DEFAULT_EXPOSURE` 纳入 `bench/api-contract.json`。
+- **记忆与账本格式** (19 条): session.jsonl / security-audit.jsonl /
+  web_sessions.json 的落盘字段。**修正一处口径错误**: 初版按内存
+  `_SESSIONS[sid]` 取键, 误把 `forked_from` 列为磁盘字段; 现以
+  `web/_common.py::_serializable()` 为唯一权威, 并加回归测试锁住。
+- **生态桥接格式** (15 条): `ecosystem/detect.py` 的路径/键名常量 +
+  桥接模块固定文件名。顺带做**魔数收敛**: `.mcp.json` / `mcpServers` /
+  `mcp.servers` 此前散落在 detect / mcp_import / cmd_ecosystem 三处硬编码,
+  现统一为 `detect.py` 的 `CLAUDE_MCP_CONFIG` / `CLAUDE_MCP_ROOT_KEY` /
+  `MCP_SERVERS_KEY`, 行为不变但契约有了单一权威来源。
+- **基线内部整理**: 新增面刚落地、尚未发布时, 把 `path:` 前缀统一为语义更准的
+  `const:` 并按流程显式 `--update` 推进基线 (无外部消费者, CHANGELOG 留痕)。
+- **文档**: `docs/API_FREEZE.md` 新增 §8; `docs/ROADMAP.md` 阶段二 D 组转 ✅;
+  `docs/API_FREEZE_REVIEW.md` D1–D3 勾选「已快照化、待语义确认」,
+  并新增 D4–D6 三个仍需人工拍板的口径问题。
+- **测试**: 新增 `tests/test_api_contract_expanded.py` (18 例), 覆盖三个新面、
+  删除/改名检测、魔数收敛、落盘字段口径与 doctor 兼容性。
+
+### 续 · 弃用闭环与 Web API 端细化
+
+- **deprecation window 运行时闭环**: 登记弃用不再只是改一份 JSON ——
+  `_json()` 查弃用索引, 给命中的端点自动加 `X-Tuan-Deprecated`
+  (`since=...; remove_in=...`) 与 `X-Tuan-Deprecation-Window`
+  (`active` / `expired`) 响应头; `/api/meta` 新增 `deprecations` 计数。
+  不用逐端点手写 `DeprecationWarning`, 载荷零改动。
+- **`--diff` 差异报告**: 按契约面分组输出基线 vs 现场的新增/删除/
+  按窗口移除, 可直接贴进 PR; `--check` 仍是唯一判红入口。
+  `--report` 增加 `top_faces` / `total_items` / `deprecations` 摘要。
+- **结构化错误码**: 新增 `API_ERROR_CODES` (由 HTTP 状态码集中映射),
+  错误 envelope 只增 `code` 字段, `ok` / `error` 形状不变; 49 处既有
+  错误出口集中在 `_json` 一处自动生效, 调用点零改动。
+  `/api/meta` 新增 `error_codes` 列表。
+- **请求 ID**: 每个请求生成 `X-Tuan-Request-Id` (12 位 hex), 错误载荷同值,
+  未捕获异常日志带 request_id; OPTIONS 204 也带。成功载荷不新增任何字段。
+- **文档**: `docs/API_FREEZE.md` §6 补齐错误码/请求 ID/弃用信号行、
+  §7.1 补运行时闭环、新增 §9 三轮完善记录; `docs/API_ENDPOINTS.md`
+  自动重生成; 评审清单新增对应确认项。
+- **测试**: 新增 `tests/test_api_deprecation_runtime.py` (14 例) 与
+  `tests/test_api_error_codes.py` (13 例)。
+
+### 续 · Web 工作台一键呼出 (仅 CLI 侧)
+
+- **`tuan web` 一步呼出 (核心)**: PowerShell / CMD / 终端空窗口直接敲
+  `tuan web`, 服务起来后**自动打开默认浏览器**, 打印一块纯 ASCII 边框的
+  启动横幅 (URL / 工作区 / 模型 / 停止与快捷提示)。不必再先进 TUI 输
+  `/web`、也不必手动复制地址。此前 `cmd_web` 只把 URL 打到 stdout,
+  且端口 8090 被占用会直接崩。
+- **端口避让**: 新增 `tuan_cli/web/launcher.py`, `pick_port()` 从 8090
+  最多顺延 20 个端口; `--port 0` 交给内核随机分配; 全占用给出可操作提示。
+  就绪探测轮询公开的 `/api/meta`, **显式禁用系统代理** (有些环境设了
+  `HTTP_PROXY` 却没配 `no_proxy=127.0.0.1`, 会把回环探测发给代理)。
+- **开关**: `--no-open` 只起服务不弹浏览器; `TUAN_WEB_NO_OPEN=1` 供 CI /
+  远程会话全局关闭; 无图形环境 `webbrowser` 失败静默降级, 横幅仍留可复制
+  URL。Windows 下 `webbrowser` 失败时用 `os.startfile` 兜底。
+- **横幅兼容**: 只用 ASCII 边框 + 中文, **不输出 ANSI 转义** 与
+  box-drawing 字符, PowerShell 5.1 / CMD 老控制台不会显示成乱码。
+- **`/web` 统一**: TUI 里的 `/web` 复用同一个 `pick_port()` (不再各写一份),
+  横幅加一句「下次可直接敲 tuan web 一步呼出」。
+- **前端体验完善 (设计语言完全遵照)**: 按「完整保持原仓库设计语言与其特色,
+  **仅做体验完善微调**」的口径, 工作台的视觉增强**保留并做实**: 首屏副标题
+  与 5 个一键示例、消息淡入、hero 极淡品牌光晕、焦点环、减少动效支持、
+  窄屏按需展开侧栏。所有新增样式**严格走原令牌表**
+  (`--color-*` / `--space-*` / `--radius-*` 统一 3px / `--font-ui` /
+  `--duration-base --ease-out` / `--p-focus-ring` / `--z-*` / `--shadow-*`),
+  不引入任何硬编码色值、新圆角、新字体或新宽度断点; 且**不覆盖任何既有
+  规则** —— 原 760/640/480 三档响应式逐字保留, 640 档 64px 图标条仍是
+  收起态, 只在 `body.side-open` 时按需展开为 264px 浮层 (`--p-sidebar-w`)。
+  TUAN 粒子呼吸欢迎屏、青奈暖纸底 + 深青柠令牌、hero 空会话版式、
+  深浅主题、i18n、断网可用全部原样保留。
+  `tests/test_web_frontend_polish.py` 逐项锁住「令牌表真源零改动 +
+  原特色锚点 + 完善层令牌合规 + 不覆盖原规则」。
+
+### 续 · 自动呼出逻辑收口
+
+- **修复真 bug**: `launch_browser_async()` 旧实现忽略了就绪探测
+  `check(url)` 的返回值, **服务没就绪也照样弹浏览器**, 用户只会看到
+  「连接被拒」。现在就绪失败就干脆不弹, 让横幅里可复制的 URL 成为唯一出口。
+- **结果闭环**: 新增 `on_result(ok, reason)` 回调 (`opened` /
+  `open_failed` / `not_ready`); 失败时 `cmd_web` 补一行可操作提示,
+  成功时保持横幅干净, 回调内异常一律吞掉不影响服务。
+- **横幅措辞诚实化**: 「浏览器已自动打开」→「正在呼出浏览器」,
+  与异步事实一致 (不再在打开前就宣称成功)。
+- **测试**: `tests/test_web_launcher.py` 与
+  `tests/test_web_frontend_polish.py` (设计语言守护, 含真实 HTTP
+  首页与 `node --check` 全量 JS 语法校验)。
+  **契约快照仍是 9 面 471 条, 零改动**。
+
+### 续 · 启动体验收口 (CLI 侧)
+
+- **不再重复起服务**: 两个进程同时写同一份 `web_sessions.json` 会互相覆盖
+  会话。现在先探测目标端口是否已是运行中的 tuan 工作台 (只读公开的
+  `/api/meta`, 用 `baseline` + `request_id_header` + `error_codes` 等
+  4 个独有字段组合识别, 不会误认别的服务), 是则**直接呼出已有实例**,
+  不构建 kernel、不启动第二个服务, 并打印「不持有服务 / 请到原终端
+  Ctrl+C」的专用横幅。用户显式给了 `--workspace` / `--port 0` /
+  `--no-reuse` 时尊重其意图, 仍另起一个。
+- **修真 bug: 非回环绑定打不开浏览器**: `--host 0.0.0.0` 时
+  `serve_forever` 传给横幅的是 `http://0.0.0.0:8090`, Chrome/Edge 在
+  Windows 上直接拒绝、就绪探测也连不通。新增 `normalize_server_url()`
+  把通配监听地址换成 `127.0.0.1`, **只改展示与探测地址, 不改真正绑定
+  的地址, 也不动 `server.py`**; 具体内网 IP 保持原样。
+- **少让人猜**: 端口顺延会在横幅写明「请求 8090 已占用, 自动顺延到
+  8091」; 通配绑定写明地址已换回环; `--workspace` 指向不存在的目录会
+  提示「文件树可能为空」。
+- **优雅收尾**: `serve_forever` 返回后补一行「服务已停止, 会话已保存」;
+  绑定失败时不打这行, 不假装成功。
+- **开关**: 新增 `--no-reuse`; 复用路径的浏览器呼出是**同步**的
+  (本命令马上返回, 不能交给 daemon 线程)。
+- **测试**: `tests/test_web_launcher.py` 52 例 (新增真实 `/api/meta`
+  识别 + 不误认别的服务、地址规范化、复用/`--no-reuse`/显式工作区/
+  `--port 0` 各分支、通配绑定、顺延提示、缺失工作区、收尾提示);
+  `tests/test_web_frontend_polish.py` 保持设计语言守护不变。
+  **契约快照仍是 9 面 471 条零改动**。
+
+### 续 · 澄清: 体验增强不是撤销, 是「遵照原语言」重做
+
+用户口径澄清: 「完整保持原仓库设计语言与其特色」**不等于**把之前加过的
+体验改进全部撤掉, 而是要求这些改进**严格使用原设计语言**。
+
+- **恢复并重做**了首屏副标题 / 一键示例卡 / 消息淡入 / hero 品牌光晕 /
+  `:focus-visible` / `prefers-reduced-motion` / 窄屏展开。与早期版本相比,
+  这次的差别是**不再另起一套视觉语言**:
+  - 示例卡沿用 `.chip` 语言 (3px 圆角 / 发丝线 / `--color-surface` 底 /
+    hover 用 `--color-accent-soft` + `--color-accent-bd`), 去掉了位移抬升
+    这类偏现代 SaaS 的动效, 改用色彩与描边变化, 贴合青奈雕版感;
+  - 焦点环改用原令牌 `--p-focus-ring`, 不再自定 2px outline;
+  - 发送按钮 hover / 代码块细边框原规则里已有, 不再重复声明;
+  - **窄屏不再替换 640 档**: 收起态仍是原样 64px 图标条 (原规则逐字不动),
+    汉堡按钮半嵌在侧栏右缘 (`position:absolute` 相对原已 `relative` 的
+    `#sidebar`), 只在 `body.side-open` 时把侧栏浮起为 264px; 复用原 640px
+    断点, 没有新增 720px 之类的第四档。
+- **令牌表真源 `assets/tuan-web.css` 与云端 `9ac20ac` 逐字节一致**
+  (SHA256 `f6d4963dcc05433…`), 一行没改。
+- 守护测试从「frontend.py 逐字节一致」改为**语义守护**: 令牌表哈希 +
+  原特色锚点 + 原 640 档逐字保留 + 完善层无硬编码色值/非令牌圆角/新断点
+  + 每处 `#sidebar{` 必须带 `body.side-open` 作用域 + 增强元素存在 +
+  `@` 前缀语义 + `node --check` + 真实 HTTP 首页。共 22 例。
+- 前端 JS 仍是**独立 IIFE**, 不改任何既有函数 / 事件绑定 / API 调用。
+  **契约快照仍是 9 面 471 条, 零改动**。
+
+### 尚未完成 (需要维护者决策, 代码不代为宣布)
+
+1. `docs/API_FREEZE_REVIEW.md` 逐项评审并签字, 把 §6 的「冻结候选面」
+   正式转为「冻结面」;
+2. 一个完整小版本的过渡期观察 (本公告已起算);
+3. 之后才按 `VERSION_POLICY.md` 启用 `1.0`。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

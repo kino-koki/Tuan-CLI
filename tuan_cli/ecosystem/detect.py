@@ -38,6 +38,12 @@ HERMES_PROFILES = "profiles"
 HERMES_SOUL = "SOUL.md"
 HERMES_CONFIG = "config.yaml"
 
+# MCP 配置桥接的权威字面量 (此前散落在 detect / mcp_import / cmd_ecosystem
+# 三处硬编码, 改一处漏两处)。冻结快照直接从这里的模块级常量提取。
+CLAUDE_MCP_CONFIG = ".mcp.json"      # Claude Code 项目级 MCP 配置文件名
+CLAUDE_MCP_ROOT_KEY = "mcpServers"   # .mcp.json 里的顶层键
+MCP_SERVERS_KEY = "mcp.servers"      # tuan / Hermes 配置里的 server 键
+
 
 @dataclass
 class AssetSummary:
@@ -228,12 +234,12 @@ class EcosystemProbe:
         """统计 Claude 项目 .mcp.json 的 server 数 (claude_code 生态口径)。"""
         n = 0
         if self.workspace is not None:
-            mcp_json = self.workspace / ".mcp.json"
+            mcp_json = self.workspace / CLAUDE_MCP_CONFIG
             if mcp_json.exists():
                 try:
                     import json
                     data = json.loads(mcp_json.read_text(encoding="utf-8"))
-                    servers = data.get("mcpServers", {}) if isinstance(data, dict) else {}
+                    servers = data.get(CLAUDE_MCP_ROOT_KEY, {}) if isinstance(data, dict) else {}
                     n += len(servers) if isinstance(servers, dict) else 0
                 except Exception as exc:  # noqa: BLE001 - 畸形 JSON 只计 0
                     log.warning("EcosystemProbe._count_claude_mcp(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)

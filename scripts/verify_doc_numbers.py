@@ -457,6 +457,30 @@ def check_stale_claims() -> List[str]:
     return problems
 
 
+def check_api_contract_gate() -> List[str]:
+    """API 冻结契约门禁 (docs/API_FREEZE.md §7)。
+
+    与 ``scripts/api_contract.py --check`` 同源: 现场重算 6 个冻结候选面,
+    校验删除/改签名、端点文档漂移、冻结声明与实现漂移。挂在这里是因为
+    云端 CI 已经有 ``verify_doc_numbers.py`` 这一步, 合并工作流补丁即生效。
+    """
+    problems: List[str] = []
+    try:
+        from tuan_cli.api_contract import collect_contract, compatibility_report
+        from scripts.api_contract import declaration_drift
+    except Exception as exc:  # noqa: BLE001
+        return [f"无法加载 API 契约门禁: {exc}"]
+    report = compatibility_report()
+    for item in list(report.get("breaking", [])) + list(report.get("doc_drift", [])):
+        problems.append(f"API 契约: {item}")
+    try:
+        for item in declaration_drift(collect_contract()):
+            problems.append(f"API 契约: {item}")
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"API 契约: 现场收集失败: {exc}")
+    return problems
+
+
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="核对对外文档中的数量/版本/基准声明")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
@@ -501,6 +525,7 @@ def main(argv: List[str] | None = None) -> int:
     problems.extend(check_benchmark_snapshot())
     problems.extend(check_stale_claims())
     problems.extend(check_learning_docs_consistency())
+    problems.extend(check_api_contract_gate())
     if bench:
         problems.extend(check_benchmark_consistency(bench))
 

@@ -242,7 +242,7 @@ _CMD_META: dict[str, str] = {
     "/resume": "恢复历史会话",
     "/session": "会话管理 (无参列出; /session <编号|会话id|latest> 恢复)",
     "/checkpoint": "会话检查点 (save/restore/list)",
-    "/web": "启动本地 Web 工作台 (无参数) 或快捷联网",
+    "/web": "启动本地 Web 工作台 (也可在终端直接敲 tuan web 一步呼出) 或快捷联网",
     "/watch": "观看视频: 字幕优先转写 + 档位抽帧 (/watch <路径|URL> [问题] [--detail 档位])",
     "/reach": "多平台联网读取能力层 (/reach <URL> | /reach doctor | /reach channels)",
     "/approvals": "审批三档切换 (Codex 同款): read-only / auto / full-access",
@@ -554,22 +554,16 @@ def _cmd_web(agent: Any, arg: str) -> None:
 
 
 def _launch_web_workbench(agent: Any) -> None:
-    """在后台线程启动本地 Web 工作台 (不阻塞 TUI), 打印访问地址。"""
-    import socket
+    """在后台线程启动本地 Web 工作台 (不阻塞 TUI), 打印访问地址。
+
+    端口避让与 ``tuan web`` 共用 ``web.launcher.pick_port``, 不再各写一份。
+    想在终端空窗口一步呼出工作台, 用 ``tuan web`` (会自动开浏览器)。
+    """
     import threading
 
     from ..app import build_kernel
     from ..web import WebServer
-
-    def _pick_port(start: int = 8090) -> int:
-        for port in range(start, start + 20):
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                try:
-                    s.bind(("127.0.0.1", port))
-                    return port
-                except OSError:
-                    continue
-        return start
+    from ..web.launcher import pick_port
 
     try:
         kernel = getattr(agent, "kernel", None)
@@ -581,7 +575,10 @@ def _launch_web_workbench(agent: Any) -> None:
         config = getattr(agent, "config", None)
         provider = config.get("model.provider", "unknown") if config is not None else "unknown"
         model = config.get("model.model", "unknown") if config is not None else "unknown"
-        port = _pick_port()
+        try:
+            port = pick_port("127.0.0.1", 8090)
+        except OSError:
+            port = 0  # 8090~8109 全占用 -> 交给内核分配, 不让 TUI 报错
         server = WebServer(kernel, workspace, port=port,
                            model_label=f"{provider}/{model}",
                            engine_label="tuan_cli (TUI 内嵌)")
@@ -593,6 +590,7 @@ def _launch_web_workbench(agent: Any) -> None:
             # TUI 内桥接后进入界面; 独立 CLI (tuan web) 不受影响
             ui.success(f"Web 工作台已启动: {url}")
             ui.info(f"工作区: {ws}  ·  模型: {mdl}")
+            ui.info("在浏览器打开上面的地址; 下次可直接敲 tuan web 一步呼出")
 
         threading.Thread(
             target=lambda: server.serve_forever(banner=_banner), daemon=True

@@ -1047,6 +1047,87 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   .tg-cap-src { font-size: 10px; color: var(--color-accent); }
   .tg-cap-desc { font-size: 10px; color: var(--color-text-faint); line-height: 1.4; }
   .gh-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* =================================================================
+     体验完善层 —— 严格沿用青奈设计令牌, 只做增量微调
+     -----------------------------------------------------------------
+     约束: 不引入任何新色值 / 新圆角 / 新字体 / 新断点;
+           不覆盖任何既有规则 (原 760/640/480 三档响应式逐字保留);
+           原 640px 档的 64px 图标条仍是收起态, 只在 body.side-open
+           时按需展开为完整侧栏浮层。
+     ================================================================= */
+
+  /* 首屏: 副标题 + 一键示例 (沿用 .chip 语言: 3px 圆角 / 发丝线 / surface 底) */
+  #greet-sub{display:none}
+  body.hero #greet-sub{display:block;width:100%;text-align:center;
+      font-family:var(--font-ui);font-size:var(--text-xs);
+      color:var(--color-text-faint);line-height:1.7;
+      padding:0 0 var(--space-3);
+      animation:greetIn .5s var(--ease-out) .08s both}
+  #starter-row{display:none}
+  body.hero #starter-row{display:flex;flex-wrap:wrap;justify-content:center;
+      gap:var(--space-2);max-width:var(--p-content-max);
+      margin:var(--space-3) auto 0;padding:0 var(--space-2)}
+  .starter{font-family:var(--font-ui);font-size:var(--text-xs);line-height:1.5;
+      color:var(--color-text-muted);background:var(--color-surface);
+      border:var(--p-hairline) solid var(--color-line-strong);
+      border-radius:var(--radius-md);
+      padding:var(--space-2) var(--space-3);cursor:pointer;
+      transition:color var(--duration-base) var(--ease-out),
+                 background var(--duration-base) var(--ease-out),
+                 border-color var(--duration-base) var(--ease-out)}
+  .starter:hover{color:var(--color-text-strong);
+      background:var(--color-accent-soft);border-color:var(--color-accent-bd)}
+  .starter:active{background:var(--color-hover)}
+
+  /* 微动效与焦点: 一律用原缓动 / 原焦点环令牌 */
+  .msg{animation:msgIn .26s var(--ease-out) both}
+  @keyframes msgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  body.hero #main{background-image:radial-gradient(ellipse 60% 42% at 50% 38%,
+      var(--color-accent-soft) 0%, transparent 72%)}
+  :focus-visible{box-shadow:var(--p-focus-ring)}
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms !important;
+      animation-iteration-count:1 !important;transition-duration:.01ms !important}
+  }
+
+  /* 窄屏「按需展开」: 默认仍是原 640 档 64px 图标条, 不改动它。
+     按钮半嵌在侧栏右缘 (position:absolute 相对 #sidebar, 原已 relative),
+     不悬浮进主内容区, 因此不遮挡消息也不与 #viewnav 打架。 */
+  #menu-toggle{display:none}
+  #side-scrim{display:none}
+  body.side-open #menu-toggle{display:none}
+  @media (max-width:640px){
+    #menu-toggle{display:flex;align-items:center;justify-content:center;
+      position:absolute;top:var(--space-4);right:calc(-1 * var(--space-3));
+      z-index:var(--z-pop);width:26px;height:26px;
+      font-family:var(--font-ui);font-size:var(--text-xs);
+      color:var(--color-text-muted);background:var(--color-surface-raised);
+      border:var(--p-hairline) solid var(--color-line-strong);
+      border-radius:var(--radius-md);box-shadow:var(--shadow-pop);cursor:pointer;
+      transition:color var(--duration-base) var(--ease-out),
+                 background var(--duration-base) var(--ease-out)}
+    #menu-toggle:hover{color:var(--color-text);background:var(--color-hover)}
+    #side-scrim{display:block;position:fixed;inset:0;
+      z-index:calc(var(--z-modal) - 1);background:var(--color-scrim-strong);
+      opacity:0;pointer-events:none;
+      transition:opacity var(--duration-base) var(--ease-out)}
+    body.side-open #side-scrim{opacity:1;pointer-events:auto}
+    /* 展开态才浮起; 收起态的 width:64px / min-width:64px 原规则完全不动 */
+    body.side-open #sidebar{position:fixed;left:0;top:0;bottom:0;
+      z-index:var(--z-modal);width:var(--p-sidebar-w);
+      min-width:var(--p-sidebar-w);box-shadow:var(--shadow-lg)}
+    body.side-open #newbtn{justify-content:flex-start;
+      padding:var(--space-4) var(--space-3) var(--space-2)}
+    body.side-open #newbtn .lbl{display:inline}
+    body.side-open #sidebar .foot{flex-direction:row;align-items:center;
+      gap:var(--space-1)}
+    body.side-open #sidefoot{display:block}
+    body.hero #starter-row .starter{padding:var(--space-1-5) var(--space-2)}
+  }
+  /* 非 chat 视图一律不出现抽屉控件 */
+  body:not([data-view="chat"]) #menu-toggle,
+  body:not([data-view="chat"]) #side-scrim{display:none !important}
 </style>
 </head>
 <body data-view="chat">
@@ -1058,6 +1139,10 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   </nav>
 
   <aside id="sidebar">
+    <!-- 窄屏按需展开把手 (默认隐藏; 原 64px 图标条收起态不变) -->
+    <button id="menu-toggle" type="button" aria-label="展开会话列表" aria-expanded="false" title="展开会话列表">
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
+    </button>
     <div class="brand"><span class="mark"></span><span class="tuan">TUAN</span></div>
     <button id="newbtn">
       <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
@@ -1088,11 +1173,13 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     </div>
     <div class="foot" style="padding-top:var(--space-05,2px)"><div id="sidefoot">…</div></div>
   </aside>
+  <div id="side-scrim" aria-hidden="true"></div>
   <main id="main">
     <div id="msgs">
       <div id="welcome">
         <canvas id="tuan-canvas"></canvas>
         <div id="greet"></div>
+        <div id="greet-sub">从一条消息开始 · 支持 @ 引用文件 / ! 执行命令 / 拖拽上传</div>
       </div>
     </div>
     <div id="inputbar">
@@ -1118,6 +1205,14 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8L14 2.5 8 13.5V8.5"/><path d="M2.5 8l5.5.5"/></svg>
         </button>
         <button id="stop">■ 停止</button>
+      </div>
+      <!-- 首屏一键示例: 沿用 .chip 语言; 点一下填入输入框, 立刻可编辑/发送 -->
+      <div id="starter-row" aria-label="快捷开始">
+        <button class="starter" type="button" data-prompt="介绍一下这个仓库的结构和主要模块">了解这个仓库</button>
+        <button class="starter" type="button" data-prompt="审查当前改动，指出潜在问题并给出修复建议">审查当前改动</button>
+        <button class="starter" type="button" data-prompt="把 README 整理得更清晰，补充快速开始">整理文档</button>
+        <button class="starter" type="button" data-prompt="@">引用一个文件</button>
+        <button class="starter" type="button" data-prompt="!">执行一条命令</button>
       </div>
     </div>
   </main>
@@ -4468,6 +4563,51 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   })();
 
 })();
+
+  /* =================================================================
+     体验完善层 JS —— 独立 IIFE, 只通过 DOM 与既有输入框交互,
+     不改动任何既有函数 / 事件绑定 / API 调用。
+     ================================================================= */
+  (function(){
+    var inp=document.getElementById('inp');
+    var toggle=document.getElementById('menu-toggle');
+    var scrim=document.getElementById('side-scrim');
+
+    function setSide(open){
+      document.body.classList.toggle('side-open',open);
+      if(toggle){
+        toggle.setAttribute('aria-expanded',open?'true':'false');
+        toggle.setAttribute('aria-label',open?'收起会话列表':'展开会话列表');
+      }
+    }
+    if(toggle)toggle.addEventListener('click',function(){
+      setSide(!document.body.classList.contains('side-open'));
+    });
+    if(scrim)scrim.addEventListener('click',function(){setSide(false);});
+    document.addEventListener('keydown',function(e){
+      if(e.key==='Escape'&&document.body.classList.contains('side-open'))setSide(false);
+    });
+    /* 窄屏点会话 / 新建后自动收起, 少一次手动关闭 */
+    ['sessions','newbtn'].forEach(function(id){
+      var el=document.getElementById(id);
+      if(el)el.addEventListener('click',function(){setSide(false);});
+    });
+
+    var starters=document.getElementById('starter-row');
+    if(starters&&inp)starters.addEventListener('click',function(e){
+      var btn=(e.target&&e.target.closest)?e.target.closest('.starter'):null;
+      if(!btn)return;
+      inp.value=btn.getAttribute('data-prompt')||'';
+      inp.focus();
+      /* 触发既有 input 监听: autoGrow / updateMention / updateSlash。
+         填 "@" 会立刻拉起文件引用面板 (正则 /(?:^|\s)@([^\s@]*)$/ 匹配
+         空查询); 注意别带尾空格 —— "@ " 反而弹不出来。填 "!" 后接着敲
+         命令, 回车由 sendMsg 走安全引擎执行。 */
+      inp.dispatchEvent(new Event('input',{bubbles:true}));
+      if(inp.setSelectionRange){var n=inp.value.length;inp.setSelectionRange(n,n);}
+    });
+  })();
+
 </script>
 </body>
 </html>

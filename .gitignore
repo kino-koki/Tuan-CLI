@@ -147,6 +147,10 @@ __pycache__/
 # 其余基准生成的 json 一律不入库。双跑对比报告是本地运行产物, 不入库
 # (数字只有在两端点都可用时才有意义, 由使用者本地重跑生成)。
 bench/*.json
+# 例外: API 冻结契约基线是源码级契约 (不是可再生的基准结果), 必须随仓库走。
+!bench/api-contract.json
+# 例外: deprecation window 登记同样是源码级契约, 必须随仓库走。
+!bench/api-deprecations.json
 !bench/security-bench.json
 bench/vs_report.md
 bench/vs_report.html

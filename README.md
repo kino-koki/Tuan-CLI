@@ -23,6 +23,7 @@
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
 - 🎯 **Quick reference:** `tuan help quickstart` — shows the quick start guide directly in the terminal
+- 🌐 **Web workbench in one command:** `tuan web` — starts the local server and opens your browser automatically (no TUI, no `/web`, no copy-paste). Reuses an already-running workbench instead of starting a second one; use `--no-open` on headless/CI machines and `--no-reuse` to force a separate instance.
 
 ---
 

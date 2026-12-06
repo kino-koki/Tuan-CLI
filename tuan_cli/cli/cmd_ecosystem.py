@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 from ..config import Config
 from ._ui_singleton import console
 from ..ui.format import Table
+from ..ecosystem.detect import CLAUDE_MCP_CONFIG
 
 if TYPE_CHECKING:
     from ..ecosystem.detect import EcosystemProbe
@@ -225,7 +226,7 @@ def _import_mcp(args: Any, config: Any, probe: Any, sources: tuple) -> int:
 
     servers = []
     if "claude_code" in sources and probe.workspace is not None:
-        servers += parse_claude_mcp_json(probe.workspace / ".mcp.json")
+        servers += parse_claude_mcp_json(probe.workspace / CLAUDE_MCP_CONFIG)
     if "hermes" in sources and probe.hermes_home is not None:
         servers += parse_hermes_config(probe.hermes_home / "config.yaml")
     result = import_mcp_servers(
@@ -334,7 +335,7 @@ def _cmd_link(args: Any) -> int:
     if workspace:
         from ..ecosystem.mcp_import import export_to_claude_mcp_json
 
-        dest = Path(workspace) / ".mcp.json"
+        dest = Path(workspace) / CLAUDE_MCP_CONFIG
         result = export_to_claude_mcp_json(
             [server_entry], dest, include_env=False,
         )

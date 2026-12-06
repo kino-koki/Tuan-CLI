@@ -28,8 +28,15 @@ def register_core_runtime(sub: Any) -> None:
         "web", help="本地 Web 工作台: 启动服务 (DeepSeek-harness 风格) 或只读体检持久化状态"
     )
     pw.add_argument("--host", default=None, help="监听地址 (默认 127.0.0.1)")
-    pw.add_argument("--port", type=int, default=0, help="监听端口 (默认 8090)")
+    pw.add_argument("--port", type=int, default=8090,
+                    help="监听端口 (默认 8090; 占用自动顺延, 0 = 系统随机分配)")
     pw.add_argument("--workspace", default=None, help="工作区路径 (默认当前目录)")
+    pw.add_argument("--no-open", dest="no_open", action="store_true",
+                    help="只启动服务, 不自动打开浏览器 (远程/CI/无图形环境; "
+                         "也可用环境变量 TUAN_WEB_NO_OPEN=1)")
+    pw.add_argument("--no-reuse", dest="no_reuse", action="store_true",
+                    help="已有工作台在运行也强制另起一个 (避免端口顺延复用; "
+                         "两个实例会写同一份会话文件, 一般不推荐)")
     pw.set_defaults(func="cmd_web")
     pwsub = pw.add_subparsers(dest="web_cmd", required=False)
     # audit (只读体检, 第 115 个独特功能)

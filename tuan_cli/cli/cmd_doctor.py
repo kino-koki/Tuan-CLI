@@ -662,6 +662,39 @@ def _check_dsh_plugins() -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ 主编排
 
 
+def _check_api_contract() -> list[dict[str, Any]]:
+    """API 冻结契约兼容性体检 (ROADMAP 阶段二 / docs/API_FREEZE.md §7)。
+
+    现场重算 6 个冻结候选面并与 ``bench/api-contract.json`` 比对:
+    删除/改签名/文档漂移 = error, 新增 = ok 提示, 契约工具自身不可用 = warn
+    (不让工具故障把整条体检误判成用户环境错误)。
+    """
+    try:
+        from ..api_contract import BASELINE, compatibility_report
+        report = compatibility_report()
+    except Exception as exc:  # noqa: BLE001 - doctor 不能因契约工具崩掉
+        # 审计链要求: 宽 except 必须留日志或重抛, 不能静默吞掉。
+        log.warning("_check_api_contract(): 契约体检未完成: %s", exc)
+        return [_f("api_contract", "warn",
+                   f"API 契约体检未完成: {exc}")]
+    problems = (list(report.get("breaking", []))
+                + list(report.get("doc_drift", [])))
+    if problems:
+        return [_f("api_contract", "error",
+                   "API 契约与冻结基线不兼容 (删除/改签名需走 deprecation window)",
+                   detail="; ".join(problems[:8]), path=BASELINE)]
+    additions = list(report.get("additions", []))
+    faces = report.get("faces", {})
+    total = sum(v for v in faces.values() if isinstance(v, int))
+    top = len({k.split(".")[0] for k in faces})
+    face_detail = ", ".join(f"{k}={v}" for k, v in sorted(faces.items()))
+    detail = (f"{top} 个契约面 (摊平 {len(faces)} 组) / {total} 条"
+              f" [{face_detail}]"
+              + (f" · 新增 {len(additions)} 条 (只增不改, 允许)" if additions else ""))
+    return [_f("api_contract", "ok", "API 契约与冻结基线兼容",
+               detail=detail, path=BASELINE)]
+
+
 def run_checks(
     workspace: Optional[Path] = None,
     *,
@@ -679,6 +712,7 @@ def run_checks(
     findings += _check_env(home, workspace, fix)
     findings += _check_cache(home)
     findings += _check_dsh_plugins()
+    findings += _check_api_contract()
     if network:
         findings += _check_network(home)
     return findings

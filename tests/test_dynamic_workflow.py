@@ -319,19 +319,33 @@ def _make_running_workflow(store, wf_id, step_status, task_states, name="崩溃�
     })
 
 
-def test_resume_all_recycles_running_step_and_reruns(tmp_path):
-    """崩溃后 running 步骤被回收为 pending, resume 后重跑至 done。"""
+def test_resume_all_recycles_running_step_and_reruns(tmp_path, monkeypatch):
+    """崩溃后 running 步骤被回收为 pending, resume 后重跑至 done。
+
+    分两段验证: ``resume_all()`` 末尾会立刻 ``_kick`` 起后台编排线程, 该线程
+    会把刚复位成 pending 的步骤重新置为 running。旧实现在 resume_all() 返回后
+    直接读盘断言 pending, 是一个竞态假设 —— 单进程跑几乎总过, xdist 并行
+    (CPU 竞争) 下偶发红。冻结前 CI 必须稳定, 因此先挂起 kick 只验回收落盘,
+    再显式启动重跑。
+    """
     eng = DynamicWorkflowEngine(tmp_path, pool_factory=lambda e: FakePool(_always_ok))
     wf_id = "wf-crash1"
     _make_running_workflow(eng.store, wf_id, "running", [("S1T1", "running")])
 
-    resumed = eng.resume_all()
-    assert wf_id in resumed
-    # running 任务被复位成 pending, 步骤回到 pending
-    rec = eng.store.get(wf_id)
-    assert rec["steps"][0]["status"] == "pending"
-    assert rec["steps"][0]["tasks"][0]["status"] == "pending"
+    kicks: list[str] = []
+    original_kick = eng._kick
+    with monkeypatch.context() as m:
+        m.setattr(eng, "_kick", lambda w: kicks.append(w))
+        resumed = eng.resume_all()
+        assert wf_id in resumed
+        assert kicks == [wf_id]
+        # running 任务被复位成 pending, 步骤回到 pending
+        rec = eng.store.get(wf_id)
+        assert rec["steps"][0]["status"] == "pending"
+        assert rec["steps"][0]["tasks"][0]["status"] == "pending"
 
+    for w in kicks:
+        original_kick(w)
     assert _wait_status(eng, wf_id, {"done"}) == "done"
     assert eng.result(wf_id)["ok_tasks"] == 1
 

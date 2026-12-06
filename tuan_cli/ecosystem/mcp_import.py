@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import _yaml as yaml  # 后端门面: 有 PyYAML 用 PyYAML, 否则用内置 stdlib 实现
+from .detect import CLAUDE_MCP_ROOT_KEY, MCP_SERVERS_KEY
 
 import logging
 log = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ def parse_claude_mcp_json(path: Path) -> list[dict[str, Any]]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"解析 {path} 失败: {exc}") from exc
-    servers = data.get("mcpServers", {}) if isinstance(data, dict) else {}
+    servers = data.get(CLAUDE_MCP_ROOT_KEY, {}) if isinstance(data, dict) else {}
     if not isinstance(servers, dict):
         return []
     out = []
@@ -110,7 +111,7 @@ def import_mcp_servers(
     if not servers:
         return result
     try:
-        current = _existing_servers(config_setter.get("mcp.servers", []))
+        current = _existing_servers(config_setter.get(MCP_SERVERS_KEY, []))
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"读取当前 mcp.servers: {exc}")
         current = {}
@@ -128,9 +129,9 @@ def import_mcp_servers(
     try:
         if hasattr(config_setter, "set_user"):
             # 真实 Config: 写用户层配置并落盘 (自动类型转换)
-            config_setter.set_user("mcp.servers", list(merged.values()))
+            config_setter.set_user(MCP_SERVERS_KEY, list(merged.values()))
         else:
-            config_setter.set("mcp.servers", list(merged.values()))
+            config_setter.set(MCP_SERVERS_KEY, list(merged.values()))
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"写入配置: {exc}")
     return result
@@ -168,7 +169,7 @@ def export_to_claude_mcp_json(
         servers[s.get("name", "server")] = entry
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps({"mcpServers": servers}, ensure_ascii=False, indent=2) + "\n"
+        payload = json.dumps({CLAUDE_MCP_ROOT_KEY: servers}, ensure_ascii=False, indent=2) + "\n"
         from ..core import atomicio
         atomicio.atomic_write_text(dest, payload)
         result.exported_path = str(dest)

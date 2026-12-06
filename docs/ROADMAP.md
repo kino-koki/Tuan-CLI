@@ -34,8 +34,35 @@
 ### 阶段二：0.5.x（API 收缩期，进行中）— 当前
 - **0.5.0 已落地**：能力层三件套（`/watch` 视频观看、`/reach` 多平台读取、`/approvals` 审批三档）+ TUI F3 执行面板 + `/web` 青奈设计语言，均配测试并随包发布。
 - **冻结 config schema 与插件契约**：此后这两个面只新增、不修改既有键/签名；任何修改视为破坏性变更并触发 MAJOR 讨论。
-- 引入**契约测试**：对冻结面写兼容性断言（旧配置可被新版本读取、旧插件签名仍可用），CI 强制。
+- ✅ **契约快照门禁（v0.5.5）**：`bench/api-contract.json` 收录 6 个冻结候选面
+  （95 个 Web API 端点 / 8 个包导出 / 21 个配置键 / 42 个插件签名 / 11 个判定
+  函数 / 95+95 个 CLI 表面），`scripts/api_contract.py --check` 对删除或改签名
+  直接判红，`docs/API_ENDPOINTS.md` 自动生成并校验漂移。见 `docs/API_FREEZE.md` §7。
+- ✅ **Web API 端完善（v0.5.5）**：统一 `X-Tuan-API-Version` / `X-Tuan-Contract`
+  响应头、`GET /api/meta` 版本探测、JSON 404/405/413、OPTIONS preflight、
+  10 MiB 请求体上限、未捕获异常统一 500 JSON；载荷形状保持历史兼容。
+- ✅ **包级导出对齐（v0.5.5）**：`tuan_cli/__init__.py` 用 PEP 562 惰性导出补齐
+  `Kernel`/`Plugin`/`plugin`/`ServiceContainer`/`MiddlewareEventBus`，
+  修掉「冻结声明写了、代码没导出」的纸面契约问题。
+- ✅ **契约测试**：`tests/test_api_contract.py` 对冻结面写兼容性断言
+  （旧配置可被新版本读取、旧插件签名仍可用、HTTP 表面实测），CI 强制。
+- ✅ **`tuan doctor` 兼容性体检**：新增 `API 契约兼容性` 检查项，现场重算契约
+  并与基线比对，配置/插件/端点漂移直接给出 finding。
+- ✅ **deprecation window 可执行化（v0.5.5）**：`bench/api-deprecations.json`
+  成为删除冻结条目的唯一合法登记处，必须带原因与 CHANGELOG 锚点、且
+  `remove_in` 至少跨一个小版本；未登记 / 窗口未满 / 同周期内删除一律判红。
+  起算版本 `0.5.5`，最早移除版本 `0.6.0`。见 `docs/API_FREEZE.md` §7.1。
+- ✅ **正式冻结评审清单（v0.5.5）**：`docs/API_FREEZE_REVIEW.md` 列出机器验收、
+  Web API 表面、其余契约面、治理流程的逐项签字要求。**代码不代为宣布冻结**。
+- ✅ **弃用闭环 + API 端细化（v0.5.5）**：登记弃用自动下发
+  `X-Tuan-Deprecated` 响应头；`--diff` 供 PR review；错误响应补稳定
+  `code` 与 `X-Tuan-Request-Id`（只增字段，成功载荷零改动）。
 - CLI 表面进入「公告冻结」：改动需在 CHANGELOG 提供迁移提示 + 一个版本的过渡期。
+- ✅ **D 组三面补齐（v0.5.5）**：记忆与账本格式（19 条）、生态桥接格式
+  （15 条）、工具协议（70 条）已全部纳入 `bench/api-contract.json`，
+  共 **9 个面 / 471 条**；删除/改名会被门禁拦下，配套回归见
+  `tests/test_api_contract_expanded.py`。详见 `docs/API_FREEZE.md` §8。
+  **仍需维护者逐项确认语义并签字**（`docs/API_FREEZE_REVIEW.md`）。
 - 同步发布 `migration` 工具：`tuan doctor` 增加「配置/插件兼容性体检」。
 
 ### 阶段三：1.0（冻结）
