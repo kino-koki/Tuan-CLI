@@ -282,7 +282,7 @@ class StateMixin:
             multiline=True,
             wrap_lines=False,
             scrollbar=False,
-            height=Dimension(min=1, max=10, preferred=self._input_preferred_height()),
+            height=Dimension(min=1, max=10, preferred=self._input_preferred_height()),  # type: ignore[attr-defined]
             history=InMemoryHistory(),
             # 空输入时显示 Codex 同款 placeholder "Ask Codex to do anything"。
             # cast: 无 prompt_toolkit 时 _PlaceholderProcessor 退化为占位类 (见

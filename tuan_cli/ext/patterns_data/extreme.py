@@ -3,8 +3,8 @@
 _EXTREME_PATTERNS = [
     # 系统毁灭级: 删除根目录/主目录
     (r"rm\s+-[a-zA-Z]*[rR][a-zA-Z]*[fF]\s+(/|~|\$HOME)(?=\s|$)", "rm -rf / (删除根目录)"),
-    (r"rm\s+-[a-zA-Z]*[fF][a-zA-Z]*[rR]\s+(/|~|\$HOME)(?=\s|$)", "rm -rf / (删除根目录)"),
-    (r"rm\s+-rf\s+(/|~|\$HOME)(?=\s|$)", "rm -rf / (删除根目录)"),
+    (r"rm\s+-[a-zA-Z]*[fF][a-zA-Z]*[rR]\s+(/|~|\$HOME)(?=\s|$)", "rm -rf / (删除根目录) (变体 2)"),
+    (r"rm\s+-rf\s+(/|~|\$HOME)(?=\s|$)", "rm -rf / (删除根目录) (变体 3)"),
     (r"rm\s+-rf\s+/\*", "rm -rf /* (递归删除全部文件)"),
     (r"rm\s+-rf\s+~(?=\s|$)", "rm -rf ~ (删除用户主目录)"),
     (r"rm\s+-rf\s+\$HOME(?=\s|$)", "rm -rf $HOME (删除用户主目录)"),

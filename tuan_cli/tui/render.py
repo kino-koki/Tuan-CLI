@@ -364,7 +364,7 @@ class RenderMixin:
         # 每帧重建点击命中表: 仅 slash 菜单 (独立 Window, 屏幕行稳定) 在此估算。
         # trust/ask 卡渲染在虚拟视口底部、选项行不软换行 → 由 _render_conversation
         # (对话区控件自身渲染回调, 始终运行) 填充, 见各 _fill_click_map_* 文档。
-        self._click_map = {}
+        self._click_map: dict[Any, Any] = {}
         if not items:
             return []
         try:
@@ -451,17 +451,17 @@ class RenderMixin:
                 term_rows = 24
         input_h = 1
         try:
-            input_h = int(self._input_preferred_height())
+            input_h = int(self._input_preferred_height())  # type: ignore[attr-defined]
         except Exception:
             input_h = 1
         try:
-            slash_rows = int(self._slash_menu_rows())
+            slash_rows = int(self._slash_menu_rows())  # type: ignore[attr-defined]
         except Exception:
             slash_rows = _SLASH_MAX_VISIBLE
         y0 = term_rows - 1 - input_h - slash_rows
         if getattr(self, "_help_open", False):
             try:
-                y0 -= int(self._help_overlay_rows())
+                y0 -= int(self._help_overlay_rows())  # type: ignore[attr-defined]
             except Exception as exc:
                 log.debug("帮助浮层行高计算失败, 按 0 处理: %s", exc)
         visible = min(len(items), _SLASH_MAX_VISIBLE)
@@ -492,7 +492,7 @@ class RenderMixin:
         except Exception as exc:
             log.debug("视口实测高度不可用, 回落估算: %s", exc)
         try:
-            return int(self._viewport_rows())
+            return int(self._viewport_rows())  # type: ignore[attr-defined]
         except Exception as exc:
             log.debug("视口行数估算失败, 返回 0: %s", exc)
             return 0

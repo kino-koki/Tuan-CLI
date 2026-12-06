@@ -467,6 +467,10 @@ class ServerConfigMixin:
         """
         env = (env or "").strip()
         if not env or "=" in env or not re.fullmatch(r"[A-Z][A-Z0-9_]*_API_KEY", env):
+            # 拒绝的同时清除外部注入的危险变量 (BASH_ENV/LD_PRELOAD/...),
+            # 否则它们仍会随后续子进程生效, "拒绝"只是纸面结论。
+            if env and "=" not in env:
+                os.environ.pop(env, None)
             return {"ok": False, "error": f"非法的环境变量名 (仅允许 *_API_KEY): {env!r}"}
         try:
             from ..config.loader import persist_api_key, remove_api_key

@@ -25,6 +25,16 @@ def _ev(name="agent.run"):
     )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_otel_counters():
+    """OTLP 计数器是模块级全局状态; 其他用例/其他文件可能先写入计数器,
+    导致 test_send_metrics_noop_when_no_counters 在全量运行时误判。"""
+    from tuan_cli.ports.telemetry.otel import reset_counters
+    reset_counters()
+    yield
+    reset_counters()
+
+
 # ---------------------------------------------------------------- 无依赖可用性
 def test_module_importable_without_opentelemetry():
     # 未装 otel 可选依赖也必须可导入, 且 otel_available 返回 False (不抛)

@@ -275,6 +275,7 @@ def _wizard_first_run(config: Any) -> int:
     if api_key_env:
         config.set_user("model.api_key_env", api_key_env)
     config.set_user("mode.current", mode_picked)
+    config.set_user("mode.default", mode_picked)  # 启动偏好与 validate 校验键保持一致
 
     # C-1.5: 写 onboarding 完成标记 (下次不再自动弹向导)
     try:
@@ -445,6 +446,7 @@ def _setup_full(config: Any) -> int:
     config.set_user("model.temperature", temp)
     config.set_user("model.max_tokens", mt)
     config.set_user("mode.current", mode)
+    config.set_user("mode.default", mode)  # 启动偏好: config validate 校验此键
     config.set_user("agent.effort", effort)
     # 安全加固: 分层沙箱隔离 (高风险命令自动路由到隔离执行域)
     _ask_sandbox_setup(config)

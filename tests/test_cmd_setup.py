@@ -207,7 +207,7 @@ class TestSetupFull:
         rc = S._setup_full(cfg)
         assert rc == 0
         assert cfg.data["model.provider"] == "ollama"
-        assert cfg.data["mode.default"] in ("standard", "yolo")
+        assert cfg.data["mode.default"] in ("chat", "sync", "auto", "yolo")
         assert "model.temperature" in cfg.data
         assert "model.max_tokens" in cfg.data
 

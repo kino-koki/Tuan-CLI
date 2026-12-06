@@ -181,7 +181,7 @@ class NotifyEngine:
         try:
             if system == "Windows":
                 import winsound
-                winsound.MessageBeep()
+                winsound.MessageBeep()  # type: ignore[attr-defined]
             else:
                 sys.stderr.write("\a")
                 sys.stderr.flush()

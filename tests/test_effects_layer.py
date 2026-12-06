@@ -269,8 +269,13 @@ class _Ctx:
 
 
 def _guard(cmd: str, **kw):
+    # 这些用例的语义前提是"无真隔离后端"; 宿主机装了 bwrap/docker 时
+    # pick_backend 会自动改走隔离路径 (返回 None), 使断言失去意义。
+    from unittest.mock import patch
     from tuan_cli.tools.shell import _guard_effects
-    return _guard_effects(_Ctx(**kw), cmd, {})
+    with patch("tuan_cli.sandbox.backends.pick_backend",
+               return_value=("local", True)):
+        return _guard_effects(_Ctx(**kw), cmd, {})
 
 
 def test_guard_blocks_deny_with_reason() -> None:

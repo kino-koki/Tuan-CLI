@@ -256,3 +256,11 @@ scripts/install_and_build.ps1
 # 本地构建发布产物与备份目录 (不入库)
 /dist_publish/
 /.tuan_backup_*/
+
+# 本地全量测试日志 (证据以 bench/ 存档与 CI 记录为准, 不入库)
+/.baseline_failures.txt
+/.final.txt
+/*.log
+
+# 离线插件测试 fixture 的 ESM 入口必须入库 (全局 index.js 规则会误伤)
+!tests/fixtures/tuan-skills-bundle/lib/index.js

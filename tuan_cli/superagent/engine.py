@@ -136,7 +136,7 @@ class SuperAgent:
             agent=agent,
             work_mode=work_mode,
             assess_fn=assess_fn,
-            speculate_fn=lambda prompt, title: self.speculate(prompt, title=title),
+            speculate_fn=lambda prompt, title: self.speculate(prompt, title=title),  # type: ignore[arg-type]
         )
         self.router._store = self.store   # 工单动作落盘 (accept/retry/reply)
         # 跨任务上下文回填: 重启后从 StateStore 恢复 recent_context() 可用。

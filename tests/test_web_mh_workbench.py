@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 import time
 import urllib.error
@@ -174,6 +175,10 @@ def test_status_unavailable(server, monkeypatch):
     # 同上: imageio-ffmpeg 让 ffmpeg 永远可用, 必须屏蔽 find_ffmpeg 才能让
     # /api/mh/status 返回 available:false。
     monkeypatch.setattr(mh_runner._renderer, "find_ffmpeg", lambda: None)
+    # resolve_mh 还有 TUAN_FFMPEG / shutil.which 两条回退; 宿主机装了 ffmpeg
+    # 就会让 "不可用" 用例失效, 这里一并屏蔽, 保证离线可复现。
+    monkeypatch.delenv("TUAN_FFMPEG", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
     data = _getj(_url(server, "/api/mh/status"))
     assert data["ok"] is True
     assert data["available"] is False
@@ -184,7 +189,7 @@ def test_status_unavailable(server, monkeypatch):
 def test_scaffold_write_read_roundtrip(server, monkeypatch, tmp_path):
     """桩 scaffold_project: 直接在 mh 根下创建项目目录 + 写出 mh.json + scene.js。"""
 
-    def fake_scaffold(base_dir, name=None):
+    def fake_scaffold(base_dir, name=None, template=None):
         root = mh_runner._mh_root(base_dir)
         root.mkdir(parents=True, exist_ok=True)
         proj = root / "proj-x"

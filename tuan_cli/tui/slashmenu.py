@@ -279,7 +279,7 @@ class SlashMenuMixin:
         cache = getattr(self, "_mention_files_cache", None)
         ts = getattr(self, "_mention_files_ts", 0.0)
         if cache is not None and (now - ts) < 30.0:
-            return cache
+            return cache  # type: ignore[no-any-return]
         ws = getattr(self, "workspace", None) or "."
         files: List[str] = []
         try:
@@ -298,7 +298,7 @@ class SlashMenuMixin:
             files = self._walk_workspace_files(str(ws))
         self._mention_files_cache = files[:_MENTION_MAX_SCAN]
         self._mention_files_ts = now
-        return self._mention_files_cache
+        return self._mention_files_cache  # type: ignore[no-any-return]
 
     def _walk_workspace_files(self, ws: str) -> List[str]:
         """os.walk 回退枚举 (跳过噪声/隐藏目录, 忽略非普通文件)。"""
@@ -306,7 +306,7 @@ class SlashMenuMixin:
         try:
             from ..context.indexer import _SKIP_DIRS
         except Exception:  # noqa: BLE001
-            _SKIP_DIRS = frozenset()
+            _SKIP_DIRS = frozenset()  # type: ignore[assignment]
         out: List[str] = []
         try:
             for cur, dirs, fnames in _os.walk(ws):

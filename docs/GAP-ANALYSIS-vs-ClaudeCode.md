@@ -5,10 +5,10 @@
 
 ## 对照基线
 
-| 维度 | Claude Code v2.1.289 | Tuan-CLI（当前 0.5.0） | 结论 |
+| 维度 | Claude Code v2.1.289 | Tuan-CLI（当前 0.5.5） | 结论 |
 |---|---|---|---|
-| Slash 命令 | ~80+（含 `/workflow` `/goal` `/design` `/code-review` 等） | 91 个（`SLASH_COMMAND_NAMES` 唯一命令，2026-11-22 补 `/watch` `/reach` `/approvals` 后核实） | **已对齐** |
-| CLI 子命令 | `claude ...` 全量 | 92 核心 + 扩展（含嵌套共 194） | 部分对齐 |
+| Slash 命令 | ~80+（含 `/workflow` `/goal` `/design` `/code-review` 等） | 95 个（由 `scripts/count_slash_commands.py` 从 `SLASH_COMMAND_NAMES` 实测） | **已对齐** |
+| CLI 子命令 | `claude ...` 全量 | 95 核心（`build_parser()` 实测） | 部分对齐 |
 | Subagent | 可递归 spawn（链深上限 5） | 链深已实现（`subagent_tool` 链深限制） | **已对齐** |
 | Dynamic Workflow | 数十~数百 subagent 后台编排 | `dynamic_workflow` 已存在 | 已具备，可增强 |
 | `/goal` | 跨 turn 持续工作 | 已有 `_cmd_goal` | 已具备 |
@@ -44,7 +44,7 @@
 
 ## A. 真实可补缺口（Tuan-CLI 定位下可实现、通用）
 
-以下命令/能力在当前插件容器 + 三主循环 + 58 providers 架构下完全可落地，为本轮开发重点。
+以下命令/能力在当前插件容器 + 三主循环 + 63 providers 架构下完全可落地，为本轮开发重点。
 
 ### A1. Slash 命令补全（`cmd_slash.py` 的 `_handle_slash`）
 

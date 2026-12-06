@@ -124,8 +124,8 @@ class TestWritePersistence:
         assert not (tmp_path / "a_directory" / "config.yaml").exists()
         assert c.last_write_persisted is False
         assert r.fired == [], "写盘失败不该派发 ConfigChange"
-        # 内存视图仍更新（既有行为，本轮不扩大改动面）
-        assert c.get("demo.key") == 99
+        # P2-26: 落盘失败时内存视图也不得更新 (磁盘无痕迹却按新值判安全是隐患)
+        assert c.get("demo.key") is None
 
     def test_successful_write_dispatches(self, tmp_path):
         r = Rec()
@@ -424,7 +424,7 @@ class TestProviderDiagnostics:
         ``deactivate_session`` 已导出。顺序仍须保持 provider 先激活。
         """
         src = Path("tuan_cli/app.py").read_text(encoding="utf-8")
-        assert "config._hooks = agent.ctx.hooks" in src
+        assert 'setattr(config, "_hooks", agent.ctx.hooks)' in src
         assert '_session_owner = "agent:%x" % id(agent)' in src
         assert "activate_session(" in src
         assert "provider=default_hooks_resolver" in src

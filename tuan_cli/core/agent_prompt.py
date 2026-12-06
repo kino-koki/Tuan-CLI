@@ -168,7 +168,6 @@ class AgentPromptMixin:
             user_mode=self.user_mode,
             tier=self._effective_soul_tier(),
             config=self.config,
-            task_hint=task_hint,
         )
         # 类型化子代理的角色指令 (task 工具的 AgentType.system_extra)
         if self.system_extra:

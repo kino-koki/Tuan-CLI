@@ -280,8 +280,8 @@ class InteractMixin:
             # ---- "/" 命令面板: Tab 确认填入, ↑↓ 游走菜单 (关闭时回退默认行为), Esc 关闭 ----
             @_bind("panel_accept", "c-i")  # Tab
             def _(event: Any) -> None:
-                if self._mention_open and self._mention_items:
-                    self._accept_mention(event)
+                if self._mention_open and self._mention_items:  # type: ignore[attr-defined]
+                    self._accept_mention(event)  # type: ignore[attr-defined]
                     return
                 if self._slash_open and self._slash_items:
                     self._accept_slash(event)
@@ -308,8 +308,8 @@ class InteractMixin:
                     self._trust_index = 1
                     event.app.invalidate()
                     return
-                if self._mention_open and self._mention_items:
-                    self._mention_move(1)
+                if self._mention_open and self._mention_items:  # type: ignore[attr-defined]
+                    self._mention_move(1)  # type: ignore[attr-defined]
                     event.app.invalidate()
                     return
                 if self._slash_open and self._slash_items:
@@ -340,8 +340,8 @@ class InteractMixin:
                     self._trust_index = 0
                     event.app.invalidate()
                     return
-                if self._mention_open and self._mention_items:
-                    self._mention_move(-1)
+                if self._mention_open and self._mention_items:  # type: ignore[attr-defined]
+                    self._mention_move(-1)  # type: ignore[attr-defined]
                     event.app.invalidate()
                     return
                 if self._slash_open and self._slash_items:
@@ -428,7 +428,7 @@ class InteractMixin:
                 return _Cond(lambda: bool(
                     self._sp_panel or self._tb_panel
                     or getattr(self, "_mcp_visible", False)
-                    or self._mention_open or self._slash_open
+                    or self._mention_open or self._slash_open  # type: ignore[attr-defined]
                     or self._help_open))
 
             @_bind("panel_close", "escape", filter=_panel_open_filter())
@@ -446,8 +446,8 @@ class InteractMixin:
                     self.toggle_mcp_status()
                     event.app.invalidate()
                     return
-                if self._mention_open:
-                    self._close_mention_menu()
+                if self._mention_open:  # type: ignore[attr-defined]
+                    self._close_mention_menu()  # type: ignore[attr-defined]
                     event.app.invalidate()
                     return
                 if self._slash_open:
@@ -490,17 +490,17 @@ class InteractMixin:
         except Exception as exc:  # noqa: BLE001 - 偏好不可用时保持 emacs
             log.debug("InteractMixin._apply_vim_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
         self._vim_mode_enabled = enabled
-        if self._app is None:
+        if self._app is None:  # type: ignore[attr-defined]
             return
         self._set_editing_mode(enabled)
 
     def _set_editing_mode(self, enabled: bool) -> None:
         """把 app.editing_mode 切到 VI / EMACS (filter 读当前值, 切换即时生效)。"""
-        if self._app is None:
+        if self._app is None:  # type: ignore[attr-defined]
             return
         try:
             from prompt_toolkit.application.application import EditingMode
-            self._app.editing_mode = EditingMode.VI if enabled else EditingMode.EMACS
+            self._app.editing_mode = EditingMode.VI if enabled else EditingMode.EMACS  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001 - 模式切换失败不影响输入
             log.warning("InteractMixin._set_editing_mode(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
@@ -522,8 +522,8 @@ class InteractMixin:
                 event.app.invalidate()
                 return
             # "@" 文件内联建议展开: Enter 确认高亮文件 (替换 token, 不直接执行)
-            if self._mention_open and self._mention_items:
-                self._accept_mention(event)
+            if self._mention_open and self._mention_items:  # type: ignore[attr-defined]
+                self._accept_mention(event)  # type: ignore[attr-defined]
                 return
             # Kimi 面板确认: 会话选择器 Enter=恢复, 任务浏览器 Enter=看输出
             if self._sp_panel:

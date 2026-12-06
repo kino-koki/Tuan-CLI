@@ -1426,8 +1426,8 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                 else:
                     ui.info("已关闭 vi 编辑模式, 恢复默认 (emacs) 编辑")
             else:
-                cur = bool(_sp.vim_mode())
-                ui.info(f"vi 编辑模式: {'已启用' if cur else '未启用'}")
+                vim_on = bool(_sp.vim_mode())
+                ui.info(f"vi 编辑模式: {'已启用' if vim_on else '未启用'}")
                 ui.info("切换: /vim on · /vim off")
         except Exception as exc:  # noqa: BLE001 - vi 模式异常不阻断命令
             ui.info(f"vi 模式设置失败: {exc}")

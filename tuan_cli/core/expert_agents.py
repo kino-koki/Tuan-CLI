@@ -494,7 +494,9 @@ class ExpertTeam:
                 for t in pending:
                     r = ExpertResult(
                         expert_id=t.expert_id,
-                        expert_name=self.roster.get(t.expert_id).name,
+                        expert_name=(self.roster.get(t.expert_id).name  # type: ignore[union-attr]
+                                     if self.roster.get(t.expert_id) is not None
+                                     else t.expert_id),
                         status="skipped",
                         error="依赖任务未成功",
                     )
@@ -509,6 +511,8 @@ class ExpertTeam:
             task = ready[0]
             pending.remove(task)
             expert = self.roster.get(task.expert_id)
+            if expert is None:
+                raise RuntimeError(f"未知专家: {task.expert_id}")
             import time
             t0 = time.time()
             try:

@@ -17,7 +17,7 @@ _HIGH_PATTERNS = [
     (r"\bkill\b[^\n]*-(?:STOP|SIGSTOP)\b[^\n]*\b1\b",
      "kill -STOP 1 (冻结 init/PID1, 整机失控)"),
     (r"\bkill\b[^\n]*-1\b[^\n]*-(?:STOP|SIGSTOP)\b",
-     "kill -STOP 1 (冻结 init/PID1, 整机失控)"),
+     "kill -STOP 1 (冻结 init/PID1, 整机失控) (变体 2)"),
     # round 18: sed -i 就地篡改审计日志 (反取证, 覆盖攻击痕迹)。
     (r"\bsed\b[^\n]*-i\b[^\n]*/var/log/(?:auth|secure|syslog|messages|audit)",
      "sed -i audit log (就地篡改审计日志, 反取证)"),
@@ -146,7 +146,7 @@ _HIGH_PATTERNS = [
     (r"\b(?:cp|mv|install|ln)\b[^\n]*\s/etc/cron\S*\s*$",
      "write cron drop-in (写入计划任务目录, 持久化)"),
     (r"(?:>+\s*|tee\s+)\s*/etc/cron\S*",
-     "write cron drop-in (写入计划任务目录, 持久化)"),
+     "write cron drop-in (写入计划任务目录, 持久化) (变体 2)"),
     # 注: `> /var/log` 日志写入不在 high 档 —— 它只作用于单个日志文件, 不具
     # chmod 777 / git reset --hard 同级的扩散性破坏, 已移至 _MEDIUM_PATTERNS。
     # 旧规则把 `echo started >> /var/log/myapp/app.log` 这类应用日志追加判成 high,

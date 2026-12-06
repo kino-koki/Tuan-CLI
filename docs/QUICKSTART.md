@@ -1,6 +1,6 @@
 ﻿# 青小团 CLI (Tuan-CLI) 快速上手指南
 
-**版本:** 0.3.3 | **文档更新:** 2026-08-26
+**版本:** 0.5.5 | **文档更新:** 2026-08-26
 
 ---
 
@@ -13,10 +13,10 @@
 | 特性 | 说明 | 适用场景 |
 |---|---|---|
 | **安全红线 (Blast-Radius)** | 危险命令在执行前进行 blast-radius 分析并阻断 | 任何需要运行 shell 命令的场景 |
-| **纯 Python 开箱即用** | 依赖极轻（pyyaml、rich、prompt_toolkit），无需 Node 工具链 | Windows/Linux/macOS 一致体验 |
-| **模型中立** | 支持 51+ 家模型（含 Ollama/llama.cpp 本地） | 需要灵活切换模型的场景 |
+| **纯 Python 开箱即用** | 核心依赖仅 `rich` + `prompt_toolkit`（PyYAML / cryptography 等为可选 extra），无需 Node 工具链 | Windows/Linux/macOS 一致体验 |
+| **模型中立** | 内置 63 家供应商预设 / 1486 个模型（含 Ollama/llama.cpp 本地） | 需要灵活切换模型的场景 |
 | **自我进化闭环** | 从执行历史自动提炼规则与技能草稿 | 长期使用的开发者 |
-| **进程级隔离** | 安全引擎可选独立 JSONL 子进程运行 | 需要最高安全级别的场景 |
+| **进程级隔离** | `--isolation` 走引擎/进程级隔离以缩小影响半径；**不是完整 OS 沙盒**，不替代命令审批 | 安全敏感场景 |
 
 ---
 
@@ -60,15 +60,15 @@ tuan run "帮我写一个 Python 函数计算斐波那契数列"
   │           └─> 系统会在执行危险命令前提示你确认
   │
   ├─> 我在 CI/CD 环境中，需要自动批准？
-  │     └─> 使用 `--yolo` 模式（自动批准危险操作）
+  │     └─> 使用 `--yolo` 模式（跳过逐条确认；硬红线仍拦截）
   │           └─> tuan --yolo "你的任务"
   │
   ├─> 我在代码审查/规划阶段，不想修改任何文件？
   │     └─> 使用 `--plan` 模式（只读规划）
   │           └─> tuan --plan "分析这段代码"
   │
-  └─> 我需要最高安全级别，即使牺牲性能？
-        └─> 使用 `--isolation` 模式（进程级隔离）
+  └─> 我想缩小影响半径？
+        └─> 使用 `--isolation` 模式（引擎/进程级隔离，非完整 OS 沙盒）
               └─> tuan --isolation "你的任务"
 ```
 
@@ -77,19 +77,19 @@ tuan run "帮我写一个 Python 函数计算斐波那契数列"
 | 模式 | 命令 | 安全级别 | 性能 | 适用场景 |
 |---|---|---|---|---|
 | **标准模式** | `tuan` 或 `tuan --mode standard` | 中（需要确认） | 最高 | 日常开发 |
-| **Yolo 模式** | `tuan --yolo` 或 `tuan --mode yolo` | 低（自动批准） | 最高 | CI/CD、已知安全环境 |
+| **Yolo 模式** | `tuan --yolo` 或 `tuan --mode yolo` | 中（跳过逐条确认，硬红线不豁免） | 最高 | CI/CD、已知安全环境 |
 | **Plan 模式** | `tuan --plan` 或 `tuan --mode plan` | 最高（只读） | 高 | 代码审查、规划 |
-| **Isolation 模式** | `tuan --isolation` | 最高（引擎独立进程） | 中（进程启动开销） | 安全敏感场景 |
+| **Isolation 模式** | `tuan --isolation` | 高（引擎/进程级隔离，非完整 OS 沙盒） | 中（进程启动开销） | 安全敏感场景 |
 
 ### 权限模式（可选）
 
 如果你更习惯 Claude Code 的权限模式，可以使用：
 
 ```bash
-# 自动批准所有危险操作（等同于 --mode yolo）
+# 跳过逐条确认（硬红线仍拦截；等同于 --mode yolo）
 tuan --permission-mode auto
 
-# 完全不询问（等同于 --mode yolo）
+# 完全不询问可确认项（硬红线仍拦截）
 tuan --permission-mode bypassPermissions
 
 # 只读规划（等同于 --mode plan）
@@ -116,7 +116,7 @@ tuan
 ### 场景 2：CI/CD 中自动运行
 
 ```bash
-# 使用 --yolo 自动批准，适合 CI 环境
+# 使用 --yolo 跳过逐条确认，适合 CI 环境
 tuan --yolo "运行测试并生成测试报告"
 
 # 或使用 --print 输出到 stdout，方便管道化
@@ -136,7 +136,7 @@ tuan --permission-mode plan "重构这个模块，保持功能不变"
 ### 场景 4：安全敏感操作
 
 ```bash
-# 使用 --isolation 模式，安全引擎在独立进程运行
+# 使用 --isolation 模式（引擎/进程级隔离，非完整 OS 沙盒）
 tuan --isolation "在 test/ 目录下运行所有测试"
 
 # 或组合使用：--isolation + --plan
@@ -566,7 +566,7 @@ tuan safe status
 | `--mode` | 运行模式 | `--mode yolo` |
 | `--yolo` | 等同于 `--mode yolo` | `tuan --yolo "任务"` |
 | `--plan` | 等同于 `--mode plan` | `tuan --plan "任务"` |
-| `--isolation` | 进程级隔离 | `tuan --isolation "任务"` |
+| `--isolation` | 引擎/进程级隔离（非完整 OS 沙盒） | `tuan --isolation "任务"` |
 | `--print` | 非交互输出到 stdout | `tuan --print "任务"` |
 | `--bare` | CI 纯净模式 | `tuan --bare "任务"` |
 | `--workspace` | 指定工作区 | `tuan --workspace /path/to/project "任务"` |
@@ -584,5 +584,5 @@ tuan safe status
 ---
 
 **最后更新:** 2026-08-26
-**版本:** 0.3.3
+**版本:** 0.5.5
 **维护者:** tuan_cli team

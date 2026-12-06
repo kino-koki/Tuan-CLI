@@ -48,14 +48,14 @@ def _is_windows_tty() -> bool:
 def _enable_vt_on(handle: int) -> bool:
     """为指定标准句柄打开 VT 处理旗标; 失败记 warning 并返回 False。"""
     try:
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
         h = kernel32.GetStdHandle(handle)
         if h in (None, -1, 0):
             log.warning("VT enable: 无效标准句柄 (%s -> %r)", handle, h)
             return False
         mode = ctypes.wintypes.DWORD()
         if not kernel32.GetConsoleMode(h, ctypes.byref(mode)):
-            log.warning("VT enable: GetConsoleMode 失败 (errno=%s)", ctypes.get_last_error())
+            log.warning("VT enable: GetConsoleMode 失败 (errno=%s)", ctypes.get_last_error())  # type: ignore[attr-defined]
             return False
         kernel32.SetConsoleMode(h, mode.value | _ENABLE_VIRTUAL_TERMINAL_PROCESSING)
         return True
@@ -67,8 +67,8 @@ def _enable_vt_on(handle: int) -> bool:
 def _set_utf8_codepage() -> None:
     """把控制台输出代码页切到 UTF-8 (Windows Terminal 已是 UTF-8, 幂等; 失败记日志)。"""
     try:
-        ctypes.windll.kernel32.SetConsoleOutputCP(_CP_UTF8)
-        ctypes.windll.kernel32.SetConsoleCP(_CP_UTF8)
+        ctypes.windll.kernel32.SetConsoleOutputCP(_CP_UTF8)  # type: ignore[attr-defined]
+        ctypes.windll.kernel32.SetConsoleCP(_CP_UTF8)  # type: ignore[attr-defined]
     except Exception as exc:  # pragma: no cover
         log.warning("code page 切换为 UTF-8(65001) 失败: %s", exc)
 

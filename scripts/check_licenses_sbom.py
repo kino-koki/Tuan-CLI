@@ -89,14 +89,14 @@ if lock_names and sbom_packages:
             "pinned packages missing from SBOM: " + ", ".join(missing))
     extra = sorted(n for n in sbom_packages
                    if n not in lock_names and n not in uv_only_names
-                   and n not in {"tuan-cli"})
+                   and n not in {"tuan-cli", "qingxiaotuan", "httpx2-jsfetch"})
     if extra:
         warnings.append(
             "SBOM packages not pinned in lockfiles (transitive deps are expected): "
             + ", ".join(extra))
 
 uv_missing_sbom = sorted(n for n in uv_only_names
-                         if n not in sbom_packages and n not in {"tuan-cli"})
+                         if n not in sbom_packages and n not in {"tuan-cli", "qingxiaotuan", "httpx2-jsfetch"})
 if uv_missing_sbom:
     warnings.append(
         "uv.lock closure names not in SBOM (advisory; platform-conditional or "

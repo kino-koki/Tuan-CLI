@@ -34,10 +34,11 @@ def _docker_available() -> bool:
 def _bwrap_available() -> bool:
     if not sys.platform.startswith("linux"):
         return False
-    if shutil.which("bwrap") is None:
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
         return False
     try:
-        return _sh_ok([shutil.which("bwrap"), "--ro-bind", "/", "/", "true"])
+        return _sh_ok([bwrap, "--ro-bind", "/", "/", "true"])
     except Exception as exc:
         log.debug("沙箱后端探测/执行异常(设计内降级): %s", exc)
         return False

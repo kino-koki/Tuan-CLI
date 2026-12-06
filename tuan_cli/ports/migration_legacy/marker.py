@@ -9,6 +9,7 @@ should be skipped for a single target home.
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import sys
 from dataclasses import dataclass, field
@@ -62,8 +63,10 @@ def _same_target_path(left: str, right: str) -> bool:
     if left_win or right_win:
         if not (left_win and right_win):
             return False
-        return os.path.normcase(os.path.abspath(left)) == os.path.normcase(
-            os.path.abspath(right)
+        # Windows 路径必须按 Windows 语义比较: 盘符大小写不敏感、反斜杠分隔。
+        # os.path 在 POSIX 上不会把 "C:\Users" 当绝对路径, 旧实现因此误判。
+        return ntpath.normcase(ntpath.normpath(left)) == ntpath.normcase(
+            ntpath.normpath(right)
         )
     return os.path.normpath(os.path.abspath(left)) == os.path.normpath(
         os.path.abspath(right)

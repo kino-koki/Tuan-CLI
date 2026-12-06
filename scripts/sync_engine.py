@@ -26,13 +26,14 @@
 
 退出码
 ------
-  0  同步成功 / --check 无差异
-  1  --check 检测到漂移
+  0  同步成功 / --check 无差异 / engine bundle 不在本仓库 (N/A)
+  1  --check 检测到漂移 (或 strict 模式下 bundle 缺失)
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -178,9 +179,25 @@ def main(argv: list[str] | None = None) -> int:
                       help="Preview changes without touching the filesystem.")
     args = parser.parse_args(argv)
 
+    # 本仓库 (CLI 主仓) 不含桌面应用的 engine bundle; 该 bundle 只在
+    # Tuan-App 仓库里维护。目录不存在时 --check 应视为「不适用」而非
+    # 把全部源文件误报成待新增 (旧行为会让 CI 永远红)。
+    # 桌面仓库如需强制要求 bundle 存在, 设 TUAN_ENGINE_STRICT=1。
+    bundle_absent = not DEST.parent.exists()
+    strict = os.environ.get("TUAN_ENGINE_STRICT", "") == "1"
+
+    if bundle_absent and args.check and not strict:
+        print("engine bundle N/A: Tuan-App/engine/ not present in this repo; "
+              "skip drift check (set TUAN_ENGINE_STRICT=1 in the desktop repo).")
+        return 0
+
     add, update, delete = plan_sync()
 
     if args.check:
+        if bundle_absent and strict:
+            print("engine bundle MISSING: TUAN_ENGINE_STRICT=1 requires "
+                  "Tuan-App/engine/tuan_cli/.", flush=True)
+            return 1
         if not (add or update or delete):
             print("engine bundle in sync: no drift detected.")
             return 0

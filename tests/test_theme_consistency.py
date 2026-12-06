@@ -3,7 +3,7 @@
 验证目标:
   1. 品牌色 (primary olive-ink #5F6B43 / accent moss #7A8F5C / secondary lime #B5C979)
      在 `ui/theme.py` **唯一**定义, 其余模块一律 import token, 不再各自硬编码 (D2 主题统一)。
-     视觉令牌对齐官网「暖纸底·极细线·olive-ink」设计语言 (e:\官网\css\qingnai.css :root)。
+     视觉令牌对齐官网「暖纸底·极细线·olive-ink」设计语言 (e:/官网/css/qingnai.css :root)。
   2. 关键消费点 (splash / mascot / kimi_modules / tui / common) 的常量
      确实派生自 token —— 值相等, 但来源是 import 而非字面量。
   3. 渲染冒烟: C / PT_STYLE / blank_pt_style / 配色方案 可用且值正确。

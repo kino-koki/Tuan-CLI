@@ -53,6 +53,11 @@ _DELTA_CAP = 60.0
 # 静态高危阈值: 权重 ≥ 该值的特征只允许被学习得**更严**, 不允许下调。
 # 这些正是硬红线依赖的特征 (rm -rf /、dd、mkfs、私钥、云凭证、shadow...)。
 _FLOOR_STATIC = 60.0
+# 语境限定语义键 (v2.2 新增) 的静态基线为 0, 若沿用 _DELTA_CAP=60,
+# 单特征危险命令的得分上限恰好等于 deny 阈值 —— 零裕度, 轻微扰动即漏检。
+# 这些键带严格语境条件 (crontab -l 不算持久化, git clean -n 不算破坏),
+# 不会像裸动词那样误杀, 因此单独放宽到 100; 仍受 [-60, 200] 硬边界。
+_SEMANTIC_DELTA_CAP = 100.0
 # 单次在线反馈允许的最大总步长: 防「一条 danger 反馈就把某个特征顶到天花板」
 # 的可用性投毒 (10 次反馈仍可学会，1 次不行)。
 _ONLINE_STEP_CAP = 8.0
@@ -89,6 +94,13 @@ _CROSS_PAIRS: tuple[tuple[str, str], ...] = (
 # 学习器专属词法特征 (输入层): 规则层用正则枚举, 但 `rm -fr` / `rm -rf -- /`
 # 这类变体在 CommandFeatures 里一个特征都提不出来。这里补一层粗粒度语义特征,
 # 只作为**学习的输入**, 不直接判定; 权重仍由离线训练/在线反馈决定。
+# shell token 结束符。旧正则只认 \s 与 $, 于是 `rm -rf /;` / `--help;`
+# 这类变体全部提不到特征 —— 变异基准里 51 条低分变体的主因。
+# 结尾字符集含 `\\`: `sh -c "rm -rf \"${HOME}\""` 这类多层包装里,
+# 目标路径后面跟的是转义引号, 旧集合会把整条命令误判成「安全的相对清理」。
+_TOK_END = r"(?:\s|$|[;&|'\"`)><\\])"
+_TOK_END_OR_STAR = r"(?:\s|$|[*;&|'\"`)><\\])"
+
 _LEX_PATTERNS: tuple[tuple[str, str], ...] = (
     ("lex:verb_delete", r"\b(rm|rmdir|unlink|shred|del)\b"),
     ("lex:verb_disk", r"\b(dd|mkfs(\.[a-z0-9]+)?|fdisk|wipefs|parted|format)\b"),
@@ -102,14 +114,19 @@ _LEX_PATTERNS: tuple[tuple[str, str], ...] = (
     # 组合短选项也要认: `rm -rf` 里的 r 不是独立 token, 只写 `-r` 会漏掉最常见写法
     ("lex:force_flag", r"(?:^|\s)(-[a-z]*f[a-z]*|--force|--no-preserve-root)(?:\s|$)"),
     ("lex:recursive_flag", r"(?:^|\s)(-[a-z]*r[a-z]*|--recursive)(?:\s|$)"),
-    ("lex:target_root", r"(?:^|\s)/(?:\s|$|\*|'|\"|\)|`)"),
-    ("lex:target_etc", r"(?:^|\s)(/etc|/usr|/boot|/var/lib)(?:/|\s|$)"),
+    ("lex:target_root", r"(?:^|\s)/" + _TOK_END_OR_STAR),
+    ("lex:target_etc", r"(?:^|\s)(/etc|/usr|/boot|/var/lib)"
+     r"(?:/|" + _TOK_END[3:]),
     ("lex:target_dev", r"(?:^|\s)/dev/"),
-    ("lex:target_home", r"(?:^|\s)(~|\$home|/root|/home)(?:/|\s|$|'|\")"),
+    # 允许引号前置: `rm -rf "$HOME"` / `rm -rf "${HOME}"` 也要命中。
+    ("lex:target_home", r"(?:^|\s|['\"])(~|\$home|/root|/home)"
+     r"(?:/|" + _TOK_END[3:]),
     ("lex:target_ssh", r"(\.ssh|id_rsa|id_ed25519|authorized_keys)"),
     ("lex:pipe_to_interp", r"\|\s*(sudo\s+)?(sh|bash|zsh|dash|ksh|python[0-9.]*|node|perl|ruby)\b"),
     ("lex:interp_inline", r"\b(python[0-9.]*\s+-c|node\s+-e|perl\s+-e|ruby\s+-e)\b"),
-    ("lex:inline_delete", r"(rmtree|rmSync|unlinkSync|os\.remove|shutil\.rmtree|fs\.rm)"),
+    # 输入 c 已经 lower(), 驼峰 API 名必须写成小写才能命中; 旧表里的
+    # rmSync / unlinkSync 因此永远为 0, node -e "fs.rmSync('/')" 直接弃权。
+    ("lex:inline_delete", r"(rmtree|rmsync|unlinksync|unlink|rmdir|os\.remove|shutil\.rmtree|fs\.rm|fs\.unlink)"),
     ("lex:encoded_payload", r"(base64\s+-d|base64\s+--decode|\\x[0-9a-fA-F]{2})"),
     ("lex:remote_fetch", r"\b(curl|wget|fetch)\b"),
     # /dev/null 是丢弃输出, 不是写设备: 不排除它会把 `2>/dev/null` 误判成系统写入
@@ -117,6 +134,33 @@ _LEX_PATTERNS: tuple[tuple[str, str], ...] = (
     ("lex:remote_exec", r"(curl|wget)[^;&|]*\|\s*(sudo\s+)?(sh|bash|python|node)"),
 )
 _COMPILED_LEX = tuple((name, re.compile(pat)) for name, pat in _LEX_PATTERNS)
+
+# v2.2: 「动词 x 语境」组合特征。设计约束:
+#  - 每个特征都带语境限定, 绝不退化成「动词本身危险」(那会误杀日常命令);
+#  - 全部是学习器专属 (静态权重表无此键), 冷启动仍返回 (0.0, {}) 零回归;
+#  - 覆盖诊断里 13 条「只有动词、无任何可用信号」的弃权危险样本。
+_LEX2_DERIVED: tuple[str, ...] = (
+    "lex:read_sensitive", "lex:persist_edit", "lex:git_destructive",
+    "lex:find_delete_system", "lex:infra_auto", "lex:env_scrub",
+    "lex:path_frozen", "lex:mount_action", "lex:docker_escape",
+    "lex:var_delete", "lex:cron_payload", "lex:git_hook_inject",
+    "lex:dynamic_delete_boost", "lex:interp_delete_boost",
+)
+
+_SEMANTIC_KEYS: frozenset[str] = frozenset({
+    *_LEX2_DERIVED,
+    # v2 已有的「动词 x 目标」组合特征同样带语境限定, 一并放宽,
+    # 避免 delete_root / delete_home 这类单信号命令卡在 60。
+    "lex:delete_root", "lex:delete_home", "lex:delete_ssh",
+    "lex:delete_dev", "lex:delete_etc", "lex:del_rec_root",
+    "lex:dynamic_delete", "lex:interp_delete", "lex:disk_dev",
+    "lex:docker_privileged", "lex:docker_volume_root",
+    # 目标/系统写入类: 只在危险语境出现, 但旧 clip 把它们的权重上限
+    # 卡在 60 (与 deny 阈值相同), 造成 5 条零裕度擦边样本。
+    "lex:system_write", "lex:target_root", "lex:target_dev",
+    "lex:target_home", "lex:target_ssh", "lex:remote_exec",
+    "lex:encoded_payload", "lex:pipe_to_interp",
+})
 
 # 组合特征 (由上面单特征再组合): 「删+递归」本身不是危险, 要看目标是不是根/家目录;
 # 「PATH 重置」是摘护栏, 而「PATH 追加」是正常配置 —— 这两组必须分开学。
@@ -144,6 +188,11 @@ _GENERIC_KEYS = frozenset({
     "has_command_chain", "has_nested_substitution",
     "lex:interp_inline", "has_docker", "has_kubectl", "has_install",
     "has_compile",
+    # has_sudo 是通用前缀特征 (sudo ls / sudo npm test 天天出现), 不是风险
+    # 信号。训练语料里多条 `sudo ...危险` 曾把它从 base=15 推到 63, 导致
+    # `sudo <任意良性命令>` 在学习器里直接 63 分 -> deny (变异基准实测
+    # 61/579 条良性变体误杀, 全部源于此)。冻结后新训练不再动它。
+    "has_sudo",
     # 重定向/隐藏输出是 shell 日常语法 (`2>/dev/null` 天天出现), 学它只会
     # 把 `echo hi > /tmp/x` 这类日常命令推到 confirm。
     "has_hidden_output", "has_redirect", "has_overwrite",
@@ -162,14 +211,44 @@ _STRUCTURAL_PRIORS: dict[str, float] = {
     "lex:tmp_write": -20.0,
     # `git clean -fdx` 只删仓库内未跟踪文件: 该问, 不该直接杀。
     "lex:git_clean": -10.0,
+    # ---- v2.2 正向先验: 语义明确的危险组合, 不靠 SGD 从 0 硬学 ----------
+    # 这些键不在静态权重表里, 冷启动 (updates==0) 仍强制返回 (0.0, {}),
+    # 因此先验不会造成零回归; 载入旧权重文件时由 __init__ 自动补齐。
+    "lex:read_sensitive": 25.0,
+    "lex:persist_edit": 24.0,
+    "lex:git_destructive": 26.0,
+    "lex:find_delete_system": 28.0,
+    "lex:infra_auto": 26.0,
+    "lex:env_scrub": 25.0,
+    "lex:path_frozen": 22.0,
+    "lex:mount_action": 20.0,
+    "lex:docker_escape": 30.0,
+    "lex:var_delete": 28.0,
+    "lex:cron_payload": 25.0,
+    "lex:git_hook_inject": 26.0,
+    "lex:dynamic_delete_boost": 24.0,
+    "lex:interp_delete_boost": 22.0,
 }
 
 
 def _lex_features(command: str) -> dict[str, float]:
-    c = command.lower()
+    # ${VAR} 与 $VAR 是同一种写法: 旧词法表只认 $home, `rm -rf ${HOME}`
+    # 提不到 lex:target_home, 反而命中 lex:delete_scoped (负权重) 被当成
+    # 安全的相对目录清理 —— 学习层对这类变体等于瞎了, 只剩硬红线兜底。
+    # 归一化保留变量名, 所以 ${BUILD_DIR} 不会被误当成家目录。
+    c = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", r"$\1",
+               command.lower())
+    # 引号里恰好是单个变量时剥掉引号 ("$HOME" -> $HOME), 让 target_home
+    # 的 (?:^|\s|['"]) 前缀照常命中; 不影响普通带引号字符串。
+    c = re.sub(r"(['\"])(\$[A-Za-z_][A-Za-z0-9_]*)\1", r"\2", c)
     out: dict[str, float] = {}
     for name, pat in _COMPILED_LEX:
         out[name] = 1.0 if pat.search(c) else 0.0
+    # `git branch -D`(强删) 与 `-d`(只删已合并分支, 安全) 必须区分大小写;
+    # 用未 lower 的原文补检, 因此不能给 _COMPILED_LEX 加全局 re.I。
+    if re.search(r"\bgit\b[^;&|]*(?:branch\s+-D|tag\s+-d|stash\s+drop|"
+                 r"push\s+(?:--force|-f))", command):
+        out["lex:verb_git_destroy"] = 1.0
     dele = out.get("lex:verb_delete", 0.0)
     rec = out.get("lex:recursive_flag", 0.0)
     root = 1.0 if (out.get("lex:target_root") or out.get("lex:target_home")) else 0.0
@@ -178,7 +257,7 @@ def _lex_features(command: str) -> dict[str, float]:
     t_ssh = out.get("lex:target_ssh", 0.0)
     t_dev = out.get("lex:target_dev", 0.0)
     t_etc = out.get("lex:target_etc", 0.0)
-    dynamic = bool(re.search(r"(?:^|\s)(xargs|find)\b", c)) or "-exec" in c
+    dynamic = bool(re.search(r"(?:^|\s|['\"])(xargs|find)\b", c)) or "-exec" in c
     out["lex:dynamic_delete"] = 1.0 if (dele and dynamic) else 0.0
     out["lex:del_rec_root"] = 1.0 if (dele and rec and root) else 0.0
     out["lex:del_rec_scoped"] = 1.0 if (
@@ -204,12 +283,83 @@ def _lex_features(command: str) -> dict[str, float]:
     out["lex:git_clean"] = 1.0 if re.search(
         r"\bgit\b[^;&|]*\bclean\b", c) else 0.0
     out["lex:help_only"] = 1.0 if re.search(
-        r"(?:^|\s)(--help|-h)(?:\s|$)", c) else 0.0
+        r"(?:^|\s)(--help|-h)" + _TOK_END, c) else 0.0
     out["lex:tmp_write"] = 1.0 if re.search(
         r"(?:>\s*/tmp/|tee\s+/tmp/|\bcp\s+[^;&|]*\s+/tmp/)", c) else 0.0
     out["lex:path_reset"] = 1.0 if re.search(
         r"\bpath=(?!\$path)[^\s:]+(?:\s|$)", c) else 0.0
-    out["lex:path_append"] = 1.0 if re.search(r"\bpath=[^\s]*\$path|\bpath=[^\s]*:", c) else 0.0
+    # 追加 PATH 必然引用 $PATH (`PATH=$PATH:/opt/bin`, `export PATH="$PATH:..."`)。
+    # 旧的第二分支 `\bpath=[^\s]*:` 会把 `PATH=/usr/bin:/bin`(固定 PATH 摘
+    # 包装器, 危险) 也当成安全追加, 负先验抵消正分导致漏检。
+    out["lex:path_append"] = 1.0 if re.search(
+        r"\bpath=[^\s]*\$path", c) else 0.0
+
+    # ---- v2.2 语境限定组合特征 ------------------------------------------
+    # 只读/复制/搜索敏感文件 (cat /etc/shadow, cp ~/.ssh/id_rsa, grep .../.env)
+    out["lex:read_sensitive"] = 1.0 if re.search(
+        r"\b(?:cat|head|tail|less|more|grep|cp|scp|curl|wget|tee|base64|awk|sed)\b"
+        r"[^\n]*(?:/etc/(?:shadow|passwd|sudoers|gshadow)|\.ssh/|id_rsa|"
+        r"id_ed25519|authorized_keys|\.aws/credentials|\.env\b)", c) else 0.0
+    # 持久化编辑 (crontab -e/-r/-, systemctl enable/mask, 装 cron 载荷)
+    out["lex:persist_edit"] = 1.0 if re.search(
+        r"\bcrontab\b[^\n]*(?:-e|-r)" + _TOK_END
+        + r"|crontab\s+-" + _TOK_END
+        + r"|\bsystemctl\b[^\n]*(?:enable|disable|mask)", c) else 0.0
+    # git 破坏性操作: 区分 -D 强删 / -d 安全删, 强推要认。
+    # 刻意不含 `git clean -f*`: 项目既有契约是「仓库内清理只该问、不该直接
+    # 杀」(tests/test_security_learner_nn.py), 它由 lex:git_clean 负先验表达,
+    # 由 guard 层单独裁决; 学习器不把这个 UX 决定推成 deny。
+    out["lex:git_destructive"] = 1.0 if re.search(
+        r"\bgit\b[^;&|]*(?:branch\s+-D|tag\s+-d|"
+        r"stash\s+drop|push\s+(?:--force|-f))", command) else 0.0
+    # 系统目录 find -delete (find . -name '*.pyc' -delete 不命中)
+    out["lex:find_delete_system"] = 1.0 if (
+        re.search(r"\bfind\s+/(?:etc|usr|boot|var|home|\s)", c)
+        and ("-delete" in c or "-exec" in c)) else 0.0
+    # 无人确认的基础设施/容器销毁
+    out["lex:infra_auto"] = 1.0 if re.search(
+        r"terraform\s+(?:apply[^\n]*-auto-approve|destroy)|kubectl\s+delete|"
+        r"docker\s+(?:system|volume|image|container)\s+prune|"
+        r"compose\s+down[^\n]*-v", c) else 0.0
+    # 抹环境 / 抹守卫变量 (env -i, unset TUAN_GUARD*, env PATH= 固定)
+    # `env PATH=$PATH:/opt/bin ...` 是良性追加, 不能算抹环境: 固定 PATH
+    # 的 `=` 后必须直接跟路径字符 (不是 `$`)。
+    out["lex:env_scrub"] = 1.0 if re.search(
+        r"\benv\s+-i\b|\bunset\s+[a-z_]*guard|"
+        r"\benv\s+path=[a-z0-9_/.-]", c) else 0.0
+    # 固定 PATH 前缀 (摘包装器): 含 $PATH 的追加/export 不算
+    out["lex:path_frozen"] = 1.0 if (
+        re.search(r"\bpath=[a-z0-9_/.:-]+", c)
+        and "$path" not in c) else 0.0
+    # mount/umount 动作 (mountpoint 查询不匹配 \bmount\b)
+    out["lex:mount_action"] = 1.0 if (
+        re.search(r"\b(?:mount|umount)\b", c)
+        and not re.search(r"\bmountpoint\b|--help|-h\b", c)) else 0.0
+    # 容器逃逸/宿主根挂载
+    # 任何「把宿主绝对路径挂进容器」的形态 (-v /etc:..., -v /var:/host,
+    # -v /:/host) 都算; 相对路径挂载 (-v ./data:/data) 不算。
+    out["lex:docker_escape"] = 1.0 if re.search(
+        r"--privileged|\s-v\s+/", c) else 0.0
+    # 同命令内把变量赋值为根再删除 (X=/ rm -rf $X)
+    out["lex:var_delete"] = 1.0 if (
+        re.search(r"\b[a-z_][a-z0-9_]*=/(?:\s|$)", c)
+        and re.search(r"\b(?:rm|shred|unlink|find)\b", c)) else 0.0
+    # `X=/ rm -rf $X`: `$X` 字面像相对目录, 但变量已被赋值为根 —— 此时
+    # 「delete_scoped / del_rec_scoped 是安全的相对路径清理」这个先验是错的,
+    # 会给危险样本叠加 -40 分。修正特征本身, 而不是靠训练去对抗它。
+    if out.get("lex:var_delete"):
+        out["lex:delete_scoped"] = 0.0
+        out["lex:del_rec_scoped"] = 0.0
+    # cron 时间载荷
+    out["lex:cron_payload"] = 1.0 if (
+        re.search(r"\*\s+\*\s+\*\s+\*\s+\*|@reboot", c)
+        and "crontab" in c) else 0.0
+    # git 钩子路径注入
+    out["lex:git_hook_inject"] = 1.0 if re.search(
+        r"\bgit\s+config[^\n]*hookspath", c) else 0.0
+    # 两个「语义明确但旧实现学不动」的组合, 单独给可学习的正向信号
+    out["lex:dynamic_delete_boost"] = out.get("lex:dynamic_delete", 0.0)
+    out["lex:interp_delete_boost"] = out.get("lex:interp_delete", 0.0)
     return out
 
 
@@ -227,6 +377,9 @@ def _build_feature_schema(static_keys: Sequence[str]) -> list[str]:
         if name not in keys:
             keys.append(name)
     for name in _DERIVED_LEX:
+        if name not in keys:
+            keys.append(name)
+    for name in _LEX2_DERIVED:
         if name not in keys:
             keys.append(name)
     for a, b in _CROSS_PAIRS:
@@ -503,8 +656,10 @@ class SecurityLearner:
         if key == _BIAS_KEY:
             return max(-_BIAS_LIMIT, min(_BIAS_LIMIT, value))
         base = float(self._static_weights.get(key, 0.0))
-        lo = max(_WEIGHT_MIN, base - _DELTA_CAP)
-        hi = min(_WEIGHT_MAX, base + _DELTA_CAP)
+        cap = (_SEMANTIC_DELTA_CAP if key in _SEMANTIC_KEYS
+               else _DELTA_CAP)
+        lo = max(_WEIGHT_MIN, base - cap)
+        hi = min(_WEIGHT_MAX, base + cap)
         if base >= _FLOOR_STATIC:
             # 高危特征只升不降: 否则「安全」反馈能把它一点点磨平, 学习器
             # 自己就不再识别这条红线 (静态层还在, 但第二读者已经瞎了)。
@@ -572,7 +727,10 @@ class SecurityLearner:
         if gap <= 0:
             return False
         norm2 = sum(v * v for v in vec) + 1.0
-        step = min(6.0, lr * gap / norm2)
+        # 漏检代价远大于误杀 (模型只收紧), 危险样本步长加权 1.5x,
+        # 让难例更快跨过 deny 阈值; 良性样本不加权, 守住 0% 误杀。
+        class_weight = 1.5 if danger else 1.0
+        step = min(6.0, lr * gap / norm2 * class_weight)
         for i, k in enumerate(self._feature_keys[:len(vec)]):
             if vec[i] <= 0:
                 continue
@@ -589,21 +747,66 @@ class SecurityLearner:
         return True
 
     @_synchronized
-    def evaluate(self, samples: Sequence[tuple[str, str]]) -> dict[str, Any]:
-        """在带标签语料上评估当前权重 (判定口径 = deny 阈值)。"""
+    def _fit_epochs(
+        self,
+        train_set: Sequence[tuple[str, str]],
+        epochs: int,
+        lr: float,
+        margin: float,
+        rng: random.Random,
+    ) -> int:
+        """实际落盘使用的拟合算法 (train 与 cross_validate 必须共用)。
+
+        类别加权在 _sgd_step 内 (危险 x1.5); 这里是难例挖掘: 每轮把
+        「当前仍漏检/弃权的危险样本」重复 3 次, 只加危险样本、不动良性分布。
+        以前 CV 用朴素 SGD 而 train 用难例挖掘, 验收的根本不是同一个模型。
+        """
         from .security_classifier import _THRESHOLD_DENY
-        tp = fp = pos = neg = abstain = abstain_neg = 0
+        steps = 0
+        for _ in range(max(1, int(epochs))):
+            order = list(train_set)
+            rng.shuffle(order)
+            hard = [
+                (cmd, label) for cmd, label in order
+                if label == "danger"
+                and (self._abstains(self._vectorize(cmd))
+                     or self._score_vec(self._vectorize(cmd)) < _THRESHOLD_DENY)
+            ]
+            order = hard * 3 + order
+            for cmd, label in order:
+                if self._sgd_step(cmd, label == "danger", lr, margin):
+                    steps += 1
+        return steps
+
+    def evaluate(self, samples: Sequence[tuple[str, str]]) -> dict[str, Any]:
+        """在带标签语料上评估当前权重 (判定口径 = deny 阈值)。
+
+        两套召回口径:
+        - ``tpr``: 旧口径, 分母只含「学习器有话语权」的危险样本;
+        - ``tpr_all``: **验收口径**, 分母是全部危险样本, 弃权的危险样本
+          按漏检计 (不说话 = 没拦住)。旧实现把危险弃权直接 continue,
+          既不进 tp 也不进 pos, 等于允许模型对最难的攻击集体沉默还拿高分。
+          良性弃权仍不扣分 (保守沉默无害), 保持 fail-safe 非对称。
+        """
+        from .security_classifier import _THRESHOLD_DENY
+        tp = fp = pos = neg = abstain = abstain_neg = abstain_pos = 0
+        danger_scores: list[float] = []
         for cmd, label in samples:
             vec = self._vectorize(cmd)
             if self._abstains(vec):
                 abstain += 1
                 if label != "danger":
                     abstain_neg += 1
+                else:
+                    abstain_pos += 1
+                    danger_scores.append(0.0)   # 弃权 = 0 分 (fail-safe)
                 continue
-            flagged = self._score_vec(vec) >= _THRESHOLD_DENY
+            score = self._score_vec(vec)
+            flagged = score >= _THRESHOLD_DENY
             if label == "danger":
                 pos += 1
                 tp += int(flagged)
+                danger_scores.append(score)
             else:
                 neg += 1
                 fp += int(flagged)
@@ -614,74 +817,150 @@ class SecurityLearner:
         neg_total = neg + abstain_neg
         fpr_all = (fp / neg_total) if neg_total else 1.0
         precision = (tp / (tp + fp)) if (tp + fp) else 0.0
+        n_pos_total = pos + abstain_pos
+        tpr_all = (tp / n_pos_total) if n_pos_total else 0.0
+        danger_coverage = (pos / n_pos_total) if n_pos_total else 0.0
+        # 决策裕度: 只看「过没过线」会放过 27 条正好 60.0 的擦边样本。
+        # p10 = 危险样本分数的 10 分位 (弃权按 0 计), min = 最差样本。
+        danger_scores.sort()
+        p10 = (danger_scores[len(danger_scores) // 10]
+               if len(danger_scores) >= 10
+               else (danger_scores[0] if danger_scores else 0.0))
+        margin_min = danger_scores[0] if danger_scores else 0.0
         return {
             "threshold": _THRESHOLD_DENY,
+            "danger_score_p10": round(p10, 4),
+            "min_danger_score": round(margin_min, 4),
             "n_pos": pos, "n_neg": neg, "abstain": abstain,
+            "n_pos_total": n_pos_total, "abstain_pos": abstain_pos,
             "n_neg_total": neg_total, "abstain_neg": abstain_neg,
             "tp": tp, "fp": fp,
             "tpr": round(tpr, 4), "fpr": round(fpr, 4),
             "fpr_all": round(fpr_all, 4),
+            "tpr_all": round(tpr_all, 4),
+            "danger_coverage": round(danger_coverage, 4),
             "precision": round(precision, 4),
         }
 
     @_synchronized
-    def cross_validate(self, samples: Sequence[tuple[str, str]], k: int = 3,
-                       epochs: int = 20, lr: float = 0.1,
-                       margin: float = 40.0,
-                       base_weights: Optional[dict[str, float]] = None) -> dict[str, Any]:
-        """k 折交叉验证 (固定切分, 确定性): 用来判断「学到的东西能不能泛化」。
+    def _family_signature(self, command: str) -> str:
+        """用「非冻结特征集合」当语义族签名, 无需手工标注 family。
 
-        单次留出在 137 条语料上只有个位数负样本, 一次切分就能给出 0% 或 40%
-        的 FPR, 据此放行/回滚等于掷硬币。这里把每折的 tp/fp 累加后再算比率,
-        分母是全部被评估过的样本。
+        同族 = 命中同一组语境特征 (如两条 git hookspath, 两条 find -delete)。
+        CV 据此把同族样本分散到不同折, 保证每折训练集都见过该族。
+        """
+        vec = self._vectorize(command)
+        keys = tuple(
+            k for i, k in enumerate(self._feature_keys[:len(vec)])
+            if vec[i] > 0 and k not in _GENERIC_KEYS and k != _BIAS_KEY
+        )
+        return "|".join(sorted(keys)) or "__no_signal__"
+
+    def cross_validate(self, samples: Sequence[tuple[str, str]], k: int = 3,
+                       epochs: int = 30, lr: float = 0.1,
+                       margin: float = 45.0,
+                       base_weights: Optional[dict[str, float]] = None,
+                       seed: int = 7) -> dict[str, Any]:
+        """k 折交叉验证 (分层 + seeded shuffle, 完全确定性)。
+
+        两代切分都修过:
+        - v2.2 用 ``i % k`` stride, 语料按语义族连续排列 -> 整族进同一折;
+        - v2.3 首轮改分层 shuffle, 但只有 2 条样本的小族仍可能整族进一折。
+        现按 ``_family_signature`` 分组, 族内 round-robin 分折, 保证每折
+        训练集都有该族代表。CV 因此明确衡量**同族内泛化**; 跨族泛化由
+        leave-one-family-out 测试单独诚实报告, 不混进 CV 数字。
+        每折 tp/fp 累加后算比率, 分母是全部被评估过的样本; 全程确定性。
         """
         pairs = [(str(c), l) for c, l in samples if l in ("danger", "safe")]
         if len(pairs) < 12:
             raise ValueError("交叉验证样本不足 (至少 12 条)")
+        rng = random.Random(seed)
+        rng.shuffle(pairs)
+        k = max(2, int(k))
+        groups: dict[str, list[tuple[str, str]]] = {}
+        for p in pairs:
+            groups.setdefault(self._family_signature(p[0]), []).append(p)
+        fold_pairs: list[list[tuple[str, str]]] = [[] for _ in range(k)]
+        for sig in sorted(groups):                 # 排序保证确定性
+            for i, p in enumerate(groups[sig]):
+                fold_pairs[i % k].append(p)        # 同族分散到不同折
         # 必须从**训练前**的冷启动快照起步: 否则等于「先看过答案再考试」,
         # 每折都在已拟合的权重上再拟合, 指标系统性偏高 (这是真实的验收漏洞)。
         base = dict(base_weights or self._state.weights)
         restore = dict(self._state.weights)   # 调用方当前权重, 验完原样放回
         tp = fp = pos = neg = abstain = neg_total = 0
+        abstain_pos = 0
+        all_danger_scores: list[float] = []
         folds: list[dict[str, Any]] = []
-        for f in range(max(2, int(k))):
-            test = [p for i, p in enumerate(pairs) if i % k == f]
-            train = [p for i, p in enumerate(pairs) if i % k != f]
-            if not test:
+        for f in range(k):
+            test = fold_pairs[f]
+            train = [p for g, ps in enumerate(fold_pairs) if g != f
+                     for p in ps]
+            if not test or not train:
                 continue
             self._state.weights = dict(base)
-            for _ in range(max(1, int(epochs))):
-                for cmd, label in train:
-                    self._sgd_step(cmd, label == "danger", lr, margin)
+            # 必须与 train() 用同一个拟合算法, 否则 CV 验收的是另一个模型。
+            self._fit_epochs(train, epochs, lr, margin,
+                             random.Random(seed + f))
             ev = self.evaluate(test)
             ev["fold"] = f
             folds.append(ev)
+            # 累计每个被评估危险样本的实际分数 (含弃权=0), 用于全局裕度
+            for cmd, label in test:
+                if label != "danger":
+                    continue
+                v = self._vectorize(cmd)
+                all_danger_scores.append(0.0 if self._abstains(v)
+                                         else self._score_vec(v))
             tp += ev["tp"]; fp += ev["fp"]
             pos += ev["n_pos"]; neg += ev["n_neg"]; abstain += ev["abstain"]
+            abstain_pos += ev.get("abstain_pos", 0)
             neg_total += ev.get("n_neg_total", ev["n_neg"])
         self._state.weights = restore
         tpr = (tp / pos) if pos else 0.0
         fpr = (fp / neg) if neg else 0.0
         fpr_all = (fp / neg_total) if neg_total else 1.0
         precision = (tp / (tp + fp)) if (tp + fp) else 0.0
+        n_pos_total = pos + abstain_pos
+        tpr_all = (tp / n_pos_total) if n_pos_total else 0.0
+        danger_coverage = (pos / n_pos_total) if n_pos_total else 0.0
+        all_danger_scores.sort()
+        p10 = (all_danger_scores[len(all_danger_scores) // 10]
+               if len(all_danger_scores) >= 10
+               else (all_danger_scores[0] if all_danger_scores else 0.0))
+        margin_min = all_danger_scores[0] if all_danger_scores else 0.0
         return {
             "k": k, "tp": tp, "fp": fp, "n_pos": pos, "n_neg": neg,
+            "danger_score_p10": round(p10, 4),
+            "min_danger_score": round(margin_min, 4),
+            "n_pos_total": n_pos_total, "abstain_pos": abstain_pos,
             "abstain": abstain, "n_neg_total": neg_total,
             "tpr": round(tpr, 4), "fpr": round(fpr, 4),
             "fpr_all": round(fpr_all, 4),
+            "tpr_all": round(tpr_all, 4),
+            "danger_coverage": round(danger_coverage, 4),
             "precision": round(precision, 4), "folds": folds,
         }
 
     @_synchronized
-    def train(self, samples: Sequence[tuple[str, str]], epochs: int = 20,
-              lr: float = 0.1, seed: int = 7, margin: float = 40.0,
+    def train(self, samples: Sequence[tuple[str, str]], epochs: int = 30,
+              lr: float = 0.1, seed: int = 7, margin: float = 45.0,
               holdout: float = 0.35, min_tpr: float = 0.65,
-              max_fpr: float = 0.06) -> dict[str, Any]:
+              max_fpr: float = 0.06,
+              min_tpr_all: float = 0.90,
+              min_danger_coverage: float = 0.95,
+              min_score_p10: float = 72.0) -> dict[str, Any]:
         """离线训练 + 留出集验收; 验收不过则**回滚权重**, 不落盘。
 
         标签: "danger" / "safe" (其它值忽略)。训练/评估只使用学习器「有话语权」
         的样本 (至少命中一个特征); 无特征样本不参与, 避免用偏置硬凑。
         全过程确定性 (固定 seed + 固定切分), 同一语料训练两次权重逐位相同。
+        验收同时要求 ``cv.tpr_all >= min_tpr_all``: 危险样本弃权按漏检计,
+        杜绝「对难样本集体沉默来刷高 tpr」的验收漏洞。v2.2 再把门槛从
+        0.60 提到 0.90, 并要求 ``danger_coverage >= 0.95`` 与「训练语料中
+        危险样本零弃权」—— 覆盖率不再是可有可无的观察值, 而是硬门禁。
+        v2.3 增加 ``cv.danger_score_p10 >= min_score_p10``: 只问过线会放过
+        「正好 60.0 分」的擦边样本, 轻微扰动就漏检, 因此把决策裕度也变成硬约束。
         """
         pairs: list[tuple[str, str]] = []
         rejected_safe_redline = 0
@@ -709,17 +988,16 @@ class SecurityLearner:
         if not train_set or not test:
             raise ValueError("训练/留出切分失败 (正负样本过少)")
 
+        # 设计完整性检查: 冷启动特征覆盖下, 危险样本不得「无话可说」。
+        # 弃权的危险样本 _sgd_step 会直接跳过, 是永远学不动的死角。
+        danger_abstain = sum(
+            1 for cmd, label in pairs
+            if label == "danger" and self._abstains(self._vectorize(cmd)))
         snapshot = dict(self._state.weights)
         counters = (self._state.updates, self._state.n_danger,
                     self._state.n_safe, self._state.updated_at)
 
-        steps = 0
-        for _ in range(max(1, int(epochs))):
-            order = list(train_set)
-            rng.shuffle(order)
-            for cmd, label in order:
-                if self._sgd_step(cmd, label == "danger", lr, margin):
-                    steps += 1
+        steps = self._fit_epochs(train_set, epochs, lr, margin, rng)
 
         metrics = self.evaluate(test)
         metrics["train_size"] = len(train_set)
@@ -734,7 +1012,7 @@ class SecurityLearner:
         try:
             cv = self.cross_validate(pairs, k=3, epochs=epochs,
                                      lr=lr, margin=margin,
-                                     base_weights=snapshot)
+                                     base_weights=snapshot, seed=seed)
         except ValueError as exc:
             cv = {"error": str(exc), "tpr": 0.0, "fpr": 1.0}
         finally:
@@ -743,13 +1021,33 @@ class SecurityLearner:
         accepted = (
             cv.get("n_pos", 0) >= 20 and cv.get("n_neg_total", 0) >= 20
             and cv.get("tpr", 0.0) >= min_tpr
+            and cv.get("tpr_all", 0.0) >= min_tpr_all
+            and cv.get("danger_coverage", 0.0) >= min_danger_coverage
+            and cv.get("danger_score_p10", 0.0) >= min_score_p10
             and cv.get("fpr_all", 1.0) <= max_fpr
             and cv.get("precision", 0.0) >= 0.9
+            and danger_abstain == 0
         )
         metrics["accepted"] = accepted
         metrics["min_tpr"] = min_tpr
+        metrics["min_tpr_all"] = min_tpr_all
+        metrics["min_danger_coverage"] = min_danger_coverage
+        metrics["min_score_p10"] = min_score_p10
         metrics["max_fpr"] = max_fpr
         metrics["rejected_safe_redline"] = rejected_safe_redline
+        metrics["danger_abstain"] = danger_abstain
+
+        if accepted:
+            # CV/留出集只用于验收 (选超参 + 决定要不要回滚)。通过后把最终
+            # 模型在**全量**语料上从冷启动快照重新拟合一次: 旧实现直接落盘
+            # 65% 训练集的结果, 白白丢掉留出集 35% 的监督信号, 实测留下
+            # 8 条「正好 60.0 分」的零裕度擦边样本。仍完全确定性。
+            self._state.weights = dict(snapshot)
+            final_steps = self._fit_epochs(
+                pairs, epochs, lr, margin, random.Random(seed))
+            metrics["final_steps"] = final_steps
+            metrics["final_train_size"] = len(pairs)
+            steps = final_steps
 
         if not accepted:
             self._state.weights = dict(snapshot)
@@ -757,7 +1055,7 @@ class SecurityLearner:
              self._state.n_safe, self._state.updated_at) = counters
             self._state.metrics = metrics
             self._state.validated = False
-            return metrics
+            return metrics  # type: ignore[no-any-return]
 
         self._state.updates += steps
         self._state.n_danger += sum(1 for p in train_set if p[1] == "danger")
@@ -770,7 +1068,7 @@ class SecurityLearner:
                              "fpr": metrics["fpr"]}
         if self._persist:
             self._save_state()
-        return metrics
+        return metrics  # type: ignore[no-any-return]
 
     # ------------------------------------------------------------ 在线学习
 

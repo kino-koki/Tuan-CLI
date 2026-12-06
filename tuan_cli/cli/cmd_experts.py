@@ -29,7 +29,7 @@ from ..ui.plain_console import console
 
 def _expert_brief(e: Any) -> dict[str, Any]:
     """专家 → 摘要 dict (JSON 友好)。"""
-    return e.to_dict()
+    return e.to_dict()  # type: ignore[no-any-return]
 
 
 def _cmd_experts_list(args: Any, json_mode: bool) -> int:
@@ -139,8 +139,8 @@ def _cmd_experts_team(args: Any, json_mode: bool) -> int:
             "team": [
                 {
                     "expert_id": t.expert_id,
-                    "name": EXPERT_ROSTER.get(t.expert_id).name,
-                    "role": EXPERT_ROSTER.get(t.expert_id).role.name,
+                    "name": EXPERT_ROSTER.get(t.expert_id).name,  # type: ignore[union-attr]
+                    "role": EXPERT_ROSTER.get(t.expert_id).role.name,  # type: ignore[union-attr]
                     "priority": t.priority,
                 }
                 for t in assignments
@@ -156,8 +156,8 @@ def _cmd_experts_team(args: Any, json_mode: bool) -> int:
     for t in assignments:
         e = EXPERT_ROSTER.get(t.expert_id)
         console.print(
-            f"  [cyan]{e.expert_id:<18}[/cyan] {e.name:<6} "
-            f"[dim]({e.role.name} / {e.personality.name}, 优先级 {t.priority:+d})[/dim]"
+            f"  [cyan]{e.expert_id:<18}[/cyan] {e.name:<6} "  # type: ignore[union-attr]
+            f"[dim]({e.role.name} / {e.personality.name}, 优先级 {t.priority:+d})[/dim]"  # type: ignore[union-attr]
         )
 
     if dry:

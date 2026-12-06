@@ -107,7 +107,7 @@ class _Handler(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         srv = self.server
-        if not srv.slot_acquire():
+        if not srv.slot_acquire():  # type: ignore[attr-defined]
             # 排队满了: 与其无限堆积线程, 不如让这一条按"拒绝"处理 (fail-closed)
             try:
                 self.wfile.write(b"DENY G-BUSY \xe5\xae\xa1\xe6\x89\xb9\xe4\xbb\xa3\xe7\x90\x86\xe6\x8b\xa5\xe6\x8b\x9c\n")
@@ -117,7 +117,7 @@ class _Handler(socketserver.StreamRequestHandler):
         try:
             self._handle_inner()
         finally:
-            srv.slot_release()
+            srv.slot_release()  # type: ignore[attr-defined]
 
     def _handle_inner(self) -> None:
         try:

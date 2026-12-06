@@ -47,9 +47,9 @@ def _resp_error_text(resp: _http.Response) -> str:
             if isinstance(err, str):
                 return err
             if isinstance(body.get("message"), str):
-                return body["message"]
+                return body["message"]  # type: ignore[no-any-return]
             if isinstance(body.get("detail"), str):
-                return body["detail"]
+                return body["detail"]  # type: ignore[no-any-return]
     except Exception as exc:  # noqa: BLE001
         log.debug("响应体不是可解析 JSON, 回退纯文本: %s", exc)
     try:

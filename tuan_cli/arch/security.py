@@ -147,6 +147,10 @@ class ImmutableSecurityPolicy:
         if not self.allow_binaries:
             # 空白名单 = 默认允许只读型命令 (cat/ls/echo/python 只读脚本等)
             return stem in ("cat", "ls", "echo", "head", "tail", "python", "python3", "node")
+        # sys.executable 常是 python3.11 / python3.12 这类带版本号的解释器;
+        # allow_binaries=["python"] 时应覆盖它们, 否则跨解释器不可复现。
+        if stem.startswith("python") and "python" in set(self.allow_binaries):
+            return True
         return any(c in self.allow_binaries for c in cands)
 
 

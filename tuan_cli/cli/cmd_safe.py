@@ -115,7 +115,7 @@ def _cmd_guard(args: Any) -> int:
     if action == "doctor":
         from ..guard import wrap as gwrap
 
-        rt = gbroker.read_runtime()
+        rt = gbroker.read_runtime() or {}
         checks: list[tuple[str, bool, str]] = []
         checks.append(("审批代理", True,
                        f"127.0.0.1:{rt['port']}" if rt else "未初始化 (委派时自动拉起)"))
@@ -212,7 +212,7 @@ def _cmd_guard(args: Any) -> int:
                 print(f"{k}={val}")
         return 0
 
-    rt = gbroker.read_runtime()
+    rt = gbroker.read_runtime()  # type: ignore[assignment]
     if not rt:
         print("guard broker: 未运行 (委派子 agent 时会自动拉起)")
         return 1

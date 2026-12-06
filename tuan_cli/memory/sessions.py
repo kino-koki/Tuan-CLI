@@ -18,6 +18,20 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
 
+def _first_event_ts(path: Path) -> float:
+    """读取会话首行事件的 ts (time.time(), 微秒级)。损坏/空文件返回 0。"""
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            line = fh.readline()
+        if not line:
+            return 0.0
+        rec = json.loads(line)
+        ts = rec.get("ts") if isinstance(rec, dict) else None
+        return float(ts) if isinstance(ts, (int, float)) else 0.0
+    except (OSError, ValueError, TypeError):
+        return 0.0
+
+
 class SessionStore:
     def __init__(self, home: Path) -> None:
         self.dir = home / "sessions"
@@ -137,10 +151,19 @@ class SessionStore:
     def list_sessions(self) -> list[Path]:
         # stat 包在循环内逐个兜底: 遍历间隙被清理掉的会话文件直接跳过,
         # 否则一个 FileNotFoundError 会让整个列表命令崩掉。
-        stamped: list[tuple[float, Path]] = []
+        # 排序键用纳秒整数而非 st_mtime 浮点: 同一秒内连续创建两个会话时,
+        # 浮点秒值会因精度舍入变相同, 顺序退化成 glob 遍历顺序 (随机),
+        # 导致 --resume latest 偶发恢复到旧会话 (全量测试里实测 flaky)。
+        stamped: list[tuple[tuple[int, int, float, str], Path]] = []
         for p in self.dir.glob("*.jsonl"):
             try:
-                stamped.append((p.stat().st_mtime, p))
+                st = p.stat()
+                # 部分文件系统 (virtiofs/overlay) 的 mtime_ns 精度不足, 同一秒
+                # 内连续创建的两个会话会拿到完全相同的纳秒时间戳。此时用会话
+                # 首行事件自带的 time.time() (微秒级) 作为最终顺序依据 —— 它是
+                # 真正的写入时刻, 比随机 uuid 文件名可靠。
+                stamped.append(((st.st_mtime_ns, st.st_ctime_ns,
+                                 _first_event_ts(p), p.stem), p))
             except OSError:
                 continue
         stamped.sort(key=lambda item: item[0], reverse=True)

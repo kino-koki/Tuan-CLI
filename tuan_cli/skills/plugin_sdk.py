@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 try:
     import tomllib  # Python 3.11+
 except ImportError:  # pragma: no cover
-    tomllib = None
+    tomllib = None  # type: ignore[assignment]
 
 import logging
 log = logging.getLogger(__name__)

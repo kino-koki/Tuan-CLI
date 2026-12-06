@@ -278,10 +278,10 @@ def _windows_job_object_sandbox(
 
     limits = job_object_limits(memory_limit_mb, cpu_rate_pct,
                                active_process_limit, kill_timeout_seconds)
-    kernel32 = ctypes.windll.kernel32
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
-        raise ctypes.WinError()
+        raise ctypes.WinError()  # type: ignore[attr-defined]
 
     try:
         _set_job_limits(kernel32, job, limits)

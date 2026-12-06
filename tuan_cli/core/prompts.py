@@ -705,7 +705,6 @@ def build_system_prompt(
     user_mode: bool = False,
     tier: str = "",
     config: Any = None,
-    task_hint: str = "",
 ) -> str:
     """组装完整系统提示 = 稳定前缀 + 动态后缀 (兼容入口, 不破坏现有调用方)。
 
@@ -714,16 +713,16 @@ def build_system_prompt(
       仅不再利用分段做缓存 (供需要把 system 当整体看待的调用方)。
     - user_mode=True (用户助手模式): SOUL 换 USER_SOUL.md + 透明条款 +
       项目指令排除 TUAN.md (开发指令), 面向坐在终端前的用户本人。
-    - task_hint: 本轮用户输入摘要。短任务 (is_short_task 判定) 时跳过稳定段冗余部分
-      (纪律/协议/上网/代码), 单轮省约 600 tokens。空串 = 长任务, 保持全量注入。
+    - 稳定前缀不再接收本轮用户输入 (task_hint 已移除): 逐字节稳定才能命中 prompt cache;
+      短任务裁剪改由调用方通过 tier / short_task 档位显式决定。
     - 注入预算 (skill_limit / memory_notes_max_lines / project_doc_max_bytes /
       long_memory_max_chars) 由调用方按提示词分层传入, 见 core.prompt_tier;
       本入口只负责装配, 不做分层判定。
 
     无论开关如何, 返回字符串都等于 stable + 动态, 保证调用方拿到一致结果。
     """
-    # 短任务判定: 仅当 task_hint 非空且命中短任务特征时跳过冗余稳定段
-    short_task = bool(task_hint) and is_short_task(task_hint)
+    # 稳定前缀与用户输入无关 (缓存前提); 不在此处做短任务裁剪。
+    short_task = False
     # memory_notes_enabled 未显式传入时默认开启; 供 agent/测试关闭。
     if memory_notes_enabled is None:
         memory_notes_enabled = True

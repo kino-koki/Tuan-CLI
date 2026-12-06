@@ -82,7 +82,6 @@ WHITELIST: list[tuple[str, int, str, str]] = [
     ("tui/codexkit/stream_exec.py", 288, "**永不** ``shell=True``", "COMMENT"),
     ("tui/codexkit/__init__.py", 31, "命令 ``shell=True`` 拼接", "COMMENT"),
     ("web/code_anim_render.py", 7, "永不 ``shell=True``", "COMMENT"),
-    ("web/mh_runner.py", 5, "永不使用 ``shell=True``", "COMMENT"),
     # parity_claude/catalog.py: 差距分析文档里描述安全边界的长注释,
     # 提及 shell=True 是叙述性文字, 非调用点.
     ("parity_claude/catalog.py", 143, "MCP `run_shell` 是另一处 shell=True 入口", "COMMENT"),

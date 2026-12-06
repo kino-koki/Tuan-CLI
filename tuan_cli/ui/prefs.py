@@ -72,7 +72,7 @@ def _write_ui_section(updates: dict[str, Any]) -> None:
         ui.update(updates)
         data["ui"] = ui
         cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
+        cfg.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False) or "",
                        encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 - 写盘失败仅降级缓存
         log.warning("_write_ui_section(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)

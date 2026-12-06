@@ -27,18 +27,18 @@ def test_permission_mode_dontask_maps_to_yolo():
 
 def test_permission_mode_plan_maps_to_plan():
     args = _parse(["--permission-mode", "plan", "dev", "t"])
-    assert resolve_mode_from_permission(args) == "plan"
+    assert resolve_mode_from_permission(args) == "chat"  # plan 别名 → chat
 
 
 def test_permission_mode_default_maps_to_standard():
     args = _parse(["run", "t", "--permission-mode", "default"])
-    assert resolve_mode_from_permission(args) == "standard"
+    assert resolve_mode_from_permission(args) == "sync"  # 四模式正名
 
 
 def test_explicit_mode_wins_over_permission_mode():
     # resolve_mode_from_permission 只处理 permission_mode; 显式 mode 在 _prepare_agent 优先
     args = _parse(["run", "t", "--mode", "yolo", "--permission-mode", "default"])
-    assert resolve_mode_from_permission(args) == "standard"  # 该函数只看 permission_mode
+    assert resolve_mode_from_permission(args) == "sync"  # 该函数只看 permission_mode
     # 但 _prepare_agent 用 (args.mode or resolve) 组合, 故显式 mode 覆盖
 
 
