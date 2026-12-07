@@ -212,6 +212,53 @@ def extract_symbols(path: str, symbol_type: str = "all") -> str:
 
 # ---------------------------------------------------------------- 工具注册
 
+def syntax_tree(path: str, max_depth: int = 6) -> str:
+    """生成代码语法树 (Python AST, Coze tree-sitter 等价)。返回嵌套 JSON 树。
+
+    Args:
+        path: Python 代码文件路径或源码字符串
+        max_depth: 树最大深度
+    """
+    text = path
+    if not path.lstrip().startswith(("import ", "def ", "class ", "@", "#", "from ")):
+        try:
+            p = Path(path)
+            if p.exists():
+                text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            pass
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as exc:
+        return json.dumps({"error": f"语法错误: {exc}", "lineno": exc.lineno,
+                           "offset": exc.offset}, ensure_ascii=False)
+    root = {"type": "Module", "children": _ast_children(tree, 0, max_depth)}
+    return json.dumps(root, ensure_ascii=False, indent=2)
+
+
+def _ast_children(node: ast.AST, depth: int, max_depth: int) -> list:
+    if depth > max_depth:
+        return []
+    children = []
+    for child in ast.iter_child_nodes(node):
+        d = {"type": type(child).__name__}
+        if isinstance(child, ast.Name):
+            d["name"] = child.id
+        elif isinstance(child, ast.FunctionDef):
+            d["name"] = child.name
+        elif isinstance(child, ast.ClassDef):
+            d["name"] = child.name
+        elif isinstance(child, ast.arg):
+            d["name"] = child.arg
+        elif isinstance(child, ast.Constant):
+            d["value"] = repr(child.value)[:60]
+        sub = _ast_children(child, depth + 1, max_depth)
+        if sub:
+            d["children"] = sub
+        children.append(d)
+    return children
+
+
 _TOOL_SPECS = [
     ("code_analyze", analyze_code,
      "分析代码文件 (函数/类/导入/复杂度)。",
@@ -224,6 +271,9 @@ _TOOL_SPECS = [
     ("code_symbols", extract_symbols,
      "提取代码符号 (imports/functions/classes)。",
      {"path": "代码文件路径", "symbol_type": "符号类型 (all/imports/functions/classes)"}),
+    ("code_syntax_tree", syntax_tree,
+     "生成代码语法树 (Python AST, tree-sitter 等价)。",
+     {"path": "代码文件路径或源码", "max_depth": "最大深度 (默认6)"}),
     ("code_detect_language", detect_language,
      "检测文件语言类型。",
      {"path": "文件路径"}),
@@ -254,4 +304,5 @@ class CodeAnalysisPlugin(Plugin):
 __all__ = [
     "CodeAnalysisPlugin",
     "detect_language", "analyze_code", "analyze_project", "extract_symbols",
+    "syntax_tree",
 ]

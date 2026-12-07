@@ -105,11 +105,18 @@ class Workflow:
     def outgoing(self, node_id: str, port: str = "output") -> List[Edge]:
         return [e for e in self.edges if e.source == node_id and e.source_port == port]
 
+    def node_by_type(self, ntype: str) -> Optional[Node]:
+        """按节点类型查找第一个匹配节点（Coze 图的 id 并非固定为 "start"/"end"）。"""
+        for n in self.nodes:
+            if n.ntype == ntype:
+                return n
+        return None
+
     def start_node(self) -> Optional[Node]:
-        return self.node(NT_START)
+        return self.node_by_type(NT_START)
 
     def end_node(self) -> Optional[Node]:
-        return self.node(NT_END)
+        return self.node_by_type(NT_END)
 
 
 # ---------- JSON 序列化（兼容 Coze graph JSON） ----------

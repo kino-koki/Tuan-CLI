@@ -204,6 +204,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 2. 一个完整小版本的过渡期观察 (本公告已起算);
 3. 之后才按 `VERSION_POLICY.md` 启用 `1.0`。
 
+### 修复
+- **安全事件总线重入 emit 自死锁** (`tuan_cli/core/security_bus.py` /
+  `security_auditor.py`): 审计器的 `_publish_correlation_alerts` 会**同线程重入**
+  `bus.emit` (security.correlation 事件), 重入 emit 在落盘段再次获取
+  `self._write_lock`。该锁此前是普通 `threading.Lock`, 同线程重入即自死锁
+  (全套件高负载下 `test_shell_safety_guard.py` 实测挂死超时)。现将 `_write_lock`
+  改为可重入 `RLock`, 并让审计器跳过自身派发的 `security.correlation` 事件
+  (切断 emit→record→emit 递归链)。新增
+  `tests/test_security_bus_subscription.py::test_reentrant_emit_from_handler_does_not_deadlock`
+  钉死该场景。
+- **Coze 式工作流引擎图模型/节点修复** (`tuan_cli/workflow/`):
+  - `start_node()/end_node()` 改为按 `ntype` 查找，不再依赖节点 id 恰为
+    `"start"/"end"` (此前任意 id 的工作流会误报"缺少 start 节点")。
+  - `question` 节点此前无执行器，`_exec_node` 直接抛"未注册处理器"，导致
+    `run()` 的提问/等待逻辑永远走不到；新增内置 `_question_handler`。
+  - `answer` 节点补执行器 `_answer_handler`，并在 `run()` 中产出 `answer` 流式事件。
+  - `build_default_engine` 现在为 plugin/knowledge/code/database/agent/chatflow/loop
+    注入默认回调，未注入时返回可读 `not_configured` 降级结果而非抛错。
+  - 新增 `tests/test_workflow_engine.py` 覆盖上述语义 (12 项)。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

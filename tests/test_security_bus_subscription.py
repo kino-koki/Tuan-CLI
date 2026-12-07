@@ -104,3 +104,33 @@ def test_repeated_attach_detach_cycles():
         ex.attach(bus)
         ex.detach()
     assert len(bus._wildcard_handlers) == 0
+
+
+def test_reentrant_emit_from_handler_does_not_deadlock(tmp_path):
+    """回归: 处理器内**同线程重入** bus.emit 不得自死锁。
+
+    复现审计器 _publish_correlation_alerts → bus.emit (security.correlation) 的重入
+    场景: 重入 emit 在落盘段再次获取 self._write_lock。此前该锁是普通 Lock,
+    同线程重入会自死锁 (全套件高负载下 test_shell_safety_guard 挂死超时);
+    RLock 允许同线程重入, 消除死锁。带 persist_path 以真正走到落盘段。
+    """
+    bus = SecurityEventBus(persist_path=tmp_path / "audit.jsonl")
+    outer = {"n": 0}
+
+    def reentrant_handler(event):
+        if event.event_type == SecurityEventType.COMMAND_BLOCKED and outer["n"] == 0:
+            outer["n"] += 1
+            # 同线程重入 emit (模拟审计器回灌 security.correlation)
+            bus.emit(SecurityEvent(
+                event_type="security.correlation",
+                timestamp=time.time(),
+                payload={"alert": 1},
+                source="audit_correlator",
+                severity="medium",
+            ))
+
+    bus.on(SecurityEventType.COMMAND_BLOCKED, reentrant_handler)
+    bus.emit(_evt())
+    assert outer["n"] == 1
+    # 落盘段应已执行 (重入 emit 也走持久化, 且不阻塞)
+    assert (tmp_path / "audit.jsonl").exists()

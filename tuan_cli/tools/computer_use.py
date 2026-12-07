@@ -425,6 +425,185 @@ def set_clipboard(text: str) -> str:
 
 # ---------------------------------------------------------------- 工具注册
 
+def _find_window_handle(title: Optional[str] = None):
+    """按标题包含匹配或返回前台窗口句柄 (Windows)。"""
+    if not IS_WINDOWS:
+        return 0
+    if not title:
+        return user32.GetForegroundWindow()
+    hwnds = []
+    def _enum(h, _lp):
+        buf = ctypes.create_unicode_buffer(512)
+        user32.GetWindowTextW(h, buf, 512)
+        if title.lower() in buf.value.lower():
+            hwnds.append(h)
+        return True
+    CB = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    user32.EnumWindows(CB(_enum), 0)
+    return hwnds[0] if hwnds else 0
+
+
+def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left",
+         duration: float = 0.2) -> str:
+    """拖拽：按下 (x1,y1) → 移动到 (x2,y2) → 释放。"""
+    if not IS_WINDOWS:
+        return "[错误] drag 仅支持 Windows"
+    down = MOUSEEVENTF_LEFTDOWN if button != "right" else MOUSEEVENTF_RIGHTDOWN
+    up = MOUSEEVENTF_LEFTUP if button != "right" else MOUSEEVENTF_RIGHTUP
+    move_mouse(x1, y1)
+    user32.mouse_event(down, 0, 0, 0, 0)
+    steps = 12
+    for i in range(1, steps + 1):
+        mx = x1 + (x2 - x1) * i // steps
+        my = y1 + (y2 - y1) * i // steps
+        user32.mouse_event(MOUSEEVENTF_MOVE, mx, my, 0, 0)
+        time.sleep(max(0.0, duration / steps))
+    user32.mouse_event(up, 0, 0, 0, 0)
+    return f"拖拽 ({x1},{y1}) -> ({x2},{y2})"
+
+
+def _key_code(key: str):
+    """按键名 -> 虚拟键码 (与 press_key 键映射一致)。"""
+    key_map = {
+        "enter": VK_RETURN, "return": VK_RETURN,
+        "tab": VK_TAB, "esc": VK_ESCAPE, "escape": VK_ESCAPE,
+        "backspace": VK_BACK, "delete": VK_DELETE, "del": VK_DELETE,
+        "space": VK_SPACE, "ctrl": VK_CONTROL, "shift": VK_SHIFT,
+        "alt": VK_MENU,
+    }
+    return key_map.get(key.lower(), ord(key.upper()[0]) if len(key) == 1 else None)
+
+
+def hotkey(key: str, modifiers: Optional[list[str]] = None) -> str:
+    """组合热键 (如 Ctrl+Shift+C)。修饰键先按下再松开。"""
+    mod_map = {"ctrl": VK_CONTROL, "shift": VK_SHIFT, "alt": VK_MENU,
+               "win": 0x5B, "cmd": 0x5B, "meta": 0x5B}
+    mods = []
+    for m in (modifiers or []):
+        vk = mod_map.get(m.lower())
+        if vk:
+            mods.append(vk)
+    vk = _key_code(key)
+    if vk is None:
+        return f"[错误] 未知按键: {key}"
+    for v in mods:
+        _keybd_event(v)
+    _keybd_event(vk)
+    time.sleep(0.03)
+    _keybd_event(vk, 0x0002)  # KEYEVENTF_KEYUP
+    for v in reversed(mods):
+        _keybd_event(v, 0x0002)
+    return f"热键 {modifiers or []}+{key}"
+
+
+def paste_text(text: str, restore: bool = True) -> str:
+    """粘贴文本：写入剪贴板 → Ctrl+V → (可选) 恢复原剪贴板。"""
+    if not IS_WINDOWS:
+        return "[错误] paste_text 仅支持 Windows"
+    prev = None
+    if restore:
+        try:
+            prev = get_clipboard()
+        except Exception:  # noqa: BLE001
+            prev = None
+    set_clipboard(text)
+    press_key("v", modifiers=["ctrl"])
+    if restore and prev and prev != text:
+        time.sleep(0.2)
+        set_clipboard(prev)
+    return f"已粘贴 {len(text)} 字符"
+
+
+def select_text() -> str:
+    """全选当前窗口/输入框 (Ctrl+A)。"""
+    if not IS_WINDOWS:
+        return "[错误] select_text 仅支持 Windows"
+    press_key("a", modifiers=["ctrl"])
+    return "已触发 Ctrl+A"
+
+
+def window_close(title: Optional[str] = None) -> str:
+    """关闭窗口 (WM_CLOSE)。"""
+    if not IS_WINDOWS:
+        return "[错误] window_close 仅支持 Windows"
+    hwnd = _find_window_handle(title)
+    if not hwnd:
+        return "[错误] 未找到窗口"
+    WM_CLOSE = 0x0010
+    user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+    return f"已发送关闭窗口 ({title or '前台'})"
+
+
+def window_minimize(title: Optional[str] = None) -> str:
+    return _window_show(title, 6, "最小化")
+
+
+def window_maximize(title: Optional[str] = None) -> str:
+    return _window_show(title, 3, "最大化")
+
+
+def window_restore(title: Optional[str] = None) -> str:
+    return _window_show(title, 9, "还原")
+
+
+def _window_show(title: Optional[str], cmd: int, label: str) -> str:
+    if not IS_WINDOWS:
+        return f"[错误] window_{label} 仅支持 Windows"
+    hwnd = _find_window_handle(title)
+    if not hwnd:
+        return f"[错误] 未找到窗口 ({title or '前台'})"
+    user32.ShowWindow(hwnd, cmd)
+    return f"已{label}窗口 ({title or '前台'})"
+
+
+def open_app(target: str) -> str:
+    """打开应用/文件/URL (ShellExecute)。"""
+    if not IS_WINDOWS:
+        return "[错误] open_app 仅支持 Windows"
+    SW_SHOWNORMAL = 1
+    res = user32.ShellExecuteW(0, "open", target, None, None, SW_SHOWNORMAL)
+    if int(res) > 32:
+        return f"已打开 {target}"
+    return f"[错误] 打开失败 ({target}) 错误码 {int(res)}"
+
+
+def check_permissions() -> str:
+    """检查屏幕录制/辅助功能权限 (Windows 无需 TCC, 返回 granted)。"""
+    if not IS_WINDOWS:
+        return "{\"screen_recording\": \"unknown\", \"accessibility\": \"unknown\"}"
+    return "{\"screen_recording\": \"granted\", \"accessibility\": \"granted\"}"
+
+
+def get_window_text(title: Optional[str] = None) -> str:
+    """读取窗口/控件文本 (辅助功能简化版)。"""
+    if not IS_WINDOWS:
+        return "[错误] get_window_text 仅支持 Windows"
+    hwnd = _find_window_handle(title)
+    if not hwnd:
+        return "[错误] 未找到窗口"
+    buf = ctypes.create_unicode_buffer(1024)
+    user32.GetWindowTextW(hwnd, buf, 1024)
+    return buf.value
+
+
+def scroll_page_up(x: Optional[int] = None, y: Optional[int] = None) -> str:
+    return scroll(120 * 3, x, y)
+
+
+def scroll_page_down(x: Optional[int] = None, y: Optional[int] = None) -> str:
+    return scroll(-120 * 3, x, y)
+
+
+def scroll_line_up(x: Optional[int] = None, y: Optional[int] = None) -> str:
+    return scroll(120, x, y)
+
+
+def scroll_line_down(x: Optional[int] = None, y: Optional[int] = None) -> str:
+    return scroll(-120, x, y)
+
+
+# 工具注册
+
 _TOOL_SPECS = [
     ("cua_move_mouse", move_mouse, "移动鼠标到指定坐标。",
      {"x": "X 坐标", "y": "Y 坐标"}),
@@ -445,6 +624,29 @@ _TOOL_SPECS = [
     ("cua_get_clipboard", get_clipboard, "获取剪贴板文本。", {}),
     ("cua_set_clipboard", set_clipboard, "设置剪贴板文本。",
      {"text": "要设置的内容"}),
+    # 深度融入: Trae @byted-solo/computer-use-mcp 工具面补齐 (Python 重写)
+    ("cua_drag", drag, "拖拽: 按下 (x1,y1) 移动到 (x2,y2) 释放。",
+     {"x1": "起点 X", "y1": "起点 Y", "x2": "终点 X", "y2": "终点 Y",
+      "button": "按钮 (left/right)"}),
+    ("cua_hotkey", hotkey, "组合热键 (如 Ctrl+Shift+C)。",
+     {"key": "主键", "modifiers": "修饰键列表 (ctrl/shift/alt/win)"}),
+    ("cua_paste_text", paste_text, "粘贴文本 (写入剪贴板 + Ctrl+V + 可选恢复原内容)。",
+     {"text": "要粘贴的文本", "restore": "是否恢复原剪贴板 (默认 true)"}),
+    ("cua_select_text", select_text, "全选当前输入 (Ctrl+A)。", {}),
+    ("cua_window_close", window_close, "关闭窗口 (标题包含匹配, 默认前台)。",
+     {"title": "窗口标题 (可选)"}),
+    ("cua_window_minimize", window_minimize, "最小化窗口。", {"title": "窗口标题 (可选)"}),
+    ("cua_window_maximize", window_maximize, "最大化窗口。", {"title": "窗口标题 (可选)"}),
+    ("cua_window_restore", window_restore, "还原窗口。", {"title": "窗口标题 (可选)"}),
+    ("cua_open_app", open_app, "打开应用/文件/URL (ShellExecute)。",
+     {"target": "可执行路径/文件/URL"}),
+    ("cua_check_permissions", check_permissions, "检查屏幕录制/辅助功能权限。", {}),
+    ("cua_get_window_text", get_window_text, "读取窗口/控件文本 (辅助功能简化版)。",
+     {"title": "窗口标题 (可选)"}),
+    ("cua_scroll_page_up", scroll_page_up, "向上翻页滚动。", {}),
+    ("cua_scroll_page_down", scroll_page_down, "向下翻页滚动。", {}),
+    ("cua_scroll_line_up", scroll_line_up, "向上逐行滚动。", {}),
+    ("cua_scroll_line_down", scroll_line_down, "向下逐行滚动。", {}),
 ]
 
 
@@ -474,4 +676,8 @@ __all__ = [
     "move_mouse", "click", "scroll", "type_text", "press_key",
     "screenshot", "list_windows", "activate_window",
     "get_clipboard", "set_clipboard",
+    "drag", "hotkey", "paste_text", "select_text",
+    "window_close", "window_minimize", "window_maximize", "window_restore",
+    "open_app", "check_permissions", "get_window_text",
+    "scroll_page_up", "scroll_page_down", "scroll_line_up", "scroll_line_down",
 ]

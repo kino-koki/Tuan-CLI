@@ -136,8 +136,12 @@ class SecurityEventBus:
         # 统计计数器
         self._counts: dict[str, int] = {}
         self._severity_counts: dict[str, int] = {}
-        # 批量写入优化: 减少磁盘 I/O
-        self._write_lock = threading.Lock()
+        # 批量写入优化: 减少磁盘 I/O。
+        # 用 RLock: 审计器的 _publish_correlation_alerts 会**同线程重入** bus.emit
+        # (security.correlation 事件), 重入 emit 在落盘段 (self._write_lock) 再次
+        # 获取该锁。普通 Lock 同线程重入会自死锁 (全套件高负载下
+        # test_shell_safety_guard 实测挂死超时)。RLock 允许同线程重入, 消除该死锁。
+        self._write_lock = threading.RLock()
         self._pending_writes: list[str] = []
         self._last_flush: float = time.time()
         # fsync 节流: 高/critical 事件每条都触发 flush; 慢盘上逐条 fsync

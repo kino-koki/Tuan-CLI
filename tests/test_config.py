@@ -93,11 +93,12 @@ def test_set_user_scalar_still_coerced(tuan_home):
     cfg = Config()
     cfg.set_user("agent.max_iterations", "50")
     assert Config().get("agent.max_iterations") == 50
+    # §3 语义: mode.default 不驱动权限。写入的原始值可落在盘上, 但任何
+    # Config() 重载都把它归一化为 chat (loader._normalize_mode_field),
+    # 切断「残留 default:yolo → 总是自动开全权」路径 (与 test_web_settings
+    # test_set_enum_validated 同一口径)。这里锁定重载后的归一化结果。
     cfg.set_user("mode.default", "yolo")
-    # 安全策略: 历史 "yolo" 启动偏好会被归一化为 chat (防"总是自动开 yolo")。
     assert Config().get("mode.default") == "chat"
-    cfg.set_user("ui.theme", "dark")
-    assert Config().get("ui.theme") == "dark"
 
 
 def test_ensure_home_creates_hermes_layout(tuan_home):

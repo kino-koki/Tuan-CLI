@@ -68,6 +68,23 @@ def _cap_lines(text: str, max_lines: int) -> str:
         f"\n…(正文过长已截断至 {max_lines} 行, 完整内容请用 skill_read 读取)")
 
 
+def _safe_int(value: Any, default: int = 1) -> int:
+    """宽容解析整数: 兼容版本字段的非整数形态 (如 `version: "1.1"` / `"0.2.0"`)。
+
+    生态导入 (Claude Code / Codex / ZCode / WorkBuddy 等) 的技能 frontmatter 常带
+    字符串或浮点版本号; 旧逻辑 `int(...)` 直接抛 ValueError, 导致 list_all 静默跳过
+    该技能。这里先试 int, 再试 float→int, 失败则回退默认值, 保证导入技能可解析。
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
 @dataclass
 class Skill:
     """一个可复用技能: frontmatter 元数据 + Markdown 正文。"""
@@ -391,10 +408,10 @@ class SkillManager:
             body=body.strip(),
             path=path,
             updated_at=float(meta.get("updated_at", 0) or 0),
-            use_count=int(meta.get("use_count", 0) or 0),
+            use_count=_safe_int(meta.get("use_count", 0) or 0, default=0),
             tags=tags,
-            priority=int(meta.get("priority", 0) or 0),
-            version=int(meta.get("version", 1) or 1),
+            priority=_safe_int(meta.get("priority", 0) or 0, default=0),
+            version=_safe_int(meta.get("version", 1) or 1, default=1),
             activation=meta.get("activation", "lazy"),
             triggers=triggers,
             provides=provides,

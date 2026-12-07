@@ -656,6 +656,12 @@ class SecurityAuditor:
     def subscribe_bus(self, bus: Any) -> None:
         """订阅 SecurityEventBus, 自动将安全事件写入审计日志。"""
         def _on_security_event(event: Any) -> None:
+            # 审计器自身派发的关联告警 (security.correlation) 不再回灌审计:
+            # 否则 _publish_correlation_alerts → bus.emit 会重入本处理器 → record,
+            # 形成 emit→record→emit 递归链, 并在总线落盘写锁上同线程重入自死锁
+            # (全套件高负载下实测挂死)。关联告警是审计派生的观测, 无需再审计。
+            if getattr(event, "event_type", "") == "security.correlation":
+                return
             # 映射 SecurityEvent → AuditRecord
             severity_map = {
                 "critical": "critical", "high": "high",

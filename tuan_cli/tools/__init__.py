@@ -45,6 +45,15 @@ from .audit_tool import AuditToolPlugin
 from .dispatch_tool import DispatchToolPlugin
 # 深度融入: ZCode / Coze / CodeArts Agent 能力 (Python 重写)
 from .documents import DocumentsPlugin
+# 深度融入: ZCode / WorkBuddy 反编译纯 Python 办公引擎直调 (xlsx QA / pdf 处理 / 可视化渲染 / 学术排版)
+from .office_engines import OfficeEnginesPlugin
+# 深度融入: WorkBuddy sheetagent 电子表格引擎 (Python 重写: 结构/区域/公式填充/搜索/求值)
+from .office_sheet import OfficeSheetPlugin
+from .trae_python import TraePythonPlugin
+# 深度融入: ZCode documents-plugin 文档读取/搜索/校验引擎 (Python 重写)
+from .office_document import OfficeDocumentPlugin
+# 深度融入: ZCode presentations-plugin 演示文稿引擎 (Python 重写: 图表/表格/文本)
+from .office_pptx import OfficePptxPlugin
 from .computer_use import ComputerUsePlugin
 from .node_repl import NodeReplPlugin
 from .visualize import VisualizePlugin
@@ -55,6 +64,23 @@ from .code_analysis import CodeAnalysisPlugin
 from .file_sync import FileSyncPlugin
 from .simulator import SimulatorPlugin
 from .web_gui import WebGuiPlugin
+# 深度融入: Coze 工作流引擎 + 知识库/RAG (Python 重写)
+from .workflow_engine_tool import WorkflowEnginePlugin
+from .knowledge_tool import KnowledgePlugin
+# 深度融入: Trae record-replay 记录回放 (Python 重写)
+from .record_replay import RecordReplayPlugin
+# 深度融入: Coze 浏览器自动化 CDP (Python 重写)
+from .browser_cdp import BrowserCdpPlugin
+# 深度融入: CodeArts 代码智能任务 (Python 重写)
+from .code_intel import CodeIntelPlugin
+# 深度融入: Trae macOS 连接器 (Calendar/Contacts/Mail/Notes/Reminders)
+from .connectors import ConnectorsPlugin
+# 深度融入: Coze OpenAPI 客户端 (chat/workflow/knowledge/plugin)
+from .coze_tool import CozeApiPlugin
+# 深度融入: CodeArts 代码图生成器 (class/sequence/architecture/flow)
+from .code_diagram import CodeDiagramPlugin
+# 深度融入: CodeArts RemoteDev 远程开发 (SSH/Docker/WSL)
+from .remotedev_tool import RemoteDevPlugin
 
 __all__ = [
     "Tool", "ToolContext", "ToolRegistry",
@@ -112,6 +138,14 @@ def builtin_tool_plugins() -> list[Any]:
         # 必须最后: 在全部工具注册完之后做合并 (成员降级为隐藏别名)
         # 深度融入: ZCode 文档生成 / Coze CUA / ZCode node-repl (Python 重写)
         DocumentsPlugin(),
+        # 深度融入: ZCode / WorkBuddy 反编译纯 Python 办公引擎直调
+        OfficeEnginesPlugin(),
+        # 深度融入: WorkBuddy sheetagent 电子表格引擎 (Python 重写)
+        OfficeSheetPlugin(),
+        # 深度融入: ZCode documents-plugin 文档读取/搜索/校验引擎 (Python 重写)
+        OfficeDocumentPlugin(),
+        # 深度融入: ZCode presentations-plugin 演示文稿引擎 (Python 重写)
+        OfficePptxPlugin(),
         ComputerUsePlugin(),
         NodeReplPlugin(),
         # 深度融入第二轮: ZCode visualize/design/image-search/skill-creator +
@@ -125,5 +159,24 @@ def builtin_tool_plugins() -> list[Any]:
         SimulatorPlugin(),
         WebGuiPlugin(),
         ConsolidatePlugin(),
+        # 深度融入: Coze 工作流引擎 + 知识库/RAG (Python 重写)
+        WorkflowEnginePlugin(),
+        KnowledgePlugin(),
+        # 深度融入: Trae record-replay 记录回放 (Python 重写)
+        RecordReplayPlugin(),
+        # 深度融入: Coze 浏览器自动化 CDP (Python 重写)
+        BrowserCdpPlugin(),
+        # 深度融入: CodeArts 代码智能任务 (Python 重写)
+        CodeIntelPlugin(),
+        # 深度融入: Trae macOS 连接器 (Calendar/Contacts/Mail/Notes/Reminders)
+        ConnectorsPlugin(),
+        # 深度融入: Coze OpenAPI 客户端 (chat/workflow/knowledge/plugin)
+        CozeApiPlugin(),
+        # 深度融入: CodeArts 代码图生成器 (class/sequence/architecture/flow)
+        CodeDiagramPlugin(),
+        # 深度融入: CodeArts RemoteDev 远程开发 (SSH/Docker/WSL)
+        RemoteDevPlugin(),
+        # 深度融入: Trae CN python-enhance 工具集 (lint/test/venv, Python 重写)
+        TraePythonPlugin(),
     ]
 

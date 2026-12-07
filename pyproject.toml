@@ -92,6 +92,18 @@ video = ["Pillow>=10.0", "imageio-ffmpeg>=0.5"]
 # 纯 stdlib, 无额外依赖 (复用 tuan_cli._http shim)。
 # 需要用户自己设置 TOGETHER_API_KEY / OPENAI_API_KEY / STABILITY_API_KEY。
 media = []
+# office: 反编译办公引擎 (office_engines.py) 的运行时依赖。
+# openpyxl (xlsx QA 引擎) / python-docx+defusedxml (docx 引擎) / reportlab+Pillow (pdf 引擎)。
+# 不装时各工具 handler 返回安装指引, 不影响其他能力。
+office = [
+    "openpyxl>=3.1",
+    "python-docx>=1.1",
+    "defusedxml>=0.7",
+    "reportlab>=4.0",
+    "Pillow>=10.0",
+    # PDF 提取/表单引擎可选依赖 (pdf.py 的 extract/form 子命令需要其一)
+    "pdfplumber>=0.11",
+]
 # dev: 测试与静态检查。openai / httpx / PyYAML 之所以在这里而不是核心依赖,
 # 是因为测试代码拿它们当「真实 SDK 行为」的回归基准 (对照验证自研 shim),
 # 运行期完全不需要。
@@ -132,12 +144,15 @@ tuan = "tuan_cli.cli:main"
 include = ["tuan_cli*"]
 
 # 把内置技能模板与 SOUL.md 等资源文件打进 wheel (否则 pip install 后首次启动无技能)
+# 技能包整体 (SKILL.md + references/scripts/schema/assets 等全部资源) 必须整包打进,
+# 否则集成技能引用 $SKILL_DIR/references/... 等相对路径会失效。
 [tool.setuptools.package-data]
 tuan_cli = [
     "resources/**/*.md",
     "resources/**/*.yaml",
     "resources/**/*.yml",
     "resources/**/*.json",
+    "resources/skills/**/*",
 ]
 
 [tool.mypy]
