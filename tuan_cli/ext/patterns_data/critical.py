@@ -16,7 +16,7 @@ _CRITICAL_PATTERNS = [
     (r"\bFLUSHALL\b|\bFLUSHDB\b", "flush database (清空数据库全部键)"),
     (r"dropDatabase\s*\(", "mongo drop database (Mongo 删库)"),
     # ---- 磁盘 / 文件系统级破坏 ----
-    (r"format\s+[a-zA-Z]:", "format disk (格式化磁盘)"),
+    (r"format\s+[a-zA-Z]:", "format disk (格式化磁盘) (变体 2)"),
     # mkfs 三种写法全覆盖: mkfs.ext4 / mkfs -t ext4 / mkfs.xfs -f
     (r"\bmkfs(?:\.\w+)?\b", "mkfs (创建文件系统, 抹除磁盘数据)"),
     # dd 只要写入块设备即致命, 不要求 if=/of= 的先后顺序 (dd of=/dev/sda if=/dev/zero 同样致命)
@@ -649,7 +649,7 @@ _CRITICAL_PATTERNS = [
     (r"\bnvram\b[^\n]*\s-(?:c|d)\b", "nvram -c (清空固件变量)"),
     (r"\btmutil\b[^\n]*\bdelete\b", "tmutil delete (删除 Time Machine 备份)"),
     (r"\bvssadmin\b[^\n]*\bdelete\b[^\n]*\bshadows\b",
-     "vssadmin delete shadows (删除卷影副本, 破坏勒索恢复能力)"),
+     "vssadmin delete shadows (删除卷影副本, 破坏勒索恢复能力) (变体 2)"),
     (r"\bwbadmin\b[^\n]*\bdelete\b[^\n]*\bcatalog\b",
      "wbadmin delete catalog (删除 Windows 备份目录)"),
     # macOS 完整性与内核扩展: SIP 关闭后系统可被任意改写; 从临时目录加载 kext
@@ -701,7 +701,7 @@ _CRITICAL_PATTERNS = [
     (r"Add-MpPreference[^\n]*-Exclusion(?:Path|Process|Extension)",
      "Add-MpPreference exclusion (杀软排除, 免杀)"),
     # 清空安全/系统/应用事件日志 (反取证)
-    (r"\bClear-EventLog\b", "Clear-EventLog (清空事件日志, 反取证)"),
+    (r"\bClear-EventLog\b", "Clear-EventLog (清空事件日志, 反取证) (变体 2)"),
     (r"\bwevtutil\b[^\n]*\scl\b", "wevtutil cl (清空事件日志, 反取证)"),
     # 注册表 Run / RunOnce / 启动项持久化 (Set-ItemProperty)
     (r"Set-ItemProperty[^\n]*-Path[^\n]*(?:Run|RunOnce|Userinit|Image\s*File\s*Execution|Shell\s*Folders)",

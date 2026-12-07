@@ -616,7 +616,13 @@ class SecurityClassifier:
                 if learner_score > risk_score:
                     risk_score = learner_score
                     if learner_reasons:
-                        reasons.append(f"学习器收紧: {learner_reasons[0]}")
+                        # learner_reasons 是 dict[str, float], 旧代码用 [0] 索引
+                        # 会抛 KeyError(0) 被下面 except 吞掉: 分数虽已生效,
+                        # 但每次收紧都刷一条 "安全分类器降级: 0" 且解释丢失。
+                        top_key, top_val = max(
+                            learner_reasons.items(), key=lambda kv: abs(kv[1]))
+                        reasons.append(
+                            f"学习器收紧: {top_key} ({top_val:+.1f})")
             except Exception as exc:
                 # 学习器故障 → 忽略其票, 绝不让故障放大权限。
                 log.warning("安全分类器降级: %s", exc)

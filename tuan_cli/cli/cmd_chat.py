@@ -1097,5 +1097,5 @@ def resolve_mode_from_permission(args: Any) -> Optional[str]:
     """根据 --permission-mode 推导内部模式; 显式 --mode 优先。返回 None 表示无需覆盖。"""
     pm = getattr(args, "permission_mode", None)
     if pm:
-        return _PERMISSION_MODE_MAP.get(pm, "standard")
+        return _PERMISSION_MODE_MAP.get(pm, "sync")
     return None

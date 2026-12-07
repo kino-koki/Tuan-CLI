@@ -75,7 +75,7 @@ class LayoutMixin:
         这里把上限限制在终端行数的一定比例内, 至少保底 3 行对话区。
         """
         try:
-            text = self._input.text
+            text = self._input.text  # type: ignore[attr-defined]
         except Exception as exc:
             log.debug("读取输入框文本失败, 退回单行高度: %s", exc)
             return 1
@@ -108,11 +108,11 @@ class LayoutMixin:
         try:
             rows = self._input_preferred_height() + 1  # 输入 + footer
             if getattr(self, "_help_open", False):
-                rows += self._help_overlay_rows()
+                rows += self._help_overlay_rows()  # type: ignore[attr-defined]
             if getattr(self, "_slash_open", False) and getattr(self, "_slash_items", None):
                 rows += self._slash_menu_rows()
             if getattr(self, "_mention_open", False) and getattr(self, "_mention_items", None):
-                rows += self._mention_menu_rows()
+                rows += self._mention_menu_rows()  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001 - 布局期绝不抛
             log.debug("LayoutMixin._bottom_rows(): 非致命异常已忽略: %s", exc)
             return 2

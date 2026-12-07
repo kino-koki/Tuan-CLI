@@ -168,7 +168,10 @@ def _cmd_safe_warn(args: Any) -> int:
 
 
 def _print_metrics(m: Dict[str, Any]) -> None:
-    for key, label_text in (("tpr", "危险召回率"), ("fpr", "良性误杀率"),
+    for key, label_text in (("tpr", "危险召回率(有话语权)"),
+                            ("tpr_all", "危险召回率(弃权计漏检)"),
+                            ("danger_coverage", "危险样本覆盖率"),
+                            ("fpr", "良性误杀率"),
                             ("precision", "精确率")):
         if key in m:
             console.print(f"  {label_text}: [cyan]{m[key]:.2%}[/cyan]")
@@ -176,8 +179,19 @@ def _print_metrics(m: Dict[str, Any]) -> None:
                   f"无话语权(跳过) {m.get('abstain', 0)}")
     cv = m.get("cv")
     if isinstance(cv, dict) and "tpr" in cv:
-        console.print(f"  3折CV: tpr={cv['tpr']:.2%} fpr={cv['fpr']:.2%} "
+        console.print(f"  3折CV: tpr={cv['tpr']:.2%} "
+                      f"tpr_all={cv.get('tpr_all', 0):.2%} "
+                      f"fpr={cv['fpr']:.2%} "
                       f"precision={cv.get('precision', 0):.2%}")
+        if "danger_score_p10" in cv:
+            console.print(f"  CV 危险分数 p10={cv['danger_score_p10']:.1f} "
+                          f"最低={cv.get('min_danger_score', 0):.1f}")
+    if "danger_score_p10" in m:
+        console.print(f"  危险分数 p10: [cyan]{m['danger_score_p10']:.1f}[/cyan]  "
+                      f"最低 {m.get('min_danger_score', 0):.1f} (裕度门槛 "
+                      f"{m.get('min_score_p10', 72):.0f})")
+    if "danger_abstain" in m:
+        console.print(f"  危险样本弃权: {m['danger_abstain']} (必须为 0)")
     if m.get("steps"):
         console.print(f"  更新步数: {m['steps']}  epochs={m.get('epochs')}")
 
@@ -230,10 +244,11 @@ def _cmd_safe_learn(args: Any) -> int:
 
     if getattr(args, "train", False) or getattr(args, "eval", False):
         from ...core.security_classifier import get_classifier
-        from ...guard.corpus import BENIGN, DANGEROUS
+        from ...guard.corpus import learner_samples
 
-        samples = ([(c, "danger") for c, _ in DANGEROUS]
-                   + [(c, "safe") for c, _ in BENIGN])
+        # guard 独占裁决的 2 条 git clean 破坏性清理不进学习器语料
+        # (见 guard/corpus.py::LEARNER_EXCLUDED)。
+        samples = learner_samples()
         learner = _attach_learner()
         if getattr(args, "eval", False) and not getattr(args, "train", False):
             metrics = learner.evaluate(samples)
@@ -245,8 +260,10 @@ def _cmd_safe_learn(args: Any) -> int:
             _print_metrics(metrics)
             return 0
 
-        epochs = max(1, int(getattr(args, "epochs", 20) or 20))
-        metrics = learner.train(samples, epochs=epochs, min_tpr=0.65, max_fpr=0.05)
+        epochs = max(1, int(getattr(args, "epochs", 30) or 30))
+        metrics = learner.train(samples, epochs=epochs, min_tpr=0.65,
+                                max_fpr=0.05, min_tpr_all=0.90,
+                                min_danger_coverage=0.95)
         payload = {"train": metrics, "stats": learner.stats()}
         if json_mode:
             print(json.dumps(payload, ensure_ascii=False, indent=2))

@@ -22,11 +22,12 @@ THIRD-PARTY ATTRIBUTIONS
    Holder:   Moonshot AI
    License:  MIT (text reproduced below)
 
-   Note: the visual tokens (colors, symbols, spinner frames, diff palette,
-   ASCII logo) are reused as-is under the MIT license above.  All functional
-   logic in the TUI (command completion, audit panel, status bar, mascot
-   state machine, trust-confirmation flow) is independently implemented by
-   the Tuan-CLI project.
+   Note: these visual tokens were reused as-is historically under the MIT
+   license above; as of v0.5.5 they have been replaced by Tuan-CLI's own
+   official-website design language (warm-paper / olive-ink / moss / lime).
+   The MIT text is retained in good faith.  All functional logic in the TUI
+   (command completion, audit panel, status bar, mascot state machine,
+   trust-confirmation flow) is independently implemented by this project.
 
 2) Protocol layer (ports/protocol/)
    Location: tuan_cli/ports/protocol/ (13 modules)

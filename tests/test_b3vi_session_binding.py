@@ -423,7 +423,7 @@ class TestWiringAndMatrix:
         assert "ctx=agent.ctx" in src   # IX：事务化挂载取代手动赋值
         assert "agent.ctx.session_owner =" not in src
         assert "agent.ctx.session_handle = _handle" not in src
-        assert "config._hooks = agent.ctx.hooks" in src
+        assert 'setattr(config, "_hooks", agent.ctx.hooks)' in src
         # 只看代码行（历史注释里仍有 set_default_hooks_provider 字样）
         code = "\n".join(l.strip() for l in src.splitlines()
                           if not l.strip().startswith("#"))

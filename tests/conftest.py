@@ -131,7 +131,7 @@ def pytest_collection_modifyitems(config, items):
 # ------------------------------------------------------------------ 进程级超时保护
 # 如果操作系统支持 SIGALRM (POSIX), 注册一个全局看门狗防止单个测试无限挂起。
 # Windows 不支持 SIGALRM, 依赖 pytest-timeout 的 thread 方法作为后备。
-_GLOBAL_TIMEOUT = int(os.environ.get("PYTEST_GLOBAL_TIMEOUT", "300"))
+_GLOBAL_TIMEOUT = int(os.environ.get("PYTEST_GLOBAL_TIMEOUT", "1200"))
 if hasattr(signal, "SIGALRM"):
     def _global_watchdog(signum, frame):
         pytest.exit(

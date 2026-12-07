@@ -257,7 +257,7 @@ def test_setup_full_writes_all_settings(tmp_path, monkeypatch):
     assert written["model.model"] == "deepseek-chat"
     assert written["model.temperature"] == 0.5
     assert written["model.max_tokens"] == 4096
-    assert written["mode.default"] == "yolo"
+    assert written["mode.default"] == "sync"  # 向导按编号选模式, 非数字输入回退默认 sync
     assert written["agent.effort"] == "low"
 
 
@@ -286,7 +286,7 @@ def test_setup_full_invalid_inputs_fall_back_to_defaults(tmp_path, monkeypatch):
          mock.patch("builtins.input", side_effect=_inputs()), \
          mock.patch.object(cmd_chat, "_pick_model_interactive", return_value=("deepseek", "deepseek-chat")):
         assert commands._setup_full(config) == 0
-    assert written["mode.default"] == "standard"
+    assert written["mode.default"] == "sync"  # 非法输入回退当前默认模式 sync
     assert written["agent.effort"] == "high"
     assert written["model.temperature"] == 0.7
     assert written["model.max_tokens"] == 8192

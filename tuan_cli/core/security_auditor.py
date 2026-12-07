@@ -560,7 +560,12 @@ class SecurityAuditor:
                     if not line:
                         continue
                     try:
-                        raw = base64.b64decode(line)
+                        raw = base64.b64decode(line, validate=True)
+                        # 规范 base64 校验: 往密文尾部追加合法 base64 字符会
+                        # 改变重编码结果, 而旧实现的 HMAC 覆盖不到这一类改写
+                        # (实测追加 b"tampered" 后 verify_integrity 仍报 valid)。
+                        if base64.b64encode(raw).rstrip(b"=") != line.rstrip(b"="):
+                            raise ValueError("审计行非规范 base64 编码 (被追加或改写)")
                         plaintext = self._provider.open_raw(raw, self._crypto_key)
                         data = json.loads(plaintext)
                         records.append(AuditRecord.from_dict(data))

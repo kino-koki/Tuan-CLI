@@ -99,7 +99,7 @@ def _os_lock_nb(handle: Any) -> bool:
         if os.name == "nt":
             import msvcrt
             handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
         else:
             import fcntl  # POSIX 专属模块, Windows 类型桩缺失
             handle.seek(0)
@@ -115,7 +115,7 @@ def _os_unlock(handle: Any) -> None:
         if os.name == "nt":
             import msvcrt
             handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
         else:
             import fcntl  # POSIX 专属模块, Windows 类型桩缺失
             fcntl.flock(handle.fileno(), getattr(fcntl, "LOCK_UN"))  # type: ignore[attr-defined]

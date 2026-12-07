@@ -227,6 +227,18 @@ def _plugin_cmd_info(manager: Any, name: str) -> int:
     console.print(f"  路径: {info.path}")
     console.print(f"  格式: {m.format}")
 
+    # install --config 持久化的生效配置: 对任何格式插件都应可见
+    # (install_from_directory 对非 DSH 原生插件同样写 cordis.config.json)。
+    cfg_file = info.path / "cordis.config.json"
+    if cfg_file.is_file():
+        try:
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            if isinstance(cfg, dict):
+                console.print(f"  [dim]生效配置:[/dim] "
+                              f"{json.dumps(cfg, ensure_ascii=False)[:200]}")
+        except (json.JSONDecodeError, OSError):
+            pass
+
     # DSH 原生 ESM 插件: 经 DshPluginLoader 展示注册 provider 能力 + patch 清单
     try:
         from ..skills.plugin_sdk import DshPluginLoader
@@ -256,16 +268,6 @@ def _plugin_cmd_info(manager: Any, name: str) -> int:
                         console.print(f"  [dim]Config 字段:[/dim] {fstr}")
                     if meta.get("entry"):
                         console.print(f"  [dim]入口:[/dim] {meta['entry']}")
-                    # install --config 持久化的生效配置 (cordis.config.json)
-                    cfg_file = info.path / "cordis.config.json"
-                    if cfg_file.is_file():
-                        try:
-                            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-                            if isinstance(cfg, dict):
-                                console.print(f"  [dim]生效配置:[/dim] "
-                                              f"{json.dumps(cfg, ensure_ascii=False)[:200]}")
-                        except (json.JSONDecodeError, OSError):
-                            pass
                 skills = loader.list_skills(info.path)
                 if skills:
                     console.print(f"\n[bold]DSH Provider 技能 ({len(skills)})[/bold]")

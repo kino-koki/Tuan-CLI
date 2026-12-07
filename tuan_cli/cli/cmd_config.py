@@ -88,15 +88,18 @@ def _validate_config(config: Any) -> list[tuple]:
     from ..modes.registry import resolve_mode_id
 
     try:
-        ok("mode.current", config.mode)
-    except ValueError as exc:
-        err("mode.current", str(exc))
+        current_mode = config.mode
+    except (AttributeError, ValueError) as exc:
+        # 轻量命令/测试构造的最小 Config 可能没有 mode property; 不能因此崩掉校验
+        err("mode.current", f"无法解析当前模式: {exc}")
+    else:
+        ok("mode.current", current_mode)
     mode = config.get("mode.default", "chat")
     try:
         resolve_mode_id(str(mode))
-        ok("mode.default (启动偏好)", mode)
+        ok("mode.default", mode)
     except ValueError:
-        err("mode.default (启动偏好)", f"应为五模式 ID 或别名, 当前: {mode!r}")
+        err("mode.default", f"应为四模式 ID 或历史别名, 当前: {mode!r}")
 
     effort = config.get("agent.effort", "high")
     if effort in ("low", "medium", "high"):

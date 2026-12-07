@@ -32,7 +32,7 @@ def test_permission_mode_plan_maps_to_plan():
     旧三档别名 standard/plan 经 MODE_ALIASES 归一化 (plan→chat), 故此处断言 chat。
     """
     args = _parse(["--permission-mode", "plan", "dev", "t"])
-    assert resolve_mode_from_permission(args) == "chat"
+    assert resolve_mode_from_permission(args) == "chat"  # plan 别名 → chat
 
 
 def test_permission_mode_default_maps_to_standard():
@@ -41,7 +41,7 @@ def test_permission_mode_default_maps_to_standard():
     回归: default 对应旧三档 standard, 正名后为 sync (MODE_ALIASES standard→sync)。
     """
     args = _parse(["run", "t", "--permission-mode", "default"])
-    assert resolve_mode_from_permission(args) == "sync"
+    assert resolve_mode_from_permission(args) == "sync"  # 四模式正名
 
 
 def test_explicit_mode_wins_over_permission_mode():

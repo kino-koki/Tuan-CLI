@@ -38,7 +38,7 @@ def create_store(meta: Optional[dict[str, object]] = None) -> SessionStore:
 def list_recent(limit: int = 20) -> list[Path]:
     """列出最近 N 个会话文件 (按修改时间倒序)。"""
     d = sessions_dir()
-    def _key(p: Path) -> tuple[int, str]:
+    def _key(p: Path) -> tuple[int, int, str]:
         try:
             st = p.stat()
             # ctime 在同一毫秒落地时通常仍有纳秒差, 用作第二排序键

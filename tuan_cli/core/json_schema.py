@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -188,17 +189,23 @@ def _scan_json(text: str) -> tuple[Any, Optional[str]]:
 def validate_against(value: Any, schema: Any, path: str = "$") -> list[str]:
     """校验 ``value`` 是否满足 ``schema``, 返回错误列表 (空=通过)。
 
-    若环境中安装了真正的 ``jsonschema`` 库则委托给它, 否则用内置校验器。
+    默认使用内置校验器: 行为与运行环境里是否装了 ``jsonschema`` 无关,
+    错误文案稳定 (中文、含关键字), 也守住"零第三方依赖"的设计约束。
+    确需完整 Draft7 语义时显式设置 ``TUAN_JSONSCHEMA_BACKEND=jsonschema``,
+    缺失该库则继续用内置校验器, 绝不因环境差异静默改行为。
     """
-    try:
-        import jsonschema  # noqa: F401
-        errors: list[str] = []
-        validator = jsonschema.Draft7Validator(schema)
-        for e in sorted(validator.iter_errors(value), key=lambda x: list(x.path)):
-            errors.append(f"{e.json_path or '$'}: {e.message}")
-        return errors
-    except ImportError:
-        return _native_validate(value, schema, path)
+    if os.environ.get("TUAN_JSONSCHEMA_BACKEND") == "jsonschema":
+        try:
+            import jsonschema  # noqa: F401
+        except ImportError:
+            pass
+        else:
+            errors: list[str] = []
+            validator = jsonschema.Draft7Validator(schema)
+            for e in sorted(validator.iter_errors(value), key=lambda x: list(x.path)):
+                errors.append(f"{e.json_path or '$'}: {e.message}")
+            return errors
+    return _native_validate(value, schema, path)
 
 
 def _native_validate(value: Any, schema: Any, path: str) -> list[str]:

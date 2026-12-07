@@ -1,7 +1,7 @@
 # Tuan-CLI
 
 > **«Model + Harness = Agent.»** — separa «cómo pensar» de «cómo ejecutarlo a salvo» y te entrega las dos llaves.
-> Un harness de agentes de IA en Python puro, seguro por diseño y sin ataduras a ningún modelo. `v0.5.3` · MIT · Python ≥ 3.10
+> Un harness de agentes de IA en Python puro, seguro por diseño y sin ataduras a ningún modelo. `v0.5.5` · MIT · Python ≥ 3.10
 
 > ### Posicionamiento: un agente safety-first — sin sacrificar la experiencia del desarrollador
 >
@@ -38,7 +38,7 @@ La idea central: **el modelo piensa; el harness hace que ese pensamiento corra d
 | Lo | Detalles |
 |---|---|
 | 🛡️ **Seguridad primero** | Cuatro compuertas: puntuación estática de riesgo, bloqueo previo por radio de impacto, suelo de líneas rojas en YOLO, libro transaccional con `/undo` exacto |
-| 🎯 **Experiencia del desarrollador** | Comandos dev inofensivos pasan sin confirmación, `/undo` te tiene cubierto, 91 comandos slash, `tuan safe allow` para opt-outs explícitos, YOLO para saltarse confirmaciones repetidas |
+| 🎯 **Experiencia del desarrollador** | Comandos dev inofensivos pasan sin confirmación, `/undo` te tiene cubierto, 95 comandos slash, `tuan safe allow` para opt-outs explícitos, YOLO para saltarse confirmaciones repetidas |
 | 🔌 **Modelo-agnóstico** | 63 proveedores + Ollama local + hot-swap en runtime + enrutado automático (`router.*`) |
 | 🧠 **Tres bucles principales** | ReAct / Planner-Execute / DevLoop — enchufables; un solo kernel, diferentes «ritmos de pensamiento» |
 | 🔧 **Contenedor de Plugins** | `@plugin` de una línea, registro de servicios, bus de eventos append-only, middleware de hooks |
@@ -87,11 +87,11 @@ class MyTool(Plugin):
 
 ## Número de versión
 
-**¿Por qué `0.5.3` y no `1.0`?** Semántica [SemVer](https://semver.org/) honesta: **una versión `0.x` significa que la API pública (superficie CLI, esquema de configuración, protocolo de herramientas, contrato de plugins) aún no está congelada** y puede cambiar entre lanzamientos. Tuan-CLI ya trae un amplio conjunto de funciones — control de seguridad / rollback transaccional, hot-swap modelo-neutro (63 proveedores + Ollama local), tres bucles principales, arquitectura de contenedor de plugins, memoria de tres niveles, interoperabilidad de ecosistemas (MCP / ACP / puente Claude Code / Hermes), subagentes y Swarm, cron y tareas en segundo plano, modo Goal y permisos precisos — todo cubierto por pruebas. Pero **el número de versión refleja la estabilidad de la interfaz, no la completitud de funciones**: un conjunto completo de funciones no significa que la API deba congelarse. `1.0` se reserva para cuando la API pública sea verdaderamente estable y podamos prometer compatibilidad hacia atrás. Hasta entonces: los cambios disruptivos suben MINOR dentro de `0.x` (con pistas de migración), funciones compatibles suben MINOR, correcciones suben PATCH (ver [VERSION_POLICY.md](VERSION_POLICY.md)).
+**¿Por qué `0.5.5` y no `1.0`?** Semántica [SemVer](https://semver.org/) honesta: **una versión `0.x` significa que la API pública (superficie CLI, esquema de configuración, protocolo de herramientas, contrato de plugins) aún no está congelada** y puede cambiar entre lanzamientos. Tuan-CLI ya trae un amplio conjunto de funciones — control de seguridad / rollback transaccional, hot-swap modelo-neutro (63 proveedores + Ollama local), tres bucles principales, arquitectura de contenedor de plugins, memoria de tres niveles, interoperabilidad de ecosistemas (MCP / ACP / puente Claude Code / Hermes), subagentes y Swarm, cron y tareas en segundo plano, modo Goal y permisos precisos — todo cubierto por pruebas. Pero **el número de versión refleja la estabilidad de la interfaz, no la completitud de funciones**: un conjunto completo de funciones no significa que la API deba congelarse. `1.0` se reserva para cuando la API pública sea verdaderamente estable y podamos prometer compatibilidad hacia atrás. Hasta entonces: los cambios disruptivos suben MINOR dentro de `0.x` (con pistas de migración), funciones compatibles suben MINOR, correcciones suben PATCH (ver [VERSION_POLICY.md](VERSION_POLICY.md)).
 
 | Semántica de versión | Significado |
 |---|---|
-| `0.5.3` (actual) | **API aún no congelada**: `0.x` permite ajustes disruptivos, anunciados con pistas de migración; no se promete compatibilidad hacia atrás |
+| `0.5.5` (actual) | **API aún no congelada**: `0.x` permite ajustes disruptivos, anunciados con pistas de migración; no se promete compatibilidad hacia atrás |
 | `1.0` (reservado) | Se habilita cuando la API pública se congele y se prometa compatibilidad hacia atrás; solo entonces los cambios disruptivos suben MAJOR (`2.0`) |
 
 ---
@@ -196,6 +196,8 @@ Las reglas siempre resuelven `deny > ask > allow`. Usa `tuan safe allow <cmd>` p
 
 `tuan safe bench` empaqueta las tres suites reproducibles en un solo comando (totalmente en local, sin modelo — cualquier tercero puede re-correrlas tal cual):
 
+> **Historical snapshot (2026-10-25) — not current results.** Authoritative archive: `bench/security-bench.json` (2026-11-20): 2,497 bypass payloads → 0 bypass / 3 FP / disaster-intent classes 100% blocked; the 10k and 5k-PS suites timed out locally and are recorded as errors. Re-run `tuan safe bench` and cite your own numbers.
+
 - **Corpus adversarial** `bench/safety_bench_10k.py` — 10.000 comandos bash/generic (sembrados 20260906, reproducibles); reporta recall de bloqueo / recall de flag / tasa de falsos positivos / bypasses.
 - **Corpus de PowerShell** `bench/bench_powershell_safety.py` — 5.000 muestras (2.300 peligrosas / 2.700 inofensivas); reporta precisión / fallos / falsos positivos.
 - **Matriz de bypass** `bench/bypass_matrix.py` — 2.497 payloads adversariales hechos a mano; además del patrón, asiente **por clase de consecuencia catastrófica** si cada clase de intención catastrófica fue realmente bloqueada.
@@ -259,7 +261,7 @@ tuan --print run "Hola. Una línea."  # humo
 ```
 
 - **Disciplina i18n**: README_zh-CN es el maestro autoritativo; cada idioma es una localización viva, sin deriva — **nada de traducción mecánica.**
-- **Versión**: `v0.5.3` (una línea `0.x` — la API aún no está congelada); los ajustes disruptivos llegan con aviso previo + notas de migración, y `1.0` está reservado para el congelamiento de la API.
+- **Versión**: `v0.5.5` (una línea `0.x` — la API aún no está congelada); los ajustes disruptivos llegan con aviso previo + notas de migración, y `1.0` está reservado para el congelamiento de la API.
 - **Nuevo en 0.5.0**: `/watch` (ver vídeos), `/reach` (lectura multiplataforma), `/approvals` (aprobación en tres niveles al estilo Codex), panel de tareas F3 en la TUI y el workbench web con el diseño Qingnai del sitio.
 - **A fondo**: firmas de los motores y un paseo paso a paso de herramienta nueva viven en el apéndice de `README_zh-CN.md`.
 

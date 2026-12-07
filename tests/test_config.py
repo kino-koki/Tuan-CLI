@@ -94,7 +94,10 @@ def test_set_user_scalar_still_coerced(tuan_home):
     cfg.set_user("agent.max_iterations", "50")
     assert Config().get("agent.max_iterations") == 50
     cfg.set_user("mode.default", "yolo")
-    assert Config().get("mode.default") == "yolo"
+    # 安全策略: 历史 "yolo" 启动偏好会被归一化为 chat (防"总是自动开 yolo")。
+    assert Config().get("mode.default") == "chat"
+    cfg.set_user("ui.theme", "dark")
+    assert Config().get("ui.theme") == "dark"
 
 
 def test_ensure_home_creates_hermes_layout(tuan_home):

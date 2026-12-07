@@ -1,4 +1,4 @@
-"""LLM API provider catalog — 58 out-of-box provider presets.
+"""LLM API provider catalog — 63 out-of-box provider presets.
 
 Each preset: base_url, model, api_key_env, desc, tier (1=free, 2=mid, 3=high),
 free_tier, region (cn/global), category, recommended_models, docs_url, key_hint.
@@ -6,7 +6,7 @@ free_tier, region (cn/global), category, recommended_models, docs_url, key_hint.
 Categories (按 category 字段归组, 与登记分区 A-G 解耦):
 A. 中国主流 (13) B. 国际主流 (19) C. 聚合网关 (7) D. 云平台 (8)
 E. 免费层 (6: nvidia-nim / agnes-ai / groq / cloudflare / opencode-zen / sensenova)
-F. 本地部署 (5) G. 补充 (并入 B/C/D)
+F. 本地部署 (5) G. 补充 (5, 并入 B/C/D; A-F 共 58, 合计 63)
 
 "免费层" category = 完全免费 (注册即用、无需绑卡、可持续免费额度), 是
 `tuan models list-providers` / `tuan setup` "只看免费"筛选的核心名单。

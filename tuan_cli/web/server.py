@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import functools
 import hmac
 import json
 import os
@@ -39,6 +40,12 @@ from . import code_anim_render as _codeanim
 from . import graph_api as _graph_api
 from .media_queue import MediaJob, MediaQueue
 from ..ports.oauth.constants import GITHUB_DEVICE_FLOW_CONFIG
+# API 冻结契约: 版本/契约格式版本的单一来源 (极轻模块, 不拉起 Web/CLI)。
+from ..api_contract import (
+    API_VERSION, CONTRACT_SCHEMA_VERSION,
+    deprecation_headers, deprecation_index,
+)
+from ..version import __version__ as _SERVER_VERSION
 from .web_sessions_auth import (
     WebAuthStore as _WebAuthStore,
     build_clear_cookie_header as _build_clear_cookie_header,
@@ -55,6 +62,81 @@ _ASSET_CACHE: dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但
 # 回环地址白名单: /api/* 全部**无鉴权**, 因此服务只应绑在本机回环上。
 # 与 CLI 的四道闸门同一条逻辑 —— 默认收紧, 越界必须显式且被明确告知。
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", ""})
+
+# ---------------- API 冻结准备: 版本化 / 边界 / 统一错误 ----------------
+#: 请求体上限。旧实现直接按 Content-Length 读, 超大 body 会吃满内存。
+MAX_API_BODY_BYTES = 10 * 1024 * 1024
+#: 免鉴权的 /api/* 路径: 登录流程本身 + 版本探测 (只回元信息, 不涉会话/文件)。
+_API_PUBLIC_PREFIXES = ("/api/auth/",)
+_API_PUBLIC_EXACT = frozenset({"/api/meta"})
+#: 支持的 HTTP 动词 (405/204 的 Allow 头单一来源)。
+_API_ALLOW = "GET, POST, PUT, DELETE, OPTIONS"
+#: HTTP 状态码 -> 稳定错误码。冻结后只增不改; 客户端可据此分支而不解析中文文案。
+_STATUS_ERROR_CODES: dict[int, str] = {
+    400: "BAD_REQUEST",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
+    409: "CONFLICT",
+    413: "PAYLOAD_TOO_LARGE",
+    429: "RATE_LIMITED",
+    500: "INTERNAL_ERROR",
+    503: "SERVICE_UNAVAILABLE",
+}
+API_ERROR_CODES: tuple[str, ...] = tuple(sorted(set(_STATUS_ERROR_CODES.values())))
+#: 弃用登记索引 (模块级懒加载一次; 测试可 monkeypatch 此函数做注入)。
+_DEPRECATION_INDEX: Optional[dict[tuple[str, str], dict[str, Any]]] = None
+
+
+def _current_deprecation_index() -> dict[tuple[str, str], dict[str, Any]]:
+    """读一次弃用登记; 文件不存在 (wheel 安装) 时为空索引。"""
+    global _DEPRECATION_INDEX
+    if _DEPRECATION_INDEX is None:
+        try:
+            _DEPRECATION_INDEX = deprecation_index()
+        except Exception as exc:  # noqa: BLE001 - 契约文件异常不能拖垮服务
+            log.warning("弃用登记读取失败, 按空登记处理: %s", exc)
+            _DEPRECATION_INDEX = {}
+    return _DEPRECATION_INDEX
+
+
+class APIError(Exception):
+    """带 HTTP 状态码的 API 端错误, 由 _guard_api 统一渲染成 JSON。"""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def _guard_api(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """统一异常兜底: 任何未捕获异常都不再让连接直接断开, 而是返回 JSON。
+
+    冻结前必须消除「同一端点在不同失败路径上返回 HTML / 500 / 连接重置」
+    这种不确定性。响应是否已开始由 ``send_response`` 打标, 避免重复写头。
+    """
+    @functools.wraps(fn)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        self._response_started = False   # keep-alive 会复用同一个 handler 实例
+        self._request_id = uuid.uuid4().hex[:12]  # 每请求重新生成
+        try:
+            return fn(self, *args, **kwargs)
+        except APIError as exc:
+            if not getattr(self, "_response_started", False):
+                self._json(exc.status, {"ok": False, "error": exc.message})
+            return None
+        except (BrokenPipeError, ConnectionResetError):
+            return None   # 客户端先断开, 不是 API 故障
+        except Exception as exc:  # noqa: BLE001 - 边界兜底必须兜住全部
+            log.exception("Web API 未捕获异常 (%s %s, request_id=%s): %s",
+                          fn.__name__, self.path,
+                          getattr(self, "_request_id", "-"), exc)
+            if not getattr(self, "_response_started", False):
+                self._json(500, {"ok": False,
+                                 "error": "内部错误 (详见服务端日志)"})
+            return None
+    return wrapper
 
 
 def is_loopback(host: str) -> bool:
@@ -368,10 +450,41 @@ class _WebHandler(BaseHTTPRequestHandler):
     disable_nagle_algorithm = True
 
     # ---------------- helpers ----------------
-    def _json(self, code: int, payload: Any) -> None:
+    def _json(self, code: int, payload: Any,
+              headers: Optional[dict[str, str]] = None) -> None:
+        """所有 /api/* JSON 响应的唯一出口; 统一带 API 版本头。
+
+        body 形状保持历史兼容 (成功 ``{"ok": true, ...}``, 失败
+        ``{"ok": false, "error": ...}``), 版本信息只走响应头, 不污染载荷。
+        """
+        # 请求 ID: 每个请求一个, 日志与错误载荷共用 (keep-alive 复用 handler
+        # 时重新生成)。错误响应额外补稳定的 code, 不改变 ok/error 形状。
+        if not hasattr(self, "_request_id"):
+            self._request_id = uuid.uuid4().hex[:12]
+        if (isinstance(payload, dict) and payload.get("ok") is False
+                and code >= 400):
+            payload = {
+                **payload,
+                "code": _STATUS_ERROR_CODES.get(code, "UNKNOWN_ERROR"),
+                "request_id": self._request_id,
+            }
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        extra = dict(headers or {})
+        # deprecation window 闭环: 已登记的端点自动带弃用响应头,
+        # 不用逐端点手写警告; 只增头, 不改载荷。
+        path = urlparse(self.path).path
+        if path.startswith("/api/"):
+            extra.update(deprecation_headers(
+                "web_api", f"{self.command} {path}",
+                index=_current_deprecation_index(),
+                current_version=_SERVER_VERSION))
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("X-Tuan-API-Version", API_VERSION)
+        self.send_header("X-Tuan-Contract", str(CONTRACT_SCHEMA_VERSION))
+        self.send_header("X-Tuan-Request-Id", self._request_id)
+        for key, value in extra.items():
+            self.send_header(key, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -389,7 +502,21 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _read_body(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length", 0) or 0)
+        """读 JSON 请求体; 畸形 Content-Length -> 400, 超限 -> 413。
+
+        兼容约定 (冻结后不得改): 非 JSON / 非 dict 的 body 仍返回 ``{}``,
+        由各端点各自按缺参处理 —— 这是既有客户端依赖的行为, 不是漏洞。
+        """
+        raw_len = self.headers.get("Content-Length", 0) or 0
+        try:
+            length = int(raw_len)
+        except (TypeError, ValueError):
+            raise APIError(400, "无效的 Content-Length") from None
+        if length < 0:
+            raise APIError(400, "无效的 Content-Length") from None
+        if length > MAX_API_BODY_BYTES:
+            raise APIError(
+                413, f"请求体过大 (上限 {MAX_API_BODY_BYTES} 字节)") from None
         if length <= 0:
             return {}
         raw = self.rfile.read(length)
@@ -402,6 +529,68 @@ class _WebHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args: Any) -> None:  # 静默访问日志
         pass
+
+    def send_response(self, code: int,
+                      message: Optional[str] = None) -> None:
+        """标记「响应已开始」, 供 _guard_api 判断能否再写错误 JSON。"""
+        self._response_started = True
+        super().send_response(code, message)
+
+    def _is_public_api(self, path: str) -> bool:
+        """登录流程与版本探测免 token; 其余 /api/* 一律要鉴权。"""
+        return path in _API_PUBLIC_EXACT or path.startswith(_API_PUBLIC_PREFIXES)
+
+    def _json_error(self, code: int, message: str) -> None:
+        """错误 envelope 的唯一写法 (与历史形状完全一致)。"""
+        self._json(code, {"ok": False, "error": message})
+
+    def _api_meta(self) -> None:
+        """GET /api/meta: 客户端在冻结后据此协商版本, 不含任何敏感信息。"""
+        self._json(200, {
+            "ok": True,
+            "api_version": API_VERSION,
+            "server_version": _SERVER_VERSION,
+            "contract_schema_version": CONTRACT_SCHEMA_VERSION,
+            "auth": "token",
+            "public_paths": sorted(_API_PUBLIC_EXACT) + ["/api/auth/*"],
+            "baseline": "bench/api-contract.json",
+            "endpoints_doc": "docs/API_ENDPOINTS.md",
+            "deprecations": len(_current_deprecation_index()),
+            "error_codes": list(API_ERROR_CODES),
+            "request_id_header": "X-Tuan-Request-Id",
+        })
+
+    def _method_not_allowed(self) -> None:
+        """405 统一出口: JSON envelope + Allow 头。"""
+        self._json(405, {"ok": False, "error": "method not allowed"},
+                   headers={"Allow": _API_ALLOW})
+
+    def do_OPTIONS(self) -> None:
+        """同源 preflight: 204 + Allow + 版本头 (不写 body)。"""
+        path = urlparse(self.path).path
+        if not path.startswith("/api/"):
+            self._json_error(404, "not found")
+            return
+        self.send_response(204)
+        self.send_header("Allow", _API_ALLOW)
+        self.send_header("X-Tuan-API-Version", API_VERSION)
+        self.send_header("X-Tuan-Contract", str(CONTRACT_SCHEMA_VERSION))
+        self.send_header("X-Tuan-Request-Id", uuid.uuid4().hex[:12])
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_PATCH(self) -> None:
+        self._method_not_allowed()
+
+    def do_TRACE(self) -> None:
+        self._method_not_allowed()
+
+    def do_HEAD(self) -> None:
+        path = urlparse(self.path).path
+        if path.startswith("/api/"):
+            self._method_not_allowed()
+        else:
+            self.send_error(501, "Unsupported method ('HEAD')")
 
     # ---------------- API 鉴权 (审计 P0-03) ----------------
     def _api_authorized(self) -> bool:
@@ -478,7 +667,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         # 审计 P0-03: /api/* 统一鉴权 (/api/auth/* 除外 —— 它本身是登录流程)。
-        if path.startswith("/api/") and not path.startswith("/api/auth/"):
+        if path.startswith("/api/") and not self._is_public_api(path):
             if not self._api_authorized():
                 self._json(401, {"ok": False,
                                  "error": "未授权: 请先从工作台页面访问 (缺少访问令牌)"})
@@ -491,6 +680,9 @@ class _WebHandler(BaseHTTPRequestHandler):
             return
         if path == "/web/graph":
             self._serve_page(GRAPH_HTML)
+            return
+        if path == "/api/meta":
+            self._api_meta()
             return
         if path == "/api/sessions":
             with _SESSIONS_LOCK:
@@ -872,7 +1064,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         # 审计 P0-03: /api/* 统一鉴权 + 同源校验 (跨源无 preflight 的 CSRF 失效)。
-        if path.startswith("/api/") and not path.startswith("/api/auth/"):
+        if path.startswith("/api/") and not self._is_public_api(path):
             if not self._api_authorized():
                 self._json(401, {"ok": False,
                                  "error": "未授权: 请先从工作台页面访问 (缺少访问令牌)"})
@@ -3858,3 +4050,11 @@ class WebServer:
                 t.cancel()
             self.save_sessions()
             self._httpd.server_close()
+
+
+# ---------------------------------------------------------------------------
+# API 端统一异常兜底 (运行时包装, 不改变 _WebHandler 的静态类型签名)。
+# 只在模块加载完成后执行一次; functools.wraps 保留 __name__/__doc__。
+# ---------------------------------------------------------------------------
+for _verb in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
+    setattr(_WebHandler, _verb, _guard_api(getattr(_WebHandler, _verb)))

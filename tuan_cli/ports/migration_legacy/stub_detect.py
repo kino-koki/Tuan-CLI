@@ -9,15 +9,19 @@ falls back to a semantic comparison after parsing with :mod:`tomllib`.
 from __future__ import annotations
 
 import logging
+from typing import Any
 log = logging.getLogger(__name__)
 
+_toml: Any = None
 try:  # Python 3.11+
-    import tomllib as _toml
+    import tomllib
+    _toml = tomllib
 except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     try:
-        import tomli as _toml
+        import tomli
+        _toml = tomli
     except ModuleNotFoundError:
-        _toml = None
+        pass
 
 DEFAULT_CONFIG_FILE_TEXT = (
     "# ~/.kimi-code/config.toml\n"

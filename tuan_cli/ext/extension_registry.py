@@ -281,7 +281,7 @@ class ExtensionRegistry:
             if hasattr(eps, "select"):
                 group = eps.select(group=_ENTRY_POINT_GROUP)
             else:  # 旧版 importlib.metadata
-                group = eps.get(_ENTRY_POINT_GROUP, [])  # type: ignore[arg-type]  # 旧版 importlib.metadata 兼容分支
+                group = eps.get(_ENTRY_POINT_GROUP, [])  # type: ignore[arg-type,attr-defined]
             for ep in group:
                 try:
                     loader = ep.load()

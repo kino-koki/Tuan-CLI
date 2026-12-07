@@ -19,8 +19,20 @@ import pytest
 
 from tuan_cli.cli import cmd_services as S
 
-# DSH 原生插件 bundle 源目录 (含 node_modules 依赖)
-BUNDLE_DIR = r"G:\Tuan-CLI-Official\plugins\tuan-skills-bundle"
+# DSH 原生插件 bundle 源目录 (仓库内离线 fixture, 与开发者机器路径无关)
+BUNDLE_DIR = Path(__file__).resolve().parent / "fixtures" / "tuan-skills-bundle"
+# 完整 DSH 契约 (Node describe / Config.parse / cordis.patch.yml / 97 技能) 需要
+# 真实 bundle + Node 22; CI 离线环境只有最小 fixture, 这类用例必须显式跳过,
+# 而不是靠 "路径不存在时 ValueError 恰好返回 1" 的假阳性通过。
+import shutil
+_FULL_DSH_BUNDLE = (
+    (BUNDLE_DIR / "cordis.patch.yml").exists()
+    and shutil.which("node") is not None
+)
+needs_full_dsh_bundle = pytest.mark.skipif(
+    not _FULL_DSH_BUNDLE,
+    reason="需要完整 DSH 原生 bundle (Node 22 + cordis.patch.yml), 离线 CI 跳过",
+)
 
 
 # ============================================================ build_kernel
@@ -154,6 +166,7 @@ class TestCmdPlugin:
         import json
         assert json.loads(cfg.read_text(encoding="utf-8")).get("rank") == 42
 
+    @needs_full_dsh_bundle
     def test_install_with_bad_config_rejected(self, monkeypatch, tmp_path) -> None:
         """tuan plugin install --config 非法: rc=1 且目录清理。"""
         from tuan_cli.skills.plugin_sdk import PluginManager
@@ -358,8 +371,7 @@ class TestCmdMemory:
 class TestPluginCmdInfoDsh:
     """tuan plugin info 对 DSH 原生插件展示完整契约 (inject 依赖/Config 字段/入口/技能)。"""
 
-    @pytest.mark.skipif(not (Path(BUNDLE_DIR) / "lib" / "index.js").exists(),
-                        reason="缺少 tuan-skills-bundle 原生插件")
+    @needs_full_dsh_bundle
     def test_info_shows_dsh_contract(self, capsys) -> None:
         from pathlib import Path
         from tuan_cli.skills.plugin_sdk import PluginManager
@@ -417,8 +429,7 @@ class TestPluginCmdInfoDsh:
         assert "生效配置:" in out
         assert "88" in out
 
-    @pytest.mark.skipif(not (Path(BUNDLE_DIR) / "lib" / "index.js").exists(),
-                        reason="缺少 tuan-skills-bundle 原生插件")
+    @needs_full_dsh_bundle
     def test_patch_applies_to_target(self, tmp_path, capsys) -> None:
         """tuan plugin patch: 读取 cordis.patch.yml 并应用到目标 services 段。"""
         from pathlib import Path

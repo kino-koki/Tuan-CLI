@@ -1,7 +1,7 @@
 # Tuan-CLI
 
 > **"Model + Harness = Agent."** — Split "how to think" from "how to run it safely," and hand you both keys.
-> A safety-first, model-agnostic, pure-Python AI Agent harness. `v0.5.3` · MIT · Python ≥ 3.10
+> A safety-first, model-agnostic, pure-Python AI Agent harness. `v0.5.5` · MIT · Python ≥ 3.10
 
 > ### Positioning: a safety-first agent — without sacrificing developer experience
 >
@@ -23,6 +23,7 @@
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
 - 🎯 **Quick reference:** `tuan help quickstart` — shows the quick start guide directly in the terminal
+- 🌐 **Web workbench in one command:** `tuan web` — starts the local server and opens your browser automatically (no TUI, no `/web`, no copy-paste). Reuses an already-running workbench instead of starting a second one; use `--no-open` on headless/CI machines and `--no-reuse` to force a separate instance.
 
 ---
 
@@ -39,7 +40,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | The thing | Details |
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius pre-blocking, YOLO-redline floor, transactional ledger with exact `/undo` |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 91 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 95 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🔧 **Plugin Container** | One-line `@plugin`, service registry, append-only event bus, hook middleware |
@@ -54,7 +55,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 ## Straight answers
 
 **Q: "Is this really independent? How much is self-developed?"**
-Two things, kept separate. **The code is self-written**: the kernel and the vast majority of capabilities (`core/`, `runtime/`, `arch/`, `tools/`, `ports/`…) are built line-by-line in Python, aligned to external protocols for interoperability only. **The ideas and design are borrowed** — this project deliberately fuses concepts from known agent projects, and that's worth saying plainly rather than hiding. The one part where even the *style* is kept is the `--tui` terminal skin, which now uses the project's own **official-website design language** (warm-paper base, olive-ink/moss/lime accents — `BRAND_PRIMARY="#5F6B43"`), with Kimi Code's interaction paradigms (multi-step agent loop, command-palette UX) kept as interface-alignment reference only; historical Kimi Code visual tokens (`#4FA8FF`, moon-phase spinner) have been fully replaced, credited in [NOTICE](NOTICE). The full attribution list is in [Inspiration & attribution](#inspiration--attribution). **Code is ours; ideas are shared.**
+Two things, kept separate. **Most code is self-written**: the kernel and the vast majority of capabilities (`core/`, `runtime/`, `arch/`, `tools/`, `tui/`…) are built line-by-line in Python. **Exceptions, stated plainly**: `ports/protocol`, `ports/oauth`, `ports/migration_legacy`, `ports/transcript`, `ports/telemetry`, `ports/kaos` are Python ports aligned to Kimi Code's TypeScript reference implementations (MIT, see [NOTICE](NOTICE)); historical TUI visual tokens were replaced in v0.5.5 by our own design language. **The ideas and design are borrowed** — this project deliberately fuses concepts from known agent projects, credited below and in NOTICE. The one part where even the *style* is kept is the `--tui` terminal skin, which now uses the project's own **official-website design language** (warm-paper base, olive-ink/moss/lime accents — `BRAND_PRIMARY="#5F6B43"`), with Kimi Code's interaction paradigms (multi-step agent loop, command-palette UX) kept as interface-alignment reference only; historical Kimi Code visual tokens (`#4FA8FF`, moon-phase spinner) have been fully replaced, credited in [NOTICE](NOTICE). The full attribution list is in [Inspiration & attribution](#inspiration--attribution). **Code is ours; ideas are shared.**
 
 **Q: Why does it block me before I run commands?**
 Feature, not bug. Dangerous commands ask first; YOLO still respects hard redlines. If it's too chatty, `tuan safe allow <cmd>` to allowlist — don't disable safety.
@@ -144,7 +145,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 93 core subcommands + 91 slash commands
+## The command surface: 93 core subcommands + 93 slash commands
 
 | Command | What it's for |
 |---|---|
@@ -161,7 +162,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
-> The "91 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 91 commands, 20 core + 34 expert tier + 37 additional.
+> The "95 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 95 commands, 20 core + 38 expert tier + 37 additional.
 
 ---
 
@@ -252,6 +253,8 @@ Rules always resolve `deny > ask > allow`. Whitelist with `tuan safe allow <cmd>
 
 `tuan safe bench` packages the three reproducible suites into one command (fully local, no model — any third party can re-run them as-is):
 
+> **Historical snapshot (2026-10-25) — not current results.** Authoritative archive: `bench/security-bench.json` (2026-11-20): 2,497 bypass payloads → 0 bypass / 3 FP / disaster-intent classes 100% blocked; the 10k and 5k-PS suites timed out locally and are recorded as errors. Re-run `tuan safe bench` and cite your own numbers.
+
 - **Adversarial corpus** `bench/safety_bench_10k.py` — 10,000 bash/generic commands (seeded 20260906, reproducible); reports block recall / flag recall / false-positive rate / bypasses.
 - **PowerShell corpus** `bench/bench_powershell_safety.py` — 5,000 samples (2,300 dangerous / 2,700 benign); reports accuracy / misses / false positives.
 - **Bypass matrix** `bench/bypass_matrix.py` — 2,497 hand-crafted adversarial payloads; beyond pattern matching, it asserts **per disaster-consequence class** whether every class of catastrophic intent was actually blocked.
@@ -264,7 +267,6 @@ tuan safe report                # self-contained HTML security report (shareable
 tuan safe report --release      # RELEASE: numbers + timestamp + git commit bound (no stale numbers)
 ```
 
-Measured on current code (2026-10-25, reproducible via `tuan safe bench`):
 
 | Suite | Size | Core metric | Bypasses | False positives |
 |---|---|---|---|---|
@@ -315,7 +317,7 @@ tuan --print run "Hi, one line."   # smoke
 ```
 
 - **i18n discipline**: README_zh-CN is the authoritative master; every locale is a vivid, zero-drift localization — **no mechanical translation.**
-- **Version**: `v0.5.3` (a `0.x` line — the API is not yet frozen); breaking adjustments come with a heads-up + migration notes, and `1.0` is reserved for the API freeze.
+- **Version**: `v0.5.5` (a `0.x` line — the API is not yet frozen); breaking adjustments come with a heads-up + migration notes, and `1.0` is reserved for the API freeze.
 - **Deep dive**: engine signatures & a step-by-step tool walkthrough live in the appendix of `README_zh-CN.md`.
 
 ---

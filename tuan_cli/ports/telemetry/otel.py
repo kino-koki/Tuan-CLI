@@ -365,3 +365,9 @@ def record_counter(name: str, value: int = 1) -> None:
 def snapshot_counters() -> dict[str, int]:
     with _counters_lock:
         return dict(_counters)
+
+
+def reset_counters() -> None:
+    """清空进程内计数器 (测试隔离 / 导出后复位)。"""
+    with _counters_lock:
+        _counters.clear()

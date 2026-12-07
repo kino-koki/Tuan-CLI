@@ -120,87 +120,59 @@ def _resolve_func(name: str) -> Any:
 # 自动注册钩子: 模块导入时自动注册自己
 # ---------------------------------------------------------------------------
 
-# 独立注册的命令模块 (不在 commands._CMD_SOURCES 内, 模块顶部直接
-# _register_command)。reload 后这些模块已缓存, 需强制 reload 重触发注册。
-_INDEPENDENT_CMD_MODULES = (
+# 所有会在模块顶部直接调用 _register_command 的 CLI 模块。
+# 单一来源: _auto_register() 导入它, _ensure_registered_after_reload() reload 它。
+# 旧实现只 reload 前 15 个 "独立模块", 分片命令 (cmd_fastindex / cmd_kernel / ...)
+# 与 cmd_team/teamlead 在 parser 被 reload 后已缓存于 sys.modules, 注册代码不会
+# 重跑 → 注册表缺 36 项, 表现为全量测试里 _resolve_func 大面积 AttributeError
+# (单独跑测试却通过, 是典型的状态污染)。
+_ALL_SELF_REGISTERING_MODULES = (
     ".ext_cli", ".improve_cli", ".cmd_gh", ".cmd_acp", ".cmd_safe",
     ".cmd_harden", ".cmd_tui_parity", ".cmd_migrate", ".cmd_network", ".cmd_rewind",
-    ".cmd_project", ".cmd_worktree", ".cmd_handoff", ".cmd_help",
-    ".cmd_skills",
+    ".cmd_project", ".cmd_worktree", ".cmd_handoff", ".cmd_help", ".cmd_skills",
+    ".cmd_team", ".cmd_teamlead",
+    # 分片命令模块 (subcommands/ 注册的独立 handler)
+    ".cmd_fastindex", ".cmd_kernel", ".cmd_superagent", ".cmd_safety",
+    ".cmd_auditstore", ".cmd_webcache", ".cmd_artifact", ".cmd_todo",
+    ".cmd_image", ".cmd_goal", ".cmd_loop", ".cmd_workflow", ".cmd_dag",
+    ".cmd_aggregate", ".cmd_verify", ".cmd_obs", ".cmd_collab",
+    ".cmd_subagent", ".cmd_remote", ".cmd_msg", ".cmd_checkpoint",
+    ".cmd_ledger", ".cmd_integrity", ".cmd_alerts",
+    ".cmd_storage", ".cmd_posture", ".cmd_telemetry", ".cmd_roles",
+    ".cmd_diff", ".cmd_plan", ".cmd_web_audit", ".cmd_claude_parity",
+    ".cmd_experts",
 )
+# 向后兼容: 旧名仍指向同一份模块清单 (测试和外部脚本可能引用)。
+_INDEPENDENT_CMD_MODULES = _ALL_SELF_REGISTERING_MODULES
 
 
 def _ensure_registered_after_reload() -> None:
-    """parser 被 importlib.reload 后, 各命令模块已在 sys.modules 缓存,
-    import_module 不会重跑其顶部 _register_command → 注册表可能为空。
-    此时对独立命令模块强制 reload, 让模块级注册代码重新执行。
+    """parser 被 importlib.reload 后, 各命令模块已缓存在 sys.modules,
+    import_module 不会重跑模块顶部 _register_command → 注册表为空。
+    此时对**全部**自注册模块强制 reload, 让模块级注册代码重新执行。
     """
     import sys as _sys
 
-    if not _COMMAND_REGISTRY:
-        for mod in _INDEPENDENT_CMD_MODULES:
-            full = f"{__package__}{mod}"
-            if full in _sys.modules:
-                importlib.reload(_sys.modules[full])
+    if _COMMAND_REGISTRY:
+        return
+    for mod in _ALL_SELF_REGISTERING_MODULES:
+        full = f"{__package__}{mod}"
+        mod_obj = _sys.modules.get(full)
+        if mod_obj is None:
+            continue
+        try:
+            importlib.reload(mod_obj)
+        except Exception as exc:  # noqa: BLE001 - 单模块 reload 失败不拖垮整体
+            log.debug("reload %s 跳过 (不改控制流): %s", full, exc)
 
 
 def _auto_register() -> None:
-    """在模块加载时自动注册所有命令函数。
-
-    通过导入所有 CLI 模块，触发每个模块内的 _register_command 调用。
-    新增子命令只需在对应模块顶部添加 _register_command 调用，
-    无需修改本函数，避免 UnboundLocalError 风险。
-    """
-    # 按功能分组导入 CLI 模块。若模块已在 sys.modules (如 parser 被
-    # importlib.reload 后再次加载), import_module 不会重跑模块顶部代码,
-    # 也就不会重调 _register_command —— 此时强制 reload 以重触发注册。
+    """导入全部自注册命令模块, 触发模块级 _register_command。"""
     _ensure_registered_after_reload()
-
-    # 按功能分组导入 CLI 模块
-    importlib.import_module(".ext_cli", __package__)
-    importlib.import_module(".improve_cli", __package__)
-    importlib.import_module(".cmd_gh", __package__)
-    importlib.import_module(".cmd_acp", __package__)
-    importlib.import_module(".cmd_safe", __package__)
-    importlib.import_module(".cmd_harden", __package__)
-    importlib.import_module(".cmd_tui_parity", __package__)
-    importlib.import_module(".cmd_migrate", __package__)
-    importlib.import_module(".cmd_network", __package__)
-    importlib.import_module(".cmd_rewind", __package__)
-    importlib.import_module(".cmd_project", __package__)
-    importlib.import_module(".cmd_worktree", __package__)
-    importlib.import_module(".cmd_handoff", __package__)
-    importlib.import_module(".cmd_help", __package__)
-    importlib.import_module(".cmd_skills", __package__)
-    importlib.import_module(".cmd_team", __package__)  # 团组 (v0.4.2)
-    importlib.import_module(".cmd_teamlead", __package__)  # 专家团 (v0.4.2)
-    # ---- 分片命令模块 (subcommands/ 注册的独立 handler, 自动 _register_command) ----
-    # 这些模块此前从未被 import, 顶部 _register_command 未触发 → _resolve_func
-    # 解析失败 (test_every_subcommand_func_is_resolvable 暴露 38 个 AttributeError)。
-    for _cmd_mod in (
-        ".cmd_fastindex", ".cmd_kernel", ".cmd_superagent", ".cmd_safety",
-        ".cmd_auditstore", ".cmd_webcache", ".cmd_artifact", ".cmd_todo",
-        ".cmd_image", ".cmd_goal", ".cmd_loop", ".cmd_workflow", ".cmd_dag",
-        ".cmd_aggregate", ".cmd_verify", ".cmd_obs", ".cmd_collab",
-        ".cmd_subagent", ".cmd_remote", ".cmd_msg", ".cmd_checkpoint",
-        ".cmd_handoff", ".cmd_ledger", ".cmd_integrity", ".cmd_alerts",
-        ".cmd_storage", ".cmd_posture", ".cmd_telemetry", ".cmd_roles",
-        ".cmd_diff", ".cmd_plan", ".cmd_web_audit", ".cmd_claude_parity",
-        ".cmd_experts",
-    ):
+    for _cmd_mod in _ALL_SELF_REGISTERING_MODULES:
         importlib.import_module(_cmd_mod, __package__)
-    # 导入 commands.py，它会通过 PEP 562 惰性路由注册所有命令
-    importlib.import_module(".commands", __package__)
-    # 注意: commands.py 内的 _CMD_SOURCES 已经覆盖所有已注册 func。
-    # 无论首次加载还是 reload 后, 都不把 _CMD_SOURCES 的命令回填进注册表:
-    # 这些命令 (cmd_run/cmd_dev/cmd_chat 等) 依赖 commands.__getattr__ 门面
-    # 惰性路由, 若注册进注册表, _resolve_func 会走 import_module(.cmd_agents)
-    # 拿到真实函数, 绕过 commands 门面 → 外部 mock.patch.object(commands, ...)
-    # 失效 (见 test_parser::test_main_routes_run_to_cmd_run)。reload 后注册表
-    # 已由 _ensure_registered_after_reload 重建 (14 个独立模块), 剩余 cmd_*
-    # 命令继续经 _resolve_func 的 commands 门面 fallback 解析, 双轨保持可用。
-    # 无需手动导入 cmd_run / cmd_chat / cmd_dev / cmd_config 等。
-
+    # commands.py 通过 PEP 562 惰性路由注册所有命令; 不把 _CMD_SOURCES 回填进
+    # 注册表 (回填会绕过 commands 门面, 使外部 monkeypatch 失效)。
 
 # 模块加载时自动注册
 _auto_register()

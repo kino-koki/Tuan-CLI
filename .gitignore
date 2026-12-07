@@ -147,6 +147,10 @@ __pycache__/
 # 其余基准生成的 json 一律不入库。双跑对比报告是本地运行产物, 不入库
 # (数字只有在两端点都可用时才有意义, 由使用者本地重跑生成)。
 bench/*.json
+# 例外: API 冻结契约基线是源码级契约 (不是可再生的基准结果), 必须随仓库走。
+!bench/api-contract.json
+# 例外: deprecation window 登记同样是源码级契约, 必须随仓库走。
+!bench/api-deprecations.json
 !bench/security-bench.json
 bench/vs_report.md
 bench/vs_report.html
@@ -256,3 +260,11 @@ scripts/install_and_build.ps1
 # 本地构建发布产物与备份目录 (不入库)
 /dist_publish/
 /.tuan_backup_*/
+
+# 本地全量测试日志 (证据以 bench/ 存档与 CI 记录为准, 不入库)
+/.baseline_failures.txt
+/.final.txt
+/*.log
+
+# 离线插件测试 fixture 的 ESM 入口必须入库 (全局 index.js 规则会误伤)
+!tests/fixtures/tuan-skills-bundle/lib/index.js

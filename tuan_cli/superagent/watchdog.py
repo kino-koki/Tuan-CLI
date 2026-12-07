@@ -184,7 +184,7 @@ class Watchdog:
             try:
                 # 向后兼容: 优先传三参, 若 heal_fn 只接受两参则回退 (设计内降级)。
                 try:
-                    note = self.heal_fn(kind, ticket_id, dict(context) if context else None)
+                    note = self.heal_fn(kind, ticket_id, dict(context) if context else None)  # type: ignore[call-arg]
                 except TypeError:
                     note = self.heal_fn(kind, ticket_id)
                 entry["healed"] = True

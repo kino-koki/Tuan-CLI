@@ -259,9 +259,233 @@ def check_consistency() -> List[str]:
     return problems
 
 
+# ---- 版本口径 / 基准快照标注 -------------------------------------------------
+# 背景: 仓库曾同时出现 0.3.3 / 0.5.0 / 0.5.5 三种「当前版本」, 且基准表格
+# 用「当前代码实测」给出 100% 数字, 与开头「数字必须由第三方可复现」矛盾。
+# 这些检查与上面的数量断言共用同一入口, 避免再多一个近乎同名的脚本。
+
+def _pkg_version() -> str:
+    m = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']',
+                  (REPO_ROOT / "tuan_cli/version.py").read_text(encoding="utf-8"), re.M)
+    return m.group(1) if m else ""
+
+
+def _pyproject_version() -> str:
+    m = re.search(r'^\s*version\s*=\s*["\']([^"\']+)["\']',
+                  (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    return m.group(1) if m else ""
+
+
+def _changelog_version() -> str:
+    m = re.search(r"^##\s*\[([0-9]+\.[0-9]+(?:\.[0-9]+)?)\]",
+                  (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+    return m.group(1) if m else ""
+
+
+def check_version_consistency() -> List[str]:
+    """版本唯一源 (version.py / pyproject / CHANGELOG) + 文档「当前版本」标记。"""
+    problems: List[str] = []
+    v = _pkg_version()
+    if not v:
+        return ["无法从 tuan_cli/version.py 读取 __version__"]
+    for label, got in (("pyproject.toml", _pyproject_version()),
+                       ("CHANGELOG.md 顶层", _changelog_version())):
+        if got != v:
+            problems.append(f"{label} 版本 {got!r} != 权威版本 {v!r}")
+    files = sorted(REPO_ROOT.glob("README*.md")) + [
+        REPO_ROOT / "docs/QUICKSTART.md", REPO_ROOT / "TUAN.md",
+    ]
+    for f in files:
+        for idx, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines()):
+            marker = (idx < 30 and ("MIT" in line or "版本" in line or "Version" in line)) \
+                or bool(re.search(r"(当前版本|\*\*版本|Version:|版本:)", line))
+            if not marker:
+                continue
+            for found in re.findall(r"v?(0\.\d+\.\d+)", line):
+                if found != v:
+                    problems.append(f"{f.name} 当前版本标记 {found!r} != {v!r}")
+    return problems
+
+
+def check_benchmark_snapshot() -> List[str]:
+    """基准表必须标注历史快照, 且不得再声称「当前代码实测」。"""
+    problems: List[str] = []
+    for f in _readmes():
+        text = f.read_text(encoding="utf-8", errors="replace")
+        has_table = ("| Adversarial |" in text or "| 对抗样本 |" in text
+                     or "| Противниковые |" in text)
+        if not has_table:
+            continue
+        if "Historical snapshot" not in text and "历史快照" not in text:
+            problems.append(f"{f.name} 基准表未标注历史快照 (会被误读为当前结论)")
+        if re.search(r"(Measured on current code|当前代码实测)", text):
+            problems.append(f"{f.name} 仍声称「当前代码实测」(与不可复现承诺矛盾)")
+    return problems
+
+
+def check_learning_docs_consistency() -> List[str]:
+    """安全学习机文档的结构数字必须与代码真值一致 (CI 门禁)。
+
+    曾出现 docs/security-learning.md 写 137 条语料 / 102 维 / TPR 76.4%,
+    而实测是 146 条 / 105 维 / 75% —— 文档没进任何门禁, 长期无人发现。
+    CV 指标随语料与训练参数变化, 文档只保留口径说明与门槛, 不硬编码实测值。
+    """
+    problems: List[str] = []
+    doc = REPO_ROOT / "docs" / "security-learning.md"
+    if not doc.is_file():
+        return ["docs/security-learning.md 缺失"]
+    text = doc.read_text(encoding="utf-8", errors="replace")
+    try:
+        from tuan_cli.guard.corpus import BENIGN, DANGEROUS, learner_samples
+        from tuan_cli.core.security_classifier import CommandFeatures
+        from tuan_cli.core.security_learner import _build_feature_schema
+        n_danger, n_benign = len(DANGEROUS), len(BENIGN)
+        dim = len(_build_feature_schema(
+            list(CommandFeatures.extract("x").keys())))
+    except Exception as exc:  # noqa: BLE001
+        return [f"无法计算学习机真值: {exc}"]
+    m = re.search(r"内置语料（(\d+) 条：(\d+) 拒 / (\d+) 放）", text)
+    if not m:
+        problems.append("docs/security-learning.md 缺少可校验的语料条数声明")
+    else:
+        for label, got, want in (("总数", int(m.group(1)), n_danger + n_benign),
+                                 ("拒", int(m.group(2)), n_danger),
+                                 ("放", int(m.group(3)), n_benign)):
+            if got != want:
+                problems.append(
+                    f"docs/security-learning.md 语料{label} {got} != 实测 {want}")
+    md = re.search(r"\*\*(\d+) 维\*\*", text)
+    if not md:
+        problems.append("docs/security-learning.md 缺少可校验的特征维数声明")
+    elif int(md.group(1)) != dim:
+        problems.append(
+            f"docs/security-learning.md 特征维数 {md.group(1)} != 实测 {dim}")
+    for needed in ("tpr_all", "danger_coverage", "${VAR}",
+                   "v2.2", "v2.3", "难例挖掘", "留一", "零弃权",
+                   "danger_score_p10", "变异基准", "leave-one-family-out"):
+        if needed not in text:
+            problems.append(
+                f"docs/security-learning.md 未说明关键变更 {needed!r}")
+    for gate in ("≥ 0.90", "≥ 0.95", "≥ 72"):
+        if gate not in text:
+            problems.append(
+                f"docs/security-learning.md 未写明 v2.2 验收门槛 {gate!r}")
+
+    # 文档里的 CV 实测数字也现场重训校验: 旧文档写 TPR 76.4% / 137 条语料,
+    # 实际早已变成 75% / 156 条, 却没有任何门禁发现。
+    try:
+        from tuan_cli.core.security_learner import SecurityLearner
+        samples = learner_samples()
+        # 用 train() 的当前默认参数现场重训: 文档若还写 epochs=20 / 门槛 0.60
+        # 会立刻被下面的 CV 数字与 signature 校验抓到。
+        metrics = SecurityLearner(persist=False).train(samples)
+        cv = metrics.get("cv") or {}
+        if not metrics.get("accepted"):
+            problems.append("安全学习机现场训练未通过验收 (文档指标不可信)")
+        if metrics.get("danger_abstain") != 0:
+            problems.append(
+                f"安全学习机危险样本弃权 {metrics['danger_abstain']} 条 (必须为 0)")
+        claims = (
+            ("3 折 CV tpr", "tpr"),
+            ("3 折 CV tpr_all", "tpr_all"),
+            ("3 折 CV danger_coverage", "danger_coverage"),
+            ("3 折 CV fpr_all", "fpr_all"),
+            ("3 折 CV precision", "precision"),
+        )
+        # 验收门槛本身也是被校验的对象: 防止有人把 0.90 改回 0.60
+        # 却只改文档不改进模型。
+        import inspect
+        sig = inspect.signature(SecurityLearner.train)
+        for pname, floor in (("min_tpr_all", 0.90),
+                             ("min_danger_coverage", 0.95),
+                             ("min_score_p10", 72.0)):
+            default = sig.parameters[pname].default
+            if not isinstance(default, float) or default < floor:
+                problems.append(
+                    f"安全学习机验收门槛 {pname}={default} 低于 {floor}")
+        for label, key in claims:
+            m2 = re.search(
+                r"\|\s*" + re.escape(label) + r"\s*\|\s*\*\*([\d.]+)%\*\*",
+                text)
+            if not m2:
+                problems.append(
+                    f"docs/security-learning.md 缺少可校验的 {label} 实测值")
+                continue
+            declared = float(m2.group(1)) / 100.0
+            actual = float(cv.get(key, 0.0))
+            if abs(declared - actual) > 0.005:
+                problems.append(
+                    f"docs/security-learning.md {label} {declared:.4f} "
+                    f"!= 现场重训 {actual:.4f}")
+        # 裕度是分数不是百分比, 单独校验
+        mp = re.search(
+            r"\|\s*3 折 CV danger_score_p10\s*\|\s*\*\*([\d.]+)\*\*",
+            text)
+        if not mp:
+            problems.append(
+                "docs/security-learning.md 缺少可校验的 danger_score_p10 实测值")
+        elif abs(float(mp.group(1)) - float(cv.get("danger_score_p10", 0))) > 0.01:
+            problems.append(
+                f"docs/security-learning.md danger_score_p10 "
+                f"{float(mp.group(1)):.2f} != 现场重训 "
+                f"{float(cv.get('danger_score_p10', 0)):.2f}")
+        # 全量最终拟合必须真的发生 (不能只留个字段)
+        if not metrics.get("final_steps"):
+            problems.append("安全学习机未执行全量最终拟合 (final_steps 缺失)")
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"无法现场重训校验学习机指标: {exc}")
+
+    # 确定性变异鲁棒性基准: 掉一条变体就红, 防止只把 CV 刷好看。
+    try:
+        from scripts.learner_mutation_bench import assert_gates, run_bench
+        bench = run_bench()
+        for p in assert_gates(bench):
+            problems.append(f"变异基准: {p}")
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"无法执行变异鲁棒性基准: {exc}")
+    return problems
+
+
+def check_stale_claims() -> List[str]:
+    """旧口径不得回流。"""
+    problems: List[str] = []
+    r = (REPO_ROOT / "README.md").read_text(encoding="utf-8", errors="replace")
+    # 93 core subcommands 是当前权威真值, 不是旧口径, 不在黑名单内。
+    for stale in ("51+ 家", "58 providers", "91 slash"):
+        if stale in r:
+            problems.append(f"README.md 仍含旧口径 {stale!r}")
+    return problems
+
+
+def check_api_contract_gate() -> List[str]:
+    """API 冻结契约门禁 (docs/API_FREEZE.md §7)。
+
+    与 ``scripts/api_contract.py --check`` 同源: 现场重算 6 个冻结候选面,
+    校验删除/改签名、端点文档漂移、冻结声明与实现漂移。挂在这里是因为
+    云端 CI 已经有 ``verify_doc_numbers.py`` 这一步, 合并工作流补丁即生效。
+    """
+    problems: List[str] = []
+    try:
+        from tuan_cli.api_contract import collect_contract, compatibility_report
+        from scripts.api_contract import declaration_drift
+    except Exception as exc:  # noqa: BLE001
+        return [f"无法加载 API 契约门禁: {exc}"]
+    report = compatibility_report()
+    for item in list(report.get("breaking", [])) + list(report.get("doc_drift", [])):
+        problems.append(f"API 契约: {item}")
+    try:
+        for item in declaration_drift(collect_contract()):
+            problems.append(f"API 契约: {item}")
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"API 契约: 现场收集失败: {exc}")
+    return problems
+
+
 def main(argv: List[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="核对对外文档中的数量断言")
+    parser = argparse.ArgumentParser(description="核对对外文档中的数量/版本/基准声明")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
+    parser.add_argument("--check-tag", metavar="TAG",
+                        help="发布前校验 tag == v<权威版本> (不导入项目包)")
     args = parser.parse_args(argv)
 
     # 报告里含中日韩文; 强制 UTF-8 输出, 避免 GBK/CP932 控制台抛 UnicodeEncodeError。
@@ -269,6 +493,24 @@ def main(argv: List[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001 - 非标准流 (如已重定向为 bytes) 时忽略
         pass
+
+    if args.check_tag:
+        v = _pkg_version()
+        if not v:
+            print("[verify_doc_numbers] 无法读取权威版本", file=sys.stderr)
+            return 2
+        problems = check_version_consistency()
+        if args.check_tag != f"v{v}":
+            problems.append(f"发布 tag {args.check_tag!r} != v{v} (CHANGELOG/version.py 未同步)")
+        if args.json:
+            print(json.dumps({"version": v, "tag": args.check_tag,
+                              "problems": problems}, ensure_ascii=True, indent=2))
+        elif problems:
+            for p in problems:
+                print(f"  - {p}")
+        else:
+            print(f"发布 tag {args.check_tag} 与权威版本 v{v} 一致。")
+        return 1 if problems else 0
 
     try:
         truth = collect_numbers()
@@ -279,6 +521,11 @@ def main(argv: List[str] | None = None) -> int:
         return 2
 
     problems = check_consistency()
+    problems.extend(check_version_consistency())
+    problems.extend(check_benchmark_snapshot())
+    problems.extend(check_stale_claims())
+    problems.extend(check_learning_docs_consistency())
+    problems.extend(check_api_contract_gate())
     if bench:
         problems.extend(check_benchmark_consistency(bench))
 

@@ -133,9 +133,10 @@ def git_bash_candidates_from_git_exec_path(exec_path: str) -> tuple[str, str]:
                 return git_bash_candidates_from_git_root(root)
     # No mingw segment found: the exec path is typically ``<root>/libexec/git-core``
     # so the git root is two levels up.
-    return git_bash_candidates_from_git_root(
-        str(PureWindowsPath(normalized).joinpath("..", ".."))
-    )
+    # 用 parents 而非 joinpath("..",".."), 避免把未归一化的 .. 段透出给调用方。
+    p = PureWindowsPath(normalized)
+    root = p.parents[1] if len(p.parents) >= 2 else p  # type: ignore[assignment]
+    return git_bash_candidates_from_git_root(str(root))
 
 
 async def read_git_exec_path(deps: EnvironmentDeps, git_exe: str) -> str | None:

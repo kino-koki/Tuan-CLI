@@ -282,7 +282,7 @@ class StateMixin:
             multiline=True,
             wrap_lines=False,
             scrollbar=False,
-            height=Dimension(min=1, max=10, preferred=self._input_preferred_height()),
+            height=Dimension(min=1, max=10, preferred=self._input_preferred_height()),  # type: ignore[attr-defined]
             history=InMemoryHistory(),
             # 输入区浅灰面板: 白底深字 + 深蓝提示符 (与深灰消息区形成明暗分层)。
             style=f"bg:{_BG_PANEL} {_PANEL_TEXT}",

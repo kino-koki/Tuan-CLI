@@ -442,7 +442,7 @@ class TestWiringAndMatrix:
         assert "ctx=agent.ctx" in src              # 事务化挂载
         assert "if not _handle.active:" in src
         assert "logger.warning(" in src
-        assert "config._hooks = agent.ctx.hooks" in src
+        assert 'setattr(config, "_hooks", agent.ctx.hooks)' in src
         # app.py 不再手动挂载（失败路径会留脏 ctx）
         assert "agent.ctx.session_owner =" not in src
         assert "agent.ctx.session_handle = _handle" not in src

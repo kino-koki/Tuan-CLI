@@ -34,3 +34,26 @@ def test_doc_numbers_are_consistent() -> None:
     assert data["truth"]["providers"] >= 50
     assert data["truth"]["models"] >= 1100
     assert data["problems"] == []
+    # 版本 / 历史快照 / 旧口径也纳入同一核对器 (防止再出现 0.3.3/0.5.0/0.5.5 漂移)
+    assert data["truth"]["subcommands"] == 93  # 顶层核心子命令 (排除 __ 内部命令与 help)
+    from scripts import verify_doc_numbers as v
+    assert v.check_version_consistency() == []
+    assert v.check_benchmark_snapshot() == []
+    assert v.check_stale_claims() == []
+    assert v.check_learning_docs_consistency() == []
+
+
+def test_release_tag_matches_package_version() -> None:
+    """发布 tag 必须等于 v<权威版本>, 与 publish.yml 的门禁同口径。"""
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--check-tag", "v" + _pkg_version()],
+        capture_output=True, text=True, cwd=str(REPO_ROOT),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def _pkg_version() -> str:
+    import re
+    m = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']',
+                  (REPO_ROOT / "tuan_cli/version.py").read_text(encoding="utf-8"), re.M)
+    return m.group(1)
