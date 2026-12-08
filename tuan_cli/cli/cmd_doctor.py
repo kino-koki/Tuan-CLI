@@ -695,6 +695,42 @@ def _check_api_contract() -> list[dict[str, Any]]:
                detail=detail, path=BASELINE)]
 
 
+def _check_runtime_posture() -> list[dict[str, Any]]:
+    """T08/T09/T10: 把三条最容易被误解的出厂默认值显式化。只读, 不改裁决。"""
+    from ..core.runtime_posture import posture
+    try:
+        p = posture()
+    except Exception as exc:
+        log.debug("运行姿态探测失败: %s", exc)
+        return [_f("runtime", "warn",
+                   "运行姿态探测失败: %s" % type(exc).__name__,
+                   detail="用 `tuan safe baseline strict` / 配置显式确认安全默认值。")]
+    backend, available = str(p["isolation_backend"]), bool(p["isolation_available"])
+    prefer, deny, fails = str(p["isolation_prefer"]), bool(p["network_deny_default"]), int(p["audit_failures"])
+    out: list[dict[str, Any]] = []
+    if backend == "local":
+        out.append(_f("runtime", "warn", "isolation backend: local (configured: %s)" % prefer,
+            detail="WARN: local 无 OS 级隔离, 仅静态滤网兜底; 强隔离不可用时会 fail-closed 拒绝。"
+                   "用 `tuan safe baseline strict` 或显式配置 sandbox.backend。"))
+    elif backend == "unknown" or not available:
+        out.append(_f("runtime", "warn",
+            "isolation backend: %s (configured: %s, 探测未通过)" % (backend, prefer),
+            detail="指定的强后端不可用, 上层应 fail-closed 拒绝; 不要以为已在沙箱里。"))
+    else:
+        out.append(_f("runtime", "ok", "isolation backend: %s (configured: %s)" % (backend, prefer),
+            detail="当前生效的是该强隔离后端; `tuan safe baseline strict` 可切换严格预设。"))
+    out.append(_f("runtime", "ok" if deny else "warn",
+        "network default: %s" % ("deny" if deny else "allow"),
+        detail=("deny_network_by_default=true: 默认禁网。" if deny else
+                "deny_network_by_default=false: **默认允许出网**; 气隙运行请执行 "
+                "`tuan safe baseline strict` 或显式开启该配置。")))
+    out.append(_f("runtime", "ok" if fails == 0 else "warn", "audit failures: %d" % fails,
+        detail=("审计写入失败按设计不反噬主流程, 但本进程已有审计行静默丢失; "
+                "检查 ~/.tuan/audit 目录权限与磁盘空间。" if fails else
+                "本进程暂无审计写入失败; 失败时会计数并在退出时打一行摘要。")))
+    return out
+
+
 def run_checks(
     workspace: Optional[Path] = None,
     *,
@@ -713,6 +749,7 @@ def run_checks(
     findings += _check_cache(home)
     findings += _check_dsh_plugins()
     findings += _check_api_contract()
+    findings += _check_runtime_posture()
     if network:
         findings += _check_network(home)
     return findings
@@ -805,6 +842,10 @@ def cmd_doctor(args: Any) -> int:
     # --compact: 追加上下文压缩存活自检报告 (原 `tuan compact --verify`, 已并入 doctor)。
     # 只读: 不执行压缩, 只检查哪些状态能从磁盘/服务重建。
     if compact:
+        # 纯文本、无 ANSI: `tuan doctor --compact | grep -i isolation/network/audit`
+        from ..core.runtime_posture import summary_lines as _posture_lines
+        for _line in _posture_lines():
+            print(_line)
         from ..runtime.session.compact_survival import build_survival_report
         from ..config.loader import Config as _Cfg
 
