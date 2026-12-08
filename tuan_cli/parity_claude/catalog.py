@@ -476,7 +476,7 @@ D14 = (
     M("feature_flags", "observability_models", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS (v2.1.319)",
       STATUS_NA, (), "CC 依赖远程 feature-flag 拉取；Tuan 无该机制，不适用而非领先"),
     M("local_models_offline", "observability_models", "Claude models / Bedrock / Vertex / Foundry",
-      STATUS_AHEAD, ("tuan_cli/models/", "README_zh-CN.md", "SUPPORTED_MODELS.md"),
+      STATUS_AHEAD, ("tuan_cli/models/", "README_zh-CN.md", "docs/archive/SUPPORTED_MODELS.md"),
       "完全本地离线、可接任意本地/兼容模型，不依赖账号登录与模型订阅",
       ahead_reason="无账号、无云端编排、无订阅绑定即可完整运行，CC 多数能力需 claude.ai 登录",
       ahead_dim="local_offline_i18n"),

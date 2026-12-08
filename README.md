@@ -15,15 +15,36 @@
 
 **Language:** **English** · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
-**Must-reads:** [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · `tuan models list-providers`
+**Must-reads:** [SECURITY.md](SECURITY.md) (安全子系统说明) · [.github/SECURITY.md](.github/SECURITY.md) (**漏洞报告渠道**, 请勿公开 Issue) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [docs/README.md](docs/README.md) (文档索引) · `tuan models list-providers`
+
+<!-- readme-numbers:begin -->
+<!-- 本块由 `python scripts/readme_numbers.py --emit` 生成；`--check` 与 CI 门禁校验，请勿手改。 -->
+### Verified numbers (generated, not hand-written)
+
+| Claim | Value | Source |
+|---|---|---|
+| CLI command | `tuan` | `pyproject.toml [project.scripts]` |
+| Package | `tuan-cli` | `pyproject.toml [project]` |
+| Version | 0.5.5 | `tuan_cli/version.py` |
+| Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
+| Model entries | 1486 | `MODEL_LISTS` |
+| Core subcommands | 93 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 458 | same parser |
+| UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
+<!-- readme-numbers:end -->
 
 > **Identity note**: this repository (`kino-koki/Tuan-CLI`) is the only canonical home of the project. The former name `Qingxiaotuan-Agent-CLI` (and the `Qingnai-Technology-kino-koki` owner, now offline) redirects here historically; unrelated same-name repositories are not affiliated. See [PROVENANCE.md](PROVENANCE.md) for history and attribution.
+>
+> **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly.
+>
+> **Network default, stated plainly:** outbound network is **allowed by default** (`sandbox.resource.deny_network_by_default=false`). This project is safety-first about *command blast radius*, not air-gapped out of the box. For a no-egress setup run `tuan safe baseline strict`, or set the flag explicitly. Run `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
 
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
 - 🎯 **Quick reference:** `tuan help quickstart` — shows the quick start guide directly in the terminal
 - 🌐 **Web workbench in one command:** `tuan web` — starts the local server and opens your browser automatically (no TUI, no `/web`, no copy-paste). Reuses an already-running workbench instead of starting a second one; use `--no-open` on headless/CI machines and `--no-reuse` to force a separate instance.
+- 📱 **Android-ready workbench:** full-width mobile layout aligned to the Claude app skeleton (56dp fixed top bar with centered session title, centered hero, bottom-docked composer with starter chips above and the mode control row below, ~84vw drawer with a bottom "New chat" CTA) — **geometry only, original design language untouched**. Plus a single-row four-color mode switch (chat/sync/auto/yolo, all design tokens), swipe-through particles, top-bar theme toggle, 320dp/landscape support, and survival under denied `localStorage` (strict `file://` / WebView). Generate a self-contained, **agent-free** phone preview with `python scripts/build_mobile_preview.py --output preview.html` — opens directly in mobile Chrome / WeChat, zero network requests; verify three real device viewports + storage-denied case with `scripts/check_mobile_layout.py`.
 
 ---
 
