@@ -1,0 +1,14 @@
+# 仓库默认 owner（单人项目；若增加第二维护者请在此扩展）
+*                                   @kino-koki
+
+# 安全相关路径单独指派：改动必须经 owner 复核
+/tuan_cli/core/security_*           @kino-koki
+/tuan_cli/core/sandbox*.py          @kino-koki
+/tuan_cli/effects/                  @kino-koki
+/tuan_cli/cli/safe/                 @kino-koki
+/tuan_cli/harden/                   @kino-koki
+/tuan_cli/parity_claude/            @kino-koki
+/bench/                             @kino-koki
+/.github/workflows/                 @kino-koki
+/.github/SECURITY.md                @kino-koki
+/SECURITY*.md                       @kino-koki
