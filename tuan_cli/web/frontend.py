@@ -709,11 +709,53 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   #mode-row .chip[data-mode="auto"]:hover{background:var(--color-accent-soft);color:var(--color-warn);border-color:var(--color-warn)}
   #mode-row .chip[data-mode="yolo"]{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
   #mode-row .chip[data-mode="yolo"]:hover{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
-  /* 选中态 .active: 实底 + 白字 + 轻阴影, 与未选 chip 形成明确对比 */
-  #mode-row .chip.mode-chip.active[data-mode="chat"]{background:var(--color-text-muted);color:var(--color-bg);border-color:var(--color-text-muted);box-shadow:0 1px 4px rgba(0,0,0,.12)}
-  #mode-row .chip.mode-chip.active[data-mode="sync"]{background:var(--color-accent);color:#fff;border-color:var(--color-accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
-  #mode-row .chip.mode-chip.active[data-mode="auto"]{background:var(--color-warn);color:#fff;border-color:var(--color-warn);box-shadow:0 1px 4px rgba(0,0,0,.12)}
-  #mode-row .chip.mode-chip.active[data-mode="yolo"]{background:var(--color-danger);color:#fff;border-color:var(--color-danger);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  /* 模式切换 = 一行四色分段按键 (彩, 但整齐)
+     ---------------------------------------------------------------
+     沿用原仓库按权限分档的四组色令牌: chat 中性墨 / sync 青柠 /
+     auto 琥珀 / yolo 朱红; 未选用各色 soft 底 + 同色描边, 选用实底。
+     与旧版区别: 旧版是 4 个独立 chip, 窄屏换行两排 + 模型 chip +
+     说明文字, 所以乱; 现在收进一个 group, 单行 nowrap, 手机端等宽
+     4 格, 模型 chip 与说明文字在手机端仍隐藏。 */
+  #mode-row #mode-cycle{display:flex;flex-wrap:nowrap;align-items:stretch;
+    gap:var(--space-1);flex:none;min-height:34px}
+  .mode-key{display:inline-flex;align-items:center;justify-content:center;
+    gap:var(--space-1);min-height:34px;padding:var(--space-1) var(--space-3);
+    font-family:var(--font-ui);font-size:var(--text-xs);
+    font-weight:var(--weight-semibold);line-height:1.2;white-space:nowrap;
+    border:var(--p-hairline) solid var(--color-line-strong);
+    border-radius:var(--radius-md);cursor:pointer;
+    transition:background var(--duration-base) var(--ease-out),
+               color var(--duration-base) var(--ease-out),
+               border-color var(--duration-base) var(--ease-out),
+               box-shadow var(--duration-base) var(--ease-out)}
+  .mode-key .mi{flex:none;opacity:.95}
+  .mode-key:hover{box-shadow:var(--shadow-pop)}
+  /* 四个按键各一色: 不选也是彩的, 一眼分清 */
+  .mode-key[data-mode="chat"]{background:var(--color-surface);color:var(--color-text-muted);border-color:var(--color-line)}
+  .mode-key[data-mode="sync"]{background:var(--color-accent-soft);color:var(--color-accent);border-color:var(--color-accent-bd)}
+  .mode-key[data-mode="auto"]{background:var(--color-warn-soft);color:var(--color-warn);border-color:var(--color-warn)}
+  .mode-key[data-mode="yolo"]{background:var(--color-danger-soft);color:var(--color-danger);border-color:var(--color-danger)}
+  /* 选中: 该模式的实底 + 反差字 (随深浅主题自动换), 不引入硬编码色值 */
+  .mode-key.active{box-shadow:var(--shadow-input)}
+  .mode-key.active[data-mode="chat"]{background:var(--color-text-muted);color:var(--color-bg);border-color:var(--color-text-muted)}
+  .mode-key.active[data-mode="sync"]{background:var(--color-accent);color:var(--color-surface-raised);border-color:var(--color-accent)}
+  .mode-key.active[data-mode="auto"]{background:var(--color-warn);color:var(--color-surface-raised);border-color:var(--color-warn)}
+  .mode-key.active[data-mode="yolo"]{background:var(--color-danger);color:var(--color-surface-raised);border-color:var(--color-danger)}
+  /* P1: 全局 :focus-visible 的 box-shadow 会被上面的 .active 规则盖掉
+     (特异性 0,1,0 < 0,2,0), 实测键盘聚焦时只剩普通阴影、看不见焦点环。
+     放在 active 之后, 用同/更高特异性把原 --p-focus-ring 令牌抢回来。 */
+  .mode-key:focus-visible,
+  .mode-key.active:focus-visible{box-shadow:var(--p-focus-ring);outline:none}
+  /* 切换请求在途: 目标键半透明, 让用户知道点到了 */
+  .mode-key.pending{opacity:.6}
+  /* P2: 演示页非 chat 视图的「不绑定 Agent」提示条, 用原 chip 语言 */
+  .demo-view-note{display:none}
+  body.agent-demo .demo-view-note{display:block;max-width:var(--p-content-max);
+    margin:0 auto var(--space-3);padding:var(--space-2) var(--space-3);
+    font-family:var(--font-ui);font-size:var(--text-2xs);
+    color:var(--color-text-muted);background:var(--color-surface);
+    border:var(--p-hairline) solid var(--color-line);
+    border-radius:var(--radius-md);box-shadow:var(--shadow-input)}
   /* 模型 chip: 显示 provider/model 的 model 段, 点击跳设置面板 */
   #mode-row #model-chip{background:var(--color-bg);color:var(--color-text);border-color:var(--color-line-strong);max-width:200px}
   #mode-row #model-chip:hover{background:var(--color-accent-soft);color:var(--color-accent);border-color:var(--color-accent-bd)}
@@ -1095,6 +1137,9 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
      按钮半嵌在侧栏右缘 (position:absolute 相对 #sidebar, 原已 relative),
      不悬浮进主内容区, 因此不遮挡消息也不与 #viewnav 打架。 */
   #menu-toggle{display:none}
+  #mobile-theme-btn{display:none}   /* 手机端由骨架段覆盖为 inline-flex */
+  /* Claude App 对齐层的两个新增元素: 桌面一律不出现 */
+  #mobile-topbar,#mobile-title{display:none}
   #side-scrim{display:none}
   body.side-open #menu-toggle{display:none}
   @media (max-width:640px){
@@ -1126,8 +1171,293 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     body.hero #starter-row .starter{padding:var(--space-1-5) var(--space-2)}
   }
   /* 非 chat 视图一律不出现抽屉控件 */
-  body:not([data-view="chat"]) #menu-toggle,
-  body:not([data-view="chat"]) #side-scrim{display:none !important}
+  /* 手机端汉堡在所有视图都要可用 (否则切到「动画」就回不来), 只对桌面隐藏 */
+  body:not([data-view="chat"]):not(.mobile-ready) #menu-toggle,
+  body:not([data-view="chat"]):not(.mobile-ready) #side-scrim{display:none !important}
+
+  /* =================================================================
+     安卓 / 触屏兼容层 —— 只在 body.mobile-ready 下生效, 桌面零影响
+     -----------------------------------------------------------------
+     启动脚本在 (pointer:coarse) / 有触摸 / 窄屏时加类; 全部走原令牌,
+     不新增色板 / 字体 / 圆角口径, 不改原 760/640/480 三档响应式。
+     覆盖: Android 8~15 Chrome / 系统 WebView / 微信 X5 / 三星浏览器,
+     320~480dp 窄屏, 刘海与手势导航安全区, 软键盘与地址栏高度抖动。
+     一律渐进增强: 不依赖 dvh / :has / container query, 老 WebView 回退。
+     ================================================================= */
+  /* 可视高度: 安卓地址栏收起/展开 + 软键盘会改变可视区。启动脚本把
+     visualViewport.height 写进 --app-h(px); 无该 API 时自动回退原
+     html,body{height:100%}, 不白屏。 */
+  body.mobile-ready{height:var(--app-h,100%);min-height:var(--app-h,100%);
+    -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+    overscroll-behavior:none}
+  body.mobile-ready #msgs,body.mobile-ready .app-view,
+  body.mobile-ready #view-team,body.mobile-ready #settings .scontent{
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+  /* 安全区 (meta 已有 viewport-fit=cover): 刘海 / 挖孔 / 手势条 / 导航栏 */
+  body.mobile-ready #main{padding-top:env(safe-area-inset-top,0px)}
+  body.mobile-ready #inputbar{
+    padding-bottom:calc(var(--space-4) + env(safe-area-inset-bottom,0px));
+    padding-left:calc(var(--space-3) + env(safe-area-inset-left,0px));
+    padding-right:calc(var(--space-3) + env(safe-area-inset-right,0px))}
+  body.mobile-ready #msgs{
+    padding-left:calc(var(--space-3) + env(safe-area-inset-left,0px));
+    padding-right:calc(var(--space-3) + env(safe-area-inset-right,0px))}
+  body.mobile-ready #sidebar{padding-left:env(safe-area-inset-left,0px)}
+  body.mobile-ready #viewnav{top:calc(var(--space-3) + env(safe-area-inset-top,0px));
+    right:calc(var(--space-3) + env(safe-area-inset-right,0px))}
+  body.mobile-ready.side-open{overflow:hidden}
+  body.mobile-ready.side-open #sidebar{
+    padding-top:env(safe-area-inset-top,0px);
+    padding-bottom:env(safe-area-inset-bottom,0px)}
+
+  /* 手机端骨架重排见本层末尾的「手机端骨架」段。 */
+  /* 极窄 320~360dp: 复用原 480 档再收一档 (Galaxy Fold 外屏 / 老机型) */
+  @media (max-width:360px){
+    body.mobile-ready #msgs,body.mobile-ready #inputbar{
+      padding-left:var(--space-2);padding-right:var(--space-2)}
+    body.mobile-ready.hero #msgs{padding-left:var(--space-2);padding-right:var(--space-2)}
+    body.mobile-ready #greet-sub{font-size:var(--text-2xs)}
+    body.mobile-ready #starter-row .starter{
+      font-size:var(--text-2xs);padding:var(--space-1-5) var(--space-2)}
+    body.mobile-ready #composer{padding-left:var(--space-3)}
+  }
+  /* 横屏矮屏: 别让 hero 把输入框顶出屏幕 */
+  @media (max-height:480px) and (orientation:landscape){
+    body.mobile-ready.hero #welcome{height:96px}
+    body.mobile-ready.hero #greet{font-size:var(--text-base)}
+    body.mobile-ready #starter-row{display:none}
+    body.mobile-ready #msgs{padding-top:var(--space-2);padding-bottom:var(--space-2)}
+  }
+
+  /* 触摸目标 >=44dp (Material 口径) + 输入框 16px 防 Android 聚焦缩放 */
+  @media (pointer:coarse){
+    body.mobile-ready #send{width:44px;height:44px;margin-left:var(--space-2)}
+    body.mobile-ready #stop{min-height:44px;padding:var(--space-2) var(--space-3)}
+    body.mobile-ready .starter{min-height:44px}
+    body.mobile-ready #menu-toggle{width:44px;height:44px;
+      right:calc(-1 * var(--space-4))}
+    body.mobile-ready .vn-btn{min-height:44px;padding:var(--space-2) var(--space-3)}
+    body.mobile-ready #newbtn{min-height:44px}
+    body.mobile-ready .mode-key{min-height:44px}
+    body.mobile-ready #inp{font-size:16px}
+    body.mobile-ready input[type=text],body.mobile-ready input[type=password],
+    body.mobile-ready input[type=number],body.mobile-ready input[type=search],
+    body.mobile-ready select,body.mobile-ready textarea{font-size:16px}
+  }
+  /* 触屏点完 :hover 会粘住 (Android WebView 常见), 还原为常态 */
+  @media (hover:none){
+    body.mobile-ready .starter:hover{color:var(--color-text-muted);
+      background:var(--color-surface);border-color:var(--color-line-strong)}
+    body.mobile-ready #send:hover{opacity:1;background:var(--color-send-bg);
+      box-shadow:var(--shadow-send)}
+    body.mobile-ready #menu-toggle:hover{color:var(--color-text-muted);
+      background:var(--color-surface-raised)}
+    body.mobile-ready .vn-btn:hover{background:var(--color-surface)}
+  }
+
+  /* 连接状态徽标: 明确「未连接 / 不绑定底层 Agent」, 不谎称已连服务。
+     放在输入卡上方, 不用 fixed, 不与右上视图切换器 / 抽屉抢层级。 */
+  #agent-badge{display:none;max-width:var(--p-content-max);
+    margin:0 auto var(--space-2);font-family:var(--font-ui);
+    font-size:var(--text-2xs);color:var(--color-text-muted);
+    background:var(--color-surface);
+    border:var(--p-hairline) solid var(--color-line);
+    border-radius:var(--radius-md);
+    padding:var(--space-1) var(--space-3);text-align:center;
+    box-shadow:var(--shadow-input);
+    transition:opacity var(--duration-base) var(--ease-out)}
+  body.agent-offline #agent-badge,
+  body.agent-demo #agent-badge{display:block}
+
+  /* =================================================================
+     手机端骨架重排 —— 真·适配, 不是微调
+     -----------------------------------------------------------------
+     只在 body.mobile-ready + 窄屏生效。桌面 / 窄桌面仍保持原 640 档
+     64px 图标条; 令牌表零改动, 原 760/640/480 三档逐字保留。
+     目标: 主内容全宽、输入区贴底、顶部只留一个把手、一行放得下。
+     ================================================================= */
+  /* 用「触屏 + 窄/矮视口」判定, 不能只写 max-width:640px ——
+     手机横屏 740x360 宽度大于 640, 上一版骨架就整段失效了。 */
+  @media (max-width:820px), (max-height:480px) and (pointer:coarse){
+    /* 侧栏默认完全收起, 不再占 64px, 也不再出现竖排截断的文字 */
+    body.mobile-ready #sidebar{display:none}
+    /* 遮罩必须跟着骨架一起生效: 上一版只写在 640 档里, 横屏 740px 宽
+       抽屉能打开却没有遮罩可点关闭。 */
+    body.mobile-ready #side-scrim{display:block;position:fixed;inset:0;
+      z-index:calc(var(--z-modal) - 1);background:var(--color-scrim-strong);
+      opacity:0;pointer-events:none;
+      transition:opacity var(--duration-base) var(--ease-out)}
+    body.mobile-ready.side-open #side-scrim{opacity:1;pointer-events:auto}
+    body.mobile-ready.side-open #sidebar{display:flex;position:fixed;
+      left:0;top:0;bottom:0;z-index:var(--z-modal);
+      width:min(84vw,var(--p-sidebar-w));min-width:0;
+      box-shadow:var(--shadow-lg);
+      padding-top:calc(env(safe-area-inset-top,0px) + var(--space-2));
+      padding-bottom:calc(env(safe-area-inset-bottom,0px) + var(--space-2));
+      padding-left:calc(env(safe-area-inset-left,0px) + var(--space-2));
+      padding-right:var(--space-2)}
+    /* 把手固定左上; 因为已移出 #sidebar, display:none 不会连带隐藏它 */
+    body.mobile-ready #menu-toggle{display:flex;position:fixed;
+      left:calc(env(safe-area-inset-left,0px) + var(--space-3));
+      top:calc(env(safe-area-inset-top,0px) + var(--space-2));
+      right:auto;z-index:var(--z-pop);width:44px;height:44px}
+    body.mobile-ready.side-open #menu-toggle{display:none}
+    /* 主题按钮与把手并排, 同为 44dp 触摸目标; 抽屉展开时一起收起 */
+    body.mobile-ready #mobile-theme-btn{display:inline-flex;align-items:center;
+      justify-content:center;position:fixed;
+      left:calc(env(safe-area-inset-left,0px) + var(--space-3) + 52px);
+      top:calc(env(safe-area-inset-top,0px) + var(--space-2));
+      z-index:var(--z-pop);width:44px;height:44px;
+      color:var(--color-text-muted);background:var(--color-surface-raised);
+      border:var(--p-hairline) solid var(--color-line-strong);
+      border-radius:var(--radius-md);box-shadow:var(--shadow-pop)}
+    body.mobile-ready.side-open #mobile-theme-btn{display:none}
+    /* 视图切换收进抽屉, 默认不占右上角 —— 顶部只留一个按钮 */
+    body.mobile-ready #viewnav{display:none;top:auto;right:auto}
+    /* 抽屉打开时 viewnav 由体验完善层临时搬进 #sidebar, 成为 flex 流内
+       元素。此前用 position:fixed 浮在抽屉上, 只能靠 #searchbox 一个
+       152px 魔法 margin 避让 —— 横屏 360dp 高时直接把底部 CTA 顶出屏幕。 */
+    body.mobile-ready.side-open #viewnav{display:flex;position:static;
+      z-index:auto;box-shadow:none}
+    body.mobile-ready #main{
+      padding-top:calc(env(safe-area-inset-top,0px) + 52px)}
+
+    /* hero: 粒子/问候占上半, 输入区贴底 (不再整块垂直居中) */
+    body.mobile-ready.hero #main{justify-content:center}
+    body.mobile-ready.hero #msgs{flex:1;min-height:0;overflow:hidden;
+      padding-top:var(--space-2);padding-bottom:var(--space-2)}
+    body.mobile-ready.hero #welcome{height:100%;min-height:0;
+      justify-content:center;padding-bottom:var(--space-2)}
+    body.mobile-ready.hero #greet{padding-bottom:var(--space-1)}
+    body.mobile-ready #greet-sub{font-size:var(--text-2xs);
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+    /* 输入区: 徽标一行 / 模式单按钮 / 示例卡横向滑动 (不换行堆叠) */
+    body.mobile-ready #inputbar{padding-top:var(--space-2)}
+    body.mobile-ready #agent-badge{white-space:nowrap;overflow:hidden;
+      text-overflow:ellipsis;font-size:var(--text-2xs);
+      padding:var(--space-1) var(--space-2)}
+    body.mobile-ready #mode-row{flex-wrap:nowrap;gap:var(--space-2);
+      min-height:0;margin-bottom:var(--space-2)}
+    body.mobile-ready #mode-hint,body.mobile-ready #model-chip{display:none}
+    /* 四色按键: 一行等宽 4 格, 不换行; 完整模式名 + 图标都放得下 */
+    body.mobile-ready #mode-cycle{flex:1;min-width:0}
+    body.mobile-ready .mode-key{flex:1;min-width:0;min-height:44px;
+      padding:var(--space-1);gap:var(--space-1);font-size:var(--text-2xs)}
+    body.mobile-ready #starter-row{flex-wrap:nowrap;justify-content:flex-start;
+      overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+      padding-bottom:var(--space-1);margin-top:var(--space-2)}
+    body.mobile-ready #starter-row::-webkit-scrollbar{display:none}
+    body.mobile-ready #starter-row .starter{flex:none;white-space:nowrap}
+  }
+    /* ================================================================
+       布局对齐 Claude App —— 仅几何 / 层级 / 顺序, 设计语言零改动
+       ----------------------------------------------------------------
+       56dp TopBar: 左菜单 / 居中会话标题 / 右动作图标;
+       hero 居中偏上 (不再贴着输入区); 底部停靠 composer 卡:
+       starter chips 在输入卡上方, 模式控制行在输入卡下方;
+       抽屉覆盖 ~84vw: 字标 -> 导航列表 -> 会话列表 -> 底部 New chat CTA。
+       全部沿用原令牌与 .tb-btn / .vn-btn / .starter / .chip 语言,
+       零硬编码色值 / 零新圆角 / 零新字体 / 零新断点。
+       ================================================================ */
+    /* 固定顶栏: 发丝线 + 原 --color-bg, 高度含安全区 */
+    body.mobile-ready #mobile-topbar{display:block;position:fixed;
+      top:0;left:0;right:0;
+      height:calc(env(safe-area-inset-top,0px) + 56px);
+      padding-top:env(safe-area-inset-top,0px);
+      background:var(--color-bg);
+      border-bottom:var(--p-hairline) solid var(--color-line);
+      z-index:calc(var(--z-pop) - 1)}
+    body.mobile-ready #mobile-title{display:block;position:fixed;
+      top:calc(env(safe-area-inset-top,0px) + 17px);
+      left:50%;transform:translateX(-50%);
+      max-width:calc(100vw - 120px);overflow:hidden;
+      text-overflow:ellipsis;white-space:nowrap;
+      font-family:var(--font-ui);font-size:var(--text-sm);
+      font-weight:var(--weight-medium);color:var(--color-text);
+      text-align:center;pointer-events:none;z-index:var(--z-pop)}
+    /* 抽屉覆盖时顶栏一起收起, 不在抽屉上浮一层 */
+    body.mobile-ready.side-open #mobile-topbar,
+    body.mobile-ready.side-open #mobile-title{display:none}
+    /* 右侧动作: 主题切换占 Claude 顶栏右侧图标位 (原在左侧第二格) */
+    body.mobile-ready #mobile-theme-btn{
+      left:auto;right:calc(env(safe-area-inset-right,0px) + var(--space-3))}
+    /* 主内容让位给固定顶栏 */
+    body.mobile-ready #main{
+      padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
+    /* hero: 居中偏上, 与底部 composer 拉开距离 (Claude 空态 Top ~180dp) */
+    body.mobile-ready.hero #main{justify-content:center}
+    body.mobile-ready.hero #welcome{justify-content:center;
+      padding-top:var(--space-4);padding-bottom:var(--space-4)}
+    /* 底部停靠 composer 卡: 用 order 重排, 不增删任何元素 */
+    body.mobile-ready #inputbar{display:flex;flex-direction:column;
+      min-width:0;max-width:100%;
+      padding-bottom:calc(env(safe-area-inset-bottom,0px) + var(--space-2))}
+    /* flex 列陷阱: #starter-row 的 overflow-x:auto 在部分 WebView 里
+       仍按 min-content 撑到 446px, 把整个 layout viewport 放大到 454px,
+       于是 fixed 顶栏 / 遮罩 / 右侧按钮全部跑到屏幕外。显式归零。 */
+    body.mobile-ready #inputbar > *{min-width:0;max-width:100%}
+    body.mobile-ready #agent-badge{order:0}
+    body.mobile-ready #starter-row{order:1;margin-top:0;
+      margin-bottom:var(--space-2)}
+    body.mobile-ready #composer{order:2}
+    body.mobile-ready #mode-row{order:3;margin-top:var(--space-2);
+      margin-bottom:0}
+    /* 思考中提示属于「输入卡上方」的信息, 不是控制行下方。
+       上一轮对齐 composer 顺序时误给 order:4, 实测它落到四色模式行
+       下面 (y=709, 输入卡 y=595), 发消息时提示与输入区脱节。 */
+    body.mobile-ready #think-pill{order:1}
+    /* #slash 是 position:absolute, 不参与 flex 排序, 显式不设 order。
+       它相对 #inputbar 用 bottom:100% 向上弹, 横屏只有 360dp 时面板
+       271px 会顶到 y=-93 被状态栏裁掉 (实测)。按可视高限高, 内容靠
+       既有 overflow-y:auto 滚动; --app-h 由 visualViewport 实时写入,
+       老 WebView 无该变量时回退 100vh, 再由 min-height 兜底。 */
+    body.mobile-ready #slash{
+      max-height:calc(var(--app-h, 100vh) - 286px);min-height:96px}
+    /* 抽屉: 视图切换器变成字标下的导航列表 (Claude Chats/Projects/Code) */
+    body.mobile-ready.side-open #viewnav{
+      flex-direction:column;align-items:stretch;gap:var(--space-1);
+      width:auto;max-width:none;margin:var(--space-2) var(--space-3);
+      background:transparent;border:0;box-shadow:none;padding:0}
+    body.mobile-ready.side-open #viewnav .vn-btn{
+      justify-content:flex-start;text-align:left;min-height:44px;
+      padding-left:var(--space-3)}
+    /* 导航进流后不再需要任何魔法 margin; 抽屉自身可滚动, 底部 CTA 用
+       sticky 兜底, 保证任何高度/机型下都留在可视区内。 */
+    body.mobile-ready.side-open #sidebar{overflow-y:auto}
+    body.mobile-ready.side-open #searchbox{margin-top:0}
+    body.mobile-ready.side-open #sessions{flex:1;min-height:44px}
+    /* 新建会话 = 抽屉底部唯一高对比主 CTA (Claude "+ New chat")。
+       用 flex order 放到流末尾 + #sessions flex:1 顶到底, 不用 absolute
+       压在工具行上 (那样第二行工具按钮会被盖住)。 */
+    body.mobile-ready.side-open #newbtn{position:sticky;bottom:0;
+      z-index:1;order:99;
+      margin:var(--space-2) var(--space-3)
+             calc(env(safe-area-inset-bottom,0px) + var(--space-3));
+      min-height:44px;justify-content:center;
+      background:var(--color-accent);color:var(--color-surface-raised);
+      border-color:var(--color-accent);box-shadow:var(--shadow-input)}
+    body.mobile-ready.side-open .foot{display:flex;flex-wrap:wrap;
+      gap:var(--space-1);padding-bottom:var(--space-1)}
+    /* 窄抽屉里 4 个工具按钮原本被压到 ~30px, 中文逐字竖排; 让它们
+       按自然宽度自动换行, 不新增任何视觉元素 */
+    body.mobile-ready.side-open .foot .tb-btn{flex:none;white-space:nowrap}
+    body.mobile-ready.side-open .foot .sp{display:none}
+    body.mobile-ready.side-open #sidefoot{display:none}
+  /* 横屏矮屏: 示例卡本来就该让位, 别和输入区抢高度 */
+  @media (max-height:480px) and (orientation:landscape){
+    body.mobile-ready.hero #welcome{min-height:0;justify-content:flex-end}
+    body.mobile-ready #starter-row{display:none}
+    /* 抽屉只有 ~360dp: 保留字标 / 导航 / 会话 / 主 CTA, 收起搜索框、
+       工作区标签与工具行 (顶栏已有主题入口)。实测这样 CTA 才留在屏内。 */
+    body.mobile-ready.side-open #viewnav .vn-btn{min-height:40px}
+    body.mobile-ready.side-open #searchbox,
+    body.mobile-ready.side-open #ws-name,
+    body.mobile-ready.side-open .ws-label,
+    body.mobile-ready.side-open .foot{display:none}
+    body.mobile-ready.side-open #sessions{min-height:40px}
+  }
 </style>
 </head>
 <body data-view="chat">
@@ -1138,11 +1468,24 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     <button class="vn-btn" data-view-target="team" type="button">团队</button>
   </nav>
 
+  <!-- Claude App 布局对齐 · 56dp 固定顶栏 (仅几何, 不动设计语言)
+       背景条 + 居中会话标题; 左把手 / 右动作沿用现有两个 .tb-btn。
+       必须放在 #sidebar **之外**: 手机端侧栏默认 display:none,
+       子元素即使 position:fixed 也不会显示。桌面端隐藏。 -->
+  <header id="mobile-topbar" aria-hidden="true"></header>
+  <div id="mobile-title" aria-label="当前会话"></div>
+  <!-- 手机端顶部把手: 必须放在 #sidebar **之外** —— 手机端侧栏默认
+       display:none, 子元素即使 position:fixed 也不会显示。桌面端隐藏。 -->
+  <button id="menu-toggle" type="button" aria-label="展开会话列表" aria-expanded="false" title="展开会话列表">
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
+  </button>
+  <!-- 手机端主题入口: 主题按钮原本在侧栏 .foot 里, 而手机端侧栏默认
+       display:none, 用户得先开抽屉才够得着。这里放一个 body 直属的同款
+       .tb-btn, 点击转发给 #btn-theme 复用 setTheme, 不复制一份逻辑。 -->
+  <button id="mobile-theme-btn" class="tb-btn" type="button" aria-label="切换深浅主题" title="切换深浅主题">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>
+  </button>
   <aside id="sidebar">
-    <!-- 窄屏按需展开把手 (默认隐藏; 原 64px 图标条收起态不变) -->
-    <button id="menu-toggle" type="button" aria-label="展开会话列表" aria-expanded="false" title="展开会话列表">
-      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
-    </button>
     <div class="brand"><span class="mark"></span><span class="tuan">TUAN</span></div>
     <button id="newbtn">
       <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
@@ -1183,12 +1526,16 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       </div>
     </div>
     <div id="inputbar">
-      <!-- 模式切换: 四个模式 chip 直接点选, 当前高亮; 替代旧的循环点击 -->
-      <div id="mode-row" role="radiogroup" aria-label="模式切换">
-        <button class="chip mode-chip" data-mode="chat" role="radio" aria-checked="false" type="button" title="纯对话，不执行工具"></button>
-        <button class="chip mode-chip" data-mode="sync" role="radio" aria-checked="false" type="button" title="读写文档表格，办公协作"></button>
-        <button class="chip mode-chip" data-mode="auto" role="radio" aria-checked="false" type="button" title="通用自动模式（代码+创意）"></button>
-        <button class="chip mode-chip" data-mode="yolo" role="radio" aria-checked="false" type="button" title="高权限，敏感操作会先确认"></button>
+      <!-- 连接状态: 仅在「底层 Agent 未连接 / 演示模式」时出现, 默认隐藏 -->
+      <div id="agent-badge" role="status">未连接底层 Agent · 界面可离线预览</div>
+      <!-- 模式切换: 一行四色分段按键; 点其它模式直选, 点当前模式循环下一个 -->
+      <div id="mode-row" aria-label="模式切换">
+        <div id="mode-cycle" class="mode-keys" role="group" aria-label="模式切换" data-mode="chat">
+          <button class="mode-key active" data-mode="chat" type="button" aria-pressed="true" title="当前模式 chat"></button>
+          <button class="mode-key" data-mode="sync" type="button" aria-pressed="false" title="切换到 sync"></button>
+          <button class="mode-key" data-mode="auto" type="button" aria-pressed="false" title="切换到 auto"></button>
+          <button class="mode-key" data-mode="yolo" type="button" aria-pressed="false" title="切换到 yolo"></button>
+        </div>
         <button id="model-chip" class="chip" type="button" title="切换模型"><span class="ml">?</span></button>
         <span id="mode-hint"></span>
       </div>
@@ -1514,8 +1861,8 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   function showWelcome(){
     document.body.classList.add('hero');welcomeEl.style.display='flex';startParticles();
     pickGreet();
-    if(greetTimer)clearInterval(greetTimer);
-    greetTimer=setInterval(pickGreet,6000);
+    /* 不再每 6s 随机换一句并重放入场动画: 手机上那观感就是「点一下换一下」。
+       问候语现在只在新建会话时定一句, 稳定显示; 交互交给粒子的滑动尾迹。 */
   }
   function hideWelcome(){
     document.body.classList.remove('hero');welcomeEl.style.display='none';stopParticles();
@@ -1540,7 +1887,8 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
      鼠标靠近时被推开 (斥力), 移开后弹簧回位。
      颜色取自青奈 token: 浅色文字 ink #16160F / olive #7A9C22;
      深色文字 暖白 #F4F2E8 / lime #B8D640。 */
-  var particle = {raf:null, cv:null, ctx:null, parts:[], mouse:{x:-9999,y:-9999}, run:false};
+  var particle = {raf:null, cv:null, ctx:null, parts:[], mouse:{x:-9999,y:-9999},
+                  trail:[], _last:null, _lastTouch:0, run:false};
   function buildParticleTargets(W,H){
     var off=document.createElement('canvas');
     var S=760, SH=240;
@@ -1554,6 +1902,21 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     octx.fillText('TUAN',S/2,SH/2+4);
     var img=octx.getImageData(0,0,S,SH), data=img.data;
     var targets=[], step=3;
+    /* 手机: 等比缩小粒子字并放在欢迎区上部, 给下方问候语留白。
+       原实现按 W/H 各自拉伸采样, 窄屏上 TUAN 被压扁且和文字叠成一团。
+       桌面分支逐字保持原样, 设计语言不变。 */
+    if(document.body.classList.contains('mobile-ready')){
+      /* 横屏矮屏欢迎区很小, 占比再收一档, 别让粒子扫过来盖住问候语 */
+      var frac=(H<220)?0.42:0.56;
+      var sc=Math.min(W/S, H*frac/SH);
+      var ox=(W-S*sc)/2, oy=(H*frac-SH*sc)/2;
+      for(var y=0;y<SH;y+=step){
+        for(var x=0;x<S;x+=step){
+          if(data[(y*S+x)*4+3]>110){targets.push([ox+x*sc,oy+y*sc]);}
+        }
+      }
+      return targets;
+    }
     var scaleX=W/S, scaleY=H/SH;
     for(var y=0;y<SH;y+=step){
       for(var x=0;x<S;x+=step){
@@ -1577,6 +1940,10 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       H=welcomeEl.clientHeight||Math.max(190,window.innerHeight*0.5);
       /* 尺寸未就绪 (display:none / 布局未完成) 时跳过, 避免按 0 尺寸建位图 */
       if(W<40||H<40){particle.run=false;return;}
+      /* P0: 安卓软键盘/地址栏只改 visualViewport.height, 不一定触发
+         window.resize。记录上次尺寸, 真的变了才重建位图与粒子。 */
+      if(particle._w===W&&particle._h===H){particle.run=true;return;}
+      particle._w=W;particle._h=H;
       particle.run=true;
       /* 位图必须与显示尺寸**完全一致**: 此前有 Math.max(320,·) 的最小值钳制,
          而 hero 态粒子区只有 190px 高 —— 位图 320 被压到 190 显示,
@@ -1604,8 +1971,11 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       var base=dark?'244,242,232':'22,22,15';
       var brand=dark?'184,214,64':'122,156,34';
       var t=performance.now()/1000;
+      var tn=t*1000;
       var mx=particle.mouse.x, my=particle.mouse.y;
       var parts=particle.parts;
+      var trail=particle.trail;
+      while(trail.length && tn-trail[0].t>260)trail.shift();
       for(var i=0;i<parts.length;i++){
         var p=parts[i];
         var br=Math.sin(t*p.sp+p.ph)*p.amp;
@@ -1622,6 +1992,21 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
           var d=Math.sqrt(dist2)||1;
           var f=(1-d/MR)*2.6;
           p.vx+=mdx/d*f; p.vy+=mdy/d*f;
+        }
+        /* 手指滑动尾迹: 最近 260ms 扫过的一串点, 越旧越弱。
+           每点给径向斥力 + 沿滑动方向的切向带动力, 于是手指「滚过」时
+           粒子被连续推开并缓慢回位 —— 不是点一下弹一下。 */
+        for(var k=0;k<trail.length;k++){
+          var q=trail[k], age=(tn-q.t)/260;
+          if(age>=1)continue;
+          var w=(1-age)*2.3;
+          var qdx=p.x-q.x, qdy=p.y-q.y, qd2=qdx*qdx+qdy*qdy;
+          var TR=96;
+          if(qd2<TR*TR){
+            var qd=Math.sqrt(qd2)||1, qf=(1-qd/TR)*w;
+            p.vx+=qdx/qd*qf+q.dx*qf*0.30;
+            p.vy+=qdy/qd*qf+q.dy*qf*0.30;
+          }
         }
         /* 阻尼 */
         p.vx*=0.88; p.vy*=0.88;
@@ -1654,6 +2039,17 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
      每次 mousemove 都会执行十几次 getBoundingClientRect(), 明显卡顿。
      现用 particle.run 守卫: 未运行时直接 return, 零开销。 */
   window.addEventListener('resize',function(){ if(!particle.run)return; resizeParticles(); });
+  /* P0: visualViewport 变化 (软键盘弹起/收起、地址栏收起/展开) 时重算
+     粒子位图。实测 360x740 -> 360x560 时欢迎区由 442px 变 262px,
+     canvas 位图却仍是 686x884, 粒子被裁切且整体错位。debounce 120ms
+     等布局稳定, 且 resize() 内有尺寸相等短路, 不会每帧重建。 */
+  if(window.visualViewport){
+    try{
+      window.visualViewport.addEventListener('resize',debounce(function(){
+        if(!particle.run)return;resizeParticles();
+      },120));
+    }catch(e){}
+  }
 
   /* ==================== W-7: 横竖屏 / 布局复位 ====================
      orientationchange 触发时浏览器尚未完成重排, innerWidth 仍是旧值,
@@ -1749,9 +2145,47 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   if(screen.orientation){try{screen.orientation.angle;}catch(_){}}
   window.addEventListener('mousemove',function(e){
     if(!particle.run)return;
+    /* 触屏点击后浏览器会合成一次 mousemove, 会把斥力点钉在点击处,
+       破坏滑动的连续性; 刚发生过触摸就忽略它。 */
+    if(Date.now()-(particle._lastTouch||0)<800)return;
     var r=welcomeEl.getBoundingClientRect();
     particle.mouse.x=e.clientX-r.left; particle.mouse.y=e.clientY-r.top;
   },{passive:true});
+
+  /* 触屏滑动: 连续写入尾迹点。passive 监听, 不 preventDefault ——
+     页面滚动 / 下拉刷新 / 输入框聚焦都不受影响。 */
+  function particleTouch(e,dx,dy){
+    if(!particle.run)return;
+    var tp=e.touches&&e.touches[0];if(!tp)return;
+    var r=welcomeEl.getBoundingClientRect();
+    /* P2: 只让欢迎区内的滑动推开粒子。此前监听挂在 window 上,
+       侧栏滚动 / 示例卡横滑 / 输入框拖拽都会往尾迹里写点,
+       粒子在看不见的地方乱动, 还和白名单手势抢。 */
+    if(tp.clientX<r.left||tp.clientX>r.right||tp.clientY<r.top||tp.clientY>r.bottom){
+      particle.trail.length=0;return;
+    }
+    particle._lastTouch=Date.now();
+    particle.mouse.x=tp.clientX-r.left;
+    particle.mouse.y=tp.clientY-r.top;
+    particle.trail.push({x:particle.mouse.x,y:particle.mouse.y,
+                         t:performance.now(),dx:dx||0,dy:dy||0});
+    if(particle.trail.length>16)particle.trail.shift();
+  }
+  window.addEventListener('touchstart',function(e){
+    var tp=e.touches&&e.touches[0];if(!tp)return;
+    particle._last={x:tp.clientX,y:tp.clientY};
+    particleTouch(e,0,0);
+  },{passive:true});
+  window.addEventListener('touchmove',function(e){
+    var tp=e.touches&&e.touches[0];if(!tp)return;
+    var L=particle._last||{x:tp.clientX,y:tp.clientY};
+    var dx=tp.clientX-L.x, dy=tp.clientY-L.y;
+    particle._last={x:tp.clientX,y:tp.clientY};
+    particleTouch(e,Math.max(-24,Math.min(24,dx)),
+                    Math.max(-24,Math.min(24,dy)));
+  },{passive:true});
+  window.addEventListener('touchend',function(){particle._last=null;},{passive:true});
+  window.addEventListener('touchcancel',function(){particle._last=null;},{passive:true});
 
   /* ---- 图片灯箱 ---- */
   var lightbox=document.createElement('div');lightbox.id='lightbox';lightbox.innerHTML='<img src="" alt="preview">';document.body.appendChild(lightbox);
@@ -1805,20 +2239,50 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
 
   /* ---- 主题切换 (data-color-scheme + tuan-web.color-scheme) ---- */
   var THEME_KEY='tuan-web.color-scheme';
-  function getTheme(){var t=localStorage.getItem(THEME_KEY);return t==='dark'?'dark':(t==='system'?'system':'light');}
+  /* P0: 部分安卓 WebView / 严格 file:// 下 localStorage 会抛 SecurityError。
+     此前 getTheme()/setTheme() 直接读写, 一次异常就让整个主 IIFE 从
+     setTheme(getTheme()) 处中断 —— 模式按键没内容、问候语空白、输入与
+     发送等后续事件全都没绑上, 页面「半残」。全部读写加 try/catch。 */
+  function storageGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+  function storageSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  function getTheme(){var t=storageGet(THEME_KEY);return t==='dark'?'dark':(t==='system'?'system':'light');}
+  /* Android Chrome 地址栏染色: 每次主题变化都从设计令牌重读 --color-bg,
+     零硬编码色值。此前只在启动脚本里写过一次, 用户切深浅主题后地址栏
+     颜色不跟随 (实测 #FCFCFA 始终不变)。 */
+  function syncThemeColor(){
+    try{
+      var bg=getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim();
+      if(!bg)return;
+      var m=document.querySelector('meta[name="theme-color"]');
+      if(!m){m=document.createElement('meta');m.name='theme-color';document.head.appendChild(m);}
+      m.content=bg;
+    }catch(e){}
+  }
   function setTheme(t){
     document.documentElement.setAttribute('data-color-scheme',t);
-    localStorage.setItem(THEME_KEY,t);
+    storageSet(THEME_KEY,t);
     var dark=t==='dark'||(t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
     var btn=document.getElementById('btn-theme');
-    btn.querySelector('.ico-sun').style.display=dark?'none':'block';
-    btn.querySelector('.ico-moon').style.display=dark?'block':'none';
+    if(btn){
+      var sun=btn.querySelector('.ico-sun'), moon=btn.querySelector('.ico-moon');
+      if(sun)sun.style.display=dark?'none':'block';
+      if(moon)moon.style.display=dark?'block':'none';
+    }
     if(particle.run&&particle.ctx&&particle.cv){
       particle.ctx.clearRect(0,0,particle.cv.width,particle.cv.height);
     }
+    /* 属性改完立刻读令牌; 个别浏览器样式重算延迟一帧, 补一次 rAF */
+    syncThemeColor();
+    if(window.requestAnimationFrame){try{requestAnimationFrame(syncThemeColor);}catch(e){}}
   }
   setTheme(getTheme());
   document.getElementById('btn-theme').addEventListener('click',function(){setTheme(getTheme()==='dark'?'light':'dark');});
+  /* system 模式下用户改系统深浅, data-color-scheme 不变但令牌会变 */
+  try{
+    var mq=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');
+    if(mq&&mq.addEventListener){mq.addEventListener('change',function(){if(getTheme()==='system')syncThemeColor();});}
+    else if(mq&&mq.addListener){mq.addListener(function(){if(getTheme()==='system')syncThemeColor();});}
+  }catch(e){}
 
   /* ---- 轻量 Markdown 渲染 (安全: 先转义再处理标记) ---- */
   function inline(s){
@@ -2165,6 +2629,7 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
 
   /* ---- 模式 / 推理投入 chip (可点击切换) ---- */
   var MODE_LABEL={chat:'chat',sync:'sync',auto:'auto',yolo:'yolo'};
+  var MODE_ORDER=['chat','sync','auto','yolo'];
   var MODE_ALIAS={standard:'sync',plan:'chat',gantong:'auto',lingma:'auto',collaboration:'sync'};
   var EFFORT_ORDER=['low','medium','high'];
   function resolveModeId(m){return MODE_ALIAS[m]||m;}
@@ -2184,27 +2649,29 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
   };
   function updateModeChip(mode){
     var id=resolveModeId(mode||'chat');
+    if(MODE_ORDER.indexOf(id)<0)id='chat';
     var hintEl=document.getElementById('mode-hint');
     if(hintEl)hintEl.textContent=MODE_HINT[id]||'';
-    /* 更新四个模式chip 的选中态 + 首次注入内容(图标+文字) */
-    var chips=document.querySelectorAll('.mode-chip');
-    for(var i=0;i<chips.length;i++){
-      var chip=chips[i];
-      var mid=chip.dataset.mode;
-      var lbl=MODE_LABEL[mid]||mid;
-      var icon=MODE_ICON[mid]||MODE_ICON.chat;
-      /* 只在 chip 为空时注入静态内容 (图标 + 标签), 避免重复 innerHTML 操作 */
-      if(!chip._populated){
-        chip._populated=1;
-        chip.innerHTML='<svg class="mi" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'+icon+'</svg>'
-          +'<span class="mt">'+esc(lbl)+'</span><span class="mshort">'+esc(lbl.charAt(0))+'</span>';
+    /* 四色分段按键: 每个模式一个彩色按键, 当前项实底高亮。
+       点其它按键直选, 点当前按键循环到下一个 (保留循环习惯)。 */
+    var keys=document.querySelectorAll('#mode-cycle .mode-key');
+    for(var i=0;i<keys.length;i++){
+      var key=keys[i], mid=key.dataset.mode;
+      var lbl=MODE_LABEL[mid]||mid, icon=MODE_ICON[mid]||MODE_ICON.chat;
+      if(!key._populated){
+        key._populated=1;
+        key.innerHTML='<svg class="mi" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'+icon+'</svg>'
+          +'<span class="mk-label">'+esc(lbl)+'</span>';
       }
       var active=mid===id;
-      chip.setAttribute('aria-checked',active?'true':'false');
-      chip.classList.toggle('active',active);
-      chip.title=active?'当前模式: '+lbl+' ('+mid+')':MODE_HINT[mid]||lbl;
-      chip._mode=mid;
+      key.classList.toggle('active',active);
+      key.setAttribute('aria-pressed',active?'true':'false');
+      /* 四个按键语义明确: 点哪个就是哪个, 不再「点当前却跳到下一个」 */
+      key.title=(active?'当前模式: ':'切换到 ')+lbl+' · '+(MODE_HINT[mid]||'');
+      key._mode=mid;
     }
+    var wrap=document.getElementById('mode-cycle');
+    if(wrap)wrap.dataset.mode=id;   /* 供外部 / 视口回归读取当前模式 */
     window._curMode=id;
   }
   /* 模型 chip: 从 j.model (字符串 "provider/model") 或 j.model_info / j.model.model 取 model 段,
@@ -2227,27 +2694,51 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     el.innerHTML='<b>effort</b> '+esc(effort||'high');
     el._effort=effort||'high';
   }
-  /* 四模式 chip 直接点选 (替代旧的循环点击), 选中即切换 */
+  /* 切到指定模式 (斜杠命令 / 设置面板也走这里)
+     P2: 快速连点多个彩色按键时, 真实网络下响应可能乱序 —— 第 1 个请求
+     比第 2 个晚回来, 就会把 UI 打回旧模式。给每次请求编序号, 只应用
+     最后一次; 同时给目标键一个 pending 态, 失败不再静默吞掉。 */
+  var _modeSeq=0;
   function setMode(mode){
+    var seq=++_modeSeq;
+    var wrap=document.getElementById('mode-cycle');
+    var key=wrap&&wrap.querySelector('.mode-key[data-mode="'+mode+'"]');
+    if(wrap)wrap.setAttribute('aria-busy','true');
+    if(key)key.classList.add('pending');
+    function cleanup(){
+      if(seq!==_modeSeq)return;   /* 旧请求的收尾不许抢最后一次的状态 */
+      if(wrap)wrap.removeAttribute('aria-busy');
+      Array.prototype.forEach.call(document.querySelectorAll('#mode-cycle .mode-key.pending'),
+        function(k){k.classList.remove('pending');});
+    }
+    function fail(msg){
+      if(seq!==_modeSeq)return;
+      var hint=document.getElementById('mode-hint');
+      if(hint){hint.textContent=msg;setTimeout(function(){
+        if(seq===_modeSeq){var cur=window._curMode||'chat';hint.textContent=MODE_HINT[cur]||'';}
+      },2400);}
+    }
     fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({mode:mode})}).then(function(r){return r.json();}).then(function(j){
+      if(seq!==_modeSeq)return;
       if(j.ok){updateModeChip(j.mode);}
-      else{ /* 失败时保持原选中态 */ }
-    }).catch(function(){});
+      else{fail('模式切换失败，仍为 '+(window._curMode||'chat'));}
+    }).catch(function(){fail('模式切换失败（网络），仍为 '+(window._curMode||'chat'));})
+    .then(cleanup,cleanup);
   }
-  /* 绑定四模式 chip 点击事件 (只绑一次) */
-  (function wireModeChips(){
-    var chips=document.querySelectorAll('.mode-chip');
-    for(var i=0;i<chips.length;i++){
-      (function(chip){
-        chip._wired=1;
-        chip.addEventListener('click',function(){
-          var m=chip.dataset.mode;
-          /* 避免重复点击当前模式 */
-          if(window._curMode===m)return;
+  /* 四色按键 (只绑一次): 点哪个就切到哪个, 点当前项幂等不发请求。
+     一个容器内 4 个彩色按键, 单行不换行, 不回到旧版换行两排的乱布局。 */
+  (function wireModeKeys(){
+    var keys=document.querySelectorAll('#mode-cycle .mode-key');
+    for(var i=0;i<keys.length;i++){
+      (function(key){
+        if(key._wired)return;key._wired=1;
+        key.addEventListener('click',function(){
+          var m=key.dataset.mode;
+          if(m===(window._curMode||'chat'))return;  /* 已经是它, 不瞎跳 */
           setMode(m);
         });
-      })(chips[i]);
+      })(keys[i]);
     }
   })();
 
@@ -4573,8 +5064,38 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
     var toggle=document.getElementById('menu-toggle');
     var scrim=document.getElementById('side-scrim');
 
+    /* 抽屉打开时把 #viewnav 临时搬进 #sidebar (字标之后), 让它成为
+       flex 流内元素。此前它是 position:fixed 浮层, 只能靠 #searchbox
+       一个 152px 魔法 margin 避让; 横屏只有 360dp 高时, 这个 margin
+       连同工具行把底部「+ 新建会话」主 CTA 整个顶出屏幕 (实测 y=419)。
+       关闭时按原位置还原; 桌面端 (无 mobile-ready) 完全不动。
+       移动的是同一个节点, 已绑定的 click 监听不会丢。 */
+    var viewnav=document.getElementById('viewnav');
+    var sidebar=document.getElementById('sidebar');
+    var vnHome=null,vnNext=null;
+    function parkViewnav(open){
+      if(!viewnav||!sidebar)return;
+      if(!document.body.classList.contains('mobile-ready'))return;
+      if(open&&viewnav.parentNode!==sidebar){
+        vnHome=viewnav.parentNode;vnNext=viewnav.nextSibling;
+        var brand=sidebar.querySelector('.brand');
+        if(brand&&brand.nextSibling)sidebar.insertBefore(viewnav,brand.nextSibling);
+        else sidebar.appendChild(viewnav);
+      }else if(!open&&vnHome&&viewnav.parentNode===sidebar){
+        if(vnNext&&vnNext.parentNode===vnHome)vnHome.insertBefore(viewnav,vnNext);
+        else vnHome.appendChild(viewnav);
+      }
+    }
+    /* 旋转屏幕 / 外部改 body class 时也保持同步 (函数本身幂等) */
+    if(window.MutationObserver){
+      try{new MutationObserver(function(){
+        parkViewnav(document.body.classList.contains('side-open'));
+      }).observe(document.body,{attributes:true,attributeFilter:['class']});}catch(e){}
+    }
+
     function setSide(open){
       document.body.classList.toggle('side-open',open);
+      parkViewnav(open);
       if(toggle){
         toggle.setAttribute('aria-expanded',open?'true':'false');
         toggle.setAttribute('aria-label',open?'收起会话列表':'展开会话列表');
@@ -4592,6 +5113,12 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       var el=document.getElementById(id);
       if(el)el.addEventListener('click',function(){setSide(false);});
     });
+    /* 手机端视图切换器收在抽屉里: 点「动画 / 团队 / 对话」后自动收起,
+       否则切过去了还盖着一层侧栏。桌面端 viewnav 一直可见, 这条无副作用。 */
+    Array.prototype.forEach.call(
+      document.querySelectorAll('#viewnav .vn-btn'),function(b){
+        b.addEventListener('click',function(){setSide(false);});
+      });
 
     var starters=document.getElementById('starter-row');
     if(starters&&inp)starters.addEventListener('click',function(e){
@@ -4606,6 +5133,134 @@ FRONTEND_HTML = r"""<!DOCTYPE html>
       inp.dispatchEvent(new Event('input',{bubbles:true}));
       if(inp.setSelectionRange){var n=inp.value.length;inp.setSelectionRange(n,n);}
     });
+  })();
+
+
+  /* =================================================================
+     安卓 / 触屏运行时适配 + 连接状态 —— 独立 IIFE
+     不改任何既有函数 / 事件绑定 / API 形状, 只做渐进增强。
+     ================================================================= */
+  (function(){
+    var d=document,b=d.body,root=d.documentElement;
+    var coarse=false;
+    try{coarse=window.matchMedia&&window.matchMedia('(pointer:coarse)').matches;}catch(e){}
+    var touch=('ontouchstart' in window)||(navigator.maxTouchPoints>0);
+    if(coarse||touch||window.innerWidth<=768)b.classList.add('mobile-ready');
+
+    /* --app-h: 安卓地址栏收起/展开 + 软键盘都会改变可视高度。
+       visualViewport 在 Android Chrome / X5 可用; 老 WebView 无该 API 时
+       用 innerHeight, 再不行就什么都不写, CSS 自动回退 height:100%。 */
+    function setAppH(){
+      var h=0;
+      try{h=window.visualViewport?window.visualViewport.height:window.innerHeight;}catch(e){}
+      if(h&&h>200){root.style.setProperty('--app-h',h+'px');}
+      else{root.style.removeProperty('--app-h');}
+    }
+    setAppH();
+    window.addEventListener('resize',setAppH,false);
+    window.addEventListener('orientationchange',function(){setTimeout(setAppH,250);},false);
+    if(window.visualViewport){
+      try{window.visualViewport.addEventListener('resize',setAppH);
+          window.visualViewport.addEventListener('scroll',setAppH);}catch(e){}
+    }
+
+    /* Android Chrome 地址栏染色: 主 IIFE 的 syncThemeColor() 已在每次
+       setTheme 里从令牌重读并更新; 这里只做幂等兜底 —— 老 WebView 或
+       主 IIFE 尚未创建 meta 时补一个, 绝不重复 append。 */
+    try{
+      var bg=getComputedStyle(root).getPropertyValue('--color-bg').trim();
+      if(bg){
+        var m=d.querySelector('meta[name="theme-color"]');
+        if(!m){m=d.createElement('meta');m.name='theme-color';d.head.appendChild(m);}
+        m.content=bg;
+      }
+    }catch(e){}
+
+    /* Claude App 顶栏: 空态显示产品名, 激活会话显示会话名。
+       只做文本镜像, 不改任何既有会话状态与 API。 */
+    var mt=d.getElementById('mobile-title');
+    if(mt){
+      function syncMobileTitle(){
+        var n=d.getElementById('ws-name');
+        var txt=n?(n.textContent||'').trim():'';
+        mt.textContent=txt||'Tuan';
+      }
+      syncMobileTitle();
+      var wn=d.getElementById('ws-name');
+      if(wn&&window.MutationObserver){
+        try{new MutationObserver(syncMobileTitle).observe(wn,
+          {childList:true,subtree:true,characterData:true});}catch(e){}
+      }
+      /* 会话列表点击后 #ws-name 可能被整体重建, 用捕获阶段兜一次 */
+      try{d.addEventListener('click',function(e){
+        var el=e.target;
+        while(el&&el!==d){if(el.id==='sessions'){setTimeout(syncMobileTitle,0);break;}
+                          el=el.parentNode;}
+      },true);}catch(e){}
+    }
+
+    /* 手机端顶部主题按钮: 转发给侧栏里那个 #btn-theme, 复用同一份
+       setTheme / syncThemeColor, 不复制逻辑也不另存一份主题状态。 */
+    var mtb=d.getElementById('mobile-theme-btn');
+    if(mtb){
+      function syncThemeLabel(){
+        var cur=root.getAttribute('data-color-scheme');
+        var next=cur==='dark'?'浅色':'深色';
+        mtb.setAttribute('aria-label','切换到'+next+'主题');
+        mtb.title='切换到'+next+'主题';
+      }
+      syncThemeLabel();
+      mtb.addEventListener('click',function(){
+        var src=d.getElementById('btn-theme');
+        if(src)src.click();
+        setTimeout(syncThemeLabel,0);
+      });
+      /* 设置面板里改主题 / system 模式跟随系统时, 标签也别过期 */
+      if(window.MutationObserver){
+        try{new MutationObserver(syncThemeLabel).observe(root,
+          {attributes:true,attributeFilter:['data-color-scheme']});}catch(e){}
+      }
+    }
+
+    /* 演示页非 chat 视图: 原本是空数据面板, 用户点「动画 / 团队」会以为
+       页面坏了。插一条用原 chip 语言的说明, 明确不绑定底层 Agent。 */
+    if(b.classList.contains('agent-demo')){
+      Array.prototype.forEach.call(d.querySelectorAll('.app-view'),function(v){
+        if(d.getElementById('demo-note-'+v.id))return;
+        var tip=d.createElement('div');
+        tip.id='demo-note-'+v.id;tip.className='demo-view-note';
+        tip.textContent='演示模式 · 此视图不连接底层 Agent，数据为本地占位';
+        v.insertBefore(tip,v.firstChild);
+      });
+    }
+
+    /* 抽屉展开时锁背景滚动 (安卓橡皮筋 + 背景穿透) */
+    if(window.MutationObserver){
+      try{new MutationObserver(function(){
+        b.style.overflow=b.classList.contains('side-open')?'hidden':'';
+      }).observe(b,{attributes:true,attributeFilter:['class']});}catch(e){}
+    }
+
+    /* 连接状态: 只**观察** fetch, 不改变返回值也不吞异常。
+       演示页会把 fetch 整换成 mock, 这段包装对它是透明的。 */
+    var badge=d.getElementById('agent-badge');
+    var raw=window.fetch;
+    if(typeof raw==='function'){
+      window.fetch=function(){
+        var p;
+        try{p=raw.apply(this,arguments);}catch(e){b.classList.add('agent-offline');throw e;}
+        if(p&&typeof p.then==='function'){
+          p.then(function(r){
+            if(r&&r.ok)b.classList.remove('agent-offline');
+            else b.classList.add('agent-offline');
+          },function(){b.classList.add('agent-offline');});
+        }
+        return p;
+      };
+    }
+    if(badge&&b.classList.contains('agent-demo')){
+      badge.textContent='演示模式 · 不绑定底层 Agent';
+    }
   })();
 
 </script>
