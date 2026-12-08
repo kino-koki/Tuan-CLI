@@ -106,7 +106,7 @@ def bench_truth() -> Dict[str, int]:
         return {
             "bypass_total": int(bm.get("total", 0)),
             "adv_false_pos": int(adv.get("false_pos", 0)),
-            "adv_false_rate": float(adv.get("false_positive_rate", 0.0)),
+            "adv_false_rate": float(adv.get("false_positive_rate", 0.0)),  # type: ignore[dict-item]
         }
     except (TypeError, ValueError):
         return {}
@@ -212,11 +212,21 @@ def _readmes() -> List[Path]:
 
 
 def scan_claims() -> List[Dict[str, object]]:
-    """扫描所有 README 的数量断言, 返回结构化记录。"""
+    """扫描所有 README 的数量断言, 返回结构化记录。
+
+    ``<!-- readme-numbers:begin/end -->`` 之间的块是脚本生成的机器表,
+    由 ``readme_numbers.check_block()`` 单独逐字段比对; 这里跳过它。
+    """
     out: List[Dict[str, object]] = []
     for path in _readmes():
         text = path.read_text(encoding="utf-8")
+        in_block = False
         for lineno, line in enumerate(text.splitlines(), start=1):
+            if "<!-- readme-numbers:begin -->" in line:
+                in_block = True; continue
+            if "<!-- readme-numbers:end -->" in line:
+                in_block = False; continue
+            if in_block: continue
             for kind, pattern in _CLAIMS:
                 for m in pattern.finditer(line):
                     out.append(
@@ -242,7 +252,7 @@ def check_consistency() -> List[str]:
     problems: List[str] = []
     for c in scan_claims():
         kind = str(c["kind"])
-        value = int(c["value"])
+        value = int(c["value"])  # type: ignore[call-overload]
         if kind == "providers" and value != truth["providers"]:
             problems.append(
                 f"{c['file']}:{c['line']} 供应商断言 {value} != 真值 {truth['providers']}"
@@ -481,6 +491,25 @@ def check_api_contract_gate() -> List[str]:
     return problems
 
 
+def check_readme_numbers_block() -> List[str]:
+    """README 的脚本生成数字块必须与代码真值逐字段一致。"""
+    try:
+        from readme_numbers import check_block
+        return check_block()
+    except Exception as exc:
+        return [f"README 数字块门禁无法运行: {exc}"]
+
+
+def check_locales_drift() -> List[str]:
+    """十语种 key 集合 / 空值 / 占位符不得漂移。"""
+    try:
+        from check_locales import collect as _collect
+        _tables, problems = _collect()
+        return [f"locale: {p}" for p in problems]
+    except Exception as exc:
+        return [f"locale 漂移门禁无法运行: {exc}"]
+
+
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="核对对外文档中的数量/版本/基准声明")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
@@ -490,7 +519,7 @@ def main(argv: List[str] | None = None) -> int:
 
     # 报告里含中日韩文; 强制 UTF-8 输出, 避免 GBK/CP932 控制台抛 UnicodeEncodeError。
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     except Exception:  # noqa: BLE001 - 非标准流 (如已重定向为 bytes) 时忽略
         pass
 
@@ -526,6 +555,8 @@ def main(argv: List[str] | None = None) -> int:
     problems.extend(check_stale_claims())
     problems.extend(check_learning_docs_consistency())
     problems.extend(check_api_contract_gate())
+    problems.extend(check_readme_numbers_block())
+    problems.extend(check_locales_drift())
     if bench:
         problems.extend(check_benchmark_consistency(bench))
 
