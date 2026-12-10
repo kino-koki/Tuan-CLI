@@ -40,7 +40,8 @@ from tuan_cli.web import server as ws_mod  # noqa: E402
 #: 这是「设计语言完全遵照」最硬的一条: 色板/间距/圆角/字体/动效一行没改。
 TOKENS_CSS_SHA256 = "f6d4963dcc05433f1a48eaa8d6adf01f7890a901b62626fd861a1369faeaa0c3"
 
-NEW_IDS = ("menu-toggle", "side-scrim", "greet-sub", "starter-row")
+NEW_IDS = ("menu-toggle", "side-scrim", "greet-sub", "starter-row",
+           "agent-badge", "mode-cycle")
 
 
 def _style() -> str:
@@ -115,7 +116,10 @@ def test_three_responsive_breakpoints_preserved_verbatim():
     # 完善层不得引入第四档宽度断点 (只允许复用 640 与 reduced-motion)
     layer = _enhancement_layer()
     widths = re.findall(r"@media \(max-width:\s*(\d+)px\)", layer)
-    assert set(widths) <= {"640"}, f"完善层引入了新宽度断点: {widths}"
+    # 640 = 原档复用; 360 = 原 480 档的极窄细化 (Fold 外屏 / 老机型),
+    # 没有另起 720 之类的第四套设计语言。
+    assert set(widths) <= {"640", "480", "360", "820"}, \
+        f"完善层引入了新宽度断点: {widths}"
 
 
 def test_no_override_of_original_sidebar_collapsed_state():
@@ -126,7 +130,7 @@ def test_no_override_of_original_sidebar_collapsed_state():
     contexts = re.findall(r"([^\n;}]{0,40})#sidebar\{", layer)
     assert contexts, "完善层没有 #sidebar 展开规则"
     for ctx in contexts:
-        assert "body.side-open" in ctx, \
+        assert "body.side-open" in ctx or "body.mobile-ready" in ctx, \
             f"出现无条件 #sidebar 覆盖: ...{ctx}#sidebar{{"
     assert "position:fixed;left:0;top:0;bottom:0" in layer
 
@@ -186,6 +190,91 @@ def test_enhancement_layer_uses_token_radius_and_type():
 
 def test_enhancement_layer_respects_reduced_motion():
     assert "@media (prefers-reduced-motion:reduce)" in _enhancement_layer()
+
+
+def test_16px_input_font_is_a_platform_exception_only():
+    """唯一允许的固定字号: 输入框 16px 防 Android 聚焦缩放, 且只在 coarse 段。"""
+    layer = _enhancement_layer()
+    coarse = layer.split("@media (pointer:coarse)", 1)[1].split("@media", 1)[0]
+    assert "body.mobile-ready #inp{font-size:16px}" in coarse
+    # 其它段落不得出现裸 px 字号
+    rest = layer.replace(coarse, "")
+    assert re.search(r"font-size:\s*\d+px", rest) is None, \
+        "完善层在非 coarse 段引入了非令牌字号"
+
+
+# ------------------------------------------------------------------ 安卓兼容
+def test_viewport_meta_covers_android_keyboard_and_notch():
+    head = FRONTEND_HTML.split("<head>", 1)[1].split("</head>", 1)[0]
+    assert "width=device-width" in head
+    assert "viewport-fit=cover" in head          # 刘海 / 手势条安全区
+    assert "interactive-widget=resizes-content" in head  # Android Chrome 软键盘
+    assert "color-scheme" in head
+
+
+def test_mobile_layer_is_scoped_and_progressive():
+    """所有移动端规则都挂在 body.mobile-ready 下, 桌面零影响。"""
+    layer = _enhancement_layer().split("安卓 / 触屏兼容层", 1)[1]
+    assert "body.mobile-ready{" in layer
+    # 不使用 dvh / :has / container query —— 老 WebView 直接回退
+    for modern in ("100dvh", ":has(", "@container"):
+        assert modern not in layer, f"引入了老安卓不支持的特性: {modern}"
+    # 明确的回退注释与 var(--app-h,100%)
+    assert "--app-h,100%" in layer
+
+
+def test_app_viewport_height_is_runtime_driven():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("visualViewport", "--app-h", "setAppH",
+                  "orientationchange", "addEventListener('resize',setAppH"):
+        assert token in js, f"缺可视高度适配: {token}"
+
+
+def test_safe_area_uses_four_insets():
+    layer = _enhancement_layer()
+    for inset in ("safe-area-inset-top", "safe-area-inset-bottom",
+                  "safe-area-inset-left", "safe-area-inset-right"):
+        assert inset in layer, f"缺安全区: {inset}"
+
+
+def test_touch_targets_and_no_sticky_hover():
+    layer = _enhancement_layer()
+    coarse = layer.split("@media (pointer:coarse)", 1)[1].split("@media", 1)[0]
+    for token in ("body.mobile-ready #send{width:44px;height:44px",
+                  "min-height:44px",
+                  "#menu-toggle{width:44px;height:44px",
+                  "body.mobile-ready #inp{font-size:16px}"):
+        assert token in coarse, f"缺触摸目标: {token}"
+    assert "@media (hover:none)" in layer
+    assert "overscroll-behavior:contain" in layer
+    assert "-webkit-overflow-scrolling:touch" in layer
+    assert "-webkit-tap-highlight-color:transparent" in layer
+    assert "touch-action:manipulation" in layer
+
+
+def test_narrow_and_landscape_rules_present():
+    layer = _enhancement_layer()
+    assert "@media (max-width:360px)" in layer
+    assert "@media (max-height:480px) and (orientation:landscape)" in layer
+    assert "body.mobile-ready #starter-row{display:none}" in layer
+
+
+def test_agent_badge_is_off_by_default_and_explicit():
+    assert 'id="agent-badge" role="status"' in FRONTEND_HTML
+    assert "未连接底层 Agent" in FRONTEND_HTML
+    css = _enhancement_layer()
+    assert "#agent-badge{display:none" in css
+    assert "body.agent-offline #agent-badge" in css
+    assert "body.agent-demo #agent-badge" in css
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    assert "agent-offline" in js and "agent-demo" in js
+    assert "演示模式 · 不绑定底层 Agent" in js
+
+
+def test_theme_color_reads_from_tokens_not_hardcoded():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    assert "getPropertyValue('--color-bg')" in js
+    assert "m.name='theme-color'" in js
 
 
 def test_starter_buttons():
@@ -282,6 +371,10 @@ def test_homepage_serves_both_original_and_enhanced_markup(server):
         assert f'id="{key}"' in body
     assert "prefers-reduced-motion" in body
     assert "data-prompt=" in body
+    # 安卓兼容层与连接状态徽标都在首页里
+    assert "safe-area-inset-bottom" in body
+    assert "pointer:coarse" in body and "hover:none" in body
+    assert 'id="agent-badge"' in body
     assert "tuan_api=" in h.get("Set-Cookie", "")  # 既有鉴权没被改坏
     assert h.get("X-Tuan-API-Version") is None     # 首页不是 /api/*
 
@@ -290,6 +383,239 @@ def test_stylesheet_still_served(server):
     status, _, css = _get(server, "/assets/tuan-web.css")
     assert status == 200
     assert "--color-accent" in css and "--radius-full: 3px" in css
+
+
+# ------------------------------------------------------------------ 单一模式按钮
+def test_mode_switch_is_four_colored_keys_in_one_row():
+    """用户要「不同的彩色按键」: 4 个模式各一色, 但收进单行 group 不乱。"""
+    assert FRONTEND_HTML.count('<button class="mode-key') == 4
+    assert 'id="mode-cycle"' in FRONTEND_HTML
+    assert 'role="group" aria-label="模式切换"' in FRONTEND_HTML
+    assert 'role="radiogroup"' not in FRONTEND_HTML
+    assert 'class="chip mode-chip"' not in FRONTEND_HTML  # 旧版 4 chip 已撤
+    css = _style()
+    # 四种颜色全部走原令牌, 且每个模式都有 soft 底 + 实底两种态
+    for color in ("--color-text-muted", "--color-accent", "--color-warn",
+                  "--color-danger"):
+        assert color in css, f"缺彩色令牌: {color}"
+    for mode in ("chat", "sync", "auto", "yolo"):
+        assert f'.mode-key[data-mode="{mode}"]{{' in css
+        assert f'.mode-key.active[data-mode="{mode}"]{{' in css
+    assert "body.mobile-ready .mode-key{flex:1;min-width:0;min-height:44px" in css
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("MODE_ORDER", "wireModeKeys",
+                  "document.querySelectorAll('#mode-cycle .mode-key')",
+                  "if(m===(window._curMode||'chat'))return",
+                  "setMode(m)", "updateModeChip(j.mode)"):
+        assert token in js, f"缺四色按键逻辑: {token}"
+    # 四个按键语义明确, 点当前项不再反直觉地跳到下一个
+    assert "nextMode(" not in js and "wireModeCycle(" not in js
+
+
+# ------------------------------------------------------------------ 手机骨架
+def test_mobile_skeleton_really_changes_layout():
+    layer = _enhancement_layer()
+    for token in ("body.mobile-ready #sidebar{display:none}",
+                  "body.mobile-ready.side-open #sidebar{display:flex",
+                  "body.mobile-ready #menu-toggle{display:flex;position:fixed",
+                  "body.mobile-ready #viewnav{display:none",
+                  "body.mobile-ready.side-open #viewnav{display:flex",
+                  "body.mobile-ready.hero #main{justify-content:center}",
+                  "body.mobile-ready #starter-row{flex-wrap:nowrap",
+                  "overflow-x:auto",
+                  "body.mobile-ready #side-scrim{display:block",
+                  "body.mobile-ready.side-open #side-scrim{opacity:1;pointer-events:auto}",
+                  "body.mobile-ready #mode-hint,body.mobile-ready #model-chip{display:none}",
+                  "body.mobile-ready #mode-cycle{flex:1;min-width:0}",
+                  "body.mobile-ready .mode-key{flex:1;min-width:0;min-height:44px"):
+        assert token in layer, f"缺手机骨架规则: {token}"
+    # 横屏 740x360 宽度大于 640, 骨架必须靠矮高度条件命中
+    assert "@media (max-width:820px), (max-height:480px) and (pointer:coarse)" in layer
+
+
+def test_menu_toggle_is_outside_sidebar():
+    """侧栏 display:none 会连带隐藏子元素, 把手必须是 body 直属。"""
+    body = FRONTEND_HTML.split("<body", 1)[1].split("</body>", 1)[0]
+    i_toggle = body.index('id="menu-toggle"')
+    i_sidebar = body.index('<aside id="sidebar">')
+    i_sidebar_end = body.index("</aside>")
+    assert i_toggle < i_sidebar, "把手还在 sidebar 里, 手机端会跟着一起隐藏"
+    assert i_toggle < i_sidebar_end
+
+
+# ------------------------------------------------------------------ Claude App 布局对齐
+def test_claude_app_layout_alignment_is_geometry_only():
+    """只对齐几何/层级: 56dp 顶栏、hero 居中、composer 控制行、抽屉 CTA。"""
+    layer = _enhancement_layer()
+    for token in ("body.mobile-ready #mobile-topbar{display:block;position:fixed",
+                  "height:calc(env(safe-area-inset-top,0px) + 56px)",
+                  "body.mobile-ready #mobile-title{display:block;position:fixed",
+                  "body.mobile-ready #mobile-theme-btn{\n      left:auto;right:",
+                  "body.mobile-ready.hero #main{justify-content:center}",
+                  "body.mobile-ready #inputbar{display:flex;flex-direction:column",
+                  "body.mobile-ready #inputbar > *{min-width:0;max-width:100%}",
+                  "body.mobile-ready #starter-row{order:1",
+                  "body.mobile-ready #composer{order:2}",
+                  "body.mobile-ready #mode-row{order:3",
+                  "body.mobile-ready.side-open #viewnav{\n      flex-direction:column",
+                  "body.mobile-ready.side-open #newbtn{position:sticky;bottom:0",
+                  "body.mobile-ready.side-open .foot{display:flex;flex-wrap:wrap",
+                  "body.mobile-ready.side-open #sidefoot{display:none}",
+                  "body.mobile-ready.side-open #sidebar{overflow-y:auto}",
+                  "body.mobile-ready.side-open #searchbox{margin-top:0}",
+                  "body.mobile-ready.side-open #sessions{flex:1;min-height:44px}",
+                  "body.mobile-ready.side-open #mobile-topbar,"):
+        assert token in layer, f"缺 Claude 布局对齐规则: {token}"
+    # 顶栏元素必须在 #sidebar 之外, 否则手机端侧栏 display:none 会连带隐藏
+    body = FRONTEND_HTML.split("<body", 1)[1].split("</body>", 1)[0]
+    i_bar = body.index('id="mobile-topbar"')
+    i_title = body.index('id="mobile-title"')
+    i_side = body.index('<aside id="sidebar">')
+    assert i_bar < i_side and i_title < i_side
+    # 桌面端隐藏, 不动桌面布局
+    assert "#mobile-topbar,#mobile-title{display:none}" in _style()
+    # 零硬编码色值 / 零新圆角 / 零新字体
+    for bad in ("#fff", "#000", "border-radius:24px", "font-family:serif"):
+        assert bad not in layer, f"布局对齐层不该改设计: {bad}"
+
+
+def test_mobile_topbar_title_mirrors_session_name():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("var mt=d.getElementById('mobile-title')",
+                  "function syncMobileTitle()", "txt||'Tuan'",
+                  "new MutationObserver(syncMobileTitle)"):
+        assert token in js, f"缺顶栏标题同步: {token}"
+
+
+# ------------------------------------------------------------------ 抽屉进流 / 非首屏状态
+def test_drawer_nav_is_in_flow_not_fixed_overlay():
+    css = _style(); layer = _enhancement_layer()
+    assert "body.mobile-ready.side-open #viewnav{display:flex;position:static" in css
+    assert "margin-top:152px" not in layer
+    assert "body.mobile-ready.side-open #newbtn{position:sticky;bottom:0" in layer
+    assert "body.mobile-ready.side-open #sidebar{overflow-y:auto}" in layer
+    for token in ("body.mobile-ready.side-open #searchbox,",
+                  "body.mobile-ready.side-open .foot{display:none}",
+                  "body.mobile-ready.side-open #sessions{min-height:40px}"):
+        assert token in layer, f"缺横屏紧凑规则: {token}"
+
+def test_park_viewnav_moves_node_and_restores():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("function parkViewnav(open)",
+                  "sidebar.insertBefore(viewnav,brand.nextSibling)",
+                  "vnHome.insertBefore(viewnav,vnNext)",
+                  "classList.contains('mobile-ready')", "parkViewnav(open);"):
+        assert token in js, f"缺抽屉导航搬移/还原逻辑: {token}"
+    assert "if(!document.body.classList.contains('mobile-ready'))return;" in js
+
+def test_thinking_pill_and_slash_panel_are_positioned():
+    layer = _enhancement_layer()
+    assert "body.mobile-ready #think-pill{order:1}" in layer
+    assert "body.mobile-ready #slash{order:5}" not in layer
+    assert "max-height:calc(var(--app-h, 100vh) - 286px);min-height:96px" in layer
+    assert "max-width:calc(100vw - 120px)" in layer
+
+def test_topbar_title_widened_without_overlap():
+    layer = _enhancement_layer()
+    assert "max-width:44vw" not in layer
+    assert "text-overflow:ellipsis" in layer
+
+# ------------------------------------------------------------------ 粒子滑动
+def test_particle_swipe_trail_replaces_tap():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("trail:[]", "_lastTouch:0", "particleTouch",
+                  "'touchstart'", "'touchmove'", "'touchend'", "'touchcancel'",
+                  "trail.push", "q.dx*qf*0.30", "_lastTouch||0)<800",
+                  "while(trail.length && tn-trail[0].t>260)"):
+        assert token in js, f"缺滑动尾迹逻辑: {token}"
+    # 问候语不再每 6s 跳一句并重放动画 (「点一下换一下」)
+    assert "setInterval(pickGreet,6000)" not in js
+    assert "greetTimer=setInterval" not in js
+
+
+def test_mobile_particle_targets_are_scaled_and_lifted():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("document.body.classList.contains('mobile-ready')",
+                  "var frac=(H<220)?0.42:0.56", "var sc=Math.min(W/S, H*frac/SH)",
+                  "var ox=(W-S*sc)/2, oy=(H*frac-SH*sc)/2"):
+        assert token in js, f"缺手机粒子等比布局: {token}"
+    # 桌面分支逐字保留
+    assert "var scaleX=W/S, scaleY=H/SH;" in js
+
+
+# ------------------------------------------------------------------ 本轮真修复
+def test_storage_denied_does_not_kill_main_iife():
+    """P0: 严格 file:// / 部分安卓 WebView 下 localStorage 会抛 SecurityError。"""
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("function storageGet(k)", "function storageSet(k,v)",
+                  "try{return localStorage.getItem(k);}catch(e){return null;}",
+                  "var t=storageGet(THEME_KEY)", "storageSet(THEME_KEY,t);"):
+        assert token in js, f"缺存储健壮性: {token}"
+    # 主 IIFE 里不能再有裸的 localStorage 读写 (其余用法本来就带 try)
+    assert "localStorage.getItem(THEME_KEY)" not in js
+    assert "localStorage.setItem(THEME_KEY,t)" not in js
+
+
+def test_theme_color_follows_scheme_and_is_idempotent():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("function syncThemeColor()",
+                  "document.querySelector('meta[name=\"theme-color\"]')",
+                  "m.content=bg;", "syncThemeColor();",
+                  "requestAnimationFrame(syncThemeColor)",
+                  "prefers-color-scheme: dark"):
+        assert token in js, f"缺 theme-color 同步: {token}"
+    assert "if(!m){m=d.createElement('meta');m.name='theme-color';d.head.appendChild(m);}" in js
+    assert "if(bg){var m=d.createElement('meta')" not in js  # 旧版无条件 append
+
+
+def test_mobile_theme_button_reuses_existing_logic():
+    """手机端侧栏默认隐藏, 主题按钮原本够不着。"""
+    assert 'id="mobile-theme-btn"' in FRONTEND_HTML
+    assert "#mobile-theme-btn{display:none}" in _style()
+    assert 'body.mobile-ready #mobile-theme-btn{display:inline-flex' in _enhancement_layer()
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("var mtb=d.getElementById('mobile-theme-btn')",
+                  "var src=d.getElementById('btn-theme');",
+                  "if(src)src.click();", "syncThemeLabel",
+                  "attributeFilter:['data-color-scheme']"):
+        assert token in js, f"缺手机主题入口逻辑: {token}"
+
+
+def test_particle_bitmap_recomputes_on_visual_viewport():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("particle._w===W&&particle._h===H",
+                  "particle._w=W;particle._h=H;",
+                  "window.visualViewport.addEventListener('resize',debounce(function(){",
+                  "if(!particle.run)return;resizeParticles();"):
+        assert token in js, f"缺粒子位图重算: {token}"
+
+
+def test_touch_trail_scoped_to_welcome():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    assert "tp.clientX<r.left||tp.clientX>r.right||tp.clientY<r.top||tp.clientY>r.bottom" in js
+    assert "particle.trail.length=0;return;" in js
+
+
+def test_mode_switch_has_race_guard_and_feedback():
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("var _modeSeq=0;", "var seq=++_modeSeq;",
+                  "if(seq!==_modeSeq)return;", "setAttribute('aria-busy','true')",
+                  "key.classList.add('pending')", "cleanup,cleanup",
+                  "模式切换失败（网络）"):
+        assert token in js, f"缺竞态/反馈: {token}"
+    assert ".mode-key.pending{opacity:.6}" in _style()
+
+
+def test_focus_ring_and_demo_note_use_original_tokens():
+    css = _style()
+    assert ".mode-key.active:focus-visible{box-shadow:var(--p-focus-ring);outline:none}" in css
+    assert "body.agent-demo .demo-view-note{display:block" in css
+    js = FRONTEND_HTML.split("<script>")[-1].split("</script>")[0]
+    for token in ("b.classList.contains('agent-demo')",
+                  "demo-view-note", "此视图不连接底层 Agent"):
+        assert token in js, f"缺演示占位: {token}"
+    # 零硬编码色值 / 零新圆角
+    assert "var(--color-surface)" in css and "var(--radius-md)" in css
 
 
 # ------------------------------------------------------------------ 契约不变

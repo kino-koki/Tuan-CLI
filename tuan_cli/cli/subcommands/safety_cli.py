@@ -37,6 +37,12 @@ def register_safety_cli(sub: Any) -> None:
     ssub.add_parser("status", help="安全系统状态 + 审计概览").set_defaults(
         safe_cmd="status"
     )
+    # 一日整治 T09: 一键写出严格预设 (禁网 + 强隔离优先 + 不可用即拒绝)。
+    # 默认仍是「允许出网」, 这里是显式开关, 不擅自改出厂默认值。
+    # 用可选位置参数而非 required subparsers: 契约测试用 __probe__ 逐级补位验证分发键可达。
+    sb = ssub.add_parser("baseline", help="安全基线预设 (strict=禁网 + 强隔离优先)")
+    sb.add_argument("baseline_cmd", nargs="?", default="strict", help="预设名 (目前仅 strict)")
+    sb.set_defaults(safe_cmd="baseline")
     ssub.add_parser("list", help="列出白名单").set_defaults(safe_cmd="list")
     sa = ssub.add_parser("allow", help="把命令加入白名单 (用户在本地自主添加)")
     sa.add_argument("command", help="要加入白名单的命令")

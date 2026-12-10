@@ -3,6 +3,19 @@
 > 本文档是安全子系统的权威说明：架构、模块边界、决策树、审计闭环、威胁模型与增强路线图。
 > 目标：让"允许什么、拒绝什么、为什么"在代码之外也能被快速核对，并给后续增强提供一致性锚点。
 
+> **三条出厂默认值，先说清楚（避免「以为安全、实际没有」）**
+> 1. **出网默认允许**：`sandbox.resource.deny_network_by_default=false`。要气隙运行，
+>    执行 `tuan safe baseline strict` 或显式写配置；这不是默认行为。
+> 2. **隔离后端会自动降级**，最末位是 `local`（**没有 OS 级隔离**，仅静态滤网兜底）。
+>    降级链 `docker → landlock → seatbelt → jobobject/token-acl → local`。
+>    **如何确认当前生效层级**：`tuan doctor --compact` 看 `isolation backend:` 一行；
+>    为 `local` 时 doctor 会打 WARN。
+> 3. **审计写入失败不反噬主流程**，但会计入 `audit_failures`；`tuan doctor --compact`
+>    会显示该计数，> 0 表示有审计行丢失。绝不把「没报错」当成「全记上了」。
+>
+> **漏洞报告**走 [.github/SECURITY.md](.github/SECURITY.md)（私密通道 / SLA / 范围）；
+> 本文件是子系统说明，不是 reporting policy。
+
 ---
 
 ## 1. 设计原则

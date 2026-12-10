@@ -268,11 +268,52 @@ def _cmd_effects(args: Any) -> int:
     return {"allow": 0, "ask": 2, "deny": 3}.get(decision.severity.label, 1)
 
 
+def _cmd_baseline_strict(args: Any) -> int:
+    """写入严格预设: 默认禁网 + 强隔离优先 + 无强后端时 fail-closed。
+
+    *只改这四项*, 不碰用户已有的其它配置; 绝不静默搬文件、绝不改出厂默认值。
+    """
+    name = str(getattr(args, "baseline_cmd", "strict") or "strict")
+    if name != "strict":
+        print("未知基线预设: %s (目前仅 strict)" % name)
+        return 1
+    from ..config.loader import Config
+    preset = (
+        ("sandbox.enabled", True),
+        ("sandbox.backend", "auto"),
+        ("sandbox.enforce_required", True),
+        ("sandbox.resource.deny_network_by_default", True),
+    )
+    cfg = Config(); written: list[str] = []; failed: list[str] = []
+    for dotted, value in preset:
+        try:
+            cfg.set_user(dotted, value)
+            if getattr(cfg, "last_write_persisted", True) is False:
+                failed.append(dotted)
+            else:
+                written.append(dotted)
+        except Exception as exc:
+            failed.append(f"{dotted} ({type(exc).__name__})")
+    print("strict baseline: 已写入 %d/%d 项" % (len(written), len(preset)))
+    for dotted in written: print("  + %s" % dotted)
+    if failed:
+        for item in failed: print("  ! 写入失败: %s" % item)
+        print("严格预设未完整生效; 请用 `tuan doctor --compact` 复核。")
+        return 1
+    from ..core.runtime_posture import summary_lines
+    print("复核 (`tuan doctor --compact`):")
+    for line in summary_lines(): print("  " + line)
+    print("提示: 这是本机用户层配置 (~/.tuan/config.yaml); 不影响其它机器。")
+    return 0
+
+
 def cmd_safe(args: Any) -> int:
     """安全总入口命令。"""
     safe_cmd = getattr(args, "safe_cmd", None) or "status"
 
-    if safe_cmd == "status":
+    if safe_cmd == "baseline":
+        return _cmd_baseline_strict(args)
+    elif safe_cmd == "status":
         return _cmd_status()
     elif safe_cmd == "list":
         return _cmd_whitelist_list()

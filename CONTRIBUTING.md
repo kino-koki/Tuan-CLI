@@ -61,6 +61,26 @@ tuan_cli/
 - Bug：开 Issue，附复现步骤、`tuan doctor` 输出、`tuan config dump` 脱敏版
 - 安全漏洞：**请勿公开 Issue**，按 [SECURITY.md](./SECURITY.md) 通过 GitHub 私密漏洞报告提交
 
+## 提交规范（2026-12-08 起）
+
+- **禁止巨型合并提交**：一次提交只做一个主题，便于 review 与单独回滚。
+  历史里「一次合入 6 轮完善」的做法不再允许。
+- **单次 PR 单一主题**：PR 描述必须写清「改了什么 / 为什么 / 可复跑验收命令」。
+- **AI 辅助生成必须声明**：若代码、文档或测试由 AI 工具辅助产出，在 PR 模板的
+  「AI 辅助声明」写明工具、生成范围与人工复核了哪些部分。不禁止使用，禁止不声明。
+- **身份与签名**：提交应使用可验证的真实身份并签名（`git config commit.gpgsign true`）。
+  当前仓库历史里存在 `Yuanbao <yuanbao@local>` 这类 AI 辅助提交与未签名提交，
+  属于已登记的历史事实（见 [PROVENANCE.md](./PROVENANCE.md)），不能 retroactively
+  伪造签名；新提交请勿沿用占位身份。
+- **文档数字**：README 的数量断言由 `scripts/readme_numbers.py --check` 与
+  `scripts/verify_doc_numbers.py` 把关，不要手写漂移数字。
+
+## 报告问题
+
+- Bug：开 Issue，附复现步骤、`tuan doctor` 输出、`tuan config dump` 脱敏版
+- 安全漏洞：**请勿公开 Issue**，按 [漏洞报告政策](./.github/SECURITY.md) 通过 GitHub 私密漏洞报告提交
+  （根目录 [SECURITY.md](./SECURITY.md) 是子系统说明，不是报告渠道）
+
 ## 行为准则
 
 见 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。我们对所有参与者一视同仁，零容忍骚扰与歧视。

@@ -301,7 +301,7 @@ ModelRouter.decide(task, difficulty, available_providers)
 > 把青小团从「一个 Agent」变成「Agent 生态的互操作枢纽」：Claude Code / Hermes Agent
 > 在本机积累的技能、命名 Agent、记忆、SOUL 人格与 MCP 配置，三方直接互相复用。
 
-实现落在 `tuan_cli/ecosystem/`（`v0.2.018` 新增），CLI 入口 `tuan ecosystem`：
+实现落在 `tuan_cli/ecosystem/`（历史版本新增，现行版本见 [CHANGELOG.md](CHANGELOG.md)），CLI 入口 `tuan ecosystem`：
 
 | 模块 | 职责 | 关键接口 |
 | --- | --- | --- |

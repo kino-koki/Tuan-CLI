@@ -1,0 +1,214 @@
+"""一日整治统一验收入口 —— 每一项都可复跑。
+
+用法:: python scripts/day1_verify.py [--only naming,numbers] [--online] [--full]
+退出码 0 = 全部 PASS（SKIP 不算失败）；1 = 有 FAIL；2 = 环境无法判定。
+"""
+from __future__ import annotations
+import argparse, json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
+          "locales", "sbom", "posture", "strict", "workflows", "contributing")
+results: list[tuple[str, str, str]] = []
+
+
+def ok(g, l, d=""): results.append((g, "PASS", l + (" · " + d if d else "")))
+def bad(g, l, d=""): results.append((g, "FAIL", l + (" · " + d if d else "")))
+def skip(g, l, d=""): results.append((g, "SKIP", l + (" · " + d if d else "")))
+def check(g, l, cond, d=""): (ok if cond else bad)(g, l, d)
+
+
+def run(cmd, env=None, timeout=180):
+    e = dict(os.environ); e["PYTHONPATH"] = str(ROOT) + os.pathsep + e.get("PYTHONPATH", "")
+    if env: e.update(env)
+    return subprocess.run(cmd, cwd=str(ROOT), env=e, capture_output=True, text=True, timeout=timeout)
+
+
+def txt(rel): return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def g_naming():
+    r = txt("README.md"); allr = "".join(p.read_text(encoding="utf-8") for p in ROOT.glob("README*.md"))
+    check("naming", "README*.md 无 v0.2.018", "v0.2.018" not in allr)
+    check("naming", "README 有命名说明", "Naming & paths" in r)
+    check("naming", "明写主 CLI / 包名 / 配置目录",
+          all(x in r for x in ("`tuan`", "`tuan-cli`", "`~/.tuan/`")))
+    check("naming", "ARCHITECTURE 无旧版本号", "v0.2.018" not in txt("ARCHITECTURE.md"))
+
+
+def g_login():
+    r = txt("README.md")
+    check("login", "README 无 Account login 章节", "Account login" not in r)
+    check("login", "README 无 qxt login", "qxt login" not in r)
+    check("login", "README 有 no account login 说明", "no account login" in r.lower())
+
+
+def g_numbers():
+    for cmd, label in ((["python", "scripts/readme_numbers.py", "--check"], "readme_numbers --check"),
+                       (["python", "scripts/verify_doc_numbers.py"], "verify_doc_numbers")):
+        r = run(cmd); out = (r.stdout + r.stderr).strip().splitlines()
+        check("numbers", label, r.returncode == 0, out[-1][:100] if out else "")
+
+
+def g_archive():
+    check("archive", "docs/README.md 索引存在", (ROOT / "docs/README.md").is_file())
+    sz = (ROOT / "CHANGELOG.md").stat().st_size
+    check("archive", "CHANGELOG < 50K", sz < 50 * 1024, f"{sz} B")
+    check("archive", "0.5 历史归档存在", (ROOT / "docs/CHANGELOG-archive-0.5.md").is_file())
+    check("archive", "过程产物归档存在", (ROOT / "docs/archive/README.md").is_file())
+    check("archive", "根目录不再有 .baseline_failures.txt", not (ROOT / ".baseline_failures.txt").exists())
+    check("archive", "根目录不再有 .final.txt", not (ROOT / ".final.txt").exists())
+    moved = ["CAPABILITY-MATRIX.md", "CLAUDE_PARITY.md", "HARDENING.md",
+             "KERNEL_PATCH_LAYER.md", "ANDROID_ROADMAP.md"]
+    check("archive", "5 个过程产物已移入 docs/archive/",
+          all((ROOT / "docs/archive" / n).is_file() for n in moved))
+    refs = "".join(p.read_text(encoding="utf-8") for p in ROOT.glob("*.md"))
+    check("archive", "根 md 无失效旧相对链接", not any("](" + n + ")" in refs for n in moved))
+
+
+def g_disclosure():
+    p = ROOT / ".github/SECURITY.md"
+    check("disclosure", ".github/SECURITY.md 存在", p.is_file())
+    if p.is_file():
+        s = p.read_text(encoding="utf-8")
+        check("disclosure", "含渠道 / SLA / 范围",
+              all(k in s for k in ("Private Vulnerability Reporting", "SLA", "范围")))
+        check("disclosure", "如实声明无 PGP 公钥", "未提供" in s)
+        check("disclosure", "区分子系统说明与报告政策", "子系统说明" in s)
+    r = txt("README.md")
+    check("disclosure", "README 区分两个 SECURITY 链接",
+          ".github/SECURITY.md" in r and "SECURITY.md" in r)
+
+
+def g_governance():
+    for rel in (".github/dependabot.yml", "CODEOWNERS", ".github/pull_request_template.md"):
+        check("governance", rel + " 存在", (ROOT / rel).is_file())
+    d = txt(".github/dependabot.yml")
+    check("governance", "dependabot 覆盖 pip + github-actions", "pip" in d and "github-actions" in d)
+    check("governance", "CODEOWNERS 单列安全路径", "/tuan_cli/core/sandbox" in txt("CODEOWNERS"))
+    check("governance", "PR 模板要求 AI 辅助声明", "AI 辅助声明" in txt(".github/pull_request_template.md"))
+
+
+def g_locales():
+    r = run(["python", "scripts/check_locales.py"]); out = (r.stdout + r.stderr).strip().splitlines()
+    check("locales", "十语种 key 零漂移", r.returncode == 0, out[-1][:100] if out else "")
+
+
+def g_sbom():
+    p = ROOT / "sbom.spdx.json"
+    check("sbom", "sbom.spdx.json 非空", p.is_file() and p.stat().st_size > 0)
+    check("sbom", "存在生成器", (ROOT / "tuan_cli/harden/sbom.py").is_file())
+    check("sbom", "requirements.lock / uv.lock 都在",
+          (ROOT / "requirements.lock").is_file() and (ROOT / "uv.lock").is_file())
+
+
+def g_posture():
+    r = run(["python", "-c",
+             "from tuan_cli.core.runtime_posture import posture,summary_lines;"
+             "print('POSTURE='+repr(posture()));print('LINES='+repr(summary_lines()))"])
+    check("posture", "posture() 可读", r.returncode == 0, r.stderr.strip()[:100])
+    if r.returncode == 0:
+        check("posture", "含 isolation / network / audit 三字段",
+              all(k in r.stdout for k in ("isolation_backend", "network_deny_default", "audit_failures")))
+    r2 = run(["python", "-c",
+              "import sys;from tuan_cli.cli import main;sys.argv=['tuan','doctor','--compact'];main()"])
+    o = r2.stdout + r2.stderr
+    for key in ("isolation backend:", "network default:", "audit failures:"):
+        check("posture", "doctor --compact · " + key.split(":")[0], key in o)
+
+
+def g_strict():
+    with tempfile.TemporaryDirectory(prefix="tuan-day1-") as tmp:
+        env = {"TUAN_HOME": tmp}
+        r = run(["python", "-c",
+                 "import sys;from tuan_cli.cli import main;"
+                 "sys.argv=['tuan','safe','baseline','strict'];sys.exit(main())"], env=env)
+        out = (r.stdout + r.stderr).strip().splitlines()
+        check("strict", "`tuan safe baseline strict` 可执行", r.returncode == 0, out[-1][:100] if out else "")
+        cfg = Path(tmp) / "config.yaml"
+        check("strict", "配置落盘", cfg.is_file())
+        if cfg.is_file():
+            s = cfg.read_text(encoding="utf-8")
+            check("strict", "deny_network_by_default=true",
+                  "deny_network_by_default" in s and "true" in s)
+        r2 = run(["python", "-c",
+                  "from tuan_cli.core.runtime_posture import network_deny_enabled;"
+                  "print('DENY='+str(network_deny_enabled()))"], env=env)
+        check("strict", "doctor 复核为 deny", "DENY=True" in r2.stdout)
+
+
+def g_workflows():
+    wf = ROOT / ".github/workflows"
+    check("workflows", "三个 workflow 文件齐全",
+          all((wf / n).is_file() for n in ("ci.yml", "publish.yml", "security-ci.yml")))
+    ci = (wf / "ci.yml").read_text(encoding="utf-8")
+    pub = (wf / "publish.yml").read_text(encoding="utf-8")
+    if "check_locales" in ci and "--check-tag" in pub and "sbom.spdx.json" in pub:
+        ok("workflows", "CI 文档数字/locale/契约门禁 + publish tag/SBOM 已入库")
+    else:
+        # token 无 workflow scope 时这两步只能以补丁交付, 如实标 SKIP 而非伪称完成
+        skip("workflows", "CI 门禁增强待网页端应用",
+             "见 Tuan-CLI-CI门禁增强补丁.patch (token 缺 workflow scope)")
+    skip("workflows", "workflow 文件已推送到远端", "由 push 回执确认")
+
+
+def g_contributing():
+    c = txt("CONTRIBUTING.md")
+    for k in ("禁止巨型合并提交", "单一主题", "AI 辅助生成必须声明", "gpgsign"):
+        check("contributing", "CONTRIBUTING 含「" + k + "」", k in c)
+    check("contributing", "报告问题指向漏洞政策", ".github/SECURITY.md" in c)
+
+
+def g_online():
+    import urllib.request
+    token = os.environ.get("GH_TOKEN", "")
+    if not token:
+        skip("metadata", "GitHub 元数据", "未设置 GH_TOKEN"); return
+    req = urllib.request.Request("https://api.github.com/repos/kino-koki/Tuan-CLI",
+        headers={"Authorization": "token " + token, "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp: d = json.load(resp)
+    except Exception as exc:
+        bad("metadata", "GitHub API 可读", str(exc)[:100]); return
+    check("metadata", "description 非空", bool(d.get("description")))
+    check("metadata", "topics 非空", bool(d.get("topics")))
+
+
+def g_full():
+    r = run(["python", "-m", "pytest", "tests/", "-q", "-n", "3", "--timeout=180"], timeout=1200)
+    tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
+    check("tests", "全量 pytest", r.returncode == 0, " / ".join(tail)[:160])
+
+
+DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
+            "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
+            "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
+            "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="一日整治统一验收")
+    ap.add_argument("--only"); ap.add_argument("--online", action="store_true")
+    ap.add_argument("--full", action="store_true")
+    args = ap.parse_args(argv)
+    try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    except Exception: pass
+    for g in (args.only.split(",") if args.only else list(GROUPS)):
+        if g in DISPATCH: DISPATCH[g]()
+    if args.online: g_online()
+    if args.full: g_full()
+    w = max((len(x[1]) for x in results), default=4)
+    for g, status, label in results: print(f"[{status:<{w}}] {g:<12} {label}")
+    fails = sum(1 for x in results if x[1] == "FAIL")
+    skips = sum(1 for x in results if x[1] == "SKIP")
+    print(f"\n{len(results)} 项: {len(results)-fails-skips} PASS / {fails} FAIL / {skips} SKIP")
+    if fails == 0: print("DAY1_VERIFY_OK")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

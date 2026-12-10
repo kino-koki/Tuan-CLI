@@ -1,0 +1,34 @@
+# 文档索引
+
+根目录只保留**对外入口**文档；本目录收录按主题整理的说明与历史归档。
+
+## 上手
+
+| 文档 | 用途 |
+|---|---|
+| [QUICKSTART.md](QUICKSTART.md) | 三步上手、决策树、常见问题 |
+| [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（由契约脚本生成，勿手改） |
+| [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围与 deprecation 流程 |
+| [effects.md](effects.md) | 按后果判定的效应层 |
+
+## 治理 / 可信度
+
+| 文档 | 用途 |
+|---|---|
+| [../.github/SECURITY.md](../.github/SECURITY.md) | **漏洞报告政策**（渠道 / SLA / 范围） |
+| [../SECURITY.md](../SECURITY.md) | 安全子系统说明（架构 / 决策树 / 审计） |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | 提交规范与 AI 辅助声明要求 |
+| [../TODO-2026-12-08.md](../TODO-2026-12-08.md) | 一日整治清单 + 实跑核实记录 |
+| [../PROVENANCE.md](../PROVENANCE.md) | Git 历史重建与署名说明 |
+
+## 归档（历史内容原样保留，不再维护）
+
+| 文档 | 内容 |
+|---|---|
+| [CHANGELOG-archive.md](CHANGELOG-archive.md) | 0.3.3 及更早的 CHANGELOG |
+| [CHANGELOG-archive-0.5.md](CHANGELOG-archive-0.5.md) | 0.3.4 ~ 0.5.2 的 CHANGELOG |
+| [archive/](archive/) | 过程产物与构建基线（见下） |
+
+`archive/` 内是从根目录移入的**过程产物**（能力矩阵、对标清单、加固记录、
+slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的是当时
+的状态，不是当前基线；当前全量测试为 0 failed，请以 `pytest tests/ -q` 为准。

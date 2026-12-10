@@ -40,6 +40,7 @@
 
 from __future__ import annotations
 
+import atexit
 import base64
 import hashlib
 import hmac
@@ -48,6 +49,7 @@ import logging
 import os
 import secrets
 import struct
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -58,6 +60,40 @@ from .security_utils import redact_nested, redact_sensitive
 from .audit_correlation import AuditCorrelator
 
 log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------- 审计健康计数
+# 设计不变: 审计写入失败**绝不反噬主流程**(不抛异常、不改退出码)。
+# 变化: 过去是「静默丢失、完全没度量」, 现在累加进程内计数器, 由 doctor 显示,
+# 并在进程退出时向 stderr 打一行摘要。模块级计数跨实例共享。
+_AUDIT_FAILURE_COUNT = 0
+_AUDIT_FAILURE_LOCK = threading.Lock()
+
+
+def audit_failure_count() -> int:
+    with _AUDIT_FAILURE_LOCK:
+        return _AUDIT_FAILURE_COUNT
+
+
+def note_audit_failure() -> int:
+    global _AUDIT_FAILURE_COUNT
+    with _AUDIT_FAILURE_LOCK:
+        _AUDIT_FAILURE_COUNT += 1
+        return _AUDIT_FAILURE_COUNT
+
+
+def _report_audit_failures_at_exit() -> None:
+    try:
+        n = audit_failure_count()
+        if n:
+            sys.stderr.write(
+                "[tuan] 审计写入失败 %d 条 (已按设计不反噬主流程, 但审计链不完整); "
+                "用 `tuan doctor --compact` 复核。\n" % n)
+    except Exception as exc:
+        log.debug("审计失败退出摘要打印失败 (设计内不反噬主流程): %s", exc)
+
+
+atexit.register(_report_audit_failures_at_exit)
 
 
 # ============================================================ 审计记录
@@ -443,6 +479,7 @@ class SecurityAuditor:
                     self._last_fsync = now
         except Exception as exc:
             # 写失败: 关闭持久句柄 (下次写入重新打开), 不让坏句柄卡死审计链。
+            note_audit_failure()
             self._close_log_fh()
             log.warning("审计日志写入失败: %s", exc)
 

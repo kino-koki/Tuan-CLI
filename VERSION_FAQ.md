@@ -74,4 +74,4 @@
 - [VERSION_POLICY.md](VERSION_POLICY.md) — 强制版本迭代规范
 - [CHANGELOG.md](CHANGELOG.md) — 变更记录（含 Breaking Changes 段）
 - [README.md](README.md) — 项目总览与快速开始
-- [SUPPORTED_MODELS.md](SUPPORTED_MODELS.md) — 各 Provider / 模型的实测兼容性与验证方式
+- [SUPPORTED_MODELS.md](docs/archive/SUPPORTED_MODELS.md) — 各 Provider / 模型的实测兼容性与验证方式
