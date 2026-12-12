@@ -414,9 +414,22 @@ class SandboxManager:
         # B2: 逐命令域名声明 → verdict.extra (供执行层/代理读取)
         claim = claim_from_args({"command": command}, fallback=fallback_domains)
         verdict.extra.update(claim_to_verdict_extra(claim))
-        # 评估并写审计
-        detected = _extract_domains(command)
-        decision = evaluate_claim(claim, detected)
+        # 评估并写审计; 与 assess_tool 同口径 fail-closed (评估异常时拒绝执行)
+        try:
+            detected = _extract_domains(command)
+            decision = evaluate_claim(claim, detected)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("沙箱管理器操作异常(设计内降级): %s", _safe_exc(exc))
+            from ..core.security_utils import safe_exception_text
+            verdict.action = Action.DENY
+            verdict.severity = "critical"
+            verdict.reason = f"egress_allowlist fail-closed: {safe_exception_text(exc)}"
+            self.last_allowlist = {
+                "allowed": False, "reason": "evaluate_claim 异常, fail-closed",
+                "claim": {"source": "none"}, "detected": [], "unmatched": [],
+                "undetectable": False,
+            }
+            return verdict
         self.last_allowlist = decision.to_audit_dict()
         if claim.strict and not decision.allowed:
             verdict.action = Action.DENY
