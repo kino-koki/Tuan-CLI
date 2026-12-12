@@ -39,7 +39,7 @@ import re
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple, cast
 
 from .. import _http as http
 
@@ -148,7 +148,8 @@ def substitute_placeholders(workflow: Dict[str, Any], values: Dict[str, Any]) ->
     """
     clean = {k: str(v) for k, v in values.items() if v is not None and str(v) != ""}
     if not clean:
-        return json.loads(json.dumps(workflow, ensure_ascii=False))
+        return cast(Dict[str, Any],
+                    json.loads(json.dumps(workflow, ensure_ascii=False)))
 
     def _walk(node: Any) -> Any:
         if isinstance(node, str):
@@ -162,7 +163,7 @@ def substitute_placeholders(workflow: Dict[str, Any], values: Dict[str, Any]) ->
             return {k: _walk(v) for k, v in node.items()}
         return node
 
-    return _walk(workflow)
+    return cast(Dict[str, Any], _walk(workflow))
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +215,13 @@ class ComfyUIClient:
         except ComfyUIError as exc:
             return False, str(exc)
         if resp.status_code >= 300:
+            # 旧版 ComfyUI 可能没有 /system_stats, 用 /queue 兜底探活
+            try:
+                q = self._request("GET", "/queue", timeout=min(3.0, self.timeout))
+                if q.status_code < 300:
+                    return True, "ComfyUI 在线 (无 system_stats)"
+            except ComfyUIError:
+                pass
             return False, f"ComfyUI 返回 {resp.status_code}"
         try:
             data = resp.json()

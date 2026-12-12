@@ -127,8 +127,17 @@ def _build_security_policy(server_config: dict[str, Any], global_config: Any) ->
     )
 
 
-def _build_stdio_clients(config: Any, multitransport_enabled: bool) -> list[MCPClient]:
-    """构建 stdio 客户端（仅 ``command`` 类 server）。远程 server 交由融合层处理。"""
+def _build_stdio_clients(
+    config: Any,
+    multitransport_enabled: bool,
+    on_elicitation: Optional[Callable] = None,
+) -> list[MCPClient]:
+    """构建 stdio 客户端（仅 ``command`` 类 server）。远程 server 交由融合层处理。
+
+    ``on_elicitation(question, options) -> str``: 选填, server 主动 elicitation
+    请求时的用户提问回调 (B6 mcp_elicitation 协议层通道)。None 表示未接线
+    (读循环对 elicitation 请求回空串, server 按跳过处理)。
+    """
     servers = config.get("mcp.servers", []) or []
     clients = []
     for s in servers:
@@ -144,7 +153,7 @@ def _build_stdio_clients(config: Any, multitransport_enabled: bool) -> list[MCPC
             continue
 
         security_policy = _build_security_policy(s, config)
-        clients.append(MCPClient(
+        client = MCPClient(
             name=str(s.get("name") or s["command"]),
             command=s["command"],
             args=s.get("args", []),
@@ -153,7 +162,11 @@ def _build_stdio_clients(config: Any, multitransport_enabled: bool) -> list[MCPC
             security_policy=security_policy,
             max_retries=s.get("max_retries", 2),
             retry_delay=s.get("retry_delay", 1.0),
-        ))
+        )
+        if on_elicitation is not None:
+            # B6 mcp_elicitation: 接线 server→用户提问通道。
+            client.on_elicitation = on_elicitation
+        clients.append(client)
     return clients
 
 
@@ -313,8 +326,12 @@ class MCPPlugin(Plugin):
         self._tasks, self._long_running = self._build_background_tasks(config, kernel)
         kernel.provide("mcp_tasks", self._tasks, owner=self.name)
 
+        # ---- B6 mcp_elicitation: server 主动提问的用户通道 (hooks + UI) ----
+        elicitation_cb = self._build_elicitation_callback(kernel)
+
         # ---- 原生 stdio 客户端（行为不变） ----
-        self._clients = _build_stdio_clients(config, multitransport_enabled)
+        self._clients = _build_stdio_clients(
+            config, multitransport_enabled, on_elicitation=elicitation_cb)
         kernel.provide("mcp_clients", self._clients, owner=self.name)
         for client in self._clients:
             try:

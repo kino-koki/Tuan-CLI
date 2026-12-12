@@ -161,6 +161,10 @@ class MCPClient:
         # 审计持久化存储 (可注入; 默认全局单例落到 ~/.tuan/mcp-audit.jsonl)
         self._audit_store: Optional[MCPAuditStore] = None
         self._sandbox_dir: Optional[str] = None
+        # B6 mcp_elicitation: server 主动 elicitation 请求时的用户提问回调
+        # (question, options) -> answer。由 plugin 接线到 ctx.ui.ask_user +
+        # Elicitation/ElicitationResult hooks; None 表示无通道 (回空串=server 跳过)。
+        self.on_elicitation: Optional[Callable[[str, list[str]], str]] = None
 
     # ---------------------------------------------------------- 审计/沙箱辅助
 
@@ -476,7 +480,78 @@ class MCPClient:
                         fut.set_exception(MCPError(msg["error"].get("message", str(msg["error"]))))
                     else:
                         fut.set_result(msg.get("result"))
-            # 忽略 server 主动发来的通知 (如 logging)
+                continue
+            # ---- B6 mcp_elicitation: server 主动发来的请求 (有 method, 非响应) ----
+            # 之前这里静默丢弃。现在: 若是 elicitation 请求, 经 on_elicitation 回调
+            # 问用户并把答案作为响应写回 (server 在 etc 等待该响应)。
+            if rid is not None and msg.get("method"):
+                await self._dispatch_server_request(msg, rid)
+
+    async def _dispatch_server_request(self, msg: dict[str, Any], rid: Any) -> None:
+        """处理 server 主动发来的 JSON-RPC 请求 (如 ``elicitation``)。
+
+        只处理已知方法; 未知请求回 ``method not found`` 错误 (不悬挂 server)。
+        elicitation 流程:
+          1. 解析 params: question / options (MCP elicitation 参数);
+          2. 调 ``self.on_elicitation(question, options)`` (注入, 由 plugin 接线
+             到 ctx.ui.ask_user + Elicitation/ElicitationResult hooks);
+          3. 把答案作为 ``{"result": {"answer": ...}}`` 响应写回子进程;
+          4. 回调抛异常/无回调 → 回 ``error`` (server 按失败处理)。
+        """
+        method = msg.get("method", "")
+        params = msg.get("params") or {}
+        try:
+            if method == "elicitation":
+                question = str(params.get("question", ""))
+                opts = [str(o) for o in (params.get("options") or [])]
+                answer = self._ask_elicitation_sync(question, opts)
+                await self._send_response(rid, {"answer": answer})
+            else:
+                await self._send_error(rid, -32601, f"method not found: {method}")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("MCP server 请求 '%s' 处理失败, 回 error: %s", method, exc)
+            try:
+                await self._send_error(rid, -32603, f"internal error: {exc}")
+            except Exception as e2:  # noqa: BLE001
+                log.debug("MCP 回写 elicitation 错误响应失败: %s", e2)
+
+    def _ask_elicitation(self, question: str, options: list[str]) -> str:
+        """同步问用户 (工作线程内调用)。无回调则返回空串 (server 按跳过处理)。"""
+        cb = self.on_elicitation
+        if cb is None:
+            return ""
+        return str(cb(question, options) or "")
+
+    def _ask_elicitation_sync(self, question: str, options: list[str]) -> str:
+        """在**独立工作线程**里问用户, 避免阻塞 MCP 事件循环线程。
+
+        ``_dispatch_server_request`` 跑在读循环的事件循环线程上 —— 若同步问用户,
+        其它 ``tools/call`` 的 future 将永远等不到响应 (死锁)。这里抛到线程池,
+        读循环只 await 其结果。
+        """
+        assert self._loop is not None
+        fut: Future[str] = asyncio.run_coroutine_threadsafe(
+            self._loop.run_in_executor(None, self._ask_elicitation, question, options),
+            self._loop,
+        )
+        try:
+            return fut.result(self.timeout)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("MCP elicitation 提问超时/失败, 回空串: %s", exc)
+            return ""
+
+    async def _send_response(self, rid: Any, result: dict[str, Any]) -> None:
+        assert self._proc is not None and self._proc.stdin is not None
+        msg = {"jsonrpc": "2.0", "id": rid, "result": result}
+        self._proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+        await self._proc.stdin.drain()
+
+    async def _send_error(self, rid: Any, code: int, message: str) -> None:
+        assert self._proc is not None and self._proc.stdin is not None
+        msg = {"jsonrpc": "2.0", "id": rid,
+               "error": {"code": code, "message": message}}
+        self._proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+        await self._proc.stdin.drain()
 
 
 # 全局审计存储单例 (进程内共享, 落盘 ~/.tuan/mcp-audit.jsonl)

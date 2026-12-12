@@ -379,11 +379,15 @@ class TestVideoProNodes:
     # -- fail-closed (不依赖 ffmpeg 真实产物) ----------------------------
 
     def test_missing_video_fail_closed(self, tmp_path):
-        for t in ("video_save", "video_extract_audio", "video_add_audio",
-                  "video_rotate", "video_watermark", "video_loop",
-                  "video_thumbnail"):
+        # video_rotate 先校验旋转参数 (fail-fast), 故这里给合法 rotate
+        cases = {
+            "video_save": {}, "video_extract_audio": {}, "video_add_audio": {},
+            "video_rotate": {"rotate": 90}, "video_watermark": {},
+            "video_loop": {}, "video_thumbnail": {},
+        }
+        for t, params in cases.items():
             with pytest.raises(ValueError, match="缺有效输入视频"):
-                _run(t, {}, {}, _ctx(tmp_path))
+                _run(t, params, {}, _ctx(tmp_path))
 
     def test_transition_needs_two_clips(self, tmp_path):
         src = tmp_path / "a.mp4"
@@ -523,7 +527,12 @@ class TestVideoProNodes:
         saved = _run("video_save", {"filename_prefix": "final"}, {"video": src}, ctx)
         assert saved["saved"] is True and "final" in saved["media_rel"]
         prev = _run("video_preview", {}, {"video": src}, ctx)
-        assert prev["preview"] is True and prev["saved"] is False
+        assert prev["preview"] is True and Path(prev["out_path"]).is_file()
+        # 已在 media/ 下的输入 → preview 原地返回, 不产生副本
+        inside = tmp_path / "media" / "inside.mp4"
+        inside.write_bytes(Path(src).read_bytes())
+        prev2 = _run("video_preview", {}, {"video": str(inside)}, ctx)
+        assert prev2["saved"] is False and prev2["out_path"] == str(inside)
 
     def test_real_concat_normalizes_resolution(self, tmp_path):
         from tuan_cli.web.comfy_nodes import _ff_run, _vcodec

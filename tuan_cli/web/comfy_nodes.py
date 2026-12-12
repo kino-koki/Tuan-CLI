@@ -6,11 +6,14 @@ latent → KSampler → VAE decode → 预览/保存), 使 ComfyUI 工作流能�
 互补: 那批是"一句话出图出片"; 这批是 ComfyUI 式**可组合管线节点**。
 
 诚实边界 (与全仓 fail-closed / "绝不假成功" 语义一致):
-  * 本项目后端是**远端扩散 API** (together / stability / openai), 不是本地
+  * 默认后端是**远端扩散 API** (together / stability / openai), 不是本地
     Stable Diffusion 进程。因此 ComfyUI 里依赖**本地 latent 空间**的操作
     (``vae_encode`` 图→latent、``controlnet``) 无法在远端 API 上等价实现 ——
     这些节点**注册存在、拓扑可连**, 但执行时明确抛"需本地 SD 后端", 绝不
     返回假结果冒充成功。
+  * 若用户本机已启动 ComfyUI, 用 ``comfyui_run`` 节点把整条 API 格式 workflow
+    交给 ComfyUI 执行 —— 那里 ``vae_encode`` / ``controlnet`` 等本地节点可原生
+    使用, 本工作台只负责编排/轮询/下载产物 (见 ``media/comfy_client.py``)。
   * 能在远端/本地真实落地的节点则**真做事**:
       - ``ksampler``        → 走 DiffusionClient.text_to_image (steps/cfg/seed 映射)
       - ``clip_text_encode``→ 正/负向提示词构造 (conditioning)
@@ -389,7 +392,12 @@ def _exec_ksampler(node: FlowNode, inputs: Dict[str, Any],
     height = int(p.get("height") or latent.get("height") or 1024)
     steps = int(p.get("steps") or 30)
     seed = p.get("seed")
-    seed_i = int(seed) if seed not in (None, "") else None
+    seed_i: Optional[int] = None
+    if seed is not None and seed != "":
+        try:
+            seed_i = int(seed)
+        except (TypeError, ValueError):
+            seed_i = None
 
     client = DiffusionClient()
     result = client.text_to_image(prov, model, effective_prompt, width=width,
@@ -1579,19 +1587,14 @@ def _exec_video_crop(node: FlowNode, inputs: Dict[str, Any],
 
     workspace = _workspace_of(ctx)
     path = _video_input(node, inputs, workspace)
-    meta = _video_dims(path)
-    sw = int(meta.get("width") or 0)
-    sh = int(meta.get("height") or 0)
-    if sw <= 0 or sh <= 0:
-        raise ValueError("video_crop 无法读取源视频尺寸 (fail-closed)")
+    # 先做参数校验 (fail-fast), 再读源视频元数据: 缺尺寸/宽高比时不必碰文件。
     mode = str(node.params.get("mode") or "crop").lower()
     if mode not in ("crop", "pad", "stretch"):
         raise ValueError(f"video_crop mode 需为 crop/pad/stretch (收到 {mode})")
     width = int(node.params.get("width") or 0)
     height = int(node.params.get("height") or 0)
     aspect = str(node.params.get("aspect_ratio") or "").strip()
-    bg = str(node.params.get("bg") or node.params.get("color") or "black")
-    vf: str
+    aw = ah = 0.0
     if aspect:
         try:
             aw_s, ah_s = aspect.split(":")
@@ -1600,6 +1603,16 @@ def _exec_video_crop(node: FlowNode, inputs: Dict[str, Any],
                 raise ValueError
         except ValueError as exc:
             raise ValueError(f"video_crop aspect_ratio 非法: {aspect!r} (需如 9:16)") from exc
+    if not aspect and not (width and height):
+        raise ValueError("video_crop 需 width+height 或 aspect_ratio (fail-closed)")
+    meta = _video_dims(path)
+    sw = int(meta.get("width") or 0)
+    sh = int(meta.get("height") or 0)
+    if sw <= 0 or sh <= 0:
+        raise ValueError("video_crop 无法读取源视频尺寸 (fail-closed)")
+    bg = str(node.params.get("bg") or node.params.get("color") or "black")
+    vf: str
+    if aspect:
         if mode == "crop":
             if sw / sh > aw / ah:
                 cw, ch = int(sh * aw / ah), sh
@@ -1720,8 +1733,8 @@ def _exec_video_color(node: FlowNode, inputs: Dict[str, Any],
     fallback: List[str] = []
     if (brightness, contrast, gamma) != (0.0, 1.0, 1.0):
         def _curve_y(x: float) -> float:
-            y = ((x ** (1.0 / gamma)) - 0.5) * contrast + 0.5 + brightness
-            return min(1.0, max(0.0, y))
+            y = float(((x ** (1.0 / gamma)) - 0.5) * contrast + 0.5 + brightness)
+            return float(min(1.0, max(0.0, y)))
 
         pts = " ".join(f"{x:.2f}/{_curve_y(x):.4f}" for x in (0.0, 0.25, 0.5, 0.75, 1.0))
         fallback.append(f"curves=all='{pts}'")

@@ -11,6 +11,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B8 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-12 · 视频能力对齐 ComfyUI：本地后端 + 12 个视频节点 + 异步工作台
+
+- **本地 ComfyUI 后端 (`media/comfy_client.py`)**：新增 `ComfyUIClient`，走 ComfyUI
+  官方 HTTP API（`/prompt` → `/history/{id}` 轮询 → `/view` 下载 → `/interrupt`），
+  把用户本机已安装的 ComfyUI 当作后端，复用 Wan2.2 / AnimateDiff / SVD / ControlNet /
+  LoRA / 自定义节点。新增图节点 `comfyui_run`：支持 API 格式 workflow（dict / JSON /
+  文件路径）、`{{prompt}}` / `{{image}}` 占位符注入、`output_node` 输出过滤、超时与
+  轮询间隔；UI 格式 workflow、连接失败、执行失败、超时一律 fail-closed（不做猜测性
+  格式转换，不返回假产物）。
+- **12 个视频专业节点 (`web/comfy_nodes.py`)**：`video_save` / `video_preview`（VHS
+  VideoCombine 落盘语义）、`video_extract_audio`、`video_add_audio`（替换/混合/循环）、
+  `video_transition`（xfade，含音频 acrossfade）、`video_crop`（裁剪/补边/拉伸/宽高比）、
+  `video_rotate`、`video_color`（eq + curves 兜底）、`video_watermark`（九宫格/缩放/
+  透明度）、`video_loop`、`video_from_frames`（逐帧处理回灌 + 音轨）、`video_thumbnail`。
+- **既有视频节点增强**：`video_concat` 在 stream-copy/重编码都失败时自动按首片分辨率
+  做 scale+pad+concat 归一化拼接（含音频条件拼接）；`video_speed` 默认用 atempo 链
+  保留并同步音轨；`video_trim` 新增 `accurate` 精确切割；`_ffprobe_meta` 增补
+  `has_audio` / `audio_codec`。
+- **Web 工作台**：新增 `/api/media/upload`（原始字节流直落 `media/uploads/`，白名单
+  扩展名 + 512MB 上限 + 路径护栏）、`/api/graph/submit` / `/api/graph/job` /
+  `/api/graph/cancel`（后台异步跑图，轮询快照不返回整张图）、`/api/comfy/status`
+  （ComfyUI 健康探测）。前端新增「后台运行/取消」「上传媒体」、ComfyUI 在线状态、
+  新节点调色板与检查器（含 JSON workflow 编辑器、布尔下拉）。
+- **预置图**：新增 `video_pro_chain`（裁剪→调色→淡入淡出→保存）、
+  `video_frame_roundtrip`（抽帧→回灌成片）、`local_comfyui`（SD1.5 API workflow 示例）。
+- **测试**：新增 `tests/test_comfy_client.py`（18 项，假 ComfyUI 服务全链路）；
+  `tests/test_comfy_nodes.py` 增加新节点 fail-closed + 真实 ffmpeg 端到端；
+  `tests/test_graph_frontend.py` 增加上传/异步运行/ComfyUI 状态。
+  相关批次 258 项全部通过。
+
 ### 2026-12-12 · B 线深挖：B3/B5/B8 三个真实缺口补齐
 
 - **B5 `task_list_earlier_in_session`**：`core/background.py` 新增 `_persist_final(job)`

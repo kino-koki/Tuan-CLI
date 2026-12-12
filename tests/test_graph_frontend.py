@@ -118,3 +118,160 @@ def test_api_media_missing_404(tmp_path):
     finally:
         srv._httpd.shutdown()
         srv._httpd.server_close()
+
+
+# ---------------------------------------------------------------------------
+# 媒体上传 + 异步图运行 + 本地 ComfyUI 状态 (本轮新增)
+# ---------------------------------------------------------------------------
+
+def _post(url, body=b"", headers=None, timeout=15):
+    import urllib.request
+    h = {"X-Tuan-Token": headers.pop("token")} if headers and "token" in headers else {}
+    h.update(headers or {})
+    data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST", headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def test_frontend_has_video_pro_controls():
+    """前端应包含后台运行/取消/上传/ComfyUI 状态与新节点。"""
+    for marker in ('id="runAsyncBtn"', 'id="cancelBtn"', 'id="uploadBtn"',
+                   'id="comfyStatus"', 'data-type="comfyui_run"',
+                   'data-type="video_transition"', 'data-type="video_add_audio"',
+                   "/api/media/upload", "/api/graph/submit"):
+        assert marker in GRAPH_HTML, f"前端缺少 {marker}"
+
+
+def test_media_upload_roundtrip(tmp_path):
+    from pathlib import Path
+
+    srv = _make_server(tmp_path)
+    try:
+        raw = b"\x89PNG\r\n\x1a\n" + b"uploaded-bytes"
+        status, res = _post(
+            f"http://127.0.0.1:{srv.port}/api/media/upload", raw,
+            {"token": srv.api_token, "X-Tuan-Filename": "clip.png",
+             "Content-Type": "application/octet-stream"})
+        assert status == 200 and res["ok"]
+        assert res["kind"] == "image" and res["size"] == len(raw)
+        target = Path(res["path"])
+        assert target.is_file() and target.read_bytes() == raw
+        assert target.parent.name == "uploads"
+        # 上传产物可经 /api/media 回放
+        status, body = _get(
+            f"http://127.0.0.1:{srv.port}/api/media?path={res['media_rel']}")
+        assert status == 200 and body == raw
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_media_upload_rejects_bad_extension(tmp_path):
+    srv = _make_server(tmp_path)
+    try:
+        status, res = _post(
+            f"http://127.0.0.1:{srv.port}/api/media/upload", b"x",
+            {"token": srv.api_token, "X-Tuan-Filename": "evil.exe"})
+        assert status == 400 and not res["ok"]
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_media_upload_rejects_empty(tmp_path):
+    srv = _make_server(tmp_path)
+    try:
+        status, res = _post(
+            f"http://127.0.0.1:{srv.port}/api/media/upload", b"",
+            {"token": srv.api_token, "X-Tuan-Filename": "empty.mp4"})
+        assert status == 400 and not res["ok"]
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def _simple_graph():
+    return {
+        "nodes": [
+            {"node_id": "a", "ntype": "text", "params": {"content": "青小团"},
+             "inputs": [], "outputs": [{"name": "out", "ptype": "any"}]},
+        ],
+        "edges": [],
+    }
+
+
+def test_graph_submit_and_poll_done(tmp_path):
+    srv = _make_server(tmp_path)
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        status, sub = _post(base + "/api/graph/submit",
+                            {"data": _simple_graph(), "graph_id": "g",
+                             "name": "g"},
+                            {"token": srv.api_token,
+                             "Content-Type": "application/json"})
+        assert status == 200 and sub["ok"]
+        jid = sub["job_id"]
+        job = {}
+        for _ in range(100):
+            status, r = _get_json(base + f"/api/graph/job?id={jid}", srv.api_token)
+            job = r.get("job") or {}
+            if job.get("status") in ("done", "error"):
+                break
+            time.sleep(0.05)
+        assert job.get("status") == "done", job
+        assert job["result"]["results"]["a"] == "青小团"
+        # 轮询快照不应携带整张图 (params.data)
+        assert "data" not in job.get("params", {})
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def _get_json(url, token):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"X-Tuan-Token": token})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return r.status, json.loads(r.read().decode("utf-8"))
+
+
+def test_graph_submit_bad_data(tmp_path):
+    srv = _make_server(tmp_path)
+    try:
+        status, res = _post(
+            f"http://127.0.0.1:{srv.port}/api/graph/submit", {"data": "nope"},
+            {"token": srv.api_token, "Content-Type": "application/json"})
+        assert status == 400 and not res["ok"]
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_graph_cancel_unknown(tmp_path):
+    srv = _make_server(tmp_path)
+    try:
+        status, res = _post(
+            f"http://127.0.0.1:{srv.port}/api/graph/cancel",
+            {"job_id": "job_nope"},
+            {"token": srv.api_token, "Content-Type": "application/json"})
+        assert status == 404 and not res["ok"]
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_comfy_status_endpoint(tmp_path):
+    """GET /api/comfy/status: 无论本机是否装了 ComfyUI, 都返回稳定结构。"""
+    srv = _make_server(tmp_path)
+    try:
+        status, res = _get_json(
+            f"http://127.0.0.1:{srv.port}/api/comfy/status", srv.api_token)
+        assert status == 200 and res["ok"]
+        assert isinstance(res["available"], bool)
+        assert "detail" in res and "url" in res
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()

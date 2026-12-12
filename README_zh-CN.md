@@ -80,6 +80,27 @@ class MyTool(Plugin):
 
 ---
 
+## ComfyUI 级视频工作台（本地或远端）
+
+`/web/graph` 是一块 ComfyUI 式数据流画布（46 种节点），本轮把**视频**链路补齐：
+
+- **本地 ComfyUI 当后端**：`comfyui_run` 走 ComfyUI 官方 HTTP API（`/prompt` →
+  `/history` → `/view`），本机装好的 Wan2.2 / AnimateDiff / SVD / ControlNet / LoRA /
+  自定义节点全部可用。用 `TUAN_COMFYUI_URL`（默认 `http://127.0.0.1:8188`）或节点
+  `server` 字段指向服务；只接受 API 格式 workflow，UI 格式会明确提示「Save (API Format)」，
+  不做猜测性转换。
+- **12 个视频专业节点**：保存/预览（VHS `VideoCombine` 语义）、抽音轨/加音轨/混音、
+  `xfade` 转场（含音频 acrossfade）、裁剪/补边/拉伸、旋转/翻转、调色（`eq`，精简
+  ffmpeg 构建自动回退 `curves`）、图片水印（九宫格/缩放/透明度）、循环、帧序列回灌
+  成片、封面图导出。全部是真实 ffmpeg 像素操作，缺 ffmpeg/输入一律 fail-closed。
+- **既有节点增强**：`video_concat` 对混合分辨率/帧率自动 scale+pad+concat 归一化；
+  `video_speed` 用 `atempo` 链保留并同步音轨；`video_trim` 新增精确切割。
+- **工作台体验**：后台跑图（`/api/graph/submit` + 轮询 + 取消）长任务不阻塞页面；
+  原始媒体上传到 `media/uploads/`；顶部实时显示 ComfyUI 在线状态。新增预置图
+  `video_pro_chain`、`video_frame_roundtrip`、`local_comfyui`。
+
+---
+
 ## 生态互操作：Claude Code / Hermes Agent 开箱互用
 
 青小团的第三条腿（在「安全优先」与「模型无关」之外）：**不重复造生态，直接把另外两个 Agent 生态的积累拿来用**。技能（SKILL.md 开放标准）、命名 Agent（`.claude/agents`）、记忆与人格（Hermes 的 `MEMORY.md`/`USER.md`/`SOUL.md`）、上下文文件（`AGENTS.md`/`CLAUDE.md`）、MCP server 配置——三方格式高度同构，青小团把它们打通：

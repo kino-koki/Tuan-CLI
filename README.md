@@ -29,7 +29,7 @@
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
 | Core subcommands | 93 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 458 | same parser |
+| Subcommands incl. nested | 460 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -194,6 +194,32 @@ Three Codex/Claude-grade capability layers, fully self-developed:
 - **`/approvals read-only|auto|full-access`** — Codex-style three-tier approval switch: read-only maps to plan mode, auto is the default policy, full-access enables YOLO (redlines still apply). Synced both ways between the TUI and the agent context.
 - **F3 execution panel** — the TUI renders the agent's live todo list (persisted in `.tuan/todo.json`) as a right-side board: in-progress first, three-state icons, progress counter — toggle with F3, mutually exclusive with the Ctrl+D diff panel.
 - **`/web` in the house style** — the local web workbench now speaks the same Qingnai design language as the website: warm-paper background, olive/lime accent pair, hairline borders, uniform 3px corners, Georgia + PingFang body and IBM Plex Mono labels (light/dark/system themes preserved).
+
+---
+
+## ComfyUI-class video workbench (local or remote)
+
+`/web/graph` is a ComfyUI-style dataflow canvas with 46 node types, and it now ships
+the pieces that matter for **video**:
+
+- **Local ComfyUI as a backend** — `comfyui_run` talks to your running ComfyUI over its
+  official HTTP API (`/prompt` → `/history` → `/view`), so every local model you already
+  installed (Wan2.2, AnimateDiff, SVD, ControlNet, LoRA, custom nodes) works unchanged.
+  Point it at a server with `TUAN_COMFYUI_URL` (default `http://127.0.0.1:8188`) or the
+  node's `server` field. API-format workflows only; UI-format exports are rejected with a
+  clear "Save (API Format)" hint instead of being guessed.
+- **12 production video nodes** — save/preview (VHS `VideoCombine` semantics), extract /
+  add / mix audio, `xfade` transitions with audio crossfade, crop/pad/stretch, rotate/flip,
+  color grading (`eq`, with a `curves` fallback for minimal ffmpeg builds), image watermark
+  (9-grid / scale / opacity), loop, frame-sequence → mp4 round-trip, and thumbnail export.
+  Every node is real ffmpeg work; missing ffmpeg/inputs fail closed.
+- **Smarter existing nodes** — `video_concat` normalizes mixed resolutions/framerates with
+  scale+pad+concat; `video_speed` keeps and pitch-corrects audio via an `atempo` chain;
+  `video_trim` gains an accurate re-encode mode.
+- **Workbench UX** — background graph runs (`/api/graph/submit` + polling + cancel) so long
+  generations don't block the page; raw media upload into `media/uploads/`; live ComfyUI
+  online/offline status. Three new presets: `video_pro_chain`, `video_frame_roundtrip`, and
+  `local_comfyui`.
 
 ---
 
