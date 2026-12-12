@@ -172,6 +172,8 @@ class SandboxManager:
             "detected": [], "unmatched": [], "undetectable": False,
         }
         self.last_proxy_audit: list[dict[str, Any]] = []
+        # B2: 当前正在运行的出网代理 (执行期间非 None, 结束后停止并置空)
+        self._last_proxy: Optional[EgressProxy] = None
         # B2: 无人值守策略 (denyInsteadOfPrompting)
         self._unattended_policy: UnattendedPolicy = UnattendedPolicy.from_mapping(self.policy)
         self._unattended_log: list[dict[str, Any]] = []
@@ -185,6 +187,22 @@ class SandboxManager:
     @property
     def unattended_policy(self) -> UnattendedPolicy:
         return self._unattended_policy
+
+    def close(self) -> None:
+        """停止仍在运行的出网代理 (幂等, 供长生命周期调用方清理)。
+
+        正常情况下 :meth:`_execute_backend` 的 ``finally`` 已保证每次执行结束后
+        立即停止代理; 本方法给外部兜底 —— 即使有异常路径绕过了 ``finally``,
+        长生命周期进程也不会残留监听套接字与 daemon 线程。
+        """
+        ep = self._last_proxy
+        if ep is None:
+            return
+        self._last_proxy = None
+        try:
+            ep.stop()
+        except Exception as exc:
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
 
     # ------------------------------------------------------------ 工具参数归一化
     @staticmethod
@@ -456,6 +474,7 @@ class SandboxManager:
                 terminal_refusal=True, error=plan.reason)
 
         env = dict(plan.env)
+        ep: Optional[EgressProxy] = None
         if plan.wants_proxy:
             ep = EgressProxy(plan.claim)
             ep.start()  # 启动本地回环代理线程 (daemon)
@@ -467,38 +486,55 @@ class SandboxManager:
                 log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
                 self.last_proxy_audit = []
 
-        if backend in ("jobobject",) and os.name == "nt":
-            return self._run_syscall(command, timeout, not verdict.network, cwd, backend,
-                                     env=env)
-        # F4: seatbelt(token-acl) 是强后端, core.sandbox_provider 里有真实的
-        # OS 级隔离实现 (macOS sandbox-exec / Windows 受限令牌)。旧实现只路由
-        # jobobject 与 landlock/docker, seatbelt/token-acl 直接掉进下面的 local
-        # 裸跑分支 —— auto 探测到 seatbelt 后被宣称隔离、实际 enforced=False,
-        # 是比"没有隔离"更危险的 fail-open。现在一律走强后端 provider。
-        if backend in _PROVIDER_BACKENDS:
-            return self._run_provider(backend, command, cwd, timeout, not verdict.network, verdict,
-                                      env=env,
-                                      allow_domain_degrade=(plan.mode == MODE_DEGRADED))
-        # local / 其它: 裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受
         try:
-            from ..core.proc import run_with_tree_kill
-            proc = run_with_tree_kill(
-                command, shell=True, cwd=cwd,
-                capture_output=True, text=True, timeout=timeout or 60.0,
-                errors="replace",
-                env=env,
-            )
-            return SandboxExecResult(stdout=proc.stdout or "", stderr=proc.stderr or "",
-                                     returncode=proc.returncode or 0,
-                                     backend=backend, enforced=False)
-        except subprocess.TimeoutExpired:
-            return SandboxExecResult(returncode=-1, backend=backend,
-                                     enforced=False, error="超时")
-        except Exception as exc:
-            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
-            from ..core.security_utils import safe_exception_text
-            return SandboxExecResult(returncode=-1, backend=backend,
-                                     enforced=False, error=safe_exception_text(exc))
+            if backend in ("jobobject",) and os.name == "nt":
+                return self._run_syscall(command, timeout, not verdict.network, cwd, backend,
+                                         env=env)
+            # F4: seatbelt(token-acl) 是强后端, core.sandbox_provider 里有真实的
+            # OS 级隔离实现 (macOS sandbox-exec / Windows 受限令牌)。旧实现只路由
+            # jobobject 与 landlock/docker, seatbelt/token-acl 直接掉进下面的 local
+            # 裸跑分支 —— auto 探测到 seatbelt 后被宣称隔离、实际 enforced=False,
+            # 是比"没有隔离"更危险的 fail-open。现在一律走强后端 provider。
+            if backend in _PROVIDER_BACKENDS:
+                return self._run_provider(backend, command, cwd, timeout, not verdict.network, verdict,
+                                          env=env,
+                                          allow_domain_degrade=(plan.mode == MODE_DEGRADED))
+            # local / 其它: 裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受
+            try:
+                from ..core.proc import run_with_tree_kill
+                proc = run_with_tree_kill(
+                    command, shell=True, cwd=cwd,
+                    capture_output=True, text=True, timeout=timeout or 60.0,
+                    errors="replace",
+                    env=env,
+                )
+                return SandboxExecResult(stdout=proc.stdout or "", stderr=proc.stderr or "",
+                                         returncode=proc.returncode or 0,
+                                         backend=backend, enforced=False)
+            except subprocess.TimeoutExpired:
+                return SandboxExecResult(returncode=-1, backend=backend,
+                                         enforced=False, error="超时")
+            except Exception as exc:
+                log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
+                from ..core.security_utils import safe_exception_text
+                return SandboxExecResult(returncode=-1, backend=backend,
+                                         enforced=False, error=safe_exception_text(exc))
+        finally:
+            # B2 资源泄漏修复: EgressProxy 起的是 daemon 线程 + serve_forever +
+            # 监听套接字, 旧实现从不停止它 —— 每次带逐命令域名声明的执行都泄漏
+            # 一个监听端口与线程, 进程内无限累积。这里在子进程执行结束后 (含
+            # 超时 / 异常 / 提前返回) 一律 stop, 并在停止前把最终审计取回。
+            if ep is not None:
+                try:
+                    self.last_proxy_audit = ep.audit()
+                except Exception as exc:
+                    log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
+                try:
+                    ep.stop()
+                except Exception as exc:
+                    log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
+                if getattr(self, "_last_proxy", None) is ep:
+                    self._last_proxy = None
 
     def _execute_copy_diff_apply(self, command: str, verdict: Verdict, ctx: Any,
                                  cwd: str, timeout: float) -> SandboxExecResult:
