@@ -132,8 +132,16 @@ def test_mcp_tool_bridge():
             return f"called {name} with {args}"
 
     from tuan_cli.tools.mcp.plugin import MCPPlugin
-    # _register_tool 是实例方法 (self, registry, client, spec); 用最小桩实例承载 _safe_names
-    _stub = type("StubPlugin", (), {"_safe_names": False, "_engine": None})()
+    # _register_tool 是实例方法 (self, registry, client, spec); 用最小桩实例承载
+    # _safe_names / _engine / _tasks / _is_long_running (B6 mcp_tasks_background 依赖的契约)
+    _stub = type("StubPlugin", (), {
+        "_safe_names": False,
+        "_engine": None,
+        "_tasks": None,          # 无后台执行器 → 长时工具也走同步路径
+        "_long_running": {},
+        "_long_threshold": 30.0,
+        "_is_long_running": lambda self, server_name, spec, client=None: False,
+    })()
     MCPPlugin._register_tool(_stub, reg, FakeClient(), FakeClient().list_tools()[0])
     tool = reg.get("mcp__demo__ping")
     assert tool is not None

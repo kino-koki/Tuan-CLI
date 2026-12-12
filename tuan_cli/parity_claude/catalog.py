@@ -318,18 +318,22 @@ D6 = (
       "bearer token 注入 (bearerTokenEnvVar→Authorization) 已实现；缺 DCR 客户端注册 + 授权码/刷新 token 生命周期",
       "B6"),
     M("mcp_tool_search", "mcp", "MCP Tool Search (dynamic discovery)",
-      STATUS_ALIGNED, ("tuan_cli/tools/mcp_tool_search.py", "tuan_cli/tools/mcp/plugin.py"),
-      "倒排索引 + 相关度打分 + sticky pinning + 上下文降耗 (ContextBudget / tool_search_engine.reduce)"),
+      STATUS_GAP, ("tuan_cli/tools/mcp_tool_search.py", "tuan_cli/tools/mcp/plugin.py"),
+      "倒排索引 + 相关度打分 + sticky pinning + 上下文降耗 (ContextBudget / tool_search_engine.reduce) 已实现并接线；"
+      "剩余差异: 仅当工具数超 ContextBudget 阈值才启用, 非全量实时检索 (CC 为常态动态发现)",
+      "B6"),
     M("mcp_elicitation", "mcp", "Elicitation / ElicitationResult hook events",
-      STATUS_PARTIAL, ("tuan_cli/hooks/manager.py", "tuan_cli/tools/mcp/"),
-      "hook 事件已登记 (Elicitation/ElicitationResult)，但缺 MCP server 执行中请求用户输入的协议层通道",
+      STATUS_GAP, ("tuan_cli/hooks/manager.py", "tuan_cli/tools/mcp/"),
+      "hook 事件已登记 (Elicitation/ElicitationResult); 剩余硬理由: 缺 MCP server 执行中"
+      "请求用户输入的协议层通道 (server 主动发 elicitation → 用户输入回流)",
       "B6"),
     M("mcp_tasks_background", "mcp", "MCP tasks backgrounded in terminal (v2.1.319 新增)",
-      STATUS_ALIGNED, ("tuan_cli/tools/mcp/tasks.py", "tuan_cli/tools/mcp/plugin.py",
-                       "tuan_cli/tools/mcp/client.py"),
-      "长时 MCP task 立即转后台 (线程池 + manifest 持久化)、完成经 Notification 通道再通知；"
-      "long_running 声明 (server 级 long_running / long_running_tools) + 超时推断双路径；"
-      "tuan mcp task/tasks 查询；取消语义如实 (stdio 无 tasks/cancel，只置标记)"),
+      STATUS_GAP, ("tuan_cli/tools/mcp/tasks.py", "tuan_cli/tools/mcp/plugin.py",
+                   "tuan_cli/tools/mcp/client.py"),
+      "长时 MCP task 立即转后台 (线程池 + manifest 持久化)、完成经 Notification 通道再通知已实现; "
+      "long_running 声明 (server 级 long_running / long_running_tools) + 超时推断双路径; "
+      "tuan mcp task/tasks 查询; 剩余硬理由: stdio 无 tasks/cancel 语义 (无法真正中断已发起的调用, 仅置标记)",
+      "B6"),
 )
 
 # ---------------------------------------------------------------- 7 插件与市场

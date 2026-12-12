@@ -361,3 +361,93 @@ def test_invalid_project_id_returns_error(server):
     bad = _getj(_url(server, "/api/mh/project?id=../escape"),
                 expect_error=True)
     assert bad["ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# 节点图 → project_json 编译 (前端 mhCompileProject) 与渲染器契约
+# ---------------------------------------------------------------------------
+
+def _compiled_project():
+    """复刻前端 mhCompileProject() 输出形态 (调色板 11 类节点 → 合法 project_json)。"""
+    return {
+        "width": 1280, "height": 720, "fps": 30, "duration": 5.0,
+        "nodes": [
+            {"type": "bg", "start": 0, "end": 5.0,
+             "props": {"type": "solid", "color": "#0d1117"}},
+            {"type": "code", "start": 0, "end": 3,
+             "props": {"code": "print(1)", "language": "python", "x": 80, "y": 80}},
+            {"type": "subtitle", "start": 0, "end": 3,
+             "props": {"text": "hi", "typewriter": True}},
+            {"type": "caption", "start": 0, "end": 3,
+             "props": {"text": "▶ 高亮 1,3-5", "effect": "fade"}},
+            {"type": "transition", "start": 3, "end": 3.5,
+             "props": {"type": "fade"}},
+            {"type": "image", "start": 0, "end": 5.0,
+             "props": {"path": "media/x.png", "fit": "contain", "opacity": 1}},
+            {"type": "chart", "start": 0, "end": 5.0,
+             "props": {"chart_type": "bar",
+                       "data": [{"label": "a", "value": 1},
+                                {"label": "b", "value": 2}],
+                       "x": 80, "y": 80, "w": 600, "h": 360}},
+            {"type": "logo", "start": 0, "end": 5.0,
+             "props": {"text": "Tuan", "position": "bottom_right", "opacity": 1}},
+        ],
+    }
+
+
+def test_compiled_project_passes_render_validation():
+    """前端编译出的 project_json 满足渲染器结构契约 (mh.json + validate_project)。"""
+    from tuan_cli.web import code_anim_render
+    proj = _compiled_project()
+    assert mh_runner.validate_mh_json(proj) is None
+    assert code_anim_render.validate_project(proj) is None
+
+
+def test_compiled_project_node_types_are_known():
+    """编译产出的每个 node type 都是渲染器已知类型 (不会被静默跳过)。"""
+    from tuan_cli.web import code_anim_render
+    for nd in _compiled_project()["nodes"]:
+        assert nd["type"] in code_anim_render._KNOWN_NODE_TYPES, nd["type"]
+
+
+def test_frontend_mh_compiles_project_to_mhjson():
+    """前端 mh 编译链路: 节点图 → project_json → PUT /api/mh/mhjson (渲染才用图)。"""
+    from tuan_cli.web.frontend import FRONTEND_HTML
+    html = FRONTEND_HTML
+    assert "function mhCompileProject(" in html
+    assert "function mhSyncProject(" in html
+    assert "/api/mh/mhjson" in html
+    assert html.count("mhSyncProject(") >= 5
+    for t in ("Image", "Chart", "Caption2", "Logo", "DataFlow", "Highlight"):
+        assert f"n.type==='{t}'" in html, f"编译缺节点类型分支: {t}"
+
+
+# ---------------------------------------------------------------------------
+# 时间线 scrub / 单帧预览 (对齐 OpenMotion/Anime.js 时间轴)
+# ---------------------------------------------------------------------------
+
+def test_timeline_scrub_markers():
+    """动画时间线: 轨道 + 播放头 + 单帧预览控件与 JS 齐全。"""
+    from tuan_cli.web.frontend import FRONTEND_HTML
+    html = FRONTEND_HTML
+    for m in ("mh-tl-scrub", "mh-tl-tracks", "mh-tl-time", "mh-btn-tl-preview"):
+        assert m in html, f"缺时间线标记: {m}"
+    for fn in ("mhRenderTimeline", "mhScrub", "mhPreviewAt", "mhTimelineDuration"):
+        assert fn in html, f"缺时间线 JS: {fn}"
+
+
+def test_single_frame_preview_renders(tmp_path):
+    """scrub 单帧预览路径: render_contact_sheet(times=[t]) 产出 PNG。"""
+    import pytest
+    try:
+        from PIL import Image  # noqa: F401
+    except Exception:
+        pytest.skip("Pillow 不可用")
+    from tuan_cli.web import code_anim_render
+    proj = {"width": 320, "height": 180, "fps": 6, "duration": 1.0,
+            "nodes": [{"type": "bg", "start": 0, "end": 1.0,
+                       "props": {"type": "solid", "color": "#123456"}}]}
+    out = tmp_path / "frame.png"
+    res = code_anim_render.render_contact_sheet(proj, [0.5], str(out))
+    assert out.is_file() and out.stat().st_size > 0
+    assert res["times"] == [0.5]

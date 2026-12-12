@@ -265,6 +265,23 @@ class TestExportTool:
         assert data["schema"] == GRAPH_SCHEMA_ID
         assert validate_graph_json(data) == []
 
+    def test_export_json_includes_layout_and_surprises(self, tmp_path):
+        """graph.json 渲染就绪: 带力导向 pos + 意外连接 surprises (对齐 graphify)。"""
+        (tmp_path / "a.py").write_text(
+            "def f():\n    return 1\n", encoding="utf-8")
+        (tmp_path / "b.py").write_text(
+            "from a import f\n\ndef g():\n    return f()\n", encoding="utf-8")
+        from tuan_cli.tools.code_graph import knowledge_graph_export
+
+        out = knowledge_graph_export(self._ctx(tmp_path), fmt="json")
+        assert "布局" in out and "意外连接" in out
+        data = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
+        assert "surprises" in data
+        nodes = data["nodes"]
+        assert nodes, "应至少解析出节点"
+        assert all("pos" in n for n in nodes), "每个节点应带 pos (渲染就绪)"
+        assert validate_graph_json(data) == []
+
     def test_export_svg_and_html_write_files(self, tmp_path):
         from tuan_cli.tools.code_graph import knowledge_graph_export
 

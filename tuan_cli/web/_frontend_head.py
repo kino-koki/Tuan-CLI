@@ -860,6 +860,15 @@ _FRONTEND_HEAD = r"""<!DOCTYPE html>
                     background-size: 20px 20px; background-color: var(--color-bg); }
   #mh-canvas-inner { position: absolute; left: 0; top: 0; transform-origin: 0 0;
                      will-change: transform; }
+  .mh-tl-tracks { position: relative; display: flex; flex-direction: column; gap: 3px;
+                  margin-bottom: 6px; max-height: 160px; overflow: auto; }
+  .mh-tl-row { position: relative; height: 14px; background: var(--color-bg);
+               border-radius: 3px; overflow: hidden; }
+  .mh-tl-row-label { position: absolute; left: 3px; top: 0; font-size: 9px;
+                     color: var(--color-text); z-index: 1; pointer-events: none; }
+  .mh-tl-bar { position: absolute; top: 2px; height: 10px; border-radius: 2px;
+               background: var(--color-accent); opacity: 0.8; }
+  .mh-tl-time { font-family: var(--font-mono); font-size: 12px; color: var(--color-text); }
   #mh-svg { position: absolute; inset: 0; width: 100%; height: 100%;
             pointer-events: none; overflow: visible; }
   #mh-svg .edge { fill: none; stroke: var(--color-accent); stroke-width: 2;
@@ -1016,6 +1025,17 @@ _FRONTEND_HEAD = r"""<!DOCTYPE html>
   .tb-card { background: var(--color-bg-elev); border: var(--p-hairline) solid var(--color-line);
              border-radius: var(--radius-sm); padding: 8px 10px; display: flex;
              flex-direction: column; gap: 5px; }
+  .tb-card[draggable="true"] { cursor: grab; }
+  .tb-card.dragging { opacity: 0.4; }
+  .tb-col.drop-hover { border-color: var(--color-accent);
+                       background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg)); }
+  .tb-audit { margin-top: 10px; display: flex; flex-direction: column; gap: 4px;
+              max-height: 320px; overflow: auto; }
+  .tb-audit-row { display: flex; gap: 8px; font-size: var(--text-xs); color: var(--color-text);
+                  padding: 4px 6px; border-bottom: var(--p-hairline) solid var(--color-line); }
+  .tb-audit-act { font-weight: 600; min-width: 64px; }
+  .tb-audit-who { color: var(--color-text-faint); }
+  .tb-audit-ts { margin-left: auto; color: var(--color-text-faint); font-family: var(--font-mono); }
   .tb-card-head { display: flex; align-items: flex-start; gap: 6px; }
   .tb-pri { font-size: 10px; padding: 1px 6px; border-radius: var(--radius-xs);
             background: var(--color-accent); color: #fff; white-space: nowrap; }

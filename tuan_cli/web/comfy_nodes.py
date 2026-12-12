@@ -75,6 +75,21 @@ COMFY_NODE_TYPES: tuple[str, ...] = (
     "video_fade",          # 淡入/淡出转场
     "video_flow",          # 光流合成 (flow-based compositing)
     "video_blend",         # 两段视频混合合成 (blend/overlay)
+    # --- 本地 ComfyUI 后端 (驱动本机已安装的 ComfyUI, API 格式 workflow) ---
+    "comfyui_run",         # 提交 ComfyUI workflow → 轮询 → 下载产物
+    # --- 视频收尾 / 音频 / 转场 / 几何 / 调色 / 合成 ---
+    "video_save",          # 收尾保存 (VHS VideoCombine 的落盘语义)
+    "video_preview",       # 收尾预览 (已在 media/ 则不复制)
+    "video_extract_audio", # 抽音轨 → wav/m4a
+    "video_add_audio",     # 视频 + 音轨 → 替换/混合
+    "video_transition",    # 双片 xfade 转场 (fade/wipe/slide/...)
+    "video_crop",          # 裁剪/补边/拉伸 (含按宽高比)
+    "video_rotate",        # 旋转 90/180/270 + 水平/垂直翻转
+    "video_color",         # 亮度/对比度/饱和度/gamma/色相
+    "video_watermark",     # 图片水印 (九宫格位置/缩放/透明度)
+    "video_loop",          # 循环 N 次
+    "video_from_frames",   # 帧序列 (+ 音轨) → mp4 (逐帧处理回灌)
+    "video_thumbnail",     # 抽指定时间点封面图
     # --- 团队协作 (共享任务板, 真实落盘 <workspace>/.tuan/task_board.json) ---
     "team_task_create",    # 建任务 (标题/指派/优先级/描述, 角色化 fail-closed)
     "team_task_assign",    # 改派任务 (接上游 task 或显式 task_id, 仅管理层)
@@ -151,6 +166,32 @@ def exec_comfy_node(node: FlowNode, inputs: Dict[str, Any], ctx: Dict[str, Any])
         return _exec_video_flow(node, inputs, ctx)
     if ntype == "video_blend":
         return _exec_video_blend(node, inputs, ctx)
+    # --- 本地 ComfyUI 后端 (真实提交/轮询/下载) ---
+    if ntype == "comfyui_run":
+        return _exec_comfyui_run(node, inputs, ctx)
+    # --- 视频收尾 / 音频 / 转场 / 几何 / 调色 / 合成 ---
+    if ntype in ("video_save", "video_preview"):
+        return _exec_video_save(node, inputs, ctx)
+    if ntype == "video_extract_audio":
+        return _exec_video_extract_audio(node, inputs, ctx)
+    if ntype == "video_add_audio":
+        return _exec_video_add_audio(node, inputs, ctx)
+    if ntype == "video_transition":
+        return _exec_video_transition(node, inputs, ctx)
+    if ntype == "video_crop":
+        return _exec_video_crop(node, inputs, ctx)
+    if ntype == "video_rotate":
+        return _exec_video_rotate(node, inputs, ctx)
+    if ntype == "video_color":
+        return _exec_video_color(node, inputs, ctx)
+    if ntype == "video_watermark":
+        return _exec_video_watermark(node, inputs, ctx)
+    if ntype == "video_loop":
+        return _exec_video_loop(node, inputs, ctx)
+    if ntype == "video_from_frames":
+        return _exec_video_from_frames(node, inputs, ctx)
+    if ntype == "video_thumbnail":
+        return _exec_video_thumbnail(node, inputs, ctx)
     # --- 团队协作 (共享任务板, 真实落盘) ---
     if ntype == "team_task_create":
         return _exec_team_task_create(node, inputs, ctx)
@@ -625,8 +666,11 @@ def _ffprobe_meta(path: str) -> Dict[str, Any]:
             meta = None
     if not meta:
         raise ValueError(f"ffprobe 无法解析视频: {path}")
-    vstream: Dict[str, Any] = next((s for s in meta.get("streams", [])
-                    if s.get("codec_type") == "video"), {})
+    streams = meta.get("streams", [])
+    vstream: Dict[str, Any] = next((s for s in streams
+                                    if s.get("codec_type") == "video"), {})
+    astream: Dict[str, Any] = next((s for s in streams
+                                    if s.get("codec_type") == "audio"), {})
     duration = float(meta.get("format", {}).get("duration", 0) or 0)
     rate = vstream.get("r_frame_rate", "0/1")
     try:
@@ -639,7 +683,41 @@ def _ffprobe_meta(path: str) -> Dict[str, Any]:
         "width": int(vstream.get("width", 0) or 0),
         "height": int(vstream.get("height", 0) or 0),
         "codec": vstream.get("codec_name", ""),
+        "has_audio": bool(astream),
+        "audio_codec": astream.get("codec_name", ""),
     }
+
+
+def _has_audio(path: str) -> bool:
+    """探测视频是否含音轨 (解析失败时保守返回 False, 由调用方 fail-closed)。"""
+    try:
+        return bool(_ffprobe_meta(path).get("has_audio"))
+    except ValueError:
+        return False
+
+
+def _atempo_chain(factor: float) -> str:
+    """把任意变速倍率拆成 ffmpeg ``atempo`` 的合法链 (单段支持 0.5~2.0)。
+
+    例: 0.25 → ``atempo=0.5,atempo=0.5``; 3.0 → ``atempo=2.0,atempo=1.5``。
+    """
+    if factor <= 0:
+        raise ValueError("变速倍率必须 > 0 (fail-closed)")
+    parts: List[str] = []
+    remaining = float(factor)
+    while remaining > 2.0:
+        parts.append("atempo=2.0")
+        remaining /= 2.0
+    while remaining < 0.5:
+        parts.append("atempo=0.5")
+        remaining /= 0.5
+    parts.append(f"atempo={remaining:.6f}")
+    return ",".join(parts)
+
+
+def _video_dims(path: str) -> Dict[str, Any]:
+    """取视频宽高/fps/时长/音轨 (concat 归一化与几何节点复用)。"""
+    return _ffprobe_meta(path)
 
 
 def _emit_video(path: str, ctx: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
@@ -709,28 +787,76 @@ def _exec_video_concat(node: FlowNode, inputs: Dict[str, Any],
             clips.append(p)
     if len(clips) < 2:
         raise ValueError("video_concat 需 ≥2 段输入视频 (接 clips 或 video1/video2) (fail-closed)")
-    # concat demuxer 需要清单文件 (同编码 safest); re-encode 保证兼容
     listing = Path(workspace) / "media" / f"concat_{int(time.time() * 1000)}.txt"
     listing.parent.mkdir(parents=True, exist_ok=True)
-    listing.write_text("\n".join(f"file '{c}'" for c in clips), encoding="utf-8")
+
+    def _write_list() -> None:
+        listing.write_text("\n".join(f"file '{c}'" for c in clips), encoding="utf-8")
+
     out = _media_out_path(workspace, ".mp4", "concat")
+    # 1) 首选 stream copy (最快, 要求编码参数一致)
+    _write_list()
     rc, err = _ff_run(["-f", "concat", "-safe", "0", "-i", str(listing),
-                          "-c", "copy", "-movflags", "+faststart", out], timeout=300.0)
+                       "-c", "copy", "-movflags", "+faststart", out], timeout=300.0)
+    if rc != 0:
+        # 2) 重编码 (编码器不同但分辨率/帧率一致)
+        _write_list()
+        rc, err = _ff_run(["-f", "concat", "-safe", "0", "-i", str(listing),
+                           "-c:v", _vcodec(), "-c:a", "aac", "-movflags", "+faststart",
+                           out], timeout=600.0)
+    if rc != 0:
+        # 3) 归一化拼接 (分辨率/帧率/SAR 不一致): scale+pad 到首片尺寸后 concat
+        listing.unlink(missing_ok=True)
+        rc, err = _concat_normalized(clips, out)
     listing.unlink(missing_ok=True)
     if rc != 0:
-        # copy 失败 (编码不一致) → 回退重编码
-        listing.write_text("\n".join(f"file '{c}'" for c in clips), encoding="utf-8")
-        rc, err = _ff_run(["-f", "concat", "-safe", "0", "-i", str(listing),
-                              "-c:v", _vcodec(), "-c:a", "aac", out], timeout=600.0)
-        listing.unlink(missing_ok=True)
-        if rc != 0:
-            raise ValueError(f"video_concat 拼接失败: {err[:200]}")
-    return _emit_video(out, ctx, clips=len(clips))
+        raise ValueError(f"video_concat 拼接失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, clips=len(clips), **meta)
+
+
+def _concat_normalized(clips: List[str], out: str) -> "tuple[int, str]":
+    """把不同分辨率/帧率的视频归一化后拼接 (ffmpeg concat 滤镜)。
+
+    归一化到**首片**的宽高与帧率; 宽高用等比缩放 + 居中补边, 避免拉伸。
+    音轨: 仅当所有片段都有音频时拼接音频, 否则输出纯视频 (诚实降级)。
+    """
+    metas = [_video_dims(c) for c in clips]
+    width = int(metas[0].get("width") or 0) or 1280
+    height = int(metas[0].get("height") or 0) or 720
+    fps = float(metas[0].get("fps") or 0) or 30.0
+    width, height = max(2, width - width % 2), max(2, height - height % 2)
+    parts: List[str] = []
+    for i in range(len(clips)):
+        parts.append(
+            f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease:"
+            f"flags=lanczos,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,"
+            f"setsar=1,fps={fps:g},setpts=PTS-STARTPTS[v{i}]")
+    v_inputs = "".join(f"[v{i}]" for i in range(len(clips)))
+    parts.append(f"{v_inputs}concat=n={len(clips)}:v=1:a=0[v]")
+    maps = ["-map", "[v]"]
+    if all(bool(m.get("has_audio")) for m in metas):
+        for i in range(len(clips)):
+            parts.append(
+                f"[{i}:a]aresample=48000,aformat=sample_fmts=fltp:"
+                f"channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}]")
+        a_inputs = "".join(f"[a{i}]" for i in range(len(clips)))
+        parts.append(f"{a_inputs}concat=n={len(clips)}:v=0:a=1[a]")
+        maps += ["-map", "[a]"]
+    args: List[str] = []
+    for c in clips:
+        args += ["-i", c]
+    args += ["-filter_complex", ";".join(parts), *maps,
+             "-c:v", _vcodec(), "-movflags", "+faststart"]
+    if "[a]" in maps:
+        args += ["-c:a", "aac"]
+    args.append(out)
+    return _ff_run(args, timeout=900.0)
 
 
 def _exec_video_trim(node: FlowNode, inputs: Dict[str, Any],
                      ctx: Dict[str, Any]) -> Dict[str, Any]:
-    """video_trim: 裁剪 [start, end] 秒区间 (stream copy, 快)。"""
+    """video_trim: 裁剪 [start, end] 秒区间 (默认 stream copy; accurate=精确重编码)。"""
     _require_ffmpeg()
 
     workspace = _workspace_of(ctx)
@@ -739,12 +865,18 @@ def _exec_video_trim(node: FlowNode, inputs: Dict[str, Any],
     end = node.params.get("end")
     if start < 0:
         start = 0.0
+    accurate = _as_bool(node.params.get("accurate"))
     args = ["-ss", f"{start:.3f}", "-i", path]
     if end is not None and float(end) > start:
         args += ["-t", f"{float(end) - start:.3f}"]
     out = _media_out_path(workspace, ".mp4", "trim")
-    args += ["-c", "copy", "-movflags", "+faststart", out]
-    rc, err = _ff_run(args, timeout=300.0)
+    if accurate:
+        # 精确切割: 重编码 (copy 只能切到关键帧, 可能多出几秒)
+        args += ["-c:v", _vcodec(), "-c:a", "aac", "-avoid_negative_ts",
+                 "make_zero", "-movflags", "+faststart", out]
+    else:
+        args += ["-c", "copy", "-movflags", "+faststart", out]
+    rc, err = _ff_run(args, timeout=600.0 if accurate else 300.0)
     if rc != 0:
         raise ValueError(f"video_trim 裁剪失败: {err[:200]}")
     meta = _ffprobe_meta(out)
@@ -765,13 +897,22 @@ def _exec_video_speed(node: FlowNode, inputs: Dict[str, Any],
     workspace = _workspace_of(ctx)
     path = _video_input(node, inputs, workspace)
     out = _media_out_path(workspace, ".mp4", "speed")
-    rc, err = _ff_run(["-i", path, "-vf", f"setpts=PTS/{factor}",
-                          "-an", "-c:v", _vcodec(), "-movflags", "+faststart", out],
-                         timeout=300.0)
+    # 默认保留音轨并同步变速 (atempo); 显式 keep_audio=false 时只处理画面。
+    keep_audio = node.params.get("keep_audio")
+    keep_audio = _as_bool(keep_audio, True)
+    if keep_audio and _has_audio(path):
+        fc = (f"[0:v]setpts=PTS/{factor}[v];"
+              f"[0:a]{_atempo_chain(factor)}[a]")
+        args = ["-i", path, "-filter_complex", fc, "-map", "[v]", "-map", "[a]",
+                "-c:v", _vcodec(), "-c:a", "aac", "-movflags", "+faststart", out]
+    else:
+        args = ["-i", path, "-vf", f"setpts=PTS/{factor}", "-an",
+                "-c:v", _vcodec(), "-movflags", "+faststart", out]
+    rc, err = _ff_run(args, timeout=600.0)
     if rc != 0:
         raise ValueError(f"video_speed 变速失败: {err[:200]}")
     meta = _ffprobe_meta(out)
-    return _emit_video(out, ctx, speed_factor=factor, **meta)
+    return _emit_video(out, ctx, speed_factor=factor, keep_audio=keep_audio, **meta)
 
 
 def _exec_video_reverse(node: FlowNode, inputs: Dict[str, Any],
@@ -1167,6 +1308,672 @@ def _exec_video_blend(node: FlowNode, inputs: Dict[str, Any],
         raise ValueError(f"video_blend 混合失败: {err[:200]}")
     meta = _ffprobe_meta(out)
     return _emit_video(out, ctx, mode=mode, opacity=opacity, clips=2, **meta)
+
+
+# ===========================================================================
+# 视频收尾 / 音频 / 转场 / 几何 / 调色 / 合成
+# ---------------------------------------------------------------------------
+# 对齐 ComfyUI 视频生态 (VHS VideoCombine / 音频节点 / xfade 转场 / 几何变换 /
+# 调色 / 水印 / 帧回灌) 的高频收尾环节。全部 ffmpeg 真实执行, 缺 ffmpeg 或
+# 缺输入一律 fail-closed。
+# ===========================================================================
+
+#: 支持的 xfade 转场 (ffmpeg xfade 滤镜的 transition 取值子集)。
+_XFADE_TYPES: tuple[str, ...] = (
+    "fade", "fadeblack", "fadewhite", "fadegrays", "dissolve", "pixelize",
+    "wipeleft", "wiperight", "wipeup", "wipedown",
+    "slideleft", "slideright", "slideup", "slidedown",
+    "circlecrop", "rectcrop", "circleopen", "circleclose",
+    "radial", "smoothleft", "smoothright", "smoothup", "smoothdown",
+    "horzopen", "horzclose", "vertopen", "vertclose",
+    "diagtl", "diagtr", "diagbl", "diagbr", "hlslice", "hrslice",
+    "vuslice", "vdslice", "zoomin", "hblur",
+)
+
+#: 水印九宫格位置 → overlay 坐标表达式 (W/H 主画面, w/h 水印)。
+_WATERMARK_POS: Dict[str, tuple[str, str]] = {
+    "topleft": ("{m}", "{m}"),
+    "top": ("(W-w)/2", "{m}"),
+    "topright": ("W-w-{m}", "{m}"),
+    "left": ("{m}", "(H-h)/2"),
+    "center": ("(W-w)/2", "(H-h)/2"),
+    "right": ("W-w-{m}", "(H-h)/2"),
+    "bottomleft": ("{m}", "H-h-{m}"),
+    "bottom": ("(W-w)/2", "H-h-{m}"),
+    "bottomright": ("W-w-{m}", "H-h-{m}"),
+}
+
+
+def _audio_path_from(value: Any, workspace: str) -> str:
+    """从上游输出/参数解析音频路径 (兼容 audio_tts/audio_music 的 audio 键)。"""
+    if isinstance(value, dict):
+        value = (value.get("out_path") or value.get("audio")
+                 or value.get("path") or value.get("media_rel"))
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    p = Path(value)
+    if not p.is_absolute():
+        p = Path(workspace) / value
+    return str(p)
+
+
+def _even(n: int) -> int:
+    """收敛到 >=2 的偶数 (yuv420p 编码要求宽高为偶数)。"""
+    n = max(2, int(n))
+    return n - (n % 2)
+
+
+def _as_bool(value: Any, default: bool = False) -> bool:
+    """宽松布尔解析 (前端 select 传来的是 "true"/"false" 字符串)。
+
+    ``bool("false")`` 为 True 是经典陷阱; 这里显式识别 false/0/no/off/空串。
+    """
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    s = str(value).strip().lower()
+    if s in ("", "false", "0", "no", "off"):
+        return False
+    return True
+
+
+def _exec_video_save(node: FlowNode, inputs: Dict[str, Any],
+                     ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_save / video_preview: 视频收尾 (对齐 VHS VideoCombine 的落盘语义)。
+
+    - ``video_save`` 带 ``filename_prefix`` 时复制/重命名到 ``media/<prefix>_<ts>``;
+    - ``video_preview`` 若输入已在 ``media/`` 下则原地返回 (不产生副本);
+    - 输入在 workspace 之外时统一复制进 ``media/``, 保证前端可回放。
+    """
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    prefix = str(node.params.get("filename_prefix") or "").strip()
+    preview = node.ntype == "video_preview"
+    media_base = (Path(workspace) / "media").resolve()
+    try:
+        rel = Path(path).resolve().relative_to(media_base)
+        if preview or not prefix:
+            return _emit_video(path, ctx, saved=False, preview=preview,
+                               media_rel=str(rel).replace("\\", "/"))
+    except ValueError:
+        pass  # 不在 media/ 下 → 需要复制
+    media_base.mkdir(parents=True, exist_ok=True)
+    suffix = Path(path).suffix or ".mp4"
+    name = f"{prefix or 'video'}_{int(time.time() * 1000)}{suffix}"
+    out = str(media_base / name)
+    try:
+        import shutil
+
+        shutil.copy2(path, out)
+    except OSError as exc:
+        raise ValueError(f"video_save 复制失败: {exc}") from exc
+    return _emit_video(out, ctx, saved=True, preview=preview)
+
+
+def _exec_video_extract_audio(node: FlowNode, inputs: Dict[str, Any],
+                              ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_extract_audio: 抽取音轨 → wav / m4a (源视频无音轨则 fail-closed)。"""
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    if not _has_audio(path):
+        raise ValueError("video_extract_audio: 源视频没有音频轨 (fail-closed)")
+    fmt = str(node.params.get("format") or "m4a").lower()
+    if fmt not in ("wav", "m4a", "aac"):
+        raise ValueError(f"video_extract_audio format 需为 wav/m4a/aac (收到 {fmt})")
+    out = _media_out_path(workspace, f".{fmt}", "audio")
+    if fmt == "wav":
+        codec = ["-c:a", "pcm_s16le"]
+    else:
+        bitrate = str(node.params.get("bitrate") or "192k")
+        codec = ["-c:a", "aac", "-b:a", bitrate]
+    rc, err = _ff_run(["-i", path, "-vn", *codec, out], timeout=300.0)
+    if rc != 0:
+        raise ValueError(f"video_extract_audio 失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return {"out_path": out, "audio": out, "media_rel": _media_rel(workspace, out),
+            "format": fmt, "duration": meta.get("duration", 0)}
+
+
+def _exec_video_add_audio(node: FlowNode, inputs: Dict[str, Any],
+                          ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_add_audio: 给视频加音轨 (mode=replace 替换 / mix 与原音轨混合)。
+
+    ``loop=true`` (默认) 时循环音轨铺满视频; 未指定 loop 且音轨较短时用 apad
+    补静音到视频结尾, 不会把视频截短。
+    """
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    audio = _audio_path_from(inputs.get("audio") or node.params.get("audio_path"),
+                             workspace)
+    if not audio or not Path(audio).exists():
+        raise ValueError("video_add_audio 缺有效音轨 (接 audio 或给 audio_path) (fail-closed)")
+    mode = str(node.params.get("mode") or "replace").lower()
+    if mode not in ("replace", "mix"):
+        raise ValueError(f"video_add_audio mode 需为 replace/mix (收到 {mode})")
+    if mode == "mix" and not _has_audio(path):
+        mode = "replace"  # 源视频无音轨时 "混合" 等价于替换 (诚实降级)
+    volume = float(node.params.get("volume") or 1.0)
+    audio_volume = float(node.params.get("audio_volume") or 1.0)
+    loop = _as_bool(node.params.get("loop"), True)
+
+    args = ["-i", path]
+    if loop:
+        args += ["-stream_loop", "-1"]
+    args += ["-i", audio]
+    if mode == "replace":
+        fc = f"[1:a]volume={audio_volume},apad[a]"
+        args += ["-filter_complex", fc, "-map", "0:v:0", "-map", "[a]"]
+    else:
+        fc = (f"[0:a]volume={volume}[a0];"
+              f"[1:a]volume={audio_volume},apad[a1];"
+              f"[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]")
+        args += ["-filter_complex", fc, "-map", "0:v:0", "-map", "[a]"]
+    out = _media_out_path(workspace, ".mp4", "mux")
+    args += ["-c:v", "copy", "-c:a", "aac", "-shortest",
+             "-movflags", "+faststart", out]
+    rc, err = _ff_run(args, timeout=600.0)
+    if rc != 0:
+        # copy 失败 (源视频编码不适合 mp4) → 回退重编码
+        args_re = [a for a in args if a not in ("copy",)]
+        idx = args_re.index("-c:v")
+        args_re[idx + 1] = _vcodec()
+        rc, err = _ff_run(args_re, timeout=900.0)
+    if rc != 0:
+        raise ValueError(f"video_add_audio 失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, mode=mode, audio_volume=audio_volume, **meta)
+
+
+def _two_video_inputs(node: FlowNode, inputs: Dict[str, Any], workspace: str,
+                      first_keys: "tuple[str, ...]", second_keys: "tuple[str, ...]",
+                      first_param: str, second_param: str) -> "tuple[str, str]":
+    """解析双视频输入 (转场/混合类节点共用); 缺任一路 fail-closed。"""
+    a_raw = next((inputs[k] for k in first_keys if k in inputs), None)
+    if a_raw is None:
+        a_raw = node.params.get(first_param)
+    b_raw = next((inputs[k] for k in second_keys if k in inputs), None)
+    if b_raw is None:
+        b_raw = node.params.get(second_param)
+    a = _video_path_from(a_raw, workspace)
+    b = _video_path_from(b_raw, workspace)
+    if not a or not Path(a).exists():
+        raise ValueError(f"缺第一路视频输入 ({first_keys[0]}) (fail-closed)")
+    if not b or not Path(b).exists():
+        raise ValueError(f"缺第二路视频输入 ({second_keys[0]}) (fail-closed)")
+    return a, b
+
+
+def _exec_video_transition(node: FlowNode, inputs: Dict[str, Any],
+                           ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_transition: 两段视频 xfade 转场 (对齐 ComfyUI xfade 节点)。
+
+    参数: ``type`` (fade/wipeleft/slideleft/dissolve/...), ``duration`` 秒,
+    ``offset`` (缺省 = 首片时长 - 转场时长)。两片先归一化到同分辨率/帧率,
+    都有音轨时再做 acrossfade, 否则输出纯视频 (返回 ``audio="dropped"``)。
+    """
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    a, b = _two_video_inputs(node, inputs, workspace,
+                             ("video1", "video_a", "video"), ("video2", "video_b", "overlay"),
+                             "video_path", "video_path2")
+    ttype = str(node.params.get("type") or node.params.get("transition") or "fade").lower()
+    if ttype not in _XFADE_TYPES:
+        raise ValueError(f"video_transition 未知转场 {ttype!r} (可用: "
+                         f"{', '.join(_XFADE_TYPES[:12])} ...)")
+    dur = float(node.params.get("duration") or 0.5)
+    if dur <= 0:
+        raise ValueError("video_transition duration 必须 > 0 (fail-closed)")
+    ma, mb = _video_dims(a), _video_dims(b)
+    a_dur = float(ma.get("duration") or 0)
+    if a_dur <= 0:
+        raise ValueError("video_transition 无法读取首片时长 (fail-closed)")
+    offset = float(node.params.get("offset") or max(0.0, a_dur - dur))
+    if offset < 0:
+        raise ValueError("video_transition offset 不能为负 (fail-closed)")
+    width = _even(int(ma.get("width") or 0) or 1280)
+    height = _even(int(ma.get("height") or 0) or 720)
+    fps = float(ma.get("fps") or 0) or 30.0
+    norm = (f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
+            f"fps={fps:g},setpts=PTS-STARTPTS")
+    parts = [f"[0:v]{norm}[v0]", f"[1:v]{norm}[v1]",
+             f"[v0][v1]xfade=transition={ttype}:duration={dur:.3f}:"
+             f"offset={offset:.3f}[v]"]
+    maps = ["-map", "[v]"]
+    audio_mode = "dropped"
+    if bool(ma.get("has_audio")) and bool(mb.get("has_audio")):
+        parts += ["[0:a]asetpts=PTS-STARTPTS[a0]", "[1:a]asetpts=PTS-STARTPTS[a1]",
+                  f"[a0][a1]acrossfade=d={dur:.3f}:c1=tri:c2=tri[a]"]
+        maps += ["-map", "[a]"]
+        audio_mode = "acrossfade"
+    out = _media_out_path(workspace, ".mp4", "transition")
+    args = ["-i", a, "-i", b, "-filter_complex", ";".join(parts), *maps,
+            "-c:v", _vcodec(), "-movflags", "+faststart"]
+    if audio_mode == "acrossfade":
+        args += ["-c:a", "aac"]
+    args.append(out)
+    rc, err = _ff_run(args, timeout=900.0)
+    if rc != 0:
+        raise ValueError(f"video_transition 转场失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, transition=ttype, transition_duration=dur,
+                       offset=offset, audio=audio_mode, clips=2, **meta)
+
+
+def _exec_video_crop(node: FlowNode, inputs: Dict[str, Any],
+                     ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_crop: 裁剪 / 补边 / 拉伸 (支持按宽高比 + 九宫格中心裁剪)。
+
+    mode:
+      * ``crop``    (默认): 按 width/height 或 aspect_ratio 居中裁剪;
+      * ``pad``     : 等比缩放后补边到目标画布 (不裁内容);
+      * ``stretch`` : 直接拉伸到 width×height (会变形, 显式选择才用)。
+    """
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    meta = _video_dims(path)
+    sw = int(meta.get("width") or 0)
+    sh = int(meta.get("height") or 0)
+    if sw <= 0 or sh <= 0:
+        raise ValueError("video_crop 无法读取源视频尺寸 (fail-closed)")
+    mode = str(node.params.get("mode") or "crop").lower()
+    if mode not in ("crop", "pad", "stretch"):
+        raise ValueError(f"video_crop mode 需为 crop/pad/stretch (收到 {mode})")
+    width = int(node.params.get("width") or 0)
+    height = int(node.params.get("height") or 0)
+    aspect = str(node.params.get("aspect_ratio") or "").strip()
+    bg = str(node.params.get("bg") or node.params.get("color") or "black")
+    vf: str
+    if aspect:
+        try:
+            aw_s, ah_s = aspect.split(":")
+            aw, ah = float(aw_s), float(ah_s)
+            if aw <= 0 or ah <= 0:
+                raise ValueError
+        except ValueError as exc:
+            raise ValueError(f"video_crop aspect_ratio 非法: {aspect!r} (需如 9:16)") from exc
+        if mode == "crop":
+            if sw / sh > aw / ah:
+                cw, ch = int(sh * aw / ah), sh
+            else:
+                cw, ch = sw, int(sw * ah / aw)
+            cw, ch = _even(cw), _even(ch)
+            x = max(0, (sw - cw) // 2)
+            y = max(0, (sh - ch) // 2)
+            vf = f"crop={cw}:{ch}:{x}:{y}"
+        else:
+            if width and height:
+                tw, th = _even(width), _even(height)
+            elif sw / sh > aw / ah:
+                th = _even(sh)
+                tw = _even(int(th * aw / ah))
+            else:
+                tw = _even(sw)
+                th = _even(int(tw * ah / aw))
+            if mode == "stretch":
+                vf = f"scale={tw}:{th}:flags=lanczos"
+            else:
+                vf = (f"scale={tw}:{th}:force_original_aspect_ratio=decrease:"
+                      f"flags=lanczos,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:color={bg}")
+    else:
+        if not (width and height):
+            raise ValueError("video_crop 需 width+height 或 aspect_ratio (fail-closed)")
+        tw, th = _even(width), _even(height)
+        if mode == "crop":
+            x = max(0, int(node.params.get("x") or 0))
+            y = max(0, int(node.params.get("y") or 0))
+            vf = f"crop={tw}:{th}:{x}:{y}"
+        elif mode == "pad":
+            vf = (f"scale={tw}:{th}:force_original_aspect_ratio=decrease:"
+                  f"flags=lanczos,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:color={bg}")
+        else:
+            vf = f"scale={tw}:{th}:flags=lanczos"
+    out = _media_out_path(workspace, ".mp4", "crop")
+    rc, err = _ff_run(["-i", path, "-vf", vf, "-c:v", _vcodec(), "-pix_fmt", "yuv420p",
+                       "-c:a", "copy", "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_crop 失败: {err[:200]}")
+    new_meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, mode=mode, **new_meta)
+
+
+def _exec_video_rotate(node: FlowNode, inputs: Dict[str, Any],
+                       ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_rotate: 旋转 (90/180/270) + 水平/垂直翻转。"""
+    rotate = int(node.params.get("rotate") or 0)
+    if rotate not in (0, 90, 180, 270):
+        raise ValueError("video_rotate rotate 需为 0/90/180/270 (fail-closed)")
+    flip = str(node.params.get("flip") or "").lower()
+    if flip in ("horizontal",):
+        flip = "h"
+    if flip in ("vertical",):
+        flip = "v"
+    if flip not in ("", "h", "v", "both"):
+        raise ValueError("video_rotate flip 需为 h/v/both 或留空 (fail-closed)")
+    parts: List[str] = []
+    if rotate == 90:
+        parts.append("transpose=1")
+    elif rotate == 180:
+        parts += ["hflip", "vflip"]
+    elif rotate == 270:
+        parts.append("transpose=2")
+    if flip in ("h", "both"):
+        parts.append("hflip")
+    if flip in ("v", "both"):
+        parts.append("vflip")
+    if not parts:
+        raise ValueError("video_rotate 未指定旋转/翻转 (fail-closed)")
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, ".mp4", "rotate")
+    rc, err = _ff_run(["-i", path, "-vf", ",".join(parts),
+                       "-c:v", _vcodec(), "-c:a", "copy",
+                       "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_rotate 失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, rotate=rotate, flip=flip, **meta)
+
+
+def _exec_video_color(node: FlowNode, inputs: Dict[str, Any],
+                      ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_color: 调色 (亮度/对比度/饱和度/gamma/色相), 全默认则拒绝空操作。"""
+    brightness = float(node.params.get("brightness", 0.0) or 0.0)
+    contrast = float(node.params.get("contrast", 1.0) or 1.0)
+    saturation = float(node.params.get("saturation", 1.0) or 1.0)
+    gamma = float(node.params.get("gamma", 1.0) or 1.0)
+    hue = float(node.params.get("hue", 0.0) or 0.0)
+    if not -1.0 <= brightness <= 1.0:
+        raise ValueError("video_color brightness 需在 -1..1 (fail-closed)")
+    if not 0.0 <= contrast <= 3.0:
+        raise ValueError("video_color contrast 需在 0..3 (fail-closed)")
+    if not 0.0 <= saturation <= 3.0:
+        raise ValueError("video_color saturation 需在 0..3 (fail-closed)")
+    if not 0.1 <= gamma <= 10.0:
+        raise ValueError("video_color gamma 需在 0.1..10 (fail-closed)")
+    if not -180.0 <= hue <= 180.0:
+        raise ValueError("video_color hue 需在 -180..180 度 (fail-closed)")
+    if (brightness == 0.0 and contrast == 1.0 and saturation == 1.0
+            and gamma == 1.0 and hue == 0.0):
+        raise ValueError("video_color 未指定任何调色参数 (fail-closed)")
+    _require_ffmpeg()
+
+    # 主滤镜链: eq (亮度/对比度/饱和度/gamma) + hue (色相)。
+    primary: List[str] = []
+    if (brightness, contrast, saturation, gamma) != (0.0, 1.0, 1.0, 1.0):
+        primary.append(f"eq=brightness={brightness}:contrast={contrast}:"
+                       f"saturation={saturation}:gamma={gamma}")
+    if hue:
+        primary.append(f"hue=h={hue}")
+    # 兜底链: 部分精简 ffmpeg 构建不含 eq。用 curves 近似 b/c/gamma,
+    # 用 hue=s 做饱和度 —— 画质与 eq 非严格等价, 但方向一致且真实生效。
+    fallback: List[str] = []
+    if (brightness, contrast, gamma) != (0.0, 1.0, 1.0):
+        def _curve_y(x: float) -> float:
+            y = ((x ** (1.0 / gamma)) - 0.5) * contrast + 0.5 + brightness
+            return min(1.0, max(0.0, y))
+
+        pts = " ".join(f"{x:.2f}/{_curve_y(x):.4f}" for x in (0.0, 0.25, 0.5, 0.75, 1.0))
+        fallback.append(f"curves=all='{pts}'")
+    if saturation != 1.0 or hue:
+        fallback.append(f"hue=s={saturation}:h={hue}")
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, ".mp4", "color")
+    rc, err = _ff_run(["-i", path, "-vf", ",".join(primary),
+                       "-c:v", _vcodec(), "-c:a", "copy",
+                       "-movflags", "+faststart", out], timeout=600.0)
+    used = "eq"
+    if rc != 0 and fallback and "No such filter" in err:
+        used = "curves"
+        rc, err = _ff_run(["-i", path, "-vf", ",".join(fallback),
+                           "-c:v", _vcodec(), "-c:a", "copy",
+                           "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_color 失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, brightness=brightness, contrast=contrast,
+                       saturation=saturation, gamma=gamma, hue=hue,
+                       filter=used, **meta)
+
+
+def _exec_video_watermark(node: FlowNode, inputs: Dict[str, Any],
+                          ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_watermark: 图片水印叠加 (九宫格位置 + 缩放 + 透明度)。
+
+    ``scale`` ≤1 视为相对视频宽度的比例 (默认 0.2), >1 视为目标像素宽度。
+    水印图片循环铺满整片, ``-shortest`` 保证不超出视频时长。
+    """
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    image = _image_path_from(inputs.get("image") or node.params.get("image_path"),
+                             workspace)
+    if not image or not Path(image).exists():
+        raise ValueError("video_watermark 缺水印图片 (接 image 或给 image_path) (fail-closed)")
+    meta = _video_dims(path)
+    sw = int(meta.get("width") or 0)
+    if sw <= 0:
+        raise ValueError("video_watermark 无法读取源视频宽度 (fail-closed)")
+    scale = float(node.params.get("scale") or 0.2)
+    if scale <= 0:
+        raise ValueError("video_watermark scale 必须 > 0 (fail-closed)")
+    target_w = _even(int(sw * scale) if scale <= 1 else int(scale))
+    opacity = float(node.params.get("opacity") or 1.0)
+    opacity = min(1.0, max(0.0, opacity))
+    margin = max(0, int(node.params.get("margin") or 16))
+    pos = str(node.params.get("position") or "bottomright").lower()
+    if pos not in _WATERMARK_POS:
+        raise ValueError(f"video_watermark position 非法: {pos!r} "
+                         f"(可用: {', '.join(_WATERMARK_POS)})")
+    x_expr, y_expr = _WATERMARK_POS[pos]
+    x_expr = x_expr.replace("{m}", str(margin))
+    y_expr = y_expr.replace("{m}", str(margin))
+    fc = (f"[1:v]scale={target_w}:-1:flags=lanczos,format=rgba,"
+          f"colorchannelmixer=aa={opacity:.3f}[wm];"
+          f"[0:v][wm]overlay={x_expr}:{y_expr}:shortest=1[v]")
+    out = _media_out_path(workspace, ".mp4", "wm")
+    rc, err = _ff_run(["-i", path, "-loop", "1", "-i", image,
+                       "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
+                       "-c:v", _vcodec(), "-c:a", "copy", "-shortest",
+                       "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_watermark 失败: {err[:200]}")
+    new_meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, position=pos, scale=scale, opacity=opacity,
+                       **new_meta)
+
+
+def _exec_video_loop(node: FlowNode, inputs: Dict[str, Any],
+                     ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_loop: 把视频循环拼接 N 次 (默认 2 次)。"""
+    count = int(node.params.get("count") or 2)
+    if count < 2:
+        raise ValueError("video_loop count 必须 ≥2 (fail-closed)")
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, ".mp4", "loop")
+    rc, err = _ff_run(["-stream_loop", str(count - 1), "-i", path,
+                       "-c", "copy", "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        rc, err = _ff_run(["-stream_loop", str(count - 1), "-i", path,
+                           "-c:v", _vcodec(), "-c:a", "aac",
+                           "-movflags", "+faststart", out], timeout=900.0)
+    if rc != 0:
+        raise ValueError(f"video_loop 失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, loops=count, **meta)
+
+
+def _exec_video_from_frames(node: FlowNode, inputs: Dict[str, Any],
+                            ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_from_frames: 帧序列 (+ 可选音轨) → mp4 (逐帧处理回灌的收尾环节)。
+
+    接 ``video_frames`` 的 ``frames`` 列表, 也接受任意图片路径列表 / 单张图。
+    帧应同尺寸 (``video_frames`` 抽出的帧天然同尺寸)。
+    """
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    raw = inputs.get("frames", inputs.get("images"))
+    if raw is None:
+        raw = node.params.get("frames") or node.params.get("images")
+    if isinstance(raw, dict):
+        raw = raw.get("frames") or raw.get("images")
+    items = raw if isinstance(raw, list) else ([raw] if raw else [])
+    frames: List[str] = []
+    for item in items:
+        p = _image_path_from(item, workspace)
+        if p and Path(p).exists():
+            frames.append(p)
+    if not frames:
+        raise ValueError("video_from_frames 无有效帧输入 (接 frames 或给 images) (fail-closed)")
+    fps = float(node.params.get("fps") or 24)
+    if fps <= 0:
+        raise ValueError("video_from_frames fps 必须 > 0 (fail-closed)")
+    audio = _audio_path_from(inputs.get("audio") or node.params.get("audio_path"),
+                             workspace)
+    if audio and not Path(audio).exists():
+        raise ValueError(f"video_from_frames 音轨不存在: {audio} (fail-closed)")
+
+    listing = Path(workspace) / "media" / f".frames_{int(time.time() * 1000)}.txt"
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    lines: List[str] = []
+    for f in frames:
+        lines.append(f"file '{f}'")
+        lines.append(f"duration {1.0 / fps:.6f}")
+    lines.append(f"file '{frames[-1]}'")  # 末帧重复, 让 duration 生效
+    listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = _media_out_path(workspace, ".mp4", "frames")
+    args = ["-f", "concat", "-safe", "0", "-i", str(listing), "-r", f"{fps:g}"]
+    if audio:
+        args += ["-i", audio, "-c:a", "aac", "-af", "apad", "-shortest"]
+    args += ["-c:v", _vcodec(), "-pix_fmt", "yuv420p",
+             "-movflags", "+faststart", out]
+    rc, err = _ff_run(args, timeout=900.0)
+    listing.unlink(missing_ok=True)
+    if rc != 0:
+        raise ValueError(f"video_from_frames 失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, frames=len(frames), target_fps=fps,
+                       with_audio=bool(audio), **meta)
+
+
+def _exec_video_thumbnail(node: FlowNode, inputs: Dict[str, Any],
+                          ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_thumbnail: 抽指定时间点封面图 (对齐 VHS 的帧预览)。"""
+    t = float(node.params.get("t") or 0.0)
+    if t < 0:
+        raise ValueError("video_thumbnail t 不能为负 (fail-closed)")
+    fmt = str(node.params.get("format") or "png").lower()
+    if fmt not in ("png", "jpg", "jpeg"):
+        raise ValueError("video_thumbnail format 需为 png/jpg (fail-closed)")
+    width = int(node.params.get("width") or 0)
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, f".{fmt}", "thumb")
+    args = ["-ss", f"{t:.3f}", "-i", path, "-frames:v", "1", "-y"]
+    if width > 0:
+        args += ["-vf", f"scale={_even(width)}:-1:flags=lanczos"]
+    args.append(out)
+    rc, err = _ff_run(args, timeout=300.0)
+    if rc != 0:
+        raise ValueError(f"video_thumbnail 失败: {err[:200]}")
+    return {"out_path": out, "image": out, "media_rel": _media_rel(workspace, out),
+            "t": t, "width": width or None}
+
+
+# ===========================================================================
+# 本地 ComfyUI 后端 (comfyui_run) —— 驱动用户本机 ComfyUI 的全部本地模型
+# ---------------------------------------------------------------------------
+# 这是「ComfyUI 平替/前端」的关键: 不在 Python 里重造本地推理, 而是把 ComfyUI
+# 当作后端。用户在 ComfyUI 里装好的 Wan2.2 / AnimateDiff / SVD / ControlNet /
+# LoRA / 自定义节点照常使用, Tuan 负责编排、批处理、缓存与统一工作台体验。
+#
+# workflow 必须是 ComfyUI **API 格式** (节点 id → {class_type, inputs})。
+# 浏览器端 UI 格式会被明确拒绝并提示用 "Save (API Format)" 导出 —— 不做猜测性
+# 转换 (fail-closed)。
+# ===========================================================================
+
+def _exec_comfyui_run(node: FlowNode, inputs: Dict[str, Any],
+                      ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """comfyui_run: 提交 ComfyUI workflow → 轮询 → 下载产物。
+
+    参数:
+      * ``workflow`` (dict / JSON 字符串) 或 ``workflow_path`` (JSON 文件路径);
+      * ``server`` (默认 TUAN_COMFYUI_URL / http://127.0.0.1:8188);
+      * ``prompt`` / ``image`` 注入 ``{{prompt}}`` / ``{{image}}`` 占位符;
+      * ``values`` (dict) 注入任意 ``{{key}}`` 占位符;
+      * ``output_node`` (可选) 只下载该节点的输出;
+      * ``timeout`` 执行超时秒数 (默认 1800), ``poll_interval`` 轮询间隔。
+    """
+    from ..media.comfy_client import (
+        ComfyUIClient,
+        ComfyUIError,
+        load_api_workflow,
+        substitute_placeholders,
+    )
+
+    p = node.params
+    workspace = _workspace_of(ctx)
+    wf_raw: Any = p.get("workflow")
+    if wf_raw in (None, "", {}):
+        wf_raw = inputs.get("workflow")
+    if wf_raw in (None, "", {}):
+        wf_raw = p.get("workflow_path")
+    if wf_raw in (None, "", {}):
+        raise ValueError(
+            "comfyui_run 缺 workflow (给 API 格式 workflow / workflow_path) (fail-closed)")
+    try:
+        workflow = load_api_workflow(wf_raw, workspace)
+    except ComfyUIError as exc:
+        raise ValueError(str(exc)) from exc
+
+    values: Dict[str, Any] = {}
+    prompt = str(p.get("prompt") or inputs.get("prompt") or "")
+    if prompt:
+        values.update({"prompt": prompt, "text": prompt})
+    image = _image_path_from(inputs.get("image") or p.get("image_path"), workspace)
+    if image:
+        values.update({"image": image, "image_path": image})
+    extra = p.get("values")
+    if isinstance(extra, dict):
+        values.update(extra)
+    if values:
+        workflow = substitute_placeholders(workflow, values)
+
+    timeout = float(p.get("timeout") or 1800.0)
+    client = ComfyUIClient(
+        str(p.get("server") or ""),
+        timeout=float(p.get("http_timeout") or min(180.0, timeout)),
+        poll_interval=float(p.get("poll_interval") or 1.0),
+    )
+    output_node = str(p.get("output_node") or "").strip()
+    only_nodes = [x.strip() for x in output_node.split(",") if x.strip()] or None
+    try:
+        result = client.run(workflow, workspace, timeout=timeout,
+                            prefix=str(p.get("filename_prefix") or "comfy"),
+                            only_nodes=only_nodes)
+    except ComfyUIError as exc:
+        raise ValueError(str(exc)) from exc
+    result["server"] = client.base_url
+    return result
 
 
 # ===========================================================================

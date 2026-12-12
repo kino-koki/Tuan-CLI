@@ -214,8 +214,28 @@ def _is_dynamic(word: str) -> bool:
     return any(ch in word for ch in "$`*?[]{}" ) or word.startswith("~+") or "..." in word
 
 
+def is_posix_absolute(path: str) -> bool:
+    """POSIX 绝对路径 (``/etc/...``、``/dev/sda``、``/``)。
+
+    Windows 上 ``os.path.abspath`` 会把它误判为当前盘符下的相对路径
+    (``/etc/passwd`` → ``C:\\etc\\passwd``), 使系统骨架判定失效 ——
+    本应 deny 的区外删除/系统写入降级为 ask。以 ``/`` 开头且非盘符/UNC 即命中。
+    """
+    if not path.startswith("/"):
+        return False
+    if len(path) > 2 and path[1] == ":" and path[2] in "/\\":
+        return False
+    return not path.startswith("//")
+
+
 def _resolve(word: str, cwd: str) -> str:
-    """尽力解析成绝对路径 (动态目标也给出一个尽力而为的字符串, 但调用方会标 dynamic)。"""
+    """尽力解析成绝对路径 (动态目标也给出一个尽力而为的字符串, 但调用方会标 dynamic)。
+
+    POSIX 绝对路径原样保留 —— 不交给 ``os.path`` 做 Windows 式规范化,
+    否则 ``/etc`` ``/dev`` 等系统骨架会在 Windows 上被映射进工作区, 效应判定退化。
+    """
+    if is_posix_absolute(word) and not os.name == "posix":
+        return word
     try:
         w = os.path.expanduser(word)
         if not os.path.isabs(w):

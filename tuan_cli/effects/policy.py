@@ -18,7 +18,7 @@ import tempfile
 from collections.abc import Iterable
 
 from .model import Decision, Effect, EffectKind, EffectSet, Severity
-from .parse import _is_secret
+from .parse import _is_secret, is_posix_absolute
 
 _WORKSPACE_INTERNAL_SENSITIVE = (".git/hooks", ".git/config", ".git/fsmonitor")
 
@@ -68,6 +68,13 @@ def _within(path: str, root: str) -> bool:
 _CONTENTS_DELETE = ("find -delete", "find -exec rm", "git clean")
 
 
+def _posix_within(p: str, root: str) -> bool:
+    """POSIX 路径 ``p`` 是否在 POSIX 根 ``root`` 之下 (纯字符串, 不碰 os.path)。"""
+    if p == root:
+        return True
+    return root == "/" and p.startswith("/") or p.startswith(root.rstrip("/") + "/")
+
+
 class CapabilityPolicy:
     """把 EffectSet 翻成 allow/ask/deny。纯函数式, 无状态副作用 (便于单测)。"""
 
@@ -96,6 +103,12 @@ class CapabilityPolicy:
             return "outside"
         if path == "~":
             return "home-root"
+        # POSIX 绝对系统路径 (Windows 上 abspath 会误判): 直接按系统骨架语义处理。
+        if is_posix_absolute(path):
+            for root in _SYSTEM_CRITICAL:
+                if _posix_within(path, root):
+                    return "protected"
+            return "outside"
         # 顺序有讲究: 工作区 → 系统骨架/敏感区 → 家目录 → 临时目录。
         # 把 temp 放在 home 前面时, HOME 落在 /tmp 下的环境 (容器里很常见)
         # 会让 `rm -rf $HOME` 被当成"删临时文件"直接放行。

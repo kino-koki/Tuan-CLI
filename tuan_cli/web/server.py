@@ -66,6 +66,14 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", ""})
 # ---------------- API 冻结准备: 版本化 / 边界 / 统一错误 ----------------
 #: 请求体上限。旧实现直接按 Content-Length 读, 超大 body 会吃满内存。
 MAX_API_BODY_BYTES = 10 * 1024 * 1024
+#: 媒体上传上限 (原始字节流直落盘, 不走 JSON/base64)。短视频/图片足够。
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+#: 允许上传的媒体扩展名 (白名单, 防止把任意文件塞进 media/)。
+_UPLOAD_EXTS = frozenset({
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp",
+    ".mp4", ".webm", ".mov", ".mkv", ".avi",
+    ".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac",
+})
 #: 免鉴权的 /api/* 路径: 登录流程本身 + 版本探测 (只回元信息, 不涉会话/文件)。
 _API_PUBLIC_PREFIXES = ("/api/auth/",)
 _API_PUBLIC_EXACT = frozenset({"/api/meta"})
@@ -243,6 +251,15 @@ def _run_log(workspace: Optional[str] = None) -> Any:
     return _RUN_LOG
 
 
+def _public_job_dict(job: Any) -> dict[str, Any]:
+    """媒体任务对外快照: graph 任务不返回整张图 (params.data), 避免轮询负载过大。"""
+    d = job.to_dict()
+    params = d.get("params")
+    if d.get("kind") == "graph" and isinstance(params, dict):
+        d["params"] = {k: v for k, v in params.items() if k != "data"}
+    return d
+
+
 def analyze_command(command: str) -> dict[str, Any]:
     """对 shell 命令做安全评估 (与 CLI 同一引擎, 同一口径)。"""
     try:
@@ -387,6 +404,86 @@ class _WebHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             log.debug("_WebHandler._read_body(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {}
+
+    def _handle_upload(self) -> None:
+        """POST /api/media/upload: 原始字节流上传 → ``<workspace>/media/uploads/``。
+
+        文件名走 ``X-Tuan-Filename`` 头 (或 ``?name=``), 不经 JSON/base64 ——
+        避免 33% 体积膨胀和 10MB JSON body 上限。白名单扩展名 + 流式落盘 +
+        路径护栏; 字节数不足/超限/非法扩展名一律 fail-closed。
+        """
+        qs = parse_qs(urlparse(self.path).query)
+        raw_name = self.headers.get("X-Tuan-Filename", "") or (qs.get("name") or [""])[0]
+        name = Path(str(raw_name)).name  # 去掉任何目录分量
+        if not name or name in (".", ".."):
+            self._json(400, {"ok": False,
+                             "error": "缺少文件名 (X-Tuan-Filename 头)"})
+            return
+        suffix = Path(name).suffix.lower()
+        if suffix not in _UPLOAD_EXTS:
+            self._json(400, {"ok": False,
+                             "error": f"不支持的媒体类型: {suffix or '(无扩展名)'}"})
+            return
+        raw_len = self.headers.get("Content-Length", 0) or 0
+        try:
+            length = int(raw_len)
+        except (TypeError, ValueError):
+            self._json(400, {"ok": False, "error": "无效的 Content-Length"})
+            return
+        if length <= 0:
+            self._json(400, {"ok": False, "error": "上传内容为空"})
+            return
+        if length > MAX_UPLOAD_BYTES:
+            self._json(413, {"ok": False,
+                             "error": f"上传过大 (上限 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB)"})
+            return
+        workspace = Path(self._owner.workspace or ".")
+        upload_dir = (workspace / "media" / "uploads").resolve()
+        try:
+            upload_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self._json(500, {"ok": False, "error": f"创建上传目录失败: {exc}"})
+            return
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).stem)[:60] or "upload"
+        target = (upload_dir / f"{stem}_{int(time.time() * 1000)}{suffix}").resolve()
+        try:
+            target.relative_to(upload_dir)  # 路径护栏 (符号链接/异常名)
+        except ValueError:
+            self._json(400, {"ok": False, "error": "上传路径越界"})
+            return
+        tmp = target.with_suffix(target.suffix + ".part")
+        remaining, written = length, 0
+        try:
+            with tmp.open("wb") as fh:
+                while remaining > 0:
+                    chunk = self.rfile.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    written += len(chunk)
+                    remaining -= len(chunk)
+            if written != length:
+                tmp.unlink(missing_ok=True)
+                self._json(400, {"ok": False, "error": "上传中断: 字节数不足"})
+                return
+            tmp.replace(target)
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            self._json(500, {"ok": False, "error": f"写入上传文件失败: {exc}"})
+            return
+        if suffix in (".mp4", ".webm", ".mov", ".mkv", ".avi"):
+            kind = "video"
+        elif suffix in (".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac"):
+            kind = "audio"
+        else:
+            kind = "image"
+        try:
+            rel = target.relative_to((workspace / "media").resolve())
+            media_rel = str(rel).replace("\\", "/")
+        except ValueError:
+            media_rel = target.name
+        self._json(200, {"ok": True, "path": str(target), "media_rel": media_rel,
+                         "size": written, "kind": kind, "filename": name})
 
     def log_message(self, fmt: str, *args: Any) -> None:  # 静默访问日志
         pass
@@ -838,6 +935,24 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "providers": providers,
                              "image_models": image_models, "video_models": video_models})
             return
+        if path == "/api/comfy/status":
+            # 本地 ComfyUI 健康探测 (供工作台顶部状态显示; 永不抛异常)
+            from ..media.comfy_client import ComfyUIClient
+            client = ComfyUIClient()
+            ok, detail = client.available()
+            self._json(200, {"ok": True, "available": ok, "detail": detail,
+                             "url": client.base_url})
+            return
+        if path == "/api/graph/job":
+            qs = parse_qs(parsed.query)
+            jid = (qs.get("id") or [""])[0]
+            mq = self._owner._media_queue
+            job = mq.get(jid) if mq else None
+            if job is None:
+                self._json(404, {"ok": False, "error": f"任务 {jid!r} 不存在"})
+                return
+            self._json(200, {"ok": True, "job": _public_job_dict(job)})
+            return
         if path == "/api/graph/validate":
             qs = parse_qs(parsed.query)
             gid = (qs.get("id") or [""])[0]
@@ -871,8 +986,11 @@ class _WebHandler(BaseHTTPRequestHandler):
             status_filter = (qs.get("status") or [""])[0] or None
             limit = int((qs.get("limit") or ["50"])[0])
             mq = self._owner._media_queue
-            self._json(200, {"ok": True,
-                             "jobs": mq.list_jobs(limit=limit, status=status_filter) if mq else [],
+            jobs = mq.list_jobs(limit=limit, status=status_filter) if mq else []
+            for d in jobs:
+                if d.get("kind") == "graph" and isinstance(d.get("params"), dict):
+                    d["params"] = {k: v for k, v in d["params"].items() if k != "data"}
+            self._json(200, {"ok": True, "jobs": jobs,
                              "stats": mq.stats() if mq else {}})
             return
         if path == "/api/media/job":
@@ -883,7 +1001,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             if media_job is None:
                 self._json(404, {"ok": False, "error": f"任务 {jid!r} 不存在"})
                 return
-            self._json(200, {"ok": True, "job": media_job.to_dict()})
+            self._json(200, {"ok": True, "job": _public_job_dict(media_job)})
             return
         if path == "/api/media/stats":
             mq = self._owner._media_queue
@@ -945,6 +1063,10 @@ class _WebHandler(BaseHTTPRequestHandler):
             if not self._origin_allowed():
                 self._json(403, {"ok": False, "error": "跨源请求已被拒绝"})
                 return
+        if path == "/api/media/upload":
+            # 原始字节流上传 (不走 _read_body 的 JSON/10MB 限制)
+            self._handle_upload()
+            return
         if path == "/api/chat":
             self._chat()
             return
@@ -1322,6 +1444,47 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(exc)})
                 return
             self._json(200, {"ok": True, "graph": record})
+            return
+        if path == "/api/graph/submit":
+            # 后台异步跑图: 长耗时视频生成不阻塞 HTTP 请求线程; 前端轮询
+            # /api/graph/job?id= 取状态与结果, 可用 /api/graph/cancel 取消。
+            body = self._read_body()
+            data = body.get("data")
+            if not isinstance(data, dict):
+                self._json(400, {"ok": False, "error": "data 必须是对象 (fail-closed)"})
+                return
+            mq = self._owner._media_queue
+            if mq is None:
+                self._json(503, {"ok": False, "error": "媒体队列未初始化"})
+                return
+            gid = str(body.get("graph_id") or "")
+            gname = str(body.get("name") or "")
+            force = bool(body.get("force"))
+            from .graph_api import run_graph
+
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                try:
+                    out = run_graph(p["data"], force=force,
+                                    workspace=self._owner.workspace)
+                except Exception as exc:  # noqa: BLE001
+                    self._safe_record_run(gid, gname, False, str(exc), {}, data)
+                    raise
+                self._safe_record_run(gid, gname, True, None,
+                                      self._summarize_run(out), data)
+                return out
+
+            job = mq.submit("graph", {"data": data, "graph_id": gid,
+                                      "name": gname, "force": force}, fn)
+            self._json(200, {"ok": True, "job_id": job.id, "kind": "graph"})
+            return
+        if path == "/api/graph/cancel":
+            body = self._read_body()
+            jid = str(body.get("job_id") or body.get("id") or "")
+            mq = self._owner._media_queue
+            if mq is None or not mq.cancel(jid):
+                self._json(404, {"ok": False, "error": f"任务 {jid!r} 不可取消"})
+                return
+            self._json(200, {"ok": True, "job_id": jid})
             return
         if path == "/api/graph/run":
             body = self._read_body()

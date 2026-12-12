@@ -188,6 +188,77 @@ class TestMediaQueueHttp:
                 srv._httpd.server_close()
 
 
+class TestMediaQueueKindsReal:
+    """真实 _build_media_fn: encode(图→mp4) 与 codeanim(project→mp4) 两类此前
+    仅在错误信息里被广播、实际未实现的 kind。"""
+
+    def test_codeanim_kind(self, tmp_path):
+        from tuan_cli.web.code_anim_render import find_ffmpeg
+        if not find_ffmpeg():
+            import pytest
+            pytest.skip("ffmpeg 不可用")
+        srv, base = _start(tmp_path)
+        try:
+            proj = {"width": 320, "height": 180, "fps": 6, "duration": 0.5,
+                    "nodes": [{"type": "bg", "start": 0, "end": 0.5,
+                               "props": {"type": "solid", "color": "#000000"}}]}
+            status, res = _post(base, "/api/media/submit",
+                                {"kind": "codeanim",
+                                 "params": {"project_json": proj,
+                                            "out_path": "media/ca.mp4"}})
+            assert status == 200 and res["ok"], res
+            job = _wait_job(base, res["job_id"])
+            assert job["status"] == "done", job
+            assert (tmp_path / "media" / "ca.mp4").exists()
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_encode_kind(self, tmp_path):
+        from tuan_cli.web.code_anim_render import find_ffmpeg
+        if not find_ffmpeg():
+            import pytest
+            pytest.skip("ffmpeg 不可用")
+        from PIL import Image
+        imgs = []
+        for i, c in enumerate([(255, 0, 0), (0, 255, 0), (0, 0, 255)]):
+            p = tmp_path / f"f{i}.png"
+            Image.new("RGB", (64, 48), c).save(p)
+            imgs.append(str(p))
+        srv, base = _start(tmp_path)
+        try:
+            status, res = _post(base, "/api/media/submit",
+                                {"kind": "encode",
+                                 "params": {"images": imgs, "fps": 10,
+                                            "duration": 0.3,
+                                            "out_path": "media/seq.mp4"}})
+            assert status == 200 and res["ok"], res
+            job = _wait_job(base, res["job_id"])
+            assert job["status"] == "done", job
+            out = tmp_path / "media" / "seq.mp4"
+            assert out.exists() and out.stat().st_size > 100
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_encode_empty_images_fail_closed(self, tmp_path):
+        srv, base = _start(tmp_path)
+        try:
+            status, res = _post(base, "/api/media/submit",
+                                {"kind": "encode", "params": {"images": []}})
+            assert status == 200 and res["ok"]
+            # 校验在执行期发生 (与 t2i 一致): 任务必须落到 error, 不静默产出空 mp4
+            job = _wait_job(base, res["job_id"])
+            assert job["status"] == "error", job
+            assert "images" in (job.get("error") or "")
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+
 class TestGraphInterop:
     """媒体工作台 ↔ 节点图编辑器互通: 双向链接 + 调色板覆盖全部 Comfy 节点类型。"""
 

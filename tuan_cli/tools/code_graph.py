@@ -380,7 +380,9 @@ def knowledge_graph_export(
     返回: 写入结果的人可读摘要。
     """
     from ..context.knowledge_graph import build_graph
-    from ..context.graph_export import detect_surprises, to_graph_json, to_html, to_svg
+    from ..context.graph_export import (
+        detect_surprises, force_layout, to_graph_json, to_html, to_svg,
+    )
 
     import json as _json
 
@@ -389,12 +391,14 @@ def knowledge_graph_export(
     fmt = fmt.lower()
 
     if fmt in ("graph.json", "json"):
-        data = to_graph_json(kg)
+        # 渲染就绪: 带力导向布局 pos + 意外连接 surprises (对齐 graphify 导出即视图)。
+        data = to_graph_json(kg, layout=force_layout(kg),
+                             surprises=detect_surprises(kg))
         body = _json.dumps(data, ensure_ascii=False, indent=2)
         out = filename or "graph.json"
         _write_artifact(root, out, body)
         return (f"已导出 {data['schema']} v{data['version']}: {data['stats']['node_count']} 节点 / "
-                f"{data['stats']['edge_count']} 边 → {root}/{out}")
+                f"{data['stats']['edge_count']} 边 (含布局+意外连接) → {root}/{out}")
     if fmt in ("graph.svg", "svg"):
         body = to_svg(kg)
         out = filename or "graph.svg"

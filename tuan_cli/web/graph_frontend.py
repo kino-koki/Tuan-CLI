@@ -104,8 +104,14 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
   <input id="gname" placeholder="图名称 (如 demo)" value="demo">
   <button id="saveBtn" class="primary">保存</button>
   <button id="runBtn" class="primary">运行</button>
+  <button id="runAsyncBtn" class="primary">后台运行</button>
+  <button id="cancelBtn">取消</button>
   <button id="validateBtn">校验</button>
   <button id="clearBtn" class="danger">清空</button>
+  <div class="sp"></div>
+  <button id="uploadBtn">上传媒体</button>
+  <input type="file" id="uploadFile" accept="video/*,image/*,audio/*" style="display:none">
+  <span id="comfyStatus" title="点击重新检测本地 ComfyUI" style="font-size:12px;color:var(--muted);cursor:pointer;">ComfyUI: 检测中…</span>
   <div class="sp"></div>
   <button id="presetBtn">载入示例</button>
   <select id="presetList"></select>
@@ -215,11 +221,67 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
       <small>光流插值</small></div>
     <div class="palette-item" draggable="true" data-type="video_blend">video_blend
       <small>视频叠加混合</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">本地 ComfyUI</h4>
+    <div class="palette-item" draggable="true" data-type="comfyui_run">comfyui_run
+      <small>驱动本机 ComfyUI (API 格式 workflow)</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">视频收尾 / 音频 / 合成</h4>
+    <div class="palette-item" draggable="true" data-type="video_save">video_save
+      <small>收尾保存 (显式命名)</small></div>
+    <div class="palette-item" draggable="true" data-type="video_preview">video_preview
+      <small>收尾预览</small></div>
+    <div class="palette-item" draggable="true" data-type="video_extract_audio">video_extract_audio
+      <small>抽取音轨</small></div>
+    <div class="palette-item" draggable="true" data-type="video_add_audio">video_add_audio
+      <small>加音轨 (替换/混合)</small></div>
+    <div class="palette-item" draggable="true" data-type="video_transition">video_transition
+      <small>双片 xfade 转场</small></div>
+    <div class="palette-item" draggable="true" data-type="video_crop">video_crop
+      <small>裁剪/补边/拉伸</small></div>
+    <div class="palette-item" draggable="true" data-type="video_rotate">video_rotate
+      <small>旋转/翻转</small></div>
+    <div class="palette-item" draggable="true" data-type="video_color">video_color
+      <small>调色 (亮度/对比度/饱和度)</small></div>
+    <div class="palette-item" draggable="true" data-type="video_watermark">video_watermark
+      <small>图片水印</small></div>
+    <div class="palette-item" draggable="true" data-type="video_loop">video_loop
+      <small>循环 N 次</small></div>
+    <div class="palette-item" draggable="true" data-type="video_from_frames">video_from_frames
+      <small>帧序列 + 音轨 → mp4</small></div>
+    <div class="palette-item" draggable="true" data-type="video_thumbnail">video_thumbnail
+      <small>抽封面图</small></div>
     <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">团队协作</h4>
     <div class="palette-item" draggable="true" data-type="team_task_create">team_task_create
       <small>建共享任务板任务</small></div>
     <div class="palette-item" draggable="true" data-type="team_task_assign">team_task_assign
       <small>改派任务 (接上游 task)</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">Comfy · 视频增强</h4>
+    <div class="palette-item" draggable="true" data-type="video_save">video_save
+      <small>收尾保存</small></div>
+    <div class="palette-item" draggable="true" data-type="video_preview">video_preview
+      <small>收尾预览</small></div>
+    <div class="palette-item" draggable="true" data-type="video_extract_audio">video_extract_audio
+      <small>抽音轨</small></div>
+    <div class="palette-item" draggable="true" data-type="video_add_audio">video_add_audio
+      <small>加音轨 (替换/混合)</small></div>
+    <div class="palette-item" draggable="true" data-type="video_transition">video_transition
+      <small>双片转场 (xfade)</small></div>
+    <div class="palette-item" draggable="true" data-type="video_crop">video_crop
+      <small>裁剪/补边/拉伸</small></div>
+    <div class="palette-item" draggable="true" data-type="video_rotate">video_rotate
+      <small>旋转/翻转</small></div>
+    <div class="palette-item" draggable="true" data-type="video_color">video_color
+      <small>亮度/对比度/饱和度</small></div>
+    <div class="palette-item" draggable="true" data-type="video_watermark">video_watermark
+      <small>图片水印</small></div>
+    <div class="palette-item" draggable="true" data-type="video_loop">video_loop
+      <small>循环 N 次</small></div>
+    <div class="palette-item" draggable="true" data-type="video_from_frames">video_from_frames
+      <small>帧序列→mp4</small></div>
+    <div class="palette-item" draggable="true" data-type="video_thumbnail">video_thumbnail
+      <small>抽封面图</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">ComfyUI 远端</h4>
+    <div class="palette-item" draggable="true" data-type="comfyui_run">comfyui_run
+      <small>提交 ComfyUI workflow</small></div>
   </aside>
   <div id="canvas"></div>
   <div id="results">
@@ -336,6 +398,65 @@ const COMFY_META = {
   video_blend:{i:["video","overlay"], o:["video"], p:{mode:"overlay", opacity:1.0, overlay_path:""},
     f:[["mode","混合模式","select",["overlay","screen","multiply","lighten","darken","softlight"]],
        ["opacity","不透明度 0-1","number"],["overlay_path","前景路径(留空=接 overlay)","text"]]},
+  // ---- 本地 ComfyUI 后端 (API 格式 workflow; 需本机 ComfyUI 已启动) ----
+  comfyui_run:{i:["workflow","image"], o:["video","image","out_path"],
+    p:{workflow:{}, workflow_path:"", server:"", prompt:"", image_path:"",
+       output_node:"", timeout:1800, poll_interval:1.0, filename_prefix:"comfy"},
+    f:[["server","ComfyUI 地址 (留空=TUAN_COMFYUI_URL/8188)","text"],
+       ["workflow_path","workflow 文件路径 (API 格式 JSON)","text"],
+       ["workflow","workflow JSON (API 格式, 非 UI 格式)","json"],
+       ["prompt","注入 {{prompt}} 的提示词","textarea"],
+       ["image_path","注入 {{image}} 的图片 (留空=接上游 image)","text"],
+       ["output_node","只取该节点输出 (可选)","text"],
+       ["timeout","执行超时(秒)","number"],["poll_interval","轮询间隔(秒)","number"],
+       ["filename_prefix","文件名前缀","text"]],
+    note:"ComfyUI 需已启动; 用开发模式 Save (API Format) 导出 workflow"},
+  // ---- 视频收尾 / 音频 / 转场 / 几何 / 调色 / 合成 ----
+  video_save:{i:["video"], o:["video"], p:{filename_prefix:""},
+    f:[["filename_prefix","文件名前缀 (留空=原地)","text"]]},
+  video_preview:{i:["video"], o:["video"], p:{}, f:[]},
+  video_extract_audio:{i:["video"], o:["audio"], p:{format:"m4a", bitrate:"192k"},
+    f:[["format","格式","select",["m4a","wav","aac"]],["bitrate","码率","text"]]},
+  video_add_audio:{i:["video","audio"], o:["video"],
+    p:{mode:"replace", volume:1.0, audio_volume:1.0, loop:true, audio_path:""},
+    f:[["mode","模式","select",["replace","mix"]],
+       ["volume","原音轨音量","number"],["audio_volume","新音轨音量","number"],
+       ["loop","循环音轨铺满视频","bool"],
+       ["audio_path","音轨路径 (留空=接上游 audio)","text"]]},
+  video_transition:{i:["video1","video2"], o:["video"], p:{type:"fade", duration:0.5, offset:0},
+    f:[["type","转场","select",["fade","fadeblack","dissolve","pixelize",
+       "wipeleft","wiperight","wipeup","wipedown","slideleft","slideright",
+       "slideup","slidedown","circleopen","circleclose","zoomin","hblur"]],
+       ["duration","转场时长(秒)","number"],
+       ["offset","起始偏移 (0=首片结尾-时长)","number"]]},
+  video_crop:{i:["video"], o:["video"],
+    p:{mode:"crop", width:0, height:0, x:0, y:0, aspect_ratio:"", bg:"black"},
+    f:[["mode","模式","select",["crop","pad","stretch"]],
+       ["aspect_ratio","宽高比 (如 9:16, 可留空)","text"],
+       ["width","宽 (0=按比例)","number"],["height","高 (0=按比例)","number"],
+       ["x","裁剪 x","number"],["y","裁剪 y","number"],["bg","补边颜色","text"]]},
+  video_rotate:{i:["video"], o:["video"], p:{rotate:90, flip:""},
+    f:[["rotate","旋转","select",[0,90,180,270]],
+       ["flip","翻转","select",["","h","v","both"]]]},
+  video_color:{i:["video"], o:["video"],
+    p:{brightness:0.0, contrast:1.0, saturation:1.0, gamma:1.0, hue:0.0},
+    f:[["brightness","亮度 -1..1","number"],["contrast","对比度 0..3","number"],
+       ["saturation","饱和度 0..3","number"],["gamma","gamma 0.1..10","number"],
+       ["hue","色相 -180..180","number"]]},
+  video_watermark:{i:["video","image"], o:["video"],
+    p:{position:"bottomright", scale:0.2, opacity:1.0, margin:16, image_path:""},
+    f:[["position","位置","select",["topleft","top","topright","left","center",
+       "right","bottomleft","bottom","bottomright"]],
+       ["scale","缩放 (≤1=视频宽度比例)","number"],["opacity","透明度 0-1","number"],
+       ["margin","边距(px)","number"],
+       ["image_path","水印图 (留空=接上游 image)","text"]]},
+  video_loop:{i:["video"], o:["video"], p:{count:2},
+    f:[["count","循环次数 (≥2)","number"]]},
+  video_from_frames:{i:["frames","audio"], o:["video"], p:{fps:24, audio_path:""},
+    f:[["fps","帧率","number"],["audio_path","音轨路径 (留空=接上游 audio)","text"]]},
+  video_thumbnail:{i:["video"], o:["image"], p:{t:0, format:"png", width:0},
+    f:[["t","时间点(秒)","number"],["format","格式","select",["png","jpg"]],
+       ["width","宽 (0=原始)","number"]]},
   // ---- 团队协作 (共享任务板, 真实落盘 .tuan/task_board.json) ----
   team_task_create:{i:[], o:["task"],
     p:{title:"", assignee:"", desc:"", priority:"normal", actor:"graph"},
@@ -347,6 +468,50 @@ const COMFY_META = {
     p:{task_id:"", assignee:"", actor:"graph"},
     f:[["task_id","任务 id (留空=接上游 task)","text"],
        ["assignee","改派给 (成员 id)","text"],["actor","操作者 (默认 graph)","text"]]},
+  // ---- 视频增强 / 收尾 / ComfyUI 远端运行 ----
+  comfyui_run:{i:["workflow","prompt","image"], o:["video"],
+    p:{workflow_path:"", prompt:"", image_path:""},
+    f:[["workflow_path","API 格式 workflow 路径","text"],["prompt","prompt 占位替换","textarea"],
+       ["image_path","源图 (留空=接上游 image)","text"]],
+    honest:"需本地 ComfyUI 服务 (COMFYUI_URL), 未配置时 fail-closed"},
+  video_save:{i:["video"], o:["video"], p:{filename_prefix:""},
+    f:[["filename_prefix","文件名前缀 (留空=原样)","text"]]},
+  video_preview:{i:["video"], o:["video"], p:{}, f:[]},
+  video_extract_audio:{i:["video"], o:["audio"], p:{format:"wav", bitrate:""},
+    f:[["format","格式","select",["wav","m4a","aac"]],["bitrate","码率 (如 192k)","text"]]},
+  video_add_audio:{i:["video","audio"], o:["video"],
+    p:{audio_path:"", mode:"replace", volume:1.0, audio_volume:1.0},
+    f:[["audio_path","音轨路径 (留空=接上游 audio)","text"],
+       ["mode","模式","select",["replace","mix"]],["volume","新音轨音量","number"],
+       ["audio_volume","原音轨音量 (mix)","number"]]},
+  video_transition:{i:["video1","video2"], o:["video"],
+    p:{type:"fade", duration:0.5, offset:0},
+    f:[["type","转场类型","select",["fade","wipeleft","wiperight","slideleft","slideup","circleopen"]],
+       ["duration","时长(秒)","number"],["offset","起点(秒, 0=自动)","number"]]},
+  video_crop:{i:["video"], o:["video"],
+    p:{mode:"crop", width:0, height:0, aspect_ratio:"", x:0, y:0, bg:"black"},
+    f:[["mode","模式","select",["crop","pad","stretch"]],["width","宽 (0=自动)","number"],
+       ["height","高 (0=自动)","number"],["aspect_ratio","宽高比 (如 9:16)","text"],
+       ["bg","补边色","text"]]},
+  video_rotate:{i:["video"], o:["video"], p:{rotate:90, flip:""},
+    f:[["rotate","旋转","select",["90","180","270"]],["flip","翻转","select",["","h","v"]]]},
+  video_color:{i:["video"], o:["video"],
+    p:{brightness:0.0, contrast:1.0, saturation:1.0, gamma:1.0, hue:0.0},
+    f:[["brightness","亮度 (-1..1)","number"],["contrast","对比度","number"],
+       ["saturation","饱和度","number"],["gamma","gamma","number"],["hue","色相","number"]]},
+  video_watermark:{i:["video","image"], o:["video"],
+    p:{image_path:"", position:"bottom_right", scale:0.2, opacity:0.8, margin:20},
+    f:[["image_path","水印图 (留空=接上游 image)","text"],
+       ["position","位置","select",["top_left","top_right","bottom_left","bottom_right","center"]],
+       ["scale","缩放 0-1","number"],["opacity","不透明度 0-1","number"],["margin","边距 px","number"]]},
+  video_loop:{i:["video"], o:["video"], p:{count:2}, f:[["count","循环次数","number"]]},
+  video_from_frames:{i:["images","audio"], o:["video"],
+    p:{images:"", fps:24, audio_path:""},
+    f:[["images","帧目录/序列 (留空=接上游)","text"],["fps","帧率","number"],
+       ["audio_path","音轨路径 (可选)","text"]]},
+  video_thumbnail:{i:["video"], o:["image"], p:{t:0, width:0, format:"jpg"},
+    f:[["t","时间点(秒)","number"],["width","宽 (0=原始)","number"],
+       ["format","格式","select",["jpg","png"]]]},
 };
 // 规范化到 NODE_META 契约 ({inputs, outputs, params}), 供 addNode/collectGraph 复用;
 // 检查器字段仍留在 COMFY_META 里 (comfyBody 直接读 f/honest/note)。
@@ -473,8 +638,15 @@ function bodyFor(n){
 function comfyField(f, p){
   const k = f[0], label = f[1], type = f[2], opts = f[3] || [];
   const v = p[k];
-  const val = (v==null ? "" : String(v));
+  const val = (v==null ? "" : (type==="json" && typeof v!=="string" ? JSON.stringify(v, null, 2) : String(v)));
   if(type === "textarea") return `<label>${esc(label)}</label><textarea data-param="${esc(k)}">${esc(val)}</textarea>`;
+  if(type === "json") return `<label>${esc(label)}</label><textarea data-param="${esc(k)}" data-json="1">${esc(val)}</textarea>`;
+  if(type === "bool"){
+    const truth = (v===true || String(v).toLowerCase()==="true" || String(v)==="1");
+    return `<label>${esc(label)}</label><select data-param="${esc(k)}">
+      <option value="true" ${truth?"selected":""}>true</option>
+      <option value="false" ${truth?"":"selected"}>false</option></select>`;
+  }
   if(type === "select") return `<label>${esc(label)}</label><select data-param="${esc(k)}">${
       opts.map(o => `<option value="${esc(o)}" ${val===String(o)?"selected":""}>${esc(o)}</option>`).join("")
     }</select>`;
@@ -604,13 +776,13 @@ $("#validateBtn").onclick = async () => {
   const v = await api("/api/graph/validate?id="+encodeURIComponent(id));
   bar(v.ok && v.valid ? "图合法" : "校验失败: "+(v.error||""), v.ok && v.valid);
 };
-$("#runBtn").onclick = async () => {
-  const data = collectGraph();
+function clearResults(){
   $("#logs").innerHTML=""; $("#nodeOuts").innerHTML=""; $("#media").innerHTML="";
   nodeStatus = {};  // 阶段23: 运行前清空节点状态
-  const res = await api("/api/graph/run", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({data, graph_id: $("#gname").value.trim() || "demo",
-                          name: $("#gname").value.trim() || "demo"})});
+  lastMedia = null; updateMediaBar();
+}
+// 统一渲染一次运行结果 (同步 /api/graph/run 与后台任务共用)
+function renderRunResult(res){
   // 阶段23: 按 logs 权威状态给节点上色 (ok→绿 / failed→红)
   (res.logs||[]).forEach(l => { if(l.node_id && l.status) nodeStatus[l.node_id] = (l.status==="ok"||l.status==="completed") ? "ok" : (l.status==="failed" ? "failed" : ""); });
   render();
@@ -619,13 +791,12 @@ $("#runBtn").onclick = async () => {
   refreshRuns();
   (res.logs||[]).forEach(showLog);
   Object.entries(res.results||{}).forEach(([k,v]) => showOut(k,v));
-  // 找 codeanim / diffusion / audio 产物 → 预览 (用 media_rel 拼 /api/media 以便 HTTP 回放)
-  lastMedia = null;
+  // 找 codeanim / diffusion / audio / 视频节点产物 → 预览 (用 media_rel 拼 /api/media)
   Object.entries(res.results||{}).forEach(([k,v]) => {
     if(v && (v.media_rel || v.out_path || (v.png_data_url&&v.png_data_url.startsWith("data:")))){
       const rel = String(v.media_rel || v.out_path || "");
-      const isVid = /\\.(mp4|webm)$/i.test(rel);
-      const isAud = /\\.(wav|mp3|ogg|flac)$/i.test(rel);
+      const isVid = /\\.(mp4|webm|mov|mkv|avi|gif)$/i.test(rel);
+      const isAud = /\\.(wav|mp3|ogg|flac|m4a|aac)$/i.test(rel);
       let url = null, name = k+".bin", ctype = "application/octet-stream";
       if(v.media_rel){
         url = "/api/media?path="+encodeURIComponent(v.media_rel);
@@ -649,6 +820,53 @@ $("#runBtn").onclick = async () => {
     }
   });
   updateMediaBar();
+}
+$("#runBtn").onclick = async () => {
+  const data = collectGraph();
+  clearResults();
+  const res = await api("/api/graph/run", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({data, graph_id: $("#gname").value.trim() || "demo",
+                          name: $("#gname").value.trim() || "demo"})});
+  renderRunResult(res);
+};
+// ---- 后台运行: 长耗时视频生成不阻塞页面, 轮询任务状态 ----
+let pollTimer = null, pollJobId = null;
+function stopPolling(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
+$("#runAsyncBtn").onclick = async () => {
+  const data = collectGraph();
+  clearResults(); stopPolling();
+  const res = await api("/api/graph/submit", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({data, graph_id: $("#gname").value.trim() || "demo",
+                          name: $("#gname").value.trim() || "demo"})});
+  if(!res.ok){ bar("提交后台任务失败: "+(res.error||""), false); return; }
+  pollJobId = res.job_id;
+  bar("已提交后台任务 "+pollJobId+" · 运行中…", true);
+  pollTimer = setInterval(async () => {
+    const r = await api("/api/graph/job?id="+encodeURIComponent(pollJobId));
+    if(!r.ok){ stopPolling(); bar("查询后台任务失败: "+(r.error||""), false); return; }
+    const job = r.job || {};
+    if(job.status === "pending" || job.status === "running"){
+      bar(`后台运行中 · ${job.status} · ${Math.round(job.elapsed||0)}s`, true);
+      return;
+    }
+    stopPolling();
+    if(job.status === "done"){
+      const out = job.result || {};
+      renderRunResult({ok:true, results:out.results, logs:out.logs, nodes:out.nodes});
+      bar("后台运行完成 · "+Object.keys(out.results||{}).length+" 节点", true);
+    } else {
+      bar("后台运行失败 (fail-closed): "+(job.error||""), false);
+      showLog({node_id:"-", status:"failed", message:job.error});
+      refreshRuns();
+    }
+  }, 1000);
+};
+$("#cancelBtn").onclick = async () => {
+  if(!pollJobId){ bar("没有正在跟踪的后台任务", false); return; }
+  const res = await api("/api/graph/cancel", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({job_id: pollJobId})});
+  stopPolling();
+  bar(res.ok ? "已请求取消 "+pollJobId : "取消失败: "+(res.error||""), !!res.ok);
 };
 function updateMediaBar(){
   const barEl = $("#mediaBar"); const btn = $("#downloadBtn");
@@ -793,6 +1011,43 @@ function showOut(k,v){
   let txt = typeof v==="string"?v:(v && v.text? v.text : JSON.stringify(v).slice(0,300));
   $("#nodeOuts").innerHTML += `<div class="node-out"><b>${esc(k)}</b><br>${esc(txt)}</div>`;
 }
+// ---- 媒体上传: 原始字节流 → workspace/media/uploads/ ----
+$("#uploadBtn").onclick = () => $("#uploadFile").click();
+$("#uploadFile").onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  try{
+    const r = await fetch("/api/media/upload", {method:"POST",
+      headers:{"X-Tuan-Filename": f.name, "Content-Type": f.type || "application/octet-stream"},
+      body: f});
+    const res = await r.json();
+    if(!res.ok){ bar("上传失败: "+(res.error||""), false); return; }
+    const path = res.path || res.media_rel;
+    // 若当前选中节点有对应参数, 自动填入 (video_load.video_path / img2img.image_path / ...)
+    const n = selected && nodes[selected];
+    if(n){
+      const keys = res.kind === "video" ? ["video_path","overlay_path"]
+                 : (res.kind === "audio" ? ["audio_path"] : ["image_path","overlay_path"]);
+      const key = keys.find(k => Object.prototype.hasOwnProperty.call(n.params||{}, k));
+      if(key){ n.params[key] = path; render(); bar(`已上传并填入 ${n.type}.${key}: ${res.media_rel}`, true); e.target.value=""; return; }
+    }
+    try{ await navigator.clipboard.writeText(path); bar(`已上传: ${res.media_rel} (绝对路径已复制)`, true); }
+    catch(err){ bar(`已上传: ${res.media_rel} (路径: ${path})`, true); }
+  }catch(err){ bar("上传失败: "+err.message, false); }
+  e.target.value = "";
+};
+// ---- 本地 ComfyUI 状态 (顶部指示, 点击重测) ----
+async function refreshComfyStatus(){
+  const el = $("#comfyStatus"); if(!el) return;
+  try{
+    const res = await api("/api/comfy/status");
+    if(res.available){ el.textContent = "ComfyUI: 在线"; el.style.color = "var(--accent)"; }
+    else { el.textContent = "ComfyUI: 离线"; el.style.color = "var(--muted)"; }
+    el.title = res.detail || "";
+  }catch(err){ el.textContent = "ComfyUI: 未知"; }
+}
+$("#comfyStatus").onclick = refreshComfyStatus;
+
 // 初始: 放一个 demo 节点
 addNode("text", 40, 60);
 addNode("codeanim", 40, 260);
@@ -800,6 +1055,7 @@ refreshList();
 refreshPresets();
 refreshRuns();
 refreshProviders();
+refreshComfyStatus();
 </script>
 </body>
 </html>

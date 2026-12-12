@@ -126,6 +126,76 @@ class _MediaMixin:
                 return {"out_path": out_abs, "duration": dur, "freq": freq, "waveform": wave}
             return fn
 
+        if kind == "encode":
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                imgs = p.get("images") or p.get("image_paths") or []
+                if isinstance(imgs, str):
+                    imgs = [imgs]
+                imgs = [_abs(str(x)) for x in imgs if x]
+                if not imgs:
+                    raise ValueError(
+                        "encode 需要 images 列表 (至少 1 张图, fail-closed)")
+                out_abs = _abs(p.get("out_path") or "media/encode_out.mp4")
+                Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                ff = _codeanim.find_ffmpeg() or "ffmpeg"
+                fps = float(p.get("fps") or 30)
+                per = float(p.get("duration") or 1.0)  # 每图显示秒数
+                import tempfile
+
+                def _q(pth: str) -> str:
+                    s = str(Path(pth).resolve()).replace("\\", "/")
+                    return "'" + s.replace("'", "'\\''") + "'"
+
+                with tempfile.TemporaryDirectory() as td:
+                    listf = Path(td) / "list.txt"
+                    lines: list[str] = []
+                    for img in imgs:
+                        lines.append(f"file {_q(img)}")
+                        lines.append(f"duration {per}")
+                    lines.append(f"file {_q(imgs[-1])}")  # 重复末帧令 duration 生效
+                    listf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    r = subprocess.run(
+                        [ff, "-y", "-f", "concat", "-safe", "0", "-i", str(listf),
+                         "-r", str(fps), "-pix_fmt", "yuv420p", out_abs],
+                        capture_output=True, timeout=300)
+                if r.returncode != 0:
+                    raise RuntimeError(
+                        "ffmpeg 编码失败: "
+                        + r.stderr.decode("utf-8", "replace")[:200])
+                return {"out_path": out_abs, "images": len(imgs), "fps": fps}
+            return fn
+
+        if kind == "codeanim":
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                proj = p.get("project_json") or p.get("project")
+                if not isinstance(proj, dict):
+                    raise ValueError(
+                        "codeanim 需要 project_json (对象, fail-closed)")
+                err = _codeanim.validate_project(proj)
+                if err:
+                    raise ValueError(f"codeanim project_json 非法: {err}")
+                out_abs = _abs(p.get("out_path") or "media/codeanim_out.mp4")
+                Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                _codeanim.render_video(proj, out_abs)
+                return {"out_path": out_abs}
+            return fn
+
+        if kind == "graph":
+            def fn(p: dict[str, Any]) -> dict[str, Any]:
+                """后台跑数据流图 (长耗时视频生成不阻塞 HTTP 请求线程)。
+
+                params: ``data`` (序列化图) / ``graph_id`` / ``name`` / ``force``。
+                返回 run_graph 的 {results, logs, nodes}; 失败由 MediaQueue 记为 error。
+                """
+                from .graph_api import run_graph
+
+                data = p.get("data")
+                if not isinstance(data, dict):
+                    raise ValueError("graph 任务需要 data (序列化图对象, fail-closed)")
+                return run_graph(data, force=bool(p.get("force")),
+                                 workspace=workspace)
+            return fn
+
         raise ValueError(f"未知任务类型: {kind}")
 
     # ---------------- MotionHarness 代码动画工作台 ----------------

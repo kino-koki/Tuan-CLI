@@ -2570,7 +2570,7 @@ _FRONTEND_SCRIPT = r"""<script>
       TB_STATUSES.forEach(function(s){
         var items = tasks.filter(function(t){ return t.status === s.key; });
         total += items.length;
-        html += '<div class="tb-col"><div class="tb-col-head">'+tmEsc(s.label)
+        html += '<div class="tb-col" data-tb-status="'+s.key+'"><div class="tb-col-head">'+tmEsc(s.label)
           + ' <span class="tb-col-cnt">'+items.length+'</span></div>';
         if(!items.length){
           html += '<div class="rp-empty">空</div>';
@@ -2591,9 +2591,10 @@ _FRONTEND_SCRIPT = r"""<script>
         if(s.key === status) return;
         acts += '<button class="rp-btn sm" data-tb-to="'+s.key+'" type="button">'+tmEsc(s.label)+'</button>';
       });
-      acts += '<button class="rp-btn sm" data-tb-assign type="button">改派</button>'
+      acts += '<button class="rp-btn sm" data-tb-edit type="button">编辑</button>'
+        + '<button class="rp-btn sm" data-tb-assign type="button">改派</button>'
         + '<button class="rp-btn sm danger" data-tb-del type="button">删除</button>';
-      return '<div class="tb-card tb-pri-'+tmEsc(String(t.priority||'normal'))+'" data-tb-id="'+tmEsc(String(t.task_id))+'">'
+      return '<div class="tb-card tb-pri-'+tmEsc(String(t.priority||'normal'))+'" draggable="true" data-tb-id="'+tmEsc(String(t.task_id))+'">'
         + '<div class="tb-card-head"><span class="tb-pri">'+pri+'</span>'
         + '<span class="tb-card-title">'+tmEsc(String(t.title))+'</span></div>'
         + (t.description ? '<div class="tb-card-desc">'+tmEsc(String(t.description))+'</div>' : '')
@@ -2618,6 +2619,16 @@ _FRONTEND_SCRIPT = r"""<script>
       };
       if(to){
         post('/api/team/tasks/transition', {task_id:id, status:to}, '已更新');
+        return;
+      }
+      if(btn.getAttribute('data-tb-edit') !== null){
+        var nt = prompt('新的任务标题 (留空不改):'); if(nt === null) return;
+        var nd = prompt('新的描述 (留空不改):'); if(nd === null) return;
+        var upd = {task_id:id};
+        if(nt.trim()) upd.title = nt.trim();
+        if(nd.trim()) upd.description = nd.trim();
+        if(Object.keys(upd).length <= 1){ tbBanner('未改动', ''); return; }
+        post('/api/team/tasks/update', upd, '已保存');
         return;
       }
       if(btn.getAttribute('data-tb-assign') !== null){
@@ -2648,6 +2659,22 @@ _FRONTEND_SCRIPT = r"""<script>
         tbLoad();
       });
     }
+    function tbAudit(){
+      var pane = tb$('tb-audit-pane'); if(!pane) return;
+      pane.hidden = false;
+      tmApi('/api/team/tasks/audit').then(function(j){
+        if(j.error || j.ok === false){
+          pane.innerHTML = '<div class="rp-empty">'+tmEsc(j.error||'审计不可用')+'</div>'; return;
+        }
+        var rows = (j.audit||[]).map(function(a){
+          return '<div class="tb-audit-row"><span class="tb-audit-act">'+tmEsc(String(a.action||''))+'</span>'
+            + '<span class="tb-audit-tid">'+tmEsc(String(a.task_id||''))+'</span>'
+            + '<span class="tb-audit-who">'+tmEsc(String(a.actor||''))+'</span>'
+            + '<span class="tb-audit-ts">'+tmEsc(tbDueStr(a.ts))+'</span></div>';
+        }).join('') || '<div class="rp-empty">暂无审计记录</div>';
+        pane.innerHTML = rows;
+      });
+    }
     function tbShowPane(which){
       var paneB = tb$('tm-pane'), paneK = tb$('tb-pane');
       if(!paneB || !paneK) return;
@@ -2660,7 +2687,39 @@ _FRONTEND_SCRIPT = r"""<script>
     }
     function tbBind(){
       var bc = tb$('tb-btn-create'); if(bc) bc.addEventListener('click', tbCreate);
-      var cols = tb$('tb-cols'); if(cols) cols.addEventListener('click', tbDo);
+      var cols = tb$('tb-cols');
+      if(cols){
+        cols.addEventListener('click', tbDo);
+        cols.addEventListener('dragstart', function(ev){
+          var card = ev.target.closest('[data-tb-id]'); if(!card) return;
+          try{ ev.dataTransfer.setData('text/plain', card.getAttribute('data-tb-id')); }catch(e){}
+          ev.dataTransfer.effectAllowed = 'move';
+          card.classList.add('dragging');
+        });
+        cols.addEventListener('dragend', function(ev){
+          var card = ev.target.closest('[data-tb-id]'); if(card) card.classList.remove('dragging');
+        });
+        cols.addEventListener('dragover', function(ev){
+          var col = ev.target.closest('[data-tb-status]'); if(!col) return;
+          ev.preventDefault(); col.classList.add('drop-hover');
+        });
+        cols.addEventListener('dragleave', function(ev){
+          var col = ev.target.closest('[data-tb-status]'); if(col) col.classList.remove('drop-hover');
+        });
+        cols.addEventListener('drop', function(ev){
+          var col = ev.target.closest('[data-tb-status]'); if(!col) return;
+          ev.preventDefault(); col.classList.remove('drop-hover');
+          var id, to = col.getAttribute('data-tb-status');
+          try{ id = ev.dataTransfer.getData('text/plain'); }catch(e){ id = ''; }
+          if(!id || !to) return;
+          tmApi('/api/team/tasks/transition', {method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({task_id:id, status:to})}).then(function(j){
+            if(j.error || j.ok === false){ tbBanner('移动失败: '+(j.error||''), 'err'); return; }
+            tbBanner('已移动', 'ok'); tbLoad();
+          });
+        });
+      }
+      var au = tb$('tb-btn-audit'); if(au) au.addEventListener('click', tbAudit);
       var t1 = tb$('tm-tab-board'); if(t1) t1.addEventListener('click', function(){ tbShowPane('board'); });
       var t2 = tb$('tm-tab-tasks'); if(t2) t2.addEventListener('click', function(){ tbShowPane('tasks'); });
       tbBound = true;
@@ -3185,6 +3244,7 @@ _FRONTEND_SCRIPT = r"""<script>
       if(type==='Code'){ n.params.lang='python'; n.params.duration=2; n.params.code='# 在此输入代码'; }
       mhG.nodes.push(n);
       mhSelect({kind:'node', id:n.id});
+      mhRenderTimeline();
       return n;
     }
     function mhDeleteSel(){
@@ -3197,6 +3257,7 @@ _FRONTEND_SCRIPT = r"""<script>
         mhG.edges.splice(mhG.sel.id, 1);
       }
       mhSelect(null);
+      mhRenderTimeline();
     }
 
     function mhBindCanvas(){
@@ -3364,6 +3425,7 @@ _FRONTEND_SCRIPT = r"""<script>
           var m = j.mh_json || {};
           info.textContent = '项目 '+pid+' · '+(m.width||'?')+'x'+(m.height||'?')+' @ '+(m.fps||'?')+'fps · '+(m.duration||'?')+'s';
         }
+        mhRenderTimeline();
         mhLoadProjects();
         mhSetBanner('已加载项目 '+pid, 'ok');
       });
@@ -3372,7 +3434,7 @@ _FRONTEND_SCRIPT = r"""<script>
       if(mhEnterInit){ return; }
       mhEnterInit = true;
       mhBindCanvas(); mhBindPalette();
-      mhRenderNodes(); mhRenderInspector();
+      mhRenderNodes(); mhRenderInspector(); mhRenderTimeline();
       mhApi('/api/mh/status').then(function(j){
         if(!j.available){
           mhSetBanner('视频渲染未就绪: '+(j.reason||'未找到 ffmpeg')+' — 请安装 ffmpeg 并加入 PATH (或设置 TUAN_FFMPEG)', 'err');
@@ -3415,22 +3477,30 @@ _FRONTEND_SCRIPT = r"""<script>
       on('mh-btn-refresh', function(){ mhLoadProjects(); });
       on('mh-btn-compile', function(){
         var ta = mh$('mh-scene-js'); if(ta) ta.value = mhCompileScene();
-        mhSetBanner('已从节点图生成 scene.js', 'ok');
+        if(mhProjectId){
+          mhSyncProject(mhProjectId).then(function(ok){
+            mhSetBanner(ok ? '已编译: scene.js + mh.json (节点图→渲染就绪)' : 'scene.js 已生成, mh.json 同步失败', ok?'ok':'err');
+          });
+        } else {
+          mhSetBanner('已从节点图生成 scene.js (新建项目后可同步 mh.json)', 'ok');
+        }
       });
       on('mh-btn-save', function(){
         if(!mhProjectId){ mhSetBanner('请先新建/选择项目', 'err'); return; }
         var ta = mh$('mh-scene-js');
         mhApi('/api/mh/scene', {method:'PUT', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({project_id: mhProjectId, scene_js: ta ? ta.value : ''})}).then(function(j){
-          if(j.error) mhSetBanner('保存失败: '+j.error, 'err');
-          else mhSetBanner('场景已保存', 'ok');
+          if(j.error){ mhSetBanner('保存失败: '+j.error, 'err'); return; }
+          return mhSyncProject(mhProjectId).then(function(ok){
+            mhSetBanner(ok ? '场景 + 节点图已保存 (渲染将用节点图)' : '场景已保存 (mh.json 同步失败)', ok?'ok':'err');
+          });
         });
       });
       on('mh-btn-preview', function(){
         mhEnsureProject().then(function(pid){
           if(!pid) return;
           mhSetBanner('预览任务提交中…', '');
-          mhApi('/api/mh/preview', {method:'POST', headers:{'Content-Type':'application/json'},
+          mhSyncProject(pid).then(function(){ return mhApi('/api/mh/preview', {method:'POST', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({project_id: pid, times:[0,1,2,3], contact_sheet:true})}).then(function(j){
             if(j.error || !j.job_id){ mhSetBanner('预览失败: '+(j.error||'无 job_id'), 'err'); return; }
             mhPollJob(j.job_id, function(res){
@@ -3446,7 +3516,7 @@ _FRONTEND_SCRIPT = r"""<script>
                 mhSetBanner('预览未产出: '+(res.stderr_tail||res.status||''), 'err');
               }
             });
-          });
+          }); });
         });
       });
       on('mh-btn-render', function(){
@@ -3456,7 +3526,7 @@ _FRONTEND_SCRIPT = r"""<script>
           // 从 Export 节点取 fps/codec (若有)
           var fps=30, codec='h264';
           mhG.nodes.forEach(function(n){ if(n.type==='Export'){ fps=n.params.fps||fps; codec=n.params.codec||codec; } });
-          mhApi('/api/mh/render', {method:'POST', headers:{'Content-Type':'application/json'},
+          mhSyncProject(pid).then(function(){ return mhApi('/api/mh/render', {method:'POST', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({project_id: pid, fps:fps, codec:codec})}).then(function(j){
             if(j.error || !j.job_id){ mhSetBanner('渲染失败: '+(j.error||'无 job_id'), 'err'); return; }
             mhSetBanner('渲染中… (任务 '+j.job_id+')', '');
@@ -3473,6 +3543,140 @@ _FRONTEND_SCRIPT = r"""<script>
                 mhSetBanner('渲染未产出: '+(res.stderr_tail||res.status||''), 'err');
               }
             });
+          }); });
+        });
+      });
+      var tls = mh$('mh-tl-scrub'); if(tls) tls.addEventListener('input', mhScrub);
+      var tlp = mh$('mh-btn-tl-preview'); if(tlp) tlp.addEventListener('click', mhPreviewAt);
+    }
+
+    // 节点图 → 真实 project_json (mh.json): 渲染器只读 mh.json, 故必须落盘;
+    // 对齐 OpenMotion/Anime.js 的「画布=成品」语义, 不再让节点图只是装饰。
+    function mhUpstreamText(n){
+      var ein = mhG.edges.find(function(e){return e.to.node===n.id;});
+      if(ein){ var src = mhNodeById(ein.from.node); if(src && src.params && src.params.code) return src.params.code; }
+      return '';
+    }
+    function mhParseChartData(raw){
+      var out=[];
+      String(raw||'').split('\n').forEach(function(line){
+        line=line.trim(); if(!line) return;
+        var parts=line.split(',');
+        if(parts.length<2) return;
+        var label=parts.slice(0,parts.length-1).join(',').trim();
+        var val=parseFloat(parts[parts.length-1]);
+        if(isNaN(val)) return;
+        out.push({label:label, value:val});
+      });
+      return out;
+    }
+    function mhCompileProject(){
+      var ex = mhG.nodes.find(function(n){return n.type==='Export';});
+      var W=1280, H=720, fps=30, dur=0;
+      if(ex){
+        var m=String(ex.params.resolution||'').match(/(\d+)\s*[xX]\s*(\d+)/);
+        if(m){ W=+m[1]; H=+m[2]; }
+        if(ex.params.fps) fps=+ex.params.fps;
+      }
+      function num(v,d){ var n=parseFloat(v); return isNaN(n)?d:n; }
+      var nodes=[], bgs=[];
+      mhG.nodes.forEach(function(n){
+        var p=n.params||{};
+        if(n.type==='Background'){
+          var colors=String(p.colors||'#0d1117,#161b22').split(',');
+          bgs.push({type:'bg', start:0, end:1, props:{type:'solid', color:(colors[0]||'#0d1117')}});
+          return;
+        }
+        if(n.type==='Export') return;
+        var s=num(p.start,0), d=(p.duration==null||p.duration==='')?1:num(p.duration,1);
+        if(d<=0) d=1;
+        var e=s+d; if(e>dur) dur=e;
+        if(n.type==='Code'){
+          nodes.push({type:'code', start:s, end:e, props:{code:String(p.code||''), language:String(p.lang||'python'), x:80, y:80, font_size:26, line_height:34}});
+        } else if(n.type==='Typewriter'){
+          nodes.push({type:'subtitle', start:s, end:e, props:{text:(mhUpstreamText(n)||String(p.text||'')), typewriter:true}});
+        } else if(n.type==='Highlight'){
+          nodes.push({type:'caption', start:s, end:e, props:{text:'▶ 高亮 '+(p.lines||''), effect:'fade', color:String(p.color||'#f9d76c')}});
+        } else if(n.type==='DataFlow'){
+          var steps=String(p.steps||'').split('\n').filter(Boolean);
+          nodes.push({type:'caption', start:s, end:e, props:{text:steps.join('   '), effect:'fade', font_size:24, bg_opacity:0.4}});
+        } else if(n.type==='Caption'){
+          nodes.push({type:'subtitle', start:s, end:e, props:{text:String(p.text||'')}});
+        } else if(n.type==='Caption2'){
+          nodes.push({type:'caption', start:s, end:e, props:{text:String(p.text||''), effect:String(p.effect||'fade'), font_size:num(p.font_size,32), bg_opacity:num(p.bg_opacity,0.5)}});
+        } else if(n.type==='Transition'){
+          nodes.push({type:'transition', start:s, end:e, props:{type:String(p.kind||'fade')}});
+        } else if(n.type==='Image'){
+          nodes.push({type:'image', start:s, end:e, props:{path:String(p.path||''), x:num(p.x,0), y:num(p.y,0), w:num(p.w,0), h:num(p.h,0), fit:String(p.fit||'contain'), opacity:num(p.opacity,1)}});
+        } else if(n.type==='Chart'){
+          nodes.push({type:'chart', start:s, end:e, props:{chart_type:String(p.chart_type||'bar'), data:mhParseChartData(p.data), x:num(p.x,80), y:num(p.y,80), w:num(p.w,600), h:num(p.h,360), accent:String(p.accent||'')}});
+        } else if(n.type==='Logo'){
+          nodes.push({type:'logo', start:s, end:e, props:{text:String(p.text||''), position:String(p.position||'bottom_right'), font_size:num(p.font_size,28), badge:!!num(p.badge,0), opacity:num(p.opacity,1)}});
+        }
+      });
+      if(dur<=0) dur=3;
+      bgs.forEach(function(b){ b.end=dur; });
+      return {width:W, height:H, fps:fps, duration:dur, nodes:bgs.concat(nodes)};
+    }
+    function mhSyncProject(pid){
+      if(!pid) return Promise.resolve(false);
+      var mh_json = mhCompileProject();
+      return mhApi('/api/mh/mhjson', {method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({project_id: pid, mh_json: mh_json})}).then(function(j){
+          return !!(j && j.ok);
+      });
+    }
+
+    // 时间线: 节点时间窗可视化 + 播放头 + 单帧预览 (对齐 OpenMotion/Anime.js 的时间轴).
+    function mhTimelineDuration(){
+      var d = 0;
+      mhG.nodes.forEach(function(n){
+        if(n.type==='Export'||n.type==='Background') return;
+        var p=n.params||{}, s=parseFloat(p.start)||0;
+        var du=(p.duration==null||p.duration==='')?1:(parseFloat(p.duration)||1);
+        if(s+du>d) d=s+du;
+      });
+      return d>0?d:5;
+    }
+    function mhRenderTimeline(){
+      var wrap = mh$('mh-tl-tracks'); if(!wrap) return;
+      var dur = mhTimelineDuration();
+      var sc = mh$('mh-tl-scrub');
+      if(sc){ sc.max=String(dur); if(parseFloat(sc.value)>dur) sc.value=String(dur); }
+      var rows = mhG.nodes.filter(function(n){ return n.type!=='Export'&&n.type!=='Background'; }).map(function(n){
+        var p=n.params||{}, s=parseFloat(p.start)||0;
+        var du=(p.duration==null||p.duration==='')?1:(parseFloat(p.duration)||1);
+        var left=(s/dur*100), w=Math.max(1,(du/dur*100));
+        return '<div class="mh-tl-row"><span class="mh-tl-row-label">'+esc(n.type)+'</span>'
+          + '<span class="mh-tl-bar" style="left:'+left+'%;width:'+w+'%"></span></div>';
+      }).join('');
+      wrap.innerHTML = rows || '<div class="mh-empty">节点图为空</div>';
+      mhScrub();
+    }
+    function mhScrub(){
+      var sc = mh$('mh-tl-scrub'); var t = sc?parseFloat(sc.value):0;
+      var lab = mh$('mh-tl-time'); if(lab) lab.textContent = (isNaN(t)?0:t).toFixed(2)+'s';
+    }
+    function mhPreviewAt(){
+      var sc = mh$('mh-tl-scrub'); var t = sc?parseFloat(sc.value):0;
+      mhEnsureProject().then(function(pid){
+        if(!pid) return;
+        mhSetBanner('帧预览提交中… ('+t.toFixed(2)+'s)', '');
+        mhSyncProject(pid).then(function(){ return mhApi('/api/mh/preview', {method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({project_id: pid, times:[t], contact_sheet:false})}); }).then(function(j){
+          if(!j || j.error || !j.job_id){ mhSetBanner('帧预览失败: '+((j&&j.error)||'无 job_id'), 'err'); return; }
+          mhPollJob(j.job_id, function(res){
+            var out = mh$('mh-media-out'); if(!out) return;
+            out.innerHTML='';
+            var media = res.out_rel || (res.result && res.result.contact_sheet) || '';
+            if(res.status==='done' && media){
+              var img=document.createElement('img');
+              img.src='/api/mh/media?path='+encodeURIComponent(media);
+              out.appendChild(img);
+              mhSetBanner('帧预览完成 ('+t.toFixed(2)+'s)', 'ok');
+            } else {
+              mhSetBanner('帧预览未产出: '+(res.stderr_tail||res.status||''), 'err');
+            }
           });
         });
       });

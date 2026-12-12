@@ -360,3 +360,225 @@ class TestTeamTaskNodes:
         t = board.get_task(tid)
         assert t is not None and t["assignee"] == "alice"
         assert t["priority"] == "high"
+
+
+# ---------------------------------------------------------------------------
+# 视频专业节点 (保存/音频/转场/几何/调色/水印/循环/帧回灌/封面) + 本地 ComfyUI
+# ---------------------------------------------------------------------------
+
+class TestVideoProNodes:
+    """新增视频节点的注册 / fail-closed / 真实 ffmpeg 落地。"""
+
+    def test_all_registered(self):
+        for t in ("comfyui_run", "video_save", "video_preview",
+                  "video_extract_audio", "video_add_audio", "video_transition",
+                  "video_crop", "video_rotate", "video_color", "video_watermark",
+                  "video_loop", "video_from_frames", "video_thumbnail"):
+            assert t in COMFY_NODE_TYPES
+
+    # -- fail-closed (不依赖 ffmpeg 真实产物) ----------------------------
+
+    def test_missing_video_fail_closed(self, tmp_path):
+        for t in ("video_save", "video_extract_audio", "video_add_audio",
+                  "video_rotate", "video_watermark", "video_loop",
+                  "video_thumbnail"):
+            with pytest.raises(ValueError, match="缺有效输入视频"):
+                _run(t, {}, {}, _ctx(tmp_path))
+
+    def test_transition_needs_two_clips(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="缺第二路"):
+            _run("video_transition", {}, {"video1": str(src)}, _ctx(tmp_path))
+
+    def test_transition_rejects_bad_type(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="未知转场"):
+            _run("video_transition", {"type": "bogus"},
+                 {"video1": str(src), "video2": str(src)}, _ctx(tmp_path))
+
+    def test_crop_needs_size_or_aspect(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match=r"width\+height 或 aspect_ratio"):
+            _run("video_crop", {}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_rotate_rejects_bad_angle(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="0/90/180/270"):
+            _run("video_rotate", {"rotate": 45}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_rotate_noop_fail_closed(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="未指定旋转"):
+            _run("video_rotate", {"rotate": 0}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_color_noop_fail_closed(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="未指定任何调色"):
+            _run("video_color", {}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_color_bad_range(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="contrast"):
+            _run("video_color", {"contrast": 9}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_watermark_needs_image(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="缺水印图片"):
+            _run("video_watermark", {}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_loop_needs_count_ge_2(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="count"):
+            _run("video_loop", {"count": 1}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_from_frames_needs_frames(self, tmp_path):
+        with pytest.raises(ValueError, match="无有效帧"):
+            _run("video_from_frames", {}, {}, _ctx(tmp_path))
+
+    def test_thumbnail_rejects_negative_t(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="不能为负"):
+            _run("video_thumbnail", {"t": -1}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_add_audio_needs_audio(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="缺有效音轨"):
+            _run("video_add_audio", {}, {"video": str(src)}, _ctx(tmp_path))
+
+    # -- 真实 ffmpeg 端到端 ------------------------------------------------
+
+    def _make_src(self, tmp_path):
+        from tuan_cli.web.comfy_nodes import _ff_run, _vcodec
+        src = tmp_path / "src.mp4"
+        rc, err = _ff_run(
+            ["-f", "lavfi", "-i", "testsrc=duration=0.6:size=64x48:rate=10",
+             "-f", "lavfi", "-i", "sine=frequency=440:duration=0.6",
+             "-c:v", _vcodec(), "-c:a", "aac", "-shortest",
+             "-pix_fmt", "yuv420p", str(src)])
+        if rc != 0:
+            pytest.skip(f"ffmpeg 造源视频失败: {err[:120]}")
+        return str(src)
+
+    def test_real_audio_nodes(self, tmp_path):
+        src = self._make_src(tmp_path)
+        ctx = _ctx(tmp_path)
+        ext = _run("video_extract_audio", {"format": "m4a"}, {"video": src}, ctx)
+        assert Path(ext["out_path"]).is_file() and ext["format"] == "m4a"
+        mux = _run("video_add_audio", {"mode": "replace", "loop": "true"},
+                   {"video": src, "audio": src}, ctx)
+        assert Path(mux["out_path"]).is_file() and mux["has_audio"] is True
+        mix = _run("video_add_audio", {"mode": "mix", "loop": "false"},
+                   {"video": src, "audio": src}, ctx)
+        assert Path(mix["out_path"]).is_file() and mix["mode"] == "mix"
+
+    def test_real_transition_and_geometry(self, tmp_path):
+        src = self._make_src(tmp_path)
+        ctx = _ctx(tmp_path)
+        tr = _run("video_transition", {"type": "fade", "duration": 0.2},
+                  {"video1": src, "video2": src}, ctx)
+        assert Path(tr["out_path"]).is_file()
+        assert tr["transition"] == "fade" and tr["has_audio"] is True
+        crop = _run("video_crop", {"aspect_ratio": "9:16"}, {"video": src}, ctx)
+        assert Path(crop["out_path"]).is_file()
+        assert crop["width"] < crop["height"]  # 竖屏
+        rot = _run("video_rotate", {"rotate": 90}, {"video": src}, ctx)
+        assert (rot["width"], rot["height"]) == (48, 64)
+        col = _run("video_color", {"brightness": 0.1}, {"video": src}, ctx)
+        assert Path(col["out_path"]).is_file() and col["filter"] in ("eq", "curves")
+
+    def test_real_watermark_loop_thumbnail(self, tmp_path):
+        src = self._make_src(tmp_path)
+        ctx = _ctx(tmp_path)
+        wm = tmp_path / "wm.png"
+        Image.new("RGBA", (16, 16), (255, 0, 0, 255)).save(wm)
+        out = _run("video_watermark",
+                   {"position": "bottomright", "scale": 0.2},
+                   {"video": src, "image": str(wm)}, ctx)
+        assert Path(out["out_path"]).is_file()
+        loop = _run("video_loop", {"count": 2}, {"video": src}, ctx)
+        assert Path(loop["out_path"]).is_file() and loop["loops"] == 2
+        assert loop["duration"] > 1.0  # 0.6s × 2
+        thumb = _run("video_thumbnail", {"t": 0.1}, {"video": src}, ctx)
+        assert Path(thumb["out_path"]).is_file()
+
+    def test_real_frames_roundtrip_and_save(self, tmp_path):
+        src = self._make_src(tmp_path)
+        ctx = _ctx(tmp_path)
+        frames = _run("video_frames", {"fps": 4}, {"video": src}, ctx)
+        assert frames["count"] >= 1
+        back = _run("video_from_frames", {"fps": 4},
+                    {"frames": frames, "audio": src}, ctx)
+        assert Path(back["out_path"]).is_file() and back["with_audio"] is True
+        saved = _run("video_save", {"filename_prefix": "final"}, {"video": src}, ctx)
+        assert saved["saved"] is True and "final" in saved["media_rel"]
+        prev = _run("video_preview", {}, {"video": src}, ctx)
+        assert prev["preview"] is True and prev["saved"] is False
+
+    def test_real_concat_normalizes_resolution(self, tmp_path):
+        from tuan_cli.web.comfy_nodes import _ff_run, _vcodec
+        a = self._make_src(tmp_path)
+        b = tmp_path / "b.mp4"
+        rc, _ = _ff_run(["-f", "lavfi", "-i",
+                         "testsrc2=duration=0.4:size=96x72:rate=12",
+                         "-c:v", _vcodec(), "-pix_fmt", "yuv420p", str(b)])
+        if rc != 0:
+            pytest.skip("ffmpeg 造第二段失败")
+        out = _run("video_concat", {}, {"clips": [a, str(b)]}, _ctx(tmp_path))
+        assert Path(out["out_path"]).is_file()
+        assert out["width"] == 64 and out["height"] == 48  # 归一化到首片
+
+
+class TestComfyUIRunNode:
+    """comfyui_run: workflow 校验 + 委托客户端 (不触网)。"""
+
+    def test_missing_workflow_fail_closed(self, tmp_path):
+        with pytest.raises(ValueError, match="缺 workflow"):
+            _run("comfyui_run", {}, {}, _ctx(tmp_path))
+
+    def test_ui_workflow_fail_closed(self, tmp_path):
+        with pytest.raises(ValueError, match="UI 格式"):
+            _run("comfyui_run", {"workflow": {"nodes": [], "links": []}},
+                 {}, _ctx(tmp_path))
+
+    def test_offline_server_fail_closed(self, tmp_path):
+        wf = {"3": {"class_type": "KSampler", "inputs": {}}}
+        with pytest.raises(ValueError, match="无法连接"):
+            _run("comfyui_run",
+                 {"workflow": wf, "server": "http://127.0.0.1:1",
+                  "timeout": 1, "http_timeout": 0.5},
+                 {}, _ctx(tmp_path))
+
+    def test_delegates_and_injects_placeholders(self, tmp_path, monkeypatch):
+        import tuan_cli.media.comfy_client as cc
+        captured = {}
+
+        def fake_run(self, workflow, workspace, **kw):
+            captured["workflow"] = workflow
+            captured["kw"] = kw
+            return {"out_path": str(tmp_path / "o.mp4"), "media_rel": "o.mp4",
+                    "kind": "video", "prompt_id": "p", "video": "x"}
+
+        monkeypatch.setattr(cc.ComfyUIClient, "run", fake_run)
+        wf = {"6": {"class_type": "CLIPTextEncode",
+                    "inputs": {"text": "{{prompt}}"}},
+              "7": {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}}}
+        img = _png(tmp_path / "in.png")
+        out = _run("comfyui_run",
+                   {"workflow": wf, "prompt": "a cat", "image_path": img,
+                    "output_node": "9"},
+                   {}, _ctx(tmp_path))
+        assert out["prompt_id"] == "p"
+        assert captured["workflow"]["6"]["inputs"]["text"] == "a cat"
+        assert captured["workflow"]["7"]["inputs"]["image"] == img
+        assert captured["kw"]["only_nodes"] == ["9"]

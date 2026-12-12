@@ -227,6 +227,16 @@ _FRONTEND_BODY = r"""<body data-view="chat">
         <div id="mh-mhjson-info" class="mh-empty" style="margin-top:6px">未加载项目</div>
       </div>
 
+      <div class="mh-rp-section" id="mh-timeline-panel">
+        <h3>时间线</h3>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+          <span id="mh-tl-time" class="mh-tl-time">0.00s</span>
+          <button class="mh-btn sm" id="mh-btn-tl-preview" type="button" title="按当前播放头时间渲染单帧">预览此帧</button>
+        </div>
+        <div id="mh-tl-tracks" class="mh-tl-tracks"></div>
+        <input type="range" id="mh-tl-scrub" min="0" max="10" step="0.05" value="0" style="width:100%" />
+      </div>
+
       <div class="mh-rp-section" id="mh-scene-section" style="flex:1;display:flex;flex-direction:column;min-height:0">
         <h3>场景代码 (src/scene.js)</h3>
         <div style="margin-bottom:6px;display:flex;gap:4px;flex-wrap:wrap">
@@ -296,6 +306,7 @@ _FRONTEND_BODY = r"""<body data-view="chat">
       <div class="tm-tabs">
         <button id="tm-tab-board" class="rp-btn sm tm-tab active" type="button">协作黑板</button>
         <button id="tm-tab-tasks" class="rp-btn sm tm-tab" type="button">共享任务板</button>
+        <button id="tb-btn-audit" class="rp-btn sm" type="button">审计</button>
         <span id="tb-stats" class="tm-meta"></span>
       </div>
       <div id="tm-pane">
@@ -317,6 +328,7 @@ _FRONTEND_BODY = r"""<body data-view="chat">
         </div>
         <div id="tb-banner" class="team-banner" style="display:none"></div>
         <div id="tb-cols" class="tb-cols"><div class="rp-empty">加载中…</div></div>
+        <div id="tb-audit-pane" class="tb-audit" hidden></div>
       </div>
     </main>
   </div>

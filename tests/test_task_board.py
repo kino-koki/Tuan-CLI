@@ -216,6 +216,20 @@ class TestTaskBoardFrontend:
         assert "/api/team/tasks/transition" in js
         assert "/api/team/tasks/create" in js
 
+    def test_kanban_drag_and_edit_markers(self):
+        """协作增强: 拖拽换列 + 任务编辑(update) + 审计面板 前端标记齐全。"""
+        html = self._html()
+        assert 'draggable="true"' in html
+        assert "data-tb-status" in html
+        assert "data-tb-edit" in html
+        assert "/api/team/tasks/update" in html
+        assert "/api/team/tasks/audit" in html
+        assert "tb-btn-audit" in html
+        assert "tb-audit-pane" in html
+        assert "function tbAudit(" in html
+        for ev in ("dragstart", "dragover", "dragleave", "drop"):
+            assert ev in html, f"缺拖拽事件: {ev}"
+
     def test_kanban_js_syntax_ok(self):
         """node --check 语法检查: 整个主脚本必须可被解析 (JS 语法错误直接失败)。"""
         import subprocess
@@ -311,6 +325,47 @@ class TestTaskBoardHttp:
             # 审计
             audit = self._get(base, "/api/team/tasks/audit")
             assert audit["ok"] and len(audit["audit"]) >= 3
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_update_content_http(self, tmp_path):
+        """看板「编辑」链路: /api/team/tasks/update 改标题后列表反映新值。"""
+        srv, base = self._start(tmp_path)
+        try:
+            self._setup_group(base)
+            status, res = self._post(base, "/api/team/tasks/create",
+                                     {"title": "旧标题", "assignee": "carol",
+                                      "actor": "alice"})
+            assert status == 200 and res["ok"]
+            tid = res["task"]["task_id"]
+            status, res = self._post(base, "/api/team/tasks/update",
+                                     {"task_id": tid, "title": "新标题",
+                                      "actor": "alice"})
+            assert status == 200 and res["ok"]
+            data = self._get(base, "/api/team/tasks/list")
+            t = [x for x in data["tasks"] if x["task_id"] == tid][0]
+            assert t["title"] == "新标题"
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_audit_reflects_update_http(self, tmp_path):
+        """审计面板链路: update 动作落进 /api/team/tasks/audit。"""
+        srv, base = self._start(tmp_path)
+        try:
+            self._setup_group(base)
+            status, res = self._post(base, "/api/team/tasks/create",
+                                     {"title": "T", "actor": "alice"})
+            tid = res["task"]["task_id"]
+            self._post(base, "/api/team/tasks/update",
+                       {"task_id": tid, "title": "T2", "actor": "alice"})
+            audit = self._get(base, "/api/team/tasks/audit")
+            assert audit["ok"]
+            assert any(a["task_id"] == tid and a["action"] == "update"
+                       for a in audit["audit"]), "审计应记录 update"
         finally:
             if srv._httpd is not None:
                 srv._httpd.shutdown()
