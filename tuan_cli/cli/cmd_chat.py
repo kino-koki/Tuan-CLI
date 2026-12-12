@@ -315,12 +315,9 @@ def cmd_chat(args: Any) -> int:
         if not task_text:
             print("[错误] --print 模式需要提供任务描述 (tuan --print chat \"任务\") 或通过 stdin 输入")
             return 1
-        max_cost = getattr(args, "max_cost", 0.0)
-        if max_cost > 0:
-            config.set_user("router.budget_limit", max_cost)
-        max_turns = getattr(args, "max_turns", 0)
-        if max_turns > 0:
-            config.set_user("agent.max_iterations", max_turns)
+        # 会话级上限: 只改内存视图, 不写盘 (一次 --max-cost 不应永久改全局预算)
+        from ._limits import apply_run_limits
+        apply_run_limits(config, args)
         def _print_token(t: str) -> None:
             sys.stdout.write(t)
             sys.stdout.flush()

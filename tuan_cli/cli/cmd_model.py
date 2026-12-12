@@ -393,6 +393,54 @@ def _print_update_done(n_p: int, n_m: int, error: Optional[str] = None) -> None:
         console.print(f"[后台更新完成] 模型/供应商目录: {n_p} 供应商 / {n_m} 模型")
 
 
+def _model_budget(config: Any, args: Any) -> int:
+    """查看/设置成本硬上限 (``router.budget_limit``, USD)。
+
+    - 无参: 显示当前上限与生效点;
+    - ``<usd>``: 显式写入用户配置 (对所有会话长期生效);
+    - ``0`` / ``off``: 取消上限。
+
+    与 ``tuan run --max-cost`` 的区别: 后者是**本次调用**的临时上限
+    (``set_runtime``, 不写盘), 这里才是持久设置。
+    """
+    raw = getattr(args, "amount", None)
+    current = 0.0
+    try:
+        current = float(config.get("router.budget_limit", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        current = 0.0
+
+    if raw is None:
+        if current > 0:
+            console.print(f"  成本硬上限: ${current:.2f} (router.budget_limit, 用户配置)")
+        else:
+            console.print("  成本硬上限: 未设置 (无限制)")
+        console.print("  生效点: 每轮模型调用前检查累计花费, 达到上限即停止并记录 budget.exceeded")
+        console.print("  临时上限 (仅本次): tuan run --max-cost 0.5")
+        console.print("  燃烧率/月底预测: tuan cost budget")
+        return 0
+
+    text = str(raw).strip().lower()
+    if text in ("off", "none", "unlimited", "0", "0.0"):
+        removed = bool(config.delete_user("router.budget_limit"))
+        console.print("  已取消成本硬上限 (恢复无限制)" if removed
+                      else "  成本硬上限本来就没有设置 (无限制)")
+        return 0
+
+    try:
+        amount = float(text)
+    except ValueError:
+        console.print(f"  ! 非法金额: {raw!r} (示例: tuan models budget 0.5; 取消: tuan models budget off)")
+        return 2
+    if amount <= 0:
+        console.print("  ! 金额必须大于 0; 取消限制请用: tuan models budget off")
+        return 2
+    config.set_user("router.budget_limit", amount)
+    console.print(f"  成本硬上限已设为 ${amount:.2f} (写入用户配置, 之后所有会话生效)")
+    console.print("  仅本次生效请用: tuan run --max-cost <USD> (不写盘)")
+    return 0
+
+
 def cmd_model(args: Any) -> int:
     """配置/热切换模型供应商。"""
     model_cmd = getattr(args, "model_cmd", None)
@@ -473,6 +521,8 @@ def cmd_model(args: Any) -> int:
         ModelPlugin.switch_model(kernel, overrides)
         config.set_user("router.auto_switch", False)
         console.print("模型已热切换 (当前会话生效, 自动路由已暂停)。")
+    elif model_cmd == "budget":
+        return _model_budget(config, args)
     elif model_cmd == "list":
         _show_provider_models(getattr(args, "provider_name", ""), _by_name)
     elif model_cmd == "info":

@@ -376,9 +376,9 @@ def cmd_run(args: Any) -> int:
     if not bare:
         seed_builtin_skills(kernel)
 
-    max_cost = getattr(args, "max_cost", 0.0)
-    if max_cost > 0:
-        config.set_user("router.budget_limit", max_cost)
+    # 会话级上限: 只改内存视图, 不写盘 (一次 --max-cost 不应永久改全局预算)
+    from ._limits import apply_run_limits
+    apply_run_limits(config, args)
     max_turns = getattr(args, "max_turns", 0) or 0
     # --session-id: 允许 CI 手工命名会话; 缺省仍用时间戳+随机后缀
     cli_sid = getattr(args, "session_id", None)

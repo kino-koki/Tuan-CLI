@@ -585,9 +585,12 @@ D14 = (
       STATUS_GAP, ("tuan_cli/cli/cmd_cost.py", "tuan_cli/cli/cmd_slash.py",
                    "tuan_cli/cli/parser.py", "tuan_cli/cli/parser_commands.py",
                    "tuan_cli/cli/subcommands/core_runtime.py",
+                   "tuan_cli/cli/cmd_model.py", "tuan_cli/cli/_limits.py",
+                   "tuan_cli/config/loader.py",
                    "tuan_cli/models/router.py", "tuan_cli/core/loop_driver.py",
                    "tuan_cli/core/agent.py", "tuan_cli/tui/render.py",
-                   "tests/test_tui_footer_vitals.py", "tests/test_cmd_run_flags.py"),
+                   "tests/test_tui_footer_vitals.py", "tests/test_cmd_run_flags.py",
+                   "tests/test_budget_hard_cap.py"),
       "cc_ref 四项已逐项落地：(1) ``/cost`` + ``tuan cost`` 子命令族 (report/last/top/budget/trend/efficiency/json)，"
       "真实 token 成本 = ``estimate_total_cost`` × ``models/router.py`` 真实模型定价表；"
       "(2) ``/usage`` 同口径复用；(3) 预算硬上限 ``--max-cost`` + ``router.budget_limit``，"
@@ -596,6 +599,11 @@ D14 = (
       "与 ``/cost``、硬上限判断**同源**，估算失败/无 usage 时静默降级不掀翻底栏。"
       "**本轮闭合**：CC 的 ``--max-budget-usd`` 已作为 ``--max-cost`` 的同 dest 别名在三个注册点"
       "(parser.py / parser_commands.py / subcommands/core_runtime.py) 接入，CC 用户迁移直接可用且不破坏既有。"
+      "**本轮修复（真实缺陷）**：``--max-cost``/``--max-turns`` 曾用 ``Config.set_user`` 落盘 —— "
+      "一次 ``tuan run --max-cost 0.5`` 会把用户全局预算永久改成 $0.50 并静默限流后续所有会话；"
+      "现统一走 ``cli/_limits.apply_run_limits`` → ``Config.set_runtime``（仅内存、不派发 ConfigChange）。"
+      "持久上限的管理面补齐为 ``tuan models budget [<USD>|off]``（无参显示生效点与当前值），"
+      "与会话级覆盖语义分离；回归见 ``tests/test_budget_hard_cap.py``。"
       "**仍为 gap 的硬理由**：预算判断基于模型定价表**估算** USD，"
       "非 CC 那种按 provider 账单实际结算金额累计", "B9"),
     M("feature_flags", "observability_models", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS (v2.1.319)",

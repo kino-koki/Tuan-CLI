@@ -392,6 +392,16 @@ class Config:
                 return default
         return node
 
+    def set_runtime(self, dotted: str, value: Any) -> None:
+        """仅更新进程内配置视图 (不写盘、不派发 ConfigChange)。
+
+        用途: ``--max-cost`` / ``--max-turns`` 这类「本次调用有效」的 CLI 覆盖。
+        旧实现走 ``set_user`` 落盘, 导致一次 ``tuan run --max-cost 0.5`` 会把
+        用户的全局预算永久改成 $0.50, 之后所有会话都被静默限流。
+        """
+        value = self._autofill_preset_fields(self._coerce(value))
+        self.data = patch_replace(self.data, {dotted: value})
+
     def set_user(self, dotted: str, value: Any) -> None:
         """写入用户层配置文件 (自动把字符串值按目标类型转换)。"""
         value = self._autofill_preset_fields(self._coerce(value))

@@ -133,6 +133,18 @@ def register_kernel_models(sub: Any) -> None:
         help="可选: 密钥环境变量名 (默认沿用当前)",
     )
     sw.set_defaults(model_cmd="switch")
+    # 成本硬上限管理面 (B9 cost_budget): 持久设置与 --max-cost 的会话级覆盖分离
+    mb = msub.add_parser(
+        "budget",
+        help="查看/设置会话成本硬上限 (router.budget_limit, USD; 0/off 取消)",
+    )
+    mb.add_argument(
+        "amount",
+        nargs="?",
+        default=None,
+        help="美元上限 (如 0.5); 0/off 取消限制; 缺省只显示当前状态",
+    )
+    mb.set_defaults(model_cmd="budget")
     # 路由决策 dry-run (独特能力: 多模型 + 本地优先 + 成本追踪, 不发送请求)
     mr = msub.add_parser(
         "route",

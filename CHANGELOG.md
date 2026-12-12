@@ -11,6 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · B9 cost_budget 补口：会话级 --max-cost 不再落盘 + `tuan models budget`
+
+- **真实缺陷（已复现）**：`cmd_chat` / `cmd_agents` 把 `--max-cost`（以及
+  cmd_chat 的 `--max-turns`）通过 `Config.set_user` 写进 `~/.tuan/config.yaml`
+  —— 一次 `tuan run --max-cost 0.5` 会把用户的全局预算永久改成 $0.50，
+  之后所有会话被静默限流。现统一走 `cli/_limits.apply_run_limits` →
+  `Config.set_runtime`（仅内存、不写盘、不派发 ConfigChange）。
+- **`tuan models budget [<USD>|off]`（新）**：持久上限的管理面 —— 无参显示
+  当前上限与生效点；`<USD>` 显式写入用户配置（之后所有会话生效）；
+  `off`/`0` 取消。与 `--max-cost` 的「仅本次」语义明确分离。
+- **回归**：`tests/test_budget_hard_cap.py` 10 项（set_runtime 不落盘 /
+  set_user 仍落盘对照 / 会话级覆盖不写用户配置 / models budget
+  set/show/off/非法值 / `should_auto_isolate` 读 `kernel.get('config')` /
+  配置关闭时脚本不进隔离分支）；`tests/test_shell_safety_guard.py` 63 项
+  全绿（含此前的 MagicMock-kernel 沙箱回落用例）。
+
 ### 2026-12-13 · B9 cost_budget：--max-budget-usd 别名 (Claude Code 同名参数)
 
 - **`--max-budget-usd` 作为 `--max-cost` 的同 dest 别名**：在三个注册点
