@@ -10,6 +10,7 @@ _FRONTEND_BODY = r"""<body data-view="chat">
     <button class="vn-btn active" data-view-target="chat" type="button">对话</button>
     <button class="vn-btn" data-view-target="mh" type="button">动画</button>
     <button class="vn-btn" data-view-target="team" type="button">团队</button>
+    <button class="vn-btn" data-view-target="media" type="button">媒体</button>
     <a class="vn-btn" href="/web/graph" title="数据流图工作台">数据流图</a>
   </nav>
 
@@ -317,6 +318,60 @@ _FRONTEND_BODY = r"""<body data-view="chat">
         <div id="tb-banner" class="team-banner" style="display:none"></div>
         <div id="tb-cols" class="tb-cols"><div class="rp-empty">加载中…</div></div>
       </div>
+    </main>
+  </div>
+</section>
+
+<!-- 媒体视图: Comfy-UI 式工作流队列 (t2i/t2v/i2v/tts/music 后台排队) -->
+<section id="view-media" class="app-view" hidden>
+  <div class="md-wrap">
+    <aside class="md-side">
+      <div class="team-card">
+        <div class="tc-title">工作流</div>
+        <div id="md-kinds" class="md-kinds">
+          <button class="md-kind active" data-kind="t2i" type="button">文生图</button>
+          <button class="md-kind" data-kind="t2v" type="button">文生视频</button>
+          <button class="md-kind" data-kind="i2v" type="button">图生视频</button>
+          <button class="md-kind" data-kind="tts" type="button">语音合成</button>
+          <button class="md-kind" data-kind="music" type="button">音乐合成</button>
+        </div>
+        <div class="md-fields">
+          <div class="field-row"><label>提示词</label>
+            <textarea id="md-prompt" rows="3" placeholder="描述要生成的内容…"></textarea></div>
+          <div class="field-row" id="md-fld-image" hidden><label>源图片 (i2v)</label>
+            <input id="md-image" type="text" placeholder="media/seed.png 或绝对路径" /></div>
+          <div class="field-row" id="md-fld-text" hidden><label>文本 (tts)</label>
+            <textarea id="md-text" rows="2" placeholder="要朗读的文本…"></textarea></div>
+          <div class="field-row" id="md-fld-freq" hidden><label>频率 Hz (music)</label>
+            <input id="md-freq" type="number" value="440" /></div>
+          <div class="field-row" id="md-fld-wave" hidden><label>波形 (music)</label>
+            <select id="md-wave">
+              <option value="sine">sine</option><option value="square">square</option>
+              <option value="sawtooth">sawtooth</option><option value="triangle">triangle</option>
+            </select></div>
+          <div class="field-row" id="md-fld-dur"><label>时长 (秒)</label>
+            <input id="md-duration" type="number" value="5.0" step="0.5" min="1" max="30" /></div>
+          <div class="field-row" id="md-fld-ar" hidden><label>画幅</label>
+            <select id="md-ar"><option value="16:9">16:9</option><option value="9:16">9:16</option>
+              <option value="1:1">1:1</option><option value="4:3">4:3</option></select></div>
+          <div class="field-row" id="md-fld-wh" hidden><label>分辨率</label>
+            <input id="md-width" type="number" value="1024" style="width:46%" />
+            <input id="md-height" type="number" value="1024" style="width:46%" /></div>
+          <div class="field-row"><label>Provider / 模型</label>
+            <div style="display:flex;gap:6px">
+              <input id="md-provider" type="text" placeholder="auto" />
+              <input id="md-model" type="text" placeholder="可选" /></div></div>
+        </div>
+        <button id="md-btn-submit" class="rp-btn primary" type="button">提交到队列</button>
+        <div id="md-banner" class="team-banner" style="display:none"></div>
+      </div>
+      <div class="team-card">
+        <div class="tc-title">队列 <span id="md-stats" class="tm-meta"></span></div>
+        <button id="md-btn-clear" class="rp-btn sm" type="button">清理已完成</button>
+      </div>
+    </aside>
+    <main class="md-main">
+      <div id="md-queue" class="md-queue"><div class="rp-empty">加载中…</div></div>
     </main>
   </div>
 </section>

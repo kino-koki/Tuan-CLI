@@ -46,6 +46,8 @@ _SUBMODULES = {
     "_mcp_test": (".cmd_mcp_cli", "_mcp_test"),
     "_mcp_audit": (".cmd_mcp_cli", "_mcp_audit"),
     "_mcp_security": (".cmd_mcp_cli", "_mcp_security"),
+    "_mcp_task": (".cmd_mcp_cli", "_mcp_task"),
+    "_mcp_tasks": (".cmd_mcp_cli", "_mcp_tasks"),
     "cmd_session": (".cmd_session", "cmd_session"),
     "_format_session_time": (".cmd_session", "_format_session_time"),
     "_count_session_messages": (".cmd_session", "_count_session_messages"),

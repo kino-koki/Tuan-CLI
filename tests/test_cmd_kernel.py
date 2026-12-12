@@ -166,8 +166,8 @@ class TestServices:
 
     def test_filter_by_name(self, monkeypatch) -> None:
         _patch_kernel(monkeypatch,
-                      services={"config": [], "config": []},
-                      owners={"config": "A", "config": "B"})
+                      services={"config": [], "telemetry": []},
+                      owners={"config": "A", "telemetry": "B"})
         monkeypatch.setattr(P.console, "print", lambda *a, **k: None)
         rc = P._cmd_kernel_services(_args(service="config"), json_mode=False)
         assert rc == 0

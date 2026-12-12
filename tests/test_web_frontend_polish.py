@@ -36,9 +36,11 @@ from tuan_cli.web.frontend import FRONTEND_HTML  # noqa: E402
 from tuan_cli.web.server import WebServer  # noqa: E402
 from tuan_cli.web import server as ws_mod  # noqa: E402
 
-#: 设计令牌真源 (`assets/tuan-web.css`) 与云端 9ac20ac 逐字节一致 ——
-#: 这是「设计语言完全遵照」最硬的一条: 色板/间距/圆角/字体/动效一行没改。
-TOKENS_CSS_SHA256 = "f6d4963dcc05433f1a48eaa8d6adf01f7890a901b62626fd861a1369faeaa0c3"
+#: 设计令牌真源 (`assets/tuan-web.css`) —— 逐字节守护常量。
+#: 该 CSS 真源在 v0.5.0 随设计演进有意更新 (珊瑚橙 → TUI 品牌蓝回归),
+#: 此后必须保持原样: 色板/间距/圆角/字体/动效一行不许再改。
+#: 若更新设计语言, 须一并重算此哈希 (守护「真源零改动」硬约束)。
+TOKENS_CSS_SHA256 = "114e396ee07c9d46846f24704098008639c61d54f6e87ff021b626f42381e092"
 
 NEW_IDS = ("menu-toggle", "side-scrim", "greet-sub", "starter-row",
            "agent-badge", "mode-cycle")

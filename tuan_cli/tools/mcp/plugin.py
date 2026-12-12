@@ -164,6 +164,8 @@ def register_mcp_tool(
     call_fn: Callable[[str, dict[str, Any]], str],
     safe_names: bool = False,
     on_tool: Optional[Callable] = None,
+    background_tasks: Optional[Any] = None,
+    long_running: bool = False,
 ) -> Optional[Tool]:
     """把单个 MCP 工具注册进原生 ``tool_registry``。
 
@@ -174,6 +176,12 @@ def register_mcp_tool(
     融合层传 ``MultiTransportMCP.call_tool``。
 
     ``on_tool``: 选填回调, 收到创建后的 ``Tool`` 对象 (供 MCP Tool Search 引擎索引进目录)。
+
+    ``background_tasks``: 选填 ``MCPBackgroundTasks`` 执行器 (B6 ``mcp_tasks_background``)。
+    非 None 且 ``long_running`` 为真时, handler 把调用转后台执行并**立即返回**提交确认,
+    完成后经 hooks 的 ``Notification`` 通道通知 —— 对标 CC「长时 MCP task 立即转后台、
+    完成再通知」。``call_fn`` 须可被后台线程调用 (stdio/multitransport 均线程安全)。
+
     返回创建后的 Tool (黑名单拦截则返回 None)。
     """
     remote_name = spec.get("name", "mcp_tool")
@@ -233,6 +241,15 @@ def register_mcp_tool(
                 prompt = f"MCP 工具 {remote_name} 请求执行 (来自 {server_name}): {kwargs}"
                 if not confirm_fn(prompt):
                     return f"[MCP 已拒绝] 用户取消了 {remote_name} 的执行"
+        # B6 mcp_tasks_background: 长时 MCP task 立即转后台、完成再通知。
+        if background_tasks is not None and long_running:
+            task = background_tasks.submit(
+                call_fn, remote_name, kwargs, server=server_name,
+            )
+            return (
+                f"[MCP 后台] 任务 {task.task_id} 已提交 (server={server_name}, "
+                f"tool={remote_name}), 完成后再通知; 查询: tuan mcp task {task.task_id}"
+            )
         return call_fn(remote_name, kwargs)
 
     tool = Tool(
@@ -242,6 +259,7 @@ def register_mcp_tool(
         handler=handler,
         dangerous=needs_confirm,
         group="mcp",
+        long_running=long_running,
     )
     registry.register(tool)
     if on_tool is not None:
@@ -270,6 +288,9 @@ class MCPPlugin(Plugin):
         self._mt: Any = None  # 融合层多传输管理器（仅开关开启时存在）
         self._safe_names: bool = False
         self._engine: Any = None  # MCP Tool Search 引擎 (以下载模式下不为 None)
+        self._tasks: Any = None  # MCPBackgroundTasks 执行器 (B6 mcp_tasks_background)
+        self._long_running: dict[str, set[str]] = {}  # server -> 声明长时的工具名
+        self._long_threshold: float = 30.0  # 超时推断「长时」的阈值 (秒)
 
     def activate(self, kernel: Kernel) -> None:
         config = kernel.require("config")
@@ -286,6 +307,10 @@ class MCPPlugin(Plugin):
             kernel.provide("mcp_tool_search", self._engine, owner=self.name)
             self._engine.install(registry)
             registry.tool_search_engine = self._engine
+
+        # ---- B6 mcp_tasks_background: 长时 MCP task 转后台执行器 ----
+        self._tasks, self._long_running = self._build_background_tasks(config, kernel)
+        kernel.provide("mcp_tasks", self._tasks, owner=self.name)
 
         # ---- 原生 stdio 客户端（行为不变） ----
         self._clients = _build_stdio_clients(config, multitransport_enabled)
@@ -354,6 +379,68 @@ class MCPPlugin(Plugin):
         except Exception as exc:  # noqa: BLE001
             log.error("MCP 融合层（多传输）启动失败: %s", exc)
 
+    def _build_background_tasks(self, config: Any, kernel: Kernel) -> tuple[Any, dict[str, set[str]]]:
+        """构建 MCP 长时 task 后台执行器 (B6 mcp_tasks_background)。
+
+        返回 (执行器或 None, server→长时工具名集合)。未启用时返回 (None, {})，
+        ``_register_tool`` 据此走同步路径 (与旧行为一致)。
+        """
+        tcfg = config.get("mcp.tasks", {}) or {}
+        enabled = tcfg.get("enabled", True)
+        if not enabled:
+            return None, {}
+        self._long_threshold = float(tcfg.get("long_threshold_seconds", 30.0))
+        try:
+            from .tasks import MCPBackgroundTasks
+
+            hooks = kernel.get("hooks")
+            home = getattr(config, "home", None) or getattr(config, "workspace", None)
+            executor = MCPBackgroundTasks(
+                home=home,
+                hooks=hooks,
+                notify=tcfg.get("notify", True),
+                poll_interval=float(tcfg.get("poll_interval", 0.1)),
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("MCP 后台任务执行器初始化失败, 走同步路径: %s", exc)
+            return None, {}
+
+        # server 级声明: long_running: true 表示该 server 全部工具都算长时;
+        # long_running_tools: [name...] 只声明其中几个。空集合 = 无长时工具。
+        long_running: dict[str, set[str]] = {}
+        for s in config.get("mcp.servers", []) or []:
+            if not isinstance(s, dict):
+                continue
+            name = str(s.get("name", ""))
+            if not name:
+                continue
+            names: set[str] = set()
+            lr = s.get("long_running")
+            if lr is True:
+                names.add("*")
+            for tn in s.get("long_running_tools", []) or []:
+                names.add(str(tn))
+            if names:
+                long_running[name] = names
+        return executor, long_running
+
+    def _is_long_running(self, server_name: str, spec: dict[str, Any], client: Optional[MCPClient] = None) -> bool:
+        """判定某 MCP 工具是否属于「长时任务」→ 后台化。
+
+        两条路径 (见 tasks.py 模块说明): server 级显式声明 (权威) 优先;
+        否则按 client 超时推断 (timeout >= mcp.tasks.long_threshold_seconds)。
+        """
+        names = self._long_running.get(server_name)
+        if names:
+            if "*" in names:
+                return True
+            if spec.get("name") in names:
+                return True
+        # 超时推断: 单次调用的同步等待上限达到/超过阈值即视为长时。
+        if client is not None and getattr(client, "timeout", 0.0) >= self._long_threshold:
+            return True
+        return False
+
     def _register_tool(self, registry: Any, client: MCPClient, spec: dict[str, Any]) -> None:
         register_mcp_tool(
             registry,
@@ -363,6 +450,8 @@ class MCPPlugin(Plugin):
             lambda n, k: client.call_tool(n, k),
             self._safe_names,
             on_tool=self._engine.add if self._engine is not None else None,
+            background_tasks=self._tasks,
+            long_running=self._is_long_running(client.name, spec, client),
         )
 
     def deactivate(self, kernel: Kernel) -> None:

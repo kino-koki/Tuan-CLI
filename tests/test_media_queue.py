@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+"""媒体工作流 (Comfy-UI 式队列) 测试: 前端标记 + HTTP 队列生命周期。
+
+覆盖:
+  * 前端标记齐全 (nav 按钮 / 队列容器 / 提交按钮 / 工作流切换), 无重复 id, JS 语法有效。
+  * HTTP 层: /api/media/submit → 轮询 job → done (用 stub _build_media_fn,
+    不依赖远端 API key / 网络)。
+  * 非法 kind → 400; 取消 → 状态 cancelled; 清理已完成 → cleared>0。
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+
+def _start(tmp_path):
+    from tuan_cli.web import server as ws_mod
+    from tuan_cli.web.server import WebServer
+
+    ws_mod._SESSIONS.clear()
+    srv = WebServer(kernel=None, workspace=str(tmp_path), port=0)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    for _ in range(50):
+        if srv._httpd is not None:
+            break
+        time.sleep(0.05)
+    if srv._httpd is None:
+        raise RuntimeError("HTTP 服务器未在 2.5s 内就绪")
+    return srv, f"http://127.0.0.1:{srv._httpd.server_port}"
+
+
+def _post(base, path, body=None):
+    req = urllib.request.Request(
+        base + path,
+        data=json.dumps(body or {}).encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:  # noqa: F821
+        return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def _get(base, path):
+    with urllib.request.urlopen(base + path, timeout=10) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _wait_job(base, job_id, timeout=8.0):
+    """轮询直到任务进入终态, 返回 job dict。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        data = _get(base, f"/api/media/job?id={job_id}")
+        job = data.get("job") or {}
+        if job.get("status") in ("done", "error", "cancelled"):
+            return job
+        time.sleep(0.1)
+    raise AssertionError(f"任务 {job_id} 未在 {timeout}s 内进入终态")
+
+
+class TestMediaFrontend:
+    """前端媒体工作台与后端契约一致: 标记齐全, 无重复 id, JS 语法有效。"""
+
+    def _html(self):
+        from tuan_cli.web.frontend import FRONTEND_HTML
+        return FRONTEND_HTML
+
+    def test_media_markers_present(self):
+        html = self._html()
+        for marker in ("view-media", "md-queue", "md-btn-submit", "md-btn-clear",
+                       "md-kinds", "md-stats", "data-view-target=\"media\""):
+            assert marker in html, f"缺前端媒体标记: {marker}"
+
+    def test_media_ids_unique(self):
+        import re
+        ids = re.findall(r'\bid="([^"]+)"', self._html())
+        for key in ("md-queue", "md-btn-submit", "md-btn-clear", "md-kinds",
+                    "md-stats", "md-banner", "md-prompt", "md-provider", "md-model"):
+            assert ids.count(key) == 1, f"#{key} 出现 {ids.count(key)} 次"
+
+    def test_media_js_present(self):
+        js = self._html().split("<script>")[-1].split("</script>")[0]
+        for fn in ("mdSubmit", "mqLoad", "mqRender", "mdBind", "mdSetKind",
+                   "mqStartPoll", "mdPreview"):
+            assert fn in js, f"缺媒体 JS 函数: {fn}"
+        assert "/api/media/submit" in js
+        assert "/api/media/jobs" in js
+        assert "/api/media/cancel" in js
+
+    def test_media_js_syntax_ok(self):
+        import subprocess
+        if not shutil.which("node"):
+            return
+        html = self._html()
+        start = html.rindex("<script>")
+        end = html.index("</script>", start)
+        js = html[start + 8:end]
+        p = subprocess.run(["node", "--check", "-"],
+                           input=js, capture_output=True, text=True)
+        assert p.returncode == 0, f"JS 语法错误: {p.stderr[:500]}"
+
+
+class TestMediaQueueHttp:
+    """HTTP 层: /api/media/* 队列生命周期 (stub _build_media_fn, 无网络)。"""
+
+    def _start_stubbed(self, tmp_path, stub):
+        """启动 WebServer, 用 stub 替换 _build_media_fn (构造队列执行函数)。"""
+        srv, base = _start(tmp_path)
+
+        def _build_media_fn(kind, params):
+            if kind not in ("t2i", "t2v", "i2v", "tts", "music"):
+                raise ValueError(f"未知任务类型: {kind}")
+            return lambda p: stub(kind, p)
+
+        srv._build_media_fn = _build_media_fn  # 实例属性遮蔽 mixin 方法
+        return srv, base
+
+    def test_submit_poll_done(self, tmp_path):
+        def stub(kind, p):
+            return {"ok": True, "kind": kind, "out_path": p.get("out_path") or ""}
+        srv, base = self._start_stubbed(tmp_path, stub)
+        try:
+            status, res = _post(base, "/api/media/submit",
+                                {"kind": "t2i", "params": {"prompt": "cat", "out_path": "media/x.png"}})
+            assert status == 200 and res["ok"]
+            job = _wait_job(base, res["job_id"])
+            assert job["status"] == "done"
+            assert job["result"]["ok"] is True
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_submit_unknown_kind_400(self, tmp_path):
+        def stub(kind, p):
+            return {"ok": True}
+        srv, base = self._start_stubbed(tmp_path, stub)
+        try:
+            status, res = _post(base, "/api/media/submit",
+                                {"kind": "bogus", "params": {}})
+            assert status == 400 and not res["ok"]
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_cancel_and_clear(self, tmp_path):
+        import threading as _t
+
+        def stub(kind, p):
+            _t.Event().wait(2.0)  # 模拟长任务, 不立即完成
+            return {"ok": True}
+
+        srv, base = self._start_stubbed(tmp_path, stub)
+        try:
+            status, res = _post(base, "/api/media/submit",
+                                {"kind": "tts", "params": {"text": "hi"}})
+            assert status == 200 and res["ok"]
+            jid = res["job_id"]
+            # 取消
+            status, res = _post(base, "/api/media/cancel", {"job_id": jid})
+            assert status == 200 and res["ok"]
+            job = _wait_job(base, jid)
+            assert job["status"] in ("cancelled", "done")
+            # 清理已完成 (cancelled 属终态, 应被清掉)
+            status, res = _post(base, "/api/media/clear", {})
+            assert status == 200 and res["ok"]
+            assert res["cleared"] >= 1, "cancelled 任务应被清理"
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_jobs_list_and_stats(self, tmp_path):
+        srv, base = _start(tmp_path)
+        try:
+            data = _get(base, "/api/media/jobs")
+            assert data["ok"] and "stats" in data
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()

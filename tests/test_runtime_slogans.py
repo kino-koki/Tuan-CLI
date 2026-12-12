@@ -36,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from typing import List
 
 from tuan_cli.i18n import t
 from tuan_cli.tui.runtime_slogans import (

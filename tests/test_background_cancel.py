@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tuan_cli.core.background_store import BackgroundStore, kill_process_tree
+from tuan_cli.core.background import BackgroundRunner
 
 
 # ---------------------------------------------------------------------------

@@ -1031,6 +1031,40 @@ _FRONTEND_HEAD = r"""<!DOCTYPE html>
   .tb-due.overdue { color: var(--color-danger); font-weight: 600; }
   .tb-card-acts { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
   @media (max-width: 900px) { .tb-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* ====== 媒体工作流 (Comfy-UI 式队列) ====== */
+  .md-wrap { display: flex; gap: 14px; align-items: flex-start; padding: 16px; max-width: 1280px; margin: 0 auto; }
+  .md-side { width: 300px; flex: 0 0 300px; display: flex; flex-direction: column; gap: 10px; }
+  .md-main { flex: 1; min-width: 0; }
+  .md-kinds { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .md-kind { background: var(--color-bg); color: var(--color-text);
+    border: var(--p-hairline) solid var(--color-line); border-radius: var(--radius-sm);
+    padding: 5px 10px; font-size: var(--text-sm); font-family: inherit; cursor: pointer; }
+  .md-kind.active { color: #fff; background: var(--color-accent); border-color: var(--color-accent); }
+  .md-fields { display: flex; flex-direction: column; gap: 8px; }
+  .md-fields textarea, .md-fields input, .md-fields select { background: var(--color-bg);
+    color: var(--color-text); border: var(--p-hairline) solid var(--color-line);
+    border-radius: var(--radius-sm); padding: 6px 8px; font-size: var(--text-sm); font-family: inherit; width: 100%; }
+  .md-queue { display: flex; flex-direction: column; gap: 8px; }
+  .md-job { background: var(--color-bg); border: var(--p-hairline) solid var(--color-line);
+    border-radius: var(--radius-md); padding: 10px 12px; }
+  .md-job-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .md-job-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); }
+  .md-job-kind { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); }
+  .md-st { font-size: 10px; padding: 1px 8px; border-radius: var(--radius-xs); color: #fff; white-space: nowrap; }
+  .md-st.pending { background: var(--color-text-faint); }
+  .md-st.running { background: var(--color-accent); }
+  .md-st.done { background: #16a34a; }
+  .md-st.error { background: var(--color-danger); }
+  .md-st.cancelled { background: var(--color-text-faint); }
+  .md-job-elapsed { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); }
+  .md-job-params { font-size: var(--text-xs); color: var(--color-text-muted); margin-top: 4px;
+    font-family: var(--font-mono); word-break: break-all; }
+  .md-job-err { font-size: var(--text-xs); color: var(--color-danger); margin-top: 4px; }
+  .md-preview { margin-top: 8px; }
+  .md-preview img, .md-preview video, .md-preview audio { max-width: 100%; max-height: 320px;
+    border-radius: var(--radius-sm); display: block; }
+  .md-job-acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  @media (max-width: 860px) { .md-wrap { flex-direction: column; } .md-side { width: 100%; flex: 1 1 auto; } }
   /* GitHub 设备授权弹窗 */
   .gh-modal { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex;
               align-items: center; justify-content: center; z-index: 1000; }

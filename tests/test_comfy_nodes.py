@@ -253,3 +253,69 @@ class TestAIVideoWorkflow:
         src.write_bytes(b"fake")
         with pytest.raises(ValueError, match="缺前景视频"):
             _run("video_blend", {}, {"video": str(src)}, _ctx(tmp_path))
+
+# ---------------------------------------------------------------------------
+# img2img (图生图) + video_to_video (视频到视频) —— 本轮新增的 AI 工作流节点
+# ---------------------------------------------------------------------------
+
+class TestImg2Img:
+    """img2img: 诚实边界 —— 缺源图/缺提示词 fail-closed; 后端无 image-to-image
+    端点时明确报错, 绝不把原图改名冒充 AI 生图。"""
+
+    def test_registered(self):
+        assert "img2img" in COMFY_NODE_TYPES
+
+    def test_missing_source_fail_closed(self, tmp_path):
+        with pytest.raises(ValueError, match="缺源图"):
+            _run("img2img", {"prompt": "a cat"}, {}, _ctx(tmp_path))
+
+    def test_missing_prompt_fail_closed(self, tmp_path):
+        src = _png(tmp_path / "s.png")
+        with pytest.raises(ValueError, match="缺 prompt"):
+            _run("img2img", {"image_path": src}, {}, _ctx(tmp_path))
+
+    def test_no_endpoint_fail_closed(self, tmp_path, monkeypatch):
+        """远端 DiffusionClient 只有 text_to_image / image_to_video /
+        text_to_video, 无 image_to_image —— 必须明确抛错而非假成功。"""
+        import tuan_cli.media.diffusion_client as dc
+        monkeypatch.setattr(dc, "detect_provider", lambda prefer="auto": "together")
+        monkeypatch.setenv("TOGETHER_API_KEY", "test-key")
+        src = _png(tmp_path / "s.png")
+        with pytest.raises(ValueError, match="image-to-image"):
+            _run("img2img", {"prompt": "a cat", "image_path": src, "provider": "auto"},
+                 {}, _ctx(tmp_path))
+
+
+class TestVideoToVideo:
+    """video_to_video: 单遍 ffmpeg 像素管线; fail-closed 校验 + 真实渲染。"""
+
+    def test_registered(self):
+        assert "video_to_video" in COMFY_NODE_TYPES
+
+    def test_no_op_fail_closed(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="未指定任何处理"):
+            _run("video_to_video", {}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_bad_speed_fail_closed(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="speed 必须 > 0"):
+            _run("video_to_video", {"speed": 0, "noise": 3},
+                 {"video": str(src)}, _ctx(tmp_path))
+
+    def test_real_pipeline_upscale_and_noise(self, tmp_path):
+        """真实 ffmpeg: 64x48 源片 → factor=2 + noise → 128x96 产物。"""
+        from tuan_cli.web.comfy_nodes import _ff_run, _vcodec
+        src = tmp_path / "src.mp4"
+        rc, err = _ff_run(
+            ["-f", "lavfi", "-i", "testsrc=duration=0.4:size=64x48:rate=10",
+             "-c:v", _vcodec(), "-pix_fmt", "yuv420p", str(src)])
+        if rc != 0:
+            pytest.skip(f"ffmpeg 造源视频失败: {err[:120]}")
+        out = _run("video_to_video", {"factor": 2.0, "noise": 4.0},
+                   {"video": str(src)}, _ctx(tmp_path))
+        assert Path(out["out_path"]).exists()
+        assert out["width"] == 128 and out["height"] == 96
+        assert out.get("mode") == "v2v"

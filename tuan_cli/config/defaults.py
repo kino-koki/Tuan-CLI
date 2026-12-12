@@ -424,13 +424,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "allow_switch": [],
         "yolo_require_confirm": [],
     },
-    # E1: MCP server 信任分级。缺省即启用 —— 未登记 server 一律拒绝,
-    # 必须由用户显式 grant 信任等级与权限域后才可调用。
-    "mcp": {
-        "policy": {
-            "enabled": True,
-        },
-    },
     "permissions": {
         "shell": {
             "deny_patterns": [
@@ -514,13 +507,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "poll_interval": 1.0,             # 主端查询后台进度的最小间隔 (秒)
         "heartbeat_timeout": 90.0,        # worker 无心跳且进程消失后的失联判定时间
     },
+    # E1: MCP server 信任分级。缺省即启用 —— 未登记 server 一律拒绝,
+    # 必须由用户显式 grant 信任等级与权限域后才可调用。
     "mcp": {
+        "policy": {
+            "enabled": True,
+        },
         "enabled": True,
         "timeout": 30.0,           # 单次 MCP 调用超时 (秒)
         "servers": [],             # MCP server 列表: {name, command, args, env, security}
         "security": {
             "max_calls_per_minute": 60,   # 全局频率限制
             "audit_enabled": True,        # 启用审计日志
+        },
+        # B6 mcp_tasks_background: 长时 MCP task 立即转后台、完成再通知。
+        "tasks": {
+            "enabled": True,              # 后台化执行器总开关 (False=走同步路径)
+            "notify": True,               # 完成后经 hooks Notification 通道通知
+            "poll_interval": 0.1,         # 主端等待/查询 task 的最小间隔 (秒)
+            "long_threshold_seconds": 30.0,  # 超时推断「长时」的阈值 (秒)
         },
     },
     # 生态互操作 (tuan ecosystem): 青小团 ⇄ Claude Code ⇄ Hermes Agent

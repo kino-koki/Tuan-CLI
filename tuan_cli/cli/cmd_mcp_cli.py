@@ -308,6 +308,68 @@ def _mcp_security(args: Any) -> int:
     return 0
 
 
+def _mcp_task(args: Any) -> int:
+    """查询单个后台 MCP task (B6 mcp_tasks_background)。"""
+    kernel, _clients = _mcp_build_kernel()
+    if kernel is None:
+        return 1
+    get = getattr(kernel, "get", None)
+    tasks = get("mcp_tasks") if callable(get) else None
+    if tasks is None:
+        console.print("MCP 后台任务执行器未启用 (mcp.tasks.enabled=false)。")
+        return 1
+    task_id = getattr(args, "task_id", None)
+    task = tasks.get(task_id)
+    if task is None:
+        console.print(f"未找到 MCP task: {task_id}")
+        return 1
+    console.print(f"task_id : {task.task_id}")
+    console.print(f"server  : {task.server}")
+    console.print(f"tool    : {task.tool}")
+    console.print(f"status  : {task.status}")
+    console.print(f"elapsed : {task.elapsed}s")
+    if task.error:
+        console.print(f"error   : {task.error}")
+    if task.result:
+        console.print(f"result  : {task.result[:1000]}")
+    return 0
+
+
+def _mcp_tasks(args: Any) -> int:
+    """列出后台 MCP task (B6 mcp_tasks_background)。"""
+    kernel, _clients = _mcp_build_kernel()
+    if kernel is None:
+        return 1
+    get = getattr(kernel, "get", None)
+    tasks = get("mcp_tasks") if callable(get) else None
+    if tasks is None:
+        console.print("MCP 后台任务执行器未启用 (mcp.tasks.enabled=false)。")
+        return 1
+    all_tasks = tasks.list_tasks()
+    limit = getattr(args, "limit", 20) or 20
+    if not all_tasks:
+        console.print("没有后台 MCP task。长时 MCP 工具调用会自动转后台。")
+        return 0
+    table = Table(title=f"后台 MCP task (最近 {min(len(all_tasks), limit)} 条)")
+    table.add_column("task_id")
+    table.add_column("server")
+    table.add_column("tool")
+    table.add_column("status")
+    table.add_column("elapsed")
+    table.add_column("error")
+    for t in all_tasks[:limit]:
+        table.add_row(
+            t.task_id,
+            t.server,
+            t.tool,
+            t.status,
+            f"{t.elapsed}s",
+            (t.error or "-")[:40],
+        )
+    console.print(table)
+    return 0
+
+
 def cmd_mcp(args: Any) -> int:
     """MCP 协议管理。"""
     sub = getattr(args, "mcp_cmd", None)
@@ -327,5 +389,9 @@ def cmd_mcp(args: Any) -> int:
         return _mcp_audit(args)
     if sub == "security":
         return _mcp_security(args)
-    console.print("未知子命令。可用: list / tools / call / add / remove / test / audit / security")
+    if sub == "task":
+        return _mcp_task(args)
+    if sub == "tasks":
+        return _mcp_tasks(args)
+    console.print("未知子命令。可用: list / tools / call / add / remove / test / audit / security / task / tasks")
     return 1

@@ -192,6 +192,81 @@ const NODE_META = {
   media_save:{inputs:["media"], outputs:["out"], params:{}},
 };
 
+// ====== ComfyUI 节点族 (与 comfy_nodes.py COMFY_NODE_TYPES 对齐) ======
+// 数据驱动: 每个条目 {i:输入端口, o:输出端口, p:参数默认值, f:检查器字段}
+// 字段: [键, 标签, 类型(text|textarea|number|select), 选项数组?]
+// 端口名须与 comfy_nodes.py 各 _exec_* 读取的 inputs 键一致 (fail-closed 由后端兜底)。
+const COMFY_META = {
+  // ---- 核心采样链: checkpoint → CLIP → latent → KSampler → VAE ----
+  checkpoint_loader:{i:[], o:["model"], p:{provider:"auto", model:""},
+    f:[["provider","provider (留空=auto)","text"],["model","模型","text"]]},
+  clip_text_encode:{i:[], o:["conditioning"], p:{prompt:"", negative:""},
+    f:[["prompt","正向提示词","textarea"],["negative","负向提示词","textarea"]]},
+  latent_empty:{i:[], o:["latent"], p:{width:512, height:512, batch_size:1},
+    f:[["width","宽","number"],["height","高","number"],["batch_size","批次","number"]]},
+  ksampler:{i:["model","positive","negative","latent_image"], o:["image"],
+    p:{prompt:"", provider:"auto", model:"", steps:0, cfg:7.0, seed:0, width:1024, height:1024},
+    f:[["prompt","提示词","textarea"],["provider","provider","text"],["model","模型","text"],
+       ["steps","steps (0=默认)","number"],["cfg","cfg","number"],["seed","seed (0=随机)","number"]]},
+  vae_decode:{i:["latent"], o:["image"], p:{}, f:[]},
+  vae_encode:{i:["image"], o:["latent"], p:{}, f:[], honest:"需本地 SD 后端 (fail-closed)"},
+  controlnet:{i:["conditioning","image"], o:["conditioning"], p:{}, f:[], honest:"需本地 SD + ControlNet 权重 (fail-closed)"},
+  img2img:{i:["image"], o:["image"], p:{prompt:"", provider:"auto", model:"", denoise:0.75},
+    f:[["prompt","重绘提示词","textarea"],["provider","provider","text"],["model","模型","text"],
+       ["denoise","重绘强度 0-1","number"]]},
+  upscale:{i:["image"], o:["image"], p:{factor:2, target_width:0, target_height:0},
+    f:[["factor","倍数","number"],["target_width","目标宽 (0=等比)","number"],
+       ["target_height","目标高 (0=等比)","number"]]},
+  image_blend:{i:["image1","image2"], o:["image"], p:{factor:0.5},
+    f:[["factor","混合比 0-1","number"]]},
+  image_mask:{i:["destination","source","mask"], o:["image"], p:{}, f:[]},
+  preview_image:{i:["image"], o:["image"], p:{}, f:[]},
+  image_save:{i:["image"], o:["out"], p:{filename_prefix:""},
+    f:[["filename_prefix","文件名前缀","text"]]},
+  // ---- AI 视频生成 (Wan2.2 / Sora, 远端真实出片) ----
+  video_t2v:{i:[], o:["video"], p:{prompt:"", provider:"auto", model:"", duration:5.0, aspect_ratio:"16:9"},
+    f:[["prompt","提示词","textarea"],["provider","provider","text"],["model","模型","text"],
+       ["duration","时长(秒)","number"],["aspect_ratio","画幅","select",["16:9","9:16","1:1","4:3"]]]},
+  video_i2v:{i:["image"], o:["video"], p:{prompt:"", image_path:"", duration:5.0, aspect_ratio:"16:9"},
+    f:[["prompt","提示词","textarea"],["image_path","源图 (留空=接上游 image)","text"],
+       ["duration","时长(秒)","number"],["aspect_ratio","画幅","select",["16:9","9:16","1:1","4:3"]]]},
+  video_to_video:{i:["video"], o:["video"],
+    p:{factor:0, target_width:0, target_height:0, unsharp:0, noise:0, fps:0, speed:1.0},
+    f:[["factor","超分倍数 (0=不超分)","number"],["target_width","目标宽","number"],
+       ["target_height","目标高","number"],["unsharp","锐化 0-10","number"],
+       ["noise","颗粒强度 >0","number"],["fps","重定时 >0","number"],["speed","变速 >0","number"]]},
+  // ---- 视频处理 (VHS 式, ffmpeg 真实落地) ----
+  video_load:{i:[], o:["video"], p:{video_path:""}, f:[["video_path","视频路径","text"]]},
+  video_frames:{i:["video"], o:["frames"], p:{fps:1},
+    f:[["fps","抽帧密度 (0=全部)","number"]]},
+  video_concat:{i:["video1","video2"], o:["video"], p:{}, f:[], note:"接 ≥2 路视频输入"},
+  video_trim:{i:["video"], o:["video"], p:{start:0, end:0},
+    f:[["start","起点(秒)","number"],["end","终点(秒,0=结尾)","number"]]},
+  video_speed:{i:["video"], o:["video"], p:{factor:1.0},
+    f:[["factor","变速 (>1 加速)","number"]]},
+  video_reverse:{i:["video"], o:["video"], p:{}, f:[]},
+  video_pingpong:{i:["video"], o:["video"], p:{}, f:[]},
+  video_fps:{i:["video"], o:["video"], p:{fps:24}, f:[["fps","目标帧率","number"]]},
+  video_gif:{i:["video"], o:["video"], p:{fps:12, width:480},
+    f:[["fps","帧率","number"],["width","宽","number"]]},
+  video_interpolate:{i:["video"], o:["video"], p:{fps:60, mi_mode:"mci"},
+    f:[["fps","目标帧率","number"],["mi_mode","插值模式","select",["mci","mcdi","blend","dup"]]]},
+  video_upscale:{i:["video"], o:["video"], p:{factor:0, width:0, height:0, unsharp:0},
+    f:[["factor","倍数","number"],["width","目标宽","number"],["height","目标高","number"],
+       ["unsharp","锐化 0-10","number"]]},
+  video_noise:{i:["video"], o:["video"], p:{amount:8, type:"grain"},
+    f:[["amount","颗粒强度 0-100","number"],["type","颗粒特征","select",
+       ["grain","uniform","temporal","avg","pattern"]]]},
+  video_fade:{i:["video"], o:["video"], p:{fade_in:0, fade_out:0, color:"black"},
+    f:[["fade_in","淡入(秒)","number"],["fade_out","淡出(秒)","number"],["color","颜色","text"]]},
+  video_flow:{i:["video"], o:["video"], p:{fps:30, mode:"mci"},
+    f:[["fps","目标帧率","number"],["mode","插值模式","select",["mci","mcdi","blend","dup"]]]},
+  video_blend:{i:["video","overlay"], o:["video"], p:{mode:"overlay", opacity:1.0, overlay_path:""},
+    f:[["mode","混合模式","select",["overlay","screen","multiply","lighten","darken","softlight"]],
+       ["opacity","不透明度 0-1","number"],["overlay_path","前景路径(留空=接 overlay)","text"]]},
+};
+Object.assign(NODE_META, COMFY_META);
+
 function nid(){ return "n" + (nextId++); }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
@@ -304,8 +379,28 @@ function bodyFor(n){
       <label>duration (单图循环秒数)</label><input data-param="duration" value="${esc(p.duration??"")}">
       <small style="color:var(--muted);font-size:11px;">接入: image(可多上游) + audio</small>`;
     case "media_save": return `<small style="color:var(--muted);font-size:11px;">复制上游媒体产物到 workspace/media/</small>`;
-    default: return "";
+    default: return comfyBody(n);
   }
+}
+// 数据驱动检查器: 按 COMFY_META[n.type].f 渲染字段 (ComfyUI 右侧检查器体验)。
+function comfyField(f, p){
+  const k = f[0], label = f[1], type = f[2], opts = f[3] || [];
+  const v = p[k];
+  const val = (v==null ? "" : String(v));
+  if(type === "textarea") return `<label>${esc(label)}</label><textarea data-param="${esc(k)}">${esc(val)}</textarea>`;
+  if(type === "select") return `<label>${esc(label)}</label><select data-param="${esc(k)}">${
+      opts.map(o => `<option value="${esc(o)}" ${val===String(o)?"selected":""}>${esc(o)}</option>`).join("")
+    }</select>`;
+  if(type === "number") return `<label>${esc(label)}</label><input data-param="${esc(k)}" type="number" value="${esc(val)}">`;
+  return `<label>${esc(label)}</label><input data-param="${esc(k)}" value="${esc(val)}">`;
+}
+function comfyBody(n){
+  const m = COMFY_META[n.type]; if(!m) return "";
+  const p = n.params || {};
+  let html = (m.f || []).map(f => comfyField(f, p)).join("");
+  if(m.honest) html += `<small style="color:var(--danger,var(--accent));font-size:11px;">⚠ ${esc(m.honest)}</small>`;
+  if(m.note) html += `<small style="color:var(--muted);font-size:11px;">${esc(m.note)}</small>`;
+  return html;
 }
 function bindBody(n, el){
   el.querySelectorAll("[data-param]").forEach(inp => {

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tuan_cli.core.path_safety import PathSafety
+
 
 # ============================================================ 路径安全测试
 

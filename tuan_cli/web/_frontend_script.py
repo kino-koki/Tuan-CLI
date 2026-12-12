@@ -2667,6 +2667,163 @@ _FRONTEND_SCRIPT = r"""<script>
     }
     var tbBound = false;
 
+    // ====== 媒体工作流 (Comfy-UI 式队列) ======
+    var mqKind = 't2i';
+    var mqTimer = null;
+    var mqKinds = {
+      t2i: {label:'文生图', ext:'png', flds:['prompt','dur','wh','ar','prov']},
+      t2v: {label:'文生视频', ext:'mp4', flds:['prompt','dur','ar','prov']},
+      i2v: {label:'图生视频', ext:'mp4', flds:['prompt','image','dur','ar','prov']},
+      tts: {label:'语音合成', ext:'wav', flds:['text','dur','prov']},
+      music:{label:'音乐合成', ext:'wav', flds:['freq','wave','dur']}
+    };
+    function md$(id){ return document.getElementById(id); }
+    function mdBanner(msg, cls){
+      var b = md$('md-banner'); if(!b) return;
+      b.style.display = msg ? 'block' : 'none';
+      b.textContent = msg || ''; b.className = 'team-banner ' + (cls||'');
+    }
+    function mdSetKind(k){
+      mqKind = k;
+      var ks = document.querySelectorAll('#md-kinds .md-kind');
+      for(var i=0;i<ks.length;i++){
+        ks[i].className = 'md-kind' + (ks[i].getAttribute('data-kind') === k ? ' active' : '');
+      }
+      var want = (mqKinds[k]||{}).flds || [];
+      function show(id, on){ var el = md$(id); if(el) el.hidden = !on; }
+      show('md-fld-image', want.indexOf('image')>=0);
+      show('md-fld-text', want.indexOf('text')>=0);
+      show('md-fld-freq', want.indexOf('freq')>=0);
+      show('md-fld-wave', want.indexOf('wave')>=0);
+      show('md-fld-ar', want.indexOf('ar')>=0);
+      show('md-fld-wh', want.indexOf('wh')>=0);
+    }
+    function mdOutPath(){
+      var k = (mqKinds[mqKind]||{});
+      var ext = k.ext || 'bin';
+      return 'media/mq_' + mqKind + '_' + Date.now() + '.' + ext;
+    }
+    function mdSubmit(){
+      var kind = mqKind;
+      var params = {};
+      if(kind === 't2i'){
+        params.prompt = (md$('md-prompt')||{}).value || '';
+        params.width = parseInt((md$('md-width')||{}).value, 10) || 1024;
+        params.height = parseInt((md$('md-height')||{}).value, 10) || 1024;
+      } else if(kind === 't2v'){
+        params.prompt = (md$('md-prompt')||{}).value || '';
+      } else if(kind === 'i2v'){
+        params.prompt = (md$('md-prompt')||{}).value || '';
+        params.image_path = (md$('md-image')||{}).value || '';
+      } else if(kind === 'tts'){
+        params.text = (md$('md-text')||{}).value || '';
+      } else if(kind === 'music'){
+        params.freq = parseFloat((md$('md-freq')||{}).value) || 440;
+        params.waveform = (md$('md-wave')||{}).value || 'sine';
+      }
+      params.provider = (md$('md-provider')||{}).value || 'auto';
+      params.model = (md$('md-model')||{}).value || '';
+      if(kind === 't2v' || kind === 'i2v') params.aspect_ratio = (md$('md-ar')||{}).value || '16:9';
+      if(kind !== 'music') params.duration = parseFloat((md$('md-duration')||{}).value) || 5.0;
+      params.out_path = mdOutPath();
+      mdBanner('');
+      tmApi('/api/media/submit', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({kind:kind, params:params})}).then(function(j){
+        if(j.error || j.ok === false){ mdBanner('提交失败: '+(j.error||''), 'err'); return; }
+        mdBanner('已入队: '+j.job_id, 'ok');
+        mqLoad();
+      });
+    }
+    function mdStatusBadge(st){
+      var cls = (st==='pending'||st==='running'||st==='done'||st==='error'||st==='cancelled') ? st : 'pending';
+      return '<span class="md-st '+cls+'">'+tmEsc(st||'pending')+'</span>';
+    }
+    function mdPreview(job){
+      var op = (job.params||{}).out_path || '';
+      var rel = op.indexOf('media/') === 0 ? op.slice(6) : '';
+      if(!rel) return '';
+      var url = '/api/media?path=' + encodeURIComponent(rel);
+      var kind = job.kind;
+      if(kind === 't2i') return '<div class="md-preview"><img src="'+url+'" alt="preview" /></div>';
+      if(kind === 't2v' || kind === 'i2v') return '<div class="md-preview"><video src="'+url+'" controls></video></div>';
+      if(kind === 'tts' || kind === 'music') return '<div class="md-preview"><audio src="'+url+'" controls></audio></div>';
+      return '';
+    }
+    function mdJobCard(job){
+      var pj = job.params || {};
+      var head = '<div class="md-job-head">'
+        + '<span class="md-job-kind">'+tmEsc(job.kind)+'</span>'
+        + '<span class="md-job-id">'+tmEsc(job.id)+'</span>'
+        + mdStatusBadge(job.status)
+        + '<span class="md-job-elapsed">'+tmEsc(tmTimeStr(job.created_at))+'</span></div>';
+      var params = '';
+      if(pj.prompt) params += ' prompt=' + tmEsc(pj.prompt);
+      if(pj.text) params += ' text=' + tmEsc(pj.text);
+      if(pj.out_path) params += ' out=' + tmEsc(pj.out_path);
+      var err = job.error ? '<div class="md-job-err">'+tmEsc(job.error)+'</div>' : '';
+      var acts = '';
+      if(job.status === 'pending' || job.status === 'running'){
+        acts = '<div class="md-job-acts"><button class="rp-btn sm" data-md-cancel="'+tmEsc(job.id)+'" type="button">取消</button></div>';
+      }
+      return '<div class="md-job" data-md-id="'+tmEsc(job.id)+'">' + head
+        + (params ? '<div class="md-job-params">'+params+'</div>' : '')
+        + err + (job.status === 'done' ? mdPreview(job) : '') + acts + '</div>';
+    }
+    function mqRender(jobs, stats){
+      var q = md$('md-queue'); if(!q) return;
+      if(!jobs || !jobs.length){
+        q.innerHTML = '<div class="rp-empty">队列为空 — 左侧选择一个工作流并提交</div>';
+      } else {
+        q.innerHTML = jobs.map(mdJobCard).join('');
+      }
+      var st = md$('md-stats'); if(st){
+        var s = stats || {};
+        st.textContent = '共 ' + (s.total||0) + ' · 运行 ' + (s.running||0)
+          + ' · 等待 ' + (s.pending||0) + ' · 完成 ' + (s.done||0);
+      }
+    }
+    function mqLoad(){
+      return tmApi('/api/media/jobs?limit=50').then(function(j){
+        if(j.error || j.ok === false){ mqRender([], {}); return; }
+        mqRender(j.jobs || [], j.stats || {});
+      });
+    }
+    function mqDo(ev){
+      var btn = ev.target.closest ? ev.target.closest('button') : null;
+      if(!btn) return;
+      var jid = btn.getAttribute('data-md-cancel');
+      if(jid){
+        tmApi('/api/media/cancel', {method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({job_id:jid})}).then(function(j){
+          if(j.error || j.ok === false){ mdBanner('取消失败: '+(j.error||''), 'err'); return; }
+          mqLoad();
+        });
+      }
+    }
+    function mqStartPoll(){
+      if(mqTimer){ clearInterval(mqTimer); mqTimer = null; }
+      mqTimer = setInterval(mqLoad, 2500);
+    }
+    function mqStopPoll(){
+      if(mqTimer){ clearInterval(mqTimer); mqTimer = null; }
+    }
+    function mdBind(){
+      var ks = document.querySelectorAll('#md-kinds .md-kind');
+      for(var i=0;i<ks.length;i++){
+        (function(btn){
+          btn.addEventListener('click', function(){ mdSetKind(btn.getAttribute('data-kind')); });
+        })(ks[i]);
+      }
+      var sub = md$('md-btn-submit'); if(sub) sub.addEventListener('click', mdSubmit);
+      var clr = md$('md-btn-clear'); if(clr) clr.addEventListener('click', function(){
+        tmApi('/api/media/clear', {method:'POST'}).then(function(){ mqLoad(); });
+      });
+      var q = md$('md-queue'); if(q) q.addEventListener('click', mqDo);
+      mdSetKind(mqKind);
+      mqBound = true;
+    }
+    var mqBound = false;
+
     // ====== 团组面板 (v0.4.2) ======
     var tgBound = false;
     function tg$(id){ return document.getElementById(id); }
@@ -2864,6 +3021,13 @@ _FRONTEND_SCRIPT = r"""<script>
         var auto = tm$('tm-auto');
         if(auto && auto.checked) tmTimer = setInterval(tmLoadBoard, 5000);
       }
+    });
+
+    // ====== 媒体工作流 (Comfy-UI 式队列) 视图 ======
+    App.onView('media', function(){
+      if(!mqBound) mdBind();
+      mqLoad();
+      mqStartPoll();
     });
 
     // ====== MotionHarness 节点编辑器 (动画视图) ======

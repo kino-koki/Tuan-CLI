@@ -48,6 +48,7 @@ COMFY_NODE_TYPES: tuple[str, ...] = (
     "vae_decode",          # latent→图片 (远端 API 内部解码, 此处透传)
     "vae_encode",          # 图片→latent (需本地 SD, fail-closed)
     "controlnet",          # ControlNet 引导 (需本地 SD, fail-closed)
+    "img2img",             # 图生图 (远端 image-to-image; 端点缺失时 fail-closed)
     "upscale",             # 本地放大 (Pillow LANCZOS)
     "image_blend",         # 本地混合 (Pillow alpha)
     "image_mask",          # 本地遮罩 (Pillow)
@@ -66,6 +67,7 @@ COMFY_NODE_TYPES: tuple[str, ...] = (
     # --- AI 视频生成 (远端扩散: Wan2.2 / Sora, 真实落地) ---
     "video_t2v",           # 文生视频 (Wan2.2-T2V / sora-2)
     "video_i2v",           # 图生视频 (Wan2.2-I2V / sora-2, 接上游 image)
+    "video_to_video",      # 视频到视频像素管线 (超分/加噪/重定时/变速, 单遍 ffmpeg)
     # --- AI 视频后处理 (ffmpeg 真实落地: 帧插值/超分/噪点/转场/光流/混合) ---
     "video_interpolate",   # 帧插值 (RIFE/FILM 风格, minterpolate)
     "video_upscale",       # 视频超分 (scale+unsharp)
@@ -99,6 +101,8 @@ def exec_comfy_node(node: FlowNode, inputs: Dict[str, Any], ctx: Dict[str, Any])
             "当前后端为远端扩散 API, 暂不支持 (fail-closed)")
     if ntype == "upscale":
         return _exec_upscale(node, inputs, ctx)
+    if ntype == "img2img":
+        return _exec_img2img(node, inputs, ctx)
     if ntype == "image_blend":
         return _exec_image_blend(node, inputs, ctx)
     if ntype == "image_mask":
@@ -129,6 +133,8 @@ def exec_comfy_node(node: FlowNode, inputs: Dict[str, Any], ctx: Dict[str, Any])
         return _exec_video_t2v(node, inputs, ctx)
     if ntype == "video_i2v":
         return _exec_video_i2v(node, inputs, ctx)
+    if ntype == "video_to_video":
+        return _exec_video_to_video(node, inputs, ctx)
     # --- AI 视频后处理 (ffmpeg 真实落地) ---
     if ntype == "video_interpolate":
         return _exec_video_interpolate(node, inputs, ctx)
@@ -1153,3 +1159,128 @@ def _exec_video_blend(node: FlowNode, inputs: Dict[str, Any],
         raise ValueError(f"video_blend 混合失败: {err[:200]}")
     meta = _ffprobe_meta(out)
     return _emit_video(out, ctx, mode=mode, opacity=opacity, clips=2, **meta)
+
+
+# ===========================================================================
+# img2img (图生图) —— ComfyUI 最主流的 AI 工作流之一
+# ---------------------------------------------------------------------------
+# 诚实边界 (与 vae_encode / controlnet 同一约定): 远端 DiffusionClient 当前只提供
+# text_to_image / image_to_video / text_to_video, **没有 image-to-image 端点**。
+# 因此本节点注册存在、拓扑可连 (上游接 image 端口), 但执行时先做真实校验,
+# 再按后端**实际能力**探测: 若 client 具备 ``image_to_image`` 则真调用, 否则
+# 明确抛"需远端 image-to-image 端点", 绝不把上游原图改名后冒充 AI 生图。
+# ===========================================================================
+
+def _exec_img2img(node: FlowNode, inputs: Dict[str, Any],
+                  ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """img2img: 图生图 (对齐 ComfyUI ImageToImage / 重绘工作流)。
+
+    参数: ``prompt`` (重绘提示词), ``image``/``image_path`` (源图), ``provider``/
+    ``model``, ``denoise`` (重绘强度 0-1, 透传给后端)。
+    fail-closed: 缺源图/缺提示词/缺 provider 或远端无 i2i 端点均抛错。
+    """
+    from ..media.diffusion_client import DiffusionClient, detect_provider
+
+    workspace = _workspace_of(ctx)
+    src_path = _image_path_from(inputs.get("image") or node.params.get("image_path"),
+                               workspace)
+    if not src_path or not Path(src_path).exists():
+        raise ValueError("img2img 缺源图 (接上游 image 端口或给 image_path) (fail-closed)")
+
+    prompt = str(node.params.get("prompt") or inputs.get("prompt") or "")
+    if not prompt:
+        raise ValueError("img2img 缺 prompt (重绘必须有提示词) (fail-closed)")
+
+    prov = detect_provider(str(node.params.get("provider") or "auto"))
+    if not prov:
+        raise ValueError("img2img: 未检测到扩散 provider "
+                          "(设置 TOGETHER_API_KEY / STABILITY_API_KEY / OPENAI_API_KEY)")
+    api_key_env = {"together": "TOGETHER_API_KEY",
+                   "stability": "STABILITY_API_KEY",
+                   "openai": "OPENAI_API_KEY"}.get(prov, "")
+    api_key = os.environ.get(api_key_env, "")
+    if not api_key:
+        raise ValueError(f"img2img: 缺少 {api_key_env}")
+
+    client = DiffusionClient()
+    call = getattr(client, "image_to_image", None)
+    if call is None:
+        raise ValueError(
+            "img2img 需远端 image-to-image 端点; 当前 DiffusionClient 仅提供 "
+            "text_to_image / image_to_video / text_to_video (fail-closed, 不返回假结果)")
+    try:
+        result = call(prov, str(node.params.get("model") or ""), src_path, prompt,
+                      denoise=float(node.params.get("denoise") or 0.75),
+                      api_key=api_key)
+    except TypeError as exc:  # 后端签名不一致: 明确报错而非静默降级
+        raise ValueError(f"img2img 后端端点签名不兼容: {exc}") from exc
+    if "error" in result:
+        raise ValueError(f"img2img 失败: {result['error']}")
+
+    out = _media_out_path(workspace, ".png", "img2img")
+    _save_bytes(result["data"], out)
+    return {"out_path": out, "image": out, "media_rel": _media_rel(workspace, out),
+            "provider": prov, "prompt": prompt,
+            "denoise": float(node.params.get("denoise") or 0.75),
+            "src": src_path}
+
+
+# ===========================================================================
+# video_to_video (视频到视频) —— ComfyUI VideoToVideo / VHS 链的收尾环节
+# ---------------------------------------------------------------------------
+# 与 video_upscale / video_noise / video_fps / video_speed 单个节点互补: 本节点把
+# 一条 V2V 链 (超分 → 锐化 → 加噪 → 重定时 → 变速) 收敛为**单遍 ffmpeg** 编码,
+# 避免多次重编码的画质损失。全为真实像素操作, 无假成功。
+# ===========================================================================
+
+def _exec_video_to_video(node: FlowNode, inputs: Dict[str, Any],
+                         ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_to_video: 视频到视频像素管线 (单遍 ffmpeg, 可选参数可组合)。
+
+    参数: ``factor`` (等比超分倍数), ``target_width``/``target_height`` (目标分辨率,
+    优先于 factor), ``unsharp`` (锐化 0-10), ``noise`` (颗粒 alls, >0), ``fps``
+    (重定时, >0), ``speed`` (变速 setpts, 显式取"未提供才默认")。
+    fail-closed: 未指定任何处理或 speed<=0 均抛错。
+    """
+    _require_ffmpeg()
+    p = node.params
+
+    tw = int(p.get("target_width") or 0)
+    th = int(p.get("target_height") or 0)
+    factor = float(p.get("factor") or 0)
+    chain: List[str] = []
+    if tw and th:
+        chain.append(f"scale={tw}:{th}:flags=lanczos")
+    elif factor > 0 and abs(factor - 1.0) > 1e-6:
+        chain.append(f"scale=iw*{factor}:ih*{factor}:flags=lanczos")
+    sharpen = float(p.get("unsharp") or 0)
+    if sharpen > 0:
+        chain.append(f"unsharp=5:5:{sharpen}:5:5:0.0")
+    noise = float(p.get("noise") or 0)
+    if noise > 0:
+        chain.append(f"noise=alls={noise}:allf=t")
+    fps = float(p.get("fps") or 0)
+    if fps > 0:
+        chain.append(f"fps={fps}")
+    raw_speed = p.get("speed")
+    if raw_speed is not None:  # 显式取"未提供才默认", 不能用 `or` 吞掉 0
+        speed = float(raw_speed)
+        if speed <= 0:
+            raise ValueError("video_to_video speed 必须 > 0 (fail-closed)")
+        if abs(speed - 1.0) > 1e-6:
+            chain.append(f"setpts=PTS/{speed}")
+
+    if not chain:
+        raise ValueError(
+            "video_to_video 未指定任何处理 (factor/target_width+target_height/"
+            "unsharp/noise/fps/speed) (fail-closed)")
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, ".mp4", "v2v")
+    rc, err = _ff_run(["-i", path, "-vf", ",".join(chain), "-c:v", _vcodec(),
+                       "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_to_video 管线失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, mode="v2v", chain=chain, **meta)

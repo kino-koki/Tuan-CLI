@@ -687,6 +687,14 @@ def register_subcommands(sub: Any) -> None:
         "security", help="显示各 MCP server 的安全策略 (权限/频率/审计/沙箱)"
     )
     pms.add_argument("server", nargs="?", default=None, help="只显示该 server 的策略")
+    pct = psub.add_parser(
+        "task", help="查询单个后台 MCP task (B6 mcp_tasks_background)"
+    )
+    pct.add_argument("task_id", help="task_id (mctp-xxxx)")
+    pcts = psub.add_parser(
+        "tasks", help="列出后台 MCP task (B6 mcp_tasks_background)"
+    )
+    pcts.add_argument("--limit", type=int, default=20, help="显示条数 (默认 20)")
     p.set_defaults(func="cmd_mcp")
 
     # ---- tuan ecosystem: 生态互操作 (Claude Code / Hermes Agent) ----
