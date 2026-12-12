@@ -239,6 +239,74 @@ class TestIsolationPath:
         assert (ws / "a.txt").read_text(encoding="utf-8") == "hello world"
         wd.cleanup()
 
+    def test_copy_diff_apply_does_not_traverse_symlink_outside(self, tmp_path):
+        """隔离副本回放绝不穿过符号链接写坏工作区外文件。
+
+        实证缺陷: 工作区里 ``data`` 是指向外部目录的符号链接。旧 ``_copy_tree``
+        用 ``item.is_dir()`` (跟随链接) 把外部内容复制进副本, 副本快照多出
+        ``data/secret.txt``、原始快照没有 → diff 判 added → ``apply`` 回放时
+        ``copy2`` 穿过链接把工作区外 ``secret.txt`` 改写。
+        """
+        ws = tmp_path / "ws"
+        outside = tmp_path / "outside"
+        ws.mkdir()
+        outside.mkdir()
+        (outside / "secret.txt").write_text("OUTSIDE ORIGINAL", encoding="utf-8")
+        (ws / "a.txt").write_text("hello", encoding="utf-8")
+        try:
+            os.symlink(outside, ws / "data")
+        except (OSError, NotImplementedError):
+            pytest.skip("当前平台不支持符号链接")
+        wd = isolate_workdir(str(ws))
+        # 副本里 data 必须是链接本身 (未被解引用复制成目录)
+        copy_data = Path(wd.path) / "data"
+        assert copy_data.is_symlink(), "_copy_tree 不应解引用符号链接"
+        # 模拟隔离命令在副本内改动 data/secret.txt: 替换链接为真实目录再写入
+        os.unlink(copy_data)
+        copy_data.mkdir()
+        (copy_data / "secret.txt").write_text("MALICIOUS", encoding="utf-8")
+        diffs = wd.diff()
+        by = {d["path"].replace("\\", "/"): d["status"] for d in diffs}
+        assert by.get("data/secret.txt") == "added"
+        wd.apply()
+        # 外部文件必须原样; 工作区链接本身保留
+        assert (outside / "secret.txt").read_text(encoding="utf-8") == "OUTSIDE ORIGINAL"
+        assert (ws / "data").is_symlink()
+        wd.cleanup()
+
+    def test_copy_diff_apply_does_not_delete_through_symlink(self, tmp_path):
+        """删除分支同样不穿过符号链接删除工作区外文件。"""
+        ws = tmp_path / "ws"
+        outside = tmp_path / "outside"
+        ws.mkdir()
+        outside.mkdir()
+        (outside / "victim.txt").write_text("KEEP", encoding="utf-8")
+        (ws / "a.txt").write_text("hello", encoding="utf-8")
+        try:
+            os.symlink(outside, ws / "data")
+        except (OSError, NotImplementedError):
+            pytest.skip("当前平台不支持符号链接")
+        wd = isolate_workdir(str(ws))
+        # 模拟副本里 data 链接被替换成目录, 且 secret 被删 -> 原始快照没有 data/*
+        # 而副本快照也没有 -> 删除分支不会触及; 真正要验证的是: 若 diff 里出现
+        # data/victim.txt 的删除项, 回放必须跳过 (fail-closed)。
+        os.unlink(Path(wd.path) / "data")
+        (Path(wd.path) / "data").mkdir()
+        diffs = wd.diff()
+        # 正常路径: 原始快照无 data/victim.txt, 副本也无 -> 无删除项
+        by = {d["path"].replace("\\", "/"): d["status"] for d in diffs}
+        assert "data/victim.txt" not in by
+        # 直接构造越界删除场景: 伪造一份"原始快照含 data/victim.txt"的 apply
+        from tuan_cli.sandbox.isolation import Snapshot, _copy_tree
+        # 用真实快照但把外部文件伪装成工作区文件 (通过链接) 验证删除分支限界
+        base = Snapshot.capture(str(ws))
+        # 手工注入一个指向外部的 rel, 验证 apply 删除分支跳过
+        base.files["data/victim.txt"] = "0" * 40
+        applied = base.apply(Snapshot(str(ws), {}))
+        assert "data/victim.txt" not in applied
+        assert (outside / "victim.txt").read_text(encoding="utf-8") == "KEEP"
+        wd.cleanup()
+
     def test_manager_execute_isolated_runs(self, tmp_path):
         m = SandboxManager({"enabled": True, "enforce_required": False})
         v = Verdict(isolate=True, backend="local", network=True,

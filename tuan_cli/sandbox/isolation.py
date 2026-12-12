@@ -93,6 +93,13 @@ class Snapshot:
         """把 other 的状态回放到 self 的工作区 (即 apply).
 
         other 通常是"隔离副本运行后"的新快照。dry_run=True 只统计。
+
+        fail-closed 纵深防御 (符号链接越界):
+        回放目标 ``dst`` 的路径组件若含指向工作区**外**的符号链接, ``copy2`` 会
+        穿过链接把外部文件写坏 —— 实证: 工作区里 ``data`` 是指向外部目录的链接,
+        副本里改 ``data/secret.txt`` 后 apply 会把外部 ``secret.txt`` 改写。
+        因此每个 ``dst`` 写回前用 :func:`resolve_in_workspace` 限界; 越界一律
+        跳过 (fail-closed, 不写坏外部)。
         """
         applied: list[str] = []
         root = Path(self.root)
@@ -103,6 +110,12 @@ class Snapshot:
                 continue  # 无变化
             if dry_run:
                 applied.append(rel)
+                continue
+            try:
+                resolve_in_workspace(self.root, dst)
+            except ValueError:
+                # 回放目标越界 (符号链接指向工作区外): 拒绝写回, 不静默放行
+                log.warning("隔离回放目标越出工作区, 跳过写回: %s", rel)
                 continue
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if backup and os.path.exists(dst):
@@ -120,6 +133,12 @@ class Snapshot:
                 dst = os.path.join(root, rel)
                 if dry_run:
                     applied.append(rel)
+                    continue
+                try:
+                    resolve_in_workspace(self.root, dst)
+                except ValueError:
+                    # 同写回分支: 越界文件 (符号链接指向外部) 不删除
+                    log.warning("隔离回放目标越出工作区, 跳过删除: %s", rel)
                     continue
                 if os.path.exists(dst):
                     if backup:
@@ -440,16 +459,30 @@ def isolate_workdir(workspace: str, parent: Optional[str] = None) -> IsolatedWor
 
 
 def _copy_tree(src: str, dst: str) -> None:
+    """复制工作区到隔离副本。
+
+    两处边界 (与 ``Snapshot.capture`` 保持一致的「不跟随符号链接」口径):
+
+    - **符号链接复制链接本身, 不解引用**。否则 ``item.is_dir()`` 会把指向
+      工作区**外**的链接目录复制成真实目录, 副本快照里多出 ``data/secret.txt``
+      而原始快照没有 → diff 判 added → ``apply`` 回放时 ``copy2`` 穿过链接
+      把工作区外文件写坏。
+    - **跳过 ``.tuan-sandbox-*`` 副本残留**。``isolate_workdir`` 把副本建在
+      工作区旁 (同一父目录), 若父目录再次被隔离 (或嵌套工作区), 不跳过就会
+      把副本目录本身复制进新副本, 快照里出现一整片与本工作区无关的文件。
+    """
     src_p = Path(src)
     for item in src_p.iterdir():
         if item.name in _IGNORED or item.name.startswith(".tuan-sandbox"):
             continue
         d_item = Path(dst) / item.name
         try:
-            if item.is_dir():
+            if item.is_symlink():
+                shutil.copy2(item, d_item, follow_symlinks=False)
+            elif item.is_dir():
                 shutil.copytree(item, d_item, ignore=shutil.ignore_patterns(
                     *_IGNORED))
             else:
                 shutil.copy2(item, d_item)
-        except (OSError, shutil.Error):
+        except (OSError, shutil.Error, ValueError):
             continue
