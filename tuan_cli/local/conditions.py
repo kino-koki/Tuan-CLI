@@ -5,9 +5,14 @@
 ``[(tensor, metadata), ...]`` 的有序列表: 每个 entry 是一段条件张量
 (文本 embedding / 图像 embedding) 加上元数据 (区域、时间步范围、权重)。
 
-本模块只做**结构组合**, 不关心张量来自 CLIP 还是图像编码器; ONNX/PyTorch
-后端按 metadata 决定如何注入 UNet (例如区域条件需要 mask, 时间步条件需要
-按 sigma 选择 entry)。
+本模块只做**结构组合**, 不关心张量来自 CLIP 还是图像编码器。后端接线现状:
+
+* ``start_percent``/``end_percent`` (时间窗分段提示词) **已被消费** —— ONNX
+  后端的 CFG 合成器按采样进度调 ``select_at()`` 选取当前生效的 entry;
+* ``area`` (区域/局部重绘) 目前**只标注不消费**: 它需要 mask 通道与多分支
+  前向混合, 尚未在 ONNX/TorchScript 后端实现。调用方若传 ``set_area``,
+  元数据会被原样保留在 ``meta()``/``to_dict()`` 里 (可审计), 但**不会**
+  改变出图 —— 不要把它当成已生效的区域重绘。
 """
 
 from __future__ import annotations
@@ -102,7 +107,11 @@ class Conditioning:
 
     def set_area(self, width: int, height: int, x: int = 0, y: int = 0,
                  strength: float = 1.0) -> "Conditioning":
-        """给所有 entry 标注区域 (区域条件/局部重绘用)。"""
+        """给所有 entry 标注区域 (区域条件/局部重绘用)。
+
+        注意: 当前 ONNX/TorchScript 后端**尚未消费** area (只标注不生效)。
+        调用它不会出区域重绘效果; 若要诚实失败, 请在上游节点显式拒绝。
+        """
         w, h = int(width), int(height)
         if w <= 0 or h <= 0:
             raise LocalBackendError(f"区域尺寸非法: {w}x{h} (fail-closed)")
