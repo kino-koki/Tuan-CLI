@@ -1182,6 +1182,189 @@ def probe_hook_payload_context_gate() -> dict:
 
 
 
+def probe_cost_budget() -> dict:
+    """B9 cost_budget：会话级上限不落盘 + budget 管理面 + 真实费用口径。
+
+    真跑 ``Config.set_runtime`` / ``apply_run_limits`` / ``_model_budget`` /
+    ``_cost_budget``（临时 home，不碰用户配置）。
+    """
+    problems: list[str] = []
+    checks = 0
+
+    def chk(cond: bool, label: str) -> None:
+        nonlocal checks
+        checks += 1
+        if not cond:
+            problems.append(label)
+
+    import io
+    import json
+    import os
+    import tempfile
+    import contextlib
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    d = Path(tempfile.mkdtemp(prefix="tuan_probe_cost_"))
+    old_home = os.environ.get("TUAN_HOME")
+    os.environ["TUAN_HOME"] = str(d)
+    try:
+        from tuan_cli.config.loader import Config
+        from tuan_cli.cli._limits import apply_run_limits
+
+        cfg = Config()
+        cfg.set_runtime("router.budget_limit", 0.25)
+        chk(cfg.get("router.budget_limit") == 0.25, "set_runtime 未更新内存视图")
+        chk(not (d / "config.yaml").exists(), "set_runtime 写了磁盘")
+
+        class _Rec:
+            def __init__(self) -> None:
+                self.rt: dict = {}
+                self.user: dict = {}
+
+            def set_runtime(self, k, v):
+                self.rt[k] = v
+
+            def set_user(self, k, v):
+                self.user[k] = v
+
+        rec = _Rec()
+        applied = apply_run_limits(
+            rec, SimpleNamespace(max_cost=0.5, max_turns=3))
+        chk(rec.rt == {"router.budget_limit": 0.5,
+                       "agent.max_iterations": 3},
+            "apply_run_limits 未落到 runtime")
+        chk(not rec.user, "apply_run_limits 写了用户配置")
+        chk(applied.get("router.budget_limit") == 0.5, "apply_run_limits 返回值不对")
+
+        from tuan_cli.cli import cmd_model as CM
+
+        class _FC:
+            home = d
+
+            def __init__(self) -> None:
+                self.limit = 0.0
+                self.set: list = []
+                self.deleted: list = []
+
+            def get(self, k, default=None):
+                return self.limit if k == "router.budget_limit" else default
+
+            def set_user(self, k, v):
+                self.set.append((k, v))
+                self.limit = v
+
+            def delete_user(self, k):
+                self.deleted.append(k)
+                had = self.limit > 0
+                self.limit = 0.0
+                return had
+
+        fc = _FC()
+        out: list[str] = []
+        old_print = CM.console.print
+        CM.console.print = lambda *a, **k: out.append(" ".join(map(str, a)))
+        try:
+            chk(CM._model_budget(fc, SimpleNamespace(amount="2.5")) == 0
+                and fc.limit == 2.5, "budget set 未生效")
+            chk(CM._model_budget(fc, SimpleNamespace(amount="off")) == 0
+                and fc.limit == 0.0, "budget off 未清除")
+            chk(CM._model_budget(fc, SimpleNamespace(amount="abc")) == 2,
+                "非法金额未拒绝")
+        finally:
+            CM.console.print = old_print
+
+        from tuan_cli.cli import cmd_cost as CC
+
+        rows = [{"kind": "usage", "ts": "2026-01-01T00:00:00",
+                 "est_cost_usd": 0.75, "total_tokens": 1000,
+                 "provider": "p", "model": "m"}]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            CC._cost_budget(rows, True)
+        data = json.loads(buf.getvalue())
+        chk(data.get("cost_basis") == "usage", "cost_budget 未标 usage 口径")
+        chk(abs(float(data.get("est_cost_usd", 0)) - 0.75) < 1e-9,
+            "cost_budget 未用真实费用求和")
+        chk(data.get("usage_tokens") == 1000, "usage_tokens 统计不对")
+    except Exception as exc:  # noqa: BLE001
+        problems.append("probe 抛 %s: %s" % (type(exc).__name__, exc))
+    finally:
+        if old_home is None:
+            os.environ.pop("TUAN_HOME", None)
+        else:
+            os.environ["TUAN_HOME"] = old_home
+    return {"ok": not problems, "checks": checks,
+            "evidence": "B9 cost_budget: set_runtime 不落盘 / 会话级覆盖 / "
+                        "models budget set+off+非法值 / usage 真实费用口径",
+            "problems": problems}
+
+
+def probe_marketplace_owner_wildcard() -> dict:
+    """B7 plugin_owner_wildcard：owner 通配策略 + 安装门控真跑。"""
+    problems: list[str] = []
+    checks = 0
+
+    def chk(cond: bool, label: str) -> None:
+        nonlocal checks
+        checks += 1
+        if not cond:
+            problems.append(label)
+
+    import json
+    import tempfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    try:
+        from tuan_cli.ecosystem.marketplace_policy import (
+            MarketplacePolicy, matches_any, normalize_identity,
+        )
+
+        chk(normalize_identity("GitHub:Acme/Repo") == "acme/repo",
+            "github: 前缀未规范化")
+        chk(matches_any(["acme/*"], "acme/plugin-a"), "owner/* 未命中")
+        chk(matches_any(["acme"], "acme/plugin-a"), "纯 owner 未命中该 owner 仓库")
+        chk(not matches_any(["acme/*"], "other/plugin-a"), "owner/* 误命中他人")
+        pol = MarketplacePolicy(strict_known=("acme/*",),
+                                blocked=("acme/evil",))
+        chk(pol.check_plugin_repo("acme/evil")[0] is False, "blocked 未优先拒绝")
+        chk(pol.check_plugin_repo("acme/ok")[0] is True, "strict 白名单误拒")
+        chk(MarketplacePolicy(strict_known=("acme/*",)).check_marketplace("other")[0] is False,
+            "strict 非空未当白名单")
+        chk(MarketplacePolicy().check_marketplace("anyone")[0] is True,
+            "空策略未放行")
+
+        from tuan_cli.cli import cmd_services as CS
+
+        root = Path(tempfile.mkdtemp(prefix="tuan_probe_mkt_"))
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "marketplace.json").write_text(json.dumps({
+            "name": "probe-mkt", "owner": "evil",
+            "plugins": [{"name": "p1", "source": "./p1"}]}), encoding="utf-8")
+
+        class _Cfg:
+            def get(self, k, default=None):
+                return {"plugins.blockedMarketplaces": ["evil"]}.get(k, default)
+
+        args = SimpleNamespace(marketplace_cmd="add", source=str(root),
+                               plugin=None, list_only=False)
+        old_print = CS.console.print
+        CS.console.print = lambda *a, **k: None
+        try:
+            rc = CS._plugin_cmd_marketplace(
+                SimpleNamespace(plugins_dir=root / "plugins"), args, _Cfg())
+        finally:
+            CS.console.print = old_print
+        chk(rc == 1, "CLI 未拒绝 blocked marketplace")
+    except Exception as exc:  # noqa: BLE001
+        problems.append("probe 抛 %s: %s" % (type(exc).__name__, exc))
+    return {"ok": not problems, "checks": checks,
+            "evidence": "B7 owner 通配: 规范化/owner/*/纯 owner/blocked 优先/"
+                        "strict 白名单/空策略放行 + CLI 安装门控真跑",
+            "problems": problems}
+
+
 def XS_CHECK() -> bool:
     """延迟导入真值表自检（避免模块导入期拉起 hooks 子包）。"""
     try:
@@ -1205,6 +1388,9 @@ def register_all() -> None:
                      ("hook_nonprocess_equivalence",
                       probe_hook_nonprocess_equivalence),
                      ("hook_payload_context_gate",
-                      probe_hook_payload_context_gate)):
+                      probe_hook_payload_context_gate),
+                     ("cost_budget", probe_cost_budget),
+                     ("plugin_owner_wildcard",
+                      probe_marketplace_owner_wildcard)):
         if name not in depth_mod.MODULE_PROBES:
             depth_mod.register(name)(fn)

@@ -309,7 +309,7 @@ class TestAllPathSchema:
 class TestModuleProbesAndHonestMatrix:
     def test_gap_probes_registered_and_green(self):
         r = BD.gap_probe_audit()
-        assert r["registered"] == 6 and r["verified"] == 6 and r["ok"]
+        assert r["registered"] == 7 and r["verified"] == 7 and r["ok"]
         for name in ("hook_events_extended",
                      "hook_updated_input_validation"):
             assert r["results"][name]["ok"]
@@ -325,10 +325,10 @@ class TestModuleProbesAndHonestMatrix:
             assert r["results"][name]["checks"] >= 20, name
 
     def test_module_depth_still_honest(self):
-        """非 gap 模块仍 0 个模块级探针 —— 不把 gap 探针混进这个数字。"""
+        """module_depth 只统计非 gap 模块的探针: 现为 1 (plugin_owner_wildcard), 不混入 gap 探针。"""
         m = BD.module_depth_audit()
-        assert m["claimed"] == 68 and m["probe_verified"] == 0
-        assert m["runtime_verified_pct"] == 0.0
+        assert m["claimed"] == 68 and m["probe_verified"] == 1
+        assert m["runtime_verified_pct"] == 1.5
 
     def test_probe_failure_is_not_swallowed(self):
         old = BD.MODULE_PROBES["hook_events_extended"]

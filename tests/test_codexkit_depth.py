@@ -180,10 +180,10 @@ class TestBLineBaseline:
         r = BD.module_depth_audit()
         assert r["claimed"] == 68
         assert r["path_ok"] == 68 and r["note_present"] == 68
-        assert r["probe_verified"] == 0
-        assert r["runtime_verified_pct"] == 0.0
+        assert r["probe_verified"] == 1
+        assert r["runtime_verified_pct"] == 1.5
         g = BD.gap_probe_audit()
-        assert g["registered"] == 6 and g["verified"] == 6 and g["ok"]
+        assert g["registered"] == 7 and g["verified"] == 7 and g["ok"]
         assert g["results"]["hook_lifecycle_triggers"]["checks"] >= 20
         # XIV / XV：失败闭合 + 等价故障闭合表两个探针逐项核销
         assert g["results"]["hook_lifecycle_fail_closed"]["checks"] >= 25

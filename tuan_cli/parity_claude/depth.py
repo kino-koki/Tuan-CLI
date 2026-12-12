@@ -132,8 +132,16 @@ def gap_probe_audit() -> dict:
     必须有独立可观测入口，否则注册了也看不见。
     """
     _ensure_probes()
+    # 只核销**仍是 GAP** 的模块探针: 翻成 partial/aligned 的模块由
+    # ``module_depth_audit()`` 计数, 两张表不重叠 (否则同一探针被双算)。
+    status = {m.name: m.status for m in catalog.MODULES}
     out: dict[str, dict] = {}
     for name, fn in sorted(MODULE_PROBES.items()):
+        st = status.get(name)
+        # 非 catalog 模块名 (如 hook_lifecycle_fail_closed 等子探针) 按 gap 级核销;
+        # 已翻 partial/aligned 的模块交给 module_depth_audit, 两表不重叠。
+        if st is not None and st != catalog.STATUS_GAP:
+            continue
         try:
             r = fn()
             ok = bool(r.get("ok")) and not (r.get("problems") or [])
@@ -150,7 +158,7 @@ def gap_probe_audit() -> dict:
         except Exception as exc:  # noqa: BLE001
             out[name] = {"ok": False, "checks": 0, "evidence": "raised",
                          "problems": ["%s: %s" % (type(exc).__name__, exc)]}
-    return {"registered": len(MODULE_PROBES),
+    return {"registered": len(out),
             "verified": sum(1 for v in out.values() if v["ok"]),
             "ok": len(out) > 0 and all(v["ok"] for v in out.values()),
             "results": out}

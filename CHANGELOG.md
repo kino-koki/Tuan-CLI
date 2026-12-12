@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   （B7 6→5）与 `module_depth.claimed` 67→68 同步重算，三表相加与自洽断言不变。
 - **回归**：`tests/test_marketplace_policy.py` 11 项（通配语义 / blocked 优先 /
   strict 白名单 / 配置类型容错 / CLI 拒绝 / fail-closed / validate 不受影响）。
+- **深度探针**：新增 `probe_marketplace_owner_wildcard`（12 条真跑，含 CLI
+  门控）并计入 `module_depth_audit` —— 非 gap 模块的运行时探针 **0→1**
+  （`runtime_verified_pct` 0.0%→1.5%）；新增 `probe_cost_budget`（11 条真跑）
+  计入 `gap_probe_audit`（6→7 全绿）。`gap_probe_audit` 现只核销 gap 模块与
+  非 catalog 子探针，已翻 partial 的模块交给 `module_depth_audit`，两表不重叠。
 
 ### 2026-12-13 · B3 hook_events_extended：FileChanged 真实派发点（工具写文件成功）
 
