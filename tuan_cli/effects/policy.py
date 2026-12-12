@@ -72,10 +72,16 @@ _CONTENTS_DELETE = ("find -delete", "find -exec rm", "git clean")
 
 
 def _posix_within(p: str, root: str) -> bool:
-    """POSIX 路径 ``p`` 是否在 POSIX 根 ``root`` 之下 (纯字符串, 不碰 os.path)。"""
+    """POSIX 路径 ``p`` 是否在 POSIX 根 ``root`` 之下 (纯字符串, 不碰 os.path)。
+
+    根 ``/`` 只精确匹配自身 —— 否则 ``/var/www`` 这类"已有意降级为工作区外"的
+    运维目录会被 ``/`` 条目误升为系统骨架 (篡改系统一票否决)。
+    """
     if p == root:
         return True
-    return root == "/" and p.startswith("/") or p.startswith(root.rstrip("/") + "/")
+    if root == "/":
+        return False
+    return p.startswith(root.rstrip("/") + "/")
 
 
 class CapabilityPolicy:
