@@ -118,6 +118,7 @@ def test_cli_doctor_and_audit_are_usable(tmp_path) -> None:
     subprocess.run(py + ["stop"], env=env, capture_output=True, text=True, timeout=30)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="guard shim 钩子只在 POSIX bash 生效")
 def test_delegated_workflow_runs_until_a_denied_step(tmp_path, monkeypatch) -> None:
     """真实委派场景: 清理工作区能跑完, 遇到强推就整条停住 (后面的段不执行)。"""
     monkeypatch.setenv("TUAN_HOME", str(tmp_path))

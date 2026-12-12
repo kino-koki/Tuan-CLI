@@ -475,13 +475,13 @@ class McpOAuthManager:
     # -- token 生命周期 --------------------------------------------------------
 
     def exchange(self, code: str, code_verifier: str = "",
-                 http: HttpFn = _default_http) -> TokenInfo:
+                 http: Optional[HttpFn] = None) -> TokenInfo:
         """授权码换 token 并持久化。"""
-        token = exchange_code(self.config, code, code_verifier, http=http)
+        token = exchange_code(self.config, code, code_verifier, http=http or _default_http)
         save_token(self.config.token_store_path, token)
         return token
 
-    def get_valid_token(self, http: HttpFn = _default_http) -> TokenInfo:
+    def get_valid_token(self, http: Optional[HttpFn] = None) -> TokenInfo:
         """返回未过期 token; 过期则刷新; 缺失/无法续期抛异常。"""
         token = load_token(self.config.token_store_path)
         if token is None:
@@ -489,7 +489,7 @@ class McpOAuthManager:
         now = int(time.time())
         if token.expires_at and token.expires_at - now > 60:
             return token
-        fresh = refresh_token(self.config, token, http=http)
+        fresh = refresh_token(self.config, token, http=http or _default_http)
         save_token(self.config.token_store_path, fresh)
         return fresh
 

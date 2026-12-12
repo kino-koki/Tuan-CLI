@@ -110,6 +110,11 @@ LIFECYCLE_WIRED_EVENTS: frozenset[str] = frozenset({
     # B3 续轮 XVII: SubagentStart 在 ``core/background.py::_work()`` 有真实
     # 派发点（后台子代理启动），从 NO_LOCAL_LIFECYCLE 移入本表登记。
     "SubagentStart",
+    # B3 续轮 XVII: StopFailure 语义是「回合因 API 错误结束，输出与退出码均
+    # 忽略」。Tuan 的等价点是 ``loop_provider._ModelTurnError`` →
+    # ``answer.startswith("[模型错误]")``，在 ``_teardown_run`` 派发
+    # (与正常结束的 Stop 互斥)。不再列为 not_wired。
+    "StopFailure",
 })
 
 # 既有机制已接（CORE 生命周期 + B3 续轮 5 个扩展事件），本轮零改动，

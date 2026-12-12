@@ -56,8 +56,15 @@ def g_numbers():
 
 def g_archive():
     check("archive", "docs/README.md 索引存在", (ROOT / "docs/README.md").is_file())
-    sz = (ROOT / "CHANGELOG.md").stat().st_size
-    check("archive", "CHANGELOG < 50K", sz < 50 * 1024, f"{sz} B")
+    # 口径: 「已发布版本」体积 < 50K, 超出即归档到 docs/CHANGELOG-archive-*.md。
+    # `## [Unreleased]` 是当前开发日志, 随批次正常增长, 不计入该上限 ——
+    # 旧口径按整文件计, 会把尚未发布的积累误判为需要归档。
+    raw = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    after = raw.split("## [Unreleased]", 1)[1] if "## [Unreleased]" in raw else raw
+    cut = after.find("\n## [")
+    released = (after[cut:] if cut != -1 else "").encode("utf-8")
+    sz = len(released)
+    check("archive", "CHANGELOG 已发布部分 < 50K", sz < 50 * 1024, f"{sz} B")
     check("archive", "0.5 历史归档存在", (ROOT / "docs/CHANGELOG-archive-0.5.md").is_file())
     check("archive", "过程产物归档存在", (ROOT / "docs/archive/README.md").is_file())
     check("archive", "根目录不再有 .baseline_failures.txt", not (ROOT / ".baseline_failures.txt").exists())

@@ -170,3 +170,12 @@ def test_graphql_query_and_plain_text_are_safe():
     ]
     for argv in safe:
         assert classify(argv) is Action.SAFE, f"不应误判: {argv}"
+
+def test_graphql_uninspectable_payload_is_guarded():
+    """载荷来自文件/stdin 时无法静态判定 mutation: 至少按受保护处理。"""
+    for argv in (
+        ["api", "graphql", "--input", "body.json"],
+        ["api", "graphql", "--input", "-"],
+        ["api", "graphql", "-f", "query=@q.graphql"],
+    ):
+        assert classify(argv) is Action.GUARDED, argv

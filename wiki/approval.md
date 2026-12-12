@@ -35,3 +35,14 @@ AGENT-EVOLUTION-ROADMAP 阶段 C：把审批从"二选一确认"升级为**策�
 
 - 审批树规则 DSL 为内部实现，无外部规则语言文档化。
 - 无人值守模式默认关闭（需显式启用）。
+
+## Windows 注意（委派守卫）
+
+- 命令落地目录统一为 `%TEMP%\tuan-guard-<user>`：Git Bash 的 `/tmp` 与
+  Windows 的 `Path("/tmp")` 不是同一目录，混用会让代理读不到待判命令。
+- PATH 包装器会把包根写入 `PYTHONPATH`（子进程 cwd 通常是用户工作区，
+  否则 `python -m tuan_cli.guard.wrap` 会 ModuleNotFound）。
+- 裁决使用**用户输入的命令名**（`rm -rf build`），不是 PATH 解析后的绝对
+  路径；否则所有系统工具都会被判成「执行工作区外未审程序」。
+- 心跳/PID 存活检测在 Windows 上必须捕获 `WinError 87`（不存在的 PID），
+  否则一次异常就会让整条 `guard_env` 退化为「不注入任何 guard 环境」。

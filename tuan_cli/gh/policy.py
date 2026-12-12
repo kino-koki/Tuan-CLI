@@ -127,17 +127,22 @@ def _graphql_action(argv: list[str]) -> Optional[Action]:
 
     - 含 ``deleteXxx`` 字段 → FORBIDDEN (与 REST DELETE 同等对待);
     - 其他 mutation → GUARDED (远端状态变更, 提示后放行);
+    - 载荷来自文件/标准输入 (``--input`` / ``query=@f``) 无法静态检查 →
+      GUARDED (不能因为看不见就当成只读 query);
     - 纯 query → None (交给常规分级)。
     仅当 argv 里出现 ``graphql`` 子命令时生效, 避免误伤普通文本参数。
     """
     if not any(t.lower() == "graphql" for t in argv):
         return None
     text = " ".join(argv)
-    if not _GRAPHQL_MUTATION_RE.search(text):
-        return None
-    if _GRAPHQL_DESTRUCTIVE_RE.search(text):
-        return Action.FORBIDDEN
-    return Action.GUARDED
+    if _GRAPHQL_MUTATION_RE.search(text):
+        if _GRAPHQL_DESTRUCTIVE_RE.search(text):
+            return Action.FORBIDDEN
+        return Action.GUARDED
+    # mutation 可能藏在 --input / @file 里: 无法静态判定, 至少按受保护处理。
+    if any(t.startswith("--input") or "=@" in t for t in argv):
+        return Action.GUARDED
+    return None
 
 
 def classify(argv: list[str], policy: Optional[SafetyPolicy] = None) -> Action:

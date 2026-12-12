@@ -140,6 +140,7 @@ _HELP = """
   [...]/distill   知识蒸馏 ( 提炼会话洞察/经验; 需 self_improve 内核 )
   [...]/fork      分叉当前会话 ( /fork; 生成新会话副本继续 )
   [...]/loop      循环执行直到条件满足 ( /loop <目标> <条件> )
+  [...]/drive     长程驱动 ( /drive start [--hours N] [--cost N] <目标> · status [id] · stop <id> )
   [...]/review    代码审查 ( AI 审查工作区未提交变更 )
   [...]/code-review  代码审查 ( 同 /review; 显式代码评审别名 )
   [...]/security-review  安全审查 ( 扫描依赖/路径/注入风险 )

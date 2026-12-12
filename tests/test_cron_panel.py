@@ -112,6 +112,15 @@ class TestPanel:
         assert job["next_run"]  # last_run + 30min 仍是过去时间, 但字段非空
         assert job["due"] is True
 
+    def test_interval_job_never_run_shows_now(self, tmp_path):
+        """从未跑过的间隔任务: 下次执行是「现在」, 不是 1970 年的时间戳。"""
+        _seed_cron(tmp_path, schedule="", interval=30, last_run=0.0)
+        data = collect_panel(tmp_path, now=dt.datetime(2026, 12, 13, 10, 0))
+        job = data["cron"]["jobs"][0]
+        assert job["next_run"] == "现在"
+        assert job["last_run"] == ""
+        assert job["due"] is True
+
     def test_disabled_job_never_due(self, tmp_path):
         _seed_cron(tmp_path, schedule="*/1 * * * *", enabled=False)
         data = collect_panel(tmp_path)

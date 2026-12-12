@@ -48,6 +48,10 @@ if IS_WINDOWS:
     kernel32.GlobalLock.restype = ctypes.c_void_p
     kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
     kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    # 64 位下 HANDLE 是 64-bit: 不声明 argtypes 会被按 c_int 截断, 传参报
+    # "int too long to convert" (GlobalFree 曾在剪贴板设置失败路径上崩溃)。
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.restype = ctypes.c_void_p
     user32.OpenClipboard.argtypes = [ctypes.c_void_p]
     user32.OpenClipboard.restype = ctypes.c_int
     user32.GetClipboardData.argtypes = [ctypes.c_uint]

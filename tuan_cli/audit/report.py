@@ -147,7 +147,15 @@ class AuditReportGenerator:
     def _generate_html(
         self, events: list[AuditEvent], path: str, title: str
     ) -> dict[str, Any]:
-        """生成 HTML 格式报告。"""
+        """生成 HTML 格式报告。
+
+        安全: 标题 / 事件类型 / payload 全部来自工具输出或模型文本, 必须做
+        HTML 转义后再拼进文档 —— 否则一段 `<script>` 载荷会让审计报告在
+        浏览器里执行任意脚本 (审计日志本身就是不可信输入的汇聚点)。
+        """
+        from html import escape as _esc
+
+        safe_title = _esc(str(title))
         # 统计
         type_counts: dict[str, int] = {}
         for ev in events:
@@ -158,7 +166,7 @@ class AuditReportGenerator:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{title}</title>
+    <title>{safe_title}</title>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 40px; background: #f5f5f5; }}
         .container {{ max-width: 1200px; margin: 0 auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }}
@@ -182,7 +190,7 @@ class AuditReportGenerator:
 </head>
 <body>
     <div class="container">
-        <h1>{title}</h1>
+        <h1>{safe_title}</h1>
         <div class="meta">
             <p>生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
             <p>事件总数: {len(events)}</p>
@@ -214,7 +222,8 @@ class AuditReportGenerator:
         
         for t, c in sorted(type_counts.items(), key=lambda x: -x[1]):
             pct = c / len(events) * 100 if events else 0
-            html += f'            <tr><td>{t}</td><td>{c}</td><td>{pct:.1f}%</td></tr>\n'
+            html += (f'            <tr><td>{_esc(str(t))}</td><td>{c}</td>'
+                     f'<td>{pct:.1f}%</td></tr>\n')
         
         html += """        </table>
         
@@ -238,8 +247,8 @@ class AuditReportGenerator:
             html += f"""            <tr>
                 <td>{ev.seq}</td>
                 <td>{iso}</td>
-                <td><span class="event-type {type_class}">{ev.type}</span></td>
-                <td><div class="payload">{payload_json[:500]}{'...' if len(payload_json) > 500 else ''}</div></td>
+                <td><span class="event-type {type_class}">{_esc(str(ev.type))}</span></td>
+                <td><div class="payload">{_esc(payload_json[:500])}{'...' if len(payload_json) > 500 else ''}</div></td>
             </tr>
 """
         

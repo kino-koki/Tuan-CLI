@@ -123,6 +123,11 @@ class Worker:
     def is_alive(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
+    @property
+    def finished(self) -> bool:
+        """是否已进入终态 (用于容量计数: 已登记但尚未 start 的 Worker 也占名额)。"""
+        return self._finished
+
     # ---------------------------------------------------------- 事件直通
 
     def on_thread_event(self, trg: Trigger) -> None:
@@ -256,7 +261,9 @@ class WorkerPool:
         # (active<max) 再各自注册, 导致超额定 Worker 并发执行。
         with self._lock:
             self._prune_finished()
-            active = sum(1 for w in self._workers.values() if w.is_alive)
+            # 用「未终态」计数: Worker 在锁内登记、锁外 start(), 只看 is_alive 会
+            # 漏掉「已登记未启动」的窗口 → 并发 dispatch 会超额放行。
+            active = sum(1 for w in self._workers.values() if not w.finished)
             if active >= self.max_workers:
                 return ""  # 名额已满 (Router 会标 BLOCKED)
             worker_id = f"wk-{uuid.uuid4().hex[:8]}"

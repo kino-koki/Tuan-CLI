@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import datetime as _dt
-import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -57,9 +56,11 @@ def _cron_job_view(job: dict[str, Any], now: _dt.datetime) -> dict[str, Any]:
         if isinstance(interval, (int, float)) and not isinstance(interval, bool):
             cadence = f"每 {interval:g} 分钟"
             last = float(job.get("last_run", 0) or 0)
-            nxt_ts = last + interval * 60
-            next_run = _fmt_ts(nxt_ts) if nxt_ts else ""
-            due = (time.time() - last) >= interval * 60
+            now_ts = now.timestamp()
+            # 从未跑过 (last_run=0) 的间隔任务: 下次执行就是「现在」,
+            # 不能把 1970 年的 last+interval 当成排期展示。
+            next_run = "现在" if last <= 0 else (_fmt_ts(last + interval * 60) or "")
+            due = (now_ts - last) >= interval * 60
         else:
             cadence = "间隔非法"
     return {
@@ -113,7 +114,8 @@ def collect_panel(home: Path, *, now: Optional[_dt.datetime] = None,
     而不是抛异常 —— 面板本身必须永远可用。
     """
     now = now or _dt.datetime.now()
-    now_ts = time.time()
+    # 心跳年龄与任务到期都用同一个注入时钟, 测试/回放时结果可复现。
+    now_ts = now.timestamp()
 
     cron_jobs: list[dict[str, Any]] = []
     try:

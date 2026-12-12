@@ -383,15 +383,124 @@ def _collect_imports(tree: ast.AST, module_id: str) -> List[KGEdge]:
     return edges
 
 
-def _collect_calls(tree: ast.AST, module_id: str) -> List[KGEdge]:
-    """抽取函数调用边 (INFERRED, 名字解析; 尽力而为, 不保证跨文件精确)。"""
-    edges: List[KGEdge] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fname = _name_of(node.func)
-            if fname and len(fname) > 2:
-                edges.append(KGEdge(module_id, fname, EDGE_CALLS, "INFERRED"))
+def _import_bindings(tree: ast.AST) -> Dict[str, str]:
+    """模块级 import 绑定: 名字 → 被绑定到的模块/符号 (用于精确解析限定符)。
+
+    返回形如 {"util": "util", "Base": "base.Base", "np": "numpy"} 的映射:
+      * ``import util``            → "util" → "util"
+      * ``from base import Base``  → "Base" → "base.Base"
+      * ``from base import Base as B`` → "B" → "base.Base"
+    仅处理模块顶层 import (覆盖绝大多数真实代码; 函数内 import 罕见, 跳过)。
+    """
+    bindings: Dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                # import a.b.c → 顶层绑定 "a" → "a.b.c"
+                top = alias.name.split(".")[0]
+                bindings[top] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                # from pkg.mod import Name → Name → pkg.mod.Name
+                bindings[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    return bindings
+
+
+def _collect_calls(tree: ast.AST, module_id: str) -> List[Tuple[str, str]]:
+    """抽取调用目标候选 (src_node_id, 目标限定符)。
+
+    返回 (源 node_id, 目标限定符) 列表, 源 node_id 是**包含该调用的最近函数/
+    方法** (顶层/模块级调用则退回模块), 限定符是"尽量精确"的目标描述:
+      * ``util.helper()`` (Attribute, Name 基) → 限定符 "util.helper";
+      * ``helper()`` (Name) → 限定符 "helper", 待第二遍按作用域/短名解析;
+      * ``self.foo()`` / ``cls.foo()`` → 方法调用, 无法静态解析所属类, 跳过;
+      * ``obj.bar()`` (obj 非模块名) → 无法确定 obj 类型, 跳过, 不造假边。
+
+    与旧版 (只取末段短名、且源一律为模块) 不同, 这里保留完整限定符并在
+    第二遍结合 import 绑定精确解析, 避免跨模块同名函数被错误连接到第一个
+    定义; 同时把边挂在真正的调用者 (函数/方法) 上, 而非笼统挂模块。
+
+    实现用带作用域栈的递归遍历 (O(n)), 比 ast.walk + 祖先查找更准确也更高效。
+    """
+    edges: List[Tuple[str, str]] = []
+
+    def visit(node: ast.AST, scope: str) -> None:
+        """递归遍历, ``scope`` 是最近外层函数/类的 node_id (空串=模块级)。"""
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Call):
+                qualifier = _call_qualifier(child)
+                if qualifier:
+                    edges.append((scope or module_id, qualifier))
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                nxt = f"{scope}.{child.name}" if scope else f"{module_id}.{child.name}"
+                visit(child, nxt)
+            elif isinstance(child, ast.ClassDef):
+                nxt = f"{scope}.{child.name}" if scope else f"{module_id}.{child.name}"
+                visit(child, nxt)
+            else:
+                visit(child, scope)
+
+    visit(tree, "")
     return edges
+
+
+def _call_qualifier(call: ast.Call) -> str:
+    """从一个 Call 取"尽量精确"的目标限定符; 无法静态确定则返回 ""。"""
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        base = func.value
+        if not isinstance(base, ast.Name):
+            return ""
+        base_name = base.id
+        if base_name in ("self", "cls"):
+            return ""
+        qualifier = f"{base_name}.{func.attr}"
+        return qualifier if len(qualifier) > 2 else ""
+    if isinstance(func, ast.Name):
+        return func.id if len(func.id) > 2 else ""
+    return ""
+
+
+def _resolve_qualified(qualifier: str, bindings: Dict[str, str], module_id: str,
+                       nodes: Dict[str, KGNode]) -> str:
+    """把调用限定符解析成 node_id, 解析不出返回 ""。
+
+    解析优先级 (精确优先, 避免跨模块同名函数被连到第一个定义):
+      1. 带 ``.`` 的限定符 (如 ``util.helper``): 头部名走 import 绑定解析。
+         ``import util`` / ``import util.mod`` 都绑定 ``util`` → 基础模块
+         ``util``, 候选 ``util.helper`` 查节点; 绑定未命中时按模块路径直查。
+         解析不出即放弃, **不回落短名** —— 旧实现此处落到全局 short_index,
+         把调用连到同名函数的第一个定义, 产生虚假 calls 边, 误导 agent 问答。
+      2. 裸名字 (如 ``helper``): 优先解析为本模块成员 (``<module>.helper``);
+         其次查 import 绑定 (``from util import helper`` → ``util.helper``);
+         都不是则不建边 —— 无法静态确定的调用宁可缺失, 也不造假边。
+    """
+    if "." in qualifier:
+        head, _, tail = qualifier.partition(".")
+        bound = bindings.get(head)
+        if bound:
+            # import util 与 import util.mod 都把 "util" 绑到基础包; 调用
+            # util.helper 引用的是包 util 的属性, 与 import 的深度无关。
+            base = bound.split(".")[0]
+            candidate = f"{base}.{tail}"
+            if candidate in nodes:
+                return candidate
+        else:
+            # 无绑定信息: 按模块路径直查 (调用方模块与目标模块同名情形)
+            if qualifier in nodes:
+                return qualifier
+        return ""
+    # 裸名字: 本模块成员优先
+    local = f"{module_id}.{qualifier}"
+    if local in nodes:
+        return local
+    # 经 import 绑定解析 (from util import helper → 直接命中 util.helper)
+    bound = bindings.get(qualifier)
+    if bound and bound in nodes:
+        return bound
+    return ""
 
 
 def build_graph(workspace: str, *, max_files: int = 500,
@@ -402,16 +511,18 @@ def build_graph(workspace: str, *, max_files: int = 500,
     if not root.exists():
         return kg
 
+    # 先收集全部候选再截断: rglob 的遍历顺序依赖底层文件系统实现, 若中途
+    # break, 被选中的子集会随遍历顺序漂移 —— 同一工作区两次构建会得到不同
+    # 图谱, 破坏多 agent 协作所依赖的"图谱一致性"。排序后截断使结果确定可复现。
     py_files: List[Path] = []
     for p in root.rglob("*.py"):
         if any(part in _SKIP_DIRS for part in p.parts):
             continue
         py_files.append(p)
-        if len(py_files) >= max_files:
-            break
+    py_files = sorted(py_files)[:max_files]
 
     # 第一遍: 模块 + 符号节点 + contains 边 (inherits/calls 候选延后解析)
-    pending_calls: List[Tuple[ast.Module, str]] = []
+    pending_calls: List[Tuple[ast.Module, str, Dict[str, str]]] = []
     pending_inherits: List[Tuple[str, str]] = []
     for path in py_files:
         try:
@@ -431,7 +542,7 @@ def build_graph(workspace: str, *, max_files: int = 500,
             kg.add_edge(e)
         pending_inherits.extend(sym_inherits)
         if include_calls:
-            pending_calls.append((tree, module_id))
+            pending_calls.append((tree, module_id, _import_bindings(tree)))
 
     # 第二遍: 建 短名 → node_id 索引, 解析 inherits + calls (需所有节点就绪)
     short_index: Dict[str, str] = {}
@@ -442,13 +553,13 @@ def build_graph(workspace: str, *, max_files: int = 500,
         target = short_index.get(base_name)
         if target:
             kg.add_edge(KGEdge(cls_id, target, EDGE_INHERITS, "INFERRED"))
-    # calls 边
+    # calls 边: 结合 import 绑定精确解析限定符, 避免跨模块同名函数误连。
     if include_calls:
-        for tree, module_id in pending_calls:
-            for e in _collect_calls(tree, module_id):
-                target = short_index.get(e.dst)
+        for tree, module_id, bindings in pending_calls:
+            for src, qualifier in _collect_calls(tree, module_id):
+                target = _resolve_qualified(qualifier, bindings, module_id, kg.nodes)
                 if target:
-                    kg.add_edge(KGEdge(e.src, target, EDGE_CALLS, "INFERRED"))
+                    kg.add_edge(KGEdge(src, target, EDGE_CALLS, "INFERRED"))
 
     kg.detect_communities()
     return kg

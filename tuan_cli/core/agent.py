@@ -857,6 +857,12 @@ class Agent(AgentPromptMixin, GoalMixin, VisionMixin, CompatMixin, HooksMixin):
         if answer and not answer.startswith("[模型错误]") and not self._cancel_event.is_set():
             self._notify_hook("Stop", {"reason": "stop", "answer": answer[:1000]})
             self._auto_memory_extract(answer)
+        elif answer and answer.startswith("[模型错误]"):
+            # B3 续轮 XVII: StopFailure 语义是「回合因 API 错误结束, 输出与退出码
+            # 均忽略」(CC 官方)。等价点: loop_provider._ModelTurnError → 本标记。
+            # 与正常结束的 Stop 互斥 (同一回合不会两者都派发)。
+            self._notify_hook("StopFailure",
+                              {"reason": "stop_failure", "answer": answer[:1000]})
         if nudge and self._should_nudge():
             self._nudge_round(on_token=raw_on_token, on_reason=None, on_error=on_error)
         if run_trace:

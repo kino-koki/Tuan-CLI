@@ -622,6 +622,24 @@ def _check_dsh_plugins() -> list[dict[str, Any]]:
                 _f("plugins", "error", "tuan-skills-bundle 未被识别为 DSH 原生插件")
             )
             return findings
+        # bundle 的 npm 依赖是否已安装: 未 `npm install` 时 describe 会
+        # ERR_MODULE_NOT_FOUND —— 属环境缺依赖, 报 warn 而非 error。
+        try:
+            import json as _json
+            deps = _json.loads((bundle / "package.json").read_text(encoding="utf-8")) \
+                .get("dependencies") or {}
+        except (OSError, ValueError):
+            deps = {}
+        roots = [bundle, bundle.parent, bundle.parent.parent]
+        missing = [n for n in deps
+                   if not any((r / "node_modules" / n).exists() for r in roots)]
+        if missing:
+            findings.append(
+                _f("plugins", "warn",
+                   f"tuan-skills-bundle 缺少 npm 依赖 {len(missing)} 个 (先在其目录 npm install)",
+                   detail="缺依赖: " + ", ".join(missing[:5]))
+            )
+            return findings
         meta = loader.describe(bundle)
         if not meta.get("name"):
             findings.append(

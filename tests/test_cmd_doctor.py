@@ -231,13 +231,26 @@ class TestRenderJson:
 # ============================================================ DSH 原生插件
 
 
+def _dsh_bundle_deps_ready() -> bool:
+    """bundle 的 npm 依赖是否已安装 (未 ``npm install`` 时跳过集成自检)。"""
+    bundle = Path(r"G:\Tuan-CLI-Official\plugins\tuan-skills-bundle")
+    try:
+        deps = json.loads((bundle / "package.json").read_text(encoding="utf-8")) \
+            .get("dependencies") or {}
+    except (OSError, ValueError):
+        return False
+    roots = [bundle, bundle.parent, bundle.parent.parent]
+    return all(any((r / "node_modules" / n).exists() for r in roots) for n in deps)
+
+
 class TestDshPlugins:
     """_check_dsh_plugins: 官方 bundle 存在时全链路自检。"""
 
     BUNDLE = Path(r"G:\Tuan-CLI-Official\plugins\tuan-skills-bundle")
 
-    @pytest.mark.skipif(not (BUNDLE / "lib" / "index.js").exists(),
-                        reason="缺少 tuan-skills-bundle")
+    @pytest.mark.skipif(not (BUNDLE / "lib" / "index.js").exists()
+                        or not _dsh_bundle_deps_ready(),
+                        reason="缺少 tuan-skills-bundle 或其 npm 依赖")
     def test_ok_when_bundle_present(self) -> None:
         fs = P._check_dsh_plugins()
         plugins = [f for f in fs if f["category"] == "plugins"]

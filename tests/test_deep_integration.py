@@ -105,9 +105,13 @@ class TestComputerUse:
         assert "鼠标" in result
 
     def test_get_clipboard_set(self):
+        import pytest
+
         from tuan_cli.tools.computer_use import set_clipboard, get_clipboard
 
         result = set_clipboard("test-content")
+        if "无法打开剪贴板" in result:
+            pytest.skip("当前会话无可用剪贴板 (无交互桌面 / 被其他进程占用)")
         assert "已设置" in result
         content = get_clipboard()
         assert content == "test-content"
