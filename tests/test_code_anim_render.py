@@ -343,6 +343,45 @@ def test_render_video_with_audio_mix(tmp_path):
     assert res["frames"] >= 1
 
 
+def test_render_image_node_outside_workspace_rejected(tmp_path):
+    """实证缺陷: image 节点 props.path 可指向工作区之外 (读越界)。
+
+    旧 _render_image_node 无任何包含性检查 —— 绝对路径或相对 "../secret.png"
+    都会被 Pillow 打开, 渲染读取工作区之外的文件。修复后与 _mix_audio_tracks /
+    resolve_media_path 同口径 fail-closed: 越界跳过该节点 (不画), 不读取外部文件。
+    """
+    from PIL import Image, ImageDraw
+    # workspace 之外放一张图 (含唯一标记, 防误判)
+    outside = tmp_path.parent / "img_secret.png"
+    Image.new("RGB", (8, 8), (255, 0, 0)).save(outside)
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    def _render(props_path: str):
+        img = Image.new("RGB", (32, 32), (0, 0, 0))
+        node = {"type": "image", "start": 0.0, "end": 1.0,
+                "props": {"path": props_path, "x": 0, "y": 0, "w": 32, "h": 32},
+                "_workspace": str(ws)}
+        car._render_image_node(ImageDraw.Draw(img), node, 0.5, 32, 32)
+        # 画布仍全黑 => 节点被跳过 (未读取外部图)
+        assert img.getpixel((0, 0)) == (0, 0, 0), f"越界路径被渲染: {props_path}"
+
+    # 绝对路径越界
+    _render(str(outside))
+    # 相对 ../ 逃逸
+    _render("../img_secret.png")
+    # 工作区内的图必须正常渲染 (护栏只拦越界)
+    inside = ws / "ok.png"
+    Image.new("RGB", (8, 8), (0, 255, 0)).save(inside)
+    img = Image.new("RGB", (32, 32), (0, 0, 0))
+    node = {"type": "image", "start": 0.0, "end": 1.0,
+            "props": {"path": str(inside), "x": 0, "y": 0, "w": 32, "h": 32},
+            "_workspace": str(ws)}
+    car._render_image_node(ImageDraw.Draw(img), node, 0.5, 32, 32)
+    assert img.getpixel((0, 0)) == (0, 255, 0), "工作区内图片应正常渲染"
+
+
 def test_render_video_audio_outside_workspace_rejected(tmp_path):
     """审计 P2-31: audio 路径越出工作区 -> fail-closed 拒绝, 不落盘。"""
     import wave

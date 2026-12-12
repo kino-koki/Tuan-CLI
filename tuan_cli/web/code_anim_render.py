@@ -1652,6 +1652,17 @@ def _render_image_node(draw: Any, node: dict[str, Any], t: float,
         ws = str((node.get("_workspace") or ""))
         if ws:
             p = _P(ws) / p
+    # 实证缺陷: 旧实现无任何包含性检查 —— 客户端可传绝对路径 (C:\...\secret)
+    # 或 "../secret" 让渲染读取工作区之外的文件。与 _mix_audio_tracks /
+    # resolve_media_path 同口径 fail-closed: 越界直接跳过该节点 (不画)。
+    ws_root = str((node.get("_workspace") or ""))
+    if ws_root:
+        try:
+            p.resolve().relative_to(_P(ws_root).resolve())
+        except (ValueError, OSError):
+            log.debug("_render_image_node(): 图片路径越界 (必须位于工作区内), "
+                      "跳过节点: %s", path)
+            return
     try:
         img = _PILImage.open(str(p)).convert("RGB")
     except Exception as exc:  # noqa: BLE001
