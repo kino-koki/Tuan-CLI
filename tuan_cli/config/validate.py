@@ -64,6 +64,22 @@ def _build_enum_rules() -> list[tuple[str, tuple]]:
 _ENUM_RULES: list[tuple[str, tuple]] = _build_enum_rules()
 
 
+def _type_mismatch(dotted: str, val: Any, typ: Any) -> str:
+    """类型不匹配的判定, 避免两个常见陷阱:
+      * ``bool`` 是 ``int`` 子类 —— ``max_iterations: true`` 会被误判为合法 int;
+      * YAML 整数 ``temperature: 1`` 是合法 float, 不应报"应为 float"。
+    规则: 数值字段一律排除 bool; float 字段接受 int (整数值是合法浮点)。
+    """
+    if isinstance(val, bool):
+        # bool 不得充当任何数值/枚举值 (true/false 不是温度、迭代次数)。
+        return f"类型错误: {dotted} 应为 {typ.__name__}, 实际为 bool"
+    if typ is float and isinstance(val, int):
+        return ""  # int 是合法 float (1 == 1.0)
+    if not isinstance(val, typ):
+        return f"类型错误: {dotted} 应为 {typ.__name__}, 实际为 {type(val).__name__}"
+    return ""
+
+
 def validate(config: Any) -> tuple[list[str], list[str]]:
     """返回 (errors, warnings)。error 阻断性, warning 提示性。"""
     errors: list[str] = []
@@ -73,8 +89,9 @@ def validate(config: Any) -> tuple[list[str], list[str]]:
         val = config.get(dotted)
         if val is None:
             continue
-        if not isinstance(val, typ):
-            errors.append(f"类型错误: {dotted} 应为 {typ.__name__}, 实际为 {type(val).__name__}")
+        msg = _type_mismatch(dotted, val, typ)
+        if msg:
+            errors.append(msg)
             continue
         if rng is not None:
             lo, hi = rng
