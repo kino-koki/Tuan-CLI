@@ -75,6 +75,9 @@ COMFY_NODE_TYPES: tuple[str, ...] = (
     "video_fade",          # 淡入/淡出转场
     "video_flow",          # 光流合成 (flow-based compositing)
     "video_blend",         # 两段视频混合合成 (blend/overlay)
+    # --- 团队协作 (共享任务板, 真实落盘 <workspace>/.tuan/task_board.json) ---
+    "team_task_create",    # 建任务 (标题/指派/优先级/描述, 角色化 fail-closed)
+    "team_task_assign",    # 改派任务 (接上游 task 或显式 task_id, 仅管理层)
 )
 
 
@@ -148,6 +151,11 @@ def exec_comfy_node(node: FlowNode, inputs: Dict[str, Any], ctx: Dict[str, Any])
         return _exec_video_flow(node, inputs, ctx)
     if ntype == "video_blend":
         return _exec_video_blend(node, inputs, ctx)
+    # --- 团队协作 (共享任务板, 真实落盘) ---
+    if ntype == "team_task_create":
+        return _exec_team_task_create(node, inputs, ctx)
+    if ntype == "team_task_assign":
+        return _exec_team_task_assign(node, inputs, ctx)
     raise ValueError(f"未知 ComfyUI 节点类型: {ntype}")
 
 
@@ -1284,3 +1292,76 @@ def _exec_video_to_video(node: FlowNode, inputs: Dict[str, Any],
         raise ValueError(f"video_to_video 管线失败: {err[:200]}")
     meta = _ffprobe_meta(out)
     return _emit_video(out, ctx, mode="v2v", chain=chain, **meta)
+
+
+# ===========================================================================
+# 团队协作 (共享任务板: <workspace>/.tuan/task_board.json, 真实落盘)
+# ---------------------------------------------------------------------------
+# 让「团队协作」主推模块进入节点图: 建任务 / 改派 可作为图里的可连线节点,
+# 与媒体/视频链路组合 (例: 出片成功后自动建一条验收任务)。
+# fail-closed: 缺 workspace/标题/task_id/被指派者时抛 ValueError, 不静默成功;
+# 权限由 TaskBoard 自身角色化校验 (standalone 下 role_of 默认 owner)。
+# ===========================================================================
+
+def _task_board_of(workspace: str) -> Any:
+    """加载工作区共享任务板 (standalone: 所有身份视为 owner)。"""
+    from ..core.task_board import load_task_board
+
+    return load_task_board(workspace)
+
+
+def _upstream_task_id(inputs: Dict[str, Any]) -> str:
+    """从上游 task 结果里取 task_id (兼容 {task_id}/{task:{task_id}}/{id})。"""
+    for key in ("task", "out", "task_id", "task_out"):
+        v = inputs.get(key)
+        if isinstance(v, dict):
+            for k in ("task_id", "id"):
+                if v.get(k):
+                    return str(v[k])
+            nested = v.get("task")
+            if isinstance(nested, dict) and nested.get("task_id"):
+                return str(nested["task_id"])
+        elif isinstance(v, str) and v and key == "task_id":
+            return v
+    return ""
+
+
+def _exec_team_task_create(node: FlowNode, inputs: Dict[str, Any],
+                           ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """team_task_create: 在共享任务板建任务 (需 title; 指派者须为有效成员)。"""
+    workspace = _workspace_of(ctx)
+    title = str(node.params.get("title") or "").strip()
+    if not title:
+        raise ValueError("team_task_create 需要 title (fail-closed)")
+    assignee = str(node.params.get("assignee") or "").strip()
+    actor = str(node.params.get("actor") or "graph").strip() or "graph"
+    desc = str(node.params.get("desc") or node.params.get("description") or "")
+    priority = str(node.params.get("priority") or "normal")
+    board = _task_board_of(workspace)
+    try:
+        task = board.create_task(title, assignee, actor,
+                                 description=desc, priority=priority)
+    except Exception as exc:  # noqa: BLE001 — TaskBoardError 及落盘异常统一 fail-closed
+        raise ValueError(f"team_task_create 失败: {exc} (fail-closed)") from exc
+    tid = str(task.get("task_id") or "")
+    return {"task": task, "task_id": tid, "out": task}
+
+
+def _exec_team_task_assign(node: FlowNode, inputs: Dict[str, Any],
+                           ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """team_task_assign: 改派任务 (接上游 task 或显式 task_id; 需管理层角色)。"""
+    workspace = _workspace_of(ctx)
+    task_id = str(node.params.get("task_id") or "").strip() or _upstream_task_id(inputs)
+    if not task_id:
+        raise ValueError(
+            "team_task_assign 需要 task_id 或接上游 task 输出 (fail-closed)")
+    assignee = str(node.params.get("assignee") or "").strip()
+    if not assignee:
+        raise ValueError("team_task_assign 需要 assignee (fail-closed)")
+    actor = str(node.params.get("actor") or "graph").strip() or "graph"
+    board = _task_board_of(workspace)
+    try:
+        task = board.assign(task_id, assignee, actor)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"team_task_assign 失败: {exc} (fail-closed)") from exc
+    return {"task": task, "task_id": task_id, "out": task}

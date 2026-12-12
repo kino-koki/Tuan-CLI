@@ -270,11 +270,11 @@ class _Kern:
         return self._p.get(name)
 
 
-def _activate(data: dict, hooks=None):
+def _activate(data: dict, hooks=None, home=None):
     from tuan_cli.tools.mcp.plugin import MCPPlugin
 
     kern = _Kern()
-    kern.provide("config", _Cfg(data))
+    kern.provide("config", _Cfg(data, home=home))
     reg = _Reg()
     kern.provide("tool_registry", reg)
     if hooks is not None:
@@ -284,7 +284,7 @@ def _activate(data: dict, hooks=None):
     return plugin, kern, reg
 
 
-def test_plugin_provides_task_executor_and_background_routes():
+def test_plugin_provides_task_executor_and_background_routes(tmp_path):
     """activate 后 kernel 提供 mcp_tasks; long_running server 的工具走后台。"""
     hooks = _FakeHooks()
     data = {
@@ -298,7 +298,7 @@ def test_plugin_provides_task_executor_and_background_routes():
             }],
         }
     }
-    plugin, kern, reg = _activate(data, hooks)
+    plugin, kern, reg = _activate(data, hooks, home=str(tmp_path))
     try:
         assert kern.get("mcp_tasks") is not None, "activate 应把执行器 provide 到 kernel"
         tools = set(reg.tools)

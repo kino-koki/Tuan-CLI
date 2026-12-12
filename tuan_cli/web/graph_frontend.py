@@ -215,6 +215,11 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
       <small>光流插值</small></div>
     <div class="palette-item" draggable="true" data-type="video_blend">video_blend
       <small>视频叠加混合</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">团队协作</h4>
+    <div class="palette-item" draggable="true" data-type="team_task_create">team_task_create
+      <small>建共享任务板任务</small></div>
+    <div class="palette-item" draggable="true" data-type="team_task_assign">team_task_assign
+      <small>改派任务 (接上游 task)</small></div>
   </aside>
   <div id="canvas"></div>
   <div id="results">
@@ -331,6 +336,17 @@ const COMFY_META = {
   video_blend:{i:["video","overlay"], o:["video"], p:{mode:"overlay", opacity:1.0, overlay_path:""},
     f:[["mode","混合模式","select",["overlay","screen","multiply","lighten","darken","softlight"]],
        ["opacity","不透明度 0-1","number"],["overlay_path","前景路径(留空=接 overlay)","text"]]},
+  // ---- 团队协作 (共享任务板, 真实落盘 .tuan/task_board.json) ----
+  team_task_create:{i:[], o:["task"],
+    p:{title:"", assignee:"", desc:"", priority:"normal", actor:"graph"},
+    f:[["title","任务标题","text"],["assignee","指派给 (成员 id, 留空=不指派)","text"],
+       ["desc","描述","textarea"],
+       ["priority","优先级","select",["low","normal","high","urgent"]],
+       ["actor","操作者 (默认 graph)","text"]]},
+  team_task_assign:{i:["task"], o:["task"],
+    p:{task_id:"", assignee:"", actor:"graph"},
+    f:[["task_id","任务 id (留空=接上游 task)","text"],
+       ["assignee","改派给 (成员 id)","text"],["actor","操作者 (默认 graph)","text"]]},
 };
 // 规范化到 NODE_META 契约 ({inputs, outputs, params}), 供 addNode/collectGraph 复用;
 // 检查器字段仍留在 COMFY_META 里 (comfyBody 直接读 f/honest/note)。

@@ -319,3 +319,44 @@ class TestVideoToVideo:
         assert Path(out["out_path"]).exists()
         assert out["width"] == 128 and out["height"] == 96
         assert out.get("mode") == "v2v"
+
+
+class TestTeamTaskNodes:
+    """团队协作节点: 建任务/改派, 真实落盘共享任务板 + fail-closed。"""
+
+    def test_registered(self):
+        assert "team_task_create" in COMFY_NODE_TYPES
+        assert "team_task_assign" in COMFY_NODE_TYPES
+
+    def test_create_missing_title_fail_closed(self, tmp_path):
+        import pytest
+        with pytest.raises(ValueError, match="title"):
+            _run("team_task_create", {"title": "  "}, {}, _ctx(tmp_path))
+
+    def test_create_invalid_priority_fail_closed(self, tmp_path):
+        import pytest
+        with pytest.raises(ValueError, match="优先级"):
+            _run("team_task_create", {"title": "x", "priority": "bogus"},
+                 {}, _ctx(tmp_path))
+
+    def test_assign_missing_task_id_fail_closed(self, tmp_path):
+        import pytest
+        with pytest.raises(ValueError, match="task_id"):
+            _run("team_task_assign", {"assignee": "alice"}, {}, _ctx(tmp_path))
+
+    def test_create_and_assign_roundtrip(self, tmp_path):
+        ctx = _ctx(tmp_path)
+        out = _run("team_task_create",
+                   {"title": "验收出片", "priority": "high"}, {}, ctx)
+        tid = out["task_id"]
+        assert tid
+        # 改派: 接上游 task 输出 (无需显式 task_id)
+        res = _run("team_task_assign", {"assignee": "alice"},
+                   {"task": out}, ctx)
+        assert res["task"]["assignee"] == "alice"
+        # 落盘校验: 共享任务板里确有此任务
+        from tuan_cli.core.task_board import load_task_board
+        board = load_task_board(str(tmp_path))
+        t = board.get_task(tid)
+        assert t is not None and t["assignee"] == "alice"
+        assert t["priority"] == "high"

@@ -146,6 +146,29 @@ PRESETS: dict[str, dict[str, Any]] = {
             ],
         },
     },
+    "team_tasks": {
+        "name": "团队协作任务链",
+        "desc": "team_task_create → team_task_assign: 建共享任务板任务 (标题/指派/优先级) "
+               "并分配给成员; 需 workspace 共享板 + 已添加成员, 缺成员时 assign 节点 "
+               "fail-closed 报缺成员 (不静默跳过)",
+        "data": {
+            "nodes": [
+                {"node_id": "create", "ntype": "team_task_create",
+                 "params": {"title": "接入 OpenMotion 运动曲线编辑",
+                            "desc": "对齐 OpenMotion 的曲线编辑体验, 支持关键帧插值",
+                            "assignee": "", "priority": "high"},
+                 "inputs": [], "outputs": _ports(["task"])},
+                {"node_id": "assign", "ntype": "team_task_assign",
+                 "params": {"assignee": "", "title": "接入 OpenMotion 运动曲线编辑",
+                            "priority": "high"},
+                 "inputs": _ports(["task"]), "outputs": _ports(["task"])},
+            ],
+            "edges": [
+                {"src_node": "create", "src_port": "task",
+                 "dst_node": "assign", "dst_port": "task"},
+            ],
+        },
+    },
 }
 
 

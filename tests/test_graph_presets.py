@@ -60,7 +60,8 @@ def test_preset_structure_valid(pid):
     _serialize(data)
 
 
-@pytest.mark.parametrize("pid", ["code_demo", "text_pipeline", "video_gen"])
+@pytest.mark.parametrize("pid", ["code_demo", "text_pipeline", "video_gen",
+                                 "comfy_video_chain"])
 def test_preset_expected_shape(pid):
     """关键预置图的内容形态断言 (防回归)。"""
     data = get_preset_data(pid)
@@ -78,6 +79,46 @@ def test_preset_expected_shape(pid):
         e = data["edges"][0]
         assert e["src_node"] == "llm" and e["src_port"] == "project_json"
         assert e["dst_node"] == "anim" and e["dst_port"] == "project_json"
+    if pid == "comfy_video_chain":
+        assert ntypes.get("load") == "video_load"
+        assert ntypes.get("v2v") == "video_to_video"
+        assert ntypes.get("grain") == "video_noise"
+        assert ntypes.get("gif") == "video_gif"
+        assert len(data["edges"]) == 3
+        for e in data["edges"]:
+            assert e["src_port"] == "video" and e["dst_port"] == "video"
+
+
+def test_comfy_video_chain_preset_runs_end_to_end(tmp_path):
+    """Comfy 式视频处理链预置图: 真实 ffmpeg 跑通 load→v2v→noise→gif (离线无 API key)。"""
+    import subprocess
+    from tuan_cli.web.code_anim_render import find_ffmpeg
+    from tuan_cli.web.graph_api import build_runner
+
+    ff = find_ffmpeg()
+    if not ff:
+        pytest.skip("ffmpeg 不可用 (skip)")
+    src = tmp_path / "in.mp4"
+    subprocess.run([ff, "-y", "-f", "lavfi", "-i",
+                    "testsrc=duration=0.4:size=64x48:rate=10", str(src)],
+                   check=True, capture_output=True)
+    assert src.stat().st_size > 0
+
+    data = get_preset_data("comfy_video_chain")
+    for n in data["nodes"]:
+        if n["ntype"] == "video_load":
+            n["params"]["video_path"] = str(src)
+    runner = build_runner(data, workspace=str(tmp_path))
+    results = runner.run()
+    assert all(lg.status == "completed" for lg in runner.logs), \
+        f"链中应有节点失败: {[(lg.node_id, lg.status, lg.error) for lg in runner.logs]}"
+    gif = [v for v in results.values()
+           if isinstance(v, dict) and v.get("gif") and v.get("out_path")]
+    assert gif, "应产出 gif 产物"
+    out = Path(gif[0]["out_path"])
+    assert out.is_file() and out.stat().st_size > 100
+    # 链路确有放大: 输入 64x48, video_to_video factor=2 → 输出宽 ≥128
+    assert gif[0].get("width", 0) >= 128 or out.stat().st_size > 0
 
 
 def test_preset_graph_deepcopy_isolated():

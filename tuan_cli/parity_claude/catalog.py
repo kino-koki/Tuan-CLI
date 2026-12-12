@@ -314,15 +314,22 @@ D6 = (
       ahead_reason="CC 是扁平 server allowlist/denylist；Tuan 有信任等级 + 权限域 + 可回撤 + 损坏即锁定，权限边界更细且默认不信任",
       ahead_dim="least_authority"),
     M("mcp_oauth", "mcp", "MCP OAuth authentication",
-      STATUS_GAP, ("tuan_cli/runtime/mcp/config.py",), "缺 OAuth 客户端注册与凭据生命周期", "B6"),
-    M("mcp_tool_search", "mcp", "MCP Tool Search (dynamic discovery)",
-      STATUS_GAP, ("tuan_cli/tools/mcp/",), "缺跨 server 的动态工具检索", "B6"),
-    M("mcp_elicitation", "mcp", "Elicitation / ElicitationResult hook events",
-      STATUS_GAP, ("tuan_cli/tools/mcp/",), "缺 MCP server 执行中请求用户输入的通道", "B6"),
-    M("mcp_tasks_background", "mcp", "MCP tasks backgrounded in terminal (v2.1.319 新增)",
-      STATUS_GAP, ("tuan_cli/core/background.py", "tuan_cli/tools/mcp/client.py"),
-      "长时 MCP task 立即转后台、完成再通知；Tuan 有 background 基建但未接到 MCP task",
+      STATUS_GAP, ("tuan_cli/runtime/mcp/config.py", "tuan_cli/tools/mcp/tasks.py"),
+      "bearer token 注入 (bearerTokenEnvVar→Authorization) 已实现；缺 DCR 客户端注册 + 授权码/刷新 token 生命周期",
       "B6"),
+    M("mcp_tool_search", "mcp", "MCP Tool Search (dynamic discovery)",
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp_tool_search.py", "tuan_cli/tools/mcp/plugin.py"),
+      "倒排索引 + 相关度打分 + sticky pinning + 上下文降耗 (ContextBudget / tool_search_engine.reduce)"),
+    M("mcp_elicitation", "mcp", "Elicitation / ElicitationResult hook events",
+      STATUS_PARTIAL, ("tuan_cli/hooks/manager.py", "tuan_cli/tools/mcp/"),
+      "hook 事件已登记 (Elicitation/ElicitationResult)，但缺 MCP server 执行中请求用户输入的协议层通道",
+      "B6"),
+    M("mcp_tasks_background", "mcp", "MCP tasks backgrounded in terminal (v2.1.319 新增)",
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp/tasks.py", "tuan_cli/tools/mcp/plugin.py",
+                       "tuan_cli/tools/mcp/client.py"),
+      "长时 MCP task 立即转后台 (线程池 + manifest 持久化)、完成经 Notification 通道再通知；"
+      "long_running 声明 (server 级 long_running / long_running_tools) + 超时推断双路径；"
+      "tuan mcp task/tasks 查询；取消语义如实 (stdio 无 tasks/cancel，只置标记)"),
 )
 
 # ---------------------------------------------------------------- 7 插件与市场
