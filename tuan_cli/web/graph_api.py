@@ -740,7 +740,7 @@ def _from_dict_with_cache(data: dict[str, Any], exec_fn: Callable[..., Any],
         )
     for e in data.get("edges", []):
         g.connect(e["src_node"], e["src_port"], e["dst_node"], e["dst_port"])
-    return GraphRunner(g, exec_fn, cache=cache or {}, force=force)
+    return GraphRunner(g, exec_fn, cache=cache if cache is not None else {}, force=force)
 
 
 def run_graph(data: dict[str, Any], *,

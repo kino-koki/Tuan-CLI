@@ -116,6 +116,7 @@ aside .search { width:100%; background:var(--panel2); border:1px solid var(--lin
   <button id="runAsyncBtn" class="primary">后台运行</button>
   <button id="cancelBtn">取消</button>
   <button id="validateBtn">校验</button>
+  <button id="clearCacheBtn" title="清空跨运行节点缓存">清缓存</button>
   <button id="clearBtn" class="danger">清空</button>
   <div class="sp"></div>
   <button id="uploadBtn">上传媒体</button>
@@ -1153,6 +1154,11 @@ async function runToNode(id){
                           targets: [id]})});
   renderRunResult(res);
 }
+$("#clearCacheBtn").onclick = async () => {
+  const res = await api("/api/graph/cache/clear", {method:"POST",
+    headers:{"Content-Type":"application/json"}, body:"{}"});
+  bar(res.ok ? `已清空 ${res.cleared} 条图缓存` : "清缓存失败: "+(res.error||""), !!res.ok);
+};
 $("#runBtn").onclick = async () => {
   const data = collectGraph();
   clearResults();

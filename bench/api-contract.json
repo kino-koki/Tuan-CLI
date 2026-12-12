@@ -682,6 +682,7 @@
       "POST /api/config/model",
       "POST /api/config/set",
       "POST /api/dispatch",
+      "POST /api/graph/cache/clear",
       "POST /api/graph/cancel",
       "POST /api/graph/run",
       "POST /api/graph/save",

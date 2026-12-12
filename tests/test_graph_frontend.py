@@ -400,3 +400,40 @@ def test_comfy_workflow_convert_endpoint(tmp_path):
     finally:
         srv._httpd.shutdown()
         srv._httpd.server_close()
+
+
+def test_graph_cache_across_runs_and_clear(tmp_path):
+    """跨运行节点缓存: 第二次命中 cache_hit; 清缓存后重新执行。"""
+    srv = _make_server(tmp_path)
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        graph = {
+            "nodes": [
+                {"node_id": "a", "ntype": "text", "params": {"content": "hi"},
+                 "inputs": [], "outputs": [{"name": "out", "ptype": "any"}]},
+            ],
+            "edges": [],
+        }
+        body = {"data": graph, "graph_id": "g", "name": "g"}
+        status, first = _post(base + "/api/graph/run", body,
+                              {"token": srv.api_token,
+                               "Content-Type": "application/json"})
+        assert status == 200 and first["ok"]
+        assert not any(l.get("cache_hit") for l in first["logs"])
+        status, second = _post(base + "/api/graph/run", body,
+                               {"token": srv.api_token,
+                                "Content-Type": "application/json"})
+        assert status == 200 and second["ok"]
+        assert any(l.get("cache_hit") for l in second["logs"])
+        status, cleared = _post(base + "/api/graph/cache/clear", {},
+                                {"token": srv.api_token,
+                                 "Content-Type": "application/json"})
+        assert status == 200 and cleared["cleared"] >= 1
+        status, third = _post(base + "/api/graph/run", body,
+                              {"token": srv.api_token,
+                               "Content-Type": "application/json"})
+        assert status == 200 and third["ok"]
+        assert not any(l.get("cache_hit") for l in third["logs"])
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()

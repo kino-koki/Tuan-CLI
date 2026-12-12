@@ -241,6 +241,28 @@ def _graph_store(workspace: Optional[str] = None) -> Any:
     return _GRAPH_STORE
 
 
+_GRAPH_CACHE_BY_WS: dict[str, dict[str, Any]] = {}
+_GRAPH_CACHE_MAX = 2000
+
+
+def _graph_cache(workspace: Optional[str] = None) -> dict[str, Any]:
+    """按 workspace 复用图执行缓存 (ComfyUI 式跨运行节点缓存)。"""
+    ws = workspace or "."
+    cache = _GRAPH_CACHE_BY_WS.setdefault(ws, {})
+    if len(cache) > _GRAPH_CACHE_MAX:
+        for key in list(cache)[: len(cache) - _GRAPH_CACHE_MAX]:
+            cache.pop(key, None)
+    return cache
+
+
+def _clear_graph_cache(workspace: Optional[str] = None) -> int:
+    ws = workspace or "."
+    cache = _GRAPH_CACHE_BY_WS.setdefault(ws, {})
+    count = len(cache)
+    cache.clear()
+    return count
+
+
 def _run_log(workspace: Optional[str] = None) -> Any:
     """懒加载运行历史存储 (绑定指定 workspace)。"""
     global _RUN_LOG
@@ -1473,6 +1495,10 @@ class _WebHandler(BaseHTTPRequestHandler):
             from ..local.nodes_local import unload_local_models
             self._json(200, {"ok": True, "unloaded": unload_local_models()})
             return
+        if path == "/api/graph/cache/clear":
+            cleared = _clear_graph_cache(self._owner.workspace)
+            self._json(200, {"ok": True, "cleared": cleared})
+            return
         if path == "/api/local/workflow/convert":
             body = self._read_body()
             wf = body.get("workflow") or body.get("api_workflow")
@@ -1520,7 +1546,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                 try:
                     out = run_graph(p["data"], force=force,
                                     workspace=self._owner.workspace,
-                                    targets=targets)
+                                    targets=targets,
+                                    cache=_graph_cache(self._owner.workspace))
                 except Exception as exc:  # noqa: BLE001
                     self._safe_record_run(gid, gname, False, str(exc), {}, data)
                     raise
@@ -1556,7 +1583,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                            if isinstance(raw_targets, list) and raw_targets else None)
                 out = run_graph(data, force=bool(body.get("force")),
                                 workspace=self._owner.workspace,
-                                targets=targets)
+                                targets=targets,
+                                cache=_graph_cache(self._owner.workspace))
             except Exception as exc:  # noqa: BLE001
                 # 阶段20: 失败也记录运行历史 (供诊断/复现)
                 self._safe_record_run(gid, gname, False, str(exc), {}, data)
