@@ -137,7 +137,11 @@ def _make_family(power: float) -> Tuple[Callable[[float], float], Callable[[floa
 
     def _inout(t: float) -> float:
         if t < 0.5:
-            return 2.0 * t ** power / 2.0
+            # 正确首段: 2**(p-1) * t**p (Penner easeInOut), 而非 t**p ——
+            # 旧式 "2.0 * t ** power / 2.0" 化简成 t**power, 使首段慢一半且
+            # 在 t=0.5 处跳变 (左侧极限 2**(p-1)*0.5**p = 0.5, 右侧 0.5,
+            # 本应连续)。修复后 t=0.5 处左极限 = 2**(p-1)*2**-p = 0.5 = 右值。
+            return (2.0 ** (power - 1.0)) * t ** power
         return 1.0 - ((-2.0 * t + 2.0) ** power) / 2.0
 
     return _in, _out, _inout

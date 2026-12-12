@@ -49,6 +49,37 @@ def test_ease_inout_back_midpoint():
     assert ae.EASINGS["easeInOutBack"](0.5) == pytest.approx(0.5, abs=1e-9)
 
 
+def test_ease_inout_power_first_half_correct():
+    """幂族 easeInOut 首段必须 = 2**(p-1) * t**p, 且 t=0.5 连续。
+
+    回归: 旧实现首段写成 ``2.0 * t**power / 2.0`` (= t**power), 比正确值慢一半,
+    且在 t=0.5 处跳变 (左侧极限 0.5, 右侧 0.5 不连续——实际上是左极限
+    t**power=0.5**p, 远小于 0.5)。t=0.5 精确落在第二分支, 旧测试只查该点,
+    无法暴露缺陷。这里锁定首段真实取值与左极限连续性。
+    """
+    for power, fam in ((2, "Quad"), (3, "Cubic"), (4, "Quart"), (5, "Quint")):
+        fn = ae.EASINGS[f"easeInOut{fam}"]
+        # 首段 t=0.4: 正确值 = 2**(p-1) * 0.4**p
+        expected = (2.0 ** (power - 1)) * (0.4 ** power)
+        assert fn(0.4) == pytest.approx(expected, abs=1e-9), fam
+        # 左极限趋近 0.5 (从下方), 必须 ≈ 0.5 (连续, 与右值衔接)
+        assert fn(0.5 - 1e-7) == pytest.approx(0.5, abs=1e-5), fam
+        assert fn(0.5) == pytest.approx(0.5, abs=1e-9), fam
+        # 首段单调不减 (无跳变)
+        prev = -1.0
+        for i in range(50):
+            v = fn(i / 100.0)
+            assert v >= prev - 1e-9, fam
+            prev = v
+
+
+def test_ease_inout_power_first_half_old_bug_detected():
+    """用 t=0.4 断言旧缺陷值 (0.4**p) 不再出现 —— 证明测试能区分新旧实现。"""
+    # 旧首段返回 0.4**p, 修复后为 2**(p-1)*0.4**p; 二者不相等, 故本断言
+    # 在旧实现下会失败, 是有效回归守卫。
+    assert ae.EASINGS["easeInOutCubic"](0.4) != pytest.approx(0.4 ** 3, abs=1e-9)
+
+
 def test_easing_monotonic_quad():
     """Quad 族单调不减 (幂族定义域内)。"""
     prev = -1.0
