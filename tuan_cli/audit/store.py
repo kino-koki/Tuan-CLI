@@ -112,13 +112,34 @@ def _redact_value(key: str, value: Any) -> Any:
     return value
 
 
+def _mask_all(value: Any) -> Any:
+    """把敏感键下的整棵子树打码 (容器保留形状, 所有非空标量 → ``***``)。
+
+    敏感键的值是容器时 (如 ``{"password": {"value": "hunter2"}}``), 旧实现
+    直接递归后只按内层键名判断, 内层键不敏感就把明文原样落盘。既然外层键
+    已声明「这里是凭据」, 其下所有标量都按敏感处理, 但保留 dict/list 结构
+    让审计仍能看出「有哪些字段」。
+    """
+    if isinstance(value, dict):
+        return {k: _mask_all(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_mask_all(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_mask_all(v) for v in value)
+    if value in (None, "", _MASK):
+        return value
+    return _MASK
+
+
 def redact(payload: dict[str, Any]) -> dict[str, Any]:
     """递归脱敏一个事件载荷, 返回新的脱敏副本 (不修改原对象)。"""
     if not isinstance(payload, dict):
         return payload
     out: dict[str, Any] = {}
     for key, value in payload.items():
-        if isinstance(value, dict):
+        if _is_sensitive_key(key):
+            out[key] = _mask_all(value)
+        elif isinstance(value, dict):
             out[key] = redact(value)
         elif isinstance(value, list):
             out[key] = [

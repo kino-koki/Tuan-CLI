@@ -619,6 +619,56 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # ---------------- SSE: 共享任务板实时推送 ----------------
+    def _sse_write(self, payload: dict[str, Any]) -> None:
+        """写一个 SSE data 事件并立即 flush (断开时抛 OSError, 由调用方收尾)。"""
+        data = json.dumps(payload, ensure_ascii=False)
+        self.wfile.write(("data: " + data + "\n\n").encode("utf-8"))
+        self.wfile.flush()
+
+    def _sse_team_tasks(self, parsed: Any) -> None:
+        """GET /api/team/tasks/events: 任务板变更 SSE (默认 1s 轮询 / 300s 上限)。
+
+        首帧立即推送当前快照; 之后仅在快照签名变化时推送, 其余发 ping 心跳。
+        客户端断开 (BrokenPipe/ConnectionReset) 或到达 ``max`` 秒即结束。
+        """
+        qs = parse_qs(parsed.query)
+        try:
+            interval = float((qs.get("interval") or ["1"])[0] or 1)
+        except (TypeError, ValueError):
+            interval = 1.0
+        interval = max(0.2, min(interval, 10.0))
+        try:
+            max_seconds = float((qs.get("max") or ["300"])[0] or 300)
+        except (TypeError, ValueError):
+            max_seconds = 300.0
+        max_seconds = max(1.0, min(max_seconds, 1800.0))
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            deadline = time.time() + max_seconds
+            last_sig = ""
+            snap = self._owner.tb_list()
+            self._sse_write(snap)
+            last_sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
+            while time.time() < deadline:
+                time.sleep(interval)
+                snap = self._owner.tb_list()
+                sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
+                if sig != last_sig:
+                    self._sse_write(snap)
+                    last_sig = sig
+                else:
+                    self._sse_write({"type": "ping", "ts": round(time.time(), 3)})
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            self.close_connection = True
+
     # ---------------- routes ----------------
     def _serve_asset(self, name: str) -> None:
         """静态资源 (官方 Kimi 设计系统 CSS 等)。读一次缓存, 断网可用。"""
@@ -832,6 +882,10 @@ class _WebHandler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             limit = int((qs.get("limit") or ["100"])[0] or 100)
             self._json(200, self._owner.tb_audit(limit=max(1, min(500, limit))))
+            return
+        if path == "/api/team/tasks/events":
+            # SSE: 任务板变更实时推送 (避免前端 5s 轮询)。?interval= 秒, ?max= 秒。
+            self._sse_team_tasks(parsed)
             return
         # ============== 团组 (v0.4.2, GET) ==============
         if path == "/api/teamgroup/snapshot":

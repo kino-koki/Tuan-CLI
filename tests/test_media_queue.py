@@ -390,3 +390,96 @@ class TestMediaJobProgress:
             assert m in html, f"缺进度条标记: {m}"
         assert "job.progress" in html
         assert "aria-valuenow" in html
+
+
+class TestCancelRace:
+    """取消竞态: cancel() 与 _run 的状态转换必须互斥 (同一 job._lock)。
+
+    回归: 此前 cancel() 用队列锁 self._lock 写 job.status, _run 用 job._lock,
+    两把不同锁互斥不生效 —— 已取消任务可能被 _run 改回 running/done,
+    状态机被破坏 (前端显示 running 但用户已按取消)。
+    """
+
+    def test_cancel_before_run_stays_cancelled(self):
+        """cancel 在 _run 置 running 前命中: 任务不得进入 running。"""
+        from tuan_cli.web.media_queue import MediaQueue
+
+        q = MediaQueue(max_workers=1)
+        started = threading.Event()
+        release = threading.Event()
+
+        def fn(p):
+            started.set()
+            release.wait(5.0)
+            return {"ok": True}
+
+        job = q.submit("t2i", {}, fn)
+        # 立即取消 (线程可能还没进 _run; 即便进了, _run 首行持锁检查 cancelled)
+        assert q.cancel(job.id) is True
+        try:
+            # 确保 _run 至少跑过状态检查 (若已置 cancelled, _run 直接返回)
+            time.sleep(0.2)
+            d = q.get(job.id).to_dict()
+            assert d["status"] == "cancelled", f"取消被覆盖: {d}"
+            assert d["finished_at"] is not None
+            # fn 不应实际运行 (release 永不置位也不应卡住)
+            if started.is_set():
+                release.set()
+        finally:
+            release.set()
+            q.shutdown()
+
+    def test_cancel_when_running_keeps_result_out(self):
+        """fn 完成后但未写 done 前被 cancel: 结果不写入, 状态保持 cancelled。"""
+        from tuan_cli.web.media_queue import MediaQueue
+
+        q = MediaQueue(max_workers=1)
+        release = threading.Event()
+        entered = threading.Event()
+
+        def fn(p):
+            entered.set()
+            release.wait(5.0)
+            return {"ok": True}
+
+        job = q.submit("t2i", {}, fn)
+        entered.wait(3.0)          # fn 已开始 (running)
+        assert q.cancel(job.id) is True
+        release.set()              # fn 返回, _run 检查 cancelled
+        try:
+            for _ in range(50):
+                d = q.get(job.id).to_dict()
+                if d["finished_at"] is not None:
+                    break
+                time.sleep(0.02)
+            d = q.get(job.id).to_dict()
+            assert d["status"] == "cancelled", f"完成后被覆盖: {d}"
+            assert d["result"] is None, "取消后不应写入 result"
+        finally:
+            release.set()
+            q.shutdown()
+
+    def test_error_path_preserves_cancelled(self):
+        """fn 抛错但已被 cancel: 状态保持 cancelled, 不覆盖成 error。"""
+        from tuan_cli.web.media_queue import MediaQueue
+
+        q = MediaQueue(max_workers=1)
+        entered = threading.Event()
+
+        def fn(p):
+            entered.set()
+            raise RuntimeError("boom")
+
+        job = q.submit("t2i", {}, fn)
+        entered.wait(3.0)
+        assert q.cancel(job.id) is True
+        try:
+            for _ in range(50):
+                d = q.get(job.id).to_dict()
+                if d["finished_at"] is not None:
+                    break
+                time.sleep(0.02)
+            d = q.get(job.id).to_dict()
+            assert d["status"] == "cancelled", f"错误覆盖取消: {d}"
+        finally:
+            q.shutdown()

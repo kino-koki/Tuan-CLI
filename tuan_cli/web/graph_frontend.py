@@ -269,6 +269,8 @@ aside .search { width:100%; background:var(--panel2); border:1px solid var(--lin
       <small>本地文生图 (一步)</small></div>
     <div class="palette-item" draggable="true" data-type="local_img2img">local_img2img
       <small>本地图生图</small></div>
+    <div class="palette-item" draggable="true" data-type="local_inpaint">local_inpaint
+      <small>局部重绘 (遮罩)</small></div>
     <div class="palette-item" draggable="true" data-type="local_frames_t2i">local_frames_t2i
       <small>逐帧文生图 → 视频帧</small></div>
     <div class="palette-item" draggable="true" data-type="local_frames_i2i">local_frames_i2i
@@ -558,6 +560,16 @@ const COMFY_META = {
         ["fixed","randomize","increment","decrement"]],
        ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
        ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]]]},
+  local_inpaint:{i:["model","image","mask"], o:["image"],
+    p:{prompt:"", negative:"", image_path:"", mask_path:"", steps:20,
+       cfg:7.0, denoise:0.75, seed:0, sampler:"euler", scheduler:"normal"},
+    f:[["prompt","重绘提示词","textarea"],["negative","负向提示词","textarea"],
+       ["image_path","原图 (留空=接上游 image)","text"],
+       ["mask_path","遮罩 (留空=接上游 mask)","text"],
+       ["denoise","重绘强度 0-1","number"],["steps","步数","number"],
+       ["cfg","CFG","number"],["seed","seed","number"],
+       ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
+       ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]]]},
   local_frames_t2i:{i:["model"], o:["frames"],
     p:{prompts:"", negative:"", width:512, height:512, steps:20, cfg:7.0,
        seed:0, sampler:"euler", scheduler:"normal", fps:8},
@@ -640,9 +652,11 @@ const COMFY_META = {
   local_conditioning_average:{i:["conditioning1","conditioning2","conditioning3","conditioning4"],
     o:["conditioning"], p:{}, f:[]},
   local_upscale_onnx:{i:["image"], o:["image"],
-    p:{model_path:"", input_range:"0-1"},
+    p:{model_path:"", input_range:"0-1", tile_size:0, tile_pad:16},
     f:[["model_path","超分 ONNX 路径 (Real-ESRGAN 等)","text"],
-       ["input_range","输入范围","select",["0-1","-1-1"]]]},
+       ["input_range","输入范围","select",["0-1","-1-1"]],
+       ["tile_size","分块边长 (0=关闭, 超大图防爆显存)","number"],
+       ["tile_pad","分块 halo 像素","number"]]},
   // ---- 本地 ComfyUI 后端 (API 格式 workflow; 需本机 ComfyUI 已启动) ----
   comfyui_run:{i:["workflow","image"], o:["video","image","out_path"],
     p:{workflow:{}, workflow_path:"", server:"", prompt:"", image_path:"",

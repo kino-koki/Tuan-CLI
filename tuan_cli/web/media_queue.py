@@ -117,24 +117,33 @@ class MediaQueue:
         return job
 
     def _run(self, job: MediaJob, fn: Callable[[dict[str, Any]], Any]) -> None:
-        if job.status == "cancelled":
-            return
-        job.status = "running"
-        job.started_at = time.time()
+        # cancel() 可能在 submit 与线程启动之间、或任务启动瞬间置 cancelled。
+        # 不加锁会让「已取消」任务被这里改回 running —— 前端显示 running 但
+        # 用户已按取消, 状态不一致。置 running 必须与 cancel 的状态写互斥。
+        with job._lock:
+            if job.status == "cancelled":
+                job.finished_at = time.time()
+                return
+            job.status = "running"
+            job.started_at = time.time()
         job.set_progress(0.0, "运行中")
         # 把进度回调注入本线程上下文: fn 内 report_progress(...) 即更新 job。
         token = _PROGRESS_CB.set(job.set_progress)
         try:
             result = fn(job.params)
-            if job.status == "cancelled":
-                return
-            job.result = result
-            job.status = "done"
+            with job._lock:
+                if job.status == "cancelled":
+                    return
+                job.result = result
+                job.status = "done"
             job.set_progress(1.0, "完成")
         except Exception as exc:  # noqa: BLE001
-            job.error = str(exc)
-            job.status = "error"
-            job.set_progress(job.progress, "失败")
+            # 若 fn 抛错时已被 cancel, 保持 cancelled (取消优先), 不覆盖成 error。
+            with job._lock:
+                if job.status != "cancelled":
+                    job.error = str(exc)
+                    job.status = "error"
+                    job.set_progress(job.progress, "失败")
         finally:
             _PROGRESS_CB.reset(token)
             job.finished_at = time.time()
@@ -169,11 +178,17 @@ class MediaQueue:
     # -- 控制 --
 
     def cancel(self, job_id: str) -> bool:
-        """取消任务。已 running 的任务尝试 future.cancel() (可能失败)。"""
+        """取消任务。已 running 的任务尝试 future.cancel() (可能失败)。
+
+        job.status 的写必须与 _run 的状态转换互斥 —— 两者都持 job._lock,
+        否则 cancel() 与 _run 同时写 status 会互相覆盖 (如已取消任务被改回
+        running/done), 状态机被破坏。
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
                 return False
+        with job._lock:
             if job.status in ("done", "error", "cancelled"):
                 return False
             job.status = "cancelled"

@@ -666,6 +666,7 @@
       "GET /api/slash",
       "GET /api/team/board",
       "GET /api/team/tasks/audit",
+      "GET /api/team/tasks/events",
       "GET /api/team/tasks/list",
       "GET /api/teamgroup/grant/verify",
       "GET /api/teamgroup/snapshot",

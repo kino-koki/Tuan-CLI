@@ -24,6 +24,7 @@ API (冻结签名, pick_files 工具与后续 /context 类功能依赖):
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -33,6 +34,8 @@ from typing import Dict, List, Tuple
 
 from ..ext.index_engine import _LANG_MAP, _extract_symbols
 from .indexer import _SKIP_DIRS
+
+log = logging.getLogger(__name__)
 
 # 单文件超过此体积 (2MB) 只记元信息, 不读全文提取符号, 防止超大文件拖慢索引。
 _MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -88,22 +91,37 @@ class FastFileIndex:
         try:
             with open(self._index_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            # 合法 JSON 但类型不对 (null / [] / 字符串) 时 data.get 会抛
+            # AttributeError, 旧实现只 catch OSError/ValueError → 构造直接崩。
+            if not isinstance(data, dict):
+                raise ValueError("索引缓存不是 JSON 对象")
             entries = data.get("entries", {})
             # 只接受 dict 结构, 损坏缓存安全降级为空。
             if isinstance(entries, dict):
                 self._entries = {k: v for k, v in entries.items()
                                 if isinstance(v, dict) and "relpath" in v}
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             self._entries = {}
 
     def _save(self) -> None:
-        """原子写: 先写 .tmp 再 os.replace, 避免中途崩溃留下坏索引。"""
-        self._cache_dir.mkdir(parents=True, exist_ok=True)
+        """原子写: 先写 .tmp 再 os.replace, 避免中途崩溃留下坏索引。
+
+        缓存写盘是 best-effort: 只读工作区 / 磁盘满 / 杀软锁文件时, 索引
+        仍可在内存中使用, 不应让 build() 整体失败。
+        """
         tmp = str(self._index_path) + ".tmp"
         data = {"version": 1, "entries": self._entries}
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, str(self._index_path))
+        try:
+            self._cache_dir.mkdir(parents=True, exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(tmp, str(self._index_path))
+        except OSError as exc:
+            log.warning("快速索引缓存写入失败 (本次仅在内存生效): %s", exc)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
     # ------------------------------------------------------------------ 扫描
 
@@ -306,7 +324,9 @@ class FastFileIndex:
             p = self._root / p
         try:
             return p.resolve().relative_to(self._root.resolve()).as_posix()
-        except OSError:
+        except (OSError, ValueError):
+            # relative_to 对「不在 workspace 内」的路径抛 ValueError (不是
+            # OSError), 旧实现漏 catch → related(外部路径) 直接崩。
             return path.replace("\\", "/")
 
     # ------------------------------------------------------------------ 统计

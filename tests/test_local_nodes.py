@@ -295,3 +295,36 @@ def test_graph_local_t2v_to_mp4(tiny_root, tmp_path):
     video = out["results"]["video"]
     assert Path(video["out_path"]).is_file()
     assert Path(video["out_path"]).stat().st_size > 100
+
+
+def test_graph_inpaint(tiny_root, tmp_path):
+    from PIL import Image
+    import numpy as np
+
+    src = tmp_path / "src.png"
+    Image.fromarray(np.full((64, 64, 3), 90, dtype=np.uint8), mode="RGB").save(src)
+    mask = tmp_path / "mask.png"
+    m = Image.new("L", (64, 64), 0)
+    for x in range(24, 40):
+        for y in range(24, 40):
+            m.putpixel((x, y), 255)
+    m.save(mask)
+    data = {
+        "nodes": [
+            {"node_id": "loader", "ntype": "local_checkpoint_loader",
+             "params": {"model_path": str(tiny_root)}, "inputs": [],
+             "outputs": [_port("model")]},
+            {"node_id": "inpaint", "ntype": "local_inpaint",
+             "params": {"prompt": "a red flower", "image_path": str(src),
+                        "mask_path": str(mask), "steps": 2, "cfg": 1.0,
+                        "denoise": 0.5, "seed": 3},
+             "inputs": [_port("model")], "outputs": [_port("image")]},
+        ],
+        "edges": [{"src_node": "loader", "src_port": "model",
+                   "dst_node": "inpaint", "dst_port": "model"}],
+    }
+    out = run_graph(data, workspace=str(tmp_path))
+    res = out["results"]["inpaint"]
+    assert Path(res["out_path"]).is_file()
+    assert res["src"] == str(src) and res["mask"] == str(mask)
+    assert res["denoise"] == 0.5

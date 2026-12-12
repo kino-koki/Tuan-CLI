@@ -836,6 +836,17 @@ def list_global_output_styles() -> list[str]:
         return []
 
 
+def global_output_style_path(name: str) -> Optional[Path]:
+    """命名风格对应的全局文件路径 (不创建目录); 非法名返回 None。
+
+    ``/output-style`` 等只读检查必须用本函数, 而不是直接读模块常量 ——
+    常量是导入时快照, 测试 monkeypatch 后 CLI 里的旧绑定会失效。
+    """
+    if not validate_output_style_name(name):
+        return None
+    return _GLOBAL_OUTPUT_STYLES_DIR / f"{name}.md"
+
+
 def install_global_output_style(name: str, text: str) -> Optional[Path]:
     """把一个命名风格写入全局目录 (``<name>.md``), 返回落盘路径。
 

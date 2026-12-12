@@ -135,3 +135,38 @@ def test_destructive_still_blocks_past_headers():
     ]
     for argv in forbidden:
         assert classify(argv) is Action.FORBIDDEN, f"应禁止: {argv}"
+
+
+# ---------------------------------------------------------------- GraphQL mutation
+
+def test_graphql_delete_mutation_is_forbidden():
+    """gh api graphql 不携带 -X, 但 deleteXxx mutation 同样是不可逆破坏。"""
+    forbidden = [
+        ["api", "graphql", "-f",
+         'query=mutation { deleteRepository(input:{repositoryId:"R_1"}) { clientMutationId } }'],
+        ["api", "graphql", "--field",
+         'query=mutation($id:ID!){ deleteRef(input:{refId:$id}){ clientMutationId } }'],
+    ]
+    for argv in forbidden:
+        assert classify(argv) is Action.FORBIDDEN, f"GraphQL 删除应禁止: {argv}"
+
+
+def test_graphql_non_destructive_mutation_is_guarded():
+    guarded = [
+        ["api", "graphql", "-f",
+         'query=mutation { createIssue(input:{title:"x"}) { issue { id } } }'],
+        ["api", "graphql", "-f", "query=mutation { addStar(input:{starrableId:\"x\"}) { clientMutationId } }"],
+    ]
+    for argv in guarded:
+        assert classify(argv) is Action.GUARDED, f"GraphQL 写操作应受保护: {argv}"
+
+
+def test_graphql_query_and_plain_text_are_safe():
+    safe = [
+        ["api", "graphql", "-f", "query={ viewer { login } }"],
+        # 没有 graphql 子命令时, 文本里的 mutation 不应改变分级
+        ["issue", "view", "1", "--body", "explain mutation testing"],
+        ["search", "code", "mutation testing"],
+    ]
+    for argv in safe:
+        assert classify(argv) is Action.SAFE, f"不应误判: {argv}"

@@ -187,3 +187,50 @@ def test_pick_files_tool_registered_and_dispatch(tmp_path):
                        json.dumps({"task": "login_timeout_retry 登录重试"}), ctx)
     assert "auth.py" in out
     assert "未读全文" in out  # 明确提示省 token
+
+
+# ------------------------------------------------------------------ 健壮性
+
+def test_corrupt_cache_of_wrong_json_type_does_not_crash(tmp_path):
+    """合法 JSON 但类型不是对象 (null/[]) 时, 构造与 build 都不能崩。"""
+    _mk(tmp_path, "a.py", "def A():\n    pass\n")
+    cache = tmp_path / ".tuan" / "fastindex"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "index.json").write_text("[1, 2, 3]", encoding="utf-8")
+    idx = FastFileIndex(str(tmp_path))
+    s = idx.build()
+    assert s.file_count == 1
+
+
+def test_cache_write_failure_is_best_effort(tmp_path, monkeypatch):
+    """缓存目录只读 / os.replace 失败时, build 仍返回可用索引。"""
+    _mk(tmp_path, "a.py", "def A():\n    pass\n")
+    import tuan_cli.context.fast_index as mod
+
+    def _boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mod.os, "replace", _boom)
+    idx = FastFileIndex(str(tmp_path))
+    s = idx.build()
+    assert s.file_count == 1
+    assert idx.find("a.py")
+
+
+def test_related_with_outside_path_does_not_crash(tmp_path):
+    """workspace 外的路径: relative_to 抛 ValueError, 必须安全返回空列表。"""
+    _mk(tmp_path, "a.py", "import b\n")
+    idx = FastFileIndex(str(tmp_path))
+    idx.build()
+    outside = tmp_path.parent / "elsewhere.py"
+    outside.write_text("import b\n", encoding="utf-8")
+    assert idx.related(str(outside)) == []
+
+
+def test_related_resolves_import_edges(tmp_path):
+    _mk(tmp_path, "pkg/core.py", "def core():\n    pass\n")
+    _mk(tmp_path, "app.py", "from pkg.core import core\n")
+    idx = FastFileIndex(str(tmp_path))
+    idx.build()
+    rel = dict(idx.related("app.py"))
+    assert "pkg/core.py" in rel

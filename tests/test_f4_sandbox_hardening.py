@@ -131,8 +131,8 @@ def test_seatbelt_routed_to_provider_not_local(tmp_path):
                               "enforced": False, "error": None})()
 
     with patch("tuan_cli.sandbox.manager.plan_egress", return_value=_make_plan("none")), \
-         patch("tuan_cli.sandbox.manager.SandboxManager._run_provider", fake_provider), \
-         patch("tuan_cli.sandbox.manager.SandboxManager._run_syscall", fake_local):
+         patch("tuan_cli.sandbox.manager.SandboxManager._run_provider", staticmethod(fake_provider)), \
+         patch("tuan_cli.sandbox.manager.SandboxManager._run_syscall", staticmethod(fake_local)):
         mgr._execute_backend("echo hi", v, str(tmp_path), 5.0)
     assert calls["provider"] == 1
     assert calls["local"] == 0
@@ -143,7 +143,8 @@ def test_strict_tool_domain_claim_fails_closed_on_strong_backend(tmp_path):
     """真正逐命令域名声明 (source=tool_args) + 强后端 → 强制断网。
 
     修复前：verdict.network=True 时 allowed_domains 只是死字段, 强后端
-    全开网络绕过文本层。修复后 fail-closed 断网。
+    全开网络绕过文本层。修复后 _run_provider 内部把 effective_net 判为
+    False (fail-closed 断网), 并把理由写进 stderr。
     """
     mgr = SandboxManager()
     v = Verdict()
@@ -156,20 +157,24 @@ def test_strict_tool_domain_claim_fails_closed_on_strong_backend(tmp_path):
                "strict": claim.strict, "source": claim.source}
     seen = {}
 
-    def fake_provider(backend, command, cwd, timeout, block_net, verdict,
-                      env=None, allow_domain_degrade=False):
-        seen["block_net"] = block_net
-        seen["allow_degrade"] = allow_domain_degrade
-        return type("R", (), {"stdout": "", "stderr": "", "returncode": 0,
-                              "enforced": True, "error": None})()
+    class FakeProvider:
+        def run(self, cmd, *, workspace, profile, timeout, env):
+            seen["profile_network"] = profile.network
+            seen["allowed_domains"] = list(profile.allowed_domains)
+            return type("R", (), {"stdout": "", "stderr": "", "returncode": 0,
+                                  "enforced": True, "error": None})()
 
     with patch("tuan_cli.sandbox.manager.plan_egress",
                return_value=_make_plan("text_only")), \
-         patch("tuan_cli.sandbox.manager.SandboxManager._run_provider", fake_provider):
-        mgr._execute_backend("curl https://example.com", v, str(tmp_path), 5.0)
-    # 强后端拿到 network=False (fail-closed 断网)
-    assert seen["block_net"] is True
-    assert seen["allow_degrade"] is False
+         patch("tuan_cli.core.sandbox_provider.SandboxProvider.create",
+               return_value=FakeProvider()):
+        res = mgr._run_provider("landlock", "curl https://example.com",
+                                str(tmp_path), 5.0, False, v, env={})
+    # 强后端拿到 profile.network=False (fail-closed 断网)
+    assert seen["profile_network"] is False
+    assert seen["allowed_domains"] == ["example.com"]
+    # 理由写进 stderr, 说明是断网而非域名级过滤放行
+    assert "fail-closed 断网" in (res.stderr or "")
 
 
 def test_degraded_escape_hatch_allows_network(tmp_path):
@@ -185,19 +190,20 @@ def test_degraded_escape_hatch_allows_network(tmp_path):
                "strict": claim.strict, "source": claim.source}
     seen = {}
 
-    def fake_provider(backend, command, cwd, timeout, block_net, verdict,
-                      env=None, allow_domain_degrade=False):
-        seen["allow_degrade"] = allow_domain_degrade
-        seen["block_net"] = block_net
-        return type("R", (), {"stdout": "", "stderr": "", "returncode": 0,
-                              "enforced": True, "error": None})()
+    class FakeProvider:
+        def run(self, cmd, *, workspace, profile, timeout, env):
+            seen["profile_network"] = profile.network
+            return type("R", (), {"stdout": "", "stderr": "", "returncode": 0,
+                                  "enforced": True, "error": None})()
 
     with patch("tuan_cli.sandbox.manager.plan_egress",
                return_value=_make_plan("text_only_degraded")), \
-         patch("tuan_cli.sandbox.manager.SandboxManager._run_provider", fake_provider):
-        mgr._execute_backend("curl https://example.com", v, str(tmp_path), 5.0)
-    assert seen["allow_degrade"] is True
-    assert seen["block_net"] is False  # 显式降级 → 放行
+         patch("tuan_cli.core.sandbox_provider.SandboxProvider.create",
+               return_value=FakeProvider()):
+        mgr._run_provider("landlock", "curl https://example.com",
+                          str(tmp_path), 5.0, False, v, env={},
+                          allow_domain_degrade=True)
+    assert seen["profile_network"] is True  # 显式降级 → 放行网络
 
 
 # ===================================================== 4 TOCTOU symlink 加固

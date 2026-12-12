@@ -93,6 +93,22 @@ def test_redact_keeps_value_side_masking_for_benign_keys():
     assert "***" in out["note"]
 
 
+def test_redact_masks_whole_subtree_under_sensitive_key():
+    """敏感键下的容器: 内层键名不敏感也不能漏明文。"""
+    out = redact({
+        "password": {"value": "hunter2", "hint": "pet name"},
+        "credentials": [{"user": "alice", "pass": "s3cr3t"}],
+    })
+    assert out["password"] == {"value": "***", "hint": "***"}
+    assert out["credentials"] == [{"user": "***", "pass": "***"}]
+
+
+def test_redact_keeps_empty_and_none_under_sensitive_key():
+    out = redact({"token": {"value": ""}, "api_key": None})
+    assert out["token"] == {"value": ""}
+    assert out["api_key"] is None
+
+
 # ---------------------------------------------------------------- 落盘
 
 def test_log_persists_and_excludes_raw(tmp_path):

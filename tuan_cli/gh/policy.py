@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -25,6 +26,12 @@ _FORBIDDEN_VERBS = {"delete", "remove", "rm", "del", "drop", "prune"}
 # ``gh api`` 相关的 HTTP 方法 (必须大写, 来自 -X/--method)。
 _DESTRUCTIVE_METHODS = {"DELETE"}
 _MUTATIVE_METHODS = {"POST", "PATCH", "PUT"}
+
+# GraphQL 变更: `gh api graphql -f query='mutation { ... }'` 不携带 HTTP 方法,
+# 旧实现只看位置词, 整条调用被判 SAFE —— 包括 deleteRepository 这类不可逆操作。
+# 只在命令里出现 graphql 子命令时启用, 避免把普通 --body 文本里的 mutation 误判。
+_GRAPHQL_MUTATION_RE = re.compile(r"\bmutation\b", re.IGNORECASE)
+_GRAPHQL_DESTRUCTIVE_RE = re.compile(r"\bdelete[A-Za-z]+\b", re.IGNORECASE)
 
 # 破坏性子命令的"主词" (删除这些资源 = 不可逆)。
 _DESTRUCTIVE_SCOPES = {
@@ -115,6 +122,24 @@ def _extract_method(argv: list[str]) -> Optional[str]:
     return None
 
 
+def _graphql_action(argv: list[str]) -> Optional[Action]:
+    """识别 ``gh api graphql`` 的 mutation。
+
+    - 含 ``deleteXxx`` 字段 → FORBIDDEN (与 REST DELETE 同等对待);
+    - 其他 mutation → GUARDED (远端状态变更, 提示后放行);
+    - 纯 query → None (交给常规分级)。
+    仅当 argv 里出现 ``graphql`` 子命令时生效, 避免误伤普通文本参数。
+    """
+    if not any(t.lower() == "graphql" for t in argv):
+        return None
+    text = " ".join(argv)
+    if not _GRAPHQL_MUTATION_RE.search(text):
+        return None
+    if _GRAPHQL_DESTRUCTIVE_RE.search(text):
+        return Action.FORBIDDEN
+    return Action.GUARDED
+
+
 def classify(argv: list[str], policy: Optional[SafetyPolicy] = None) -> Action:
     """对一条即将交给 gh 的命令 argv 做安全分级。纯函数, 便于测试。
 
@@ -128,6 +153,11 @@ def classify(argv: list[str], policy: Optional[SafetyPolicy] = None) -> Action:
     if method == "DELETE":
         return Action.FORBIDDEN
 
+    # 1.5) GraphQL mutation: 无 HTTP 方法可判, 按字段名分级。
+    gql = _graphql_action(argv)
+    if gql is Action.FORBIDDEN:
+        return Action.FORBIDDEN
+
     # 2) 作用域主词 + 紧跟的破坏性动词 → 禁止 (repo delete / gist remove …)。
     for i, w in enumerate(words):
         if i > 0 and words[i - 1] in _DESTRUCTIVE_SCOPES and w in _FORBIDDEN_VERBS:
@@ -138,6 +168,8 @@ def classify(argv: list[str], policy: Optional[SafetyPolicy] = None) -> Action:
         return Action.FORBIDDEN
 
     # 4) 任何 -X POST/PATCH/PUT 或变更动词 → 受保护。
+    if gql is Action.GUARDED:
+        return Action.GUARDED
     if method in _MUTATIVE_METHODS:
         return Action.GUARDED
     if any(w in _GUARDED_VERBS for w in words):

@@ -2305,6 +2305,7 @@ _FRONTEND_SCRIPT = r"""<script>
 
     App.switchView = function(name){
       name = String(name||'chat');
+      if(name !== 'team'){ try{ tbStopSse(); }catch(e){} }
       document.body.dataset.view = name;
       // 切 section 显隐
       var secs = document.querySelectorAll('section.app-view');
@@ -2675,6 +2676,25 @@ _FRONTEND_SCRIPT = r"""<script>
         pane.innerHTML = rows;
       });
     }
+    // 任务板实时推送 (SSE): 进入任务板订阅, 离开关闭; 不可用则退回 tbLoad 轮询。
+    var tbSse = null;
+    function tbStartSse(){
+      if(tbSse || typeof EventSource === 'undefined') return;
+      try{ tbSse = new EventSource('/api/team/tasks/events'); }catch(e){ tbSse = null; return; }
+      tbSse.onmessage = function(ev){
+        try{
+          var d = JSON.parse(ev.data);
+          if(!d || d.type === 'ping' || !d.tasks) return;
+          tbRender(d.tasks, d.stats || {});
+        }catch(e){}
+      };
+      tbSse.onerror = function(){ /* 浏览器自动重连; tbLoad 仍作兜底 */ };
+    }
+    function tbStopSse(){
+      if(!tbSse) return;
+      try{ tbSse.close(); }catch(e){}
+      tbSse = null;
+    }
     function tbShowPane(which){
       var paneB = tb$('tm-pane'), paneK = tb$('tb-pane');
       if(!paneB || !paneK) return;
@@ -2683,7 +2703,8 @@ _FRONTEND_SCRIPT = r"""<script>
       var b1 = tb$('tm-tab-board'), b2 = tb$('tm-tab-tasks');
       if(b1) b1.className = 'rp-btn sm tm-tab' + (showTasks ? '' : ' active');
       if(b2) b2.className = 'rp-btn sm tm-tab' + (showTasks ? ' active' : '');
-      if(showTasks) tbLoad();
+      if(showTasks){ tbLoad(); tbStartSse(); }
+      else { tbStopSse(); }
     }
     function tbBind(){
       var bc = tb$('tb-btn-create'); if(bc) bc.addEventListener('click', tbCreate);

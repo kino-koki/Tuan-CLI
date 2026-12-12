@@ -199,6 +199,70 @@ def test_upscale_onnx(tmp_path, tiny_upscaler):
         _run("local_upscale_onnx", {}, {"image": src}, tmp_path)
 
 
+@pytest.fixture(scope="module")
+def local_upscaler(tmp_path_factory):
+    """局部感受野超分模型 (PixelShuffle, 感受野=1): 分块应与整图逐像素一致。"""
+    import torch
+    import torch.nn as nn
+
+    root = tmp_path_factory.mktemp("local_up")
+
+    class Up(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = nn.Conv2d(3, 12, 3, padding=1)
+            self.shuffle = nn.PixelShuffle(2)
+
+        def forward(self, x):
+            return torch.sigmoid(self.shuffle(self.conv(x)))
+
+    path = root / "local_up.onnx"
+    torch.onnx.export(Up(), (torch.randn(1, 3, 16, 16),), str(path),
+                      input_names=["image"], output_names=["out"],
+                      opset_version=17, dynamo=False,
+                      dynamic_axes={"image": {0: "b", 2: "h", 3: "w"},
+                                    "out": {0: "b", 2: "oh", 3: "ow"}})
+    return path
+
+
+def test_upscale_onnx_tiled_matches_whole(tmp_path, local_upscaler):
+    """分块推理输出尺寸正确, 且 tile 内部与整图推理逐像素一致。"""
+    import onnxruntime as ort
+
+    from tuan_cli.local.model_management import (
+        default_ort_providers, make_session_options)
+    from tuan_cli.local.nodes_image import _infer_upscale, _upscale_tiled
+
+    src = _img(tmp_path / "big.png", size=(37, 29))  # 非 tile 倍数, 测边界
+    sess = ort.InferenceSession(str(local_upscaler),
+                                sess_options=make_session_options(),
+                                providers=default_ort_providers())
+    img = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32) / 255.0
+    arr = np.transpose(img, (2, 0, 1))[None, ...]  # 1CHW, H=29, W=37
+    whole = _infer_upscale(sess, arr, "image", "0-1")
+    tiled = _upscale_tiled(sess, arr, "image", "0-1", 16, 4,
+                           arr.shape[2], arr.shape[3])
+    assert whole.shape == tiled.shape
+    diff = np.abs(whole - tiled)
+    scale = 2.0
+    pad_px = int(4 * scale)
+    core = diff[pad_px:-pad_px, pad_px:-pad_px]
+    # 排除 tile 接缝 (tile_size*scale 处) —— 那是相邻 tile 核心贴回点。
+    seam = int(16 * scale)
+    mask = np.ones(core.shape[:2], dtype=bool)
+    mask[::seam, :] = False
+    mask[:, ::seam] = False
+    inner = core[mask]
+    assert float(inner.max()) < 1e-4, f"tile 内部不一致: {float(inner.max())}"
+
+    # 节点级: tile_size 参数触发分块, 输出尺寸 = 整图 x2。
+    out = _run("local_upscale_onnx",
+               {"model_path": str(local_upscaler), "tile_size": 16},
+               {"image": src}, tmp_path)
+    # 37x29 源图 x2 -> 74x58。
+    assert out["width"] == 74 and out["height"] == 58
+
+
 def test_model_validate(tmp_path):
     root = build_tiny_model(tmp_path / "tiny")
     out = _run("local_model_validate", {"model_path": str(root)}, {}, tmp_path)

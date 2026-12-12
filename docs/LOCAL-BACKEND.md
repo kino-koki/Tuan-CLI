@@ -139,6 +139,7 @@ tuan web            # 打开 /web/graph
 | `local_vae_encode` | 图片 → latent |
 | `local_t2i` | 一步文生图 |
 | `local_img2img` | 图生图 / 重绘 |
+| `local_inpaint` | 局部重绘（原图 + 遮罩 → 去噪 → 贴回） |
 | `local_frames_t2i` | 多个提示词 → 帧序列（逐帧文生视频） |
 | `local_frames_i2i` | 视频抽帧 → 逐帧重绘 |
 | `local_model_info` | 模型摘要 |

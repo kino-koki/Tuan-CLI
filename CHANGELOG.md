@@ -85,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   API `/api/local/workflow/export` + 前端「导出 ComfyUI」按钮。
 - **执行进度 (`tuan_cli/local/progress.py`)**：节点级 + 采样步级进度注册表，
   `GET /api/local/progress?key=` 轮询；前端后台运行显示「节点 x/y · 采样 a/b」。
+- **局部重绘 (`local_inpaint`)**：VAE 编码原图 → 局部去噪 → 按遮罩贴回；
+  预置图 `local_inpaint_chain`（原图 + 遮罩 → 重绘 → 保存）。
 - **7 个补充节点**：`local_image_pad` / `local_image_rotate`、
   `local_mask_blur/grow/threshold/invert`、`local_latent_batch`。
 - **17 个图像/latent/条件节点**：`local_image_scale/crop/composite/blend/
@@ -98,7 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_local_image_nodes.py`（12 项图像/latent/条件/超分/模型校验）、
   `tests/test_local_torch.py`（9 项 TorchScript 端到端）、
   `tests/test_comfy_compat.py`（7 项 ComfyUI workflow 转换）、
-  执行引擎、图缓存/进度、分组/颜色与前端调色板完整性。相关批次 **216 项全部通过**。
+  执行引擎、图缓存/进度、分组/颜色与前端调色板完整性。相关批次 **220 项全部通过**。
 - **诚实边界**：当前只支持 ONNX 模型（`.safetensors` 原生加载器后续补）；
   视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入；
   `local_upscale_onnx` 暂为整图推理（超大图需分块）。

@@ -380,3 +380,97 @@ class TestTaskBoardHttp:
             if srv._httpd is not None:
                 srv._httpd.shutdown()
                 srv._httpd.server_close()
+
+
+class TestTaskBoardSse:
+    """共享任务板 SSE 实时推送 (/api/team/tasks/events) + 前端 EventSource 契约。"""
+
+    def _start(self, tmp_path):
+        import threading
+        import time
+        from tuan_cli.web import server as ws_mod
+        from tuan_cli.web.server import WebServer
+
+        ws_mod._SESSIONS.clear()
+        srv = WebServer(kernel=None, workspace=str(tmp_path), port=0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        for _ in range(50):
+            if srv._httpd is not None:
+                break
+            time.sleep(0.05)
+        if srv._httpd is None:
+            raise RuntimeError("HTTP 服务器未在 2.5s 内就绪")
+        return srv, f"http://127.0.0.1:{srv._httpd.server_port}"
+
+    def _post(self, base, path, body):
+        import json
+        import urllib.request
+        req = urllib.request.Request(
+            base + path, data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:  # noqa: F821
+            return e.code, json.loads(e.read().decode("utf-8"))
+
+    def test_sse_first_event(self, tmp_path):
+        import json
+        import urllib.request
+        srv, base = self._start(tmp_path)
+        try:
+            url = base + "/api/team/tasks/events?interval=0.2&max=2"
+            with urllib.request.urlopen(url, timeout=10) as r:
+                assert r.status == 200
+                assert "text/event-stream" in r.headers.get("Content-Type", "")
+                line = r.readline().decode("utf-8")
+            assert line.startswith("data: "), line
+            payload = json.loads(line[6:])
+            assert payload["ok"] is True
+            assert "tasks" in payload and "stats" in payload
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_sse_pushes_change(self, tmp_path):
+        import json
+        import time
+        import urllib.request
+        srv, base = self._start(tmp_path)
+        try:
+            self._post(base, "/api/teamgroup/create",
+                       {"name": "研发", "owner_member_id": "alice"})
+            url = base + "/api/team/tasks/events?interval=0.2&max=8"
+            with urllib.request.urlopen(url, timeout=15) as r:
+                first = json.loads(r.readline().decode("utf-8")[6:])
+                assert first["tasks"] == []
+                status, res = self._post(base, "/api/team/tasks/create",
+                                         {"title": "SSE", "actor": "alice"})
+                assert status == 200 and res["ok"]
+                got = None
+                deadline = time.time() + 6
+                while time.time() < deadline:
+                    line = r.readline().decode("utf-8")
+                    if not line.startswith("data: "):
+                        continue
+                    d = json.loads(line[6:])
+                    if d.get("tasks"):
+                        got = d
+                        break
+                assert got is not None, "SSE 未推送变更"
+                assert any(t["title"] == "SSE" for t in got["tasks"])
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_frontend_eventsource_contract(self):
+        from tuan_cli.web.frontend import FRONTEND_HTML
+        html = FRONTEND_HTML
+        assert "/api/team/tasks/events" in html
+        for fn in ("tbStartSse", "tbStopSse"):
+            assert "function " + fn + "(" in html, f"缺 SSE JS: {fn}"
+        assert "new EventSource(" in html
+        assert "d.type === 'ping'" in html
+        assert "tbStopSse()" in html  # 离开 team 视图时关闭

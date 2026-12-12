@@ -1391,7 +1391,7 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
         # 持久化 config.yaml 的 ui.output_style, agent 下次构建 prompt 即生效。
         try:
             from ..core.prompts import (
-                available_output_styles, list_global_output_styles,
+                available_output_styles, global_output_style_path,
                 validate_output_style_name,
             )
 
@@ -1422,11 +1422,9 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
             elif validate_output_style_name(target):
                 # 命名风格: 优先全局目录 (~/.tuan/output-styles/<name>.md),
                 # 其次工作区文件路径; 两者皆无才落为「已设置但尚未落盘」。
-                from ..core.prompts import _GLOBAL_OUTPUT_STYLES_DIR
-
                 config.set_user("ui.output_style", target)
-                global_path = _GLOBAL_OUTPUT_STYLES_DIR / f"{target}.md"
-                if global_path.is_file():
+                global_path = global_output_style_path(target)
+                if global_path is not None and global_path.is_file():
                     ui.info(f"输出风格已设为全局风格: {target} (~/.tuan/output-styles/{target}.md)")
                 else:
                     ui.info(f"输出风格已设为自定义: {target} (需 ~/.tuan/output-styles/{target}.md 或 <workspace>/{target})")

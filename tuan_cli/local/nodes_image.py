@@ -642,29 +642,39 @@ def _upscale_tiled(sess: Any, arr: Any, input_name: str, rng: str,
                               (0, max(0, target_w - bw))), mode="edge")
 
     def _block_at(y0: int, x0: int) -> Any:
-        """取源图 [y0-ts..y0+ts, x0-ts..x0+ts] 核心区, 并 pad 到固定尺寸。"""
+        """取源图核心区 [y0..y0+ts]x[x0..x0+ts] 加 halo 的块。
+
+        返回 ``(block, core_off_y, core_off_x)``: block 为固定尺寸
+        ``(ts+2*pad, ts+2*pad)`` 的输入, 核心区在 block 内的偏移为
+        ``(core_off_y, core_off_x)``。非边界 tile 核心偏移恒为 ``pad``;
+        边界 tile 因源区间被裁剪, 核心偏移 = 源区间到核心区起点的距离。
+        """
         sy0, sx0 = max(0, y0 - pad), max(0, x0 - pad)
         sy1, sx1 = min(H, y0 + ts + pad), min(W, x0 + ts + pad)
-        block = arr[:, :, sy0:sy1, sx0:sx1]
-        return _pad_block(block, ts + 2 * pad, ts + 2 * pad)
+        block = _pad_block(arr[:, :, sy0:sy1, sx0:sx1], ts + 2 * pad, ts + 2 * pad)
+        core_off_y = y0 - sy0
+        core_off_x = x0 - sx0
+        return block, core_off_y, core_off_x
 
     # 首 tile 探测输出尺寸 -> 放大倍数。
-    probe = _infer_upscale(sess, _block_at(0, 0), input_name, rng)
-    oh, ow = probe.shape[0], probe.shape[1]
-    # 固定输入尺寸 (ts + 2*pad) 的输出尺寸直接给出倍数。
+    probe, _, _ = _block_at(0, 0)
+    pout = _infer_upscale(sess, probe, input_name, rng)
+    oh, ow = pout.shape[0], pout.shape[1]
     scale_y = oh / (ts + 2 * pad)
     scale_x = ow / (ts + 2 * pad)
     ch, cw = int(round(H * scale_y)), int(round(W * scale_x))
     canvas = np.zeros((ch, cw, 3), dtype=np.float32)
-    oy, ox = int(round(pad * scale_y)), int(round(pad * scale_x))
     for y0 in range(0, H, ts):
         for x0 in range(0, W, ts):
-            out = _infer_upscale(sess, _block_at(y0, x0), input_name, rng)
-            # 画布目标区 clip 到边界 (末尾 tile 的核心会越界, 只取有效部分)。
+            block, co_y, co_x = _block_at(y0, x0)
+            out = _infer_upscale(sess, block, input_name, rng)
+            # 核心区在输出里的偏移 = 核心偏移 x 放大倍数。
+            oy, ox = int(round(co_y * scale_y)), int(round(co_x * scale_x))
             gy0, gy1 = int(round(y0 * scale_y)), \
                 min(ch, int(round((y0 + ts) * scale_y)))
             gx0, gx1 = int(round(x0 * scale_x)), \
                 min(cw, int(round((x0 + ts) * scale_x)))
+            # 核心区大小 (输出空间) = 目标区大小。
             canvas[gy0:gy1, gx0:gx1] = out[oy:oy + (gy1 - gy0), ox:ox + (gx1 - gx0)]
     return canvas
 

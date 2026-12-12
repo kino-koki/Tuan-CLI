@@ -33,8 +33,11 @@ def _first_event_ts(path: Path) -> float:
 
 
 class SessionStore:
-    def __init__(self, home: Path) -> None:
-        self.dir = home / "sessions"
+    def __init__(self, home: Path, *, session_dir: Optional[Path] = None) -> None:
+        # session_dir: 直接指定会话目录 (fork 复用父会话目录)。
+        # 旧实现 fork 用 SessionStore(self.dir) 再回写 child.dir, 但构造函数
+        # 已经 mkdir 出了 <sessions>/sessions 这层空目录, 用户 home 被污染。
+        self.dir = session_dir if session_dir is not None else home / "sessions"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.session_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
         self.file = self.dir / f"{self.session_id}.jsonl"
@@ -73,14 +76,18 @@ class SessionStore:
         if not self.file.exists():
             return []
         out: list[dict[str, Any]] = []
-        with open(self.file, "r", encoding="utf-8") as f:
-            for line in f:
-                try:
-                    out.append(json.loads(line))
-                except json.JSONDecodeError:
-                    continue
-                if limit is not None and len(out) >= limit:
-                    break
+        try:
+            with open(self.file, "r", encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        out.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        continue
+                    if limit is not None and len(out) >= limit:
+                        break
+        except OSError:
+            # 会话文件在 exists() 与 open() 之间被清理: 返回已读部分, 不抛异常。
+            pass
         return out
 
     @staticmethod
@@ -89,14 +96,17 @@ class SessionStore:
         messages: list[dict[str, Any]] = []
         if not path.exists():
             return messages
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if rec.get("type") in ("user", "assistant", "tool") and "message" in rec:
-                    messages.append(rec["message"])
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if rec.get("type") in ("user", "assistant", "tool") and "message" in rec:
+                        messages.append(rec["message"])
+        except OSError:
+            pass
         return messages
 
     @classmethod
@@ -196,10 +206,7 @@ class SessionStore:
         ``(kind=fork, parent, branch_point)``, 供 `session tree` 追踪分支关系。
         若 ``at_message`` 为 None, 分叉整份当前会话。
         """
-        child = SessionStore(self.dir)
-        # fork 应把子会话写在同一会话目录, 而非再套一层 sessions/sessions
-        child.dir = self.dir
-        child.file = self.dir / f"{child.session_id}.jsonl"
+        child = SessionStore(self.dir, session_dir=self.dir)
         parent_meta = self.read_meta(self.file) or {}
         meta_payload: dict[str, Any] = {
             "kind": "fork",

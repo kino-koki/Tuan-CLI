@@ -494,6 +494,8 @@ def _exec_inpaint(node: Any, inputs: Dict[str, Any],
     """
     from PIL import Image
 
+    from ..web.comfy_nodes import _image_path_from
+
     workspace = _workspace_of(ctx)
     model = _model_from_inputs(node, inputs, workspace)
     image_path = _image_path_input(node, inputs, workspace)
