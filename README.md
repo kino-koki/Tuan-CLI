@@ -29,7 +29,7 @@
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
 | Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 467 | same parser |
+| Subcommands incl. nested | 464 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 

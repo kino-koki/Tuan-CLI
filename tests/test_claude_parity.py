@@ -74,8 +74,8 @@ class TestBaseline:
         # gap 25→24; 该模块进入非 gap/na 统计, claimed/path_ok/note_present
         # 各 66→67, B7 波 7→6。
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 12,
-            "gap": 23, "not_applicable": 8}
+            "ahead": 10, "aligned": 46, "partial": 14,
+            "gap": 21, "not_applicable": 8}
 
     def test_domain_counts_sum(self):
         s = pc.claude_parity_report()["matrix"]
@@ -467,5 +467,8 @@ class TestCli:
 
     def test_gaps_listing(self, capsys):
         _, out = self._run(capsys, gaps=True)
-        assert "待补齐队列 (24)" in out   # B7 plugin_sha256_pin gap→partial 后
+        # 与 by_status["gap"] 同源 (动态派生, 不硬编码数字: B7 各模块 gap→partial
+        # 后队列持续缩短, 硬编码会在每次推进后失真)；
+        # 队列长度本就由 by_status 派生，此处锁 CLI 打印口径与矩阵一致。
+        assert f"待补齐队列 ({len(pc.claude_parity_report()['matrix']['gap_queue'])})" in out
         assert "B2" in out and "os_sandbox" in out
