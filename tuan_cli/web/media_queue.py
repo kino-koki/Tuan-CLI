@@ -192,6 +192,10 @@ class MediaQueue:
             if job.status in ("done", "error", "cancelled"):
                 return False
             job.status = "cancelled"
+            # 取消发生在任务尚未开始 (pending) 时, future.cancel() 会阻止 _run
+            # 运行, 届时无人写 finished_at。这里补上, 保证终态字段完整。
+            if job.finished_at is None:
+                job.finished_at = time.time()
         if job.future is not None:
             job.future.cancel()
         return True
