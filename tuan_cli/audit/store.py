@@ -153,6 +153,10 @@ class AuditEvent:
     @staticmethod
     def from_line(line: str) -> AuditEvent:
         rec = json.loads(line)
+        # 合法 JSON 但非对象 (null/[]/123 等坏数据) 时 rec.get 会抛 AttributeError,
+        # 而调用方只 catch JSONDecodeError —— 统一转成 JSONDecodeError 让坏行被安全跳过。
+        if not isinstance(rec, dict):
+            raise json.JSONDecodeError("audit line is not a JSON object", line, 0)
         return AuditEvent(
             seq=rec.get("seq", 0),
             ts=rec.get("ts", 0.0),

@@ -66,6 +66,12 @@ def _atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
+def _escape_like(term: str) -> str:
+    """转义 LIKE 通配符, 让 term 里的 % / _ / \\ 按字面匹配 (否则搜 "50%" 会误匹配)。"""
+    return (term.replace("\\", "\\\\")
+            .replace("%", "\\%").replace("_", "\\_"))
+
+
 class MemoryStore:
     # 单文件条目上限: 超过则裁剪最旧条目, 防止长期运行无限膨胀。
     MAX_MEMORY_LINES = 2000
@@ -314,10 +320,10 @@ class MemoryStore:
                     hits = []
             if not hits:
                 like_terms = terms[:4]
-                clause = " OR ".join("content LIKE ?" for _ in like_terms)
+                clause = " OR ".join("content LIKE ? ESCAPE '\\'" for _ in like_terms)
                 rows = self._db.execute(
                     f"SELECT kind, content, source FROM memory_fts WHERE {clause} LIMIT ?",
-                    [*(f"%{t}%" for t in like_terms), limit],
+                    [*(f"%{_escape_like(t)}%" for t in like_terms), limit],
                 ).fetchall()
                 hits = [{"kind": r[0], "content": r[1], "source": r[2]} for r in rows]
             return hits
@@ -335,8 +341,8 @@ class MemoryStore:
                 try:
                     rows = self._tags_db.execute(
                         "SELECT kind, content, source, tags, created_at FROM memory_tags "
-                        "WHERE tags LIKE ? ORDER BY created_at DESC LIMIT ?",
-                        (f'%"{tag}"%', limit),
+                        "WHERE tags LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?",
+                        (f'%"{_escape_like(tag)}"%', limit),
                     ).fetchall()
                     for r in rows:
                         results.append(
@@ -516,10 +522,10 @@ class MemoryStore:
         with self._lock:
             try:
                 if query.strip():
-                    like = f"%{query.strip()}%"
+                    like = f"%{_escape_like(query.strip())}%"
                     rows = self._tags_db.execute(
                         "SELECT id, kind, content, source, tags, created_at, mkind FROM memory_tags "
-                        "WHERE mkind = ? AND content LIKE ? ORDER BY created_at DESC LIMIT ?",
+                        "WHERE mkind = ? AND content LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?",
                         (kind, like, limit),
                     ).fetchall()
                 else:

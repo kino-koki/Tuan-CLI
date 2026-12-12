@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tuan_cli.memory.sessions import SessionStore
-from tuan_cli.memory.store import MemoryStore, _atomic_write_text
+from tuan_cli.memory.store import MemoryStore, _atomic_write_text, _escape_like
 
 
 def test_recall_context_dedupes_fts_and_recent(tmp_path: Path) -> None:
@@ -110,3 +110,39 @@ def test_memory_store_cross_thread_writes_indexed(tmp_path: Path) -> None:
     text = store.read_memory()
     for i in range(6):
         assert f"线程记忆条目编号{i}" in text, "并发追加不允许丢行"
+
+
+# ------------------------------------------------- LIKE 通配符转义 (_escape_like)
+def test_escape_like_unit() -> None:
+    """% / _ / \\ 都按字面转义; 普通字符 (含中文) 原样保留。"""
+    assert _escape_like("100%") == "100\\%"
+    assert _escape_like("a_b") == "a\\_b"
+    assert _escape_like("path\\dir") == "path\\\\dir"
+    assert _escape_like("量子猫%实验_记录\\备注") == "量子猫\\%实验\\_记录\\\\备注"
+    assert _escape_like("") == ""
+    assert _escape_like("普通文本 123") == "普通文本 123"
+
+
+def test_escape_like_literal_match_in_sqlite() -> None:
+    """转义后的 term 在 `LIKE ? ESCAPE '\\'` 下按字面匹配, 通配符语义失效。"""
+    import sqlite3
+
+    rows = ["达成率 100% 完成", "分数 100 分", "含下划线_a_字段", "路径 dir\\子"]
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE t (c TEXT)")
+    con.executemany("INSERT INTO t VALUES (?)", [(r,) for r in rows])
+
+    def like(term: str) -> list[str]:
+        cur = con.execute(
+            "SELECT c FROM t WHERE c LIKE ? ESCAPE '\\'",
+            (f"%{_escape_like(term)}%",),
+        )
+        return [r[0] for r in cur.fetchall()]
+
+    # % 不吞后面的 " 完成": 只命中含字面 100% 的条目
+    assert like("100%") == ["达成率 100% 完成"]
+    # _ 不当单字符通配: 只命中含字面 _a_ 的条目
+    assert like("_a_") == ["含下划线_a_字段"]
+    # \\ 不当转义引导: 只命中含字面 dir\\子 的条目
+    assert like("dir\\子") == ["路径 dir\\子"]
+    con.close()

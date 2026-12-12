@@ -303,3 +303,32 @@ def test_rotation_seq_recovers_across_rotated(tmp_path):
     assert len({e.seq for e in all_events}) == len(all_events)
     # 重启后 seq 指针从磁盘最大 seq 恢复: 新事件取 121, 下一事件取 122
     assert fresh._seq == 121
+
+
+def test_query_skips_corrupt_lines(tmp_path):
+    """磁盘上混入损坏行时, 查询逐行容错跳过, 绝不抛 JSONDecodeError。
+
+    审计日志是 append-only 长文件, 尾部截断/写入中断可能留下半个 JSON 行;
+    读取必须 fail-safe (跳过坏行, 保留好行), 否则一次半写就让整段审计不可查。
+    """
+    store = AuditStore(home=tmp_path, enabled=True, persist=True)
+    store.log("tool.executed", {"name": "good-before"})
+    store.close()
+    log_file = tmp_path / "audit" / "audit.log"
+
+    # 追加 3 种损坏形态: 半个 JSON / 非法控制字符 / 空行噪声
+    log_file.write_text(
+        log_file.read_text(encoding="utf-8")
+        + '{"seq": 1, "iso": "2026-12-12T00:00:00+08:00", "type": "t"\n'
+        + '\xff\xfe\x00garbage\n'
+        + '\n',
+        encoding="utf-8", errors="replace",
+    )
+
+    fresh = AuditStore(home=tmp_path, enabled=True, persist=True)
+    # 查询不抛, 且只返回那条好事件
+    events = fresh.query()
+    assert [e.type for e in events] == ["tool.executed"]
+    assert events[0].payload["name"] == "good-before"
+    # stats 同样容忍 (走 _iter_disk_events)
+    assert fresh.stats()["total"] >= 1

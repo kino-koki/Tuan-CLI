@@ -110,6 +110,17 @@ class Skill:
     short_description: str = ""                        # 列表视图简短描述
     default_prompt: str = ""                         # 无参数斜杠命令时的默认任务
     allow_implicit: bool = False                     # policy.allow_implicit_invocation
+    # ---- B4 权限域声明 + 完整性签名 ----
+    # 技能自述允许使用的工具白名单 (frontmatter ``allowed-tools``, 空格分隔)。
+    # 为空表示"未声明权限域" —— 由 skills/integrity 的策略层决定这算
+    # 全权还是拒权, 不在此处臆断。
+    allowed_tools: list[str] = field(default_factory=list)
+    # 签名相关 frontmatter 字段原样保留 (x-signature / x-signature-alg /
+    # x-signature-scope / x-signature-ver), 供完整性校验读取。缺失即未签名。
+    signature: dict[str, str] = field(default_factory=dict)
+    # B4 完整性校验结果 (不写盘, 仅内存标注): 加载时由 _parse 填充。
+    # 类型用 Any 避免运行时循环导入 (skills.integrity 依赖本模块)。
+    integrity: Any = None
     # ---- 多仓库来源 (不写入 frontmatter, 仅内存标注) ----
     origin: str = "user"                              # project | user | builtin | extra
 
@@ -286,11 +297,14 @@ class SkillManager:
             short_description=old.short_description if old else "",
             default_prompt=old.default_prompt if old else "",
             allow_implicit=old.allow_implicit if old else False,
+            allowed_tools=list(getattr(old, "allowed_tools", [])) if old else [],
+            signature=dict(getattr(old, "signature", {})) if old else {},
             origin="user",
         )
         # kwargs 可覆盖超集字段 (蒸馏器/导入器使用)
         for k in ("display_name", "short_description", "default_prompt", "activation",
-                  "triggers", "provides", "requires", "suggests", "tags", "priority", "source"):
+                  "triggers", "provides", "requires", "suggests", "tags", "priority", "source",
+                  "allowed_tools", "signature"):
             if k in kwargs:
                 setattr(skill, k, kwargs[k])
         self._write(skill)
@@ -309,6 +323,71 @@ class SkillManager:
         skill.use_count += 1
         skill.updated_at = time.time()
         if skill.origin == "user":
+            self._write(skill)
+        return skill
+
+    # ------------------------------------------------------------- B4 完整性签名
+
+    def _signature_seed(self) -> str:
+        """当前签名密钥种子 (配置 ``skills.signature.key``, 空则用机器指纹派生)。"""
+        try:
+            from . import integrity as _integrity
+            return _integrity.policy(self.config).get("key", "")
+        except Exception:  # noqa: BLE001
+            return ""
+
+    @staticmethod
+    def _signature_meta(skill: "Skill") -> dict[str, Any]:
+        """构造完整性签名用的规范化元数据 (签名与校验共用同一口径)。
+
+        关键两点, 缺一则签名永不匹配:
+          1. ``allowed-tools`` 以**解析后的列表**传入, 与 ``_parse`` 传给
+             ``verify_skill`` 的口径完全一致 (否则字符串 vs 列表不匹配);
+          2. **原样合并签名字段** (``x-signature`` 等) —— 缺这一条时
+             ``verify_skill`` 读不到签名, 任何已签名技能都恒报 unsigned。
+        """
+        meta: dict[str, Any] = {
+            "name": skill.name,
+            "description": skill.description,
+            "allowed-tools": list(getattr(skill, "allowed_tools", []) or []),
+            "activation": skill.activation,
+            "tags": list(getattr(skill, "tags", []) or []),
+            "version": str(getattr(skill, "version", 1)),
+        }
+        meta.update(getattr(skill, "signature", {}) or {})
+        return meta
+
+    def renew_signature(self, slug: str, write: bool = True) -> Optional[Skill]:
+        """为一个技能生成/更新完整性签名。
+
+        签名覆盖白名单元数据 (**含 allowed-tools**) 与正文, 因此任何权限域
+        改动或正文改动都会使旧签名失效 —— 这是「技能不可悄悄扩权」的
+        可验证形态: 要么签名匹配, 要么校验明确报 tampered。
+
+        Args:
+            slug: 技能 slug。
+            write: True 时把签名字段写回技能文件 (仅对可写的用户级技能)。
+
+        Returns:
+            签名后的 Skill; 技能不存在或只读且 write=True 时返回 None。
+
+        设计约束: 内置/项目级技能是只读的 (origin != 'user'), 不为其
+        签名也不会改盘; 调用方可只读校验而不签。
+        """
+        skill = self.load(slug)
+        if skill is None:
+            return None
+        if write and skill.origin != "user":
+            return None
+        try:
+            from . import integrity as _integrity
+            meta = self._signature_meta(skill)
+            fields = _integrity.sign_skill(meta, skill.body, seed=self._signature_seed())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("SkillManager.renew_signature(): 非致命异常已忽略(设计内降级): %s", exc)
+            return None
+        skill.signature.update(fields)
+        if write:
             self._write(skill)
         return skill
 
@@ -338,6 +417,14 @@ class SkillManager:
             lines.append(f"suggests: {', '.join(skill.suggests)}")
         if skill.source and skill.source != "manual":
             lines.append(f"source: {skill.source}")
+        # ---- B4 权限域声明 (allowed-tools, 空格分隔) ----
+        if skill.allowed_tools:
+            lines.append(f"allowed-tools: {' '.join(skill.allowed_tools)}")
+        # ---- B4 完整性签名字段 (原样回写, 不重新计算; 签名由 integrity 层生成) ----
+        for k in ("x-signature", "x-signature-alg", "x-signature-scope", "x-signature-ver"):
+            v = skill.signature.get(k)
+            if v:
+                lines.append(f"{k}: {v}")
         # ---- frontmatter 超集 (有值才输出) ----
         if skill.display_name:
             lines.append(f"display_name: {skill.display_name}")
@@ -402,7 +489,21 @@ class SkillManager:
         # policy.allow_implicit_invocation (Codex 风格点号键)
         implicit_raw = meta.get("policy.allow_implicit_invocation", "").lower()
         allow_implicit = implicit_raw in ("true", "1", "yes", "on")
-        return Skill(
+        # B4 权限域声明: ``allowed-tools: Read Write Edit`` (空格分隔, CC 约定)。
+        # 兼容 YAML 列表写法 ``allowed-tools: [Read, Write]``。
+        tools_raw = meta.get("allowed-tools", "")
+        if tools_raw.startswith("["):
+            allowed_tools = [t.strip().strip('"').strip("'")
+                             for t in tools_raw.strip("[]").split(",") if t.strip()]
+        else:
+            allowed_tools = [t for t in tools_raw.split() if t]
+        # B4 完整性签名: x-signature / x-signature-alg / -scope / -ver
+        signature = {
+            k: meta[k] for k in
+            ("x-signature", "x-signature-alg", "x-signature-scope", "x-signature-ver")
+            if k in meta
+        }
+        skill = Skill(
             name=meta.get("name", path.stem),
             description=meta.get("description", ""),
             body=body.strip(),
@@ -422,8 +523,19 @@ class SkillManager:
             short_description=meta.get("short_description", ""),
             default_prompt=meta.get("default_prompt", ""),
             allow_implicit=allow_implicit,
+            allowed_tools=allowed_tools,
+            signature=signature,
             origin=origin,
         )
+        # B4 完整性校验 (只读, 不写盘): 任何加载路径都能看到校验结果。
+        # 延迟导入避免循环依赖; 校验失败只标注不抛异常 (策略层决定是否拒绝)。
+        try:
+            from . import integrity as _integrity
+            skill.integrity = _integrity.verify_skill(
+                self._signature_meta(skill), body, seed=self._signature_seed())
+        except Exception as exc:  # noqa: BLE001 - 非致命: 校验失败只标注
+            log.debug("SkillManager._parse(): 完整性校验非致命异常已忽略: %s", exc)
+        return skill
 
     def list_all(self) -> list[Skill]:
         """合并所有搜索目录的技能, 同名取最高优先级, 按热度/时间排序。"""

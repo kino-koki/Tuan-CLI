@@ -1475,12 +1475,13 @@ class StateMixin:
             )
             if r.returncode == 0 and r.stdout.strip():
                 branch = r.stdout.strip()
-                # 探测是否有未提交改动
+                # 探测是否有未提交改动 (附带改动文件数, 比裸 [±] 更有信息量)
                 r2 = subprocess.run(
                     ["git", "status", "--porcelain"],
                     cwd=self.workspace, capture_output=True, text=True, timeout=1
                 )
-                dirty = " [±]" if r2.stdout.strip() else ""
+                changed = len(r2.stdout.strip().splitlines()) if r2.stdout.strip() else 0
+                dirty = f" [±{changed}]" if changed else ""
                 self._git_branch_cache = branch + dirty
             else:
                 self._git_branch_cache = ""

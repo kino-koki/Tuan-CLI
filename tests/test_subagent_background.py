@@ -317,6 +317,29 @@ def test_background_resume_running_rejected(tmp_path, monkeypatch):
     assert resumed.status == job.status
 
 
+def test_background_done_persists_final_status(tmp_path, monkeypatch):
+    """B5 持久化: 任务完成 → _persist_final 把终态写回 manifest。
+
+    否则新进程从 manifest 重建 list_jobs 时, 已结束任务会显示为 queued/running,
+    无法区分"仍在跑"与"早已结束"。重建后应读到 done 而非 queued。
+    """
+    config = FakeConfig(tmp_path)
+    kernel = FakeKernel(config)
+    monkeypatch.setattr("tuan_cli.core.background.Agent", FakeAgent)
+
+    runner = BackgroundRunner(kernel, config, str(tmp_path))
+    job = runner.submit("调研 A 项目")
+    done = runner.wait(job.job_id, timeout=10)
+    assert done is not None and done.status == "done"
+
+    # 关键断言: 持久化 manifest 里的终态是 done (B5 修复)
+    persisted = runner._store.get(job.job_id)
+    assert persisted is not None, "结束任务必须落盘 manifest"
+    assert persisted["status"] == "done", "终态必须写回, 否则重启后丢失"
+    assert persisted["turns"] == 1
+    assert persisted.get("result", ""), "结果必须落盘, 供重启后 tail/resume 使用"
+
+
 def test_subagent_resume_tool(tmp_path, monkeypatch):
     config = FakeConfig(tmp_path)
     kernel = FakeKernel(config)

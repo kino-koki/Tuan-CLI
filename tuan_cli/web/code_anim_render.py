@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -960,12 +961,21 @@ def _render_particles_node(draw: Any, node: dict[str, Any], t: float,
         return
     # stagger 错峰 (anime.js stagger): 每颗粒子延迟发射, 形成波浪错峰入场。
     # props.stagger = 相邻粒子间隔秒 (默认 0 = 齐发); props.stagger_from 起点分布。
+    # props.stagger_grid = [cols, rows] → 用二维网格错峰 (anime.js grid stagger)。
     stagger_each = max(0.0, _num(props.get("stagger"), 0.0))
     stagger_from = str(props.get("stagger_from") or "start")
+    grid = props.get("stagger_grid")
+    grid_cols = grid_rows = 0
+    if isinstance(grid, (list, tuple)) and len(grid) >= 2:
+        grid_cols, grid_rows = int(_num(grid[0], 0)), int(_num(grid[1], 0))
     for i in range(count):
         # 错峰: 本粒子在其延迟到达前不发射 (粒子 i 的实际发射进度)
         if stagger_each > 0:
-            delay = _stagger_delay(i, count, from_=stagger_from, each=stagger_each)
+            if grid_cols > 0 and grid_rows > 0:
+                delay = _stagger_grid(i, grid_cols, grid_rows,
+                                      from_=stagger_from, each=stagger_each)
+            else:
+                delay = _stagger_delay(i, count, from_=stagger_from, each=stagger_each)
             if age < delay:
                 continue
             part_age = age - delay
@@ -1309,126 +1319,70 @@ def _render_camera_node(draw: Any, node: dict[str, Any], t: float,
             log.warning("_render_camera_node(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
 
+def _anim() -> Any:
+    """anime.js 兼容引擎模块 (单一缓动/stagger 事实源, 延迟导入避免循环依赖)。"""
+    from . import anime_engine as _ae
+    return _ae
+
+
 def _ease_kind(t: float, name: str) -> float:
     """多种缓动 (0→1)。原生重实现 anime.js 式缓动家族 (纯函数, 向后兼容)。
 
-    基础: linear / easein / easeout / easeinout (quad/smoothstep)
-    anime.js 风格扩展:
-      easeinback / easeoutback / easeinoutback   (回弹: 略微越过再回来)
-      easeinelastic / easeoutelastic             (弹性: 弹簧振荡)
-      easeoutbounce                              (弹跳: 落地反弹)
-      easeoutexpo / easeinexpo                   (指数)
-    name 也可写成 "out(back)" / "inout(elastic)" 等 anime.js 惯用形式。
+    已委托给 :mod:`tuan_cli.web.anime_engine` (单一事实源)。基础:
+    linear / easein / easeout / easeinout (quad/smoothstep), anime.js 风格扩展:
+    easeinback / easeoutback / easeinoutback / easeinelastic / easeoutelastic /
+    easeoutbounce / easeoutexpo / easeinexpo; name 也可写成 "out(back)" 等
+    anime.js 惯用形式。未知缓动回落 linear (fail-safe)。
     """
-    t = _clamp(t)
-    n = (name or "linear").lower().replace(" ", "").replace("(", "").replace(")", "")
-    # --- 基础 ---
-    if n in ("easein", "inexpo", "incubic"):
-        return t * t
-    if n in ("easeout", "outexpo", "outcubic"):
-        return 1 - (1 - t) * (1 - t)
-    if n in ("easeinout", "inoutcubic"):
-        return t * t * (3 - 2 * t)  # smoothstep
-    # --- 指数 ---
-    if n in ("easeoutexpo", "outexpo2"):
-        return 1.0 if t >= 1.0 else 1 - pow(2, -10 * t)
-    if n in ("easeinexpo", "inexpo2"):
-        return 0.0 if t <= 0.0 else pow(2, 10 * (t - 1))
-    # --- 回弹 (back) ---
-    c1 = 1.70158
-    c3 = c1 + 1
-    if n in ("easeinback", "inback"):
-        return c3 * t * t * t - c1 * t * t
-    if n in ("easeoutback", "outback"):
-        p = t - 1.0
-        return 1 + c3 * p * p * p + c1 * p * p
-    if n in ("easeinoutback", "inoutback"):
-        c2 = c1 * 1.525
-        if t < 0.5:
-            return (pow(2 * t, 2) * ((c2 + 1) * 2 * t - c2)) / 2
-        return (pow(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) / 2
-    # --- 弹跳 (bounce) ---
-    if n in ("easeoutbounce", "outbounce"):
-        n1, d1 = 7.5625, 2.75
-        if t < 1 / d1:
-            return n1 * t * t
-        if t < 2 / d1:
-            t2 = t - 1.5 / d1
-            return n1 * t2 * t2 + 0.75
-        if t < 2.5 / d1:
-            t2 = t - 2.25 / d1
-            return n1 * t2 * t2 + 0.9375
-        t2 = t - 2.625 / d1
-        return n1 * t2 * t2 + 0.984375
-    # --- 弹性 (elastic) ---
-    if n in ("easeoutelastic", "outelastic"):
-        if t <= 0.0:
-            return 0.0
-        if t >= 1.0:
-            return 1.0
-        c4 = (2 * 3.141592653589793) / 3
-        return pow(2, -10 * t) * _sin((t * 10 - 0.75) * c4) + 1
-    if n in ("easeinelastic", "inelastic"):
-        if t <= 0.0:
-            return 0.0
-        if t >= 1.0:
-            return 1.0
-        c4 = (2 * 3.141592653589793) / 3
-        return -pow(2, 10 * t - 10) * _sin((t * 10 - 10.75) * c4)
-    return t
+    return _anim().ease(_clamp(t), name)
 
 
-def _sin(x: float) -> float:
-    """math.sin 的轻量包装 (纯 stdlib)。"""
-    import math
+def _ease_apply(t: float, spec: Any) -> float:
+    """缓动应用: spec 可为命名缓动 (str) / cubic-bezier 规格 / 可调用函数。
 
-    return math.sin(x)
+    支持:
+      - 命名: "easeout" / "easeoutback" ... (交给引擎 resolve_easing);
+      - "cubicBezier(x1,y1,x2,y2)" 字符串 (anime.js / CSS 惯用);
+      - [x1,y1,x2,y2] 列表/元组;
+      - 已是可调用 (fn(t)->eased) 则直接应用。
+    """
+    return _anim().ease(_clamp(t), spec)
 
 
-def _interp_keyframes(keyframes: list, t: float, name: str = "linear") -> float:
-    """关键帧插值 (对标 anime.js 的 keyframes)。
+def _interp_keyframes(keyframes: list, t: float, name: Any = "linear") -> float:
+    """关键帧插值 (对标 anime.js 的 keyframes), 委托给引擎。
 
     keyframes: [{t: 0.0, v: 0.0}, {t: 0.5, v: 100}, {t: 1.0, v: 0}, ...]
-    在相邻关键帧间按 name 缓动插值, 返回 t 处的值。t 归一化到 [0,1]。
-    空/单帧安全返回 (0.0 或该帧值)。供 props 中声明式动画曲线。
+    在相邻关键帧间按 name 缓动插值; 也支持等距序列 [0,100,0]。t 归一化到
+    [0,1]。空/单帧安全返回 (0.0 或该帧值)。
     """
-    frames = [f for f in (keyframes or []) if isinstance(f, dict)]
-    if not frames:
-        return 0.0
-    if len(frames) == 1:
-        return _num(frames[0].get("v"), 0.0)
-    frames = sorted(frames, key=lambda f: _num(f.get("t"), 0.0))
-    tt = _clamp(t)
-    for i in range(len(frames) - 1):
-        t0 = _num(frames[i].get("t"), 0.0)
-        t1 = _num(frames[i + 1].get("t"), 1.0)
-        if t0 <= tt <= t1 and t1 > t0:
-            local = (tt - t0) / (t1 - t0)
-            eased = _ease_kind(local, name)
-            v0 = _num(frames[i].get("v"), 0.0)
-            v1 = _num(frames[i + 1].get("v"), 0.0)
-            return v0 + (v1 - v0) * eased
-    return _num(frames[-1].get("v"), 0.0)
+    return _anim().interpolate_keyframes(keyframes, t, name)
 
 
 def _stagger_delay(index: int, total: int, *, from_: str = "start",
                    each: float = 0.05) -> float:
-    """stagger 延迟 (对标 anime.js 的 stagger()): 第 index 个元素相对起点的延迟。
+    """stagger 延迟 (对标 anime.js stagger()), 委托给引擎。
 
     from_="start": 从头依次; "center": 从中间向外; "end"/"last": 从尾。
     返回延迟秒数 (index 越靠后延迟越大, 形成波浪错峰)。
     """
-    if total <= 1:
-        return 0.0
-    order: float
-    if from_ in ("end", "last"):
-        order = total - 1 - index
-    elif from_ == "center":
-        mid = (total - 1) / 2
-        order = abs(index - mid)
-    else:  # start
-        order = index
-    return max(0, order) * each
+    return _anim().stagger_delay(index, total, from_=from_, each=each)
+
+
+def _stagger_grid(index: int, cols: int, rows: int, *, from_: str = "start",
+                  each: float = 0.05) -> float:
+    """二维网格 stagger (对标 anime.js grid), 委托给引擎。
+
+    index 按行优先 (row-major) 映射到网格位置 (col, row), 依 from_ 计算延迟:
+      "start"  从左上起; "center" 从网格中心向外 (欧氏距离); "end" 从右下。
+    返回延迟秒数。
+    """
+    return _anim().stagger_grid(index, cols, rows, from_=from_, each=each)
+
+
+def _cubic_bezier(x1: float, y1: float, x2: float, y2: float) -> Callable[[float], float]:
+    """CSS cubic-bezier(x1,y1,x2,y2) → 缓动函数, 委托给引擎 (结果按参数缓存)。"""
+    return _anim().cubic_bezier(x1, y1, x2, y2)
 
 
 def _render_path_motion_node(draw: Any, node: dict[str, Any], t: float,

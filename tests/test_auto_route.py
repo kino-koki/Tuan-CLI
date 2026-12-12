@@ -81,3 +81,46 @@ def test_tool_messages_of_turn_slices():
     msgs = [{"role": "user"}, {"role": "assistant"}, {"role": "tool"}, {"role": "tool"}]
     assert len(tool_messages_of_turn(msgs, 2)) == 2
     assert tool_messages_of_turn(msgs, 5) == []  # 越界安全
+
+
+# ------------------------------------------------------------------ plan_target
+# 规划阶段强制模型 (router.plan_provider/plan_model): 仅规划首轮且两者都配置时生效。
+
+def test_plan_target_first_turn_when_configured():
+    a = AutoRouter(_cfg(**{
+        "router.plan_execute": True,
+        "router.plan_provider": "anthropic",
+        "router.plan_model": "claude-sonnet-4",
+    }))
+    s = RouteSession()  # turn=0
+    assert a.plan_target(s) == ("anthropic", "claude-sonnet-4")
+
+
+def test_plan_target_not_first_turn():
+    a = AutoRouter(_cfg(**{
+        "router.plan_execute": True,
+        "router.plan_provider": "anthropic",
+        "router.plan_model": "claude-sonnet-4",
+    }))
+    s = RouteSession()
+    s.turn = 1  # 已进入执行阶段
+    assert a.plan_target(s) == ()
+
+
+def test_plan_target_requires_both_fields():
+    a = AutoRouter(_cfg(**{
+        "router.plan_execute": True,
+        "router.plan_provider": "anthropic",   # 缺 plan_model
+    }))
+    s = RouteSession()
+    assert a.plan_target(s) == ()
+
+
+def test_plan_target_ignored_when_not_plan_execute():
+    a = AutoRouter(_cfg(**{
+        "router.plan_execute": False,
+        "router.plan_provider": "anthropic",
+        "router.plan_model": "claude-sonnet-4",
+    }))
+    s = RouteSession()
+    assert a.plan_target(s) == ()

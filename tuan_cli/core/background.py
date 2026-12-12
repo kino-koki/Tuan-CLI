@@ -173,6 +173,16 @@ class BackgroundRunner:
         })
         store.append("job.start", {"job_id": job_id, "task": task})
 
+        # 建 manifest 条目 (与 submit_detached 一致): 否则 _persist_final 的
+        # _store.update 因条目不存在而静默返回 None, 终态丢失, 重启后任务
+        # 被重建为 queued (B5 持久化索引的前置依赖)。create 失败不阻断提交 ——
+        # 内存 job 仍是权威, manifest 是最佳努力 (与项目"非致命降级"约定一致)。
+        try:
+            self._store.create(job_id, task, self.workspace,
+                                 getattr(self.config, "profile", "default"))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("BackgroundRunner.submit(): manifest create 非致命异常: %s", exc)
+
         agent = Agent(
             kernel=self.kernel,
             config=self.config,
@@ -198,6 +208,21 @@ class BackgroundRunner:
         )
 
         def _work() -> None:
+            # B3「hook_events_extended」: 后台子代理是**真实**子代理,
+            # 接线 SubagentStart 填补 exit_semantics 登记的生产侧派发点
+            # 空缺。通知类事件: stdout 忽略、异常隔离、非阻断。失败只记
+            # 日志, 不影响任务推进 (与 _persist_final 同一非致命约定)。
+            try:
+                hooks = self.kernel.get("hooks")
+                if hooks is not None:
+                    hooks.run_notify("SubagentStart", {
+                        "job_id": job_id,
+                        "task": task[:400],
+                        "session_file": str(stream.path) if stream is not None else "",
+                        "spawned_at": job.started_at,
+                    })
+            except Exception as exc:  # noqa: BLE001
+                log.warning("SubagentStart 派发失败(非致命): %s", exc)
             self._drive(job, agent, store, task, stream, on_progress,
                         max_turns, report_every)
 
@@ -249,17 +274,47 @@ class BackgroundRunner:
                     job.result = last
                     job.usage = dict(getattr(agent, "total_usage", {}) or {})
                     store.append("job.done", {"job_id": job.job_id, "turns": agent.turn_count})
+                    self._persist_final(job)
                     return
             job.status = "done"
             job.result = last or "(达到轮次上限)"
             job.usage = dict(getattr(agent, "total_usage", {}) or {})
             store.append("job.done", {"job_id": job.job_id, "turns": agent.turn_count, "exhausted": True})
+            self._persist_final(job)
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"
             job.error = f"{type(exc).__name__}: {exc}"
             store.append("job.error", {"job_id": job.job_id, "error": job.error})
+            self._persist_final(job)
 
     # ------------------------------------------------------------ 续作 (MA-2)
+
+    def _persist_final(self, job: BackgroundJob) -> None:
+        """把 job 的最终状态 (done/failed/cancelled) 持久化到 manifest。
+
+        B5「已结束子代理持久化索引」: 此前 _drive 结束时只更新内存中的
+        job.status, 从不写回 ``BackgroundStore`` —— 因此 ``list_jobs()``
+        从持久化 store 重建时, 已结束任务会显示为 queued/running (状态
+        丢失), 重启后无法区分"仍在跑"与"早已结束"。本方法把最终状态、
+        result/error/turns/usage 一并落盘, 使已结束子代理在 `/tasks list`
+        (含重启后) 保持正确的终态, 且可经 ``resume`` 重开续作。
+
+        设计约束: 非致命 —— 持久化失败只记日志, 不改变控制流 (内存状态
+        仍是权威, 落盘是最佳努力)。这与项目"非致命降级"约定一致。
+        """
+        try:
+            self._store.update(
+                job.job_id,
+                status=job.status,
+                result=job.result or "",
+                error=job.error,
+                turns=int(job.turns or 0),
+                usage=dict(job.usage or {}),
+                finished_at=time.time(),
+                heartbeat=time.time(),
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BackgroundRunner._persist_final(): 非致命异常已忽略(设计内降级): %s", exc)
 
     def resume(
         self,
@@ -468,10 +523,16 @@ class BackgroundRunner:
     def prune_finished(self) -> int:
         """清理已结束的任务记录 (保留会话文件)。返回移除数量。"""
         removed = 0
+        finished: list[str] = []
         with self._lock:
             for jid in [j.job_id for j in self._jobs.values() if j.status != "running"]:
                 self._jobs.pop(jid, None)
+                finished.append(jid)
                 removed += 1
+        # 同步清 manifest 条目: 否则 list_jobs 从落盘重建时, 已 prune 的
+        # 终态任务仍会冒出来 (B5 持久化索引与 prune 必须保持一致)。
+        for jid in finished:
+            self._store.delete(jid)
         return removed
 
     # -------------------------------------------------------- 多任务并行

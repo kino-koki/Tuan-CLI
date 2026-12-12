@@ -157,6 +157,52 @@ class KnowledgeGraph:
 
     # -- 社区检测 (标签传播, 近似 Leiden) --
 
+    def path_with_confidence(self, src_concept: str, dst_concept: str) -> Optional[dict]:
+        """带置信度的最短路径 (对标 graphify: path confidence = 最弱一跳)。
+
+        返回 {path: [node_id...], confidence: EXTRACTED|INFERRED, weakest_hop: {...}}。
+        路径置信度 = 沿途所有边里最弱的那条 (只要有 INFERRED 边, 整体即 INFERRED)。
+        这比"有无路径"更诚实: 跨文件调用推断出的边会拉低整条路径的可信度。
+        """
+        p = self.path(src_concept, dst_concept)
+        if p is None:
+            return None
+        # 收集路径上每条边的置信度 (取任一方向)
+        hops = []
+        for a, b in zip(p, p[1:]):
+            edge = next((e for e in self._out_adj.get(a, []) if e.dst == b), None) or \
+                   next((e for e in self._in_adj.get(b, []) if e.src == a), None)
+            conf = edge.confidence if edge else "INFERRED"
+            kind = edge.kind if edge else "?"
+            hops.append({"from": a, "to": b, "kind": kind, "confidence": conf})
+        # 最弱一跳: INFERRED 优先于 EXTRACTED
+        weakest = next((h for h in hops if h["confidence"] == "INFERRED"),
+                       hops[0] if hops else {})
+        overall = "INFERRED" if any(h["confidence"] == "INFERRED" for h in hops) \
+            else "EXTRACTED"
+        return {"path": p, "confidence": overall, "weakest_hop": weakest, "hops": hops}
+
+    def modularity(self) -> float:
+        """计算当前社区划分的模块度 Q (越大越好, 对标 Leiden 质量指标)。
+
+        Q = (1/2m) Σ_ij [A_ij - k_i*k_j/(2m)] δ(c_i, c_j)
+        纯 stdlib, 无向图; 无社区/无边返回 0。
+        """
+        m2 = 2.0 * len(self.edges)  # 2m
+        if m2 <= 0 or not self.communities:
+            return 0.0
+        # 无向度数
+        deg: Dict[str, int] = defaultdict(int)
+        for e in self.edges:
+            deg[e.src] += 1
+            deg[e.dst] += 1
+        q = 0.0
+        for e in self.edges:
+            ci, cj = self.communities.get(e.src), self.communities.get(e.dst)
+            if ci is not None and ci == cj:
+                q += 2.0 * (1.0 - (deg[e.src] * deg[e.dst]) / m2)
+        return q / m2
+
     def detect_communities(self, iterations: int = 10) -> int:
         """标签传播社区检测: 每节点初始自成一社, 迭代把自己改成邻居最多的标签。
 
@@ -209,6 +255,7 @@ class KnowledgeGraph:
                 "node_count": len(self.nodes),
                 "edge_count": len(self.edges),
                 "community_count": len(set(self.communities.values())),
+                "modularity": round(self.modularity(), 4),
             },
         }
 

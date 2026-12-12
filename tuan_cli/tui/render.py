@@ -1305,6 +1305,19 @@ class RenderMixin:
                 and not self._commands):
             left.append(("class:textstrong", "?"))
             left.append(("class:textdim", " for shortcuts"))
+            # 简洁但信息: 空闲时底栏不再大片空白 —— 以次要色常驻「会话定位」
+            # (模型 · 目录 · 分支)。忙碌态会以语义色显示同一组信息, 空闲态用
+            # 低视觉权重的 muted 灰, 既保持克制又让用户随时知道自己在哪个上下文。
+            _idle_model = self._model_label or "default"
+            if "/" in _idle_model:
+                _idle_model = _idle_model.rsplit("/", 1)[-1]
+            left.append(("class:textmuted", f"  · {_idle_model}"))
+            _idle_cwd = os.path.basename(os.path.normpath(self.workspace)) or self.workspace
+            if _idle_cwd and _idle_cwd != ".":
+                left.append(("class:textmuted", f" · {_idle_cwd}"))
+            _idle_br = self._git_branch()
+            if _idle_br:
+                left.append(("class:textmuted", f" · {_idle_br}"))
         else:
             # 模式徽标 (五模式 ID + plan 只读态) —— codex 对 Plan mode 用 magenta。
             left.append(self._mode_badge())

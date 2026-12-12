@@ -200,3 +200,53 @@ class TestKnowledgeGraphTool:
         _mini_repo(tmp_path)
         out = knowledge_graph_query(self._ctx(tmp_path), mode="bogus")
         assert "未知模式" in out
+
+class TestPathConfidence:
+    """path confidence = 最弱一跳 (对标 graphify)。"""
+
+    def test_cross_file_call_is_inferred(self, tmp_path):
+        _mini_repo(tmp_path)
+        kg = build_graph(str(tmp_path))
+        r = kg.path_with_confidence("child", "util")
+        assert r is not None
+        # 跨文件 calls 边是 INFERRED → 整条路径 INFERRED
+        assert r["confidence"] == "INFERRED"
+        assert r["weakest_hop"]["confidence"] == "INFERRED"
+        assert r["hops"]
+
+    def test_no_path_returns_none(self, tmp_path):
+        _mini_repo(tmp_path)
+        kg = build_graph(str(tmp_path))
+        assert kg.path_with_confidence("nonexistent_xyz", "util") is None
+
+
+class TestModularity:
+    def test_modularity_in_range(self, tmp_path):
+        _mini_repo(tmp_path)
+        kg = build_graph(str(tmp_path))
+        q = kg.modularity()
+        assert -1.0 <= q <= 1.0
+
+    def test_modularity_in_stats(self, tmp_path):
+        _mini_repo(tmp_path)
+        kg = build_graph(str(tmp_path))
+        assert "modularity" in kg.to_dict()["stats"]
+
+    def test_empty_graph_zero_modularity(self, tmp_path):
+        kg = build_graph(str(tmp_path))
+        assert kg.modularity() == 0.0
+
+
+class TestPathConfToolMode:
+    def test_path_conf_mode(self, tmp_path):
+        _mini_repo(tmp_path)
+        ctx = ToolContext(kernel=None, workspace=str(tmp_path))
+        out = knowledge_graph_query(ctx, query="child", target="util", mode="path_conf")
+        assert "confidence" in out
+        assert "weakest_hop" in out
+
+    def test_stats_shows_modularity(self, tmp_path):
+        _mini_repo(tmp_path)
+        ctx = ToolContext(kernel=None, workspace=str(tmp_path))
+        out = knowledge_graph_query(ctx, mode="stats")
+        assert "模块度" in out

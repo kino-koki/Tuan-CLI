@@ -279,7 +279,7 @@ class Compressor:
                             else:
                                 vary_fields[k] = vals
                         # 变化字段: 记录范围/唯一值数, 附首尾样例
-                        vary_desc = {}
+                        vary_desc: Dict[str, Any] = {}
                         for k, vals in vary_fields.items():
                             uniq = list(dict.fromkeys(_canon(x) for x in vals))
                             if len(uniq) <= 3:

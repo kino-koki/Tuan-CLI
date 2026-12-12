@@ -509,10 +509,12 @@ class Agent(AgentPromptMixin, GoalMixin, VisionMixin, CompatMixin, HooksMixin):
 
     # ------------------------------------------------------------ 自动模型路由
 
-    def _maybe_route_model(self, task: str, override: int = 0, has_images: Optional[bool] = None) -> None:
+    def _maybe_route_model(self, task: str, override: int = 0, has_images: Optional[bool] = None,
+                           force_target: Optional[tuple[str, str]] = None) -> None:
         """按 router 配置自动选择/切换模型 —— 委托给 AgentModelRouter。"""
         self._router.maybe_route(task, override=override, has_images=has_images,
-                                current_model=self.model, pending_images=self.pending_images)
+                                current_model=self.model, pending_images=self.pending_images,
+                                force_target=force_target)
         # 路由可能切换了模型, 同步到当前实例
         if self._router.last_route and self._router.last_route.get("switch"):
             self.model = self.kernel.require("model_adapter")
@@ -989,7 +991,13 @@ class Agent(AgentPromptMixin, GoalMixin, VisionMixin, CompatMixin, HooksMixin):
                 override = self._auto.decide_override(self._route_session)
                 if override:
                     keep_vision = getattr(getattr(self.model, "capabilities", None), "vision", False)
-                    self._maybe_route_model(user_input, override=override, has_images=keep_vision)
+                    # 规划阶段强制模型 (router.plan_provider/plan_model): 由 plan_target()
+                    # 仅在规划首轮且两者都配置时返回非空, 其余情况空元组 → None 走难度路由。
+                    force_target = self._auto.plan_target(self._route_session)
+                    self._maybe_route_model(
+                        user_input, override=override, has_images=keep_vision,
+                        force_target=force_target or None,
+                    )
 
             if self.context_manager.needs_compact(self.messages):
                 self._notify_hook("PreCompact", {"trigger": "auto"})

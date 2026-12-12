@@ -15,6 +15,10 @@ latent → KSampler → VAE decode → 预览/保存), 使 ComfyUI 工作流能�
       - ``ksampler``        → 走 DiffusionClient.text_to_image (steps/cfg/seed 映射)
       - ``clip_text_encode``→ 正/负向提示词构造 (conditioning)
       - ``checkpoint_loader``→ provider/model 选择 (模型引用)
+      - ``video_t2v`` / ``video_i2v`` → 远端扩散文生/图生视频 (Wan2.2 / Sora, 真出片)
+      - ``video_interpolate`` / ``video_upscale`` / ``video_noise`` → ffmpeg 真实像素处理
+        (帧插值 minterpolate / 超分 scale+unsharp / 颗粒 noise)
+      - ``video_fade`` / ``video_flow`` / ``video_blend`` → ffmpeg 转场/光流/混合合成
       - ``upscale`` / ``image_blend`` / ``image_mask`` → 本地 Pillow 真实像素操作
       - ``preview_image`` / ``image_save`` → 落盘供前端预览
       - ``latent_empty``    → 结构性占位 (携带宽高/批次), 无需后端
@@ -59,6 +63,16 @@ COMFY_NODE_TYPES: tuple[str, ...] = (
     "video_pingpong",      # 正放+倒放循环 (boomerang)
     "video_fps",           # 改帧率
     "video_gif",           # 导出 GIF
+    # --- AI 视频生成 (远端扩散: Wan2.2 / Sora, 真实落地) ---
+    "video_t2v",           # 文生视频 (Wan2.2-T2V / sora-2)
+    "video_i2v",           # 图生视频 (Wan2.2-I2V / sora-2, 接上游 image)
+    # --- AI 视频后处理 (ffmpeg 真实落地: 帧插值/超分/噪点/转场/光流/混合) ---
+    "video_interpolate",   # 帧插值 (RIFE/FILM 风格, minterpolate)
+    "video_upscale",       # 视频超分 (scale+unsharp)
+    "video_noise",         # 加颗粒噪点 (AddNoise)
+    "video_fade",          # 淡入/淡出转场
+    "video_flow",          # 光流合成 (flow-based compositing)
+    "video_blend",         # 两段视频混合合成 (blend/overlay)
 )
 
 
@@ -110,6 +124,24 @@ def exec_comfy_node(node: FlowNode, inputs: Dict[str, Any], ctx: Dict[str, Any])
         return _exec_video_fps(node, inputs, ctx)
     if ntype == "video_gif":
         return _exec_video_gif(node, inputs, ctx)
+    # --- AI 视频生成 (远端扩散, 真实落地) ---
+    if ntype == "video_t2v":
+        return _exec_video_t2v(node, inputs, ctx)
+    if ntype == "video_i2v":
+        return _exec_video_i2v(node, inputs, ctx)
+    # --- AI 视频后处理 (ffmpeg 真实落地) ---
+    if ntype == "video_interpolate":
+        return _exec_video_interpolate(node, inputs, ctx)
+    if ntype == "video_upscale":
+        return _exec_video_upscale(node, inputs, ctx)
+    if ntype == "video_noise":
+        return _exec_video_noise(node, inputs, ctx)
+    if ntype == "video_fade":
+        return _exec_video_fade(node, inputs, ctx)
+    if ntype == "video_flow":
+        return _exec_video_flow(node, inputs, ctx)
+    if ntype == "video_blend":
+        return _exec_video_blend(node, inputs, ctx)
     raise ValueError(f"未知 ComfyUI 节点类型: {ntype}")
 
 
@@ -816,3 +848,308 @@ def _exec_video_gif(node: FlowNode, inputs: Dict[str, Any],
         raise ValueError(f"video_gif 导出失败: {err[:200]}")
     return {"out_path": out, "gif": out, "video": out,
             "media_rel": _media_rel(workspace, out), "fps": fps, "width": width}
+
+
+# ===========================================================================
+# AI 视频生成 (远端扩散: Wan2.2 / Sora) + AI 视频后处理 (ffmpeg)
+# ---------------------------------------------------------------------------
+# 对齐 ComfyUI 生态里最主流的两类 AI 视频工作流:
+#   1) 生成: 文生视频 (Wan2.2-T2V / Sora) 与图生视频 (Wan2.2-I2V / Sora)。
+#      经 DiffusionClient 真实调用远端扩散 API 出片 (与 ksampler 同一后端语义)。
+#   2) 后处理: 帧插值 (RIFE/FILM 风格)、超分、加噪、淡入淡出、光流合成、双轨混合。
+#      全部经 ffmpeg 滤镜真实执行 (非假成功); ffmpeg 缺失时 fail-closed。
+# ===========================================================================
+
+#: minterpolate 支持的帧插值模式 (ffmpeg 滤镜 mi_mode 取值域)。
+_MINTERP_MODES: tuple[str, ...] = ("dup", "blend", "mci", "mcdi")
+
+#: noise 滤镜 allf 标志位 (type 参数 → 颗粒特征映射)。
+_NOISE_FLAGS: Dict[str, str] = {
+    "grain": "t+u",      # 时域+均匀 (默认胶片颗粒感)
+    "uniform": "u",      # 纯均匀噪声
+    "temporal": "t",     # 纯时域噪声 (闪烁)
+    "avg": "a",          # 平均时域 (去噪方向)
+    "pattern": "p",      # 模式噪声
+}
+
+
+def _resolve_video_model(p: Dict[str, Any], prov: str, mode: str) -> str:
+    """取 AI 视频模型名: 显式参数优先, 否则按 provider+模式给默认。
+
+    mode: "t2v" 或 "i2v"。返回裸模型名 (去逗号多模型串)。
+    """
+    model = str(p.get("model") or "")
+    if not model:
+        defaults = {
+            ("together", "t2v"): "Wan-AI/Wan2.2-T2V-A14B",
+            ("together", "i2v"): "Wan-AI/Wan2.2-I2V-A14B",
+            ("openai", "t2v"): "sora-2",
+            ("openai", "i2v"): "sora-2",
+        }
+        model = defaults.get((prov, mode), "")
+    return model.split(",")[0].strip()
+
+
+def _video_gen_common(node: FlowNode, inputs: Dict[str, Any], mode: str):
+    """video_t2v / video_i2v 共用前置: 解析 provider/模型/提示词/时长/宽高比。
+
+    返回 (prov, model, api_key, prompt, duration, aspect_ratio)。
+    缺任何必填项即 fail-closed, 绝不发起请求。图片路径由调用方 (i2v) 自行按
+    ctx 工作区解析, 此处不触碰 (避免假工作区)。
+    """
+    from ..media.diffusion_client import detect_provider
+
+    p = node.params
+    provider = str(p.get("provider") or "auto")
+    prov = detect_provider(provider)
+    if not prov:
+        raise ValueError("未检测到扩散 provider (设置 TOGETHER_API_KEY / OPENAI_API_KEY)")
+    model = _resolve_video_model(p, prov, mode)
+    if not model:
+        raise ValueError(f"{mode}: provider {prov} 无可用视频模型 (fail-closed)")
+    api_key_env = {"together": "TOGETHER_API_KEY",
+                   "openai": "OPENAI_API_KEY"}.get(prov, "")
+    api_key = os.environ.get(api_key_env, "")
+    if not api_key:
+        raise ValueError(f"{mode}: 缺少 {api_key_env}")
+
+    prompt = str(p.get("prompt") or inputs.get("prompt") or "")
+    duration = float(p.get("duration") or 5.0)
+    aspect_ratio = str(p.get("aspect_ratio") or "16:9")
+    return prov, model, api_key, prompt, duration, aspect_ratio
+
+
+def _exec_video_t2v(node: FlowNode, inputs: Dict[str, Any],
+                    ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_t2v: 文生视频 (对齐 ComfyUI Wan2.2-T2V / Sora text-to-video)。
+
+    远端扩散 API 真实出片; duration/aspect_ratio 透传给 provider。
+    """
+    from ..media.diffusion_client import DiffusionClient
+
+    prov, model, api_key, prompt, duration, aspect_ratio = \
+        _video_gen_common(node, inputs, "t2v")
+    if not prompt:
+        raise ValueError("video_t2v 缺 prompt (文生视频必须有提示词) (fail-closed)")
+
+    client = DiffusionClient()
+    result = client.text_to_video(prov, model, prompt, duration=duration,
+                                  aspect_ratio=aspect_ratio, api_key=api_key)
+    if "error" in result:
+        raise ValueError(f"video_t2v 失败: {result['error']}")
+
+    workspace = _workspace_of(ctx)
+    out = _media_out_path(workspace, ".mp4", "t2v")
+    _save_bytes(result["data"], out)
+    return _emit_video(out, ctx, provider=prov, model=model, mode="t2v",
+                       prompt=prompt, duration=duration, aspect_ratio=aspect_ratio)
+
+
+def _exec_video_i2v(node: FlowNode, inputs: Dict[str, Any],
+                    ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_i2v: 图生视频 (对齐 ComfyUI Wan2.2-I2V / Sora image-to-video)。
+
+    接上游 ``image`` 端口 (diffusion_image / ksampler / vae_decode 产出),
+    以该图为首帧驱动生成; 缺有效图片 fail-closed。
+    """
+    from ..media.diffusion_client import DiffusionClient
+
+    workspace = _workspace_of(ctx)
+    image_path = _image_path_from(inputs.get("image") or node.params.get("image_path"),
+                                  workspace)
+    if not image_path or not Path(image_path).exists():
+        raise ValueError("video_i2v 缺有效输入图片 (接上游 image 或给 image_path) (fail-closed)")
+
+    prov, model, api_key, _prompt, duration, aspect_ratio = \
+        _video_gen_common(node, inputs, "i2v")
+    prompt = str(node.params.get("prompt") or inputs.get("prompt") or "")
+
+    client = DiffusionClient()
+    result = client.image_to_video(prov, model, image_path, prompt,
+                                   duration=duration, aspect_ratio=aspect_ratio,
+                                   api_key=api_key)
+    if "error" in result:
+        raise ValueError(f"video_i2v 失败: {result['error']}")
+
+    out = _media_out_path(workspace, ".mp4", "i2v")
+    _save_bytes(result["data"], out)
+    return _emit_video(out, ctx, provider=prov, model=model, mode="i2v",
+                       prompt=prompt, duration=duration, aspect_ratio=aspect_ratio,
+                       image=image_path)
+
+
+# --- AI 视频后处理 (ffmpeg 真实像素处理) ------------------------------------
+
+def _exec_video_interpolate(node: FlowNode, inputs: Dict[str, Any],
+                             ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_interpolate: 帧插值 (对齐 RIFE / FILM 式 Frame Interpolation)。
+
+    用 ffmpeg minterpolate 做运动补偿, 在真实帧间合成中间帧 —— AI 视频工作流里
+    常用来把 24/25fps 生成片平滑到 50/60fps。mi_mode 默认 mci (运动补偿插值)。
+    """
+    fps = float(node.params.get("fps") or 0)
+    if fps <= 0:
+        raise ValueError("video_interpolate 需正的 fps (目标帧率) (fail-closed)")
+    mi_mode = str(node.params.get("mi_mode") or "mci")
+    if mi_mode not in _MINTERP_MODES:
+        raise ValueError(
+            f"video_interpolate mi_mode 需为 {_MINTERP_MODES} (fail-closed)")
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, ".mp4", "interp")
+    rc, err = _ff_run(["-i", path, "-vf", f"minterpolate=fps={fps}:mi_mode={mi_mode}",
+                       "-c:v", _vcodec(), "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_interpolate 帧插值失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, target_fps=fps, mi_mode=mi_mode, **meta)
+
+
+def _exec_video_upscale(node: FlowNode, inputs: Dict[str, Any],
+                        ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_upscale: 视频超分 (对齐 ComfyUI Video Upscale / ESRGAN 的像素版)。
+
+    ffmpeg scale (LANCZOS) 放大 + 可选 unsharp 锐化, 还原超分工作流的收尾画质。
+    """
+    p = node.params
+    width = int(p.get("width") or 0)
+    height = int(p.get("height") or 0)
+    factor = float(p.get("factor") or 0)
+    if width and height:
+        scale = f"{width}:{height}:flags=lanczos"
+    elif factor > 0:
+        scale = f"iw*{factor}:ih*{factor}:flags=lanczos"
+    else:
+        raise ValueError("video_upscale 需 width/height 或 factor (fail-closed)")
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    vf = f"scale={scale}"
+    sharpen = float(p.get("unsharp") or 0)
+    if sharpen > 0:
+        vf += f",unsharp=5:5:{sharpen}:5:5:0.0"
+    out = _media_out_path(workspace, ".mp4", "upscale")
+    rc, err = _ff_run(["-i", path, "-vf", vf, "-c:v", _vcodec(),
+                       "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_upscale 超分失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, mode="upscale", factor=factor or None, **meta)
+
+
+def _exec_video_noise(node: FlowNode, inputs: Dict[str, Any],
+                       ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_noise: 加颗粒噪点 (对齐 ComfyUI AddNoise / 胶片颗粒)。
+
+    type 映射到 ffmpeg noise 滤镜标志: grain (默认) / uniform / temporal / avg /
+    pattern; amount 为强度 (0-100)。
+    """
+    amount = float(node.params.get("amount") or node.params.get("strength") or 8)
+    if amount < 0:
+        raise ValueError("video_noise amount 需 ≥0 (fail-closed)")
+    ntype = str(node.params.get("type") or "grain")
+    flags = _NOISE_FLAGS.get(ntype, _NOISE_FLAGS["grain"])
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, ".mp4", "noise")
+    rc, err = _ff_run(["-i", path, "-vf", f"noise=alls={amount}:allf={flags}",
+                       "-c:v", _vcodec(), "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_noise 加噪失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, mode="noise", amount=amount, type=ntype, **meta)
+
+
+def _exec_video_fade(node: FlowNode, inputs: Dict[str, Any],
+                     ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_fade: 淡入/淡出 (对齐 VHS 转场 + Fade)。
+
+    fade_in/fade_out 为秒; fade_out 自动从视频总长倒推起始点。
+    """
+    fade_in = float(node.params.get("fade_in") or 0)
+    fade_out = float(node.params.get("fade_out") or 0)
+    if fade_in < 0 or fade_out < 0:
+        raise ValueError("video_fade 时长需 ≥0 (fail-closed)")
+    if fade_in <= 0 and fade_out <= 0:
+        raise ValueError("video_fade 需 fade_in 或 fade_out > 0 (fail-closed)")
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    color = str(node.params.get("color") or "black")
+    vf_parts: List[str] = []
+    if fade_in > 0:
+        vf_parts.append(f"fade=t=in:st=0:d={fade_in:.3f}:color={color}")
+    if fade_out > 0:
+        meta = _ffprobe_meta(path)
+        st = max(0.0, float(meta["duration"]) - fade_out)
+        vf_parts.append(f"fade=t=out:st={st:.3f}:d={fade_out:.3f}:color={color}")
+    out = _media_out_path(workspace, ".mp4", "fade")
+    rc, err = _ff_run(["-i", path, "-vf", ",".join(vf_parts), "-c:v", _vcodec(),
+                       "-movflags", "+faststart", out], timeout=300.0)
+    if rc != 0:
+        raise ValueError(f"video_fade 转场失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, fade_in=fade_in, fade_out=fade_out, color=color, **meta)
+
+
+def _exec_video_flow(node: FlowNode, inputs: Dict[str, Any],
+                     ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_flow: 光流合成 (对齐 ComfyUI Optical Flow / flow-based compositing)。
+
+    用运动补偿插值沿光流场合成新帧:
+      mode=mci (默认) 运动补偿插值; blend 沿流加权混合; dup 帧复制。
+    """
+    mode = str(node.params.get("mode") or "mci")
+    if mode not in _MINTERP_MODES:
+        raise ValueError(f"video_flow mode 需为 {_MINTERP_MODES} (fail-closed)")
+    fps = float(node.params.get("fps") or 0)
+    if fps <= 0:
+        raise ValueError("video_flow 需正的 fps (fail-closed)")
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    path = _video_input(node, inputs, workspace)
+    out = _media_out_path(workspace, ".mp4", "flow")
+    rc, err = _ff_run(["-i", path, "-vf", f"minterpolate=fps={fps}:mi_mode={mode}",
+                       "-c:v", _vcodec(), "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_flow 光流合成失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, mode=mode, target_fps=fps, **meta)
+
+
+def _exec_video_blend(node: FlowNode, inputs: Dict[str, Any],
+                       ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """video_blend: 双轨视频混合合成 (对齐 ComfyUI video blend / compositing)。
+
+    ``video`` 为背景轨, ``overlay`` (或 overlay_path) 为前景轨; 用 scale2ref 对齐
+    分辨率后按 mode (overlay/screen/multiply/lighten/darken/softlight…) 混合。
+    opacity 控制前景不透明度 (0-1)。
+    """
+    mode = str(node.params.get("mode") or "overlay")
+    opacity = float(node.params.get("opacity") or node.params.get("alpha") or 1.0)
+    opacity = min(1.0, max(0.0, opacity))
+    _require_ffmpeg()
+
+    workspace = _workspace_of(ctx)
+    bg = _video_input(node, inputs, workspace)
+    fg_path = _video_path_from(
+        inputs.get("overlay") or inputs.get("blend") or node.params.get("overlay_path"),
+        workspace)
+    if not fg_path or not Path(fg_path).exists():
+        raise ValueError("video_blend 缺前景视频 (接 overlay 或给 overlay_path) (fail-closed)")
+    out = _media_out_path(workspace, ".mp4", "blend")
+    fc = (f"[0:v][1:v]scale2ref[bg][fg];"
+          f"[bg][fg]blend=all_mode={mode}:all_opacity={opacity}[v]")
+    rc, err = _ff_run(["-i", bg, "-i", fg_path, "-filter_complex", fc, "-map", "[v]",
+                       "-c:v", _vcodec(), "-movflags", "+faststart", out], timeout=600.0)
+    if rc != 0:
+        raise ValueError(f"video_blend 混合失败: {err[:200]}")
+    meta = _ffprobe_meta(out)
+    return _emit_video(out, ctx, mode=mode, opacity=opacity, clips=2, **meta)

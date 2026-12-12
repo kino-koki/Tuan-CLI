@@ -135,6 +135,11 @@ HOOK_EVENTS = (CORE_HOOK_EVENTS + EXTENDED_HOOK_EVENTS
 _NOTIFY_EVENTS = (
     "Stop", "SubagentStop", "PreCompact", "SessionStart", "SessionEnd",
     "Notification", "DirectoryAdded", "ConfigChange",
+    # B3 hook_events_extended 续作: SubagentStart 属通知类 (exit_semantics
+    # 归入 NOTIFY_ONLY_EVENTS, 不在 DECISION_CAPABLE), 但白名单漏登记 ——
+    # run_notify("SubagentStart") 会走到 unknown_notify_event 被静默拒绝,
+    # 使 BackgroundRunner 接线落空。补上以闭合"生产派发点 + 白名单"一致。
+    "SubagentStart",
 ) + OFFICIAL_EXTRA_EVENTS
 
 # 决策类扩展事件：hook 的输出必须被解析成裁决，不能当通知忽略。

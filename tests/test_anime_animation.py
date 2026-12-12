@@ -152,3 +152,77 @@ class TestRenderWiring:
              "props": {"text": "Plain", "x": 160, "y": 120, "font_size": 40}}]}
         img = draw_frame(pj, 1.0)
         assert img.size == (320, 240)
+
+class TestGridStagger:
+    """二维网格 stagger (对标 anime.js stagger(..., {grid}))。"""
+
+    def test_center_first(self):
+        from tuan_cli.web.code_anim_render import _stagger_grid
+
+        # 3x3, center 起点: 中心 (index 4) 延迟最小, 四角最大
+        delays = {i: _stagger_grid(i, 3, 3, from_="center", each=0.1)
+                  for i in range(9)}
+        assert delays[4] == 0.0
+        assert delays[0] == delays[8]  # 对角对称
+        assert delays[0] > delays[1]
+
+    def test_start_topleft(self):
+        from tuan_cli.web.code_anim_render import _stagger_grid
+
+        # start: 左上 (0) 最早, 右下 (8) 最晚
+        assert _stagger_grid(0, 3, 3, from_="start", each=0.1) == 0.0
+        assert _stagger_grid(8, 3, 3, from_="start", each=0.1) > 0.0
+
+    def test_single_cell(self):
+        from tuan_cli.web.code_anim_render import _stagger_grid
+
+        assert _stagger_grid(0, 1, 1) == 0.0
+
+
+class TestCubicBezier:
+    """cubic-bezier 缓动 (对标 anime.js cubicBezier())。"""
+
+    def test_endpoints(self):
+        from tuan_cli.web.code_anim_render import _cubic_bezier
+
+        fn = _cubic_bezier(0.25, 0.1, 0.25, 1.0)
+        assert abs(fn(0.0)) < 1e-9
+        assert abs(fn(1.0) - 1.0) < 1e-9
+
+    def test_linear_identity(self):
+        from tuan_cli.web.code_anim_render import _cubic_bezier
+
+        fn = _cubic_bezier(0.0, 0.0, 1.0, 1.0)
+        assert abs(fn(0.5) - 0.5) < 0.02
+
+    def test_ease_curve(self):
+        from tuan_cli.web.code_anim_render import _cubic_bezier
+
+        # CSS "ease" 曲线: 中点 > 0.5 (先快后慢)
+        fn = _cubic_bezier(0.25, 0.1, 0.25, 1.0)
+        assert fn(0.5) > 0.5
+
+    def test_ease_apply_str_and_list(self):
+        from tuan_cli.web.code_anim_render import _ease_apply
+
+        a = _ease_apply(0.5, "cubicBezier(0.25,0.1,0.25,1.0)")
+        b = _ease_apply(0.5, [0.25, 0.1, 0.25, 1.0])
+        assert abs(a - b) < 1e-9
+
+    def test_ease_apply_named(self):
+        from tuan_cli.web.code_anim_render import _ease_apply
+
+        assert _ease_apply(0.5, "easeout") == pytest.approx(0.75)
+
+
+class TestGridStaggerRendering:
+    def test_particles_grid_stagger_affects_frames(self):
+        from tuan_cli.web.code_anim_render import draw_frame
+
+        pj = {"width": 320, "height": 240, "fps": 10, "duration": 2.0, "nodes": [
+            {"type": "particles", "start": 0, "end": 2,
+             "props": {"count": 16, "stagger": 0.05, "stagger_grid": [4, 4],
+                       "spread": 60, "life": 1.5}}]}
+        s0 = draw_frame(pj, 0.02)
+        s1 = draw_frame(pj, 0.6)
+        assert sum(1 for a, b in zip(s0.tobytes(), s1.tobytes()) if a != b) > 0

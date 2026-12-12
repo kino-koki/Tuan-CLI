@@ -241,11 +241,18 @@ def cmd_tasks(agent: Any, arg: str) -> None:
         if not jobs:
             ui.info("(暂无后台任务；用 /background <任务> 启动一个)")
             return
-        ui.info(f"后台任务 {len(jobs)} 个:")
-        for j in jobs:
+        active = [j for j in jobs if j.status in ("running", "queued", "cancel_requested")]
+        finished = [j for j in jobs if j.status in ("done", "failed", "cancelled")]
+        # B5「Earlier in this session」: 已结束子代理保持可见且可重开 (对标 CC v2.1.319)。
+        ui.info(f"后台任务 {len(jobs)} 个 (进行中 {len(active)} / 已结束 {len(finished)}):")
+        for j in active:
             tail = f"  {j.error[:60]}" if j.error else ""
             ui.info(f"  [{j.status:<8}] {j.job_id:<12} {j.task[:40]}{tail}")
-        ui.info("  用法: /tasks logs <id> | /tasks cancel <id> | /tasks wait <id>")
+        if finished:
+            ui.info("  —— 已结束 (Earlier in this session), 可用 /tasks reopen <id> 续作 ——")
+            for j in finished:
+                ui.info(f"  [{j.status:<8}] {j.job_id:<12} {j.task[:40]}  ({j.turns}轮)")
+        ui.info("  用法: /tasks logs <id> | /tasks cancel <id> | /tasks wait <id> | /tasks reopen <id>")
         return
     if sub in ("logs", "tail"):
         if not rest:
@@ -294,7 +301,33 @@ def cmd_tasks(agent: Any, arg: str) -> None:
         elif job.error:
             ui.error(job.error[:500])
         return
-    ui.info("用法: /tasks [list|logs|cancel|wait] [id]")
+    if sub == "reopen":
+        # B5「重开已结束的子代理继续发消息」: 复用 runner.resume (同一会话流续作)。
+        if not rest:
+            ui.info("用法: /tasks reopen <job_id> [追加指令]")
+            return
+        pid, _, extra = rest.partition(" ")
+        job = runner.get(pid.strip())
+        if job is None:
+            ui.error(f"未找到任务: {pid.strip()}")
+            return
+        if job.status == "running":
+            ui.info(f"任务 {pid.strip()} 仍在运行，无需重开 (用 /tasks logs 查看)")
+            return
+        followup = (extra or "").strip() or f"请继续推进原任务: {job.task[:200]}"
+        try:
+            runner.resume(job.job_id, followup,
+                            confirm=getattr(getattr(agent, "ctx", None), "confirm", None),
+                            run_in_background=False)
+        except Exception as exc:  # noqa: BLE001
+            ui.error(f"重开失败: {exc}")
+            return
+        job = runner.get(pid.strip())
+        ui.success(f"已重开任务 {pid.strip()} · 状态={job.status if job else '?'}")
+        if job is not None and job.result:
+            ui.answer_md(job.result[:2000])
+        return
+    ui.info("用法: /tasks [list|logs|cancel|wait|reopen] [id]")
 
 
 # ---------------------------------------------------------------- /background /bg

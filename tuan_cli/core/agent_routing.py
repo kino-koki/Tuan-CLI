@@ -26,10 +26,12 @@ class AgentRoutingMixin:
     pending_images: list[ImageRef]
     _router: AgentModelRouter
 
-    def _maybe_route_model(self, task: str, override: int = 0, has_images: Optional[bool] = None) -> None:
+    def _maybe_route_model(self, task: str, override: int = 0, has_images: Optional[bool] = None,
+                           force_target: Optional[tuple[str, str]] = None) -> None:
         """按 router 配置自动选择/切换模型 —— 委托给 AgentModelRouter。"""
         self._router.maybe_route(task, override=override, has_images=has_images,
-                                current_model=self.model, pending_images=self.pending_images)
+                                current_model=self.model, pending_images=self.pending_images,
+                                force_target=force_target)
         # 路由可能切换了模型, 同步到当前实例
         if self._router.last_route and self._router.last_route.get("switch"):
             self.model = self.kernel.require("model_adapter")

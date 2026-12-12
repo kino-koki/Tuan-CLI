@@ -128,6 +128,21 @@ class BackgroundStore:
         except (FileNotFoundError, json.JSONDecodeError, OSError):
             return None
 
+    def delete(self, job_id: str) -> bool:
+        """删除单个 job 的 manifest 条目。返回是否实际删除了文件。
+
+        供 prune_finished 同步清理终态条目, 保证 list_jobs 从落盘重建时
+        与内存 prune 一致 (B5 持久化索引)。文件不存在视为成功 (幂等)。
+        """
+        target = self.path(job_id)
+        try:
+            target.unlink()
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+
     def list(self) -> builtins.list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
         for path in self.jobs_dir.glob("bg-*.json"):

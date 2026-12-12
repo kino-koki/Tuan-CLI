@@ -219,3 +219,89 @@ def test_maybe_route_difficulty_override_merge(monkeypatch):
     monkeypatch.setattr("tuan_cli.models.router.ModelRouter", FakeModelRouter)
     router.maybe_route("task", override=0)
     assert seen["difficulty_override"] == 9
+
+
+# ------------------------------------------------------------------ force_target
+# 规划阶段强制模型 (router.plan_provider/plan_model → AutoRouter.plan_target)。
+
+def test_maybe_route_force_target_switches(monkeypatch):
+    """force_target 且供应商已配置密钥 → 无条件切换 (绕过 decide, 不发难度路由)。"""
+    kernel = _FakeKernel()
+    router = AgentModelRouter(_mk_config(), kernel)
+    switched = []
+    decide_called = []
+
+    class FakeModelRouter:
+        def __init__(self, **kw):
+            pass
+
+        @staticmethod
+        def available_provider_names():
+            return ["anthropic"]  # 已配置密钥
+
+        def decide(self, *a, **kw):
+            decide_called.append(1)
+            return _FakeDecision.make(switch=False)
+
+    def fake_switcher(kernel, overrides):
+        switched.append(overrides)
+
+    monkeypatch.setattr("tuan_cli.models.router.ModelRouter", FakeModelRouter)
+    router._model_switcher = fake_switcher
+    router.maybe_route("task", force_target=("anthropic", "claude-sonnet-4"))
+    assert switched, "应强制切换到指定目标"
+    assert switched[0]["provider"] == "anthropic"
+    assert switched[0]["model"] == "claude-sonnet-4"
+    assert decide_called == [], "强制目标时不应再走难度自动路由"
+    assert any(name == "model.routed" for name, _ in kernel.events)
+
+
+def test_maybe_route_force_target_no_switch_when_same(monkeypatch):
+    """force_target 与当前模型相同 → 不切换 (避免重复切换)。"""
+    kernel = _FakeKernel()
+    router = AgentModelRouter(_mk_config(**{
+        "model.provider": "anthropic", "model.model": "claude-sonnet-4",
+    }), kernel)
+    switched = []
+
+    class FakeModelRouter:
+        def __init__(self, **kw):
+            pass
+
+        @staticmethod
+        def available_provider_names():
+            return ["anthropic"]
+
+        def decide(self, *a, **kw):
+            return _FakeDecision.make(switch=False)
+
+    monkeypatch.setattr("tuan_cli.models.router.ModelRouter", FakeModelRouter)
+    router._model_switcher = lambda k, o: switched.append(o)
+    router.maybe_route("task", force_target=("anthropic", "claude-sonnet-4"))
+    assert switched == [], "目标与当前相同不应切换"
+
+
+def test_maybe_route_force_target_unavailable_falls_back(monkeypatch):
+    """force_target 供应商未配置密钥 → 回退自动路由 (失败保险)。"""
+    kernel = _FakeKernel()
+    router = AgentModelRouter(_mk_config(), kernel)
+    switched = []
+    decide_called = []
+
+    class FakeModelRouter:
+        def __init__(self, **kw):
+            pass
+
+        @staticmethod
+        def available_provider_names():
+            return ["deepseek"]  # 强制目标 anthropic 不在可用列表
+
+        def decide(self, *a, **kw):
+            decide_called.append(1)
+            return _FakeDecision.make(switch=False)
+
+    monkeypatch.setattr("tuan_cli.models.router.ModelRouter", FakeModelRouter)
+    router._model_switcher = lambda k, o: switched.append(o)
+    router.maybe_route("task", force_target=("anthropic", "claude-sonnet-4"))
+    assert switched == [], "未配置密钥不应强制切换"
+    assert decide_called, "应回退到自动路由 decide"

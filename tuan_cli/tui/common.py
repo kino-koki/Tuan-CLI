@@ -737,7 +737,7 @@ __all__ = [
     "VSplit", "Window", "_ACCENT", "_BG_PANEL", "_BLUE_DIM",
     "_BORDER", "_BRIDGE", "_DIM", "_ERROR", "_HAS_PT",
     "_MAX_LOG_LEN", "_MAX_REASON_LEN", "_MAX_STREAM_BUF", "_MENTION_MAX_ITEMS",
-    "_MENTION_MAX_SCAN", "_MOON_FRAMES", "_MOON_INTERVAL",
+    "_MENTION_MAX_SCAN", "_MOON_FRAMES", "_MOON_INTERVAL", "_PANEL_TEXT",
     "_MUTED", "_MeasuredWindow", "_MissingKeys", "_PRIMARY", "_PlaceholderProcessor",
     "_ROLEUSER", "_SHELL", "_SLASH_FLAGS", "_SLASH_MAX_VISIBLE", "_SLASH_SUBCMDS",
     "_SPLASH_FRAMES", "_STYLE_DICT", "_SUCCESS", "_SlashCompleter", "_TEXT",

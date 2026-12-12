@@ -75,6 +75,14 @@ class CronStore:
         sched_obj = None
         if schedule:
             sched_obj = _cron_schedule.parse(schedule)  # 非法抛 CronParseError
+        else:
+            # 未用 cron 排期时校验 interval: 必须是非负数字。负数会让 due() 的
+            # "now - last_run >= interval*60" 恒真 (变成每 tick 都触发), 坏数据入库。
+            if (isinstance(interval_minutes, bool)
+                    or not isinstance(interval_minutes, (int, float))
+                    or interval_minutes < 0):
+                raise ValueError(
+                    f"interval_minutes 必须是非负数字, 收到: {interval_minutes!r}")
         with self._lock:
             jobs = self._read()
             job = {

@@ -31,6 +31,10 @@ class _DummyAuto:
     def decide_override(self, route_session):
         return self._override
 
+    def plan_target(self, route_session):
+        # 默认未配置规划强制目标 → 空元组 (与 AutoRouter 契约一致)。
+        return getattr(self, "plan_force", ())
+
     def observe_turn(self, route_session, tool_messages=None):
         self.observed += 1
 
@@ -44,8 +48,8 @@ class _StubAgent:
         self.model = type("M", (), {"capabilities": type("C", (), {"vision": False})()})()
         self.switched = []
 
-    def _maybe_route_model(self, user_input, override=None, has_images=False):
-        self.switched.append((user_input, override, has_images))
+    def _maybe_route_model(self, user_input, override=None, has_images=False, force_target=None):
+        self.switched.append((user_input, override, has_images, force_target))
 
 
 def test_maybe_override_short_circuits_when_auto_disabled():
@@ -60,7 +64,7 @@ def test_maybe_override_switches_when_override_nonzero():
     from tuan_cli.core.loop_provider import LoopProvider
     agent = _StubAgent(override=2)
     LoopProvider._maybe_override_model(agent, "task")
-    assert agent.switched == [("task", 2, False)]
+    assert agent.switched == [("task", 2, False, None)]
 
 
 def test_maybe_override_noop_when_override_zero():

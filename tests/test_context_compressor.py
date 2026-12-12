@@ -166,3 +166,70 @@ class TestContextManagerToolCompression:
         short = "INFO ok\n" * 3
         slimmed = cm._slim_old_tools(_history(short))
         assert slimmed[2]["content"] == short
+
+
+# ---------------------------------------------------------------------------
+# JSON 结构化压缩 (对标 Headroom 招牌: 重复 JSON 数组 90%+)
+# ---------------------------------------------------------------------------
+
+class TestJsonCompression:
+    def test_isomorphic_object_array_collapsed(self):
+        """同构对象数组 (仅 ts 递变) → 结构摘要, 90%+ 压缩。"""
+        import json
+
+        logs = [{"ts": i, "level": "INFO", "msg": "hit", "size": 1024}
+                for i in range(1000)]
+        r = Compressor(max_chars=6000).compress(json.dumps(logs))
+        assert r.json_items_collapsed >= 900
+        assert r.ratio < 0.05  # 99%+ 压缩
+        assert "同构对象" in r.compressed
+        assert "恒定" in r.compressed  # 列出恒定字段
+        assert "变化" in r.compressed  # 列出变化字段
+
+    def test_identical_array_collapsed(self):
+        """完全重复的数组元素 → ×N 折叠。"""
+        import json
+
+        arr = [{"type": "A", "v": 1}] * 500 + [{"type": "B", "v": 2}] * 500
+        r = Compressor(max_chars=6000).compress(json.dumps(arr))
+        assert r.json_items_collapsed >= 900
+        assert r.ratio < 0.05
+
+    def test_json_collapsed_reversible(self):
+        """JSON 压缩可逆: retrieve 取回原文。"""
+        import json
+
+        logs = [{"ts": i, "level": "INFO"} for i in range(500)]
+        original = json.dumps(logs)
+        c = Compressor(max_chars=6000)
+        r = c.compress(original)
+        assert c.retrieve(r.token) == original
+
+    def test_non_json_unaffected(self):
+        """非 JSON 文本不走 JSON 路径 (json_items_collapsed=0)。"""
+        r = Compressor(max_chars=6000).compress("INFO ok\n" * 500)
+        assert r.json_items_collapsed == 0
+        assert r.repeated_lines_collapsed > 0  # 仍走行折叠
+
+    def test_small_json_untouched(self):
+        """小 JSON (< 8 元素) 不压缩 (避免过度折叠)。"""
+        import json
+
+        r = Compressor(max_chars=6000).compress(json.dumps([{"a": 1}, {"a": 2}]))
+        assert r.json_items_collapsed == 0
+
+    def test_truncated_json_falls_back_to_lines(self):
+        """非法/截断 JSON 安全回退到行折叠 (不崩)。"""
+        broken = '{"a": 1, "b": [1, 2, 3'  # 截断
+        r = Compressor(max_chars=6000).compress(broken)
+        assert r.json_items_collapsed == 0
+        assert isinstance(r.compressed, str)
+
+    def test_json_scalar_fields_in_summary(self):
+        """结构摘要里保留恒定字段的值 (level=INFO / size=1024)。"""
+        import json
+
+        logs = [{"ts": i, "level": "INFO", "size": 1024} for i in range(200)]
+        r = Compressor(max_chars=6000).compress(json.dumps(logs))
+        assert "INFO" in r.compressed
+        assert "1024" in r.compressed

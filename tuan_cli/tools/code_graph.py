@@ -276,7 +276,7 @@ def knowledge_graph_query(
     if mode == "stats":
         d = kg.to_dict()["stats"]
         return (f"知识图谱: {d['node_count']} 节点 / {d['edge_count']} 边 / "
-                f"{d['community_count']} 社区")
+                f"{d['community_count']} 社区 / 模块度 Q={d.get('modularity', 0):.3f}")
 
     if mode == "god_nodes":
         rows = kg.god_nodes(15)
@@ -317,7 +317,16 @@ def knowledge_graph_query(
             return f"'{query}' 与 '{target}' 之间无可达路径"
         return f"最短路径 ({len(p)} 跳): " + " → ".join(p)
 
-    return f"[错误] 未知模式: {mode} (可用: search/explain/path/god_nodes/stats)"
+    if mode in ("path_conf", "path-confidence"):
+        if not query or not target:
+            return "[错误] path_conf 模式需 query 和 target"
+        pc = kg.path_with_confidence(query, target)
+        if pc is None:
+            return f"'{query}' 与 '{target}' 之间无可达路径"
+        import json as _json
+        return _json.dumps(pc, ensure_ascii=False, indent=2)
+
+    return f"[错误] 未知模式: {mode} (可用: search/explain/path/path_conf/god_nodes/stats)"
 
 
 class CodeGraphPlugin(Plugin):
@@ -351,7 +360,7 @@ class CodeGraphPlugin(Plugin):
                 "properties": {
                     "query": string_prop("查询关键词 (search/explain 模式)"),
                     "mode": {"type": "string",
-                             "description": "search|explain|path|god_nodes|stats (默认 search)"},
+                             "description": "search|explain|path|path_conf|god_nodes|stats (默认 search)"},
                     "target": string_prop("path 模式的目标概念 (query→target)"),
                     "path": string_prop("分析的子目录 (相对工作区, 默认全库)"),
                 },

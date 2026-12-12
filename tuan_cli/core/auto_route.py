@@ -73,6 +73,32 @@ class AutoRouter:
     def stuck_threshold(self) -> int:
         return int(self.config.get("router.stuck_threshold", 3) or 3)
 
+    @property
+    def plan_provider(self) -> str:
+        """规划阶段强制供应商 (留空=按路由 tier 选)。此前该配置项从未被读取。"""
+        return str(self.config.get("router.plan_provider", "") or "").strip()
+
+    @property
+    def plan_model(self) -> str:
+        """规划阶段强制模型 (留空=按路由 tier 选)。此前该配置项从未被读取。"""
+        return str(self.config.get("router.plan_model", "") or "").strip()
+
+    def plan_target(self, session: "RouteSession") -> tuple[str, str]:
+        """规划阶段应强制使用的 (provider, model); 不适用时返回空元组 ()。
+
+        仅当: 开启 plan_execute + 处于规划首轮 (turn==0) + 同时配置了
+        plan_provider 与 plan_model 时才生效 (缺 provider 无法确定密钥源)。
+        这让「架构师模型」可以是一个具体指定, 而不只是按难度 tier 猜。
+
+        返回空元组 () 表示「不强制」——调用方可用 `target or None` 直接归一化为
+        可空参数 (空元组是 falsy, ("", "") 不是; 二者行为等价但契约不干净)。
+        """
+        if not self.plan_execute or session.turn != 0:
+            return ()
+        if self.plan_provider and self.plan_model:
+            return self.plan_provider, self.plan_model
+        return ()
+
     # ---- 状态更新 ----
     def observe_turn(self, session: RouteSession, tool_messages: list[dict[str, Any]]) -> None:
         """根据本轮工具结果更新卡住计数。

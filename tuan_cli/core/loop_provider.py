@@ -120,7 +120,13 @@ class LoopProvider(ABC):
         override = auto.decide_override(agent._route_session)
         if override:
             keep_vision = getattr(getattr(agent.model, "capabilities", None), "vision", False)
-            agent._maybe_route_model(user_input, override=override, has_images=keep_vision)
+            # 规划阶段强制模型 (router.plan_provider/plan_model): 仅规划首轮且已配置时返回
+            # (provider, model), 否则空元组让路由按难度 tier 自行决定。
+            force_target = auto.plan_target(agent._route_session)
+            agent._maybe_route_model(
+                user_input, override=override, has_images=keep_vision,
+                force_target=force_target or None,
+            )
 
     def _chat_turn(
         self,

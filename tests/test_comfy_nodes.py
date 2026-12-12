@@ -64,6 +64,12 @@ class TestRegistration:
         with pytest.raises(ValueError, match="未知"):
             exec_comfy_node(DataFlowGraph().add_node("n", "nope"), {}, {})
 
+    def test_ai_video_node_types_registered(self):
+        ai_types = {t for t in COMFY_NODE_TYPES if t.startswith("video_")}
+        assert {"video_t2v", "video_i2v", "video_interpolate", "video_upscale",
+                "video_noise", "video_fade", "video_flow",
+                "video_blend"} <= ai_types
+
 
 # ---------------------------------------------------------------------------
 # 图像节点 (纯 Pillow)
@@ -172,3 +178,78 @@ class TestFailClosedLocalOnly:
     def test_controlnet_requires_local_sd(self):
         with pytest.raises(ValueError, match="ControlNet"):
             exec_comfy_node(DataFlowGraph().add_node("n", "controlnet"), {}, {})
+
+
+# ---------------------------------------------------------------------------
+# AI 视频工作流节点 (Wan2.2 / Sora 生成 + ffmpeg 后处理)
+# ---------------------------------------------------------------------------
+
+class TestAIVideoWorkflow:
+    """AI 视频生成 + 后处理节点: 参数校验/fail-closed 前置 (CI 友好, 不触网)。"""
+
+    def test_i2v_missing_image_fail_closed(self, tmp_path):
+        with pytest.raises(ValueError, match="缺有效输入图片"):
+            _run("video_i2v", {}, {}, _ctx(tmp_path))
+
+    def test_i2v_nonexistent_image_fail_closed(self, tmp_path):
+        with pytest.raises(ValueError, match="缺有效输入图片"):
+            _run("video_i2v", {}, {"image": str(tmp_path / "nope.png")},
+                 _ctx(tmp_path))
+
+    def test_t2v_missing_prompt_fail_closed(self, tmp_path, monkeypatch):
+        # 有 provider (伪造 key) 但缺 prompt → 请求前拦截
+        monkeypatch.setenv("TOGETHER_API_KEY", "fake-key")
+        with pytest.raises(ValueError, match="缺 prompt"):
+            _run("video_t2v", {}, {}, _ctx(tmp_path))
+
+    def test_t2v_no_provider_fail_closed(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("TOGETHER_API_KEY", raising=False)
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        with pytest.raises(ValueError, match="未检测到扩散 provider"):
+            _run("video_t2v", {"prompt": "x"}, {}, _ctx(tmp_path))
+
+    def test_interpolate_rejects_nonpositive_fps(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="fps"):
+            _run("video_interpolate", {"fps": 0}, {"video": str(src)},
+                 _ctx(tmp_path))
+
+    def test_interpolate_rejects_bad_mi_mode(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="mi_mode"):
+            _run("video_interpolate", {"fps": 30, "mi_mode": "bogus"},
+                 {"video": str(src)}, _ctx(tmp_path))
+
+    def test_upscale_needs_dimension_or_factor(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="width/height"):
+            _run("video_upscale", {}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_noise_rejects_negative_amount(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="amount"):
+            _run("video_noise", {"amount": -5}, {"video": str(src)},
+                 _ctx(tmp_path))
+
+    def test_fade_needs_positive_fade(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="fade_in 或 fade_out"):
+            _run("video_fade", {}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_flow_rejects_bad_mode(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="mode"):
+            _run("video_flow", {"mode": "bogus", "fps": 30},
+                 {"video": str(src)}, _ctx(tmp_path))
+
+    def test_blend_missing_overlay_fail_closed(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="缺前景视频"):
+            _run("video_blend", {}, {"video": str(src)}, _ctx(tmp_path))

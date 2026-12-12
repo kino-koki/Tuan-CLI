@@ -43,6 +43,10 @@ class _FakeAuto:
     def decide_override(self, session):
         return self.override
 
+    def plan_target(self, session):
+        # 默认未配置规划强制目标 → 返回空元组 (与 AutoRouter 未配置时一致)。
+        return getattr(self, "plan_force", ())
+
     def observe_turn(self, session, messages):
         self.observed.append((session, messages))
 
@@ -154,8 +158,8 @@ class _FakeAgent:
     def _notify_hook(self, hook, payload=None):
         self._notified_hooks.append((hook, payload))
 
-    def _maybe_route_model(self, user_input, override=0, has_images=False):
-        self._maybe_routed.append((user_input, override, has_images))
+    def _maybe_route_model(self, user_input, override=0, has_images=False, force_target=None):
+        self._maybe_routed.append((user_input, override, has_images, force_target))
 
 
 def _mk_agent(config=None):
@@ -253,14 +257,14 @@ class TestMaybeOverrideModel:
         agent = _mk_agent()
         agent._auto = _FakeAuto(enabled=True, plan_execute=True, override=2)
         LoopProvider._maybe_override_model(agent, "task")
-        assert agent._maybe_routed == [("task", 2, False)]
+        assert agent._maybe_routed == [("task", 2, False, None)]
 
     def test_override_preserves_vision(self):
         agent = _mk_agent()
         agent.model = SimpleNamespace(capabilities=SimpleNamespace(vision=True))
         agent._auto = _FakeAuto(enabled=True, escalate=True, override=1)
         LoopProvider._maybe_override_model(agent, "task")
-        assert agent._maybe_routed == [("task", 1, True)]
+        assert agent._maybe_routed == [("task", 1, True, None)]
 
 
 # ================================================================ ReActLoop.run_loop

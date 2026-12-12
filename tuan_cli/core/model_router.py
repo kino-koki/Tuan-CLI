@@ -40,6 +40,7 @@ class AgentModelRouter:
         has_images: Optional[bool] = None,
         current_model: Any = None,
         pending_images: Optional[list] = None,
+        force_target: Optional[tuple[str, str]] = None,
     ) -> None:
         """按 router 配置自动选择/切换模型 (失败保险: 仅切换到已配置密钥的供应商)。
 
@@ -53,6 +54,9 @@ class AgentModelRouter:
             has_images: 是否有待发送的图片 (None=从 pending_images 推断)。
             current_model: 当前模型适配器 (用于读取 capabilities)。
             pending_images: 待发送的图片列表 (用于推断 has_images)。
+            force_target: 强制切换目标 (provider, model)。规划阶段由 AutoRouter.plan_target()
+                          计算 (router.plan_provider/plan_model), 非空时无条件切换到该目标,
+                          前提是该供应商已配置密钥 (失败保险)。用于「架构师模型」显式指定。
         """
         if not self.config.get("router.enabled", False):
             return
@@ -72,6 +76,38 @@ class AgentModelRouter:
         override = override or cfg_override
         if has_images is None:
             has_images = bool(pending_images)
+
+        # 规划阶段强制目标 (router.plan_provider/plan_model): 非空时无条件切换到该目标,
+        # 但仅当该供应商已配置密钥 (失败保险, 与自动路由一致 — 绝不切到无凭证端点)。
+        if force_target and force_target[0] and force_target[1]:
+            f_provider, f_model = force_target
+            f_avail = ModelRouter.available_provider_names()
+            if f_avail and f_provider in f_avail:
+                cur = (self.config.get("model.provider"), self.config.get("model.model"))
+                if (f_provider, f_model) != cur:
+                    overrides = {
+                        "provider": f_provider,
+                        "model": f_model,
+                        "base_url": "",
+                        "api_key_env": "",
+                    }
+                    try:
+                        if self._model_switcher is None:
+                            from ..models.plugin import ModelPlugin
+                            self._model_switcher = ModelPlugin.switch_model
+                        self._model_switcher(self.kernel, overrides)
+                        self.kernel.emit("model.routed", {
+                            "difficulty": override, "provider": f_provider,
+                            "model": f_model, "base_url": "", "api_key_env": "",
+                            "capabilities": [], "switch": True,
+                            "reason": "规划阶段强制指定 (router.plan_provider/plan_model)",
+                        })
+                        log.info("自动路由强制切换: %s/%s (规划阶段)", f_provider, f_model)
+                    except Exception as exc:  # noqa: BLE001
+                        log.debug("规划阶段模型切换失败, 保持当前模型: %s", exc)
+                return
+            log.debug("规划阶段强制目标 %s 未配置密钥, 保持自动路由", f_provider)
+
         cur_provider = self.config.get("model.provider")
         cur_model = self.config.get("model.model")
         avail = ModelRouter.available_provider_names()
