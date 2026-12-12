@@ -48,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   采样器/条件，`torch.jit.load` 加载 `.pt`/`.pth`；支持固定 batch 模型在 CFG 下
   逐样本回退、Windows 中文路径 ASCII 回退；清单 `format` 改为
   `tuan-torchscript-diffusion/v1` 即自动切换后端。
+- **ComfyUI workflow 兼容层 (`tuan_cli/local/comfy_compat.py`)**：把 ComfyUI
+  **API 格式** workflow 自动映射为 Tuan 本地节点图（Checkpoint/CLIP/
+  EmptyLatent/KSampler/VAEDecode/VAEEncode/LoadImage/ImageScale/ImageBlend/
+  SaveImage/PreviewImage），保留原 node id 与连线；未支持节点默认 fail-closed，
+  `strict=False` 跳过并告警。API `/api/local/workflow/convert` + 前端
+  「导入 ComfyUI」按钮（文件选择 → 转换 → 载入画布）。新增 `local_image_load`。
 - **17 个图像/latent/条件节点**：`local_image_scale/crop/composite/blend/
   invert/sharpen/blur`、`local_image_to_mask` / `local_mask_to_image` /
   `local_mask_composite`、`local_latent_upscale/composite/repeat`、
@@ -58,7 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_local_nodes.py`（9 项，含逐帧扩散→mp4）、
   `tests/test_local_image_nodes.py`（12 项图像/latent/条件/超分/模型校验）、
   `tests/test_local_torch.py`（9 项 TorchScript 端到端）、
-  执行引擎与前端调色板完整性。相关批次 **186 项全部通过**。
+  `tests/test_comfy_compat.py`（7 项 ComfyUI workflow 转换）、
+  执行引擎与前端调色板完整性。相关批次 **195 项全部通过**。
 - **诚实边界**：当前只支持 ONNX 模型（`.safetensors` 原生加载器后续补）；
   视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入；
   `local_upscale_onnx` 暂为整图推理（超大图需分块）。

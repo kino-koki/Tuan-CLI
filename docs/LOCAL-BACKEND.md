@@ -143,6 +143,7 @@ tuan web            # 打开 /web/graph
 | `local_frames_i2i` | 视频抽帧 → 逐帧重绘 |
 | `local_model_info` | 模型摘要 |
 | `local_model_validate` | 加载各组件并报告输入/输出形状 |
+| `local_image_load` | 载入本地图片 |
 | `local_image_scale/crop` | 缩放（stretch/fit/crop/pad）、裁剪/补边 |
 | `local_image_composite/blend` | 遮罩合成、两图混合 |
 | `local_image_invert/sharpen/blur` | 反相、锐化、高斯模糊 |
@@ -172,6 +173,17 @@ tuan web            # 打开 /web/graph
 | GET | `/api/local/model?id=<path>` | 读取单个模型清单 |
 | POST | `/api/local/model/register` | 校验/登记清单（body: `{"path": ...}`） |
 | POST | `/api/local/unload` | 卸载缓存模型 |
+| POST | `/api/local/workflow/convert` | ComfyUI API workflow → Tuan 图 |
+
+### 5.1 ComfyUI workflow 导入
+
+工作台顶部「导入 ComfyUI」选择 API 格式 workflow JSON，前端会调用
+`/api/local/workflow/convert` 自动映射到本地节点并载入画布。
+已映射：CheckpointLoaderSimple / CLIPTextEncode / EmptyLatentImage /
+KSampler / VAEDecode / VAEEncode / LoadImage / ImageScale / ImageBlend /
+SaveImage / PreviewImage。`ckpt_name` 会原样填入 `model_path` 并提示改为
+本地模型清单；LoRA/ControlNet/自定义节点默认 fail-closed，可用
+`strict=false` 跳过并查看 warnings。
 
 ## 6. 环境变量
 

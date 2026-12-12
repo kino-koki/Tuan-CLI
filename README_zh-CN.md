@@ -105,6 +105,8 @@ Python + ONNX Runtime + PyTorch，不调用 ComfyUI，也不复制其 GPL 代码
 - **视频收尾**：12 个 ffmpeg 视频节点（保存/预览、抽音轨/加音轨/混音、xfade 转场、
   裁剪/补边/拉伸、旋转/翻转、调色、水印、循环、帧回灌、封面），以及
   `video_concat` 混合分辨率归一化、`video_speed` 保留音轨变速。
+- **ComfyUI workflow 导入**：把 API 格式 workflow 导入后自动映射到本地节点
+  （Checkpoint/CLIP/latent/KSampler/VAE/图像），`ckpt_name` 会提示改为本地模型路径。
 - **可选 ComfyUI 集成**：`comfyui_run` 仍可驱动已有 ComfyUI 服务，用于尚未导出
   ONNX 的模型；它是可选项，不是依赖。
 

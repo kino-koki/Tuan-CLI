@@ -223,6 +223,9 @@ copy of its GPL code:
   audio extract/add/mix, xfade transitions, crop/pad/stretch, rotate/flip, color grading,
   watermark, loop, frame round-trip, thumbnail), plus `video_concat` normalization and
   audio-preserving `video_speed`.
+- **ComfyUI workflow import** — paste/import an API-format ComfyUI workflow and the
+  converter maps Checkpoint/CLIP/latent/KSampler/VAE/image nodes onto Tuan local nodes
+  (`/api/local/workflow/convert`), with explicit warnings for `ckpt_name` paths.
 - **Optional ComfyUI integration** — `comfyui_run` can still drive an existing local
   ComfyUI server for models you have not exported to ONNX; it is optional, not required.
 

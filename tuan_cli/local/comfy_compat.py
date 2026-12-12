@@ -101,6 +101,16 @@ def _as_dict(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _num(inputs: Dict[str, Any], key: str, default: float) -> float:
+    value = inputs.get(key)
+    if value is None or value == "":
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _map_node(class_type: str, inputs: Dict[str, Any],
               warnings: List[str]) -> Optional[Tuple[str, Dict[str, Any]]]:
     """把单个 ComfyUI API 节点映射成 (Tuan ntype, params)。"""
@@ -139,9 +149,9 @@ def _map_node(class_type: str, inputs: Dict[str, Any],
             "prompt": "", "negative": "",
             "width": 0, "height": 0,
             "steps": int(inputs.get("steps") or 20),
-            "cfg": float(inputs.get("cfg") or 7.0),
+            "cfg": _num(inputs, "cfg", 7.0),
             "seed": int(inputs.get("seed") or 0),
-            "denoise": float(inputs.get("denoise") if inputs.get("denoise") is not None else 1.0),
+            "denoise": _num(inputs, "denoise", 1.0),
             "sampler": _SAMPLERS[sampler],
             "scheduler": _SCHEDULERS[scheduler],
             "batch_size": 1,
@@ -162,7 +172,7 @@ def _map_node(class_type: str, inputs: Dict[str, Any],
         }
     if ct == "ImageBlend":
         return "local_image_blend", {
-            "factor": float(inputs.get("blend_factor") if inputs.get("blend_factor") is not None else 0.5)}
+            "factor": _num(inputs, "blend_factor", 0.5)}
     if ct == "SaveImage":
         return "image_save", {"filename_prefix": str(inputs.get("filename_prefix") or "comfy")}
     if ct == "PreviewImage":
@@ -218,11 +228,11 @@ def convert_api_workflow(workflow: Any, *, strict: bool = True) -> Dict[str, Any
     # 第二遍: 连线
     for raw_id, raw_node in workflow.items():
         nid = str(raw_id)
-        ntype = mapped.get(nid)
-        if ntype is None or not isinstance(raw_node, dict):
+        mapped_type = mapped.get(nid)
+        if mapped_type is None or not isinstance(raw_node, dict):
             continue
         inputs = _as_dict(raw_node.get("inputs"))
-        target_ports = _TARGET_PORT.get(ntype, {})
+        target_ports = _TARGET_PORT.get(mapped_type, {})
         for key, port in target_ports.items():
             link = inputs.get(key)
             if not isinstance(link, (list, tuple)) or len(link) < 2:
