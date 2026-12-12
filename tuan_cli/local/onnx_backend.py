@@ -85,6 +85,11 @@ _MANIFEST_NAMES = ("tuan_model.json", "manifest.json", "model_index.json")
 _REQUIRED_COMPONENTS = ("text_encoder", "unet", "vae_decoder")
 
 
+def _is_conding(value: Any) -> bool:
+    """``value`` 是否为 ``Conditioning`` 容器 (而非裸张量)。"""
+    return isinstance(value, Conditioning)
+
+
 # ---------------------------------------------------------------------------
 # 清单
 # ---------------------------------------------------------------------------
@@ -675,8 +680,16 @@ class OnnxDiffusionModel:
             cond, uncond = self.encode_prompts(prompt, negative)
         elif uncond is None and float(cfg) > 1.0:
             uncond = self.text_encode(negative or "")
-        model_fn = cfg_model_fn(self.denoise, cond,
-                                uncond if float(cfg) > 1.0 else None, cfg)
+        # Conditioning 容器: 把时间窗分段交给 CFG 按进度选取, 不再整段丢弃。
+        cond_cond = cond if _is_conding(cond) else None
+        model_fn = cfg_model_fn(
+            self.denoise,
+            cond.tensor() if cond_cond is not None else cond,
+            uncond.tensor() if _is_conding(uncond) else
+            (uncond if float(cfg) > 1.0 else None),
+            cfg,
+            cond_conding=cond_cond,
+            sigma_max=self.manifest.sigma_max)
         out = sample(model_fn, x, sigmas, sampler_name=sampler_name,
                      extra_args={"rng": rng}, callback=callback)
         return {"latent": out, "sigmas": sigmas, "seed": seed,

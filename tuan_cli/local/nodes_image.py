@@ -38,6 +38,13 @@ IMAGE_NODE_TYPES: tuple[str, ...] = (
     "local_image_to_mask",
     "local_mask_to_image",
     "local_mask_composite",
+    "local_mask_blur",
+    "local_mask_grow",
+    "local_mask_threshold",
+    "local_mask_invert",
+    "local_image_pad",
+    "local_image_rotate",
+    "local_latent_batch",
     "local_latent_upscale",
     "local_latent_composite",
     "local_latent_repeat",
@@ -310,6 +317,100 @@ def _exec_mask_composite(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any])
 # latent / conditioning 节点
 # ---------------------------------------------------------------------------
 
+def _exec_mask_blur(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    from PIL import ImageFilter
+    workspace = _workspace_of(ctx)
+    mask = _load_mask(inputs.get("mask") or node.params.get("mask_path"), workspace)
+    radius = _num(node.params.get("radius"), 4.0)
+    if radius <= 0:
+        raise LocalBackendError("local_mask_blur radius 必须 > 0 (fail-closed)")
+    return _save_one(mask.filter(ImageFilter.GaussianBlur(radius)).convert("RGB"),
+                     workspace, "mask_blur")
+
+
+def _exec_mask_grow(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    from PIL import ImageFilter
+    workspace = _workspace_of(ctx)
+    mask = _load_mask(inputs.get("mask") or node.params.get("mask_path"), workspace)
+    radius = int(_num(node.params.get("radius"), 4))
+    if radius <= 0:
+        raise LocalBackendError("local_mask_grow radius 必须 > 0 (fail-closed)")
+    size = max(3, 2 * radius + 1)
+    return _save_one(mask.filter(ImageFilter.MaxFilter(size)).convert("RGB"),
+                     workspace, "mask_grow")
+
+
+def _exec_mask_threshold(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    workspace = _workspace_of(ctx)
+    mask = _load_mask(inputs.get("mask") or node.params.get("mask_path"), workspace)
+    threshold = int(_num(node.params.get("threshold"), 128))
+    threshold = max(0, min(255, threshold))
+    out = mask.point(lambda p: 255 if p >= threshold else 0)
+    return _save_one(out.convert("RGB"), workspace, "mask_thr")
+
+
+def _exec_mask_invert(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    from PIL import ImageOps
+    workspace = _workspace_of(ctx)
+    mask = _load_mask(inputs.get("mask") or node.params.get("mask_path"), workspace)
+    return _save_one(ImageOps.invert(mask).convert("RGB"), workspace, "mask_inv")
+
+
+def _exec_image_pad(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    Image = require_pillow()
+    workspace = _workspace_of(ctx)
+    img = _load_rgba(inputs.get("image") or node.params.get("image_path"), workspace)
+    p = node.params
+    width, height = int(p.get("width") or 0), int(p.get("height") or 0)
+    if width <= 0 or height <= 0:
+        raise LocalBackendError("local_image_pad 需 width+height (fail-closed)")
+    x, y = int(p.get("x") or 0), int(p.get("y") or 0)
+    canvas = Image.new("RGBA", (width, height), _bg_color(p.get("bg")))
+    canvas.alpha_composite(img, (x, y))
+    return _save_one(canvas, workspace, "pad")
+
+
+def _exec_image_rotate(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    Image = require_pillow()
+    workspace = _workspace_of(ctx)
+    img = _load_rgba(inputs.get("image") or node.params.get("image_path"), workspace)
+    angle = int(_num(node.params.get("angle"), 0))
+    if angle % 90 != 0:
+        raise LocalBackendError("local_image_rotate angle 需为 90 的倍数 (fail-closed)")
+    angle %= 360
+    if angle:
+        img = img.rotate(-angle, expand=True)  # 顺时针
+    flip = str(node.params.get("flip") or "").lower()
+    if flip in ("h", "horizontal"):
+        img = img.transpose(Image.FLIP_LEFT_RIGHT)
+    elif flip in ("v", "vertical"):
+        img = img.transpose(Image.FLIP_TOP_BOTTOM)
+    elif flip not in ("", "none"):
+        raise LocalBackendError("local_image_rotate flip 需为 h/v (fail-closed)")
+    return _save_one(img, workspace, "rotate")
+
+
+def _exec_latent_batch(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    np = require_numpy()
+    workspace = _workspace_of(ctx)
+    arrays = []
+    for key in ("latent1", "latent2", "latent3", "latent4"):
+        if inputs.get(key):
+            arrays.append(np.asarray(_load_array(inputs[key], workspace), dtype=np.float32))
+    if not arrays:
+        raw = node.params.get("latents")
+        if isinstance(raw, list):
+            arrays = [np.asarray(_load_array(v, workspace), dtype=np.float32) for v in raw]
+    if not arrays:
+        raise LocalBackendError("local_latent_batch 无 latent 输入 (fail-closed)")
+    shape = arrays[0].shape[1:]
+    if any(a.shape[1:] != shape for a in arrays):
+        raise LocalBackendError("latent 除 batch 维外形状必须一致 (fail-closed)")
+    out = np.concatenate(arrays, axis=0)
+    return {"latent_path": _save_array(out, workspace, "latent_batch"),
+            "shape": list(out.shape), "count": len(arrays)}
+
+
 def _exec_latent_upscale(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
     np = require_numpy()
     workspace = _workspace_of(ctx)
@@ -512,6 +613,13 @@ _DISPATCH = {
     "local_image_to_mask": _exec_image_to_mask,
     "local_mask_to_image": _exec_mask_to_image,
     "local_mask_composite": _exec_mask_composite,
+    "local_mask_blur": _exec_mask_blur,
+    "local_mask_grow": _exec_mask_grow,
+    "local_mask_threshold": _exec_mask_threshold,
+    "local_mask_invert": _exec_mask_invert,
+    "local_image_pad": _exec_image_pad,
+    "local_image_rotate": _exec_image_rotate,
+    "local_latent_batch": _exec_latent_batch,
     "local_latent_upscale": _exec_latent_upscale,
     "local_latent_composite": _exec_latent_composite,
     "local_latent_repeat": _exec_latent_repeat,

@@ -331,15 +331,20 @@ class _MediaMixin:
             return {"ok": False, "error": "invalid project_id"}
         if not target.is_dir():
             return {"ok": False, "error": "project not found"}
-        # out 仅接受文件名 (无路径分隔符); 默认 render-<ts>.mp4
+        # out 仅接受文件名 (无路径分隔符); 默认 render-<ts>.<ext>
+        # prores 只能装进 .mov 容器, 故默认扩展名随编码走。
+        codec_key = (codec or "h264").strip().lower()
         safe_out = (out or "").strip()
         if safe_out:
             if "/" in safe_out or "\\" in safe_out or ".." in safe_out:
                 return {"ok": False, "error": "out 必须是文件名, 不含路径"}
-            if not safe_out.lower().endswith((".mp4", ".gif", ".webm")):
-                return {"ok": False, "error": "out 必须以 .mp4/.gif/.webm 结尾"}
+            if not safe_out.lower().endswith((".mp4", ".mov", ".gif", ".webm")):
+                return {"ok": False, "error": "out 必须以 .mp4/.mov/.gif/.webm 结尾"}
+            if codec_key == "prores" and safe_out.lower().endswith(".mp4"):
+                return {"ok": False, "error": "prores 需 .mov 容器 (out 改成 .mov)"}
         else:
-            safe_out = f"render-{int(time.time())}.mp4"
+            ext = ".mov" if codec_key == "prores" else ".mp4"
+            safe_out = f"render-{int(time.time())}{ext}"
         out_abs = (target / safe_out).resolve()
         try:
             out_abs.relative_to(target)

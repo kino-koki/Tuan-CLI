@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -419,6 +420,100 @@ def _linux_seccomp_sandbox(
             time.sleep(0.02)
 
 
+# ----------------------------------------------------------------- macOS Seatbelt
+def _macos_seatbelt_sandbox(
+    cmd: list[str],
+    timeout: float,
+    *,
+    block_network: bool = False,
+    cwd: Optional[str] = None,
+    env: Optional[dict[str, str]] = None,
+    writable_roots: Optional[list[str]] = None,
+) -> SyscallResult:
+    """macOS: 用 Seatbelt (``sandbox-exec``) 生成一次性 profile 再 exec 目标命令。
+
+    Seatbelt 是 Apple 内置的强制访问控制 (MAC) 框架，提供与 Linux Landlock /
+    seccomp 同等性质的 OS 级强制隔离，无需 root 权限（与 Linux 的
+    ``unshare -n`` 不同）。三平台中 macOS 此前**没有**专门的 syscall 级
+    隔离分支，落入「其他平台」fallback 裸跑并 ``enforced=False`` ——
+    本函数补上这一处真实的 OS 级隔离实现。
+
+    ``writable_roots``：默认只授当前工作目录写；调用方可显式追加（如
+    ``/tmp`` 与系统只读路径由 profile 固定授予）。``block_network`` 通过
+    ``(deny network*)`` 在 MAC 层强制断网。
+
+    依赖 ``sandbox-exec``（macOS 内置）。不可用时抛 RuntimeError，由
+    调用方降级到 fallback 路径（与 Linux libseccomp 缺失同语义）。
+    """
+    sandbox_exec = shutil.which("sandbox-exec")  # noqa: WPS441 - 局部探测
+    if not sandbox_exec:
+        raise RuntimeError("sandbox-exec 不可用, 无法启用 Seatbelt 沙箱")
+
+    ws = (cwd or os.getcwd()).rstrip("/")
+    roots = [ws]
+    if writable_roots:
+        roots.extend(w.rstrip("/") for w in writable_roots if w)
+
+    lines = ["(version 1)", "(deny default)", ""]
+    # 工作区/显式可写根: 读写
+    for r in roots:
+        lines.append(f'(allow file-read-write (subpath "{r}"))')
+    # 系统路径: 只读 (Seatbelt 默认 deny, 必须显式放行这些)
+    lines.append("")
+    for p in ("/usr", "/System", "/Library", "/bin", "/sbin", "/etc",
+              "/dev", "/private/var/tmp", "/private/tmp", "/tmp", "/var/tmp"):
+        lines.append(f'(allow file-read* (subpath "{p}"))')
+    lines.append("")
+    lines.append("(allow file-read* (subpath \"/System/Library\"))")
+    lines.append("(allow mach-lookup)")
+    lines.append("(allow sysctl-read)")
+    if not block_network:
+        lines.append("(allow network*)")
+    lines.append("(allow process-fork)")
+    lines.append("(allow process-exec)")
+    lines.append("(allow signal (target self))")
+    lines.append("")
+    lines.append("(deny file-write* (subpath \"/System\"))")
+    profile = "\n".join(lines)
+
+    import tempfile
+    fd = None
+    profile_path = None
+    try:
+        fd, profile_path = tempfile.mkstemp(prefix="tuan-seatbelt-", suffix=".sb")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(profile)
+        fd = None  # 已转交给文件对象关闭
+        full_cmd = [sandbox_exec, "-f", profile_path] + list(cmd)
+        try:
+            from ..core.proc import run_with_tree_kill
+            proc = run_with_tree_kill(
+                full_cmd, capture_output=True, text=True,
+                timeout=timeout, cwd=cwd, env=env,
+            )
+        except subprocess.TimeoutExpired:
+            return SyscallResult(
+                returncode=-1, stdout="", stderr="",
+                timed_out=True, mechanism="seatbelt", enforced=True,
+                degraded_reason="Seatbelt 沙箱执行超时",
+            )
+        return SyscallResult(
+            returncode=proc.returncode, stdout=proc.stdout or "",
+            stderr=proc.stderr or "", mechanism="seatbelt", enforced=True,
+        )
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if profile_path:
+            try:
+                os.unlink(profile_path)
+            except OSError:
+                pass
+
+
 # 网络相关 syscall (禁网时从白名单中移除)
 _NET_SYSCALLS = frozenset({
     "socket", "connect", "sendto", "recvfrom", "shutdown", "bind",
@@ -540,6 +635,39 @@ def run_syscall_sandboxed(
                     returncode=-1, stdout="", stderr="",
                     timed_out=True, mechanism="fallback", enforced=False,
                     degraded_reason="seccomp 不可用且执行超时",
+                )
+
+    # macOS: Seatbelt (sandbox-exec) 是 OS 级强制隔离, 无需 root。
+    # 此前 macOS 没有专门分支, 落入「其他平台」fallback 裸跑且 enforced=False
+    # —— 三平台中唯一没有真实 OS 级隔离的实现, 现补上。
+    if IS_MACOS:
+        try:
+            return _macos_seatbelt_sandbox(
+                cmd, timeout=timeout, block_network=block_network,
+                cwd=cwd, env=env,
+            )
+        except Exception as exc:
+            log.warning(
+                "run_syscall_sandboxed(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            from ..core.proc import run_with_tree_kill
+            try:
+                proc = run_with_tree_kill(
+                    cmd, capture_output=True, text=True,
+                    timeout=timeout, cwd=cwd, env=env,
+                )
+                return SyscallResult(
+                    returncode=proc.returncode, stdout=proc.stdout or "",
+                    stderr=proc.stderr or "", mechanism="fallback",
+                    enforced=False,
+                    degraded_reason=(
+                        "Seatbelt 不可用 (sandbox-exec 缺失或执行失败), "
+                        "降级为普通子进程"),
+                )
+            except subprocess.TimeoutExpired:
+                return SyscallResult(
+                    returncode=-1, stdout="", stderr="",
+                    timed_out=True, mechanism="fallback", enforced=False,
+                    degraded_reason="Seatbelt 不可用且执行超时",
                 )
 
     # 其他平台

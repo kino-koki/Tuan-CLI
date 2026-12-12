@@ -456,7 +456,6 @@ def validate_spec(spec: MotionSpec) -> List[str]:
             issues.append(f"场景 {idx}: 既无文本也无媒体 (会渲染成空帧)")
     clip = spec.duration
     for idx, layer in enumerate(spec.layers):
-        ltype = str(layer.type or "caption")
         try:
             ls, le = float(layer.start), float(layer.end)
         except (TypeError, ValueError):

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tuan_cli.local.comfy_compat import convert_api_workflow
+from tuan_cli.local.comfy_compat import convert_api_workflow, export_api_workflow
 from tuan_cli.web.graph_api import build_runner
 
 
@@ -85,3 +85,35 @@ def test_unknown_sampler_rejected():
 def test_empty_workflow_rejected():
     with pytest.raises(ValueError, match="非空"):
         convert_api_workflow({})
+
+
+def test_roundtrip_convert_then_export():
+    tuan = convert_api_workflow(_workflow())
+    out = export_api_workflow({"nodes": tuan["nodes"], "edges": tuan["edges"]},
+                              strict=False)
+    wf = out["workflow"]
+    assert wf["1"]["class_type"] == "CheckpointLoaderSimple"
+    assert wf["2"]["class_type"] == "CLIPTextEncode"
+    assert wf["4"]["class_type"] == "KSampler"
+    assert wf["5"]["class_type"] == "VAEDecode"
+    assert wf["6"]["class_type"] == "SaveImage"
+    assert wf["4"]["inputs"]["positive"] == ["2", 0]
+    assert wf["4"]["inputs"]["negative"] == ["7", 0]
+    assert wf["5"]["inputs"]["samples"] == ["4", 0]
+    assert wf["5"]["inputs"]["vae"] == ["1", 2]
+    assert wf["4"]["inputs"]["sampler_name"] == "euler"
+
+
+def test_export_unsupported_strict_and_skip():
+    tuan = convert_api_workflow(_workflow())
+    tuan["nodes"].append({
+        "node_id": "9", "ntype": "local_latent_upscale", "params": {"factor": 2},
+        "inputs": [{"name": "latent", "ptype": "any"}],
+        "outputs": [{"name": "latent", "ptype": "any"}]})
+    with pytest.raises(ValueError, match="没有 ComfyUI 等价"):
+        export_api_workflow({"nodes": tuan["nodes"], "edges": tuan["edges"]},
+                            strict=True)
+    out = export_api_workflow({"nodes": tuan["nodes"], "edges": tuan["edges"]},
+                              strict=False)
+    assert "9" not in out["workflow"]
+    assert any("跳过无法导出" in w for w in out["warnings"])

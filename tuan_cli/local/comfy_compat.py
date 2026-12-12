@@ -25,7 +25,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .model_management import LocalBackendError
 
-__all__ = ["convert_api_workflow", "SUPPORTED_CLASS_TYPES"]
+__all__ = ["convert_api_workflow", "export_api_workflow",
+           "SUPPORTED_CLASS_TYPES"]
 
 #: 已支持的 ComfyUI class_type。
 SUPPORTED_CLASS_TYPES: tuple[str, ...] = (
@@ -255,3 +256,162 @@ def convert_api_workflow(workflow: Any, *, strict: bool = True) -> Dict[str, Any
         raise LocalBackendError("转换后没有任何节点 (fail-closed)")
     return {"nodes": nodes, "edges": edges, "warnings": warnings,
             "source_nodes": len(workflow), "mapped_nodes": len(nodes)}
+
+
+# ---------------------------------------------------------------------------
+# 反向: Tuan 图 → ComfyUI API workflow
+# ---------------------------------------------------------------------------
+
+#: Tuan ntype → ComfyUI class_type。
+_EXPORT_TYPE = {
+    "local_checkpoint_loader": "CheckpointLoaderSimple",
+    "local_clip_encode": "CLIPTextEncode",
+    "local_empty_latent": "EmptyLatentImage",
+    "local_ksampler": "KSampler",
+    "local_vae_decode": "VAEDecode",
+    "local_vae_encode": "VAEEncode",
+    "local_image_load": "LoadImage",
+    "local_image_scale": "ImageScale",
+    "local_image_blend": "ImageBlend",
+    "image_save": "SaveImage",
+    "preview_image": "PreviewImage",
+}
+
+#: Tuan 输入端口 → ComfyUI API 输入键。
+_EXPORT_TARGET = {
+    "local_clip_encode": {"model": "clip"},
+    "local_ksampler": {"model": "model", "positive": "positive",
+                       "negative_cond": "negative", "latent": "latent_image"},
+    "local_vae_decode": {"latent": "samples", "model": "vae"},
+    "local_vae_encode": {"image": "pixels", "model": "vae"},
+    "image_save": {"image": "images"},
+    "preview_image": {"image": "images"},
+    "local_image_scale": {"image": "image"},
+    "local_image_blend": {"image1": "image1", "image2": "image2"},
+}
+
+#: 目标节点 + 输入端口 → 更精确的 ComfyUI 输出 slot。
+#: checkpoint 的 MODEL/CLIP/VAE 在 ComfyUI 里是 slot 0/1/2; Tuan 图只存
+#: ``model`` 端口, 导出时要按**下游用途**还原 slot。
+_EXPORT_TARGET_SLOT = {
+    ("local_ksampler", "model"): 0,
+    ("local_clip_encode", "model"): 1,
+    ("local_vae_decode", "model"): 2,
+    ("local_vae_encode", "model"): 2,
+}
+
+#: Tuan ntype 的输出端口 → ComfyUI 输出 slot。
+_EXPORT_SLOT = {
+    "local_checkpoint_loader": {"model": 0, "clip": 1, "vae": 2},
+    "local_clip_encode": {"conditioning": 0},
+    "local_empty_latent": {"latent": 0},
+    "local_ksampler": {"latent": 0},
+    "local_vae_decode": {"image": 0},
+    "local_vae_encode": {"latent": 0},
+    "local_image_load": {"image": 0},
+    "local_image_scale": {"image": 0},
+    "local_image_blend": {"image": 0},
+    "image_save": {"out": 0},
+    "preview_image": {"image": 0},
+}
+
+
+def _export_params(ntype: str, params: Dict[str, Any],
+                   warnings: List[str]) -> Dict[str, Any]:
+    p = params or {}
+    if ntype == "local_checkpoint_loader":
+        path = str(p.get("model_path") or "")
+        name = path.replace("\\", "/").rsplit("/", 1)[-1]
+        if path and name != path:
+            warnings.append(
+                f"model_path={path!r} 已导出为 ckpt_name={name!r} "
+                f"(ComfyUI 需要模型文件名, 不是本地清单路径)")
+        return {"ckpt_name": name}
+    if ntype == "local_clip_encode":
+        return {"text": str(p.get("text") or "")}
+    if ntype == "local_empty_latent":
+        return {"width": int(p.get("width") or 512),
+                "height": int(p.get("height") or 512),
+                "batch_size": int(p.get("batch_size") or 1)}
+    if ntype == "local_ksampler":
+        return {"seed": int(p.get("seed") or 0),
+                "steps": int(p.get("steps") or 20),
+                "cfg": float(p.get("cfg") or 7.0),
+                "sampler_name": str(p.get("sampler") or p.get("sampler_name") or "euler"),
+                "scheduler": str(p.get("scheduler") or "normal"),
+                "denoise": float(p.get("denoise") or 1.0)}
+    if ntype == "local_image_load":
+        return {"image": str(p.get("image_path") or "")}
+    if ntype == "local_image_scale":
+        return {"width": int(p.get("width") or 512),
+                "height": int(p.get("height") or 512),
+                "upscale_method": "lanczos"}
+    if ntype == "local_image_blend":
+        return {"blend_factor": float(p.get("factor") or 0.5)}
+    if ntype == "image_save":
+        return {"filename_prefix": str(p.get("filename_prefix") or "tuan")}
+    return {}
+
+
+def export_api_workflow(graph: Any, *, strict: bool = True) -> Dict[str, Any]:
+    """Tuan 图数据 → ComfyUI API workflow ``{workflow, warnings}``。
+
+    只导出与 ComfyUI 核心节点等价的部分; 本地专有节点 (latent upsample /
+    conditioning combine / 逐帧扩散等) 默认 fail-closed, ``strict=False`` 时跳过。
+    """
+    if not isinstance(graph, dict):
+        raise LocalBackendError("graph 必须是对象 (fail-closed)")
+    raw_nodes = graph.get("nodes")
+    if not isinstance(raw_nodes, list) or not raw_nodes:
+        raise LocalBackendError("graph.nodes 必须是非空数组 (fail-closed)")
+    edges = graph.get("edges") if isinstance(graph.get("edges"), list) else []
+    warnings: List[str] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
+    for node in raw_nodes:
+        if isinstance(node, dict) and node.get("node_id"):
+            by_id[str(node["node_id"])] = node
+
+    workflow: Dict[str, Any] = {}
+    exported: Dict[str, str] = {}
+    unsupported: List[str] = []
+    for nid, node in by_id.items():
+        ntype = str(node.get("ntype") or node.get("type") or "")
+        class_type = _EXPORT_TYPE.get(ntype)
+        if class_type is None:
+            unsupported.append(f"{nid}:{ntype}")
+            continue
+        inputs = _export_params(ntype, _as_dict(node.get("params")), warnings)
+        workflow[nid] = {"class_type": class_type, "inputs": inputs}
+        exported[nid] = ntype
+
+    if unsupported and strict:
+        raise LocalBackendError(
+            f"这些 Tuan 节点没有 ComfyUI 等价节点: {', '.join(unsupported)} "
+            f"(strict=True; 可用 strict=False 跳过)")
+    for item in unsupported:
+        warnings.append(f"跳过无法导出的节点: {item}")
+
+    # 连线 → API inputs
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        src = str(edge.get("src_node") or edge.get("src") or "")
+        dst = str(edge.get("dst_node") or edge.get("dst") or "")
+        src_port = str(edge.get("src_port") or edge.get("srcPort") or "")
+        dst_port = str(edge.get("dst_port") or edge.get("dstPort") or "")
+        if src not in exported or dst not in exported:
+            continue
+        api_key = _EXPORT_TARGET.get(exported[dst], {}).get(dst_port)
+        slot = _EXPORT_TARGET_SLOT.get((exported[dst], dst_port))
+        if slot is None:
+            slot = _EXPORT_SLOT.get(exported[src], {}).get(src_port)
+        if api_key is None or slot is None:
+            warnings.append(
+                f"连线 {src}.{src_port}->{dst}.{dst_port} 无 ComfyUI 等价映射, 已跳过")
+            continue
+        workflow[dst]["inputs"][api_key] = [src, slot]
+
+    if not workflow:
+        raise LocalBackendError("没有可导出的节点 (fail-closed)")
+    return {"workflow": workflow, "warnings": warnings,
+            "source_nodes": len(raw_nodes), "exported_nodes": len(workflow)}

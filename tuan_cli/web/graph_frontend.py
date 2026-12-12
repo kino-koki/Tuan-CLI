@@ -140,6 +140,7 @@ aside .search { width:100%; background:var(--panel2); border:1px solid var(--lin
   <input type="file" id="importFile" accept="application/json,.json" style="display:none">
   <button id="comfyImportBtn">导入 ComfyUI</button>
   <input type="file" id="comfyImportFile" accept="application/json,.json" style="display:none">
+  <button id="comfyExportBtn">导出 ComfyUI</button>
 </header>
 <main>
   <aside>
@@ -288,6 +289,20 @@ aside .search { width:100%; background:var(--panel2); border:1px solid var(--lin
       <small>遮罩 → 图像</small></div>
     <div class="palette-item" draggable="true" data-type="local_mask_composite">local_mask_composite
       <small>遮罩布尔组合</small></div>
+    <div class="palette-item" draggable="true" data-type="local_mask_blur">local_mask_blur
+      <small>遮罩模糊</small></div>
+    <div class="palette-item" draggable="true" data-type="local_mask_grow">local_mask_grow
+      <small>遮罩扩张</small></div>
+    <div class="palette-item" draggable="true" data-type="local_mask_threshold">local_mask_threshold
+      <small>遮罩阈值</small></div>
+    <div class="palette-item" draggable="true" data-type="local_mask_invert">local_mask_invert
+      <small>遮罩反相</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_pad">local_image_pad
+      <small>图像补边</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_rotate">local_image_rotate
+      <small>图像旋转/翻转</small></div>
+    <div class="palette-item" draggable="true" data-type="local_latent_batch">local_latent_batch
+      <small>latent 批合并</small></div>
     <div class="palette-item" draggable="true" data-type="local_latent_upscale">local_latent_upscale
       <small>latent 放大</small></div>
     <div class="palette-item" draggable="true" data-type="local_latent_composite">local_latent_composite
@@ -586,6 +601,22 @@ const COMFY_META = {
   local_mask_to_image:{i:["mask"], o:["image"], p:{}, f:[]},
   local_mask_composite:{i:["mask1","mask2"], o:["mask"], p:{op:"union"},
     f:[["op","组合","select",["union","intersect","subtract","xor"]]]},
+  local_mask_blur:{i:["mask"], o:["mask"], p:{radius:4},
+    f:[["radius","高斯半径","number"]]},
+  local_mask_grow:{i:["mask"], o:["mask"], p:{radius:4},
+    f:[["radius","扩张像素","number"]]},
+  local_mask_threshold:{i:["mask"], o:["mask"], p:{threshold:128},
+    f:[["threshold","阈值 0-255","number"]]},
+  local_mask_invert:{i:["mask"], o:["mask"], p:{}, f:[]},
+  local_image_pad:{i:["image"], o:["image"],
+    p:{width:512, height:512, x:0, y:0, bg:"black"},
+    f:[["width","宽","number"],["height","高","number"],["x","x","number"],
+       ["y","y","number"],["bg","背景色","text"]]},
+  local_image_rotate:{i:["image"], o:["image"], p:{angle:90, flip:""},
+    f:[["angle","顺时针角度","select",[0,90,180,270]],
+       ["flip","翻转","select",["","h","v"]]]},
+  local_latent_batch:{i:["latent1","latent2","latent3","latent4"], o:["latent"],
+    p:{}, f:[]},
   local_latent_upscale:{i:["latent"], o:["latent"], p:{factor:2},
     f:[["factor","放大倍数 >1","number"]]},
   local_latent_composite:{i:["latent1","latent2"], o:["latent"], p:{factor:0.5},
@@ -1375,6 +1406,23 @@ $("#exportBtn").onclick = () => {
   document.body.appendChild(a); a.click(); a.remove();
   URL.revokeObjectURL(a.href);
   bar("已导出 "+a.download+" (JSON)", true);
+};
+$("#comfyExportBtn").onclick = async () => {
+  const res = await api("/api/local/workflow/export", {method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({graph: collectGraph(), strict: false})});
+  if(!res.ok){ bar("ComfyUI 导出失败: "+(res.error||""), false); return; }
+  const blob = new Blob([JSON.stringify(res.workflow, null, 2)],
+                        {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = ($("#gname").value || "workflow") + "_comfy.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(a.href);
+  bar(`已导出 ComfyUI API workflow (${res.exported_nodes}/${res.source_nodes} 节点)` +
+      (res.warnings && res.warnings.length ? ` · ${res.warnings.length} 条提示` : ""), true);
+  (res.warnings || []).slice(0, 3).forEach(w =>
+    showLog({node_id:"comfy", status:"", message:w}));
 };
 $("#comfyImportBtn").onclick = () => $("#comfyImportFile").click();
 $("#comfyImportFile").onchange = async (e) => {

@@ -1525,6 +1525,18 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, **out})
             return
+        if path == "/api/local/workflow/export":
+            body = self._read_body()
+            graph = body.get("graph") or body.get("data")
+            strict = bool(body.get("strict", True))
+            from ..local.comfy_compat import export_api_workflow
+            try:
+                out = export_api_workflow(graph, strict=strict)
+            except Exception as exc:  # noqa: BLE001
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, **out})
+            return
         if path == "/api/local/model/register":
             body = self._read_body()
             source = body.get("manifest") or body.get("path") or body.get("id")

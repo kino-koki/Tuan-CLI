@@ -175,6 +175,7 @@ tuan web            # 打开 /web/graph
 | POST | `/api/local/unload` | 卸载缓存模型 |
 | POST | `/api/local/workflow/convert` | ComfyUI API workflow → Tuan 图 |
 | GET | `/api/local/progress?key=` | 节点/采样步进度（无 key 返回最近列表） |
+| POST | `/api/local/workflow/export` | Tuan 图 → ComfyUI API workflow |
 
 ### 5.1 执行缓存
 
@@ -190,6 +191,10 @@ KSampler / VAEDecode / VAEEncode / LoadImage / ImageScale / ImageBlend /
 SaveImage / PreviewImage。`ckpt_name` 会原样填入 `model_path` 并提示改为
 本地模型清单；LoRA/ControlNet/自定义节点默认 fail-closed，可用
 `strict=false` 跳过并查看 warnings。
+
+反向导出：工作台「导出 ComfyUI」把当前图转为 API workflow JSON；
+`local_checkpoint_loader.model_path` 会导出为 `ckpt_name` 文件名，本地专有
+节点在 `strict=false` 下跳过并告警。
 
 ## 6. 环境变量
 

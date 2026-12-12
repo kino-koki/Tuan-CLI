@@ -2072,12 +2072,16 @@ def _prune_jobs_locked() -> None:
 #: 构建没有 libx264, 退化到 h264_mf / mpeg4。均输出 mp4 容器。
 _VIDEO_ENCODERS = ("libx264", "h264_mf", "mpeg4")
 
+#: 导出编码选项 → 候选 ffmpeg 编码器 (取第一个可用者)。h264 为默认。
+_CODEC_ENCODERS = {
+    "h264": ("libx264", "h264_mf", "mpeg4"),
+    "hevc": ("libx265", "hevc_nvenc", "hevc_qsv"),
+    "prores": ("prores_ks", "prores"),
+}
 
-def _probe_encoder(ffmpeg: str) -> Optional[str]:
-    """探测 ffmpeg 可用的第一个视频编码器 (mp4 兼容)。
 
-    通过 ``ffmpeg -encoders`` 输出匹配; 不实际编码, 快。
-    """
+def _ffmpeg_encoders(ffmpeg: str) -> str:
+    """``ffmpeg -encoders`` 的原始输出 (失败返回空串); 供编码器探测复用。"""
     try:
         proc = subprocess.Popen([ffmpeg, "-hide_banner", "-encoders"],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -2085,7 +2089,18 @@ def _probe_encoder(ffmpeg: str) -> Optional[str]:
         stdout = proc.stdout
         out = ((stdout.read() if stdout is not None else b"") or b"").decode("utf-8", "replace")
         proc.wait()
+        return out
     except OSError:
+        return ""
+
+
+def _probe_encoder(ffmpeg: str) -> Optional[str]:
+    """探测 ffmpeg 可用的第一个视频编码器 (mp4 兼容)。
+
+    通过 ``ffmpeg -encoders`` 输出匹配; 不实际编码, 快。
+    """
+    out = _ffmpeg_encoders(ffmpeg)
+    if not out:
         return None
     for enc in _VIDEO_ENCODERS:
         if f" {enc}" in out or enc in out:
@@ -2093,16 +2108,42 @@ def _probe_encoder(ffmpeg: str) -> Optional[str]:
     return None
 
 
+def _resolve_encoder(ffmpeg: str, codec: Optional[str]) -> tuple[str, list[str], str]:
+    """导出编码 → (encoder, 额外参数, pix_fmt)。未知编码 ValueError, 缺编码器 RuntimeError。
+
+    h264: libx264 → h264_mf → mpeg4; hevc: libx265 → nvenc/qsv; prores: prores_ks。
+    fail-closed: 请求的编码在本机 ffmpeg 不可用时明确报错, 不静默降级成别的编码。
+    """
+    key = (codec or "h264").strip().lower()
+    cands = _CODEC_ENCODERS.get(key)
+    if not cands:
+        raise ValueError(
+            f"未知编码: {codec!r} (可用: h264 / hevc / prores) (fail-closed)")
+    out = _ffmpeg_encoders(ffmpeg)
+    for enc in cands:
+        if enc in out:
+            if key == "hevc":
+                return enc, ["-preset", "veryfast", "-tag:v", "hvc1"], "yuv420p"
+            if key == "prores":
+                return enc, ["-profile:v", "3"], "yuv422p10le"
+            extra = ["-preset", "veryfast"] if enc == "libx264" else []
+            return enc, extra, "yuv420p"
+    raise RuntimeError(
+        f"ffmpeg 缺少 {key} 编码器 (候选: {', '.join(cands)}) (fail-closed)")
+
+
 def render_video(project_json: dict[str, Any], out_path: str, *,
                  fps: int = 30, on_progress: Optional[Callable[[int, int], None]] = None,
                  profile: bool = False,
-                 workspace: Optional[str] = None) -> dict[str, Any]:
+                 workspace: Optional[str] = None,
+                 codec: Optional[str] = None) -> dict[str, Any]:
     """同步渲染视频 (Pillow 逐帧 + ffmpeg rawvideo 管道编码)。
 
     返回 ``{"out_path","frames","fps","elapsed","size_bytes"}``。
     ``profile=True`` 时额外返回 ``perf`` (逐节点耗时 + 帧时间序列,
     见 :func:`_profile_summary`)。ffmpeg 缺失时抛出 RuntimeError。
     ``workspace`` 用于 audio 轨道路径的边界校验 (审计 P2-31)。
+    ``codec``: h264 (默认) / hevc / prores; 不可用时 fail-closed。
     """
     err = validate_project(project_json)
     if err:
@@ -2117,9 +2158,7 @@ def render_video(project_json: dict[str, Any], out_path: str, *,
         raise RuntimeError("ffmpeg 不可用: 未找到可执行文件 (设置 TUAN_FFMPEG 或安装 ffmpeg)")
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    encoder = _probe_encoder(ffmpeg)
-    if encoder is None:
-        raise RuntimeError("ffmpeg 无可用视频编码器 (libx264/h264_mf/mpeg4 均缺)")
+    encoder, enc_args, pix_fmt = _resolve_encoder(ffmpeg, codec)
     argv = [
         ffmpeg, "-y",
         "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -2128,10 +2167,9 @@ def render_video(project_json: dict[str, Any], out_path: str, *,
         "-i", "-",
         "-c:v", encoder,
     ]
-    if encoder == "libx264":
-        argv += ["-preset", "veryfast"]
+    argv += enc_args
     argv += [
-        "-pix_fmt", "yuv420p",
+        "-pix_fmt", pix_fmt,
         "-movflags", "+faststart",
         str(out),
     ]

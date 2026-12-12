@@ -138,6 +138,11 @@ class Conditioning:
         而不是静默回退到第一组 —— 那会让用户以为分段生效了。
         """
         p = min(1.0, max(0.0, float(progress)))
+        # 没有任何 entry 标注时间窗时, 原样返回 —— 分段提示词未被使用时
+        # 绝不能悄悄改变条件的混合方式 (多 entry 组合语义由 combine 负责)。
+        if not any(("start_percent" in m or "end_percent" in m)
+                   for _, m in self.entries):
+            return self
         out: List[ConditioningEntry] = []
         for tensor, meta in self.entries:
             has_range = "start_percent" in meta or "end_percent" in meta

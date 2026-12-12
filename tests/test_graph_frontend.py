@@ -466,3 +466,51 @@ def test_local_progress_endpoint(tmp_path):
     finally:
         srv._httpd.shutdown()
         srv._httpd.server_close()
+
+
+def test_comfy_workflow_export_endpoint(tmp_path):
+    """POST /api/local/workflow/export: Tuan 图 → ComfyUI API workflow。"""
+    srv = _make_server(tmp_path)
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        graph = {"nodes": [
+            {"node_id": "1", "ntype": "local_checkpoint_loader",
+             "params": {"model_path": "sd15.safetensors"},
+             "inputs": [], "outputs": [{"name": "model", "ptype": "any"}]},
+            {"node_id": "2", "ntype": "local_clip_encode",
+             "params": {"text": "a cat"},
+             "inputs": [{"name": "model", "ptype": "any"}],
+             "outputs": [{"name": "conditioning", "ptype": "any"}]},
+            {"node_id": "3", "ntype": "local_empty_latent",
+             "params": {"width": 512, "height": 512, "batch_size": 1},
+             "inputs": [], "outputs": [{"name": "latent", "ptype": "any"}]},
+            {"node_id": "4", "ntype": "local_ksampler",
+             "params": {"steps": 4, "cfg": 1.0, "seed": 1,
+                        "sampler": "euler", "scheduler": "normal"},
+             "inputs": [{"name": "model", "ptype": "any"},
+                        {"name": "positive", "ptype": "any"},
+                        {"name": "latent", "ptype": "any"}],
+             "outputs": [{"name": "latent", "ptype": "any"}]},
+        ], "edges": [
+            {"src_node": "1", "src_port": "model",
+             "dst_node": "2", "dst_port": "model"},
+            {"src_node": "1", "src_port": "model",
+             "dst_node": "4", "dst_port": "model"},
+            {"src_node": "2", "src_port": "conditioning",
+             "dst_node": "4", "dst_port": "positive"},
+            {"src_node": "3", "src_port": "latent",
+             "dst_node": "4", "dst_port": "latent"},
+        ]}
+        status, res = _post(base + "/api/local/workflow/export",
+                            {"graph": graph, "strict": False},
+                            {"token": srv.api_token,
+                             "Content-Type": "application/json"})
+        assert status == 200 and res["ok"]
+        wf = res["workflow"]
+        assert wf["1"]["class_type"] == "CheckpointLoaderSimple"
+        assert wf["4"]["class_type"] == "KSampler"
+        assert wf["4"]["inputs"]["positive"] == ["2", 0]
+        assert wf["4"]["inputs"]["model"] == ["1", 0]
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()

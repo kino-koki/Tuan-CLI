@@ -720,7 +720,7 @@ class ServerOpsMixin:
             from ..config.loader import home_dir
             from ..core.workspace_trust import WorkspaceTrust
             wt = WorkspaceTrust(home_dir())
-            rec = wt.set_trust(
+            wt.set_trust(
                 self.workspace, level,
                 project_name=Path(self.workspace).name if self.workspace else "",
             )

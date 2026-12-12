@@ -900,6 +900,31 @@ class RenderMixin:
             return f"{int(round(remaining))}% context left"
         return "100% context left"
 
+    def _cost_right_hint(self) -> str:
+        """Claude Code status line 同款「本会话累计花费」右端段。
+
+        复用 Agent 的 ``_estimate_total_cost()`` (与 ReAct 内联预算 / loop_driver
+        费用安全网同一来源), 确保底栏显示值与 `/cost`、硬上限判断完全一致。
+        无 usage 数据或估算失败时返回空串 (不显示该段, 底栏保持克制)。
+        """
+        agent = getattr(self, "_agent", None)
+        if agent is None:
+            return ""
+        est = getattr(agent, "_estimate_total_cost", None)
+        if not callable(est):
+            return ""
+        try:
+            cost = float(est() or 0.0)
+        except Exception as exc:  # noqa: BLE001 - 估算失败绝不影响底栏渲染
+            log.warning("RenderMixin._cost_right_hint(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return ""
+        if cost <= 0.0:
+            return ""
+        # CC 口径: "$1.23" 保留 2 位; 小额时补到 4 位避免显示 "$0.00" 误导。
+        if cost >= 0.01:
+            return f"${cost:.2f}"
+        return f"${cost:.4f}"
+
 
     # ============================================================ 渲染: 对话区
 
@@ -1407,20 +1432,27 @@ class RenderMixin:
 
         # 右端: Codex 同款 "X% context left" (secondary dim)。
         # 预算靠模型名猜不可靠, 用 token 计数估算百分比 (无真实预算则显示 100%)。
-        context_right = self._context_left_hint()
-        context_w = _disp_width(context_right)
+        # 前置 cost 段 (Claude Code status line 同款): 本会话累计花费, 与 context
+        # 提示共用右缘布局, 窄屏放不下时整体丢弃。
+        right_segs: List[Tuple[str, str]] = []
+        _cost_seg = self._cost_right_hint()
+        if _cost_seg:
+            right_segs.append(("class:textmuted", _cost_seg))
+            right_segs.append(("class:textdim", " · "))
+        right_segs.append(("class:textdim", self._context_left_hint()))
+        right_w = sum(_disp_width(seg) for _c, seg in right_segs)
         width = self._term_width()
         # 两端布局: 右端 context 提示固定贴右缘, 左端裁剪到剩余宽度。
-        # 窄屏下若连左端 + context 都放不下, 丢弃 context (保留左端更有信息量)。
-        if context_w + 2 > width:  # context 本身都超宽: 只显示左端
+        # 窄屏下若连左端 + 右端都放不下, 丢弃右端 (保留左端更有信息量)。
+        if right_w + 2 > width:  # 右端都超宽: 只显示左端
             return self._clip_parts(left)
-        # 左端裁剪预算 = 宽度 - context - 最小 1 列间隙。
-        left_budget = max(0, width - context_w - 1)
+        # 左端裁剪预算 = 宽度 - 右端 - 最小 1 列间隙。
+        left_budget = max(0, width - right_w - 1)
         parts = self._clip_parts_upto(left, left_budget)
         used = sum(_disp_width(seg) for _c, seg in parts)
-        gap = max(1, width - used - context_w - 1)
+        gap = max(1, width - used - right_w - 1)
         parts.append(("", " " * gap))
-        parts.append(("class:textdim", context_right))
+        parts.extend(right_segs)
         return parts
 
     def _learner_footer_seg(self) -> str:

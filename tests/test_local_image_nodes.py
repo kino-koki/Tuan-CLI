@@ -213,3 +213,47 @@ def test_image_load(tmp_path):
     out = _run("local_image_load", {"image_path": src}, {}, tmp_path)
     assert out["loaded"] is True and out["width"] == 64 and out["height"] == 48
     assert Path(out["out_path"]).is_file()
+
+
+def test_image_pad_and_rotate(tmp_path):
+    src = _img(tmp_path / "a.png")
+    pad = _run("local_image_pad",
+               {"width": 80, "height": 80, "x": 8, "y": 8, "bg": "black"},
+               {"image": src}, tmp_path)
+    assert pad["width"] == 80 and pad["height"] == 80
+    rot = _run("local_image_rotate", {"angle": 90}, {"image": src}, tmp_path)
+    assert (rot["width"], rot["height"]) == (48, 64)
+    flip = _run("local_image_rotate", {"angle": 0, "flip": "h"},
+                {"image": src}, tmp_path)
+    assert flip["width"] == 64
+    with pytest.raises(ValueError, match="90 的倍数"):
+        _run("local_image_rotate", {"angle": 45}, {"image": src}, tmp_path)
+
+
+def test_mask_ops(tmp_path):
+    mask = tmp_path / "m.png"
+    img = Image.new("L", (32, 32), 0)
+    for x in range(10, 22):
+        for y in range(10, 22):
+            img.putpixel((x, y), 255)
+    img.convert("RGB").save(mask)
+    src = str(mask)
+    assert Path(_run("local_mask_blur", {"radius": 2}, {"mask": src},
+                     tmp_path)["out_path"]).is_file()
+    assert Path(_run("local_mask_grow", {"radius": 2}, {"mask": src},
+                     tmp_path)["out_path"]).is_file()
+    thr = _run("local_mask_threshold", {"threshold": 128}, {"mask": src}, tmp_path)
+    assert Image.open(thr["out_path"]).getpixel((16, 16))[0] == 255
+    inv = _run("local_mask_invert", {}, {"mask": src}, tmp_path)
+    assert Image.open(inv["out_path"]).getpixel((16, 16))[0] == 0
+    assert Image.open(inv["out_path"]).getpixel((0, 0))[0] == 255
+
+
+def test_latent_batch(tmp_path):
+    a = _npy(tmp_path / "a.npy", np.zeros((1, 4, 8, 8), dtype=np.float32))
+    b = _npy(tmp_path / "b.npy", np.ones((1, 4, 8, 8), dtype=np.float32))
+    out = _run("local_latent_batch", {}, {"latent1": a, "latent2": b}, tmp_path)
+    assert out["shape"] == [2, 4, 8, 8]
+    c = _npy(tmp_path / "c.npy", np.zeros((1, 4, 16, 16), dtype=np.float32))
+    with pytest.raises(ValueError, match="形状"):
+        _run("local_latent_batch", {}, {"latent1": a, "latent2": c}, tmp_path)

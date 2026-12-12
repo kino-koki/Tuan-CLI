@@ -397,7 +397,8 @@ def render(project_dir: str, out_path: str,
     """后台渲染视频 (自研 code_anim_render); 返回 ``{ok, job_id}``。
 
     project_dir 里需有 ``mh.json`` (code_anim_render.validate_project 兼容)。
-    opts 支持 ``fps`` (覆盖 mh.json.fps); ``codec`` 字段忽略 (自研用 libx264)。
+    opts 支持 ``fps`` (覆盖 mh.json.fps) 与 ``codec`` (h264/hevc/prores,
+    交给 code_anim_render 解析; 本机缺该编码器时 fail-closed)。
     """
     res = resolve_mh()
     if not res.get("ok"):
@@ -417,10 +418,12 @@ def render(project_dir: str, out_path: str,
         and not isinstance(fps_override, bool) and fps_override > 0 \
         else int(project_json.get("fps") or 30)
     workspace = str(pdir.parent.parent.parent)  # <ws>/.tuan/mh/<pid> → <ws>
+    codec = opts.get("codec")
+    codec = str(codec).strip().lower() if isinstance(codec, str) and codec.strip() else None
     job_id = _start_job(
         "render", project_dir, out_path,
         lambda: _renderer.render_video(
-            project_json, out_path, fps=fps, workspace=workspace))
+            project_json, out_path, fps=fps, workspace=workspace, codec=codec))
     return {"ok": True, "job_id": job_id}
 
 

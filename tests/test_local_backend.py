@@ -227,6 +227,48 @@ def test_conditioning_area_and_timestep():
         c.set_timestep_range(0.8, 0.2)
 
 
+def test_conditioning_select_at_timestep_window():
+    """标注过时间窗的 entry 只在进度落入窗口时生效 —— 分段提示词的关键。"""
+    early = cond_mod.Conditioning.from_tensor(np.full((1, 2), 1.0), label="early")
+    late = cond_mod.Conditioning.from_tensor(np.full((1, 2), 0.0), label="late")
+    # 前 60% 用 early, 后 40% 用 late; 无标注 entry 始终生效。
+    early_win = early.set_timestep_range(0.0, 0.6)
+    late_win = late.set_timestep_range(0.6, 1.0)
+    both = early_win + late_win
+    at_early = both.select_at(0.3)
+    assert len(at_early) == 1 and np.allclose(at_early.tensor(), 1.0)
+    at_late = both.select_at(0.9)
+    assert len(at_late) == 1 and np.allclose(at_late.tensor(), 0.0)
+    # 无任何标注 → 原样返回, 不改变混合语义。
+    plain = cond_mod.Conditioning.from_tensor(np.full((1, 2), 0.5)) + \
+        cond_mod.Conditioning.from_tensor(np.full((1, 2), 0.7))
+    assert plain.select_at(0.5) is plain
+    assert len(plain.select_at(0.5)) == 2
+
+
+def test_cfg_model_fn_switches_condition_by_progress():
+    """CFG 合成器必须按采样进度切换 cond —— 否则分段提示词是虚假能力。"""
+    def model_fn(x, sigma, cond=None, **kw):
+        # 每个 batch 样本乘自己的 cond 值 (真实后端按 batch 拆分 cond/uncond)。
+        c = np.asarray(cond).reshape(-1)
+        return np.asarray(x, dtype=np.float32) * c[:, None]
+
+    early = cond_mod.Conditioning.from_tensor(np.full((1, 1), 2.0), label="early")
+    late = cond_mod.Conditioning.from_tensor(np.full((1, 1), 0.5), label="late")
+    staged = early.set_timestep_range(0.0, 0.5) + late.set_timestep_range(0.5, 1.0)
+    uncond = np.zeros((1, 1), dtype=np.float32)
+
+    fn = sp.cfg_model_fn(model_fn, staged.tensor(), uncond, cfg_scale=2.0,
+                         cond_conding=staged, sigma_max=1.0)
+    x = np.ones((1, 1), dtype=np.float32)
+    # sigma=0.9 → 进度 0.1 → early (cond=2) → 2 * (2*x - 0*x) = 4x
+    out_early = fn(x, 0.9)
+    # sigma=0.1 → 进度 0.9 → late (cond=0.5) → 2 * (0.5*x - 0*x) = 1x
+    out_late = fn(x, 0.1)
+    assert np.allclose(out_early, 4.0, atol=1e-5), out_early
+    assert np.allclose(out_late, 1.0, atol=1e-5), out_late
+
+
 def test_conditioning_shape_mismatch_fail_closed():
     a = cond_mod.Conditioning.from_tensor(np.ones((1, 2)))
     b = cond_mod.Conditioning.from_tensor(np.ones((1, 3)))
