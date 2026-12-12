@@ -34,9 +34,21 @@ def _uid() -> str:
 
 
 def guard_dir() -> Path:
-    """钩子写命令文件的地方 (0700, 只放当前用户的临时命令)。"""
+    """钩子写命令文件的地方 (0700, 只放当前用户的临时命令)。
+
+    Windows 上不能用 ``Path("/tmp")``: 它表示「当前盘符根目录下的 tmp」
+    (``\\tmp``), 而 Git Bash 的 ``/tmp`` 映射到 ``%TEMP%`` —— 两边根本不是
+    同一个目录, 钩子写出的命令文件代理读不到 (G-UNREADABLE / G-BAD-PATH)。
+    改用 ``tempfile.gettempdir()`` 让 Python 与 MSYS 都落到同一位置。
+    """
     raw = os.environ.get("TUAN_GUARD_DIR")
-    p = Path(raw) if raw else Path("/tmp") / f"tuan-guard-{_uid()}"
+    if raw:
+        p = Path(raw)
+    elif os.name == "nt":
+        import tempfile
+        p = Path(tempfile.gettempdir()) / f"tuan-guard-{_uid()}"
+    else:
+        p = Path("/tmp") / f"tuan-guard-{_uid()}"
     try:
         p.mkdir(parents=True, exist_ok=True)
         os.chmod(p, 0o700)
@@ -115,15 +127,24 @@ def guard_env(
         env["TUAN_GUARD_ERROR"] = "1"
         return env
 
+    guard_dir_env = str(guard_dir())
+    if os.name == "nt":
+        # BASH_ENV 钩子在 Git Bash / MSYS 里执行: 反斜杠会被当成转义符,
+        # 写临时命令文件时路径失效 (代理读不到 → G-UNREADABLE 整条拒绝)。
+        # 正斜杠在 bash 与 Python 里都能正确打开同一路径。
+        guard_dir_env = guard_dir_env.replace("\\", "/")
+    shim_env = str(shim)
+    if os.name == "nt":
+        shim_env = shim_env.replace("\\", "/")
     env.update({
         "TUAN_GUARD_HOST": str(rt.get("host") or "127.0.0.1"),
         "TUAN_GUARD_PORT": str(rt.get("port") or ""),
         "TUAN_GUARD_TOKEN": str(rt.get("token") or ""),
-        "TUAN_GUARD_DIR": str(guard_dir()),
+        "TUAN_GUARD_DIR": guard_dir_env,
         "TUAN_GUARD_PREFILTER": prefilter,
         "TUAN_GUARD_FAILCLOSED": "1" if failclosed else "0",
         # BASH_ENV 只影响"这个子进程里新起的非交互 bash"; 父 shell 不受影响
-        "BASH_ENV": str(shim),
+        "BASH_ENV": shim_env,
         # 挡住"脚本自己 unset BASH_ENV 再跑"的最省事写法: 记一条审计而不是发疯
         "TUAN_GUARD_SESSION": "1",
     })

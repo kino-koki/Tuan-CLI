@@ -47,6 +47,7 @@ __all__ = [
     "read_tensor",
     "load_tensors",
     "tensor_bytes",
+    "inspect_safetensors",
 ]
 
 #: safetensors dtype 名 → numpy dtype。
@@ -167,3 +168,35 @@ def tensor_bytes(header: Dict[str, Any], data: bytes, name: str) -> bytes:
         raise SafetensorsError(f"张量 {name!r} 不在 header 中")
     begin, end = info["data_offsets"]
     return data[begin:end]
+
+
+def inspect_safetensors(path: str | Path, *,
+                        sample_names: int = 5) -> Dict[str, Any]:
+    """做一次**不物化张量**的格式层体检, 返回轻量摘要。
+
+    这是读取器面向用户的真实暴露面 (不污染 :func:`onnx_backend.discover_models`
+    的可加载清单 —— 单文件 ``.safetensors`` 无法自证架构, 硬塞进清单只会产出
+    后端加载不了的假阳性条目, 违背 fail-closed)。用途: 让用户确认文件可读、
+    看张量计数/占用/前几个张量名, 为后续架构解析 (需真实权重验证) 提供输入。
+
+    ``sample_names`` 限制头部列出的张量名数量 (默认 5, 0 则不列)。
+    """
+    p = Path(path)
+    header, data = load_safetensors(p)
+    names = [n for n in header if n != "__metadata__"]
+    nbytes = len(data)
+    per_dtype: Dict[str, int] = {}
+    for info in header.values():
+        if isinstance(info, dict):
+            dt = str(info.get("dtype") or "")
+            per_dtype[dt] = per_dtype.get(dt, 0) + 1
+    return {
+        "path": str(p),
+        "ok": True,
+        "tensor_count": len(names),
+        "data_bytes": nbytes,
+        "data_mb": round(nbytes / 1048576.0, 2),
+        "dtypes": dict(sorted(per_dtype.items())),
+        "names": names[: max(0, sample_names)],
+        "has_metadata": "__metadata__" in header,
+    }

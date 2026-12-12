@@ -87,6 +87,11 @@ def _pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True  # 进程存在但不是我的 (比如 root): 视为活着
+    except OSError:
+        # Windows: 不存在的 PID 抛 WinError 87 (ERROR_INVALID_PARAMETER),
+        # 不是 ProcessLookupError。旧实现让异常逃逸 → ensure_broker 整条失败
+        # → guard_env 退化成「不注入任何 guard 环境」(静默失去保护)。
+        return False
     return True
 
 
@@ -320,9 +325,17 @@ def ensure_broker(
 
         if reuse:
             rt = read_runtime()
-            if rt and _pid_alive(int(rt.get("pid", 0))) and rt["pid"] != os.getpid():
-                if _probe(rt["host"], int(rt["port"]), rt["token"]):
-                    return rt
+            if rt is not None:
+                try:
+                    pid = int(rt.get("pid", 0) or 0)
+                    host = str(rt.get("host") or "127.0.0.1")
+                    port = int(rt.get("port") or 0)
+                    token = str(rt.get("token") or "")
+                except (TypeError, ValueError):
+                    pid = 0
+                if pid and _pid_alive(pid) and pid != os.getpid():
+                    if _probe(host, port, token):
+                        return rt
 
         _broker = GuardBroker(
             ask_policy=ask_policy or "deny",

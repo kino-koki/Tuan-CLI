@@ -28,6 +28,39 @@ from ..config import home_dir
 from ..ui.plain_console import console
 
 
+def _run_async(coro: Any) -> Any:
+    """在无运行 loop 时同步跑完协程; 已有 loop 时放后台线程, 返回线程结果。
+
+    OTLP 的 ``send_metrics`` 是 async 接口; CLI 入口多为同步上下文,
+    复用 export_to_otlp 的既有运行策略。
+    """
+    import asyncio
+    import threading
+
+    def _runner() -> Any:
+        return asyncio.run(coro)
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return _runner()  # 没有运行中 loop: 同步跑完
+    # 已有运行中 loop (如 asyncio 主循环): 放后台线程避免阻塞
+    box: dict[str, Any] = {}
+
+    def _target() -> None:
+        try:
+            box["value"] = _runner()
+        except Exception as exc:  # noqa: BLE001 - 线程内异常收集
+            box["exc"] = exc
+
+    t = threading.Thread(target=_target, daemon=True)
+    t.start()
+    t.join()
+    if "exc" in box:
+        raise box["exc"]  # type: ignore[no-any-return]
+    return box.get("value")
+
+
 def _scan_exported(home: Path) -> list[dict[str, Any]]:
     """盘点 ~/.tuan/telemetry/ 下已导出的 JSONL 文件 (跨进程可见的遥测)。
 
@@ -220,6 +253,7 @@ def _cmd_telemetry_otlp(args: Any, home: Path, json_mode: bool) -> int:
     tc = TelemetryCollector(home)
     endpoint = getattr(args, "endpoint", None)
     do_clear = bool(getattr(args, "clear", False))
+    do_metrics = bool(getattr(args, "metrics", False))
 
     if do_clear:
         tc.clear()
@@ -231,40 +265,32 @@ def _cmd_telemetry_otlp(args: Any, home: Path, json_mode: bool) -> int:
         console.print("  [dim](长时间 agent 会话后清空, 防内存/磁盘无限增长)[/dim]")
         return 0
 
+    if do_metrics:
+        # 导出进程内计数器到 OTLP Metrics (Sum), 真实 OtlpTransport 实现
+        from ..ports.telemetry.otel import OtlpTransport
+
+        transport = OtlpTransport(endpoint=endpoint or None)
+        ok = _run_async(transport.send_metrics())
+        if json_mode:
+            sys.stdout.write(json.dumps({
+                "exported_metrics": ok,
+                "endpoint": transport.endpoint.replace("/v1/traces", "/v1/metrics"),
+            }, ensure_ascii=False, indent=2) + "\n")
+            return 0
+        if ok:
+            console.print(f"[green]✓ OTLP Metrics 投递完成[/green] → "
+                          f"{transport.endpoint.replace('/v1/traces', '/v1/metrics')}")
+        else:
+            console.print("[yellow]⚠ 无待导出计数器或投递失败[/yellow] "
+                          "(先运行 `tuan telemetry otlp --metrics` 之前有 span/计数器生成)")
+        console.print("  [dim](尽力而为: 失败静默降级, 不阻断主流程)[/dim]")
+        return 0
+
     if endpoint:
-        # 尽力而为投递 OTLP 事件到指定后端
-        import asyncio
+        # 投递标准 OTLP span 事件到指定后端 (真实 OtlpTransport: SDK 或零依赖回退)
+        from ..ports.telemetry.otel import OtlpTransport
 
-        class _HttpTransport:
-            def __init__(self, url: str) -> None:
-                self.url = url
-
-            async def send(self, events: list[Any]) -> None:
-                import urllib.request
-                payload = {
-                    "resourceSpans": [{
-                        "scopeSpans": [{
-                            "spans": [{
-                                "name": e.event,
-                                "startTimeUnixNano": int(float(e.timestamp or 0) * 1e9),
-                                "endTimeUnixNano": int(float(e.timestamp or 0) * 1e9),
-                                "attributes": [
-                                    {"key": k,
-                                     "value": {"stringValue": str(v)}}
-                                    for k, v in (e.properties or {}).items()
-                                ],
-                            } for e in events],
-                        }],
-                    }],
-                }
-                req = urllib.request.Request(
-                    self.url, data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                await asyncio.to_thread(urllib.request.urlopen, req, timeout=5.0)
-
-        transport = _HttpTransport(endpoint)
+        transport = OtlpTransport(endpoint=endpoint)
         n = tc.export_to_otlp(transport)
         if json_mode:
             sys.stdout.write(json.dumps({

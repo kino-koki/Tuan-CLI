@@ -307,7 +307,8 @@ def _ask_mcp_elicitation(question: str, options: list[str]) -> str:
     if ask is not None:
         try:
             return str(ask(question, options) or "")
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            log.debug("mcp.plugin: ask_user 失败, 回落空答案: %s", exc)
             return ""
 
     import sys

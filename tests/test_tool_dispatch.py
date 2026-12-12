@@ -17,14 +17,19 @@
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
 
+from tuan_cli.agents import ADAPTERS
 from tuan_cli.agents.base import AgentAdapter, AgentInfo
 from tuan_cli.app import build_kernel
 from tuan_cli.core.agent import Agent
 from tuan_cli.tools import dispatch_tool
+
+#: 适配器总数 (随注册表变化, 避免硬编码「10 家」在新增代理后失效)。
+_N_ADAPTERS = len(ADAPTERS)
 from tuan_cli.tools.dispatch_tool import DispatchToolPlugin, _dispatch_handler
 
 
@@ -136,7 +141,9 @@ def test_list_with_installed_agents(dispatch_ctx, monkeypatch):
     """有代理安装: 逐行列出, 含名称/命令/版本与「已验证」徽标。"""
     monkeypatch.setattr(AgentAdapter, "detect", _fake_detect_healthy)
     out = _dispatch_handler(dispatch_ctx.ctx, op="list")
-    assert "【外部代理清单】共 10 家, 可用 10 家" in out
+    m = re.search(r"【外部代理清单】共 (\d+) 家, 可用 (\d+) 家", out)
+    assert m and int(m.group(1)) == _N_ADAPTERS, out
+    assert int(m.group(2)) >= 1
     assert "已验证" in out
     assert "Claude Code (claude-code)" in out
     assert "claude/claude-code" in out  # 候选命令
@@ -262,7 +269,9 @@ def test_status_summary(dispatch_ctx, monkeypatch):
     monkeypatch.setattr(AgentAdapter, "detect", _fake_detect_healthy)
     out = _dispatch_handler(dispatch_ctx.ctx, op="status")
     assert "【外部派活状态】" in out
-    assert "探测代理: 10 家 (可用 10, 版本校验通过 10)" in out
+    m = re.search(r"探测代理: (\d+) 家 \(可用 (\d+), 版本校验通过 (\d+)\)", out)
+    assert m and int(m.group(1)) == _N_ADAPTERS, out
+    assert int(m.group(3)) == int(m.group(2))  # 健康探测下校验通过 == 可用
     assert "默认路由 (mode=chat): claude-code" in out   # chat 权重最高
     assert str(dispatch_ctx.home) in out                # 配置目录
     assert "config.yaml" in out                         # 配置文件
@@ -272,7 +281,7 @@ def test_status_summary(dispatch_ctx, monkeypatch):
 def test_status_empty_discovery(dispatch_ctx):
     """status: 空探测时附友好指引, 不崩溃。"""
     out = _dispatch_handler(dispatch_ctx.ctx, op="status")
-    assert "探测代理: 10 家 (可用 0" in out
+    assert f"探测代理: {_N_ADAPTERS} 家 (可用 0" in out
     assert "无可用代理" in out
     assert "tuan dispatch status" in out
 

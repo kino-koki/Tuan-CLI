@@ -28,6 +28,17 @@ from .client import (
     with_context,
 )
 from .remote import normalize_remote
+from .otel import (
+    OtlpTransport,
+    build_otlp_metrics_payload,
+    build_otlp_traces_payload,
+    end_span,
+    otel_available,
+    record_counter,
+    record_span,
+    reset_counters,
+    snapshot_counters,
+)
 from .safety_events import (
     EVENT_SAFETY,
     EVENT_TOOL_DECISION,
@@ -92,6 +103,16 @@ __all__ = [
     "reset_default_telemetry_client_for_tests",
     # remote
     "normalize_remote",
+    # otel (B9 otel_metrics): 标准 OTLP exporter + payload 构建 + span/counter 采集
+    "OtlpTransport",
+    "build_otlp_traces_payload",
+    "build_otlp_metrics_payload",
+    "otel_available",
+    "record_span",
+    "end_span",
+    "record_counter",
+    "snapshot_counters",
+    "reset_counters",
     # sink
     "DEFAULT_FLUSH_INTERVAL_MS",
     "DEFAULT_FLUSH_THRESHOLD",

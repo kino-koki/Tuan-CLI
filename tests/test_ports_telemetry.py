@@ -37,18 +37,27 @@ from tuan_cli.ports.telemetry import (
     EnrichedTelemetryEvent,
     EventSink,
     EventSinkContextOptions,
+    OtlpTransport,
     TelemetryClient,
     TelemetryContextIds,
     TelemetryTransport,
     TransientTelemetryError,
     apply_server_prefix,
+    build_otlp_metrics_payload,
+    build_otlp_traces_payload,
     build_payload,
     build_user_id,
+    end_span,
     flatten_event,
     handle_status,
     is_telemetry_primitive,
     normalize_remote,
+    otel_available,
+    record_counter,
+    record_span,
+    reset_counters,
     sanitize_properties,
+    snapshot_counters,
     track,
 )
 from tuan_cli.ports.telemetry.types import TelemetryEvent
@@ -343,3 +352,134 @@ def test_default_client_module_api():
     asyncio.run(sink.flush())
     assert any(e.event == "module_event" for e in transport.sent)
     reset_default_telemetry_client_for_tests()
+
+
+# --------------------------------------------------------------------------
+# B9 otel_metrics: 标准 OTLP exporter 可达性 (OtlpTransport + payload 构建)
+# --------------------------------------------------------------------------
+def test_otel_available_is_bool():
+    """otel_available 返回 bool, 不抛 (无副作用 import)。"""
+    assert otel_available() in (True, False)
+
+
+def test_build_otlp_traces_payload_structure():
+    """traces payload 应含标准 resourceSpans/scopeSpans/spans 与 span 字段。"""
+    ev = EnrichedTelemetryEvent(
+        event="agent.run", timestamp=123.0,
+        properties={"status": "ok", "duration_ms": 10.5},
+        context={"trace_id": "aabbcc", "span_id": "dd", "parent_span_id": "ee"},
+    )
+    payload = build_otlp_traces_payload([ev], service_name="tuan_test")
+    rs = payload["resourceSpans"][0]
+    assert rs["resource"]["attributes"][0] == {
+        "key": "service.name", "value": {"stringValue": "tuan_test"}}
+    span = rs["scopeSpans"][0]["spans"][0]
+    assert span["name"] == "agent.run"
+    assert span["traceId"] == "aabbcc"
+    assert span["spanId"] == "dd"
+    assert span["parentSpanId"] == "ee"
+    assert span["kind"] == 3
+    assert span["startTimeUnixNano"] == "123000000000"
+    keys = {a["key"] for a in span["attributes"]}
+    assert {"status", "duration_ms"} <= keys
+
+
+def test_build_otlp_traces_payload_batch_shares_trace():
+    """显式 trace_id 应聚合整批到同一 trace。"""
+    evs = [
+        EnrichedTelemetryEvent(event="a", timestamp=1.0, properties={}, context={}),
+        EnrichedTelemetryEvent(event="b", timestamp=2.0, properties={}, context={}),
+    ]
+    payload = build_otlp_traces_payload(evs, trace_id="fixed123")
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    assert {s["traceId"] for s in spans} == {"fixed123"}
+
+
+def test_build_otlp_metrics_payload_structure():
+    """metrics payload 应把计数器聚合为 OTLP Sum。"""
+    payload = build_otlp_metrics_payload({"tok_used": 100, "tool_calls": 3}, "svc")
+    sums = payload["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
+    by_name = {m["name"]: m["sum"] for m in sums}
+    assert by_name["tok_used"]["value"] == 100
+    assert by_name["tool_calls"]["value"] == 3
+    assert by_name["tok_used"]["isMonotonic"] is True
+    assert by_name["tok_used"]["aggregationTemporality"] == 2
+
+
+def test_otlp_transport_send_falls_back_to_disk_on_failure(tmp_path):
+    """OTLP POST 失败应落盘, 不静默吞掉数据。"""
+    from tuan_cli.ports.telemetry.otel import _post_json
+
+    def fake_post(url, payload):
+        return False
+
+    import tuan_cli.ports.telemetry.otel as otel_mod
+    original = otel_mod._post_json
+    otel_mod._post_json = fake_post
+    try:
+        fallback = tmp_path / "fallback.jsonl"
+        tr = OtlpTransport(endpoint="http://127.0.0.1:1/v1/traces",
+                           fallback_path=str(fallback))
+        ev = EnrichedTelemetryEvent(
+            event="x", timestamp=1.0, properties={"k": "v"}, context={})
+        asyncio.run(tr.send([ev]))
+        assert fallback.exists()
+        line = fallback.read_text(encoding="utf-8").strip()
+        assert '"event": "x"' in line
+    finally:
+        otel_mod._post_json = original
+
+
+def test_otlp_transport_sample_rate_zero_drops():
+    """sample_rate=0 应丢弃全部事件 (既不发送也不落盘)。"""
+    import tuan_cli.ports.telemetry.otel as otel_mod
+
+    called = {"post": False, "disk": False}
+    original_post = otel_mod._post_json
+    original_save = otel_mod.OtlpTransport.save_to_disk
+
+    def fake_post(url, payload):
+        called["post"] = True
+        return True
+
+    def fake_save(self, events):
+        called["disk"] = True
+
+    otel_mod._post_json = fake_post
+    otel_mod.OtlpTransport.save_to_disk = fake_save
+    try:
+        tr = OtlpTransport(sample_rate=0.0)
+        ev = EnrichedTelemetryEvent(event="x", timestamp=1.0, properties={}, context={})
+        asyncio.run(tr.send([ev]))
+        assert called == {"post": False, "disk": False}
+    finally:
+        otel_mod._post_json = original_post
+        otel_mod.OtlpTransport.save_to_disk = original_save
+
+
+def test_record_counter_and_snapshot():
+    """record_counter 累计, snapshot 取快照, reset 清空。"""
+    reset_counters()
+    record_counter("tok", 5)
+    record_counter("tok", 3)
+    assert snapshot_counters() == {"tok": 8}
+    reset_counters()
+    assert snapshot_counters() == {}
+
+
+def test_span_stack_nested():
+    """record_span/end_span 支持嵌套 (LIFO 弹栈)。"""
+    import tuan_cli.ports.telemetry.otel as otel_mod
+
+    otel_mod._tls.spans = []
+    outer = record_span("outer", {"a": 1})
+    inner = record_span("inner", {"b": 2})
+    assert outer.start <= inner.start
+    assert otel_mod._current_stack() == [outer, inner]
+    end_span()
+    assert otel_mod._current_stack() == [outer]
+    end_span()
+    assert otel_mod._current_stack() == []
+    # 空栈上 end_span 安全 no-op
+    end_span()
+    assert otel_mod._current_stack() == []

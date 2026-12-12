@@ -301,6 +301,16 @@ def _exec_checkpoint_loader(node: Any, inputs: Dict[str, Any],
 
 def _exec_clip_encode(node: Any, inputs: Dict[str, Any],
                       ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """编码正/负向提示词为条件张量, 落盘 .npy。
+
+    支持 ``segments`` (可选 JSON 列表) 做**时间窗分段提示词**: 每段
+    ``{text, negative?, start_percent, end_percent}`` 独立编码, 输出
+    ``cond_segments`` (JSON 安全描述, 含每段的 .npy 路径与时间窗 meta),
+    供 ``local_ksampler`` 重建 :class:`Conditioning` 容器, 让
+    ``start_percent``/``end_percent`` 真正驱动 CFG 按采样进度选条件。
+
+    无 ``segments`` 时走单段路径 (兼容旧行为), 输出 ``cond_path``/``uncond_path``。
+    """
     workspace = _workspace_of(ctx)
     model = _model_from_inputs(node, inputs, workspace)
     text = str(node.params.get("text") or node.params.get("prompt")
@@ -309,7 +319,7 @@ def _exec_clip_encode(node: Any, inputs: Dict[str, Any],
     # 空提示词是合法输入 (ComfyUI 的负向提示词常为空), 编码空串而不是报错
     cond = model.text_encode(text)
     uncond = model.text_encode(negative)
-    return {
+    out: Dict[str, Any] = {
         "cond_path": _save_array(cond, workspace, "cond"),
         "uncond_path": _save_array(uncond, workspace, "uncond"),
         "seq_len": int(cond.shape[1]),
@@ -317,6 +327,44 @@ def _exec_clip_encode(node: Any, inputs: Dict[str, Any],
         "text": text,
         "negative": negative,
     }
+    raw_segments = node.params.get("segments") or inputs.get("segments")
+    if not raw_segments:
+        return out
+    if not isinstance(raw_segments, list):
+        raise LocalBackendError(
+            "local_clip_encode.segments 必须是列表 (fail-closed)")
+    segments = []
+    for i, seg in enumerate(raw_segments):
+        if not isinstance(seg, dict):
+            raise LocalBackendError(
+                f"segments[{i}] 必须是对象 (fail-closed)")
+        seg_text = str(seg.get("text") or "")
+        if not seg_text:
+            raise LocalBackendError(
+                f"segments[{i}].text 为空 (fail-closed)")
+        seg_cond = model.text_encode(seg_text)
+        seg_uncond = None
+        seg_neg = seg.get("negative")
+        if seg_neg is not None and str(seg_neg):
+            seg_uncond = model.text_encode(str(seg_neg))
+        meta: Dict[str, Any] = {}
+        if seg.get("start_percent") is not None:
+            meta["start_percent"] = float(seg["start_percent"])
+        if seg.get("end_percent") is not None:
+            meta["end_percent"] = float(seg["end_percent"])
+        entry: Dict[str, Any] = {
+            "cond_path": _save_array(seg_cond, workspace, f"seg_{i}_cond"),
+            "text": seg_text,
+        }
+        if seg_uncond is not None:
+            entry["uncond_path"] = _save_array(
+                seg_uncond, workspace, f"seg_{i}_uncond")
+        if meta:
+            entry.update(meta)
+        segments.append(entry)
+    out["cond_segments"] = segments
+    out["segment_count"] = len(segments)
+    return out
 
 
 def _exec_empty_latent(node: Any, inputs: Dict[str, Any],
@@ -354,11 +402,28 @@ def _exec_ksampler(node: Any, inputs: Dict[str, Any],
 
     # 条件: 上游 local_clip_encode 优先; 否则由模型现算
     cond = uncond = None
+    conding = None
     pos = inputs.get("positive")
     if isinstance(pos, dict) and pos.get("cond_path"):
         cond = _load_array(pos, workspace, key="cond_path")
         if pos.get("uncond_path"):
             uncond = _load_array(pos, workspace, key="uncond_path")
+        # 时间窗分段: 上游 local_clip_encode 给了 cond_segments (JSON 安全),
+        # 重建 Conditioning 容器, 让 start_percent/end_percent 真正驱动 CFG
+        # 按采样进度选条件 (而不是被 _load_array 丢成裸张量)。
+        segments = pos.get("cond_segments")
+        if isinstance(segments, list) and segments:
+            from .conditions import Conditioning
+            entries = []
+            for i, seg in enumerate(segments):
+                if not isinstance(seg, dict):
+                    raise LocalBackendError(
+                        f"cond_segments[{i}] 不是对象 (fail-closed)")
+                seg_cond = _load_array(seg, workspace, key="cond_path")
+                meta = {k: float(seg[k]) for k in ("start_percent", "end_percent")
+                        if k in seg}
+                entries.append((seg_cond, meta))
+            conding = Conditioning(entries)
     neg = inputs.get("negative_cond") or inputs.get("negative")
     if isinstance(neg, dict) and neg.get("cond_path"):
         uncond = _load_array(neg, workspace, key="cond_path")
@@ -390,11 +455,15 @@ def _exec_ksampler(node: Any, inputs: Dict[str, Any],
         prompt, negative, width=width, height=height,
         steps=int(p.get("steps") or 20), cfg=float(p.get("cfg") or 7.0),
         seed=seed,
+        # 时间窗分段时传 Conditioning 容器 (而非裸 cond), 让后端 select_at 生效;
+        # 否则传裸张量 (旧路径)。
+        cond=conding if conding is not None else cond,
+        uncond=uncond,
         sampler_name=str(p.get("sampler_name") or p.get("sampler") or "euler"),
         scheduler=str(p.get("scheduler") or p.get("scheduler_name") or "normal"),
         denoise=float(p.get("denoise") or 1.0),
         batch_size=max(1, int(p.get("batch_size") or 1)),
-        latents=latents, cond=cond, uncond=uncond,
+        latents=latents,
         callback=_sampling_callback(ctx, node, int(p.get("steps") or 20)))
     latent = result["latent"]
     return {

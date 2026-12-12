@@ -172,14 +172,15 @@ class IpcClient:
                 text = line.rstrip("\r\n")
                 if text:
                     self._stderr_tail.append(text)
-        except Exception:  # noqa: BLE001 - 管道关闭属正常退出路径
-            pass
+        except Exception as exc:  # noqa: BLE001 - 管道关闭属正常退出路径
+            log.debug("ipc_client: stderr 读取提前结束 (管道关闭, 正常): %s", exc)
 
     def _stderr_summary(self, limit: int = 600) -> str:
         """stderr 尾部摘要: 脱敏 + 去控制字符 + 限长, 供错误信息展示。"""
         try:
             raw = " | ".join(self._stderr_tail)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            log.debug("ipc_client: stderr 摘要拼接失败, 回落空: %s", exc)
             return ""
         if not raw:
             return ""

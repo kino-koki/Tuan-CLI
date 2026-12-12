@@ -34,15 +34,30 @@ WRAPPED = (
 )
 
 
+def _pythonpath_prefix() -> str:
+    """包装器调用 ``python -m tuan_cli.guard.wrap`` 时所需的 PYTHONPATH。
+
+    ``sys.executable`` 可能属于另一个环境 (如系统 Python), 而 ``tuan_cli``
+    只在源码树 / 某个 venv 的 site-packages 里。子进程的 cwd 通常是用户的
+    工作区 (临时目录), 从那里 `-m tuan_cli` 会 ModuleNotFoundError —— 实测
+    委派脚本第一条命令就被判 DENY G-UNREADABLE。这里把包所在目录显式前置。
+    """
+    return str(Path(__file__).resolve().parent.parent.parent)
+
+
 def wrapper_text(real: str, python: str) -> str:
+    pkg_root = shlex.quote(_pythonpath_prefix())
     return (
         "#!/bin/sh\n"
         "# tuan-guard PATH 包装器 (自动生成)\n"
         f'TUAN_GUARD_REAL={shlex.quote(real)}\n'
         f'TUAN_GUARD_PY={shlex.quote(python)}\n'
+        f'TUAN_GUARD_PKG={pkg_root}\n'
         'if [ -z "$TUAN_GUARD_PORT" ] || [ -z "$TUAN_GUARD_TOKEN" ]; then\n'
         '  exec "$TUAN_GUARD_REAL" "$@"\n'   # 没有代理环境 = 不是被委派的子进程, 原样放行
         "fi\n"
+        # 保证 python 能在任意 cwd 下 import 到 tuan_cli
+        'export PYTHONPATH="$TUAN_GUARD_PKG${PYTHONPATH:+:$PYTHONPATH}"\n'
         'exec "$TUAN_GUARD_PY" -m tuan_cli.guard.wrap "$TUAN_GUARD_REAL" "$@"\n'
     )
 
@@ -119,7 +134,12 @@ def main(argv: list[str] | None = None) -> int:
             # bash 有 BASH_ENV 钩子, 逐条判更准 (`bash -c "a; b"` 里 b 危险时,
             # a 已经被执行过、有副作用, 整条拒会把正常脚本全废掉)。
             os.execv(real, [real] + rest)
-    cmd = shlex.join([real] + rest)
+    # 裁决用「用户实际输入的命令名」而不是 PATH 解析后的绝对路径:
+    # 用户写的是 `rm -rf build`, 包装器把它解析成 /usr/bin/rm 或
+    # D:\Git\usr\bin\rm.exe; 若把绝对路径交给策略, 会被判成
+    # E-UNREVIEWED-EXEC「执行工作区外未审的程序」, 所有经 PATH 的正常
+    # 工具 (rm/git/curl...) 一律被拒。执行仍然用 real 绝对路径。
+    cmd = shlex.join([_prog_key(real) or os.path.basename(real)] + rest)
     try:
         from .client import check_command
 

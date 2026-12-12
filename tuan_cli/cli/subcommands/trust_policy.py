@@ -165,6 +165,8 @@ def register_trust_policy(sub: Any) -> None:
         "--endpoint", default=None,
         help="OTLP HTTP 接收端 URL (如 http://localhost:4318/v1/traces)",
     )
+    tot.add_argument("--metrics", action="store_true",
+                     help="导出进程内计数器到 OTLP Metrics (Sum), 而非 traces")
     tot.add_argument("--clear", action="store_true",
                      help="清空本进程遥测缓冲 (防内存/磁盘无限增长)")
     tot.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")

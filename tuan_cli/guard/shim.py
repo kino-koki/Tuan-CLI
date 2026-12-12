@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-SHIM_VERSION = "5"
+SHIM_VERSION = "6"
 
 
 SHIM_TEMPLATE = r"""# tuan-guard shim v__VERSION__  (由 `tuan guard shim` 生成, 手改会被覆盖)
@@ -27,6 +27,13 @@ if [ -n "$TUAN_GUARD_PORT" ] && [ -n "$TUAN_GUARD_TOKEN" ]; then
   : "${TUAN_GUARD_DIR:=/tmp/tuan-guard-$(id -u)}"
   export TUAN_GUARD_DIR
   [ -d "$TUAN_GUARD_DIR" ] || { mkdir -p "$TUAN_GUARD_DIR" 2>/dev/null && chmod 700 "$TUAN_GUARD_DIR" 2>/dev/null; }
+
+  _tuan_g_cleanup() {
+    # 清理自己的命令文件: 子 shell 里摘掉 guard 变量 → PATH 包装器直接 exec
+    # 真正的 rm, 不会为「清理临时文件」再问一次代理 (否则这条 rm 自己也会被
+    # 判成 E-PROTECTED-DELETE, 往 stderr 打一条假拒绝)。
+    ( unset TUAN_GUARD_PORT TUAN_GUARD_TOKEN; command rm -f "$1" ) 2>/dev/null
+  }
 
   _tuan_g_check() {
     # 递归上锁: 钩子内部执行的命令也会触发 DEBUG
@@ -78,7 +85,7 @@ if [ -n "$TUAN_GUARD_PORT" ] && [ -n "$TUAN_GUARD_TOKEN" ]; then
     if ! { printf 'CHECK %s %s %s\n' "$TUAN_GUARD_TOKEN" "$_f" "$PWD" >&3 \
            && IFS= read -r _ans <&3; } \
          3<>"/dev/tcp/${TUAN_GUARD_HOST:-127.0.0.1}/$TUAN_GUARD_PORT" 2>/dev/null; then
-      rm -f "$_f"
+      _tuan_g_cleanup "$_f"
       _TUAN_G_IN=
       _ans=""
       if [ "${TUAN_GUARD_FAILCLOSED:-1}" = "1" ]; then
@@ -87,7 +94,7 @@ if [ -n "$TUAN_GUARD_PORT" ] && [ -n "$TUAN_GUARD_TOKEN" ]; then
       fi
       return 0
     fi
-    rm -f "$_f"
+    _tuan_g_cleanup "$_f"
     _TUAN_G_IN=
     _word="${_ans%% *}"
     case "$_word" in

@@ -765,8 +765,10 @@ def _run_turn(agent: Any, user_input: str, config: Config, stream: bool | None =
     try:
         if agent.context_manager.needs_compact(agent.messages):
             agent.messages, _ = agent.context_manager.compact_if_needed(agent.messages)
-    except Exception:  # noqa: BLE001
-        pass  # idle 预压缩非致命, 失败留给下次提交的常规压缩兜底
+    except Exception as exc:  # noqa: BLE001
+        # idle 预压缩非致命, 失败留给下次提交的常规压缩兜底 (留日志便于排查)
+        logging.getLogger(__name__).debug(
+            "cmd_chat: idle 预压缩失败 (非致命, 已降级): %s", exc)
     return _maybe_auto_handoff(agent, config, _ws, session_id, bare=bare)
 
 

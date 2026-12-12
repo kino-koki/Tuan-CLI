@@ -333,7 +333,8 @@ class SkillManager:
         try:
             from . import integrity as _integrity
             return _integrity.policy(self.config).get("key", "")
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            log.debug("skills.manager: 取签名种子失败, 回落空: %s", exc)
             return ""
 
     @staticmethod
