@@ -114,13 +114,22 @@ class WebAuthStore:
         }
 
     def get_token(self, cookie_value: Optional[str]) -> Optional[str]:
-        """取某会话的 GitHub token (供服务端发起 API 调用), 无效 → None。"""
+        """取某会话的 GitHub token (供服务端发起 API 调用), 无效 → None。
+
+        与 :meth:`verify_session` 保持同一过期语义: 过期记录**读时即删**
+        (fail-closed, 防含 token 的会话记录残留磁盘)。
+        """
         if not cookie_value:
             return None
         sid = cookie_value.strip()
         with self._lock:
             rec = self._sessions.get(sid)
-            if rec is None or int(rec.get("expires_at") or 0) <= int(time.time()):
+            if rec is None:
+                return None
+            if int(rec.get("expires_at") or 0) <= int(time.time()):
+                # 过期: 读时即删, 与 verify_session 一致, 不残留含 token 的记录。
+                del self._sessions[sid]
+                self._save()
                 return None
             return rec.get("token") or None
 

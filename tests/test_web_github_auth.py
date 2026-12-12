@@ -89,6 +89,27 @@ def test_webauthstore_persists_across_instances(tmp_path):
     assert WebAuthStore(f).verify_session(sid)["login"] == "alice"
 
 
+def test_webauthstore_get_token_cleans_expired(tmp_path):
+    """get_token 遇过期会话必须读时即删 (与 verify_session 同语义)。
+
+    实证缺陷: get_token 检查过期但从不清理 —— 过期的、含 GitHub token 的
+    会话记录永久残留磁盘; 且与 verify_session 的清理行为不一致。
+    """
+    store = WebAuthStore(tmp_path / ".tuan" / "web_auth.json")
+    sid = store.create_session(_FAKE_USER, _FAKE_TOKEN)
+    assert store.get_token(sid) == _FAKE_TOKEN
+    # 手动把过期时间拨到过去
+    with store._lock:
+        store._sessions[sid]["expires_at"] = int(time.time()) - 10
+    assert store.get_token(sid) is None
+    # 过期记录已被删除 (不残留磁盘)
+    assert sid not in store._sessions
+    assert store.verify_session(sid) is None
+    # 磁盘上的文件也不含该会话
+    saved = json.loads((tmp_path / ".tuan" / "web_auth.json").read_text(encoding="utf-8"))
+    assert sid not in saved
+
+
 # ================================================================ Cookie 编解码
 
 def test_set_cookie_flags():
