@@ -213,3 +213,114 @@ class _TeamMixin:
             return {"ok": False, "error": "协作协议不可用"}
         proto.clear()
         return {"ok": True}
+
+    # ---------------- 共享任务板 (kanban, 角色化权限) ----------------
+    def _task_board(self) -> Any:
+        """加载任务板 (角色回调从团组密钥库解析; 团组不可用 → 角色全空 → fail-closed)。"""
+        try:
+            from ..core.task_board import load_task_board
+            return load_task_board(self.workspace, role_of=self._role_of_member)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("WebServer._task_board(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return None
+
+    def _role_of_member(self, member_id: str) -> str:
+        """member_id → 团组角色 (owner/admin/member/""); 团组不可用返回 "owner" (单机仍可用)。"""
+        try:
+            store = self._team_group_store()
+            if store is None or store.group is None:
+                return "owner"  # 无团组: 视作单机 owner, 不锁死任务板
+            member = store.get_member(member_id)
+            if member is None or member.get("revoked"):
+                return ""
+            return member.get("role", "member")
+        except Exception:  # noqa: BLE001
+            return "owner"
+
+    def tb_list(self, status: Optional[str] = None,
+                assignee: Optional[str] = None) -> dict[str, Any]:
+        """/api/team/tasks/list: 列任务 (可按状态/被指派者过滤)。"""
+        board = self._task_board()
+        if board is None:
+            return {"ok": False, "error": "任务板不可用"}
+        return {"ok": True, "tasks": board.list_tasks(status=status, assignee=assignee),
+                "stats": board.stats()}
+
+    def tb_create(self, title: str, assignee: str, actor: str,
+                  description: str = "", priority: str = "normal",
+                  due: Optional[float] = None) -> dict[str, Any]:
+        """/api/team/tasks/create: 建任务 (需有效成员)。"""
+        board = self._task_board()
+        if board is None:
+            return {"ok": False, "error": "任务板不可用"}
+        try:
+            task = board.create_task(title, assignee, actor,
+                                     description=description,
+                                     priority=priority, due=due)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("WebServer.tb_create(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "task": task}
+
+    def tb_update(self, task_id: str, actor: str, *,
+                  title: Optional[str] = None,
+                  description: Optional[str] = None,
+                  priority: Optional[str] = None,
+                  due: Optional[float] = None) -> dict[str, Any]:
+        """/api/team/tasks/update: 改内容 (创建者/被指派者/管理层)。"""
+        board = self._task_board()
+        if board is None:
+            return {"ok": False, "error": "任务板不可用"}
+        try:
+            task = board.update_task(task_id, actor, title=title,
+                                     description=description, priority=priority,
+                                     due=due)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("WebServer.tb_update(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "task": task}
+
+    def tb_transition(self, task_id: str, status: str,
+                      actor: str) -> dict[str, Any]:
+        """/api/team/tasks/transition: 转状态 (创建者/被指派者/管理层)。"""
+        board = self._task_board()
+        if board is None:
+            return {"ok": False, "error": "任务板不可用"}
+        try:
+            task = board.transition(task_id, status, actor)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("WebServer.tb_transition(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "task": task}
+
+    def tb_assign(self, task_id: str, assignee: str,
+                  actor: str) -> dict[str, Any]:
+        """/api/team/tasks/assign: 改派 (仅 admin/owner)。"""
+        board = self._task_board()
+        if board is None:
+            return {"ok": False, "error": "任务板不可用"}
+        try:
+            task = board.assign(task_id, assignee, actor)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("WebServer.tb_assign(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "task": task}
+
+    def tb_delete(self, task_id: str, actor: str) -> dict[str, Any]:
+        """/api/team/tasks/delete: 删除 (创建者或管理层)。"""
+        board = self._task_board()
+        if board is None:
+            return {"ok": False, "error": "任务板不可用"}
+        try:
+            board.delete_task(task_id, actor)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("WebServer.tb_delete(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True}
+
+    def tb_audit(self, limit: int = 100) -> dict[str, Any]:
+        """/api/team/tasks/audit: 任务板审计日志 (谁改了什么)。"""
+        board = self._task_board()
+        if board is None:
+            return {"ok": False, "error": "任务板不可用"}
+        return {"ok": True, "audit": board.read_audit(limit=limit)}

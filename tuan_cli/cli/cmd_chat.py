@@ -758,6 +758,15 @@ def _run_turn(agent: Any, user_input: str, config: Config, stream: bool | None =
     if config.get("ui.show_token_usage", True):
         ui.usage(agent.total_usage)
     console.print()
+    # B8 idle_compaction: 本轮回答已渲染、用户进入"阅读回答"的空闲窗口。
+    # 若上下文已越过压缩阈值, 此刻提前压缩 (而非等下次提交), 让下一轮
+    # 提交更顺畅 —— 对标 Claude Code 的空闲预压缩。幂等安全: 压缩后
+    # needs_compact 为假, 再次调用 compact_if_needed 不会重复折叠。
+    try:
+        if agent.context_manager.needs_compact(agent.messages):
+            agent.messages, _ = agent.context_manager.compact_if_needed(agent.messages)
+    except Exception:  # noqa: BLE001
+        pass  # idle 预压缩非致命, 失败留给下次提交的常规压缩兜底
     return _maybe_auto_handoff(agent, config, _ws, session_id, bare=bare)
 
 
