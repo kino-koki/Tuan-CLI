@@ -517,8 +517,21 @@ D13 = (
 # ---------------------------------------------------------------- 14 可观测 / 模型 / 成本
 D14 = (
     M("otel_metrics", "observability_models", "OpenTelemetry metrics / events / spans",
-      STATUS_PARTIAL, ("tuan_cli/core/telemetry.py", "tuan_cli/arch/observability.py"),
-      "有遥测与可观测模块，但缺 CC 对等的 OTel exporter 与标准事件 schema", "B9"),
+      STATUS_PARTIAL, ("tuan_cli/core/telemetry.py", "tuan_cli/arch/observability.py",
+                       "tuan_cli/ports/telemetry/otel.py",
+                       "tuan_cli/ports/telemetry/safety_events.py",
+                       "tuan_cli/cli/cmd_telemetry.py",
+                       "tests/test_ports_telemetry.py", "tests/test_cmd_telemetry.py"),
+      "标准 OTel exporter 已落地并接线：``ports/telemetry/otel.py`` 提供 ``OtlpTransport`` "
+      "(真实 opentelemetry SDK 或零依赖 urllib OTLP/HTTP 回退, traces + metrics), "
+      "``build_otlp_traces_payload`` / ``build_otlp_metrics_payload`` 产标准 proto-json, "
+      "``record_span`` / ``record_counter`` 便捷采集; ``tuan telemetry otlp --endpoint`` "
+      "已从内联构造切到真实 ``OtlpTransport``(不再缺 traceId/spanId/parentSpanId), "
+      "并新增 ``--metrics`` 导出计数器到 OTLP Metrics; ``ports/telemetry/__init__`` 已导出 "
+      "上述 API 使外部可消费; ``safety_event_otel`` 另补 ``claude_code.safety_event`` / "
+      "``tool_decision`` 标准事件 schema。**仍为 partial 的硬理由**: span/metric 采集是 "
+      "本地便捷层, 未按 CC 语义把每次 Agent 循环/工具调用/模型请求映射成统一 OTel span 树 "
+      "并逐模型聚合 metric; 且导出默认关闭(需显式 --endpoint/--metrics), 无自动导出调度", "B9"),
     M("settings_layers", "observability_models", "user / project / local / managed settings layers",
       STATUS_ALIGNED, ("tuan_cli/config/",), "配置分层已在"),
     M("cost_budget", "observability_models", "/cost, /usage, --max-budget-usd, status line cost",

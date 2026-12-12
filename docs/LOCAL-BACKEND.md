@@ -221,11 +221,16 @@ SaveImage / PreviewImage。`ckpt_name` 会原样填入 `model_path` 并提示改
 ## 8. 诚实边界
 
 - 当前支持 **ONNX** 与 **TorchScript** 模型；标准 `.safetensors` checkpoint
-  需要先导出 ONNX/TorchScript（原生 checkpoint 加载器后续补）。
+  需要先导出 ONNX/TorchScript。依赖无关读取器 `tuan_cli/local/safetensors_io.py`
+  已实现（零依赖、不引入 `safetensors` 包的重依赖，`GET /api/local/safetensors`
+  体检），但**完整推理链路仍需真实权重验证**，故未接入 `discover_models`
+  可加载清单（单文件无法自证架构，硬塞会产出后端加载不了的假阳性条目）。
 - 文本编码器只输出最终 hidden state 时，`clip_skip > 1` 会明确报错（不静默忽略）。
 - 视频能力当前是 **逐帧扩散 + ffmpeg 合成**；原生视频扩散模型
   （AnimateDiff / SVD / Wan）尚未接入。
-- `local_upscale_onnx` 当前是整图推理；超大图需要分块（tile）后续补。
+- `local_upscale_onnx` 支持分块（tile）推理：`tile_size>0` 时按 tile + halo
+  切块再拼回整图（ComfyUI 同款策略），防整图推理爆显存；`tile_size=0`（默认）
+  为整图推理。
 - CPU 推理速度取决于模型大小与步数；工作台建议用异步「后台运行」。
 - 缺 ORT/模型文件/tokenizer 一律 fail-closed，不返回假产物。
 

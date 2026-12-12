@@ -200,6 +200,54 @@ def test_graph_vae_encode_then_sample(tiny_root, tmp_path):
     assert out["results"]["sample"]["denoise"] == 0.5
 
 
+def test_graph_clip_encode_segments_wire_to_ksampler(tiny_root, tmp_path):
+    """时间窗分段: local_clip_encode.segments → local_ksampler 重建 Conditioning。
+
+    回归: 节点层此前把 conditioning 丢成裸张量 (只读 .npy), 使后端已接线的
+    start_percent/end_percent 时间窗选择 (select_at) 在节点图路径形同虚设。
+    现在 segments 走 JSON 安全描述, ksampler 重建容器并传给 model.sample。
+    """
+    data = {
+        "nodes": [
+            {"node_id": "loader", "ntype": "local_checkpoint_loader",
+             "params": {"model_path": str(tiny_root)}, "inputs": [],
+             "outputs": [_port("model")]},
+            {"node_id": "clip", "ntype": "local_clip_encode",
+             "params": {"text": "a cat",
+                        "segments": [
+                            {"text": "red sky", "start_percent": 0.0,
+                             "end_percent": 0.4},
+                            {"text": "blue ground", "start_percent": 0.6,
+                             "end_percent": 1.0},
+                        ]},
+             "inputs": [_port("model")], "outputs": [_port("conditioning")]},
+            {"node_id": "latent", "ntype": "local_empty_latent",
+             "params": {"width": 64, "height": 64, "batch_size": 1},
+             "inputs": [], "outputs": [_port("latent")]},
+            {"node_id": "sample", "ntype": "local_ksampler",
+             "params": {"steps": 4, "cfg": 7.0, "seed": 42,
+                        "sampler": "euler"},
+             "inputs": [_port("model"), _port("positive"), _port("latent")],
+             "outputs": [_port("latent")]},
+        ],
+        "edges": [
+            {"src_node": "loader", "src_port": "model",
+             "dst_node": "clip", "dst_port": "model"},
+            {"src_node": "loader", "src_port": "model",
+             "dst_node": "sample", "dst_port": "model"},
+            {"src_node": "clip", "src_port": "conditioning",
+             "dst_node": "sample", "dst_port": "positive"},
+            {"src_node": "latent", "src_port": "latent",
+             "dst_node": "sample", "dst_port": "latent"},
+        ],
+    }
+    out = run_graph(data, workspace=str(tmp_path))
+    sample = out["results"]["sample"]
+    # 容器被重建 (2 段), 时间窗真正驱动采样而非被丢弃
+    assert sample["segment_count"] == 2
+    assert "latent_path" in sample
+
+
 def test_graph_missing_model_fail_closed(tmp_path):
     data = {
         "nodes": [

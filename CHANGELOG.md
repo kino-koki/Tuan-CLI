@@ -11,6 +11,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · 全模块迭代：委派守卫 Windows 链路 + 调度/成本/知识库/会话健壮性
+
+- **`tuan cron panel [--json]`（新）**：只读统一后台面板 —— cron 守护/任务
+  （排期、上次/下次执行、是否到期）+ 后台 agent 作业（状态/PID 存活/心跳可疑）。
+  数据层 `cron/panel.py` 支持注入时钟、坏数据逐条隔离；不改任何任务状态。
+- **`CronSchedule.next_fire()`（新）+ `last_fire()` 跳表重写**：年度表达式
+  `last_fire` 从 ~430ms 降到 ~0.32ms（**1345×**），`CronStore.due()` 每个 tick
+  的调度开销同步下降；`next_fire` 为面板提供「下次执行」。跳表结果与逐分钟
+  暴力实现做差分测试锁定等价性。
+- **`tuan cost budget` 双口径**：有 `kind=usage` 记录时用真实费用求和
+  （`cost_basis=usage`），没有才退回「每决策 $0.01」估算并如实标注；
+  JSON 新增 `cost_basis` / `usage_cost_usd` / `usage_tokens` / `daily_cost_usd`，
+  月底预测天数改用 `calendar.monthrange`（不再固定 30 天）。
+- **`IpcClient` 启动失败闭合**：子进程「启动即退出」立即失败（带 rc 与脱敏后的
+  stderr 尾部），并常驻排空 stderr 防管道缓冲死锁；旧实现崩溃引擎要干等
+  60s×3 重试并把整套件拖过超时线。
+- **委派守卫 Windows 六处修复**（`guard/`）：`_pid_alive` 捕获 WinError 87
+  （旧实现让异常逃逸 → `guard_env` 静默退化为不注入任何 guard 环境）；
+  `guard_dir()` 改用 `tempfile.gettempdir()`（`Path("/tmp")` 与 Git Bash 的
+  `/tmp` 不是同一目录）；包装器注入 `PYTHONPATH`（任意 cwd 可 `-m tuan_cli`）；
+  `.exe` 后缀识别为 bash（内联脚本交给 BASH_ENV 逐条裁决）；包装器裁决用
+  用户输入的命令名而非解析后的绝对路径（否则所有 PATH 工具被判
+  E-UNREVIEWED-EXEC）；shim 清理自己的临时文件时不再触发一次假拒绝。
+- **知识库/RAG**：`ApiEmbedding` 按 `batch_size` 分片请求（端点 input 上限），
+  按 `index` 还原顺序并校验条数；`KnowledgeBase.retrieve()` 在嵌入端点不可用时
+  降级为空结果而不是把异常抛进对话主流程。
+- **审计脱敏**：敏感键下的容器整棵子树打码（`{"password": {"value": "..."}}`
+  旧实现内层键不敏感会漏明文），保留结构便于排障。
+- **会话/索引/视觉**：`SessionStore.fork()` 不再创建 `sessions/sessions` 空目录；
+  会话文件在列举与读取之间被删除时容错；`FastFileIndex` 对坏缓存（合法 JSON
+  但非对象）、只读缓存目录、workspace 外路径全部安全降级；图片编码先 `stat`
+  再读（旧实现先整文件读入再判大小）。
+- **测试**：新增 `test_ipc_client_robustness.py` / `test_cron_panel.py` /
+  `test_cron_schedule_jump.py` / `test_knowledge_embeddings.py` /
+  `test_session_store_fork.py`，并扩充 audit/vision/guard/fast-index 回归；
+  守卫与变更模块组合批次 600+ 用例通过。
+
+### 2026-12-12 · B9 otel_metrics 收尾：标准 OTel exporter 接线 + 可达性
+
+- **`tuan telemetry otlp --endpoint` 改走真实 `OtlpTransport`**
+  （`ports/telemetry/otel.py`）：此前用 `cmd_telemetry.py` 内联 `_HttpTransport`，
+  其 payload **缺 `traceId`/`spanId`/`parentSpanId`**（不是标准 OTLP span 结构），
+  且不可复用、不可测试。现切到 `OtlpTransport` —— 真实 opentelemetry SDK 或
+  零依赖 urllib OTLP/HTTP 回退，事件→OTLP span 携带完整 trace/span/parent id。
+- **新增 `--metrics` 分支**：`tuan telemetry otlp --metrics` 把进程内计数器
+  （`record_counter`）导出为 OTLP Metrics（`Sum`，`build_otlp_metrics_payload`），
+  复用 `OtlpTransport.send_metrics()`（SDK meter 或 `_post_json` 回退）。
+- **`ports/telemetry/__init__.py` 导出全部 OTel API**：`OtlpTransport`、
+  `build_otlp_traces_payload` / `build_otlp_metrics_payload`、`otel_available`、
+  `record_span` / `end_span`、`record_counter` / `snapshot_counters` /
+  `reset_counters` —— 此前这些仅存在于 `otel.py` 模块内，**外部不可达**
+  （`import` 不到），现已成为 `tuan_cli.ports.telemetry` 公共接口。
+- **诚实边界（保持 partial）**：span/metric 采集是本地便捷层，未按 CC 语义把
+  每次 Agent 循环 / 工具调用 / 模型请求映射成统一 OTel span 树并逐模型聚合
+  metric；导出默认关闭（需显式 `--endpoint` / `--metrics`），无自动导出调度。
+- **测试**：`tests/test_ports_telemetry.py` 新增 8 项（payload 结构 / 批次同
+  trace / 失败落盘 / 采样丢弃 / 计数器 / span 栈嵌套 / 可达性）；
+  `tests/test_cmd_telemetry.py` 新增 4 项（--endpoint 用真实 transport 的
+  文本与 JSON 断言、--metrics 文本与 JSON 分支）。
+
 ### 2026-12-12 · B9 safety_event_otel 收尾：安全事件标准 OTel schema 导出
 
 - **`ports/telemetry/safety_events.py` (`SafetyEventExporter`)**：对标 CC 的
@@ -123,7 +183,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_local_torch.py`（9 项 TorchScript 端到端）、
   `tests/test_comfy_compat.py`（7 项 ComfyUI workflow 转换）、
   执行引擎、图缓存/进度、分组/颜色与前端调色板完整性。相关批次 **220 项全部通过**。
-- **诚实边界**：当前只支持 ONNX 模型（`.safetensors` 原生加载器后续补）；
+- **诚实边界**：当前只支持 ONNX 模型；标准 ``.safetensors`` checkpoint 需要先转
+  ONNX —— 依赖无关读取器 ``tuan_cli/local/safetensors_io.py`` 已实现（零依赖，
+  不引入 ``safetensors`` 包的重依赖），可解析/按需读张量/体检（
+  ``GET /api/local/safetensors``），但**完整推理链路仍需真实权重验证**，故未接入
+  ``discover_models`` 可加载清单（单文件无法自证架构，硬塞会产出后端加载不了的
+  假阳性条目，违背 fail-closed）；
   视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入。
 - **`local_upscale_onnx` 分块推理**：新增 `tile_size`/`tile_pad` 参数，超大图按
   tile + halo 切块推理再拼回整图（ComfyUI 同款策略），防整图推理爆显存；

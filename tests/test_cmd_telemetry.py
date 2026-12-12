@@ -19,7 +19,7 @@ def _patch(monkeypatch, tmp_path):
 
 def _args(**kw):
     base = dict(telemetry_cmd=None, json=False, n=20, path=None,
-                endpoint=None, clear=False)
+                endpoint=None, clear=False, metrics=False)
     base.update(kw)
     return SimpleNamespace(**base)
 
@@ -227,3 +227,66 @@ class TestOtlp:
         assert rc == 0
         d = json.loads(capsys.readouterr().out)
         assert d["cleared"] is True
+
+    def test_otlp_endpoint_uses_real_transport(self, capsys, tmp_path, monkeypatch):
+        """--endpoint 应走真实 OtlpTransport (标准 OTLP span), 而非内联构造。"""
+        from tuan_cli.ports.telemetry.otel import OtlpTransport
+
+        class FakeTC:
+            _AUTO_EXPORT_THRESHOLD = 500
+            def __init__(self, home):
+                pass
+            def export_to_otlp(self, transport):
+                assert isinstance(transport, OtlpTransport)
+                assert transport.endpoint == "http://collector:4318/v1/traces"
+                return 3
+        monkeypatch.setattr("tuan_cli.core.telemetry.TelemetryCollector", FakeTC)
+        rc = P.cmd_telemetry(_args(telemetry_cmd="otlp",
+                                   endpoint="http://collector:4318/v1/traces"))
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "OTLP 投递完成" in out
+        assert "3 个事件" in out
+
+    def test_otlp_endpoint_uses_real_transport_json(self, capsys, tmp_path, monkeypatch):
+        from tuan_cli.ports.telemetry.otel import OtlpTransport
+
+        class FakeTC:
+            _AUTO_EXPORT_THRESHOLD = 500
+            def __init__(self, home):
+                pass
+            def export_to_otlp(self, transport):
+                assert isinstance(transport, OtlpTransport)
+                return 5
+        monkeypatch.setattr("tuan_cli.core.telemetry.TelemetryCollector", FakeTC)
+        rc = P.cmd_telemetry(_args(telemetry_cmd="otlp",
+                                   endpoint="http://collector:4318/v1/traces",
+                                   json=True))
+        assert rc == 0
+        d = json.loads(capsys.readouterr().out)
+        assert d["exported_events"] == 5
+        assert d["endpoint"] == "http://collector:4318/v1/traces"
+
+    def test_otlp_metrics_branch(self, capsys, tmp_path, monkeypatch):
+        """--metrics 应导出进程内计数器到 OTLP Metrics。"""
+        class FakeTC:
+            _AUTO_EXPORT_THRESHOLD = 500
+            def __init__(self, home):
+                pass
+        monkeypatch.setattr("tuan_cli.core.telemetry.TelemetryCollector", FakeTC)
+        rc = P.cmd_telemetry(_args(telemetry_cmd="otlp", metrics=True))
+        assert rc == 0
+        out = capsys.readouterr().out
+        # 无计数器: 导出成功与否都返回 0, 但走 metrics 分支输出
+        assert ("OTLP Metrics" in out) or ("无待导出计数器" in out)
+
+    def test_otlp_metrics_branch_json(self, capsys, tmp_path, monkeypatch):
+        class FakeTC:
+            _AUTO_EXPORT_THRESHOLD = 500
+            def __init__(self, home):
+                pass
+        monkeypatch.setattr("tuan_cli.core.telemetry.TelemetryCollector", FakeTC)
+        rc = P.cmd_telemetry(_args(telemetry_cmd="otlp", metrics=True, json=True))
+        assert rc == 0
+        d = json.loads(capsys.readouterr().out)
+        assert "exported_metrics" in d

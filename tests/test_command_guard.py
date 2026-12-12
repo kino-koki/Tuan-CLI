@@ -135,3 +135,37 @@ def test_prog_key_strips_windows_executable_suffix():
     assert _prog_key("BASH.EXE") == "bash"
     assert _prog_key("python.exe") == "python"
     assert _prog_key("git.cmd") == "git"
+
+
+def test_pid_alive_bogus_pid_is_false_not_exception():
+    """Windows 上 os.kill(不存在PID, 0) 抛 WinError 87; 必须返回 False。
+
+    旧实现让 OSError 逃逸 → ensure_broker 整条失败 → guard_env 退化为
+    「不注入任何 guard 环境」, 委派出去的 agent 静默失去保护。
+    """
+    from tuan_cli.guard.broker import _pid_alive
+
+    assert _pid_alive(0) is False
+    assert _pid_alive(-1) is False
+    assert _pid_alive(999_999_999) is False
+
+
+def test_wrapper_text_pins_pythonpath():
+    """包装器在任意 cwd 下都要能 import tuan_cli (否则 -m 直接 ModuleNotFound)。"""
+    from tuan_cli.guard.wrap import wrapper_text, _pythonpath_prefix
+
+    text = wrapper_text("/bin/rm", "/usr/bin/python3")
+    assert "PYTHONPATH" in text
+    assert _pythonpath_prefix() in text
+
+
+def test_guard_dir_on_windows_uses_tempdir():
+    """Windows 的 /tmp 与 MSYS 的 /tmp 不是同一目录, 不能用 Path('/tmp')。"""
+    import os
+    from tuan_cli.guard.client import guard_dir
+
+    if os.name != "nt":
+        return
+    import tempfile
+    p = guard_dir()
+    assert str(p).lower().startswith(str(tempfile.gettempdir()).lower())

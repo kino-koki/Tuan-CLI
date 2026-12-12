@@ -29,6 +29,21 @@ from .safety_redline import (
 
 log = logging.getLogger(__name__)
 
+# 模式编译缓存: 513 条 CRITICAL 超过 re 的 512 条内部缓存上限, 不显式缓存
+# 就会每条命令把整个模式库重新编译数遍 (实测 ~350ms/命令)。
+_PATTERN_CACHE: dict[Any, Any] = {}
+
+
+def _compiled(pattern: Any) -> Any:
+    """取编译后的正则 (带 IGNORECASE), 兼容传入已是 Pattern 的情况。"""
+    if hasattr(pattern, "search"):
+        return pattern
+    p = _PATTERN_CACHE.get(pattern)
+    if p is None:
+        p = re.compile(pattern, re.IGNORECASE)
+        _PATTERN_CACHE[pattern] = p
+    return p
+
 
 class SafetyEngine:
     """统一 JSONL IPC 协议的 safety 引擎"""
@@ -170,12 +185,18 @@ class SafetyEngine:
         return out
 
     def _match_patterns(self, text: str, patterns: Any) -> Any:
-        """匹配模式 (尊重用户本地黑名单减负: 被抑制的模式 label 跳过)。"""
+        """匹配模式 (尊重用户本地黑名单减负: 被抑制的模式 label 跳过)。
+
+        性能: 模式库有 513 条 CRITICAL, 超过 ``re`` 模块的 512 条缓存上限;
+        旧实现每次 ``re.search(pattern, ...)`` 都会在缓存外重新编译, 一次
+        ``score()`` 要编译 4 遍 × 600+ 条 → 实测 ~350ms/命令 (每条 shell
+        命令的安全评分都走这里)。改为模块级编译缓存后只编译一次。
+        """
         matches = []
         for pattern, label in patterns:
             if _label_suppressed(label):
                 continue
-            if re.search(pattern, text, re.IGNORECASE):
+            if _compiled(pattern).search(text):
                 matches.append(label)
         return matches
 

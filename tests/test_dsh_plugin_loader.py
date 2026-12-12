@@ -9,6 +9,7 @@ Deepseek Harness 0.2+ 插件系统":
     使 _discover 原生发现 (不被 builtin 抢占)。
 """
 
+import json
 import shutil
 from pathlib import Path
 
@@ -38,9 +39,30 @@ if _r is not None:
     BUNDLE_DIR = _r / "plugins" / "tuan-skills-bundle"
 
 
+def _bundle_deps_ready() -> bool:
+    """bundle 的 npm 依赖是否已安装 (缺依赖时跳过集成测试, 而非误报失败)。
+
+    DSH 原生插件依赖 cordis/schemastery 等 npm 包; 外部工作区未 ``npm install``
+    时 node 子进程会 ERR_MODULE_NOT_FOUND —— 这是环境缺依赖, 不是 Tuan 侧缺陷。
+    """
+    if BUNDLE_DIR is None:
+        return False
+    try:
+        deps = json.loads((BUNDLE_DIR / "package.json").read_text(encoding="utf-8")) \
+            .get("dependencies") or {}
+    except (OSError, ValueError):
+        return False
+    roots = [BUNDLE_DIR, BUNDLE_DIR.parent, BUNDLE_DIR.parent.parent]
+    return all(
+        any((root / "node_modules" / name).exists() for root in roots)
+        for name in deps
+    )
+
+
 @pytest.mark.skipif(not NODE_AVAILABLE, reason="需要 node 以加载 DSH 原生插件")
-@pytest.mark.skipif(BUNDLE_DIR is None or not (BUNDLE_DIR / "lib" / "index.js").exists(),
-                    reason="缺少 tuan-skills-bundle 原生插件")
+@pytest.mark.skipif(BUNDLE_DIR is None or not (BUNDLE_DIR / "lib" / "index.js").exists()
+                    or not _bundle_deps_ready(),
+                    reason="缺少 tuan-skills-bundle 原生插件或其 npm 依赖")
 class TestDshPluginLoader:
     def test_is_dsh_native(self):
         assert DshPluginLoader.is_dsh_native(BUNDLE_DIR)

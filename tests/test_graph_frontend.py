@@ -232,10 +232,15 @@ def test_graph_submit_and_poll_done(tmp_path):
 
 
 def _get_json(url, token):
+    import urllib.error
     import urllib.request
     req = urllib.request.Request(url, headers={"X-Tuan-Token": token})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return r.status, json.loads(r.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # 4xx/5xx 也带 JSON body (如 {ok: false, error}), 让断言能读到 error
+        return exc.code, json.loads(exc.read().decode("utf-8"))
 
 
 def test_graph_submit_bad_data(tmp_path):
@@ -324,6 +329,52 @@ def test_local_models_register_and_unload(tmp_path):
             base + "/api/local/unload", {},
             {"token": srv.api_token, "Content-Type": "application/json"})
         assert status == 200 and res["ok"] and "unloaded" in res
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_local_safetensors_inspect_endpoint(tmp_path):
+    """GET /api/local/safetensors?path=: 体检 .safetensors, 不物化张量。
+
+    坏文件/缺 path → 400 (fail-closed), 绝不返回空摘要假装成功。
+    """
+    import struct
+    import urllib.parse
+
+    # 合成一个 2 张量 safetensors
+    header = {
+        "w": {"dtype": "F32", "shape": [2, 2], "data_offsets": [0, 16]},
+        "b": {"dtype": "I64", "shape": [2], "data_offsets": [16, 32]},
+    }
+    hb = json.dumps(header).encode("utf-8")
+    st = tmp_path / "m.safetensors"
+    st.write_bytes(struct.pack("<Q", len(hb)) + hb + b"\x00" * 32)
+
+    srv = _make_server(tmp_path)
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        status, res = _get_json(
+            base + "/api/local/safetensors?path=" + urllib.parse.quote(str(st), safe=""),
+            srv.api_token)
+        assert status == 200 and res["ok"]
+        info = res["info"]
+        assert info["tensor_count"] == 2
+        assert info["data_bytes"] == 32
+        assert set(info["names"]) == {"w", "b"}
+        assert info["dtypes"] == {"F32": 1, "I64": 1}
+
+        # 缺 path → 400
+        status, res = _get_json(base + "/api/local/safetensors", srv.api_token)
+        assert status == 400 and not res["ok"]
+
+        # 坏文件 → 400
+        bad = tmp_path / "bad.safetensors"
+        bad.write_bytes(b"\x00\x01")
+        status, res = _get_json(
+            base + "/api/local/safetensors?path=" + urllib.parse.quote(str(bad), safe=""),
+            srv.api_token)
+        assert status == 400 and not res["ok"]
     finally:
         srv._httpd.shutdown()
         srv._httpd.server_close()

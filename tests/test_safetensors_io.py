@@ -15,6 +15,7 @@ import pytest
 
 from tuan_cli.local.safetensors_io import (
     SafetensorsError,
+    inspect_safetensors,
     load_safetensors,
     read_tensor,
     load_tensors,
@@ -180,3 +181,42 @@ def test_unsupported_dtype_enum(tmp_path):
     header, data = load_safetensors(p)
     np.testing.assert_array_equal(read_tensor(header, data, "w"),
                                   np.array([1.5, 2.5], dtype=np.float64))
+
+
+# ---------------------------------------------------------------------------
+# inspect_safetensors (格式层体检, 不物化张量)
+# ---------------------------------------------------------------------------
+
+def test_inspect_reports_counts_and_dtypes(tmp_path):
+    """体检返回张量计数/占用/前几个张量名, 不物化张量。"""
+    w = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
+    p = _write(tmp_path, "ins.safetensors", {
+        "w": ("F32", (2, 3, 4), w),
+        "b": ("I64", (3,), np.array([1, 2, 3], dtype=np.int64)),
+    }, metadata={"format": "pt"})
+    info = inspect_safetensors(p)
+    assert info["ok"] is True
+    assert info["tensor_count"] == 2
+    assert info["data_bytes"] == w.nbytes + 3 * 8
+    assert info["data_mb"] == round(info["data_bytes"] / 1048576.0, 2)
+    assert info["dtypes"] == {"F32": 1, "I64": 1}
+    assert set(info["names"]) == {"w", "b"}
+    assert info["has_metadata"] is True
+
+
+def test_inspect_sample_names_limits(tmp_path):
+    """sample_names=1 只列 1 个张量名; 0 不列。"""
+    p = _write(tmp_path, "ins2.safetensors", {
+        "a": ("F32", (1,), np.array([1], dtype=np.float32)),
+        "b": ("F32", (1,), np.array([2], dtype=np.float32)),
+    })
+    assert len(inspect_safetensors(p, sample_names=1)["names"]) == 1
+    assert inspect_safetensors(p, sample_names=0)["names"] == []
+
+
+def test_inspect_fail_closed_on_corrupt(tmp_path):
+    """坏文件 -> SafetensorsError (不静默返回空摘要)。"""
+    p = tmp_path / "bad.safetensors"
+    p.write_bytes(b"\x00\x01")
+    with pytest.raises(SafetensorsError, match="太短"):
+        inspect_safetensors(str(p))

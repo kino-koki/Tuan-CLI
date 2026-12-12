@@ -466,7 +466,7 @@ def _exec_ksampler(node: Any, inputs: Dict[str, Any],
         latents=latents,
         callback=_sampling_callback(ctx, node, int(p.get("steps") or 20)))
     latent = result["latent"]
-    return {
+    out: Dict[str, Any] = {
         "latent_path": _save_array(latent, workspace, "latent"),
         "shape": list(latent.shape),
         "model_path": str(model.manifest.source or model.manifest.root),
@@ -475,6 +475,9 @@ def _exec_ksampler(node: Any, inputs: Dict[str, Any],
         "sampler": result["sampler"], "scheduler": result["scheduler"],
         "denoise": result["denoise"],
     }
+    if conding is not None:
+        out["segment_count"] = len(conding.entries)
+    return out
 
 
 def _exec_vae_decode(node: Any, inputs: Dict[str, Any],

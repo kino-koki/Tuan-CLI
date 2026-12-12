@@ -1049,6 +1049,31 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "model": m.to_dict()})
             return
+        if path == "/api/local/safetensors":
+            # .safetensors 格式体检 (只读, 不物化张量): 让用户确认文件可读、
+            # 看张量计数/占用/前几个张量名。不接入 /api/local/models 可加载清单
+            # —— 单文件无法自证架构, 硬塞只会产出后端加载不了的假阳性条目。
+            qs = parse_qs(parsed.query)
+            fpath = (qs.get("path") or [""])[0]
+            try:
+                sample = int((qs.get("sample") or ["5"])[0])
+            except ValueError:
+                sample = 5
+            from ..local.safetensors_io import (
+                SafetensorsError,
+                inspect_safetensors,
+            )
+            if not fpath:
+                self._json(400, {"ok": False,
+                                  "error": "缺 path 参数 (.safetensors 路径)"})
+                return
+            try:
+                info = inspect_safetensors(fpath, sample_names=sample)
+            except SafetensorsError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "info": info})
+            return
         if path == "/api/comfy/status":
             # 本地 ComfyUI 健康探测 (供工作台顶部状态显示; 永不抛异常)
             from ..media.comfy_client import ComfyUIClient

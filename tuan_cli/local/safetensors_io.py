@@ -186,10 +186,11 @@ def inspect_safetensors(path: str | Path, *,
     names = [n for n in header if n != "__metadata__"]
     nbytes = len(data)
     per_dtype: Dict[str, int] = {}
-    for info in header.values():
-        if isinstance(info, dict):
-            dt = str(info.get("dtype") or "")
-            per_dtype[dt] = per_dtype.get(dt, 0) + 1
+    for name, info in header.items():
+        if name == "__metadata__" or not isinstance(info, dict):
+            continue
+        dt = str(info.get("dtype") or "")
+        per_dtype[dt] = per_dtype.get(dt, 0) + 1
     return {
         "path": str(p),
         "ok": True,
