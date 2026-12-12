@@ -1080,6 +1080,12 @@ _FRONTEND_HEAD = r"""<!DOCTYPE html>
   .md-job-params { font-size: var(--text-xs); color: var(--color-text-muted); margin-top: 4px;
     font-family: var(--font-mono); word-break: break-all; }
   .md-job-err { font-size: var(--text-xs); color: var(--color-danger); margin-top: 4px; }
+  .md-job-prog { margin-top: 6px; }
+  .md-job-bar { height: 6px; background: var(--color-bg-elev); border-radius: 999px; overflow: hidden; }
+  .md-job-bar > span { display: block; height: 100%; background: var(--color-accent);
+                       transition: width .25s ease; }
+  .md-job-stage { font-size: var(--text-xs); color: var(--color-text-muted); margin-top: 3px;
+                  font-family: var(--font-mono); }
   .md-preview { margin-top: 8px; }
   .md-preview img, .md-preview video, .md-preview audio { max-width: 100%; max-height: 320px;
     border-radius: var(--radius-sm); display: block; }

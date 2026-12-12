@@ -508,7 +508,19 @@ D14 = (
     M("settings_layers", "observability_models", "user / project / local / managed settings layers",
       STATUS_ALIGNED, ("tuan_cli/config/",), "配置分层已在"),
     M("cost_budget", "observability_models", "/cost, /usage, --max-budget-usd, status line cost",
-      STATUS_GAP, ("tuan_cli/cli/cmd_model.py",), "缺 token 成本计量与预算硬上限", "B9"),
+      STATUS_GAP, ("tuan_cli/cli/cmd_cost.py", "tuan_cli/cli/cmd_slash.py",
+                   "tuan_cli/cli/parser.py", "tuan_cli/models/router.py",
+                   "tuan_cli/core/loop_driver.py", "tuan_cli/core/agent.py",
+                   "tuan_cli/tui/render.py", "tests/test_tui_footer_vitals.py"),
+      "cc_ref 四项已逐项落地：(1) ``/cost`` + ``tuan cost`` 子命令族 (report/last/top/budget/trend/efficiency/json)，"
+      "真实 token 成本 = ``estimate_total_cost`` × ``models/router.py`` 真实模型定价表；"
+      "(2) ``/usage`` 同口径复用；(3) 预算硬上限 ``--max-cost`` + ``router.budget_limit``，"
+      "在 ``agent.py`` ReAct 内联与 ``loop_driver.py`` 费用安全网**双重**逐轮检查并终止；"
+      "(4) status line cost 段由 ``_cost_right_hint()`` 补齐，复用 ``agent._estimate_total_cost()`` "
+      "与 ``/cost``、硬上限判断**同源**，估算失败/无 usage 时静默降级不掀翻底栏。"
+      "**仍为 gap 的硬理由**：CLI 参数名为 ``--max-cost`` 而非 CC 的 ``--max-budget-usd`` "
+      "(功能等价但参数名不同，未擅自改名以保兼容)；且预算判断基于模型定价表**估算** USD，"
+      "非 CC 那种按 provider 账单实际结算金额累计", "B9"),
     M("feature_flags", "observability_models", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS (v2.1.319)",
       STATUS_NA, (), "CC 依赖远程 feature-flag 拉取；Tuan 无该机制，不适用而非领先"),
     M("local_models_offline", "observability_models", "Claude models / Bedrock / Vertex / Foundry",

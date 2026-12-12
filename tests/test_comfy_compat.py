@@ -82,6 +82,19 @@ def test_unknown_sampler_rejected():
         convert_api_workflow(wf)
 
 
+def test_unknown_sampler_non_strict_skips_instead_of_crashing():
+    """strict=False 遇到未支持 sampler 应跳过并记录, 而不是让整个转换崩溃。
+
+    回归: _map_node 对未支持 sampler 抛 LocalBackendError, 但调用方未捕获,
+    导致 strict=False 的「跳过并记录」承诺形同虚设 (仍炸掉转换)。
+    """
+    wf = _workflow()
+    wf["4"]["inputs"]["sampler_name"] = "dpmpp_sde"
+    out = convert_api_workflow(wf, strict=False)
+    assert all(n["node_id"] != "4" for n in out["nodes"])
+    assert any("dpmpp_sde" in w for w in out["warnings"])
+
+
 def test_empty_workflow_rejected():
     with pytest.raises(ValueError, match="非空"):
         convert_api_workflow({})

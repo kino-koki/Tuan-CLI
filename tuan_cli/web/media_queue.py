@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 import uuid
@@ -20,12 +21,24 @@ from typing import Any, Callable, Dict, List, Optional
 _MAX_HISTORY = 200
 _MAX_WORKERS = 2
 
+#: 当前任务线程的进度回调 (由 ``MediaQueue._run`` 注入, fn 内用 report_progress)。
+_PROGRESS_CB: "contextvars.ContextVar[Optional[Callable[[float, Optional[str]], None]]]" = \
+    contextvars.ContextVar("tuan_media_progress", default=None)
+
+
+def report_progress(fraction: float, stage: Optional[str] = None) -> None:
+    """在媒体执行函数内上报进度 (0..1) 与阶段文案; 无任务上下文时静默忽略。"""
+    cb = _PROGRESS_CB.get()
+    if cb is not None:
+        cb(fraction, stage)
+
 
 class MediaJob:
     """单个媒体任务的运行时状态。"""
 
     __slots__ = ("id", "kind", "params", "status", "result", "error",
-                 "created_at", "started_at", "finished_at", "future")
+                 "created_at", "started_at", "finished_at", "future",
+                 "progress", "stage", "_lock")
 
     def __init__(self, kind: str, params: dict[str, Any]) -> None:
         self.id = f"job_{uuid.uuid4().hex[:12]}"
@@ -38,8 +51,27 @@ class MediaJob:
         self.started_at: Optional[float] = None
         self.finished_at: Optional[float] = None
         self.future: Optional[Future] = None
+        self.progress = 0.0          # 0..1, 单调递增 (供前端进度条)
+        self.stage = ""              # 当前阶段文案 (如 "渲染 12/30 帧")
+        self._lock = threading.Lock()
+
+    def set_progress(self, fraction: float, stage: Optional[str] = None) -> None:
+        """更新进度 (夹到 0..1 且不回退) + 阶段文案; 线程安全, 供 fn 回调。"""
+        try:
+            f = float(fraction)
+        except (TypeError, ValueError):
+            return
+        f = 0.0 if f < 0 else (1.0 if f > 1 else f)
+        with self._lock:
+            if f > self.progress:
+                self.progress = round(f, 4)
+            if stage is not None:
+                self.stage = str(stage)[:80]
 
     def to_dict(self) -> dict[str, Any]:
+        with self._lock:
+            progress = self.progress
+            stage = self.stage
         return {
             "id": self.id, "kind": self.kind, "params": self.params,
             "status": self.status, "result": self.result, "error": self.error,
@@ -47,6 +79,8 @@ class MediaJob:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "elapsed": (self.finished_at or time.time()) - (self.started_at or self.created_at),
+            "progress": progress,
+            "stage": stage,
         }
 
 
@@ -87,16 +121,22 @@ class MediaQueue:
             return
         job.status = "running"
         job.started_at = time.time()
+        job.set_progress(0.0, "运行中")
+        # 把进度回调注入本线程上下文: fn 内 report_progress(...) 即更新 job。
+        token = _PROGRESS_CB.set(job.set_progress)
         try:
             result = fn(job.params)
             if job.status == "cancelled":
                 return
             job.result = result
             job.status = "done"
+            job.set_progress(1.0, "完成")
         except Exception as exc:  # noqa: BLE001
             job.error = str(exc)
             job.status = "error"
+            job.set_progress(job.progress, "失败")
         finally:
+            _PROGRESS_CB.reset(token)
             job.finished_at = time.time()
 
     # -- 查询 --

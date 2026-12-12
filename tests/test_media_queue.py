@@ -15,6 +15,7 @@ import shutil
 import threading
 import time
 import urllib.request
+from pathlib import Path
 
 
 def _start(tmp_path):
@@ -305,3 +306,87 @@ class TestGraphInterop:
         p = subprocess.run(["node", "--check", "-"],
                            input=js, capture_output=True, text=True)
         assert p.returncode == 0, f"图编辑器 JS 语法错误: {p.stderr[:500]}"
+
+
+class TestMediaJobProgress:
+    """MediaJob 实时进度: progress/stage + report_progress 上下文 + 前端进度条。"""
+
+    def test_clamps_and_monotonic(self):
+        from tuan_cli.web.media_queue import MediaJob
+        j = MediaJob("t2i", {})
+        assert j.progress == 0.0 and j.stage == ""
+        j.set_progress(0.3, "a")
+        j.set_progress(0.2, "b")   # 不回退, 但阶段文案更新
+        j.set_progress(1.7, "c")   # 夹到 1.0
+        assert j.progress == 1.0 and j.stage == "c"
+        j.set_progress("bad")      # 非法输入忽略
+        assert j.progress == 1.0
+
+    def test_to_dict_fields(self):
+        from tuan_cli.web.media_queue import MediaJob
+        d = MediaJob("tts", {}).to_dict()
+        assert d["progress"] == 0.0 and d["stage"] == ""
+
+    def test_report_progress_outside_job_is_silent(self):
+        from tuan_cli.web.media_queue import report_progress
+        report_progress(0.5, "noop")   # 无任务上下文: 不抛
+
+    def test_queue_reports_during_run(self):
+        from tuan_cli.web.media_queue import MediaQueue, report_progress
+
+        q = MediaQueue(max_workers=1)
+
+        def fn(p):
+            report_progress(0.4, "step")
+            time.sleep(0.25)
+            return {"ok": True}
+
+        job = q.submit("t2i", {}, fn)
+        try:
+            seen = None
+            for _ in range(60):
+                d = q.get(job.id).to_dict()
+                if d["progress"] >= 0.4:
+                    seen = d
+                    break
+                time.sleep(0.01)
+            assert seen is not None and seen["stage"] == "step"
+            for _ in range(60):
+                d = q.get(job.id).to_dict()
+                if d["status"] == "done":
+                    break
+                time.sleep(0.02)
+            assert d["status"] == "done" and d["progress"] == 1.0
+        finally:
+            q.shutdown()
+
+    def test_codeanim_progress_callback(self, tmp_path, monkeypatch):
+        from tuan_cli.web import server_media
+        calls: list = []
+        monkeypatch.setattr(server_media, "report_progress",
+                            lambda f, s=None: calls.append((round(f, 3), s)))
+
+        def fake_render(proj, out, on_progress=None, **kw):
+            for i in range(1, 5):
+                if on_progress:
+                    on_progress(i, 4)
+            Path(out).write_bytes(b"x")
+
+        monkeypatch.setattr(server_media._codeanim, "render_video", fake_render)
+        srv = server_media._MediaMixin()
+        srv.workspace = str(tmp_path)
+        fn = srv._build_media_fn("codeanim", {})
+        fn({"project_json": {"width": 16, "height": 16, "fps": 1,
+                             "duration": 1, "nodes": []},
+            "out_path": str(tmp_path / "o.mp4")})
+        fracs = [c[0] for c in calls]
+        assert 0.05 in fracs and 0.95 in fracs and 0.97 in fracs
+        assert any(s and str(s).startswith("渲染 ") for _, s in calls)
+
+    def test_frontend_progress_bar_markers(self):
+        from tuan_cli.web.frontend import FRONTEND_HTML
+        html = FRONTEND_HTML
+        for m in ("md-job-prog", "md-job-bar", "md-job-stage"):
+            assert m in html, f"缺进度条标记: {m}"
+        assert "job.progress" in html
+        assert "aria-valuenow" in html

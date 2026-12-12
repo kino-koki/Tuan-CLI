@@ -617,59 +617,55 @@ def _exec_upscale_onnx(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -
 
 def _upscale_tiled(sess: Any, arr: Any, input_name: str, rng: str,
                    tile_size: int, tile_pad: int, H: int, W: int) -> Any:
-    """分块超分: 逐 tile 加 halo 推理, 裁掉 halo, 再拼回整图。
+    """分块超分: 每个 tile 加 halo 推理后裁回核心, 拼回整图。
 
-    局部操作 (有限感受野) 下与整图推理在 tile 内部逐像素一致; 边界 tile
-    用镜像 pad 补齐 halo, 保证输出尺寸 = 整图 x 模型放大倍数。
+    超大图整图推理会爆显存 (CHANGELOG 记录的已知边界)。策略对标 ComfyUI:
+    tile 网格按 ``tile_size`` 切, 每块四周扩 ``tile_pad`` 像素 halo 再送推理,
+    取回核心区贴回画布 —— 局部操作 (Real-ESRGAN 等有限感受野) 下核心区结果
+    与整图推理逐像素一致, halo 只用于边界连续性, 不参与输出。
+
+    实现要点: 所有 tile 统一 pad 到同一固定尺寸, 因此输出尺寸一致; 先用首
+    tile (左上角) 探测输出尺寸定出放大倍数, 再逐块回填。边界不足处以边缘
+    复制 (edge) 补齐 halo。
     """
     np = require_numpy()
     pad = tile_pad
-    # 预计算每个 tile 的 (y0, y1, x0, x1) 源区间, 覆盖整图且带 halo。
-    tiles: list[tuple[int, int, int, int]] = []
-    for y0 in range(0, H, tile_size):
-        for x0 in range(0, W, tile_size):
-            sy0, sy1 = max(0, y0 - pad), min(H, y0 + tile_size + pad)
-            sx0, sx1 = max(0, x0 - pad), min(W, x0 + tile_size + pad)
-            tiles.append((sy0, sy1, sx0, sx1))
-    # 首个 tile 定输出通道/放大倍数; 其余 tile 必须一致。
-    ty0, ty1, tx0, tx1 = tiles[0]
-    sample = arr[:, :, ty0:ty1, tx0:tx1]
-    # 边界补齐: 镜像 pad 到 tile_size + 2*pad 以内 (若模型对固定输入更友好)。
+    ts = tile_size
+
     def _pad_block(block: Any, target_h: int, target_w: int) -> Any:
+        """把 tile 块边缘复制到固定尺寸 (halo 不足处补边缘像素)。"""
         bh, bw = block.shape[2], block.shape[3]
         if bh == target_h and bw == target_w:
             return block
-        ph, pw = target_h - bh, target_w - bw
-        return np.pad(block, ((0, 0), (0, 0), (0, ph), (0, pw)),
-                      mode="edge")
-    # 参考缩放: 用首个含完整内容的核心 tile 推理一次, 得到 out_h/out_w。
-    first_out = _infer_upscale(sess, sample, input_name, rng)
-    oh, ow = first_out.shape[0], first_out.shape[1]
-    canvas = np.zeros((oh, ow, 3), dtype=np.float32)
-    # 计算模型放大倍数: 核心 tile 输出 / 核心 tile 输入。
-    core_h = min(tile_size, ty1 - ty0)
-    core_w = min(tile_size, tx1 - tx0)
-    scale_y = oh / max(1, core_h)
-    scale_x = ow / max(1, core_w)
-    # 回填首 tile 核心区。
-    c0y, c0x = (ty0 - ty0) * scale_y, (tx0 - tx0) * scale_x
-    c1y, c1x = c0y + core_h * scale_y, c0x + core_w * scale_x
-    canvas[int(c0y):int(c1y), int(c0x):int(c1x)] = first_out[0:core_h, 0:core_w]
-    for sy0, sy1, sx0, sx1 in tiles[1:]:
+        return np.pad(block, ((0, 0), (0, 0),
+                              (0, max(0, target_h - bh)),
+                              (0, max(0, target_w - bw))), mode="edge")
+
+    def _block_at(y0: int, x0: int) -> Any:
+        """取源图 [y0-ts..y0+ts, x0-ts..x0+ts] 核心区, 并 pad 到固定尺寸。"""
+        sy0, sx0 = max(0, y0 - pad), max(0, x0 - pad)
+        sy1, sx1 = min(H, y0 + ts + pad), min(W, x0 + ts + pad)
         block = arr[:, :, sy0:sy1, sx0:sx1]
-        # 统一到与首 tile 相同的目标 halo 尺寸 (镜像 pad)。
-        block = _pad_block(block, min(tile_size + 2 * pad, ty1 - ty0 + pad),
-                           min(tile_size + 2 * pad, tx1 - tx0 + pad))
-        bout = _infer_upscale(sess, block, input_name, rng)
-        # 裁掉 halo: 源区间在 tile 内的核心部分。
-        c_h = min(tile_size, sy1 - sy0)
-        c_w = min(tile_size, sx1 - sx0)
-        oy = sy0 * scale_y
-        ox = sx0 * scale_x
-        oy1 = oy + c_h * scale_y
-        ox1 = ox + c_w * scale_x
-        canvas[int(oy):int(oy1), int(ox):int(ox1)] = \
-            bout[0:int(c_h * scale_y), 0:int(c_w * scale_x)]
+        return _pad_block(block, ts + 2 * pad, ts + 2 * pad)
+
+    # 首 tile 探测输出尺寸 -> 放大倍数。
+    probe = _infer_upscale(sess, _block_at(0, 0), input_name, rng)
+    oh, ow = probe.shape[0], probe.shape[1]
+    # 固定输入尺寸 (ts + 2*pad) 的输出尺寸直接给出倍数。
+    scale_y = oh / (ts + 2 * pad)
+    scale_x = ow / (ts + 2 * pad)
+    ch, cw = int(round(H * scale_y)), int(round(W * scale_x))
+    canvas = np.zeros((ch, cw, 3), dtype=np.float32)
+    oy, ox = int(round(pad * scale_y)), int(round(pad * scale_x))
+    for y0 in range(0, H, ts):
+        for x0 in range(0, W, ts):
+            out = _infer_upscale(sess, _block_at(y0, x0), input_name, rng)
+            # 画布目标区 clip 到边界 (末尾 tile 的核心会越界, 只取有效部分)。
+            gy0, gy1 = int(round(y0 * scale_y)), \
+                min(ch, int(round((y0 + ts) * scale_y)))
+            gx0, gx1 = int(round(x0 * scale_x)), \
+                min(cw, int(round((x0 + ts) * scale_x)))
+            canvas[gy0:gy1, gx0:gx1] = out[oy:oy + (gy1 - gy0), ox:ox + (gx1 - gx0)]
     return canvas
 
 

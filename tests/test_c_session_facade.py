@@ -57,6 +57,18 @@ def test_load_history(tmp_path, monkeypatch):
     assert [m["role"] for m in msgs] == ["user", "assistant"]
 
 
+def test_session_age_str_missing_file_is_safe(tmp_path):
+    """会话在列举与渲染之间被删除: 年龄展示不能抛异常拖垮列表。"""
+    ghost = tmp_path / "sessions" / "gone.jsonl"
+    assert session_store.session_age_str(ghost) == "-"
+
+
+def test_session_age_str_fresh_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("TUAN_HOME", str(tmp_path))
+    p = _make_session(tmp_path, "20261025-130000-dddddd", "新鲜")
+    assert session_store.session_age_str(p) == "刚刚"
+
+
 def test_cmd_sessions_list(capsys, tmp_path, monkeypatch):
     monkeypatch.setenv("TUAN_HOME", str(tmp_path))
     from tuan_cli.cli import cmd_sessions

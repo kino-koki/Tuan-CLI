@@ -113,12 +113,20 @@ def session_title(path: Path) -> str:
 
 
 def session_age_str(path: Path) -> str:
-    """相对时间展示 (刚刚 / N 分钟前 / N 小时前 / 绝对时间)。"""
-    delta = time.time() - path.stat().st_mtime
+    """相对时间展示 (刚刚 / N 分钟前 / N 小时前 / 绝对时间)。
+
+    会话可能在列举与渲染之间被删除 (并发 prune / 用户手动清理):
+    读不到 stat 时返回 "-", 不让整个会话列表崩掉。
+    """
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return "-"
+    delta = time.time() - mtime
     if delta < 60:
         return "刚刚"
     if delta < 3600:
         return f"{int(delta // 60)} 分钟前"
     if delta < 86400:
         return f"{int(delta // 3600)} 小时前"
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime))

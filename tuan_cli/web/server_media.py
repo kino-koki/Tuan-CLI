@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 
 from . import mh_runner as _mh_runner
 from . import code_anim_render as _codeanim
+from .media_queue import report_progress
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +55,7 @@ class _MediaMixin:
                 out = p.get("out_path") or "media/t2i_out.png"
                 out_abs = _abs(out)
                 Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                report_progress(0.05, "提交文生图请求")
                 r = DiffusionClient().text_to_image(
                     prompt=p.get("prompt") or "",
                     provider=p.get("provider") or "auto",
@@ -65,6 +67,7 @@ class _MediaMixin:
                 )
                 if "error" in r:
                     raise ValueError(r["error"])
+                report_progress(0.9, "写入图片")
                 Path(out_abs).write_bytes(r["data"])
                 return {"out_path": out_abs, "provider": r.get("provider"),
                         "model": r.get("model")}
@@ -77,6 +80,7 @@ class _MediaMixin:
                 out_abs = _abs(out)
                 Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
                 image_path = _abs(p.get("image_path") or "") if kind == "i2v" else ""
+                report_progress(0.05, "提交视频生成请求")
                 r = DiffusionClient().image_to_video(
                     prompt=p.get("prompt") or "",
                     image_path=image_path,
@@ -87,6 +91,7 @@ class _MediaMixin:
                 )
                 if "error" in r:
                     raise ValueError(r["error"])
+                report_progress(0.9, "写入视频")
                 Path(out_abs).write_bytes(r["data"])
                 return {"out_path": out_abs, "provider": r.get("provider"),
                         "model": r.get("model")}
@@ -99,6 +104,7 @@ class _MediaMixin:
                 out = p.get("out_path") or "media/tts_out.wav"
                 out_abs = _abs(out)
                 Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
+                report_progress(0.1, "合成语音")
                 return synthesize_narration(text, out_abs,
                                             voice=p.get("voice") or "",
                                             lang=p.get("lang") or "zh",
@@ -120,9 +126,11 @@ class _MediaMixin:
                 cmd = [ff, "-y", "-f", "lavfi",
                        "-i", f"{wave}=frequency={freq}:duration={dur}",
                        "-af", f"volume={vol}", out_abs]
+                report_progress(0.1, "合成音频")
                 r = subprocess.run(cmd, capture_output=True, timeout=60)
                 if r.returncode != 0:
                     raise RuntimeError(f"ffmpeg 合成失败: {r.stderr.decode('utf-8', 'replace')[:200]}")
+                report_progress(0.95, "写入音频")
                 return {"out_path": out_abs, "duration": dur, "freq": freq, "waveform": wave}
             return fn
 
@@ -141,6 +149,7 @@ class _MediaMixin:
                 fps = float(p.get("fps") or 30)
                 per = float(p.get("duration") or 1.0)  # 每图显示秒数
                 import tempfile
+                report_progress(0.1, f"准备 {len(imgs)} 帧")
 
                 def _q(pth: str) -> str:
                     s = str(Path(pth).resolve()).replace("\\", "/")
@@ -154,6 +163,7 @@ class _MediaMixin:
                         lines.append(f"duration {per}")
                     lines.append(f"file {_q(imgs[-1])}")  # 重复末帧令 duration 生效
                     listf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    report_progress(0.5, "ffmpeg 编码")
                     r = subprocess.run(
                         [ff, "-y", "-f", "concat", "-safe", "0", "-i", str(listf),
                          "-r", str(fps), "-pix_fmt", "yuv420p", out_abs],
@@ -162,6 +172,7 @@ class _MediaMixin:
                     raise RuntimeError(
                         "ffmpeg 编码失败: "
                         + r.stderr.decode("utf-8", "replace")[:200])
+                report_progress(0.95, "写入视频")
                 return {"out_path": out_abs, "images": len(imgs), "fps": fps}
             return fn
 
@@ -176,7 +187,17 @@ class _MediaMixin:
                     raise ValueError(f"codeanim project_json 非法: {err}")
                 out_abs = _abs(p.get("out_path") or "media/codeanim_out.mp4")
                 Path(out_abs).parent.mkdir(parents=True, exist_ok=True)
-                _codeanim.render_video(proj, out_abs)
+                report_progress(0.05, "校验项目")
+
+                def _on_prog(done: int, total: int) -> None:
+                    try:
+                        frac = 0.05 + 0.9 * (float(done) / max(1, int(total)))
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        frac = 0.5
+                    report_progress(frac, f"渲染 {done}/{total} 帧")
+
+                _codeanim.render_video(proj, out_abs, on_progress=_on_prog)
+                report_progress(0.97, "写入视频")
                 return {"out_path": out_abs}
             return fn
 
@@ -192,8 +213,11 @@ class _MediaMixin:
                 data = p.get("data")
                 if not isinstance(data, dict):
                     raise ValueError("graph 任务需要 data (序列化图对象, fail-closed)")
-                return run_graph(data, force=bool(p.get("force")),
-                                 workspace=workspace)
+                report_progress(0.1, "执行数据流图")
+                result = run_graph(data, force=bool(p.get("force")),
+                                   workspace=workspace)
+                report_progress(0.95, "收尾")
+                return result
             return fn
 
         raise ValueError(f"未知任务类型: {kind}")

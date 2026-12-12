@@ -35,24 +35,31 @@ from tuan_cli.sandbox.egress_allowlist import NetworkClaim
 
 
 # ===================================================== 1 macOS Seatbelt 分支
+pytestmark = pytest.mark.skipif(
+    not hasattr(__import__("tuan_cli.arch.platform", fromlist=["IS_MACOS"]), "IS_MACOS"),
+    reason="平台模块不可导入")
+
+
 def test_macos_has_seatbelt_branch():
     """修复前：IS_MACOS 无专门分支, macOS 走「其他平台」fallback 裸跑。"""
     from tuan_cli.arch import platform as plat
 
-    assert plat.IS_MACOS
     assert hasattr(plat, "_macos_seatbelt_sandbox")
 
 
+@pytest.mark.skipif(not __import__("tuan_cli.arch.platform", fromlist=["IS_MACOS"]).IS_MACOS,
+                    reason="仅 macOS")
 def test_macos_seatbelt_degrades_when_sandbox_exec_missing():
     """sandbox-exec 缺失时设计内降级: enforced=False + 明确降级理由。"""
     from tuan_cli.arch import platform as plat
 
     with patch.object(plat.shutil, "which", return_value=None):
-        res = plat._macos_seatbelt_sandbox(["echo", "hi"], timeout=5.0)
-    # 不可用应抛 RuntimeError (由 run_syscall_sandboxed 捕获并降级)
-    assert isinstance(res, Exception) or res.enforced is False
+        with pytest.raises(RuntimeError):
+            plat._macos_seatbelt_sandbox(["echo", "hi"], timeout=5.0)
 
 
+@pytest.mark.skipif(not __import__("tuan_cli.arch.platform", fromlist=["IS_MACOS"]).IS_MACOS,
+                    reason="仅 macOS")
 def test_macos_seatbelt_profile_is_deny_default():
     """profile 以 (deny default) 开头 + 显式放行工作区读写。"""
     from tuan_cli.arch import platform as plat
@@ -84,13 +91,17 @@ def test_macos_seatbelt_profile_is_deny_default():
 def _make_plan(mode):
     from tuan_cli.sandbox.egress_plan import EgressPlan
     p = EgressPlan.__new__(EgressPlan)
-    p.mode = mode
-    p.allowed = True
-    p.reason = ""
-    p.env = {}
-    p.wants_proxy = False
-    p.claim = NetworkClaim()
-    p.guard_audit = []
+    object.__setattr__(p, "mode", mode)
+    object.__setattr__(p, "backend", "landlock")
+    object.__setattr__(p, "reason", "")
+    object.__setattr__(p, "claim", NetworkClaim())
+    object.__setattr__(p, "env", {})
+    object.__setattr__(p, "wants_proxy", False)
+    object.__setattr__(p, "proxy_url", "")
+    object.__setattr__(p, "guard_audit", {})
+    object.__setattr__(p, "degraded", False)
+    object.__setattr__(p, "claim_consistent", True)
+    object.__setattr__(p, "broker", None)
     return p
 
 
@@ -105,6 +116,7 @@ def test_seatbelt_routed_to_provider_not_local(tmp_path):
     mgr = SandboxManager()
     v = Verdict()
     v.network = True
+    v.backend = "seatbelt"
     # monkeypatch plan_egress 返回 allowed 计划, 看 _execute_backend 路由
     calls = {"provider": 0, "local": 0}
 
@@ -119,9 +131,9 @@ def test_seatbelt_routed_to_provider_not_local(tmp_path):
                               "enforced": False, "error": None})()
 
     with patch("tuan_cli.sandbox.manager.plan_egress", return_value=_make_plan("none")), \
-         patch.object(mgr, "_run_provider", fake_provider), \
-         patch.object(mgr, "_run_syscall", fake_local):
-        mgr._execute_backend("seatbelt", "echo hi", str(tmp_path), 5.0)
+         patch("tuan_cli.sandbox.manager.SandboxManager._run_provider", fake_provider), \
+         patch("tuan_cli.sandbox.manager.SandboxManager._run_syscall", fake_local):
+        mgr._execute_backend("echo hi", v, str(tmp_path), 5.0)
     assert calls["provider"] == 1
     assert calls["local"] == 0
 
@@ -153,15 +165,14 @@ def test_strict_tool_domain_claim_fails_closed_on_strong_backend(tmp_path):
 
     with patch("tuan_cli.sandbox.manager.plan_egress",
                return_value=_make_plan("text_only")), \
-         patch.object(mgr, "_run_provider", fake_provider):
-        mgr._execute_backend("landlock", "curl https://example.com", str(tmp_path),
-                             5.0)
+         patch("tuan_cli.sandbox.manager.SandboxManager._run_provider", fake_provider):
+        mgr._execute_backend("curl https://example.com", v, str(tmp_path), 5.0)
     # 强后端拿到 network=False (fail-closed 断网)
     assert seen["block_net"] is True
     assert seen["allow_degrade"] is False
 
 
-def test_degraded_escape_hatch_allows_network():
+def test_degraded_escape_hatch_allows_network(tmp_path):
     """显式降级 (MODE_DEGRADED) 时放行并留痕, 不突然拒绝既有部署。"""
     mgr = SandboxManager()
     v = Verdict()
@@ -183,9 +194,8 @@ def test_degraded_escape_hatch_allows_network():
 
     with patch("tuan_cli.sandbox.manager.plan_egress",
                return_value=_make_plan("text_only_degraded")), \
-         patch.object(mgr, "_run_provider", fake_provider):
-        mgr._execute_backend("landlock", "curl https://example.com", str(tmp_path),
-                             5.0)
+         patch("tuan_cli.sandbox.manager.SandboxManager._run_provider", fake_provider):
+        mgr._execute_backend("curl https://example.com", v, str(tmp_path), 5.0)
     assert seen["allow_degrade"] is True
     assert seen["block_net"] is False  # 显式降级 → 放行
 

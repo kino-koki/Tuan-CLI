@@ -54,6 +54,7 @@ LOCAL_NODE_TYPES: tuple[str, ...] = (
     "local_vae_encode",
     "local_t2i",
     "local_img2img",
+    "local_inpaint",
     "local_frames_t2i",
     "local_frames_i2i",
     "local_model_info",
@@ -254,6 +255,8 @@ def exec_local_node(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> A
         return _exec_t2i(node, inputs, ctx)
     if ntype == "local_img2img":
         return _exec_img2img(node, inputs, ctx)
+    if ntype == "local_inpaint":
+        return _exec_inpaint(node, inputs, ctx)
     if ntype == "local_frames_t2i":
         return _exec_frames_t2i(node, inputs, ctx)
     if ntype == "local_frames_i2i":
@@ -480,6 +483,55 @@ def _exec_img2img(node: Any, inputs: Dict[str, Any],
         callback=_sampling_callback(ctx, node, int(node.params.get("steps") or 20)))
     return _image_result(result["images"], workspace, "local_i2i",
                          seed=seed_i, denoise=result["denoise"], src=path)
+
+
+def _exec_inpaint(node: Any, inputs: Dict[str, Any],
+                  ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """local_inpaint: 局部重绘 (VAE 编码 → 局部去噪 → 按遮罩合成)。
+
+    对齐 ComfyUI 的 inpainting 工作流: 原图编码到 latent, 以 denoise 强度
+    重新采样, 解码后只把遮罩区域贴回原图。遮罩为 L 图 (非零=重绘区)。
+    """
+    from PIL import Image
+
+    workspace = _workspace_of(ctx)
+    model = _model_from_inputs(node, inputs, workspace)
+    image_path = _image_path_input(node, inputs, workspace)
+    mask_path = _image_path_from(inputs.get("mask") or node.params.get("mask_path"),
+                                 workspace)
+    if not mask_path or not Path(mask_path).is_file():
+        raise LocalBackendError("local_inpaint 缺有效遮罩 (mask/mask_path) (fail-closed)")
+    prompt = str(node.params.get("prompt") or inputs.get("prompt") or "")
+    if not prompt:
+        raise LocalBackendError("local_inpaint 缺 prompt (fail-closed)")
+    image = Image.open(image_path).convert("RGB")
+    mask = Image.open(mask_path).convert("L").resize(image.size, Image.LANCZOS)
+    latents = model.encode_image(image)
+    seed_raw = node.params.get("seed")
+    seed = None
+    if seed_raw not in (None, ""):
+        try:
+            seed = int(seed_raw)
+        except (TypeError, ValueError):
+            seed = None
+    result = model.sample(
+        prompt, str(node.params.get("negative") or ""),
+        width=image.width, height=image.height,
+        steps=int(node.params.get("steps") or 20),
+        cfg=float(node.params.get("cfg") or 7.0),
+        seed=seed,
+        sampler_name=str(node.params.get("sampler") or "euler"),
+        scheduler=str(node.params.get("scheduler") or "normal"),
+        denoise=float(node.params.get("denoise") or 0.75),
+        latents=latents,
+        callback=_sampling_callback(ctx, node, int(node.params.get("steps") or 20)))
+    generated = model.decode(result["latent"])[0]
+    composite = image.copy()
+    composite.paste(generated, (0, 0), mask)
+    out = _image_result([composite], workspace, "local_inpaint",
+                        seed=seed, denoise=float(node.params.get("denoise") or 0.75),
+                        src=image_path, mask=mask_path)
+    return out
 
 
 def _exec_frames_t2i(node: Any, inputs: Dict[str, Any],

@@ -2820,13 +2820,24 @@ _FRONTEND_SCRIPT = r"""<script>
       if(pj.text) params += ' text=' + tmEsc(pj.text);
       if(pj.out_path) params += ' out=' + tmEsc(pj.out_path);
       var err = job.error ? '<div class="md-job-err">'+tmEsc(job.error)+'</div>' : '';
+      var prog = '';
+      if(job.status === 'running' || job.status === 'pending'){
+        var pct = Math.max(0, Math.min(1, (job.progress==null?0:job.progress)));
+        var stage = job.stage ? tmEsc(job.stage) : (job.status==='pending'?'排队中':'运行中');
+        prog = '<div class="md-job-prog">'
+          + '<div class="md-job-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(pct*100)+'">'
+          + '<span style="width:'+(pct*100).toFixed(0)+'%"></span></div>'
+          + '<div class="md-job-stage">'+stage+' · '+Math.round(pct*100)+'%</div></div>';
+      } else if(job.status === 'done' && job.stage){
+        prog = '<div class="md-job-stage">'+tmEsc(job.stage)+'</div>';
+      }
       var acts = '';
       if(job.status === 'pending' || job.status === 'running'){
         acts = '<div class="md-job-acts"><button class="rp-btn sm" data-md-cancel="'+tmEsc(job.id)+'" type="button">取消</button></div>';
       }
       return '<div class="md-job" data-md-id="'+tmEsc(job.id)+'">' + head
         + (params ? '<div class="md-job-params">'+params+'</div>' : '')
-        + err + (job.status === 'done' ? mdPreview(job) : '') + acts + '</div>';
+        + err + prog + (job.status === 'done' ? mdPreview(job) : '') + acts + '</div>';
     }
     function mqRender(jobs, stats){
       var q = md$('md-queue'); if(!q) return;

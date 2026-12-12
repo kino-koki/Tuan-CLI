@@ -9,7 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
-## [Unreleased] (B 线深挖 · B3/B5/B8 真实缺口补齐 + Web 工作台回归)
+## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B10 真实缺口补齐 + Web 工作台回归)
+
+### 2026-12-12 · B9 cost_budget 收尾：status line 本会话花费段
+
+- **status line cost 段 (`tuan_cli/tui/render.py` `_cost_right_hint`)**：
+  底栏右端在 `N% context left` 之前渲染 `$X.XX` 本会话累计花费，与 Claude Code
+  status line cost 对齐。数据源复用 `agent._estimate_total_cost()`，与
+  `/cost`、ReAct 内联预算、`loop_driver` 费用安全网**同源**——底栏显示值、
+  `/cost` 报告、硬上限判断三者一致，避免出现「底栏说 $1 但预算没扣」的不一致。
+- **降级契约**：无 agent / usage 为 0 / 估算抛异常时**静默隐藏该段**，绝不
+  渲染误导性的 `$0.00`，也绝不掀翻底栏（fail-closed 于「不显示」，而非崩溃）。
+  金额格式：≥$0.01 用两位小数，更小值补到四位避免 `$0.00` 误导；`·` 分隔符
+  与 context 提示共用右缘布局，窄屏放不下时整体裁剪不溢出。
+- **诚实边界**：CLI 参数名为 `--max-cost` 而非 CC 的 `--max-budget-usd`
+  （功能等价、参数名不同，未擅自改名）；预算基于模型定价表**估算** USD，
+  非 CC 按 provider 实际账单结算金额累计。两者均如实登记在 catalog note。
+- **测试**：`tests/test_tui_footer_vitals.py` 新增 6 项（显示/隐藏零成本/
+  估算异常降级/无 agent 隐藏/窄屏不溢出/次序在 context 之前）。
 
 ### 2026-12-12 · 自研本地推理后端：不依赖 ComfyUI 的 ComfyUI 式后端
 
@@ -81,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_local_image_nodes.py`（12 项图像/latent/条件/超分/模型校验）、
   `tests/test_local_torch.py`（9 项 TorchScript 端到端）、
   `tests/test_comfy_compat.py`（7 项 ComfyUI workflow 转换）、
-  执行引擎、图缓存/进度、分组/颜色与前端调色板完整性。相关批次 **215 项全部通过**。
+  执行引擎、图缓存/进度、分组/颜色与前端调色板完整性。相关批次 **216 项全部通过**。
 - **诚实边界**：当前只支持 ONNX 模型（`.safetensors` 原生加载器后续补）；
   视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入；
   `local_upscale_onnx` 暂为整图推理（超大图需分块）。

@@ -204,7 +204,16 @@ def convert_api_workflow(workflow: Any, *, strict: bool = True) -> Dict[str, Any
             continue
         class_type = str(raw_node.get("class_type") or "")
         inputs = _as_dict(raw_node.get("inputs"))
-        mapped_node = _map_node(class_type, inputs, warnings)
+        try:
+            mapped_node = _map_node(class_type, inputs, warnings)
+        except LocalBackendError as exc:
+            # _map_node 会因未支持 sampler/scheduler、非法输入抛错。
+            # strict=False 的承诺是「跳过并记录」, 不能让这类节点把整个
+            # 转换炸掉 —— 否则 strict=False 形同虚设 (只跳过返回 None 的)。
+            if strict:
+                raise
+            unsupported.append(f"{raw_id}:{class_type or '?'} ({exc})")
+            continue
         if mapped_node is None:
             unsupported.append(f"{raw_id}:{class_type or '?'}")
             continue
