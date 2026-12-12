@@ -620,7 +620,9 @@ def _exec_frames_i2i(node: Any, inputs: Dict[str, Any],
         result = model.image_to_image(
             image, prompt, negative,
             steps=int(p.get("steps") or 20), cfg=float(p.get("cfg") or 7.0),
-            denoise=float(p.get("denoise") or 0.5),
+            # 与 _exec_img2img 默认 denoise 一致 (0.75), 避免逐帧重绘默认
+            # 强度与单帧图生图分叉 —— 同源语义应同默认。
+            denoise=float(p.get("denoise") or 0.75),
             seed=None if base_seed is None else base_seed + i,
             sampler_name=str(p.get("sampler") or "euler"),
             scheduler=str(p.get("scheduler") or "normal"))
