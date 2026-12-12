@@ -226,11 +226,25 @@ class RunLog:
             return None
 
     def _prune(self) -> None:
-        """保留最近 MAX_RUNS 条, 清理最旧。"""
+        """保留最近 MAX_RUNS 条, 清理最旧。
+
+        实证缺陷: 排序键 ``p.stat().st_mtime`` 无保护 —— 若存在悬空符号链接
+        或不可读的 ``run_*.json`` (坏条目), ``stat()`` 抛 ``OSError``, 而
+        紧随其后的 ``unlink()`` 反而有 try/except, 两者不对称: 坏条目会让
+        ``record()`` 直接抛异常, 把一次**成功的图运行**的历史记录连同整条
+        运行一起丢掉 (run 端点 500)。这里对统计失败的条目跳过 (fail-closed,
+        只清理能统计的), 绝不因坏条目中断记录。
+        """
         if not self.root.exists():
             return
-        runs = sorted(self.root.glob("run_*.json"), key=lambda p: p.stat().st_mtime,
-                      reverse=True)
+        runs: list[Path] = []
+        for fp in self.root.glob("run_*.json"):
+            try:
+                fp.stat()
+            except OSError:
+                continue  # 悬空链接/不可读: 跳过, 不让坏条目中断 record()
+            runs.append(fp)
+        runs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         for fp in runs[MAX_RUNS:]:
             try:
                 fp.unlink()

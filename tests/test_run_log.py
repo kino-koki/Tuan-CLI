@@ -4,6 +4,7 @@ import json
 import threading
 import urllib.request
 import urllib.error
+from pathlib import Path
 
 import pytest
 
@@ -62,6 +63,31 @@ def test_runlog_prune_keeps_max(ws):
         rl2.record(f"g{i}", f"图{i}", True, None, {}, {"nodes": [], "edges": []})
     runs = rl2.list_runs()
     assert len(runs) <= 100
+
+
+def test_runlog_prune_skips_broken_entry(ws):
+    """实证缺陷: 悬空符号链接 (坏条目) 会让 record() 抛 FileNotFoundError。
+
+    旧 _prune 用 ``p.stat().st_mtime`` 作排序键却无保护, 而随后的 unlink()
+    反而有 try/except —— 不对称。坏条目令 stat() 抛 OSError, 直接中断
+    record(), 把一次成功的图运行的记录连同整条运行一起丢掉。修复后坏条目
+    被跳过 (fail-closed), 新记录照常落盘。
+    """
+    import os
+    rl = RunLog(ws)
+    # 预埋一个悬空 run_*.json 符号链接 (模拟损坏条目)
+    runs_dir = Path(ws) / ".tuan" / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    link = runs_dir / "run_999.json"
+    try:
+        os.symlink(str(Path(ws) / "nonexistent"), link)
+    except OSError:
+        import pytest
+        pytest.skip("当前平台不支持符号链接")
+    rec = rl.record("g", "图", True, None, {"ok_nodes": 1}, {"nodes": []})
+    assert rec["run_id"].startswith("run_")
+    runs = rl.list_runs()
+    assert any(r["graph_id"] == "g" for r in runs)
 
 
 def test_runlog_order_newest_first(ws):
