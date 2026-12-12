@@ -6,7 +6,6 @@
 - build_system_prompt 兼容入口 == stable + dynamic 拼接;
 - system_prompt_stable_hash / system_prompt_dynamic_hash 正确性。
 """
-from pathlib import Path
 
 from tuan_cli.core import prompts
 

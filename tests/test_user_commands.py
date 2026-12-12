@@ -9,7 +9,6 @@
 - 补全列表与 /help 追加。
 """
 
-import json
 
 from tuan_cli.app import build_kernel
 from tuan_cli.cli import user_commands as uc_mod

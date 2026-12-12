@@ -15,7 +15,6 @@ import shutil
 import threading
 import time
 import urllib.request
-from pathlib import Path
 
 
 def _start(tmp_path):

@@ -3,7 +3,6 @@
 验证「神经网络/在线学习器 + 规则引擎 + 分类器」多路并行判定中,
 学习器票**只收紧、绝不放行**的核心安全不变量。
 """
-import pytest
 
 from tuan_cli.core.security_classifier import SecurityClassifier, get_classifier
 from tuan_cli.core.security_learner import SecurityLearner

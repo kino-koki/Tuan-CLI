@@ -10,10 +10,8 @@
 
 from __future__ import annotations
 
-import time
 from types import SimpleNamespace
 
-import pytest
 
 from tuan_cli.core.background import BackgroundRunner
 from tuan_cli.tools import subagent_tool

@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tuan_cli.web.dispatch_server import DispatchSession, _audit, _gen_pair_code
+from tuan_cli.web.dispatch_server import DispatchSession, _gen_pair_code
 
 
 def test_pair_code_format():
@@ -30,7 +30,6 @@ def test_pair_code_uses_secrets_not_random():
     import tuan_cli.web.dispatch_server as ds
     assert hasattr(ds, "secrets")
     # 不应再 import random 用于配对码
-    import random
     # random 仍可能被间接使用（其他非安全场景），但 _gen_pair_code 不应依赖它
     with patch.object(ds.secrets, "randbelow", return_value=12345):
         assert ds._gen_pair_code() == "012345"

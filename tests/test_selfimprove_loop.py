@@ -8,13 +8,12 @@
 """
 import json
 
-import pytest
 
 from tuan_cli.core.kernel import Kernel
 from tuan_cli.config.loader import Config
 from tuan_cli.config.plugin import ConfigPlugin
 from tuan_cli.tools import ToolRegistryPlugin
-from tuan_cli.tools.base import ToolContext, Tool, PermissionPolicy
+from tuan_cli.tools.base import ToolContext, Tool
 from tuan_cli.self_improve.rulegen import RuleGenerator
 from tuan_cli.self_improve.store import SelfImproveRuleStore
 from tuan_cli.self_improve.reflector import Experience

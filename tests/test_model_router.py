@@ -1,7 +1,6 @@
 """AgentModelRouter —— 任务难度驱动的自动模型路由组件。"""
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.core.model_router import AgentModelRouter
 

@@ -16,9 +16,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
 
-from tuan_cli.core.kernel import Kernel
 from tuan_cli.tools.base import ToolContext
 from tuan_cli.tools.video_render_tool import VideoRenderPlugin, video_render
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.cli.parser import build_parser
 from tuan_cli.cli.cmd_chat import resolve_mode_from_permission

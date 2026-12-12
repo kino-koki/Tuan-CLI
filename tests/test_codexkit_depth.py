@@ -39,7 +39,6 @@ A 线 92 个既有 aligned/localized 仍无模块级探针（下一轮逐项补�
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest

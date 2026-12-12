@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 
 from tuan_cli.core.chat_handoff import (
     ChatHandoff,

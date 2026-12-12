@@ -1387,15 +1387,25 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
             ui.info(f"状态行设置失败: {exc}")
     elif head == "/output-style":
         # 输出风格 (Claude Code /output-style 同款): 无参显示当前+列出可用,
-        # 带参切换 (default/concise/explanatory/learning 或自定义文件路径)。
+        # 带参切换 (default/concise/explanatory/learning 或自定义风格名/文件路径)。
         # 持久化 config.yaml 的 ui.output_style, agent 下次构建 prompt 即生效。
         try:
+            from ..core.prompts import (
+                available_output_styles, list_global_output_styles,
+                validate_output_style_name,
+            )
+
             _STYLES = ("default", "concise", "explanatory", "learning")
             target = arg.strip()
             cur = str(config.get("ui.output_style", "default") or "default")
             if target == "":
                 ui.info(f"当前输出风格: {cur}")
-                ui.info("可用风格: " + " / ".join(_STYLES))
+                builtin, glob = available_output_styles()
+                ui.info("内置: " + " / ".join(builtin))
+                if glob:
+                    ui.info("全局(跨工作区): " + " / ".join(glob))
+                else:
+                    ui.info("全局(跨工作区): 无 (放 <name>.md 到 ~/.tuan/output-styles/ 即可跨工作区复用)")
                 ui.info("也可用 <workspace>/<文件> 或 <workspace>/.tuan/output-style.md 自定义风格文件路径")
                 ui.info("设置: /output-style <风格>; 恢复默认: /output-style default")
             elif target.lower() in _STYLES:
@@ -1409,8 +1419,19 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                     ui.info("协作学习: 留 TODO(human) 步骤让用户亲手补全")
                 else:
                     ui.info("简洁直给: 结论优先, 不铺垫")
+            elif validate_output_style_name(target):
+                # 命名风格: 优先全局目录 (~/.tuan/output-styles/<name>.md),
+                # 其次工作区文件路径; 两者皆无才落为「已设置但尚未落盘」。
+                from ..core.prompts import _GLOBAL_OUTPUT_STYLES_DIR
+
+                config.set_user("ui.output_style", target)
+                global_path = _GLOBAL_OUTPUT_STYLES_DIR / f"{target}.md"
+                if global_path.is_file():
+                    ui.info(f"输出风格已设为全局风格: {target} (~/.tuan/output-styles/{target}.md)")
+                else:
+                    ui.info(f"输出风格已设为自定义: {target} (需 ~/.tuan/output-styles/{target}.md 或 <workspace>/{target})")
             else:
-                # 自定义风格文件路径
+                # 自定义风格文件路径 (含 / 或 .md 后缀, 不是合法命名风格)
                 config.set_user("ui.output_style", target)
                 ui.info(f"输出风格已设为自定义: {target} (需 <workspace>/{target} 或 .tuan/output-style.md)")
         except Exception as exc:  # noqa: BLE001 - 输出风格异常不阻断命令

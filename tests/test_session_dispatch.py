@@ -15,7 +15,6 @@ import io
 import json
 import pathlib
 import sys
-import tempfile
 import time
 
 import pytest
@@ -24,7 +23,6 @@ _ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))
 
 from tuan_cli.cli import cmd_session  # noqa: E402
-from tuan_cli.config import home_dir  # noqa: E402
 
 
 class _NS:

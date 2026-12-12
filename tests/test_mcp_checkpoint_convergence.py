@@ -11,12 +11,11 @@
 """
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.core.tool_executor import _is_mcp_dangerous
-from tuan_cli.ext.security_gate import SecurityGate, GateVerdict
+from tuan_cli.ext.security_gate import SecurityGate
 from tuan_cli.tools.mcp.security import (
-    MCPSecurityGuard, get_mcp_security_guard,
+    get_mcp_security_guard,
 )
 
 

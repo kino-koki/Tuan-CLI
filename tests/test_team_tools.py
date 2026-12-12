@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import urllib.error
 
 import pytest
 
@@ -259,7 +258,6 @@ def test_team_http_board_and_post(tmp_path):
 
 def test_team_http_clear_requires_auth(tmp_path):
     """/api/team/clear 未登录 → 403 (fail-closed)。"""
-    import json
     import threading
     import time
     import urllib.request

@@ -275,3 +275,128 @@ def test_comfy_status_endpoint(tmp_path):
     finally:
         srv._httpd.shutdown()
         srv._httpd.server_close()
+
+
+# ---------------------------------------------------------------------------
+# 自研本地推理后端 API (status / models / register / unload)
+# ---------------------------------------------------------------------------
+
+def test_local_status_endpoint(tmp_path):
+    srv = _make_server(tmp_path)
+    try:
+        status, res = _get_json(
+            f"http://127.0.0.1:{srv.port}/api/local/status", srv.api_token)
+        assert status == 200 and res["ok"]
+        assert isinstance(res["ready"], bool)
+        assert "versions" in res and "ort_providers" in res
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_local_models_register_and_unload(tmp_path):
+    import urllib.parse
+    from _tiny_onnx import build_tiny_model
+
+    tiny = build_tiny_model(tmp_path / "tiny")
+    srv = _make_server(tmp_path)
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        status, res = _get_json(
+            base + "/api/local/models?dirs=" + urllib.parse.quote(str(tiny), safe=""),
+            srv.api_token)
+        assert status == 200 and res["ok"] and res["count"] >= 1
+        assert any(m["name"] == "tiny-sd15" for m in res["models"])
+
+        status, res = _get_json(
+            base + "/api/local/model?id=" + urllib.parse.quote(str(tiny), safe=""),
+            srv.api_token)
+        assert status == 200 and res["ok"]
+        assert res["model"]["name"] == "tiny-sd15"
+
+        status, res = _post(
+            base + "/api/local/model/register",
+            {"path": str(tiny)},
+            {"token": srv.api_token, "Content-Type": "application/json"})
+        assert status == 200 and res["ok"]
+
+        status, res = _post(
+            base + "/api/local/unload", {},
+            {"token": srv.api_token, "Content-Type": "application/json"})
+        assert status == 200 and res["ok"] and "unloaded" in res
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_frontend_has_all_local_node_types():
+    """自研本地推理节点必须同时出现在调色板与检查器元数据中。"""
+    from tuan_cli.local.nodes_image import IMAGE_NODE_TYPES
+    from tuan_cli.local.nodes_local import LOCAL_NODE_TYPES
+
+    for ntype in tuple(LOCAL_NODE_TYPES) + tuple(IMAGE_NODE_TYPES):
+        assert f'data-type="{ntype}"' in GRAPH_HTML, f"调色板缺 {ntype}"
+        assert f"{ntype}:{{i:" in GRAPH_HTML, f"检查器元数据缺 {ntype}"
+
+
+def test_graph_run_targets_subset(tmp_path):
+    """POST /api/graph/run 的 targets: 只跑目标及上游, 下游不执行。"""
+    srv = _make_server(tmp_path)
+    try:
+        graph = {
+            "nodes": [
+                {"node_id": "a", "ntype": "text", "params": {"content": "hi"},
+                 "inputs": [], "outputs": [{"name": "out", "ptype": "any"}]},
+                {"node_id": "b", "ntype": "identity", "params": {},
+                 "inputs": [{"name": "in", "ptype": "any"}],
+                 "outputs": [{"name": "out", "ptype": "any"}]},
+                {"node_id": "c", "ntype": "identity", "params": {},
+                 "inputs": [{"name": "in", "ptype": "any"}],
+                 "outputs": [{"name": "out", "ptype": "any"}]},
+            ],
+            "edges": [
+                {"src_node": "a", "src_port": "out", "dst_node": "b", "dst_port": "in"},
+                {"src_node": "b", "src_port": "out", "dst_node": "c", "dst_port": "in"},
+            ],
+        }
+        status, res = _post(
+            f"http://127.0.0.1:{srv.port}/api/graph/run",
+            {"data": graph, "graph_id": "g", "name": "g", "targets": ["b"]},
+            {"token": srv.api_token, "Content-Type": "application/json"})
+        assert status == 200 and res["ok"]
+        assert res["results"]["b"] == "hi"
+        assert "c" not in res["results"]
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()
+
+
+def test_comfy_workflow_convert_endpoint(tmp_path):
+    """POST /api/local/workflow/convert: ComfyUI API workflow → Tuan 图。"""
+    srv = _make_server(tmp_path)
+    try:
+        wf = {
+            "1": {"class_type": "CheckpointLoaderSimple",
+                  "inputs": {"ckpt_name": "sd15.safetensors"}},
+            "2": {"class_type": "CLIPTextEncode",
+                  "inputs": {"text": "a cat", "clip": ["1", 1]}},
+            "3": {"class_type": "EmptyLatentImage",
+                  "inputs": {"width": 512, "height": 512, "batch_size": 1}},
+            "4": {"class_type": "KSampler",
+                  "inputs": {"seed": 1, "steps": 4, "cfg": 1.0,
+                             "sampler_name": "euler", "scheduler": "normal",
+                             "model": ["1", 0], "positive": ["2", 0],
+                             "latent_image": ["3", 0]}},
+            "5": {"class_type": "VAEDecode",
+                  "inputs": {"samples": ["4", 0], "vae": ["1", 2]}},
+        }
+        status, res = _post(
+            f"http://127.0.0.1:{srv.port}/api/local/workflow/convert",
+            {"workflow": wf, "strict": False},
+            {"token": srv.api_token, "Content-Type": "application/json"})
+        assert status == 200 and res["ok"]
+        assert res["mapped_nodes"] == 5
+        assert any(n["ntype"] == "local_ksampler" for n in res["nodes"])
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()

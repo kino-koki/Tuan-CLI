@@ -1,11 +1,10 @@
 """代码开发子系统测试（离线、确定性、无需真实模型）。"""
 
-import pytest
 
 from tuan_cli.codedev import (
     CodeDevEngine, CodeIndex, Verifier, Decomposer, DevSpec,
 )
-from tuan_cli.codedev.verify import _parse, Diagnostic
+from tuan_cli.codedev.verify import _parse
 from tuan_cli.app import build_kernel
 from tuan_cli.tools.base import ToolContext
 

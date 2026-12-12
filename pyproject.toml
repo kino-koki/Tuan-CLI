@@ -92,6 +92,16 @@ video = ["Pillow>=10.0", "imageio-ffmpeg>=0.5"]
 # 纯 stdlib, 无额外依赖 (复用 tuan_cli._http shim)。
 # 需要用户自己设置 TOGETHER_API_KEY / OPENAI_API_KEY / STABILITY_API_KEY。
 media = []
+# local: 自研本地推理后端 (ONNX Runtime, 不依赖 ComfyUI/diffusers)。
+# 运行期需要 onnxruntime/numpy/Pillow/transformers/safetensors;
+# 导出 ONNX 模型另需 torch+onnx (见 docs/LOCAL-BACKEND.md)。
+local = [
+    "onnxruntime>=1.16",
+    "numpy>=1.24",
+    "Pillow>=10.0",
+    "transformers>=4.40",
+    "safetensors>=0.4",
+]
 # office: 反编译办公引擎 (office_engines.py) 的运行时依赖。
 # openpyxl (xlsx QA 引擎) / python-docx+defusedxml (docx 引擎) / reportlab+Pillow (pdf 引擎)。
 # 不装时各工具 handler 返回安装指引, 不影响其他能力。

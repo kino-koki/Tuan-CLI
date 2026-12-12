@@ -1,5 +1,4 @@
 """编排层测试: 5 子代理并发 + 3 层嵌套 + 冲突解决 + 人类审批。"""
-import pytest
 
 from tuan_cli.arch.orchestration import (
     AgentContext,

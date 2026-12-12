@@ -16,7 +16,6 @@ import json
 import time
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.core.messaging import (
     CrossMessage,

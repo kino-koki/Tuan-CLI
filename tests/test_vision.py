@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 from tuan_cli.config import Config
-from tuan_cli.models.base import ModelCapabilities, ModelResponse, ToolCall
+from tuan_cli.models.base import ModelCapabilities, ModelResponse
 from tuan_cli.models.anthropic import AnthropicAdapter
 from tuan_cli.core.agent import Agent
 from tuan_cli.vision import (

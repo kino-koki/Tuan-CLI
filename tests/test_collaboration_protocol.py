@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 from tuan_cli.core.collaboration_protocol import (
-    CollabMessage,
     CollaborationProtocol,
     MessagePriority,
     MessageType,

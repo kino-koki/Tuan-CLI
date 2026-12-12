@@ -12,7 +12,6 @@ import pytest
 from tuan_cli.agents.base import AgentAdapter, AgentEvent, AgentInfo, EventType
 from tuan_cli.core.team_lead import (
     DevRole,
-    TeamLead,
     default_roles,
     make_team_lead,
 )

@@ -1,10 +1,9 @@
 """/compact 与 /cost 斜杠命令 + 成本估算 (对标 Claude Code)。"""
 
-import json
 
 from tuan_cli.core.agent import Agent
 from tuan_cli.app import build_kernel
-from tuan_cli.models.base import ModelAdapter, ModelResponse
+from tuan_cli.models.base import ModelAdapter
 from tuan_cli.models.router import estimate_cost
 
 

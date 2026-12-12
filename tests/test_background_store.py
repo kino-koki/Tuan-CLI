@@ -1,6 +1,5 @@
 """跨进程后台任务 manifest 的离线测试。"""
 
-import json
 
 from tuan_cli.core.background_store import BackgroundStore
 

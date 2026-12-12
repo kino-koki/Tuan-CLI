@@ -1,8 +1,6 @@
 """可复现构建锁测试。"""
-import os
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.harden import repro_build
 

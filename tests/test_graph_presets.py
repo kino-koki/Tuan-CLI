@@ -14,12 +14,10 @@ import json
 import sys
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
-from tuan_cli.web import graph_presets as gp
 from tuan_cli.web.graph_presets import (
     PRESETS, list_presets, preset_graph, get_preset_data,
 )

@@ -1,0 +1,30 @@
+{
+  "format": "tuan-onnx-diffusion/v1",
+  "name": "example-sd15",
+  "latent_format": "sd15",
+  "prediction_type": "epsilon",
+  "timestep_mode": "sigma",
+  "components": {
+    "text_encoder": "text_encoder.onnx",
+    "unet": "unet.onnx",
+    "vae_decoder": "vae_decoder.onnx",
+    "vae_encoder": "vae_encoder.onnx"
+  },
+  "tokenizer": {
+    "type": "clip",
+    "path": "tokenizer"
+  },
+  "defaults": {
+    "width": 512,
+    "height": 512,
+    "steps": 20,
+    "cfg": 7.0,
+    "sampler": "euler",
+    "scheduler": "normal"
+  },
+  "sigma": {
+    "min": 0.0292,
+    "max": 14.6146,
+    "shift": 0.0
+  }
+}

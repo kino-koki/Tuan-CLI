@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import io
-import sys
 
 from tuan_cli.gh.native import (
-    NativeGH, GHNotInstalledError, EXIT_FORBIDDEN, classify,
+    NativeGH, GHNotInstalledError, EXIT_FORBIDDEN,
 )
 from tuan_cli.gh.policy import SafetyPolicy
 
@@ -71,7 +69,6 @@ def test_guarded_requires_confirm_noninteractive():
 
 
 def test_guarded_confirm_flag_allows_passthrough():
-    from tuan_cli.gh.native import EXIT_NEED_CONFIRM
     runner = RecordingRunner(rc=0, out="merged")
     gh = NativeGH(runner=runner, gh_path="fake-gh", interactive=False)
     rc, out, _ = gh.run(["pr", "merge", "12", "--confirm"])

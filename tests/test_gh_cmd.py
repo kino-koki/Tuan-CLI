@@ -159,7 +159,7 @@ def test_audit_empty_reports_no_records(fake_gh_env, capsys):
 
 def test_audit_renders_records(fake_gh_env, capsys, tmp_path):
     gh_cmd, _ = fake_gh_env
-    from tuan_cli.gh.audit import audit_log_path, append_event
+    from tuan_cli.gh.audit import append_event
     # 造两条审计记录
     append_event(["repo", "delete", "u/r"], "forbidden", "blocked", "x", home=tmp_path)
     append_event(["issue", "close", "5"], "guarded", "cancelled", "y", home=tmp_path)

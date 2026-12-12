@@ -13,12 +13,11 @@
 
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.core.allowed_tools import mode_tool_filter
 from tuan_cli.core.command_guard import guard_command
 from tuan_cli.core.events import EventType
-from tuan_cli.ext.security_gate import GateVerdict, SecurityGate
+from tuan_cli.ext.security_gate import SecurityGate
 from tuan_cli.memory.auto_extractor import should_extract_for_mode
 from tuan_cli.modes.policy import get_mode_policy
 

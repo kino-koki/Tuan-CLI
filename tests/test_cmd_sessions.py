@@ -1,7 +1,6 @@
 """cmd_sessions 单元测试 —— 会话列表/删除 CLI (复数)。"""
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest

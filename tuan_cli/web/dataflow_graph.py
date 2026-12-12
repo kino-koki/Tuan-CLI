@@ -24,7 +24,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 # ---------------------------------------------------------------------------
 # 端口 / 节点 / 连线 数据结构
@@ -70,6 +70,7 @@ class FlowNode:
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
     cache_hit: bool = False  # 本次是否命中缓存 (未重跑)
+    bypassed: bool = False   # 本次是否处于 bypass 透传 (对齐 ComfyUI 节点模式)
 
     def input_port(self, name: str) -> Optional[Port]:
         for p in self.inputs:
@@ -89,6 +90,7 @@ class FlowNode:
             "ntype": self.ntype,
             "status": self.status,
             "cache_hit": self.cache_hit,
+            "bypassed": self.bypassed,
             "error": self.error,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
@@ -129,6 +131,7 @@ class NodeLog:
     ntype: str
     status: str
     cache_hit: bool = False
+    bypassed: bool = False
     error: Optional[str] = None
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
@@ -139,6 +142,7 @@ class NodeLog:
             "ntype": self.ntype,
             "status": self.status,
             "cache_hit": self.cache_hit,
+            "bypassed": self.bypassed,
             "error": self.error,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
@@ -150,6 +154,48 @@ class NodeLog:
 #:   * inputs: {input_port_name: 上游输出值}
 #:   * ctx: 执行上下文 (含 force、logger、缓存键等)
 ExecFn = Callable[[FlowNode, dict[str, Any], dict[str, Any]], Any]
+
+
+# ---------------------------------------------------------------------------
+# 节点模式 (对齐 ComfyUI 的 always / mute / bypass)
+# ---------------------------------------------------------------------------
+
+def _truthy(value: Any) -> bool:
+    """宽松布尔解析 (前端可能传 "true"/"false" 字符串)。"""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in ("", "false", "0", "no", "off")
+
+
+def _node_mode(node: FlowNode) -> str:
+    """节点执行模式: ``always`` / ``mute`` / ``bypass``。
+
+    支持两种写法:
+      * ``params.bypass`` / ``params.mute`` 布尔开关 (前端按钮);
+      * ``params.mode`` = ``always`` / ``mute`` / ``never`` / ``bypass``
+        (兼容 ComfyUI 的 0/2/4 数值语义)。
+    """
+    p = node.params
+    if _truthy(p.get("mute")):
+        return "mute"
+    if _truthy(p.get("bypass")):
+        return "bypass"
+    mode = str(p.get("mode") or "").strip().lower()
+    if mode in ("mute", "never", "2"):
+        return "mute"
+    if mode in ("bypass", "4"):
+        return "bypass"
+    return "always"
+
+
+def _bypass_value(node: FlowNode, inputs: dict[str, Any]) -> Any:
+    """bypass 节点的输出: 按输入端口顺序取首个非空值 (透传语义)。"""
+    for port in node.inputs:
+        if port.name in inputs and inputs[port.name] is not None:
+            return inputs[port.name]
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -346,11 +392,30 @@ class GraphRunner:
 
     # --- 执行 ---
 
-    def run(self) -> dict[str, Any]:
-        """执行整图, 返回 {node_id: result}。含环/缺执行器则抛异常 (fail-closed)。"""
+    def run(self, targets: Optional[Iterable[str]] = None) -> dict[str, Any]:
+        """执行整图或目标子图, 返回 {node_id: result}。
+
+        ``targets`` 非空时只执行目标节点及其**全部上游** (ComfyUI 的 "运行到
+        此节点"); 未选中的节点保持 pending, 不执行也不报错。
+        含环/未知 target/缺执行器 → 抛 ValueError (fail-closed)。
+        """
         order = self.graph.topological_order()  # 环检测
         if self.exec_fn is None:  # 防御性判空 (ExecFn 为 Callable, 恒真, 用 is None 明确语义)
             raise ValueError("GraphRunner 需要 exec_fn")
+        if targets:
+            target_set = {str(t) for t in targets}
+            unknown = target_set - set(self.graph.nodes)
+            if unknown:
+                raise ValueError(f"targets 引用未知节点: {sorted(unknown)} (fail-closed)")
+            allowed: set[str] = set()
+            stack = list(target_set)
+            while stack:
+                cur = stack.pop()
+                if cur in allowed:
+                    continue
+                allowed.add(cur)
+                stack.extend(self.graph.upstream_of(cur))
+            order = [nid for nid in order if nid in allowed]
         self._logs = []
         self._results = {}
         upstream_results: dict[str, Any] = {}
@@ -369,14 +434,28 @@ class GraphRunner:
                            error="上游失败/跳过, 本节点不执行")
                 continue
 
-            node_status[nid] = "running"
-            self._mark(nid, node, "running")
-
             # 收集本节点输入: 上游输出值 (按输入端口名)
             inputs: dict[str, Any] = {}
             for e in self.graph.edges:
                 if e.dst_node == nid:
                     inputs[e.dst_port] = upstream_results.get(e.src_node, None)
+
+            # 节点模式: mute 直接跳过; bypass 透传首个非空输入 (对齐 ComfyUI)
+            mode = _node_mode(node)
+            if mode == "mute":
+                node_status[nid] = "skipped"
+                self._mark(nid, node, "skipped", error="节点已静音 (mute)")
+                continue
+            if mode == "bypass":
+                result = _bypass_value(node, inputs)
+                upstream_results[nid] = result
+                upstream_sig[nid] = self._sig(result)
+                node_status[nid] = "completed"
+                self._mark(nid, node, "completed", bypassed=True)
+                continue
+
+            node_status[nid] = "running"
+            self._mark(nid, node, "running")
 
             # 缓存键 (含上游签名)
             key = self._node_cache_key(node, upstream_results)
@@ -408,10 +487,12 @@ class GraphRunner:
         return dict(upstream_results)
 
     def _mark(self, nid: str, node: FlowNode, status: str, *,
-              error: Optional[str] = None, cache_hit: bool = False) -> None:
+              error: Optional[str] = None, cache_hit: bool = False,
+              bypassed: bool = False) -> None:
         node.status = status
         node.error = error
         node.cache_hit = cache_hit
+        node.bypassed = bypassed
         now = time.time()
         if status in ("running", "completed", "failed", "skipped"):
             if node.started_at is None:
@@ -425,19 +506,20 @@ class GraphRunner:
                 if existing.node_id == nid:
                     existing.status = status
                     existing.cache_hit = cache_hit
+                    existing.bypassed = bypassed
                     existing.error = error
                     existing.finished_at = node.finished_at
                     break
             else:
                 self._logs.append(NodeLog(
                     node_id=nid, ntype=node.ntype, status=status,
-                    cache_hit=cache_hit, error=error,
+                    cache_hit=cache_hit, bypassed=bypassed, error=error,
                     started_at=node.started_at, finished_at=node.finished_at,
                 ))
         else:
             self._logs.append(NodeLog(
                 node_id=nid, ntype=node.ntype, status=status,
-                cache_hit=cache_hit, error=error,
+                cache_hit=cache_hit, bypassed=bypassed, error=error,
                 started_at=node.started_at, finished_at=node.finished_at,
             ))
 

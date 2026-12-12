@@ -6,7 +6,6 @@ import pytest
 from tuan_cli.core.expert_agents import (
     EXPERT_ROSTER,
     Expert,
-    ExpertResult,
     ExpertTeam,
     build_team_for_task,
     suggest_expert,

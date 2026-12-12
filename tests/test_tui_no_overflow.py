@@ -15,7 +15,6 @@
 覆盖的渲染路径: 欢迎盒 / 启动屏 / 信任卡片 / 命令确认卡片 / 模型提问卡片 /
 slash 面板 / diff 面板 / 顶栏 / 底栏 / 审计面板标题 / 对话区流式与工具行。
 """
-from unittest import mock
 
 import pytest
 from prompt_toolkit.layout.controls import FormattedTextControl

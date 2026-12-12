@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 import tempfile
 
-import pytest
 
 from tuan_cli.ext.script_isolation import (
     is_script_file,
@@ -12,7 +11,6 @@ from tuan_cli.ext.script_isolation import (
     resolve_script_path,
     scan_script_for_isolation,
     check_script_isolation,
-    should_auto_isolate,
     format_isolation_summary,
 )
 

@@ -1,7 +1,6 @@
 """write_scan 模块测试: 文件内容危险命令检测。"""
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.ext.write_scan import (
     scan_content_for_danger,

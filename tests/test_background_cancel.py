@@ -7,9 +7,7 @@ worker 响应 cancel_requested、reconcile_stale 标记失败、recover_queued �
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -112,7 +110,6 @@ def _mock_runner(tmp_path: Path) -> "BackgroundRunner":
 
 
 def test_cancel_detached_kills_worker_process(monkeypatch, tmp_path):
-    from tuan_cli.core.background import BackgroundRunner
 
     killed = {}
 

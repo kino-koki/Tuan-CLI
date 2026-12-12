@@ -8,7 +8,6 @@
 import json
 import time
 
-import pytest
 
 from tuan_cli.core.kernel import Kernel
 from tuan_cli.config import Config

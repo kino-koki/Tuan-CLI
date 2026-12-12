@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 
-import pytest
 
 from tuan_cli.core.whitelist import (
     WhitelistManager, get_warning_level, make_confirm_token, MultiStageConfirm,

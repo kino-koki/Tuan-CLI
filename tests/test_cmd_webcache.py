@@ -18,7 +18,6 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 
 from tuan_cli.cli import cmd_webcache as P
 

@@ -80,24 +80,33 @@ class MyTool(Plugin):
 
 ---
 
-## ComfyUI 级视频工作台（本地或远端）
+## 自研本地推理后端（ComfyUI 级，**不依赖 ComfyUI**）
 
-`/web/graph` 是一块 ComfyUI 式数据流画布（46 种节点），本轮把**视频**链路补齐：
+`/web/graph` 是 ComfyUI 式数据流画布，而后端现在是**青小团自研**：
+Python + ONNX Runtime + PyTorch，不调用 ComfyUI，也不复制其 GPL 代码。
 
-- **本地 ComfyUI 当后端**：`comfyui_run` 走 ComfyUI 官方 HTTP API（`/prompt` →
-  `/history` → `/view`），本机装好的 Wan2.2 / AnimateDiff / SVD / ControlNet / LoRA /
-  自定义节点全部可用。用 `TUAN_COMFYUI_URL`（默认 `http://127.0.0.1:8188`）或节点
-  `server` 字段指向服务；只接受 API 格式 workflow，UI 格式会明确提示「Save (API Format)」，
-  不做猜测性转换。
-- **12 个视频专业节点**：保存/预览（VHS `VideoCombine` 语义）、抽音轨/加音轨/混音、
-  `xfade` 转场（含音频 acrossfade）、裁剪/补边/拉伸、旋转/翻转、调色（`eq`，精简
-  ffmpeg 构建自动回退 `curves`）、图片水印（九宫格/缩放/透明度）、循环、帧序列回灌
-  成片、封面图导出。全部是真实 ffmpeg 像素操作，缺 ffmpeg/输入一律 fail-closed。
-- **既有节点增强**：`video_concat` 对混合分辨率/帧率自动 scale+pad+concat 归一化；
-  `video_speed` 用 `atempo` 链保留并同步音轨；`video_trim` 新增精确切割。
-- **工作台体验**：后台跑图（`/api/graph/submit` + 轮询 + 取消）长任务不阻塞页面；
-  原始媒体上传到 `media/uploads/`；顶部实时显示 ComfyUI 在线状态。新增预置图
-  `video_pro_chain`、`video_frame_roundtrip`、`local_comfyui`。
+- **`tuan_cli/local/`**：ONNX **或 TorchScript** 执行、设备/精度/ORT provider 管理、latent 格式
+  （SD1.5 / SDXL / SD3 / Flux）、sigma 调度 + Euler/Euler-a/Heun/DDIM/DPM++ 2M/LMS、
+  CFG、conditioning 组合/区域/时间步，以及 ONNX 扩散内核
+  （文本编码 → 去噪 → VAE 解码，epsilon/v_prediction/flow → x0）。
+- **模型清单**：一个 `tuan_model.json`（`tuan-onnx-diffusion/v1`）描述
+  text_encoder / unet / vae_decoder / vae_encoder / tokenizer / latent 格式 /
+  预测类型；也支持「标准三件套 ONNX」目录自动识别。详见
+  [`docs/LOCAL-BACKEND.md`](docs/LOCAL-BACKEND.md)。
+- **节点**：`local_checkpoint_loader`、`local_clip_encode`、`local_empty_latent`、
+  `local_ksampler`、`local_vae_decode/encode`、`local_t2i`、`local_img2img`、
+  `local_frames_t2i`（逐帧文生视频）、`local_frames_i2i`（视频逐帧重绘）、
+  `local_model_scan/info`。中间 latent/conditioning 以 `.npy` 落盘，图结果保持
+  JSON 安全且可缓存。
+- **工作台**：顶部本地运行时状态、本地模型下拉（选中自动填 `model_path`）、
+  预置图 `local_onnx_t2i` / `local_sd_chain` / `local_t2v_frames` /
+  `local_v2v_frames`；API：`/api/local/status`、`/api/local/models`、
+  `/api/local/model`、`/api/local/unload`。
+- **视频收尾**：12 个 ffmpeg 视频节点（保存/预览、抽音轨/加音轨/混音、xfade 转场、
+  裁剪/补边/拉伸、旋转/翻转、调色、水印、循环、帧回灌、封面），以及
+  `video_concat` 混合分辨率归一化、`video_speed` 保留音轨变速。
+- **可选 ComfyUI 集成**：`comfyui_run` 仍可驱动已有 ComfyUI 服务，用于尚未导出
+  ONNX 的模型；它是可选项，不是依赖。
 
 ---
 

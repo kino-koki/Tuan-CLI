@@ -296,3 +296,74 @@ class TestSerialization:
         runner2 = GraphRunner.from_dict(data, builtin_exec_fn)
         results = runner2.run()
         assert results["a"] == "hi"
+
+
+# ---------------------------------------------------------------------------
+# 节点模式 (bypass / mute) + 部分执行 (targets)
+# ---------------------------------------------------------------------------
+
+class TestNodeModesAndTargets:
+    def _chain(self):
+        g = DataFlowGraph()
+        g.add_node("a", "text", params={"content": "hi"},
+                   outputs=[("out", "any")])
+        g.add_node("b", "identity", inputs=[("in", "any")],
+                   outputs=[("out", "any")])
+        g.add_node("c", "identity", inputs=[("in", "any")],
+                   outputs=[("out", "any")])
+        g.connect("a", "out", "b", "in")
+        g.connect("b", "out", "c", "in")
+        return g
+
+    def test_bypass_passthrough(self):
+        g = self._chain()
+        g.nodes["b"].params["bypass"] = True
+        runner = GraphRunner(g, builtin_exec_fn)
+        out = runner.run()
+        assert out["a"] == "hi" and out["b"] == "hi" and out["c"] == "hi"
+        log = next(lg for lg in runner.logs if lg.node_id == "b")
+        assert log.status == "completed" and log.bypassed is True
+
+    def test_bypass_string_flag(self):
+        g = self._chain()
+        g.nodes["b"].params["mode"] = "bypass"
+        out = GraphRunner(g, builtin_exec_fn).run()
+        assert out["c"] == "hi"
+
+    def test_mute_skips_downstream(self):
+        g = self._chain()
+        g.nodes["b"].params["mute"] = True
+        runner = GraphRunner(g, builtin_exec_fn)
+        out = runner.run()
+        assert "b" not in out and "c" not in out
+        logs = {lg.node_id: lg for lg in runner.logs}
+        assert logs["b"].status == "skipped"
+        assert logs["c"].status == "skipped"
+        assert g.nodes["b"].status == "skipped"
+
+    def test_mute_string_false_is_not_muted(self):
+        g = self._chain()
+        g.nodes["b"].params["mute"] = "false"
+        out = GraphRunner(g, builtin_exec_fn).run()
+        assert out["c"] == "hi"
+
+    def test_targets_run_ancestors_only(self):
+        g = self._chain()
+        g.add_node("d", "text", params={"content": "unrelated"},
+                   outputs=[("out", "any")])
+        runner = GraphRunner(g, builtin_exec_fn)
+        out = runner.run(targets=["b"])
+        assert out["a"] == "hi" and out["b"] == "hi"
+        assert "c" not in out and "d" not in out
+        assert g.nodes["c"].status == "pending"
+        assert g.nodes["d"].status == "pending"
+
+    def test_targets_unknown_fail_closed(self):
+        g = self._chain()
+        with pytest.raises(ValueError, match="targets"):
+            GraphRunner(g, builtin_exec_fn).run(targets=["ghost"])
+
+    def test_targets_empty_runs_all(self):
+        g = self._chain()
+        out = GraphRunner(g, builtin_exec_fn).run(targets=[])
+        assert out["c"] == "hi"

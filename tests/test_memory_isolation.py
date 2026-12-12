@@ -1,8 +1,5 @@
 """记忆层写入异常隔离: 文件/FTS 失败不应向上抛出。"""
-import sys
-from pathlib import Path
 
-import pytest
 
 from tuan_cli.memory.store import MemoryStore
 

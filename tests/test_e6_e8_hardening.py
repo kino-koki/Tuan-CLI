@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import sys
 
-import pytest
 
 from tuan_cli.tools.permissions import PermissionPolicy, _effective_tool_name
 

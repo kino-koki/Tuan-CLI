@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tuan_cli.modes.policy import ModePolicy, get_mode_policy
+from tuan_cli.modes.policy import get_mode_policy
 
 
 # =====================================================================

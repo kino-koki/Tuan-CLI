@@ -1,9 +1,7 @@
 """测试 system prompt 的新增段落: Windows 外骨骼 / 上网查证 / 代码开发 / 安全提醒。"""
 import platform
-import sys
 from pathlib import Path
 
-import pytest
 
 
 class TestSystemPromptWindowsGuidance:

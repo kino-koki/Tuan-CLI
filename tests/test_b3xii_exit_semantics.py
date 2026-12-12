@@ -331,7 +331,6 @@ class TestModuleProbesAndHonestMatrix:
         assert m["runtime_verified_pct"] == 0.0
 
     def test_probe_failure_is_not_swallowed(self):
-        from tuan_cli.parity_claude import module_probes as MP
         old = BD.MODULE_PROBES["hook_events_extended"]
         try:
             BD.MODULE_PROBES["hook_events_extended"] = lambda: {

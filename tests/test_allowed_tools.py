@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.core.allowed_tools import AllowedTools, _scope_match
 

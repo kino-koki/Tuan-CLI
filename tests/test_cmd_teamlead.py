@@ -14,11 +14,10 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Dict, List
 
-import pytest
 
 from tuan_cli.agents.base import AgentEvent, EventType, TaskRequest
 from tuan_cli.core.team_lead import (
-    DevRole, RoleReport, TeamLead, TeamReport,
+    DevRole, TeamLead, TeamReport,
     default_roles, make_team_lead,
 )
 
@@ -114,7 +113,6 @@ class TestDiscovery:
                     FakeAgentInfo("codex", "Codex", healthy=False, reason="not found")]
 
         import tuan_cli.agents.discovery as d
-        import tuan_cli.core.team_lead as tl
         orig = d.discover_agents
         try:
             d.discover_agents = fake_discover  # monkeypatch at source

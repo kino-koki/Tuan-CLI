@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
 
 from tuan_cli.cli import cmd_alerts as P
 

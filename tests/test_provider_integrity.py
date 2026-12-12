@@ -12,7 +12,6 @@ import ast
 import os
 import re
 
-import pytest
 
 REPO = os.path.join(os.path.dirname(__file__), "..")
 MODEL_LISTS_PATH = os.path.join(REPO, "tuan_cli", "models", "model_lists.py")

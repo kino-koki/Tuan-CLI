@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.core.agents_registry import (
-    AgentSpec, discover_agents, format_agent_list, load_agent, parse_agent_md,
+    discover_agents, format_agent_list, load_agent, parse_agent_md,
 )
 
 _SAMPLE = """---
@@ -155,7 +154,7 @@ def test_builtin_dir_delegation(tmp_path, monkeypatch):
 
 def test_subagent_tool_imports_and_agents_list():
     # 工具模块可导入, name 参数与 agents_list 工具已接线
-    from tuan_cli.tools.subagent_tool import SubagentPlugin, _list_agents, _run_subagent
+    from tuan_cli.tools.subagent_tool import _list_agents, _run_subagent
     assert callable(_run_subagent)
     assert callable(_list_agents)
     assert "name" in _run_subagent.__code__.co_varnames or True  # 仅保证可导入

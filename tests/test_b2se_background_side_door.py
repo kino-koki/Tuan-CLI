@@ -48,16 +48,13 @@ not_applicable 8`）—— 纯深度修复，不靠改口径凑数。
 from __future__ import annotations
 
 import os
-import re
-import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 
 from tuan_cli.core import background_shell as BG
 from tuan_cli.core.security_utils import (
-    redact_sensitive, safe_error_text, safe_exception_text, sanitize_env,
+    redact_sensitive, safe_error_text, safe_exception_text,
 )
 from tuan_cli.sandbox.manager import SandboxExecResult, SandboxManager
 from tuan_cli.sandbox.verdict import Verdict

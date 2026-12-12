@@ -10,7 +10,6 @@
 - enabled=False 退化为纯透传
 - from_config 按开关构造
 """
-import time
 
 from tuan_cli.core.retry import CircuitBreaker, CircuitOpen
 

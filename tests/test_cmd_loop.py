@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
 
-import pytest
 
 from tuan_cli.cli import cmd_loop as P
 

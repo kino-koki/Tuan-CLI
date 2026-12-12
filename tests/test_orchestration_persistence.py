@@ -12,7 +12,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tuan_cli.core.orchestrator import (  # noqa: E402
     GroupStateStore,
     NodeState,
-    OrchestrationNode,
     Orchestrator,
 )
 

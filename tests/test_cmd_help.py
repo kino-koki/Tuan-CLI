@@ -1,7 +1,6 @@
 """cmd_help 单元测试 —— 帮助系统 / 命令元数据。"""
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 
 import pytest

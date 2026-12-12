@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 
 import pytest
 
@@ -227,7 +226,6 @@ class TestLocalProviderFallback:
 
     def test_default_provider_exception_is_safe(self, monkeypatch):
         """探测抛异常 → 返回 None (不阻断, 交由 create_adapter 默认 fail-closed)。"""
-        from tuan_cli.runtime import gateway as gw_mod
         monkeypatch.setattr(ModelGateway, "_local_probe_cache", None)
         import tuan_cli.models.offline as off
 

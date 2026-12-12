@@ -16,7 +16,6 @@ from unittest.mock import patch
 import pytest
 
 from tuan_cli.tools.browser import (
-    INSTALL_HINT,
     BrowserPlugin,
     _drop_sessions,
     _make_llm,

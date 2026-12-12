@@ -17,7 +17,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -332,7 +331,6 @@ class TestSlashKeyBindings:
         """面板关闭时 ↑↓ 必须走历史导航 (不再被吞)。"""
         from pathlib import Path as _P
         import tuan_cli.tui as _pkg
-        from tuan_cli.tui import tui as tui_mod
         # QxtTUI 已按域拆分为多个 mixin 模块 (键位绑定在 interact.py 等):
         # 在整个 tui 包内检索, 不变式不变。
         pkg_dir = _P(_pkg.__file__).parent
@@ -345,7 +343,6 @@ class TestSlashKeyBindings:
     def test_escape_closes_only_when_open(self):
         from pathlib import Path as _P
         import tuan_cli.tui as _pkg
-        from tuan_cli.tui import tui as tui_mod
         # QxtTUI 已按域拆分为多个 mixin 模块 (键位绑定在 interact.py 等):
         # 在整个 tui 包内检索, 不变式不变。
         pkg_dir = _P(_pkg.__file__).parent

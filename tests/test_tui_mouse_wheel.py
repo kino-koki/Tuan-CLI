@@ -296,7 +296,6 @@ def test_wheel_owner_reports_active_card():
 
 def test_non_scroll_mouse_event_does_not_scroll():
     """点击/移动不应触发翻页 —— 那些事件要留给终端做文本选择。"""
-    from tuan_cli.tui.tui import QxtTUI
 
     tui = _tui(n=50)
     tui._scroll_to_bottom()
@@ -395,7 +394,6 @@ def test_vt100_raw_sgr_scroll_up_is_decoded_and_scrolls():
 
 def test_vt100_raw_classic_and_shift_are_handled():
     """经典 X10 编码 (ESC[M + 3 字节) 同样要能上滚; Shift 滚轮交回终端。"""
-    from prompt_toolkit.mouse_events import MouseModifier
 
     tui = _tui(n=50)
     tui._scroll_to_bottom()

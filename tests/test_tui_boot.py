@@ -4,9 +4,7 @@
 这些逻辑与之前的『Splash→TUI 双全屏 App 切换闪退』直接相关, 必须稳定。
 """
 import os
-import sys
 
-import pytest
 
 from tuan_cli.tui.tui import QxtTUI
 

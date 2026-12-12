@@ -13,7 +13,7 @@ import types
 import pytest
 
 from tuan_cli.arch.platform import (
-    JobObjectLimits, SyscallResult, job_object_limits,
+    job_object_limits,
     run_syscall_sandboxed, _set_job_limits, _terminate_job_tree,
     _windows_job_object_sandbox,
 )
@@ -121,7 +121,6 @@ class TestSetJobLimits:
         """class 9 (内存/进程数) + class 15 (CPU 硬上限), 缺一不可。"""
         fake = _FakeKernel32()
         _patch_windll(monkeypatch, fake)
-        from tuan_cli.arch import platform as plat
         # _set_job_limits 直接用传入的 kernel32, 不需要 windll
         lim = job_object_limits(cpu_rate_pct=30)
         _set_job_limits(fake, 4242, lim)

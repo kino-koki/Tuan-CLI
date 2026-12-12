@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-import pytest
 
 from tuan_cli.core.security_classifier import CommandFeatures
 from tuan_cli.core.security_learner import (
@@ -139,7 +137,6 @@ def test_batch_train_rejects_safe_hard_redline():
 
 
 def test_high_risk_features_have_unlowerable_floor():
-    from tuan_cli.core.security_learner import _FLOOR_STATIC, _STRUCTURAL_PRIORS
     l = SecurityLearner()
     assert l._clip("has_rm_rf_root", -60) == 70
     assert l._clip("accesses_ssh_keys", 0) == 65
@@ -148,7 +145,6 @@ def test_high_risk_features_have_unlowerable_floor():
 
 
 def test_load_rejects_unknown_key_and_floor_violation(tmp_path):
-    import hmac, hashlib
     from tuan_cli.core.security_learner import _hmac_key_for, _sign_state_text
 
     l = SecurityLearner(home=tmp_path)

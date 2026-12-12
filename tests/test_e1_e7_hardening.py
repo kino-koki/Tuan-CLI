@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -156,7 +155,7 @@ class TestMCPPolicyStore:
     def test_stats_and_unlock(self, tmp_path):
         home = tmp_path / "home"; home.mkdir()
         (home / "mcp_server_policy.json").write_text("BROKEN", encoding="utf-8")
-        from tuan_cli.tools.mcp.policy import MCPPolicyStore, ServerTier, _POLICY_VERSION
+        from tuan_cli.tools.mcp.policy import MCPPolicyStore, _POLICY_VERSION
         st = MCPPolicyStore(home=home)
         assert st.stats()["locked"]
         (home / "mcp_server_policy.json").write_text(

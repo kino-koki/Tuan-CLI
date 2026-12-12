@@ -6,8 +6,7 @@
 import time
 
 from tuan_cli.code_edit import (
-    Action, CodeEditAssistant, EditReport, PermissionGrant, RiskLevel, TaskSpec,
-    UserPrefsMemory, VerifyLoop, check_version_lock, classify_risk,
+    Action, CodeEditAssistant, RiskLevel, UserPrefsMemory, VerifyLoop, check_version_lock, classify_risk,
     load_project_rules, parse_task_spec, run_tests,
 )
 from tuan_cli.code_edit.safety_gate import SafetyGate

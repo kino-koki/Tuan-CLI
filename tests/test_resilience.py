@@ -4,7 +4,6 @@ monkeypatch 掉重试等待/限流时钟/路由预设, 避免真等待与真实�
 """
 from __future__ import annotations
 
-import types
 
 import pytest
 

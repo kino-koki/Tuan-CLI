@@ -9,7 +9,6 @@
 - 用户热切换模型 (model.switched) → sticky/缓存失效。
 """
 
-import time
 
 import pytest
 

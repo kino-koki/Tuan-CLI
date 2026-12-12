@@ -5,7 +5,6 @@
 """
 import json
 
-import pytest
 
 from tuan_cli.models import local_catalog
 from tuan_cli.models.provider_catalog import (

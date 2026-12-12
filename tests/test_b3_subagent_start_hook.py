@@ -8,7 +8,6 @@ BackgroundRunner 在**真实**后台子代理启动时经 ``run_notify`` 派发�
 
 from __future__ import annotations
 
-import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock

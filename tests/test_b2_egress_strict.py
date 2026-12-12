@@ -28,7 +28,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tuan_cli.sandbox.egress import CredentialBroker, SENTINEL_PREFIX
+from tuan_cli.sandbox.egress import CredentialBroker
 from tuan_cli.sandbox.egress_allowlist import (
     NetworkClaim, claim_from_args, claim_from_values, claim_from_verdict,
     claim_matches, claim_to_verdict_extra, evaluate_claim, normalize_domain,

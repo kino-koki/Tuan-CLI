@@ -8,11 +8,9 @@
 """
 from __future__ import annotations
 
-import os
 import time
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.core.workspace_trust import TrustLevel, WorkspaceTrust
 

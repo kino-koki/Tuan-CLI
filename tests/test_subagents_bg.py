@@ -6,14 +6,13 @@
 - BackgroundRunner: 提交即返回不阻塞、进度写会话流、可查询 tail。
 """
 
-import json
 import time
 
 from tuan_cli.app import build_kernel
 from tuan_cli.core.agent import Agent
 from tuan_cli.core.subagents import SubAgentPool, SubTask, make_tasks
 from tuan_cli.core.background import BackgroundRunner
-from tuan_cli.models.base import ModelAdapter, ModelResponse, ToolCall
+from tuan_cli.models.base import ModelAdapter, ModelResponse
 
 
 class EchoModel(ModelAdapter):

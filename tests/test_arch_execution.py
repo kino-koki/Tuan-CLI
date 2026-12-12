@@ -1,5 +1,4 @@
 """执行层测试: 5 种事件语义 + 可插拔 Loop + 工具管线 waterfall。"""
-import pytest
 
 from tuan_cli.arch.execution import (
     EventSemantics,

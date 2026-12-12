@@ -51,7 +51,6 @@ def _make_tui() -> QxtTUI:
 class TestMultilineInputEnabled:
     def test_buffer_is_multiline(self):
         """pt 3.0.53 把 multiline 存为 Filter(Always==True), 非裸 bool。"""
-        from prompt_toolkit.filters import Always
         tui = _make_tui()
         ml = tui._input.buffer.multiline
         assert bool(ml()) is True, "buffer.multiline 应求值为 True"

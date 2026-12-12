@@ -13,7 +13,6 @@ from tuan_cli.ext.safety_engine import (
     _normalize,
     is_hard_redline,
     is_redline,
-    is_benign_dev_command,
 )
 from tuan_cli.ext.safety_engine import SafetyEngine
 from tuan_cli.tools.shell import is_redline as shell_is_redline

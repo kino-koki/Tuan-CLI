@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.cli import cmd_review_cli as crc
 

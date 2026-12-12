@@ -7,7 +7,7 @@ import time
 import pytest
 
 from tuan_cli.core.dynamic_workflow import DynamicWorkflowEngine
-from tuan_cli.core.subagents import SubResult, SubTask
+from tuan_cli.core.subagents import SubResult
 
 
 class FakePool:

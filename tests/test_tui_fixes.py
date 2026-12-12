@@ -47,7 +47,6 @@ class TestTuiBridge:
         assert b.confirm("确认?") is True
 
     def test_attach_ui_replaces_singleton(self):
-        from tuan_cli.cli import _ui_singleton
         from tuan_cli.cli.cmd_chat import _prepare_agent  # noqa: F401 确保可导入
 
         class FakeQxtTUI:
@@ -235,7 +234,6 @@ class TestTrustDialogRender:
 
     def _render(self, index):
         from tuan_cli.tui.tui import QxtTUI
-        from tuan_cli.i18n import t
         tui = QxtTUI(on_submit=lambda x: None)
         tui._trust_pending = {"workspace": "/tmp/ws", "on_confirm": lambda b: None}
         tui._trust_index = index

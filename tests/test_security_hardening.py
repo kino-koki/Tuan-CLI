@@ -12,7 +12,7 @@ import tempfile
 
 import pytest
 
-from tuan_cli.ext.security_gate import GateVerdict, SecurityGate
+from tuan_cli.ext.security_gate import SecurityGate
 from tuan_cli.core.remote_control import RemoteControl
 from tuan_cli.tools.mcp.sandbox import _refuse_if_redline, _sanitize_env
 from tuan_cli.core.workspace_trust import (

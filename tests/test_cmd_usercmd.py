@@ -15,7 +15,6 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 
 from tuan_cli.cli import cmd_usercmd as P
 from tuan_cli.cli.user_commands import UserCommand

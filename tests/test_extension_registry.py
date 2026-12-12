@@ -9,7 +9,6 @@ from tuan_cli.ext.extension_registry import (
     ExtensionRegistry,
     OnError,
     get_registry,
-    register,
 )
 
 

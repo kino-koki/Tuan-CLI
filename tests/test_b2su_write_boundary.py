@@ -51,7 +51,7 @@ import pytest
 
 from tuan_cli.config.security_schema import validate_security_config
 from tuan_cli.core.write_boundary import (
-    FLAG, WRITABLE_DIRS_ATTR, boundary_enabled, decide_write,
+    FLAG, boundary_enabled, decide_write,
     recheck_write, writable_roots,
 )
 from tuan_cli.tools import filesystem as FS

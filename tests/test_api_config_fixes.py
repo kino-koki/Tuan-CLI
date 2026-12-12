@@ -2,7 +2,6 @@
 """API 配置修复回归测试: key 规范化 / tuan -v / 状态栏 env / zen 前缀提示。"""
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 

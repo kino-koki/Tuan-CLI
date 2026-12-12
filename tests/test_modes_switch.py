@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from tuan_cli.modes.registry import (
-    MODE_ALIASES,
     MODE_IDS,
     MODE_NAMES,
     get_mode_meta,
     resolve_mode_id,
 )
 from tuan_cli.modes.switcher import check_transition, current_mode, switch_mode
-from tuan_cli.modes.policy import get_mode_policy, ModePolicy
 
 
 # =====================================================================

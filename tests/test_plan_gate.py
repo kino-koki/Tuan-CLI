@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-import pytest
 
 from tuan_cli.tools.base import Tool, ToolRegistry
 

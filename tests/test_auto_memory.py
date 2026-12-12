@@ -12,10 +12,9 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 
 from tuan_cli.memory.auto_extractor import AutoMemoryExtractor
-from tuan_cli.memory.store import MEMORY_KINDS, MemoryStore
+from tuan_cli.memory.store import MemoryStore
 
 
 # ------------------------------------------------------------------ 分类规则

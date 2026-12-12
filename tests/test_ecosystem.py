@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.ecosystem.agents_bridge import export_to_claude, import_claude_agents
 from tuan_cli.ecosystem.detect import EcosystemProbe

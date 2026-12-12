@@ -9,7 +9,7 @@ import pytest
 from tuan_cli.ui.approval_overlay import (
     ApprovalDecision, ApprovalOption, ApprovalRequest,
     build_file_change_request, build_mcp_trust_request,
-    headless_approval, make_confirm_callable, render_approval_card,
+    headless_approval, render_approval_card,
     resolve_decision, route_decision, run_approval,
 )
 from tuan_cli.ui import approval_overlay as ao

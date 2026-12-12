@@ -11,17 +11,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
 
-import pytest
 
 from tuan_cli.core.personality import (
     PERSONALITIES,
     PERSONALITY_BY_NAME,
     PERSONALITY_BY_KEY,
     PERSONALITY_NAMES,
-    Personality,
     get_personality_info,
     list_personalities,
     render_personality_block,

@@ -15,15 +15,13 @@ from __future__ import annotations
 import json
 import sys
 import types
-from pathlib import Path
 
-import pytest
 
 from tuan_cli import parity_claude as pc
 from tuan_cli.hooks.manager import (
     DEFAULT_ON_FAILURE, ON_FAILURE_POLICIES, HookManager,
 )
-from tuan_cli.parity_claude import catalog, evidence, matrix, superiority
+from tuan_cli.parity_claude import catalog, evidence, superiority
 
 
 # ================================================================ 基线与目录

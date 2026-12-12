@@ -3,7 +3,6 @@
 import json
 import os
 
-import pytest
 from pathlib import Path
 
 from tuan_cli.ports.migration_legacy.detect import DetectOptions, detect_migration

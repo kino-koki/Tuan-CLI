@@ -8,18 +8,15 @@ Async deps are stubbed in-memory; the suite runs with stdlib only.
 from __future__ import annotations
 
 import asyncio
-from pathlib import PureWindowsPath
 
 import pytest
 
 from tuan_cli.ports.kaos import (
-    Environment,
     EnvironmentDeps,
     KaosError,
     KaosShellNotFoundError,
     LoginShellPathDeps,
     apply_login_shell_path,
-    ShellPathBridge,
     ShellPathBridgeEnv,
     ShellPathBridgeDeps,
     StatResult,

@@ -19,13 +19,10 @@ import pytest
 
 from tuan_cli.ext.safety_engine import (
     _try_decode_ps_encoded,
-    _unwrap_indirection,
     _normalize,
     _resolve_symlinks,
     _expand_globs,
     is_redline,
-    has_recursive_rm,
-    has_system_shutdown,
 )
 
 

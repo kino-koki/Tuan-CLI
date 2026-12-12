@@ -70,7 +70,6 @@ not_applicable 8``；``fully_superior=false``；``b_waves_done=["B1"]``。
 """
 from __future__ import annotations
 
-import contextvars
 import inspect
 import tempfile
 import threading

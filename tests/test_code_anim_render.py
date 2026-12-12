@@ -8,7 +8,6 @@ import json
 import os
 import threading
 import time
-import urllib.request
 
 import pytest
 
@@ -324,7 +323,6 @@ def test_audio_mix_invalid_type_fail_closed():
 def test_render_video_with_audio_mix(tmp_path):
     """真实渲染: 视频 + 单音轨混音 (ffmpeg 可用时)。"""
     import wave
-    import struct
 
     if not car.ffmpeg_available():
         import pytest

@@ -8,9 +8,8 @@ import time
 
 import pytest
 
-from tuan_cli.core.team_group import TeamGroupError, TeamGroupStore
+from tuan_cli.core.team_group import TeamGroupStore
 from tuan_cli.core.team_security import (
-    TeamGroupSecurity,
     TeamSecurityError,
     load_team_security,
 )

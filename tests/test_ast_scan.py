@@ -1,11 +1,8 @@
 """ast_scan 模块测试: Python 脚本 AST 静态扫描。"""
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.ext.ast_scan import (
-    ScanFinding,
-    ScanResult,
     scan_python_source,
     extract_python_sources,
     scan_shell_command,

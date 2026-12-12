@@ -13,7 +13,7 @@ import tempfile
 import textwrap
 
 from tuan_cli.core.allowed_tools import DeniedTools
-from tuan_cli.tools.base import ToolContext, ToolRegistry, ToolResult
+from tuan_cli.tools.base import ToolContext, ToolRegistry
 from tuan_cli.tools.shell import _pre_exec_guard
 
 

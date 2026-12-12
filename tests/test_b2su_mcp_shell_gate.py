@@ -42,7 +42,6 @@ not_applicable 8`）—— 纯深度修复，不靠改口径凑数。
 """
 from __future__ import annotations
 
-import os
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch

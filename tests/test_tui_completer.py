@@ -18,7 +18,6 @@ import sys
 import types
 from pathlib import Path
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -26,7 +25,6 @@ from prompt_toolkit.document import Document  # noqa: E402
 
 from tuan_cli.tui.tui import (  # noqa: E402
     QxtTUI,
-    _SLASH_SUBCMDS,
     _SlashCompleter,
     _fuzzy_rank,
 )

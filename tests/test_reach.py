@@ -4,7 +4,6 @@
 频道匹配规则与真实后端函数只做纯逻辑校验 (URL 识别、参数缺失 fail-closed)。
 """
 
-import pytest
 
 from tuan_cli.reach import doctor as reach_doctor
 from tuan_cli.reach.base import Backend, Channel, ReachResult

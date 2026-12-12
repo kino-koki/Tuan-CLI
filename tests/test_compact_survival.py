@@ -5,7 +5,6 @@
 - build_survival_report 输出包含各状态检查项;
 - MemoryNotesStore / 项目指令在重建入口被正确注入。
 """
-from pathlib import Path
 
 from tuan_cli.core import prompts
 from tuan_cli.memory.memory_notes import MemoryNotesStore

@@ -197,29 +197,34 @@ Three Codex/Claude-grade capability layers, fully self-developed:
 
 ---
 
-## ComfyUI-class video workbench (local or remote)
+## Self-developed local inference backend (ComfyUI-class, **no ComfyUI**)
 
-`/web/graph` is a ComfyUI-style dataflow canvas with 46 node types, and it now ships
-the pieces that matter for **video**:
+`/web/graph` is a ComfyUI-style dataflow canvas, and the backend is now **Tuan's own
+implementation** — Python + ONNX Runtime + PyTorch, with no call to ComfyUI and no
+copy of its GPL code:
 
-- **Local ComfyUI as a backend** — `comfyui_run` talks to your running ComfyUI over its
-  official HTTP API (`/prompt` → `/history` → `/view`), so every local model you already
-  installed (Wan2.2, AnimateDiff, SVD, ControlNet, LoRA, custom nodes) works unchanged.
-  Point it at a server with `TUAN_COMFYUI_URL` (default `http://127.0.0.1:8188`) or the
-  node's `server` field. API-format workflows only; UI-format exports are rejected with a
-  clear "Save (API Format)" hint instead of being guessed.
-- **12 production video nodes** — save/preview (VHS `VideoCombine` semantics), extract /
-  add / mix audio, `xfade` transitions with audio crossfade, crop/pad/stretch, rotate/flip,
-  color grading (`eq`, with a `curves` fallback for minimal ffmpeg builds), image watermark
-  (9-grid / scale / opacity), loop, frame-sequence → mp4 round-trip, and thumbnail export.
-  Every node is real ffmpeg work; missing ffmpeg/inputs fail closed.
-- **Smarter existing nodes** — `video_concat` normalizes mixed resolutions/framerates with
-  scale+pad+concat; `video_speed` keeps and pitch-corrects audio via an `atempo` chain;
-  `video_trim` gains an accurate re-encode mode.
-- **Workbench UX** — background graph runs (`/api/graph/submit` + polling + cancel) so long
-  generations don't block the page; raw media upload into `media/uploads/`; live ComfyUI
-  online/offline status. Three new presets: `video_pro_chain`, `video_frame_roundtrip`, and
-  `local_comfyui`.
+- **`tuan_cli/local/`** — ONNX **or TorchScript** execution, device/dtype/provider management, latent formats
+  (SD1.5 / SDXL / SD3 / Flux), sigma schedules + Euler/Euler-a/Heun/DDIM/DPM++ 2M/LMS,
+  CFG, conditioning combine/area/timestep, and an ONNX diffusion engine
+  (text encode → denoise → VAE decode, epsilon/v_prediction/flow → x0).
+- **Model manifest** — a small `tuan_model.json` (`tuan-onnx-diffusion/v1`) describes
+  `text_encoder` / `unet` / `vae_decoder` / `vae_encoder` / tokenizer / latent format /
+  prediction type. Standard `unet.onnx + vae_decoder.onnx + text_encoder.onnx` folders
+  are auto-detected. See [`docs/LOCAL-BACKEND.md`](docs/LOCAL-BACKEND.md).
+- **Graph nodes** — `local_checkpoint_loader`, `local_clip_encode`,
+  `local_empty_latent`, `local_ksampler`, `local_vae_decode/encode`, `local_t2i`,
+  `local_img2img`, `local_frames_t2i` (per-frame text→video), `local_frames_i2i`
+  (video frame restyle), `local_model_scan/info`. Intermediate latents/conditioning are
+  `.npy` files, so graph results stay JSON-safe and cache-friendly.
+- **Workbench** — live local runtime status, model list (fills `model_path`), presets
+  `local_onnx_t2i` / `local_sd_chain` / `local_t2v_frames` / `local_v2v_frames`.
+  APIs: `/api/local/status`, `/api/local/models`, `/api/local/model`, `/api/local/unload`.
+- **Video finishing** — the same ffmpeg nodes as before (12 video nodes: save/preview,
+  audio extract/add/mix, xfade transitions, crop/pad/stretch, rotate/flip, color grading,
+  watermark, loop, frame round-trip, thumbnail), plus `video_concat` normalization and
+  audio-preserving `video_speed`.
+- **Optional ComfyUI integration** — `comfyui_run` can still drive an existing local
+  ComfyUI server for models you have not exported to ONNX; it is optional, not required.
 
 ---
 

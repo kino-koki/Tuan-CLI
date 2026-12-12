@@ -1,7 +1,6 @@
 """RetryPolicy 单元测试 (core/retry.py) —— 重试策略作为独立组件的语义。"""
 from __future__ import annotations
 
-from unittest import mock
 
 import pytest
 

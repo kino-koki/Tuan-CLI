@@ -8,7 +8,6 @@
 """
 
 import io
-import contextlib
 
 from rich.markdown import Markdown
 from rich.table import Table

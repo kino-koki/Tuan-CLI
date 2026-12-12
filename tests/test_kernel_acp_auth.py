@@ -18,11 +18,7 @@ from tuan_cli.runtime.acp.server import (
     AUTH_TYPE_INTERNAL,
 )
 from tuan_cli.runtime.acp import (
-    AUTHENTICATE,
-    INITIALIZE,
     SESSION_NEW,
-    SESSION_FORK,
-    SESSION_PROMPT,
 )
 from tuan_cli.runtime.mcp.client_sse import SseMcpClient
 

@@ -92,7 +92,6 @@ class TestClassifyRemote:
 
     def test_exception_fallback_confirm(self):
         """分类异常且非红线 -> 保守 confirm。"""
-        from tuan_cli.ext.safety_engine import is_hard_redline
         with patch("tuan_cli.ext.safety_engine.is_hard_redline", return_value=False):
             from tuan_cli.ext import security_gate
             with patch.object(security_gate.SecurityGate, "classify_remote_prompt",

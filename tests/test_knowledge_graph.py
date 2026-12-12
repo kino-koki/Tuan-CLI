@@ -17,8 +17,6 @@ from pathlib import Path
 from tuan_cli.context.knowledge_graph import (
     EDGE_CONTAINS,
     EDGE_IMPORTS,
-    KGNode,
-    KnowledgeGraph,
     build_graph,
 )
 from tuan_cli.tools.base import ToolContext

@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, List
 
-import pytest
 
 from tuan_cli.cli import cmd_gh as P
 from tuan_cli.cli.cmd_gh import (_pop_flag, _pop_option, _pop_positional,

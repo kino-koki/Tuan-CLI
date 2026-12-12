@@ -48,7 +48,6 @@ not_applicable 8`）—— 纯深度修复，不靠改口径凑数。
 """
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -58,9 +57,6 @@ import pytest
 from tuan_cli.core import sandbox_provider as sp
 from tuan_cli.core.security_utils import (
     redact_sensitive, safe_error_text,
-)
-from tuan_cli.sandbox.egress_allowlist import (
-    claim_from_values, claim_to_verdict_extra,
 )
 from tuan_cli.sandbox.manager import SandboxExecResult, SandboxManager
 from tuan_cli.sandbox.verdict import Verdict

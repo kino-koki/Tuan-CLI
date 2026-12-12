@@ -102,10 +102,9 @@ import pytest
 
 from tuan_cli.hooks import (
     HookTrigger, activate_session, deactivate_session,
-    register_session, unregister_session, resolve_session,
-    session_registry_diagnostics, provider_diagnostics,
-    get_default_hooks_provider, set_default_hooks_provider,
-    current_session_owner, current_session_hooks, owner_miss_stats,
+    resolve_session,
+    session_registry_diagnostics, get_default_hooks_provider, set_default_hooks_provider,
+    current_session_owner, owner_miss_stats,
     default_hooks_resolver, close_agent_session,
 )
 from tuan_cli.hooks import triggers as T

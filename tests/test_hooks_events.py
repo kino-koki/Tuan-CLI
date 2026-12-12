@@ -12,7 +12,6 @@ import json
 import os
 import sys
 
-import pytest
 
 from tuan_cli.context.manager import ContextManager
 from tuan_cli.hooks import HookManager, HOOK_EVENTS

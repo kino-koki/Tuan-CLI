@@ -15,7 +15,6 @@
 
 import re
 
-import pytest
 
 from tuan_cli.models.provider_catalog import (
     ALL_PROVIDER_NAMES,

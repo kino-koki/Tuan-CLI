@@ -6,7 +6,6 @@ DevLoop 收到【已完成】后在检查点停止。这条链路把 agent/loop/
 
 import json
 import sys
-from pathlib import Path
 
 from tuan_cli.core.agent import Agent
 from tuan_cli.app import build_kernel, create_agent

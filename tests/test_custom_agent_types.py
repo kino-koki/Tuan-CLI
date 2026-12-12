@@ -8,7 +8,6 @@
 - task 工具 description / enum 固化时已包含自定义类型。
 """
 
-import json
 
 from tuan_cli.app import build_kernel
 from tuan_cli.core.agent import Agent

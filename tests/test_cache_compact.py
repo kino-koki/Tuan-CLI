@@ -16,11 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tuan_cli.core.agent import Agent
 from tuan_cli.core.prompts import build_system_prompt, build_task_context, system_prompt_hash
-from tuan_cli.core.kernel import Kernel
 from tuan_cli.app import build_kernel
 from tuan_cli.context.manager import ContextManager, estimate_messages
 from tuan_cli.models.openai_compat import _extract_usage
-from tuan_cli.models.base import ModelAdapter, ModelResponse, ToolCall
+from tuan_cli.models.base import ModelAdapter, ModelResponse
 
 
 def _echo_agent(tmp_path, tuan_home, usage_seq=None):

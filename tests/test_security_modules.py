@@ -1,13 +1,10 @@
 """安全模块测试 —— 路径安全 / 文件完整性 / 安全策略 / 安全告警"""
 from __future__ import annotations
 
-import json
 import os
 import tempfile
-import time
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.core.path_safety import PathSafety
 

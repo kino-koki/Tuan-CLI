@@ -16,7 +16,6 @@ import pytest
 from tuan_cli.effects.api import analyze
 from tuan_cli.effects.model import EffectKind, Severity
 from tuan_cli.effects.parse import analyze as parse_cmd
-from tuan_cli.effects.policy import CapabilityPolicy
 
 WS = "/tmp/tuan-effects-ws"
 

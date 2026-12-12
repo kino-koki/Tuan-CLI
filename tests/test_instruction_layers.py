@@ -8,7 +8,6 @@
 以及两条硬约束: 绝不飘出 git 仓库边界; 同环境多次构建逐字节一致 (缓存友好)。
 """
 
-from pathlib import Path
 
 import tuan_cli.core.prompts as prompts
 from tuan_cli.core.prompts import (

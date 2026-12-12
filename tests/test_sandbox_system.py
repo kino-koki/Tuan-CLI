@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from tuan_cli.sandbox.verdict import (
-    Action, Payload, Verdict, SEV, deny, confirm, isolate,
+    Action, Payload, Verdict, SEV, deny, confirm,
 )
 from tuan_cli.sandbox.filters import (
     IntentFilter, TrustFilter, ResourceFilter, HardIsolationFilter, SandboxFilterChain,

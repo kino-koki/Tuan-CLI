@@ -2,7 +2,6 @@
 
 确保: 单个 handler 抛异常时, 其他 handler 仍正常收到事件, 且主流程不被中断。
 """
-import pytest
 
 from tuan_cli.core.kernel import Kernel
 

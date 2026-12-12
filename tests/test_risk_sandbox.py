@@ -5,12 +5,11 @@
 关键验收: 硬红线 (引擎判 critical) 必须拒绝; 良性命令必须宿主直跑;
 中/高风险在沙箱启用时路由到 L1/L2, 未启用时回退人工确认。
 """
-import pytest
 
 from tuan_cli.ext.risk_vector import assess
 from tuan_cli.ext.safety_engine import SafetyEngine
 from tuan_cli.ext.sandbox import (
-    BwrapBackend, NoopBackend, RunscBackend, SandboxTier,
+    BwrapBackend, RunscBackend, SandboxTier,
     decide_execution_tier, pick_backend, sandbox_status,
 )
 

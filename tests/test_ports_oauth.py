@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 
 import pytest
 
@@ -11,15 +10,12 @@ from tuan_cli.ports.oauth import (
     CustomRegistryModelEntry,
     CustomRegistryProviderEntry,
     CustomRegistrySource,
-    DeviceAuthorization,
     DeviceHeaders,
-    DevicePollResult,
     ManagedKimiConfigShape,
     OAuthError,
     OAuthUnauthorizedError,
     RetryableRefreshError,
     TokenInfo,
-    TokenState,
     apply_custom_registry_entries,
     apply_custom_registry_provider,
     assert_kimi_host_identity,

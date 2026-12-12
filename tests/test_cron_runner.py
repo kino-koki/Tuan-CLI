@@ -1,7 +1,5 @@
 """CronRunner: 任务执行 + 异常隔离 + 结果落会话流 (离线, 不跑真实模型)。"""
-import json
 import time
-from pathlib import Path
 
 from tuan_cli.cron.runner import CronRunner, _write_output, run_due_jobs
 from tuan_cli.cron.store import CronStore
@@ -59,7 +57,6 @@ def _make(tmp_path, agent_out="周期性报告"):
 
 
 def test_run_job_writes_session_and_marks_run(tmp_path):
-    import tuan_cli.cron.runner as runner_mod
     store, job, kernel = _make(tmp_path, "今日完成 A/B/C")
     runner = CronRunner(kernel, config=None, workspace=str(tmp_path), home=tmp_path)
     res = runner.run_job(job, stream=False)
@@ -149,7 +146,6 @@ def test_write_output_bad_path_silent(tmp_path):
 
 
 def test_run_job_writes_output_file(tmp_path):
-    import tuan_cli.cron.runner as runner_mod
     out_file = tmp_path / "report.md"
     store, job, kernel = _make(tmp_path, "今日完成 A/B/C")
     store.update(job["id"], output=str(out_file))

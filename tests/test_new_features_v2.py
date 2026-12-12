@@ -4,7 +4,6 @@ import time
 import tempfile
 from pathlib import Path
 
-import pytest
 
 
 # ================================================================ E5: Write Storm Detector

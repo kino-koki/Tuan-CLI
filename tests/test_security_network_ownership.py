@@ -18,7 +18,7 @@ from __future__ import annotations
 import pytest
 
 from tuan_cli.core.network_guard import (
-    NetworkGuard, NetworkDecision, get_network_guard, set_network_guard,
+    NetworkGuard, get_network_guard, set_network_guard,
 )
 from tuan_cli.sandbox.verdict import Action, Payload, SEV
 from tuan_cli.sandbox.filters import IntentFilter, TrustFilter, ResourceFilter

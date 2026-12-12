@@ -16,7 +16,7 @@
 import pytest
 
 from tuan_cli.core.auto_mode import AutoModeClassifier, RiskLevel
-from tuan_cli.tools.permissions import PermissionDecision, PermissionPolicy
+from tuan_cli.tools.permissions import PermissionPolicy
 
 
 # ------------------------------------------------------------------ 简单工具桩
@@ -177,7 +177,7 @@ def test_classifier_delete_file_level():
 def _make_policy_ctx(tool_name: str, args: dict):
     from tuan_cli.runtime.tools.before_execute_event import BeforeToolExecuteEvent
     from tuan_cli.runtime.tools.contract import (
-        ExecutableToolResult, RunnableToolExecution, ToolCall,
+        ExecutableToolResult,
     )
 
     class _Exec:

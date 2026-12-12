@@ -37,7 +37,6 @@ from tuan_cli.ports.telemetry import (
     EnrichedTelemetryEvent,
     EventSink,
     EventSinkContextOptions,
-    ScopedTelemetryClient,
     TelemetryClient,
     TelemetryContextIds,
     TelemetryTransport,

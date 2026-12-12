@@ -8,10 +8,8 @@ BackgroundStore manifest, 使 ``list_jobs()`` 在"重启" (新 runner 实例,
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.core.background_store import BackgroundStore
 

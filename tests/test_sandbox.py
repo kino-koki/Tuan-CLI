@@ -7,12 +7,9 @@
 - SubAgentPool(isolation="process") 复用沙箱路径 (用 fake worker 注入)。
 """
 
-import json
-import sys
 import textwrap
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.core.sandbox import prepare_sandbox, run_in_sandbox
 from tuan_cli.core.subagents import SubAgentPool, SubTask, make_tasks

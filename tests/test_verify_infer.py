@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.core import verify_loop as vl
 

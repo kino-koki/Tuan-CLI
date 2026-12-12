@@ -18,7 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tuan_cli.core.intent_router import (
     Intent,
-    RouteDecision,
     classify_intent,
     clear_cache,
     route,

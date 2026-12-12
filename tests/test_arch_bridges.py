@@ -5,14 +5,11 @@
 - kernel_executor 工厂函数 (mock Agent)
 - TieredContext._summarize 结构化压缩
 """
-import pytest
 
 from tuan_cli.arch.execution import (
     BaseAgentLoop,
     EventSemantics,
-    LoopContext,
     LoopProviderBridge,
-    LoopRegistry,
     LoopResult,
     SemanticBus,
     SemanticEvent,
@@ -287,8 +284,7 @@ class TestKernelExecutor:
 
     def test_returns_callable_with_correct_signature(self):
         """kernel_executor 返回一个可调用对象, 签名为 (goal, AgentContext, Path) -> (str, dict)。"""
-        from tuan_cli.arch.orchestration import kernel_executor, AgentContext
-        from pathlib import Path
+        from tuan_cli.arch.orchestration import kernel_executor
         import inspect
 
         mock_kernel = _make_mock_kernel()

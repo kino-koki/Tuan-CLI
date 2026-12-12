@@ -177,7 +177,7 @@ def test_compact_force_folds_even_under_budget():
 def test_importance_and_metrics():
     """语义重要性评分与压缩质量指标应可解释、可比较。"""
     from tuan_cli.context.compaction_fusion import (
-        compaction_metrics, message_importance,
+        message_importance,
     )
     decision = {"role": "user", "content": "决定采用方案B: 修复 src/main.py 的 import 错误"}
     chat = {"role": "user", "content": "随便聊聊今天的天气"}

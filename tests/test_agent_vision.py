@@ -11,11 +11,9 @@ VisionMixin 的三个方法:
 
 from __future__ import annotations
 
-import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
 
 from tuan_cli.core.agent_vision import VisionMixin
 

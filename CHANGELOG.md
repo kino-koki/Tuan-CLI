@@ -11,6 +11,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B8 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-12 · 自研本地推理后端：不依赖 ComfyUI 的 ComfyUI 式后端
+
+- **新增 `tuan_cli/local/`**：用 Python + ONNX Runtime + PyTorch 独立实现
+  ComfyUI 式后端，不调用、不复制 ComfyUI（GPL-3.0）代码：
+  - `model_management.py`：设备/精度/ORT provider/显存/依赖探测（状态接口
+    走 `importlib.metadata`，首次调用从 42s 降到 ~1s）；
+  - `latent_formats.py`：SD1.5 / SDXL / SD3 / Flux latent 通道与缩放、空 latent、
+    预览；
+  - `samplers.py`：normal/karras/exponential/beta/ddim_uniform 调度 +
+    Euler/Euler-a/Heun/DDIM/DPM++ 2M/LMS + CFG；
+  - `conditions.py`：conditioning 拼接/混合/平均/区域/时间步；
+  - `onnx_backend.py`：模型清单、ORT 会话、CLIP/Simple tokenizer、文本编码、
+    epsilon/v_prediction/flow→x0 去噪、VAE 编解码、t2i/i2i；
+  - `nodes_local.py`：数据流图节点（模型扫描/加载、CLIP 编码、空 latent、
+    KSampler、VAE 编解码、文生图、图生图、逐帧文生图、逐帧重绘）。
+- **模型清单 `tuan-onnx-diffusion/v1`**：JSON 描述 text_encoder/unet/vae_decoder/
+  vae_encoder/tokenizer/latent 格式/prediction_type/timestep_mode/sigma；
+  支持显式清单与「标准三件套 ONNX」自动识别。示例见
+  `examples/local_model_manifest.json`，文档见 `docs/LOCAL-BACKEND.md`。
+- **Web 工作台**：新增 10+ 个本地节点调色板/检查器、顶部本地运行时状态、
+  本地模型下拉（选中自动填入 `model_path`）；预置图
+  `local_onnx_t2i` / `local_sd_chain` / `local_t2v_frames` / `local_v2v_frames`。
+- **服务端 API**：`/api/local/status`、`/api/local/models`、`/api/local/model`、
+  `/api/local/model/register`、`/api/local/unload`。
+- **本地视频链路**：`local_frames_t2i`（多提示词逐帧出图）→ `video_from_frames`
+  → `video_save`；`local_frames_i2i`（视频抽帧 → 逐帧重绘）→ 合成 mp4。
+- **执行引擎对齐 ComfyUI**：`GraphRunner` 新增 `bypass`（透传首个非空输入）/
+  `mute`（跳过并向下游传播 SKIPPED）/ `targets`（只跑目标及全部上游 =
+  "运行到此节点"）；节点/日志新增 `bypassed` 字段。`/api/graph/run` 与
+  `/api/graph/submit` 接受 `targets`。
+- **前端编辑器**：节点搜索、撤销/重做（Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y）、
+  复制/粘贴（Ctrl+C / Ctrl+V）、多选（Shift/Ctrl 点选、Ctrl+A、Delete 批量删除）、
+  节点 B/M 按钮（bypass/mute）、"▶ 运行到此节点"、多选整体拖动。
+- **TorchScript 原生后端 (`tuan_cli/local/torch_backend.py`)**：同一套模型清单/
+  采样器/条件，`torch.jit.load` 加载 `.pt`/`.pth`；支持固定 batch 模型在 CFG 下
+  逐样本回退、Windows 中文路径 ASCII 回退；清单 `format` 改为
+  `tuan-torchscript-diffusion/v1` 即自动切换后端。
+- **17 个图像/latent/条件节点**：`local_image_scale/crop/composite/blend/
+  invert/sharpen/blur`、`local_image_to_mask` / `local_mask_to_image` /
+  `local_mask_composite`、`local_latent_upscale/composite/repeat`、
+  `local_conditioning_combine/average`、`local_upscale_onnx`（Real-ESRGAN 等
+  通用 ONNX 超分）、`local_model_validate`（加载各组件并报告 I/O 形状）。
+- **测试**：新增 `tests/test_local_backend.py`（30 项基础层）、
+  `tests/test_local_onnx.py`（21 项，torch 现场导出 tiny ONNX + 真实 ORT 端到端）、
+  `tests/test_local_nodes.py`（9 项，含逐帧扩散→mp4）、
+  `tests/test_local_image_nodes.py`（12 项图像/latent/条件/超分/模型校验）、
+  `tests/test_local_torch.py`（9 项 TorchScript 端到端）、
+  执行引擎与前端调色板完整性。相关批次 **186 项全部通过**。
+- **诚实边界**：当前只支持 ONNX 模型（`.safetensors` 原生加载器后续补）；
+  视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入；
+  `local_upscale_onnx` 暂为整图推理（超大图需分块）。
+
 ### 2026-12-12 · 视频能力对齐 ComfyUI：本地后端 + 12 个视频节点 + 异步工作台
 
 - **本地 ComfyUI 后端 (`media/comfy_client.py`)**：新增 `ComfyUIClient`，走 ComfyUI
@@ -40,6 +92,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_comfy_nodes.py` 增加新节点 fail-closed + 真实 ffmpeg 端到端；
   `tests/test_graph_frontend.py` 增加上传/异步运行/ComfyUI 状态。
   相关批次 258 项全部通过。
+
+### 2026-12-12 · B 线深挖：B10 output_styles 全局命名风格目录补齐
+
+- **B10 `output_styles`（全局输出风格目录，对标 CC `~/.claude/output-styles/`）**：
+  `core/prompts.py` 新增 `global_output_styles_dir()` / `list_global_output_styles()` /
+  `install_global_output_style()` / `remove_global_output_style()` /
+  `validate_output_style_name()` / `available_output_styles()`，并让
+  `resolve_output_style` 按优先级解析：工作区显式文件 → 工作区 `<name>.md` →
+  全局 `~/.tuan/output-styles/<name>.md` → 工作区 `.tuan/output-style.md`。
+  `/output-style` 无参列出内置 + 全局命名风格，命名风格名走路径穿越校验。
+- **parity catalog note 更新**：`output_styles` note 如实登记全局目录实现与剩余硬理由
+  （全局目录在 `~/.tuan/` 而非 CC 的 `~/.claude/output-styles/`，Tuan 用户级目录约定；
+  无 `/output-style --install` 交互式安装向导）。刻意不翻状态，`gap: 26` 不变。
+
+### 2026-12-12 · B 线深挖：B6 MCP 真实缺口补齐 (mcp_tasks_background + mcp_elicitation)
+
+- **B6 `mcp_tasks_background`（长时 MCP task 立即转后台，v2.1.319 新增）**：
+  新增 `tuan_cli/tools/mcp/tasks.py` 的 `MCPBackgroundTasks`（线程池 + manifest 持久化
+  到 `~/.tuan/mcp-tasks/mctp-*.json` + 完成经 hooks 的 `Notification` 通道再通知）。
+  双路径「长时」判定：server 级 `long_running: true` / `long_running_tools: [name...]`
+  显式声明（权威）优先，否则按 `client.timeout >= mcp.tasks.long_threshold_seconds`
+  （默认 30s）推断。`register_mcp_tool` 长时工具 handler 提交后台并**立即返回**提交
+  确认；新增 CLI `tuan mcp task <id>` / `tuan mcp tasks [--limit N]`。
+- **B6 `mcp_elicitation`（server 执行中请求用户输入的协议层通道）**：
+  `MCPClient._read_loop` 不再静默丢弃 server 主动发来的 JSON-RPC 请求 —— 新增
+  `_dispatch_server_request`：`elicitation` 请求经 `on_elicitation` 回调
+  （`Elicitation` hook 裁决 → `ui.ask_user` / 终端兜底 → `ElicitationResult` hook 裁决）
+  把答案作为 `result.answer` 写回 server；未知方法回 `-32601` 不悬挂 server。读循环
+  在事件循环线程内用 `await run_in_executor` 问用户（修复：原先 `future.result(timeout)`
+  同步阻塞会让排队的 executor 协程永远无法开始 → `tools/call` 死锁）。
+- **parity catalog note 更新**：`mcp_tasks_background` / `mcp_elicitation` 的 note 如实
+  登记本轮实现与剩余硬理由（刻意不翻状态，遵循「深度真实复现而非仅仅广度」约束）。
 
 ### 2026-12-12 · B 线深挖：B3/B5/B8 三个真实缺口补齐
 

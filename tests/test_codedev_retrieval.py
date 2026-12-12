@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """codedev.retrieval 增强测试: Rust/Go 解析、增量索引更新。"""
 import pytest
-from pathlib import Path
 
 from tuan_cli.codedev.retrieval import CodeIndex
 

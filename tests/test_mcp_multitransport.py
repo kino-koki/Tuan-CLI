@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import threading
 
-import pytest
 
 from tuan_cli.runtime.mcp.naming import qualify_mcp_tool_name
 from tuan_cli.runtime.mcp.types import MCPContentBlock, MCPToolResult

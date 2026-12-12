@@ -16,7 +16,6 @@ import os
 import sys
 import time
 
-import pytest
 
 from tuan_cli.hooks import HookManager
 from tuan_cli.tools.base import Tool, ToolContext, ToolRegistry

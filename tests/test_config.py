@@ -3,8 +3,7 @@
 import yaml
 
 from tuan_cli.config import (
-    Config, DEFAULT_CONFIG, deep_merge, patch_replace,
-    persist_api_key, read_api_key, remove_api_key,
+    Config, DEFAULT_CONFIG, deep_merge, persist_api_key, read_api_key, remove_api_key,
 )
 
 

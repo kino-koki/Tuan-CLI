@@ -68,15 +68,13 @@ from __future__ import annotations
 import inspect
 import shutil
 import tempfile
-import threading
 import time
 from pathlib import Path
 
 import pytest
 
 from tuan_cli.hooks import (
-    HookTrigger, set_default_hooks_provider, get_default_hooks_provider,
-    provider_diagnostics, current_session_hooks, bind_session_hooks,
+    HookTrigger, set_default_hooks_provider, provider_diagnostics, current_session_hooks, bind_session_hooks,
     register_session, unregister_session, resolve_session,
     session_registry_diagnostics,
 )

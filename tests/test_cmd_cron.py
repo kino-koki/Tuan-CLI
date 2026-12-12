@@ -47,7 +47,6 @@ def _patch_console(monkeypatch):
 
 @pytest.fixture
 def _patch_cfg(monkeypatch, tmp_path):
-    import tuan_cli.config.loader as L
     cfg = SimpleNamespace(home=tmp_path)
     monkeypatch.setattr(P, "Config", lambda **k: cfg)
     return cfg
@@ -59,7 +58,6 @@ def _patch_cfg(monkeypatch, tmp_path):
 class TestCronUnknown:
     def test_unknown_returns_1(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="bogus")) == 1
 
@@ -70,20 +68,17 @@ class TestCronUnknown:
 class TestCronAdd:
     def test_add_interval(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="add", name="x", prompt="y",
                                 interval=30)) == 0
 
     def test_add_cron(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="add", name="x", prompt="y",
                                 interval=None, cron="0 9 * * 1-5")) == 0
 
     def test_add_cron_invalid(self, monkeypatch, tmp_path):
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
 
         from tuan_cli.cron.schedule import CronParseError as _CPE
@@ -98,7 +93,6 @@ class TestCronAdd:
                                 interval=None, cron="not-a-cron")) == 2
 
     def test_add_with_output(self, monkeypatch, tmp_path):
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         _job = dict(id="j1", name="x", prompt="y", interval_minutes=30,
                     schedule=None, enabled=True, last_run=None, output=None)
@@ -120,7 +114,6 @@ class TestCronAdd:
 class TestCronList:
     def test_list_empty(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path, jobs=[])
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="list")) == 0
 
@@ -128,7 +121,6 @@ class TestCronList:
         jobs = [dict(id="j1", name="backup", enabled=True, last_run=None,
                      interval_minutes=30, schedule=None)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="list")) == 0
 
@@ -138,7 +130,6 @@ class TestCronList:
                      last_run=time.time(), interval_minutes=60,
                      schedule="0 9 * * 1-5")]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="list")) == 0
 
@@ -150,13 +141,11 @@ class TestCronRemove:
     def test_remove_ok(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="remove", id="j1")) == 0
 
     def test_remove_missing(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path, jobs=[])
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="remove", id="nope")) == 1
 
@@ -168,20 +157,17 @@ class TestCronEnableDisable:
     def test_enable(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=False)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="enable", id="j1")) == 0
 
     def test_disable(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="disable", id="j1")) == 0
 
     def test_enable_missing(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path, jobs=[])
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="enable", id="nope")) == 1
 
@@ -192,49 +178,42 @@ class TestCronEnableDisable:
 class TestCronEdit:
     def test_edit_not_found(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path, jobs=[])
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="edit", id="nope")) == 1
 
     def test_edit_no_fields(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="edit", id="j1")) == 1
 
     def test_edit_interval(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True, interval_minutes=30)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="edit", id="j1", interval=60)) == 0
 
     def test_edit_prompt(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="edit", id="j1", prompt="new")) == 0
 
     def test_edit_name(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="old", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="edit", id="j1", name="new")) == 0
 
     def test_edit_cron_valid(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="edit", id="j1", cron="0 9 * * 1-5")) == 0
 
     def test_edit_output(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="edit", id="j1",
                                 output=str(tmp_path / "log.txt"))) == 0
@@ -246,14 +225,12 @@ class TestCronEdit:
 class TestCronStatus:
     def test_status_no_daemon(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path, jobs=[dict(id="j1", enabled=True)])
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         monkeypatch.setattr(P, "_cron_daemon_alive", lambda cfg: False)
         assert P.cmd_cron(_args(cron_cmd="status")) == 0
 
     def test_status_daemon_alive(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path, jobs=[])
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         monkeypatch.setattr(P, "_cron_daemon_alive", lambda cfg: True)
         pid_file = tmp_path / "cron" / "daemon.pid"
@@ -267,12 +244,10 @@ class TestCronStatus:
 
 class TestCronStop:
     def test_stop_no_pid_file(self, monkeypatch, tmp_path):
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="stop")) == 1
 
     def test_stop_with_pid(self, monkeypatch, tmp_path):
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         pid_file = tmp_path / "cron" / "daemon.pid"
         pid_file.parent.mkdir(parents=True, exist_ok=True)
@@ -288,21 +263,18 @@ class TestCronStop:
 class TestCronLogs:
     def test_logs_not_found(self, monkeypatch, tmp_path):
         _fake_store(monkeypatch, tmp_path, jobs=[])
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="logs", id="nope")) == 1
 
     def test_logs_no_sessions(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         assert P.cmd_cron(_args(cron_cmd="logs", id="j1")) == 0
 
     def test_logs_with_sessions(self, monkeypatch, tmp_path):
         jobs = [dict(id="j1", name="x", enabled=True)]
         _fake_store(monkeypatch, tmp_path, jobs=jobs)
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         sess = tmp_path / "sessions"
         sess.mkdir()
@@ -320,14 +292,12 @@ class TestCronLogs:
 
 class TestCronRunTick:
     def test_tick_kernel_fail(self, monkeypatch, tmp_path):
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         monkeypatch.setattr(P, "build_kernel", lambda *a, **k: (_ for _ in ()).throw(
             RuntimeError("no kernel")))
         assert P.cmd_cron(_args(cron_cmd="tick")) == 1
 
     def test_run_kernel_fail(self, monkeypatch, tmp_path):
-        import tuan_cli.config.loader as L
         monkeypatch.setattr(P, "Config", lambda **k: SimpleNamespace(home=tmp_path))
         monkeypatch.setattr(P, "build_kernel", lambda *a, **k: (_ for _ in ()).throw(
             RuntimeError("no kernel")))

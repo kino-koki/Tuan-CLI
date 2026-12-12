@@ -54,6 +54,10 @@ _USER_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md", ".tuan.md"]
 # 生产环境始终指向真实用户目录。
 _USER_GLOBAL_AGENTS = Path.home() / ".agents" / "AGENTS.md"
 
+# 用户级全局输出风格目录 (B10 output_styles): 对标 CC 的 ~/.claude/output-styles/,
+# 命名风格文件 <name>.md 可跨工作区复用。模块级变量便于测试 monkeypatch 隔离。
+_GLOBAL_OUTPUT_STYLES_DIR = Path.home() / ".tuan" / "output-styles"
+
 # 单项目指令文件大小上限 (对标 Codex project_doc_max_bytes), 默认 32KiB。
 # 超过则截断并附加提示, 避免一个巨型指令文件吃掉整个上下文窗口。
 DEFAULT_PROJECT_DOC_MAX_BYTES = 32768
@@ -773,8 +777,12 @@ def resolve_output_style(output_style: str, workspace: str) -> str:
 
     - "" / "default": 返回空 (不注入, 保持 system 前缀稳定);
     - concise / explanatory / learning: 返回内置中文文案;
-    - 其他值视为自定义风格名或路径: 优先读 <workspace>/<值>, 否则读
-      <workspace>/.tuan/output-style.md; 都不存在返回空。
+    - 其他值视为自定义风格名或路径, 按优先级取第一个存在的:
+      1. ``<workspace>/<值>`` (显式文件路径);
+      2. 全局输出风格目录 ``~/.tuan/output-styles/<值>.md`` (B10: 跨工作区复用,
+         对标 CC 的 ``~/.claude/output-styles/``);
+      3. ``<workspace>/.tuan/output-style.md`` (工作区级默认风格文件)。
+      都不存在返回空。
     """
     style = (output_style or "").strip()
     if not style or style == "default":
@@ -783,7 +791,9 @@ def resolve_output_style(output_style: str, workspace: str) -> str:
     if builtin:
         return builtin
     ws = Path(workspace)
-    candidates = [ws / style, ws / ".tuan" / "output-style.md"]
+    candidates = [ws / style, ws / f"{style}.md",
+                 _GLOBAL_OUTPUT_STYLES_DIR / f"{style}.md",
+                 ws / ".tuan" / "output-style.md"]
     for path in candidates:
         try:
             if path.is_file():
@@ -793,6 +803,71 @@ def resolve_output_style(output_style: str, workspace: str) -> str:
         except OSError:
             continue
     return ""
+
+
+def global_output_styles_dir() -> Path:
+    """全局输出风格目录 (``~/.tuan/output-styles/``), 按需创建。"""
+    d = _GLOBAL_OUTPUT_STYLES_DIR
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return d
+
+
+def validate_output_style_name(name: str) -> bool:
+    """校验全局风格名: 仅允许 ``[A-Za-z0-9_.-]``, 且不得是 ``.``/``..``。
+
+    风格名来自用户命令行输入 (系统边界), 必须挡住路径穿越; 空名也拒绝。
+    """
+    if not isinstance(name, str) or not name or name in (".", ".."):
+        return False
+    return all(ch.isascii() and (ch.isalnum() or ch in "_.-") for ch in name)
+
+
+def list_global_output_styles() -> list[str]:
+    """列出全局目录下的命名风格 (按文件名, 不含扩展名); 目录缺失时返回空。"""
+    d = _GLOBAL_OUTPUT_STYLES_DIR
+    try:
+        if not d.is_dir():
+            return []
+        return sorted(p.stem for p in d.glob("*.md") if p.is_file())
+    except OSError:
+        return []
+
+
+def install_global_output_style(name: str, text: str) -> Optional[Path]:
+    """把一个命名风格写入全局目录 (``<name>.md``), 返回落盘路径。
+
+    非法名 / 目录不可写一律返回 None, 由调用方给出结构化提示。
+    """
+    if not validate_output_style_name(name):
+        return None
+    try:
+        d = global_output_styles_dir()
+        (d / f"{name}.md").write_text(text, encoding="utf-8")
+    except OSError:
+        return None
+    return _GLOBAL_OUTPUT_STYLES_DIR / f"{name}.md"
+
+
+def remove_global_output_style(name: str) -> bool:
+    """删除一个命名风格文件; 文件不存在或非法名返回 False。"""
+    if not validate_output_style_name(name):
+        return False
+    path = _GLOBAL_OUTPUT_STYLES_DIR / f"{name}.md"
+    try:
+        if path.is_file():
+            path.unlink()
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def available_output_styles() -> tuple[list[str], list[str]]:
+    """返回 (内置风格名列表, 全局命名风格名列表)。"""
+    return (list(_BUILTIN_OUTPUT_STYLES), list_global_output_styles())
 
 
 def _reply_rule(reply_language: str = "zh-CN") -> str:

@@ -55,10 +55,19 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
 .node.sel { border-color:var(--accent); }
 .node.ok { border-color:#2ecc71; box-shadow:0 0 0 1px #2ecc71 inset; }
 .node.failed { border-color:var(--danger); box-shadow:0 0 0 1px var(--danger) inset; }
+.node.bypassed { opacity:.65; border-style:dashed; }
+.node.muted { opacity:.45; filter:grayscale(.6); }
 .node .hd { padding:8px 10px; font-size:13px; font-weight:600; display:flex;
   justify-content:space-between; align-items:center; }
 .node .hd .del { color:var(--muted); cursor:pointer; font-size:12px; }
 .node .hd .del:hover { color:var(--danger); }
+.node .hd .ntools { display:flex; align-items:center; gap:4px; }
+.node .hd .mode-btn, .node .hd .run-to { cursor:pointer; font-size:11px; padding:1px 5px;
+  border:1px solid var(--line); border-radius:4px; color:var(--muted); }
+.node .hd .mode-btn.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+.node .hd .run-to:hover, .node .hd .mode-btn:hover { border-color:var(--accent); color:var(--accent); }
+aside .search { width:100%; background:var(--panel2); border:1px solid var(--line);
+  color:var(--text); border-radius:6px; padding:6px 8px; font-size:12px; margin-bottom:8px; }
 .node .bd { padding:6px 10px 10px; }
 .node .bd label { font-size:11px; color:var(--muted); display:block; margin:6px 0 3px; }
 .node .bd input, .node .bd select, .node .bd textarea { width:100%; background:var(--panel2);
@@ -127,10 +136,13 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
   <button id="exportBtn">导出 JSON</button>
   <button id="importBtn">导入 JSON</button>
   <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+  <button id="comfyImportBtn">导入 ComfyUI</button>
+  <input type="file" id="comfyImportFile" accept="application/json,.json" style="display:none">
 </header>
 <main>
   <aside>
     <h3>节点类型</h3>
+    <input id="paletteSearch" class="search" placeholder="搜索节点…">
     <h4 style="margin:6px 0 4px;color:var(--muted);font-size:11px;">基础</h4>
     <div class="palette-item" draggable="true" data-type="text">text
       <small>常量文本输出</small></div>
@@ -249,6 +261,43 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
       <small>视频逐帧重绘</small></div>
     <div class="palette-item" draggable="true" data-type="local_model_info">local_model_info
       <small>模型摘要</small></div>
+    <div class="palette-item" draggable="true" data-type="local_model_validate">local_model_validate
+      <small>校验模型组件/IO 形状</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">自研本地 · 图像/latent</h4>
+    <div class="palette-item" draggable="true" data-type="local_image_load">local_image_load
+      <small>载入本地图片</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_scale">local_image_scale
+      <small>缩放 (stretch/fit/crop/pad)</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_crop">local_image_crop
+      <small>裁剪 / 补边</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_composite">local_image_composite
+      <small>遮罩合成</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_blend">local_image_blend
+      <small>两图混合</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_invert">local_image_invert
+      <small>反相</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_sharpen">local_image_sharpen
+      <small>锐化</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_blur">local_image_blur
+      <small>高斯模糊</small></div>
+    <div class="palette-item" draggable="true" data-type="local_image_to_mask">local_image_to_mask
+      <small>图像 → 遮罩</small></div>
+    <div class="palette-item" draggable="true" data-type="local_mask_to_image">local_mask_to_image
+      <small>遮罩 → 图像</small></div>
+    <div class="palette-item" draggable="true" data-type="local_mask_composite">local_mask_composite
+      <small>遮罩布尔组合</small></div>
+    <div class="palette-item" draggable="true" data-type="local_latent_upscale">local_latent_upscale
+      <small>latent 放大</small></div>
+    <div class="palette-item" draggable="true" data-type="local_latent_composite">local_latent_composite
+      <small>latent 混合</small></div>
+    <div class="palette-item" draggable="true" data-type="local_latent_repeat">local_latent_repeat
+      <small>latent 批次复制</small></div>
+    <div class="palette-item" draggable="true" data-type="local_conditioning_combine">local_conditioning_combine
+      <small>条件混合</small></div>
+    <div class="palette-item" draggable="true" data-type="local_conditioning_average">local_conditioning_average
+      <small>条件平均</small></div>
+    <div class="palette-item" draggable="true" data-type="local_upscale_onnx">local_upscale_onnx
+      <small>ONNX 超分 (Real-ESRGAN 等)</small></div>
     <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">本地 ComfyUI (可选集成)</h4>
     <div class="palette-item" draggable="true" data-type="comfyui_run">comfyui_run
       <small>驱动本机 ComfyUI (API 格式 workflow)</small></div>
@@ -339,6 +388,9 @@ let drag = null;
 let pending = null;   // 待连边: {from:"out"/"in", node, port}
 let lastMedia = null; // 最近一次产物 {url, name, type} → 供下载按钮
 let nodeStatus = {};  // 节点运行状态: id -> "ok"|"failed" (阶段23, 按 logs 权威状态上色)
+let selectedSet = new Set();  // 多选节点 (Ctrl/Shift 点选)
+let clipboard = null;         // 内部复制缓冲 {nodes, edges}
+let history = [], historyIdx = -1, restoring = false;  // 撤销/重做
 
 const NODE_META = {
   text:    {inputs:[], outputs:["out"], params:{content:"hello"}},
@@ -491,6 +543,55 @@ const COMFY_META = {
        ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]],
        ["fps","输出帧率","number"]]},
   local_model_info:{i:["model"], o:["model"], p:{}, f:[]},
+  local_model_validate:{i:["model"], o:["model"], p:{}, f:[]},
+  // ---- 自研本地 · 图像 / latent / 条件 ----
+  local_image_load:{i:[], o:["image"], p:{image_path:""},
+    f:[["image_path","图片路径","text"]]},
+  local_image_scale:{i:["image"], o:["image"],
+    p:{width:512, height:512, factor:0, mode:"stretch", bg:"black"},
+    f:[["width","宽","number"],["height","高","number"],
+       ["factor","倍数 (0=用宽高)","number"],
+       ["mode","模式","select",["stretch","fit","crop","pad"]],
+       ["bg","补边颜色","text"]]},
+  local_image_crop:{i:["image"], o:["image"],
+    p:{x:0, y:0, width:256, height:256, mode:"crop", bg:"black"},
+    f:[["x","x","number"],["y","y","number"],["width","宽","number"],
+       ["height","高","number"],["mode","模式","select",["crop","pad"]],
+       ["bg","补边颜色","text"]]},
+  local_image_composite:{i:["image","overlay","mask"], o:["image"],
+    p:{opacity:1.0, mask_path:""},
+    f:[["opacity","不透明度 0-1","number"],
+       ["mask_path","遮罩路径 (留空=用 opacity)","text"]]},
+  local_image_blend:{i:["image1","image2"], o:["image"], p:{factor:0.5},
+    f:[["factor","混合比 0-1","number"]]},
+  local_image_invert:{i:["image"], o:["image"], p:{}, f:[]},
+  local_image_sharpen:{i:["image"], o:["image"],
+    p:{radius:2.0, percent:150, threshold:3},
+    f:[["radius","半径","number"],["percent","强度%","number"],
+       ["threshold","阈值","number"]]},
+  local_image_blur:{i:["image"], o:["image"], p:{radius:2.0},
+    f:[["radius","高斯半径","number"]]},
+  local_image_to_mask:{i:["image"], o:["mask"],
+    p:{channel:"luma", invert:false},
+    f:[["channel","通道","select",["luma","alpha","red","green","blue"]],
+       ["invert","反相","bool"]]},
+  local_mask_to_image:{i:["mask"], o:["image"], p:{}, f:[]},
+  local_mask_composite:{i:["mask1","mask2"], o:["mask"], p:{op:"union"},
+    f:[["op","组合","select",["union","intersect","subtract","xor"]]]},
+  local_latent_upscale:{i:["latent"], o:["latent"], p:{factor:2},
+    f:[["factor","放大倍数 >1","number"]]},
+  local_latent_composite:{i:["latent1","latent2"], o:["latent"], p:{factor:0.5},
+    f:[["factor","混合比 0-1","number"]]},
+  local_latent_repeat:{i:["latent"], o:["latent"], p:{batch_size:2},
+    f:[["batch_size","批次复制次数","number"]]},
+  local_conditioning_combine:{i:["conditioning1","conditioning2"], o:["conditioning"],
+    p:{ratio:0.5}, f:[["ratio","混合比 0-1","number"]]},
+  local_conditioning_average:{i:["conditioning1","conditioning2","conditioning3","conditioning4"],
+    o:["conditioning"], p:{}, f:[]},
+  local_upscale_onnx:{i:["image"], o:["image"],
+    p:{model_path:"", input_range:"0-1"},
+    f:[["model_path","超分 ONNX 路径 (Real-ESRGAN 等)","text"],
+       ["input_range","输入范围","select",["0-1","-1-1"]]]},
   // ---- 本地 ComfyUI 后端 (API 格式 workflow; 需本机 ComfyUI 已启动) ----
   comfyui_run:{i:["workflow","image"], o:["video","image","out_path"],
     p:{workflow:{}, workflow_path:"", server:"", prompt:"", image_path:"",
@@ -614,15 +715,39 @@ for (const [t, m] of Object.entries(COMFY_META)) {
 
 function nid(){ return "n" + (nextId++); }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function isOn(v){ return v === true || String(v).toLowerCase() === "true" || String(v) === "1"; }
+
+// ---- 撤销/重做: 每次结构性修改后压一份快照 ----
+function snapshot(){ return JSON.stringify({nodes, edges, nextId}); }
+function pushHistory(){
+  if(restoring) return;
+  history = history.slice(0, historyIdx + 1);
+  history.push(snapshot());
+  if(history.length > 120) history.shift();
+  historyIdx = history.length - 1;
+}
+function restoreHistory(s){
+  restoring = true;
+  try{
+    const d = JSON.parse(s);
+    nodes = d.nodes || {}; edges = d.edges || []; nextId = d.nextId || 1;
+    selectedSet.clear(); selected = null; render();
+  }finally{ restoring = false; }
+}
+function undo(){ if(historyIdx <= 0) return; historyIdx--; restoreHistory(history[historyIdx]); bar("已撤销", true); }
+function redo(){ if(historyIdx >= history.length - 1) return; historyIdx++; restoreHistory(history[historyIdx]); bar("已重做", true); }
 
 function addNode(type, x, y){
   const meta = NODE_META[type]; const id = nid();
   nodes[id] = {id, type, x, y, params:{...(meta.params||{})}, inputs:[...meta.inputs], outputs:[...meta.outputs]};
-  render();
+  selectedSet = new Set([id]); selected = id;
+  pushHistory(); render();
 }
 function removeNode(id){
   edges = edges.filter(e => e.src !== id && e.dst !== id);
-  delete nodes[id]; render();
+  delete nodes[id];
+  selectedSet.delete(id); if(selected === id) selected = null;
+  pushHistory(); render();
 }
 function render(){
   // 清理: 已不在 nodes 里的旧 DOM 节点 (applyGraph/清空后避免幽灵节点残留)
@@ -633,27 +758,69 @@ function render(){
     if(!el){
       el = document.createElement("div"); el.className="node"; el.id=n.id;
       el.addEventListener("mousedown", e => {
-        if(e.target.closest(".del")) return;
-        selected = n.id; render();
-        const startX = e.clientX - n.x, startY = e.clientY - n.y;
-        const mv = ev => { n.x = ev.clientX - startX; n.y = ev.clientY - startY; render(); };
-        const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
+        if(e.target.closest(".ntools")) return;
+        const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+        if(additive){
+          if(selectedSet.has(n.id)) selectedSet.delete(n.id); else selectedSet.add(n.id);
+        } else if(!selectedSet.has(n.id)){
+          selectedSet = new Set([n.id]);
+        }
+        selected = selectedSet.has(n.id) ? n.id : ([...selectedSet].pop() || null);
+        render();
+        // 拖动所有选中节点 (多选整体移动)
+        const start = {};
+        selectedSet.forEach(id => { if(nodes[id]) start[id] = {x:nodes[id].x, y:nodes[id].y}; });
+        const sx = e.clientX, sy = e.clientY;
+        const mv = ev => {
+          selectedSet.forEach(id => {
+            const s = start[id]; if(!s) return;
+            nodes[id].x = s.x + ev.clientX - sx;
+            nodes[id].y = s.y + ev.clientY - sy;
+          });
+          render();
+        };
+        const up = () => {
+          document.removeEventListener("mousemove", mv);
+          document.removeEventListener("mouseup", up);
+          pushHistory();
+        };
         document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
       });
       canvas.appendChild(el);
     }
     el.style.left = n.x+"px"; el.style.top = n.y+"px";
-    el.classList.toggle("sel", n.id === selected);
+    el.classList.toggle("sel", selectedSet.has(n.id));
     // 阶段23: 按运行状态上色 (ok→绿 / failed→红)
     el.classList.toggle("ok", nodeStatus[n.id] === "ok");
     el.classList.toggle("failed", nodeStatus[n.id] === "failed");
+    const bypassOn = isOn(n.params.bypass) || String(n.params.mode||"") === "bypass";
+    const muteOn = isOn(n.params.mute) || String(n.params.mode||"") === "mute";
+    el.classList.toggle("bypassed", bypassOn);
+    el.classList.toggle("muted", muteOn);
     const meta = NODE_META[n.type];
-    el.innerHTML = `<div class="hd">${esc(n.type)}<span class="del" data-del="${n.id}">✕</span></div>
+    el.innerHTML = `<div class="hd">${esc(n.type)}<span class="ntools">
+        <span class="mode-btn ${bypassOn?"on":""}" data-mode="bypass" data-node="${n.id}" title="bypass: 透传输入">B</span>
+        <span class="mode-btn ${muteOn?"on":""}" data-mode="mute" data-node="${n.id}" title="mute: 跳过此节点">M</span>
+        <span class="run-to" data-run="${n.id}" title="运行到此节点">▶</span>
+        <span class="del" data-del="${n.id}">✕</span></span></div>
       <div class="bd">${meta.inputs.map((p,i)=>`<label>in·${esc(p)}</label><input data-in="${i}" value="">`).join("")}
       ${bodyFor(n)}</div>
       <div class="ports">${meta.inputs.map(p=>`<span class="port in" data-node="${esc(n.id)}" data-port="${esc(p)}" data-dir="in">${esc(p)}</span>`).join("")}
       ${meta.outputs.map(p=>`<span class="port" data-node="${esc(n.id)}" data-port="${esc(p)}" data-dir="out">${esc(p)}</span>`).join("")}</div>`;
-    el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => removeNode(b.dataset.del));
+    el.querySelectorAll("[data-del]").forEach(b => b.onclick = (ev) => { ev.stopPropagation(); removeNode(b.dataset.del); });
+    el.querySelectorAll("[data-mode]").forEach(b => b.onclick = (ev) => {
+      ev.stopPropagation();
+      const id = b.dataset.node, key = b.dataset.mode;
+      const other = key === "bypass" ? "mute" : "bypass";
+      const on = !isOn(nodes[id].params[key]);
+      nodes[id].params[key] = on;
+      if(on) nodes[id].params[other] = false;
+      delete nodes[id].params.mode;
+      pushHistory(); render();
+    });
+    el.querySelectorAll("[data-run]").forEach(b => b.onclick = (ev) => {
+      ev.stopPropagation(); runToNode(b.dataset.run);
+    });
     bindBody(n, el);
     bindPorts(n, el);
   });
@@ -668,7 +835,7 @@ function render(){
   }).join("") + `<path id="wireLine" d=""></path>`;
   edgeLayer.querySelectorAll("[data-idx]").forEach(c => c.addEventListener("mousedown", ev => {
     ev.stopPropagation();
-    edges.splice(Number(c.dataset.idx), 1); render();
+    edges.splice(Number(c.dataset.idx), 1); pushHistory(); render();
   }));
 }
 function bodyFor(n){
@@ -761,6 +928,7 @@ function bindBody(n, el){
       if(inp.dataset.json){ try{ v = JSON.parse(v); }catch(e){ return; } }
       n.params[inp.dataset.param] = v;
     };
+    inp.onchange = () => pushHistory();  // 参数改动进入撤销栈 (input 阶段太密)
   });
   el.querySelectorAll("[data-in]").forEach(inp => {
     inp.oninput = () => { /* input ports read from edges at runtime; free-form text ignored */ };
@@ -802,7 +970,7 @@ function wire(a, b){
   if(edges.some(x => x.src===out.node && x.srcPort===out.port && x.dst===inn.node && x.dstPort===inn.port)) return false;
   edges.push({src: out.node, srcPort: out.port, dst: inn.node, dstPort: inn.port});
   bar(`已连边: ${out.node}.${out.port} → ${inn.node}.${inn.port}`, true);
-  render();
+  pushHistory(); render();
   return true;
 }
 document.addEventListener("mousemove", e => {
@@ -840,6 +1008,37 @@ canvas.addEventListener("drop", e => {
   const type = e.dataTransfer.getData("text/plain");
   const r = canvas.getBoundingClientRect();
   addNode(type, e.clientX - r.left - 20, e.clientY - r.top - 10);
+});
+
+// ---- 调色板搜索 ----
+$("#paletteSearch").oninput = e => {
+  const q = String(e.target.value || "").toLowerCase();
+  document.querySelectorAll(".palette-item").forEach(it => {
+    it.style.display = it.textContent.toLowerCase().includes(q) ? "" : "none";
+  });
+};
+// ---- 画布空白处点击取消选择 ----
+canvas.addEventListener("mousedown", e => {
+  if(e.target === canvas){ selectedSet.clear(); selected = null; render(); }
+});
+// ---- 快捷键: 撤销/重做/复制/粘贴/全选/删除/取消选择 ----
+document.addEventListener("keydown", e => {
+  const tag = (e.target && e.target.tagName || "").toLowerCase();
+  if(tag === "input" || tag === "textarea" || tag === "select") return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = String(e.key || "").toLowerCase();
+  if(mod && key === "z"){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if(mod && key === "y"){ e.preventDefault(); redo(); return; }
+  if(mod && key === "c"){ e.preventDefault(); copySelection(); return; }
+  if(mod && key === "v"){ e.preventDefault(); pasteClipboard(); return; }
+  if(mod && key === "a"){
+    e.preventDefault(); selectedSet = new Set(Object.keys(nodes)); selected = null; render(); return;
+  }
+  if(key === "delete" || key === "backspace"){
+    if(selectedSet.size){ e.preventDefault(); [...selectedSet].forEach(removeNode); }
+    return;
+  }
+  if(key === "escape"){ selectedSet.clear(); selected = null; render(); }
 });
 
 // ---- 图序列化 (字段名须与 graph_api._from_dict_with_cache 的契约一致) ----
@@ -914,6 +1113,46 @@ function renderRunResult(res){
   });
   updateMediaBar();
 }
+// ---- 复制 / 粘贴 / 多选删除 ----
+function copySelection(){
+  const ids = [...selectedSet];
+  if(!ids.length) return;
+  const ns = ids.map(id => ({...nodes[id], params:{...(nodes[id].params||{})}}));
+  const internal = edges.filter(e => selectedSet.has(e.src) && selectedSet.has(e.dst));
+  clipboard = {nodes: ns, edges: internal};
+  bar(`已复制 ${ids.length} 个节点`, true);
+}
+function pasteClipboard(){
+  if(!clipboard) return;
+  const map = {}, offset = 40;
+  const pasted = [];
+  clipboard.nodes.forEach(src => {
+    const id = nid(); map[src.id] = id;
+    nodes[id] = {...src, id, x: src.x + offset, y: src.y + offset,
+                 params: {...(src.params||{})}};
+    pasted.push(id);
+  });
+  clipboard.edges.forEach(e => {
+    if(map[e.src] && map[e.dst]) {
+      edges.push({src: map[e.src], srcPort: e.srcPort,
+                  dst: map[e.dst], dstPort: e.dstPort});
+    }
+  });
+  selectedSet = new Set(pasted);
+  selected = pasted[0] || null;
+  pushHistory(); render();
+  bar(`已粘贴 ${pasted.length} 个节点`, true);
+}
+// ---- 运行到某节点 (只跑目标 + 全部上游) ----
+async function runToNode(id){
+  const data = collectGraph();
+  clearResults();
+  const res = await api("/api/graph/run", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({data, graph_id: $("#gname").value.trim() || "demo",
+                          name: $("#gname").value.trim() || "demo",
+                          targets: [id]})});
+  renderRunResult(res);
+}
 $("#runBtn").onclick = async () => {
   const data = collectGraph();
   clearResults();
@@ -966,7 +1205,10 @@ function updateMediaBar(){
   if(lastMedia){ barEl.style.display="block"; btn.href = lastMedia.url; btn.download = lastMedia.name; btn.textContent = "⬇ 下载 "+lastMedia.name; }
   else { barEl.style.display="none"; btn.removeAttribute("href"); }
 }
-$("#clearBtn").onclick = () => { nodes={}; edges=[]; nextId=1; render(); };
+$("#clearBtn").onclick = () => {
+  nodes={}; edges=[]; nextId=1; selectedSet.clear(); selected=null;
+  pushHistory(); render();
+};
 $("#loadBtn").onclick = async () => {
   const id = $("#graphList").value; if(!id) return;
   const res = await api("/api/graph/get?id="+encodeURIComponent(id));
@@ -1009,6 +1251,8 @@ function applyGraph(id, graph){
     dstPort: e.dst_port!==undefined? e.dst_port : e.dstPort,
   }));
   autoLayout();  // 阶段24: 按 DAG 拓扑分层排列, 避免堆叠
+  selectedSet.clear(); selected = null;
+  pushHistory();
   render();
 }
 // 阶段24: 自动布局 — 按拓扑深度分层 (左→右), 同层内纵向排布
@@ -1085,6 +1329,25 @@ $("#exportBtn").onclick = () => {
   document.body.appendChild(a); a.click(); a.remove();
   URL.revokeObjectURL(a.href);
   bar("已导出 "+a.download+" (JSON)", true);
+};
+$("#comfyImportBtn").onclick = () => $("#comfyImportFile").click();
+$("#comfyImportFile").onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  try{
+    const wf = JSON.parse(await f.text());
+    const res = await api("/api/local/workflow/convert", {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({workflow: wf, strict: false})});
+    if(!res.ok){ bar("ComfyUI 转换失败: "+(res.error||""), false); return; }
+    applyGraph("comfy_import", {name:"comfy_import",
+      data:{nodes: res.nodes || [], edges: res.edges || []}});
+    bar(`已转换 ComfyUI workflow: ${res.mapped_nodes}/${res.source_nodes} 节点` +
+        (res.warnings && res.warnings.length ? ` · ${res.warnings.length} 条提示` : ""), true);
+    (res.warnings || []).slice(0, 3).forEach(w =>
+      showLog({node_id:"comfy", status:"", message:w}));
+  }catch(err){ bar("ComfyUI 导入失败: "+err.message, false); }
+  e.target.value = "";
 };
 $("#importBtn").onclick = () => $("#importFile").click();
 $("#importFile").onchange = async (e) => {
@@ -1169,7 +1432,7 @@ async function refreshLocalModels(){
     models.forEach(m => {
       const o = document.createElement("option");
       o.value = m.source || m.path || "";
-      o.textContent = `${m.name} · ${m.latent_format}`;
+      o.textContent = `${m.name} · ${m.latent_format}${m.backend ? " · " + m.backend : ""}`;
       o.title = m.path || "";
       sel.appendChild(o);
     });

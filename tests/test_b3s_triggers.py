@@ -45,7 +45,6 @@ R4     上一轮给 ``arch/execution.py::ToolCall`` 加了 ``tool_schema``，
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path

@@ -1,13 +1,9 @@
 """Tests for Universal Skill Format Adapter, Plugin SDK, and Skill Market v2."""
 
 import json
-import os
-import shutil
-import tempfile
 from pathlib import Path
 from textwrap import dedent
 
-import pytest
 
 from tuan_cli.skills.universal_format import (
     SkillPackage,
@@ -17,7 +13,6 @@ from tuan_cli.skills.universal_format import (
     AgentsMdAdapter,
     WindsurfRulesAdapter,
     CopilotInstructionsAdapter,
-    ClineRulesAdapter,
     CursorRulesDirAdapter,
     GenericFrontmatterAdapter,
     detect_format,
@@ -25,7 +20,6 @@ from tuan_cli.skills.universal_format import (
     parse_skill_directory,
     import_from_agent_project,
     batch_import,
-    FORMAT_INFO,
 )
 from tuan_cli.skills.plugin_sdk import (
     PluginManifest,

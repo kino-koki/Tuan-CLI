@@ -1125,7 +1125,6 @@ def test_speculate_timeout_then_late_return_keeps_timeout(tmp_path):
     之后才返回, _run 无条件置 status="done" + valuable 判定 —— 记录显示
     "done/valuable", 但 TUI 挂钩已收到"超时放弃", 迟到结果冒充完整交付。
     """
-    import threading as _threading
 
     def _slow_runner(ticket, worker):
         # 跑满 0.4s, 期间 0.1s 的定时器会触发并 stop() 本 worker。

@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 
 import pytest
@@ -233,7 +232,6 @@ class TestTaskBoardFrontend:
     def test_kanban_js_syntax_ok(self):
         """node --check 语法检查: 整个主脚本必须可被解析 (JS 语法错误直接失败)。"""
         import subprocess
-        import sys
         html = self._html()
         start = html.rindex("<script>")
         end = html.index("</script>", start)

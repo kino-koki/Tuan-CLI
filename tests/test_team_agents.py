@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 
 import pytest
 
@@ -13,7 +12,7 @@ from tuan_cli.core.team_agents import (
     load_team_coordinator,
 )
 from tuan_cli.core.team_group import TeamGroupStore
-from tuan_cli.core.team_security import TeamSecurityError, load_team_security
+from tuan_cli.core.team_security import load_team_security
 
 OWNER = "owner_alice"
 

@@ -9,7 +9,6 @@
   exit 必须附上实施计划文本。
 """
 
-import io
 
 from tuan_cli.app import build_kernel
 from tuan_cli.core.agent import Agent

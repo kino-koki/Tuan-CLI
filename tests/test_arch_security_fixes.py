@@ -6,7 +6,6 @@
 - SemanticBus 中间件短路行为
 """
 
-import pytest
 
 from tuan_cli.arch.execution import (
     EventSemantics,
@@ -14,7 +13,6 @@ from tuan_cli.arch.execution import (
     SemanticBus,
     SemanticEvent,
     ToolCall,
-    ToolOutcome,
     ToolPipeline,
 )
 

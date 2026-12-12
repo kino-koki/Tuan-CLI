@@ -2,12 +2,10 @@
 
 import json
 import os
-import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 
-from tuan_cli.context.manager import ContextManager, estimate_messages
+from tuan_cli.context.manager import ContextManager
 from tuan_cli.core.agent import Agent
 
 
@@ -273,7 +271,6 @@ def test_cmd_undo_safe_stash(tmp_path):
 def test_agent_summarize_extracts_info():
     """Agent._summarize 应能从消息列表中提取结构化信息。"""
     from tuan_cli.core.agent import Agent
-    from tuan_cli.tools.base import ToolContext
 
     # 构造最小 agent
     agent = Agent.__new__(Agent)

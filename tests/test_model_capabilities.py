@@ -1,8 +1,6 @@
 """M3: 统一模型能力矩阵测试
 覆盖 OpenAI/Anthropic 协议转换、能力声明、错误处理。
 """
-import json
-import os
 import sys
 from pathlib import Path
 

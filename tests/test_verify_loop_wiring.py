@@ -10,7 +10,6 @@
 
 import contextlib
 
-import pytest
 
 from tuan_cli.core import verify_loop as vl
 from tuan_cli.core.agent import Agent

@@ -1473,6 +1473,18 @@ class _WebHandler(BaseHTTPRequestHandler):
             from ..local.nodes_local import unload_local_models
             self._json(200, {"ok": True, "unloaded": unload_local_models()})
             return
+        if path == "/api/local/workflow/convert":
+            body = self._read_body()
+            wf = body.get("workflow") or body.get("api_workflow")
+            strict = bool(body.get("strict", True))
+            from ..local.comfy_compat import convert_api_workflow
+            try:
+                out = convert_api_workflow(wf, strict=strict)
+            except Exception as exc:  # noqa: BLE001
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, **out})
+            return
         if path == "/api/local/model/register":
             body = self._read_body()
             source = body.get("manifest") or body.get("path") or body.get("id")
@@ -1499,12 +1511,16 @@ class _WebHandler(BaseHTTPRequestHandler):
             gid = str(body.get("graph_id") or "")
             gname = str(body.get("name") or "")
             force = bool(body.get("force"))
+            raw_targets = body.get("targets")
+            targets = ([str(t) for t in raw_targets]
+                       if isinstance(raw_targets, list) and raw_targets else None)
             from .graph_api import run_graph
 
             def fn(p: dict[str, Any]) -> dict[str, Any]:
                 try:
                     out = run_graph(p["data"], force=force,
-                                    workspace=self._owner.workspace)
+                                    workspace=self._owner.workspace,
+                                    targets=targets)
                 except Exception as exc:  # noqa: BLE001
                     self._safe_record_run(gid, gname, False, str(exc), {}, data)
                     raise
@@ -1535,8 +1551,12 @@ class _WebHandler(BaseHTTPRequestHandler):
             gid = str(body.get("graph_id") or "")
             gname = str(body.get("name") or "")
             try:
+                raw_targets = body.get("targets")
+                targets = ([str(t) for t in raw_targets]
+                           if isinstance(raw_targets, list) and raw_targets else None)
                 out = run_graph(data, force=bool(body.get("force")),
-                                workspace=self._owner.workspace)
+                                workspace=self._owner.workspace,
+                                targets=targets)
             except Exception as exc:  # noqa: BLE001
                 # 阶段20: 失败也记录运行历史 (供诊断/复现)
                 self._safe_record_run(gid, gname, False, str(exc), {}, data)

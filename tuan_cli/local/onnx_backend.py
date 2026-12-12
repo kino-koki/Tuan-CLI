@@ -113,6 +113,7 @@ class ModelManifest:
     shift: float = 0.0
     defaults: Dict[str, Any] = field(default_factory=dict)
     source: str = ""
+    format: str = "tuan-onnx-diffusion/v1"
 
     # -- 派生属性 --------------------------------------------------------
 
@@ -124,6 +125,7 @@ class ModelManifest:
         return {
             "name": self.name,
             "root": str(self.root),
+            "format": self.format,
             "source": self.source,
             "components": {
                 "text_encoder": str(self.text_encoder),
@@ -147,6 +149,8 @@ class ModelManifest:
         return {
             "name": self.name,
             "path": self.source,
+            "format": self.format,
+            "backend": "torchscript" if "torchscript" in self.format else "onnx",
             "latent_format": self.latent_format,
             "prediction_type": self.prediction_type,
             "has_vae_encoder": bool(self.vae_encoder),
@@ -267,6 +271,7 @@ def load_manifest(source: Any, *, check_files: bool = True) -> ModelManifest:
         shift=float(sigma.get("shift") or data.get("shift") or 0.0),
         defaults={k: v for k, v in defaults.items()},
         source=str(source_path or ""),
+        format=str(data.get("format") or "tuan-onnx-diffusion/v1"),
     )
     # 校验预测类型/时间步模式 (未知值 fail-closed, 不静默按 epsilon 跑)
     if manifest.prediction_type not in ("epsilon", "v_prediction", "v", "flow", "sample"):

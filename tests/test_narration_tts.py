@@ -83,7 +83,6 @@ def test_synthesize_narration_auto_fallback(tmp_path):
 def test_pipeline_narration_audio_merged_into_compose(tmp_path):
     """旁白音频轨被并入 compose 产物的 project_json.audio (混音链路)。"""
     from tuan_cli.web.video_pipeline import VideoPipeline
-    import os
 
     audio_holder = {}
     nar_wav = tmp_path / "nar.wav"

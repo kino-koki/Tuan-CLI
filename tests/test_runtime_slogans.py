@@ -33,12 +33,10 @@ import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 from typing import List
 
-from tuan_cli.i18n import t
 from tuan_cli.tui.runtime_slogans import (
     LANGUAGES, PHASES, PHASE_BUDGET_MS, LivenessState, EventRecord, Liveness,
     RuntimeSloganEngine, SpinnerVerbsConfig, SloganView, _STALL_TEXT,

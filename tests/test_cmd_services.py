@@ -399,7 +399,6 @@ class TestPluginCmdInfoDsh:
 
     def test_info_host_mutation_not_wired_for_market(self, tmp_path, capsys) -> None:
         """市场型插件 (无原生入口) 不展示 host mutation 接线自检。"""
-        from pathlib import Path
         from tuan_cli.skills.plugin_sdk import PluginManager
 
         pm = PluginManager(tmp_path)

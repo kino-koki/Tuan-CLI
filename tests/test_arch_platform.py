@@ -2,13 +2,9 @@
 
 import os
 import sys
-import subprocess
 
-import pytest
 
 from tuan_cli.arch.platform import (
-    IS_WINDOWS,
-    IS_LINUX,
     SyscallResult,
     run_syscall_sandboxed,
     SAFE_SYSCALL_ALLOWLIST,

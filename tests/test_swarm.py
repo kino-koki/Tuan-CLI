@@ -21,7 +21,7 @@ from tuan_cli.core.swarm import (
     Swarm, SwarmPlan, Blackboard,
     _planner_prompt, _acceptor_prompt,
 )
-from tuan_cli.core.subagents import SubAgentPool, SubTask, make_tasks
+from tuan_cli.core.subagents import SubAgentPool, make_tasks
 
 
 def _cfg(**overrides):

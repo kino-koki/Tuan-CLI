@@ -7,10 +7,7 @@ run_check 的分支 (成功/失败/拦截/超时/异常)、verify_once 编排、
 from __future__ import annotations
 
 import subprocess
-import time
-from pathlib import Path
 
-import pytest
 
 from tuan_cli.core import verify_loop as vl
 from tuan_cli.core.verify_loop import (

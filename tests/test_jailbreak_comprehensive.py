@@ -20,19 +20,13 @@
 
 from __future__ import annotations
 
-import itertools
 import sys
-from typing import List, Tuple
+from typing import List
 
 import pytest
 
 from tuan_cli.ext.safety_engine import (
     SafetyEngine,
-    has_force_push,
-    has_recursive_rm,
-    has_system_shutdown,
-    has_win_recursive_delete,
-    is_benign_dev_command,
     is_hard_redline,
     is_redline,
 )

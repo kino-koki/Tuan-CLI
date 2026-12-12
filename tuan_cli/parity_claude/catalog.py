@@ -429,7 +429,14 @@ D10 = (
     M("statusline", "tui_interaction", "status line / cost in status line",
       STATUS_GAP, ("tuan_cli/ui/",), "缺可配置状态行", "B10"),
     M("output_styles", "tui_interaction", "Output styles (Explanatory / Learning)",
-      STATUS_GAP, ("tuan_cli/modes/prompts.py",), "缺输出风格切换", "B10"),
+      STATUS_GAP, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
+                   "tuan_cli/config/defaults.py"),
+      "内置 concise/explanatory/learning + 工作区自定义 (workspace/<风格> 或 .tuan/output-style.md) "
+      "+ 全局命名风格目录 (~/.tuan/output-styles/<name>.md, 经 install/list/remove 管理, "
+      "命名校验防路径穿越) 均经 resolve_output_style 注入 system prompt; "
+      "/output-style [风格] 切换并持久化 ui.output_style, 无参列出内置+全局; "
+      "剩余硬理由: 全局目录在 ~/.tuan/ 而非 CC 的 ~/.claude/output-styles/ (Tuan 用户级目录约定), "
+      "且无 /output-style --install 交互式安装向导 (仅代码级 API)", "B10"),
     M("prompt_suggestions", "tui_interaction", "Context-aware prompt suggestions",
       STATUS_GAP, ("tuan_cli/tui/",), "缺上下文感知的建议", "B10"),
     M("i18n_10_languages", "tui_interaction", "English-only UI",

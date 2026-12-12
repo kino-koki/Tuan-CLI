@@ -6,7 +6,6 @@ ToolExecutor._tool_msg_content 按模型视觉能力把结果转成 文本块+�
 """
 
 import base64
-from pathlib import Path
 
 import pytest
 

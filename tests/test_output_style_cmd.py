@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from tuan_cli.core.agent import Agent
 from tuan_cli.app import build_kernel
-from tuan_cli.models.base import ModelAdapter, ModelResponse
+from tuan_cli.models.base import ModelAdapter
 
 
 class MockModel(ModelAdapter):

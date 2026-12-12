@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import time
 
-import pytest
 
 from tuan_cli.core.task_dag import DAGNode, TaskDAG, TaskStatus
 

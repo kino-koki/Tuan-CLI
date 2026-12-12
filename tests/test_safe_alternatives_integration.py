@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from tuan_cli.ext.safety_engine import SafetyEngine
-from tuan_cli.harden.safe_alternatives import suggest_safe_alternatives
 from tuan_cli.sandbox.manager import SandboxManager
-from tuan_cli.sandbox.verdict import Action
 
 
 def test_engine_score_suggests_command_aware():

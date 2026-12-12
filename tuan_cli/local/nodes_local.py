@@ -57,10 +57,11 @@ LOCAL_NODE_TYPES: tuple[str, ...] = (
     "local_frames_t2i",
     "local_frames_i2i",
     "local_model_info",
+    "local_model_validate",
 )
 
 _MODEL_LOCK = threading.Lock()
-_MODEL_CACHE: Dict[str, OnnxDiffusionModel] = {}
+_MODEL_CACHE: Dict[str, Any] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -68,15 +69,19 @@ _MODEL_CACHE: Dict[str, OnnxDiffusionModel] = {}
 # ---------------------------------------------------------------------------
 
 def load_local_model(model_path: str, *,
-                     providers: Optional[List[str]] = None) -> OnnxDiffusionModel:
-    """按清单路径加载并缓存模型 (同一进程内复用 ORT 会话)。"""
+                     providers: Optional[List[str]] = None) -> Any:
+    """按清单路径加载并缓存模型 (ONNX 或 TorchScript, 由清单 format 决定)。"""
     key = str(Path(str(model_path)).resolve())
     with _MODEL_LOCK:
         cached = _MODEL_CACHE.get(key)
         if cached is not None:
             return cached
         manifest = load_manifest(key)
-        model = OnnxDiffusionModel(manifest, providers=providers)
+        if "torchscript" in manifest.format:
+            from .torch_backend import TorchScriptDiffusionModel
+            model: Any = TorchScriptDiffusionModel(manifest)
+        else:
+            model = OnnxDiffusionModel(manifest, providers=providers)
         _MODEL_CACHE[key] = model
         return model
 
@@ -147,7 +152,7 @@ def _load_array(value: Any, workspace: str, *,
 
 
 def _model_from_inputs(node: Any, inputs: Dict[str, Any],
-                       workspace: str) -> OnnxDiffusionModel:
+                       workspace: str) -> Any:
     """从上游 model 端口 / 节点参数解析模型; 缺模型 fail-closed。"""
     value = inputs.get("model")
     path = ""
@@ -237,6 +242,8 @@ def exec_local_node(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> A
         return _exec_frames_i2i(node, inputs, ctx)
     if ntype == "local_model_info":
         return _exec_model_info(node, inputs, ctx)
+    if ntype == "local_model_validate":
+        return _exec_model_validate(node, inputs, ctx)
     raise ValueError(f"未知本地推理节点类型: {ntype} (fail-closed)")
 
 
@@ -266,6 +273,7 @@ def _exec_checkpoint_loader(node: Any, inputs: Dict[str, Any],
         "summary": m.summary(),
         "latent_format": m.latent_format,
         "prediction_type": m.prediction_type,
+        "backend": "torchscript" if "torchscript" in m.format else "onnx",
         "has_vae_encoder": bool(m.vae_encoder),
     }
 
@@ -277,8 +285,7 @@ def _exec_clip_encode(node: Any, inputs: Dict[str, Any],
     text = str(node.params.get("text") or node.params.get("prompt")
                or inputs.get("text") or inputs.get("prompt") or "")
     negative = str(node.params.get("negative") or inputs.get("negative") or "")
-    if not text:
-        raise LocalBackendError("local_clip_encode 缺 text/prompt (fail-closed)")
+    # 空提示词是合法输入 (ComfyUI 的负向提示词常为空), 编码空串而不是报错
     cond = model.text_encode(text)
     uncond = model.text_encode(negative)
     return {
@@ -559,4 +566,36 @@ def _exec_model_info(node: Any, inputs: Dict[str, Any],
     model = _model_from_inputs(node, inputs, workspace)
     m = model.manifest
     return {"manifest": m.to_dict(), "summary": m.summary(),
+            "model_path": str(m.source or m.root)}
+
+
+def _exec_model_validate(node: Any, inputs: Dict[str, Any],
+                         ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """校验模型各 ONNX 组件能否加载, 并报告输入/输出形状 (不推理)。"""
+    workspace = _workspace_of(ctx)
+    model = _model_from_inputs(node, inputs, workspace)
+    if hasattr(model, "validate_components"):
+        return dict(model.validate_components())
+    m = model.manifest
+    components: Dict[str, Any] = {}
+    ok = True
+    for key, path in (("text_encoder", m.text_encoder), ("unet", m.unet),
+                      ("vae_decoder", m.vae_decoder),
+                      ("vae_encoder", m.vae_encoder)):
+        if path is None:
+            components[key] = {"present": False}
+            continue
+        try:
+            sess = model._session(path, key)  # noqa: SLF001 - 同包内部复用
+            components[key] = {
+                "present": True,
+                "inputs": [{"name": i.name, "shape": list(i.shape or []),
+                            "type": str(i.type)} for i in sess.get_inputs()],
+                "outputs": [{"name": o.name, "shape": list(o.shape or []),
+                             "type": str(o.type)} for o in sess.get_outputs()],
+            }
+        except LocalBackendError as exc:
+            ok = False
+            components[key] = {"present": True, "error": str(exc)}
+    return {"ok": ok, "name": m.name, "components": components,
             "model_path": str(m.source or m.root)}

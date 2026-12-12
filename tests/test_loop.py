@@ -109,7 +109,6 @@ def test_agent_run_respects_max_iter_cap(tmp_path, tuan_home):
 def test_agent_run_compresses_under_long_session(tmp_path, tuan_home):
     """异常/长路径: 超长会话触发压缩后, 消息序列仍协议合法且能继续推进到完成。"""
     from tuan_cli.models.base import ModelResponse
-    from tuan_cli.context.manager import ContextManager
 
     # 前 40 轮发工具调用制造长上下文, 最后一轮收尾
     script = []

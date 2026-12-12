@@ -1,5 +1,4 @@
 """可观测层测试: Trajectory 视图 + 每步"模型看到了什么" + 跨会话归因。"""
-import pytest
 
 from tuan_cli.arch.observability import (
     CrossSessionAttributor,

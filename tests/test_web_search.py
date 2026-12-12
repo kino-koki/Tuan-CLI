@@ -12,14 +12,11 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
 from tuan_cli.tools.base import ToolContext, ToolRegistry
 from tuan_cli.tools.web import (
     WebPlugin,
     _decode_ddg_href,
-    _engine_bing,
-    _engine_duckduckgo,
     parse_bing_results,
     parse_ddg_results,
     web_search,

@@ -142,7 +142,6 @@ def test_store_due_uses_cron_when_schedule_present(tmp_path):
 
     # 把 last_run 拨到昨天 (2026-10-05) 09:00, "现在"是 2026-10-06 10:00
     # 今天 09:00 的命中 > last_run -> 应到期
-    import time as _t
     last_run = dt.datetime(2026, 10, 5, 9, 0).timestamp()
     jobs = store._read()
     for j in jobs:

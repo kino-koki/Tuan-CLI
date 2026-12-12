@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 
-import pytest
 
 from tuan_cli.core.json_schema import (
     build_instruction, extract_json, load_schema, produce_structured,

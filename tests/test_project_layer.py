@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 
 from tuan_cli.core.project_layer import ProjectLayer
 

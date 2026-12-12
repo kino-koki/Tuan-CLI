@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 
 from tuan_cli.core.replay import (
     list_sessions, load_trajectory, reconstruct_messages, render_replay,

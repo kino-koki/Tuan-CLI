@@ -7,8 +7,7 @@ import time
 import pytest
 
 from tuan_cli.core.background_shell import (
-    BackgroundShellManager, is_bg_command, run_in_background,
-    strip_bg_prefix,
+    BackgroundShellManager, is_bg_command, strip_bg_prefix,
 )
 
 

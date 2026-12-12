@@ -10,10 +10,8 @@ from __future__ import annotations
 
 import sys
 
-import pytest
 
 from tuan_cli.cli import parser
-from tuan_cli.core import engine_isolation as ei
 from tuan_cli.core.engine_isolation import (
     EngineIsolation,
     get_isolation,

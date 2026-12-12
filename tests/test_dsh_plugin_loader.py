@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from tuan_cli.skills.plugin_sdk import DshPluginLoader, PluginManager
-from tuan_cli.skills.manager import SkillManager
 
 
 NODE_AVAILABLE = shutil.which("node") is not None

@@ -22,7 +22,6 @@
 import asyncio
 import threading
 
-import pytest
 
 from tuan_cli.runtime.acp.bridge import KernelAcpBridge
 

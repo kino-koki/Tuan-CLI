@@ -9,7 +9,6 @@
 """
 import json
 
-import pytest
 
 from tuan_cli.app import build_kernel
 from tuan_cli.core.agent import Agent

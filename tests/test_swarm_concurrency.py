@@ -1,6 +1,5 @@
 """验证 /swarm 的 n_hint 真正约束 worker 并发度。"""
 
-import pytest
 
 from tuan_cli.core.swarm import Swarm
 from tuan_cli.core.markers import DONE_MARKERS, is_done

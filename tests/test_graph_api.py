@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 
 from tuan_cli.web.graph_api import (
     GraphStore,

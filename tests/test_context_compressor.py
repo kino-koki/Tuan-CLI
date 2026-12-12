@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from tuan_cli.context.compressor import Compressor, compress_text
 from tuan_cli.context.manager import ContextManager

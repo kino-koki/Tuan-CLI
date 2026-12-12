@@ -14,7 +14,6 @@
 工作区路径仍放行。
 """
 import os
-import tempfile
 
 import pytest
 

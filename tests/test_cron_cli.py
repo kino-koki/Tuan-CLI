@@ -1,9 +1,6 @@
 """Cron CLI + 守护的离线测试。"""
 import os
-import sys
-from pathlib import Path
 
-import pytest
 
 from tuan_cli.cron.store import CronStore
 from tuan_cli.cli.commands import cmd_cron

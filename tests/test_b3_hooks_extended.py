@@ -46,7 +46,6 @@ not_applicable 8``，``fully_superior=false``，``b_waves_done=["B1"]``。
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 from pathlib import Path
@@ -559,7 +558,6 @@ class TestMatrixHonesty:
 
     def test_catalog_still_marks_two_gaps(self):
         """引擎层补齐但生产触发点未全覆盖 → 两个条目仍为 gap，不靠改口径凑数。"""
-        from tuan_cli.parity_claude import catalog
         src = Path("tuan_cli/parity_claude/catalog.py").read_text(
             encoding="utf-8")
         i = src.index('M("hook_events_extended"')

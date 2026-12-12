@@ -260,7 +260,6 @@ def test_confirm_card_wraps_long_command():
 
 def test_confirm_falls_back_to_terminal_without_app():
     """无运行中的应用 (headless) 时退回终端 input, 不抛异常。"""
-    import io
     tui = QxtTUI(on_submit=lambda s: None)
     tui._app = None
     import builtins

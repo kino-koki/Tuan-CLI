@@ -1,6 +1,5 @@
 """Tests for arch/plugin.py — ArchPlugin activation and service registration."""
 
-import pytest
 
 from tuan_cli.arch.plugin import ArchPlugin
 from tuan_cli.core.kernel import Kernel

@@ -267,8 +267,11 @@ def suite_exec_fn(node: FlowNode, inputs: dict[str, Any],
         return _exec_media_save(node, inputs, ctx)
     # 自研本地推理节点 (ONNX/PyTorch, 不依赖 ComfyUI):
     # model_scan/checkpoint_loader/clip_encode/empty_latent/ksampler/vae/t2i/i2i
+    from ..local.nodes_image import IMAGE_NODE_TYPES, exec_image_node
     from ..local.nodes_local import LOCAL_NODE_TYPES, exec_local_node
 
+    if ntype in IMAGE_NODE_TYPES:
+        return exec_image_node(node, inputs, ctx)
     if ntype in LOCAL_NODE_TYPES:
         return exec_local_node(node, inputs, ctx)
     # ComfyUI 式核心节点族 (能力对齐 ComfyUI 最新版本): checkpoint/clip/latent/
@@ -743,17 +746,20 @@ def _from_dict_with_cache(data: dict[str, Any], exec_fn: Callable[..., Any],
 def run_graph(data: dict[str, Any], *,
               exec_fn: Optional[Callable[..., Any]] = None,
               cache: Optional[dict[str, Any]] = None,
-              force: bool = False, workspace: Optional[str] = None) -> dict[str, Any]:
+              force: bool = False, workspace: Optional[str] = None,
+              targets: Optional[list[str]] = None) -> dict[str, Any]:
     """执行图并返回 {results, logs, nodes}。
 
+    ``targets`` 非空时只跑目标节点及其全部上游 (ComfyUI "运行到此节点")。
+
     fail-closed 契约:
-    * 拓扑含环 / 缺执行器 → GraphRunner.run() 抛 ValueError。
+    * 拓扑含环 / 缺执行器 / targets 引用未知节点 → GraphRunner.run() 抛 ValueError。
     * 任一节点执行失败 → 此处聚合首个失败节点并抛 ValueError
       (避免"静默跳过"吞掉错误, 前端应显示而非假装成功)。
     """
     runner = build_runner(data, exec_fn=exec_fn, cache=cache, force=force,
                           workspace=workspace)
-    results = runner.run()
+    results = runner.run(targets=targets)
     # 聚合失败: 只要有一个节点 failed, 整图视为失败 (fail-closed)
     failed = [lg for lg in runner.logs if lg.status == "failed"]
     if failed:

@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 
 from tuan_cli.core.security_utils import (
     REDACT_TAG, is_sensitive_key, mask_sensitive_dict,
