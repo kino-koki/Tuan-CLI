@@ -25,10 +25,20 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-__all__ = ["compress_text", "retrieve_original", "CompressionResult", "Compressor"]
+__all__ = [
+    "compress_text",
+    "retrieve_original",
+    "CompressionResult",
+    "CompressionStats",
+    "Compressor",
+    "detect_content_type",
+    "savings_report",
+    "reset_savings_stats",
+]
 
 # ---------------------------------------------------------------------------
 # 关键行识别: 这些行字节级保留 (压缩绝不丢"哪里出错了"的信号)
@@ -63,6 +73,68 @@ _BLANK_OR_BANNER_RE = re.compile(r"^\s*(?:[-=*#_~]{3,})?\s*$")
 #: 一行内连续空白 (折叠时归一化, 但不改动关键行)。
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 
+# ---------------------------------------------------------------------------
+# 内容路由器 (对标 Headroom ContentRouter): 判定内容类型 → 路由到对应策略。
+# ---------------------------------------------------------------------------
+
+#: 内容类型常量 (路由键)。
+CONTENT_JSON = "json"
+CONTENT_CODE = "code"
+CONTENT_LOG = "log"
+CONTENT_TEXT = "text"
+
+#: 日志行级前缀 (时间戳 / [级别] / 级别关键字 / "模块:" 前缀), 归一化时剥离。
+_LOG_PREFIX_RE = re.compile(
+    r"^\s*"
+    r"(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?Z?\s+)?"
+    r"(?:\[\w[\w.-]*\]\s+)?"
+    r"(?:\d{2}:\d{2}:\d{2}\s+)?"
+    r"(?:(?:TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|FATAL|CRITICAL|SEVERE|PANIC)"
+    r"\b\s*)?"
+    r"(?:\w+\s*:\s*)?",
+    re.IGNORECASE,
+)
+
+#: 代码行指示 (def/class/import/return/async def/装饰器/深缩进)。
+_CODE_LINE_RE = re.compile(
+    r"^\s*(?:def\s+|async\s+def\s+|class\s+|import\s+|from\s+\S+\s+import\s+"
+    r"|return\s+|@[\w.]+|\S.*\)\s*:|[A-Z_]{2,}\s*=)",  # 含常量赋值与签名尾冒号
+)
+
+
+def detect_content_type(text: Any) -> str:
+    """判定文本内容类型 (对标 Headroom ContentRouter)。
+
+    返回 ``CONTENT_JSON`` / ``CONTENT_CODE`` / ``CONTENT_LOG`` / ``CONTENT_TEXT``
+    之一。启发式 (纯 stdlib, 无 ML):
+      * JSON: 整段可被 ``json.loads`` 解析 (以 ``[``/``{`` 开头)。
+      * LOG: 样本行 ≥50% 命中日志级前缀/时间戳。
+      * CODE: 样本行 ≥40% 命中代码行指示 (def/class/import/缩进)。
+      * 否则 TEXT。
+    """
+    original = text if isinstance(text, str) else ("" if text is None else str(text))
+    stripped = original.strip()
+    if not stripped:
+        return CONTENT_TEXT
+    if stripped[0] in "[{":
+        import json as _json
+
+        try:
+            _json.loads(stripped)
+            return CONTENT_JSON
+        except (ValueError, TypeError):
+            pass  # 截断/流式 JSON → 按行类型走
+    lines = [ln for ln in stripped.splitlines() if ln.strip()][:200]
+    if len(lines) >= 3:
+        n = len(lines)
+        log_hits = sum(1 for ln in lines if _LOG_PREFIX_RE.match(ln))
+        code_hits = sum(1 for ln in lines if _CODE_LINE_RE.match(ln))
+        if log_hits / n >= 0.5:
+            return CONTENT_LOG
+        if code_hits / n >= 0.4:
+            return CONTENT_CODE
+    return CONTENT_TEXT
+
 
 @dataclass
 class CompressionResult:
@@ -77,6 +149,7 @@ class CompressionResult:
     repeated_lines_collapsed: int = 0 # 被折叠的重复行数
     truncated: bool = False           # 是否因超长做了头尾截断
     json_items_collapsed: int = 0     # JSON 数组中被折叠的重复元素数
+    content_type: str = CONTENT_TEXT  # 内容路由结果 (json/code/log/text)
 
     @property
     def ratio(self) -> float:
@@ -87,6 +160,66 @@ class CompressionResult:
 
     def saved_chars(self) -> int:
         return max(0, self.original_chars - self.compressed_chars)
+
+
+# ---------------------------------------------------------------------------
+# 会话级统计 (对标 Headroom stats / 节省报告)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CompressionStats:
+    """累计压缩统计 (跨调用聚合, 供会话级节省报告)。"""
+
+    calls: int = 0
+    original_chars: int = 0
+    compressed_chars: int = 0
+    critical_lines_kept: int = 0
+    repeated_lines_collapsed: int = 0
+    json_items_collapsed: int = 0
+    truncated_calls: int = 0
+    cache_hits: int = 0
+    by_type: Dict[str, int] = field(default_factory=dict)
+
+    def record(self, result: CompressionResult) -> None:
+        """登记一次压缩结果 (供累计报告)。"""
+        self.calls += 1
+        self.original_chars += result.original_chars
+        self.compressed_chars += result.compressed_chars
+        self.critical_lines_kept += result.critical_lines_kept
+        self.repeated_lines_collapsed += result.repeated_lines_collapsed
+        self.json_items_collapsed += result.json_items_collapsed
+        if result.truncated:
+            self.truncated_calls += 1
+        self.by_type[result.content_type] = self.by_type.get(result.content_type, 0) + 1
+
+    @property
+    def saved_chars(self) -> int:
+        return max(0, self.original_chars - self.compressed_chars)
+
+    @property
+    def ratio(self) -> float:
+        """累计压缩比 (0~1, 越小压得越狠); 未压缩任何内容时返回 1.0。"""
+        if self.original_chars <= 0:
+            return 1.0
+        return self.compressed_chars / self.original_chars
+
+    def report(self) -> Dict[str, Any]:
+        """生成节省报告 dict (含估算 token 节省; 近似 4 字符/token)。"""
+        saved = self.saved_chars
+        return {
+            "calls": self.calls,
+            "original_chars": self.original_chars,
+            "compressed_chars": self.compressed_chars,
+            "saved_chars": saved,
+            "ratio": round(self.ratio, 4),
+            "est_tokens_saved": round(saved / 4),
+            "critical_lines_kept": self.critical_lines_kept,
+            "repeated_lines_collapsed": self.repeated_lines_collapsed,
+            "json_items_collapsed": self.json_items_collapsed,
+            "truncated_calls": self.truncated_calls,
+            "cache_hits": self.cache_hits,
+            "by_type": dict(self.by_type),
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -114,6 +247,7 @@ class Compressor:
         collapse_repeats: bool = True,
         cache_originals: bool = True,
         cache_capacity: int = 256,
+        cache_ttl_seconds: Optional[float] = 1800.0,
     ) -> None:
         """Args:
             max_chars: 压缩后目标上限 (字符); 超过则做保关键行的头尾截断。
@@ -123,6 +257,8 @@ class Compressor:
             collapse_repeats: 是否折叠重复行 (日志/JSON 数组的核心冗余)。
             cache_originals: 是否缓存原文以支持 retrieve (可逆)。长会话注意内存。
             cache_capacity: 原文缓存容量 (LRU 上限, 防长跑内存膨胀)。
+            cache_ttl_seconds: 原文缓存存活秒数 (对标 Headroom CCR TTL=1800s);
+                <=0 表示永不过期。过期条目 retrieve 返回 None (按 TTL 失效)。
         """
         self.max_chars = max(200, int(max_chars))
         self.keep_head = max(1, int(keep_head))
@@ -131,29 +267,37 @@ class Compressor:
         self.collapse_repeats = bool(collapse_repeats)
         self._cache: "Dict[str, str]" = {}
         self._cache_order: List[str] = []
+        self._cache_ts: "Dict[str, float]" = {}  # token → 插入时刻 (monotonic)
         self._cache_originals = bool(cache_originals)
         self._cache_capacity = max(16, int(cache_capacity))
+        self._cache_ttl = float(cache_ttl_seconds) if cache_ttl_seconds is not None else 0.0
+        self.stats = CompressionStats()
 
     # -- 公开入口 --
 
     def compress(self, text: Any) -> CompressionResult:
-        """压缩一段工具输出文本。任何异常都回退原文 (fail-safe)。"""
+        """压缩一段工具输出文本。任何异常都回退原文 (fail-safe)。
+
+        内容类型经 :func:`detect_content_type` 路由 (JSON 走结构化折叠, log/code
+        走类型感知归一化折叠, text 走通用折叠); 结果登记到 ``self.stats``。
+        """
         original = text if isinstance(text, str) else ("" if text is None else str(text))
         token = self._cache_original(original)
+        content_type = detect_content_type(original)
         critical_kept = 0
         collapsed = 0
         truncated = False
         json_collapsed = 0
         try:
             compressed, critical_kept, collapsed, truncated, json_collapsed = \
-                self._compress_inner(original)
+                self._compress_inner(original, content_type)
         except Exception:  # noqa: BLE001 —— 压缩器绝不因自身异常丢工具输出
             compressed = original
         # 兜底: 压缩后反而更长 (罕见) → 用原文
         if len(compressed) >= len(original):
             compressed = original
             json_collapsed = 0
-        return CompressionResult(
+        result = CompressionResult(
             original=original,
             compressed=compressed,
             original_chars=len(original),
@@ -163,11 +307,24 @@ class Compressor:
             repeated_lines_collapsed=collapsed,
             truncated=truncated,
             json_items_collapsed=json_collapsed,
+            content_type=content_type,
         )
+        self.stats.record(result)
+        return result
 
     def retrieve(self, token: str) -> Optional[str]:
-        """按 token 取回压缩前的完整原文 (可逆 / CCR)。未缓存返回 None。"""
-        return self._cache.get(token)
+        """按 token 取回压缩前的完整原文 (可逆 / CCR)。未缓存或已过 TTL 返回 None。"""
+        if token not in self._cache:
+            return None
+        if self._cache_ttl > 0 and \
+                time.monotonic() - self._cache_ts.get(token, 0.0) > self._cache_ttl:
+            self._expire(token)
+            return None
+        return self._cache[token]
+
+    def report(self) -> Dict[str, Any]:
+        """本压缩器实例的累计节省报告 (对标 Headroom stats)。"""
+        return self.stats.report()
 
     # -- 内部: 缓存 (可逆) --
 
@@ -178,16 +335,35 @@ class Compressor:
         if token not in self._cache:
             self._cache[token] = original
             self._cache_order.append(token)
+            self._cache_ts[token] = time.monotonic()
+            # 顺手清理已过期条目 (惰性清理, 无需后台线程)
+            if self._cache_ttl > 0:
+                now = time.monotonic()
+                for dead in [t for t in self._cache_ts
+                              if now - self._cache_ts[t] > self._cache_ttl]:
+                    self._expire(dead)
             # 简易 LRU: 超容量淘汰最旧
             while len(self._cache_order) > self._cache_capacity:
                 old = self._cache_order.pop(0)
                 self._cache.pop(old, None)
+                self._cache_ts.pop(old, None)
         return token
+
+    def _expire(self, token: str) -> None:
+        """从缓存中移除一个条目 (TTL 过期或 LRU 淘汰)。"""
+        self._cache.pop(token, None)
+        self._cache_ts.pop(token, None)
+        if token in self._cache_order:
+            self._cache_order.remove(token)
 
     # -- 内部: 压缩主流程 --
 
-    def _compress_inner(self, original: str) -> tuple:
-        """压缩主流程。返回 (压缩文本, 关键行数, 折叠重复行数, 是否截断, JSON折叠数)。"""
+    def _compress_inner(self, original: str, content_type: str = CONTENT_TEXT) -> tuple:
+        """压缩主流程。返回 (压缩文本, 关键行数, 折叠重复行数, 是否截断, JSON折叠数)。
+
+        ``content_type`` 来自 :func:`detect_content_type` 的内容路由; JSON 走结构化
+        折叠, log/code 走类型感知归一化折叠, text 走通用折叠。
+        """
         if not original.strip():
             return original, 0, 0, False, 0
         lines = original.splitlines()
@@ -206,9 +382,9 @@ class Compressor:
             note = f"\n…[已保真压缩: JSON 折叠 {json_collapsed} 个重复元素]"
             return json_text + note, 0, 0, False, json_collapsed
 
-        # 1) 折叠重复行 + 逐行分类 (关键行保留标记)
+        # 1) 折叠重复行 + 逐行分类 (关键行保留标记); log/code 走类型感知归一化
         if self.collapse_repeats:
-            lines, critical_kept, collapsed = self._collapse_lines(lines)
+            lines, critical_kept, collapsed = self._collapse_lines(lines, content_type)
         else:
             critical_kept, collapsed = 0, 0
             lines = list(lines)
@@ -316,9 +492,13 @@ class Compressor:
             return compact, collapsed_box[0]
         return text, 0
 
-    def _collapse_lines(self, lines: List[str]) -> tuple:
-        """折叠连续重复行 (归一化时间戳/空白后比较), 关键行原样保留。
+    def _collapse_lines(self, lines: List[str],
+                        content_type: str = CONTENT_TEXT) -> tuple:
+        """折叠连续重复行 (类型感知归一化后比较), 关键行原样保留。
 
+        ``content_type`` 来自内容路由: log 剥离日志级前缀/时间戳, code 做去缩进
+        归一化, 其余通用。类型感知归一化只会让更多行归并 (折叠数只增不减), 关键行
+        始终字节级保留, 故不会丢失"哪里出错了"的信号。
         返回 (新行列表, 关键行保留数, 折叠掉的重复行数)。
         """
         out: List[str] = []
@@ -344,13 +524,13 @@ class Compressor:
                 out.append(lines[i])
                 i = j
                 continue
-            # 归一化后比较连续重复 (日志行常只差时间戳/数字)
-            norm = self._normalize(line)
+            # 归一化后比较连续重复 (日志行常只差时间戳/级别; code 只差缩进)
+            norm = self._normalize(line, content_type)
             j = i + 1
             while j < n:
                 if _CRITICAL_LINE_RE.search(lines[j]) if self.preserve_critical else False:
                     break  # 关键行打断重复段 (绝不折叠进重复)
-                if self._normalize(lines[j]) != norm or not norm:
+                if self._normalize(lines[j], content_type) != norm or not norm:
                     break
                 j += 1
             run = j - i
@@ -364,9 +544,18 @@ class Compressor:
         return out, critical_kept, collapsed
 
     @staticmethod
-    def _normalize(line: str) -> str:
-        """归一化一行用于重复比较: 去时间戳/进程前缀 + 折叠空白 + 去尾空白。"""
-        stripped = _TS_PREFIX_RE.sub("", line)
+    def _normalize(line: str, content_type: str = CONTENT_TEXT) -> str:
+        """类型感知归一化一行用于重复比较。
+
+        log: 剥离日志级前缀 (时间戳/[级别]/级别关键字); code: 去前导缩进 (同一
+        代码块内的相同语句折叠); 其余: 去时间戳/进程前缀。随后折叠连续空白、去尾空白。
+        """
+        if content_type == CONTENT_LOG:
+            stripped = _LOG_PREFIX_RE.sub("", line)
+        elif content_type == CONTENT_CODE:
+            stripped = line.lstrip()
+        else:
+            stripped = _TS_PREFIX_RE.sub("", line)
         stripped = _MULTI_SPACE_RE.sub(" ", stripped)
         return stripped.strip()
 
@@ -411,17 +600,33 @@ class Compressor:
 # ---------------------------------------------------------------------------
 
 _DEFAULT = Compressor()
+#: 便捷入口共用的压缩器 (不缓存原文, 故无内存压力; 统计跨调用累计)。
+_SHARED = Compressor(cache_originals=False)
 
 
 def compress_text(text: Any, *, max_chars: int = 6000) -> CompressionResult:
-    """便捷压缩 (使用默认无状态压缩器; 不缓存原文)。
+    """便捷压缩 (使用共享无状态压缩器; 不缓存原文, 但累计统计)。
 
     需要可逆 (retrieve 原文) 时请用 :class:`Compressor` 实例。
     """
-    c = Compressor(max_chars=max_chars, cache_originals=False)
-    return c.compress(text)
+    _SHARED.max_chars = max(200, int(max_chars))
+    return _SHARED.compress(text)
 
 
 def retrieve_original(token: str) -> Optional[str]:
     """按 token 取回原文 (仅对缓存型 Compressor 有效; 便捷入口不缓存故总返回 None)。"""
     return _DEFAULT.retrieve(token)
+
+
+def savings_report() -> Dict[str, Any]:
+    """全局节省报告 (对标 Headroom stats): 汇总所有便捷入口的累计压缩统计。
+
+    返回 ``CompressionStats.report()`` 形状的 dict —— 含 ``saved_chars``、
+    ``est_tokens_saved`` (近似 4 字符/token)、按内容类型的分布等。
+    """
+    return _SHARED.stats.report()
+
+
+def reset_savings_stats() -> None:
+    """清零全局节省统计 (测试/会话边界用)。"""
+    _SHARED.stats = CompressionStats()
