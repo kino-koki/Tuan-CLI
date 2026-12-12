@@ -233,7 +233,7 @@ class _TeamMixin:
             member = store.get_member(member_id)
             if member is None or member.get("revoked"):
                 return ""
-            return member.get("role", "member")
+            return str(member.get("role", "member"))
         except Exception:  # noqa: BLE001
             return "owner"
 
