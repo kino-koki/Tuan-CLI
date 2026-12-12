@@ -364,7 +364,8 @@ def export_api_workflow(graph: Any, *, strict: bool = True) -> Dict[str, Any]:
     raw_nodes = graph.get("nodes")
     if not isinstance(raw_nodes, list) or not raw_nodes:
         raise LocalBackendError("graph.nodes 必须是非空数组 (fail-closed)")
-    edges = graph.get("edges") if isinstance(graph.get("edges"), list) else []
+    raw_edges = graph.get("edges")
+    edges: List[Any] = raw_edges if isinstance(raw_edges, list) else []
     warnings: List[str] = []
     by_id: Dict[str, Dict[str, Any]] = {}
     for node in raw_nodes:

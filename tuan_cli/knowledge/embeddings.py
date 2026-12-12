@@ -65,15 +65,25 @@ class ApiEmbedding(EmbeddingProvider):
 
     base_url 例如 https://api.deepseek.com；默认使用环境变量
     TUAN_EMBEDDING_BASE / TUAN_EMBEDDING_KEY。
+
+    批量语义: ``embed_batch`` 按 ``batch_size`` 分片请求并拼接结果。
+    OpenAI 兼容端点对单次请求的 input 数量有上限 (如 2048 条), 旧实现把
+    整批文档一次性塞进一个请求, 知识库稍大就整批失败; 现在分片后单次失败
+    只影响该片 (由调用方决定重试), 且响应条数不匹配会显式报错, 而不是
+    静默返回少于输入数量的向量。
     """
 
     def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None,
-                 model: str = "text-embedding-3-small", timeout: float = 60.0) -> None:
+                 model: str = "text-embedding-3-small", timeout: float = 60.0,
+                 batch_size: int = 64) -> None:
         import os
         self.base_url = (base_url or os.environ.get("TUAN_EMBEDDING_BASE", "")).rstrip("/")
         self.api_key = api_key or os.environ.get("TUAN_EMBEDDING_KEY", "")
         self.model = model
         self.timeout = timeout
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+            raise ValueError(f"batch_size 必须是 >= 1 的整数, 收到: {batch_size!r}")
+        self.batch_size = batch_size
         if not self.base_url:
             raise ValueError("ApiEmbedding 需要 base_url（或 TUAN_EMBEDDING_BASE）")
         self._dim: Optional[int] = None
@@ -82,6 +92,15 @@ class ApiEmbedding(EmbeddingProvider):
         return self.embed_batch([text])[0]
 
     def embed_batch(self, texts: Sequence[str]) -> List[List[float]]:
+        items = list(texts)
+        if not items:
+            return []
+        out: List[List[float]] = []
+        for start in range(0, len(items), self.batch_size):
+            out.extend(self._request(items[start:start + self.batch_size]))
+        return out
+
+    def _request(self, texts: Sequence[str]) -> List[List[float]]:
         payload = json.dumps({"model": self.model, "input": list(texts)}).encode("utf-8")
         req = urllib.request.Request(
             f"{self.base_url}/embeddings",
@@ -92,13 +111,26 @@ class ApiEmbedding(EmbeddingProvider):
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        out = []
-        for item in data.get("data", []):
+        rows = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError(f"嵌入端点响应缺少 data 数组: {str(data)[:200]}")
+        # OpenAI 协议带 index; 按 index 排序保证与输入顺序一致 (缺 index 时保持原序)。
+        if rows and all(isinstance(r, dict) and isinstance(r.get("index"), int) for r in rows):
+            rows = sorted(rows, key=lambda r: r["index"])
+        vecs: List[List[float]] = []
+        for item in rows:
+            if not isinstance(item, dict):
+                raise ValueError(f"嵌入端点返回了非对象条目: {str(item)[:120]}")
             vec = item.get("embedding", [])
-            out.append(vec)
-            if self._dim is None:
-                self._dim = len(vec)
-        return out
+            if not isinstance(vec, list) or not vec:
+                raise ValueError("嵌入端点返回了空向量 (embedding 缺失)")
+            vecs.append([float(x) for x in vec])
+        if len(vecs) != len(texts):
+            raise ValueError(
+                f"嵌入端点返回 {len(vecs)} 条向量, 但请求了 {len(texts)} 条文本")
+        if self._dim is None and vecs:
+            self._dim = len(vecs[0])
+        return vecs
 
     @property
     def dim(self) -> int:

@@ -289,6 +289,72 @@ def load_manifest(source: Any, *, check_files: bool = True) -> ModelManifest:
     return manifest
 
 
+#: 初始化清单时各组件的候选文件名 (ONNX 与 TorchScript)。
+_COMPONENT_CANDIDATES: Dict[str, tuple[str, ...]] = {
+    "text_encoder": ("text_encoder.onnx", "clip.onnx", "text_encoder.pt", "clip.pt"),
+    "unet": ("unet.onnx", "diffusion_model.onnx", "unet.pt"),
+    "vae_decoder": ("vae_decoder.onnx", "vae.onnx", "vae_decoder.pt"),
+    "vae_encoder": ("vae_encoder.onnx", "vae_encoder.pt"),
+}
+
+
+def init_manifest(directory: Any, *, name: str = "", force: bool = False,
+                  latent_format: str = "sd15", prediction_type: str = "epsilon",
+                  timestep_mode: str = "sigma") -> Dict[str, Any]:
+    """扫描目录里的标准组件并生成 ``tuan_model.json`` (ONNX 或 TorchScript)。
+
+    这是给用户的"一键接入"入口: 把 ``text_encoder`` / ``unet`` / ``vae_decoder``
+    (可选 ``vae_encoder``) 放进目录, 调用本函数即可得到可用清单。
+    ``force=False`` 时已存在清单会 fail-closed, 避免误覆盖。
+    """
+    root = Path(str(directory)).expanduser().resolve()
+    if not root.is_dir():
+        raise LocalBackendError(f"模型目录不存在: {root}")
+    manifest_path = root / "tuan_model.json"
+    if manifest_path.exists() and not force:
+        raise LocalBackendError(
+            f"清单已存在: {manifest_path} (force=true 才覆盖)")
+    found: Dict[str, str] = {}
+    for key, candidates in _COMPONENT_CANDIDATES.items():
+        for fname in candidates:
+            path = root / fname
+            if path.is_file():
+                found[key] = fname
+                break
+    missing = [k for k in _REQUIRED_COMPONENTS if k not in found]
+    if missing:
+        raise LocalBackendError(
+            f"目录缺组件 {missing}; 需要 {_REQUIRED_COMPONENTS} 对应的文件 "
+            f"(候选: { {k: _COMPONENT_CANDIDATES[k] for k in missing} })")
+    exts = {Path(v).suffix.lower() for v in found.values()}
+    fmt = ("tuan-torchscript-diffusion/v1" if exts <= {".pt", ".pth"}
+           else "tuan-onnx-diffusion/v1")
+    tokenizer: Dict[str, Any]
+    if (root / "tokenizer").is_dir() or (root / "vocab.json").is_file()             or (root / "tokenizer.json").is_file():
+        tokenizer = {"type": "clip", "path": "tokenizer"}
+    else:
+        tokenizer = {"type": "simple", "vocab_size": 49408, "max_length": 77}
+    data: Dict[str, Any] = {
+        "format": fmt,
+        "name": name or root.name,
+        "latent_format": latent_format,
+        "prediction_type": prediction_type,
+        "timestep_mode": timestep_mode,
+        "components": found,
+        "tokenizer": tokenizer,
+        "defaults": {"width": 512, "height": 512, "steps": 20, "cfg": 7.0,
+                     "sampler": "euler", "scheduler": "normal"},
+        "sigma": {"min": 0.0292, "max": 14.6146, "shift": 0.0},
+    }
+    try:
+        manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+    except OSError as exc:
+        raise LocalBackendError(f"写入清单失败: {manifest_path}: {exc}") from exc
+    m = load_manifest(manifest_path)
+    return m.to_dict()
+
+
 def _auto_manifest_from_dir(root: Path) -> Optional[ModelManifest]:
     """标准三件套目录 (unet.onnx / vae_decoder.onnx / text_encoder.onnx) 自动清单。"""
     names = {

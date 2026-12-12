@@ -995,9 +995,11 @@ def _render_particles_node(draw: Any, node: dict[str, Any], t: float,
     if global_alpha <= 0:
         return
     # stagger 错峰 (anime.js stagger): 每颗粒子延迟发射, 形成波浪错峰入场。
-    # props.stagger = 相邻粒子间隔秒 (默认 0 = 齐发); props.stagger_from 起点分布。
-    # props.stagger_grid = [cols, rows] → 用二维网格错峰 (anime.js grid stagger)。
-    stagger_each = max(0.0, _num(props.get("stagger"), 0.0))
+    # props.stagger_each = 相邻粒子间隔秒 (显式优先); props.stagger = 同义 (旧键);
+    # props.stagger_from = start/center/end 起点分布;
+    # props.stagger_grid = [cols, rows] → 二维网格错峰 (anime.js grid stagger)。
+    each_raw = _num(props.get("stagger_each"), 0.0)
+    stagger_each = max(0.0, each_raw if each_raw > 0 else _num(props.get("stagger"), 0.0))
     stagger_from = str(props.get("stagger_from") or "start")
     grid = props.get("stagger_grid")
     grid_cols = grid_rows = 0
@@ -1045,7 +1047,8 @@ def _render_kinetic_node(draw: Any, node: dict[str, Any], t: float,
       color: 颜色
       x / y: 中心位置
       mode: "char" (逐字弹入, 默认) | "scale" (整体缩放) | "rotate" (旋转)
-      stagger: 逐字错峰 (默认 0.05s)
+      stagger / stagger_each: 逐字错峰秒 (默认 0.05; stagger_each 显式优先)
+      stagger_from: start/center/end 错峰起点 (anime.js stagger 风格)
     """
     props = node.get("props") or {}
     if not isinstance(props, dict):
@@ -1058,7 +1061,9 @@ def _render_kinetic_node(draw: Any, node: dict[str, Any], t: float,
     x = _num(props.get("x"), canvas_w * 0.5)
     y = _num(props.get("y"), canvas_h * 0.5)
     mode = str(props.get("mode") or "char")
-    stagger = max(0.0, _num(props.get("stagger"), 0.05))
+    each_raw = _num(props.get("stagger_each"), 0.0)
+    stagger = max(0.0, each_raw if each_raw > 0 else _num(props.get("stagger"), 0.05))
+    stagger_from = str(props.get("stagger_from") or "start")
     font = _sans_font(font_size)
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
@@ -1081,11 +1086,17 @@ def _render_kinetic_node(draw: Any, node: dict[str, Any], t: float,
     if char_w <= 0:
         char_w = font_size * 0.6
     start_x = x - tw / 2
+    ease_spec = _ease_spec(props)
+    n_chars = len(text)
     for i, ch in enumerate(text):
         if ch == " ":
             continue
-        char_start = node_start + i * stagger
-        cf = _ease(_clamp((t - char_start) / 0.15))
+        delay = _stagger_delay(i, n_chars, from_=stagger_from, each=stagger) \
+            if stagger > 0 else 0.0
+        char_start = node_start + delay
+        cf = _clamp((t - char_start) / 0.15)
+        if ease_spec is not None and 0.0 < cf < 1.0:
+            cf = _ease_apply(cf, ease_spec)
         if cf <= 0:
             continue
         c = _blend((0, 0, 0), color, cf * fade)

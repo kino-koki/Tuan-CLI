@@ -85,7 +85,14 @@ class KnowledgeBase:
     def retrieve(self, query: str, top_k: int = 5,
                  dataset: Optional[str] = None) -> List[Dict[str, Any]]:
         self.index()  # 确保检索前完成索引
-        qvec = self.embedder.embed(query)
+        try:
+            qvec = self.embedder.embed(query)
+        except Exception:
+            # 嵌入服务不可用时检索返回空, 而不是把异常抛给对话主流程:
+            # 知识库是增强能力, 失败应降级为「无相关资料」。
+            return []
+        if not qvec:
+            return []
         hits = self.store.search(qvec, top_k=top_k, dataset=dataset or self.dataset)
         return [{"id": c.id, "text": c.text, "metadata": c.metadata, "score": s}
                 for c, s in hits]

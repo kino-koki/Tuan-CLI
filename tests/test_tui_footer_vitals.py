@@ -58,3 +58,72 @@ def test_idle_footer_degrades_on_narrow():
     assert "context left" in text
     from tuan_cli.tui.common import _disp_width  # type: ignore[attr-defined]
     assert _disp_width(text) <= 40
+
+
+# ---------------------------------------------------------------- cost 段
+# Claude Code status line 同款「本会话累计花费」右端段 (B9 cost_budget 收尾)。
+# 数据源复用 Agent._estimate_total_cost(), 与 /cost、ReAct 内联预算、
+# loop_driver 费用安全网完全同源 —— 底栏显示值与硬上限判断必须一致。
+
+
+class _FakeAgent:
+    """只暴露 _estimate_total_cost 的最小替身 (底栏只依赖这一个入口)。"""
+
+    def __init__(self, cost: float, raise_exc: bool = False) -> None:
+        self._cost = cost
+        self._raise = raise_exc
+
+    def _estimate_total_cost(self) -> float:
+        if self._raise:
+            raise RuntimeError("boom")
+        return self._cost
+
+
+def _tui_with_agent(cost: float, width: int = 100, raise_exc: bool = False) -> QxtTUI:
+    t = _tui(width=width)
+    t._model_label = "openai/gpt-5"
+    t._agent = _FakeAgent(cost, raise_exc=raise_exc)
+    return t
+
+
+def test_footer_shows_cost_when_usage_exists():
+    """有 usage 时右端显示本会话累计花费, 且金额与估算源一致。"""
+    text = _footer_text(_tui_with_agent(1.234))
+    assert "$1.23" in text
+    assert "context left" in text
+
+
+def test_footer_hides_cost_when_zero():
+    """花费为 0 时不显示该段 —— 不渲染误导性的 "$0.00"。"""
+    text = _footer_text(_tui_with_agent(0.0))
+    assert "$" not in text
+    assert "context left" in text
+
+
+def test_footer_cost_survives_estimation_failure():
+    """估算抛异常必须静默降级 (隐藏该段), 绝不掀翻底栏渲染。"""
+    text = _footer_text(_tui_with_agent(0.0, raise_exc=True))
+    assert "context left" in text
+    assert "$" not in text
+
+
+def test_footer_omits_cost_segment_without_agent():
+    """内核未就绪 (无 agent) 时不显示 cost 段, 布局与无成本态一致。"""
+    text = _footer_text(_tui())
+    assert "$" not in text
+    assert "context left" in text
+
+
+def test_footer_cost_does_not_overflow_narrow_terminal():
+    """窄屏下 cost 段与 context 提示一起被裁剪, 总宽仍不越界。"""
+    from tuan_cli.tui.common import _disp_width  # type: ignore[attr-defined]
+    t = _tui_with_agent(1.234, width=40)
+    text = _footer_text(t)
+    assert _disp_width(text) <= 40
+
+
+def test_footer_cost_sits_before_context_hint():
+    """右端段次序: cost → 分隔 → context 提示 (cost 在 context 之前)。"""
+    t = _tui_with_agent(1.234)
+    text = _footer_text(t)
+    assert text.index("$1.23") < text.index("context left")

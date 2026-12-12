@@ -3108,6 +3108,8 @@ _FRONTEND_SCRIPT = r"""<script>
       Chart:       {label:'Chart',       fields:[['chart_type','select:bar,line','图表类型'],['data','textarea','每行: 标签,数值'],['x','num','x'],['y','num','y'],['w','num','w'],['h','num','h'],['accent','text','强调色'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
       Caption2:    {label:'CaptionBar',  fields:[['text','textarea','字幕文本'],['effect','select:fade,typewriter,slide','效果'],['font_size','num','字号'],['bg_opacity','num','背景不透明度'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
       Logo:        {label:'Logo',        fields:[['text','text','Logo 文字'],['position','select:top_left,top_right,bottom_left,bottom_right,center','位置'],['font_size','num','字号'],['badge','select:0,1','圆形徽章'],['opacity','num','不透明度'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Particles:   {label:'Particles',   fields:[['count','num','粒子数'],['origin','select:center,top,bottom','原点'],['spread','num','扩散半径'],['life','num','寿命 (s)'],['color','text','颜色'],['stagger','num','错峰总时长 (s, 0=齐发)'],['stagger_from','select:start,center,end','错峰起点'],['stagger_each','num','相邻间隔 (s, 0=按总时长均分)'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Kinetic:     {label:'Kinetic',     fields:[['text','text','文本'],['mode','select:char,scale,rotate','模式'],['font_size','num','字号'],['color','text','颜色'],['stagger','num','错峰总时长 (s)'],['stagger_from','select:start,center,end','错峰起点'],['stagger_each','num','相邻间隔 (s, 0=按总时长均分)'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
       Export:      {label:'Export',      fields:[['resolution','text','分辨率 (1920x1080)'],['fps','num','fps'],['codec','select:h264,hevc,prores','编码']]}
     };
     var mhG = {nodes:[], edges:[], nextId:1, sel:null};
@@ -3337,6 +3339,8 @@ _FRONTEND_SCRIPT = r"""<script>
       if(type==='Highlight'){ n.params.duration=1; }
       if(type==='DataFlow'){ n.params.duration=2; }
       if(type==='Code'){ n.params.lang='python'; n.params.duration=2; n.params.code='# 在此输入代码'; }
+      if(type==='Particles'){ n.params.count=60; n.params.spread=120; n.params.life=1.2; n.params.duration=1.5; }
+      if(type==='Kinetic'){ n.params.text='Tuan'; n.params.mode='char'; n.params.font_size=40; n.params.duration=2; }
       mhG.nodes.push(n);
       mhSelect({kind:'node', id:n.id});
       mhRenderTimeline();
@@ -3720,6 +3724,23 @@ _FRONTEND_SCRIPT = r"""<script>
           nodes.push({type:'chart', start:s, end:e, props:withEase({chart_type:String(p.chart_type||'bar'), data:mhParseChartData(p.data), x:num(p.x,80), y:num(p.y,80), w:num(p.w,600), h:num(p.h,360), accent:String(p.accent||'')}, p)});
         } else if(n.type==='Logo'){
           nodes.push({type:'logo', start:s, end:e, props:withEase({text:String(p.text||''), position:String(p.position||'bottom_right'), font_size:num(p.font_size,28), badge:!!num(p.badge,0), opacity:num(p.opacity,1)}, p)});
+        } else if(n.type==='Particles'){
+          // stagger: 显式间隔 (stagger_each) 优先; 否则把总时长 (stagger) 均摊到粒子间。
+          var pc=Math.max(1,Math.round(num(p.count,60)));
+          var pe=num(p.stagger_each,0), pg=num(p.stagger,0);
+          var peff = pe>0 ? pe : (pg>0 && pc>1 ? pg/(pc-1) : 0);
+          var pprops={count:pc, origin:String(p.origin||'center'), spread:num(p.spread,120), life:num(p.life,1.2), color:String(p.color||''), stagger_from:String(p.stagger_from||'start')};
+          if(peff>0) pprops.stagger=peff;
+          if(pe>0) pprops.stagger_each=pe;
+          nodes.push({type:'particles', start:s, end:e, props:withEase(pprops, p)});
+        } else if(n.type==='Kinetic'){
+          var kt=String(p.text||'');
+          var ke=num(p.stagger_each,0), kg=num(p.stagger,0);
+          var keff = ke>0 ? ke : (kg>0 && kt.length>1 ? kg/(kt.length-1) : 0);
+          var kprops={text:kt, mode:String(p.mode||'char'), font_size:num(p.font_size,40), color:String(p.color||''), stagger_from:String(p.stagger_from||'start')};
+          if(keff>0) kprops.stagger=keff;
+          if(ke>0) kprops.stagger_each=ke;
+          nodes.push({type:'kinetic', start:s, end:e, props:withEase(kprops, p)});
         }
       });
       if(dur<=0) dur=3;

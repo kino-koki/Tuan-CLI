@@ -88,13 +88,90 @@ class CronSchedule:
 
         找不到 (例如该月永远不命中) 返回 None。最多向前回溯
         ``max_backtrack_minutes`` 分钟, 防止病态表达式死循环。
+
+        实现按天/时/分跳表反向查找 (与 :meth:`next_fire` 对称): 旧实现逐分钟
+        线性回溯, 对 ``0 0 1 1 *`` 这类年度表达式在 12 月调用时要扫 52 万次
+        才命中, 单次约数百毫秒; ``CronStore.due()`` 每个 tick 对每个任务调用
+        一次, 任务一多就把调度线程拖慢。跳表实现最多迭代天数 (≤366)。
         """
         cur = now.replace(second=0, microsecond=0)
-        for _ in range(max_backtrack_minutes):
-            if self.matches(cur):
-                return cur
-            cur -= _dt.timedelta(minutes=1)
+        if self.matches(cur):
+            return cur
+        deadline = cur - _dt.timedelta(minutes=max_backtrack_minutes)
+        hours = sorted(self.hours, reverse=True)
+        minutes = sorted(self.minutes, reverse=True)
+        if not hours or not minutes:  # pragma: no cover - parse 保证非空
+            return None
+
+        day = cur.date()
+        last_day = deadline.date()
+        while day >= last_day:
+            if self._day_matches(day):
+                max_hour = cur.hour if day == cur.date() else 23
+                max_minute = cur.minute if day == cur.date() else 59
+                for hour in hours:
+                    if hour > max_hour:
+                        continue
+                    for minute in minutes:
+                        if hour == max_hour and minute > max_minute:
+                            continue
+                        candidate = _dt.datetime(
+                            day.year, day.month, day.day, hour, minute)
+                        if candidate < deadline:
+                            return None
+                        return candidate
+            day -= _dt.timedelta(days=1)
         return None
+
+    def next_fire(self, now: _dt.datetime, *, max_forward_minutes: int = 366 * 24 * 60) -> Optional[_dt.datetime]:
+        """返回 ``>= now`` 的下一次命中分钟 (截断到分钟)。
+
+        与 :meth:`last_fire` 对称, 供 ``tuan cron panel`` 展示「下次执行」。
+        实现按天/时/分跳表, 而不是逐分钟线性扫描: 病态表达式 (如 ``0 0 30 2 *``
+        —— 2 月 30 日永远不命中) 在旧式逐分钟实现下要扫 52 万次才放弃, 这里
+        最多迭代 ``max_forward_minutes / 1440`` 天即返回 None。
+
+        注意语义: 当前分钟命中时返回当前分钟 (即「现在就该跑」), 而不是下一分钟。
+        """
+        cur = now.replace(second=0, microsecond=0)
+        if self.matches(cur):
+            return cur
+        deadline = cur + _dt.timedelta(minutes=max_forward_minutes)
+        hours = sorted(self.hours)
+        minutes = sorted(self.minutes)
+        if not hours or not minutes:  # pragma: no cover - parse 保证非空
+            return None
+
+        day = cur.date()
+        last_day = deadline.date()
+        while day <= last_day:
+            if self._day_matches(day):
+                start_hour = cur.hour if day == cur.date() else 0
+                start_minute = cur.minute if day == cur.date() else 0
+                for hour in hours:
+                    if hour < start_hour:
+                        continue
+                    for minute in minutes:
+                        if hour == start_hour and minute < start_minute:
+                            continue
+                        candidate = _dt.datetime(
+                            day.year, day.month, day.day, hour, minute)
+                        if candidate > deadline:
+                            return None
+                        return candidate
+            day += _dt.timedelta(days=1)
+        return None
+
+    def _day_matches(self, day: _dt.date) -> bool:
+        """日期部分是否命中 (月 / 日 / 星期), 与 :meth:`matches` 同一套 OR 规则。"""
+        if day.month not in self.months:
+            return False
+        cron_dow = (day.weekday() + 1) % 7  # Python Mon=0 → cron Sun=0
+        day_ok = day.day in self.doms
+        dow_ok = cron_dow in self.dows
+        if self.dom_restricted and self.dow_restricted:
+            return day_ok or dow_ok
+        return day_ok and dow_ok
 
 
 # ------------------------------------------------------------ 字段解析

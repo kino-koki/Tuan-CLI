@@ -58,6 +58,90 @@ def _cron_spawn_daemon(config: Any, workspace: str, check: int) -> int:
     return proc.pid
 
 
+def _cron_panel(config: Any, args: Any) -> int:
+    """统一后台面板: cron 守护/任务 + 后台 agent 作业 (只读, 不改任何状态)。"""
+    from ..cron.panel import collect_panel
+
+    try:
+        data = collect_panel(config.home)
+    except Exception as exc:  # noqa: BLE001 - 面板失败不掩盖真实原因
+        console.print(f"面板数据收集失败: {exc}")
+        return 1
+
+    if getattr(args, "json", False):
+        payload = dict(data)
+        payload["cron"]["daemon"] = {
+            "alive": _cron_daemon_alive(config),
+            "pid": _cron_pid(config),
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    alive = _cron_daemon_alive(config)
+    pid = _cron_pid(config)
+    console.print("[bold]后台任务面板[/bold]")
+    if alive:
+        console.print(f"  调度守护: 运行中 (PID {pid})")
+    else:
+        console.print("  调度守护: 未运行 (tuan cron start --detach 可后台拉起)")
+
+    cron_jobs = data["cron"]["jobs"]
+    console.print(f"\n  定时任务 ({data['cron']['total']}, "
+                  f"启用 {data['cron']['enabled']}, 到期 {data['cron']['due']})")
+    if not cron_jobs:
+        console.print("    (无)")
+    else:
+        table = Table(show_header=True)
+        table.add_column("ID")
+        table.add_column("状态")
+        table.add_column("名称")
+        table.add_column("排期")
+        table.add_column("上次")
+        table.add_column("下次")
+        for job in cron_jobs:
+            state = "到期" if job["due"] else ("启用" if job["enabled"] else "暂停")
+            table.add_row(job["id"], state, job["name"], job["cadence"],
+                          job["last_run"] or "从未", job["next_run"] or "-")
+        console.print(table)
+
+    bg = data["background"]
+    status_text = ", ".join(f"{k}={v}" for k, v in sorted(bg["by_status"].items())) or "无"
+    console.print(f"\n  后台作业 ({bg['total']}, 可疑 {bg['stale']}; {status_text})")
+    if not bg["jobs"]:
+        console.print("    (无)")
+    else:
+        table = Table(show_header=True)
+        table.add_column("作业")
+        table.add_column("状态")
+        table.add_column("任务")
+        table.add_column("PID")
+        table.add_column("心跳(秒)")
+        for job in bg["jobs"]:
+            state = job["status"] + (" (可疑)" if job["stale"] else "")
+            pid_text = str(job["pid"] or "-")
+            if job["pid_alive"] is True:
+                pid_text += " ✓"
+            elif job["pid_alive"] is False:
+                pid_text += " ✗"
+            table.add_row(job["job_id"], state, job["task"], pid_text,
+                          str(job["heartbeat_age"]))
+        console.print(table)
+
+    if data["totals"]["attention"]:
+        console.print(f"\n  需要关注: {data['totals']['attention']} 项 "
+                      f"(到期 cron 或心跳可疑的后台作业)")
+    return 0
+
+
+def _cron_pid(config: Any) -> int | None:
+    """读取守护 PID 文件 (不存在/损坏返回 None)。"""
+    pid_file = _cron_pid_file(config)
+    try:
+        return int(pid_file.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
 def cmd_cron(args: Any) -> int:
     """定时任务管理。"""
     config = Config(profile=getattr(args, "profile", "default"),
@@ -94,6 +178,9 @@ def cmd_cron(args: Any) -> int:
         count = run_due_jobs(kernel, kernel_config, os.getcwd(), kernel_config.home, stream=True)
         console.print(f"执行了 {count} 个到期任务")
         return 0
+
+    if cmd == "panel":
+        return _cron_panel(config, args)
 
     if cmd == "add":
         cron_expr = getattr(args, "cron", None)

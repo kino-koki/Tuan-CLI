@@ -149,6 +149,9 @@ tuan web            # 打开 /web/graph
 | `local_image_invert/sharpen/blur` | 反相、锐化、高斯模糊 |
 | `local_image_to_mask` / `local_mask_to_image` | 图像↔遮罩 |
 | `local_mask_composite` | 遮罩布尔组合（union/intersect/subtract/xor） |
+| `local_mask_blur/grow/threshold/invert` | 遮罩模糊/扩张/阈值/反相 |
+| `local_image_pad/rotate` | 图像补边/旋转翻转 |
+| `local_latent_batch` | latent 批次合并 |
 | `local_latent_upscale/composite/repeat` | latent 放大/混合/批次复制 |
 | `local_conditioning_combine/average` | 条件混合/平均 |
 | `local_upscale_onnx` | 通用 ONNX 超分（Real-ESRGAN 等） |
@@ -160,6 +163,7 @@ tuan web            # 打开 /web/graph
 - **运行到此节点**（节点 ▶ 按钮 / `targets`）：只执行目标节点及其全部上游，
   未选中的节点保持 pending；
 - 节点日志含 `bypassed` 字段，前端可区分"真执行"与"透传"。
+- 编辑器支持节点标题/颜色、分组框（组框与坐标随图保存，后端忽略这些元数据）。
 
 中间张量以 `.npy` 落在 `<workspace>/media/.arrays/`，节点间传路径：既保证
 `/api/graph/run` 的 JSON 安全，也让缓存/异步运行可复用。
@@ -172,6 +176,7 @@ tuan web            # 打开 /web/graph
 | GET | `/api/local/models?dirs=a;b` | 扫描模型清单 |
 | GET | `/api/local/model?id=<path>` | 读取单个模型清单 |
 | POST | `/api/local/model/register` | 校验/登记清单（body: `{"path": ...}`） |
+| POST | `/api/local/model/init` | 标准组件目录 → 自动生成清单 |
 | POST | `/api/local/unload` | 卸载缓存模型 |
 | POST | `/api/local/workflow/convert` | ComfyUI API workflow → Tuan 图 |
 | GET | `/api/local/progress?key=` | 节点/采样步进度（无 key 返回最近列表） |

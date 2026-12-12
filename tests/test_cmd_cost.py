@@ -226,6 +226,52 @@ class TestCmdCostEfficiency:
         assert row["cost_per_1k"] is not None
 
 
+class TestCmdCostBudgetBasis:
+    """预算口径: 有实际用量时用真实费用, 没有才退回决策数估算。"""
+
+    def _patch_budget(self, monkeypatch, limit: float) -> None:
+        import tuan_cli.config.loader as L
+        router_dict = {"budget_limit": limit}
+        monkeypatch.setattr(L, "Config", lambda **k: SimpleNamespace(
+            get=lambda key, default=None: router_dict if key == "router" else default))
+
+    def test_usage_basis_uses_real_cost(self, tmp_path, capsys, monkeypatch):
+        self._patch_budget(monkeypatch, 10.0)
+        _write_history(tmp_path, [
+            _usage_row(est_cost_usd=0.25),
+            _usage_row(est_cost_usd=0.5, total_tokens=2000),
+            _route_row(),
+        ])
+        assert P.cmd_cost(_args(cost_cmd="budget", json=True)) == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["cost_basis"] == "usage"
+        assert data["usage_records"] == 2
+        assert data["usage_tokens"] == 3500
+        assert data["usage_cost_usd"] == pytest.approx(0.75)
+        assert data["est_cost_usd"] == pytest.approx(0.75)
+        assert data["total_decisions"] == 3
+        assert data["spent_pct"] == pytest.approx(7.5)
+        assert data["over_budget"] is False
+
+    def test_decision_basis_when_no_usage(self, tmp_path, capsys, monkeypatch):
+        self._patch_budget(monkeypatch, 10.0)
+        _write_history(tmp_path, [_route_row() for _ in range(100)])
+        assert P.cmd_cost(_args(cost_cmd="budget", json=True)) == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["cost_basis"] == "decision_estimate"
+        assert data["usage_records"] == 0
+        assert data["est_cost_usd"] == pytest.approx(1.0)
+
+    def test_usage_basis_can_exceed_budget(self, tmp_path, capsys, monkeypatch):
+        self._patch_budget(monkeypatch, 1.0)
+        _write_history(tmp_path, [_usage_row(est_cost_usd=2.0)])
+        assert P.cmd_cost(_args(cost_cmd="budget", json=True)) == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["cost_basis"] == "usage"
+        assert data["over_budget"] is True
+        assert data["remaining_usd"] == 0.0
+
+
 class TestCmdCostUnknown:
     def test_unknown_defaults_to_report(self, tmp_path):
         _write_history(tmp_path, [_route_row()])

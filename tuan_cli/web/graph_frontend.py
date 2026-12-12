@@ -58,11 +58,21 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
 .node.bypassed { opacity:.65; border-style:dashed; }
 .node.muted { opacity:.45; filter:grayscale(.6); }
 .node .hd { padding:8px 10px; font-size:13px; font-weight:600; display:flex;
+  background:var(--nc, transparent); border-radius:8px 8px 0 0;
   justify-content:space-between; align-items:center; }
 .node .hd .del { color:var(--muted); cursor:pointer; font-size:12px; }
 .node .hd .del:hover { color:var(--danger); }
 .node .hd .ntools { display:flex; align-items:center; gap:4px; }
 .node .hd .ntitle { cursor:text; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.node .hd .ncolor { width:16px; height:16px; padding:0; border:1px solid var(--line);
+  border-radius:3px; background:transparent; cursor:pointer; }
+.group { position:absolute; border:1px dashed var(--line); border-radius:10px;
+  background:rgba(79,156,255,.04); z-index:0; }
+.group .gtitle { position:absolute; top:-11px; left:10px; font-size:11px; color:var(--muted);
+  background:var(--bg); padding:0 6px; cursor:move; user-select:none; }
+.group .gdel { position:absolute; top:4px; right:8px; color:var(--muted); cursor:pointer; font-size:12px; }
+.group .gdel:hover { color:var(--danger); }
+.node { z-index:1; }
 .node .hd .mode-btn, .node .hd .run-to { cursor:pointer; font-size:11px; padding:1px 5px;
   border:1px solid var(--line); border-radius:4px; color:var(--muted); }
 .node .hd .mode-btn.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -118,6 +128,7 @@ aside .search { width:100%; background:var(--panel2); border:1px solid var(--lin
   <button id="cancelBtn">取消</button>
   <button id="validateBtn">校验</button>
   <button id="clearCacheBtn" title="清空跨运行节点缓存">清缓存</button>
+  <button id="newGroupBtn">新建组</button>
   <button id="clearBtn" class="danger">清空</button>
   <div class="sp"></div>
   <button id="uploadBtn">上传媒体</button>
@@ -399,6 +410,7 @@ const canvas = $("#canvas");
 const edgeLayer = $("#edgeLayer");
 let nodes = {};       // id -> {id,type,x,y,params,inputs,outputs}
 let edges = [];       // {src,srcPort,dst,dstPort}
+let groups = [];      // 节点分组框 {id,title,x,y,w,h,color}
 let selected = null;
 let nextId = 1;
 let drag = null;
@@ -757,7 +769,7 @@ function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&l
 function isOn(v){ return v === true || String(v).toLowerCase() === "true" || String(v) === "1"; }
 
 // ---- 撤销/重做: 每次结构性修改后压一份快照 ----
-function snapshot(){ return JSON.stringify({nodes, edges, nextId}); }
+function snapshot(){ return JSON.stringify({nodes, edges, groups, nextId}); }
 function pushHistory(){
   if(restoring) return;
   history = history.slice(0, historyIdx + 1);
@@ -769,7 +781,7 @@ function restoreHistory(s){
   restoring = true;
   try{
     const d = JSON.parse(s);
-    nodes = d.nodes || {}; edges = d.edges || []; nextId = d.nextId || 1;
+    nodes = d.nodes || {}; edges = d.edges || []; groups = d.groups || []; nextId = d.nextId || 1;
     selectedSet.clear(); selected = null; render();
   }finally{ restoring = false; }
 }
@@ -791,6 +803,56 @@ function removeNode(id){
 function render(){
   // 清理: 已不在 nodes 里的旧 DOM 节点 (applyGraph/清空后避免幽灵节点残留)
   [...canvas.querySelectorAll(".node")].forEach(el => { if(!nodes[el.id]) el.remove(); });
+  // 分组框: 画在节点下层 (z-index 0)
+  [...canvas.querySelectorAll(".group")].forEach(el => {
+    if(!groups.some(g => g.id === el.id)) el.remove();
+  });
+  groups.forEach(g => {
+    let gel = document.getElementById(g.id);
+    if(!gel){
+      gel = document.createElement("div");
+      gel.className = "group"; gel.id = g.id;
+      canvas.insertBefore(gel, canvas.firstChild);
+    }
+    gel.style.left = g.x+"px"; gel.style.top = g.y+"px";
+    gel.style.width = g.w+"px"; gel.style.height = g.h+"px";
+    gel.style.borderColor = g.color || "";
+    gel.innerHTML = `<div class="gtitle" data-gdrag="${g.id}" title="拖动组框 (含组内节点)">${esc(g.title||"组")}</div>
+      <span class="gdel" data-gdel="${g.id}" title="删除组框">✕</span>`;
+    const titleEl = gel.querySelector("[data-gdrag]");
+    titleEl.ondblclick = (ev) => {
+      ev.stopPropagation();
+      const v = prompt("组标题", g.title || "");
+      if(v === null) return;
+      g.title = v.trim(); pushHistory(); render();
+    };
+    titleEl.onmousedown = (ev) => {
+      ev.stopPropagation();
+      const sx = ev.clientX, sy = ev.clientY, gx = g.x, gy = g.y;
+      const contained = Object.values(nodes).filter(n =>
+        n.x + 100 >= g.x && n.x + 100 <= g.x + g.w &&
+        n.y + 60 >= g.y && n.y + 60 <= g.y + g.h);
+      const start = contained.map(n => ({n, x:n.x, y:n.y}));
+      const mv = e2 => {
+        const dx = e2.clientX - sx, dy = e2.clientY - sy;
+        g.x = gx + dx; g.y = gy + dy;
+        start.forEach(st => { st.n.x = st.x + dx; st.n.y = st.y + dy; });
+        render();
+      };
+      const up = () => {
+        document.removeEventListener("mousemove", mv);
+        document.removeEventListener("mouseup", up);
+        pushHistory();
+      };
+      document.addEventListener("mousemove", mv);
+      document.addEventListener("mouseup", up);
+    };
+    gel.querySelector("[data-gdel]").onclick = (ev) => {
+      ev.stopPropagation();
+      groups = groups.filter(x => x.id !== g.id);
+      pushHistory(); render();
+    };
+  });
   // nodes
   Object.values(nodes).forEach(n => {
     let el = document.getElementById(n.id);
@@ -828,6 +890,8 @@ function render(){
       canvas.appendChild(el);
     }
     el.style.left = n.x+"px"; el.style.top = n.y+"px";
+    if(n.params.__color) el.style.setProperty("--nc", n.params.__color);
+    else el.style.removeProperty("--nc");
     el.classList.toggle("sel", selectedSet.has(n.id));
     // 阶段23: 按运行状态上色 (ok→绿 / failed→红)
     el.classList.toggle("ok", nodeStatus[n.id] === "ok");
@@ -841,6 +905,8 @@ function render(){
     el.innerHTML = `<div class="hd"><span class="ntitle" data-title="${n.id}" title="双击重命名">${esc(title)}</span><span class="ntools">
         <span class="mode-btn ${bypassOn?"on":""}" data-mode="bypass" data-node="${n.id}" title="bypass: 透传输入">B</span>
         <span class="mode-btn ${muteOn?"on":""}" data-mode="mute" data-node="${n.id}" title="mute: 跳过此节点">M</span>
+        <input type="color" class="ncolor" data-color="${n.id}" title="节点颜色"
+               value="${n.params.__color || "#161b22"}">
         <span class="run-to" data-run="${n.id}" title="运行到此节点">▶</span>
         <span class="del" data-del="${n.id}">✕</span></span></div>
       <div class="bd">${meta.inputs.map((p,i)=>`<label>in·${esc(p)}</label><input data-in="${i}" value="">`).join("")}
@@ -856,6 +922,11 @@ function render(){
       nodes[id].params[key] = on;
       if(on) nodes[id].params[other] = false;
       delete nodes[id].params.mode;
+      pushHistory(); render();
+    });
+    el.querySelectorAll("[data-color]").forEach(c => c.onchange = (ev) => {
+      ev.stopPropagation();
+      nodes[c.dataset.color].params.__color = c.value;
       pushHistory(); render();
     });
     el.querySelectorAll("[data-title]").forEach(t => t.ondblclick = (ev) => {
@@ -1092,11 +1163,12 @@ document.addEventListener("keydown", e => {
 // ---- 图序列化 (字段名须与 graph_api._from_dict_with_cache 的契约一致) ----
 function collectGraph(){
   return { name: $("#gname").value || "demo", nodes: Object.values(nodes).map(n => ({
-      node_id:n.id, ntype:n.type, params:n.params,
+      node_id:n.id, ntype:n.type, params:n.params, x:n.x, y:n.y,
       inputs:(NODE_META[n.type].inputs||[]).map(p => ({name:p, ptype:"any"})),
       outputs:(NODE_META[n.type].outputs||[]).map(p => ({name:p, ptype:"any"})),
     })),
     edges: edges.map(e => ({src_node:e.src, src_port:e.srcPort, dst_node:e.dst, dst_port:e.dstPort})),
+    groups: groups.map(g => ({...g})),
   };
 }
 async function api(path, opts){ const r = await fetch(path, opts); return r.json(); }
@@ -1214,6 +1286,21 @@ async function runToNode(id){
                           targets: [id]})});
   renderRunResult(res);
 }
+$("#newGroupBtn").onclick = () => {
+  let x = 40, y = 60, w = 400, h = 300;
+  const ids = [...selectedSet];
+  if(ids.length){
+    const xs = ids.map(id => nodes[id].x), ys = ids.map(id => nodes[id].y);
+    x = Math.min(...xs) - 20; y = Math.min(...ys) - 40;
+    w = Math.max(...xs) - Math.min(...xs) + 240;
+    h = Math.max(...ys) - Math.min(...ys) + 220;
+  }
+  const title = prompt("组标题", "组 " + (groups.length + 1));
+  if(title === null) return;
+  groups.push({id:"g"+Date.now(), title:title||"组", x, y,
+               w:Math.max(160,w), h:Math.max(100,h), color:"#2b3440"});
+  pushHistory(); render();
+};
 $("#clearCacheBtn").onclick = async () => {
   const res = await api("/api/graph/cache/clear", {method:"POST",
     headers:{"Content-Type":"application/json"}, body:"{}"});
@@ -1283,7 +1370,7 @@ function updateMediaBar(){
   else { barEl.style.display="none"; btn.removeAttribute("href"); }
 }
 $("#clearBtn").onclick = () => {
-  nodes={}; edges=[]; nextId=1; selectedSet.clear(); selected=null;
+  nodes={}; edges=[]; groups=[]; nextId=1; selectedSet.clear(); selected=null;
   pushHistory(); render();
 };
 $("#loadBtn").onclick = async () => {
@@ -1319,15 +1406,24 @@ $("#runsBtn").onclick = async () => {
 function applyGraph(id, graph){
   $("#gname").value = id;
   const data = graph.data || graph || {};
-  nodes={}; edges=[]; nextId=1;
-  (data.nodes||[]).forEach(n => { nodes[n.node_id] = {id:n.node_id,type:n.ntype,x:40+(nextId%5)*240,y:60+Math.floor(nextId/5)*90,params:n.params||{},inputs:(n.inputs||[]).map(p=>p.name),outputs:(n.outputs||[]).map(p=>p.name)}; nextId++; });
+  nodes={}; edges=[]; groups=[]; nextId=1;
+  (data.nodes||[]).forEach(n => {
+    nodes[n.node_id] = {
+      id:n.node_id, type:n.ntype,
+      x: n.x != null ? n.x : 40+(nextId%5)*240,
+      y: n.y != null ? n.y : 60+Math.floor(nextId/5)*90,
+      params:n.params||{}, inputs:(n.inputs||[]).map(p=>p.name),
+      outputs:(n.outputs||[]).map(p=>p.name)};
+    nextId++;
+  });
   edges = (data.edges||[]).map(e => ({
     src: e.src_node!==undefined? e.src_node : e.src,
     srcPort: e.src_port!==undefined? e.src_port : e.srcPort,
     dst: e.dst_node!==undefined? e.dst_node : e.dst,
     dstPort: e.dst_port!==undefined? e.dst_port : e.dstPort,
   }));
-  autoLayout();  // 阶段24: 按 DAG 拓扑分层排列, 避免堆叠
+  groups = (data.groups||[]).map(g => ({...g}));
+  if(!groups.length) autoLayout();  // 阶段24: 按 DAG 拓扑分层排列, 避免堆叠
   selectedSet.clear(); selected = null;
   pushHistory();
   render();

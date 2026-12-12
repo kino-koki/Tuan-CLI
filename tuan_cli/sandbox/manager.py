@@ -87,6 +87,15 @@ DEFAULT_POLICY: dict[str, Any] = {
     },
 }
 
+# 走 core.sandbox_provider (真实 OS 级隔离实现) 的后端。
+# F4: seatbelt / token-acl 此前不在这里 —— 它们是强后端且有真实的
+# sandbox-exec / 受限令牌实现, 却掉进 local 裸跑分支, 宣称隔离但 enforced=False。
+# docker 保留在集合中是既有行为 (SandboxProvider.create("docker") 对 docker
+# 抛 ValueError, 由 _run_provider 收敛成 fail-closed 结果), 不改变现状。
+_PROVIDER_BACKENDS = frozenset({
+    "landlock", "docker", "seatbelt", "token-acl",
+})
+
 # 工具名 → 方法类别 (供信任/计划模式滤网判断"只读")
 _TOOL_METHOD = {
     "run_shell": "shell",
@@ -461,9 +470,15 @@ class SandboxManager:
         if backend in ("jobobject",) and os.name == "nt":
             return self._run_syscall(command, timeout, not verdict.network, cwd, backend,
                                      env=env)
-        if backend in ("landlock", "docker"):
+        # F4: seatbelt(token-acl) 是强后端, core.sandbox_provider 里有真实的
+        # OS 级隔离实现 (macOS sandbox-exec / Windows 受限令牌)。旧实现只路由
+        # jobobject 与 landlock/docker, seatbelt/token-acl 直接掉进下面的 local
+        # 裸跑分支 —— auto 探测到 seatbelt 后被宣称隔离、实际 enforced=False,
+        # 是比"没有隔离"更危险的 fail-open。现在一律走强后端 provider。
+        if backend in _PROVIDER_BACKENDS:
             return self._run_provider(backend, command, cwd, timeout, not verdict.network, verdict,
-                                      env=env)
+                                      env=env,
+                                      allow_domain_degrade=(plan.mode == MODE_DEGRADED))
         # local / 其它: 裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受
         try:
             from ..core.proc import run_with_tree_kill
@@ -588,18 +603,33 @@ class SandboxManager:
     @staticmethod
     def _run_provider(backend: str, command: str, cwd: str, timeout: float,
                       block_net: bool, verdict: Verdict,
-                      env: Optional[dict[str, str]] = None) -> SandboxExecResult:
+                      env: Optional[dict[str, str]] = None,
+                      allow_domain_degrade: bool = False) -> SandboxExecResult:
         from ..core.security_utils import safe_exception_text
         try:
             from ..core.sandbox_provider import SandboxProvider, SandboxProfile
             provider = SandboxProvider.create(backend)
             claim = claim_from_verdict(verdict)
-            profile = SandboxProfile(network=verdict.network,
+            # F4: SandboxProfile.allowed_domains 此前是**死字段** —— 没有任何
+            # 强后端消费它 (OS 层后端无域名级过滤能力, 那是出网代理的职责)。
+            # 真正逐命令域名声明 (source=tool_args) + 强后端时, 若未显式降级,
+            # 强后端只能全开/全关网络, 无法证明"只连声明内主机" —— 必须
+            # fail-closed: 强制断网, 拒绝一切出网, 而不是全开网络让它绕过
+            # 文本层。MODE_DEGRADED (显式降级逃生口) 时放行并留痕。
+            strict_domains = bool(claim.strict and claim.source == "tool_args"
+                                  and not allow_domain_degrade)
+            effective_net = verdict.network and not strict_domains
+            profile = SandboxProfile(network=effective_net,
                                      max_memory_mb=verdict.memory_mb,
                                      allowed_domains=list(claim.required_domains))
             result = provider.run(["/bin/sh", "-c", command] if os.name != "nt" else ["cmd", "/c", command],
                                   workspace=cwd, profile=profile, timeout=timeout or 60.0,
                                   env=env)
+            if strict_domains and verdict.network:
+                # 如实标记: 本次"出网"被强后端断网, 而非被域名级过滤放行。
+                note = ("逐命令域名声明在无域名级过滤的强后端下 fail-closed 断网 "
+                        "(拒绝一切出网); 域名级过滤需出网代理")
+                result.stderr = (result.stderr or "") + ("\n" if result.stderr else "") + note
             return SandboxExecResult(stdout=result.stdout, stderr=result.stderr,
                                      returncode=result.returncode,
                                      backend=backend, enforced=result.enforced,

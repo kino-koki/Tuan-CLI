@@ -1537,6 +1537,28 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, **out})
             return
+        if path == "/api/local/model/init":
+            body = self._read_body()
+            directory = (body.get("dir") or body.get("directory")
+                         or body.get("path") or "")
+            if not directory:
+                self._json(400, {"ok": False,
+                                 "error": "需要 dir/directory/path (fail-closed)"})
+                return
+            from ..local.onnx_backend import init_manifest
+            try:
+                out = init_manifest(
+                    directory,
+                    name=str(body.get("name") or ""),
+                    force=bool(body.get("force")),
+                    latent_format=str(body.get("latent_format") or "sd15"),
+                    prediction_type=str(body.get("prediction_type") or "epsilon"),
+                    timestep_mode=str(body.get("timestep_mode") or "sigma"))
+            except Exception as exc:  # noqa: BLE001
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "model": out})
+            return
         if path == "/api/local/model/register":
             body = self._read_body()
             source = body.get("manifest") or body.get("path") or body.get("id")

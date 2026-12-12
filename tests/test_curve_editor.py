@@ -175,3 +175,74 @@ class TestCurveEditorFrontend:
         p = subprocess.run(["node", "--check", "-"],
                            input=js, capture_output=True, text=True)
         assert p.returncode == 0, f"JS 语法错误: {p.stderr[:500]}"
+
+
+class TestStaggerParameterized:
+    """stagger / stagger_from / stagger_each 参数化 (particles / kinetic)。"""
+
+    @staticmethod
+    def _node(kind, props):
+        return {"width": 200, "height": 120, "fps": 10, "duration": 1.0,
+                "nodes": [{"type": kind, "start": 0, "end": 1.0, "props": props}]}
+
+    def test_particles_stagger_each_alias(self):
+        base = {"count": 40, "spread": 100, "life": 1.0, "origin": "center"}
+        a = _bright_pixels(self._node("particles", dict(base, stagger=0.02)), 0.25)
+        b = _bright_pixels(self._node("particles", dict(base, stagger_each=0.02)), 0.25)
+        assert a == b
+
+    def test_particles_stagger_from_changes_order(self):
+        base = {"count": 40, "spread": 100, "life": 1.0, "stagger_each": 0.02}
+        start = _bright_pixels(
+            self._node("particles", dict(base, stagger_from="start")), 0.25)
+        center = _bright_pixels(
+            self._node("particles", dict(base, stagger_from="center")), 0.25)
+        assert start != center
+
+    def test_kinetic_stagger_each_alias(self):
+        base = {"text": "TUAN", "font_size": 30}
+        a = _bright_pixels(self._node("kinetic", dict(base, stagger=0.1)), 0.15)
+        b = _bright_pixels(self._node("kinetic", dict(base, stagger_each=0.1)), 0.15)
+        assert a == b
+
+    def test_kinetic_stagger_from_changes_order(self):
+        base = {"text": "TUAN", "font_size": 30, "stagger_each": 0.1}
+        start = _bright_pixels(
+            self._node("kinetic", dict(base, stagger_from="start")), 0.15)
+        center = _bright_pixels(
+            self._node("kinetic", dict(base, stagger_from="center")), 0.15)
+        assert start != center
+
+    def test_kinetic_honors_ease(self):
+        base = {"text": "TUAN", "font_size": 30, "stagger": 0.0}
+        lin = _max_channel(self._node("kinetic", base), 0.05)
+        out = _max_channel(
+            self._node("kinetic", dict(base, ease="easeout")), 0.05)
+        assert out > lin
+
+
+class TestStaggerFrontend:
+    """前端: MH_TYPES stagger 字段 + 编译透传 + 调色板入口。"""
+
+    def _html(self):
+        from tuan_cli.web.frontend import FRONTEND_HTML
+        return FRONTEND_HTML
+
+    def test_mh_types_have_stagger_fields(self):
+        html = self._html()
+        for t in ("Particles:", "Kinetic:"):
+            idx = html.index(t)
+            seg = html[idx:idx + 1200]
+            for f in ("['stagger'", "['stagger_from'", "['stagger_each'"):
+                assert f in seg, f"{t} 缺字段 {f}"
+
+    def test_compile_passes_stagger(self):
+        html = self._html()
+        assert "n.type==='Particles'" in html and "n.type==='Kinetic'" in html
+        assert "stagger_from:String(p.stagger_from||'start')" in html
+        assert "pprops.stagger=peff" in html and "kprops.stagger=keff" in html
+
+    def test_palette_has_effect_nodes(self):
+        html = self._html()
+        assert 'data-type="Particles"' in html
+        assert 'data-type="Kinetic"' in html

@@ -200,6 +200,9 @@ _FRONTEND_BODY = r"""<body data-view="chat">
       <div class="mh-pal" data-type="Transition" draggable="true"><span class="pn">Transition</span><span class="pd">过渡 (淡入/滑动)</span></div>
       <div class="mh-pal" data-type="Background" draggable="true"><span class="pn">Background</span><span class="pd">背景渐变</span></div>
       <div class="mh-pal" data-type="Export" draggable="true"><span class="pn">Export</span><span class="pd">分辨率/帧率/编码</span></div>
+      <div class="mh-pal-group">动效</div>
+      <div class="mh-pal" data-type="Particles" draggable="true"><span class="pn">Particles</span><span class="pd">粒子爆发 (可错峰)</span></div>
+      <div class="mh-pal" data-type="Kinetic" draggable="true"><span class="pn">Kinetic</span><span class="pd">动能排版 (逐字错峰)</span></div>
       <div class="mh-pal-group">模板</div>
       <div id="mh-template-list" style="font-size:11px;color:var(--muted);padding:4px 0;">加载中…</div>
     </aside>

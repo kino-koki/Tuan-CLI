@@ -688,6 +688,7 @@
       "POST /api/graph/run",
       "POST /api/graph/save",
       "POST /api/graph/submit",
+      "POST /api/local/model/init",
       "POST /api/local/model/register",
       "POST /api/local/unload",
       "POST /api/local/workflow/convert",

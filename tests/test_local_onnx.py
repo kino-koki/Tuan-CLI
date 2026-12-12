@@ -266,3 +266,31 @@ def test_denoise_conversion_v_prediction(tiny_model_dir):
     cond = m.text_encode("x")
     out = m.denoise(x, 1.0, cond)
     assert out.shape == x.shape and np.isfinite(out).all()
+
+
+def test_init_manifest_from_standard_dir(tmp_path, tiny_model_dir):
+    import shutil
+    from tuan_cli.local.onnx_backend import init_manifest
+
+    root = tmp_path / "fresh"
+    root.mkdir()
+    for name in ("text_encoder.onnx", "unet.onnx", "vae_decoder.onnx",
+                 "vae_encoder.onnx"):
+        shutil.copy2(tiny_model_dir / name, root / name)
+    out = init_manifest(root, name="fresh-sd15")
+    assert out["name"] == "fresh-sd15"
+    assert out["format"] == "tuan-onnx-diffusion/v1"
+    assert (root / "tuan_model.json").is_file()
+    m = ob.load_manifest(root)
+    assert m.name == "fresh-sd15" and m.latent_format == "sd15"
+    with pytest.raises(LocalBackendError, match="已存在"):
+        init_manifest(root)
+    out2 = init_manifest(root, name="fresh-sd15", force=True)
+    assert out2["name"] == "fresh-sd15"
+
+
+def test_init_manifest_missing_components(tmp_path):
+    from tuan_cli.local.onnx_backend import init_manifest
+
+    with pytest.raises(LocalBackendError, match="缺组件"):
+        init_manifest(tmp_path)

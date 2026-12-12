@@ -7,7 +7,7 @@
 
 - API 版本: `v1` (响应头 `X-Tuan-API-Version`)
 - 契约格式版本: `1`
-- 端点总数: **116**
+- 端点总数: **117**
 - 探测端点: `GET /api/meta`
 
 所有 `/api/*` 响应统一携带 `X-Tuan-API-Version`、`X-Tuan-Contract` 与
@@ -80,7 +80,7 @@
 | `/api/teamgroup/snapshot` |
 | `/api/trust` |
 
-## POST (55)
+## POST (56)
 
 | 路径 |
 | --- |
@@ -102,6 +102,7 @@
 | `/api/graph/run` |
 | `/api/graph/save` |
 | `/api/graph/submit` |
+| `/api/local/model/init` |
 | `/api/local/model/register` |
 | `/api/local/unload` |
 | `/api/local/workflow/convert` |

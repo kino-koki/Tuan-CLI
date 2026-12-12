@@ -291,3 +291,19 @@ def test_build_runner_roundtrip():
     )
     runner = build_runner(data)
     assert runner.graph.node_ids() == ["a"]
+
+
+def test_build_runner_ignores_groups_and_positions():
+    """前端保存的 groups / x / y 是编辑器元数据, 后端重建时必须忽略。"""
+    from tuan_cli.web.graph_api import build_runner
+
+    data = {
+        "nodes": [{"node_id": "a", "ntype": "text", "params": {"content": "hi"},
+                   "x": 123, "y": 456, "inputs": [],
+                   "outputs": [{"name": "out", "ptype": "any"}]}],
+        "edges": [],
+        "groups": [{"id": "g1", "title": "组", "x": 0, "y": 0,
+                    "w": 200, "h": 100}],
+    }
+    runner = build_runner(data)
+    assert runner.graph.nodes["a"].ntype == "text"

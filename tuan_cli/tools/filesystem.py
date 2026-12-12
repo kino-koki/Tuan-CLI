@@ -34,6 +34,17 @@ def _atomic_write_text(path: Path, content: str) -> None:
     """
     directory = path.parent
     directory.mkdir(parents=True, exist_ok=True)
+    # F4: TOCTOU 加固 —— recheck_write 在 _resolve 之后复检了父目录链,
+    # 但「复检 → os.replace」之间, 攻击者仍可把目标替换成指向工作区外的
+    # symlink (os.replace 会跟随 symlink 目标组件)。这里在替换前用 lstat
+    # 做最后一次非符号检查: 目标是 symlink 一律拒绝, 不替换。
+    try:
+        _target_st = path.lstat()
+    except OSError:
+        _target_st = None
+    if _target_st is not None and stat.S_ISLNK(_target_st.st_mode):
+        raise ValueError(
+            f"写目标已被替换为符号链接, 拒绝写入 (fail-closed): {path}")
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:

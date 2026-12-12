@@ -514,3 +514,41 @@ def test_comfy_workflow_export_endpoint(tmp_path):
     finally:
         srv._httpd.shutdown()
         srv._httpd.server_close()
+
+
+def test_frontend_has_groups_and_node_colors():
+    """ComfyUI 式节点分组与颜色编辑入口。"""
+    for marker in ('id="newGroupBtn"', "data-gdrag", "data-gdel",
+                   "data-color", "groups = []", "groups: groups.map"):
+        assert marker in GRAPH_HTML, f"前端缺少 {marker}"
+
+
+def test_local_model_init_endpoint(tmp_path):
+    """POST /api/local/model/init: 标准组件目录 → tuan_model.json。"""
+    import shutil
+    from _tiny_onnx import build_tiny_model
+
+    src = build_tiny_model(tmp_path / "src")
+    target = tmp_path / "model_dir"
+    target.mkdir()
+    for name in ("text_encoder.onnx", "unet.onnx", "vae_decoder.onnx",
+                 "vae_encoder.onnx"):
+        shutil.copy2(src / name, target / name)
+    srv = _make_server(tmp_path)
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        status, res = _post(base + "/api/local/model/init",
+                            {"dir": str(target), "name": "api-model"},
+                            {"token": srv.api_token,
+                             "Content-Type": "application/json"})
+        assert status == 200 and res["ok"]
+        assert res["model"]["name"] == "api-model"
+        assert (target / "tuan_model.json").is_file()
+        status, res = _post(base + "/api/local/model/init",
+                            {"dir": str(target)},
+                            {"token": srv.api_token,
+                             "Content-Type": "application/json"})
+        assert status == 400 and not res["ok"]
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()

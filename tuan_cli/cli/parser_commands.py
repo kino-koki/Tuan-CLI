@@ -643,6 +643,9 @@ def register_subcommands(sub: Any) -> None:
     st.add_argument("--check", type=int, default=60, help="守护检查间隔秒数 (默认 60)")
     crsub.add_parser("stop", help="停止常驻调度守护")
     crsub.add_parser("status", help="查看守护与任务状态")
+    pn = crsub.add_parser(
+        "panel", help="统一后台面板: 定时任务 + 后台 agent 作业 (只读)")
+    pn.add_argument("--json", action="store_true", help="输出 JSON (供脚本/监控消费)")
     p.set_defaults(func="cmd_cron")
 
     p = sub.add_parser("mcp", help="MCP 协议: 接入外部 MCP Server 工具")

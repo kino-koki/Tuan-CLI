@@ -204,8 +204,13 @@ def _cost_budget(rows: list[dict[str, Any]], json_mode: bool) -> None:
     - 预算上限 (0=无限制);
     - 按天燃烧速率 (最近 N 天均值) 与按当前速率耗尽预算的预计天数;
     - 若已用超限 → 告警; 若按趋势将超限 → 预警。
-    成本历史目前记录「路由决策次数」而非精确 token 费用, 因此这里给出的是
-    「决策配额」口径的预算占用 —— 标注为估算, 路由决策记录不含 token。
+
+    口径 (``cost_basis``):
+    - ``usage``: 存在 ``kind=usage`` 记录时用**实际 token 估算费用**求和,
+      这是精确口径 (est_cost_usd / cost_usd 由计价器写入);
+    - ``decision_estimate``: 只有路由决策记录时退回「每决策 $0.01」量级估算,
+      并在输出里明确标注 —— 旧实现无论有无 usage 都按决策数估算, 会把真实
+      花费与决策次数混为一谈。
     """
     try:
         from ..config.loader import Config  # noqa: PLC0415
@@ -216,58 +221,78 @@ def _cost_budget(rows: list[dict[str, Any]], json_mode: bool) -> None:
     except Exception:  # noqa: BLE001
         budget = 0.0
 
+    usage_rows = [r for r in rows if r.get("kind") == "usage"]
+    usage_cost = sum(
+        float(r.get("est_cost_usd", r.get("cost_usd", 0.0)) or 0.0)
+        for r in usage_rows)
+    usage_tokens = sum(int(r.get("total_tokens", 0) or 0) for r in usage_rows)
+
     total_decisions = len(rows)
-    # 按天聚合决策数
-    by_day: Counter[str] = Counter()
+    # 按天聚合: usage 口径用真实费用, 决策口径用决策数 × 0.01
+    by_day_decisions: Counter[str] = Counter()
+    by_day_cost: Counter[str] = Counter()
     for r in rows:
         day = (r.get("ts") or "")[:10] or "未知"
-        by_day[day] += 1
-    days = sorted(by_day)
+        if r.get("kind") == "usage":
+            by_day_cost[day] += float(
+                r.get("est_cost_usd", r.get("cost_usd", 0.0)) or 0.0)
+        else:
+            by_day_decisions[day] += 1
+    days = sorted(set(by_day_decisions) | set(by_day_cost))
     recent_days = days[-7:]
-    recent_count = sum(by_day[d] for d in recent_days)
+    recent_count = sum(by_day_decisions[d] for d in recent_days)
     active_days = len(recent_days)
     daily_rate = recent_count / active_days if active_days else 0.0
 
-    # 预算占用 (决策配额口径): budget 作为「预算内允许的决策数」不成立,
-    # 故用比例表达: 若设了上限, 用 已用决策数 对比 上限×100 (假设每决策 1 分钱估算)。
-    # 诚实: 这是「决策配额」而非精确费用。
-    est_cost = total_decisions * 0.01  # 每决策按 $0.01 保守估算 (仅展示量级)
-    spent_pct = (est_cost / budget * 100.0) if budget > 0 else 0.0
-    remaining = max(budget - est_cost, 0.0)
-    # 按当前日速率, 估算剩余天数 (预算内)
-    daily_cost = daily_rate * 0.01
+    if usage_rows:
+        basis = "usage"
+        spent = usage_cost
+        recent_cost = sum(by_day_cost[d] for d in recent_days)
+        daily_cost = recent_cost / active_days if active_days else 0.0
+    else:
+        basis = "decision_estimate"
+        # 每决策按 $0.01 保守估算 (仅展示量级)
+        spent = total_decisions * 0.01
+        daily_cost = daily_rate * 0.01
+
+    spent_pct = (spent / budget * 100.0) if budget > 0 else 0.0
+    remaining = max(budget - spent, 0.0)
     days_left = (remaining / daily_cost) if (daily_cost > 0 and budget > 0) else None
 
-    over = budget > 0 and est_cost > budget
+    over = budget > 0 and spent > budget
     warning = (not over and budget > 0 and spent_pct >= 70.0)
 
     # --- 月底预测 (forecast): 最近 7 天日均速率外推到月底 ---
+    from calendar import monthrange
     from datetime import datetime as _dt
     today = _dt.now()
-    days_in_month = 30  # 近似
+    days_in_month = monthrange(today.year, today.month)[1]
     # 当月已过天数 (至少 1)
     days_elapsed = max(today.day, 1)
     days_remaining = max(days_in_month - days_elapsed, 0)
-    forecast_month_end = total_decisions + daily_rate * days_remaining
-    forecast_cost = forecast_month_end * 0.01
-    forecast_over = budget > 0 and forecast_cost > budget
+    forecast_month_end_cost = spent + daily_cost * days_remaining
+    forecast_over = budget > 0 and forecast_month_end_cost > budget
 
     if json_mode:
         sys.stdout.write(json.dumps({
             "budget_limit_usd": budget,
+            "cost_basis": basis,
             "total_decisions": total_decisions,
-            "est_cost_usd": round(est_cost, 4),
+            "usage_records": len(usage_rows),
+            "usage_tokens": usage_tokens,
+            "usage_cost_usd": round(usage_cost, 6),
+            "est_cost_usd": round(spent, 6),
             "spent_pct": round(spent_pct, 1),
-            "remaining_usd": round(remaining, 4),
+            "remaining_usd": round(remaining, 6),
             "daily_rate_decisions": round(daily_rate, 2),
+            "daily_cost_usd": round(daily_cost, 6),
             "days_left_at_rate": round(days_left, 1) if days_left is not None else None,
             "over_budget": over,
             "warning": warning,
             "forecast": {
                 "days_elapsed": days_elapsed,
                 "days_remaining": days_remaining,
-                "month_end_decisions": round(forecast_month_end, 1),
-                "month_end_cost_usd": round(forecast_cost, 4),
+                "month_end_cost_usd": round(forecast_month_end_cost, 6),
                 "forecast_over_budget": forecast_over,
             },
         }, ensure_ascii=False, indent=2) + "\n")
@@ -279,9 +304,13 @@ def _cost_budget(rows: list[dict[str, Any]], json_mode: bool) -> None:
         console.print("[dim]提示: tuan run --max-cost 0.5 设单次上限, 或 config 设 router.budget_limit[/dim]")
     else:
         console.print(f"[bold]预算上限[/bold]: ${budget:.2f}")
-        console.print(f"[bold]已用 (估算)[/bold]: ${est_cost:.4f} "
-                      f"({spent_pct:.1f}%)")
-        console.print(f"[bold]剩余[/bold]: ${remaining:.4f}")
+        if basis == "usage":
+            console.print(f"[bold]已用 (实际)[/bold]: ${spent:.6f} "
+                          f"({spent_pct:.1f}%) · {usage_tokens:,} token")
+        else:
+            console.print(f"[bold]已用 (估算)[/bold]: ${spent:.4f} "
+                          f"({spent_pct:.1f}%) · 无实际用量记录")
+        console.print(f"[bold]剩余[/bold]: ${remaining:.6f}")
         console.print(f"[bold]决策数[/bold]: {total_decisions} 次 "
                       f"(最近{active_days}天日均 {daily_rate:.1f} 次/天)")
         if days_left is not None:
@@ -292,16 +321,20 @@ def _cost_budget(rows: list[dict[str, Any]], json_mode: bool) -> None:
             console.print(f"[yellow]⚠ 已用 {spent_pct:.0f}%, 接近预算上限[/yellow]")
 
     # 月底预测 (无预算上限也展示趋势)
-    if daily_rate > 0:
-        console.print(f"\n[bold]月底预测[/bold]: 预计 {days_remaining} 天后达 "
-                      f"{forecast_month_end:.0f} 次决策 (约 ${forecast_cost:.4f})")
+    if daily_cost > 0:
+        console.print(f"\n[bold]月底预测[/bold]: 预计 {days_remaining} 天后累计 "
+                      f"${forecast_month_end_cost:.6f}")
         if budget > 0 and forecast_over:
-            console.print(f"[red]✗ 按当前速率将超预算 (预计 ${forecast_cost:.4f} > 上限 ${budget:.2f})[/red]")
+            console.print(f"[red]✗ 按当前速率将超预算 (预计 ${forecast_month_end_cost:.4f} > 上限 ${budget:.2f})[/red]")
         elif budget > 0:
             console.print("[green]✓ 按当前速率月底在预算内[/green]")
 
-    console.print("\n[dim]口径: 每决策按 $0.01 保守估算, 展示量级而非精确费用; "
-                  "精确费用需 token 计价 (见 --json 结构)。[/dim]")
+    if basis == "usage":
+        console.print("\n[dim]口径: 实际用量 (kind=usage) 的估算费用求和; "
+                      "无 usage 记录时退回「每决策 $0.01」量级估算。[/dim]")
+    else:
+        console.print("\n[dim]口径: 无实际用量记录, 每决策按 $0.01 保守估算; "
+                      "精确费用需 token 计价 (见 --json 结构)。[/dim]")
 
 
 def _cost_trend(rows: list[dict[str, Any]], days: int, json_mode: bool) -> None:

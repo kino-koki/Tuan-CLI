@@ -83,12 +83,14 @@ def remove_session(target: str, *, all_sessions: bool = False,
     """
     if all_sessions:
         files = list_recent(10 ** 9)
+        removed = 0
         for p in files:
             try:
                 p.unlink()
+                removed += 1
             except OSError:
                 pass
-        return len(files)
+        return removed
 
     path = resolve_session(target)
     if path is None:

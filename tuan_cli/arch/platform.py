@@ -539,12 +539,14 @@ def run_syscall_sandboxed(
 
     - Windows:     Job Object 隔离 (资源/进程数限制)
     - Linux:       seccomp 白名单拦截 (libseccomp 可用时); 否则 fallback
+    - macOS:       Seatbelt (sandbox-exec) 强制访问控制隔离; 不可用时 fallback
     - 禁网:        Linux 尝试 `unshare -n` 进入无网络命名空间 (需要权限, 失败则降级;
                    降级时从 seccomp 白名单中移除网络 syscall 作为兜底)
     - cwd:         子进程工作目录 (None = 继承父进程)
     - env:         子进程环境 (None = 继承父进程). 本轮由 SandboxManager 传入
                    EgressGuard 脱敏/sentinel 后的环境, 覆盖 Windows Job Object /
-                   Linux seccomp / 所有 fallback 路径; 旧调用点不传时行为不变。
+                   Linux seccomp / macOS Seatbelt / 所有 fallback 路径;
+                   旧调用点不传时行为不变。
     """
     # 如果禁网, 先构建过滤后的白名单 (移除网络 syscall)
     filtered_allowlist = list(allowlist) if allowlist is not None else None

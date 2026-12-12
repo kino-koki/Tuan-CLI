@@ -559,6 +559,28 @@ def _upscaler_session(model_path: str) -> Any:
     return sess
 
 
+def _infer_upscale(sess: Any, arr: Any, input_name: str, rng: str) -> Any:
+    """对 1CHW 输入跑一次超分推理, 返回 1HWC float [0,1]。"""
+    np = require_numpy()
+    x = arr
+    if rng in ("-1-1", "minus1", "pm1"):
+        x = x * 2.0 - 1.0
+    try:
+        out = sess.run(None, {input_name: x})[0]
+    except Exception as exc:  # noqa: BLE001
+        raise LocalBackendError(f"超分推理失败: {exc}") from exc
+    out = np.asarray(out, dtype=np.float32)
+    if out.ndim != 4:
+        raise LocalBackendError(f"超分输出形状不支持: {out.shape}")
+    if out.shape[1] == 3:
+        out = np.transpose(out, (0, 2, 3, 1))
+    elif out.shape[-1] != 3:
+        raise LocalBackendError(f"超分输出不是 3 通道: {out.shape}")
+    if float(out.min()) < -0.05:
+        out = (out + 1.0) * 0.5
+    return np.clip(out, 0.0, 1.0)[0]
+
+
 def _exec_upscale_onnx(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
     np = require_numpy()
     Image = require_pillow()
@@ -573,28 +595,82 @@ def _exec_upscale_onnx(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -
     arr = np.asarray(img, dtype=np.float32) / 255.0
     arr = np.transpose(arr, (2, 0, 1))[None, ...]  # 1CHW
     rng = str(node.params.get("input_range") or "0-1").lower()
-    if rng in ("-1-1", "minus1", "pm1"):
-        arr = arr * 2.0 - 1.0
-    try:
-        out = sess.run(None, {input_name: arr})[0]
-    except Exception as exc:  # noqa: BLE001
-        raise LocalBackendError(f"超分推理失败: {exc}") from exc
-    out = np.asarray(out, dtype=np.float32)
-    if out.ndim != 4:
-        raise LocalBackendError(f"超分输出形状不支持: {out.shape}")
-    if out.shape[1] == 3:
-        out = np.transpose(out, (0, 2, 3, 1))
-    elif out.shape[-1] != 3:
-        raise LocalBackendError(f"超分输出不是 3 通道: {out.shape}")
-    lo = float(out.min())
-    if lo < -0.05:
-        out = (out + 1.0) * 0.5
-    out = np.clip(out, 0.0, 1.0)[0]
+
+    # 分块 (tiled) 推理: 超大图整图推理会爆显存。tile_size>0 且图片任一边超过
+    # tile_size 时, 按 tile + halo 切块推理, 再裁边拼回整图 (ComfyUI 同款策略)。
+    tile_size = int(_num(node.params.get("tile_size"), 0))
+    tile_pad = int(_num(node.params.get("tile_pad"), 16))
+    H, W = arr.shape[2], arr.shape[3]
+    if tile_size > 0 and max(H, W) > tile_size:
+        if tile_pad < 0 or tile_size <= tile_pad * 2:
+            raise LocalBackendError(f"无效 tile 参数: tile_size={tile_size}, tile_pad={tile_pad}")
+        out = _upscale_tiled(sess, arr, input_name, rng, tile_size, tile_pad, H, W)
+    else:
+        out = _infer_upscale(sess, arr, input_name, rng)
+
     result = _save_one(Image.fromarray((out * 255.0).astype(np.uint8), mode="RGB"),
                        workspace, "upscale")
     result.update({"src_width": img.width, "src_height": img.height,
                    "scale": round(result["width"] / max(1, img.width), 3)})
     return result
+
+
+def _upscale_tiled(sess: Any, arr: Any, input_name: str, rng: str,
+                   tile_size: int, tile_pad: int, H: int, W: int) -> Any:
+    """分块超分: 逐 tile 加 halo 推理, 裁掉 halo, 再拼回整图。
+
+    局部操作 (有限感受野) 下与整图推理在 tile 内部逐像素一致; 边界 tile
+    用镜像 pad 补齐 halo, 保证输出尺寸 = 整图 x 模型放大倍数。
+    """
+    np = require_numpy()
+    pad = tile_pad
+    # 预计算每个 tile 的 (y0, y1, x0, x1) 源区间, 覆盖整图且带 halo。
+    tiles: list[tuple[int, int, int, int]] = []
+    for y0 in range(0, H, tile_size):
+        for x0 in range(0, W, tile_size):
+            sy0, sy1 = max(0, y0 - pad), min(H, y0 + tile_size + pad)
+            sx0, sx1 = max(0, x0 - pad), min(W, x0 + tile_size + pad)
+            tiles.append((sy0, sy1, sx0, sx1))
+    # 首个 tile 定输出通道/放大倍数; 其余 tile 必须一致。
+    ty0, ty1, tx0, tx1 = tiles[0]
+    sample = arr[:, :, ty0:ty1, tx0:tx1]
+    # 边界补齐: 镜像 pad 到 tile_size + 2*pad 以内 (若模型对固定输入更友好)。
+    def _pad_block(block: Any, target_h: int, target_w: int) -> Any:
+        bh, bw = block.shape[2], block.shape[3]
+        if bh == target_h and bw == target_w:
+            return block
+        ph, pw = target_h - bh, target_w - bw
+        return np.pad(block, ((0, 0), (0, 0), (0, ph), (0, pw)),
+                      mode="edge")
+    # 参考缩放: 用首个含完整内容的核心 tile 推理一次, 得到 out_h/out_w。
+    first_out = _infer_upscale(sess, sample, input_name, rng)
+    oh, ow = first_out.shape[0], first_out.shape[1]
+    canvas = np.zeros((oh, ow, 3), dtype=np.float32)
+    # 计算模型放大倍数: 核心 tile 输出 / 核心 tile 输入。
+    core_h = min(tile_size, ty1 - ty0)
+    core_w = min(tile_size, tx1 - tx0)
+    scale_y = oh / max(1, core_h)
+    scale_x = ow / max(1, core_w)
+    # 回填首 tile 核心区。
+    c0y, c0x = (ty0 - ty0) * scale_y, (tx0 - tx0) * scale_x
+    c1y, c1x = c0y + core_h * scale_y, c0x + core_w * scale_x
+    canvas[int(c0y):int(c1y), int(c0x):int(c1x)] = first_out[0:core_h, 0:core_w]
+    for sy0, sy1, sx0, sx1 in tiles[1:]:
+        block = arr[:, :, sy0:sy1, sx0:sx1]
+        # 统一到与首 tile 相同的目标 halo 尺寸 (镜像 pad)。
+        block = _pad_block(block, min(tile_size + 2 * pad, ty1 - ty0 + pad),
+                           min(tile_size + 2 * pad, tx1 - tx0 + pad))
+        bout = _infer_upscale(sess, block, input_name, rng)
+        # 裁掉 halo: 源区间在 tile 内的核心部分。
+        c_h = min(tile_size, sy1 - sy0)
+        c_w = min(tile_size, sx1 - sx0)
+        oy = sy0 * scale_y
+        ox = sx0 * scale_x
+        oy1 = oy + c_h * scale_y
+        ox1 = ox + c_w * scale_x
+        canvas[int(oy):int(oy1), int(ox):int(ox1)] = \
+            bout[0:int(c_h * scale_y), 0:int(c_w * scale_x)]
+    return canvas
 
 
 # ---------------------------------------------------------------------------
