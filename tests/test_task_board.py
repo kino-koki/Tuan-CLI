@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 
 import pytest
 
@@ -185,6 +186,51 @@ class TestConstants:
         assert set(TASK_PRIORITIES) >= {"low", "normal", "high", "urgent"}
 
 
+class TestTaskBoardFrontend:
+    """前端看板 (kanban) 与后端契约一致: 标记齐全, 无重复 id, JS 语法有效。"""
+
+    def _html(self):
+        from tuan_cli.web.frontend import FRONTEND_HTML
+        return FRONTEND_HTML
+
+    def test_kanban_markers_present(self):
+        html = self._html()
+        for marker in ("tm-tab-tasks", "tb-cols", "tb-btn-create",
+                       "tb-pane", "tb-stats", "tb-priority", "tb-due"):
+            assert marker in html, f"缺前端看板标记: {marker}"
+
+    def test_kanban_ids_unique(self):
+        import re
+        ids = re.findall(r'\bid="([^"]+)"', self._html())
+        for key in ("tb-cols", "tb-btn-create", "tb-title", "tb-assignee",
+                    "tb-priority", "tb-due", "tb-banner", "tb-stats",
+                    "tm-tab-board", "tm-tab-tasks", "tm-pane", "tb-pane"):
+            assert ids.count(key) == 1, f"#{key} 出现 {ids.count(key)} 次"
+
+    def test_kanban_js_present(self):
+        js = self._html().split("<script>")[-1].split("</script>")[0]
+        for fn in ("tbLoad", "tbRender", "tbCard", "tbCreate",
+                   "tbShowPane", "tbBind", "tbDo", "tbDueToTs"):
+            assert fn in js, f"缺看板 JS 函数: {fn}"
+        assert "/api/team/tasks/list" in js
+        assert "/api/team/tasks/transition" in js
+        assert "/api/team/tasks/create" in js
+
+    def test_kanban_js_syntax_ok(self):
+        """node --check 语法检查: 整个主脚本必须可被解析 (JS 语法错误直接失败)。"""
+        import subprocess
+        import sys
+        html = self._html()
+        start = html.rindex("<script>")
+        end = html.index("</script>", start)
+        js = html[start + 8:end]
+        if not shutil.which("node"):
+            return  # 无 node 环境则跳过 (语法已由手工验证)
+        p = subprocess.run(["node", "--check", "-"],
+                           input=js, capture_output=True, text=True)
+        assert p.returncode == 0, f"JS 语法错误: {p.stderr[:500]}"
+
+
 class TestTaskBoardHttp:
     """HTTP 层: /api/team/tasks/* 端到端 (纯本地 WebServer, 无 kernel)。"""
 
@@ -202,6 +248,8 @@ class TestTaskBoardHttp:
             if srv._httpd is not None:
                 break
             time.sleep(0.05)
+        if srv._httpd is None:
+            raise RuntimeError("HTTP 服务器未在 2.5s 内就绪")
         return srv, f"http://127.0.0.1:{srv._httpd.server_port}"
 
     def _post(self, base, path, body):

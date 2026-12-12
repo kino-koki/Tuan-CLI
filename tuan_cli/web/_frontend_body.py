@@ -291,7 +291,32 @@ _FRONTEND_BODY = r"""<body data-view="chat">
           <button id="tm-btn-refresh" class="rp-btn sm" type="button">刷新</button>
           <label class="tm-auto"><input id="tm-auto" type="checkbox" checked /> 自动刷新</label></div>
       </div>
-      <div id="tm-messages" class="tm-messages"><div class="rp-empty">加载中…</div></div>
+      <!-- 子视图切换: 协作黑板 / 共享任务板 (kanban) -->
+      <div class="tm-tabs">
+        <button id="tm-tab-board" class="rp-btn sm tm-tab active" type="button">协作黑板</button>
+        <button id="tm-tab-tasks" class="rp-btn sm tm-tab" type="button">共享任务板</button>
+        <span id="tb-stats" class="tm-meta"></span>
+      </div>
+      <div id="tm-pane">
+        <div id="tm-messages" class="tm-messages"><div class="rp-empty">加载中…</div></div>
+      </div>
+      <!-- 共享任务板: 4 列状态 (todo/in_progress/review/done) + 新建表单 -->
+      <div id="tb-pane" hidden>
+        <div class="tb-new">
+          <input id="tb-title" type="text" placeholder="任务标题" />
+          <input id="tb-assignee" type="text" placeholder="被指派者 member_id" />
+          <select id="tb-priority">
+            <option value="low">低</option>
+            <option value="normal" selected>普通</option>
+            <option value="high">高</option>
+            <option value="urgent">紧急</option>
+          </select>
+          <input id="tb-due" type="text" placeholder="截止 (如 2026-12-31)" />
+          <button id="tb-btn-create" class="rp-btn sm primary" type="button">新建任务</button>
+        </div>
+        <div id="tb-banner" class="team-banner" style="display:none"></div>
+        <div id="tb-cols" class="tb-cols"><div class="rp-empty">加载中…</div></div>
+      </div>
     </main>
   </div>
 </section>

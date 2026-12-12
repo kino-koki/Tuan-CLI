@@ -2529,6 +2529,144 @@ _FRONTEND_SCRIPT = r"""<script>
       tmBound = true;
     }
 
+    // ====== 共享任务板 (kanban, 角色化权限) ======
+    var TB_STATUSES = [
+      {key:'todo',        label:'待办'},
+      {key:'in_progress', label:'进行中'},
+      {key:'review',      label:'评审'},
+      {key:'done',        label:'完成'}
+    ];
+    var TB_PRIORITIES = {low:'低', normal:'普通', high:'高', urgent:'紧急'};
+    function tb$(id){ return document.getElementById(id); }
+    function tbBanner(msg, cls){
+      var b = tb$('tb-banner'); if(!b) return;
+      b.style.display = msg ? 'block' : 'none';
+      b.textContent = msg || ''; b.className = 'team-banner ' + (cls||'');
+    }
+    function tbDueStr(ts){
+      if(!ts) return '';
+      try {
+        var d = new Date(ts*1000);
+        return d.toLocaleDateString() + ' ' + d.toLocaleTimeString();
+      } catch(e){ return ''; }
+    }
+    function tbDueToTs(text){
+      var s = String(text||'').trim(); if(!s) return null;
+      var ts = Date.parse(s);
+      if(isNaN(ts)) ts = Date.parse(s + 'T23:59:59');
+      if(isNaN(ts)) return null;
+      return ts/1000;
+    }
+    function tbLoad(){
+      return tmApi('/api/team/tasks/list').then(function(j){
+        var cols = tb$('tb-cols'); if(!cols) return;
+        if(j.error || j.ok === false){ cols.innerHTML = '<div class="rp-empty">'+tmEsc(j.error||'任务板不可用')+'</div>'; return; }
+        tbRender(j.tasks || [], j.stats || {});
+      });
+    }
+    function tbRender(tasks, stats){
+      var cols = tb$('tb-cols'); if(!cols) return;
+      var total = 0, html = '';
+      TB_STATUSES.forEach(function(s){
+        var items = tasks.filter(function(t){ return t.status === s.key; });
+        total += items.length;
+        html += '<div class="tb-col"><div class="tb-col-head">'+tmEsc(s.label)
+          + ' <span class="tb-col-cnt">'+items.length+'</span></div>';
+        if(!items.length){
+          html += '<div class="rp-empty">空</div>';
+        } else {
+          items.forEach(function(t){ html += tbCard(t, s.key); });
+        }
+        html += '</div>';
+      });
+      cols.innerHTML = html;
+      var st = tb$('tb-stats');
+      if(st) st.textContent = '共 ' + (stats.total != null ? stats.total : total)
+        + ' 项 · 逾期 ' + (stats.overdue || 0) + ' 项';
+    }
+    function tbCard(t, status){
+      var pri = TB_PRIORITIES[t.priority] || tmEsc(String(t.priority||''));
+      var acts = '';
+      TB_STATUSES.forEach(function(s){
+        if(s.key === status) return;
+        acts += '<button class="rp-btn sm" data-tb-to="'+s.key+'" type="button">'+tmEsc(s.label)+'</button>';
+      });
+      acts += '<button class="rp-btn sm" data-tb-assign type="button">改派</button>'
+        + '<button class="rp-btn sm danger" data-tb-del type="button">删除</button>';
+      return '<div class="tb-card tb-pri-'+tmEsc(String(t.priority||'normal'))+'" data-tb-id="'+tmEsc(String(t.task_id))+'">'
+        + '<div class="tb-card-head"><span class="tb-pri">'+pri+'</span>'
+        + '<span class="tb-card-title">'+tmEsc(String(t.title))+'</span></div>'
+        + (t.description ? '<div class="tb-card-desc">'+tmEsc(String(t.description))+'</div>' : '')
+        + '<div class="tb-card-meta">'
+        + '<span class="tb-who">'+tmEsc(String(t.assignee||'(未指派)'))+'</span>'
+        + (t.due ? '<span class="tb-due'+((t.due < Date.now()/1000 && status!=='done')?' overdue':'')+'">截止 '+tmEsc(tbDueStr(t.due))+'</span>' : '')
+        + '</div>'
+        + '<div class="tb-card-acts">'+acts+'</div>'
+        + '</div>';
+    }
+    function tbDo(ev){
+      var card = ev.target.closest('[data-tb-id]'); if(!card) return;
+      var id = card.getAttribute('data-tb-id');
+      var btn = ev.target.closest('button'); if(!btn) return;
+      var to = btn.getAttribute('data-tb-to');
+      var post = function(path, payload, okMsg){
+        tmApi(path, {method:'POST', headers:{'Content-Type':'application/json'},
+                     body: JSON.stringify(payload||{})}).then(function(j){
+          if(j.error || j.ok === false){ tbBanner('操作失败: '+(j.error||''), 'err'); return; }
+          tbBanner(okMsg || '已更新', 'ok'); tbLoad();
+        });
+      };
+      if(to){
+        post('/api/team/tasks/transition', {task_id:id, status:to}, '已更新');
+        return;
+      }
+      if(btn.getAttribute('data-tb-assign') !== null){
+        var who = prompt('改派给哪个 member_id?'); if(who === null) return;
+        post('/api/team/tasks/assign', {task_id:id, assignee:String(who||'').trim()}, '已改派');
+        return;
+      }
+      if(btn.getAttribute('data-tb-del') !== null){
+        if(!confirm('确定删除该任务?')) return;
+        post('/api/team/tasks/delete', {task_id:id}, '已删除');
+        return;
+      }
+    }
+    function tbCreate(){
+      var title = (tb$('tb-title')||{}).value || '';
+      if(!title.trim()){ tbBanner('任务标题不能为空', 'err'); return; }
+      tmApi('/api/team/tasks/create', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          title:title,
+          assignee:(tb$('tb-assignee')||{}).value||'',
+          priority:(tb$('tb-priority')||{}).value||'normal',
+          due:tbDueToTs((tb$('tb-due')||{}).value||'')
+        })}).then(function(j){
+        if(j.error || j.ok === false){ tbBanner('创建失败: '+(j.error||''), 'err'); return; }
+        tbBanner('已创建', 'ok');
+        var ti = tb$('tb-title'); if(ti) ti.value = '';
+        var ta = tb$('tb-assignee'); if(ta) ta.value = '';
+        tbLoad();
+      });
+    }
+    function tbShowPane(which){
+      var paneB = tb$('tm-pane'), paneK = tb$('tb-pane');
+      if(!paneB || !paneK) return;
+      var showTasks = (which === 'tasks');
+      paneB.hidden = showTasks; paneK.hidden = !showTasks;
+      var b1 = tb$('tm-tab-board'), b2 = tb$('tm-tab-tasks');
+      if(b1) b1.className = 'rp-btn sm tm-tab' + (showTasks ? '' : ' active');
+      if(b2) b2.className = 'rp-btn sm tm-tab' + (showTasks ? ' active' : '');
+      if(showTasks) tbLoad();
+    }
+    function tbBind(){
+      var bc = tb$('tb-btn-create'); if(bc) bc.addEventListener('click', tbCreate);
+      var cols = tb$('tb-cols'); if(cols) cols.addEventListener('click', tbDo);
+      var t1 = tb$('tm-tab-board'); if(t1) t1.addEventListener('click', function(){ tbShowPane('board'); });
+      var t2 = tb$('tm-tab-tasks'); if(t2) t2.addEventListener('click', function(){ tbShowPane('tasks'); });
+      tbBound = true;
+    }
+    var tbBound = false;
+
     // ====== 团组面板 (v0.4.2) ======
     var tgBound = false;
     function tg$(id){ return document.getElementById(id); }
@@ -2720,6 +2858,7 @@ _FRONTEND_SCRIPT = r"""<script>
     App.onView('team', function(){
       if(!tmBound) tmBind();
       if(!tgBound) tgBind();
+      if(!tbBound) tbBind();
       tmCheckStatus().then(tmLoadBoard);
       if(!tmTimer){
         var auto = tm$('tm-auto');

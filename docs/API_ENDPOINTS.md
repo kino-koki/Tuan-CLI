@@ -7,7 +7,7 @@
 
 - API 版本: `v1` (响应头 `X-Tuan-API-Version`)
 - 契约格式版本: `1`
-- 端点总数: **95**
+- 端点总数: **102**
 - 探测端点: `GET /api/meta`
 
 所有 `/api/*` 响应统一携带 `X-Tuan-API-Version`、`X-Tuan-Contract` 与
@@ -17,7 +17,7 @@
 未知端点返回 JSON 404 而非 HTML。已登记弃用的端点额外带
 `X-Tuan-Deprecated` 与 `X-Tuan-Deprecation-Window` 头。
 
-## GET (50)
+## GET (52)
 
 | 路径 |
 | --- |
@@ -68,11 +68,13 @@
 | `/api/skills` |
 | `/api/slash` |
 | `/api/team/board` |
+| `/api/team/tasks/audit` |
+| `/api/team/tasks/list` |
 | `/api/teamgroup/grant/verify` |
 | `/api/teamgroup/snapshot` |
 | `/api/trust` |
 
-## POST (42)
+## POST (47)
 
 | 路径 |
 | --- |
@@ -110,6 +112,11 @@
 | `/api/stop` |
 | `/api/team/clear` |
 | `/api/team/post` |
+| `/api/team/tasks/assign` |
+| `/api/team/tasks/create` |
+| `/api/team/tasks/delete` |
+| `/api/team/tasks/transition` |
+| `/api/team/tasks/update` |
 | `/api/teamgroup/create` |
 | `/api/teamgroup/grant/issue` |
 | `/api/teamgroup/grant/revoke` |

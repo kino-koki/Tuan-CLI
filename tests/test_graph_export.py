@@ -26,6 +26,19 @@ from tuan_cli.context.graph_export import (
     validate_graph_json,
 )
 from tuan_cli.context.knowledge_graph import KGEdge, KGNode, KnowledgeGraph
+from tuan_cli.tools.base import ToolContext, ToolRegistry
+
+
+class _FakeKernel:
+    """极简 kernel: 只需 require("tool_registry") 返回注册表。"""
+
+    def __init__(self, registry: ToolRegistry) -> None:
+        self._registry = registry
+
+    def require(self, name: str):
+        if name == "tool_registry":
+            return self._registry
+        raise KeyError(name)
 
 
 def _two_community_graph() -> KnowledgeGraph:
@@ -232,3 +245,76 @@ class TestHtmlExport:
         sur = detect_surprises(g)
         html = to_html(g, surprises=sur)
         assert "惊喜边" in html
+
+
+class TestExportTool:
+    """工具层: knowledge_graph_export 把导出层接成真入口 (非死代码)。"""
+
+    @staticmethod
+    def _ctx(ws):
+        return ToolContext(kernel=None, workspace=str(ws))
+
+    def test_export_json_writes_file(self, tmp_path):
+        from tuan_cli.tools.code_graph import knowledge_graph_export
+
+        out = knowledge_graph_export(self._ctx(tmp_path), fmt="graph.json")
+        assert "已导出" in out and "graph.json" in out
+        p = tmp_path / "graph.json"
+        assert p.exists()
+        data = json.loads(p.read_text(encoding="utf-8"))
+        assert data["schema"] == GRAPH_SCHEMA_ID
+        assert validate_graph_json(data) == []
+
+    def test_export_svg_and_html_write_files(self, tmp_path):
+        from tuan_cli.tools.code_graph import knowledge_graph_export
+
+        assert "已生成自包含 SVG" in knowledge_graph_export(
+            self._ctx(tmp_path), fmt="graph.svg")
+        assert "已生成单文件交互式 HTML" in knowledge_graph_export(
+            self._ctx(tmp_path), fmt="graph.html")
+        assert (tmp_path / "graph.svg").read_text(encoding="utf-8").startswith("<svg")
+        html = (tmp_path / "graph.html").read_text(encoding="utf-8")
+        assert "<!DOCTYPE html>" in html and "<link" not in html and "fetch(" not in html
+
+    def test_export_custom_filename_and_reject_path_escape(self, tmp_path):
+        from tuan_cli.tools.code_graph import knowledge_graph_export
+
+        knowledge_graph_export(self._ctx(tmp_path), fmt="json", filename="my_graph.json")
+        assert (tmp_path / "my_graph.json").exists()
+        # 产物名含路径分隔 → 越界, 必须拒绝且不写盘
+        try:
+            knowledge_graph_export(self._ctx(tmp_path), fmt="json",
+                                   filename="../escape.json")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("路径穿越的产物名应被拒绝")
+        assert not (tmp_path.parent / "escape.json").exists()
+
+    def test_export_unknown_format(self, tmp_path):
+        from tuan_cli.tools.code_graph import knowledge_graph_export
+
+        out = knowledge_graph_export(self._ctx(tmp_path), fmt="dot")
+        assert "未知格式" in out
+
+    def test_surprises_mode_is_read_only_query(self, tmp_path):
+        from tuan_cli.tools.code_graph import knowledge_graph_query
+
+        out = knowledge_graph_query(self._ctx(tmp_path), mode="surprises")
+        # 空目录无图谱 → fail-safe 提示, 不抛异常
+        assert "惊喜边" in out
+
+    def test_export_tool_is_not_read_only(self):
+        """契约: 写产物的工具必须 read_only=False (Plan 模式不放行)。"""
+        from tuan_cli.tools.code_graph import CodeGraphPlugin
+        from tuan_cli.tools.base import ToolRegistry
+
+        reg = ToolRegistry()
+        CodeGraphPlugin().activate(_FakeKernel(reg))
+        exp = reg.get("knowledge_graph_export")
+        qry = reg.get("knowledge_graph_query")
+        assert exp is not None and qry is not None
+        assert exp.read_only is False, "写产物的工具不能标 read_only=True"
+        assert qry.read_only is True, "查询工具应保持只读"
+        # surprises 属查询契约, 仍在只读工具的模式清单内
+        assert "surprises" in exp.description or "惊喜" in qry.description

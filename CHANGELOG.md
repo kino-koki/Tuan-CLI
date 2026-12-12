@@ -9,7 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
-## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
+## [Unreleased] (B 线深挖 · B3/B5/B8 真实缺口补齐 + Web 工作台回归)
+
+### 2026-12-12 · B 线深挖：B3/B5/B8 三个真实缺口补齐
+
+- **B5 `task_list_earlier_in_session`**：`core/background.py` 新增 `_persist_final(job)`
+  —— done/failed/cancelled 终态写回 BackgroundStore manifest（`_drive` 三个收尾点接入）。
+  此前 `_drive` 结尾不持久化终态，重启后任务被重建为 queued，状态丢失。
+  `cmd_slash_claude.py` 的 `/tasks list` 增加「已结束 (Earlier in this session)」分组 +
+  `/tasks reopen <id>` 子命令（复用 `runner.resume` 断点续作）。
+  测试：`tests/test_b5_finished_task_index.py`（4 个，含重启重建）。
+- **B3 `hook_events_extended`（SubagentStart 白名单缺口）**：`hooks/manager.py` 的
+  `_NOTIFY_EVENTS` 补 `SubagentStart` —— 此前 `run_notify("SubagentStart")` 走到
+  unknown_notify_event 被静默拒绝，BackgroundRunner 接线落空（XIII 曾误判「本地无
+  对应生命周期」）。`core/background.py` 的 `_work()` 派发 SubagentStart（真实子代理，
+  非空转）。测试：`tests/test_b3_subagent_start_hook.py`（3 个）。
+- **B8 `idle_compaction`**：`cli/cmd_chat.py` 的 `_run_turn` 尾部（回答渲染后、
+  `_maybe_auto_handoff` 前）新增空闲预压缩 —— `needs_compact` 为真则调用
+  `compact_if_needed`（幂等安全、`try/except: pass` 非致命）。回答间隙预压缩。
+  测试：`tests/test_b8_idle_compaction.py`（3 个）。
+- **parity catalog 证据/note 更新**：三个模块的 note 如实登记本轮修复与剩余硬理由
+  （刻意不翻状态，遵循「深度真实复现而非仅仅广度」的既定约束）。
 
 ### 新增 · Web 工作台互达闭环与回归修复
 - **Web 工作台互达闭环**: 主工作台侧栏 footer 新增「数据流图」入口 (`#btn-graph` →

@@ -994,6 +994,43 @@ _FRONTEND_HEAD = r"""<!DOCTYPE html>
   .tm-msg-time { font-size: 10px; color: var(--color-text-faint); margin-left: auto; font-family: var(--font-mono); }
   .tm-msg-val { font-size: var(--text-sm); color: var(--color-text); white-space: pre-wrap;
                 word-break: break-word; font-family: var(--font-mono); }
+  /* 子视图切换 + 共享任务板 (kanban) */
+  .tm-tabs { display: flex; align-items: center; gap: 8px; }
+  .tm-tab.active { color: #fff; background: var(--color-accent); border-color: var(--color-accent); }
+  #tm-pane[hidden], #tb-pane[hidden] { display: none; }
+  .tb-new { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+  .tb-new input, .tb-new select {
+    background: var(--color-bg); color: var(--color-text); border: var(--p-hairline) solid var(--color-line);
+    border-radius: var(--radius-sm); padding: 6px 8px; font-size: var(--text-sm); font-family: inherit; }
+  .tb-new #tb-title { flex: 1 1 220px; }
+  .tb-new #tb-assignee, .tb-new #tb-due { flex: 0 1 160px; }
+  .tb-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  .tb-col { background: var(--color-bg); border: var(--p-hairline) solid var(--color-line);
+             border-radius: var(--radius-md); padding: 10px; display: flex; flex-direction: column;
+             gap: 8px; max-height: calc(100vh - 280px); overflow: auto; }
+  .tb-col-head { font-weight: 600; font-size: var(--text-xs); color: var(--color-text);
+                 display: flex; align-items: center; gap: 6px; position: sticky; top: 0;
+                 background: var(--color-bg); }
+  .tb-col-cnt { font-family: var(--font-mono); background: var(--color-accent); color: #fff;
+               border-radius: var(--radius-xs); padding: 0 6px; font-size: 10px; }
+  .tb-card { background: var(--color-bg-elev); border: var(--p-hairline) solid var(--color-line);
+             border-radius: var(--radius-sm); padding: 8px 10px; display: flex;
+             flex-direction: column; gap: 5px; }
+  .tb-card-head { display: flex; align-items: flex-start; gap: 6px; }
+  .tb-pri { font-size: 10px; padding: 1px 6px; border-radius: var(--radius-xs);
+            background: var(--color-accent); color: #fff; white-space: nowrap; }
+  .tb-card.tb-pri-urgent .tb-pri { background: var(--color-danger); }
+  .tb-card.tb-pri-high .tb-pri { background: #d97706; }
+  .tb-card.tb-pri-low .tb-pri { background: var(--color-text-faint); }
+  .tb-card-title { font-size: var(--text-sm); color: var(--color-text); word-break: break-word; }
+  .tb-card-desc { font-size: var(--text-xs); color: var(--color-text-muted);
+                  white-space: pre-wrap; word-break: break-word; }
+  .tb-card-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tb-who { font-size: var(--text-xs); color: var(--color-text-faint); font-family: var(--font-mono); }
+  .tb-due { font-size: 10px; color: var(--color-text-faint); font-family: var(--font-mono); }
+  .tb-due.overdue { color: var(--color-danger); font-weight: 600; }
+  .tb-card-acts { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+  @media (max-width: 900px) { .tb-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   /* GitHub 设备授权弹窗 */
   .gh-modal { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex;
               align-items: center; justify-content: center; z-index: 1000; }

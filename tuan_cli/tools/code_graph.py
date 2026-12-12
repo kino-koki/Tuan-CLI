@@ -247,6 +247,21 @@ def _resolve(ctx: ToolContext, path: str) -> Path:
     return resolved
 
 
+def _write_artifact(root: Path, name: str, body: str) -> Path:
+    """安全写工作区内的导出产物 (graph.json / graph.svg / graph.html)。
+
+    ``root`` 已由 :func:`_resolve` 保证落在工具上下文工作区内, 故这里只需
+    守住"产物名是普通文件名"这一边界 (无路径分隔/空字符, 防越界), 与全仓
+    fail-safe 一致: 非法名抛 ValueError 而不写盘。
+    """
+    if name != Path(name).name or "/" in name or "\\" in name or "\0" in name:
+        raise ValueError(f"非法产物名: {name}")
+    target = root / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+    return target
+
+
 def knowledge_graph_query(
     ctx: ToolContext,
     query: str = "",
@@ -326,7 +341,72 @@ def knowledge_graph_query(
         import json as _json
         return _json.dumps(pc, ensure_ascii=False, indent=2)
 
-    return f"[错误] 未知模式: {mode} (可用: search/explain/path/path_conf/god_nodes/stats)"
+    if mode == "surprises":
+        # 跨社区低度数"惊喜边": 暴露隐藏耦合 (对标 graphify surprise 分析)。
+        from ..context.graph_export import detect_surprises
+
+        su = detect_surprises(kg)
+        if not su:
+            return "未发现跨社区惊喜边 (图谱无社区划分或无跨社边)"
+        lines = ["跨社区惊喜边 (本无关联的子系统被细线相连, 分数越高越意外):"]
+        for s in su[:20]:
+            lines.append(f"  {s.score:.3f}  {s.src}  ↔  {s.dst}")
+        return "\n".join(lines)
+
+    return f"[错误] 未知模式: {mode} (可用: search/explain/path/path_conf/god_nodes/stats/surprises)"
+
+
+def knowledge_graph_export(
+    ctx: ToolContext,
+    fmt: str = "graph.json",
+    path: str = ".",
+    filename: str = "",
+) -> str:
+    """知识图谱可交付导出 (对标 graphify 的 graph.json + 可视化, 原生实现)。
+
+    与只读的 :func:`knowledge_graph_query` 不同, 本工具**写产物文件**到工作区,
+    故标记 read_only=False (Plan 模式不放行)。三种交付:
+      * ``graph.json`` —— 版本化 schema (机器可读, 含节点/边/社区/stats);
+      * ``graph.svg``  —— 自包含 SVG (无外部资源, 可嵌入或独立渲染);
+      * ``graph.html`` —— 单文件交互式 HTML (滚轮缩放/拖拽/高亮邻居/点选详情,
+                          零 CDN, 离线可用)。
+
+    Args:
+        ctx: 工具上下文。
+        fmt: 交付格式: graph.json | graph.svg | graph.html (默认 graph.json)。
+        path: 分析的子目录 (相对工作区, 默认全库)。
+        filename: 产物文件名 (默认取 fmt 对应默认名, 如 graph.json)。
+
+    返回: 写入结果的人可读摘要。
+    """
+    from ..context.knowledge_graph import build_graph
+    from ..context.graph_export import detect_surprises, to_graph_json, to_html, to_svg
+
+    import json as _json
+
+    root = _resolve(ctx, path)
+    kg = build_graph(str(root), max_files=800)
+    fmt = fmt.lower()
+
+    if fmt in ("graph.json", "json"):
+        data = to_graph_json(kg)
+        body = _json.dumps(data, ensure_ascii=False, indent=2)
+        out = filename or "graph.json"
+        _write_artifact(root, out, body)
+        return (f"已导出 {data['schema']} v{data['version']}: {data['stats']['node_count']} 节点 / "
+                f"{data['stats']['edge_count']} 边 → {root}/{out}")
+    if fmt in ("graph.svg", "svg"):
+        body = to_svg(kg)
+        out = filename or "graph.svg"
+        _write_artifact(root, out, body)
+        return f"已生成自包含 SVG ({len(body):,} 字节, 无外部依赖) → {root}/{out}"
+    if fmt in ("graph.html", "html"):
+        body = to_html(kg, surprises=detect_surprises(kg))
+        out = filename or "graph.html"
+        _write_artifact(root, out, body)
+        return f"已生成单文件交互式 HTML ({len(body):,} 字节, 零 CDN) → {root}/{out}"
+
+    return f"[错误] 未知格式: {fmt} (可用: graph.json / graph.svg / graph.html)"
 
 
 class CodeGraphPlugin(Plugin):
@@ -353,18 +433,37 @@ class CodeGraphPlugin(Plugin):
             name="knowledge_graph_query",
             description=("查询代码库知识图谱 (符号级: 类/函数/模块 + 调用/继承/依赖边)。"
                          "模式: search 搜符号 / explain 解释概念(谁用它/它用谁) / "
-                         "path 两概念间最短路径 / god_nodes 最核心枢纽 / stats 规模统计。"
+                         "path 两概念间最短路径 / god_nodes 最核心枢纽 / stats 规模统计 / "
+                         "surprises 跨社区惊喜边(隐藏耦合)。"
                          "用图谱遍历理解代码结构, 代替盲目 grep。"),
             parameters={
                 "type": "object",
                 "properties": {
                     "query": string_prop("查询关键词 (search/explain 模式)"),
                     "mode": {"type": "string",
-                             "description": "search|explain|path|path_conf|god_nodes|stats (默认 search)"},
+                             "description": "search|explain|path|path_conf|god_nodes|stats|surprises (默认 search)"},
                     "target": string_prop("path 模式的目标概念 (query→target)"),
                     "path": string_prop("分析的子目录 (相对工作区, 默认全库)"),
                 },
                 "required": [],
             },
             handler=knowledge_graph_query, group="code", read_only=True,
+        ))
+        registry.register(Tool(
+            name="knowledge_graph_export",
+            description=("导出代码库知识图谱为可交付产物 (写文件到工作区, 非只读): "
+                         "fmt=graph.json 版本化 schema (机器可读) / graph.svg 自包含 SVG / "
+                         "graph.html 单文件交互式 HTML (零 CDN, 离线可用)。"
+                         "对标 graphify 的 graph.json + 可视化交付。"),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "fmt": {"type": "string",
+                            "description": "graph.json | graph.svg | graph.html (默认 graph.json)"},
+                    "path": string_prop("分析的子目录 (相对工作区, 默认全库)"),
+                    "filename": string_prop("产物文件名 (默认: graph.json / graph.svg / graph.html)"),
+                },
+                "required": [],
+            },
+            handler=knowledge_graph_export, group="code", read_only=False,
         ))

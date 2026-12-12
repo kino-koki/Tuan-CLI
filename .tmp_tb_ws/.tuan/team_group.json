@@ -1,0 +1,31 @@
+{
+  "group_id": "tg_bc9ab5c879b6b745",
+  "name": "研发",
+  "owner": "alice",
+  "created_at": 1797071399.4344797,
+  "members": {
+    "alice": {
+      "member_id": "alice",
+      "display_name": "alice",
+      "role": "owner",
+      "joined_at": 1797071399.434483,
+      "revoked": false
+    },
+    "bob": {
+      "member_id": "bob",
+      "display_name": "bob",
+      "role": "admin",
+      "joined_at": 1797071399.4866061,
+      "revoked": false
+    },
+    "carol": {
+      "member_id": "carol",
+      "display_name": "carol",
+      "role": "member",
+      "joined_at": 1797071399.5061266,
+      "revoked": false
+    }
+  },
+  "grants": {},
+  "provider_keys": {}
+}
