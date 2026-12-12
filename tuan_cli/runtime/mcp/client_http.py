@@ -213,7 +213,15 @@ class HttpMcpClient:
         resp.raise_for_status()
         ct = resp.headers.get("content-type") or ""
         text = resp.text
-        if "text/event-stream" in ct or text.lstrip().startswith("event:") or "data:" in text:
+        # 判定是否 SSE: 优先看 Content-Type 显式声明 text/event-stream;
+        # 否则退回"body 以 SSE 字段行开头"的精确形态判断 (旧实现用裸子串
+        # ``"data:" in text``, 会把含 "data:" 子串的合法 JSON body 误判为 SSE,
+        # 结果 data 行聚合后 json.loads 失败 → 静默返回 None, 数据丢失)。
+        is_sse = "text/event-stream" in ct
+        if not is_sse:
+            stripped = text.lstrip()
+            is_sse = stripped.startswith("event:") or stripped.startswith("data:")
+        if is_sse:
             data_parts: list[str] = []
             for line in text.splitlines():
                 line = line.strip()
