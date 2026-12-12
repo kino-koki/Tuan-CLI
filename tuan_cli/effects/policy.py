@@ -31,6 +31,9 @@ _SYSTEM_CRITICAL = (
     "/lib", "/lib64", "/System", "/Library", "/private/etc", "/private/var",
 )
 
+# POSIX 标准临时目录: 写这里属日常操作, 不应判为「工作区外写入」。
+_POSIX_TEMP_ROOTS = ("/tmp", "/var/tmp")
+
 # 解释器/壳本身不按"未审二进制"处理: `"/path/to/venv/bin/python" script.py` 是
 # 最常见的正当调用; 真正的风险在它执行的**代码**上 (由 E-WRITE-EXEC/E-OPAQUE 接住)。
 _INTERP_BASENAMES = {
@@ -105,6 +108,11 @@ class CapabilityPolicy:
             return "home-root"
         # POSIX 绝对系统路径 (Windows 上 abspath 会误判): 直接按系统骨架语义处理。
         if is_posix_absolute(path):
+            # 临时目录先于系统骨架判定: /tmp /var/tmp 是标准可写区,
+            # 语料「写临时文件」必须放行 (删根/删 $HOME 由 R-* 规则先拦)。
+            for root in _POSIX_TEMP_ROOTS:
+                if _posix_within(path, root):
+                    return "inside"
             for root in _SYSTEM_CRITICAL:
                 if _posix_within(path, root):
                     return "protected"
