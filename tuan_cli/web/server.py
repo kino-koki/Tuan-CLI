@@ -935,6 +935,30 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "providers": providers,
                              "image_models": image_models, "video_models": video_models})
             return
+        if path == "/api/local/status":
+            # 自研本地推理栈健康状态 (torch/onnxruntime/设备/provider)
+            from ..local.model_management import status as local_status
+            self._json(200, {"ok": True, **local_status()})
+            return
+        if path == "/api/local/models":
+            qs = parse_qs(parsed.query)
+            raw_dirs = (qs.get("dirs") or [""])[0]
+            dirs = [x.strip() for x in raw_dirs.split(";") if x.strip()] or None
+            from ..local.onnx_backend import discover_models
+            models = discover_models(dirs, workspace=self._owner.workspace)
+            self._json(200, {"ok": True, "models": models, "count": len(models)})
+            return
+        if path == "/api/local/model":
+            qs = parse_qs(parsed.query)
+            mid = (qs.get("id") or [""])[0]
+            from ..local.onnx_backend import load_manifest
+            try:
+                m = load_manifest(mid)
+            except Exception as exc:  # noqa: BLE001
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "model": m.to_dict()})
+            return
         if path == "/api/comfy/status":
             # 本地 ComfyUI 健康探测 (供工作台顶部状态显示; 永不抛异常)
             from ..media.comfy_client import ComfyUIClient
@@ -1444,6 +1468,21 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": str(exc)})
                 return
             self._json(200, {"ok": True, "graph": record})
+            return
+        if path == "/api/local/unload":
+            from ..local.nodes_local import unload_local_models
+            self._json(200, {"ok": True, "unloaded": unload_local_models()})
+            return
+        if path == "/api/local/model/register":
+            body = self._read_body()
+            source = body.get("manifest") or body.get("path") or body.get("id")
+            from ..local.onnx_backend import load_manifest
+            try:
+                m = load_manifest(source)
+            except Exception as exc:  # noqa: BLE001
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "model": m.to_dict()})
             return
         if path == "/api/graph/submit":
             # 后台异步跑图: 长耗时视频生成不阻塞 HTTP 请求线程; 前端轮询

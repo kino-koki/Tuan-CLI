@@ -265,6 +265,12 @@ def suite_exec_fn(node: FlowNode, inputs: dict[str, Any],
         return _exec_video_encode(node, inputs, ctx)
     if ntype == "media_save":
         return _exec_media_save(node, inputs, ctx)
+    # 自研本地推理节点 (ONNX/PyTorch, 不依赖 ComfyUI):
+    # model_scan/checkpoint_loader/clip_encode/empty_latent/ksampler/vae/t2i/i2i
+    from ..local.nodes_local import LOCAL_NODE_TYPES, exec_local_node
+
+    if ntype in LOCAL_NODE_TYPES:
+        return exec_local_node(node, inputs, ctx)
     # ComfyUI 式核心节点族 (能力对齐 ComfyUI 最新版本): checkpoint/clip/latent/
     # ksampler/vae/upscale/blend/mask/preview。统一委托 comfy_nodes 分发。
     from .comfy_nodes import COMFY_NODE_TYPES, exec_comfy_node

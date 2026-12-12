@@ -111,6 +111,9 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
   <div class="sp"></div>
   <button id="uploadBtn">上传媒体</button>
   <input type="file" id="uploadFile" accept="video/*,image/*,audio/*" style="display:none">
+  <span id="localStatus" title="点击重新检测自研本地推理栈" style="font-size:12px;color:var(--muted);cursor:pointer;">本地: 检测中…</span>
+  <select id="localModelList" style="max-width:220px;" title="本地模型清单"></select>
+  <button id="localModelsBtn">重扫模型</button>
   <span id="comfyStatus" title="点击重新检测本地 ComfyUI" style="font-size:12px;color:var(--muted);cursor:pointer;">ComfyUI: 检测中…</span>
   <div class="sp"></div>
   <button id="presetBtn">载入示例</button>
@@ -221,7 +224,32 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
       <small>光流插值</small></div>
     <div class="palette-item" draggable="true" data-type="video_blend">video_blend
       <small>视频叠加混合</small></div>
-    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">本地 ComfyUI</h4>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">自研本地推理 (ONNX)</h4>
+    <div class="palette-item" draggable="true" data-type="local_model_scan">local_model_scan
+      <small>扫描本地模型清单</small></div>
+    <div class="palette-item" draggable="true" data-type="local_checkpoint_loader">local_checkpoint_loader
+      <small>加载本地 ONNX 模型</small></div>
+    <div class="palette-item" draggable="true" data-type="local_clip_encode">local_clip_encode
+      <small>文本 → conditioning</small></div>
+    <div class="palette-item" draggable="true" data-type="local_empty_latent">local_empty_latent
+      <small>空 latent</small></div>
+    <div class="palette-item" draggable="true" data-type="local_ksampler">local_ksampler
+      <small>自研采样器 (Euler/DDIM/DPM++)</small></div>
+    <div class="palette-item" draggable="true" data-type="local_vae_decode">local_vae_decode
+      <small>latent → 图像</small></div>
+    <div class="palette-item" draggable="true" data-type="local_vae_encode">local_vae_encode
+      <small>图像 → latent</small></div>
+    <div class="palette-item" draggable="true" data-type="local_t2i">local_t2i
+      <small>本地文生图 (一步)</small></div>
+    <div class="palette-item" draggable="true" data-type="local_img2img">local_img2img
+      <small>本地图生图</small></div>
+    <div class="palette-item" draggable="true" data-type="local_frames_t2i">local_frames_t2i
+      <small>逐帧文生图 → 视频帧</small></div>
+    <div class="palette-item" draggable="true" data-type="local_frames_i2i">local_frames_i2i
+      <small>视频逐帧重绘</small></div>
+    <div class="palette-item" draggable="true" data-type="local_model_info">local_model_info
+      <small>模型摘要</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">本地 ComfyUI (可选集成)</h4>
     <div class="palette-item" draggable="true" data-type="comfyui_run">comfyui_run
       <small>驱动本机 ComfyUI (API 格式 workflow)</small></div>
     <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">视频收尾 / 音频 / 合成</h4>
@@ -400,6 +428,69 @@ const COMFY_META = {
   video_blend:{i:["video","overlay"], o:["video"], p:{mode:"overlay", opacity:1.0, overlay_path:""},
     f:[["mode","混合模式","select",["overlay","screen","multiply","lighten","darken","softlight"]],
        ["opacity","不透明度 0-1","number"],["overlay_path","前景路径(留空=接 overlay)","text"]]},
+  // ---- 自研本地推理 (ONNX; 不依赖 ComfyUI) ----
+  local_model_scan:{i:[], o:["models"], p:{dirs:""},
+    f:[["dirs","模型目录 (分号分隔, 留空=默认)","text"]]},
+  local_checkpoint_loader:{i:[], o:["model"], p:{model_path:""},
+    f:[["model_path","模型清单路径 (tuan_model.json / 目录)","text"]]},
+  local_clip_encode:{i:["model"], o:["conditioning"], p:{text:"", negative:""},
+    f:[["text","正向提示词","textarea"],["negative","负向提示词","textarea"]]},
+  local_empty_latent:{i:["model"], o:["latent"],
+    p:{width:512, height:512, batch_size:1, latent_format:""},
+    f:[["width","宽 (8 的倍数)","number"],["height","高 (8 的倍数)","number"],
+       ["batch_size","批次","number"],
+       ["latent_format","latent 格式 (留空=接模型/默认 sd15)","text"]]},
+  local_ksampler:{i:["model","positive","negative_cond","latent"], o:["latent"],
+    p:{prompt:"", negative:"", width:0, height:0, steps:20, cfg:7.0, seed:0,
+       denoise:1.0, sampler:"euler", scheduler:"normal", batch_size:1},
+    f:[["prompt","提示词 (未接 positive 时用)","textarea"],
+       ["negative","负向提示词","textarea"],
+       ["width","宽 (0=按 latent)","number"],["height","高 (0=按 latent)","number"],
+       ["steps","步数","number"],["cfg","CFG","number"],["seed","seed","number"],
+       ["denoise","重绘强度 0-1","number"],
+       ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
+       ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]],
+       ["batch_size","批次","number"]]},
+  local_vae_decode:{i:["model","latent"], o:["image"], p:{}, f:[]},
+  local_vae_encode:{i:["model","image"], o:["latent"], p:{image_path:""},
+    f:[["image_path","源图 (留空=接上游 image)","text"]]},
+  local_t2i:{i:["model"], o:["image"],
+    p:{prompt:"a cinematic photo", negative:"", width:512, height:512,
+       steps:20, cfg:7.0, seed:0, sampler:"euler", scheduler:"normal"},
+    f:[["prompt","提示词","textarea"],["negative","负向提示词","textarea"],
+       ["width","宽","number"],["height","高","number"],["steps","步数","number"],
+       ["cfg","CFG","number"],["seed","seed","number"],
+       ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
+       ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]]]},
+  local_img2img:{i:["model","image"], o:["image"],
+    p:{prompt:"", negative:"", image_path:"", width:0, height:0, steps:20,
+       cfg:7.0, denoise:0.75, seed:0, sampler:"euler", scheduler:"normal"},
+    f:[["prompt","提示词","textarea"],["negative","负向提示词","textarea"],
+       ["image_path","源图 (留空=接上游 image)","text"],
+       ["denoise","重绘强度 0-1","number"],["steps","步数","number"],
+       ["cfg","CFG","number"],["seed","seed","number"],
+       ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
+       ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]]]},
+  local_frames_t2i:{i:["model"], o:["frames"],
+    p:{prompts:"", negative:"", width:512, height:512, steps:20, cfg:7.0,
+       seed:0, sampler:"euler", scheduler:"normal", fps:8},
+    f:[["prompts","每帧提示词 (换行或 | 分隔)","textarea"],
+       ["negative","负向提示词","textarea"],
+       ["width","宽","number"],["height","高","number"],["steps","步数","number"],
+       ["cfg","CFG","number"],["seed","seed (每帧 +1)","number"],
+       ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
+       ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]],
+       ["fps","输出帧率","number"]]},
+  local_frames_i2i:{i:["model","frames"], o:["frames"],
+    p:{prompt:"", negative:"", steps:20, cfg:7.0, denoise:0.5, seed:0,
+       sampler:"euler", scheduler:"normal", fps:8},
+    f:[["prompt","重绘提示词","textarea"],["negative","负向提示词","textarea"],
+       ["denoise","重绘强度 0-1","number"],["steps","步数","number"],
+       ["cfg","CFG","number"],["seed","seed (每帧 +1)","number"],
+       ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
+       ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]],
+       ["fps","输出帧率","number"]]},
+  local_model_info:{i:["model"], o:["model"], p:{}, f:[]},
   // ---- 本地 ComfyUI 后端 (API 格式 workflow; 需本机 ComfyUI 已启动) ----
   comfyui_run:{i:["workflow","image"], o:["video","image","out_path"],
     p:{workflow:{}, workflow_path:"", server:"", prompt:"", image_path:"",
@@ -1049,6 +1140,55 @@ async function refreshComfyStatus(){
   }catch(err){ el.textContent = "ComfyUI: 未知"; }
 }
 $("#comfyStatus").onclick = refreshComfyStatus;
+// ---- 自研本地推理: 状态 + 模型清单 ----
+async function refreshLocalStatus(){
+  const el = $("#localStatus"); if(!el) return;
+  try{
+    const res = await api("/api/local/status");
+    if(res.ready){
+      el.textContent = "本地: 就绪 · " + (res.device || "cpu");
+      el.style.color = "var(--accent)";
+    } else {
+      el.textContent = "本地: 缺依赖";
+      el.style.color = "var(--muted)";
+    }
+    el.title = "ORT: " + ((res.ort_providers_selected || []).join(", ") || "-");
+  }catch(err){ el.textContent = "本地: 未知"; }
+}
+async function refreshLocalModels(){
+  const sel = $("#localModelList"); if(!sel) return;
+  try{
+    const res = await api("/api/local/models");
+    sel.innerHTML = "";
+    const models = res.models || [];
+    if(!models.length){
+      const o = document.createElement("option");
+      o.value = ""; o.textContent = "未发现本地模型"; sel.appendChild(o);
+      return;
+    }
+    models.forEach(m => {
+      const o = document.createElement("option");
+      o.value = m.source || m.path || "";
+      o.textContent = `${m.name} · ${m.latent_format}`;
+      o.title = m.path || "";
+      sel.appendChild(o);
+    });
+    bar(`发现 ${models.length} 个本地模型`, true);
+  }catch(err){ /* 静默: 状态栏已提示 */ }
+}
+$("#localStatus").onclick = refreshLocalStatus;
+$("#localModelsBtn").onclick = refreshLocalModels;
+$("#localModelList").onchange = () => {
+  const path = $("#localModelList").value; if(!path) return;
+  const n = selected && nodes[selected];
+  if(n && Object.prototype.hasOwnProperty.call(n.params || {}, "model_path")){
+    n.params.model_path = path; render();
+    bar(`已填入 ${n.type}.model_path`, true);
+    return;
+  }
+  try{ navigator.clipboard.writeText(path); bar("模型路径已复制: "+path, true); }
+  catch(err){ bar("模型路径: "+path, true); }
+};
 
 // 初始: 放一个 demo 节点
 addNode("text", 40, 60);
@@ -1058,6 +1198,8 @@ refreshPresets();
 refreshRuns();
 refreshProviders();
 refreshComfyStatus();
+refreshLocalStatus();
+refreshLocalModels();
 </script>
 </body>
 </html>

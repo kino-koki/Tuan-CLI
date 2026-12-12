@@ -505,7 +505,7 @@ class MCPClient:
             if method == "elicitation":
                 question = str(params.get("question", ""))
                 opts = [str(o) for o in (params.get("options") or [])]
-                answer = self._ask_elicitation_sync(question, opts)
+                answer = await self._ask_elicitation_async(question, opts)
                 await self._send_response(rid, {"answer": answer})
             else:
                 await self._send_error(rid, -32601, f"method not found: {method}")
@@ -515,6 +515,26 @@ class MCPClient:
                 await self._send_error(rid, -32603, f"internal error: {exc}")
             except Exception as e2:  # noqa: BLE001
                 log.debug("MCP 回写 elicitation 错误响应失败: %s", e2)
+
+    async def _ask_elicitation_async(self, question: str, options: list[str]) -> str:
+        """**异步**问用户: 抛到线程池并 ``await``, 不阻塞事件循环线程。
+
+        关键约束: ``_dispatch_server_request`` 跑在事件循环线程上。若用
+        ``future.result(timeout)`` **同步阻塞**, 该循环线程被占住, 正在排队
+        的 ``run_in_executor`` 协程永远无法开始 (executor 任务要等循环线程
+        让出), 于是其它 ``tools/call`` 的 future 永远等不到响应 —— 死锁。
+        这里 ``await`` 让循环线程继续跑, 其它请求得以正常收发。
+        """
+        assert self._loop is not None
+        try:
+            return await asyncio.wait_for(
+                self._loop.run_in_executor(
+                    None, self._ask_elicitation, question, options),
+                timeout=self.timeout,
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("MCP elicitation 提问超时/失败, 回空串: %s", exc)
+            return ""
 
     def _ask_elicitation(self, question: str, options: list[str]) -> str:
         """同步问用户 (工作线程内调用)。无回调则返回空串 (server 按跳过处理)。
@@ -526,24 +546,6 @@ class MCPClient:
         if cb is None:
             return ""
         return str(cb(question, options, self.name) or "")
-
-    def _ask_elicitation_sync(self, question: str, options: list[str]) -> str:
-        """在**独立工作线程**里问用户, 避免阻塞 MCP 事件循环线程。
-
-        ``_dispatch_server_request`` 跑在读循环的事件循环线程上 —— 若同步问用户,
-        其它 ``tools/call`` 的 future 将永远等不到响应 (死锁)。这里抛到线程池,
-        读循环只 await 其结果。
-        """
-        assert self._loop is not None
-        fut: Future[str] = asyncio.run_coroutine_threadsafe(
-            self._loop.run_in_executor(None, self._ask_elicitation, question, options),
-            self._loop,
-        )
-        try:
-            return fut.result(self.timeout)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("MCP elicitation 提问超时/失败, 回空串: %s", exc)
-            return ""
 
     async def _send_response(self, rid: Any, result: dict[str, Any]) -> None:
         assert self._proc is not None and self._proc.stdin is not None

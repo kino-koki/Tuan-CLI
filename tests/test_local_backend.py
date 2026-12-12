@@ -1,0 +1,212 @@
+# -*- coding: utf-8 -*-
+"""自研本地推理基础层测试 (不依赖模型权重/网络)。
+
+覆盖:
+  * model_management: 依赖状态 / provider / 精度 / 设备;
+  * latent_formats: 通道数、缩放、空 latent、别名、预览;
+  * samplers: sigma 调度单调性、采样器数值稳定性、CFG 混合;
+  * conditions: 拼接/混合/平均/区域/时间步。
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from tuan_cli.local import conditions as cond_mod
+from tuan_cli.local import latent_formats as lf
+from tuan_cli.local import model_management as mm
+from tuan_cli.local import samplers as sp
+
+
+# ---------------------------------------------------------------------------
+# model_management
+# ---------------------------------------------------------------------------
+
+def test_status_shape_and_ready():
+    st = mm.status()
+    assert set(st) >= {"ready", "device", "dtype", "versions",
+                       "ort_providers", "memory"}
+    assert isinstance(st["ready"], bool)
+    assert st["device"] in ("cpu", "cuda") or st["device"].startswith("cuda")
+
+
+def test_default_providers_always_cpu_fallback():
+    provs = mm.default_ort_providers()
+    assert provs
+    # 无论环境如何, CPU provider 必须可用
+    assert "CPUExecutionProvider" in mm.available_ort_providers()
+
+
+def test_torch_dtype_mapping():
+    import torch
+    assert mm.torch_dtype("fp32") is torch.float32
+    assert mm.torch_dtype("fp16") is torch.float16
+    assert mm.torch_dtype("bf16") is torch.bfloat16
+    with pytest.raises(mm.LocalBackendError):
+        mm.torch_dtype("int3")
+
+
+def test_memory_info_has_platform():
+    info = mm.memory_info()
+    assert info["device"] and info["platform"] and info["python"]
+
+
+# ---------------------------------------------------------------------------
+# latent_formats
+# ---------------------------------------------------------------------------
+
+def test_latent_empty_shape_and_scale():
+    fmt = lf.get_latent_format("sd15")
+    z = fmt.empty(64, 96, batch=2)
+    assert z.shape == (2, 4, 12, 8)
+    assert z.dtype == np.float32
+    assert np.allclose(z, 0)
+
+    x = np.ones((1, 4, 8, 8), dtype=np.float32)
+    assert np.allclose(fmt.process_out(fmt.process_in(x)), x)
+    assert np.allclose(fmt.process_in(x), x * 0.18215)
+
+
+def test_latent_formats_aliases_and_errors():
+    assert lf.get_latent_format("SD1.5").channels == 4
+    assert lf.get_latent_format("sdxl").scale_factor == pytest.approx(0.13025)
+    assert lf.get_latent_format("flux").channels == 16
+    with pytest.raises(mm.LocalBackendError):
+        lf.get_latent_format("bogus")
+    with pytest.raises(mm.LocalBackendError):
+        lf.get_latent_format("sd15").empty(65, 64)  # 非 8 的倍数
+
+
+def test_detect_latent_format():
+    assert lf.detect_latent_format(4).name == "sd15"
+    assert lf.detect_latent_format(4, 0.13025).name == "sdxl"
+    assert lf.detect_latent_format(16, 0.3611).name == "flux"
+    assert lf.detect_latent_format(16).name == "sd3"
+
+
+def test_latent_preview_png():
+    fmt = lf.get_latent_format("sd15")
+    z = np.random.randn(1, 4, 8, 8).astype(np.float32)
+    img = lf.latent_preview(z, fmt, size=(32, 32))
+    assert img.mode == "RGB" and img.size == (32, 32)
+
+
+# ---------------------------------------------------------------------------
+# samplers
+# ---------------------------------------------------------------------------
+
+def _analytic_model(x, sigma, cond=None, **kw):
+    """x0 = 0.5x + cond (线性解析模型, 便于检查数值稳定性)。"""
+    if cond is None:
+        return x * 0.5
+    return x * 0.5 + cond
+
+
+@pytest.mark.parametrize("scheduler", sp.SCHEDULER_NAMES)
+def test_sigma_schedules(scheduler):
+    s = sp.get_sigmas(scheduler, 8)
+    assert len(s) == 9 and s[-1] == 0
+    assert np.all(np.diff(s) < 0)
+    assert np.all(s[:-1] > 0)
+
+
+def test_sigma_denoise_shortens():
+    full = sp.get_sigmas("normal", 20)
+    part = sp.get_sigmas("normal", 20, denoise=0.5)
+    assert len(part) < len(full) and part[-1] == 0
+    with pytest.raises(mm.LocalBackendError):
+        sp.get_sigmas("normal", 20, denoise=0)
+
+
+def test_sigma_flow_shift():
+    plain = sp.get_sigmas("normal", 5)
+    shifted = sp.get_sigmas("normal", 5, shift=3.0)
+    assert shifted.shape == plain.shape
+    assert np.all(np.isfinite(shifted))
+
+
+@pytest.mark.parametrize("name", sp.SAMPLER_NAMES)
+def test_all_samplers_finite(name):
+    sigmas = sp.get_sigmas("normal", 6)
+    x0 = np.ones((1, 4, 8, 8), dtype=np.float32)
+    out = sp.sample(_analytic_model, x0, sigmas, sampler_name=name)
+    assert out.shape == x0.shape
+    assert np.all(np.isfinite(out))
+
+
+def test_unknown_sampler_fail_closed():
+    with pytest.raises(mm.LocalBackendError):
+        sp.sample(_analytic_model, np.zeros((1, 1)), sp.get_sigmas("normal", 3),
+                  sampler_name="bogus")
+
+
+def test_cfg_blends_cond_and_uncond():
+    x = np.ones((1, 1), dtype=np.float32)
+    cond = np.ones((1, 1), dtype=np.float32) * 2.0
+    uncond = np.zeros((1, 1), dtype=np.float32)
+    fn = sp.cfg_model_fn(_analytic_model, cond, uncond, cfg_scale=7.0)
+    out = fn(x, 1.0)
+    # uncond + 7*(cond-uncond); 模型返回 x*0.5+cond → cond 分支 2.5, uncond 0.5
+    assert out == pytest.approx(0.5 + 7.0 * (2.5 - 0.5))
+
+
+def test_cfg_scale_one_skips_uncond():
+    x = np.ones((1, 1), dtype=np.float32)
+    cond = np.ones((1, 1), dtype=np.float32)
+    fn = sp.cfg_model_fn(_analytic_model, cond, None, cfg_scale=7.0)
+    # 只有 cond 分支: x*0.5 + cond = 0.5 + 1 = 1.5
+    assert fn(x, 1.0) == pytest.approx(1.5)
+
+
+def test_sample_with_cfg_runs():
+    sigmas = sp.get_sigmas("normal", 4)
+    x = np.ones((1, 1), dtype=np.float32)
+    cond = np.ones((1, 1), dtype=np.float32)
+    uncond = np.zeros((1, 1), dtype=np.float32)
+    out = sp.sample_with_cfg(_analytic_model, x, sigmas, cond=cond,
+                             uncond=uncond, cfg_scale=3.0)
+    assert np.isfinite(out).all()
+
+
+# ---------------------------------------------------------------------------
+# conditions
+# ---------------------------------------------------------------------------
+
+def test_conditioning_concat_and_len():
+    a = cond_mod.Conditioning.from_tensor(np.ones((1, 2)), label="a")
+    b = cond_mod.Conditioning.from_tensor(np.zeros((1, 2)), label="b")
+    c = a + b
+    assert len(c) == 2 and len(a) == 1
+    assert c.to_dict()[0]["label"] == "a"
+
+
+def test_conditioning_combine_and_average():
+    a = cond_mod.Conditioning.from_tensor(np.ones((1, 2)))
+    b = cond_mod.Conditioning.from_tensor(np.zeros((1, 2)))
+    mixed = a.combine(b, 0.25)
+    assert np.allclose(mixed.tensor(), 0.75)
+    avg = a.average([b])
+    assert np.allclose(avg.tensor(), 0.5)
+
+
+def test_conditioning_area_and_timestep():
+    c = cond_mod.Conditioning.from_tensor(np.ones((1, 2)))
+    area = c.set_area(64, 32, 8, 4).set_timestep_range(0.1, 0.9)
+    meta = area.meta()
+    assert meta["area"] == (64, 32) and meta["area_x"] == 8
+    assert meta["start_percent"] == 0.1 and meta["end_percent"] == 0.9
+    with pytest.raises(mm.LocalBackendError):
+        c.set_timestep_range(0.8, 0.2)
+
+
+def test_conditioning_shape_mismatch_fail_closed():
+    a = cond_mod.Conditioning.from_tensor(np.ones((1, 2)))
+    b = cond_mod.Conditioning.from_tensor(np.ones((1, 3)))
+    with pytest.raises(mm.LocalBackendError):
+        a.combine(b)
+
+
+def test_conditioning_empty_fail_closed():
+    with pytest.raises(mm.LocalBackendError):
+        cond_mod.Conditioning.empty().tensor()

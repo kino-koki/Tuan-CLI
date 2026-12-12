@@ -291,6 +291,46 @@ def _safe_qualify(server_name: str, tool_name: str) -> str:
     return qualify_mcp_tool_name(server_name, tool_name)
 
 
+def _ask_mcp_elicitation(question: str, options: list[str]) -> str:
+    """MCP elicitation 的用户提问通道 (B6 mcp_elicitation)。
+
+    与 ``ask_user`` 工具同一提问次序 (见 ``session_tools._ask_user_handler``):
+    有 REPL/TUI 提问卡片就走卡片; 否则交互式终端直接读一行。
+
+    返回**原始答案** (不是「用户回答: X」这类给模型的包装文本) —— 它是
+    要写回 MCP server 的 ``result.answer``。拿不到答案一律回空串
+    (headless / Ctrl+C / 卡片返回空), server 按「用户跳过」处理。
+    """
+    from ...cli import _ui_singleton
+
+    ask = getattr(_ui_singleton.ui, "ask_user", None)
+    if ask is not None:
+        try:
+            return str(ask(question, options) or "")
+        except Exception:  # noqa: BLE001
+            return ""
+
+    import sys
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return ""
+    print(f"\n? [MCP] {question}")
+    if options:
+        for i, o in enumerate(options, 1):
+            print(f"  {i}. {o}")
+        print("(输入编号或自由作答; Ctrl+C 跳过)")
+    else:
+        print("(自由作答; Ctrl+C 跳过)")
+    try:
+        raw = input("> ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return ""
+    if not raw and options:
+        raw = options[0]
+    elif raw.isdigit() and options and 1 <= int(raw) <= len(options):
+        raw = options[int(raw) - 1]
+    return raw
+
+
 class MCPPlugin(Plugin):
     name = "mcp"
     provides = ["mcp_clients"]
@@ -462,6 +502,54 @@ class MCPPlugin(Plugin):
         if client is not None and getattr(client, "timeout", 0.0) >= self._long_threshold:
             return True
         return False
+
+    def _build_elicitation_callback(self, kernel: Kernel) -> Optional[Callable]:
+        """构建 server 主动 elicitation 的用户提问回调 (B6 mcp_elicitation)。
+
+        返回 ``(question, options, server_name) -> str``; 接线次序与
+        ``ask_user`` 工具一致 (见 ``session_tools._ask_user_handler``):
+
+          1. ``Elicitation`` 决策类 hook (block = 取消提问, **不代答**);
+          2. 真实问用户 (REPL/TUI 卡片优先, 终端兜底);
+          3. 拿到答案后触发 ``ElicitationResult`` 决策类 hook (block = 作废,
+             **不覆盖**答案)。
+
+        刻意不等价 CC 的 Elicitation hook 程序化代答: Tuan 的 hook 只能
+        取消/作废, 不能替模型回答它自己问的问题。回调异常一律吞掉回空串
+        (非致命), 让 server 按「用户跳过」处理, 不卡死 MCP 读循环。
+        """
+        _get = getattr(kernel, "get", None)
+        hooks = _get("hooks") if _get is not None else None
+
+        def _callback(question: str, options: list[str], server: str = "") -> str:
+            try:
+                from ...hooks.triggers import HookTrigger
+
+                trig = HookTrigger(hooks) if hooks is not None else None
+                # 1. Elicitation hook: block = 取消提问 (不代答)。
+                if trig is not None:
+                    d = trig.elicitation(
+                        question=question, options=list(options or []),
+                        server=server, source="mcp_elicitation",
+                    )
+                    if d.block:
+                        return ""
+                # 2. 真实问用户。
+                answer = _ask_mcp_elicitation(question, list(options or []))
+                # 3. ElicitationResult hook: block = 作废本次回答 (不覆盖)。
+                if trig is not None and answer:
+                    d2 = trig.elicitation_result(
+                        answer=answer, server=server,
+                        source="mcp_elicitation", question=question,
+                    )
+                    if d2.block:
+                        return ""
+                return answer
+            except Exception as exc:  # noqa: BLE001 - 非致命: 回空串让 server 跳过
+                log.warning("MCP elicitation 回调失败, 回空串: %s", exc)
+                return ""
+
+        return _callback
 
     def _register_tool(self, registry: Any, client: MCPClient, spec: dict[str, Any]) -> None:
         register_mcp_tool(
