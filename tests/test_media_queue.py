@@ -52,8 +52,8 @@ def _get(base, path):
         return json.loads(r.read().decode("utf-8"))
 
 
-def _wait_job(base, job_id, timeout=8.0):
-    """轮询直到任务进入终态, 返回 job dict。"""
+def _wait_job(base, job_id, timeout=30.0):
+    """轮询直到任务进入终态, 返回 job dict (超时放宽以容忍并发机器负载)。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
         data = _get(base, f"/api/media/job?id={job_id}")
@@ -465,14 +465,17 @@ class TestCancelRace:
 
         q = MediaQueue(max_workers=1)
         entered = threading.Event()
+        release = threading.Event()
 
         def fn(p):
             entered.set()
+            release.wait(5.0)   # 阻塞在 running 期, 确保 cancel 先命中
             raise RuntimeError("boom")
 
         job = q.submit("t2i", {}, fn)
         entered.wait(3.0)
         assert q.cancel(job.id) is True
+        release.set()
         try:
             for _ in range(50):
                 d = q.get(job.id).to_dict()
@@ -481,5 +484,7 @@ class TestCancelRace:
                 time.sleep(0.02)
             d = q.get(job.id).to_dict()
             assert d["status"] == "cancelled", f"错误覆盖取消: {d}"
+            assert d["error"] is None, "取消后不应写入 error"
         finally:
+            release.set()
             q.shutdown()

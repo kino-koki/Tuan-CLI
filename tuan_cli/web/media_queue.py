@@ -139,11 +139,16 @@ class MediaQueue:
             job.set_progress(1.0, "完成")
         except Exception as exc:  # noqa: BLE001
             # 若 fn 抛错时已被 cancel, 保持 cancelled (取消优先), 不覆盖成 error。
+            # 注意: set_progress 自身会再取 job._lock, 不能在持有锁时调用
+            # (threading.Lock 不可重入, 否则同线程死锁)。
+            became_error = False
             with job._lock:
                 if job.status != "cancelled":
                     job.error = str(exc)
                     job.status = "error"
-                    job.set_progress(job.progress, "失败")
+                    became_error = True
+            if became_error:
+                job.set_progress(job.progress, "失败")
         finally:
             _PROGRESS_CB.reset(token)
             job.finished_at = time.time()
