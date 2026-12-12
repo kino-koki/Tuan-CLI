@@ -95,6 +95,19 @@ def test_is_loopback_detection():
     assert not is_loopback("192.168.1.10")
 
 
+def test_is_loopback_variants():
+    """回环地址变体判定 (实证缺陷: [::1]/IPv4-mapped 被误判为非回环)。"""
+    # 括号形式 / IPv4-mapped IPv6 都是本机回环
+    assert is_loopback("[::1]")
+    assert is_loopback("0:0:0:0:0:0:0:1")
+    assert is_loopback("::ffff:127.0.0.1")
+    # 非回环仍拒绝
+    assert not is_loopback("::ffff:192.168.1.1")
+    assert not is_loopback("fd00::1")
+    # 非 IP 主机名不误判回环 (127.0.0.1.evil 是域名, 不是回环)
+    assert not is_loopback("127.0.0.1.evil")
+
+
 def test_non_loopback_warning_mentions_no_auth():
     w = non_loopback_warning("0.0.0.0", 8090)
     assert "0.0.0.0" in w and "没有鉴权" in w
