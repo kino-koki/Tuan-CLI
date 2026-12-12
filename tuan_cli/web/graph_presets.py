@@ -115,6 +115,37 @@ PRESETS: dict[str, dict[str, Any]] = {
             ],
         },
     },
+    "comfy_video_chain": {
+        "name": "Comfy 式视频处理链",
+        "desc": "video_load → video_to_video(超分×2+锐化) → video_noise(胶片颗粒) → "
+               "video_gif; 纯 ffmpeg 单遍落地, 零外部依赖/API key, 改 video_load 的 "
+               "video_path 即可跑",
+        "data": {
+            "nodes": [
+                {"node_id": "load", "ntype": "video_load",
+                 "params": {"video_path": ""},
+                 "inputs": [], "outputs": _ports(["video"])},
+                {"node_id": "v2v", "ntype": "video_to_video",
+                 "params": {"factor": 2, "target_width": 0, "target_height": 0,
+                            "unsharp": 5, "noise": 0, "fps": 0, "speed": 1.0},
+                 "inputs": _ports(["video"]), "outputs": _ports(["video"])},
+                {"node_id": "grain", "ntype": "video_noise",
+                 "params": {"amount": 8, "type": "grain"},
+                 "inputs": _ports(["video"]), "outputs": _ports(["video"])},
+                {"node_id": "gif", "ntype": "video_gif",
+                 "params": {"fps": 12, "width": 480},
+                 "inputs": _ports(["video"]), "outputs": _ports(["video"])},
+            ],
+            "edges": [
+                {"src_node": "load", "src_port": "video",
+                 "dst_node": "v2v", "dst_port": "video"},
+                {"src_node": "v2v", "src_port": "video",
+                 "dst_node": "grain", "dst_port": "video"},
+                {"src_node": "grain", "src_port": "video",
+                 "dst_node": "gif", "dst_port": "video"},
+            ],
+        },
+    },
 }
 
 

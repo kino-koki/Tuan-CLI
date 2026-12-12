@@ -6,15 +6,21 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 
 from tuan_cli.tools.mcp.tasks import MCPBackgroundTasks
 from tuan_cli.tools.mcp.plugin import register_mcp_tool
 from tuan_cli.tools.base import Tool, ToolRegistry
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mcp_demo_server.py"
+sys.path.insert(0, str(ROOT))
 
 
 class _FakeHooks:
@@ -220,3 +226,160 @@ def test_register_tool_non_long_running_stays_sync():
     )
     assert tool is not None
     assert tool.handler(None) == "fast-result"
+
+
+# ---------------------------------------------------------------- 插件端到端接线
+
+
+class _Cfg:
+    """与 test_mcp.py 的 FakeConfig 同语义 (点路径 get/set), 另带 .home 供执行器定位。"""
+
+    def __init__(self, data, home=None):
+        self.data = data
+        self.home = home
+
+    def get(self, dotted, default=None):
+        node = self.data
+        for k in dotted.split("."):
+            if not isinstance(node, dict) or k not in node:
+                return default
+            node = node[k]
+        return node
+
+
+class _Reg:
+    def __init__(self):
+        self.tools: dict[str, Tool] = {}
+        self.tool_search_engine = None
+
+    def register(self, tool: Tool) -> None:
+        self.tools[tool.name] = tool
+
+
+class _Kern:
+    def __init__(self):
+        self._p: dict[str, Any] = {}
+
+    def provide(self, name, obj, owner=None):
+        self._p[name] = obj
+
+    def require(self, name):
+        return self._p[name]
+
+    def get(self, name):
+        return self._p.get(name)
+
+
+def _activate(data: dict, hooks=None):
+    from tuan_cli.tools.mcp.plugin import MCPPlugin
+
+    kern = _Kern()
+    kern.provide("config", _Cfg(data))
+    reg = _Reg()
+    kern.provide("tool_registry", reg)
+    if hooks is not None:
+        kern.provide("hooks", hooks)
+    plugin = MCPPlugin()
+    plugin.activate(kern)
+    return plugin, kern, reg
+
+
+def test_plugin_provides_task_executor_and_background_routes():
+    """activate 后 kernel 提供 mcp_tasks; long_running server 的工具走后台。"""
+    hooks = _FakeHooks()
+    data = {
+        "mcp": {
+            "enabled": True,
+            "timeout": 15.0,
+            "tasks": {"enabled": True, "notify": True},
+            "servers": [{
+                "name": "demo", "command": sys.executable, "args": [str(FIXTURE)],
+                "long_running_tools": ["echo_text"],
+            }],
+        }
+    }
+    plugin, kern, reg = _activate(data, hooks)
+    try:
+        assert kern.get("mcp_tasks") is not None, "activate 应把执行器 provide 到 kernel"
+        tools = set(reg.tools)
+        assert "mcp__demo__echo_text" in tools
+        assert "mcp__demo__add_numbers" in tools
+
+        # 声明长时 → 标 long_running, handler 立即返回「已提交」
+        long_tool = reg.tools["mcp__demo__echo_text"]
+        assert long_tool.long_running is True
+        out = long_tool.handler(None, text="bg")
+        assert out.startswith("[MCP 后台]") and "mctp-" in out
+
+        # 未声明长时 → 保持同步
+        sync_tool = reg.tools["mcp__demo__add_numbers"]
+        assert sync_tool.long_running is False
+        assert sync_tool.handler(None, a=1, b=2) == "3"
+
+        # 后台调用最终落到真实 server 并产生完成通知
+        executor = kern.get("mcp_tasks")
+        tasks = executor.list_tasks()
+        assert len(tasks) == 1
+        done = executor.wait(tasks[0].task_id, timeout=8.0)
+        assert done.status == "done"
+        assert done.result == "echo: bg"
+        notify = [c for c in hooks.calls if c[0] == "Notification"]
+        assert notify and notify[0][1]["server"] == "demo"
+    finally:
+        plugin.deactivate(kern)
+
+
+def test_plugin_tasks_disabled_keeps_sync_path():
+    """mcp.tasks.enabled=false → 不建执行器, 长时工具也走同步 (行为不变)。"""
+    data = {
+        "mcp": {
+            "enabled": True,
+            "timeout": 15.0,
+            "tasks": {"enabled": False},
+            "servers": [{
+                "name": "demo", "command": sys.executable, "args": [str(FIXTURE)],
+                "long_running_tools": ["echo_text"],
+            }],
+        }
+    }
+    plugin, kern, reg = _activate(data)
+    try:
+        assert kern.get("mcp_tasks") is None
+        tool = reg.tools["mcp__demo__echo_text"]
+        assert tool.handler(None, text="sync") == "echo: sync"
+    finally:
+        plugin.deactivate(kern)
+
+
+def test_plugin_timeout_inference_marks_long_running():
+    """无显式声明时, server 超时 >= 阈值即推断为长时任务 (client.timeout 参与判定)。"""
+    from tuan_cli.tools.mcp.plugin import MCPPlugin
+
+    plugin = MCPPlugin()
+    kern = _Kern()
+    data = {
+        "mcp": {
+            "enabled": True,
+            "tasks": {"enabled": True, "long_threshold_seconds": 15.0},
+            "servers": [{"name": "demo", "command": sys.executable, "args": [str(FIXTURE)]}],
+        }
+    }
+    kern.provide("config", _Cfg(data))
+    kern.provide("tool_registry", _Reg())
+    plugin.activate(kern)
+    try:
+        # _build_background_tasks 把阈值读进插件 (self._long_threshold=15)
+        class _FakeClient:
+            timeout = 15.0
+            name = "demo"
+
+        spec = {"name": "echo_text"}
+        # client.timeout(15) >= 阈值(15) → 推断长时
+        assert plugin._is_long_running("demo", spec, _FakeClient()) is True
+        # 无 client (不应触发) 或 timeout 低于阈值 → 不长时
+        assert plugin._is_long_running("demo", spec, None) is False
+        low = _FakeClient()
+        low.timeout = 10.0
+        assert plugin._is_long_running("demo", spec, low) is False
+    finally:
+        plugin.deactivate(kern)

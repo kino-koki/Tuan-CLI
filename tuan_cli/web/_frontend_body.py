@@ -363,6 +363,8 @@ _FRONTEND_BODY = r"""<body data-view="chat">
               <input id="md-model" type="text" placeholder="可选" /></div></div>
         </div>
         <button id="md-btn-submit" class="rp-btn primary" type="button">提交到队列</button>
+        <button id="md-btn-graph" class="rp-btn" type="button" style="margin-top:6px;width:100%"
+          title="在节点图编辑器中用连线搭建 Comfy-UI 风格工作流 (左调色板/中画布连线/右检查器)">打开节点图编辑器 ↗</button>
         <div id="md-banner" class="team-banner" style="display:none"></div>
       </div>
       <div class="team-card">

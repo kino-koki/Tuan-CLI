@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from ...core.kernel import Kernel, Plugin
@@ -395,6 +396,10 @@ class MCPPlugin(Plugin):
 
             hooks = kernel.get("hooks")
             home = getattr(config, "home", None) or getattr(config, "workspace", None)
+            if not home:
+                # 兜底: 用户主目录下的 tuan 配置根 (真实 Config 自带 .home,
+                # 这里只覆盖假配置/极端路径, 避免落一个 "None" 目录)。
+                home = str(Path.home())
             executor = MCPBackgroundTasks(
                 home=home,
                 hooks=hooks,

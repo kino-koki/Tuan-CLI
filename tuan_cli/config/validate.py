@@ -35,6 +35,8 @@ _RULES: list[tuple[str, Any, Any]] = [
     ("background.max_turns", int, (1, 1000)),
     ("background.report_every", int, (1, 100)),
     ("background.poll_interval", (int, float), (0.1, 60)),
+    ("mcp.tasks.poll_interval", (int, float), (0.05, 60)),
+    ("mcp.tasks.long_threshold_seconds", (int, float), (1, 3600)),
 ]
 
 def _build_enum_rules() -> list[tuple[str, tuple]]:

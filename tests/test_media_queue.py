@@ -186,3 +186,52 @@ class TestMediaQueueHttp:
             if srv._httpd is not None:
                 srv._httpd.shutdown()
                 srv._httpd.server_close()
+
+
+class TestGraphInterop:
+    """媒体工作台 ↔ 节点图编辑器互通: 双向链接 + 调色板覆盖全部 Comfy 节点类型。"""
+
+    def test_media_panel_has_graph_button(self):
+        from tuan_cli.web.frontend import FRONTEND_HTML
+        html = FRONTEND_HTML
+        assert 'id="md-btn-graph"' in html, "媒体面板缺 '打开节点图编辑器' 按钮"
+        assert "/web/graph" in html, "媒体面板按钮未指向 /web/graph"
+
+    def test_graph_has_back_to_media_link(self):
+        from tuan_cli.web.graph_frontend import GRAPH_HTML
+        html = GRAPH_HTML
+        assert 'id="mediaLink"' in html, "节点图编辑器缺返回媒体工作台链接"
+        assert 'href="/"' in html, "返回链接未指向媒体工作台 (/)"
+
+    def test_graph_palette_covers_all_comfy_types(self):
+        import re
+        from tuan_cli.web.comfy_nodes import COMFY_NODE_TYPES
+        from tuan_cli.web.graph_frontend import GRAPH_HTML
+        html = GRAPH_HTML
+        palette = set(re.findall(
+            r'class="palette-item" draggable="true" data-type="([a-z0-9_]+)"', html))
+        missing = set(COMFY_NODE_TYPES) - palette
+        assert not missing, f"调色板缺 Comfy 节点类型: {sorted(missing)}"
+
+    def test_graph_meta_covers_all_comfy_types(self):
+        import re
+        from tuan_cli.web.comfy_nodes import COMFY_NODE_TYPES
+        from tuan_cli.web.graph_frontend import GRAPH_HTML
+        html = GRAPH_HTML
+        block = html.split("const COMFY_META")[1].split("};")[0]
+        meta = set(re.findall(r"^\s{2}([a-z0-9_]+):\{", block, re.M))
+        missing = set(COMFY_NODE_TYPES) - meta
+        assert not missing, f"NODE_META 缺 Comfy 节点类型: {sorted(missing)}"
+
+    def test_graph_js_syntax_ok(self):
+        import subprocess
+        if not shutil.which("node"):
+            return
+        from tuan_cli.web.graph_frontend import GRAPH_HTML
+        html = GRAPH_HTML
+        start = html.rindex("<script>")
+        end = html.index("</script>", start)
+        js = html[start + 8:end]
+        p = subprocess.run(["node", "--check", "-"],
+                           input=js, capture_output=True, text=True)
+        assert p.returncode == 0, f"图编辑器 JS 语法错误: {p.stderr[:500]}"

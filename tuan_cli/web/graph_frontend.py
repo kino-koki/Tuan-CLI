@@ -114,6 +114,7 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
   <button id="runsBtn">运行历史</button>
   <select id="runsList" style="max-width:220px;"></select>
   <div class="sp"></div>
+  <a id="mediaLink" href="/" title="回到媒体工作台队列面板" style="font-size:13px;">⇦ 媒体工作台</a>
   <button id="exportBtn">导出 JSON</button>
   <button id="importBtn">导入 JSON</button>
   <input type="file" id="importFile" accept="application/json,.json" style="display:none">

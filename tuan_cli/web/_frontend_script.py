@@ -2815,6 +2815,9 @@ _FRONTEND_SCRIPT = r"""<script>
         })(ks[i]);
       }
       var sub = md$('md-btn-submit'); if(sub) sub.addEventListener('click', mdSubmit);
+      var g = md$('md-btn-graph'); if(g) g.addEventListener('click', function(){
+        window.open('/web/graph', '_blank');
+      });
       var clr = md$('md-btn-clear'); if(clr) clr.addEventListener('click', function(){
         tmApi('/api/media/clear', {method:'POST'}).then(function(){ mqLoad(); });
       });
