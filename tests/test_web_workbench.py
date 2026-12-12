@@ -108,6 +108,32 @@ def test_is_loopback_variants():
     assert not is_loopback("127.0.0.1.evil")
 
 
+def test_common_is_loopback_matches_server():
+    """server_runtime.serve_forever 用 _common.is_loopback —— 运行期那份必须修好。
+
+    实证缺陷: server.py 与 _common.py 曾各自重复定义相同逻辑, server_runtime
+    用的是 _common 那份; 只修 server.py 会让运行期路径仍是旧的漏 IPv6 实现。
+    这里直接断言 _common 那份的具体判定 (含 IPv6/IPv4-mapped), 并断言两份一致。
+    """
+    from tuan_cli.web._common import is_loopback as common_impl
+
+    # _common 那份 (运行期真实使用) 必须正确判定 IPv6 回环变体
+    assert common_impl("[::1]") is True
+    assert common_impl("0:0:0:0:0:0:0:1") is True
+    assert common_impl("::ffff:127.0.0.1") is True
+    assert common_impl("0.0.0.0") is False
+    assert common_impl("192.168.1.10") is False
+    assert common_impl("::ffff:192.168.1.1") is False
+    assert common_impl("fd00::1") is False
+    assert common_impl("127.0.0.1.evil") is False
+    # 两份实现不得漂移
+    for host in ("127.0.0.1", "127.0.0.5", "::1", "[::1]", "localhost", "",
+                 "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "0.0.0.0",
+                 "192.168.1.10", "::ffff:192.168.1.1", "fd00::1",
+                 "127.0.0.1.evil"):
+        assert common_impl(host) == is_loopback(host), f"{host!r} 两份实现不一致"
+
+
 def test_non_loopback_warning_mentions_no_auth():
     w = non_loopback_warning("0.0.0.0", 8090)
     assert "0.0.0.0" in w and "没有鉴权" in w

@@ -59,10 +59,6 @@ log = logging.getLogger(__name__)
 _ASSET_DIR = Path(__file__).resolve().parent / "assets"
 _ASSET_CACHE: dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但读盘更省
 
-# 回环地址白名单: /api/* 全部**无鉴权**, 因此服务只应绑在本机回环上。
-# 与 CLI 的四道闸门同一条逻辑 —— 默认收紧, 越界必须显式且被明确告知。
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", ""})
-
 # ---------------- API 冻结准备: 版本化 / 边界 / 统一错误 ----------------
 #: 请求体上限。旧实现直接按 Content-Length 读, 超大 body 会吃满内存。
 MAX_API_BODY_BYTES = 10 * 1024 * 1024
@@ -150,25 +146,14 @@ def _guard_api(fn: Callable[..., Any]) -> Callable[..., Any]:
 def is_loopback(host: str) -> bool:
     """判断绑定地址是否为本机回环 (127.0.0.0/8、::1、localhost)。
 
-    实证缺陷: 旧实现 `h in _LOOPBACK_HOSTS or h.startswith("127.")` 覆盖了
-    IPv4 整段回环, 但**漏掉 IPv6** —— ``is_loopback("::1")`` 返回 False
-    (``::1`` 不在白名单也不 startswith ``127.``), ``is_loopback("[::1]")``
-    同样 False。绑定 ``::1`` 因此被误判为"非回环", 触发安全警告 (不拒绝),
-    与真实回环语义不符。用 ``ipaddress`` 统一判定, 覆盖 IPv4/IPv6/括号形式。
+    统一委托 ``_common.is_loopback`` (权威实现, 用 ipaddress 判定, 覆盖
+    IPv4/IPv6/括号形式/IPv4-mapped)。此前 server.py 与 _common.py **各自
+    重复定义**了相同逻辑 —— server_runtime.py / web cli 的 ``serve_forever``
+    用的是 ``_common`` 那份, 而 server.py 这份是重复副本; 修复必须落在
+    ``_common`` 才能真正生效于运行期路径, 这里仅做委托以避免两份漂移。
     """
-    import ipaddress as _ip
-
-    h = (host or "").strip().lower()
-    if h in _LOOPBACK_HOSTS:
-        return True
-    if h.startswith("[") and h.endswith("]"):
-        h = h[1:-1]
-    try:
-        addr = _ip.ip_address(h)
-    except ValueError:
-        # 非 IP 主机名: 不是合法回环地址, 一律 False (不误判 "127.0.0.1.evil")
-        return False
-    return addr.is_loopback
+    from ._common import is_loopback as _impl
+    return _impl(host)
 
 
 def non_loopback_warning(host: str, port: int) -> str:

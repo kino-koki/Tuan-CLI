@@ -47,11 +47,28 @@ _ASSET_CACHE: dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", ""})
 
 def is_loopback(host: str) -> bool:
-    """判断绑定地址是否为本机回环 (127.0.0.0/8、::1、localhost)。"""
+    """判断绑定地址是否为本机回环 (127.0.0.0/8、::1、localhost)。
+
+    实证缺陷: 旧实现 `h in _LOOPBACK_HOSTS or h.startswith("127.")` 覆盖了
+    IPv4 整段回环, 但**漏掉 IPv6** —— ``is_loopback("[::1]")`` 返回 False
+    (带括号的 IPv6 绑定地址是常见形式), ``is_loopback("::ffff:127.0.0.1")``
+    同样 False (IPv4-mapped IPv6 也是本机回环)。绑定这些地址因此被误判为
+    "非回环", 触发安全警告 (不拒绝绑定, 但语义不符且误导用户)。用
+    ``ipaddress`` 统一判定, 覆盖 IPv4/IPv6/括号形式; 非 IP 主机名一律 False。
+    """
+    import ipaddress as _ip
+
     h = (host or "").strip().lower()
     if h in _LOOPBACK_HOSTS:
         return True
-    return h.startswith("127.")
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    try:
+        addr = _ip.ip_address(h)
+    except ValueError:
+        # 非 IP 主机名: 不是合法回环地址, 一律 False (不误判 "127.0.0.1.evil")
+        return False
+    return addr.is_loopback
 
 def non_loopback_warning(host: str, port: int) -> str:
     """非回环绑定的醒目警告文本 (供 CLI / 嵌入场景统一输出)。"""
