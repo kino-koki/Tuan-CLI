@@ -32,8 +32,10 @@
    monkeypatch ``build_kernel`` 让后续快速中断，但 **emit 已真实执行**。
 
 ### 边界
-- 5 个事件本地无对应生命周期（FileChanged / MessageDisplay /
-  SubagentStart / TeammateIdle / UserPromptExpansion），不造空转触发点。
+- 3 个事件本地无对应生命周期（MessageDisplay / TeammateIdle /
+  UserPromptExpansion），不造空转触发点。
+- ``FileChanged``（B3 续轮 XVIII）已接真实生产点：write_file/edit_file
+  成功路径派发，由 ``TestFileChanged`` 端到端真跑；失败/拒绝的写入不派发。
 - ``StopFailure`` 本地有能力，本轮（B3 续轮 XVII 后半）已接，
   ``coverage().not_wired`` 归零。
 - 既有 7 个扩展事件与 CORE 生命周期的路由**零改动**（ConfigChange
@@ -138,10 +140,12 @@ class TestTruthTableAndCoverage:
         # 从 NO_LOCAL_LIFECYCLE 移入 LIFECYCLE_WIRED_EVENTS 登记 (旧登记与事实不符)。
         # StopFailure 在两份 _teardown_run 的 [模型错误] 分支有真实派发点,
         # 一并登记, not_wired 归零。
-        assert c["wired"] == 29
-        assert c["wired_this_round"] == 15
+        # B3 续轮 XVIII: FileChanged 在 tools/base.py 的 write_file/edit_file
+        # 成功路径派发, 同样从 NO_LOCAL_LIFECYCLE 移入。
+        assert c["wired"] == 30
+        assert c["wired_this_round"] == 16
         assert c["wired_legacy"] == 14
-        assert c["no_local_lifecycle"] == 4
+        assert c["no_local_lifecycle"] == 3
         assert c["not_wired"] == 0
         assert c["not_wired_events"] == []
         assert c["wired"] + c["no_local_lifecycle"] + c["not_wired"] == 33
@@ -149,8 +153,7 @@ class TestTruthTableAndCoverage:
         assert c["wired_equals_union"]
         assert c["lifecycle_wired_disjoint_from_legacy"]
         assert set(XS.NO_LOCAL_LIFECYCLE) == {
-            "FileChanged", "MessageDisplay",
-            "TeammateIdle", "UserPromptExpansion"}
+            "MessageDisplay", "TeammateIdle", "UserPromptExpansion"}
 
     def test_d1_decision_events_no_longer_swallowed(self):
         """官方可阻断事件不再全部落在通知通道。"""
@@ -310,13 +313,75 @@ class TestRealLifecycleTriggers:
         B3 续轮 XVII: SubagentStart 有真实派发点 (core/background.py::_work()),
         由 tests/test_b3_subagent_start_hook.py 独立真跑验证; StopFailure 有
         两份 _teardown_run 派发点, 由 tests/test_b3_stop_failure_hook.py
-        独立真跑验证。两者都不在本文件的逐事件触发集里
-        (本文件 13 个 + SubagentStart + StopFailure 独立验证 = 15 个)。
+        独立真跑验证。两者都不在本文件的逐事件触发集里。
+        B3 续轮 XVIII: FileChanged 由 ``TestFileChanged`` 真跑 write_file 验证
+        (本文件 13 + SubagentStart + StopFailure + FileChanged = 16)。
         """
         # 上面各测试分别覆盖；这里只核销 coverage 与 stats 自洽
         c = LC.coverage()
-        assert c["wired_this_round"] == len(LC.LIFECYCLE_WIRED_EVENTS) == 15
+        assert c["wired_this_round"] == len(LC.LIFECYCLE_WIRED_EVENTS) == 16
         assert LC.validate() == []
+
+
+# ================================================== FileChanged（B3 续轮 XVIII）
+class TestFileChanged:
+    """文件写入/编辑成功后派发 FileChanged（真实 write_file/edit_file）。
+
+    CC 的 FileChanged 语义是「Claude 改动了文件」，对应 Tuan 的 write_file /
+    edit_file 成功路径，不需要 OS 级文件监视器。失败/被拒绝的写入**不得**
+    派发（handler 用字符串返回错误，不抛异常，必须按成功前缀判定）。
+    """
+
+    @staticmethod
+    def _registry():
+        from tuan_cli.tools.base import Tool, ToolRegistry
+        from tuan_cli.tools.filesystem import edit_file, write_file
+
+        reg = ToolRegistry()
+        for name, fn in (("write_file", write_file), ("edit_file", edit_file)):
+            reg.register(Tool(
+                name=name, description="x",
+                parameters={"type": "object", "properties": {}},
+                handler=fn, dangerous=True))
+        return reg
+
+    def test_write_file_fires_filechanged(self, env):
+        from tuan_cli.tools.base import ToolContext
+
+        reg = self._registry()
+        ctx = ToolContext(kernel=_Kernel(), workspace=str(env.tmp))
+        ctx.confirm = lambda _p: True
+        out = reg.dispatch("write_file", json.dumps(
+            {"path": str(env.tmp / "a.txt"), "content": "hi"}), ctx)
+        assert "已写入" in out
+        assert "FileChanged" in env.fired()
+
+    def test_edit_file_fires_filechanged(self, env):
+        from tuan_cli.tools.base import ToolContext
+
+        target = env.tmp / "b.txt"
+        target.write_text("one two", encoding="utf-8")
+        reg = self._registry()
+        ctx = ToolContext(kernel=_Kernel(), workspace=str(env.tmp))
+        ctx.confirm = lambda _p: True
+        ctx.mark_read(str(target))
+        out = reg.dispatch("edit_file", json.dumps(
+            {"path": str(target), "old_string": "two",
+             "new_string": "three"}), ctx)
+        assert "已修改" in out
+        assert "FileChanged" in env.fired()
+
+    def test_rejected_write_does_not_fire(self, env):
+        """被安全扫描拒绝的写入没有改变文件，不得派发 FileChanged。"""
+        from tuan_cli.tools.base import ToolContext
+
+        reg = self._registry()
+        ctx = ToolContext(kernel=_Kernel(), workspace=str(env.tmp))
+        ctx.confirm = lambda _p: True  # 批准后仍应被内容扫描拒绝
+        out = reg.dispatch("write_file", json.dumps(
+            {"path": str(env.tmp / "evil.sh"), "content": "rm -rf /"}), ctx)
+        assert "已拒绝" in out
+        assert "FileChanged" not in env.fired()
 
 
 # ================================================== 真阻断 / retry / 隔离

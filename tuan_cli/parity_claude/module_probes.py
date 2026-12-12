@@ -274,7 +274,7 @@ def probe_hook_updated_input_validation() -> dict:
 
 
 def probe_hook_lifecycle_triggers() -> dict:
-    """B3 XIII：14 个真实生产触发点的模块级运行时探针。
+    """B3 XIII：16 个真实生产触发点的模块级运行时探针（14 真跑 + 2 源码核销）。
 
     与另两个 XII 探针不同，这个**真跑生产操作**（真起 hook 子进程、
     真压缩、真 chdir、真 git worktree、真 todo 写入、真工具失败、
@@ -308,14 +308,14 @@ def probe_hook_lifecycle_triggers() -> dict:
     chk(XS_CHECK(), "exit_semantics 自检不干净")
     chk(not LC.validate(), "lifecycle 自检不干净")
     c = LC.coverage()
-    chk(c["official"] == 33 and c["wired"] == 29
-        and c["wired_this_round"] == 15 and c["not_wired"] == 0,
+    chk(c["official"] == 33 and c["wired"] == 30
+        and c["wired_this_round"] == 16 and c["not_wired"] == 0,
         "coverage 三表不对: %s" % c)
     chk(c["wired"] + c["no_local_lifecycle"] + c["not_wired"] == 33,
         "三表不相加")
     chk(c["wired_equals_union"] and c["lifecycle_wired_disjoint_from_legacy"],
         "接线清单自相矛盾")
-    chk(len(LC.LIFECYCLE_WIRED_EVENTS) == 15, "本轮接线不是 15")
+    chk(len(LC.LIFECYCLE_WIRED_EVENTS) == 16, "本轮接线不是 16")
 
     D = Path(tempfile.mkdtemp(prefix="tuan_probe_xiii_"))
     LOG = D / "fired.jsonl"
@@ -453,6 +453,19 @@ def probe_hook_lifecycle_triggers() -> dict:
     dctx.confirm = lambda p: False
     reg.dispatch_result("danger", "{}", dctx)
 
+    # FileChanged（B3 续轮 XVIII）：真写一个文件，走真实 write_file handler
+    # 与成功路径的 FileChanged 派发（tools/base.py::_exec_and_record）。
+    from tuan_cli.tools.filesystem import write_file as _write_file
+    reg.register(Tool(name="write_file", description="x",
+                      parameters={"type": "object", "properties": {}},
+                      handler=_write_file, dangerous=True))
+    _wctx = ToolContext(kernel=K(), workspace=str(D))
+    _wctx.confirm = lambda _p: True  # write_file 是 dangerous, 需批准才真写
+    reg.dispatch_result(
+        "write_file",
+        json.dumps({"path": str(D / "probe_filechanged.txt"), "content": "x"}),
+        _wctx)
+
     # 真 git worktree（端到端，不 monkeypatch）
     try:
         repo = D / "repo"
@@ -497,8 +510,8 @@ def probe_hook_lifecycle_triggers() -> dict:
     for ev in runtime_events:
         chk(cnt.get(ev, 0) > 0,
             "%s 配了 hook 但真实操作 0 派发" % ev)
-    chk(len(runtime_events) + len(source_only_events) == 15,
-        "真跑 + 源码核销未覆盖 15 个事件")
+    chk(len(runtime_events) + len(source_only_events) == 16,
+        "真跑 + 源码核销未覆盖 16 个事件")
     chk(len(runtime_only_events) + len(source_only_events) == (
         4 if cli_runtime else 4),
         "CLI 分表不对")

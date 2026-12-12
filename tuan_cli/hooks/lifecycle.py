@@ -115,6 +115,10 @@ LIFECYCLE_WIRED_EVENTS: frozenset[str] = frozenset({
     # ``answer.startswith("[模型错误]")``，在 ``_teardown_run`` 派发
     # (与正常结束的 Stop 互斥)。不再列为 not_wired。
     "StopFailure",
+    # B3 续轮 XVIII: FileChanged 在 ``tools/base.py::_exec_and_record`` 的
+    # write_file/edit_file 成功路径派发（CC 语义是「工具改动了文件」，
+    # 不要求 OS 级文件监视器）。从 NO_LOCAL_LIFECYCLE 移入本表。
+    "FileChanged",
 })
 
 # 既有机制已接（CORE 生命周期 + B3 续轮 5 个扩展事件），本轮零改动，

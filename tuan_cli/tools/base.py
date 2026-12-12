@@ -28,6 +28,9 @@ if TYPE_CHECKING:  # 避免循环导入: ToolResult 仅做类型标注
 
 log = logging.getLogger(__name__)
 
+# 会改动文件的工具名: 成功执行后派发 FileChanged (CC hooks 的真实变更点)。
+_WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file"})
+
 
 @dataclass
 class ToolResult:
@@ -648,6 +651,25 @@ class ToolRegistry:
                         status="ok", content=out, tool_name=name, elapsed=elapsed))
                 except Exception as exc:
                     log.warning("ToolRegistry._exec_and_record(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            # FileChanged (CC hooks): 文件写入/编辑成功后派发真实变更点。
+            # 此前该事件只有通知通道、无生产触发点 (catalog 记录的硬理由之一)。
+            # write_file/edit_file 的失败以字符串返回 (不抛异常), 只有成功前缀
+            # 才代表文件真的落盘 —— 被拒绝/匹配失败时不得派发。
+            if (name in _WRITE_TOOL_NAMES
+                    and isinstance(out, str)
+                    and out.startswith(("已写入 ", "已修改 "))
+                    and not getattr(ctx, "plan_mode", False)):
+                fpath = str(args.get("path") or args.get("file_path") or "").strip()
+                if fpath:
+                    try:
+                        _LC.emit("FileChanged", {
+                            "file_path": fpath,
+                            "change_type": "modified",
+                            "tool_name": name,
+                        })
+                    except Exception as _fc_exc:  # noqa: BLE001 - 通知类吞异常
+                        log.warning(
+                            "FileChanged hook 派发失败 (已忽略): %s", _fc_exc)
             if isinstance(result, ToolResult):
                 return result
             return ToolResult(status="ok", content=out, tool_name=name, elapsed=elapsed)

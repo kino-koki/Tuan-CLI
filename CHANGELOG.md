@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · B3 hook_events_extended：FileChanged 真实派发点（工具写文件成功）
+
+- **真实缺口（已复现）**：`FileChanged` 此前只有通知通道、被登记为「本地无对应
+  生命周期（无文件监视器）」，配置了 hook 也永远 0 次触发。CC 的语义是
+  「Claude 改动了文件」—— Tuan 的 `write_file` / `edit_file` 成功路径就是等价点。
+- **接线**：`tools/base.py::_exec_and_record` 在工具成功且输出前缀为
+  `已写入 ` / `已修改 ` 时派发 `FileChanged`（`file_path` / `change_type` /
+  `tool_name`）；被安全扫描拒绝或匹配失败的写入**不派发**（handler 用字符串
+  返回失败、不抛异常，必须按成功前缀判定）。
+- **账本**：`NO_LOCAL_LIFECYCLE` 4→3、`LIFECYCLE_WIRED_EVENTS` 15→16、
+  `coverage().wired` 29→30；`not_wired` 仍为 0，三表相加仍等于 33。
+- **回归**：`tests/test_b3xiii_lifecycle.py::TestFileChanged`（write/edit 真跑
+  子进程 hook + 拒绝不派发）、`module_probes.probe_hook_lifecycle_triggers`
+  真写文件核销（gap_probe_audit 6/6 绿）；剩余硬理由（CC 事件面演进、
+  ConfigChange post-hoc、Elicitation 语义差异、另外 3 个事件本地不适用）
+  不变，仍如实标 GAP。
+
 ### 2026-12-13 · B9 cost_budget 补口：会话级 --max-cost 不再落盘 + `tuan models budget`
 
 - **真实缺陷（已复现）**：`cmd_chat` / `cmd_agents` 把 `--max-cost`（以及

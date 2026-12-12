@@ -226,11 +226,14 @@ NOTIFY_ONLY_EVENTS: frozenset[str] = frozenset(
 # 「本地不适用」包装成「已对齐」。配置这些事件仍可加载、仍可经
 # 统一出口派发（供外部集成/未来宿主），但本地 CLI 不会凭空触发。
 NO_LOCAL_LIFECYCLE: frozenset[str] = frozenset({
-    "FileChanged",       # 无文件监视器 / CLAUDE_ENV_FILE watch list
     "TeammateIdle",      # 无 agent team 编排
     "UserPromptExpansion",  # 无 prompt 展开机制
     "MessageDisplay",    # TUI render 层，本轮不接（避免渲染循环副作用）
 })
+# B3 续轮 XVIII 纠偏：``FileChanged`` 原列在本表（理由「无文件监视器」），
+# 但 CC 的 FileChanged 语义是「Claude 改动了文件」，对应 Tuan 的
+# write_file/edit_file 成功路径 —— 这是真实生产触发点，不是 OS 级 watcher。
+# 已在 ``tools/base.py::_exec_and_record`` 派发，移入 LIFECYCLE_WIRED_EVENTS。
 # B3 续轮 XVII 纠偏：SubagentStart 原列在 NO_LOCAL_LIFECYCLE（注释「生产侧无
 # 派发点」），但 ``core/background.py::BackgroundRunner`` 的后台子代理是**真实
 # 子代理**，``_work()`` 已真跑 ``run_notify("SubagentStart", ...)`` —— 登记与
