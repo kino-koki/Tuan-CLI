@@ -57,7 +57,10 @@ def read_runtime() -> dict[str, Any] | None:
     except OSError:
         return None
     try:
-        if st.st_mode & 0o077:
+        # POSIX 权限位检查只用于类 Unix: Windows 的 st_mode 权限位无 POSIX 语义
+        # (NTFS ACL 不映射到 0o077, 普通文件就会命中), 照搬会让 guard 在 Windows
+        # 上永远「权限过宽、不可用」—— 误报。跨平台正确性优先: Windows 跳过。
+        if os.name != "nt" and st.st_mode & 0o077:
             log.warning("guard runtime.json 权限过宽 (%o), 按不可用处理", st.st_mode & 0o777)
             return None
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -66,6 +69,13 @@ def read_runtime() -> dict[str, Any] | None:
     if not isinstance(data, dict) or not data.get("token") or not data.get("port"):
         return None
     return data
+
+
+def _uid() -> str:
+    """跨平台用户标识: POSIX 用 uid, Windows 用用户名 (无 os.getuid)。"""
+    if os.name == "nt":
+        return os.environ.get("USERNAME", "default")
+    return str(os.getuid())
 
 
 def _pid_alive(pid: int) -> bool:
@@ -266,7 +276,7 @@ class GuardBroker:
             return False
         roots = list(self._allow_dirs)
         # 钩子的命令落地目录永远允许 (它就是为此而生)
-        gd = os.environ.get("TUAN_GUARD_DIR") or f"/tmp/tuan-guard-{os.getuid()}"
+        gd = os.environ.get("TUAN_GUARD_DIR") or f"/tmp/tuan-guard-{_uid()}"
         roots.append(str(Path(gd).resolve()))
         if not roots:
             roots = [str(Path(os.environ.get("TMPDIR") or "/tmp").resolve())]

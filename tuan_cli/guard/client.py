@@ -26,10 +26,17 @@ def _dir() -> Path:
     return runtime_dir()
 
 
+def _uid() -> str:
+    """跨平台用户标识: POSIX 用 uid, Windows 用用户名 (无 os.getuid)。"""
+    if os.name == "nt":
+        return os.environ.get("USERNAME", "default")
+    return str(os.getuid())
+
+
 def guard_dir() -> Path:
     """钩子写命令文件的地方 (0700, 只放当前用户的临时命令)。"""
     raw = os.environ.get("TUAN_GUARD_DIR")
-    p = Path(raw) if raw else Path("/tmp") / f"tuan-guard-{os.getuid()}"
+    p = Path(raw) if raw else Path("/tmp") / f"tuan-guard-{_uid()}"
     try:
         p.mkdir(parents=True, exist_ok=True)
         os.chmod(p, 0o700)

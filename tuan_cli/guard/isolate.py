@@ -56,8 +56,10 @@ def build_bwrap_argv(
         "--chdir", root,
     ]
     for r in roots:
-        if r == "/":
-            # 工作区就是根: 只读挂载已覆盖, 不能再 bind 成可写 (那等于没隔离)
+        if r == "/" or r == os.path.abspath(os.sep):
+            # 工作区就是根: 只读挂载已覆盖, 不能再 bind 成可写 (那等于没隔离)。
+            # Windows 上 `os.path.abspath("/")` 会解析成当前盘符根 (`C:\`),
+            # 只比较字面量 `"/"` 会漏判, 导致驱动器根被 bind 成可写。
             continue
         if os.path.isdir(r):
             argv += ["--bind", r, r]
