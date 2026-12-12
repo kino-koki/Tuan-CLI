@@ -368,7 +368,16 @@ D7 = (
       STATUS_PARTIAL, ("tuan_cli/ecosystem/registry.py", "tuan_cli/skills/plugin_sdk.py"),
       "有组件注册表与 plugin SDK，但无与 CC 对等的 plugin.json 清单模型", "B7"),
     M("plugin_marketplace", "plugins_marketplace", "Plugins & Marketplaces",
-      STATUS_GAP, ("tuan_cli/ecosystem/",), "缺 marketplace 发现/安装/更新通道", "B7"),
+      STATUS_PARTIAL,
+      ("tuan_cli/ecosystem/marketplace.py",
+       "tuan_cli/cli/cmd_services.py",
+       "tuan_cli/cli/parser_commands.py",
+       "tests/test_plugin_marketplace.py"),
+      "已实现 `.claude-plugin/marketplace.json` 清单发现/解析/校验 (PluginSource "
+      "全部 source 类型: relative/github/git-subdir/url/npm/archive/command) + "
+      "获取通道 (git clone/archive zip/npm pack/command) + `tuan plugin marketplace "
+      "add|validate` CLI 接线与端到端安装。仍缺: 更新/移除通道、sha256 固定、"
+      "strictKnownMarketplaces / blockedMarketplaces 的 owner 通配", "B7"),
     M("plugin_sha256_pin", "plugins_marketplace", "plugin source pinned by sha256 (v2.1.224+)",
       STATUS_GAP, ("tuan_cli/harden/repro_build.py",), "缺 HTTPS zip 安装 + sha256 固定", "B7"),
     M("plugin_owner_wildcard", "plugins_marketplace", "owner/* marketplace wildcards (v2.1.223+)",
@@ -470,12 +479,16 @@ D10 = (
       "持久化 (config.yaml) + 后台线程执行 (3s 超时 / 15s 缓存 / 非致命降级为空) + "
       "_cost_right_hint 本会话花费段 (同源 _estimate_total_cost) + _working_status_line "
       "上下文段 (context 占比 / 委派守卫) + footer git 分支后插入 (次要色, 截断 120)。"
-      "**本轮补 Claude Code statusline 的会话上下文注入**：自定义命令经 "
-      "$CLAUDE_STATUSLINE_JSON 环境变量收到 model / workspace / cost / turns / context "
-      "(tokens/budget/used_percent) 的 JSON，与 CC 的 statusLine JSON 结构同款。"
-      "仍为 gap 的硬理由：JSON 仅注入**读侧** (env)，命令的输出仍只按 stdout 纯文本取前 "
-      "120 字符展示，未按 CC 的 `type:\"text\"` / `segments` 结构化输出解析 (富片段/图标/"
-      "着色)，也未有 `command` + `padding` / 多命令组合与失败退避策略", "B10"),
+      "**本轮对齐 Claude Code statusLine 的 stdin JSON 契约**：自定义命令经 **stdin** "
+      "(而非 env) 收会话上下文 `input=$(cat)`/`jq` 可直接解析，JSON 为 CC 同款**嵌套**结构 "
+      "`hook_event_name` / `model.id`/`model.display_name` / `cwd` / "
+      "`workspace.current_dir`/`workspace.project_dir` / `cost.total_cost_usd` / "
+      "`context_window.total_input_tokens`/`context_window_size`/`used_percentage`/"
+      "`remaining_percentage` (tuan 扩展 `turns`)，CC 迁移命令按字段名直接读取；"
+      "同时注入 `COLUMNS`/`LINES` 终端尺寸 (CC 用于 max_width=COLUMNS-4 裁剪)。"
+      "**仍为 gap 的硬理由**：命令输出仍只按 stdout 纯文本取前 120 字符展示，"
+      "未按 CC 的 `type:\"text\"` / `segments` 结构化输出解析 (富片段/图标/着色)，"
+      "也未有 `command` + `padding` / 多命令组合与失败退避策略", "B10"),
     M("output_styles", "tui_interaction", "Output styles (Explanatory / Learning)",
       STATUS_GAP, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
                    "tuan_cli/config/defaults.py"),
@@ -570,17 +583,20 @@ D14 = (
       STATUS_ALIGNED, ("tuan_cli/config/",), "配置分层已在"),
     M("cost_budget", "observability_models", "/cost, /usage, --max-budget-usd, status line cost",
       STATUS_GAP, ("tuan_cli/cli/cmd_cost.py", "tuan_cli/cli/cmd_slash.py",
-                   "tuan_cli/cli/parser.py", "tuan_cli/models/router.py",
-                   "tuan_cli/core/loop_driver.py", "tuan_cli/core/agent.py",
-                   "tuan_cli/tui/render.py", "tests/test_tui_footer_vitals.py"),
+                   "tuan_cli/cli/parser.py", "tuan_cli/cli/parser_commands.py",
+                   "tuan_cli/cli/subcommands/core_runtime.py",
+                   "tuan_cli/models/router.py", "tuan_cli/core/loop_driver.py",
+                   "tuan_cli/core/agent.py", "tuan_cli/tui/render.py",
+                   "tests/test_tui_footer_vitals.py", "tests/test_cmd_run_flags.py"),
       "cc_ref 四项已逐项落地：(1) ``/cost`` + ``tuan cost`` 子命令族 (report/last/top/budget/trend/efficiency/json)，"
       "真实 token 成本 = ``estimate_total_cost`` × ``models/router.py`` 真实模型定价表；"
       "(2) ``/usage`` 同口径复用；(3) 预算硬上限 ``--max-cost`` + ``router.budget_limit``，"
       "在 ``agent.py`` ReAct 内联与 ``loop_driver.py`` 费用安全网**双重**逐轮检查并终止；"
       "(4) status line cost 段由 ``_cost_right_hint()`` 补齐，复用 ``agent._estimate_total_cost()`` "
       "与 ``/cost``、硬上限判断**同源**，估算失败/无 usage 时静默降级不掀翻底栏。"
-      "**仍为 gap 的硬理由**：CLI 参数名为 ``--max-cost`` 而非 CC 的 ``--max-budget-usd`` "
-      "(功能等价但参数名不同，未擅自改名以保兼容)；且预算判断基于模型定价表**估算** USD，"
+      "**本轮闭合**：CC 的 ``--max-budget-usd`` 已作为 ``--max-cost`` 的同 dest 别名在三个注册点"
+      "(parser.py / parser_commands.py / subcommands/core_runtime.py) 接入，CC 用户迁移直接可用且不破坏既有。"
+      "**仍为 gap 的硬理由**：预算判断基于模型定价表**估算** USD，"
       "非 CC 那种按 provider 账单实际结算金额累计", "B9"),
     M("feature_flags", "observability_models", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS (v2.1.319)",
       STATUS_NA, (), "CC 依赖远程 feature-flag 拉取；Tuan 无该机制，不适用而非领先"),

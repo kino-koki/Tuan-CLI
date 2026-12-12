@@ -337,9 +337,9 @@ class TestMatrixHonesty:
         s = matrix.summary()
         # 纯深度修复，一个状态都没动：不把修好侧门包装成进度。
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 9,
-            "gap": 26, "not_applicable": 8}
-        assert s["gaps"] == 26
+            "ahead": 10, "aligned": 46, "partial": 10,
+            "gap": 25, "not_applicable": 8}
+        assert s["gaps"] == 25
         assert s["fully_superior"] is False
         assert s["b_waves_done"] == ["B1"]
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False

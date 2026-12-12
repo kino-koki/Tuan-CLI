@@ -413,8 +413,8 @@ class TestHonestMatrix:
         from tuan_cli.parity_claude import matrix as BM, catalog as C
         s = BM.summary()
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 9,
-            "gap": 26, "not_applicable": 8}
+            "ahead": 10, "aligned": 46, "partial": 10,
+            "gap": 25, "not_applicable": 8}
         assert s["fully_superior"] is False
         assert s["b_waves_done"] == ["B1"]
         assert BM.validate() == []

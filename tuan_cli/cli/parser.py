@@ -325,9 +325,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--max-cost",
+        "--max-budget-usd",
         type=float,
         default=0.0,
-        help="单次会话最大花费上限 (USD), 超过自动停止; 0=不限制",
+        help="单次会话最大花费上限 (USD), 超过自动停止; 0=不限制 "
+             "(--max-budget-usd 为 Claude Code 同名参数别名)",
     )
     # ---- C-4.2/C-4.3: 顶层会话续接旗标 ----
     parser.add_argument(

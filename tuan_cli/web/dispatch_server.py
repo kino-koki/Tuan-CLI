@@ -294,7 +294,15 @@ async def _run_task(session: DispatchSession, task: TaskRequest) -> None:
         async def approve_callback(approval_id: str) -> str:
             evt = asyncio.Event()
             session.approval_events[approval_id] = evt
-            await evt.wait()
+            try:
+                await evt.wait()
+            finally:
+                # 清理泄漏: approval_decisions 在下方 pop 掉, 但 approval_events
+                # 从不删除 —— 每个 dispatch 的每次审批都留一个 Event (含其闭包
+                # 对 session 的引用) 在 session.approval_events 里, 长生命周期
+                # 服务端进程内无限累积。无论 wait 正常返回还是被 wait_for 取消,
+                # 都在这里删除, 保证表不残留。
+                session.approval_events.pop(approval_id, None)
             return session.approval_decisions.pop(approval_id, "deny")
 
         try:

@@ -11,15 +11,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · B9 cost_budget：--max-budget-usd 别名 (Claude Code 同名参数)
+
+- **`--max-budget-usd` 作为 `--max-cost` 的同 dest 别名**：在三个注册点
+  （`parser.py` / `parser_commands.py` / `subcommands/core_runtime.py`）把
+  CC 的预算参数名直接接入既有硬上限，CC 用户迁移 `tuan run --max-budget-usd 0.5`
+  直接可用且不破坏既有 `--max-cost` 语义（同 dest，后出现的覆盖先出现的，
+  符合 argparse 别名语义）。
+- 测试：`tests/test_cmd_run_flags.py` 新增 3 项（别名解析 / 后出现覆盖 /
+  默认 0.0），共 6 项全绿。
+
 ### 2026-12-13 · B10 statusline：会话上下文注入 (Claude Code statusLine JSON)
 
-- **`$CLAUDE_STATUSLINE_JSON` 上下文注入**：`RenderMixin._statusline_segment()`
-  现在把会话上下文以 JSON 注入自定义 statusline 命令的环境变量
-  （`model`/`workspace`/`cost`/`turns`/`context`(tokens/budget/used_percent)），
-  对齐 Claude Code statusLine 的 JSON 契约；`_statusline_context()` 构建上下文，
-  字段取不到时安全降级（不写键、不阻塞渲染）。
-- 测试：`tests/test_tui_statusline.py` 新增 5 项（无 agent 空上下文 / model-cost-turns
-  字段 / context 占比 / cost 异常降级 / 子进程收到 JSON env），共 14 项全绿。
+- **`statusLine` stdin JSON 契约（对齐 Claude Code）**：`RenderMixin._statusline_segment()`
+  现在把会话上下文以 JSON 经 **stdin** 传给自定义 statusline 命令（`input=$(cat)`/`jq`
+  可直接解析），JSON 为 CC 同款**嵌套**结构 `hook_event_name`/`model.id`/
+  `model.display_name`/`cwd`/`workspace.current_dir`/`workspace.project_dir`/
+  `cost.total_cost_usd`/`context_window.total_input_tokens`/`context_window_size`/
+  `used_percentage`/`remaining_percentage`（tuan 扩展 `turns`），并注入
+  `COLUMNS`/`LINES` 终端尺寸（CC 用于 max_width=COLUMNS-4 裁剪）；
+  `_statusline_context()` 构建上下文，字段取不到时安全降级（不写键、不阻塞渲染）。
+- 测试：`tests/test_tui_statusline.py` 新增 5 项（无 agent 基础上下文 / model-cost-turns
+  字段 / context 占比 / cost 异常降级 / 子进程从 stdin 读到嵌套 JSON），共 14 项全绿。
 
 ### 2026-12-13 · B9 agent_sdk：可嵌入公开 Python Agent SDK 门面
 

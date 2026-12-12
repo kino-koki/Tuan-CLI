@@ -203,9 +203,11 @@ def register_core_runtime(sub: Any) -> None:
     )
     p.add_argument(
         "--max-cost",
+        "--max-budget-usd",
         type=float,
         default=0.0,
-        help="最大花费上限 (USD), 超过自动停止; 0=不限制",
+        help="最大花费上限 (USD), 超过自动停止; 0=不限制 "
+             "(--max-budget-usd 为 Claude Code 同名参数别名)",
     )
     p.add_argument(
         "--json-schema",

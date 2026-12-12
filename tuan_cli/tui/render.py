@@ -104,15 +104,18 @@ class RenderMixin:
     _wrap_dw: Callable[[str, int], List[str]]
 
     def _statusline_context(self) -> dict:
-        """构造 Claude Code statusline 的会话上下文 (供 $CLAUDE_STATUSLINE_JSON)。
+        """构造 Claude Code statusline 的会话上下文 (供经 stdin 传给自定义命令)。
 
-        对齐 CC statusline 的 JSON 结构: model / workspace / cost (本会话
-        累计花费) / turns / context 占比 / session 时长。任何字段取不到时
-        安全降级 (不写该键)，绝不因上下文构建失败而影响 statusline 渲染。
+        对齐 CC statusline 的**嵌套** JSON 契约 (命令经 ``input=$(cat)`` /
+        ``jq`` 从 stdin 读): ``model.id`` / ``model.display_name`` /
+        ``cwd`` / ``workspace.current_dir`` / ``workspace.project_dir`` /
+        ``cost.total_cost_usd`` / ``context_window.used_percentage`` 等。
+        CC 的 ``cwd`` 与 ``workspace.current_dir`` 同值, 命令按字段名解析即可。
+        任何字段取不到时安全降级 (不写该键), 绝不因上下文构建失败而影响渲染。
         """
-        ctx: dict = {}
+        ctx: dict = {"hook_event_name": "Status"}
         agent = getattr(self, "_agent", None)
-        # model
+        # model (CC: model.id / model.display_name)
         model = None
         try:
             if agent is not None:
@@ -121,45 +124,62 @@ class RenderMixin:
         except Exception:  # noqa: BLE001
             model = None
         if model:
-            ctx["model"] = str(model)
-        # workspace (cwd 已显示于左端, 这里用 agent 工作区兜底)
+            ctx["model"] = {"id": str(model), "display_name": str(model)}
+        # cwd / workspace (CC: cwd 与 workspace.current_dir 同值)
+        try:
+            import os as _os
+            ctx["cwd"] = _os.getcwd()
+        except Exception as exc:  # noqa: BLE001 - cwd 缺失不阻断渲染, 但要留痕
+            log.debug("渲染上下文取 cwd 失败 (cwd 字段留空): %s", exc)
         ws = None
         try:
             if agent is not None:
                 ws = getattr(agent, "workspace", None)
         except Exception:  # noqa: BLE001
             ws = None
+        ws_obj: dict = {}
         if ws:
-            ctx["workspace"] = str(ws)
+            ws_obj["current_dir"] = str(ws)
+            ws_obj["project_dir"] = str(ws)
+        elif ctx.get("cwd"):
+            ws_obj["current_dir"] = ctx["cwd"]
+        if ws_obj:
+            ctx["workspace"] = ws_obj
         # cost (同源: _cost_right_hint 依赖的 _estimate_total_cost)
+        cost_obj: dict = {}
         try:
             est = getattr(agent, "_estimate_total_cost", None)
             if callable(est):
                 cost = float(est() or 0.0)
                 if cost > 0.0:
-                    ctx["cost"] = cost
+                    cost_obj["total_cost_usd"] = cost
         except Exception as exc:  # noqa: BLE001
             # 成本估算失败不影响渲染; 留日志便于排查 (审计链禁止静默吞异常)。
             log.debug("render: 成本估算失败 (非致命, 已忽略): %s", exc)
-        # turns
+        if cost_obj:
+            ctx["cost"] = cost_obj
+        # turns (tuan 扩展字段; CC 无此键, 命令可忽略未知字段)
         try:
             tc = int(getattr(agent, "turn_count", 0) or 0)
             if tc > 0:
                 ctx["turns"] = tc
         except Exception as exc:  # noqa: BLE001
             log.debug("render: 读取 turn_count 失败 (非致命, 已忽略): %s", exc)
-        # context 占比 (与 _context_left_hint 同源)
+        # context_window (与 _context_left_hint 同源: _ctx_tokens/_ctx_budget)
+        cw: dict = {}
         try:
             est_tk = int(getattr(self, "_ctx_tokens", 0) or 0)
             bud_tk = int(getattr(self, "_ctx_budget", 0) or 0)
             if est_tk > 0 and bud_tk > 0:
-                ctx["context"] = {
-                    "tokens": est_tk,
-                    "budget": bud_tk,
-                    "used_percent": round(est_tk / bud_tk * 100.0, 1),
-                }
+                cw["total_input_tokens"] = est_tk
+                cw["context_window_size"] = bud_tk
+                pct = est_tk / bud_tk * 100.0
+                cw["used_percentage"] = round(pct, 1)
+                cw["remaining_percentage"] = round(max(0.0, 100.0 - pct), 1)
         except Exception as exc:  # noqa: BLE001
             log.debug("render: 计算上下文占比失败 (非致命, 已忽略): %s", exc)
+        if cw:
+            ctx["context_window"] = cw
         return ctx
 
     def _statusline_segment(self) -> str:
@@ -195,17 +215,34 @@ class RenderMixin:
                     import os as _os
                     import subprocess
                     env = dict(_os.environ)
-                    # Claude Code statusline 契约: 以 $CLAUDE_STATUSLINE_JSON 注入
-                    # 会话上下文 (model / workspace / cost / turns / context)，
-                    # 供自定义 statusline 命令消费 (同款 JSON 结构)。
+                    # Claude Code statusline 契约: 会话上下文以 JSON 经 **stdin**
+                    # 传给自定义命令 (命令用 `input=$(cat)` / `jq` 解析),
+                    # 而非环境变量 —— CC 迁移命令按 stdin 读取。
                     _sl_ctx = self._statusline_context()
-                    if _sl_ctx:
-                        env["CLAUDE_STATUSLINE_JSON"] = _json.dumps(
-                            _sl_ctx, ensure_ascii=False, separators=(",", ":"))
+                    _sl_payload = _json.dumps(
+                        _sl_ctx, ensure_ascii=False, separators=(",", ":"))
+                    # CC 以 COLUMNS/LINES 注入终端尺寸, 命令据此裁剪输出
+                    # (max_width = COLUMNS - 4)。取不到时降级到 shutil 尺寸。
+                    try:
+                        _w, _h = self._app.output.get_size()
+                    except Exception:  # noqa: BLE001 - 应用已退出/无输出
+                        _w = _h = 0
+                    if _w <= 0:
+                        try:
+                            import shutil as _sh
+                            _sz = _sh.get_terminal_size()
+                            _w, _h = _sz.columns, _sz.lines
+                        except Exception:  # noqa: BLE001 - 无终端尺寸
+                            _w = _h = 0
+                    if _w > 0:
+                        env["COLUMNS"] = str(_w)
+                        env["LINES"] = str(_h)
                     proc = subprocess.run(
-                        cmd, shell=True, capture_output=True, text=True,
+                        cmd, shell=True,
+                        input=_sl_payload, text=True,
                         encoding="utf-8", errors="replace",
-                        stdin=subprocess.DEVNULL, timeout=3, env=env,
+                        stdin=subprocess.PIPE,
+                        capture_output=True, timeout=3, env=env,
                     )
                     text = (proc.stdout or "").strip()
                     self._sl_text = " ".join(text.split())[:120]

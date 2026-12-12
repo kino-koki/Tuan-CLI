@@ -42,3 +42,31 @@ def test_cmd_run_module_imports_lookup():
     from tuan_cli.cli.parser import _resolve_func
     fn = _resolve_func("cmd_run")
     assert callable(fn)
+
+
+def test_run_max_budget_usd_alias_parses():
+    """Claude Code 的 --max-budget-usd 应作为 --max-cost 别名解析到同一 dest。"""
+    from tuan_cli.cli.parser import build_parser
+    p = build_parser()
+    args = p.parse_args(["run", "hello", "--max-budget-usd", "1.25"])
+    assert args.func == "cmd_run"
+    assert args.max_cost == 1.25
+
+
+def test_run_max_budget_usd_alias_last_wins():
+    """别名与原名同 dest: 后出现的覆盖先出现的 (argparse 语义)。"""
+    from tuan_cli.cli.parser import build_parser
+    p = build_parser()
+    args = p.parse_args([
+        "run", "hello",
+        "--max-budget-usd", "2.5",
+        "--max-cost", "3.0",
+    ])
+    assert args.max_cost == 3.0
+
+
+def test_run_max_budget_usd_default_zero():
+    from tuan_cli.cli.parser import build_parser
+    p = build_parser()
+    args = p.parse_args(["run", "hello"])
+    assert args.max_cost == 0.0

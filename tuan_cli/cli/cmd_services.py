@@ -174,6 +174,9 @@ def cmd_plugin(args: Any) -> int:
     if plugin_cmd == "patch":
         return _plugin_cmd_patch(manager, args)
 
+    if plugin_cmd == "marketplace":
+        return _plugin_cmd_marketplace(manager, args)
+
     console.print(f"[red]未知子命令[/red] plugin {plugin_cmd}")
     return 1
 
@@ -426,6 +429,147 @@ def _plugin_cmd_patch(manager: Any, args: Any) -> int:
     except Exception as exc:  # noqa: BLE001
         console.print(f"[red]patch 失败:[/red] {exc}")
         return 1
+
+
+# ================================================================= cmd_plugin_marketplace
+
+
+def _plugin_cmd_marketplace(manager: Any, args: Any) -> int:
+    """插件 marketplace: add / validate。
+
+    - ``validate <path>``: 本地校验清单 (保留名/重名/未知字段/relative 越界)。
+    - ``add <path|url>``: 发现并安装条目; ``--list-only`` 仅发现不安装;
+      ``--plugin <name>`` 限定条目。
+    """
+    mkt_cmd = getattr(args, "marketplace_cmd", None)
+    if mkt_cmd not in ("add", "validate"):
+        console.print(f"[red]未知 marketplace 子命令[/red] {mkt_cmd}")
+        return 1
+
+    from ..ecosystem.marketplace import (
+        describe_source,
+        discover_plugins,
+        fetch_entry_source,
+        load_marketplace,
+        load_marketplace_from_url,
+        MarketplaceError,
+        validate_marketplace,
+    )
+
+    source = getattr(args, "source", "") or ""
+    if not source:
+        console.print("[red]缺少 marketplace 源 (路径/目录/URL)[/red]")
+        return 1
+
+    # 本地路径 / URL 统一解析到 Manifest
+    try:
+        from pathlib import Path as _P
+
+        p = _P(source).expanduser()
+        if p.is_dir():
+            # 目录 → 找 .claude-plugin/marketplace.json
+            candidate = p / ".claude-plugin" / "marketplace.json"
+            if not candidate.is_file():
+                console.print(f"[red]目录下未找到 {candidate}[/red]")
+                return 1
+            p = candidate
+        is_url = source.lower().startswith(("http://", "https://"))
+        if p.is_file():
+            manifest = load_marketplace(p)
+        elif is_url:
+            manifest = load_marketplace_from_url(source)
+        else:
+            console.print(f"[red]marketplace 源不存在 (路径或 URL): {source}[/red]")
+            return 1
+    except MarketplaceError as exc:
+        console.print(f"[red]marketplace 加载失败:[/red] {exc}")
+        if exc.warnings:
+            for w in exc.warnings:
+                console.print(f"  [yellow]warn: {w}[/yellow]")
+        return 1
+    except Exception as exc:  # noqa: BLE001
+        console.print(f"[red]marketplace 加载失败:[/red] {exc}")
+        return 1
+
+    # 校验 (always 跑, 结果展示)
+    ok, messages = validate_marketplace(manifest)
+    console.print(f"[bold]{manifest.name}[/bold]"
+                  + (f"  (owner: {manifest.owner})" if manifest.owner else "")
+                  + f"  — {len(manifest.plugins)} 插件条目")
+    for msg in messages:
+        if msg.startswith(("marketplace 名", "插件条目重名")):
+            console.print(f"[red]{msg}[/red]")
+        else:
+            console.print(f"[yellow]warn: {msg}[/yellow]")
+    if not ok:
+        console.print("[red]marketplace 校验未通过 (保留名/重名), 中止[/red]")
+        return 1
+
+    # validate 子命令: 展示并返回
+    if mkt_cmd == "validate":
+        return 0
+
+    # 安装需 manager
+    if manager is None:
+        console.print("[red]插件管理器不可用 (manager=None)[/red]")
+        return 1
+
+    # 发现 (relative 越界会在 discover 内抛 MarketplaceError 并被捕获)
+    try:
+        discovered = discover_plugins(manifest)
+    except MarketplaceError as exc:
+        console.print(f"[red]发现失败:[/red] {exc}")
+        return 1
+
+    only = set(getattr(args, "plugin", None) or [])
+    if only:
+        discovered = [(e, lp) for (e, lp) in discovered if e.name in only]
+        missing = only - {e.name for (e, _lp) in discovered}
+        for m in missing:
+            console.print(f"[yellow]清单中无插件:[/yellow] {m}")
+
+    for (entry, local_path) in discovered:
+        src_desc = describe_source(entry.source)
+        if local_path is not None:
+            console.print(f"  [green]{entry.name}[/green]  {src_desc}  "
+                          f"[dim](本地 {local_path})[/dim]")
+        else:
+            console.print(f"  [green]{entry.name}[/green]  {src_desc}")
+
+    if getattr(args, "list_only", False):
+        console.print("[dim]--list-only: 仅发现, 未安装[/dim]")
+        return 0
+
+    # 安装
+    failures: list[str] = []
+    installed: list[str] = []
+    for (entry, _lp) in discovered:
+        try:
+            plugin_dir = fetch_entry_source(
+                entry, Path(manager.plugins_dir),
+                root=manifest.root,
+            )
+            info = manager.install_from_directory(
+                plugin_dir, name=entry.name, config=None
+            )
+            installed.append(
+                f"{info.manifest.name} v{info.manifest.version}"
+            )
+        except MarketplaceError as exc:
+            failures.append(f"{entry.name}: {exc}")
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"{entry.name}: {exc}")
+
+    for name in installed:
+        console.print(f"[green]已安装[/green] {name}")
+    for fail in failures:
+        console.print(f"[red]安装失败[/red] {fail}")
+
+    if failures:
+        return 1
+    console.print(f"[green]marketplace {manifest.name} 安装完成 "
+                  f"({len(installed)} 插件)[/green]")
+    return 0
 
 
 # ===================================================================== cmd_skill

@@ -66,9 +66,11 @@ class TestBaseline:
         # B2 收尾同步（**不是放宽**）：network_strict_allowlist 从 partial
         # 变 aligned（逐命令域名强绑定真接到出网代理）；gap 仍 26 ——
         # 它本来就是 partial，推进它不减少缺口，不许靠改口径凑数。
+        # B7 推进（**不是放宽**）：plugin_marketplace 从 gap 变 partial
+        # (marketplace.py 实现清单发现/校验/获取 + CLI 接线), gap 26→25。
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 9,
-            "gap": 26, "not_applicable": 8}
+            "ahead": 10, "aligned": 46, "partial": 10,
+            "gap": 25, "not_applicable": 8}
 
     def test_domain_counts_sum(self):
         s = pc.claude_parity_report()["matrix"]
@@ -460,5 +462,5 @@ class TestCli:
 
     def test_gaps_listing(self, capsys):
         _, out = self._run(capsys, gaps=True)
-        assert "待补齐队列 (26)" in out   # B2 落地 4 项后
+        assert "待补齐队列 (25)" in out   # B7 plugin_marketplace gap→partial 后
         assert "B2" in out and "os_sandbox" in out

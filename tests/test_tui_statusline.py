@@ -129,10 +129,12 @@ def _wait_statusline_thread(t, timeout=5.0):
 
 
 class TestStatuslineContext:
-    """测 _statusline_context 会话上下文注入。
+    """测 _statusline_context 会话上下文注入 (Claude Code statusline stdin JSON 契约)。
 
     用 object.__new__ 绕开 QxtTUI 完整构造 (无 TUI 环境下 __init__ 可能
     依赖显示/事件循环), 只测 RenderMixin._statusline_context 的纯逻辑。
+    契约: 命令经 **stdin** 收嵌套 JSON (model.id/display_name、
+    cwd/workspace.current_dir、cost.total_cost_usd、context_window.used_percentage)。
     """
 
     @staticmethod
@@ -144,28 +146,35 @@ class TestStatuslineContext:
         obj._ctx_budget = getattr(t, "_ctx_budget", 0)
         return obj
 
-    def test_context_no_agent_returns_empty(self, tmp_path):
+    def test_context_no_agent_returns_base(self, tmp_path):
         m = self._mix(type("T", (), {"agent": None})())
-        assert m._statusline_context() == {}
+        ctx = m._statusline_context()
+        assert ctx["hook_event_name"] == "Status"
+        assert "model" not in ctx  # 无 agent 时不写 model
+        assert "cost" not in ctx
 
     def test_context_includes_model_cost_turns(self, tmp_path):
         m = self._mix(type("T", (), {"agent": _FakeAgent()})())
         ctx = m._statusline_context()
-        assert ctx["model"] == "mock-1"
-        assert ctx["workspace"] == "/tmp/ws"
-        assert ctx["cost"] == 1.25
+        # CC 契约: 嵌套对象
+        assert ctx["model"]["id"] == "mock-1"
+        assert ctx["model"]["display_name"] == "mock-1"
+        assert ctx["workspace"]["current_dir"] == "/tmp/ws"
+        assert ctx["workspace"]["project_dir"] == "/tmp/ws"
+        assert ctx["cost"]["total_cost_usd"] == 1.25
         assert ctx["turns"] == 3
-        # 无 token 预算时不写 context 键
-        assert "context" not in ctx
+        # 无 token 预算时不写 context_window 键
+        assert "context_window" not in ctx
 
     def test_context_percent_field(self, tmp_path):
         t = type("T", (), {"agent": _FakeAgent(),
                            "_ctx_tokens": 3000, "_ctx_budget": 12000})()
         m = self._mix(t)
         ctx = m._statusline_context()
-        assert ctx["context"]["tokens"] == 3000
-        assert ctx["context"]["budget"] == 12000
-        assert ctx["context"]["used_percent"] == 25.0
+        assert ctx["context_window"]["total_input_tokens"] == 3000
+        assert ctx["context_window"]["context_window_size"] == 12000
+        assert ctx["context_window"]["used_percentage"] == 25.0
+        assert ctx["context_window"]["remaining_percentage"] == 75.0
 
     def test_context_cost_failure_degrades(self, tmp_path):
         class BadCost(_FakeAgent):
@@ -175,16 +184,17 @@ class TestStatuslineContext:
         m = self._mix(type("T", (), {"agent": BadCost()})())
         ctx = m._statusline_context()
         assert "cost" not in ctx
-        assert ctx["model"] == "mock-1"  # 其余字段不受影响
+        assert ctx["model"]["id"] == "mock-1"  # 其余字段不受影响
 
-    def test_command_receives_statusline_json_env(self, tmp_path):
-        # statusline 命令能读到 $CLAUDE_STATUSLINE_JSON (输出其长度验证注入)。
+    def test_command_receives_statusline_json_stdin(self, tmp_path):
+        # statusline 命令经 **stdin** 收会话 JSON (CC 契约: input=$(cat))。
         # 用脚本文件避免 Windows shell=True 下嵌套引号挂起。
         from tuan_cli.tui.render import RenderMixin
         probe = tmp_path / "probe.py"
         probe.write_text(
-            "import os\n"
-            "print(len(os.environ.get('CLAUDE_STATUSLINE_JSON', '').strip()))\n",
+            "import sys, json\n"
+            "d = json.load(sys.stdin)\n"
+            "print(d['model']['id'] + '|' + d['workspace']['current_dir'])\n",
             encoding="utf-8")
         obj = object.__new__(RenderMixin)
         obj._agent = _FakeAgent()
@@ -193,15 +203,12 @@ class TestStatuslineContext:
         obj._sl_thread = None
         obj._app = None
         cmd = f'"{sys.executable}" "{probe.as_posix()}"'
-        # 直接调用子进程路径 (复用 _statusline_context 的 env 注入), 验证注入
-        import subprocess, os, json
-        env = dict(os.environ)
-        sl_ctx = obj._statusline_context()
-        env["CLAUDE_STATUSLINE_JSON"] = json.dumps(
-            sl_ctx, ensure_ascii=False, separators=(",", ":"))
+        # 直接调用子进程路径 (复用 _statusline_context 的 stdin 注入), 验证契约
+        import json, subprocess
+        payload = json.dumps(
+            obj._statusline_context(), ensure_ascii=False, separators=(",", ":"))
         p = subprocess.run(cmd, shell=True, capture_output=True, text=True,
                            encoding="utf-8", errors="replace",
-                           stdin=subprocess.DEVNULL, timeout=5, env=env)
+                           input=payload, timeout=5)
         out = (p.stdout or "").strip()
-        assert out.isdigit()
-        assert int(out) > 0  # JSON 已注入且非空
+        assert out == "mock-1|/tmp/ws"  # 命令从 stdin 读到嵌套字段
