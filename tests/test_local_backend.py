@@ -280,6 +280,43 @@ def test_cfg_model_fn_switches_condition_by_progress():
     assert np.allclose(out_late, 1.0, atol=1e-5), out_late
 
 
+def test_cfg_model_fn_switches_uncond_by_progress():
+    """分段可自带负向: 该段生效时 CFG 基准用段负向, 而非全局 uncond。
+
+    回归: 每段 negative 此前被静默丢弃 (只消费了正条件), 用户给分段配了
+    负向却毫无作用。
+    """
+    def model_fn(x, sigma, cond=None, **kw):
+        c = np.asarray(cond).reshape(-1)
+        return np.asarray(x, dtype=np.float32) * c[:, None]
+
+    # early 段: 正 2.0, 负 -1.0 → u + 2*(c-u) = -1 + 2*(2-(-1)) = 5x
+    # late 段: 正 2.0, 负 1.0 → u + 2*(c-u) = 1 + 2*(2-1) = 3x
+    # 两段负向均与全局 uncond (0.0) 不同 —— 测试才真正区分「用段 negative」
+    # 与「误用全局 uncond」两种实现。
+    early_cond = cond_mod.Conditioning.from_tensor(
+        np.full((1, 1), 2.0), label="early")
+    early_cond.entries[0][1]["negative"] = np.full(
+        (1, 1), -1.0, dtype=np.float32)
+    early_cond = early_cond.set_timestep_range(0.0, 0.5)
+    late_cond = cond_mod.Conditioning.from_tensor(
+        np.full((1, 1), 2.0), label="late")
+    late_cond.entries[0][1]["negative"] = np.ones((1, 1), dtype=np.float32)
+    late_cond = late_cond.set_timestep_range(0.5, 1.0)
+    staged = early_cond + late_cond
+
+    global_uncond = np.zeros((1, 1), dtype=np.float32)
+    fn = sp.cfg_model_fn(model_fn, staged.tensor(), global_uncond, cfg_scale=2.0,
+                         cond_conding=staged, sigma_max=1.0)
+    x = np.ones((1, 1), dtype=np.float32)
+    # sigma=0.9 → 进度 0.1 → early (neg=-1) → -1 + 2*(2+1) = 5x
+    out_early = fn(x, 0.9)
+    # sigma=0.1 → 进度 0.9 → late (neg=1) → 1 + 2*(2-1) = 3x
+    out_late = fn(x, 0.1)
+    assert np.allclose(out_early, 5.0, atol=1e-5), out_early
+    assert np.allclose(out_late, 3.0, atol=1e-5), out_late
+
+
 def test_conditioning_shape_mismatch_fail_closed():
     a = cond_mod.Conditioning.from_tensor(np.ones((1, 2)))
     b = cond_mod.Conditioning.from_tensor(np.ones((1, 3)))

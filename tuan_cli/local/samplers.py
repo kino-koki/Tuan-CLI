@@ -312,13 +312,16 @@ def cfg_model_fn(model_fn: ModelFn, cond: Any, uncond: Any,
 
     ``cond_conding`` 传入 ``Conditioning`` 时, 每步按采样进度
     ``1 - sigma/sigma_max`` 调用 ``select_at`` 选取当前生效的时间窗分段
-    (分段提示词真正生效; 多个 entry 同段命中则等权平均)。
+    (分段提示词真正生效; 多个 entry 同段命中则等权平均)。若生效段的
+    ``meta`` 带 ``negative`` 张量 (分段负向), 该段生效时同步用它做 CFG
+    基准, 否则回退到全局 ``uncond``。
     """
     np = require_numpy()
     scale = float(cfg_scale)
 
     def _fn(x: Any, sigma: float, **extra: Any) -> Any:
         c = cond
+        u = uncond
         if cond_conding is not None and sigma_max and float(sigma_max) > 0:
             prog = 1.0 - float(sigma) / float(sigma_max)
             active = cond_conding.select_at(prog)
@@ -326,15 +329,21 @@ def cfg_model_fn(model_fn: ModelFn, cond: Any, uncond: Any,
                 # 多 entry 同段命中 → 等权平均; 空 → 保持原 cond (无条件段)
                 if len(active) == 1:
                     c = active.tensor()
+                    # 分段可自带负向条件 (meta["negative"]): 该段生效时同步
+                    # 用它做 CFG 基准, 而不是用全局 uncond —— 否则用户给了
+                    # 分段负向却被静默丢弃。
+                    _neg = active.meta().get("negative")
+                    if _neg is not None:
+                        u = np.asarray(_neg)
                 else:
                     tensors = [np.asarray(t) for t, _ in active.entries]
                     shape = tensors[0].shape
                     if all(t.shape == shape for t in tensors):
                         c = sum(tensors) / float(len(tensors))
-        if uncond is None or scale <= 1.0:
+        if u is None or scale <= 1.0:
             return model_fn(x, sigma, cond=c, **extra)
         x2 = np.concatenate([np.asarray(x), np.asarray(x)], axis=0)
-        c2 = np.concatenate([np.asarray(c), np.asarray(uncond)], axis=0)
+        c2 = np.concatenate([np.asarray(c), np.asarray(u)], axis=0)
         out = model_fn(x2, sigma, cond=c2, **extra)
         cond_out, uncond_out = np.split(np.asarray(out), 2, axis=0)
         return uncond_out + scale * (cond_out - uncond_out)

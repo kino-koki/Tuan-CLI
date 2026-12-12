@@ -430,6 +430,12 @@ def _exec_ksampler(node: Any, inputs: Dict[str, Any],
                 seg_cond = _load_array(seg, workspace, key="cond_path")
                 meta = {k: float(seg[k]) for k in ("start_percent", "end_percent")
                         if k in seg}
+                # 每段可自带负向条件 (seg["uncond_path"]): 放进 entry meta 的
+                # "negative", 供 cfg_model_fn 在该段生效时同步切换 CFG 基准
+                # —— 否则用户给了分段负向却被静默丢弃 (只消费了正条件)。
+                if seg.get("uncond_path"):
+                    meta["negative"] = _load_array(
+                        seg, workspace, key="uncond_path")
                 entries.append((seg_cond, meta))
             conding = Conditioning(entries)
     neg = inputs.get("negative_cond") or inputs.get("negative")
