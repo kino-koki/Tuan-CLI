@@ -192,6 +192,64 @@ class TestMediaQueueKindsReal:
     """真实 _build_media_fn: encode(图→mp4) 与 codeanim(project→mp4) 两类此前
     仅在错误信息里被广播、实际未实现的 kind。"""
 
+    def test_media_fn_out_path_cannot_escape_workspace(self, tmp_path):
+        """实证缺陷: 客户端可直接让后台渲染写到工作区之外 (写越界)。
+
+        旧 ``_abs`` 只做 ``workspace / p`` 拼接, 无包含性检查 —— 传
+        ``out_path: "../outside.mp4"`` 解析到 ``<ws的父>/outside.mp4``,
+        ``tts`` 等 kind 在后台线程把文件**写到工作区之外**。与
+        ``_resolve_in_workspace`` (handler.py) 同口径 fail-closed: 越界抛
+        ValueError (由 MediaQueue 记为该 job 的 error)。
+        """
+        import pytest
+        from tuan_cli.web import server_media
+
+        srv = server_media._MediaMixin()
+        srv.workspace = str(tmp_path)
+        fn = srv._build_media_fn("tts", {})
+        # tts fn 首步即 _abs(out_path) + mkdir(parents=True) —— 无护栏时会在
+        # tmp_path 之外造目录, 然后才合成。这里断言护栏在写盘前就拦下。
+        with pytest.raises(ValueError, match="越界"):
+            fn({"text": "hi", "out_path": "../escape_tts.wav"})
+        assert not (tmp_path.parent / "escape_tts.wav").exists()
+        assert not (tmp_path.parent / "media").is_dir()
+
+    def test_media_fn_read_path_cannot_escape_workspace(self, tmp_path):
+        """读越界同样 fail-closed: i2v 的 image_path 不得指向工作区之外。"""
+        import pytest
+        from tuan_cli.web import server_media
+
+        srv = server_media._MediaMixin()
+        srv.workspace = str(tmp_path)
+        fn = srv._build_media_fn("i2v", {})
+        with pytest.raises(ValueError, match="越界"):
+            fn({"prompt": "x", "image_path": "../../escape.png",
+                "out_path": "media/out.mp4"})
+
+    def test_media_fn_in_workspace_absolute_allowed(self, tmp_path, monkeypatch):
+        """工作区内的绝对路径必须放行 (上传接口回传的就是绝对路径)。
+
+        不跑真实 ffmpeg: 只 stub render_video, 验证 _abs 对工作区内绝对路径
+        不做拦截 (护栏只对越界路径生效)。
+        """
+        from tuan_cli.web import server_media
+
+        srv = server_media._MediaMixin()
+        srv.workspace = str(tmp_path)
+        calls: list[str] = []
+
+        monkeypatch.setattr(
+            server_media._codeanim, "render_video",
+            lambda proj, out, on_progress=None: calls.append(str(out)))
+
+        fn = srv._build_media_fn("codeanim", {})
+        out_abs = str(tmp_path / "sub" / "o.mp4")
+        fn({"project_json": {"width": 16, "height": 16, "fps": 1,
+                              "duration": 1, "nodes": []},
+           "out_path": out_abs})
+        # 绝对路径被原样保留在工作区内, 未被改写/拒绝
+        assert calls == [str((tmp_path / "sub" / "o.mp4").resolve())]
+
     def test_codeanim_kind(self, tmp_path):
         from tuan_cli.web.code_anim_render import find_ffmpeg
         if not find_ffmpeg():

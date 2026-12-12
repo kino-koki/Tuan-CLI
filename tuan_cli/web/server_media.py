@@ -43,11 +43,28 @@ class _MediaMixin:
         workspace = self.workspace or "."
 
         def _abs(p: str) -> str:
+            """把 params 里的相对/绝对路径解析为绝对路径, 且**必须落在工作区内**。
+
+            实证缺陷: 旧实现只做 ``workspace / p`` 拼接, 无任何包含性检查 ——
+            客户端可直接传 ``out_path: "../outside.mp4"`` (写越界) 或
+            ``image_path: "../../etc/secret"`` (读越界), 在后台线程把文件写到
+            工作区之外 / 读取工作区之外的文件。与 ``_resolve_in_workspace``
+            (handler.py) 同口径 fail-closed: 越界一律抛 ValueError (由
+            MediaQueue 记为该 job 的 error, 不写盘)。相对路径与工作区内的
+            绝对路径 (如上传接口返回的绝对 ``<ws>/media/<name>``) 均放行。
+            """
             if not p:
                 return p
             from pathlib import Path as _P
+            base = _P(workspace or ".").resolve()
             pp = _P(p)
-            return str(pp if pp.is_absolute() else _P(workspace) / pp)
+            cand = pp.resolve() if pp.is_absolute() else (base / pp).resolve()
+            try:
+                cand.relative_to(base)
+            except ValueError:
+                raise ValueError(
+                    f"路径越界, 拒绝访问工作区之外: {p!r} (fail-closed)") from None
+            return str(cand)
 
         if kind == "t2i":
             def fn(p: dict[str, Any]) -> dict[str, Any]:
