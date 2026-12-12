@@ -124,3 +124,22 @@ def test_worktree_isolation_between_main_and_exp(git_repo):
     assert not (git_repo / "exp_note.txt").exists()
     # 实验 worktree 里能看到主工作区原有的 main.py (共享同一仓库对象库)
     assert (wt / "main.py").exists()
+
+
+def test_create_agent_worktree_enforces_boundary(git_repo, monkeypatch):
+    """子代理 worktree 路径必须通过边界校验 (回归: 曾只靠 _wt_path 拒分隔符)。
+
+    若 .tuan/worktrees 被替换为指向外部的符号链接, 仅 _wt_path (拒 name 内
+    分隔符) 挡不住逃逸。create() 已显式调用 assert_worktree_target,
+    create_agent_worktree 曾遗漏, 现补齐。这里让边界校验抛错, 断言被拒。
+    """
+    from tuan_cli.core import worktree_layer as wl
+
+    layer = WorktreeLayer(git_repo)
+
+    def _boom(workspace, target):
+        raise ValueError("边界拒绝 (模拟 symlink 逃逸)")
+
+    monkeypatch.setattr(wl, "assert_worktree_target", _boom)
+    with pytest.raises(WorktreeError, match="边界"):
+        layer.create_agent_worktree("spec_abc", "work")

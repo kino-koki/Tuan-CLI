@@ -348,6 +348,13 @@ class WorktreeLayer:
         self._require_git()
         name = self._agent_wt_name(spec_id, slug)
         target = self._wt_path(name)
+        # B2 边界: 与 create() 一致, 解析后 target 必须落在 workspace 内
+        # (防 .tuan/worktrees 本身是符号链接时逃逸 —— 仅靠 _wt_path 拒路径
+        # 分隔符不够, 因为 self.dir 可能被替换为指向外部的链接)。
+        try:
+            assert_worktree_target(self.workspace, target)
+        except (ValueError, TypeError) as e:
+            raise WorktreeError(f"worktree 边界校验失败: {e}")
         # fast-resume: worktree 已注册 (路径存在且含 .git 指针) 直接复用
         if target.exists() and (target / ".git").exists():
             return WorktreeInfo(name=name, path=str(target), branch=name)
