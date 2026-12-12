@@ -728,7 +728,11 @@ class OnnxDiffusionModel:
         ``local_clip_encode`` 预先算好), 省掉重复文本编码。
         """
         np = require_numpy()
-        rng = np.random.default_rng(None if seed is None else int(seed))
+        # ComfyUI 惯例 seed=-1 表示"随机" (导入的 KSampler 常带 -1);
+        # 负 seed 直接喂 np.random.default_rng 会抛 ValueError → 崩溃。
+        # 统一把 None / 负数当随机, 正数才作确定性种子。
+        rng = np.random.default_rng(None if seed is None else
+                                    (int(seed) if int(seed) >= 0 else None))
         sigmas = get_sigmas(
             scheduler, int(steps), denoise=float(denoise),
             sigma_min=self.manifest.sigma_min,

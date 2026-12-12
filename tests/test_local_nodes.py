@@ -73,6 +73,35 @@ def test_graph_t2i_chain(tiny_root, tmp_path):
     assert Path(results["clip"]["cond_path"]).is_file()
 
 
+def test_graph_t2i_seed_minus_one_is_random(tiny_root, tmp_path):
+    """ComfyUI 惯例 seed=-1 = 随机: 不崩溃, 且两次结果不同。
+
+    回归: seed=-1 曾被当作合法种子传给 ``np.random.default_rng(-1)``,
+    直接抛 ``ValueError`` 使导入的 KSampler 崩溃 (负 seed 是 ComfyUI 默认)。
+    """
+    def run(seed):
+        data = {
+            "nodes": [
+                {"node_id": "loader", "ntype": "local_checkpoint_loader",
+                 "params": {"model_path": str(tiny_root)}, "inputs": [],
+                 "outputs": [_port("model")]},
+                {"node_id": "t2i", "ntype": "local_t2i",
+                 "params": {"prompt": "a cat", "width": 64, "height": 64,
+                            "steps": 4, "cfg": 1.0, "seed": seed},
+                 "inputs": [_port("model")], "outputs": [_port("image")]},
+            ],
+            "edges": [{"src_node": "loader", "src_port": "model",
+                       "dst_node": "t2i", "dst_port": "model"}],
+        }
+        out = run_graph(data, workspace=str(tmp_path))
+        return Path(out["results"]["t2i"]["out_path"]).read_bytes()
+
+    a = run(-1)
+    b = run(-1)
+    assert a != b, "seed=-1 两次应产生不同随机图"
+    assert run(42) == run(42), "固定正 seed 应确定"
+
+
 def test_graph_model_scan(tiny_root, tmp_path):
     data = {
         "nodes": [
