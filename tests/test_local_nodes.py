@@ -248,6 +248,34 @@ def test_graph_clip_encode_segments_wire_to_ksampler(tiny_root, tmp_path):
     assert "latent_path" in sample
 
 
+def test_graph_clip_encode_segments_invalid_window_fail_closed(tiny_root, tmp_path):
+    """非法时间窗 (start≥end) 必须在编码入口 fail-closed。
+
+    回归: 此前时间窗直接塞 meta, 绕过 set_timestep_range 校验, 非法窗口会让
+    select_at 永不命中 → 该段静默无效, 用户以为分段生效了其实没有。
+    """
+    data = {
+        "nodes": [
+            {"node_id": "loader", "ntype": "local_checkpoint_loader",
+             "params": {"model_path": str(tiny_root)}, "inputs": [],
+             "outputs": [_port("model")]},
+            {"node_id": "clip", "ntype": "local_clip_encode",
+             "params": {"text": "a cat",
+                        "segments": [
+                            {"text": "bad", "start_percent": 1.0,
+                             "end_percent": 0.0},
+                        ]},
+             "inputs": [_port("model")], "outputs": [_port("conditioning")]},
+        ],
+        "edges": [
+            {"src_node": "loader", "src_port": "model",
+             "dst_node": "clip", "dst_port": "model"},
+        ],
+    }
+    with pytest.raises(ValueError, match="时间窗非法"):
+        run_graph(data, workspace=str(tmp_path))
+
+
 def test_graph_missing_model_fail_closed(tmp_path):
     data = {
         "nodes": [

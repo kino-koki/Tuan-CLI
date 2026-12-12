@@ -352,6 +352,14 @@ def _exec_clip_encode(node: Any, inputs: Dict[str, Any],
             meta["start_percent"] = float(seg["start_percent"])
         if seg.get("end_percent") is not None:
             meta["end_percent"] = float(seg["end_percent"])
+        # 时间窗校验 (fail-closed): 非法窗口会让该段在 select_at 里永不命中
+        # (静默无效, 用户以为分段生效了其实没有), 必须在入口拦住。
+        _lo = meta.get("start_percent", 0.0)
+        _hi = meta.get("end_percent", 1.0)
+        if not (0.0 <= _lo < _hi <= 1.0):
+            raise LocalBackendError(
+                f"segments[{i}] 时间窗非法: start={_lo} end={_hi} "
+                f"(需 0 ≤ start < end ≤ 1)")
         entry: Dict[str, Any] = {
             "cond_path": _save_array(seg_cond, workspace, f"seg_{i}_cond"),
             "text": seg_text,
