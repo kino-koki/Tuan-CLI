@@ -378,7 +378,10 @@ def cmd_run(args: Any) -> int:
 
     # 会话级上限: 只改内存视图, 不写盘 (一次 --max-cost 不应永久改全局预算)
     from ._limits import apply_run_limits
-    apply_run_limits(config, args)
+    _applied_limits = apply_run_limits(config, args)
+    # 末尾预算摘要仍需读取本次生效值 (旧实现在这里直接引用局部 max_cost;
+    # 改为统一入口后必须从 apply_run_limits 的返回值取, 否则 NameError)。
+    max_cost = float(_applied_limits.get("router.budget_limit") or 0.0)
     max_turns = getattr(args, "max_turns", 0) or 0
     # --session-id: 允许 CI 手工命名会话; 缺省仍用时间戳+随机后缀
     cli_sid = getattr(args, "session_id", None)

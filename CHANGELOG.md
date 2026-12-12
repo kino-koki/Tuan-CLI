@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · 集成修复：--max-cost NameError + API 契约/文档数字重算
+
+- **回归（真实缺陷）**：`cmd_agents` 末尾预算摘要仍引用已被统一入口删除的局部
+  `max_cost`，导致每次 `tuan run` 抛 `NameError`（headless/e2e 4 例失败）。
+  改为从 `apply_run_limits()` 返回值取本次生效上限；`test_cli_e2e` /
+  `test_headless_parity` 恢复。
+- **API 契约基线推进**：`python scripts/api_contract.py --update` 记录
+  `cli_surface.subcommands: + ultrareview`（708→709，只增不改），
+  `test_api_contract*` / `mobile_preview` / `web_frontend_polish` /
+  `web_launcher` 快照恢复。
+- **文档数字重算**：`readme_numbers.py --write` 把核心子命令 93→94
+  （含嵌套 461→467）；9 个 README（含 8 个翻译）中的 `93` 断言同步为 `94`，
+  `verify_doc_numbers.py` 全部一致，`day1_verify` 48 PASS / 0 FAIL。
+
 ### 2026-12-13 · B7 plugin_owner_wildcard：marketplace 来源策略（owner 通配）
 
 - **新模块 `ecosystem/marketplace_policy.py`**：`plugins.blockedMarketplaces`
