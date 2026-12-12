@@ -91,6 +91,41 @@ def test_blackboard_thread_safe():
     assert len(b.get_all()) == 8 * 50
 
 
+def test_blackboard_seed_code_map(tmp_path):
+    """团队协作共享代码地图: seed_code_map 构建知识图谱摘要并写入黑板。"""
+    (tmp_path / "mod_a.py").write_text(
+        "import mod_b\nclass Foo:\n    '''主类'''\n    def run(self):\n        return mod_b.helper()\n",
+        encoding="utf-8")
+    (tmp_path / "mod_b.py").write_text(
+        "def helper():\n    '''工具'''\n    return 1\n", encoding="utf-8")
+    b = Blackboard()
+    summary = b.seed_code_map(str(tmp_path))
+    # 返回了非空摘要
+    assert summary and "知识图谱" in summary
+    # 写入了黑板 code_map 键, 且 context_block 可见 (worker/acceptor 能读到)
+    assert "code_map" in b.get_all()
+    assert b.read("code_map") == summary
+    assert "code_map" in b.context_block()
+    # 摘要含核心枢纽符号 (mod_b.helper)
+    assert "helper" in summary
+
+
+def test_blackboard_seed_code_map_empty_failsafe(tmp_path):
+    """空工作区: seed_code_map 不崩 (fail-safe), 返回非空占位摘要。"""
+    b = Blackboard()
+    summary = b.seed_code_map(str(tmp_path))
+    # 空库返回占位文案, 仍写入黑板, 绝不抛异常
+    assert isinstance(summary, str)
+    assert "code_map" in b.get_all()
+
+
+def test_blackboard_seed_code_map_nonexistent_failsafe(tmp_path):
+    """不存在路径: seed_code_map 不崩 (fail-safe)。"""
+    b = Blackboard()
+    summary = b.seed_code_map(str(tmp_path / "nope"))
+    assert isinstance(summary, str)
+
+
 # ---------------------------------------------------------------- 协作流程 (注入 mock)
 
 def _fake_planner(goal):

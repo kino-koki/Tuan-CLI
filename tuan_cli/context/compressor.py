@@ -76,6 +76,7 @@ class CompressionResult:
     critical_lines_kept: int = 0      # 字节级保留的关键行数
     repeated_lines_collapsed: int = 0 # 被折叠的重复行数
     truncated: bool = False           # 是否因超长做了头尾截断
+    json_items_collapsed: int = 0     # JSON 数组中被折叠的重复元素数
 
     @property
     def ratio(self) -> float:
@@ -142,13 +143,16 @@ class Compressor:
         critical_kept = 0
         collapsed = 0
         truncated = False
+        json_collapsed = 0
         try:
-            compressed, critical_kept, collapsed, truncated = self._compress_inner(original)
+            compressed, critical_kept, collapsed, truncated, json_collapsed = \
+                self._compress_inner(original)
         except Exception:  # noqa: BLE001 —— 压缩器绝不因自身异常丢工具输出
             compressed = original
         # 兜底: 压缩后反而更长 (罕见) → 用原文
         if len(compressed) >= len(original):
             compressed = original
+            json_collapsed = 0
         return CompressionResult(
             original=original,
             compressed=compressed,
@@ -158,6 +162,7 @@ class Compressor:
             critical_lines_kept=critical_kept,
             repeated_lines_collapsed=collapsed,
             truncated=truncated,
+            json_items_collapsed=json_collapsed,
         )
 
     def retrieve(self, token: str) -> Optional[str]:
@@ -182,12 +187,24 @@ class Compressor:
     # -- 内部: 压缩主流程 --
 
     def _compress_inner(self, original: str) -> tuple:
-        """压缩主流程。返回 (压缩后文本, 关键行保留数, 折叠重复行数, 是否头尾截断)。"""
+        """压缩主流程。返回 (压缩文本, 关键行数, 折叠重复行数, 是否截断, JSON折叠数)。"""
         if not original.strip():
-            return original, 0, 0, False
+            return original, 0, 0, False, 0
         lines = original.splitlines()
         if not lines:
-            return original, 0, 0, False
+            return original, 0, 0, False, 0
+
+        # 0) JSON 结构化压缩 (对标 Headroom 招牌: 重复 JSON 数组压缩 90%+)。
+        # 优先尝试; 命中则直接把结构化冗余折叠掉, 不再走逐行折叠。
+        json_collapsed = 0
+        json_text, json_collapsed = self._compress_json(original)
+        if json_collapsed > 0 and len(json_text) < len(original):
+            # JSON 压缩已足够; 若仍超长再头尾截断
+            if len(json_text) > self.max_chars:
+                jlines, _tr = self._truncate_keeping_critical(json_text.splitlines())
+                json_text = "\n".join(jlines)
+            note = f"\n…[已保真压缩: JSON 折叠 {json_collapsed} 个重复元素]"
+            return json_text + note, 0, 0, False, json_collapsed
 
         # 1) 折叠重复行 + 逐行分类 (关键行保留标记)
         if self.collapse_repeats:
@@ -208,7 +225,96 @@ class Compressor:
             note = self._footer(critical_kept, collapsed, truncated)
             if len(text) + len(note) <= self.max_chars + len(note):
                 text = text + note
-        return text, critical_kept, collapsed, truncated
+        return text, critical_kept, collapsed, truncated, json_collapsed
+
+    def _compress_json(self, text: str) -> tuple:
+        """JSON 结构化压缩: 折叠重复数组元素 + 重复键结构。
+
+        对标 Headroom 的招牌能力 (重复 JSON 数组 90%+ 压缩)。仅当整段文本是
+        合法 JSON 且折叠确实减少体积时返回压缩文本; 否则返回 (原文, 0)。
+        保持结构可读 (LLM 能理解), 标注折叠计数; 原文仍可 retrieve 取回。
+        """
+        import json as _json
+
+        stripped = text.strip()
+        if not stripped or stripped[0] not in "[{":
+            return text, 0
+        try:
+            obj = _json.loads(stripped)
+        except (ValueError, TypeError):
+            return text, 0  # 非合法 JSON (截断的/流式) → 交给行折叠
+        collapsed_box = [0]
+
+        def _canon(v: Any) -> str:
+            try:
+                return _json.dumps(v, sort_keys=True, ensure_ascii=False)
+            except (TypeError, ValueError):
+                return repr(v)
+
+        def _emit(v: Any, depth: int) -> str:
+            ind = "  " * depth
+            if isinstance(v, dict):
+                if not v:
+                    return "{}"
+                inner = ", ".join(f"{k}: {_emit(val, depth + 1)}" for k, val in v.items())
+                return "{" + inner + "}"
+            if isinstance(v, list):
+                if not v:
+                    return "[]"
+                n = len(v)
+                # 大批同键结构对象数组 → 结构摘要 (Headroom 招牌: 同构对象 90%+)。
+                # 关键: 即使元素不完全相同 (如 ts 递变), 只要键集一致, 就把
+                # "恒定字段 + 变化字段范围" 总结成一行, 而非逐条列出。
+                if n >= 8 and all(isinstance(x, dict) for x in v):
+                    keysets = {tuple(sorted(x.keys())) for x in v}
+                    if len(keysets) == 1:
+                        keys = sorted(v[0].keys())
+                        const_fields: Dict[str, Any] = {}
+                        vary_fields: Dict[str, Any] = {}
+                        for k in keys:
+                            vals = [x.get(k) for x in v]
+                            first = vals[0]
+                            if all(x == first for x in vals):
+                                const_fields[k] = first
+                            else:
+                                vary_fields[k] = vals
+                        # 变化字段: 记录范围/唯一值数, 附首尾样例
+                        vary_desc = {}
+                        for k, vals in vary_fields.items():
+                            uniq = list(dict.fromkeys(_canon(x) for x in vals))
+                            if len(uniq) <= 3:
+                                vary_desc[k] = uniq
+                            else:
+                                vary_desc[k] = f"{uniq[0]} … {uniq[-1]} ({len(uniq)} 种)"
+                        collapsed_box[0] += n - 1
+                        return (f"[{n} 个同构对象 keys={keys}; 恒定={const_fields}; "
+                                f"变化={vary_desc}]")
+                # 折叠连续相同元素
+                parts: List[str] = []
+                i = 0
+                while i < n:
+                    canon = _canon(v[i])
+                    j = i + 1
+                    while j < n and _canon(v[j]) == canon:
+                        j += 1
+                    run = j - i
+                    if run > 1:
+                        parts.append(f"{_emit(v[i], depth + 1)}  ×{run}")
+                        collapsed_box[0] += run - 1
+                    else:
+                        parts.append(_emit(v[i], depth + 1))
+                    i = j
+                return "[" + ", ".join(parts) + "]"
+            # 标量
+            return _json.dumps(v, ensure_ascii=False)
+
+        try:
+            compact = _emit(obj, 0)
+        except Exception:  # noqa: BLE001
+            return text, 0
+        if collapsed_box[0] > 0 and len(compact) < len(text):
+            return compact, collapsed_box[0]
+        return text, 0
 
     def _collapse_lines(self, lines: List[str]) -> tuple:
         """折叠连续重复行 (归一化时间戳/空白后比较), 关键行原样保留。
