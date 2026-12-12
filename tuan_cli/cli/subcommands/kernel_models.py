@@ -287,6 +287,20 @@ def register_kernel_models(sub: Any) -> None:
     pdis.add_argument("name", help="插件名")
     pinf = psub.add_parser("info", help="查看插件详情 (manifest/skills/hooks/依赖/兼容性)")
     pinf.add_argument("name", help="插件名")
+    # marketplace: 对齐 Claude Code 的去中心化插件市场清单
+    pmkt = psub.add_parser(
+        "marketplace", help="插件 marketplace (对齐 Claude Code 的去中心化清单)")
+    mksub = pmkt.add_subparsers(dest="marketplace_cmd", required=True)
+    madd = mksub.add_parser(
+        "add", help="从 marketplace.json 安装插件 (或 --list-only 仅列出)")
+    madd.add_argument("source", help="marketplace.json 路径 / 目录 / URL")
+    madd.add_argument("--plugin", action="append", default=None,
+                      help="只处理指定插件 (可重复), 默认全量")
+    madd.add_argument("--list-only", action="store_true",
+                      help="只发现并校验, 不下载/不安装")
+    mval = mksub.add_parser(
+        "validate", help="校验本地 marketplace.json (保留名/重名/未知字段)")
+    mval.add_argument("source", help="marketplace.json 路径 / 目录")
     p.set_defaults(func="cmd_plugin")
 
     p = sub.add_parser("skill", help="技能管理")

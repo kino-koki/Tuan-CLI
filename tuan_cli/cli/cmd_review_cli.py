@@ -111,6 +111,47 @@ def cmd_security_review(args: Any) -> int:
     return cmd_review(args)
 
 
+# ---------------------------------------------------------------- ultrareview
+def cmd_ultrareview(args: Any) -> int:
+    """`tuan ultrareview [path] [--trust-workspace]` —— 深度评审 + 工作区信任门控。
+
+    对齐 Claude Code ``claude ultrareview`` 的非交互契约:
+    - CC 在 CI/输出重定向等**不可交互**环境若工作区未信任, 以
+      ``Error: Workspace not trusted`` 退出; 用 ``--trust-workspace`` 显式信任本次运行。
+    - Tuan 复用 ``cmd_review`` 引擎做本地深度评审 (跨文件语义面由 code_review 的
+      逻辑/复杂度扫描承担), 但**评审前**先过 ``WorkspaceTrust`` 门控:
+      未信任 (untrusted/unknown/limited) 且未带 ``--trust-workspace`` → 拒绝并退出码 1。
+    - ``--trust-workspace`` 仅放行**本次**运行, 不写入信任记录 (对齐 CC 语义:
+      单次运行信任, 不改变持久信任状态)。
+
+    CC 的 ultrareview 本体是 Anthropic 云会话上的多代理复现验证 (research
+    preview, 需 claude.ai 账户 + usage credits, 第三方 provider 不可用),
+    对本地离线 CLI 属 not_applicable; 此处只对齐**本地可验证**的信任门控面。
+    """
+    workspace = _workspace(args)
+    trust_ws = bool(getattr(args, "trust_workspace", False))
+
+    if not trust_ws:
+        try:
+            from ..core.workspace_trust import TrustLevel, WorkspaceTrust
+            trust = WorkspaceTrust(home_dir())
+            level = trust.check_trust(workspace)
+            if level != TrustLevel.TRUSTED:
+                console.print("[错误] Error: Workspace not trusted")
+                console.print(
+                    f"[提示] 工作区 {workspace} 信任级别为 {level}; "
+                    f"用 --trust-workspace 显式信任本次运行 (不改变持久信任状态), "
+                    f"或先用 tuan trust <path> 建立信任。"
+                )
+                return 1
+        except Exception as exc:  # noqa: BLE001
+            # 信任模块自身故障: fail-closed 拒绝评审, 不静默放行。
+            console.print(f"[错误] 工作区信任检查失败 (fail-closed): {exc}")
+            return 2
+
+    return cmd_review(args)
+
+
 # ---------------------------------------------------------------- simplify
 def cmd_simplify(args: Any) -> int:
     """`tuan simplify [--dry-run|--apply] [--threshold 0.7]` —— 简化冗余技能。"""

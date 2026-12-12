@@ -131,6 +131,7 @@ _CMD_SOURCES = {
     "cmd_harden": ".cmd_harden",
     "cmd_tui_parity": ".cmd_tui_parity",
     "cmd_claude_parity": ".cmd_claude_parity",
+    "cmd_drive": ".cmd_drive",  # /drive 长程驱动 (cmd_slash 显式派发, 此处登记保持测试可达性一致)
     "cmd_codedev": ".cmd_codedev",  # dev codedev 子命令组 (原顶级 tuan codedev)
     # ---- cmd_tutorial (任务驱动内置教程) ----
     "cmd_tutorial": ".cmd_tutorial",
@@ -146,6 +147,7 @@ _CMD_SOURCES = {
     # ---- cmd_review_cli (Claude Code 对齐 CLI 命令面: review/security-review/simplify/debug/batch) ----
     "cmd_review": ".cmd_review_cli",
     "cmd_security_review": ".cmd_review_cli",
+    "cmd_ultrareview": ".cmd_review_cli",
     "cmd_simplify": ".cmd_review_cli",
     "cmd_debug": ".cmd_review_cli",
     "cmd_batch": ".cmd_review_cli",

@@ -139,6 +139,27 @@ def register_misc_compat(sub: Any) -> None:
     p.add_argument("--workspace", default=None, help="工作区目录 (默认当前目录)")
     p.set_defaults(func="cmd_security_review", security=True)
 
+    # ---- ultrareview: CC claude ultrareview [--trust-workspace] 的非交互对齐 ----
+    p = sub.add_parser(
+        "ultrareview",
+        help="深度自动代码评审 (Claude Code ultrareview 对齐: 工作区信任门控 + 深度扫描)",
+    )
+    p.add_argument("path", nargs="?", default="", help="评审路径 (目录或文件, 默认工作区)")
+    p.add_argument("--files", default="", help="逗号分隔的文件列表")
+    p.add_argument(
+        "--categories",
+        default=None,
+        help="评审类别 (security/logic/style/complexity, 逗号分隔; 默认全部)",
+    )
+    p.add_argument("--json", action="store_true", help="以 JSON 输出结构化结果")
+    p.add_argument("--workspace", default=None, help="工作区目录 (默认当前目录)")
+    p.add_argument(
+        "--trust-workspace",
+        action="store_true",
+        help="跳过工作区信任确认 (对齐 CC: 不可交互时显式信任本次运行)",
+    )
+    p.set_defaults(func="cmd_ultrareview")
+
     p = sub.add_parser(
         "simplify",
         help="简化冗余技能 (检测相似技能对, 提议合并; --apply 实际执行)",

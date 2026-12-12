@@ -393,9 +393,9 @@ class TestMatrixHonesty:
         # 纯深度修复：工具层能力补齐但命令层未覆盖、默认仍 off，
         # 所以状态仍是 partial —— 不把修好的侧门包装成进度。
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 10,
-            "gap": 25, "not_applicable": 8}
-        assert s["gaps"] == 25
+            "ahead": 10, "aligned": 46, "partial": 11,
+            "gap": 24, "not_applicable": 8}
+        assert s["gaps"] == 24
         assert s["fully_superior"] is False
         assert s["b_waves_done"] == ["B1"]
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False

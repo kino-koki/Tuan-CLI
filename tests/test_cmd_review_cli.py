@@ -92,6 +92,78 @@ def test_security_review_delegates(tmp_path, monkeypatch):
     assert seen["security"] is True
 
 
+# ---------------------------------------------------------------- cmd_ultrareview
+
+def test_ultrareview_untrusted_refuses(tmp_path, monkeypatch, capsys):
+    """CC 语义: 未信任工作区且无 --trust-workspace → Error: Workspace not trusted。"""
+    monkeypatch.setattr("tuan_cli.cli.cmd_review_cli.home_dir", lambda: str(tmp_path / "home"))
+    (tmp_path / "home").mkdir(exist_ok=True)
+
+    class _Trust:
+        def __init__(self, home):
+            pass
+
+        def check_trust(self, path):
+            return "untrusted"
+
+    monkeypatch.setattr("tuan_cli.core.workspace_trust.WorkspaceTrust", _Trust)
+    args = _Args(workspace=str(tmp_path), trust_workspace=False)
+    rc = crc.cmd_ultrareview(args)
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "Workspace not trusted" in out
+
+
+def test_ultrareview_trust_workspace_bypasses(tmp_path, monkeypatch):
+    """--trust-workspace 放行 (不调信任检查, 直接走 cmd_review)。"""
+    called = {}
+
+    def fake_review(args):
+        called["ws"] = getattr(args, "workspace", None)
+        return 0
+
+    monkeypatch.setattr(crc, "cmd_review", fake_review)
+    args = _Args(workspace=str(tmp_path), trust_workspace=True)
+    rc = crc.cmd_ultrareview(args)
+    assert rc == 0
+    assert called["ws"] == str(tmp_path)
+
+
+def test_ultrareview_trusted_delegates(tmp_path, monkeypatch):
+    """trusted 工作区正常放行到 cmd_review。"""
+    class _Trust:
+        def __init__(self, home):
+            pass
+
+        def check_trust(self, path):
+            return "trusted"
+
+    monkeypatch.setattr("tuan_cli.core.workspace_trust.WorkspaceTrust", _Trust)
+    called = {}
+    def fake_review(args):
+        called["ws"] = getattr(args, "workspace", None)
+        return 0
+
+    monkeypatch.setattr(crc, "cmd_review", fake_review)
+    args = _Args(workspace=str(tmp_path), trust_workspace=False)
+    rc = crc.cmd_ultrareview(args)
+    assert rc == 0
+    assert called["ws"] == str(tmp_path)
+
+
+def test_ultrareview_trust_failure_fail_closed(tmp_path, monkeypatch, capsys):
+    """信任检查模块自身故障 → fail-closed 拒绝 (返回 2), 不静默放行。"""
+    def boom(home):
+        raise RuntimeError("trust store corrupt")
+
+    monkeypatch.setattr("tuan_cli.core.workspace_trust.WorkspaceTrust", boom)
+    args = _Args(workspace=str(tmp_path), trust_workspace=False)
+    rc = crc.cmd_ultrareview(args)
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert "fail-closed" in out
+
+
 # ---------------------------------------------------------------- cmd_simplify
 
 def test_simplify_dry_run_no_proposals(tmp_path, monkeypatch, capsys):

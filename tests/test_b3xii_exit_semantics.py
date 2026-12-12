@@ -327,7 +327,7 @@ class TestModuleProbesAndHonestMatrix:
     def test_module_depth_still_honest(self):
         """非 gap 模块仍 0 个模块级探针 —— 不把 gap 探针混进这个数字。"""
         m = BD.module_depth_audit()
-        assert m["claimed"] == 66 and m["probe_verified"] == 0
+        assert m["claimed"] == 67 and m["probe_verified"] == 0
         assert m["runtime_verified_pct"] == 0.0
 
     def test_probe_failure_is_not_swallowed(self):
@@ -344,9 +344,9 @@ class TestModuleProbesAndHonestMatrix:
     def test_b_matrix_unchanged(self):
         s = BM.summary()
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 10,
-            "gap": 25, "not_applicable": 8}
-        assert s["gaps"] == 25
+            "ahead": 10, "aligned": 46, "partial": 11,
+            "gap": 24, "not_applicable": 8}
+        assert s["gaps"] == 24
         assert s["fully_superior"] is False
         assert s["b_waves_done"] == ["B1"]
         assert BM.validate() == []
@@ -359,7 +359,7 @@ class TestModuleProbesAndHonestMatrix:
 
     def test_gap_queue_unchanged(self):
         q = BD.gap_queue()
-        assert q["gaps"] == 25
+        assert q["gaps"] == 24
         assert q["by_wave"] == {
             "B10": 5, "B2": 1, "B3": 2, "B4": 1, "B5": 1,
-            "B6": 4, "B7": 7, "B8": 1, "B9": 3}
+            "B6": 4, "B7": 6, "B8": 1, "B9": 3}

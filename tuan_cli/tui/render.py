@@ -14,6 +14,74 @@ from .common import *  # noqa: F401,F403
 import logging
 log = logging.getLogger(__name__)
 
+# statusline 自定义命令输出的显示宽度上限 (对齐 CC statusLine 的截断语义)。
+_SL_MAX_WIDTH = 120
+
+# ANSI 转义序列: CSI (颜色/SGR) + OSC (超链接/标题, 以 BEL 或 ST 结尾)。
+# 覆盖 CC statusLine 的 ANSI 颜色 (\\033[32m) 与 OSC 8 超链接
+# (\\033]8;;url\\033\\, 可能以 \\a 或 ESC\\ 结尾)。序列整体不计宽度。
+_SL_ESC_RE = re.compile(
+    r"\x1b\[[0-9;?]*[a-zA-Z]"     # CSI (SGR/光标)
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC (超链接/标题), BEL 或 ST 结尾
+)
+
+
+def _sl_ansi_aware_clip(text: str, max_width: int) -> str:
+    """按**显示宽度**裁剪 statusline 输出, 保留 ANSI 转义序列完整。
+
+    CC statusLine 的自定义命令可用 ANSI 颜色 / OSC 8 超链接 (见 CC 文档
+    "What your script can output"); 若按**字符**截断会切断转义序列
+    (如 ``\\x1b[32`` 只剩一半) → 底栏出现乱码并破坏颜色。这里逐个扫描:
+    CSI/OSC 序列整体保留、不计宽度; 可见字符按显示宽度 (CJK/全角记 2 列)
+    累计, 超过预算即停, 绝不落在转义序列中间。
+    """
+    out: list[str] = []
+    w = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        m = _SL_ESC_RE.match(text, i)
+        if m:
+            out.append(m.group(0))
+            i = m.end()
+            continue
+        ch = text[i]
+        cw = _sl_char_width(ch)
+        if w + cw > max_width:
+            break
+        out.append(ch)
+        w += cw
+        i += 1
+    return "".join(out)
+
+
+def _sl_char_width(ch: str) -> int:
+    """单字符显示宽度: 组合字符 0, CJK/全角 2, 其余 1 (与 AnsiEngine 一致)。"""
+    import unicodedata
+    if unicodedata.combining(ch):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def _sl_pick_line(text: str) -> str:
+    """从 statusline 命令输出中取**最后一行** (CC 契约: 每个 echo 显示一行)。
+
+    tuan 底栏是单行布局, 无法逐行堆叠 CC 的多行输出; 命令通常把最终状态
+    放在最后一行 (如进度条/汇总), 故取最后一行避免多行被压平丢信息。
+    """
+    return text.strip().splitlines()[-1] if text.strip() else ""
+
+
+def _sl_pad_segment(segment: str, padding: int) -> str:
+    """按 CC statusLine.padding 给状态行文字左右各留 N 列空白。
+
+    CC 语义: ``padding`` 是状态行文字与屏幕边缘之间的空白列数, 左右对称。
+    返回可直接显示的单行文本 (含空白, 不含 ANSI 转义由调用方保证)。
+    """
+    n = max(0, int(padding or 0))
+    pad = " " * n
+    return f"{pad}{segment}{pad}"
+
 
 class RenderMixin:
     """渲染域: 对话/头部/底栏/面板/斜杠菜单/确认卡/markdown。"""
@@ -183,14 +251,20 @@ class RenderMixin:
         return ctx
 
     def _statusline_segment(self) -> str:
-        """自定义底栏片段 (/statusline <命令>): 后台执行 + 15s 缓存。
+        """自定义底栏片段 (/statusline <命令>): 后台执行 + 可配置刷新间隔。
 
         渲染线程只读取缓存字符串; 到点后在守护线程里跑命令 (3s 超时),
         因此慢命令/坏命令都不会卡住界面 (管道清理问题也隔离在该线程内)。
+        刷新间隔对齐 CC statusLine.refreshInterval (prefs.statusline_refresh,
+        默认 15s, 最小 1s)。
         """
         try:
             from ..ui import prefs as _prefs
             cmd = _prefs.statusline_command()
+            pad = _prefs.statusline_padding()
+            # CC statusLine.refreshInterval: 每 N 秒重跑命令 (最小 1s)。
+            # tuan 无 CC 的事件通道, 用可配置轮询近似 event-driven + timer。
+            _refresh = _prefs.statusline_refresh()
         except Exception as exc:  # noqa: BLE001 - 偏好不可用时不显示自定义段
             log.debug("RenderMixin._statusline_segment(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return ""
@@ -207,7 +281,7 @@ class RenderMixin:
         if th is not None and th.is_alive():
             return self._sl_text
         if now >= self._sl_next:
-            self._sl_next = now + 15.0
+            self._sl_next = now + max(1.0, float(_refresh))
 
             def _run() -> None:
                 try:
@@ -245,7 +319,15 @@ class RenderMixin:
                         capture_output=True, timeout=3, env=env,
                     )
                     text = (proc.stdout or "").strip()
-                    self._sl_text = " ".join(text.split())[:120]
+                    # CC statusLine 契约: 输出可为多行 + ANSI 颜色 + OSC 8 链接。
+                    # tuan 底栏单行布局 → 取最后一行 (命令最终状态通常在其上),
+                    # 并按**显示宽度**裁剪 (ANSI 感知: 转义序列整体保留不计宽,
+                    # 绝不切断转义导致颜色/链接损坏)。CC 的 statusLine.padding
+                    # 让文字左右各留 N 空格, 故可用宽度 = COLUMNS-4-2*N。
+                    _pad = max(0, int(pad or 0))
+                    _budget = max(1, _SL_MAX_WIDTH - 2 * _pad)
+                    self._sl_text = _sl_ansi_aware_clip(
+                        _sl_pick_line(text), _budget)
                 except Exception:  # noqa: BLE001 - 命令失败/超时 → 不显示
                     self._sl_text = ""
                 if self._app is not None:
@@ -1517,10 +1599,16 @@ class RenderMixin:
                 left.append(("class:shellmode", f" · {git_branch.replace(' ', '')}"))
 
             # 自定义状态行片段 (/statusline <命令>, Claude Code statusline 同款):
-            # 后台执行 + 15s 缓存, 输出截断 120 字符, 显示为次要色。
+            # 后台执行 + 15s 缓存, 输出按显示宽度裁剪 (ANSI 感知), 显示为次要色。
+            # CC statusLine.padding: 状态行文字左右各留 N 列空白。
             _sl_seg = self._statusline_segment()
             if _sl_seg:
-                left.append(("class:textdim", f" | {_sl_seg}"))
+                try:
+                    from ..ui import prefs as _sl_prefs
+                    _sl_pad_n = int(_sl_prefs.statusline_padding() or 0)
+                except Exception:  # noqa: BLE001 - 偏好不可用时按无 padding
+                    _sl_pad_n = 0
+                left.append(("class:textdim", f" | {_sl_pad_segment(_sl_seg, _sl_pad_n)}"))
 
             # Super-Agent 活动提示: 绑定引擎有存活 Worker 或待人工处理项时,
             # 在底栏左端追加轻量徽标 (让"后台自主任务"对用户可见, 而非隐藏)。

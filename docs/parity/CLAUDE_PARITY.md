@@ -7,7 +7,7 @@
 | 计划起始 | 2026-11-07（B1） |
 | 性质 | 全模块能力对照 → 找缺口 → 分轮补齐 → 在安全维度反超 → 每轮可机器核验 |
 | 覆盖 | **14 个功能域 / 99 个模块 / 12 个轮次**（A 线 2 轮 + B 线 10 轮） |
-| 当前结论 | **尚未「完全超越」**；25 个缺口、第三方自适应红队未做。详见 §3 硬判据与 §12（B2 落地） |
+| 当前结论 | **尚未「完全超越」**；24 个缺口、第三方自适应红队未做。详见 §3 硬判据与 §12（B2 落地） |
 | 机器入口 | `tuan claude parity` / `--gaps` / `--probes` / `--report-json` |
 | 归属 | `NOTICE` 第 14 条（专有产品，仅做行为契约对标） |
 
@@ -219,8 +219,8 @@ fully_superior = (
 | 模块 | 状态 | 轮次 | 上游参照 / 判定依据 | 证据 |
 |---|---|---|---|---|
 | `plugin_manifest` | 部分 | B7 | plugin.json / .claude-plugin — 有组件注册表与 plugin SDK，但无与 CC 对等的 plugin.json 清单模型 | `registry.py`, `plugin_sdk.py` |
-| `plugin_marketplace` | 部分 | B7 | Plugins & Marketplaces — 已实现 `.claude-plugin/marketplace.json` 清单发现/解析/校验 (PluginSource 全部 source 类型) + 获取通道 + `tuan plugin marketplace add\|validate` CLI 接线与端到端安装；仍缺更新/移除、sha256 固定、owner 通配 | `marketplace.py`, `cmd_services.py`, `parser_commands.py`, `test_plugin_marketplace.py` |
-| `plugin_sha256_pin` | **缺口** | B7 | plugin source pinned by sha256 (v2.1.224+) — 缺 HTTPS zip 安装 + sha256 固定 | `repro_build.py` |
+| `plugin_marketplace` | 部分 | B7 | Plugins & Marketplaces — 已实现 `.claude-plugin/marketplace.json` 清单发现/解析/校验 (PluginSource 全部 source 类型) + 获取通道 + `tuan plugin marketplace add\|validate` CLI 接线与端到端安装；仍缺更新/移除、owner 通配 | `marketplace.py`, `cmd_services.py`, `kernel_models.py`, `test_plugin_marketplace.py` |
+| `plugin_sha256_pin` | 部分 | B7 | plugin source pinned by sha256 (v2.1.224+) — 已实现 marketplace 条目 sha256 pin: `PluginEntry.pin` 解析 (sha256/pin key) + `normalize_pin` 规范化 + `check_sha256_pin` 下载后校验 (不匹配拒绝) + `validate_marketplace` 报告 pin 格式非法 + CLI 展示 pin 状态；仍缺 github/git-subdir 直取 (非回退 archive) 时对 clone 内容的 pin 校验、相对路径条目的内容哈希 (仅下载类校验) | `marketplace.py`, `cmd_services.py`, `test_plugin_marketplace.py` |
 | `plugin_owner_wildcard` | **缺口** | B7 | owner/* marketplace wildcards (v2.1.223+) — 缺 strictKnownMarketplaces / blockedMarketplaces 的 owner 通配 | `registry.py` |
 | `plugin_init_validate` | **缺口** | B7 | claude plugin init / validate / eval — 缺脚手架与清单校验命令 | `cmd_ecosystem.py` |
 | `plugin_lsp` | **缺口** | B7 | Plugin LSP Support — 缺插件声明的 LSP server 接线 | `` |
@@ -308,7 +308,7 @@ fully_superior = (
 
 ---
 
-## 5. 差距队列（25 个，按轮次）
+## 5. 差距队列（24 个，按轮次）
 
 `tuan claude parity --gaps` 实时输出同一份清单；`--report-json` 供 CI 消费。
 
@@ -334,13 +334,12 @@ fully_superior = (
 | B7 | 插件与市场 | `plugin_init_validate` |
 | B7 | 插件与市场 | `plugin_lsp` |
 | B7 | 插件与市场 | `plugin_owner_wildcard` |
-| B7 | 插件与市场 | `plugin_sha256_pin` |
 | B8 | 模式与上下文 | `idle_compaction` |
 | B9 | 可观测 / 模型 / 成本 | `cost_budget` |
 | B9 | 安全扫描与审计 | `safety_event_otel` |
 | B9 | 会话 / 无头 / SDK | `agent_sdk` |
 
-按轮次（**上表只列 gap**）：B10 5 个、B2 1 个、B3 2 个、B4 1 个、B5 1 个、B6 4 个、B7 7 个、B8 1 个、B9 3 个。
+按轮次（**上表只列 gap**）：B10 5 个、B2 1 个、B3 2 个、B4 1 个、B5 1 个、B6 4 个、B7 6 个、B8 1 个、B9 3 个。
 若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B3 2、B4 2、B5 1、B6 4、B7 10、B8 1、B9 5、B10 6，合计 36 —— 两种口径此前被混写，这里分开列清楚。
 
 ---
@@ -425,7 +424,7 @@ B1 不是只写计划。审计 `hooks/manager.py` 时发现两个与 CC `onFailu
 
 1. **最大落后项没修**：`os_sandbox` / `network_default_deny` / `credential_masking` / `worktree_sandbox_escape` 都在 B2。Claude Code 有 OS 级强制沙箱；Tuan 的 `--isolation` 是可选的 engine/process 级，`local` 后端 `enforced=False`。**不要因为本轮 6 个探针全绿就以为安全边界已经对齐**。
 2. **`deny_network_by_default` 出厂仍是 `false`**（前 13 轮保留）。翻 true 是破坏性行为变更，B2 会给迁移开关，需要显式迁移开关。
-3. **`fully_superior=false`**：25 个缺口、B 轮完成 B1 且 **B2 部分落地**（未全清，`b_waves_done` 仍只有 B1）、第三方自适应红队未做。判据 5 项里只有 2 项为真。
+3. **`fully_superior=false`**：24 个缺口、B 轮完成 B1 且 **B2 部分落地**（未全清，`b_waves_done` 仍只有 B1）、第三方自适应红队未做。判据 5 项里只有 2 项为真。
 4. **`not_applicable` **：云会话 / self-hosted runner / Chrome / Channels / 语音 / 网关 / 1M 上下文 / effort / feature flags 共 8 项，标注为不适用。
 5. **版本口径**：官方 changelog 按日期组织不写版本号，版本号取自 GitHub release 归档；若后续出新版本，先更新基线再谈超越。
 6. **探针是内部证据，不是第三方证明**：六维探针真调现有代码，但仍是自测。静态基准 / 自建 fuzz / CI gate 都不能替代自适应红队。

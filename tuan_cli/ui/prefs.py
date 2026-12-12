@@ -29,6 +29,8 @@ _lock = threading.Lock()
 _ui_cache: Optional[dict[str, Any]] = None
 _vim_mode: Optional[bool] = None
 _statusline: Optional[str] = None
+_statusline_padding: Optional[int] = None
+_statusline_refresh: Optional[int] = None
 _listeners: list[Any] = []
 
 
@@ -152,6 +154,65 @@ def set_statusline_command(cmd: str) -> None:
         _write_ui_section({"statusline_command": val})
 
 
+def statusline_padding() -> int:
+    """Claude Code statusLine ``padding`` (状态行文字左右各留 N 空格)。
+
+    默认 0 (无填充)。CC 语义: 状态行文字与屏幕边缘之间保留 N 列空白,
+    且可用宽度 = COLUMNS - 4 - 2*N (见 CC 文档 "Size output to the terminal")。
+    """
+    global _statusline_padding, _ui_cache
+    with _lock:
+        if _statusline_padding is None:
+            if _ui_cache is None:
+                _ui_cache = _read_ui_section()
+            _statusline_padding = int(_ui_cache.get("statusline_padding", 0) or 0)
+        return _statusline_padding
+
+
+def set_statusline_padding(n: int) -> None:
+    """设置 statusLine padding (非负整数); TUI 下一次刷新即采用。
+
+    持久化到 config.yaml 的 ui 段 (跨重启生效)。写盘失败仅内存生效。
+    """
+    global _statusline_padding, _ui_cache
+    val = max(0, int(n or 0))
+    with _lock:
+        _statusline_padding = val
+        if _ui_cache is not None:
+            _ui_cache["statusline_padding"] = _statusline_padding
+        _write_ui_section({"statusline_padding": val})
+
+
+def statusline_refresh() -> int:
+    """Claude Code statusLine ``refreshInterval`` (每 N 秒重跑命令)。
+
+    默认 15 (tuan 底栏历史缓存间隔; CC 默认无 timer, 但 tuan 无事件通道,
+    故用固定轮询近似 CC 的 event-driven + refreshInterval 组合)。
+    CC 契约最小值 1 (见文档 "The minimum is 1")。
+    """
+    global _statusline_refresh, _ui_cache
+    with _lock:
+        if _statusline_refresh is None:
+            if _ui_cache is None:
+                _ui_cache = _read_ui_section()
+            _statusline_refresh = max(1, int(_ui_cache.get("statusline_refresh", 15) or 15))
+        return _statusline_refresh
+
+
+def set_statusline_refresh(n: int) -> None:
+    """设置 statusLine refreshInterval (>=1 秒); TUI 下一次刷新即采用。
+
+    持久化到 config.yaml 的 ui 段 (跨重启生效)。写盘失败仅内存生效。
+    """
+    global _statusline_refresh, _ui_cache
+    val = max(1, int(n if n is not None else 15))
+    with _lock:
+        _statusline_refresh = val
+        if _ui_cache is not None:
+            _ui_cache["statusline_refresh"] = _statusline_refresh
+        _write_ui_section({"statusline_refresh": val})
+
+
 def add_listener(fn: Callable[[bool], None]) -> None:
     """注册 vim 模式变更回调 (弱引用, 绑定方法被回收后自动清理)。"""
     try:
@@ -165,9 +226,11 @@ def add_listener(fn: Callable[[bool], None]) -> None:
 
 def reset_for_tests() -> None:
     """清空运行时状态与监听器 (供测试隔离)。"""
-    global _ui_cache, _vim_mode, _statusline
+    global _ui_cache, _vim_mode, _statusline, _statusline_padding, _statusline_refresh
     with _lock:
         _ui_cache = None
         _vim_mode = None
         _statusline = None
+        _statusline_padding = None
+        _statusline_refresh = None
         _listeners.clear()

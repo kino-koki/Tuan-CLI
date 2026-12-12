@@ -68,9 +68,14 @@ class TestBaseline:
         # 它本来就是 partial，推进它不减少缺口，不许靠改口径凑数。
         # B7 推进（**不是放宽**）：plugin_marketplace 从 gap 变 partial
         # (marketplace.py 实现清单发现/校验/获取 + CLI 接线), gap 26→25。
+        # B7 再推进（**不是放宽**）：plugin_sha256_pin 从 gap 变 partial
+        # (marketplace.py 加 PluginEntry.pin 解析 + normalize_pin 规范化 +
+        # check_sha256_pin 下载后校验 + validate_marketplace 报告格式非法),
+        # gap 25→24; 该模块进入非 gap/na 统计, claimed/path_ok/note_present
+        # 各 66→67, B7 波 7→6。
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 10,
-            "gap": 25, "not_applicable": 8}
+            "ahead": 10, "aligned": 46, "partial": 11,
+            "gap": 24, "not_applicable": 8}
 
     def test_domain_counts_sum(self):
         s = pc.claude_parity_report()["matrix"]
@@ -462,5 +467,5 @@ class TestCli:
 
     def test_gaps_listing(self, capsys):
         _, out = self._run(capsys, gaps=True)
-        assert "待补齐队列 (25)" in out   # B7 plugin_marketplace gap→partial 后
+        assert "待补齐队列 (24)" in out   # B7 plugin_sha256_pin gap→partial 后
         assert "B2" in out and "os_sandbox" in out

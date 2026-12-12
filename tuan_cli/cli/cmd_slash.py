@@ -1366,23 +1366,41 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
             ui.info(f"键位读取失败: {exc}")
     elif head == "/statusline":
         # 自定义状态行 (Claude Code statusline 同款): 无参显示当前命令,
-        # 带参设置 (后台执行输出到底栏, 15s 刷新), 空串清除。持久化到 config.yaml。
+        # 带参设置 (后台执行输出到底栏, 刷新间隔可配), 空串清除。持久化到 config.yaml。
         try:
             from ..ui import prefs as _sp
-            if arg.strip() == "":
+            _tail = arg.strip()
+            if _tail == "":
                 cur = _sp.statusline_command()
                 if cur:
                     ui.info(f"当前状态行命令: {cur}")
-                    ui.info("清除: /statusline (带空串参数会报错, 用 /statusline off)")
+                    ui.info(f"padding: {_sp.statusline_padding()}, refresh: {_sp.statusline_refresh()}s")
+                    ui.info("清除: /statusline off; 调 padding: /statusline padding <N>; 调刷新: /statusline refresh <N>")
                 else:
                     ui.info("未设置自定义状态行 (内置状态栏生效)")
                     ui.info("设置: /statusline <shell命令>, 清除: /statusline off")
-            elif arg.strip().lower() == "off":
+            elif _tail.lower() == "off":
                 _sp.set_statusline_command("")
                 ui.info("已清除自定义状态行, 恢复内置状态栏")
+            elif _tail.lower().startswith("padding "):
+                _v = _tail.split(maxsplit=1)[1].strip()
+                try:
+                    _n = int(_v)
+                    _sp.set_statusline_padding(_n)
+                    ui.info(f"状态行 padding 已设为 {max(0, _n)} (左右各留列数, 对齐 CC statusLine.padding)")
+                except ValueError:
+                    ui.info(f"padding 需要整数, 收到: {_v!r}")
+            elif _tail.lower().startswith("refresh "):
+                _v = _tail.split(maxsplit=1)[1].strip()
+                try:
+                    _n = int(_v)
+                    _sp.set_statusline_refresh(_n)
+                    ui.info(f"状态行刷新间隔已设为 {max(1, _n)}s (对齐 CC statusLine.refreshInterval, 最小 1s)")
+                except ValueError:
+                    ui.info(f"refresh 需要整数(秒), 收到: {_v!r}")
             else:
-                _sp.set_statusline_command(arg.strip())
-                ui.info(f"状态行命令已设置: {arg.strip()} (输出显示在底栏, 15s 刷新)")
+                _sp.set_statusline_command(_tail)
+                ui.info(f"状态行命令已设置: {_tail} (输出显示在底栏, 刷新 {_sp.statusline_refresh()}s)")
                 ui.info("清除: /statusline off")
         except Exception as exc:  # noqa: BLE001 - 状态行异常不阻断命令
             ui.info(f"状态行设置失败: {exc}")

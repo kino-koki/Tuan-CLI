@@ -453,6 +453,7 @@ def _plugin_cmd_marketplace(manager: Any, args: Any) -> int:
         load_marketplace,
         load_marketplace_from_url,
         MarketplaceError,
+        normalize_pin,
         validate_marketplace,
     )
 
@@ -497,7 +498,8 @@ def _plugin_cmd_marketplace(manager: Any, args: Any) -> int:
                   + (f"  (owner: {manifest.owner})" if manifest.owner else "")
                   + f"  — {len(manifest.plugins)} 插件条目")
     for msg in messages:
-        if msg.startswith(("marketplace 名", "插件条目重名")):
+        if msg.startswith(("marketplace 名", "插件条目重名",
+                           "sha256 pin 格式非法")):
             console.print(f"[red]{msg}[/red]")
         else:
             console.print(f"[yellow]warn: {msg}[/yellow]")
@@ -530,11 +532,18 @@ def _plugin_cmd_marketplace(manager: Any, args: Any) -> int:
 
     for (entry, local_path) in discovered:
         src_desc = describe_source(entry.source)
+        pin_mark = ""
+        if entry.pin:
+            try:
+                normalize_pin(entry.pin)
+                pin_mark = "  [cyan]sha256:已固定[/cyan]"
+            except MarketplaceError:
+                pin_mark = "  [red]sha256:格式非法[/red]"
         if local_path is not None:
-            console.print(f"  [green]{entry.name}[/green]  {src_desc}  "
-                          f"[dim](本地 {local_path})[/dim]")
+            console.print(f"  [green]{entry.name}[/green]  {src_desc}"
+                          f"{pin_mark}  [dim](本地 {local_path})[/dim]")
         else:
-            console.print(f"  [green]{entry.name}[/green]  {src_desc}")
+            console.print(f"  [green]{entry.name}[/green]  {src_desc}{pin_mark}")
 
     if getattr(args, "list_only", False):
         console.print("[dim]--list-only: 仅发现, 未安装[/dim]")

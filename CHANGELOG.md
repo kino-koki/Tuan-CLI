@@ -67,6 +67,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 测试：`tests/test_tui_statusline.py` 新增 5 项（无 agent 基础上下文 / model-cost-turns
   字段 / context 占比 / cost 异常降级 / 子进程从 stdin 读到嵌套 JSON），共 14 项全绿。
 
+### 2026-12-13 · B10 statusline：stdout 契约对齐（多行取末行 + ANSI 感知宽度裁剪）
+
+- **CC statusLine 输出契约修正**：CC 文档明确 statusLine 命令输出**不是**
+  `type:"text"`/`segments` 结构化 JSON（此前误记，已修正）——真实契约是「每个 echo
+  显示一行 + ANSI 颜色 + OSC 8 超链接」。`_statusline_segment()` 现在经
+  `_sl_pick_line` 取**最后一行**（tuan 底栏单行布局，命令最终状态通常在其上），
+  再经 `_sl_ansi_aware_clip` 按**显示宽度**裁剪：
+  - `_SL_ESC_RE` 识别 CSI（颜色/SGR）+ OSC（超链接，BEL/ST 结尾）序列，**整体保留
+    不计宽**，绝不切断转义导致颜色/链接损坏；
+  - CJK/全角字符记 2 列（`_sl_char_width`），按显示宽度而非字符数截断。
+- 测试：`tests/test_tui_statusline.py` 新增 8 项（多行取末行 / 单行 / 空 /
+  保留 ANSI 颜色 / 保留 OSC 8 链接 / 不切断转义 / CJK 宽度 / 不截断），
+  共 22 项全绿。
+
+### 2026-12-13 · B10 statusline：statusLine.padding 配置（左右留白）
+
+- **CC `statusLine.padding` 对齐**：CC 配置形如
+  `{"statusLine": {"type":"command","command":"...","padding":2}}`，`padding` 是状态行
+  文字与屏幕边缘之间的空白列数（左右对称）。此前 tuan 只有裸命令字符串、无任何留白。
+  - `tuan_cli/ui/prefs.py`：新增 `statusline_padding()` / `set_statusline_padding()`，
+    持久化到 `config.yaml` 的 `ui.statusline_padding`，默认 `0`，负数钳到 `0`；
+    `reset_for_tests()` 一并清理缓存。
+  - `tuan_cli/tui/render.py`：新增 `_sl_pad_segment(segment, padding)` 纯函数（左右对称
+    填充，负值/空段安全），`_render_footer()` 消费点对 statusline 片段应用；裁剪预算
+    随之收窄为 `_SL_MAX_WIDTH - 2*padding`（对齐 CC 可用宽度 `COLUMNS - 4 - 2*padding`），
+    使填充后的整行不超出底栏显示宽度。
+- 测试：`tests/test_tui_statusline.py` 新增 8 项（prefs 默认 0 / 读写 / 负数钳位 /
+  持久化；`_sl_pad_segment` 填充 / 默认 0 / 负数钳位 / 空段），共 30 项全绿。
+- 矩阵：`statusline` 仍为 `STATUS_GAP`（`refreshInterval`、`hideVimModeIndicator`、
+  估算型 `used_percentage` 仍缺），`gap: 25` / `aligned: 46` 快照未动。
+
+### 2026-12-13 · B10 statusline：statusLine.refreshInterval（可配置刷新间隔）
+
+- **CC `statusLine.refreshInterval` 对齐**：CC 文档「The minimum is 1」——每 N 秒
+  重跑命令（最小 1s），叠加在事件驱动更新之上；当前 tuan 固定 15s 缓存、无配置。
+  - `tuan_cli/ui/prefs.py`：新增 `statusline_refresh()` / `set_statusline_refresh()`，
+    持久化到 `config.yaml` 的 `ui.statusline_refresh`，默认 `15`，最小钳到 `1`；
+    `reset_for_tests()` 一并清理缓存。
+  - `tuan_cli/tui/render.py`：`_statusline_segment()` 的刷新预算 `_sl_next` 由
+    固定 `15.0` 改为 `prefs.statusline_refresh()`（tuan 无 CC 的事件通道，用可配置
+    轮询近似 CC 的 event-driven + timer 组合，行为向后兼容默认 15s）。
+  - `tuan_cli/cli/cmd_slash.py`：`/statusline refresh <N>` 子命令设置间隔，
+    `/statusline padding <N>` 子命令设置留白，无参显示当前 command/padding/refresh。
+- **契约纠偏**：核实 CC 官方 statusline 文档——`statusLine` 是**单个配置对象**
+  `{type, command, padding, refreshInterval, hideVimModeIndicator}`，多行来自**单命令
+  多行输出**（each echo displays as a separate row）而非多命令叠加。此前 note 把
+  「多命令组合」列为剩余缺口是**假想缺口**，已据实修正。
+- 测试：`tests/test_tui_statusline.py` 新增 6 项（prefs 默认 15 / 读写 / 0 钳 1 /
+  负钳 1 / 持久化；`_sl_next` 由 refreshInterval 驱动），共 36 项全绿。
+- 矩阵：`statusline` 仍为 `STATUS_GAP`（`hideVimModeIndicator`、估算型
+  `used_percentage`、部分 CC 数据字段未注入仍缺），`gap: 25` / `aligned: 46`
+  快照未动。
+
 ### 2026-12-13 · B9 agent_sdk：可嵌入公开 Python Agent SDK 门面
 
 - **`tuan_cli.sdk`（新）**：对标 Claude Code Agent SDK `query()` 的**进程内**
@@ -127,7 +180,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   按 `index` 还原顺序并校验条数；`KnowledgeBase.retrieve()` 在嵌入端点不可用时
   降级为空结果而不是把异常抛进对话主流程。
 - **审计脱敏**：敏感键下的容器整棵子树打码（`{"password": {"value": "..."}}`
-  旧实现内层键不敏感会漏明文），保留结构便于排障。
+  旧实现内层键不敏感会漏明文），保留结构便于排障；HTML 报告的标题/事件类型/
+  payload 全部 HTML 转义（旧实现原样拼接，审计载荷里的 `<script>` 会在浏览器
+  打开报告时执行 —— 存储型 XSS）。
 - **会话/索引/视觉**：`SessionStore.fork()` 不再创建 `sessions/sessions` 空目录；
   会话文件在列举与读取之间被删除时容错；`FastFileIndex` 对坏缓存（合法 JSON
   但非对象）、只读缓存目录、workspace 外路径全部安全降级；图片编码先 `stat`
@@ -136,11 +191,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   （中文 Windows 的 GBK 提示不再抛 UnicodeDecodeError）；`build_argv` 在
   Windows 剥掉 `shlex` 保留的外层引号（否则 gh 收到字面引号）；扩散客户端
   multipart 结束分隔符去掉多余的 CRLF（严格解析器会看到一个空 part）。
+- **TUI 渲染**：渲染上下文取 cwd 失败时不再 `except Exception: pass`，改为
+  debug 留痕（安全链「禁止静默吞异常」扫描恢复通过）。
 - **测试**：新增 `test_ipc_client_robustness.py` / `test_cron_panel.py` /
   `test_cron_schedule_jump.py` / `test_knowledge_embeddings.py` /
-  `test_session_store_fork.py` / `test_safety_score_cache.py`，并扩充
-  audit/vision/guard/fast-index 回归；守卫与变更模块组合批次 516+ 用例通过
-  （唯一剩余失败为 HEAD 已有的 MagicMock-kernel 沙箱回落用例）。
+  `test_session_store_fork.py` / `test_safety_score_cache.py` /
+  `test_audit_report_html.py` / `test_diffusion_client_helpers.py`，并扩充
+  audit/vision/guard/gh/fast-index 回归。**全量套件按 8 个分片串行跑完 578 个
+  测试文件：10,902 passed / 49 skipped / 0 failed**（单进程整跑会被环境里的
+  共享状态写入与 worker 崩溃打断，分片跑法同时消除了这两类干扰）。
 
 ### 2026-12-12 · B9 otel_metrics 收尾：标准 OTel exporter 接线 + 可达性
 

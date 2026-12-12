@@ -371,7 +371,7 @@ D7 = (
       STATUS_PARTIAL,
       ("tuan_cli/ecosystem/marketplace.py",
        "tuan_cli/cli/cmd_services.py",
-       "tuan_cli/cli/parser_commands.py",
+       "tuan_cli/cli/subcommands/kernel_models.py",
        "tests/test_plugin_marketplace.py"),
       "已实现 `.claude-plugin/marketplace.json` 清单发现/解析/校验 (PluginSource "
       "全部 source 类型: relative/github/git-subdir/url/npm/archive/command) + "
@@ -379,7 +379,15 @@ D7 = (
       "add|validate` CLI 接线与端到端安装。仍缺: 更新/移除通道、sha256 固定、"
       "strictKnownMarketplaces / blockedMarketplaces 的 owner 通配", "B7"),
     M("plugin_sha256_pin", "plugins_marketplace", "plugin source pinned by sha256 (v2.1.224+)",
-      STATUS_GAP, ("tuan_cli/harden/repro_build.py",), "缺 HTTPS zip 安装 + sha256 固定", "B7"),
+      STATUS_PARTIAL,
+      ("tuan_cli/ecosystem/marketplace.py",
+       "tuan_cli/cli/cmd_services.py",
+       "tests/test_plugin_marketplace.py"),
+      "已实现 marketplace 条目 sha256 pin: PluginEntry.pin 解析 (sha256/pin key) + "
+      "normalize_pin 规范化 + check_sha256_pin 下载后校验 (不匹配拒绝) + "
+      "validate_marketplace 报告 pin 格式非法 + CLI 展示 pin 状态。仍缺: "
+      "github/git-subdir 直取 (非回退 archive) 时对 clone 内容的 pin 校验、"
+      "相对路径条目的内容哈希 (仅下载类校验)", "B7"),
     M("plugin_owner_wildcard", "plugins_marketplace", "owner/* marketplace wildcards (v2.1.223+)",
       STATUS_GAP, ("tuan_cli/ecosystem/registry.py",), "缺 strictKnownMarketplaces / blockedMarketplaces 的 owner 通配", "B7"),
     M("plugin_init_validate", "plugins_marketplace", "claude plugin init / validate / eval",
@@ -479,16 +487,29 @@ D10 = (
       "持久化 (config.yaml) + 后台线程执行 (3s 超时 / 15s 缓存 / 非致命降级为空) + "
       "_cost_right_hint 本会话花费段 (同源 _estimate_total_cost) + _working_status_line "
       "上下文段 (context 占比 / 委派守卫) + footer git 分支后插入 (次要色, 截断 120)。"
-      "**本轮对齐 Claude Code statusLine 的 stdin JSON 契约**：自定义命令经 **stdin** "
-      "(而非 env) 收会话上下文 `input=$(cat)`/`jq` 可直接解析，JSON 为 CC 同款**嵌套**结构 "
-      "`hook_event_name` / `model.id`/`model.display_name` / `cwd` / "
-      "`workspace.current_dir`/`workspace.project_dir` / `cost.total_cost_usd` / "
-      "`context_window.total_input_tokens`/`context_window_size`/`used_percentage`/"
-      "`remaining_percentage` (tuan 扩展 `turns`)，CC 迁移命令按字段名直接读取；"
-      "同时注入 `COLUMNS`/`LINES` 终端尺寸 (CC 用于 max_width=COLUMNS-4 裁剪)。"
-      "**仍为 gap 的硬理由**：命令输出仍只按 stdout 纯文本取前 120 字符展示，"
-      "未按 CC 的 `type:\"text\"` / `segments` 结构化输出解析 (富片段/图标/着色)，"
-      "也未有 `command` + `padding` / 多命令组合与失败退避策略", "B10"),
+      "**本轮对齐 Claude Code statusLine 的 stdout 契约**：CC 文档明确 statusLine 命令"
+      "输出**不是** `type:\"text\"`/`segments` 结构化 JSON (此前 note 误记, 已修正)——"
+      "真实契约是「每个 echo 显示一行 + ANSI 颜色 + OSC 8 超链接」; 现在自定义命令输出"
+      "经 `_sl_pick_line` 取**最后一行** (tuan 底栏单行布局, 命令最终状态通常在其上), "
+      "再经 `_sl_ansi_aware_clip` 按**显示宽度**裁剪 (`_SL_ESC_RE` 识别 CSI/OSC 序列"
+      "整体保留不计宽, CJK/全角记 2 列, 绝不切断转义导致颜色/链接损坏)。"
+      "**statusLine.padding 配置已落地**：prefs.statusline_padding() / "
+      "set_statusline_padding() 持久化 config.yaml ui.statusline_padding (默认 0, "
+      "负数钳 0), footer 渲染经 `_sl_pad_segment` 给状态行文字**左右各留 N 列**空白"
+      "(对齐 CC `padding` 语义), 且裁剪预算随之收窄为 `_SL_MAX_WIDTH - 2*padding`"
+      "(对齐 CC 可用宽度 = COLUMNS - 4 - 2*padding)。"
+      "**statusLine.refreshInterval 已落地**：prefs.statusline_refresh() / "
+      "set_statusline_refresh() 持久化 config.yaml ui.statusline_refresh (默认 15s, "
+      "最小 1s 钳位, 对齐 CC 文档 \u201cThe minimum is 1\u201d), "
+      "`_statusline_segment` 的刷新预算 `_sl_next` 由固定 15s 改为该可配置间隔"
+      "(tuan 无 CC 的事件通道, 用可配置轮询近似 CC 的 event-driven + timer 组合)。"
+      "**仍为 gap 的硬理由**：CC statusLine 是**单个配置对象** "
+      "`{type,command,padding,refreshInterval,hideVimModeIndicator}` (非多命令数组), "
+      "多行来自**单命令多行输出** (each echo displays as a separate row) 而非多命令"
+      "叠加——因此此前 note 的「多命令组合」是假想缺口, 已据实修正; 剩余真实缺口为"
+      "`hideVimModeIndicator` (抑制 `-- INSERT --`) 与 `context_window.used_percentage` "
+      "为估算值非 CC 的真实上下文占用 (CC 还有 workspace.repo.*/rate_limits.*/"
+      "prompt_cache.*/cost.total_duration_ms 等字段未注入)", "B10"),
     M("output_styles", "tui_interaction", "Output styles (Explanatory / Learning)",
       STATUS_GAP, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
                    "tuan_cli/config/defaults.py"),

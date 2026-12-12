@@ -25,6 +25,7 @@ Claude Code 官方文档 (code.claude.com/docs/en/plugins/marketplace-reference)
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import shutil
@@ -155,6 +156,8 @@ class PluginEntry:
     display_name: str = ""
     owner: str = ""
     strict: bool = False
+    # sha256 pin: 期望下载内容哈希 (hex 或 "sha256:<hex>"), 用于来源固定
+    pin: str = ""
     # 未知的 plugin-entry key (CC 忽略, 这里仅记录供 validate warning)
     unknown_keys: List[str] = field(default_factory=list)
 
@@ -169,8 +172,15 @@ class PluginEntry:
         src = PluginSource.parse(d["source"])
         # 收集未知 key (CC 忽略, 不拒绝)
         known = {"name", "source", "description", "version", "category", "tags",
-                 "dependencies", "displayName", "owner", "strict"}
+                 "dependencies", "displayName", "owner", "strict",
+                 "sha256", "pin"}
         unknown = [k for k in d.keys() if k not in known]
+        # pin: 优先 sha256, 兼容 pin 别名
+        pin_raw = d.get("sha256", d.get("pin", ""))
+        if isinstance(pin_raw, str):
+            pin = pin_raw.strip()
+        else:
+            pin = str(pin_raw or "").strip()
         return cls(
             name=name,
             source=src,
@@ -182,6 +192,7 @@ class PluginEntry:
             display_name=str(d.get("displayName", "") or ""),
             owner=str(d.get("owner", default_owner) or default_owner),
             strict=bool(d.get("strict", False)),
+            pin=pin,
             unknown_keys=unknown,
         )
 
@@ -329,7 +340,17 @@ def validate_marketplace(manifest: MarketplaceManifest) -> Tuple[bool, List[str]
         if entry.source.kind == "relative" and not entry.source.path:
             messages.append(f"插件 {entry.name!r} 的 relative source 路径为空")
 
-    ok = not any(m.startswith(("marketplace 名", "插件条目重名"))
+    # 语义: sha256 pin 格式 (非空则必须 64 hex)
+    for entry in manifest.plugins:
+        if entry.pin:
+            try:
+                normalize_pin(entry.pin)
+            except MarketplaceError:
+                messages.append(
+                    f"插件 {entry.name!r} sha256 pin 格式非法: {entry.pin!r}")
+
+    ok = not any(("插件条目重名" in m or "marketplace 名" in m
+                  or "sha256 pin 格式非法" in m)
                  for m in messages)
     return ok, messages
 
@@ -395,21 +416,68 @@ def describe_source(source: PluginSource) -> str:
 # ---------------------------------------------------------------------------
 # 获取插件源码 (网络/进程; 失败返回结构化错误, 由调用方降级)
 # ---------------------------------------------------------------------------
-def _download_to_temp(url: str, *, timeout: int = 60) -> Path:
+def normalize_pin(pin: str) -> str:
+    """把 pin 规范化为 64 位小写 hex (去掉 'sha256:' 前缀)。
+
+    返回空串表示无 pin。格式非法抛 MarketplaceError。
+    """
+    p = (pin or "").strip().lower()
+    if p.startswith("sha256:"):
+        p = p[len("sha256:"):]
+    if not p:
+        return ""
+    if len(p) != 64 or not all(c in "0123456789abcdef" for c in p):
+        raise MarketplaceError(f"sha256 pin 格式非法: {pin!r}")
+    return p
+
+
+def check_sha256_pin(data: bytes, pin: str) -> str:
+    """校验 data 的 sha256 是否匹配 pin (未规范化前先 normalize)。
+
+    返回实际 hex。不匹配抛 MarketplaceError。
+    """
+    hexd = hashlib.sha256(data).hexdigest()
+    expect = normalize_pin(pin)
+    if expect and hexd != expect:
+        raise MarketplaceError(
+            f"sha256 校验失败: 实际 {hexd}, 期望 {expect}")
+    return hexd
+
+
+def _download_to_temp(url: str, *, timeout: int = 60,
+                      pin: str = "") -> Path:
     """下载 url 到临时文件, 返回临时路径 (zip/tgz 等原始字节)。
 
+    pin 非空时校验下载内容 sha256, 不匹配抛 MarketplaceError。
     抛 MarketplaceError 封装网络错误。
     """
     tmp_dir = Path(tempfile.mkdtemp(prefix="tuan-marketplace-"))
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "tuan-cli/0.5.5"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = resp.read()
+        # file:// 直接读本地文件 (Windows 盘符路径经 urlopen 会误解析, 单独处理)
+        if url.lower().startswith("file://"):
+            from urllib.parse import unquote
+
+            local = url[len("file://"):]
+            # 兼容 "/C:/path" → "C:/path" (Windows 盘符)
+            if local.startswith("/") and len(local) >= 3 and local[2] == ":":
+                local = local[1:]
+            local = unquote(local)
+            data = Path(local).read_bytes()
+        else:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "tuan-cli/0.5.5"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = resp.read()
         # 从 URL 推断扩展名
         name = url.rsplit("/", 1)[-1].split("?")[0] or "download.bin"
         out = tmp_dir / name
         out.write_bytes(data)
+        # sha256 pin: 不匹配即拒绝 (来源固定)
+        if pin:
+            check_sha256_pin(data, pin)
         return out
+    except MarketplaceError:
+        raise
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise MarketplaceError(f"下载失败 {url}: {exc}") from exc
 
@@ -434,15 +502,18 @@ def fetch_entry_source(entry: PluginEntry, dest_root: Path, *,
     if src.kind == "relative":
         return resolve_relative_source(entry, root)
 
+    # pin 校验: 先规范化 (格式非法立即报错, 不等到下载)
+    pin = normalize_pin(entry.pin)
+
     # 其他类型: 需要临时工作区
     work = Path(tempfile.mkdtemp(prefix="tuan-marketplace-fetch-"))
     try:
         if src.kind == "github":
-            return _fetch_github(src, work, timeout=timeout)
+            return _fetch_github(src, work, timeout=timeout, pin=pin)
         if src.kind == "git-subdir":
-            return _fetch_git_subdir(src, work, timeout=timeout)
+            return _fetch_git_subdir(src, work, timeout=timeout, pin=pin)
         if src.kind in ("url", "archive"):
-            return _fetch_archive(src.url, work, timeout=timeout)
+            return _fetch_archive(src.url, work, timeout=timeout, pin=pin)
         if src.kind == "command":
             return _fetch_command(src, work, timeout=timeout)
         if src.kind == "npm":
@@ -454,8 +525,9 @@ def fetch_entry_source(entry: PluginEntry, dest_root: Path, *,
         raise MarketplaceError(f"获取插件 {entry.name!r} 失败: {exc}") from exc
 
 
-def _fetch_github(src: PluginSource, work: Path, *, timeout: int = 60) -> Path:
-    """github 源: git clone --depth 1, 失败回退 archive zip。"""
+def _fetch_github(src: PluginSource, work: Path, *, timeout: int = 60,
+                  pin: str = "") -> Path:
+    """github 源: git clone --depth 1, 失败回退 archive zip (校验 pin)。"""
     repo = src.repo
     branch = src.branch or "main"
     target = work / "plugin"
@@ -471,11 +543,12 @@ def _fetch_github(src: PluginSource, work: Path, *, timeout: int = 60) -> Path:
         pass
     # 回退 archive
     return _fetch_archive(f"https://github.com/{repo}/archive/refs/heads/{branch}.zip",
-                          work, timeout=timeout)
+                          work, timeout=timeout, pin=pin)
 
 
-def _fetch_git_subdir(src: PluginSource, work: Path, *, timeout: int = 60) -> Path:
-    """git-subdir 源: clone 后取子目录。失败回退 archive。"""
+def _fetch_git_subdir(src: PluginSource, work: Path, *, timeout: int = 60,
+                      pin: str = "") -> Path:
+    """git-subdir 源: clone 后取子目录。失败回退 archive (校验 pin)。"""
     target = work / "repo"
     try:
         subprocess.run(
@@ -494,7 +567,7 @@ def _fetch_git_subdir(src: PluginSource, work: Path, *, timeout: int = 60) -> Pa
     zip_url = src.url
     if zip_url.endswith(".git"):
         zip_url = zip_url[:-4]
-    return _fetch_archive(zip_url, work, timeout=timeout)
+    return _fetch_archive(zip_url, work, timeout=timeout, pin=pin)
 
 
 def _extract_archive(archive: Path, dest: Path) -> Path:
@@ -527,9 +600,10 @@ def _extract_archive(archive: Path, dest: Path) -> Path:
     return dest
 
 
-def _fetch_archive(url: str, work: Path, *, timeout: int = 60) -> Path:
-    """下载并解压归档, 返回插件根目录。"""
-    archive = _download_to_temp(url, timeout=timeout)
+def _fetch_archive(url: str, work: Path, *, timeout: int = 60,
+                   pin: str = "") -> Path:
+    """下载并解压归档, 返回插件根目录。pin 非空时校验下载内容 sha256。"""
+    archive = _download_to_temp(url, timeout=timeout, pin=pin)
     return _extract_archive(archive, work)
 
 

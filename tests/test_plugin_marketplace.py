@@ -23,10 +23,13 @@ from tuan_cli.ecosystem.marketplace import (
     MarketplaceManifest,
     PluginEntry,
     PluginSource,
+    check_sha256_pin,
     describe_source,
     discover_plugins,
+    fetch_entry_source,
     load_marketplace,
     marketplace_root_from_manifest_file,
+    normalize_pin,
     resolve_relative_source,
     validate_marketplace,
 )
@@ -343,3 +346,139 @@ def test_cli_add_filter_plugin(tmp_path: Path, monkeypatch):
     assert (tmp_path / "tuan-home" / "plugins" / "demo-b").is_dir()
     # demo-a 未安装 (被过滤)
     assert not (tmp_path / "tuan-home" / "plugins" / "demo-a").exists()
+
+
+# ---------------------------------------------------------------------------
+# parser 树可达性 (真注册者 kernel_models.py, 防"接错文件"回归)
+# ---------------------------------------------------------------------------
+def test_parser_plugin_marketplace_reachable():
+    """`tuan plugin marketplace add|validate` 必须从 build_parser 可达。
+
+    曾误接到 parser_commands.py 的旧内联 plugin 块 (被 _DedupSub 跳过),
+    导致 CLI 报无效子命令。此测试锁定真注册者 kernel_models.py。
+    """
+    from tuan_cli.cli.parser import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["plugin", "marketplace", "validate", "some/path"])
+    assert args.plugin_cmd == "marketplace"
+    assert args.marketplace_cmd == "validate"
+    assert args.source == "some/path"
+
+    args = parser.parse_args(
+        ["plugin", "marketplace", "add", "url", "--list-only"])
+    assert args.plugin_cmd == "marketplace"
+    assert args.marketplace_cmd == "add"
+    assert args.source == "url"
+    assert args.list_only is True
+
+
+def test_parser_plugin_marketplace_rejects_bad_sub():
+    """未知 marketplace 子命令应由 argparse 拒绝 (required=True)。"""
+    from tuan_cli.cli.parser import build_parser
+
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["plugin", "marketplace", "bogus"])
+
+
+# ---------------------------------------------------------------------------
+# sha256 pin (来源固定)
+# ---------------------------------------------------------------------------
+def test_normalize_pin():
+    assert normalize_pin("") == ""
+    assert normalize_pin("  ").strip() == "" or normalize_pin("  ") == ""
+    assert normalize_pin("sha256:" + "a" * 64) == "a" * 64
+    assert normalize_pin("A" * 64) == "a" * 64
+    with pytest.raises(MarketplaceError):
+        normalize_pin("not-a-hash")
+    with pytest.raises(MarketplaceError):
+        normalize_pin("sha256:short")
+
+
+def test_check_sha256_pin_match():
+    import hashlib
+    data = b"hello plugin"
+    digest = hashlib.sha256(data).hexdigest()
+    assert check_sha256_pin(data, digest) == digest
+
+
+def test_check_sha256_pin_mismatch():
+    import hashlib
+    data = b"hello plugin"
+    wrong = hashlib.sha256(b"other").hexdigest()
+    with pytest.raises(MarketplaceError) as ei:
+        check_sha256_pin(data, wrong)
+    assert "校验失败" in str(ei.value)
+
+
+def test_entry_pin_parsed_from_sha256_key():
+    e = PluginEntry.from_dict(
+        {"name": "x", "source": "sub", "sha256": "ab" * 32})
+    assert e.pin == "ab" * 32
+    e2 = PluginEntry.from_dict({"name": "x", "source": "sub", "pin": "cd" * 32})
+    assert e2.pin == "cd" * 32
+
+
+def test_validate_rejects_bad_pin_format():
+    m = MarketplaceManifest.from_dict(
+        {"name": "mkt", "owner": "o",
+         "plugins": [{"name": "a", "source": "sub", "sha256": "not-hex"}]})
+    ok, msgs = validate_marketplace(m)
+    assert not ok
+    assert any("sha256 pin 格式非法" in x for x in msgs)
+
+
+def test_fetch_entry_source_url_pin_ok(tmp_path: Path):
+    """url 源 + 正确 pin: 下载校验通过并解压出插件目录。"""
+    import hashlib
+    import zipfile
+
+    # 造插件目录 → 打成 zip → file:// URL
+    plugin_dir = tmp_path / "plug"
+    plugin_dir.mkdir()
+    _write(plugin_dir / "plugin.json", json.dumps(
+        {"name": "pin-plugin", "version": "0.1.0"}))
+    zip_path = tmp_path / "plug.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for f in plugin_dir.rglob("*"):
+            zf.write(f, f.relative_to(plugin_dir))
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+
+    entry = PluginEntry.from_dict({
+        "name": "pin-plugin",
+        "source": {"source": "url", "url": f"file://{zip_path.as_posix()}"},
+        "sha256": digest,
+    })
+    dest = tmp_path / "out"
+    dest.mkdir()
+    plugin_root = fetch_entry_source(entry, dest, root=tmp_path)
+    assert plugin_root.is_dir()
+    assert (plugin_root / "plugin.json").is_file()
+
+
+def test_fetch_entry_source_url_pin_mismatch(tmp_path: Path):
+    """url 源 + 错误 pin: 抛 MarketplaceError, 不产出插件。"""
+    import hashlib
+    import zipfile
+
+    plugin_dir = tmp_path / "plug"
+    plugin_dir.mkdir()
+    _write(plugin_dir / "plugin.json", json.dumps(
+        {"name": "pin-plugin", "version": "0.1.0"}))
+    zip_path = tmp_path / "plug.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for f in plugin_dir.rglob("*"):
+            zf.write(f, f.relative_to(plugin_dir))
+    wrong = hashlib.sha256(b"totally different").hexdigest()
+
+    entry = PluginEntry.from_dict({
+        "name": "pin-plugin",
+        "source": {"source": "url", "url": f"file://{zip_path.as_posix()}"},
+        "sha256": wrong,
+    })
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(MarketplaceError) as ei:
+        fetch_entry_source(entry, dest, root=tmp_path)
+    assert "sha256 校验失败" in str(ei.value)
