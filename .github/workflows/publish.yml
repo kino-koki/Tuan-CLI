@@ -68,14 +68,17 @@ jobs:
         with:
           name: sbom
           path: sbom/
+      - uses: actions/checkout@v4
       - name: Create/attach GitHub release
         # tag 推送时可能尚未创建 Release, 故先确保存在再上传; --clobber 让重跑幂等。
+        # 注意: 不给 `gh release create` 传 --target —— tag 已存在, 且 --target 会
+        # 让 gh 去读本地 .git (本 job 无 checkout 时会 "not a git repository")。
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ github.ref_name }}"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$tag" --verify-tag --generate-notes
+            gh release create "$tag" --verify-tag --generate-notes
           fi
           gh release upload "$tag" sbom/sbom.spdx.json dist/* --clobber
 
