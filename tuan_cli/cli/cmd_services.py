@@ -175,7 +175,7 @@ def cmd_plugin(args: Any) -> int:
         return _plugin_cmd_patch(manager, args)
 
     if plugin_cmd == "marketplace":
-        return _plugin_cmd_marketplace(manager, args)
+        return _plugin_cmd_marketplace(manager, args, config)
 
     console.print(f"[red]未知子命令[/red] plugin {plugin_cmd}")
     return 1
@@ -434,7 +434,8 @@ def _plugin_cmd_patch(manager: Any, args: Any) -> int:
 # ================================================================= cmd_plugin_marketplace
 
 
-def _plugin_cmd_marketplace(manager: Any, args: Any) -> int:
+def _plugin_cmd_marketplace(manager: Any, args: Any,
+                            config: Any = None) -> int:
     """插件 marketplace: add / validate。
 
     - ``validate <path>``: 本地校验清单 (保留名/重名/未知字段/relative 越界)。
@@ -507,6 +508,24 @@ def _plugin_cmd_marketplace(manager: Any, args: Any) -> int:
         console.print("[red]marketplace 校验未通过 (保留名/重名), 中止[/red]")
         return 1
 
+    # 来源策略 (B7 plugin_owner_wildcard): strictKnownMarketplaces 白名单 /
+    # blockedMarketplaces 黑名单, 支持 owner/* 通配。只约束安装; validate 子命令
+    # 仍可用于诊断清单本身。策略读取失败 fail-closed (拒绝安装)。
+    policy = None
+    if mkt_cmd == "add":
+        try:
+            from ..ecosystem.marketplace_policy import MarketplacePolicy
+
+            policy = MarketplacePolicy.from_config(config)
+            gh_source = source if "github.com" in source.lower() else ""
+            allowed, why = policy.check_marketplace(manifest.owner, gh_source)
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]marketplace 来源策略读取失败 (fail-closed):[/red] {exc}")
+            return 2
+        if not allowed:
+            console.print(f"[red]marketplace 被来源策略拒绝:[/red] {why}")
+            return 1
+
     # validate 子命令: 展示并返回
     if mkt_cmd == "validate":
         return 0
@@ -553,6 +572,12 @@ def _plugin_cmd_marketplace(manager: Any, args: Any) -> int:
     failures: list[str] = []
     installed: list[str] = []
     for (entry, _lp) in discovered:
+        # github 直取条目: 同一份来源策略也约束插件仓库 owner (owner/* 通配)。
+        if policy is not None and getattr(entry.source, "kind", "") == "github":
+            allowed, why = policy.check_plugin_repo(entry.source.repo)
+            if not allowed:
+                failures.append(f"{entry.name}: {why}")
+                continue
         try:
             plugin_dir = fetch_entry_source(
                 entry, Path(manager.plugins_dir),

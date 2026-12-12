@@ -178,8 +178,8 @@ class TestBLineBaseline:
         由 ``gap_probe_audit()`` 单独核销。
         """
         r = BD.module_depth_audit()
-        assert r["claimed"] == 67
-        assert r["path_ok"] == 67 and r["note_present"] == 67
+        assert r["claimed"] == 68
+        assert r["path_ok"] == 68 and r["note_present"] == 68
         assert r["probe_verified"] == 0
         assert r["runtime_verified_pct"] == 0.0
         g = BD.gap_probe_audit()
@@ -193,10 +193,10 @@ class TestBLineBaseline:
 
     def test_gap_queue_is_reproducible(self):
         q = BD.gap_queue()
-        assert q["gaps"] == 24
+        assert q["gaps"] == 23
         assert q["by_wave"] == {
             "B10": 5, "B2": 1, "B3": 2, "B4": 1, "B5": 1,
-            "B6": 4, "B7": 6, "B8": 1, "B9": 3}
+            "B6": 4, "B7": 5, "B8": 1, "B9": 3}
         for it in q["items"]:
             assert it["name"] and it["wave"].startswith("B")
             assert "symbol_hits_in_declared_evidence" in it
@@ -204,9 +204,9 @@ class TestBLineBaseline:
     def test_b_matrix_unchanged(self):
         s = BM.summary()
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 11,
-            "gap": 24, "not_applicable": 8}
-        assert s["gaps"] == 24
+            "ahead": 10, "aligned": 46, "partial": 12,
+            "gap": 23, "not_applicable": 8}
+        assert s["gaps"] == 23
         assert s["fully_superior"] is False
         assert s["b_waves_done"] == ["B1"]
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False

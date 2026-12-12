@@ -74,8 +74,8 @@ class TestBaseline:
         # gap 25→24; 该模块进入非 gap/na 统计, claimed/path_ok/note_present
         # 各 66→67, B7 波 7→6。
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 11,
-            "gap": 24, "not_applicable": 8}
+            "ahead": 10, "aligned": 46, "partial": 12,
+            "gap": 23, "not_applicable": 8}
 
     def test_domain_counts_sum(self):
         s = pc.claude_parity_report()["matrix"]

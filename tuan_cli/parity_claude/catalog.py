@@ -389,7 +389,16 @@ D7 = (
       "github/git-subdir 直取 (非回退 archive) 时对 clone 内容的 pin 校验、"
       "相对路径条目的内容哈希 (仅下载类校验)", "B7"),
     M("plugin_owner_wildcard", "plugins_marketplace", "owner/* marketplace wildcards (v2.1.223+)",
-      STATUS_GAP, ("tuan_cli/ecosystem/registry.py",), "缺 strictKnownMarketplaces / blockedMarketplaces 的 owner 通配", "B7"),
+      STATUS_PARTIAL, ("tuan_cli/ecosystem/marketplace_policy.py",
+                       "tuan_cli/cli/cmd_services.py",
+                       "tests/test_marketplace_policy.py"),
+      "已实现来源策略 `plugins.blockedMarketplaces`（黑名单，优先）与 "
+      "`plugins.strictKnownMarketplaces`（非空白名单），模式支持 `owner` / `owner/*` / "
+      "`owner/repo` / `github:owner/repo` / `*`，大小写不敏感并规范化 `github:` 前缀；"
+      "`tuan plugin marketplace add` 安装前对 marketplace owner 与每个 github 条目 repo "
+      "逐一裁决，策略读取失败 fail-closed（退出码 2），validate 子命令不拦（无安装动作）。"
+      "仍缺: 组织级受管下发（managed settings）与 CC settings.json 的嵌套层级差异，"
+      "且 local/relative 条目只受 marketplace owner 约束（无独立来源身份）。", "B7"),
     M("plugin_init_validate", "plugins_marketplace", "claude plugin init / validate / eval",
       STATUS_GAP, ("tuan_cli/cli/cmd_ecosystem.py",), "缺脚手架与清单校验命令", "B7"),
     M("plugin_lsp", "plugins_marketplace", "Plugin LSP Support",

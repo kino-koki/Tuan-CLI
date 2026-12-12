@@ -408,8 +408,8 @@ class TestMatrixStillHonest:
         assert evidence.verify_evidence() == []
         s = matrix.summary()
         assert s["fully_superior"] is False
-        assert s["gaps"] == 24            # B7 plugin_marketplace gap→partial
+        assert s["gaps"] == 23            # B7 plugin_marketplace gap→partial
         assert s["by_status"]["aligned"] == 46
-        assert s["by_status"]["partial"] == 11
+        assert s["by_status"]["partial"] == 12
         assert s["b_waves_done"] == ["B1"]
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False

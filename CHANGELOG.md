@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · B7 plugin_owner_wildcard：marketplace 来源策略（owner 通配）
+
+- **新模块 `ecosystem/marketplace_policy.py`**：`plugins.blockedMarketplaces`
+  （黑名单，优先）与 `plugins.strictKnownMarketplaces`（非空白名单）；模式支持
+  `owner` / `owner/*` / `owner/repo` / `github:owner/repo` / `*`，大小写不敏感并
+  规范化 `github:` 前缀与 `.git` 后缀；`owner` 与 `owner/*` 同义。
+- **接线**：`tuan plugin marketplace add` 安装前对 marketplace owner 与每个
+  github 条目 repo 逐一裁决；策略读取失败 fail-closed（退出码 2），
+  `validate` 子命令不受影响（没有安装动作）。
+- **账本**：catalog `plugin_owner_wildcard` GAP→PARTIAL，gap 24→23 /
+  partial 11→12；23 个历史回归文件的冻结计数、gap_queue `by_wave`
+  （B7 6→5）与 `module_depth.claimed` 67→68 同步重算，三表相加与自洽断言不变。
+- **回归**：`tests/test_marketplace_policy.py` 11 项（通配语义 / blocked 优先 /
+  strict 白名单 / 配置类型容错 / CLI 拒绝 / fail-closed / validate 不受影响）。
+
 ### 2026-12-13 · B3 hook_events_extended：FileChanged 真实派发点（工具写文件成功）
 
 - **真实缺口（已复现）**：`FileChanged` 此前只有通知通道、被登记为「本地无对应
