@@ -9,7 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
 - **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
-## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B10 真实缺口补齐 + Web 工作台回归)
+## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+
+### 2026-12-12 · B9 safety_event_otel 收尾：安全事件标准 OTel schema 导出
+
+- **`ports/telemetry/safety_events.py` (`SafetyEventExporter`)**：对标 CC 的
+  `claude_code.safety_event` / `tool_decision` 结构化 OTel 事件。
+  - `CorrelationAlert` 聚合告警 → `claude_code.safety_event`（alert_kind /
+    fingerprint / module / action / severity / count / sessions / message）。
+  - `AuditRecord` 审计决策 → `tool_decision`（module / action / severity /
+    input_summary / reasons / seq / record_hash / session_id）。
+  - 字段映射容忍缺属性对象（`_attr`），输入摘要/消息截断到 500 字符。
+- **接入真实审计链**（`security_auditor.py`）：`record()` 的决策与
+  `_publish_correlation_alerts()` 的聚合告警都喂给全局导出器 —— **纯观测，
+  绝不反作用于裁决**，与 `audit_correlation` 的既有约束一致。
+- **零遥测默认**（本地零遥测优先）：未启用时 `record_*_globally` 立即返回
+  None，零缓冲零开销；`export()` 无 transport 为 no-op。显式启用走
+  `TUAN_SAFETY_OTEL` 环境变量或 `init_global_exporter(transport=...)`。
+- **导出契约**：同步 `send(events)` / 异步 `async send(events)` / 落盘
+  `save_to_disk(events)` 三种 transport 都兼容；transport 失败时**保留缓冲**
+  不丢数据（下次导出重试）；有界缓冲（默认 500，溢出丢弃最旧并计数）。
+- **测试**：`tests/test_safety_event_otel.py` 新增 14 项（序列化映射/截断/
+  非告警对象返回 None/零遥测默认/启用缓冲/三种 transport 契约/失败保缓冲/
+  有界丢弃/真实审计链接线启停）。
 
 ### 2026-12-12 · B9 cost_budget 收尾：status line 本会话花费段
 
@@ -102,8 +124,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_comfy_compat.py`（7 项 ComfyUI workflow 转换）、
   执行引擎、图缓存/进度、分组/颜色与前端调色板完整性。相关批次 **220 项全部通过**。
 - **诚实边界**：当前只支持 ONNX 模型（`.safetensors` 原生加载器后续补）；
-  视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入；
-  `local_upscale_onnx` 暂为整图推理（超大图需分块）。
+  视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入。
+- **`local_upscale_onnx` 分块推理**：新增 `tile_size`/`tile_pad` 参数，超大图按
+  tile + halo 切块推理再拼回整图（ComfyUI 同款策略），防整图推理爆显存；
+  局部感受野模型下 tile 内部与整图逐像素一致（`_upscale_tiled`）。测试
+  `test_upscale_onnx_tiled_matches_whole` 用 PixelShuffle 局部模型验证一致性。
 
 ### 2026-12-12 · 视频能力对齐 ComfyUI：本地后端 + 12 个视频节点 + 异步工作台
 

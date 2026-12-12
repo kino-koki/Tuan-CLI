@@ -1119,7 +1119,15 @@ def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> An
         return f"[错误] 沙箱隔离执行初始化异常: {_set(exc)}"
     # B2: 只把 "decided is False" 视为未触发回落; 默认 True 兼容旧结果对象
     if getattr(res, "decided", True):
-        return res.as_shell_text() if res.returncode >= 0 else f"[错误] {res.error or '隔离执行失败'}"
+        if res.returncode < 0:
+            return f"[错误] {res.error or '隔离执行失败'}"
+        text = res.as_shell_text()
+        if text:
+            return text
+        # 空文本不是有效工具结果: 调用方(模型)会看到一片空白且无法判断发生了什么。
+        # 明确回显退出码与后端, 让「隔离执行成功但无输出」也可诊断。
+        backend = getattr(res, "backend", "") or "?"
+        return f"exit={res.returncode}\n[沙箱 {backend}] 命令执行完成, 无输出"
     return None
 
 

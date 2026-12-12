@@ -22,8 +22,6 @@
 """
 from __future__ import annotations
 
-import os
-import stat
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,16 +33,35 @@ from tuan_cli.sandbox.egress_allowlist import NetworkClaim
 
 
 # ===================================================== 1 macOS Seatbelt 分支
-pytestmark = pytest.mark.skipif(
-    not hasattr(__import__("tuan_cli.arch.platform", fromlist=["IS_MACOS"]), "IS_MACOS"),
-    reason="平台模块不可导入")
-
-
 def test_macos_has_seatbelt_branch():
     """修复前：IS_MACOS 无专门分支, macOS 走「其他平台」fallback 裸跑。"""
     from tuan_cli.arch import platform as plat
 
     assert hasattr(plat, "_macos_seatbelt_sandbox")
+
+
+def test_run_syscall_dispatches_to_seatbelt_when_macos():
+    """macOS 分支被真实接入 run_syscall_sandboxed 分发 (跨平台可跑)。"""
+    from tuan_cli.arch import platform as plat
+
+    seen = {}
+
+    def fake_seatbelt(cmd, timeout, *, block_network=False, cwd=None, env=None,
+                      writable_roots=None):
+        seen["called"] = True
+        seen["block_network"] = block_network
+        return plat.SyscallResult(returncode=0, stdout="", stderr="",
+                                  mechanism="seatbelt", enforced=True)
+
+    with patch.object(plat, "IS_MACOS", True), \
+         patch.object(plat, "IS_WINDOWS", False), \
+         patch.object(plat, "IS_LINUX", False), \
+         patch.object(plat, "_macos_seatbelt_sandbox", fake_seatbelt):
+        res = plat.run_syscall_sandboxed(["echo", "x"], 5.0,
+                                         block_network=True, cwd="/tmp/w")
+    assert seen.get("called") is True
+    assert res.enforced is True and res.mechanism == "seatbelt"
+    assert seen["block_network"] is True
 
 
 @pytest.mark.skipif(not __import__("tuan_cli.arch.platform", fromlist=["IS_MACOS"]).IS_MACOS,

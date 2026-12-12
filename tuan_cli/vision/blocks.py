@@ -81,10 +81,24 @@ def encode_image_file(path: str, workspace: Optional[str] = None,
         raise FileNotFoundError(f"图片不存在: {path}")
     if p.is_dir():
         raise IsADirectoryError(f"不是图片文件 (是目录): {path}")
-    data = p.read_bytes()
+    # 先 stat 再读: 旧实现先 read_bytes() 后判大小, 一个 10GB 文件会直接把
+    # 进程读爆内存。这里同时用 read(max_bytes + 1) 兜住 stat/read 之间的竞态。
+    try:
+        declared = p.stat().st_size
+    except OSError as exc:
+        raise ValueError(f"无法读取图片元信息: {path} ({exc})") from exc
+    if declared > max_bytes:
+        raise ValueError(
+            f"图片过大 ({declared // 1024}KB), 上限 {max_bytes // 1024}KB"
+        )
+    try:
+        with open(p, "rb") as fh:
+            data = fh.read(max_bytes + 1)
+    except OSError as exc:
+        raise ValueError(f"读取图片失败: {path} ({exc})") from exc
     if len(data) > max_bytes:
         raise ValueError(
-            f"图片过大 ({len(data) // 1024}KB), 上限 {max_bytes // 1024}KB"
+            f"图片过大 (>{max_bytes // 1024}KB), 上限 {max_bytes // 1024}KB"
         )
     mt = _detect_media_type(str(p), data)
     if not mt.startswith(_SUPPORTED_PREFIXES):

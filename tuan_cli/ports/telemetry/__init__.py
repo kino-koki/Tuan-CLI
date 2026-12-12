@@ -28,6 +28,17 @@ from .client import (
     with_context,
 )
 from .remote import normalize_remote
+from .safety_events import (
+    EVENT_SAFETY,
+    EVENT_TOOL_DECISION,
+    SafetyEventExporter,
+    global_exporter,
+    init_global_exporter,
+    is_export_enabled,
+    record_alert_globally,
+    record_tool_decision_globally,
+    reset_global_exporter_for_tests,
+)
 from .sink import (
     DEFAULT_FLUSH_INTERVAL_MS,
     DEFAULT_FLUSH_THRESHOLD,
@@ -108,4 +119,14 @@ __all__ = [
     "TelemetryProperties",
     "is_telemetry_number",
     "is_telemetry_primitive",
+    # safety_events (B9 safety_event_otel)
+    "EVENT_SAFETY",
+    "EVENT_TOOL_DECISION",
+    "SafetyEventExporter",
+    "init_global_exporter",
+    "global_exporter",
+    "reset_global_exporter_for_tests",
+    "record_alert_globally",
+    "record_tool_decision_globally",
+    "is_export_enabled",
 ]

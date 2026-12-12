@@ -127,12 +127,12 @@ D1 = (
     M("os_sandbox", "security_permissions", "Sandboxing /sandbox; v2.1.319 修复 worktree 创建沙箱逃逸",
       STATUS_GAP, ("tuan_cli/sandbox/backends.py", "tuan_cli/sandbox/manager.py",
                    "tuan_cli/sandbox/egress.py"),
-      "仍为最大落后项：CC 有 OS 级强制沙箱，Tuan 的 --isolation 是可选 engine/process 级，L3 仅在 verdict.isolate 时介入。B2 补上了 local 后端禁网裁决的 fail-closed 拒绝(不再裸跑)，但**没有**把 OS 级隔离变成默认执行边界；强后端仍需显式可用",
+      "仍为最大落后项：CC 有 OS 级强制沙箱，Tuan 的 --isolation 是可选 engine/process 级，L3 仅在 verdict.isolate 时介入。B2 补上了 local 后端禁网裁决的 fail-closed 拒绝(不再裸跑)，但**没有**把 OS 级隔离变成默认执行边界；强后端仍需显式可用。**F4 推进**：macOS 此前在 run_syscall_sandboxed 里**没有专门分支**，落入「其他平台」fallback 裸跑且 enforced=False —— 三平台中唯一没有 OS 级隔离的实现，现已补上 Seatbelt (sandbox-exec) 强制访问控制分支，不可用时设计内降级；同时 seatbelt/token-acl 两个强后端此前只被探测、实际掉进 local 裸跑分支(宣称隔离实为 fail-open)，现已统一路由进 core.sandbox_provider 的真实 OS 级隔离实现。状态仍 gap：OS 级隔离尚未成为默认执行边界，强后端仍需显式可用",
       "B2"),
     M("network_default_deny", "security_permissions", "sandbox.network.strictAllowlist (2026-07-25)",
       STATUS_PARTIAL, ("tuan_cli/config/defaults.py", "tuan_cli/sandbox/filters.py",
                        "tuan_cli/sandbox/egress.py", "tests/test_b2_boundaries.py"),
-      "B2 实测并修复：_execute_backend 算出 block_net 却未传给 local 分支，禁网裁决在唯一没有 OS 级出网隔离能力的后端上静默失效；现在 local+禁网 fail-closed 拒绝、强后端仍走自身边界。**仍缺**：deny_network_by_default 出厂值仍是 false（未擅自翻），且缺 CC 逐命令 allowed_domains 的强绑定",
+      "B2 实测并修复：_execute_backend 算出 block_net 却未传给 local 分支，禁网裁决在唯一没有 OS 级出网隔离能力的后端上静默失效；现在 local+禁网 fail-closed 拒绝、强后端仍走自身边界。**仍缺**：deny_network_by_default 出厂值仍是 false（未擅自翻），且缺 CC 逐命令 allowed_domains 的强绑定。**F4 推进**：真正逐命令域名声明 (source=tool_args) + 强后端时，SandboxProfile.allowed_domains 此前是死字段、强后端全开网络绕过文本层 —— 现在 _run_provider 内部 fail-closed 强制断网拒绝一切出网（可显式降级留痕）。仍缺出厂默认翻 true",
       "B2"),
     M("network_strict_allowlist", "security_permissions", "sandbox.network.strictAllowlist; per-command allowed_domains (v2.1.271)",
       STATUS_ALIGNED, ("tuan_cli/sandbox/egress_allowlist.py", "tuan_cli/sandbox/egress_proxy.py",
@@ -161,7 +161,7 @@ D1 = (
       "B2 落地：显式开关(默认关)、no_confirm_channel / all_confirmations 两种 scope、denied=True 是硬事实而 continue_turn / suppressed_prompt 结构化写入 verdict.extra 与可查询审计；已接到 assess_tool 的真实 CONFIRM 路径，配置非法 fail-closed"),
     M("block_writes_outside_wd", "security_permissions", "permissions.blockWritesOutsideWorkingDirectories (v2.1.314，默认关)",
       STATUS_PARTIAL, ("tuan_cli/core/write_boundary.py", "tuan_cli/tools/filesystem.py", "tuan_cli/config/security_schema.py"),
-      "CC 在 Write/Edit/NotebookEdit 工具层硬拒绝（但默认关闭）。**工具层硬约束本轮已补**：新增 core/write_boundary.py 单一裁决出口，write_file/edit_file/edit_files/move_file(dst)/delete_file/delete_dir 六处统一走 _resolve_write，开关开启后写目标必须在工作区或显式 writable 授权根内，并做父目录链 TOCTOU 复检；schema 强校验 + harden status 可见。同时实测纠偏了 /add-dir 的「仅读」文档谎言（旧实现 write/move/delete 全部越界放行）与 edit_files 的假事务（第 3 项危险内容时前 2 项已落盘却返回「未写入任何文件」）。**仍为 partial 不标 aligned**：(1) 命令层重定向 (echo x > /tmp/out) 不在此工具层约束内，CC 靠 sandbox 规则覆盖而 Tuan 尚无对应能力；(2) 出厂默认仍 false（与 CC 一致，但两者都还不是默认强边界）；(3) TOCTOU 只做二次解析，检查与 os.replace 之间仍有窗口，未上 O_NOFOLLOW/dir_fd",
+      "CC 在 Write/Edit/NotebookEdit 工具层硬拒绝（但默认关闭）。**工具层硬约束本轮已补**：新增 core/write_boundary.py 单一裁决出口，write_file/edit_file/edit_files/move_file(dst)/delete_file/delete_dir 六处统一走 _resolve_write，开关开启后写目标必须在工作区或显式 writable 授权根内，并做父目录链 TOCTOU 复检；schema 强校验 + harden status 可见。同时实测纠偏了 /add-dir 的「仅读」文档谎言（旧实现 write/move/delete 全部越界放行）与 edit_files 的假事务（第 3 项危险内容时前 2 项已落盘却返回「未写入任何文件」）。**F4 推进**：_atomic_write_text 在「复检 → os.replace」之间仍有 TOCTOU 窗口 —— 攻击者可在该窗口把目标替换成指向工作区外的 symlink（os.replace 跟随 symlink 目标组件），现已在替换前用 lstat 做最后一次非符号检查，是 symlink 一律拒绝。**仍为 partial 不标 aligned**：(1) 命令层重定向 (echo x > /tmp/out) 不在此工具层约束内，CC 靠 sandbox 规则覆盖而 Tuan 尚无对应能力；(2) 出厂默认仍 false（与 CC 一致，但两者都还不是默认强边界）；(3) 父目录链仍只做二次 resolve()，未上 O_NOFOLLOW/dir_fd",
       "B2"),
 )
 
@@ -181,8 +181,22 @@ D2 = (
       ahead_reason="跨会话关联检测与 AEAD 日志重放，且不反作用于裁决；CC 的 safety_event 是逐条遥测且经历加/删",
       ahead_dim="audit_replay"),
     M("safety_event_otel", "safety_audit", "claude_code.safety_event / tool_decision OTel events",
-      STATUS_GAP, ("tuan_cli/core/telemetry.py",),
-      "缺结构化安全事件的 OTel 导出（本地零遥测优先，但需可导出的标准 schema）",
+      STATUS_GAP, ("tuan_cli/ports/telemetry/safety_events.py",
+                   "tuan_cli/core/security_auditor.py",
+                   "tuan_cli/core/audit_correlation.py",
+                   "tests/test_safety_event_otel.py"),
+      "标准 schema 已落地：``ports/telemetry/safety_events.py`` 提供 "
+      "``SafetyEventExporter``，把 (1) ``CorrelationAlert`` 聚合告警序列化为 "
+      "``claude_code.safety_event``、(2) ``AuditRecord`` 审计决策序列化为 "
+      "``tool_decision``，两者均为 CC 风格结构化 OTel 事件，可被外部 OTLP "
+      "collector 消费；并接入真实审计链 (``SecurityAuditor.record`` + "
+      "``_publish_correlation_alerts``)，纯观测绝不反作用于裁决。"
+      "**默认零导出** (本地零遥测优先)：未显式启用时 ``record_*_globally`` "
+      "立即返回 None，零缓冲零开销；``export()`` 无 transport 为 no-op；"
+      "transport 失败保留缓冲不丢数据。**仍为 gap 的硬理由**：事件仅经内存缓冲"
+      "导出，未提供把 AEAD 审计日志**全量重放**进 OTel 的批量回填入口；且"
+      "启用的唯一通道是 ``TUAN_SAFETY_OTEL`` 环境变量/代码级开关，无 CLI/配置"
+      "面 (与零遥测优先一致，但少一条显式配置路径)",
       "B9"),
     M("workspace_trust", "safety_audit", "workspace trust check (ultrareview /ultrareview)",
       STATUS_ALIGNED, ("tuan_cli/core/workspace_trust.py",),

@@ -599,10 +599,11 @@ def _exec_upscale_onnx(node: Any, inputs: Dict[str, Any], ctx: Dict[str, Any]) -
     # 分块 (tiled) 推理: 超大图整图推理会爆显存。tile_size>0 且图片任一边超过
     # tile_size 时, 按 tile + halo 切块推理, 再裁边拼回整图 (ComfyUI 同款策略)。
     tile_size = int(_num(node.params.get("tile_size"), 0))
-    tile_pad = int(_num(node.params.get("tile_pad"), 16))
     H, W = arr.shape[2], arr.shape[3]
     if tile_size > 0 and max(H, W) > tile_size:
-        if tile_pad < 0 or tile_size <= tile_pad * 2:
+        # halo 默认取 tile_size//4 (>=4), 保证核心区有内容且边界连续。
+        tile_pad = int(_num(node.params.get("tile_pad"), max(4, tile_size // 4)))
+        if tile_pad < 1 or tile_pad * 2 >= tile_size:
             raise LocalBackendError(f"无效 tile 参数: tile_size={tile_size}, tile_pad={tile_pad}")
         out = _upscale_tiled(sess, arr, input_name, rng, tile_size, tile_pad, H, W)
     else:

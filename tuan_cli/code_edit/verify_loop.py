@@ -50,7 +50,11 @@ def run_tests(cmd: str, cwd: Optional[str] = None, timeout: int = 600,
     try:
         from ..core.proc import run_with_tree_kill
         proc = run_with_tree_kill(
-            cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout
+            cmd, shell=True, cwd=cwd, capture_output=True, text=True,
+            # 中文 Windows 上测试/构建工具常输出 GBK 字节: 严格 utf-8 解码会让
+            # 整轮验证抛 UnicodeDecodeError, 失败原因反而丢失。替换解码保证
+            # 总能拿到可解析的输出与返回码。
+            errors="replace", timeout=timeout
         )
     except subprocess.TimeoutExpired as e:
         def _txt(chunk: object) -> str:

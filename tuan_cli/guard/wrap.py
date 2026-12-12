@@ -83,6 +83,24 @@ def install_wrappers() -> Path:
     return d
 
 
+_SHELLS = ("bash", "sh", "dash", "zsh", "ksh", "ash", "busybox")
+
+
+def _prog_key(path: str) -> str:
+    """可执行文件名 → 小写程序键 (去掉 Windows 扩展名)。
+
+    Windows 上 ``shutil.which("bash")`` 解析到 ``bash.exe``; 旧实现用
+    ``os.path.basename(real) == "bash"`` 比较, ``.exe`` 后缀导致内联脚本
+    被当成普通命令整体预检 —— ``bash -c "a; git push -f"`` 里安全的前半段
+    也被拒绝, 与 BASH_ENV 逐条裁决的设计相悖。
+    """
+    name = os.path.basename(path or "").lower()
+    for suffix in (".exe", ".cmd", ".bat", ".com"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(argv if argv is not None else sys.argv[1:])
     if not args:
@@ -91,8 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     real, rest = args[0], args[1:]
     # shell 只拦 -c 的内联脚本: 脚本文件由 Tuan 的"未审执行"判据管, 在 PATH 层
     # 一律拦会把 `bash scripts/build.sh` 全部误杀。
-    prog = os.path.basename(real)
-    if prog in ("bash", "sh", "dash", "zsh", "ksh", "ash", "busybox"):
+    prog = _prog_key(real)
+    if prog in _SHELLS:
         inline = any(t.startswith("-") and not t.startswith("--") and "c" in t[1:]
                      for t in rest)
         if not inline:

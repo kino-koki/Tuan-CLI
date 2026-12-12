@@ -122,10 +122,16 @@ def _cmd_guard(args: Any) -> int:
         run_dir = gbroker.runtime_dir()
         rt_path = run_dir / "runtime.json"
         if rt_path.exists():
-            mode = oct(rt_path.stat().st_mode & 0o777)
-            checks.append(("令牌文件 0600", mode == "0o600", mode))
-            dmode = oct(run_dir.stat().st_mode & 0o777)
-            checks.append(("运行目录 0700", dmode == "0o700", dmode))
+            if os.name == "nt":
+                # Windows 用 ACL 授权, st_mode 恒为 0o666/0o777, POSIX 位检查
+                # 在这里只会产生假告警并让 doctor 以 2 退出。如实标注不适用。
+                checks.append(("令牌文件 0600", True, "Windows ACL (POSIX 位不适用)"))
+                checks.append(("运行目录 0700", True, "Windows ACL (POSIX 位不适用)"))
+            else:
+                mode = oct(rt_path.stat().st_mode & 0o777)
+                checks.append(("令牌文件 0600", mode == "0o600", mode))
+                dmode = oct(run_dir.stat().st_mode & 0o777)
+                checks.append(("运行目录 0700", dmode == "0o700", dmode))
         bin_d = gwrap.bin_dir()
         installed = {p.name for p in bin_d.glob("*")} if bin_d.exists() else set()
         import shutil

@@ -1002,3 +1002,63 @@ def test_guard_block_prevents_any_execution(monkeypatch, tmp_path):
     assert run_shell(ctx, "rm -rf /") == "[已拦截] 测试拦截"
     assert run_shell(ctx, "! rm -rf /") == "[已拦截] 测试拦截"
     assert called == [], f"拦截后仍发生执行: {called}"
+
+
+def test_isolated_empty_output_is_diagnosable(monkeypatch):
+    """隔离执行成功但无输出时, 不能把空字符串当工具结果返回。"""
+    from types import SimpleNamespace
+    from tuan_cli.tools import shell as S
+    from tuan_cli.tools.base import ToolContext
+
+    class _Res:
+        decided = True
+        returncode = 0
+        backend = "local"
+
+        def as_shell_text(self):
+            return ""
+
+    class _Mgr:
+        @classmethod
+        def from_kernel(cls, _k):
+            return cls()
+
+        def execute_isolated(self, *a, **k):
+            return _Res()
+
+    monkeypatch.setattr("tuan_cli.sandbox.manager.SandboxManager", _Mgr)
+    ctx = ToolContext(kernel=None, workspace=".")
+    ctx._sandbox_verdict = SimpleNamespace(
+        isolate=True, backend="local", network=True, workspace_mode="direct")
+    out = S._route_sandbox_isolation(ctx, "echo hi", 5)
+    assert "exit=0" in out and "无输出" in out
+
+
+def test_isolated_failure_returns_error(monkeypatch):
+    from types import SimpleNamespace
+    from tuan_cli.tools import shell as S
+    from tuan_cli.tools.base import ToolContext
+
+    class _Res:
+        decided = True
+        returncode = -1
+        backend = "local"
+        error = "egress denied"
+
+        def as_shell_text(self):
+            return ""
+
+    class _Mgr:
+        @classmethod
+        def from_kernel(cls, _k):
+            return cls()
+
+        def execute_isolated(self, *a, **k):
+            return _Res()
+
+    monkeypatch.setattr("tuan_cli.sandbox.manager.SandboxManager", _Mgr)
+    ctx = ToolContext(kernel=None, workspace=".")
+    ctx._sandbox_verdict = SimpleNamespace(
+        isolate=True, backend="local", network=True, workspace_mode="direct")
+    out = S._route_sandbox_isolation(ctx, "echo hi", 5)
+    assert "egress denied" in out

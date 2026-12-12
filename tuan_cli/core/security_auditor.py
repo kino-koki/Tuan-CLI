@@ -439,6 +439,14 @@ class SecurityAuditor:
             if len(self._buffer) > self._IN_MEMORY_LIMIT:
                 self._buffer = self._buffer[-self._IN_MEMORY_LIMIT:]
 
+        # B9 safety_event_otel: 把审计决策喂给标准 OTel 导出 (零遥测默认 no-op)。
+        # 纯观测, 绝不反作用于裁决; 未启用时立即返回, 零缓冲零开销。
+        try:
+            from ..ports.telemetry.safety_events import record_tool_decision_globally
+            record_tool_decision_globally(rec)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("safety_events 记录审计决策失败 (不影响裁决): %s", exc)
+
         # AEAD 加密落盘 (self._lock 外, 由 _write_lock 串行化磁盘 I/O)
         self._append_encrypted(rec)
 
@@ -511,6 +519,13 @@ class SecurityAuditor:
                     source="audit_correlator",
                     severity=a.severity,
                 ))
+                # B9 safety_event_otel: 聚合告警 -> `claude_code.safety_event`
+                # 标准 OTel 事件 (零遥测默认 no-op, 纯观测不反作用于裁决)。
+                try:
+                    from ..ports.telemetry.safety_events import record_alert_globally
+                    record_alert_globally(a)
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("safety_events 记录关联告警失败 (不影响裁决): %s", exc)
         except Exception as exc:  # noqa: BLE001
             log.warning("关联告警推送失败 (不影响裁决): %s", exc)
 

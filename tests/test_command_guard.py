@@ -124,3 +124,14 @@ def test_network_guard_exception_fails_closed(monkeypatch):
     out = cg.guard_command("pip install requests")
     assert out is not None
     assert "安全降级拒绝" in out
+
+
+def test_prog_key_strips_windows_executable_suffix():
+    """包装器识别 shell: Windows 上 which 返回 bash.exe, 必须仍识别为 bash。"""
+    from tuan_cli.guard.wrap import _prog_key
+
+    assert _prog_key(r"C:\Program Files\Git\bin\bash.exe") == "bash"
+    assert _prog_key("/bin/bash") == "bash"
+    assert _prog_key("BASH.EXE") == "bash"
+    assert _prog_key("python.exe") == "python"
+    assert _prog_key("git.cmd") == "git"

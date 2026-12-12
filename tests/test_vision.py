@@ -309,3 +309,23 @@ def test_attach_image_rejects_non_image(tmp_path):
     bad.write_text("nope")
     with pytest.raises(ValueError):
         agent.attach_image(str(bad))
+
+
+def test_encode_image_file_rejects_oversize_by_stat(tmp_path, monkeypatch):
+    """超大文件必须在读之前拒绝 (旧实现先整文件读入再判大小, 会打爆内存)。"""
+    from pathlib import Path
+    from types import SimpleNamespace
+    from tuan_cli.vision import blocks as B
+
+    p = tmp_path / "huge.png"
+    p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 32)  # 真实内容很小
+    real_stat = Path.stat
+
+    def fake_stat(self, *a, **k):
+        if Path(self) == p:
+            return SimpleNamespace(st_size=10 ** 12, st_mode=0o100644)  # 声称 1TB
+        return real_stat(self, *a, **k)
+
+    monkeypatch.setattr(Path, "stat", fake_stat)
+    with pytest.raises(ValueError, match="图片过大"):
+        B.encode_image_file(str(p))
