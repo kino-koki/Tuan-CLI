@@ -1,3 +1,0 @@
-{"ts": 1797071399.4545736, "action": "create_group", "actor": "alice", "detail": {"group_id": "tg_bc9ab5c879b6b745", "name": "研发"}}
-{"ts": 1797071399.4984195, "action": "add_member", "actor": "alice", "detail": {"member": "bob", "role": "admin"}}
-{"ts": 1797071399.5156033, "action": "add_member", "actor": "alice", "detail": {"member": "carol", "role": "member"}}
