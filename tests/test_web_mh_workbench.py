@@ -427,13 +427,19 @@ def test_frontend_mh_compiles_project_to_mhjson():
 # ---------------------------------------------------------------------------
 
 def test_timeline_scrub_markers():
-    """动画时间线: 轨道 + 播放头 + 单帧预览控件与 JS 齐全。"""
+    """动画时间线: 轨道 + 播放头 + 单帧预览 + 实时播放/暂停 控件与 JS 齐全。"""
     from tuan_cli.web.frontend import FRONTEND_HTML
     html = FRONTEND_HTML
-    for m in ("mh-tl-scrub", "mh-tl-tracks", "mh-tl-time", "mh-btn-tl-preview"):
+    for m in ("mh-tl-scrub", "mh-tl-tracks", "mh-tl-time", "mh-btn-tl-preview",
+              "mh-btn-tl-play"):
         assert m in html, f"缺时间线标记: {m}"
-    for fn in ("mhRenderTimeline", "mhScrub", "mhPreviewAt", "mhTimelineDuration"):
+    for fn in ("mhRenderTimeline", "mhScrub", "mhPreviewAt", "mhTimelineDuration",
+               "mhPlayToggle", "mhStopPlay"):
         assert fn in html, f"缺时间线 JS: {fn}"
+    # 播放实现: 定时器 + 播放中可暂停 (离开视图自动停)
+    assert "mhPlayTimer" in html and "setInterval" in html
+    assert "▶ 播放" in html and "⏸ 暂停" in html
+    assert "document.body.dataset.view !== 'mh'" in html
 
 
 def test_single_frame_preview_renders(tmp_path):

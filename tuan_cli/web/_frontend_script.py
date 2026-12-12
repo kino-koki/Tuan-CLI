@@ -3548,6 +3548,7 @@ _FRONTEND_SCRIPT = r"""<script>
       });
       var tls = mh$('mh-tl-scrub'); if(tls) tls.addEventListener('input', mhScrub);
       var tlp = mh$('mh-btn-tl-preview'); if(tlp) tlp.addEventListener('click', mhPreviewAt);
+      var tlb = mh$('mh-btn-tl-play'); if(tlb) tlb.addEventListener('click', mhPlayToggle);
     }
 
     // 节点图 → 真实 project_json (mh.json): 渲染器只读 mh.json, 故必须落盘;
@@ -3656,6 +3657,31 @@ _FRONTEND_SCRIPT = r"""<script>
     function mhScrub(){
       var sc = mh$('mh-tl-scrub'); var t = sc?parseFloat(sc.value):0;
       var lab = mh$('mh-tl-time'); if(lab) lab.textContent = (isNaN(t)?0:t).toFixed(2)+'s';
+    }
+    // 实时播放: 定时推进播放头 (50ms 步进 0.05s), 到结尾自动停; 离开动画视图即停。
+    var mhPlayTimer = null;
+    function mhStopPlay(){
+      if(mhPlayTimer){ clearInterval(mhPlayTimer); mhPlayTimer = null; }
+      var b = mh$('mh-btn-tl-play'); if(b) b.textContent = '▶ 播放';
+    }
+    function mhPlayToggle(){
+      if(mhPlayTimer){ mhStopPlay(); return; }
+      var sc = mh$('mh-tl-scrub'); if(!sc) return;
+      var dur = mhTimelineDuration();
+      var t = parseFloat(sc.value) || 0;
+      if(t >= dur) t = 0;                 // 播到结尾再按 → 从头开始
+      sc.value = String(t);
+      var btn = mh$('mh-btn-tl-play');
+      if(btn) btn.textContent = '⏸ 暂停';
+      mhPlayTimer = setInterval(function(){
+        if(document.body.dataset.view !== 'mh'){ mhStopPlay(); return; }
+        var s2 = mh$('mh-tl-scrub');
+        if(!s2){ mhStopPlay(); return; }
+        var cur = (parseFloat(s2.value) || 0) + 0.05;
+        if(cur >= dur){ cur = dur; s2.value = String(cur); mhScrub(); mhStopPlay(); return; }
+        s2.value = String(cur);
+        mhScrub();
+      }, 50);
     }
     function mhPreviewAt(){
       var sc = mh$('mh-tl-scrub'); var t = sc?parseFloat(sc.value):0;

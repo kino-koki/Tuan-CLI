@@ -231,6 +231,7 @@ _FRONTEND_BODY = r"""<body data-view="chat">
         <h3>时间线</h3>
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
           <span id="mh-tl-time" class="mh-tl-time">0.00s</span>
+          <button class="mh-btn sm" id="mh-btn-tl-play" type="button" title="实时播放/暂停播放头">▶ 播放</button>
           <button class="mh-btn sm" id="mh-btn-tl-preview" type="button" title="按当前播放头时间渲染单帧">预览此帧</button>
         </div>
         <div id="mh-tl-tracks" class="mh-tl-tracks"></div>

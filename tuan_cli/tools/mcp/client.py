@@ -162,9 +162,10 @@ class MCPClient:
         self._audit_store: Optional[MCPAuditStore] = None
         self._sandbox_dir: Optional[str] = None
         # B6 mcp_elicitation: server 主动 elicitation 请求时的用户提问回调
-        # (question, options) -> answer。由 plugin 接线到 ctx.ui.ask_user +
-        # Elicitation/ElicitationResult hooks; None 表示无通道 (回空串=server 跳过)。
-        self.on_elicitation: Optional[Callable[[str, list[str]], str]] = None
+        # (question, options, server_name) -> answer。由 plugin 接线到
+        # ui.ask_user + Elicitation/ElicitationResult hooks; None 表示无通道
+        # (回空串=server 跳过)。
+        self.on_elicitation: Optional[Callable[[str, list[str], str], str]] = None
 
     # ---------------------------------------------------------- 审计/沙箱辅助
 
@@ -516,11 +517,15 @@ class MCPClient:
                 log.debug("MCP 回写 elicitation 错误响应失败: %s", e2)
 
     def _ask_elicitation(self, question: str, options: list[str]) -> str:
-        """同步问用户 (工作线程内调用)。无回调则返回空串 (server 按跳过处理)。"""
+        """同步问用户 (工作线程内调用)。无回调则返回空串 (server 按跳过处理)。
+
+        B6 mcp_elicitation: 把本 client 的 server 名透传给回调, 供 hooks 的
+        ``Elicitation`` / ``ElicitationResult`` payload 记录来源 server。
+        """
         cb = self.on_elicitation
         if cb is None:
             return ""
-        return str(cb(question, options) or "")
+        return str(cb(question, options, self.name) or "")
 
     def _ask_elicitation_sync(self, question: str, options: list[str]) -> str:
         """在**独立工作线程**里问用户, 避免阻塞 MCP 事件循环线程。

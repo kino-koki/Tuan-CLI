@@ -134,9 +134,9 @@ def _build_stdio_clients(
 ) -> list[MCPClient]:
     """构建 stdio 客户端（仅 ``command`` 类 server）。远程 server 交由融合层处理。
 
-    ``on_elicitation(question, options) -> str``: 选填, server 主动 elicitation
-    请求时的用户提问回调 (B6 mcp_elicitation 协议层通道)。None 表示未接线
-    (读循环对 elicitation 请求回空串, server 按跳过处理)。
+    ``on_elicitation(question, options, server_name) -> str``: 选填, server 主动
+    elicitation 请求时的用户提问回调 (B6 mcp_elicitation 协议层通道)。None 表示
+    未接线 (读循环对 elicitation 请求回空串, server 按跳过处理)。
     """
     servers = config.get("mcp.servers", []) or []
     clients = []
