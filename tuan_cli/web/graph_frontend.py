@@ -148,6 +148,72 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
       <small>多图→mp4 (ffmpeg)</small></div>
     <div class="palette-item" draggable="true" data-type="media_save">媒体保存
       <small>复制上游产物到 workspace</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">Comfy · 核心采样</h4>
+    <div class="palette-item" draggable="true" data-type="checkpoint_loader">checkpoint_loader
+      <small>加载 checkpoint (provider/model)</small></div>
+    <div class="palette-item" draggable="true" data-type="clip_text_encode">clip_text_encode
+      <small>正/负向提示词 → conditioning</small></div>
+    <div class="palette-item" draggable="true" data-type="latent_empty">latent_empty
+      <small>空白 latent 尺寸</small></div>
+    <div class="palette-item" draggable="true" data-type="ksampler">ksampler
+      <small>KSampler 采样 → 图像</small></div>
+    <div class="palette-item" draggable="true" data-type="vae_decode">vae_decode
+      <small>latent → 图像</small></div>
+    <div class="palette-item" draggable="true" data-type="vae_encode">vae_encode
+      <small>图像 → latent (fail-closed)</small></div>
+    <div class="palette-item" draggable="true" data-type="controlnet">controlnet
+      <small>ControlNet 条件 (fail-closed)</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">Comfy · 图像</h4>
+    <div class="palette-item" draggable="true" data-type="img2img">img2img
+      <small>图生图重绘 (端点缺失 fail-closed)</small></div>
+    <div class="palette-item" draggable="true" data-type="upscale">upscale
+      <small>超分 (ffmpeg scale)</small></div>
+    <div class="palette-item" draggable="true" data-type="image_blend">image_blend
+      <small>两图混合</small></div>
+    <div class="palette-item" draggable="true" data-type="image_mask">image_mask
+      <small>合成遮罩</small></div>
+    <div class="palette-item" draggable="true" data-type="preview_image">preview_image
+      <small>预览图像</small></div>
+    <div class="palette-item" draggable="true" data-type="image_save">image_save
+      <small>保存图像</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">Comfy · AI 视频生成</h4>
+    <div class="palette-item" draggable="true" data-type="video_t2v">video_t2v
+      <small>文本→视频 (Wan2.2/Sora)</small></div>
+    <div class="palette-item" draggable="true" data-type="video_i2v">video_i2v
+      <small>图像→视频 (I2V)</small></div>
+    <div class="palette-item" draggable="true" data-type="video_to_video">video_to_video
+      <small>视频→视频像素管线</small></div>
+    <h4 style="margin:10px 0 4px;color:var(--muted);font-size:11px;">Comfy · 视频处理</h4>
+    <div class="palette-item" draggable="true" data-type="video_load">video_load
+      <small>加载本地视频</small></div>
+    <div class="palette-item" draggable="true" data-type="video_frames">video_frames
+      <small>抽帧</small></div>
+    <div class="palette-item" draggable="true" data-type="video_concat">video_concat
+      <small>拼接 ≥2 路视频</small></div>
+    <div class="palette-item" draggable="true" data-type="video_trim">video_trim
+      <small>裁剪时间</small></div>
+    <div class="palette-item" draggable="true" data-type="video_speed">video_speed
+      <small>变速</small></div>
+    <div class="palette-item" draggable="true" data-type="video_reverse">video_reverse
+      <small>倒放</small></div>
+    <div class="palette-item" draggable="true" data-type="video_pingpong">video_pingpong
+      <small>往返</small></div>
+    <div class="palette-item" draggable="true" data-type="video_fps">video_fps
+      <small>重定帧率</small></div>
+    <div class="palette-item" draggable="true" data-type="video_gif">video_gif
+      <small>GIF 输出</small></div>
+    <div class="palette-item" draggable="true" data-type="video_interpolate">video_interpolate
+      <small>帧插值</small></div>
+    <div class="palette-item" draggable="true" data-type="video_upscale">video_upscale
+      <small>视频超分</small></div>
+    <div class="palette-item" draggable="true" data-type="video_noise">video_noise
+      <small>加噪颗粒</small></div>
+    <div class="palette-item" draggable="true" data-type="video_fade">video_fade
+      <small>淡入淡出</small></div>
+    <div class="palette-item" draggable="true" data-type="video_flow">video_flow
+      <small>光流插值</small></div>
+    <div class="palette-item" draggable="true" data-type="video_blend">video_blend
+      <small>视频叠加混合</small></div>
   </aside>
   <div id="canvas"></div>
   <div id="results">
@@ -265,7 +331,11 @@ const COMFY_META = {
     f:[["mode","混合模式","select",["overlay","screen","multiply","lighten","darken","softlight"]],
        ["opacity","不透明度 0-1","number"],["overlay_path","前景路径(留空=接 overlay)","text"]]},
 };
-Object.assign(NODE_META, COMFY_META);
+// 规范化到 NODE_META 契约 ({inputs, outputs, params}), 供 addNode/collectGraph 复用;
+// 检查器字段仍留在 COMFY_META 里 (comfyBody 直接读 f/honest/note)。
+for (const [t, m] of Object.entries(COMFY_META)) {
+  NODE_META[t] = {inputs: m.i, outputs: m.o, params: m.p};
+}
 
 function nid(){ return "n" + (nextId++); }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
