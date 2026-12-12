@@ -957,6 +957,20 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "providers": providers,
                              "image_models": image_models, "video_models": video_models})
             return
+        if path == "/api/local/progress":
+            qs = parse_qs(parsed.query)
+            key = (qs.get("key") or [""])[0]
+            limit = int((qs.get("limit") or ["50"])[0])
+            from ..local.progress import get_progress, list_progress
+            if key:
+                item = get_progress(key)
+                if item is None:
+                    self._json(404, {"ok": False, "error": f"进度 {key!r} 不存在"})
+                    return
+                self._json(200, {"ok": True, "progress": item})
+                return
+            self._json(200, {"ok": True, "progress": list_progress(limit)})
+            return
         if path == "/api/local/status":
             # 自研本地推理栈健康状态 (torch/onnxruntime/设备/provider)
             from ..local.model_management import status as local_status
@@ -1541,23 +1555,34 @@ class _WebHandler(BaseHTTPRequestHandler):
             targets = ([str(t) for t in raw_targets]
                        if isinstance(raw_targets, list) and raw_targets else None)
             from .graph_api import run_graph
+            from ..local.progress import set_progress
+
+            run_id = f"run_{uuid.uuid4().hex[:12]}"
+
+            def cb(nid: str, idx: int, total: int) -> None:
+                set_progress(run_id, idx, total, node_id=nid, message="node")
 
             def fn(p: dict[str, Any]) -> dict[str, Any]:
                 try:
                     out = run_graph(p["data"], force=force,
                                     workspace=self._owner.workspace,
                                     targets=targets,
-                                    cache=_graph_cache(self._owner.workspace))
+                                    cache=_graph_cache(self._owner.workspace),
+                                    progress_cb=cb, progress_key=run_id)
                 except Exception as exc:  # noqa: BLE001
+                    set_progress(run_id, 1, 1, message=f"failed: {exc}")
                     self._safe_record_run(gid, gname, False, str(exc), {}, data)
                     raise
+                set_progress(run_id, 1, 1, message="done")
                 self._safe_record_run(gid, gname, True, None,
                                       self._summarize_run(out), data)
                 return out
 
             job = mq.submit("graph", {"data": data, "graph_id": gid,
-                                      "name": gname, "force": force}, fn)
-            self._json(200, {"ok": True, "job_id": job.id, "kind": "graph"})
+                                      "name": gname, "force": force,
+                                      "run_id": run_id}, fn)
+            self._json(200, {"ok": True, "job_id": job.id, "kind": "graph",
+                             "run_id": run_id})
             return
         if path == "/api/graph/cancel":
             body = self._read_body()
@@ -1575,8 +1600,14 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": "data 必须是对象 (fail-closed)"})
                 return
             from .graph_api import run_graph
+            from ..local.progress import set_progress
             gid = str(body.get("graph_id") or "")
             gname = str(body.get("name") or "")
+            run_id = f"run_{uuid.uuid4().hex[:12]}"
+
+            def cb(nid: str, idx: int, total: int) -> None:
+                set_progress(run_id, idx, total, node_id=nid, message="node")
+
             try:
                 raw_targets = body.get("targets")
                 targets = ([str(t) for t in raw_targets]
@@ -1584,15 +1615,18 @@ class _WebHandler(BaseHTTPRequestHandler):
                 out = run_graph(data, force=bool(body.get("force")),
                                 workspace=self._owner.workspace,
                                 targets=targets,
-                                cache=_graph_cache(self._owner.workspace))
+                                cache=_graph_cache(self._owner.workspace),
+                                progress_cb=cb, progress_key=run_id)
             except Exception as exc:  # noqa: BLE001
                 # 阶段20: 失败也记录运行历史 (供诊断/复现)
+                set_progress(run_id, 1, 1, message=f"failed: {exc}")
                 self._safe_record_run(gid, gname, False, str(exc), {}, data)
-                self._json(200, {"ok": False, "error": str(exc)})
+                self._json(200, {"ok": False, "error": str(exc), "run_id": run_id})
                 return
             # 阶段20: 成功记录运行历史 (含结果摘要与媒体产物)
+            set_progress(run_id, 1, 1, message="done")
             self._safe_record_run(gid, gname, True, None, self._summarize_run(out), data)
-            self._json(200, {"ok": True, **out})
+            self._json(200, {"ok": True, "run_id": run_id, **out})
             return
         # ============== 媒体任务队列 (Phase 3, POST) ==============
         if path == "/api/media/submit":

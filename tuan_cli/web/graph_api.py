@@ -717,15 +717,20 @@ def _media_rel(workspace: str, out_path: str) -> str:
 
 def build_runner(data: dict[str, Any], exec_fn: Optional[Callable[..., Any]] = None,
                  cache: Optional[dict[str, Any]] = None,
-                 force: bool = False, workspace: Optional[str] = None) -> GraphRunner:
+                 force: bool = False, workspace: Optional[str] = None,
+                 progress_cb: Optional[Callable[[str, int, int], None]] = None,
+                 progress_key: str = "") -> GraphRunner:
     """从序列化图数据构建 GraphRunner (默认用 suite_exec_fn)。"""
     fn = exec_fn or suite_exec_fn
-    return _from_dict_with_cache(data, fn, cache, force, workspace=workspace)
+    return _from_dict_with_cache(data, fn, cache, force, workspace=workspace,
+                                 progress_cb=progress_cb, progress_key=progress_key)
 
 
 def _from_dict_with_cache(data: dict[str, Any], exec_fn: Callable[..., Any],
                           cache: Optional[dict[str, Any]],
-                          force: bool, workspace: Optional[str] = None) -> GraphRunner:
+                          force: bool, workspace: Optional[str] = None,
+                          progress_cb: Optional[Callable[[str, int, int], None]] = None,
+                          progress_key: str = "") -> GraphRunner:
     """重建 runner (带持久化缓存注入)。"""
     g = DataFlowGraph(workspace=workspace)
     for n in data.get("nodes", []):
@@ -740,14 +745,18 @@ def _from_dict_with_cache(data: dict[str, Any], exec_fn: Callable[..., Any],
         )
     for e in data.get("edges", []):
         g.connect(e["src_node"], e["src_port"], e["dst_node"], e["dst_port"])
-    return GraphRunner(g, exec_fn, cache=cache if cache is not None else {}, force=force)
+    return GraphRunner(g, exec_fn, cache=cache if cache is not None else {},
+                       force=force, progress_cb=progress_cb,
+                       progress_key=progress_key)
 
 
 def run_graph(data: dict[str, Any], *,
               exec_fn: Optional[Callable[..., Any]] = None,
               cache: Optional[dict[str, Any]] = None,
               force: bool = False, workspace: Optional[str] = None,
-              targets: Optional[list[str]] = None) -> dict[str, Any]:
+              targets: Optional[list[str]] = None,
+              progress_cb: Optional[Callable[[str, int, int], None]] = None,
+              progress_key: str = "") -> dict[str, Any]:
     """执行图并返回 {results, logs, nodes}。
 
     ``targets`` 非空时只跑目标节点及其全部上游 (ComfyUI "运行到此节点")。
@@ -758,7 +767,8 @@ def run_graph(data: dict[str, Any], *,
       (避免"静默跳过"吞掉错误, 前端应显示而非假装成功)。
     """
     runner = build_runner(data, exec_fn=exec_fn, cache=cache, force=force,
-                          workspace=workspace)
+                          workspace=workspace, progress_cb=progress_cb,
+                          progress_key=progress_key)
     results = runner.run(targets=targets)
     # 聚合失败: 只要有一个节点 failed, 整图视为失败 (fail-closed)
     failed = [lg for lg in runner.logs if lg.status == "failed"]

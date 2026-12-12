@@ -128,6 +128,41 @@ def _fade_out(t: float, end: float, dur: float) -> float:
     return _clamp((end - t) / dur)
 
 
+def _ease_spec(props: Any) -> Any:
+    """取节点缓动规格 (对齐 anime.js / CSS easing)。
+
+    优先级: ``ease_cubic`` 四点 (曲线编辑器产出) → ``ease`` 命名缓动。
+    ``linear``/空/非法一律返回 None (走线性, fail-safe)。
+    """
+    if not isinstance(props, dict):
+        return None
+    cubic = props.get("ease_cubic")
+    if isinstance(cubic, (list, tuple)) and len(cubic) == 4:
+        try:
+            return [float(x) for x in cubic]
+        except (TypeError, ValueError):
+            return None
+    spec = props.get("ease")
+    if isinstance(spec, str) and spec.strip() and spec.strip().lower() != "linear":
+        return spec
+    return None
+
+
+def _fade_eased(t: float, start: float, end: float, dur: float,
+                node: Any) -> float:
+    """节点可见度包络: 线性淡入淡出 + 入场缓动 (props.ease / props.ease_cubic)。
+
+    把缓动能力从 title/camera 推广到所有可见节点 (字幕/图片/图表/Logo…),
+    让前端曲线编辑器对它们同样生效。未知缓动回落线性 (fail-safe)。
+    """
+    props = node.get("props") if isinstance(node, dict) else None
+    fin = _fade_in(t, start, dur)
+    spec = _ease_spec(props)
+    if spec is not None and 0.0 < fin < 1.0:
+        fin = _ease_apply(fin, spec)
+    return _clamp(fin) * _fade_out(t, end, dur)
+
+
 def _hex_color(v: Any, default: tuple[int, int, int]) -> tuple[int, int, int]:
     """解析 '#rrggbb' / '#rgb' / (r,g,b) 为 0-255 元组; 失败返回 default。"""
     if isinstance(v, str):
@@ -630,7 +665,7 @@ def _render_title_node(draw: Any, node: dict[str, Any], t: float,
     font = _sans_font(font_size)
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.4) * _fade_out(t, node_end, 0.4)
+    fade = _fade_eased(t, node_start, node_end, 0.4, node)
     if fade <= 0:
         return
     if fade < 1.0:
@@ -645,7 +680,7 @@ def _render_title_node(draw: Any, node: dict[str, Any], t: float,
     # slide 入场: 横向位移
     slide = bool(props.get("slide"))
     if slide:
-        px -= (1.0 - _ease(fade)) * 60
+        px -= (1.0 - fade) * 60
     # 关键帧驱动 (anime.js keyframes): 在节点时间窗内按 keyframes 曲线偏移 y。
     # props.keyframes = [{t,v},...], 可选 props.keyframe_easing; v 为像素偏移。
     kf = props.get("keyframes")
@@ -676,7 +711,7 @@ def _render_subtitle_node(draw: Any, node: dict[str, Any], t: float,
     font = _sans_font(font_size)
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.3) * _fade_out(t, node_end, 0.3)
+    fade = _fade_eased(t, node_start, node_end, 0.3, node)
     if fade <= 0:
         return
     typewriter = bool(props.get("typewriter"))
@@ -721,12 +756,12 @@ def _render_box_node(draw: Any, node: dict[str, Any], t: float,
     stroke_w = max(1, _int(props.get("stroke_w"), 2))
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.3) * _fade_out(t, node_end, 0.3)
+    fade = _fade_eased(t, node_start, node_end, 0.3, node)
     if fade <= 0:
         return
     grow = bool(props.get("grow"))
     if grow:
-        progress = _ease(fade)
+        progress = fade
         w *= progress
         h *= progress
     if fade < 1.0:
@@ -762,7 +797,7 @@ def _render_dataflow_node(draw: Any, node: dict[str, Any], t: float,
     width = max(1, _int(props.get("width"), 3))
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    fade = _fade_eased(t, node_start, node_end, 0.2, node)
     if fade <= 0:
         return
     if fade < 1.0:
@@ -1027,7 +1062,7 @@ def _render_kinetic_node(draw: Any, node: dict[str, Any], t: float,
     font = _sans_font(font_size)
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.3) * _fade_out(t, node_end, 0.3)
+    fade = _fade_eased(t, node_start, node_end, 0.3, node)
     if fade <= 0:
         return
     tw = _text_width(font, text)
@@ -1123,7 +1158,7 @@ def _render_beat_node(draw: Any, node: dict[str, Any], t: float,
     strength = _clamp(_num(props.get("strength"), 0.15), 0.0, 1.0)
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    fade = _fade_eased(t, node_start, node_end, 0.2, node)
     if fade <= 0 or t < node_start or t > node_end:
         return
     # 心跳: 每个节拍一个尖峰 (用相位衰减模拟)
@@ -1179,7 +1214,7 @@ def _render_shape_morph_node(draw: Any, node: dict[str, Any], t: float,
     outline = bool(props.get("outline"))
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    fade = _fade_eased(t, node_start, node_end, 0.2, node)
     if fade <= 0 or t < node_start or t > node_end:
         return
     progress = _ease(_clamp((t - node_start) / morph_dur))
@@ -1288,7 +1323,7 @@ def _render_camera_node(draw: Any, node: dict[str, Any], t: float,
     ease_name = str(props.get("ease") or "easeinout")
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    fade = _fade_eased(t, node_start, node_end, 0.2, node)
     if fade <= 0 or t < node_start or t > node_end:
         return
     span = max(0.001, node_end - node_start)
@@ -1419,7 +1454,7 @@ def _render_path_motion_node(draw: Any, node: dict[str, Any], t: float,
     size = max(1.0, _num(props.get("size"), 10.0))
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    fade = _fade_eased(t, node_start, node_end, 0.2, node)
     if fade <= 0 or t < node_start or t > node_end:
         return
     span = max(0.001, node_end - node_start)
@@ -1543,7 +1578,7 @@ def _render_hand_drawn_node(draw: Any, node: dict[str, Any], t: float,
     close = bool(props.get("close"))
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    fade = _fade_eased(t, node_start, node_end, 0.2, node)
     if fade <= 0 or t < node_start or t > node_end:
         return
     if close and len(pts) > 2:
@@ -1619,7 +1654,7 @@ def _render_image_node(draw: Any, node: dict[str, Any], t: float,
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
     fade_dur = _num(props.get("fade"), 0.3)
-    fade = _fade_in(t, node_start, fade_dur) * _fade_out(t, node_end, fade_dur)
+    fade = _fade_eased(t, node_start, node_end, fade_dur, node)
     if fade <= 0:
         return
     # 等比缩放
@@ -1672,11 +1707,11 @@ def _render_chart_node(draw: Any, node: dict[str, Any], t: float,
     font = _sans_font(font_size)
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.3) * _fade_out(t, node_end, 0.3)
+    fade = _fade_eased(t, node_start, node_end, 0.3, node)
     if fade <= 0:
         return
     animate = bool(props.get("animate", True))
-    progress = _ease(fade) if animate else 1.0
+    progress = fade if animate else 1.0
     # 坐标轴
     draw.line([(x, y + h), (x + w, y + h)], fill=axis_color, width=2)
     draw.line([(x, y), (x, y + h)], fill=axis_color, width=2)
@@ -1746,7 +1781,7 @@ def _render_caption_node(draw: Any, node: dict[str, Any], t: float,
     y_offset = _num(props.get("y"), 60)  # 距底部距离
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.2) * _fade_out(t, node_end, 0.2)
+    fade = _fade_eased(t, node_start, node_end, 0.2, node)
     if fade <= 0:
         return
     # 打字机效果: 按时间截取字符
@@ -1787,7 +1822,7 @@ def _render_caption_node(draw: Any, node: dict[str, Any], t: float,
     # 滑入效果
     slide_offset: float = 0
     if effect == "slide":
-        slide_offset = (1 - _ease(fade)) * 30
+        slide_offset = (1 - fade) * 30
     txt_color = _blend((18, 20, 26), color, fade)
     for i, ln in enumerate(lines):
         tw = _text_width(font, ln)
@@ -1815,7 +1850,7 @@ def _render_logo_node(draw: Any, node: dict[str, Any], t: float,
     opacity = _clamp(_num(props.get("opacity"), 0.7))
     node_start = _num(node.get("start"), 0.0)
     node_end = _num(node.get("end"), 1.0)
-    fade = _fade_in(t, node_start, 0.3) * _fade_out(t, node_end, 0.3)
+    fade = _fade_eased(t, node_start, node_end, 0.3, node)
     if fade <= 0:
         return
     opacity *= fade

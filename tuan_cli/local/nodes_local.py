@@ -110,6 +110,24 @@ def _array_dir(workspace: str) -> Path:
     return d
 
 
+def _sampling_callback(ctx: Dict[str, Any], node: Any, total_steps: int) -> Any:
+    """构造采样步进度回调 (供 ComfyUI 式进度条); 无 progress_key 时返回 None。"""
+    key = str(ctx.get("progress_key") or "")
+    if not key:
+        return None
+    node_id = str(getattr(node, "node_id", ""))
+
+    def cb(step: int, _x: Any, _denoised: Any) -> None:
+        try:
+            from .progress import set_progress
+            set_progress(key, int(step) + 1, max(1, int(total_steps)),
+                         node_id=node_id, message="sampling")
+        except Exception:  # noqa: BLE001 - 进度上报绝不阻断采样
+            pass
+
+    return cb
+
+
 def _save_array(value: Any, workspace: str, prefix: str) -> str:
     """把 numpy 数组落盘 .npy, 返回绝对路径。"""
     np = require_numpy()
@@ -373,7 +391,8 @@ def _exec_ksampler(node: Any, inputs: Dict[str, Any],
         scheduler=str(p.get("scheduler") or p.get("scheduler_name") or "normal"),
         denoise=float(p.get("denoise") or 1.0),
         batch_size=max(1, int(p.get("batch_size") or 1)),
-        latents=latents, cond=cond, uncond=uncond)
+        latents=latents, cond=cond, uncond=uncond,
+        callback=_sampling_callback(ctx, node, int(p.get("steps") or 20)))
     latent = result["latent"]
     return {
         "latent_path": _save_array(latent, workspace, "latent"),
@@ -429,7 +448,8 @@ def _exec_t2i(node: Any, inputs: Dict[str, Any],
         steps=int(p.get("steps") or 20), cfg=float(p.get("cfg") or 7.0),
         seed=seed_i,
         sampler_name=str(p.get("sampler_name") or p.get("sampler") or "euler"),
-        scheduler=str(p.get("scheduler") or "normal"))
+        scheduler=str(p.get("scheduler") or "normal"),
+        callback=_sampling_callback(ctx, node, int(p.get("steps") or 20)))
     return _image_result(result["images"], workspace, "local_t2i",
                          seed=seed_i, steps=result["steps"], cfg=result["cfg"])
 
@@ -456,7 +476,8 @@ def _exec_img2img(node: Any, inputs: Dict[str, Any],
         denoise=float(node.params.get("denoise") or 0.75),
         seed=seed_i,
         sampler_name=str(node.params.get("sampler_name") or "euler"),
-        scheduler=str(node.params.get("scheduler") or "normal"))
+        scheduler=str(node.params.get("scheduler") or "normal"),
+        callback=_sampling_callback(ctx, node, int(node.params.get("steps") or 20)))
     return _image_result(result["images"], workspace, "local_i2i",
                          seed=seed_i, denoise=result["denoise"], src=path)
 

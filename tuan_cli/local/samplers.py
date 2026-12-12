@@ -303,20 +303,38 @@ def sample(model_fn: ModelFn, x: Any, sigmas: Any, *,
 # ---------------------------------------------------------------------------
 
 def cfg_model_fn(model_fn: ModelFn, cond: Any, uncond: Any,
-                 cfg_scale: float = 7.0) -> ModelFn:
+                 cfg_scale: float = 7.0, *,
+                 cond_conding: Any = None, sigma_max: float | None = None) -> ModelFn:
     """把 cond/uncond 合成一个 model_fn, 内部做一次批量前向 + CFG 混合。
 
     ``cond``/``uncond`` 为 numpy 数组 (batch 维第 0 维); 后端拿到的是批量
     ``2B`` 的输入, 负责拆分。``cfg_scale <= 1`` 时只用 cond, 省一半算力。
+
+    ``cond_conding`` 传入 ``Conditioning`` 时, 每步按采样进度
+    ``1 - sigma/sigma_max`` 调用 ``select_at`` 选取当前生效的时间窗分段
+    (分段提示词真正生效; 多个 entry 同段命中则等权平均)。
     """
     np = require_numpy()
     scale = float(cfg_scale)
 
     def _fn(x: Any, sigma: float, **extra: Any) -> Any:
+        c = cond
+        if cond_conding is not None and sigma_max and float(sigma_max) > 0:
+            prog = 1.0 - float(sigma) / float(sigma_max)
+            active = cond_conding.select_at(prog)
+            if active:
+                # 多 entry 同段命中 → 等权平均; 空 → 保持原 cond (无条件段)
+                if len(active) == 1:
+                    c = active.tensor()
+                else:
+                    tensors = [np.asarray(t) for t, _ in active.entries]
+                    shape = tensors[0].shape
+                    if all(t.shape == shape for t in tensors):
+                        c = sum(tensors) / float(len(tensors))
         if uncond is None or scale <= 1.0:
-            return model_fn(x, sigma, cond=cond, **extra)
+            return model_fn(x, sigma, cond=c, **extra)
         x2 = np.concatenate([np.asarray(x), np.asarray(x)], axis=0)
-        c2 = np.concatenate([np.asarray(cond), np.asarray(uncond)], axis=0)
+        c2 = np.concatenate([np.asarray(c), np.asarray(uncond)], axis=0)
         out = model_fn(x2, sigma, cond=c2, **extra)
         cond_out, uncond_out = np.split(np.asarray(out), 2, axis=0)
         return uncond_out + scale * (cond_out - uncond_out)

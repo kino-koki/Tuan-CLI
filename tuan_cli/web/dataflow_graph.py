@@ -360,12 +360,16 @@ class GraphRunner:
 
     def __init__(self, graph: DataFlowGraph, exec_fn: ExecFn,
                  cache: Optional[dict[str, Any]] = None,
-                 force: bool = False) -> None:
+                 force: bool = False,
+                 progress_cb: Optional[Callable[[str, int, int], None]] = None,
+                 progress_key: str = "") -> None:
         self.graph = graph
         self.exec_fn = exec_fn
         # 外部可注入持久化缓存 (dict-like); 默认进程内。
         self._cache = cache if cache is not None else {}
         self.force = force  # True: 忽略缓存全部重跑
+        self.progress_cb = progress_cb  # (node_id, 当前序号, 总数)
+        self.progress_key = progress_key
         self._logs: list[NodeLog] = []
         self._results: dict[str, Any] = {}
 
@@ -422,8 +426,13 @@ class GraphRunner:
         node_status: dict[str, str] = {}
         upstream_sig: dict[str, str] = {}
 
-        for nid in order:
+        for idx, nid in enumerate(order):
             node = self.graph.nodes[nid]
+            if self.progress_cb is not None:
+                try:
+                    self.progress_cb(nid, idx, len(order))
+                except Exception:  # noqa: BLE001 - 进度上报绝不阻断执行
+                    pass
             # 上游状态传播: 任一直接上游失败/跳过 → 本节点 SKIPPED
             up_failed = any(
                 node_status.get(e.src_node, "completed") in ("failed", "skipped")
@@ -471,7 +480,8 @@ class GraphRunner:
             # 执行
             try:
                 ctx = {"force": self.force, "cache_key": key,
-                       "logs": self._logs, "graph": self.graph}
+                       "logs": self._logs, "graph": self.graph,
+                       "progress_key": self.progress_key}
                 result = self.exec_fn(node, inputs, ctx)
                 upstream_results[nid] = result
                 upstream_sig[nid] = self._sig(result)

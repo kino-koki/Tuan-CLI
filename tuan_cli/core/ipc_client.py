@@ -10,6 +10,8 @@ import sys
 import threading
 import queue
 import os
+import time
+from collections import deque
 from typing import Any, Dict, Optional
 
 log = logging.getLogger(__name__)
@@ -34,6 +36,11 @@ class IpcClient:
         self.proc: Optional[subprocess.Popen] = None
         self._write_lock = threading.Lock()
         self._read_thread: Optional[threading.Thread] = None
+        # stderr 必须持续排空: 引擎崩溃前若向 stderr 写了足够多内容,
+        # 管道缓冲填满会让子进程阻塞在 write 上, 永远发不出 ready。
+        # 同时保留尾部若干行, 让「启动即退出」的错误信息可诊断。
+        self._stderr_thread: Optional[threading.Thread] = None
+        self._stderr_tail: deque[str] = deque(maxlen=40)
         self._responses: dict[int, queue.Queue] = {}
         self._streams: dict[int, queue.Queue] = {}
         self._request_stream: dict[int, Any] = {}
@@ -106,13 +113,81 @@ class IpcClient:
         except OSError as exc:
             raise IpcError(f"启动引擎 {self.engine_name} 子进程失败: {exc}")
 
-        self._read_thread = threading.Thread(target=self._read_loop, daemon=True)
+        self._read_thread = threading.Thread(
+            target=self._read_loop, name=f"tuan-engine-read-{self.engine_name}",
+            daemon=True)
         self._read_thread.start()
+        self._stderr_thread = threading.Thread(
+            target=self._drain_stderr, name=f"tuan-engine-stderr-{self.engine_name}",
+            daemon=True)
+        self._stderr_thread.start()
 
         # 就绪窗口放宽到 60s: 重型引擎首次 spawn 时 (pyc 编译 + 杀软扫描) 可能
         # 远超 5s; 全量套件长跑负载下进一步放宽, 避免冷启动误报 "未就绪"。
-        if not self._ready.wait(timeout=60.0):
-            raise IpcError(f"Engine {self.engine_name} did not become ready")
+        #
+        # 但「进程已经退出」必须立即失败: 旧实现无论子进程是崩溃退出还是
+        # 卡住都干等满 60s, 3 次重试 = 180s, 直接把整套件拖过 120s 超时线
+        # (实测 test_external_engines 在长跑中触发整套件中止)。现在每 200ms
+        # 检查一次进程状态, 早退时把 stderr 尾部带进异常, 失败原因可诊断。
+        deadline = time.monotonic() + self.READY_TIMEOUT
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if self._ready.wait(timeout=min(0.2, remaining)):
+                return
+            proc = self.proc
+            if proc is None:
+                raise IpcError(f"Engine {self.engine_name} 子进程句柄丢失")
+            rc = proc.poll()
+            if rc is not None:
+                # 进程已退出: 等排空线程收尾 (管道 EOF 后立即结束), 让诊断
+                # 信息包含崩溃前写出的 stderr 尾部。
+                err_thread = self._stderr_thread
+                if err_thread is not None and err_thread.is_alive():
+                    err_thread.join(timeout=0.5)
+                detail = self._stderr_summary()
+                suffix = f"; stderr: {detail}" if detail else ""
+                raise IpcError(
+                    f"Engine {self.engine_name} exited before ready "
+                    f"(rc={rc}){suffix}")
+        raise IpcError(f"Engine {self.engine_name} did not become ready")
+
+    # 引擎就绪窗口 (秒)。测试可 monkeypatch 该常量缩短失败路径。
+    READY_TIMEOUT = 60.0
+
+    def _drain_stderr(self) -> None:
+        """持续排空子进程 stderr, 保留尾部用于失败诊断。
+
+        不排空会让 stderr 管道缓冲 (Windows 约 4-64KB) 填满, 子进程阻塞在
+        写 stderr 上, 永远发不出 ready —— 表现为「引擎未就绪」而不是真正的
+        错误。本线程随进程管道关闭自然退出。
+        """
+        proc = self.proc
+        stream = getattr(proc, "stderr", None) if proc is not None else None
+        if stream is None:
+            return
+        try:
+            for line in stream:
+                text = line.rstrip("\r\n")
+                if text:
+                    self._stderr_tail.append(text)
+        except Exception:  # noqa: BLE001 - 管道关闭属正常退出路径
+            pass
+
+    def _stderr_summary(self, limit: int = 600) -> str:
+        """stderr 尾部摘要: 脱敏 + 去控制字符 + 限长, 供错误信息展示。"""
+        try:
+            raw = " | ".join(self._stderr_tail)
+        except Exception:  # noqa: BLE001
+            return ""
+        if not raw:
+            return ""
+        try:
+            from .security_utils import safe_error_text
+            return safe_error_text(raw, limit=limit)
+        except Exception:  # noqa: BLE001
+            return raw[-limit:]
 
     def _cleanup_partial(self) -> None:
         """回收 _spawn_once 可能残留的子进程/读线程, 避免跨重试泄漏。"""
@@ -129,8 +204,12 @@ class IpcClient:
         thread, self._read_thread = self._read_thread, None
         if thread is not None and thread.is_alive():
             thread.join(timeout=3)
-        # 为下一次尝试重置就绪事件
+        err_thread, self._stderr_thread = self._stderr_thread, None
+        if err_thread is not None and err_thread.is_alive():
+            err_thread.join(timeout=3)
+        # 为下一次尝试重置就绪事件与诊断缓冲
         self._ready = threading.Event()
+        self._stderr_tail.clear()
 
     def _read_loop(self) -> None:
         """后台读取循环"""
@@ -283,6 +362,9 @@ class IpcClient:
         thread, self._read_thread = self._read_thread, None
         if thread is not None and thread.is_alive():
             thread.join(timeout=3)
+        err_thread, self._stderr_thread = self._stderr_thread, None
+        if err_thread is not None and err_thread.is_alive():
+            err_thread.join(timeout=3)
 
     def __enter__(self) -> "IpcClient":
         return self.start()

@@ -54,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SaveImage/PreviewImage），保留原 node id 与连线；未支持节点默认 fail-closed，
   `strict=False` 跳过并告警。API `/api/local/workflow/convert` + 前端
   「导入 ComfyUI」按钮（文件选择 → 转换 → 载入画布）。新增 `local_image_load`。
+- **执行缓存 / 编辑器细节**：跨运行节点缓存（ComfyUI 式 cache_hit，按 workspace
+  复用；`/api/graph/cache/clear` + 前端「清缓存」）；节点标题双击重命名；
+  seed 生成后控制（fixed/randomize/increment/decrement）。
+- **执行进度 (`tuan_cli/local/progress.py`)**：节点级 + 采样步级进度注册表，
+  `GET /api/local/progress?key=` 轮询；前端后台运行显示「节点 x/y · 采样 a/b」。
 - **17 个图像/latent/条件节点**：`local_image_scale/crop/composite/blend/
   invert/sharpen/blur`、`local_image_to_mask` / `local_mask_to_image` /
   `local_mask_composite`、`local_latent_upscale/composite/repeat`、
@@ -65,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_local_image_nodes.py`（12 项图像/latent/条件/超分/模型校验）、
   `tests/test_local_torch.py`（9 项 TorchScript 端到端）、
   `tests/test_comfy_compat.py`（7 项 ComfyUI workflow 转换）、
-  执行引擎与前端调色板完整性。相关批次 **195 项全部通过**。
+  执行引擎、图缓存/进度与前端调色板完整性。相关批次 **202 项全部通过**。
 - **诚实边界**：当前只支持 ONNX 模型（`.safetensors` 原生加载器后续补）；
   视频为逐帧扩散 + ffmpeg，原生视频扩散模型（AnimateDiff/SVD/Wan）尚未接入；
   `local_upscale_onnx` 暂为整图推理（超大图需分块）。

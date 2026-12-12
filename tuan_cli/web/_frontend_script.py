@@ -3094,18 +3094,20 @@ _FRONTEND_SCRIPT = r"""<script>
 
     // ====== MotionHarness 节点编辑器 (动画视图) ======
     // ComfyUI 风格节点图: 左调色板 / 中画布(SVG 连线) / 右检查器+项目+场景
+    // 缓动字段 (命名缓动 + cubic-bezier; 曲线编辑器在检查器底部可视编辑)
+    var MH_EASE = ['ease','select:linear,easeout,easein,easeinout,easeoutback,easeoutbounce,easeoutelastic,easeinoutback,cubic-bezier','缓动'];
     var MH_TYPES = {
-      Code:        {label:'Code',        fields:[['code','textarea','源代码'],['lang','text','语言 (如 python)'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      Highlight:   {label:'Highlight',   fields:[['lines','text','行 (如 1,3-5)'],['color','text','高亮色'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      Typewriter:  {label:'Typewriter',  fields:[['cps','num','chars/sec'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      DataFlow:    {label:'DataFlow',    fields:[['steps','textarea','每行: A -> B: 标签'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      Caption:     {label:'Caption',     fields:[['text','text','字幕文本'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      Transition:  {label:'Transition',  fields:[['kind','select:fade,slide','类型'],['start','num','start (s)'],['duration','num','duration (s)']]},
+      Code:        {label:'Code',        fields:[['code','textarea','源代码'],['lang','text','语言 (如 python)'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Highlight:   {label:'Highlight',   fields:[['lines','text','行 (如 1,3-5)'],['color','text','高亮色'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Typewriter:  {label:'Typewriter',  fields:[['cps','num','chars/sec'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      DataFlow:    {label:'DataFlow',    fields:[['steps','textarea','每行: A -> B: 标签'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Caption:     {label:'Caption',     fields:[['text','text','字幕文本'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Transition:  {label:'Transition',  fields:[['kind','select:fade,slide','类型'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
       Background:  {label:'Background',  fields:[['colors','text','颜色 (逗号分隔)'],['direction','text','方向 (135deg)']]},
-      Image:       {label:'Image',       fields:[['path','text','图片路径 (相对工作区)'],['x','num','x'],['y','num','y'],['w','num','w'],['h','num','h'],['fit','select:contain,cover','fit'],['opacity','num','不透明度 (0-1)'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      Chart:       {label:'Chart',       fields:[['chart_type','select:bar,line','图表类型'],['data','textarea','每行: 标签,数值'],['x','num','x'],['y','num','y'],['w','num','w'],['h','num','h'],['accent','text','强调色'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      Caption2:    {label:'CaptionBar',  fields:[['text','textarea','字幕文本'],['effect','select:fade,typewriter,slide','效果'],['font_size','num','字号'],['bg_opacity','num','背景不透明度'],['start','num','start (s)'],['duration','num','duration (s)']]},
-      Logo:        {label:'Logo',        fields:[['text','text','Logo 文字'],['position','select:top_left,top_right,bottom_left,bottom_right,center','位置'],['font_size','num','字号'],['badge','select:0,1','圆形徽章'],['opacity','num','不透明度'],['start','num','start (s)'],['duration','num','duration (s)']]},
+      Image:       {label:'Image',       fields:[['path','text','图片路径 (相对工作区)'],['x','num','x'],['y','num','y'],['w','num','w'],['h','num','h'],['fit','select:contain,cover','fit'],['opacity','num','不透明度 (0-1)'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Chart:       {label:'Chart',       fields:[['chart_type','select:bar,line','图表类型'],['data','textarea','每行: 标签,数值'],['x','num','x'],['y','num','y'],['w','num','w'],['h','num','h'],['accent','text','强调色'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Caption2:    {label:'CaptionBar',  fields:[['text','textarea','字幕文本'],['effect','select:fade,typewriter,slide','效果'],['font_size','num','字号'],['bg_opacity','num','背景不透明度'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
+      Logo:        {label:'Logo',        fields:[['text','text','Logo 文字'],['position','select:top_left,top_right,bottom_left,bottom_right,center','位置'],['font_size','num','字号'],['badge','select:0,1','圆形徽章'],['opacity','num','不透明度'],['start','num','start (s)'],['duration','num','duration (s)'],MH_EASE.slice()]},
       Export:      {label:'Export',      fields:[['resolution','text','分辨率 (1920x1080)'],['fps','num','fps'],['codec','select:h264,hevc,prores','编码']]}
     };
     var mhG = {nodes:[], edges:[], nextId:1, sel:null};
@@ -3212,9 +3214,17 @@ _FRONTEND_SCRIPT = r"""<script>
           inp.type = (kind==='num')?'number':'text';
           inp.value = cur==null?'':String(cur);
         }
+        if(key==='ease') inp.id = 'mh-ease-select';
         function upd(){
           var v = inp.value;
           n.params[key] = (kind==='num') ? (parseFloat(v)||0) : v;
+          // 选命名缓动 → 丢弃曲线四点 (后端 ease_cubic 优先, 不清会盖住命名缓动);
+          // 选 cubic-bezier → 无四点时给一条 CSS ease-in-out 默认曲线。
+          if(key==='ease'){
+            if(v!=='cubic-bezier'){ delete n.params.ease_cubic; }
+            else if(!Array.isArray(n.params.ease_cubic)){ n.params.ease_cubic=[0.42,0,0.58,1]; }
+            mhRenderInspector();
+          }
           mhRenderNodes();
         }
         inp.addEventListener('input', upd);
@@ -3222,7 +3232,92 @@ _FRONTEND_SCRIPT = r"""<script>
         wrap.appendChild(lab); wrap.appendChild(inp);
         body.appendChild(wrap);
       });
+      // cubic-bezier 曲线编辑器 (可视编辑缓动): 仅对带缓动字段的节点显示。
+      if(def.fields.some(function(f){ return f[0]==='ease'; })){
+        var cw = document.createElement('div'); cw.className='mh-field';
+        var cl = document.createElement('label'); cl.textContent='缓动曲线 (cubic-bezier)';
+        var cv = document.createElement('canvas');
+        cv.id='mh-curve'; cv.width=220; cv.height=160;
+        cv.style.cssText='width:100%;height:auto;background:var(--color-bg);border:1px solid var(--color-line);border-radius:6px;touch-action:none;cursor:crosshair';
+        cw.appendChild(cl); cw.appendChild(cv);
+        body.appendChild(cw);
+        mhDrawCurve(cv, n);
+        mhBindCurve(cv, n);
+      }
     }
+    // ---- cubic-bezier 曲线编辑器: 两个控制点可拖, 写入 params.ease_cubic ----
+    var MH_CURVE_PAD = 20;
+    function mhCurvePoints(n){
+      var c = n.params.ease_cubic;
+      if(Array.isArray(c) && c.length===4){
+        return c.map(function(v){ var f=parseFloat(v); return isNaN(f)?0:f; });
+      }
+      // 无曲线四点: cubic-bezier 模式给 CSS ease-in-out 默认; 其余画对角线 (线性示意)
+      if(n.params.ease==='cubic-bezier') return [0.42,0,0.58,1];
+      return [0,0,1,1];
+    }
+    function mhCurveXY(cv, x, y){
+      var P=MH_CURVE_PAD;
+      return [P + x*(cv.width-2*P), cv.height-P - y*(cv.height-2*P)];
+    }
+    function mhDrawCurve(cv, n){
+      var ctx = cv.getContext && cv.getContext('2d'); if(!ctx) return;
+      var W=cv.width, H=cv.height, P=MH_CURVE_PAD;
+      ctx.clearRect(0,0,W,H);
+      ctx.strokeStyle='rgba(148,163,184,0.35)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(P,H-P); ctx.lineTo(W-P,H-P); ctx.moveTo(P,P); ctx.lineTo(P,H-P); ctx.stroke();
+      var c=mhCurvePoints(n);
+      var p0=mhCurveXY(cv,0,0), p3=mhCurveXY(cv,1,1);
+      var p1=mhCurveXY(cv,c[0],c[1]), p2=mhCurveXY(cv,c[2],c[3]);
+      ctx.strokeStyle='#4FC3F7'; ctx.lineWidth=2; ctx.beginPath();
+      ctx.moveTo(p0[0],p0[1]); ctx.bezierCurveTo(p1[0],p1[1],p2[0],p2[1],p3[0],p3[1]); ctx.stroke();
+      ctx.strokeStyle='rgba(79,195,247,0.5)'; ctx.lineWidth=1; ctx.beginPath();
+      ctx.moveTo(p0[0],p0[1]); ctx.lineTo(p1[0],p1[1]);
+      ctx.moveTo(p3[0],p3[1]); ctx.lineTo(p2[0],p2[1]); ctx.stroke();
+      [p1,p2].forEach(function(pt){ ctx.fillStyle='#4FC3F7'; ctx.beginPath(); ctx.arc(pt[0],pt[1],5,0,Math.PI*2); ctx.fill(); });
+      ctx.fillStyle='rgba(148,163,184,0.95)'; ctx.font='10px monospace';
+      var mode = n.params.ease || 'linear';
+      var label = (mode==='cubic-bezier')
+        ? 'cubic-bezier('+c.map(function(v){return v.toFixed(2);}).join(', ')+')'
+        : ('ease: '+mode+' (拖动切换为 cubic-bezier)');
+      ctx.fillText(label, 4, 12);
+    }
+    function mhBindCurve(cv, n){
+      if(!cv || cv.dataset.bound==='1') return;
+      cv.dataset.bound='1';
+      var drag = 0;
+      function pos(ev){
+        var r=cv.getBoundingClientRect(), P=MH_CURVE_PAD;
+        var x=(ev.clientX-r.left)/r.width*cv.width, y=(ev.clientY-r.top)/r.height*cv.height;
+        return [(x-P)/(cv.width-2*P), 1-(y-P)/(cv.height-2*P)];
+      }
+      function pick(ev){
+        var p=pos(ev), c=mhCurvePoints(n);
+        var d1=Math.hypot(p[0]-c[0],p[1]-c[1]), d2=Math.hypot(p[0]-c[2],p[1]-c[3]);
+        return d1<=d2?1:2;
+      }
+      cv.addEventListener('pointerdown', function(ev){
+        drag = pick(ev);
+        try{ cv.setPointerCapture(ev.pointerId); }catch(e){}
+        n.params.ease='cubic-bezier';
+        var sel=mh$('mh-ease-select'); if(sel) sel.value='cubic-bezier';
+        ev.preventDefault();
+      });
+      cv.addEventListener('pointermove', function(ev){
+        if(!drag) return;
+        var p=pos(ev), c=mhCurvePoints(n);
+        var nx=Math.max(0,Math.min(1,p[0]));      // CSS cubic-bezier: x ∈ [0,1]
+        var ny=Math.max(-0.5,Math.min(1.5,p[1])); // y 允许溢出 (back 曲线)
+        if(drag===1){ c[0]=nx; c[1]=ny; } else { c[2]=nx; c[3]=ny; }
+        n.params.ease_cubic=[r3(c[0]),r3(c[1]),r3(c[2]),r3(c[3])];
+        mhDrawCurve(cv, n);
+        mhRenderNodes();
+      });
+      function stop(){ drag=0; }
+      cv.addEventListener('pointerup', stop);
+      cv.addEventListener('pointercancel', stop);
+    }
+    function r3(v){ return Math.round(v*1000)/1000; }
     function mhSelect(sel){ mhG.sel = sel; mhRenderNodes(); mhRenderInspector(); }
     function mhAddNode(type, x, y){
       var n = {id: mhG.nextId++, type: type, x: x==null?60:x, y: y==null?60:y, params:{}};
@@ -3571,6 +3666,17 @@ _FRONTEND_SCRIPT = r"""<script>
       });
       return out;
     }
+    // 节点缓动 → 渲染 props: 命名缓动 (ease) 或 cubic-bezier 四点 (ease_cubic)。
+    // 后端 _fade_eased 以 ease_cubic 优先, 未知值回落线性 (fail-safe)。
+    function mhEaseProps(p){
+      var out = {};
+      var cubic = p.ease_cubic;
+      if(Array.isArray(cubic) && cubic.length===4){
+        out.ease_cubic = cubic.map(function(v){ return parseFloat(v)||0; });
+      }
+      if(p.ease && p.ease!=='linear') out.ease = String(p.ease);
+      return out;
+    }
     function mhCompileProject(){
       var ex = mhG.nodes.find(function(n){return n.type==='Export';});
       var W=1280, H=720, fps=30, dur=0;
@@ -3580,6 +3686,7 @@ _FRONTEND_SCRIPT = r"""<script>
         if(ex.params.fps) fps=+ex.params.fps;
       }
       function num(v,d){ var n=parseFloat(v); return isNaN(n)?d:n; }
+      function withEase(base, p){ return Object.assign({}, base, mhEaseProps(p)); }
       var nodes=[], bgs=[];
       mhG.nodes.forEach(function(n){
         var p=n.params||{};
@@ -3593,26 +3700,26 @@ _FRONTEND_SCRIPT = r"""<script>
         if(d<=0) d=1;
         var e=s+d; if(e>dur) dur=e;
         if(n.type==='Code'){
-          nodes.push({type:'code', start:s, end:e, props:{code:String(p.code||''), language:String(p.lang||'python'), x:80, y:80, font_size:26, line_height:34}});
+          nodes.push({type:'code', start:s, end:e, props:withEase({code:String(p.code||''), language:String(p.lang||'python'), x:80, y:80, font_size:26, line_height:34}, p)});
         } else if(n.type==='Typewriter'){
-          nodes.push({type:'subtitle', start:s, end:e, props:{text:(mhUpstreamText(n)||String(p.text||'')), typewriter:true}});
+          nodes.push({type:'subtitle', start:s, end:e, props:withEase({text:(mhUpstreamText(n)||String(p.text||'')), typewriter:true}, p)});
         } else if(n.type==='Highlight'){
-          nodes.push({type:'caption', start:s, end:e, props:{text:'▶ 高亮 '+(p.lines||''), effect:'fade', color:String(p.color||'#f9d76c')}});
+          nodes.push({type:'caption', start:s, end:e, props:withEase({text:'▶ 高亮 '+(p.lines||''), effect:'fade', color:String(p.color||'#f9d76c')}, p)});
         } else if(n.type==='DataFlow'){
           var steps=String(p.steps||'').split('\n').filter(Boolean);
-          nodes.push({type:'caption', start:s, end:e, props:{text:steps.join('   '), effect:'fade', font_size:24, bg_opacity:0.4}});
+          nodes.push({type:'caption', start:s, end:e, props:withEase({text:steps.join('   '), effect:'fade', font_size:24, bg_opacity:0.4}, p)});
         } else if(n.type==='Caption'){
-          nodes.push({type:'subtitle', start:s, end:e, props:{text:String(p.text||'')}});
+          nodes.push({type:'subtitle', start:s, end:e, props:withEase({text:String(p.text||'')}, p)});
         } else if(n.type==='Caption2'){
-          nodes.push({type:'caption', start:s, end:e, props:{text:String(p.text||''), effect:String(p.effect||'fade'), font_size:num(p.font_size,32), bg_opacity:num(p.bg_opacity,0.5)}});
+          nodes.push({type:'caption', start:s, end:e, props:withEase({text:String(p.text||''), effect:String(p.effect||'fade'), font_size:num(p.font_size,32), bg_opacity:num(p.bg_opacity,0.5)}, p)});
         } else if(n.type==='Transition'){
-          nodes.push({type:'transition', start:s, end:e, props:{type:String(p.kind||'fade')}});
+          nodes.push({type:'transition', start:s, end:e, props:withEase({type:String(p.kind||'fade')}, p)});
         } else if(n.type==='Image'){
-          nodes.push({type:'image', start:s, end:e, props:{path:String(p.path||''), x:num(p.x,0), y:num(p.y,0), w:num(p.w,0), h:num(p.h,0), fit:String(p.fit||'contain'), opacity:num(p.opacity,1)}});
+          nodes.push({type:'image', start:s, end:e, props:withEase({path:String(p.path||''), x:num(p.x,0), y:num(p.y,0), w:num(p.w,0), h:num(p.h,0), fit:String(p.fit||'contain'), opacity:num(p.opacity,1)}, p)});
         } else if(n.type==='Chart'){
-          nodes.push({type:'chart', start:s, end:e, props:{chart_type:String(p.chart_type||'bar'), data:mhParseChartData(p.data), x:num(p.x,80), y:num(p.y,80), w:num(p.w,600), h:num(p.h,360), accent:String(p.accent||'')}});
+          nodes.push({type:'chart', start:s, end:e, props:withEase({chart_type:String(p.chart_type||'bar'), data:mhParseChartData(p.data), x:num(p.x,80), y:num(p.y,80), w:num(p.w,600), h:num(p.h,360), accent:String(p.accent||'')}, p)});
         } else if(n.type==='Logo'){
-          nodes.push({type:'logo', start:s, end:e, props:{text:String(p.text||''), position:String(p.position||'bottom_right'), font_size:num(p.font_size,28), badge:!!num(p.badge,0), opacity:num(p.opacity,1)}});
+          nodes.push({type:'logo', start:s, end:e, props:withEase({text:String(p.text||''), position:String(p.position||'bottom_right'), font_size:num(p.font_size,28), badge:!!num(p.badge,0), opacity:num(p.opacity,1)}, p)});
         }
       });
       if(dur<=0) dur=3;

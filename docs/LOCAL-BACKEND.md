@@ -174,8 +174,14 @@ tuan web            # 打开 /web/graph
 | POST | `/api/local/model/register` | 校验/登记清单（body: `{"path": ...}`） |
 | POST | `/api/local/unload` | 卸载缓存模型 |
 | POST | `/api/local/workflow/convert` | ComfyUI API workflow → Tuan 图 |
+| GET | `/api/local/progress?key=` | 节点/采样步进度（无 key 返回最近列表） |
 
-### 5.1 ComfyUI workflow 导入
+### 5.1 执行缓存
+
+同一 workspace 内跨运行复用节点结果（cache key = 节点类型 + 参数 + 上游签名）。
+命中时日志 `cache_hit=true`；前端「清缓存」或 `POST /api/graph/cache/clear` 可清空。
+
+### 5.2 ComfyUI workflow 导入
 
 工作台顶部「导入 ComfyUI」选择 API 格式 workflow JSON，前端会调用
 `/api/local/workflow/convert` 自动映射到本地节点并载入画布。

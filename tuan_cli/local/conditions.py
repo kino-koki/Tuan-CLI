@@ -127,6 +127,29 @@ class Conditioning:
             out.append((tensor, m))
         return Conditioning(out)
 
+    def select_at(self, progress: float) -> "Conditioning":
+        """按采样进度 (0=加噪起点, 1=收敛) 选出当前生效的 entry。
+
+        没有标注时间窗的 entry 始终生效; 标注过的 entry 只在进度落入
+        ``[start_percent, end_percent]`` 时生效。这是分段提示词能否真正
+        影响出图的关键 —— 后端每步调它选条件, 而不是把整段元数据丢弃。
+
+        全部 entry 都不命中时返回空条件 (调用方按"无条件"或 fail-closed 处理),
+        而不是静默回退到第一组 —— 那会让用户以为分段生效了。
+        """
+        p = min(1.0, max(0.0, float(progress)))
+        out: List[ConditioningEntry] = []
+        for tensor, meta in self.entries:
+            has_range = "start_percent" in meta or "end_percent" in meta
+            if not has_range:
+                out.append((tensor, meta))
+                continue
+            lo = float(meta.get("start_percent", 0.0))
+            hi = float(meta.get("end_percent", 1.0))
+            if lo <= p <= hi:
+                out.append((tensor, meta))
+        return Conditioning(out)
+
     def set_meta(self, **meta: Any) -> "Conditioning":
         """给所有 entry 追加/覆盖元数据。"""
         out: List[ConditioningEntry] = []

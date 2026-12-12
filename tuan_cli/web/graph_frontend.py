@@ -62,6 +62,7 @@ aside h3 { font-size:12px; color:var(--muted); text-transform:uppercase; margin:
 .node .hd .del { color:var(--muted); cursor:pointer; font-size:12px; }
 .node .hd .del:hover { color:var(--danger); }
 .node .hd .ntools { display:flex; align-items:center; gap:4px; }
+.node .hd .ntitle { cursor:text; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .node .hd .mode-btn, .node .hd .run-to { cursor:pointer; font-size:11px; padding:1px 5px;
   border:1px solid var(--line); border-radius:4px; color:var(--muted); }
 .node .hd .mode-btn.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -500,6 +501,8 @@ const COMFY_META = {
        ["negative","负向提示词","textarea"],
        ["width","宽 (0=按 latent)","number"],["height","高 (0=按 latent)","number"],
        ["steps","步数","number"],["cfg","CFG","number"],["seed","seed","number"],
+       ["control_after_generate","seed 生成后","select",
+        ["fixed","randomize","increment","decrement"]],
        ["denoise","重绘强度 0-1","number"],
        ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
        ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]],
@@ -513,6 +516,8 @@ const COMFY_META = {
     f:[["prompt","提示词","textarea"],["negative","负向提示词","textarea"],
        ["width","宽","number"],["height","高","number"],["steps","步数","number"],
        ["cfg","CFG","number"],["seed","seed","number"],
+       ["control_after_generate","seed 生成后","select",
+        ["fixed","randomize","increment","decrement"]],
        ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
        ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]]]},
   local_img2img:{i:["model","image"], o:["image"],
@@ -522,6 +527,8 @@ const COMFY_META = {
        ["image_path","源图 (留空=接上游 image)","text"],
        ["denoise","重绘强度 0-1","number"],["steps","步数","number"],
        ["cfg","CFG","number"],["seed","seed","number"],
+       ["control_after_generate","seed 生成后","select",
+        ["fixed","randomize","increment","decrement"]],
        ["sampler","采样器","select",["euler","euler_ancestral","heun","ddim","dpmpp_2m","lms"]],
        ["scheduler","sigma 调度","select",["normal","karras","exponential","beta","ddim_uniform"]]]},
   local_frames_t2i:{i:["model"], o:["frames"],
@@ -799,7 +806,8 @@ function render(){
     el.classList.toggle("bypassed", bypassOn);
     el.classList.toggle("muted", muteOn);
     const meta = NODE_META[n.type];
-    el.innerHTML = `<div class="hd">${esc(n.type)}<span class="ntools">
+    const title = String(n.params.__title || n.type);
+    el.innerHTML = `<div class="hd"><span class="ntitle" data-title="${n.id}" title="双击重命名">${esc(title)}</span><span class="ntools">
         <span class="mode-btn ${bypassOn?"on":""}" data-mode="bypass" data-node="${n.id}" title="bypass: 透传输入">B</span>
         <span class="mode-btn ${muteOn?"on":""}" data-mode="mute" data-node="${n.id}" title="mute: 跳过此节点">M</span>
         <span class="run-to" data-run="${n.id}" title="运行到此节点">▶</span>
@@ -817,6 +825,14 @@ function render(){
       nodes[id].params[key] = on;
       if(on) nodes[id].params[other] = false;
       delete nodes[id].params.mode;
+      pushHistory(); render();
+    });
+    el.querySelectorAll("[data-title]").forEach(t => t.ondblclick = (ev) => {
+      ev.stopPropagation();
+      const cur = nodes[t.dataset.title].params.__title || "";
+      const val = prompt("节点标题 (留空=恢复类型名)", cur);
+      if(val === null) return;
+      nodes[t.dataset.title].params.__title = val.trim();
       pushHistory(); render();
     });
     el.querySelectorAll("[data-run]").forEach(b => b.onclick = (ev) => {
@@ -1112,6 +1128,19 @@ function renderRunResult(res){
       if(url) lastMedia = {url, name, ctype};
     }
   });
+  // seed 生成后控制 (ComfyUI control_after_generate)
+  Object.entries(res.results||{}).forEach(([k, v]) => {
+    const n = nodes[k];
+    if(!n || !v || typeof v !== "object") return;
+    const mode = n.params.control_after_generate;
+    if(!mode || mode === "fixed") return;
+    const seed = Number(v.seed ?? n.params.seed ?? 0);
+    if(!Number.isFinite(seed)) return;
+    if(mode === "randomize") n.params.seed = Math.floor(Math.random() * 2147483647);
+    else if(mode === "increment") n.params.seed = seed + 1;
+    else if(mode === "decrement") n.params.seed = seed - 1;
+  });
+  render();
   updateMediaBar();
 }
 // ---- 复制 / 粘贴 / 多选删除 ----
@@ -1168,8 +1197,8 @@ $("#runBtn").onclick = async () => {
   renderRunResult(res);
 };
 // ---- 后台运行: 长耗时视频生成不阻塞页面, 轮询任务状态 ----
-let pollTimer = null, pollJobId = null;
-function stopPolling(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
+let pollTimer = null, pollJobId = null, pollRunId = null;
+function stopPolling(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } pollRunId = null; }
 $("#runAsyncBtn").onclick = async () => {
   const data = collectGraph();
   clearResults(); stopPolling();
@@ -1177,14 +1206,25 @@ $("#runAsyncBtn").onclick = async () => {
     body: JSON.stringify({data, graph_id: $("#gname").value.trim() || "demo",
                           name: $("#gname").value.trim() || "demo"})});
   if(!res.ok){ bar("提交后台任务失败: "+(res.error||""), false); return; }
-  pollJobId = res.job_id;
+  pollJobId = res.job_id; pollRunId = res.run_id || null;
   bar("已提交后台任务 "+pollJobId+" · 运行中…", true);
   pollTimer = setInterval(async () => {
     const r = await api("/api/graph/job?id="+encodeURIComponent(pollJobId));
     if(!r.ok){ stopPolling(); bar("查询后台任务失败: "+(r.error||""), false); return; }
     const job = r.job || {};
     if(job.status === "pending" || job.status === "running"){
-      bar(`后台运行中 · ${job.status} · ${Math.round(job.elapsed||0)}s`, true);
+      let ptext = "";
+      if(pollRunId){
+        try{
+          const pr = await api("/api/local/progress?key="+encodeURIComponent(pollRunId));
+          const p = pr.progress || {};
+          if(p.total){
+            ptext = ` · ${p.node_id||"node"} ${p.current}/${p.total}` +
+                    (p.message === "sampling" ? " · 采样" : "");
+          }
+        }catch(err){ /* 进度不可用时忽略 */ }
+      }
+      bar(`后台运行中 · ${job.status}${ptext} · ${Math.round(job.elapsed||0)}s`, true);
       return;
     }
     stopPolling();

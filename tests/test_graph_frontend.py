@@ -437,3 +437,32 @@ def test_graph_cache_across_runs_and_clear(tmp_path):
     finally:
         srv._httpd.shutdown()
         srv._httpd.server_close()
+
+
+def test_local_progress_endpoint(tmp_path):
+    """同步运行返回 run_id, /api/local/progress 可读到最后状态。"""
+    srv = _make_server(tmp_path)
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        graph = {"nodes": [
+            {"node_id": "a", "ntype": "text", "params": {"content": "hi"},
+             "inputs": [], "outputs": [{"name": "out", "ptype": "any"}]}],
+            "edges": []}
+        status, res = _post(base + "/api/graph/run",
+                            {"data": graph, "graph_id": "g", "name": "g"},
+                            {"token": srv.api_token,
+                             "Content-Type": "application/json"})
+        assert status == 200 and res["ok"] and res.get("run_id")
+        status, pr = _get_json(
+            base + "/api/local/progress?key=" + res["run_id"], srv.api_token)
+        assert status == 200 and pr["ok"]
+        assert pr["progress"]["message"] == "done"
+        try:
+            status, _ = _get_json(base + "/api/local/progress?key=nope",
+                                  srv.api_token)
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+        assert status == 404
+    finally:
+        srv._httpd.shutdown()
+        srv._httpd.server_close()

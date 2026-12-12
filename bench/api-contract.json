@@ -640,6 +640,7 @@
       "GET /api/info",
       "GET /api/local/model",
       "GET /api/local/models",
+      "GET /api/local/progress",
       "GET /api/local/status",
       "GET /api/mcp",
       "GET /api/media",
