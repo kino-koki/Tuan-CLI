@@ -702,6 +702,18 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/team/board":
             self._json(200, self._owner.team_board())
             return
+        # ============== 共享任务板 (kanban, GET) ==============
+        if path == "/api/team/tasks/list":
+            qs = parse_qs(parsed.query)
+            status = (qs.get("status") or [""])[0] or None
+            assignee = (qs.get("assignee") or [""])[0] or None
+            self._json(200, self._owner.tb_list(status=status, assignee=assignee))
+            return
+        if path == "/api/team/tasks/audit":
+            qs = parse_qs(parsed.query)
+            limit = int((qs.get("limit") or ["100"])[0] or 100)
+            self._json(200, self._owner.tb_audit(limit=max(1, min(500, limit))))
+            return
         # ============== 团组 (v0.4.2, GET) ==============
         if path == "/api/teamgroup/snapshot":
             self._json(200, self._owner.tg_snapshot())
@@ -1127,6 +1139,60 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(403, {"ok": False, "error": "需要登录"})
                 return
             self._json(200, self._owner.team_clear())
+            return
+        # ============== 共享任务板 (kanban, POST) ==============
+        if path == "/api/team/tasks/create":
+            body = self._read_body()
+            ident = self._owner.current_identity(self)
+            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
+            due = body.get("due")
+            res = self._owner.tb_create(
+                title=str(body.get("title") or ""),
+                assignee=str(body.get("assignee") or ""),
+                actor=actor,
+                description=str(body.get("description") or ""),
+                priority=str(body.get("priority") or "normal"),
+                due=float(due) if due else None)
+            self._json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/team/tasks/update":
+            body = self._read_body()
+            ident = self._owner.current_identity(self)
+            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
+            due = body.get("due")
+            res = self._owner.tb_update(
+                task_id=str(body.get("task_id") or ""), actor=actor,
+                title=body.get("title"),
+                description=body.get("description"),
+                priority=body.get("priority"),
+                due=float(due) if due else None)
+            self._json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/team/tasks/transition":
+            body = self._read_body()
+            ident = self._owner.current_identity(self)
+            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
+            res = self._owner.tb_transition(
+                task_id=str(body.get("task_id") or ""),
+                status=str(body.get("status") or ""), actor=actor)
+            self._json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/team/tasks/assign":
+            body = self._read_body()
+            ident = self._owner.current_identity(self)
+            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
+            res = self._owner.tb_assign(
+                task_id=str(body.get("task_id") or ""),
+                assignee=str(body.get("assignee") or ""), actor=actor)
+            self._json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/team/tasks/delete":
+            body = self._read_body()
+            ident = self._owner.current_identity(self)
+            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
+            res = self._owner.tb_delete(
+                task_id=str(body.get("task_id") or ""), actor=actor)
+            self._json(200 if res.get("ok") else 400, res)
             return
         # ============== GitHub 登录 (设备流) ==============
         if path == "/api/auth/github/start":

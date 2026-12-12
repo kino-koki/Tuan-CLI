@@ -1,0 +1,281 @@
+# -*- coding: utf-8 -*-
+"""共享任务板 (kanban) 测试: 角色化权限 + 审计 + 持久化。
+
+覆盖:
+  * 创建/列表/状态机/改派/删除 全链路。
+  * 权限矩阵 fail-closed: 非成员不能建; 非创建者/非被指派者/非管理员不能改;
+    仅 admin/owner 能改派; 删除仅创建者或管理员。
+  * 持久化 round-trip (重载保留任务与审计)。
+  * 损坏文件 fail-safe 回退空板。
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from tuan_cli.core.task_board import (
+    TASK_PRIORITIES,
+    TASK_STATUSES,
+    TaskBoard,
+    TaskBoardError,
+    load_task_board,
+)
+
+
+def _role_of(role_map):
+    def role(member_id):
+        return role_map.get(member_id, "")
+    return role
+
+
+@pytest.fixture
+def board(tmp_path):
+    roles = {"alice": "owner", "bob": "admin", "carol": "member", "dave": "member"}
+    b = TaskBoard(tmp_path / ".tuan" / "task_board.json", role_of=_role_of(roles))
+    return b, roles
+
+
+class TestCreateAndList:
+    def test_create_by_owner(self, board):
+        b, _ = board
+        t = b.create_task("修复登录 bug", assignee="carol", created_by="alice")
+        assert t["status"] == "todo"
+        assert t["assignee"] == "carol"
+        assert b.stats()["total"] == 1
+
+    def test_list_filter(self, board):
+        b, _ = board
+        b.create_task("A", assignee="carol", created_by="alice")
+        b.create_task("B", assignee="dave", created_by="alice")
+        assert len(b.list_tasks(assignee="carol")) == 1
+        assert len(b.list_tasks(status="todo")) == 2
+        assert len(b.list_tasks(status="done")) == 0
+
+    def test_create_requires_member(self, board):
+        b, _ = board
+        with pytest.raises(TaskBoardError, match="不是有效成员"):
+            b.create_task("X", assignee="carol", created_by="mallory")
+
+    def test_create_requires_valid_assignee(self, board):
+        b, _ = board
+        with pytest.raises(TaskBoardError, match="被指派者不是有效成员"):
+            b.create_task("X", assignee="mallory", created_by="alice")
+
+    def test_empty_title_rejected(self, board):
+        b, _ = board
+        with pytest.raises(TaskBoardError, match="标题"):
+            b.create_task("  ", assignee="", created_by="alice")
+
+    def test_bad_priority_rejected(self, board):
+        b, _ = board
+        with pytest.raises(TaskBoardError, match="优先级"):
+            b.create_task("X", assignee="", created_by="alice", priority="bogus")
+
+
+class TestPermissions:
+    def test_creator_can_transition(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="carol")
+        b.transition(t["task_id"], "in_progress", "carol")
+
+    def test_assignee_can_transition(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        b.transition(t["task_id"], "done", "carol")
+
+    def test_admin_can_transition_any(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        b.transition(t["task_id"], "review", "bob")
+
+    def test_outsider_cannot_transition(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        with pytest.raises(TaskBoardError, match="权限不足"):
+            b.transition(t["task_id"], "done", "dave")
+
+    def test_assign_only_manager(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        b.assign(t["task_id"], "dave", "bob")  # admin ok
+        with pytest.raises(TaskBoardError, match="权限不足"):
+            b.assign(t["task_id"], "carol", "carol")  # member no
+
+    def test_assign_requires_valid_target(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        with pytest.raises(TaskBoardError, match="被指派者"):
+            b.assign(t["task_id"], "mallory", "alice")
+
+    def test_delete_by_creator(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="carol")
+        assert b.delete_task(t["task_id"], "carol") is True
+        assert b.get_task(t["task_id"]) is None
+
+    def test_delete_by_admin(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        assert b.delete_task(t["task_id"], "bob") is True
+
+    def test_delete_by_outsider_denied(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        with pytest.raises(TaskBoardError, match="权限不足"):
+            b.delete_task(t["task_id"], "dave")
+
+
+class TestStateMachine:
+    def test_illegal_status_rejected(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="", created_by="alice")
+        with pytest.raises(TaskBoardError, match="无效状态"):
+            b.transition(t["task_id"], "bogus", "alice")
+
+    def test_full_cycle(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        for s in ("in_progress", "review", "done"):
+            b.transition(t["task_id"], s, "alice")
+        assert b.get_task(t["task_id"])["status"] == "done"
+
+    def test_update_content(self, board):
+        b, _ = board
+        t = b.create_task("X", assignee="carol", created_by="alice")
+        u = b.update_task(t["task_id"], "alice", title="改题", priority="high")
+        assert u["title"] == "改题" and u["priority"] == "high"
+
+
+class TestPersistence:
+    def test_roundtrip(self, board):
+        b, _ = board
+        b.create_task("A", assignee="carol", created_by="alice")
+        b.create_task("B", assignee="dave", created_by="alice")
+        b2 = TaskBoard(b._path, role_of=b._role_of)
+        assert len(b2.list_tasks()) == 2
+        assert len(b2.read_audit()) == 2
+
+    def test_load_task_board_helper(self, tmp_path):
+        load_task_board(str(tmp_path)).create_task("X", assignee="", created_by="me")
+        b2 = load_task_board(str(tmp_path))
+        assert len(b2.list_tasks()) == 1
+
+    def test_corrupt_file_failsafe(self, tmp_path):
+        p = tmp_path / ".tuan" / "task_board.json"
+        p.parent.mkdir(parents=True)
+        p.write_text("{not json", encoding="utf-8")
+        b = TaskBoard(p, role_of=_role_of({"me": "owner"}))
+        assert b.list_tasks() == []  # fail-safe 空板
+
+    def test_audit_trails_actions(self, board):
+        b, _ = board
+        t = b.create_task("A", assignee="carol", created_by="alice")
+        b.transition(t["task_id"], "done", "alice")
+        actions = [a["action"] for a in b.read_audit()]
+        assert actions == ["transition", "create"]  # 新→旧
+
+
+class TestConstants:
+    def test_statuses_ordered(self):
+        assert TASK_STATUSES == ("todo", "in_progress", "review", "done")
+
+    def test_priorities(self):
+        assert set(TASK_PRIORITIES) >= {"low", "normal", "high", "urgent"}
+
+
+class TestTaskBoardHttp:
+    """HTTP 层: /api/team/tasks/* 端到端 (纯本地 WebServer, 无 kernel)。"""
+
+    def _start(self, tmp_path):
+        import threading
+        import time
+        from tuan_cli.web import server as ws_mod
+        from tuan_cli.web.server import WebServer
+
+        ws_mod._SESSIONS.clear()
+        srv = WebServer(kernel=None, workspace=str(tmp_path), port=0)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        for _ in range(50):
+            if srv._httpd is not None:
+                break
+            time.sleep(0.05)
+        return srv, f"http://127.0.0.1:{srv._httpd.server_port}"
+
+    def _post(self, base, path, body):
+        import json
+        import urllib.request
+        req = urllib.request.Request(
+            base + path,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read().decode("utf-8"))
+
+    def _get(self, base, path):
+        import json
+        import urllib.request
+        with urllib.request.urlopen(base + path, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def _setup_group(self, base):
+        self._post(base, "/api/teamgroup/create",
+                   {"name": "研发", "owner_member_id": "alice"})
+        self._post(base, "/api/teamgroup/member/add",
+                   {"member_id": "bob", "role": "admin", "actor": "alice"})
+        self._post(base, "/api/teamgroup/member/add",
+                   {"member_id": "carol", "role": "member", "actor": "alice"})
+
+    def test_task_lifecycle_http(self, tmp_path):
+        srv, base = self._start(tmp_path)
+        try:
+            self._setup_group(base)
+            # 创建 (成员 carol)
+            status, res = self._post(base, "/api/team/tasks/create",
+                                     {"title": "修登录", "assignee": "carol",
+                                      "actor": "carol"})
+            assert status == 200 and res["ok"]
+            tid = res["task"]["task_id"]
+            # 转状态 (被指派者)
+            status, res = self._post(base, "/api/team/tasks/transition",
+                                     {"task_id": tid, "status": "in_progress",
+                                      "actor": "carol"})
+            assert status == 200 and res["ok"]
+            # 改派 (成员被拒)
+            status, res = self._post(base, "/api/team/tasks/assign",
+                                     {"task_id": tid, "assignee": "bob",
+                                      "actor": "carol"})
+            assert status == 400 and not res["ok"]
+            # 改派 (admin 成功)
+            status, res = self._post(base, "/api/team/tasks/assign",
+                                     {"task_id": tid, "assignee": "bob",
+                                      "actor": "bob"})
+            assert status == 200 and res["ok"]
+            # 列表
+            data = self._get(base, "/api/team/tasks/list")
+            assert data["ok"] and len(data["tasks"]) == 1
+            assert data["stats"]["total"] == 1
+            # 审计
+            audit = self._get(base, "/api/team/tasks/audit")
+            assert audit["ok"] and len(audit["audit"]) >= 3
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
+
+    def test_create_requires_member_http(self, tmp_path):
+        srv, base = self._start(tmp_path)
+        try:
+            self._setup_group(base)
+            status, res = self._post(base, "/api/team/tasks/create",
+                                     {"title": "X", "actor": "mallory"})
+            assert status == 400 and not res["ok"]
+        finally:
+            if srv._httpd is not None:
+                srv._httpd.shutdown()
+                srv._httpd.server_close()
