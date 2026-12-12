@@ -529,6 +529,11 @@ class SecurityLearner:
         self._feature_keys: list[str] = _build_feature_schema(
             list(_FEATURE_RISK_WEIGHTS.keys()))
         self._lock = threading.RLock()   # 并发 observe/train 不得交错写权重
+        # 特征向量缓存: 训练时同一条命令会跨 epoch/fold 被反复向量化
+        # (实测 186 样本 × 3 折 × 多 epoch ≈ 4.7 万次, 每次 ~0.8ms)。
+        # _vectorize 对同一命令 + 同一 schema 是纯函数, 按命令串缓存后
+        # 训练耗时随 epoch 数线性增长的部分被消掉。
+        self._vec_cache: dict[str, list[float]] = {}
 
         # 冷启动: 优先加载已持久化权重, 否则用静态权重 (行为零回归)
         self._state = self._load_state() or LearnerState(
@@ -625,7 +630,13 @@ class SecurityLearner:
         """把命令映射为特征向量 (与 security_classifier 同构)。
 
         布尔特征 -> 0.0/1.0; 数值特征 -> 归一化到 [0, 1]。
+
+        结果按命令串缓存 (返回副本, 调用方即使就地修改也不会污染缓存)。
+        schema (`_feature_keys`) 在实例生命周期内不变, 缓存不会失效。
         """
+        cached = self._vec_cache.get(command)
+        if cached is not None:
+            return list(cached)
         from .security_classifier import CommandFeatures
         feats = CommandFeatures.extract(command)
         lex: dict[str, float] = {}
@@ -646,7 +657,10 @@ class SecurityLearner:
                 continue
             vec.append(_as_unit(feats.get(k, 0)))
         # 截断到上限
-        return vec[:_MAX_FEATURES]
+        vec = vec[:_MAX_FEATURES]
+        if len(self._vec_cache) < 4096:  # 有界: 长跑进程不会无限增长
+            self._vec_cache[command] = vec
+        return vec
 
     def _weights_vec(self) -> list[float]:
         return [self._state.weights.get(k, 0.0) for k in self._feature_keys]

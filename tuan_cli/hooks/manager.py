@@ -234,7 +234,7 @@ class _HookSpec:
     description: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
     # 新 hook 类型
-    hook_type: str = "command"  # command / url / prompt / subagent
+    hook_type: str = "command"  # command / url / prompt / subagent / python
     url: str = ""  # HTTP hook URL
     prompt_text: str = ""  # Prompt hook 的模板文本
     model_override: str = ""  # Prompt/Subagent hook 可覆盖模型
@@ -270,6 +270,13 @@ class HookManager:
         self._failures: list[HookFailure] = []
         self._max_failures = 200
         self._tls = threading.local()
+
+        # 进程内回调式 hooks (对标 Claude Code Agent SDK 的 options.hooks):
+        # 由 SDK / 嵌入方注册 `Callable[[dict], dict|str|None]`，在工具执行
+        # 前/后在同一进程内运行，**复用** command hook 的全部裁决语义
+        # (_exit_gate 逐事件 exit-code-2 真值表 + fail-closed + JSON decision)。
+        # 以 id(spec) 为 key，避免与配置加载的 _HookSpec 冲突。
+        self._py_specs: dict[int, Callable[[dict], Any]] = {}
 
         hooks_cfg = self._read_cfg(config)
         if hooks_cfg is None:
@@ -1044,6 +1051,8 @@ class HookManager:
             self._audit(spec.event, spec.raw, "payload_sanitized",
                         "出站 payload 已脱敏/剥控制字符/截断，改动 %d 处"
                         % changed)
+        if spec.hook_type == "python":
+            return self._exec_inproc(spec, pl)
         if spec.hook_type in _np.HOOK_TYPES:
             oc = _np.execute(spec, pl, self._kernel,
                              self.workspace or "", self.default_timeout)
@@ -1055,6 +1064,35 @@ class HookManager:
                                      oc.failure_detail)
             return oc.stdout
         return self._exec_command(spec, pl)
+
+    def _exec_inproc(self, spec: _HookSpec, payload: dict[str, Any]) -> Optional[str]:
+        """执行进程内回调 hook (Agent SDK 的 options.hooks 等价面)。
+
+        回调与 command hook 走**同一条**裁决语义：返回 dict/str 作为
+        stdout，交给 ``_exit_gate`` 做逐事件 exit-code-2 真值表判定；
+        返回 None 视为「无输出」不阻断；回调抛异常则记 failure 并由
+        调用方按 ``on_failure`` 闭合 (fail-closed)。
+        """
+        fn = self._py_specs.get(id(spec))
+        if fn is None:
+            self._audit(spec.event, spec.raw, "inproc_unregistered",
+                        "进程内回调已注销，hook 未执行")
+            self._record_failure(spec, "invalid_spec", "进程内回调已注销")
+            return None
+        try:
+            out = fn(payload)
+        except Exception as exc:  # noqa: BLE001 - 回调异常按 hook 故障闭合
+            detail = f"进程内回调异常: {type(exc).__name__}: {exc}"
+            self._audit(spec.event, spec.raw, "error", detail)
+            self._record_failure(spec, "error", detail)
+            return None
+        if out is None:
+            return None
+        if not isinstance(out, str):
+            out = json.dumps(out, ensure_ascii=False)
+        self._tls.last_exit = HookExit(rc=0, stderr="", stdout=out,
+                                       event=spec.event)
+        return out
 
     def _exec_command(self, spec: _HookSpec, payload: dict[str, Any]) -> Optional[str]:
         """执行传统 argv 脚本。
@@ -1335,3 +1373,83 @@ class HookManager:
 
     def enabled_for(self, event: str) -> bool:
         return self.enabled and any(s.event == event for s in self._specs)
+
+    # ---------------------------------------------------------- 进程内回调
+
+    def register_inproc(self, event: str, matcher: str = "*",
+                        fn: Optional[Callable[[dict], Any]] = None,
+                        timeout: float = 0.0):
+        """注册进程内回调 hook (对标 Claude Code Agent SDK 的 options.hooks)。
+
+        ``fn(payload) -> dict | str | None``：返回 dict 时按 command hook 的
+        stdout JSON 语义裁决 (PreToolUse 可 ``{"decision":"block"}`` /
+        ``{"hookSpecificOutput":{"permissionDecision":"allow"}}``)；返回
+        ``None`` 视为无输出不阻断。回调异常按 hook 故障走 ``on_failure`` 闭合。
+
+        支持 ``@mgr.register_inproc("PreToolUse")`` 装饰器写法。返回
+        :class:`_HookSpec`；事件名未知时返回 None 并记审计 (与配置侧
+        unknown_hook_event 一致)。
+        """
+        # 装饰器两种形态:
+        #   @mgr.register_inproc("Event")            -> fn 为 None, 返回包装器
+        #   @mgr.register_inproc("Event", "*", fn)   -> fn 为 callable
+        #   @mgr.register_inproc(fn)                 -> fn 为 callable (默认事件)
+        if fn is None and callable(matcher):
+            fn = matcher
+            matcher = "*"
+        if fn is None and isinstance(matcher, str):
+            # 装饰器形态: 返回一个接受函数并注册的包装器
+            _event = event
+            _matcher = matcher or "*"
+
+            def _decorator(func):
+                self.register_inproc(_event, _matcher, func)
+                return func
+
+            return _decorator
+        if not callable(fn):
+            raise TypeError("register_inproc() 需要一个可调用对象")
+        event = str(event).strip()
+        if event not in HOOK_EVENTS:
+            self._audit(event, {"matcher": str(matcher)}, "unknown_hook_event",
+                        f"未知 hook 事件 {event!r}：进程内回调未注册")
+            return None
+        spec = _HookSpec(
+            event=event, matcher=str(matcher or "*"), command=[],
+            timeout=float(timeout or self.default_timeout), blocking=True,
+            allow_edit_args=self.allow_edit_args, description="inproc",
+            raw={"type": "python", "event": event, "matcher": str(matcher)},
+            hook_type="python",
+        )
+        self._specs.append(spec)
+        self._py_specs[id(spec)] = fn
+        return spec
+
+    def unregister_inproc(self, event: str, matcher: str = "*",
+                          fn: Optional[Callable[[dict], Any]] = None) -> int:
+        """注销进程内回调 hook。``fn`` 为 None 时按事件/matcher 全部注销。"""
+        event = str(event).strip()
+        removed = 0
+        for spec in list(self._specs):
+            if spec.hook_type != "python" or spec.event != event:
+                continue
+            if matcher and matcher != "*" and spec.matcher != matcher:
+                continue
+            if fn is not None and self._py_specs.get(id(spec)) is not fn:
+                continue
+            self._specs.remove(spec)
+            self._py_specs.pop(id(spec), None)
+            removed += 1
+        return removed
+
+    def clear_inproc(self) -> int:
+        """注销全部进程内回调 hook，返回注销数量。"""
+        removed = sum(1 for s in self._specs if s.hook_type == "python")
+        self._specs = [s for s in self._specs if s.hook_type != "python"]
+        self._py_specs.clear()
+        return removed
+
+    def inproc_hooks(self) -> list[tuple[str, str]]:
+        """列出已注册的进程内回调 hook 的 ``(event, matcher)``。"""
+        return [(s.event, s.matcher) for s in self._specs
+                if s.hook_type == "python"]

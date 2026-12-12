@@ -11,6 +11,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · B9 agent_sdk：可嵌入公开 Python Agent SDK 门面
+
+- **`tuan_cli.sdk`（新）**：对标 Claude Code Agent SDK `query()` 的**进程内**
+  等价面。`SdkAgent`/`SdkConfig` 经 `app.build_kernel` + `create_agent` 装配真实
+  agent（复用 ReAct 循环/上下文压缩/Goal-Plan-YOLO），`run()` 返回
+  `SdkResult`（`text`/`events`/`usage`/`turn_count`/`context_stats`/`resilience`/
+  `warnings`），事件流来自 `Agent.run(on_token/on_tool/on_tool_result/on_error)`
+  真实回调面（`SdkEvent`：assistant/tool_use/tool_result/error/user/system）。
+- **回调式 hooks（新通道）**：`HookManager.register_inproc(event, matcher, fn)`
+  （含 `@mgr.register_inproc("Event")` 装饰器形态）、`unregister_inproc`/
+  `clear_inproc`/`inproc_hooks`。进程内回调与配置驱动的外部脚本 hook **共用**
+  `_exec` 分派与 `_exit_gate` exit-code-2 真值表裁决（fail-closed 语义一致），
+  非模拟；`_exec_inproc` 统一处理 dict/str/None 返回与回调异常闭合。
+  SDK 的 `hooks` 条目挂在**真实** `agent.ctx.hooks`（bare/safe_mode 下
+  create_agent 不注入时由 SDK 自行装配并留痕来源）。
+- **permissions 真实注入**：`permission_mode`（default/bypassPermissions/
+  acceptEdits/plan）+ `confirm` 回调直达 `create_agent(confirm=...)` 权限闸门；
+  `allowed_tools` 作用域白名单接入 `ctx.allowed_tools`；默认 fail-closed。
+- **`kernel_patch` 扩展点**：build_kernel 后、create_agent 前回调（模型替换/
+  配置调整），供测试与高级嵌入方使用。
+- 测试：`tests/test_sdk_agent.py` 17 项（事件流/error/permissions 三态/hook
+  阻断与故障闭合/bare 自行装配/cancel-close 代理/register_inproc 单测 6 项）。
+
 ### 2026-12-13 · 全模块迭代：委派守卫 Windows 链路 + 调度/成本/知识库/会话健壮性
 
 - **`tuan cron panel [--json]`（新）**：只读统一后台面板 —— cron 守护/任务
@@ -31,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `re` 的 512 条内部缓存上限，旧实现每条 shell 命令重新编译 600+ 条模式
   （实测 **350ms/命令**，200 次评分 70s）；改为模块级编译缓存后 **11.5ms/命令**
   （200 次 2.3s，**30.6×**），判定结果由回归锁定不变。
+- **安全学习者训练 5.5×**（`core/security_learner.py`）：训练时同一条命令跨
+  epoch/fold 被反复向量化（186 样本 ≈ 4.7 万次 × ~0.8ms）；`_vectorize` 增加
+  有界命令→向量缓存（返回副本，schema 不变故无需失效），单次训练
+  **14.3s → 2.6s**，CV 结果不变（TPR 1.0 / FPR 0.0）；该文件 21 例测试从
+  触发 120s 超时中止整套件变为 3.5 分钟全过。
 - **委派守卫 Windows 六处修复**（`guard/`）：`_pid_alive` 捕获 WinError 87
   （旧实现让异常逃逸 → `guard_env` 静默退化为不注入任何 guard 环境）；
   `guard_dir()` 改用 `tempfile.gettempdir()`（`Path("/tmp")` 与 Git Bash 的
@@ -280,6 +308,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown_notify_event 被静默拒绝，BackgroundRunner 接线落空（XIII 曾误判「本地无
   对应生命周期」）。`core/background.py` 的 `_work()` 派发 SubagentStart（真实子代理，
   非空转）。测试：`tests/test_b3_subagent_start_hook.py`（3 个）。
+- **B3 `hook_events_extended`（StopFailure 接线）**：回合因 API 错误结束
+  （`loop_provider._ModelTurnError` → `answer.startswith("[模型错误]")`）时原先
+  **零事件**。现两份 `_teardown_run`（`core/agent_turn.py` 与 `core/agent.py`
+  各一份独立副本）在 `[模型错误]` 分支派发 `StopFailure`（reason=stop_failure，
+  与正常结束的 `Stop` 互斥）。`hooks/lifecycle.py` 的 `LIFECYCLE_WIRED_EVENTS`
+  补 `StopFailure`，`coverage().not_wired` 归零（此前 1）。语义经 CC 官方认证：
+  "When the turn ends due to an API error. Output and exit code are ignored"
+  （EXIT2_IGNORED，非阻断）。测试：`tests/test_b3_stop_failure_hook.py`（7 个）。
 - **B8 `idle_compaction`**：`cli/cmd_chat.py` 的 `_run_turn` 尾部（回答渲染后、
   `_maybe_auto_handoff` 前）新增空闲预压缩 —— `needs_compact` 为真则调用
   `compact_if_needed`（幂等安全、`try/except: pass` 非致命）。回答间隙预压缩。

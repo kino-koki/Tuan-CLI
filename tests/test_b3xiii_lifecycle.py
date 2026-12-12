@@ -34,7 +34,8 @@
 ### 边界
 - 5 个事件本地无对应生命周期（FileChanged / MessageDisplay /
   SubagentStart / TeammateIdle / UserPromptExpansion），不造空转触发点。
-- ``StopFailure`` 本地有能力但本轮未接，``coverage().not_wired`` 如实为 1。
+- ``StopFailure`` 本地有能力，本轮（B3 续轮 XVII 后半）已接，
+  ``coverage().not_wired`` 归零。
 - 既有 7 个扩展事件与 CORE 生命周期的路由**零改动**（ConfigChange
   仍是写盘成功后的通知，B3 V 契约不动）；差异在
   ``lifecycle.SEMANTIC_DIFFERENCES`` 显式登记。
@@ -135,12 +136,14 @@ class TestTruthTableAndCoverage:
         assert c["official"] == 33
         # B3 续轮 XVII: SubagentStart 在 core/background.py::_work() 有真实派发点,
         # 从 NO_LOCAL_LIFECYCLE 移入 LIFECYCLE_WIRED_EVENTS 登记 (旧登记与事实不符)。
-        assert c["wired"] == 28
-        assert c["wired_this_round"] == 14
+        # StopFailure 在两份 _teardown_run 的 [模型错误] 分支有真实派发点,
+        # 一并登记, not_wired 归零。
+        assert c["wired"] == 29
+        assert c["wired_this_round"] == 15
         assert c["wired_legacy"] == 14
         assert c["no_local_lifecycle"] == 4
-        assert c["not_wired"] == 1
-        assert c["not_wired_events"] == ["StopFailure"]
+        assert c["not_wired"] == 0
+        assert c["not_wired_events"] == []
         assert c["wired"] + c["no_local_lifecycle"] + c["not_wired"] == 33
         assert c["wired_all_official"] and c["wired_disjoint_from_no_local"]
         assert c["wired_equals_union"]
@@ -305,12 +308,14 @@ class TestRealLifecycleTriggers:
         """汇总：本轮接线事件逐一真跑（上面各例的并集）。
 
         B3 续轮 XVII: SubagentStart 有真实派发点 (core/background.py::_work()),
-        由 tests/test_b3_subagent_start_hook.py 独立真跑验证, 不在本文件的
-        逐事件触发集里 (本文件 13 个 + SubagentStart 独立验证 = 14 个)。
+        由 tests/test_b3_subagent_start_hook.py 独立真跑验证; StopFailure 有
+        两份 _teardown_run 派发点, 由 tests/test_b3_stop_failure_hook.py
+        独立真跑验证。两者都不在本文件的逐事件触发集里
+        (本文件 13 个 + SubagentStart + StopFailure 独立验证 = 15 个)。
         """
         # 上面各测试分别覆盖；这里只核销 coverage 与 stats 自洽
         c = LC.coverage()
-        assert c["wired_this_round"] == len(LC.LIFECYCLE_WIRED_EVENTS) == 14
+        assert c["wired_this_round"] == len(LC.LIFECYCLE_WIRED_EVENTS) == 15
         assert LC.validate() == []
 
 

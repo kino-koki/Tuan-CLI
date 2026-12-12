@@ -308,14 +308,14 @@ def probe_hook_lifecycle_triggers() -> dict:
     chk(XS_CHECK(), "exit_semantics 自检不干净")
     chk(not LC.validate(), "lifecycle 自检不干净")
     c = LC.coverage()
-    chk(c["official"] == 33 and c["wired"] == 28
-        and c["wired_this_round"] == 14 and c["not_wired"] == 1,
+    chk(c["official"] == 33 and c["wired"] == 29
+        and c["wired_this_round"] == 15 and c["not_wired"] == 0,
         "coverage 三表不对: %s" % c)
     chk(c["wired"] + c["no_local_lifecycle"] + c["not_wired"] == 33,
         "三表不相加")
     chk(c["wired_equals_union"] and c["lifecycle_wired_disjoint_from_legacy"],
         "接线清单自相矛盾")
-    chk(len(LC.LIFECYCLE_WIRED_EVENTS) == 14, "本轮接线不是 14")
+    chk(len(LC.LIFECYCLE_WIRED_EVENTS) == 15, "本轮接线不是 15")
 
     D = Path(tempfile.mkdtemp(prefix="tuan_probe_xiii_"))
     LOG = D / "fired.jsonl"
@@ -387,7 +387,17 @@ def probe_hook_lifecycle_triggers() -> dict:
         encoding="utf-8")
     chk('run_notify("SubagentStart"' in _bg_src,
         "SubagentStart 在 core/background.py 的派发点缺失")
-    source_only_events: list[str] = ["SubagentStart"]
+    # B3 续轮 XVII: StopFailure 的派发点在两份 _teardown_run
+    # (core/agent_turn.py 与 core/agent.py, 各一份独立副本)。本探针不真跑
+    # 一次 API 失败回合, 改源码级核销两份副本; 端到端真跑由
+    # tests/test_b3_stop_failure_hook.py 覆盖。
+    _at_src = (root / "tuan_cli/core/agent_turn.py").read_text(
+        encoding="utf-8")
+    _ag_src = (root / "tuan_cli/core/agent.py").read_text(encoding="utf-8")
+    chk('_notify_hook("StopFailure"' in _at_src
+        and '_notify_hook("StopFailure"' in _ag_src,
+        "StopFailure 在 _teardown_run (agent_turn.py / agent.py) 的派发点缺失")
+    source_only_events: list[str] = ["SubagentStart", "StopFailure"]
     runtime_only_events: list[str] = []
     try:
         from tuan_cli.cli.cmd_slash_claude import cmd_cd
@@ -487,12 +497,12 @@ def probe_hook_lifecycle_triggers() -> dict:
     for ev in runtime_events:
         chk(cnt.get(ev, 0) > 0,
             "%s 配了 hook 但真实操作 0 派发" % ev)
-    chk(len(runtime_events) + len(source_only_events) == 14,
-        "真跑 + 源码核销未覆盖 14 个事件")
+    chk(len(runtime_events) + len(source_only_events) == 15,
+        "真跑 + 源码核销未覆盖 15 个事件")
     chk(len(runtime_only_events) + len(source_only_events) == (
-        3 if cli_runtime else 3),
+        4 if cli_runtime else 4),
         "CLI 分表不对")
-    chk(cli_runtime or len(source_only_events) == 3,
+    chk(cli_runtime or len(source_only_events) == 4,
         "干净环境未如实降级")
 
     # 4 个可预防动作真阻断

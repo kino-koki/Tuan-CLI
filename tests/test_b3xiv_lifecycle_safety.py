@@ -362,8 +362,10 @@ class TestMatrixHonesty:
     def test_xiii_wired_still_13(self):
         c = LC.coverage()
         # B3 续轮 XVII: SubagentStart 从 NO_LOCAL 移入 LIFECYCLE_WIRED (真实派发点
-        # 在 core/background.py::_work(), 旧登记与事实不符), 本轮接线 13 -> 14。
-        assert c["wired_this_round"] == 14
+        # 在 core/background.py::_work(), 旧登记与事实不符), 本轮接线 13 -> 14;
+        # StopFailure 在两份 _teardown_run 的 [模型错误] 分支有真实派发点,
+        # 一并登记, 本轮接线 14 -> 15。
+        assert c["wired_this_round"] == 15
         assert c["official"] == 33
-        assert c["not_wired"] == 1
+        assert c["not_wired"] == 0
         assert LC.validate() == []

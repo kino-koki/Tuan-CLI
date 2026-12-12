@@ -64,6 +64,7 @@ def _make_mixin(notify_events: list) -> SimpleNamespace:
     m._session_append = lambda *a, **k: None
     m._obs = MagicMock()
     m._obs.finish_trace = lambda t: None
+    m._auto_memory_extract = lambda a: None
     return m
 
 
@@ -112,7 +113,8 @@ def test_stop_failure_registered_in_lifecycle():
 
 def test_stop_failure_semantics_ignored():
     """exit code 与 stderr 均被忽略 (EXIT2_IGNORED), 不阻断。"""
-    from tuan_cli.hooks.exit_semantics import official_semantics
-    sem = official_semantics("StopFailure")
+    from tuan_cli.hooks.exit_semantics import semantics_for
+    sem = semantics_for("StopFailure")
+    assert sem is not None
     assert sem.exit_ignored is True
     assert sem.blocks_on_exit2 is False
