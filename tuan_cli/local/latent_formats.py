@@ -70,9 +70,21 @@ class LatentFormat:
         return np.zeros(shape, dtype=dtype or np.float32)
 
     def shape_for(self, width: int, height: int, batch: int = 1) -> Tuple[int, ...]:
-        """返回空 latent 的形状 (不分配内存)。"""
+        """返回空 latent 的形状 (不分配内存)。
+
+        与 ``empty`` 同一套尺寸校验: 非 8 的倍数拒绝, 避免采样器用截断形状
+        生成噪声而 VAE/UNet 收到不匹配 latent (静默错图)。``empty`` 已经拒绝
+        非法尺寸, 这里必须一致 —— 两条路径 (latents=None / 显式 empty) 对同一
+        输入的产出不能分叉。
+        """
+        width, height = int(width), int(height)
+        if width <= 0 or height <= 0:
+            raise LocalBackendError(f"latent 尺寸非法: {width}x{height} (fail-closed)")
+        if width % VAE_DOWNSCALE or height % VAE_DOWNSCALE:
+            raise LocalBackendError(
+                f"宽高必须是 {VAE_DOWNSCALE} 的倍数 (收到 {width}x{height})")
         return (max(1, int(batch)), self.channels,
-                int(height) // VAE_DOWNSCALE, int(width) // VAE_DOWNSCALE)
+                height // VAE_DOWNSCALE, width // VAE_DOWNSCALE)
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "channels": self.channels,

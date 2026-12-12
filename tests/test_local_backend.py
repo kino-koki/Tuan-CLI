@@ -78,6 +78,17 @@ def test_latent_formats_aliases_and_errors():
         lf.get_latent_format("sd15").empty(65, 64)  # 非 8 的倍数
 
 
+def test_shape_for_matches_empty_validation():
+    """shape_for 与 empty 必须同判: 否则两条 latent 生成路径对非法尺寸行为分叉。"""
+    fmt = lf.get_latent_format("sd15")
+    assert fmt.shape_for(64, 96, batch=2) == (2, 4, 12, 8)
+    assert fmt.shape_for(64, 96, batch=2) == tuple(fmt.empty(64, 96, batch=2).shape)
+    with pytest.raises(mm.LocalBackendError):
+        fmt.shape_for(65, 64)
+    with pytest.raises(mm.LocalBackendError):
+        fmt.shape_for(0, 64)
+
+
 def test_detect_latent_format():
     assert lf.detect_latent_format(4).name == "sd15"
     assert lf.detect_latent_format(4, 0.13025).name == "sdxl"
