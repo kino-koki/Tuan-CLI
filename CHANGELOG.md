@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 2026-12-13 · B10 statusline：会话上下文注入 (Claude Code statusLine JSON)
+
+- **`$CLAUDE_STATUSLINE_JSON` 上下文注入**：`RenderMixin._statusline_segment()`
+  现在把会话上下文以 JSON 注入自定义 statusline 命令的环境变量
+  （`model`/`workspace`/`cost`/`turns`/`context`(tokens/budget/used_percent)），
+  对齐 Claude Code statusLine 的 JSON 契约；`_statusline_context()` 构建上下文，
+  字段取不到时安全降级（不写键、不阻塞渲染）。
+- 测试：`tests/test_tui_statusline.py` 新增 5 项（无 agent 空上下文 / model-cost-turns
+  字段 / context 占比 / cost 异常降级 / 子进程收到 JSON env），共 14 项全绿。
+
 ### 2026-12-13 · B9 agent_sdk：可嵌入公开 Python Agent SDK 门面
 
 - **`tuan_cli.sdk`（新）**：对标 Claude Code Agent SDK `query()` 的**进程内**

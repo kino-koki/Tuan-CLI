@@ -103,6 +103,65 @@ class RenderMixin:
         [List[List[Tuple[str, str]]]], List[List[Tuple[str, str]]]]
     _wrap_dw: Callable[[str, int], List[str]]
 
+    def _statusline_context(self) -> dict:
+        """构造 Claude Code statusline 的会话上下文 (供 $CLAUDE_STATUSLINE_JSON)。
+
+        对齐 CC statusline 的 JSON 结构: model / workspace / cost (本会话
+        累计花费) / turns / context 占比 / session 时长。任何字段取不到时
+        安全降级 (不写该键)，绝不因上下文构建失败而影响 statusline 渲染。
+        """
+        ctx: dict = {}
+        agent = getattr(self, "_agent", None)
+        # model
+        model = None
+        try:
+            if agent is not None:
+                model = getattr(agent, "model", None) or getattr(
+                    agent, "model_name", None)
+        except Exception:  # noqa: BLE001
+            model = None
+        if model:
+            ctx["model"] = str(model)
+        # workspace (cwd 已显示于左端, 这里用 agent 工作区兜底)
+        ws = None
+        try:
+            if agent is not None:
+                ws = getattr(agent, "workspace", None)
+        except Exception:  # noqa: BLE001
+            ws = None
+        if ws:
+            ctx["workspace"] = str(ws)
+        # cost (同源: _cost_right_hint 依赖的 _estimate_total_cost)
+        try:
+            est = getattr(agent, "_estimate_total_cost", None)
+            if callable(est):
+                cost = float(est() or 0.0)
+                if cost > 0.0:
+                    ctx["cost"] = cost
+        except Exception as exc:  # noqa: BLE001
+            # 成本估算失败不影响渲染; 留日志便于排查 (审计链禁止静默吞异常)。
+            log.debug("render: 成本估算失败 (非致命, 已忽略): %s", exc)
+        # turns
+        try:
+            tc = int(getattr(agent, "turn_count", 0) or 0)
+            if tc > 0:
+                ctx["turns"] = tc
+        except Exception as exc:  # noqa: BLE001
+            log.debug("render: 读取 turn_count 失败 (非致命, 已忽略): %s", exc)
+        # context 占比 (与 _context_left_hint 同源)
+        try:
+            est_tk = int(getattr(self, "_ctx_tokens", 0) or 0)
+            bud_tk = int(getattr(self, "_ctx_budget", 0) or 0)
+            if est_tk > 0 and bud_tk > 0:
+                ctx["context"] = {
+                    "tokens": est_tk,
+                    "budget": bud_tk,
+                    "used_percent": round(est_tk / bud_tk * 100.0, 1),
+                }
+        except Exception as exc:  # noqa: BLE001
+            log.debug("render: 计算上下文占比失败 (非致命, 已忽略): %s", exc)
+        return ctx
+
     def _statusline_segment(self) -> str:
         """自定义底栏片段 (/statusline <命令>): 后台执行 + 15s 缓存。
 
@@ -132,11 +191,21 @@ class RenderMixin:
 
             def _run() -> None:
                 try:
+                    import json as _json
+                    import os as _os
                     import subprocess
+                    env = dict(_os.environ)
+                    # Claude Code statusline 契约: 以 $CLAUDE_STATUSLINE_JSON 注入
+                    # 会话上下文 (model / workspace / cost / turns / context)，
+                    # 供自定义 statusline 命令消费 (同款 JSON 结构)。
+                    _sl_ctx = self._statusline_context()
+                    if _sl_ctx:
+                        env["CLAUDE_STATUSLINE_JSON"] = _json.dumps(
+                            _sl_ctx, ensure_ascii=False, separators=(",", ":"))
                     proc = subprocess.run(
                         cmd, shell=True, capture_output=True, text=True,
                         encoding="utf-8", errors="replace",
-                        stdin=subprocess.DEVNULL, timeout=3,
+                        stdin=subprocess.DEVNULL, timeout=3, env=env,
                     )
                     text = (proc.stdout or "").strip()
                     self._sl_text = " ".join(text.split())[:120]

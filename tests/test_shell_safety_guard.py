@@ -289,7 +289,7 @@ def test_readonly_blocks_piped_writes():
     assert _is_readonly_command("python -c 'print(1)'")
 
 
-def test_run_shell_timeout_executes_once(tuan_home, tmp_path):
+def test_run_shell_timeout_executes_once(tuan_home, tmp_path, monkeypatch):
     """超时命令只执行一次: 旧实现会在超时后重新 Popen 同一命令再杀掉,
     等于把超时任务跑两遍。用计数文件锁定该行为。"""
     import subprocess as _subprocess
@@ -317,6 +317,9 @@ def test_run_shell_timeout_executes_once(tuan_home, tmp_path):
         "sandbox.auto_isolate_scripts": False,
     }.get(k, d)
     kernel.get = lambda s: config if s == "config" else None
+    # MagicMock 的任意属性都是真值 Mock: 必须显式挂 config, 否则
+    # script_isolation._ctx_config 读到 truthy Mock, auto_isolate_scripts=False 失效。
+    kernel.config = config
     ctx = ToolContext(kernel=kernel, workspace=str(tmp_path), yolo=False)
     # 严格模式会在 headless 下拦截非良性命令; 本测试验证的是「超时只执行一次」,
     # 与严格确认正交, 关闭严格模式以隔离该行为。
@@ -328,6 +331,10 @@ def test_run_shell_timeout_executes_once(tuan_home, tmp_path):
 
         # 注意: 本环境 venv Python 冷启动约 5-7s, 必须把 timeout 设到远超启动时间,
         # 否则进程会在脚本写盘前被强杀, 导致计数文件缺失 (偶发失败)。脚本 sleep 30s 远大于此值。
+        # 本测试专测「本地 Popen 超时」路径; 效应层可能把脚本写入判为需隔离
+        # (隔离后端有独立测试), 这里显式关掉隔离路由以聚焦超时行为。
+        import tuan_cli.tools.shell as _shell
+        monkeypatch.setattr(_shell, "_route_sandbox_isolation", lambda *a, **k: None)
         result = run_shell(ctx, f'"{sys.executable}" "{script}"', timeout=20)
 
         assert "exit=-1" in result

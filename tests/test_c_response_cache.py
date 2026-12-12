@@ -25,12 +25,24 @@ def test_key_isolation(tmp_path):
     assert c.get("deepseek", "m1", "问题B") is None
 
 
-def test_ttl_expiry(tmp_path):
-    """过期条目返回 None。"""
+def test_ttl_expiry(tmp_path, monkeypatch):
+    """过期条目返回 None (注入时钟, 不依赖真实 sleep)。
+
+    并发机器上 set→get 的间隔可能已超过 0.2s, 旧写法 (sleep 0.25) 会偶发误报。
+    """
+    import tuan_cli.models.cache as cache_mod
+
     c = ResponseCache(path=tmp_path / "c.json", ttl=0.2)
     c.set("p", "m", "q", "a")
     assert c.get("p", "m", "q") == "a"
-    time.sleep(0.25)
+    future = time.time() + 10.0
+
+    class _Clock:
+        @staticmethod
+        def time() -> float:
+            return future
+
+    monkeypatch.setattr(cache_mod, "time", _Clock())
     assert c.get("p", "m", "q") is None
 
 

@@ -186,8 +186,9 @@ def test_task_background_and_status(tmp_path, tuan_home):
     job_id = next(ln.split()[-1] for ln in out.splitlines() if ln.startswith("job_id:"))
 
     status_tool = registry.get("background_status")
-    # 轮询到任务结束 (EchoModel 单轮即完成)
-    deadline = time.time() + 15
+    # 轮询到任务结束 (EchoModel 单轮即完成); 并发机器上线程调度可能明显变慢,
+    # 给足 60s 上限, 避免把「负载高」误报成「后台任务不结束」。
+    deadline = time.time() + 60
     final = ""
     while time.time() < deadline:
         final = status_tool.handler(ctx, job_id=job_id)

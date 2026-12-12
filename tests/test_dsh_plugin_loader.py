@@ -367,7 +367,9 @@ class TestNativePluginScan:
         assert r.get("ok") is False
         assert "remove" in r.get("error", "")
 
-    @pytest.mark.skipif(BUNDLE_DIR is None or not BUNDLE_DIR.exists(), reason="缺少 tuan-skills-bundle")
+    @pytest.mark.skipif(BUNDLE_DIR is None or not BUNDLE_DIR.exists()
+                        or not _bundle_deps_ready(),
+                        reason="缺少 tuan-skills-bundle 或其 npm 依赖")
     def test_get_skills_full_definition(self):
         """get_skills: DSH get 契约——返回全部技能完整定义, 含 content 正文。"""
         loader = DshPluginLoader(timeout=30)

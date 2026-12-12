@@ -222,7 +222,8 @@ def test_slash_add_dir_wires(tmp_path, tmp_path_factory, capsys):
     # 再无参 -> 列出已授权
     assert _handle_slash("/add-dir", agent, None, str(tmp_path)) is True
     out = capsys.readouterr().out
-    assert str(outside) in out
+    # rich 会按控制台宽度折行, 长路径可能被拆到两行: 去掉换行后再比对。
+    assert str(outside) in out.replace("\n", "")
 
     # 注册进命令清单
     assert "/add-dir" in SLASH_COMMAND_NAMES

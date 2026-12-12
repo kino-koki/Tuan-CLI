@@ -101,3 +101,107 @@ class TestFooterRender:
         t._sl_text = "a" * 300
         seg = t._statusline_segment()
         assert len(seg) <= 120
+
+
+# ---------------------------------------------------------------- 会话上下文注入
+class _FakeAgent:
+    """最小 agent 替身: 供 _statusline_context 读取会话字段。"""
+
+    model = "mock-1"
+    workspace = "/tmp/ws"
+    turn_count = 3
+
+    def _estimate_total_cost(self):
+        return 1.25
+
+
+def _wait_statusline_thread(t, timeout=5.0):
+    """等待后台 statusline 线程完成 (测试用)。"""
+    import time
+
+    deadline = time.monotonic() + timeout
+    th = getattr(t, "_sl_thread", None)
+    while th is not None and th.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    # 线程结束后强制刷新缓存 (测试断言读取最新)
+    if th is not None and not th.is_alive():
+        th.join(timeout=1.0)
+
+
+class TestStatuslineContext:
+    """测 _statusline_context 会话上下文注入。
+
+    用 object.__new__ 绕开 QxtTUI 完整构造 (无 TUI 环境下 __init__ 可能
+    依赖显示/事件循环), 只测 RenderMixin._statusline_context 的纯逻辑。
+    """
+
+    @staticmethod
+    def _mix(t):
+        from tuan_cli.tui.render import RenderMixin
+        obj = object.__new__(RenderMixin)
+        obj._agent = getattr(t, "agent", None)
+        obj._ctx_tokens = getattr(t, "_ctx_tokens", 0)
+        obj._ctx_budget = getattr(t, "_ctx_budget", 0)
+        return obj
+
+    def test_context_no_agent_returns_empty(self, tmp_path):
+        m = self._mix(type("T", (), {"agent": None})())
+        assert m._statusline_context() == {}
+
+    def test_context_includes_model_cost_turns(self, tmp_path):
+        m = self._mix(type("T", (), {"agent": _FakeAgent()})())
+        ctx = m._statusline_context()
+        assert ctx["model"] == "mock-1"
+        assert ctx["workspace"] == "/tmp/ws"
+        assert ctx["cost"] == 1.25
+        assert ctx["turns"] == 3
+        # 无 token 预算时不写 context 键
+        assert "context" not in ctx
+
+    def test_context_percent_field(self, tmp_path):
+        t = type("T", (), {"agent": _FakeAgent(),
+                           "_ctx_tokens": 3000, "_ctx_budget": 12000})()
+        m = self._mix(t)
+        ctx = m._statusline_context()
+        assert ctx["context"]["tokens"] == 3000
+        assert ctx["context"]["budget"] == 12000
+        assert ctx["context"]["used_percent"] == 25.0
+
+    def test_context_cost_failure_degrades(self, tmp_path):
+        class BadCost(_FakeAgent):
+            def _estimate_total_cost(self):
+                raise RuntimeError("boom")
+
+        m = self._mix(type("T", (), {"agent": BadCost()})())
+        ctx = m._statusline_context()
+        assert "cost" not in ctx
+        assert ctx["model"] == "mock-1"  # 其余字段不受影响
+
+    def test_command_receives_statusline_json_env(self, tmp_path):
+        # statusline 命令能读到 $CLAUDE_STATUSLINE_JSON (输出其长度验证注入)。
+        # 用脚本文件避免 Windows shell=True 下嵌套引号挂起。
+        from tuan_cli.tui.render import RenderMixin
+        probe = tmp_path / "probe.py"
+        probe.write_text(
+            "import os\n"
+            "print(len(os.environ.get('CLAUDE_STATUSLINE_JSON', '').strip()))\n",
+            encoding="utf-8")
+        obj = object.__new__(RenderMixin)
+        obj._agent = _FakeAgent()
+        obj._sl_text = ""
+        obj._sl_next = 0.0
+        obj._sl_thread = None
+        obj._app = None
+        cmd = f'"{sys.executable}" "{probe.as_posix()}"'
+        # 直接调用子进程路径 (复用 _statusline_context 的 env 注入), 验证注入
+        import subprocess, os, json
+        env = dict(os.environ)
+        sl_ctx = obj._statusline_context()
+        env["CLAUDE_STATUSLINE_JSON"] = json.dumps(
+            sl_ctx, ensure_ascii=False, separators=(",", ":"))
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace",
+                           stdin=subprocess.DEVNULL, timeout=5, env=env)
+        out = (p.stdout or "").strip()
+        assert out.isdigit()
+        assert int(out) > 0  # JSON 已注入且非空

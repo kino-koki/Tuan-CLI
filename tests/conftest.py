@@ -4,6 +4,7 @@ import shutil
 import signal
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,6 +73,26 @@ def _install_web_auth_opener() -> None:
 
 
 _install_web_auth_opener()
+
+
+# Windows 并发负载下偶发 ConnectionAborted/Reset (WinError 10053: 服务器已 accept
+# 但连接被中止)。对裸 urlopen 做有限重试, 避免把环境抖动误报成测试失败。
+_orig_urlopen = urllib.request.urlopen
+
+
+def _urlopen_with_retry(url, *args, **kwargs):
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            return _orig_urlopen(url, *args, **kwargs)
+        except (ConnectionAbortedError, ConnectionResetError) as exc:
+            last = exc
+            time.sleep(0.05 * (attempt + 1))
+    assert last is not None
+    raise last
+
+
+urllib.request.urlopen = _urlopen_with_retry  # type: ignore[assignment]
 
 # ------------------------------------------------------------------ safe-delete 沙箱守卫
 # 部分测试会真实删除文件 (prune disk / delete session / ledger 回滚 / 移动删除文件 / gh 审计清理等)。

@@ -464,7 +464,18 @@ D10 = (
     M("keybindings_chords", "tui_interaction", "/keybindings, ~/.claude/keybindings.json, chords",
       STATUS_GAP, ("tuan_cli/tui/parity/keymap.py",), "缺用户可编辑键位文件与和弦序列", "B10"),
     M("statusline", "tui_interaction", "status line / cost in status line",
-      STATUS_GAP, ("tuan_cli/ui/",), "缺可配置状态行", "B10"),
+      STATUS_GAP, ("tuan_cli/tui/render.py", "tuan_cli/ui/prefs.py",
+                   "tuan_cli/cli/cmd_slash.py", "tests/test_tui_statusline.py"),
+      "**可配置状态行已落地**：`/statusline <命令>` slash 入口 + prefs.statusline_command() "
+      "持久化 (config.yaml) + 后台线程执行 (3s 超时 / 15s 缓存 / 非致命降级为空) + "
+      "_cost_right_hint 本会话花费段 (同源 _estimate_total_cost) + _working_status_line "
+      "上下文段 (context 占比 / 委派守卫) + footer git 分支后插入 (次要色, 截断 120)。"
+      "**本轮补 Claude Code statusline 的会话上下文注入**：自定义命令经 "
+      "$CLAUDE_STATUSLINE_JSON 环境变量收到 model / workspace / cost / turns / context "
+      "(tokens/budget/used_percent) 的 JSON，与 CC 的 statusLine JSON 结构同款。"
+      "仍为 gap 的硬理由：JSON 仅注入**读侧** (env)，命令的输出仍只按 stdout 纯文本取前 "
+      "120 字符展示，未按 CC 的 `type:\"text\"` / `segments` 结构化输出解析 (富片段/图标/"
+      "着色)，也未有 `command` + `padding` / 多命令组合与失败退避策略", "B10"),
     M("output_styles", "tui_interaction", "Output styles (Explanatory / Learning)",
       STATUS_GAP, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
                    "tuan_cli/config/defaults.py"),
