@@ -135,6 +135,33 @@ def test_all_samplers_finite(name):
     assert np.all(np.isfinite(out))
 
 
+@pytest.mark.parametrize("name", ("euler", "heun", "ddim", "dpmpp_2m", "lms"))
+def test_sampler_survives_final_zero_sigma(name):
+    """最终步 sigma 归零不能把输出清零 —— 否则解出的是黑图, 而不是 x0 预测。
+
+    回归: DPM++(2M) 曾用 ``h = log(s/s_next) if s_next > 0 else 0.0``, 最后一步
+    代入 ``x = (s_next/s) * x - (exp(-h) - 1) * D`` 得 ``0 * x`` 全零。该更新的
+    解析极限是 x0 预测本身 (D), 必须显式走这条支路。
+    """
+    sigmas = sp.get_sigmas("normal", 4)
+    assert sigmas[-1] == 0
+    x0 = np.ones((1, 4, 8, 8), dtype=np.float32)
+    out = np.asarray(sp.sample(_analytic_model, x0, sigmas, sampler_name=name))
+    assert np.all(np.isfinite(out))
+    assert np.any(np.abs(out) > 1e-6), f"{name} 在最终步把输出清零了"
+
+
+def test_dpmpp_2m_matches_analytic_limit():
+    """x0 恒等于 x 的模型, DPM++(2M) 收敛步应原样输出 (不退化为 0)。"""
+    def _identity(x, sigma, **kw):
+        return np.asarray(x, dtype=np.float32)
+
+    sigmas = sp.get_sigmas("normal", 3)
+    x0 = np.full((1, 2, 4, 4), 3.0, dtype=np.float32)
+    out = sp.sample(_identity, x0, sigmas, sampler_name="dpmpp_2m")
+    assert np.allclose(out, 3.0, atol=1e-3)
+
+
 def test_unknown_sampler_fail_closed():
     with pytest.raises(mm.LocalBackendError):
         sp.sample(_analytic_model, np.zeros((1, 1)), sp.get_sigmas("normal", 3),

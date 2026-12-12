@@ -224,15 +224,23 @@ def _dpmpp_2m(model_fn: ModelFn, x: Any, sigmas: Any, extra: Dict[str, Any],
     for i in range(len(sigmas) - 1):
         s, s_next = float(sigmas[i]), float(sigmas[i + 1])
         denoised = model_fn(x, s, **extra)
-        h = float(np.log(s / s_next)) if s_next > 0 else 0.0
-        if old_denoised is None or h <= 0:
-            D = denoised
+        if s_next <= 0:
+            # sigma 归零步走解析极限, 不能拿 h=0 硬代: 更新式
+            #   x = (s_next/s) * x - (exp(-h) - 1) * D,  h = log(s / s_next) → +inf
+            # 的极限是 (0) * x - (-1) * D = D, 即 x0 预测本身。
+            # 若按 h=0 代入会得到 x = 0 —— 最终一步把整张图清零 (黑图)。
+            x = np.asarray(denoised, dtype=np.float32)
         else:
-            r = old_h / h if h else 0.0
-            D = (1.0 + 1.0 / (2.0 * r)) * denoised - (1.0 / (2.0 * r)) * old_denoised
-        x = (s_next / s) * x - (float(np.exp(-h)) - 1.0) * D
-        old_denoised = denoised
-        old_h = h
+            h = float(np.log(s / s_next))
+            if old_denoised is None or h <= 0:
+                D = denoised
+            else:
+                r = old_h / h
+                D = (1.0 + 1.0 / (2.0 * r)) * denoised \
+                    - (1.0 / (2.0 * r)) * old_denoised
+            x = (s_next / s) * x - (float(np.exp(-h)) - 1.0) * D
+            old_denoised = denoised
+            old_h = h
         if callback:
             callback(i, x, denoised)
     return x
