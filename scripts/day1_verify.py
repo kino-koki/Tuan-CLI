@@ -48,8 +48,8 @@ def g_login():
 
 
 def g_numbers():
-    for cmd, label in ((["python", "scripts/readme_numbers.py", "--check"], "readme_numbers --check"),
-                       (["python", "scripts/verify_doc_numbers.py"], "verify_doc_numbers")):
+    for cmd, label in (([sys.executable, "scripts/readme_numbers.py", "--check"], "readme_numbers --check"),
+                       ([sys.executable, "scripts/verify_doc_numbers.py"], "verify_doc_numbers")):
         r = run(cmd); out = (r.stdout + r.stderr).strip().splitlines()
         check("numbers", label, r.returncode == 0, out[-1][:100] if out else "")
 
@@ -94,7 +94,7 @@ def g_governance():
 
 
 def g_locales():
-    r = run(["python", "scripts/check_locales.py"]); out = (r.stdout + r.stderr).strip().splitlines()
+    r = run([sys.executable, "scripts/check_locales.py"]); out = (r.stdout + r.stderr).strip().splitlines()
     check("locales", "十语种 key 零漂移", r.returncode == 0, out[-1][:100] if out else "")
 
 
@@ -107,14 +107,14 @@ def g_sbom():
 
 
 def g_posture():
-    r = run(["python", "-c",
+    r = run([sys.executable, "-c",
              "from tuan_cli.core.runtime_posture import posture,summary_lines;"
              "print('POSTURE='+repr(posture()));print('LINES='+repr(summary_lines()))"])
     check("posture", "posture() 可读", r.returncode == 0, r.stderr.strip()[:100])
     if r.returncode == 0:
         check("posture", "含 isolation / network / audit 三字段",
               all(k in r.stdout for k in ("isolation_backend", "network_deny_default", "audit_failures")))
-    r2 = run(["python", "-c",
+    r2 = run([sys.executable, "-c",
               "import sys;from tuan_cli.cli import main;sys.argv=['tuan','doctor','--compact'];main()"])
     o = r2.stdout + r2.stderr
     for key in ("isolation backend:", "network default:", "audit failures:"):
@@ -124,7 +124,7 @@ def g_posture():
 def g_strict():
     with tempfile.TemporaryDirectory(prefix="tuan-day1-") as tmp:
         env = {"TUAN_HOME": tmp}
-        r = run(["python", "-c",
+        r = run([sys.executable, "-c",
                  "import sys;from tuan_cli.cli import main;"
                  "sys.argv=['tuan','safe','baseline','strict'];sys.exit(main())"], env=env)
         out = (r.stdout + r.stderr).strip().splitlines()
@@ -135,7 +135,7 @@ def g_strict():
             s = cfg.read_text(encoding="utf-8")
             check("strict", "deny_network_by_default=true",
                   "deny_network_by_default" in s and "true" in s)
-        r2 = run(["python", "-c",
+        r2 = run([sys.executable, "-c",
                   "from tuan_cli.core.runtime_posture import network_deny_enabled;"
                   "print('DENY='+str(network_deny_enabled()))"], env=env)
         check("strict", "doctor 复核为 deny", "DENY=True" in r2.stdout)
@@ -147,12 +147,15 @@ def g_workflows():
           all((wf / n).is_file() for n in ("ci.yml", "publish.yml", "security-ci.yml")))
     ci = (wf / "ci.yml").read_text(encoding="utf-8")
     pub = (wf / "publish.yml").read_text(encoding="utf-8")
-    if "check_locales" in ci and "--check-tag" in pub and "sbom.spdx.json" in pub:
+    ci_ok = all(x in ci for x in ("readme_numbers.py", "check_locales.py",
+                                  "api_contract.py", "verify_doc_numbers.py"))
+    pub_ok = all(x in pub for x in ("--check-tag", "sbom.spdx.json"))
+    if ci_ok and pub_ok:
         ok("workflows", "CI 文档数字/locale/契约门禁 + publish tag/SBOM 已入库")
     else:
-        # token 无 workflow scope 时这两步只能以补丁交付, 如实标 SKIP 而非伪称完成
-        skip("workflows", "CI 门禁增强待网页端应用",
-             "见 Tuan-CLI-CI门禁增强补丁.patch (token 缺 workflow scope)")
+        # token 无 workflow scope 时这些步骤只能以补丁交付, 如实标 SKIP 而非伪称完成
+        skip("workflows", "CI 门禁增强待应用",
+             f"ci_ok={ci_ok} pub_ok={pub_ok}")
     skip("workflows", "workflow 文件已推送到远端", "由 push 回执确认")
 
 
@@ -179,7 +182,7 @@ def g_online():
 
 
 def g_full():
-    r = run(["python", "-m", "pytest", "tests/", "-q", "-n", "3", "--timeout=180"], timeout=1200)
+    r = run([sys.executable, "-m", "pytest", "tests/", "-q", "-n", "3", "--timeout=180"], timeout=1200)
     tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
     check("tests", "全量 pytest", r.returncode == 0, " / ".join(tail)[:160])
 

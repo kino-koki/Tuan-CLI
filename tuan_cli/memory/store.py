@@ -650,8 +650,9 @@ class MemoryStore:
         # 最近 24h 的记忆 (含 Auto Memory 分类, 按 kind 优先级排序)
         recent = self.search_by_time(hours=24, limit=10)
         for r in recent:
-            # search_by_time 不返回 mkind, 用 list 兜底补; 简化为 reference
-            _push(r["content"], DEFAULT_MEMORY_KIND, "近期")
+            # search_by_time 已返回真实 kind, 保留它 (否则近期的 user/feedback 会被
+            # 误降为 reference 优先级, 可能被 limit 挤掉)
+            _push(r["content"], r.get("kind", DEFAULT_MEMORY_KIND), "近期")
 
         # Auto Memory: 按分类优先级取各类最近条目, 优先注入 user/feedback
         if self._tags_db:

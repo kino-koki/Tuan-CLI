@@ -71,7 +71,7 @@ class ServerConfigMixin:
         mode = str(mode or "").strip().lower()
         # 五模式 ID + 旧三档别名
         VALID_MODES = {"chat", "sync", "auto", "yolo",
-                        "standard", "yolo", "plan"}
+                        "standard", "plan"}
         if mode not in VALID_MODES:
             return {"ok": False, "error": f"未知模式: {mode}"}
         # 使用 switch_mode 执行 R1-R7 校验 (force=True 表示 Web 端用户显式切换)

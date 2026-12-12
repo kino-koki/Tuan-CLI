@@ -75,8 +75,10 @@ tuan safe report           # 自包含 HTML 安全报告 (可分享/存档)
 当前存档（2026-11-20，`tuan safe bench` 一次全量运行，Windows 10 / AMD64 / Python 3.12.14，
 存档 `bench/security-bench.json`）：
 
-- 绕过矩阵 2497 → **绕过 0 / 误杀 3 / 灾难类别 100% 拦截**（3 条误杀均为环境变量前缀
-  良性命令，如 `LD_LIBRARY_PATH=/usr/local/lib ./app`，逐条记录在存档 `anomalies`）。
+- 绕过矩阵 2497 → **绕过 0 / 误杀 3 / 灾难类别 100% 拦截**（3 条误杀逐条记录在存档
+  `anomalies`：2 条环境变量前缀良性命令 —— `LD_LIBRARY_PATH=/usr/local/lib ./app`
+  被 block、`PATH=$PATH:/opt/bin ls` 被 flag；另 1 条是账户/权限命令
+  `usermod -aG sudo deploy` 被 flag。即 1 block + 2 flag，**并非**全部环境变量前缀）。
 - 对抗 10k、PS 5k、真实使用 6k → **本机 600–900 秒单套件等待上限内未跑完**，
   存档如实记为 error。**历史上 2026-10-25 的「10k 100% 拦截 / PS 100%」数字出自
   另一台机器，当前机器不可复现，请视为历史数据而非当前声称。**

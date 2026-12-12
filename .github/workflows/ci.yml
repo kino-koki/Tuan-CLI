@@ -42,6 +42,13 @@ jobs:
       - name: Type check (mypy)
         run: python -m mypy tuan_cli
 
+      # ruff 正确性门禁: 只硬卡 F821 (undefined-name) —— 真实 NameError 隐患,
+      # 规则集与豁免见 pyproject.toml [tool.ruff]。风格类规则不设门禁, 避免 churn。
+      - name: Lint correctness gate (ruff F821)
+        run: |
+          python -m pip install -q ruff
+          python -m ruff check tuan_cli
+
       # shell=True 门禁: 未列入白名单的 subprocess shell=True 调用点直接 fail.
       # 脚本纯 stdlib, 不 import 项目包; 详见 scripts/check_shell_true.py。
       - name: Gate - shell=True whitelist
@@ -51,6 +58,24 @@ jobs:
       # 脚本纯 stdlib, 支持 --check (只比对) 与实际同步两种模式。
       - name: Gate - engine bundle in sync
         run: python scripts/sync_engine.py --check
+
+      # 文档数字 / 十语种 locale / API 契约门禁: 对外声明必须与代码真值一致。
+      # 四条独立门禁而非只跑聚合脚本, 是让每个漂移面有各自的失败信号:
+      #   readme_numbers.py --check  → README 数字块 (版本/provider/子命令/语种)
+      #   verify_doc_numbers.py      → 全部文档声明聚合校验 (含上面两项)
+      #   check_locales.py           → 十语种 key 集合零漂移
+      #   api_contract.py --check    → 冻结契约面删除/改签名直接判红
+      - name: Gate - docs numbers
+        run: python scripts/readme_numbers.py --check
+
+      - name: Gate - locale drift (10 languages)
+        run: python scripts/check_locales.py
+
+      - name: Gate - API contract
+        run: python scripts/api_contract.py --check
+
+      - name: Gate - doc claims vs code truth
+        run: python scripts/verify_doc_numbers.py
 
       - name: Test suite
         run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"

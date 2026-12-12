@@ -185,6 +185,22 @@ def build_kernel(
     kernel.register(ToolSearchPlugin())
     kernel.register(ConsolidatePlugin())
 
+    # 深度融入: 四个 Agent 应用 (CodeArts/Trae/Coze/ZCode) 参考能力。
+    # builtin_tool_plugins() 是"全部能力"目录, 其中未在本函数显式注册的插件
+    # (deep_integration.* 工具插件) 在此补齐接入 —— 使参考能力在生产内核可注册、
+    # 可经 tool_search 按名检索/调用。工具分层为 deferred (不进默认 schema, 不膨胀上下文),
+    # 仅按需经 tool_search 发现。已在上面显式注册的内核插件按名去重跳过。
+    try:
+        from .tools import builtin_tool_plugins as _full_tool_plugins
+
+        _known = set(kernel.plugins)
+        for _tp in _full_tool_plugins():
+            if _tp.name and _tp.name not in _known:
+                kernel.register(_tp)
+                _known.add(_tp.name)
+    except Exception:  # noqa: BLE001 - 深度融入插件失败不影响核心内核可用
+        logger.debug("深度融入插件接线失败", exc_info=True)
+
     kernel.activate_all()
     # 工具合并: 必须在 activate_all 之后 (激活顺序不保证成员工具已注册)
     try:

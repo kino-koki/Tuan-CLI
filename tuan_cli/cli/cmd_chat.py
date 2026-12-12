@@ -412,6 +412,13 @@ def cmd_chat(args: Any) -> int:
             return answer or t("tui.no_output")
 
         def command_in_tui(text: str) -> Optional[str]:
+            # 简体中文快捷命令: ~帮助 → /help (仅 zh-CN 生效)
+            from .cn_alias import expand_cn_alias, is_cn_alias_candidate
+            if is_cn_alias_candidate(text):
+                expanded = expand_cn_alias(text)
+                if expanded.startswith("~"):
+                    return f"未知中文命令: {text.strip()} (输入 ~帮助 查看可用中文命令)"
+                text = expanded
             agent = state["agent"]
             if text.strip() in ("/exit", "/quit"):
                 tui.close()
@@ -646,15 +653,24 @@ def _run_chat_repl(agent: Any, config: Config, workspace: str, mode: str, effort
             break
         if not user_input:
             continue
-        if user_input.strip() in ("/exit", "/quit"):
+        line = user_input.strip()
+        # 简体中文快捷命令: ~帮助 → /help (仅 zh-CN 生效, 其余原样交回)
+        from .cn_alias import expand_cn_alias, is_cn_alias_candidate
+        if is_cn_alias_candidate(line):
+            expanded = expand_cn_alias(line)
+            if expanded.startswith("~"):
+                console.print(f"未知中文命令: {line} (输入 ~帮助 查看可用中文命令)")
+                continue
+            line = expanded
+        if line in ("/exit", "/quit"):
             console.print("再见！")
             break
-        if user_input.strip().startswith("/"):
+        if line.startswith("/"):
             from .cmd_slash import _handle_slash
-            _handle_slash(user_input.strip(), agent, config, workspace)
+            _handle_slash(line, agent, config, workspace)
             ui.status_bar(mode, effort, workspace, plan=agent.plan_mode)
             continue
-        if user_input.strip().startswith("!"):
+        if line.startswith("!"):
             # `!` shell 快捷模式: 不经 LLM 直接执行, 结果自动注入下一轮上下文
             from .cmd_bang import run_bang_command
             run_bang_command(agent, user_input)

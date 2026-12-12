@@ -329,6 +329,14 @@ class Reflector:
         diagnoses: list[str] = []
 
         for v in failed:
+            # 超时优先诊断: 超时是独立失败类 (非代码错误), 需缩小范围/拆分/加资源,
+            # 与其它失败的自校正方向不同, 故先判。
+            if "[超时]" in v.output or "超时" in v.error_summary:
+                diagnoses.append(
+                    f"{v.name} 执行超时 ({v.duration:.0f}s): 需缩小范围、拆分任务或提高超时上限, "
+                    f"而非当作代码错误修复"
+                )
+                continue
             if v.name == "pytest":
                 if "ModuleNotFoundError" in v.output:
                     # 提取缺失模块名
@@ -391,6 +399,12 @@ class Reflector:
         suggestions: list[str] = []
 
         for v in failed:
+            # 超时: 与 _diagnose_failures 的超时诊断呼应, 建议缩小范围而非改代码
+            if "[超时]" in v.output or "超时" in v.error_summary:
+                suggestions.append(
+                    f"缩小 {v.name} 的执行范围或拆分任务 (可提高超时上限, 但优先缩小范围)"
+                )
+                continue
             if v.name == "pytest":
                 if "ModuleNotFoundError" in v.output:
                     match = re.search(r"No module named '([^']+)'", v.output)

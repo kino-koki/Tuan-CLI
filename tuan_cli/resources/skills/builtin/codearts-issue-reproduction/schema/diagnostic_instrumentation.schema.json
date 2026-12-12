@@ -1,0 +1,103 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DiagnosticInstrumentationRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "trace_prefix",
+    "instrumentation_added",
+    "instrumented_locations",
+    "trace_output_observed",
+    "diagnostic_output_path",
+    "summary"
+  ],
+  "properties": {
+    "trace_prefix": {
+      "type": "string",
+      "const": "[BUGFIX_REPRO_TRACE]"
+    },
+    "instrumentation_added": {
+      "type": "boolean",
+      "const": true
+    },
+    "instrumented_locations": {
+      "type": "array",
+      "minItems": 1,
+      "contains": {
+        "type": "object",
+        "required": ["location_type"],
+        "properties": {
+          "location_type": {
+            "const": "project_source"
+          }
+        }
+      },
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "location_type",
+          "method_or_region",
+          "debug_question",
+          "trace_kind",
+          "observed_values_or_branches"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "location_type": {
+            "type": "string",
+            "enum": [
+              "project_source",
+              "test_carrier",
+              "execution_carrier"
+            ]
+          },
+          "method_or_region": {
+            "type": "string",
+            "minLength": 1
+          },
+          "debug_question": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trace_kind": {
+            "type": "string",
+            "enum": [
+              "state",
+              "control_flow",
+              "state_and_control_flow"
+            ]
+          },
+          "observed_values_or_branches": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "trace_output_observed": {
+      "type": "boolean"
+    },
+    "diagnostic_output_path": {
+      "type": "string",
+      "description": "Project-relative path to diagnostic_observations.txt after execution; empty before trace output is collected."
+    },
+    "missing_trace_output_reason": {
+      "type": "string",
+      "description": "Required by prompt when trace_output_observed=false after execution."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Short evidence summary. Must not confirm root cause."
+    }
+  }
+}

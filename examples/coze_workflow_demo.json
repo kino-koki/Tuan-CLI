@@ -1,0 +1,24 @@
+{
+  "id": "demo_kb_agent",
+  "name": "Coze 式示例工作流：知识库增强 + LLM",
+  "description": "演示 Coze 工作流节点：start -> knowledge(检索) -> llm(基于资料回答) -> end",
+  "graph": {
+    "nodes": [
+      {"id": "start", "ntype": "start", "data": {"inputs": [{"name": "topic"}]}},
+      {"id": "kb", "ntype": "knowledge",
+       "data": {"query": "{{topic}}", "datasets": ["default"], "top_k": 3, "output": "chunks"}},
+      {"id": "llm", "ntype": "llm",
+       "data": {"model": "deepseek-chat",
+                "prompt": "基于以下资料用两句话回答：{{topic}}\n资料：{{kb.chunks}}",
+                "output": "answer"}},
+      {"id": "end", "ntype": "end",
+       "data": {"outputs": [{"name": "answer", "value": "llm.answer"}]}}
+    ],
+    "edges": [
+      {"source": "start", "target": "kb"},
+      {"source": "kb", "target": "llm"},
+      {"source": "llm", "target": "end"}
+    ]
+  },
+  "variables": []
+}

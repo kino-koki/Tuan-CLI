@@ -19,11 +19,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..core.kernel import Kernel, Plugin
 from ..hooks import lifecycle as _LC
 from .base import Tool, ToolContext, string_prop
+# todo 状态集合/图标单一真源 (见 _todo_shared.py), 与 session_tools.py 共用。
+from ._todo_shared import TODO_STATUSES, TODO_STATUS_ICONS
 
 import logging
 log = logging.getLogger(__name__)
 
-TODO_STATUSES = ("pending", "in_progress", "completed")
+# TODO_STATUSES / TODO_STATUS_ICONS 已从 ._todo_shared 导入 (单一真源)。
 TODO_FILE_NAME = Path(".tuan") / "todo.json"
 
 
@@ -138,7 +140,7 @@ def _todo_list_handler(ctx: ToolContext, **_kwargs: Any) -> str:
             ctx.todos = todos
     if not todos:
         return "(任务清单为空) 用 todo(op=\"write\") 先列出本任务的步骤。"
-    icons = {"pending": "☐", "in_progress": "◔", "completed": "☑"}
+    icons = TODO_STATUS_ICONS
     lines = [
         f"{icons.get(t['status'], '☐')} [{t['status']}] {t['content']}" for t in todos
     ]

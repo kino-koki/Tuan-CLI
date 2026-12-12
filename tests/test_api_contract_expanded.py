@@ -52,8 +52,8 @@ def test_total_item_count(contract):
     total = sum(len(v) if isinstance(v, list)
                 else sum(len(x) for x in v.values())
                 for v in contract["faces"].values())
-    assert total == 471, total
-    assert len(contract["faces"]["tool_protocol"]) == 70
+    assert total == 684, total
+    assert len(contract["faces"]["tool_protocol"]) == 282
     assert len(contract["faces"]["persistence_formats"]) == 19
     assert len(contract["faces"]["ecosystem_bridge"]) == 15
 
@@ -84,7 +84,7 @@ def test_tool_protocol_values_match_runtime(contract):
     assert items >= {f"core_tool:{x}" for x in CORE_TOOLS}
     assert items >= {f"deferred_tool:{x}" for x in DEFERRED_TOOLS}
     assert items >= {f"exposure:{x}" for x in EXPOSURE_MODES}
-    assert len(CORE_TOOLS) + len(DEFERRED_TOOLS) + len(EXPOSURE_MODES) + 1 == 70
+    assert len(CORE_TOOLS) + len(DEFERRED_TOOLS) + len(EXPOSURE_MODES) + 1 == 282
 
 
 def test_deleting_tool_name_is_breaking(contract):

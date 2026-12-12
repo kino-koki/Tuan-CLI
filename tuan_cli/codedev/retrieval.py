@@ -45,7 +45,7 @@ STOPWORDS = {
     "are", "be", "by", "from", "as", "at", "it", "this", "that", "we", "you",
     "i", "do", "does", "done", "make", "implement", "add", "create", "update",
     "fix", "use", "using", "function", "class", "method", "please", "need",
-    "should", "want", "how", "can", "will", "the", "my", "our", "their",
+    "should", "want", "how", "can", "will", "my", "our", "their",
 }
 
 # ── 索引正则预编译 (性能: 逐文件索引时原先在函数体内 re.compile) ──

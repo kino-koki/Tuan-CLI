@@ -431,13 +431,15 @@ class EnhancedSkillManager:
         if term in text:
             return True
         # 去掉常见后缀进行词干匹配
+        # 注: 用 removesuffix 而非 rstrip —— rstrip 会把后缀里的字符当集合逐个剥离
+        # (如 "singing".rstrip("ing") → "sc"), 削出无意义词干; removesuffix 只摘字面后缀。
         stems = {
-            term.rstrip("s"),  # design → designs → design
-            term.rstrip("ing"),  # designing → design
-            term.rstrip("ed"),  # designed → design
-            term.rstrip("ment"),  # development → develop
-            term.rstrip("tion"),  # creation → create
-            term.rstrip("ness"),  # happiness → happy
+            term.removesuffix("s"),  # design → designs → design
+            term.removesuffix("ing"),  # designing → design
+            term.removesuffix("ed"),  # designed → design
+            term.removesuffix("ment"),  # development → develop
+            term.removesuffix("tion"),  # creation → create
+            term.removesuffix("ness"),  # happiness → happy
         }
         for stem in stems:
             if len(stem) >= 3 and stem in text:

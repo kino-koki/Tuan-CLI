@@ -7,7 +7,7 @@
 >
 > **Safety is a priority, not an option** — and **interruption is not a substitute for safety**.
 >
-> - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Every write is journaled in a transactional ledger for exact `/undo`.
+> - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Structured file writes/edits are journaled in a **best-effort snapshot ledger** for `/undo`; arbitrary shell side effects (e.g. `rm -rf build` run via the shell tool) are **not** byte-snapshotted and cannot be `/undo`-ed, and only the most recent 200 records are retained (older ones are evicted and become non-undoable).
 > - **Safety semantics**: YOLO/`--yolo` automatically approves operations that would normally require confirmation, but does **not** bypass hard redlines. `--isolation` provides engine/process-level isolation to reduce blast radius and contain failures; it is *not* a full OS sandbox and does not replace command approval.
 > - **Developer experience preserved**: file reads/writes, routine `git` operations, test runs and linters are scored `none` by the pattern engine — **zero confirmation, zero blocking** (`safety_engine.is_benign_dev_command`). Package installs are deliberately **not** in that bucket: `pip/npm/cargo install` executes maintainer-supplied code at install time with your privileges, which is exactly the shape a pattern library misses. The effects layer therefore gates it — a human confirms once, or a real isolation backend contains it; never a silent bare run (see `docs/effects.md`).
 > - **Reproducible measurements**: our goal is "fewer dangerous commands slip through, fewer benign commands nag," and any number we publish **must be reproducible by a third party** — no unverifiable absolute promises. Benchmarks live in [`bench/`](bench/README.md): 10k adversarial bash/generic samples + 5k PowerShell samples + 2,497 hand-crafted bypass payloads (with consequence-level disaster assertions). **One command, `tuan safe bench`, reproduces everything locally** (no network, no model). Current archive (`bench/security-bench.json`, 2026-11-20, Windows 10 / Python 3.12): bypass matrix 2,497 payloads → **bypass 0 / false positive 3 / disaster-intent classes 100% blocked**. The 10k / 5k-PS / realistic-usage suites **timed out at this machine's 600–900 s per-suite limit** and are recorded as errors in the archive — the older 2026-10 "100% recall" figures came from a different machine and are **not reproducible here today**; treat them as historical, not as current claims. Known false positives are documented per-payload in the archive's `anomalies` (e.g. benign `LD_LIBRARY_PATH=… ./app` env-prefix commands). Per-suite timeouts are tunable via `TUAN_SAFE_BENCH_TIMEOUT`; please re-run locally and cite your own numbers.
@@ -60,7 +60,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 
 | The thing | Details |
 |---|---|
-| 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius pre-blocking, YOLO-redline floor, transactional ledger with exact `/undo` |
+| 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
 | 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 95 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
@@ -85,7 +85,7 @@ Feature, not bug. Dangerous commands ask first; YOLO still respects hard redline
 No. Every block/confirm carries **command-aware safe alternatives** (`tuan safe suggest <cmd>` queries any time): `git push --force` → `--force-with-lease`, `rm -rf` → trash/recycle recipe, `curl | sh` → "download and review first". We don't just stop you — we take you to the safe way to get it done.
 
 **Q: What can `/undo` actually roll back?**
-Every **write** that goes through the ledger: a single file, a single step, a whole turn. Under the hood it's the transactional ledger + diff `reverse_transform` + checkpoint snapshots. Not a miracle cure, but it turns a slip from a guaranteed loss into a probable save.
+Every **structured write** that goes through the ledger: a single file, a single step, a whole turn. Under the hood it's a best-effort snapshot ledger + diff `reverse_transform` + checkpoint snapshots. Two honest caveats: (1) arbitrary **shell side effects** (e.g. `rm -rf build` run via the shell tool) are **not** byte-snapshotted and cannot be `/undo`-ed; (2) only the most recent **200 records** are kept — older changes are evicted and become non-undoable. Not a miracle cure, but for structured writes it turns a slip from a guaranteed loss into a probable save.
 
 **Q: Will it read my private files?**
 Tool scope is constrained by a domain allow-list, egress is gated to prevent exfiltration, and secrets are redacted from output. Defaults and what you can tune are in [SECURITY.md](SECURITY.md).
@@ -118,9 +118,7 @@ class MyTool(Plugin):
 | `0.5.x` (current line) | **API not yet frozen**: `0.x` allows breaking adjustments, announced with migration hints; backward compatibility is not promised |
 | `1.0` (reserved) | Enabled once the public API is frozen and backward compatibility is promised; only then do breaking changes bump MAJOR (`2.0`) |
 
-**Git history note (open-source transparency):** This repository's Git commit history was **not "deliberately hidden/overwritten"** — the truth is simpler: **the project was not under Git version control in its early days; the code was developed on a different machine. That machine later failed, which caused some early records to be lost, and we rebuilt the Git history afterwards. Fortunately the disk was not damaged.** The current code is fully reviewable from architecture to implementation. **Impact:** per-commit attribution is unavailable before 2026-09-26 and only weakly available afterwards (single-author squashes) — see [PROVENANCE.md](PROVENANCE.md) for the exact scope, the verifiable evidence, and the remediation plan (signed tags, build provenance, per-fix security advisories). For feature evolution, rely on the version records in [CHANGELOG.md](CHANGELOG.md) (version discipline is unaffected). We disclose this as a neutral statement of fact and impact — no polishing, no hiding.
-
-**Provenance & auditability:** the rebuild above has concrete audit consequences (five `init` commits interleaved with feature work, two author identities on non-contiguous ranges, two unsigned tags, an empty reflog, and two discarded `.git` backup stores — no longer present in the working tree as of 2026-11-20). See [PROVENANCE.md](PROVENANCE.md) for the verifiable evidence and the remediation items.
+**Repository history:** This repository's Git history begins on **2026-09-26** (the first commit). `kino-koki/Tuan-CLI` is the canonical home of the project; feature evolution is tracked in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

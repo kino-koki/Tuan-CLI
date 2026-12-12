@@ -31,7 +31,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 log = logging.getLogger(__name__)
 
@@ -435,6 +435,10 @@ class LearnerState:
     # 离线训练评估结果 + 是否通过验收 (训练失败会回滚权重, 不落盘)
     metrics: dict[str, Any] = field(default_factory=dict)
     validated: bool = False
+    # 每个特征被「有效反馈」触及的次数 —— 学到的权重的证据强度。
+    # 仅作可解释性/置信度统计, **不参与任何裁决**, 也不改 abstain 语义。
+    # 缺省空 dict: 旧状态文件加载后自然为空, 向后兼容。
+    feature_counts: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -447,6 +451,7 @@ class LearnerState:
             "n_safe": self.n_safe,
             "metrics": self.metrics,
             "validated": self.validated,
+            "feature_counts": self.feature_counts,
         }
 
     @classmethod
@@ -465,6 +470,10 @@ class LearnerState:
         m = data.get("metrics", {})
         st.metrics = dict(m) if isinstance(m, dict) else {}
         st.validated = bool(data.get("validated", False))
+        fc = data.get("feature_counts", {})
+        if isinstance(fc, dict):
+            st.feature_counts = {str(k): int(v) for k, v in fc.items()
+                                 if isinstance(v, (int, float))}
         return st
 
 
@@ -477,12 +486,12 @@ def _as_unit(v: Any) -> float:
     return 0.0
 
 
-def _synchronized(method):
+def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
     """串行化状态写操作: 两个并发 observe 不得互相覆盖权重。"""
     import functools
 
     @functools.wraps(method)
-    def wrapper(self, *args, **kwargs):
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         with self._lock:
             return method(self, *args, **kwargs)
     return wrapper
@@ -601,6 +610,12 @@ class SecurityLearner:
             tmp.write_text(json.dumps(payload, ensure_ascii=False,
                                       indent=2), encoding="utf-8")
             tmp.replace(self._weights_path)
+            # 与 HMAC 密钥文件同口径: 权重文件含「已学到的安全特征集合」,
+            # 落盘后收紧为仅属主可读 (POSIX 0600; Windows 上等价 no-op)。
+            try:
+                os.chmod(self._weights_path, 0o600)
+            except OSError:
+                pass
         except OSError as exc:
             log.warning("安全学习者权重持久化失败: %s", exc)
 
@@ -638,13 +653,22 @@ class SecurityLearner:
 
     @staticmethod
     def _is_hard_redline(command: str) -> bool:
-        """复核硬红线 (惰性 import, 规则层不可用时不阻断学习)。"""
+        """复核硬红线 (惰性 import)。
+
+        **fail-closed**: 规则层不可用 / 复核抛错时, 无法证明该命令不是硬红线,
+        因此按「是红线」处理。否则一条真实红线命令一旦被打上 ``safe`` 标签,
+        规则层故障期间学习器就会把它逐步学成安全 —— 正是本护栏要防的投毒方向。
+        保守方向只影响「拒绝学习 safe」, 不误伤 ``danger`` (加严) 方向的学习。
+        """
         try:
             from tuan_cli.ext.safety_engine import is_hard_redline
             return bool(is_hard_redline(command))
-        except Exception:  # noqa: BLE001 - 规则层异常时退化为「非红线」
-            log.debug("硬红线复核不可用, 按非红线继续", exc_info=True)
-            return False
+        except Exception:  # noqa: BLE001 - 规则层异常 → fail-closed 视为红线
+            log.warning(
+                "硬红线复核不可用, fail-closed 按红线处理 (拒绝 safe 标签)",
+                exc_info=True,
+            )
+            return True
 
     def _set_weights_vec(self, vec: Sequence[float]) -> None:
         """写回权重向量, 每个权重夹在 [_WEIGHT_MIN, _WEIGHT_MAX] (有界学习)。"""
@@ -1189,6 +1213,13 @@ class SecurityLearner:
         if self._state.created_at == 0:
             self._state.created_at = self._state.updated_at
 
+        # 证据计数: 本次有效反馈命中(且参与学习)的非结构特征各 +1。
+        # 仅作可解释性/置信度统计, 不参与裁决; 随状态一并持久化。
+        for i, k in enumerate(self._feature_keys[:len(vec)]):
+            if vec[i] != 0 and k not in _GENERIC_KEYS and k != _BIAS_KEY:
+                self._state.feature_counts[k] = (
+                    self._state.feature_counts.get(k, 0) + 1)
+
         changed = {k: round(self._state.weights[k] - weights_before[k], 3)
                    for k in weights_before
                    if abs(self._state.weights[k] - weights_before[k]) > 1e-6}
@@ -1251,6 +1282,12 @@ class SecurityLearner:
             "n_features": len(self._feature_keys),
             "bounds": [_WEIGHT_MIN, _WEIGHT_MAX],
             "n_learned_features": len(learned),
+            # 证据薄弱的学习特征数: 被有效反馈**实际触及过**(count>=1) 但不足 3 次。
+            # 排除 count==0 —— 那些是从结构先验/基线初始化的, 并非「学到」的,
+            # 不该被误报为证据薄弱的学习结论。
+            "n_thin_features": sum(
+                1 for k in learned
+                if 1 <= self._state.feature_counts.get(k, 0) < 3),
             "top_learned": [{"feature": k, "delta": v} for k, v in top],
             "last_update": self._last_update,
             "validated": self._state.validated,
@@ -1290,6 +1327,8 @@ class SecurityLearner:
                 "baseline": round(base, 2),
                 "weight": round(cur, 2),
                 "delta": round(cur - base, 2),
+                # 该特征被有效反馈触及的次数 (证据强度); 0 表示当前权重纯属基线。
+                "evidence": int(self._state.feature_counts.get(k, 0)),
             })
         contribs.sort(key=lambda c: -abs(c["weight"] * c["value"]))
 

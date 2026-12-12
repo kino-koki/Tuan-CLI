@@ -84,3 +84,17 @@ def test_redline_and_injection_are_complementary_not_duplicate():
     assert get_mcp_security_guard().scan_tool_params("srv_tool", inj).safe is False  # 注入层拦
     # 注入层也检测危险系统命令 (纵深防御), 两层互补不互斥
     assert get_mcp_security_guard().scan_tool_params("srv_tool", {"command": "rm -rf /"}).safe is False
+
+
+# ---------------------------------------------------------------- fail-closed (安全判定路径)
+def test_fallback_fails_closed_when_redline_scanner_raises(monkeypatch):
+    # 回归: 红线扫描器抛错时, 无法证明参数安全, 必须按「危险」拒绝执行,
+    # 而不是吞掉异常后放行 (fail-open)。与主干 shell 守卫的「闸门异常→DENY」一致。
+    import tuan_cli.ext.safety_engine as se
+
+    def _boom(_text: str) -> bool:
+        raise RuntimeError("scanner unavailable")
+
+    monkeypatch.setattr(se, "is_redline", _boom)
+    # 即使是看起来良性的内容, 扫描器不可用时也必须 fail-closed 拦下
+    assert _is_mcp_dangerous("mcp__srv__read", '{"payload": "echo hi"}') is True

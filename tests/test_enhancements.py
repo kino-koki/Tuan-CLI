@@ -105,6 +105,34 @@ def test_parallel_readonly_tools(tmp_path):
     assert [m["tool_call_id"] for m in tool_msgs] == ["1", "2", "3"]
 
 
+def test_tool_error_includes_exception_type(tmp_path):
+    """_dispatch 抛异常时 (防御路径), 回喂模型的 tool 消息应带异常类型名。
+
+    改进前: 只回喂 "[错误] fn: msg", 模型看不到是超时/不存在/权限哪类错。
+    改进后: 回喂 "[错误] FileNotFoundError: fn: ...", 模型据类型决策重试/换路。
+    注: 正常路径 registry.dispatch_result 内部已捕获 handler 异常并返回结构化
+    ToolResult; 这里测的是 _dispatch 本身抛异常的防御路径。
+    """
+    agent, call_log = _make_fake_agent_for_tools(tmp_path)
+
+    # 2 个只读工具 → 走并行路径 (我增强的 catch 块); mock _dispatch 抛特定异常
+    def raising_dispatch(name, args_json, ctx):
+        raise FileNotFoundError("no such file: foo.py")
+
+    agent._tool_executor._dispatch = raising_dispatch
+
+    tool_calls = [
+        {"id": "1", "function": {"name": "read_file", "arguments": json.dumps({"paths": ["foo.py"]})}},
+        {"id": "2", "function": {"name": "code_search", "arguments": json.dumps({"pattern": "bar"})}},
+    ]
+    agent._execute_tools(tool_calls)
+
+    tool_msgs = [m for m in agent.messages if m.get("role") == "tool"]
+    assert len(tool_msgs) == 2
+    for m in tool_msgs:
+        assert "FileNotFoundError" in m["content"], f"错误回喂缺异常类型: {m['content']!r}"
+
+
 def test_write_tool_blocks_parallel(tmp_path):
     """写工具应串行执行, 不与只读工具并行。"""
     agent, call_log = _make_fake_agent_for_tools(tmp_path)

@@ -186,7 +186,14 @@ class FullScreenTUI:
             self._status = t("fs.processing")
             self._mascot_state = "thinking"
             self.append_log(f"> {text}")
-            if text.startswith("/") and self.on_command:
+            is_cn_cmd = False
+            if text.startswith("~"):
+                try:
+                    from ..cli.cn_alias import is_cn_alias_active
+                    is_cn_cmd = is_cn_alias_active()
+                except Exception:  # noqa: BLE001 - 别名模块不可用则按普通输入处理
+                    is_cn_cmd = False
+            if (text.startswith("/") or is_cn_cmd) and self.on_command:
                 result = self.on_command(text)
                 if result:
                     self.append_log(result)

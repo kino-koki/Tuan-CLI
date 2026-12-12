@@ -247,6 +247,79 @@ def _resolve(ctx: ToolContext, path: str) -> Path:
     return resolved
 
 
+def knowledge_graph_query(
+    ctx: ToolContext,
+    query: str = "",
+    mode: str = "search",
+    target: str = "",
+    path: str = ".",
+) -> str:
+    """知识图谱查询 (对标 graphify 的 explain/path/god_nodes, 原生实现)。
+
+    在代码库上构建符号级知识图谱, 然后按模式查询 —— 让 agent 用"图谱遍历"
+    理解代码结构 (谁调用谁 / 依赖什么 / 最核心的枢纽), 代替盲目 grep。
+
+    Args:
+        ctx: 工具上下文。
+        query: 查询关键词 (mode=search/explain 时用)。
+        mode: search | explain | path | god_nodes | stats
+        target: path 模式的目标概念 (query → target 的最短路径)。
+        path: 分析的子目录 (相对工作区, 默认全库)。
+
+    返回: 人可读的查询结果文本。
+    """
+    from ..context.knowledge_graph import build_graph
+
+    root = _resolve(ctx, path)
+    kg = build_graph(str(root), max_files=800)
+
+    if mode == "stats":
+        d = kg.to_dict()["stats"]
+        return (f"知识图谱: {d['node_count']} 节点 / {d['edge_count']} 边 / "
+                f"{d['community_count']} 社区")
+
+    if mode == "god_nodes":
+        rows = kg.god_nodes(15)
+        if not rows:
+            return "无枢纽节点 (图谱为空或边太少)"
+        lines = ["枢纽符号 (god nodes, 度数 = 入边+出边):"]
+        for nid, deg in rows:
+            node = kg.nodes.get(nid)
+            doc = f"  — {node.doc[:60]}" if node and node.doc else ""
+            lines.append(f"  {deg:>3}  {nid}{doc}")
+        return "\n".join(lines)
+
+    if mode == "search":
+        if not query:
+            return "[错误] search 模式需 query 关键词"
+        hits = kg.search(query, limit=20)
+        if not hits:
+            return f"未找到匹配 '{query}' 的符号"
+        lines = [f"匹配 '{query}' 的符号 ({len(hits)}):"]
+        for n in hits:
+            lines.append(f"  [{n.kind}] {n.node_id}  (社区 {kg.communities.get(n.node_id)})")
+        return "\n".join(lines)
+
+    if mode == "explain":
+        if not query:
+            return "[错误] explain 模式需 query 概念"
+        r = kg.explain(query)
+        if not r["found"]:
+            return f"未找到概念 '{query}'"
+        import json as _json
+        return _json.dumps(r, ensure_ascii=False, indent=2)
+
+    if mode == "path":
+        if not query or not target:
+            return "[错误] path 模式需 query 和 target"
+        p = kg.path(query, target)
+        if p is None:
+            return f"'{query}' 与 '{target}' 之间无可达路径"
+        return f"最短路径 ({len(p)} 跳): " + " → ".join(p)
+
+    return f"[错误] 未知模式: {mode} (可用: search/explain/path/god_nodes/stats)"
+
+
 class CodeGraphPlugin(Plugin):
     name = "tools.code_graph"
     requires = ["tool_registry"]
@@ -266,4 +339,23 @@ class CodeGraphPlugin(Plugin):
                 "required": [],
             },
             handler=code_dependency_graph, group="code", read_only=True,
+        ))
+        registry.register(Tool(
+            name="knowledge_graph_query",
+            description=("查询代码库知识图谱 (符号级: 类/函数/模块 + 调用/继承/依赖边)。"
+                         "模式: search 搜符号 / explain 解释概念(谁用它/它用谁) / "
+                         "path 两概念间最短路径 / god_nodes 最核心枢纽 / stats 规模统计。"
+                         "用图谱遍历理解代码结构, 代替盲目 grep。"),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": string_prop("查询关键词 (search/explain 模式)"),
+                    "mode": {"type": "string",
+                             "description": "search|explain|path|god_nodes|stats (默认 search)"},
+                    "target": string_prop("path 模式的目标概念 (query→target)"),
+                    "path": string_prop("分析的子目录 (相对工作区, 默认全库)"),
+                },
+                "required": [],
+            },
+            handler=knowledge_graph_query, group="code", read_only=True,
         ))

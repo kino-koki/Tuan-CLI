@@ -55,7 +55,7 @@ def is_isolatable(engine: str) -> bool:
 class EngineIsolation:
     """引擎调用路由器: 按策略选择进程内 / 子进程, 并记录真实路由。"""
 
-    def __init__(self, isolation_enabled: bool = False, timeout: float = 30.0):
+    def __init__(self, isolation_enabled: bool = False, timeout: float = 30.0) -> None:
         self.isolation_enabled = bool(isolation_enabled)
         self.timeout = float(timeout)
         # 路由统计: 用于证明"隔离真的生效了", 而不是嘴上说说

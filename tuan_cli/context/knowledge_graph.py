@@ -1,0 +1,407 @@
+# -*- coding: utf-8 -*-
+"""context/knowledge_graph.py —— 代码库知识图谱 (对标 graphify, 纯 Python 原生实现)。
+
+背景: graphify (Graphify-Labs/graphify) 把代码库转成**可查询的知识图谱** ——
+符号级节点 (类/函数/模块) + 类型化边 (imports/calls/inherits), 支持社区检测
+(Leiden) 与 god node 分析, 让 AI agent 用"图谱遍历"代替 grep 理解代码结构。
+
+本模块是这套思路的**纯 stdlib 原生重实现** (用 Python ``ast``, 不引入 tree-sitter
+依赖, 对齐 Tuan 的「核心能力自带」哲学)。聚焦 Python 代码库 (Tuan 自身生态),
+提供 graphify 的核心可交付:
+  * **符号级图谱** —— 节点 = 模块/类/函数; 边 = imports / calls / inherits / contains;
+  * **跨文件解析** —— import 的模块名解析回本地文件 (EXTRACTED vs INFERRED 边区分);
+  * **社区检测** —— 标签传播 (label propagation) 近似 Leiden, 给子系统打标签;
+  * **god node** —— 度数最高的枢纽符号 (最核心/最耦合的抽象);
+  * **查询** —— explain(概念) / path(A,B) / search(关键词), 面向 agent 的图谱问答;
+  * **导出** —— graph.json (机器可读) + to_dot / to_mermaid (可视化)。
+
+设计 (与全仓一致): fail-safe (单文件解析失败跳过, 绝不整体崩); 零依赖; 只读。
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections import Counter, defaultdict, deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+__all__ = ["KnowledgeGraph", "build_graph", "KGNode", "KGEdge"]
+
+#: 跳过的目录 (缓存/依赖/构建产物)。
+_SKIP_DIRS = {
+    "__pycache__", ".git", ".svn", ".hg", "node_modules", ".venv", "venv",
+    ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build",
+    ".idea", ".vscode", ".tuan", ".cache", ".opencode",
+}
+
+#: 边类型 (graphify 用 EXTRACTED/INFERRED 区分显式 vs 推断)。
+EDGE_IMPORTS = "imports"    # 模块 import 关系 (EXTRACTED)
+EDGE_CALLS = "calls"        # 函数/方法调用 (INFERRED, 名字解析)
+EDGE_INHERITS = "inherits"  # 类继承 (EXTRACTED)
+EDGE_CONTAINS = "contains"  # 模块包含符号 / 类包含方法 (结构)
+
+
+@dataclass
+class KGNode:
+    """知识图谱节点: 模块 / 类 / 函数。"""
+
+    node_id: str                    # 全局唯一 (如 "tuan_cli.core.agent.Agent.run")
+    kind: str                       # module / class / function / method
+    name: str                       # 短名
+    file: str = ""                  # 相对路径
+    lineno: int = 0
+    doc: str = ""                   # 首行 docstring (摘要)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.node_id, "kind": self.kind, "name": self.name,
+                "file": self.file, "line": self.lineno, "doc": self.doc}
+
+
+@dataclass
+class KGEdge:
+    """知识图谱边: 有向、带类型、带置信度标签 (EXTRACTED/INFERRED)。"""
+
+    src: str
+    dst: str
+    kind: str
+    confidence: str = "EXTRACTED"   # EXTRACTED (显式) / INFERRED (推断)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"src": self.src, "dst": self.dst, "kind": self.kind,
+                "confidence": self.confidence}
+
+
+class KnowledgeGraph:
+    """符号级代码知识图谱 (构建 + 查询 + 社区检测)。"""
+
+    def __init__(self) -> None:
+        self.nodes: Dict[str, KGNode] = {}
+        self.edges: List[KGEdge] = []
+        self._out_adj: Dict[str, List[KGEdge]] = defaultdict(list)
+        self._in_adj: Dict[str, List[KGEdge]] = defaultdict(list)
+        self.communities: Dict[str, int] = {}  # node_id -> 社区号
+
+    # -- 构建 --
+
+    def add_node(self, node: KGNode) -> None:
+        if node.node_id not in self.nodes:
+            self.nodes[node.node_id] = node
+
+    def add_edge(self, edge: KGEdge) -> None:
+        if edge.src in self.nodes and edge.dst in self.nodes and edge.src != edge.dst:
+            self.edges.append(edge)
+            self._out_adj[edge.src].append(edge)
+            self._in_adj[edge.dst].append(edge)
+
+    # -- 统计 / 查询 --
+
+    def degree(self, node_id: str) -> int:
+        return len(self._out_adj.get(node_id, [])) + len(self._in_adj.get(node_id, []))
+
+    def god_nodes(self, top: int = 10) -> List[Tuple[str, int]]:
+        """度数最高的枢纽符号 (最核心/最耦合的抽象)。"""
+        ranked = sorted(self.nodes, key=lambda n: self.degree(n), reverse=True)
+        return [(n, self.degree(n)) for n in ranked[:top] if self.degree(n) > 0]
+
+    def search(self, keyword: str, limit: int = 20) -> List[KGNode]:
+        """按关键词搜索节点 (名称/docstring 匹配)。"""
+        kw = (keyword or "").strip().lower()
+        if not kw:
+            return []
+        hits = [n for n in self.nodes.values()
+                if kw in n.name.lower() or kw in n.doc.lower()
+                or kw in n.node_id.lower()]
+        return hits[:limit]
+
+    def explain(self, concept: str) -> dict[str, Any]:
+        """解释一个概念: 命中节点 + 其入/出边 (谁用它 / 它用谁)。"""
+        matches = self.search(concept, limit=5)
+        if not matches:
+            return {"concept": concept, "found": False, "nodes": []}
+        out = []
+        for node in matches:
+            out.append({
+                "node": node.to_dict(),
+                "uses": [{"to": e.dst, "kind": e.kind}
+                         for e in self._out_adj.get(node.node_id, [])][:10],
+                "used_by": [{"from": e.src, "kind": e.kind}
+                            for e in self._in_adj.get(node.node_id, [])][:10],
+                "community": self.communities.get(node.node_id),
+            })
+        return {"concept": concept, "found": True, "nodes": out}
+
+    def path(self, src_concept: str, dst_concept: str) -> Optional[List[str]]:
+        """在图上找两个概念间的最短路径 (BFS), 返回 node_id 序列或 None。"""
+        srcs = [n.node_id for n in self.search(src_concept, limit=1)]
+        dsts = {n.node_id for n in self.search(dst_concept, limit=3)}
+        if not srcs or not dsts:
+            return None
+        start = srcs[0]
+        # BFS (无向: 出边+入边都走, 便于发现关联)
+        visited = {start}
+        queue: deque = deque([[start]])
+        while queue:
+            current = queue.popleft()
+            tail = current[-1]
+            if tail in dsts:
+                return list(current)
+            neighbors = [e.dst for e in self._out_adj.get(tail, [])] + \
+                        [e.src for e in self._in_adj.get(tail, [])]
+            for nb in neighbors:
+                if nb not in visited:
+                    visited.add(nb)
+                    queue.append(current + [nb])
+        return None
+
+    # -- 社区检测 (标签传播, 近似 Leiden) --
+
+    def detect_communities(self, iterations: int = 10) -> int:
+        """标签传播社区检测: 每节点初始自成一社, 迭代把自己改成邻居最多的标签。
+
+        纯 stdlib, 近似 graphify 的 Leiden 社区划分 (无需外部图算法库)。
+        返回社区数量。
+        """
+        label = {n: n for n in self.nodes}
+        # 预构建无向邻接 (出+入)
+        adj: Dict[str, Set[str]] = defaultdict(set)
+        for e in self.edges:
+            adj[e.src].add(e.dst)
+            adj[e.dst].add(e.src)
+        for _ in range(max(1, iterations)):
+            changed = False
+            for node in self.nodes:
+                neighbors = adj.get(node)
+                if not neighbors:
+                    continue
+                counts = Counter(label[nb] for nb in neighbors)
+                # 取邻居中最常见的标签 (平票保留当前)
+                best_label, best_count = label[node], counts.get(label[node], 0)
+                for lbl, cnt in counts.items():
+                    if cnt > best_count:
+                        best_label, best_count = lbl, cnt
+                if best_label != label[node]:
+                    label[node] = best_label
+                    changed = True
+            if not changed:
+                break
+        # 规范化社区号 (0..k-1)
+        remap: Dict[str, int] = {}
+        for node in self.nodes:
+            lbl = label[node]
+            if lbl not in remap:
+                remap[lbl] = len(remap)
+            self.communities[node] = remap[lbl]
+        return len(remap)
+
+    def community_members(self, community_id: int) -> List[str]:
+        return [n for n, c in self.communities.items() if c == community_id]
+
+    # -- 导出 --
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "nodes": [n.to_dict() for n in self.nodes.values()],
+            "edges": [e.to_dict() for e in self.edges],
+            "communities": dict(self.communities),
+            "stats": {
+                "node_count": len(self.nodes),
+                "edge_count": len(self.edges),
+                "community_count": len(set(self.communities.values())),
+            },
+        }
+
+    def to_dot(self) -> str:
+        lines = ["digraph KG {", "    rankdir=LR;", "    node [shape=box,fontsize=10];"]
+        for n in self.nodes.values():
+            lines.append(f'    "{n.node_id}" [label="{n.name}"];')
+        for e in self.edges:
+            lines.append(f'    "{e.src}" -> "{e.dst}" [label="{e.kind}"];')
+        lines.append("}")
+        return "\n".join(lines)
+
+    def to_mermaid(self) -> str:
+        lines = ["graph LR"]
+        for e in self.edges[:200]:  # 限制规模
+            s = self.nodes[e.src].name.replace('"', "'")
+            d = self.nodes[e.dst].name.replace('"', "'")
+            lines.append(f'    {s} -->|{e.kind}| {d}')
+        return "\n".join(lines)
+
+    def summarize_for_agents(self, *, max_god: int = 10, max_chars: int = 1600) -> str:
+        """生成面向 AI agent 的紧凑代码地图 (供团队协作共享上下文)。
+
+        输出: 规模统计 + 最核心枢纽符号 (god nodes) + 社区分布概览。控制在
+        max_chars 内, 可直接塞进 agent 的 prompt / 共享黑板, 让多个 agent 对
+        代码库有一致理解 (替代各自盲目 grep)。
+        """
+        if not self.nodes:
+            return "(代码库为空, 无可共享的图谱)"
+        stats = (f"代码库知识图谱: {len(self.nodes)} 符号 / {len(self.edges)} 关系 / "
+                 f"{len(set(self.communities.values()))} 子系统")
+        lines = [stats, "", "核心枢纽 (最常被依赖/调用的符号):"]
+        for nid, deg in self.god_nodes(max_god):
+            node = self.nodes.get(nid)
+            doc = f" — {node.doc[:50]}" if node and node.doc else ""
+            lines.append(f"  · {nid} (度数 {deg}){doc}")
+        # 社区概览 (每个子系统取代表符号)
+        if self.communities:
+            lines.append("")
+            lines.append("子系统 (社区) 概览:")
+            by_comm: Dict[int, List[str]] = defaultdict(list)
+            for nid, c in self.communities.items():
+                by_comm[c].append(nid)
+            for cid in sorted(by_comm)[:8]:
+                members = by_comm[cid]
+                sample = ", ".join(sorted(members, key=len)[:4])
+                lines.append(f"  子系统 {cid} ({len(members)} 符号): {sample}")
+        text = "\n".join(lines)
+        return text[:max_chars]
+
+
+# ---------------------------------------------------------------------------
+# 构建: 遍历 Python 文件, 用 ast 抽取符号与关系
+# ---------------------------------------------------------------------------
+
+def _module_id(rel_path: str) -> str:
+    """文件相对路径 → 模块 node_id (tuan/cli/x.py → tuan.cli.x)。"""
+    p = rel_path.replace("\\", "/")
+    if p.endswith(".py"):
+        p = p[:-3]
+    if p.endswith("/__init__"):
+        p = p[: -len("/__init__")]
+    return p.replace("/", ".")
+
+
+def _first_doc_line(node: Any) -> str:
+    doc = ast.get_docstring(node) or ""
+    return doc.strip().splitlines()[0][:100] if doc.strip() else ""
+
+
+def _collect_symbols(tree: ast.Module, module_id: str, rel_path: str) -> Tuple[List[KGNode], List[KGEdge], List[Tuple[str, str]]]:
+    """从一个模块 AST 抽取类/函数节点 + contains 边 + inherits 候选。
+
+    inherits 返回为 (类node_id, 基类短名) 列表 —— 需在第二遍用全局 short_index
+    解析成跨文件 node_id (跨文件继承的基类此刻可能尚未加入图中)。
+    """
+    nodes: List[KGNode] = []
+    edges: List[KGEdge] = []
+    pending_inherits: List[Tuple[str, str]] = []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            cid = f"{module_id}.{node.name}"
+            nodes.append(KGNode(cid, "class", node.name, rel_path, node.lineno,
+                                _first_doc_line(node)))
+            edges.append(KGEdge(module_id, cid, EDGE_CONTAINS))
+            # 继承 (延后解析, 见 build_graph 第二遍)
+            for base in node.bases:
+                bname = _name_of(base)
+                if bname:
+                    pending_inherits.append((cid, bname))
+            # 方法
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    mid = f"{cid}.{item.name}"
+                    nodes.append(KGNode(mid, "method", item.name, rel_path,
+                                        item.lineno, _first_doc_line(item)))
+                    edges.append(KGEdge(cid, mid, EDGE_CONTAINS))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            fid = f"{module_id}.{node.name}"
+            nodes.append(KGNode(fid, "function", node.name, rel_path,
+                                node.lineno, _first_doc_line(node)))
+            edges.append(KGEdge(module_id, fid, EDGE_CONTAINS))
+    return nodes, edges, pending_inherits
+
+
+def _name_of(expr: ast.AST) -> str:
+    """从 AST 表达式取简单名字 (Name / Attribute 末段)。"""
+    if isinstance(expr, ast.Name):
+        return expr.id
+    if isinstance(expr, ast.Attribute):
+        return expr.attr
+    return ""
+
+
+def _collect_imports(tree: ast.AST, module_id: str) -> List[KGEdge]:
+    """抽取 import 边 (模块 → 被导入模块)。"""
+    edges: List[KGEdge] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                edges.append(KGEdge(module_id, alias.name, EDGE_IMPORTS))
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                edges.append(KGEdge(module_id, node.module, EDGE_IMPORTS))
+    return edges
+
+
+def _collect_calls(tree: ast.AST, module_id: str) -> List[KGEdge]:
+    """抽取函数调用边 (INFERRED, 名字解析; 尽力而为, 不保证跨文件精确)。"""
+    edges: List[KGEdge] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            fname = _name_of(node.func)
+            if fname and len(fname) > 2:
+                edges.append(KGEdge(module_id, fname, EDGE_CALLS, "INFERRED"))
+    return edges
+
+
+def build_graph(workspace: str, *, max_files: int = 500,
+                include_calls: bool = True) -> KnowledgeGraph:
+    """从工作区构建知识图谱。单文件解析失败跳过 (fail-safe)。"""
+    kg = KnowledgeGraph()
+    root = Path(workspace)
+    if not root.exists():
+        return kg
+
+    py_files: List[Path] = []
+    for p in root.rglob("*.py"):
+        if any(part in _SKIP_DIRS for part in p.parts):
+            continue
+        py_files.append(p)
+        if len(py_files) >= max_files:
+            break
+
+    # 第一遍: 模块 + 符号节点 + contains 边 (inherits/calls 候选延后解析)
+    pending_calls: List[Tuple[ast.Module, str]] = []
+    pending_inherits: List[Tuple[str, str]] = []
+    for path in py_files:
+        try:
+            rel = str(path.relative_to(root)).replace("\\", "/")
+            src = path.read_text(encoding="utf-8", errors="replace")
+            tree = ast.parse(src)
+        except (OSError, SyntaxError):
+            continue
+        module_id = _module_id(rel)
+        kg.add_node(KGNode(module_id, "module", module_id.split(".")[-1], rel, 1))
+        sym_nodes, sym_edges, sym_inherits = _collect_symbols(tree, module_id, rel)
+        for n in sym_nodes:
+            kg.add_node(n)
+        for e in sym_edges:
+            kg.add_edge(e)
+        for e in _collect_imports(tree, module_id):
+            kg.add_edge(e)
+        pending_inherits.extend(sym_inherits)
+        if include_calls:
+            pending_calls.append((tree, module_id))
+
+    # 第二遍: 建 短名 → node_id 索引, 解析 inherits + calls (需所有节点就绪)
+    short_index: Dict[str, str] = {}
+    for n in kg.nodes.values():
+        short_index.setdefault(n.name, n.node_id)
+    # inherits 边 (跨文件基类经短名解析)
+    for cls_id, base_name in pending_inherits:
+        target = short_index.get(base_name)
+        if target:
+            kg.add_edge(KGEdge(cls_id, target, EDGE_INHERITS, "INFERRED"))
+    # calls 边
+    if include_calls:
+        for tree, module_id in pending_calls:
+            for e in _collect_calls(tree, module_id):
+                target = short_index.get(e.dst)
+                if target:
+                    kg.add_edge(KGEdge(e.src, target, EDGE_CALLS, "INFERRED"))
+
+    kg.detect_communities()
+    return kg

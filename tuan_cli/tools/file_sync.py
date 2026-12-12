@@ -1,6 +1,6 @@
 """深度融入 - 文件同步工具 (Python 重写 Coze 的 coze-drive TOS 文件同步能力)。
 
-从 Coze (H:\\Coze) 的 coze-drive (TOS 对象存储同步) 反编译提取, 用 Python 原生重写:
+从 Coze (H:\\Coze) 的 coze-drive (TOS 对象存储同步) 参考提取, 用 Python 原生重写:
 - 本地目录同步 (增量/全量)
 - 文件哈希校验 (增量同步)
 - 目录对比与差异报告

@@ -36,6 +36,11 @@ REGISTRATION_PRIORITY = [
     "kimi-code",
     "hermes",
     "antigravity",
+    "opencode",
+    "goose",
+    "amp",
+    "crush",
+    "coze-desktop",
 ]
 
 

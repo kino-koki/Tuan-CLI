@@ -29,6 +29,7 @@ from .compaction_fusion import (
     compaction_metrics,
     message_importance,
 )
+from .compressor import Compressor
 
 
 @functools.lru_cache(maxsize=8192)
@@ -74,6 +75,8 @@ class ContextManager:
         summarize: Optional[Callable[[list[dict[str, Any]]], str]] = None,
         importance_scorer: Optional[Callable[[dict[str, Any]], float]] = None,
         dedupe: bool = False,  # 压缩前自动折叠连续重复消息 (默认关: 保持历史行为)
+        compress_tools: bool = True,        # 工具输出保真压缩 (对标 Headroom, 原生实现)
+        tool_compress_max_chars: int = 4000,  # 工具输出压缩后目标上限 (字符)
     ) -> None:
         self.keep_recent = keep_recent
         self.budget_tokens = budget_tokens
@@ -83,19 +86,27 @@ class ContextManager:
         self._summarize = summarize  # (消息列表) -> summary_text
         self._importance = importance_scorer or message_importance
         self._dedupe = dedupe
+        # 工具输出保真压缩器: 在工具输出进入上下文前压缩冗余 (重复日志/JSON),
+        # 字节级保留关键行 (FATAL/ERROR/Traceback…)。对标 Headroom 的原生实现。
+        self._tool_compressor: Optional[Compressor] = (
+            Compressor(max_chars=tool_compress_max_chars) if compress_tools else None
+        )
         self._stats: dict[str, Any] = {
             "compactions": 0, "dropped": 0, "deduped": 0,
+            "tools_compressed": 0, "tool_chars_saved": 0,
             "last": {}, "history": [],
         }
 
     # ------------------------------------------------------------ 统计
 
     def stats(self) -> dict[str, Any]:
-        """压缩统计快照: 次数 / 累计折叠 / 累计去重 / 最近质量指标 / 历史。"""
+        """压缩统计快照: 次数 / 累计折叠 / 累计去重 / 工具输出压缩 / 最近质量指标。"""
         return {
             "compactions": self._stats["compactions"],
             "dropped": self._stats["dropped"],
             "deduped": self._stats["deduped"],
+            "tools_compressed": self._stats["tools_compressed"],
+            "tool_chars_saved": self._stats["tool_chars_saved"],
             "last": dict(self._stats["last"]),
             "history": list(self._stats["history"]),
         }
@@ -125,12 +136,17 @@ class ContextManager:
     # ------------------------------------------------------------ 压缩
 
     def _slim_old_tools(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """旧 tool 结果预瘦身: 离末尾 > keep_recent 的 tool 结果，超长则截断为前 200 字符。
+        """旧 tool 结果预瘦身: 离末尾 > keep_recent 的 tool 结果做**保真压缩**。
 
-        在整体压缩触发前先做，让早期大输出 (大文件/长日志) 不再每轮全量重发。
-        原地修改，返回瘦身后的消息列表 (in-place，不复制)。
-        预计长会话中段可省 30–50% token。
+        对标 Headroom 的上下文压缩: 不再无脑砍到前 200 字符 (会丢关键信息), 而是
+        用 :class:`~tuan_cli.context.compressor.Compressor` 折叠重复行 (日志/JSON)
+        并**字节级保留关键行** (FATAL/ERROR/Traceback…)。让早期大输出不再每轮全量
+        重发, 同时不丢"哪里出错了"的信号。原地修改, 返回瘦身后的消息列表。
+
+        预计长会话中段对重复日志/JSON 类输出省 50–90% token (纯重复内容压缩比极高)。
         """
+        if self._tool_compressor is None:
+            return messages  # 压缩关闭 (compress_tools=False) → 保持原样
         tail_start = max(0, len(messages) - self.keep_recent)
         for i, m in enumerate(messages):
             if i >= tail_start:
@@ -138,8 +154,13 @@ class ContextManager:
             if m.get("role") != "tool":
                 continue
             content = m.get("content") or ""
-            if isinstance(content, str) and len(content) > 200:
-                m["content"] = content[:200] + "\n…[早期工具输出已折叠]"
+            if not isinstance(content, str) or len(content) <= 200:
+                continue  # 短输出不值得压缩 (避免元数据开销 > 收益)
+            result = self._tool_compressor.compress(content)
+            if result.saved_chars() > 0:
+                m["content"] = result.compressed
+                self._stats["tools_compressed"] += 1
+                self._stats["tool_chars_saved"] += result.saved_chars()
         return messages
 
     def compact_if_needed(self, messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:

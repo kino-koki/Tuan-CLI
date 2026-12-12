@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""ComfyUI 式节点测试 (图像 + 视频工作流)。
+
+覆盖:
+  * 节点注册: COMFY_NODE_TYPES 完整、suite_exec_fn 能分发到 comfy 节点。
+  * 图像节点 (纯 Pillow, 无 ffmpeg): upscale / blend / mask / save 端到端。
+  * 视频节点: fail-closed (缺输入/缺 ffmpeg 依赖时明确报错)、路径解析、
+    元数据解析 (_ffprobe_meta)、编码器探测 (_vcodec 缓存)。
+  * 不依赖完整视频编码即可测的逻辑优先 (CI 友好)。
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from tuan_cli.web.dataflow_graph import DataFlowGraph
+from tuan_cli.web.graph_api import suite_exec_fn
+from tuan_cli.web.comfy_nodes import (
+    COMFY_NODE_TYPES,
+    _video_path_from,
+    _vcodec,
+    exec_comfy_node,
+)
+
+
+def _ctx(tmp_path: Path):
+    return {"graph": type("G", (), {"workspace": str(tmp_path)})()}
+
+
+def _run(ntype, params, inputs, ctx):
+    g = DataFlowGraph()
+    n = g.add_node("n", ntype, params)
+    return suite_exec_fn(n, inputs, ctx)
+
+
+def _png(path: Path, size=(32, 24), color=(200, 30, 30)) -> str:
+    Image.new("RGB", size, color).save(path)
+    return str(path)
+
+
+# ---------------------------------------------------------------------------
+# 注册
+# ---------------------------------------------------------------------------
+
+class TestRegistration:
+    def test_comfy_node_types_complete(self):
+        for ntype in ("checkpoint_loader", "clip_text_encode", "latent_empty",
+                      "ksampler", "vae_decode", "upscale", "image_blend",
+                      "image_mask", "image_save", "video_load", "video_concat",
+                      "video_gif"):
+            assert ntype in COMFY_NODE_TYPES
+
+    def test_video_node_types_registered(self):
+        video_types = {t for t in COMFY_NODE_TYPES if t.startswith("video_")}
+        assert {"video_load", "video_frames", "video_concat", "video_trim",
+                "video_speed", "video_reverse", "video_pingpong", "video_fps",
+                "video_gif"} <= video_types
+
+    def test_dispatch_unknown_type_fail_closed(self):
+        with pytest.raises(ValueError, match="未知"):
+            exec_comfy_node(DataFlowGraph().add_node("n", "nope"), {}, {})
+
+
+# ---------------------------------------------------------------------------
+# 图像节点 (纯 Pillow)
+# ---------------------------------------------------------------------------
+
+class TestImageNodes:
+    def test_upscale_factor(self, tmp_path):
+        src = _png(tmp_path / "a.png", (40, 30))
+        r = _run("upscale", {"factor": 2}, {"image": src}, _ctx(tmp_path))
+        assert (r["width"], r["height"]) == (80, 60)
+        assert Path(r["out_path"]).exists()
+
+    def test_blend(self, tmp_path):
+        a = _png(tmp_path / "a.png", color=(255, 0, 0))
+        b = _png(tmp_path / "b.png", color=(0, 0, 255))
+        r = _run("image_blend", {"factor": 0.5}, {"image1": a, "image2": b},
+                 _ctx(tmp_path))
+        assert Path(r["out_path"]).exists()
+        assert r["blend"] == 0.5
+
+    def test_mask(self, tmp_path):
+        a = _png(tmp_path / "a.png")
+        m = _png(tmp_path / "m.png", color=(128, 128, 128))
+        r = _run("image_mask", {}, {"destination": a, "source": a, "mask": m},
+                 _ctx(tmp_path))
+        assert Path(r["out_path"]).exists()
+
+    def test_image_save_explicit_prefix(self, tmp_path):
+        a = _png(tmp_path / "a.png")
+        r = _run("image_save", {"filename_prefix": "final"}, {"image": a},
+                 _ctx(tmp_path))
+        assert r["saved"] and "final" in Path(r["out_path"]).name
+
+
+# ---------------------------------------------------------------------------
+# 视频节点 —— fail-closed / 路径解析
+# ---------------------------------------------------------------------------
+
+class TestVideoNodeFailClosed:
+    def test_missing_input_fail_closed(self, tmp_path):
+        # video_load 无任何输入视频 → 明确报错
+        with pytest.raises(ValueError, match="缺有效输入视频"):
+            _run("video_load", {}, {}, _ctx(tmp_path))
+
+    def test_nonexistent_video_path_fail_closed(self, tmp_path):
+        with pytest.raises(ValueError, match="缺有效输入视频"):
+            _run("video_trim", {"start": 0, "end": 1},
+                 {"video": str(tmp_path / "nope.mp4")}, _ctx(tmp_path))
+
+    def test_video_concat_needs_two_clips(self, tmp_path):
+        only = tmp_path / "x.mp4"
+        only.write_bytes(b"fake")  # 伪造存在视频文件 (节点只校验存在性)
+        with pytest.raises(ValueError, match="≥2"):
+            _run("video_concat", {}, {"clips": [str(only)]}, _ctx(tmp_path))
+
+    def test_video_speed_rejects_nonpositive_factor(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="factor"):
+            _run("video_speed", {"factor": 0}, {"video": str(src)}, _ctx(tmp_path))
+
+    def test_video_fps_rejects_nonpositive(self, tmp_path):
+        src = tmp_path / "a.mp4"
+        src.write_bytes(b"fake")
+        with pytest.raises(ValueError, match="fps"):
+            _run("video_fps", {"fps": 0}, {"video": str(src)}, _ctx(tmp_path))
+
+
+class TestVideoPathResolution:
+    def test_video_path_from_dict(self, tmp_path):
+        v = tmp_path / "clip.mp4"
+        assert _video_path_from({"video": str(v)}, str(tmp_path)) == str(v)
+
+    def test_video_path_from_bare_string(self, tmp_path):
+        assert _video_path_from("c.mp4", str(tmp_path)) == str(tmp_path / "c.mp4")
+
+    def test_video_path_from_empty_returns_empty(self):
+        assert _video_path_from("", "/ws") == ""
+        assert _video_path_from(None, "/ws") == ""
+
+
+# ---------------------------------------------------------------------------
+# 编码器探测
+# ---------------------------------------------------------------------------
+
+class TestVCodec:
+    def test_vcodec_returns_a_string(self):
+        # 不要求 ffmpeg 存在; 若存在返回真实编码器, 否则兜底 mpeg4
+        codec = _vcodec()
+        assert isinstance(codec, str) and codec
+        assert codec in ("libx264", "libopenh264", "mpeg4")
+
+    def test_vcodec_cached(self):
+        assert _vcodec() is _vcodec()  # 二次调用走缓存 (同一对象)
+
+
+# ---------------------------------------------------------------------------
+# fail-closed: 需本地 SD 的节点 (无远端等价)
+# ---------------------------------------------------------------------------
+
+class TestFailClosedLocalOnly:
+    def test_vae_encode_requires_local_sd(self):
+        with pytest.raises(ValueError, match="本地"):
+            exec_comfy_node(DataFlowGraph().add_node("n", "vae_encode"), {}, {})
+
+    def test_controlnet_requires_local_sd(self):
+        with pytest.raises(ValueError, match="ControlNet"):
+            exec_comfy_node(DataFlowGraph().add_node("n", "controlnet"), {}, {})

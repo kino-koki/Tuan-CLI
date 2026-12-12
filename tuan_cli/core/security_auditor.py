@@ -185,7 +185,7 @@ class SecurityAuditor:
         session_id: str = "",
         agent_id: str = "",
         crypto_provider: str = "software",
-    ):
+    ) -> None:
         self._home = Path(home) if home else Path.home() / ".tuan"
         self._session_id = session_id
         self._agent_id = agent_id

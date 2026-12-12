@@ -1,6 +1,6 @@
 """深度融入 - JS 执行工具 (Python 重写 ZCode 的 node-repl-host 能力)。
 
-从 ZCode (G:\\ZCODE) 的 node-repl-host 反编译提取, 用 Python 原生重写:
+从 ZCode (G:\\ZCODE) 的 node-repl-host 参考提取, 用 Python 原生重写:
 - 在独立 Node.js Worker 中执行 JavaScript 代码
 - 支持 Node.js 内置模块 (fs/path/http/crypto 等)
 - 支持 async/await 与 Promise
@@ -172,7 +172,7 @@ _TOOL_SPECS = [
 
 
 class NodeReplPlugin(Plugin):
-    """JS 执行插件: 从 ZCode node-repl-host 反编译能力, Python 原生重写。"""
+    """JS 执行插件: 从 ZCode node-repl-host 参考能力, Python 原生重写。"""
 
     name = "deep_integration.node_repl"
     requires = ["tool_registry"]

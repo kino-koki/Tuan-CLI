@@ -645,6 +645,14 @@ def _render_title_node(draw: Any, node: dict[str, Any], t: float,
     slide = bool(props.get("slide"))
     if slide:
         px -= (1.0 - _ease(fade)) * 60
+    # 关键帧驱动 (anime.js keyframes): 在节点时间窗内按 keyframes 曲线偏移 y。
+    # props.keyframes = [{t,v},...], 可选 props.keyframe_easing; v 为像素偏移。
+    kf = props.get("keyframes")
+    if isinstance(kf, list) and kf:
+        span = max(0.001, node_end - node_start)
+        local_t = _clamp((t - node_start) / span)
+        easing = str(props.get("keyframe_easing") or "linear")
+        y = y + _interp_keyframes(kf, local_t, easing)
     try:
         draw.text((px, y), text, font=font, fill=color)
     except Exception as exc:  # noqa: BLE001
@@ -950,18 +958,31 @@ def _render_particles_node(draw: Any, node: dict[str, Any], t: float,
     global_alpha = _fade_out(t, node_end, 0.2)
     if global_alpha <= 0:
         return
+    # stagger 错峰 (anime.js stagger): 每颗粒子延迟发射, 形成波浪错峰入场。
+    # props.stagger = 相邻粒子间隔秒 (默认 0 = 齐发); props.stagger_from 起点分布。
+    stagger_each = max(0.0, _num(props.get("stagger"), 0.0))
+    stagger_from = str(props.get("stagger_from") or "start")
     for i in range(count):
+        # 错峰: 本粒子在其延迟到达前不发射 (粒子 i 的实际发射进度)
+        if stagger_each > 0:
+            delay = _stagger_delay(i, count, from_=stagger_from, each=stagger_each)
+            if age < delay:
+                continue
+            part_age = age - delay
+        else:
+            part_age = age
+        part_rng = _clamp(part_age / life)
         # 确定性伪随机角度/速度 (基于 i 的 hash, 保证 frame-stable)
         seed = (i * 2654435761) & 0xFFFFFFFF
         ang = (seed % 360) * math.pi / 180.0
         speed = spread * (0.5 + ((seed >> 8) % 100) / 100.0)
-        dx = math.cos(ang) * speed * rng
-        dy = math.sin(ang) * speed * rng + gravity * rng * rng
+        dx = math.cos(ang) * speed * part_rng
+        dy = math.sin(ang) * speed * part_rng + gravity * part_rng * part_rng
         px = ox + dx
         py = oy + dy
         # 粒子尺寸随生命衰减
-        size = max(1.0, 3.0 * (1.0 - rng))
-        alpha = (1.0 - rng) * global_alpha
+        size = max(1.0, 3.0 * (1.0 - part_rng))
+        alpha = (1.0 - part_rng) * global_alpha
         c = _blend((0, 0, 0), color, alpha)
         try:
             draw.ellipse([px - size, py - size, px + size, py + size], fill=c)
@@ -1289,16 +1310,125 @@ def _render_camera_node(draw: Any, node: dict[str, Any], t: float,
 
 
 def _ease_kind(t: float, name: str) -> float:
-    """多种缓动 (0→1)。"""
+    """多种缓动 (0→1)。原生重实现 anime.js 式缓动家族 (纯函数, 向后兼容)。
+
+    基础: linear / easein / easeout / easeinout (quad/smoothstep)
+    anime.js 风格扩展:
+      easeinback / easeoutback / easeinoutback   (回弹: 略微越过再回来)
+      easeinelastic / easeoutelastic             (弹性: 弹簧振荡)
+      easeoutbounce                              (弹跳: 落地反弹)
+      easeoutexpo / easeinexpo                   (指数)
+    name 也可写成 "out(back)" / "inout(elastic)" 等 anime.js 惯用形式。
+    """
     t = _clamp(t)
-    n = (name or "linear").lower()
-    if n == "easein":
+    n = (name or "linear").lower().replace(" ", "").replace("(", "").replace(")", "")
+    # --- 基础 ---
+    if n in ("easein", "inexpo", "incubic"):
         return t * t
-    if n == "easeout":
+    if n in ("easeout", "outexpo", "outcubic"):
         return 1 - (1 - t) * (1 - t)
-    if n == "easeinout":
+    if n in ("easeinout", "inoutcubic"):
         return t * t * (3 - 2 * t)  # smoothstep
+    # --- 指数 ---
+    if n in ("easeoutexpo", "outexpo2"):
+        return 1.0 if t >= 1.0 else 1 - pow(2, -10 * t)
+    if n in ("easeinexpo", "inexpo2"):
+        return 0.0 if t <= 0.0 else pow(2, 10 * (t - 1))
+    # --- 回弹 (back) ---
+    c1 = 1.70158
+    c3 = c1 + 1
+    if n in ("easeinback", "inback"):
+        return c3 * t * t * t - c1 * t * t
+    if n in ("easeoutback", "outback"):
+        p = t - 1.0
+        return 1 + c3 * p * p * p + c1 * p * p
+    if n in ("easeinoutback", "inoutback"):
+        c2 = c1 * 1.525
+        if t < 0.5:
+            return (pow(2 * t, 2) * ((c2 + 1) * 2 * t - c2)) / 2
+        return (pow(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) / 2
+    # --- 弹跳 (bounce) ---
+    if n in ("easeoutbounce", "outbounce"):
+        n1, d1 = 7.5625, 2.75
+        if t < 1 / d1:
+            return n1 * t * t
+        if t < 2 / d1:
+            t2 = t - 1.5 / d1
+            return n1 * t2 * t2 + 0.75
+        if t < 2.5 / d1:
+            t2 = t - 2.25 / d1
+            return n1 * t2 * t2 + 0.9375
+        t2 = t - 2.625 / d1
+        return n1 * t2 * t2 + 0.984375
+    # --- 弹性 (elastic) ---
+    if n in ("easeoutelastic", "outelastic"):
+        if t <= 0.0:
+            return 0.0
+        if t >= 1.0:
+            return 1.0
+        c4 = (2 * 3.141592653589793) / 3
+        return pow(2, -10 * t) * _sin((t * 10 - 0.75) * c4) + 1
+    if n in ("easeinelastic", "inelastic"):
+        if t <= 0.0:
+            return 0.0
+        if t >= 1.0:
+            return 1.0
+        c4 = (2 * 3.141592653589793) / 3
+        return -pow(2, 10 * t - 10) * _sin((t * 10 - 10.75) * c4)
     return t
+
+
+def _sin(x: float) -> float:
+    """math.sin 的轻量包装 (纯 stdlib)。"""
+    import math
+
+    return math.sin(x)
+
+
+def _interp_keyframes(keyframes: list, t: float, name: str = "linear") -> float:
+    """关键帧插值 (对标 anime.js 的 keyframes)。
+
+    keyframes: [{t: 0.0, v: 0.0}, {t: 0.5, v: 100}, {t: 1.0, v: 0}, ...]
+    在相邻关键帧间按 name 缓动插值, 返回 t 处的值。t 归一化到 [0,1]。
+    空/单帧安全返回 (0.0 或该帧值)。供 props 中声明式动画曲线。
+    """
+    frames = [f for f in (keyframes or []) if isinstance(f, dict)]
+    if not frames:
+        return 0.0
+    if len(frames) == 1:
+        return _num(frames[0].get("v"), 0.0)
+    frames = sorted(frames, key=lambda f: _num(f.get("t"), 0.0))
+    tt = _clamp(t)
+    for i in range(len(frames) - 1):
+        t0 = _num(frames[i].get("t"), 0.0)
+        t1 = _num(frames[i + 1].get("t"), 1.0)
+        if t0 <= tt <= t1 and t1 > t0:
+            local = (tt - t0) / (t1 - t0)
+            eased = _ease_kind(local, name)
+            v0 = _num(frames[i].get("v"), 0.0)
+            v1 = _num(frames[i + 1].get("v"), 0.0)
+            return v0 + (v1 - v0) * eased
+    return _num(frames[-1].get("v"), 0.0)
+
+
+def _stagger_delay(index: int, total: int, *, from_: str = "start",
+                   each: float = 0.05) -> float:
+    """stagger 延迟 (对标 anime.js 的 stagger()): 第 index 个元素相对起点的延迟。
+
+    from_="start": 从头依次; "center": 从中间向外; "end"/"last": 从尾。
+    返回延迟秒数 (index 越靠后延迟越大, 形成波浪错峰)。
+    """
+    if total <= 1:
+        return 0.0
+    order: float
+    if from_ in ("end", "last"):
+        order = total - 1 - index
+    elif from_ == "center":
+        mid = (total - 1) / 2
+        order = abs(index - mid)
+    else:  # start
+        order = index
+    return max(0, order) * each
 
 
 def _render_path_motion_node(draw: Any, node: dict[str, Any], t: float,

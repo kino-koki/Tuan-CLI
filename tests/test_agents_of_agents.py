@@ -22,6 +22,8 @@ from tuan_cli.agents.router import REGISTRATION_PRIORITY, route, route_explain
 EXPECTED_ADAPTERS = (
     "claude-code", "codex", "hermes", "deepseek-harness", "kimi-code",
     "gemini", "aider", "qwen-code", "doubao", "antigravity",
+    "opencode", "goose", "amp", "crush",
+    "coze-desktop",
 )
 
 

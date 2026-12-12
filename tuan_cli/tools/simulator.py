@@ -1,6 +1,6 @@
 """深度融入 - 模拟器/设备管理工具 (Python 重写 ZCode 的 android-emulator / ios-simulator)。
 
-从 ZCode (G:\\ZCODE) 的 android-emulator-plugin 和 ios-simulator-plugin 反编译提取,
+从 ZCode (G:\\ZCODE) 的 android-emulator-plugin 和 ios-simulator-plugin 参考提取,
 用 Python 原生重写:
 - Android 模拟器管理 (ADB 封装)
 - iOS 模拟器管理 (xcrun simctl 封装)
@@ -193,7 +193,7 @@ _TOOL_SPECS = [
 
 
 class SimulatorPlugin(Plugin):
-    """模拟器/设备管理插件: 从 ZCode android-emulator / ios-simulator 反编译能力。"""
+    """模拟器/设备管理插件: 从 ZCode android-emulator / ios-simulator 参考能力。"""
 
     name = "deep_integration.simulator"
     requires = ["tool_registry"]

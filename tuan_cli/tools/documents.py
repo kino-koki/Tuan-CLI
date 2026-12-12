@@ -1,6 +1,6 @@
 """深度融入 - 文档生成工具 (Python 重写 ZCode 的 pdf/pptx/xlsx/docx 能力)。
 
-从 ZCode (G:\\ZCODE) 反编译提取的文档生成能力, 用 Python 原生重写:
+从 ZCode (G:\\ZCODE) 参考提取的文档生成能力, 用 Python 原生重写:
 - DOCX: python-docx (创建/编辑/格式化/表格)
 - PPTX: python-pptx (创建/编辑/图表/幻灯片)
 - XLSX: openpyxl (创建/编辑/公式/图表/格式化)
@@ -492,7 +492,7 @@ _TOOL_SPECS = [
 
 
 class DocumentsPlugin(Plugin):
-    """文档生成插件: 从 ZCode 反编译能力, 用 Python 原生重写。"""
+    """文档生成插件: 从 ZCode 参考能力, 用 Python 原生重写。"""
 
     name = "deep_integration.documents"
     requires = ["tool_registry"]

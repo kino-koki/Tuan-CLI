@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Root Cause Localization Result (Simple)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "issue_name",
+    "localization_mode",
+    "localization_result",
+    "root_cause_summary",
+    "affected_code",
+    "localization_analysis"
+  ],
+  "properties": {
+    "issue_name": {
+      "type": "string",
+      "description": "The issue identifier corresponding to this localization result."
+    },
+    "brt_path": {
+      "type": "string",
+      "description": "Optional. The path of the reproduction test case (P0). Use when reproduction exists.",
+      "default": ""
+    },
+    "reproduction_result": {
+      "type": "string",
+      "description": "Optional. The reproduction conclusion if available.",
+      "enum": ["REPRODUCED", "NOT_REPRODUCED", "INCONCLUSIVE", ""],
+      "default": ""
+    },
+    "localization_mode": {
+      "type": "string",
+      "description": "Indicates whether localization is based on dynamic trace evidence or static analysis.",
+      "enum": ["dynamic", "static"]
+    },
+    "trace_path": {
+      "type": "string",
+      "description": "Optional. The path of the JaCoCo-enriched execution trace used for localization. Required in dynamic mode.",
+      "default": ""
+    },
+    "localization_result": {
+      "type": "string",
+      "description": "Confidence level of root cause localization.",
+      "enum": ["confirmed", "plausible", "inconclusive"]
+    },
+    "root_cause_summary": {
+      "type": "string",
+      "description": "A concise description of the shared faulty logic responsible for the defect."
+    },
+    "affected_code": {
+      "type": "string",
+      "description": "Primary source file / function / module where the faulty logic likely resides (anchored via evidence, e.g., CKG)."
+    },
+    "localization_analysis": {
+      "type": "string",
+      "description": "Explain how the evidence and issue semantics lead to this root cause conclusion. In static mode, explicitly state assumptions and uncertainty."
+    }
+  }
+}

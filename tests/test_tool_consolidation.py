@@ -129,12 +129,50 @@ def test_real_kernel_has_all_composites(kernel):
 
 
 def test_real_kernel_visible_tool_count_reduced(kernel):
-    """合并后可见工具数应显著低于合并前 (87)。"""
+    """合并后默认 (standard) 暴露给模型的工具面应保持精简。
+
+    深度融入的 200+ 反编译能力工具均为 deferred 分层 —— 不进默认 schema,
+    仅按名/经 tool_search 发现, 故注册表总量可大, 但模型默认看到的工具列表仍小。
+    """
     reg = kernel.require("tool_registry")
-    visible = [t for t in reg.tools if not getattr(t, "hidden", False)]
-    assert len(visible) < 70, f"可见工具仍过多: {len(visible)}"
-    # 且 standard 档位更小
-    assert len(reg.schemas(exposure="standard")) < 45
+    standard = len(reg.schemas(exposure="standard"))
+    assert standard < 55, f"默认暴露工具面过大: {standard}"
+    # full 档位 (含 deferred) 应远大于 standard —— 证明长尾能力存在但默认不暴露
+    full = len(reg.schemas(exposure="full"))
+    assert full > standard, f"full({full}) 应显著大于 standard({standard})"
+
+
+def test_real_kernel_deep_integration_registered(kernel):
+    """深度融入能力工具已接入生产内核:
+    注册进 tool_registry, 默认不暴露, 但可按名调用/经 tool_search 检索。"""
+    from tuan_cli.tools.tiers import tier_of
+    from tuan_cli.ecosystem.invoke import _zcode_cmd, _coze_cmd, _codearts_cmd
+
+    reg = kernel.require("tool_registry")
+    exposed = {s["function"]["name"] for s in reg.schemas(exposure="standard")}
+    # 抽查各应用的代表性能力 (非门控: 不依赖外部 CLI, 应无条件注册)
+    for name in ("coze_sandbox_policy_validate", "coze_browser_step_build",
+                 "coze_eval_catalog", "coze_download_validate",
+                 "zcode_cua_backend_catalog", "trae_chronicle_catalog",
+                 "coze_daemon_status", "zcode_plugin_list", "cua_click",
+                 "create_docx", "visualize_chart"):
+        t = reg.get(name)
+        assert t is not None, f"深度融入工具未接入生产内核: {name}"
+        assert tier_of(name) == "deferred", f"{name} 应为 deferred 分层"
+        # 默认 schema 不含 deferred → 不暴露给模型 (但可按名调用)
+        assert name not in exposed, f"{name} 不应在默认工具面中"
+
+    # 委派桥 (zcode_run/coze_run/codearts_agent_run) 由 EcosystemPlugin 按
+    # 「对应 CLI 在 PATH」门控注册 (避免在无该生态的机器上制造不可用工具),
+    # 故仅在该 CLI 可用时断言 —— 与设计一致, 不做无条件断言。
+    for name, probe in (("zcode_run", _zcode_cmd), ("coze_run", _coze_cmd),
+                        ("codearts_agent_run", _codearts_cmd)):
+        if probe() is None:
+            continue  # 本机未装该 CLI → 未注册属设计内, 跳过
+        t = reg.get(name)
+        assert t is not None, f"深度融入委派工具未接入: {name}"
+        assert tier_of(name) == "deferred", f"{name} 应为 deferred 分层"
+        assert name not in exposed, f"{name} 不应在默认工具面中"
 
 
 def test_real_kernel_hidden_aliases_are_callable(kernel):

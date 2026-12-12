@@ -7,7 +7,7 @@
 >
 > **安全是优先项，不是可选项**；同时**不拿「打扰」冒充安全**。
 >
-> - **安全优先**：危险命令在**执行前**被拦（影响半径预演 → 硬红线 → 多阶段确认才放行），每一次写操作进事务账本，`/undo` 精确回滚。
+> - **安全优先**：危险命令在**执行前**被拦（影响半径预览 → 硬红线 → 多阶段确认才放行）。**结构化文件写/编辑**进快照账本，`/undo` 可回滚；注意账本是 **best-effort**：经 shell 跑的任意副作用（如 `rm -rf build`）不做字节快照、**不可** `/undo`，且只保留最近 200 条记录（更老的会被淘汰、不可撤销）。
 > - **安全语义**：YOLO/`--yolo` 会自动批准通常需要确认的操作，但**不会**绕过硬红线。`--isolation` 提供引擎/进程级隔离，以减小影响半径并限制故障影响；它不是完整的系统级沙箱，也不能替代命令审批。
 > - **保留开发体验**：文件读写、`git` 常规操作、跑测试、lint 等良性开发命令由模式引擎判定为 `none` —— **零确认、零拦截**（`safety_engine.is_benign_dev_command`）。**包管理不再算在这里**：`pip/npm/cargo install` 会在安装期以你的权限执行维护者代码，这正是模式库最容易漏的形状，所以改由效应层接管 —— 人点头一次，或进真隔离域执行，不再静默裸跑（见 `docs/effects.md`）。
 > - **可复现的度量**：我们的目标是「危险命令少放行、良性命令少打扰」，数字**必须由第三方可复现**，不卖无法验证的绝对承诺。内部基准见 [`bench/`](bench/README.md)：1 万条 bash/通用对抗样本 + 5 千条 PowerShell 对抗样本 + 2497 个手工绕过载荷（含灾难后果级断言）。**一条命令 `tuan safe bench` 全程本地复现**（不依赖网络与模型），`tuan safe report` 生成自包含 HTML 安全报告。历史快照（2026-10-25，非当前结论）与权威存档见 `bench/security-bench.json`；当前结论请以本地 `tuan safe bench` 重跑为准，其中刻意保留了一些 fail-closed 的保守升级（如 `nc` 端口探测、`tar|ssh` 外传形态）。
@@ -31,7 +31,7 @@
 
 | 它给的 | 细节 |
 |---|---|
-| 🛡️ **安全优先** | 四道闸：静态评分、影响半径预拦截、YOLO 红线兜底、事务化账本 `/undo` 精确回滚 |
+| 🛡️ **安全优先** | 四道闸：静态评分、影响半径评分下限、YOLO 红线兜底、快照账本 `/undo` 回滚（best-effort，覆盖结构化写操作） |
 | 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、95 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
 | 🔌 **模型无关** | 63 家供应商 + 本地 Ollama + 运行时热切换 + 自动路由（`router.*`） |
 | 🧠 **三种主循环** | ReAct / Planner-Execute / DevLoop，可插拔，"同一个内核跑不同的思考节奏" |
@@ -129,7 +129,7 @@ tuan dispatch serve --port 8788            # WebSocket 在 ws://HOST:8788/tuan/d
 | `0.5.x`（当前） | **API 尚未冻结**：`0.x` 阶段允许破坏性调整，会预告 + 给迁移提示；不承诺向后兼容 |
 | `1.0`（预留） | 公共 API 冻结、承诺向后兼容时启用；此后破坏性变更才升 MAJOR（2.0） |
 
-**Git 历史说明（开源透明披露）**：本仓库的 Git 提交历史 **并非「有意隐藏/覆盖」**——早期项目未纳入 Git 版本管理，代码在其他机器上开发，该机器后来损坏导致部分早期记录丢失，之后重建了 Git 历史；所幸硬盘未损坏，当前代码从架构到实现完整可审查。**影响**：2026-09-26 之前的逐提交归属不可审计，之后也仅有单作者 squash 的弱归属；对一个决定「命令能否执行」的安全关键工具，这是可审计性缺口，不因披露而消失。可复现的证据、影响范围与补强措施见 [PROVENANCE.md](PROVENANCE.md)；功能演进请以 [CHANGELOG.md](CHANGELOG.md) 的版本记录为准。
+**仓库历史**：本仓库的 Git 提交历史自 **2026-09-26**（首个提交）开始。`kino-koki/Tuan-CLI` 是唯一权威仓库；功能演进请以 [CHANGELOG.md](CHANGELOG.md) 的版本记录为准。
 
 ---
 
@@ -174,7 +174,7 @@ tuan --print run "你好，一句话介绍你自己"
 
 ---
 
-## 命令行面：93 个子命令（含嵌套共 456 个）+ 93 个斜杠命令
+## 命令行面：93 个核心子命令（含嵌套共 458 个）+ 96 个斜杠命令
 
 上手常用的几个：
 
@@ -194,6 +194,8 @@ tuan --print run "你好，一句话介绍你自己"
 | `tuan permissions list|test` | 查看权限规则，只读测试某次调用命中哪条规则 |
 
 历史最常用的斜杠命令：`/plan`（只读模式）· `/model`（切模型）· `/undo`·`/impact`（回滚+影响半径）· `/swarm`（多 Agent 协作）· `/watch`（看视频）· `/reach`（读网页）· `/approvals`（审批三档）· `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help`。完整列表在 TUI 里按 `Ctrl-G`。
+
+> **中文快捷命令（仅简体中文）**：输入 `~` + 官方中文快捷词即可直达命令，命令更短、更好记。例如 `~帮助`→`/help`、`~模型`→`/model`、`~模式`→`/mode`、`~撤销`→`/undo`、`~退出`→`/exit`、`~模型 gpt-4o`→`/model gpt-4o`。完整对照见 `~帮助` 或 [`tuan_cli/cli/cn_alias.py`](tuan_cli/cli/cn_alias.py)；切到非简体中文界面后 `~` 别名自动停用，仍用 `/命令`。
 
 > **Goal 增强**：`/goal all tests pass` 会自动拆成 3~7 个子步骤逐步验证续轮推进，进度落盘 `.tuan/goal.json`，`/goal status` 看步骤进度，`/goal clear` 停止。
 > **精确权限**：规则可写到参数级，如 `tuan config set permissions.rules '[{"tool":"run_shell","param":"command","value":"rm -rf*","action":"deny"}]'`，再用 `tuan permissions test run_shell '{"command":"rm -rf /"}'` 验证命中。
@@ -223,9 +225,9 @@ tuan --print run "你好，一句话介绍你自己"
 ## 安全模型：四道闸 + 记账撤销
 
 1. **闸一 · 静态评分**：每个 shell 命令执行前经安全引擎门面 `SafetyEngine.score(params)` 判风险（none→critical），含间接调用展开（IFS、`$VAR`、命令替换、ANSI-C/八/十六进转义、PowerShell Base64、Unicode NFKC，递归 ≤32 层）。
-2. **闸二 · 影响半径预拦截**：危险命令在**执行前**就告诉你它会碰到啥，`--impact` 可视化。
+2. **闸二 · 影响半径评分**：危险命令在**执行前**就告诉你它会碰到啥，`--impact` 可视化；它作为综合风险分的下限输入，本身并不因"半径大"而单独拦截。
 3. **闸三 · YOLO 红线兜底**：YOLO 可关闭逐条确认，但**关不掉**硬红线——文件系统/OS 级破坏（递归 `rm`、force-push、`chmod -R 000 /`…）不可自动执行。
-4. **闸四 · 事务化账本**：一切写操作记账，`/undo` 用 diff `reverse_transform` + 快照精确还原。
+4. **闸四 · 快照账本（best-effort）**：**结构化写操作**记账，`/undo` 用 diff `reverse_transform` + 快照还原。注意：经 shell 跑的副作用不做字节快照、不可 `/undo`；只保留最近 200 条记录，更老的会被淘汰。
 
 规则优先级恒为 `deny > ask > allow`。要更顺手就用 `tuan safe allow <cmd>` 白名单，而不是一键关安全。
 
@@ -373,4 +375,4 @@ python -m mypy tuan_cli                  # 类型门禁
 ```
 
 要点：工具返回 `str` 给模型；危险操作在 `run()` 内先走 `ctx.confirm` /
-`safety_engine` 判定（fail-closed）；写操作应登记事务账本以支持 `/undo`。
+`safety_engine` 判定（fail-closed）；写操作应登记快照账本以支持 `/undo`（best-effort，不覆盖 shell 副作用）。

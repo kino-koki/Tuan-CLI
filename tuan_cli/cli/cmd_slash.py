@@ -27,6 +27,7 @@ from .cmd_slash_memory import _cmd_memory
 from .cmd_slash_provider import _cmd_provider
 from .cmd_slash_session import _cmd_export, _cmd_import
 from .cmd_slash_superagent import _cmd_superagent
+from .cmd_drive import cmd_drive
 from .cmd_slash_claude import (
     cmd_fork,
     cmd_branch,
@@ -170,7 +171,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/context", "/copy", "/cost", "/debug", "/diff", "/distill", "/doctor",
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
     "/help", "/hooks", "/image", "/init", "/images", "/impact", "/import", "/log",
-    "/loop", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
+    "/loop", "/drive", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
     "/keybindings", "/statusline", "/output-style", "/vim",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
@@ -296,6 +297,7 @@ _CMD_META: dict[str, str] = {
     "/theme": "切换 UI 主题 (dark/light)",
     "/color": "配色方案 (brand/blue/green)",
     "/loop": "进入/切换自主开发循环",
+    "/drive": "长程自主驱动 (最长24h, 错误循环检测+自动纠偏): /drive start|status|stop",
     "/review": "自动代码评审 (/code-review 别名)",
     "/security-review": "安全审查",
     "/simplify": "简化冗余代码",
@@ -1792,6 +1794,8 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
         cmd_color(agent, arg)
     elif head == "/loop":
         cmd_loop(agent, arg)
+    elif head == "/drive":
+        cmd_drive(agent, arg)
     elif head == "/review":
         cmd_review(agent, arg)
     elif head == "/code-review":

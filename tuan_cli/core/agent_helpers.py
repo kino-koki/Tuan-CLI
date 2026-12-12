@@ -60,7 +60,7 @@ def summarize_messages(messages: list[dict[str, Any]]) -> str:
                             tool_actions.append(f"{name}({path})")
                     except (json.JSONDecodeError, AttributeError):
                         pass
-                elif name == "run_terminal_command":
+                elif name in ("run_terminal_command", "run_shell"):
                     try:
                         args = json.loads(args_str) if isinstance(args_str, str) else args_str
                         cmd = args.get("command", "")[:80]
@@ -68,7 +68,7 @@ def summarize_messages(messages: list[dict[str, Any]]) -> str:
                             tool_actions.append(f"$ {cmd}")
                     except (json.JSONDecodeError, AttributeError):
                         pass
-                elif name == "code_search":
+                elif name in ("code_search", "search_files", "grep"):
                     try:
                         args = json.loads(args_str) if isinstance(args_str, str) else args_str
                         pattern = args.get("pattern", "")[:60]
@@ -80,6 +80,13 @@ def summarize_messages(messages: list[dict[str, Any]]) -> str:
                 tail = content.strip()[-200:]
                 if tail and tail not in conclusions:
                     conclusions.append(tail)
+        elif role == "tool":
+            # 捕获工具失败 (error/denied/timeout) —— 压缩后模型仍需知道哪些操作
+            # 失败过, 否则自校正丢失关键线索。
+            _st = str(m.get("status", "") or "")
+            if _st and _st not in ("ok", "cached"):
+                _name = str(m.get("name", "") or "?")
+                tool_actions.append(f"✗{_name}({_st})")
 
     parts: list[str] = []
     if goals:

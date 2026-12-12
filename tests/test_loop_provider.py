@@ -364,6 +364,43 @@ class TestReActLoop:
         assert agent._verify_calls and agent._verify_calls[0][0]["id"] == "call_1"
         assert agent._auto.observed  # observe_turn 被调用
 
+    def test_loop_guard_injects_correction_on_stuck(self):
+        """反复调同一工具同参数 (原地打转) → LoopGuard 注入纠偏指令。
+
+        改进: 主循环接入 LoopGuard, 卡死时不再空转到 max_iter, 而是注入纠偏让模型换路。
+        """
+        agent = _mk_agent()
+        # 连续 6 轮同一工具同参数 (bash/ls) → 触发 STUCK (identical_action_threshold=3)
+        same_tc = SimpleNamespace(id="call_x", name="bash", arguments='{"cmd": "ls"}')
+        agent._chat_queue = [
+            _msg(content="", tool_calls=[SimpleNamespace(id=f"c{i}", name="bash",
+                                                         arguments='{"cmd": "ls"}')])
+            for i in range(6)
+        ]
+        answer = ReActLoop().run_loop(agent, "hi", max_iterations=12)
+
+        # 应注入循环纠偏 user 消息
+        corrections = [m for m in agent.messages
+                       if m.get("role") == "user" and "循环守卫" in m.get("content", "")]
+        assert corrections, "卡死时未注入循环纠偏指令"
+        assert any("原地打转" in m.get("content", "") for m in corrections)
+        # 应落 loop_correction 会话事件
+        assert any(ev == "loop_correction" for ev, _ in agent._session_events)
+
+    def test_loop_guard_disabled_no_correction(self):
+        """loop_guard_enabled=False 时应关闭守卫, 不注入纠偏 (行为可关)。"""
+        agent = _mk_agent()
+        agent.loop_guard_enabled = False
+        agent._chat_queue = [
+            _msg(content="", tool_calls=[SimpleNamespace(id=f"c{i}", name="bash",
+                                                         arguments='{"cmd": "ls"}')])
+            for i in range(6)
+        ]
+        ReActLoop().run_loop(agent, "hi", max_iterations=12)
+        corrections = [m for m in agent.messages
+                       if m.get("role") == "user" and "循环守卫" in m.get("content", "")]
+        assert not corrections, "关闭守卫后不应注入纠偏"
+
     def test_skill_nudge_triggered(self):
         agent = _mk_agent({"agent.skill_nudge_interval": 1})
         agent._chat_queue = [_msg(content="完成。")]

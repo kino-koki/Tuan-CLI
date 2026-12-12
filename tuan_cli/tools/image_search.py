@@ -1,6 +1,6 @@
 """深度融入 - 图片搜索工具 (Python 重写 ZCode 的 image-search-plugin 能力)。
 
-从 ZCode (G:\\ZCODE) 的 image-search-plugin 反编译提取, 用 Python 原生重写:
+从 ZCode (G:\\ZCODE) 的 image-search-plugin 参考提取, 用 Python 原生重写:
 - 图片搜索 (使用 DuckDuckGo / Bing 图片搜索 API, 无需 API key)
 - 图片下载与保存
 - 图片元信息提取 (PIL)
@@ -151,7 +151,7 @@ _TOOL_SPECS = [
 
 
 class ImageSearchPlugin(Plugin):
-    """图片搜索插件: 从 ZCode image-search-plugin 反编译能力, Python 原生重写。"""
+    """图片搜索插件: 从 ZCode image-search-plugin 参考能力, Python 原生重写。"""
 
     name = "deep_integration.image_search"
     requires = ["tool_registry"]

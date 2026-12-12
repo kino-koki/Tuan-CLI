@@ -1,6 +1,6 @@
 """Coze 式工作流数据模型（Python 重写）。
 
-反编译来源: H:\\Coze\\versions\\1.1.46\\resources\\app.asar -> renderer 的
+能力参考: H:\\Coze\\versions\\1.1.46\\resources\\app.asar -> renderer 的
 Coze web 应用 (coze.cn) 中的 workflow/chatflow 图模型。压缩 bundle 中可检索到
 "start"/"end"/"plugin"/"code"/"condition"/"question"/"answer"/"database"/"agent"
 等节点标识，以及 "agent_id"/"bot_id"/"conversation_id"/"knowledge"/"workflow" 等

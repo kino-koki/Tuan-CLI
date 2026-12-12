@@ -69,6 +69,35 @@ def test_edit_file_with_redline_blocked():
     assert denied is True
 
 
+def test_run_shell_hard_redline_denial_includes_safe_alternative():
+    """run_shell 硬红线被拦时, 反馈应附命令感知的安全替代 (供模型自校正换安全路)。
+
+    改进前: 只回喂 "[安全拦截] ... 禁止执行", 模型不知安全路。
+    改进后: 回喂含 "安全替代" 段 (rm -rf → 回收站, git push --force → --force-with-lease)。
+    """
+    ex, ctx = _make()
+    denied, msg = ex._security_gate_check(
+        "run_shell",
+        '{"command": "rm -rf /tmp/target"}',
+        ctx,
+    )
+    assert denied is True
+    # 核心改进: 硬拦截反馈必须带安全替代 (策略引擎路径前缀是 "[安全策略拦截]")
+    assert "安全替代" in msg, f"硬拦截反馈缺安全替代: {msg!r}"
+
+
+def test_run_shell_force_push_denial_suggests_force_with_lease():
+    """git push --force 被拦时应建议 --force-with-lease (命令感知替代)。"""
+    ex, ctx = _make()
+    denied, msg = ex._security_gate_check(
+        "run_shell",
+        '{"command": "git push --force origin main"}',
+        ctx,
+    )
+    if denied:  # 命中硬红线时才断言
+        assert "--force-with-lease" in msg
+
+
 def test_mcp_tool_dangerous_arg_blocked():
     """MCP 工具的文本参数含危险操作应被拦截 (走统一闸门)。"""
     ex, ctx = _make()

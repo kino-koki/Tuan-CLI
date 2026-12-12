@@ -22,7 +22,7 @@ TUAN_MD_NAME = "TUAN.md"
 _SKIP_DIRS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest-tmp",
     ".mypy_cache", ".ruff_cache", ".tuan", ".idea", ".vscode", "dist", "build",
-    ".egg-info", "node_modules", ".next", ".cache",
+    ".egg-info", ".next", ".cache",
 }
 
 

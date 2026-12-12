@@ -1,6 +1,6 @@
 """深度融入 - 计算机使用 (CUA) 工具 (Python 重写 ZCode/Coze 的 computer-use 能力)。
 
-从 ZCode (G:\\ZCODE) 的 zcode-cua-plugin 和 Coze (H:\\Coze) 的 computer-use 反编译提取,
+从 ZCode (G:\\ZCODE) 的 zcode-cua-plugin 和 Coze (H:\\Coze) 的 computer-use 参考提取,
 用 Python 原生重写桌面自动化能力:
 
 - 鼠标控制: 移动/点击/右键/滚动
@@ -651,7 +651,7 @@ _TOOL_SPECS = [
 
 
 class ComputerUsePlugin(Plugin):
-    """计算机使用插件: 从 ZCode/Coze 反编译能力, Python 原生重写。"""
+    """计算机使用插件: 从 ZCode/Coze 参考能力, Python 原生重写。"""
 
     name = "deep_integration.computer_use"
     requires = ["tool_registry"]

@@ -1,6 +1,6 @@
 """深度融入 - 技能/插件创建工具 (Python 重写 ZCode 的 skill-creator / plugin-creator)。
 
-从 ZCode (G:\\ZCODE) 的 skill-creator-plugin 和 plugin-creator-plugin 反编译提取,
+从 ZCode (G:\\ZCODE) 的 skill-creator-plugin 和 plugin-creator-plugin 参考提取,
 用 Python 原生重写:
 - SKILL.md 技能创建/编辑
 - plugin.json 插件创建
@@ -176,7 +176,7 @@ _TOOL_SPECS = [
 
 
 class SkillCreatorPlugin(Plugin):
-    """技能/插件创建插件: 从 ZCode skill-creator / plugin-creator 反编译能力。"""
+    """技能/插件创建插件: 从 ZCode skill-creator / plugin-creator 参考能力。"""
 
     name = "deep_integration.skill_creator"
     requires = ["tool_registry"]

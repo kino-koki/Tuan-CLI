@@ -1,6 +1,6 @@
 """深度融入 - 设计工具 (Python 重写 ZCode 的 design-plugin 能力)。
 
-从 ZCode (G:\\ZCODE) 的 design-plugin 反编译提取, 用 Python 原生重写:
+从 ZCode (G:\\ZCODE) 的 design-plugin 参考提取, 用 Python 原生重写:
 - HTML 设计骨架生成 (基于 ZCode 74 个设计骨架)
 - 设计系统 CSS 生成 (颜色/字体/间距)
 - 前端页面原型 (响应式布局/卡片/导航)
@@ -329,7 +329,7 @@ _TOOL_SPECS = [
 
 
 class DesignPlugin(Plugin):
-    """设计插件: 从 ZCode design-plugin 反编译能力, Python 原生重写。"""
+    """设计插件: 从 ZCode design-plugin 参考能力, Python 原生重写。"""
 
     name = "deep_integration.design"
     requires = ["tool_registry"]

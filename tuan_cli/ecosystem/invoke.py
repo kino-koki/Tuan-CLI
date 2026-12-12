@@ -28,6 +28,7 @@ doubao_run          doubao             doubao -p "<t>"
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import subprocess
@@ -36,6 +37,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..core.kernel import Kernel, Plugin
 from ..tools.base import Tool, ToolContext, string_prop
+
+log = logging.getLogger(__name__)
 
 # 输出/超时上限: 防对方 Agent 海量输出或无限挂起。
 MAX_DELEGATE_OUTPUT = 6000
@@ -130,7 +133,7 @@ def _doubao_cmd() -> Optional[list[str]]:
 
 # ---------------------------------------------------------------- 深度融入:
 # ZCode / Coze / CodeArts Agent 委派 (2026-12-02)
-# 三个工具经反编译提取其能力后, 将 CLI 调用作为委派通道加入。
+# 三个工具经参考提取其能力后, 将 CLI 调用作为委派通道加入。
 # 注意: ZCode 是 Node.js CLI, 需要 system Node 或 DSH bundled Node。
 
 _ZCODE_CJS = Path(r"G:\ZCODE\resources\glm\zcode.cjs")

@@ -46,7 +46,15 @@ def _is_mcp_dangerous(tool_name: str, fn_args: str) -> bool:
             if (text or "").strip() and _engine_is_redline(text):
                 return True
     except Exception as exc:  # noqa: BLE001
-        log.warning("_is_mcp_dangerous(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+        # 安全判定路径一律 fail-closed: 红线扫描器不可用/扫描抛错时, 无法证明参数
+        # 安全, 因此按「危险」处理并拒绝执行。这与主干 shell 守卫
+        # (shell.py::_pre_exec_guard) 的「闸门异常→DENY」语义保持一致。
+        # 此前的 fail-open(吞异常后 return False)会让安全扫描崩溃时静默放行所有
+        # MCP 工具参数, 与「安全优先」定位冲突。
+        log.error(
+            "_is_mcp_dangerous(): 红线扫描异常, fail-closed 按危险处理并拒绝: %s", exc
+        )
+        return True
     return False
 
 
@@ -362,6 +370,24 @@ class ToolExecutor:
 
     # -------------------------------------------------------- 统一安全闸门
 
+    @staticmethod
+    def _shell_deny_msg(cmd: str, reasons: list) -> str:
+        """构造 run_shell 硬拦截消息, 并附上命令感知的安全替代建议。
+
+        被硬红线拦下时, 模型只看到"禁止执行"无法自校正; 附上安全替代
+        (rm -rf → 回收站, git push --force → --force-with-lease 等) 让模型
+        换安全路完成任务。suggest 失败时降级为纯拦截消息, 不阻断。
+        """
+        msg = f"[安全拦截] 命中致命红线, 禁止自动执行: {cmd}"
+        try:
+            from ..harden.safe_alternatives import format_suggestions
+            tips = format_suggestions(cmd, list(reasons))
+            if tips:
+                msg += "\n安全替代 (改用即可完成任务):\n  - " + "\n  - ".join(tips[:3])
+        except Exception as exc:  # noqa: BLE001 - 建议失败不阻断拦截
+            log.debug("_shell_deny_msg(): 安全替代建议失败已忽略: %s", exc)
+        return msg
+
     def _security_gate_check(self, fn_name: str, fn_args: Any, ctx: Any) -> Any:
         """统一安全闸门 (fail-closed) + 审计溯源。
 
@@ -460,7 +486,7 @@ class ToolExecutor:
                 v = gate.decide_shell(cmd)
                 if v.blocks():
                     denied = (
-                        f"[安全拦截] 命令命中致命红线, 禁止自动执行: {cmd}",
+                        self._shell_deny_msg(cmd, list(v.reasons)),
                         list(v.reasons),
                     )
             if denied is None:
@@ -468,7 +494,7 @@ class ToolExecutor:
                     from ..ext.safety_engine import is_hard_redline as _hard
                     if _hard(cmd):
                         denied = (
-                            f"[安全拦截] 命中致命红线, 禁止自动执行: {cmd}",
+                            self._shell_deny_msg(cmd, ["hard_redline"]),
                             ["hard_redline"],
                         )
                 except Exception as exc:  # noqa: BLE001
@@ -541,7 +567,20 @@ class ToolExecutor:
                 log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
         if denied is not None:
-            return True, denied[0]
+            msg = denied[0]
+            # run_shell 命令被任何路径拦下时, 统一补命令感知的安全替代 —— 让模型
+            # 自校正换安全路 (rm -rf → 回收站, git push --force → --force-with-lease)。
+            # 放在出口处覆盖所有 deny 子路径 (策略引擎/gate/硬红线); 建议失败则降级。
+            if fn_name == "run_shell":
+                try:
+                    from ..harden.safe_alternatives import format_suggestions
+                    _cmd = args.get("command", "") if isinstance(args, dict) else str(fn_args)
+                    tips = format_suggestions(str(_cmd), list(denied[1]) if len(denied) > 1 else None)
+                    if tips and "安全替代" not in msg:
+                        msg = msg + "\n安全替代 (改用即可完成任务):\n  - " + "\n  - ".join(tips[:3])
+                except Exception as exc:  # noqa: BLE001 - 建议失败不阻断拦截
+                    log.debug("_security_gate_check(): 安全替代建议失败已忽略: %s", exc)
+            return True, msg
         return False, ""
 
     # -------------------------------------------------------- 系统级沙箱 (4 层统一滤网)
@@ -676,7 +715,9 @@ class ToolExecutor:
                     # _dispatch: 优先 dispatch_result 保留富通道 (images 等)
                     result_text = self._dispatch(fn_name, fn_args, ctx)
                 except Exception as exc:  # noqa: BLE001
-                    result_text = f"[错误] {fn_name}: {exc}"
+                    # 带上异常类型名 (TimeoutError/FileNotFoundError/...): 模型据类型
+                    # 精准自校正 (超时→重试/缩小, 不存在→改路径, 权限→换法), 比裸 "出错" 强。
+                    result_text = f"[错误] {type(exc).__name__}: {fn_name}: {exc}"
             elapsed = (_time.monotonic() - st) * 1000
             if span is not None:
                 self._telemetry.finish_span(span.span_id, status="ok")
@@ -707,7 +748,11 @@ class ToolExecutor:
                     tc = futures[future]
                     fn_name = tc["function"]["name"]
                     tc_id = tc.get("id", "")
-                    results[tc_id] = (tc_id, fn_name, f"[错误] {fn_name}: {exc}", 0.0)
+                    # 同并行路径: 带异常类型名, 供模型据类型精准自校正
+                    results[tc_id] = (
+                        tc_id, fn_name,
+                        f"[错误] {type(exc).__name__}: {fn_name}: {exc}", 0.0,
+                    )
 
         # 按原始顺序写入消息 (保证 tool_call_id 与 assistant 消息的 tool_calls 对应)
         for tc in tool_calls:
@@ -996,7 +1041,12 @@ def _status_of(result_text: Any) -> str:
     if isinstance(status, str) and status:
         return status
     text = str(result_text)
-    for marker, st in (("[错误]", "error"), ("[拒绝", "denied"), ("[超时]", "timeout"),
+    # 拒绝/拦截类前缀 (含 shell.py 硬拦截 "[已拦截]"、策略引擎 "[安全拦截]/[安全策略拦截]")
+    # 必须归为 denied —— 否则被误判 "ok", 模型以为命令成功、auto_route 不计入卡住。
+    for marker, st in (("[错误]", "error"), ("[拒绝", "denied"),
+                        ("[已拦截]", "denied"), ("[安全拦截]", "denied"),
+                        ("[安全策略拦截]", "denied"),
+                        ("[超时]", "timeout"),
                         ("[已禁用]", "denied"), ("[denied]", "denied")):
         if text.startswith(marker):
             return st

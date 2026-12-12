@@ -1,6 +1,6 @@
 """深度融入 - 代码分析工具 (Python 重写 Coze tree-sitter + CodeArts 代码分析能力)。
 
-从 Coze (H:\\Coze) 的 tree-sitter WASM 和 CodeArts Agent 的代码分析技能反编译提取,
+从 Coze (H:\\Coze) 的 tree-sitter WASM 和 CodeArts Agent 的代码分析技能参考提取,
 用 Python 原生重写:
 - 代码结构分析 (函数/类/导入/依赖)
 - 语法检查 (基于正则 AST, 无需 tree-sitter)

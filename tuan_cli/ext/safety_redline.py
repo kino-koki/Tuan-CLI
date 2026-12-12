@@ -291,7 +291,7 @@ def _has_unresolved_dangerous_substitution(text: str) -> bool:
         "lvremove", "vgremove", "pvremove", "sgdisk", "parted", "dd", "mkfs",
         "format", "shutdown", "reboot", "halt", "poweroff",
         # 报告 P0-1/P0-2/P0-3 新增: 命令型提权 / 系统破坏/挂载类, 无法静态求值时同样 fail-closed。
-        "su", "passwd", "umount", "mount", "mv", "chmod", "setuid", "setcap",
+        "su", "passwd", "umount", "mount", "mv", "setuid", "setcap",
         "chage", "usermod", "groupmod",
     }
     # 报告 P0-1: 参数展开 `${...}` 无法静态求值且可能合成破坏性命令 → fail-closed。

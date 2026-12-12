@@ -43,7 +43,7 @@ _READ_FIRST_ARG_IS_PATTERN = {"grep", "egrep", "fgrep", "rg", "ag", "sed", "awk"
 
 _NET_CMDS = {
     "curl", "wget", "nc", "ncat", "netcat", "socat", "telnet", "ftp",
-    "ssh", "scp", "sftp", "rsync", "ftp", "dig", "nslookup", "ping",
+    "ssh", "scp", "sftp", "rsync", "dig", "nslookup", "ping",
 }
 
 _INSTALLERS = {

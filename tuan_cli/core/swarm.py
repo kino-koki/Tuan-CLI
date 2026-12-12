@@ -73,6 +73,25 @@ class Blackboard:
             parts = [f"## 黑板 {k}\n{v}" for k, v in self._store.items()]
             return "\n\n".join(parts)
 
+    def seed_code_map(self, workspace: str, *, max_files: int = 300) -> str:
+        """把代码库知识图谱摘要写入共享黑板 (团队协作共享代码上下文)。
+
+        多个 agent 协作时, 各自盲目 grep 会重复劳动且理解不一致。这里构建一次
+        符号级知识图谱, 把"核心枢纽 + 子系统概览"写进黑板 key=``code_map``, 让
+        所有 worker/acceptor 通过 context_block() 看到同一份代码地图。
+        fail-safe: 构建失败不阻断协作 (只记日志)。
+        """
+        try:
+            from ..context.knowledge_graph import build_graph
+
+            kg = build_graph(workspace, max_files=max_files, include_calls=True)
+            summary = kg.summarize_for_agents()
+            self.write("code_map", summary, by="system")
+            return summary
+        except Exception as exc:  # noqa: BLE001 —— 图谱构建失败不阻断协作
+            log.debug("seed_code_map(): 知识图谱构建失败已忽略: %s", exc)
+            return ""
+
     def to_json(self) -> str:
         with self._lock:
             return json.dumps({"store": self._store, "log": self._log}, ensure_ascii=False)
@@ -388,6 +407,9 @@ class Swarm:
         import time
         started = time.time()
         board = Blackboard()
+        # 共享代码地图: 构建一次知识图谱摘要写进黑板, 让所有 worker/acceptor
+        # 对代码库有一致理解 (替代各自盲目 grep)。fail-safe, 失败不阻断协作。
+        board.seed_code_map(self.workspace)
 
         # 阶段一: 强模型规划 (临时切换强模型, 结束后完整还原, 不污染用户配置)
         strong_ctx = self._strong_switch_on("plan")

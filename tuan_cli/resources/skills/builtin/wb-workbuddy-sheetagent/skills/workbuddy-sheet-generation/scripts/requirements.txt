@@ -1,0 +1,29 @@
+# Runtime dependencies for plugins/workbuddy-sheetagent/scripts/*.py
+#
+# Note:
+#   - 建表脚本（主代理写的 build.py）与 recalc.py 都用 openpyxl；build.py 内会在
+#     缺失时自动 pip install openpyxl，此处声明供 dev/CI 预装。
+#   - extract.py auto-installs missing deps on demand (pip install --quiet);
+#     it exits with code 4 only if an install fails or the package is still
+#     unavailable afterwards.
+#   - recalc.py 除 openpyxl 外没有 pip 依赖：公式重算走本机 editor_sdk 的
+#     /localapi/sheet/check_formula（HTTP，标准库即可），不再需要 LibreOffice
+#     或纯 Python 公式引擎。
+#
+# This file is kept as a documentation-style declaration so dev/CI environments
+# can pre-install via:
+#     pip install -r plugins/workbuddy-sheetagent/scripts/requirements.txt
+
+# build.py（openpyxl 直写）+ recalc.py
+openpyxl>=3.1.0
+
+# aigc_label.py 只用标准库，无需在此登记依赖
+# extract.py
+mammoth>=1.6.0
+pymupdf>=1.23.0
+python-pptx>=0.6.21
+Pillow>=10.0.0
+markdownify>=0.11.6
+# extract.py 表格分支：xlsx 复用上面的 openpyxl；csv/tsv 走 stdlib
+# 老 .xls (Excel 97-2003 BIFF 二进制) 由 extract.py 在真遇到时按需自动装 xlrd>=2.0.1，
+# 不预装以免污染 dev/CI（真实语料里 .xls 极罕见）。

@@ -15,7 +15,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Web 工作台互达闭环**: 主工作台侧栏 footer 新增「数据流图」入口 (`#btn-graph` →
 - **工作台视频渲染回归**: `tests/test_web_mh_workbench.py::test_scaffold_write_read_roundtrip`
 
-### 2026-12-08 · 一日整治：可信度与口径一致性（不新增功能）
+### 2026-12-10 · 工程纪律：验收入口解释器健壮性 + 门禁真正入库
+
+- **验收入口解释器健壮性**：`scripts/day1_verify.py` 的子进程调用原先硬编码裸
+  `python`，依赖 PATH 恰好指向项目解释器。在 venv 未激活 / PATH 指向别的解释器
+  的环境下，8 项检查会因 `ModuleNotFoundError: No module named 'rich'` 假失败
+  （子进程解析到无项目依赖的解释器，并非依赖真的缺失）。改为 `sys.executable`
+  后与运行验收脚本的解释器一致，**跨环境可复跑**。
+  验收：`python scripts/day1_verify.py` → 47 PASS / 0 FAIL / 2 SKIP。
+- **engine 双源重新同步**：`scripts/sync_engine.py --check` 曾报漂移
+  （`+1387 new, ~124 modified`）——近期新增的 `effects/` / `guard/` / `knowledge/` /
+  `integrations/` / `expert_agents.py` / `runtime_posture.py` / `modes/` 等模块未同步
+  到 `Tuan-App/engine/tuan_cli/`，桌面版跑的副本落后于主线。
+  执行 `python scripts/sync_engine.py` 后 `--check` 归零。
+- **CI 门禁真正入库**：此前 T03/T13 声称「已接入 CI」，但 `ci.yml` 里并没有
+  （`readme_numbers` / `verify_doc_numbers` / `check_locales` / `api_contract` 均缺），
+  属「文档说已接入、门禁没入库」的双向误导。现补四条独立门禁，每个漂移面有各自失败信号。
+- **工具面补接线（有代码、无接线）**：`tuan_cli/tools/prompt_formats.py`（反编译
+  CodeArts prompt-basics 的文件格式约定：`prompt` / `instructions` / `chatagent` /
+  `skill` 四类 + 编辑器约定 + 折叠 region，工具 `prompt_format_catalog` /
+  `prompt_format_classify` / `prompt_format_fold_regions`）已实现但从未注册进
+  `builtin_tool_plugins()`，Agent 工具面取不到。现补齐接线并实测三工具可调用；
+  `docs/capability_wiring.md` 重新生成（375 工具 / 0 激活失败）。
+- **发布门禁**：`publish.yml` 新增 `verify_doc_numbers.py --check-tag`（PyPI 上传不可逆，
+  先把「tag 与权威版本不一致」卡住）与 SBOM 生成 / 上传 / 附到 GitHub Release。
+  `day1_verify.py` 的 `workflows` 组由 SKIP 转为 PASS（子串检查升级为按脚本名校验）。
+
+
 
 按 [TODO-2026-12-08.md](TODO-2026-12-08.md) 执行；开工先做 T00 核实，发现清单中
 若干「已证实」条目来自旧 tag / Release sdist，与 main 现状不符，故按清单自身原则

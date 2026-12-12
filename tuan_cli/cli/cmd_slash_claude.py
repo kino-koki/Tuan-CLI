@@ -203,17 +203,20 @@ def cmd_copy(agent: Any, arg: str) -> None:
             ui.error("没有可复制的最近响应。")
             return
     try:
+        # 剪贴板写入是短命前台操作, 正常亚秒级完成。显式 timeout 防止辅助进程
+        # 卡死拖垮整条命令 —— 典型场景: Linux 下 xclip 在无剪贴板管理器持有
+        # selection 时会永久阻塞。超时只把「无限挂起」变成「干净报错」, 不改成功路径。
         if sys.platform == "win32":
-            subprocess.run(["clip"], input=text, text=True, check=False)
+            subprocess.run(["clip"], input=text, text=True, check=False, timeout=10)
         elif sys.platform == "darwin":
-            p = subprocess.run(["pbcopy"], input=text, text=True, check=False)
+            p = subprocess.run(["pbcopy"], input=text, text=True, check=False, timeout=10)
             if p.returncode != 0:
                 raise OSError("pbcopy 失败")
         else:
             if shutil.which("xclip"):
-                subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, check=False)
+                subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, check=False, timeout=10)
             elif shutil.which("wl-copy"):
-                subprocess.run(["wl-copy"], input=text, text=True, check=False)
+                subprocess.run(["wl-copy"], input=text, text=True, check=False, timeout=10)
             else:
                 raise OSError("未找到剪贴板工具 (需 xclip 或 wl-copy)")
         ui.success(f"已复制 {len(text)} 字符到剪贴板。")

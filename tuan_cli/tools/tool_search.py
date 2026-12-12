@@ -12,7 +12,7 @@ import json
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext
-from .tiers import tier_of
+from .tiers import effective_tier
 
 
 def _score(tool: Tool, terms: list[str], query: str) -> int:
@@ -62,7 +62,11 @@ def tool_search(ctx: ToolContext, query: str = "", limit: int = 8, tier: str = "
     for t in all_tools:
         if t.name == "tool_search":
             continue
-        if want_tier and tier_of(t.name) != want_tier:
+        # 用 effective_tier (名字 + 组) 而非 tier_of (仅名字): 深度融入组工具靠
+        # group 判 deferred, 若这里只看名字会把它们漏出 tier 过滤, 变成"按名可调
+        # 但搜不到"的死库存。浏览与关键词搜索须用同一套分层判定。
+        tier = effective_tier(t.name, getattr(t, "group", ""))
+        if want_tier and tier != want_tier:
             continue
         if not terms:
             # 无关键词: 按分层浏览 (默认只列 deferred, 即"没暴露给你的那批")
@@ -81,7 +85,7 @@ def tool_search(ctx: ToolContext, query: str = "", limit: int = 8, tier: str = "
 
     lines = [f"命中 {len(picked)} 个工具 (共 {len(scored)} 个匹配, 可直接调用):"]
     for t in picked:
-        lines.append(f"\n【{t.name}】({tier_of(t.name)} · {t.group})")
+        lines.append(f"\n【{t.name}】({effective_tier(t.name, getattr(t, 'group', ''))} · {t.group})")
         lines.append(f"  {t.description}")
         lines.append("  参数 schema: " + json.dumps(t.parameters, ensure_ascii=False))
     return "\n".join(lines)

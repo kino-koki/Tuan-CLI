@@ -355,7 +355,7 @@ class Config:
     """组合后的配置视图。"""
 
     def __init__(self, profile: str = "default", patch_file: Optional[str] = None,
-                 bare: bool = False, hooks: Any = None):
+                 bare: bool = False, hooks: Any = None) -> None:
         self.profile = profile
         self.bare = bare
         self.hooks = hooks

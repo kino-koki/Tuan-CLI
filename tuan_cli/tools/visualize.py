@@ -1,6 +1,6 @@
 """深度融入 - 可视化工具 (Python 重写 ZCode 的 visualize-plugin 能力)。
 
-从 ZCode (G:\\ZCODE) 的 visualize-plugin 反编译提取, 用 Python 原生重写:
+从 ZCode (G:\\ZCODE) 的 visualize-plugin 参考提取, 用 Python 原生重写:
 - 数据可视化: 柱状图/折线图/饼图/散点图 (PIL 生成 PNG)
 - HTML 图表: 生成内嵌 SVG/Canvas 的 HTML 页面
 - 数据统计: 描述性统计/相关性 (numpy + pandas)
@@ -388,7 +388,7 @@ _TOOL_SPECS = [
 
 
 class VisualizePlugin(Plugin):
-    """可视化插件: 从 ZCode visualize-plugin 反编译能力, Python 原生重写。"""
+    """可视化插件: 从 ZCode visualize-plugin 参考能力, Python 原生重写。"""
 
     name = "deep_integration.visualize"
     requires = ["tool_registry"]

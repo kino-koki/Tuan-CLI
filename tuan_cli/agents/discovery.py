@@ -24,13 +24,22 @@ from .adapters.gemini import GeminiAdapter
 from .adapters.hermes import HermesAdapter
 from .adapters.kimi_code import KimiCodeAdapter
 from .adapters.qwen_code import QwenCodeAdapter
+from .adapters.opencode import OpenCodeAdapter
+from .adapters.goose import GooseAdapter
+from .adapters.amp import AmpAdapter
+from .adapters.crush import CrushAdapter
+from .adapters.coze_desktop import CozeDesktopAdapter
 from .base import AgentAdapter, AgentInfo
 
 # 注册全部适配器 (v0.4.2 扩充至 9 家: 原 5 家 + gemini/aider/qwen-code/doubao;
-# v0.4.x 再扩充 antigravity → 10 家)
+# v0.4.x 再扩充 antigravity → 10 家; 本版再扩充 opencode/goose/amp/crush → 14 家;
+# 并加入 coze-desktop 本地免费额度原生调用 → 15 家)
+# 注: TRAE 不在此列 —— 它是 GUI IDE, 无 headless agent 委派命令面 (ctx-cli 是文件
+# 工具非 agent), 不编造委派适配器; 其本地能力见 tools/trae_*.py。
 for _cls in (ClaudeCodeAdapter, CodeXAdapter, HermesAdapter, DeepSeekHarnessAdapter,
              KimiCodeAdapter, GeminiAdapter, AiderAdapter, QwenCodeAdapter, DoubaoAdapter,
-             AntigravityAdapter):
+             AntigravityAdapter, OpenCodeAdapter, GooseAdapter, AmpAdapter, CrushAdapter,
+             CozeDesktopAdapter):
     _inst = _cls()
     register_adapter(_inst)
 
@@ -46,6 +55,11 @@ DETECTION_ORDER = [
     "qwen-code",
     "doubao",
     "antigravity",
+    "opencode",
+    "goose",
+    "amp",
+    "crush",
+    "coze-desktop",
 ]
 
 

@@ -605,7 +605,15 @@ def edit_file(ctx: ToolContext, path: str, old_string: Optional[str] = None,
     text = p.read_text(encoding="utf-8")
     new_text, errors = _apply_replacements(text, reps)
     if errors:
-        return ("[错误] 多组替换未全部通过, 已整体回滚 (未写入):\n" + "\n".join(errors))
+        # 匹配失败时附文件定位线索 (行数 + 开头几行), 帮模型不重读整文件即可自校正。
+        # 这是编辑最高频失败点; 省一次 read_file 往返。
+        lines = text.splitlines()
+        preview = "\n".join(f"  {i + 1}: {ln[:80]}" for i, ln in enumerate(lines[:5]))
+        hint = (
+            f"\n[定位线索] {p} 共 {len(lines)} 行。开头预览:\n{preview}\n"
+            f"(old_string 需与文件内容逐字符一致, 含缩进; 可先用 read_file 确认确切文本)"
+        )
+        return ("[错误] 多组替换未全部通过, 已整体回滚 (未写入):\n" + "\n".join(errors) + hint)
 
     # 写入前扫描: 检测新内容是否包含危险命令
     is_dangerous, matches = scan_content_for_danger(new_text)

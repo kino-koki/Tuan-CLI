@@ -1,0 +1,321 @@
+# -*- coding: utf-8 -*-
+"""context/compressor.py —— 工具输出保真压缩器 (对标 Headroom, 纯 Python 原生实现)。
+
+背景: AI agent 一轮会读大量工具输出 (日志/文件/JSON/RAG 块), 原样进 LLM 上下文
+会烧掉海量 input token。Headroom (headroomlabs-ai/headroom) 的核心洞察是:
+**大部分工具输出是高度冗余的** (重复日志行 / 重复 JSON 结构 / 大段空白), 可以在
+不丢关键信息的前提下大幅压缩。实测 21–57% input token 减少, 重复 JSON/日志高达 90%+。
+
+本模块是这套思路的**纯 stdlib 原生重实现** (零第三方依赖, 对齐 Tuan 的
+「核心能力自带」哲学 —— 如同当年用 stdlib 重写 httpx/openai), 供
+:class:`~tuan_cli.context.manager.ContextManager` 在工具输出进入上下文前调用。
+
+设计原则 (与 Headroom 一致, 与全仓安全语义一致):
+  * **保真优先** —— 关键行 (FATAL/ERROR/Traceback/Exception/assert/panic/关键字段)
+    **字节级原样保留**, 绝不因压缩而丢失"哪里出错了"的信号。
+  * **只压冗余** —— 重复行折叠为「行 ×N」、重复 JSON 结构折叠、大段空白/横幅折叠;
+    压缩的是冗余, 不是信息。
+  * **可逆 (CCR)** —— 原文按 sha1 缓存在内存, 需要时可按 token 取回完整原文
+    (retrieve), 压缩绝不不可逆地销毁数据。
+  * **fail-safe** —— 任何异常都回退到原文 (绝不因压缩器崩溃而丢工具输出)。
+  * **零依赖** —— 纯 stdlib (re / hashlib / collections), 不引入 headroom 等三方包。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+__all__ = ["compress_text", "retrieve_original", "CompressionResult", "Compressor"]
+
+# ---------------------------------------------------------------------------
+# 关键行识别: 这些行字节级保留 (压缩绝不丢"哪里出错了"的信号)
+# ---------------------------------------------------------------------------
+
+#: 关键行模式 (不区分大小写匹配; 命中即原样保留)。覆盖错误/崩溃/断言/安全信号。
+_CRITICAL_LINE_RE = re.compile(
+    r"(?i)"  # 忽略大小写
+    r"("
+    r"\bfatal\b|\bpanic\b|\berror\b|\bexception\b|\btraceback\b"
+    r"|\bassert(?:ion|ionerror)?\b|\babort\b|\bsegfault\b|\bcore dump\b"
+    r"|\bcritical\b|\bcaution\b|\bwarning:\b|\bfailed\b|\bfailure\b"
+    r"|\brefused\b|\bdenied\b|\bunauthorized\b|\btimeout\b|\btimed out\b"
+    r"|\bexit code\b|\bnon-?zero exit\b|\breturncode\b"
+    r"|\bat\s+\S+\.py:\d+"            # Python traceback 帧
+    r"|^\s*File\s+\""                  # Python traceback File 行
+    r"|\bstack (?:trace|overflow)\b"
+    r"|\bTODO\b|\bFIXME\b|\bXXX\b"     # 代码标记 (常是关键上下文)
+    r")"
+)
+
+#: 行首时间戳/进程号等前缀 (折叠重复行时会被归一化, 但关键行不受影响)。
+_TS_PREFIX_RE = re.compile(
+    r"^\s*(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?Z?\s+)?"
+    r"(?:\[[\w.-]+\]\s+)?"
+    r"(?:\d{2}:\d{2}:\d{2}\s+)?"
+)
+
+#: 纯空白 / 分隔横幅行 (可安全折叠)。
+_BLANK_OR_BANNER_RE = re.compile(r"^\s*(?:[-=*#_~]{3,})?\s*$")
+
+#: 一行内连续空白 (折叠时归一化, 但不改动关键行)。
+_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+
+
+@dataclass
+class CompressionResult:
+    """一次压缩的结果 (供调用方审计 / 统计)。"""
+
+    original: str
+    compressed: str
+    original_chars: int
+    compressed_chars: int
+    token: str                        # 取回原文用的 sha1 短 token
+    critical_lines_kept: int = 0      # 字节级保留的关键行数
+    repeated_lines_collapsed: int = 0 # 被折叠的重复行数
+    truncated: bool = False           # 是否因超长做了头尾截断
+
+    @property
+    def ratio(self) -> float:
+        """压缩比 (0~1, 越小压得越狠); 原文为空时返回 1.0。"""
+        if self.original_chars <= 0:
+            return 1.0
+        return self.compressed_chars / self.original_chars
+
+    def saved_chars(self) -> int:
+        return max(0, self.original_chars - self.compressed_chars)
+
+
+# ---------------------------------------------------------------------------
+# 压缩器
+# ---------------------------------------------------------------------------
+
+class Compressor:
+    """工具输出保真压缩器 (纯 stdlib, 可逆)。
+
+    用法::
+
+        c = Compressor(max_chars=4000)
+        result = c.compress(tool_output_text)
+        if result.token:
+            original = c.retrieve(result.token)  # 需要时可取回原文
+    """
+
+    def __init__(
+        self,
+        *,
+        max_chars: int = 6000,
+        keep_head: int = 40,
+        keep_tail: int = 25,
+        preserve_critical: bool = True,
+        collapse_repeats: bool = True,
+        cache_originals: bool = True,
+        cache_capacity: int = 256,
+    ) -> None:
+        """Args:
+            max_chars: 压缩后目标上限 (字符); 超过则做保关键行的头尾截断。
+            keep_head: 截断时保留头部行数 (开头通常是命令/上下文)。
+            keep_tail: 截断时保留尾部行数 (结尾通常是结果/总结)。
+            preserve_critical: 是否字节级保留关键行 (FATAL/ERROR/Traceback…)。
+            collapse_repeats: 是否折叠重复行 (日志/JSON 数组的核心冗余)。
+            cache_originals: 是否缓存原文以支持 retrieve (可逆)。长会话注意内存。
+            cache_capacity: 原文缓存容量 (LRU 上限, 防长跑内存膨胀)。
+        """
+        self.max_chars = max(200, int(max_chars))
+        self.keep_head = max(1, int(keep_head))
+        self.keep_tail = max(1, int(keep_tail))
+        self.preserve_critical = bool(preserve_critical)
+        self.collapse_repeats = bool(collapse_repeats)
+        self._cache: "Dict[str, str]" = {}
+        self._cache_order: List[str] = []
+        self._cache_originals = bool(cache_originals)
+        self._cache_capacity = max(16, int(cache_capacity))
+
+    # -- 公开入口 --
+
+    def compress(self, text: Any) -> CompressionResult:
+        """压缩一段工具输出文本。任何异常都回退原文 (fail-safe)。"""
+        original = text if isinstance(text, str) else ("" if text is None else str(text))
+        token = self._cache_original(original)
+        critical_kept = 0
+        collapsed = 0
+        truncated = False
+        try:
+            compressed, critical_kept, collapsed, truncated = self._compress_inner(original)
+        except Exception:  # noqa: BLE001 —— 压缩器绝不因自身异常丢工具输出
+            compressed = original
+        # 兜底: 压缩后反而更长 (罕见) → 用原文
+        if len(compressed) >= len(original):
+            compressed = original
+        return CompressionResult(
+            original=original,
+            compressed=compressed,
+            original_chars=len(original),
+            compressed_chars=len(compressed),
+            token=token,
+            critical_lines_kept=critical_kept,
+            repeated_lines_collapsed=collapsed,
+            truncated=truncated,
+        )
+
+    def retrieve(self, token: str) -> Optional[str]:
+        """按 token 取回压缩前的完整原文 (可逆 / CCR)。未缓存返回 None。"""
+        return self._cache.get(token)
+
+    # -- 内部: 缓存 (可逆) --
+
+    def _cache_original(self, original: str) -> str:
+        if not self._cache_originals or not original:
+            return ""
+        token = hashlib.sha1(original.encode("utf-8", "ignore")).hexdigest()[:12]
+        if token not in self._cache:
+            self._cache[token] = original
+            self._cache_order.append(token)
+            # 简易 LRU: 超容量淘汰最旧
+            while len(self._cache_order) > self._cache_capacity:
+                old = self._cache_order.pop(0)
+                self._cache.pop(old, None)
+        return token
+
+    # -- 内部: 压缩主流程 --
+
+    def _compress_inner(self, original: str) -> tuple:
+        """压缩主流程。返回 (压缩后文本, 关键行保留数, 折叠重复行数, 是否头尾截断)。"""
+        if not original.strip():
+            return original, 0, 0, False
+        lines = original.splitlines()
+        if not lines:
+            return original, 0, 0, False
+
+        # 1) 折叠重复行 + 逐行分类 (关键行保留标记)
+        if self.collapse_repeats:
+            lines, critical_kept, collapsed = self._collapse_lines(lines)
+        else:
+            critical_kept, collapsed = 0, 0
+            lines = list(lines)
+
+        # 2) 若仍超长 → 保关键行的头尾截断
+        truncated = False
+        text = "\n".join(lines)
+        if len(text) > self.max_chars:
+            lines, truncated = self._truncate_keeping_critical(lines)
+            text = "\n".join(lines)
+
+        # 3) 附加压缩标注 (让模型知道这是压缩后的, 需要可取回)
+        if truncated or collapsed:
+            note = self._footer(critical_kept, collapsed, truncated)
+            if len(text) + len(note) <= self.max_chars + len(note):
+                text = text + note
+        return text, critical_kept, collapsed, truncated
+
+    def _collapse_lines(self, lines: List[str]) -> tuple:
+        """折叠连续重复行 (归一化时间戳/空白后比较), 关键行原样保留。
+
+        返回 (新行列表, 关键行保留数, 折叠掉的重复行数)。
+        """
+        out: List[str] = []
+        critical_kept = 0
+        collapsed = 0
+        i = 0
+        n = len(lines)
+        while i < n:
+            line = lines[i]
+            is_critical = self.preserve_critical and bool(_CRITICAL_LINE_RE.search(line))
+            if is_critical:
+                out.append(line)  # 关键行字节级保留 (不归一化、不折叠)
+                critical_kept += 1
+                i += 1
+                continue
+            if _BLANK_OR_BANNER_RE.match(line):
+                # 连续空白/横幅折叠为一行
+                j = i
+                while j < n and _BLANK_OR_BANNER_RE.match(lines[j]):
+                    j += 1
+                if j - i > 1:
+                    collapsed += (j - i - 1)
+                out.append(lines[i])
+                i = j
+                continue
+            # 归一化后比较连续重复 (日志行常只差时间戳/数字)
+            norm = self._normalize(line)
+            j = i + 1
+            while j < n:
+                if _CRITICAL_LINE_RE.search(lines[j]) if self.preserve_critical else False:
+                    break  # 关键行打断重复段 (绝不折叠进重复)
+                if self._normalize(lines[j]) != norm or not norm:
+                    break
+                j += 1
+            run = j - i
+            if run > 2 and norm:
+                # 折叠: 保留首行 + 计数标注
+                out.append(f"{lines[i].rstrip()}\n…[以上相同的行重复 {run} 次, 已折叠]")
+                collapsed += run - 1
+            else:
+                out.extend(lines[i:j])
+            i = j
+        return out, critical_kept, collapsed
+
+    @staticmethod
+    def _normalize(line: str) -> str:
+        """归一化一行用于重复比较: 去时间戳/进程前缀 + 折叠空白 + 去尾空白。"""
+        stripped = _TS_PREFIX_RE.sub("", line)
+        stripped = _MULTI_SPACE_RE.sub(" ", stripped)
+        return stripped.strip()
+
+    def _truncate_keeping_critical(self, lines: List[str]) -> tuple:
+        """超长时保关键行的头尾截断: 头 keep_head + 尾 keep_tail, 中间折叠。
+
+        中间被折叠处若有关键行, 关键行会"顶穿"折叠被保留 (逐段扫描)。
+        """
+        if len(lines) <= self.keep_head + self.keep_tail:
+            return lines, False
+        head = lines[: self.keep_head]
+        tail = lines[-self.keep_tail:]
+        middle = lines[self.keep_head: -self.keep_tail]
+        kept_middle = [ln for ln in middle
+                       if self.preserve_critical and _CRITICAL_LINE_RE.search(ln)]
+        result = list(head)
+        if kept_middle:
+            result.append(f"…[中间 {len(middle)} 行已折叠, 保留其中 "
+                          f"{len(kept_middle)} 行关键信息]")
+            result.extend(kept_middle)
+        else:
+            result.append(f"…[中间 {len(middle)} 行已折叠]")
+        result.extend(tail)
+        return result, True
+
+    @staticmethod
+    def _footer(critical_kept: int, collapsed: int, truncated: bool) -> str:
+        parts = []
+        if collapsed:
+            parts.append(f"折叠 {collapsed} 行重复")
+        if critical_kept:
+            parts.append(f"保留 {critical_kept} 行关键信息")
+        if truncated:
+            parts.append("已头尾截断")
+        if not parts:
+            return ""
+        return f"\n…[已保真压缩: {' · '.join(parts)}]"
+
+
+# ---------------------------------------------------------------------------
+# 模块级便捷入口 (无状态; 需要可逆时用 Compressor 实例)
+# ---------------------------------------------------------------------------
+
+_DEFAULT = Compressor()
+
+
+def compress_text(text: Any, *, max_chars: int = 6000) -> CompressionResult:
+    """便捷压缩 (使用默认无状态压缩器; 不缓存原文)。
+
+    需要可逆 (retrieve 原文) 时请用 :class:`Compressor` 实例。
+    """
+    c = Compressor(max_chars=max_chars, cache_originals=False)
+    return c.compress(text)
+
+
+def retrieve_original(token: str) -> Optional[str]:
+    """按 token 取回原文 (仅对缓存型 Compressor 有效; 便捷入口不缓存故总返回 None)。"""
+    return _DEFAULT.retrieve(token)

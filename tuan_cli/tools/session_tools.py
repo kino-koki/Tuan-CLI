@@ -16,6 +16,8 @@ from typing import Any, Dict, List
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
+# todo 状态集合/图标单一真源 (见 _todo_shared.py), 避免与 todo_tool.py 各写一遍漂移。
+from ._todo_shared import TODO_STATUSES as _TODO_STATUSES, TODO_STATUS_ICONS
 
 import logging
 log = logging.getLogger(__name__)
@@ -53,8 +55,6 @@ def _archive_plan(ctx: ToolContext, plan_text: str) -> str:
     except Exception as exc:  # noqa: BLE001
         log.debug("_archive_plan(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
         return ""
-
-_TODO_STATUSES = ("pending", "in_progress", "completed")
 
 
 def _set_plan_mode(ctx: ToolContext, on: bool) -> None:
@@ -104,7 +104,7 @@ def _todo_read_handler(ctx: ToolContext, **_kwargs: Any) -> str:
     todos: list[dict[str, Any]] = getattr(ctx, "todos", None) or []
     if not todos:
         return "(任务清单为空)"
-    icons = {"pending": "☐", "in_progress": "◔", "completed": "☑"}
+    icons = TODO_STATUS_ICONS
     lines = [f"{icons.get(t['status'], '☐')} [{t['status']}] {t['content']}" for t in todos]
     done = sum(1 for t in todos if t["status"] == "completed")
     lines.append(f"进度: {done}/{len(todos)}")

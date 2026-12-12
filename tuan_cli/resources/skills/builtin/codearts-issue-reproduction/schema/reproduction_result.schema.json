@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ReproductionResult",
+  "description": "Schema for recording the result and analysis of an issue reproduction attempt, including explicit execution evidence paths.",
+  "type": "object",
+  "required": [
+    "issue_number",
+    "brt_path",
+    "run_cmd_path",
+    "evidence_path",
+    "reproduction_result",
+    "reproduction_analysis"
+  ],
+  "properties": {
+    "issue_number": {
+      "type": "string",
+      "description": "Identifier of the issue being reproduced (must match issue workspace directory name)."
+    },
+
+    "brt_path": {
+      "type": "string",
+      "description": "Filesystem path to the reproduction test case used to trigger the issue."
+    },
+
+    "run_cmd_path": {
+      "type": "string",
+      "description": "Filesystem path to the script or command file used to execute the reproduction test."
+    },
+
+    "evidence_path": {
+      "description": "Path(s) to execution evidence file(s) that directly demonstrate whether the defect is reproduced (e.g., key stdout log, structured finding report, diagnostic output).",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+
+    "reproduction_result": {
+      "type": "string",
+      "enum": [
+        "REPRODUCED",
+        "NOT_REPRODUCED",
+        "INCONCLUSIVE"
+      ],
+      "description": "Outcome of the reproduction attempt."
+    },
+
+    "reproduction_analysis": {
+      "type": "string",
+      "description": "Evidence-grounded explanation of the reproduction outcome, explicitly referencing the listed evidence_path file(s)."
+    },
+    "brt_type": {
+      "type": "string",
+      "description": "The reproduction strategy：WHITE_BOX or BLACK_BOX."
+    }
+  },
+  "additionalProperties": false
+}

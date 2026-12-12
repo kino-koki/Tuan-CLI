@@ -87,6 +87,22 @@ def test_hard_redline_cannot_be_taught_safe_even_after_training():
     assert r["reason"] == "hard_redline_immutable"
 
 
+def test_redline_guard_fails_closed_when_rule_layer_unavailable(monkeypatch):
+    # fail-closed 回归: 规则层不可用/抛错时无法证明命令「不是」硬红线, 因此按红线
+    # 处理并拒绝 safe 标签。若退化为 fail-open, 规则层故障期间一条真实红线命令一旦
+    # 被打上 safe 标签, 学习器就会把它逐步学成安全 (投毒方向)。
+    l = SecurityLearner()
+    import tuan_cli.ext.safety_engine as se
+
+    def _boom(_cmd: str) -> bool:
+        raise RuntimeError("rule layer unavailable")
+
+    monkeypatch.setattr(se, "is_hard_redline", _boom)
+    r = l.observe("echo definitely-benign", "safe", source="cli")
+    assert r["updated"] is False
+    assert r["reason"] == "hard_redline_immutable"
+
+
 def test_training_rejected_rolls_back_weights(tmp_path):
     l = SecurityLearner()
     before = l.weights

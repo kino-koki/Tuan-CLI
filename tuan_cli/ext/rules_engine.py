@@ -90,7 +90,7 @@ def _tokenize(expr: str) -> list:
 class _Parser:
     """递归下降: or -> and -> not -> compare -> primary。"""
 
-    def __init__(self, toks: list):
+    def __init__(self, toks: list) -> None:
         self.toks = toks
         self.pos = 0
 

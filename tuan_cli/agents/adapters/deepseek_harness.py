@@ -2,6 +2,13 @@
 
 调用方式: `dsh --prompt "<prompt>"` (DeepSeek Harness 是当前的编码代理运行环境)。
 输出: 文本流 (stdout); 有 subagent / workflow 能力, 适合复杂编排。
+
+边界说明 (诚实记录): 本适配器是**委派桥** (把任务交给本机 `dsh` CLI 执行), 不是
+原生工具融入。原因: 截至本版本, `dsh` 不在 PATH (本机为编译打包的 Electron 应用),
+**无可验证的开源 CLI 命令面**。对齐其能力只能反编译或推测命令面 —— 前者项目不做,
+后者会编造。因此这里只保留最小委派桥, 不像 CodeX-CLI (真开源, 见
+``tools/codex_native.py``) 那样融入为原生工具。若 dsh 未来发布可验证的开源 CLI,
+可据其 ``--help`` 补齐原生工具面。
 """
 from __future__ import annotations
 

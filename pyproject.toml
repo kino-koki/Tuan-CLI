@@ -155,6 +155,28 @@ tuan_cli = [
     "resources/skills/**/*",
 ]
 
+[tool.ruff]
+# 纯正确性门禁 (非风格统一器): 只把「真 bug 类」规则作为 CI 硬门禁,
+# 避免在 33 万行存量代码上制造海量风格 churn。当前唯一硬门禁是 F821
+# (undefined-name) —— 未定义名是真实 NameError 隐患, 已全仓清零 (见 git)。
+# F401/F811/F541/F841 等存量项不设门禁, 逐步清理, 不阻断 CI。
+target-version = "py310"
+line-length = 100
+extend-exclude = [
+    ".venv", ".git", ".mypy_cache", ".pytest-tmp", "__pycache__",
+    "Tuan-App", "dist", "dist_check",
+]
+
+[tool.ruff.lint]
+# 硬门禁规则集: 只收「确定性 bug」类。
+#   F821 undefined-name            —— 真实 NameError 隐患 (已清零)
+# 追加规则请先在本地全量跑一遍确认存量可控, 再放入本列表。
+select = ["F821"]
+
+[tool.ruff.lint.per-file-ignores]
+# 技能脚本以「独立 applet」形式 bundle, 允许运行期动态注入名字, 放宽未定义名检查。
+"resources/skills/**" = ["F821"]
+
 [tool.mypy]
 # 运行期最低支持 3.10; 类型检查目标取 3.12, 因为环境里的 numpy 2.x / Pillow
 # stub 使用了 3.12 的 ``type`` 语句, 以 3.10 解析会在检查任何项目代码之前

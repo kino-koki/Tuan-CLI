@@ -18,6 +18,8 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
+from .loop_guard import LoopGuard, LoopVerdict, TurnObservation
+
 if TYPE_CHECKING:
     from .agent import Agent
 
@@ -208,6 +210,13 @@ class ReActLoop(LoopProvider):
         agent._continue_nudges = 0
         continue_nudge_max = int(agent.config.get("fusion.continue_nudge_max", 3) or 0)
 
+        # 循环守卫 (LoopGuard): 检测"原地打转/反复横跳"—— 同工具同参数反复、
+        # 输出签名连续相同、A→B→A 振荡, 而非真正推进。命中则注入纠偏指令让模型
+        # 换路, 而不是空转到 max_iter。可用 agent.loop_guard_enabled=False 关闭。
+        guard = None
+        if getattr(agent, "loop_guard_enabled", True):
+            guard = LoopGuard()
+
         for iteration in range(1, max_iter + 1):
             if agent._cancel_event.is_set():
                 break
@@ -286,6 +295,40 @@ class ReActLoop(LoopProvider):
                 agent, tool_calls, on_tool=on_tool, on_tool_result=on_tool_result,
                 on_token=on_token,
             )
+
+            # 循环守卫: 喂本轮观测, 检测"原地打转/反复横跳"。命中则注入纠偏指令
+            # (让模型换路), 而非空转到 max_iter。连续纠偏仍无效则放弃纠偏 (交 max_iter 兜底),
+            # 避免纠偏本身死循环。
+            if guard is not None:
+                _out = msg_dict.get("content", "") or ""
+                try:
+                    check = guard.observe(TurnObservation(
+                        output=_out,
+                        tool_calls=[
+                            (tc.get("function", {}).get("name", ""),
+                             tc.get("function", {}).get("arguments", ""))
+                            for tc in tool_calls
+                        ],
+                    ))
+                except Exception as exc:  # noqa: BLE001 - 守卫失败不影响主循环
+                    log.debug("LoopGuard.observe 失败已忽略: %s", exc)
+                    check = None
+                if check is not None and check.needs_correction:
+                    agent._loop_corrections = getattr(agent, "_loop_corrections", 0) + 1
+                    if agent._loop_corrections > 5:
+                        # 连续纠偏仍卡住 → 停止纠偏, 交 max_iter 兜底 (不空转)
+                        log.debug("LoopGuard 连续纠偏超限, 停止纠偏")
+                    else:
+                        hint = getattr(check, "correction_hint", "") or ""
+                        agent._session_append("loop_correction",
+                                              verdict=check.verdict.value,
+                                              evidence=getattr(check, "evidence", ""))
+                        agent.messages.append({"role": "user", "content":
+                            f"[循环守卫] 检测到可能在原地打转 ({check.verdict.value})。"
+                            f"{hint}\n请换一个思路或方案继续完成任务, 不要重复刚才的做法。"})
+                        if on_token:
+                            on_token(f"\n[循环守卫] 检测到原地打转, 已注入纠偏提示。\n")
+                        continue
 
         # 达到最大迭代
         if not answer and iteration >= max_iter:
@@ -385,8 +428,12 @@ class PlannerExecuteLoop(LoopProvider):
     def _plan(self, agent: Agent, task: str, on_token: Any = None) -> str:
         """用强模型规划任务步骤。"""
         plan_prompt = (
-            f"请把下面的任务拆解成清晰的执行步骤 (3-8 步), 每步一行, 以数字编号。\n"
-            f"只输出步骤列表, 不要解释。\n\n任务: {task}"
+            "你是资深工程师, 负责把任务拆解成可执行计划。要求:\n"
+            "1. 拆成 3-8 个**具体可执行**的步骤, 每步一行, 以数字编号 (1. / 2. / 3.)。\n"
+            "2. 每步写清『做什么 + 在哪个文件/位置 + 完成标准』, 避免空泛 (如只写『分析代码』)。\n"
+            "3. 步骤按依赖顺序排列 (前一步的产出是后一步的输入); 有风险或易错的步骤标注注意点。\n"
+            "4. 只输出编号步骤列表, 不要额外解释或寒暄。\n\n"
+            f"任务: {task}"
         )
         try:
             # 尝试用 worker 模型规划 (如果配置了)

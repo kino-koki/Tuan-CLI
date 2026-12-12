@@ -1,6 +1,6 @@
 """深度融入 - Web GUI 测试工具 (Python 重写 ZCode 的 web-gui-tester 能力)。
 
-从 ZCode (G:\\ZCODE) 的 browser-use-plugin / web-gui-tester 反编译提取,
+从 ZCode (G:\\ZCODE) 的 browser-use-plugin / web-gui-tester 参考提取,
 用 Python 原生重写:
 - Web 页面 GUI 测试 (表单/按钮/交互验证)
 - HTML 元素检查 (CSS 选择器)
@@ -108,7 +108,7 @@ def web_gui_test(url: str, test_actions: str,
                                                     "expected": text, "actual": content})
                             elif step == "screenshot":
                                 shot = action.get("name", f"step_{i}.png")
-                                shot_path = _resolve_output(ctx, shot, shot)
+                                shot_path = _resolve_output(None, shot, shot)
                                 await page.screenshot(path=str(shot_path))
                                 results.append({"step": f"screenshot#{i}",
                                                 "status": "pass", "file": str(shot_path)})
@@ -139,7 +139,7 @@ def web_gui_test(url: str, test_actions: str,
 
         report_str = asyncio.run(_run())
         # 保存报告
-        out_path = _resolve_output(ctx, output, "gui_test_report.json")
+        out_path = _resolve_output(None, output, "gui_test_report.json")
         out_path.write_text(report_str, encoding="utf-8")
         return f"GUI 测试完成 (报告: {out_path})\n{report_str}"
     except Exception as exc:  # noqa: BLE001
@@ -221,7 +221,7 @@ _TOOL_SPECS = [
 
 
 class WebGuiPlugin(Plugin):
-    """Web GUI 测试插件: 从 ZCode web-gui-tester 反编译能力, Python 原生重写。"""
+    """Web GUI 测试插件: 从 ZCode web-gui-tester 参考能力, Python 原生重写。"""
 
     name = "deep_integration.web_gui"
     requires = ["tool_registry"]

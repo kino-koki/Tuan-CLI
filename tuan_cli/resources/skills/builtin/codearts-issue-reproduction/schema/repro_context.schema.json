@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "repro_context.schema.json",
+  "description": "Minimal schema for API-call reproduction context. Captures the carrier type, API entry point, invocation shape (no concrete values), required setup hints, and minimal evidence/template references.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dti_type", "carrier_type", "entry_point"],
+  "properties": {
+    "dti_type": {
+      "type": "string",
+      "const": "API_CALL"
+    },
+    "carrier_type": {
+      "type": "string",
+      "enum": ["MINIMAL_MAIN", "MINIMAL_SCRIPT", "MINIMAL_TEST_HARNESS", "REPL_DRIVER"],
+      "description": "What artifact form invokes the API."
+    },
+    "entry_point": {
+      "type": "string",
+      "minLength": 1,
+      "description": "API identifier (prefer fully-qualified), e.g., com.pkg.Class#method or module.func."
+    },
+    "invocation_shape": {
+      "type": "array",
+      "description": "High-level call shape only (e.g., ctor + method call). MUST NOT include concrete argument values.",
+      "items": { "type": "string" }
+    },
+    "required_setup": {
+      "type": "array",
+      "description": "Executable setup steps implied by the issue (init/config loading). No secrets/credentials.",
+      "items": { "type": "string" }
+    },
+
+    "evidence_sources": {
+      "type": "array",
+      "description": "Evidence references used to determine entry_point/invocation_shape (e.g., analysis_results.json, stacktrace, repo file paths).",
+      "items": { "type": "string" }
+    },
+    "template_paths": {
+      "type": "array",
+      "description": "Repo-local test/example files discovered as invocation templates (paths).",
+      "items": { "type": "string" }
+    },
+    "selected_template_path": {
+      "type": "string",
+      "description": "The chosen template path to mimic (if any).",
+      "minLength": 1
+    }
+  }
+}

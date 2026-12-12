@@ -687,6 +687,15 @@ class ToolRegistry:
             args = json.loads(arguments_json) if arguments_json else {}
         except json.JSONDecodeError as exc:
             return ToolResult(status="error", content=f"[错误] 工具参数不是合法 JSON: {exc}", tool_name=name)
+        # 参数必须是 JSON 对象: 模型偶发传数组/字符串 (如把 {"path":"x"} 写成 ["x"]),
+        # 直接 **args 会报难懂的 "argument after ** must be a mapping"。给明确提示让其自校正。
+        if not isinstance(args, dict):
+            return ToolResult(
+                status="error",
+                content=(f"[错误] 工具 {name} 的参数必须是 JSON 对象 ({{...}}), "
+                         f"收到的是 {type(args).__name__}。请用正确的 {{键:值}} 格式重试。"),
+                tool_name=name,
+            )
         # Stage 0: Schema 参数过滤 —— 丢弃 schema 未声明的未知参数, 避免 handler 收到
         # 意外 kwargs 直接 TypeError (模型误传参数时优雅降级, 而非崩溃)。
         # 对标 Claude Code: 工具调用层对未知参数静默忽略, 不阻塞执行。

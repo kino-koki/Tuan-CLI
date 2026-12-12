@@ -28,7 +28,7 @@ class IpcError(Exception):
 class IpcClient:
     """JSONL IPC 客户端, 与 Python 引擎对话"""
 
-    def __init__(self, engine_name: str, engine_path: Optional[str] = None):
+    def __init__(self, engine_name: str, engine_path: Optional[str] = None) -> None:
         self.engine_name = engine_name
         self.engine_path = engine_path
         self.proc: Optional[subprocess.Popen] = None
@@ -294,7 +294,7 @@ class IpcClient:
 class ExternalEngineManager:
     """外部引擎管理器 - 供 CLI 和工具层使用"""
 
-    def __init__(self, config: Optional[dict[str, Any]] = None):
+    def __init__(self, config: Optional[dict[str, Any]] = None) -> None:
         self.clients: dict[str, IpcClient] = {}
         self.config = config or {}
         with _manager_lock:

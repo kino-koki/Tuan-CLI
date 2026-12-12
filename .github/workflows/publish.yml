@@ -1,9 +1,19 @@
-name: Publish to PyPI
+name: Release
 
+# 发布策略 (维护者决定):
+#   - 推送 `v*` tag → 构建产物 + 生成 SBOM + 建 GitHub Release (附 wheel/sdist/SBOM)。
+#   - **不再**在 tag 推送时自动发布 PyPI (PyPI 上传不可逆)。
+#   - 需要发 PyPI 时, 手动触发本 workflow 并勾选 publish_to_pypi。
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_to_pypi:
+        description: '同时发布到 PyPI (不可逆, 谨慎勾选)'
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -16,6 +26,14 @@ jobs:
           python-version: '3.11'
       - name: Install build tools
         run: pip install build
+      - name: Install package (for release gates)
+        # 版本门禁与 SBOM 生成器都需要 tuan_cli 可导入。
+        run: pip install -e .
+      - name: Gate - release tag matches package version
+        # 仅在 tag 触发时校验: tag 与权威版本不一致则卡住 (防止打错版本)。
+        # workflow_dispatch 触发时 ref 可能是分支, 跳过该门禁。
+        if: github.ref_type == 'tag'
+        run: python scripts/verify_doc_numbers.py --check-tag "${{ github.ref_name }}"
       - name: Build sdist and wheel
         run: python -m build
       - name: Upload artifacts
@@ -23,14 +41,52 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: Build SBOM (SPDX)
+        # 供应链清单随发布产出; 生成器即 `tuan harden sbom`。
+        run: python -m tuan_cli harden sbom --out sbom.spdx.json
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.spdx.json
 
-  publish:
-    name: Publish to PyPI
+  release:
+    name: Create GitHub Release
     needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Download SBOM
+        uses: actions/download-artifact@v4
+        with:
+          name: sbom
+          path: sbom/
+      - name: Create/attach GitHub release
+        # tag 推送时可能尚未创建 Release, 故先确保存在再上传; --clobber 让重跑幂等。
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$tag" --verify-tag --generate-notes
+          fi
+          gh release upload "$tag" sbom/sbom.spdx.json dist/* --clobber
+
+  pypi:
+    name: Publish to PyPI (manual, opt-in)
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_to_pypi
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      id-token: write  # trusted publishing
+      id-token: write   # trusted publishing
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v4
