@@ -27,13 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`IpcClient` 启动失败闭合**：子进程「启动即退出」立即失败（带 rc 与脱敏后的
   stderr 尾部），并常驻排空 stderr 防管道缓冲死锁；旧实现崩溃引擎要干等
   60s×3 重试并把整套件拖过超时线。
+- **安全评分热路径 30×**（`ext/safety_score.py`）：模式库 513 条 CRITICAL 超过
+  `re` 的 512 条内部缓存上限，旧实现每条 shell 命令重新编译 600+ 条模式
+  （实测 **350ms/命令**，200 次评分 70s）；改为模块级编译缓存后 **11.5ms/命令**
+  （200 次 2.3s，**30.6×**），判定结果由回归锁定不变。
 - **委派守卫 Windows 六处修复**（`guard/`）：`_pid_alive` 捕获 WinError 87
   （旧实现让异常逃逸 → `guard_env` 静默退化为不注入任何 guard 环境）；
   `guard_dir()` 改用 `tempfile.gettempdir()`（`Path("/tmp")` 与 Git Bash 的
   `/tmp` 不是同一目录）；包装器注入 `PYTHONPATH`（任意 cwd 可 `-m tuan_cli`）；
   `.exe` 后缀识别为 bash（内联脚本交给 BASH_ENV 逐条裁决）；包装器裁决用
   用户输入的命令名而非解析后的绝对路径（否则所有 PATH 工具被判
-  E-UNREVIEWED-EXEC）；shim 清理自己的临时文件时不再触发一次假拒绝。
+  E-UNREVIEWED-EXEC）；shim 清理自己的临时文件时不再触发一次假拒绝；
+  broker `allow_path` 与客户端默认目录对齐并做 `normcase`（盘符大小写）。
 - **知识库/RAG**：`ApiEmbedding` 按 `batch_size` 分片请求（端点 input 上限），
   按 `index` 还原顺序并校验条数；`KnowledgeBase.retrieve()` 在嵌入端点不可用时
   降级为空结果而不是把异常抛进对话主流程。
@@ -43,10 +48,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   会话文件在列举与读取之间被删除时容错；`FastFileIndex` 对坏缓存（合法 JSON
   但非对象）、只读缓存目录、workspace 外路径全部安全降级；图片编码先 `stat`
   再读（旧实现先整文件读入再判大小）。
+- **`tuan gh` / 媒体客户端**：`gh` 子进程输出用 `errors="replace"` 解码
+  （中文 Windows 的 GBK 提示不再抛 UnicodeDecodeError）；`build_argv` 在
+  Windows 剥掉 `shlex` 保留的外层引号（否则 gh 收到字面引号）；扩散客户端
+  multipart 结束分隔符去掉多余的 CRLF（严格解析器会看到一个空 part）。
 - **测试**：新增 `test_ipc_client_robustness.py` / `test_cron_panel.py` /
   `test_cron_schedule_jump.py` / `test_knowledge_embeddings.py` /
-  `test_session_store_fork.py`，并扩充 audit/vision/guard/fast-index 回归；
-  守卫与变更模块组合批次 600+ 用例通过。
+  `test_session_store_fork.py` / `test_safety_score_cache.py`，并扩充
+  audit/vision/guard/fast-index 回归；守卫与变更模块组合批次 516+ 用例通过
+  （唯一剩余失败为 HEAD 已有的 MagicMock-kernel 沙箱回落用例）。
 
 ### 2026-12-12 · B9 otel_metrics 收尾：标准 OTel exporter 接线 + 可达性
 

@@ -48,14 +48,19 @@ def test_baseline_contains_new_faces():
         assert base["faces"][name] == collect_contract(ROOT)["faces"][name]
 
 
+def _face_total(faces: dict) -> int:
+    return sum(len(v) if isinstance(v, list) else sum(len(x) for x in v.values())
+               for v in faces.values())
+
+
 def test_total_item_count(contract):
-    total = sum(len(v) if isinstance(v, list)
-                else sum(len(x) for x in v.values())
-                for v in contract["faces"].values())
-    assert total == 684, total
-    assert len(contract["faces"]["tool_protocol"]) == 282
-    assert len(contract["faces"]["persistence_formats"]) == 19
-    assert len(contract["faces"]["ecosystem_bridge"]) == 15
+    # 现场契约必须与冻结快照逐面一致 (只增不改)。总数随合法新增端点增长,
+    # 故不硬编码具体数字 (那会在每次新增后误报), 只断言「与基线一致」。
+    baseline = load_baseline(ROOT)
+    assert _face_total(contract["faces"]) == _face_total(baseline["faces"])
+    assert _face_total(contract["faces"]) > 0
+    for face in NEW_FACES:
+        assert contract["faces"][face] == baseline["faces"][face]
 
 
 def test_new_faces_extraction_is_deterministic(contract):

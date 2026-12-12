@@ -396,6 +396,18 @@ def register_kernel_models(sub: Any) -> None:
     )
     pgd.add_argument("--limit", type=int, default=20, help="日志条数 (默认 20)")
     pgd.add_argument("--json", action="store_true", help="输出 JSON (CI/SIEM 消费)")
+    # mcp oauth: MCP OAuth 生命周期 (DCR + 授权码 + 刷新) — B6 mcp_oauth
+    poa = psub.add_parser(
+        "oauth", help="MCP OAuth 生命周期: register/url/token/refresh/status/logout"
+    )
+    poa.add_argument(
+        "oauth_action", choices=["register", "url", "token", "refresh", "status", "logout"],
+        help="oauth 动作",
+    )
+    poa.add_argument("--name", default=None, help="已配置的 MCP server 名 (取其 URL)")
+    poa.add_argument("--url", default=None, help="MCP server 根 URL (直接指定)")
+    poa.add_argument("--code", default=None, help="授权回调 code (token 动作)")
+    poa.add_argument("--verifier", default=None, help="PKCE code_verifier (token 动作)")
     # mcp policy: MCP server 信任分级策略只读面 (第 108 个独特功能)
     ppol = psub.add_parser(
         "policy", help="MCP server 信任分级策略只读面: tier/权限域/是否锁定 (fail-closed)"

@@ -310,7 +310,12 @@ def test_run_shell_timeout_executes_once(tuan_home, tmp_path):
     )
     kernel = MagicMock()
     config = MagicMock()
-    config.get = lambda k, d=None: {"tools.shell.timeout": 10}.get(k, d)
+    # 本测试只验证「超时只执行一次」, 与脚本自动隔离正交: 关掉隔离,
+    # 让命令走本地 Popen 超时路径 (隔离路径有独立测试)。
+    config.get = lambda k, d=None: {
+        "tools.shell.timeout": 10,
+        "sandbox.auto_isolate_scripts": False,
+    }.get(k, d)
     kernel.get = lambda s: config if s == "config" else None
     ctx = ToolContext(kernel=kernel, workspace=str(tmp_path), yolo=False)
     # 严格模式会在 headless 下拦截非良性命令; 本测试验证的是「超时只执行一次」,

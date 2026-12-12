@@ -144,10 +144,46 @@ def is_remote_config(config: Any) -> bool:
     return _cfg_get(config, "transport") in ("http", "sse")
 
 
-def build_remote_headers(config: Any, env_lookup: Optional[Callable[[str], str]] = None) -> Optional[dict[str, str]]:
-    """构造远程（http/sse）请求头，注入 bearer token。"""
+def build_remote_headers(config: Any, env_lookup: Optional[Callable[[str], str]] = None,
+                         home: Optional[Any] = None) -> Optional[dict[str, str]]:
+    """构造远程（http/sse）请求头，注入 bearer token 或 OAuth access_token。
+
+    优先级:
+      1. ``auth == "oauth"`` -> 从 ``McpOAuthManager`` 的 token store 读
+         access_token 注入 ``Authorization: Bearer <access_token>``;
+      2. ``bearerTokenEnvVar`` -> 读环境变量值注入 ``Authorization: Bearer``;
+      3. 其余情况只带显式 ``headers``。
+    OAuth 时若 token store 缺失 (未登录), 注入空 Authorization (让 server 401,
+    由上层触发 OAuth 流程), 不静默吞错。
+    ``home`` 供测试注入临时 token store 根; 缺省走 ``home_dir()``。
+    """
     env_lookup = env_lookup or (lambda n: os.environ.get(n) or "")
     headers: dict[str, str] = dict(_cfg_get(config, "headers") or {})
+    auth_mode = _cfg_get(config, "auth")
+    if auth_mode == "oauth":
+        try:
+            from ...ports.oauth.mcp_oauth import (
+                McpOAuthConfig,
+                McpOAuthManager,
+                mcp_oauth_token_path,
+            )
+
+            url = str(_cfg_get(config, "url") or "")
+            token_path = str(mcp_oauth_token_path(url, home=home))
+            meta = dict(_cfg_get(config, "oauth") or {})
+            mgr = McpOAuthManager(McpOAuthConfig(
+                server_root=url,
+                oauth_metadata=meta,
+                token_store_path=token_path,
+            ))
+            token = mgr.get_valid_token()
+            access = token.access_token
+        except Exception:
+            access = ""
+        headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
+        if access:
+            headers["Authorization"] = f"Bearer {access}"
+        return headers or None
     token_env = _cfg_get(config, "bearerTokenEnvVar")
     if token_env is not None:
         token = env_lookup(token_env)

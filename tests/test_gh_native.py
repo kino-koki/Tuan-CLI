@@ -176,3 +176,38 @@ def test_auth_failure_detector():
 def test_rest_fallback_flag_shown_in_no_gh():
     gh = NativeGH(gh_path="")
     assert gh.version() == "gh 未安装"
+
+def test_build_argv_strips_quotes():
+    """Windows posix=False 会保留引号, 交给 gh 前必须剥掉外层引号。"""
+    import os
+    from tuan_cli.gh.native import build_argv
+
+    if os.name == "nt":
+        assert build_argv('issue create --title "hello world"') == [
+            "issue", "create", "--title", "hello world"]
+        assert build_argv('api "repos/a/b"') == ["api", "repos/a/b"]
+    else:
+        assert build_argv("issue create --title 'hello world'") == [
+            "issue", "create", "--title", "hello world"]
+    assert build_argv("   ") == []
+
+
+def test_runner_default_uses_replace_errors(monkeypatch):
+    """中文 Windows 的 gh 输出可能是 GBK: 必须替换解码而不是抛异常。"""
+    import tuan_cli.gh.native as N
+
+    seen: dict = {}
+
+    class _P:
+        returncode = 0
+        stdout = "ok"
+        stderr = ""
+
+    def fake_run(argv, **kw):
+        seen.update(kw)
+        return _P()
+
+    monkeypatch.setattr(N.subprocess, "run", fake_run)
+    rc, out, err = N._runner_default(["gh"], timeout=5, env={})
+    assert (rc, out, err) == (0, "ok", "")
+    assert seen.get("errors") == "replace"

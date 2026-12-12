@@ -47,9 +47,13 @@ class GHNotInstalledError(RuntimeError):
 
 
 def _runner_default(argv: list[str], timeout: Optional[int] = 300, env: Optional[dict] = None) -> tuple[int, str, str]:
-    """默认: 直接派生 gh, 捕获输出 (text), 返回 (rc, stdout, stderr)。"""
+    """默认: 直接派生 gh, 捕获输出 (text), 返回 (rc, stdout, stderr)。
+
+    ``errors="replace"``: 中文 Windows 上 gh 的本地化提示/系统错误可能是 GBK,
+    严格 utf-8 解码会让整条 gh 命令抛 UnicodeDecodeError 而不是返回退出码。
+    """
     proc = subprocess.run(argv, capture_output=True, text=True,
-                          timeout=timeout, env=env)
+                          errors="replace", timeout=timeout, env=env)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -213,6 +217,22 @@ def _install_hint() -> str:
 
 
 def build_argv(cmd: str) -> list[str]:
-    """把一行 ``gh ...`` 命令切分成 argv (简单健壮的分词, 兼容引号)。"""
+    """把一行 ``gh ...`` 命令切分成 argv (简单健壮的分词, 兼容引号)。
+
+    Windows 下 ``shlex.split(posix=False)`` 会**保留**引号 (``'"a b"'``),
+    把带引号的 token 原样交给 gh 会让它收到字面引号。这里在非 POSIX 模式下
+    额外剥掉成对的外层引号, 同时保留反斜杠路径不被当转义符。
+    """
     import shlex
-    return shlex.split(cmd, posix=os.name != "nt") if cmd.strip() else []
+    text = cmd.strip()
+    if not text:
+        return []
+    parts = shlex.split(text, posix=os.name != "nt")
+    if os.name != "nt":
+        return parts
+    out: list[str] = []
+    for p in parts:
+        if len(p) >= 2 and p[0] == p[-1] and p[0] in ("'", '"'):
+            p = p[1:-1]
+        out.append(p)
+    return out

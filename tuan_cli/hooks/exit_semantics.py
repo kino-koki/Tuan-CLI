@@ -228,10 +228,14 @@ NOTIFY_ONLY_EVENTS: frozenset[str] = frozenset(
 NO_LOCAL_LIFECYCLE: frozenset[str] = frozenset({
     "FileChanged",       # 无文件监视器 / CLAUDE_ENV_FILE watch list
     "TeammateIdle",      # 无 agent team 编排
-    "SubagentStart",     # ports/protocol 有事件类，但生产侧无派发点
     "UserPromptExpansion",  # 无 prompt 展开机制
     "MessageDisplay",    # TUI render 层，本轮不接（避免渲染循环副作用）
 })
+# B3 续轮 XVII 纠偏：SubagentStart 原列在 NO_LOCAL_LIFECYCLE（注释「生产侧无
+# 派发点」），但 ``core/background.py::BackgroundRunner`` 的后台子代理是**真实
+# 子代理**，``_work()`` 已真跑 ``run_notify("SubagentStart", ...)`` —— 登记与
+# 事实不符（同 A′ 自查修正禁止的「WIRED 与 NO_LOCAL 有交集」类矛盾，只是这次
+# NO_LOCAL 未及时更新）。已移出，改由 ``lifecycle.LIFECYCLE_WIRED_EVENTS`` 登记。
 # A′ 自查修正：初版把 ``PostModelSwitch`` 也列进 NO_LOCAL_LIFECYCLE，
 # 但同一轮又在 ``KernelAcpBridge.set_model`` 真接了它 —— 自相矛盾，
 # validate() 立刻报「WIRED 与 NO_LOCAL 有交集 / 三表不相加」。

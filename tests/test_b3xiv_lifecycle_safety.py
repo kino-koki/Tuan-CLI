@@ -361,7 +361,9 @@ class TestMatrixHonesty:
 
     def test_xiii_wired_still_13(self):
         c = LC.coverage()
-        assert c["wired_this_round"] == 13
+        # B3 续轮 XVII: SubagentStart 从 NO_LOCAL 移入 LIFECYCLE_WIRED (真实派发点
+        # 在 core/background.py::_work(), 旧登记与事实不符), 本轮接线 13 -> 14。
+        assert c["wired_this_round"] == 14
         assert c["official"] == 33
         assert c["not_wired"] == 1
         assert LC.validate() == []

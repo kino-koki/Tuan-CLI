@@ -107,6 +107,9 @@ LIFECYCLE_WIRED_EVENTS: frozenset[str] = frozenset({
     "PostToolUseFailure", "PermissionDenied", "PreModelSwitch",
     "PostModelSwitch", "InstructionsLoaded", "Setup",
     "WorktreeRemove", "TaskCreated", "TaskCompleted",
+    # B3 续轮 XVII: SubagentStart 在 ``core/background.py::_work()`` 有真实
+    # 派发点（后台子代理启动），从 NO_LOCAL_LIFECYCLE 移入本表登记。
+    "SubagentStart",
 })
 
 # 既有机制已接（CORE 生命周期 + B3 续轮 5 个扩展事件），本轮零改动，

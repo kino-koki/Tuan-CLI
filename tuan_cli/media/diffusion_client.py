@@ -547,6 +547,8 @@ def _build_multipart(fields: dict[str, str], file_field: str, file_name: str,
         f"Content-Type: {file_ctype}\r\n\r\n".encode()
     )
     parts.append(file_bytes + b"\r\n")
-    parts.append(f"\r\n--{boundary}--\r\n".encode())
+    # 结束分隔符必须紧跟最后一个 part 的 CRLF: 旧实现多拼了一个 "\r\n",
+    # 生成 `file\r\n\r\n--boundary--`, 严格解析器会看到一个空 part。
+    parts.append(f"--{boundary}--\r\n".encode())
     body = b"".join(parts)
     return body, f"multipart/form-data; boundary={boundary}"

@@ -65,6 +65,19 @@ from .model_alias_merge import (
     ManagedKimiModelAliasOverrides,
     merge_refreshed_model_alias,
 )
+from .mcp_oauth import (
+    McpOAuthConfig,
+    McpOAuthManager,
+    build_authorization_url,
+    clear_token,
+    exchange_code,
+    load_token,
+    make_pkce_pair,
+    parse_mcp_token_response,
+    refresh_token,
+    register_client,
+    save_token,
+)
 from .token_state import TokenState, classify_token, revoked_tombstone
 from .types import (
     DeviceAuthorization,
@@ -136,6 +149,18 @@ __all__ = [
     "TokenState",
     "classify_token",
     "revoked_tombstone",
+    # mcp_oauth
+    "McpOAuthConfig",
+    "McpOAuthManager",
+    "build_authorization_url",
+    "make_pkce_pair",
+    "register_client",
+    "exchange_code",
+    "refresh_token",
+    "parse_mcp_token_response",
+    "load_token",
+    "save_token",
+    "clear_token",
     # types
     "DeviceAuthorization",
     "DeviceHeaders",

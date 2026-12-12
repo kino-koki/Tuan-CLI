@@ -460,3 +460,26 @@ def _spec_to_chunks(spec):
 def _tool_call(name, arguments, cid="call_1"):
     return {"id": cid, "type": "function",
             "function": {"name": name, "arguments": json.dumps(arguments)}}
+
+
+# ------------------------------------------------------------------ CWD 稳定性
+# 大量测试用相对路径读源码 (``Path("tuan_cli/app.py")``)。若同 worker 里某个测试
+# 或被测命令把 CWD 切走且未还原 (xdist 复用进程), 后续测试会 FileNotFoundError。
+# 统一把每个测试的 CWD 钉到仓库根; 需要临时目录的测试用 monkeypatch.chdir 覆盖。
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def _pin_cwd_to_repo_root():
+    old = os.getcwd()
+    try:
+        os.chdir(_REPO_ROOT)
+    except OSError:
+        pass
+    try:
+        yield
+    finally:
+        try:
+            os.chdir(old)
+        except OSError:
+            pass

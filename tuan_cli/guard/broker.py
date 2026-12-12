@@ -280,12 +280,26 @@ class GuardBroker:
         except (OSError, ValueError):
             return False
         roots = list(self._allow_dirs)
-        # 钩子的命令落地目录永远允许 (它就是为此而生)
-        gd = os.environ.get("TUAN_GUARD_DIR") or f"/tmp/tuan-guard-{_uid()}"
+        # 钩子的命令落地目录永远允许 (它就是为此而生)。默认值必须与
+        # client.guard_dir() 完全一致: Windows 上 /tmp 与 %TEMP% 不是同一目录,
+        # 旧实现用 "/tmp/tuan-guard-<user>", 而客户端写到 %TEMP%, 于是每条
+        # CHECK 都被判 G-BAD-PATH。
+        gd = os.environ.get("TUAN_GUARD_DIR")
+        if not gd:
+            if os.name == "nt":
+                import tempfile
+                gd = str(Path(tempfile.gettempdir()) / f"tuan-guard-{_uid()}")
+            else:
+                gd = f"/tmp/tuan-guard-{_uid()}"
         roots.append(str(Path(gd).resolve()))
         if not roots:
             roots = [str(Path(os.environ.get("TMPDIR") or "/tmp").resolve())]
-        return any(rp == r or rp.startswith(r + os.sep) for r in roots)
+
+        def _key(p: str) -> str:
+            return os.path.normcase(os.path.normpath(p))
+
+        rk = _key(rp)
+        return any(rk == _key(r) or rk.startswith(_key(r) + os.sep) for r in roots)
 
     def judge(self, command: str, cwd: str) -> Any:
         from .policy import decide

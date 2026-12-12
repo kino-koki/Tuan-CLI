@@ -254,15 +254,30 @@ def get_sandbox_manager(ctx: Any) -> Optional[Any]:
         return None
 
 
+def _ctx_config(ctx: Any) -> Any:
+    """从 ctx.kernel 取 config: 优先 kernel.get('config') (与全仓访问口径一致),
+    再回退 kernel.config 属性。旧实现只读属性, 与其它模块读到的可能是两个
+    不同对象 (测试里尤其明显)。"""
+    if ctx is None:
+        return None
+    kernel = getattr(ctx, "kernel", None)
+    if kernel is None:
+        return None
+    getter = getattr(kernel, "get", None)
+    if callable(getter):
+        try:
+            cfg = getter("config")
+        except Exception:  # noqa: BLE001
+            cfg = None
+        if cfg is not None:
+            return cfg
+    return getattr(kernel, "config", None)
+
+
 def should_auto_isolate(ctx: Any) -> bool:
     """检查是否启用脚本自动隔离。"""
     try:
-        if ctx is None:
-            return False
-        kernel = getattr(ctx, "kernel", None)
-        if kernel is None:
-            return False
-        config = getattr(kernel, "config", None)
+        config = _ctx_config(ctx)
         if config is None:
             return False
         # 默认启用
@@ -275,12 +290,7 @@ def should_auto_isolate(ctx: Any) -> bool:
 def get_isolation_timeout(ctx: Any) -> float:
     """获取隔离执行超时时间 (秒)。"""
     try:
-        if ctx is None:
-            return 60.0
-        kernel = getattr(ctx, "kernel", None)
-        if kernel is None:
-            return 60.0
-        config = getattr(kernel, "config", None)
+        config = _ctx_config(ctx)
         if config is None:
             return 60.0
         return float(config.get("sandbox.isolation_timeout", 60.0))

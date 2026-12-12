@@ -393,5 +393,110 @@ def cmd_mcp(args: Any) -> int:
         return _mcp_task(args)
     if sub == "tasks":
         return _mcp_tasks(args)
-    console.print("未知子命令。可用: list / tools / call / add / remove / test / audit / security / task / tasks")
+    if sub == "oauth":
+        return _mcp_oauth(args)
+    console.print("未知子命令。可用: list / tools / call / add / remove / test / audit / security / task / tasks / oauth")
+    return 1
+
+
+def _mcp_oauth(args: Any) -> int:
+    """MCP OAuth 生命周期: register / url / token / refresh / status / logout。
+
+    真实接入 DCR + 授权码 + 刷新 (ports/oauth/mcp_oauth.py)。
+    """
+    from ..ports.oauth.mcp_oauth import (
+        McpOAuthConfig,
+        McpOAuthManager,
+        load_token,
+        mcp_oauth_token_path,
+    )
+
+    action = getattr(args, "oauth_action", "status")
+    name = getattr(args, "name", None)
+    url = getattr(args, "url", "") or ""
+    if not url and name:
+        cfg = Config(profile=getattr(args, "profile", "default"),
+                     patch_file=getattr(args, "patch", None))
+        servers = cfg.get("mcp.servers", []) or []
+        for s in servers:
+            if isinstance(s, dict) and s.get("name") == name:
+                url = str(s.get("url") or "")
+                break
+        if not url:
+            console.print(f"[red]找不到 server '{name}' 的 URL[/red]")
+            return 1
+    if not url:
+        console.print("[red]需要 --url <server_url> 或 --name <server>[/red]")
+        return 1
+
+    token_path = str(mcp_oauth_token_path(url))
+    meta = {}
+    cfg_obj = McpOAuthConfig(server_root=url, oauth_metadata=meta,
+                             token_store_path=token_path)
+    mgr = McpOAuthManager(cfg_obj)
+
+    if action == "register":
+        try:
+            cid = mgr.ensure_client()
+        except Exception as exc:  # noqa: BLE001 - 失败输出原因
+            console.print(f"[red]DCR 注册失败: {exc}[/red]")
+            return 1
+        console.print(f"[green]✓ 客户端注册成功[/green] client_id={cid}")
+        console.print(f"  [dim]token store: {token_path}[/dim]")
+        return 0
+
+    if action == "url":
+        try:
+            cid = mgr.ensure_client()
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]DCR 注册失败: {exc}[/red]")
+            return 1
+        state = "tuan_mcp_oauth"
+        auth_url, verifier = mgr.build_authorize_url(state)
+        console.print(f"[green]授权 URL[/green] (浏览器打开, 授权后取 code):")
+        console.print(f"  {auth_url}")
+        console.print(f"  [dim]PKCE verifier: {verifier}[/dim]")
+        console.print("  [dim]code 参数回传: `tuan mcp oauth --action token --code <code> --verifier <verifier>`[/dim]")
+        return 0
+
+    if action == "token":
+        code = getattr(args, "code", "") or ""
+        verifier = getattr(args, "verifier", "") or ""
+        if not code:
+            console.print("[red]需要 --code <授权码>[/red]")
+            return 1
+        try:
+            tok = mgr.exchange(code, verifier)
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]换 token 失败: {exc}[/red]")
+            return 1
+        console.print(f"[green]✓ token 已获取并持久化[/green] "
+                      f"access_token={tok.access_token[:10]}… 过期={tok.expires_at}")
+        return 0
+
+    if action == "refresh":
+        try:
+            tok = mgr.get_valid_token()
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]刷新/读取失败: {exc}[/red]")
+            return 1
+        console.print(f"[green]✓ 有效 token[/green] access_token={tok.access_token[:10]}…")
+        return 0
+
+    if action == "status":
+        tok = load_token(token_path)
+        if tok is None:
+            console.print("[yellow]未登录[/yellow] (无 token store)")
+            console.print(f"  [dim]{token_path}[/dim]")
+            return 1
+        console.print(f"[green]已登录[/green] access_token={tok.access_token[:10]}… "
+                      f"refresh={'有' if tok.refresh_token else '无'} 过期={tok.expires_at}")
+        return 0
+
+    if action == "logout":
+        mgr.logout()
+        console.print("[green]✓ 已登出 (token 与 client 注册已清除)[/green]")
+        return 0
+
+    console.print("未知 oauth action。可用: register / url / token / refresh / status / logout")
     return 1

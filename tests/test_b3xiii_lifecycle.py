@@ -133,10 +133,12 @@ class TestTruthTableAndCoverage:
     def test_coverage_three_tables_add_up(self):
         c = LC.coverage()
         assert c["official"] == 33
-        assert c["wired"] == 27
-        assert c["wired_this_round"] == 13
+        # B3 续轮 XVII: SubagentStart 在 core/background.py::_work() 有真实派发点,
+        # 从 NO_LOCAL_LIFECYCLE 移入 LIFECYCLE_WIRED_EVENTS 登记 (旧登记与事实不符)。
+        assert c["wired"] == 28
+        assert c["wired_this_round"] == 14
         assert c["wired_legacy"] == 14
-        assert c["no_local_lifecycle"] == 5
+        assert c["no_local_lifecycle"] == 4
         assert c["not_wired"] == 1
         assert c["not_wired_events"] == ["StopFailure"]
         assert c["wired"] + c["no_local_lifecycle"] + c["not_wired"] == 33
@@ -144,7 +146,7 @@ class TestTruthTableAndCoverage:
         assert c["wired_equals_union"]
         assert c["lifecycle_wired_disjoint_from_legacy"]
         assert set(XS.NO_LOCAL_LIFECYCLE) == {
-            "FileChanged", "MessageDisplay", "SubagentStart",
+            "FileChanged", "MessageDisplay",
             "TeammateIdle", "UserPromptExpansion"}
 
     def test_d1_decision_events_no_longer_swallowed(self):
@@ -300,10 +302,15 @@ class TestRealLifecycleTriggers:
         assert "PermissionDenied" in fired
 
     def test_all_13_wired_events_fire(self, env):
-        """汇总：13 个本轮接线事件逐一真跑（上面各例的并集）。"""
+        """汇总：本轮接线事件逐一真跑（上面各例的并集）。
+
+        B3 续轮 XVII: SubagentStart 有真实派发点 (core/background.py::_work()),
+        由 tests/test_b3_subagent_start_hook.py 独立真跑验证, 不在本文件的
+        逐事件触发集里 (本文件 13 个 + SubagentStart 独立验证 = 14 个)。
+        """
         # 上面各测试分别覆盖；这里只核销 coverage 与 stats 自洽
         c = LC.coverage()
-        assert c["wired_this_round"] == len(LC.LIFECYCLE_WIRED_EVENTS) == 13
+        assert c["wired_this_round"] == len(LC.LIFECYCLE_WIRED_EVENTS) == 14
         assert LC.validate() == []
 
 

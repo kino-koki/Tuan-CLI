@@ -274,12 +274,17 @@ def probe_hook_updated_input_validation() -> dict:
 
 
 def probe_hook_lifecycle_triggers() -> dict:
-    """B3 XIII：13 个真实生产触发点的模块级运行时探针。
+    """B3 XIII：14 个真实生产触发点的模块级运行时探针。
 
     与另两个 XII 探针不同，这个**真跑生产操作**（真起 hook 子进程、
     真压缩、真 chdir、真 git worktree、真 todo 写入、真工具失败、
     真权限拒绝、真批量执行、真模型切换），不是只检查文件存在。
     ``lifecycle.coverage()`` 三表核销与 4 个可预防动作真阻断也在内。
+
+    B3 续轮 XVII：SubagentStart 的派发点在 ``core/background.py::_work()``
+    （后台子代理线程），本探针不启动后台子代理（会真跑子代理、代价过高），
+    改**源码级核销**派发点，端到端真跑由
+    ``tests/test_b3_subagent_start_hook.py`` 覆盖。
     """
     problems: list[str] = []
     checks = 0
@@ -303,14 +308,14 @@ def probe_hook_lifecycle_triggers() -> dict:
     chk(XS_CHECK(), "exit_semantics 自检不干净")
     chk(not LC.validate(), "lifecycle 自检不干净")
     c = LC.coverage()
-    chk(c["official"] == 33 and c["wired"] == 27
-        and c["wired_this_round"] == 13 and c["not_wired"] == 1,
+    chk(c["official"] == 33 and c["wired"] == 28
+        and c["wired_this_round"] == 14 and c["not_wired"] == 1,
         "coverage 三表不对: %s" % c)
     chk(c["wired"] + c["no_local_lifecycle"] + c["not_wired"] == 33,
         "三表不相加")
     chk(c["wired_equals_union"] and c["lifecycle_wired_disjoint_from_legacy"],
         "接线清单自相矛盾")
-    chk(len(LC.LIFECYCLE_WIRED_EVENTS) == 13, "本轮接线不是 13")
+    chk(len(LC.LIFECYCLE_WIRED_EVENTS) == 14, "本轮接线不是 14")
 
     D = Path(tempfile.mkdtemp(prefix="tuan_probe_xiii_"))
     LOG = D / "fired.jsonl"
@@ -375,7 +380,14 @@ def probe_hook_lifecycle_triggers() -> dict:
     # 绝不静默算作「真跑通过」。端到端真跑由 pytest 批次覆盖（那里
     # rich 是项目正常运行时依赖，已安装）。
     cli_runtime = True
-    source_only_events: list[str] = []
+    # B3 续轮 XVII: SubagentStart 的派发点在 core/background.py::_work()
+    # (后台子代理线程)。本探针不启动后台子代理, 改源码级核销派发点;
+    # 端到端真跑由 tests/test_b3_subagent_start_hook.py 覆盖。
+    _bg_src = (root / "tuan_cli/core/background.py").read_text(
+        encoding="utf-8")
+    chk('run_notify("SubagentStart"' in _bg_src,
+        "SubagentStart 在 core/background.py 的派发点缺失")
+    source_only_events: list[str] = ["SubagentStart"]
     runtime_only_events: list[str] = []
     try:
         from tuan_cli.cli.cmd_slash_claude import cmd_cd
@@ -391,7 +403,7 @@ def probe_hook_lifecycle_triggers() -> dict:
         chk('emit("Setup"' in su_src
             and su_src.index('emit("Setup"') < su_src.index("build_kernel()"),
             "Setup 派发点未在 build_kernel 之前")
-        source_only_events = ["CwdChanged", "Setup"]
+        source_only_events += ["CwdChanged", "Setup"]
     else:
         old = os.getcwd()
         try:
@@ -475,11 +487,12 @@ def probe_hook_lifecycle_triggers() -> dict:
     for ev in runtime_events:
         chk(cnt.get(ev, 0) > 0,
             "%s 配了 hook 但真实操作 0 派发" % ev)
-    chk(len(runtime_events) + len(source_only_events) == 13,
-        "真跑 + 源码核销未覆盖 13 个事件")
-    chk(len(runtime_only_events) + len(source_only_events) == 2,
-        "CLI 两步分表不对")
-    chk(cli_runtime or len(source_only_events) == 2,
+    chk(len(runtime_events) + len(source_only_events) == 14,
+        "真跑 + 源码核销未覆盖 14 个事件")
+    chk(len(runtime_only_events) + len(source_only_events) == (
+        3 if cli_runtime else 3),
+        "CLI 分表不对")
+    chk(cli_runtime or len(source_only_events) == 3,
         "干净环境未如实降级")
 
     # 4 个可预防动作真阻断
