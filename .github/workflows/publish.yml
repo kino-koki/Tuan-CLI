@@ -37,7 +37,7 @@ jobs:
       - name: Build sdist and wheel
         run: python -m build
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -45,7 +45,7 @@ jobs:
         # 供应链清单随发布产出; 生成器即 `tuan harden sbom`。
         run: python -m tuan_cli harden sbom --out sbom.spdx.json
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: sbom.spdx.json
