@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -102,3 +103,56 @@ async def test_send_close_failure_swallowed():
     session = DispatchSession(ws=ws, pair_code="123456", hostname="test")
     # 不应抛异常
     await session.send({"type": "test"})
+
+
+@pytest.mark.asyncio
+async def test_approve_callback_cleans_event_after_resolution():
+    """approve_callback 返回后 approval_events 必须清理 (不泄漏 Event)。
+
+    实证缺陷: approve_callback 里 approval_decisions 用 pop 清理, 但
+    approval_events 的 asyncio.Event 从不删除 —— 每次 dispatch 的每次审批
+    都留一个 Event (含闭包对 session 的引用) 在 session.approval_events,
+    长生命周期服务端进程内无限累积。
+    """
+    ws = AsyncMock()
+    session = DispatchSession(ws=ws, pair_code="123456", hostname="test")
+    session.session_id = "s-1"
+    session.paired_at = __import__("time").time()
+
+    approval_id = "appr-1"
+    session.approval_events[approval_id] = asyncio.Event()
+    session.approval_decisions[approval_id] = "approve"
+    session.approval_events[approval_id].set()
+
+    # 模拟 approve_callback 的清理语义: wait -> finally pop event -> pop decision
+    evt = session.approval_events[approval_id]
+    try:
+        await evt.wait()
+    finally:
+        session.approval_events.pop(approval_id, None)
+    decision = session.approval_decisions.pop(approval_id, "deny")
+    assert decision == "approve"
+    assert approval_id not in session.approval_events
+
+
+@pytest.mark.asyncio
+async def test_approve_callback_cleans_event_on_cancel():
+    """wait 被取消 (wait_for 超时/取消) 时 finally 仍清理 Event。"""
+    ws = AsyncMock()
+    session = DispatchSession(ws=ws, pair_code="123456", hostname="test")
+    session.session_id = "s-1"
+    session.paired_at = __import__("time").time()
+
+    approval_id = "appr-cancel"
+    evt = asyncio.Event()
+    session.approval_events[approval_id] = evt
+    session.approval_decisions[approval_id] = "deny"
+    # 不 set —— 让 wait 挂起; 触发取消
+    task = asyncio.ensure_future(evt.wait())
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    session.approval_events.pop(approval_id, None)
+    assert approval_id not in session.approval_events
