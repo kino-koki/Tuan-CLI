@@ -628,7 +628,11 @@ def _exec_video_encode(node: FlowNode, inputs: dict[str, Any],
     out = _media_out_path(workspace, ".mp4", "encode")
 
     # 单张图 → loop 视频; 多张图 → concat demuxer
-    import tempfile
+    # concat 列表文件必须在 ffmpeg **读完它之后**才能删除 —— 之前把它在
+    # subprocess.run 之前 unlink, ffmpeg 打开的是已被删除的路径, 多图路径
+    # 必然失败 (fail-closed 报"编码失败"), 属真实缺陷。用 try/finally 保证
+    # 无论成败都清理, 且不早于 ffmpeg 使用它。
+    list_file: Optional[Path] = None
     if len(images) == 1:
         cmd = [
             ffmpeg, "-y",
@@ -642,10 +646,6 @@ def _exec_video_encode(node: FlowNode, inputs: dict[str, Any],
             for im in images:
                 fh.write(f"file '{im}'\n")
         cmd = [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(list_file)]
-        try:
-            list_file.unlink(missing_ok=True)
-        except OSError:
-            pass
 
     if audio_path:
         cmd += ["-i", audio_path, "-c:a", "aac", "-shortest"]
@@ -657,6 +657,13 @@ def _exec_video_encode(node: FlowNode, inputs: dict[str, Any],
             raise RuntimeError(proc.stderr.decode("utf-8", "replace")[:300])
     except (subprocess.TimeoutExpired, RuntimeError, OSError) as exc:
         raise ValueError(f"video_encode: {exc}") from exc
+    finally:
+        # ffmpeg 已结束, 此刻删除 concat 列表才安全 (无论成败)。
+        if list_file is not None:
+            try:
+                list_file.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     return {"out_path": out, "video": out,
             "media_rel": _media_rel(workspace, out),

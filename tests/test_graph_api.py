@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 
 from tuan_cli.web.graph_api import (
     GraphStore,
@@ -307,3 +309,65 @@ def test_build_runner_ignores_groups_and_positions():
     }
     runner = build_runner(data)
     assert runner.graph.nodes["a"].ntype == "text"
+
+
+# ---------------------------------------------------------------------------
+# video_encode 多图 concat 路径回归 (阶段 16 修复)
+# ---------------------------------------------------------------------------
+
+def test_video_encode_multi_image_concat_list_survives_until_ffmpeg(monkeypatch, tmp_path):
+    """多图 video_encode: concat 列表文件在 ffmpeg 读取时必须仍存在。
+
+    回归: 旧实现在 subprocess.run 之前就 unlink 了列表文件, ffmpeg 打开的是
+    已删除路径, 多图路径必然失败。这里 mock ffmpeg, 验证 ffmpeg 运行时刻
+    列表文件确实在 (且内容含全部图像路径)。
+    """
+    from tuan_cli.web import graph_api as ga
+    from tuan_cli.web.dataflow_graph import FlowNode
+
+    # 造两个真实图像文件 (ffmpeg 不一定真的读内容, 但路径要存在才合理)
+    ws = tmp_path
+    media = ws / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    img_a = media / "a.png"
+    img_b = media / "b.png"
+    img_a.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    img_b.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+
+    captured = {}
+
+    def fake_run(cmd, capture_output=True, timeout=120):
+        captured["cmd"] = cmd
+        # 列表文件是 -f concat 之后紧跟的 -i 参数。
+        i_pos = cmd.index("-i")
+        list_path = cmd[i_pos + 1]
+        captured["list_path"] = list_path
+        captured["list_exists_at_run"] = Path(list_path).exists()
+        if Path(list_path).exists():
+            captured["list_content"] = Path(list_path).read_text(encoding="utf-8")
+        class _P:
+            returncode = 0
+            stderr = b""
+        return _P()
+
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(ga, "_media_out_path", lambda w, suffix, prefix="media": str(media / f"{prefix}_1{suffix}"))
+    import tuan_cli.web.code_anim_render as car
+    monkeypatch.setattr(car, "find_ffmpeg", lambda: "ffmpeg")
+
+    node = FlowNode("n", "video_encode", params={"fps": 30, "duration": 1.0})
+    inputs = {"image": [str(img_a), str(img_b)]}
+    ctx = {"graph": type("G", (), {"workspace": str(ws)})()}
+    result = ga.suite_exec_fn(node, inputs, ctx)
+
+    # 关键: ffmpeg 运行时刻列表文件必须存在 (回归断言)。
+    assert captured.get("list_exists_at_run") is True, \
+        "concat 列表文件在 ffmpeg 运行前被提前删除 —— 多图路径会失败"
+    # 列表内容含两个图像路径。
+    content = captured.get("list_content", "")
+    assert "a.png" in content and "b.png" in content
+    # 且 ffmpeg 用 -f concat 参数。
+    assert "-f" in captured["cmd"] and "concat" in captured["cmd"]
+    assert result["out_path"].endswith(".mp4")
+    assert result["images"] == 2
