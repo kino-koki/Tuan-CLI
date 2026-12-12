@@ -3582,9 +3582,13 @@ _FRONTEND_SCRIPT = r"""<script>
         mhApi('/api/mh/job?id='+encodeURIComponent(jobId)).then(function(j){
           var st = mh$('mh-job-status');
           if(j.error){ if(st) st.textContent='查询失败: '+j.error; return; }
-          if(st) st.textContent = '任务 '+jobId+' · '+j.status + (j.returncode!=null?(' · rc='+j.returncode):'');
-          if(j.status==='running'){ mhJobTimer = setTimeout(tick, 1200); return; }
-          onDone(j);
+          // 服务端契约: 单个 job 嵌套在 ``job`` 字段 (列表接口是 ``jobs``),
+          // 与 /api/media/jobs 同一风格。旧实现直接读 j.status, 恒为 undefined ——
+          // 轮询立即收尾且渲染/预览都报「未产出」。这里解包后传给 onDone。
+          var job = (j && j.job) || {};
+          if(st) st.textContent = '任务 '+jobId+' · '+job.status + (job.returncode!=null?(' · rc='+job.returncode):'');
+          if(job.status==='running'){ mhJobTimer = setTimeout(tick, 1200); return; }
+          onDone(job);
         });
       }
       tick();

@@ -320,6 +320,44 @@ def test_render_job_lifecycle(server, monkeypatch, tmp_path):
     assert miss["ok"] is False
 
 
+def test_render_job_polls_out_rel(server, monkeypatch, tmp_path):
+    """渲染完成的 job 必须带 ``out_rel`` (前端轮询读它拼 /api/mh/media)。
+
+    实证缺陷: 旧实现只在 POST 响应 (mh_render) 里设 ``out_rel``, job dict 上
+    从不设 —— 前端 ``GET /api/mh/job`` 轮询拿到的 job 没有 out_rel, 渲染完成
+    分支 (res.out_rel) 永远为空, 视频不显示。preview 一直设了, render 没设。
+    """
+    proj = tmp_path / ".tuan" / "mh" / "proj-rr"
+    (proj / "src").mkdir(parents=True)
+    (proj / "mh.json").write_text(
+        json.dumps({
+            "width": 1280, "height": 720, "fps": 30, "duration": 2,
+            "nodes": [{"type": "bg", "start": 0.0, "end": 2.0, "color": "#10121a"}],
+        }),
+        encoding="utf-8")
+    monkeypatch.setattr(mh_runner, "resolve_mh", lambda: {
+        "ok": True, "mh_cmd": "ffmpeg", "node_dir": "",
+        "mh_home": "mh_home", "reason": ""})
+    fake_result = {"out_path": str(proj / "out.mp4"), "frames": 60,
+                   "fps": 30, "elapsed": 0.1, "size_bytes": 1024}
+    monkeypatch.setattr(mh_runner._renderer, "render_video",
+                        lambda *a, **k: fake_result)
+
+    resp = _req(_url(server, "/api/mh/render"),
+                body={"project_id": "proj-rr", "out": "out.mp4"})
+    assert resp["ok"] is True
+    job_id = resp["job_id"]
+
+    for _ in range(50):
+        job = _getj(_url(server, f"/api/mh/job?id={job_id}"))["job"]
+        if job["status"] == "done":
+            break
+        time.sleep(0.05)
+    assert job["status"] == "done"
+    # 轮询返回的 job 必须能拼出 /api/mh/media 路径 (前端渲染完成分支的关键)
+    assert job["out_rel"] == "proj-rr/out.mp4"
+
+
 def test_render_rejects_bad_out(server):
     bad = _req(_url(server, "/api/mh/render"),
                body={"project_id": "whatever", "out": "../evil.mp4"},
@@ -425,6 +463,25 @@ def test_frontend_mh_compiles_project_to_mhjson():
 # ---------------------------------------------------------------------------
 # 时间线 scrub / 单帧预览 (对齐 OpenMotion/Anime.js 时间轴)
 # ---------------------------------------------------------------------------
+
+def test_frontend_mh_poll_unwraps_nested_job():
+    """前端轮询必须解包服务端契约 (单 job 嵌在 ``job`` 字段)。
+
+    实证缺陷: ``GET /api/mh/job`` 返回 ``{"ok":true,"job":{...}}``, 旧实现
+    ``mhPollJob`` 直接读 ``j.status`` / ``j.returncode`` (与 ``/api/media/jobs``
+    的 ``jobs`` 数组同一风格), 于是恒为 ``undefined`` —— 轮询立即收尾, 渲染/
+    预览完成分支拿不到 status/out_rel, 一律报「未产出」。这里锁定解包契约。
+    """
+    from tuan_cli.web.frontend import FRONTEND_HTML
+    html = FRONTEND_HTML
+    assert "function mhPollJob(" in html
+    # 必须从 j.job 取字段, 而不是读顶层 j.status (服务端契约 {ok, job})
+    assert "var job = (j && j.job) || {};" in html, "mhPollJob 应解包嵌套 job"
+    assert "job.status==='running'" in html, "轮询应读 job.status (解包后)"
+    # 不再有直接读顶层 j.status 的收尾分支 (恒为 undefined → 轮询立即收尾)
+    assert "if(j.status==='running')" not in html, "轮询不应再读顶层 j.status"
+    assert "onDone(job);" in html, "onDone 应收到解包后的 job 对象"
+
 
 def test_timeline_scrub_markers():
     """动画时间线: 轨道 + 播放头 + 单帧预览 + 实时播放/暂停 控件与 JS 齐全。"""

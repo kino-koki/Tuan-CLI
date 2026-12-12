@@ -424,6 +424,14 @@ def render(project_dir: str, out_path: str,
         "render", project_dir, out_path,
         lambda: _renderer.render_video(
             project_json, out_path, fps=fps, workspace=workspace, codec=codec))
+    # 前端 onDone 读 job.out_rel 拼 /api/mh/media (与 preview 一致)。
+    # 实证缺陷: 旧实现只在 POST 响应 (server_media.mh_render) 里设 out_rel,
+    # job dict 上从不设 —— 前端轮询 GET /api/mh/job 拿到的 job 没有 out_rel,
+    # 渲染完成分支 (res.out_rel) 永远为空, 视频不显示。
+    with _JOBS_LOCK:
+        cur = _JOBS.get(job_id)
+        if cur is not None:
+            cur["out_rel"] = f"{pdir.name}/{Path(out_path).name}"
     return {"ok": True, "job_id": job_id}
 
 
