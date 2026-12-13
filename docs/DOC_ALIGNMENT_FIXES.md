@@ -180,3 +180,14 @@ ECS 会话/令牌/预算 + 团队共享天花板 + grant fail-closed）、
 `ext/security_gate.py` 打分库异常、`ecs/planes.py` 硬红线引擎异常共 8 处
 「异常即放行」。`docs/README.md` 索引补齐。既有安全回归 253 passed，
 API 契约快照、README 生成数字块、十语种 key 未动。
+
+## 9. 追加轮次：Web 工作台评审落地（对比度 / 右栏 / 层级 / 文案）
+
+按 `docs/preview/UI_REVIEW.md` 七条改法改 `docs/preview/工作台_优化设计.html`
+并同步 `tuan_cli/web/_frontend_preview.py`：可读性 token 提到 WCAG AA 以上、
+办公面板默认只露三个数 + 六项折叠且异常才自动展开、H1 归位与粒子字标缩小、
+三档状态色、去内部黑话、四个 chips 统一「动词+对象」、单 primary、
+左栏空态示例任务、图标统一 16px/1.5px。顺带修前端 `by_state` 取值缺陷。
+`docs/preview/README.md` 与 `docs/README.md` 索引补齐。
+五视口实拍零溢出零 JS 错误，注入式异常态与空态点击均验证；
+API 契约快照、README 生成数字块、十语种 key 未动。

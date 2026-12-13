@@ -124,7 +124,7 @@ MyContext 岗位治理 + 工具 tiering 引擎（`schema.py`/`governance.py`）�
 **自动任务**（事件订阅/幂等/ECS 裁决/本地受限执行/停用/失败原因）。
 
 明确排除需云端的六项（云端常驻任务、APP 远控、三端同步、IM 实时订阅、
-账号隔离、公网分享），见 [OFFICE.md](OFFICE.md) 与 `CLOUD_EXCLUDED`。
+账号隔离、公网分享），见 [OFFICE.md](OFFICE.md) 与 `CLOUD_EXCLUDED`。工作台视觉与信息设计评审的落地记录见 [UI_REVIEW.md](UI_REVIEW.md)。
 回归 `python -m tuan_cli.office.selftest` 106/106。工作台新增「办公」面板。
 
 ## 团队模式 × 安全沙箱

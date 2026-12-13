@@ -19,10 +19,11 @@
 :root{
   --canvas:#F4F0E4; --surface:#FBF8F0; --elev:#FBF8F0; --sunken:#E9E3D3;
   --line:#DFD8C4; --line-2:#CFC6AE; --hair:rgba(48,44,30,.065);
-  --ink:#23241B; --ink-2:#4E4C3B; --muted:#7C7861; --faint:#A29B80;
+  /* 可读性 token: 正文 >=4.5:1, 次要文字同样 >=4.5:1 (小字不再靠浅灰区分层级) */
+  --ink:#23241B; --ink-2:#4E4C3B; --muted:#4E4C3B; --faint:#5A5A52;
   --olive:#5F6B43; --moss:#7E8C56; --accent:#5F6B43; --lime:#B8D640;
   --accent-soft:#E6E8D5; --moss-soft:#EFF0DC;
-  --danger:#A8513F; --danger-soft:#F6E9E1; --warn:#A87A2C; --info:#5A7A8C;
+  --danger:#A8513F; --danger-soft:#F6E9E1; --warn:#8A611C; --info:#41616F;
   --send:#B8D640; --send-ink:#23241B;
   --shadow-1:0 1px 2px rgba(48,44,30,.05),0 2px 8px -2px rgba(48,44,30,.06);
   --shadow-2:0 2px 6px rgba(48,44,30,.06),0 14px 34px -14px rgba(48,44,30,.16);
@@ -63,7 +64,7 @@
 html[data-scheme="dark"]{
   --canvas:#141610; --surface:#1B1D16; --elev:#212319; --sunken:#171911;
   --line:rgba(238,234,214,.10); --line-2:rgba(238,234,214,.17); --hair:rgba(238,234,214,.06);
-  --ink:#F3F0E2; --ink-2:#CECCB6; --muted:#98977E; --faint:#71735C;
+  --ink:#F3F0E2; --ink-2:#CECCB6; --muted:#C0BEAA; --faint:#A6A48C;
   --olive:#A9B98A; --moss:#879365; --accent:#A9B98A; --lime:#B8D640;
   --accent-soft:#2A2E1E; --moss-soft:#262B1C;
   --danger:#D28A78; --danger-soft:#39231E; --warn:#D0A85C; --info:#83A3B4;
@@ -94,10 +95,10 @@ body{background:var(--canvas);color:var(--ink);font:14px/1.55 var(--font-ui);
 button,input,textarea,select{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer}
 svg{display:block;flex:none}
-.ic{width:16px;height:16px;stroke:currentColor;stroke-width:1.6;fill:none;
+.ic{width:16px;height:16px;stroke:currentColor;stroke-width:1.5;fill:none;
   stroke-linecap:round;stroke-linejoin:round}
-.ic-sm{width:14px;height:14px}
-.ic-lg{width:18px;height:18px}
+.ic-sm{width:16px;height:16px}
+.ic-lg{width:16px;height:16px}
 .hairline{height:1px;background:var(--hair)}
 
 /* ---------- 液态玻璃底座: 缓慢漂移的彩色光斑(玻璃后面的折射源) ---------- */
@@ -174,10 +175,10 @@ html[data-scheme="dark"] .dock::before{opacity:.3}
 .sb-row:hover{background:var(--canvas);color:var(--ink)}
 .sb-row .ic{color:var(--muted)}
 .sb-row .kbd{margin-left:auto;font:11px var(--font-mono);color:var(--faint)}
-.sb-new{background:#5F6B43;color:#FCFCFA;font-weight:600;height:38px;
+.sb-new{background:var(--glass-soft);color:var(--ink);font-weight:600;height:38px;
   margin-bottom:var(--sp-1);justify-content:flex-start;
-  border:1px solid var(--glass-line);box-shadow:var(--glass-hi),var(--shadow-1)}
-.sb-new:hover{filter:brightness(1.14)}
+  border:1px solid var(--line-2);box-shadow:none}
+.sb-new:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--olive)}
 .sb-new .ic{color:inherit}
 .sb-scroll{flex:1;min-height:0;overflow-y:auto;padding:var(--sp-hair) var(--sp-3) var(--sp-3);
   scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
@@ -205,6 +206,11 @@ html[data-scheme="dark"] .dock::before{opacity:.3}
 .dot{width:6px;height:6px;border-radius:50%;margin-top:var(--sp-tight);flex:none;background:var(--line-2)}
 .dot.live{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .dot.done{background:var(--info)}
+.sb-empty{padding:var(--sp-3) var(--sp-1);display:grid;gap:var(--sp-1)}
+.sb-empty-h{font-size:11px;color:var(--faint);margin-bottom:var(--sp-1)}
+.sb-empty-t{text-align:left;font-size:12px;color:var(--ink-2);padding:var(--sp-2) var(--sp-2);
+  border:1px solid var(--line);border-radius:var(--r-sm);background:var(--glass-soft)}
+.sb-empty-t:hover{border-color:var(--accent);color:var(--olive);background:var(--accent-soft)}
 .sb-foot{flex:none;border-top:1px solid var(--line);padding:var(--sp-2) var(--sp-3) var(--sp-3);display:grid;gap:var(--sp-hair)}
 .acct{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-tight) var(--sp-3);border-radius:var(--r-sm);
   width:100%;text-align:left}
@@ -252,23 +258,22 @@ html[data-scheme="dark"] .dock::before{opacity:.3}
   scrollbar-color:var(--line-2) transparent}
 .convo-inner{max-width:820px;margin:0 auto;padding:var(--sp-7) var(--sp-7) var(--sp-8)}
 .hero{display:flex;flex-direction:column;align-items:center;text-align:center;
-  padding:min(7vh,var(--sp-hero)) 0 var(--sp-6);animation:rise .5s var(--ease) both}
+  padding:min(3vh,var(--sp-7)) 0 var(--sp-6);animation:rise .5s var(--ease) both}
 /* 原版「TUAN 呼吸粒子」欢迎屏: canvas 采样文字像素, 呼吸 + 斥力 + 滑动尾迹 */
 #welcome{position:relative;display:flex;flex-direction:column;align-items:center;
-  justify-content:flex-end;text-align:center;width:100%;height:268px;min-height:200px;
+  justify-content:flex-end;text-align:center;width:100%;height:140px;min-height:120px;
   margin:0 auto}
 #tuan-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
-#greet{position:relative;font:600 22px/1.5 var(--font-display);color:var(--ink);
+#greet{position:relative;font:600 24px/1.4 var(--font-display);color:var(--ink);
   letter-spacing:.01em;padding-bottom:var(--sp-1);animation:rise .6s var(--ease) .1s both}
-#greet-sub{position:relative;font-size:11.5px;color:var(--faint);line-height:1.7;
+#greet-sub{position:relative;font-size:12px;color:var(--muted);line-height:1.6;
   padding-bottom:var(--sp-tight)}
 .starter-row{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--sp-2);
   max-width:660px;margin:var(--sp-5) auto 0}
-.starter{font-size:12px;color:var(--ink-2);background:var(--glass-soft);
-  border:1px solid var(--glass-line);border-radius:var(--r-full);padding:var(--sp-2) var(--sp-4);
-  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
-  box-shadow:var(--glass-hi);
-  transition:background .18s,border-color .18s,transform .18s var(--ease)}
+.starter{font-size:12px;color:var(--muted);background:transparent;
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-3);
+  transition:background .18s,border-color .18s,color .18s}
+.starter:active{transform:translateY(1px)}
 .starter:hover{background:var(--accent-soft);border-color:var(--accent);transform:translateY(-1px)}
 .msg{margin:0 0 var(--sp-6);animation:rise .32s var(--ease) both}
 .msg-user{display:flex;justify-content:flex-end}
@@ -794,8 +799,8 @@ kbd{font:11px var(--font-mono);padding:var(--sp-1) var(--sp-2);border-radius:var
 .gauge>i,.br-scale>i{box-shadow:0 0 6px -1px rgba(95,107,67,.42)}
 .media-thumb{background:var(--neu-base);border-color:transparent}
 /* 主行动键保留品牌实色, 只借新拟物的体积感 */
-.send,.sb-new,.btn.primary{box-shadow:var(--neu-up),var(--glass-hi)}
-.send:hover,.sb-new:hover{box-shadow:-7px -7px 16px var(--neu-light),
+.send,.btn.primary{box-shadow:var(--neu-up),var(--glass-hi)}
+.send:hover{box-shadow:-7px -7px 16px var(--neu-light),
   7px 7px 18px var(--neu-dark),var(--glass-hi)}
 /* 选中会话 / 侧栏按钮: 软凸起而非硬白卡 */
 .sess.active{background-image:var(--neu-surface);
@@ -901,8 +906,8 @@ body.scrolled .topbar{background:var(--glass-2)}
 /* --- 顶栏: 加深用发丝线而非玻璃叠层 --- */
 body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--line-2)}
 /* --- 欢迎屏状态行 --- */
-#greet{font:600 18px/1.5 var(--font-display);letter-spacing:0}
-#greet-sub{font:10.5px var(--font-mono);color:var(--faint);letter-spacing:.02em}
+#greet{font:600 24px/1.4 var(--font-display);letter-spacing:0}
+#greet-sub{font:12px var(--font-ui);color:var(--muted);letter-spacing:0}
 .hero-note,.hero-sub{font:10.5px var(--font-mono);color:var(--faint)}
 /* 小屏: 状态徽标保持单行等宽 */
 @media (max-width:820px){
@@ -977,6 +982,17 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 .sp-stat{font:10.5px var(--font-mono);color:var(--muted);padding:var(--sp-tight) var(--sp-2);
   border:1px solid var(--line-2);border-radius:var(--r-sm)}
 .sp-stat b{display:block;color:var(--ink-2);font-size:13px;font-weight:600;margin-bottom:var(--sp-hair)}
+.of-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-1)}
+.of-summary .sp-stat{text-align:center;padding:var(--sp-2) var(--sp-1)}
+.of-summary .sp-stat b{font-size:16px;white-space:nowrap}
+.of-details{border-top:1px solid var(--line);margin-top:var(--sp-3);padding-top:var(--sp-2)}
+.of-details>summary{cursor:pointer;font-size:11px;font-weight:600;color:var(--muted);
+  list-style:none;display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-1) 0}
+.of-details>summary::-webkit-details-marker{display:none}
+.of-details>summary::before{content:"+";font:12px var(--font-mono);color:var(--olive)}
+.of-details[open]>summary::before{content:"−"}
+.of-details>summary .cnt{margin-left:auto;font:10px var(--font-mono);color:var(--faint)}
+.of-details>div{padding:var(--sp-2) 0 var(--sp-1)}
 .sp-empty{font:10.5px var(--font-mono);color:var(--faint);padding:var(--sp-tight) var(--sp-hair)}
 
 /* --- 后端面板 --- */
@@ -1015,6 +1031,11 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
   white-space:nowrap;
   border-radius:var(--r-sm);margin-bottom:var(--sp-1);background:var(--neu-base)}
 .cp-row b{margin-left:auto;flex:none;font-weight:500;color:var(--olive);white-space:nowrap}
+/* 状态色: 仪表盘的「正常就闭嘴」—— 正常同色, 部分/异常才着色 */
+.cp-row b.ok,.sp-stat b.ok{color:var(--olive)}
+.cp-row b.warn,.sp-stat b.warn{color:var(--warn);font-weight:650}
+.cp-row b.bad,.sp-stat b.bad{color:var(--danger);font-weight:650}
+.sp-stat.bad{border-color:var(--danger);background:var(--danger-soft)}
 .cp-row .dim{color:var(--faint);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cp-row .no{color:var(--clay)}
 .cp-note{font:10px var(--font-mono);color:var(--muted);padding:var(--sp-2) var(--sp-2);
@@ -1041,7 +1062,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
   .bubble{max-width:86%}
   .cfoot{padding:0 var(--sp-tight)}
   .hero{padding:5vh 0 var(--sp-5)}
-  #welcome{height:216px}
+  #welcome{height:140px;min-height:120px}
   .starter-row{gap:var(--sp-tight)}
   .tb-icon{width:38px;height:38px}
   .c-icon{width:36px;height:36px}
@@ -1063,9 +1084,9 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
   .cfoot .ws{max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pill.perm #permText{max-width:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hero{padding:4vh 0 var(--sp-4)}
-  #welcome{height:186px;min-height:170px}
-  #greet{font-size:19px}
-  #greet-sub{font-size:10.5px;max-width:280px}
+  #welcome{height:140px;min-height:120px}
+  #greet{font-size:22px}
+  #greet-sub{font-size:11.5px;max-width:280px}
   .convo-inner{padding:var(--sp-4) var(--sp-4) var(--sp-6)}
   .composer-wrap{padding-left:var(--sp-2);padding-right:var(--sp-2)}
   .cfoot > span:nth-child(2){display:none}
@@ -1075,9 +1096,9 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
   .starter-row .starter:nth-child(n+3){display:none}
   .topbar{height:44px}
   .hero{padding:2vh 0 var(--sp-3)}
-  #welcome{height:132px;min-height:120px}
-  #greet{font-size:17px}
-  #greet-sub{font-size:10.5px}
+  #welcome{height:120px;min-height:110px}
+  #greet{font-size:20px}
+  #greet-sub{font-size:11px}
   .starter-row{margin-top:var(--sp-3)}
   .convo-inner{padding:var(--sp-4) var(--sp-4) var(--sp-5)}
   .composer-wrap{padding-top:var(--sp-1);padding-bottom:var(--sp-tight)}
@@ -1239,10 +1260,10 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
               <div id="greet-sub">~/dev/tuan-cli · chat · L0 · 本地会话</div>
             </div>
             <div class="starter-row">
-              <button class="starter" data-fill="梳理四道闸门的执行顺序">梳理四道闸门的执行顺序</button>
-              <button class="starter" data-fill="查看本轮改动与 diff">查看本轮改动与 diff</button>
-              <button class="starter" data-fill="/undo 覆盖不到哪些写入？">/undo 的覆盖范围</button>
-              <button class="starter" data-fill="跑一遍本地安全基准">跑一遍本地安全基准</button>
+              <button class="starter" data-fill="梳理四道闸门">梳理四道闸门</button>
+              <button class="starter" data-fill="查看本轮改动">查看本轮改动</button>
+              <button class="starter" data-fill="查看 undo 范围">查看 undo 范围</button>
+              <button class="starter" data-fill="跑本地安全基准">跑本地安全基准</button>
             </div>
             <div class="recent-row">
               <button class="recent" data-ws="~/dev/tuan-cli"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M1.8 4.2h4.4l1.4 1.6h6.6v7.4H1.8z"/></svg>
@@ -1578,23 +1599,31 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           <div class="lab-note">此面板端点属预览扩展面（标 *），未注册进 web/server.py 的 95 端点冻结面。</div>
         </div>
         <div class="panel" data-panel="office">
-          <div class="d-label">Team Agent · 本地四项</div>
-          <div class="sp-grid" id="ofStats">
-            <div class="sp-stat"><b id="ofBench">—</b>回归门禁</div>
-            <div class="sp-stat"><b id="ofMode">—</b>qwen_office</div>
-            <div class="sp-stat"><b id="ofDocs">—</b>资料</div>
+          <div class="d-label">协作空间 · 状态</div>
+          <div class="of-summary">
+            <div class="sp-stat"><b id="ofBench">—</b>回归</div>
             <div class="sp-stat"><b id="ofRuns">—</b>自动任务</div>
+            <div class="sp-stat" id="ofErrorsBox"><b id="ofErrors">0</b>异常</div>
           </div>
-          <div class="d-sec"><div class="d-label">四项能力 · 现场</div>
-            <div id="ofCaps"><div class="sp-empty">协作 / 共创 / 资料空间 / 自动任务</div></div></div>
-          <div class="d-sec"><div class="d-label">模式接线 · 四个 team_* 工具</div>
-            <div id="ofWiring"><div class="sp-empty">office_protocol 桥</div></div></div>
-          <div class="d-sec"><div class="d-label">回归套件</div>
-            <div id="ofSuites"><div class="sp-empty">10 组可复现套件</div></div></div>
-          <div class="d-sec"><div class="d-label">明确排除 · 需云端服务器</div>
-            <div id="ofExcluded"><div class="sp-empty">不追 / 不假装</div></div></div>
-          <div class="d-sec"><div class="d-label">诚实边界</div>
-            <div class="cp-note" id="ofBoundary">等待体检…</div></div>
+          <details class="of-details" id="ofAbnormalBox">
+            <summary>异常项<span class="cnt" id="ofAbnormalCnt">0</span></summary>
+            <div id="ofAbnormalList"><div class="sp-empty">无异常</div></div>
+          </details>
+          <details class="of-details"><summary>能力明细</summary>
+            <div id="ofCaps"><div class="sp-empty">等待体检…</div></div>
+          </details>
+          <details class="of-details"><summary>连接与工具</summary>
+            <div id="ofWiring"><div class="sp-empty">等待体检…</div></div>
+          </details>
+          <details class="of-details"><summary>回归明细<span class="cnt" id="ofSuiteCnt">—</span></summary>
+            <div id="ofSuites"><div class="sp-empty">等待体检…</div></div>
+          </details>
+          <details class="of-details"><summary>不包含的能力</summary>
+            <div id="ofExcluded"><div class="sp-empty">等待体检…</div></div>
+          </details>
+          <details class="of-details"><summary>说明</summary>
+            <div class="cp-note" id="ofBoundary">等待体检…</div>
+          </details>
           <div class="lab-note">此面板端点属预览扩展面（标 *）：/api/office/doctor、/api/office/bench。</div>
         </div>
       </div>
@@ -2952,7 +2981,15 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         '<span class="sess-txt"><span class="sess-title">'+esc(v.title||'未命名')+'</span>'+
         '<span class="sess-sub">'+ago+' · '+(v.messages||0)+' 条</span></span></button>';
     }).join('');
-    group.insertAdjacentHTML('beforeend',html||'<div class="empty">暂无会话</div>');
+    group.insertAdjacentHTML('beforeend',html||'<div class="sb-empty">'+
+      '<div class="sb-empty-h">暂无会话</div>'+
+      '<button class="sb-empty-t" data-fill="梳理四道闸门">梳理四道闸门</button>'+
+      '<button class="sb-empty-t" data-fill="查看本轮改动">查看本轮改动</button>'+
+      '<button class="sb-empty-t" data-fill="跑本地安全基准">跑本地安全基准</button>'+
+      '</div>');
+    $$('.sb-empty-t',group).forEach(function(b){b.addEventListener('click',function(){
+      var inp=$('#inp');if(inp){inp.value=b.dataset.fill;inp.focus();
+        inp.dispatchEvent(new Event('input',{bubbles:true}));}});});
     $$('.sess',group).forEach(function(b){
       b.addEventListener('click',function(){linkOpen(b.dataset.sid,b.dataset.title)});
     });
@@ -3269,39 +3306,61 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
       }).catch(function(){}),
       api('/api/office/doctor').then(function(d){
         if(!d||!d.capabilities)return;
-        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        function setx(id,v,state){var el=$(id);if(!el)return;
+          el.textContent=v;if(state)el.className=state;}
         var c=d.capabilities||{},v=c.vault||{},a=c.autotasks||{},r=c.collaboration||{},
             cc=c.cocreate||{},sc=c.sources||{},w=d.mode_status||{};
-        setx('#ofMode',w.active?'wired':'wireable');
-        setx('#ofDocs',v.docs||0);
-        setx('#ofRuns',a.runs||0);
+        var byState=a.by_state||{};
+        var badRuns=Object.keys(byState).reduce(function(n,k){
+          return n+(k==='done'?0:(byState[k]||0));},0);
+        var missing=(w.team_tools_missing||[]).length;
+        setx('#ofRuns',a.runs||0,badRuns?'warn':'ok');
+        /* 异常只在真的有异常时展开; 正常就闭嘴 */
+        var abn=[];
+        if(badRuns)abn.push(['自动任务',Object.keys(byState).filter(function(k){return k!=='done';})
+          .map(function(k){return k+' '+byState[k];}).join(' · '),'异常','bad']);
+        if(missing)abn.push(['协作工具',missing+' 个未就绪','异常','bad']);
+        if(!w.active)abn.push(['协作空间','未连接','异常','bad']);
         var rows=function(box,list){var el=$(box);if(el)el.innerHTML=(list||[]).map(function(x){
-          return '<div class="cp-row">'+esc(x[0])+' <span class="dim">'+esc(x[1]||'')+'</span><b>'+
-            esc(x[2]||'')+'</b></div>';
+          return '<div class="cp-row">'+esc(x[0])+' <span class="dim">'+esc(x[1]||'')+
+            '</span><b class="'+esc(x[3]||'ok')+'">'+esc(x[2]||'')+'</b></div>';
         }).join('')||'<div class="sp-empty">无</div>';};
+        rows('#ofAbnormalList',abn.length?abn:[]);
+        var ab=$('#ofAbnormalBox');if(ab)ab.open=abn.length>0;
+        setx('#ofAbnormalCnt',String(abn.length));
+        setx('#ofErrors',String(abn.length),abn.length?'bad':'ok');
+        var eb=$('#ofErrorsBox');if(eb)eb.classList.toggle('bad',abn.length>0);
         rows('#ofCaps',[
           ['协作',(r.members||0)+' 成员 / '+(r.digital_workers||0)+' 数字员工',(r.parallel_sessions||0)+' 会话'],
-          ['人机共创',(cc.open_annotations||0)+' 待提交意见',(cc.patches||0)+' patch'],
-          ['资料空间',(v.docs||0)+' 份 / '+(v.shares||0)+' 分享',(v.threads||0)+' 对话'],
-          ['自动任务',(a.enabled||0)+' 规则启用',(a.runs||0)+' 运行'],
-          ['关联信息源',(sc.sources||0)+' 源',(sc.docs||0)+' 文档']]);
+          ['人机共创',(cc.open_annotations||0)+' 条待提交意见',(cc.patches||0)+' 次预览'],
+          ['资料空间',(v.docs||0)+' 份 / '+(v.shares||0)+' 次分享',(v.threads||0)+' 个对话'],
+          ['自动任务',(a.enabled||0)+' 条规则启用',(a.runs||0)+' 次运行'],
+          ['关联资料',(sc.sources||0)+' 个来源',(sc.docs||0)+' 份文档']]);
         rows('#ofWiring',[
-          ['mode',w.mode||'qwen_office',w.active?'active':'wireable'],
-          ['office',String(!!w.office_service),''],
-          ['office_protocol',String(!!w.bridge_service),'bridge'],
-          ['team_* 已注册',String((w.team_tools_registered||[]).length),
-            (w.team_tools_missing||[]).length+' 未注册']]);
+          ['协作空间','',w.active?'已连接':'未连接',w.active?'ok':'bad'],
+          ['连接服务','',w.office_service&&w.bridge_service?'正常':'不可用',
+            w.office_service&&w.bridge_service?'ok':'bad'],
+          ['协作工具','',(w.team_tools_registered||[]).length+' 个就绪',missing?'warn':'ok']]);
         rows('#ofExcluded',Object.keys(d.excluded_requires_cloud||{}).map(function(k){
-          return [k,d.excluded_requires_cloud[k].slice(0,26),'excluded'];}));
+          return ['需云端服务器',d.excluded_requires_cloud[k].slice(0,24),'不包含','warn'];}));
         var b=$('#ofBoundary');if(b)b.textContent=d.honest_boundary||'—';
       }).catch(function(){}),
       api('/api/office/bench').then(function(r){
-        var el=$('#ofBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+        if(!r.total)return;
+        var el=$('#ofBench');
+        if(el){el.textContent=r.passed+'/'+r.total;
+          el.className=r.failed?'bad':(r.passed<r.total?'warn':'ok');}
+        var sc=$('#ofSuiteCnt');if(sc)sc.textContent=r.suites?r.suites.length+' 组':'—';
+        var names={source_hub:'关联资料',vault:'资料空间',collaboration_room:'协作空间',
+          team_tasks:'团队任务',cocreate_text:'文本共创',cocreate_office:'文档共创',
+          autotasks_event:'自动任务',autotasks_gate:'任务门禁',
+          qwen_office_mode_wiring:'模式连接',cloud_boundary:'云端边界'};
         var box=$('#ofSuites');
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           var tot=x.total||((x.passed||0)+(x.failed||0));
+          var st=x.failed?'bad':(x.passed<tot?'warn':'ok');
           return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
-            esc(x.suite)+'</span><b>'+x.passed+'/'+tot+'</b></div>';
+            esc(names[x.suite]||x.suite)+'</span><b class="'+st+'">'+x.passed+'/'+tot+'</b></div>';
         }).join('');
       }).catch(function(){}),
       api('/api/org/doctor').then(function(d){
