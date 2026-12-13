@@ -1403,201 +1403,6 @@ body.wf-full-open{overflow:hidden}
   .wf-main{padding:var(--sp-3)}
   .wf-status>.wf-kv:last-child{display:none}
 }
-
-/* =================================================================
-   26 项工作台 UI 改造覆盖层 (P0 + P1 + 可落地 P2)
-   -----------------------------------------------------------------
-   逐条对应：1 颜色令牌 / 2 强调色收敛 / 3 字号阶梯 / 4 间距圆角 /
-   5 栅格与阅读列 / 6 右栏安静 / 7 左栏密度 / 9 粒子容器 / 10 标题层级 /
-   11 建议任务卡 / 13 Composer / 14 工具条 / 15 快捷键 / 16 输入态 /
-   17 Tab 精简 / 18 指标卡 / 21 差异视图 / 22 动效 / 25 暗色 / 26 可访问性。
-   取舍说明见 docs/preview/UI_REVIEW.md：既有「液态玻璃 / 新拟物」语言
-   与方案第 4 条「只保留 shadow-sm」冲突，故玻璃/新拟物面保留，
-   仅 composer 这一张卡按方案取纯白 + shadow-sm。
-   ================================================================= */
-
-/* ---- 1. 颜色令牌（正文/次文字 ≥4.5:1，弱文字 ≥3:1） ---- */
-:root{
-  --paper:#F7F5EF; --surface:#FFFFFF; --surface-2:#EFEEE6;
-  --ink:#1F1F1C; --ink-2:#57564F; --ink-3:#6E6D66;
-  --line:#E3E1D8; --line-2:#CFC9BA;
-  --accent:#5F6B43; --accent-ink:#FFFFFF; --accent-2:#C9D96A;
-  --ok:#3F7A4E; --warn:#A8791F; --danger:#B4552D;
-  --r-sm:6px; --r-md:10px; --r-lg:14px;
-  --shadow-sm:0 1px 2px rgba(31,31,28,.04);
-  --ease:cubic-bezier(.2,0,0,1);
-  /* 旧别名统一映射到新令牌：全文小字对比度一起受益 */
-  --canvas:var(--paper); --elev:var(--surface); --sunken:var(--surface-2);
-  --muted:var(--ink-2); --faint:var(--ink-3);
-  --olive:var(--accent); --moss:var(--accent); --lime:var(--accent-2);
-  --send:var(--accent-2); --send-ink:var(--ink);
-  --accent-soft:#E9EBDA; --moss-soft:#F0F1E2;
-  --danger-soft:#F7E9E3;
-}
-html[data-scheme="dark"]{
-  --canvas:#1A1A17; --surface:#222220; --elev:#262623; --sunken:#1E1E1B;
-  --ink:#EDEBE3; --ink-2:#C9C7BB; --ink-3:#A8A69B;
-  --line:#33332E; --line-2:#3E3E38;
-  --accent:#8FA06B; --accent-2:#C9D96A;
-  --muted:var(--ink-2); --faint:var(--ink-3);
-  --olive:var(--accent); --moss:var(--accent);
-  --send:var(--accent-2); --send-ink:#1A1A17;
-  --glass:rgba(34,34,32,.64); --glass-2:rgba(42,42,38,.80);
-  --glass-soft:rgba(34,34,32,.44);
-  --glass-line:rgba(237,235,227,.16);
-}
-/* 玻璃层跟随新暖纸，不改液态玻璃本身 */
-:root{--glass:rgba(250,248,240,.62);--glass-2:rgba(250,248,240,.80);
-  --glass-soft:rgba(250,248,240,.44);--glass-line:rgba(255,255,255,.82)}
-
-/* ---- 3/4. 字号阶梯与间距圆角节奏 ---- */
-#greet{font:600 24px/32px var(--font-display);color:var(--ink);letter-spacing:0;
-  margin:var(--sp-2) 0 var(--sp-1);padding:0;animation:none}
-#greet-sub{font:12px/16px var(--font-mono);color:var(--ink-3);
-  letter-spacing:.02em;padding:0 0 var(--sp-2);animation:none}
-#inp{font-size:15px;line-height:24px}
-.starter span,.pill,.dtab,.d-label,.kv,.cf-kv,.wf-kv{font-size:12px}
-.cfoot,.kbd-line,.demo-tag,.badge{font-size:11px;line-height:14px}
-.cf-kv,.wf-kv,.d-label{line-height:16px}
-.hero-note,.hero-sub{font:11px/14px var(--font-mono);color:var(--ink-3)}
-
-/* ---- 5. 三栏栅格 + 760 阅读列 ---- */
-:root{--sidebar-w:240px;--dock-w:340px}
-.convo-inner,.composer,.cfoot,.starter-inline{max-width:760px}
-@media (max-width:1180px){
-  .dock{display:none}
-  #dockToggle{display:none}
-}
-/* 折叠后中栏不拉伸，留白居中 */
-
-/* ---- 2. 强调色收敛：唯一饱和色块是发送键 ---- */
-.sb-new{background:transparent;color:var(--accent);font-weight:600;height:32px;
-  border:1px solid var(--line);box-shadow:none}
-.sb-new .ic{color:var(--accent)}
-.sb-new:hover{background:var(--surface-2);filter:none}
-.sess.active{background:none;color:var(--accent);font-weight:600;
-  border-bottom:2px solid var(--accent)}
-.dtab.active,.dtab:hover{color:var(--accent)}
-.dtab.active{border-bottom:2px solid var(--accent)}
-.send{border-radius:50%;background:var(--accent-2);color:var(--ink);
-  box-shadow:var(--shadow-sm)}
-.send:hover{background:var(--accent-2);filter:brightness(1.04)}
-.pill{border-radius:0;border:0;background:none;box-shadow:none;
-  font-family:var(--font-mono);font-size:12px;color:var(--ink-2);backdrop-filter:none;-webkit-backdrop-filter:none}
-.model-pill::after{content:"⌄";margin-left:var(--sp-1);color:var(--ink-3)}
-
-/* ---- 7. 左栏密度 ---- */
-.brand-ver,.sb-label,.grp-acts,.sess-sub{color:var(--ink-3)}
-.sb-row{height:32px}
-.sb-actions{padding-bottom:var(--sp-1)}
-.sess{min-height:36px}
-.sess:hover{background:var(--surface-2)}
-
-/* ---- 9/10. 粒子容器 + TUAN 字样后的动态浅色液体光晕 ---- */
-#welcome{height:120px;min-height:120px;width:320px;max-width:100%;
-  margin:0 auto var(--sp-6);justify-content:flex-end}
-#welcome::before{content:"";position:absolute;inset:-14% -10%;z-index:0;pointer-events:none;
-  background:radial-gradient(ellipse 58% 68% at 38% 52%,rgba(201,217,106,.22),transparent 70%),
-             radial-gradient(ellipse 50% 60% at 66% 44%,rgba(95,107,67,.13),transparent 72%);
-  filter:blur(10px);animation:liquidGlow 9s var(--ease) infinite alternate}
-@keyframes liquidGlow{
-  from{transform:translateX(-6%) scale(.96);opacity:.72}
-  to{transform:translateX(6%) scale(1.05);opacity:1}}
-#tuan-canvas{z-index:1}
-.hero{padding-top:min(7vh,var(--sp-hero))}
-body.mobile-ready #welcome{width:280px;height:110px}
-@media (max-width:820px){body.mobile-ready #welcome{height:96px}}
-
-/* ---- 11. 建议任务卡 2×2 ---- */
-.starter-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:var(--sp-2);max-width:560px;margin:var(--sp-5) auto 0;flex-wrap:nowrap}
-.starter{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-1);
-  padding:var(--sp-3);border-radius:var(--r-md);background:var(--surface);
-  border:1px solid var(--line);box-shadow:var(--shadow-sm);
-  font:600 13px/20px var(--font-ui);color:var(--ink);text-align:left;
-  backdrop-filter:none;-webkit-backdrop-filter:none}
-.starter .ic{color:var(--accent);margin-bottom:var(--sp-1)}
-.starter .d{font:400 12px/16px var(--font-ui);color:var(--ink-2)}
-.starter:hover{background:var(--surface);border-color:var(--accent);
-  transform:translateY(-1px);box-shadow:var(--shadow-sm)}
-@media (max-width:400px){.starter-row{grid-template-columns:1fr}}
-
-/* ---- 12. 最近工作区卡 ---- */
-.recent{background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--r-md);box-shadow:var(--shadow-sm);backdrop-filter:none;-webkit-backdrop-filter:none}
-
-/* ---- 13/16. Composer 容器化与输入态 ---- */
-.cbox{background:var(--surface);background-image:none;border:1px solid var(--line);
-  border-radius:var(--r-lg);padding:var(--sp-3) var(--sp-4);
-  box-shadow:var(--shadow-sm);backdrop-filter:none;-webkit-backdrop-filter:none}
-html[data-scheme="dark"] .cbox{background-image:none}
-.cbox:focus-within{border-color:var(--accent);
-  box-shadow:var(--shadow-sm),0 0 0 3px rgba(95,107,67,.12)}
-#inp{padding:0 0 var(--sp-2)}
-.cbar{padding:var(--sp-2) 0 0 var(--sp-1)}
-.drop-hint{border:1px dashed var(--accent);border-radius:var(--r-md)}
-.cfoot{max-width:760px}
-
-/* ---- 15. 快捷键提示行 ---- */
-.kbd-line{font:11px/14px var(--font-mono);color:var(--ink-3);white-space:nowrap}
-@media (max-width:820px){
-  .kbd-line,.cfoot .ws,.cfoot>span:nth-child(3){display:none}
-  .cfoot>span{white-space:nowrap}
-  .cfoot{flex-wrap:nowrap;gap:var(--sp-2)}
-}
-
-/* ---- 17. Tab 精简到 4 + ⋯ ---- */
-.dock-tabs{flex-wrap:wrap;gap:var(--sp-1);padding:var(--sp-2) var(--sp-3)}
-.dtab,.dtab.active{min-height:32px;padding:var(--sp-2) var(--sp-2);
-  font:12px/16px var(--font-mono);border-radius:var(--r-sm)}
-.dtab.active{padding-bottom:var(--sp-2);border-bottom:2px solid var(--accent)}
-.dtab-extra{display:none}
-.dock-tabs.show-extra .dtab-extra{display:inline-flex}
-.dtab-more{min-width:32px;color:var(--ink-2)}
-.dtab-more.has-bad{color:var(--danger);font-weight:600}
-
-/* ---- 18. 三个指标卡 ---- */
-.dock-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-1);
-  padding:var(--sp-2) var(--sp-3);border-bottom:1px solid var(--hair)}
-.dm{padding:var(--sp-2);border:1px solid var(--line);border-radius:var(--r-md);
-  background:var(--surface);box-shadow:var(--shadow-sm);text-align:center;min-width:0}
-.dm b{display:block;font:600 20px/24px var(--font-mono);color:var(--ok);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dm span{font:11px/14px var(--font-ui);color:var(--ink-3)}
-.dm.bad b{color:var(--danger)}
-.dm.bad{border-color:var(--danger)}
-
-/* ---- 21. 差异视图 ---- */
-.diff-tools{display:flex;align-items:center;gap:var(--sp-1);margin-bottom:var(--sp-3)}
-.diff-tools .d-label{margin:0}
-.diff-box{counter-reset:dl}
-.diff-line{padding-left:var(--sp-6);position:relative}
-.diff-line::before{counter-increment:dl;content:counter(dl);position:absolute;
-  left:0;width:var(--sp-5);text-align:right;font:10px var(--font-mono);color:var(--ink-3)}
-.diff-line.add{background:rgba(63,122,78,.08)}
-.diff-line.del{background:rgba(180,85,45,.08)}
-.card-head{cursor:pointer}
-.panel[data-panel="diff"].split .diff-box{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-1)}
-.panel[data-panel="diff"].split .diff-line.add{grid-column:2}
-.panel[data-panel="diff"].split .diff-line.del{grid-column:1;grid-row:1}
-.chip-mini.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-
-/* ---- 22. 动效规范 ---- */
-.hero,.msg,.panel.active{animation-duration:.18s}
-.starter,.send,.pill,.dtab,.recent,.sb-new,.cbox{transition-duration:.16s}
-
-/* ---- 26. 可访问性 ---- */
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#inp:focus{outline:none}  /* 3px 焦点环由 .cbox:focus-within 承担 */
-.tb-icon,.mini,.c-icon,.chip-mini,.sb-btn,.acct,.hamb{min-width:32px;min-height:32px}
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;
-    transition-duration:.01ms!important;animation-iteration-count:1!important}
-  #welcome::before{animation:none}
-}
-@media (prefers-contrast:more){
-  .dm,.starter,.recent,.cbox{border-color:var(--ink-3)}
-}
 </style>
 </head>
 <body data-scheme="light">
@@ -1728,24 +1533,16 @@ html[data-scheme="dark"] .cbox{background-image:none}
       <div class="convo" id="convo">
         <div class="convo-inner" id="convoInner">
           <div class="hero" id="hero">
-            <div id="welcome" aria-label="Tuan">
+            <div id="welcome">
               <canvas id="tuan-canvas"></canvas>
+              <div id="greet">工作区已就绪</div>
+              <div id="greet-sub">~/dev/tuan-cli · chat · L0 · 本地会话</div>
             </div>
-            <h1 id="greet">工作区已就绪</h1>
-            <div id="greet-sub">~/dev/tuan-cli · chat · L0 · 本地会话</div>
             <div class="starter-row">
-              <button class="starter" data-fill="梳理四道闸门">
-                <svg class="ic" viewBox="0 0 16 16"><path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg>
-                <span>梳理四道闸门</span><span class="d">看一次命令会被怎么拦</span></button>
-              <button class="starter" data-fill="查看本轮改动">
-                <svg class="ic" viewBox="0 0 16 16"><path d="M3 2h6l3 3v9H3zM9 2v3h3M5.5 9h5M5.5 11.5h3"/></svg>
-                <span>查看本轮改动</span><span class="d">逐行差异与影响范围</span></button>
-              <button class="starter" data-fill="查看撤销范围">
-                <svg class="ic" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 3v2.5h2.5"/></svg>
-                <span>查看撤销范围</span><span class="d">哪些改动能撤回</span></button>
-              <button class="starter" data-fill="跑本地安全基准">
-                <svg class="ic" viewBox="0 0 16 16"><path d="M2.5 13.5V7M6.5 13.5V3.5M10.5 13.5V9M14 13.5V5.5"/></svg>
-                <span>跑本地安全基准</span><span class="d">生成可复现报告</span></button>
+              <button class="starter" data-fill="梳理四道闸门">梳理四道闸门</button>
+              <button class="starter" data-fill="查看本轮改动">查看本轮改动</button>
+              <button class="starter" data-fill="查看 undo 范围">查看 undo 范围</button>
+              <button class="starter" data-fill="跑本地安全基准">跑本地安全基准</button>
             </div>
             <div class="recent-row">
               <button class="recent" data-ws="~/dev/tuan-cli"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M1.8 4.2h4.4l1.4 1.6h6.6v7.4H1.8z"/></svg>
@@ -1792,7 +1589,6 @@ html[data-scheme="dark"] .cbox{background-image:none}
             </div>
           </div>
           <div class="cfoot">
-            <span class="kbd-line">⌘K 命令 · ⌘/ 斜杠 · Shift+Enter 换行</span>
             <span class="ws"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M1.8 4.2h4.4l1.4 1.6h6.6v7.4H1.8z"/></svg>~/dev/tuan-cli ⌄</span>
             <span>0 / 1M 上下文</span>
             <span class="sp"></span>
@@ -1815,20 +1611,14 @@ html[data-scheme="dark"] .cbox{background-image:none}
         <button class="dtab active" data-panel="diff">改动</button>
         <button class="dtab" data-panel="tasks">任务</button>
         <button class="dtab" data-panel="approve">审批<span class="n">1</span></button>
-        <button class="dtab dtab-more" id="dtabMore" aria-label="更多面板" aria-expanded="false">⋯</button>
-        <button class="dtab dtab-extra" data-panel="safe">安全</button>
-        <button class="dtab dtab-extra" data-panel="space">空间</button>
-        <button class="dtab dtab-extra" data-panel="backend">后端</button>
-        <button class="dtab dtab-extra" data-panel="freehand">薄档位</button>
-        <button class="dtab dtab-extra" data-panel="org">组织</button>
-        <button class="dtab dtab-extra" data-panel="completion">收口</button>
-        <button class="dtab dtab-extra" data-panel="teamsandbox">团队·沙箱</button>
-        <button class="dtab dtab-extra" data-panel="office">办公</button>
-      </div>
-      <div class="dock-metrics" id="dockMetrics">
-        <div class="dm"><b id="dmBackfill">—</b><span>已回填</span></div>
-        <div class="dm"><b id="dmTasks">—</b><span>自动任务</span></div>
-        <div class="dm" id="dmErrBox"><b id="dmErrors">0</b><span>异常</span></div>
+        <button class="dtab" data-panel="safe">安全</button>
+        <button class="dtab" data-panel="space">空间</button>
+        <button class="dtab" data-panel="backend">后端</button>
+        <button class="dtab" data-panel="freehand">薄Harness</button>
+        <button class="dtab" data-panel="org">组织</button>
+        <button class="dtab" data-panel="completion">收口</button>
+        <button class="dtab" data-panel="teamsandbox">团队·沙箱</button>
+        <button class="dtab" data-panel="office">办公</button>
       </div>
       <details class="feed-bar" id="feedBar" hidden>
         <summary id="feedSummary"></summary>
@@ -1849,13 +1639,7 @@ html[data-scheme="dark"] .cbox{background-image:none}
         </div>
 
         <div class="panel active" data-panel="diff">
-          <div class="diff-tools">
-            <span class="d-label">本轮改动 · 3 个文件</span>
-            <span class="cf-sp"></span>
-            <button class="chip-mini active" data-diff="unified">统一</button>
-            <button class="chip-mini" data-diff="split">分栏</button>
-            <button class="chip-mini" id="diffCopy">复制</button>
-          </div>
+          <div class="d-label">本轮改动 · 3 个文件</div>
           <div class="card">
             <div class="card-head"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M3 2h6l3 3v9H3zM9 2v3h3"/></svg>
               <span class="card-name">execution_layer.py</span>
@@ -2388,15 +2172,8 @@ html[data-scheme="dark"] .cbox{background-image:none}
   /* dock 标签 */
   $('#dockTabs').addEventListener('click',function(e){
     var t=e.target.closest('.dtab');if(!t)return;
-    if(t.id==='dtabMore'){
-      var on=this.classList.toggle('show-extra');
-      t.setAttribute('aria-expanded',on?'true':'false');return;
-    }
     $$('.dtab',this).forEach(function(x){x.classList.toggle('active',x===t)});
     $$('.panel').forEach(function(p){p.classList.toggle('active',p.dataset.panel===t.dataset.panel)});
-    if(t.classList.contains('dtab-extra')){
-      this.classList.add('show-extra');$('#dtabMore').setAttribute('aria-expanded','true');
-    }
   });
 
   /* 真实档位(取自 tuan_cli/tui/common.py 的 /approvals、/effort、/mode) */
@@ -2946,13 +2723,9 @@ html[data-scheme="dark"] .cbox{background-image:none}
         if(data[(y*S+x)*4+3]>110)targets.push([ox+x*sc,oy+y*sc]);
       return targets;
     }
-    /* 26 项改造: 容器收窄后按等比缩放 + 自适应采样密度;
-       字样 (TUAN) / 呼吸 / 斥力 / 尾迹逻辑一律未改 */
-    var sc=Math.min(W/S,H/SH);
-    step=(W<400||H<200)?5:step;
-    var ox=(W-S*sc)/2,oy=(H-SH*sc)/2;
+    var scaleX=W/S,scaleY=H/SH;
     for(var y=0;y<SH;y+=step)for(var x=0;x<S;x+=step)
-      if(data[(y*S+x)*4+3]>110)targets.push([ox+x*sc,oy+y*sc]);
+      if(data[(y*S+x)*4+3]>110)targets.push([x*scaleX,y*scaleY]);
     return targets;
   }
   function startParticles(){
@@ -3460,6 +3233,8 @@ html[data-scheme="dark"] .cbox{background-image:none}
             var m=(j&&j.error&&!/^HTTP /.test(String(j.error)))?String(j.error):httpWhy(r.status);
             var e=new Error(m);e.status=r.status;throw e;
           }
+          /* 端点一旦恢复成功, 自动撤掉此前的失败记账, 让状态条真正「正常就闭嘴」 */
+          feedOk(path);
           return j;});
     });
   }
@@ -3477,7 +3252,8 @@ html[data-scheme="dark"] .cbox{background-image:none}
     var bar=$('#feedBar');if(!bar)return;
     var keys=Object.keys(LINK.feed);
     var sum=$('#feedSummary'),list=$('#feedList');
-    if(!keys.length){bar.hidden=true;bar.open=false;return}
+    if(!keys.length){bar.hidden=true;bar.open=false;
+      if(list)list.innerHTML='';if(sum)sum.textContent='';return}
     bar.hidden=false;
     if(sum)sum.innerHTML='<span class="feed-dot"></span>'+keys.length+' 项数据未就绪 · 查看';
     if(list){
@@ -4268,6 +4044,8 @@ html[data-scheme="dark"] .cbox{background-image:none}
   }
   function setWorkMode(wm){
     if(!WM_SPEC[wm]&&wm!=='chat')return;
+    /* 离线时全屏工作台不构建, 把选择回落到对话态以免顶栏与界面不一致 */
+    if(!LINK.live&&wm!=='chat'){toast('离线预览 · 未连接 Agent');wm='chat'}
     WM.cur=wm;body.dataset.workmode=wm;
     $$('#modeSeg .mode-key').forEach(function(k){
       k.classList.toggle('active',k.dataset.wm===wm)});
@@ -5260,69 +5038,13 @@ html[data-scheme="dark"] .cbox{background-image:none}
     if(e.target.id==='wfArtId'){wfCoworkRegions()}
   });
 
-  /* ===== 26 项改造追加交互 ===== */
-  /* 三个指标卡跟办公面板真值同步（MutationObserver，不改既有刷新链） */
-  function syncDockMetrics(){
-    var pairs=[['#ofBench','#dmBackfill'],['#ofRuns','#dmTasks'],['#ofErrors','#dmErrors']];
-    pairs.forEach(function(p){
-      var a=$(p[0]),b=$(p[1]);if(a&&b)b.textContent=a.textContent;
-    });
-    var box=$('#dmErrBox');
-    if(box)box.className='dm'+((parseInt(($('#dmErrors')||{}).textContent||'0',10)||0)>0?' bad':'');
-    var more=$('#dtabMore'),n=$('#dmErrors');
-    if(more)n&&parseInt(n.textContent,10)>0?more.classList.add('has-bad'):more.classList.remove('has-bad');
-  }
-  if(typeof MutationObserver!=='undefined'){
-    ['#ofBench','#ofRuns','#ofErrors'].forEach(function(q){
-      var el=$(q);if(!el)return;
-      new MutationObserver(syncDockMetrics).observe(el,{childList:true,characterData:true,subtree:true});
-    });
-  }
-  syncDockMetrics();
-  /* Diff 视图：统一/分栏、复制、文件级折叠。
-     /api/diff 刷新会重建 panel.innerHTML，故工具条按需重挂（幂等）。 */
-  var DIFF_SPLIT=false;
-  function ensureDiffTools(){
-    var p=document.querySelector('.panel[data-panel="diff"]');if(!p)return;
-    if(p.querySelector('.diff-tools'))return;
-    var bar=document.createElement('div');bar.className='diff-tools';
-    bar.innerHTML='<span class="cf-sp"></span>'+
-      '<button class="chip-mini'+(DIFF_SPLIT?'':' active')+'" data-diff="unified">统一</button>'+
-      '<button class="chip-mini'+(DIFF_SPLIT?' active':'')+'" data-diff="split">分栏</button>'+
-      '<button class="chip-mini" id="diffCopy">复制</button>';
-    var lab=p.querySelector('.d-label');
-    if(lab)bar.insertBefore(lab,bar.firstChild);
-    else bar.insertAdjacentHTML('afterbegin','<span class="d-label">本轮改动</span>');
-    p.insertBefore(bar,p.firstChild);
-    p.classList.toggle('split',DIFF_SPLIT);
-  }
-  var diffPanel=document.querySelector('.panel[data-panel="diff"]');
-  if(diffPanel){
-    new MutationObserver(ensureDiffTools).observe(diffPanel,{childList:true});
-    ensureDiffTools();
-    diffPanel.addEventListener('click',function(e){
-      var t=e.target.closest('[data-diff]');
-      if(t){
-        DIFF_SPLIT=t.dataset.diff==='split';
-        $$('.chip-mini[data-diff]',this).forEach(function(x){
-          x.classList.toggle('active',x.dataset.diff===t.dataset.diff)});
-        this.classList.toggle('split',DIFF_SPLIT);return;
-      }
-      if(e.target.closest('#diffCopy')){
-        var txt=$$('.diff-line',this).map(function(x){return x.textContent}).join('\n');
-        if(navigator.clipboard)navigator.clipboard.writeText(txt).catch(function(){});
-        toast('差异已复制');return;
-      }
-      var h=e.target.closest('.card-head');
-      if(h){var bx=h.parentElement.querySelector('.diff-box');if(bx)bx.hidden=!bx.hidden;}
-    });
-  }
-  /* ⌘/ 唤起斜杠命令 */
+  /* 全屏工作台 Esc 退出：纯键盘交互，不涉及任何样式/DOM 视觉结构 */
   document.addEventListener('keydown',function(e){
-    if((e.metaKey||e.ctrlKey)&&e.key==='/'){
-      e.preventDefault();$('#inp').focus();$('#inp').value='/';
-      if(typeof renderSlash==='function')renderSlash('/');
-    }
+    if(e.key!=='Escape')return;
+    if(!$('#wfFull')&&!$('#cfFull'))return;
+    var a=document.activeElement;
+    if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
+    setWorkMode('chat');
   });
   bootLink();
 })();
