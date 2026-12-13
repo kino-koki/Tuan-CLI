@@ -929,6 +929,12 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
 .recent .t2{font:10.5px var(--font-mono);color:var(--faint)}
 .toast{font:11px var(--font-mono);border-radius:var(--r-sm)}
 
+/* --- 接入真实 Agent 后: 不再显示演示会话组与演示审批命令 --- */
+body.live-agent .sb-group:not(:first-of-type){display:none}
+body.live-agent #approvalCard .ap-cmd,
+body.live-agent #approvalCard .ap-acts{display:none}
+body.live-agent .dtab[data-panel="approve"] .n{display:none}
+
 /* ---------- 响应式: 手机整页导航 ---------- */
 @media (max-width:1000px){
   .dock{position:fixed;right:0;top:0;bottom:0;width:min(360px,88vw);z-index:22;
@@ -1231,7 +1237,7 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
           <div class="tree-row" style="padding-left:22px"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M3 2h6l3 3v9H3zM9 2v3h3"/></svg>frontend.py</div>
           <div class="d-sec" style="margin-top:18px"><div class="d-label">上下文用量</div>
             <div class="gauge"><i style="width:23%"></i></div>
-            <div class="kv"><span>已用 token</span><b>23.4k / 1M</b></div></div>
+            <div class="kv"><span>已用 token</span><b id="ctxUsed">23.4k / 1M</b></div></div>
         </div>
 
         <div class="panel active" data-panel="diff">
@@ -1313,7 +1319,7 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
             <div class="kv"><span>出站网络</span><b>allow*</b></div>
             <div class="kv"><span>隔离后端</span><b>engine</b></div>
             <div class="kv"><span>日志脱敏</span><b>on</b></div>
-            <div class="kv"><span>基准档位</span><b>default</b></div>
+            <div class="kv"><span>基准档位</span><b id="secPosture">default</b></div>
             <div style="font-size:11px;color:var(--faint);line-height:1.7;margin-top:8px">
               * 无出口需 <code style="font-family:var(--font-mono)">tuan safe baseline strict</code>；
               档位只改变「哪些操作需要人点头」，永不改变硬红线判定。</div></div>
@@ -1611,6 +1617,8 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
   /* /mode 四运行模式 */
   function setMode(m,silent){
     syncModeUI(m);
+    if(!silent&&typeof LINK!=='undefined'&&LINK.live)
+      api('/api/mode',{method:'POST',body:{mode:m}}).catch(function(){});
     if(!silent){var o=MODES[m]||{};toast('/mode '+m+' · '+(o.L||'')+' '+(o.d||''))}
   }
   $('#modeSeg').addEventListener('click',function(e){
@@ -1659,6 +1667,7 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
 
   /* 新建会话 / 设置 / 附件 */
   $('#newSession').addEventListener('click',function(){
+    if(typeof LINK!=='undefined'&&LINK.live){linkNew();return}
     heroMode(true);$('#tbTitle').textContent='新会话';closeOverlays();toast('已新建会话')});
   $('#settingsBtn').addEventListener('click',function(){openModal()});
   $('#sbSettings').addEventListener('click',function(){closeOverlays();openModal()});
@@ -1750,6 +1759,7 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
     inner.appendChild(d);scrollBottom();
   }
   function send(){
+    if(typeof LINK!=='undefined'&&LINK.live){linkSend();return}
     var btn=$('#send');
     if(btn.classList.contains('stopping')){stopStream();return}
     if(stream.active){toast('正在生成，可按 Esc 停止');return}
@@ -2080,28 +2090,19 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
   }
 
   /* =================================================================
-     TUAN 字标粒子 —— 桌面 / 移动端两套不同的动态语言
-     -----------------------------------------------------------------
-     桌面: 原版呼吸细砂 (采样字形 → 弹簧锚点 → 鼠标斥力 / 滑动尾迹)。
-     手机: 「账本刻写」(Ledger Inscription), 不用圆点光斑、不用斥力、
-       不用星云/呼吸球/渐变 blob。粒子是 1px 短竖刻痕, 像针式打印把
-       字形记进纸面; 一列列从左到右被重写 (写入带行进 → 擦除 → 重写),
-       呼应项目自己的 transactional ledger / 逐条确认语义。
-       按住某一列 = 该列刻痕被锁定并转橄榄色 (确认), 松开归队。
-       不画任何竖向扫描线/高亮条; 波形本身就是唯一的动态。
-       低开销: DPR 封顶 1.5、稀疏采样、无逐帧渐变、隐藏页暂停、
-       reduced-motion 回退静态字标。
+     TUAN 呼吸粒子 —— 移植自 tuan_cli/web/_frontend_script.py
+     桌面 / 手机统一一套: 采样 "TUAN" 文字像素; 各自围绕锚点呼吸脉动;
+     鼠标靠近被推开, 移开弹簧回位; 手指滑动留 260ms 尾迹连续带动粒子。
+     手机只做尺寸缩放与开销控制 (DPR 上限 1.5 / 隐藏页暂停 rAF),
+     不换形态、不换时间轴、不换交互隐喻, 字标在所有视口下同一副样子。
+     主题色逐帧读取, 浅色 ink #16160F / olive #7A9C22,
+     深色 暖白 #F4F2E8 / lime #B8D640。
      ================================================================= */
   var welcomeEl=$('#welcome');
   var REDUCE=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
   var particle={raf:null,cv:null,ctx:null,parts:[],mouse:{x:-9999,y:-9999},
-                trail:[],_last:null,_lastTouch:0,run:false,
-                ledger:false,colW:7,cols:1,lockCol:-1,lockMix:0,
-                cycle:6.0,lag:.018,colMin:0};
-  var COL_BASE='22,22,15',COL_BRAND='122,156,34';
-
-  /* 采样 "TUAN" 字形像素: 两套共用, 手机用更大步长做点阵刻痕 */
-  function buildParticleTargets(W,H,ledger){
+                trail:[],_last:null,_lastTouch:0,run:false};
+  function buildParticleTargets(W,H){
     var off=document.createElement('canvas');
     var S=760,SH=240;off.width=S;off.height=SH;
     var octx=off.getContext('2d');
@@ -2111,7 +2112,8 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
     octx.textAlign='center';octx.textBaseline='middle';
     octx.fillText('TUAN',S/2,SH/2+4);
     var img=octx.getImageData(0,0,S,SH),data=img.data;
-    var targets=[],step=ledger?5:3;
+    var targets=[],step=3;
+    /* 手机: 等比缩到上半区, 不拉伸字形; 其余走桌面全宽映射 */
     if(body.classList.contains('mobile-ready')){
       var frac=(H<220)?0.42:0.56;
       var sc=Math.min(W/S,H*frac/SH);
@@ -2125,7 +2127,6 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
       if(data[(y*S+x)*4+3]>110)targets.push([x*scaleX,y*scaleY]);
     return targets;
   }
-
   function startParticles(){
     var cv=document.getElementById('tuan-canvas');
     if(!cv||!welcomeEl||!welcomeEl.offsetParent)return;
@@ -2139,94 +2140,38 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
       W=welcomeEl.clientWidth||window.innerWidth;
       H=welcomeEl.clientHeight||Math.max(190,window.innerHeight*0.5);
       if(W<40||H<40){particle.run=false;return}
-      particle.ledger=body.classList.contains('mobile-ready');
-      DPR=Math.min(particle.ledger?1.5:2,window.devicePixelRatio||1);
+      /* 手机 GPU/内存预算收紧, 不影响粒子数量与行为 */
+      DPR=Math.min(body.classList.contains('mobile-ready')?1.5:2,
+                   window.devicePixelRatio||1);
       if(particle._w===W&&particle._h===H&&particle._dpr===DPR&&
-         particle._ledger===particle.ledger){particle.run=true;return}
+         particle._mobile===body.classList.contains('mobile-ready')){
+        particle.run=true;return}
       particle._w=W;particle._h=H;particle._dpr=DPR;
-      particle._ledger=particle.ledger;particle.run=true;
+      particle._mobile=body.classList.contains('mobile-ready');particle.run=true;
       cv.width=W*DPR;cv.height=H*DPR;
       cv.style.width=W+'px';cv.style.height=H+'px';
       ctx.setTransform(DPR,0,0,DPR,0,0);
-      var targets=buildParticleTargets(W,H,particle.ledger);
-      if(particle.ledger){
-        /* 刻痕: 按 x 分列, 每列共享一个相位 → 从左到右行进的重写带 */
-        particle.colW=Math.max(6,W/56);
-        particle.cols=Math.ceil(W/particle.colW)+1;
-        var withCol=targets.map(function(t){return [t[0],t[1],Math.floor(t[0]/particle.colW)]});
-        particle.colMin=Math.min.apply(null,withCol.map(function(v){return v[2]}));
-        var colMax=Math.max.apply(null,withCol.map(function(v){return v[2]}));
-        /* 让整个字宽铺满约一个生命周期: 任意时刻都有一条写入带在行进,
-           不会出现整字一起亮起/熄灭的模板式呼吸 */
-        particle.lag=.95/(colMax-particle.colMin+1);
-        particle.cycle=6.0;
-        particle.parts=withCol.map(function(t,i){
-          var col=t[2];
-          var h=((i*2654435761)%97)/97;
-          return {x:t[0],y:t[1],col:col,
-                  len:3.2+h*2.2,op:.60+h*.35,
-                  mark:((i*7+col*13)%19===0),
-                  jx:(h-.5)*.6};
-        });
-      }else{
-        particle.parts=targets.map(function(t){
-          var jx=t[0]+(Math.random()*2-1)*30,jy=t[1]+(Math.random()*2-1)*30;
-          return {tx:t[0],ty:t[1],x:jx,y:jy,vx:0,vy:0,
-                  ph:Math.random()*Math.PI*2,sp:.7+Math.random()*1.4,
-                  amp:.8+Math.random()*1.4,r:.75+Math.random()*.85};
-        });
-      }
+      var targets=buildParticleTargets(W,H);
+      particle.parts=targets.map(function(t){
+        var jx=t[0]+(Math.random()*2-1)*30,jy=t[1]+(Math.random()*2-1)*30;
+        return {tx:t[0],ty:t[1],x:jx,y:jy,vx:0,vy:0,
+                ph:Math.random()*Math.PI*2,sp:.7+Math.random()*1.4,
+                amp:.8+Math.random()*1.4,r:.75+Math.random()*.85};
+      });
     }
     particle.resize=resize;resize();
-
-    /* ---- 手机: 账本刻写 ---- */
-    /* 平滑包络: 3x²-2x³, 两端一阶导为 0, 没有台阶与硬切 */
-    function smooth(x){x=x<0?0:(x>1?1:x);return x*x*(3-2*x)}
-    function drawLedger(w,h,t,base,brand,tn){
-      var parts=particle.parts,lc=particle.lockCol,C=particle.cycle,L=particle.lag;
-      /* 按住/松开的确认反馈也走缓动, 不瞬亮瞬灭 */
-      var target=(lc>=0)?1:0;
-      particle.lockMix+=(target-particle.lockMix)*.11;
-      if(particle.lockMix<.002)particle.lockMix=0;
-      var LM=particle.lockMix;
-      for(var i=0;i<parts.length;i++){
-        var p=parts[i];
-        var u=(t/C-(p.col-particle.colMin)*L)%1;if(u<0)u+=1;
-        /* 淡入 .22 → 稳定 → 淡出 .34, 全程平滑; 最低留 .24 的淡墨影,
-           任何列都不会突然变成白纸 */
-        var pulse;
-        if(u<.22)pulse=smooth(u/.22);
-        else if(u<.52)pulse=1;
-        else if(u<.86)pulse=1-smooth((u-.52)/.34);
-        else pulse=0;
-        var env=.24+.76*pulse;
-        /* 写入带: 上升沿到峰值后缓缓褪回墨色, 颜色用 rgb 插值而非硬切 */
-        var bw;
-        if(u<.22)bw=smooth(u/.22);
-        else if(u<.40)bw=1-smooth((u-.22)/.18);
-        else bw=0;
-        bw=Math.max(bw,p.mark?.16:0);
-        var locked=(p.col===lc||p.col===lc-1);
-        var lk=locked?LM:0;
-        env=env+(1-env)*lk;bw=bw+(1-bw)*lk;
-        var R=base[0]+(brand[0]-base[0])*bw,
-            G=base[1]+(brand[1]-base[1])*bw,
-            B=base[2]+(brand[2]-base[2])*bw;
-        /* 刻痕长度也随包络连续伸缩, 不再有 grow 的跳变 */
-        var Lp=p.len*(.88+.30*pulse+.12*lk);
-        if(Lp<.35)continue;
-        ctx.fillStyle='rgba('+R.toFixed(0)+','+G.toFixed(0)+','+B.toFixed(0)+','+
-          (env*p.op).toFixed(3)+')';
-        ctx.fillRect(p.x+p.jx,p.y-Lp/2,1.15,Lp);
-      }
-    }
-    /* ---- 桌面: 原版呼吸细砂 (逐字保留) ---- */
-    function drawSand(w,h,t,base,brand,tn){
+    function frame(){
+      if(!particle.run)return;
+      var w=welcomeEl.clientWidth,h=welcomeEl.clientHeight;
+      ctx.clearRect(0,0,w,h);
+      var dark=document.documentElement.getAttribute('data-scheme')==='dark';
       var glow=ctx.createRadialGradient(w/2,h*.42,8,w/2,h*.42,Math.max(w*.4,120));
-      glow.addColorStop(0,document.documentElement.getAttribute('data-scheme')==='dark'
-        ?'rgba(184,214,64,.06)':'rgba(122,156,34,.05)');
+      glow.addColorStop(0,dark?'rgba(184,214,64,.06)':'rgba(122,156,34,.05)');
       glow.addColorStop(1,'rgba(0,0,0,0)');
       ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+      var base=dark?'244,242,232':'22,22,15';
+      var brand=dark?'184,214,64':'122,156,34';
+      var t=performance.now()/1000,tn=t*1000;
       var mx=particle.mouse.x,my=particle.mouse.y;
       var parts=particle.parts,trail=particle.trail;
       while(trail.length&&tn-trail[0].t>260)trail.shift();
@@ -2253,18 +2198,6 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
         ctx.fillStyle='rgba('+(isBrand?brand:base)+','+alpha.toFixed(3)+')';
         ctx.fill();
       }
-    }
-    function frame(){
-      if(!particle.run)return;
-      var w=welcomeEl.clientWidth,h=welcomeEl.clientHeight;
-      ctx.clearRect(0,0,w,h);
-      var dark=document.documentElement.getAttribute('data-scheme')==='dark';
-      var base=dark?'244,242,232':'22,22,15';
-      var brand=dark?'184,214,64':'122,156,34';
-      var tn=performance.now(),t=tn/1000;
-      if(particle.ledger)drawLedger(w,h,t,
-        dark?[244,242,232]:[22,22,15],dark?[184,214,64]:[122,156,34],tn);
-      else drawSand(w,h,t,base,brand,tn);
       particle.raf=requestAnimationFrame(frame);
     }
     particle.frame=frame;
@@ -2273,7 +2206,7 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
   function resizeParticles(){if(particle.resize)particle.resize()}
   function stopParticles(){
     if(!particle.run)return;
-    particle.run=false;particle.lockCol=-1;particle.lockMix=0;
+    particle.run=false;
     if(particle.raf)cancelAnimationFrame(particle.raf);
     particle.raf=null;
     if(particle.ctx&&particle.cv)
@@ -2289,15 +2222,14 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
     window.visualViewport.addEventListener('resize',pDebounce(function(){
       if(!particle.run)return;resizeParticles()},120));
   }catch(e){}
-  /* 隐藏页暂停: 手机后台不再跑 rAF */
+  /* 隐藏页暂停 rAF, 手机后台不空转 */
   document.addEventListener('visibilitychange',function(){
     if(document.hidden){if(particle.raf)cancelAnimationFrame(particle.raf);particle.raf=null}
-    else if(particle.run&&particle.frame&&!particle.raf){
+    else if(particle.run&&particle.frame&&!particle.raf)
       particle.raf=requestAnimationFrame(particle.frame);
-    }
   });
   window.addEventListener('mousemove',function(e){
-    if(!particle.run||particle.ledger)return;
+    if(!particle.run)return;
     if(Date.now()-(particle._lastTouch||0)<800)return;
     var r=welcomeEl.getBoundingClientRect();
     particle.mouse.x=e.clientX-r.left;particle.mouse.y=e.clientY-r.top;
@@ -2307,12 +2239,11 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
     var tp=e.touches&&e.touches[0];if(!tp)return;
     var r=welcomeEl.getBoundingClientRect();
     if(tp.clientX<r.left||tp.clientX>r.right||tp.clientY<r.top||tp.clientY>r.bottom){
-      particle.trail.length=0;particle.lockCol=-1;return}
+      particle.trail.length=0;return}
     particle._lastTouch=Date.now();
-    var lx=tp.clientX-r.left,ly=tp.clientY-r.top;
-    if(particle.ledger){particle.lockCol=Math.floor(lx/particle.colW);return}
-    particle.mouse.x=lx;particle.mouse.y=ly;
-    particle.trail.push({x:lx,y:ly,t:performance.now(),dx:dx||0,dy:dy||0});
+    particle.mouse.x=tp.clientX-r.left;particle.mouse.y=tp.clientY-r.top;
+    particle.trail.push({x:particle.mouse.x,y:particle.mouse.y,
+      t:performance.now(),dx:dx||0,dy:dy||0});
     if(particle.trail.length>16)particle.trail.shift();
   }
   window.addEventListener('touchstart',function(e){
@@ -2326,9 +2257,8 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
     particle._last={x:tp.clientX,y:tp.clientY};
     particleTouch(e,Math.max(-24,Math.min(24,dx)),Math.max(-24,Math.min(24,dy)));
   },{passive:true});
-  function releaseTouch(){particle._last=null;particle.lockCol=-1}
-  window.addEventListener('touchend',releaseTouch,{passive:true});
-  window.addEventListener('touchcancel',releaseTouch,{passive:true});
+  window.addEventListener('touchend',function(){particle._last=null},{passive:true});
+  window.addEventListener('touchcancel',function(){particle._last=null},{passive:true});
   syncMobileReady();
   syncApprovalUI('auto');syncModeUI('chat');
   startParticles();
@@ -2368,6 +2298,7 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
 
   /* --- 斜杠命令本地执行: 与真实 CLI 同名同语义 --- */
   function runSlash(raw){
+    if(typeof LINK!=='undefined'&&LINK.live&&linkSlash(raw))return;
     var parts=raw.replace(/^\//,'').trim().split(/\s+/);
     var c=(parts[0]||'').toLowerCase(),arg=(parts[1]||'').toLowerCase();
     if(c==='approvals'){
@@ -2504,6 +2435,7 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
     var mod=e.metaKey||e.ctrlKey,k=(e.key||'').toLowerCase();
     if(e.key==='Escape'){
       if(body.classList.contains('hk-open')){closeHk();return}
+      if(typeof LINK!=='undefined'&&LINK.live&&LINK.busy){stopLive();return}
       if(stream.active){stopStream();return}
     }
     if(mod&&k==='n'){e.preventDefault();$('#newSession').click()}
@@ -2636,6 +2568,382 @@ body.scrolled .topbar{background:var(--glass-soft);border-bottom-color:var(--lin
   $$('.dtab').forEach(function(t){
     t.setAttribute('role','tab');
     t.setAttribute('aria-selected',t.classList.contains('active'))});
+
+  /* =================================================================
+     真实工作台接线层 —— 协议对齐 tuan_cli/web/server.py (API v1)
+     -----------------------------------------------------------------
+     同源部署 (tuan web 下发的 FRONTEND_HTML) 时, 首页响应自带
+     Set-Cookie: tuan_api=...; HttpOnly; SameSite=Lax, 所有 /api/*
+     的 fetch 用 credentials:'same-origin' 自动携带, 无需手填 token。
+     POST 还需 Origin 与 Host 同源 —— 同源页面天然满足。
+     探测 /api/meta (ok / api_version / auth / server_version) 命中才进 LIVE;
+     否则保持离线预览, 不伪造任何 Agent 数据。
+     ================================================================= */
+  var LINK={live:false,meta:null,info:null,sid:'',busy:false,ctrl:null,
+            slash:[],sessions:[],agentBody:null,agentMsg:null,textParts:[]};
+  function api(path,opt){
+    opt=opt||{};
+    var init={method:opt.method||'GET',credentials:'same-origin',
+      headers:{'Accept':'application/json'}};
+    if(opt.body!==undefined){init.headers['Content-Type']='application/json';
+      init.body=JSON.stringify(opt.body)}
+    if(opt.signal)init.signal=opt.signal;
+    return fetch(path,init).then(function(r){
+      return r.json().catch(function(){return {ok:false,error:'HTTP '+r.status}})
+        .then(function(j){if(!r.ok&&j.ok!==true)throw new Error(j.error||('HTTP '+r.status));return j});
+    });
+  }
+  function linkBadge(txt,state){
+    var b=$('.cfoot .demo-tag');if(!b)return;
+    b.textContent=txt;b.className='demo-tag'+(state?' '+state:'');
+  }
+  function linkNote(txt){var n=$('.cfoot .ws');if(n)n.textContent=txt}
+
+  function bootLink(){
+    if(!/^https?:$/.test(location.protocol)){linkBadge('离线预览');return}
+    fetch('/api/meta',{credentials:'same-origin',headers:{'Accept':'application/json'}})
+      .then(function(r){return r.json()}).then(function(j){
+        if(!j||j.ok!==true||!j.api_version||j.auth!=='token'||!j.server_version)
+          throw new Error('not a tuan web backend');
+        LINK.live=true;LINK.meta=j;body.classList.add('live-agent');
+        linkBadge('已连接 · '+j.api_version,'live');
+        markLivePanels();
+        return Promise.all([
+          api('/api/info').then(function(x){LINK.info=x;applyInfo(x)}).catch(function(){}),
+          api('/api/slash').then(function(x){
+            var cmds=x.commands||[];
+            LINK.slash=cmds.map(function(c){
+              if(typeof c==='string')return {c:c.charAt(0)==='/'?c:'/'+c,d:'',t:'CLI'};
+              var n=c.name||c.cmd||c.command||'';
+              return {c:n.charAt(0)==='/'?n:'/'+n,
+                      d:c.desc||c.description||c.help||'',t:c.group||c.category||'CLI'};
+            }).filter(function(c){return c.c.length>1});
+            if(LINK.slash.length)CMDS=LINK.slash;
+          }).catch(function(){}),
+          api('/api/sessions').then(renderSessions).catch(function(){}),
+          refreshPanels()
+        ]);
+      }).catch(function(){LINK.live=false;body.classList.remove('live-agent');linkBadge('离线预览')});
+  }
+  function markLivePanels(){
+    var card=$('#approvalCard');
+    if(card){
+      var lab=$('.d-label',card.parentNode);
+      if(lab)lab.textContent='待处理审批 · 由 Agent 发起';
+      var note=document.createElement('div');note.className='ap-tag';
+      note.style.marginTop='8px';
+      note.textContent='审批请求会直接出现在对话流中，可就地允许 / 拒绝';
+      var tier=$('#apTierNote',card);if(tier&&tier.parentNode)tier.parentNode.insertBefore(note,tier);
+      else card.appendChild(note);
+    }
+    var tp=$('.panel[data-panel="tasks"] .d-label');
+    if(tp)tp.textContent='本地任务清单 · 不写回后端';
+  }
+  function applyInfo(x){
+    if(!x||!x.ok)return;
+    if(x.model){
+      var mp=$('#modelPill');if(mp)mp.textContent=x.model;
+      linkBadge('已连接 · '+x.model,'live');
+      var ac=$('.acct-sub');if(ac)ac.textContent=x.model+' · 已连接';
+      /* 设置页「供应商与模型」里的演示型号也换成真值 */
+      $$('.mpage[data-page="models"] .pill').forEach(function(q){
+        if(q.textContent.indexOf('demo/no-agent')>=0)q.textContent=x.model});
+    }
+    if(x.workspace)linkNote(x.workspace);
+    var gs=$('#greet-sub');
+    if(gs&&x.mode)gs.textContent=[x.workspace||'',x.mode,
+      (MODES[x.mode]||{}).L||'',x.model||''].filter(Boolean).join(' · ');
+    if(x.mode)syncModeUI(x.mode);
+    if(x.effort)syncEffortUI(x.effort);
+    if(x.security){
+      var t=$('#secPosture');if(t&&x.security.baseline)t.textContent=x.security.baseline;
+    }
+    var bv=$('.brand-ver');if(bv&&LINK.meta&&LINK.meta.server_version)
+      bv.textContent='v'+LINK.meta.server_version;
+  }
+  function renderSessions(j){
+    if(!j||!j.ok||!j.sessions)return;
+    LINK.sessions=j.sessions;
+    var group=$('.sb-group');if(!group)return;
+    $$('.sess',group).forEach(function(e){e.remove()});
+    var html=j.sessions.slice(0,24).map(function(v){
+      var d=new Date((v.created||0)*1000),ago=isNaN(d.getTime())?'':('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+      return '<button class="sess'+(v.id===LINK.sid?' active':'')+'" data-sid="'+esc(v.id)+'"'+
+        ' data-title="'+esc(v.title||'未命名')+'" data-mode="chat">'+
+        '<span class="sess-txt"><span class="sess-title">'+esc(v.title||'未命名')+'</span>'+
+        '<span class="sess-sub">'+ago+' · '+(v.messages||0)+' 条</span></span></button>';
+    }).join('');
+    group.insertAdjacentHTML('beforeend',html||'<div class="empty">暂无会话</div>');
+    $$('.sess',group).forEach(function(b){
+      b.addEventListener('click',function(){linkOpen(b.dataset.sid,b.dataset.title)});
+    });
+    paletteData=$$('.sess').map(function(x){return {
+      title:$('.sess-title',x).textContent,sub:$('.sess-sub',x).textContent,el:x}});
+  }
+  /* 侧栏会话点击: 用捕获阶段抢在演示切换之前 */
+  var sbScroll=$('.sb-scroll');
+  if(sbScroll)sbScroll.addEventListener('click',function(e){
+    if(!LINK.live)return;
+    var b=e.target.closest('.sess[data-sid]');if(!b)return;
+    e.stopPropagation();e.preventDefault();
+    linkOpen(b.dataset.sid,b.dataset.title);
+  },true);
+
+  function linkNew(){
+    if(LINK.busy)stopLive();
+    LINK.sid='';heroMode(true);$('#tbTitle').textContent='新会话';
+    $$('.sess').forEach(function(x){x.classList.remove('active')});
+    closeOverlays();linkBadge(LINK.info&&LINK.info.model?('已连接 · '+LINK.info.model):'已连接','live');
+  }
+  function linkOpen(sid,title){
+    if(LINK.busy)stopLive();
+    LINK.sid=sid;$$('.sess').forEach(function(x){x.classList.toggle('active',x.dataset.sid===sid)});
+    $('#tbTitle').textContent=title||'会话';closeOverlays();
+    api('/api/history?session='+encodeURIComponent(sid)).then(function(j){
+      if(!j||!j.ok)throw 0;
+      var el=$('#hero');if(el){stopParticles();el.remove()}
+      inner.innerHTML='';LINK.agentBody=null;LINK.agentMsg=null;
+      (j.messages||[]).forEach(function(m){
+        if(m.role==='user')addUser(m.content||'');
+        else{
+          addAgent();
+          var msg=$$('.msg-agent').slice(-1)[0],bd=$('.agent-body',msg);
+          if(bd)bd.innerHTML='<p>'+esc(m.content||'').replace(/\n/g,'<br>')+'</p>'+
+            (m.tools&&m.tools.length?'<div class="tool-line"><span class="ok">✓</span>'+
+             m.tools.length+' 次工具调用</div>':'');
+        }
+      });
+      scrollBottom();
+    }).catch(function(){toast('会话历史读取失败')});
+  }
+
+  /* ---- 真实消息流: POST /api/chat → SSE ---- */
+  function liveAgent(){
+    var d=document.createElement('div');d.className='msg msg-agent';
+    d.innerHTML='<div class="msg-meta"><span class="face">T</span><span class="who">TUAN</span> · '+now()+
+      ' · <span class="demo-tag">'+esc((LINK.info&&LINK.info.model)||'agent')+'</span></div>'+
+      '<div class="agent-body"><div class="thinking">生成中 · Esc 停止</div></div>';
+    inner.appendChild(d);
+    LINK.agentMsg=d;LINK.agentBody=$('.agent-body',d);LINK.textParts=[];
+    return LINK.agentBody;
+  }
+  function liveText(s){
+    if(!LINK.agentBody||!LINK.agentBody.isConnected)return;
+    var th=$('.thinking',LINK.agentBody);if(th)th.remove();
+    var p=$('p.live-text',LINK.agentBody);
+    if(!p){p=document.createElement('p');p.className='live-text';
+      LINK.agentBody.appendChild(p)}
+    LINK.textParts.push(s);
+    /* 少量 Markdown: 代码反引号与换行, 其余按纯文本转义 */
+    p.innerHTML=esc(LINK.textParts.join('')).replace(/\n/g,'<br>')
+      .replace(/`([^`]+)`/g,'<code>$1</code>');
+    scrollBottom();
+  }
+  function liveTool(name,args,out){
+    if(!LINK.agentBody||!LINK.agentBody.isConnected)return;
+    var d=document.createElement('div');d.className='tool-line';
+    d.innerHTML='<span class="'+(out?'ok':'warn')+'">'+(out?'✓':'◐')+'</span>'+
+      esc(name||'tool')+' <span style="margin-left:auto;font:10px var(--font-mono);color:var(--faint)">'+
+      esc(out?('返回 '+String(out).length+' 字'):(args?String(args).slice(0,60):'调用中'))+'</span>';
+    LINK.agentBody.appendChild(d);scrollBottom();
+  }
+  function liveReason(x){
+    if(!LINK.agentBody||!LINK.agentBody.isConnected)return;
+    var d=document.createElement('div');d.className='thinking';
+    d.textContent='思考 · '+String(typeof x==='string'?x:(x.text||'')).slice(0,80);
+    LINK.agentBody.appendChild(d);scrollBottom();
+  }
+  function liveApproval(d){
+    if(!LINK.agentBody||!LINK.agentBody.isConnected)return;
+    var box=document.createElement('div');box.className='approval';
+    box.innerHTML='<div class="ap-head"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg>'+
+      '<b>需要确认</b></div><div class="ap-meta"><span class="ap-tag">效果层闸门</span></div>'+
+      '<p style="font-size:12px;line-height:1.6;margin:8px 0 10px">'+esc(d.prompt||d.message||'是否允许执行？')+'</p>'+
+      '<div class="copy-row"><button class="chip-mini" data-dec="allow">允许</button>'+
+      '<button class="chip-mini" data-dec="deny">拒绝</button></div>';
+    box.addEventListener('click',function(e){
+      var b=e.target.closest('[data-dec]');if(!b)return;
+      api('/api/approve',{method:'POST',body:{id:d.id,decision:b.dataset.dec}})
+        .then(function(r){box.innerHTML='<div class="ap-meta"><span class="ap-tag">'+
+          (r.ok?'已提交 '+esc(b.dataset.dec):'提交失败')+'</span></div>'})
+        .catch(function(){toast('审批提交失败')});
+    });
+    LINK.agentBody.appendChild(box);scrollBottom();
+  }
+  function liveAsk(d){
+    if(!LINK.agentBody||!LINK.agentBody.isConnected)return;
+    var box=document.createElement('div');box.className='approval';
+    box.innerHTML='<div class="ap-meta"><span class="ap-tag">Agent 提问</span></div>'+
+      '<p style="font-size:12px;line-height:1.6;margin:8px 0 10px">'+esc(d.prompt||d.question||'')+'</p>'+
+      '<div class="copy-row"><input class="chip-mini" style="flex:1;min-width:0" placeholder="回答…">'+
+      '<button class="chip-mini" data-send="1">发送</button></div>';
+    box.addEventListener('click',function(e){
+      if(!e.target.closest('[data-send]'))return;
+      var v=$('input',box).value.trim();if(!v)return;
+      api('/api/ask',{method:'POST',body:{id:d.id,answer:v}})
+        .then(function(){box.innerHTML='<div class="ap-meta"><span class="ap-tag">已回答</span></div>'})
+        .catch(function(){toast('回答提交失败')});
+    });
+    LINK.agentBody.appendChild(box);scrollBottom();
+  }
+  function linkSend(){
+    var btn=$('#send');
+    if(btn.classList.contains('stopping')){stopLive();return}
+    if(LINK.busy){toast('正在生成，可按 Esc 停止');return}
+    var text=inp.value.trim();if(!text)return;
+    if(text.charAt(0)==='/'){runSlash(text);inp.value='';autoGrow(inp);
+      inp.dispatchEvent(new Event('input'));return}
+    if($('#hero')){stopParticles();$('#hero').remove()}
+    addUser(text);inp.value='';autoGrow(inp);inp.dispatchEvent(new Event('input'));
+    closeSlash();body.classList.remove('shell-mode');
+    var rail=$('#mediaRail');if(rail){rail.classList.remove('has');rail.innerHTML=''}
+    liveAgent();
+    LINK.busy=true;btn.classList.add('stopping');btn.title='停止生成';
+    btn.setAttribute('aria-label','停止生成');btn.disabled=false;
+    LINK.ctrl=new AbortController();
+    fetch('/api/chat',{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json','Accept':'text/event-stream'},
+      body:JSON.stringify({message:text,session:LINK.sid||undefined}),
+      signal:LINK.ctrl.signal})
+      .then(function(r){
+        if(!r.ok)throw new Error('HTTP '+r.status);
+        if(!r.body||!r.body.getReader)throw new Error('后端未返回流式响应');
+        var rd=r.body.getReader(),dec=new TextDecoder(),buf='';
+        function pump(){
+          return rd.read().then(function(o){
+            if(o.done){endLive();return}
+            buf+=dec.decode(o.value,{stream:true});
+            var frames=buf.split('\n\n');buf=frames.pop();
+            frames.forEach(function(f){
+              var ev='',data='';
+              f.split('\n').forEach(function(l){
+                if(l.indexOf('event:')===0)ev=l.slice(6).trim();
+                else if(l.indexOf('data:')===0)data+=l.slice(5).trim();
+              });
+              if(!ev)return;
+              var d={};try{d=JSON.parse(data||'{}')}catch(e){}
+              onEvent(ev,d);
+            });
+            return pump();
+          });
+        }
+        return pump();
+      }).catch(function(e){
+        if(e&&e.name==='AbortError'){endLive();return}
+        liveText('\n[连接中断: '+(e.message||'未知错误')+']');endLive();
+      });
+  }
+  function onEvent(ev,d){
+    switch(ev){
+      case 'session': LINK.sid=d.id||LINK.sid;
+        api('/api/sessions').then(renderSessions).catch(function(){});break;
+      case 'delta': liveText(typeof d==='string'?d:(d.text||d.t||''));break;
+      case 'tool': liveTool(d.name,d.args);break;
+      case 'tool_result': liveTool(d.name,'',d.out);break;
+      case 'reason': liveReason(d);break;
+      case 'error': liveText('\n[错误: '+(d.message||'')+']');break;
+      case 'approval': liveApproval(d);break;
+      case 'ask': liveAsk(d);break;
+      case 'done': endLive();break;
+    }
+  }
+  function endLive(){
+    LINK.busy=false;LINK.ctrl=null;
+    var btn=$('#send');btn.classList.remove('stopping');
+    btn.title='发送';btn.setAttribute('aria-label','发送');
+    if(LINK.agentBody){var th=$('.thinking',LINK.agentBody);if(th)th.remove()}
+    api('/api/sessions').then(renderSessions).catch(function(){});
+    refreshPanels();
+  }
+  function stopLive(){
+    api('/api/stop',{method:'POST',body:{}}).catch(function(){});
+    if(LINK.ctrl)try{LINK.ctrl.abort()}catch(e){}
+    endLive();toast('已停止生成');
+  }
+  /* 斜杠命令: 真实档位/回滚/压缩走 API, 其余交回本地 UI 行为 */
+  function linkSlash(raw){
+    var parts=raw.replace(/^\//,'').trim().split(/\s+/),
+        c=(parts[0]||'').toLowerCase(),arg=(parts[1]||'').toLowerCase();
+    if(c==='mode'&&MODES[arg]){
+      api('/api/mode',{method:'POST',body:{mode:arg}}).then(function(r){
+        if(r.ok===false)toast(r.error||'模式切换失败');else setMode(arg,true);
+      }).catch(function(){toast('模式切换失败')});return true;
+    }
+    if(c==='effort'&&EFFORTS.indexOf(arg)>=0){
+      api('/api/mode',{method:'POST',body:{effort:arg}}).then(function(r){
+        if(r.ok===false)toast(r.error||'投入切换失败');else{var i=EFFORTS.indexOf(arg);ei=i;syncEffortUI(arg)}
+      }).catch(function(){toast('投入切换失败')});return true;
+    }
+    if(c==='undo'){api('/api/undo',{method:'POST',body:{}}).then(function(r){
+      toast(r.ok===false?(r.error||'无可回滚写入'):(r.message||'已回滚本轮写入'));
+      refreshPanels();}).catch(function(){});return true}
+    if(c==='compact'){api('/api/compact',{method:'POST',body:{session:LINK.sid}}).then(function(r){
+      toast(r.ok===false?(r.error||'压缩失败'):'上下文已压缩')}).catch(function(){});return true}
+    return false;   /* 其余命令沿用本地 UI 语义, 不伪造后端动作 */
+  }
+  /* 右侧面板接真实数据; 取不到就留演示骨架, 不覆盖成假数字 */
+  function refreshPanels(){
+    return Promise.all([
+      api('/api/context').then(function(j){
+        var el=$('#ctxUsed');if(!el||!j.ok)return;
+        var u=j.used!==undefined?j.used:(j.tokens!==undefined?j.tokens:j.used_tokens);
+        var lim=j.limit||j.window||j.max||'';
+        if(u!==undefined)el.textContent=u+(lim?' / '+lim:'');
+      }).catch(function(){}),
+      api('/api/security').then(function(j){
+        var el=$('#secPosture');if(!el||!j.ok)return;
+        el.textContent=j.baseline||j.posture||j.level||el.textContent;
+        var rows=$$('.panel[data-panel="safe"] .kv');
+        /* 网络姿态 / 隔离后端取自 info.security, 找不到就保留骨架 */
+        var sec=(LINK.info||{}).security||{};
+        rows.forEach(function(r){
+          var k=$('span',r),v=$('b',r);if(!k||!v)return;
+          if(k.textContent.indexOf('出站网络')>=0&&sec.deny_network_by_default!==undefined)
+            v.textContent=sec.deny_network_by_default?'strict':'allow';
+          if(k.textContent.indexOf('隔离后端')>=0&&sec.isolation_backend)
+            v.textContent=sec.isolation_backend;
+        });
+      }).catch(function(){}),
+      api('/api/diff').then(function(j){
+        var box=$('.panel[data-panel="diff"]');if(!box||!j.ok)return;
+        var items=j.files||j.diffs||j.changes||j.entries||[];
+        box.innerHTML='<div class="d-label">本轮改动 · '+items.length+' 个文件</div>'+
+          (items.length?items.slice(0,20).map(function(f){
+            var n=typeof f==='string'?f:(f.path||f.file||f.name||'');
+            return '<div class="card"><div class="card-head">'+
+              '<span class="card-name">'+esc(n)+'</span><span class="tag">'+
+              esc(String((f&&f.status)||'M'))+'</span></div>'+
+              (f&&f.diff?'<div class="diff-box"><div class="diff-line add">'+
+                esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
+                '</div></div>':'')+'</div>';
+          }).join(''):'<div class="empty">当前无文件改动</div>');
+      }).catch(function(){}),
+      api('/api/files?path=').then(function(j){
+        var box=$('.panel[data-panel="files"]');if(!box||!j.ok)return;
+        var items=j.files||j.entries||j.items||[];
+        if(!items.length)return;
+        /* 摘出上下文用量块再拼回: /api/context 可能已写入同一节点 */
+        var ctxSec=null;
+        $$('.d-sec',box).forEach(function(d){
+          if(d.textContent.indexOf('上下文用量')>=0)ctxSec=d});
+        box.innerHTML='<div class="d-label">会话工作目录 · '+items.length+'</div>'+
+          items.slice(0,40).map(function(f){
+            var n=typeof f==='string'?f:(f.name||f.path||'');
+            var dir=typeof f==='object'&&(f.is_dir||f.type==='dir');
+            return '<div class="tree-row'+(dir?' dir':'')+'" style="padding-left:'+(dir?0:22)+'px">'+
+              esc(n)+(!dir&&f&&f.status?' <span class="tag">'+esc(String(f.status))+'</span>':'')+'</div>';
+          }).join('');
+        if(ctxSec)box.appendChild(ctxSec);
+      }).catch(function(){}),
+      api('/api/mcp').then(function(j){
+        var el=$('.mpage[data-page="mcp"] .mb-sub');if(!el||!j.ok)return;
+        var n=j.servers||j.entries||j.mcp||j.tools||[];
+        var count=Array.isArray(n)?n.length:(n.enabled!==undefined?n.enabled:0);
+        el.textContent='MCP 工具与其他操作遵循同一套批准机制。· 当前 '+count+' 个服务';
+      }).catch(function(){})
+    ]);
+  }
+  bootLink();
 })();
 </script>
 </body>

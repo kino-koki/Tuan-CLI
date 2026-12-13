@@ -42,3 +42,9 @@ from ._frontend_head import _FRONTEND_HEAD
 from ._frontend_script import _FRONTEND_SCRIPT
 
 FRONTEND_HTML = _FRONTEND_HEAD + _FRONTEND_BODY + _FRONTEND_SCRIPT
+
+# 可选: 显式启用 docs/preview 的原型前端 (默认行为完全不变)。
+# 用法: TUAN_WEB_PREVIEW=1 tuan web
+import os as _os
+if _os.environ.get("TUAN_WEB_PREVIEW") == "1":
+    from ._frontend_preview import PREVIEW_FRONTEND_HTML as FRONTEND_HTML

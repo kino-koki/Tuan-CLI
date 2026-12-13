@@ -1,0 +1,61 @@
+# Web 工作台原型（可选前端）
+
+单文件自包含原型：`工作台_优化设计.html`。无构建步骤、无外链 CDN、`file://` 直接打开即可。
+
+## 三种用法
+
+**1. 离线预览**：直接用浏览器打开本 HTML。未检测到 `tuan web` 后端时降级为离线预览，徽标显示「离线预览」，不伪造任何 Agent 数据。
+
+**2. 接真实 Agent（推荐）**：
+
+```bash
+TUAN_WEB_PREVIEW=1 tuan web
+```
+
+`frontend.py` 仅在设置该环境变量时改用 `tuan_cli/web/_frontend_preview.py` 里的
+`PREVIEW_FRONTEND_HTML`；不设置时仍是 `_frontend_head.py` + `_frontend_body.py` +
+`_frontend_script.py` 的逐字节拼接，默认行为零变化。
+
+页面由 `/` 下发，响应自带 `Set-Cookie: tuan_api=...; HttpOnly; SameSite=Lax`，
+因此所有 `/api/*` 用 `credentials:'same-origin'` 自动携带令牌；POST 的 Origin 与
+Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 形式。
+
+**3. 直接替换**：把 HTML 内容作为 `FRONTEND_HTML` 交给任意同源静态服务亦可。
+
+## 接线契约（对齐 `tuan_cli/web/server.py`，API v1）
+
+启动先探测 `GET /api/meta`，校验 `ok` / `api_version` / `auth` / `server_version`
+四项后才进入 LIVE；否则保持离线。
+
+| 用途 | 端点 |
+| --- | --- |
+| 模型/工作区/模式/effort/安全 | `GET /api/info` |
+| 会话列表 / 历史 | `GET /api/sessions`、`GET /api/history?session=` |
+| 斜杠命令权威清单 | `GET /api/slash` |
+| 面板 | `GET /api/context`、`/api/security`、`/api/diff`、`/api/files?path=`、`/api/mcp` |
+| 发消息（SSE） | `POST /api/chat` |
+| 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
+
+SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
+`tool` / `tool_result` / `reason` / `error` / `approval` / `ask` / `done`。
+审批与提问在对话流里就地回填，停止走 `/api/stop` 并 abort 本地流。
+
+## 设计
+
+- 原版 **TUAN 呼吸粒子**在桌面与手机统一一套：canvas 采样字形像素，各自围绕锚点
+  呼吸脉动，鼠标靠近被推开、移开弹簧回位，手指滑动留 260ms 尾迹。手机只做等比
+  缩放与开销控制（DPR 上限 1.5、隐藏页暂停 rAF），不换形态与时间轴。
+- 液态玻璃作「面」，新拟物双阴影作「控件」，去掉竖向高亮条、三点思考动画、
+  评分条、圆形头像、气泡尖角等对话模板语汇。
+- 档位使用仓库真名：`/approvals` 三档、`/mode` 四档（L0/L2/L3/L4）、
+  `/effort` 三档；顶栏、composer、设置页、安全面板、审批卡五处双向同步。
+
+## 已验证 / 限制
+
+用按上述协议实现的同源服务跑通：9 类 GET、`/api/chat` SSE 流式、审批回填、
+`/api/mode`、`/api/effort`、`/api/undo`、`/api/compact`、Esc 停止、真实会话历史、
+文件树与 diff 面板、390dp 手机 LIVE；1440 / 390 / 320dp / 844×390 横屏零横向溢出、
+零 JS 报错；`prefers-reduced-motion` 回退静态 TUAN 字标。
+
+未在本仓库的真实 `tuan web` 实例上加模型跑过（验证环境无 provider 配置）。
+LIVE 时隐藏演示会话组与演示审批命令；任务面板为本地清单，不写回后端。
