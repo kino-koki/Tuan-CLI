@@ -350,7 +350,7 @@ html[data-scheme="dark"] .dock::before{opacity:.3}
 .dock-head{height:var(--topbar-h);flex:none;display:flex;align-items:center;
   gap:8px;padding:0 12px 0 16px;border-bottom:1px solid var(--hair)}
 .dock-title{font-size:12.5px;font-weight:650;flex:1}
-.dock-tabs{display:flex;gap:2px;padding:8px 12px;border-bottom:1px solid var(--hair);flex:none}
+.dock-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:8px 12px;border-bottom:1px solid var(--hair);flex:none}
 .dtab{font-size:11.5px;padding:5px 9px;border-radius:var(--r-sm);color:var(--muted);white-space:nowrap}
 .dtab:hover{background:var(--sunken);color:var(--ink)}
 .dtab.active{background:var(--accent-soft);color:var(--olive);font-weight:650}
@@ -968,6 +968,18 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 .sp-stat b{display:block;color:var(--ink-2);font-size:13px;font-weight:600;margin-bottom:2px}
 .sp-empty{font:10.5px var(--font-mono);color:var(--faint);padding:6px 2px}
 
+/* --- 后端面板 --- */
+.be-chain{display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);
+  color:var(--ink-2);padding:6px 8px;border:1px solid var(--line-2);
+  border-radius:var(--r-sm);margin-bottom:4px;background:var(--neu-base)}
+.be-chain b{margin-left:auto;font-weight:500;color:var(--olive)}
+.be-row{display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);
+  color:var(--muted);padding:5px 8px;border-bottom:1px solid var(--hair)}
+.be-row .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.be-row .cap{color:var(--faint)}
+.be-row .st{font-weight:500}
+.be-row .st.ok{color:var(--olive)}
+.be-row .st.no{color:var(--clay)}
 /* ---------- 响应式: 手机整页导航 ---------- */
 @media (max-width:1000px){
   .dock{position:fixed;right:0;top:0;bottom:0;width:min(360px,88vw);z-index:22;
@@ -1260,6 +1272,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="approve">审批<span class="n">1</span></button>
         <button class="dtab" data-panel="safe">安全</button>
         <button class="dtab" data-panel="space">空间</button>
+        <button class="dtab" data-panel="backend">后端</button>
       </div>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
@@ -1411,6 +1424,23 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           <div class="lab-note">方案 A+E 地基：黑板换成 SQLite，假路由换成真路由。
             方案 B/C/D 为工牌、事件触发、人机共创；Office 区域定位未实现，
             TeamGroup(共享凭证)与 Space(协作)语义尚未合并。</div>
+        </div>
+        <div class="panel" data-panel="backend">
+          <div class="d-label">统一后端层 · 20 后端 / 2 链路</div>
+          <div class="sp-grid" id="beStats">
+            <div class="sp-stat"><b id="beCount">—</b>已注册后端</div>
+            <div class="sp-stat"><b id="beBench">—</b>回归门禁</div>
+            <div class="sp-stat"><b id="beProviders">—</b>Provider 预设</div>
+            <div class="sp-stat"><b id="beRoutes">—</b>API 路由</div>
+          </div>
+          <div class="d-sec"><div class="d-label">降级链 · 绝不静默降级</div>
+            <div id="beChains"><div class="sp-empty">derived → static → cow → deny-high-risk</div></div></div>
+          <div class="d-sec"><div class="d-label">后端健康度</div>
+            <div id="beList"><div class="sp-empty">离线预览 · 未绑定后端注册表</div></div></div>
+          <div class="d-sec"><div class="d-label">回归套件</div>
+            <div id="beSuites"><div class="sp-empty">九组可复现套件</div></div></div>
+          <div class="lab-note" id="beBoundary">ECS 是控制平面；MicroVM 未安装如实不可达；
+            安全 backlog P0 三件事（默认出网 / 三平台基准 / undo 口径）未改仓库默认值。</div>
         </div>
       </div>
     </aside>
@@ -3011,6 +3041,36 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
                 esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
                 '</div></div>':'')+'</div>';
           }).join(''):'<div class="empty">当前无文件改动</div>');
+      }).catch(function(){}),
+      api('/api/backends/doctor').then(function(d){
+        if(!d||!d.backends)return;
+        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        setx('#beCount',d.count);
+        if(d.providers_contract)setx('#beProviders',d.providers_contract.providers);
+        if(d.api)setx('#beRoutes',(d.api.routes||[]).length);
+        var ch=$('#beChains');
+        if(ch)ch.innerHTML=Object.keys(d.chains||{}).map(function(k){
+          var v=d.chains[k];
+          return '<div class="be-chain">'+esc(k)+' <span class="cap">'+
+            esc((v.degraded||[]).length?('降级 '+v.degraded.length+' 档'):'首选档位可用')+
+            '</span><b>'+esc(v.selected||'不可达')+'</b></div>';
+        }).join('');
+        var li=$('#beList');
+        if(li)li.innerHTML=(d.backends||[]).map(function(b){
+          var h=b.health||{},on=h.available;
+          return '<div class="be-row"><span class="nm">'+esc(b.name)+
+            '</span><span class="cap">'+esc(b.capability||'')+
+            '</span><span class="st '+(on?'ok':'no')+'">'+(on?'ready':'n/a')+'</span></div>';
+        }).join('');
+        if(d.honest_boundary){var el=$('#beBoundary');if(el)el.textContent=d.honest_boundary}
+      }).catch(function(){}),
+      api('/api/backends/bench').then(function(r){
+        var el=$('#beBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+        var box=$('#beSuites');
+        if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
+          return '<div class="be-row"><span class="nm">'+esc(x.suite)+
+            '</span><span class="st '+(x.failed?'no':'ok')+'">'+x.passed+'/'+x.total+'</span></div>';
+        }).join('');
       }).catch(function(){}),
       api('/api/space/board').then(function(b){
         if(!b||!b.roster)return;

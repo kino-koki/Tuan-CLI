@@ -35,6 +35,7 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 | 面板 | `GET /api/context`、`/api/security`、`/api/diff`、`/api/files?path=`、`/api/mcp` |
 | ECS 安全系统 | `GET /api/ecs/doctor`、`GET /api/ecs/bench` |
 | 协作空间 | `GET /api/space/doctor`、`GET /api/space/board` |
+| 统一后端层 | `GET /api/backends/doctor`、`GET /api/backends/bench` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
 
@@ -56,6 +57,13 @@ canary 三项全被拦。详见 [ECS.md](ECS.md)，模块在 `tuan_cli/ecs/`，
 数字员工工牌、事件触发与人机共创；工作台新增「空间」面板与团队视图入口。
 九组验收 53/53，详见 [AGENT_SYSTEM.md](AGENT_SYSTEM.md)，
 自检 `python -m tuan_cli.space.selftest`。
+
+## 统一后端层
+
+`tuan_cli/backends/` 把工作流节点、ECS 执行面、审计、Provider 能力矩阵、
+密码学、Web API 收编成同一套可插拔契约；`tuan_cli/space/orchestration.py`
+与 `vault.py` 补齐调度与凭证后端。20 个后端 / 2 条降级链，九组验收 65/65，
+详见 [BACKENDS.md](BACKENDS.md)，自检 `python -m tuan_cli.backends.selftest`。
 
 ## 设计
 
