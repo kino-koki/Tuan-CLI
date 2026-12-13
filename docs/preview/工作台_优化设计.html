@@ -1143,6 +1143,39 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 b.ok,.kv b.ok,.metric b.ok{color:var(--olive)}
 b.warn,.kv b.warn,.metric b.warn{color:var(--warn);font-weight:650}
 b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
+
+/* ---- 工作模式差异化看板（新增类，不改以上任何既有规则） ---- */
+.wm-board{max-width:820px;margin:0 auto;padding:var(--sp-6) 0 var(--sp-7);
+  animation:none}
+.wm-head{display:flex;align-items:center;gap:var(--sp-3)}
+.wm-head h3{font:600 18px/1.5 var(--font-display);color:var(--ink)}
+.wm-sub{font-size:11.5px;color:var(--muted);margin:var(--sp-2) 0 var(--sp-4)}
+.wm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-2);margin-bottom:var(--sp-5)}
+.wm-stat{border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--glass-soft);
+  padding:var(--sp-3);text-align:center}
+.wm-stat b{display:block;font:600 20px/1.3 var(--font-display);color:var(--olive)}
+.wm-stat{font-size:11px;color:var(--muted)}
+.wm-card{margin:0 0 var(--sp-4);border:1px solid var(--line-2);border-radius:var(--r-sm);
+  background:var(--glass-soft);padding:var(--sp-3)}
+.wm-card h4{font:600 11px/1.6 var(--font-mono);letter-spacing:.04em;color:var(--faint);
+  margin:0 0 var(--sp-2)}
+.wm-row{display:flex;align-items:center;gap:var(--sp-2);font:11.5px/1.9 var(--font-ui);
+  color:var(--ink-2);border-top:1px solid var(--line);padding:var(--sp-1) 0}
+.wm-row:first-child{border-top:0}
+.wm-row>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wm-row .dim{font:10.5px var(--font-mono);color:var(--faint);max-width:44%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wm-row b{font:10.5px var(--font-mono);white-space:nowrap}
+.wm-row b.ok{color:var(--olive)}
+.wm-row b.warn{color:var(--warn)}
+.wm-row b.bad{color:var(--danger)}
+.wm-empty{font-size:11.5px;color:var(--faint);text-align:center;padding:var(--sp-4)}
+.wm-note{font-size:11px;line-height:1.8;color:var(--muted)}
+.wm-foot{font-size:10.5px;line-height:1.8;color:var(--faint);
+  border-top:1px solid var(--line);padding-top:var(--sp-3);margin-top:var(--sp-4)}
+body[data-workmode="team"] .mode-key.active{color:var(--info)}
+body[data-workmode="cowork"] .mode-key.active{color:var(--warn)}
+body[data-workmode="comfy"] .mode-key.active{color:var(--olive)}
 </style>
 </head>
 <body data-scheme="light">
@@ -1243,11 +1276,12 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
         <span class="tb-title" id="tbTitle">重构权限裁决层</span>
         <span class="badge olive">tuan-cli</span>
         <span class="tb-spacer"></span>
-        <div class="mode-seg" id="modeSeg" aria-label="/mode · 运行模式">
-          <button class="mode-key active" data-mode="chat" title="chat · L0 受限陪伴，仅对话与记忆">chat</button>
-          <button class="mode-key" data-mode="sync" title="sync · L2 工作区读写 + 审计，Shell 禁用">sync</button>
-          <button class="mode-key" data-mode="auto" title="auto · L3 通用自动，Shell + MCP + 文件 + 审计">auto</button>
-          <button class="mode-key" data-mode="yolo" title="yolo · L4 全能力，桌面白名单（硬红线仍生效）">yolo</button>
+        <!-- 顶栏 = 工作模式划分(工作区形态), 不是权限档位; 权限只在输入栏 /approvals -->
+        <div class="mode-seg" id="modeSeg" aria-label="工作模式 · Team / Cowork / Comfy">
+          <button class="mode-key active" data-wm="chat" title="对话 · 单一会话工作台（权限由输入栏 /approvals 控制）">对话</button>
+          <button class="mode-key" data-wm="team" title="Team · 多 Agent 协作：花名册、团组授权、黑板消息、冲突">Team</button>
+          <button class="mode-key" data-wm="cowork" title="Cowork · 人机共创：资料空间、文档区域、共创意见、自动任务">Cowork</button>
+          <button class="mode-key" data-wm="comfy" title="Comfy · 视频/动画工作台：节点模板、项目、渲染任务队列">Comfy</button>
         </div>
         <span class="tb-div"></span>
         <button class="tb-icon theme-btn" id="themeBtn" title="切换深浅主题" aria-label="切换深浅主题">
@@ -1309,7 +1343,9 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
               <button class="c-icon" id="attach" title="附件 / 媒体轨"><svg class="ic" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
               <button class="c-icon" id="slashBtn" title="斜杠命令"><svg class="ic" viewBox="0 0 16 16"><path d="M10.5 2.5 5.5 13.5M3 8h10"/></svg></button>
               <span class="shell-badge">! shell 模式</span>
-              <button class="pill perm" id="permPill" title="/approvals · 审批档位（会话内可切换）">
+              <button class="pill perm" id="permPill" data-role="permission"
+                aria-label="权限档位 · /approvals（唯一权限切换入口）"
+                title="权限档位 · /approvals（唯一权限切换入口）：read-only / auto / full-access；顶栏是工作模式划分，不改权限">
                 <svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg>
                 <span id="permText">auto</span>
                 <svg class="ic ic-sm" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
@@ -1665,17 +1701,20 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
 </div>
 <!-- ===== 完善: 工作台视图菜单(收编旧版右上四视图) ===== -->
 <div class="view-menu" id="viewMenu">
-  <div class="vm-label">工作台视图</div>
-  <button class="vm-item active" data-view="chat"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M2 3.5h12v8H6l-3 2.5v-2.5H2z"/></svg>对话<span class="tag">chat</span></button>
-  <button class="vm-item" data-view="mh"><svg class="ic ic-sm" viewBox="0 0 16 16"><circle cx="5" cy="5" r="2"/><circle cx="11" cy="11" r="2"/><path d="M7 5h3a2 2 0 0 1 2 2v2"/></svg>动画<span class="tag">ComfyUI</span></button>
-  <button class="vm-item" data-view="team"><svg class="ic ic-sm" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2"/><path d="M2 13v-1a4 4 0 0 1 8 0v1M11 3.5a2 2 0 0 1 0 4M12 10a3 3 0 0 1 2 3"/></svg>团队<span class="tag">团组</span></button>
+  <div class="vm-label">工作模式 · 与权限正交</div>
+  <button class="vm-item active" data-wm="chat"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M2 3.5h12v8H6l-3 2.5v-2.5H2z"/></svg>对话<span class="tag">chat</span></button>
+  <button class="vm-item" data-wm="team"><svg class="ic ic-sm" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2"/><path d="M2 13v-1a4 4 0 0 1 8 0v1M11 3.5a2 2 0 0 1 0 4M12 10a3 3 0 0 1 2 3"/></svg>Team · 多 Agent 协作<span class="tag">团组 / 黑板</span></button>
+  <button class="vm-item" data-wm="cowork"><svg class="ic ic-sm" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6h12M6 6v7"/></svg>Cowork · 人机共创<span class="tag">资料 / 文档</span></button>
+  <button class="vm-item" data-wm="comfy"><svg class="ic ic-sm" viewBox="0 0 16 16"><circle cx="5" cy="5" r="2"/><circle cx="11" cy="11" r="2"/><path d="M7 5h3a2 2 0 0 1 2 2v2"/></svg>Comfy · 视频与动画<span class="tag">节点 / 渲染</span></button>
+  <div class="pop-sep"></div>
+  <div class="vm-label" style="padding-top:var(--sp-1)">其他入口</div>
   <button class="vm-item" data-view="graph"><svg class="ic ic-sm" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.6"/><circle cx="12.5" cy="4" r="1.6"/><circle cx="12.5" cy="12" r="1.6"/><path d="M5 7.4 11 4.6M5 8.6l6 2.8"/></svg>数据流图<span class="tag">/web/graph</span></button>
   <div class="pop-sep"></div>
   <button class="vm-item" data-view="settings"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M6.6 1.8h2.8l.35 1.5 1.15.65 1.45-.65 1.4 2.4-1.15 1.05v1.3l1.15 1.05-1.4 2.4-1.45-.65-1.15.65-.35 1.5H6.6l-.35-1.5-1.15-.65-1.45.65-1.4-2.4L3.4 8V6.7L2.25 5.65l1.4-2.4 1.45.65 1.15-.65z"/><circle cx="8" cy="8" r="1.9"/></svg>设置</button>
   <div class="pop-sep"></div>
   <div class="vm-label" style="padding-top:var(--sp-1)">演示说明</div>
   <div style="font-size:11px;color:var(--faint);line-height:1.7;padding:0 var(--sp-3) var(--sp-2)">
-    仅收编入口与信息层级；非 chat 视图显示「不绑定底层 Agent」占位，不伪造数据。</div>
+    工作模式在顶栏切换（窄屏由此菜单进入）；权限档位只在输入栏 /approvals，两者互不改动。非 chat 视图显示「不绑定底层 Agent」占位，不伪造数据。</div>
 </div>
 
 <!-- ===== 完善: 分类设置弹窗 ===== -->
@@ -1949,8 +1988,9 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
       });
     if(!silent){var o=MODES[m]||{};toast('/mode '+m+' · '+(o.L||'')+' '+(o.d||''))}
   }
+  /* 顶栏切的是工作模式(Team/Cowork/Comfy), 与 /mode 四档权限等级正交 */
   $('#modeSeg').addEventListener('click',function(e){
-    var k=e.target.closest('.mode-key');if(k)setMode(k.dataset.mode)});
+    var k=e.target.closest('.mode-key');if(k)setWorkMode(k.dataset.wm)});
 
   /* 会话切换 */
   $$('.sess').forEach(function(s){
@@ -2120,7 +2160,6 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
         :'当前 auto：按风险分级确认，命中效果层闸门时需人点头。');
   }
   function syncModeUI(m){
-    $$('#modeSeg .mode-key').forEach(function(k){k.classList.toggle('active',k.dataset.mode===m)});
     $$('#segMode button').forEach(function(b){b.classList.toggle('active',b.dataset.m===m)});
     var p=$('#postMode');if(p)p.textContent=m+' · '+((MODES[m]||{}).L||'');
   }
@@ -2226,8 +2265,9 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
   });
   viewMenu.addEventListener('click',function(e){
     var it=e.target.closest('.vm-item');if(!it)return;
-    $$('.vm-item',viewMenu).forEach(function(x){x.classList.toggle('active',x===it)});
     body.classList.remove('view-open');
+    if(it.dataset.wm){setWorkMode(it.dataset.wm);return}
+    $$('.vm-item',viewMenu).forEach(function(x){x.classList.toggle('active',x===it)});
     var v=it.dataset.view;
     if(v==='settings'){openModal();
       $$('.vm-item',viewMenu).forEach(function(x){x.classList.toggle('active',x.dataset.view==='chat')});return}
@@ -2930,7 +2970,10 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
     '/api/org/doctor':'组织体检','/api/org/bench':'组织回归',
     '/api/completion/doctor':'收口体检','/api/completion/bench':'收口回归',
     '/api/teamsandbox/doctor':'团队沙箱体检','/api/teamsandbox/bench':'团队沙箱回归',
-    '/api/office/doctor':'办公体检','/api/office/bench':'办公回归'
+    '/api/office/doctor':'办公体检','/api/office/bench':'办公回归',
+    '/api/team/board':'协作黑板','/api/teamgroup/snapshot':'团组快照',
+    '/api/mh/status':'渲染后端','/api/mh/projects':'动画项目',
+    '/api/mh/templates':'节点模板','/api/mh/jobs':'渲染任务'
   };
   function api(path,opt){
     opt=opt||{};
@@ -3204,6 +3247,7 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
     if(text.charAt(0)==='/'){runSlash(text);inp.value='';autoGrow(inp);
       inp.dispatchEvent(new Event('input'));return}
     if($('#hero')){stopParticles();$('#hero').remove()}
+    if($('#wmBoard'))$('#wmBoard').remove();
     addUser(text);inp.value='';autoGrow(inp);inp.dispatchEvent(new Event('input'));
     closeSlash();body.classList.remove('shell-mode');
     var rail=$('#mediaRail');if(rail){rail.classList.remove('has');rail.innerHTML=''}
@@ -3705,6 +3749,185 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
       }).catch(feedFail('/api/mcp'))
     ]);
   }
+
+  /* =================================================================
+     工作模式划分 (顶栏) —— 与权限档位 (输入栏 /approvals) 正交
+     -----------------------------------------------------------------
+     Team   : 多 Agent 协作。/api/team/board + /api/teamgroup/snapshot
+              (均为 server.py 冻结面内真端点)
+     Cowork : 人机共创。/api/office/doctor (标 * 预览扩展面, 如实标注)
+     Comfy  : 视频/动画工作台。/api/mh/status, /api/mh/projects,
+              /api/mh/templates, /api/mh/jobs (全部冻结面内真端点)
+     三套骨架的分组、指标、空态文案各不相同, 不是同一张占位卡换标题。
+     ================================================================= */
+  var WM_SPEC={
+    team:{name:'Team · 多 Agent 协作',badge:'Team',hint:'花名册 / 团组授权 / 黑板消息 / 冲突',
+      dock:'space',note:'黑板与团组端点在 server.py 的 95 端点冻结面内。'},
+    cowork:{name:'Cowork · 人机共创',badge:'Cowork',hint:'资料空间 / 文档区域 / 共创意见 / 自动任务',
+      dock:'office',note:'/api/office/doctor 属标 * 预览扩展面，未注册进 server.py 冻结面。'},
+    comfy:{name:'Comfy · 视频与动画',badge:'Comfy',hint:'节点模板 / 项目 / 渲染任务队列',
+      dock:'tasks',note:'/api/mh/* 全部在 server.py 的 95 端点冻结面内。'}
+  };
+  var WM={cur:'chat',seq:0};
+  function wmRows(list){return (list||[]).map(function(x){
+    return '<div class="wm-row"><span>'+esc(x[0])+'</span>'+
+      '<span class="dim">'+esc(x[1]||'')+'</span><b class="'+esc(x[3]||'ok')+'">'+
+      esc(x[2]||'')+'</b></div>';
+  }).join('')||'<div class="wm-empty">暂无</div>';}
+  function wmCard(title,body){return '<section class="wm-card"><h4>'+esc(title)+'</h4>'+body+'</section>';}
+  function wmStats(arr){return '<div class="wm-stats">'+arr.map(function(x){
+    return '<div class="wm-stat"><b id="'+esc(x[0])+'">—</b>'+esc(x[1])+'</div>';
+  }).join('')+'</div>';}
+  function wmShell(wm){
+    var sp=WM_SPEC[wm];
+    return '<div class="wm-board" id="wmBoard" data-wm="'+esc(wm)+'">'+
+      '<div class="wm-head"><h3>'+esc(sp.name)+'</h3>'+
+      '<span class="badge olive">'+esc(sp.badge)+'</span></div>'+
+      '<p class="wm-sub">'+esc(sp.hint)+'</p>'+
+      '<div id="wmBody"><div class="wm-empty">正在读取工作台数据…</div></div>'+
+      '<div class="wm-foot">'+esc(sp.note)+
+      ' 权限仍由输入栏 /approvals 控制，切换工作模式不改变权限档位。</div></div>';
+  }
+  function openWorkModeBoard(wm){
+    if(typeof stream!=='undefined'&&stream.active)finishStream(true);
+    stopParticles();clearToc();
+    inner.innerHTML=wmShell(wm);
+    scrollBottom();
+    wmLoad(wm);
+  }
+  function setWorkMode(wm){
+    if(!WM_SPEC[wm]&&wm!=='chat')return;
+    WM.cur=wm;body.dataset.workmode=wm;
+    $$('#modeSeg .mode-key').forEach(function(k){
+      k.classList.toggle('active',k.dataset.wm===wm)});
+    $$('#viewMenu .vm-item[data-wm]').forEach(function(k){
+      k.classList.toggle('active',k.dataset.wm===wm)});
+    var badge=$('.topbar .badge.olive');
+    if(badge)badge.textContent=wm==='chat'?'tuan-cli':WM_SPEC[wm].badge;
+    var sub=$('#greet-sub');
+    if(sub&&wm!=='chat')sub.textContent=WM_SPEC[wm].hint+' · 权限由输入栏控制';
+    /* 右栏默认面板随模式切换, 让三者连信息架构都不同 */
+    var panel=WM_SPEC[wm]?WM_SPEC[wm].dock:null;
+    if(panel&&!isNarrow()){
+      setDock(true);
+      $$('.dtab').forEach(function(t){t.classList.toggle('active',t.dataset.panel===panel)});
+      $$('.panel').forEach(function(x){x.classList.toggle('active',x.dataset.panel===panel)});
+    }
+    if(wm==='chat'){
+      if($('#wmBoard'))$('#wmBoard').remove();
+      heroMode(true);toast('工作台模式：对话');return;
+    }
+    openWorkModeBoard(wm);
+    toast('工作台模式：'+WM_SPEC[wm].badge+' · 权限未变');
+  }
+  function wmLoad(wm){
+    var seq=++WM.seq, box=$('#wmBody');
+    function put(html){if(seq!==WM.seq||!box||!box.isConnected)return;box.innerHTML=html}
+    if(!LINK.live){
+      put('<div class="wm-empty">离线预览 · 未连接 Agent</div>');return;
+    }
+    if(wm==='team'){
+      put(wmStats([['wmMembers','成员'],['wmMsgs','黑板消息'],['wmConflicts','未解决冲突']])+
+          '<div id="wmTeamRoster"></div><div id="wmTeamBoard"></div><div id="wmTeamCaps"></div>');
+      var J={};
+      Promise.all([
+        api('/api/teamgroup/snapshot').then(function(x){J.tg=x;
+          var m=x.members||[],p=x.providers||[],g=x.grants||[];
+          var st=$('#wmMembers');if(st)st.textContent=m.length;
+          var box2=$('#wmTeamRoster');
+          if(box2)box2.innerHTML=
+            wmCard('成员与授权',wmRows(m.slice(0,8).map(function(o){
+              return [o.display_name||o.member_id||'成员',o.role||'',
+                o.revoked?'已撤销':'有效',o.revoked?'warn':'ok'];}))+
+            wmRows([['供应商',String(p.length)+' 个','已登记'],
+                    ['授权凭证',String(g.length)+' 张',g.length?'有效':'无','ok']]))+
+            wmCard('能力矩阵',wmRows((x.capabilities||[]).slice(0,8).map(function(c){
+              return [typeof c==='string'?c:(c.name||c.id||'能力'),
+                (c.source||c.group||''),'可用'];})));
+        }).catch(feedFail('/api/teamgroup/snapshot')),
+        api('/api/team/board').then(function(x){J.tb=x;
+          var ms=x.messages||[],ks=Object.keys(x.keys||{});
+          var st=$('#wmMsgs');if(st)st.textContent=ms.length;
+          var st2=$('#wmConflicts');if(st2)st2.textContent=x.unresolved_conflicts||0;
+          var box2=$('#wmTeamBoard');if(box2)box2.innerHTML=wmCard('黑板消息 · 定向路由',
+            wmRows(ms.slice(0,10).map(function(m){
+              return [(m.sender||'?')+' → '+(m.recipient||'广播'),
+                m.key||m.msg_type||'',String(m.value||'').slice(0,28)]}))+
+            wmRows(ks.slice(0,6).map(function(k){return [k,'',String((x.keys||{})[k]||'').slice(0,28)]})));
+          var box3=$('#wmTeamCaps');if(box3)box3.innerHTML=wmCard('冲突与一致性',
+            wmRows([['未解决冲突',String(x.unresolved_conflicts||0),
+              x.unresolved_conflicts?'需仲裁':'无',x.unresolved_conflicts?'warn':'ok']]));
+        }).catch(feedFail('/api/team/board'))
+      ]).then(function(){if(seq!==WM.seq)return;
+        if(!(J.tg||{}).ok&&!(J.tb||{}).ok)
+          put('<div class="wm-empty">协作端点不可用 · 查看右栏「N 项数据未就绪」</div>');});
+      return;
+    }
+    if(wm==='cowork'){
+      put(wmStats([['wmDocs','资料'],['wmRuns','自动任务'],['wmAnno','共创意见']])+
+          '<div id="wmCwBody"></div>');
+      api('/api/office/doctor').then(function(d){
+        if(seq!==WM.seq)return;
+        if(!d||!d.capabilities){put('<div class="wm-empty">共创面板不可用</div>');return}
+        var c=d.capabilities||{},v=c.vault||{},a=c.autotasks||{},
+            cc=c.cocreate||{},sc=c.sources||{},r=c.collaboration||{};
+        var by=a.by_state||{},bad=Object.keys(by).reduce(function(n,k){
+          return n+(k==='done'?0:(by[k]||0));},0);
+        var set=function(id,v){var e=$(id);if(e)e.textContent=v};
+        set('#wmDocs',v.docs||0);set('#wmRuns',a.runs||0);set('#wmAnno',cc.open_annotations||0);
+        var b=$('#wmCwBody');if(b)b.innerHTML=
+          wmCard('资料空间 · 多选发起对话',wmRows([
+            ['文档',String(v.docs||0)+' 份',String(v.threads||0)+' 个对话'],
+            ['分享',String(v.shares||0)+' 次',''],
+            ['关联来源',String(sc.sources||0)+' 个',String(sc.docs||0)+' 份文档']]))+
+          wmCard('人机共创 · 指哪改哪',wmRows([
+            ['待提交意见',String(cc.open_annotations||0)+' 条',''],
+            ['预览与回滚',String(cc.patches||0)+' 次','人确认后落地'],
+            ['协作成员',String(r.members||0)+' 人',String(r.digital_workers||0)+' 数字员工']]))+
+          wmCard('自动任务 · 事件闭环',wmRows([
+            ['启用规则',String(a.enabled||0)+' 条',''],
+            ['运行',String(a.runs||0)+' 次',bad?'存在异常':'正常',bad?'warn':'ok'],
+            ['状态分布',Object.keys(by).map(function(k){return k+' '+by[k]}).join(' · ')||'—','']]))+
+          (d.honest_boundary?'<section class="wm-card"><h4>说明</h4><div class="wm-note">'+esc(d.honest_boundary)+'</div></section>':'');
+      }).catch(feedFail('/api/office/doctor'));
+      return;
+    }
+    if(wm==='comfy'){
+      put(wmStats([['wmProjects','项目'],['wmTpls','模板'],['wmJobs','渲染任务']])+
+          '<div id="wmCfBody"></div>');
+      var K={};
+      Promise.all([
+        api('/api/mh/status').then(function(x){K.st=x}).catch(feedFail('/api/mh/status')),
+        api('/api/mh/projects').then(function(x){K.pr=x}).catch(feedFail('/api/mh/projects')),
+        api('/api/mh/templates').then(function(x){K.tp=x}).catch(feedFail('/api/mh/templates')),
+        api('/api/mh/jobs').then(function(x){K.jb=x}).catch(feedFail('/api/mh/jobs'))
+      ]).then(function(){
+        if(seq!==WM.seq)return;
+        var st=K.st||{},pr=(K.pr||{}).projects||[],tp=(K.tp||{}).templates||[],
+            jb=(K.jb||{}).jobs||[];
+        var set=function(id,v){var e=$(id);if(e)e.textContent=v};
+        set('#wmProjects',pr.length);set('#wmTpls',tp.length);set('#wmJobs',jb.length);
+        var b=$('#wmCfBody');if(b)b.innerHTML=
+          wmCard('渲染后端 · 可用性探测',wmRows([
+            ['可用',st.available?'是':'否',st.reason||'',st.available?'ok':'warn'],
+            ['mh 命令',st.mh_cmd||'未找到',''],
+            ['Node 目录',String(st.node_dir||'—').slice(0,34),'']]))+
+          wmCard('项目 · 按更新时间',wmRows(pr.slice(0,8).map(function(x){
+            return [x.name||x.project_id||'项目',x.created_by||'','已保存']}))+
+            (pr.length?'':'<div class="wm-empty">暂无项目，可从下方模板新建</div>'))+
+          wmCard('节点模板 · 分辨率与时长',wmRows(tp.slice(0,8).map(function(x){
+            return [x.name||x.id||'模板',x.resolution||'',
+              (x.duration!==undefined?x.duration+'s':'')+' · '+String(x.description||'').slice(0,22)]})))+
+          wmCard('渲染任务队列',wmRows(jb.slice(0,8).map(function(x){
+            return [x.job_id||x.id||'任务',x.kind||x.type||'',
+              x.status||x.state||'排队中',(x.status==='failed'||x.state==='failed')?'bad':'ok']}))+
+            (jb.length?'':'<div class="wm-empty">队列空闲 · 无后台渲染任务</div>'));
+        if(!Object.keys(K).length)
+          put('<div class="wm-empty">动画端点不可用 · 查看右栏「N 项数据未就绪」</div>');
+      });
+    }
+  }
+  /* 顶栏视图菜单切到非 chat 时，工作模式仍在顶栏 seg 上，不互相抢语义 */
   bootLink();
 })();
 </script>

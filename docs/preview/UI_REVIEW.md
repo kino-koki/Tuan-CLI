@@ -118,3 +118,37 @@ A→B 快速切换（标题/激活态归 B、hero 保留、msgs 0）、在途发
 「新会话」标题保留）、模式 POST 500（提示且 UI 回到 `auto`）、`file://`
 （6 处占位、0 处「等待体检」、徽标离线预览）全部通过，零 JS 报错；
 五视口 `docW`/welcome/canvas/H1/token/主按钮/六折叠/106·106 与回退基底逐项一致。
+
+## 顶栏语义纠正 + 三套差异化工作台
+
+用户口径：**顶栏是工作模式划分（Team / Cowork / Comfy），真正的权限切换是输入栏
+那个 `/approvals` pill**。此前原型把 `/mode` 四档（chat/sync/auto/yolo）放在顶栏，
+语义给错了位置。本轮归位，并把三种模式做成真正不同的工作台，不是同一张占位卡换标题。
+
+- **顶栏**：`#modeSeg` 改为 对话 / Team / Cowork / Comfy 四段（后三段即用户所指的三模式），
+  `aria-label`/title 写明「工作模式划分，权限由输入栏控制」；`/mode` 四档 L0–L4 保留在
+  设置页「安全边界」的 `#segMode` 与斜杠命令，`syncModeUI` 不再同步顶栏。
+- **输入栏**：`#permPill` 明确为「唯一权限切换入口」，`data-role="permission"` +
+  aria/title 写明 read-only / auto / full-access；实测切到 full-access 时 `data-workmode`
+  仍为 comfy、顶栏 active 不变，两者正交。
+- **Team**（`/api/team/board` + `/api/teamgroup/snapshot`，**均为 server.py 冻结面真端点**）：
+  4 张卡「成员与授权 / 能力矩阵 / 黑板消息·定向路由 / 冲突与一致性」，三指标
+  成员 / 黑板消息 / 未解决冲突，右栏自动切「空间」。
+- **Cowork**（`/api/office/doctor`，**标 `*` 预览扩展面，看板脚注如实说明**）：
+  4 张卡「资料空间·多选发起对话 / 人机共创·指哪改哪 / 自动任务·事件闭环 / 说明」，
+  三指标 资料 / 自动任务 / 共创意见，右栏自动切「办公」。
+- **Comfy**（`/api/mh/status`、`/mh/projects`、`/mh/templates`、`/mh/jobs`，
+  **全部冻结面真端点**）：4 张卡「渲染后端·可用性探测 / 项目·按更新时间 /
+  节点模板·分辨率与时长 / 渲染任务队列」，三指标 项目 / 模板 / 渲染任务，右栏切「任务」。
+- **窄屏入口**：既有 `.mode-seg{display:none}` 不动，改在视图菜单加「工作模式」分组
+  （`data-wm`），并删掉重复的「动画 / 团队」两项；手机从顶栏方块按钮进菜单切模式。
+  菜单与顶栏 seg 的 active 双向同步，`setWorkMode` 统一驱动。
+- **收尾交互**：发消息时移除看板回对话骨架；切回「对话」时粒子与几何完整恢复。
+
+验证：LIVE 三模式分别拉到 7 个真端点（team/board、teamgroup/snapshot、office/doctor、
+mh/status、mh/projects、mh/templates、mh/jobs），卡片 4/4/4、行 18/9/10、三指标均有真值，
+feed 全隐藏；五视口 × 三模式共 15 组 `docW` 全等于视口宽、零 JS 报错；注入 404 后
+Team 显示「2 项数据未就绪」、Comfy 连同前次共 6 项，看板给「端点不可用」空态；
+正常流式、A→B 竞态、设置页 `/mode` POST 500 恢复、feed 归因四项既有回归仍通过。
+离线 `file://` 三模式均给「离线预览 · 未连接 Agent」骨架，不伪造数据。
+既有 CSS 仍是严格前缀（本轮追加 2045 字符新类），几何/粒子/色板/主按钮/间距未动。

@@ -224,3 +224,14 @@ API 契约快照、README 生成数字块、十语种 key 未动。
 linkNew 在途、模式 500 恢复、离线 file:// 六态，零 JS 报错；五视口几何与
 发意见前原版逐项一致。`docs/preview/UI_REVIEW.md` 追加该轮记录。契约快照、
 生成数字、十语种 key、`server.py` 冻结面未动。
+
+## 13. 顶栏语义归位与三模式差异化工作台
+
+按用户口径把顶栏 `#modeSeg` 从 `/mode` 四档改为 对话 / Team / Cowork / Comfy
+工作模式划分，`/mode` 四档留在设置页与斜杠命令；输入栏 `#permPill` 明确为唯一
+`/approvals` 权限切换入口。三模式接真端点并显示不同看板：Team 用
+`/api/team/board` + `/api/teamgroup/snapshot`、Comfy 用四个 `/api/mh/*`（均冻结面内），
+Cowork 用标 `*` 的 `/api/office/doctor` 并在脚注如实标注；右栏默认面板随模式切换。
+窄屏由视图菜单 `data-wm` 分组进入。验证 15 组视口×模式零溢出零 JS 错误、7 个真端点、
+注入 404 归因与空态、既有四项回归；`docs/preview/UI_REVIEW.md` 追加该轮记录。
+CSS 严格前缀不变，契约快照、生成数字、十语种 key、`server.py` 冻结面未动。
