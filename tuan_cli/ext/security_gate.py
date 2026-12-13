@@ -181,9 +181,13 @@ class SecurityGate:
             shared_severity = "none"
             try:
                 shared_severity = SafetyEngine().score({"command": command})["risk"] or "none"
-            except Exception as exc:  # noqa: BLE001 - 打分不可用时按低风险继续 (阶梯仍会兜底)
-                log.debug("安全路径 fallback 降级: %s", exc)
-                shared_severity = "none"
+            except Exception as exc:  # noqa: BLE001 - fail-closed: 打分不可用即拒绝
+                # 旧实现把打分异常降级成 "none"(低风险) 继续走阶梯, 并把
+                # "none" 作为 severity 回报给调用方 —— 属于「判据报错即按
+                # 低风险放行」。打分库是 decide_shell 的一个判据, 它坏了就
+                # 无法证明该命令风险, 直接拒绝, 不靠下游阶梯兜底。
+                log.error("安全闸门打分库异常, fail-closed 拒绝: %s", exc)
+                return GateVerdict(_DENY, _DENY_CRITICAL, ("安全打分不可用, 保守拒绝执行",))
 
             # 4. 信任级别检查
             lvl = self.trust_level

@@ -36,3 +36,7 @@
 `archive/` 内是从根目录移入的**过程产物**（能力矩阵、对标清单、加固记录、
 slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的是当时
 的状态，不是当前基线；当前全量测试为 0 failed，请以 `pytest tests/ -q` 为准。
+
+## 安全扫荡（独立提交）
+
+[SECURITY_FAILOPEN_SWEEP.md](SECURITY_FAILOPEN_SWEEP.md) — 「异常即放行」全局扫荡：8 处新修 fail-closed、15 条专项回归、`scripts/scan_failopen.py --check` 门禁（532 处候选 / 34 处判据模块 / 0 未解释命中），以及仍未完成的五项「上新档次」待办。

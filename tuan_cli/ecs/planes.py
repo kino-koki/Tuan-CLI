@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import json
 import os
 import re
@@ -25,6 +26,8 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Iterable
+
+log = logging.getLogger(__name__)
 
 from .contracts import (BUDGET_DIMS, DEFAULT_BUDGET, Budget, Certificate,
                         Effect, EffectManifest, POLICY_VERSION, ProofVerdict,
@@ -170,8 +173,12 @@ class EffectPlane:
         if _is_hard_redline is not None:
             try:
                 return bool(_is_hard_redline(command))
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - fail-closed: 判据坏了不能回落弱判据
+                # 旧实现 `pass` 后落到下面两条正则兜底 —— 引擎报错时判据强度
+                # 从完整规则库降到两条字符串, 属于「异常即放宽判据」。
+                # 无法证明不是红线, 就按红线处理。
+                log.warning("ECS 硬红线判据异常, fail-closed 按红线处理: %s", exc)
+                return True
         c = command.lower()
         return bool(re.search(r"rm\s+-[rf]*\s+/\s|:\(\)\s*\{\s*:\|", c)) or "mkfs" in c
 

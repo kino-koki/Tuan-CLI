@@ -169,3 +169,14 @@ ECS 会话/令牌/预算 + 团队共享天花板 + grant fail-closed）、
 
 现场真值因新增 py 文件刷新；契约快照、README 生成数字块、十语种 key
 全部未动。复核：现行漂移 0，四个官方门禁全绿。
+
+## 8. 追加轮次：异常即放行全局扫荡（独立安全提交）
+
+本轮按 0.5.5 review 的即时动作，只提交安全判据修复、专项回归与扫描门禁，
+不混 UI / 发布件 / 数字校准。新增 `docs/SECURITY_FAILOPEN_SWEEP.md`、
+`tests/test_failopen_sweep.py`（15/15）、`scripts/scan_failopen.py`
+（`--check --emit`，532 处候选 / 34 处判据模块命中 / 0 未解释命中）与
+`scripts/failopen_inventory.txt`；修 `core/tool_executor.py` 六处、
+`ext/security_gate.py` 打分库异常、`ecs/planes.py` 硬红线引擎异常共 8 处
+「异常即放行」。`docs/README.md` 索引补齐。既有安全回归 253 passed，
+API 契约快照、README 生成数字块、十语种 key 未动。
