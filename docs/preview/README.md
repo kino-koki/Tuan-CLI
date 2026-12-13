@@ -96,6 +96,16 @@ MyContext 岗位治理 + 工具 tiering 引擎（`schema.py`/`governance.py`）�
 四组验收 46/46，详见 [COMPLETION.md](COMPLETION.md)，
 自检 `python -m tuan_cli.completion.selftest`。
 
+## 色调校正
+
+回到仓库官方设计语言 `warm-paper base, olive-ink/moss/lime accents —
+BRAND_PRIMARY="#5F6B43"` 的权重：橄榄 `#5F6B43` 为主、moss `#7E8C56`
+为辅、lime `#B8D640` 只做点缀。此前页面被草绿 `#7A9C22` 与柠檬绿主导，
+暖纸又被纯白玻璃层刷成灰白，深色还混进冷蓝光斑。现已把暖纸底
+(`#F4F0E4`)、纸色半透明玻璃、橄榄系新拟物阴影、暖橄榄墨深色
+(`#141610`) 与三颗橄榄/苔绿/暖赭光斑统一；粒子改暖墨+橄榄，
+柠檬绿仅剩发送键一处。布局、DOM、交互、粒子算法均未动。
+
 ## 设计
 
 - 原版 **TUAN 呼吸粒子**在桌面与手机统一一套：canvas 采样字形像素，各自围绕锚点

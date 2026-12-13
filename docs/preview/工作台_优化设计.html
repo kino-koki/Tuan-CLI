@@ -17,14 +17,15 @@
    本页为自包含设计原型, 零网络请求。
    ============================================================ */
 :root{
-  --canvas:#FAF9F4; --surface:#FFFFFF; --elev:#FFFFFF; --sunken:#F3F2EA;
-  --line:#E7E5DA; --line-2:#D9D7C8; --hair:rgba(22,22,15,.055);
-  --ink:#1B1C16; --ink-2:#4A4C40; --muted:#7F816E; --faint:#A8A995;
-  --olive:#5F6B43; --accent:#7A9C22; --lime:#B8D640; --accent-soft:#EDF3DA;
-  --danger:#B04A3C; --danger-soft:#FBEDE9; --warn:#B0802C; --info:#4B7BA5;
-  --send:#B8D640; --send-ink:#1B1C16;
-  --shadow-1:0 1px 2px rgba(22,22,15,.04),0 2px 8px -2px rgba(22,22,15,.05);
-  --shadow-2:0 2px 6px rgba(22,22,15,.05),0 14px 34px -14px rgba(22,22,15,.14);
+  --canvas:#F4F0E4; --surface:#FBF8F0; --elev:#FBF8F0; --sunken:#E9E3D3;
+  --line:#DFD8C4; --line-2:#CFC6AE; --hair:rgba(48,44,30,.065);
+  --ink:#23241B; --ink-2:#4E4C3B; --muted:#7C7861; --faint:#A29B80;
+  --olive:#5F6B43; --moss:#7E8C56; --accent:#5F6B43; --lime:#B8D640;
+  --accent-soft:#E6E8D5; --moss-soft:#EFF0DC;
+  --danger:#A8513F; --danger-soft:#F6E9E1; --warn:#A87A2C; --info:#5A7A8C;
+  --send:#B8D640; --send-ink:#23241B;
+  --shadow-1:0 1px 2px rgba(48,44,30,.05),0 2px 8px -2px rgba(48,44,30,.06);
+  --shadow-2:0 2px 6px rgba(48,44,30,.06),0 14px 34px -14px rgba(48,44,30,.16);
   --r-xs:4px; --r-sm:8px; --r-md:12px; --r-lg:16px; --r-xl:20px; --r-full:999px;
   --sidebar-w:264px; --dock-w:340px; --topbar-h:58px;
   --ease:cubic-bezier(.16,1,.3,1);
@@ -32,49 +33,50 @@
   --font-display:ui-serif,Georgia,"Songti SC","Noto Serif SC",serif;
   --font-mono:ui-monospace,SFMono-Regular,"JetBrains Mono","Cascadia Code",Consolas,monospace;
   /* 液态玻璃: 半透明面 + 饱和折射 + 上缘高光 + 内阴影 + 外景深 */
-  --glass:rgba(255,255,255,.58);
-  --glass-2:rgba(255,255,255,.72);
-  --glass-soft:rgba(255,255,255,.40);
-  --glass-line:rgba(255,255,255,.86);
-  --glass-edge:rgba(28,30,20,.11);
-  --glass-blur:blur(22px) saturate(1.55);
-  --glass-hi:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(28,30,20,.05);
-  --glass-shadow:0 2px 8px -2px rgba(28,30,20,.10),0 18px 44px -20px rgba(28,30,20,.28);
+  --glass:rgba(250,246,234,.62);
+  --glass-2:rgba(250,246,234,.78);
+  --glass-soft:rgba(250,246,234,.44);
+  --glass-line:rgba(255,252,244,.84);
+  --glass-edge:rgba(95,107,67,.14);
+  --glass-blur:blur(22px) saturate(1.28);
+  --glass-hi:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 rgba(255,252,244,.88),inset 0 -1px 0 rgba(95,107,67,.07);
+  --glass-shadow:0 2px 8px -2px rgba(95,107,67,.12),0 18px 44px -20px rgba(95,107,67,.26);
   /* 新拟物: 同色系双阴影 —— 左上受光 / 右下背光; 按下即翻成内凹 */
-  --neu-base:#F0EEE5;
-  --neu-light:rgba(255,255,255,.92);
-  --neu-dark:rgba(120,124,96,.22);
+  --neu-base:#EFEADB;
+  --neu-light:rgba(255,252,244,.92);
+  --neu-dark:rgba(95,107,67,.22);
   --neu-up:-5px -5px 12px var(--neu-light),5px 5px 13px var(--neu-dark);
   --neu-up-sm:-3px -3px 7px var(--neu-light),3px 3px 8px var(--neu-dark);
   --neu-down:inset 3px 3px 7px var(--neu-dark),inset -3px -3px 7px var(--neu-light);
   --neu-down-sm:inset 2px 2px 5px var(--neu-dark),inset -2px -2px 5px var(--neu-light);
-  --neu-surface:linear-gradient(145deg,#F7F5EC,#E9E7DC);
+  --neu-surface:linear-gradient(145deg,#F8F4E8,#E8E2D0);
 }
 html[data-scheme="dark"]{
-  --canvas:#11120E; --surface:#181A14; --elev:#1E2018; --sunken:#141610;
-  --line:rgba(255,255,255,.09); --line-2:rgba(255,255,255,.16); --hair:rgba(255,255,255,.06);
-  --ink:#F2F2EA; --ink-2:#C9CBBB; --muted:#93977F; --faint:#6E7260;
-  --olive:#A9B98A; --accent:#9CC03A; --lime:#B8D640; --accent-soft:#29301C;
-  --danger:#DC8878; --danger-soft:#39231E; --warn:#D8AE59; --info:#7FAED4;
-  --send:#B8D640; --send-ink:#11120E;
+  --canvas:#141610; --surface:#1B1D16; --elev:#212319; --sunken:#171911;
+  --line:rgba(238,234,214,.10); --line-2:rgba(238,234,214,.17); --hair:rgba(238,234,214,.06);
+  --ink:#F3F0E2; --ink-2:#CECCB6; --muted:#98977E; --faint:#71735C;
+  --olive:#A9B98A; --moss:#879365; --accent:#A9B98A; --lime:#B8D640;
+  --accent-soft:#2A2E1E; --moss-soft:#262B1C;
+  --danger:#D28A78; --danger-soft:#39231E; --warn:#D0A85C; --info:#83A3B4;
+  --send:#B8D640; --send-ink:#141610;
   --shadow-1:0 1px 2px rgba(0,0,0,.3),0 2px 8px -2px rgba(0,0,0,.3);
   --shadow-2:0 2px 6px rgba(0,0,0,.3),0 14px 34px -14px rgba(0,0,0,.55);
-  --glass:rgba(30,32,24,.62);
-  --glass-2:rgba(38,41,30,.78);
-  --glass-soft:rgba(30,32,24,.42);
-  --glass-line:rgba(255,255,255,.17);
-  --glass-edge:rgba(255,255,255,.055);
-  --glass-blur:blur(24px) saturate(1.45);
-  --glass-hi:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 rgba(255,255,255,.15),inset 0 -1px 0 rgba(0,0,0,.26);
+  --glass:rgba(34,37,26,.64);
+  --glass-2:rgba(42,45,32,.80);
+  --glass-soft:rgba(34,37,26,.44);
+  --glass-line:rgba(238,234,214,.17);
+  --glass-edge:rgba(238,234,214,.06);
+  --glass-blur:blur(24px) saturate(1.25);
+  --glass-hi:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 rgba(238,234,214,.14),inset 0 -1px 0 rgba(0,0,0,.26);
   --glass-shadow:0 2px 8px -2px rgba(0,0,0,.34),0 20px 48px -20px rgba(0,0,0,.66);
-  --neu-base:#1B1D16;
-  --neu-light:rgba(255,255,255,.055);
+  --neu-base:#1E2017;
+  --neu-light:rgba(238,234,214,.055);
   --neu-dark:rgba(0,0,0,.52);
   --neu-up:-5px -5px 13px var(--neu-light),5px 5px 14px var(--neu-dark);
   --neu-up-sm:-3px -3px 8px var(--neu-light),3px 3px 9px var(--neu-dark);
   --neu-down:inset 3px 3px 7px var(--neu-dark),inset -3px -3px 7px var(--neu-light);
   --neu-down-sm:inset 2px 2px 5px var(--neu-dark),inset -2px -2px 5px var(--neu-light);
-  --neu-surface:linear-gradient(145deg,#22241B,#171910);
+  --neu-surface:linear-gradient(145deg,#25271C,#191B13);
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -94,15 +96,15 @@ svg{display:block;flex:none}
 .orb{position:absolute;border-radius:50%;filter:blur(76px);opacity:.38;
   will-change:transform;animation:drift 26s var(--ease) infinite alternate}
 .orb.a{width:40vw;height:40vw;left:-16vw;top:-22vw;
-  background:radial-gradient(circle,rgba(184,214,64,.55),rgba(184,214,64,0) 68%)}
+  background:radial-gradient(circle,rgba(126,140,86,.46),rgba(126,140,86,0) 68%)}
 .orb.b{width:38vw;height:38vw;right:-16vw;top:6vh;
-  background:radial-gradient(circle,rgba(122,156,34,.42),rgba(122,156,34,0) 68%);
+  background:radial-gradient(circle,rgba(95,107,67,.40),rgba(95,107,67,0) 68%);
   animation-duration:32s;animation-delay:-8s}
 .orb.c{width:48vw;height:48vw;left:20vw;bottom:-34vw;
-  background:radial-gradient(circle,rgba(226,196,138,.40),rgba(226,196,138,0) 68%);
+  background:radial-gradient(circle,rgba(196,166,112,.34),rgba(196,166,112,0) 68%);
   animation-duration:38s;animation-delay:-16s}
 html[data-scheme="dark"] .orb{opacity:.26}
-html[data-scheme="dark"] .orb.c{background:radial-gradient(circle,rgba(90,120,170,.42),rgba(90,120,170,0) 68%)}
+html[data-scheme="dark"] .orb.c{background:radial-gradient(circle,rgba(150,132,86,.36),rgba(150,132,86,0) 68%)}
 @keyframes drift{
   0%{transform:translate3d(0,0,0) scale(1)}
   50%{transform:translate3d(4vw,3vh,0) scale(1.08)}
@@ -151,7 +153,7 @@ html[data-scheme="dark"] .dock::before{opacity:.3}
 .sb-brand{height:var(--topbar-h);flex:none;display:flex;align-items:center;
   gap:9px;padding:0 12px 0 16px}
 .brand-mark{width:22px;height:22px;border-radius:6px;background:var(--accent);
-  color:#FCFCFA;font:700 14px/22px Georgia,serif;text-align:center;letter-spacing:0}
+  color:#FBF8F0;font:700 14px/22px Georgia,serif;text-align:center;letter-spacing:0}
 .brand-name{font-weight:650;font-size:14px;letter-spacing:.01em}
 .brand-ver{font:11px var(--font-mono);color:var(--faint);margin-left:2px}
 .sb-btn{margin-left:auto;width:28px;height:28px;border-radius:var(--r-sm);
@@ -780,7 +782,7 @@ kbd{font:11px var(--font-mono);padding:3px 7px;border-radius:var(--r-xs);
 .tick-box{background:var(--neu-base);border-color:transparent;
   box-shadow:var(--neu-down-sm)}
 .gauge,.br-scale{background:var(--neu-base);box-shadow:var(--neu-down-sm)}
-.gauge>i,.br-scale>i{box-shadow:0 0 6px -1px rgba(122,156,34,.5)}
+.gauge>i,.br-scale>i{box-shadow:0 0 6px -1px rgba(95,107,67,.42)}
 .media-thumb{background:var(--neu-base);border-color:transparent}
 /* 主行动键保留品牌实色, 只借新拟物的体积感 */
 .send,.sb-new,.btn.primary{box-shadow:var(--neu-up),var(--glass-hi)}
@@ -811,10 +813,10 @@ body.scrolled .topbar{background:var(--glass-2)}
   .pill:active,.starter:active,.btn:active{transform:none}}
 /* 新拟物天生低对比: 用户要求高对比时补回硬边与深字 */
 @media (prefers-contrast:more){
-  :root{--neu-dark:rgba(60,64,44,.42);--muted:#55583F;--faint:#6C6F57;
-    --glass-line:rgba(28,30,20,.42)}
+  :root{--neu-dark:rgba(80,90,56,.46);--muted:#5C5A45;--faint:#7A765C;
+    --glass-line:rgba(95,107,67,.46)}
   html[data-scheme="dark"]{--neu-light:rgba(255,255,255,.14);
-    --muted:#C9CBBB;--faint:#A8AC92;--glass-line:rgba(255,255,255,.45)}
+    --muted:#CECCB6;--faint:#A8AC92;--glass-line:rgba(238,234,214,.45)}
   .pill,.starter,.c-icon,.tb-icon,.btn,.mode-seg,.seg,.card,.tool-stack,
   .cbox,.bubble,.sess.active{border-color:var(--glass-line)!important}
 }
@@ -2317,8 +2319,8 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
      鼠标靠近被推开, 移开弹簧回位; 手指滑动留 260ms 尾迹连续带动粒子。
      手机只做尺寸缩放与开销控制 (DPR 上限 1.5 / 隐藏页暂停 rAF),
      不换形态、不换时间轴、不换交互隐喻, 字标在所有视口下同一副样子。
-     主题色逐帧读取, 浅色 ink #16160F / olive #7A9C22,
-     深色 暖白 #F4F2E8 / lime #B8D640。
+     主题色逐帧读取, 浅色 暖墨 #23241B / 橄榄 #5F6B43,
+     深色 暖白 #F3F0E2 / 苔橄榄 #A9B98A。
      ================================================================= */
   var welcomeEl=$('#welcome');
   var REDUCE=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -2388,11 +2390,11 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
       ctx.clearRect(0,0,w,h);
       var dark=document.documentElement.getAttribute('data-scheme')==='dark';
       var glow=ctx.createRadialGradient(w/2,h*.42,8,w/2,h*.42,Math.max(w*.4,120));
-      glow.addColorStop(0,dark?'rgba(184,214,64,.06)':'rgba(122,156,34,.05)');
+      glow.addColorStop(0,dark?'rgba(169,185,138,.07)':'rgba(95,107,67,.06)');
       glow.addColorStop(1,'rgba(0,0,0,0)');
       ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
-      var base=dark?'244,242,232':'22,22,15';
-      var brand=dark?'184,214,64':'122,156,34';
+      var base=dark?'243,240,226':'35,36,27';
+      var brand=dark?'169,185,138':'95,107,67';
       var t=performance.now()/1000,tn=t*1000;
       var mx=particle.mouse.x,my=particle.mouse.y;
       var parts=particle.parts,trail=particle.trail;
