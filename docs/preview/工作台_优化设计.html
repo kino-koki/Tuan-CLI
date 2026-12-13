@@ -988,6 +988,15 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 .fh-row .dim{color:var(--faint)}
 .fh-meter{font:10px var(--font-mono);color:var(--muted);padding:7px 8px;
   border:1px dashed var(--line-2);border-radius:var(--r-sm);word-break:break-all}
+/* --- 组织层 / 其他地方面板 --- */
+.og-row{display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);
+  color:var(--ink-2);padding:5px 8px;border:1px solid var(--line-2);
+  border-radius:var(--r-sm);margin-bottom:4px;background:var(--neu-base)}
+.og-row b{margin-left:auto;font-weight:500;color:var(--olive);white-space:nowrap}
+.og-row .dim{color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.og-row .no{color:var(--clay)}
+.og-ctx{font:10px var(--font-mono);color:var(--muted);padding:7px 8px;
+  border:1px dashed var(--line-2);border-radius:var(--r-sm);word-break:break-word;line-height:1.6}
 /* ---------- 响应式: 手机整页导航 ---------- */
 @media (max-width:1000px){
   .dock{position:fixed;right:0;top:0;bottom:0;width:min(360px,88vw);z-index:22;
@@ -1282,6 +1291,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="space">空间</button>
         <button class="dtab" data-panel="backend">后端</button>
         <button class="dtab" data-panel="freehand">薄Harness</button>
+        <button class="dtab" data-panel="org">组织</button>
       </div>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
@@ -1478,6 +1488,27 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             <div class="fh-row">arXiv:2612.02442 <b>理念借鉴</b></div>
             <div class="lab-note" id="fhBoundary">模型可见面做减法，宿主强制面不减防；
               FreeHand Alpha 无沙箱/审批的硬伤由 ECS/effects/审计补齐。</div></div>
+        </div>
+        <div class="panel" data-panel="org">
+          <div class="d-label">其他地方 · 三处补齐</div>
+          <div class="sp-grid" id="ogStats">
+            <div class="sp-stat"><b id="ogAgents">—</b>岗位</div>
+            <div class="sp-stat"><b id="ogTools">—</b>分级工具</div>
+            <div class="sp-stat"><b id="ogOffice">—</b>Office 区域</div>
+            <div class="sp-stat"><b id="ogBench">—</b>回归门禁</div>
+          </div>
+          <div class="d-sec"><div class="d-label">岗位治理 · O1-O7 契约</div>
+            <div id="ogRoster"><div class="sp-empty">agent.yaml 代码生成花名册</div></div></div>
+          <div class="d-sec"><div class="d-label">MyContext · 组织上下文</div>
+            <div class="og-ctx" id="ogCtx">等待上下文…</div></div>
+          <div class="d-sec"><div class="d-label">Office 稳定区域 · docx/xlsx/pptx</div>
+            <div id="ogOfficeList"><div class="sp-empty">元素序号 / 单元格引用定位</div></div></div>
+          <div class="d-sec"><div class="d-label">原生适配器 · candidate_only</div>
+            <div id="ogAdapters"><div class="sp-empty">请求构造骨架 + 契约门禁</div></div></div>
+          <div class="d-sec"><div class="d-label">回归套件</div>
+            <div id="ogSuites"><div class="sp-empty">5 组可复现套件</div></div></div>
+          <div class="lab-note" id="ogBoundary">组织层是 overlay；Office 定位为 opt-in 适配器；
+            原生适配器未接生产 LLM 路径；三条最值钱资产未触碰。</div>
         </div>
       </div>
     </aside>
@@ -3078,6 +3109,48 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
                 esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
                 '</div></div>':'')+'</div>';
           }).join(''):'<div class="empty">当前无文件改动</div>');
+      }).catch(function(){}),
+      api('/api/org/doctor').then(function(d){
+        if(!d||!d.org)return;
+        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        var gd=d.org,gch=gd.chart||{},gt=gd.tiering||{};
+        setx('#ogAgents',gch.agents);
+        setx('#ogTools',gt.tools);
+        setx('#ogOffice',(d.office&&d.office.regions)||0);
+        var ro=$('#ogRoster');
+        if(ro)ro.innerHTML='<div class="og-row">契约 <span class="dim">'+
+          ((gch.contract&&gch.contract.ok)?'O1-O7 全通过':'判红')+'</span><b>'+
+          ((gch.contract&&gch.contract.errors)||[]).length+' errors</b></div>'+
+          (gch.roster||[]).map(function(x){
+            return '<div class="og-row">'+esc(x.id)+' <span class="dim">'+esc(x.role)+
+              ' / '+esc(x.model_tier)+' / '+esc(x.harness_tier)+'</span><b>'+x.tools+' 工具</b></div>';
+          }).join('');
+        var cx=$('#ogCtx');if(cx)cx.textContent=(gd.mycontext&&gd.mycontext.sample_text)||'—';
+        var ol=$('#ogOfficeList');
+        if(ol)ol.innerHTML='<div class="og-row">稳定 id 来源 <span class="dim">'+
+          esc((d.office&&d.office.id_source)||'')+'</span><b>'+
+          esc((d.office&&d.office.kind)||'')+'</b></div>'+
+          ((d.office&&d.office.sample)||[]).slice(0,4).map(function(x){
+            return '<div class="og-row">'+esc(x.id)+' <span class="dim">'+esc(x.text||'')+
+              '</span><b>'+esc(String(x.fingerprint||'').slice(0,8))+'</b></div>';
+          }).join('');
+        var ad=$('#ogAdapters');
+        if(ad&&d.adapters&&d.adapters.contract)ad.innerHTML=
+          '<div class="og-row">契约 <span class="dim">'+d.adapters.contract.adapters.length+
+          ' 个候选 / SigV4 '+(d.adapters.contract.sigv4_reproducible?'可复现':'异常')+
+          '</span><b>'+(d.adapters.contract.ok?'OK':'FAIL')+'</b></div>'+
+          (d.adapters.contract.adapters||[]).map(function(x){
+            return '<div class="og-row">'+esc(x)+' <span class="dim">请求构造</span><b>candidate</b></div>';
+          }).join('');
+        if(d.honest_boundary){var el=$('#ogBoundary');if(el)el.textContent=d.honest_boundary}
+      }).catch(function(){}),
+      api('/api/org/bench').then(function(r){
+        var el=$('#ogBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+        var box=$('#ogSuites');
+        if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
+          return '<div class="og-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
+            esc(x.suite)+'</span><b>'+x.passed+'/'+x.total+'</b></div>';
+        }).join('');
       }).catch(function(){}),
       api('/api/freehand/doctor').then(function(d){
         if(!d||!d.model_interface)return;

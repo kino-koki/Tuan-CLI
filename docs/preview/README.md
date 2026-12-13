@@ -37,6 +37,7 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 | 协作空间 | `GET /api/space/doctor`、`GET /api/space/board` |
 | 统一后端层 | `GET /api/backends/doctor`、`GET /api/backends/bench` |
 | Freehand 借鉴层 | `GET /api/freehand/doctor`、`/bench`、`/mode`、`/boundary` |
+| 其他地方面板 | `GET /api/org/doctor`、`GET /api/org/bench` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
 
@@ -74,6 +75,16 @@ canary 三项全被拦。详见 [ECS.md](ECS.md)，模块在 `tuan_cli/ecs/`，
 11 组验收 92/92，详见 [FREEHAND.md](FREEHAND.md)，
 自检 `python -m tuan_cli.freehand.selftest`。厚度与四模式正交（`modes/*` 只读），
 分界线测量装置与判红门禁已可执行但三平台实测未做。理念借鉴，非代码移植。
+
+## 其他地方：组织层与两处短板
+
+`tuan_cli/org/` 汇总本轮补齐的三处从未做过的模块：agent.yaml 完整解析 +
+MyContext 岗位治理 + 工具 tiering 引擎（`schema.py`/`governance.py`）；
+`tuan_cli/space/office_regions.py` 的 docx/xlsx/pptx 稳定区域定位（opt-in，
+原 CoCreate 不改）；`tuan_cli/backends/native_adapters.py` 的四个原生适配器
+请求构造 + SigV4 + 契约门禁（candidate_only）。
+五组验收 65/65，详见 [OTHER_PLACES.md](OTHER_PLACES.md)，
+自检 `python -m tuan_cli.org.selftest`。
 
 ## 设计
 
