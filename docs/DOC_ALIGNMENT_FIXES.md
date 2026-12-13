@@ -280,3 +280,16 @@ Team 动作全部落在冻结面（`/api/team/*`、`/api/teamgroup/*`），Cowor
 三套全屏与既有回归复绿、文档漂移 0、fail-open 15/15。
 `docs/preview/UI_REVIEW.md` 追加该轮记录；契约快照、生成数字、十语种 key、
 `server.py` 冻结面未动。
+
+## 18. 回退版 Comfy 模式能力层完善
+
+在样式逐字节回到意见前（d2161a7）的基底上继续完善 Comfy：`<style>` 全文未动，
+仅既有 `.cf-bar-tools` 追加撤销/重做/复制/导出/导入 5 个沿用 `.cf-btn` 的按钮。
+新增 60 步撤销重做快照栈（覆盖 10 个图变更入口）、dirty 标记、连线判据
+（端口/重复边/成环 DFS）、递增唯一 id、悬空边清理、Comfy 内快捷键体系与
+Esc 三层退出（修上一轮 Esc 直接退出全屏的回归）、运行结果映射回节点卡片、
+`/api/graph/get?id=` 真端点载入列表、预置图 gid 同步与 dirty 确认、
+工作流 JSON 导出/导入、窄桌面顶栏 ⋯ 自适应收纳（修 1024 下运行按钮被裁）。
+实测五视口零溢出零 JS 错误、三套全屏与既有回归复绿、文档漂移 0、
+fail-open 15/15。`docs/preview/UI_REVIEW.md` 追加该轮记录；契约快照、
+生成数字、十语种 key、`server.py` 冻结面未动。

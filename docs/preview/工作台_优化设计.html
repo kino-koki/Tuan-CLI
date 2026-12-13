@@ -4199,7 +4199,8 @@ body.wf-full-open{overflow:hidden}
   ];
   var CF={nodes:[],edges:[],seq:0,sel:null,link:null,gid:'comfy-flow',
           presets:[],models:null,timer:null,projects:[],templates:[],mhStatus:{},
-          lastRun:null,mediaJobs:[],mhJobs:[],runs:[]};
+          lastRun:null,mediaJobs:[],mhJobs:[],runs:[],
+          undo:[],redo:[],dirty:false,runState:{},_pre:null};
   var CFV={tx:40,ty:30,k:1};
   var CF_GROUPS=['数据流','媒体生成','Comfy 管线','图像操作','输出','视频编辑'];
   function cfType(t){for(var i=0;i<CF_TYPES.length;i++)
@@ -4217,8 +4218,86 @@ body.wf-full-open{overflow:hidden}
       edges:CF.edges.map(function(e){return {src_node:e.s,src_port:e.sp,
         dst_node:e.d,dst_port:e.dp}})};
   }
+  /* ---- 撤销/重做：拍快照 -> 入栈 -> 回放，覆盖所有图变更入口 ---- */
+  function cfSnap(){
+    return {nodes:JSON.parse(JSON.stringify(CF.nodes)),
+      edges:JSON.parse(JSON.stringify(CF.edges)),
+      sel:CF.sel,gid:CF.gid,dirty:CF.dirty};
+  }
+  function cfPushHistory(snap){
+    CF.undo.push(snap);if(CF.undo.length>60)CF.undo.shift();
+    CF.redo=[];CF.dirty=true;cfCountUpdate();
+  }
+  function cfCommit(){cfPushHistory(cfSnap())}
+  function cfApply(s){
+    CF.nodes=s.nodes;CF.edges=s.edges;CF.sel=s.sel;CF.gid=s.gid;
+    CF.dirty=s.dirty;CF.link=null;
+    var g=$('#cfGid');if(g)g.value=CF.gid;
+    cfRender();
+  }
+  function cfUndo(){
+    if(!CF.undo.length){cfToast('没有可撤销的操作');return}
+    CF.redo.push(cfSnap());cfApply(CF.undo.pop());cfOk('已撤销 · 剩余 '+CF.undo.length+' 步');
+  }
+  function cfRedo(){
+    if(!CF.redo.length){cfToast('没有可重做的操作');return}
+    CF.undo.push(cfSnap());cfApply(CF.redo.pop());cfOk('已重做 · 剩余 '+CF.redo.length+' 步');
+  }
+  function cfNewId(){
+    var id;do{id='n'+(++CF.seq)}while(CF.nodes.some(function(n){return n.id===id}));
+    return id;
+  }
+  /* ---- 连线判据：重复边 / 端口 / 环，前端先挡，后端 validate 仍是权威 ---- */
+  function cfEdgeError(sn,sp,dn,dp){
+    var A=CF.nodes.filter(function(n){return n.id===sn})[0],
+        B=CF.nodes.filter(function(n){return n.id===dn})[0];
+    if(!A||!B)return '节点不存在';
+    if(A.outputs.indexOf(sp)<0)return '输出端口不存在';
+    if(B.inputs.indexOf(dp)<0)return '输入端口不存在';
+    if(sn===dn)return '不能连自己';
+    if(CF.edges.some(function(e){return e.s===sn&&e.sp===sp&&e.d===dn&&e.dp===dp}))
+      return '这条连线已存在';
+    var seen={},stack=[dn],cur;
+    while(stack.length){
+      cur=stack.pop();
+      if(cur===sn)return '会形成环，节点图须无环';
+      if(seen[cur])continue;seen[cur]=1;
+      CF.edges.forEach(function(e){if(e.s===cur)stack.push(e.d)});
+    }
+    return '';
+  }
+  function cfDuplicate(){
+    var n=CF.nodes.filter(function(x){return x.id===CF.sel})[0];
+    if(!n){cfToast('先选中一个节点');return}
+    cfCommit();
+    var c=JSON.parse(JSON.stringify(n));c.id=cfNewId();c.x=n.x+40;c.y=n.y+40;
+    CF.nodes.push(c);CF.sel=c.id;cfRender();cfOk('已复制 '+n.ntype+' · 可撤销');
+  }
+  function cfCountUpdate(){
+    var c=$('#cfCount');
+    if(c)c.textContent=CF.nodes.length+' 节点 / '+CF.edges.length+' 连线'+
+      (CF.dirty?' · 未保存':'');
+  }
+  /* 顶栏自适应：820–1180 的窄桌面放不下全部工具，收进 ⋯。
+     只用 inline style 复刻窄屏既有面板行为, 不改 CSS 表与 DOM 结构。 */
+  function cfAdaptBar(){
+    var tools=$('#cfBarTools'),more=$('.cf-bar [data-act="more"]');
+    if(!tools||!more)return;
+    if(window.innerWidth<1180){
+      more.style.display='inline-block';
+      tools.style.cssText=tools.classList.contains('open')?
+        'display:flex;position:absolute;top:48px;right:var(--sp-2);z-index:8;'+
+        'flex-direction:column;align-items:stretch;gap:var(--sp-1);padding:var(--sp-2);'+
+        'border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--glass-2);'+
+        'box-shadow:0 10px 30px rgba(10,14,8,.35)':'display:none';
+      tools.querySelectorAll('.cf-gid,select').forEach(function(x){
+        x.style.width='100%';x.style.maxWidth='none';x.style.boxSizing='border-box'});
+    }else{more.style.display='';tools.style.cssText='';
+      tools.querySelectorAll('.cf-gid,select').forEach(function(x){
+        x.style.width='';x.style.maxWidth='';x.style.boxSizing=''});}
+  }
   function cfLoadData(data){
-    CF.nodes=[];CF.edges=[];CF.sel=null;CF.link=null;
+    CF.nodes=[];CF.edges=[];CF.sel=null;CF.link=null;CF.runState={};
     (data.nodes||[]).forEach(function(n,i){
       var t=n.ntype||n.type||'text';
       var node=cfNode(n.node_id||n.id||('n'+(i+1)),t,
@@ -4228,8 +4307,12 @@ body.wf-full-open{overflow:hidden}
       if(n.outputs&&n.outputs.length)node.outputs=n.outputs.map(function(p){return p.name||p});
       CF.nodes.push(node);
     });
-    (data.edges||[]).forEach(function(e){CF.edges.push({s:e.src_node,
-      sp:e.src_port,d:e.dst_node,dp:e.dst_port})});
+    (data.edges||[]).forEach(function(e){
+      /* 悬空边不进画布也不送后端, 避免 cfData 带脏边 */
+      if(CF.nodes.some(function(n){return n.id===e.src_node})&&
+         CF.nodes.some(function(n){return n.id===e.dst_node}))
+        CF.edges.push({s:e.src_node,sp:e.src_port,d:e.dst_node,dp:e.dst_port});
+    });
     cfViewReset();cfRender();
   }
   function cfEsc(x){return esc(String(x==null?'':x))}
@@ -4246,10 +4329,14 @@ body.wf-full-open{overflow:hidden}
       var gi=Math.max(0,CF_GROUPS.indexOf(g));
       var pk=Object.keys(n.params||{}).slice(0,3).map(function(k){
         return cfEsc(k)+': '+cfEsc(String(n.params[k]).slice(0,20))}).join('<br>');
+      var rs=CF.runState[n.id]||'';
+      var rtag=rs?'<span class="cf-nid" style="color:'+
+        (rs==='failed'?'#D28A78':'#B8D640')+'"> · '+
+        (rs==='failed'?'失败':'完成')+'</span>':'';
       return '<div class="cf-node g'+gi+(CF.sel===n.id?' sel':'')+'" data-id="'+cfEsc(n.id)+
         '" style="left:'+n.x+'px;top:'+n.y+'px">'+
         '<div class="cf-nh" data-drag="'+cfEsc(n.id)+'"><b>'+cfEsc(n.ntype)+'</b>'+
-        '<span class="cf-nid">'+cfEsc(n.id)+'</span></div>'+
+        '<span class="cf-nid">'+cfEsc(n.id)+'</span>'+rtag+'</div>'+
         '<div class="cf-nbody">'+
         '<div class="cf-col in">'+
         (n.inputs.length?n.inputs.map(function(p){return '<div class="cf-port in" data-in="'+
@@ -4305,8 +4392,7 @@ body.wf-full-open{overflow:hidden}
     box.innerHTML=selHtml+runHtml;
   }
   function cfRender(){
-    cfRenderNodes();cfRenderEdges();cfRenderInspector();
-    var c=$('#cfCount');if(c)c.textContent=CF.nodes.length+' 节点 / '+CF.edges.length+' 连线';
+    cfRenderNodes();cfRenderEdges();cfRenderInspector();cfCountUpdate();
   }
   function cfToast(msg){toast(msg)}
   function cfFail(path){return function(err){
@@ -4334,7 +4420,12 @@ body.wf-full-open{overflow:hidden}
       '<select id="cfPreset" title="预置图"><option value="">载入预置图…</option></select>'+
       '<button class="cf-btn" data-act="save">保存</button>'+
       '<button class="cf-btn" data-act="validate">校验</button>'+
-      '<button class="cf-btn" data-act="force">强制重跑</button></div>'+
+      '<button class="cf-btn" data-act="force">强制重跑</button>'+
+      '<button class="cf-btn" data-act="undo" title="Ctrl+Z">撤销</button>'+
+      '<button class="cf-btn" data-act="redo" title="Ctrl+Y">重做</button>'+
+      '<button class="cf-btn" data-act="duplicate" title="Ctrl+D">复制</button>'+
+      '<button class="cf-btn" data-act="export">导出</button>'+
+      '<button class="cf-btn" data-act="import">导入</button></div>'+
       '<button class="cf-btn primary" data-act="run">▶ 运行队列</button>'+
       '</header>'+
       '<div class="cf-body">'+
@@ -4358,7 +4449,7 @@ body.wf-full-open{overflow:hidden}
         '<span id="cfZoomVal">100%</span>'+
         '<button class="cf-btn" data-act="zoomIn">+</button>'+
         '<button class="cf-btn" data-act="fit">适配</button></div>'+
-        '<div class="cf-hint">滚轮缩放 · 拖空白平移 · 点输出圆点再点输入圆点连边 · 点连线删除</div>'+
+        '<div class="cf-hint">滚轮缩放 · 拖空白平移 · 点输出圆点再点输入圆点连边 · 点连线删除 · Ctrl+Z 撤销 · Ctrl+D 复制 · Delete 删除 · Ctrl+S 保存</div>'+
       '</main>'+
       '<aside class="cf-right" id="cfRight">'+
         '<div id="cfInspect"></div>'+
@@ -4411,8 +4502,9 @@ body.wf-full-open{overflow:hidden}
       CF.nodes.push(cfNode('n3','concat',600,60));
       CF.edges.push({s:'n1',sp:'out',d:'n2',dp:'in'});
       CF.edges.push({s:'n2',sp:'out',d:'n3',dp:'a'});
+      CF.undo=[];CF.redo=[];CF.dirty=false;CF.runState={};
     }
-    cfViewReset();cfRender();
+    cfViewReset();cfRender();cfAdaptBar();
     api('/api/graph/presets').then(function(j){
       CF.presets=j.presets||[];var el=$('#cfPreset');
       if(el)el.innerHTML='<option value="">载入预置图…</option>'+
@@ -4440,7 +4532,9 @@ body.wf-full-open{overflow:hidden}
     var el=$('#cfGraphs');if(!el)return;
     el.innerHTML=gs.length?gs.slice(0,8).map(function(g){
       return '<div class="cf-job"><span>'+cfEsc(g.name||g.id)+'</span>'+
-        '<b class="ok">'+g.nodes+'节点</b></div>'}).join(''):
+        '<b class="ok">'+g.nodes+'节点</b>'+
+        '<button class="cf-x" data-act="loadGraph" data-load="'+cfEsc(g.id||g.name)+
+        '" title="载入此工作流">↧</button></div>'}).join(''):
       '<div class="cf-kv">暂无 · 点顶栏保存后在此出现</div>';
   }
   function cfRenderModels(){
@@ -4489,7 +4583,7 @@ body.wf-full-open{overflow:hidden}
   }
   function cfAction(act,el){
     if(act==='exit'){setWorkMode('chat');return}
-    if(act==='more'){var t=$('#cfBarTools');if(t)t.classList.toggle('open');return}
+    if(act==='more'){var t=$('#cfBarTools');if(t)t.classList.toggle('open');cfAdaptBar();return}
     if(act==='lib'){var l=$('#cfLeft');if(l)l.classList.toggle('open');var r=$('#cfRight');if(r)r.classList.remove('open');
       body.classList.toggle('cf-drawer-open',l.classList.contains('open'));return}
     if(act==='insp'){var r2=$('#cfRight');if(r2)r2.classList.toggle('open');var l2=$('#cfLeft');if(l2)l2.classList.remove('open');
@@ -4497,6 +4591,47 @@ body.wf-full-open{overflow:hidden}
     if(act==='zoomIn'||act==='zoomOut'){CFV.k=Math.max(.35,Math.min(2,
       CFV.k+(act==='zoomIn'?.15:-.15)));cfViewApply();return}
     if(act==='fit'){cfViewReset();return}
+    if(act==='undo'){cfUndo();return}
+    if(act==='redo'){cfRedo();return}
+    if(act==='duplicate'){cfDuplicate();return}
+    if(act==='export'){
+      var blob=new Blob([JSON.stringify({id:CF.gid,data:cfData()},null,2)],
+        {type:'application/json'});
+      var u=URL.createObjectURL(blob),dl=document.createElement('a');
+      dl.href=u;dl.download=CF.gid+'.json';
+      document.body.appendChild(dl);dl.click();dl.remove();
+      setTimeout(function(){URL.revokeObjectURL(u)},1000);
+      cfOk('已导出 '+CF.gid+'.json');return;
+    }
+    if(act==='import'){
+      var fi=document.createElement('input');
+      fi.type='file';fi.accept='.json,application/json';
+      fi.addEventListener('change',function(){
+        var f=fi.files&&fi.files[0];if(!f)return;
+        var rd=new FileReader();
+        rd.onload=function(){
+          try{
+            var j=JSON.parse(String(rd.result)),d=j.data||j;
+            if(!d||!Array.isArray(d.nodes))throw new Error('缺少 nodes 数组');
+            cfCommit();cfLoadData(d);
+            if(j.id){CF.gid=String(j.id).replace(/[^A-Za-z0-9_-]/g,'_');
+              var g=$('#cfGid');if(g)g.value=CF.gid}
+            cfRender();cfOk('已导入 '+f.name+' · 可撤销');
+          }catch(err){cfToast('导入失败：'+err.message)}
+        };
+        rd.readAsText(f);
+      });
+      fi.click();return;
+    }
+    if(act==='loadGraph'){
+      var lg=el&&el.dataset.load;if(!lg)return;
+      if(CF.dirty&&!window.confirm('当前画布有未保存改动，载入 '+lg+' 会覆盖。继续？'))return;
+      api('/api/graph/get?id='+encodeURIComponent(lg)).then(function(j){
+        var d=(j.graph&&j.graph.data)||j.graph||{};
+        cfCommit();CF.gid=lg;var g=$('#cfGid');if(g)g.value=lg;
+        cfLoadData(d);cfRender();cfOk('已载入工作流 '+lg+' · 可撤销');
+      }).catch(cfFail('/api/graph/get'));return;
+    }
     var path='';
     if(act==='run'||act==='force'){
       var g=$('#cfGid');if(g&&g.value.trim())CF.gid=g.value.trim().replace(/[^A-Za-z0-9_-]/g,'_');
@@ -4505,23 +4640,25 @@ body.wf-full-open{overflow:hidden}
         name:'Comfy 工作流',force:act==='force'}}).then(function(r){
         if(r.ok===false)throw new Error(r.error||'运行失败');
         CF.lastRun={logs:r.logs||[],results:r.results||{}};
-        cfRenderInspector();cfOk('运行完成 · '+(r.logs||[]).length+' 个节点');
+        CF.runState={};(r.logs||[]).forEach(function(l){CF.runState[l.node_id]=l.status});
+        cfRender();cfOk('运行完成 · '+(r.logs||[]).length+' 个节点');
         api('/api/graph/runs').then(function(j){CF.runs=j.runs||[];cfRenderRuns()}).catch(function(){});
         api('/api/graph/list').then(function(j){cfRenderGraphs(j.graphs||[])}).catch(function(){});
       }).catch(function(e){CF.lastRun={error:e.message||'运行失败',logs:[],results:{}};
-        cfRenderInspector();cfFail('/api/graph/run')(e)});
+        CF.runState={};cfRender();cfFail('/api/graph/run')(e)});
       return;
     }
     if(act==='save'){
       var g2=$('#cfGid');if(g2&&g2.value.trim())CF.gid=g2.value.trim().replace(/[^A-Za-z0-9_-]/g,'_');
       api('/api/graph/save',{method:'POST',body:{id:CF.gid,data:cfData()}}).then(function(r){
         if(r.ok===false)throw new Error(r.error||'保存失败');
-        cfOk('已保存工作流 '+CF.gid);
+        CF.dirty=false;cfCountUpdate();cfOk('已保存工作流 '+CF.gid);
         return api('/api/graph/list');
       }).then(function(j){cfRenderGraphs(j.graphs||[])}).catch(cfFail('/api/graph/save'));return;
     }
     if(act==='validate'){
       api('/api/graph/save',{method:'POST',body:{id:CF.gid,data:cfData()}}).then(function(){
+        CF.dirty=false;cfCountUpdate();
         return api('/api/graph/validate?id='+encodeURIComponent(CF.gid))}).then(function(r){
         cfOk(r.valid?'拓扑校验通过':('校验未通过 · '+(r.error||'含环或端口不匹配')));
       }).catch(cfFail('/api/graph/validate?id='));return;
@@ -4531,10 +4668,12 @@ body.wf-full-open{overflow:hidden}
       var ta=$('#cfParams');if(!n||!ta)return;
       try{var v=JSON.parse(ta.value||'{}');
         if(typeof v!=='object'||Array.isArray(v))throw new Error('参数须为对象');
-        n.params=v;cfRenderNodes();cfOk('参数已应用 · '+n.ntype);}
+        cfCommit();n.params=v;cfRender();cfOk('参数已应用 · '+n.ntype+' · 可撤销');}
       catch(e){cfToast('参数 JSON 无效：'+e.message)}return;
     }
     if(act==='delNode'){
+      if(!CF.sel)return;
+      cfCommit();
       CF.nodes=CF.nodes.filter(function(x){return x.id!==CF.sel});
       CF.edges=CF.edges.filter(function(e){return e.s!==CF.sel&&e.d!==CF.sel});
       CF.sel=null;cfRender();return;
@@ -4596,7 +4735,8 @@ body.wf-full-open{overflow:hidden}
     if(a){cfAction(a.dataset.act,a);return}
     var add=e.target.closest('[data-add]');
     if(add){
-      var t=add.dataset.add,id='n'+Date.now().toString(36);
+      cfCommit();
+      var t=add.dataset.add,id=cfNewId();
       var rows=CF.nodes.length;
       var stage=$('#cfStage'),rect=stage?stage.getBoundingClientRect():{width:900,height:500};
       var nx=Math.round((rect.width/2-CFV.tx)/CFV.k-100+(rows%3)*30);
@@ -4611,25 +4751,33 @@ body.wf-full-open{overflow:hidden}
     var ip=e.target.closest('[data-in]');
     if(ip){
       if(!CF.link){cfToast('先点一个输出圆点');return}
-      if(CF.link.n===ip.dataset.in){cfToast('不能连自己');CF.link=null;return}
+      var err=cfEdgeError(CF.link.n,CF.link.p,ip.dataset.in,ip.dataset.port);
+      if(err){cfToast('连线未建立：'+err);if(err!=='不能连自己')return;CF.link=null;return}
+      cfCommit();
       CF.edges.push({s:CF.link.n,sp:CF.link.p,d:ip.dataset.in,dp:ip.dataset.port});
-      CF.link=null;cfRender();cfOk('已连线');return;
+      CF.link=null;cfRender();cfOk('已连线 · 可撤销');return;
     }
     var ce=e.target.closest('[data-cancel]');
     if(ce){api('/api/media/cancel',{method:'POST',body:{job_id:ce.dataset.cancel}})
       .then(function(r){cfOk(r.ok===false?'取消失败':'已取消');cfRefreshJobs()})
       .catch(cfFail('/api/media/cancel'));return}
     var ed=e.target.closest('[data-edge]');
-    if(ed){CF.edges.splice(parseInt(ed.dataset.edge,10),1);cfRender();cfOk('已删除连线');return}
+    if(ed){cfCommit();CF.edges.splice(parseInt(ed.dataset.edge,10),1);
+      cfRender();cfOk('已删除连线 · 可撤销');return}
     var nd=e.target.closest('.cf-node');
     if(nd){CF.sel=nd.dataset.id;cfRender();return}
   });
   document.addEventListener('change',function(e){
     if(e.target.id==='cfModeSel'){setWorkMode(e.target.value);return}
     if(e.target.id==='cfPreset'&&e.target.value){
-      api('/api/graph/preset?id='+encodeURIComponent(e.target.value)).then(function(j){
+      var pid=e.target.value;
+      if(CF.dirty&&!window.confirm('当前画布有未保存改动，载入预置图会覆盖。继续？')){
+        e.target.value='';return}
+      api('/api/graph/preset?id='+encodeURIComponent(pid)).then(function(j){
         if(!j||!j.preset)throw new Error('预置图为空');
-        cfLoadData(j.preset.data||{});cfOk('已载入预置图 · '+j.preset.name);
+        cfCommit();CF.gid=pid.replace(/[^A-Za-z0-9_-]/g,'_');
+        var g=$('#cfGid');if(g)g.value=CF.gid;
+        cfLoadData(j.preset.data||{});cfRender();cfOk('已载入预置图 · '+j.preset.name+' · 可撤销');
       }).catch(cfFail('/api/graph/preset?id='));
     }
   });
@@ -4660,7 +4808,8 @@ body.wf-full-open{overflow:hidden}
     var h=e.target.closest('[data-drag]');
     if(h){
       var n=CF.nodes.filter(function(x){return x.id===h.dataset.drag})[0];if(!n)return;
-      cfDrag={id:n.id,x:e.clientX,y:e.clientY,ox:n.x,oy:n.y};
+      cfDrag={id:n.id,x:e.clientX,y:e.clientY,ox:n.x,oy:n.y,moved:false};
+      CF._pre=cfSnap();
       CF.sel=n.id;cfRender();e.preventDefault();return;
     }
     var st=e.target.closest('#cfStage');
@@ -4678,12 +4827,16 @@ body.wf-full-open{overflow:hidden}
       var n=CF.nodes.filter(function(x){return x.id===cfDrag.id})[0];if(!n)return;
       n.x=Math.max(0,cfDrag.ox+(e.clientX-cfDrag.x)/CFV.k);
       n.y=Math.max(0,cfDrag.oy+(e.clientY-cfDrag.y)/CFV.k);
+      if(Math.abs(e.clientX-cfDrag.x)+Math.abs(e.clientY-cfDrag.y)>2)cfDrag.moved=true;
       cfRenderNodes();cfRenderEdges();return;
     }
     if(cfPan){CFV.tx=cfPan.tx+e.clientX-cfPan.x;
       CFV.ty=cfPan.ty+e.clientY-cfPan.y;cfViewApply()}
   });
-  document.addEventListener('pointerup',function(){cfDrag=null;cfPan=null});
+  document.addEventListener('pointerup',function(){
+    if(cfDrag&&cfDrag.moved&&CF._pre)cfPushHistory(CF._pre);
+    cfDrag=null;cfPan=null;CF._pre=null;cfCountUpdate();
+  });
 
   /* =================================================================
      Team / Cowork 全屏完整工作台
@@ -5038,13 +5191,35 @@ body.wf-full-open{overflow:hidden}
     if(e.target.id==='wfArtId'){wfCoworkRegions()}
   });
 
-  /* 全屏工作台 Esc 退出：纯键盘交互，不涉及任何样式/DOM 视觉结构 */
+  window.addEventListener('resize',function(){if($('#cfFull'))cfAdaptBar()});
+  /* 全屏工作台键盘体系：Esc 分层、撤销/重做、复制、删除、保存 */
   document.addEventListener('keydown',function(e){
-    if(e.key!=='Escape')return;
     if(!$('#wfFull')&&!$('#cfFull'))return;
     var a=document.activeElement;
-    if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
-    setWorkMode('chat');
+    var inField=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+    if(e.key==='Escape'){
+      if(inField)return;
+      /* Esc 分层：先撤瞬时状态, 最后才退出全屏 —— 连线/抽屉/更多菜单不该被一脚踢出 */
+      if($('#cfFull')){
+        if(CF.link){CF.link=null;cfOk('已取消连线');e.preventDefault();return}
+        var tools=$('#cfBarTools');
+        if(tools&&tools.classList.contains('open')){
+          tools.classList.remove('open');cfAdaptBar();e.preventDefault();return}
+        if(body.classList.contains('cf-drawer-open')){
+          var l=$('#cfLeft'),r=$('#cfRight');
+          if(l)l.classList.remove('open');if(r)r.classList.remove('open');
+          body.classList.remove('cf-drawer-open');e.preventDefault();return}
+      }
+      setWorkMode('chat');return;
+    }
+    if(!$('#cfFull')||inField)return;
+    var k=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey;
+    if(mod&&k==='z'){e.preventDefault();if(e.shiftKey)cfRedo();else cfUndo();return}
+    if(mod&&k==='y'){e.preventDefault();cfRedo();return}
+    if(mod&&k==='s'){e.preventDefault();cfAction('save');return}
+    if(mod&&k==='d'){e.preventDefault();cfDuplicate();return}
+    if(!mod&&(e.key==='Delete'||e.key==='Backspace')&&CF.sel){
+      e.preventDefault();cfAction('delNode');return}
   });
   bootLink();
 })();
