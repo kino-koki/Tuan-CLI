@@ -31,7 +31,7 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 
 **第二层 · 预览扩展面（标 `*`）**：下表中 `/api/ecs/*`、`/api/space/*`、
 `/api/freehand/*`、`/api/org/*`、`/api/completion/*`、`/api/backends/*`、
-`/api/teamsandbox/*` 共
+`/api/teamsandbox/*`、`/api/office/*` 共
 若干端点**并未注册在 `web/server.py`**，也不在 `bench/api-contract.json` 的
 95 端点冻结面里；它们由预览层的同源扩展服务提供（验证时由按同协议实现的
 mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_WEB_PREVIEW=1 tuan web` 不会提供这些端点**；要转正需显式扩 `server.py` 的分派、
@@ -54,6 +54,7 @@ mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_W
 | 其他地方面板 * | `GET /api/org/doctor`、`GET /api/org/bench` |
 | 交付收口面板 * | `GET /api/completion/doctor`、`GET /api/completion/bench` |
 | 团队模式 × 安全沙箱 * | `GET /api/teamsandbox/doctor`、`/api/teamsandbox/bench` |
+| Team Agent 本地实现 * | `GET /api/office/doctor`、`/api/office/bench` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact`（`/api/effort` * 为预览层约定） |
 
@@ -111,6 +112,21 @@ MyContext 岗位治理 + 工具 tiering 引擎（`schema.py`/`governance.py`）�
 四组验收 46/46，详见 [COMPLETION.md](COMPLETION.md)，
 自检 `python -m tuan_cli.completion.selftest`。
 
+## Team Agent 本地实现（qwen_office 真模式）
+
+`tuan_cli/office/` 把 `--mode` choices 里的纸面 `qwen_office` 接成真模式：
+`office.mode.activate_qwen_office(kernel)` 注入 `office` / `office_protocol`
+服务并注册四个 `team_*` 工具；`tools/team_tool.py` 优先走
+`SpaceCollabBridge`，四个工具因此落到 SpaceDB（真路由 / 持久化 / 花名册）。
+四项能力为**协作**（人+数字员工、多会话、@真路由、任务指派、带来源汇总）、
+**人机共创**（文本与 docx/xlsx/pptx 稳定 region、多人同改、预览、人确认、回滚）、
+**资料空间**（收录/搜索/分享清单/多选发起对话/版本历史）、
+**自动任务**（事件订阅/幂等/ECS 裁决/本地受限执行/停用/失败原因）。
+
+明确排除需云端的六项（云端常驻任务、APP 远控、三端同步、IM 实时订阅、
+账号隔离、公网分享），见 [OFFICE.md](OFFICE.md) 与 `CLOUD_EXCLUDED`。
+回归 `python -m tuan_cli.office.selftest` 106/106。工作台新增「办公」面板。
+
 ## 团队模式 × 安全沙箱
 
 `tuan_cli/space/team.py` 把 swarm 的内存黑板/波次迁进 SQLite WAL（DAG 阻塞、
@@ -163,7 +179,7 @@ HTML 内联 style 与 JS 动态文件树的 22px 层级缩进也收敛到 `--sp-
 用按上述协议实现的同源服务（**含第二层预览扩展端点**）跑通：9 类冻结面 GET、
 `/api/chat` SSE 流式、审批回填、
 `/api/mode`、`/api/effort`、`/api/undo`、`/api/compact`、Esc 停止、真实会话历史、
-文件树与 diff 面板、团队·沙箱面板（两个 `*` 端点）、390dp 手机 LIVE；1440 / 390 / 320dp / 844×390 横屏零横向溢出、
+文件树与 diff 面板、团队·沙箱面板、办公面板（各两个 `*` 端点）、390dp 手机 LIVE；1440 / 390 / 320dp / 844×390 横屏零横向溢出、
 零 JS 报错；`prefers-reduced-motion` 回退静态 TUAN 字标。
 
 未在本仓库的真实 `tuan web` 实例上加模型跑过（验证环境无 provider 配置），

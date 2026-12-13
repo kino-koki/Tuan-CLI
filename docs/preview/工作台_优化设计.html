@@ -1316,6 +1316,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="org">组织</button>
         <button class="dtab" data-panel="completion">收口</button>
         <button class="dtab" data-panel="teamsandbox">团队·沙箱</button>
+        <button class="dtab" data-panel="office">办公</button>
       </div>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
@@ -1575,6 +1576,26 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           <div class="d-sec"><div class="d-label">诚实边界</div>
             <div class="cp-note" id="tsBoundary">等待体检…</div></div>
           <div class="lab-note">此面板端点属预览扩展面（标 *），未注册进 web/server.py 的 95 端点冻结面。</div>
+        </div>
+        <div class="panel" data-panel="office">
+          <div class="d-label">Team Agent · 本地四项</div>
+          <div class="sp-grid" id="ofStats">
+            <div class="sp-stat"><b id="ofBench">—</b>回归门禁</div>
+            <div class="sp-stat"><b id="ofMode">—</b>qwen_office</div>
+            <div class="sp-stat"><b id="ofDocs">—</b>资料</div>
+            <div class="sp-stat"><b id="ofRuns">—</b>自动任务</div>
+          </div>
+          <div class="d-sec"><div class="d-label">四项能力 · 现场</div>
+            <div id="ofCaps"><div class="sp-empty">协作 / 共创 / 资料空间 / 自动任务</div></div></div>
+          <div class="d-sec"><div class="d-label">模式接线 · 四个 team_* 工具</div>
+            <div id="ofWiring"><div class="sp-empty">office_protocol 桥</div></div></div>
+          <div class="d-sec"><div class="d-label">回归套件</div>
+            <div id="ofSuites"><div class="sp-empty">10 组可复现套件</div></div></div>
+          <div class="d-sec"><div class="d-label">明确排除 · 需云端服务器</div>
+            <div id="ofExcluded"><div class="sp-empty">不追 / 不假装</div></div></div>
+          <div class="d-sec"><div class="d-label">诚实边界</div>
+            <div class="cp-note" id="ofBoundary">等待体检…</div></div>
+          <div class="lab-note">此面板端点属预览扩展面（标 *）：/api/office/doctor、/api/office/bench。</div>
         </div>
       </div>
     </aside>
@@ -3240,6 +3261,43 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
       api('/api/teamsandbox/bench').then(function(r){
         var el=$('#tsBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
         var box=$('#tsSuites');
+        if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
+          var tot=x.total||((x.passed||0)+(x.failed||0));
+          return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
+            esc(x.suite)+'</span><b>'+x.passed+'/'+tot+'</b></div>';
+        }).join('');
+      }).catch(function(){}),
+      api('/api/office/doctor').then(function(d){
+        if(!d||!d.capabilities)return;
+        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        var c=d.capabilities||{},v=c.vault||{},a=c.autotasks||{},r=c.collaboration||{},
+            cc=c.cocreate||{},sc=c.sources||{},w=d.mode_status||{};
+        setx('#ofMode',w.active?'wired':'wireable');
+        setx('#ofDocs',v.docs||0);
+        setx('#ofRuns',a.runs||0);
+        var rows=function(box,list){var el=$(box);if(el)el.innerHTML=(list||[]).map(function(x){
+          return '<div class="cp-row">'+esc(x[0])+' <span class="dim">'+esc(x[1]||'')+'</span><b>'+
+            esc(x[2]||'')+'</b></div>';
+        }).join('')||'<div class="sp-empty">无</div>';};
+        rows('#ofCaps',[
+          ['协作',(r.members||0)+' 成员 / '+(r.digital_workers||0)+' 数字员工',(r.parallel_sessions||0)+' 会话'],
+          ['人机共创',(cc.open_annotations||0)+' 待提交意见',(cc.patches||0)+' patch'],
+          ['资料空间',(v.docs||0)+' 份 / '+(v.shares||0)+' 分享',(v.threads||0)+' 对话'],
+          ['自动任务',(a.enabled||0)+' 规则启用',(a.runs||0)+' 运行'],
+          ['关联信息源',(sc.sources||0)+' 源',(sc.docs||0)+' 文档']]);
+        rows('#ofWiring',[
+          ['mode',w.mode||'qwen_office',w.active?'active':'wireable'],
+          ['office',String(!!w.office_service),''],
+          ['office_protocol',String(!!w.bridge_service),'bridge'],
+          ['team_* 已注册',String((w.team_tools_registered||[]).length),
+            (w.team_tools_missing||[]).length+' 未注册']]);
+        rows('#ofExcluded',Object.keys(d.excluded_requires_cloud||{}).map(function(k){
+          return [k,d.excluded_requires_cloud[k].slice(0,26),'excluded'];}));
+        var b=$('#ofBoundary');if(b)b.textContent=d.honest_boundary||'—';
+      }).catch(function(){}),
+      api('/api/office/bench').then(function(r){
+        var el=$('#ofBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+        var box=$('#ofSuites');
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           var tot=x.total||((x.passed||0)+(x.failed||0));
           return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+

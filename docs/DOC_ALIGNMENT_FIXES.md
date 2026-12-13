@@ -150,3 +150,22 @@ ECS 会话/令牌/预算 + 团队共享天花板 + grant fail-closed）、
 现场真值因新增 3 个 py 文件刷新为 1159 文件 / 347081 行；契约、README
 数字块、十语种 key 全部未动。复核结果：93 条断言 / 现行漂移 0 /
 历史登记 35，四个官方门禁全绿。
+
+## 7. 追加轮次：Team Agent 本地实现（qwen_office 真模式）
+
+新增 `tuan_cli/office/` 九个文件：把 `--mode` choices 里的纸面 `qwen_office`
+接成真模式（`mode.py` 注入 `office` / `office_protocol` 并注册四个 `team_*`
+工具，`tools/team_tool.py` 优先走 `SpaceCollabBridge`），串起四项本地能力：
+协作（`room.py`）、人机共创（`cocreate.py`）、资料空间（`vault.py`）、
+自动任务（`autotasks.py`），加关联信息源（`sources.py`）、协议桥
+（`protocol_bridge.py`）与 106/106 回归（`selftest.py`）。六项需云端的能力
+在 `CLOUD_EXCLUDED` 与 `doctor()` 里明确列为不做。
+
+文档同步：`docs/preview/OFFICE.md` 新增；`docs/preview/README.md` 把
+`/api/office/*` 标为第二层预览扩展面（`*`）并补段落；`docs/README.md`
+索引补齐；工作台新增「办公」面板与两个 `*` 端点。顺带修了
+`tools/record_replay.py` 在 Linux 取 `ctypes.windll` 导致 `tuan_cli.tools`
+包导入失败的真实缺陷。
+
+现场真值因新增 py 文件刷新；契约快照、README 生成数字块、十语种 key
+全部未动。复核：现行漂移 0，四个官方门禁全绿。
