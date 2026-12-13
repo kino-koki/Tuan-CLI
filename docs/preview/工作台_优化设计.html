@@ -1315,6 +1315,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="freehand">薄Harness</button>
         <button class="dtab" data-panel="org">组织</button>
         <button class="dtab" data-panel="completion">收口</button>
+        <button class="dtab" data-panel="teamsandbox">团队·沙箱</button>
       </div>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
@@ -1552,6 +1553,28 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           <div class="d-sec"><div class="d-label">回归套件</div>
             <div id="cpSuites"><div class="sp-empty">4 组可复现套件</div></div></div>
           <div class="lab-note" id="cpBoundary">装置先可执行，宣称必须有证据；不手改默认姿态。</div>
+        </div>
+        <div class="panel" data-panel="teamsandbox">
+          <div class="d-label">团队模式 × 安全沙箱</div>
+          <div class="sp-grid" id="tsStats">
+            <div class="sp-stat"><b id="tsBench">—</b>回归门禁</div>
+            <div class="sp-stat"><b id="tsRuns">—</b>波次运行</div>
+            <div class="sp-stat"><b id="tsMembers">—</b>成员沙箱</div>
+            <div class="sp-stat"><b id="tsEnforced">—</b>内核强制</div>
+          </div>
+          <div class="d-sec"><div class="d-label">平台强制 · 如实</div>
+            <div id="tsProbe"><div class="sp-empty">等待强制面体检…</div></div></div>
+          <div class="d-sec"><div class="d-label">降级链 / 未落地</div>
+            <div id="tsUnavailable"><div class="sp-empty">derived-only 不冒充 enforced</div></div></div>
+          <div class="d-sec"><div class="d-label">团队体检 · SQLite WAL</div>
+            <div id="tsTeam"><div class="sp-empty">波次 / 黑板 / 结果可重启恢复</div></div></div>
+          <div class="d-sec"><div class="d-label">证明面证据</div>
+            <div id="tsEvidence"><div class="sp-empty">文件树 SHA-256 + 两处接口占位</div></div></div>
+          <div class="d-sec"><div class="d-label">回归套件</div>
+            <div id="tsSuites"><div class="sp-empty">9 组可复现套件</div></div></div>
+          <div class="d-sec"><div class="d-label">诚实边界</div>
+            <div class="cp-note" id="tsBoundary">等待体检…</div></div>
+          <div class="lab-note">此面板端点属预览扩展面（标 *），未注册进 web/server.py 的 95 端点冻结面。</div>
         </div>
       </div>
     </aside>
@@ -3184,6 +3207,43 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
             esc(x.suite)+'</span><b>'+x.passed+'/'+x.total+'</b></div>';
+        }).join('');
+      }).catch(function(){}),
+      api('/api/teamsandbox/doctor').then(function(d){
+        if(!d||!d.enforcement)return;
+        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        var e=d.enforcement||{},ef=e.enforcement||{},pr=e.probe||{},t=d.team||{};
+        setx('#tsRuns',t.runs+' / '+t.waves+' 波');
+        setx('#tsMembers',(t.member_sandboxes||[]).length);
+        setx('#tsEnforced',ef.enforced?'enforced':'derived-only');
+        var rows=function(box,list){var el=$(box);if(el)el.innerHTML=(list||[]).map(function(x){
+          return '<div class="cp-row">'+esc(x[0])+' <span class="dim">'+esc(x[1]||'')+'</span><b>'+
+            esc(x[2]||'')+'</b></div>';
+        }).join('')||'<div class="sp-empty">无</div>';};
+        rows('#tsProbe',[
+          ['platform',pr.platform||'—',pr.policy_version||''],
+          ['landlock ABI',String(pr.landlock_abi!==undefined?pr.landlock_abi:'n/a'),pr.platform==='linux'?'':'candidate'],
+          ['NoNewPrivs',String(pr.no_new_privs!==undefined?pr.no_new_privs:'n/a'),'proc_status'],
+          ['seccomp',String(pr.seccomp!==undefined?pr.seccomp:'n/a'),'proc_status'],
+          ['tier',ef.tier||'—',ef.enforced?'applied':'not enforced']]);
+        rows('#tsUnavailable',(ef.unavailable||[]).slice(0,8).map(function(x){
+          var i=x.indexOf(': ');return [i<0?x:x.slice(0,i),i<0?'':x.slice(i+2),'—'];}));
+        rows('#tsTeam',[
+          ['storage',t.storage||'—',''],
+          ['grant required',String(t.grant_required),'fail-closed'],
+          ['ecs linked',String(t.ecs_linked),''],
+          ['team ceiling',Object.keys(t.team_budget||{}).length+' dims','shared']]);
+        rows('#tsEvidence',Object.keys(e.evidence||{}).map(function(k){
+          return [k,String(e.evidence[k]),k==='filesystem'?'real':'interface'];}));
+        var b=$('#tsBoundary');if(b)b.textContent=d.honest_boundary||e.honest_boundary||'—';
+      }).catch(function(){}),
+      api('/api/teamsandbox/bench').then(function(r){
+        var el=$('#tsBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+        var box=$('#tsSuites');
+        if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
+          var tot=x.total||((x.passed||0)+(x.failed||0));
+          return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
+            esc(x.suite)+'</span><b>'+x.passed+'/'+tot+'</b></div>';
         }).join('');
       }).catch(function(){}),
       api('/api/org/doctor').then(function(d){

@@ -34,6 +34,8 @@ HISTORICAL = (
     'docs/deep_integration_report', 'docs/quality_inventory', 'docs/refactor_plan',
     'docs/security_remediation', 'docs/API_FREEZE_REVIEW',
     'docs/slogans/', 'scripts/debug/TUAN_CLI_EVALUATION.md',
+    # 对齐修正记录逐条引用「原值 → 新值」, 原值是有意保留的史料, 不是现状断言
+    'docs/DOC_ALIGNMENT_FIXES.md',
 )
 # 数据文件而非叙述文档
 DATA = ('tuan_cli/resources/', 'THIRD_PARTY_LICENSES/', 'bench/results/')

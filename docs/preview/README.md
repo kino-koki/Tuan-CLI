@@ -30,7 +30,8 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 端点即来自这一层，可直接对真实 `tuan web` 调用。
 
 **第二层 · 预览扩展面（标 `*`）**：下表中 `/api/ecs/*`、`/api/space/*`、
-`/api/freehand/*`、`/api/org/*`、`/api/completion/*`、`/api/backends/*` 共
+`/api/freehand/*`、`/api/org/*`、`/api/completion/*`、`/api/backends/*`、
+`/api/teamsandbox/*` 共
 若干端点**并未注册在 `web/server.py`**，也不在 `bench/api-contract.json` 的
 95 端点冻结面里；它们由预览层的同源扩展服务提供（验证时由按同协议实现的
 mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_WEB_PREVIEW=1 tuan web` 不会提供这些端点**；要转正需显式扩 `server.py` 的分派、
@@ -52,6 +53,7 @@ mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_W
 | Freehand 借鉴层 * | `GET /api/freehand/doctor`、`/bench`、`/mode`、`/boundary` |
 | 其他地方面板 * | `GET /api/org/doctor`、`GET /api/org/bench` |
 | 交付收口面板 * | `GET /api/completion/doctor`、`GET /api/completion/bench` |
+| 团队模式 × 安全沙箱 * | `GET /api/teamsandbox/doctor`、`/api/teamsandbox/bench` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact`（`/api/effort` * 为预览层约定） |
 
@@ -109,6 +111,17 @@ MyContext 岗位治理 + 工具 tiering 引擎（`schema.py`/`governance.py`）�
 四组验收 46/46，详见 [COMPLETION.md](COMPLETION.md)，
 自检 `python -m tuan_cli.completion.selftest`。
 
+## 团队模式 × 安全沙箱
+
+`tuan_cli/space/team.py` 把 swarm 的内存黑板/波次迁进 SQLite WAL（DAG 阻塞、
+重启可恢复、结果落 artifact）；每个成员一套独立 ECS 会话 + 能力令牌 +
+`budget_usage` 账本，并受团队共享天花板约束，grant 失效即 fail-closed。
+`tuan_cli/ecs/enforce.py` 真实探测 Landlock ABI / NoNewPrivs / Job Object API，
+`enforced` 严格等于「至少一条规则真的落地」，绝不把派生规则冒充内核强制；
+文件树 SHA-256 差分作为证明面第一源真实采集，另两源如实标 `interface_only`。
+九组回归 69/69，详见 [TEAM_SANDBOX.md](TEAM_SANDBOX.md)，
+自检 `python -m tuan_cli.space.team_sandbox`。工作台新增「团队·沙箱」面板。
+
 ## 色调校正
 
 回到仓库官方设计语言 `warm-paper base, olive-ink/moss/lime accents —
@@ -150,7 +163,7 @@ HTML 内联 style 与 JS 动态文件树的 22px 层级缩进也收敛到 `--sp-
 用按上述协议实现的同源服务（**含第二层预览扩展端点**）跑通：9 类冻结面 GET、
 `/api/chat` SSE 流式、审批回填、
 `/api/mode`、`/api/effort`、`/api/undo`、`/api/compact`、Esc 停止、真实会话历史、
-文件树与 diff 面板、390dp 手机 LIVE；1440 / 390 / 320dp / 844×390 横屏零横向溢出、
+文件树与 diff 面板、团队·沙箱面板（两个 `*` 端点）、390dp 手机 LIVE；1440 / 390 / 320dp / 844×390 横屏零横向溢出、
 零 JS 报错；`prefers-reduced-motion` 回退静态 TUAN 字标。
 
 未在本仓库的真实 `tuan web` 实例上加模型跑过（验证环境无 provider 配置），

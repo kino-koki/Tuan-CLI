@@ -131,3 +131,22 @@ python scripts/check_locales.py                # 10 locale / 每 205 key / 零�
   的「测试用例（收集）8493」明确标为历史快照、本轮未现场复核。
 - 本地校验环境需要仓库声明的两个核心依赖（`rich` / `prompt_toolkit`），因为
   `build_parser()` 会加载 `ui.format`。这与 `pyproject.toml` 一致。
+
+## 6. 追加轮次：团队模式 × 安全沙箱（不产生文档漂移）
+
+新增 `tuan_cli/space/team.py`（DAG 波次落 SQLite、重启可恢复、成员级
+ECS 会话/令牌/预算 + 团队共享天花板 + grant fail-closed）、
+`tuan_cli/ecs/enforce.py`（Landlock ABI 等平台真实探测、派生规则落地体检、
+`enforced == bool(applied)`、文件树 SHA-256 证据、SandboxManager 桥）、
+`tuan_cli/space/team_sandbox.py`（九组 69/69）。工作台新增「团队·沙箱」面板。
+
+文档同步：`docs/preview/TEAM_SANDBOX.md` 新增；
+`docs/preview/README.md` 按**上一轮刚确立的两层约定**把
+`/api/teamsandbox/*` 标为第二层预览扩展面（`*`），未冒充 `server.py` 的
+95 端点冻结面；`docs/README.md` 索引补齐；`scripts/check_doc_alignment.py`
+把 `docs/DOC_ALIGNMENT_FIXES.md` 归入过程文档——它逐条引用「原值 → 新值」，
+原值是有意保留的史料，不应被当作现状断言判红（这是校验器自身的一处盲区）。
+
+现场真值因新增 3 个 py 文件刷新为 1159 文件 / 347081 行；契约、README
+数字块、十语种 key 全部未动。复核结果：93 条断言 / 现行漂移 0 /
+历史登记 35，四个官方门禁全绿。
