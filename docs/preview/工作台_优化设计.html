@@ -1125,6 +1125,24 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 .cp-row b.warn,.sp-stat b.warn{color:var(--warn);font-weight:650}
 .cp-row b.bad,.sp-stat b.bad{color:var(--danger);font-weight:650}
 .sp-stat.bad{border-color:var(--danger);background:var(--danger-soft)}
+
+/* ---- 异常要说话 / 状态色贯通（新增类，不改以上任何既有规则） ---- */
+.feed-bar[hidden]{display:none}
+.feed-bar{border-bottom:1px solid var(--line);background:var(--glass-soft)}
+.feed-bar>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--sp-2);
+  font-size:11px;color:var(--warn);padding:var(--sp-2) var(--sp-3)}
+.feed-bar>summary::-webkit-details-marker{display:none}
+.feed-dot{width:6px;height:6px;flex:none;background:var(--warn);border-radius:1px}
+.feed-bar>div{padding:0 var(--sp-3) var(--sp-2)}
+.feed-row{display:flex;align-items:center;gap:var(--sp-2);font:10.5px var(--font-mono);
+  color:var(--ink-2);padding:var(--sp-1) 0;border-top:1px solid var(--line)}
+.feed-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feed-row b{font-weight:500;color:var(--danger);white-space:nowrap}
+.feed-note{font:10px var(--font-ui);line-height:1.6;color:var(--faint);
+  padding:var(--sp-2) 0 0;border-top:1px solid var(--line)}
+b.ok,.kv b.ok,.metric b.ok{color:var(--olive)}
+b.warn,.kv b.warn,.metric b.warn{color:var(--warn);font-weight:650}
+b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
 </style>
 </head>
 <body data-scheme="light">
@@ -1339,6 +1357,10 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="teamsandbox">团队·沙箱</button>
         <button class="dtab" data-panel="office">办公</button>
       </div>
+      <details class="feed-bar" id="feedBar" hidden>
+        <summary id="feedSummary"></summary>
+        <div id="feedList"></div>
+      </details>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
           <div class="d-label">会话工作目录</div>
@@ -1523,7 +1545,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           <div class="d-sec"><div class="d-label">框架厚度 · 弱模型拐杖 / 强模型牢笼</div>
             <div id="fhTiers"><div class="sp-empty">thin / standard / scaffolded</div></div></div>
           <div class="d-sec"><div class="d-label">厚度 × 四模式 · 正交叠加</div>
-            <div id="fhMode"><div class="sp-empty">thin 不是第五个 MODE_ID</div></div></div>
+            <div id="fhMode"><div class="sp-empty">薄档位是厚度维度，不是第五个模式</div></div></div>
           <div class="d-sec"><div class="d-label">分界线装置 · 三档存档</div>
             <div id="fhBoundaryAgg"><div class="sp-empty">装置自检, 不构成结论</div></div>
             <div class="lab-note" id="fhBoundaryGate">判红门禁按预期拒绝 stub 自评</div></div>
@@ -1549,7 +1571,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             <div class="og-ctx" id="ogCtx">等待上下文…</div></div>
           <div class="d-sec"><div class="d-label">Office 稳定区域 · docx/xlsx/pptx</div>
             <div id="ogOfficeList"><div class="sp-empty">元素序号 / 单元格引用定位</div></div></div>
-          <div class="d-sec"><div class="d-label">原生适配器 · candidate_only</div>
+          <div class="d-sec"><div class="d-label">原生适配器 · 仅构造请求</div>
             <div id="ogAdapters"><div class="sp-empty">请求构造骨架 + 契约门禁</div></div></div>
           <div class="d-sec"><div class="d-label">回归套件</div>
             <div id="ogSuites"><div class="sp-empty">5 组可复现套件</div></div></div>
@@ -1587,7 +1609,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           <div class="d-sec"><div class="d-label">平台强制 · 如实</div>
             <div id="tsProbe"><div class="sp-empty">等待强制面体检…</div></div></div>
           <div class="d-sec"><div class="d-label">降级链 / 未落地</div>
-            <div id="tsUnavailable"><div class="sp-empty">derived-only 不冒充 enforced</div></div></div>
+            <div id="tsUnavailable"><div class="sp-empty">仅派生规则，不冒充已生效</div></div></div>
           <div class="d-sec"><div class="d-label">团队体检 · SQLite WAL</div>
             <div id="tsTeam"><div class="sp-empty">波次 / 黑板 / 结果可重启恢复</div></div></div>
           <div class="d-sec"><div class="d-label">证明面证据</div>
@@ -2888,7 +2910,24 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
      否则保持离线预览, 不伪造任何 Agent 数据。
      ================================================================= */
   var LINK={live:false,meta:null,info:null,sid:'',busy:false,ctrl:null,
-            slash:[],sessions:[],agentBody:null,agentMsg:null,textParts:[]};
+            slash:[],sessions:[],agentBody:null,agentMsg:null,textParts:[],feed:{}};
+  function httpWhy(st){
+    return st===404?'端点未注册':st===401?'未授权，请先从工作台页面访问':
+           st===403?'禁止访问':st>=500?'服务出错':'HTTP '+st;
+  }
+  var PREVIEW_EXT=/\/api\/(office|teamsandbox|completion|org|freehand|backends|space|ecs)\//;
+  var FEED_LABEL={
+    '/api/info':'运行信息','/api/slash':'命令清单','/api/sessions':'会话列表',
+    '/api/context':'上下文用量','/api/security':'安全姿态','/api/diff':'本轮改动',
+    '/api/mcp':'MCP 服务','/api/files?path=':'文件树','/api/space/board':'协作看板',
+    '/api/space/doctor':'协作空间体检','/api/ecs/doctor':'沙箱体检','/api/ecs/bench':'沙箱回归',
+    '/api/backends/doctor':'后端体检','/api/backends/bench':'后端回归',
+    '/api/freehand/doctor':'薄档位体检','/api/freehand/bench':'薄档位回归',
+    '/api/org/doctor':'组织体检','/api/org/bench':'组织回归',
+    '/api/completion/doctor':'收口体检','/api/completion/bench':'收口回归',
+    '/api/teamsandbox/doctor':'团队沙箱体检','/api/teamsandbox/bench':'团队沙箱回归',
+    '/api/office/doctor':'办公体检','/api/office/bench':'办公回归'
+  };
   function api(path,opt){
     opt=opt||{};
     var init={method:opt.method||'GET',credentials:'same-origin',
@@ -2897,10 +2936,42 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
       init.body=JSON.stringify(opt.body)}
     if(opt.signal)init.signal=opt.signal;
     return fetch(path,init).then(function(r){
-      return r.json().catch(function(){return {ok:false,error:'HTTP '+r.status}})
-        .then(function(j){if(!r.ok&&j.ok!==true)throw new Error(j.error||('HTTP '+r.status));return j});
+      return r.json().catch(function(){return {ok:false}})
+        .then(function(j){
+          if(!r.ok&&j.ok!==true){
+            var m=(j&&j.error&&!/^HTTP /.test(String(j.error)))?String(j.error):httpWhy(r.status);
+            var e=new Error(m);e.status=r.status;throw e;
+          }
+          return j;});
     });
   }
+  /* 正常就闭嘴，异常要说话：端点失败不再静默，聚合到一条默认隐藏的状态条 */
+  function feedFail(path){return function(err){
+    var why=(err&&err.message)||'无法连接后端';
+    if(/Failed to fetch|NetworkError|load failed/i.test(why))why='无法连接后端';
+    if(err&&err.status===404)why='端点未注册';
+    LINK.feed[path]=why;renderFeed();}}
+  function benchState(r){
+    return (r.failed||((r.passed||0)<(r.total||0)&&(r.suites||[]).some(function(x){return x.failed})))?'bad':
+           ((r.passed||0)<(r.total||0)?'warn':'ok');
+  }
+  function renderFeed(){
+    var bar=$('#feedBar');if(!bar)return;
+    var keys=Object.keys(LINK.feed);
+    var sum=$('#feedSummary'),list=$('#feedList');
+    if(!keys.length){bar.hidden=true;bar.open=false;return}
+    bar.hidden=false;
+    if(sum)sum.innerHTML='<span class="feed-dot"></span>'+keys.length+' 项数据未就绪 · 查看';
+    if(list){
+      var ext=keys.some(function(k){return PREVIEW_EXT.test(k)});
+      list.innerHTML=keys.map(function(k){
+        return '<div class="feed-row"><span>'+esc(FEED_LABEL[k]||k)+'</span>'+
+          '<b>'+esc(LINK.feed[k])+'</b></div>';
+      }).join('')+(ext?'<div class="feed-note">预览扩展端点（标 *）未注册进 server.py 的 95 端点冻结面，需按 docs/preview/README.md 接线。</div>':'');
+    }
+  }
+  function feedOk(path){if(LINK.feed[path]){delete LINK.feed[path];renderFeed()}}
+  function feedApi(path){return api(path).then(function(j){feedOk(path);return j});}
   function linkBadge(txt,state){
     var b=$('.cfoot .demo-tag');if(!b)return;
     b.textContent=txt;b.className='demo-tag'+(state?' '+state:'');
@@ -2917,7 +2988,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         linkBadge('已连接 · '+j.api_version,'live');
         markLivePanels();
         return Promise.all([
-          api('/api/info').then(function(x){LINK.info=x;applyInfo(x)}).catch(function(){}),
+          api('/api/info').then(function(x){feedOk('/api/info');LINK.info=x;applyInfo(x)}).catch(feedFail('/api/info')),
           api('/api/slash').then(function(x){
             var cmds=x.commands||[];
             LINK.slash=cmds.map(function(c){
@@ -2926,12 +2997,13 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
               return {c:n.charAt(0)==='/'?n:'/'+n,
                       d:c.desc||c.description||c.help||'',t:c.group||c.category||'CLI'};
             }).filter(function(c){return c.c.length>1});
-            if(LINK.slash.length)CMDS=LINK.slash;
-          }).catch(function(){}),
-          api('/api/sessions').then(renderSessions).catch(function(){}),
+            if(LINK.slash.length)CMDS=LINK.slash;feedOk('/api/slash');
+          }).catch(feedFail('/api/slash')),
+          api('/api/sessions').then(function(x){feedOk('/api/sessions');return renderSessions(x)}).catch(feedFail('/api/sessions')),
           refreshPanels()
         ]);
-      }).catch(function(){LINK.live=false;body.classList.remove('live-agent');linkBadge('离线预览')});
+      }).catch(function(){LINK.live=false;body.classList.remove('live-agent');
+        linkBadge('离线预览');var b=$('.cfoot .demo-tag');if(b)b.title='未检测到 tuan web 后端，当前为离线预览'});
   }
   function markLivePanels(){
     var card=$('#approvalCard');
@@ -3200,13 +3272,13 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
   /* 右侧面板接真实数据; 取不到就留演示骨架, 不覆盖成假数字 */
   function refreshPanels(){
     return Promise.all([
-      api('/api/context').then(function(j){
+      feedApi('/api/context').then(function(j){
         var el=$('#ctxUsed');if(!el||!j.ok)return;
         var u=j.used!==undefined?j.used:(j.tokens!==undefined?j.tokens:j.used_tokens);
         var lim=j.limit||j.window||j.max||'';
         if(u!==undefined)el.textContent=u+(lim?' / '+lim:'');
-      }).catch(function(){}),
-      api('/api/security').then(function(j){
+      }).catch(feedFail('/api/context')),
+      feedApi('/api/security').then(function(j){
         var el=$('#secPosture');if(!el||!j.ok)return;
         el.textContent=j.baseline||j.posture||j.level||el.textContent;
         var rows=$$('.panel[data-panel="safe"] .kv');
@@ -3219,8 +3291,8 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           if(k.textContent.indexOf('隔离后端')>=0&&sec.isolation_backend)
             v.textContent=sec.isolation_backend;
         });
-      }).catch(function(){}),
-      api('/api/diff').then(function(j){
+      }).catch(feedFail('/api/security')),
+      feedApi('/api/diff').then(function(j){
         var box=$('.panel[data-panel="diff"]');if(!box||!j.ok)return;
         var items=j.files||j.diffs||j.changes||j.entries||[];
         box.innerHTML='<div class="d-label">本轮改动 · '+items.length+' 个文件</div>'+
@@ -3233,8 +3305,8 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
                 esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
                 '</div></div>':'')+'</div>';
           }).join(''):'<div class="empty">当前无文件改动</div>');
-      }).catch(function(){}),
-      api('/api/completion/doctor').then(function(d){
+      }).catch(feedFail('/api/diff')),
+      feedApi('/api/completion/doctor').then(function(d){
         if(!d||!d.gate)return;
         function setx(id,v){var el=$(id);if(el)el.textContent=v}
         setx('#cpResolved',d.gate.resolved_count+' / 3');
@@ -3258,53 +3330,55 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         if(ga)ga.textContent=(rv.refused?'发版被阻断(符合预期): ':'发版门禁: ')+
           (rv.reasons||[]).slice(0,4).join(' / ');
         if(d.honest_boundary){var el=$('#cpBoundary');if(el)el.textContent=d.honest_boundary}
-      }).catch(function(){}),
-      api('/api/completion/bench').then(function(r){
-        var el=$('#cpBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+      }).catch(feedFail('/api/completion/doctor')),
+      feedApi('/api/completion/bench').then(function(r){
+        var el=$('#cpBench');if(el&&r.total){el.textContent=r.passed+' / '+r.total;
+          el.className=benchState(r);}
         var box=$('#cpSuites');
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
             esc(x.suite)+'</span><b>'+x.passed+'/'+x.total+'</b></div>';
         }).join('');
-      }).catch(function(){}),
-      api('/api/teamsandbox/doctor').then(function(d){
+      }).catch(feedFail('/api/completion/bench')),
+      feedApi('/api/teamsandbox/doctor').then(function(d){
         if(!d||!d.enforcement)return;
         function setx(id,v){var el=$(id);if(el)el.textContent=v}
         var e=d.enforcement||{},ef=e.enforcement||{},pr=e.probe||{},t=d.team||{};
         setx('#tsRuns',t.runs+' / '+t.waves+' 波');
         setx('#tsMembers',(t.member_sandboxes||[]).length);
-        setx('#tsEnforced',ef.enforced?'enforced':'derived-only');
+        setx('#tsEnforced',ef.enforced?'已生效':'仅派生规则');
         var rows=function(box,list){var el=$(box);if(el)el.innerHTML=(list||[]).map(function(x){
           return '<div class="cp-row">'+esc(x[0])+' <span class="dim">'+esc(x[1]||'')+'</span><b>'+
             esc(x[2]||'')+'</b></div>';
         }).join('')||'<div class="sp-empty">无</div>';};
         rows('#tsProbe',[
-          ['platform',pr.platform||'—',pr.policy_version||''],
-          ['landlock ABI',String(pr.landlock_abi!==undefined?pr.landlock_abi:'n/a'),pr.platform==='linux'?'':'candidate'],
-          ['NoNewPrivs',String(pr.no_new_privs!==undefined?pr.no_new_privs:'n/a'),'proc_status'],
-          ['seccomp',String(pr.seccomp!==undefined?pr.seccomp:'n/a'),'proc_status'],
-          ['tier',ef.tier||'—',ef.enforced?'applied':'not enforced']]);
+          ['运行平台',pr.platform||'—',pr.policy_version||''],
+          ['landlock ABI',String(pr.landlock_abi!==undefined?pr.landlock_abi:'不适用'),pr.platform==='linux'?'':'candidate'],
+          ['NoNewPrivs',String(pr.no_new_privs!==undefined?pr.no_new_privs:'不适用'),'proc_status'],
+          ['seccomp',String(pr.seccomp!==undefined?pr.seccomp:'不适用'),'proc_status'],
+          ['隔离档位',ef.tier||'—',ef.enforced?'已落地':'未落地']]);
         rows('#tsUnavailable',(ef.unavailable||[]).slice(0,8).map(function(x){
           var i=x.indexOf(': ');return [i<0?x:x.slice(0,i),i<0?'':x.slice(i+2),'—'];}));
         rows('#tsTeam',[
-          ['storage',t.storage||'—',''],
-          ['grant required',String(t.grant_required),'fail-closed'],
-          ['ecs linked',String(t.ecs_linked),''],
+          ['存储',t.storage||'—',''],
+          ['需要授权',t.grant_required?'是':'否','失败即拒绝'],
+          ['沙箱联动',t.ecs_linked?'已联动':'未联动',''],
           ['team ceiling',Object.keys(t.team_budget||{}).length+' dims','shared']]);
         rows('#tsEvidence',Object.keys(e.evidence||{}).map(function(k){
           return [k,String(e.evidence[k]),k==='filesystem'?'real':'interface'];}));
         var b=$('#tsBoundary');if(b)b.textContent=d.honest_boundary||e.honest_boundary||'—';
-      }).catch(function(){}),
-      api('/api/teamsandbox/bench').then(function(r){
-        var el=$('#tsBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+      }).catch(feedFail('/api/teamsandbox/doctor')),
+      feedApi('/api/teamsandbox/bench').then(function(r){
+        var el=$('#tsBench');if(el&&r.total){el.textContent=r.passed+' / '+r.total;
+          el.className=benchState(r);}
         var box=$('#tsSuites');
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           var tot=x.total||((x.passed||0)+(x.failed||0));
           return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
             esc(x.suite)+'</span><b>'+x.passed+'/'+tot+'</b></div>';
         }).join('');
-      }).catch(function(){}),
-      api('/api/office/doctor').then(function(d){
+      }).catch(feedFail('/api/teamsandbox/bench')),
+      feedApi('/api/office/doctor').then(function(d){
         if(!d||!d.capabilities)return;
         function setx(id,v,st){var el=$(id);if(!el)return;
           el.textContent=v;if(st)el.className=st;}
@@ -3343,8 +3417,8 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         rows('#ofExcluded',Object.keys(d.excluded_requires_cloud||{}).map(function(k){
           return ['需云端服务器',d.excluded_requires_cloud[k].slice(0,24),'不包含','warn'];}));
         var b=$('#ofBoundary');if(b)b.textContent=d.honest_boundary||'—';
-      }).catch(function(){}),
-      api('/api/office/bench').then(function(r){
+      }).catch(feedFail('/api/office/doctor')),
+      feedApi('/api/office/bench').then(function(r){
         if(!r.total)return;
         var el=$('#ofBench');
         if(el){el.textContent=r.passed+'/'+r.total;
@@ -3361,8 +3435,8 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
             esc(names[x.suite]||x.suite)+'</span><b class="'+st+'">'+x.passed+'/'+tot+'</b></div>';
         }).join('');
-      }).catch(function(){}),
-      api('/api/org/doctor').then(function(d){
+      }).catch(feedFail('/api/office/bench')),
+      feedApi('/api/org/doctor').then(function(d){
         if(!d||!d.org)return;
         function setx(id,v){var el=$(id);if(el)el.textContent=v}
         var gd=d.org,gch=gd.chart||{},gt=gd.tiering||{};
@@ -3395,16 +3469,17 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             return '<div class="og-row">'+esc(x)+' <span class="dim">请求构造</span><b>candidate</b></div>';
           }).join('');
         if(d.honest_boundary){var el=$('#ogBoundary');if(el)el.textContent=d.honest_boundary}
-      }).catch(function(){}),
-      api('/api/org/bench').then(function(r){
-        var el=$('#ogBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+      }).catch(feedFail('/api/org/doctor')),
+      feedApi('/api/org/bench').then(function(r){
+        var el=$('#ogBench');if(el&&r.total){el.textContent=r.passed+' / '+r.total;
+          el.className=benchState(r);}
         var box=$('#ogSuites');
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           return '<div class="og-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
             esc(x.suite)+'</span><b>'+x.passed+'/'+x.total+'</b></div>';
         }).join('');
-      }).catch(function(){}),
-      api('/api/freehand/doctor').then(function(d){
+      }).catch(feedFail('/api/org/bench')),
+      feedApi('/api/freehand/doctor').then(function(d){
         if(!d||!d.model_interface)return;
         var mi=d.model_interface, hp=d.host_posture||{}, pa=d.prompt_audit||{};
         function setx(id,v){var el=$(id);if(el)el.textContent=v}
@@ -3423,7 +3498,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         if(ho&&hp.policy)ho.innerHTML=(hp.policy.items||[]).map(function(x){
           var on=(hp.flags||{})[x.id];
           return '<div class="fh-row">'+esc(x.id)+' '+esc(x.name)+
-            '<b style="color:'+(on?'var(--olive)':'var(--clay)')+'">'+(on?'ON':'OFF')+'</b></div>';
+            '<b style="color:'+(on?'var(--olive)':'var(--clay)')+'">'+(on?'启用':'拦截')+'</b></div>';
         }).join('');
         var ti=$('#fhTiers');
         if(ti&&d.thickness&&d.thickness.tiers)ti.innerHTML=Object.keys(d.thickness.tiers).map(function(k){
@@ -3435,19 +3510,19 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         var mo=$('#fhMode');
         if(mo&&d.mode){
           var gm=d.mode.guard_matrix||[];
-          mo.innerHTML='<div class="fh-row">正交 <span class="dim">不是第五 MODE_ID</span><b>'+
+          mo.innerHTML='<div class="fh-row">正交 <span class="dim">不是第五个模式</span><b>'+
             d.mode.compatible+' 兼容 / '+d.mode.blocked+' 拦截</b></div>'+
             gm.filter(function(x){return x.declared_tier==='frontier'}).map(function(x){
               return '<div class="fh-row">'+esc(x.mode)+' '+esc(x.level||'')+' → '+esc(x.thickness)+
                 ' <span class="dim">'+(x.ok?esc(x.tools.join(',')):esc(x.rule))+'</span><b style="color:'+
-                (x.ok?'var(--olive)':'var(--clay)')+'">'+(x.ok?'ON':'OFF')+'</b></div>';
+                (x.ok?'var(--olive)':'var(--clay)')+'">'+(x.ok?'启用':'拦截')+'</b></div>';
             }).join('');
         }
         var ag=$('#fhBoundaryAgg');
         if(ag&&d.boundary){
           var ap=d.boundary.aggregate_preview||{};
           ag.innerHTML=Object.keys(ap).map(function(k){
-            var x=ap[k];return '<div class="fh-row">'+esc(k)+' <span class="dim">pass@1 '+x['pass@1']+
+            var x=ap[k];return '<div class="fh-row">'+esc(k)+' <span class="dim">通过率 '+x['pass@1']+
               ' · var '+x.variance+'</span><b>$'+x.mean_cost_usd+'</b></div>';
           }).join('');
           var g=$('#fhBoundaryGate');
@@ -3456,16 +3531,17 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             '判红门禁: 通过';
         }
         if(d.honest_boundary){var el=$('#fhBoundary');if(el)el.textContent=d.honest_boundary}
-      }).catch(function(){}),
-      api('/api/freehand/bench').then(function(r){
-        var el=$('#fhBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+      }).catch(feedFail('/api/freehand/doctor')),
+      feedApi('/api/freehand/bench').then(function(r){
+        var el=$('#fhBench');if(el&&r.total){el.textContent=r.passed+' / '+r.total;
+          el.className=benchState(r);}
         var box=$('#fhSuites');
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           return '<div class="fh-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
             esc(x.suite)+'</span><b>'+x.passed+'/'+x.total+'</b></div>';
         }).join('');
-      }).catch(function(){}),
-      api('/api/backends/doctor').then(function(d){
+      }).catch(feedFail('/api/freehand/bench')),
+      feedApi('/api/backends/doctor').then(function(d){
         if(!d||!d.backends)return;
         function setx(id,v){var el=$(id);if(el)el.textContent=v}
         setx('#beCount',d.count);
@@ -3483,19 +3559,20 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           var h=b.health||{},on=h.available;
           return '<div class="be-row"><span class="nm">'+esc(b.name)+
             '</span><span class="cap">'+esc(b.capability||'')+
-            '</span><span class="st '+(on?'ok':'no')+'">'+(on?'ready':'n/a')+'</span></div>';
+            '</span><span class="st '+(on?'ok':'no')+'">'+(on?'可用':'不可用')+'</span></div>';
         }).join('');
         if(d.honest_boundary){var el=$('#beBoundary');if(el)el.textContent=d.honest_boundary}
-      }).catch(function(){}),
-      api('/api/backends/bench').then(function(r){
-        var el=$('#beBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+      }).catch(feedFail('/api/backends/doctor')),
+      feedApi('/api/backends/bench').then(function(r){
+        var el=$('#beBench');if(el&&r.total){el.textContent=r.passed+' / '+r.total;
+          el.className=benchState(r);}
         var box=$('#beSuites');
         if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
           return '<div class="be-row"><span class="nm">'+esc(x.suite)+
             '</span><span class="st '+(x.failed?'no':'ok')+'">'+x.passed+'/'+x.total+'</span></div>';
         }).join('');
-      }).catch(function(){}),
-      api('/api/space/board').then(function(b){
+      }).catch(feedFail('/api/backends/bench')),
+      feedApi('/api/space/board').then(function(b){
         if(!b||!b.roster)return;
         function setx(id,v){var el=$(id);if(el)el.textContent=v}
         setx('#spMembers',b.roster.length);setx('#spAgents',(b.agents||[]).length);
@@ -3527,18 +3604,18 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
           return '<div class="sp-row">'+esc(f.reason||f.trigger_id||'')+' <span class="dim">'+
             esc(f.rule_version||'')+'</span><b>'+esc(f.state)+'</b></div>';
         });
-      }).catch(function(){}),
-      api('/api/space/doctor').then(function(d){
+      }).catch(feedFail('/api/space/board')),
+      feedApi('/api/space/doctor').then(function(d){
         var el=$('#spMeta');
         if(el&&d&&d.storage)el.textContent=(d.schema||'')+' · '+d.storage.wal+
           ' · '+esc((d.storage.cross_process_lock||'').split('+')[0].trim())+
           ' · ECS '+(d.ecs_linked?'已联动':'未联动');
-      }).catch(function(){}),
-      api('/api/ecs/doctor').then(function(j){
+      }).catch(feedFail('/api/space/doctor')),
+      feedApi('/api/ecs/doctor').then(function(j){
         if(!j||!j.ok&&!j.planes)return;
         var d=j.doctor||j;
         var tier=$('#ecsTier');if(tier&&d.execution)tier.textContent=d.execution.tier;
-        var obs=$('#ecsObserve');if(obs)obs.textContent=d.observe_only?'on':'off';
+        var obs=$('#ecsObserve');if(obs)obs.textContent=d.observe_only?'开':'关';
         var rec=$('#ecsRecovery');if(rec&&d.recovery)rec.textContent=d.recovery.journal+' 条';
         var pf=$('#ecsProof');if(pf)pf.textContent=(d.proof_events||0)+' 事件';
         var eff=$('#ecsPlaneEffect');if(eff)eff.textContent=(d.tools_registered||0)+' 工具';
@@ -3565,9 +3642,10 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             (d.execution.degradations&&d.execution.degradations.length?
               ' · 降级 '+d.execution.degradations.length+' 次':' · 无静默降级');
         }
-      }).catch(function(){}),
-      api('/api/ecs/bench').then(function(j){
-        var el=$('#ecsBench');if(el&&j.total)el.textContent=j.passed+' / '+j.total;
+      }).catch(feedFail('/api/ecs/doctor')),
+      feedApi('/api/ecs/bench').then(function(j){
+        var el=$('#ecsBench');if(el&&j.total){el.textContent=j.passed+' / '+j.total;
+          el.className=benchState(j);}
         var rw=$('#ecsRewrite');
         if(rw&&j.suites){
           var s2=j.suites.filter(function(x){return x.suite==='rewrite_safety'})[0];
@@ -3577,8 +3655,8 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
               esc((d.rewritten||'').slice(0,64));
           }
         }
-      }).catch(function(){}),
-      api('/api/files?path=').then(function(j){
+      }).catch(feedFail('/api/ecs/bench')),
+      feedApi('/api/files?path=').then(function(j){
         var box=$('.panel[data-panel="files"]');if(!box||!j.ok)return;
         var items=j.files||j.entries||j.items||[];
         if(!items.length)return;
@@ -3594,8 +3672,8 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
               esc(n)+(!dir&&f&&f.status?' <span class="tag">'+esc(String(f.status))+'</span>':'')+'</div>';
           }).join('');
         if(ctxSec)box.appendChild(ctxSec);
-      }).catch(function(){}),
-      api('/api/mcp').then(function(j){
+      }).catch(feedFail('/api/files?path=')),
+      feedApi('/api/mcp').then(function(j){
         var el=$('.mpage[data-page="mcp"] .mb-sub');if(!el||!j.ok)return;
         var n=j.servers||j.entries||j.mcp||j.tools||[];
         var count=Array.isArray(n)?n.length:(n.enabled!==undefined?n.enabled:0);

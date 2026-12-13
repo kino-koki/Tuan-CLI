@@ -202,3 +202,14 @@ API 契约快照、README 生成数字块、十语种 key 未动。
 原版 CSS 是新版严格前缀（仅追加 1449 字节新类），DOM/JS 只动办公面板、
 四个 chips 文本与空态 fallback。`docs/preview/UI_REVIEW.md` 重写为回退记录。
 五视口零溢出零 JS 错误，异常态/空态点击均验证；契约快照、生成数字、语料 key 未动。
+
+## 11. 追加轮次：回退基底上的信息层完善
+
+严格前缀不变（仅再追加 1149 字节新类，DOM 加一个默认 hidden 的状态条）：
+20 处 refreshPanels 静默 catch + 3 处 bootLink catch 改为可见可归因的
+「N 项数据未就绪」，命中预览扩展端点时给出接线说明；7 个面板回归数字统一
+`.ok/.warn/.bad` 状态色；其余面板英文黑话换用户语言；修 `api()` 把
+`HTTP 404` / `Failed to fetch` 映射成中文短因。几何/粒子/层级/色板/主按钮/
+间距刻度与发意见前原版逐项一致。五视口零溢出零 JS 错误，正常态、注入 404、
+注入部分失败三态验证；`docs/preview/UI_REVIEW.md` 追加该轮记录，
+`docs/preview/README.md` 补状态条说明。契约快照、生成数字、十语种 key 未动。
