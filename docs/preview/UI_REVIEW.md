@@ -230,3 +230,40 @@ media submit/jobs/cancel/clear、mh status/templates/projects/project/scene/prev
 修掉的真实缺陷：顶层 `.cf-body` 与节点内 `.cf-body` 同名导致 grid 定义被覆盖成
 flex、画布宽度塌成 0；窄屏顶栏按钮被挤出视口；全屏层挡住原顶栏后无法直接切模式。
 既有 CSS 仍为严格前缀（只替换追加区内的 cf-* 段），色板与间距刻度未动。
+
+## Team / Cowork 也升级为全屏完整工作台（与 Comfy 同等量级）
+
+用户「继续」后推进：Comfy 已是全屏，Team 与 Cowork 仍是 820px 对话列里的只读卡片。
+本轮把三者拉到同一量级，但骨架刻意不同，不是同一个模板换标题。
+
+**Team（动作全部落在 server.py 95 端点冻结面内）**
+顶栏：返回对话、模式下拉、刷新、清空黑板；左栏花名册（`/api/teamgroup/member/add`、
+`/member/revoke`、`/provider/register`、`/grant/issue`、`/grant/revoke` 真操作）、
+供应商与授权、能力矩阵；中央定向黑板流（`/api/team/board` 真消息 + 
+`/api/team/post` 真写入，recipient 定向可见）；右栏团组快照、黑板键值、冲突与一致性。
+
+**Cowork（`/api/office/*`，README 已标 `*` 的预览扩展面）**
+左栏资料空间（`/api/office/vault` + `/collect` 真收录）与协作房间；
+中央「指哪改哪」区域共创（`/api/office/regions?id=` 按行给区域，
+`/annotate` → `/submit` 预览 → `/confirm` 人确认落地 → `/rollback`）；
+右栏自动任务规则、运行记录与体检；`/fire` 投递需人工 gate 的规则，
+`/execute` 走 `tuan_cli.office.Autotasks.confirm` 真执行并回收结果。
+
+三者顶栏都有模式下拉，全屏内可直接互切；窄屏两侧变互斥抽屉 + 遮罩。
+打开任一全屏层会关掉其他全屏层、清掉旧看板并停粒子。
+
+**验证升级**：本地服务不再用静态 JSON 冒充团组/办公数据，直接 import
+`tuan_cli.core.team_group.load_team_group`、`CollaborationProtocol`、
+`make_capability_registry` 与真 `Office` 实例驱动端点。实测：
+Team 盒模型（顶栏 48 / 左 230 / 中 910 / 右 300 / 底栏 30）、写黑板后消息 3→4 且定向可见、
+加/撤成员、登记供应商、签发授权后快照同步变化；
+Cowork 区域 3 个、收录资料 4→5、意见 1→2、预览→确认→回滚、
+事件投递→人工确认执行（`echo deploy-ok` 真 done）；共 21 个端点调用，零 JS 错误。
+五视口 × 两模式零溢出；Comfy 全屏、SSE 流式、会话竞态、模式失败恢复、
+404 中文归因全部复绿。
+
+修掉一个真实缺陷：`wfAct` 里局部 `body={}` 与全局 `body`（document.body）
+同名，var 提升后抽屉分支读到 undefined，且 `fire/execute` 分支会把全局
+`body` 覆盖成普通对象，导致后续 `setWorkMode` 崩溃；统一改名 `postBody`。
+
+既有 CSS 仍为严格前缀（只追加 `.wf-*` 新类），色板、间距、粒子、主按钮未动。

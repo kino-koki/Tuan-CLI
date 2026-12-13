@@ -258,3 +258,15 @@ CSS 严格前缀不变，契约快照、生成数字、十语种 key、`server.p
 预览渲染、五视口与既有回归，零 JS 错误；修掉 `.cf-body` 类名冲突导致画布塌成 0、
 窄屏按钮挤出视口、全屏无法切模式三处缺陷。`docs/preview/UI_REVIEW.md` 追加该轮记录。
 CSS 严格前缀不变，契约快照、生成数字、十语种 key、`server.py` 冻结面未动。
+
+## 16. Team / Cowork 全屏工作台与端点登记
+
+把 Team / Cowork 从对话列只读卡片升级为与 Comfy 同等量级、骨架各异的全屏工作台；
+Team 动作全部落在冻结面（`/api/team/*`、`/api/teamgroup/*`），Cowork 走 README 已标
+`*` 的预览扩展面（`/api/office/*`），并在 `docs/preview/README.md` 的端点表新增
+三行登记与「三套全屏工作台」说明，明确默认 `tuan web` 需按两层约定接线。
+验证服务改为直连 `tuan_cli.core.team_group`、`CollaborationProtocol` 与真 `Office`
+实例，21 个端点调用、真写入/真执行、五视口与既有回归全绿，零 JS 错误；
+修掉 `wfAct` 局部 `body` 遮蔽全局 document.body 导致模式切换崩溃的缺陷。
+`docs/preview/UI_REVIEW.md` 追加该轮记录。CSS 严格前缀不变，契约快照、
+生成数字、十语种 key、`server.py` 冻结面未动。

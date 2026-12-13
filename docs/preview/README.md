@@ -55,12 +55,29 @@ mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_W
 | 交付收口面板 * | `GET /api/completion/doctor`、`GET /api/completion/bench` |
 | 团队模式 × 安全沙箱 * | `GET /api/teamsandbox/doctor`、`/api/teamsandbox/bench` |
 | Team Agent 本地实现 * | `GET /api/office/doctor`、`/api/office/bench` |
+| 团队模式（冻结面内） | `GET /api/team/board`、`/api/teamgroup/snapshot`；`POST /api/team/post`、`/api/team/clear`、`/api/teamgroup/create`、`/member/add`、`/member/revoke`、`/provider/register`、`/grant/issue`、`/grant/revoke` |
+| Cowork 全屏工作台 * | `GET /api/office/vault`、`/room`、`/regions?id=`、`/autotasks`、`/runs`；`POST /api/office/collect`、`/annotate`、`/submit`、`/confirm`、`/rollback`、`/fire`、`/execute` |
+| Comfy 全屏工作台（冻结面内） | `GET/POST /api/graph/*`、`/api/media/*`、`/api/mh/*`（含 `PUT /api/mh/scene`） |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact`（`/api/effort` * 为预览层约定） |
 
 SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 `tool` / `tool_result` / `reason` / `error` / `approval` / `ask` / `done`。
 审批与提问在对话流里就地回填，停止走 `/api/stop` 并 abort 本地流。
+
+## 三套全屏工作台
+
+顶栏 `对话 / Team / Cowork / Comfy` 是**工作模式划分**，与输入栏 `/approvals`
+权限档位正交。Team / Cowork / Comfy 各自占满视口，骨架不同：
+
+- **Team**（动作全在冻结面内）：成员花名册、团组授权、定向黑板流、冲突与一致性；
+  `/api/team/post` 真写黑板，`/api/teamgroup/*` 真增删成员/供应商/授权。
+- **Cowork**（扩展面 `*`）：资料空间、指哪改哪的区域共创（意见→预览→人确认→回滚）、
+  自动任务事件闭环；动作由 `tuan_cli.office` 真模块执行，端点未注册进 `server.py`，
+  默认 `tuan web` 需按上文两层约定接线。
+- **Comfy**（动作全在冻结面内）：ComfyUI 式节点画布，见 `UI_REVIEW.md`。
+
+三者均在顶栏内置模式下拉，可全屏内直接互切；窄屏两侧变互斥抽屉。
 
 ## ECS 安全系统
 

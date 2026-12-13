@@ -1314,6 +1314,95 @@ body.cf-full-open{overflow:hidden}
   .cf-hint{display:none}
   .cf-status>.cf-kv:last-child{display:none}
 }
+
+/* ---- Team / Cowork 全屏完整工作台（新增类，不改以上任何既有规则） ---- */
+.wf-full{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;
+  background:var(--canvas);color:var(--ink);font-family:var(--font-ui)}
+body.wf-full-open{overflow:hidden}
+.wf-bar{height:48px;flex:none;display:flex;align-items:center;gap:var(--sp-2);
+  padding:0 var(--sp-3);border-bottom:1px solid var(--line-2);background:var(--glass-2)}
+.wf-brand{font:600 12px var(--font-mono);letter-spacing:.06em;color:var(--olive);white-space:nowrap}
+.wf-sp{flex:1}
+.wf-bar select,.wf-form input,.wf-form select,.wf-full textarea{
+  font:11.5px var(--font-ui);color:var(--ink);background:var(--surface);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2)}
+.wf-bar select{font-family:var(--font-mono);font-size:11px}
+.wf-bar-tools{display:flex;align-items:center;gap:var(--sp-2)}
+.wf-btn{font:11.5px var(--font-ui);color:var(--ink-2);background:var(--glass-soft);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-3);
+  cursor:pointer;white-space:nowrap}
+.wf-btn:hover{border-color:var(--accent);color:var(--olive)}
+.wf-btn.primary{background:var(--olive);color:var(--canvas);font-weight:600;border-color:var(--olive)}
+.wf-btn.danger{color:var(--danger)}
+.only-narrow{display:none}
+.wf-body{flex:1;min-height:0;display:grid}
+.wf-body.team{grid-template-columns:230px minmax(0,1fr) 300px}
+.wf-body.cowork{grid-template-columns:220px minmax(0,1fr) 310px}
+.wf-left,.wf-right{border-right:1px solid var(--line-2);background:var(--glass-soft);
+  overflow-y:auto;padding:var(--sp-3);min-width:0}
+.wf-right{border-right:0;border-left:1px solid var(--line-2)}
+.wf-main{overflow-y:auto;padding:var(--sp-4);min-width:0}
+.wf-main-head{display:flex;align-items:center;gap:var(--sp-3);margin-bottom:var(--sp-3)}
+.wf-main-head h3{font:600 17px/1.5 var(--font-display);color:var(--ink);margin:0}
+.wf-sec{margin-bottom:var(--sp-5)}
+.wf-sec h4{font:600 10.5px/1.6 var(--font-mono);letter-spacing:.05em;color:var(--faint);
+  margin:0 0 var(--sp-2);padding-bottom:var(--sp-1);border-bottom:1px solid var(--line)}
+.wf-sec-h{font:600 10.5px var(--font-mono);color:var(--faint);margin:var(--sp-4) 0 var(--sp-2)}
+.wf-list{display:grid;gap:var(--sp-1)}
+.wf-row{display:flex;align-items:center;gap:var(--sp-2);font:11px/1.8 var(--font-ui);
+  color:var(--ink-2);border-top:1px solid var(--line);padding:var(--sp-1) 0;min-width:0}
+.wf-row>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-row .dim{font:10px var(--font-mono);color:var(--faint);max-width:42%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-row b{font:10px var(--font-mono);white-space:nowrap}
+.wf-row b.ok{color:var(--olive)}.wf-row b.warn{color:var(--warn)}.wf-row b.bad{color:var(--danger)}
+.wf-row.sel{box-shadow:inset 2px 0 0 var(--accent)}
+.wf-kv{font:10.5px/1.7 var(--font-ui);color:var(--muted)}
+.wf-note{font:10.5px/1.8 var(--font-ui);color:var(--muted)}
+.wf-form{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-2)}
+.wf-form input,.wf-form select{flex:1;min-width:96px}
+.wf-full textarea{width:100%;box-sizing:border-box;font-size:12px;line-height:1.6;
+  resize:vertical;margin-bottom:var(--sp-2)}
+.wf-btns{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin:var(--sp-2) 0}
+.wf-compose{padding:var(--sp-3);border:1px solid var(--line-2);border-radius:var(--r-md);
+  background:var(--surface);margin-bottom:var(--sp-4)}
+.wf-feed{display:grid;gap:var(--sp-2)}
+.wf-note-card{padding:var(--sp-3);border:1px solid var(--line-2);border-radius:var(--r-md);
+  background:var(--glass-soft)}
+.wf-nh{display:flex;align-items:center;gap:var(--sp-2);font:11px var(--font-mono);color:var(--ink)}
+.wf-nh b{font-weight:600}.wf-nh span{color:var(--muted)}
+.wf-tag{font:9.5px var(--font-mono);color:var(--olive);border:1px solid var(--line-2);
+  border-radius:var(--r-xs);padding:0 var(--sp-1)}
+.wf-nk{font:10px var(--font-mono);color:var(--faint);margin-top:var(--sp-1)}
+.wf-nv{font:12px/1.7 var(--font-ui);color:var(--ink-2);margin-top:var(--sp-1);
+  white-space:pre-wrap;word-break:break-word}
+.wf-status{height:30px;flex:none;display:flex;align-items:center;gap:var(--sp-3);
+  padding:0 var(--sp-3);border-top:1px solid var(--line-2);background:var(--glass-2)}
+.wf-msg{font:10.5px/1.7 var(--font-mono);color:var(--muted);flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-msg.ok{color:var(--olive)}.wf-msg.bad{color:var(--danger)}
+@media (max-width:820px){
+  .wf-body.team,.wf-body.cowork{grid-template-columns:1fr}
+  .wf-left,.wf-right{position:absolute;top:48px;bottom:30px;z-index:5;
+    width:min(300px,86vw);box-shadow:0 10px 30px rgba(10,14,8,.4)}
+  .wf-left{left:0;transform:translateX(-100%)}
+  .wf-right{right:0;left:auto;transform:translateX(100%)}
+  .wf-left.open,.wf-right.open{transform:none}
+  body.wf-drawer-open .wf-main::after{content:"";position:absolute;inset:0;z-index:4;
+    background:rgba(12,16,10,.45)}
+  .wf-main{position:relative}
+  .only-narrow{display:inline-block}
+  .wf-brand{display:none}
+  .wf-bar{gap:var(--sp-1);padding:0 var(--sp-2)}
+  .wf-bar-tools{display:none;position:absolute;top:48px;right:var(--sp-2);z-index:8;
+    flex-direction:column;align-items:stretch;gap:var(--sp-1);padding:var(--sp-2);
+    border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--glass-2);
+    box-shadow:0 10px 30px rgba(10,14,8,.35)}
+  .wf-bar-tools.open{display:flex}
+  .wf-bar .wf-btn{padding:var(--sp-1) var(--sp-2);font-size:10.5px}
+  .wf-main{padding:var(--sp-3)}
+  .wf-status>.wf-kv:last-child{display:none}
+}
 </style>
 </head>
 <body data-scheme="light">
@@ -3110,6 +3199,15 @@ body.cf-full-open{overflow:hidden}
     '/api/teamsandbox/doctor':'团队沙箱体检','/api/teamsandbox/bench':'团队沙箱回归',
     '/api/office/doctor':'办公体检','/api/office/bench':'办公回归',
     '/api/team/board':'协作黑板','/api/teamgroup/snapshot':'团组快照',
+    '/api/team/post':'写入黑板','/api/team/clear':'清空黑板',
+    '/api/teamgroup/create':'创建团组','/api/teamgroup/member/add':'添加成员',
+    '/api/teamgroup/member/revoke':'撤销成员','/api/teamgroup/provider/register':'登记供应商',
+    '/api/teamgroup/grant/issue':'签发授权','/api/teamgroup/grant/revoke':'撤销授权',
+    '/api/office/vault':'资料空间','/api/office/collect':'收录资料',
+    '/api/office/annotate':'提交共创意见','/api/office/submit':'生成预览',
+    '/api/office/confirm':'确认落地','/api/office/rollback':'回滚',
+    '/api/office/autotasks':'自动任务规则','/api/office/runs':'自动任务运行',
+    '/api/office/room':'协作房间',
     '/api/mh/status':'渲染后端','/api/mh/projects':'动画项目',
     '/api/mh/templates':'节点模板','/api/mh/jobs':'渲染任务',
     '/api/graph/presets':'预置图目录','/api/graph/preset?id=':'预置图',
@@ -3959,7 +4057,7 @@ body.cf-full-open{overflow:hidden}
       $$('.dtab').forEach(function(t){t.classList.toggle('active',t.dataset.panel===panel)});
       $$('.panel').forEach(function(x){x.classList.toggle('active',x.dataset.panel===panel)});
     }
-    cfFullClose();
+    cfFullClose();wfClose();
     if(wm==='chat'){
       if($('#wmBoard'))$('#wmBoard').remove();
       heroMode(true);toast('工作台模式：对话');return;
@@ -3967,6 +4065,10 @@ body.cf-full-open{overflow:hidden}
     if(wm==='comfy'){
       cfFullOpen();
       toast('Comfy 全屏工作台 · 权限未变');return;
+    }
+    if(wm==='team'||wm==='cowork'){
+      wfOpen(wm);
+      toast(WM_SPEC[wm].badge+' 全屏工作台 · 权限未变');return;
     }
     openWorkModeBoard(wm);
     toast('工作台模式：'+WM_SPEC[wm].badge+' · 权限未变');
@@ -3977,7 +4079,8 @@ body.cf-full-open{overflow:hidden}
     if(!LINK.live){
       put('<div class="wm-empty">离线预览 · 未连接 Agent</div>');return;
     }
-    if(wm==='team'){
+    if(wm==='team'||wm==='cowork'){wfOpen(wm);return;}
+    if(false&&wm==='team'){
       put(wmStats([['wmMembers','成员'],['wmMsgs','黑板消息'],['wmConflicts','未解决冲突']])+
           '<div id="wmTeamRoster"></div><div id="wmTeamBoard"></div><div id="wmTeamCaps"></div>');
       var J={};
@@ -4288,7 +4391,7 @@ body.cf-full-open{overflow:hidden}
     if(CF.timer){clearInterval(CF.timer);CF.timer=null}
   }
   function cfFullOpen(){
-    cfFullClose();
+    cfFullClose();wfClose();
     if(!LINK.live){toast('离线预览 · 未连接 Agent');return}
     body.classList.add('cf-full-open');
     /* 全屏层背后的旧看板与粒子不该继续占资源 */
@@ -4576,6 +4679,359 @@ body.cf-full-open{overflow:hidden}
       CFV.ty=cfPan.ty+e.clientY-cfPan.y;cfViewApply()}
   });
   document.addEventListener('pointerup',function(){cfDrag=null;cfPan=null});
+
+  /* =================================================================
+     Team / Cowork 全屏完整工作台
+     -----------------------------------------------------------------
+     与 Comfy 同等量级但骨架不同：没有节点画布，而是
+       Team   : 花名册 / 定向黑板流 / 授权与冲突
+       Cowork : 资料空间 / 区域共创编辑 / 自动任务
+     Team 全部动作走 server.py 冻结面真端点；Cowork 走 README 已标 *
+     的预览扩展面 /api/office/*（未注册进 95 端点冻结面，如实标注）。
+     ================================================================= */
+  var WF={wm:null,timer:null,msg:'',data:{},sel:null};
+  function wfEsc(x){return esc(String(x==null?'':x))}
+  function wfOk(t){WF.msg=t;var e=$('#wfMsg');if(e){e.textContent=t;e.className='wf-msg ok'}}
+  function wfBusy(t){WF.msg=t;var e=$('#wfMsg');if(e){e.textContent=t;e.className='wf-msg'}}
+  function wfFail(path){return function(err){
+    feedFail(path)(err);
+    var e=$('#wfMsg');if(e){e.textContent=(err&&err.message)||'请求失败';e.className='wf-msg bad'}
+  }}
+  function wfSt(s){return /done|complete|success|ok|通过|完成/.test(String(s))?'ok':
+    /error|fail|cancel|拒绝|失败/.test(String(s))?'bad':'warn'}
+  function wfClose(){
+    var f=$('#wfFull');if(f)f.remove();
+    body.classList.remove('wf-full-open','wf-drawer-open');
+    if(WF.timer){clearInterval(WF.timer);WF.timer=null}
+  }
+  function wfBar(wm){
+    var name=wm==='team'?'TEAM / 多 Agent 协作':'COWORK / 人机共创';
+    return '<header class="wf-bar">'+
+      '<button class="wf-btn" data-w="exit" title="回到对话">← 对话</button>'+
+      '<span class="wf-brand">'+wfEsc(name)+'</span>'+
+      '<span class="wf-sp"></span>'+
+      '<button class="wf-btn only-narrow" data-w="left">左栏</button>'+
+      '<button class="wf-btn only-narrow" data-w="right">右栏</button>'+
+      '<button class="wf-btn only-narrow" data-w="more">⋯</button>'+
+      '<select id="wfModeSel" title="切换工作台模式">'+
+      ['chat','team','cowork','comfy'].map(function(k){
+        return '<option value="'+k+'"'+(k===wm?' selected':'')+'>'+
+          ({chat:'对话',team:'Team',cowork:'Cowork',comfy:'Comfy'}[k])+'</option>'}).join('')+'</select>'+
+      '<div class="wf-bar-tools" id="wfBarTools">'+
+      '<button class="wf-btn" data-w="refresh">刷新</button>'+
+      (wm==='team'?'<button class="wf-btn danger" data-w="clearBoard">清空黑板</button>':'')+
+      '</div>'+
+      '<button class="wf-btn primary" data-w="primary">'+
+      (wm==='team'?'✎ 写黑板':'＋ 收录资料')+'</button></header>';
+  }
+  function wfTeamShell(){
+    return '<div class="wf-full" id="wfFull">'+
+      wfBar('team')+
+      '<div class="wf-body team">'+
+      '<aside class="wf-left" id="wfLeft">'+
+        '<section class="wf-sec"><h4>成员花名册</h4><div id="wfRoster" class="wf-list"></div>'+
+        '<div class="wf-form"><input id="wfMemId" placeholder="成员 id">'+
+        '<input id="wfMemName" placeholder="显示名"></div>'+
+        '<div class="wf-btns"><button class="wf-btn" data-w="addMember">添加成员</button>'+
+        '<button class="wf-btn danger" data-w="revokeMember">撤销</button></div></section>'+
+        '<section class="wf-sec"><h4>供应商与授权</h4><div id="wfGrants" class="wf-list"></div>'+
+        '<div class="wf-form"><input id="wfProv" placeholder="供应商 id"></div>'+
+        '<div class="wf-btns"><button class="wf-btn" data-w="regProvider">登记供应商</button>'+
+        '<button class="wf-btn" data-w="issueGrant">签发授权</button>'+
+        '<button class="wf-btn danger" data-w="revokeGrant">撤销授权</button></div></section>'+
+        '<section class="wf-sec"><h4>能力矩阵</h4><div id="wfCaps" class="wf-list"></div></section>'+
+      '</aside>'+
+      '<main class="wf-main" id="wfMain">'+
+        '<div class="wf-main-head"><h3>协作黑板 · 定向路由</h3>'+
+        '<span class="wf-kv" id="wfBoardCount">—</span></div>'+
+        '<div class="wf-compose">'+
+        '<div class="wf-form"><input id="wfKey" placeholder="键，如 task/T2">'+
+        '<input id="wfRecipient" placeholder="收件人（留空广播）">'+
+        '<select id="wfMsgType"><option value="status">进展</option><option value="share">共享</option>'+
+        '<option value="update">更新</option><option value="request">请求</option></select></div>'+
+        '<textarea id="wfValue" rows="2" placeholder="写一条黑板消息…"></textarea>'+
+        '<button class="wf-btn primary" data-w="post">写入黑板 · /api/team/post</button></div>'+
+        '<div id="wfBoard" class="wf-feed"></div>'+
+      '</main>'+
+      '<aside class="wf-right" id="wfRight">'+
+        '<section class="wf-sec"><h4>团组快照</h4><div id="wfGroup" class="wf-list"></div></section>'+
+        '<section class="wf-sec"><h4>黑板键值</h4><div id="wfKeys" class="wf-list"></div></section>'+
+        '<section class="wf-sec"><h4>冲突与一致性</h4><div id="wfConflicts" class="wf-list"></div></section>'+
+        '<section class="wf-sec"><h4>端点来源</h4><div class="wf-note">'+
+        '全部动作走 server.py 冻结面真端点：/api/team/*、/api/teamgroup/*。'+
+        '权限仍由输入栏 /approvals 控制。</div></section>'+
+      '</aside></div>'+
+      '<footer class="wf-status"><span id="wfMsg" class="wf-msg">就绪</span>'+
+      '<span class="wf-sp"></span><span class="wf-kv">冻结面 · 95 端点内</span></footer></div>';
+  }
+  function wfCoworkShell(){
+    return '<div class="wf-full" id="wfFull">'+
+      wfBar('cowork')+
+      '<div class="wf-body cowork">'+
+      '<aside class="wf-left" id="wfLeft">'+
+        '<section class="wf-sec"><h4>资料空间</h4><div id="wfVault" class="wf-list"></div>'+
+        '<div class="wf-form"><input id="wfDocTitle" placeholder="资料标题">'+
+        '<input id="wfDocTags" placeholder="标签，逗号分隔"></div>'+
+        '<button class="wf-btn" data-w="collect">收录资料</button></section>'+
+        '<section class="wf-sec"><h4>协作房间</h4><div id="wfRoom" class="wf-list"></div></section>'+
+        '<section class="wf-sec"><h4>说明</h4><div class="wf-note">'+
+        '/api/office/* 是 docs/preview/README.md 标 * 的预览扩展端点，'+
+        '未注册进 server.py 的 95 端点冻结面；默认 tuan web 需按 README 接线。'+
+        '</div></section>'+
+      '</aside>'+
+      '<main class="wf-main" id="wfMain">'+
+        '<div class="wf-main-head"><h3>人机共创 · 指哪改哪</h3>'+
+        '<span class="wf-kv" id="wfRegionCount">—</span></div>'+
+        '<div class="wf-compose">'+
+        '<div class="wf-form"><input id="wfArtId" placeholder="成果 id" value="oa">'+
+        '<input id="wfRegion" placeholder="区域 id，如 2"></div>'+
+        '<textarea id="wfNote" rows="2" placeholder="对这一块提一条意见…"></textarea>'+
+        '<div class="wf-btns"><button class="wf-btn" data-w="annotate">提交意见</button>'+
+        '<button class="wf-btn" data-w="submitPatch">生成预览</button>'+
+        '<button class="wf-btn" data-w="confirmPatch">人确认落地</button>'+
+        '<button class="wf-btn danger" data-w="rollback">回滚</button></div></div>'+
+        '<div id="wfRegions" class="wf-feed"></div>'+
+        '<div id="wfAnnos" class="wf-feed"></div>'+
+      '</main>'+
+      '<aside class="wf-right" id="wfRight">'+
+        '<section class="wf-sec"><h4>自动任务 · 事件闭环</h4>'+
+        '<div id="wfRules" class="wf-list"></div>'+
+        '<div class="wf-btns"><button class="wf-btn" data-w="fire">投递事件</button>'+
+        '<button class="wf-btn" data-w="execute">人工确认后执行</button></div></section>'+
+        '<section class="wf-sec"><h4>运行记录</h4><div id="wfRuns" class="wf-list"></div></section>'+
+        '<section class="wf-sec"><h4>体检</h4><div id="wfDoctor" class="wf-list"></div></section>'+
+      '</aside></div>'+
+      '<footer class="wf-status"><span id="wfMsg" class="wf-msg">就绪</span>'+
+      '<span class="wf-sp"></span><span class="wf-kv">* 预览扩展面 · 按 README 接线</span></footer></div>';
+  }
+  function wfOpen(wm){
+    wfClose();cfFullClose();
+    if(!LINK.live){toast('离线预览 · 未连接 Agent');return}
+    WF.wm=wm;WF.msg='';WF.data={};WF.sel=null;
+    if($('#wmBoard'))$('#wmBoard').remove();
+    if(typeof stopParticles==='function')stopParticles();
+    body.classList.add('wf-full-open');
+    var host=document.createElement('div');
+    host.innerHTML=wm==='team'?wfTeamShell():wfCoworkShell();
+    document.body.appendChild(host.firstChild);
+    wfRefresh();
+    if(WF.timer)clearInterval(WF.timer);
+    WF.timer=setInterval(function(){
+      if(!$('#wfFull')){clearInterval(WF.timer);WF.timer=null;return}
+      if(WF.wm==='team')wfTeamBoard();else wfCoworkRuns();
+    },3200);
+  }
+  function wfRefresh(){if(WF.wm==='team')wfTeamAll();else wfCoworkAll()}
+  function wfRows(rows){
+    return rows.length?rows.map(function(r){
+      return '<div class="wf-row"><span>'+wfEsc(r[0])+'</span>'+
+        '<span class="dim">'+wfEsc(r[1]||'')+'</span>'+
+        '<b class="'+wfEsc(r[3]||'ok')+'">'+wfEsc(r[2]||'')+'</b></div>'}).join(''):
+      '<div class="wf-kv">暂无</div>';
+  }
+  /* ---------------- Team ---------------- */
+  function wfTeamAll(){
+    api('/api/teamgroup/snapshot').then(function(x){
+      WF.data.tg=x||{};wfTeamRoster();
+    }).catch(wfFail('/api/teamgroup/snapshot'));
+    wfTeamBoard();
+  }
+  function wfTeamRoster(){
+    if(!$('#wfFull')||WF.wm!=='team')return;
+    var x=WF.data.tg||{},m=x.members||[],p=x.providers||[],g=x.grants||[];
+    var el=$('#wfRoster');
+    if(el)el.innerHTML=wfRows(m.map(function(o){
+      return [o.display_name||o.member_id||'成员',o.role||'',
+        o.revoked?'已撤销':'有效',o.revoked?'warn':'ok']}));
+    var gr=$('#wfGrants');
+    if(gr)gr.innerHTML=wfRows([['供应商',String(p.length)+' 个','已登记'],
+      ['授权凭证',String(g.length)+' 张',g.length?'有效':'无','ok']].concat(
+      g.slice(0,5).map(function(o){return [o.grant_id||'凭证',o.member||'',
+        o.revoked?'已撤销':'有效',o.revoked?'warn':'ok']})));
+    var cp=$('#wfCaps');
+    if(cp)cp.innerHTML=wfRows((x.capabilities||[]).slice(0,12).map(function(c){
+      return [typeof c==='string'?c:(c.name||c.id||'能力'),'','可用']}));
+    var gp=$('#wfGroup');
+    if(gp)gp.innerHTML=wfRows([['名称',(x.group||{}).name||'—',''],
+      ['成员',String(m.length)+' 人',''],['能力',String((x.capabilities||[]).length)+' 项','']]);
+  }
+  function wfTeamBoard(){
+    if(!$('#wfFull')||WF.wm!=='team')return;
+    api('/api/team/board').then(function(x){
+      if(!$('#wfFull'))return;
+      WF.data.tb=x||{};
+      var ms=x.messages||[],ks=x.keys||{},conf=x.unresolved_conflicts||0;
+      var cnt=$('#wfBoardCount');if(cnt)cnt.textContent=ms.length+' 条消息';
+      var b=$('#wfBoard');
+      if(b)b.innerHTML=ms.length?ms.slice().reverse().map(function(m){
+        return '<div class="wf-note-card"><div class="wf-nh">'+
+          '<b>'+wfEsc(m.sender||'?')+'</b><span>→ '+wfEsc(m.recipient||'广播')+'</span>'+
+          '<span class="wf-tag">'+wfEsc(m.msg_type||'')+'</span></div>'+
+          '<div class="wf-nk">'+wfEsc(m.key||'')+' · v'+wfEsc(m.version||1)+'</div>'+
+          '<div class="wf-nv">'+wfEsc(m.value||'')+'</div></div>'}).join(''):
+        '<div class="wf-kv">黑板为空 · 写一条消息试试</div>';
+      var k=$('#wfKeys');
+      if(k)k.innerHTML=wfRows(Object.keys(ks).slice(0,10).map(function(q){
+        return [q,'',String(ks[q]||'').slice(0,24)]}));
+      var c=$('#wfConflicts');
+      if(c)c.innerHTML=wfRows([['未解决冲突',String(conf),conf?'需仲裁':'无',conf?'bad':'ok']]);
+    }).catch(wfFail('/api/team/board'));
+  }
+  /* ---------------- Cowork ---------------- */
+  function wfCoworkAll(){
+    wfCoworkVault();wfCoworkRegions();wfCoworkRules();wfCoworkRuns();wfCoworkDoctor();
+  }
+  function wfCoworkVault(){
+    api('/api/office/vault').then(function(x){
+      WF.data.vault=x||{};wfCoworkVaultRender();
+    }).catch(wfFail('/api/office/vault'));
+    api('/api/office/room').then(function(x){
+      WF.data.room=x||{};
+      var el=$('#wfRoom');if(!el)return;
+      var mm=x.members||[],ss=x.sessions||[];
+      el.innerHTML=wfRows([['成员',String(mm.length)+' 人',''],
+        ['并行会话',String(ss.length)+' 个','']].concat(mm.slice(0,6).map(function(o){
+          return [o.name||o.member_id||'成员',o.role||'','在场']})));
+    }).catch(wfFail('/api/office/room'));
+  }
+  function wfCoworkVaultRender(){
+    if(!$('#wfFull')||WF.wm!=='cowork')return;
+    var x=WF.data.vault||{},docs=x.docs||[];
+    WF.sel=WF.sel||(docs[0]||{}).id||null;
+    var el=$('#wfVault');
+    if(el)el.innerHTML=docs.length?docs.map(function(d){
+      return '<div class="wf-row'+(WF.sel===d.id?' sel':'')+'" data-doc="'+wfEsc(d.id)+'">'+
+        '<span>'+wfEsc(d.title||d.id)+'</span><span class="dim">'+wfEsc(d.origin||'')+'</span>'+
+        '<b class="ok">v'+wfEsc(d.version||1)+'</b></div>'}).join(''):
+      '<div class="wf-kv">暂无资料</div>';
+  }
+  function wfCoworkRegions(){
+    api('/api/office/regions?id='+encodeURIComponent($('#wfArtId')?$('#wfArtId').value:'oa'))
+      .then(function(x){
+        var rs=x.regions||[],an=x.annotations||[];
+        var c=$('#wfRegionCount');if(c)c.textContent=rs.length+' 个区域';
+        var el=$('#wfRegions');
+        if(el)el.innerHTML=rs.length?rs.map(function(r){
+          return '<div class="wf-note-card"><div class="wf-nh"><b>'+wfEsc(r.region||r.id||'区域')+'</b>'+
+            '<span class="wf-tag">'+wfEsc(r.kind||'text')+'</span></div>'+
+            '<div class="wf-nv">'+wfEsc(String(r.content||r.preview||'').slice(0,120))+'</div></div>'}).join(''):
+          '<div class="wf-kv">暂无区域</div>';
+        var a=$('#wfAnnos');
+        if(a)a.innerHTML=an.length?'<div class="wf-sec-h">共创意见</div>'+an.map(function(o){
+          return '<div class="wf-note-card"><div class="wf-nh"><b>'+wfEsc(o.region||'')+'</b>'+
+            '<span>'+wfEsc(o.author||'')+'</span><span class="wf-tag">'+wfEsc(o.state||'open')+'</span></div>'+
+            '<div class="wf-nv">'+wfEsc(o.note||'')+'</div></div>'}).join(''):'';
+      }).catch(wfFail('/api/office/regions'));
+  }
+  function wfCoworkRules(){
+    api('/api/office/autotasks').then(function(x){
+      var rs=x.rules||[];
+      var el=$('#wfRules');if(!el)return;
+      el.innerHTML=wfRows(rs.map(function(r){
+        return [r.trigger_id||r.id||'规则',r.kind||'',
+          r.enabled===false?'停用':'启用',r.enabled===false?'warn':'ok']}));
+    }).catch(wfFail('/api/office/autotasks'));
+  }
+  function wfCoworkRuns(){
+    api('/api/office/runs').then(function(x){
+      var rs=x.runs||[];
+      var el=$('#wfRuns');if(!el)return;
+      el.innerHTML=wfRows(rs.slice(0,10).map(function(r){
+        return [r.fire_id||r.id||'运行',r.command||r.origin||'',r.state||'',wfSt(r.state||'')]}));
+    }).catch(wfFail('/api/office/runs'));
+  }
+  function wfCoworkDoctor(){
+    api('/api/office/doctor').then(function(d){
+      var c=d.capabilities||{},v=c.vault||{},a=c.autotasks||{},cc=c.cocreate||{};
+      var el=$('#wfDoctor');if(!el)return;
+      el.innerHTML=wfRows([['资料',String(v.docs||0)+' 份',''],
+        ['自动任务运行',String(a.runs||0)+' 次',''],
+        ['待提交意见',String(cc.open_annotations||0)+' 条',
+          cc.open_annotations?'待处理':'无',cc.open_annotations?'warn':'ok']]);
+    }).catch(wfFail('/api/office/doctor'));
+  }
+  /* ---------------- 动作 ---------------- */
+  function wfAct(w){
+    if(w==='exit'){setWorkMode('chat');return}
+    if(w==='refresh'){wfRefresh();wfOk('已刷新');return}
+    if(w==='left'){var l=$('#wfLeft');if(l)l.classList.toggle('open');
+      var r=$('#wfRight');if(r)r.classList.remove('open');
+      body.classList.toggle('wf-drawer-open',l&&l.classList.contains('open'));return}
+    if(w==='right'){var r2=$('#wfRight');if(r2)r2.classList.toggle('open');
+      var l2=$('#wfLeft');if(l2)l2.classList.remove('open');
+      body.classList.toggle('wf-drawer-open',r2&&r2.classList.contains('open'));return}
+    if(w==='more'){var t=$('#wfBarTools');if(t)t.classList.toggle('open');return}
+    var path='',postBody={},then=null;
+    if(WF.wm==='team'){
+      if(w==='post'){
+        path='/api/team/post';
+        postBody={key:$('#wfKey').value.trim(),value:$('#wfValue').value.trim(),
+          msg_type:$('#wfMsgType').value,recipient:$('#wfRecipient').value.trim()||'*'};
+        if(!postBody.key||!postBody.value){wfOk('键和值不能为空');return}
+        then=function(){wfOk('已写入黑板 · '+postBody.key);$('#wfValue').value='';wfTeamBoard()};
+      }
+      else if(w==='clearBoard'){path='/api/team/clear';postBody={};
+        then=function(){wfOk('黑板已清空');wfTeamBoard()};}
+      else if(w==='addMember'){path='/api/teamgroup/member/add';
+        postBody={member_id:$('#wfMemId').value.trim(),display_name:$('#wfMemName').value.trim(),role:'member'};
+        then=function(){wfOk('已添加成员');wfTeamAll()};}
+      else if(w==='revokeMember'){path='/api/teamgroup/member/revoke';
+        postBody={member_id:$('#wfMemId').value.trim()};then=function(){wfOk('已撤销成员');wfTeamAll()};}
+      else if(w==='regProvider'){path='/api/teamgroup/provider/register';
+        postBody={provider_id:$('#wfProv').value.trim(),key_fingerprint:'',owner:''};
+        then=function(){wfOk('已登记供应商');wfTeamAll()};}
+      else if(w==='issueGrant'){path='/api/teamgroup/grant/issue';
+        postBody={provider_id:$('#wfProv').value.trim(),member:$('#wfMemId').value.trim()||'web_owner',days:7};
+        then=function(){wfOk('已签发授权');wfTeamAll()};}
+      else if(w==='revokeGrant'){path='/api/teamgroup/grant/revoke';
+        postBody={grant_id:$('#wfProv').value.trim()};then=function(){wfOk('已撤销授权');wfTeamAll()};}
+    } else {
+      if(w==='primary'||w==='collect'){path='/api/office/collect';
+        postBody={title:$('#wfDocTitle').value.trim()||'未命名',tags:$('#wfDocTags').value.trim()};
+        then=function(){wfOk('已收录资料');$('#wfDocTitle').value='';wfCoworkVault()};}
+      else if(w==='annotate'){path='/api/office/annotate';
+        postBody={artifact_id:$('#wfArtId').value.trim(),region:$('#wfRegion').value.trim(),
+          note:$('#wfNote').value.trim()};
+        then=function(){wfOk('意见已提交');$('#wfNote').value='';wfCoworkRegions();wfCoworkDoctor()};}
+      else if(w==='submitPatch'){path='/api/office/submit';
+        postBody={artifact_id:$('#wfArtId').value.trim()};
+        then=function(){wfOk('已生成预览 · 等人确认');wfCoworkRegions()};}
+      else if(w==='confirmPatch'){path='/api/office/confirm';
+        postBody={artifact_id:$('#wfArtId').value.trim()};
+        then=function(){wfOk('已确认落地');wfCoworkRegions()};}
+      else if(w==='rollback'){path='/api/office/rollback';
+        postBody={artifact_id:$('#wfArtId').value.trim()};
+        then=function(){wfOk('已回滚');wfCoworkRegions()};}
+      else if(w==='fire'){path='/api/office/fire';postBody={};
+        then=function(){wfOk('事件已投递');wfCoworkRuns()};}
+      else if(w==='execute'){path='/api/office/execute';postBody={};
+        then=function(){wfOk('已执行并回收结果');wfCoworkVault();wfCoworkRuns()};}
+    }
+    if(!path)return;
+    wfBusy('正在'+({post:'写入黑板',collect:'收录资料',annotate:'提交意见'}[w]||'执行')+'…');
+    api(path,{method:'POST',body:postBody}).then(function(r){
+      if(r&&r.ok===false)throw new Error(r.error||'操作未成功');
+      if(then)then();
+    }).catch(wfFail(path));
+  }
+  /* 事件委托 */
+  document.addEventListener('click',function(e){
+    if(!$('#wfFull')||!e.target.closest('#wfFull'))return;
+    var a=e.target.closest('[data-w]');
+    if(a){wfAct(a.dataset.w);return}
+    var d=e.target.closest('[data-doc]');
+    if(d){WF.sel=d.dataset.doc;wfCoworkVaultRender();
+      var t=$('#wfDocTitle');if(t)t.value=d.querySelector('span')?d.querySelector('span').textContent:'';return}
+    if(e.target.closest('#wfMain')&&body.classList.contains('wf-drawer-open')){
+      var l=$('#wfLeft'),r=$('#wfRight');
+      if(l)l.classList.remove('open');if(r)r.classList.remove('open');
+      body.classList.remove('wf-drawer-open');
+    }
+  });
+  document.addEventListener('change',function(e){
+    if(e.target.id==='wfModeSel'){setWorkMode(e.target.value);return}
+    if(e.target.id==='wfArtId'){wfCoworkRegions()}
+  });
   bootLink();
 })();
 </script>
