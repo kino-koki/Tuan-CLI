@@ -34,6 +34,7 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 | 斜杠命令权威清单 | `GET /api/slash` |
 | 面板 | `GET /api/context`、`/api/security`、`/api/diff`、`/api/files?path=`、`/api/mcp` |
 | ECS 安全系统 | `GET /api/ecs/doctor`、`GET /api/ecs/bench` |
+| 协作空间 | `GET /api/space/doctor`、`GET /api/space/board` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
 
@@ -48,6 +49,13 @@ SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 实现了《为 Tuan 定制的安全系统升级》的 P0/P1 与部分 P2/P3，四套回归套件 20/20、
 canary 三项全被拦。详见 [ECS.md](ECS.md)，模块在 `tuan_cli/ecs/`，
 自检 `python -m tuan_cli.ecs.selftest`。
+
+## 协作空间（Agent 系统）
+
+`tuan_cli/space/` 把内存黑板换成 SQLite WAL、假路由换成真路由，并接上
+数字员工工牌、事件触发与人机共创；工作台新增「空间」面板与团队视图入口。
+九组验收 53/53，详见 [AGENT_SYSTEM.md](AGENT_SYSTEM.md)，
+自检 `python -m tuan_cli.space.selftest`。
 
 ## 设计
 

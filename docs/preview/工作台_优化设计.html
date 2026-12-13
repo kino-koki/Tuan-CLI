@@ -955,6 +955,19 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 .ecs-rw{font:10.5px var(--font-mono);color:var(--muted);line-height:1.7}
 .ecs-rw b{color:var(--olive);font-weight:600}
 
+/* --- 协作空间面板: 等宽细线/内凹语言, 与 ECS 面板同源 --- */
+.sp-sec{margin-top:16px}
+.sp-row{display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);
+  color:var(--ink-2);padding:5px 8px;border:1px solid var(--line-2);
+  border-radius:var(--r-sm);margin-bottom:4px;background:var(--neu-base)}
+.sp-row b{margin-left:auto;font-weight:500;color:var(--olive);white-space:nowrap}
+.sp-row .dim{color:var(--faint)}
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.sp-stat{font:10.5px var(--font-mono);color:var(--muted);padding:6px 8px;
+  border:1px solid var(--line-2);border-radius:var(--r-sm)}
+.sp-stat b{display:block;color:var(--ink-2);font-size:13px;font-weight:600;margin-bottom:2px}
+.sp-empty{font:10.5px var(--font-mono);color:var(--faint);padding:6px 2px}
+
 /* ---------- 响应式: 手机整页导航 ---------- */
 @media (max-width:1000px){
   .dock{position:fixed;right:0;top:0;bottom:0;width:min(360px,88vw);z-index:22;
@@ -1246,6 +1259,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="tasks">任务</button>
         <button class="dtab" data-panel="approve">审批<span class="n">1</span></button>
         <button class="dtab" data-panel="safe">安全</button>
+        <button class="dtab" data-panel="space">空间</button>
       </div>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
@@ -1371,6 +1385,32 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 
           <div class="lab-note">ECS 是控制平面，隔离仍由 OS 沙箱 / 微虚机执行；面对带内核漏洞的恶意原生代码，
             任何纯软件方案都打不过微虚机 —— 跑不可信代码应把执行面切到微虚机后端。两者叠加，不是替代。</div>
+        </div>
+        <div class="panel" data-panel="space">
+          <div class="d-label">协作空间 · 从黑板到空间</div>
+          <div class="sp-grid" id="spStats">
+            <div class="sp-stat"><b id="spMembers">—</b>成员 / 花名册</div>
+            <div class="sp-stat"><b id="spAgents">—</b>工牌 / Agent</div>
+            <div class="sp-stat"><b id="spTasks">—</b>任务</div>
+            <div class="sp-stat"><b id="spMessages">—</b>消息 / 全量</div>
+            <div class="sp-stat"><b id="spArb">—</b>待人工仲裁</div>
+            <div class="sp-stat"><b id="spDead">—</b>死信 / 未匹配路由</div>
+          </div>
+          <div class="ecs-cross" id="spMeta">SQLite WAL · 真路由 · 三方合并 · trace_id 贯穿</div>
+
+          <div class="sp-sec"><div class="d-label">花名册</div>
+            <div id="spRoster"><div class="sp-empty">离线预览 · 未绑定协作空间</div></div></div>
+          <div class="sp-sec"><div class="d-label">Agent 工牌</div>
+            <div id="spCards"><div class="sp-empty">identity / role / capabilities / data_scope / budget</div></div></div>
+          <div class="sp-sec"><div class="d-label">任务 · 指派 → 执行 → 验收</div>
+            <div id="spTasksList"><div class="sp-empty">一条 trace_id 串起全链路</div></div></div>
+          <div class="sp-sec"><div class="d-label">冲突与仲裁</div>
+            <div id="spConflicts"><div class="sp-empty">三方合并失败才升级人工，两版都保留</div></div></div>
+          <div class="sp-sec"><div class="d-label">事件触发 · 触发 ≠ 决定</div>
+            <div id="spFires"><div class="sp-empty">幂等 · 规则版本 · 高风险人工 gate</div></div></div>
+          <div class="lab-note">方案 A+E 地基：黑板换成 SQLite，假路由换成真路由。
+            方案 B/C/D 为工牌、事件触发、人机共创；Office 区域定位未实现，
+            TeamGroup(共享凭证)与 Space(协作)语义尚未合并。</div>
         </div>
       </div>
     </aside>
@@ -1952,6 +1992,12 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
     if(v==='settings'){openModal();
       $$('.vm-item',viewMenu).forEach(function(x){x.classList.toggle('active',x.dataset.view==='chat')});return}
     if(v==='chat'){toast('工作台视图：对话');return}
+    if(v==='team'&&typeof LINK!=='undefined'&&LINK.live){
+      if(!isNarrow())setDock(true);
+      $$('.dtab').forEach(function(t){t.classList.toggle('active',t.dataset.panel==='space')});
+      $$('.panel').forEach(function(x){x.classList.toggle('active',x.dataset.panel==='space')});
+      toast('协作空间 · 真实花名册与任务看板');return;
+    }
     var names={mh:'动画工作台',team:'团队协作',graph:'数据流图工作台'};
     showViewNote(names[v],v);
   });
@@ -2965,6 +3011,45 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
                 esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
                 '</div></div>':'')+'</div>';
           }).join(''):'<div class="empty">当前无文件改动</div>');
+      }).catch(function(){}),
+      api('/api/space/board').then(function(b){
+        if(!b||!b.roster)return;
+        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        setx('#spMembers',b.roster.length);setx('#spAgents',(b.agents||[]).length);
+        setx('#spTasks',(b.tasks||[]).length);setx('#spMessages',b.messages||0);
+        setx('#spArb',(b.arbitration||[]).length);setx('#spDead',(b.dead_letters||[]).length);
+        setx('#spMeta',(b.schema||'')+' · SQLite WAL · 真路由 · 三方合并 · trace_id');
+        function rows(box,arr,fn){
+          var el=$(box);if(!el)return;
+          el.innerHTML=arr.length?arr.map(fn).join(''):'<div class="sp-empty">暂无</div>';
+        }
+        rows('#spRoster',b.roster,function(m){
+          return '<div class="sp-row">'+esc(m.name||m.id)+' <span class="dim">'+esc(m.role)+
+            '</span><b>'+esc(m.status||'active')+'</b></div>';
+        });
+        rows('#spCards',b.agents||[],function(a){
+          return '<div class="sp-row">'+esc(a.identity||a.id)+' <span class="dim">'+
+            esc((a.capabilities||[]).slice(0,2).join('/'))+'</span><b>'+esc(a.role)+'</b></div>';
+        });
+        rows('#spTasksList',b.tasks||[],function(t){
+          return '<div class="sp-row">'+esc(t.title)+' <span class="dim">→ '+esc(t.assignee||'')+
+            '</span><b>'+esc(t.state)+'</b></div>';
+        });
+        rows('#spConflicts',(b.conflicts||[]).concat(b.arbitration||[]),function(c){
+          return '<div class="sp-row">'+esc(c.key||c.conflict_id)+' <span class="dim">'+
+            esc(c.state||'pending')+'</span><b>'+esc(c.sender_b||c.id||'')+'</b></div>';
+        });
+        rows('#spFires',b.triggers||[],function(f){
+          var pl=f.plan||{};
+          return '<div class="sp-row">'+esc(f.reason||f.trigger_id||'')+' <span class="dim">'+
+            esc(f.rule_version||'')+'</span><b>'+esc(f.state)+'</b></div>';
+        });
+      }).catch(function(){}),
+      api('/api/space/doctor').then(function(d){
+        var el=$('#spMeta');
+        if(el&&d&&d.storage)el.textContent=(d.schema||'')+' · '+d.storage.wal+
+          ' · '+esc((d.storage.cross_process_lock||'').split('+')[0].trim())+
+          ' · ECS '+(d.ecs_linked?'已联动':'未联动');
       }).catch(function(){}),
       api('/api/ecs/doctor').then(function(j){
         if(!j||!j.ok&&!j.planes)return;
