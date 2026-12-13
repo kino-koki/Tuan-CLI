@@ -88,6 +88,7 @@ EXEMPTIONS: dict[tuple[str, str], str] = {
     ("sandbox/egress_allowlist.py", "normalize_domain"): "域名规范化异常 -> None, 白名单按不匹配(拒绝)处理",
     ("sandbox/backends.py", "_sh_ok"): "探测异常 -> False 表示后端不可用, 拒绝方向",
     ("sandbox/backends.py", "_bwrap_available"): "探测异常 -> False 表示后端不可用, 拒绝方向",
+    ("sandbox/manager.py", "_strongbox_enabled"): "opt-in 开关读不到按未开启(显式默认行为不变); 启用后 _execute_strongbox 核心护栏双缺即 terminal_refusal, 不降级裸跑",
     ("sandbox/backends.py", "_jobobject_available"): "探测异常 -> False 表示后端不可用, 拒绝方向",
     ("sandbox/backends.py", "_token_acl_available"): "探测异常 -> False 表示后端不可用, 拒绝方向",
     ("sandbox/filters.py", "_all_benign"): "异常 -> False 表示「非全良性」, 拒绝方向",

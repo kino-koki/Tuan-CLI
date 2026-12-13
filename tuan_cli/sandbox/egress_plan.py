@@ -66,6 +66,8 @@ log = logging.getLogger(__name__)
 STRONG_BACKENDS = frozenset({
     "landlock", "bwrap", "docker", "seatbelt", "jobobject", "syscall",
     "sandbox-exec", "windows-job-object",
+    # ECS Strongbox: 有 netns/seccomp 内核级出网隔离, 同样没有域名级过滤
+    "strongbox",
 })
 # 本地裸跑后端：唯一能可靠连到宿主机回环代理的路径。
 LOCAL_BACKENDS = frozenset({"local", "", "auto", "fallback", "none"})

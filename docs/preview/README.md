@@ -66,7 +66,10 @@ mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_W
 `strongbox-enforced` / `derived-only`，`strongbox.guards` 逐项给 ok/detail；
 `evidence.sandbox_deny_log` 与 `evidence.proxy_access_log` 给条数与
 `chain_ok`。工作台安全面板据此追加一行显示**强隔离档位、已生效护栏与证据链条数**；
-字段缺失时不加这一行，绝不拿演示值填充。强隔离执行器与 fail-closed 规则见
+字段缺失时不加这一行，绝不拿演示值填充。响应还可附带 `wiring`
+（来自 `enforce.doctor()`）：`manager_opt_in` / `default_off` /
+`platforms_not_run`，工作台据此追加一行显示「生产裁决：默认不接管」与三平台
+待跑平台，同样缺字段就不加。强隔离执行器、生产接线与三平台基准装置见
 `docs/ECS_STRONGBOX.md`。
 
 SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /

@@ -85,6 +85,9 @@ DEFAULT_POLICY: dict[str, Any] = {
         "kill_timeout_seconds": 5.0,
         "isolate_copy_threshold": "high",   # 高危以上走 copy-diff-apply
     },
+    # opt-in: local 后端不再裸跑, 改走 ecs.strongbox 真子进程强隔离。
+    # 默认 False = 既有裁决路径不变; 开启后核心护栏双缺时终态拒绝, 不降级裸跑。
+    "strongbox_on_local": False,
 }
 
 # 工具名 → 方法类别 (供信任/计划模式滤网判断"只读")
@@ -400,6 +403,61 @@ class SandboxManager:
         return verdict
 
     # ------------------------------------------------------------ 隔离执行
+    def _strongbox_enabled(self) -> bool:
+        """只认显式开启的布尔 True; 读不到/异常一律按未开启 (不改默认行为)。"""
+        try:
+            return self.policy.get("strongbox_on_local") is True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _execute_strongbox(self, command: str, verdict: Verdict, cwd: str,
+                           timeout: float, backend: str) -> SandboxExecResult:
+        """ISOLATE 裁决 -> strongbox 真子进程强隔离执行。
+
+        与 strongbox 的边界对齐: 禁网裁决用 network="deny", 允许出网用
+        network="allow" (此时 netns/seccomp 不作为核心护栏, 但 cow/NNP/
+        rlimits 仍在)。执行结果转成 SandboxExecResult, 并把 enforced 严格
+        等于 strongbox 的真护栏回执, 绝不把「跑了但没强制」包装成成功。
+        """
+        try:
+            from ..ecs import strongbox  # noqa: WPS433
+            pf = strongbox.StrongboxProfile(
+                network="deny" if not verdict.network else "allow",
+                timeout=float(timeout or 60.0),
+            )
+            box = strongbox.execute(command, cwd, profile=pf,
+                                    guards=strongbox.probe_guards())
+        except Exception as exc:  # noqa: BLE001
+            from ..core.security_utils import safe_exception_text
+            return SandboxExecResult(
+                returncode=-1, backend="strongbox", enforced=False,
+                terminal_refusal=True, decided=True,
+                error="强隔离后端不可用 (fail-closed, 未执行): " +
+                      safe_exception_text(exc))
+        out = SandboxExecResult(
+            stdout=box.stdout, stderr=box.stderr, returncode=box.returncode,
+            backend="strongbox", enforced=bool(box.enforced), decided=True,
+        )
+        out.strongbox_guards = list(box.guards_applied)
+        out.strongbox_unavailable = list(box.guards_unavailable)
+        out.strongbox_observed = list(box.observed)
+        out.strongbox_evidence = dict(box.evidence)
+        if not box.executed or not box.enforced:
+            out.returncode = -1
+            out.enforced = False
+            out.terminal_refusal = True
+            out.error = ("强隔离未生效, fail-closed 拒绝裸跑: " +
+                         "; ".join(box.reasons or []) or
+                         "; ".join(box.guards_unavailable or []) or "核心护栏缺失")
+            try:
+                from ..ecs.strongbox import EvidenceLog  # noqa: WPS433
+                EvidenceLog().append("sandbox_deny", {
+                    "decision": "terminal_refusal", "backend": backend,
+                    "reason": out.error, "command": command[:200]})
+            except Exception:  # noqa: BLE001
+                pass
+        return out
+
     def should_isolate(self, verdict: Verdict) -> bool:
         return bool(verdict.isolate)
 
@@ -428,6 +486,11 @@ class SandboxManager:
         不重复判定。通过后用 broker 生成子进程 env, 敏感变量替换为 sentinel。
         """
         backend = verdict.backend or pick_backend("auto")[0]
+        # opt-in 强隔离接管: backend 一旦变成 strongbox, 出网计划按「有 OS 级
+        # 网络隔离能力」处理 (egress 不再以 local 无能力为由提前拒绝), 而真正的
+        # 出网拒绝由 strongbox 的 netns/seccomp 内核护栏落地, 不是文本层放行。
+        if self._strongbox_enabled():
+            backend = "strongbox"
         # B2: 统一出网/凭据计划 (plan_egress 是所有执行分支的单一出口)
         try:
             plan = plan_egress(verdict, backend, self.policy, dict(os.environ))
@@ -464,7 +527,10 @@ class SandboxManager:
         if backend in ("landlock", "docker"):
             return self._run_provider(backend, command, cwd, timeout, not verdict.network, verdict,
                                       env=env)
-        # local / 其它: 裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受
+        # local / 其它: 默认裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受。
+        # opt-in strongbox_on_local=True 时改走真子进程强隔离, 且强制失败即终态拒绝。
+        if self._strongbox_enabled():
+            return self._execute_strongbox(command, verdict, cwd, timeout, backend)
         try:
             from ..core.proc import run_with_tree_kill
             proc = run_with_tree_kill(

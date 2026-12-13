@@ -89,11 +89,25 @@ class DeliveryGate:
                 not_run = ["读取失败: %s" % type(exc).__name__]
         else:
             not_run = ["freehand.boundary 不可用"]
+        # strongbox 三平台基准装置: 只报告装置状态, 不在此处真跑 12 次子进程,
+        # 也不因装置存在就升级 to resolved (另两台机器仍未跑)。
+        try:
+            from tuan_cli.ecs import box_bench as _bb  # noqa: WPS433
+            _here = _bb.current_platform()
+            sb_facts = {"available": True, "archive_version": _bb.ARCHIVE_VERSION,
+                        "device_platform": _here,
+                        "platforms_not_run": [p for p in _bb.REQUIRED_PLATFORMS
+                                              if p != _here],
+                        "gate": "GATE-BOX-000/002 单平台自评与未跑平台判红"}
+        except Exception as exc:  # noqa: BLE001
+            sb_facts = {"available": False, "reason": type(exc).__name__}
         return Evidence("three_platform", P0_ITEMS[1][1], P0_ITEMS[1][2],
                         "device-ready", {"verified": verified, "not_run": not_run,
                                          "archive_version": "boundary-archive-p0-1",
-                                         "gate": "单平台 stub 自评会被判红"},
+                                         "gate": "单平台 stub 自评会被判红",
+                                         "sandbox_bench": sb_facts},
                         ["darwin/win32 未跑", "外部语料未加载", "真模型未接",
+                         "strongbox 三平台存档仍缺 darwin/win32 实机",
                          "需要公开 模型×任务×厚度 结果矩阵"])
 
     def undo_scope(self) -> Evidence:

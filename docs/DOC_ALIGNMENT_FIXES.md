@@ -321,3 +321,19 @@ append-only JSONL 哈希链，接入 `ProofPlane.verify`；`enforce.doctor()`
 `ecs/strongbox.py`，未解释命中仍 0。详见 `docs/ECS_STRONGBOX.md` 与
 `docs/preview/UI_REVIEW.md`。契约快照、README 生成数字、十语种 key、
 `server.py` 冻结面与默认前端拼装未动；默认出网姿态未改。
+
+## 21. 沙箱生产接线与三平台基准装置
+
+`SandboxManager.DEFAULT_POLICY` 加默认关闭的 `strongbox_on_local`，
+开启后 `_execute_backend` 走 `_execute_strongbox`（core 护栏双缺
+`terminal_refusal`，不退化裸跑）；`egress_plan.STRONG_BACKENDS` 登记
+`strongbox`；`core/sandbox_provider.py` 注册 `StrongboxSandbox`。
+新增 `ecs/box_bench.py`（4 任务×3 次真跑、带 platform 存档、
+`GATE-BOX-*` 判红门禁），`completion/release_gate.py` 的 three_platform
+只并入装置状态、仍 `device-ready / resolved 0/3`。
+`ecs/enforce.doctor()` 加轻量 `wiring` 字段，工作台安全面板追加一行。
+`ecs/box_selftest.py` 扩到八组 71/71，`ecs/selftest.py` 连带通过；
+`scan_failopen.py` 新增一条设计内降级豁免、未解释命中仍 0。
+详见 `docs/ECS_STRONGBOX.md`、`docs/preview/UI_REVIEW.md`。
+契约快照、README 生成数字、十语种 key、`server.py` 冻结面、默认前端拼装
+与默认出网姿态均未改。

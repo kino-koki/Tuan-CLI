@@ -377,6 +377,7 @@ sandbox/egress_allowlist.py                          normalize_domain           
 sandbox/filters.py                                   _all_benign                      29 True     YES        False
 sandbox/filters.py                                   _all_benign                      39 True     YES        False
 sandbox/filters.py                                   _scan_embedded_secrets           58 True     YES        None
+sandbox/manager.py                                   _strongbox_enabled              410 True     YES        False
 self_improve/auto_distiller.py                       _extract_experiences            299 False    NO         []
 self_improve/plugin.py                               _build_distiller                 72 False    YES        None
 self_improve/plugin.py                               feedback                        179 False    NO         False
@@ -535,4 +536,4 @@ web/server_team.py                                   _team_group_store          
 workflow/engine.py                                   _deep_get                        98 False    NO         None
 workflow/engine.py                                   _compare                        393 False    NO         False
 
-TOTAL 532 | 判据模块 34 | 未解释命中 0
+TOTAL 533 | 判据模块 35 | 未解释命中 0

@@ -85,3 +85,60 @@ fork bomb 由 CPU 时间与 wall timeout 双重兜底。
 - 微虚机后端、`landlock_restrict_self` 在有 ABI 的机器上、三平台完整基准仍属后续；
   默认出网姿态、`config.schema.json`、`core/ledger.py` 均未改，不混进"已修"。
 - 面对带内核漏洞的恶意原生代码，ECS 仍是控制平面，需要微虚机执行面叠加。
+
+## 生产裁决路径接线（opt-in）
+
+此前 `SandboxManager._execute_backend` 的 `local` 分支注释明确写着
+"裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受"；而本容器
+`pick_backend("auto")` 返回的就是 `local`。实测发现禁网裁决会被
+`plan_egress` 前置拒绝（`egress fail-closed: 当前后端 local 没有 OS 级出网隔离
+能力`），**允许网络的 ISOLATE 裁决则真的落到裸跑**。
+
+新增策略开关 `sandbox.strongbox_on_local`（`DEFAULT_POLICY` 里默认 `False`）：
+
+- 关闭时：既有裁决路径逐字节不变，egress 前置拒绝照旧；
+- 开启时：`_execute_backend` 把 `backend` 视为 `strongbox`，
+  `egress_plan.STRONG_BACKENDS` 已登记它（有 OS 级出网隔离、无域名级过滤），
+  于是禁网裁决不再被"local 无能力"提前拒掉，而由 strongbox 的
+  netns/seccomp 内核护栏真落地；执行分支改走 `_execute_strongbox`。
+- `_execute_strongbox` 把 `SandboxExecResult.enforced` 严格等于 strongbox 的
+  真护栏回执；`not executed` 或 `not enforced` → `terminal_refusal=True`
+  且 `returncode=-1`，并写一条 `sandbox_deny` 证据。**不会退化成裸跑**。
+
+同时 `core/sandbox_provider.py` 注册 `StrongboxSandbox` 后端：
+`SandboxProvider.create("strongbox")` 可用，`healthcheck()` 只在
+`strongbox.doctor()["tier"] == "strongbox-enforced"` 时返回 available，
+`run()` 同样 fail-closed，`available_backends()` 会把它列进去。
+
+实测：开启后禁网裁决 `backend=strongbox / enforced=True / decided=True`，
+源工作区零改动、差分拿到 `write:box.txt`；允许网络档也走 strongbox 但
+不要求 `net_deny`；伪造探针双缺时 `terminal_refusal=True`、`pwn.txt`
+从未创建。`tests/test_sandbox*.py` 与 `test_fail_closed_regressions.py`
+共 **123 passed**（`--noconftest`），默认行为未回归。
+
+## 三平台基准装置
+
+`tuan_cli/ecs/box_bench.py` 交付**存档格式、真跑装置与判红门禁**，不是三平台结论：
+
+- 固定 4 任务 × 3 次真调 `strongbox.execute`，记 enforced / guards /
+  observed / returncode / elapsed 与耗时方差；
+- `run_platform()` 只允许本机平台，指定别的平台直接返回
+  `unavailable`（"不能在本机为 darwin 生成存档"）；
+- 存档带 `platform`，`assemble()` 把未跑平台显式列 `not_run`；
+- `gate()` 判红：单平台自评 / 无 platform / 无方差 / 无逐次记录 /
+  伪造其它平台数字，一律 `GATE-BOX-*` refused；
+- `doctor()` 给 release_gate 与工作台用的状态摘要（`wiring` 段说明开关与
+  默认关闭），**不真跑 12 次子进程**；`completion/release_gate.py` 的
+  `three_platform()` 只把装置状态并入 facts，仍报 `device-ready`、
+  `resolved 0/3`，不因装置存在就宣称三平台完成。
+
+本机（linux）跑了 12/12 次 enforced，另两平台仍 `not_run`；
+宣称三平台完成被 `GATE-BOX-000/002` 拒绝，伪造 0 方差空存档被
+`GATE-BOX-004/005` 抓到。
+
+## 回归
+
+`python -m tuan_cli.ecs.box_selftest` 扩到**八组 71/71**：
+新增 `wiring2`（16 项，生产接线、开关默认关闭、provider 工厂、
+护栏双缺终态拒绝）与 `bench`（10 项，基准装置与门禁），
+并接入 `ecs.selftest` 尾部。

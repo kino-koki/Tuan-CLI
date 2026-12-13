@@ -3975,6 +3975,13 @@ body.wf-full-open{overflow:hidden}
               on.length+' 项'+(on.length?'（'+esc(on.join(' / '))+'）':'')+
               ' · 证据链 '+n1+' + '+n2+' 条';
           }
+          var wr=j.wiring||d.wiring;
+          if(note&&wr&&wr.manager_opt_in){
+            note.innerHTML+='<br>生产裁决：<b>'+
+              (wr.default_off?'默认不接管':'已接管 local')+'</b> · 开关 '+
+              esc(wr.manager_opt_in)+' · 三平台待跑 '+
+              esc((wr.platforms_not_run||[]).join(' / '));
+          }
         }
       }).catch(feedFail('/api/ecs/doctor')),
       feedApi('/api/ecs/bench').then(function(j){

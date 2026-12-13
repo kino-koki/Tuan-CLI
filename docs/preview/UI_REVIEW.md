@@ -435,3 +435,30 @@ BPF 篡改行被 `verify_chain` 检出；ISOLATE 真执行而 ALLOW/DENY 不执�
 修掉两个实测暴露的真缺陷：BPF 跳转逻辑错误导致所有 syscall 落到
 RET_ERRNO、子进程立刻 segfault；共享 UID 容器里 `RLIMIT_NPROC` 误杀全部
 合法 fork。既有六套自检、四个门禁、五视口与三套全屏复绿。
+
+## 沙箱再进一步：生产接线与三平台基准装置
+
+继续「一直完善好沙箱」，把上一轮的 opt-in 强隔离真正接到生产裁决路径，
+并把「三平台完整基准」从待办变成可跑装置 + 判红门禁。
+`<style>` 仍逐字节等于意见前基底；前端只在 `#ecsProofBox` 的渲染里
+追加一行「生产裁决：默认不接管 · 开关 strongbox_on_local · 三平台待跑
+darwin / win32」，读 `/api/ecs/doctor` 的 `wiring`，字段缺失就不加。
+
+`SandboxManager.DEFAULT_POLICY` 新增默认关闭的 `strongbox_on_local`；
+开启后 `_execute_backend` 把 backend 视为 `strongbox`，
+`egress_plan.STRONG_BACKENDS` 同步登记它，禁网裁决由 netns/seccomp 真落地
+而不是被"local 无能力"提前拒掉；核心护栏双缺 → `terminal_refusal`，
+绝不退化裸跑。`core/sandbox_provider.py` 注册 `StrongboxSandbox` 后端。
+`box_bench.py` 交付 4 任务 × 3 次真跑的带 platform 存档、跨平台伪造拒绝
+与 `GATE-BOX-*` 判红门禁；`release_gate.three_platform()` 只并入装置状态，
+仍报 `device-ready / resolved 0/3`。
+
+修掉一个实测暴露的认知偏差：原以为 local 分支"裸跑"是主缝隙，实际禁网
+裁决已被 `plan_egress` 前置拒绝，真空隙在**允许网络的 ISOLATE 裁决**；
+接线后两者都进 strongbox。`scan_failopen.py` 为 `_strongbox_enabled`
+登记一条设计内降级豁免（opt-in 开关读不到按未开启，启用后由执行层
+fail-closed），未解释命中仍 0。
+
+验证：box_selftest 八组 71/71、ecs.selftest 尾部连带通过、既有沙箱测试
+123 passed（--noconftest）、七套自检与四个门禁全绿；五视口与三套全屏、
+SSE、竞态、404 归因复绿；文档漂移 0。

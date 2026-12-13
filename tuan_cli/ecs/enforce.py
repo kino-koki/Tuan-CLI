@@ -338,6 +338,17 @@ def doctor() -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         sb = {"tier": "unavailable", "error": type(exc).__name__}
         ev_status = {}
+    try:
+        from . import box_bench  # noqa: WPS433
+        _here = box_bench.current_platform()
+        wiring = {"manager_opt_in": "strongbox_on_local", "default_off": True,
+                  "provider": "strongbox", "bench_archive": box_bench.ARCHIVE_VERSION,
+                  "platform": _here,
+                  "platforms_not_run": [x for x in box_bench.REQUIRED_PLATFORMS
+                                        if x != _here],
+                  "note": "默认关闭不接管 local; 开启后核心护栏双缺终态拒绝"}
+    except Exception as exc:  # noqa: BLE001
+        wiring = {"available": False, "reason": type(exc).__name__}
     return {"probe": pr, "enforcement": rep.to_dict(),
             "evidence": {"filesystem": "real sha256 snapshot",
                          "sandbox_deny_log": ev_status.get("sandbox_deny",
@@ -345,6 +356,7 @@ def doctor() -> dict[str, Any]:
                          "proxy_access_log": ev_status.get("proxy_access",
                                                            {"source": "not_initialized"})},
             "strongbox": sb,
+            "wiring": wiring,
             "sandbox_adapter": SandboxAdapter().doctor(),
             "policy_version": POLICY_VERSION,
             "honest_boundary": "探测/创建空 ruleset 均未 restrict_self; 真强制执行由 "

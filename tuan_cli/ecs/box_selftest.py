@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Strongbox 强隔离回归: python -m tuan_cli.ecs.box_selftest
 
-七组断言, 不依赖 netns/Landlock (本容器 EPERM/ENOSYS 也能跑),
+八组断言, 不依赖 netns/Landlock (本容器 EPERM/ENOSYS 也能跑),
 但要求 seccomp 或 netns 至少一条真内核出网护栏, 否则按 fail-closed 判。
 无第三方依赖、无特权、离线可复现。
 """
@@ -138,6 +138,110 @@ def _results() -> tuple[list[dict], int, int]:
         ck("wiring", "deny_never_executes_here",
            e.execute_isolated(vd, workspace=ws)["executed"] is False)
 
+    # ---- G8 生产裁决路径真接线 ------------------------------------------
+    from tuan_cli.sandbox.manager import SandboxManager, DEFAULT_POLICY
+    from tuan_cli.sandbox.verdict import Verdict as _SVerdict
+    from tuan_cli.core.sandbox_provider import SandboxProvider
+    from tuan_cli.sandbox.egress_plan import STRONG_BACKENDS
+    from tuan_cli.ecs import box_bench
+    ws2 = tempfile.mkdtemp(prefix="box-wire-ws-")
+    with open(os.path.join(ws2, "keep.txt"), "w", encoding="utf-8") as fh:
+        fh.write("orig\n")
+    ctx = type("C", (), {"workspace": ws2, "confirm": None})()
+    def _v(network=False):
+        return _SVerdict(isolate=True, network=network, backend="local",
+                       layer="resource")
+    ck("wiring2", "opt_in_default_off",
+       DEFAULT_POLICY.get("strongbox_on_local") is False)
+    ck("wiring2", "egress_plan_knows_strongbox", "strongbox" in STRONG_BACKENDS)
+    m_off = SandboxManager({"enabled": True})
+    r_off = m_off.execute_isolated("echo BARE > bare.txt", _v(), ctx, timeout=6)
+    ck("wiring2", "default_behavior_unchanged",
+       r_off.backend == "local" and r_off.enforced is False,
+       "egress 前置拒绝仍在, 未启用不接管")
+    ck("wiring2", "default_no_source_write",
+       not os.path.exists(os.path.join(ws2, "bare.txt")))
+    m_on = SandboxManager({"enabled": True, "strongbox_on_local": True})
+    r_on = m_on.execute_isolated("echo hi; echo BOX > box.txt", _v(), ctx, timeout=6)
+    ck("wiring2", "opt_in_backend_strongbox", r_on.backend == "strongbox")
+    ck("wiring2", "opt_in_enforced", r_on.enforced is True and r_on.decided is True)
+    ck("wiring2", "opt_in_real_guards",
+       "seccomp_deny" in (getattr(r_on, "strongbox_guards", []) or []) or
+       "netns_deny" in (getattr(r_on, "strongbox_guards", []) or []),
+       str(getattr(r_on, "strongbox_guards", [])))
+    ck("wiring2", "opt_in_source_untouched",
+       sorted(os.listdir(ws2)) == ["keep.txt"] and
+       open(os.path.join(ws2, "keep.txt"), encoding="utf-8").read().strip() == "orig")
+    ck("wiring2", "opt_in_diff_observed",
+       "write:box.txt" in (getattr(r_on, "strongbox_observed", []) or []))
+    r_net = m_on.execute_isolated("echo NET > net.txt", _v(network=True), ctx, timeout=6)
+    ck("wiring2", "allow_network_still_boxed",
+       r_net.backend == "strongbox" and r_net.enforced is True and
+       "net_deny" not in str(getattr(r_net, "strongbox_guards", "")),
+       str(getattr(r_net, "strongbox_guards", [])))
+    _orig_probe = sb.probe_guards
+    sb.probe_guards = lambda: {"probe_ok": True, "platform": "linux", "guards": {
+        "netns": {"ok": False, "detail": "forced"},
+        "seccomp_deny": {"ok": False, "detail": "forced"},
+        "no_new_privs": {"ok": True}, "rlimits": {"ok": True},
+        "landlock": {"ok": False}, "landlock_abi": 0}}
+    r_bad = m_on.execute_isolated("echo PWN > pwn.txt", _v(), ctx, timeout=6)
+    sb.probe_guards = _orig_probe
+    ck("wiring2", "guard_gap_terminal_refusal",
+       r_bad.terminal_refusal is True and r_bad.enforced is False)
+    ck("wiring2", "guard_gap_never_bare_runs",
+       not os.path.exists(os.path.join(ws2, "pwn.txt")))
+    prov = SandboxProvider.create("strongbox")
+    ck("wiring2", "provider_registered", prov.name == "strongbox")
+    ck("wiring2", "provider_healthcheck_real",
+       prov.healthcheck().get("available") is True)
+    if prov.is_available():
+        pr = prov.run("echo PROVIDER", ws2, timeout=6)
+        ck("wiring2", "provider_really_executes",
+           pr.enforced is True and pr.returncode == 0)
+    ck("wiring2", "available_backends_includes",
+       "strongbox" in SandboxProvider.available_backends())
+
+    # ---- G9 三平台基准装置与门禁 ----------------------------------------
+    ck("bench", "cross_platform_forge_refused",
+       box_bench.run_platform("darwin" if box_bench.current_platform() != "darwin"
+                              else "win32")["status"] == "unavailable")
+    local_arch = box_bench.run_platform()
+    ck("bench", "local_archive_real_runs",
+       local_arch["status"] == "measured" and len(local_arch["runs"]) ==
+       len(box_bench.TASKS) * box_bench.REPEATS)
+    ck("bench", "local_archive_has_platform", bool(local_arch.get("platform")))
+    ck("bench", "local_archive_has_variance",
+       (local_arch.get("elapsed_variance_ms") or 0) > 0)
+    rep = box_bench.assemble([local_arch])
+    ck("bench", "not_run_honest",
+       set(rep["platforms_not_run"]) ==
+       set(box_bench.REQUIRED_PLATFORMS) - {local_arch["platform"]})
+    gj = box_bench.gate(rep, claim_complete=True)
+    ck("bench", "single_platform_claim_refused",
+       gj["refused"] is True and gj["allowed"] is False and
+       any("GATE-BOX-000" in x for x in gj["reasons"]))
+    fake = box_bench.assemble([{"platform": "linux", "status": "measured",
+                                "elapsed_variance_ms": 0.0, "runs": []}])
+    ck("bench", "fabricated_archive_detected",
+       any("GATE-BOX-004" in x or "GATE-BOX-005" in x
+           for x in box_bench.gate(fake, True)["reasons"]))
+    dd = box_bench.doctor()
+    ck("bench", "doctor_wiring_honest",
+       dd["wiring"]["manager_opt_in"] == "strongbox_on_local" and
+       dd["wiring"]["adapter_exec"] is True and
+       len(dd["platforms_not_run"]) == 2)
+    from tuan_cli.completion.release_gate import DeliveryGate
+    rg = DeliveryGate().check(claims={"three_platform": "resolved"})
+    ck("bench", "release_gate_still_blocks",
+       rg.get("refused") is True and
+       any("GATE-002" in x for x in rg.get("reasons", [])))
+    te = DeliveryGate().three_platform()
+    ck("bench", "release_gate_device_ready_only",
+       te.status == "device-ready" and
+       te.facts.get("sandbox_bench", {}).get("available") is True)
+    shutil.rmtree(ws2, ignore_errors=True)
+
     # ---- G6 既有 ECS 回归不回归 -----------------------------------------
     bench = ecs_bench()
     ck("compat", "ecs_bench_all_green", bench["failed"] == 0,
@@ -166,7 +270,7 @@ def main() -> None:
                 print("     FAIL", x["name"], x["detail"])
     print("  TOTAL %d/%d" % (passed, total))
     assert passed == total, "强隔离回归有失败项"
-    print("\nOK: 七组全通过")
+    print("\nOK: 八组全通过")
 
 
 if __name__ == "__main__":
