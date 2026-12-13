@@ -191,3 +191,14 @@ API 契约快照、README 生成数字块、十语种 key 未动。
 `docs/preview/README.md` 与 `docs/README.md` 索引补齐。
 五视口实拍零溢出零 JS 错误，注入式异常态与空态点击均验证；
 API 契约快照、README 生成数字块、十语种 key 未动。
+
+## 10. 回退轮次：评审驱动视觉改造撤销，只保留最小信息改进
+
+`docs/preview/工作台_优化设计.html` 与 `tuan_cli/web/_frontend_preview.py`
+回到「用户发评审意见前的原版」(`a98c0a3`)：撤销对比度 token、H1/welcome 几何、
+图标统一、starter/sb-new 外观、深色 token 全部改动（根因：粒子字形被压扁并
+与 H1 重叠、四级文字层级塌成两级）。保留四项无视觉副作用的改进：右栏三数 +
+六折叠且异常才展开、状态色新类、去内部黑话与 chips 文案统一、左栏空态示例。
+原版 CSS 是新版严格前缀（仅追加 1449 字节新类），DOM/JS 只动办公面板、
+四个 chips 文本与空态 fallback。`docs/preview/UI_REVIEW.md` 重写为回退记录。
+五视口零溢出零 JS 错误，异常态/空态点击均验证；契约快照、生成数字、语料 key 未动。
