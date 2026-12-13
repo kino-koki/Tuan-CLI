@@ -1177,70 +1177,100 @@ body[data-workmode="team"] .mode-key.active{color:var(--info)}
 body[data-workmode="cowork"] .mode-key.active{color:var(--warn)}
 body[data-workmode="comfy"] .mode-key.active{color:var(--olive)}
 
-/* ---- Comfy 节点工作台（新增类，不改以上任何既有规则） ---- */
-.cf-board{max-width:1080px;margin:0 auto;padding:var(--sp-6) 0 var(--sp-7)}
-.cf-top{display:flex;align-items:center;gap:var(--sp-3)}
-.cf-top h3{font:600 18px/1.5 var(--font-display);color:var(--ink)}
-.cf-sub{font-size:11.5px;color:var(--muted);margin:var(--sp-2) 0 var(--sp-4)}
-.cf-tools{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-3)}
-.cf-tools select,.cf-form select,.cf-form input,.cf-board textarea{
+/* ---- Comfy 全屏完整工作台（新增类，不改以上任何既有规则） ---- */
+.cf-full{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;
+  background:var(--canvas);color:var(--ink);font-family:var(--font-ui)}
+body.cf-full-open{overflow:hidden}
+.cf-bar{height:48px;flex:none;display:flex;align-items:center;gap:var(--sp-2);
+  padding:0 var(--sp-3);border-bottom:1px solid var(--line-2);background:var(--glass-2)}
+.cf-brand{font:600 12px var(--font-mono);letter-spacing:.08em;color:var(--olive);white-space:nowrap}
+.cf-brand span{color:var(--faint);margin:0 2px}
+.cf-gid{font:11.5px var(--font-mono);color:var(--ink);background:var(--surface);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-1) var(--sp-2);width:130px}
+.cf-bar-tools{display:flex;align-items:center;gap:var(--sp-2)}
+.cf-bar select,.cf-form select,.cf-form input,.cf-filter,.cf-full textarea{
   font:11.5px var(--font-ui);color:var(--ink);background:var(--surface);
-  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-2)}
-.cf-board textarea{width:100%;font-family:var(--font-mono);font-size:11px;
-  line-height:1.6;resize:vertical;box-sizing:border-box}
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2)}
+.cf-bar select{font-family:var(--font-mono);font-size:11px;max-width:220px}
+.cf-filter{width:100%;box-sizing:border-box;margin-bottom:var(--sp-2)}
+.cf-full textarea{width:100%;box-sizing:border-box;font-family:var(--font-mono);
+  font-size:11px;line-height:1.6;resize:vertical}
+.cf-sp{flex:1}
 .cf-btn{font:11.5px var(--font-ui);color:var(--ink-2);background:var(--glass-soft);
   border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-3);
-  cursor:pointer;text-decoration:none}
+  cursor:pointer;text-decoration:none;white-space:nowrap}
 .cf-btn:hover{border-color:var(--accent);color:var(--olive)}
 .cf-btn.primary{background:var(--olive);color:var(--canvas);font-weight:600;border-color:var(--olive)}
 .cf-btn.danger{color:var(--danger)}
-.cf-sp{flex:1}
-.cf-grid{display:grid;grid-template-columns:160px 1fr 260px;gap:var(--sp-2);
-  align-items:stretch;min-height:340px}
-.cf-palette,.cf-inspector,.cf-canvas-wrap{border:1px solid var(--line-2);
-  border-radius:var(--r-sm);background:var(--glass-soft);min-width:0}
-.cf-palette,.cf-inspector{padding:var(--sp-3);max-height:420px;overflow-y:auto}
-.cf-palette h4,.cf-sec h4{font:600 11px/1.6 var(--font-mono);letter-spacing:.04em;
-  color:var(--faint);margin:0 0 var(--sp-2)}
-.cf-gt{font:10px var(--font-mono);color:var(--faint);margin:var(--sp-3) 0 var(--sp-1)}
+.only-narrow{display:none}
+.cf-body{flex:1;min-height:0;display:grid;grid-template-columns:200px 1fr 290px}
+.cf-left,.cf-right{border-right:1px solid var(--line-2);background:var(--glass-soft);
+  overflow-y:auto;padding:var(--sp-3);min-width:0}
+.cf-right{border-right:0;border-left:1px solid var(--line-2)}
+.cf-lsec,.cf-rsec{margin-bottom:var(--sp-5)}
+.cf-lsec h4,.cf-rsec h4{font:600 10.5px/1.6 var(--font-mono);letter-spacing:.05em;
+  color:var(--faint);margin:0 0 var(--sp-2);padding-bottom:var(--sp-1);
+  border-bottom:1px solid var(--line)}
+.cf-gt{font:10px var(--font-mono);letter-spacing:.04em;color:var(--olive);
+  margin:var(--sp-3) 0 var(--sp-1)}
+.cf-gt.g1{color:var(--warn)}.cf-gt.g2{color:var(--info)}
+.cf-gt.g3{color:var(--accent)}.cf-gt.g4{color:var(--muted)}.cf-gt.g5{color:var(--danger)}
 .cf-add{display:block;width:100%;text-align:left;font:10.5px var(--font-mono);
   color:var(--ink-2);background:var(--surface);border:1px solid var(--line);
   border-radius:var(--r-xs);padding:var(--sp-1) var(--sp-2);margin-bottom:var(--sp-1);cursor:pointer}
 .cf-add:hover{border-color:var(--accent);color:var(--olive)}
-.cf-canvas-wrap{position:relative;overflow:auto;min-height:340px}
-.cf-svg{position:absolute;inset:0;width:100%;height:100%;min-width:900px;min-height:340px;pointer-events:none}
-.cf-edge{fill:none;stroke:var(--muted);stroke-width:1.4;pointer-events:stroke;cursor:pointer}
-.cf-edge:hover{stroke:var(--danger)}
-.cf-nodes{position:relative;width:900px;min-height:340px}
-.cf-node{position:absolute;width:186px;background:var(--surface);
-  border:1px solid var(--line-2);border-radius:var(--r-sm);box-shadow:var(--neu-up-sm)}
-.cf-node.sel{border-color:var(--accent);box-shadow:var(--neu-in)}
+.cf-stage{position:relative;overflow:hidden;min-width:0;
+  background-color:#171a14;
+  background-image:linear-gradient(rgba(160,175,130,.07) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(160,175,130,.07) 1px,transparent 1px),
+    radial-gradient(circle at 50% 40%,rgba(95,107,67,.10),transparent 70%);
+  background-size:24px 24px,24px 24px,100% 100%}
+.cf-viewport{position:absolute;left:0;top:0;width:2400px;height:1600px;
+  transform-origin:0 0;will-change:transform}
+.cf-svg{position:absolute;inset:0;width:2400px;height:1600px;pointer-events:none}
+.cf-edge{fill:none;stroke:#9aa878;stroke-width:2;pointer-events:stroke;cursor:pointer;opacity:.85}
+.cf-edge:hover{stroke:var(--danger);opacity:1}
+.cf-nodes{position:absolute;inset:0}
+.cf-node{position:absolute;width:200px;background:var(--surface);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);
+  box-shadow:0 6px 18px rgba(10,14,8,.35);color:var(--ink)}
+.cf-node.sel{border-color:var(--olive);box-shadow:0 0 0 2px rgba(95,107,67,.45)}
 .cf-nh{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2);
-  border-bottom:1px solid var(--line);cursor:grab;user-select:none}
-.cf-nh b{font:600 11px var(--font-mono);color:var(--ink);flex:1;
+  border-bottom:1px solid var(--line);cursor:grab;user-select:none;
+  background:var(--olive);border-radius:var(--r-sm) var(--r-sm) 0 0}
+.cf-node.g0 .cf-nh{background:var(--olive)}
+.cf-node.g1 .cf-nh{background:#8a7238}
+.cf-node.g2 .cf-nh{background:#4d6250}
+.cf-node.g3 .cf-nh{background:#5c6350}
+.cf-node.g4 .cf-nh{background:#6a6a5c}
+.cf-node.g5 .cf-nh{background:#7a4a42}
+.cf-nh b{font:600 10.5px var(--font-mono);color:#fff;flex:1;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cf-nid{font:9.5px var(--font-mono);color:var(--faint)}
-.cf-ports{display:flex;justify-content:space-between;gap:var(--sp-2);padding:var(--sp-2)}
-.cf-in,.cf-out{display:grid;gap:var(--sp-1)}
-.cf-port{font:9.5px var(--font-mono);color:var(--ink-2);background:var(--sunken);
-  border:1px solid var(--line);border-radius:var(--r-xs);padding:1px var(--sp-1);cursor:crosshair}
-.cf-port:hover{border-color:var(--accent);color:var(--olive)}
+.cf-nid{font:9px var(--font-mono);color:rgba(255,255,255,.65)}
+.cf-nbody{display:flex;justify-content:space-between;gap:var(--sp-2);padding:var(--sp-2)}
+.cf-col{display:grid;gap:2px;min-width:0}
+.cf-col.out{text-align:right}
+.cf-port{display:flex;align-items:center;gap:var(--sp-1);font:10px var(--font-mono);
+  color:var(--ink-2);cursor:crosshair;line-height:19px}
+.cf-port.out{justify-content:flex-end}
+.cf-port i{width:9px;height:9px;border-radius:50%;background:var(--muted);
+  border:1px solid var(--surface);flex:none}
+.cf-port.out i{background:var(--olive)}
+.cf-port:hover i{background:var(--warn);box-shadow:0 0 0 2px rgba(184,214,64,.35)}
+.cf-port:hover{color:var(--olive)}
 .cf-none{font:9.5px var(--font-mono);color:var(--faint)}
+.cf-params{font:9.5px/1.6 var(--font-mono);color:var(--faint);
+  border-top:1px solid var(--line);padding:var(--sp-1) var(--sp-2);white-space:normal}
+.cf-zoom{position:absolute;left:var(--sp-3);bottom:var(--sp-3);display:flex;
+  align-items:center;gap:var(--sp-1);padding:var(--sp-1);border-radius:var(--r-sm);
+  border:1px solid var(--line-2);background:var(--glass-2)}
+.cf-zoom span{font:10px var(--font-mono);color:var(--muted);min-width:38px;text-align:center}
+.cf-hint{position:absolute;right:var(--sp-3);bottom:var(--sp-3);font:10px var(--font-mono);
+  color:rgba(230,235,215,.55);pointer-events:none}
 .cf-kv{font:10.5px/1.7 var(--font-ui);color:var(--muted)}
-.cf-sec{margin:0 0 var(--sp-3)}
 .cf-btns{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin:var(--sp-2) 0}
-.cf-logs{max-height:120px;overflow:auto;margin:var(--sp-2) 0}
-.cf-log{display:flex;justify-content:space-between;font:10px var(--font-mono);
-  color:var(--ink-2);border-top:1px solid var(--line);padding:var(--sp-1) 0}
-.cf-log b.ok{color:var(--olive)}.cf-log b.bad{color:var(--danger)}
-.cf-result{font:10px/1.6 var(--font-mono);color:var(--ink-2);background:var(--sunken);
-  border-radius:var(--r-xs);padding:var(--sp-2);max-height:150px;overflow:auto;white-space:pre-wrap}
-.cf-err{font:10.5px/1.7 var(--font-ui);color:var(--danger);padding:var(--sp-2) 0}
-.cf-lower{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-3);margin-top:var(--sp-4)}
-.cf-lower .cf-sec{border:1px solid var(--line-2);border-radius:var(--r-sm);
-  background:var(--glass-soft);padding:var(--sp-3)}
 .cf-form{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-2)}
-.cf-form input{flex:1;min-width:120px}
+.cf-form input{flex:1;min-width:110px}
 .cf-jobs{display:grid;gap:var(--sp-1)}
 .cf-job{display:flex;align-items:center;gap:var(--sp-2);font:10.5px var(--font-mono);
   color:var(--ink-2);border-top:1px solid var(--line);padding:var(--sp-1) 0}
@@ -1248,21 +1278,41 @@ body[data-workmode="comfy"] .mode-key.active{color:var(--olive)}
 .cf-job b.ok{color:var(--olive)}.cf-job b.warn{color:var(--warn)}.cf-job b.bad{color:var(--danger)}
 .cf-x{font:12px var(--font-mono);color:var(--danger);background:transparent;
   border:1px solid var(--line-2);border-radius:var(--r-xs);cursor:pointer;text-decoration:none}
-.cf-msg{font:10.5px/1.7 var(--font-mono);color:var(--muted);border-top:1px solid var(--line);
-  padding:var(--sp-2) 0}
+.cf-logs{max-height:110px;overflow:auto;margin:var(--sp-2) 0}
+.cf-log{display:flex;justify-content:space-between;font:10px var(--font-mono);
+  color:var(--ink-2);border-top:1px solid var(--line);padding:var(--sp-1) 0}
+.cf-log b.ok{color:var(--olive)}.cf-log b.bad{color:var(--danger)}
+.cf-result{font:10px/1.6 var(--font-mono);color:var(--ink-2);background:var(--sunken);
+  border-radius:var(--r-xs);padding:var(--sp-2);max-height:140px;overflow:auto;white-space:pre-wrap}
+.cf-err{font:10.5px/1.7 var(--font-ui);color:var(--danger);padding:var(--sp-2) 0}
+.cf-status{height:30px;flex:none;display:flex;align-items:center;gap:var(--sp-3);
+  padding:0 var(--sp-3);border-top:1px solid var(--line-2);background:var(--glass-2)}
+.cf-msg{font:10.5px/1.7 var(--font-mono);color:var(--muted);flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cf-msg.ok{color:var(--olive)}
-body[data-workmode="comfy"] .wm-head,
-body[data-workmode="comfy"] .wm-sub,
-body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
 @media (max-width:820px){
-  .cf-board{padding:var(--sp-4) var(--sp-3)}
-  .cf-grid{grid-template-columns:1fr;min-height:0}
-  .cf-palette{max-height:150px}
-  .cf-inspector{max-height:none}
-  .cf-canvas-wrap{min-height:260px}
-  .cf-nodes{min-height:260px}
-  .cf-svg{min-height:260px}
-  .cf-lower{grid-template-columns:1fr}
+  .cf-brand{display:none}
+  .cf-bar-tools{display:none;position:absolute;top:48px;right:var(--sp-2);z-index:8;
+    flex-direction:column;align-items:stretch;gap:var(--sp-1);padding:var(--sp-2);
+    border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--glass-2);
+    box-shadow:0 10px 30px rgba(10,14,8,.35)}
+  .cf-bar-tools.open{display:flex}
+  .cf-bar-tools .cf-gid,.cf-bar-tools select{width:100%;max-width:none;box-sizing:border-box}
+  .cf-body{grid-template-columns:1fr}
+  .cf-left,.cf-right{position:absolute;top:48px;bottom:30px;z-index:5;
+    width:min(300px,86vw);box-shadow:0 10px 30px rgba(10,14,8,.4)}
+  .cf-left{left:0;transform:translateX(-100%)}
+  .cf-right{right:0;left:auto;transform:translateX(100%)}
+  .cf-left.open,.cf-right.open{transform:none}
+  body.cf-drawer-open .cf-stage::after{content:"";position:absolute;inset:0;z-index:4;
+    background:rgba(12,16,10,.45)}
+  .only-narrow{display:inline-block}
+  .cf-bar{gap:var(--sp-1);padding:0 var(--sp-2)}
+  .cf-gid{width:88px}
+  .cf-bar select{max-width:120px}
+  .cf-bar .cf-btn{padding:var(--sp-1) var(--sp-2);font-size:10.5px}
+  .cf-hint{display:none}
+  .cf-status>.cf-kv:last-child{display:none}
 }
 </style>
 </head>
@@ -3909,9 +3959,14 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
       $$('.dtab').forEach(function(t){t.classList.toggle('active',t.dataset.panel===panel)});
       $$('.panel').forEach(function(x){x.classList.toggle('active',x.dataset.panel===panel)});
     }
+    cfFullClose();
     if(wm==='chat'){
       if($('#wmBoard'))$('#wmBoard').remove();
       heroMode(true);toast('工作台模式：对话');return;
+    }
+    if(wm==='comfy'){
+      cfFullOpen();
+      toast('Comfy 全屏工作台 · 权限未变');return;
     }
     openWorkModeBoard(wm);
     toast('工作台模式：'+WM_SPEC[wm].badge+' · 权限未变');
@@ -3988,19 +4043,19 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
       }).catch(feedFail('/api/office/doctor'));
       return;
     }
-    if(wm==='comfy'){cfInit(seq,put);return;}
+    if(wm==='comfy'){cfFullOpen();return;}
   }
 
+
   /* =================================================================
-     Comfy 工作台 —— 真正可操作的 ComfyUI 式节点编辑器
+     Comfy 全屏工作台 —— ComfyUI 式完整节点工作台
      -----------------------------------------------------------------
-     节点族取自仓库 tuan_cli/web/comfy_nodes.py::COMFY_NODE_TYPES 与
-     graph_api.py::suite_exec_fn 分发类型；所有按钮都调 server.py 冻结面内
-     的真端点（graph 保存/校验/运行、media 队列、mh 项目与渲染），
-     不返回假成功，失败由 toast + feed 状态条如实显示。
+     骨架: 自有顶栏 / 左节点库+工作流 / 无限网格画布(缩放·平移·端口连线)
+           / 右检查器+队列+动画项目 / 底部状态栏。
+     节点族取自 comfy_nodes.COMFY_NODE_TYPES 与 graph_api.suite_exec_fn;
+     所有按钮调用 server.py 冻结面真端点, 失败如实显示, 不伪造成功。
      ================================================================= */
   var CF_TYPES=[
-    /* --- 内置数据流/媒体节点 (graph_api.suite_exec_fn) --- */
     ['text','数据流',{content:'青小团'},[],[ 'out']],
     ['identity','数据流',{},['in'],['out']],
     ['concat','数据流',{separator:' · '},['a','b'],['out']],
@@ -4012,7 +4067,6 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
     ['audio_music','媒体生成',{prompt:''},['in'],['out']],
     ['video_encode','媒体生成',{fps:30},['in'],['out']],
     ['media_save','媒体生成',{name:''},['in'],['out']],
-    /* --- ComfyUI 式可组合管线 (comfy_nodes.COMFY_NODE_TYPES) --- */
     ['checkpoint_loader','Comfy 管线',{provider:'auto',model:''},[],['model']],
     ['clip_text_encode','Comfy 管线',{positive:'',negative:''},[],['cond']],
     ['latent_empty','Comfy 管线',{width:1024,height:1024,batch:1},[],['latent']],
@@ -4038,6 +4092,8 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
   var CF={nodes:[],edges:[],seq:0,sel:null,link:null,gid:'comfy-flow',
           presets:[],models:null,timer:null,projects:[],templates:[],mhStatus:{},
           lastRun:null,mediaJobs:[],mhJobs:[],runs:[]};
+  var CFV={tx:40,ty:30,k:1};
+  var CF_GROUPS=['数据流','媒体生成','Comfy 管线','图像操作','输出','视频编辑'];
   function cfType(t){for(var i=0;i<CF_TYPES.length;i++)
     if(CF_TYPES[i][0]===t)return CF_TYPES[i];return null}
   function cfNode(id,t,x,y){
@@ -4056,9 +4112,9 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
   function cfLoadData(data){
     CF.nodes=[];CF.edges=[];CF.sel=null;CF.link=null;
     (data.nodes||[]).forEach(function(n,i){
-      var t=n.ntype||n.type||'text',d=cfType(t);
+      var t=n.ntype||n.type||'text';
       var node=cfNode(n.node_id||n.id||('n'+(i+1)),t,
-        36+(i%4)*210,30+Math.floor(i/4)*112);
+        60+(i%4)*240,60+Math.floor(i/4)*150);
       node.params=JSON.parse(JSON.stringify(n.params||{}));
       if(n.inputs&&n.inputs.length)node.inputs=n.inputs.map(function(p){return p.name||p});
       if(n.outputs&&n.outputs.length)node.outputs=n.outputs.map(function(p){return p.name||p});
@@ -4066,22 +4122,41 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
     });
     (data.edges||[]).forEach(function(e){CF.edges.push({s:e.src_node,
       sp:e.src_port,d:e.dst_node,dp:e.dst_port})});
-    cfRender();
+    cfViewReset();cfRender();
   }
   function cfEsc(x){return esc(String(x==null?'':x))}
+  function cfViewApply(){
+    var v=$('#cfViewport');
+    if(v)v.style.transform='translate('+CFV.tx+'px,'+CFV.ty+'px) scale('+CFV.k+')';
+    var z=$('#cfZoomVal');if(z)z.textContent=Math.round(CFV.k*100)+'%';
+  }
+  function cfViewReset(){CFV.tx=40;CFV.ty=30;CFV.k=1;cfViewApply()}
   function cfRenderNodes(){
     var box=$('#cfNodes');if(!box)return;
     box.innerHTML=CF.nodes.map(function(n){
-      return '<div class="cf-node'+(CF.sel===n.id?' sel':'')+'" data-id="'+cfEsc(n.id)+
+      var g=cfType(n.ntype)?cfType(n.ntype)[1]:'其他';
+      var gi=Math.max(0,CF_GROUPS.indexOf(g));
+      var pk=Object.keys(n.params||{}).slice(0,3).map(function(k){
+        return cfEsc(k)+': '+cfEsc(String(n.params[k]).slice(0,20))}).join('<br>');
+      return '<div class="cf-node g'+gi+(CF.sel===n.id?' sel':'')+'" data-id="'+cfEsc(n.id)+
         '" style="left:'+n.x+'px;top:'+n.y+'px">'+
         '<div class="cf-nh" data-drag="'+cfEsc(n.id)+'"><b>'+cfEsc(n.ntype)+'</b>'+
         '<span class="cf-nid">'+cfEsc(n.id)+'</span></div>'+
-        '<div class="cf-ports"><div class="cf-in">'+
-        (n.inputs.length?n.inputs.map(function(p){return '<button class="cf-port in" data-in="'+cfEsc(n.id)+'" data-port="'+cfEsc(p)+'">'+cfEsc(p)+'</button>'}).join(''):'<span class="cf-none">源节点</span>')+
-        '</div><div class="cf-out">'+
-        (n.outputs.length?n.outputs.map(function(p){return '<button class="cf-port out" data-out="'+cfEsc(n.id)+'" data-port="'+cfEsc(p)+'">'+cfEsc(p)+'</button>'}).join(''):'<span class="cf-none">终点</span>')+
-        '</div></div></div>';
+        '<div class="cf-nbody">'+
+        '<div class="cf-col in">'+
+        (n.inputs.length?n.inputs.map(function(p){return '<div class="cf-port in" data-in="'+
+          cfEsc(n.id)+'" data-port="'+cfEsc(p)+'"><i></i><span>'+cfEsc(p)+'</span></div>'}).join(''):
+          '<span class="cf-none">源节点</span>')+'</div>'+
+        '<div class="cf-col out">'+
+        (n.outputs.length?n.outputs.map(function(p){return '<div class="cf-port out" data-out="'+
+          cfEsc(n.id)+'" data-port="'+cfEsc(p)+'"><span>'+cfEsc(p)+'</span><i></i></div>'}).join(''):
+          '<span class="cf-none">终点</span>')+'</div></div>'+
+        (pk?'<div class="cf-params">'+pk+'</div>':'')+'</div>';
     }).join('');
+  }
+  function cfPortXY(node,dir,port){
+    var i=dir==='out'?Math.max(0,node.outputs.indexOf(port)):Math.max(0,node.inputs.indexOf(port));
+    return {x:dir==='out'?node.x+200:node.x,y:node.y+44+i*21};
   }
   function cfRenderEdges(){
     var svg=$('#cfSvg');if(!svg)return;
@@ -4090,35 +4165,35 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
       var a=null,b=null;
       CF.nodes.forEach(function(n){if(n.id===e.s)a=n;if(n.id===e.d)b=n});
       if(!a||!b)return;
-      var ai=Math.max(0,a.outputs.indexOf(e.sp)),bi=Math.max(0,b.inputs.indexOf(e.dp));
-      var x1=a.x+186,y1=a.y+42+ai*18,x2=b.x,y2=b.y+42+bi*18;
-      var dx=Math.max(28,Math.abs(x2-x1)*.45);
-      var p=document.createElementNS('http://www.w3.org/2000/svg','path');
-      p.setAttribute('class','cf-edge');p.setAttribute('data-edge',String(i));
-      p.setAttribute('d','M '+x1+' '+y1+' C '+(x1+dx)+' '+y1+', '+(x2-dx)+' '+y2+', '+x2+' '+y2);
-      svg.appendChild(p);
+      var p1=cfPortXY(a,'out',e.sp),p2=cfPortXY(b,'in',e.dp);
+      var dx=Math.max(40,Math.abs(p2.x-p1.x)*.45);
+      var el=document.createElementNS('http://www.w3.org/2000/svg','path');
+      el.setAttribute('class','cf-edge');el.setAttribute('data-edge',String(i));
+      el.setAttribute('d','M '+p1.x+' '+p1.y+' C '+(p1.x+dx)+' '+p1.y+', '+
+        (p2.x-dx)+' '+p2.y+', '+p2.x+' '+p2.y);
+      svg.appendChild(el);
     });
   }
   function cfRenderInspector(){
     var box=$('#cfInspect');if(!box)return;
     var n=CF.sel?CF.nodes.filter(function(x){return x.id===CF.sel})[0]:null;
-    var selHtml=n?
-      '<div class="cf-sec"><h4>节点 · '+cfEsc(n.ntype)+'</h4>'+
-      '<div class="cf-kv">id '+cfEsc(n.id)+' · 入 '+n.inputs.length+' / 出 '+n.outputs.length+'</div>'+
+    var selHtml='<div class="cf-rsec"><h4>节点属性</h4>'+(n?
+      '<div class="cf-kv">'+cfEsc(n.ntype)+' · '+cfEsc(n.id)+' · 入 '+
+        n.inputs.length+' / 出 '+n.outputs.length+'</div>'+
       '<textarea id="cfParams" rows="7" spellcheck="false">'+cfEsc(JSON.stringify(n.params,null,2))+'</textarea>'+
       '<div class="cf-btns"><button class="cf-btn" data-act="apply">应用参数</button>'+
-      '<button class="cf-btn danger" data-act="delNode">删除节点</button></div></div>':
-      '<div class="cf-sec"><h4>检查器</h4><div class="cf-kv">点节点编辑参数；点输出口再点输入口连边，点连线删除。</div></div>';
+      '<button class="cf-btn danger" data-act="delNode">删除节点</button></div>':
+      '<div class="cf-kv">点画布上的节点编辑参数；点输出圆点再点输入圆点连边。</div>')+'</div>';
     var run=CF.lastRun;
-    var runHtml='<div class="cf-sec"><h4>运行结果</h4>'+
+    var runHtml='<div class="cf-rsec"><h4>运行结果</h4>'+
       (run?(run.error?'<div class="cf-err">'+cfEsc(run.error)+'</div>':
         '<div class="cf-kv">'+run.logs.length+' 个节点 · '+
         run.logs.filter(function(l){return l.status==='completed'}).length+' 完成</div>'+
         '<div class="cf-logs">'+run.logs.map(function(l){
           return '<div class="cf-log"><span>'+cfEsc(l.node_id)+'</span><b class="'+
             (l.status==='failed'?'bad':'ok')+'">'+cfEsc(l.status)+'</b></div>'}).join('')+'</div>'+
-        '<pre class="cf-result">'+cfEsc(JSON.stringify(run.results,null,2).slice(0,1400))+'</pre>'):
-        '<div class="cf-kv">点「运行」真执行当前图；结果、逐节点状态与错误都来自 /api/graph/run。</div>')+'</div>';
+        '<pre class="cf-result">'+cfEsc(JSON.stringify(run.results,null,2).slice(0,1200))+'</pre>'):
+        '<div class="cf-kv">点顶栏「运行队列」真执行当前图；逐节点状态与错误来自 /api/graph/run。</div>')+'</div>';
     box.innerHTML=selHtml+runHtml;
   }
   function cfRender(){
@@ -4132,88 +4207,141 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
   }}
   function cfOk(msg){var box=$('#cfMsg');if(box){box.textContent=msg;box.className='cf-msg ok'}}
   function cfBusy(msg){var box=$('#cfMsg');if(box){box.textContent=msg;box.className='cf-msg'}}
+
+  /* ---------- 全屏工作台 DOM ---------- */
   function cfShell(){
-    var groups=[];CF_TYPES.forEach(function(t){if(groups.indexOf(t[1])<0)groups.push(t[1])});
-    return '<div class="cf-board" id="cfBoard">'+
-      '<div class="cf-top"><h3>Comfy · 节点视频工作台</h3>'+
-      '<span class="badge olive">真实端点</span></div>'+
-      '<p class="cf-sub">节点族来自仓库 comfy_nodes / graph_api；保存、校验、运行、渲染全部走 server.py 冻结面。</p>'+
-      '<div class="cf-tools">'+
+    return '<div class="cf-full" id="cfFull">'+
+      '<header class="cf-bar">'+
+      '<button class="cf-btn" data-act="exit" title="回到对话">← 对话</button>'+
+      '<span class="cf-brand">TUAN<span>/</span>COMFY</span>'+
+      '<span class="cf-sp"></span>'+
+      '<button class="cf-btn only-narrow" data-act="lib">节点库</button>'+
+      '<button class="cf-btn only-narrow" data-act="insp">属性</button>'+
+      '<button class="cf-btn only-narrow" data-act="more">⋯</button>'+
+      '<div class="cf-bar-tools" id="cfBarTools">'+
+      '<select id="cfModeSel" title="切换工作台模式"><option value="chat">对话</option>'+
+      '<option value="team">Team</option><option value="cowork">Cowork</option>'+
+      '<option value="comfy" selected>Comfy</option></select>'+
+      '<input id="cfGid" class="cf-gid" value="'+cfEsc(CF.gid)+'" title="工作流 id">'+
       '<select id="cfPreset" title="预置图"><option value="">载入预置图…</option></select>'+
-      '<button class="cf-btn primary" data-act="run">▶ 运行图</button>'+
-      '<button class="cf-btn" data-act="force">强制重跑</button>'+
       '<button class="cf-btn" data-act="save">保存</button>'+
       '<button class="cf-btn" data-act="validate">校验</button>'+
-      '<span class="cf-sp"></span><span id="cfCount" class="cf-kv">0 节点 / 0 连线</span></div>'+
-      '<div class="cf-grid">'+
-      '<div class="cf-palette"><h4>节点族 · 点击添加</h4>'+
-      groups.map(function(g){return '<div class="cf-group"><div class="cf-gt">'+cfEsc(g)+'</div>'+
-        CF_TYPES.filter(function(t){return t[1]===g}).map(function(t){
-          return '<button class="cf-add" data-add="'+cfEsc(t[0])+'">'+cfEsc(t[0])+'</button>'}).join('')+'</div>'}).join('')+
-      '</div>'+
-      '<div class="cf-canvas-wrap"><svg id="cfSvg" class="cf-svg"></svg><div id="cfNodes" class="cf-nodes"></div></div>'+
-      '<div class="cf-inspector" id="cfInspect"></div></div>'+
-      '<div class="cf-lower">'+
-      '<section class="cf-sec"><h4>媒体任务队列 · /api/media</h4>'+
-      '<div class="cf-form"><select id="cfKind"><option value="t2i">文生图 t2i</option>'+
-      '<option value="t2v">文生视频 t2v</option><option value="i2v">图生视频 i2v</option>'+
-      '<option value="encode">视频编码 encode</option><option value="codeanim">代码动画 codeanim</option></select>'+
-      '<input id="cfParams2" placeholder=\'参数 JSON，如 {"prompt":"夕阳"}\'></div>'+
-      '<div class="cf-btns"><button class="cf-btn" data-act="submit">提交任务</button>'+
-      '<button class="cf-btn" data-act="clearJobs">清理已完成</button>'+
-      '<button class="cf-btn" data-act="refreshJobs">刷新</button></div>'+
-      '<div id="cfMediaJobs" class="cf-jobs"></div></section>'+
-      '<section class="cf-sec"><h4>动画项目 · /api/mh</h4>'+
-      '<div class="cf-form"><select id="cfTpl"><option value="">空白项目</option></select>'+
-      '<input id="cfProjName" placeholder="项目名称"></div>'+
-      '<div class="cf-btns"><button class="cf-btn" data-act="newProj">新建项目</button>'+
-      '<button class="cf-btn" data-act="preview">关键帧预览</button>'+
-      '<button class="cf-btn" data-act="render">渲染成片</button></div>'+
-      '<div id="cfProj" class="cf-jobs"></div>'+
-      '<div id="cfMhJobs" class="cf-jobs"></div>'+
-      '<div class="cf-form"><select id="cfProjSel"></select>'+
-      '<button class="cf-btn" data-act="loadScene">编辑场景</button></div>'+
-      '<textarea id="cfScene" rows="4" spellcheck="false" placeholder="scene.js 内容 · 编辑后点写入场景"></textarea>'+
-      '<button class="cf-btn" data-act="writeScene">写入场景</button></section>'+
-      '<section class="cf-sec"><h4>运行历史 · /api/graph/runs</h4>'+
-      '<div id="cfRuns" class="cf-jobs"></div></section></div>'+
-      '<div class="cf-msg" id="cfMsg">就绪</div>'+
-      '<div class="wm-foot">所有动作均调用 tuan web 真端点；不可用的端点会在右栏「N 项数据未就绪」列出中文原因，不伪造成功。权限仍由输入栏 /approvals 控制。</div>'+
+      '<button class="cf-btn" data-act="force">强制重跑</button></div>'+
+      '<button class="cf-btn primary" data-act="run">▶ 运行队列</button>'+
+      '</header>'+
+      '<div class="cf-body">'+
+      '<aside class="cf-left" id="cfLeft">'+
+        '<div class="cf-lsec"><h4>节点库 · 点击添加</h4>'+
+        '<input id="cfFilter" class="cf-filter" placeholder="过滤节点名…">'+
+        CF_GROUPS.map(function(g,gi){return '<div class="cf-group" data-group="'+cfEsc(g)+'">'+
+          '<div class="cf-gt g'+gi+'">'+cfEsc(g)+'</div>'+
+          CF_TYPES.filter(function(t){return t[1]===g}).map(function(t){
+            return '<button class="cf-add" data-add="'+cfEsc(t[0])+'">'+cfEsc(t[0])+'</button>'}).join('')+
+          '</div>'}).join('')+'</div>'+
+        '<div class="cf-lsec"><h4>已保存工作流</h4><div id="cfGraphs" class="cf-jobs"></div></div>'+
+        '<div class="cf-lsec"><h4>模型目录</h4><div id="cfModels" class="cf-jobs"></div></div>'+
+      '</aside>'+
+      '<main class="cf-stage" id="cfStage">'+
+        '<div class="cf-viewport" id="cfViewport">'+
+          '<svg id="cfSvg" class="cf-svg"></svg>'+
+          '<div id="cfNodes" class="cf-nodes"></div>'+
+        '</div>'+
+        '<div class="cf-zoom"><button class="cf-btn" data-act="zoomOut">−</button>'+
+        '<span id="cfZoomVal">100%</span>'+
+        '<button class="cf-btn" data-act="zoomIn">+</button>'+
+        '<button class="cf-btn" data-act="fit">适配</button></div>'+
+        '<div class="cf-hint">滚轮缩放 · 拖空白平移 · 点输出圆点再点输入圆点连边 · 点连线删除</div>'+
+      '</main>'+
+      '<aside class="cf-right" id="cfRight">'+
+        '<div id="cfInspect"></div>'+
+        '<div class="cf-rsec"><h4>媒体任务队列 · /api/media</h4>'+
+        '<div class="cf-form"><select id="cfKind"><option value="t2i">文生图 t2i</option>'+
+        '<option value="t2v">文生视频 t2v</option><option value="i2v">图生视频 i2v</option>'+
+        '<option value="encode">视频编码 encode</option><option value="codeanim">代码动画 codeanim</option></select>'+
+        '<input id="cfParams2" placeholder=\'参数 JSON，如 {"prompt":"夕阳"}\'></div>'+
+        '<div class="cf-btns"><button class="cf-btn" data-act="submit">提交任务</button>'+
+        '<button class="cf-btn" data-act="clearJobs">清理完成</button>'+
+        '<button class="cf-btn" data-act="refreshJobs">刷新</button></div>'+
+        '<div id="cfMediaJobs" class="cf-jobs"></div></div>'+
+        '<div class="cf-rsec"><h4>动画项目 · /api/mh</h4>'+
+        '<div class="cf-form"><select id="cfTpl"><option value="">空白项目</option></select>'+
+        '<input id="cfProjName" placeholder="项目名称"></div>'+
+        '<div class="cf-btns"><button class="cf-btn" data-act="newProj">新建项目</button>'+
+        '<button class="cf-btn" data-act="preview">关键帧预览</button>'+
+        '<button class="cf-btn" data-act="render">渲染成片</button></div>'+
+        '<div id="cfProj" class="cf-jobs"></div><div id="cfMhJobs" class="cf-jobs"></div>'+
+        '<div class="cf-form"><select id="cfProjSel"></select>'+
+        '<button class="cf-btn" data-act="loadScene">编辑场景</button></div>'+
+        '<textarea id="cfScene" rows="4" spellcheck="false" placeholder="scene.js 内容"></textarea>'+
+        '<button class="cf-btn" data-act="writeScene">写入场景</button></div>'+
+        '<div class="cf-rsec"><h4>运行历史 · /api/graph/runs</h4>'+
+        '<div id="cfRuns" class="cf-jobs"></div></div>'+
+      '</aside></div>'+
+      '<footer class="cf-status"><span id="cfMsg" class="cf-msg">就绪</span>'+
+      '<span id="cfCount" class="cf-kv">0 节点 / 0 连线</span>'+
+      '<span class="cf-sp"></span><span class="cf-kv">端点全部来自 tuan web 冻结面 · 权限由输入栏 /approvals 控制</span></footer>'+
       '</div>';
   }
-  function cfInit(wmSeq,put){
-    if(!LINK.live){put('<div class="wm-empty">离线预览 · 未连接 Agent</div>');return}
-    CF.seq=wmSeq;put(cfShell());
+  function cfFullClose(){
+    var f=$('#cfFull');if(f)f.remove();
+    body.classList.remove('cf-full-open','cf-drawer-open');
+    if(CF.timer){clearInterval(CF.timer);CF.timer=null}
+  }
+  function cfFullOpen(){
+    cfFullClose();
+    if(!LINK.live){toast('离线预览 · 未连接 Agent');return}
+    body.classList.add('cf-full-open');
+    /* 全屏层背后的旧看板与粒子不该继续占资源 */
+    if($('#wmBoard'))$('#wmBoard').remove();
+    if(typeof stopParticles==='function')stopParticles();
+    var host=document.createElement('div');
+    host.innerHTML=cfShell();
+    document.body.appendChild(host.firstChild);
     if(CF.nodes.length===0){
-      var d=CF_TYPES[0];CF.nodes.push(cfNode('n1','text',40,40));
-      CF.nodes.push(cfNode('n2','identity',300,40));
-      CF.nodes.push(cfNode('n3','concat',560,40));
+      CF.nodes.push(cfNode('n1','text',60,60));
+      CF.nodes.push(cfNode('n2','identity',330,60));
+      CF.nodes.push(cfNode('n3','concat',600,60));
       CF.edges.push({s:'n1',sp:'out',d:'n2',dp:'in'});
       CF.edges.push({s:'n2',sp:'out',d:'n3',dp:'a'});
     }
-    cfRender();
-    /* 初始真数据 */
+    cfViewReset();cfRender();
     api('/api/graph/presets').then(function(j){
       CF.presets=j.presets||[];var el=$('#cfPreset');
       if(el)el.innerHTML='<option value="">载入预置图…</option>'+
         CF.presets.map(function(p){return '<option value="'+cfEsc(p.id)+'">'+
           cfEsc(p.name)+' · '+p.nodes+'节点/'+p.edges+'边</option>'}).join('');
     }).catch(cfFail('/api/graph/presets'));
-    api('/api/graph/models').then(function(j){CF.models=j}).catch(cfFail('/api/graph/models'));
+    api('/api/graph/list').then(function(j){cfRenderGraphs(j.graphs||[])}).catch(feedFail('/api/graph/list'));
+    api('/api/graph/models').then(function(j){CF.models=j;cfRenderModels()}).catch(cfFail('/api/graph/models'));
     api('/api/mh/status').then(function(j){CF.mhStatus=j||{}}).catch(cfFail('/api/mh/status'));
     api('/api/mh/templates').then(function(j){
       CF.templates=j.templates||[];var el=$('#cfTpl');
       if(el)el.innerHTML='<option value="">空白项目</option>'+CF.templates.map(function(t){
         return '<option value="'+cfEsc(t.id)+'">'+cfEsc(t.name)+' · '+cfEsc(t.resolution||'')+'</option>'}).join('');
     }).catch(cfFail('/api/mh/templates'));
-    api('/api/mh/projects').then(cfRenderProjects).catch(cfFail('/api/mh/projects'));
+    api('/api/mh/projects').then(function(j){CF.projects=j.projects||[];cfRenderProjects()}).catch(cfFail('/api/mh/projects'));
     api('/api/graph/runs').then(function(j){CF.runs=j.runs||[];cfRenderRuns()}).catch(cfFail('/api/graph/runs'));
     cfRefreshJobs();
     if(CF.timer)clearInterval(CF.timer);
     CF.timer=setInterval(function(){
-      if(!$('#cfBoard')||CF.seq!==WM.seq){clearInterval(CF.timer);CF.timer=null;return}
+      if(!$('#cfFull')){clearInterval(CF.timer);CF.timer=null;return}
       cfRefreshJobs();
     },2600);
+  }
+  function cfRenderGraphs(gs){
+    var el=$('#cfGraphs');if(!el)return;
+    el.innerHTML=gs.length?gs.slice(0,8).map(function(g){
+      return '<div class="cf-job"><span>'+cfEsc(g.name||g.id)+'</span>'+
+        '<b class="ok">'+g.nodes+'节点</b></div>'}).join(''):
+      '<div class="cf-kv">暂无 · 点顶栏保存后在此出现</div>';
+  }
+  function cfRenderModels(){
+    var el=$('#cfModels');if(!el||!CF.models)return;
+    var im=(CF.models.image_models||[]).length,vm=(CF.models.video_models||[]).length,
+        pr=(CF.models.providers||[]).length;
+    el.innerHTML='<div class="cf-job"><span>图像模型</span><b class="ok">'+im+'</b></div>'+
+      '<div class="cf-job"><span>视频模型</span><b class="ok">'+vm+'</b></div>'+
+      '<div class="cf-job"><span>本地供应商</span><b class="ok">'+pr+'</b></div>';
   }
   function cfRefreshJobs(){
     api('/api/media/jobs').then(function(j){CF.mediaJobs=j.jobs||[];cfRenderJobs()}).catch(feedFail('/api/media/jobs'));
@@ -4247,13 +4375,23 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
   function cfRenderRuns(){
     var el=$('#cfRuns');if(!el)return;
     el.innerHTML=CF.runs.length?CF.runs.slice(0,8).map(function(r){
-      return '<div class="cf-job"><span>'+cfEsc(r.name||r.graph_id||r.id||'运行')+'</span>'+
+      return '<div class="cf-job"><span>'+cfEsc(r.name||r.graph_id||r.run_id||'运行')+'</span>'+
         '<b class="'+(r.ok===false?'bad':'ok')+'">'+(r.ok===false?'失败':'成功')+'</b></div>'}).join(''):
       '<div class="cf-kv">暂无运行记录 · 运行图后自动写入</div>';
   }
   function cfAction(act,el){
+    if(act==='exit'){setWorkMode('chat');return}
+    if(act==='more'){var t=$('#cfBarTools');if(t)t.classList.toggle('open');return}
+    if(act==='lib'){var l=$('#cfLeft');if(l)l.classList.toggle('open');var r=$('#cfRight');if(r)r.classList.remove('open');
+      body.classList.toggle('cf-drawer-open',l.classList.contains('open'));return}
+    if(act==='insp'){var r2=$('#cfRight');if(r2)r2.classList.toggle('open');var l2=$('#cfLeft');if(l2)l2.classList.remove('open');
+      body.classList.toggle('cf-drawer-open',r2.classList.contains('open'));return}
+    if(act==='zoomIn'||act==='zoomOut'){CFV.k=Math.max(.35,Math.min(2,
+      CFV.k+(act==='zoomIn'?.15:-.15)));cfViewApply();return}
+    if(act==='fit'){cfViewReset();return}
     var path='';
     if(act==='run'||act==='force'){
+      var g=$('#cfGid');if(g&&g.value.trim())CF.gid=g.value.trim().replace(/[^A-Za-z0-9_-]/g,'_');
       cfBusy('正在执行节点图…');
       api('/api/graph/run',{method:'POST',body:{data:cfData(),graph_id:CF.gid,
         name:'Comfy 工作流',force:act==='force'}}).then(function(r){
@@ -4261,15 +4399,18 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
         CF.lastRun={logs:r.logs||[],results:r.results||{}};
         cfRenderInspector();cfOk('运行完成 · '+(r.logs||[]).length+' 个节点');
         api('/api/graph/runs').then(function(j){CF.runs=j.runs||[];cfRenderRuns()}).catch(function(){});
+        api('/api/graph/list').then(function(j){cfRenderGraphs(j.graphs||[])}).catch(function(){});
       }).catch(function(e){CF.lastRun={error:e.message||'运行失败',logs:[],results:{}};
         cfRenderInspector();cfFail('/api/graph/run')(e)});
       return;
     }
     if(act==='save'){
+      var g2=$('#cfGid');if(g2&&g2.value.trim())CF.gid=g2.value.trim().replace(/[^A-Za-z0-9_-]/g,'_');
       api('/api/graph/save',{method:'POST',body:{id:CF.gid,data:cfData()}}).then(function(r){
         if(r.ok===false)throw new Error(r.error||'保存失败');
         cfOk('已保存工作流 '+CF.gid);
-      }).catch(cfFail('/api/graph/save'));return;
+        return api('/api/graph/list');
+      }).then(function(j){cfRenderGraphs(j.graphs||[])}).catch(cfFail('/api/graph/save'));return;
     }
     if(act==='validate'){
       api('/api/graph/save',{method:'POST',body:{id:CF.gid,data:cfData()}}).then(function(){
@@ -4282,7 +4423,7 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
       var ta=$('#cfParams');if(!n||!ta)return;
       try{var v=JSON.parse(ta.value||'{}');
         if(typeof v!=='object'||Array.isArray(v))throw new Error('参数须为对象');
-        n.params=v;cfOk('参数已应用 · '+n.ntype);}
+        n.params=v;cfRenderNodes();cfOk('参数已应用 · '+n.ntype);}
       catch(e){cfToast('参数 JSON 无效：'+e.message)}return;
     }
     if(act==='delNode'){
@@ -4340,24 +4481,28 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
         }).catch(cfFail('/api/mh/scene'));return;
     }
   }
-  /* 事件委托: 工具栏/表单/检查器/调色板/端口/连线/拖动 */
+  /* 事件委托: 工具栏/表单/检查器/节点库/端口/连线/节点 */
   document.addEventListener('click',function(e){
-    var board=$('#cfBoard');if(!board||!e.target.closest('#cfBoard'))return;
+    var board=$('#cfFull');if(!board||!e.target.closest('#cfFull'))return;
     var a=e.target.closest('[data-act]');
     if(a){cfAction(a.dataset.act,a);return}
     var add=e.target.closest('[data-add]');
     if(add){
       var t=add.dataset.add,id='n'+Date.now().toString(36);
       var rows=CF.nodes.length;
-      CF.nodes.push(cfNode(id,t,36+(rows%4)*210,30+Math.floor(rows/4)*112));
-      CF.sel=id;cfRender();cfOk('已添加节点 '+t);return;
+      var stage=$('#cfStage'),rect=stage?stage.getBoundingClientRect():{width:900,height:500};
+      var nx=Math.round((rect.width/2-CFV.tx)/CFV.k-100+(rows%3)*30);
+      var ny=Math.round((rect.height/2-CFV.ty)/CFV.k-40+Math.floor(rows/3)*30);
+      CF.nodes.push(cfNode(id,t,Math.max(0,nx),Math.max(0,ny)));
+      CF.sel=id;cfRender();cfOk('已添加节点 '+t);
+      var l=$('#cfLeft');if(l)l.classList.remove('open');return;
     }
     var op=e.target.closest('[data-out]');
     if(op){CF.link={n:op.dataset.out,p:op.dataset.port};
-      cfBusy('已选输出 '+op.dataset.out+'.'+op.dataset.port+' · 再点一个输入口');return}
+      cfBusy('已选输出 '+op.dataset.out+'.'+op.dataset.port+' · 再点一个输入圆点');return}
     var ip=e.target.closest('[data-in]');
     if(ip){
-      if(!CF.link){cfToast('先点一个输出口');return}
+      if(!CF.link){cfToast('先点一个输出圆点');return}
       if(CF.link.n===ip.dataset.in){cfToast('不能连自己');CF.link=null;return}
       CF.edges.push({s:CF.link.n,sp:CF.link.p,d:ip.dataset.in,dp:ip.dataset.port});
       CF.link=null;cfRender();cfOk('已连线');return;
@@ -4372,6 +4517,7 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
     if(nd){CF.sel=nd.dataset.id;cfRender();return}
   });
   document.addEventListener('change',function(e){
+    if(e.target.id==='cfModeSel'){setWorkMode(e.target.value);return}
     if(e.target.id==='cfPreset'&&e.target.value){
       api('/api/graph/preset?id='+encodeURIComponent(e.target.value)).then(function(j){
         if(!j||!j.preset)throw new Error('预置图为空');
@@ -4379,22 +4525,57 @@ body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
       }).catch(cfFail('/api/graph/preset?id='));
     }
   });
-  /* 节点拖动 (pointer) */
-  var cfDrag=null;
-  document.addEventListener('pointerdown',function(e){
-    var h=e.target.closest('[data-drag]');if(!h||!h.closest('#cfBoard'))return;
-    var n=CF.nodes.filter(function(x){return x.id===h.dataset.drag})[0];if(!n)return;
-    cfDrag={id:n.id,x:e.clientX,y:e.clientY,ox:n.x,oy:n.y};
+  document.addEventListener('input',function(e){
+    if(e.target.id==='cfFilter'){
+      var q=e.target.value.toLowerCase();
+      $$('#cfLeft .cf-add').forEach(function(b){b.style.display=
+        b.textContent.toLowerCase().indexOf(q)>=0?'':'none'});
+      $$('#cfLeft .cf-group').forEach(function(g){
+        var any=$$('.cf-add',g).some(function(b){return b.style.display!=='none'});
+        g.style.display=any?'':'none'});
+    }
+  });
+  /* 滚轮缩放 (以光标为锚) */
+  document.addEventListener('wheel',function(e){
+    var st=e.target.closest('#cfStage');if(!st)return;
     e.preventDefault();
+    var r=st.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+    var k2=Math.max(.35,Math.min(2,CFV.k*(e.deltaY<0?1.1:.9)));
+    CFV.tx=mx-(mx-CFV.tx)*(k2/CFV.k);
+    CFV.ty=my-(my-CFV.ty)*(k2/CFV.k);
+    CFV.k=k2;cfViewApply();
+  },{passive:false});
+  /* 节点拖动 + 画布平移 */
+  var cfDrag=null,cfPan=null;
+  document.addEventListener('pointerdown',function(e){
+    if(!$('#cfFull'))return;
+    var h=e.target.closest('[data-drag]');
+    if(h){
+      var n=CF.nodes.filter(function(x){return x.id===h.dataset.drag})[0];if(!n)return;
+      cfDrag={id:n.id,x:e.clientX,y:e.clientY,ox:n.x,oy:n.y};
+      CF.sel=n.id;cfRender();e.preventDefault();return;
+    }
+    var st=e.target.closest('#cfStage');
+    if(st&&body.classList.contains('cf-drawer-open')){
+      var l=$('#cfLeft'),r=$('#cfRight');
+      if(l)l.classList.remove('open');if(r)r.classList.remove('open');
+      body.classList.remove('cf-drawer-open');return;
+    }
+    if(st&&!e.target.closest('.cf-node')&&!e.target.closest('[data-edge]')){
+      cfPan={x:e.clientX,y:e.clientY,tx:CFV.tx,ty:CFV.ty};e.preventDefault();
+    }
   });
   document.addEventListener('pointermove',function(e){
-    if(!cfDrag)return;
-    var n=CF.nodes.filter(function(x){return x.id===cfDrag.id})[0];if(!n)return;
-    n.x=Math.max(0,cfDrag.ox+e.clientX-cfDrag.x);
-    n.y=Math.max(0,cfDrag.oy+e.clientY-cfDrag.y);
-    cfRenderNodes();cfRenderEdges();
+    if(cfDrag){
+      var n=CF.nodes.filter(function(x){return x.id===cfDrag.id})[0];if(!n)return;
+      n.x=Math.max(0,cfDrag.ox+(e.clientX-cfDrag.x)/CFV.k);
+      n.y=Math.max(0,cfDrag.oy+(e.clientY-cfDrag.y)/CFV.k);
+      cfRenderNodes();cfRenderEdges();return;
+    }
+    if(cfPan){CFV.tx=cfPan.tx+e.clientX-cfPan.x;
+      CFV.ty=cfPan.ty+e.clientY-cfPan.y;cfViewApply()}
   });
-  document.addEventListener('pointerup',function(){cfDrag=null});
+  document.addEventListener('pointerup',function(){cfDrag=null;cfPan=null});
   bootLink();
 })();
 </script>
