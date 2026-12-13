@@ -86,3 +86,35 @@ DOM 只加一个默认 `hidden` 的 `<details id="feedBar">`（隐藏时不占�
 正常态 feed 隐藏、六项折叠、回归 106/106；注入两个 404 后显示「2 项数据未就绪」、
 中文原因与扩展端点说明、展开两行且办公面板业务异常项不被污染；注入回归部分失败
 后办公与薄档位数字变红、其余保持绿。
+
+## 再一轮：交互闭环与竞态（纯 JS，CSS 严格前缀不变，本轮零 CSS 追加）
+
+沿用「不动几何/粒子/层级/色板/主按钮/间距」约束，只改 JS 逻辑与离线占位文本。
+
+- **会话切换竞态**：`/api/history` 是异步的，回调里 `inner.innerHTML=''` 会
+  清空当前对话。快速 A→B 时 A 的迟到响应会覆盖 B；在途期间发消息，迟到
+  响应会抹掉刚生成的流式内容（工具调用、审批卡一起消失）。引入
+  `LINK.openSeq` 与 `LINK.sentSinceOpen`：回调检查
+  `seq===openSeq && sid===LINK.sid && !busy && !sentSinceOpen` 才应用历史，
+  `linkNew` 递增序号让在途回调失效，失败 toast 也只针对当前会话。
+- **收尾幂等**：`stopLive` 与 fetch 的 `AbortError` 都会走到 `endLive`，
+  原先重复发 `/api/sessions` 与 `refreshPanels()`；`endLive` 开头加
+  `if(!LINK.busy)return`。实测一次完整流式 `/api/sessions` 恰好 3 次。
+- **模式切换不再撒谎**：`setMode` 先改 UI 再 POST，失败时原本静默，
+  UI 显示已切而后端没切。现提示「模式未同步到后端，已恢复」并拉
+  `/api/info` 真值回填 `syncModeUI`。
+- **静默 catch 清零**：`onEvent('session')`、`endLive`、`/api/stop`、
+  `/undo`、`/compact`、`/api/mcp`、模式 POST 共 7 处改为可见反馈或 feed 记账，
+  全文 `.catch(function(){})` 残留 0。
+- **SSE 稳健性**：`data:` 多行按规范用 `\n` 连接（原先 `.trim()` 直接拼接会
+  粘成非法 JSON）；单行帧行为不变，心跳 `: hb` 仍被忽略。
+- **离线预览占位**：`file://` 早退分支原先直接 return，面板永远停在
+  「等待体检…」。抽成 `offlinePlaceholders()`，早退与探测失败两条路径都调用，
+  占位改为「离线预览 · 未连接 Agent」。
+
+验证：正常流式（SSE 逐字、工具栈、审批回填「已提交 allow」、feed 隐藏）、
+A→B 快速切换（标题/激活态归 B、hero 保留、msgs 0）、在途发消息（新用户消息
+与助手回复保留、注入的「历史快照标记」未出现）、linkNew 在途（hero 与
+「新会话」标题保留）、模式 POST 500（提示且 UI 回到 `auto`）、`file://`
+（6 处占位、0 处「等待体检」、徽标离线预览）全部通过，零 JS 报错；
+五视口 `docW`/welcome/canvas/H1/token/主按钮/六折叠/106·106 与回退基底逐项一致。

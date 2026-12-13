@@ -1942,7 +1942,11 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
   function setMode(m,silent){
     syncModeUI(m);
     if(!silent&&typeof LINK!=='undefined'&&LINK.live)
-      api('/api/mode',{method:'POST',body:{mode:m}}).catch(function(){});
+      api('/api/mode',{method:'POST',body:{mode:m}}).catch(function(){
+        toast('模式未同步到后端，已恢复');
+        api('/api/info').then(function(x){if(x&&x.mode)syncModeUI(x.mode)})
+          .catch(feedFail('/api/info'));
+      });
     if(!silent){var o=MODES[m]||{};toast('/mode '+m+' · '+(o.L||'')+' '+(o.d||''))}
   }
   $('#modeSeg').addEventListener('click',function(e){
@@ -2910,7 +2914,7 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
      否则保持离线预览, 不伪造任何 Agent 数据。
      ================================================================= */
   var LINK={live:false,meta:null,info:null,sid:'',busy:false,ctrl:null,
-            slash:[],sessions:[],agentBody:null,agentMsg:null,textParts:[],feed:{}};
+            slash:[],sessions:[],agentBody:null,agentMsg:null,textParts:[],feed:{},openSeq:0,sentSinceOpen:false};
   function httpWhy(st){
     return st===404?'端点未注册':st===401?'未授权，请先从工作台页面访问':
            st===403?'禁止访问':st>=500?'服务出错':'HTTP '+st;
@@ -2977,9 +2981,17 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
     b.textContent=txt;b.className='demo-tag'+(state?' '+state:'');
   }
   function linkNote(txt){var n=$('.cfoot .ws');if(n)n.textContent=txt}
+  /* 离线预览: 面板占位说明为什么没有数据, 不永远停在「等待体检…」 */
+  function offlinePlaceholders(){
+    $$('.panel .sp-empty').forEach(function(e){
+      if(e.textContent.indexOf('等待体检')>=0)e.textContent='离线预览 · 未连接 Agent';});
+    ['#tsBoundary','#ofBoundary'].forEach(function(id){
+      var el=$(id);if(el&&/等待体检/.test(el.textContent))
+        el.textContent='离线预览 · 未连接 Agent';});
+  }
 
   function bootLink(){
-    if(!/^https?:$/.test(location.protocol)){linkBadge('离线预览');return}
+    if(!/^https?:$/.test(location.protocol)){linkBadge('离线预览');offlinePlaceholders();return}
     fetch('/api/meta',{credentials:'same-origin',headers:{'Accept':'application/json'}})
       .then(function(r){return r.json()}).then(function(j){
         if(!j||j.ok!==true||!j.api_version||j.auth!=='token'||!j.server_version)
@@ -3003,7 +3015,10 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
           refreshPanels()
         ]);
       }).catch(function(){LINK.live=false;body.classList.remove('live-agent');
-        linkBadge('离线预览');var b=$('.cfoot .demo-tag');if(b)b.title='未检测到 tuan web 后端，当前为离线预览'});
+        linkBadge('离线预览');var b=$('.cfoot .demo-tag');
+        if(b)b.title='未检测到 tuan web 后端，当前为离线预览';
+        offlinePlaceholders();
+      });
   }
   function markLivePanels(){
     var card=$('#approvalCard');
@@ -3079,15 +3094,20 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
 
   function linkNew(){
     if(LINK.busy)stopLive();
-    LINK.sid='';heroMode(true);$('#tbTitle').textContent='新会话';
+    LINK.openSeq++;   /* 让在途的 /api/history 回调失效 */
+    LINK.sentSinceOpen=false;LINK.sid='';LINK.agentBody=null;LINK.agentMsg=null;heroMode(true);$('#tbTitle').textContent='新会话';
     $$('.sess').forEach(function(x){x.classList.remove('active')});
     closeOverlays();linkBadge(LINK.info&&LINK.info.model?('已连接 · '+LINK.info.model):'已连接','live');
   }
   function linkOpen(sid,title){
     if(LINK.busy)stopLive();
+    var seq=++LINK.openSeq;LINK.sentSinceOpen=false;
     LINK.sid=sid;$$('.sess').forEach(function(x){x.classList.toggle('active',x.dataset.sid===sid)});
     $('#tbTitle').textContent=title||'会话';closeOverlays();
     api('/api/history?session='+encodeURIComponent(sid)).then(function(j){
+      /* 竞态护栏: 期间又切了会话 / 新建会话 / 发了新消息, 就丢弃这份历史,
+         否则会清空 inner 把新流或 B 会话的内容一起抹掉 */
+      if(seq!==LINK.openSeq||sid!==LINK.sid||LINK.busy||LINK.sentSinceOpen)return;
       if(!j||!j.ok)throw 0;
       var el=$('#hero');if(el){stopParticles();el.remove()}
       inner.innerHTML='';LINK.agentBody=null;LINK.agentMsg=null;
@@ -3102,7 +3122,9 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
         }
       });
       scrollBottom();
-    }).catch(function(){toast('会话历史读取失败')});
+    }).catch(function(e){
+      if(seq===LINK.openSeq&&sid===LINK.sid)toast('会话历史读取失败');
+    });
   }
 
   /* ---- 真实消息流: POST /api/chat → SSE ---- */
@@ -3186,7 +3208,7 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
     closeSlash();body.classList.remove('shell-mode');
     var rail=$('#mediaRail');if(rail){rail.classList.remove('has');rail.innerHTML=''}
     liveAgent();
-    LINK.busy=true;btn.classList.add('stopping');btn.title='停止生成';
+    LINK.busy=true;LINK.sentSinceOpen=true;btn.classList.add('stopping');btn.title='停止生成';
     btn.setAttribute('aria-label','停止生成');btn.disabled=false;
     LINK.ctrl=new AbortController();
     fetch('/api/chat',{method:'POST',credentials:'same-origin',
@@ -3206,7 +3228,7 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
               var ev='',data='';
               f.split('\n').forEach(function(l){
                 if(l.indexOf('event:')===0)ev=l.slice(6).trim();
-                else if(l.indexOf('data:')===0)data+=l.slice(5).trim();
+                else if(l.indexOf('data:')===0)data+=(data?'\n':'')+l.slice(5).replace(/^ /,'');
               });
               if(!ev)return;
               var d={};try{d=JSON.parse(data||'{}')}catch(e){}
@@ -3224,7 +3246,7 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
   function onEvent(ev,d){
     switch(ev){
       case 'session': LINK.sid=d.id||LINK.sid;
-        api('/api/sessions').then(renderSessions).catch(function(){});break;
+        api('/api/sessions').then(renderSessions).catch(feedFail('/api/sessions'));break;
       case 'delta': liveText(typeof d==='string'?d:(d.text||d.t||''));break;
       case 'tool': liveTool(d.name,d.args);break;
       case 'tool_result': liveTool(d.name,'',d.out);break;
@@ -3236,15 +3258,16 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
     }
   }
   function endLive(){
+    if(!LINK.busy)return;   /* 幂等: 停止与流中断可能同时收尾 */
     LINK.busy=false;LINK.ctrl=null;
     var btn=$('#send');btn.classList.remove('stopping');
     btn.title='发送';btn.setAttribute('aria-label','发送');
     if(LINK.agentBody){var th=$('.thinking',LINK.agentBody);if(th)th.remove()}
-    api('/api/sessions').then(renderSessions).catch(function(){});
+    api('/api/sessions').then(renderSessions).catch(feedFail('/api/sessions'));
     refreshPanels();
   }
   function stopLive(){
-    api('/api/stop',{method:'POST',body:{}}).catch(function(){});
+    api('/api/stop',{method:'POST',body:{}}).catch(function(){toast('停止请求未送达，已在本端中断')});
     if(LINK.ctrl)try{LINK.ctrl.abort()}catch(e){}
     endLive();toast('已停止生成');
   }
@@ -3264,9 +3287,10 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
     }
     if(c==='undo'){api('/api/undo',{method:'POST',body:{}}).then(function(r){
       toast(r.ok===false?(r.error||'无可回滚写入'):(r.message||'已回滚本轮写入'));
-      refreshPanels();}).catch(function(){});return true}
+      refreshPanels();}).catch(function(){toast('回滚请求失败')});return true}
     if(c==='compact'){api('/api/compact',{method:'POST',body:{session:LINK.sid}}).then(function(r){
-      toast(r.ok===false?(r.error||'压缩失败'):'上下文已压缩')}).catch(function(){});return true}
+      toast(r.ok===false?(r.error||'压缩失败'):'上下文已压缩')})
+        .catch(function(){toast('压缩请求失败')});return true}
     return false;   /* 其余命令沿用本地 UI 语义, 不伪造后端动作 */
   }
   /* 右侧面板接真实数据; 取不到就留演示骨架, 不覆盖成假数字 */
@@ -3678,7 +3702,7 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
         var n=j.servers||j.entries||j.mcp||j.tools||[];
         var count=Array.isArray(n)?n.length:(n.enabled!==undefined?n.enabled:0);
         el.textContent='MCP 工具与其他操作遵循同一套批准机制。· 当前 '+count+' 个服务';
-      }).catch(function(){})
+      }).catch(feedFail('/api/mcp'))
     ]);
   }
   bootLink();

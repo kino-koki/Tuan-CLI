@@ -213,3 +213,14 @@ API 契约快照、README 生成数字块、十语种 key 未动。
 间距刻度与发意见前原版逐项一致。五视口零溢出零 JS 错误，正常态、注入 404、
 注入部分失败三态验证；`docs/preview/UI_REVIEW.md` 追加该轮记录，
 `docs/preview/README.md` 补状态条说明。契约快照、生成数字、十语种 key 未动。
+
+## 12. 交互闭环轮次：竞态护栏、幂等收尾、静默失败清零
+
+纯 JS 改动，CSS 严格前缀不变（本轮零 CSS 追加），DOM 结构不动：新增
+`LINK.openSeq`/`LINK.sentSinceOpen` 防 `/api/history` 迟到响应清空对话，
+`endLive` 幂等，模式 POST 失败拉 `/api/info` 回填 UI，7 处静默 catch 改可见反馈
+（全文残留 0），SSE `data:` 多行按规范拼接，`offlinePlaceholders()` 覆盖
+`file://` 早退与探测失败两条路径。验证含正常流式、A→B 竞态、在途发消息、
+linkNew 在途、模式 500 恢复、离线 file:// 六态，零 JS 报错；五视口几何与
+发意见前原版逐项一致。`docs/preview/UI_REVIEW.md` 追加该轮记录。契约快照、
+生成数字、十语种 key、`server.py` 冻结面未动。
