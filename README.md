@@ -61,7 +61,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | The thing | Details |
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 95 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 96 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🔧 **Plugin Container** | One-line `@plugin`, service registry, append-only event bus, hook middleware |
@@ -164,12 +164,12 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 93 core subcommands + 93 slash commands
+## The command surface: 93 core subcommands + 96 slash commands
 
 | Command | What it's for |
 |---|---|
 | `tuan` | Interactive TUI (Kimi Code skin) |
-| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1400+ models |
+| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1486 models |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | List/resume/remove saved sessions; resume right from the CLI; first run auto-launches the setup wizard (bypass with `setup --skip`) |
 | `tuan models update` | Update the model/provider catalog locally: merge the built-in lists into `~/.tuan/models_catalog.json` (offline, preserves user-added entries; `--check` reports diffs only, `--background` runs async) |
 | `tuan agent` | Named agents (`.claude/agents`-compatible, 3-tier discovery) |
@@ -181,7 +181,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
-> The "95 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 95 commands, 20 core + 38 expert tier + 37 additional.
+> The "96 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 96 commands, 20 core + 38 expert tier + 38 additional.
 
 ---
 

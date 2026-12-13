@@ -234,12 +234,19 @@ and makes the human-in-the-loop cadence explicit.
 - Entries sort `in_progress → pending → completed`, the in-progress one is highlighted with `class:accent`;
   width reuses `_diff_panel_width()` (40% of terminal width, clamped to `[32,64]`), and the panel hides entirely when too narrow.
 
-### 6.5 `/web` design language — the Qingnai token sheet
-- The `/web` frontend's design language is consolidated in the CSS token sheet of `web/assets/tuan-web.css`
+### 6.5 Web workbench design language — the Qingnai token sheet
+- **`tuan web` starts the local workbench in one step** (`cli/cmd_web.py`, opens the browser;
+  the repo states plainly: no TUI, no `/web`, no copy-paste). Its frontend's design language
+  is consolidated in the CSS token sheet of `web/assets/tuan-web.css`
   (`FRONTEND_HTML` in `frontend.py` only references `var(--*)` and carries no hard-coded values):
   warm paper base `#FCFCFA`, hairline rules, uppercase mono labels, a uniform 3px radius, olive `#7A9C22` +
   lime `#B8D640` accent colors, and a `Georgia + PingFang + IBM Plex Mono` font stack;
   three themes (light default / `[data-color-scheme="dark"]` / the system-derived dark theme under `prefers-color-scheme: dark`).
+- **Two token sets, separate scopes**: `BRAND_PRIMARY="#5F6B43"` / `BRAND_SECONDARY="#B5C979"`
+  in `tuan_cli/ui/theme.py` are the **TUI skin / official-website** olive-ink+moss+lime brand
+  colors; `tuan-web.css` is the **web workbench** Qingnai token sheet (olive `#7A9C22` +
+  lime `#B8D640`). The opt-in preview in `docs/preview/` uses the website brand color and
+  does not participate in the default frontend assembly.
 - A missing token is caught by the test gate: `tests/test_web_server.py` asserts key token values,
   so a `var(--*)` reference without a CSS definition surfaces in visual regression.
 

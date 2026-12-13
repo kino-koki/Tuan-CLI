@@ -100,12 +100,15 @@ v0.5.5 修掉了「纸面契约」问题：此前本文档声明冻结了 5 个�
 | `config_schema` | 21 | `config.schema.json` 顶层 `properties` |
 | `plugin_contract` | 42 | `core/kernel.py` 公共类/方法签名 |
 | `safety_redline` | 11 | `ext/safety_redline.py` 冻结判定函数签名 |
-| `cli_surface` | 95 slash + 95 子命令 | `SLASH_COMMAND_NAMES` + `build_parser()` |
-| `tool_protocol` | 70 | `tools/tiers.py` 的 `CORE_TOOLS` / `DEFERRED_TOOLS` / `EXPOSURE_MODES` |
+| `cli_surface` | 96 slash + 95 子命令 | `SLASH_COMMAND_NAMES` + `build_parser()` |
+| `tool_protocol` | 282 | `tools/tiers.py` 的 `CORE_TOOLS` / `DEFERRED_TOOLS` / `EXPOSURE_MODES` |
 | `persistence_formats` | 19 | `memory/sessions.py`、`security_auditor.py`、`web/_common.py` 的落盘字段 |
 | `ecosystem_bridge` | 15 | `ecosystem/detect.py` 常量 + 桥接模块固定文件名 |
 
-合计 **471 条 / 9 个面**。后三个面即 ROADMAP §2 / 评审清单 D 组此前标注
+合计 **684 条 / 9 个面**（`python scripts/api_contract.py --check` 的「未变条目」同值；
+按 `core_tool:` / `deferred_tool:` / `exposure:` 前缀展开计数）。§9 与 CHANGELOG 里
+「9 面 471 条」是当时的推进记录，**当前值一律以本表与快照为准**。
+后三个面即 ROADMAP §2 / 评审清单 D 组此前标注
 「0.x 内仍可调整」的部分，v0.5.5 已全部快照化（见 §8）。
 
 ```bash
@@ -177,7 +180,7 @@ D 组三面已快照化、已配删除检测与兼容性回归，但仍需维护
 ROADMAP §2 曾把以下三项标为「0.x 内仍可调整」，评审清单 D 组据此要求
 「补快照或明确排除」。v0.5.5 选择**补快照**，不做排除：
 
-### 8.1 工具协议 (`tool_protocol`, 70 条)
+### 8.1 工具协议 (`tool_protocol`, 282 条)
 权威来源 `tuan_cli/tools/tiers.py`：`CORE_TOOLS`（最小开发闭环工具名）、
 `DEFERRED_TOOLS`（长尾工具名）、`EXPOSURE_MODES`（`--tools` 档位键）、
 `DEFAULT_EXPOSURE`。`extended` 档运行时派生，不静态列入。
@@ -232,6 +235,10 @@ ROADMAP §2 曾把以下三项标为「0.x 内仍可调整」，评审清单 D �
 - 模式库内容（`_CRITICAL_PATTERNS` 等）：**允许追加**（收紧安全），
   **移除需记录**（可能放宽安全）。
 - UI / TUI / 桌面端内部结构：不在冻结范围。
+- **预览工作台扩展端点**（`docs/preview/README.md` 所列 `/api/ecs/*`、`/api/space/*`、
+  `/api/freehand/*`、`/api/org/*`、`/api/completion/*`、`/api/backends/*`）：由预览层的
+  同源扩展服务提供，**未注册进 `web/server.py` 的 95 端点冻结面**，不纳入 §7 快照，
+  也不受「只增不改」约束；将来若要转正，需显式 `--update` + CHANGELOG + deprecation 流程。
 - Web 服务端**内部实现**（owner 方法、SSE 事件类型细节、前端 HTML）：不在冻结范围；
   冻结的是 §6 列出的 HTTP 表面。`/api/*` 内部新增字段允许，删除既有字段需评估。
 

@@ -10,6 +10,8 @@
 | [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（由契约脚本生成，勿手改） |
 | [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围与 deprecation 流程 |
 | [effects.md](effects.md) | 按后果判定的效应层 |
+| [DOC_ALIGNMENT.md](DOC_ALIGNMENT.md) | **文档 ↔ 代码对齐报告**（由 `scripts/check_doc_alignment.py --emit` 生成） |
+| [preview/](preview/README.md) | 可选 Web 工作台预览前端与新增子系统说明 |
 
 ## 治理 / 可信度
 
@@ -20,6 +22,8 @@
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | 提交规范与 AI 辅助声明要求 |
 | [../TODO-2026-12-08.md](../TODO-2026-12-08.md) | 一日整治清单 + 实跑核实记录 |
 | [../PROVENANCE.md](../PROVENANCE.md) | Git 历史重建与署名说明 |
+| [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围、9 面快照与 deprecation 流程 |
+| [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（契约脚本生成，勿手改） |
 
 ## 归档（历史内容原样保留，不再维护）
 

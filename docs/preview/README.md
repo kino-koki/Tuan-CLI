@@ -22,25 +22,38 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 
 **3. 直接替换**：把 HTML 内容作为 `FRONTEND_HTML` 交给任意同源静态服务亦可。
 
-## 接线契约（对齐 `tuan_cli/web/server.py`，API v1）
+## 接线契约（分两层，勿混为一谈）
 
-启动先探测 `GET /api/meta`，校验 `ok` / `api_version` / `auth` / `server_version`
-四项后才进入 LIVE；否则保持离线。
+**第一层 · 冻结面（`tuan_cli/web/server.py` 真实注册）**：95 个端点，权威清单
+`docs/API_ENDPOINTS.md` 由 `scripts/api_contract.py` 生成，快照
+`bench/api-contract.json`，治理见 `docs/API_FREEZE.md` §6/§7。下表**无 `*` 的**
+端点即来自这一层，可直接对真实 `tuan web` 调用。
 
-| 用途 | 端点 |
+**第二层 · 预览扩展面（标 `*`）**：下表中 `/api/ecs/*`、`/api/space/*`、
+`/api/freehand/*`、`/api/org/*`、`/api/completion/*`、`/api/backends/*` 共
+若干端点**并未注册在 `web/server.py`**，也不在 `bench/api-contract.json` 的
+95 端点冻结面里；它们由预览层的同源扩展服务提供（验证时由按同协议实现的
+mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_WEB_PREVIEW=1 tuan web` 不会提供这些端点**；要转正需显式扩 `server.py` 的分派、
+`--update` 推进契约基线并走 deprecation 流程。`/api/effort` 同理不在 95 端点
+清单内，属于预览层控制约定。
+
+启动先探测 `GET /api/meta`（该端点在冻结面内），校验 `ok` / `api_version` /
+`auth` / `server_version` 四项后才进入 LIVE；否则保持离线。
+
+| 用途（`*` = 预览扩展面） | 端点 |
 | --- | --- |
 | 模型/工作区/模式/effort/安全 | `GET /api/info` |
 | 会话列表 / 历史 | `GET /api/sessions`、`GET /api/history?session=` |
 | 斜杠命令权威清单 | `GET /api/slash` |
 | 面板 | `GET /api/context`、`/api/security`、`/api/diff`、`/api/files?path=`、`/api/mcp` |
-| ECS 安全系统 | `GET /api/ecs/doctor`、`GET /api/ecs/bench` |
-| 协作空间 | `GET /api/space/doctor`、`GET /api/space/board` |
-| 统一后端层 | `GET /api/backends/doctor`、`GET /api/backends/bench` |
-| Freehand 借鉴层 | `GET /api/freehand/doctor`、`/bench`、`/mode`、`/boundary` |
-| 其他地方面板 | `GET /api/org/doctor`、`GET /api/org/bench` |
-| 交付收口面板 | `GET /api/completion/doctor`、`GET /api/completion/bench` |
+| ECS 安全系统 * | `GET /api/ecs/doctor`、`GET /api/ecs/bench` |
+| 协作空间 * | `GET /api/space/doctor`、`GET /api/space/board` |
+| 统一后端层 * | `GET /api/backends/doctor`、`GET /api/backends/bench` |
+| Freehand 借鉴层 * | `GET /api/freehand/doctor`、`/bench`、`/mode`、`/boundary` |
+| 其他地方面板 * | `GET /api/org/doctor`、`GET /api/org/bench` |
+| 交付收口面板 * | `GET /api/completion/doctor`、`GET /api/completion/bench` |
 | 发消息（SSE） | `POST /api/chat` |
-| 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
+| 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact`（`/api/effort` * 为预览层约定） |
 
 SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 `tool` / `tool_result` / `reason` / `error` / `approval` / `ask` / `done`。
@@ -134,11 +147,13 @@ HTML 内联 style 与 JS 动态文件树的 22px 层级缩进也收敛到 `--sp-
 
 ## 已验证 / 限制
 
-用按上述协议实现的同源服务跑通：9 类 GET、`/api/chat` SSE 流式、审批回填、
+用按上述协议实现的同源服务（**含第二层预览扩展端点**）跑通：9 类冻结面 GET、
+`/api/chat` SSE 流式、审批回填、
 `/api/mode`、`/api/effort`、`/api/undo`、`/api/compact`、Esc 停止、真实会话历史、
 文件树与 diff 面板、390dp 手机 LIVE；1440 / 390 / 320dp / 844×390 横屏零横向溢出、
 零 JS 报错；`prefers-reduced-motion` 回退静态 TUAN 字标。
 
-未在本仓库的真实 `tuan web` 实例上加模型跑过（验证环境无 provider 配置）；
+未在本仓库的真实 `tuan web` 实例上加模型跑过（验证环境无 provider 配置），
+**表中 `*` 端点也未经真实 `server.py` 验证**；
 `/api/ecs/*` 的验证响应由同协议服务直接调用真实 `tuan_cli.ecs` 模块生成。
 LIVE 时隐藏演示会话组与演示审批命令；任务面板为本地清单，不写回后端。

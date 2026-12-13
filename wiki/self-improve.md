@@ -1,6 +1,6 @@
 # 反思性自我进化闭环
 
-> 本条目对应 `tuan_cli/self_improve/`（11 文件/1601 行）、`tuan_cli/cli/cmd_evolve.py`。
+> 本条目对应 `tuan_cli/self_improve/`（11 文件/1888 行）、`tuan_cli/cli/cmd_evolve.py`。
 
 ## 是什么
 

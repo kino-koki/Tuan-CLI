@@ -32,7 +32,7 @@
 | 它给的 | 细节 |
 |---|---|
 | 🛡️ **安全优先** | 四道闸：静态评分、影响半径评分下限、YOLO 红线兜底、快照账本 `/undo` 回滚（best-effort，覆盖结构化写操作） |
-| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、95 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
+| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、96 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
 | 🔌 **模型无关** | 63 家供应商 + 本地 Ollama + 运行时热切换 + 自动路由（`router.*`） |
 | 🧠 **三种主循环** | ReAct / Planner-Execute / DevLoop，可插拔，"同一个内核跑不同的思考节奏" |
 | 🔧 **插件容器** | `@plugin` 一行声明，服务注册表、append-only 事件总线、hook 中间件 |
@@ -181,7 +181,7 @@ tuan --print run "你好，一句话介绍你自己"
 | 命令 | 干啥 |
 |---|---|
 | `tuan` | 交互式 TUI（Kimi Code 皮肤） |
-| `tuan setup` / `tuan models` | 配供应商 / 列出模型（63 家供应商、1400+ 内置模型） |
+| `tuan setup` / `tuan models` | 配供应商 / 列出模型（63 家供应商、1486 内置模型） |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | 列出/恢复/删除已存会话，可从命令行直接续跑；首次运行自动弹出配置向导（`setup --skip` 跳过） |
 | `tuan models update` | 本地更新模型/供应商目录：把内置最新清单合并写入 `~/.tuan/models_catalog.json`（离线、保留用户自建条目；`--check` 只报差异、`--background` 后台执行） |
 | `tuan agent` | 命名 Agents（`.claude/agents` 兼容 + 三层发现） |

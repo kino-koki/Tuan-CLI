@@ -1,6 +1,6 @@
 # Agent-of-Agents 派发（agents）
 
-> 本条目对应 `tuan_cli/agents/`（14 文件/759 行）。
+> 本条目对应 `tuan_cli/agents/`（20 文件/1271 行）。
 
 ## 是什么
 

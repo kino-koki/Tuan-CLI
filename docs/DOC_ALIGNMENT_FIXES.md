@@ -1,0 +1,133 @@
+# 全量 MD 文档盘点与对齐修正记录
+
+> 本轮任务：找出**所有** MD 文档，逐条与现实代码核对并修正。
+> 现场基准：`web/workbench-preview` 分支树，代码真值由
+> `scripts/check_doc_alignment.py` 生成（见 [DOC_ALIGNMENT.md](DOC_ALIGNMENT.md)）。
+
+## 1. 盘点结果
+
+远端分支共 **1111 份 `.md`**（含 `tuan_cli/resources/` 下的技能/资源数据文件）：
+
+| 分区 | 份数 | 处置 |
+|---|---:|---|
+| `tuan_cli/resources/` | 989 | 技能与资源数据，非叙述文档，不参与断言核对 |
+| `docs/` | 51 | 叙述文档，逐条核对 |
+| `wiki/` | 33 | 概念百科，逐条核对 |
+| 仓库根级 | 22 | 对外入口 / 十语种 README，逐条核对 |
+| `tuan_cli/ports/` | 7 | 移植状态说明，核对 |
+| 其他（`.github/` `bench/` `examples/` `ide/` `scripts/debug/`） | 8 | 核对 |
+| `THIRD_PARTY_LICENSES/` | 1 | 许可说明，不参与 |
+
+校验器排除 989 份资源数据与少量结果文件，覆盖 **118 份文档性 MD、86 条数量断言**。
+另有 32 项登记在「历史/过程文档」里，不判红。
+
+## 2. 代码真值（本轮现场读取）
+
+| 指标 | 值 | 权威来源 |
+|---|---:|---|
+| 版本 / 包名 | 0.5.5 / tuan-cli | `version.py` / `pyproject.toml` |
+| Providers | 63 | `provider_catalog.ALL_PROVIDERS` |
+| 模型条目 | 1486 | `provider_catalog.MODEL_LISTS` |
+| 核心 / 含嵌套子命令 | 93 / 458 | `cli.parser.build_parser()` |
+| 斜杠命令 | 96 | `cmd_slash.SLASH_COMMAND_NAMES`（`scripts/count_slash_commands.py` 同值） |
+| UI 语种 | 10 | `i18n.LANGUAGES` |
+| Web API 端点 | 95 | `bench/api-contract.json` `web_api` |
+| 契约快照 | 9 面 / 684 条 | `bench/api-contract.json` |
+| `cli_surface` / `tool_protocol` | 191 / 282 | 契约 `faces` |
+| Python 文件 / 行数 / 测试文件 | 1156 / 346118 / 552 | 目录现场统计 |
+
+注意两个容易混的口径：契约里 `cli_surface.subcommands=95` 是**冻结面声明的
+子命令名清单**，与 `build_parser()` 的 93 核心不同；`tool_protocol=282` 是按
+`core_tool:` / `deferred_tool:` / `exposure:` 前缀展开后的条目数，早期文档写的
+70 条只是未展开的口径。二者都已在 `API_FREEZE.md` 注明。
+
+## 3. 逐条修正
+
+### 3.1 十语种 README 与命令面
+
+| 文件 | 原值 | 改为 | 依据 |
+|---|---|---|---|
+| `README.md` | 95 slash commands（2 处） | 96 | `SLASH_COMMAND_NAMES` |
+| `README.md` | `93 core subcommands + 93 slash commands` | `+ 96 slash commands` | 同上 |
+| `README.md` | `currently 95 commands, 20 core + 38 expert tier + 37 additional` | `96 … + 38 additional` | `count_slash_commands.py` |
+| `README_ja.md` | `93 サブコマンド + 93 スラッシュコマンド` | `+ 96` | 同上 |
+| `README_zh-CN.md` | 95 个斜杠命令 | 96 个 | 同上 |
+| 全部 10 份 `README*.md` | `1400+ models`（各语种对应名词） | `1486` + 原语种名词 | `MODEL_LISTS` 合计 |
+
+### 3.2 契约治理文档
+
+| 文件 | 原值 | 改为 |
+|---|---|---|
+| `docs/API_FREEZE.md` §7 | `95 slash + 95 子命令` | `96 slash + 95 子命令` |
+| `docs/API_FREEZE.md` §7/§8.1 | `tool_protocol 70` | `282` |
+| `docs/API_FREEZE.md` §7 | `合计 471 条 / 9 个面` | `684 条 / 9 个面` + 展开口径说明 |
+| `docs/API_FREEZE.md` 非冻结区 | — | 新增预览扩展端点不属 95 端点冻结面的说明 |
+| `docs/API_FREEZE_REVIEW.md` | 471 条 / 70 条（4 处） | 684 条 / 282 条 |
+| `docs/ROADMAP.md` §2 | 工具协议 70 条、9 面 471 条 | 282 条、9 面 684 条 |
+| `docs/preview/BACKENDS.md` | API 契约快照 471 条/9 面 | 684 条/9 面 |
+
+`CHANGELOG.md`、§9 推进记录里的「9 面 471 条」是**当时的推进记录**，按历史
+原样保留；`API_FREEZE.md` 已加「当前值一律以本表与快照为准」的指引。
+
+### 3.3 wiki 概念百科
+
+| 文件 | 修正 |
+|---|---|
+| `wiki/index.md` §0/§1 | 快照日期改 2026-12-13 现场复核；`~723 文件 / ~17.2 万行` → `1156 / 约 34.6 万行`；子命令 94→93、斜杠 88→96、Python 文件/行数/测试文件/Provider 全部刷新；补真值来源注 |
+| `wiki/cli.md` | 92 顶层（含嵌套 194）→ 93 核心（含嵌套 458）；91 斜杠 → 96（含关键文件表、卖点、help 覆盖共 8 处） |
+| `wiki/models.md` / `architecture.md` / `parity.md` / `docs/AGENT-EVOLUTION-ROADMAP.md` | 58 Provider → 63 |
+| 全部 wiki 条目头部 | `N 文件/M 行` 按 `tuan_cli/<域>/` 目录现场重新统计（如 `cli/` 127/29500 → 130/37263、`web/` 16/11833 → 34/20200） |
+| `wiki/web.md` | 补 `tuan web` 一步呼出（无 `/web`）、`server.py` 95 端点、`tuan-web.css` 令牌表与契约门禁；局限里注明预览扩展端点不在冻结面 |
+
+### 3.4 设计语言与入口（易误读的两处）
+
+- `ARCHITECTURE.md` §7.5 / `ARCHITECTURE_EN.md` §6.5：标题与首句的
+  **`/web` 呼出** 改为 **`tuan web` 一步呼出**，并明确仓库「no TUI、no `/web`、
+  no copy-paste」；补一段**两套令牌各管一摊**：`ui/theme.py` 的
+  `BRAND_PRIMARY="#5F6B43"` / `BRAND_SECONDARY="#B5C979"` 是 TUI skin / 官网，
+  `web/assets/tuan-web.css` 的 olive `#7A9C22` + lime `#B8D640` 是 Web 工作台，
+  `docs/preview/` 可选原型按官网品牌色取色但不参与默认拼装。
+  §7.5 描述的 CSS 令牌表经核对**与现实文件完全一致**，故色值未动。
+- `docs/preview/README.md`：接线契约拆成**两层** —— 第一层是 `server.py` 真实
+  注册的 95 端点冻结面；第二层（表内标 `*`）`/api/ecs/*`、`/api/space/*`、
+  `/api/freehand/*`、`/api/org/*`、`/api/completion/*`、`/api/backends/*` 与
+  `/api/effort` **并未注册在 `server.py`**，也不在契约快照里，由预览层同源扩展
+  服务提供。同时修正「已验证」段的口径，不再让人误以为真实 `tuan web` 会提供。
+
+### 3.5 历史文档
+
+- `VERSION_FAQ.md` / `VERSION_POLICY.md` 补「历史快照」时点声明，指明当前值以
+  `README.md` 生成块与本报告为准。
+- 归档文档（`CHANGELOG*`、`docs/archive/`、`docs/parity/`、`docs/slogans/`、
+  `scripts/debug/TUAN_CLI_EVALUATION.md` 等）的旧数字**一律不改**：它们记录当时
+  状态，由校验器登记为 historical notes 并要求带时点声明。
+
+### 3.6 索引与新增件
+
+- `docs/README.md` 补 `DOC_ALIGNMENT.md`、`preview/`、`API_FREEZE.md`、
+  `API_ENDPOINTS.md` 四个索引项。
+- 新增 `scripts/check_doc_alignment.py`：现场读代码真值，扫描全部文档性 MD 的
+  数量断言，现行漂移判红（exit 1），历史文档只登记；`--emit` 生成
+  `docs/DOC_ALIGNMENT.md`，`--json` 输出机器可读结果。
+- 新增本文件 `docs/DOC_ALIGNMENT_FIXES.md`。
+
+## 4. 验证
+
+```
+python scripts/check_doc_alignment.py          # 86 条断言 / 现行漂移 0 / 历史登记 32
+python scripts/readme_numbers.py --check       # OK (v0.5.5 / 63 / 93 core / 10)
+python scripts/api_contract.py --check         # 未变条目 684 / 新增 0 / 门禁通过
+python scripts/verify_doc_numbers.py           # 全部一致（51 条断言 + 基准真值）
+python scripts/check_locales.py                # 10 locale / 每 205 key / 零漂移
+```
+
+## 5. 边界
+
+- 本轮**只改文档、新增一个纯校验脚本**；未动 `web/server.py`、`api_contract.py`、
+  `bench/api-contract.json`、`ui/theme.py`、`tuan-web.css` 与任何生产代码，因此
+  既有 CI 门禁全部保持绿。
+- 校验器只覆盖「数量断言」。命令名/路径存在性、语义描述、示例代码可运行性
+  另由 `api_contract.py --check`、`tests/` 与人工 review 覆盖；`wiki/index.md`
+  的「测试用例（收集）8493」明确标为历史快照、本轮未现场复核。
+- 本地校验环境需要仓库声明的两个核心依赖（`rich` / `prompt_toolkit`），因为
+  `build_parser()` 会加载 `ui.format`。这与 `pyproject.toml` 一致。
