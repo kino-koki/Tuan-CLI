@@ -52,6 +52,12 @@ def main() -> None:
     print(json.dumps(e.doctor(), ensure_ascii=False, indent=2))
     assert r["failed"] == 0, "bench 有失败项"
     print("\nOK: 四套套件全通过")
+    from .box_selftest import _results as _box_results
+    rows, bp, bt = _box_results()
+    print("\n== 强隔离回归 (strongbox) ==")
+    print("  TOTAL %d/%d" % (bp, bt))
+    assert bp == bt, "强隔离回归有失败项"
+    print("OK: 强隔离七组全通过")
 
 
 if __name__ == "__main__":

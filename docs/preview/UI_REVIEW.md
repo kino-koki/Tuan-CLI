@@ -402,3 +402,36 @@ localStorage 被拒静默降级。实测刷新前 6 节点 → 恢复后 6 节�
 零溢出零 JS 错误、顶栏 `scrollWidth == clientWidth`、文档漂移 0、
 fail-open 15/15。契约快照、README 生成数字、十语种 key、`server.py`
 冻结面与默认前端拼装未动。
+
+## 沙箱继续完善：Strongbox 真强隔离执行面
+
+延续「一直完善好沙箱」，把前几轮反复写在同一行的"强制执行仍须 OS 沙箱/
+微虚机后端叠加"真正落地。`<style>` 仍逐字节等于意见前基底，前端只在既有
+安全面板的 `#ecsProofBox` 渲染里追加一行（读 `/api/ecs/doctor` 的
+`strongbox` / `evidence`，字段缺失就不加）。
+
+新增 opt-in `tuan_cli/ecs/strongbox.py`：一次性探针子进程真试 NoNewPrivs、
+rlimits、netns、seccomp BPF、Landlock ABI；执行时工作区 copytree 副本 +
+`prctl(PR_SET_NO_NEW_PRIVS)` + `RLIMIT_CPU/FSIZE/AS` + `setsid` +
+出网拒绝（netns 优先，容器 EPERM 时回落 seccomp BPF 过滤
+socket/connect/sendto/sendmsg，加载后 `socket()` 必须 EPERM 才算数）。
+核心护栏双缺时**命令根本不启动**（fail-closed 写拒绝日志）；执行期护栏缺失
+则 `enforced=false` 并留痕，不把结果包装成已强制。
+
+证明面剩下两源从 `interface_only` 变成真 append-only JSONL 哈希链
+（`sandbox_deny` / `proxy_access`，带 prev 与 sha256，可验篡改）；
+`observed` 喂给 `ProofPlane.verify` 真做「实际 ⊆ 声明」校验，opaque 清单
+判不符并告警。`enforce.SandboxAdapter.execute_isolated()` 与
+`ECS.execute_isolated()` 把 `ISOLATE` 裁决真接执行器，`enforce.doctor()`
+升到 `ecs-enforce-p2` 并报告 strongbox 档位与证据链状态。
+
+**实测**（本容器 Landlock ENOSYS、unshare EPERM，实际生效
+`no_new_privs + rlimits + seccomp_deny`）：`echo hi` 真执行且 enforced；
+写文件/删文件差分分别得到 `write:*` / `delete:*`；`socket()` 被内核拒绝；
+源工作区执行后内容不变、无新增文件；伪造护栏双缺时 `PWN` 文件不存在；
+BPF 篡改行被 `verify_chain` 检出；ISOLATE 真执行而 ALLOW/DENY 不执行。
+新回归 `python -m tuan_cli.ecs.box_selftest` 七组 45/45，并接入主自检尾部。
+
+修掉两个实测暴露的真缺陷：BPF 跳转逻辑错误导致所有 syscall 落到
+RET_ERRNO、子进程立刻 segfault；共享 UID 容器里 `RLIMIT_NPROC` 误杀全部
+合法 fork。既有六套自检、四个门禁、五视口与三套全屏复绿。

@@ -38,6 +38,39 @@ class ECS:
         self.alerts: list[dict[str, Any]] = []
         self.revoked: list[str] = []
 
+    # ---- 执行期: ISOLATE 裁决真接强隔离后端 (opt-in) ----------------------
+    def execute_isolated(self, verdict: ECSVerdict, command: str = "",
+                         workspace: str = ".", actor: str = "model") -> dict[str, Any]:
+        """把 ISOLATE 裁决交给 strongbox 真执行, 并把证明结果并入 alerts。
+
+        仅 ISOLATE 可走此口; 其它裁决一律 fail-closed 不执行。
+        证书/清单随行, 让「实际效应 ⊆ 声明效应」在执行后真被校验,
+        而不是只留在 ProofPlane 的接口里。
+        """
+        if verdict.action is not Verdict.ISOLATE:
+            self.alerts.append({"kind": "strongbox.refused",
+                                "reason": "裁决非 ISOLATE, fail-closed 不执行"})
+            return {"executed": False, "enforced": False,
+                    "reason": "裁决非 ISOLATE, fail-closed 不执行"}
+        try:
+            from .enforce import SandboxAdapter  # noqa: WPS433
+            out = SandboxAdapter().execute_isolated(
+                command or (verdict.manifest.command if verdict.manifest else ""),
+                workspace, verdict_action="isolate",
+                manifest=verdict.manifest, certificate=verdict.certificate)
+        except Exception as exc:  # noqa: BLE001
+            self.alerts.append({"kind": "strongbox.unavailable",
+                                "reason": type(exc).__name__})
+            return {"executed": False, "enforced": False,
+                    "reason": "强隔离后端异常: %s (fail-closed)" % type(exc).__name__}
+        if not out.get("enforced"):
+            self.alerts.append({"kind": "strongbox.not_enforced",
+                                "reason": out.get("reason", "核心护栏缺失")})
+        elif out.get("proof") and not out["proof"].get("ok"):
+            self.alerts.append({"kind": "proof.mismatch",
+                                "reason": out["proof"].get("reason", "差分不符")})
+        return out
+
     # ---- 注册期: 能力面 ---------------------------------------------------
     def register_tool(self, name: str, params: Iterable[str],
                       effect_schema: Iterable[str]) -> bool:

@@ -12,9 +12,11 @@
    "规则已派生" 冒充 "内核已强制"。
 3. :func:`collect_evidence` / :func:`diff_snapshots` 做证明面三源证据里
    最可落地的一源: 真实工作区文件树 SHA-256 差分。另两源 (沙箱拒绝日志、
-   代理访问日志) 仍由接口占位, 明确标注 `interface_only`。
+   代理访问日志) 已由 :mod:`tuan_cli.ecs.strongbox` 做成真 append-only
+   JSONL 哈希链, :func:`doctor` 如实报告条数与链完整度。
 4. :class:`SandboxAdapter` 把 `ISOLATE` 裁决桥到仓库既有
-   `tuan_cli.sandbox.manager.SandboxManager` 的隔离后端, 惰性导入、不改它。
+   `tuan_cli.sandbox.manager.SandboxManager` 的隔离后端, 惰性导入、不改它;
+   :meth:`SandboxAdapter.execute_isolated` 再进一步**真执行**强隔离子进程。
 
 安全约束: 探测与建 ruleset 都不调用 `landlock_restrict_self` / `seccomp`
 加载动作, 不改变当前进程权限; 任何失败静默降级都是禁止的, 一律记录。
@@ -31,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-POLICY_VERSION = "ecs-enforce-p1"
+POLICY_VERSION = "ecs-enforce-p2"
 TIERS = ("derived", "static", "cow", "deny-high-risk")
 
 # LinuxLandlock syscall (x86_64 / aarch64 通用号); 其余架构返回 ENOSYS 如实降级
@@ -285,7 +287,35 @@ class SandboxAdapter:
                 "should_isolate": hasattr(self._mgr, "should_isolate"),
                 "execute_isolated": hasattr(self._mgr, "execute_isolated"),
                 "bridge": "ecs_isolate -> sandbox.execute_isolated",
-                "note": "桥只做接线体检; 实际隔离执行由既有裁决路径发起"}
+                "strongbox_exec": hasattr(self, "execute_isolated"),
+                "note": "execute_isolated 真起强隔离子进程; 体检字段仍由 SandboxManager 提供"}
+
+    def execute_isolated(self, command: str, workspace: str = ".",
+                         verdict_action: str = "isolate",
+                         profile: Any = None, manifest: Any = None,
+                         certificate: Any = None) -> dict[str, Any]:
+        """ECS ISOLATE 裁决 -> 真强隔离执行 (惰性导入 strongbox)。
+
+        此前本类只做接线体检, doctor 里明确写 "实际隔离执行由既有裁决路径
+        发起" —— 也就是 ISOLATE 到这里并没有真跑。现在真执行:
+        工作区副本 + NNP + rlimits + netns/seccomp 出网拒绝护栏,
+        核心护栏不齐时 strongbox 自己 fail-closed, 不降级裸跑。
+        """
+        if verdict_action != "isolate":
+            return {"executed": False, "enforced": False,
+                    "reason": "裁决非 ISOLATE, fail-closed 不执行",
+                    "bridge": "ecs_isolate -> strongbox.execute"}
+        try:
+            from . import strongbox  # noqa: WPS433
+            r = strongbox.execute(command, workspace, profile=profile,
+                                  manifest=manifest, certificate=certificate)
+            out = r.to_dict()
+            out["bridge"] = "ecs_isolate -> strongbox.execute (真子进程强隔离)"
+            return out
+        except Exception as exc:  # noqa: BLE001
+            return {"executed": False, "enforced": False,
+                    "reason": "强隔离后端不可用: %s (fail-closed 不执行)" % type(exc).__name__,
+                    "bridge": "ecs_isolate -> strongbox.execute"}
 
     def describe(self, verdict_action: str) -> dict[str, Any]:
         """把 ECS 裁决翻译成后端动作名, 不执行命令。"""
@@ -301,14 +331,25 @@ def doctor() -> dict[str, Any]:
     rep = apply_rules({"landlock": {"allow_paths": []}, "unshare": ["-n"],
                        "seccomp": "deny socket/connect", "job_object": True,
                        "sandbox_exec": "seatbelt-lite"}, probe=pr)
+    try:
+        from . import strongbox  # noqa: WPS433
+        sb = strongbox.doctor()
+        ev_status = strongbox.EvidenceLog().status()
+    except Exception as exc:  # noqa: BLE001
+        sb = {"tier": "unavailable", "error": type(exc).__name__}
+        ev_status = {}
     return {"probe": pr, "enforcement": rep.to_dict(),
             "evidence": {"filesystem": "real sha256 snapshot",
-                         "sandbox_deny_log": "interface_only",
-                         "proxy_access_log": "interface_only"},
+                         "sandbox_deny_log": ev_status.get("sandbox_deny",
+                                                          {"source": "not_initialized"}),
+                         "proxy_access_log": ev_status.get("proxy_access",
+                                                           {"source": "not_initialized"})},
+            "strongbox": sb,
             "sandbox_adapter": SandboxAdapter().doctor(),
             "policy_version": POLICY_VERSION,
-            "honest_boundary": "探测/创建空 ruleset 均未 restrict_self 或加载 seccomp; "
-                               "强制执行仍须 OS 沙箱/微虚机后端叠加"}
+            "honest_boundary": "探测/创建空 ruleset 均未 restrict_self; 真强制执行由 "
+                               "strongbox 在子进程加载 seccomp/netns/Landlock 护栏, "
+                               "核心护栏双缺时 fail-closed 不执行"}
 
 
 __all__ = ["EnforcementReport", "probe_platform", "apply_rules", "collect_evidence",

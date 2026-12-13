@@ -308,3 +308,16 @@ Shift 多选集合与高亮只剩一个、两个 Esc 监听抢处理导致退出
 实测草稿刷新前后 6 节点一致、五视口零溢出零 JS 错误、既有回归复绿、
 文档漂移 0、fail-open 15/15。`docs/preview/UI_REVIEW.md` 追加记录；
 契约快照、生成数字、十语种 key、`server.py` 冻结面未动。
+
+## 20. 沙箱执行面：Strongbox 真强隔离
+
+新增 opt-in `tuan_cli/ecs/strongbox.py` 与 `box_selftest.py`，把 ECS 的
+`ISOLATE` 裁决从"接线体检"推到真子进程强制：工作区副本、NoNewPrivs、
+rlimits、setsid、netns 或 seccomp BPF 出网拒绝、Landlock ABI>=1 时
+`restrict_self`；核心护栏双缺 fail-closed 不启动命令。证明面两源改为
+append-only JSONL 哈希链，接入 `ProofPlane.verify`；`enforce.doctor()`
+升 `ecs-enforce-p2` 并报告档位，工作台安全面板追加一行显示。
+新回归七组 45/45 接入主自检；`scan_failopen.py` 判据模块清单加入
+`ecs/strongbox.py`，未解释命中仍 0。详见 `docs/ECS_STRONGBOX.md` 与
+`docs/preview/UI_REVIEW.md`。契约快照、README 生成数字、十语种 key、
+`server.py` 冻结面与默认前端拼装未动；默认出网姿态未改。

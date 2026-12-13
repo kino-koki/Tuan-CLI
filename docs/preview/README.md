@@ -61,6 +61,14 @@ mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_W
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact`（`/api/effort` * 为预览层约定） |
 
+`GET /api/ecs/doctor` 除 ECS 引擎 `doctor` 外，可附带 `strongbox` 与 `evidence`
+字段（来自 `tuan_cli.ecs.enforce.doctor()`）：`strongbox.tier` 为
+`strongbox-enforced` / `derived-only`，`strongbox.guards` 逐项给 ok/detail；
+`evidence.sandbox_deny_log` 与 `evidence.proxy_access_log` 给条数与
+`chain_ok`。工作台安全面板据此追加一行显示**强隔离档位、已生效护栏与证据链条数**；
+字段缺失时不加这一行，绝不拿演示值填充。强隔离执行器与 fail-closed 规则见
+`docs/ECS_STRONGBOX.md`。
+
 SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 `tool` / `tool_result` / `reason` / `error` / `approval` / `ask` / `done`。
 审批与提问在对话流里就地回填，停止走 `/api/stop` 并 abort 本地流。
