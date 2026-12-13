@@ -235,3 +235,15 @@ Cowork 用标 `*` 的 `/api/office/doctor` 并在脚注如实标注；右栏默�
 窄屏由视图菜单 `data-wm` 分组进入。验证 15 组视口×模式零溢出零 JS 错误、7 个真端点、
 注入 404 归因与空态、既有四项回归；`docs/preview/UI_REVIEW.md` 追加该轮记录。
 CSS 严格前缀不变，契约快照、生成数字、十语种 key、`server.py` 冻结面未动。
+
+## 14. Comfy 模式：只读看板 → 真可操作节点视频工作台
+
+按用户要求把 Comfy 从四张只读卡升级为 ComfyUI 式可编辑节点画布：32 种节点族
+取自 `comfy_nodes.COMFY_NODE_TYPES` 与 `graph_api.suite_exec_fn`；画布支持增删/拖动/
+连边/参数 JSON 编辑；全部动作走冻结面真端点 `/api/graph/*`（预置/保存/校验/运行/历史）、
+`/api/media/*`（队列 submit/cancel/clear/jobs）、`/api/mh/*`（项目/场景/预览/渲染/jobs/媒体）。
+本地验证服务改为直接 import 仓库模块真执行（`run_graph`、`GraphStore`、`RunLog`、
+`MediaQueue`、`mh_runner`），实测 19 个端点调用、真图运行结果 ` · 青小团数据流图`、
+真任务 done、真文件原子写与回读；五视口零溢出零 JS 错误，注入 404 中文归因与
+既有回归仍绿。`docs/preview/UI_REVIEW.md` 追加该轮记录。CSS 严格前缀不变，
+契约快照、生成数字、十语种 key、`server.py` 冻结面未动。

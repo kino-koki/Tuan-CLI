@@ -1176,6 +1176,94 @@ b.bad,.kv b.bad,.metric b.bad{color:var(--danger);font-weight:650}
 body[data-workmode="team"] .mode-key.active{color:var(--info)}
 body[data-workmode="cowork"] .mode-key.active{color:var(--warn)}
 body[data-workmode="comfy"] .mode-key.active{color:var(--olive)}
+
+/* ---- Comfy 节点工作台（新增类，不改以上任何既有规则） ---- */
+.cf-board{max-width:1080px;margin:0 auto;padding:var(--sp-6) 0 var(--sp-7)}
+.cf-top{display:flex;align-items:center;gap:var(--sp-3)}
+.cf-top h3{font:600 18px/1.5 var(--font-display);color:var(--ink)}
+.cf-sub{font-size:11.5px;color:var(--muted);margin:var(--sp-2) 0 var(--sp-4)}
+.cf-tools{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-3)}
+.cf-tools select,.cf-form select,.cf-form input,.cf-board textarea{
+  font:11.5px var(--font-ui);color:var(--ink);background:var(--surface);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-2)}
+.cf-board textarea{width:100%;font-family:var(--font-mono);font-size:11px;
+  line-height:1.6;resize:vertical;box-sizing:border-box}
+.cf-btn{font:11.5px var(--font-ui);color:var(--ink-2);background:var(--glass-soft);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-3);
+  cursor:pointer;text-decoration:none}
+.cf-btn:hover{border-color:var(--accent);color:var(--olive)}
+.cf-btn.primary{background:var(--olive);color:var(--canvas);font-weight:600;border-color:var(--olive)}
+.cf-btn.danger{color:var(--danger)}
+.cf-sp{flex:1}
+.cf-grid{display:grid;grid-template-columns:160px 1fr 260px;gap:var(--sp-2);
+  align-items:stretch;min-height:340px}
+.cf-palette,.cf-inspector,.cf-canvas-wrap{border:1px solid var(--line-2);
+  border-radius:var(--r-sm);background:var(--glass-soft);min-width:0}
+.cf-palette,.cf-inspector{padding:var(--sp-3);max-height:420px;overflow-y:auto}
+.cf-palette h4,.cf-sec h4{font:600 11px/1.6 var(--font-mono);letter-spacing:.04em;
+  color:var(--faint);margin:0 0 var(--sp-2)}
+.cf-gt{font:10px var(--font-mono);color:var(--faint);margin:var(--sp-3) 0 var(--sp-1)}
+.cf-add{display:block;width:100%;text-align:left;font:10.5px var(--font-mono);
+  color:var(--ink-2);background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-xs);padding:var(--sp-1) var(--sp-2);margin-bottom:var(--sp-1);cursor:pointer}
+.cf-add:hover{border-color:var(--accent);color:var(--olive)}
+.cf-canvas-wrap{position:relative;overflow:auto;min-height:340px}
+.cf-svg{position:absolute;inset:0;width:100%;height:100%;min-width:900px;min-height:340px;pointer-events:none}
+.cf-edge{fill:none;stroke:var(--muted);stroke-width:1.4;pointer-events:stroke;cursor:pointer}
+.cf-edge:hover{stroke:var(--danger)}
+.cf-nodes{position:relative;width:900px;min-height:340px}
+.cf-node{position:absolute;width:186px;background:var(--surface);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);box-shadow:var(--neu-up-sm)}
+.cf-node.sel{border-color:var(--accent);box-shadow:var(--neu-in)}
+.cf-nh{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2);
+  border-bottom:1px solid var(--line);cursor:grab;user-select:none}
+.cf-nh b{font:600 11px var(--font-mono);color:var(--ink);flex:1;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-nid{font:9.5px var(--font-mono);color:var(--faint)}
+.cf-ports{display:flex;justify-content:space-between;gap:var(--sp-2);padding:var(--sp-2)}
+.cf-in,.cf-out{display:grid;gap:var(--sp-1)}
+.cf-port{font:9.5px var(--font-mono);color:var(--ink-2);background:var(--sunken);
+  border:1px solid var(--line);border-radius:var(--r-xs);padding:1px var(--sp-1);cursor:crosshair}
+.cf-port:hover{border-color:var(--accent);color:var(--olive)}
+.cf-none{font:9.5px var(--font-mono);color:var(--faint)}
+.cf-kv{font:10.5px/1.7 var(--font-ui);color:var(--muted)}
+.cf-sec{margin:0 0 var(--sp-3)}
+.cf-btns{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin:var(--sp-2) 0}
+.cf-logs{max-height:120px;overflow:auto;margin:var(--sp-2) 0}
+.cf-log{display:flex;justify-content:space-between;font:10px var(--font-mono);
+  color:var(--ink-2);border-top:1px solid var(--line);padding:var(--sp-1) 0}
+.cf-log b.ok{color:var(--olive)}.cf-log b.bad{color:var(--danger)}
+.cf-result{font:10px/1.6 var(--font-mono);color:var(--ink-2);background:var(--sunken);
+  border-radius:var(--r-xs);padding:var(--sp-2);max-height:150px;overflow:auto;white-space:pre-wrap}
+.cf-err{font:10.5px/1.7 var(--font-ui);color:var(--danger);padding:var(--sp-2) 0}
+.cf-lower{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-3);margin-top:var(--sp-4)}
+.cf-lower .cf-sec{border:1px solid var(--line-2);border-radius:var(--r-sm);
+  background:var(--glass-soft);padding:var(--sp-3)}
+.cf-form{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-2)}
+.cf-form input{flex:1;min-width:120px}
+.cf-jobs{display:grid;gap:var(--sp-1)}
+.cf-job{display:flex;align-items:center;gap:var(--sp-2);font:10.5px var(--font-mono);
+  color:var(--ink-2);border-top:1px solid var(--line);padding:var(--sp-1) 0}
+.cf-job>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-job b.ok{color:var(--olive)}.cf-job b.warn{color:var(--warn)}.cf-job b.bad{color:var(--danger)}
+.cf-x{font:12px var(--font-mono);color:var(--danger);background:transparent;
+  border:1px solid var(--line-2);border-radius:var(--r-xs);cursor:pointer;text-decoration:none}
+.cf-msg{font:10.5px/1.7 var(--font-mono);color:var(--muted);border-top:1px solid var(--line);
+  padding:var(--sp-2) 0}
+.cf-msg.ok{color:var(--olive)}
+body[data-workmode="comfy"] .wm-head,
+body[data-workmode="comfy"] .wm-sub,
+body[data-workmode="comfy"] .wm-board>.wm-foot{display:none}
+@media (max-width:820px){
+  .cf-board{padding:var(--sp-4) var(--sp-3)}
+  .cf-grid{grid-template-columns:1fr;min-height:0}
+  .cf-palette{max-height:150px}
+  .cf-inspector{max-height:none}
+  .cf-canvas-wrap{min-height:260px}
+  .cf-nodes{min-height:260px}
+  .cf-svg{min-height:260px}
+  .cf-lower{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body data-scheme="light">
@@ -2973,7 +3061,15 @@ body[data-workmode="comfy"] .mode-key.active{color:var(--olive)}
     '/api/office/doctor':'办公体检','/api/office/bench':'办公回归',
     '/api/team/board':'协作黑板','/api/teamgroup/snapshot':'团组快照',
     '/api/mh/status':'渲染后端','/api/mh/projects':'动画项目',
-    '/api/mh/templates':'节点模板','/api/mh/jobs':'渲染任务'
+    '/api/mh/templates':'节点模板','/api/mh/jobs':'渲染任务',
+    '/api/graph/presets':'预置图目录','/api/graph/preset?id=':'预置图',
+    '/api/graph/models':'模型目录','/api/graph/save':'保存工作流',
+    '/api/graph/validate?id=':'校验工作流','/api/graph/run':'运行工作流',
+    '/api/graph/list':'工作流列表','/api/graph/runs':'运行历史',
+    '/api/media/submit':'提交媒体任务','/api/media/jobs':'媒体任务队列',
+    '/api/media/cancel':'取消媒体任务','/api/media/clear':'清理已完成任务',
+    '/api/mh/project':'新建动画项目','/api/mh/scene':'写入场景',
+    '/api/mh/preview':'关键帧预览','/api/mh/render':'渲染成片'
   };
   function api(path,opt){
     opt=opt||{};
@@ -3892,42 +3988,413 @@ body[data-workmode="comfy"] .mode-key.active{color:var(--olive)}
       }).catch(feedFail('/api/office/doctor'));
       return;
     }
-    if(wm==='comfy'){
-      put(wmStats([['wmProjects','项目'],['wmTpls','模板'],['wmJobs','渲染任务']])+
-          '<div id="wmCfBody"></div>');
-      var K={};
-      Promise.all([
-        api('/api/mh/status').then(function(x){K.st=x}).catch(feedFail('/api/mh/status')),
-        api('/api/mh/projects').then(function(x){K.pr=x}).catch(feedFail('/api/mh/projects')),
-        api('/api/mh/templates').then(function(x){K.tp=x}).catch(feedFail('/api/mh/templates')),
-        api('/api/mh/jobs').then(function(x){K.jb=x}).catch(feedFail('/api/mh/jobs'))
-      ]).then(function(){
-        if(seq!==WM.seq)return;
-        var st=K.st||{},pr=(K.pr||{}).projects||[],tp=(K.tp||{}).templates||[],
-            jb=(K.jb||{}).jobs||[];
-        var set=function(id,v){var e=$(id);if(e)e.textContent=v};
-        set('#wmProjects',pr.length);set('#wmTpls',tp.length);set('#wmJobs',jb.length);
-        var b=$('#wmCfBody');if(b)b.innerHTML=
-          wmCard('渲染后端 · 可用性探测',wmRows([
-            ['可用',st.available?'是':'否',st.reason||'',st.available?'ok':'warn'],
-            ['mh 命令',st.mh_cmd||'未找到',''],
-            ['Node 目录',String(st.node_dir||'—').slice(0,34),'']]))+
-          wmCard('项目 · 按更新时间',wmRows(pr.slice(0,8).map(function(x){
-            return [x.name||x.project_id||'项目',x.created_by||'','已保存']}))+
-            (pr.length?'':'<div class="wm-empty">暂无项目，可从下方模板新建</div>'))+
-          wmCard('节点模板 · 分辨率与时长',wmRows(tp.slice(0,8).map(function(x){
-            return [x.name||x.id||'模板',x.resolution||'',
-              (x.duration!==undefined?x.duration+'s':'')+' · '+String(x.description||'').slice(0,22)]})))+
-          wmCard('渲染任务队列',wmRows(jb.slice(0,8).map(function(x){
-            return [x.job_id||x.id||'任务',x.kind||x.type||'',
-              x.status||x.state||'排队中',(x.status==='failed'||x.state==='failed')?'bad':'ok']}))+
-            (jb.length?'':'<div class="wm-empty">队列空闲 · 无后台渲染任务</div>'));
-        if(!Object.keys(K).length)
-          put('<div class="wm-empty">动画端点不可用 · 查看右栏「N 项数据未就绪」</div>');
-      });
+    if(wm==='comfy'){cfInit(seq,put);return;}
+  }
+
+  /* =================================================================
+     Comfy 工作台 —— 真正可操作的 ComfyUI 式节点编辑器
+     -----------------------------------------------------------------
+     节点族取自仓库 tuan_cli/web/comfy_nodes.py::COMFY_NODE_TYPES 与
+     graph_api.py::suite_exec_fn 分发类型；所有按钮都调 server.py 冻结面内
+     的真端点（graph 保存/校验/运行、media 队列、mh 项目与渲染），
+     不返回假成功，失败由 toast + feed 状态条如实显示。
+     ================================================================= */
+  var CF_TYPES=[
+    /* --- 内置数据流/媒体节点 (graph_api.suite_exec_fn) --- */
+    ['text','数据流',{content:'青小团'},[],[ 'out']],
+    ['identity','数据流',{},['in'],['out']],
+    ['concat','数据流',{separator:' · '},['a','b'],['out']],
+    ['llm_call','媒体生成',{prompt:''},['in'],['out']],
+    ['codeanim','媒体生成',{mode:'render',fps:30,project_json:{}},['project_json'],['out']],
+    ['diffusion_image','媒体生成',{prompt:'',width:1024,height:1024},['in'],['out']],
+    ['diffusion_video','媒体生成',{prompt:''},['in'],['out']],
+    ['audio_tts','媒体生成',{text:''},['in'],['out']],
+    ['audio_music','媒体生成',{prompt:''},['in'],['out']],
+    ['video_encode','媒体生成',{fps:30},['in'],['out']],
+    ['media_save','媒体生成',{name:''},['in'],['out']],
+    /* --- ComfyUI 式可组合管线 (comfy_nodes.COMFY_NODE_TYPES) --- */
+    ['checkpoint_loader','Comfy 管线',{provider:'auto',model:''},[],['model']],
+    ['clip_text_encode','Comfy 管线',{positive:'',negative:''},[],['cond']],
+    ['latent_empty','Comfy 管线',{width:1024,height:1024,batch:1},[],['latent']],
+    ['ksampler','Comfy 管线',{steps:20,cfg:7,seed:0},['model','positive','negative','latent'],['image']],
+    ['vae_decode','Comfy 管线',{},['latent'],['image']],
+    ['vae_encode','Comfy 管线',{},['image'],['latent']],
+    ['controlnet','Comfy 管线',{},['image'],['cond']],
+    ['upscale','图像操作',{scale:2},['image'],['image']],
+    ['image_blend','图像操作',{alpha:.5},['a','b'],['image']],
+    ['image_mask','图像操作',{},['image'],['image']],
+    ['preview_image','输出',{},['image'],['out']],
+    ['image_save','输出',{name:'out.png'},['image'],['out']],
+    ['video_load','视频编辑',{path:''},[],['meta']],
+    ['video_frames','视频编辑',{fps:8},['video'],['frames']],
+    ['video_concat','视频编辑',{},['a','b'],['video']],
+    ['video_trim','视频编辑',{start:0,end:5},['video'],['video']],
+    ['video_speed','视频编辑',{factor:1},['video'],['video']],
+    ['video_reverse','视频编辑',{},['video'],['video']],
+    ['video_pingpong','视频编辑',{},['video'],['video']],
+    ['video_fps','视频编辑',{fps:30},['video'],['video']],
+    ['video_gif','视频编辑',{fps:12},['video'],['gif']]
+  ];
+  var CF={nodes:[],edges:[],seq:0,sel:null,link:null,gid:'comfy-flow',
+          presets:[],models:null,timer:null,projects:[],templates:[],mhStatus:{},
+          lastRun:null,mediaJobs:[],mhJobs:[],runs:[]};
+  function cfType(t){for(var i=0;i<CF_TYPES.length;i++)
+    if(CF_TYPES[i][0]===t)return CF_TYPES[i];return null}
+  function cfNode(id,t,x,y){
+    var d=cfType(t)||[t,'其他',{},[],['out']];
+    return {id:id,ntype:t,params:JSON.parse(JSON.stringify(d[2])),
+      inputs:d[3].slice(),outputs:d[4].slice(),x:x,y:y};
+  }
+  function cfData(){
+    return {nodes:CF.nodes.map(function(n){
+      return {node_id:n.id,ntype:n.ntype,params:n.params,
+        inputs:n.inputs.map(function(p){return {name:p,ptype:'any'}}),
+        outputs:n.outputs.map(function(p){return {name:p,ptype:'any'}})};}),
+      edges:CF.edges.map(function(e){return {src_node:e.s,src_port:e.sp,
+        dst_node:e.d,dst_port:e.dp}})};
+  }
+  function cfLoadData(data){
+    CF.nodes=[];CF.edges=[];CF.sel=null;CF.link=null;
+    (data.nodes||[]).forEach(function(n,i){
+      var t=n.ntype||n.type||'text',d=cfType(t);
+      var node=cfNode(n.node_id||n.id||('n'+(i+1)),t,
+        36+(i%4)*210,30+Math.floor(i/4)*112);
+      node.params=JSON.parse(JSON.stringify(n.params||{}));
+      if(n.inputs&&n.inputs.length)node.inputs=n.inputs.map(function(p){return p.name||p});
+      if(n.outputs&&n.outputs.length)node.outputs=n.outputs.map(function(p){return p.name||p});
+      CF.nodes.push(node);
+    });
+    (data.edges||[]).forEach(function(e){CF.edges.push({s:e.src_node,
+      sp:e.src_port,d:e.dst_node,dp:e.dst_port})});
+    cfRender();
+  }
+  function cfEsc(x){return esc(String(x==null?'':x))}
+  function cfRenderNodes(){
+    var box=$('#cfNodes');if(!box)return;
+    box.innerHTML=CF.nodes.map(function(n){
+      return '<div class="cf-node'+(CF.sel===n.id?' sel':'')+'" data-id="'+cfEsc(n.id)+
+        '" style="left:'+n.x+'px;top:'+n.y+'px">'+
+        '<div class="cf-nh" data-drag="'+cfEsc(n.id)+'"><b>'+cfEsc(n.ntype)+'</b>'+
+        '<span class="cf-nid">'+cfEsc(n.id)+'</span></div>'+
+        '<div class="cf-ports"><div class="cf-in">'+
+        (n.inputs.length?n.inputs.map(function(p){return '<button class="cf-port in" data-in="'+cfEsc(n.id)+'" data-port="'+cfEsc(p)+'">'+cfEsc(p)+'</button>'}).join(''):'<span class="cf-none">源节点</span>')+
+        '</div><div class="cf-out">'+
+        (n.outputs.length?n.outputs.map(function(p){return '<button class="cf-port out" data-out="'+cfEsc(n.id)+'" data-port="'+cfEsc(p)+'">'+cfEsc(p)+'</button>'}).join(''):'<span class="cf-none">终点</span>')+
+        '</div></div></div>';
+    }).join('');
+  }
+  function cfRenderEdges(){
+    var svg=$('#cfSvg');if(!svg)return;
+    while(svg.firstChild)svg.removeChild(svg.firstChild);
+    CF.edges.forEach(function(e,i){
+      var a=null,b=null;
+      CF.nodes.forEach(function(n){if(n.id===e.s)a=n;if(n.id===e.d)b=n});
+      if(!a||!b)return;
+      var ai=Math.max(0,a.outputs.indexOf(e.sp)),bi=Math.max(0,b.inputs.indexOf(e.dp));
+      var x1=a.x+186,y1=a.y+42+ai*18,x2=b.x,y2=b.y+42+bi*18;
+      var dx=Math.max(28,Math.abs(x2-x1)*.45);
+      var p=document.createElementNS('http://www.w3.org/2000/svg','path');
+      p.setAttribute('class','cf-edge');p.setAttribute('data-edge',String(i));
+      p.setAttribute('d','M '+x1+' '+y1+' C '+(x1+dx)+' '+y1+', '+(x2-dx)+' '+y2+', '+x2+' '+y2);
+      svg.appendChild(p);
+    });
+  }
+  function cfRenderInspector(){
+    var box=$('#cfInspect');if(!box)return;
+    var n=CF.sel?CF.nodes.filter(function(x){return x.id===CF.sel})[0]:null;
+    var selHtml=n?
+      '<div class="cf-sec"><h4>节点 · '+cfEsc(n.ntype)+'</h4>'+
+      '<div class="cf-kv">id '+cfEsc(n.id)+' · 入 '+n.inputs.length+' / 出 '+n.outputs.length+'</div>'+
+      '<textarea id="cfParams" rows="7" spellcheck="false">'+cfEsc(JSON.stringify(n.params,null,2))+'</textarea>'+
+      '<div class="cf-btns"><button class="cf-btn" data-act="apply">应用参数</button>'+
+      '<button class="cf-btn danger" data-act="delNode">删除节点</button></div></div>':
+      '<div class="cf-sec"><h4>检查器</h4><div class="cf-kv">点节点编辑参数；点输出口再点输入口连边，点连线删除。</div></div>';
+    var run=CF.lastRun;
+    var runHtml='<div class="cf-sec"><h4>运行结果</h4>'+
+      (run?(run.error?'<div class="cf-err">'+cfEsc(run.error)+'</div>':
+        '<div class="cf-kv">'+run.logs.length+' 个节点 · '+
+        run.logs.filter(function(l){return l.status==='completed'}).length+' 完成</div>'+
+        '<div class="cf-logs">'+run.logs.map(function(l){
+          return '<div class="cf-log"><span>'+cfEsc(l.node_id)+'</span><b class="'+
+            (l.status==='failed'?'bad':'ok')+'">'+cfEsc(l.status)+'</b></div>'}).join('')+'</div>'+
+        '<pre class="cf-result">'+cfEsc(JSON.stringify(run.results,null,2).slice(0,1400))+'</pre>'):
+        '<div class="cf-kv">点「运行」真执行当前图；结果、逐节点状态与错误都来自 /api/graph/run。</div>')+'</div>';
+    box.innerHTML=selHtml+runHtml;
+  }
+  function cfRender(){
+    cfRenderNodes();cfRenderEdges();cfRenderInspector();
+    var c=$('#cfCount');if(c)c.textContent=CF.nodes.length+' 节点 / '+CF.edges.length+' 连线';
+  }
+  function cfToast(msg){toast(msg)}
+  function cfFail(path){return function(err){
+    feedFail(path)(err);
+    var box=$('#cfMsg');if(box)box.textContent=(err&&err.message)||'请求失败';
+  }}
+  function cfOk(msg){var box=$('#cfMsg');if(box){box.textContent=msg;box.className='cf-msg ok'}}
+  function cfBusy(msg){var box=$('#cfMsg');if(box){box.textContent=msg;box.className='cf-msg'}}
+  function cfShell(){
+    var groups=[];CF_TYPES.forEach(function(t){if(groups.indexOf(t[1])<0)groups.push(t[1])});
+    return '<div class="cf-board" id="cfBoard">'+
+      '<div class="cf-top"><h3>Comfy · 节点视频工作台</h3>'+
+      '<span class="badge olive">真实端点</span></div>'+
+      '<p class="cf-sub">节点族来自仓库 comfy_nodes / graph_api；保存、校验、运行、渲染全部走 server.py 冻结面。</p>'+
+      '<div class="cf-tools">'+
+      '<select id="cfPreset" title="预置图"><option value="">载入预置图…</option></select>'+
+      '<button class="cf-btn primary" data-act="run">▶ 运行图</button>'+
+      '<button class="cf-btn" data-act="force">强制重跑</button>'+
+      '<button class="cf-btn" data-act="save">保存</button>'+
+      '<button class="cf-btn" data-act="validate">校验</button>'+
+      '<span class="cf-sp"></span><span id="cfCount" class="cf-kv">0 节点 / 0 连线</span></div>'+
+      '<div class="cf-grid">'+
+      '<div class="cf-palette"><h4>节点族 · 点击添加</h4>'+
+      groups.map(function(g){return '<div class="cf-group"><div class="cf-gt">'+cfEsc(g)+'</div>'+
+        CF_TYPES.filter(function(t){return t[1]===g}).map(function(t){
+          return '<button class="cf-add" data-add="'+cfEsc(t[0])+'">'+cfEsc(t[0])+'</button>'}).join('')+'</div>'}).join('')+
+      '</div>'+
+      '<div class="cf-canvas-wrap"><svg id="cfSvg" class="cf-svg"></svg><div id="cfNodes" class="cf-nodes"></div></div>'+
+      '<div class="cf-inspector" id="cfInspect"></div></div>'+
+      '<div class="cf-lower">'+
+      '<section class="cf-sec"><h4>媒体任务队列 · /api/media</h4>'+
+      '<div class="cf-form"><select id="cfKind"><option value="t2i">文生图 t2i</option>'+
+      '<option value="t2v">文生视频 t2v</option><option value="i2v">图生视频 i2v</option>'+
+      '<option value="encode">视频编码 encode</option><option value="codeanim">代码动画 codeanim</option></select>'+
+      '<input id="cfParams2" placeholder=\'参数 JSON，如 {"prompt":"夕阳"}\'></div>'+
+      '<div class="cf-btns"><button class="cf-btn" data-act="submit">提交任务</button>'+
+      '<button class="cf-btn" data-act="clearJobs">清理已完成</button>'+
+      '<button class="cf-btn" data-act="refreshJobs">刷新</button></div>'+
+      '<div id="cfMediaJobs" class="cf-jobs"></div></section>'+
+      '<section class="cf-sec"><h4>动画项目 · /api/mh</h4>'+
+      '<div class="cf-form"><select id="cfTpl"><option value="">空白项目</option></select>'+
+      '<input id="cfProjName" placeholder="项目名称"></div>'+
+      '<div class="cf-btns"><button class="cf-btn" data-act="newProj">新建项目</button>'+
+      '<button class="cf-btn" data-act="preview">关键帧预览</button>'+
+      '<button class="cf-btn" data-act="render">渲染成片</button></div>'+
+      '<div id="cfProj" class="cf-jobs"></div>'+
+      '<div id="cfMhJobs" class="cf-jobs"></div>'+
+      '<div class="cf-form"><select id="cfProjSel"></select>'+
+      '<button class="cf-btn" data-act="loadScene">编辑场景</button></div>'+
+      '<textarea id="cfScene" rows="4" spellcheck="false" placeholder="scene.js 内容 · 编辑后点写入场景"></textarea>'+
+      '<button class="cf-btn" data-act="writeScene">写入场景</button></section>'+
+      '<section class="cf-sec"><h4>运行历史 · /api/graph/runs</h4>'+
+      '<div id="cfRuns" class="cf-jobs"></div></section></div>'+
+      '<div class="cf-msg" id="cfMsg">就绪</div>'+
+      '<div class="wm-foot">所有动作均调用 tuan web 真端点；不可用的端点会在右栏「N 项数据未就绪」列出中文原因，不伪造成功。权限仍由输入栏 /approvals 控制。</div>'+
+      '</div>';
+  }
+  function cfInit(wmSeq,put){
+    if(!LINK.live){put('<div class="wm-empty">离线预览 · 未连接 Agent</div>');return}
+    CF.seq=wmSeq;put(cfShell());
+    if(CF.nodes.length===0){
+      var d=CF_TYPES[0];CF.nodes.push(cfNode('n1','text',40,40));
+      CF.nodes.push(cfNode('n2','identity',300,40));
+      CF.nodes.push(cfNode('n3','concat',560,40));
+      CF.edges.push({s:'n1',sp:'out',d:'n2',dp:'in'});
+      CF.edges.push({s:'n2',sp:'out',d:'n3',dp:'a'});
+    }
+    cfRender();
+    /* 初始真数据 */
+    api('/api/graph/presets').then(function(j){
+      CF.presets=j.presets||[];var el=$('#cfPreset');
+      if(el)el.innerHTML='<option value="">载入预置图…</option>'+
+        CF.presets.map(function(p){return '<option value="'+cfEsc(p.id)+'">'+
+          cfEsc(p.name)+' · '+p.nodes+'节点/'+p.edges+'边</option>'}).join('');
+    }).catch(cfFail('/api/graph/presets'));
+    api('/api/graph/models').then(function(j){CF.models=j}).catch(cfFail('/api/graph/models'));
+    api('/api/mh/status').then(function(j){CF.mhStatus=j||{}}).catch(cfFail('/api/mh/status'));
+    api('/api/mh/templates').then(function(j){
+      CF.templates=j.templates||[];var el=$('#cfTpl');
+      if(el)el.innerHTML='<option value="">空白项目</option>'+CF.templates.map(function(t){
+        return '<option value="'+cfEsc(t.id)+'">'+cfEsc(t.name)+' · '+cfEsc(t.resolution||'')+'</option>'}).join('');
+    }).catch(cfFail('/api/mh/templates'));
+    api('/api/mh/projects').then(cfRenderProjects).catch(cfFail('/api/mh/projects'));
+    api('/api/graph/runs').then(function(j){CF.runs=j.runs||[];cfRenderRuns()}).catch(cfFail('/api/graph/runs'));
+    cfRefreshJobs();
+    if(CF.timer)clearInterval(CF.timer);
+    CF.timer=setInterval(function(){
+      if(!$('#cfBoard')||CF.seq!==WM.seq){clearInterval(CF.timer);CF.timer=null;return}
+      cfRefreshJobs();
+    },2600);
+  }
+  function cfRefreshJobs(){
+    api('/api/media/jobs').then(function(j){CF.mediaJobs=j.jobs||[];cfRenderJobs()}).catch(feedFail('/api/media/jobs'));
+    api('/api/mh/jobs').then(function(j){CF.mhJobs=j.jobs||[];cfRenderJobs()}).catch(feedFail('/api/mh/jobs'));
+  }
+  function cfRenderJobs(){
+    var a=$('#cfMediaJobs'),b=$('#cfMhJobs');
+    var st=function(s){return /done|complete|success|ok/.test(String(s))?'ok':
+      /error|fail|cancel/.test(String(s))?'bad':'warn'};
+    if(a)a.innerHTML=CF.mediaJobs.length?CF.mediaJobs.slice(0,8).map(function(j){
+      return '<div class="cf-job"><span>'+cfEsc(j.kind||j.id)+'</span>'+
+        '<b class="'+st(j.status)+'">'+cfEsc(j.status)+'</b>'+
+        ((j.status==='pending'||j.status==='running')?
+          '<button class="cf-x" data-cancel="'+cfEsc(j.id)+'" title="取消">×</button>':'')+'</div>'}).join(''):
+      '<div class="cf-kv">队列空闲 · 提交后在此轮询真实状态</div>';
+    if(b)b.innerHTML=CF.mhJobs.length?CF.mhJobs.slice(0,8).map(function(j){
+      return '<div class="cf-job"><span>'+cfEsc(j.job_id||j.id||'任务')+'</span>'+
+        '<b class="'+st(j.status||j.state)+'">'+cfEsc(j.status||j.state||'排队中')+'</b>'+
+        (j.out_rel?'<a class="cf-x" href="/api/mh/media?path='+encodeURIComponent(j.out_rel)+
+          '" target="_blank" title="打开产物">↗</a>':'')+'</div>'}).join(''):
+      '<div class="cf-kv">无渲染任务</div>';
+  }
+  function cfRenderProjects(){
+    var el=$('#cfProj'),sel=$('#cfProjSel');
+    if(el)el.innerHTML=CF.projects.length?CF.projects.slice(0,6).map(function(p){
+      return '<div class="cf-job"><span>'+cfEsc(p.name||p.project_id)+'</span>'+
+        '<b class="ok">已保存</b></div>'}).join(''):'<div class="cf-kv">暂无项目，可从模板新建</div>';
+    if(sel)sel.innerHTML='<option value="">选择项目…</option>'+CF.projects.map(function(p){
+      return '<option value="'+cfEsc(p.project_id)+'">'+cfEsc(p.name||p.project_id)+'</option>'}).join('');
+  }
+  function cfRenderRuns(){
+    var el=$('#cfRuns');if(!el)return;
+    el.innerHTML=CF.runs.length?CF.runs.slice(0,8).map(function(r){
+      return '<div class="cf-job"><span>'+cfEsc(r.name||r.graph_id||r.id||'运行')+'</span>'+
+        '<b class="'+(r.ok===false?'bad':'ok')+'">'+(r.ok===false?'失败':'成功')+'</b></div>'}).join(''):
+      '<div class="cf-kv">暂无运行记录 · 运行图后自动写入</div>';
+  }
+  function cfAction(act,el){
+    var path='';
+    if(act==='run'||act==='force'){
+      cfBusy('正在执行节点图…');
+      api('/api/graph/run',{method:'POST',body:{data:cfData(),graph_id:CF.gid,
+        name:'Comfy 工作流',force:act==='force'}}).then(function(r){
+        if(r.ok===false)throw new Error(r.error||'运行失败');
+        CF.lastRun={logs:r.logs||[],results:r.results||{}};
+        cfRenderInspector();cfOk('运行完成 · '+(r.logs||[]).length+' 个节点');
+        api('/api/graph/runs').then(function(j){CF.runs=j.runs||[];cfRenderRuns()}).catch(function(){});
+      }).catch(function(e){CF.lastRun={error:e.message||'运行失败',logs:[],results:{}};
+        cfRenderInspector();cfFail('/api/graph/run')(e)});
+      return;
+    }
+    if(act==='save'){
+      api('/api/graph/save',{method:'POST',body:{id:CF.gid,data:cfData()}}).then(function(r){
+        if(r.ok===false)throw new Error(r.error||'保存失败');
+        cfOk('已保存工作流 '+CF.gid);
+      }).catch(cfFail('/api/graph/save'));return;
+    }
+    if(act==='validate'){
+      api('/api/graph/save',{method:'POST',body:{id:CF.gid,data:cfData()}}).then(function(){
+        return api('/api/graph/validate?id='+encodeURIComponent(CF.gid))}).then(function(r){
+        cfOk(r.valid?'拓扑校验通过':('校验未通过 · '+(r.error||'含环或端口不匹配')));
+      }).catch(cfFail('/api/graph/validate?id='));return;
+    }
+    if(act==='apply'){
+      var n=CF.nodes.filter(function(x){return x.id===CF.sel})[0];
+      var ta=$('#cfParams');if(!n||!ta)return;
+      try{var v=JSON.parse(ta.value||'{}');
+        if(typeof v!=='object'||Array.isArray(v))throw new Error('参数须为对象');
+        n.params=v;cfOk('参数已应用 · '+n.ntype);}
+      catch(e){cfToast('参数 JSON 无效：'+e.message)}return;
+    }
+    if(act==='delNode'){
+      CF.nodes=CF.nodes.filter(function(x){return x.id!==CF.sel});
+      CF.edges=CF.edges.filter(function(e){return e.s!==CF.sel&&e.d!==CF.sel});
+      CF.sel=null;cfRender();return;
+    }
+    if(act==='submit'){
+      var kind=$('#cfKind'),p=$('#cfParams2');if(!kind)return;
+      var params={};try{params=JSON.parse((p&&p.value||'{}'))}catch(e){cfToast('参数 JSON 无效');return}
+      api('/api/media/submit',{method:'POST',body:{kind:kind.value,params:params}}).then(function(r){
+        if(r.ok===false)throw new Error(r.error||'提交失败');
+        cfOk('已提交 '+kind.value+' · '+r.job_id);cfRefreshJobs();
+      }).catch(cfFail('/api/media/submit'));return;
+    }
+    if(act==='clearJobs'){
+      api('/api/media/clear',{method:'POST',body:{}}).then(function(r){
+        cfOk('已清理 '+(r.cleared||0)+' 个已完成任务');cfRefreshJobs();
+      }).catch(cfFail('/api/media/clear'));return;
+    }
+    if(act==='refreshJobs'){cfRefreshJobs();cfOk('队列已刷新');return}
+    if(act==='newProj'){
+      var nm=$('#cfProjName'),tpl=$('#cfTpl');
+      api('/api/mh/project',{method:'POST',body:{name:(nm&&nm.value||'').trim()||
+        '未命名项目',template:(tpl&&tpl.value)||undefined}}).then(function(r){
+        if(r.ok===false)throw new Error(r.error||'新建失败');
+        cfOk('项目已创建 · '+r.project_id);
+        return api('/api/mh/projects');
+      }).then(function(j){CF.projects=j.projects||[];cfRenderProjects()})
+        .catch(cfFail('/api/mh/project'));return;
+    }
+    if(act==='preview'||act==='render'){
+      var sel=$('#cfProjSel'),pid=sel&&sel.value;
+      if(!pid){cfToast('先选择项目');return}
+      path=act==='preview'?'/api/mh/preview':'/api/mh/render';
+      api(path,{method:'POST',body:act==='preview'?
+        {project_id:pid,times:[0,1,2],contact_sheet:true}:
+        {project_id:pid,codec:'h264',fps:30}}).then(function(r){
+        if(r.ok===false)throw new Error(r.error||'启动失败');
+        cfOk((act==='preview'?'预览':'渲染')+'任务已启动 · '+r.job_id);cfRefreshJobs();
+      }).catch(cfFail(path));return;
+    }
+    if(act==='loadScene'){
+      var s2=$('#cfProjSel');if(!s2||!s2.value){cfToast('先选择项目');return}
+      api('/api/mh/project?id='+encodeURIComponent(s2.value)).then(function(j){
+        var box=$('#cfScene');if(box)box.value=j.scene_js||j.scene||'';
+        cfOk('已载入场景内容，可编辑后写入');
+      }).catch(cfFail('/api/mh/project'));return;
+    }
+    if(act==='writeScene'){
+      var s3=$('#cfProjSel'),sc=$('#cfScene');if(!s3||!s3.value||!sc)return;
+      api('/api/mh/scene',{method:'PUT',body:{project_id:s3.value,scene_js:sc.value}})
+        .then(function(r){if(r.ok===false)throw new Error(r.error||'写入失败');
+          cfOk('scene.js 已原子写入');
+        }).catch(cfFail('/api/mh/scene'));return;
     }
   }
-  /* 顶栏视图菜单切到非 chat 时，工作模式仍在顶栏 seg 上，不互相抢语义 */
+  /* 事件委托: 工具栏/表单/检查器/调色板/端口/连线/拖动 */
+  document.addEventListener('click',function(e){
+    var board=$('#cfBoard');if(!board||!e.target.closest('#cfBoard'))return;
+    var a=e.target.closest('[data-act]');
+    if(a){cfAction(a.dataset.act,a);return}
+    var add=e.target.closest('[data-add]');
+    if(add){
+      var t=add.dataset.add,id='n'+Date.now().toString(36);
+      var rows=CF.nodes.length;
+      CF.nodes.push(cfNode(id,t,36+(rows%4)*210,30+Math.floor(rows/4)*112));
+      CF.sel=id;cfRender();cfOk('已添加节点 '+t);return;
+    }
+    var op=e.target.closest('[data-out]');
+    if(op){CF.link={n:op.dataset.out,p:op.dataset.port};
+      cfBusy('已选输出 '+op.dataset.out+'.'+op.dataset.port+' · 再点一个输入口');return}
+    var ip=e.target.closest('[data-in]');
+    if(ip){
+      if(!CF.link){cfToast('先点一个输出口');return}
+      if(CF.link.n===ip.dataset.in){cfToast('不能连自己');CF.link=null;return}
+      CF.edges.push({s:CF.link.n,sp:CF.link.p,d:ip.dataset.in,dp:ip.dataset.port});
+      CF.link=null;cfRender();cfOk('已连线');return;
+    }
+    var ce=e.target.closest('[data-cancel]');
+    if(ce){api('/api/media/cancel',{method:'POST',body:{job_id:ce.dataset.cancel}})
+      .then(function(r){cfOk(r.ok===false?'取消失败':'已取消');cfRefreshJobs()})
+      .catch(cfFail('/api/media/cancel'));return}
+    var ed=e.target.closest('[data-edge]');
+    if(ed){CF.edges.splice(parseInt(ed.dataset.edge,10),1);cfRender();cfOk('已删除连线');return}
+    var nd=e.target.closest('.cf-node');
+    if(nd){CF.sel=nd.dataset.id;cfRender();return}
+  });
+  document.addEventListener('change',function(e){
+    if(e.target.id==='cfPreset'&&e.target.value){
+      api('/api/graph/preset?id='+encodeURIComponent(e.target.value)).then(function(j){
+        if(!j||!j.preset)throw new Error('预置图为空');
+        cfLoadData(j.preset.data||{});cfOk('已载入预置图 · '+j.preset.name);
+      }).catch(cfFail('/api/graph/preset?id='));
+    }
+  });
+  /* 节点拖动 (pointer) */
+  var cfDrag=null;
+  document.addEventListener('pointerdown',function(e){
+    var h=e.target.closest('[data-drag]');if(!h||!h.closest('#cfBoard'))return;
+    var n=CF.nodes.filter(function(x){return x.id===h.dataset.drag})[0];if(!n)return;
+    cfDrag={id:n.id,x:e.clientX,y:e.clientY,ox:n.x,oy:n.y};
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove',function(e){
+    if(!cfDrag)return;
+    var n=CF.nodes.filter(function(x){return x.id===cfDrag.id})[0];if(!n)return;
+    n.x=Math.max(0,cfDrag.ox+e.clientX-cfDrag.x);
+    n.y=Math.max(0,cfDrag.oy+e.clientY-cfDrag.y);
+    cfRenderNodes();cfRenderEdges();
+  });
+  document.addEventListener('pointerup',function(){cfDrag=null});
   bootLink();
 })();
 </script>

@@ -152,3 +152,46 @@ Team 显示「2 项数据未就绪」、Comfy 连同前次共 6 项，看板给�
 正常流式、A→B 竞态、设置页 `/mode` POST 500 恢复、feed 归因四项既有回归仍通过。
 离线 `file://` 三模式均给「离线预览 · 未连接 Agent」骨架，不伪造数据。
 既有 CSS 仍是严格前缀（本轮追加 2045 字符新类），几何/粒子/色板/主按钮/间距未动。
+
+## Comfy 从「只读看板」升级为真正可操作的节点视频工作台
+
+用户要求：Comfy 必须真正接入 Tuan 的视频编辑能力，做类似 ComfyUI 的东西，不能是空气。
+上一轮的 Comfy 只是展示 `/api/mh/status`、`/projects`、`/templates`、`/jobs` 四张只读卡，
+确实只是仪表盘。本轮替换成可编辑、可执行、可落盘的 ComfyUI 式节点画布。
+
+**节点族**：32 种，取自仓库 `tuan_cli/web/comfy_nodes.py::COMFY_NODE_TYPES` 与
+`graph_api.py::suite_exec_fn` 分发类型（text/identity/concat/codeanim/diffusion_*/
+video_encode、checkpoint_loader/clip_text_encode/ksampler/vae_decode/upscale/
+image_blend、video_load/video_frames/video_concat/video_trim/video_speed/
+video_reverse/video_pingpong/video_fps/video_gif 等），分 6 组调色板。
+`vae_encode`/`controlnet` 等需本地 SD 的节点保留注册（后端执行时 fail-closed 报
+「需本地 SD 后端」，绝不假成功），与仓库诚实边界一致。
+
+**真操作**（全部 `server.py` 冻结面内端点，无一个本地假动作）：
+- 画布：点调色板加节点、拖标题移动、点输出口→点输入口连边、点连线删除、
+  选中节点在检查器编辑 params JSON（应用/删除节点）、SVG 贝塞尔实时重绘
+- `/api/graph/presets` + `/api/graph/preset?id=` 载入真预置图，
+  `/api/graph/save` 保存，`/api/graph/validate` 校验拓扑，
+  `/api/graph/run` **真执行节点图**（返回 results/logs/nodes，逐节点状态与错误上屏），
+  `/api/graph/runs` 运行历史，`/api/graph/models` 模型目录
+- `/api/media/submit` 提交 t2i/t2v/i2v/encode/codeanim 后台任务，
+  `/api/media/jobs` 2.6s 轮询真实状态机、`/api/media/cancel`、`/api/media/clear`
+- `/api/mh/project` 按模板新建真实动画项目（落 `.tuan/mh/` 磁盘）、
+  `/api/mh/project?id=` 载入场景、`PUT /api/mh/scene` 原子写 scene.js（回读验证）、
+  `/api/mh/preview`、`/api/mh/render` 启动真渲染 job、`/api/mh/jobs` 轮询、
+  产物经 `/api/mh/media?path=` 打开
+
+**验证方式升级**：本地验证服务不再是手写 JSON，而是直接 import 仓库模块——
+`graph_api.run_graph` 真跑图（预置 `text_pipeline` 得到
+`d=" · 青小团数据流图"`）、`GraphStore`/`RunLog` 真落盘、`MediaQueue` 真状态机、
+`mh_runner.scaffold_project/read_project/write_scene_js/render/preview` 真文件与真 job。
+逐项实测：运行默认图 3 节点、载入预置图 4 节点 3 边并运行成功、保存/校验通过、
+加节点→改参数→连线→删连线→删节点、提交 t2i 任务由 running 变 done 并清理、
+新建项目→载入场景→写入合法 scene.js→回读命中→预览/渲染两个 job 均 done、
+运行历史累积 8 条。共 19 个真端点调用（含 PUT），零 JS 错误。
+`scene_js 必须包含 prepareFrame 函数` 是后端真校验拒绝非法内容，UI 如实显示该错误。
+
+五视口（含深浅主题）× 编辑器 15 组零溢出；注入 404 时「预置图目录 / 节点模板
+端点未注册」进入状态条中文归因；Team/Cowork/对话三模式与既有流式、竞态、
+模式失败恢复回归全绿。既有 CSS 仍为严格前缀（本轮追加 5541 字符新类），
+几何/粒子/色板/主按钮/间距未动。
