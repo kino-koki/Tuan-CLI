@@ -935,6 +935,26 @@ body.live-agent #approvalCard .ap-cmd,
 body.live-agent #approvalCard .ap-acts{display:none}
 body.live-agent .dtab[data-panel="approve"] .n{display:none}
 
+/* --- ECS 安全面板: 沿用等宽/细线/内凹语言, 不引入新的模板元素 --- */
+.ecs-planes{display:grid;gap:5px;margin-bottom:6px}
+.ecs-plane{display:flex;align-items:center;gap:8px;font:11px var(--font-mono);
+  color:var(--ink-2);padding:5px 8px;border:1px solid var(--line);
+  border-radius:var(--r-sm);background:var(--neu-base);box-shadow:var(--neu-down-sm)}
+.ecs-plane b{margin-left:auto;font-weight:600;color:var(--olive)}
+.ecs-plane .idx{color:var(--faint)}
+.ecs-cross{margin-top:5px;font:10.5px var(--font-mono);color:var(--faint)}
+.ecs-budget{display:grid;gap:4px}
+.ecs-brow{display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);color:var(--muted)}
+.ecs-brow .nm{width:88px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ecs-btrack{flex:1;height:2px;background:var(--line-2);border-radius:0;overflow:hidden}
+.ecs-btrack i{display:block;height:100%;background:var(--olive)}
+.ecs-brow b{font-weight:500;color:var(--ink-2);min-width:74px;text-align:right}
+.ecs-cert{font:10.5px var(--font-mono);color:var(--muted);line-height:1.8;
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:8px 10px}
+.ecs-cert b{color:var(--ink-2);font-weight:600}
+.ecs-rw{font:10.5px var(--font-mono);color:var(--muted);line-height:1.7}
+.ecs-rw b{color:var(--olive);font-weight:600}
+
 /* ---------- 响应式: 手机整页导航 ---------- */
 @media (max-width:1000px){
   .dock{position:fixed;right:0;top:0;bottom:0;width:min(360px,88vw);z-index:22;
@@ -1025,8 +1045,9 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 <body data-scheme="light">
 <div class="ambient" aria-hidden="true"><span class="orb a"></span><span class="orb b"></span><span class="orb c"></span></div>
 <div class="grain" aria-hidden="true"></div>
-<div class="scrim" id="scrim"></div>
 <div class="app">
+  <!-- scrim 必须与 sidebar/dock 处于同一层叠上下文, 否则手机端抽屉会被遮罩盖住无法交互 -->
+  <div class="scrim" id="scrim"></div>
 
   <!-- ===== 可收起的项目/会话导航 ===== -->
   <aside class="sidebar" id="sidebar">
@@ -1308,21 +1329,48 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         </div>
 
         <div class="panel" data-panel="safe">
-          <div class="d-label">四道闸门</div>
-          <div class="safe-row"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="m3 8 3 3 7-7"/></svg>静态风险评分<span class="sp"></span><b>PASS</b></div>
-          <div class="safe-row"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="m3 8 3 3 7-7"/></svg>爆炸半径预拦截<span class="sp"></span><b>PASS</b></div>
-          <div class="safe-row"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="m3 8 3 3 7-7"/></svg>YOLO 红线底线<span class="sp"></span><b>PASS</b></div>
-          <div class="safe-row"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="m3 8 3 3 7-7"/></svg>事务账本 /undo<span class="sp"></span><b>PASS</b></div>
-          <div class="d-sec" style="margin-top:22px"><div class="d-label">当前姿态</div>
+          <div class="d-label">效应契约沙箱 · 六平面</div>
+          <div class="ecs-planes" id="ecsPlanes">
+            <div class="ecs-plane"><span class="idx">1</span>能力面 · 令牌会话绑定<b>active</b></div>
+            <div class="ecs-plane"><span class="idx">2</span>效应面 · 清单 / 可逆化改写<b id="ecsPlaneEffect">active</b></div>
+            <div class="ecs-plane"><span class="idx">3</span>预算面 · 单调不充值<b>active</b></div>
+            <div class="ecs-plane"><span class="idx">4</span>执行面 · 派生最紧规则<b id="ecsTier">derived</b></div>
+            <div class="ecs-plane"><span class="idx">5</span>证明面 · 证书 + 差分<b id="ecsProof">fail-closed</b></div>
+            <div class="ecs-plane"><span class="idx">6</span>恢复面 · SHA-256 按效应回滚<b id="ecsRecovery">0 条</b></div>
+          </div>
+          <div class="ecs-cross">横切 · 污点控制：工具输出不可信 / 污点不授权 / 近期污点强制人工确认</div>
+
+          <div class="d-sec" style="margin-top:18px"><div class="d-label">声明契约 · 效应清单</div>
+            <div class="ecs-cert" id="ecsManifest">六类 EXEC / READ / WRITE / DELETE / NET / PERSIST<br>
+              证书 = H(归一化命令 ‖ 效应清单 ‖ 策略版本 ‖ 会话 ID)</div></div>
+
+          <div class="d-sec"><div class="d-label">预算契约 · 单调递增</div>
+            <div class="ecs-budget" id="ecsBudget">
+              <div class="ecs-brow"><span class="nm">write_files</span><span class="ecs-btrack"><i style="width:9%"></i></span><b>23 / 256</b></div>
+              <div class="ecs-brow"><span class="nm">delete_bytes</span><span class="ecs-btrack"><i style="width:14%"></i></span><b>2.3M / 16M</b></div>
+              <div class="ecs-brow"><span class="nm">net_targets</span><span class="ecs-btrack"><i style="width:25%"></i></span><b>2 / 8</b></div>
+              <div class="ecs-brow"><span class="nm">scope_outside</span><span class="ecs-btrack"><i style="width:0%"></i></span><b>0 / 0</b></div>
+            </div>
+            <div class="ecs-cross">超额不直接拒绝：降级隔离 / 人工确认 / 更省替代；提高额度只能由人并记审计</div></div>
+
+          <div class="d-sec"><div class="d-label">证明契约 · 执行后差分</div>
+            <div class="ecs-cert" id="ecsProofBox">三源证据：沙箱拒绝日志 / 文件树哈希差分 / 代理访问日志<br>
+              实际效应 ⊆ 声明效应，不符即终止 + 回滚 + 吊销令牌 + 告警</div></div>
+
+          <div class="d-sec" style="margin-top:18px"><div class="d-label">当前姿态</div>
             <div class="kv"><span>/mode</span><b id="postMode">chat · L0</b></div>
             <div class="kv"><span>/approvals</span><b id="postApproval">auto</b></div>
             <div class="kv"><span>出站网络</span><b>allow*</b></div>
             <div class="kv"><span>隔离后端</span><b>engine</b></div>
-            <div class="kv"><span>日志脱敏</span><b>on</b></div>
             <div class="kv"><span>基准档位</span><b id="secPosture">default</b></div>
-            <div style="font-size:11px;color:var(--faint);line-height:1.7;margin-top:8px">
-              * 无出口需 <code style="font-family:var(--font-mono)">tuan safe baseline strict</code>；
-              档位只改变「哪些操作需要人点头」，永不改变硬红线判定。</div></div>
+            <div class="kv"><span>观察模式</span><b id="ecsObserve">off</b></div>
+            <div class="kv"><span>bench</span><b id="ecsBench">20 / 20</b></div></div>
+
+          <div class="d-sec"><div class="d-label">可逆化改写 · 最近命中</div>
+            <div class="ecs-rw" id="ecsRewrite">rm -rf build → <b>delete_to_trash</b> · mv 到 .tuan-trash，可一键恢复</div></div>
+
+          <div class="lab-note">ECS 是控制平面，隔离仍由 OS 沙箱 / 微虚机执行；面对带内核漏洞的恶意原生代码，
+            任何纯软件方案都打不过微虚机 —— 跑不可信代码应把执行面切到微虚机后端。两者叠加，不是替代。</div>
         </div>
       </div>
     </aside>
@@ -2917,6 +2965,50 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
                 esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
                 '</div></div>':'')+'</div>';
           }).join(''):'<div class="empty">当前无文件改动</div>');
+      }).catch(function(){}),
+      api('/api/ecs/doctor').then(function(j){
+        if(!j||!j.ok&&!j.planes)return;
+        var d=j.doctor||j;
+        var tier=$('#ecsTier');if(tier&&d.execution)tier.textContent=d.execution.tier;
+        var obs=$('#ecsObserve');if(obs)obs.textContent=d.observe_only?'on':'off';
+        var rec=$('#ecsRecovery');if(rec&&d.recovery)rec.textContent=d.recovery.journal+' 条';
+        var pf=$('#ecsProof');if(pf)pf.textContent=(d.proof_events||0)+' 事件';
+        var eff=$('#ecsPlaneEffect');if(eff)eff.textContent=(d.tools_registered||0)+' 工具';
+        /* 预算契约: 真实单调计数, 不用演示数字 */
+        var box=$('#ecsBudget');
+        if(box&&d.budget&&d.budget.used&&d.budget.limits){
+          var dims=['write_files','delete_bytes','net_targets','net_bytes','scope_outside'];
+          box.innerHTML=dims.map(function(k){
+            var u=d.budget.used[k]||0,l=d.budget.limits[k]||0;
+            var pct=l>0?Math.min(100,Math.round(u/l*100)):0;
+            function fmt(v){return v>=1048576?(v/1048576).toFixed(1)+'M':
+              v>=1024?(v/1024).toFixed(1)+'k':String(v)}
+            return '<div class="ecs-brow"><span class="nm">'+k+'</span>'+
+              '<span class="ecs-btrack"><i style="width:'+pct+'%"></i></span>'+
+              '<b>'+fmt(u)+' / '+fmt(l)+'</b></div>';
+          }).join('');
+        }
+        /* 安全面板姿态行也跟真实 info */
+        if(d.execution){
+          var note=$('#ecsProofBox');
+          if(note)note.innerHTML='三源证据：沙箱拒绝日志 / 文件树哈希差分 / 代理访问日志<br>'+
+            '实际效应 ⊆ 声明效应，不符即终止 + 回滚 + 吊销令牌 + 告警<br>'+
+            '派生档位 <b>'+esc(d.execution.tier)+'</b> · '+esc(d.execution.platform)+
+            (d.execution.degradations&&d.execution.degradations.length?
+              ' · 降级 '+d.execution.degradations.length+' 次':' · 无静默降级');
+        }
+      }).catch(function(){}),
+      api('/api/ecs/bench').then(function(j){
+        var el=$('#ecsBench');if(el&&j.total)el.textContent=j.passed+' / '+j.total;
+        var rw=$('#ecsRewrite');
+        if(rw&&j.suites){
+          var s2=j.suites.filter(function(x){return x.suite==='rewrite_safety'})[0];
+          if(s2&&s2.details&&s2.details.length){
+            var d=s2.details[0];
+            rw.innerHTML=esc(d.cmd||'')+' → <b>'+esc(d.rule||'')+'</b> · '+
+              esc((d.rewritten||'').slice(0,64));
+          }
+        }
       }).catch(function(){}),
       api('/api/files?path=').then(function(j){
         var box=$('.panel[data-panel="files"]');if(!box||!j.ok)return;

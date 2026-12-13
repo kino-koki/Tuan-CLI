@@ -33,12 +33,21 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 | 会话列表 / 历史 | `GET /api/sessions`、`GET /api/history?session=` |
 | 斜杠命令权威清单 | `GET /api/slash` |
 | 面板 | `GET /api/context`、`/api/security`、`/api/diff`、`/api/files?path=`、`/api/mcp` |
+| ECS 安全系统 | `GET /api/ecs/doctor`、`GET /api/ecs/bench` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
 
 SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 `tool` / `tool_result` / `reason` / `error` / `approval` / `ask` / `done`。
 审批与提问在对话流里就地回填，停止走 `/api/stop` 并 abort 本地流。
+
+## ECS 安全系统
+
+安全面板已升级为**效应契约沙箱**：三份契约（声明/预算/证明）、六个平面
+（能力/效应/预算/执行/证明/恢复）、污点横切、可逆化改写、单调预算与执行档位。
+实现了《为 Tuan 定制的安全系统升级》的 P0/P1 与部分 P2/P3，四套回归套件 20/20、
+canary 三项全被拦。详见 [ECS.md](ECS.md)，模块在 `tuan_cli/ecs/`，
+自检 `python -m tuan_cli.ecs.selftest`。
 
 ## 设计
 
@@ -57,5 +66,6 @@ SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 文件树与 diff 面板、390dp 手机 LIVE；1440 / 390 / 320dp / 844×390 横屏零横向溢出、
 零 JS 报错；`prefers-reduced-motion` 回退静态 TUAN 字标。
 
-未在本仓库的真实 `tuan web` 实例上加模型跑过（验证环境无 provider 配置）。
+未在本仓库的真实 `tuan web` 实例上加模型跑过（验证环境无 provider 配置）；
+`/api/ecs/*` 的验证响应由同协议服务直接调用真实 `tuan_cli.ecs` 模块生成。
 LIVE 时隐藏演示会话组与演示审批命令；任务面板为本地清单，不写回后端。

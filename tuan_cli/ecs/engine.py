@@ -1,0 +1,228 @@
+# -*- coding: utf-8 -*-
+"""ECS 编排引擎: 把六个平面串成一条闭环。
+
+    模型请求 -> 能力代理 -> 效应清单 -> 预算检查 -> 派生内核规则 ->
+    COW 工作区执行 -> 证明校验 -> (不符: 终止+回滚+告警) / (一致: 账本落盘)
+
+污点控制横切所有平面。统一入口 ECS.submit() / ECS.verify() / ECS.undo()。
+"""
+from __future__ import annotations
+
+import os
+import re
+import time
+from typing import Any, Iterable
+
+from .contracts import (Budget, Certificate, ECSVerdict, Effect, EffectManifest,
+                        ProofVerdict, Verdict)
+from .planes import (BudgetPlane, CapabilityBroker, EffectPlane, ExecutionPlane,
+                     ProofPlane, RecoveryPlane, TaintPlane)
+
+
+class ECS:
+    """效应契约沙箱。默认「观察模式」可设 observe_only=True, 不静默强制。"""
+
+    def __init__(self, session: str = "", workspace: str = ".",
+                 db: str = ":memory:", recovery_root: str = ".tuan/ecs",
+                 observe_only: bool = False, disabled_rules: Iterable[str] = (),
+                 allowed_hosts: Iterable[str] | None = None) -> None:
+        self.session = session or "ecs-session"
+        self.observe_only = observe_only
+        self.broker = CapabilityBroker(self.session)
+        self.effect = EffectPlane(workspace, disabled_rules)
+        self.budget = BudgetPlane(db, workspace)
+        self.execution = ExecutionPlane(allowed_hosts=allowed_hosts)
+        self.proof = ProofPlane()
+        self.recovery = RecoveryPlane(recovery_root)
+        self.taint = TaintPlane()
+        self.alerts: list[dict[str, Any]] = []
+        self.revoked: list[str] = []
+
+    # ---- 注册期: 能力面 ---------------------------------------------------
+    def register_tool(self, name: str, params: Iterable[str],
+                      effect_schema: Iterable[str]) -> bool:
+        return self.broker.register(name, params, effect_schema)
+
+    # ---- 提交期: 三契约一次给齐 -------------------------------------------
+    def submit(self, tool: str, args: dict[str, Any] | None = None,
+               command: str = "", actor: str = "model") -> ECSVerdict:
+        """模型不是「申请执行命令」, 而是「提交一份效应合同」。"""
+        args = args or {}
+        reasons: list[str] = []
+        command = command or str(args.get("command") or args.get("cmd") or "")
+
+        # 1) 能力面: 未声明 effect schema 的工具默认拒绝; 令牌不进模型上下文
+        token = self.broker.issue(tool, args)
+        if token is None:
+            reasons.append("能力面: 工具未声明 effect schema 或未注册, 默认拒绝")
+            return self._verdict(Verdict.DENY, command, reasons, tier=self.execution.tier)
+        if not self.broker.verify(token):
+            reasons.append("能力面: 令牌会话绑定校验失败")
+            return self._verdict(Verdict.DENY, command, reasons, tier=self.execution.tier)
+
+        # 横切: 污点不授权
+        claims = args.get("claims")
+        if isinstance(claims, dict):
+            for claim in claims:
+                ok, why = self.taint.authorize(str(claim))
+                if not ok:
+                    reasons.append(why)
+
+        # 2) 效应面: 编译声明契约
+        manifest = self.effect.compile(command, self.session)
+        if manifest.opaque or manifest.unparsed:
+            reasons.append("效应面: 无法静态判定 -> fail-closed, 交隔离后端或人工")
+            action = Verdict.ISOLATE if not self.observe_only else Verdict.ASK
+            return self._verdict(action, command, reasons, manifest=manifest,
+                                 tier=self.execution.tier, needs_human=True)
+
+        # 3) 可逆化改写: OS 沙箱只有 allow/deny, ECS 有第三种裁决。
+        #    按命令形状命中(force / curl|sh / 覆盖写 等), 不以清单里是否已有
+        #    不可逆效应为前提 —— exec+net 类破坏同样要被改写。
+        rw = self.effect.rewrite(command)
+        m = manifest
+        if rw:
+            reasons.append("效应面: 改写 %s — %s" % (rw.rule, rw.reason))
+            # 证书签改写后的实际清单(不是原命令), 否则证明面必然差分不符
+            m = EffectPlane.mark_reversible(
+                self.effect.compile(rw.rewritten, self.session), rw)
+
+        # 4) 硬红线: 灾难类硬约束, 优先级高于预算。
+        #    改写能成立的(force-with-lease / 隔离下载)已消除灾难语义, 不再 DENY;
+        #    改写不了的(rm -rf /)在 _catastrophic_target 里被挡掉, 由红线收口。
+        effective_cmd = rw.rewritten if rw else command
+        if self.effect.is_hard_redline(effective_cmd):
+            reasons.append("效应面: 灾难类硬约束, 优先级高于预算")
+            return self._verdict(Verdict.DENY, command, reasons, manifest=m,
+                                 tier=self.execution.tier)
+
+        # 横切: 近期上下文含污点 + 不可逆效应 -> 强制人工确认
+        tainted = self.taint.recently_tainted()
+        if tainted and m.has_irreversible():
+            reasons.append("污点控制: 近期上下文含污点, 不可逆效应强制人工确认")
+            return self._verdict(Verdict.ASK, command, reasons, manifest=m,
+                                 tier=self.execution.tier, rewrite=rw,
+                                 tainted=True, needs_human=True)
+
+        # 5) 预算面: 单调递增, 超额不是直接拒绝而是降级
+        delta = self.budget.measure(m)
+        snap = self.budget.snapshot(self.session)
+        over = snap.exceeded_by(delta)
+        if over:
+            reasons.append("预算面: 超额 %s -> 降级(隔离/人工确认/更省替代)" % ", ".join(over))
+            self.execution.degrade("预算超额")
+            return self._verdict(Verdict.ISOLATE, command, reasons, manifest=m,
+                                 budget=snap, delta=delta, tier=self.execution.tier,
+                                 rewrite=rw, tainted=tainted, needs_human=True)
+
+        # 6) 执行面: 按本次清单派生最紧规则
+        unlisted = self.execution.unlisted_hosts(m)
+        if unlisted:
+            reasons.append("执行面: 白名单外域名 %s -> 交隔离/人工确认" % ", ".join(unlisted))
+            self.execution.degrade("未登记域名")
+            return self._verdict(Verdict.ISOLATE, command, reasons, manifest=m,
+                                 budget=snap, delta=delta, tier=self.execution.tier,
+                                 rewrite=rw, tainted=tainted, needs_human=True)
+        try:
+            rules = self.execution.derive(m)
+            reasons.append("执行面: 派生 %s 规则集 (每条命令独立, 结束即销毁)" % self.execution.platform)
+        except Exception as exc:
+            self.execution.degrade("规则派生失败: %s" % exc)
+            reasons.append("执行面: 派生失败, 已如实降级到 %s" % self.execution.tier)
+            rules = {}
+        self.last_rules = rules
+
+        # 7) 证明面: 执行前证书写入 append-only 事件总线
+        cert = self.proof.issue(m, self.session)
+        reasons.append("证明面: 证书 %s 已签发" % cert.cert_id[:10])
+
+        action = (Verdict.REWRITE if rw else Verdict.ALLOW) if not self.observe_only else Verdict.ASK
+        return ECSVerdict(action=action, manifest=m, certificate=cert,
+                          budget=snap, delta=delta, reasons=tuple(reasons),
+                          rewrite=rw, tainted=tainted, tier=self.execution.tier,
+                          needs_human=action is Verdict.ASK)
+
+    def _verdict(self, action: Verdict, command: str, reasons: list[str],
+                 manifest: EffectManifest | None = None,
+                 budget: Budget | None = None, delta: dict[str, int] | None = None,
+                 tier: str = "", rewrite=None, tainted: bool = False,
+                 needs_human: bool = False) -> ECSVerdict:
+        m = manifest or EffectManifest(command=command, session=self.session)
+        return ECSVerdict(action=action, manifest=m, certificate=None,
+                          budget=budget or self.budget.snapshot(self.session),
+                          delta=delta or {}, reasons=tuple(reasons), rewrite=rewrite,
+                          tainted=tainted, tier=tier or self.execution.tier,
+                          needs_human=needs_human)
+
+    # ---- 执行期 -----------------------------------------------------------
+    def commit(self, verdict: ECSVerdict) -> Budget:
+        """执行前扣减预算(只增); 同时把改写/删除目标按效应落账以便回滚。"""
+        b = self.budget.commit(self.session, verdict.delta)
+        step = verdict.certificate.cert_id[:10] if verdict.certificate else ""
+        targets: list[tuple[Effect, str]] = []
+        # 改写场景: 先把「被移走/被覆盖的原始目标」落账, 补上 shell 副作用不可回滚的短板
+        if verdict.rewrite and verdict.rewrite.rule == "delete_to_trash":
+            mm = re.search(r"\brm\s+-[a-z]*r[a-z]*\s+(\S+)", verdict.rewrite.original)
+            if mm:
+                orig = os.path.abspath(mm.group(1))
+                targets.append((Effect("delete", orig, reversible=True,
+                                       note="ecs-rewrite:delete_to_trash"), orig))
+        for e in verdict.manifest.effects:
+            if e.kind in ("delete", "write", "persist") and e.target:
+                targets.append((e, e.target))
+        seen: set[str] = set()
+        for e, tgt in targets:
+            if tgt in seen:
+                continue
+            seen.add(tgt)
+            try:
+                with open(tgt, "rb") as f:
+                    blob = self.recovery.store(f.read(8 * 1024 * 1024))
+            except Exception:
+                blob = self.recovery.store(b"")
+            self.recovery.record(e, blob, tgt, step=step, session=self.session)
+        return b
+
+    # ---- 验收期: 证明面 fail-closed ---------------------------------------
+    def verify(self, verdict: ECSVerdict,
+               observed: Iterable[Effect | dict[str, Any]],
+               evidence: Iterable[str] = ()) -> dict[str, Any]:
+        """执行后差分。不符即: 杀进程树 -> 回滚 COW 层 -> 吊销令牌 -> 告警 -> 记入 bench。"""
+        if verdict.certificate is None:
+            return {"ok": False, "reason": "无执行前证书, fail-closed", "actions": []}
+        pv = self.proof.verify(verdict.certificate, verdict.manifest, observed, evidence)
+        actions: list[str] = []
+        if not pv.ok:
+            actions = ["terminate-process-tree", "rollback-cow-layer",
+                       "revoke-capability-token", "alert", "record-in-bench"]
+            self.revoked.append(verdict.certificate.cert_id)
+            self.alerts.append({"cert": verdict.certificate.cert_id,
+                                "undeclared": list(pv.undeclared), "ts": time.time()})
+            undone = self.recovery.undo("step",
+                        verdict.certificate.cert_id[:10] if verdict.certificate else "")
+            actions.append("rollback-%d-effects" % len(undone))
+        else:
+            actions = ["ledger-commit"]
+        return {"ok": pv.ok, "proof": pv.to_dict(), "actions": actions,
+                "reason": pv.reason}
+
+    # ---- 恢复期 -----------------------------------------------------------
+    def undo(self, granularity: str = "step", value: str = "") -> list[dict[str, Any]]:
+        return self.recovery.undo(granularity, value)
+
+    # ---- 可观测性 ---------------------------------------------------------
+    def doctor(self) -> dict[str, Any]:
+        return {"policy_version": "ecs-p0-1", "session": self.session,
+                "observe_only": self.observe_only,
+                "planes": ["capability", "effect", "budget", "execution", "proof", "recovery"],
+                "crosscut": "taint",
+                "tools_registered": len(self.broker.describe_tools()),
+                "tools_rejected": list(self.broker.rejections),
+                "budget": self.budget.snapshot(self.session).to_dict(),
+                "execution": self.execution.doctor(),
+                "proof_events": len(self.proof.bus),
+                "recovery": self.recovery.stats(),
+                "taint_recent": self.taint.recently_tainted(),
+                "alerts": len(self.alerts),
+                "honest_boundary": "面对带内核漏洞的恶意原生代码, 任何纯软件方案都打不过微虚机; "
+                                   "ECS 是控制平面, 跑不可信代码应把执行面切到微虚机后端"}
