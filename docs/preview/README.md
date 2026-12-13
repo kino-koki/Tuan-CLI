@@ -38,6 +38,7 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 | 统一后端层 | `GET /api/backends/doctor`、`GET /api/backends/bench` |
 | Freehand 借鉴层 | `GET /api/freehand/doctor`、`/bench`、`/mode`、`/boundary` |
 | 其他地方面板 | `GET /api/org/doctor`、`GET /api/org/bench` |
+| 交付收口面板 | `GET /api/completion/doctor`、`GET /api/completion/bench` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
 
@@ -85,6 +86,15 @@ MyContext 岗位治理 + 工具 tiering 引擎（`schema.py`/`governance.py`）�
 请求构造 + SigV4 + 契约门禁（candidate_only）。
 五组验收 65/65，详见 [OTHER_PLACES.md](OTHER_PLACES.md)，
 自检 `python -m tuan_cli.org.selftest`。
+
+## 交付收口：P0 三件事的装置与门禁
+
+`tuan_cli/completion/` 把每轮反复列出的「改默认姿态 → 三平台出完整数字 →
+/undo 口径对齐」推进到可执行装置：/undo 的 U1-U7 边界与真实回滚、真实工具
+清单四级 tiering（AST 读源码，30 个工具名，不硬编码 375）、P0 发版门禁
+（resolved 0/3，发版按预期被阻断）。**未改默认出网姿态与 README 首页口径**。
+四组验收 46/46，详见 [COMPLETION.md](COMPLETION.md)，
+自检 `python -m tuan_cli.completion.selftest`。
 
 ## 设计
 

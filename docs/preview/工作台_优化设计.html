@@ -997,6 +997,15 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 .og-row .no{color:var(--clay)}
 .og-ctx{font:10px var(--font-mono);color:var(--muted);padding:7px 8px;
   border:1px dashed var(--line-2);border-radius:var(--r-sm);word-break:break-word;line-height:1.6}
+/* --- 交付收口面板 --- */
+.cp-row{display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);
+  color:var(--ink-2);padding:5px 8px;border:1px solid var(--line-2);
+  border-radius:var(--r-sm);margin-bottom:4px;background:var(--neu-base)}
+.cp-row b{margin-left:auto;font-weight:500;color:var(--olive);white-space:nowrap}
+.cp-row .dim{color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-row .no{color:var(--clay)}
+.cp-note{font:10px var(--font-mono);color:var(--muted);padding:7px 8px;
+  border:1px dashed var(--line-2);border-radius:var(--r-sm);word-break:break-word;line-height:1.6}
 /* ---------- 响应式: 手机整页导航 ---------- */
 @media (max-width:1000px){
   .dock{position:fixed;right:0;top:0;bottom:0;width:min(360px,88vw);z-index:22;
@@ -1292,6 +1301,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="backend">后端</button>
         <button class="dtab" data-panel="freehand">薄Harness</button>
         <button class="dtab" data-panel="org">组织</button>
+        <button class="dtab" data-panel="completion">收口</button>
       </div>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
@@ -1509,6 +1519,26 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             <div id="ogSuites"><div class="sp-empty">5 组可复现套件</div></div></div>
           <div class="lab-note" id="ogBoundary">组织层是 overlay；Office 定位为 opt-in 适配器；
             原生适配器未接生产 LLM 路径；三条最值钱资产未触碰。</div>
+        </div>
+        <div class="panel" data-panel="completion">
+          <div class="d-label">交付收口 · P0 三件事</div>
+          <div class="sp-grid" id="cpStats">
+            <div class="sp-stat"><b id="cpResolved">—</b>P0 resolved</div>
+            <div class="sp-stat"><b id="cpTools">—</b>真实工具</div>
+            <div class="sp-stat"><b id="cpRules">—</b>/undo 规则</div>
+            <div class="sp-stat"><b id="cpBench">—</b>回归门禁</div>
+          </div>
+          <div class="d-sec"><div class="d-label">三项状态 · 证据不足不宣称</div>
+            <div id="cpP0"><div class="sp-empty">默认姿态 / 三平台 / /undo 口径</div></div></div>
+          <div class="d-sec"><div class="d-label">工具四级 · 代码生成</div>
+            <div id="cpTiers"><div class="sp-empty">t0-read → t3-destructive</div></div></div>
+          <div class="d-sec"><div class="d-label">/undo 边界 · U1-U7</div>
+            <div id="cpRuleList"><div class="sp-empty">best-effort 口径如实</div></div></div>
+          <div class="d-sec"><div class="d-label">发版门禁</div>
+            <div class="cp-note" id="cpGate">等待门禁…</div></div>
+          <div class="d-sec"><div class="d-label">回归套件</div>
+            <div id="cpSuites"><div class="sp-empty">4 组可复现套件</div></div></div>
+          <div class="lab-note" id="cpBoundary">装置先可执行，宣称必须有证据；不手改默认姿态。</div>
         </div>
       </div>
     </aside>
@@ -3109,6 +3139,39 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
                 esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
                 '</div></div>':'')+'</div>';
           }).join(''):'<div class="empty">当前无文件改动</div>');
+      }).catch(function(){}),
+      api('/api/completion/doctor').then(function(d){
+        if(!d||!d.gate)return;
+        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        setx('#cpResolved',d.gate.resolved_count+' / 3');
+        setx('#cpTools',d.catalog.tools);
+        setx('#cpRules',d.undo.rules.length);
+        var p0=$('#cpP0');
+        if(p0)p0.innerHTML=(d.gate.items||[]).map(function(x){
+          return '<div class="cp-row">'+esc(x.name)+' <span class="dim">'+esc(x.source)+
+            '</span><b class="'+(x.status==='open'?'no':'')+'">'+esc(x.status)+'</b></div>';
+        }).join('');
+        var ti=$('#cpTiers');
+        if(ti)ti.innerHTML=Object.keys(d.catalog.counts||{}).map(function(k){
+          return '<div class="cp-row">'+esc(k)+' <span class="dim">effect schema 派生</span><b>'+
+            d.catalog.counts[k]+'</b></div>';
+        }).join('');
+        var ru=$('#cpRuleList');
+        if(ru)ru.innerHTML=(d.undo.rules||[]).map(function(x){
+          return '<div class="cp-row">'+esc(x)+' <span class="dim">边界如实</span><b>U</b></div>';
+        }).join('');
+        var ga=$('#cpGate'),rv=d.gate.release_verdict||{};
+        if(ga)ga.textContent=(rv.refused?'发版被阻断(符合预期): ':'发版门禁: ')+
+          (rv.reasons||[]).slice(0,4).join(' / ');
+        if(d.honest_boundary){var el=$('#cpBoundary');if(el)el.textContent=d.honest_boundary}
+      }).catch(function(){}),
+      api('/api/completion/bench').then(function(r){
+        var el=$('#cpBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+        var box=$('#cpSuites');
+        if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
+          return '<div class="cp-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
+            esc(x.suite)+'</span><b>'+x.passed+'/'+x.total+'</b></div>';
+        }).join('');
       }).catch(function(){}),
       api('/api/org/doctor').then(function(d){
         if(!d||!d.org)return;
