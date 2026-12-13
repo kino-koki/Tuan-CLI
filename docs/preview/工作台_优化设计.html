@@ -1466,8 +1466,13 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             <div id="fhHost"><div class="sp-empty">N1-N6 由真实接线状态代码生成</div></div></div>
           <div class="d-sec"><div class="d-label">框架厚度 · 弱模型拐杖 / 强模型牢笼</div>
             <div id="fhTiers"><div class="sp-empty">thin / standard / scaffolded</div></div></div>
+          <div class="d-sec"><div class="d-label">厚度 × 四模式 · 正交叠加</div>
+            <div id="fhMode"><div class="sp-empty">thin 不是第五个 MODE_ID</div></div></div>
+          <div class="d-sec"><div class="d-label">分界线装置 · 三档存档</div>
+            <div id="fhBoundaryAgg"><div class="sp-empty">装置自检, 不构成结论</div></div>
+            <div class="lab-note" id="fhBoundaryGate">判红门禁按预期拒绝 stub 自评</div></div>
           <div class="d-sec"><div class="d-label">回归套件</div>
-            <div id="fhSuites"><div class="sp-empty">九组可复现套件</div></div></div>
+            <div id="fhSuites"><div class="sp-empty">11 组可复现套件</div></div></div>
           <div class="d-sec"><div class="d-label">来源与边界</div>
             <div class="fh-row">microsoft/FreeHand <b>MIT</b></div>
             <div class="fh-row">arXiv:2612.02442 <b>理念借鉴</b></div>
@@ -3102,6 +3107,29 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             ' <span class="dim">'+t.model_tools+' 工具 / '+t.prompt_words+' 词</span><b>'+
             esc(t.context)+'</b></div>';
         }).join('');
+        var mo=$('#fhMode');
+        if(mo&&d.mode){
+          var gm=d.mode.guard_matrix||[];
+          mo.innerHTML='<div class="fh-row">正交 <span class="dim">不是第五 MODE_ID</span><b>'+
+            d.mode.compatible+' 兼容 / '+d.mode.blocked+' 拦截</b></div>'+
+            gm.filter(function(x){return x.declared_tier==='frontier'}).map(function(x){
+              return '<div class="fh-row">'+esc(x.mode)+' '+esc(x.level||'')+' → '+esc(x.thickness)+
+                ' <span class="dim">'+(x.ok?esc(x.tools.join(',')):esc(x.rule))+'</span><b style="color:'+
+                (x.ok?'var(--olive)':'var(--clay)')+'">'+(x.ok?'ON':'OFF')+'</b></div>';
+            }).join('');
+        }
+        var ag=$('#fhBoundaryAgg');
+        if(ag&&d.boundary){
+          var ap=d.boundary.aggregate_preview||{};
+          ag.innerHTML=Object.keys(ap).map(function(k){
+            var x=ap[k];return '<div class="fh-row">'+esc(k)+' <span class="dim">pass@1 '+x['pass@1']+
+              ' · var '+x.variance+'</span><b>$'+x.mean_cost_usd+'</b></div>';
+          }).join('');
+          var g=$('#fhBoundaryGate');
+          if(g&&d.boundary.gate)g.textContent=d.boundary.gate.refused?
+            ('判红门禁(符合预期): '+(d.boundary.gate.reasons||[]).join(' / ')):
+            '判红门禁: 通过';
+        }
         if(d.honest_boundary){var el=$('#fhBoundary');if(el)el.textContent=d.honest_boundary}
       }).catch(function(){}),
       api('/api/freehand/bench').then(function(r){

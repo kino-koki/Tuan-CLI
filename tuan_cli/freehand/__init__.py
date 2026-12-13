@@ -35,6 +35,8 @@ from .meter import ResourceMeter
 from .thickness import HarnessThickness
 from .human_side import HumanSide
 from .policy import NonNegotiablePolicy, NON_NEGOTIABLE
+from .mode import ThinModeProfile, EffectiveProfile
+from .boundary import BoundaryRunner, BoundaryGate, ARCHIVE_VERSION
 
 try:
     from tuan_cli.ecs import ECS
@@ -78,6 +80,10 @@ class ThinHarness:
         self.thickness = HarnessThickness(declared_tier)
         self.policy = NonNegotiablePolicy()
         self.human_side = HumanSide(api_routes=api_routes, file_set=file_set)
+        self.mode_profile = ThinModeProfile()
+        # 装置自检只产生确定性 stub 存档, 如实标 evidence_kind, 不冒充模型实测
+        self.boundary = BoundaryRunner(runs_per_task=3)
+        self.boundary.run(n_tasks=6)
         self.transcript = SelfManagedContext(self.session_dir, self.prompt.text)
 
         self.audit = AuditBackend(os.path.join(self.session_dir, "audit.jsonl")) if _HAS_BACKENDS else None
@@ -163,12 +169,16 @@ class ThinHarness:
             "transcript": self.transcript.doctor(),
             "meter": self.meter.doctor(),
             "thickness": self.thickness.doctor(),
+            "mode": self.mode_profile.doctor(),
+            "boundary": self.boundary.doctor(),
             "human_side": self.human_side.doctor(),
             "host_posture": self.host_posture(),
             "honest_boundary": (
                 "未复现 FreeHand 的 11 组基准; 论文 +5.1 分 / 45-49% 成本为其作者自测, "
-                "不作为 Tuan 的宣称。FreeHand Alpha 无沙箱/审批的硬伤由 ECS/effects/审计补齐, "
-                "但安全 backlog P0 三件事(默认出网姿态、三平台基准、/undo 口径)仍未改仓库默认值; "
+                "不作为 Tuan 的宣称。FreeHand Alpha 无沙箱/审批的硬伤由 ECS/effects/审计补齐。 "
+                "薄档位已作为与四模式正交的厚度维度接入, 不改 MODE_IDS; 分界线测量装置与存档格式"
+                "已可执行, 但默认只跑确定性 stub 自检, 三平台真实测量与结论仍未做。"
+                "安全 backlog P0 三件事(默认出网姿态、三平台基准、/undo 口径)仍未改仓库默认值; "
                 "Office 共创、TeamGroup 改名、原生适配器补齐仍属后续范围"),
             "unchanged_assets": ["API 契约快照", "README 数字机器生成+CI 校验",
                                  "十语种 key 零漂移门禁"],
@@ -181,4 +191,6 @@ def build_thin_harness(**kwargs: Any) -> ThinHarness:
 
 __all__ = ["ThinHarness", "build_thin_harness", "ThinRuntimePrompt", "BashOnlyTool",
            "SelfManagedContext", "ResourceMeter", "HarnessThickness", "HumanSide",
-           "NonNegotiablePolicy", "NON_NEGOTIABLE", "TOOL_SCHEMA", "POLICY_VERSION"]
+           "NonNegotiablePolicy", "NON_NEGOTIABLE", "TOOL_SCHEMA", "POLICY_VERSION",
+           "ThinModeProfile", "EffectiveProfile", "BoundaryRunner", "BoundaryGate",
+           "ARCHIVE_VERSION"]

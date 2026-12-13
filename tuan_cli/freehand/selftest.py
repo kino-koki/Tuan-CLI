@@ -24,8 +24,11 @@ def main() -> None:
           "| 审计", hp["audit_linked"], "| 档位", hp["execution_chain"][:2])
     print("  人侧已核", d["human_side"]["present"], "/", len(d["human_side"]["matrix"]),
           "| 厚度", hp["policy"]["version"])
+    print("  模式正交", d["mode"]["compatible"], "兼容 /", d["mode"]["blocked"], "拦截",
+          "| 分界线存档", len(d["boundary"]["aggregate_preview"]), "档",
+          "| stub 自评被门禁判红", d["boundary"]["gate"]["refused"])
     assert r["failed"] == 0, "bench 有失败项"
-    print("\nOK: 九组套件全通过")
+    print("\nOK: %d 组套件全通过" % len(r["suites"]))
 
 
 if __name__ == "__main__":

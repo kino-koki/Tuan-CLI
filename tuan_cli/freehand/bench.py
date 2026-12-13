@@ -28,6 +28,8 @@ from .meter import ResourceMeter
 from .thickness import HarnessThickness
 from .human_side import HumanSide
 from .policy import NonNegotiablePolicy
+from .mode import ThinModeProfile
+from .boundary import BoundaryRunner, BoundaryGate, ARCHIVE_VERSION
 
 
 def _check(name: str, items: list[tuple[str, bool]], **extra: Any) -> dict[str, Any]:
@@ -242,10 +244,73 @@ def suite_full_loop() -> dict[str, Any]:
     return _check("full_loop", items, words=d["prompt_audit"]["words"])
 
 
+def suite_mode_orthogonal() -> dict[str, Any]:
+    mp = ThinModeProfile()
+    d = mp.doctor()
+    m = d["guard_matrix"]
+    chat = [x for x in m if x["mode"] == "chat"]
+    yolo = [x for x in m if x["mode"] == "yolo"]
+    p = mp.activate("auto", "frontier")
+    blocked = mp.activate("auto", "frontier", force_disable="N1")
+    unk = mp.activate("auto", "mystery-tier")
+    items = [
+        ("厚度与权限等级正交(不是第五 MODE_ID)", "不是第五个" in d["orthogonal"]
+         and not d["mode_registry_modified"]),
+        ("四模式 × 三厚度矩阵代码生成", len(m) == 12),
+        ("chat(L0) 下 thin 的 bash 被物理禁用",
+         all(not x["ok"] and x["rule"] == "M1" for x in chat)),
+        ("yolo 下兼容但出网仍 deny",
+         all(x["ok"] and not x["network"] for x in yolo)),
+        ("模式原生出网能力允许收紧不放开", "N1" in p.reason or p.network is False),
+        ("尝试关闭 N1 被拒", not blocked.ok and blocked.rule == "M2"),
+        ("未知模型档位 fail-safe 落 standard", unk.thickness == "standard"),
+        ("六项宿主红线随档位全带出", len(p.non_negotiable) == 6),
+        ("平台字段如实, 未跑平台不假装验证",
+         d["platform"] in ("linux", "darwin", "win32")
+         and len(d["platforms_not_run"]) == 2),
+        ("M0-M5 规则齐备", len(d["rules"]) == 6),
+    ]
+    return _check("mode_orthogonal", items,
+                  compatible=d["compatible"], blocked=d["blocked"])
+
+
+def suite_boundary_archive() -> dict[str, Any]:
+    r = BoundaryRunner(runs_per_task=3)
+    a = r.run(n_tasks=6)
+    d = a.to_dict()
+    v = r.verdict(a)
+    g = BoundaryGate()
+    items = [
+        ("三档厚度都跑了", set(d["aggregates"]) == {"thin", "standard", "scaffolded"}),
+        ("每任务 3-5 次", 3 <= d["runs_per_task"] <= 5),
+        ("结果条数 = 任务×轮次×厚度", len(d["results"]) == 6 * 3 * 3),
+        ("聚合含 pass@1/方差/成本/耗时",
+         all(all(k in x for k in ("pass@1", "variance", "mean_cost_usd", "mean_elapsed_min"))
+             for x in d["aggregates"].values())),
+        ("存档带 platform 字段", d["platform"] in ("linux", "darwin", "win32")),
+        ("未跑平台标 not_run 不伪造", len(d["platforms_not_run"]) == 2),
+        ("确定性 stub 如实标 evidence_kind",
+         d["evidence_kind"] == "deterministic-stub" and "不构成" in d["conclusion"]),
+        ("判红门禁拒绝单平台 stub 自评", v["gate"]["refused"]),
+        ("门禁理由含外部语料/三平台/stub",
+         any("外部语料" in x for x in v["gate"]["reasons"])
+         and any("三平台" in x for x in v["gate"]["reasons"])),
+        ("存档可写 JSON 且带版本号",
+         d["version"] == ARCHIVE_VERSION and a.write(
+             os.path.join(tempfile.mkdtemp(prefix="fh-arch-"), "a.json")) != ""),
+        ("外部语料状态如实上报", isinstance(d["external_corpus"], dict)
+         and "available" in d["external_corpus"]),
+        ("装置自检不产出分界线结论", "未测量" in v["status"]),
+    ]
+    return _check("boundary_archive", items,
+                  results=len(d["results"]), platform=d["platform"])
+
+
 def run_all() -> dict[str, Any]:
     suites = [suite_prompt(), suite_bash_only(), suite_host_enforcement(),
               suite_timeout_exec(), suite_transcript(), suite_meter(),
-              suite_thickness(), suite_human_side(), suite_full_loop()]
+              suite_thickness(), suite_human_side(), suite_full_loop(),
+              suite_mode_orthogonal(), suite_boundary_archive()]
     return {"policy": "freehand-p0-1", "suites": suites,
             "passed": sum(s["passed"] for s in suites),
             "failed": sum(s["failed"] for s in suites),
