@@ -347,3 +347,58 @@ Delete/Backspace 删选中；输入框内不触发。修掉上一轮引入的真
 窄桌面自适应逐项实测；五视口零溢出零 JS 错误；三套全屏轮换、SSE 流式、
 会话竞态、模式失败恢复、404 中文归因与四个门禁全绿，文档漂移 0。
 契约快照、README 生成数字、十语种 key、`server.py` 冻结面、默认前端拼装未动。
+
+## Comfy 第二轮：类型化端口、拖拽连线、多选、参数表单与草稿
+
+延续「继续完善这个版本的 Comfy 模式」，`<style>` 仍逐字节等于意见前基底；
+新元素只用 inline style 或既有 class。本轮起点是一个**真缺陷**：
+`cfData()` 把所有端口写死 `ptype:'any'`，而后端
+`dataflow_graph.DataFlowGraph.connect()` 本来就有类型兼容校验
+（上游类型 == 下游类型，或任一为 any）。实测 `build_runner`：
+`model → text` 被后端拒绝，但改成全 any 就放行 —— 也就是说后端这道判据
+此前被前端完全架空。
+
+**类型化端口**：`CF_PT` / `CF_PT_NODE` 按端口名 + 节点语义推断，对齐后端
+`PORT_TYPES = text/image/model/video/audio/any`（未知一律 any，与后端
+`Port.__post_init__` 同款保守降级）；`cfData()` 现在发真实 ptype。
+实测 save 请求体 6 个端口全为 text、any 数 0。端口圆点按类型着低饱和色
+并带中文 title（inline，不改 CSS 表）；`cfEdgeError` 加同规则的类型拦截，
+实测「模型 → 图像」被挡、「模型 → 模型」放行。
+
+**拖拽连线**：输出圆点按下 → pointermove 画跟随光标的虚线贝塞尔 →
+松开落在输入圆点即调统一 `cfConnect()`（走同一套端口/重复边/环/类型判据）；
+未拖动则保留原来的点选式连线。实测预览线出现、落点成边、临时线清除，
+点选式仍可用。
+
+**多选 / 框选**：Shift 点选、Ctrl+A 全选、Shift+拖空白框选、选中集合整体拖动、
+批量复制（含集合内部连线）、批量删除、方向键 20px 微调，全部入撤销栈。
+实测 5→7 批量复制、批量删除 5→3 且均可撤销、框选 900px 命中 3 个。
+
+**类型化参数表单**：从 `CF_TYPES` 默认值推 number/bool/string/json 控件，
+替代裸 JSON textarea，另有「JSON / 表单」切换回到原编辑器。
+实测 ksampler 三个 number 控件、填 35 应用后摘要变为 `steps: 35`、
+切到 JSON 模式 textarea 含 `"steps": 35`、切回表单 3 控件。
+
+**草稿恢复**：localStorage `tuan.comfy.draft` 在变更后异步落盘，
+重新打开 Comfy 时用带「恢复」按钮的 toast 提供恢复（不自动覆盖），
+localStorage 被拒静默降级。实测刷新前 6 节点 → 恢复后 6 节点 / 4 连线。
+
+**本轮修掉的真缺陷（都是实测暴露的）**
+1. 新节点落点 `(rows%3)*30` 偏移远小于节点尺寸，连加两个就互相压住端口，
+   `elementFromPoint` 命中的是别人家的 nbody，端口点不到也拖不动。
+   改 `cfFindSpot()` 240×150 网格找不重叠空位。
+2. `cfSelect` 从单选切 Shift 多选时没把原选中项纳入集合，且
+   `cfRenderNodes` 只标 `CF.sel`，导致「多选」实际只有一个且看不出来。
+3. 两个 Esc 监听抢处理：清多选那个还没跑，分层处理器已把全屏退出。
+   把清多选并入分层链最前（清多选 → 取消连线 → 收菜单/抽屉 → 退出）。
+4. 带 action 的 toast 继承 `.toast` 的 `pointer-events:none`，且 z-index 40
+   低于全屏层 60 —— 「删除可撤销 / 草稿恢复」这类按钮**从一开始点不到**。
+   现按 action 与全屏态用 inline 提权；草稿 toast 再延后一拍避免被模式
+   toast 覆盖。
+5. 草稿原先存 `cfCommit` 的「操作前快照」，恢复会少最后一次改动；
+   改为延后一拍存当前图。
+
+**验证**：上述逐项实测 + 三套全屏轮换、SSE 流式、五视口（含 1024 窄桌面）
+零溢出零 JS 错误、顶栏 `scrollWidth == clientWidth`、文档漂移 0、
+fail-open 15/15。契约快照、README 生成数字、十语种 key、`server.py`
+冻结面与默认前端拼装未动。

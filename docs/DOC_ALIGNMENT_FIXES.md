@@ -293,3 +293,18 @@ Esc 三层退出（修上一轮 Esc 直接退出全屏的回归）、运行结�
 实测五视口零溢出零 JS 错误、三套全屏与既有回归复绿、文档漂移 0、
 fail-open 15/15。`docs/preview/UI_REVIEW.md` 追加该轮记录；契约快照、
 生成数字、十语种 key、`server.py` 冻结面未动。
+
+## 19. Comfy 类型化端口与编辑闭环
+
+`<style>` 仍逐字节等于意见前基底。修真缺陷：`cfData()` 此前把端口全写
+`ptype:'any'`，架空后端 `DataFlowGraph.connect()` 的类型兼容校验
+（实测 `model→text` 后端本会拒绝，全 any 则放行）。现按端口名+节点语义
+对齐 `PORT_TYPES` 推断真实类型，端口圆点类型着色，连线拦截不兼容组合。
+另补拖拽连线预览（虚线贝塞尔 + 统一 cfConnect）、多选/框选/批量复制删除/
+方向键微调、从 CF_TYPES 默认值生成的类型化参数表单（可切回 JSON）、
+localStorage 草稿恢复。连带修 5 个实测缺陷：新节点落点重叠压住端口、
+Shift 多选集合与高亮只剩一个、两个 Esc 监听抢处理导致退出全屏、
+带 action 的 toast 因 pointer-events/z-index 从来点不到、草稿误存操作前快照。
+实测草稿刷新前后 6 节点一致、五视口零溢出零 JS 错误、既有回归复绿、
+文档漂移 0、fail-open 15/15。`docs/preview/UI_REVIEW.md` 追加记录；
+契约快照、生成数字、十语种 key、`server.py` 冻结面未动。
