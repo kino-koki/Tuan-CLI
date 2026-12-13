@@ -980,6 +980,14 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
 .be-row .st{font-weight:500}
 .be-row .st.ok{color:var(--olive)}
 .be-row .st.no{color:var(--clay)}
+/* --- 薄 Harness 面板 --- */
+.fh-row{display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);
+  color:var(--ink-2);padding:5px 8px;border:1px solid var(--line-2);
+  border-radius:var(--r-sm);margin-bottom:4px;background:var(--neu-base)}
+.fh-row b{margin-left:auto;font-weight:500;color:var(--olive);white-space:nowrap}
+.fh-row .dim{color:var(--faint)}
+.fh-meter{font:10px var(--font-mono);color:var(--muted);padding:7px 8px;
+  border:1px dashed var(--line-2);border-radius:var(--r-sm);word-break:break-all}
 /* ---------- 响应式: 手机整页导航 ---------- */
 @media (max-width:1000px){
   .dock{position:fixed;right:0;top:0;bottom:0;width:min(360px,88vw);z-index:22;
@@ -1273,6 +1281,7 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
         <button class="dtab" data-panel="safe">安全</button>
         <button class="dtab" data-panel="space">空间</button>
         <button class="dtab" data-panel="backend">后端</button>
+        <button class="dtab" data-panel="freehand">薄Harness</button>
       </div>
       <div class="dock-scroll">
         <div class="panel" data-panel="files">
@@ -1441,6 +1450,29 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
             <div id="beSuites"><div class="sp-empty">九组可复现套件</div></div></div>
           <div class="lab-note" id="beBoundary">ECS 是控制平面；MicroVM 未安装如实不可达；
             安全 backlog P0 三件事（默认出网 / 三平台基准 / undo 口径）未改仓库默认值。</div>
+        </div>
+        <div class="panel" data-panel="freehand">
+          <div class="d-label">模型可见面 · 做减法</div>
+          <div class="sp-grid" id="fhStats">
+            <div class="sp-stat"><b id="fhWords">—</b>提示词(词)</div>
+            <div class="sp-stat"><b id="fhTokens">—</b>静态前缀 token</div>
+            <div class="sp-stat"><b id="fhTools">—</b>模型工具数</div>
+            <div class="sp-stat"><b id="fhBench">—</b>回归门禁</div>
+          </div>
+          <div class="fh-meter" id="fhMeter">[harness] 等待计量行…</div>
+          <div class="d-sec"><div class="d-label">四个减法 · A1-A4</div>
+            <div id="fhReductions"><div class="sp-empty">描述性提示 / 单 bash / 自管上下文 / 单行计量</div></div></div>
+          <div class="d-sec"><div class="d-label">宿主强制面 · 一项不减</div>
+            <div id="fhHost"><div class="sp-empty">N1-N6 由真实接线状态代码生成</div></div></div>
+          <div class="d-sec"><div class="d-label">框架厚度 · 弱模型拐杖 / 强模型牢笼</div>
+            <div id="fhTiers"><div class="sp-empty">thin / standard / scaffolded</div></div></div>
+          <div class="d-sec"><div class="d-label">回归套件</div>
+            <div id="fhSuites"><div class="sp-empty">九组可复现套件</div></div></div>
+          <div class="d-sec"><div class="d-label">来源与边界</div>
+            <div class="fh-row">microsoft/FreeHand <b>MIT</b></div>
+            <div class="fh-row">arXiv:2612.02442 <b>理念借鉴</b></div>
+            <div class="lab-note" id="fhBoundary">模型可见面做减法，宿主强制面不减防；
+              FreeHand Alpha 无沙箱/审批的硬伤由 ECS/effects/审计补齐。</div></div>
         </div>
       </div>
     </aside>
@@ -3041,6 +3073,44 @@ body.live-agent .dtab[data-panel="approve"] .n{display:none}
                 esc(String(f.diff).slice(0,400)).replace(/\n/g,'</div><div class="diff-line add">')+
                 '</div></div>':'')+'</div>';
           }).join(''):'<div class="empty">当前无文件改动</div>');
+      }).catch(function(){}),
+      api('/api/freehand/doctor').then(function(d){
+        if(!d||!d.model_interface)return;
+        var mi=d.model_interface, hp=d.host_posture||{}, pa=d.prompt_audit||{};
+        function setx(id,v){var el=$(id);if(el)el.textContent=v}
+        setx('#fhWords',pa.words||'—');setx('#fhTokens',mi.est_prefix_tokens||'—');
+        setx('#fhTools',mi.tool_count);
+        var mt=$('#fhMeter');if(mt&&d.meter)mt.textContent=d.meter.current.line;
+        var rd=$('#fhReductions');
+        if(rd)rd.innerHTML=[
+          ['A1 描述性提示',(pa.words||0)+' 词 · 规则词 '+((pa.rule_hits||[]).length)],
+          ['A2 唯一 bash','工具 '+mi.tool_count+' · 模型自设超时'],
+          ['A3 自管上下文',mi.context_management],
+          ['A4 单行计量','提醒 '+mi.runtime_reminders+' · 阈值压缩 '+mi.threshold_compaction]
+        ].map(function(x){return '<div class="fh-row">'+esc(x[0])+
+          ' <span class="dim">'+esc(x[1])+'</span><b>减法</b></div>'}).join('');
+        var ho=$('#fhHost');
+        if(ho&&hp.policy)ho.innerHTML=(hp.policy.items||[]).map(function(x){
+          var on=(hp.flags||{})[x.id];
+          return '<div class="fh-row">'+esc(x.id)+' '+esc(x.name)+
+            '<b style="color:'+(on?'var(--olive)':'var(--clay)')+'">'+(on?'ON':'OFF')+'</b></div>';
+        }).join('');
+        var ti=$('#fhTiers');
+        if(ti&&d.thickness&&d.thickness.tiers)ti.innerHTML=Object.keys(d.thickness.tiers).map(function(k){
+          var t=d.thickness.tiers[k];
+          return '<div class="fh-row">'+esc(k)+' → '+esc(t.tier)+
+            ' <span class="dim">'+t.model_tools+' 工具 / '+t.prompt_words+' 词</span><b>'+
+            esc(t.context)+'</b></div>';
+        }).join('');
+        if(d.honest_boundary){var el=$('#fhBoundary');if(el)el.textContent=d.honest_boundary}
+      }).catch(function(){}),
+      api('/api/freehand/bench').then(function(r){
+        var el=$('#fhBench');if(el&&r.total)el.textContent=r.passed+' / '+r.total;
+        var box=$('#fhSuites');
+        if(box&&r.suites)box.innerHTML=r.suites.map(function(x){
+          return '<div class="fh-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">'+
+            esc(x.suite)+'</span><b>'+x.passed+'/'+x.total+'</b></div>';
+        }).join('');
       }).catch(function(){}),
       api('/api/backends/doctor').then(function(d){
         if(!d||!d.backends)return;

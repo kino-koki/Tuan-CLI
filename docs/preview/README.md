@@ -36,6 +36,7 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 | ECS 安全系统 | `GET /api/ecs/doctor`、`GET /api/ecs/bench` |
 | 协作空间 | `GET /api/space/doctor`、`GET /api/space/board` |
 | 统一后端层 | `GET /api/backends/doctor`、`GET /api/backends/bench` |
+| Freehand 借鉴层 | `GET /api/freehand/doctor`、`GET /api/freehand/bench` |
 | 发消息（SSE） | `POST /api/chat` |
 | 控制 | `POST /api/stop`、`/api/approve`、`/api/ask`、`/api/mode`、`/api/undo`、`/api/compact` |
 
@@ -64,6 +65,14 @@ canary 三项全被拦。详见 [ECS.md](ECS.md)，模块在 `tuan_cli/ecs/`，
 密码学、Web API 收编成同一套可插拔契约；`tuan_cli/space/orchestration.py`
 与 `vault.py` 补齐调度与凭证后端。20 个后端 / 2 条降级链，九组验收 65/65，
 详见 [BACKENDS.md](BACKENDS.md)，自检 `python -m tuan_cli.backends.selftest`。
+
+## Freehand 借鉴层（薄 Harness）
+
+`tuan_cli/freehand/` 借鉴 `microsoft/FreeHand`（MIT, arXiv:2612.02442）的
+「苦涩的教训」：模型可见面做减法（约 200 词、唯一 bash、自管 transcript、
+单行计量、厚度三档），宿主强制面一项不减（ECS/effects/审计/账本）。
+九组验收 70/70，详见 [FREEHAND.md](FREEHAND.md)，
+自检 `python -m tuan_cli.freehand.selftest`。理念借鉴，非代码移植。
 
 ## 设计
 
