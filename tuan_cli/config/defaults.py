@@ -687,7 +687,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # 默认开启、trusted 工作区放行; 全部工具统一过这条流水线 (在 ToolExecutor 层堵侧门)。
     "sandbox": {
         "enabled": True,                 # 是否启用 4 层沙箱滤网流水线 (推荐保持 True)
-        "backend": "auto",               # 隔离后端: auto 自动按强度降序探测 docker→landlock→seatbelt→jobobject→local
+        "backend": "auto",               # 隔离后端: auto 强度降序 bwrap-hardened→docker→seatbelt→jobobject→local
         "enforce_required": True,        # 需要强隔离但无强后端时 fail-closed 拒绝 (不静默降级裸执行)
         "deny_unknown_shell": False,     # 未知信任且含 shell 的命令是否直接拒绝
         "allowed_domains": [],           # 域名白名单 (叠加 security.network; 空=不限制)
@@ -710,6 +710,30 @@ DEFAULT_CONFIG: dict[str, Any] = {
             # 默认拒绝执行, 不假装强绑定生效。metadata_only 是显式降级逃生口,
             # config validate / harden status 会报安全降级。
             "strict_claim_strong_backend": "deny",
+        },
+        # L5 Claude Code × Codex 融合: 双轴策略单一编译点, 只收紧不放宽。
+        "fusion": {
+            "enabled": True,
+            "codex_mode": "workspace-write",
+            "claude_permission_mode": "default",
+            "network": False,
+            "allowed_domains": [],
+            "disable_sandbox": False,
+            "disable_reason": "",
+            "strict_backend": False,   # True=只允许有内核逐层自检证据的融合后端 (其它强后端 fail-closed)
+            "selftest": True,
+        },
+        # L4 内核强制层 (bwrap namespaces + seccomp-bpf + Landlock + caps + rlimits)。
+        # enabled=True 只是"要求": 真实生效以 guard entry 在沙箱内逐层自检为准,
+        # 拿不到的原语 (如本机内核未编译 Landlock) 如实标注, 不宣称可用。
+        "kernel_guard": {
+            "enabled": True,
+            "enforce_required": True,
+            "selftest": True,
+            "deny_syscalls": [],        # 非空时替换默认危险 syscall 拒绝集 (只能更严)
+            "require_layers": [],       # 额外必须被自检证实的层
+            "writable_paths": [],       # 白名单可写 (管制目录不可放宽)
+            "blocked_paths": [],        # 用 tmpfs 覆盖, 宿主内容不可见
         },
     },
 }

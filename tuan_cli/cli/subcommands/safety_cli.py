@@ -452,6 +452,25 @@ def register_safety_cli(sub: Any) -> None:
     sbt = sbsub.add_parser("trace", help="最近沙箱裁决 (拦截史, 从审计/总线回读)")
     sbt.add_argument("--limit", type=int, default=20, help="返回条数 (默认 20)")
     sbt.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
+    sbk = sbsub.add_parser("kernel", help="L4 内核强制能力矩阵 + 逐层自检证据")
+    sbk.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
+    sbe = sbsub.add_parser("exec", help="在真实内核沙箱 (namespaces/seccomp/landlock/caps) 中执行一条命令")
+    sbe.add_argument("command", help="待执行命令")
+    sbe.add_argument("--workspace", default=None, help="工作区 (默认当前目录)")
+    sbe.add_argument("--network", action="store_true", help="允许网络 (默认禁网)")
+    sbe.add_argument("--timeout", type=float, default=60, help="超时秒 (默认 60)")
+    sbe.add_argument("--codex-mode", choices=["read-only", "workspace-write"],
+                     default=None, help="Codex FS 轴 (覆盖融合策略, 只可收紧)")
+    sbe.add_argument("--permission-mode",
+                     choices=["default", "acceptEdits", "plan", "bypassPermissions"],
+                     default=None, help="Claude 权限轴 (覆盖融合策略, 只可收紧)")
+    sbe.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
+    sbf = sbsub.add_parser("fused", help="Claude Code × Codex 融合内核沙箱: 双轴策略与证据")
+    sbf.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
+    sbe2 = sbsub.add_parser("escape-test", help="真实内核沙箱逃逸对抗矩阵 (可复现)")
+    sbe2.add_argument("--timeout", type=float, default=90, help="超时秒 (默认 90)")
+    sbe2.add_argument("--output", default=None, help="把完整对抗报告写入 JSON 文件")
+    sbe2.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
     p.set_defaults(func="cmd_sandbox")
 
     # ---- harden (安全加固工具集) ----

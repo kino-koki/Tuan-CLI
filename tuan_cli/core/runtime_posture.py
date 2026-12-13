@@ -48,15 +48,64 @@ def audit_failures() -> int:
         return 0
 
 
+def fusion_posture(cfg: Any | None = None) -> dict[str, Any]:
+    """融合编译点 + 内核强制层的有效姿态 (只读, 探测失败一律 unknown)。
+
+    与 effective_isolation_backend 的区别: 那里回答"选了哪个后端",
+    这里回答"实际执行面是不是融合内核、内核能力缺了哪一层"。
+    doctor 若只报 isolation backend 不报这层, 用户会以为自己看到的后端名
+    就是执行面 —— 而融合启用时执行面是 claude-codex-fused。
+    """
+    cfg = cfg if cfg is not None else _config()
+    out: dict[str, Any] = {
+        "fused_enabled": False, "execution_backend": "unknown",
+        "kernel_guard_enabled": False, "strict_backend": False,
+        "hide_host_secrets": True, "kernel_available": False,
+        "landlock_abi": 0, "missing_kernel_layers": [],
+    }
+    try:
+        sb = ((cfg.get("sandbox", {}) or {}) if cfg is not None else {}) or {}
+        fu = sb.get("fusion") or {}
+        kg = sb.get("kernel_guard") or {}
+        out["fused_enabled"] = bool(fu.get("enabled", True))
+        out["kernel_guard_enabled"] = bool(kg.get("enabled", True))
+        out["strict_backend"] = bool(fu.get("strict_backend", False))
+        out["hide_host_secrets"] = bool(fu.get("hide_host_secrets", True))
+        backend, available, _ = effective_isolation_backend(cfg)
+        out["execution_backend"] = (
+            "claude-codex-fused" if (out["fused_enabled"] and
+                                     backend == "bwrap-hardened" and available)
+            else backend)
+        from . import os_guard
+        caps = os_guard.probe_capabilities()
+        out["kernel_available"] = bool(caps.available)
+        out["landlock_abi"] = int(caps.landlock_abi)
+        s = os_guard.hardening_summary(caps, network=False)
+        # 能力矩阵里标 unavailable 的层如实列出, 不冒充已生效
+        out["missing_kernel_layers"] = [
+            l["layer"] for l in s["layers"] if l["state"] == "unavailable"]
+    except Exception as exc:  # noqa: BLE001 - fail-soft, 绝不抛到 doctor
+        out["execution_backend"] = f"unknown (探测异常: {type(exc).__name__})"
+    return out
+
+
 def posture(cfg: Any | None = None) -> dict[str, Any]:
     backend, available, prefer = effective_isolation_backend(cfg)
+    fp = fusion_posture(cfg)
     return {"isolation_backend": backend, "isolation_available": available,
             "isolation_prefer": prefer,
             "network_deny_default": network_deny_enabled(cfg),
-            "audit_failures": audit_failures()}
+            "audit_failures": audit_failures(),
+            "execution_backend": fp["execution_backend"],
+            "fusion": fp}
 
 
 def summary_lines(cfg: Any | None = None) -> list[str]:
+    """三条核心行, 固定的 grep-friendly 口径 (既有契约, 不随功能增加行数)。
+
+    `tuan doctor --compact | grep -i isolation/network/audit` 依赖这三条;
+    融合层的附加行由 :func:`fusion_lines` 单独提供, 不挤进这里。
+    """
     p = posture(cfg)
     backend = p["isolation_backend"]
     note = "" if p["isolation_available"] else " (不可用 → 上层 fail-closed 拒绝)"
@@ -68,3 +117,23 @@ def summary_lines(cfg: Any | None = None) -> list[str]:
         f"audit failures: {p['audit_failures']}"
         + (" WARN: 审计行有静默丢失" if p["audit_failures"] > 0 else ""),
     ]
+
+
+def fusion_lines(cfg: Any | None = None) -> list[str]:
+    """融合执行面 / 内核缺层的附加行 (同样纯文本无 ANSI, 供 doctor --compact)。"""
+    fp = fusion_posture(cfg)
+    lines = [
+        f"execution backend: {fp['execution_backend']} | "
+        f"fused={'on' if fp['fused_enabled'] else 'off'} "
+        f"| kernel_guard={'on' if fp['kernel_guard_enabled'] else 'off'}",
+    ]
+    miss = fp["missing_kernel_layers"]
+    if miss:
+        lines.append(
+            f"kernel layers unavailable: {', '.join(miss)} "
+            f"(landlock_abi={fp['landlock_abi']}; 如实标注, 不冒充已生效)")
+    else:
+        lines.append("kernel layers unavailable: none")
+    if not fp["hide_host_secrets"]:
+        lines.append("WARN: host secret hiding disabled (只读根不挡读)")
+    return lines

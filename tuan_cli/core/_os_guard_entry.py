@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""Tuan OS Guard entry —— 在 bubblewrap 命名空间内、用户命令 exec 之前运行。
+
+必须只用标准库且可独立执行: 它会被只读挂载进沙箱, 由 bwrap 直接 exec。
+
+执行顺序 (不可交换):
+    1. 读取只读 plan.json
+    2. Landlock ruleset (若内核支持且 plan 要求) —— 之后本进程也无法解除
+    3. rlimits / capability bounding set / PR_SET_NO_NEW_PRIVS
+    4. 自检: namespace 是否真的不同、seccomp 是否真的拦住 ptrace、
+       网络是否被拒、根是否不可写、CapEff/NoNewPrivs、Landlock 是否拒绝越权写
+    5. 向 stderr 打印一行可机读报告, 父进程据此判定 enforced
+    6. os.execvpe(plan.argv) —— 绝不拼 shell 字符串
+
+注意: seccomp-bpf 已由 bwrap 在 exec 本脚本之前装入内核, 本脚本处于 filter 之下。
+"""
+from __future__ import annotations
+
+import ctypes
+import errno
+import json
+import os
+import resource
+import struct
+import sys
+
+REPORT_PREFIX = "__TUAN_GUARD_REPORT__:"
+DEFAULT_PLAN = "/run/tuan-guard/plan.json"
+
+# landlock (x86_64 / asm-generic 编号一致)
+NR_LL_CREATE, NR_LL_ADD, NR_LL_RESTRICT = 444, 445, 446
+LL_CREATE_RULESET_VERSION = 1 << 0
+LL_RULE_PATH_BENEATH = 1
+LL_ACCESS_FS = [
+    ("execute", 1 << 0, 1), ("write_file", 1 << 1, 1),
+    ("read_file", 1 << 2, 1), ("read_dir", 1 << 3, 1),
+    ("remove_dir", 1 << 4, 1), ("remove_file", 1 << 5, 1),
+    ("make_char", 1 << 6, 1), ("make_dir", 1 << 7, 1),
+    ("make_reg", 1 << 8, 1), ("make_sock", 1 << 9, 1),
+    ("make_fifo", 1 << 10, 1), ("make_block", 1 << 11, 1),
+    ("make_sym", 1 << 12, 1), ("refer", 1 << 13, 2),
+    ("truncate", 1 << 14, 3), ("ioctl_dev", 1 << 15, 4),
+]
+
+_libc = ctypes.CDLL(None, use_errno=True)
+
+
+def _sys(nr: int, *args) -> tuple[int, int]:
+    ctypes.set_errno(0)
+    r = _libc.syscall(ctypes.c_long(nr), *args)
+    return int(r), ctypes.get_errno()
+
+
+def _fs_mask(abi: int) -> int:
+    return sum(bit for _n, bit, v in LL_ACCESS_FS if v <= abi)
+
+
+def _named(names, abi: int) -> int:
+    table = {n: bit for n, bit, v in LL_ACCESS_FS if v <= abi}
+    return sum(table[n] for n in names if n in table)
+
+
+class _Landlock:
+    """真实 LSM 规则集 (Codex SandboxPolicy 语义)。
+
+    - read-only      : 全盘只读+执行, 工作区不额外授权
+    - workspace-write: 全盘只读, 仅工作区获得 ABI 允许的全权限
+    danger-full-access 不允许进入 guard entry (由融合编译层 fail-closed 拒绝)。
+    """
+
+    def __init__(self, abi: int, workspace: str, fs_mode: str = "workspace-write"):
+        self.abi, self.workspace = abi, workspace
+        self.fs_mode = fs_mode
+        self.applied = False
+        self.detail = ""
+        self.fd = -1
+
+    def apply(self) -> bool:
+        if self.abi < 1:
+            self.detail = "kernel has no Landlock LSM"
+            return False
+        size = 8 if self.abi == 1 else (16 if self.abi == 2 else 24)
+        buf = ctypes.create_string_buffer(size)
+        struct.pack_into("<Q", buf, 0, _fs_mask(self.abi))
+        fd, err = _sys(NR_LL_CREATE, ctypes.c_void_p(ctypes.addressof(buf)),
+                       ctypes.c_size_t(size), ctypes.c_uint(0))
+        if fd < 0:
+            self.detail = f"create_ruleset failed errno={err}"
+            return False
+        self.fd = fd
+        # 根: 只读 + 执行 (保证解释器/动态库可用)
+        ok, err = self._rule("/", _named(("execute", "read_file", "read_dir"), self.abi))
+        if not ok:
+            self.detail = f"root rule failed errno={err}"
+            return False
+        # 工作区: 仅在 workspace-write 下授予 ABI 允许的全权限
+        # (同 ruleset 内最内层规则生效; read-only 时保持只读, 不额外授权)
+        if self.fs_mode == "workspace-write":
+            ok, err = self._rule(self.workspace, _fs_mask(self.abi))
+            if not ok:
+                self.detail = f"workspace rule failed errno={err}"
+                return False
+        elif self.fs_mode != "read-only":
+            self.detail = f"unsupported fs_mode {self.fs_mode!r}"
+            return False
+        rc, err = _sys(NR_LL_RESTRICT, ctypes.c_long(fd), ctypes.c_uint(0))
+        if rc != 0:
+            self.detail = f"restrict_self failed errno={err}"
+            return False
+        self.applied = True
+        self.detail = f"ABI v{self.abi}, handled_access_fs=0x{_fs_mask(self.abi):x}"
+        return True
+
+    def _rule(self, path: str, access: int) -> tuple[bool, int]:
+        flags = os.O_RDONLY | getattr(os, "O_PATH", 0) | getattr(os, "O_CLOEXEC", 0)
+        try:
+            pfd = os.open(path, flags)
+        except OSError as exc:
+            return False, exc.errno or -1
+        try:
+            # struct landlock_path_beneath_attr { u64 allowed_access; s32 parent_fd; } packed
+            attr = struct.pack("<Qi", access, pfd)
+            abuf = ctypes.create_string_buffer(attr)
+            rc, err = _sys(NR_LL_ADD, ctypes.c_long(self.fd),
+                           ctypes.c_uint(LL_RULE_PATH_BENEATH),
+                           ctypes.c_void_p(ctypes.addressof(abuf)),
+                           ctypes.c_uint(0))
+            return rc == 0, err
+        finally:
+            os.close(pfd)
+
+
+def _status() -> str:
+    try:
+        return open("/proc/self/status", encoding="utf-8").read()
+    except OSError:
+        return ""
+
+
+def _ns_ids() -> dict:
+    out = {}
+    for name in ("user", "pid", "net", "mnt", "ipc", "uts", "cgroup"):
+        try:
+            out[name] = os.readlink(f"/proc/self/ns/{name}")
+        except OSError:
+            pass
+    return out
+
+
+def _check_namespaces(plan: dict) -> dict:
+    host = plan.get("host_ns", {}) or {}
+    now = _ns_ids()
+    diff = sorted(k for k, v in host.items() if now.get(k) and now.get(k) != v)
+    need = ["user", "pid", "mnt", "ipc", "uts"]
+    if not plan.get("network"):
+        need.append("net")
+    missing = [k for k in need if k not in diff]
+    return {"ok": not missing, "distinct": diff, "missing": missing,
+            "pid1": os.getpid() == 1}
+
+
+def _check_seccomp() -> dict:
+    """ptrace(PTRACE_TRACEME) 必须被内核 filter 以 EPERM 拒绝。"""
+    try:
+        rc, err = _sys(101, ctypes.c_long(0), ctypes.c_long(0),
+                       ctypes.c_long(0), ctypes.c_long(0))
+        ok = rc == -1 and err in (errno.EPERM, errno.EACCES, errno.ENOSYS)
+        return {"ok": ok, "ptrace_ret": rc, "errno": err}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "detail": type(exc).__name__}
+
+
+def _check_network() -> dict:
+    """socket() 必须被第二张 seccomp filter 拒绝。"""
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.close()
+        return {"ok": False, "detail": "socket() unexpectedly succeeded"}
+    except OSError as exc:
+        return {"ok": exc.errno in (errno.EPERM, errno.EACCES, errno.ENOSYS,
+                                    errno.EAFNOSUPPORT, errno.ENETUNREACH),
+                "errno": exc.errno}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "detail": type(exc).__name__}
+
+
+def _check_readonly_root() -> dict:
+    p = f"/etc/.tuan_guard_probe_{os.getpid()}"
+    try:
+        with open(p, "w") as f:
+            f.write("x")
+        os.unlink(p)
+        return {"ok": False, "detail": "write to /etc succeeded"}
+    except OSError as exc:
+        return {"ok": exc.errno in (errno.EROFS, errno.EACCES, errno.EPERM),
+                "errno": exc.errno}
+
+
+def _check_fs_axis(plan: dict) -> dict:
+    """Codex FS 轴的内核实测: 工作区到底能不能写。
+
+    read-only       → 写工作区必须被拒 (bwrap ro-bind 或 Landlock 任一即可)
+    workspace-write → 写工作区必须成功, 且 /etc 仍不可写 (由 readonly_root 层保证)
+    """
+    mode = plan.get("fs_mode", "workspace-write")
+    ws = plan.get("workspace", "/")
+    p = os.path.join(ws, f".tuan_fs_probe_{os.getpid()}")
+    try:
+        with open(p, "w") as f:
+            f.write("x")
+        os.unlink(p)
+        written = True
+        err = None
+    except OSError as exc:
+        written, err = False, exc.errno
+    if mode == "read-only":
+        return {"ok": not written and err in (errno.EROFS, errno.EACCES, errno.EPERM),
+                "mode": mode, "written": written, "errno": err}
+    if mode == "workspace-write":
+        return {"ok": written, "mode": mode, "written": written, "errno": err}
+    return {"ok": False, "mode": mode, "detail": "unsupported fs_mode"}
+
+
+def _check_secrets_hidden(plan: dict) -> dict:
+    """验证宿主敏感路径在沙箱内已被 tmpfs 覆盖 (只读根只挡写, 不挡读)。
+
+    plan.hidden_expect 是编译点在**宿主侧**量到的非空条目数; 沙箱内若还能
+    看到同样内容, 说明遮蔽失效 -> fail-closed。空条目不计入必需层。
+    """
+    expect = plan.get("hidden_expect") or {}
+    if not expect:
+        return {"ok": None, "detail": "no non-empty host paths to verify"}
+    leaked, verified = [], []
+    for path, host_count in expect.items():
+        try:
+            seen = len(os.listdir(path))
+        except OSError:
+            seen = 0
+        if seen >= int(host_count):
+            leaked.append({"path": path, "host": host_count, "in_sandbox": seen})
+        else:
+            verified.append({"path": path, "host": host_count, "in_sandbox": seen})
+    return {"ok": not leaked, "leaked": leaked, "verified": verified,
+            "detail": f"{len(verified)} 条宿主敏感路径已遮蔽"}
+
+
+def _check_landlock(ll: _Landlock) -> dict:
+    if not ll.applied:
+        return {"ok": False, "detail": ll.detail}
+    # Landlock 生效时, 对 /etc 的写会被 LSM 以 EACCES 拒绝 (即便挂载可写也一样)
+    p = f"/etc/.tuan_ll_probe_{os.getpid()}"
+    try:
+        with open(p, "w") as f:
+            f.write("x")
+        return {"ok": False, "detail": "landlock did not deny write"}
+    except OSError as exc:
+        return {"ok": exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS),
+                "errno": exc.errno, "detail": ll.detail}
+
+
+def _check_caps() -> dict:
+    st = _status()
+    cap = ""
+    for line in st.splitlines():
+        if line.startswith("CapEff:"):
+            cap = line.split(":", 1)[1].strip()
+            break
+    return {"ok": bool(cap) and int(cap, 16) == 0, "cap_eff": cap}
+
+
+def _check_nnp() -> dict:
+    st = _status()
+    nnp = "NoNewPrivs:\t1" in st
+    seccomp = 0
+    for line in st.splitlines():
+        if line.startswith("Seccomp:"):
+            try:
+                seccomp = int(line.split(":", 1)[1])
+            except ValueError:
+                pass
+    return {"ok": nnp and seccomp >= 2, "no_new_privs": nnp,
+            "seccomp_mode": seccomp}
+
+
+def _apply_rlimits(values: dict) -> dict:
+    mapping = {
+        "as": resource.RLIMIT_AS, "cpu": resource.RLIMIT_CPU,
+        "nproc": resource.RLIMIT_NPROC, "fsize": resource.RLIMIT_FSIZE,
+        "nofile": resource.RLIMIT_NOFILE, "core": resource.RLIMIT_CORE,
+    }
+    set_, failed = [], []
+    for key, val in (values or {}).items():
+        rid = mapping.get(key)
+        if rid is None:
+            continue
+        try:
+            cur = resource.getrlimit(rid)
+            hard = min(cur[1], val) if cur[1] != resource.RLIM_INFINITY else val
+            resource.setrlimit(rid, (min(cur[0] or hard, hard), hard))
+            set_.append(key)
+        except (ValueError, OSError):
+            failed.append(key)
+    return {"ok": not failed, "set": set_, "failed": failed}
+
+
+def _apply_caps() -> dict:
+    PR_SET_NO_NEW_PRIVS, PR_CAPBSET_DROP = 38, 24
+    nnp, e1 = _sys(157, ctypes.c_long(PR_SET_NO_NEW_PRIVS), ctypes.c_long(1),
+                   ctypes.c_long(0), ctypes.c_long(0), ctypes.c_long(0),
+                   ctypes.c_long(0))  # 157 = prctl on x86_64
+    dropped, errs = 0, []
+    for cap in range(0, 64):
+        rc, err = _sys(157, ctypes.c_long(PR_CAPBSET_DROP), ctypes.c_long(cap),
+                       ctypes.c_long(0), ctypes.c_long(0), ctypes.c_long(0))
+        if rc == 0:
+            dropped += 1
+        elif err not in (errno.EINVAL, errno.EPERM):
+            errs.append(err)
+    return {"nnp_prctl_rc": nnp, "nnp_errno": e1, "dropped": dropped,
+            "ok": not errs}
+
+
+def main() -> int:
+    plan_path = os.environ.get("TUAN_GUARD_PLAN", DEFAULT_PLAN)
+    try:
+        with open(plan_path, encoding="utf-8") as f:
+            plan = json.load(f)
+    except Exception as exc:  # noqa: BLE001
+        print(f"{REPORT_PREFIX}" + json.dumps(
+            {"guard_applied": False, "error": f"plan unreadable: {exc}", "checks": {}}),
+            file=sys.stderr, flush=True)
+        return 126
+
+    checks: dict = {}
+    error = ""
+    try:
+        fs_mode = plan.get("fs_mode", "workspace-write")
+        ll = _Landlock(int(plan.get("landlock_abi", 0)),
+                       plan.get("workspace", "/"), fs_mode)
+        if plan.get("landlock"):
+            ll.apply()
+            checks["landlock"] = _check_landlock(ll)
+        else:
+            checks["landlock"] = {"ok": None, "detail": "not required / unsupported",
+                                  "abi": int(plan.get("landlock_abi", 0))}
+        caps_res = _apply_caps()
+        checks["rlimits"] = _apply_rlimits(plan.get("rlimits", {}))
+        checks["namespaces"] = _check_namespaces(plan)  # 报告用, 键名对齐见下
+        checks["namespace"] = checks["namespaces"]
+        checks["capabilities"] = _check_caps()
+        checks["capabilities"]["dropped_bset"] = caps_res["dropped"]
+        checks["no_new_privs"] = _check_nnp()
+        checks["seccomp"] = _check_seccomp()
+        checks["readonly_root"] = _check_readonly_root()
+        fs_axis = _check_fs_axis(plan)
+        checks["fs_readonly" if fs_mode == "read-only" else "workspace_writable"] = fs_axis
+        checks["fs_axis"] = fs_axis
+        if plan.get("hidden_expect"):
+            checks["secrets_hidden"] = _check_secrets_hidden(plan)
+        if not plan.get("network"):
+            checks["network_denied"] = _check_network()
+        if plan.get("network"):
+            checks["network_denied"] = {"ok": None, "detail": "network allowed by policy"}
+        guard_applied = True
+    except Exception as exc:  # noqa: BLE001
+        error = f"{type(exc).__name__}: {exc}"
+        guard_applied = False
+
+    report = {"guard_applied": guard_applied, "checks": checks, "error": error,
+              "pid": os.getpid(), "ns": _ns_ids(),
+              "required": plan.get("required_layers", [])}
+    if plan.get("report_to_stderr", True):
+        print(REPORT_PREFIX + json.dumps(report, ensure_ascii=False),
+              file=sys.stderr, flush=True)
+
+    argv = plan.get("argv") or []
+    if not argv:
+        print(f"{REPORT_PREFIX}" + json.dumps({"guard_applied": False,
+              "error": "empty argv", "checks": checks}), file=sys.stderr, flush=True)
+        return 126
+    env = dict(os.environ)
+    env.pop("TUAN_GUARD_PLAN", None)
+    try:
+        os.execvpe(argv[0], argv, env)
+    except OSError as exc:
+        print(f"tuan-os-guard: exec failed: {exc}", file=sys.stderr)
+        return 127
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

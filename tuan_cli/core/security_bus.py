@@ -58,6 +58,8 @@ class SecurityEventType:
     SANDBOX_BLOCKED = "security.sandbox.blocked"
     SANDBOX_ISOLATED = "security.sandbox.isolated"
     SANDBOX_CONFIRMED = "security.sandbox.confirmed"
+    # 执行层终态 (融合编译/内核自检/后端证据落盘), 与评估期裁决事件分开
+    SANDBOX_EXECUTED = "security.sandbox.executed"
 
     # 系统事件
     SECURITY_SUMMARY = "security.summary"

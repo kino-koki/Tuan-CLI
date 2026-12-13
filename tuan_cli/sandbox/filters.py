@@ -518,6 +518,52 @@ class HardIsolationFilter:
         )
 
 
+class KernelGuardFilter:
+    """L4 内核强制滤网: 策略层先确认本机真有内核强制能力, 执行层再逐层自检。
+
+    与 L3 的分工: L3 负责"选哪个后端", L4 负责"后端之下还有哪些内核原语必须
+    同时生效"。拿不到 namespace/seccomp 等原语时直接 fail-closed, 而不是让
+    命令落到一个"名字叫沙箱、实际只是子进程"的执行体上。
+
+    真正的逐层证实由 core.os_guard.verify_report 在沙箱内完成 (ptrace 被 EPERM、
+    根不可写、CapEff=0、ns 不同...), 本滤网只做前置能力门槛, 不谎报 enforced。
+    """
+
+    name = "kernel"
+
+    def __init__(self, *, enforce: bool = True, require: Optional[list[str]] = None) -> None:
+        self._enforce = enforce
+        self._require = list(require or [])
+
+    def check(self, payload: Any, verdict: Any = None) -> Optional[Verdict]:
+        v = verdict or Verdict()
+        if not v.isolate:
+            return None
+        try:
+            from ..core import os_guard
+            caps = os_guard.probe_capabilities()
+        except Exception as exc:  # noqa: BLE001
+            return deny(self.name, f"内核能力探测失败, fail-closed: {type(exc).__name__}",
+                        SEV["critical"])
+        base = ["namespace", "seccomp", "capabilities", "no_new_privs",
+                "readonly_root", "rlimits"]
+        if not v.network:
+            base.append("network_denied")
+        needed = sorted(set(base) | set(self._require))
+        achievable = {"rlimits"}
+        if caps.available:
+            achievable |= {"namespace", "seccomp", "capabilities",
+                           "no_new_privs", "readonly_root", "network_denied"}
+        missing = [n for n in needed if n not in achievable]
+        if missing and self._enforce:
+            return deny(self.name,
+                        "内核强制层不可用 (" + ", ".join(missing) +
+                        f"; bwrap={caps.bwrap or 'none'}, seccomp_fd={caps.seccomp_fd}, "
+                        f"landlock_abi={caps.landlock_abi}): fail-closed 拒绝",
+                        SEV["critical"])
+        return None
+
+
 # ================================================================ 编排链
 @dataclass
 class SandboxFilterChain:
@@ -527,6 +573,8 @@ class SandboxFilterChain:
     trust: TrustFilter = field(default_factory=TrustFilter)
     resource: ResourceFilter = field(default_factory=ResourceFilter)
     hard: HardIsolationFilter = field(default_factory=HardIsolationFilter)
+    # L4 内核强制滤网 (可选, 由 build_chain 依据 policy.kernel_guard.enabled 装配)
+    kernel: Optional[Any] = None
 
     # 其它先进可插拔滤网 (如 ai 语义滤网 / 政策规则滤网), 默认空
     extras: list[Any] = field(default_factory=list)
@@ -537,6 +585,8 @@ class SandboxFilterChain:
         yield from self.extras
         yield self.resource
         yield self.hard
+        if self.kernel is not None:
+            yield self.kernel
 
     def evaluate(self, payload: Payload) -> Verdict:
         v = Verdict()
@@ -559,9 +609,10 @@ class SandboxFilterChain:
 
 
 def build_chain(policy: Optional[dict[str, Any]] = None) -> SandboxFilterChain:
-    """按配置构建 4 层滤网链。"""
+    """按配置构建 4 层滤网链 + 可选 L4 内核强制滤网。"""
     policy = policy or {}
     resource = policy.get("resource", {})
+    kg = policy.get("kernel_guard") or {}
     return SandboxFilterChain(
         trust=TrustFilter(deny_unknown_shell=bool(policy.get("deny_unknown_shell", False))),
         resource=ResourceFilter(
@@ -574,4 +625,8 @@ def build_chain(policy: Optional[dict[str, Any]] = None) -> SandboxFilterChain:
             prefer=policy.get("backend", "auto"),
             enforce_require=bool(policy.get("enforce_required", True)),
         ),
+        kernel=(KernelGuardFilter(
+            enforce=bool(kg.get("enforce_required", True)),
+            require=list(kg.get("require_layers") or []),
+        ) if kg.get("enabled", False) else None),
     )

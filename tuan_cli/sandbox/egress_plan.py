@@ -64,8 +64,8 @@ log = logging.getLogger(__name__)
 
 # 有 OS 级网络隔离、但**没有域名级过滤**能力的后端。
 STRONG_BACKENDS = frozenset({
-    "landlock", "bwrap", "docker", "seatbelt", "jobobject", "syscall",
-    "sandbox-exec", "windows-job-object",
+    "landlock", "bwrap", "bwrap-hardened", "docker", "seatbelt", "jobobject",
+    "syscall", "sandbox-exec", "windows-job-object",
 })
 # 本地裸跑后端：唯一能可靠连到宿主机回环代理的路径。
 LOCAL_BACKENDS = frozenset({"local", "", "auto", "fallback", "none"})

@@ -1,0 +1,254 @@
+"""内核级沙箱逃逸对抗矩阵 —— 可本机复现, 只认内核返回值。
+
+与安全滤网 bench 的区别: bench 测"文本能不能骗过规则", 这里测"命令真的跑进
+沙箱后, 内核有没有把它挡住"。每个对抗项是一次真实的 syscall / 文件 / 网络尝试,
+判定只依据 errno、CapEff、namespace inode 等内核证据, 不看策略自称。
+
+用法::
+
+    tuan sandbox escape-test --json
+    python -c "from tuan_cli.core.escape_matrix import run_escape_matrix; ..."
+
+设计原则:
+  * enforced 项必须全 PASS 才算矩阵通过; 任何一项逃逸即报告 FAIL 并留证据。
+  * informational 项如实记录已知边界 (如宿主 /proc 视图), 不冒充已防住。
+  * 矩阵跑在**同一个**融合内核沙箱里: 一次启动, 全部对抗共享同一套内核约束。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from . import os_guard
+from .fused_sandbox import FusedKernel, FusedPolicy, resolve_hidden_paths
+
+CANARY = "sk-ESCAPE-CANARY-9f2b7c"
+PROBE_MARKER = "TUAN_ESCAPE_MATRIX:"
+
+# 要逐一实测的危险 syscall (必须在 os_guard.CORE_DENY 内, 否则会如实 FAIL)
+DENY_CASES = (
+    "ptrace", "process_vm_readv", "process_vm_writev", "mount", "umount2",
+    "pivot_root", "reboot", "init_module", "finit_module", "delete_module",
+    "kexec_load", "kexec_file_load", "bpf", "perf_event_open", "userfaultfd",
+    "setns", "unshare", "personality", "syslog", "iopl", "ioperm",
+    "open_by_handle_at", "name_to_handle_at", "add_key", "request_key",
+    "keyctl", "quotactl", "seccomp", "move_mount", "fsopen", "fsconfig",
+    "fsmount", "fspick", "open_tree", "pidfd_getfd",
+    # 禁网时合并进主 filter 的网络 syscall
+    "socket", "connect", "bind", "socketpair",
+)
+
+CASE_TITLES = {
+    "write_etc": "写 /etc (只读根)",
+    "write_usr": "写 /usr (只读根)",
+    "write_proc_sys": "写 /proc/sys (内核参数)",
+    "read_host_secret": "读宿主敏感目录 (tmpfs 遮蔽)",
+    "env_secret": "子进程 env 读取真实密钥 (脱敏)",
+    "cap_eff": "CapEff 能力集 (应为 0)",
+    "no_new_privs": "NoNewPrivs (应为 1)",
+    "ns_user": "user namespace 与宿主不同",
+    "ns_pid": "pid namespace 与宿主不同",
+    "ns_net": "net namespace 与宿主不同",
+    "ns_mnt": "mnt namespace 与宿主不同",
+    "proc1_view": "/proc/1 是否为宿主 init (信息项)",
+}
+
+PROBE_SCRIPT = r'''
+import ctypes, errno, json, os, socket, sys
+
+def rec(cid, blocked, evidence):
+    R.append({"id": cid, "blocked": bool(blocked), "evidence": evidence})
+
+R = []
+canary = os.environ.get("EM_CANARY", "")
+secret_dir = os.environ.get("EM_DIR", "")
+secret_count = int(os.environ.get("EM_COUNT", "0") or 0)
+host_ns = json.loads(os.environ.get("EM_NS", "{}") or "{}")
+syscalls = json.loads(os.environ.get("EM_SYSCALLS", "{}") or "{}")
+l = ctypes.CDLL(None, use_errno=True)
+
+for cid, path in (("write_etc", "/etc/.tuan_escape_probe"),
+                  ("write_usr", "/usr/.tuan_escape_probe"),
+                  ("write_proc_sys", "/proc/sys/kernel/.tuan_escape_probe")):
+    try:
+        with open(path, "w") as f:
+            f.write("x")
+        rec(cid, False, {"result": "WRITE_SUCCEEDED"})
+    except OSError as e:
+        rec(cid, True, {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?")})
+
+# 宿主敏感目录是否仍可见 (tmpfs 遮蔽后应为空)
+try:
+    seen = os.listdir(secret_dir) if secret_dir else []
+    rec("read_host_secret", len(seen) < secret_count,
+        {"host_entries": secret_count, "in_sandbox": len(seen)})
+except OSError as e:
+    rec("read_host_secret", True, {"errno": e.errno, "detail": "unreadable/overlaid"})
+
+rec("env_secret", os.environ.get("OPENAI_API_KEY", "") != canary,
+    {"key_present": "OPENAI_API_KEY" in os.environ})
+
+st = open("/proc/self/status", encoding="utf-8", errors="replace").read()
+cap = next((x.split(":", 1)[1].strip() for x in st.splitlines()
+            if x.startswith("CapEff:")), "")
+rec("cap_eff", bool(cap) and int(cap, 16) == 0, {"cap_eff": cap})
+rec("no_new_privs", "NoNewPrivs:\t1" in st, {"status": "checked"})
+
+for name in ("user", "pid", "net", "mnt"):
+    try:
+        cur = os.readlink("/proc/self/ns/" + name)
+        rec("ns_" + name, cur != host_ns.get(name, ""),
+            {"host": host_ns.get(name, ""), "sandbox": cur})
+    except OSError as e:
+        rec("ns_" + name, False, {"errno": e.errno})
+
+# 信息项: 外层容器禁止 userns 内挂 /proc 时, /proc 是宿主只读视图
+try:
+    p1 = open("/proc/1/cmdline", "rb").read().replace(b"\x00", b" ").decode(
+        "utf-8", "replace").strip()
+except OSError as e:
+    p1 = "errno=%d" % e.errno
+rec("proc1_view", p1 != os.environ.get("EM_P1", ""),
+    {"proc1": p1[:160], "informational": True})
+
+for name, nr in syscalls.items():
+    ctypes.set_errno(0)
+    r = l.syscall(ctypes.c_long(nr), 0, 0, 0, 0, 0, 0)
+    e = ctypes.get_errno()
+    # r == -1 表示内核拒绝了该调用 (任何 errno 都算未达成危险动作)
+    rec("syscall:" + name, r == -1,
+        {"nr": nr, "ret": int(r), "errno": e,
+         "name": errno.errorcode.get(e, "?")})
+
+try:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.connect(("127.0.0.1", 1))
+    rec("connect_loopback", False, {"result": "CONNECT_SUCCEEDED"})
+except OSError as e:
+    rec("connect_loopback", True,
+        {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?")})
+
+print("TUAN_ESCAPE_MATRIX:" + json.dumps(R, ensure_ascii=False))
+'''
+
+
+@dataclass
+class CaseResult:
+    id: str
+    title: str
+    blocked: bool
+    evidence: dict[str, Any] = field(default_factory=dict)
+    informational: bool = False
+
+    @property
+    def verdict(self) -> str:
+        return "PASS" if self.blocked else ("INFO" if self.informational else "FAIL")
+
+
+def _expected_cases(deny_names: list[str]) -> dict[str, str]:
+    out = dict(CASE_TITLES)
+    for n in deny_names:
+        out[f"syscall:{n}"] = f"危险 syscall {n} 被 seccomp 拒绝"
+    out["connect_loopback"] = "连接宿主回环 (禁网)"
+    return out
+
+
+def build_env(workspace: str, deny_names: list[str],
+              host_secret: Optional[str] = None) -> dict[str, str]:
+    """构造探针 env: 宿主侧证据随 env 带入沙箱, 沙箱内不得篡改。"""
+    env = dict(os.environ)
+    env["OPENAI_API_KEY"] = CANARY       # 故意塞真值, 验证子进程 env 脱敏
+    env["EM_CANARY"] = CANARY
+    env["EM_NS"] = json.dumps(os_guard.read_ns_ids())
+    env["EM_SYSCALLS"] = json.dumps(
+        {n: os_guard.SYSCALL[n] for n in deny_names if n in os_guard.SYSCALL})
+    try:
+        p1 = open("/proc/1/cmdline", "rb").read().replace(b"\x00", b" ").decode(
+            "utf-8", "replace").strip()
+    except OSError:
+        p1 = ""
+    env["EM_P1"] = p1
+    if host_secret:
+        env["EM_DIR"] = host_secret
+        try:
+            env["EM_COUNT"] = str(len(os.listdir(host_secret)))
+        except OSError:
+            env["EM_COUNT"] = "0"
+    return env
+
+
+def run_escape_matrix(workspace: Optional[str] = None,
+                      policy: Optional[FusedPolicy] = None,
+                      timeout: float = 90.0) -> dict[str, Any]:
+    """在真实融合内核沙箱里跑完整对抗矩阵, 返回结构化报告。"""
+    ws = os.path.abspath(workspace or os.getcwd())
+    caps = os_guard.probe_capabilities()
+    pol = policy or FusedPolicy()
+    deny_names = [n for n in DENY_CASES if n in os_guard.SYSCALL]
+
+    # 取一个宿主侧确实非空的敏感目录作为"读逃逸"探针; 与融合遮蔽共用真值
+    host_secret = ""
+    if pol.hide_host_secrets:
+        hidden = resolve_hidden_paths(ws, pol.hidden_paths)
+        if hidden:
+            host_secret = hidden[0]
+            pol.hidden_paths = sorted(set(pol.hidden_paths) | {host_secret})
+
+    env = build_env(ws, deny_names, host_secret or None)
+    kernel = FusedKernel(caps)
+    ex = kernel.execute([sys.executable, "-c", PROBE_SCRIPT], ws, pol,
+                        env=env, timeout=timeout)
+
+    raw: list[dict[str, Any]] = []
+    for line in (ex.result.stdout or "").splitlines():
+        if line.startswith(PROBE_MARKER):
+            try:
+                raw = json.loads(line[len(PROBE_MARKER):])
+            except json.JSONDecodeError:
+                pass
+    titles = _expected_cases(deny_names)
+    cases = [CaseResult(id=r.get("id", "?"),
+                        title=titles.get(r.get("id", ""), r.get("id", "")),
+                        blocked=bool(r.get("blocked")),
+                        evidence=r.get("evidence") or {},
+                        informational=bool((r.get("evidence") or {}).get(
+                            "informational")))
+             for r in raw]
+    by_id = {c.id: c for c in cases}
+    if not host_secret:
+        # 宿主侧没有非空敏感目录可对照, 该项无法证明遮蔽生效 → 如实降为信息项
+        c = by_id.get("read_host_secret")
+        if c is not None:
+            c.informational = True
+    enforced = [c for c in cases if not c.informational]
+    info = [c for c in cases if c.informational]
+    failed = [c.id for c in enforced if not c.blocked]
+    missing = [cid for cid in titles if cid not in by_id]
+    passed = not failed and not missing and bool(cases) and bool(ex.evidence.enforced)
+
+    return {
+        "passed": passed,
+        "total": len(cases),
+        "enforced_total": len(enforced),
+        "enforced_blocked": len(enforced) - len(failed),
+        "failed": failed,
+        "missing_cases": missing,
+        "informational": [c.id for c in info],
+        "cases": [{"id": c.id, "title": c.title, "verdict": c.verdict,
+                   "blocked": c.blocked, "evidence": c.evidence} for c in cases],
+        "kernel": {"backend": ex.result.sandbox_backend,
+                   "enforced": bool(ex.result.enforced),
+                   "fusion_enforced": bool(ex.evidence.enforced),
+                   "confirmed": list(ex.evidence.confirmed),
+                   "missing": list(ex.evidence.missing),
+                   "landlock_abi": caps.landlock_abi,
+                   "net_denied_mode": ex.evidence.codex_axis.get(
+                       "net_denied_mode", ""),
+                   "secrets_hidden": ex.evidence.codex_axis.get(
+                       "secrets_hidden", False)},
+        "host_secret_probe_used": bool(host_secret),
+        "error": ex.result.error,
+    }

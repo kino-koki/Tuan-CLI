@@ -1,0 +1,494 @@
+"""内核强制层 (Kernel Guard) —— 真正的 OS 级沙箱原语, 纯标准库实现。
+
+与 ``core.sandbox_provider`` 里的"策略外壳"不同, 本模块直接操作内核接口:
+
+    L4-a  namespace  : user / pid / ipc / uts / net / cgroup / mount (bubblewrap)
+    L4-b  seccomp-bpf: 自构造 classic BPF, 经 bwrap --seccomp FD 装入内核
+    L4-c  seccomp-bpf: 第二张网络禁断 filter, 经 bwrap --add-seccomp FD 叠加
+    L4-d  landlock   : landlock_create_ruleset / add_rule / restrict_self (ABI 探测)
+    L4-e  caps       : PR_CAPBSET_DROP + PR_SET_NO_NEW_PRIVS + CapEff=0 校验
+    L4-f  rlimits    : AS / CPU / NPROC / FSIZE / NOFILE / CORE
+    L4-g  mount      : 只读根 + 白名单可写 + /proc + /dev + tmpfs
+
+设计铁律 (与项目既有 fail-closed 语义一致):
+1. **能力探测与能力宣称分离**: 内核不支持 Landlock 时如实返回 abi=0,
+   绝不把 bwrap 挂个名字就叫 "landlock"。
+2. **enforced 由子进程自检报告反推**: 只有 guard entry 在沙箱内实际验证过
+   每一层 (ptrace 被 EPERM / socket 被拒 / CapEff=0 / NoNewPrivs=1 / 根不可写),
+   父进程才允许把 ``enforced`` 置 True。任何层未证实 = False + 原因。
+3. **不可放宽**: bwrap 的两张 seccomp filter 是叠加的, 内核只允许收紧;
+   Landlock ruleset 一旦 restrict_self 无法解除。
+
+仅在 Linux 有实际强制力; 其它平台 probe 返回 available=False, 交由上层裁决。
+"""
+from __future__ import annotations
+
+import ctypes
+import errno
+import json
+import logging
+import os
+import platform
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field, asdict
+from typing import Any, Iterable, Optional
+
+log = logging.getLogger(__name__)
+
+REPORT_PREFIX = "__TUAN_GUARD_REPORT__:"
+PLAN_MOUNT = "/run/tuan-guard/plan.json"
+
+# ---------------------------------------------------------------- 常量: seccomp
+# classic BPF (struct sock_filter: u16 code, u8 jt, u8 jf, u32 k)
+_BPF_LD, _BPF_JMP, _BPF_RET = 0x00, 0x05, 0x06
+_BPF_W, _BPF_ABS, _BPF_JEQ, _BPF_K = 0x00, 0x20, 0x10, 0x00
+_LD_W_ABS = _BPF_LD | _BPF_W | _BPF_ABS          # 0x20
+_JEQ_K = _BPF_JMP | _BPF_JEQ | _BPF_K             # 0x15
+_RET_K = _BPF_RET | _BPF_K                        # 0x06
+
+SECCOMP_RET_ALLOW = 0x7FFF0000
+SECCOMP_RET_KILL_PROCESS = 0x80000000
+SECCOMP_RET_ERRNO = 0x00050000
+EPERM, EACCES = 1, 13
+AUDIT_ARCH_X86_64 = 0xC000003E
+AUDIT_ARCH_AARCH64 = 0xC00000B7
+
+# seccomp_data: {int nr; u32 arch; u64 instruction_pointer; u64 args[6];}
+_OFF_NR, _OFF_ARCH = 0, 4
+
+# x86_64 syscall 表 (与 /usr/include/x86_64-linux-gnu/asm/unistd_64.h 一致)
+SYSCALL: dict[str, int] = {
+    "ptrace": 101, "syslog": 103, "personality": 135, "pivot_root": 155,
+    "mount": 165, "umount2": 166, "swapon": 167, "swapoff": 168,
+    "reboot": 169, "sethostname": 170, "setdomainname": 171, "iopl": 172,
+    "ioperm": 173, "create_module": 174, "init_module": 175,
+    "delete_module": 176, "get_kernel_syms": 177, "quotactl": 179,
+    "nfsservctl": 180, "settimeofday": 164, "acct": 163,
+    "socket": 41, "connect": 42, "accept": 43, "sendto": 44,
+    "recvfrom": 45, "bind": 49, "listen": 50, "socketpair": 53,
+    "clock_settime": 227, "kexec_load": 246, "add_key": 248,
+    "request_key": 249, "keyctl": 250, "accept4": 288,
+    "perf_event_open": 298, "name_to_handle_at": 303,
+    "open_by_handle_at": 304, "setns": 308, "finit_module": 313,
+    "seccomp": 317, "kexec_file_load": 320, "bpf": 321,
+    "userfaultfd": 323, "unshare": 272,
+    "landlock_create_ruleset": 444, "landlock_add_rule": 445,
+    "landlock_restrict_self": 446,
+    # 跨进程读内存 / 新挂载 API / 跨进程取 fd: 常见的 namespace 逃逸手法
+    "process_vm_readv": 310, "process_vm_writev": 311,
+    "move_mount": 429, "fsopen": 430, "fsconfig": 431,
+    "fsmount": 432, "fspick": 433, "open_tree": 437,
+    "pidfd_getfd": 438,
+}
+
+# 默认内核危险 syscall 拒绝集 (可用配置收紧/放宽, 但只能往"更多拒绝"方向)
+CORE_DENY: tuple[str, ...] = (
+    "ptrace", "process_vm_readv", "process_vm_writev",
+    "mount", "umount2", "pivot_root", "reboot", "swapon", "swapoff",
+    "sethostname", "setdomainname", "settimeofday", "clock_settime",
+    "init_module", "finit_module", "delete_module", "create_module",
+    "get_kernel_syms", "kexec_load", "kexec_file_load", "bpf",
+    "perf_event_open", "userfaultfd", "setns", "unshare", "personality",
+    "syslog", "acct", "iopl", "ioperm", "open_by_handle_at",
+    "name_to_handle_at", "add_key", "request_key", "keyctl", "quotactl",
+    "nfsservctl", "seccomp",
+    "move_mount", "fsopen", "fsconfig", "fsmount", "fspick",
+    "open_tree", "pidfd_getfd",
+)
+NET_DENY: tuple[str, ...] = (
+    "socket", "connect", "bind", "listen", "accept", "accept4",
+    "sendto", "recvfrom", "socketpair",
+)
+
+# ---------------------------------------------------------------- 常量: landlock
+LL_CREATE_RULESET_VERSION = 1 << 0
+LL_RULE_PATH_BENEATH = 1
+LL_ACCESS_FS: list[tuple[str, int, int]] = [
+    # (name, bit, 引入的 ABI 版本)
+    ("execute", 1 << 0, 1), ("write_file", 1 << 1, 1),
+    ("read_file", 1 << 2, 1), ("read_dir", 1 << 3, 1),
+    ("remove_dir", 1 << 4, 1), ("remove_file", 1 << 5, 1),
+    ("make_char", 1 << 6, 1), ("make_dir", 1 << 7, 1),
+    ("make_reg", 1 << 8, 1), ("make_sock", 1 << 9, 1),
+    ("make_fifo", 1 << 10, 1), ("make_block", 1 << 11, 1),
+    ("make_sym", 1 << 12, 1), ("refer", 1 << 13, 2),
+    ("truncate", 1 << 14, 3), ("ioctl_dev", 1 << 15, 4),
+]
+LL_READ_BITS = {"execute", "read_file", "read_dir"}
+
+
+def fs_access_mask(abi: int) -> int:
+    return sum(bit for _n, bit, v in LL_ACCESS_FS if v <= abi)
+
+
+def named_fs_access(names: Iterable[str], abi: int) -> int:
+    allowed = {n: bit for n, bit, v in LL_ACCESS_FS if v <= abi}
+    return sum(allowed[n] for n in names if n in allowed)
+
+
+# ---------------------------------------------------------------- 能力探测
+@dataclass
+class KernelCapabilities:
+    platform: str = ""
+    kernel: str = ""
+    arch: str = ""
+    bwrap: str = ""
+    bwrap_version: str = ""
+    seccomp_fd: bool = False          # bwrap 是否支持 --seccomp FD
+    add_seccomp_fd: bool = False      # 是否支持 --add-seccomp FD (多 filter 叠加)
+    proc_mount: bool = False          # 是否允许在 userns 内挂载独立 /proc
+    user_namespaces: bool = False
+    seccomp_mode: int = 0
+    no_new_privs: bool = False
+    cap_eff: str = ""
+    landlock_abi: int = 0            # 0 = 内核未实现/未编译
+    landlock_detail: str = ""
+    lsm: str = ""
+
+    @property
+    def landlock(self) -> bool:
+        return self.landlock_abi >= 1
+
+    @property
+    def available(self) -> bool:
+        return bool(self.bwrap and self.user_namespaces and self.seccomp_fd)
+
+    def to_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        d["landlock"] = self.landlock
+        d["available"] = self.available
+        return d
+
+
+def _syscall(nr: int, *args: Any) -> tuple[int, int]:
+    """直接发起 syscall, 返回 (ret, errno)。"""
+    libc = ctypes.CDLL(None, use_errno=True)
+    ctypes.set_errno(0)
+    r = libc.syscall(ctypes.c_long(nr), *[ctypes.c_long(a) for a in args])
+    return int(r), ctypes.get_errno()
+
+
+def probe_landlock_abi() -> tuple[int, str]:
+    """真实探测 Landlock LSM: 用 create_ruleset(..., VERSION) 取 ABI。"""
+    if not sys.platform.startswith("linux"):
+        return 0, "非 Linux"
+    try:
+        abi, err = _syscall(SYSCALL["landlock_create_ruleset"], 0, 0,
+                            LL_CREATE_RULESET_VERSION)
+        if abi >= 1:
+            return int(abi), f"Landlock ABI v{abi} 可用"
+        return 0, {errno.ENOSYS: "内核未编译 CONFIG_SECURITY_LANDLOCK (ENOSYS)",
+                   errno.EOPNOTSUPP: "Landlock 被内核/启动参数禁用 (EOPNOTSUPP)",
+                   errno.EPERM: "无权限探测 Landlock (EPERM)"}.get(
+                       err, f"探测失败 errno={err}")
+    except Exception as exc:  # noqa: BLE001
+        return 0, f"探测异常: {type(exc).__name__}"
+
+
+def _probe_bwrap_seccomp(bwrap: str) -> tuple[bool, bool, bool]:
+    """实际起一次 bwrap 验证 --seccomp FD / --add-seccomp FD 是否被二进制接受。"""
+    f, fd = open_bpf_file([], arch_const=AUDIT_ARCH_X86_64)
+    base = [bwrap, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dev", "/dev",
+            "--unshare-all", "--die-with-parent"]
+    ok_one = ok_add = ok_proc = False
+    try:
+        r = subprocess.run(base + ["--proc", "/proc", "/bin/true"],
+                           capture_output=True, timeout=10)
+        ok_proc = r.returncode == 0
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        r = subprocess.run(base + ["--seccomp", str(fd), "/bin/true"],
+                           pass_fds=(fd,), capture_output=True, timeout=10)
+        ok_one = r.returncode == 0 and "Unknown option" not in (r.stderr or "")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        f.seek(0)
+        r = subprocess.run(base + ["--add-seccomp", str(fd), "/bin/true"],
+                           pass_fds=(fd,), capture_output=True, timeout=10)
+        ok_add = r.returncode == 0 and "Unknown option" not in (r.stderr or "")
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        f.close()
+    return ok_one, ok_add, ok_proc
+
+
+def probe_capabilities(*, force: bool = False) -> KernelCapabilities:
+    """探测本机真实内核强制能力 (结果进程级缓存, 后端可用性属 OS 属性)。"""
+    global _CAP_CACHE
+    if _CAP_CACHE is not None and not force:
+        return _CAP_CACHE
+    c = KernelCapabilities(platform=sys.platform, kernel=platform.release(),
+                           arch=platform.machine())
+    try:
+        st = open("/proc/self/status", encoding="utf-8").read()
+        c.seccomp_mode = int((re.search(r"^Seccomp:\s*(\d+)", st, re.M) or [0, 0])[1])
+        c.no_new_privs = "NoNewPrivs:\t1" in st
+        c.cap_eff = (re.search(r"^CapEff:\s*([0-9a-fA-F]+)", st, re.M) or [0, ""])[1]
+    except OSError:
+        pass
+    for p in ("/sys/kernel/security/lsm", "/proc/self/attr/current"):
+        try:
+            c.lsm = open(p, encoding="utf-8").read().strip()
+            if c.lsm:
+                break
+        except OSError:
+            continue
+    try:
+        c.user_namespaces = int(open("/proc/sys/user/max_user_namespaces").read()) > 0
+    except (OSError, ValueError):
+        c.user_namespaces = False
+    c.landlock_abi, c.landlock_detail = probe_landlock_abi()
+    bwrap = shutil.which("bwrap")
+    if bwrap:
+        try:
+            out = subprocess.run([bwrap, "--version"], capture_output=True,
+                                 text=True, timeout=5)
+            c.bwrap_version = (out.stdout or out.stderr).strip()
+        except Exception:  # noqa: BLE001
+            pass
+        # 真实能力探测: bwrap 0.6.1 的 --help 会列出 --add-seccomp FD,
+        # 但二进制实际报 "Unknown option" —— 只看帮助文本会把拿不到的能力
+        # 当成可用, 进而让 auto 选出一个随后必然降级的后端。必须实跑探针。
+        c.seccomp_fd, c.add_seccomp_fd, c.proc_mount = _probe_bwrap_seccomp(bwrap)
+        c.bwrap = bwrap
+    _CAP_CACHE = c
+    return c
+
+
+_CAP_CACHE: Optional[KernelCapabilities] = None
+
+
+# ---------------------------------------------------------------- seccomp BPF
+def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
+              deny_action: int = SECCOMP_RET_ERRNO | EPERM) -> bytes:
+    """构造 classic BPF: arch 校验 → 逐条 denylist → ALLOW / 拒绝。
+
+    指令布局 (跳转偏移相对下一条指令):
+        0  LD  arch
+        1  JEQ arch_const, jt=1(跳过 KILL), jf=0(落到 KILL)
+        2  RET KILL_PROCESS
+        3  LD  nr
+        4..4+n-1  JEQ <nr>, jt=<到 DENY 的距离>
+        4+n  RET ALLOW
+        5+n  RET deny_action
+    """
+    nums = sorted({int(n) for n in blocked})
+    n = len(nums)
+
+    def ins(code: int, jt: int, jf: int, k: int) -> bytes:
+        return struct.pack("<HBBI", code, jt, jf, k)
+
+    prog = [
+        ins(_LD_W_ABS, 0, 0, _OFF_ARCH),
+        ins(_JEQ_K, 1, 0, arch_const),
+        ins(_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS),
+        ins(_LD_W_ABS, 0, 0, _OFF_NR),
+    ]
+    for i, nr in enumerate(nums):
+        prog.append(ins(_JEQ_K, n - i, 0, nr))   # 命中 → 5+n (DENY)
+    prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))
+    prog.append(ins(_RET_K, 0, 0, deny_action))
+    return b"".join(prog)
+
+
+def names_to_numbers(names: Iterable[str]) -> list[int]:
+    return [SYSCALL[n] for n in names if n in SYSCALL]
+
+
+def open_bpf_file(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
+                  deny_action: int = SECCOMP_RET_ERRNO | EPERM):
+    """把 BPF 程序写进临时文件并返回 (file object, fd) —— 供 bwrap --seccomp FD 使用。"""
+    f = tempfile.TemporaryFile()
+    f.write(build_bpf(blocked, arch_const=arch_const, deny_action=deny_action))
+    f.flush()
+    f.seek(0)
+    return f, f.fileno()
+
+
+# ---------------------------------------------------------------- guard plan
+@dataclass
+class GuardPlan:
+    """传给沙箱内 guard entry 的完整强制计划 (只读挂载, 不可被子进程篡改)。"""
+    argv: list[str]
+    workspace: str
+    cwd: str
+    network: bool = False
+    landlock: bool = False
+    landlock_abi: int = 0
+    deny_syscalls: list[str] = field(default_factory=lambda: list(CORE_DENY))
+    rlimits: dict[str, int] = field(default_factory=dict)
+    required_layers: list[str] = field(default_factory=list)
+    selftest: bool = True
+    report_to_stderr: bool = True
+    chmod_workspace: bool = False
+    host_ns: dict[str, str] = field(default_factory=dict)
+    # Codex SandboxPolicy 的 FS 轴: read-only | workspace-write | danger-full-access
+    # 由 fused_sandbox 单一编译点写入, guard entry 与 bwrap 挂载层共同消费。
+    fs_mode: str = "workspace-write"
+    # 宿主敏感路径遮蔽: 编译点在宿主侧看到的条目数, guard entry 在沙箱内
+    # 复核该路径已变成空 tmpfs (只读根只挡写, 不挡读宿主密钥)。
+    hidden_paths: list[str] = field(default_factory=list)
+    hidden_expect: dict[str, int] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def write(self, path: str) -> None:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.to_dict(), f, ensure_ascii=False)
+        os.replace(tmp, path)
+
+
+NS_NAMES = ("user", "pid", "net", "mnt", "ipc", "uts", "cgroup")
+
+
+def read_ns_ids() -> dict[str, str]:
+    """读取当前进程的 namespace inode id, 形如 {"user": "user:[4026531837]"}。"""
+    out: dict[str, str] = {}
+    for name in NS_NAMES:
+        try:
+            out[name] = os.readlink(f"/proc/self/ns/{name}")
+        except OSError:
+            pass
+    return out
+
+
+def default_required_layers(caps: KernelCapabilities, *, network: bool,
+                            fs_mode: str = "workspace-write") -> list[str]:
+    """本机"必须被自检证实"的层 —— 只列真正拿得到的, 不列拿不到的。
+
+    fs_mode 是 Codex 轴的语义要求: read-only 必须证明工作区也不可写,
+    workspace-write 必须证明工作区可写且别处不可写。两个都是内核级探针,
+    不靠策略文本自称。
+    """
+    layers = ["namespace", "seccomp", "capabilities", "no_new_privs",
+              "readonly_root", "rlimits"]
+    if not network:
+        layers.append("network_denied")
+    if caps.landlock:
+        layers.append("landlock")
+    layers.append("fs_readonly" if fs_mode == "read-only" else "workspace_writable")
+    return layers
+
+
+def make_plan(argv: list[str], workspace: str, *, network: bool,
+              caps: Optional[KernelCapabilities] = None,
+              max_memory_mb: int = 0, max_cpu_seconds: int = 0,
+              deny_syscalls: Optional[list[str]] = None,
+              extra_required: Optional[list[str]] = None,
+              selftest: bool = True,
+              fs_mode: str = "workspace-write",
+              hidden_paths: Optional[list[str]] = None) -> GuardPlan:
+    caps = caps or probe_capabilities()
+    rl: dict[str, int] = {"core": 0, "nofile": 256, "nproc": 64}
+    if max_memory_mb > 0:
+        rl["as"] = max_memory_mb * 1024 * 1024
+    if max_cpu_seconds > 0:
+        rl["cpu"] = max_cpu_seconds
+    req = default_required_layers(caps, network=network, fs_mode=fs_mode)
+    if extra_required:
+        req = sorted(set(req) | set(extra_required))
+    # 宿主侧先量一次: 只把"确实非空"的敏感路径列为必须证实层,
+    # 空目录无法证明遮蔽生效, 如实不计入 (不冒充已验证)。
+    hidden_expect: dict[str, int] = {}
+    for p in (hidden_paths or []):
+        try:
+            n = len(os.listdir(p))
+        except OSError:
+            continue
+        if n > 0:
+            hidden_expect[os.path.abspath(p)] = n
+    if hidden_expect:
+        req = sorted(set(req) | {"secrets_hidden"})
+    return GuardPlan(
+        argv=list(argv), workspace=os.path.abspath(workspace),
+        cwd=os.path.abspath(workspace), network=bool(network),
+        landlock=bool(caps.landlock and "landlock" in req),
+        landlock_abi=caps.landlock_abi,
+        deny_syscalls=list(deny_syscalls or CORE_DENY),
+        rlimits=rl,
+        required_layers=req, selftest=selftest,
+        host_ns=read_ns_ids(), fs_mode=fs_mode,
+        hidden_paths=sorted(hidden_expect),
+        hidden_expect=hidden_expect,
+    )
+
+
+# ---------------------------------------------------------------- 报告核验
+def parse_report(stderr: str) -> tuple[Optional[dict[str, Any]], str]:
+    """从 stderr 抽出 guard 自检报告, 返回 (report, 剥离后的 stderr)。"""
+    out_lines, report = [], None
+    for line in (stderr or "").splitlines(keepends=True):
+        s = line.strip()
+        if s.startswith(REPORT_PREFIX):
+            try:
+                report = json.loads(s[len(REPORT_PREFIX):])
+            except json.JSONDecodeError:
+                report = {"parse_error": s[:400]}
+        else:
+            out_lines.append(line)
+    return report, "".join(out_lines)
+
+
+def verify_report(report: Optional[dict[str, Any]], plan: GuardPlan,
+                  caps: KernelCapabilities) -> tuple[bool, dict[str, Any]]:
+    """父进程只信子进程自检报告: 每个 required layer 都必须 confirmed。
+
+    返回 (enforced, evidence)。绝不因为"bwrap 退出码为 0"就宣称强制生效。
+    """
+    ev: dict[str, Any] = {
+        "required": list(plan.required_layers), "confirmed": [], "missing": [],
+        "failed": [], "caps": caps.to_dict(), "report_present": report is not None,
+    }
+    if not report:
+        ev["missing"] = list(plan.required_layers)
+        return False, ev
+    checks = report.get("checks", {}) or {}
+    for layer in plan.required_layers:
+        item = checks.get(layer)
+        if isinstance(item, dict) and item.get("ok"):
+            ev["confirmed"].append(layer)
+        elif isinstance(item, dict) and item.get("ok") is False:
+            ev["failed"].append({"layer": layer, "detail": item.get("detail", "")})
+        else:
+            ev["missing"].append(layer)
+    ok = not ev["missing"] and not ev["failed"] and bool(report.get("guard_applied"))
+    if not ok:
+        ev["guard_applied"] = report.get("guard_applied")
+        ev["error"] = report.get("error", "")
+    return bool(ok), ev
+
+
+def hardening_summary(caps: KernelCapabilities, *, network: bool) -> dict[str, Any]:
+    """对外展示的多重安全系统能力矩阵 (供 CLI / doctor 使用)。"""
+    layers = [
+        {"layer": "L4-a namespace", "name": "user/pid/ipc/uts/net/cgroup/mount",
+         "state": "available" if caps.available else "unavailable", "kernel": True},
+        {"layer": "L4-b seccomp-bpf", "name": "危险 syscall 拒绝集",
+         "state": "available" if caps.seccomp_fd else "unavailable", "kernel": True},
+        {"layer": "L4-c seccomp-bpf", "name": "网络 syscall 禁断 (叠加 filter)",
+         "state": "available" if caps.add_seccomp_fd and not network else "unavailable",
+         "kernel": True},
+        {"layer": "L4-d landlock", "name": "文件系统 LSM 规则集",
+         "state": f"available (ABI v{caps.landlock_abi})" if caps.landlock else "unavailable",
+         "kernel": True, "detail": caps.landlock_detail},
+        {"layer": "L4-e capabilities", "name": "CapEff=0 / PR_CAPBSET_DROP / NNP",
+         "state": "available" if caps.available else "unavailable", "kernel": True},
+        {"layer": "L4-f rlimits", "name": "AS/CPU/NPROC/NOFILE/CORE",
+         "state": "available", "kernel": True},
+        {"layer": "L4-g mount", "name": "只读根 + 白名单可写 + /proc + /dev",
+         "state": "available" if caps.bwrap else "unavailable", "kernel": True},
+    ]
+    return {"capabilities": caps.to_dict(), "layers": layers,
+            "strongest_available": caps.available,
+            "required_layers": default_required_layers(caps, network=network),
+            "fs_modes_supported": ["read-only", "workspace-write"]}

@@ -85,6 +85,27 @@ DEFAULT_POLICY: dict[str, Any] = {
         "kill_timeout_seconds": 5.0,
         "isolate_copy_threshold": "high",   # 高危以上走 copy-diff-apply
     },
+    # L5 Claude Code × Codex 融合层: 双轴策略单一编译点 (core.fused_sandbox)
+    "fusion": {
+        "enabled": True,
+        "codex_mode": "workspace-write",     # read-only / workspace-write / danger-full-access
+        "claude_permission_mode": "default", # default / acceptEdits / plan / bypassPermissions
+        "network": False,                    # Codex network_access (最保守: 禁网)
+        "allowed_domains": [],
+        "disable_sandbox": False,            # 显式豁免须配 disable_reason, 且红线仍生效
+        "disable_reason": "",
+        "strict_backend": False,             # True=只允许有逐层自检证据的融合后端
+        "selftest": True,
+    },
+    # L4 内核强制层: 由 core.os_guard / core.sandbox_provider 真实装入内核并自检
+    "kernel_guard": {
+        "enabled": True,
+        "deny_syscalls": [],       # 非空时整体替换默认危险 syscall 拒绝集 (只能更严)
+        "require_layers": [],      # 额外必须被自检证实的层
+        "selftest": True,
+        "blocked_paths": [],       # 用 tmpfs 覆盖, 宿主内容不可见
+        "writable_paths": [],      # 白名单可写 (管制目录不可放宽)
+    },
 }
 
 # 工具名 → 方法类别 (供信任/计划模式滤网判断"只读")
@@ -127,6 +148,8 @@ class SandboxExecResult:
     applied_files: list[str] = field(default_factory=list)
     diff_preview: Optional[dict[str, Any]] = None
     confirm_reason: str = ""
+    # L4: 内核强制层逐层自检证据 (confirmed / missing / failed / caps ...)
+    evidence: dict[str, Any] = field(default_factory=dict)
 
     def as_shell_text(self) -> str:
         parts = []
@@ -264,6 +287,82 @@ class SandboxManager:
                     ))
         except Exception as exc:  # noqa: BLE001 - 审计失败不影响主流程
             log.warning("沙箱管理器操作异常(设计内降级): %s", _safe_exc(exc))
+
+    def _emit_execution_audit(self, command: str, verdict: Verdict,
+                              res: SandboxExecResult) -> None:
+        """执行终态审计: 双轴编译、内核自检证据、后端路径、enforced 结论落盘。
+
+        评估期的 ``_emit_audit`` 只覆盖"裁决"; 这里覆盖"实际怎么跑、证据是否成立"。
+        只记值得注意的终态 (拒绝/失败/未证实/融合路径), 避免正常执行刷噪音。
+        """
+        if not (self._auditor is not None or self._bus is not None):
+            return
+        ev = res.evidence or {}
+        fused = ev.get("fused_axes") or {}
+        plan = ev.get("fused_plan") or {}
+        if res.backend == "claude-codex-fused":
+            path = "fused"
+        elif res.backend in ("bwrap-hardened", "landlock", "docker", "seatbelt"):
+            path = "legacy-provider"       # 未经融合编译点, 无双轴证据
+        elif res.backend == "jobobject":
+            path = "syscall"
+        else:
+            path = "local"
+        notable = (res.terminal_refusal or res.returncode < 0
+                   or path == "fused" or not res.enforced)
+        if not notable:
+            return
+        severity = ("critical" if (res.terminal_refusal or
+                                   (res.returncode < 0 and not res.enforced))
+                    else ("high" if path == "legacy-provider" or not res.enforced
+                          else "info"))
+        payload = {
+            "command": (command or "")[:500],
+            "backend": res.backend,
+            "execution_path": path,
+            "enforced": bool(res.enforced),
+            "returncode": res.returncode,
+            "terminal_refusal": bool(res.terminal_refusal),
+            "network": bool(verdict.network),
+            "workspace_mode": res.workspace_mode,
+            "layer": verdict.layer,
+            # 融合编译点证据 (精简, 不塞 caps/大字典)
+            "effective_fs_mode": plan.get("effective_fs_mode", ""),
+            "network_posture": plan.get("network_posture", ""),
+            "permission_decision": plan.get("permission_decision", ""),
+            "compile_audit": list(plan.get("audit") or [])[:20],
+            "required_layers": list(plan.get("required_layers") or []),
+            "confirmed": list(fused.get("confirmed") or []),
+            "missing": list(fused.get("missing") or []),
+            "failed": list(fused.get("failed") or []),
+            "fusion_enforced": bool(fused.get("enforced")),
+            "landlock_active": bool((fused.get("codex_axis") or {}).get(
+                "landlock_active", False)),
+            "egress_mode": (getattr(self, "_last_egress", None) or {}).get("mode", ""),
+        }
+        reasons = ([res.error] if res.error else []) + [
+            f"path={path}", f"enforced={res.enforced}",
+            f"confirmed={len(payload['confirmed'])}",
+        ]
+        try:
+            if self._auditor is not None:
+                self._auditor.record(
+                    module="sandbox-exec", action="executed", severity=severity,
+                    input_summary=(command or "")[:500], reasons=reasons,
+                    context=payload,
+                )
+            if self._bus is not None:
+                from ..core.security_bus import SecurityEvent, SecurityEventType
+                self._bus.emit(SecurityEvent(
+                    event_type=SecurityEventType.SANDBOX_EXECUTED,
+                    timestamp=_time.time(), payload=payload,
+                    source="sandbox-exec", severity=severity,
+                ))
+                # 内核自检证据是关键审计: 不等攒够 10 条 / atexit, 立即落盘
+                if hasattr(self._bus, "flush"):
+                    self._bus.flush()
+        except Exception as exc:  # noqa: BLE001 - 审计失败不影响主流程
+            log.warning("执行层审计写入降级: %s", _safe_exc(exc))
 
     # ------------------------------------------------------------ 主评估
     def assess(self, payload: Payload) -> Verdict:
@@ -421,6 +520,20 @@ class SandboxManager:
 
     def _execute_backend(self, command: str, verdict: Verdict, cwd: str,
                          timeout: float) -> SandboxExecResult:
+        """执行层统一入口: 执行 + 终态审计 (所有分支都过这里, 含副本模式)。
+
+        包装而不是在各 return 点补审计, 是为了让 egress fail-closed / 融合编译
+        拒绝 / 后端异常 / 正常执行 / local 裸跑 都留下同一口径的终态证据。
+        """
+        res = self._execute_backend_raw(command, verdict, cwd, timeout)
+        try:
+            self._emit_execution_audit(command, verdict, res)
+        except Exception as exc:  # noqa: BLE001 - 审计绝不反噬主流程
+            log.debug("执行层审计降级: %s", _safe_exc(exc))
+        return res
+
+    def _execute_backend_raw(self, command: str, verdict: Verdict, cwd: str,
+                             timeout: float) -> SandboxExecResult:
         """按选中后端在指定工作目录执行 (cwd 可以是真实工作区或隔离副本)。
 
         B2: 执行前统一过 EgressGuard —— 禁网请求在 local 后端上明确拒绝
@@ -461,9 +574,22 @@ class SandboxManager:
         if backend in ("jobobject",) and os.name == "nt":
             return self._run_syscall(command, timeout, not verdict.network, cwd, backend,
                                      env=env)
-        if backend in ("landlock", "docker"):
+        fusion_cfg = (self.policy.get("fusion") or {})
+        if (fusion_cfg.get("enabled", True) and fusion_cfg.get("strict_backend", False)
+                and backend in ("landlock", "docker", "seatbelt", "jobobject")):
+            # 这些后端没有 guard entry 的逐层自检报告, 无法给出双轴证据。
+            # 严格模式下不静默走旧路径, 明确 fail-closed (默认关以保持兼容)。
+            return SandboxExecResult(
+                returncode=-1, backend=backend, enforced=False,
+                terminal_refusal=True,
+                error="融合层 strict_backend: 该后端无内核逐层自检证据, 拒绝执行; "
+                      "请改用 bwrap-hardened, 或显式关闭 strict_backend 并接受降级")
+        if backend == "bwrap-hardened" and fusion_cfg.get("enabled", True):
+            return self._run_fused(command, cwd, timeout, verdict, env=env,
+                                   policy=self.policy)
+        if backend in ("bwrap-hardened", "landlock", "docker"):
             return self._run_provider(backend, command, cwd, timeout, not verdict.network, verdict,
-                                      env=env)
+                                      env=env, policy=self.policy)
         # local / 其它: 裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受
         try:
             from ..core.proc import run_with_tree_kill
@@ -586,24 +712,116 @@ class SandboxManager:
                                      enforced=False, error=safe_exception_text(exc))
 
     @staticmethod
+    def _run_fused(command: str, cwd: str, timeout: float, verdict: Verdict,
+                   env: Optional[dict[str, str]] = None,
+                   policy: Optional[dict[str, Any]] = None) -> SandboxExecResult:
+        """经 FusedKernel 单一编译点执行, 把双轴证据回写到执行结果。
+
+        egress 脱敏 env 由调用方 (_execute_backend / plan_egress) 生成并传入,
+        融合层不再自行拼 env, 避免凭据/出网计划出现第二套真值。
+        """
+        from ..core import os_guard
+        from ..core.fused_sandbox import FusedKernel, FusedPolicy
+        from ..core.security_utils import safe_exception_text
+
+        pol = policy or {}
+        fusion_raw = dict(pol.get("fusion") or {})
+        # 逐次执行的轴覆盖 (CLI --codex-mode / --permission-mode 等),
+        # 只允许在编译点收紧, 不能绕开 L0-L4 滤网裁决
+        overrides = (verdict.extra or {}).get("fusion_overrides") or {}
+        if overrides:
+            fusion_raw.update({k: v for k, v in overrides.items()
+                               if k in ("codex_mode", "claude_permission_mode",
+                                        "selftest", "allowed_domains")})
+        fpolicy = FusedPolicy.from_config(fusion_raw,
+                                          resource=pol.get("resource", {}) or {})
+        kg = pol.get("kernel_guard") or {}
+        if kg.get("deny_syscalls"):
+            fpolicy.deny_syscalls = list(kg["deny_syscalls"])
+        if kg.get("require_layers"):
+            fpolicy.require_layers = sorted(set(fpolicy.require_layers) |
+                                           set(kg["require_layers"]))
+        if kg.get("blocked_paths"):
+            fpolicy.blocked_paths = list(kg["blocked_paths"])
+        if kg.get("writable_paths"):
+            fpolicy.writable_paths = list(kg["writable_paths"])
+        if not kg.get("selftest", True):
+            fpolicy.selftest = False
+        if verdict.memory_mb:
+            fpolicy.max_memory_mb = verdict.memory_mb
+        # 资源轴贯通: L2 裁决定下的超时上限必须变成沙箱内 CPU rlimit,
+        # 不能只靠父进程 timeout (后者管不到 fork 出去的子进程)。
+        if verdict.timeout:
+            fpolicy.max_cpu_seconds = max(fpolicy.max_cpu_seconds,
+                                          max(1, int(verdict.timeout)))
+        # 域名真值统一: egress claim 是唯一权威, 融合层只吸收不放宽,
+        # 避免 fusion.allowed_domains 与 sandbox.allowed_domains 两套白名单。
+        try:
+            claim = claim_from_verdict(verdict)
+            domains = list(getattr(claim, "required_domains", []) or [])
+        except Exception as exc:  # noqa: BLE001
+            log.debug("claim 抽取降级: %s", _safe_exc(exc))
+            domains = []
+        if domains:
+            fpolicy.allowed_domains = sorted(set(fpolicy.allowed_domains) | set(domains))
+
+        argv = ["/bin/sh", "-c", command] if os.name != "nt" else ["cmd", "/c", command]
+        try:
+            kernel = FusedKernel(os_guard.probe_capabilities())
+            ex = kernel.execute(
+                argv, cwd, fpolicy, env=env, timeout=timeout or 60.0,
+                verdict_network=bool(verdict.network),
+                verdict_require_layers=list((verdict.extra or {}).get(
+                    "require_layers", []) or []),
+            )
+            r = ex.result
+            evidence = dict(r.evidence or {})
+            evidence["fused_plan"] = ex.plan.summary() if ex.plan is not None else None
+            evidence["fused_axes"] = ex.evidence.to_dict()
+            return SandboxExecResult(
+                stdout=r.stdout, stderr=r.stderr, returncode=r.returncode,
+                backend=r.sandbox_backend or "claude-codex-fused",
+                enforced=bool(r.enforced),
+                error=r.error, evidence=evidence)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("融合内核异常 (fail-closed): %s", _safe_exc(exc))
+            return SandboxExecResult(returncode=-1, backend="claude-codex-fused",
+                                     enforced=False,
+                                     error=f"融合内核异常: {safe_exception_text(exc)}")
+
+    @staticmethod
     def _run_provider(backend: str, command: str, cwd: str, timeout: float,
                       block_net: bool, verdict: Verdict,
-                      env: Optional[dict[str, str]] = None) -> SandboxExecResult:
+                      env: Optional[dict[str, str]] = None,
+                      policy: Optional[dict[str, Any]] = None) -> SandboxExecResult:
         from ..core.security_utils import safe_exception_text
         try:
             from ..core.sandbox_provider import SandboxProvider, SandboxProfile
             provider = SandboxProvider.create(backend)
             claim = claim_from_verdict(verdict)
-            profile = SandboxProfile(network=verdict.network,
-                                     max_memory_mb=verdict.memory_mb,
-                                     allowed_domains=list(claim.required_domains))
+            kg = ((policy or {}).get("kernel_guard", {}) or {})
+            # 禁网由 verdict 决定, 不由配置放宽: 取两者最严值
+            network = bool(verdict.network) and bool(kg.get("network", True))
+            profile = SandboxProfile(
+                network=network,
+                max_memory_mb=verdict.memory_mb,
+                allowed_domains=list(claim.required_domains),
+                deny_syscalls=list(kg.get("deny_syscalls") or []),
+                require_layers=list(kg.get("require_layers") or []),
+                selftest=bool(kg.get("selftest", True)),
+                blocked_paths=list(kg.get("blocked_paths") or []),
+                writable_paths=list(kg.get("writable_paths") or []),
+                max_cpu_seconds=int(((policy or {}).get("resource", {}) or {}).get(
+                    "max_cpu_seconds", 0) or 0),
+            )
             result = provider.run(["/bin/sh", "-c", command] if os.name != "nt" else ["cmd", "/c", command],
                                   workspace=cwd, profile=profile, timeout=timeout or 60.0,
                                   env=env)
             return SandboxExecResult(stdout=result.stdout, stderr=result.stderr,
                                      returncode=result.returncode,
                                      backend=backend, enforced=result.enforced,
-                                     error=result.error)
+                                     error=result.error,
+                                     evidence=dict(getattr(result, "evidence", {}) or {}))
         except Exception as exc:
             log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             return SandboxExecResult(returncode=-1, backend=backend,

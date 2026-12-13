@@ -29,7 +29,9 @@ from .base import Tool, ToolContext, string_prop
 import logging
 log = logging.getLogger(__name__)
 
-IS_WINDOWS = ctypes.windll.kernel32.GetModuleHandleW is not None
+# ctypes.windll 只在 Windows 存在; 旧实现无条件访问, 导致 Linux/macOS 上
+# import tuan_cli.app (进而 build_kernel) 直接 AttributeError, 沙箱接线也起不来。
+IS_WINDOWS = os.name == "nt" and hasattr(ctypes, "windll")
 _user32 = ctypes.windll.user32 if IS_WINDOWS else None
 
 # 记录模式 (对齐 record-replay captureMode)

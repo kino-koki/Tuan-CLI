@@ -1,0 +1,231 @@
+# Claude Code × Codex 融合内核级沙箱
+
+> 一条策略、两条轴、一个内核执行器。双轴取最严值，能力逐层自检，缺什么写什么。
+
+## 为什么要融合
+
+| | 管什么 | 内核原语 | 语义模式 |
+|---|---|---|---|
+| **Codex CLI** | *能碰到什么* | Landlock LSM + seccomp（Linux）/ Seatbelt（macOS） | `read-only` / `workspace-write` / `danger-full-access`；`network_access` |
+| **Claude Code** | *在哪个世界里跑* | bubblewrap / sandbox-exec + 命名空间 | `default` / `acceptEdits` / `plan` / `bypassPermissions`；域名白名单走代理 |
+
+只抄一边会留下缺口：
+
+- 只有 bwrap 没有 LSM：工作区内的可写面靠挂载粒度，Landlock 那种"同 ruleset 最内层规则"的细粒度 FS 授权缺失；
+- 只有 Landlock 没有命名空间：`/proc`、网络、进程树、uts/ipc 仍暴露；
+- 只有权限模式没有内核层：`bypassPermissions` 一开就是裸跑，靠文本规则兜底。
+
+融合层把两条轴编译进**同一份只读 plan**，由**同一个内核执行器**消费，并给出双轴证据。
+
+## 全链路
+
+```
+L0 意图 → L1 信任 → L2 资源 → L3 强隔离路由 → L4 内核强制滤网
+   ↓ (verdict: network / backend / isolate)
+SandboxManager.execute_isolated
+   → plan_egress        统一脱敏 env、凭据 sentinel、域名声明、出网计划
+   → _run_fused         把 verdict 与 fusion 配置合并成 FusedPolicy
+   → FusedKernel        compile_policy()  ← 单一编译点，只收紧不放宽
+        ├─ GuardPlan        (只读挂载进沙箱) → guard entry 逐层自检
+        ├─ SandboxProfile   → bwrap / seccomp-bpf / Landlock / caps / rlimits
+        ├─ permission_decision → Claude 审批轴
+        └─ audit              每次收紧都留痕
+   → FusedEvidence      Codex 轴 + Claude 轴 + 融合轴
+```
+
+## 双轴编译规则
+
+### FS 轴（取最严）
+
+| Codex \ Claude | default / acceptEdits | plan | bypassPermissions |
+|---|---|---|---|
+| `read-only` | read-only | read-only | read-only |
+| `workspace-write` | workspace-write | **read-only**（Claude 收紧） | workspace-write |
+| `danger-full-access` | workspace-write | **read-only** | 需显式豁免 |
+
+数值越大越严：`danger-full-access=0 < workspace-write=1 < read-only=2`；
+Claude 轴 `bypassPermissions=0 < default/acceptEdits=1 < plan=2`。取 `max`，**任何一侧都不能覆盖另一侧**。
+
+收紧会写进 `audit`（`tightened_by=claude|codex`），例如
+`workspace-write + plan → read-only` 会留一条审计。
+
+### 网络轴（取最严）
+
+`effective_network = policy.network AND verdict.network`。上层滤网裁决禁网时，
+配置里写 `network=true` 也开不了网，并留下 `from: true → to: false` 的审计。
+`network_posture` 为 `deny-all` / `domain-allowlist` / `full`；域名级过滤由
+egress 代理层负责，内核层提供 netns + seccomp 边界，分工如实记录。
+
+### 沙箱豁免
+
+`disable_sandbox` 是 Claude `dangerouslyDisableSandbox` 的等价物，但更严：
+
+1. 必须 `codex_mode=danger-full-access` **且** `claude_permission_mode=bypassPermissions`；
+2. 必须提供非空 `disable_reason`（审计要求）；
+3. `audit` 记录 `L0 硬红线仍不可绕过; 此豁免只放开执行域`；
+4. 执行结果如实 `enforced=False`、标注"未隔离"，**不静默裸跑、不宣称隔离成功**。
+
+双轴都 unrestricted 但没有显式豁免 → 编译直接 fail-closed 拒绝。
+
+## 内核层九道原语
+
+| 层 | 机制 | 融合轴 |
+|---|---|---|
+| L4-a | namespaces (user/pid/ipc/uts/net/cgroup/mnt) | Claude |
+| L4-b | seccomp-bpf 危险 syscall 拒绝集 | Codex |
+| L4-c | seccomp-bpf 网络禁断（或合并进主 filter + netns） | Codex |
+| L4-d | Landlock LSM 规则集（read-only 不授权工作区写） | Codex |
+| L4-e | capabilities / PR_CAPBSET_DROP / NoNewPrivs | 双轴 |
+| L4-f | rlimits (AS/CPU/NPROC/NOFILE/CORE) | 双轴 |
+| L4-g | 只读根 + 白名单可写 + /proc + /dev + tmpfs | Claude |
+| **FS 轴自检** | `fs_readonly` / `workspace_writable` 内核探针 | Codex |
+| **命名空间自检** | ns inode 与宿主比对 | Claude |
+
+关键点：**FS 轴不靠策略文本自称**。`read-only` 模式在挂载层就
+`--ro-bind workspace workspace`（本机没有 Landlock 也由内核 mount 强制），
+guard entry 再实际写一次工作区验证 EROFS；`workspace-write` 验证工作区可写且
+`/etc` 不可写。两层证据都进 `FusedEvidence`。
+
+## 双轴证据（不是能力清单）
+
+`FusedEvidence` 回答"这次实际证实了什么"：
+
+```
+codex_axis:  effective_fs_mode, fs_layer_confirmed, seccomp_confirmed,
+             landlock_abi, landlock_active, network_posture, net_denied_mode
+claude_axis: permission_mode, permission_decision, sandbox_required,
+             sandbox_backend, allowed_domains, namespaces, caps_dropped
+fusion:      single_source_of_truth, compile_audit, required_layers,
+             kernel_report_present, bwrap_returncode
+```
+
+只有 `fs_layer_confirmed && seccomp_confirmed && sandbox_required &&
+!missing && !failed && 内核自检 enforced` 全部成立，`FusedEvidence.enforced` 才为 True。
+融合层不新增任何"自称可用"的能力。
+
+## 配置
+
+`sandbox.fusion` 与 `sandbox.kernel_guard`（见 [kernel-guard.md](kernel-guard.md)）：
+
+```json
+{
+  "fusion": {
+    "enabled": true,
+    "codex_mode": "workspace-write",
+    "claude_permission_mode": "default",
+    "network": false,
+    "allowed_domains": [],
+    "disable_sandbox": false,
+    "disable_reason": "",
+    "selftest": true
+  }
+}
+```
+
+`kernel_guard.deny_syscalls / require_layers / blocked_paths / writable_paths`
+会在编译点并入 `FusedPolicy`，不会形成第二套策略。
+
+## 复现
+
+```bash
+tuan sandbox fused --json                     # 双轴策略 + 编译 + 真实证据
+tuan sandbox kernel --json                     # 内核原语能力矩阵
+tuan sandbox exec "echo hi" --json             # 走完整 L0-L5 管线
+tuan sandbox exec "touch pwn.txt" --codex-mode read-only --json
+tuan sandbox exec "echo hi" --permission-mode plan --json
+pytest tests/test_fused_sandbox.py -q          # 18 项，含真实内核对抗
+pytest tests/test_os_guard.py -q               # L4 原语对抗
+```
+
+`--codex-mode` / `--permission-mode` 是**逐次执行**的轴覆盖，经
+`verdict.extra.fusion_overrides` 在编译点合并，不改全局配置、不绕开滤网裁决。
+
+## 本轮补齐的四处缺口
+
+**1. 执行层审计闭环**：新增 `security.sandbox.executed` 事件。
+`SandboxManager._execute_backend` 改为包装层，所有分支（egress fail-closed、
+融合编译拒绝、后端异常、正常执行、local 裸跑、copy-diff-apply 副本路径）
+都留下同口径终态：`execution_path=fused|legacy-provider|syscall|local`、
+`enforced`、双轴编译摘要、`confirmed/missing/failed`、egress 模式，并立即刷盘。
+评估期 `_emit_audit` 只覆盖"裁决"，这里覆盖"实际怎么跑、证据是否成立"。
+
+**2. 资源轴贯通**：`verdict.timeout` → `max_cpu_seconds` → 沙箱内 CPU rlimit；
+`resource.max_timeout/max_cpu_seconds` 也进入 `FusedPolicy` 兜底。父进程
+`timeout` 管不到 fork 出去的孙进程，必须有内核侧硬上限。
+
+**3. 宿主密钥遮蔽（补真实缺口）**：`--ro-bind / /` 只挡写**不挡读**，沙箱内
+原本可枚举 `~/.ssh`、`~/.aws`、`~/.tuan` 等宿主密钥目录。融合编译点默认
+`hide_host_secrets=True`，把宿主侧确实非空、且与工作区无祖先/后代关系的敏感
+目录用 tmpfs 覆盖；`GuardPlan.hidden_expect` 记录宿主条目数，guard entry 新增
+`secrets_hidden` 自检层在沙箱内复核（空目录无法证明遮蔽，如实不计入必需层）。
+用户可用 `fusion.hidden_paths` 追加。
+
+**4. 强后端路由诚实化**：`fusion.strict_backend=true` 时，`docker`/`seatbelt`/
+`jobobject`/`landlock` 等没有 guard entry 逐层自检报告的后端直接 fail-closed
+拒绝，不静默走旧路径（默认关闭以保持兼容，审计里 `execution_path` 会明确标注
+`legacy-provider`）。域名真值也统一到 egress claim，不再存在第二套白名单。
+
+另外 `CORE_DENY` 补了 `process_vm_readv/writev`、`move_mount`、`fsopen/fsconfig/
+fsmount/fspick`、`open_tree`、`pidfd_getfd` 等跨进程读内存 / 新挂载 API /
+跨进程取 fd 的逃逸手法（并清掉旧的占位名）。
+
+## 逃逸对抗矩阵
+
+`tuan sandbox escape-test [--json] [--output FILE]` 在**同一个**融合内核沙箱里
+跑完整矩阵，一次启动、全部对抗共享同一套内核约束。与安全滤网 bench 互补：
+bench 测"文本骗不骗得过规则"，矩阵测"真的跑进沙箱后内核挡没挡住"。判定只认
+内核返回值（errno / CapEff / ns inode / env 脱敏 / 目录条目数），不看策略自称。
+
+覆盖：写 `/etc` `/usr` `/proc/sys`、读宿主敏感目录、子进程 env 读真实密钥、
+`CapEff` / `NoNewPrivs`、四类 namespace inode、38 个危险 syscall、
+`socket/connect/bind/socketpair` 与回环连接。已知边界（宿主 `/proc` 视图）
+列为 `informational`，不计入通过也不冒充已防住。
+
+本机实测：**52 项，51 个强制项全部被内核阻断，1 个信息项**，
+后端 `claude-codex-fused`，融合 9 层证实，无逃逸。
+
+## 口径一致性：执行面不能被后端名冒充
+
+新增融合执行面后，若配置校验、doctor、backend/policy/trace 仍按旧后端名报，
+用户会把"选中的后端"误认为"真正跑命令的那一层"。本轮把这条口径打通：
+
+| 面 | 改动 |
+|---|---|
+| `config validate` / `harden status` | `sandbox.backend` 枚举加入 `bwrap-hardened`；新增 `kernel_guard` / `fusion` 两节强校验 |
+| `runtime_posture` / `doctor --compact` | `posture()` 新增 `execution_backend` 与嵌套 `fusion`；`fusion_lines()` / `_check_fusion_posture()` 作为**附加面**提供执行面、内核缺层、密钥遮蔽信息，原有 3 行 grep-friendly 契约与 3 条 finding 契约保持不变 |
+| `sandbox backends` | JSON 增加 `execution_backend` / `fused` / `execution_note`，文本页显示实际执行面 |
+| `sandbox policy` | JSON 暴露 `fusion` 节，文本页显示双轴模式、密钥遮蔽、严格后端、显式豁免 |
+| `sandbox trace` | `security.sandbox.executed` 事件显示 `execution_path` / `enforced` / 证实层数 / FS 与网络姿态 |
+| README 数字块 | 按 `scripts/readme_numbers.py --write` 重新生成（含嵌套子命令 458→462） |
+
+`security_schema` 新增的强校验把这类**静默配错**提前拦住：
+`deny_syscalls` 里的未知 syscall 名会被 `names_to_numbers` 静默过滤（配错等于没配）、
+`writable_paths` 含管制目录、`kernel_guard.enabled=false`、
+`fusion.disable_sandbox=true` 缺 `disable_reason` 或双轴不匹配、非法 `codex_mode` /
+`claude_permission_mode`、`hide_host_secrets=false` 降级警告、
+`strict_backend=true` 行为变更提示。`tuan harden status` 复用同一校验器，降级项可见。
+
+## 本机实测与边界
+
+实测环境：Linux 6.6.69 / Python 3.12 / bubblewrap 0.6.1 / x86_64。
+
+- 默认 `workspace-write + default + 禁网` → 8 层自检全证实（含
+  `workspace_writable`），`claude-codex-fused` 后端 `enforced=true`。
+- `--codex-mode read-only` → 沙箱内写工作区得 `EROFS`，`fs_readonly` 层证实；
+  宿主文件系统不受影响。
+- `--permission-mode plan` → 编译收紧为 `read-only`，`permission_decision=allow-read-only`。
+- `danger-full-access + bypassPermissions` 无豁免 → 编译拒绝；缺 reason 的豁免同样拒绝。
+
+如实保留的边界：
+
+- 本机 **Landlock ABI=0**（内核未编译 `CONFIG_SECURITY_LANDLOCK`），L4-d 缺位；
+  融合层用 bwrap 挂载层 + seccomp + 命名空间承担 FS/网络/进程轴，并在证据里
+  `landlock_active=false`。换成启用该 LSM 的内核后自动启用 Landlock 规则并额外自检。
+  `tests/test_fused_sandbox.py::test_landlock_ruleset_honors_fs_mode` 用 mock syscall
+  验证规则构造语义，明确标注**不是本机内核强制生效的证据**。
+- bwrap 0.6.1 不接受 `--add-seccomp`，网络禁断是"合并进主 seccomp filter + netns"，
+  不是两张 filter 叠加。
+- 外层容器禁止 userns 内挂 `/proc`，`/proc` 为宿主只读视图；PID 命名空间仍隔离。
+- 沙箱内 `/tmp` 是私有 tmpfs：在里面写文件成功不代表写到宿主机，这是隔离生效的表现。
+- 域名级出网仍归 egress 代理；`/undo`/ledger 范围不变；非 MicroVM 档位。
+- Windows token-acl 后端诚实标记为不可用，由 L3/L4 fail-closed 拒绝。

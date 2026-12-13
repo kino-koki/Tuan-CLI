@@ -10,6 +10,8 @@
 | [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（由契约脚本生成，勿手改） |
 | [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围与 deprecation 流程 |
 | [effects.md](effects.md) | 按后果判定的效应层 |
+| [kernel-guard.md](kernel-guard.md) | L4 内核强制层：namespaces / seccomp-bpf / Landlock / caps 与逐层自检 |
+| [fused-sandbox.md](fused-sandbox.md) | Claude Code × Codex 融合内核沙箱：双轴编译、密钥遮蔽、审计闭环与逃逸对抗矩阵 |
 
 ## 治理 / 可信度
 
