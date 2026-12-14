@@ -347,11 +347,19 @@ def _sandbox_trace(args: Any) -> int:
     limit = int(getattr(args, "limit", 20) or 20)
 
     records: list[dict[str, Any]] = []
+    chain: dict[str, Any] = {"ok": True, "has_chain": False,
+                             "reason": "总线不可用", "lines": 0}
     # 优先持久总线 (~/.tuan/security-audit.jsonl)
     try:
-        from ..core.security_bus import get_security_bus
+        from ..core.security_bus import get_security_bus, verify_audit_chain
 
         bus = get_security_bus()
+        # 离线核验整条持久化审计链 (改行/删行/重排/序号跳变都会显形)
+        try:
+            p = getattr(bus, "_persist_path", None) or (home_dir() / "security-audit.jsonl")
+            chain = verify_audit_chain(p)
+        except Exception as exc:  # noqa: BLE001 - 校验失败不反噬回读
+            chain = {"ok": False, "has_chain": False, "reason": f"校验异常: {type(exc).__name__}"}
         events = bus.get_events(limit=limit)
         for ev in events:
             payload = ev.to_dict().get("payload", {}) or {}
@@ -397,6 +405,7 @@ def _sandbox_trace(args: Any) -> int:
         sys.stdout.write(json.dumps({
             "records": records,
             "count": len(records),
+            "chain": chain,
         }, ensure_ascii=False, indent=2) + "\n")
         return 0
 
@@ -429,8 +438,13 @@ def _sandbox_trace(args: Any) -> int:
                 f"plan={r.get('plan_digest') or '-'}"
                 f"{' [red]终态拒绝[/red]' if r.get('terminal_refusal') else ''}[/dim]")
 
+    mark = "[green]✓[/green]" if chain.get("ok") else "[red]✗[/red]"
+    console.print(f"\n  审计链: {mark} {chain.get('lines', 0)} 行"
+                  f"{'  head=' + str(chain.get('head', ''))[:12] if chain.get('has_chain') else ''}"
+                  + (f"  [red]{chain.get('reason', '')}[/red]" if chain.get("reason") else ""))
     console.print("\n[dim]说明: 记录来自 SecurityEventBus (持久) 或 SecurityAuditor (内存); "
-                  "sandbox assess 主动触发裁决, 实际执行终态由 sandbox.executed 事件给出[/dim]")
+                  "sandbox assess 主动触发裁决, 实际执行终态由 sandbox.executed 事件给出; "
+                  "审计链离线核验改行/删行/重排[/dim]")
     return 0
 
 
