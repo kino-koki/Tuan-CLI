@@ -174,6 +174,8 @@ class FusedPlan:
                 "required_layers": list(self.guard_plan.required_layers),
                 "plan_digest": self.guard_plan.plan_digest,
                 "declared_deny_count": len(self.guard_plan.deny_syscall_nrs),
+                "proxy_only": self.guard_plan.proxy_only,
+                "proc_pids_covered": len(self.guard_plan.hidden_proc_pids),
                 "audit": list(self.audit)}
 
 
@@ -255,18 +257,33 @@ def compile_policy(policy: FusedPolicy, argv: list[str], workspace: str,
     else:
         permission_decision = "allow"
 
-    deny = list(policy.deny_syscalls or [])
+    deny = list(policy.deny_syscalls or os_guard.CORE_DENY)
     req = list(policy.require_layers or [])
     if verdict_require_layers:
         req = sorted(set(req) | set(verdict_require_layers))
-    if policy.allowed_domains and network:
-        # 域名级过滤由 egress 代理负责, 内核层只提供 netns 边界; 如实记录
-        audit.append({"axis": "network", "note":
-                      "域名白名单由 egress 代理层执行, 内核层提供 namespace/seccomp 边界"})
+    kernel_proxy_only = bool(policy.allowed_domains and network)
+    if kernel_proxy_only:
+        # 白名单轴放行 AF_UNIX 后, fd 传递是剩下的绕过面: 把 SCM_RIGHTS 相关
+        # syscall 整类并入拒绝集, 让展示计划与执行计划在同一份真值上。
+        deny = sorted(set(deny) | set(os_guard.FD_PASS_DENY))
+        audit.append({"axis": "kernel", "action": "scm_rights_blocked_kernel",
+                      "count": len(os_guard.FD_PASS_DENY),
+                      "reason": "经典 BPF 看不到 cmsg; 整类拒绝 recvmsg/sendmsg/"
+                                "recvmmsg/sendmmsg 以封住 fd 传入绕过面"})
+        # 域名白名单不再只是用户态约定: 内核 seccomp 条件规则拒绝
+        # AF_INET/AF_INET6 socket 创建, 只放行 AF_UNIX 到本地代理。
+        audit.append({"axis": "network", "action": "proxy_only_kernel",
+                      "reason": "域名白名单由 egress 代理执行域名判定; "
+                                "内核层以条件 seccomp 阻断一切非 AF_UNIX 直连",
+                      "domains": list(policy.allowed_domains)[:20]})
 
     hidden = (resolve_hidden_paths(workspace, policy.hidden_paths)
               if policy.hide_host_secrets else
               list(policy.hidden_paths))
+    # 不能挂独立 /proc 时, 在宿主侧取一次 pid 快照供 provider 逐个 tmpfs 覆盖;
+    # 与 hidden_paths 一样由编译点单一决定, plan/profile/挂载/自检共用一份真值。
+    proc_pids = (os_guard.stable_host_proc_pids()
+                 if not caps.proc_mount else [])
     guard_plan = os_guard.make_plan(
         argv, workspace, network=network, caps=caps,
         max_memory_mb=policy.max_memory_mb,
@@ -276,6 +293,8 @@ def compile_policy(policy: FusedPolicy, argv: list[str], workspace: str,
         selftest=policy.selftest,
         fs_mode=fs_mode,
         hidden_paths=hidden or None,
+        proxy_only=kernel_proxy_only,
+        hidden_proc_pids=proc_pids or None,
     )
     profile = SandboxProfile(
         network=network,
@@ -290,11 +309,18 @@ def compile_policy(policy: FusedPolicy, argv: list[str], workspace: str,
         selftest=policy.selftest,
         fs_mode=fs_mode,
         hidden_paths=list(guard_plan.hidden_paths),
+        proxy_only=kernel_proxy_only,
+        hidden_proc_pids=list(guard_plan.hidden_proc_pids),
     )
     if guard_plan.hidden_paths:
         audit.append({"axis": "fs", "action": "host_secrets_hidden",
                       "count": len(guard_plan.hidden_paths),
                       "reason": "只读根不挡读, 用 tmpfs 覆盖宿主非空敏感目录"})
+    if guard_plan.hidden_proc_pids:
+        audit.append({"axis": "kernel", "action": "host_proc_view_hidden",
+                      "count": len(guard_plan.hidden_proc_pids),
+                      "reason": "无独立 /proc 挂载, 用 tmpfs 覆盖宿主 pid 快照; "
+                                "沙箱自身新 pid 目录仍可见(如实边界)"})
     audit.append({"axis": "kernel", "backend": "bwrap-hardened",
                   "required_layers": list(guard_plan.required_layers),
                   "landlock_abi": caps.landlock_abi,
@@ -419,6 +445,12 @@ class FusedKernel:
             "deny_syscalls_verified": "deny_syscalls_verified" in confirmed,
             "declared_deny_count": len(plan.guard_plan.deny_syscall_nrs),
             "plan_integrity": "plan_integrity" in confirmed,
+            "proxy_only": plan.guard_plan.proxy_only,
+            "proxy_only_verified": "proxy_only_verified" in confirmed,
+            "proc_view_hidden": "proc_view_hidden" in confirmed,
+            "proc_pids_covered": len(plan.guard_plan.hidden_proc_pids),
+            "scm_rights_blocked": "scm_rights_blocked" in confirmed,
+            "fd_pass_denied": len(os_guard.FD_PASS_DENY) if plan.guard_plan.proxy_only else 0,
         }
         claude = {
             "permission_mode": plan.claude_permission_mode,

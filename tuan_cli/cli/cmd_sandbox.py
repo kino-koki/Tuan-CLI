@@ -527,6 +527,11 @@ def _sandbox_exec(args: Any) -> int:
         overrides["codex_mode"] = args.codex_mode
     if getattr(args, "permission_mode", None):
         overrides["claude_permission_mode"] = args.permission_mode
+    domains = list(getattr(args, "allowed_domains", None) or [])
+    if domains:
+        overrides["allowed_domains"] = domains
+        # 白名单只在"放行网络"时才有意义; 仍受 verdict.network (滤网裁决) 约束
+        network = True
     forced = Verdict(Action.ISOLATE, layer="kernel-cli", isolate=True,
                      network=network and verdict.network,
                      backend="bwrap-hardened", enforced=True,
@@ -574,7 +579,12 @@ def _sandbox_fused(args: Any) -> int:
 
     mgr = _build_sandbox()
     caps = os_guard.probe_capabilities()
-    raw = (mgr.policy.get("fusion") or {})
+    raw = dict(mgr.policy.get("fusion") or {})
+    domains = list(getattr(args, "allowed_domains", None) or [])
+    if domains:
+        raw["allowed_domains"] = domains
+        # 显式 CLI 意图: 测白名单路径必须放行网络 (默认仍为禁网)
+        raw["network"] = True
     fpolicy = FusedPolicy.from_config(raw, resource=mgr.policy.get("resource", {}))
     kernel = FusedKernel(caps)
     ws = os.getcwd()
@@ -609,7 +619,9 @@ def _sandbox_fused(args: Any) -> int:
     console.print(f"    Codex : fs={ev['codex_axis']['effective_fs_mode']} "
                   f"fs证实={ev['codex_axis']['fs_layer_confirmed']} "
                   f"seccomp证实={ev['codex_axis']['seccomp_confirmed']} "
-                  f"landlock_abi={ev['codex_axis']['landlock_abi']}")
+                  f"landlock_abi={ev['codex_axis']['landlock_abi']} "
+                  f"net={ev['codex_axis'].get('net_denied_mode') or '-'} "
+                  f"proxy_only证实={ev['codex_axis'].get('proxy_only_verified', False)}")
     console.print(f"    Claude: sandbox={ev['claude_axis']['sandbox_backend']} "
                   f"必需={ev['claude_axis']['sandbox_required']} "
                   f"ns数={len(ev['claude_axis']['namespaces'])}")

@@ -464,8 +464,14 @@ def register_safety_cli(sub: Any) -> None:
     sbe.add_argument("--permission-mode",
                      choices=["default", "acceptEdits", "plan", "bypassPermissions"],
                      default=None, help="Claude 权限轴 (覆盖融合策略, 只可收紧)")
+    sbe.add_argument("--allowed-domain", action="append", default=None,
+                     dest="allowed_domains",
+                     help="域名白名单 (可多次; 触发内核 proxy-only 条件 seccomp)")
     sbe.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
     sbf = sbsub.add_parser("fused", help="Claude Code × Codex 融合内核沙箱: 双轴策略与证据")
+    sbf.add_argument("--allowed-domain", action="append", default=None,
+                     dest="allowed_domains",
+                     help="域名白名单 (可多次; 触发内核 proxy-only 条件 seccomp)")
     sbf.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
     sbe2 = sbsub.add_parser("escape-test", help="真实内核沙箱逃逸对抗矩阵 (可复现)")
     sbe2.add_argument("--timeout", type=float, default=90, help="超时秒 (默认 90)")

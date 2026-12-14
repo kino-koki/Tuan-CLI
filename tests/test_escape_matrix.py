@@ -88,13 +88,21 @@ def test_real_escape_matrix_no_escapes():
 
 
 @pytest.mark.slow
-def test_escape_matrix_reports_proc_view_as_informational():
-    """外层容器禁止 userns 内挂 /proc 时, 宿主 /proc 视图是已知边界,
-    报告必须如实列为信息项而不是冒充已防住。"""
+def test_escape_matrix_reports_proc_view_as_enforced():
+    """宿主 /proc/1 视图已从信息项升级为内核挂载层强制项。
+
+    历史: 外层容器禁 --proc 时 /proc 是宿主只读视图, 只能如实列信息项。
+    现在编译点用 tmpfs 覆盖常驻的 /proc/1, guard entry 在沙箱内复核,
+    所以这一项必须真 PASS; 拿不到覆盖能力时才由矩阵如实降回 INFO。
+    """
     caps = os_guard.probe_capabilities(force=True)
     if not caps.available:
         pytest.skip("本机无内核强制后端")
     r = run_escape_matrix(timeout=90)
     proc = next(c for c in r["cases"] if c["id"] == "proc1_view")
-    assert proc["verdict"] == "INFO"
-    assert proc["evidence"].get("informational")
+    if caps.proc_mount or r["kernel"].get("proc_pids_covered"):
+        assert proc["verdict"] == "PASS"
+        assert proc["evidence"].get("cmdline_readable") is False
+        assert "proc_view_hidden" in r["kernel"]["confirmed"]
+    else:
+        assert proc["verdict"] == "INFO"

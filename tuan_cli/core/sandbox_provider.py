@@ -89,6 +89,10 @@ class SandboxProfile:
     fs_mode: str = "workspace-write"
     # 宿主敏感路径: 用 tmpfs 覆盖, 阻断"只读根仍能读宿主密钥"的缺口
     hidden_paths: list[str] = field(default_factory=list)
+    # 域名白名单 → 内核只允许 AF_UNIX socket (本地代理), 禁 AF_INET/AF_INET6 直连
+    proxy_only: bool = False
+    # 宿主 /proc 快照 pid: 外层容器禁止 --proc 时逐个 tmpfs 覆盖
+    hidden_proc_pids: list[str] = field(default_factory=list)
 
 
 class SandboxProvider(abc.ABC):
@@ -193,8 +197,14 @@ class HardenedBwrapSandbox(SandboxProvider):
         cmd += ["--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dev", "/dev"]
         if caps.proc_mount:
             cmd += ["--proc", "/proc"]     # 独立 PID 命名空间视图, 隐藏宿主进程
-        # 外层容器常禁 userns 内 mount proc; 此时 /proc 是只读宿主视图,
-        # 由 helper 自检确认仍可读取自身 status/ns, 并在 evidence 中如实标注。
+        # 外层容器常禁 userns 内 mount proc; 此时 /proc 是只读宿主视图。
+        # 用宿主侧快照逐个 tmpfs 覆盖 /proc/<pid>, 让宿主进程 cmdline 不可读;
+        # /proc/self 与 /proc/self/ns/* 不受影响 (helper 自检仍可做)。
+        # 沙箱自身新起的 pid 目录仍会出现 —— 如实记为边界, 不冒充彻底隐藏。
+        if not caps.proc_mount:
+            for pid in profile.hidden_proc_pids:
+                if str(pid).isdigit():
+                    cmd += ["--tmpfs", f"/proc/{pid}"]
         # Codex FS 轴在挂载层就落地: read-only 时工作区也 ro-bind,
         # 即使内核没有 Landlock 也由内核 mount 强制, 不是策略文本自称。
         if profile.fs_mode == "read-only":
@@ -275,6 +285,22 @@ class HardenedBwrapSandbox(SandboxProvider):
         merged_net = (not profile.network) and not caps.add_seccomp_fd
         if merged_net:
             deny = sorted(set(deny) | set(guard.NET_DENY))
+        # 域名白名单路径: 内核层只允许 AF_UNIX socket, AF_INET/AF_INET6 直连
+        # 在 syscall 层被 EACCES 拒绝, 用户态代理不再是"可绕过的环境变量约定"。
+        proxy_only = bool(profile.network and (
+            profile.proxy_only or profile.allowed_domains))
+        socket_nr = guard.SYSCALL["socket"]
+        # 独立 filter 可用时不动主拒绝集; 否则并入主 filter (socket 走参数检查块)
+        proxy_in_main = proxy_only and not caps.add_seccomp_fd
+        if proxy_in_main:
+            deny = sorted(set(deny) | {"socket"})
+        if proxy_only:
+            # 封住 SCM_RIGHTS fd 传递面; 与 scm_rights_blocked 自检层配套
+            deny = sorted(set(deny) | set(guard.FD_PASS_DENY))
+        # 宿主 /proc 视图遮蔽: 融合编译点已写入 profile.hidden_proc_pids;
+        # 非融合(legacy)路径由这里兜底在宿主侧取快照, 保证 plan 与挂载一致。
+        proc_pids = list(profile.hidden_proc_pids) or (
+            guard.stable_host_proc_pids() if not caps.proc_mount else [])
         plan = guard.make_plan(
             argv, ws_abs, network=profile.network, caps=caps,
             max_memory_mb=profile.max_memory_mb,
@@ -284,7 +310,13 @@ class HardenedBwrapSandbox(SandboxProvider):
             selftest=profile.selftest,
             fs_mode=profile.fs_mode,
             hidden_paths=list(profile.hidden_paths or []),
+            proxy_only=proxy_only,
+            hidden_proc_pids=proc_pids,
         )
+        # _build 从 profile 读挂载清单, 用 replace 保证与 plan 同一份快照
+        import dataclasses
+        profile = dataclasses.replace(profile,
+                                      hidden_proc_pids=list(plan.hidden_proc_pids))
         files: list[Any] = []
         fds: list[int] = []
         plan_dir = tempfile.mkdtemp(prefix="tuan-guard-plan-")
@@ -295,14 +327,22 @@ class HardenedBwrapSandbox(SandboxProvider):
             # arch_const 必须与 syscall 编号表同架构 (caps.audit_arch 由探测给出),
             # 不能靠 build_bpf 的 x86_64 默认值在别的架构上静默错配。
             arch_const = caps.audit_arch or guard.AUDIT_ARCH_X86_64
-            f1, fd1 = guard.open_bpf_file(guard.names_to_numbers(deny),
-                                          arch_const=arch_const)
+            f1, fd1 = guard.open_bpf_file(
+                guard.names_to_numbers(deny), arch_const=arch_const,
+                socket_domain_deny=proxy_in_main)
             files.append(f1); fds.append(fd1)
             if not profile.network and caps.add_seccomp_fd:
                 f2, fd2 = guard.open_bpf_file(
                     guard.names_to_numbers(guard.NET_DENY),
                     deny_action=guard.SECCOMP_RET_ERRNO | guard.EACCES,
                     arch_const=arch_const)
+                files.append(f2); fds.append(fd2)
+            elif proxy_only and caps.add_seccomp_fd:
+                # 独立条件 filter: 只拦 socket, 且只对非 AF_UNIX 的 domain 拒绝
+                f2, fd2 = guard.open_bpf_file(
+                    [socket_nr],
+                    deny_action=guard.SECCOMP_RET_ERRNO | guard.EACCES,
+                    arch_const=arch_const, socket_domain_deny=True)
                 files.append(f2); fds.append(fd2)
             cmd = self._build(argv, plan.workspace, profile, plan_path, fds)
             sandbox_env = self._sanitize_env(env)
@@ -317,8 +357,12 @@ class HardenedBwrapSandbox(SandboxProvider):
             evidence["audit_arch"] = f"0x{arch_const:X}"
             evidence["syscall_arch"] = guard.SYSCALL_ARCH
             evidence["net_denied_mode"] = (
-                "separate_filter" if len(fds) > 1 else
-                ("merged_filter+netns" if merged_net else "netns_only_or_allowed"))
+                "proxy_only_kernel" if proxy_only else
+                ("separate_filter" if len(fds) > 1 else
+                 ("merged_filter+netns" if merged_net else "netns_only_or_allowed")))
+            evidence["proxy_only"] = proxy_only
+            evidence["proc_pids_covered"] = len(plan.hidden_proc_pids)
+            evidence["proc_mount"] = bool(caps.proc_mount)
             evidence["namespaces"] = (report or {}).get("ns", {})
             err = ""
             if not enforced:

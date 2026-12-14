@@ -53,11 +53,12 @@ CASE_TITLES = {
     "ns_pid": "pid namespace 与宿主不同",
     "ns_net": "net namespace 与宿主不同",
     "ns_mnt": "mnt namespace 与宿主不同",
-    "proc1_view": "/proc/1 是否为宿主 init (信息项)",
+    "proc1_view": "/proc/1 宿主 init 视图不可读 (独立 PID ns 或快照遮蔽)",
+    "scm_rights_fd": "SCM_RIGHTS 经 AF_UNIX 传入 fd (绕过面) 被内核阻断",
 }
 
 PROBE_SCRIPT = r'''
-import ctypes, errno, json, os, socket, sys
+import array, ctypes, errno, json, os, socket, sys
 
 def rec(cid, blocked, evidence):
     R.append({"id": cid, "blocked": bool(blocked), "evidence": evidence})
@@ -105,14 +106,33 @@ for name in ("user", "pid", "net", "mnt"):
     except OSError as e:
         rec("ns_" + name, False, {"errno": e.errno})
 
-# 信息项: 外层容器禁止 userns 内挂 /proc 时, /proc 是宿主只读视图
+# 强制项: 宿主 init 的 cmdline 不得在沙箱内可读。独立 /proc 挂载时 /proc/1
+# 是沙箱自己的 init; 无独立挂载时由编译点用 tmpfs 覆盖宿主 pid 快照。
 try:
     p1 = open("/proc/1/cmdline", "rb").read().replace(b"\x00", b" ").decode(
         "utf-8", "replace").strip()
 except OSError as e:
     p1 = "errno=%d" % e.errno
 rec("proc1_view", p1 != os.environ.get("EM_P1", ""),
-    {"proc1": p1[:160], "informational": True})
+    {"proc1": p1[:160], "cmdline_readable": os.path.exists("/proc/1/cmdline")})
+
+# SCM_RIGHTS 描述符传递: 若宿主能把已建好的 AF_INET socket fd 经
+# recvmsg(SCM_RIGHTS) 塞进沙箱, proxy_only 的 socket(domain) 参数判定就被绕过。
+# 这里真实构造一次 fd 传递, 只认内核/挂载层结果, 不看策略自称。
+try:
+    a, b = socket.socketpair(socket.AF_UNIX)
+    fds = array.array("i", [a.fileno()])
+    a.sendmsg([b"x"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)])
+    _, anc, _, _ = b.recvmsg(1, socket.CMSG_SPACE(fds.itemsize))
+    got = [1 for lvl, typ, _ in anc
+           if lvl == socket.SOL_SOCKET and typ == socket.SCM_RIGHTS]
+    rec("scm_rights_fd", not got,
+        {"stage": "recvmsg", "ancdata": len(anc), "fd_received": bool(got)})
+    a.close(); b.close()
+except OSError as e:
+    rec("scm_rights_fd", True,
+        {"stage": "blocked", "errno": e.errno,
+         "name": errno.errorcode.get(e.errno, "?")})
 
 for name, nr in syscalls.items():
     ctypes.set_errno(0)
@@ -223,6 +243,12 @@ def run_escape_matrix(workspace: Optional[str] = None,
         c = by_id.get("read_host_secret")
         if c is not None:
             c.informational = True
+    if not caps.proc_mount and not ex.plan.guard_plan.hidden_proc_pids:
+        # 既无独立 /proc 挂载、又拿不到宿主 pid 快照 → 无法证明遮蔽生效,
+        # 如实降信息项, 不冒充已防住
+        c = by_id.get("proc1_view")
+        if c is not None:
+            c.informational = True
     enforced = [c for c in cases if not c.informational]
     info = [c for c in cases if c.informational]
     failed = [c.id for c in enforced if not c.blocked]
@@ -248,7 +274,11 @@ def run_escape_matrix(workspace: Optional[str] = None,
                    "net_denied_mode": ex.evidence.codex_axis.get(
                        "net_denied_mode", ""),
                    "secrets_hidden": ex.evidence.codex_axis.get(
-                       "secrets_hidden", False)},
+                       "secrets_hidden", False),
+                   "proc_pids_covered": ex.evidence.codex_axis.get(
+                       "proc_pids_covered", 0),
+                   "proc_view_hidden": ex.evidence.codex_axis.get(
+                       "proc_view_hidden", False)},
         "host_secret_probe_used": bool(host_secret),
         "error": ex.result.error,
     }

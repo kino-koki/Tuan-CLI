@@ -60,6 +60,8 @@ AUDIT_ARCH_AARCH64 = 0xC00000B7
 
 # seccomp_data: {int nr; u32 arch; u64 instruction_pointer; u64 args[6];}
 _OFF_NR, _OFF_ARCH = 0, 4
+_OFF_ARG0_LO = 16        # args[0] 低 32 位; 高 32 位在 20 (小整数 domain 用不到)
+AF_UNIX, AF_INET, AF_INET6 = 1, 2, 10
 
 # seccomp filter 的架构单一真值: BPF 的 AUDIT_ARCH 常量与 syscall 编号表必须
 # 成对匹配。只有拿到了对应架构的编号表, 才允许装 denylist filter —— 否则
@@ -115,6 +117,10 @@ SYSCALL: dict[str, int] = {
     "move_mount": 429, "fsopen": 430, "fsconfig": 431,
     "fsmount": 432, "fspick": 433, "open_tree": 437,
     "pidfd_getfd": 438,
+    # SCM_RIGHTS 描述符传递: 经典 BPF 看不到 cmsg 内容, 只能在 syscall 层
+    # 整类拒绝, 否则宿主侧可把已建好的 AF_INET socket fd 经 recvmsg 塞进沙箱,
+    # 绕过 proxy_only 的 socket(domain) 参数判定。
+    "recvmsg": 47, "sendmsg": 46, "recvmmsg": 299, "sendmmsg": 307,
 }
 
 # 默认内核危险 syscall 拒绝集 (可用配置收紧/放宽, 但只能往"更多拒绝"方向)
@@ -134,6 +140,12 @@ CORE_DENY: tuple[str, ...] = (
 NET_DENY: tuple[str, ...] = (
     "socket", "connect", "bind", "listen", "accept", "accept4",
     "sendto", "recvfrom", "socketpair",
+)
+# 仅 proxy_only 轴追加: 封住 SCM_RIGHTS fd 传递面。经典 BPF 无法解引用
+# cmsg 用户态内存, 所以不试图"只拦带 SCM_RIGHTS 的 recvmsg", 而是整类拒绝;
+# AF_UNIX 通道仍可用 read/write/send/recv/sendto/recvfrom, 不受影响。
+FD_PASS_DENY: tuple[str, ...] = (
+    "recvmsg", "sendmsg", "recvmmsg", "sendmmsg",
 )
 
 # ---------------------------------------------------------------- 常量: landlock
@@ -314,23 +326,40 @@ _CAP_CACHE: Optional[KernelCapabilities] = None
 
 # ---------------------------------------------------------------- seccomp BPF
 def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
-              deny_action: int = SECCOMP_RET_ERRNO | EPERM) -> bytes:
+              deny_action: int = SECCOMP_RET_ERRNO | EPERM,
+              socket_domain_deny: bool = False) -> bytes:
     """构造 classic BPF: arch 校验 → 逐条 denylist → ALLOW / 拒绝。
 
-    指令布局 (跳转偏移相对下一条指令):
+    指令布局 (跳转偏移相对下一条指令)::
+
         0  LD  arch
         1  JEQ arch_const, jt=1(跳过 KILL), jf=0(落到 KILL)
         2  RET KILL_PROCESS
         3  LD  nr
-        4..4+n-1  JEQ <nr>, jt=<到 DENY 的距离>
+        4..4+n-1  JEQ <nr>, jt=<到 DENY / ARGCHK 的距离>
         4+n  RET ALLOW
         5+n  RET deny_action
+        --- 仅 socket_domain_deny=True 且 socket 在 denylist 时 ---
+        6+n  LD  args[0] 低 32 位 (socket 的 domain)
+        7+n  JEQ AF_UNIX, jt=0(到 ALLOW2), jf=1(跳到 DENY2)
+        8+n  RET ALLOW
+        9+n  RET deny_action
+
+    ``socket_domain_deny`` 把"域名白名单"从用户态约定抬到内核强制:
+    沙箱内只能建 AF_UNIX socket (连本地代理), AF_INET/AF_INET6 以及其它
+    domain 一律被内核拒绝, 直连出网在 syscall 层就不可能。BPF 跳转只能向后,
+    所以 ALLOW 必须在参数检查块之前再补一条, 不能回跳。
     """
     nums = sorted({int(n) for n in blocked})
     n = len(nums)
 
     def ins(code: int, jt: int, jf: int, k: int) -> bytes:
         return struct.pack("<HBBI", code, jt, jf, k)
+
+    socket_nr = SYSCALL.get("socket")
+    argchk = bool(socket_domain_deny and socket_nr is not None
+                  and socket_nr in nums)
+    s = nums.index(socket_nr) if argchk else -1
 
     prog = [
         ins(_LD_W_ABS, 0, 0, _OFF_ARCH),
@@ -339,9 +368,17 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
         ins(_LD_W_ABS, 0, 0, _OFF_NR),
     ]
     for i, nr in enumerate(nums):
-        prog.append(ins(_JEQ_K, n - i, 0, nr))   # 命中 → 5+n (DENY)
-    prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))
-    prog.append(ins(_RET_K, 0, 0, deny_action))
+        # DENY 在 5+n, 当前指令下一条是 5+i → 偏移 n-i
+        # ARGCHK 在 6+n → 偏移 n+1-i
+        jt = (n + 1 - i) if (argchk and i == s) else (n - i)
+        prog.append(ins(_JEQ_K, jt, 0, nr))
+    prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))     # 4+n
+    prog.append(ins(_RET_K, 0, 0, deny_action))           # 5+n
+    if argchk:
+        prog.append(ins(_LD_W_ABS, 0, 0, _OFF_ARG0_LO))   # 6+n
+        prog.append(ins(_JEQ_K, 0, 1, AF_UNIX))           # 7+n
+        prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW)) # 8+n
+        prog.append(ins(_RET_K, 0, 0, deny_action))       # 9+n
     return b"".join(prog)
 
 
@@ -350,10 +387,12 @@ def names_to_numbers(names: Iterable[str]) -> list[int]:
 
 
 def open_bpf_file(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
-                  deny_action: int = SECCOMP_RET_ERRNO | EPERM):
+                  deny_action: int = SECCOMP_RET_ERRNO | EPERM,
+                  socket_domain_deny: bool = False):
     """把 BPF 程序写进临时文件并返回 (file object, fd) —— 供 bwrap --seccomp FD 使用。"""
     f = tempfile.TemporaryFile()
-    f.write(build_bpf(blocked, arch_const=arch_const, deny_action=deny_action))
+    f.write(build_bpf(blocked, arch_const=arch_const, deny_action=deny_action,
+                      socket_domain_deny=socket_domain_deny))
     f.flush()
     f.seek(0)
     return f, f.fileno()
@@ -389,6 +428,12 @@ class GuardPlan:
     # 拒绝集的数字真值: guard entry 不复制 syscall 表, 直接用它做实探针,
     # 证明"声明要拒绝的 syscall 确实被内核 EPERM 拒绝", 而非只看 Seccomp:2。
     deny_syscall_nrs: dict[str, int] = field(default_factory=dict)
+    # 宿主 /proc 快照 pid: 外层容器禁止 --proc 时用 tmpfs 逐个覆盖,
+    # guard entry 在沙箱内复核 /proc/<pid>/cmdline 不可读。
+    hidden_proc_pids: list[str] = field(default_factory=list)
+    # 域名白名单 → 内核只允许 AF_UNIX socket, 阻断一切 AF_INET/AF_INET6 直连。
+    # 纳入 digest: 计划被换成"全通网络"必须能被自检发现。
+    proxy_only: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -430,7 +475,8 @@ def read_ns_ids() -> dict[str, str]:
 
 
 def default_required_layers(caps: KernelCapabilities, *, network: bool,
-                            fs_mode: str = "workspace-write") -> list[str]:
+                            fs_mode: str = "workspace-write",
+                            proxy_only: bool = False) -> list[str]:
     """本机"必须被自检证实"的层 —— 只列真正拿得到的, 不列拿不到的。
 
     fs_mode 是 Codex 轴的语义要求: read-only 必须证明工作区也不可写,
@@ -445,10 +491,36 @@ def default_required_layers(caps: KernelCapabilities, *, network: bool,
               "deny_syscalls_verified"]
     if not network:
         layers.append("network_denied")
+    elif proxy_only:
+        # 域名白名单路径: 内核层必须证实"直连被挡、AF_UNIX 代理通道仍在"
+        layers.append("proxy_only_verified")
+        # AF_UNIX 放行后, fd 传递是剩下的唯一绕过面 (宿主把已建好的
+        # AF_INET socket fd 经 SCM_RIGHTS 塞进来)。必须证实整类 syscall 被拒。
+        layers.append("scm_rights_blocked")
     if caps.landlock:
         layers.append("landlock")
     layers.append("fs_readonly" if fs_mode == "read-only" else "workspace_writable")
     return layers
+
+
+def stable_host_proc_pids() -> list[str]:
+    """可稳定覆盖的宿主 /proc pid 目录 (仅在不能挂独立 /proc 时使用)。
+
+    外层容器禁止 ``bwrap --proc`` 时, 沙箱内 /proc 是宿主只读视图。实测一次
+    ``/proc`` 全量 pid 快照逐个 ``--tmpfs`` 会因**短命 pid 目录在挂载前消失**
+    而让整个 bwrap 启动失败 ("Can't mkdir /proc/<pid>: No such file"), 且沙箱
+    自身新起的 pid 目录仍会出现 —— 全量快照既脆弱又不能证明彻底隐藏。
+
+    因此只覆盖常驻的宿主 init ``/proc/1``: 它是宿主视图里最有价值也最稳定的
+    目标, 由 guard entry 在沙箱内复核 cmdline 不可读。其余宿主 pid 与沙箱新
+    pid 目录仍可见, 如实记为边界, 不冒充"整个 /proc 已隔离"。
+    """
+    if not sys.platform.startswith("linux"):
+        return []
+    try:
+        return ["1"] if os.path.exists("/proc/1/cmdline") else []
+    except OSError:
+        return []
 
 
 def make_plan(argv: list[str], workspace: str, *, network: bool,
@@ -458,14 +530,19 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
               extra_required: Optional[list[str]] = None,
               selftest: bool = True,
               fs_mode: str = "workspace-write",
-              hidden_paths: Optional[list[str]] = None) -> GuardPlan:
+              hidden_paths: Optional[list[str]] = None,
+              proxy_only: bool = False,
+              hidden_proc_pids: Optional[list[str]] = None) -> GuardPlan:
     caps = caps or probe_capabilities()
     rl: dict[str, int] = {"core": 0, "nofile": 256, "nproc": 64}
     if max_memory_mb > 0:
         rl["as"] = max_memory_mb * 1024 * 1024
     if max_cpu_seconds > 0:
         rl["cpu"] = max_cpu_seconds
-    req = default_required_layers(caps, network=network, fs_mode=fs_mode)
+    # domain-allowlist 只在真的放行网络时才有意义; 禁网时维持 network_denied
+    proxy_only = bool(proxy_only and network)
+    req = default_required_layers(caps, network=network, fs_mode=fs_mode,
+                                  proxy_only=proxy_only)
     if extra_required:
         req = sorted(set(req) | set(extra_required))
     # 宿主侧先量一次: 只把"确实非空"的敏感路径列为必须证实层,
@@ -480,6 +557,12 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
             hidden_expect[os.path.abspath(p)] = n
     if hidden_expect:
         req = sorted(set(req) | {"secrets_hidden"})
+    # 只有在"确实不能挂独立 /proc"且宿主侧拿到快照时才要求证实,
+    # 避免在没有宿主视图的内核上凭空多一层无法核验的要求。
+    proc_pids = ([p for p in (hidden_proc_pids or []) if str(p).isdigit()]
+                 if not caps.proc_mount else [])
+    if proc_pids:
+        req = sorted(set(req) | {"proc_view_hidden"})
     deny_names = list(deny_syscalls or CORE_DENY)
     plan = GuardPlan(
         argv=list(argv), workspace=os.path.abspath(workspace),
@@ -493,6 +576,8 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
         hidden_paths=sorted(hidden_expect),
         hidden_expect=hidden_expect,
         deny_syscall_nrs={n: SYSCALL[n] for n in deny_names if n in SYSCALL},
+        proxy_only=proxy_only,
+        hidden_proc_pids=sorted(set(proc_pids), key=lambda x: int(x)),
     )
     # digest 对"未含 digest"的规范化 plan 计算, 与 write() 口径一致
     plan.plan_digest = compute_plan_digest(plan.to_dict())

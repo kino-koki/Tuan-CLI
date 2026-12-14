@@ -86,6 +86,12 @@ L0–L4 是**逐层收紧**的流水线；L4 之下才是真正的执行面。�
    - `landlock`：额外对 `/etc` 写探针验证 LSM 生效；
    - `fs_readonly` / `workspace_writable`：Codex FS 轴的实写探针；
    - `secrets_hidden`：宿主侧非空敏感目录在沙箱内复核为空；
+   - `proc_view_hidden`：宿主 `/proc` pid 快照（稳定的 `/proc/1`）在沙箱内
+     复核 `cmdline` 不可读；`/proc/self/status` 与 ns 视图仍在；
+   - `proxy_only_verified`（白名单轴）：AF_INET/AF_INET6 socket 被内核拒、
+     AF_UNIX 代理通道仍在；
+   - `scm_rights_blocked`（白名单轴）：`recvmsg/sendmsg/recvmmsg/sendmmsg`
+     确实在计划拒绝集内且每一个都被内核 EPERM/EACCES 拒绝；
    - `plan_integrity`：重算规范化 sha256 与宿主写入的 `plan_digest` 比对；
    - `deny_syscalls_verified`：对 `plan.deny_syscall_nrs` 里**每一个**声明拒绝的
      syscall 实探针，必须全部返回 EPERM/EACCES/ENOSYS（`Seccomp:2` 只证明有
@@ -109,6 +115,64 @@ L0–L4 是**逐层收紧**的流水线；L4 之下才是真正的执行面。�
 - 外层容器常禁 userns 内挂载 `/proc`，此时如实不挂并保留宿主只读 `/proc` 视图；
 - Windows `token-acl` 后端没有可核验的强制实现，改为**诚实不可用**，由 L3/L4
   fail-closed 拒绝，而不是宣称 enforced=True。
+
+## 条件 seccomp：域名白名单的内核强制
+
+`build_bpf(..., socket_domain_deny=True)` 在 nr denylist 之后追加参数检查块，
+读取 `seccomp_data.args[0]`（socket 的 domain，小端低 32 位在 offset 16）：
+
+```
+6+n  LD  args[0].lo
+7+n  JEQ AF_UNIX, jt=0(到 ALLOW2), jf=1(跳到 DENY2)
+8+n  RET ALLOW
+9+n  RET deny_action      # AF_INET / AF_INET6 / 其它 domain 一律拒绝
+```
+
+classic BPF 的跳转偏移无符号、只能向后，所以参数块前的 denylist 命中项直接
+跳到参数块，块内对 AF_UNIX 再补一条 `RET ALLOW`，绝不回跳。未启用该选项时
+指令布局与既有实现逐字节一致（`tests/test_proxy_only_kernel.py` 用纯 BPF
+解释器验证，不依赖内核）。
+
+由融合编译点在 `network_posture=domain-allowlist` 时置
+`GuardPlan.proxy_only`（纳入 digest），provider 装条件 filter（无
+`--add-seccomp` 时把 `socket` 并入主 filter），guard entry 用
+`proxy_only_verified` 层在沙箱内实测：AF_INET / AF_INET6 得 EPERM/EACCES，
+AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的是"任何非 AF_UNIX
+直连都不可能"，这比"设了代理环境变量"强，且不冒充已验证代理连通性。
+
+复现：`tuan sandbox fused --allowed-domain example.com --json` →
+`net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
+
+## SCM_RIGHTS fd 传递面：经典 BPF 看不到 cmsg，就整类拒绝
+
+白名单轴的条件 filter 只判定 `socket()` 的 `args[0]`（domain）。若宿主侧把
+一个已建好的 `AF_INET` socket fd 经 `recvmsg(SCM_RIGHTS)` 传入沙箱，fd 不经过
+`socket()`，参数判定就被绕过。经典 BPF 无法解引用 cmsg 用户态内存，因此不做
+"只拦带 SCM_RIGHTS 的 recvmsg" 这种没有内核依据的声明，改为
+`FD_PASS_DENY` 整类拒绝 `recvmsg/sendmsg/recvmmsg/sendmmsg`，仅在
+`kernel_proxy_only` 轴由编译点并入拒绝集，并由 `scm_rights_blocked` 层在
+沙箱内同时核验"声明进了拒绝集"与"内核真的拒绝"。
+
+代价如实写明：AF_UNIX 通道不能用 `sendmsg/recvmsg`（普通
+`read/write/send/recv/sendto/recvfrom` 仍可用）。逃逸矩阵的
+`scm_rights_fd` 项真实构造一次 fd 传递做对抗，本机为 `EPERM`。
+
+## 宿主 /proc 视图：只覆盖稳定目标，不冒充彻底隔离
+
+外层容器常禁 userns 内挂 `/proc` (`caps.proc_mount=false`)，此时 `--ro-bind / /`
+带来的 `/proc` 是**宿主只读视图**，沙箱内可枚举宿主进程。编译点调用
+`stable_host_proc_pids()` 给出可稳定覆盖的目标（常驻的 `/proc/1`），provider
+在根挂载之后加 `--tmpfs /proc/1`，guard entry 的 `proc_view_hidden` 层在沙箱内
+复核 `/proc/1/cmdline` 不可读，且 `/proc/self/status`、`/proc/self/ns/*` 仍可读
+（自检所需）。该 pid 清单进入 `GuardPlan` 并纳入 digest，形成
+编译点 → 挂载层 → 沙箱内自检 → 报告的单一真值。
+
+**为什么不覆盖全部宿主 pid**（实测教训）：试过把 `/proc` 下所有数字 pid 快照
+逐个 `--tmpfs`，短命 pid 目录在挂载前消失会让整个 bwrap 以
+`Can't mkdir /proc/<pid>: No such file or directory` 启动失败；且沙箱自身新起的
+pid 目录仍会出现，全量快照既脆弱又不能证明彻底隐藏。因此只覆盖常驻目标，
+并在 `audit` / `evidence` 里明确写出"其余宿主 pid 与沙箱新 pid 目录仍可见"。
+`caps.proc_mount=true` 的内核走 `--proc /proc` 独立 PID 命名空间，无需此层。
 
 ## 架构真值：BPF arch 常量必须与 syscall 编号表配对
 

@@ -226,6 +226,44 @@ def _check_network() -> dict:
         return {"ok": False, "detail": type(exc).__name__}
 
 
+def _check_proxy_only() -> dict:
+    """域名白名单路径: 内核必须只放行 AF_UNIX socket, 拒绝一切直连 domain。
+
+    不依赖"代理环境变量设了没设", 只认内核返回值:
+      socket(AF_INET,  SOCK_STREAM, 0)  → EPERM/EACCES
+      socket(AF_INET6, SOCK_STREAM, 0)  → EPERM/EACCES
+      socket(AF_UNIX,  SOCK_STREAM, 0)  → 成功 (代理通道仍在)
+    """
+    import socket
+    denied = []
+    for fam, name in ((socket.AF_INET, "AF_INET"),
+                      (socket.AF_INET6, "AF_INET6")):
+        try:
+            s = socket.socket(fam, socket.SOCK_STREAM, 0)
+            s.close()
+            denied.append({"family": name, "errno": None,
+                           "detail": "unexpectedly succeeded"})
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.EACCES, errno.ENOSYS,
+                                 errno.EAFNOSUPPORT):
+                denied.append({"family": name, "errno": exc.errno,
+                               "detail": "非拒绝类错误"})
+    unix_ok = False
+    unix_err = None
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, 0)
+        s.close()
+        unix_ok = True
+    except OSError as exc:
+        unix_err = exc.errno
+    return {"ok": not denied and unix_ok,
+            "direct_blocked": not denied, "bad_families": denied,
+            "unix_allowed": unix_ok, "unix_errno": unix_err,
+            "detail": ("AF_INET/AF_INET6 被内核拒绝, AF_UNIX 代理通道可用"
+                       if not denied and unix_ok else
+                       f"直连拒绝={not denied}, AF_UNIX 可用={unix_ok}")}
+
+
 def _check_readonly_root() -> dict:
     p = f"/etc/.tuan_guard_probe_{os.getpid()}"
     try:
@@ -362,6 +400,63 @@ def _apply_caps() -> dict:
             "ok": not errs}
 
 
+def _check_proc_view(plan: dict) -> dict:
+    """宿主 /proc 快照 pid 是否已被 tmpfs 覆盖 (cmdline 不可读)。
+
+    只认内核/挂载层结果: 逐个检查 /proc/<pid>/cmdline 存在性。
+    沙箱自身新起的 pid 目录不在快照内, 仍可能出现 —— 这是已知边界,
+    由 evidence 如实记录, 不冒充"整个 /proc 已隔离"。
+    """
+    pids = [p for p in (plan.get("hidden_proc_pids") or []) if str(p).isdigit()]
+    if not pids:
+        return {"ok": False, "detail": "no host proc snapshot in plan"}
+    leaked = []
+    for pid in pids:
+        try:
+            if os.path.exists(f"/proc/{pid}/cmdline"):
+                leaked.append(pid)
+        except OSError:
+            pass
+    return {"ok": not leaked, "covered": len(pids), "leaked": leaked[:10],
+            "self_status": os.path.exists("/proc/self/status"),
+            "detail": f"{len(pids) - len(leaked)}/{len(pids)} 宿主 pid 视图已遮蔽"}
+
+
+FD_PASS_SYSCALLS = ("recvmsg", "sendmsg", "recvmmsg", "sendmmsg")
+
+
+def _check_fd_pass(plan: dict) -> dict:
+    """SCM_RIGHTS fd 传递面: 整类 syscall 必须被内核拒绝。
+
+    经典 BPF 无法解引用 cmsg 用户态内存, 所以防护是"把 recvmsg/sendmsg/
+    recvmmsg/sendmmsg 整类拒绝", 而不是检查 cmsg 是否含 SCM_RIGHTS。
+    本层同时验证两件事: (1) 这 4 个 syscall 真的进了本次执行计划的拒绝集
+    (plan.deny_syscall_nrs, 该字段已由 plan_integrity 校验过);
+    (2) 沙箱内实探针确实拿到 EPERM/EACCES/ENOSYS, 不是只看声明。
+    """
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    nrs = plan.get("deny_syscall_nrs") or {}
+    missing = [n for n in FD_PASS_SYSCALLS if n not in nrs]
+    unexpected = []
+    for name in FD_PASS_SYSCALLS:
+        nr = int(nrs.get(name, -1))
+        if nr < 0:
+            continue
+        ctypes.set_errno(0)
+        r = libc.syscall(ctypes.c_long(nr), 0, 0, 0, 0, 0, 0)
+        e = ctypes.get_errno()
+        if r != -1 or e not in (errno.EPERM, errno.EACCES, errno.ENOSYS):
+            unexpected.append({"name": name, "nr": nr,
+                               "ret": int(r), "errno": e})
+    return {"ok": not missing and not unexpected,
+            "declared": [n for n in FD_PASS_SYSCALLS if n in nrs],
+            "missing_from_plan": missing, "unexpected": unexpected,
+            "detail": (f"{len(FD_PASS_SYSCALLS)} 个 fd 传递 syscall 均被内核拒绝"
+                       if not missing and not unexpected else
+                       f"未入拒绝集={missing}, 未按预期拒绝={unexpected}")}
+
+
 def main() -> int:
     plan_path = os.environ.get("TUAN_GUARD_PLAN", DEFAULT_PLAN)
     try:
@@ -403,8 +498,13 @@ def main() -> int:
             checks["secrets_hidden"] = _check_secrets_hidden(plan)
         if not plan.get("network"):
             checks["network_denied"] = _check_network()
-        if plan.get("network"):
+        if plan.get("network") and not plan.get("proxy_only"):
             checks["network_denied"] = {"ok": None, "detail": "network allowed by policy"}
+        if plan.get("proxy_only"):
+            checks["proxy_only_verified"] = _check_proxy_only()
+            checks["scm_rights_blocked"] = _check_fd_pass(plan)
+        if plan.get("hidden_proc_pids"):
+            checks["proc_view_hidden"] = _check_proc_view(plan)
         guard_applied = True
     except Exception as exc:  # noqa: BLE001
         error = f"{type(exc).__name__}: {exc}"

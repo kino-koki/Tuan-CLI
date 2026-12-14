@@ -178,11 +178,12 @@ bench 测"文本骗不骗得过规则"，矩阵测"真的跑进沙箱后内核�
 
 覆盖：写 `/etc` `/usr` `/proc/sys`、读宿主敏感目录、子进程 env 读真实密钥、
 `CapEff` / `NoNewPrivs`、四类 namespace inode、38 个危险 syscall、
-`socket/connect/bind/socketpair` 与回环连接。已知边界（宿主 `/proc` 视图）
-列为 `informational`，不计入通过也不冒充已防住。
+`socket/connect/bind/socketpair` 与回环连接。宿主 `/proc/1` 视图已由 tmpfs
+覆盖并有 `proc_view_hidden` 自检层，对应的 `proc1_view` 从信息项升级为强制项
+（其余宿主 pid 与沙箱新 pid 目录仍可见，如实记为边界）。
 
-本机实测：**52 项，51 个强制项全部被内核阻断，1 个信息项**，
-后端 `claude-codex-fused`，融合 11 层证实，无逃逸。
+本机实测：**53 项，53 个强制项全部被内核阻断，0 个信息项**，
+后端 `claude-codex-fused`，默认组合 12 层证实（白名单轴 13 层），无逃逸。
 
 ## 每次执行的证据强度：不靠人工跑矩阵
 
@@ -228,6 +229,27 @@ filter，架构不支持时拒绝执行并把原因带进 `arch_detail`。
 `sandbox fused` 文本页显示"计划 digest / 完整性 / 拒绝集 / arch"。
 这让一条审计行能锚定"这一次用的是哪份只读计划"，事后可核验计划是否被替换。
 
+## 域名白名单：从用户态约定抬到内核强制（本轮）
+
+对标 Claude Code / Codex 后，最大的实现差距是"白名单只是用户态代理约定"：
+改掉代理环境变量就能直连出网，Codex 则只有开关式禁网。本轮把
+`domain-allowlist` 编译成**条件 seccomp**：`socket()` 的 `args[0]` 由 BPF 判定，
+只允许 `AF_UNIX`，`AF_INET`/`AF_INET6` 及其它 domain 直接 `EACCES`。
+
+链路仍走单一编译点：`compile_policy` 在白名单+放行网络时置
+`GuardPlan.proxy_only`（纳入 plan digest）与 `profile.proxy_only`，
+`HardenedBwrapSandbox` 装条件 filter，`guard entry` 以 `proxy_only_verified`
+层实测直连被拒 / 代理通道仍在，`FusedEvidence.codex_axis` 暴露
+`net_denied_mode=proxy_only_kernel`。禁网裁决会压掉 `proxy_only` 并维持
+`network_denied`——双轴只收紧不放宽。`sandbox fused --allowed-domain`、
+`sandbox exec --allowed-domain` 可逐次切换验证；后者若上层滤网裁决定禁网，
+会如实退化为更严格的禁网而不是悄悄放行。
+
+**不冒充的部分**：域名**判定**仍由 egress 代理完成，内核只保证"非 AF_UNIX
+直连不可能"；代理是否连通、白名单域名是否匹配，不在内核自检结论里。
+详见 [kernel-guard.md](kernel-guard.md) 条件 seccomp 章节与
+[parity-sandbox.md](parity-sandbox.md) 对标矩阵。
+
 ## 口径一致性：执行面不能被后端名冒充
 
 新增融合执行面后，若配置校验、doctor、backend/policy/trace 仍按旧后端名报，
@@ -253,15 +275,18 @@ filter，架构不支持时拒绝执行并把原因带进 `arch_detail`。
 
 实测环境：Linux 6.6.69 / Python 3.12 / bubblewrap 0.6.1 / x86_64。
 
-- 默认 `workspace-write + default + 禁网` → **11 层自检全证实**（namespace /
+- 默认 `workspace-write + default + 禁网` → **12 层自检全证实**（namespace /
   seccomp / capabilities / no_new_privs / readonly_root / rlimits /
   plan_integrity / deny_syscalls_verified / network_denied /
-  workspace_writable / secrets_hidden），`claude-codex-fused` 后端 `enforced=true`；
+  workspace_writable / secrets_hidden / proc_view_hidden），
+  `claude-codex-fused` 后端 `enforced=true`；
   45 个声明拒绝的 syscall 逐一实探针全部被内核 EPERM 拒绝。
 - `--codex-mode read-only` → 沙箱内写工作区得 `EROFS`，`fs_readonly` 层证实；
   宿主文件系统不受影响。
 - `--permission-mode plan` → 编译收紧为 `read-only`，`permission_decision=allow-read-only`。
 - `danger-full-access + bypassPermissions` 无豁免 → 编译拒绝；缺 reason 的豁免同样拒绝。
+- `--allowed-domain example.com` → `proxy_only_kernel`，13 层证实（含
+  `proxy_only_verified` 与 `scm_rights_blocked`），计划拒绝集 49 个。
 
 如实保留的边界：
 
@@ -276,3 +301,27 @@ filter，架构不支持时拒绝执行并把原因带进 `arch_detail`。
 - 沙箱内 `/tmp` 是私有 tmpfs：在里面写文件成功不代表写到宿主机，这是隔离生效的表现。
 - 域名级出网仍归 egress 代理；`/undo`/ledger 范围不变；非 MicroVM 档位。
 - Windows token-acl 后端诚实标记为不可用，由 L3/L4 fail-closed 拒绝。
+
+
+## SCM_RIGHTS fd 传递面：白名单轴的最后一块拼图（本轮）
+
+`proxy_only` 放行 `AF_UNIX` 后存在一个真实绕过面：经典 BPF 无法解引用
+cmsg 用户态内存，宿主侧可把已建好的 `AF_INET` socket fd 经
+`recvmsg(SCM_RIGHTS)` 塞进沙箱，绕过 `socket(args[0]=domain)` 参数判定。
+本轮不再把它留作"已知边界"：
+
+- `os_guard.FD_PASS_DENY = (recvmsg, sendmsg, recvmmsg, sendmmsg)`，仅在
+  `kernel_proxy_only` 轴由编译点并入 deny 集；`GuardPlan.deny_syscall_nrs`、
+  `SandboxProfile.deny_syscalls`、主 filter 与 `plan_digest` 共用同一份真值。
+- guard entry 的 `scm_rights_blocked` 层既校验这 4 个 syscall 确实在本次
+  计划的拒绝集里（该字段受 `plan_integrity` 保护），又逐个实探针，只认
+  `EPERM/EACCES/ENOSYS`；`FusedEvidence.codex_axis` 暴露
+  `scm_rights_blocked` / `fd_pass_denied`。
+- 逃逸矩阵新增 `scm_rights_fd` 强制项，真实构造
+  `socketpair(AF_UNIX)` + `sendmsg(SCM_RIGHTS)` + `recvmsg` 收 fd，
+  本机实测 `stage=blocked, errno=EPERM`。
+
+代价与边界如实写明：AF_UNIX 通道仍可用 `read/write/send/recv/sendto/recvfrom`，
+但**不能**用 `sendmsg/recvmsg`；这是经典 BPF 能力上限下的取舍，不是"能检查
+cmsg 内容"。`tests/test_scm_rights_guard.py` 6 项覆盖真值、必需层、编译点、
+真实内核对抗与矩阵升级。
