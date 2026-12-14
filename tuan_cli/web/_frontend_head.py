@@ -1218,6 +1218,15 @@ _FRONTEND_HEAD = r"""<!DOCTYPE html>
     body.mobile-ready #starter-row .starter{
       font-size:var(--text-2xs);padding:var(--space-1-5) var(--space-2)}
     body.mobile-ready #composer{padding-left:var(--space-3)}
+    /* 320~360dp 视口撑破修复: 模式行被「一行四色分段按键」层改成
+       flex-wrap:nowrap, 实测子元素 220(mode-cycle)+8+80(t-effort)+8+
+       18(git-chip)=334px > 行宽 303px, 把移动版 layout viewport 从 320
+       撑到 351px, 于是 position:fixed 的顶栏与遮罩也变成 351px, 整页
+       多出 31px 横向滚动。让这一行内部横滑消化, 不扩大视口。 */
+    body.mobile-ready #mode-row{
+      overflow-x:auto;overflow-y:hidden;
+      scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    body.mobile-ready #mode-row::-webkit-scrollbar{display:none}
   }
   /* 横屏矮屏: 别让 hero 把输入框顶出屏幕 */
   @media (max-height:480px) and (orientation:landscape){

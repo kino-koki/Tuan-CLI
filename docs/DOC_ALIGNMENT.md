@@ -21,12 +21,12 @@
 | `cli_surface` | 191 | `faces.cli_surface` |
 | `tool_protocol` | 282 | `faces.tool_protocol` |
 | `py_files` | 1173 | `tuan_cli/**/*.py` |
-| `py_lines` | 350891 | `目录现场统计` |
+| `py_lines` | 350900 | `目录现场统计` |
 | `test_files` | 553 | `tests/test_*.py` |
 
 ## 校验覆盖
 
-- 文档性 MD：126 份（排除 `tuan_cli/resources/` 等数据文件）
+- 文档性 MD：127 份（排除 `tuan_cli/resources/` 等数据文件）
 - 数量断言核对：94 条
 - 现行文档漂移：**0**
 - 历史/过程文档登记项：35（不判红，仅要求带时点声明）

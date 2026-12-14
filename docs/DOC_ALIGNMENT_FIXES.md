@@ -431,3 +431,18 @@ lost/restored 释放旧 program。`<style>` 基底、粒子逻辑、后端 Pytho
 停/恢复闭环。`startParticles`、粒子逻辑、`<style>` 基底、后端 Python、
 契约快照、README 生成数字、十语种 key、默认前端拼装均未改。详见
 `docs/preview/UI_REVIEW.md`。
+
+## 30. 官方默认 Web 前端窄屏视口撑破与死变量
+
+本轮不碰预览原型，改的是 `frontend.py` 默认拼装的官方前端。
+320dp 实测 `#mode-row` 被「一行四色分段按键」层改为 `nowrap` 后，
+子元素最小宽度 334px > 行宽 303px，把移动版 layout viewport 撑到
+351px，导致 `position:fixed` 的 `#mobile-topbar` / `#side-scrim` 一起
+变宽、整页横向滚动 31px。只在既有 `@media (max-width:360px)` 档内
+追加 `overflow-x:auto`（隐藏滚动条 + 触屏惯性），让该行内部横滑；
+修后 320/360dp `scrollWidth` 回到视口宽，`git-chip` 横滑后仍在行内可点。
+另把 `_frontend_body.py` 的 `var(--muted)` 改成真令牌
+`var(--color-text-muted)`（原为未定义变量，计算色静默失效）。
+六视口零横向滚动零 JS 错误、`frontend.py` 拼装逐字节一致。详见
+`docs/WEB_FRONTEND_FIXES.md`；端点契约、README 生成数字、十语种 key、
+后端 Python 与预览原型均未改。

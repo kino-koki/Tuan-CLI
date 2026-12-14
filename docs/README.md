@@ -11,6 +11,7 @@
 | [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围与 deprecation 流程 |
 | [effects.md](effects.md) | 按后果判定的效应层 |
 | [DOC_ALIGNMENT.md](DOC_ALIGNMENT.md) | **文档 ↔ 代码对齐报告**（由 `scripts/check_doc_alignment.py --emit` 生成） |
+| [WEB_FRONTEND_FIXES.md](WEB_FRONTEND_FIXES.md) | 官方默认 Web 前端窄屏视口撑破与未定义变量修复（与预览原型分开） |
 | [preview/](preview/README.md) | 可选 Web 工作台预览前端与新增子系统说明（含 [TEAM_SANDBOX.md](preview/TEAM_SANDBOX.md)、[OFFICE.md](preview/OFFICE.md)、[UI_REVIEW.md](preview/UI_REVIEW.md)） |
 
 ## 治理 / 可信度
