@@ -687,3 +687,43 @@ shader 浅色基色 `.37,.42,.26` ≈ `(94,107,66)` 与官方
 404 中文归因、三套全屏轮换、闭环面板全绿。`<style>` 的**基底部分**
 仍逐字节等于意见前版本（只在我们自己的追加层内收敛），粒子逻辑、
 后端 Python、契约快照、README 生成数字、十语种 key、默认前端拼装未动。
+
+## 光晕恢复闭环与全屏遮挡停绘（继续）
+
+上一轮把 `frame()` 改成「hero 移除即 `stop()`」，却留下一个更严重的真缺陷：
+**光晕只能停不能恢复**。实测链路：
+
+```
+初始        running=true  / flux.display=''    / hero=true
+发消息      running=false / flux.display=none  / hero=false   (合理)
+新建会话    running=false / flux.display=none  / hero=true    ← 坏了
+进/退全屏   running=false / flux.display=none  / hero=true
+```
+
+根因：`start()` 只在初始化、`visibilitychange`、reduce 切回三处调用；而
+`heroMode(true)` 只 `setTimeout(startParticles,40)` 重启**粒子**，flux 没有
+对应入口。于是首屏的品牌瞬间只在页面刚打开时出现一次，除非切标签页
+（触发 visibilitychange）才回来——与"粒子与光晕统一"的诉求直接冲突。
+
+**修法（全部在 flux 追加层内，不碰 `startParticles` 与粒子逻辑）**
+1. 加 `scheduleResume()` / `resume()`：由 `measure()` 裁决，不盲起 rAF；
+   `resumePending` 去重，`document.hidden` / `REDUCE` / 已 running 时直接返回。
+2. 恢复信号用 `MutationObserver` 观察 `document.body` 的
+   `class` / `data-workmode`（全屏开关、工作模式轮换）与 `#convoInner`
+   的 `childList`（hero 重建、消息流）；`onResize` 也排一次。正常运行中
+   `running=true` 立即返回，无常驻开销。
+3. **补上遮挡停绘**：全屏工作台覆盖视口时 `#welcome` 仍在 DOM 且
+   `offsetParent` 非空，旧 `measure()` 会以 30fps 渲一个完全看不见的
+   WebGL 层。现显式判 `wf-full-open` / `cf-full-open` 两 class 后返回
+   false；退出全屏的 class 变化正是上面的恢复信号，闭环成立。
+
+**实测闭环**：`team / cowork / comfy` 全屏进入时 `running=false`、
+`display=none`，退回 chat 全部 `running=true`、`display=''`；发消息停 →
+新建会话恢复；reduced-motion 下新建会话保持 `running=false` 但
+`display=''` 且静止帧已重画（符合不动效语义）。零 JS 错误。
+
+回归：六视口与深浅主题边界最大单步仍全为 2、零溢出零 JS 错误；WebGL
+降级 / reduced-motion 同样 2；运行时偏好切换 `true→false→true`、上下文
+`canvas2d→webgl` 恢复、流式、竞态、404 中文归因、三套全屏轮换、闭环
+面板全绿。`<style>` 基底仍逐字节等于意见前版本，粒子逻辑、后端 Python、
+契约快照、README 生成数字、十语种 key、默认前端拼装未动。

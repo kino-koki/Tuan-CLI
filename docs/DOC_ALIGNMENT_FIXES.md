@@ -418,3 +418,16 @@ transform 并强制合成层（shader 内已有真焦散），删 DOM 层、追�
 lost/restored 释放旧 program。`<style>` 基底、粒子逻辑、后端 Python、
 契约快照、README 生成数字、十语种 key、默认前端拼装均未改。详见
 `docs/preview/UI_REVIEW.md`。
+
+## 29. 光晕恢复闭环与全屏遮挡停绘
+
+修「只能停不能恢复」：`frame()` 在 hero 移除时 `stop()`，但 `start()` 只在
+初始化 / visibilitychange / reduce 切回调用，`heroMode(true)` 仅重启粒子，
+导致新建会话与退出全屏后光晕永久 `display:none`。flux 追加层加
+`scheduleResume()`（由 `measure()` 裁决、`resumePending` 去重）+
+`MutationObserver` 观察 body 的 `class`/`data-workmode` 与 `#convoInner`
+的 `childList`，`onResize` 同排；`measure()` 另判 `wf-full-open`/
+`cf-full-open` 避免全屏遮挡时 30fps 空转。实测三套全屏进出与新建会话
+停/恢复闭环。`startParticles`、粒子逻辑、`<style>` 基底、后端 Python、
+契约快照、README 生成数字、十语种 key、默认前端拼装均未改。详见
+`docs/preview/UI_REVIEW.md`。

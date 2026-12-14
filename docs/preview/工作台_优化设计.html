@@ -5781,6 +5781,13 @@ html[data-scheme="dark"] .flux{opacity:.72}
 
   function measure(){
     var wel=document.getElementById('welcome');
+    /* 全屏工作台 (Team/Cowork/Comfy) 覆盖整个视口时 welcome 仍在 DOM 且
+       offsetParent 非空, 旧逻辑会继续以 30fps 渲一个完全被遮挡的 WebGL
+       层。显式判这两个 body class, 退出全屏时 class 变化已被 MutationObserver
+       捕获并走 scheduleResume 恢复。 */
+    if(document.body.classList.contains('wf-full-open')||
+       document.body.classList.contains('cf-full-open')){
+      flux.style.display='none';return false}
     if(!wel||!wel.offsetParent){flux.style.display='none';return false}
     var r=wel.getBoundingClientRect();
     if(r.width<40||r.height<40){flux.style.display='none';return false}
@@ -5897,6 +5904,26 @@ html[data-scheme="dark"] .flux{opacity:.72}
   }
   function start(){if(running||REDUCE)return;running=true;last=0;raf=requestAnimationFrame(frame)}
   function stop(){running=false;cancelAnimationFrame(raf)}
+  /* 实测缺陷: frame() 在 hero 被移除时 stop(), 但 start() 只在初始化 /
+     visibilitychange / reduce 切回时调用; heroMode(true) 只 setTimeout
+     (startParticles,40) 重启粒子, 于是「新建会话 / 退出全屏」后字标回来了、
+     粒子动了, 光晕却永远 running=false 且 display:none, 除非切标签页。
+     这里让 flux 自己感知「hero 可能重新可见」的信号, 由 measure() 裁决。 */
+  var resumePending=false;
+  function scheduleResume(){
+    if(running||REDUCE||document.hidden||resumePending)return;
+    resumePending=true;
+    requestAnimationFrame(function(){
+      resumePending=false;
+      if(running||REDUCE||document.hidden)return;
+      if(!measure())return;        /* hero 仍不可见: 等下一个信号, 不空转 */
+      start();
+    });
+  }
+  function resume(){               /* 显式入口, 也便于验证 */
+    if(REDUCE){measure();draw(STATIC_T);return}
+    scheduleResume();
+  }
   /* 偏好是运行时可变的 (系统设置/浏览器开关), 不能只取启动时的快照:
      切到 reduce 立刻停 rAF 画一帧固定形态; 切回则恢复流动。 */
   function onReduceChange(e){
@@ -5909,7 +5936,14 @@ html[data-scheme="dark"] .flux{opacity:.72}
   document.addEventListener('visibilitychange',function(){
     if(document.hidden)stop();else start();
   });
-  function onResize(){measure();if(REDUCE)draw(STATIC_T)}
+  if(window.MutationObserver){
+    var fluxMO=new MutationObserver(scheduleResume);
+    fluxMO.observe(document.body,{attributes:true,
+      attributeFilter:['class','data-workmode']});
+    var fluxInner=document.getElementById('convoInner');
+    if(fluxInner)fluxMO.observe(fluxInner,{childList:true});
+  }
+  function onResize(){measure();if(REDUCE)draw(STATIC_T);else scheduleResume()}
   window.addEventListener('resize',onResize);
   if(window.visualViewport){window.visualViewport.addEventListener('resize',onResize)}
   /* WebGL 上下文丢失(显卡重置/驱动更新/标签页被回收)时不能留下空白或僵死
@@ -5936,10 +5970,12 @@ html[data-scheme="dark"] .flux{opacity:.72}
   if(REDUCE){draw(STATIC_T)}else{start()}
   window.__flux={measure:measure,draw:draw,blobs:BLOBS,palette:function(){return palette},
                  renderer:function(){return glOK?'webgl':'canvas2d'},
+                 resume:resume,
                  state:function(){return {running:running,rectWrites:rectWrites,
                    mouse:[+mEase.x.toFixed(3),+mEase.y.toFixed(3)],
                    scrollPhase:+scrollPhase.toFixed(4),
                    imageReused:!!imgCache,dark:dark,staticT:+STATIC_T.toFixed(3),
+                   resumePending:resumePending,
                    renderer:glOK?'webgl':'canvas2d'}},
                  field:function(t){return {t:t,n:BLOBS.length,low:LOW}}};
 })();
