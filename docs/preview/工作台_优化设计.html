@@ -1403,10 +1403,53 @@ body.wf-full-open{overflow:hidden}
   .wf-main{padding:var(--sp-3)}
   .wf-status>.wf-kv:last-child{display:none}
 }
+
+/* ---------- 自由流动玻璃光效 (追加层; 既有规则一行不改) ----------
+   旧的三颗 .orb 是「固定径向渐变 + @keyframes alternate」循环, 轨迹可预测、
+   彼此不融合, 不是自由流动; 这里让它们退场, 换成流场驱动的 metaball 势场。 */
+.ambient>.orb{display:none}
+.flux{position:absolute;pointer-events:none;z-index:0;opacity:.9;isolation:isolate;
+  -webkit-mask-image:radial-gradient(ellipse 46% 46% at 50% 50%,#000 26%,rgba(0,0,0,.5) 58%,transparent 80%);
+  mask-image:radial-gradient(ellipse 46% 46% at 50% 50%,#000 26%,rgba(0,0,0,.5) 58%,transparent 80%)}
+.flux-cv{position:absolute;inset:0;width:100%;height:100%;display:none;
+  filter:url(#flux-glass);will-change:transform}
+.flux-gl{position:absolute;inset:0;width:100%;height:100%;display:block;
+  will-change:contents}
+.flux.no-webgl .flux-gl{display:none}
+.flux.no-webgl .flux-cv{display:block}
+.flux-caustic{position:absolute;left:0;top:0;width:58%;height:58%;
+  border-radius:50%;mix-blend-mode:screen;pointer-events:none;opacity:.22;
+  background:radial-gradient(circle at 50% 50%,
+    rgba(255,255,255,0) 42%,rgba(238,244,214,.18) 68%,rgba(255,255,255,0) 90%);
+  will-change:transform}
+.flux-grain{position:absolute;inset:0;pointer-events:none;opacity:.13;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E")}
+html[data-scheme="dark"] .flux{opacity:.72}
+html[data-scheme="dark"] .flux-caustic{opacity:.5}
+@media (prefers-reduced-motion:reduce){.flux-caustic{display:none}}
 </style>
 </head>
 <body data-scheme="light">
 <div class="ambient" aria-hidden="true"><span class="orb a"></span><span class="orb b"></span><span class="orb c"></span></div>
+<div class="flux" id="flux" aria-hidden="true">
+  <canvas class="flux-gl" id="fluxGl"></canvas>
+  <canvas class="flux-cv" id="fluxCv"></canvas>
+  <div class="flux-caustic" id="fluxCaustic"></div>
+  <div class="flux-grain"></div>
+</div>
+<svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+  <filter id="flux-glass" x="-30%" y="-30%" width="160%" height="160%"
+          color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="soft"/>
+    <feTurbulence id="fluxWarp" type="fractalNoise" baseFrequency="0.005 0.008"
+                  numOctaves="2" seed="11" result="warp"/>
+    <feDisplacementMap in="soft" in2="warp" scale="9"
+                       xChannelSelector="R" yChannelSelector="G" result="refr"/>
+    <feGaussianBlur in="refr" stdDeviation="3.4" result="halo"/>
+    <feBlend in="halo" in2="refr" mode="screen"/>
+  </filter>
+</svg>
+
 <div class="grain" aria-hidden="true"></div>
 <div class="app">
   <!-- scrim 必须与 sidebar/dock 处于同一层叠上下文, 否则手机端抽屉会被遮罩盖住无法交互 -->
@@ -5554,6 +5597,273 @@ body.wf-full-open{overflow:hidden}
       }}
   });
   bootLink();
+})();
+
+
+/* ================= 自由流动玻璃光效 =================
+   不是 keyframes 循环, 也不是「几个 radial blob + gooey 阈值」(那会留下圆盘硬边):
+   逐像素算 metaball 势场 F = Σ r²/(d²+eps), 让形状由场自然融合;
+   坐标先经 fbm 域扭曲, 于是内部纹理也像流体而非贴图;
+   再用 ∇F 当法线算焦散高光与折射, 得到玻璃质感。 */
+(function(){
+  var flux=document.getElementById('flux');
+  var cv=document.getElementById('fluxCv');
+  var caustic=document.getElementById('fluxCaustic');
+  var warp=document.getElementById('fluxWarp');
+  if(!flux||!cv||!warp)return;
+  var ctx=null;                       /* 仅 WebGL 不可用时才创建 2d 上下文 */
+  var glCv=document.getElementById('fluxGl');
+  var REDUCE=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+  var glOK=false,gl=null,prog=null,uni={};
+
+  var VERT='attribute vec2 a_pos;varying vec2 v_uv;void main(){'+
+    'v_uv=a_pos*.5+.5;gl_Position=vec4(a_pos,0.,1.);}';
+  var FRAG=[
+  'precision highp float;',
+  'uniform float u_time;uniform vec2 u_res;uniform float u_dark;',
+  'varying vec2 v_uv;',
+  'float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
+  'float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);',
+  '  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),',
+  '             mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}',
+  'float fbm(vec2 p){float v=0.,a=.5;',
+  '  for(int i=0;i<5;i++){v+=a*noise(p);p*=2.03;a*=.5;}return v;}',
+  'void main(){',
+  '  vec2 uv=v_uv;vec2 p=uv*2.-1.;p.x*=u_res.x/u_res.y;',
+  '  float t=u_time*.105;',
+  /* domain warping: q -> r -> n, 坐标被噪声反复推弯, 流体而非贴图 */
+  '  vec2 q=vec2(fbm(p*1.25+vec2(0.,t)),fbm(p*1.25+vec2(5.2,1.3)-t));',
+  '  vec2 r=vec2(fbm(p*1.45+2.3*q+vec2(1.7,9.2)+t*.65),',
+  '             fbm(p*1.45+2.3*q+vec2(8.3,2.8)-t*.55));',
+  '  vec2 sp=p*1.15+2.9*r;',
+  '  float n=fbm(sp);',
+  /* 通道色散: 三条几乎相同的等值面错开一点, 亮带边缘出现青/暖边 */
+  '  float nr=fbm(sp+vec2(.014,-.006)),nb=fbm(sp-vec2(.014,.006));',
+  '  float disp=exp(-pow((nr-.665)/.048,2.))-exp(-pow((nb-.665)/.048,2.));',
+  /* 等值面光带 = 玻璃内部流动的亮丝; bloom = 字标后的柔光 */
+  '  float b1=exp(-pow((n-.50)/.075,2.));',
+  '  float b2=exp(-pow((n-.665)/.048,2.));',
+  '  float bloom=exp(-dot(p,p)*1.15)*(.45+.55*n);',
+  '  float light=b1*.82+b2*.58+bloom*.78;',
+  '  vec3 c0=u_dark>.5?vec3(.59,.67,.41):vec3(.37,.42,.26);',
+  '  vec3 c1=vec3(.66,.73,.43);vec3 c2=vec3(.80,.86,.44);',
+  '  vec3 col=mix(c0,c1,smoothstep(.22,.68,n));',
+  '  col=mix(col,c2,b2*.75);',
+  '  col+=vec3(.10,.06,-.06)*disp*.9;',
+  /* 梯度法线 + 光源: 焦散高光, 玻璃感的关键 */
+  '  float e=.0035;',
+  '  vec2 g=vec2(fbm(sp+vec2(e,0.))-n,fbm(sp+vec2(0.,e))-n)/e;',
+  '  vec3 N=normalize(vec3(-g*.12,1.));',
+  '  float spec=pow(max(0.,dot(N,normalize(vec3(.55,-.72,.62)))),7.);',
+  '  float caus=spec*(b1+b2);',
+  '  col+=vec3(.98,1.,.88)*caus*1.05;',
+  /* 径向羽化: 四边必须真的归零, 否则 canvas 上缘会露出水平切线 */
+  '  vec2 d=(uv-vec2(.5,.54))/vec2(.47,.50);',
+  '  float vig=1.-smoothstep(.50,1.,length(d));',
+  '  float a=(light+caus*.30)*vig*(u_dark>.5?.60:.46);',
+  '  gl_FragColor=vec4(col,clamp(a,0.,.78));',
+  '}'].join('\n');
+
+  function compile(type,src){
+    var sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){
+      console.warn('flux shader:',gl.getShaderInfoLog(sh));return null;
+    }return sh;
+  }
+  function initGL(){
+    if(!glCv)return false;
+    try{gl=glCv.getContext('webgl',{alpha:true,premultipliedAlpha:false,
+        antialias:false,depth:false,stencil:false})||glCv.getContext('experimental-webgl');}
+    catch(e){return false}
+    if(!gl)return false;
+    var vs=compile(gl.VERTEX_SHADER,VERT),fs=compile(gl.FRAGMENT_SHADER,FRAG);
+    if(!vs||!fs)return false;
+    prog=gl.createProgram();gl.attachShader(prog,vs);gl.attachShader(prog,fs);
+    gl.linkProgram(prog);
+    if(!gl.getProgramParameter(prog,gl.LINK_STATUS))return false;
+    gl.useProgram(prog);
+    var buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    var loc=gl.getAttribLocation(prog,'a_pos');
+    gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    uni.time=gl.getUniformLocation(prog,'u_time');
+    uni.res=gl.getUniformLocation(prog,'u_res');
+    uni.dark=gl.getUniformLocation(prog,'u_dark');
+    return true;
+  }
+  glOK=initGL();
+  if(glOK){flux.classList.remove('no-webgl')}
+  else{flux.classList.add('no-webgl');ctx=cv.getContext('2d',{alpha:true})}
+
+  function drawGL(t){
+    var iw=Math.max(160,Math.round(W/2.2)),ih=Math.max(80,Math.round(H/2.2));
+    if(glCv.width!==iw||glCv.height!==ih){glCv.width=iw;glCv.height=ih;
+      gl.viewport(0,0,iw,ih)}
+    gl.uniform1f(uni.time,t);
+    gl.uniform2f(uni.res,iw,ih);
+    gl.uniform1f(uni.dark,dark?1:0);
+    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+
+  /* hash + value noise + fbm: GLSL 那套的 JS 等价, 用于域扭曲与色相扰动 */
+  function hash(x,y){var v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v)}
+  function noise(x,y){
+    var ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+    var ux=fx*fx*(3-2*fx),uy=fy*fy*(3-2*fy);
+    var a=hash(ix,iy),b=hash(ix+1,iy),c=hash(ix,iy+1),d=hash(ix+1,iy+1);
+    return (a+(b-a)*ux)+((c+(d-c)*ux)-(a+(b-a)*ux))*uy;
+  }
+  function fbm(x,y){var v=0,amp=.5;
+    for(var i=0;i<3;i++){v+=amp*noise(x,y);x*=2.03;y*=2.03;amp*=.5}
+    return v;}
+
+  /* 色相 60-90° 邻近、明度相近 (避免叠成灰汤): 苔绿/橄榄/浅青柠/青柠/暖赭 */
+  var LIGHT=[[126,140,86],[95,107,67],[169,185,138],[201,217,106],[196,166,112],[110,124,72]];
+  var DARK =[[150,170,104],[120,138,78],[201,217,106],[169,185,138],[150,132,86],[126,140,86]];
+  var palette=LIGHT, dark=false;
+  function syncPalette(){
+    dark=document.documentElement.getAttribute('data-scheme')==='dark';
+    palette=dark?DARK:LIGHT;
+  }
+  syncPalette();
+  if(window.MutationObserver){
+    new MutationObserver(syncPalette).observe(document.documentElement,
+      {attributes:true,attributeFilter:['data-scheme']});
+  }
+
+  /* 6 个场源: 互质频率 + 各自相位/幅度/半径, 叠加 fbm 域扭曲 -> 非周期流动 */
+  var BLOBS=[
+    {fx:.173,fy:.113,ph:.0,ax:.27,ay:.20,r:.22,a:1.00},
+    {fx:.131,fy:.197,ph:1.7,ax:.23,ay:.25,r:.20,a:.92},
+    {fx:.227,fy:.089,ph:3.1,ax:.20,ay:.17,r:.17,a:.84},
+    {fx:.097,fy:.151,ph:4.4,ax:.29,ay:.18,r:.21,a:.80},
+    {fx:.191,fy:.233,ph:2.3,ax:.17,ay:.23,r:.15,a:.76},
+    {fx:.071,fy:.179,ph:5.2,ax:.21,ay:.21,r:.19,a:.88}
+  ];
+  var W=0,H=0,LOW=8,raf=0,last=0,warpAt=0,running=false;
+  var LX=.58,LY=-.81;   /* 光源方向: 决定焦散高光落在哪侧 */
+
+  function measure(){
+    var wel=document.getElementById('welcome');
+    if(!wel||!wel.offsetParent){flux.style.display='none';return false}
+    var r=wel.getBoundingClientRect();
+    if(r.width<40||r.height<40){flux.style.display='none';return false}
+    flux.style.display='';
+    /* 光晕只包住字标: 700×230 居中, 不压到 H1 与建议任务卡 */
+    var narrow=r.width<600;
+    var w=Math.min(700,r.width),h=Math.min(230,r.height*(narrow?.78:.86));
+    var x=Math.max(0,r.left+r.width/2-w/2);
+    var y=Math.max(0,r.top+r.height*(narrow?-.02:.02));
+    w=Math.min(window.innerWidth-x,w);h=Math.min(window.innerHeight-y,h);
+    flux.style.left=x+'px';flux.style.top=y+'px';
+    flux.style.width=w+'px';flux.style.height=h+'px';
+    W=w;H=h;
+    /* 低分辨率画布: 放大绘制时浏览器插值 = 免费模糊 (mesh-gradient 的诀窍) */
+    cv.width=Math.max(48,Math.round(w/LOW));
+    cv.height=Math.max(32,Math.round(h/LOW));
+    return true;
+  }
+
+  function smoothstep(a,b,x){var t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
+
+  function draw2D(t){
+    var w=cv.width,h=cv.height;
+    var img=ctx.createImageData(w,h),d=img.data;
+    /* 场源当前位置: Lissajous, 频率互质 -> 轨迹不重复 */
+    var bx=[],by=[],br=[],ba=[];
+    for(var i=0;i<BLOBS.length;i++){
+      var b=BLOBS[i];
+      bx[i]=.5+b.ax*.78*Math.sin(b.fx*t+b.ph);
+      by[i]=.40+b.ay*.70*Math.cos(b.fy*t+b.ph*1.3);
+      br[i]=b.r;ba[i]=b.a;
+    }
+    var warpAmp=.135, invH=1/h, invW=1/w;
+    for(var y=0;y<h;y++){
+      var v=y*invH;
+      for(var x=0;x<w;x++){
+        var u=x*invW;
+        /* 域扭曲: 坐标先被低频 fbm 推弯, 流体的「内部」也会流动 */
+        var q1=fbm(u*2.1+t*.041,v*2.1-t*.028);
+        var q2=fbm(u*2.1+5.2-t*.023,v*2.1+1.3+t*.036);
+        var wx=u+(q1-.5)*warpAmp, wy=v+(q2-.5)*warpAmp;
+        var F=0,gx=0,gy=0;
+        for(var i=0;i<bx.length;i++){
+          var dx=wx-bx[i],dy=wy-by[i];
+          var dd=dx*dx+dy*dy+.0022;
+          var s=br[i]*br[i]*ba[i]/dd;
+          F+=s;
+          var k=-2*s/dd;
+          gx+=k*dx;gy+=k*dy;
+        }
+        /* 融合后的连续形体: 没有单个圆的边界 */
+        var m=smoothstep(1.0,5.0,F);
+        if(m<=.002)continue;
+        /* 色相在邻近绿色系里随慢噪声漂移, 不叠成灰汤 */
+        var hn=fbm(u*1.4+t*.017+9.1,v*1.4-t*.014+2.7);
+        var f=hn*(palette.length-1),i0=Math.floor(f),fr=f-i0;
+        var c0=palette[i0],c1=palette[Math.min(palette.length-1,i0+1)];
+        var cr=c0[0]+(c1[0]-c0[0])*fr,cg=c0[1]+(c1[1]-c0[1])*fr,
+            cb=c0[2]+(c1[2]-c0[2])*fr;
+        /* ∇F 当法线: 等值面焦散 + 高光, 这是「玻璃」而不是「光斑」的关键 */
+        var gl=Math.sqrt(gx*gx+gy*gy)+1e-6;
+        var nx=gx/gl,ny=gy/gl;
+        var spec=Math.pow(Math.max(0,nx*LX+ny*LY),6);
+        var band=Math.exp(-Math.pow((F-2.6)/.95,2));
+        var caus=band*(.30+.70*spec);
+        var lift=caus*(dark?78:62);
+        cr+=lift;cg+=lift;cb+=lift*.72;
+        /* 折射: 沿法线轻推采样(在像素色里体现为亮度起伏) */
+        var refr=(nx*LX+ny*LY)*band*13;
+        cr+=refr*.4;cg+=refr*.55;cb+=refr*.3;
+        var a=m*(dark?.24:.17)+caus*.20;
+        var o=(y*w+x)*4;
+        d[o]=Math.max(0,Math.min(255,cr));
+        d[o+1]=Math.max(0,Math.min(255,cg));
+        d[o+2]=Math.max(0,Math.min(255,cb));
+        d[o+3]=Math.max(0,Math.min(255,a*255));
+      }
+    }
+    ctx.putImageData(img,0,0);
+    if(caustic){
+      var px=bx[0]*W*.42-W*.21,py=by[0]*H*.42-H*.21;
+      caustic.style.transform='translate3d('+px.toFixed(1)+'px,'+py.toFixed(1)+'px,0)';
+    }
+  }
+
+  function draw(t){if(glOK)drawGL(t);else if(ctx)draw2D(t);}
+
+  function frame(ts){
+    raf=requestAnimationFrame(frame);
+    if(ts-last<33)return;                 /* 30fps 封顶 */
+    last=ts;
+    if(!measure())return;                 /* hero 被移除 -> 停绘 */
+    var t=ts/1000;
+    draw(t);
+    if(ts-warpAt>420){                    /* 折射曲面缓慢流动, 与场源不同频 */
+      warpAt=ts;
+      var f=(.0052+.0016*Math.sin(t*.071)).toFixed(5);
+      var g=(.0080+.0014*Math.cos(t*.053)).toFixed(5);
+      warp.setAttribute('baseFrequency',f+' '+g);
+    }
+  }
+  function start(){if(running||REDUCE)return;running=true;last=0;raf=requestAnimationFrame(frame)}
+  function stop(){running=false;cancelAnimationFrame(raf)}
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden)stop();else start();
+  });
+  window.addEventListener('resize',function(){measure();if(REDUCE)draw(performance.now()/1000)});
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',function(){
+      measure();if(REDUCE)draw(performance.now()/1000);
+    });
+  }
+  window.addEventListener('scroll',function(){if(REDUCE)measure()},{passive:true});
+  measure();
+  if(REDUCE){draw(performance.now()/1000)}else{start()}
+  window.__flux={measure:measure,draw:draw,blobs:BLOBS,palette:function(){return palette},
+                 renderer:function(){return glOK?'webgl':'canvas2d'},
+                 field:function(t){return {t:t,n:BLOBS.length,low:LOW}}};
 })();
 </script>
 </body>

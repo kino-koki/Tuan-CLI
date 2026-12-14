@@ -366,3 +366,13 @@ append-only JSONL 哈希链，接入 `ProofPlane.verify`；`enforce.doctor()`
 仍 0。详见 `docs/ECS_STRONGBOX.md`、`docs/preview/UI_REVIEW.md`。
 契约快照、README 生成数字、十语种 key、`server.py` 冻结面、
 默认前端拼装与默认出网姿态均未改。
+
+## 24. TUAN 字标后方自由流动玻璃光效
+
+把「三个 radial-gradient 圆 + keyframes 漂移」换成 WebGL 片元着色器主路径
+（FBM + 两级 domain warping + 等值面光带 + 梯度法线焦散 + 通道色散 +
+径向羽化），Canvas2D metaball 势场作降级；参考 mesh-gradient「低分辨率放大」、
+Stripe FBM/domain warping、gooey metaball、Apple Liquid Glass 位移图与焦散、
+UITweak 邻近色相配色。`<style>` 仍是意见前基底严格前缀，只追加新类；
+旧 `.orb` 用追加规则隐藏；粒子逻辑、端点契约、十语种 key、默认前端拼装
+与后端 Python 均未改。实现依据与验证数据见 `docs/preview/UI_REVIEW.md`。

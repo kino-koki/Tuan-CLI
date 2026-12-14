@@ -511,3 +511,43 @@ issue、9 个高危地板键守住；回放不放大；冷启动 41 键与静态
 验证：box_selftest 十一组 114/114、七套自检、四个门禁、fail-open
 0 未解释、沙箱既有测试、五视口与三套全屏、SSE/竞态/404 归因全绿；
 文档漂移 0。
+
+## 自由流动玻璃光效（TUAN 字标后方）
+
+原实现是「三个 `radial-gradient` 圆 + `filter:blur(76px)` + `@keyframes drift`
+alternate」：轨迹可预测、彼此不融合、有圆盘边，不是自由流动。按用户要求
+「自己去参考类似网站/项目的实现方式」查了真实做法后重做，且 `<style>`
+仍是意见前基底的严格前缀（只追加新类，既有规则一行未改）。
+
+**参考的实现方式**
+- mesh-gradient 的「draw tiny, scale up」：低分辨率画布画光场，放大绘制时
+  浏览器插值免费模糊；30fps 封顶、grain 防色带、reduced-motion 只画一帧。
+- Stripe / Gradient-Stripe：FBM 分形噪声 + **domain warping**（把噪声输出
+  再喂回坐标），让流体内部也流动，而不是几个正弦关键帧。
+- gooey / metaball（`feGaussianBlur` + `feColorMatrix` alpha 阈值，
+  `color-interpolation-filters="sRGB"`、唯一 filter id）：相邻光团融合成
+  一种物质。实测这一路会留下圆盘硬边，最终改由势场承担融合。
+- Apple Liquid Glass web 复刻：`feDisplacementMap` 的位移图要用**平滑低频
+  曲面**而非高频噪声（否则抖动不像玻璃）；焦散亮环 + 随光源移动的高光；
+  `backdrop-filter` 与 `filter` 不能叠在同一元素。
+- UITweak 的 mesh 配色：色相 60–90° 邻近、明度相近，避免叠成灰汤。
+
+**落地**：WebGL 片元着色器为主路径（5 层 FBM → q/r 两级 domain warping →
+等值面光带 b1/b2 + bloom → 梯度法线 `spec` 焦散 → 轻微通道色散 → 径向
+羽化），Canvas2D metaball 势场 `F=Σr²/(d²+ε)` 为 WebGL 不可用时的降级。
+光区 700×230 居中于字标，CSS `mask-image` 椭圆羽化兜底，色调随深/浅主题
+切换（u_dark / palette），隐藏页暂停、hero 被移除即停绘。旧 `.orb` 用追加
+规则隐藏，不删除既有 CSS。
+
+**迭代中实测暴露并修掉**：gooey 阈值留下圆盘硬边；错误的 `aspect` 拉伸把
+势场中位数压到 0.33，阈值全落空（复刻统计后改为 1.46 中位数下的
+`smoothstep(1.0,5.0)`）；mask 椭圆超出盒子造成上缘水平切线；`filter
+region` 切线（去掉 CSS filter，折射改在 shader 内做）。另确认 y≈150 一条
+极淡横线来自**既有粒子 canvas 的 glow**，隐藏 `#tuan-canvas` 后消失，
+与本次改动无关，未动粒子逻辑。
+
+**验证**：shader 主路径 + WebGL 屏蔽后的 canvas2d 降级均可用；
+reduced-motion 两帧逐字节相同；四帧间隔 1.2s 的平均 RGB 差
+4.13 / 3.27 / 3.50（形态持续变化，非关键帧循环）；深/浅主题色板切换；
+五视口 + 窄桌面零溢出零 JS 错误；三套全屏、SSE 流式、竞态、404 归因、
+闭环面板与既有回归全绿。
