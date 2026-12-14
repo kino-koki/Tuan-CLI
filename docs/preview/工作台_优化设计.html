@@ -2816,10 +2816,10 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
       var w=welcomeEl.clientWidth,h=welcomeEl.clientHeight;
       ctx.clearRect(0,0,w,h);
       var dark=document.documentElement.getAttribute('data-scheme')==='dark';
-      var glow=ctx.createRadialGradient(w/2,h*.42,8,w/2,h*.42,Math.max(w*.4,120));
-      glow.addColorStop(0,dark?'rgba(169,185,138,.07)':'rgba(95,107,67,.06)');
-      glow.addColorStop(1,'rgba(0,0,0,0)');
-      ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+      /* 旧版字标柔光已删除: 它的径向半径 max(w*.4,120) 远大于 canvas 高,
+         渐变到 canvas 上下边缘时 alpha 还远没归零, fillRect 硬裁出一条
+         水平切线且与 #flux 的浅绿玻璃叠成两套色。字标后方光晕完全由
+         #flux 的羽化场承担, 这里只保留粒子点阵本身。 */
       var base=dark?'243,240,226':'35,36,27';
       var brand=dark?'169,185,138':'95,107,67';
       var t=performance.now()/1000,tn=t*1000;
