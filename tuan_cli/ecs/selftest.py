@@ -57,7 +57,7 @@ def main() -> None:
     print("\n== 强隔离回归 (strongbox) ==")
     print("  TOTAL %d/%d" % (bp, bt))
     assert bp == bt, "强隔离回归有失败项"
-    print("OK: 强隔离十组全通过")
+    print("OK: 强隔离十一组全通过")
 
 
 if __name__ == "__main__":

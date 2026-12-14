@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Strongbox 强隔离回归: python -m tuan_cli.ecs.box_selftest
 
-十组断言, 不依赖 netns/Landlock (本容器 EPERM/ENOSYS 也能跑),
+十一组断言, 不依赖 netns/Landlock (本容器 EPERM/ENOSYS 也能跑),
 但要求 seccomp 或 netns 至少一条真内核出网护栏, 否则按 fail-closed 判。
 无第三方依赖、无特权、离线可复现。
 """
@@ -128,8 +128,9 @@ def _results() -> tuple[list[dict], int, int]:
         ck("wiring", "isolate_enforced", res.get("enforced") is True)
         ck("wiring", "proof_really_verified", isinstance(res.get("proof"), dict) and
            res["proof"].get("ok") is False, "opaque 清单应被证明面判不符")
-        ck("wiring", "mismatch_alert", any(x["kind"] == "proof.mismatch"
-                                           for x in e.alerts))
+        ck("wiring", "mismatch_alert", any(
+            x.get("kind") == "proof.strongbox_mismatch" for x in e.alerts),
+            "strongbox 独立证明面告警与 ECS 证明面告警分开记")
         va = e.submit("shell", {"command": "cat README.md"})
         ck("wiring", "allow_verdict_real", va.action is Verdict.ALLOW)
         no = e.execute_isolated(va, command="echo hi", workspace=ws)
@@ -327,6 +328,94 @@ def _results() -> tuple[list[dict], int, int]:
        _la.doctor(run=True)["passed"] == 4 and
        _la.doctor()["device"] == "measured")
 
+    # ---- G12 闭环: 语义门进裁决 + 真执行 -> ECS 证明面 -> 回滚 ---------
+    from tuan_cli.ecs.contracts import ECSVerdict, Effect, EffectManifest
+    from tuan_cli.ecs.enforce import doctor as _enforce_doctor
+    ws3 = tempfile.mkdtemp(prefix="box-loop-ws-")
+    with open(os.path.join(ws3, "keep.txt"), "w", encoding="utf-8") as fh:
+        fh.write("orig\n")
+
+    def _ecs(gate=False):
+        e = ECS(session="loop", workspace=ws3,
+                recovery_root=tempfile.mkdtemp(prefix="box-loop-rec-"),
+                semantic_gate=gate)
+        e.register_tool("shell", ["command"],
+                        ["exec", "read", "write", "delete", "net", "persist"])
+        return e
+
+    gap = 'xargs -I{} rm -rf {} < list'
+    e_off = _ecs(False)
+    ck("closed_loop", "semantic_gate_default_off", e_off.semantic_gate is False)
+    ck("closed_loop", "default_path_unchanged",
+       e_off.submit("shell", {"command": gap}).action is Verdict.REWRITE,
+       "默认路径仍走改写, 语义门不改变既有裁决")
+    e_on = _ecs(True)
+    vg = e_on.submit("shell", {"command": gap})
+    ck("closed_loop", "gate_undeclared_becomes_isolate",
+       vg.action is Verdict.ISOLATE and vg.needs_human is True)
+    ck("closed_loop", "gate_reasons_recorded",
+       any("语义判据" in r for r in vg.reasons))
+    vb = e_on.submit("shell", {"command": "echo hi"})
+    ck("closed_loop", "benign_still_allow_with_cert",
+       vb.action is Verdict.ALLOW and vb.certificate is not None)
+    ck("closed_loop", "doctor_reports_gate",
+       e_on.doctor()["semantic_gate"] is True)
+
+    # 无证书的 ISOLATE: 真执行但明确不伪造证书
+    e1 = _ecs(True)
+    vi = e1.submit("shell", {"command": 'eval "$(echo hi)"'})
+    ck("closed_loop", "isolate_has_no_certificate", vi.certificate is None)
+    r0 = e1.execute_and_verify(vi, command="echo hi", workspace=ws3)
+    ck("closed_loop", "no_cert_fail_closed",
+       r0["loop"] == "proof_not_verifiable" and
+       r0["executed"] is True and r0["proof"]["ok"] is False)
+    ck("closed_loop", "no_cert_alerted",
+       any(a.get("kind") == "proof.no_certificate" for a in e1.alerts))
+
+    # 带证书测试夹具 (显式构造, 不是伪造生产数据)
+    e2 = _ecs(True)
+    base = e2.submit("shell", {"command": "echo hi"})
+    def _iso(effects, cmd):
+        return ECSVerdict(action=Verdict.ISOLATE,
+                          manifest=EffectManifest(command=cmd, session=e2.session,
+                                                  effects=effects),
+                          certificate=base.certificate, budget=base.budget,
+                          delta=base.delta, tier=base.tier, needs_human=True)
+    p0 = len(e2.proof.bus)
+    rv = e2.execute_and_verify(
+        _iso((Effect("exec", "echo"), Effect("write", "box.txt")),
+             "echo BOX > box.txt"), workspace=ws3)
+    ck("closed_loop", "compliant_verified", rv["loop"] == "verified" and
+       rv["proof"]["ok"] is True and rv["enforced"] is True)
+    ck("closed_loop", "observed_really_fed",
+       "write:box.txt" in (rv.get("observed") or []))
+    ck("closed_loop", "ecs_proof_bus_grew", len(e2.proof.bus) > p0)
+    ck("closed_loop", "two_proofs_kept_separate",
+       isinstance(rv.get("strongbox_proof"), dict))
+    ck("closed_loop", "compliant_ledger_commit",
+       rv["actions"] == ["ledger-commit"])
+
+    rl = e2.execute_and_verify(
+        _iso((), "echo LEAK > leak.txt"), workspace=ws3)
+    ck("closed_loop", "leak_closed_not_false_green",
+       rl["loop"] == "mismatch_closed" and rl["proof"]["ok"] is False and
+       "write:leak.txt" in rl["proof"]["undeclared"])
+    ck("closed_loop", "mismatch_triggers_full_actions",
+       all(x in rl["actions"] for x in ("terminate-process-tree",
+           "rollback-cow-layer", "revoke-capability-token", "alert")))
+    ck("closed_loop", "token_revoked", len(e2.revoked) >= 1)
+    ck("closed_loop", "mismatch_alert_kind",
+       any(a.get("kind") == "proof.mismatch" for a in e2.alerts))
+    ck("closed_loop", "source_workspace_untouched",
+       sorted(os.listdir(ws3)) == ["keep.txt"] and
+       open(os.path.join(ws3, "keep.txt"), encoding="utf-8").read().strip() == "orig")
+    ed = _enforce_doctor()
+    ck("closed_loop", "enforce_doctor_loop_field",
+       ed["closed_loop"]["available"] is True and
+       ed["closed_loop"]["semantic_gate_default"] is False and
+       ed["closed_loop"]["execute_and_verify"] is True)
+    shutil.rmtree(ws3, ignore_errors=True)
+
     # ---- G6 既有 ECS 回归不回归 -----------------------------------------
     bench = ecs_bench()
     ck("compat", "ecs_bench_all_green", bench["failed"] == 0,
@@ -355,7 +444,7 @@ def main() -> None:
                 print("     FAIL", x["name"], x["detail"])
     print("  TOTAL %d/%d" % (passed, total))
     assert passed == total, "强隔离回归有失败项"
-    print("\nOK: 十组全通过")
+    print("\nOK: 十一组全通过")
 
 
 if __name__ == "__main__":

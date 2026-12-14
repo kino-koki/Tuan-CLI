@@ -4000,7 +4000,14 @@ body.wf-full-open{overflow:hidden}
           if(note&&sm&&sm.n_rules){
             note.innerHTML+='<br>语义判据 <b>'+esc(String(sm.n_rules))+'</b> 规则 · 未声明缺口 '+
               ((sm.undeclared||[]).length)+' 项';
-
+          }
+          var lp=j.closed_loop||d.closed_loop;
+          if(note&&lp&&lp.available){
+            note.innerHTML+='<br>闭环：<b>'+
+              /* 字段值是默认实例的 semantic_gate: false=默认关闭 */
+              (lp.semantic_gate_default?'语义门已开启':'语义门默认关闭')+'</b> · '+
+              (lp.execute_and_verify?'执行后证明真接 ECS.verify':'证明闭环未接线')+' · '+
+              esc(lp.proof_plane||'');
           }
         }
       }).catch(feedFail('/api/ecs/doctor')),

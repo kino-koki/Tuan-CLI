@@ -213,3 +213,58 @@ real-learner-adversarial」。前端实测暴露并修掉一个真缺陷：`esc(
 「语义未判定」不等于「一定危险」；对抗评估不是外部红队；
 默认出网姿态、`config.schema.json`、契约快照、README 生成数字、
 十语种 key、`server.py` 冻结面与默认前端拼装均未改。
+
+## 闭环：三套装置串成一条真链
+
+前三轮分别交付了语义判据、强隔离执行、ECS 证明闭环的**零件**，但各有
+一句诚实的限定没消掉：语义判据只返回 `undeclared_semantics` 说"要求
+ISOLATE/人工"却没进裁决；`strongbox.execute` 内部 `new ProofPlane()` 自己
+验，`ECS.proof.bus` 不增长；`ECS.verify` 的"不符即终止+回滚+吊销令牌+告警"
+只被单测直接调，从未接过真实执行产生的 observed。
+
+本轮把三者接起来，全部 opt-in、默认关闭：
+
+1. **提交期语义门**：`ECS(semantic_gate=True)` 时，`submit()` 在效应面
+   编译后调 `semantic_judge.cross_check`。命中 `undeclared_semantics` →
+   `Verdict.ISOLATE`（`observe_only` 时 ASK）、`needs_human=True`、
+   规则号与证据写进 reasons、执行面如实降级一次。判据层自身异常也按
+   fail-closed 交隔离/人工，不静默放行。关闭时 `submit()` 默认路径不变：
+   `xargs -I{} rm -rf {} < list` 仍走 REWRITE，开启后变 ISOLATE。
+2. **执行后证明闭环** `ECS.execute_and_verify(verdict, command, workspace)`：
+   真起 strongbox 子进程 → 拿它的**真文件树 SHA-256 差分**当 observed →
+   走 `self.verify()` 完整闭环（终止进程树 / 回滚 COW 层 / 吊销令牌 /
+   告警 / 记 bench / recovery.undo）→ 回填 `proof_events`、`revoked`、
+   `alerts`。两份证明结论并列保留（`proof` 来自 ECS 证明面，
+   `strongbox_proof` 来自 strongbox 内部独立 ProofPlane），不互相覆盖、
+   不挑好看的报。`execute_isolated` 的告警改名 `proof.strongbox_mismatch`，
+   与 ECS 证明面的 `proof.mismatch` 区分。
+3. **无证书不伪造**：ISOLATE 裁决通常 `certificate=None`（`_verdict`
+   短路返回）。此时真执行仍发生，但 `loop=proof_not_verifiable`、
+   `proof.ok=False`、告警 `proof.no_certificate`，绝不造一张证书来换绿灯。
+
+**实测暴露并修掉一个真·假绿**：`execute_and_verify` 早期读
+`out.get("strongbox_observed")`，而 `StrongboxResult.to_dict()` 的字段名是
+`observed`（`strongbox_observed` 是 `SandboxManager._execute_strongbox`
+的 `SandboxExecResult` 字段名）。结果 observed 恒为空，**声明空清单却真写
+`leak.txt` 的漏报场景被 ECS.verify 判成"声明覆盖实际效应"**。修正后：
+合规场景 `loop=verified / actions=['ledger-commit'] / proof_events 增长`；
+漏报场景 `loop=mismatch_closed / undeclared=['write:leak.txt']`，
+`actions` 含 `terminate-process-tree / rollback-cow-layer /
+revoke-capability-token / alert`，`revoked` 增长，源工作区零改动。
+`rollback-0-effects` 是如实事实：本次未调 `commit()`，recovery journal 为空，
+COW 副本丢弃即回滚，不谎称恢复了文件内容。
+
+`enforce.doctor()` 新增轻量 `closed_loop` 字段（不真执行），
+`ECS.doctor()` 报 `semantic_gate` 开关；工作台安全面板据此追加一行
+「闭环：语义门默认关闭 · 执行后证明真接 ECS.verify · ...」。
+
+### 回归
+
+`box_selftest` 扩到**十一组 114/114**（`closed_loop` 20 项：语义门默认关闭 /
+默认路径不变 / 缺口变 ISOLATE / 无证书 fail-closed / observed 真喂入 /
+漏报不假绿 / 全闭环动作 / 令牌吊销 / 源工作区不变），
+`ecs.selftest` 尾部连带通过。
+
+**边界**：语义门与 `strongbox_on_local` 一样默认关闭；闭环需显式构造带
+证书的 ISOLATE 裁决才能走 `self.verify()`；`rollback-0-effects` 如实反映
+recovery journal 为空；微虚机后端、三平台实机、公开红队挑战仍是后续。

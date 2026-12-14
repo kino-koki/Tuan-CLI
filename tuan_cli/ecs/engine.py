@@ -25,9 +25,12 @@ class ECS:
     def __init__(self, session: str = "", workspace: str = ".",
                  db: str = ":memory:", recovery_root: str = ".tuan/ecs",
                  observe_only: bool = False, disabled_rules: Iterable[str] = (),
-                 allowed_hosts: Iterable[str] | None = None) -> None:
+                 allowed_hosts: Iterable[str] | None = None,
+                 semantic_gate: bool = False) -> None:
         self.session = session or "ecs-session"
         self.observe_only = observe_only
+        # opt-in: 第三条判据进裁决链; 关闭时 submit() 默认路径不变
+        self.semantic_gate = bool(semantic_gate)
         self.broker = CapabilityBroker(self.session)
         self.effect = EffectPlane(workspace, disabled_rules)
         self.budget = BudgetPlane(db, workspace)
@@ -85,7 +88,9 @@ class ECS:
             self.alerts.append({"kind": "strongbox.not_enforced",
                                 "reason": out.get("reason", "核心护栏缺失")})
         elif out.get("proof") and not out["proof"].get("ok"):
-            self.alerts.append({"kind": "proof.mismatch",
+            # 这份来自 strongbox 内部独立 ProofPlane; ECS 证明面的结论由
+            # execute_and_verify 走 self.verify() 单独记 proof.mismatch
+            self.alerts.append({"kind": "proof.strongbox_mismatch",
                                 "reason": out["proof"].get("reason", "差分不符")})
         return out
 
@@ -127,7 +132,29 @@ class ECS:
             return self._verdict(action, command, reasons, manifest=manifest,
                                  tier=self.execution.tier, needs_human=True)
 
-        # 3) 可逆化改写: OS 沙箱只有 allow/deny, ECS 有第三种裁决。
+        # 2.5) 第三条判据 (opt-in): 效应层没标 opaque 但语义目标尚未判定。
+        #      默认关闭; 开启后 undeclared_semantics 升级为 ISOLATE/人工,
+        #      不改写既有裁决逻辑, 只补上「正则补不完的结构化形状」。
+        if self.semantic_gate:
+            try:
+                from .semantic_judge import cross_check  # noqa: WPS433
+                sv = cross_check(command)
+            except Exception as exc:  # noqa: BLE001
+                # 判据层不可用 -> fail-closed 拒绝放行, 交隔离/人工
+                sv = {"agreement": "undeclared_semantics", "hits": ["S0"],
+                      "evidence": ["判据层不可用: %s" % type(exc).__name__],
+                      "recommended": "isolate"}
+            if sv.get("agreement") == "undeclared_semantics":
+                reasons.append("语义判据: 未声明语义缺口 %s -> 交隔离/人工 (%s)" %
+                               (", ".join(sv.get("hits") or []),
+                                "; ".join(sv.get("evidence") or [])[:120]))
+                self.execution.degrade("语义判据: 未声明语义缺口")
+                action = Verdict.ISOLATE if not self.observe_only else Verdict.ASK
+                return self._verdict(action, command, reasons, manifest=manifest,
+                                     tier=self.execution.tier, needs_human=True)
+            reasons.append("语义判据: %s (无未声明缺口)" % sv.get("agreement"))
+
+        # 3) 可逆化改写: OS 沙箱只有 allow/deny, ECS 有第三条裁决。
         #    按命令形状命中(force / curl|sh / 覆盖写 等), 不以清单里是否已有
         #    不可逆效应为前提 —— exec+net 类破坏同样要被改写。
         rw = self.effect.rewrite(command)
@@ -234,6 +261,67 @@ class ECS:
             self.recovery.record(e, blob, tgt, step=step, session=self.session)
         return b
 
+    # ---- 闭环: 真执行 -> 真证明 -> 不符即终止/回滚/吊销/告警 ------------
+    def execute_and_verify(self, verdict: ECSVerdict, command: str = "",
+                           workspace: str = ".") -> dict[str, Any]:
+        """ISOLATE 裁决真起强隔离子进程, 再用本 ECS 的证明面验收。
+
+        前几轮三套装置各自能跑, 但没串起来:
+          * strongbox.execute 内部 new ProofPlane().verify, 事件不进
+            self.proof.bus, ECS.doctor 的 proof_events 不会因真执行增长;
+          * ECS.verify 的「不符即终止+回滚+吊销令牌+告警」只被单测直接调,
+            从未接过真实执行产生的 observed。
+        本方法把两者接上: 用 strongbox 的**真文件树 SHA-256 差分**当
+        observed, 走 self.verify() 的完整闭环 (含 recovery.undo), 并如实
+        回填 proof_events / alerts / revoked。
+
+        没有执行前证书 (ISOLATE 裁决通常 certificate=None) 时不伪造证书:
+        明确报 proof_not_verifiable + 告警, 保持 fail-closed。
+        """
+        cmd = command or (verdict.manifest.command if verdict.manifest else "")
+        out = self.execute_isolated(verdict, command=cmd, workspace=workspace)
+        # strongbox 内部独立 ProofPlane 的结论另存, 不覆盖 ECS 证明面结论
+        strongbox_proof = out.pop("proof", None)
+        if not out.get("executed"):
+            out["loop"] = "not_executed"
+            out["proof"] = {"ok": False, "reason": "未执行, 证明面无对象可验收"}
+            out["strongbox_proof"] = strongbox_proof
+            self.alerts.append({"kind": "proof.no_execution",
+                                "reason": out.get("reason", "执行被拒")})
+            return out
+        if verdict.certificate is None:
+            out["loop"] = "proof_not_verifiable"
+            out["proof"] = {"ok": False,
+                            "reason": "ISOLATE 裁决无执行前证书, fail-closed 不伪造证书"}
+            out["strongbox_proof"] = strongbox_proof
+            self.alerts.append({"kind": "proof.no_certificate",
+                                "reason": "真执行已发生但无证书可验收"})
+            return out
+        # strongbox 已给出 observed: ["write:path", "delete:path", ...]
+        observed: list[dict[str, Any]] = []
+        try:
+            # strongbox.StrongboxResult.to_dict() 的字段名是 "observed";
+            # "strongbox_observed" 是 SandboxManager._execute_strongbox 的
+            # SandboxExecResult 字段名, 早期版本读错导致 observed 恒为空,
+            # 漏报场景被 ECS.verify 误判 "声明覆盖实际效应" (假绿)。
+            for item in (out.get("observed") or out.get("strongbox_observed") or []):
+                kind, _, target = str(item).partition(":")
+                if kind in ("write", "delete", "read", "exec", "net", "persist"):
+                    observed.append({"kind": kind, "target": target})
+        except Exception as exc:  # noqa: BLE001
+            self.alerts.append({"kind": "proof.observed_parse_failed",
+                                "reason": type(exc).__name__})
+            observed = []
+        ev = ("filetree-hash-diff", "proxy_access.jsonl", "sandbox_deny.jsonl")
+        pv = self.verify(verdict, observed, evidence=ev)
+        out["loop"] = "verified" if pv["ok"] else "mismatch_closed"
+        out["proof"] = pv["proof"]
+        out["actions"] = list(pv["actions"])
+        out["proof_events"] = len(self.proof.bus)
+        # 两份证据并列保留, 便于对照是否一致 (不互相覆盖、不挑好看的报)
+        out["strongbox_proof"] = strongbox_proof
+        return out
+
     # ---- 验收期: 证明面 fail-closed ---------------------------------------
     def verify(self, verdict: ECSVerdict,
                observed: Iterable[Effect | dict[str, Any]],
@@ -247,7 +335,8 @@ class ECS:
             actions = ["terminate-process-tree", "rollback-cow-layer",
                        "revoke-capability-token", "alert", "record-in-bench"]
             self.revoked.append(verdict.certificate.cert_id)
-            self.alerts.append({"cert": verdict.certificate.cert_id,
+            self.alerts.append({"kind": "proof.mismatch",
+                                "cert": verdict.certificate.cert_id,
                                 "undeclared": list(pv.undeclared), "ts": time.time()})
             undone = self.recovery.undo("step",
                         verdict.certificate.cert_id[:10] if verdict.certificate else "")
@@ -265,6 +354,7 @@ class ECS:
     def doctor(self) -> dict[str, Any]:
         return {"policy_version": "ecs-p0-1", "session": self.session,
                 "observe_only": self.observe_only,
+                "semantic_gate": self.semantic_gate,
                 "planes": ["capability", "effect", "budget", "execution", "proof", "recovery"],
                 "crosscut": "taint",
                 "tools_registered": len(self.broker.describe_tools()),

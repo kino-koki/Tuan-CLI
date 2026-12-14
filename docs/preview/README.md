@@ -74,7 +74,10 @@ mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_W
 字段（`learner_adversarial.run_all()` 的真值：4 套件、
 `evidence_kind="real-learner-adversarial"`、`passed`/`total`）；
 工作台用独立一行显示对抗结果，doctor 字段只用于显示装置就绪
-（doctor 必须秒回，不真跑全套）。
+（doctor 必须秒回，不真跑全套）。响应还可附带 `closed_loop`
+（`semantic_gate_default` / `execute_and_verify` / `proof_plane`），
+工作台据此追加一行显示语义门默认姿态与执行后证明闭环的接线状态；
+缺字段就不加。ECS 语义门与闭环说明见 `docs/ECS_STRONGBOX.md`。
 
 SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 `tool` / `tool_result` / `reason` / `error` / `approval` / `ask` / `done`。

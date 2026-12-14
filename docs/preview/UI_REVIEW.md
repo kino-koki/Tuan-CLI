@@ -489,3 +489,25 @@ issue、9 个高危地板键守住；回放不放大；冷启动 41 键与静态
 验证：box_selftest 十组 94/94、七套自检、四个门禁、fail-open 0 未解释、
 沙箱既有测试 123 passed、五视口与三套全屏、SSE/竞态/404 归因全绿；
 文档漂移 0。
+
+## 闭环：语义门进裁决 + 执行后证明真接 ECS.verify
+
+继续完善沙箱：把前三轮的三套零件串成一条真链，全部 opt-in 默认关闭。
+`<style>` 仍逐字节等于意见前基底；前端只在 `#ecsProofBox` 的渲染里
+追加一行「闭环：语义门默认关闭 · 执行后证明真接 ECS.verify · ...」，
+读 `/api/ecs/doctor` 的 `closed_loop`，缺字段就不加。
+
+`ECS(semantic_gate=True)` 后 `submit()` 真调语义判据，
+`undeclared_semantics` 升级 ISOLATE/人工并写 reasons；关闭时默认路径
+逐字节不变。新增 `ECS.execute_and_verify()`：strongbox 真执行的
+文件树差分作 observed 喂进 `self.verify()` 完整闭环，
+`proof_events` / `revoked` / `alerts` 真增长，两份证明结论并列保留。
+
+实测抓到并修掉一个**假绿**：读错 observed 字段名导致声明空清单却真写
+`leak.txt` 被判"声明覆盖实际效应"；修正后 `mismatch_closed` 触发
+终止/回滚/吊销令牌/告警全套动作。另修一个前端反向文案（字段值 false
+= 默认关闭，早期渲染成"已开启"）。
+
+验证：box_selftest 十一组 114/114、七套自检、四个门禁、fail-open
+0 未解释、沙箱既有测试、五视口与三套全屏、SSE/竞态/404 归因全绿；
+文档漂移 0。

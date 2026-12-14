@@ -351,3 +351,18 @@ append-only JSONL 哈希链，接入 `ProofPlane.verify`；`enforce.doctor()`
 详见 `docs/ECS_STRONGBOX.md`、`docs/preview/UI_REVIEW.md`。
 契约快照、README 生成数字、十语种 key、`server.py` 冻结面、
 默认前端拼装与默认出网姿态均未改。
+
+## 23. ECS 闭环：语义门进裁决 + 执行后证明
+
+`ECS.__init__` 加默认关闭的 `semantic_gate`，开启后 `submit()` 真调
+`semantic_judge.cross_check`，`undeclared_semantics` → ISOLATE/人工；
+关闭时默认路径不变。新增 `ECS.execute_and_verify()`：strongbox 真差分
+作 observed 喂 `self.verify()` 完整闭环（终止/回滚/吊销令牌/告警），
+两份证明结论并列保留，无证书时 `proof_not_verifiable` 不伪造。
+`enforce.doctor()` 加轻量 `closed_loop`，`ECS.doctor()` 报开关；
+工作台安全面板追加闭环状态行。修掉一个实测假绿（observed 字段名错位
+导致漏报被判合规）与一个前端反向文案。`box_selftest` 扩到十一组
+114/114 并由 `ecs.selftest` 连带通过；`scan_failopen.py` 未解释命中
+仍 0。详见 `docs/ECS_STRONGBOX.md`、`docs/preview/UI_REVIEW.md`。
+契约快照、README 生成数字、十语种 key、`server.py` 冻结面、
+默认前端拼装与默认出网姿态均未改。

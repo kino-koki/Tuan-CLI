@@ -359,6 +359,15 @@ def doctor() -> dict[str, Any]:
         adv = _la.doctor()
     except Exception as exc:  # noqa: BLE001
         adv = {"available": False, "reason": type(exc).__name__}
+    try:
+        from .engine import ECS as _ECS  # noqa: WPS433
+        _e = _ECS(session="doctor-loop", recovery_root=".tuan/ecs")
+        loop = {"available": True, "semantic_gate_default": _e.semantic_gate,
+                "execute_and_verify": hasattr(_e, "execute_and_verify"),
+                "proof_plane": "ECS.verify + strongbox observed",
+                "note": "语义门默认关闭; 闭环需显式构造带证书的 ISOLATE 裁决"}
+    except Exception as exc:  # noqa: BLE001
+        loop = {"available": False, "reason": type(exc).__name__}
     return {"probe": pr, "enforcement": rep.to_dict(),
             "evidence": {"filesystem": "real sha256 snapshot",
                          "sandbox_deny_log": ev_status.get("sandbox_deny",
@@ -369,6 +378,7 @@ def doctor() -> dict[str, Any]:
             "wiring": wiring,
             "semantic_judge": sem,
             "adversarial": adv,
+            "closed_loop": loop,
             "sandbox_adapter": SandboxAdapter().doctor(),
             "policy_version": POLICY_VERSION,
             "honest_boundary": "探测/创建空 ruleset 均未 restrict_self; 真强制执行由 "
