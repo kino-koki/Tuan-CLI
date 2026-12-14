@@ -337,15 +337,36 @@ class GuardPlan:
     # 复核该路径已变成空 tmpfs (只读根只挡写, 不挡读宿主密钥)。
     hidden_paths: list[str] = field(default_factory=list)
     hidden_expect: dict[str, int] = field(default_factory=dict)
+    # 计划完整性: 宿主侧算出的规范化摘要, guard entry 读后重算比对,
+    # verify_report 再把报告带回的摘要与宿主 plan 核对 (三方闭环)。
+    plan_digest: str = ""
+    # 拒绝集的数字真值: guard entry 不复制 syscall 表, 直接用它做实探针,
+    # 证明"声明要拒绝的 syscall 确实被内核 EPERM 拒绝", 而非只看 Seccomp:2。
+    deny_syscall_nrs: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     def write(self, path: str) -> None:
+        d = self.to_dict()
+        d["plan_digest"] = self.plan_digest or compute_plan_digest(d)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, ensure_ascii=False)
+            json.dump(d, f, ensure_ascii=False)
         os.replace(tmp, path)
+
+
+def compute_plan_digest(plan: dict[str, Any]) -> str:
+    """规范化摘要: 排除 digest 字段自身, 其余全部纳入 (含 argv/挂载轴/拒绝集)。
+
+    sort_keys + 紧凑分隔符保证 dict 顺序变化不影响摘要; 只用于完整性比对,
+    不承担加密认证 (plan 已由内核 ro-bind + 0444 保证不可被子进程改写)。
+    """
+    import hashlib
+    d = {k: v for k, v in plan.items() if k != "plan_digest"}
+    blob = json.dumps(d, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 NS_NAMES = ("user", "pid", "net", "mnt", "ipc", "uts", "cgroup")
@@ -371,7 +392,11 @@ def default_required_layers(caps: KernelCapabilities, *, network: bool,
     不靠策略文本自称。
     """
     layers = ["namespace", "seccomp", "capabilities", "no_new_privs",
-              "readonly_root", "rlimits"]
+              "readonly_root", "rlimits",
+              # 只读根上仍要证明"读到的就是宿主写的那份", 防计划被替换
+              "plan_integrity",
+              # Seccomp:2 只证明有 filter; 这一层实探针证明声明的拒绝集真的生效
+              "deny_syscalls_verified"]
     if not network:
         layers.append("network_denied")
     if caps.landlock:
@@ -409,18 +434,23 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
             hidden_expect[os.path.abspath(p)] = n
     if hidden_expect:
         req = sorted(set(req) | {"secrets_hidden"})
-    return GuardPlan(
+    deny_names = list(deny_syscalls or CORE_DENY)
+    plan = GuardPlan(
         argv=list(argv), workspace=os.path.abspath(workspace),
         cwd=os.path.abspath(workspace), network=bool(network),
         landlock=bool(caps.landlock and "landlock" in req),
         landlock_abi=caps.landlock_abi,
-        deny_syscalls=list(deny_syscalls or CORE_DENY),
+        deny_syscalls=deny_names,
         rlimits=rl,
         required_layers=req, selftest=selftest,
         host_ns=read_ns_ids(), fs_mode=fs_mode,
         hidden_paths=sorted(hidden_expect),
         hidden_expect=hidden_expect,
+        deny_syscall_nrs={n: SYSCALL[n] for n in deny_names if n in SYSCALL},
     )
+    # digest 对"未含 digest"的规范化 plan 计算, 与 write() 口径一致
+    plan.plan_digest = compute_plan_digest(plan.to_dict())
+    return plan
 
 
 # ---------------------------------------------------------------- 报告核验
@@ -461,7 +491,16 @@ def verify_report(report: Optional[dict[str, Any]], plan: GuardPlan,
             ev["failed"].append({"layer": layer, "detail": item.get("detail", "")})
         else:
             ev["missing"].append(layer)
-    ok = not ev["missing"] and not ev["failed"] and bool(report.get("guard_applied"))
+    # 三方 digest 闭环: 宿主 plan / 沙箱内重算 / 报告回传 必须一致。
+    # 即使所有 check 都为 ok, 报告来自另一份 plan 也不得宣称强制生效。
+    host_digest = plan.plan_digest or compute_plan_digest(plan.to_dict())
+    report_digest = str(report.get("plan_digest", "") or "")
+    ev["plan_digest_match"] = bool(host_digest) and report_digest == host_digest
+    if not ev["plan_digest_match"]:
+        ev["failed"].append({"layer": "plan_integrity",
+                             "detail": "报告 digest 与宿主 plan 不一致 (计划可能被替换)"})
+    ok = (not ev["missing"] and not ev["failed"]
+          and bool(report.get("guard_applied")) and ev["plan_digest_match"])
     if not ok:
         ev["guard_applied"] = report.get("guard_applied")
         ev["error"] = report.get("error", "")

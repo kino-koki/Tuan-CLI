@@ -83,9 +83,16 @@ L0–L4 是**逐层收紧**的流水线；L4 之下才是真正的执行面。�
    - `capabilities`：`CapEff` 必须全 0；
    - `no_new_privs`：`NoNewPrivs=1` 且 `Seccomp>=2`；
    - `rlimits`：设置成功无失败项；
-   - `landlock`：额外对 `/etc` 写探针验证 LSM 生效。
-5. 向 stderr 打印单行 `__TUAN_GUARD_REPORT__:<json>`，父进程
-   `verify_report()` 检查每个 required 层 `ok=True` 且 `guard_applied=True`。
+   - `landlock`：额外对 `/etc` 写探针验证 LSM 生效；
+   - `fs_readonly` / `workspace_writable`：Codex FS 轴的实写探针；
+   - `secrets_hidden`：宿主侧非空敏感目录在沙箱内复核为空；
+   - `plan_integrity`：重算规范化 sha256 与宿主写入的 `plan_digest` 比对；
+   - `deny_syscalls_verified`：对 `plan.deny_syscall_nrs` 里**每一个**声明拒绝的
+     syscall 实探针，必须全部返回 EPERM/EACCES/ENOSYS（`Seccomp:2` 只证明有
+     filter，不证明拒绝集内容真的进了 filter；天然 `-EINVAL` 不算生效）。
+5. 向 stderr 打印单行 `__TUAN_GUARD_REPORT__:<json>`（带回 `plan_digest`），父进程
+   `verify_report()` 检查每个 required 层 `ok=True`、`guard_applied=True`，并核对
+   **宿主 plan / 沙箱内重算 / 报告回传** 三方 digest 一致。
 
 **只有全部证实，`SandboxResult.enforced` 才为 True**。退出码为 0、bwrap 起来、
 名字叫 landlock，都不能代替证据。报告被剥离后不污染用户 stderr。

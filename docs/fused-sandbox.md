@@ -182,7 +182,33 @@ bench 测"文本骗不骗得过规则"，矩阵测"真的跑进沙箱后内核�
 列为 `informational`，不计入通过也不冒充已防住。
 
 本机实测：**52 项，51 个强制项全部被内核阻断，1 个信息项**，
-后端 `claude-codex-fused`，融合 9 层证实，无逃逸。
+后端 `claude-codex-fused`，融合 11 层证实，无逃逸。
+
+## 每次执行的证据强度：不靠人工跑矩阵
+
+逃逸对抗矩阵能力完整，但要 `tuan sandbox escape-test` 主动触发。本轮把其中两项
+**下沉到每一次**内核执行，成为 `required_layers` 的必需层：
+
+**`plan_integrity`（计划完整性三方闭环）**
+`GuardPlan.plan_digest` 是规范化 sha256（`sort_keys` + 紧凑分隔符，排除 digest 自身），
+覆盖 `argv` / 双轴 / `deny_syscall_nrs` / 遮蔽期望 / `required_layers` 等全部决策字段。
+`write()` 落盘，guard entry 读后重算比对，`verify_report()` 再核对报告带回的 digest
+与宿主 plan 一致。任一环节对不上 → `plan_integrity` 失败 → `enforced=false`。
+这防的是"plan 从生成到只读挂载之间被替换"，并形成"沙箱内读到的就是宿主写的那份"
+的证据闭环。plan 本身仍由内核 `ro-bind` + `0444` 保证不可被子进程改写，digest 不是
+加密认证而是篡改检测。
+
+**`deny_syscalls_verified`（声明拒绝集实探针）**
+原 `_check_seccomp` 只验证 `ptrace(0)` 一个点，`/proc/self/status` 的 `Seccomp:2`
+只证明有 filter。现在 `make_plan` 把 `names_to_numbers` 的结果写进
+`deny_syscall_nrs`（不复制第二张 syscall 表），guard entry 对**每一个**声明拒绝的
+syscall 实探针，判据只认 `EPERM/EACCES/ENOSYS`（`build_bpf` 的 deny_action 就是
+`SECCOMP_RET_ERRNO|EPERM`）；天然 `-EINVAL` 不算生效。本机默认组合 45 个全部证实，
+漏掉任何一个都会让该层 failed 并连带 `enforced=false`。
+
+两层都进 `default_required_layers`，切 `--codex-mode read-only` 等 FS 轴时不丢证据。
+新增 `tests/test_guard_integrity.py`（8 项）覆盖 digest 敏感性、篡改检测、空拒绝集
+不算证实、真实执行与矩阵回归。
 
 ## 口径一致性：执行面不能被后端名冒充
 
@@ -209,8 +235,11 @@ bench 测"文本骗不骗得过规则"，矩阵测"真的跑进沙箱后内核�
 
 实测环境：Linux 6.6.69 / Python 3.12 / bubblewrap 0.6.1 / x86_64。
 
-- 默认 `workspace-write + default + 禁网` → 8 层自检全证实（含
-  `workspace_writable`），`claude-codex-fused` 后端 `enforced=true`。
+- 默认 `workspace-write + default + 禁网` → **11 层自检全证实**（namespace /
+  seccomp / capabilities / no_new_privs / readonly_root / rlimits /
+  plan_integrity / deny_syscalls_verified / network_denied /
+  workspace_writable / secrets_hidden），`claude-codex-fused` 后端 `enforced=true`；
+  45 个声明拒绝的 syscall 逐一实探针全部被内核 EPERM 拒绝。
 - `--codex-mode read-only` → 沙箱内写工作区得 `EROFS`，`fs_readonly` 层证实；
   宿主文件系统不受影响。
 - `--permission-mode plan` → 编译收紧为 `read-only`，`permission_decision=allow-read-only`。

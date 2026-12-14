@@ -48,9 +48,19 @@ def g_login():
 
 
 def g_numbers():
-    for cmd, label in (([sys.executable, "scripts/readme_numbers.py", "--check"], "readme_numbers --check"),
-                       ([sys.executable, "scripts/verify_doc_numbers.py"], "verify_doc_numbers")):
-        r = run(cmd); out = (r.stdout + r.stderr).strip().splitlines()
+    # verify_doc_numbers.py 要跑变异鲁棒性基准 + 扫描多份 README, 在受限/慢盘
+    # 环境下实测可达 4 分钟; 180s 会把它误判成失败并抛裸 TimeoutExpired。
+    # 这里只给足时间 (通过条件仍是 returncode==0, 不放宽任何门禁),
+    # 并把超时变成一条可读的 FAIL, 而不是掀翻整个 verify。
+    for cmd, label, tmo in (
+            ([sys.executable, "scripts/readme_numbers.py", "--check"], "readme_numbers --check", 180),
+            ([sys.executable, "scripts/verify_doc_numbers.py"], "verify_doc_numbers", 600)):
+        try:
+            r = run(cmd, timeout=tmo)
+        except subprocess.TimeoutExpired:
+            bad("numbers", label, f"超时 >{tmo}s (慢盘/受限环境, 非门禁放宽)")
+            continue
+        out = (r.stdout + r.stderr).strip().splitlines()
         check("numbers", label, r.returncode == 0, out[-1][:100] if out else "")
 
 

@@ -414,6 +414,9 @@ class FusedKernel:
             "net_denied_mode": raw.get("net_denied_mode", ""),
             "secrets_hidden": "secrets_hidden" in confirmed,
             "hidden_paths_count": len(plan.guard_plan.hidden_paths),
+            "deny_syscalls_verified": "deny_syscalls_verified" in confirmed,
+            "declared_deny_count": len(plan.guard_plan.deny_syscall_nrs),
+            "plan_integrity": "plan_integrity" in confirmed,
         }
         claude = {
             "permission_mode": plan.claude_permission_mode,
@@ -429,6 +432,7 @@ class FusedKernel:
             "compile_audit": list(plan.audit),
             "required_layers": list(plan.guard_plan.required_layers),
             "kernel_report_present": bool(raw.get("report_present")),
+            "plan_digest_match": bool(raw.get("plan_digest_match")),
             "bwrap_returncode": raw.get("bwrap_returncode"),
         }
         # 双轴都成立才算融合生效

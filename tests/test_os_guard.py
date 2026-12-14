@@ -134,15 +134,41 @@ def test_verify_report_rejects_missing_and_forged():
              "checks": {n: {"ok": True} for n in plan.required_layers}}
     assert not g.verify_report(fake2, plan, caps)[0]
 
-    good = {"guard_applied": True,
+    good = {"guard_applied": True, "plan_digest": plan.plan_digest,
             "checks": {n: {"ok": True, "detail": "ok"} for n in plan.required_layers}}
     enforced, ev = g.verify_report(good, plan, caps)
     assert enforced and ev["confirmed"] == plan.required_layers
+    assert ev["plan_digest_match"]
 
-    bad = {"guard_applied": True, "checks": dict(good["checks"])}
+    bad = {"guard_applied": True, "plan_digest": plan.plan_digest,
+           "checks": dict(good["checks"])}
     bad["checks"]["seccomp"] = {"ok": False, "detail": "ptrace allowed"}
     enforced, ev = g.verify_report(bad, plan, caps)
     assert not enforced and ev["failed"][0]["layer"] == "seccomp"
+
+    # 报告来自另一份 plan: 即使所有 check 都 ok, 也不得宣称强制生效
+    forged = dict(good)
+    forged["plan_digest"] = "0" * 64
+    enforced, ev = g.verify_report(forged, plan, caps)
+    assert not enforced and not ev["plan_digest_match"]
+    assert any(f["layer"] == "plan_integrity" for f in ev["failed"])
+
+
+def test_plan_digest_is_stable_and_sensitive_to_tampering():
+    """digest 覆盖双轴/拒绝集/argv, 任何篡改都会改变摘要。"""
+    plan, _ = _plan()
+    d = plan.to_dict()
+    assert plan.plan_digest == g.compute_plan_digest(d)
+    for field, value in (("fs_mode", "read-only"), ("network", True),
+                         ("argv", ["/bin/false"]),
+                         ("deny_syscalls", [])):
+        tampered = dict(d)
+        tampered[field] = value
+        assert g.compute_plan_digest(tampered) != plan.plan_digest, field
+    # 只改 digest 字段自身不影响规范化结果 (排除自身)
+    same = dict(d); same["plan_digest"] = "0" * 64
+    assert g.compute_plan_digest(same) == plan.plan_digest
+    assert plan.deny_syscall_nrs.get("ptrace") == g.SYSCALL["ptrace"]
 
 
 def test_parse_report_strips_marker():

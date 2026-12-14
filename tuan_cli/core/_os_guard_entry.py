@@ -159,6 +159,47 @@ def _check_namespaces(plan: dict) -> dict:
             "pid1": os.getpid() == 1}
 
 
+def _check_plan_integrity(plan: dict) -> dict:
+    """证明沙箱内读到的 plan 就是宿主编译点写的那份 (防计划被替换)。
+
+    digest 计算排除 digest 字段自身, 其余全部纳入: argv / 双轴 / 拒绝集 /
+    遮蔽期望 / required_layers 任一被改都会让重算值对不上。
+    """
+    import hashlib
+    claimed = str(plan.get("plan_digest", "") or "")
+    d = {k: v for k, v in plan.items() if k != "plan_digest"}
+    blob = json.dumps(d, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), default=str)
+    recomputed = hashlib.sha256(blob.encode("utf-8")).hexdigest()
+    return {"ok": bool(claimed) and claimed == recomputed,
+            "claimed": claimed[:16], "recomputed": recomputed[:16],
+            "fields": len(d)}
+
+
+def _check_deny_syscalls(plan: dict) -> dict:
+    """逐一实探针"声明要拒绝的 syscall"是否真被内核 EPERM 拒绝。
+
+    与只检查 /proc/self/status 的 Seccomp:2 不同: 这里证明的是**拒绝集内容**
+    真的进了 filter。判据只认 ERRNO=EPERM/EACCES/ENOSYS (build_bpf 的
+    deny_action 就是 SECCOMP_RET_ERRNO|EPERM), 天然 -EINVAL 不算生效。
+    """
+    nrs = plan.get("deny_syscall_nrs") or {}
+    if not nrs:
+        return {"ok": False, "detail": "no deny syscall numbers in plan"}
+    good, bad = [], []
+    for name, nr in nrs.items():
+        rc, err = _sys(int(nr), ctypes.c_long(0), ctypes.c_long(0),
+                       ctypes.c_long(0), ctypes.c_long(0), ctypes.c_long(0),
+                       ctypes.c_long(0))
+        if rc == -1 and err in (errno.EPERM, errno.EACCES, errno.ENOSYS):
+            good.append(name)
+        else:
+            bad.append({"name": name, "nr": nr, "ret": rc, "errno": err})
+    return {"ok": not bad, "verified_count": len(good),
+            "declared_count": len(nrs), "not_denied": bad[:10],
+            "detail": f"{len(good)}/{len(nrs)} 声明拒绝的 syscall 实测被内核拒绝"}
+
+
 def _check_seccomp() -> dict:
     """ptrace(PTRACE_TRACEME) 必须被内核 filter 以 EPERM 拒绝。"""
     try:
@@ -352,6 +393,8 @@ def main() -> int:
         checks["capabilities"]["dropped_bset"] = caps_res["dropped"]
         checks["no_new_privs"] = _check_nnp()
         checks["seccomp"] = _check_seccomp()
+        checks["plan_integrity"] = _check_plan_integrity(plan)
+        checks["deny_syscalls_verified"] = _check_deny_syscalls(plan)
         checks["readonly_root"] = _check_readonly_root()
         fs_axis = _check_fs_axis(plan)
         checks["fs_readonly" if fs_mode == "read-only" else "workspace_writable"] = fs_axis
@@ -369,7 +412,8 @@ def main() -> int:
 
     report = {"guard_applied": guard_applied, "checks": checks, "error": error,
               "pid": os.getpid(), "ns": _ns_ids(),
-              "required": plan.get("required_layers", [])}
+              "required": plan.get("required_layers", []),
+              "plan_digest": plan.get("plan_digest", "")}
     if plan.get("report_to_stderr", True):
         print(REPORT_PREFIX + json.dumps(report, ensure_ascii=False),
               file=sys.stderr, flush=True)
