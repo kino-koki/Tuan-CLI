@@ -349,6 +349,16 @@ def doctor() -> dict[str, Any]:
                   "note": "默认关闭不接管 local; 开启后核心护栏双缺终态拒绝"}
     except Exception as exc:  # noqa: BLE001
         wiring = {"available": False, "reason": type(exc).__name__}
+    try:
+        from . import semantic_judge as _sj  # noqa: WPS433
+        sem = _sj.doctor()
+    except Exception as exc:  # noqa: BLE001
+        sem = {"available": False, "reason": type(exc).__name__}
+    try:
+        from . import learner_adversarial as _la  # noqa: WPS433
+        adv = _la.doctor()
+    except Exception as exc:  # noqa: BLE001
+        adv = {"available": False, "reason": type(exc).__name__}
     return {"probe": pr, "enforcement": rep.to_dict(),
             "evidence": {"filesystem": "real sha256 snapshot",
                          "sandbox_deny_log": ev_status.get("sandbox_deny",
@@ -357,6 +367,8 @@ def doctor() -> dict[str, Any]:
                                                            {"source": "not_initialized"})},
             "strongbox": sb,
             "wiring": wiring,
+            "semantic_judge": sem,
+            "adversarial": adv,
             "sandbox_adapter": SandboxAdapter().doctor(),
             "policy_version": POLICY_VERSION,
             "honest_boundary": "探测/创建空 ruleset 均未 restrict_self; 真强制执行由 "

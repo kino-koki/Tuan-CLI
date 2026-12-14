@@ -1732,7 +1732,8 @@ body.wf-full-open{overflow:hidden}
 
           <div class="d-sec"><div class="d-label">证明契约 · 执行后差分</div>
             <div class="ecs-cert" id="ecsProofBox">三源证据：沙箱拒绝日志 / 文件树哈希差分 / 代理访问日志<br>
-              实际效应 ⊆ 声明效应，不符即终止 + 回滚 + 吊销令牌 + 告警</div></div>
+              实际效应 ⊆ 声明效应，不符即终止 + 回滚 + 吊销令牌 + 告警</div>
+            <div class="ecs-cert" id="ecsAdvLine" hidden></div></div>
 
           <div class="d-sec" style="margin-top:var(--sp-4)"><div class="d-label">当前姿态</div>
             <div class="kv"><span>/mode</span><b id="postMode">chat · L0</b></div>
@@ -3592,6 +3593,17 @@ body.wf-full-open{overflow:hidden}
   }
   /* 右侧面板接真实数据; 取不到就留演示骨架, 不覆盖成假数字 */
   function refreshPanels(){
+      function advLine(v){
+        var el=$('#ecsAdvLine');if(!el||!v)return;
+        el.hidden=false;
+        /* esc() 只接受字符串; 套件数/得分是数字, 必须显式 String 化 */
+        if(v.total){el.innerHTML='学习层对抗 <b>'+esc(String(v.passed))+' / '+
+          esc(String(v.total))+'</b> · '+esc(v.evidence_kind||'')+
+          (v.device?' · '+esc(v.device):'');}
+        else{el.innerHTML='语义/对抗装置：<b>'+esc(String(v.n_suites||4))+
+          '</b> 套件就绪 · 数字待显式回归';}
+      }
+      window.__advLine=advLine;
     return Promise.all([
       feedApi('/api/context').then(function(j){
         var el=$('#ctxUsed');if(!el||!j.ok)return;
@@ -3982,9 +3994,18 @@ body.wf-full-open{overflow:hidden}
               esc(wr.manager_opt_in)+' · 三平台待跑 '+
               esc((wr.platforms_not_run||[]).join(' / '));
           }
+          var sm=j.semantic_judge||d.semantic_judge,
+              av=j.adversarial||d.adversarial;
+          advLine(av);
+          if(note&&sm&&sm.n_rules){
+            note.innerHTML+='<br>语义判据 <b>'+esc(String(sm.n_rules))+'</b> 规则 · 未声明缺口 '+
+              ((sm.undeclared||[]).length)+' 项';
+
+          }
         }
       }).catch(feedFail('/api/ecs/doctor')),
       feedApi('/api/ecs/bench').then(function(j){
+        if(j.adversarial&&j.adversarial.total)advLine(j.adversarial);
         var el=$('#ecsBench');if(el&&j.total){el.textContent=j.passed+' / '+j.total;
           el.className=benchState(j);}
         var rw=$('#ecsRewrite');

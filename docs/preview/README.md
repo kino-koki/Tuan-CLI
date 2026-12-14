@@ -70,7 +70,11 @@ mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_W
 （来自 `enforce.doctor()`）：`manager_opt_in` / `default_off` /
 `platforms_not_run`，工作台据此追加一行显示「生产裁决：默认不接管」与三平台
 待跑平台，同样缺字段就不加。强隔离执行器、生产接线与三平台基准装置见
-`docs/ECS_STRONGBOX.md`。
+`docs/ECS_STRONGBOX.md`。`GET /api/ecs/bench` 可附带 `adversarial`
+字段（`learner_adversarial.run_all()` 的真值：4 套件、
+`evidence_kind="real-learner-adversarial"`、`passed`/`total`）；
+工作台用独立一行显示对抗结果，doctor 字段只用于显示装置就绪
+（doctor 必须秒回，不真跑全套）。
 
 SSE 事件按 `event: ...\ndata: {...}\n\n` 分帧处理：`session` / `delta` /
 `tool` / `tool_result` / `reason` / `error` / `approval` / `ask` / `done`。

@@ -462,3 +462,30 @@ fail-closed），未解释命中仍 0。
 验证：box_selftest 八组 71/71、ecs.selftest 尾部连带通过、既有沙箱测试
 123 passed（--noconftest）、七套自检与四个门禁全绿；五视口与三套全屏、
 SSE、竞态、404 归因复绿；文档漂移 0。
+
+## 判据层：语义交叉核对 + 学习层对抗评估
+
+继续完善安全系统，落地评审「上新档次」清单里可在本机做的两件：
+第三条判据（语义/结构化）与学习层对抗评估。`<style>` 仍逐字节等于
+意见前基底；前端只加一个默认 `hidden` 的 `#ecsAdvLine` 与
+`#ecsProofBox` 里追加一行文字。
+
+新增 opt-in `ecs/semantic_judge.py`（7 规则，与 `effects.analyze` 并立
+交叉核对，不改 `effects/parse.py`）：现场抓到 3 个「效应清单没标 opaque
+但语义目标尚未判定」的缺口（xargs 占位符、find -exec 内层、awk 内联），
+结论 `undeclared_semantics` 要求 ISOLATE/人工；`agree` 不干扰既有裁决。
+`ECS.cross_check_semantics()` 是 opt-in 入口，`submit()` 不变。
+
+新增 `ecs/learner_adversarial.py`：真调 `SecurityLearner`，四套件
+（投毒 60 次不可信来源全拒、红线 70→70；漂移 120 次反馈后 verify 无
+issue、9 个高危地板键守住；回放不放大；冷启动 41 键与静态规则等价）
++ `ADV-*` 判红门禁。诚实边界：不是外部红队结论。
+
+修掉两个实测暴露的真缺陷：`enforce.doctor()` 曾直接真跑对抗全套导致
+`/api/ecs/doctor` 49s 才响应（改为进程级缓存 + 默认轻量 0.0s，数字由
+`/api/ecs/bench` 显式给）；`esc()` 只接受字符串，数字型套件数/得分
+抛异常被 Promise 静默吞掉，状态行空白（显式 `String()` 化）。
+
+验证：box_selftest 十组 94/94、七套自检、四个门禁、fail-open 0 未解释、
+沙箱既有测试 123 passed、五视口与三套全屏、SSE/竞态/404 归因全绿；
+文档漂移 0。

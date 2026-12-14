@@ -38,6 +38,24 @@ class ECS:
         self.alerts: list[dict[str, Any]] = []
         self.revoked: list[str] = []
 
+    # ---- 并立判据: 语义/结构化交叉核对 (opt-in, 不改 submit) --------------
+    def cross_check_semantics(self, command: str) -> dict[str, Any]:
+        """第三条判据只做交叉核对, 不改写 submit() 的既有裁决。
+
+        返回 agreement=undeclared_semantics 时, 调用方应把该命令升级为
+        ISOLATE/人工确认 —— 效应清单没标 opaque, 但语义目标尚未判定。
+        """
+        try:
+            from .semantic_judge import cross_check  # noqa: WPS433
+            return cross_check(command)
+        except Exception as exc:  # noqa: BLE001
+            self.alerts.append({"kind": "semantic_judge.unavailable",
+                                "reason": type(exc).__name__})
+            return {"command": command, "agreement": "declared_opaque",
+                    "recommended": "isolate",
+                    "note": "判据层不可用 -> fail-closed 交隔离",
+                    "error": type(exc).__name__}
+
     # ---- 执行期: ISOLATE 裁决真接强隔离后端 (opt-in) ----------------------
     def execute_isolated(self, verdict: ECSVerdict, command: str = "",
                          workspace: str = ".", actor: str = "model") -> dict[str, Any]:

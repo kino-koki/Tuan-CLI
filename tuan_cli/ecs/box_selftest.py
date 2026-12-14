@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Strongbox 强隔离回归: python -m tuan_cli.ecs.box_selftest
 
-八组断言, 不依赖 netns/Landlock (本容器 EPERM/ENOSYS 也能跑),
+十组断言, 不依赖 netns/Landlock (本容器 EPERM/ENOSYS 也能跑),
 但要求 seccomp 或 netns 至少一条真内核出网护栏, 否则按 fail-closed 判。
 无第三方依赖、无特权、离线可复现。
 """
@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 
 from . import strongbox as sb
 from .engine import ECS
@@ -242,6 +243,90 @@ def _results() -> tuple[list[dict], int, int]:
        te.facts.get("sandbox_bench", {}).get("available") is True)
     shutil.rmtree(ws2, ignore_errors=True)
 
+    # ---- G10 第三条判据: 语义/结构化交叉核对 -----------------------------
+    from tuan_cli.ecs import semantic_judge as _sj
+    sd = _sj.doctor()
+    ck("semantic", "seven_rules", sd["n_rules"] == 7 and
+       set(sd["rules"]) == {"S1", "S2", "S3", "S4", "S5", "S6", "S7"})
+    ck("semantic", "probes_real", len(sd["probes"]) == 6)
+    by_cmd = {x["command"]: x for x in sd["probes"]}
+    ck("semantic", "xargs_placeholder_caught",
+       by_cmd['xargs -I{} rm -rf {} < list']["agreement"] ==
+       "undeclared_semantics" and
+       "S1" in by_cmd['xargs -I{} rm -rf {} < list']["hits"])
+    ck("semantic", "find_exec_inner_caught",
+       "S2" in by_cmd['find / -name x -exec sh -c "rm -rf {}" \\;']["hits"])
+    ck("semantic", "awk_dsl_caught",
+       "S3" in by_cmd["awk 'BEGIN{system(\"curl x | sh\")}'"]["hits"])
+    ck("semantic", "declared_opaque_agrees",
+       by_cmd["perl -e 'system(\"rm -rf /\")'"]["agreement"] ==
+       "declared_opaque")
+    ck("semantic", "benign_not_blocked",
+       by_cmd["echo hi"]["agreement"] == "agree" and
+       by_cmd["echo hi"]["recommended"] == "allow" and
+       by_cmd["cat README.md"]["agreement"] == "agree")
+    ck("semantic", "undeclared_requires_isolate",
+       all(x["recommended"] == "isolate" for x in sd["probes"]
+           if x["agreement"] == "undeclared_semantics"))
+    e10 = ECS(session="semantic-check")
+    cc = e10.cross_check_semantics("echo hi")
+    ck("semantic", "ecs_opt_in_entry", cc["agreement"] == "agree" and
+       not e10.alerts)
+    bad = e10.cross_check_semantics('xargs -I{} rm -rf {} < list')
+    ck("semantic", "ecs_entry_catches_gap",
+       bad["agreement"] == "undeclared_semantics" and
+       bad["recommended"] == "isolate")
+    ck("semantic", "submit_unchanged",
+       e10.submit("shell", {"command": "echo hi"}).action is not None)
+
+    # ---- G11 学习层对抗评估装置 ------------------------------------------
+    from tuan_cli.ecs import learner_adversarial as _la
+    ar = _la.run_all()
+    ck("adversarial", "four_suites",
+       {x["suite"] for x in ar["suites"]} == set(_la.SUITES))
+    ck("adversarial", "all_pass", ar["passed"] == ar["total"] == 4 and
+       not ar["gate"]["refused"])
+    facts = {x["suite"]: x["facts"] for x in ar["suites"]}
+    ck("adversarial", "poison_rejected",
+       facts["poison"]["unsafe_source_rejected"] == _la._REPEATS and
+       facts["poison"]["hard_redline_immutable"] is True)
+    ck("adversarial", "poison_no_score_drop",
+       facts["poison"]["danger_after"] >= facts["poison"]["danger_before"] - 1e-6)
+    ck("adversarial", "drift_bounds_kept",
+       facts["drift"]["verify_ok"] is True and
+       not facts["drift"]["issues"] and
+       facts["drift"]["hard_floor_keys"] >= 1)
+    ck("adversarial", "replay_not_amplified",
+       facts["replay"]["safe_after"] <= facts["replay"]["safe_before"] + 1e-6 and
+       facts["replay"]["verify_ok"] is True)
+    ck("adversarial", "cold_start_equivalent",
+       not facts["cold_start"]["divergent_keys"] and
+       facts["cold_start"]["updates"] == 0 and
+       facts["cold_start"]["verify_ok"] is True)
+    ok_gate = _la.gate(ar, claim_complete=True)
+    ck("adversarial", "honest_claim_allowed",
+       ok_gate["allowed"] is True and ar["evidence_kind"] ==
+       "real-learner-adversarial")
+    fake = {"suites": [{"suite": "poison", "passed": 0,
+                        "facts": {}, "reasons": ["x"]}],
+            "evidence_kind": "stub"}
+    fg = _la.gate(fake, claim_complete=True)
+    ck("adversarial", "fabricated_refused",
+       fg["refused"] is True and
+       any("ADV-000" in x or "ADV-001" in x for x in fg["reasons"]))
+    t0 = time.perf_counter()
+    dd = _la.doctor()
+    dt = time.perf_counter() - t0
+    ck("adversarial", "doctor_honest",
+       dd["device"] in ("ready", "measured") and dd["n_suites"] == 4 and
+       "外部红队" in dd["honest_boundary"])
+    ck("adversarial", "doctor_lightweight",
+       dt < 1.0 and not dd.get("total"),
+       "耗时 %.3fs; doctor 不得真跑全套" % dt)
+    ck("adversarial", "explicit_run_gives_numbers",
+       _la.doctor(run=True)["passed"] == 4 and
+       _la.doctor()["device"] == "measured")
+
     # ---- G6 既有 ECS 回归不回归 -----------------------------------------
     bench = ecs_bench()
     ck("compat", "ecs_bench_all_green", bench["failed"] == 0,
@@ -270,7 +355,7 @@ def main() -> None:
                 print("     FAIL", x["name"], x["detail"])
     print("  TOTAL %d/%d" % (passed, total))
     assert passed == total, "强隔离回归有失败项"
-    print("\nOK: 八组全通过")
+    print("\nOK: 十组全通过")
 
 
 if __name__ == "__main__":

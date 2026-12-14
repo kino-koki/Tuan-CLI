@@ -337,3 +337,17 @@ append-only JSONL 哈希链，接入 `ProofPlane.verify`；`enforce.doctor()`
 详见 `docs/ECS_STRONGBOX.md`、`docs/preview/UI_REVIEW.md`。
 契约快照、README 生成数字、十语种 key、`server.py` 冻结面、默认前端拼装
 与默认出网姿态均未改。
+
+## 22. 第三条判据与学习层对抗评估
+
+新增 opt-in `ecs/semantic_judge.py`（7 规则，与 effects.analyze 并立交叉
+核对，抓 3 个未声明语义缺口）与 `ecs/learner_adversarial.py`（投毒/漂移/
+回放/冷启动四套件 + ADV 判红门禁，真调 SecurityLearner）。
+`ECS.cross_check_semantics()` 为 opt-in 入口，`submit()` 不变；
+`enforce.doctor()` 加 `semantic_judge` / `adversarial` 轻量字段；
+`box_selftest` 扩到十组 94/94。工作台安全面板加语义行与独立
+`#ecsAdvLine`（真值来自 `/api/ecs/bench` 的 `adversarial`）。
+`scan_failopen.py` 判据模块清单加入三个新模块、未解释命中仍 0。
+详见 `docs/ECS_STRONGBOX.md`、`docs/preview/UI_REVIEW.md`。
+契约快照、README 生成数字、十语种 key、`server.py` 冻结面、
+默认前端拼装与默认出网姿态均未改。
