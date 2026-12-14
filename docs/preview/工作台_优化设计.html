@@ -5621,6 +5621,7 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   var FRAG=[
   'precision highp float;',
   'uniform float u_time;uniform vec2 u_res;uniform float u_dark;',
+  'uniform vec2 u_mouse;uniform float u_scroll;',
   'varying vec2 v_uv;',
   'float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
   'float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);',
@@ -5630,7 +5631,9 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   '  for(int i=0;i<5;i++){v+=a*noise(p);p*=2.03;a*=.5;}return v;}',
   'void main(){',
   '  vec2 uv=v_uv;vec2 p=uv*2.-1.;p.x*=u_res.x/u_res.y;',
-  '  float t=u_time*.105;',
+  /* 光心随缓动指针轻移; 滚动给整条流场路径加相位 (mesh-gradient 的做法) */
+  '  p+=u_mouse*.085;',
+  '  float t=u_time*.105+u_scroll;',
   /* domain warping: q -> r -> n, 坐标被噪声反复推弯, 流体而非贴图 */
   '  vec2 q=vec2(fbm(p*1.25+vec2(0.,t)),fbm(p*1.25+vec2(5.2,1.3)-t));',
   '  vec2 r=vec2(fbm(p*1.45+2.3*q+vec2(1.7,9.2)+t*.65),',
@@ -5654,7 +5657,8 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   '  float e=.0035;',
   '  vec2 g=vec2(fbm(sp+vec2(e,0.))-n,fbm(sp+vec2(0.,e))-n)/e;',
   '  vec3 N=normalize(vec3(-g*.12,1.));',
-  '  float spec=pow(max(0.,dot(N,normalize(vec3(.55,-.72,.62)))),7.);',
+  '  vec3 L=normalize(vec3(.55+u_mouse.x*.30,-.72+u_mouse.y*.30,.62));',
+  '  float spec=pow(max(0.,dot(N,L)),7.);',
   '  float caus=spec*(b1+b2);',
   '  col+=vec3(.98,1.,.88)*caus*1.05;',
   /* 径向羽化: 四边必须真的归零, 否则 canvas 上缘会露出水平切线 */
@@ -5689,6 +5693,8 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
     uni.time=gl.getUniformLocation(prog,'u_time');
     uni.res=gl.getUniformLocation(prog,'u_res');
     uni.dark=gl.getUniformLocation(prog,'u_dark');
+    uni.mouse=gl.getUniformLocation(prog,'u_mouse');
+    uni.scroll=gl.getUniformLocation(prog,'u_scroll');
     return true;
   }
   glOK=initGL();
@@ -5702,6 +5708,8 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
     gl.uniform1f(uni.time,t);
     gl.uniform2f(uni.res,iw,ih);
     gl.uniform1f(uni.dark,dark?1:0);
+    gl.uniform2f(uni.mouse,mEase.x,mEase.y);
+    gl.uniform1f(uni.scroll,scrollPhase);
     gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
@@ -5743,6 +5751,27 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   ];
   var W=0,H=0,LOW=8,raf=0,last=0,warpAt=0,running=false;
   var LX=.58,LY=-.81;   /* 光源方向: 决定焦散高光落在哪侧 */
+  /* 指针缓动 + 滚动相位: 让光效对人有反应, 而不只是自己循环 */
+  var mTgt={x:0,y:0},mEase={x:0,y:0},scrollPhase=0,lastScroll=0;
+  var rectCache='',rectWrites=0,imgCache=null,imgKey='';
+  /* 本工作台真正的滚动容器是 #convo (.convo{overflow-y:auto}), body 不滚,
+     window.scrollY 恒为 0; 挂 window 的 scroll 是空监听。 */
+  var convoEl=document.getElementById('convo');
+  function onPointer(e){
+    if(REDUCE||!W||!H)return;
+    var cx=parseFloat(flux.style.left||0)+W/2,cy=parseFloat(flux.style.top||0)+H/2;
+    mTgt.x=Math.max(-1,Math.min(1,(e.clientX-cx)/(W*.6)));
+    mTgt.y=Math.max(-1,Math.min(1,(e.clientY-cy)/(H*.6)));
+  }
+  function onScroll(){
+    if(REDUCE||!convoEl)return;
+    var y=convoEl.scrollTop||0,dy=y-lastScroll;lastScroll=y;
+    /* 相位偏移很小, 只让等值面漂移, 不把光晕拖走 */
+    scrollPhase+=dy*.0011;
+    if(scrollPhase>3)scrollPhase-=3;if(scrollPhase<-3)scrollPhase+=3;
+  }
+  window.addEventListener('pointermove',onPointer,{passive:true});
+  if(convoEl)convoEl.addEventListener('scroll',onScroll,{passive:true});
 
   function measure(){
     var wel=document.getElementById('welcome');
@@ -5756,12 +5785,18 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
     var x=Math.max(0,r.left+r.width/2-w/2);
     var y=Math.max(0,r.top+r.height*(narrow?-.02:.02));
     w=Math.min(window.innerWidth-x,w);h=Math.min(window.innerHeight-y,h);
-    flux.style.left=x+'px';flux.style.top=y+'px';
-    flux.style.width=w+'px';flux.style.height=h+'px';
+    /* 每帧写 inline style 会强制同步布局; 只在几何真的变化时写 */
+    var key=[x.toFixed(1),y.toFixed(1),w.toFixed(1),h.toFixed(1)].join('/');
+    if(key!==rectCache){
+      rectCache=key;rectWrites++;
+      flux.style.left=x+'px';flux.style.top=y+'px';
+      flux.style.width=w+'px';flux.style.height=h+'px';
+    }
     W=w;H=h;
-    /* 低分辨率画布: 放大绘制时浏览器插值 = 免费模糊 (mesh-gradient 的诀窍) */
-    cv.width=Math.max(48,Math.round(w/LOW));
-    cv.height=Math.max(32,Math.round(h/LOW));
+    /* 赋值 canvas.width 会清空并重置 2D 上下文, 必须只在尺寸变化时做 */
+    var cw=Math.max(48,Math.round(w/LOW)),ch=Math.max(32,Math.round(h/LOW));
+    if(cv.width!==cw){cv.width=cw;imgKey=''}
+    if(cv.height!==ch){cv.height=ch;imgKey=''}
     return true;
   }
 
@@ -5769,13 +5804,18 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
 
   function draw2D(t){
     var w=cv.width,h=cv.height;
-    var img=ctx.createImageData(w,h),d=img.data;
+    var key=w+'x'+h;
+    if(!imgCache||imgKey!==key){imgCache=ctx.createImageData(w,h);imgKey=key}
+    var img=imgCache,d=img.data;
+    /* 复用后必须整块清零: 上一帧 m<=.002 处 continue 会留下残影 */
+    d.fill(0);
+    var t2=t+scrollPhase;
     /* 场源当前位置: Lissajous, 频率互质 -> 轨迹不重复 */
     var bx=[],by=[],br=[],ba=[];
     for(var i=0;i<BLOBS.length;i++){
       var b=BLOBS[i];
-      bx[i]=.5+b.ax*.78*Math.sin(b.fx*t+b.ph);
-      by[i]=.40+b.ay*.70*Math.cos(b.fy*t+b.ph*1.3);
+      bx[i]=.5+b.ax*.78*Math.sin(b.fx*t2+b.ph)+mEase.x*.055;
+      by[i]=.40+b.ay*.70*Math.cos(b.fy*t2+b.ph*1.3)+mEase.y*.055;
       br[i]=b.r;ba[i]=b.a;
     }
     var warpAmp=.135, invH=1/h, invW=1/w;
@@ -5784,8 +5824,8 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
       for(var x=0;x<w;x++){
         var u=x*invW;
         /* 域扭曲: 坐标先被低频 fbm 推弯, 流体的「内部」也会流动 */
-        var q1=fbm(u*2.1+t*.041,v*2.1-t*.028);
-        var q2=fbm(u*2.1+5.2-t*.023,v*2.1+1.3+t*.036);
+        var q1=fbm(u*2.1+t2*.041,v*2.1-t2*.028);
+        var q2=fbm(u*2.1+5.2-t2*.023,v*2.1+1.3+t2*.036);
         var wx=u+(q1-.5)*warpAmp, wy=v+(q2-.5)*warpAmp;
         var F=0,gx=0,gy=0;
         for(var i=0;i<bx.length;i++){
@@ -5800,7 +5840,7 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
         var m=smoothstep(1.0,5.0,F);
         if(m<=.002)continue;
         /* 色相在邻近绿色系里随慢噪声漂移, 不叠成灰汤 */
-        var hn=fbm(u*1.4+t*.017+9.1,v*1.4-t*.014+2.7);
+        var hn=fbm(u*1.4+t2*.017+9.1,v*1.4-t2*.014+2.7);
         var f=hn*(palette.length-1),i0=Math.floor(f),fr=f-i0;
         var c0=palette[i0],c1=palette[Math.min(palette.length-1,i0+1)];
         var cr=c0[0]+(c1[0]-c0[0])*fr,cg=c0[1]+(c1[1]-c0[1])*fr,
@@ -5837,10 +5877,15 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
     raf=requestAnimationFrame(frame);
     if(ts-last<33)return;                 /* 30fps 封顶 */
     last=ts;
-    if(!measure())return;                 /* hero 被移除 -> 停绘 */
+    if(!measure()){stop();return}          /* hero 被移除 -> 真正停掉 rAF */
+    /* 指针缓动在 30fps 下约 0.5s 跟上, 不生硬吸附 */
+    mEase.x+=(mTgt.x-mEase.x)*.075;
+    mEase.y+=(mTgt.y-mEase.y)*.075;
     var t=ts/1000;
     draw(t);
-    if(ts-warpAt>420){                    /* 折射曲面缓慢流动, 与场源不同频 */
+    /* 这个 SVG 位移滤镜只挂在降级路径的 .flux-cv 上; WebGL 主路径
+       的折射已在 shader 内完成, 之前每 420ms 更新它纯属空操作。 */
+    if(!glOK&&ts-warpAt>420){              /* 折射曲面缓慢流动, 与场源不同频 */
       warpAt=ts;
       var f=(.0052+.0016*Math.sin(t*.071)).toFixed(5);
       var g=(.0080+.0014*Math.cos(t*.053)).toFixed(5);
@@ -5852,17 +5897,17 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   document.addEventListener('visibilitychange',function(){
     if(document.hidden)stop();else start();
   });
-  window.addEventListener('resize',function(){measure();if(REDUCE)draw(performance.now()/1000)});
-  if(window.visualViewport){
-    window.visualViewport.addEventListener('resize',function(){
-      measure();if(REDUCE)draw(performance.now()/1000);
-    });
-  }
-  window.addEventListener('scroll',function(){if(REDUCE)measure()},{passive:true});
+  function onResize(){measure();if(REDUCE)draw(performance.now()/1000)}
+  window.addEventListener('resize',onResize);
+  if(window.visualViewport){window.visualViewport.addEventListener('resize',onResize)}
   measure();
   if(REDUCE){draw(performance.now()/1000)}else{start()}
   window.__flux={measure:measure,draw:draw,blobs:BLOBS,palette:function(){return palette},
                  renderer:function(){return glOK?'webgl':'canvas2d'},
+                 state:function(){return {running:running,rectWrites:rectWrites,
+                   mouse:[+mEase.x.toFixed(3),+mEase.y.toFixed(3)],
+                   scrollPhase:+scrollPhase.toFixed(4),
+                   imageReused:!!imgCache,renderer:glOK?'webgl':'canvas2d'}},
                  field:function(t){return {t:t,n:BLOBS.length,low:LOW}}};
 })();
 </script>

@@ -376,3 +376,14 @@ Stripe FBM/domain warping、gooey metaball、Apple Liquid Glass 位移图与焦�
 UITweak 邻近色相配色。`<style>` 仍是意见前基底严格前缀，只追加新类；
 旧 `.orb` 用追加规则隐藏；粒子逻辑、端点契约、十语种 key、默认前端拼装
 与后端 Python 均未改。实现依据与验证数据见 `docs/preview/UI_REVIEW.md`。
+
+## 25. 流动光效交互呼应与性能收口
+
+光效追加层内修四个实测缺陷：`measure()` 每帧强制布局写（改几何 key 缓存，
+`rectWrites` 稳定）、hero 移除后 rAF 空转（失败即 `stop()`）、WebGL 主路径
+每 420ms 更新一个不生效的 SVG 滤镜（限定 `!glOK`）、`onScroll` 挂 window
+但真正滚动容器是 `#convo`（改挂 `convo` 读 `scrollTop`）。shader 加
+`u_mouse` / `u_scroll` 做缓动指针与滚动相位呼应，降级路径同步接入并复用
+`ImageData`（配 `d.fill(0)` 防残影）。`<style>` 仍是意见前基底严格前缀；
+后端 Python、端点契约、十语种 key、默认前端拼装均未改。详见
+`docs/preview/UI_REVIEW.md`。

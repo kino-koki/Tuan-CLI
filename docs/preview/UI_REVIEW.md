@@ -551,3 +551,40 @@ reduced-motion 两帧逐字节相同；四帧间隔 1.2s 的平均 RGB 差
 4.13 / 3.27 / 3.50（形态持续变化，非关键帧循环）；深/浅主题色板切换；
 五视口 + 窄桌面零溢出零 JS 错误；三套全屏、SSE 流式、竞态、404 归因、
 闭环面板与既有回归全绿。
+
+## 自由流动光效：交互呼应与性能收口（继续）
+
+上一轮交付了 shader 主路径，但留了四个真缺陷/空操作，本轮全部实测修掉。
+`<style>` 仍是意见前基底严格前缀，只改追加层与 JS。
+
+1. **每帧强制同步布局**：`measure()` 原每帧 `getBoundingClientRect()` + 写
+   4 个 inline style + 无条件赋值 `cv.width/height`（赋值 canvas 尺寸会清空
+   并重置 2D 上下文）。现缓存几何 key，只在变化时写；实测 30fps 跑 1.4s
+   `rectWrites` 增量 **0**（首帧为 1）。
+2. **hero 移除后 rAF 空转**：`frame()` 开头先排下一帧，`measure()` 失败只
+   `return`，`running` 仍为 true。现失败即 `stop()`；实测发消息移除 hero
+   后 `running=false`、`flux.style.display='none'`。
+3. **主路径的空操作**：`warp` 的 `baseFrequency` 每 420ms 更新，但那个 SVG
+   位移滤镜只挂在降级路径的 `.flux-cv` 上，WebGL 主路径折射已在 shader 内
+   完成。现更新条件加 `!glOK`。
+4. **又一个空监听**：`onScroll` 挂在 `window` 上读 `window.scrollY`，但本
+   工作台 `body` 不滚，真正容器是 `#convo`（`.convo{overflow-y:auto}`），
+   首屏实测 `scrollHeight==clientHeight==699`、`window.scrollY` 恒 0 ——
+   滚动相位永远不动。改挂 `#convo` 的 scroll 读 `scrollTop`；注入 1200px
+   内容后实测 `scrollPhase=0.33`、光区跟随（`rectWrites` 增至 2），默认
+   首屏保持 0 是如实正常，不是缺陷。
+
+**呼应做实**（参考 mesh-gradient「first blob leans towards cursor, eased」
+与「scrolling shifts the phase」、liquid-glass 的 Mouse Proxy）：shader 加
+`u_mouse`（eased 指针，`p+=u_mouse*.085` 光心轻移 + 光源方向随指针偏转）
+与 `u_scroll`（`t=u_time*.105+u_scroll` 给整条流场路径加相位）；
+降级 canvas2d 路径同步接 `mEase` 与 `scrollPhase`。实测指针移到右上后
+`mouse=[0.924,-0.089]`、前后帧差 4.234；`prefers-reduced-motion` 下不追
+指针、两帧逐字节相同。
+
+降级路径另做 `ImageData` 复用（避免每帧 `createImageData` GC），但复用后
+必须 `d.fill(0)` 整块清零——原 `m<=.002` 处 `continue` 会留下上一帧残影。
+实测 `imageReused=true`、逐帧差 3.649 且无残影。
+
+验证：WebGL/降级双路径、reduced-motion、hero 真停、六视口与深浅主题零
+溢出零 JS 错误；三套全屏、SSE、竞态、404 归因与既有回归全绿。
