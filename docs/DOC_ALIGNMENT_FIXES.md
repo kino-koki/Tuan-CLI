@@ -408,3 +408,13 @@ canvas 沿用浅色 shader 色板，仅被深色底压暗）；`onScroll` 的 RE
 噪点级、shader 基色与 `BRAND_PRIMARY #5F6B43` 对齐。`<style>`、粒子
 逻辑、后端 Python、契约快照与默认前端拼装均未改。详见
 `docs/preview/UI_REVIEW.md`。
+
+## 28. 光晕无效装饰层收敛与运行时动效偏好
+
+冻结逐层归因实测 `.flux-caustic` 平均 RGB 贡献仅 0.0421 而每帧写
+transform 并强制合成层（shader 内已有真焦散），删 DOM 层、追加层规则与
+两处 transform 写；`matchMedia` 改监听 `change`，运行中切换 reduce 立即
+停 rAF 画静止帧、切回恢复流动；WebGL link 后释放 shader、上下文
+lost/restored 释放旧 program。`<style>` 基底、粒子逻辑、后端 Python、
+契约快照、README 生成数字、十语种 key、默认前端拼装均未改。详见
+`docs/preview/UI_REVIEW.md`。

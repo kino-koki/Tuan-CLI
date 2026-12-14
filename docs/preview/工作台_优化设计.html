@@ -1417,16 +1417,12 @@ body.wf-full-open{overflow:hidden}
   will-change:contents}
 .flux.no-webgl .flux-gl{display:none}
 .flux.no-webgl .flux-cv{display:block}
-.flux-caustic{position:absolute;left:0;top:0;width:58%;height:58%;
-  border-radius:50%;mix-blend-mode:screen;pointer-events:none;opacity:.22;
-  background:radial-gradient(circle at 50% 50%,
-    rgba(255,255,255,0) 42%,rgba(238,244,214,.18) 68%,rgba(255,255,255,0) 90%);
-  will-change:transform}
+/* 旧 .flux-caustic DOM 层已删: 冻结逐层归因实测其平均 RGB 贡献仅 0.0421,
+   shader 内 caus=spec*(b1+b2) 已是真焦散, 该层每帧 transform 写 +
+   mix-blend-mode/will-change 合成层属重复死重。 */
 .flux-grain{position:absolute;inset:0;pointer-events:none;opacity:.13;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E")}
 html[data-scheme="dark"] .flux{opacity:.72}
-html[data-scheme="dark"] .flux-caustic{opacity:.5}
-@media (prefers-reduced-motion:reduce){.flux-caustic{display:none}}
 </style>
 </head>
 <body data-scheme="light">
@@ -1434,7 +1430,6 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
 <div class="flux" id="flux" aria-hidden="true">
   <canvas class="flux-gl" id="fluxGl"></canvas>
   <canvas class="flux-cv" id="fluxCv"></canvas>
-  <div class="flux-caustic" id="fluxCaustic"></div>
   <div class="flux-grain"></div>
 </div>
 <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
@@ -5608,12 +5603,12 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
 (function(){
   var flux=document.getElementById('flux');
   var cv=document.getElementById('fluxCv');
-  var caustic=document.getElementById('fluxCaustic');
   var warp=document.getElementById('fluxWarp');
   if(!flux||!cv||!warp)return;
   var ctx=null;                       /* 仅 WebGL 不可用时才创建 2d 上下文 */
   var glCv=document.getElementById('fluxGl');
-  var REDUCE=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+  var REDUCE_MQ=window.matchMedia('(prefers-reduced-motion:reduce)');
+  var REDUCE=REDUCE_MQ.matches;
   var glOK=false,gl=null,prog=null,uni={};
 
   var VERT='attribute vec2 a_pos;varying vec2 v_uv;void main(){'+
@@ -5684,6 +5679,7 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
     if(!vs||!fs)return false;
     prog=gl.createProgram();gl.attachShader(prog,vs);gl.attachShader(prog,fs);
     gl.linkProgram(prog);
+    gl.deleteShader(vs);gl.deleteShader(fs);   /* program 已持有编译结果 */
     if(!gl.getProgramParameter(prog,gl.LINK_STATUS))return false;
     gl.useProgram(prog);
     var buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
@@ -5875,10 +5871,6 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
       }
     }
     ctx.putImageData(img,0,0);
-    if(caustic){
-      var px=bx[0]*W*.42-W*.21,py=by[0]*H*.42-H*.21;
-      caustic.style.transform='translate3d('+px.toFixed(1)+'px,'+py.toFixed(1)+'px,0)';
-    }
   }
 
   function draw(t){if(glOK)drawGL(t);else if(ctx)draw2D(t);}
@@ -5905,6 +5897,15 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   }
   function start(){if(running||REDUCE)return;running=true;last=0;raf=requestAnimationFrame(frame)}
   function stop(){running=false;cancelAnimationFrame(raf)}
+  /* 偏好是运行时可变的 (系统设置/浏览器开关), 不能只取启动时的快照:
+     切到 reduce 立刻停 rAF 画一帧固定形态; 切回则恢复流动。 */
+  function onReduceChange(e){
+    REDUCE=e.matches;
+    if(REDUCE){stop();measure();draw(STATIC_T);mTgt.x=mTgt.y=mEase.x=mEase.y=0;scrollPhase=0}
+    else{if(!document.hidden)start()}
+  }
+  if(REDUCE_MQ.addEventListener)REDUCE_MQ.addEventListener('change',onReduceChange);
+  else if(REDUCE_MQ.addListener)REDUCE_MQ.addListener(onReduceChange);
   document.addEventListener('visibilitychange',function(){
     if(document.hidden)stop();else start();
   });
@@ -5916,12 +5917,15 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   if(glCv){
     glCv.addEventListener('webglcontextlost',function(e){
       e.preventDefault();              /* 允许浏览器后续派发 restored */
+      if(prog&&gl){try{gl.deleteProgram(prog)}catch(x){}}
       glOK=false;prog=null;uni={};
       flux.classList.add('no-webgl');
       if(!ctx)ctx=cv.getContext('2d',{alpha:true});
       measure();draw(REDUCE?STATIC_T:performance.now()/1000);
     },false);
     glCv.addEventListener('webglcontextrestored',function(){
+      if(prog&&gl){try{gl.deleteProgram(prog)}catch(x){}}
+      prog=null;
       if(initGL()){
         glOK=true;flux.classList.remove('no-webgl');
         measure();draw(REDUCE?STATIC_T:performance.now()/1000);

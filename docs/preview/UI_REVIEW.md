@@ -656,3 +656,34 @@ shader 浅色基色 `.37,.42,.26` ≈ `(94,107,66)` 与官方
 零溢出零 JS 错误；WebGL 降级 / reduced-motion 同样 2；流式、竞态、
 404 中文归因、三套全屏轮换、闭环面板全绿；`<style>` 仍逐字节等于
 意见前基底，粒子逻辑与 CSS 未动。
+
+## 无效装饰层收敛与运行时动效偏好（继续）
+
+用户附了 README 首页口径（v0.5.5 / 63 providers / 96 slash commands /
+`BRAND_PRIMARY #5F6B43` / 出网默认允许 / `/undo` 200 条）；本轮不动任何
+官方口径与默认姿态，只收光晕内部的三处真实开销/缺陷。
+
+1. **`.flux-caustic` 是几乎无效的重复层**：冻结 rAF 后逐层隐藏精确归因，
+   其平均 RGB 贡献仅 **0.0421**（`#fluxGl` 为 5.4436、`.flux-grain`
+   0.2294、`#flux` 总计 5.7176）。但它每帧被写 `transform`、带
+   `mix-blend-mode:screen` 与 `will-change:transform` 强制合成层；shader 内
+   `caus=spec*(b1+b2)` 已经是真焦散。删掉 DOM 层、追加层规则与两处
+   transform 写，收敛后 `#flux` 总贡献 5.7254 基本等于 `#fluxGl` 5.462
+   加 grain 0.2302，视觉不变。
+2. **reduced-motion 是启动时快照**：系统/浏览器在运行中改偏好不生效。
+   改为 `matchMedia(...).addEventListener('change')`（带 `addListener`
+   回退）：切到 reduce 立即 `stop()` + `draw(STATIC_T)` 并清零指针/相位，
+   切回则 `start()`。实测运行中 `emulate_media` 切换后
+   `running: true → false → true`，`staticT` 保持固定；光晕边缘区
+   两帧差 **0.0**（确为静止帧），字形中心区差 6.708 来自**既有粒子
+   canvas**（其 REDUCE 是启动快照，属既有行为，按约束不动粒子逻辑）。
+3. **WebGL 资源释放**：`initGL()` 在 link 后 `deleteShader(vs/fs)`；
+   `webglcontextlost` / `restored` 先 `deleteProgram(prog)` 再重建，
+   避免反复丢失/恢复累积 program。实测 `webgl → canvas2d → webgl` 仍通，
+   零 JS 错误、零空白帧。
+
+回归：六视口（含横屏避开顶栏发丝边框）与深浅主题边界最大单步仍全为
+2、零溢出零 JS 错误；WebGL 降级 / reduced-motion 同样 2；流式、竞态、
+404 中文归因、三套全屏轮换、闭环面板全绿。`<style>` 的**基底部分**
+仍逐字节等于意见前版本（只在我们自己的追加层内收敛），粒子逻辑、
+后端 Python、契约快照、README 生成数字、十语种 key、默认前端拼装未动。
