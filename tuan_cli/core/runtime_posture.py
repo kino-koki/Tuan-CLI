@@ -62,6 +62,7 @@ def fusion_posture(cfg: Any | None = None) -> dict[str, Any]:
         "kernel_guard_enabled": False, "strict_backend": False,
         "hide_host_secrets": True, "kernel_available": False,
         "landlock_abi": 0, "missing_kernel_layers": [],
+        "arch_supported": False, "arch_detail": "", "audit_arch": "0x0",
     }
     try:
         sb = ((cfg.get("sandbox", {}) or {}) if cfg is not None else {}) or {}
@@ -80,6 +81,9 @@ def fusion_posture(cfg: Any | None = None) -> dict[str, Any]:
         caps = os_guard.probe_capabilities()
         out["kernel_available"] = bool(caps.available)
         out["landlock_abi"] = int(caps.landlock_abi)
+        out["arch_supported"] = bool(caps.arch_supported)
+        out["arch_detail"] = str(caps.arch_detail)
+        out["audit_arch"] = f"0x{caps.audit_arch:X}"
         s = os_guard.hardening_summary(caps, network=False)
         # 能力矩阵里标 unavailable 的层如实列出, 不冒充已生效
         out["missing_kernel_layers"] = [
@@ -134,6 +138,9 @@ def fusion_lines(cfg: Any | None = None) -> list[str]:
             f"(landlock_abi={fp['landlock_abi']}; 如实标注, 不冒充已生效)")
     else:
         lines.append("kernel layers unavailable: none")
+    if not fp["arch_supported"]:
+        lines.append(f"kernel arch unsupported: {fp['audit_arch']} "
+                     f"({fp['arch_detail']}; 内核强制后端 fail-closed)")
     if not fp["hide_host_secrets"]:
         lines.append("WARN: host secret hiding disabled (只读根不挡读)")
     return lines

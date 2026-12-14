@@ -61,6 +61,37 @@ AUDIT_ARCH_AARCH64 = 0xC00000B7
 # seccomp_data: {int nr; u32 arch; u64 instruction_pointer; u64 args[6];}
 _OFF_NR, _OFF_ARCH = 0, 4
 
+# seccomp filter 的架构单一真值: BPF 的 AUDIT_ARCH 常量与 syscall 编号表必须
+# 成对匹配。只有拿到了对应架构的编号表, 才允许装 denylist filter —— 否则
+# 拿 x86_64 的号去 aarch64 上装, 要么被 arch 校验 KILL_PROCESS 全杀,
+# 要么 (改了 arch_const 没改编号表) 静默放行真正危险的 syscall。
+SYSCALL_ARCH = "x86_64"
+AUDIT_ARCH_BY_MACHINE: dict[str, int] = {
+    "x86_64": AUDIT_ARCH_X86_64, "amd64": AUDIT_ARCH_X86_64,
+    "aarch64": AUDIT_ARCH_AARCH64, "arm64": AUDIT_ARCH_AARCH64,
+}
+
+
+def audit_arch_for(machine: str) -> tuple[int, bool, str]:
+    """返回 (audit_arch_const, arch_supported, detail)。
+
+    ``arch_supported`` 只有在"该架构有对应 syscall 编号表"时才为 True。
+    目前仅 x86_64 有表; aarch64 尽管有 AUDIT_ARCH 常量也明确不可用,
+    必须 fail-closed, 不能拿名字冒充能力。
+    """
+    m = (machine or "").strip().lower()
+    const = AUDIT_ARCH_BY_MACHINE.get(m, 0)
+    if m in ("x86_64", "amd64") and SYSCALL_ARCH == "x86_64":
+        return const, True, f"{m}: BPF arch=0x{const:X}, x86_64 syscall 编号表可用"
+    if m in ("aarch64", "arm64"):
+        return const, False, (
+            f"{m}: 有 AUDIT_ARCH 常量 0x{const:X}, 但缺 {m} syscall 编号表; "
+            f"装 x86_64 denylist 会静默错配, 内核强制后端不可用 (fail-closed)")
+    if not const:
+        return 0, False, f"未知架构 {machine!r}: 无 AUDIT_ARCH 常量, 内核强制后端不可用"
+    return const, False, f"{m}: 缺 {m} syscall 编号表, 内核强制后端不可用"
+
+
 # x86_64 syscall 表 (与 /usr/include/x86_64-linux-gnu/asm/unistd_64.h 一致)
 SYSCALL: dict[str, int] = {
     "ptrace": 101, "syslog": 103, "personality": 135, "pivot_root": 155,
@@ -149,6 +180,9 @@ class KernelCapabilities:
     landlock_abi: int = 0            # 0 = 内核未实现/未编译
     landlock_detail: str = ""
     lsm: str = ""
+    audit_arch: int = 0              # seccomp_data.arch 的期望常量
+    arch_supported: bool = False     # 该架构是否有匹配的 syscall 编号表
+    arch_detail: str = ""
 
     @property
     def landlock(self) -> bool:
@@ -156,7 +190,9 @@ class KernelCapabilities:
 
     @property
     def available(self) -> bool:
-        return bool(self.bwrap and self.user_namespaces and self.seccomp_fd)
+        # 架构不匹配时绝不宣称可用: 否则会装一张错配的 denylist filter
+        return bool(self.bwrap and self.user_namespaces and self.seccomp_fd
+                    and self.arch_supported and self.audit_arch)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -190,9 +226,10 @@ def probe_landlock_abi() -> tuple[int, str]:
         return 0, f"探测异常: {type(exc).__name__}"
 
 
-def _probe_bwrap_seccomp(bwrap: str) -> tuple[bool, bool, bool]:
+def _probe_bwrap_seccomp(bwrap: str, *,
+                         audit_arch: int = AUDIT_ARCH_X86_64) -> tuple[bool, bool, bool]:
     """实际起一次 bwrap 验证 --seccomp FD / --add-seccomp FD 是否被二进制接受。"""
-    f, fd = open_bpf_file([], arch_const=AUDIT_ARCH_X86_64)
+    f, fd = open_bpf_file([], arch_const=audit_arch)
     base = [bwrap, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dev", "/dev",
             "--unshare-all", "--die-with-parent"]
     ok_one = ok_add = ok_proc = False
@@ -225,8 +262,11 @@ def probe_capabilities(*, force: bool = False) -> KernelCapabilities:
     global _CAP_CACHE
     if _CAP_CACHE is not None and not force:
         return _CAP_CACHE
+    machine = platform.machine()
+    audit_arch, arch_supported, arch_detail = audit_arch_for(machine)
     c = KernelCapabilities(platform=sys.platform, kernel=platform.release(),
-                           arch=platform.machine())
+                           arch=machine, audit_arch=audit_arch,
+                           arch_supported=arch_supported, arch_detail=arch_detail)
     try:
         st = open("/proc/self/status", encoding="utf-8").read()
         c.seccomp_mode = int((re.search(r"^Seccomp:\s*(\d+)", st, re.M) or [0, 0])[1])
@@ -245,7 +285,12 @@ def probe_capabilities(*, force: bool = False) -> KernelCapabilities:
         c.user_namespaces = int(open("/proc/sys/user/max_user_namespaces").read()) > 0
     except (OSError, ValueError):
         c.user_namespaces = False
-    c.landlock_abi, c.landlock_detail = probe_landlock_abi()
+    if arch_supported:
+        c.landlock_abi, c.landlock_detail = probe_landlock_abi()
+    else:
+        # 没有匹配编号表时, 连 Landlock ABI 探测用的 syscall 号也是错配的,
+        # 不做这次探测, 如实把原因写进 detail。
+        c.landlock_abi, c.landlock_detail = 0, f"未探测: {arch_detail}"
     bwrap = shutil.which("bwrap")
     if bwrap:
         try:
@@ -257,7 +302,8 @@ def probe_capabilities(*, force: bool = False) -> KernelCapabilities:
         # 真实能力探测: bwrap 0.6.1 的 --help 会列出 --add-seccomp FD,
         # 但二进制实际报 "Unknown option" —— 只看帮助文本会把拿不到的能力
         # 当成可用, 进而让 auto 选出一个随后必然降级的后端。必须实跑探针。
-        c.seccomp_fd, c.add_seccomp_fd, c.proc_mount = _probe_bwrap_seccomp(bwrap)
+        c.seccomp_fd, c.add_seccomp_fd, c.proc_mount = _probe_bwrap_seccomp(
+            bwrap, audit_arch=audit_arch)
         c.bwrap = bwrap
     _CAP_CACHE = c
     return c
@@ -527,7 +573,13 @@ def hardening_summary(caps: KernelCapabilities, *, network: bool) -> dict[str, A
         {"layer": "L4-g mount", "name": "只读根 + 白名单可写 + /proc + /dev",
          "state": "available" if caps.bwrap else "unavailable", "kernel": True},
     ]
+    # 架构姿态作为顶层附加面, 不挤进既有 7 层 layers 契约
+    # (tests/test_os_guard.py::test_hardening_summary_lists_all_layers 锁死该集合)。
     return {"capabilities": caps.to_dict(), "layers": layers,
+            "arch": {"machine": caps.arch, "audit_arch": f"0x{caps.audit_arch:X}",
+                     "syscall_arch": SYSCALL_ARCH,
+                     "supported": caps.arch_supported,
+                     "detail": caps.arch_detail},
             "strongest_available": caps.available,
             "required_layers": default_required_layers(caps, network=network),
             "fs_modes_supported": ["read-only", "workspace-write"]}

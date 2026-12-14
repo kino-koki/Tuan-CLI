@@ -258,7 +258,9 @@ class HardenedBwrapSandbox(SandboxProvider):
         profile = profile or SandboxProfile()
         caps = guard.probe_capabilities()
         if not caps.available:
+            reason = caps.arch_detail if not caps.arch_supported else caps.landlock_detail
             return SandboxResult(ok=False, error="内核强制后端不可用: " +
+                                 (reason or "能力探测未通过") + " | " +
                                  json.dumps(caps.to_dict(), ensure_ascii=False)[:400],
                                  sandbox_backend=self.name, enforced=False,
                                  evidence={"caps": caps.to_dict()})
@@ -290,12 +292,17 @@ class HardenedBwrapSandbox(SandboxProvider):
         try:
             plan.write(plan_path)
             os.chmod(plan_path, 0o444)
-            f1, fd1 = guard.open_bpf_file(guard.names_to_numbers(deny))
+            # arch_const 必须与 syscall 编号表同架构 (caps.audit_arch 由探测给出),
+            # 不能靠 build_bpf 的 x86_64 默认值在别的架构上静默错配。
+            arch_const = caps.audit_arch or guard.AUDIT_ARCH_X86_64
+            f1, fd1 = guard.open_bpf_file(guard.names_to_numbers(deny),
+                                          arch_const=arch_const)
             files.append(f1); fds.append(fd1)
             if not profile.network and caps.add_seccomp_fd:
                 f2, fd2 = guard.open_bpf_file(
                     guard.names_to_numbers(guard.NET_DENY),
-                    deny_action=guard.SECCOMP_RET_ERRNO | guard.EACCES)
+                    deny_action=guard.SECCOMP_RET_ERRNO | guard.EACCES,
+                    arch_const=arch_const)
                 files.append(f2); fds.append(fd2)
             cmd = self._build(argv, plan.workspace, profile, plan_path, fds)
             sandbox_env = self._sanitize_env(env)
@@ -307,6 +314,8 @@ class HardenedBwrapSandbox(SandboxProvider):
             enforced, evidence = guard.verify_report(report, plan, caps)
             evidence["bwrap_returncode"] = proc.returncode
             evidence["seccomp_filters"] = len(fds)
+            evidence["audit_arch"] = f"0x{arch_const:X}"
+            evidence["syscall_arch"] = guard.SYSCALL_ARCH
             evidence["net_denied_mode"] = (
                 "separate_filter" if len(fds) > 1 else
                 ("merged_filter+netns" if merged_net else "netns_only_or_allowed"))

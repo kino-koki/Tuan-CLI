@@ -369,6 +369,7 @@ def _sandbox_trace(args: Any) -> int:
                 "confirmed_count": len(payload.get("confirmed") or []),
                 "effective_fs_mode": payload.get("effective_fs_mode", ""),
                 "network_posture": payload.get("network_posture", ""),
+                "plan_digest": str(payload.get("plan_digest", "") or "")[:16],
                 "terminal_refusal": payload.get("terminal_refusal", False),
             })
     except Exception as _fb_exc:  # noqa: BLE001 - 总线不可用回退审计
@@ -424,7 +425,8 @@ def _sandbox_trace(args: Any) -> int:
                 f"      [dim]执行面 {r.get('execution_path', '?')} "
                 f"强制={mark} 证实 {r.get('confirmed_count', 0)} 层 "
                 f"fs={r.get('effective_fs_mode') or '-'} "
-                f"net={r.get('network_posture') or '-'}"
+                f"net={r.get('network_posture') or '-'} "
+                f"plan={r.get('plan_digest') or '-'}"
                 f"{' [red]终态拒绝[/red]' if r.get('terminal_refusal') else ''}[/dim]")
 
     console.print("\n[dim]说明: 记录来自 SecurityEventBus (持久) 或 SecurityAuditor (内存); "
@@ -448,6 +450,7 @@ def _sandbox_kernel(args: Any) -> int:
     hc = HardenedBwrapSandbox().healthcheck() if caps.available else {
         "available": False, "detail": "内核强制后端不可用", "evidence": {}}
     payload = {"capabilities": caps.to_dict(), "layers": summary["layers"],
+               "arch": summary["arch"],
                "required_layers": summary["required_layers"],
                "healthcheck": {k: v for k, v in hc.items() if k != "caps"},
                "enforced": bool(hc.get("available"))}
@@ -457,6 +460,8 @@ def _sandbox_kernel(args: Any) -> int:
 
     console.print("\n[bold]=== L4 内核强制能力矩阵 ===[/bold]\n")
     console.print(f"  内核: {caps.kernel} / {caps.arch}  |  bwrap: {caps.bwrap_version or '无'}")
+    console.print(f"  seccomp 架构: {'[green]✓[/green]' if caps.arch_supported else '[red]✗[/red]'} "
+                  f"0x{caps.audit_arch:X}  [dim]{caps.arch_detail}[/dim]")
     console.print(f"  Landlock: {caps.landlock_detail}")
     for l in summary["layers"]:
         mark = "[green]✓[/green]" if l["state"].startswith("available") else "[red]✗[/red]"
@@ -484,7 +489,8 @@ def _sandbox_exec(args: Any) -> int:
 
     caps = os_guard.probe_capabilities()
     if not caps.available:
-        console.print(f"[red]本机无可用内核强制后端: {caps.landlock_detail}[/red]")
+        console.print(f"[red]本机无可用内核强制后端: "
+                      f"{caps.arch_detail or caps.landlock_detail}[/red]")
         return 2
     ws = getattr(args, "workspace", None) or os.getcwd()
     network = bool(getattr(args, "network", False))
@@ -593,6 +599,12 @@ def _sandbox_fused(args: Any) -> int:
     console.print(f"    Claude: sandbox={ev['claude_axis']['sandbox_backend']} "
                   f"必需={ev['claude_axis']['sandbox_required']} "
                   f"ns数={len(ev['claude_axis']['namespaces'])}")
+    arch = data["capabilities"]
+    console.print(f"    计划: digest={str(p.get('plan_digest', ''))[:16]} "
+                  f"完整性={'✓' if (ev.get('fusion') or {}).get('plan_digest_match') else '✗'} "
+                  f"拒绝集={p.get('declared_deny_count', 0)}  "
+                  f"arch={arch.get('arch', '?')}"
+                  f"{'' if arch.get('arch_supported') else ' [red]不支持(fail-closed)[/red]'}")
     console.print(f"    结论: {'[green]✓ 融合内核强制生效[/green]' if data['enforced'] else '[red]✗ 未证实[/red]'}"
                   f"  ({len(ev['confirmed'])} 层证实)")
     console.print("\n[dim]说明: 双轴取最严值; 豁免需显式 disable_sandbox+reason 且红线仍生效; "

@@ -331,6 +331,9 @@ class SandboxManager:
             "network_posture": plan.get("network_posture", ""),
             "permission_decision": plan.get("permission_decision", ""),
             "compile_audit": list(plan.get("audit") or [])[:20],
+            # 把审计行与"这一次用的那份只读计划"绑定, 事后可核验计划未被替换
+            "plan_digest": str(plan.get("plan_digest", "") or "")[:64],
+            "declared_deny_count": int(plan.get("declared_deny_count", 0) or 0),
             "required_layers": list(plan.get("required_layers") or []),
             "confirmed": list(fused.get("confirmed") or []),
             "missing": list(fused.get("missing") or []),

@@ -172,6 +172,8 @@ class FusedPlan:
                 "sandbox_required": self.sandbox_required,
                 "permission_decision": self.permission_decision,
                 "required_layers": list(self.guard_plan.required_layers),
+                "plan_digest": self.guard_plan.plan_digest,
+                "declared_deny_count": len(self.guard_plan.deny_syscall_nrs),
                 "audit": list(self.audit)}
 
 

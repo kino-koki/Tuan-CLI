@@ -210,6 +210,24 @@ syscall 实探针，判据只认 `EPERM/EACCES/ENOSYS`（`build_bpf` 的 deny_ac
 新增 `tests/test_guard_integrity.py`（8 项）覆盖 digest 敏感性、篡改检测、空拒绝集
 不算证实、真实执行与矩阵回归。
 
+## 架构错配防护与审计可追溯（本轮）
+
+**架构 fail-closed**：原实现把 x86_64 的 `SYSCALL` 编号表当全局真值，
+`AUDIT_ARCH_AARCH64` 定义了却从未使用，`caps.available` 完全不看架构 ——
+在 ARM 机器上会装一张错配的 denylist filter，而能力矩阵仍宣称可用。
+现在 `audit_arch_for()` 把 BPF arch 常量与编号表配对，只有 x86_64 支持；
+`available` 纳入 `arch_supported`，provider 显式传 `caps.audit_arch` 构造
+filter，架构不支持时拒绝执行并把原因带进 `arch_detail`。
+模拟 aarch64 的回归显示：`bwrap` / userns / seccomp_fd 全齐仍 `available=false`，
+`FusedKernel.execute` 返回 `enforced=false` 且 error 明确写"缺 aarch64 编号表"。
+详见 [kernel-guard.md](kernel-guard.md) 的架构真值章节。
+
+**审计链绑定执行计划**：`security.sandbox.executed` 事件新增
+`plan_digest` / `declared_deny_count`，`FusedPlan.summary()` 暴露
+`plan_digest` / `declared_deny_count`，`sandbox trace` 显示 digest 前缀，
+`sandbox fused` 文本页显示"计划 digest / 完整性 / 拒绝集 / arch"。
+这让一条审计行能锚定"这一次用的是哪份只读计划"，事后可核验计划是否被替换。
+
 ## 口径一致性：执行面不能被后端名冒充
 
 新增融合执行面后，若配置校验、doctor、backend/policy/trace 仍按旧后端名报，

@@ -754,6 +754,12 @@ def _check_fusion_posture() -> list[dict[str, Any]]:
                 "execution backend: %s (融合未生效)" % exec_backend,
                 detail=("执行面不是融合内核, 无双轴证据; "
                         "检查 sandbox.fusion.enabled / 内核强制后端可用性。")))
+        if not fp["arch_supported"]:
+            out.append(_f("runtime", "warn",
+                "kernel arch unsupported: %s" % fp["audit_arch"],
+                detail=("%s; syscall 编号表与架构不匹配, 内核强制后端 "
+                        "fail-closed 拒绝执行 (见 docs/kernel-guard.md)。"
+                        % fp["arch_detail"])))
         if missing:
             out.append(_f("runtime", "warn",
                 "kernel layers unavailable: %s" % ", ".join(missing),

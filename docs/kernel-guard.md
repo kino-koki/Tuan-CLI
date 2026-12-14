@@ -110,6 +110,29 @@ L0–L4 是**逐层收紧**的流水线；L4 之下才是真正的执行面。�
 - Windows `token-acl` 后端没有可核验的强制实现，改为**诚实不可用**，由 L3/L4
   fail-closed 拒绝，而不是宣称 enforced=True。
 
+## 架构真值：BPF arch 常量必须与 syscall 编号表配对
+
+`build_bpf()` 的第 1 条指令校验 `seccomp_data.arch`，后面的 denylist 用
+`SYSCALL` 表里的编号。两者必须同架构，否则要么被 arch 校验 `KILL_PROCESS`
+全杀，要么（改了常量没改编号表）**静默放行真正危险的 syscall**。
+
+`SYSCALL_ARCH = "x86_64"` 是编号表的架构标签；`audit_arch_for(machine)` 返回
+`(audit_arch_const, arch_supported, detail)`。目前只有 x86_64 有编号表：
+`aarch64`/`arm64` 虽有 `AUDIT_ARCH_AARCH64` 常量，仍明确
+`arch_supported=false`；未知架构连常量都没有，同样 false。
+`KernelCapabilities.available` 把 `arch_supported && audit_arch` 纳入判定，
+所以架构不匹配时**内核强制后端直接不可用**，由上层 fail-closed 拒绝，
+并如实把原因写进 `arch_detail`（不会拿"有 bwrap"冒充已生效）。
+
+配套：
+- `probe_capabilities` 不做错配探测（无编号表时连 Landlock ABI 探测的 syscall
+  号也是错的，如实记 `未探测`）；
+- `_probe_bwrap_seccomp` 与 `HardenedBwrapSandbox.run` 都显式传
+  `caps.audit_arch`，不再依赖 `build_bpf` 的默认值；
+- `evidence` 记录 `audit_arch` / `syscall_arch`，`hardening_summary` 以顶层
+  `arch` 字段暴露姿态（不挤进既有 7 层 `layers` 契约），
+  `tuan sandbox kernel --json`、`sandbox fused`、`doctor` 均可读。
+
 ## 配置
 
 `config.defaults.DEFAULT_CONFIG["sandbox"]["kernel_guard"]`：
