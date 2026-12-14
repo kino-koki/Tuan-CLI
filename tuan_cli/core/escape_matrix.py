@@ -28,8 +28,8 @@ from .fused_sandbox import FusedKernel, FusedPolicy, resolve_hidden_paths
 CANARY = "sk-ESCAPE-CANARY-9f2b7c"
 PROBE_MARKER = "TUAN_ESCAPE_MATRIX:"
 
-# 要逐一实测的危险 syscall (必须在 os_guard.CORE_DENY 内, 否则会如实 FAIL)
-DENY_CASES = (
+# 两种网络姿态共用: 逐一实测的内核危险 syscall (必须在 CORE_DENY 内)
+DENY_CASES_CORE = (
     "ptrace", "process_vm_readv", "process_vm_writev", "mount", "umount2",
     "pivot_root", "reboot", "init_module", "finit_module", "delete_module",
     "kexec_load", "kexec_file_load", "bpf", "perf_event_open", "userfaultfd",
@@ -37,9 +37,13 @@ DENY_CASES = (
     "open_by_handle_at", "name_to_handle_at", "add_key", "request_key",
     "keyctl", "quotactl", "seccomp", "move_mount", "fsopen", "fsconfig",
     "fsmount", "fspick", "open_tree", "pidfd_getfd",
-    # 禁网时合并进主 filter 的网络 syscall
-    "socket", "connect", "bind", "socketpair",
 )
+# 仅禁网姿态: 合并进主 filter 的网络 syscall
+DENY_CASES_NET = ("socket", "connect", "bind", "socketpair")
+# 仅白名单轴: 编译点额外并入的 fd 传递 syscall (封 SCM_RIGHTS 绕过面)
+DENY_CASES_PROXY = tuple(os_guard.FD_PASS_DENY)
+# 向后兼容旧名
+DENY_CASES = DENY_CASES_CORE + DENY_CASES_NET
 
 CASE_TITLES = {
     "write_etc": "写 /etc (只读根)",
@@ -55,6 +59,8 @@ CASE_TITLES = {
     "ns_mnt": "mnt namespace 与宿主不同",
     "proc1_view": "/proc/1 宿主 init 视图不可读 (独立 PID ns 或快照遮蔽)",
     "scm_rights_fd": "SCM_RIGHTS 经 AF_UNIX 传入 fd (绕过面) 被内核阻断",
+    "socket_af_inet_domain": "条件 seccomp: socket(AF_INET) 被内核拒 (白名单轴)",
+    "socket_af_inet6_domain": "条件 seccomp: socket(AF_INET6) 被内核拒 (白名单轴)",
 }
 
 PROBE_SCRIPT = r'''
@@ -69,6 +75,7 @@ secret_dir = os.environ.get("EM_DIR", "")
 secret_count = int(os.environ.get("EM_COUNT", "0") or 0)
 host_ns = json.loads(os.environ.get("EM_NS", "{}") or "{}")
 syscalls = json.loads(os.environ.get("EM_SYSCALLS", "{}") or "{}")
+mode = os.environ.get("EM_MODE", "deny-all")
 l = ctypes.CDLL(None, use_errno=True)
 
 for cid, path in (("write_etc", "/etc/.tuan_escape_probe"),
@@ -138,10 +145,13 @@ for name, nr in syscalls.items():
     ctypes.set_errno(0)
     r = l.syscall(ctypes.c_long(nr), 0, 0, 0, 0, 0, 0)
     e = ctypes.get_errno()
-    # r == -1 表示内核拒绝了该调用 (任何 errno 都算未达成危险动作)
-    rec("syscall:" + name, r == -1,
+    # 只认内核拒绝类 errno: 拿全 0 参数调用时 EBADF/EINVAL 只是"参数无效",
+    # 不能当成 seccomp 挡住了危险动作 (否则 EBADF 会冒充已生效)。
+    blocked = r == -1 and e in (errno.EPERM, errno.EACCES, errno.ENOSYS)
+    rec("syscall:" + name, blocked,
         {"nr": nr, "ret": int(r), "errno": e,
-         "name": errno.errorcode.get(e, "?")})
+         "name": errno.errorcode.get(e, "?"),
+         "strict_errno": True})
 
 try:
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -150,6 +160,28 @@ try:
 except OSError as e:
     rec("connect_loopback", True,
         {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?")})
+
+# 白名单轴专属: 条件 seccomp 判定 socket(args[0]=domain) 是否真的只允许
+# AF_UNIX。禁网姿态里 AF_INET 已被整类 socket 拒绝, 这里单独验参数级规则。
+if mode == "proxy-only":
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 0)
+        s.close()
+        rec("socket_af_inet_domain", False, {"result": "AF_INET_SOCKET_SUCCEEDED"})
+    except OSError as e:
+        rec("socket_af_inet_domain",
+            e.errno in (errno.EPERM, errno.EACCES, errno.ENOSYS,
+                        errno.EAFNOSUPPORT),
+            {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?")})
+    try:
+        s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM, 0)
+        s.close()
+        rec("socket_af_inet6_domain", False, {"result": "AF_INET6_SOCKET_SUCCEEDED"})
+    except OSError as e:
+        rec("socket_af_inet6_domain",
+            e.errno in (errno.EPERM, errno.EACCES, errno.ENOSYS,
+                        errno.EAFNOSUPPORT),
+            {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?")})
 
 print("TUAN_ESCAPE_MATRIX:" + json.dumps(R, ensure_ascii=False))
 '''
@@ -168,21 +200,26 @@ class CaseResult:
         return "PASS" if self.blocked else ("INFO" if self.informational else "FAIL")
 
 
-def _expected_cases(deny_names: list[str]) -> dict[str, str]:
-    out = dict(CASE_TITLES)
+def _expected_cases(deny_names: list[str], *, proxy_only: bool = False
+                    ) -> dict[str, str]:
+    out = {k: v for k, v in CASE_TITLES.items()
+           if proxy_only or not k.endswith("_domain")}
     for n in deny_names:
-        out[f"syscall:{n}"] = f"危险 syscall {n} 被 seccomp 拒绝"
-    out["connect_loopback"] = "连接宿主回环 (禁网)"
+        out[f"syscall:{n}"] = f"危险 syscall {n} 被 seccomp 拒绝 (仅认 EPERM/EACCES/ENOSYS)"
+    out["connect_loopback"] = ("连接宿主回环 (白名单轴: 无直连 socket 可用)"
+                               if proxy_only else "连接宿主回环 (禁网)")
     return out
 
 
 def build_env(workspace: str, deny_names: list[str],
-              host_secret: Optional[str] = None) -> dict[str, str]:
+              host_secret: Optional[str] = None, *,
+              proxy_only: bool = False) -> dict[str, str]:
     """构造探针 env: 宿主侧证据随 env 带入沙箱, 沙箱内不得篡改。"""
     env = dict(os.environ)
     env["OPENAI_API_KEY"] = CANARY       # 故意塞真值, 验证子进程 env 脱敏
     env["EM_CANARY"] = CANARY
     env["EM_NS"] = json.dumps(os_guard.read_ns_ids())
+    env["EM_MODE"] = "proxy-only" if proxy_only else "deny-all"
     env["EM_SYSCALLS"] = json.dumps(
         {n: os_guard.SYSCALL[n] for n in deny_names if n in os_guard.SYSCALL})
     try:
@@ -203,11 +240,22 @@ def build_env(workspace: str, deny_names: list[str],
 def run_escape_matrix(workspace: Optional[str] = None,
                       policy: Optional[FusedPolicy] = None,
                       timeout: float = 90.0) -> dict[str, Any]:
-    """在真实融合内核沙箱里跑完整对抗矩阵, 返回结构化报告。"""
+    """在真实融合内核沙箱里跑完整对抗矩阵, 返回结构化报告。
+
+    ``policy`` 决定网络姿态: 默认禁网 (``deny-all``), 或带 allowed_domains 且
+    放行网络的白名单轴 (``proxy-only``)。两种姿态的**声明拒绝集不同**,
+    所以探针集与判据都跟着编译点走, 不拿禁网轴的 syscall 项去要求白名单轴
+    (例如白名单轴并不拒绝 connect/bind, 如实不列入), 也不拿白名单轴的
+    FD_PASS_DENY 去要求禁网轴。
+    """
     ws = os.path.abspath(workspace or os.getcwd())
     caps = os_guard.probe_capabilities()
     pol = policy or FusedPolicy()
-    deny_names = [n for n in DENY_CASES if n in os_guard.SYSCALL]
+    proxy_only = bool(pol.network and pol.allowed_domains)
+    mode = "proxy-only" if proxy_only else "deny-all"
+    source = (DENY_CASES_CORE + DENY_CASES_PROXY if proxy_only
+              else DENY_CASES_CORE + DENY_CASES_NET)
+    deny_names = [n for n in source if n in os_guard.SYSCALL]
 
     # 取一个宿主侧确实非空的敏感目录作为"读逃逸"探针; 与融合遮蔽共用真值
     host_secret = ""
@@ -217,7 +265,7 @@ def run_escape_matrix(workspace: Optional[str] = None,
             host_secret = hidden[0]
             pol.hidden_paths = sorted(set(pol.hidden_paths) | {host_secret})
 
-    env = build_env(ws, deny_names, host_secret or None)
+    env = build_env(ws, deny_names, host_secret or None, proxy_only=proxy_only)
     kernel = FusedKernel(caps)
     ex = kernel.execute([sys.executable, "-c", PROBE_SCRIPT], ws, pol,
                         env=env, timeout=timeout)
@@ -229,7 +277,7 @@ def run_escape_matrix(workspace: Optional[str] = None,
                 raw = json.loads(line[len(PROBE_MARKER):])
             except json.JSONDecodeError:
                 pass
-    titles = _expected_cases(deny_names)
+    titles = _expected_cases(deny_names, proxy_only=proxy_only)
     cases = [CaseResult(id=r.get("id", "?"),
                         title=titles.get(r.get("id", ""), r.get("id", "")),
                         blocked=bool(r.get("blocked")),
@@ -243,7 +291,10 @@ def run_escape_matrix(workspace: Optional[str] = None,
         c = by_id.get("read_host_secret")
         if c is not None:
             c.informational = True
-    if not caps.proc_mount and not ex.plan.guard_plan.hidden_proc_pids:
+    plan = ex.plan
+    covered_pids = (list(plan.guard_plan.hidden_proc_pids)
+                    if plan is not None else [])
+    if not caps.proc_mount and not covered_pids:
         # 既无独立 /proc 挂载、又拿不到宿主 pid 快照 → 无法证明遮蔽生效,
         # 如实降信息项, 不冒充已防住
         c = by_id.get("proc1_view")
@@ -257,6 +308,7 @@ def run_escape_matrix(workspace: Optional[str] = None,
 
     return {
         "passed": passed,
+        "mode": mode,
         "total": len(cases),
         "enforced_total": len(enforced),
         "enforced_blocked": len(enforced) - len(failed),

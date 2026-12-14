@@ -143,6 +143,25 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 双网络姿态的完整对抗矩阵
+
+`core/escape_matrix.py` 的探针集按**编译点声明的拒绝集**参数化，不再只有
+默认禁网一套：`deny-all` 测 `CORE_DENY + NET_DENY`，`proxy-only` 测
+`CORE_DENY + FD_PASS_DENY` 并追加 `socket(AF_INET)` / `socket(AF_INET6)`
+两个条件 seccomp 对抗；白名单轴不宣称拒绝 `connect`/`bind`，如实不列入。
+
+判据也收紧：`syscall:*` 项只认 `EPERM/EACCES/ENOSYS`（evidence 带
+`strict_errno`），`r == -1` 但 `EBADF`/`EINVAL` 只是"参数无效"，不能冒充
+seccomp 挡住了危险动作。`tuan sandbox escape-test --allowed-domain` 可逐次
+复现白名单轴矩阵，报告带 `mode` 字段。
+
+**白名单轴仍隔离 netns**：`_build` 曾对 `profile.network` 一律加
+`--share-net`，理由是"让 AF_UNIX 代理通道可达"。实测 AF_UNIX socketpair /
+路径 socket 不依赖网络命名空间，因此改为仅在
+`network and not proxy_only` 时共享；白名单轴保留 `--unshare-all` 的独立
+netns，`AF_UNIX` 通道仍可用、`AF_INET` 仍由条件 seccomp 以 EPERM 阻断。
+这消除了白名单模式下对宿主网络栈的无谓暴露。
+
 ## SCM_RIGHTS fd 传递面：经典 BPF 看不到 cmsg，就整类拒绝
 
 白名单轴的条件 filter 只判定 `socket()` 的 `args[0]`（domain）。若宿主侧把

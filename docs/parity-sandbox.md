@@ -17,12 +17,12 @@
 | OS 级进程隔离 | bubblewrap / seatbelt | Landlock + seccomp | bwrap 7 类 namespace + seccomp-bpf 双 filter + caps/NNP/rlimits | 已超越(有逐层自检) |
 | 文件系统策略轴 | 读写分区 | read-only / workspace-write / danger-full-access | 双轴取最严 + 挂载层语义 + 实写探针 | 已超越 |
 | 权限策略轴 | permission modes / 域名白名单 | approvals | 与 Codex FS 轴融合编译, 单向收紧 | 已对齐 |
-| 网络策略 | 代理 + 域名白名单(用户态可绕过) | 开关式默认禁网 | 禁网: netns + syscall filter; 白名单: 条件 seccomp 内核阻断非 AF_UNIX 直连 | 已超越 |
+| 网络策略 | 代理 + 域名白名单(用户态可绕过) | 开关式默认禁网 | 禁网: netns + syscall filter; 白名单: 条件 seccomp 阻断非 AF_UNIX 直连 + 整类拒 fd 传递, **且白名单轴仍隔离 netns** | 已超越 |
 | 危险 syscall 拒绝 | 部分 | seccomp | 45 个声明拒绝逐一实探针 EPERM | 已超越 |
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 12 层 / 白名单轴 13 层自检 + 53 项全强制逃逸矩阵(无信息项) + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 12 层 / 白名单轴 13 层自检 + 双姿态全强制矩阵(禁网 53 / 白名单 55 项, 0 信息项) + 严格 errno 判据 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -100,18 +100,46 @@ guard entry 的 `proxy_only_verified` 层在沙箱内实测
 `sandbox fused --allowed-domain` **13 层证实**（新增 `scm_rights_blocked`），
 `fd_pass_denied=4`、计划拒绝集 49 个。`tests/test_scm_rights_guard.py` 6 项。
 
+## 本轮新增（双网络姿态完整矩阵 + 白名单轴独立 netns）
+
+关闭上一优先项"proxy_only 矩阵语义"，并顺带修掉一个真实安全退让：
+
+- `tuan sandbox escape-test --allowed-domain example.com` 现在以
+  `proxy-only` 姿态跑**完整**对抗矩阵。探针集按编译点声明的拒绝集参数化：
+  禁网轴测 `CORE_DENY + NET_DENY`，白名单轴测 `CORE_DENY + FD_PASS_DENY`
+  并追加 `socket_af_inet_domain` / `socket_af_inet6_domain` 两个条件
+  seccomp 对抗。白名单轴不宣称拒绝 `connect`/`bind`，如实不列入。
+- **判据收紧**：`syscall:*` 项从"r == -1 任何 errno 都算拒绝"改为只认
+  `EPERM/EACCES/ENOSYS`，evidence 带 `strict_errno=True`，避免 `EBADF` /
+  `EINVAL` 冒充内核拒绝。本机两项姿态全部实测为 EPERM，判据收紧无退化。
+- **白名单轴不再共享宿主 netns**：原 `_build` 在 `profile.network` 时加
+  `--share-net`，理由是"让 AF_UNIX 代理通道可达"——但 AF_UNIX socketpair /
+  路径 socket 不依赖网络命名空间。去掉后 `ns_net` 从 FAIL 变 PASS，
+  `AF_UNIX` 通道仍可用、`AF_INET` 仍被条件 seccomp 以 EPERM 阻断。
+  这等于把 Claude Code 代理方案所需的宿主网络栈暴露也一并消掉。
+- 修掉 `run_escape_matrix` 在 `ex.plan is None`（执行编译失败）时
+  访问 `ex.plan.guard_plan` 抛异常、把"证据缺口"变成崩溃的健壮性缺口；
+  报告新增 `mode` 字段，CLI 文本页显示姿态与 `netmode`。
+
+本机实测：禁网轴 **53/53**、白名单轴 **55/55**，两姿态均 0 信息项、
+0 缺测项、0 逃逸；白名单轴 13 层证实、`netmode=proxy_only_kernel`。
+`tests/test_escape_matrix_modes.py` 7 项覆盖探针集真值、模式裁剪、
+严格 errno、双姿态真实内核对抗与 CLI 入口。
+
 ## 下一轮优先项（按安全收益排序）
 
 1. **可选 MicroVM 档位**: 在 `bwrap-hardened` 之外提供更强后端的能力探测与
    逐层自检证据，能力不足时 fail-closed（本机无 KVM，不得冒充已实现）。
-3. **seatbelt 逐层自检**: 为 macOS 后端补 guard entry 等价证据面（本机无法实测，
+2. **seatbelt 逐层自检**: 为 macOS 后端补 guard entry 等价证据面（本机无法实测，
    需如实标注为"未在本机验证"而非"已生效"）。
+3. **可选 MicroVM 档位之外的证据覆盖**: 继续扩充对抗矩阵中"未经内核拒绝但值得
+   显式记录"的面，保持"不拿名字冒充能力"的口径。
 
 ## 诚实边界
 
 Landlock 本机 `abi=0`、bwrap 0.6.1 无 `--add-seccomp`、宿主 `/proc` 仅遮蔽
 常驻 `/proc/1`（其余宿主 pid 与沙箱新 pid 目录仍可见）、域名**判定**仍归
 用户态 egress（内核只保证"非 AF_UNIX 直连与 fd 传递都不可能"）、
-proxy_only 完整矩阵未做成 `escape-test` 入口、非 MicroVM —— 这些在
+非 MicroVM —— 这些在
 `内核强制层验证报告.md` 与 `docs/kernel-guard.md` 中均如实记录，
 `enforced` 只认沙箱内实测证据，不因后端名字或退出码为 0 而宣称生效。

@@ -643,8 +643,13 @@ def _sandbox_escape_test(args: Any) -> int:
     json_mode = bool(getattr(args, "json", False))
     output = getattr(args, "output", None)
     from ..core.escape_matrix import run_escape_matrix
+    from ..core.fused_sandbox import FusedPolicy
 
-    r = run_escape_matrix(timeout=float(getattr(args, "timeout", 90) or 90))
+    domains = list(getattr(args, "allowed_domains", None) or [])
+    policy = (FusedPolicy(network=True, allowed_domains=domains)
+              if domains else None)
+    r = run_escape_matrix(policy=policy,
+                          timeout=float(getattr(args, "timeout", 90) or 90))
     if output:
         try:
             with open(output, "w", encoding="utf-8") as f:
@@ -661,6 +666,8 @@ def _sandbox_escape_test(args: Any) -> int:
     console.print(f"  后端: {k['backend']}  内核强制: "
                   f"{'[green]✓[/green]' if k['enforced'] else '[red]✗[/red]'}  "
                   f"融合证实: {len(k['confirmed'])} 层")
+    console.print(f"  网络姿态: [bold]{r.get('mode', 'deny-all')}[/bold]  "
+                  f"netmode={k['net_denied_mode'] or '-'}")
     console.print(f"  强制项: [bold]{r['enforced_blocked']}/{r['enforced_total']}[/bold] 被内核阻断  "
                   f"信息项: {len(r['informational'])}")
     if r["failed"]:

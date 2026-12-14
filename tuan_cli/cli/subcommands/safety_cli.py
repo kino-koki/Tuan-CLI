@@ -474,6 +474,9 @@ def register_safety_cli(sub: Any) -> None:
                      help="域名白名单 (可多次; 触发内核 proxy-only 条件 seccomp)")
     sbf.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
     sbe2 = sbsub.add_parser("escape-test", help="真实内核沙箱逃逸对抗矩阵 (可复现)")
+    sbe2.add_argument("--allowed-domain", action="append", default=None,
+                      dest="allowed_domains",
+                      help="以白名单轴跑完整矩阵 (可多次; 触发 proxy-only 条件 seccomp)")
     sbe2.add_argument("--timeout", type=float, default=90, help="超时秒 (默认 90)")
     sbe2.add_argument("--output", default=None, help="把完整对抗报告写入 JSON 文件")
     sbe2.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")

@@ -190,7 +190,11 @@ class HardenedBwrapSandbox(SandboxProvider):
                plan_path: str, seccomp_fds: list[int]) -> list[str]:
         caps = guard.probe_capabilities()
         cmd: list[str] = [caps.bwrap, "--die-with-parent", "--new-session", "--unshare-all"]
-        if profile.network:
+        # proxy_only 轴保留独立 netns: AF_UNIX socketpair/路径 socket 不依赖
+        # 网络命名空间, 而共享宿主 netns 会让沙箱内看到宿主回环与网络栈。
+        # 白名单轴的直连阻断由条件 seccomp (socket domain) + FD_PASS_DENY 承担,
+        # 不需要、也不应该为此放弃 netns 隔离。
+        if profile.network and not profile.proxy_only:
             cmd.append("--share-net")       # 显式保留 netns; 否则 --unshare-all 已隔离
         # 挂载顺序即内核看到的顺序, 错一步就会把工作区覆盖掉:
         #   只读根 → 可写 tmpfs(/tmp,/dev) → 可写白名单 bind → guard 文件
