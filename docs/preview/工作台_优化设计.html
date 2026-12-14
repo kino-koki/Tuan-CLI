@@ -5733,6 +5733,10 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   function syncPalette(){
     dark=document.documentElement.getAttribute('data-scheme')==='dark';
     palette=dark?DARK:LIGHT;
+    /* reduced-motion 下没有 rAF: 主题切换只改 CSS 底色, 而光晕是透明
+       canvas, 不重绘就会一直用旧 u_dark 色板。实测浅→深中心 RGB 只是被
+       深色底压暗 (190,194,160)->(88,93,67), 而真正重绘后应为 (104,112,78)。 */
+    if(REDUCE&&W>0)draw(STATIC_T);
   }
   syncPalette();
   if(window.MutationObserver){
@@ -5751,6 +5755,7 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   ];
   var W=0,H=0,LOW=8,raf=0,last=0,warpAt=0,running=false;
   var LX=.58,LY=-.81;   /* 光源方向: 决定焦散高光落在哪侧 */
+  var STATIC_T=performance.now()/1000;  /* reduced-motion 静止帧的固定时间 */
   /* 指针缓动 + 滚动相位: 让光效对人有反应, 而不只是自己循环 */
   var mTgt={x:0,y:0},mEase={x:0,y:0},scrollPhase=0,lastScroll=0;
   var rectCache='',rectWrites=0,imgCache=null,imgKey='';
@@ -5764,11 +5769,16 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
     mTgt.y=Math.max(-1,Math.min(1,(e.clientY-cy)/(H*.6)));
   }
   function onScroll(){
-    if(REDUCE||!convoEl)return;
+    if(!convoEl)return;
     var y=convoEl.scrollTop||0,dy=y-lastScroll;lastScroll=y;
-    /* 相位偏移很小, 只让等值面漂移, 不把光晕拖走 */
-    scrollPhase+=dy*.0011;
-    if(scrollPhase>3)scrollPhase-=3;if(scrollPhase<-3)scrollPhase+=3;
+    if(REDUCE){
+      /* 静止帧没有 rAF, 滚动后字标走了光晕却停在原处; 只重定位+重绘,
+         用 STATIC_T 保证形态不变, 不构成动效。 */
+      measure();draw(STATIC_T);return;
+    }
+    /* 相位连续有界: 旧的 ±3 wrap 会一次跳 6 (等价于流场跳 57 秒),
+       长时间滚动会看到光带突然变形。改为 clamp 后由 frame 缓慢衰减回 0。 */
+    scrollPhase=Math.max(-1.2,Math.min(1.2,scrollPhase+dy*.0011));
   }
   window.addEventListener('pointermove',onPointer,{passive:true});
   if(convoEl)convoEl.addEventListener('scroll',onScroll,{passive:true});
@@ -5881,6 +5891,7 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
     /* 指针缓动在 30fps 下约 0.5s 跟上, 不生硬吸附 */
     mEase.x+=(mTgt.x-mEase.x)*.075;
     mEase.y+=(mTgt.y-mEase.y)*.075;
+    scrollPhase*=.985;                 /* 30fps 下半衰期约 1.5s, 连续无跳变 */
     var t=ts/1000;
     draw(t);
     /* 这个 SVG 位移滤镜只挂在降级路径的 .flux-cv 上; WebGL 主路径
@@ -5897,17 +5908,35 @@ html[data-scheme="dark"] .flux-caustic{opacity:.5}
   document.addEventListener('visibilitychange',function(){
     if(document.hidden)stop();else start();
   });
-  function onResize(){measure();if(REDUCE)draw(performance.now()/1000)}
+  function onResize(){measure();if(REDUCE)draw(STATIC_T)}
   window.addEventListener('resize',onResize);
   if(window.visualViewport){window.visualViewport.addEventListener('resize',onResize)}
+  /* WebGL 上下文丢失(显卡重置/驱动更新/标签页被回收)时不能留下空白或僵死
+     主路径: 显式降级到 canvas2d, restored 后重新编译 shader 切回。 */
+  if(glCv){
+    glCv.addEventListener('webglcontextlost',function(e){
+      e.preventDefault();              /* 允许浏览器后续派发 restored */
+      glOK=false;prog=null;uni={};
+      flux.classList.add('no-webgl');
+      if(!ctx)ctx=cv.getContext('2d',{alpha:true});
+      measure();draw(REDUCE?STATIC_T:performance.now()/1000);
+    },false);
+    glCv.addEventListener('webglcontextrestored',function(){
+      if(initGL()){
+        glOK=true;flux.classList.remove('no-webgl');
+        measure();draw(REDUCE?STATIC_T:performance.now()/1000);
+      }
+    },false);
+  }
   measure();
-  if(REDUCE){draw(performance.now()/1000)}else{start()}
+  if(REDUCE){draw(STATIC_T)}else{start()}
   window.__flux={measure:measure,draw:draw,blobs:BLOBS,palette:function(){return palette},
                  renderer:function(){return glOK?'webgl':'canvas2d'},
                  state:function(){return {running:running,rectWrites:rectWrites,
                    mouse:[+mEase.x.toFixed(3),+mEase.y.toFixed(3)],
                    scrollPhase:+scrollPhase.toFixed(4),
-                   imageReused:!!imgCache,renderer:glOK?'webgl':'canvas2d'}},
+                   imageReused:!!imgCache,dark:dark,staticT:+STATIC_T.toFixed(3),
+                   renderer:glOK?'webgl':'canvas2d'}},
                  field:function(t){return {t:t,n:BLOBS.length,low:LOW}}};
 })();
 </script>

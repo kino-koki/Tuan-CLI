@@ -397,3 +397,14 @@ UITweak 邻近色相配色。`<style>` 仍是意见前基底严格前缀，只�
 与 `<style>` 全部未动。逐元素隐藏归因 + 像素采样：修前 x=700 在
 y=150→160 骤降 7/7/7，修后边界连续（多视口最大单步 2，噪点级）。详见
 `docs/preview/UI_REVIEW.md`。
+
+## 27. 光晕静止帧、相位连续性与上下文恢复
+
+修四处：`syncPalette()` 在 reduced-motion 下主题切换显式重绘（否则透明
+canvas 沿用浅色 shader 色板，仅被深色底压暗）；`onScroll` 的 REDUCE 分支
+`measure()+draw(STATIC_T)` 让静止帧跟随滚动；滚动相位由 `±3` wrap 改
+`clamp(±1.2)` + 每帧 `.985` 衰减，消除一次跳 6 的流场突变；新增
+`webglcontextlost/restored` 自动降级与恢复。另确认光区内外颜色差为
+噪点级、shader 基色与 `BRAND_PRIMARY #5F6B43` 对齐。`<style>`、粒子
+逻辑、后端 Python、契约快照与默认前端拼装均未改。详见
+`docs/preview/UI_REVIEW.md`。
