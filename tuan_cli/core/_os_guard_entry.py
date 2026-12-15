@@ -632,7 +632,7 @@ def _check_x32_abi(plan: dict) -> dict:
                        if ok else f"x32 规则复核失败: {reason}")}
 
 
-def _check_clone_ns(plan: dict) -> dict:
+def _check_clone_ns(plan: dict, *, run_kernel_probe: bool = True) -> dict:
     """clone(CLONE_NEW*) 条件拒绝: 复核只读挂载的 filter 字节含 JSET 规则。
 
     ``clone`` 是 fork 的实现不能整类拒, 但带 CLONE_NEWUSER/NEWNS/NEWPID/
@@ -645,10 +645,17 @@ def _check_clone_ns(plan: dict) -> dict:
       * 该块含 ``JSET clone_new_flags``（掩码与 plan 一致）；
       * JSET 的 jt 落到拒绝类 RET, jf 落到 ALLOW RET。
 
-    **不真发 clone**: clone 是进程创建 syscall, 一旦规则失效就会真的产生
-    子进程, 不适合当自检探针。clone3 的整类拒绝与 unshare/setns 的拒绝
-    已由 ``deny_syscalls_verified`` 做真实 EPERM 实探针, 本层只证明
-    "JSET 条件规则的字节确实进了这次执行", 不冒充已发过 clone 探针。
+    并做一次**可归因的真实内核探针**: 发
+    ``clone(CLONE_NEWUSER|CLONE_THREAD|SIGCHLD, child_stack=0, ...)``，
+    只认 ``EACCES``（JSET 块专用动作，与主 denylist 的 EPERM 区分）。
+    双保险确保探针绝不创建子进程：
+      * JSET 规则生效 → seccomp 在 syscall 入口直接返回 EACCES；
+      * 规则失效 → ``CLONE_THREAD`` 不带 ``CLONE_SIGHAND``，内核在
+        ``copy_process`` 早期就返回 EINVAL（且 ``child_stack=0`` 也无法建栈）。
+    实测发现仅靠 ``child_stack=0`` 的假设不够稳（宿主侧曾因此挂起），
+    所以显式加上内核必然早期拒绝的组合；EINVAL/EPERM 都不能冒充生效，
+    只有 seccomp 的 EACCES 能过。这样把"字节确实装了"升级成"内核确实
+    执行了这条条件规则"，不再只是静态核验。
     """
     import hashlib
     import struct
@@ -667,12 +674,14 @@ def _check_clone_ns(plan: dict) -> dict:
     JEQ_K, JSET_K, LD_W_ABS, RET_K = 0x15, 0x45, 0x20, 0x06
     OFF_ARG0_LO, SECCOMP_RET_ERRNO = 16, 0x00050000
     ALLOW = 0x7FFF0000
-    nr, mask = int(plan.get("clone_ns_nr", 0)), int(plan.get("clone_new_flags", 0))
+    nr = int(plan.get("clone_ns_nr", 0))
+    mask = int(plan.get("clone_new_flags", 0))
+    action = int(plan.get("clone_ns_action", 0))
     reason = ""
     ok = False
     jset_idx = -1
-    if not nr or not mask:
-        reason = "plan 未声明 clone_ns_nr / clone_new_flags"
+    if not nr or not mask or not action:
+        reason = "plan 未声明 clone_ns_nr / clone_new_flags / clone_ns_action"
     else:
         branches = [(i, x) for i, x in enumerate(ins)
                     if x[0] == JEQ_K and x[3] == nr]
@@ -693,19 +702,48 @@ def _check_clone_ns(plan: dict) -> dict:
                     jt_tgt = jset_idx + 1 + y[1]
                     jf_tgt = jset_idx + 1 + y[2]
                     if jt_tgt >= len(ins) or ins[jt_tgt][0] != RET_K or \
-                            (ins[jt_tgt][3] & 0xFFFF0000) not in (
-                                SECCOMP_RET_ERRNO, 0x80000000):
-                        reason = f"JSET jt 目标 {jt_tgt} 不是拒绝类 RET"
+                            ins[jt_tgt][3] != action:
+                        reason = (f"JSET jt 目标 {jt_tgt} 动作 "
+                                  f"{ins[jt_tgt][3] if jt_tgt < len(ins) else '-'} "
+                                  f"≠ plan 的专用动作 {action}")
                     elif jf_tgt >= len(ins) or ins[jf_tgt][3] != ALLOW:
                         reason = f"JSET jf 目标 {jf_tgt} 不是 ALLOW"
                     else:
                         ok = True
+
+    # --- 可归因的真实内核探针 (字节核验通过才有意义) ---
+    probe = {"skipped": True, "detail": "字节核验未通过, 不发真实探针"}
+    if ok and not run_kernel_probe:
+        probe = {"skipped": True,
+                 "detail": "调用方显式跳过真实内核探针 (纯函数单元测试隔离)"}
+    if ok and run_kernel_probe:
+        libc = ctypes.CDLL(None, use_errno=True)
+        CLONE_NEWUSER, CLONE_THREAD, SIGCHLD = 0x10000000, 0x00010000, 0x11
+        # CLONE_THREAD 不带 CLONE_SIGHAND → 规则失效时内核在 copy_process
+        # 早期必返 EINVAL, 不真创建子进程; 只有 seccomp EACCES 能证明生效。
+        ctypes.set_errno(0)
+        r = libc.syscall(ctypes.c_long(nr),
+                         ctypes.c_long(CLONE_NEWUSER | CLONE_THREAD | SIGCHLD),
+                         ctypes.c_long(0), ctypes.c_long(0),
+                         ctypes.c_long(0), ctypes.c_long(0))
+        e = ctypes.get_errno()
+        expected = action & 0xFFFF          # SECCOMP_RET_ERRNO 的 data = errno
+        probe = {"skipped": False, "nr": nr,
+                 "flags": CLONE_NEWUSER | CLONE_THREAD | SIGCHLD,
+                 "child_stack": 0, "ret": int(r), "errno": e,
+                 "expected_errno": expected,
+                 "blocked": r == -1 and e == expected,
+                 "attribution": "seccomp JSET (EACCES), 非内核权限 EPERM/EINVAL"}
+        if not probe["blocked"]:
+            ok = False
+            reason = (f"真实 clone 探针未拿到专用 EACCES: "
+                      f"ret={int(r)} errno={e}")
     return {"ok": ok, "clone_nr": nr, "flags_mask": mask,
-            "jset_index": jset_idx, "instructions": len(ins),
+            "expected_action": action, "jset_index": jset_idx,
+            "instructions": len(ins), "kernel_probe": probe,
             "mounted_sha256": hashlib.sha256(prog).hexdigest(),
-            "probe_skipped": "clone 会真实创建进程, 不做自检探针; "
-                             "clone3/unshare/setns 由 deny_syscalls_verified 实探针",
-            "detail": ("JSET(CLONE_NEW*) 条件拒绝规则与 plan 一致"
+            "detail": ("JSET 规则字节与 plan 一致, 且真实 clone 探针被内核 "
+                       "以专用 EACCES 拒绝"
                        if ok else f"clone ns 规则复核失败: {reason}")}
 
 

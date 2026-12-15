@@ -73,6 +73,12 @@ CLONE_NEW_FLAGS = (
     0x40000000    # CLONE_NEWNET
 )
 
+# JSET(clone CLONE_NEW*) 块专用拒绝动作: 与主 denylist 的 EPERM 区分开。
+# 这样沙箱内真实发一次 clone(CLONE_NEWUSER) 拿到 EACCES 就能明确归因于
+# seccomp 的 JSET 规则, 而不是内核自身权限检查给的 EPERM/EINVAL —— 后者
+# 会让"只认 errno"的自检把"规则根本没生效"误判成"生效"。
+CLONE_NS_DENY_ACTION = 0x0005000D  # SECCOMP_RET_ERRNO | EACCES(13)
+
 SECCOMP_RET_ALLOW = 0x7FFF0000
 SECCOMP_RET_KILL_PROCESS = 0x80000000
 SECCOMP_RET_ERRNO = 0x00050000
@@ -361,7 +367,8 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
               deny_action: int = SECCOMP_RET_ERRNO | EPERM,
               socket_domain_deny: bool = False,
               x32_abi_deny: bool = True,
-              clone_flags_deny: bool = False) -> bytes:
+              clone_flags_deny: bool = False,
+              clone_flags_action: int = CLONE_NS_DENY_ACTION) -> bytes:
     """构造 classic BPF: arch 校验 → x32/高位 nr 拒绝 → 条件/逐条 denylist → ALLOW。
 
     指令布局 (跳转偏移相对下一条指令), ``n`` = 拒绝集数量::
@@ -449,7 +456,7 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
         prog.append(ins(_LD_W_ABS, 0, 0, _OFF_ARG0_LO))
         prog.append(ins(_JSET_K, 1, 0, CLONE_NEW_FLAGS))
         prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))
-        prog.append(ins(_RET_K, 0, 0, deny_action))
+        prog.append(ins(_RET_K, 0, 0, clone_flags_action))
     return b"".join(prog)
 
 
@@ -478,6 +485,9 @@ def verify_bpf_layout(prog: bytes) -> dict[str, Any]:
             "x32_bit": X32_SYSCALL_BIT,
             "clone_jset": len(jset),
             "clone_new_flags": CLONE_NEW_FLAGS,
+            "clone_jset_action": (
+                next((x[3] for x in ins
+                      if x[0] == _RET_K and x[3] == CLONE_NS_DENY_ACTION), 0)),
             "deny_comparisons": sum(1 for c in codes if c == _JEQ_K) - 1
                                 - cond,
             "allow_ret": sum(1 for x in ins if x[0] == _RET_K and
@@ -550,6 +560,9 @@ class GuardPlan:
     # 纳入 digest: filter 被换成"任意 clone 放行"必须能被自检发现。
     clone_ns_nr: int = 0
     clone_new_flags: int = 0
+    # JSET 块专用拒绝动作 (EACCES), 与 EPERM 主拒绝集区分, 让真实内核探针
+    # 的 errno 可以明确归因于 seccomp 规则而非内核权限检查
+    clone_ns_action: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -709,6 +722,7 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
         hidden_proc_pids=sorted(set(proc_pids), key=lambda x: int(x)),
         clone_ns_nr=SYSCALL.get("clone", 0),
         clone_new_flags=CLONE_NEW_FLAGS,
+        clone_ns_action=CLONE_NS_DENY_ACTION,
     )
     # digest 对"未含 digest"的规范化 plan 计算, 与 write() 口径一致
     plan.plan_digest = compute_plan_digest(plan.to_dict())
@@ -745,6 +759,16 @@ def verify_report(report: Optional[dict[str, Any]], plan: GuardPlan,
         ev["missing"] = list(plan.required_layers)
         return False, ev
     checks = report.get("checks", {}) or {}
+    # 把"真实内核对抗"的结论带进对外证据, 而不只是 confirmed 层名:
+    # 用户/CLI 应能看到 JSET 探针的 errno 归因、x32 filter 字节核验等。
+    keep = ("clone_ns_blocked", "x32_abi_blocked",
+            "deny_syscalls_verified", "resource_limits_effective")
+    ev["probe_details"] = {
+        k: {kk: vv for kk, vv in checks[k].items()
+            if kk in ("ok", "detail", "kernel_probe", "mounted_sha256",
+                      "jge_count", "jset_index", "instructions",
+                      "verified", "evidence", "confirmed", "count")}
+        for k in keep if isinstance(checks.get(k), dict)}
     for layer in plan.required_layers:
         item = checks.get(layer)
         if isinstance(item, dict) and item.get("ok"):

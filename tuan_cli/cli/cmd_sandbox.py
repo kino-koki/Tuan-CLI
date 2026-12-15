@@ -637,6 +637,12 @@ def _sandbox_fused(args: Any) -> int:
                   f"x32规则={_bl.get('x32_jge', 0)} "
                   f"指令数={_bl.get('instructions', 0)} "
                   f"sha={str(_bl.get('sha256', ''))[:12]}")
+    _kp = ((_fu.get("probe_details") or {})
+           .get("clone_ns_blocked", {}).get("kernel_probe") or {})
+    if _kp and not _kp.get("skipped"):
+        console.print(f"    JSET 探针: errno={_kp.get('errno')} "
+                      f"{'[green]✓ 归因 seccomp[/green]' if _kp.get('blocked') else '[red]✗ 未证实[/red]'}"
+                      f"  (期望 EACCES; child_stack=0 不创建子进程)")
     console.print(f"    结论: {'[green]✓ 融合内核强制生效[/green]' if data['enforced'] else '[red]✗ 未证实[/red]'}"
                   f"  ({len(ev['confirmed'])} 层证实)")
     console.print("\n[dim]说明: 双轴取最严值; 豁免需显式 disable_sandbox+reason 且红线仍生效; "

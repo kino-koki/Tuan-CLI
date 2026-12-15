@@ -470,6 +470,7 @@ class FusedKernel:
             "plan_digest_match": bool(raw.get("plan_digest_match")),
             "filter_digest_match": bool(raw.get("filter_digest_match")),
             "bpf_layout": dict(raw.get("bpf_layout") or {}),
+            "probe_details": dict(raw.get("probe_details") or {}),
             "bwrap_returncode": raw.get("bwrap_returncode"),
         }
         # 双轴都成立才算融合生效

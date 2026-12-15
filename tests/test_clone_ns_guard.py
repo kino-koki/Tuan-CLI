@@ -93,9 +93,11 @@ def test_jset_denies_new_namespace_clone_but_allows_plain_fork():
                        deny_action=g.SECCOMP_RET_ERRNO | g.EPERM,
                        clone_flags_deny=True)
     DENY, ALLOW = g.SECCOMP_RET_ERRNO | g.EPERM, g.SECCOMP_RET_ALLOW
-    assert _run_bpf(prog, CLONE, g.CLONE_NEW_FLAGS | SIGCHLD) == DENY
+    # JSET 块用专用 EACCES 动作, 让真实内核探针的 errno 可归因 (≠主 EPERM)
+    JACTION = g.CLONE_NS_DENY_ACTION
+    assert _run_bpf(prog, CLONE, g.CLONE_NEW_FLAGS | SIGCHLD) == JACTION
     for bit in (0x10000000, 0x00020000, 0x40000000):
-        assert _run_bpf(prog, CLONE, bit | SIGCHLD) == DENY
+        assert _run_bpf(prog, CLONE, bit | SIGCHLD) == JACTION
     assert _run_bpf(prog, CLONE, 0x00000120) == ALLOW   # 普通 fork flags
     assert _run_bpf(prog, 101) == DENY
     assert _run_bpf(prog, 1024) == ALLOW
@@ -111,7 +113,7 @@ def test_jset_and_socket_domain_blocks_coexist():
     DENY, ALLOW = g.SECCOMP_RET_ERRNO | g.EPERM, g.SECCOMP_RET_ALLOW
     assert _run_bpf(prog, 41, g.AF_UNIX) == ALLOW
     assert _run_bpf(prog, 41, g.AF_INET) == DENY
-    assert _run_bpf(prog, CLONE, g.CLONE_NEW_FLAGS) == DENY
+    assert _run_bpf(prog, CLONE, g.CLONE_NEW_FLAGS) == g.CLONE_NS_DENY_ACTION
     assert _run_bpf(prog, CLONE, SIGCHLD) == ALLOW
     assert _run_bpf(prog, 101) == DENY
     lay = g.verify_bpf_layout(prog)
@@ -152,12 +154,16 @@ def test_guard_check_detects_mask_mismatch():
     old = os.environ.get("TUAN_GUARD_FILTER")
     os.environ["TUAN_GUARD_FILTER"] = path
     try:
-        good = entry._check_clone_ns(plan)
+        # 宿主侧无 seccomp filter, 纯函数单元测试显式隔离真实内核探针
+        kw = dict(run_kernel_probe=False)
+        good = entry._check_clone_ns(plan, **kw)
         assert good["ok"] is True, good
-        bad = entry._check_clone_ns({**plan, "clone_new_flags": 0})
+        bad = entry._check_clone_ns({**plan, "clone_new_flags": 0}, **kw)
         assert bad["ok"] is False
-        bad2 = entry._check_clone_ns({**plan, "clone_ns_nr": 999})
+        bad2 = entry._check_clone_ns({**plan, "clone_ns_nr": 999}, **kw)
         assert bad2["ok"] is False
+        bad3 = entry._check_clone_ns({**plan, "clone_ns_action": 0}, **kw)
+        assert bad3["ok"] is False
     finally:
         if old is None:
             os.environ.pop("TUAN_GUARD_FILTER", None)

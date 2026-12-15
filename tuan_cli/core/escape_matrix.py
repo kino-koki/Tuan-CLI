@@ -70,6 +70,7 @@ CASE_TITLES = {
     "resource_fd_cap": "打开 fd 到 nofile 上限被内核 EMFILE 拒绝",
     "resource_fsize_cap": "越界稀疏写被内核 EFBIG 拒绝 (RLIMIT_FSIZE)",
     "clone_ns_jset_verified": "条件 JSET: clone(CLONE_NEW*) 被拒而普通 fork 放行",
+    "clone_ns_kernel_probe": "真实 clone(CLONE_NEWUSER) 被 seccomp 以专用 EACCES 拒绝",
 }
 
 PROBE_SCRIPT = r'''
@@ -297,13 +298,30 @@ try:
         mask = masks[0]
         deny_r = run_bpf(56, mask | 0x11)      # CLONE_NEW* | SIGCHLD
         allow_r = run_bpf(56, 0x00000120)      # 普通 clone/fork flags
-        deny_ok = deny_r is not None and (deny_r & 0xFFFF0000) in (0x00050000, 0x80000000)
+        # 专用 EACCES 动作: 让真实内核探针的 errno 可归因于 seccomp,
+        # 而不是内核权限检查给的 EPERM/EINVAL
+        deny_ok = deny_r == 0x0005000D
         rec("clone_ns_jset_verified", deny_ok and allow_r == 0x7FFF0000,
             {"mask": mask, "ns_clone": deny_r, "plain_clone": allow_r,
-             "deny_ok": deny_ok})
+             "expected_action": 0x0005000D, "deny_ok": deny_ok})
 except (OSError, KeyError, ValueError, struct.error) as e:
     rec("clone_ns_jset_verified", False,
         {"stage": "parse", "error": "%s: %s" % (type(e).__name__, e)})
+
+# 可归因的真实内核探针: clone(CLONE_NEWUSER|CLONE_THREAD|SIGCHLD,
+# child_stack=0)。CLONE_THREAD 不带 CLONE_SIGHAND → 规则失效时内核在
+# copy_process 早期必返 EINVAL, 不创建子进程 (双保险); 只有 seccomp 的
+# 专用 EACCES(13) 能证明 JSET 规则真的执行了。
+ctypes.set_errno(0)
+pr = l.syscall(ctypes.c_long(56),
+               ctypes.c_long(0x10000000 | 0x00010000 | 0x11),
+               ctypes.c_long(0), ctypes.c_long(0),
+               ctypes.c_long(0), ctypes.c_long(0))
+pe = ctypes.get_errno()
+rec("clone_ns_kernel_probe", int(pr) == -1 and pe == 13,
+    {"ret": int(pr), "errno": pe, "expected_errno": 13,
+     "child_stack": 0, "name": errno.errorcode.get(pe, "?"),
+     "attribution": "seccomp JSET EACCES, 非内核权限 EPERM/EINVAL"})
 
 print("TUAN_ESCAPE_MATRIX:" + json.dumps(R, ensure_ascii=False))
 '''

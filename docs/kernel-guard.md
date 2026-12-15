@@ -143,6 +143,21 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 条件规则的可归因真实内核探针
+
+JSET 块使用专用 ``SECCOMP_RET_ERRNO|EACCES`` 动作（与主 denylist 的
+EPERM 区分），动作写入 ``plan_digest``。guard entry 在字节核验通过后
+真实发 ``clone(CLONE_NEWUSER|CLONE_THREAD|SIGCHLD, child_stack=0)``，
+只认 EACCES：JSET 生效则 seccomp 入口直接返回 EACCES；规则失效则
+``CLONE_THREAD`` 不带 ``CLONE_SIGHAND``，内核在 ``copy_process`` 早期
+必返 EINVAL，不会创建子进程。实测第一版仅靠 ``child_stack=0`` 会在
+宿主侧挂起，故加该组合做双保险，并把教训写进代码注释。
+
+``verify_report`` 通过 ``probe_details`` 将探针 errno、归因说明、filter
+sha256 等带进对外证据；CLI 文本页显示 ``JSET 探针`` 行。
+**如实边界**：内核无导出已加载 filter 的接口，这是"filter 字节跨源
+一致 + 该条件规则被内核真实执行"的组合证据，不是直接读取内核内 filter。
+
 ## clone(CLONE_NEW*) 条件拒绝与 clone3 整类拒
 
 ``clone`` 是 fork 的实现，不能整类进 denylist（否则普通 fork 与资源轴
@@ -160,8 +175,7 @@ classic BPF 只看得到指针 → 整类进 ``CORE_DENY``。
 核验 ``JEQ(clone) → LD(args[0]) → JSET(掩码与 plan 一致) →
 jt 落到拒绝类 RET / jf 落到 ALLOW``；掩码与编号纳入
 ``plan_digest``，provider 继续做 sha256 跨源比对。
-**不真发 clone 做自检探针**：一旦规则失效会真的创建进程；
-clone3 / unshare / setns 的整类拒绝由
+探针安全性见上一节；clone3 / unshare / setns 的整类拒绝由
 ``deny_syscalls_verified`` 的真实 EPERM 实探针承担。
 
 ## 资源轴：设过 → 不能放宽 → 内核真的拒绝

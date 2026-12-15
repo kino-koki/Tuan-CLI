@@ -22,7 +22,7 @@
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 16 层 / 白名单轴 17 层自检 + 双姿态全强制矩阵(禁网 62 / 白名单 64 项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + JSET 条件规则语义核验 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 16 层 / 白名单轴 17 层自检 + 双姿态全强制矩阵(禁网 63 / 白名单 65 项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实内核探针(EACCES) + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -264,6 +264,38 @@ ABI confusion; 这里把防护做成可核验的证据链:
 白名单轴 **17 层 / 53 个**；filter 70 条指令、``clone_jset=1``、
 ``filter_digest_match=true``；禁网轴 **62/62**、白名单轴 **64/64**
 全强制项通过。``tests/test_clone_ns_guard.py`` 10 项。
+
+## 本轮新增（条件规则的"可归因真实内核对抗"，不再只是静态核验）
+
+上一轮明确写了"不真发 clone 探针"，``clone_ns_blocked`` 只做字节解析 +
+纯 BPF 解释器模拟。这仍留一个归因缺口：内核权限检查本身也会给
+EPERM/EINVAL，纯看 errno 无法区分"seccomp 规则生效"与"规则根本没装"。
+
+- JSET 块改用**专用拒绝动作** ``SECCOMP_RET_ERRNO|EACCES``
+  (``0x0005000D``)，与主 denylist 的 EPERM 区分；动作写进
+  ``GuardPlan.clone_ns_action`` 并纳入 ``plan_digest``，字节核验要求
+  jt 目标动作与 plan 完全一致（换动作即 FAIL）。
+- guard entry 真实发
+  ``clone(CLONE_NEWUSER|CLONE_THREAD|SIGCHLD, child_stack=0, ...)``，
+  只认 EACCES。双保险保证探针绝不创建子进程：JSET 生效则 seccomp 在
+  syscall 入口返回 EACCES；规则失效则 ``CLONE_THREAD`` 不带
+  ``CLONE_SIGHAND``，内核在 ``copy_process`` 早期必返 EINVAL。
+  **实测教训**：第一版只用 ``child_stack=0``，在宿主侧跑探针时进程挂起，
+  说明该假设不够稳；加上 CLONE_THREAD 组合后才是可安全复现的探针。
+- ``verify_report`` 把 ``probe_details`` 带进对外证据，融合层与 CLI
+  文本页/JSON 都能看到 errno 归因；``sandbox fused`` 显示
+  ``JSET 探针: errno=13 ✓ 归因 seccomp``。
+- 逃逸矩阵新增 ``clone_ns_kernel_probe`` 强制项，两姿态真跑同一探针；
+  ``clone_ns_jset_verified`` 语义项改为校验专用动作而非泛指拒绝类。
+
+**如实边界**：内核没有导出"已加载 filter"的接口，这仍是"filter 字节
+跨源一致 + 该条件规则被内核真实执行"的组合证据，不是直接读取内核内
+filter；不冒充后者。
+
+本机实测：默认 **16 层证实 / 49 拒绝 syscall**，白名单轴 **17 层 / 53**；
+``clone_jset_action=327693``、``filter_digest_match=true``；
+禁网轴 **63/63**、白名单轴 **65/65** 全强制项通过。
+``tests/test_clone_ns_attribution.py`` 6 项，另同步修正旧布局断言。
 
 ## 下一轮优先项（按安全收益排序）
 
