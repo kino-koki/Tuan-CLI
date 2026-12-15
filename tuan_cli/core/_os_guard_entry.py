@@ -44,6 +44,31 @@ LL_ACCESS_FS = [
 
 _libc = ctypes.CDLL(None, use_errno=True)
 
+# 自检探针的 syscall 号必须由 plan.probe_syscalls 随架构表注入 (本脚本只能
+# 用标准库、需独立执行, 不能 import 宿主包里的表)。缺省回退 x86_64 号是
+# 为兼容旧 plan; 融合编译点写出的 plan 一律带架构真值, 且该字段已纳入
+# plan_digest —— 被换成别的架构号会被 plan_integrity 发现。
+_X86_PROBE_NRS = {"NR_PTRACE": 101, "NR_CLONE": 56, "NR_PRCTL": 157,
+                  "NR_CAPSET": 126, "NR_PRLIMIT64": 302}
+_PROBE_NR_NAMES = (("NR_PTRACE", "ptrace"), ("NR_CLONE", "clone"),
+                   ("NR_PRCTL", "prctl"), ("NR_CAPSET", "capset"),
+                   ("NR_PRLIMIT64", "prlimit64"))
+
+
+def _probe_nrs(plan: dict | None = None) -> dict[str, int]:
+    ps = ((plan or {}).get("probe_syscalls") or {})
+    out = dict(_X86_PROBE_NRS)
+    for key, name in _PROBE_NR_NAMES:
+        if name in ps:
+            out[key] = int(ps[name])
+    return out
+
+
+def _probe_code(plan: dict | None, body: str) -> str:
+    """给独立探针脚本注入架构对应的 syscall 号前缀。"""
+    return ("".join(f"{k}={v}\n" for k, v in _probe_nrs(plan).items())
+            + body)
+
 
 def _sys(nr: int, *args) -> tuple[int, int]:
     ctypes.set_errno(0)
@@ -200,11 +225,11 @@ def _check_deny_syscalls(plan: dict) -> dict:
             "detail": f"{len(good)}/{len(nrs)} 声明拒绝的 syscall 实测被内核拒绝"}
 
 
-def _check_seccomp() -> dict:
+def _check_seccomp(plan: dict | None = None) -> dict:
     """ptrace(PTRACE_TRACEME) 必须被内核 filter 以 EPERM 拒绝。"""
     try:
-        rc, err = _sys(101, ctypes.c_long(0), ctypes.c_long(0),
-                       ctypes.c_long(0), ctypes.c_long(0))
+        rc, err = _sys(_probe_nrs(plan)["NR_PTRACE"], ctypes.c_long(0),
+                       ctypes.c_long(0), ctypes.c_long(0), ctypes.c_long(0))
         ok = rc == -1 and err in (errno.EPERM, errno.EACCES, errno.ENOSYS)
         return {"ok": ok, "ptrace_ret": rc, "errno": err}
     except Exception as exc:  # noqa: BLE001
@@ -383,14 +408,15 @@ def _apply_rlimits(values: dict) -> dict:
     return {"ok": not failed, "set": set_, "failed": failed}
 
 
-def _apply_caps() -> dict:
+def _apply_caps(plan: dict | None = None) -> dict:
     PR_SET_NO_NEW_PRIVS, PR_CAPBSET_DROP = 38, 24
-    nnp, e1 = _sys(157, ctypes.c_long(PR_SET_NO_NEW_PRIVS), ctypes.c_long(1),
+    nr_prctl = _probe_nrs(plan)["NR_PRCTL"]
+    nnp, e1 = _sys(nr_prctl, ctypes.c_long(PR_SET_NO_NEW_PRIVS), ctypes.c_long(1),
                    ctypes.c_long(0), ctypes.c_long(0), ctypes.c_long(0),
-                   ctypes.c_long(0))  # 157 = prctl on x86_64
+                   ctypes.c_long(0))
     dropped, errs = 0, []
     for cap in range(0, 64):
-        rc, err = _sys(157, ctypes.c_long(PR_CAPBSET_DROP), ctypes.c_long(cap),
+        rc, err = _sys(nr_prctl, ctypes.c_long(PR_CAPBSET_DROP), ctypes.c_long(cap),
                        ctypes.c_long(0), ctypes.c_long(0), ctypes.c_long(0))
         if rc == 0:
             dropped += 1
@@ -439,7 +465,7 @@ def _check_rlimits_locked(plan: dict) -> dict:
     }
     import ctypes
     libc = ctypes.CDLL(None, use_errno=True)
-    PRLIMIT64 = 302          # x86_64; 与 arch 单一真值一致 (本层只在该架构启用)
+    PRLIMIT64 = _probe_nrs(plan)["NR_PRLIMIT64"]
     RLIM = ctypes.c_uint64 * 2
     results = []
     for key in (plan.get("rlimits") or {}):
@@ -643,9 +669,9 @@ def call(nr, *args):
     r = l.syscall(ctypes.c_long(nr), *[ctypes.c_long(a) for a in args])
     return int(r), ctypes.get_errno()
 R = {}
-r, e = call(101, 0, 0, 0, 0, 0, 0)              # ptrace: 主 denylist EPERM
+r, e = call(NR_PTRACE, 0, 0, 0, 0, 0, 0)        # ptrace: 主 denylist EPERM
 R["ptrace"] = {"ret": r, "errno": e, "blocked": r == -1 and e in (1, 13, 38)}
-r, e = call(56, 0x10000000 | 0x00010000 | 0x11, 0, 0, 0, 0)
+r, e = call(NR_CLONE, 0x10000000 | 0x00010000 | 0x11, 0, 0, 0, 0)
 R["clone_newuser"] = {"ret": r, "errno": e,
                       "blocked": r == -1 and e == 13, "expected": 13}
 try:
@@ -668,7 +694,7 @@ print(json.dumps(R), flush=True)
 '''
 
 
-def _check_exec_domain() -> dict:
+def _check_exec_domain(plan: dict | None = None) -> dict:
     """exec 之后的用户命令域是否仍在内核约束之下 (真实 fork+exec 对抗)。
 
     此前所有自检都发生在 guard entry 进程里, 即 ``os.execvpe(plan.argv)``
@@ -697,7 +723,8 @@ def _check_exec_domain() -> dict:
             if w != 1:
                 os.close(w)
             os.execv(sys.executable,
-                     [sys.executable, "-c", _EXEC_DOMAIN_PROBE])
+                     [sys.executable, "-c",
+                      _probe_code(plan, _EXEC_DOMAIN_PROBE)])
         except BaseException:
             os._exit(127)
     os.close(w)
@@ -775,14 +802,14 @@ buf = ctypes.create_string_buffer(ins)
 fprog = ctypes.create_string_buffer(16)
 struct.pack_into("<H", fprog, 0, 1)
 struct.pack_into("<Q", fprog, 8, ctypes.addressof(buf))
-r1 = call(157, 22, 2, ctypes.addressof(fprog))       # PR_SET_SECCOMP/FILTER
-r2 = call(101, 0, 0, 0, 0, 0, 0)                     # ptrace 仍须 EPERM
-r3 = call(157, 38, 0, 0, 0, 0)                       # PR_SET_NO_NEW_PRIVS=0
+r1 = call(NR_PRCTL, 22, 2, ctypes.addressof(fprog))  # PR_SET_SECCOMP/FILTER
+r2 = call(NR_PTRACE, 0, 0, 0, 0, 0, 0)               # ptrace 仍须 EPERM
+r3 = call(NR_PRCTL, 38, 0, 0, 0, 0)                  # PR_SET_NO_NEW_PRIVS=0
 hdr = struct.pack("<Ii", 0x20080522, 0)
 data = struct.pack("<IIIII", 1 << 21, 1 << 21, 0, 0, 0)
 hb, db = ctypes.create_string_buffer(hdr), ctypes.create_string_buffer(data)
-r4 = call(126, ctypes.addressof(hb), ctypes.addressof(db))   # capset
-r5 = call(157, 47, 2, 21, 0, 0)                      # PR_CAP_AMBIENT_RAISE
+r4 = call(NR_CAPSET, ctypes.addressof(hb), ctypes.addressof(db))   # capset
+r5 = call(NR_PRCTL, 47, 2, 21, 0, 0)                 # PR_CAP_AMBIENT_RAISE
 nnp = sec = 0
 for L in open("/proc/self/status").read().splitlines():
     if L.startswith("NoNewPrivs:"): nnp = int(L.split()[1])
@@ -854,7 +881,7 @@ def _run_probe_child(code: str, timeout: float = 12.0) -> tuple[Optional[dict], 
         return None, err or f"探针无有效 JSON: {exc}; raw={raw[:200]}"
 
 
-def _check_self_relaxation() -> dict:
+def _check_self_relaxation(plan: dict | None = None) -> dict:
     """沙箱内进程不能自我放宽任何内核约束 (四条真实内核对抗)。
 
     前面各层证明的是"约束已设 / 已生效 / 不能调高 rlimit / exec 后仍在",
@@ -870,7 +897,7 @@ def _check_self_relaxation() -> dict:
     **如实边界**: ``install_allow_all`` 允许返回成功(内核本来就允许叠加
     收紧式 filter), 这一点不算逃逸; 真正的判据是叠加后的 ptrace 结果。
     """
-    data, err = _run_probe_child(_SELF_RELAX_PROBE)
+    data, err = _run_probe_child(_probe_code(plan, _SELF_RELAX_PROBE))
     if data is None:
         return {"ok": False, "detail": err or "探针未回传结果"}
     EPERM, EINVAL, EACCES = 1, 22, 13
@@ -1079,7 +1106,7 @@ def main() -> int:
         else:
             checks["landlock"] = {"ok": None, "detail": "not required / unsupported",
                                   "abi": int(plan.get("landlock_abi", 0))}
-        caps_res = _apply_caps()
+        caps_res = _apply_caps(plan)
         checks["rlimits"] = _apply_rlimits(plan.get("rlimits", {}))
         checks["rlimits_locked"] = _check_rlimits_locked(plan)
         checks["resource_limits_effective"] = _check_resource_limits_effective(plan)
@@ -1088,13 +1115,13 @@ def main() -> int:
         checks["capabilities"] = _check_caps()
         checks["capabilities"]["dropped_bset"] = caps_res["dropped"]
         checks["no_new_privs"] = _check_nnp()
-        checks["seccomp"] = _check_seccomp()
+        checks["seccomp"] = _check_seccomp(plan)
         checks["plan_integrity"] = _check_plan_integrity(plan)
         checks["deny_syscalls_verified"] = _check_deny_syscalls(plan)
         checks["x32_abi_blocked"] = _check_x32_abi(plan)
         checks["clone_ns_blocked"] = _check_clone_ns(plan)
-        checks["exec_domain_verified"] = _check_exec_domain()
-        checks["no_self_relaxation"] = _check_self_relaxation()
+        checks["exec_domain_verified"] = _check_exec_domain(plan)
+        checks["no_self_relaxation"] = _check_self_relaxation(plan)
         checks["readonly_root"] = _check_readonly_root()
         fs_axis = _check_fs_axis(plan)
         checks["fs_readonly" if fs_mode == "read-only" else "workspace_writable"] = fs_axis

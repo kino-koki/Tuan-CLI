@@ -38,6 +38,8 @@ import tempfile
 from dataclasses import dataclass, field, asdict
 from typing import Any, Iterable, Optional
 
+from .syscall_tables import ASM_GENERIC_SYSCALLS, uapi_consistency
+
 log = logging.getLogger(__name__)
 
 REPORT_PREFIX = "__TUAN_GUARD_REPORT__:"
@@ -92,10 +94,9 @@ _OFF_ARG0_LO = 16        # args[0] 低 32 位; 高 32 位在 20 (小整数 domai
 AF_UNIX, AF_INET, AF_INET6 = 1, 2, 10
 
 # seccomp filter 的架构单一真值: BPF 的 AUDIT_ARCH 常量与 syscall 编号表必须
-# 成对匹配。只有拿到了对应架构的编号表, 才允许装 denylist filter —— 否则
-# 拿 x86_64 的号去 aarch64 上装, 要么被 arch 校验 KILL_PROCESS 全杀,
-# 要么 (改了 arch_const 没改编号表) 静默放行真正危险的 syscall。
-SYSCALL_ARCH = "x86_64"
+# 成对匹配。只有"运行机器架构 == 本次进程加载的编号表架构"且表存在, 才允许
+# 装 denylist filter —— 否则拿 x86_64 的号去 aarch64 上装, 要么被 arch 校验
+# KILL_PROCESS 全杀, 要么 (改了 arch_const 没改编号表) 静默放行危险 syscall。
 AUDIT_ARCH_BY_MACHINE: dict[str, int] = {
     "x86_64": AUDIT_ARCH_X86_64, "amd64": AUDIT_ARCH_X86_64,
     "aarch64": AUDIT_ARCH_AARCH64, "arm64": AUDIT_ARCH_AARCH64,
@@ -105,25 +106,33 @@ AUDIT_ARCH_BY_MACHINE: dict[str, int] = {
 def audit_arch_for(machine: str) -> tuple[int, bool, str]:
     """返回 (audit_arch_const, arch_supported, detail)。
 
-    ``arch_supported`` 只有在"该架构有对应 syscall 编号表"时才为 True。
-    目前仅 x86_64 有表; aarch64 尽管有 AUDIT_ARCH 常量也明确不可用,
-    必须 fail-closed, 不能拿名字冒充能力。
+    ``arch_supported`` 只有在两个条件同时成立时才为 True:
+      * 该架构在 ``SYSCALL_TABLES`` 里有配对编号表 (x86_64 / aarch64);
+      * **本次进程加载的表** (``SYSCALL_ARCH``, 模块导入时按真实 machine 选定)
+        与 ``machine`` 属于同一架构 —— 防的是"探测出一个架构、filter 却用
+        另一套号"这种模拟/迁移场景下的静默错配。
     """
     m = (machine or "").strip().lower()
     const = AUDIT_ARCH_BY_MACHINE.get(m, 0)
-    if m in ("x86_64", "amd64") and SYSCALL_ARCH == "x86_64":
-        return const, True, f"{m}: BPF arch=0x{const:X}, x86_64 syscall 编号表可用"
-    if m in ("aarch64", "arm64"):
+    key = ("aarch64" if m in ("aarch64", "arm64")
+           else "x86_64" if m in ("x86_64", "amd64") else "")
+    if key and key == SYSCALL_ARCH and key in SYSCALL_TABLES:
+        table = SYSCALL_TABLES[key]
+        return const, True, (
+            f"{m}: BPF arch=0x{const:X}, {key} syscall 编号表可用 "
+            f"({len(table)} 项, 与本次进程加载的表一致)")
+    if key in ("aarch64", "x86_64"):
         return const, False, (
-            f"{m}: 有 AUDIT_ARCH 常量 0x{const:X}, 但缺 {m} syscall 编号表; "
-            f"装 x86_64 denylist 会静默错配, 内核强制后端不可用 (fail-closed)")
+            f"{m}: AUDIT_ARCH=0x{const:X} 与 {key} 编号表已备, 但本次进程"
+            f"加载的是 {SYSCALL_ARCH} 编号表; 混用会静默错配, "
+            f"内核强制后端不可用 (fail-closed)")
     if not const:
         return 0, False, f"未知架构 {machine!r}: 无 AUDIT_ARCH 常量, 内核强制后端不可用"
     return const, False, f"{m}: 缺 {m} syscall 编号表, 内核强制后端不可用"
 
 
 # x86_64 syscall 表 (与 /usr/include/x86_64-linux-gnu/asm/unistd_64.h 一致)
-SYSCALL: dict[str, int] = {
+_SYSCALL_X86_64: dict[str, int] = {
     "ptrace": 101, "syslog": 103, "personality": 135, "pivot_root": 155,
     "mount": 165, "umount2": 166, "swapon": 167, "swapoff": 168,
     "reboot": 169, "sethostname": 170, "setdomainname": 171, "iopl": 172,
@@ -157,7 +166,42 @@ SYSCALL: dict[str, int] = {
     # clone 只用于条件 JSET 块 (不进 CORE_DENY, 否则普通 fork 会被拒);
     # clone3 的 flags 藏在用户态结构体里, BPF 看不到 → 整类拒。
     "clone": 56, "clone3": 435,
+    # guard entry 自检探针用的辅助 syscall (号必须随架构表走, 不硬编码):
+    # prctl=NNP/capbset/ambient 探针, capset=自加 capability 探针,
+    # prlimit64=资源轴"不能放宽"探针
+    "prctl": 157, "capset": 126, "prlimit64": 302,
 }
+
+# 架构 → 编号表 (与 AUDIT_ARCH_BY_MACHINE 一一配对)。aarch64 表由内核 UAPI
+# 头 /usr/include/asm-generic/unistd.h 生成, 可用 uapi_consistency() 复算。
+# guard entry 自检探针需要的 syscall 名; make_plan 从当前架构表取号写进
+# GuardPlan.probe_syscalls, 沙箱内探针不再硬编码 x86_64 编号。
+PROBE_SYSCALLS: tuple[str, ...] = (
+    "ptrace", "clone", "prctl", "capset", "prlimit64",
+)
+
+SYSCALL_TABLES: dict[str, dict[str, int]] = {
+    "x86_64": _SYSCALL_X86_64,
+    "aarch64": ASM_GENERIC_SYSCALLS,
+}
+_HOST_MACHINE = (platform.machine() or "").strip().lower()
+SYSCALL_ARCH = ("aarch64" if _HOST_MACHINE in ("aarch64", "arm64")
+                else "x86_64")
+# 本次进程实际使用的表: 所有 SYSCALL[...] 引用与 build_bpf 的 arch_const
+# 都从这里取真值, 保证"探测架构 / 编号表 / BPF arch 常量"三者同源。
+SYSCALL: dict[str, int] = SYSCALL_TABLES[SYSCALL_ARCH]
+
+
+def syscall_table_posture() -> dict[str, Any]:
+    """跨架构编号表的可复算证据: 本机 UAPI 头与内嵌 aarch64 表逐项比对。"""
+    d = uapi_consistency()
+    return {"host_machine": _HOST_MACHINE, "syscall_arch": SYSCALL_ARCH,
+            "table_entries": len(SYSCALL), "tables": sorted(SYSCALL_TABLES),
+            "uapi_checked": bool(d["available"]),
+            "uapi_entries": int(d["header_entries"]),
+            "uapi_matches": bool(d["ok"]),
+            "uapi_mismatches": d["mismatches"]}
+
 
 # 默认内核危险 syscall 拒绝集 (可用配置收紧/放宽, 但只能往"更多拒绝"方向)
 CORE_DENY: tuple[str, ...] = (
@@ -563,6 +607,9 @@ class GuardPlan:
     # JSET 块专用拒绝动作 (EACCES), 与 EPERM 主拒绝集区分, 让真实内核探针
     # 的 errno 可以明确归因于 seccomp 规则而非内核权限检查
     clone_ns_action: int = 0
+    # guard entry 自检探针用的辅助 syscall 号 (随 SYSCALL_ARCH 表走),
+    # 纳入 digest: 探针号被换成别的架构必须能被计划完整性发现
+    probe_syscalls: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -730,6 +777,7 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
         clone_ns_nr=SYSCALL.get("clone", 0),
         clone_new_flags=CLONE_NEW_FLAGS,
         clone_ns_action=CLONE_NS_DENY_ACTION,
+        probe_syscalls={n: SYSCALL[n] for n in PROBE_SYSCALLS if n in SYSCALL},
     )
     # digest 对"未含 digest"的规范化 plan 计算, 与 write() 口径一致
     plan.plan_digest = compute_plan_digest(plan.to_dict())
@@ -830,6 +878,7 @@ def hardening_summary(caps: KernelCapabilities, *, network: bool) -> dict[str, A
                      "syscall_arch": SYSCALL_ARCH,
                      "supported": caps.arch_supported,
                      "detail": caps.arch_detail},
+            "syscall_tables": syscall_table_posture(),
             "strongest_available": caps.available,
             "required_layers": default_required_layers(caps, network=network),
             "fs_modes_supported": ["read-only", "workspace-write"]}

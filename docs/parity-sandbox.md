@@ -22,7 +22,7 @@
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 17 层 / 白名单轴 18 层自检 + 双姿态全强制矩阵(禁网 65 / 白名单 67 强制项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + 审计链失败补写 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 18 层 / 白名单轴 19 层自检 + 双姿态全强制矩阵(禁网 66 / 白名单 68 项全阻断) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + 审计链失败补写与 seq 连续性 + 跨架构编号表 UAPI 复算 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -385,14 +385,48 @@ fd 全关、select 超时 + SIGALRM + waitpid 回收），供新层复用。
 ``tests/test_audit_replay_guard.py`` 4 项。环境依赖重建后补装
 pytest / pytest-asyncio / rich / PyYAML / httpx / openai 复跑，判据不变。
 
+## 本轮新增（跨架构编号表收口 + 审计链 seq 连续性）
+
+把"代码可补但还没补"的最后两处真缺口关掉：
+
+* **aarch64 编号表**：从 Linux UAPI
+  ``/usr/include/asm-generic/unistd.h`` 逐行解析出 316 项通用 ABI
+  表并内嵌（``core/syscall_tables.py``），``uapi_consistency()`` 可在
+  本机逐项复算与头文件的差异。``SYSCALL_TABLES`` 让 AUDIT_ARCH 常量、
+  编号表、本次进程加载的表（``SYSCALL_ARCH``）三者同源；
+  ``audit_arch_for`` 只在"运行架构 == 加载的表架构"时返回 supported。
+* **探针号不再硬编码**：``GuardPlan.probe_syscalls`` 把 guard entry 里
+  ptrace / clone / prctl / capset / prlimit64 的号随架构表注入，且纳入
+  ``plan_digest``（换号即被 ``plan_integrity`` 发现）。独立探针脚本由
+  ``_probe_code`` 注入号前缀，不破坏"只读挂载、纯标准库可独立执行"。
+  纯 BPF 解释器验证：aarch64 filter 拒 ``ptrace=117`` 而放行 101，
+  arch 不匹配则 KILL_PROCESS。
+* **如实边界**：补齐表不等于"aarch64 沙箱在本机已验证"。本机 x86_64，
+  模拟 aarch64 探测仍 fail-closed（表与 machine 不一致）；真机 aarch64
+  的 bwrap/userns/seccomp_fd 仍各自真实探测。4 个 x86 专有 syscall
+  在通用 ABI 里本就不存在，``names_to_numbers`` 忽略它们，不补假号。
+* **审计链 seq 连续性**：``verify_integrity`` 增加"seq 必须严格 +1"
+  独立判据，给出 ``expected_seq`` / ``gap`` 区间与 ``seq_range``，与
+  ``prev_hash`` 哈希链互补；构造"链自洽但 seq 跳跃"的密文验证它能抓到。
+
+本机实测：``uapi_consistency`` 316/316 项一致、0 mismatches；
+``syscall_tables`` 姿态经 ``hardening_summary`` 顶层附加面可读，
+既有 7 层 ``layers`` 契约不变。默认 **18 层证实 / 49 拒绝 syscall**，
+白名单轴 **19 层 / 53**；禁网轴 **66/66**、白名单轴 **68/68**
+全强制项通过、0 信息项。``tests/test_arch_syscall_table.py`` 10 项，
+``tests/test_audit_replay_guard.py`` 增至 5 项。
+
 ## 下一轮优先项（按安全收益排序）
 
-1. **MicroVM 启动自检**：在能力齐备的机器上实现一次真实 VM 启动 + 逐层
-   证据面，才允许把该档位置为 `available=True`；当前保持 fail-closed。
-2. **macOS 实测 seatbelt**：在 macOS 上跑 `SeatbeltSandbox.healthcheck()`，
-   把 4 探针的 `enforced` 与 `enforced` 只认证据的口径做端到端复核。
-3. **扩充对抗矩阵**：继续补"未经内核拒绝但值得显式记录"的面，保持
-   "不拿名字冒充能力"的口径。
+剩余三项全部是**宿主/平台能力**, 不是本机代码缺口 (本机无 /dev/kvm、
+无新版 bwrap、内核未编译 Landlock、无 macOS 节点), 且接入点均已实现并
+如实 fail-closed; 换环境后自动启用或按能力探测给出可读 reason:
+
+1. **MicroVM 启动自检**：需在具备 /dev/kvm + VMM 的机器上做一次真实 VM
+   启动 + 逐层证据面, 本机无 KVM 故保持 fail-closed。
+2. **macOS 实测 seatbelt**：需在 macOS 节点跑 `SeatbeltSandbox.healthcheck()`。
+3. **Landlock / bwrap --add-seccomp**：需内核 CONFIG_SECURITY_LANDLOCK 与
+   bwrap ≥ 0.7; 规则构造与自检已实现, 换内核自动启用。
 
 ## 诚实边界
 

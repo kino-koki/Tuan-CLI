@@ -182,8 +182,8 @@ bench 测"文本骗不骗得过规则"，矩阵测"真的跑进沙箱后内核�
 覆盖并有 `proc_view_hidden` 自检层，对应的 `proc1_view` 从信息项升级为强制项
 （其余宿主 pid 与沙箱新 pid 目录仍可见，如实记为边界）。
 
-本机实测：禁网轴 **65 项 / 65 强制项全阻断**、白名单轴
-**67 项 / 67 强制项全阻断**（各另有 1 个环境敏感信息项），两姿态均 0 信息项；后端
+本机实测：禁网轴 **66 项 / 66 强制项全阻断**、白名单轴
+**68 项 / 68 强制项全阻断**（本次 0 信息项; `secrets_hidden` 随宿主目录状态计入必需层），两姿态均 0 信息项；后端
 `claude-codex-fused`，默认组合 12 层证实（白名单轴 13 层），无逃逸。
 `tuan sandbox escape-test --allowed-domain example.com` 可复现白名单轴。
 
@@ -277,7 +277,7 @@ filter，架构不支持时拒绝执行并把原因带进 `arch_detail`。
 
 实测环境：Linux 6.6.69 / Python 3.12 / bubblewrap 0.6.1 / x86_64。
 
-- 默认 `workspace-write + default + 禁网` → **17 层自检全证实**（namespace /
+- 默认 `workspace-write + default + 禁网` → **18 层自检全证实**（namespace /
   seccomp / capabilities / no_new_privs / readonly_root / rlimits /
   plan_integrity / deny_syscalls_verified / network_denied /
   workspace_writable / secrets_hidden / proc_view_hidden / x32_abi_blocked），
@@ -287,7 +287,7 @@ filter，架构不支持时拒绝执行并把原因带进 `arch_detail`。
   宿主文件系统不受影响。
 - `--permission-mode plan` → 编译收紧为 `read-only`，`permission_decision=allow-read-only`。
 - `danger-full-access + bypassPermissions` 无豁免 → 编译拒绝；缺 reason 的豁免同样拒绝。
-- `--allowed-domain example.com` → `proxy_only_kernel`，18 层证实（含
+- `--allowed-domain example.com` → `proxy_only_kernel`，19 层证实（含
   `proxy_only_verified` 与 `scm_rights_blocked`），计划拒绝集 53 个。
 
 如实保留的边界：

@@ -707,11 +707,26 @@ class SecurityAuditor:
                     "broken_at_seq": rec.seq,
                     "message": f"防篡改链在 seq={rec.seq} 处断裂",
                 }
+            # 显式 seq 连续性: prev_hash 链已能抓到"中间整行被删"(改后一行
+            # prev_hash 会被 record_hash 校验发现), 但给不出"缺了哪一段"的
+            # 可读证据。把 seq 必须严格 +1 作为独立判据, 与哈希链互补。
+            if i > 0 and rec.seq != records[i - 1].seq + 1:
+                return {
+                    "valid": False,
+                    "checked": i + 1,
+                    "broken_at_seq": rec.seq,
+                    "expected_seq": records[i - 1].seq + 1,
+                    "gap": [records[i - 1].seq + 1, rec.seq - 1],
+                    "message": (f"审计链 seq 不连续: 期望 {records[i - 1].seq + 1}, "
+                                f"实际 {rec.seq} (存在缺失或插入)"),
+                }
 
         return {
             "valid": True,
             "checked": len(records),
-            "message": f"全部 {len(records)} 条记录完整性校验通过",
+            "seq_range": [records[0].seq, records[-1].seq],
+            "message": (f"全部 {len(records)} 条记录完整性校验通过 "
+                        f"(seq {records[0].seq}..{records[-1].seq} 连续)"),
         }
 
     # ---------------------------------------------------------- 导出

@@ -89,6 +89,41 @@ def test_multiple_failures_replay_in_order_and_no_duplicates(tmp_path):
     assert a.verify_integrity()["valid"]
 
 
+def test_verify_integrity_reports_seq_gap(tmp_path):
+    """两种缺失面: 整行被删 → 哈希链断裂; 链自洽但 seq 跳跃 → gap 区间。"""
+    import base64
+    a = _mk(tmp_path)
+    for i in range(3):
+        a.record("security_gate", "allow", "none", f"line-{i}")
+    assert a.verify_integrity()["seq_range"] == [1, 3]
+    lines = a._log_file.read_bytes().splitlines()
+    # (1) 删第 2 行后重写 (模拟整行缺失), 保持每行密文不变
+    a._close_log_fh()
+    a._log_file.write_bytes(b"\n".join([lines[0], lines[2]]) + b"\n")
+    v = a.verify_integrity()
+    assert v["valid"] is False and "断裂" in v["message"]
+
+    # (2) 构造"prev_hash 链自洽但 seq 不连续"的文件: 用真实密钥重算
+    # record_hash/prev_hash, 让哈希链判据通过、只留 seq 判据能抓到。
+    recs = []
+    for seq in (1, 3):
+        r = sa.AuditRecord(seq=seq, ts=1.0, module="security_gate",
+                           action="allow", severity="none",
+                           input_summary="x", prev_hash=recs[-1].record_hash
+                           if recs else "")
+        r.record_hash = r.compute_hash(a._crypto_key)
+        recs.append(r)
+    blob = b"".join(
+        base64.b64encode(a._provider.seal_raw(
+            json.dumps(r.to_dict(), ensure_ascii=False).encode(),
+            a._crypto_key)) + b"\n" for r in recs)
+    a._log_file.write_bytes(blob)
+    v = a.verify_integrity()
+    assert v["valid"] is False
+    assert v["expected_seq"] == 2 and v["gap"] == [2, 2]
+    assert "不连续" in v["message"]
+
+
 def test_pending_queue_is_bounded_and_drops_are_accounted(tmp_path):
     a = _mk(tmp_path)
     orig = sa.MAX_PENDING_AUDIT

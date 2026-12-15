@@ -143,6 +143,20 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 跨架构 syscall 编号表与探针号注入
+
+``core/syscall_tables.py`` 从 Linux UAPI ``asm-generic/unistd.h`` 解析出
+316 项通用 ABI 表, ``uapi_consistency()`` 可在本机逐项复算。
+``SYSCALL_TABLES`` 把 AUDIT_ARCH 常量、编号表、本次进程加载的表
+(``SYSCALL_ARCH``, 导入时按真实 machine 选定) 绑成同源真值;
+``audit_arch_for`` 只在两者一致时返回 ``arch_supported=True``。
+
+``GuardPlan.probe_syscalls`` 随架构表注入 guard entry 自检探针的
+ptrace/clone/prctl/capset/prlimit64 号并纳入 ``plan_digest``;
+独立探针脚本由 ``_probe_code`` 注入号前缀, 仍是纯标准库、只读挂载可执行。
+**如实边界**: 模拟 aarch64 探测在 x86_64 进程上仍 fail-closed; 4 个 x86
+专有 syscall 在通用 ABI 不存在, 不补假号。
+
 ## 审计链：失败行可补写，不是静默空洞
 
 ``verify_integrity`` 只重放已落盘行，链上少一行它未必能发现。现在
@@ -150,7 +164,8 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 下次写入前按原序补写、逐条成功即出队；补写行数、队列超限丢弃行数、
 失败次数三本账分开记，``doctor`` 与退出摘要都能看到。队列上限 200，
 超限如实丢弃而非无界增长。判据不 mock：真实 ENOENT → 恢复 →
-``verify_integrity()`` 解密重放确认 seq 连续且哈希链有效。
+``verify_integrity()`` 解密重放确认 seq 连续且哈希链有效; 完整性
+校验另加 ``seq`` 严格 +1 判据与 ``gap`` 区间, 与 prev_hash 链互补。
 
 ## 约束不可从沙箱内部自我放宽
 
