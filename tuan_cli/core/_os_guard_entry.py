@@ -422,7 +422,66 @@ def _check_proc_view(plan: dict) -> dict:
             "detail": f"{len(pids) - len(leaked)}/{len(pids)} 宿主 pid 视图已遮蔽"}
 
 
+X32_SYSCALL_BIT = 0x40000000
+
 FD_PASS_SYSCALLS = ("recvmsg", "sendmsg", "recvmmsg", "sendmmsg")
+
+
+def _check_x32_abi(plan: dict) -> dict:
+    """x32 ABI 绕过面: 复核实际生成的 seccomp filter **字节**含高位 nr 拒绝规则。
+
+    逐条 JEQ 的都是 x86_64 编号, 带 0x40000000 高位的 x32 nr 永远匹配不上,
+    靠 build_bpf 的 JGE 规则挡住。provider 把同一份字节只读挂载进沙箱,
+    这里在沙箱内解析 classic BPF 指令, 核验 JGE(X32_BIT) 存在、跳转落到
+    拒绝类 RET, 并回传 sha256 供宿主侧与 "--seccomp FD 装进去的那份" 比对。
+
+    **不真发 x32 syscall**: 实测本机内核对 x32 编号的 seccomp_data.arch
+    不等于 AUDIT_ARCH_X86_64, 会先被 arch 校验的 KILL_PROCESS 杀掉整个
+    沙箱 (SIGSYS), 拿不到 errno 证据。也就是说真实拒绝由
+    "arch 校验 KILL + JGE 高位拒绝" 双重承担; 本层只证明后者的字节确实
+    装进了这次执行, 不把 KILL 冒充成可预期的 EPERM。
+    """
+    import hashlib
+    import struct
+    path = os.environ.get("TUAN_GUARD_FILTER", "")
+    if not path:
+        return {"ok": False, "detail": "未挂载 filter 字节, 无法复核 x32 规则"}
+    try:
+        with open(path, "rb") as f:
+            prog = f.read()
+    except OSError as exc:
+        return {"ok": False, "detail": f"filter 字节不可读: {exc}"}
+    if len(prog) % 8:
+        return {"ok": False, "detail": "filter 字节长度非 8 的倍数"}
+    ins = [struct.unpack("<HBBI", prog[i:i + 8])
+           for i in range(0, len(prog), 8)]
+    JGE_K = 0x35
+    RET_K = 0x06
+    X32_BIT = X32_SYSCALL_BIT
+    SECCOMP_RET_ERRNO = 0x00050000
+    jge = [(i, x) for i, x in enumerate(ins)
+           if x[0] == JGE_K and x[3] == X32_BIT]
+    ok = False
+    reason = ""
+    if not jge:
+        reason = "filter 中无 JGE(X32_SYSCALL_BIT) 规则"
+    else:
+        idx, x = jge[0]
+        target = idx + 1 + x[1]      # classic BPF: pc += 1 + jt
+        if target >= len(ins) or ins[target][0] != RET_K:
+            reason = f"JGE 跳转目标 {target} 不是 RET 指令"
+        elif (ins[target][3] & 0xFFFF0000) not in (
+                SECCOMP_RET_ERRNO, 0x80000000):
+            reason = f"JGE 跳转目标不是拒绝类动作: 0x{ins[target][3]:X}"
+        else:
+            ok = True
+    return {"ok": ok, "instructions": len(ins), "jge_count": len(jge),
+            "jge_target": (idx + 1 + x[1]) if jge else None,
+            "x32_bit": X32_BIT,
+            "mounted_sha256": hashlib.sha256(prog).hexdigest(),
+            "probe_skipped": "x32 syscall 会触发 arch 校验 KILL_PROCESS (SIGSYS)",
+            "detail": ("filter 字节含 JGE 高位拒绝且跳转落到拒绝动作"
+                       if ok else f"x32 规则复核失败: {reason}")}
 
 
 def _check_fd_pass(plan: dict) -> dict:
@@ -490,6 +549,7 @@ def main() -> int:
         checks["seccomp"] = _check_seccomp()
         checks["plan_integrity"] = _check_plan_integrity(plan)
         checks["deny_syscalls_verified"] = _check_deny_syscalls(plan)
+        checks["x32_abi_blocked"] = _check_x32_abi(plan)
         checks["readonly_root"] = _check_readonly_root()
         fs_axis = _check_fs_axis(plan)
         checks["fs_readonly" if fs_mode == "read-only" else "workspace_writable"] = fs_axis

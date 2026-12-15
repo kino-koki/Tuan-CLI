@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "verify_doc_numbers.py"
 
@@ -17,6 +19,8 @@ def test_script_exists() -> None:
     assert SCRIPT.is_file(), f"缺少核对脚本: {SCRIPT}"
 
 
+@pytest.mark.timeout(600)   # 冷盘/环境重建后脚本实测可达 4 分钟;
+                            # 只给足时间, 断言仍是 returncode==0 且 problems==[]
 def test_doc_numbers_are_consistent() -> None:
     proc = subprocess.run(
         [sys.executable, str(SCRIPT), "--json"],

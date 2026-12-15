@@ -40,6 +40,8 @@ def _run_bpf(prog: bytes, data: bytes) -> int:
             pc += 1
         elif code == g._JEQ_K:
             pc += 1 + (jt if A == k else jf)
+        elif code == g._JGE_K:   # 无符号 >= (x32 ABI 拒绝规则)
+            pc += 1 + (jt if A >= k else jf)
         elif code == g._RET_K:
             return k
         else:
@@ -78,14 +80,32 @@ def test_bpf_still_denies_normal_denylist_and_wrong_arch():
     assert _run_bpf(prog, _seccomp_data(1024, ARCH, 0)) == ALLOW
 
 
-def test_bpf_without_domain_deny_keeps_legacy_layout():
-    """未启用时指令布局与既有实现完全一致 (不破坏已验证的 filter)。"""
+def test_bpf_without_domain_deny_keeps_consistent_layout():
+    """默认参数一致; 新布局含 x32 JGE 规则 (旧 7 指令布局已被安全修复取代)。"""
     assert g.build_bpf([SOCKET, 101], arch_const=ARCH,
                        socket_domain_deny=False) == \
            g.build_bpf([SOCKET, 101], arch_const=ARCH)
     prog = g.build_bpf([SOCKET], arch_const=ARCH, deny_action=DENY)
     assert _run_bpf(prog, _seccomp_data(SOCKET, ARCH, g.AF_UNIX)) == DENY
-    assert len(prog) // 8 == 7   # 4 前导 + 1 比较 + ALLOW + DENY
+    assert len(prog) // 8 == 8   # 4 前导 + 1 JGE + 1 比较 + ALLOW + DENY
+    assert g.verify_bpf_layout(prog)["x32_jge"] == 1
+    # 关闭 x32 规则时回到旧 7 指令布局 (供对照, 生产默认开启)
+    legacy = g.build_bpf([SOCKET], arch_const=ARCH, deny_action=DENY,
+                         x32_abi_deny=False)
+    assert len(legacy) // 8 == 7 and g.verify_bpf_layout(legacy)["x32_jge"] == 0
+
+def test_bpf_rejects_x32_abi_numbers():
+    """x32 高位 nr 不再落到 ALLOW, 而是走 DENY (旧的整类绕过面)。"""
+    prog = g.build_bpf([SOCKET, g.SYSCALL["ptrace"]], arch_const=ARCH,
+                       deny_action=DENY, socket_domain_deny=True)
+    for nr in (g.SYSCALL["ptrace"], g.SYSCALL["bpf"], g.SYSCALL["socket"], 999):
+        assert _run_bpf(prog, _seccomp_data(nr | g.X32_SYSCALL_BIT, ARCH)) == DENY, nr
+    # 普通 nr 行为不变
+    assert _run_bpf(prog, _seccomp_data(1024, ARCH)) == ALLOW
+    assert _run_bpf(prog, _seccomp_data(g.SYSCALL["ptrace"], ARCH)) == DENY
+    # arch 校验仍是最前 KILL
+    assert _run_bpf(prog, _seccomp_data(SOCKET, g.AUDIT_ARCH_AARCH64)) == \
+           g.SECCOMP_RET_KILL_PROCESS
 
 
 # ---------------------------------------------------------------- 编译点

@@ -631,6 +631,12 @@ def _sandbox_fused(args: Any) -> int:
                   f"拒绝集={p.get('declared_deny_count', 0)}  "
                   f"arch={arch.get('arch', '?')}"
                   f"{'' if arch.get('arch_supported') else ' [red]不支持(fail-closed)[/red]'}")
+    _fu = ev.get("fusion") or {}
+    _bl = _fu.get("bpf_layout") or {}
+    console.print(f"    Filter: 跨源={'✓' if _fu.get('filter_digest_match') else '✗'} "
+                  f"x32规则={_bl.get('x32_jge', 0)} "
+                  f"指令数={_bl.get('instructions', 0)} "
+                  f"sha={str(_bl.get('sha256', ''))[:12]}")
     console.print(f"    结论: {'[green]✓ 融合内核强制生效[/green]' if data['enforced'] else '[red]✗ 未证实[/red]'}"
                   f"  ({len(ev['confirmed'])} 层证实)")
     console.print("\n[dim]说明: 双轴取最严值; 豁免需显式 disable_sandbox+reason 且红线仍生效; "

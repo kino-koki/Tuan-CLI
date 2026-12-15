@@ -277,10 +277,10 @@ filter，架构不支持时拒绝执行并把原因带进 `arch_detail`。
 
 实测环境：Linux 6.6.69 / Python 3.12 / bubblewrap 0.6.1 / x86_64。
 
-- 默认 `workspace-write + default + 禁网` → **12 层自检全证实**（namespace /
+- 默认 `workspace-write + default + 禁网` → **13 层自检全证实**（namespace /
   seccomp / capabilities / no_new_privs / readonly_root / rlimits /
   plan_integrity / deny_syscalls_verified / network_denied /
-  workspace_writable / secrets_hidden / proc_view_hidden），
+  workspace_writable / secrets_hidden / proc_view_hidden / x32_abi_blocked），
   `claude-codex-fused` 后端 `enforced=true`；
   45 个声明拒绝的 syscall 逐一实探针全部被内核 EPERM 拒绝。
 - `--codex-mode read-only` → 沙箱内写工作区得 `EROFS`，`fs_readonly` 层证实；

@@ -78,17 +78,21 @@ def test_hardening_summary_lists_all_layers():
 def test_build_bpf_structure_and_denylist():
     blocked = [101, 165, 321]
     prog = g.build_bpf(blocked)
-    assert len(prog) == (4 + len(blocked) + 2) * 8
+    # 4 前导 + 1 JGE(x32 高位拒绝) + n 条 JEQ + ALLOW + DENY
+    assert len(prog) == (4 + 1 + len(blocked) + 2) * 8
     ins = [struct.unpack_from("<HBBI", prog, i * 8) for i in range(len(prog) // 8)]
     assert ins[0][3] == g._OFF_ARCH
     assert ins[1][3] == g.AUDIT_ARCH_X86_64
     assert ins[2][3] == g.SECCOMP_RET_KILL_PROCESS   # 架构不符直接 KILL
     assert ins[3][3] == g._OFF_NR
+    assert ins[4][0] == g._JGE_K and ins[4][3] == g.X32_SYSCALL_BIT
+    assert ins[4][1] == len(blocked) + 1             # 跳到末尾的 DENY
     for idx, nr in enumerate(blocked):
-        assert ins[4 + idx][3] == nr
-        assert ins[4 + idx][1] == len(blocked) - idx  # 跳到末尾的 DENY
-    assert ins[4 + len(blocked)][3] == g.SECCOMP_RET_ALLOW
-    assert ins[5 + len(blocked)][3] == g.SECCOMP_RET_ERRNO | g.EPERM
+        assert ins[5 + idx][3] == nr
+        assert ins[5 + idx][1] == len(blocked) - idx  # 跳到末尾的 DENY
+    assert ins[5 + len(blocked)][3] == g.SECCOMP_RET_ALLOW
+    assert g.verify_bpf_layout(prog)["x32_jge"] == 1
+    assert ins[6 + len(blocked)][3] == g.SECCOMP_RET_ERRNO | g.EPERM
 
 
 def test_bpf_actually_denies_syscall_in_kernel():

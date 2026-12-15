@@ -184,10 +184,12 @@ class HardenedBwrapSandbox(SandboxProvider):
     # /tmp 已被挂成 tmpfs, 是只读根上唯一稳定可创建挂载点的地方
     _PLAN_MOUNT = "/tmp/tuan-guard-plan.json"
     _ENTRY_MOUNT = "/tmp/tuan-guard-entry.py"
+    _FILTER_MOUNT = "/tmp/tuan-guard-filter.bpf"
 
     # ---------------------------------------------------------------- 命令构造
     def _build(self, command: list[str], workspace: str, profile: SandboxProfile,
-               plan_path: str, seccomp_fds: list[int]) -> list[str]:
+               plan_path: str, seccomp_fds: list[int],
+               filter_path: str = "") -> list[str]:
         caps = guard.probe_capabilities()
         cmd: list[str] = [caps.bwrap, "--die-with-parent", "--new-session", "--unshare-all"]
         # proxy_only 轴保留独立 netns: AF_UNIX socketpair/路径 socket 不依赖
@@ -231,6 +233,9 @@ class HardenedBwrapSandbox(SandboxProvider):
                 "--hostname", "tuan-guard", "--chdir", workspace,
                 "--setenv", "TUAN_GUARD_PLAN", self._PLAN_MOUNT,
                 "--setenv", "TUAN_WORKSPACE", workspace]
+        if filter_path:
+            cmd += ["--ro-bind", filter_path, self._FILTER_MOUNT,
+                    "--setenv", "TUAN_GUARD_FILTER", self._FILTER_MOUNT]
         if seccomp_fds:
             cmd += ["--seccomp", str(seccomp_fds[0])]
         for extra in seccomp_fds[1:]:
@@ -331,9 +336,19 @@ class HardenedBwrapSandbox(SandboxProvider):
             # arch_const 必须与 syscall 编号表同架构 (caps.audit_arch 由探测给出),
             # 不能靠 build_bpf 的 x86_64 默认值在别的架构上静默错配。
             arch_const = caps.audit_arch or guard.AUDIT_ARCH_X86_64
-            f1, fd1 = guard.open_bpf_file(
+            # 同一份字节既装进 --seccomp FD, 也只读挂载给 guard entry 复核:
+            # 沙箱内看不到已安装的 filter, 但能核验"宿主生成的这份"确实含
+            # x32 JGE 规则且跳到拒绝动作; provider 再比对两侧 sha256。
+            prog_main = guard.build_bpf(
                 guard.names_to_numbers(deny), arch_const=arch_const,
                 socket_domain_deny=proxy_in_main)
+            filter_path = os.path.join(plan_dir, "filter.bpf")
+            with open(filter_path, "wb") as _ff:
+                _ff.write(prog_main)
+            os.chmod(filter_path, 0o444)
+            f1, fd1 = guard.open_bpf_file(
+                guard.names_to_numbers(deny), arch_const=arch_const,
+                socket_domain_deny=proxy_in_main, prog=prog_main)
             files.append(f1); fds.append(fd1)
             if not profile.network and caps.add_seccomp_fd:
                 f2, fd2 = guard.open_bpf_file(
@@ -348,7 +363,8 @@ class HardenedBwrapSandbox(SandboxProvider):
                     deny_action=guard.SECCOMP_RET_ERRNO | guard.EACCES,
                     arch_const=arch_const, socket_domain_deny=True)
                 files.append(f2); fds.append(fd2)
-            cmd = self._build(argv, plan.workspace, profile, plan_path, fds)
+            cmd = self._build(argv, plan.workspace, profile, plan_path, fds,
+                              filter_path)
             sandbox_env = self._sanitize_env(env)
             # 权威来源是 workspace 参数, 不是外部 env (防止 env 里塞假路径)
             sandbox_env["TUAN_WORKSPACE"] = workspace
@@ -365,9 +381,29 @@ class HardenedBwrapSandbox(SandboxProvider):
                 ("separate_filter" if len(fds) > 1 else
                  ("merged_filter+netns" if merged_net else "netns_only_or_allowed")))
             evidence["proxy_only"] = proxy_only
+            # 宿主侧对**实际装进 bwrap 的 filter 字节**做结构核验 (沙箱内看不到
+            # 已安装 filter); 与 guard entry 的 x32 实探针互补, 不只看声明。
+            try:
+                evidence["bpf_layout"] = guard.verify_bpf_layout(
+                    os.pread(fd1, 8192, 0))
+            except (OSError, AttributeError):
+                evidence["bpf_layout"] = {"verified": False,
+                                          "detail": "宿主侧无法读取 filter 字节"}
             evidence["proc_pids_covered"] = len(plan.hidden_proc_pids)
             evidence["proc_mount"] = bool(caps.proc_mount)
             evidence["namespaces"] = (report or {}).get("ns", {})
+            # 跨源闭环: 沙箱内 guard entry 读到的 filter 字节 sha256 必须与
+            # 宿主侧实际装进 --seccomp FD 的那份完全一致, 否则 fail-closed。
+            mounted = ((report or {}).get("checks", {})
+                       .get("x32_abi_blocked", {}).get("mounted_sha256", ""))
+            layout = evidence.get("bpf_layout") or {}
+            evidence["filter_digest_match"] = bool(
+                mounted and mounted == layout.get("sha256"))
+            if not evidence["filter_digest_match"]:
+                enforced = False
+                evidence["failed"] = sorted(set(evidence.get("failed") or [])
+                                            | {"x32_abi_blocked"})
+                log.warning("filter 字节跨源核验不一致, fail-closed")
             err = ""
             if not enforced:
                 err = ("内核强制层未全部证实 (enforced=False): " +

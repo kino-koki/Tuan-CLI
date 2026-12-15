@@ -449,6 +449,7 @@ class FusedKernel:
             "proxy_only_verified": "proxy_only_verified" in confirmed,
             "proc_view_hidden": "proc_view_hidden" in confirmed,
             "proc_pids_covered": len(plan.guard_plan.hidden_proc_pids),
+            "x32_abi_blocked": "x32_abi_blocked" in confirmed,
             "scm_rights_blocked": "scm_rights_blocked" in confirmed,
             "fd_pass_denied": len(os_guard.FD_PASS_DENY) if plan.guard_plan.proxy_only else 0,
         }
@@ -467,6 +468,8 @@ class FusedKernel:
             "required_layers": list(plan.guard_plan.required_layers),
             "kernel_report_present": bool(raw.get("report_present")),
             "plan_digest_match": bool(raw.get("plan_digest_match")),
+            "filter_digest_match": bool(raw.get("filter_digest_match")),
+            "bpf_layout": dict(raw.get("bpf_layout") or {}),
             "bwrap_returncode": raw.get("bwrap_returncode"),
         }
         # 双轴都成立才算融合生效

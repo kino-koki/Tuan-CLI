@@ -18,11 +18,11 @@
 | 文件系统策略轴 | 读写分区 | read-only / workspace-write / danger-full-access | 双轴取最严 + 挂载层语义 + 实写探针 | 已超越 |
 | 权限策略轴 | permission modes / 域名白名单 | approvals | 与 Codex FS 轴融合编译, 单向收紧 | 已对齐 |
 | 网络策略 | 代理 + 域名白名单(用户态可绕过) | 开关式默认禁网 | 禁网: netns + syscall filter; 白名单: 条件 seccomp 阻断非 AF_UNIX 直连 + 整类拒 fd 传递, **且白名单轴仍隔离 netns** | 已超越 |
-| 危险 syscall 拒绝 | 部分 | seccomp | 45 个声明拒绝逐一实探针 EPERM | 已超越 |
+| 危险 syscall 拒绝 | 部分 | seccomp | 45 个声明拒绝逐一实探针 EPERM; x32/负 nr 高位由 JGE 规则整类拒; filter 字节只读挂载 + 跨源 sha256 核验 | 已超越 |
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 12 层 / 白名单轴 13 层自检 + 双姿态全强制矩阵(禁网 53 / 白名单 55 项, 0 信息项) + 严格 errno 判据 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 13 层 / 白名单轴 14 层自检 + 双姿态全强制矩阵(禁网 53 / 白名单 55 项) + 严格 errno 判据 + filter 字节跨源核验 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -154,6 +154,39 @@ guard entry 的 `proxy_only_verified` 层在沙箱内实测
 
 `tests/test_microvm_probe.py` 5 项、`tests/test_seatbelt_selftest.py` 7 项。
 
+## 本轮新增（x32 ABI 高位 nr 绕过面 + filter 字节跨源核验）
+
+纯 BPF 解释器静态验证发现一个真实结构缺口: x32 ABI 的
+``seccomp_data.nr`` 带 ``0x40000000`` 高位, 逐条 JEQ 的 x86_64 编号永远
+匹配不上, 旧布局会让这类 nr 直接落到 ALLOW —— 等于从另一套 ABI 绕开整个
+denylist。Claude Code / Codex 的 seccomp 方案通常也需显式处理 x32/32-bit
+ABI confusion; 这里把防护做成可核验的证据链:
+
+- ``build_bpf`` 新增 ``JGE X32_SYSCALL_BIT → DENY`` 规则（无符号比较,
+  顺带覆盖负 nr 的 u32 读法）, ``x32_abi_deny=True`` 为默认; 单测用纯
+  BPF 解释器锁住指令布局、跳转目标与"高位 nr 一律 DENY"。
+- provider 把**同一份** filter 字节既装进 ``--seccomp FD`` 又只读挂载进
+  沙箱; guard entry 的 ``x32_abi_blocked`` 层在沙箱内解析 classic BPF,
+  核验 JGE 存在且跳转落到拒绝类 RET, 回传 ``mounted_sha256``;
+  provider 与宿主侧 ``verify_bpf_layout`` 的 sha256 跨源比对,
+  不一致即 fail-closed。CLI 文本页/JSON 显示
+  ``Filter: 跨源=✓ x32规则=1 指令数=...``。
+- **如实边界（实测教训）**: 曾尝试在沙箱内对 x32 编号做实探针, 结果本机
+  内核对 x32 号的 ``seccomp_data.arch`` 不等于 ``AUDIT_ARCH_X86_64``,
+  先被 arch 校验的 ``KILL_PROCESS`` 杀掉整个沙箱 (SIGSYS), 拿不到 errno
+  证据并让全部必需层缺失。因此不把该探针写进自检, 明确记录"真实拒绝由
+  arch 校验 KILL + JGE 高位拒绝双重承担", 也不把"静态布局正确"冒充成
+  "内核已加载这份 filter"（后者由 ``seccomp`` / ``deny_syscalls_verified``
+  的实探针共同支撑）。
+- 顺带修两处环境敏感断言: ``test_escape_matrix_modes`` 原硬断言 0 信息项,
+  环境重建后宿主无非空敏感目录时按设计应如实降信息项; 改为只允许
+  ``read_host_secret`` / ``proc1_view`` 两类环境相关项, 不放宽任何内核判据。
+
+本机实测: 默认组合 **13 层证实**（新增 ``x32_abi_blocked``）、
+``filter_digest_match=true``、``bpf_layout.x32_jge=1``;
+禁网轴 53/53、白名单轴 55/55 全部强制项通过。
+``tests/test_x32_abi_guard.py`` 7 项, 既有布局断言同步升级。
+
 ## 下一轮优先项（按安全收益排序）
 
 1. **MicroVM 启动自检**：在能力齐备的机器上实现一次真实 VM 启动 + 逐层
@@ -165,7 +198,7 @@ guard entry 的 `proxy_only_verified` 层在沙箱内实测
 
 ## 诚实边界
 
-Landlock 本机 `abi=0`、bwrap 0.6.1 无 `--add-seccomp`、宿主 `/proc` 仅遮蔽
+Landlock 本机 `abi=0`、bwrap 0.6.1 无 `--add-seccomp`、x32 真实探针因 arch KILL 不可做(故用 filter 字节跨源核验)、宿主 `/proc` 仅遮蔽
 常驻 `/proc/1`（其余宿主 pid 与沙箱新 pid 目录仍可见）、域名**判定**仍归
 用户态 egress（内核只保证"非 AF_UNIX 直连与 fd 传递都不可能"）、
 MicroVM 仅有能力探测、启动自检未实现；seatbelt 逐层自检未在本机验证 —— 这些在

@@ -143,6 +143,29 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## x32 ABI 高位 nr 拒绝与 filter 字节跨源核验
+
+``build_bpf`` 在 arch 校验之后、逐条 denylist 之前加一条
+``JGE X32_SYSCALL_BIT → DENY``：x32 系统调用的 ``seccomp_data.nr`` 带
+``0x40000000``，逐条 ``JEQ`` 的 x86_64 编号永远匹配不上，旧布局会让这类
+nr 直接落到 ``ALLOW``，等于从另一套 ABI 绕开整个拒绝集。JGE 是无符号
+比较，顺带覆盖负 nr 的 u32 读法（>= 0x80000000）。
+
+为了让"规则真的装进这次执行"可核验，provider 把**同一份** filter 字节
+既装进 ``--seccomp FD``，又只读挂载进沙箱；guard entry 的
+``x32_abi_blocked`` 层在沙箱内解析 classic BPF 指令，确认
+``JGE(X32_BIT)`` 存在且跳转落到拒绝类 ``RET``，回传 ``mounted_sha256``；
+provider 与宿主侧 ``verify_bpf_layout`` 的 sha256 比对，不一致即
+fail-closed。CLI 文本页与 JSON 都显示该跨源结论。
+
+**实测教训（如实记录）**：曾尝试在沙箱内对 x32 编号做真实探针，本机内核
+对 x32 号的 ``seccomp_data.arch`` 不等于 ``AUDIT_ARCH_X86_64``，会先被
+arch 校验的 ``KILL_PROCESS`` 杀掉整个沙箱（SIGSYS），拿不到 errno 证据且
+全部必需层变 missing。因此不把该探针写进自检层，明确记录"真实拒绝由
+arch 校验 KILL + JGE 高位拒绝双重承担"；也不把"静态布局正确"冒充成
+"内核已加载这份 filter"（后者由 seccomp / deny_syscalls_verified 的
+沙箱内实探针共同支撑）。
+
 ## 可选 MicroVM 档位与非 Linux 后端的证据面
 
 `core/microvm_probe.py` 提供**能力探测档位**：真实检查 Linux 平台、

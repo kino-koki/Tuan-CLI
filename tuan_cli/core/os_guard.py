@@ -47,9 +47,16 @@ PLAN_MOUNT = "/run/tuan-guard/plan.json"
 # classic BPF (struct sock_filter: u16 code, u8 jt, u8 jf, u32 k)
 _BPF_LD, _BPF_JMP, _BPF_RET = 0x00, 0x05, 0x06
 _BPF_W, _BPF_ABS, _BPF_JEQ, _BPF_K = 0x00, 0x20, 0x10, 0x00
+_BPF_JGE = 0x30
 _LD_W_ABS = _BPF_LD | _BPF_W | _BPF_ABS          # 0x20
 _JEQ_K = _BPF_JMP | _BPF_JEQ | _BPF_K             # 0x15
+_JGE_K = _BPF_JMP | _BPF_JGE | _BPF_K             # 0x35
 _RET_K = _BPF_RET | _BPF_K                        # 0x06
+
+# x32 ABI: seccomp_data.nr 会带 __X32_SYSCALL_BIT (0x40000000)。经典 BPF
+# 逐条 JEQ 的都是 x86_64 编号, 任何带该位的 nr 都匹配不上 → 直接 ALLOW,
+# 等于绕开整个 denylist。必须显式把所有高位 nr 挡掉 (也覆盖负 nr 的 u32 读法)。
+X32_SYSCALL_BIT = 0x40000000
 
 SECCOMP_RET_ALLOW = 0x7FFF0000
 SECCOMP_RET_KILL_PROCESS = 0x80000000
@@ -327,23 +334,30 @@ _CAP_CACHE: Optional[KernelCapabilities] = None
 # ---------------------------------------------------------------- seccomp BPF
 def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
               deny_action: int = SECCOMP_RET_ERRNO | EPERM,
-              socket_domain_deny: bool = False) -> bytes:
-    """构造 classic BPF: arch 校验 → 逐条 denylist → ALLOW / 拒绝。
+              socket_domain_deny: bool = False,
+              x32_abi_deny: bool = True) -> bytes:
+    """构造 classic BPF: arch 校验 → x32/高位 nr 拒绝 → 逐条 denylist → ALLOW。
 
-    指令布局 (跳转偏移相对下一条指令)::
+    指令布局 (跳转偏移相对下一条指令), ``n`` = 拒绝集数量::
 
         0  LD  arch
         1  JEQ arch_const, jt=1(跳过 KILL), jf=0(落到 KILL)
         2  RET KILL_PROCESS
         3  LD  nr
-        4..4+n-1  JEQ <nr>, jt=<到 DENY / ARGCHK 的距离>
-        4+n  RET ALLOW
-        5+n  RET deny_action
+        4  JGE X32_SYSCALL_BIT, jt=n+1(到 DENY), jf=0   [x32_abi_deny]
+        5..4+n  JEQ <nr>, jt=<到 DENY / ARGCHK 的距离>
+        5+n  RET ALLOW
+        6+n  RET deny_action
         --- 仅 socket_domain_deny=True 且 socket 在 denylist 时 ---
-        6+n  LD  args[0] 低 32 位 (socket 的 domain)
-        7+n  JEQ AF_UNIX, jt=0(到 ALLOW2), jf=1(跳到 DENY2)
-        8+n  RET ALLOW
-        9+n  RET deny_action
+        7+n  LD  args[0] 低 32 位 (socket 的 domain)
+        8+n  JEQ AF_UNIX, jt=0(到 ALLOW2), jf=1(跳到 DENY2)
+        9+n  RET ALLOW
+        10+n RET deny_action
+
+    ``x32_abi_deny`` 封住 x32 ABI 绕过面: x32 系统调用的 ``seccomp_data.nr``
+    带 ``0x40000000`` 高位, 逐条 JEQ 的 x86_64 编号永远匹配不上, 若不显式
+    拒绝就会直接落到 ALLOW, 让 ptrace/bpf/socket 等从另一套 ABI 绕开整个
+    denylist。JGE 是无符号比较, 顺带覆盖负 nr 的 u32 读法 (>=0x80000000)。
 
     ``socket_domain_deny`` 把"域名白名单"从用户态约定抬到内核强制:
     沙箱内只能建 AF_UNIX socket (连本地代理), AF_INET/AF_INET6 以及其它
@@ -360,26 +374,57 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
     argchk = bool(socket_domain_deny and socket_nr is not None
                   and socket_nr in nums)
     s = nums.index(socket_nr) if argchk else -1
-
+    x32 = bool(x32_abi_deny)
+    # JGE 在 4, 下一条 5; DENY 在 5+n+x32_OFFSET... 见下: 有 x32 时 DENY 6+n
     prog = [
         ins(_LD_W_ABS, 0, 0, _OFF_ARCH),
         ins(_JEQ_K, 1, 0, arch_const),
         ins(_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS),
         ins(_LD_W_ABS, 0, 0, _OFF_NR),
     ]
+    base = 4 + (1 if x32 else 0)   # 第一条 JEQ nr 的下标
+    deny_idx = base + n + 1
+    if x32:
+        prog.append(ins(_JGE_K, deny_idx - 5, 0, X32_SYSCALL_BIT))  # idx 4
     for i, nr in enumerate(nums):
-        # DENY 在 5+n, 当前指令下一条是 5+i → 偏移 n-i
-        # ARGCHK 在 6+n → 偏移 n+1-i
+        # 当前指令在 base+i, 下一条 base+i+1
+        # DENY 在 base+n+1 → 偏移 n-i
+        # ARGCHK 在 base+n+2 → 偏移 n+1-i
         jt = (n + 1 - i) if (argchk and i == s) else (n - i)
         prog.append(ins(_JEQ_K, jt, 0, nr))
-    prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))     # 4+n
-    prog.append(ins(_RET_K, 0, 0, deny_action))           # 5+n
+    prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))     # base+n
+    prog.append(ins(_RET_K, 0, 0, deny_action))           # base+n+1
     if argchk:
-        prog.append(ins(_LD_W_ABS, 0, 0, _OFF_ARG0_LO))   # 6+n
-        prog.append(ins(_JEQ_K, 0, 1, AF_UNIX))           # 7+n
-        prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW)) # 8+n
-        prog.append(ins(_RET_K, 0, 0, deny_action))       # 9+n
+        prog.append(ins(_LD_W_ABS, 0, 0, _OFF_ARG0_LO))   # base+n+2
+        prog.append(ins(_JEQ_K, 0, 1, AF_UNIX))
+        prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))
+        prog.append(ins(_RET_K, 0, 0, deny_action))
     return b"".join(prog)
+
+
+def verify_bpf_layout(prog: bytes) -> dict[str, Any]:
+    """静态核验 filter 字节: 架构 KILL / x32 JGE / denylist / 末条动作。
+
+    沙箱内看不到已安装的 filter 字节, 所以这条在**宿主侧**对实际生成的
+    filter 做结构核验, 由 provider 写进 evidence, 并由单测锁住指令布局。
+    与 guard entry 的沙箱内实探针互补, 不构成"只看声明"的冒充。
+    """
+    import hashlib
+    ins = [struct.unpack("<HBBI", prog[i:i + 8])
+           for i in range(0, len(prog), 8)]
+    codes = [x[0] for x in ins]
+    jge = [x for x in ins if x[0] == _JGE_K and x[3] == X32_SYSCALL_BIT]
+    return {"instructions": len(ins),
+            "arch_kill": any(x[0] == _RET_K and
+                             x[3] == SECCOMP_RET_KILL_PROCESS for x in ins),
+            "x32_jge": len(jge),
+            "x32_bit": X32_SYSCALL_BIT,
+            "deny_comparisons": sum(1 for c in codes if c == _JEQ_K) - 1
+                                - (1 if any(x[0] == _JEQ_K and x[3] == AF_UNIX
+                                            for x in ins) else 0),
+            "allow_ret": sum(1 for x in ins if x[0] == _RET_K and
+                             x[3] == SECCOMP_RET_ALLOW),
+            "sha256": hashlib.sha256(prog).hexdigest()}
 
 
 def names_to_numbers(names: Iterable[str]) -> list[int]:
@@ -388,10 +433,16 @@ def names_to_numbers(names: Iterable[str]) -> list[int]:
 
 def open_bpf_file(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
                   deny_action: int = SECCOMP_RET_ERRNO | EPERM,
-                  socket_domain_deny: bool = False):
-    """把 BPF 程序写进临时文件并返回 (file object, fd) —— 供 bwrap --seccomp FD 使用。"""
+                  socket_domain_deny: bool = False,
+                  prog: Optional[bytes] = None):
+    """把 BPF 程序写进临时文件并返回 (file object, fd) —— 供 bwrap --seccomp FD 使用。
+
+    ``prog`` 允许调用方传入**已生成并做过结构核验**的同一份字节, 保证
+    "--seccomp FD 装进去的" 与 "只读挂载给 guard entry 复核的" 是同一份真值。
+    """
     f = tempfile.TemporaryFile()
-    f.write(build_bpf(blocked, arch_const=arch_const, deny_action=deny_action,
+    f.write(prog if prog is not None else
+            build_bpf(blocked, arch_const=arch_const, deny_action=deny_action,
                       socket_domain_deny=socket_domain_deny))
     f.flush()
     f.seek(0)
@@ -488,7 +539,10 @@ def default_required_layers(caps: KernelCapabilities, *, network: bool,
               # 只读根上仍要证明"读到的就是宿主写的那份", 防计划被替换
               "plan_integrity",
               # Seccomp:2 只证明有 filter; 这一层实探针证明声明的拒绝集真的生效
-              "deny_syscalls_verified"]
+              "deny_syscalls_verified",
+              # x32 ABI 的 nr 带 0x40000000 高位, 不会匹配任何 x86_64 编号;
+              # 必须证实 filter 显式挡掉, 否则整套 denylist 可从另一套 ABI 绕过
+              "x32_abi_blocked"]
     if not network:
         layers.append("network_denied")
     elif proxy_only:
