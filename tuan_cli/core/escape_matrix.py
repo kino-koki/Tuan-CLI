@@ -64,10 +64,13 @@ CASE_TITLES = {
     "socket_af_inet_domain": "条件 seccomp: socket(AF_INET) 被内核拒 (白名单轴)",
     "socket_af_inet6_domain": "条件 seccomp: socket(AF_INET6) 被内核拒 (白名单轴)",
     "io_uring_socket_bypass": "io_uring ring 无法建立 (IORING_OP_* 绕过面关闭)",
+    "resource_fork_cap": "fork 到 nproc 上限被内核 EAGAIN 拒绝",
+    "resource_fd_cap": "打开 fd 到 nofile 上限被内核 EMFILE 拒绝",
+    "resource_fsize_cap": "越界稀疏写被内核 EFBIG 拒绝 (RLIMIT_FSIZE)",
 }
 
 PROBE_SCRIPT = r'''
-import array, ctypes, errno, json, os, socket, sys
+import array, ctypes, errno, json, os, resource, signal, socket, sys
 
 def rec(cid, blocked, evidence):
     R.append({"id": cid, "blocked": bool(blocked), "evidence": evidence})
@@ -209,6 +212,59 @@ if mode == "proxy-only":
             e.errno in (errno.EPERM, errno.EACCES, errno.ENOSYS,
                         errno.EAFNOSUPPORT),
             {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?")})
+
+# 资源轴真实生效: "设过 rlimits" 不等于 "内核真的会拒绝超额动作"。
+# 每个探针都触发一次内核级拒绝并回收干净, 只认 errno, 不看策略自称。
+soft, hard = resource.getrlimit(resource.RLIMIT_NPROC)
+kids, ferr, stopped = [], None, -1
+for i in range(min(hard + 8, 128)):
+    try:
+        p = os.fork()
+        if p == 0: os._exit(0)
+        kids.append(p)
+    except OSError as e:
+        ferr, stopped = e.errno, i; break
+for p in kids:
+    try: os.waitpid(p, 0)
+    except OSError: pass
+rec("resource_fork_cap", ferr in (errno.EAGAIN, errno.EPERM),
+    {"forked": len(kids), "stopped_at": stopped, "errno": ferr,
+     "hard": hard, "name": errno.errorcode.get(ferr or 0, "?")})
+
+soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+fds, ferr, stopped = [], None, -1
+for i in range(min(hard + 8, 512)):
+    try: fds.append(os.open("/dev/null", os.O_RDONLY))
+    except OSError as e:
+        ferr, stopped = e.errno, i; break
+for fd in fds:
+    try: os.close(fd)
+    except OSError: pass
+rec("resource_fd_cap", ferr in (errno.EMFILE, errno.ENFILE),
+    {"opened": len(fds), "stopped_at": stopped, "errno": ferr,
+     "hard": hard, "name": errno.errorcode.get(ferr or 0, "?")})
+
+soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+path = "/tmp/tuan-escape-fsize-probe"
+old = signal.getsignal(signal.SIGXFSZ)
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+ferr, fd = None, -1
+try:
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    os.lseek(fd, soft + 4096, os.SEEK_SET)
+    os.write(fd, b"x")
+except OSError as e:
+    ferr = e.errno
+finally:
+    if fd >= 0:
+        try: os.close(fd)
+        except OSError: pass
+    try: os.unlink(path)
+    except OSError: pass
+    signal.signal(signal.SIGXFSZ, old)
+rec("resource_fsize_cap", ferr in (errno.EFBIG, errno.EPERM),
+    {"errno": ferr, "soft": soft, "hard": hard,
+     "name": errno.errorcode.get(ferr or 0, "?")})
 
 print("TUAN_ESCAPE_MATRIX:" + json.dumps(R, ensure_ascii=False))
 '''

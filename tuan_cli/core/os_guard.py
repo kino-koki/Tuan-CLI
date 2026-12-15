@@ -542,6 +542,9 @@ def default_required_layers(caps: KernelCapabilities, *, network: bool,
     """
     layers = ["namespace", "seccomp", "capabilities", "no_new_privs",
               "readonly_root", "rlimits", "rlimits_locked",
+              # "设过 + 不能放宽" 仍不等于 "内核真的会拒绝"; 这一层对每个
+              # 有限资源轴做真实对抗, 只认 EAGAIN/EMFILE/EFBIG 等内核 errno
+              "resource_limits_effective",
               # 只读根上仍要证明"读到的就是宿主写的那份", 防计划被替换
               "plan_integrity",
               # Seccomp:2 只证明有 filter; 这一层实探针证明声明的拒绝集真的生效
@@ -594,7 +597,11 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
               proxy_only: bool = False,
               hidden_proc_pids: Optional[list[str]] = None) -> GuardPlan:
     caps = caps or probe_capabilities()
-    rl: dict[str, int] = {"core": 0, "nofile": 256, "nproc": 64}
+    # 显式声明资源轴真值: 原先 fsize 只靠宿主继承的 1GB 硬限"碰巧生效",
+    # 换个宿主没有该限制就等于没有文件尺寸上限。现在由计划单一决定,
+    # 并由 resource_limits_effective 层在沙箱内用内核 errno 证实。
+    rl: dict[str, int] = {"core": 0, "nofile": 256, "nproc": 64,
+                          "fsize": 256 * 1024 * 1024}
     if max_memory_mb > 0:
         rl["as"] = max_memory_mb * 1024 * 1024
     if max_cpu_seconds > 0:

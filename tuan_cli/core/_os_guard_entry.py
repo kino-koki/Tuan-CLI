@@ -472,6 +472,106 @@ def _check_rlimits_locked(plan: dict) -> dict:
                        if ok else f"rlimits 未锁死: {results}")}
 
 
+def _check_resource_limits_effective(plan: dict) -> dict:
+    """资源轴真实生效: 对每个有限 rlimit 做一次内核对抗, 只认 errno。
+
+    ``rlimits`` 证明"设过", ``rlimits_locked`` 证明"不能调高", 但都不等于
+    "内核真的会拒绝超额动作"。本层逐个实探针:
+
+      * nproc  → fork 到上限, 必须 EAGAIN (11)
+      * nofile → 打开 /dev/null 到上限, 必须 EMFILE (24) / ENFILE (23)
+      * fsize  → lseek 到软限外写 1 字节, 必须 EFBIG (27); 先忽略 SIGXFSZ
+      * core=0 → 需要故意崩溃才能验证, 不构造, 如实跳过并标注
+
+    所有探针都回收干净 (waitpid / close / unlink), 不影响随后 exec 的用户命令。
+    """
+    import signal
+    declared = plan.get("rlimits") or {}
+    ev: dict = {}
+
+    # --- nproc: fork 上限 (子进程立即退出, 父进程全部回收) ---
+    soft, hard = resource.getrlimit(resource.RLIMIT_NPROC)
+    kids, stopped, ferr = [], -1, None
+    if "nproc" in declared and hard != resource.RLIM_INFINITY:
+        for i in range(min(hard + 8, 128)):
+            try:
+                p = os.fork()
+                if p == 0:
+                    os._exit(0)
+                kids.append(p)
+            except OSError as exc:
+                stopped, ferr = i, exc.errno
+                break
+        for p in kids:
+            try:
+                os.waitpid(p, 0)
+            except OSError:
+                pass
+        ev["nproc"] = {"blocked": ferr in (errno.EAGAIN, errno.EPERM),
+                       "forked": len(kids), "stopped_at": stopped,
+                       "errno": ferr, "soft": soft, "hard": hard}
+
+    # --- nofile: fd 上限 ---
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    fds, ferr2, stopped2 = [], None, -1
+    if "nofile" in declared and hard != resource.RLIM_INFINITY:
+        for i in range(min(hard + 8, 512)):
+            try:
+                fds.append(os.open("/dev/null", os.O_RDONLY))
+            except OSError as exc:
+                ferr2, stopped2 = exc.errno, i
+                break
+        for fd in fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        ev["nofile"] = {"blocked": ferr2 in (errno.EMFILE, errno.ENFILE),
+                        "opened": len(fds), "stopped_at": stopped2,
+                        "errno": ferr2, "soft": soft, "hard": hard}
+
+    # --- fsize: 稀疏写越界, 必须 EFBIG ---
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    if "fsize" in declared and soft != resource.RLIM_INFINITY:
+        path = "/tmp/tuan-rlimit-fsize-probe"
+        old = signal.getsignal(signal.SIGXFSZ)
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        e = None
+        fd = -1
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+            os.lseek(fd, soft + 4096, os.SEEK_SET)
+            os.write(fd, b"x")
+            e = None      # 写入成功 = 未生效
+        except OSError as exc:
+            e = exc.errno
+        finally:
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            signal.signal(signal.SIGXFSZ, old)
+        # 软限内若允许写入, 内核会先发 SIGXFSZ; 忽略后返回 EFBIG
+        ev["fsize"] = {"blocked": e in (errno.EFBIG, errno.EPERM),
+                       "errno": e, "soft": soft, "hard": hard,
+                       "probe": "lseek(soft+4096)+write(1)"}
+
+    if "core" in declared:
+        ev["core"] = {"skipped": True,
+                      "detail": "RLIMIT_CORE=0 需故意触发 core dump 才能验证, "
+                                "不构造崩溃探针, 如实不宣称已证实"}
+    attempted = [k for k, v in ev.items() if not v.get("skipped")]
+    ok = bool(attempted) and all(ev[k].get("blocked") for k in attempted)
+    return {"ok": ok, "evidence": ev, "verified": attempted,
+            "detail": (f"{len(attempted)} 个资源轴内核对抗均生效"
+                       if ok else f"资源轴未全部证实: {ev}")}
+
+
 FD_PASS_SYSCALLS = ("recvmsg", "sendmsg", "recvmmsg", "sendmmsg")
 
 
@@ -590,6 +690,7 @@ def main() -> int:
         caps_res = _apply_caps()
         checks["rlimits"] = _apply_rlimits(plan.get("rlimits", {}))
         checks["rlimits_locked"] = _check_rlimits_locked(plan)
+        checks["resource_limits_effective"] = _check_resource_limits_effective(plan)
         checks["namespaces"] = _check_namespaces(plan)  # 报告用, 键名对齐见下
         checks["namespace"] = checks["namespaces"]
         checks["capabilities"] = _check_caps()

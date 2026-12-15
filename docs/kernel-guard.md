@@ -143,6 +143,20 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 资源轴：设过 → 不能放宽 → 内核真的拒绝
+
+``make_plan`` 显式声明 ``core=0 / nofile=256 / nproc=64 / fsize=256MB``；
+其中 fsize 原先只靠宿主继承的 1GB 硬限碰巧生效，属于隐式依赖，现由
+计划单一决定并纳入 ``plan_digest``。三层证据递进：
+
+* ``rlimits``：``_apply_rlimits`` 把软/硬限设为同一有限值（"设过"）。
+* ``rlimits_locked``：``prlimit64`` 内核探针尝试抬高软/硬限，只认
+  EPERM/EACCES/EINVAL/ENOSYS（"不能放宽"）。
+* ``resource_limits_effective``：真实对抗并回收干净 —— fork 到上限得
+  EAGAIN、开 /dev/null 到上限得 EMFILE、忽略 SIGXFSZ 后稀疏写越界得
+  EFBIG（"内核真的拒绝"）。``RLIMIT_CORE=0`` 需故意崩溃才能验证，
+  如实跳过且不计入已证实轴，不拿声明冒充证据。
+
 ## io_uring 异步绕过面与 rlimits 不可放宽
 
 ``CORE_DENY`` 补齐 ``io_uring_setup(425) / io_uring_enter(426) /

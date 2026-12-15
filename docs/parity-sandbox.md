@@ -18,11 +18,11 @@
 | 文件系统策略轴 | 读写分区 | read-only / workspace-write / danger-full-access | 双轴取最严 + 挂载层语义 + 实写探针 | 已超越 |
 | 权限策略轴 | permission modes / 域名白名单 | approvals | 与 Codex FS 轴融合编译, 单向收紧 | 已对齐 |
 | 网络策略 | 代理 + 域名白名单(用户态可绕过) | 开关式默认禁网 | 禁网: netns + syscall filter; 白名单: 条件 seccomp 阻断非 AF_UNIX 直连 + 整类拒 fd 传递, **且白名单轴仍隔离 netns** | 已超越 |
-| 危险 syscall 拒绝 | 部分 | seccomp | 48 个声明拒绝逐一实探针 EPERM (含 io_uring 三件套); x32/负 nr 高位由 JGE 整类拒; filter 字节只读挂载 + 跨源 sha256 核验; rlimits 不可放宽由 prlimit64 内核探针证实 | 已超越 |
+| 危险 syscall 拒绝 | 部分 | seccomp | 48 个声明拒绝逐一实探针 EPERM (含 io_uring 三件套); x32/负 nr 高位由 JGE 整类拒; filter 字节只读挂载 + 跨源 sha256 核验; rlimits 设过/不可放宽/内核真实拒绝三重证实 | 已超越 |
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 14 层 / 白名单轴 15 层自检 + 双姿态全强制矩阵(禁网 57 / 白名单 59 项) + 严格 errno 判据 + filter 字节跨源核验 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 15 层 / 白名单轴 16 层自检 + 双姿态全强制矩阵(禁网 60 / 白名单 62 项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -210,6 +210,30 @@ ABI confusion; 这里把防护做成可核验的证据链:
 白名单轴 **15 层证实** / 52 个拒绝 syscall；禁网轴 **57/57**、
 白名单轴 **59/59** 全强制项通过，0 信息项 / 0 缺测项 / 0 逃逸；
 ``filter_digest_match`` 仍 true。``tests/test_uring_rlimits_guard.py`` 6 项。
+
+## 本轮新增（资源轴"内核真实拒绝"三重证实）
+
+补上资源轴最后一环，并消掉一个隐式依赖：
+
+- ``RLIMIT_FSIZE`` 原先只是**从宿主继承**的 1GB 硬限碰巧生效，换台宿主
+  就等于没有文件尺寸上限。现在由 ``make_plan`` 显式声明 256MB，与
+  ``nproc=64`` / ``nofile=256`` / ``core=0`` 一起构成单一真值；
+  改资源轴会改变 ``plan_digest``（受 ``plan_integrity`` 保护）。
+- 新增 ``resource_limits_effective`` 必需层：前三轮已有 ``rlimits``
+  （设过）与 ``rlimits_locked``（prlimit64 不能调高），本层在 guard entry
+  里对每个有限轴做**真实内核对抗并全部回收干净** —— fork 到上限拿
+  EAGAIN、开 /dev/null 到上限拿 EMFILE、忽略 SIGXFSZ 后稀疏写越界拿
+  EFBIG，只认 errno。``RLIMIT_CORE=0`` 需要故意崩溃才能验证，如实跳过
+  且绝不计入"已证实"，测试专门锁住这一点。
+- 逃逸矩阵同步加 ``resource_fork_cap`` / ``resource_fd_cap`` /
+  ``resource_fsize_cap`` 三个强制项，两姿态都真跑。本机实测
+  ``forked=62, errno=EAGAIN``；``opened=253, errno=EMFILE``；
+  ``soft=268435456, errno=EFBIG``。
+
+本机实测：``sandbox fused`` 默认 **15 层证实**，白名单轴 **16 层**；
+禁网轴 **60/60**、白名单轴 **62/62** 全强制项通过，0 信息项 /
+0 缺测项 / 0 逃逸；``filter_digest_match`` 仍 true，拒绝集 48 / 52 不变。
+``tests/test_resource_axis_guard.py`` 6 项。
 
 ## 下一轮优先项（按安全收益排序）
 
