@@ -47,16 +47,31 @@ PLAN_MOUNT = "/run/tuan-guard/plan.json"
 # classic BPF (struct sock_filter: u16 code, u8 jt, u8 jf, u32 k)
 _BPF_LD, _BPF_JMP, _BPF_RET = 0x00, 0x05, 0x06
 _BPF_W, _BPF_ABS, _BPF_JEQ, _BPF_K = 0x00, 0x20, 0x10, 0x00
-_BPF_JGE = 0x30
+_BPF_JGE, _BPF_JSET = 0x30, 0x40
 _LD_W_ABS = _BPF_LD | _BPF_W | _BPF_ABS          # 0x20
 _JEQ_K = _BPF_JMP | _BPF_JEQ | _BPF_K             # 0x15
 _JGE_K = _BPF_JMP | _BPF_JGE | _BPF_K             # 0x35
+_JSET_K = _BPF_JMP | _BPF_JSET | _BPF_K            # 0x45
 _RET_K = _BPF_RET | _BPF_K                        # 0x06
 
 # x32 ABI: seccomp_data.nr 会带 __X32_SYSCALL_BIT (0x40000000)。经典 BPF
 # 逐条 JEQ 的都是 x86_64 编号, 任何带该位的 nr 都匹配不上 → 直接 ALLOW,
 # 等于绕开整个 denylist。必须显式把所有高位 nr 挡掉 (也覆盖负 nr 的 u32 读法)。
 X32_SYSCALL_BIT = 0x40000000
+
+# clone/clone3 再建 namespace 的纵深防御:
+#   - clone(56) 的 flags 在 args[0], classic BPF 可用 JSET 判 CLONE_NEW* 位;
+#   - clone3(435) 的 flags 在用户态 struct clone_args* 里, BPF 只看到指针,
+#     无法判定位 → 必须整类拒绝 (Docker/containerd 默认 seccomp 同样处理)。
+CLONE_NEW_FLAGS = (
+    0x00020000 |  # CLONE_NEWNS
+    0x02000000 |  # CLONE_NEWCGROUP
+    0x04000000 |  # CLONE_NEWUTS
+    0x08000000 |  # CLONE_NEWIPC
+    0x10000000 |  # CLONE_NEWUSER
+    0x20000000 |  # CLONE_NEWPID
+    0x40000000    # CLONE_NEWNET
+)
 
 SECCOMP_RET_ALLOW = 0x7FFF0000
 SECCOMP_RET_KILL_PROCESS = 0x80000000
@@ -133,6 +148,9 @@ SYSCALL: dict[str, int] = {
     # 是经典的"以异步 I/O 绕过 syscall denylist"面, 必须整类在入口拒绝。
     "io_uring_setup": 425, "io_uring_enter": 426,
     "io_uring_register": 427,
+    # clone 只用于条件 JSET 块 (不进 CORE_DENY, 否则普通 fork 会被拒);
+    # clone3 的 flags 藏在用户态结构体里, BPF 看不到 → 整类拒。
+    "clone": 56, "clone3": 435,
 }
 
 # 默认内核危险 syscall 拒绝集 (可用配置收紧/放宽, 但只能往"更多拒绝"方向)
@@ -149,6 +167,7 @@ CORE_DENY: tuple[str, ...] = (
     "move_mount", "fsopen", "fsconfig", "fsmount", "fspick",
     "open_tree", "pidfd_getfd",
     "io_uring_setup", "io_uring_enter", "io_uring_register",
+    "clone3",
 )
 NET_DENY: tuple[str, ...] = (
     "socket", "connect", "bind", "listen", "accept", "accept4",
@@ -341,8 +360,9 @@ _CAP_CACHE: Optional[KernelCapabilities] = None
 def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
               deny_action: int = SECCOMP_RET_ERRNO | EPERM,
               socket_domain_deny: bool = False,
-              x32_abi_deny: bool = True) -> bytes:
-    """构造 classic BPF: arch 校验 → x32/高位 nr 拒绝 → 逐条 denylist → ALLOW。
+              x32_abi_deny: bool = True,
+              clone_flags_deny: bool = False) -> bytes:
+    """构造 classic BPF: arch 校验 → x32/高位 nr 拒绝 → 条件/逐条 denylist → ALLOW。
 
     指令布局 (跳转偏移相对下一条指令), ``n`` = 拒绝集数量::
 
@@ -354,11 +374,16 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
         5..4+n  JEQ <nr>, jt=<到 DENY / ARGCHK 的距离>
         5+n  RET ALLOW
         6+n  RET deny_action
-        --- 仅 socket_domain_deny=True 且 socket 在 denylist 时 ---
-        7+n  LD  args[0] 低 32 位 (socket 的 domain)
-        8+n  JEQ AF_UNIX, jt=0(到 ALLOW2), jf=1(跳到 DENY2)
-        9+n  RET ALLOW
-        10+n RET deny_action
+        --- 仅 socket_domain_deny=True 且 socket 在 denylist 时 (A) ---
+        A+0 LD  args[0] 低 32 位 (socket 的 domain)
+        A+1 JEQ AF_UNIX, jt=0(到 ALLOW2), jf=1(跳到 DENY2)
+        A+2 RET ALLOW
+        A+3 RET deny_action
+        --- 仅 clone_flags_deny=True 且 clone 在传入编号集时 (C) ---
+        C+0 LD  args[0] 低 32 位 (clone 的 flags)
+        C+1 JSET CLONE_NEW_FLAGS, jt=1(到 DENY3), jf=0(到 ALLOW3)
+        C+2 RET ALLOW
+        C+3 RET deny_action
 
     ``x32_abi_deny`` 封住 x32 ABI 绕过面: x32 系统调用的 ``seccomp_data.nr``
     带 ``0x40000000`` 高位, 逐条 JEQ 的 x86_64 编号永远匹配不上, 若不显式
@@ -369,6 +394,11 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
     沙箱内只能建 AF_UNIX socket (连本地代理), AF_INET/AF_INET6 以及其它
     domain 一律被内核拒绝, 直连出网在 syscall 层就不可能。BPF 跳转只能向后,
     所以 ALLOW 必须在参数检查块之前再补一条, 不能回跳。
+
+    ``clone_flags_deny`` 拒绝 ``clone(CLONE_NEW*)`` 再建 namespace: 已有
+    userns/caps drop/NNP 与 seccomp 拒 unshare/setns, 但 clone 本身是 fork
+    的实现不能整类拒。JSET 只判 args[0] 的 CLONE_NEW* 位, 普通 fork/clone
+    仍放行, 带建 namespace 意图的调用被内核拒绝（纵深防御）。
     """
     nums = sorted({int(n) for n in blocked})
     n = len(nums)
@@ -377,11 +407,16 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
         return struct.pack("<HBBI", code, jt, jf, k)
 
     socket_nr = SYSCALL.get("socket")
+    clone_nr = SYSCALL.get("clone")
     argchk = bool(socket_domain_deny and socket_nr is not None
                   and socket_nr in nums)
+    # clone 只在调用方显式把它放进编号集时启用条件块 (不能进 CORE_DENY,
+    # 否则普通 fork 会被整类拒, 资源轴探针也会失效)。
+    clonechk = bool(clone_flags_deny and clone_nr is not None
+                    and clone_nr in nums)
     s = nums.index(socket_nr) if argchk else -1
+    c = nums.index(clone_nr) if clonechk else -1
     x32 = bool(x32_abi_deny)
-    # JGE 在 4, 下一条 5; DENY 在 5+n+x32_OFFSET... 见下: 有 x32 时 DENY 6+n
     prog = [
         ins(_LD_W_ABS, 0, 0, _OFF_ARCH),
         ins(_JEQ_K, 1, 0, arch_const),
@@ -390,19 +425,29 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
     ]
     base = 4 + (1 if x32 else 0)   # 第一条 JEQ nr 的下标
     deny_idx = base + n + 1
+    arg_idx = base + n + 2         # ARGCHK 起点
+    clone_idx = arg_idx + (4 if argchk else 0)
     if x32:
         prog.append(ins(_JGE_K, deny_idx - 5, 0, X32_SYSCALL_BIT))  # idx 4
     for i, nr in enumerate(nums):
-        # 当前指令在 base+i, 下一条 base+i+1
-        # DENY 在 base+n+1 → 偏移 n-i
-        # ARGCHK 在 base+n+2 → 偏移 n+1-i
-        jt = (n + 1 - i) if (argchk and i == s) else (n - i)
+        # 当前指令在 base+i, 下一条 base+i+1 → 偏移 = 目标 - (base+i+1)
+        if argchk and i == s:
+            jt = arg_idx - (base + i + 1)
+        elif clonechk and i == c:
+            jt = clone_idx - (base + i + 1)
+        else:
+            jt = n - i
         prog.append(ins(_JEQ_K, jt, 0, nr))
     prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))     # base+n
     prog.append(ins(_RET_K, 0, 0, deny_action))           # base+n+1
     if argchk:
-        prog.append(ins(_LD_W_ABS, 0, 0, _OFF_ARG0_LO))   # base+n+2
+        prog.append(ins(_LD_W_ABS, 0, 0, _OFF_ARG0_LO))
         prog.append(ins(_JEQ_K, 0, 1, AF_UNIX))
+        prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))
+        prog.append(ins(_RET_K, 0, 0, deny_action))
+    if clonechk:
+        prog.append(ins(_LD_W_ABS, 0, 0, _OFF_ARG0_LO))
+        prog.append(ins(_JSET_K, 1, 0, CLONE_NEW_FLAGS))
         prog.append(ins(_RET_K, 0, 0, SECCOMP_RET_ALLOW))
         prog.append(ins(_RET_K, 0, 0, deny_action))
     return b"".join(prog)
@@ -420,14 +465,21 @@ def verify_bpf_layout(prog: bytes) -> dict[str, Any]:
            for i in range(0, len(prog), 8)]
     codes = [x[0] for x in ins]
     jge = [x for x in ins if x[0] == _JGE_K and x[3] == X32_SYSCALL_BIT]
+    jset = [x for x in ins if x[0] == _JSET_K and x[3] == CLONE_NEW_FLAGS]
+    # JEQ 总数里扣: 1 条 arch 校验、每个条件块的"编号 JEQ"(跳到参数块,
+    # 不是拒绝项)、以及 ARGCHK 块里那条内部的 AF_UNIX 比较。
+    has_argchk = any(x[0] == _JEQ_K and x[3] == AF_UNIX for x in ins)
+    n_blocks = (1 if has_argchk else 0) + (1 if jset else 0)
+    cond = n_blocks + (1 if has_argchk else 0)
     return {"instructions": len(ins),
             "arch_kill": any(x[0] == _RET_K and
                              x[3] == SECCOMP_RET_KILL_PROCESS for x in ins),
             "x32_jge": len(jge),
             "x32_bit": X32_SYSCALL_BIT,
+            "clone_jset": len(jset),
+            "clone_new_flags": CLONE_NEW_FLAGS,
             "deny_comparisons": sum(1 for c in codes if c == _JEQ_K) - 1
-                                - (1 if any(x[0] == _JEQ_K and x[3] == AF_UNIX
-                                            for x in ins) else 0),
+                                - cond,
             "allow_ret": sum(1 for x in ins if x[0] == _RET_K and
                              x[3] == SECCOMP_RET_ALLOW),
             "sha256": hashlib.sha256(prog).hexdigest()}
@@ -440,6 +492,7 @@ def names_to_numbers(names: Iterable[str]) -> list[int]:
 def open_bpf_file(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
                   deny_action: int = SECCOMP_RET_ERRNO | EPERM,
                   socket_domain_deny: bool = False,
+                  clone_flags_deny: bool = False,
                   prog: Optional[bytes] = None):
     """把 BPF 程序写进临时文件并返回 (file object, fd) —— 供 bwrap --seccomp FD 使用。
 
@@ -449,7 +502,8 @@ def open_bpf_file(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64
     f = tempfile.TemporaryFile()
     f.write(prog if prog is not None else
             build_bpf(blocked, arch_const=arch_const, deny_action=deny_action,
-                      socket_domain_deny=socket_domain_deny))
+                      socket_domain_deny=socket_domain_deny,
+                      clone_flags_deny=clone_flags_deny))
     f.flush()
     f.seek(0)
     return f, f.fileno()
@@ -491,6 +545,11 @@ class GuardPlan:
     # 域名白名单 → 内核只允许 AF_UNIX socket, 阻断一切 AF_INET/AF_INET6 直连。
     # 纳入 digest: 计划被换成"全通网络"必须能被自检发现。
     proxy_only: bool = False
+    # clone(CLONE_NEW*) 条件拒绝: 计划里记录 clone 编号与标志掩码,
+    # guard entry 用它复核只读挂载的 filter 字节里确有 JSET 规则。
+    # 纳入 digest: filter 被换成"任意 clone 放行"必须能被自检发现。
+    clone_ns_nr: int = 0
+    clone_new_flags: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -551,7 +610,10 @@ def default_required_layers(caps: KernelCapabilities, *, network: bool,
               "deny_syscalls_verified",
               # x32 ABI 的 nr 带 0x40000000 高位, 不会匹配任何 x86_64 编号;
               # 必须证实 filter 显式挡掉, 否则整套 denylist 可从另一套 ABI 绕过
-              "x32_abi_blocked"]
+              "x32_abi_blocked",
+              # clone(CLONE_NEW*) 可能被用来再建 namespace; 证实 filter 字节
+              # 里的 JSET 规则真的与 plan 的掩码一致
+              "clone_ns_blocked"]
     if not network:
         layers.append("network_denied")
     elif proxy_only:
@@ -645,6 +707,8 @@ def make_plan(argv: list[str], workspace: str, *, network: bool,
         deny_syscall_nrs={n: SYSCALL[n] for n in deny_names if n in SYSCALL},
         proxy_only=proxy_only,
         hidden_proc_pids=sorted(set(proc_pids), key=lambda x: int(x)),
+        clone_ns_nr=SYSCALL.get("clone", 0),
+        clone_new_flags=CLONE_NEW_FLAGS,
     )
     # digest 对"未含 digest"的规范化 plan 计算, 与 write() 口径一致
     plan.plan_digest = compute_plan_digest(plan.to_dict())

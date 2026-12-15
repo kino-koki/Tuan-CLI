@@ -143,6 +143,27 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## clone(CLONE_NEW*) 条件拒绝与 clone3 整类拒
+
+``clone`` 是 fork 的实现，不能整类进 denylist（否则普通 fork 与资源轴
+探针都失效）；但带 ``CLONE_NEWUSER/NEWNS/NEWPID/NEWNET/...`` 的调用
+可能被用来在沙箱内再建 namespace。``build_bpf`` 的
+``clone_flags_deny`` 块用 ``JSET`` 判 args[0] 的 CLONE_NEW* 位
+（掩码 ``0x7E020000``），命中跳拒绝动作，普通 clone/fork 放行。
+BPF 跳转只能向后，所以该块与 ``socket_domain_deny`` 块一起排在
+主 ALLOW/DENY 之后，各条件块有独立的 ALLOW 与 DENY 返回。
+
+``clone3(435)`` 的 flags 藏在用户态 ``struct clone_args*`` 里，
+classic BPF 只看得到指针 → 整类进 ``CORE_DENY``。
+
+``clone_ns_blocked`` 必需层在沙箱内解析只读挂载的 filter 字节，
+核验 ``JEQ(clone) → LD(args[0]) → JSET(掩码与 plan 一致) →
+jt 落到拒绝类 RET / jf 落到 ALLOW``；掩码与编号纳入
+``plan_digest``，provider 继续做 sha256 跨源比对。
+**不真发 clone 做自检探针**：一旦规则失效会真的创建进程；
+clone3 / unshare / setns 的整类拒绝由
+``deny_syscalls_verified`` 的真实 EPERM 实探针承担。
+
 ## 资源轴：设过 → 不能放宽 → 内核真的拒绝
 
 ``make_plan`` 显式声明 ``core=0 / nofile=256 / nproc=64 / fsize=256MB``；

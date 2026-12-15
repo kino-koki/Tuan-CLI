@@ -39,6 +39,8 @@ DENY_CASES_CORE = (
     "fsmount", "fspick", "open_tree", "pidfd_getfd",
     # 异步 I/O 绕过面: ring 里的 IORING_OP_* 不再逐个过 seccomp denylist
     "io_uring_setup", "io_uring_enter", "io_uring_register",
+    # clone3 的 flags 藏在用户态结构体里, BPF 看不到 → 整类拒绝
+    "clone3",
 )
 # 仅禁网姿态: 合并进主 filter 的网络 syscall
 DENY_CASES_NET = ("socket", "connect", "bind", "socketpair")
@@ -67,6 +69,7 @@ CASE_TITLES = {
     "resource_fork_cap": "fork 到 nproc 上限被内核 EAGAIN 拒绝",
     "resource_fd_cap": "打开 fd 到 nofile 上限被内核 EMFILE 拒绝",
     "resource_fsize_cap": "越界稀疏写被内核 EFBIG 拒绝 (RLIMIT_FSIZE)",
+    "clone_ns_jset_verified": "条件 JSET: clone(CLONE_NEW*) 被拒而普通 fork 放行",
 }
 
 PROBE_SCRIPT = r'''
@@ -265,6 +268,42 @@ finally:
 rec("resource_fsize_cap", ferr in (errno.EFBIG, errno.EPERM),
     {"errno": ferr, "soft": soft, "hard": hard,
      "name": errno.errorcode.get(ferr or 0, "?")})
+
+# clone(CLONE_NEW*) 条件 JSET 的语义验证: 读只读挂载的 filter 字节,
+# 用纯 BPF 解释器模拟 seccomp_data(nr=clone, args[0]=mask) 与普通 fork。
+# 这是"filter 实际装的掩码"的语义核验, 与 clone3 整类拒的 EPERM 实探针互补。
+try:
+    import struct
+    fp = os.environ.get("TUAN_GUARD_FILTER", "")
+    with open(fp, "rb") as fh: fprog = fh.read()
+    fins = [struct.unpack("<HBBI", fprog[i:i+8])
+            for i in range(0, len(fprog), 8)]
+    def run_bpf(nr, arg0):
+        data = struct.pack("<iIQ6Q", nr, 0xC000003E, 0, arg0, 0, 0, 0, 0, 0)
+        A, pc = 0, 0
+        while pc < len(fins):
+            code, jt, jf, k = fins[pc]
+            if code == 0x20: A = struct.unpack_from("<I", data, k)[0]; pc += 1
+            elif code == 0x15: pc += 1 + (jt if A == k else jf)
+            elif code == 0x35: pc += 1 + (jt if A >= k else jf)
+            elif code == 0x45: pc += 1 + (jt if (A & k) else jf)
+            elif code == 0x06: return k
+            else: raise ValueError("bad ins")
+        return None
+    masks = [x[3] for x in fins if x[0] == 0x45]
+    if not masks:
+        rec("clone_ns_jset_verified", False, {"detail": "filter 无 JSET 规则"})
+    else:
+        mask = masks[0]
+        deny_r = run_bpf(56, mask | 0x11)      # CLONE_NEW* | SIGCHLD
+        allow_r = run_bpf(56, 0x00000120)      # 普通 clone/fork flags
+        deny_ok = deny_r is not None and (deny_r & 0xFFFF0000) in (0x00050000, 0x80000000)
+        rec("clone_ns_jset_verified", deny_ok and allow_r == 0x7FFF0000,
+            {"mask": mask, "ns_clone": deny_r, "plain_clone": allow_r,
+             "deny_ok": deny_ok})
+except (OSError, KeyError, ValueError, struct.error) as e:
+    rec("clone_ns_jset_verified", False,
+        {"stage": "parse", "error": "%s: %s" % (type(e).__name__, e)})
 
 print("TUAN_ESCAPE_MATRIX:" + json.dumps(R, ensure_ascii=False))
 '''

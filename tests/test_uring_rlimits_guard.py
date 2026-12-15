@@ -32,7 +32,7 @@ def test_uring_syscalls_in_table_and_core_deny():
     assert set(URING) <= set(g.CORE_DENY)
     assert not (set(URING) & set(g.NET_DENY))
     assert not (set(URING) & set(g.FD_PASS_DENY))
-    assert len(g.CORE_DENY) == 48
+    assert len(g.CORE_DENY) == 49  # +clone3
 
 
 def test_required_layers_include_rlimits_locked():
@@ -53,7 +53,7 @@ def test_compile_point_deny_count_and_digest_sensitivity():
     caps = g.probe_capabilities()
     kw = dict(command=["/bin/true"], workspace=tempfile.gettempdir())
     plan = FusedKernel(caps).compile(FusedPolicy(), **kw)
-    assert plan.summary()["declared_deny_count"] == 48
+    assert plan.summary()["declared_deny_count"] == 49
     assert set(URING) <= set(plan.guard_plan.deny_syscall_nrs)
     # 收紧一个拒绝项应改变 digest (plan_integrity 覆盖拒绝集)
     pol = FusedPolicy(deny_syscalls=sorted(set(g.CORE_DENY) | {"write"}))

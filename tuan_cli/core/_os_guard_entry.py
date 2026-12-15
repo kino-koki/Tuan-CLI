@@ -632,6 +632,83 @@ def _check_x32_abi(plan: dict) -> dict:
                        if ok else f"x32 规则复核失败: {reason}")}
 
 
+def _check_clone_ns(plan: dict) -> dict:
+    """clone(CLONE_NEW*) 条件拒绝: 复核只读挂载的 filter 字节含 JSET 规则。
+
+    ``clone`` 是 fork 的实现不能整类拒, 但带 CLONE_NEWUSER/NEWNS/NEWPID/
+    NEWNET/... 的调用可能被用来在沙箱内再建 namespace 做纵深逃逸。
+    build_bpf 的 ``clone_flags_deny`` 块用 ``JSET`` 判 args[0] 的
+    CLONE_NEW* 位并跳到拒绝动作; 本层在沙箱内解析实际挂载的 filter 字节,
+    核验:
+
+      * 存在 ``JEQ clone_ns_nr`` 且其 jt 指向 LD(args[0]) 指令；
+      * 该块含 ``JSET clone_new_flags``（掩码与 plan 一致）；
+      * JSET 的 jt 落到拒绝类 RET, jf 落到 ALLOW RET。
+
+    **不真发 clone**: clone 是进程创建 syscall, 一旦规则失效就会真的产生
+    子进程, 不适合当自检探针。clone3 的整类拒绝与 unshare/setns 的拒绝
+    已由 ``deny_syscalls_verified`` 做真实 EPERM 实探针, 本层只证明
+    "JSET 条件规则的字节确实进了这次执行", 不冒充已发过 clone 探针。
+    """
+    import hashlib
+    import struct
+    path = os.environ.get("TUAN_GUARD_FILTER", "")
+    if not path:
+        return {"ok": False, "detail": "未挂载 filter 字节, 无法复核 clone 规则"}
+    try:
+        with open(path, "rb") as f:
+            prog = f.read()
+    except OSError as exc:
+        return {"ok": False, "detail": f"filter 字节不可读: {exc}"}
+    if len(prog) % 8:
+        return {"ok": False, "detail": "filter 字节长度非 8 的倍数"}
+    ins = [struct.unpack("<HBBI", prog[i:i + 8])
+           for i in range(0, len(prog), 8)]
+    JEQ_K, JSET_K, LD_W_ABS, RET_K = 0x15, 0x45, 0x20, 0x06
+    OFF_ARG0_LO, SECCOMP_RET_ERRNO = 16, 0x00050000
+    ALLOW = 0x7FFF0000
+    nr, mask = int(plan.get("clone_ns_nr", 0)), int(plan.get("clone_new_flags", 0))
+    reason = ""
+    ok = False
+    jset_idx = -1
+    if not nr or not mask:
+        reason = "plan 未声明 clone_ns_nr / clone_new_flags"
+    else:
+        branches = [(i, x) for i, x in enumerate(ins)
+                    if x[0] == JEQ_K and x[3] == nr]
+        if not branches:
+            reason = f"filter 中无 JEQ(clone={nr}) 分支"
+        else:
+            i, x = branches[0]
+            tgt = i + 1 + x[1]
+            if tgt >= len(ins) or ins[tgt] != (LD_W_ABS, 0, 0, OFF_ARG0_LO):
+                reason = f"JEQ(clone) 跳转目标 {tgt} 不是 LD(args[0])"
+            else:
+                js = [(j, y) for j, y in enumerate(ins[tgt:tgt + 4], start=tgt)
+                      if y[0] == JSET_K]
+                if not js or js[0][1][3] != mask:
+                    reason = "clone 块无 JSET 或掩码与 plan 不一致"
+                else:
+                    jset_idx, y = js[0]
+                    jt_tgt = jset_idx + 1 + y[1]
+                    jf_tgt = jset_idx + 1 + y[2]
+                    if jt_tgt >= len(ins) or ins[jt_tgt][0] != RET_K or \
+                            (ins[jt_tgt][3] & 0xFFFF0000) not in (
+                                SECCOMP_RET_ERRNO, 0x80000000):
+                        reason = f"JSET jt 目标 {jt_tgt} 不是拒绝类 RET"
+                    elif jf_tgt >= len(ins) or ins[jf_tgt][3] != ALLOW:
+                        reason = f"JSET jf 目标 {jf_tgt} 不是 ALLOW"
+                    else:
+                        ok = True
+    return {"ok": ok, "clone_nr": nr, "flags_mask": mask,
+            "jset_index": jset_idx, "instructions": len(ins),
+            "mounted_sha256": hashlib.sha256(prog).hexdigest(),
+            "probe_skipped": "clone 会真实创建进程, 不做自检探针; "
+                             "clone3/unshare/setns 由 deny_syscalls_verified 实探针",
+            "detail": ("JSET(CLONE_NEW*) 条件拒绝规则与 plan 一致"
+                       if ok else f"clone ns 规则复核失败: {reason}")}
+
+
 def _check_fd_pass(plan: dict) -> dict:
     """SCM_RIGHTS fd 传递面: 整类 syscall 必须被内核拒绝。
 
@@ -700,6 +777,7 @@ def main() -> int:
         checks["plan_integrity"] = _check_plan_integrity(plan)
         checks["deny_syscalls_verified"] = _check_deny_syscalls(plan)
         checks["x32_abi_blocked"] = _check_x32_abi(plan)
+        checks["clone_ns_blocked"] = _check_clone_ns(plan)
         checks["readonly_root"] = _check_readonly_root()
         fs_axis = _check_fs_axis(plan)
         checks["fs_readonly" if fs_mode == "read-only" else "workspace_writable"] = fs_axis

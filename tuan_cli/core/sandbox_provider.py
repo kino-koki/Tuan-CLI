@@ -339,16 +339,23 @@ class HardenedBwrapSandbox(SandboxProvider):
             # 同一份字节既装进 --seccomp FD, 也只读挂载给 guard entry 复核:
             # 沙箱内看不到已安装的 filter, 但能核验"宿主生成的这份"确实含
             # x32 JGE 规则且跳到拒绝动作; provider 再比对两侧 sha256。
+            # clone(56) 单独加入 filter 编号集以启用 JSET 条件块, 但**不**
+            # 进 plan.deny_syscalls: 普通 fork 仍须放行, 只拒 CLONE_NEW* 位。
+            filter_nrs = guard.names_to_numbers(deny)
+            clone_nr = guard.SYSCALL["clone"]
+            if clone_nr not in filter_nrs:
+                filter_nrs = sorted(set(filter_nrs) | {clone_nr})
             prog_main = guard.build_bpf(
-                guard.names_to_numbers(deny), arch_const=arch_const,
-                socket_domain_deny=proxy_in_main)
+                filter_nrs, arch_const=arch_const,
+                socket_domain_deny=proxy_in_main, clone_flags_deny=True)
             filter_path = os.path.join(plan_dir, "filter.bpf")
             with open(filter_path, "wb") as _ff:
                 _ff.write(prog_main)
             os.chmod(filter_path, 0o444)
             f1, fd1 = guard.open_bpf_file(
-                guard.names_to_numbers(deny), arch_const=arch_const,
-                socket_domain_deny=proxy_in_main, prog=prog_main)
+                filter_nrs, arch_const=arch_const,
+                socket_domain_deny=proxy_in_main, clone_flags_deny=True,
+                prog=prog_main)
             files.append(f1); fds.append(fd1)
             if not profile.network and caps.add_seccomp_fd:
                 f2, fd2 = guard.open_bpf_file(

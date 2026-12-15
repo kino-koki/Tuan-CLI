@@ -33,8 +33,8 @@ def test_default_plan_declares_fsize_explicitly():
     assert plan.rlimits["fsize"] == 256 * 1024 * 1024
     assert "resource_limits_effective" in plan.required_layers
     assert "rlimits_locked" in plan.required_layers
-    # 拒绝集不受本轮影响, 仍是 48 个单一真值
-    assert len(plan.deny_syscalls) == 48
+    # 拒绝集单一真值: 49 个 (含 clone3 整类拒)
+    assert len(plan.deny_syscalls) == 49
 
 
 def test_required_layers_include_resource_effectiveness_on_all_axes():

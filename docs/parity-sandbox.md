@@ -18,11 +18,11 @@
 | 文件系统策略轴 | 读写分区 | read-only / workspace-write / danger-full-access | 双轴取最严 + 挂载层语义 + 实写探针 | 已超越 |
 | 权限策略轴 | permission modes / 域名白名单 | approvals | 与 Codex FS 轴融合编译, 单向收紧 | 已对齐 |
 | 网络策略 | 代理 + 域名白名单(用户态可绕过) | 开关式默认禁网 | 禁网: netns + syscall filter; 白名单: 条件 seccomp 阻断非 AF_UNIX 直连 + 整类拒 fd 传递, **且白名单轴仍隔离 netns** | 已超越 |
-| 危险 syscall 拒绝 | 部分 | seccomp | 48 个声明拒绝逐一实探针 EPERM (含 io_uring 三件套); x32/负 nr 高位由 JGE 整类拒; filter 字节只读挂载 + 跨源 sha256 核验; rlimits 设过/不可放宽/内核真实拒绝三重证实 | 已超越 |
+| 危险 syscall 拒绝 | 部分 | seccomp | 49 个声明拒绝逐一实探针 EPERM (含 io_uring 三件套 + clone3); x32/负 nr 高位由 JGE 整类拒; clone(CLONE_NEW*) 由 JSET 条件拒而普通 fork 放行; filter 字节只读挂载 + 跨源 sha256 核验; rlimits 三重证实 | 已超越 |
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 15 层 / 白名单轴 16 层自检 + 双姿态全强制矩阵(禁网 60 / 白名单 62 项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 16 层 / 白名单轴 17 层自检 + 双姿态全强制矩阵(禁网 62 / 白名单 64 项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + JSET 条件规则语义核验 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -234,6 +234,36 @@ ABI confusion; 这里把防护做成可核验的证据链:
 禁网轴 **60/60**、白名单轴 **62/62** 全强制项通过，0 信息项 /
 0 缺测项 / 0 逃逸；``filter_digest_match`` 仍 true，拒绝集 48 / 52 不变。
 ``tests/test_resource_axis_guard.py`` 6 项。
+
+## 本轮新增（clone 条件拒绝：JSET 语义 + clone3 整类拒）
+
+补上 namespace 纵深防御里最后一个开口，且不影响普通 fork：
+
+- ``clone`` 是 fork 的实现，不能整类进 denylist；但带
+  ``CLONE_NEWUSER/NEWNS/NEWPID/NEWNET/...`` 的调用可用来在沙箱内再建
+  namespace。``build_bpf`` 新增 ``clone_flags_deny`` 块，用 ``JSET`` 判
+  args[0] 的 CLONE_NEW* 位（掩码 ``0x7E020000``）并跳到拒绝动作；
+  普通 fork/clone 仍放行。单测用纯 BPF 解释器锁住"带位必拒、普通必放"，
+  以及与 ``socket_domain_deny`` 两个条件块共存的跳转布局。
+- ``clone3(435)`` 的 flags 藏在用户态 ``struct clone_args*`` 里，BPF
+  只看得到指针 → 整类进 ``CORE_DENY``（48 → 49），由
+  ``deny_syscalls_verified`` 真实实探针拿 EPERM。Docker/containerd
+  默认 seccomp 对 clone3 同样处理。
+- ``clone_ns_blocked`` 必需层：guard entry 在沙箱内解析只读挂载的 filter
+  字节，核验 ``JEQ(clone) → LD(args[0]) → JSET(掩码与 plan 一致) →
+  jt 落到拒绝类 RET / jf 落到 ALLOW``，掩码与编号纳入 ``plan_digest``；
+  provider 继续做 sha256 跨源比对。逃逸矩阵新增
+  ``clone_ns_jset_verified`` 项：用纯 BPF 解释器模拟
+  ``seccomp_data(nr=56, args[0]=mask|SIGCHLD)`` 与普通 flags，
+  只认实际挂载的 filter 字节语义。
+- **如实边界**：不真发 clone 做沙箱内探针（一旦规则失效会真创建进程）；
+  clone3 / unshare / setns 的整类拒由实探针承担，本层只证明 JSET 规则
+  的字节进了这次执行，不冒充已发过 clone 探针。
+
+本机实测：``sandbox fused`` 默认 **16 层证实 / 49 个拒绝 syscall**，
+白名单轴 **17 层 / 53 个**；filter 70 条指令、``clone_jset=1``、
+``filter_digest_match=true``；禁网轴 **62/62**、白名单轴 **64/64**
+全强制项通过。``tests/test_clone_ns_guard.py`` 10 项。
 
 ## 下一轮优先项（按安全收益排序）
 
