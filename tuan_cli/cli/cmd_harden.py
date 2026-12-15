@@ -211,7 +211,9 @@ def _status(args: Any) -> int:
         cfg = Config()
         sb = cfg.get("sandbox", {}) or {}
         enforce = bool(sb.get("enforce_required", True))
-        deny_net = bool((sb.get("resource", {}) or {}).get("deny_network_by_default", False))
+        from .._policy_defaults import DEFAULT_DENY_NETWORK_BY_DEFAULT
+        deny_net = bool((sb.get("resource", {}) or {}).get(
+            "deny_network_by_default", DEFAULT_DENY_NETWORK_BY_DEFAULT))
         allowed = sb.get("allowed_domains", []) or []
         strong: list[str] = [cast(str, b["name"]) for b in detect_backends()
                   if b.get("available") and b.get("name") != "local"]

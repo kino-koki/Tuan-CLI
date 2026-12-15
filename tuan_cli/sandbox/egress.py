@@ -25,8 +25,9 @@ env**：
 
 - 不实现真实 HTTP 转发代理进程，所以「出网代理注入真实密钥」未接线；
   :meth:`CredentialBroker.inject_headers` 是预留接口，默认 ``enabled=False``。
-- **不翻** ``deny_network_by_default`` 出厂默认（仍是 false）—— 那是
-  破坏性行为变更，前 13 轮明确承诺给迁移开关、需要显式迁移开关。
+- 出厂默认已翻为 ``deny_network_by_default=true``（P0-3），并配一次性
+  迁移开关 ``sandbox.resource.legacy_network_allow``；本模块不自行翻值，
+  只按传入的 verdict / policy 判定，避免第二真源。
 - 不把真实值写进日志 / repr / 异常 / 审计；只记键名与计数。
 
 许可与合规：纯本地实现，未复制任何 Anthropic 源码或资产。

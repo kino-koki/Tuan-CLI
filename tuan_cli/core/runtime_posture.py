@@ -35,7 +35,9 @@ def network_deny_enabled(cfg: Any | None = None) -> bool:
     try:
         if cfg is None: return False
         sb = cfg.get("sandbox", {}) or {}
-        return bool((sb.get("resource", {}) or {}).get("deny_network_by_default", False))
+        from .._policy_defaults import DEFAULT_DENY_NETWORK_BY_DEFAULT
+        return bool((sb.get("resource", {}) or {}).get(
+            "deny_network_by_default", DEFAULT_DENY_NETWORK_BY_DEFAULT))
     except Exception:
         return False
 

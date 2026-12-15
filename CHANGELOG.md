@@ -6,8 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## 版本策略 (Version Policy)
-- **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
-- **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
+
+版本升降遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)，
+见 [VERSION_POLICY.md](VERSION_POLICY.md) 与 `scripts/check_version_policy.py`
+（0.x 阶段破坏性变更升 MINOR、递增幅度不设数值上限）。本文件只记录变更内容，
+不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 

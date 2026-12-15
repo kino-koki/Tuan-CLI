@@ -498,7 +498,7 @@ WAVES: tuple[dict[str, str], ...] = (
     {"wave": "B1", "line": "B (超 Claude Code)", "target": "基线矩阵 + 详细计划 + hooks 默认 fail-closed 落地",
      "note": "本轮：CLAUDE_PARITY.md / parity_claude 包 / tuan claude parity / NOTICE 第 14 条"},
     {"wave": "B2", "line": "B (超 Claude Code)", "target": "OS 沙箱默认化 + 网络默认拒 + 凭据代理注入 + denyInsteadOfPrompting + worktree 逃逸证明",
-     "note": "最大落后项，属于破坏性行为变更，需逐项给迁移开关与真机验证。**部分落地**：首轮 4 个 gap 推进(2 aligned + 2 partial, §12)，收尾把 network_strict_allowlist 从 partial 推到 aligned、credential_masking 接上真实出网代理(§13)；os_sandbox 仍 gap、deny_network_by_default 出厂仍 false 未翻，B2 未全清"},
+     "note": "最大落后项，属于破坏性行为变更，需逐项给迁移开关与真机验证。**部分落地**：首轮 4 个 gap 推进(2 aligned + 2 partial, §12)，收尾把 network_strict_allowlist 从 partial 推到 aligned、credential_masking 接上真实出网代理(§13)；后续轮次把 deny_network_by_default 出厂翻为 true 并配 legacy_network_allow 一次性迁移开关；os_sandbox 仍 gap、B2 未全清"},
     {"wave": "B3", "line": "B (超 Claude Code)", "target": "7 个扩展 hook 事件 + updatedInput 校验 + 四型 hook 统一失败语义",
      "note": "每一步都保持默认 fail-closed"},
     {"wave": "B4", "line": "B (超 Claude Code)", "target": "CLAUDE.md 语义等价记忆 + @ 提及 + 技能完整性签名与权限域声明",

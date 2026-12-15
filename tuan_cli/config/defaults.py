@@ -15,6 +15,8 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, Dict
 
+from .._policy_defaults import DEFAULT_DENY_NETWORK_BY_DEFAULT
+
 import logging
 log = logging.getLogger(__name__)
 
@@ -692,7 +694,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "deny_unknown_shell": False,     # 未知信任且含 shell 的命令是否直接拒绝
         "allowed_domains": [],           # 域名白名单 (叠加 security.network; 空=不限制)
         "resource": {
-            "deny_network_by_default": False,   # 默认禁网: 含网络请求的命令改走无网隔离执行
+            # P0-3: 出厂即拒绝出网 (deny-by-default)。单一真源在
+            # tuan_cli/_policy_defaults.py, 别在这里手写布尔字面量。
+            "deny_network_by_default": DEFAULT_DENY_NETWORK_BY_DEFAULT,
+            # 一次性迁移开关: 旧用户显式置 true 时, Config 构造阶段把
+            # deny_network_by_default 翻回 false 并打弃用警告 (见 loader.py)。
+            "legacy_network_allow": False,
             "max_memory_mb": 0,                 # 强隔离内存上限 (MB, 0=不限; Windows Job Object 用默认 512)
             "max_timeout": 0,                   # 强隔离超时上限 (秒, 0=用调用方默认)
             "cpu_rate_pct": 50,                 # E3: Windows Job Object CPU 硬上限 (1..100)

@@ -16,6 +16,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from .._policy_defaults import DEFAULT_DENY_NETWORK_BY_DEFAULT
 from .verdict import Action, Payload, SEV, Verdict, deny, confirm, isolate
 
 log = logging.getLogger(__name__)
@@ -453,12 +454,15 @@ class ResourceFilter:
     def __init__(
         self,
         *,
-        deny_network_by_default: bool = False,
+        deny_network_by_default: bool | None = None,
         max_memory_mb: int = 0,
         max_timeout: float = 0.0,
         isolate_copy_threshold: str = "high",
     ) -> None:
-        self._deny_net = deny_network_by_default
+        # None = 未显式指定 → 出厂单一真源 (P0-3 翻默认时不会漏掉无参实例化)
+        self._deny_net = (DEFAULT_DENY_NETWORK_BY_DEFAULT
+                          if deny_network_by_default is None
+                          else deny_network_by_default)
         self._mem = max_memory_mb
         self._timeout = max_timeout
         self._copy_threshold = isolate_copy_threshold
@@ -616,7 +620,8 @@ def build_chain(policy: Optional[dict[str, Any]] = None) -> SandboxFilterChain:
     return SandboxFilterChain(
         trust=TrustFilter(deny_unknown_shell=bool(policy.get("deny_unknown_shell", False))),
         resource=ResourceFilter(
-            deny_network_by_default=bool(resource.get("deny_network_by_default", False)),
+            deny_network_by_default=bool(resource.get(
+                "deny_network_by_default", DEFAULT_DENY_NETWORK_BY_DEFAULT)),
             max_memory_mb=int(resource.get("max_memory_mb", 0) or 0),
             max_timeout=float(resource.get("max_timeout", 0) or 0),
             isolate_copy_threshold=resource.get("isolate_copy_threshold", "high"),

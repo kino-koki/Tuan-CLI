@@ -9,6 +9,7 @@
 | [QUICKSTART.md](QUICKSTART.md) | 三步上手、决策树、常见问题 |
 | [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（由契约脚本生成，勿手改） |
 | [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围与 deprecation 流程 |
+| [NAMING.md](NAMING.md) | 旧名 → 现名权威映射表（命令 / 包名 / 配置目录 / 仓库） |
 | [effects.md](effects.md) | 按后果判定的效应层 |
 | [DOC_ALIGNMENT.md](DOC_ALIGNMENT.md) | **文档 ↔ 代码对齐报告**（由 `scripts/check_doc_alignment.py --emit` 生成） |
 | [WEB_FRONTEND_FIXES.md](WEB_FRONTEND_FIXES.md) | 官方默认 Web 前端窄屏视口撑破与未定义变量修复（与预览原型分开） |
@@ -19,6 +20,7 @@
 | [skills-split.md](skills-split.md) | 内置技能拆分：系统必要提示词与运行时引擎保留清单、95 个可选技能迁入独立仓库的依据 |
 | [depth-hardening.md](depth-hardening.md) | 从广度到深度：浅层实现 AST 诊断口径、OTLP 重放 / 本地模型旁听 / CDP 导航历史三处真实实现与证据 |
 | [perf-cold-start.md](perf-cold-start.md) | 冷启动/加载性能：2.65s→0.33s（`--version`）的导入链优化、静态命令注册表、`--version` 极速通道、共享 parser 与防退化门禁 |
+| [hardening-guide-round.md](hardening-guide-round.md) | 技术性错误清单 → 本轮完善对照：出厂默认禁网、版本/历史/命名口径、BLE001 预算门禁，及明确未做项与原因 |
 
 ## 治理 / 可信度
 

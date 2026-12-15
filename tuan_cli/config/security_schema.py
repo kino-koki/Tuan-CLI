@@ -222,8 +222,8 @@ def validate_security_config(config: Any) -> tuple[list[str], list[str]]:
                         res.get("deny_network_by_default"))
             if res.get("deny_network_by_default") is False:
                 warnings.append(
-                    "sandbox.resource.deny_network_by_default=false (出厂默认值; "
-                    "生产/托管部署建议开启, 见 SECURITY_BASELINE.md §3.2)")
+                    "sandbox.resource.deny_network_by_default=false (显式降级为默认允许出网, "
+                    "出厂默认为 true; 见 SECURITY_BASELINE.md §3.2)")
             for key in ("max_memory_mb", "max_timeout"):
                 val = res.get(key)
                 if val is None:
