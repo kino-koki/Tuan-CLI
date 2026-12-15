@@ -133,6 +133,63 @@ SDK 返回 dict 形态或畸形项时整个 `run_loop` 直接崩。
 （`py_lines 295044→295163`、`test_files 579→580`，漂移仍 0），
 `failopen_inventory --check` 未解释命中 0。
 
+## 三之三、第三轮：ACP 协议体系与 MCP 结果分类
+
+前两轮集中在遥测、效应层、浏览器、arch 桥、专家 CLI。这轮换到
+**ACP / MCP 两套互操作体系**，同样先定位"有协议外形、无可靠闭环"的点。
+
+### 6. ACP 简版 server 的权限握手（`acp/server.py`）
+
+`_confirm` 用 `ev.wait()` 无超时；`_handle_update` 对**任何** update 类型、
+错的 `toolCallId`、重复回执都回 `{}` 成功。两个缺陷叠加：IDE 崩溃或回执
+丢失时 agent 线程永久挂死，客户端却以为权限已受理；`cancel` 只调
+`agent.cancel()`，不释放等待中的握手。
+
+现在：
+- `permission_timeout`（默认 300s，可注入小值）给 `ev.wait` 加墙钟上限，
+  超时 pop pending、按**拒绝**处理、广播 `permission_update: timeout` 并计数；
+- `_handle_update` 只认 `permission_response`：未知类型 / 缺 `toolCallId`
+  回 `-32602`，无 pending 回 `-32000` 并记 `unmatched`，未知 decision
+  保守归 `denied` 并记 `invalid_decision`；批准语义用单一集合；
+- `_handle_cancel` 与主循环 `finally` 都调 `_release_pending_permissions`，
+  EOF 时不留悬挂等待者；`permission_stats()` 给出 6 项可诊断计数。
+
+### 7. ACP 完整版 server 的反向 RPC（`runtime/acp/server.py`）
+
+`request_permission` / `elicitation_create` 直接 `await fut`，无超时；
+`serve()` 退出也不释放 `_pending`，悬挂 future 一直留着；`session/cancel`
+只取消会话，不放开该会话正在等 IDE 回执的协程。
+
+现在抽出 `_await_reverse_rpc`：`asyncio.wait_for` 带 `rpc_timeout`
+（默认 300s），超时向客户端发 `$/cancel_request`、抛可读 RuntimeError
+（由 interaction_bridge 兜底 rejected），并清 pending；
+`_pending_sessions` 记录 rid→sessionId，`session/cancel` 精确释放该会话，
+`serve()` 的 finally 全释放；`rpc_stats()` 暴露
+`timeouts/released/pending`。正常响应路径与鉴权契约不变。
+
+### 8. MCP 畸形结果分类（`runtime/mcp/errors.py` 等）
+
+`is_mcp_malformed_result_error()` 恒 `return False` 且全仓无调用点；
+`result_to_output` 直接迭代 `result.content`，畸形值会被静默折叠成
+"空输出"当成功；两个 client 的 `tools/call` 把非 list 的 `content`
+逐字符喂给 `from_dict`，同样静默产出怪结果。
+
+现在：`McpMalformedResultError`（code `mcp.malformed_result`）成为真实类型，
+分类函数按 isinstance 判定；HTTP/stdio client 拒绝非 list content；
+`result_to_output` 校验 result/content/isError/meta 四类形状。
+因为 `is_mcp_transport_failure` 只认 Connection/Transport 两类，畸形结果
+**不会被误当断线重连** —— 已用 `_retry_after_reconnect` 回归锁定
+`reconnect` 调用 0 次。
+
+### 证据（第三轮）
+
+新增 `tests/test_acp_handshake_depth.py`（19 项：超时拒绝/广播、未知类型、
+缺 id、错 id 保留 pending、非法决策、重复回执、cancel/EOF 释放、
+两套 server 的正常响应路径、按 session 精确释放、`$/cancel_request` 帧）
+与 `tests/test_mcp_result_classification.py`（10 项：分类语义、
+不误触重连、7 组畸形形状、合法结果、两个 client）。
+ACP 既有 4 个测试文件、MCP 既有 6 个测试文件同批复跑全绿。
+
 ## 四、如实保留的边界
 
 - `LocalModelAdvisor` 只有在本机确实装了 `onnxruntime`（或注入

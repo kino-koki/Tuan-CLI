@@ -27,6 +27,7 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 from . import version as _version
 from .codec import (
     CANCEL_REQUEST_NOTIFICATION,
+    encode_cancel_request,
     encode_error,
     encode_notification,
     encode_request,
@@ -98,6 +99,7 @@ class AcpServer(AcpConn):
         auth_methods: Optional[list[dict[str, Any]]] = None,
         workspace: str = ".",
         auth_secret: Optional[str] = None,
+        rpc_timeout: float = 300.0,
     ) -> None:
         self._agent_provider = agent_provider
         self._agent_info = agent_info or {"name": "tuan_cli", "version": "0.0.0"}
@@ -111,6 +113,17 @@ class AcpServer(AcpConn):
         self._req_id = 0
         self._pending: dict[Any, asyncio.Future[dict[str, Any]]] = {}
         self._writer: Any = None
+        # 反向 RPC (request_permission / elicitation_create) 不能无限等:
+        # 客户端丢响应会让 prompt 协程永久挂住。超时按失败抛出, 由
+        # interaction_bridge 兜底为 rejected, 并向客户端发 $/cancel_request。
+        try:
+            self._rpc_timeout = max(0.01, float(rpc_timeout))
+        except (TypeError, ValueError):
+            self._rpc_timeout = 300.0
+        self._rpc_timeouts = 0
+        self._rpc_released = 0
+        # rid -> sessionId: session/cancel 只释放该会话的悬挂反向 RPC
+        self._pending_sessions: dict[Any, str] = {}
 
         # server 自身即AcpConn（反向 RPC 的对端是 client）。把它交给 bridge，
         # 权限请求才能真正下发到 IDE 客户端 —— 否则 bridge 拿不到连接，
@@ -121,6 +134,56 @@ class AcpServer(AcpConn):
                 binder(self, "")
             except Exception as exc:  # noqa: BLE001 - 绑定失败不阻断启动（权限将走拒绝）
                 log.warning("AcpServer.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+    # ============================================================ 反向 RPC 有界等待
+    async def _await_reverse_rpc(self, rid: Any, fut: asyncio.Future,
+                                 method: str) -> dict[str, Any]:
+        """等客户端回执, 带墙钟上限; 超时显式通知客户端取消并抛错。"""
+        try:
+            return await asyncio.wait_for(fut, self._rpc_timeout)
+        except asyncio.TimeoutError as exc:
+            self._rpc_timeouts += 1
+            try:
+                await self._write(encode_cancel_request(rid))
+            except Exception as write_exc:  # noqa: BLE001 - 通知失败不掩盖超时事实
+                self.log.debug("cancel_request 通知失败: %s", write_exc)
+            raise RuntimeError(
+                f"{method} timed out after {self._rpc_timeout:g}s") from exc
+        finally:
+            self._pending.pop(rid, None)
+            self._pending_sessions.pop(rid, None)
+
+    def _release_all_pending(self, reason: str,
+                             session_id: Optional[str] = None) -> int:
+        """释放等待中的反向 RPC, 不留悬挂 future。
+
+        ``session_id`` 给定时只释放该会话的 (session/cancel); 不给定时
+        全释放 (EOF / 主循环退出)。
+        """
+        if session_id is None:
+            pending = list(self._pending.items())
+            self._pending.clear()
+            self._pending_sessions.clear()
+        else:
+            pending = [(rid, fut) for rid, fut in self._pending.items()
+                       if self._pending_sessions.get(rid) == session_id]
+            for rid, _ in pending:
+                self._pending.pop(rid, None)
+                self._pending_sessions.pop(rid, None)
+        self._rpc_released += len(pending)
+        for rid, fut in pending:
+            if not fut.done():
+                fut.set_result({
+                    "jsonrpc": "2.0", "id": rid,
+                    "error": {"code": -32800, "message": reason},
+                })
+        return len(pending)
+
+    def rpc_stats(self) -> dict[str, int]:
+        """反向 RPC 可诊断统计 (不参与裁决)。"""
+        return {"timeouts": self._rpc_timeouts,
+                "released": self._rpc_released,
+                "pending": len(self._pending)}
 
     # ============================================================ AcpConn 实现
     async def session_update(self, notification: dict[str, Any]) -> None:
@@ -138,16 +201,14 @@ class AcpServer(AcpConn):
         loop = asyncio.get_event_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[rid] = fut
+        self._pending_sessions[rid] = session_id
         await self._write(
             encode_request(
                 rid, SESSION_REQUEST_PERMISSION,
                 {"sessionId": session_id, "options": list(options), "toolCall": tool_call},
             )
         )
-        try:
-            resp = await fut
-        finally:
-            self._pending.pop(rid, None)
+        resp = await self._await_reverse_rpc(rid, fut, SESSION_REQUEST_PERMISSION)
         if resp.get("error") is not None:
             raise RuntimeError(f"request_permission error: {resp['error']}")
         return resp.get("result", {}) or {}
@@ -168,6 +229,7 @@ class AcpServer(AcpConn):
         loop = asyncio.get_event_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[rid] = fut
+        self._pending_sessions[rid] = session_id
         schema: dict[str, Any] = (
             {
                 "type": "object",
@@ -191,10 +253,7 @@ class AcpServer(AcpConn):
                 {"sessionId": session_id, "message": message, "schema": schema},
             )
         )
-        try:
-            resp = await fut
-        finally:
-            self._pending.pop(rid, None)
+        resp = await self._await_reverse_rpc(rid, fut, ELICITATION_CREATE)
         if resp.get("error") is not None:
             raise RuntimeError(f"elicitation_create error: {resp['error']}")
         return resp.get("result", {}) or {}
@@ -219,6 +278,7 @@ class AcpServer(AcpConn):
                     and (frame.get("result") is not None or frame.get("error") is not None)
                 ):
                     fut = self._pending.pop(frame["id"], None)
+                    self._pending_sessions.pop(frame["id"], None)
                     if fut is not None and not fut.done():
                         fut.set_result(frame)
                     continue
@@ -228,6 +288,7 @@ class AcpServer(AcpConn):
                     self._handle_notification(frame)
         finally:
             self._writer = None
+            self._release_all_pending("server_exit")
 
     async def serve_stdio(self) -> None:
         """通过真正的 stdin/stdout 运行（asyncio 管道 + console 重定向 stderr）。"""
@@ -434,10 +495,14 @@ class AcpServer(AcpConn):
         acp = self._sessions.get(sid)  # type: ignore[arg-type]  # sid 缺失时返回 None
         if acp is not None:
             acp.cancel()
+        # 同时放开该会话正在等 IDE 回执的权限/elicitation, 否则协程仍挂住
+        if sid is not None:
+            self._release_all_pending("cancelled", session_id=sid)
 
     def _h_cancel_request(self, params: dict[str, Any]) -> None:
         rid = params.get("requestId")
         fut = self._pending.pop(rid, None) if rid is not None else None
+        self._pending_sessions.pop(rid, None)
         if fut is not None and not fut.done():
             fut.set_result({
                 "jsonrpc": "2.0", "id": rid,

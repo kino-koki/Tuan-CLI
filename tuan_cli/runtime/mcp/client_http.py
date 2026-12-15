@@ -17,7 +17,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from ... import _http as httpx  # 零依赖传输层 (stdlib 实现 httpx 表面)
 from .config import build_remote_headers
-from .errors import McpConnectionError, McpError, McpTimeoutError
+from .errors import (McpConnectionError, McpError, McpMalformedResultError,
+                     McpTimeoutError)
 from .types import (
     MCPClient,
     MCPContentBlock,
@@ -144,6 +145,8 @@ class HttpMcpClient:
         if not isinstance(result, dict):
             result = {}
         content = result.get("content", []) or []
+        if not isinstance(content, list):
+            raise McpMalformedResultError("MCP tools/call content must be a list")
         blocks = [MCPContentBlock.from_dict(b) for b in content]
         return MCPToolResult(
             content=blocks,
