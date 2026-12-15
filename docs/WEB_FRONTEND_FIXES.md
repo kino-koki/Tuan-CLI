@@ -1,5 +1,8 @@
 # 官方默认 Web 前端：窄屏视口撑破与死变量修复
 
+> 状态注：本文记录的初版拼装实现与 `TUAN_WEB_PREVIEW` 开关已整体下线，
+> 默认前端改为 `docs/preview` 转正后的设计稿；本文仅作历史留档。
+
 > 范围说明：本文针对 **`frontend.py` 默认拼装的官方前端**
 > （`_frontend_head.py` / `_frontend_body.py` / `_frontend_script.py` +
 > `assets/tuan-web.css`），与 `TUAN_WEB_PREVIEW=1` 才启用的

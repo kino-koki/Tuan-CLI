@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
-"""tuan web — 本地 Web 工作台 (DeepSeek-harness 风格)。
+"""tuan web / tuan webphone — 横屏与竖屏两个本地 Web 工作台。
 
 PowerShell / CMD / 终端空窗口里直接敲 ``tuan web`` 即可**一步呼出**工作台:
 认出已在跑的实例 -> (没有才) 构建运行时、挑空闲端口、起服务 -> 自动打开
 默认浏览器 -> 打印横幅。不需要先进 TUI 输 ``/web``, 也不用手动复制 URL。
 
-    tuan web                       # 8090 (占用则顺延), 自动开浏览器
+    tuan web                       # 横屏/桌面版, 8090, 自动开浏览器
+    tuan webphone                  # 竖屏手机版, 8091, 自动开浏览器
     tuan web --port 0              # 让系统随机分配端口
     tuan web --no-open             # 只起服务, 不弹浏览器 (远程/CI)
     tuan web --no-reuse            # 已有实例也强制另起一个
     tuan web --host 0.0.0.0        # 非回环会打显著安全告警, 横幅地址自动换回环
 
 模型无关, 复用 create_agent 运行时; 服务纯标准库, 断网可用。
-本模块只处理 CLI 启动体验, **不改动任何前端页面与 API 契约**。
+两个入口各起一份独立页面与端口, 互不复用; 本模块只处理 CLI 启动体验,
+**不改动任何前端页面与 API 契约**。
 """
 from __future__ import annotations
 
@@ -36,7 +38,17 @@ def build_kernel(*a: Any, **k: Any) -> Any:
 
 
 def cmd_web(args: Any) -> int:
-    """启动本地 Web 工作台, 并自动在浏览器呼出。"""
+    """tuan web — 横屏/桌面工作台 (frontend=desktop)。"""
+    return _launch(args, variant="desktop")
+
+
+def cmd_webphone(args: Any) -> int:
+    """tuan webphone — 竖屏手机工作台 (frontend=phone)。"""
+    return _launch(args, variant="phone")
+
+
+def _launch(args: Any, variant: str) -> int:
+    """启动一份独立工作台, 并自动在浏览器呼出。"""
     from ..web.launcher import (
         DEFAULT_PORT,
         auto_open_disabled,
@@ -103,7 +115,10 @@ def cmd_web(args: Any) -> int:
     model_label = f"{provider}/{model}"
 
     # ---- 4. 横幅备注: 把「为什么不是我以为的那个端口」讲清楚 ----
-    notes: list[str] = []
+    notes: list[str] = [
+        "入口    " + ("横屏/桌面工作台 · tuan web (/web)" if variant == "desktop"
+                    else "竖屏手机工作台 · tuan webphone (/webphone)"),
+    ]
     if requested and port != requested:
         notes.append(f"端口    请求 {requested} 已占用, 自动顺延到 {port}")
     if is_wildcard_host(host):
@@ -118,6 +133,7 @@ def cmd_web(args: Any) -> int:
         host=host, port=port,
         model_label=model_label,
         engine_label=f"tuan_cli v{__version__}",
+        frontend=variant,
     )
 
     def _report_browser(ok: bool, reason: str) -> None:

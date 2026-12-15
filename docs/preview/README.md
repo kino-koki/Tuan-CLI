@@ -9,12 +9,16 @@
 **2. 接真实 Agent（推荐）**：
 
 ```bash
-TUAN_WEB_PREVIEW=1 tuan web
+tuan web              # 横屏/桌面版, 8090; TUI 内等价 /web
+tuan webphone         # 竖屏手机版, 8091; TUI 内等价 /webphone
 ```
 
-`frontend.py` 仅在设置该环境变量时改用 `tuan_cli/web/_frontend_preview.py` 里的
-`PREVIEW_FRONTEND_HTML`；不设置时仍是 `_frontend_head.py` + `_frontend_body.py` +
-`_frontend_script.py` 的逐字节拼接，默认行为零变化。
+该原型已转正为默认实现：`frontend.py` 直接导出 `_frontend_preview.py` 的
+`PREVIEW_FRONTEND_HTML`（`FRONTEND_HTML` 兼容名不变），竖屏版另由
+`_frontend_phone.py` 提供。`WebServer(frontend=...)` 在 `desktop` / `phone`
+两页间选页；初版 `_frontend_head.py` + `_frontend_body.py` +
+`_frontend_script.py` 的拼接实现、`assets/tuan-web.css` 与
+`TUAN_WEB_PREVIEW` 开关均已移除。
 
 页面由 `/` 下发，响应自带 `Set-Cookie: tuan_api=...; HttpOnly; SameSite=Lax`，
 因此所有 `/api/*` 用 `credentials:'same-origin'` 自动携带令牌；POST 的 Origin 与
@@ -34,7 +38,7 @@ Host 同源校验天然满足。无需手填 token，也不支持跨源 `?api=` 
 `/api/teamsandbox/*`、`/api/office/*` 共
 若干端点**并未注册在 `web/server.py`**，也不在 `bench/api-contract.json` 的
 95 端点冻结面里；它们由预览层的同源扩展服务提供（验证时由按同协议实现的
-mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `TUAN_WEB_PREVIEW=1 tuan web` 不会提供这些端点**；要转正需显式扩 `server.py` 的分派、
+mock 服务直接调用 `tuan_cli.*` 模块生成响应）。**直接跑 `tuan web` 不会提供这些端点**；要转正需显式扩 `server.py` 的分派、
 `--update` 推进契约基线并走 deprecation 流程。`/api/effort` 同理不在 95 端点
 清单内，属于预览层控制约定。
 
@@ -201,9 +205,19 @@ HTML 内联 style 与 JS 动态文件树的 22px 层级缩进也收敛到 `--sp-
 
 ## 设计
 
-- 原版 **TUAN 呼吸粒子**在桌面与手机统一一套：canvas 采样字形像素，各自围绕锚点
-  呼吸脉动，鼠标靠近被推开、移开弹簧回位，手指滑动留 260ms 尾迹。手机只做等比
-  缩放与开销控制（DPR 上限 1.5、隐藏页暂停 rAF），不换形态与时间轴。
+- **v14 减法**：欢迎屏的背景彩色光斑 (`.ambient`)、WebGL 焦散光晕 (`.flux`)
+  与大写 TUAN 呼吸粒子画布 (`#tuan-canvas`) 已从 DOM 中摘除，换一枚静态衬线
+  排版字标；相关初始化路径靠守卫 early-return，不再有 rAF / WebGL 空转。
+  原型期的粒子算法与光斑记录见本节历史说明，仅作留档，不是当前实现。
+- **v17 字标重做**：参考 Claude Code 桌面端「一个文字层级 + 一个输入框」，
+  进一步删掉 `#welcome::before` 的 50px / .18em / 26% 不透明水印与
+  `::after` 发丝线，把 TUAN 收成 14px / .04em / 实色的衬线徽章，由
+  3px 雕版方框 + 玻璃面 + 新拟物阴影承托；`#welcome` 改自适应高度，
+  一次压掉历史累加的五档固定高度。
+- **v18 只有粒子**：按需求把 TUAN 呼吸粒子点阵请回来，撤掉 v17 的
+  3px 方框徽章；`.ambient` / `.flux` / `.grain` / 暖纸水渍底与位移折射
+  滤镜保持下线，粒子直接落在暖纸底上，背后没有任何羽化场或折射源。
+  `prefers-reduced-motion` 仍降级为静态字标。
 - 液态玻璃作「面」，新拟物双阴影作「控件」，去掉竖向高亮条、三点思考动画、
   评分条、圆形头像、气泡尖角等对话模板语汇。
 - 档位使用仓库真名：`/approvals` 三档、`/mode` 四档（L0/L2/L3/L4）、

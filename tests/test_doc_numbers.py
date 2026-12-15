@@ -35,7 +35,7 @@ def test_doc_numbers_are_consistent() -> None:
     assert data["truth"]["models"] >= 1100
     assert data["problems"] == []
     # 版本 / 历史快照 / 旧口径也纳入同一核对器 (防止再出现 0.3.3/0.5.0/0.5.5 漂移)
-    assert data["truth"]["subcommands"] == 93  # 顶层核心子命令 (排除 __ 内部命令与 help)
+    assert data["truth"]["subcommands"] == 94  # 顶层核心子命令 (排除 __ 内部命令与 help; 含 webphone)
     from scripts import verify_doc_numbers as v
     assert v.check_version_consistency() == []
     assert v.check_benchmark_snapshot() == []

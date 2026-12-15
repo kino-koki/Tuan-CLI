@@ -28,7 +28,7 @@ CATEGORIZED_HELP: dict[str, list[str]] = {
     ],
     "代码与工程": [
         "/diff", "/undo", "/impact", "/log", "/verify", "/code", "/worktree",
-        "/workflow", "/gh-borrow", "/web", "/review", "/security-review", "/simplify",
+        "/workflow", "/gh-borrow", "/web", "/webphone", "/review", "/security-review", "/simplify",
         "/debug", "/doctor", "/loop", "/config", "/fork", "/branch", "/cd", "/btw",
         "/copy", "/background", "/batch", "/dataviz", "/design", "/artifacts",
     ],

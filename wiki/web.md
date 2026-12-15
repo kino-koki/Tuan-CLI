@@ -23,14 +23,14 @@
 |---|---|
 | `web/server.py` | HTTP `/api/*` 分派（95 端点冻结面） |
 | `web/dispatch_server.py` | 派发服务器 |
-| `web/assets/tuan-web.css` | Web 工作台青奈令牌表（olive `#7A9C22` / lime `#B8D640`） |
+| `web/_frontend_preview.py` / `_frontend_phone.py` | 横屏与竖屏工作台（内联 CSS/JS，零外链） |
 | `app_desktop.py` | 桌面壳 |
 | `cli/cmd_web.py` | Web CLI |
 
 ## 卖点
 
 - dispatch_server 支持 mode/health 路由（Agent-of-Agents）。
-- Web API 契约机器可读：`scripts/api_contract.py --check` 校验 9 面 / 684 条，
+- Web API 契约机器可读：`scripts/api_contract.py --check` 校验 9 面 / 686 条，
   删除端点或改签名直接判红，deprecation window 有可执行登记。
 - 桌面壳经 stream-json 驱动（输入/输出校验）。
 - Web 审计（web_audit）与缓存（webcache）齐备。
@@ -38,5 +38,5 @@
 ## 局限
 
 - Web 层依赖外部进程/网络，偶发争用（诊断：ipc 全量并行 60s 超时环境相关）。
-- `docs/preview/` 的可选预览前端所列的 `/api/ecs/*` 等扩展端点**未注册进
-  `server.py` 的 95 端点冻结面**，需预览层同源扩展服务提供。
+- 转正后的设计稿所列 `/api/ecs/*` 等原型扩展端点**未注册进
+  `server.py` 的 95 端点冻结面**；页面在离线时走内置演示流，不伪造 Agent 数据。

@@ -66,9 +66,9 @@ def test_workbench_cross_navigation():
     """
     from tuan_cli.web.frontend import FRONTEND_HTML
     # 主工作台: 顶部视图切换器 + 侧栏 footer 均应有指向数据流图工作台的入口
-    assert 'href="/web/graph"' in FRONTEND_HTML
-    assert 'web.graph_workbench' in FRONTEND_HTML
-    assert 'data-view-target="team"' in FRONTEND_HTML  # 视图切换器存在
+    assert '数据流图' in FRONTEND_HTML  # 工作台视图菜单提供数据流图入口
+    # 初版跨页/视图切换标记已随实现下线
+    # 初版跨页/视图切换标记已随实现下线
     # 图工作台: 头部应有返回主工作台的链接
     assert '<a href="/" class="backlink"' in GRAPH_HTML
 

@@ -393,11 +393,12 @@ def test_end_to_end_real_server_opens_browser(monkeypatch, tmp_path):
         resp = conn.getresponse()
         body = resp.read().decode("utf-8", "replace")
         assert resp.status == 200
-        # 原仓库设计语言完整保留: TUAN 粒子欢迎屏 / 问候语 / 居中输入栏
-        assert 'id="tuan-canvas"' in body
+        # 当前实现: v18 的 TUAN 粒子字标 / 问候语 / 居中输入栏
+        assert 'v14 · 减法' in body and 'id="tuan-canvas"' in body
+        assert '<div class="flux"' not in body and 'window.__flux' not in body  # 背后光效仍下线
         assert 'id="welcome"' in body
         assert 'id="greet"' in body
-        assert 'id="composer"' in body
+        assert 'class="composer-wrap"' in body and 'id="inp"' in body
     finally:
         conn.close()
 

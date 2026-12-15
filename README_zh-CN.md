@@ -32,7 +32,7 @@
 | 它给的 | 细节 |
 |---|---|
 | 🛡️ **安全优先** | 四道闸：静态评分、影响半径评分下限、YOLO 红线兜底、快照账本 `/undo` 回滚（best-effort，覆盖结构化写操作） |
-| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、96 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
+| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、97 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
 | 🔌 **模型无关** | 63 家供应商 + 本地 Ollama + 运行时热切换 + 自动路由（`router.*`） |
 | 🧠 **三种主循环** | ReAct / Planner-Execute / DevLoop，可插拔，"同一个内核跑不同的思考节奏" |
 | 🔧 **插件容器** | `@plugin` 一行声明，服务注册表、append-only 事件总线、hook 中间件 |
@@ -174,7 +174,7 @@ tuan --print run "你好，一句话介绍你自己"
 
 ---
 
-## 命令行面：93 个核心子命令（含嵌套共 458 个）+ 96 个斜杠命令
+## 命令行面：94 个核心子命令（含嵌套共 459 个）+ 97 个斜杠命令
 
 上手常用的几个：
 
@@ -211,6 +211,7 @@ tuan --print run "你好，一句话介绍你自己"
 - **`/approvals read-only|auto|full-access`** —— Codex 同款审批三档：read-only 映射 plan 模式、auto 为默认策略、full-access 开 YOLO（硬红线仍生效）；agent 与 TUI 双向同步。
 - **F3 任务清单执行面板** —— TUI 右侧只读展示 Agent 的实时任务清单（持久化于 `.tuan/todo.json`）：进行中优先、三态图标、进度计数；F3 开关，与 Ctrl+D diff 面板互斥。
 - **`/web` 换上官网同款设计语言** —— 本地 Web 工作台与官网共用青奈设计系统：暖纸底、olive/lime 品牌色对、发丝线描边、统一 3px 圆角、Georgia + 苹方正文与 IBM Plex Mono 标签（light/dark/system 三主题保留）。
+- **两个独立工作台** —— `tuan web`（TUI 里 `/web`）在 8090 起横屏/桌面页；`tuan webphone`（TUI 里 `/webphone`）在 8091 起竖屏手机页。同一套设计语言、两份独立页面与端口，互不复用实例。竖屏版无条件应用抽屉布局、44px 触摸目标、16px 输入框（避免 iOS 聚焦缩放）、四向安全区与双列示例入口。
 
 ---
 

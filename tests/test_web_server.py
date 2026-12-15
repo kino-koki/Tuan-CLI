@@ -116,41 +116,27 @@ def _new_session(server):
 
 
 def test_frontend_html(server):
+    """默认首页即最新横屏/桌面工作台 (初版拼装页已下线)。"""
     html = _get(_url(server, "/"))
-    assert "<title>TUAN · Web Workbench</title>" in html
-    assert "stream-cursor" in html
-    assert "renderMd" in html  # markdown 渲染器
-    assert "id=\"rpanel\"" in html  # 右侧工作面板 (安全详情已迁入其「安全」标签)
-    assert "tuan-canvas" in html  # TUAN 呼吸粒子
-    assert "/assets/tuan-web.css" in html  # 自研设计令牌表
-    assert "tuan-web.color-scheme" in html  # 主题机制 (新键)
-    # 旧键只应作为一次性迁移来源出现, 不应再被写入
-    assert "localStorage.setItem('kimi-web.color-scheme'" not in html
-    # P0 回归: 清空消息必须保留欢迎屏
-    assert "function clearMessages()" in html
-    assert "msgsEl.innerHTML='';" not in html  # 危险形态已全部替换
-    # P1 回归: 流式渲染需 rAF 节流
-    assert "function scheduleRender()" in html
+    assert "<title>TUAN · Web Workbench — 横屏工作台</title>" in html
+    assert "v13 · 桌面端再优化" in html
+    assert "v14 · 减法" in html and 'id="tuan-canvas"' in html  # TUAN 粒子字标
+    assert '<div class="flux"' not in html and 'window.__flux' not in html  # 背后光效仍下线
+    assert "--tuan-logo-raw" in html      # 内联 LOGO mask
+    assert "--r-brand:3px" in html        # 3px 方框语言
+    assert '<link rel="stylesheet" href="/assets/' not in html  # 零外链
+    assert 'html[data-scheme="dark"]' in html                 # 深浅双主题
+    assert "PHONE · 竖屏专用层" not in html                  # 手机层不混入桌面页
 
 
-def test_asset_css(server):
-    css = _get(_url(server, "/assets/tuan-web.css"))
-    assert "--color-accent: #7A9C22" in css      # 青奈 olive (官网同色)
-    assert "--color-send-bg: #B8D640" in css     # 蜜黄主行动 (lime)
-    assert "--radius-composer: 3px" in css       # 雕版统一 3px 小圆角
-    assert "--radius-full: 3px" in css           # 禁药丸
-    # 青奈色系: 亮色暖纸底 / 暗色暖黑底
-    assert "--color-bg: #FCFCFA" in css          # 页面底色 (亮色 paper)
-    assert "--color-sidebar-bg: #F6F6F1" in css  # 侧栏底色 (亮色 panel-2)
-    assert "--color-sidebar-bg: #14140F" in css  # 侧栏底色 (暗色暖黑)
-    assert "--p-sidebar-w: 264px" in css         # 侧栏宽度
-    # 字体三骨架 (Georgia + 苹方/雅黑 · IBM Plex Mono)
-    assert "Georgia" in css and "IBM Plex Mono" in css
-    # 深色主题覆盖齐全
-    assert '[data-color-scheme="dark"]' in css
-    assert "@media (prefers-color-scheme: dark)" in css  # system 模式
-
-
+def test_asset_logo_mask(server):
+    """初版外挂 CSS 已随实现下线; 品牌 LOGO mask 仍由 /assets/ 提供。"""
+    import urllib.request
+    with urllib.request.urlopen(_url(server, "/assets/tuan-logo-mask.png"), timeout=5) as r:
+        body = r.read()
+        assert r.status == 200
+    assert body[:8] == b"\x89PNG\r\n\x1a\n", "应返回 PNG 资源"
+    assert len(body) > 1000
 def test_legacy_css_asset_removed(server):
     """旧的第三方 CSS 产物应已移除 (版权风险)。"""
     assert _get(_url(server, "/assets/kimi-web.css"), expect_error=True) == "not found"
@@ -238,28 +224,15 @@ def test_persistence_roundtrip(server, tmp_path):
 
 
 def test_frontend_features(server):
-    """测试前端新功能: 主题切换、搜索框、导出按钮、文件上传。"""
+    """当前前端的交互能力: 主题 / 搜索 / 命令面板 / 快捷键 / 拖拽。"""
     html = _get(_url(server, "/"))
-    # 主题切换 (官方机制: data-color-scheme)
-    assert 'data-color-scheme' in html
-    assert 'btn-theme' in html
-    assert 'localStorage' in html  # 主题持久化
-    # 会话搜索
-    assert 'searchbox' in html
-    assert 'filterSessions' in html
-    # 导出按钮
-    assert 'btn-export' in html
-    assert 'exportMarkdown' in html
-    # 键盘快捷键
-    assert 'ctrlKey' in html
-    assert 'exportMarkdown' in html
-    # 文件上传
-    assert 'upload-btn' in html
-    assert 'file-input' in html
-    assert 'dragover' in html  # 拖拽上传
-    assert 'dataUrl' in html  # 图片预览
-    assert 'lightbox' in html  # 灯箱查看
-
+    assert 'data-scheme' in html and 'localStorage' in html      # 主题持久化
+    assert 'id="themeBtn"' in html and 'id="viewBtn"' in html
+    assert 'id="openPalette"' in html and 'ctrlKey' in html      # 命令面板 / 快捷键
+    assert 'id="send"' in html and 'id="inp"' in html
+    assert 'id="dock"' in html and 'id="dockTabs"' in html
+    assert 'dragover' in html                                   # 拖拽
+    assert 'export' in html
 
 def test_sessions_sorted_by_created(server):
     """会话列表按创建时间倒序排列。"""
@@ -328,4 +301,4 @@ def test_frontend_markdown_uses_real_newlines(server):
     html = _get(_url(server, "/"))
     assert "split('\\\\n')" not in html, "不应残留字面 \\\\n"
     assert "split('\\n')" in html
-    assert "join('\\n')" in html
+    assert "replace(/\\n/g,'<br>')" in html  # markdown 换行渲染仍走真实换行

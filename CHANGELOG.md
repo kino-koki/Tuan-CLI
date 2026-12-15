@@ -11,6 +11,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 变更 · v18 只有粒子
+- 按需求只把 **TUAN 呼吸粒子点阵**请回来：`#tuan-canvas` DOM、完整粒子
+  算法（采样字形 / 呼吸脉动 / 鼠标斥力 / 触屏尾迹）、启停与重启调用全部
+  恢复；浏览器实测帧哈希持续变化、鼠标斥力生效、主题切换不中断、发消息
+  后画布移除、新建会话后重启。
+- **背后的光效一律不要**：`.ambient` 漂移彩色光斑、`.flux` WebGL 焦散光晕、
+  `.grain` 噪点、暖纸水渍底与位移折射滤镜保持下线，DOM / JS / CSS 三层
+  都清干净；连历史层里已无 DOM 的 `.orb` 死规则与注释一并清除。
+- v17 的 14px 实色 3px 方框字标徽章退场；`#welcome` 恢复粒子屏高度
+  （桌面 268px / 竖屏 216px），桌面与竖屏垂直节奏重排。
+- `prefers-reduced-motion` 降级为静态衬线字标（无障碍，非装饰水印）。
+- 守护套件、预览生成器、真实服务与启动器断言同步到「只有粒子」真值。
+
+### 变更 · v17 字标重做（参考 Claude Code 桌面端）
+- 三条方向一起落地：**退场** 删掉 `#welcome::before` 的 50px / .18em /
+  26% 不透明衬线大水印与 `::after` 发丝线；**收紧** TUAN 改成 14px /
+  .04em 字距 / `opacity:1` 的实色小字标；**重做** 由 3px 雕版方框承托
+  （真实 border + `--r-brand`），玻璃面 + blur 作结构面、新拟物双阴影作
+  控件，与左上角「团」字 LOGO 形成图形版 / 文字版呼应。
+- 欢迎屏重心交给 `#greet` 与输入框（Claude Code 的「一个文字层级 + 一个
+  输入框」）；`#welcome` 改 `height:auto!important`，一次压掉历史累加的
+  268 / 216 / 196 / 186 / 132px 五档高度；桌面 / 竖屏重排垂直节奏，实测
+  竖屏上下留白 213px / 196px。
+- 手机 ≤420px 四张示例卡收成整齐 2×2 全宽网格，修掉 390 宽下 3+1 折行
+  且只占半宽的问题；320 / 360 / 390 / 740 四档实测零横向溢出、输入框可见。
+- 守护套件、预览生成器、真实服务与启动器断言同步到 3px 方框徽章真值。
+
+### 变更 · v16 可读性收口
+- 真实浏览器 computed style 体检发现 60+ 处辅助小字/图标对比度不足：
+  `--faint` 在暖纸底上仅 2.45:1、`--muted` 3.91:1（WCAG AA 小字需
+  4.5:1）。三级文字令牌链整体推深一档且保持 `ink > ink-2 > muted > faint`
+  层级：浅色 6.08 / 4.83:1，深色 6.13 / 5.41:1；`prefers-contrast:more`
+  三套同步，消除「高对比档反而更淡」的倒挂。
+- 静态字标发丝线从 `bottom:52px`（实测穿过「工作区已就绪」）移到 76px，
+  落在字标底与问候语顶之间；桌面 196px / 竖屏 216px 两个 `#welcome`
+  高度均实测通过。
+
+### 变更 · v15 减法收尾与可用性收口
+- 清理 v14 减法后残留的死代码: 粒子算法 / 触摸尾迹 / 光晕 CSS 规则 /
+  `@keyframes drift` 与 8 处 `stopParticles()` 调用，共 11,639 字符；
+  保留 `syncMobileReady` 与三处活的初始化调用。页面不再有任何指向已删
+  DOM 的独立规则，node 语法与真实服务状态机回归均通过。
+- 命令面板输入框桌面从 26px 收到 32px（竖屏仍 44px）；静态字标补一条
+  36px 发丝线与问候语分层；≤420px 顶栏隐藏工作模式徽标给标题让位。
+
+### 变更 · v14 欢迎屏减法
+- 撤掉欢迎屏背景彩色光斑 (`.ambient`)、WebGL 焦散光晕 (`.flux` 与
+  `flux-glass` 滤镜)、`.grain` 噪点层与大写 TUAN 呼吸粒子画布，DOM 节点直接
+  删除而非隐藏；两条初始化路径靠既有守卫 early-return，无 rAF / WebGL 空转。
+- 换静态衬线排版字标 `#welcome::before`，撤掉暖纸水渍底，桌面/竖屏分别重排
+  垂直节奏；液态玻璃结构面、新拟物控件、3px 方框、LOGO 与深浅主题保留。
+- 守护用例、预览生成器、真实服务与启动器断言同步到减法后的真值；
+  QUICKSTART / preview README / frontend docstring 口径更新。
+
+### 变更 · Web 工作台实现换代与双入口
+- **默认前端转正**: `docs/preview` 的设计稿成为 `tuan web` / TUI `/web` 的默认
+  页面；初版 `_frontend_head.py` / `_frontend_body.py` / `_frontend_script.py`
+  拼装实现、`assets/tuan-web.css` 与 `TUAN_WEB_PREVIEW` 开关全部移除，
+  `FRONTEND_HTML` 兼容名直接指向最新版。
+- **按方向拆两个入口**: `tuan web`(8090, frontend=desktop) 与
+  `tuan webphone`(8091, frontend=phone)、TUI `/web` 与 `/webphone` 各起独立实例；
+  竖屏版无条件应用抽屉布局、44px 触摸目标、16px 输入、四向安全区，
+  横屏特化规则只留在桌面版。
+- **桌面端 v13**: 修用户气泡宽度约束落错层（短文本被挤成两行）与深色主题
+  代码块与背景同色；大屏鼠标环境精修字阶、垂直节奏、选区色与 reduced-motion。
+- **工具链换代**: `scripts/build_mobile_preview.py` 改为导出当前竖屏页，
+  `scripts/check_mobile_layout.py` 重写为针对当前实现的三视口几何回归；
+  守护用例换成 `tests/test_web_frontend_current.py`（18 项）。
+- **CLI 表面**: 新增子命令 `webphone` 与斜杠命令 `/webphone`，契约基线推进
+  2 条（686 条未变）；10 语种 README / wiki 数字同步 94 / 459 / 97。
+
+
 ### 新增 · Web 工作台互达闭环与回归修复
 - **Web 工作台互达闭环**: 主工作台侧栏 footer 新增「数据流图」入口 (`#btn-graph` →
 - **工作台视频渲染回归**: `tests/test_web_mh_workbench.py::test_scaffold_write_read_roundtrip`
