@@ -143,6 +143,27 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 可选 MicroVM 档位与非 Linux 后端的证据面
+
+`core/microvm_probe.py` 提供**能力探测档位**：真实检查 Linux 平台、
+`/dev/kvm` 存在且可读写、候选 VMM（firecracker / cloud-hypervisor /
+qemu-system-x86_64）及其版本自检，任一环失败即 `available=False` 带 reason。
+`backends.py` 把它排在强度降序首位，`auto` 只跳过未通过探测的档位，
+`pick_backend("microvm")` 保持 fail-closed。即使能力齐备也明确写出
+"MicroVM 启动自检尚未实现, 不宣称后端可用"——二进制能跑不等于能起 VM，
+更不等于隔离语义达标；这是防"拿名字冒充能力"的刻意收口。
+
+`SeatbeltSandbox` 同样从单一 root 写探针扩成 `SEATBELT_PROBES` 四探针
+（越权写 / 工作区可写 / 网络直连 / 宿主敏感目录读），纯函数
+`_evaluate_seatbelt_probes()` 把 stdout 标记映射成逐层结论；`enforced`
+只认 `required` 层全部成立，evidence 带 `checks / missing / failed /
+profile_digest / verified_platform`。`profile_digest` 与 Linux 侧
+`plan_digest` 同口径，把执行用的 profile 内容锚定进证据。
+
+**如实边界**：本机为 Linux，seatbelt 的逐层自检未在 macOS 上实测；回归
+只覆盖探针定义、纯函数判定、deny-default profile 语义、digest 敏感性与
+非 darwin 的 fail-closed。文档与 evidence 一律标注"未在本机验证"。
+
 ## 双网络姿态的完整对抗矩阵
 
 `core/escape_matrix.py` 的探针集按**编译点声明的拒绝集**参数化，不再只有

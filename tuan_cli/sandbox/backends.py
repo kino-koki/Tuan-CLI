@@ -46,6 +46,16 @@ def _hardened_available() -> bool:
         return False
 
 
+def _microvm_available() -> bool:
+    """可选 MicroVM 档位: 只认真实能力探测, 拿不到证据即不可用。"""
+    try:
+        from ..core.microvm_probe import microvm_available
+        return bool(microvm_available())
+    except Exception as exc:  # noqa: BLE001
+        log.debug("MicroVM 档位探测异常: %s", exc)
+        return False
+
+
 def _docker_available() -> bool:
     return _sh_ok(["docker", "info"])
 
@@ -106,6 +116,7 @@ def _token_acl_available() -> bool:
 
 # 强度降序
 _BACKENDS: list[tuple[str, Callable[[], bool]]] = [
+    ("microvm", _microvm_available),        # 可选最强档; 本机无能力则如实不可用
     ("bwrap-hardened", _hardened_available),
     ("docker", _docker_available),
     ("landlock", _bwrap_available),      # 历史别名, 保留在探测列表里如实标注不可用
@@ -149,6 +160,7 @@ def _probe_cached(name: str, probe: Callable[[], bool]) -> bool:
 
 def _probe_detail(name: str, ok: bool) -> str:
     hint = {
+        "microvm": "可选 MicroVM 档位 (KVM + VMM 真实探测, 未通过不宣称可用)",
         "bwrap-hardened": "Linux 内核强制多重沙箱 (namespaces/seccomp-bpf/landlock/caps/rlimits)",
         "docker": "Docker 容器",
         "landlock": "旧名, 已并入 bwrap-hardened (不再单独宣称可用)",
@@ -156,7 +168,16 @@ def _probe_detail(name: str, ok: bool) -> str:
         "token-acl": "Windows 受限令牌 (无可核验强制, 不宣称可用)",
         "jobobject": "Windows Job Object(资源/进程隔离)",
     }.get(name, "")
-    return f"{hint} {'可用' if ok else '不可用'}"
+    base = f"{hint} {'可用' if ok else '不可用'}"
+    if name == "microvm":
+        try:
+            from ..core.microvm_probe import probe_microvm
+            p = probe_microvm(run_healthcheck=False)
+            base += (f" (kvm={'有' if p['kvm_present'] else '无'}, "
+                     f"vmm={p['vmm'] or '无'}, {p['reason']})")
+        except Exception as exc:  # noqa: BLE001
+            base += f" (探测异常: {type(exc).__name__})"
+    return base
 
 
 def pick_backend(prefer: str = "auto") -> tuple[str, bool]:

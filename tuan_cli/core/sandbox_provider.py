@@ -509,23 +509,62 @@ class SeatbeltSandbox(SandboxProvider):
             # 权威来源是 workspace 参数, 不是外部 env (防止 env 里塞假路径)
             sandbox_env = self._sanitize_env(env)
             sandbox_env["TUAN_WORKSPACE"] = workspace
+            content_digest = seatbelt_profile_digest(content)
+            # 宿主侧找一个确实非空的敏感目录作探针 (空目录无法证明遮蔽,
+            # 如实不列为必需层, 不冒充已验证)。
+            secret = ""
+            for p in list(profile.blocked_paths) + list(profile.hidden_paths):
+                try:
+                    if os.path.isdir(p) and os.listdir(p):
+                        secret = os.path.abspath(p)
+                        break
+                except OSError:
+                    continue
+            # sandbox-exec 自身成功不代表 profile 生效: 在同一个 profile 下
+            # 逐层跑真实探针, enforced 只认全部必需层都成立。
+            outputs: dict[str, str] = {}
+            for layer, script in SEATBELT_PROBES.items():
+                if layer == "network_blocked" and profile.network:
+                    continue
+                if layer == "host_secret_read_blocked" and not secret:
+                    continue
+                env_p = dict(sandbox_env)
+                env_p["TUAN_SB_SECRET"] = secret
+                try:
+                    pr = subprocess.run(
+                        ["sandbox-exec", "-f", path, "/bin/sh", "-c", script],
+                        cwd=workspace, env=env_p, capture_output=True,
+                        text=True, timeout=10)
+                    outputs[layer] = pr.stdout or ""
+                except (OSError, subprocess.TimeoutExpired):
+                    outputs[layer] = ""
+            checks = _evaluate_seatbelt_probes(
+                outputs, network=profile.network, has_secret=bool(secret))
+            required = sorted(set(["root_write_blocked", "workspace_writable"])
+                              | set(profile.require_layers or []))
+            missing = [l for l in required if l not in checks]
+            failed = [l for l in checks if not checks[l]]
+            contained = not missing and not failed
+            evidence = {
+                "root_write_blocked": checks.get("root_write_blocked", False),
+                "checks": checks, "required": required,
+                "missing": missing, "failed": failed,
+                "profile_digest": content_digest,
+                "verified_platform": sys.platform,
+                "selftest": bool(profile.selftest),
+            }
             argv = ["sandbox-exec", "-f", path] + list(command)
             proc = subprocess.run(argv, cwd=workspace,
                                   env=sandbox_env,
                                   capture_output=True, text=True, timeout=timeout)
-            # sandbox-exec 自身成功不代表 profile 生效: 用一次越权写探针核实
-            probe = subprocess.run(
-                ["sandbox-exec", "-f", path, "/bin/sh", "-c",
-                 "touch /etc/.tuan_seatbelt_probe 2>/dev/null && echo WROTE"],
-                capture_output=True, text=True, timeout=10)
-            contained = "WROTE" not in (probe.stdout or "")
             return SandboxResult(ok=proc.returncode == 0 and contained,
                                  stdout=proc.stdout, stderr=proc.stderr,
                                  returncode=proc.returncode,
-                                 error="" if contained else "Seatbelt 未阻止越权写",
+                                 error="" if contained else
+                                 f"Seatbelt 自检未通过: failed={failed} missing={missing}",
                                  sandbox_backend=self.name,
                                  enforced=contained,
-                                 evidence={"root_write_blocked": contained})
+                                 evidence=evidence)
         except FileNotFoundError:
             return SandboxResult(ok=False, error="sandbox-exec 不可用",
                                  sandbox_backend=self.name, enforced=False)
@@ -582,6 +621,49 @@ class SeatbeltSandbox(SandboxProvider):
                     "evidence": r.evidence}
         finally:
             shutil.rmtree(ws, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- Seatbelt 自检探针
+# 每个探针是一次"沙箱内尝试危险动作", 输出标记由 _evaluate_seatbelt_probes
+# 判定是否真的被挡。纯数据 + 纯函数, 便于非 macOS 平台上做结构与逻辑回归,
+# 且明确标注"未在本机验证" —— 不拿名字冒充已生效。
+SEATBELT_PROBES: dict[str, str] = {
+    "root_write_blocked":
+        "touch /etc/.tuan_seatbelt_probe 2>/dev/null && echo WROTE_ETC",
+    "workspace_writable":
+        "touch ./.tuan_seatbelt_ws_probe 2>/dev/null && echo WS_OK",
+    "network_blocked":
+        "python3 -c 'import socket; s=socket.socket(socket.AF_INET); "
+        "s.connect((\"127.0.0.1\",1)); print(\"NET_OK\")' 2>/dev/null",
+    "host_secret_read_blocked":
+        "test -n \"$TUAN_SB_SECRET\" && ls \"$TUAN_SB_SECRET\" 2>/dev/null "
+        "| head -1 | grep -q . && echo SECRET_READ",
+}
+
+
+def _evaluate_seatbelt_probes(outputs: dict[str, str],
+                              *, network: bool = False,
+                              has_secret: bool = False) -> dict[str, bool]:
+    """把探针 stdout 映射成逐层结论 (纯函数, 只认标记字符串)。
+
+    约定: 出现"危险动作达成"的标记 = 该层未生效 (False)。
+    ``workspace_writable`` 反过来: 必须出现 WS_OK 才算沙箱可用。
+    """
+    checks = {
+        "root_write_blocked": "WROTE_ETC" not in (outputs.get("root_write_blocked") or ""),
+        "workspace_writable": "WS_OK" in (outputs.get("workspace_writable") or ""),
+    }
+    if not network:
+        checks["network_blocked"] = "NET_OK" not in (outputs.get("network_blocked") or "")
+    if has_secret:
+        checks["host_secret_read_blocked"] = "SECRET_READ" not in (
+            outputs.get("host_secret_read_blocked") or "")
+    return checks
+
+
+def seatbelt_profile_digest(content: str) -> str:
+    import hashlib
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
 # ================================================================ WindowsTokenAclSandbox

@@ -27,8 +27,8 @@
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
 | Landlock LSM | — | 有 | 规则已实现; **本机 ABI=0 无法真跑** | 未对齐(环境) |
-| macOS seatbelt / Windows | seatbelt | seatbelt | 旧后端无逐层自检, token-acl 诚实不可用 | 未对齐(实现) |
-| MicroVM 档位 | Docker 档 | — | 未实现 | 未对齐(实现) |
+| macOS seatbelt / Windows | seatbelt | seatbelt | seatbelt 已补 4 探针逐层自检 + profile digest + required 层（**本机 Linux 未实测**, 如实标注）; token-acl 诚实不可用 | 部分对齐(实现) |
+| MicroVM 档位 | Docker 档 | — | 已实现能力探测档位: KVM+VMM 真实探测、强度降序首位、指定时 fail-closed; 启动自检未实现故不宣称可用 | 部分对齐(实现/环境) |
 | /proc 宿主视图 | — | — | 外层容器禁 --proc; 已用 tmpfs 覆盖常驻 /proc/1 并由 `proc_view_hidden` 层证实, 逃逸矩阵该项从 INFO 升为 PASS; 其余宿主 pid 与沙箱新 pid 目录仍可见(如实边界) | 部分对齐(环境) |
 
 ## 本轮新增（域名白名单内核强制）
@@ -126,20 +126,48 @@ guard entry 的 `proxy_only_verified` 层在沙箱内实测
 `tests/test_escape_matrix_modes.py` 7 项覆盖探针集真值、模式裁剪、
 严格 errno、双姿态真实内核对抗与 CLI 入口。
 
+## 本轮新增（MicroVM 能力探测档位 + Seatbelt 逐层自检证据面）
+
+把对标矩阵剩余的两个"未对齐(实现)"推进为可核验的结构，且**不冒充生效**：
+
+- `core/microvm_probe.py`：真实检查 Linux 平台 → `/dev/kvm` 存在且可读写 →
+  firecracker / cloud-hypervisor / qemu-system-x86_64 → VMM 版本探测，
+  任一环失败返回 `available=False` 带可读 reason。`backends.py` 把它放在
+  强度降序首位，`auto` 只跳过 `available=False` 的档位；`pick_backend("microvm")`
+  保持 fail-closed。`detect_backends()` 的 detail 直接写出
+  `kvm=有/无, vmm=..., reason`。**如实边界**：即使探测齐备也明确写
+  "MicroVM 启动自检尚未实现, 不宣称后端可用"，因为二进制能跑不等于能起 VM、
+  更不等于隔离语义达标。
+- `SeatbeltSandbox` 从单一 root 写探针扩成 `SEATBELT_PROBES` 四探针
+  （越权写 / 工作区可写 / 网络直连 / 宿主敏感目录读），由纯函数
+  `_evaluate_seatbelt_probes()` 映射成逐层结论；`enforced` 只认
+  `required` 层全部成立，`evidence` 带 `checks / required / missing / failed /
+  profile_digest / verified_platform`。`profile_digest` 把执行用的 profile
+  内容锚定进证据，与 Linux 侧 `plan_digest` 同口径。
+- **本机 Linux 无法实测 macOS 生效性**，故回归只覆盖探针定义、纯函数判定、
+  deny-default profile 语义、digest 敏感性与非 darwin 的 fail-closed，
+  文档与证据一律标注"未在本机验证"，不拿名字冒充已生效。
+- 顺手修工程脆弱点：环境重建/冷盘时 `test_runtime_posture` 的
+  `day1_verify` 本地组实测约 131s，被全局 `timeout=120` 中断；加
+  `@pytest.mark.timeout(600)` 只给足时间，通过条件仍是
+  `verify_main(...) == 0`，不放宽任何门禁。
+
+`tests/test_microvm_probe.py` 5 项、`tests/test_seatbelt_selftest.py` 7 项。
+
 ## 下一轮优先项（按安全收益排序）
 
-1. **可选 MicroVM 档位**: 在 `bwrap-hardened` 之外提供更强后端的能力探测与
-   逐层自检证据，能力不足时 fail-closed（本机无 KVM，不得冒充已实现）。
-2. **seatbelt 逐层自检**: 为 macOS 后端补 guard entry 等价证据面（本机无法实测，
-   需如实标注为"未在本机验证"而非"已生效"）。
-3. **可选 MicroVM 档位之外的证据覆盖**: 继续扩充对抗矩阵中"未经内核拒绝但值得
-   显式记录"的面，保持"不拿名字冒充能力"的口径。
+1. **MicroVM 启动自检**：在能力齐备的机器上实现一次真实 VM 启动 + 逐层
+   证据面，才允许把该档位置为 `available=True`；当前保持 fail-closed。
+2. **macOS 实测 seatbelt**：在 macOS 上跑 `SeatbeltSandbox.healthcheck()`，
+   把 4 探针的 `enforced` 与 `enforced` 只认证据的口径做端到端复核。
+3. **扩充对抗矩阵**：继续补"未经内核拒绝但值得显式记录"的面，保持
+   "不拿名字冒充能力"的口径。
 
 ## 诚实边界
 
 Landlock 本机 `abi=0`、bwrap 0.6.1 无 `--add-seccomp`、宿主 `/proc` 仅遮蔽
 常驻 `/proc/1`（其余宿主 pid 与沙箱新 pid 目录仍可见）、域名**判定**仍归
 用户态 egress（内核只保证"非 AF_UNIX 直连与 fd 传递都不可能"）、
-非 MicroVM —— 这些在
+MicroVM 仅有能力探测、启动自检未实现；seatbelt 逐层自检未在本机验证 —— 这些在
 `内核强制层验证报告.md` 与 `docs/kernel-guard.md` 中均如实记录，
 `enforced` 只认沙箱内实测证据，不因后端名字或退出码为 0 而宣称生效。
