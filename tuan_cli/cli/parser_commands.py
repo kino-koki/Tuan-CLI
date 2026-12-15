@@ -458,7 +458,9 @@ def register_subcommands(sub: Any) -> None:
         personality_cmd="show"
     )
     pset = psub.add_parser("set", help="设置人设 (写入 USER.md)")
-    pset.add_argument("name", help=f"人设名: {'/'.join(__import__('tuan_cli.core.personality', fromlist=['PERSONALITY_NAMES']).PERSONALITY_NAMES)}")
+    # 帮助文本只读包外静态常量, 不为列名字导入整个 core 人设系统 (冷启动 ~54ms)
+    from .._personality_names import PERSONALITY_NAMES as _pnames
+    pset.add_argument("name", help=f"人设名: {'/'.join(_pnames)}")
     pset.set_defaults(personality_cmd="set")
     psub.add_parser("auto", help="恢复自动分配").set_defaults(
         personality_cmd="auto"

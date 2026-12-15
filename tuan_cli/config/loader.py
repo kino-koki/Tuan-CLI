@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 from .. import _yaml  # noqa: E402
 from ..core.errors import ConfigError
 
+from .._dotenv import load_dotenv  # noqa: F401 (re-export, 保持 config.loader API)
 from .defaults import (
     APP_DIR_NAME,
     DEFAULT_CONFIG,
@@ -85,26 +86,10 @@ def home_dir() -> Path:
     return target
 
 
-def load_dotenv(home: Optional[Path] = None) -> None:
-    """把 ~/.tuan/.env 中的键值加载进进程环境变量 (不覆盖已有变量)。
-
-    密钥集中管理, 不进版本库。.env 权限应为 600。
-    """
-    env_path = (home or home_dir()) / ".env"
-    if not env_path.exists():
-        return
-    try:
-        text = env_path.read_text(encoding="utf-8")
-    except OSError:
-        return
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, val = line.partition("=")
-        key, val = key.strip(), val.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = val
+# load_dotenv 的实现已移到 ``tuan_cli/_dotenv.py`` (包外零依赖轻模块), 这里由
+# 顶部 ``from .._dotenv import load_dotenv`` 保持 ``config.loader.load_dotenv`` 与
+# ``config.load_dotenv`` 两条既有导入路径不变。CLI 启动直接走轻模块, 不必
+# 先把整个配置组合视图 (_yaml / core.errors / defaults) 拉起来。
 
 
 def normalize_api_key(raw: str) -> str:
