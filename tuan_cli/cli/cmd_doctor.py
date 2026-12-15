@@ -724,10 +724,16 @@ def _check_runtime_posture() -> list[dict[str, Any]]:
         detail=("deny_network_by_default=true: 默认禁网。" if deny else
                 "deny_network_by_default=false: **默认允许出网**; 气隙运行请执行 "
                 "`tuan safe baseline strict` 或显式开启该配置。")))
+    replayed, dropped = int(p.get("audit_replayed", 0)), int(p.get("audit_dropped", 0))
+    audit_detail = ("审计写入失败按设计不反噬主流程; 失败行进入待补写队列, "
+                    "下次写入成功时按原序补回。检查 ~/.tuan/audit 目录权限与磁盘空间。"
+                    if fails else
+                    "本进程暂无审计写入失败; 失败时会计数并在退出时打一行摘要。")
+    if replayed or dropped:
+        audit_detail += (" 本进程: 已补写 %d 行, 队列超限丢弃 %d 行"
+                         " (丢弃行无法恢复, 如实记账)。" % (replayed, dropped))
     out.append(_f("runtime", "ok" if fails == 0 else "warn", "audit failures: %d" % fails,
-        detail=("审计写入失败按设计不反噬主流程, 但本进程已有审计行静默丢失; "
-                "检查 ~/.tuan/audit 目录权限与磁盘空间。" if fails else
-                "本进程暂无审计写入失败; 失败时会计数并在退出时打一行摘要。")))
+        detail=audit_detail))
     return out
 
 

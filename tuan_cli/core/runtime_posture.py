@@ -48,6 +48,22 @@ def audit_failures() -> int:
         return 0
 
 
+def audit_replayed() -> int:
+    try:
+        from .security_auditor import audit_replayed_count
+        return int(audit_replayed_count())
+    except Exception:
+        return 0
+
+
+def audit_dropped() -> int:
+    try:
+        from .security_auditor import audit_dropped_count
+        return int(audit_dropped_count())
+    except Exception:
+        return 0
+
+
 def fusion_posture(cfg: Any | None = None) -> dict[str, Any]:
     """融合编译点 + 内核强制层的有效姿态 (只读, 探测失败一律 unknown)。
 
@@ -100,6 +116,8 @@ def posture(cfg: Any | None = None) -> dict[str, Any]:
             "isolation_prefer": prefer,
             "network_deny_default": network_deny_enabled(cfg),
             "audit_failures": audit_failures(),
+            "audit_replayed": audit_replayed(),
+            "audit_dropped": audit_dropped(),
             "execution_backend": fp["execution_backend"],
             "fusion": fp}
 

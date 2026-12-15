@@ -143,6 +143,15 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 审计链：失败行可补写，不是静默空洞
+
+``verify_integrity`` 只重放已落盘行，链上少一行它未必能发现。现在
+``_append_encrypted`` 把写失败的已加密字节保序留在 ``_pending_lines``，
+下次写入前按原序补写、逐条成功即出队；补写行数、队列超限丢弃行数、
+失败次数三本账分开记，``doctor`` 与退出摘要都能看到。队列上限 200，
+超限如实丢弃而非无界增长。判据不 mock：真实 ENOENT → 恢复 →
+``verify_integrity()`` 解密重放确认 seq 连续且哈希链有效。
+
 ## 约束不可从沙箱内部自我放宽
 
 ``no_self_relaxation`` 层在 fork 出的子进程里真实尝试叠加 ALLOW_ALL

@@ -22,7 +22,7 @@
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 17 层 / 白名单轴 18 层自检 + 双姿态全强制矩阵(禁网 65 / 白名单 67 强制项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 17 层 / 白名单轴 18 层自检 + 双姿态全强制矩阵(禁网 65 / 白名单 67 强制项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + 审计链失败补写 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -358,6 +358,32 @@ fd 全关、select 超时 + SIGALRM + waitpid 回收），供新层复用。
 ``ambient_raise`` 均 EPERM；禁网轴 **65 强制项全阻断**（共 66 项，
 1 个环境敏感信息项）、白名单轴 **67 强制项全阻断**（共 68 项）。
 ``tests/test_self_relax_guard.py`` 5 项。
+
+## 本轮新增（审计链从"静默空洞"变成"可恢复延迟落盘"）
+
+内核强制层之外还有一个真实缺口：``_append_encrypted`` 写失败时只累加
+失败计数、关掉持久句柄，那一行审计记录**永久丢失**。``verify_integrity``
+只重放已落盘行（也不校验 seq 连续），所以链上出现空洞却看不出来 ——
+每次全量回归末尾那句"审计链不完整"正是它的可见症状。
+
+- 失败行以**已加密字节**保序留在 ``_pending_lines``，下次写入前按原序
+  补写，逐条成功即出队（部分写失败不会重复已落盘的行）；成功补写行数
+  由 ``audit_replayed_count()`` 单独记账。
+- 队列上限 ``MAX_PENDING_AUDIT=200``，超限丢最老行并由
+  ``audit_dropped_count()`` 如实记账 —— **丢弃不算恢复**；失败次数照常
+  保留，"恢复过"不等于"没失败过"。
+- ``runtime_posture`` 暴露 ``audit_replayed`` / ``audit_dropped``，
+  ``doctor`` 的 ``audit failures`` 行与退出摘要都显示补写与丢弃数。
+- **如实边界**：``fh.write`` 成功但之后 ``flush``/``fsync`` 失败时该行已
+  出队，极端情况下可能已落盘却不再重发；以"不产生重复审计行"为优先，
+  失败计数照常累加。序列化/加密阶段就失败时没有可补写字节，只记账。
+
+测试不 mock 加解密：用真实 software 后端写真实文件，把 ``_log_file``
+临时指向不存在父目录制造真实 ENOENT，恢复后用 ``verify_integrity()``
+全量解密重放，断言 seq 连续 ``[1,2,3]`` / ``[1..5]`` 且哈希链有效；
+另测多次失败按序补写无重复、队列上限与丢弃计数。
+``tests/test_audit_replay_guard.py`` 4 项。环境依赖重建后补装
+pytest / pytest-asyncio / rich / PyYAML / httpx / openai 复跑，判据不变。
 
 ## 下一轮优先项（按安全收益排序）
 
