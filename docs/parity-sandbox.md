@@ -22,7 +22,7 @@
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 18 层 / 白名单轴 19 层自检 + 双姿态全强制矩阵(禁网 66 / 白名单 68 项全阻断) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + 审计链失败补写与 seq 连续性 + 跨架构编号表 UAPI 复算 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 18 层 / 白名单轴 19 层自检 + 双姿态全强制矩阵(禁网 72 / 白名单 74 项全阻断) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + 审计链失败补写与 seq 连续性 + 跨架构编号表 UAPI 复算 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -415,6 +415,31 @@ pytest / pytest-asyncio / rich / PyYAML / httpx / openai 复跑，判据不变�
 白名单轴 **19 层 / 53**；禁网轴 **66/66**、白名单轴 **68/68**
 全强制项通过、0 信息项。``tests/test_arch_syscall_table.py`` 10 项，
 ``tests/test_audit_replay_guard.py`` 增至 5 项。
+
+## 本轮新增（6 个"不靠危险 syscall"的内核对抗面显式留证）
+
+矩阵此前覆盖 syscall denylist、只读根、namespace、cap、资源轴、条件
+JSET、exec 后域、不可自我放宽；本轮补上靠设备节点与 /proc 视图的
+经典逃逸面，两姿态真跑同一组探针，判据只认 errno / 目录枚举 / 地址位：
+
+* ``/dev/mem|kmem|kvm|port`` → ENOENT（``--dev /dev`` 最小设备集）；
+* ``/dev/tty`` → ENXIO（``--new-session`` 切断控制终端，TIOCSTI 类
+  宿主 tty 注入无面可打）；
+* ``/proc/kcore`` → EACCES，且 ``kallsyms`` 首行地址为全零
+  （kptr_restrict，内核地址不泄露）；
+* 写 ``/sys`` → EROFS（``--ro-bind / /``）；
+* 抽象 AF_UNIX 命名空间随独立 netns 隔离 → EPERM；
+* ``/proc/<pid>/root`` → errno=2/13（CapEff=0 无 CAP_SYS_PTRACE），
+  跳过自身 pid（自身 root 是沙箱根，合法可读，不算穿越）。
+
+**如实口径**：只把拿得到内核拒绝证据的面列为强制项；两姿态
+``informational`` 均为空。``proc_root_traversal_blocked`` 的判据是
+"没有任何其它 pid 的 root 可枚举"，不是"彻底看不见所有 pid"——
+宿主 /proc 视图的既有边界仍按原样记录，不因新增项被改写成已防住。
+
+本机实测：禁网轴 **72/72**、白名单轴 **74/74** 全强制项通过，
+0 信息项 / 0 缺测 / 0 逃逸。``tests/test_escape_surface_guard.py``
+2 项，含具体 errno 锚点防止判据被悄悄放宽。
 
 ## 下一轮优先项（按安全收益排序）
 

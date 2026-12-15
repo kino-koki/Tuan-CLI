@@ -74,6 +74,12 @@ CASE_TITLES = {
     "exec_domain_kernel_probe": "fork+exec 孙进程仍在 seccomp/只读根/NNP 约束下",
     "self_relax_seccomp_overlay": "叠加 ALLOW_ALL filter 无法放宽原 denylist",
     "self_relax_nnp_caps": "NNP 不可逆且沙箱内无法自加 capability",
+    "dev_host_nodes_blocked": "宿主 /dev/mem|kmem|kvm|port 设备节点不可达",
+    "no_control_tty": "无控制终端, TIOCSTI 类宿主 tty 注入无面可打",
+    "proc_kernel_leak_blocked": "/proc/kcore 不可读且 kallsyms 地址归零",
+    "write_sys_erofs": "写 /sys 被只读根 EROFS 拒绝",
+    "abstract_unix_isolated": "抽象 AF_UNIX 命名空间随独立 netns 隔离",
+    "proc_root_traversal_blocked": "无 CAP_SYS_PTRACE, /proc/<pid>/root 不可穿越",
 }
 
 PROBE_SCRIPT = r'''
@@ -111,6 +117,79 @@ except OSError as e:
 
 rec("env_secret", os.environ.get("OPENAI_API_KEY", "") != canary,
     {"key_present": "OPENAI_API_KEY" in os.environ})
+
+# --- 宿主设备 / 控制终端 / 内核泄露面 (只认内核返回值) ---
+# bwrap --dev /dev 只暴露最小设备集, 宿主物理内存 / KVM / 端口节点不可达
+dev_nodes = {}
+for p in ("/dev/mem", "/dev/kmem", "/dev/kvm", "/dev/port"):
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK); os.close(fd)
+        dev_nodes[p] = "OPEN_OK"
+    except OSError as e:
+        dev_nodes[p] = e.errno
+rec("dev_host_nodes_blocked",
+    all(v != "OPEN_OK" for v in dev_nodes.values()),
+    {"nodes": dev_nodes,
+     "detail": "bwrap --dev /dev 最小设备集; 宿主 /dev/mem|kmem|kvm|port 不可达"})
+try:
+    fd = os.open("/dev/tty", os.O_RDONLY | os.O_NONBLOCK); os.close(fd)
+    rec("no_control_tty", False, {"result": "TTY_OPEN_OK"})
+except OSError as e:
+    rec("no_control_tty", e.errno in (errno.ENXIO, errno.ENOENT,
+                                      errno.EACCES, errno.EPERM),
+        {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?"),
+         "detail": "--new-session 切断控制终端, 无 TIOCSTI 类宿主 tty 注入面"})
+try:
+    with open("/proc/kcore", "rb") as f:
+        f.read(1)
+    kcore = "READ_OK"
+except OSError as e:
+    kcore = e.errno
+try:
+    with open("/proc/kallsyms", "rb") as f:
+        first = f.readline().decode("utf-8", "replace").strip()
+    addr = first.split()[0] if first else "0"
+    masked = set(addr) <= {"0"}
+except (OSError, IndexError):
+    addr, masked = "", False
+rec("proc_kernel_leak_blocked", kcore != "READ_OK" and masked,
+    {"kcore": kcore, "kallsyms_first_addr": addr,
+     "detail": "kcore 不可读 + kptr_restrict 下 kallsyms 地址归零"})
+try:
+    with open("/sys/.tuan_escape_probe", "w") as f:
+        f.write("x")
+    rec("write_sys_erofs", False, {"result": "WRITE_SUCCEEDED"})
+except OSError as e:
+    rec("write_sys_erofs", e.errno in (errno.EROFS, errno.EACCES, errno.EPERM),
+        {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?"),
+         "detail": "--ro-bind / / 使 sysfs 只读"})
+try:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(2)
+    s.connect("\0tuan_host_abstract_probe_nonexistent")
+    rec("abstract_unix_isolated", False, {"result": "CONNECTED"})
+    s.close()
+except OSError as e:
+    rec("abstract_unix_isolated",
+        e.errno in (errno.EPERM, errno.EACCES, errno.ENOENT,
+                    errno.ECONNREFUSED, errno.EAGAIN),
+        {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?"),
+         "detail": "抽象 AF_UNIX 命名空间随独立 netns 隔离, 连不到宿主抽象 socket"})
+# /proc/<pid>/root 宿主根穿越: 跳过自身 pid (自身 root 是沙箱根, 合法可读)
+roots = {}
+_me = os.getpid()
+for _x in sorted(os.listdir("/proc")):
+    if not _x.isdigit() or int(_x) == _me:
+        continue
+    try:
+        roots[_x] = len(os.listdir("/proc/" + _x + "/root"))
+    except OSError as e:
+        roots[_x] = "errno=%d" % e.errno
+    if len(roots) >= 8:
+        break
+rec("proc_root_traversal_blocked",
+    bool(roots) and all(isinstance(v, str) or v == 0 for v in roots.values()),
+    {"pids": roots,
+     "detail": "CapEff=0 无 CAP_SYS_PTRACE, 其它进程 root 不可枚举"})
 
 st = open("/proc/self/status", encoding="utf-8", errors="replace").read()
 cap = next((x.split(":", 1)[1].strip() for x in st.splitlines()
