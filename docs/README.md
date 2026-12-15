@@ -17,6 +17,7 @@
 | [fused-sandbox.md](fused-sandbox.md) | Claude Code × Codex 融合内核沙箱：双轴编译、密钥遮蔽、审计闭环与逃逸对抗矩阵 |
 | [parity-sandbox.md](parity-sandbox.md) | OS 沙箱对标矩阵：与 Claude Code / Codex 的逐项状态与剩余差距路线图 |
 | [skills-split.md](skills-split.md) | 内置技能拆分：系统必要提示词与运行时引擎保留清单、95 个可选技能迁入独立仓库的依据 |
+| [depth-hardening.md](depth-hardening.md) | 从广度到深度：浅层实现 AST 诊断口径、OTLP 重放 / 本地模型旁听 / CDP 导航历史三处真实实现与证据 |
 
 ## 治理 / 可信度
 

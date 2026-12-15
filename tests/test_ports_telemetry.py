@@ -15,11 +15,14 @@ import pytest
 # (this affects the whole repo's suite, not just this file). Redirect pytest's
 # temp root to a writable, project-local directory so the suite can finish
 # cleanly. Harmless in a normal environment.
-_TEMP_ROOT = os.path.join(os.path.dirname(__file__), "..", ".pytest-tmp")
-os.makedirs(_TEMP_ROOT, exist_ok=True)
-# Save original tempdir before changing it to avoid test pollution.
+# 该问题只出现在 Windows / 预置共享 %TEMP% 的环境: Linux/普通 CI 上
+# tempfile 自有 tempdir 就是干净可写的, 强行指向项目内 .pytest-tmp 反而会
+# 让 pytest 9 的 basetemp 属主校验在容器(uid 与挂载层属主不一致)里整体报错。
 _original_tempdir = tempfile.tempdir
-tempfile.tempdir = os.path.abspath(_TEMP_ROOT)
+if os.name == "nt":
+    _TEMP_ROOT = os.path.join(os.path.dirname(__file__), "..", ".pytest-tmp")
+    os.makedirs(_TEMP_ROOT, exist_ok=True)
+    tempfile.tempdir = os.path.abspath(_TEMP_ROOT)
 
 
 # The import-time override only needs to be active while pytest resolves its

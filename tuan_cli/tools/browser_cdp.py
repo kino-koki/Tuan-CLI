@@ -264,18 +264,59 @@ class BrowserController:
         self.cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": key})
         return f"已按键 {key}"
 
+    # ---------------------------------------------------------- 导航历史
+    def _navigation_history(self) -> tuple[int, list[Dict[str, Any]]]:
+        """读取 CDP 真实导航历史, 返回 (currentIndex, entries)。
+
+        旧实现用 ``Page.navigate`` 到 ``location.href`` 冒充后退 (其实是刷新),
+        forward 更是直接返回成功字符串。这里改用 CDP 标准协议:
+        ``Page.getNavigationHistory`` + ``Page.navigateToHistoryEntry``,
+        并对响应做形状校验, 拿不到证据就明确报错而非虚报成功。
+        """
+        r = self.cdp.call("Page.getNavigationHistory")
+        if not isinstance(r, dict):
+            raise RuntimeError("CDP getNavigationHistory 未返回对象")
+        idx = r.get("currentIndex")
+        entries = r.get("entries")
+        if (not isinstance(idx, int) or isinstance(idx, bool)
+                or not isinstance(entries, list) or not entries
+                or idx < 0 or idx >= len(entries)):
+            raise RuntimeError("CDP 导航历史不可用或 currentIndex 越界")
+        if not all(isinstance(e, dict) and "id" in e for e in entries):
+            raise RuntimeError("CDP 导航历史条目缺 id")
+        return idx, entries
+
+    def _history_move(self, delta: int) -> str:
+        label = "后退" if delta < 0 else "前进"
+        idx, entries = self._navigation_history()
+        target = idx + delta
+        if target < 0 or target >= len(entries):
+            return f"[错误] 已到导航历史边界, 无法{label}"
+        entry = entries[target]
+        self.cdp.call("Page.navigateToHistoryEntry", {"entryId": entry["id"]})
+        return f"已{label}到 {entry.get('url', '') or '(无 URL)'}"
+
     def back(self) -> str:
         try:
-            self.cdp.call("Page.navigate", {"url": self._eval_history(-1)})
-            return "已后退"
-        except Exception:  # noqa: BLE001
-            return "[错误] 后退失败"
+            return self._history_move(-1)
+        except Exception as exc:  # noqa: BLE001
+            return f"[错误] 后退失败: {exc}"
 
     def forward(self) -> str:
-        return "已前进"
+        try:
+            return self._history_move(1)
+        except Exception as exc:  # noqa: BLE001
+            return f"[错误] 前进失败: {exc}"
 
     def _eval_history(self, delta: int) -> str:
-        return self.url()
+        """兼容旧入口: 返回目标历史项 URL (不再退化成当前 URL)。"""
+        try:
+            idx, entries = self._navigation_history()
+            target = idx + delta
+            return str(entries[target].get("url", "")) \
+                if 0 <= target < len(entries) else ""
+        except Exception:  # noqa: BLE001
+            return ""
 
     def screenshot(self, output: Optional[str] = None) -> str:
         import base64 as b64
