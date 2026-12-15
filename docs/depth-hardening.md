@@ -82,6 +82,57 @@ fusion 单调钳制、CDP 畸形历史与边界不虚报。
 让 pytest 9 的 basetemp 属主校验把该模块 26 项整体判 ERROR。
 现在只在 `os.name == "nt"` 时启用该覆盖，Linux/CI 走系统 tempdir。
 
+## 三之二、第二轮：两处"静默丢能力"与"伪造成功"
+
+按同一诊断口径继续扫"自承简化/未接入/占位"的注释（176 处，逐条读上下文
+区分设计内降级与真实缺口），又做实两处：
+
+### 4. arch LoopProviderBridge 的多 tool_calls（`arch/execution.py`）
+
+旧代码注释直白写着"有 tool_calls -> 执行第一个 (简化: arch Loop
+单工具/步)"：**模型一轮返回 3 个并行工具调用，后 2 个被静默丢弃**。
+更隐蔽的是 `_execute` 自建 `bridge-xxxxxxxx` 作为 tool_call_id，与
+`assistant.tool_calls` 里的原始 id 不匹配 —— 下一轮发给模型的消息违反
+OpenAI 工具协议。另外 `tc.id/tc.name/tc.arguments` 的属性式访问不在 try 内，
+SDK 返回 dict 形态或畸形项时整个 `run_loop` 直接崩。
+
+现在：
+- `_decide` 用 `_pending_calls` 队列逐步消费同一轮的全部调用，消费完才
+  重新调用模型（`chat_calls` 不虚增）；原始 `call_id` 经 `_active_call_id`
+  传给 `_execute`，tool 结果消息的 `tool_call_id` 与 assistant 严格对齐；
+- `_norm_tc` 兼容 SDK 对象与 dict 两种形态，畸形项不再抛异常；
+- 形状不完整项、超过每轮 16 个上限的项分别计数丢弃，`stats()` 暴露
+  `executed_tool_calls` / `dropped_tool_calls`；全畸形时保守终止、不循环重问；
+- 契约未变：arch `decide_fn`/`execute_fn` 仍是"一步一个 action"。
+
+### 5. `tuan experts team` 的真实派发（`cli/cmd_experts.py`）
+
+`ExpertTeam.run` 本身是真实实现（拓扑调度 / 黑板 / 依赖 / 异常结构化），
+缺的是 CLI 传进去的 `dispatch_fn`：旧代码用
+`return f"✓ {expert.name} 完成: ..."` 的 `mock_dispatch` 冒充专家产出，
+界面还印"执行结果 (本地模拟)"。这属于**向用户虚报能力已执行**。
+
+现在：
+- 默认只组建团队并明确输出"未执行"，JSON 带 `executed:false` 与
+  `execution_backend:"none"`，绝不再输出"✓ 完成"；
+- 新增 `--execute` 显式开关，走 `_make_subagent_dispatch()`：
+  `build_kernel()` → `SubAgentPool`，每位专家一个 `SubTask`，prompt 里
+  携带专家身份、团队目标与前序依赖产出，真实结果写入黑板；
+- 后端不可用返回 1 并给出可读原因；子任务失败抛异常，由
+  `ExpertTeam.run` 记成 `failed` 并跳过依赖它的下游任务，不伪造成功；
+  没有任何"ok"结果时 CLI 返回 1。
+
+### 证据（第二轮）
+
+新增 `tests/test_bridge_multi_tool_calls.py`（8 项：顺序、id 对齐、
+多轮、畸形计数、16 上限、无调用立即结束、全畸形保守终止）与
+`tests/test_cmd_experts.py` 中 5 项新用例（默认不伪造、JSON 执行后端、
+真实派发、失败如实、后端不可用）+ `TestSubagentDispatchAssembly`
+（prompt 组装、失败必抛）。既有 `tests/test_arch_bridges.py` 等 47 项
+同批复跑全绿。生成物 `DOC_ALIGNMENT.md` 按 `--emit` 刷新
+（`py_lines 295044→295163`、`test_files 579→580`，漂移仍 0），
+`failopen_inventory --check` 未解释命中 0。
+
 ## 四、如实保留的边界
 
 - `LocalModelAdvisor` 只有在本机确实装了 `onnxruntime`（或注入
