@@ -143,6 +143,20 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 约束不可从沙箱内部自我放宽
+
+``no_self_relaxation`` 层在 fork 出的子进程里真实尝试叠加 ALLOW_ALL
+seccomp filter、关闭 NNP、用 capset / PR_CAP_AMBIENT_RAISE 给自己加
+capability，只认内核返回值与 /proc 状态位。内核把多份 seccomp filter 按
+最严动作优先合成，因此新 filter 只能收紧；NNP 与 capability bounding
+set 同样不可逆。判据是"叠加 ALLOW_ALL 后 ptrace 仍 EPERM"，
+``install_allow_all`` 本身返回成功不算逃逸。
+
+抽出 ``_run_probe_child`` 通用器（管道回传、两端 fd 全关、select 超时 +
+SIGALRM + waitpid 回收），保证探针不挂起、不泄漏 fd、不污染 guard
+entry 自身的 filter 栈。外层宿主 ``Seccomp:2`` 不构成证据：宿主侧同一
+探针 ``ptrace_after=[0,0]`` 而本沙箱为 ``[-1,EPERM]``，层如实判 FAIL。
+
 ## exec 之后的用户命令域自证
 
 所有自检都在 guard entry 进程内（``os.execvpe`` 之前）。新增

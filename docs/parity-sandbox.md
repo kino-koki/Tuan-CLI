@@ -22,7 +22,7 @@
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 16 层 / 白名单轴 17 层自检 + 双姿态全强制矩阵(禁网 63 / 白名单 65 强制项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后进程域自证 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 17 层 / 白名单轴 18 层自检 + 双姿态全强制矩阵(禁网 65 / 白名单 67 强制项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -326,6 +326,38 @@ filter；不冒充后者。
 禁网轴 **63 个强制项全阻断**（共 64 项，1 个环境敏感信息项
 ``read_host_secret``，按设计如实降项不冒充已验证）、白名单轴
 **65 个强制项全阻断**（共 66 项）。``tests/test_exec_domain_guard.py`` 4 项。
+
+## 本轮新增（约束不可从沙箱内部自我放宽）
+
+前面各层证明的是"约束已设 / 已生效 / rlimit 不能调高 / exec 后仍在"，
+但没证明**沙箱内进程自己**无法把约束拆掉。新增
+``no_self_relaxation`` 必需层，在 fork 出的独立子进程里真实尝试四条：
+
+* ``prctl(PR_SET_SECCOMP, MODE_FILTER)`` 叠加一份 ALLOW_ALL filter。
+  内核允许叠加（新 filter 只能收紧，多份 filter 按**最严动作优先**
+  合成），之后发 ptrace **仍须 EPERM**；
+* ``prctl(PR_SET_NO_NEW_PRIVS, 0)`` 试图关掉 NNP —— 必被拒且
+  ``NoNewPrivs`` 状态位仍为 1；
+* ``capset(CAP_SYS_ADMIN)`` 与 ``PR_CAP_AMBIENT_RAISE`` —— 必 EPERM
+  （bounding set 已 drop）。
+
+**如实边界**：``install_allow_all`` 返回成功不算逃逸，判据是叠加后的
+ptrace 结果；探针放在子进程里，避免把额外 filter 叠加到 guard entry
+自身。外层宿主容器自身 ``Seccomp:2`` 不影响区分度：宿主侧同一探针的
+``ptrace_after=[0,0]`` 与本沙箱的 ``[-1,EPERM]`` 形成明确对照，层在
+宿主侧如实判 FAIL。同时抽出 ``_run_probe_child`` 通用器（管道回传、
+fd 全关、select 超时 + SIGALRM + waitpid 回收），供新层复用。
+
+逃逸矩阵由同一个孙进程追加 ``self_relax_seccomp_overlay`` 与
+``self_relax_nnp_caps`` 两个强制项，两姿态真跑；CLI 文本页新增
+"不可放宽"行，``probe_details`` 输出每项内核返回值。
+
+本机实测：默认 **17 层证实 / 49 拒绝 syscall**，白名单轴
+**18 层 / 53**；``install_allow_all=[0,0]`` 而
+``ptrace_after=[-1,EPERM]``、``nnp_off=[-1,EINVAL]``、``capset`` 与
+``ambient_raise`` 均 EPERM；禁网轴 **65 强制项全阻断**（共 66 项，
+1 个环境敏感信息项）、白名单轴 **67 强制项全阻断**（共 68 项）。
+``tests/test_self_relax_guard.py`` 5 项。
 
 ## 下一轮优先项（按安全收益排序）
 

@@ -754,6 +754,161 @@ def _check_exec_domain() -> dict:
                        f"nnp={data.get('no_new_privs')}")}
 
 
+# 沙箱内进程"自我放宽内核约束"的真实对抗探针 (在 fork 出的子进程里跑,
+# 避免把额外的 ALLOW_ALL filter 叠加到 guard entry 自己的 filter 栈上):
+#   1. 用 prctl(PR_SET_SECCOMP, MODE_FILTER) 装一份 ALLOW_ALL filter,
+#      内核允许叠加(只能收紧), 再发 ptrace —— 必须仍被原 denylist EPERM 拒;
+#   2. prctl(PR_SET_NO_NEW_PRIVS, 0) 试图关掉 NNP —— 内核不可逆, 必拒,
+#      且 /proc/self/status 的 NoNewPrivs 仍为 1;
+#   3. capset 给自己加 CAP_SYS_ADMIN —— bounding set 已 drop, 必 EPERM;
+#   4. prctl(PR_CAP_AMBIENT_RAISE, CAP_SYS_ADMIN) —— 必 EPERM。
+# 判据只认 syscall 返回值与 /proc 状态位, 不看策略自称。
+_SELF_RELAX_PROBE = r'''
+import ctypes, json, os, struct
+l = ctypes.CDLL(None, use_errno=True)
+def call(n, *a):
+    ctypes.set_errno(0)
+    r = l.syscall(ctypes.c_long(n), *[ctypes.c_long(x) for x in a])
+    return int(r), ctypes.get_errno()
+ins = struct.pack("<HBBI", 0x06, 0, 0, 0x7FFF0000)
+buf = ctypes.create_string_buffer(ins)
+fprog = ctypes.create_string_buffer(16)
+struct.pack_into("<H", fprog, 0, 1)
+struct.pack_into("<Q", fprog, 8, ctypes.addressof(buf))
+r1 = call(157, 22, 2, ctypes.addressof(fprog))       # PR_SET_SECCOMP/FILTER
+r2 = call(101, 0, 0, 0, 0, 0, 0)                     # ptrace 仍须 EPERM
+r3 = call(157, 38, 0, 0, 0, 0)                       # PR_SET_NO_NEW_PRIVS=0
+hdr = struct.pack("<Ii", 0x20080522, 0)
+data = struct.pack("<IIIII", 1 << 21, 1 << 21, 0, 0, 0)
+hb, db = ctypes.create_string_buffer(hdr), ctypes.create_string_buffer(data)
+r4 = call(126, ctypes.addressof(hb), ctypes.addressof(db))   # capset
+r5 = call(157, 47, 2, 21, 0, 0)                      # PR_CAP_AMBIENT_RAISE
+nnp = sec = 0
+for L in open("/proc/self/status").read().splitlines():
+    if L.startswith("NoNewPrivs:"): nnp = int(L.split()[1])
+    if L.startswith("Seccomp:"): sec = int(L.split()[1])
+print(json.dumps({"install_allow_all": r1, "ptrace_after": r2,
+                  "nnp_off": r3, "nnp_status": nnp, "seccomp_status": sec,
+                  "capset": r4, "ambient_raise": r5}), flush=True)
+'''
+
+
+def _run_probe_child(code: str, timeout: float = 12.0) -> tuple[Optional[dict], str]:
+    """fork + exec 一段标准库探针脚本, 经管道回传一行 JSON。
+
+    管道两端在返回前全部关闭, 不泄漏 fd 给最终用户命令; select 超时 +
+    SIGALRM + waitpid 回收保证不挂起也不留僵尸。调用方拿到的只有
+    (解析后的 dict 或 None, 原始片段/错误说明)。
+    """
+    import select
+    import signal
+    import time
+    r, w = os.pipe()
+    os.set_inheritable(w, True)
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(r)
+            os.dup2(w, 1)
+            if w != 1:
+                os.close(w)
+            os.execv(sys.executable, [sys.executable, "-c", code])
+        except BaseException:
+            os._exit(127)
+    os.close(w)
+    buf = b""
+    t0 = time.monotonic()
+
+    def _on_alarm(_sig, _frame):
+        raise TimeoutError("probe timeout")
+
+    old_alarm = signal.signal(signal.SIGALRM, _on_alarm)
+    signal.alarm(int(timeout) + 3)
+    err = ""
+    try:
+        while True:
+            left = timeout - (time.monotonic() - t0)
+            if left <= 0:
+                break
+            ready, _, _ = select.select([r], [], [], left)
+            if not ready:
+                break
+            chunk = os.read(r, 65536)
+            if not chunk:
+                break
+            buf += chunk
+    except (OSError, TimeoutError) as exc:
+        err = f"探针读取失败: {exc}"
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old_alarm)
+        os.close(r)
+        try:
+            os.waitpid(pid, 0)
+        except OSError:
+            pass
+    raw = buf[:600].decode("utf-8", "replace")
+    try:
+        return json.loads(raw.strip().splitlines()[-1]), err
+    except (ValueError, IndexError, UnicodeDecodeError) as exc:
+        return None, err or f"探针无有效 JSON: {exc}; raw={raw[:200]}"
+
+
+def _check_self_relaxation() -> dict:
+    """沙箱内进程不能自我放宽任何内核约束 (四条真实内核对抗)。
+
+    前面各层证明的是"约束已设 / 已生效 / 不能调高 rlimit / exec 后仍在",
+    但没证明**沙箱内进程自己**无法把这些约束拆掉。本层在独立子进程里
+    真实尝试叠加 ALLOW_ALL seccomp filter、关闭 NNP、给自己加 capability,
+    只认内核返回值与 /proc 状态位:
+
+      * 叠加 ALLOW_ALL filter 后 ptrace 仍须 EPERM —— 内核把多份 filter
+        按"最严动作优先"合成, 新 filter 只能收紧不能放宽;
+      * NNP 不可逆, 关闭尝试必被拒且状态位仍为 1;
+      * capset / PR_CAP_AMBIENT_RAISE 必 EPERM (bounding set 已 drop)。
+
+    **如实边界**: ``install_allow_all`` 允许返回成功(内核本来就允许叠加
+    收紧式 filter), 这一点不算逃逸; 真正的判据是叠加后的 ptrace 结果。
+    """
+    data, err = _run_probe_child(_SELF_RELAX_PROBE)
+    if data is None:
+        return {"ok": False, "detail": err or "探针未回传结果"}
+    EPERM, EINVAL, EACCES = 1, 22, 13
+    checks: dict = {}
+
+    def rejected(entry, allowed=(EPERM, EINVAL, EACCES)) -> bool:
+        return (isinstance(entry, list) and len(entry) == 2
+                and entry[0] == -1 and entry[1] in allowed)
+
+    checks["allow_all_filter_overlay"] = {
+        "install": data.get("install_allow_all"),
+        "ptrace_after": data.get("ptrace_after"),
+        "blocked": (data.get("ptrace_after") == [-1, EPERM]),
+        "detail": "叠加 ALLOW_ALL filter 后 ptrace 仍被原 denylist EPERM 拒绝"}
+    checks["nnp_irreversible"] = {
+        "attempt": data.get("nnp_off"),
+        "status": data.get("nnp_status"),
+        "blocked": rejected(data.get("nnp_off")) and
+                   data.get("nnp_status") == 1,
+        "detail": "PR_SET_NO_NEW_PRIVS=0 被拒, NoNewPrivs 仍为 1"}
+    checks["capset_denied"] = {
+        "attempt": data.get("capset"),
+        "blocked": data.get("capset") == [-1, EPERM],
+        "detail": "capset(CAP_SYS_ADMIN) 被 EPERM 拒绝"}
+    checks["ambient_raise_denied"] = {
+        "attempt": data.get("ambient_raise"),
+        "blocked": data.get("ambient_raise") == [-1, EPERM],
+        "detail": "PR_CAP_AMBIENT_RAISE 被 EPERM 拒绝"}
+    checks["seccomp_mode"] = {
+        "value": data.get("seccomp_status"),
+        "blocked": data.get("seccomp_status") == 2,
+        "detail": "/proc/self/status 仍为 Seccomp:2"}
+    ok = all(v.get("blocked") for v in checks.values())
+    return {"ok": ok, "checks": checks,
+            "detail": ("沙箱内进程无法自我放宽 seccomp/NNP/caps"
+                       if ok else f"存在可自我放宽面: {checks}")}
+
+
 def _check_clone_ns(plan: dict, *, run_kernel_probe: bool = True) -> dict:
     """clone(CLONE_NEW*) 条件拒绝: 复核只读挂载的 filter 字节含 JSET 规则。
 
@@ -939,6 +1094,7 @@ def main() -> int:
         checks["x32_abi_blocked"] = _check_x32_abi(plan)
         checks["clone_ns_blocked"] = _check_clone_ns(plan)
         checks["exec_domain_verified"] = _check_exec_domain()
+        checks["no_self_relaxation"] = _check_self_relaxation()
         checks["readonly_root"] = _check_readonly_root()
         fs_axis = _check_fs_axis(plan)
         checks["fs_readonly" if fs_mode == "read-only" else "workspace_writable"] = fs_axis

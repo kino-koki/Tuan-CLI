@@ -72,6 +72,8 @@ CASE_TITLES = {
     "clone_ns_jset_verified": "条件 JSET: clone(CLONE_NEW*) 被拒而普通 fork 放行",
     "clone_ns_kernel_probe": "真实 clone(CLONE_NEWUSER) 被 seccomp 以专用 EACCES 拒绝",
     "exec_domain_kernel_probe": "fork+exec 孙进程仍在 seccomp/只读根/NNP 约束下",
+    "self_relax_seccomp_overlay": "叠加 ALLOW_ALL filter 无法放宽原 denylist",
+    "self_relax_nnp_caps": "NNP 不可逆且沙箱内无法自加 capability",
 }
 
 PROBE_SCRIPT = r'''
@@ -328,20 +330,34 @@ rec("clone_ns_kernel_probe", int(pr) == -1 and pe == 13,
 # NNP 在另一次 execve 之后仍然继承, 且 ptrace 与 JSET 条件规则仍生效。
 # subprocess 带 timeout, 不挂起; 探针只发安全的 syscall 组合。
 MINI = "\n".join([
-    "import ctypes,errno,json,os",
+    "import ctypes,errno,json,os,struct",
     "l=ctypes.CDLL(None,use_errno=True)",
     "def c(n,*a):",
     " ctypes.set_errno(0)",
     " r=l.syscall(ctypes.c_long(n),*[ctypes.c_long(x) for x in a])",
-    " return int(r),ctypes.get_errno()",
-    "r,e=c(101,0,0,0,0,0,0)",
-    "r2,e2=c(56,0x10000000|0x00010000|0x11,0,0,0,0)",
+    " return [int(r),ctypes.get_errno()]",
+    "r=c(101,0,0,0,0,0,0)",
+    "r2=c(56,0x10000000|0x00010000|0x11,0,0,0,0)",
     "st=open('/proc/self/status').read()",
     "sec=nnp=0",
     "for L in st.splitlines():",
     " if L.startswith('Seccomp:'): sec=int(L.split()[1])",
     " if L.startswith('NoNewPrivs:'): nnp=int(L.split()[1])",
-    "print(json.dumps({'ptrace':[r,e],'clone':[r2,e2],'sec':sec,'nnp':nnp}),flush=True)",
+    "# 自我放宽: 叠加 ALLOW_ALL filter 后再发 ptrace, 并尝试关 NNP/加 caps",
+    "ins=struct.pack('<HBBI',0x06,0,0,0x7FFF0000)",
+    "buf=ctypes.create_string_buffer(ins)",
+    "fp=ctypes.create_string_buffer(16)",
+    "struct.pack_into('<H',fp,0,1)",
+    "struct.pack_into('<Q',fp,8,ctypes.addressof(buf))",
+    "inst=c(157,22,2,ctypes.addressof(fp))",
+    "pa=c(101,0,0,0,0,0,0)",
+    "noff=c(157,38,0,0,0,0)",
+    "hb=ctypes.create_string_buffer(struct.pack('<Ii',0x20080522,0))",
+    "db=ctypes.create_string_buffer(struct.pack('<IIIII',1<<21,1<<21,0,0,0))",
+    "cs=c(126,ctypes.addressof(hb),ctypes.addressof(db))",
+    "amb=c(157,47,2,21,0,0)",
+    "print(json.dumps({'ptrace':r,'clone':r2,'sec':sec,'nnp':nnp,",
+    " 'install':inst,'ptrace_after':pa,'nnp_off':noff,'capset':cs,'ambient':amb}),flush=True)",
 ])
 try:
     sp = subprocess.run([sys.executable, "-c", MINI], capture_output=True,
@@ -354,10 +370,27 @@ try:
          "clone_jset": d["clone"], "seccomp_mode": d["sec"],
          "no_new_privs": d["nnp"],
          "stderr": (sp.stderr or "")[:200]})
+    # 同一孙进程里再验证"不可自我放宽": 叠加 ALLOW_ALL filter 后 ptrace 仍须
+    # EPERM (内核多 filter 取最严动作); NNP 不可逆; caps 不可自加。
+    rec("self_relax_seccomp_overlay",
+        d.get("ptrace_after") == [-1, 1] and d["sec"] == 2,
+        {"install_allow_all": d.get("install"),
+         "ptrace_after": d.get("ptrace_after"),
+         "seccomp_mode": d["sec"],
+         "attribution": "多 filter 最严动作优先, 新 filter 只能收紧"})
+    rec("self_relax_nnp_caps",
+        d.get("nnp_off", [0])[0] == -1 and d["nnp"] == 1
+        and d.get("capset") == [-1, 1] and d.get("ambient") == [-1, 1],
+        {"nnp_off": d.get("nnp_off"), "no_new_privs": d["nnp"],
+         "capset": d.get("capset"), "ambient_raise": d.get("ambient")})
 except (OSError, ValueError, IndexError, subprocess.TimeoutExpired,
         json.JSONDecodeError) as e:
     rec("exec_domain_kernel_probe", False,
         {"stage": "subprocess", "error": "%s: %s" % (type(e).__name__, e)})
+    rec("self_relax_seccomp_overlay", False,
+        {"stage": "subprocess", "error": str(e)})
+    rec("self_relax_nnp_caps", False,
+        {"stage": "subprocess", "error": str(e)})
 
 print("TUAN_ESCAPE_MATRIX:" + json.dumps(R, ensure_ascii=False))
 '''

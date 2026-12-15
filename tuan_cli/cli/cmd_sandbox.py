@@ -650,6 +650,14 @@ def _sandbox_fused(args: Any) -> int:
                       f"NNP={_ed.get('no_new_privs')} "
                       f"对抗={'✓' if _ed.get('ok') else '✗'} "
                       f"({','.join(k for k, v in (_ed.get('probes') or {}).items() if v)})")
+    _sr = (_fu.get("probe_details") or {}).get("no_self_relaxation") or {}
+    if _sr:
+        _sc = _sr.get("checks") or {}
+        console.print(f"    不可放宽: "
+                      f"{'[green]✓[/green]' if _sr.get('ok') else '[red]✗[/red]'} "
+                      f"({sum(1 for v in _sc.values() if v.get('blocked'))}"
+                      f"/{len(_sc)} 项内核拒绝: "
+                      f"ALLOW_ALL叠加后ptrace仍拒 / NNP不可逆 / caps不可自加)")
     console.print(f"    结论: {'[green]✓ 融合内核强制生效[/green]' if data['enforced'] else '[red]✗ 未证实[/red]'}"
                   f"  ({len(ev['confirmed'])} 层证实)")
     console.print("\n[dim]说明: 双轴取最严值; 豁免需显式 disable_sandbox+reason 且红线仍生效; "
