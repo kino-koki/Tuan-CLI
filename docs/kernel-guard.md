@@ -143,6 +143,15 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## 域名级判定的独立证据面 (不在内核层)
+
+``tuan sandbox egress-test`` 真实起回环代理发 CONNECT / 明文 HTTP 绝对
+URI，12 个强制项只认响应首行与脱敏审计：声明外一律 403、strict 空声明
+拒绝一切、env 六变量绑定 + NO_PROXY 清空、审计不含 header 值、拒绝数与
+403 数按 kind 一致。**这不是内核 LSM**：沙箱独立 netns 下代理不可达，
+内核层另以 socket(domain) 条件 seccomp + FD_PASS_DENY 阻断非 AF_UNIX
+直连与 SCM_RIGHTS fd 传递；HTTPS 隧道内无法注入凭据。两层各自留证。
+
 ## 跨架构 syscall 编号表与探针号注入
 
 ``core/syscall_tables.py`` 从 Linux UAPI ``asm-generic/unistd.h`` 解析出

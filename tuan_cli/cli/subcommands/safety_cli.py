@@ -480,6 +480,13 @@ def register_safety_cli(sub: Any) -> None:
     sbe2.add_argument("--timeout", type=float, default=90, help="超时秒 (默认 90)")
     sbe2.add_argument("--output", default=None, help="把完整对抗报告写入 JSON 文件")
     sbe2.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
+    sbg = sbsub.add_parser("egress-test", help="出网域名白名单端到端对抗矩阵 (真实回环代理)")
+    sbg.add_argument("--allowed-domain", action="append", default=None,
+                     dest="allowed_domains",
+                     help="逐命令声明的域名 (可多次; 默认 api.github.com + *.example.com)")
+    sbg.add_argument("--timeout", type=float, default=5.0, help="单次请求超时秒 (默认 5)")
+    sbg.add_argument("--output", default=None, help="把完整对抗报告写入 JSON 文件")
+    sbg.add_argument("--json", action="store_true", help="输出 JSON (CI 消费)")
     p.set_defaults(func="cmd_sandbox")
 
     # ---- harden (安全加固工具集) ----

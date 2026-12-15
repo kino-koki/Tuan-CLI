@@ -96,7 +96,9 @@ def cmd_sandbox(args: Any) -> int:
         return _sandbox_fused(args)
     if sub == "escape-test":
         return _sandbox_escape_test(args)
-    console.print("未知子命令。可用: assess / policy / backends / trace / kernel / exec / fused / escape-test")
+    if sub == "egress-test":
+        return _sandbox_egress_test(args)
+    console.print("未知子命令。可用: assess / policy / backends / trace / kernel / exec / fused / escape-test / egress-test")
     return 1
 
 
@@ -709,6 +711,49 @@ def _sandbox_escape_test(args: Any) -> int:
     console.print(f"\n  结论: {'[green]✓ 无逃逸, 全部强制项成立[/green]' if r['passed'] else '[red]✗ 存在逃逸/证据缺口[/red]'}")
     console.print("\n[dim]判定只认内核返回值 (errno / CapEff / ns inode / env 脱敏); "
                   "informational 项如实记录已知边界, 不计入通过[/dim]")
+    return 0 if r["passed"] else 2
+
+
+def _sandbox_egress_test(args: Any) -> int:
+    """出网域名白名单端到端对抗: 真实起回环代理, 只认 socket 响应与审计。"""
+    json_mode = bool(getattr(args, "json", False))
+    output = getattr(args, "output", None)
+    from ..core.egress_matrix import run_egress_matrix
+
+    domains = list(getattr(args, "allowed_domains", None) or [])
+    r = run_egress_matrix(domains=domains or None,
+                          timeout=float(getattr(args, "timeout", 5) or 5))
+    if output:
+        try:
+            with open(output, "w", encoding="utf-8") as f:
+                json.dump(r, f, ensure_ascii=False, indent=2)
+        except OSError as exc:
+            console.print(f"[red]写入对抗报告失败: {exc}[/red]")
+            return 1
+    if json_mode:
+        sys.stdout.write(json.dumps(r, ensure_ascii=False, indent=2) + "\n")
+        return 0 if r["passed"] else 2
+
+    console.print("\n[bold]=== 出网域名白名单对抗矩阵 (用户态回环代理) ===[/bold]\n")
+    console.print(f"  代理: [dim]{r['proxy_url'] or '-'}[/dim]  "
+                  f"声明: {', '.join(r['claim']['required_domains']) or '(空)'}"
+                  f"  strict={r['claim']['strict']}")
+    console.print(f"  强制项: [bold]{r['enforced_blocked']}/{r['enforced_total']}[/bold] 通过  "
+                  f"信息项: {len(r['informational'])}")
+    for c in r["cases"]:
+        mark = "[green]✓[/green]" if c["verdict"] == "PASS" else "[red]✗[/red]"
+        console.print(f"  {mark} {c['title']}")
+        if c["verdict"] != "PASS":
+            console.print(f"    [dim]{json.dumps(c['evidence'], ensure_ascii=False)}[/dim]")
+    if r["failed"]:
+        console.print(f"  [red]失败项: {', '.join(r['failed'])}[/red]")
+    if r["missing_cases"]:
+        console.print(f"  [red]缺测项: {', '.join(r['missing_cases'])}[/red]")
+    if r["error"]:
+        console.print(f"  [red]{r['error']}[/red]")
+    console.print(f"\n  结论: {'[green]✓ 声明外一律 403, env/审计闭环[/green]' if r['passed'] else '[red]✗ 存在判定或证据缺口[/red]'}")
+    console.print("\n[dim]这是用户态出网代理, 不是内核 LSM; 沙箱内非 AF_UNIX "
+                  "直连由条件 seccomp 另行阻断。HTTPS 隧道内无法注入凭据。[/dim]")
     return 0 if r["passed"] else 2
 
 

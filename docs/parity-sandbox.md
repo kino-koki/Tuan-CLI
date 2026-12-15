@@ -22,7 +22,7 @@
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 18 层 / 白名单轴 19 层自检 + 双姿态全强制矩阵(禁网 72 / 白名单 74 项全阻断) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + 审计链失败补写与 seq 连续性 + 跨架构编号表 UAPI 复算 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 18 层 / 白名单轴 19 层自检 + 双姿态全强制矩阵(禁网 72 / 白名单 74 项全阻断) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后域自证 + 不可自我放宽对抗 + 审计链失败补写与 seq 连续性 + 跨架构编号表 UAPI 复算 + 出网域名端到端对抗(12 项) + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -441,6 +441,40 @@ JSET、exec 后域、不可自我放宽；本轮补上靠设备节点与 /proc �
 0 信息项 / 0 缺测 / 0 逃逸。``tests/test_escape_surface_guard.py``
 2 项，含具体 errno 锚点防止判据被悄悄放宽。
 
+## 本轮新增（域名级判定从"如实边界"变成"可复现的端到端强制证据"）
+
+对标矩阵长期写明 "域名**判定**仍归用户态 egress" —— 那是事实，但此前
+一直没有端到端证据，只剩一句边界说明。本轮新增
+``core/egress_matrix.py`` 与 ``tuan sandbox egress-test``：真实启动
+``EgressProxy``，用真实 TCP 发 CONNECT / 明文 HTTP 绝对 URI，只认
+响应首行与脱敏审计，12 个强制项：
+
+* 声明内精确域名 / 大小写归一化 / ``*.`` 后缀子域 → 非 403；
+  精确声明（无 ``*.``）时子域 → 403；
+* 声明外、``api.github.com.evil.com`` 后缀伪装、
+  ``notexample.com`` 前缀相似、明文绝对 URI → 403；
+* ``strict`` 但空声明 → 一切出网 403；
+* 6 个代理环境变量绑定同一 URL、``NO_PROXY`` 清空；
+* 审计只含 kind/host/port/allowed/reason/injected_count（header 里塞的
+  ``sk-SHOULD-NOT-APPEAR-IN-AUDIT`` 不进审计），拒绝数与实际 403 数
+  按 kind 分组一致。
+
+**两处真实脆弱点（实测复现后修掉）**：审计快照原本在明文请求之前取，
+漏掉一次拒绝导致决策数假不一致；自定义 ``--allowed-domain`` 时"声明内"
+探针目标写死默认值会假 FAIL，现按声明动态构造并保留精确/通配符语义。
+
+**如实边界（报告 ``limitations`` 逐条写明）**：这是用户态 loopback 代理，
+**不是内核 LSM**；沙箱内独立 netns 时它本就不可达，内核层另以
+``socket(domain)`` 条件 seccomp + ``FD_PASS_DENY`` 阻断非 AF_UNIX 直连与
+SCM_RIGHTS fd 传递。HTTPS CONNECT 隧道内看不到 header，真实凭据注入只
+覆盖明文 HTTP；本机无真实上游时允许项返回 502，判据只要求"未被 403
+拒绝"，不把 502 伪装成出网成功。两层各自留证，不互相冒充。
+
+新增 CLI 子命令使嵌套子命令真值 462 → 463，README 数字块已按
+``scripts/readme_numbers.py --write`` 单一真值源重生成（数字核对回归
+3 项复跑通过）。``tests/test_egress_matrix_guard.py`` 8 项，
+覆盖 4 种声明形态、具体 403/E200 锚点、env/审计闭环、CLI JSON 契约。
+
 ## 下一轮优先项（按安全收益排序）
 
 剩余三项全部是**宿主/平台能力**, 不是本机代码缺口 (本机无 /dev/kvm、
@@ -456,8 +490,7 @@ JSET、exec 后域、不可自我放宽；本轮补上靠设备节点与 /proc �
 ## 诚实边界
 
 Landlock 本机 `abi=0`、bwrap 0.6.1 无 `--add-seccomp`、x32 真实探针因 arch KILL 不可做(故用 filter 字节跨源核验)、宿主 `/proc` 仅遮蔽
-常驻 `/proc/1`（其余宿主 pid 与沙箱新 pid 目录仍可见）、域名**判定**仍归
-用户态 egress（内核只保证"非 AF_UNIX 直连与 fd 传递都不可能"）、
+常驻 `/proc/1`（其余宿主 pid 与沙箱新 pid 目录仍可见）、域名**判定**归用户态 egress(已由 ``tuan sandbox egress-test`` 12 项端到端强制证据覆盖, 内核只保证"非 AF_UNIX 直连与 fd 传递都不可能")、
 MicroVM 仅有能力探测、启动自检未实现；seatbelt 逐层自检未在本机验证 —— 这些在
 `内核强制层验证报告.md` 与 `docs/kernel-guard.md` 中均如实记录，
 `enforced` 只认沙箱内实测证据，不因后端名字或退出码为 0 而宣称生效。
