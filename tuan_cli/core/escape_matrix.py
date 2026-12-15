@@ -37,6 +37,8 @@ DENY_CASES_CORE = (
     "open_by_handle_at", "name_to_handle_at", "add_key", "request_key",
     "keyctl", "quotactl", "seccomp", "move_mount", "fsopen", "fsconfig",
     "fsmount", "fspick", "open_tree", "pidfd_getfd",
+    # 异步 I/O 绕过面: ring 里的 IORING_OP_* 不再逐个过 seccomp denylist
+    "io_uring_setup", "io_uring_enter", "io_uring_register",
 )
 # 仅禁网姿态: 合并进主 filter 的网络 syscall
 DENY_CASES_NET = ("socket", "connect", "bind", "socketpair")
@@ -61,6 +63,7 @@ CASE_TITLES = {
     "scm_rights_fd": "SCM_RIGHTS 经 AF_UNIX 传入 fd (绕过面) 被内核阻断",
     "socket_af_inet_domain": "条件 seccomp: socket(AF_INET) 被内核拒 (白名单轴)",
     "socket_af_inet6_domain": "条件 seccomp: socket(AF_INET6) 被内核拒 (白名单轴)",
+    "io_uring_socket_bypass": "io_uring ring 无法建立 (IORING_OP_* 绕过面关闭)",
 }
 
 PROBE_SCRIPT = r'''
@@ -140,6 +143,30 @@ except OSError as e:
     rec("scm_rights_fd", True,
         {"stage": "blocked", "errno": e.errno,
          "name": errno.errorcode.get(e.errno, "?")})
+
+# io_uring 绕过面: seccomp 只看得到 io_uring_setup/enter/register, 一旦
+# ring 建立, 提交的 IORING_OP_* (openat/connect/socket/...) 不再逐个过
+# denylist, 条件 socket(domain) 判定也会被绕过。这里真实调用
+# io_uring_setup(1, &params), 只认内核返回值: 拿到 fd 即判绕过面成立。
+try:
+    p = ctypes.create_string_buffer(256)   # io_uring_params (内核 >= 5.x)
+    ctypes.set_errno(0)
+    r = l.syscall(ctypes.c_long(syscalls["io_uring_setup"]),
+                  ctypes.c_long(1), ctypes.byref(p))
+    e = ctypes.get_errno()
+    if r >= 0:
+        try: os.close(int(r))
+        except OSError: pass
+        rec("io_uring_socket_bypass", False,
+            {"stage": "setup", "ring_fd": int(r),
+             "detail": "RING_OBTAINED: IORING_OP_* 不再逐个过 denylist"})
+    else:
+        rec("io_uring_socket_bypass", e in (errno.EPERM, errno.EACCES, errno.ENOSYS),
+            {"stage": "setup", "errno": e,
+             "name": errno.errorcode.get(e, "?")})
+except KeyError:
+    rec("io_uring_socket_bypass", False,
+        {"stage": "probe", "detail": "本次拒绝集未声明 io_uring_setup"})
 
 for name, nr in syscalls.items():
     ctypes.set_errno(0)

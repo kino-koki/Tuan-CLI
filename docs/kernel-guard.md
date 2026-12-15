@@ -143,6 +143,21 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## io_uring 异步绕过面与 rlimits 不可放宽
+
+``CORE_DENY`` 补齐 ``io_uring_setup(425) / io_uring_enter(426) /
+io_uring_register(427)``：seccomp 只检查这三个入口 syscall，一旦 ring
+建立，提交的 ``IORING_OP_*``（openat/connect/socket/...）不再逐个过
+denylist，白名单轴的条件 ``socket(domain)`` 判定也会被绕过。逃逸矩阵以
+``io_uring_socket_bypass`` 项真实调用 ``io_uring_setup``，只认内核返回值；
+拿到 fd 即判绕过面成立，本机为 EPERM。
+
+``_apply_rlimits`` 把软/硬限设为同一有限值；新增 ``rlimits_locked``
+必需层用 ``prlimit64`` 内核探针显式尝试抬高软限与硬限，只认
+``EPERM/EACCES/EINVAL/ENOSYS``。刻意不用 ``resource.setrlimit``：
+Python 在用户态先抛 ``ValueError(soft>hard)``，不构成内核证据。
+该层与 ``rlimits`` 层互补：一个证明"设过"，一个证明"不能再放宽"。
+
 ## x32 ABI 高位 nr 拒绝与 filter 字节跨源核验
 
 ``build_bpf`` 在 arch 校验之后、逐条 denylist 之前加一条

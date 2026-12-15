@@ -18,11 +18,11 @@
 | 文件系统策略轴 | 读写分区 | read-only / workspace-write / danger-full-access | 双轴取最严 + 挂载层语义 + 实写探针 | 已超越 |
 | 权限策略轴 | permission modes / 域名白名单 | approvals | 与 Codex FS 轴融合编译, 单向收紧 | 已对齐 |
 | 网络策略 | 代理 + 域名白名单(用户态可绕过) | 开关式默认禁网 | 禁网: netns + syscall filter; 白名单: 条件 seccomp 阻断非 AF_UNIX 直连 + 整类拒 fd 传递, **且白名单轴仍隔离 netns** | 已超越 |
-| 危险 syscall 拒绝 | 部分 | seccomp | 45 个声明拒绝逐一实探针 EPERM; x32/负 nr 高位由 JGE 规则整类拒; filter 字节只读挂载 + 跨源 sha256 核验 | 已超越 |
+| 危险 syscall 拒绝 | 部分 | seccomp | 48 个声明拒绝逐一实探针 EPERM (含 io_uring 三件套); x32/负 nr 高位由 JGE 整类拒; filter 字节只读挂载 + 跨源 sha256 核验; rlimits 不可放宽由 prlimit64 内核探针证实 | 已超越 |
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 13 层 / 白名单轴 14 层自检 + 双姿态全强制矩阵(禁网 53 / 白名单 55 项) + 严格 errno 判据 + filter 字节跨源核验 + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 14 层 / 白名单轴 15 层自检 + 双姿态全强制矩阵(禁网 57 / 白名单 59 项) + 严格 errno 判据 + filter 字节跨源核验 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -186,6 +186,30 @@ ABI confusion; 这里把防护做成可核验的证据链:
 ``filter_digest_match=true``、``bpf_layout.x32_jge=1``;
 禁网轴 53/53、白名单轴 55/55 全部强制项通过。
 ``tests/test_x32_abi_guard.py`` 7 项, 既有布局断言同步升级。
+
+## 本轮新增（io_uring 异步绕过面关闭 + rlimits 不可放宽证实）
+
+两个真实缺口，都在本机真实验证：
+
+1. **io_uring**：seccomp 只看得到 ``io_uring_setup/enter/register``，
+   ring 里提交的 ``IORING_OP_*``（openat/connect/socket/...）不再逐个过
+   denylist，条件 ``socket(args[0]=domain)`` 判定也可被绕过。原
+   ``CORE_DENY`` 完全没有这三项，是禁网轴与白名单轴共同的开口。
+   现在 ``425/426/427`` 入 syscall 表与 CORE_DENY（45 → 48），并由
+   ``deny_syscalls_verified`` 逐一实探针证实 EPERM。逃逸矩阵新增
+   ``io_uring_socket_bypass`` 强制项：真实调用 ``io_uring_setup(1,&params)``，
+   只认内核返回值，拿到 fd 即判绕过成立；本机 ``stage=setup, errno=EPERM``。
+2. **rlimits**：``_apply_rlimits`` 把软/硬限设成同一个有限值，但"设过"
+   不等于"子进程不能调高"。新增 ``rlimits_locked`` 必需层，用
+   ``prlimit64`` 内核探针显式尝试抬高软限与硬限，只认
+   ``EPERM/EACCES/EINVAL/ENOSYS``。**不用** ``resource.setrlimit``：
+   Python 会在用户态先抛 ``ValueError(soft>hard)``，拿不到内核返回值
+   （第一版因此误判 FAIL，实测记录在此）。
+
+本机实测：``sandbox fused`` 默认 **14 层证实** / 48 个拒绝 syscall，
+白名单轴 **15 层证实** / 52 个拒绝 syscall；禁网轴 **57/57**、
+白名单轴 **59/59** 全强制项通过，0 信息项 / 0 缺测项 / 0 逃逸；
+``filter_digest_match`` 仍 true。``tests/test_uring_rlimits_guard.py`` 6 项。
 
 ## 下一轮优先项（按安全收益排序）
 

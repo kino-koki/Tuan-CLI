@@ -128,6 +128,11 @@ SYSCALL: dict[str, int] = {
     # 整类拒绝, 否则宿主侧可把已建好的 AF_INET socket fd 经 recvmsg 塞进沙箱,
     # 绕过 proxy_only 的 socket(domain) 参数判定。
     "recvmsg": 47, "sendmsg": 46, "recvmmsg": 299, "sendmmsg": 307,
+    # io_uring: seccomp 只看得到 io_uring_setup/enter/register 三个 syscall,
+    # ring 里提交的 IORING_OP_* (openat/connect/socket/...) 不再逐个过 filter,
+    # 是经典的"以异步 I/O 绕过 syscall denylist"面, 必须整类在入口拒绝。
+    "io_uring_setup": 425, "io_uring_enter": 426,
+    "io_uring_register": 427,
 }
 
 # 默认内核危险 syscall 拒绝集 (可用配置收紧/放宽, 但只能往"更多拒绝"方向)
@@ -143,6 +148,7 @@ CORE_DENY: tuple[str, ...] = (
     "nfsservctl", "seccomp",
     "move_mount", "fsopen", "fsconfig", "fsmount", "fspick",
     "open_tree", "pidfd_getfd",
+    "io_uring_setup", "io_uring_enter", "io_uring_register",
 )
 NET_DENY: tuple[str, ...] = (
     "socket", "connect", "bind", "listen", "accept", "accept4",
@@ -535,7 +541,7 @@ def default_required_layers(caps: KernelCapabilities, *, network: bool,
     不靠策略文本自称。
     """
     layers = ["namespace", "seccomp", "capabilities", "no_new_privs",
-              "readonly_root", "rlimits",
+              "readonly_root", "rlimits", "rlimits_locked",
               # 只读根上仍要证明"读到的就是宿主写的那份", 防计划被替换
               "plan_integrity",
               # Seccomp:2 只证明有 filter; 这一层实探针证明声明的拒绝集真的生效

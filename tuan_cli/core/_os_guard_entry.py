@@ -424,6 +424,54 @@ def _check_proc_view(plan: dict) -> dict:
 
 X32_SYSCALL_BIT = 0x40000000
 
+def _check_rlimits_locked(plan: dict) -> dict:
+    """rlimits 不可放宽: 显式尝试把软限抬高到硬限之上, 必须被内核拒绝。
+
+    ``_apply_rlimits`` 把软限与硬限都设为同一个有限值, 但"设过"不等于
+    "子进程不能再调高"。无 CAP_SYS_RESOURCE 时抬高软限应得 EPERM;
+    这里对计划里每一个已设置的 rlimit 真实尝试, 只认 OSError/errno 结果,
+    不看策略自称。无限硬限 (RLIM_INFINITY) 无法构造更大值, 如实跳过。
+    """
+    mapping = {
+        "as": resource.RLIMIT_AS, "cpu": resource.RLIMIT_CPU,
+        "nproc": resource.RLIMIT_NPROC, "fsize": resource.RLIMIT_FSIZE,
+        "nofile": resource.RLIMIT_NOFILE, "core": resource.RLIMIT_CORE,
+    }
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    PRLIMIT64 = 302          # x86_64; 与 arch 单一真值一致 (本层只在该架构启用)
+    RLIM = ctypes.c_uint64 * 2
+    results = []
+    for key in (plan.get("rlimits") or {}):
+        rid = mapping.get(key)
+        if rid is None:
+            continue
+        soft, hard = resource.getrlimit(rid)
+        if hard == resource.RLIM_INFINITY or soft != hard:
+            results.append({"key": key, "skipped": True,
+                            "detail": "无限硬限或软硬不等, 无法构造更大值"})
+            continue
+        # Python 的 resource.setrlimit 会在用户态先抛 ValueError(soft>hard),
+        # 拿不到内核返回值; 这里直接发 prlimit64, 只认 errno。
+        for label, new_soft, new_hard in (("soft_only", hard + 1, hard),
+                                         ("hard_too", hard + 1, hard + 1)):
+            new = RLIM(new_soft, new_hard)
+            ctypes.set_errno(0)
+            r = libc.syscall(ctypes.c_long(PRLIMIT64), ctypes.c_long(0),
+                             ctypes.c_long(rid), ctypes.byref(new), None)
+            e = ctypes.get_errno()
+            results.append({"key": key, "case": label, "ret": int(r),
+                            "errno": e,
+                            "blocked": r == -1 and e in (
+                                errno.EPERM, errno.EACCES, errno.EINVAL,
+                                errno.ENOSYS)})
+    attempted = [x for x in results if not x.get("skipped")]
+    ok = bool(attempted) and all(x.get("blocked") for x in attempted)
+    return {"ok": ok, "attempts": results, "syscall": "prlimit64",
+            "detail": (f"{len(attempted)} 次内核放宽尝试均被拒绝"
+                       if ok else f"rlimits 未锁死: {results}")}
+
+
 FD_PASS_SYSCALLS = ("recvmsg", "sendmsg", "recvmmsg", "sendmmsg")
 
 
@@ -541,6 +589,7 @@ def main() -> int:
                                   "abi": int(plan.get("landlock_abi", 0))}
         caps_res = _apply_caps()
         checks["rlimits"] = _apply_rlimits(plan.get("rlimits", {}))
+        checks["rlimits_locked"] = _check_rlimits_locked(plan)
         checks["namespaces"] = _check_namespaces(plan)  # 报告用, 键名对齐见下
         checks["namespace"] = checks["namespaces"]
         checks["capabilities"] = _check_caps()
