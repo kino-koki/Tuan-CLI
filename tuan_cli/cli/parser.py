@@ -13,6 +13,7 @@ import importlib
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -195,6 +196,36 @@ def _auto_register() -> None:
 def _get_all_registered_commands() -> list[str]:
     """获取所有已注册的命令名（调试用）。"""
     return sorted(_COMMAND_REGISTRY.keys())
+
+
+_SHARED_PARSER: argparse.ArgumentParser | None = None
+_SHARED_PARSER_LOCK = threading.Lock()
+
+
+def get_parser() -> argparse.ArgumentParser:
+    """返回进程级共享的完整 ArgumentParser (懒建, 线程安全)。
+
+    ``build_parser()`` 保持"每次新建"的原有契约; 只有**同进程内高频重复
+    解析**的调用方 (slash 桥接: 每次 /xxx 要解析 argv 并枚举子命令)
+    才用本函数, 避免把 ~100-300ms 的 argparse 树构建重复付 N 次。
+
+    argparse 的 ``parse_args`` 只读 actions / option_string_actions, 不改
+    parser 结构, 因此共享实例连续解析不同 argv 是安全的。若运行时确实
+    动态改过命令面 (静态注册表/分片 reload), 调 ``reset_parser_cache()``。
+    """
+    global _SHARED_PARSER
+    if _SHARED_PARSER is None:
+        with _SHARED_PARSER_LOCK:
+            if _SHARED_PARSER is None:
+                _SHARED_PARSER = build_parser()
+    return _SHARED_PARSER
+
+
+def reset_parser_cache() -> None:
+    """丢弃共享 parser, 下次 get_parser() 重新构建。"""
+    global _SHARED_PARSER
+    with _SHARED_PARSER_LOCK:
+        _SHARED_PARSER = None
 
 
 def build_parser() -> argparse.ArgumentParser:

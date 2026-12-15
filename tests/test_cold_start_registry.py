@@ -169,3 +169,133 @@ def test_auto_register_still_works_explicitly():
     from tuan_cli.cli._command_registry_static import _STATIC_COMMAND_REGISTRY
     parser._auto_register()
     assert set(_STATIC_COMMAND_REGISTRY).issubset(parser._COMMAND_REGISTRY)
+
+
+# ============================================================ 第二轮: 极速通道 / 共享 parser
+_FASTPATH_HEAVY = (
+    "tuan_cli.cli.parser",
+    "tuan_cli.cli.parser_commands",
+    "tuan_cli.cli._command_registry_static",
+    "tuan_cli.cli.subcommands",
+    "tuan_cli.config",
+    "tuan_cli.core.error_handler",
+)
+
+
+def _probe2(code: str) -> list[str]:
+    full = ("import json,sys\n" + code + "\nprint(json.dumps([m for m in "
+            + repr(list(_FASTPATH_HEAVY)) + " if m in sys.modules]))\n")
+    r = subprocess.run([sys.executable, "-c", full], cwd=str(ROOT),
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return __import__("json").loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_version_fastpath_avoids_parser_and_subcommands():
+    """`tuan --version` 完全不进 argparse 命令树。"""
+    loaded = _probe2("from tuan_cli.cli import main; main(['--version'])")
+    assert loaded == [], f"--version 极速通道仍拉起重模块: {loaded}"
+
+
+def test_version_fastpath_output_matches_argparse(capsys):
+    """极速通道与 argparse action='version' 输出逐字一致。"""
+    from tuan_cli.cli import main
+    from tuan_cli.cli import parser as p
+    from tuan_cli.version import __version__
+
+    rc = main(["--version"])
+    fast = capsys.readouterr().out
+    assert rc == 0
+    assert fast == f"tuan {__version__}\n"
+    pa = p.build_parser()
+    try:
+        pa.parse_args(["--version"])
+    except SystemExit as exc:
+        assert exc.code == 0
+    full = capsys.readouterr().out
+    assert fast == full
+
+
+def test_version_combinations_still_match():
+    """组合形态走原路径 (完整 argparse), 输出与极速通道逐字一致。
+
+    `cli.main(argv)` 的 argv 只用于 --desktop / workspace 钩子, 真正的解析
+    读 sys.argv; 所以用子进程真实入口测组合形态, 避免测试进程 sys.argv 干扰。
+    """
+    from tuan_cli.version import __version__
+
+    for argv in (["--profile", "x", "--version"], ["--version", "--profile", "x"]):
+        r = subprocess.run([sys.executable, "-m", "tuan_cli", *argv],
+                           cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        assert r.stdout == f"tuan {__version__}\n"
+
+
+def test_help_still_goes_through_full_parser():
+    """--help 必须保留完整命令列表, 不能被极速通道吞掉。"""
+    r = subprocess.run([sys.executable, "-m", "tuan_cli", "--help"],
+                       cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0
+    assert "usage: tuan" in r.stdout and len(r.stdout.splitlines()) > 100
+    assert "sandbox" in r.stdout and "experts" in r.stdout
+
+
+def test_get_parser_is_idempotent_and_reset_works():
+    from tuan_cli.cli import parser as p
+    a = p.get_parser()
+    assert p.get_parser() is a
+    p.reset_parser_cache()
+    b = p.get_parser()
+    assert b is not a
+    assert b is p.get_parser()
+
+
+def test_get_parser_thread_safe():
+    import threading
+    from tuan_cli.cli import parser as p
+    p.reset_parser_cache()
+    out = []
+
+    def worker():
+        out.append(p.get_parser())
+
+    ts = [threading.Thread(target=worker) for _ in range(8)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert len(out) == 8 and all(x is out[0] for x in out)
+
+
+def test_shared_parser_repeated_parse_does_not_leak_state():
+    """同一共享实例连续解析不同 argv, 结果互不串味。"""
+    from tuan_cli.cli import parser as p
+    pa = p.get_parser()
+    a = pa.parse_args(["models"])
+    b = pa.parse_args(["--yolo", "run", "hello"])
+    c = pa.parse_args(["doctor", "--compact"])
+    assert getattr(a, "func", None) == "cmd_model"
+    assert b.yolo is True and b.prompt == "hello" if hasattr(b, "prompt") else b.yolo is True
+    assert getattr(c, "func", None) == "cmd_doctor"
+
+
+def test_slash_bridge_uses_shared_parser(monkeypatch):
+    """slash 桥接高频路径不再每次 build_parser()。"""
+    from tuan_cli.cli import cmd_slash_bridge as b
+    from tuan_cli.cli import parser as p
+
+    calls = {"n": 0}
+    orig = p.build_parser
+
+    def counting():
+        calls["n"] += 1
+        return orig()
+
+    monkeypatch.setattr(p, "build_parser", counting)
+    p.reset_parser_cache()
+    key = next(iter(b._BRIDGE_TABLE))
+    for _ in range(6):
+        b._known_subcommands(key)
+        b._cli_namespace(["models"])
+    assert calls["n"] == 1, f"重复构建 {calls['n']} 次 (应为 1)"
+    p.reset_parser_cache()

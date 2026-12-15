@@ -12,8 +12,9 @@ import os
 import sys
 from pathlib import Path
 
-from .parser import main as _parser_main
-
+# 顶层**不**导入 .parser: 它连带 parser_commands / 9 个 subcommands 分片 /
+# 静态注册表, 是冷启动最重的一段。`--version` 快速通道与本文件 main()
+# 的绝大多数轻量路径都不需要它, 推迟到真正分发那一刻。
 import logging
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,14 @@ def _reject_legacy_command_name() -> None:
 def main(argv: list | None = None) -> int:
     _reject_legacy_command_name()
     args = list(argv if argv is not None else sys.argv[1:])
+    # 极速通道: `tuan --version` 的唯一产物是 argparse action="version" 的
+    # 一行输出 (f"tuan {__version__}")。精确匹配这一最窄形态时直接打印,
+    # 完全不构建 94 个子命令的 argparse 树、不进 config / core 体系。
+    # 组合形态 (--profile x --version 等) 仍走原路径, 行为逐字不变。
+    if args == ["--version"]:
+        from ..version import __version__
+        print(f"tuan {__version__}")
+        return 0
     if args and args[0] == "--desktop":
         return _run_desktop(args[1:])
     # 工作目录: 默认尊重用户启动时的当前目录 (CWD), 不跳转 (2026-10-18 修正,
@@ -58,6 +67,7 @@ def main(argv: list | None = None) -> int:
     # 显式 --workspace / TUAN_WORKSPACE / agent.workspace 时用指定目录;
     # TUAN_AUTO_WORKSPACE=1 可恢复旧行为 (自动进入内置独立工作区)。见 paths.py。
     _enter_default_workspace(args)
+    from .parser import main as _parser_main
     return _parser_main()
 
 

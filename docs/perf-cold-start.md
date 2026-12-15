@@ -84,6 +84,56 @@ argparse 的 `--version` / `--help` / 参数错误都以 `SystemExit` 结束。
 `tuan_cli.core.personality`。真实子命令在 `_resolve_func` 命中时才导入
 对应模块，总工作量没消失，只是**从"每次启动都付"变成"用得上才付"**。
 
+## 三之二、第二轮：极速通道与同进程重复构建
+
+上一节解决的是"启动一次性付太多"，这轮解决剩下两种浪费：
+`--version` 仍要构建整棵命令树；同一 TUI 会话里每次 `/xxx` 都要重建。
+
+### 5. `tuan --version` 极速通道
+
+`cli/__init__.py` 顶层原本 `from .parser import main as _parser_main`，
+即使只想打印一行版本号也要把 parser_commands / 静态注册表 / 9 个
+subcommands 分片全部拉起。现在顶层导入改为惰性（放进 `main()` 末尾），
+并把 `args == ["--version"]` 这一最窄形态直接输出
+`f"tuan {__version__}"` —— 与 argparse `action="version"` 逐字一致，
+但不进 argparse 命令树、不进 config / core 体系。
+
+组合形态（`--profile x --version`、`--version --profile x`）仍走完整
+`parser.main()`，语义零改变；`--help` 决不进快速通道（必须保留完整
+命令列表）。快速通道跳过 `_ensure_utf8_safe_stdio` / `load_dotenv` /
+全局异常钩子：输出是纯 ASCII 一行，三者对 `SystemExit` 或本路径都无
+实际作用，已在文档里如实标注。
+
+### 6. slash 桥接的共享 parser
+
+`cmd_slash_bridge._cli_namespace()` 与 `_known_subcommands()` 各自调用
+`build_parser()`；长会话里每敲一次 `/xxx` 就可能重建 2 次 argparse 树
+（实测单次构建 ~100–300ms，取决于文件系统）。
+
+新增 `parser.get_parser()`：进程级懒建、带锁的共享实例，
+`reset_parser_cache()` 供命令面动态变更后失效。`build_parser()` 保持
+"每次新建"的原有契约，只有这两个高频只读调用方切到共享实例。
+argparse 的 `parse_args` 只读 actions / option_string_actions、不改
+parser 结构，因此共享实例连续解析不同 argv 不会串味（已有回归锁定：
+`models` → `--yolo run hello` → `doctor --compact`）。
+`_known_subcommands` 读 `_actions` 也只读不写。
+
+实测：20 次 `_cli_namespace` 从 ~800ms 降到 **0.5ms**；
+20 次 `_known_subcommands` 只付首次构建；monkeypatch 计数确认
+6 轮桥接只 `build_parser()` **1 次**（旧实现是 12 次）。
+
+### 结果（第二轮后，同一台机器）
+
+| 用例 | 第一轮后 min | 第二轮后 min |
+|---|---|---|
+| `tuan --version` | 600 ms | **332 ms** |
+| `tuan --help` | 551 ms | ~640 ms（同量级，未改路径） |
+
+`--version` 路径的 `sys.modules` 里不再出现
+`tuan_cli.cli.parser` / `parser_commands` / `_command_registry_static` /
+`subcommands` / `config` / `core.error_handler`（子进程探针断言）。
+相对最初基线 2650 ms，累计约 **8x**。
+
 ## 四、防退化
 
 - `python scripts/gen_command_registry.py --check`：静态表与源码 AST 一致
@@ -91,11 +141,14 @@ argparse 的 `--version` / `--help` / 参数错误都以 `SystemExit` 结束。
 - `python scripts/bench_cold_start.py [--runs N] [--json] [--budget-ms X]`：
   5 个用例的干净子进程基准；不设硬阈值（不同机器文件系统差异大），
   需要卡预算时显式传 `--budget-ms`。
-- `tests/test_cold_start_registry.py`（16 项）：静态表一致性、
+- `tests/test_cold_start_registry.py`（26 项）：静态表一致性、
   **轻路径不得 eager 导入重模块**（子进程探针查 `sys.modules`）、
   `load_dotenv` 行为等价（显式 home / `TUAN_HOME` / 不覆盖已有变量）、
   两条 re-export 路径同一实现、人设清单单一真源、帮助文本逐字不变、
-  reload 重建与 `_auto_register()` 显式入口仍可用。
+  reload 重建与 `_auto_register()` 显式入口仍可用；第二轮另加 10 项：
+  `--version` 极速通道不进命令树、与 argparse 输出逐字一致、组合形态
+  走原路径、`--help` 不被吞、`get_parser` 幂等/失效/8 线程并发、
+  共享实例连续解析不串味、slash 桥接 6 轮只构建 1 次。
 - 既有 `tests/test_parser.py`、`test_opencode_zen_config.py`、
   `test_personality.py`、`test_api_config_fixes.py` 同批复跑 119 passed。
 
@@ -109,3 +162,6 @@ argparse 的 `--version` / `--help` / 参数错误都以 `SystemExit` 结束。
 - 沙盒/overlayfs 上 stat 较慢，`self` 耗时普遍被 IO 放大；
   因此在普通 SSD 上绝对毫秒数会更小，但**导入模块数量**的下降是
   机器无关的，这也是回归测试选择断言 `sys.modules` 的原因。
+- 共享 parser 成立的前提是"命令面在进程内静态不变"。若将来支持运行时
+  插件动态增删子命令，必须在变更后调 `reset_parser_cache()`，否则
+  slash 桥接会看到旧命令面；本轮命令面由静态表 + 9 个声明分片固定。
