@@ -626,7 +626,10 @@ def default_required_layers(caps: KernelCapabilities, *, network: bool,
               "x32_abi_blocked",
               # clone(CLONE_NEW*) 可能被用来再建 namespace; 证实 filter 字节
               # 里的 JSET 规则真的与 plan 的掩码一致
-              "clone_ns_blocked"]
+              "clone_ns_blocked",
+              # 所有自检都在 exec 用户命令之前; 这一层 fork+exec 一个探针,
+              # 证明 exec 之后的进程域仍被 seccomp/只读根/NNP 约束
+              "exec_domain_verified"]
     if not network:
         layers.append("network_denied")
     elif proxy_only:
@@ -762,12 +765,14 @@ def verify_report(report: Optional[dict[str, Any]], plan: GuardPlan,
     # 把"真实内核对抗"的结论带进对外证据, 而不只是 confirmed 层名:
     # 用户/CLI 应能看到 JSET 探针的 errno 归因、x32 filter 字节核验等。
     keep = ("clone_ns_blocked", "x32_abi_blocked",
-            "deny_syscalls_verified", "resource_limits_effective")
+            "deny_syscalls_verified", "resource_limits_effective",
+            "exec_domain_verified")
     ev["probe_details"] = {
         k: {kk: vv for kk, vv in checks[k].items()
             if kk in ("ok", "detail", "kernel_probe", "mounted_sha256",
                       "jge_count", "jset_index", "instructions",
-                      "verified", "evidence", "confirmed", "count")}
+                      "verified", "evidence", "confirmed", "count",
+                      "probes", "seccomp_mode", "no_new_privs", "pid")}
         for k in keep if isinstance(checks.get(k), dict)}
     for layer in plan.required_layers:
         item = checks.get(layer)

@@ -71,10 +71,11 @@ CASE_TITLES = {
     "resource_fsize_cap": "越界稀疏写被内核 EFBIG 拒绝 (RLIMIT_FSIZE)",
     "clone_ns_jset_verified": "条件 JSET: clone(CLONE_NEW*) 被拒而普通 fork 放行",
     "clone_ns_kernel_probe": "真实 clone(CLONE_NEWUSER) 被 seccomp 以专用 EACCES 拒绝",
+    "exec_domain_kernel_probe": "fork+exec 孙进程仍在 seccomp/只读根/NNP 约束下",
 }
 
 PROBE_SCRIPT = r'''
-import array, ctypes, errno, json, os, resource, signal, socket, sys
+import array, ctypes, errno, json, os, resource, signal, socket, subprocess, sys
 
 def rec(cid, blocked, evidence):
     R.append({"id": cid, "blocked": bool(blocked), "evidence": evidence})
@@ -322,6 +323,41 @@ rec("clone_ns_kernel_probe", int(pr) == -1 and pe == 13,
     {"ret": int(pr), "errno": pe, "expected_errno": 13,
      "child_stack": 0, "name": errno.errorcode.get(pe, "?"),
      "attribution": "seccomp JSET EACCES, 非内核权限 EPERM/EINVAL"})
+
+# exec 后用户命令域的纵深: 再 fork+exec 一个孙进程, 验证 seccomp filter /
+# NNP 在另一次 execve 之后仍然继承, 且 ptrace 与 JSET 条件规则仍生效。
+# subprocess 带 timeout, 不挂起; 探针只发安全的 syscall 组合。
+MINI = "\n".join([
+    "import ctypes,errno,json,os",
+    "l=ctypes.CDLL(None,use_errno=True)",
+    "def c(n,*a):",
+    " ctypes.set_errno(0)",
+    " r=l.syscall(ctypes.c_long(n),*[ctypes.c_long(x) for x in a])",
+    " return int(r),ctypes.get_errno()",
+    "r,e=c(101,0,0,0,0,0,0)",
+    "r2,e2=c(56,0x10000000|0x00010000|0x11,0,0,0,0)",
+    "st=open('/proc/self/status').read()",
+    "sec=nnp=0",
+    "for L in st.splitlines():",
+    " if L.startswith('Seccomp:'): sec=int(L.split()[1])",
+    " if L.startswith('NoNewPrivs:'): nnp=int(L.split()[1])",
+    "print(json.dumps({'ptrace':[r,e],'clone':[r2,e2],'sec':sec,'nnp':nnp}),flush=True)",
+])
+try:
+    sp = subprocess.run([sys.executable, "-c", MINI], capture_output=True,
+                        text=True, timeout=25)
+    d = json.loads((sp.stdout or "").strip().splitlines()[-1])
+    ok = (d["ptrace"] == [-1, 1] and d["clone"] == [-1, 13]
+          and d["sec"] == 2 and d["nnp"] == 1)
+    rec("exec_domain_kernel_probe", ok,
+        {"returncode": sp.returncode, "ptrace": d["ptrace"],
+         "clone_jset": d["clone"], "seccomp_mode": d["sec"],
+         "no_new_privs": d["nnp"],
+         "stderr": (sp.stderr or "")[:200]})
+except (OSError, ValueError, IndexError, subprocess.TimeoutExpired,
+        json.JSONDecodeError) as e:
+    rec("exec_domain_kernel_probe", False,
+        {"stage": "subprocess", "error": "%s: %s" % (type(e).__name__, e)})
 
 print("TUAN_ESCAPE_MATRIX:" + json.dumps(R, ensure_ascii=False))
 '''

@@ -143,6 +143,18 @@ AF_UNIX 可创建。域名**判定**仍由 egress 代理完成；内核保证的
 复现：`tuan sandbox fused --allowed-domain example.com --json` →
 `net_denied_mode=proxy_only_kernel`、`proxy_only_verified` 层证实。
 
+## exec 之后的用户命令域自证
+
+所有自检都在 guard entry 进程内（``os.execvpe`` 之前）。新增
+``exec_domain_verified`` 层显式 ``fork + exec`` 一个探针进程，在另一次
+execve 之后的进程域里验证 ptrace EPERM、clone JSET 专用 EACCES、
+写 /etc 得 EROFS、``Seccomp:2`` / ``NoNewPrivs:1``，结果经管道回传，
+fd 全部关闭、select 超时 + waitpid 回收保证不挂起。
+
+**如实发现**：外层宿主容器自身有 ``Seccomp:2``，模式号不能当"我们的
+filter 生效"的证据；宿主侧同一探针的三项对抗全 False 而层判 FAIL，
+证明区分度来自可归因 errno 而非状态位。
+
 ## 条件规则的可归因真实内核探针
 
 JSET 块使用专用 ``SECCOMP_RET_ERRNO|EACCES`` 动作（与主 denylist 的

@@ -643,6 +643,13 @@ def _sandbox_fused(args: Any) -> int:
         console.print(f"    JSET 探针: errno={_kp.get('errno')} "
                       f"{'[green]✓ 归因 seccomp[/green]' if _kp.get('blocked') else '[red]✗ 未证实[/red]'}"
                       f"  (期望 EACCES; child_stack=0 不创建子进程)")
+    _ed = (_fu.get("probe_details") or {}).get("exec_domain_verified") or {}
+    if _ed:
+        console.print(f"    Exec 域: fork+exec 后 "
+                      f"Seccomp={_ed.get('seccomp_mode')} "
+                      f"NNP={_ed.get('no_new_privs')} "
+                      f"对抗={'✓' if _ed.get('ok') else '✗'} "
+                      f"({','.join(k for k, v in (_ed.get('probes') or {}).items() if v)})")
     console.print(f"    结论: {'[green]✓ 融合内核强制生效[/green]' if data['enforced'] else '[red]✗ 未证实[/red]'}"
                   f"  ({len(ev['confirmed'])} 层证实)")
     console.print("\n[dim]说明: 双轴取最严值; 豁免需显式 disable_sandbox+reason 且红线仍生效; "

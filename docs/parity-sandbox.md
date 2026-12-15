@@ -22,7 +22,7 @@
 | 条件 seccomp(参数级) | — | — | socket args[0]=domain 判定, 只允许 AF_UNIX; SCM_RIGHTS fd 传递面由 recvmsg/sendmsg 整类拒绝 + 自检证实 | 已超越 |
 | 宿主密钥遮蔽 | 输出脱敏 | — | 只读根上 tmpfs 覆盖宿主敏感目录 + 沙箱内复核 | 已超越 |
 | 计划不可篡改 | — | — | 规范化 sha256 三方闭环 | 已超越 |
-| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 16 层 / 白名单轴 17 层自检 + 双姿态全强制矩阵(禁网 63 / 白名单 65 项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实内核探针(EACCES) + enforced 只认证据 | 已超越 |
+| 生效证据 | 无逐层证据 | 无逐层证据 | 默认 16 层 / 白名单轴 17 层自检 + 双姿态全强制矩阵(禁网 63 / 白名单 65 强制项) + 严格 errno 判据 + filter 字节跨源核验 + 资源轴内核对抗 + 可归因真实探针 + exec 后进程域自证 + enforced 只认证据 | 已超越 |
 | 审计完整性 | 事件日志 | 事件日志 | 加密日志 HMAC 链 + 事件总线 JSONL 哈希链(本轮) + plan_digest 绑定 | 已超越 |
 | 可观测命令 | 无第一等沙箱裁决命令 | 无 | assess/policy/backends/kernel/exec/fused/escape-test/trace | 已超越 |
 | 架构正确性 | 单平台实现 | 单平台实现 | BPF arch 常量与 syscall 编号表配对 fail-closed | 已超越 |
@@ -296,6 +296,36 @@ filter；不冒充后者。
 ``clone_jset_action=327693``、``filter_digest_match=true``；
 禁网轴 **63/63**、白名单轴 **65/65** 全强制项通过。
 ``tests/test_clone_ns_attribution.py`` 6 项，另同步修正旧布局断言。
+
+## 本轮新增（exec 之后的用户命令域自证）
+
+此前所有自检都发生在 guard entry 进程里，即 ``os.execvpe(plan.argv)``
+**之前**。内核语义上 seccomp filter / NNP / caps / rlimits 都会被 execve
+继承，但"语义保证"不等于"这次执行的证据"。
+
+- 新增 ``exec_domain_verified`` 必需层：guard entry 显式 ``fork + exec``
+  一个探针进程，在**另一次 execve 之后**的进程域里验证 ptrace 被主
+  denylist EPERM 拒绝、``clone(CLONE_NEWUSER|CLONE_THREAD|SIGCHLD,
+  child_stack=0)`` 被 JSET 专用 EACCES 拒绝、写 /etc 得 EROFS、
+  ``/proc/self/status`` 的 ``Seccomp:2`` 与 ``NoNewPrivs:1``。结果经管道
+  回传并汇总进 report / probe_details；管道两端全部关闭不泄漏 fd 给最终
+  用户命令，select 超时 + waitpid 回收保证不挂起。
+- 逃逸矩阵新增 ``exec_domain_kernel_probe`` 项：已在 exec 后域的矩阵脚本
+  再 fork+exec 一个孙进程（带 timeout），两姿态真跑同一组对抗。
+- CLI 文本页新增 ``Exec 域`` 行显示 Seccomp/NNP 与通过的探针对抗项。
+- **实测发现（如实）**：外层宿主容器自身就有 ``Seccomp:2``，所以不能拿
+  Seccomp 模式号当"我们的 filter 生效"的证据。宿主侧跑同一个探针时
+  ``Seccomp=2`` 但 ptrace/clone/只读根三项全 False，层判定为 FAIL——
+  真正有区分度的是可归因的 EPERM 与专用 EACCES。这恰好印证前几轮
+  为什么必须做 errno 实探针而非只看状态位。
+- 环境说明：本轮沙盒依赖曾重建，补装 pytest / rich / openai / httpx /
+  PyYAML 后复跑；属环境变化，不改变任何代码判据。
+
+本机实测：默认 **16 层证实 / 49 拒绝 syscall**，白名单轴 **17 层 / 53**；
+``exec_domain_verified`` 三项对抗全过、``Seccomp=2 / NNP=1``；
+禁网轴 **63 个强制项全阻断**（共 64 项，1 个环境敏感信息项
+``read_host_secret``，按设计如实降项不冒充已验证）、白名单轴
+**65 个强制项全阻断**（共 66 项）。``tests/test_exec_domain_guard.py`` 4 项。
 
 ## 下一轮优先项（按安全收益排序）
 

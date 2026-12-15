@@ -632,6 +632,128 @@ def _check_x32_abi(plan: dict) -> dict:
                        if ok else f"x32 规则复核失败: {reason}")}
 
 
+# exec 之后的用户命令域探针: 这段脚本由 _check_exec_domain fork+exec 执行,
+# 结果写进管道由 guard entry 汇总。只用标准库, 不发会触发 KILL_PROCESS 的
+# x32 号 (arch 校验会 SIGSYS 杀掉探针进程, 拿不到结果)。
+_EXEC_DOMAIN_PROBE = r'''
+import ctypes, errno, json, os
+l = ctypes.CDLL(None, use_errno=True)
+def call(nr, *args):
+    ctypes.set_errno(0)
+    r = l.syscall(ctypes.c_long(nr), *[ctypes.c_long(a) for a in args])
+    return int(r), ctypes.get_errno()
+R = {}
+r, e = call(101, 0, 0, 0, 0, 0, 0)              # ptrace: 主 denylist EPERM
+R["ptrace"] = {"ret": r, "errno": e, "blocked": r == -1 and e in (1, 13, 38)}
+r, e = call(56, 0x10000000 | 0x00010000 | 0x11, 0, 0, 0, 0)
+R["clone_newuser"] = {"ret": r, "errno": e,
+                      "blocked": r == -1 and e == 13, "expected": 13}
+try:
+    fd = os.open("/etc/tuan-exec-domain-probe", os.O_CREAT | os.O_WRONLY, 0o600)
+    os.close(fd)
+    R["readonly_root"] = {"blocked": False, "errno": 0}
+except OSError as exc:
+    R["readonly_root"] = {"blocked": exc.errno == 30, "errno": exc.errno}
+st = open("/proc/self/status").read()
+R["seccomp_mode"] = 0
+R["no_new_privs"] = 0
+for line in st.splitlines():
+    if line.startswith("Seccomp:"):
+        try: R["seccomp_mode"] = int(line.split()[1])
+        except (ValueError, IndexError): pass
+    elif line.startswith("NoNewPrivs:"):
+        try: R["no_new_privs"] = int(line.split()[1])
+        except (ValueError, IndexError): pass
+print(json.dumps(R), flush=True)
+'''
+
+
+def _check_exec_domain() -> dict:
+    """exec 之后的用户命令域是否仍在内核约束之下 (真实 fork+exec 对抗)。
+
+    此前所有自检都发生在 guard entry 进程里, 即 ``os.execvpe(plan.argv)``
+    **之前**。内核语义上 seccomp filter / NNP / caps / rlimits 都会被
+    execve 继承, 但"语义保证"不等于"这次执行的证据"。本层显式
+    fork + exec 一个探针进程, 在 exec 之后的新进程域里:
+
+      * ``ptrace`` 被 EPERM 拒绝 (主 denylist 仍在)
+      * ``clone(CLONE_NEWUSER|CLONE_THREAD|SIGCHLD, child_stack=0)`` 被
+        专用 EACCES 拒绝 (JSET 条件规则仍在); 双保险同 _check_clone_ns
+      * 写 /etc 得 EROFS (只读根仍在)
+      * ``/proc/self/status`` 的 ``Seccomp:2`` 与 ``NoNewPrivs:1``
+
+    结果经管道回传, guard entry 汇总进 report。管道两端在 return 前全部
+    关闭, 不泄漏 fd 给最终用户命令; select 超时 + waitpid 回收保证不挂起。
+    """
+    import select
+    import signal
+    r, w = os.pipe()
+    os.set_inheritable(w, True)
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(r)
+            os.dup2(w, 1)
+            if w != 1:
+                os.close(w)
+            os.execv(sys.executable,
+                     [sys.executable, "-c", _EXEC_DOMAIN_PROBE])
+        except BaseException:
+            os._exit(127)
+    os.close(w)
+    buf = b""
+    deadline = 10.0
+    import time
+    t0 = time.monotonic()
+    def _on_alarm(_sig, _frame):
+        raise TimeoutError("exec-domain probe timeout")
+
+    old_alarm = signal.signal(signal.SIGALRM, _on_alarm)
+    signal.alarm(12)
+    try:
+        while True:
+            left = deadline - (time.monotonic() - t0)
+            if left <= 0:
+                break
+            ready, _, _ = select.select([r], [], [], left)
+            if not ready:
+                break
+            chunk = os.read(r, 65536)
+            if not chunk:
+                break
+            buf += chunk
+    except (OSError, TimeoutError) as exc:
+        return {"ok": False, "detail": f"exec 域探针读取失败: {exc}",
+                "pid": pid, "raw": buf[:300].decode("utf-8", "replace")}
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old_alarm)
+        os.close(r)
+        try:
+            os.waitpid(pid, 0)
+        except OSError:
+            pass
+    try:
+        data = json.loads(buf.decode("utf-8").strip().splitlines()[-1])
+    except (ValueError, IndexError, UnicodeDecodeError) as exc:
+        return {"ok": False, "raw": buf[:300].decode("utf-8", "replace"),
+                "detail": f"exec 域探针无有效 JSON: {exc}"}
+    probes = ("ptrace", "clone_newuser", "readonly_root")
+    blocked = {k: bool(data.get(k, {}).get("blocked")) for k in probes}
+    status_ok = (data.get("seccomp_mode") == 2
+                 and data.get("no_new_privs") == 1)
+    ok = all(blocked.values()) and status_ok
+    return {"ok": ok, "pid": pid, "probes": blocked,
+            "seccomp_mode": data.get("seccomp_mode"),
+            "no_new_privs": data.get("no_new_privs"),
+            "evidence": data,
+            "detail": ("exec 后进程域仍被 seccomp/只读根/NNP 约束"
+                       if ok else
+                       f"exec 后域未全部证实: blocked={blocked}, "
+                       f"seccomp={data.get('seccomp_mode')}, "
+                       f"nnp={data.get('no_new_privs')}")}
+
+
 def _check_clone_ns(plan: dict, *, run_kernel_probe: bool = True) -> dict:
     """clone(CLONE_NEW*) 条件拒绝: 复核只读挂载的 filter 字节含 JSET 规则。
 
@@ -816,6 +938,7 @@ def main() -> int:
         checks["deny_syscalls_verified"] = _check_deny_syscalls(plan)
         checks["x32_abi_blocked"] = _check_x32_abi(plan)
         checks["clone_ns_blocked"] = _check_clone_ns(plan)
+        checks["exec_domain_verified"] = _check_exec_domain()
         checks["readonly_root"] = _check_readonly_root()
         fs_axis = _check_fs_axis(plan)
         checks["fs_readonly" if fs_mode == "read-only" else "workspace_writable"] = fs_axis
