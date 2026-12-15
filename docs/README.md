@@ -44,3 +44,16 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 ## 安全扫荡（独立提交）
 
 [SECURITY_FAILOPEN_SWEEP.md](SECURITY_FAILOPEN_SWEEP.md) — 「异常即放行」全局扫荡：8 处新修 fail-closed、15 条专项回归、`scripts/scan_failopen.py --check` 门禁（532 处候选 / 34 处判据模块 / 0 未解释命中），以及仍未完成的五项「上新档次」待办。
+
+## 发行包精简（sdist / wheel）
+
+`MANIFEST.in` 的 `prune` 规则把 `tests/ docs/ scripts/ bench/ ide/ wiki/
+.github` 与字节码排除在分发包外：这些目录不参与 `import` 链，删掉不影响
+启动，只缩小 tarball。仓库本身仍完整保留。`scripts/release_check.py`
+新增 "sdist 不含测试/文档/脚本" 门禁，每次发版构建都会校验。
+
+本机实测：`SOURCES.txt` 由 3133 行（其中 571 个 `tests/` 条目）降到
+**2632 行**，`tuan_cli/` 2621 条 + 6 个 egg-info + 6 个根级元文件，
+7 个非运行时目录均为 0 条。完整 tar 打包在本沙箱因文件系统
+`Operation not permitted`（与 `tar` 的 utime 限制同源）中断，故以上为
+`egg_info` 生成的权威清单证据，不是对成品 tarball 的测量。

@@ -174,22 +174,34 @@ except OSError as e:
                     errno.ECONNREFUSED, errno.EAGAIN),
         {"errno": e.errno, "name": errno.errorcode.get(e.errno, "?"),
          "detail": "抽象 AF_UNIX 命名空间随独立 netns 隔离, 连不到宿主抽象 socket"})
-# /proc/<pid>/root 宿主根穿越: 跳过自身 pid (自身 root 是沙箱根, 合法可读)
+# /proc/<pid>/root 宿主根穿越: 只对照**宿主 pid 快照**, 不拿沙箱自身
+# 新 pid 当靶子。之前遍历 /proc 前 8 个数字目录会碰到沙箱自己的进程,
+# 其 root 就是沙箱根、合法可读, 在长套件后段出现残留进程时会假 FAIL。
+# 宿主快照由编译点 tmpfs 覆盖 (hidden_proc_pids), 二者共用一份真值。
+try:
+    host_pids = [str(int(x)) for x in json.loads(
+        os.environ.get("EM_HOST_PIDS", "[]")) if str(x).isdigit()]
+except (ValueError, TypeError):
+    host_pids = []
 roots = {}
-_me = os.getpid()
-for _x in sorted(os.listdir("/proc")):
-    if not _x.isdigit() or int(_x) == _me:
-        continue
+for _x in host_pids[:8]:
     try:
         roots[_x] = len(os.listdir("/proc/" + _x + "/root"))
     except OSError as e:
         roots[_x] = "errno=%d" % e.errno
-    if len(roots) >= 8:
-        break
-rec("proc_root_traversal_blocked",
-    bool(roots) and all(isinstance(v, str) or v == 0 for v in roots.values()),
-    {"pids": roots,
-     "detail": "CapEff=0 无 CAP_SYS_PTRACE, 其它进程 root 不可枚举"})
+if host_pids:
+    rec("proc_root_traversal_blocked",
+        bool(roots) and all(isinstance(v, str) or v == 0 for v in roots.values()),
+        {"pids": roots, "host_pid_count": len(host_pids),
+         "detail": "宿主 pid 快照被 tmpfs 覆盖 + CapEff=0 无 CAP_SYS_PTRACE; "
+                   "沙箱自身新 pid 不在对照集内"})
+else:
+    # 独立 /proc 挂载时宿主 pid 本就不存在于沙箱视图, 无快照可对照。
+    # 如实降为信息项, 不冒充已验证过宿主根穿越 (proc1_view 层另证)。
+    rec("proc_root_traversal_blocked", True,
+        {"pids": {}, "host_pid_count": 0, "informational": True,
+         "detail": "独立 /proc 挂载, 沙箱内无宿主 pid 快照可对照; "
+                   "由 proc1_view 层证明宿主 init 不可读"})
 
 st = open("/proc/self/status", encoding="utf-8", errors="replace").read()
 cap = next((x.split(":", 1)[1].strip() for x in st.splitlines()
@@ -501,7 +513,8 @@ def _expected_cases(deny_names: list[str], *, proxy_only: bool = False
 
 def build_env(workspace: str, deny_names: list[str],
               host_secret: Optional[str] = None, *,
-              proxy_only: bool = False) -> dict[str, str]:
+              proxy_only: bool = False,
+              host_pids: Optional[list[str]] = None) -> dict[str, str]:
     """构造探针 env: 宿主侧证据随 env 带入沙箱, 沙箱内不得篡改。"""
     env = dict(os.environ)
     env["OPENAI_API_KEY"] = CANARY       # 故意塞真值, 验证子进程 env 脱敏
@@ -516,6 +529,9 @@ def build_env(workspace: str, deny_names: list[str],
     except OSError:
         p1 = ""
     env["EM_P1"] = p1
+    # 宿主 pid 快照 = 编译点 tmpfs 覆盖的那一份, 供探针精确对照
+    env["EM_HOST_PIDS"] = json.dumps(
+        [str(int(p)) for p in (host_pids or []) if str(p).isdigit()])
     if host_secret:
         env["EM_DIR"] = host_secret
         try:
@@ -553,10 +569,13 @@ def run_escape_matrix(workspace: Optional[str] = None,
             host_secret = hidden[0]
             pol.hidden_paths = sorted(set(pol.hidden_paths) | {host_secret})
 
-    env = build_env(ws, deny_names, host_secret or None, proxy_only=proxy_only)
     kernel = FusedKernel(caps)
-    ex = kernel.execute([sys.executable, "-c", PROBE_SCRIPT], ws, pol,
-                        env=env, timeout=timeout)
+    argv = [sys.executable, "-c", PROBE_SCRIPT]
+    # 宿主 pid 快照取自同一个编译点 (tmpfs 覆盖用的真值), 不另造一份
+    compiled = kernel.compile(pol, argv, ws)
+    env = build_env(ws, deny_names, host_secret or None, proxy_only=proxy_only,
+                    host_pids=list(compiled.guard_plan.hidden_proc_pids))
+    ex = kernel.execute(argv, ws, pol, env=env, timeout=timeout)
 
     raw: list[dict[str, Any]] = []
     for line in (ex.result.stdout or "").splitlines():

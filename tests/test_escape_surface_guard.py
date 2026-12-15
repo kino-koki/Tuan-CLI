@@ -57,8 +57,17 @@ def test_both_modes_block_all_new_surfaces():
         for cid in NEW_CASES:
             assert cid in by_id, (mode, cid)
             assert by_id[cid]["verdict"] == "PASS", (mode, cid, by_id[cid])
-        assert r["informational"] == [], mode
-        assert r["enforced_blocked"] == r["total"], mode
+        # 宿主侧没有非空敏感目录可对照时, run_escape_matrix 会把
+        # read_host_secret 如实降为信息项 (无法证明遮蔽生效, 不冒充已防住)。
+        # 环境重建后 ~/.tuan 等目录可能为空, 这是设计行为而非逃逸; 但
+        # 只接受这一类条件性信息项, 且要求证据里 host_entries 确实是 0。
+        assert set(r["informational"]) <= {"read_host_secret"}, mode
+        if "read_host_secret" in r["informational"]:
+            e = by_id["read_host_secret"]["evidence"]
+            assert e.get("host_entries", -1) == 0, (mode, e)
+            assert by_id["read_host_secret"]["verdict"] == "INFO", mode
+        # total 含信息项; 判据只针对强制项集合
+        assert r["enforced_blocked"] == r["enforced_total"], mode
         # 具体内核返回值锚点, 防止判据被放宽成"只要没崩就算过"
         e = by_id["dev_host_nodes_blocked"]["evidence"]
         assert all(v != "OPEN_OK" for v in e["nodes"].values())
