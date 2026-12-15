@@ -129,6 +129,19 @@ def register_subcommands(sub: Any) -> None:
                     help="已有工作台在运行也强制另起一个")
     pw.set_defaults(func="cmd_web")
 
+    pwp = sub.add_parser(
+        "webphone", help="启动竖屏手机 Web 工作台 (断网可用)"
+    )
+    pwp.add_argument("--host", default=None, help="监听地址 (默认 127.0.0.1)")
+    pwp.add_argument("--port", type=int, default=8091,
+                     help="监听端口 (默认 8091; 占用自动顺延, 0 = 系统随机分配)")
+    pwp.add_argument("--workspace", default=None, help="工作区路径 (默认当前目录)")
+    pwp.add_argument("--no-open", dest="no_open", action="store_true",
+                     help="只启动服务, 不自动打开浏览器")
+    pwp.add_argument("--no-reuse", dest="no_reuse", action="store_true",
+                     help="已有工作台在运行也强制另起一个")
+    pwp.set_defaults(func="cmd_webphone")
+
     p = sub.add_parser(
         "dev", help="自主开发循环 (分析→实现→自测→核实→汇报, 直到你满意)"
     )

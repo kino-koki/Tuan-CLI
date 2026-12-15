@@ -29,10 +29,11 @@ from .base import Tool, ToolContext, string_prop
 import logging
 log = logging.getLogger(__name__)
 
-# ctypes.windll 只在 Windows 存在; 旧实现无条件访问, 导致 Linux/macOS 上
-# import tuan_cli.app (进而 build_kernel) 直接 AttributeError, 沙箱接线也起不来。
-IS_WINDOWS = os.name == "nt" and hasattr(ctypes, "windll")
-_user32 = ctypes.windll.user32 if IS_WINDOWS else None
+# Linux/macOS 下 ctypes 没有 windll, 直接取属性会让整个 tools 包导入失败。
+# 三方合并: 采用上游更严谨的 getattr 写法 (本地 os.name 判定同样正确)。
+_windll = getattr(ctypes, "windll", None)
+IS_WINDOWS = bool(_windll and getattr(_windll.kernel32, "GetModuleHandleW", None) is not None)
+_user32 = _windll.user32 if IS_WINDOWS else None
 
 # 记录模式 (对齐 record-replay captureMode)
 MODE_EVENTS = "events"            # 鼠标/键盘事件

@@ -1,6 +1,6 @@
 # Parity 与差距分析（vs Claude Code）
 
-> 本条目对应 `tuan_cli/parity_claude/`（7 文件/2276 行）、`docs/GAP-ANALYSIS-vs-ClaudeCode.md`。
+> 本条目对应 `tuan_cli/parity_claude/`（7 文件/2578 行）、`docs/GAP-ANALYSIS-vs-ClaudeCode.md`。
 
 ## 是什么
 
@@ -27,7 +27,7 @@
 ## 卖点
 
 - 矩阵断言可测试（`matrix.validate() == []`）。
-- 领先项（ahead）明确列出（如安全闸门、零依赖实现、58 Provider、10 语言）。
+- 领先项（ahead）明确列出（如安全闸门、零依赖实现、63 Provider、10 语言）。
 - 差距项（gap）诚实标注，避免自欺。
 
 ## 局限

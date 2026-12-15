@@ -38,6 +38,20 @@ def register_core_runtime(sub: Any) -> None:
                     help="已有工作台在运行也强制另起一个 (避免端口顺延复用; "
                          "两个实例会写同一份会话文件, 一般不推荐)")
     pw.set_defaults(func="cmd_web")
+
+    # 竖屏手机工作台: 与 web 同源不同页, 独立端口 8091, 互不复用。
+    pwp = sub.add_parser(
+        "webphone", help="启动竖屏手机 Web 工作台 (tuan webphone / TUI /webphone)"
+    )
+    pwp.add_argument("--host", default=None, help="监听地址 (默认 127.0.0.1)")
+    pwp.add_argument("--port", type=int, default=8091,
+                     help="监听端口 (默认 8091; 占用自动顺延, 0 = 系统随机分配)")
+    pwp.add_argument("--workspace", default=None, help="工作区路径 (默认当前目录)")
+    pwp.add_argument("--no-open", dest="no_open", action="store_true",
+                     help="只启动服务, 不自动打开浏览器")
+    pwp.add_argument("--no-reuse", dest="no_reuse", action="store_true",
+                     help="已有工作台在运行也强制另起一个")
+    pwp.set_defaults(func="cmd_webphone")
     pwsub = pw.add_subparsers(dest="web_cmd", required=False)
     # audit (只读体检, 第 115 个独特功能)
     pw_a = pwsub.add_parser("audit", help="只读体检 Web 工作台持久化状态 (会话快照/用户偏好)")

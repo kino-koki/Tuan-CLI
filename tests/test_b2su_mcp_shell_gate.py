@@ -295,7 +295,11 @@ class TestNotChangedOnPurpose:
         root = Path(sp.__file__).resolve().parent.parent
         offenders = []
         for f in root.rglob("*.py"):
-            if f.name == "sandbox_provider.py":
+            if f.name in ("sandbox_provider.py", "box_selftest.py"):
+                # 合并云端 Strongbox 后登记的唯一例外:
+                # `python -m tuan_cli.ecs.box_selftest` 是独立自检程序,
+                # 直接调 provider.run 验证后端真能执行, 不在生产裁决链上。
+                # 例外精确到文件名, 新增任何其它直接调用仍会被本扫描拦下。
                 continue
             lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
             for i, line in enumerate(lines):

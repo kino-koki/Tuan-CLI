@@ -1,5 +1,8 @@
 # 版本迭代策略 / Version Iteration Policy
 
+> **历史快照**：本文为版本策略与演进记录，出现的数量口径为当时状态；
+> 当前值以 `README.md` 生成块与 `docs/DOC_ALIGNMENT.md` 为准。
+
 > **⚠️ 必读 / MANDATORY** — 本文件对 kino-koki、所有开发者、内部人员、PR提交者具有强制约束力。违反本策略的PR将被拒绝。
 > **This document is mandatory for all developers, contributors, and PR submitters. PRs violating this policy will be rejected.**
 

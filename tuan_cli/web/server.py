@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse, parse_qs
 
-from .frontend import FRONTEND_HTML
+from .frontend import DESKTOP_FRONTEND_HTML, PHONE_FRONTEND_HTML
 from .graph_frontend import GRAPH_HTML
 from .github_auth import (
     fetch_github_identity as _gh_fetch_identity,
@@ -502,7 +502,7 @@ class _WebHandler(BaseHTTPRequestHandler):
 
     # ---------------- routes ----------------
     def _serve_asset(self, name: str) -> None:
-        """静态资源 (官方 Kimi 设计系统 CSS 等)。读一次缓存, 断网可用。"""
+        """静态资源 (品牌 LOGO mask 等)。读一次缓存, 断网可用。"""
         if "/" in name or "\\" in name or ".." in name:
             self._text(404, "not found", "text/plain; charset=utf-8")
             return
@@ -537,7 +537,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._serve_asset(path[len("/assets/"):])
             return
         if path == "/" or path == "/index.html":
-            self._serve_page(FRONTEND_HTML)
+            self._serve_page(self._owner._page_html)
             return
         if path == "/web/graph":
             self._serve_page(GRAPH_HTML)
@@ -1809,9 +1809,15 @@ class WebServer(_TeamMixin, _MediaMixin, _ExtMixin):
     """本地 Web 工作台服务。"""
 
     def __init__(self, kernel: Any, workspace: str, host: str = "127.0.0.1",
-                 port: int = 8090, model_label: str = "", engine_label: str = "") -> None:
+                 port: int = 8090, model_label: str = "", engine_label: str = "",
+                 frontend: str = "desktop") -> None:
+        # 两个入口: desktop(tuan web, /web) 与 phone(tuan webphone, /webphone);
+        # 初版默认页已移除, 未知值回落 desktop, fail-closed。
         self.kernel = kernel
         self.workspace = workspace
+        self._page_html = (PHONE_FRONTEND_HTML if frontend == "phone"
+                           else DESKTOP_FRONTEND_HTML)
+        self.frontend_variant = "phone" if frontend == "phone" else "desktop"
         self.host = host
         self.port = port
         self.model_label = model_label or "tuan"

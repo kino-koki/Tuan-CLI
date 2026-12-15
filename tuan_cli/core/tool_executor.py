@@ -89,14 +89,32 @@ def _iter_text_values(obj: Any) -> Any:
             yield from _iter_text_values(v)
 
 
+def _fail_closed_denied(label: str, exc: BaseException,
+                        what: str = "安全判据") -> tuple[str, list[str]]:
+    """判据不可用时的统一拒绝载荷: 无法证明安全, 就不放行。
+
+    所有 fail-closed 拒绝共用同一 reasons 前缀 ``fail_closed:``, 便于审计检索、
+    独立 review 与独立回滚, 不再把异常悄悄降级成「按无风险继续」。
+    """
+    log.error("%s不可用, fail-closed 拒绝 (%s): %s", what, label, exc)
+    return ("[安全拦截] %s不可用, 安全降级拒绝: %s" % (what, label),
+            ["fail_closed:" + label])
+
+
 def _redline_in(text: str) -> bool:
-    """文本是否命中红线 (懒导入, 避免顶层重依赖)。"""
+    """文本是否命中红线 (懒导入, 避免顶层重依赖)。
+
+    **fail-closed**: 红线引擎不可用/抛错时无法证明文本不含致命操作,
+    按「命中红线」处理并拒绝。旧实现 ``return False`` 会让扫描器报错时
+    静默放行所有写入内容与工具参数 —— 与 ``_is_mcp_dangerous`` 同类的
+    「异常即放行」洞, 攻击者无需构造 payload, 只要让判据报错即可。
+    """
     try:
         from ..ext.safety_engine import is_redline as _is_redline
         return bool(text) and _is_redline(text)
     except Exception as exc:  # noqa: BLE001
-        log.debug("_redline_in(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        return False
+        log.error("_redline_in(): 红线扫描异常, fail-closed 按红线处理: %s", exc)
+        return True
 
 
 # ================================================================ 常量
@@ -402,6 +420,7 @@ class ToolExecutor:
         kernel = getattr(ctx, "kernel", None)
         auditor = None
         gate = None
+        gate_error: BaseException | None = None
         if kernel is not None:
             try:
                 auditor = kernel.get("security_auditor")
@@ -415,8 +434,9 @@ class ToolExecutor:
                     remote=bool(getattr(ctx, "remote", False)),
                     auditor=auditor,
                 )
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 gate = None
+                gate_error = exc
 
         args = _parse_args(fn_args)
         denied = None               # (message, reasons)
@@ -435,7 +455,13 @@ class ToolExecutor:
                     [f"policy:{policy_verdict.rule_id}"],
                 )
         except Exception as exc:  # noqa: BLE001
-            log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            if denied is None:
+                denied = _fail_closed_denied("security_policy", exc, "安全策略引擎")
+
+        # 安全闸门自身构造失败: 无 gate 时下面各判据各自有兜底, 但必须显式
+        # 拒绝而不是当作「没有这道闸」继续走 (异常即放行)。
+        if gate_error is not None and denied is None:
+            denied = _fail_closed_denied("security_gate", gate_error, "安全闸门")
 
         if fn_name.startswith("mcp__"):
             # MCP 校验点分两种威胁类, 互补, 不是重复:
@@ -474,7 +500,9 @@ class ToolExecutor:
                             ["mcp_injection"],
                         )
                 except Exception as exc:  # noqa: BLE001
-                    log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+                    if denied is None:
+                        denied = _fail_closed_denied("mcp_injection_guard", exc,
+                                                     "MCP 注入扫描")
 
         elif fn_name == "run_shell":
             cmd = args.get("command", "") if isinstance(args, dict) else str(fn_args)
@@ -498,7 +526,9 @@ class ToolExecutor:
                             ["hard_redline"],
                         )
                 except Exception as exc:  # noqa: BLE001
-                    log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+                    if denied is None:
+                        denied = _fail_closed_denied("hard_redline_engine", exc,
+                                                     "硬红线判据")
 
         elif fn_name in ("write_file", "edit_file", "str_replace"):
             path = ""
@@ -523,7 +553,8 @@ class ToolExecutor:
                             pv.violations,
                         )
                 except Exception as exc:  # noqa: BLE001
-                    log.warning("ToolExecutor._security_gate_check(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+                    if denied is None:
+                        denied = _fail_closed_denied("path_safety", exc, "路径安全校验")
             if gate is not None and content:
                 v = gate.decide("file_write", content, path=path)
                 recorded_via_gate = True

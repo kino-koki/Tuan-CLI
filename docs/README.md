@@ -10,6 +10,9 @@
 | [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（由契约脚本生成，勿手改） |
 | [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围与 deprecation 流程 |
 | [effects.md](effects.md) | 按后果判定的效应层 |
+| [DOC_ALIGNMENT.md](DOC_ALIGNMENT.md) | **文档 ↔ 代码对齐报告**（由 `scripts/check_doc_alignment.py --emit` 生成） |
+| [WEB_FRONTEND_FIXES.md](WEB_FRONTEND_FIXES.md) | 官方默认 Web 前端窄屏视口撑破与未定义变量修复（与预览原型分开） |
+| [preview/](preview/README.md) | 可选 Web 工作台预览前端与新增子系统说明（含 [TEAM_SANDBOX.md](preview/TEAM_SANDBOX.md)、[OFFICE.md](preview/OFFICE.md)、[UI_REVIEW.md](preview/UI_REVIEW.md)） |
 | [kernel-guard.md](kernel-guard.md) | L4 内核强制层：namespaces / seccomp-bpf / Landlock / caps 与逐层自检 |
 | [fused-sandbox.md](fused-sandbox.md) | Claude Code × Codex 融合内核沙箱：双轴编译、密钥遮蔽、审计闭环与逃逸对抗矩阵 |
 | [parity-sandbox.md](parity-sandbox.md) | OS 沙箱对标矩阵：与 Claude Code / Codex 的逐项状态与剩余差距路线图 |
@@ -23,6 +26,8 @@
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | 提交规范与 AI 辅助声明要求 |
 | [../TODO-2026-12-08.md](../TODO-2026-12-08.md) | 一日整治清单 + 实跑核实记录 |
 | [../PROVENANCE.md](../PROVENANCE.md) | Git 历史重建与署名说明 |
+| [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围、9 面快照与 deprecation 流程 |
+| [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（契约脚本生成，勿手改） |
 
 ## 归档（历史内容原样保留，不再维护）
 
@@ -35,3 +40,7 @@
 `archive/` 内是从根目录移入的**过程产物**（能力矩阵、对标清单、加固记录、
 slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的是当时
 的状态，不是当前基线；当前全量测试为 0 failed，请以 `pytest tests/ -q` 为准。
+
+## 安全扫荡（独立提交）
+
+[SECURITY_FAILOPEN_SWEEP.md](SECURITY_FAILOPEN_SWEEP.md) — 「异常即放行」全局扫荡：8 处新修 fail-closed、15 条专项回归、`scripts/scan_failopen.py --check` 门禁（532 处候选 / 34 处判据模块 / 0 未解释命中），以及仍未完成的五项「上新档次」待办。

@@ -123,6 +123,7 @@ class SandboxProvider(abc.ABC):
             "docker": DockerSandbox,
             "seatbelt": SeatbeltSandbox,
             "token-acl": WindowsTokenAclSandbox,
+            "strongbox": StrongboxSandbox,
         }
         cls = registry.get(backend)
         if cls is None:
@@ -131,8 +132,12 @@ class SandboxProvider(abc.ABC):
 
     @staticmethod
     def available_backends() -> list[str]:
-        names = ["local", "bwrap-hardened", "landlock", "docker", "seatbelt", "token-acl"]
-        return [n for n in names if SandboxProvider.create(n).is_available()]
+        """返回所有可用后端名称列表。"""
+        all_names = ["local", "bwrap-hardened", "landlock", "docker",
+                     "seatbelt", "token-acl", "strongbox"]
+        return [n for n in all_names if SandboxProvider.create(n).is_available()]
+
+    # ---------------------------------------------------------- 工具方法
 
     @staticmethod
     def _sanitize_env(env: Optional[dict[str, str]] = None) -> dict[str, str]:
@@ -462,6 +467,76 @@ class HardenedBwrapSandbox(SandboxProvider):
             return {"available": False, "detail": f"自检异常: {exc}"}
         finally:
             shutil.rmtree(ws, ignore_errors=True)
+
+
+# ================================================================ StrongboxSandbox
+
+class StrongboxSandbox(SandboxProvider):
+    """ECS Strongbox 后端: 真子进程强隔离 (cow + NNP + rlimits + netns/seccomp)。
+
+    与 landlock/seatbelt 不同, 它不依赖 bwrap/sandbox-exec 等外部运行时,
+    在普通容器里靠 NoNewPrivs + seccomp BPF 也能落地内核级出网拒绝。
+    healthcheck 只在探针明确证明核心护栏可用时返回 available。
+    """
+
+    name = "strongbox"
+    description = "ECS 强隔离子进程 (工作区副本 + NNP + rlimits + netns/seccomp)"
+
+    _probe_cache: dict = {}
+
+    @classmethod
+    def _probe(cls) -> dict:
+        if "v" not in cls._probe_cache:
+            try:
+                from ..ecs import strongbox  # noqa: WPS433
+                cls._probe_cache["v"] = strongbox.doctor()
+            except Exception as exc:  # noqa: BLE001
+                cls._probe_cache["v"] = {"tier": "unavailable",
+                                         "error": type(exc).__name__}
+        return cls._probe_cache["v"]
+
+    def run(self, command: Any, workspace: Any, *, profile: Any = None,
+            env: Any = None, timeout: Any = 120.0) -> SandboxResult:
+        if not self.is_available():
+            return SandboxResult(ok=False, sandbox_backend=self.name,
+                                enforced=False,
+                                error="strongbox 核心护栏不可用, fail-closed 不执行")
+        try:
+            from ..ecs import strongbox  # noqa: WPS433
+            pf = profile or SandboxProfile()
+            box = strongbox.StrongboxProfile(
+                network="deny" if not pf.network else "allow",
+                max_memory_mb=pf.max_memory_mb or 256,
+                max_cpu_seconds=pf.max_cpu_seconds or 2,
+                timeout=float(timeout or 60.0),
+            )
+            r = strongbox.execute(str(command), str(workspace), profile=box,
+                                  guards=strongbox.probe_guards())
+        except Exception as exc:  # noqa: BLE001
+            return SandboxResult(ok=False, sandbox_backend=self.name,
+                                enforced=False,
+                                error="strongbox 执行异常 (fail-closed): %s"
+                                      % type(exc).__name__)
+        if not r.enforced:
+            return SandboxResult(ok=False, sandbox_backend=self.name,
+                                 enforced=False,
+                                 error="强隔离未生效 (fail-closed): " +
+                                       "; ".join(r.reasons or r.guards_unavailable))
+        return SandboxResult(ok=r.returncode == 0, stdout=r.stdout, stderr=r.stderr,
+                             returncode=r.returncode, sandbox_backend=self.name,
+                             enforced=True)
+
+    def healthcheck(self) -> dict[str, Any]:
+        d = self._probe()
+        if d.get("tier") != "strongbox-enforced":
+            return {"available": False,
+                    "detail": "strongbox 档位=%s, 核心护栏不可用" % d.get("tier"),
+                    "policy_version": d.get("policy_version")}
+        g = d.get("guards", {})
+        return {"available": True, "detail": "真内核护栏: " +
+                ", ".join(k for k, v in g.items() if v.get("ok")),
+                "policy_version": d.get("policy_version"),
+                "required_guards": d.get("required_guards")}
 
 
 # ================================================================ DockerSandbox

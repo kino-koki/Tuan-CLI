@@ -96,6 +96,7 @@
         "/vim",
         "/watch",
         "/web",
+        "/webphone",
         "/workflow",
         "/workflow-authoring",
         "/worktree"
@@ -194,6 +195,7 @@
         "verify",
         "web",
         "webcache",
+        "webphone",
         "workflow",
         "worktree"
       ]

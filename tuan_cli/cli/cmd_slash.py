@@ -77,6 +77,7 @@ _HELP = """
   /mcp       MCP 管理 (list/tools/audit/security)
   /permissions  展示当前生效的权限策略 (只读)
   /web       启动本地 Web 工作台 (无参数) 或快捷联网 ( /web <URL> 或  /web search <关键词> )
+  /webphone 启动竖屏手机 Web 工作台 (终端等价命令: tuan webphone)
   /plan      切换 Plan 模式 (只读分析, 修改类工具被拦截)
 
 ── 专家层 (Expert, 折叠; 输入 /<首字母> 前缀或 /help 可查全部) ──
@@ -138,6 +139,7 @@ _HELP = """
   [...]/debug     调试开关 ( /debug on|off; 查看日志/跟踪 )
   [...]/doctor    环境健康诊断 ( 检查 Python/Node/git/网络, 可 --fix 修复 )
   [...]/distill   知识蒸馏 ( 提炼会话洞察/经验; 需 self_improve 内核 )
+  [...]/drive    长程自主驱动 ( /drive start|status|stop; 错误循环检测+自动纠偏 )
   [...]/fork      分叉当前会话 ( /fork; 生成新会话副本继续 )
   [...]/loop      循环执行直到条件满足 ( /loop <目标> <条件> )
   [...]/review    代码审查 ( AI 审查工作区未提交变更 )
@@ -175,7 +177,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/keybindings", "/statusline", "/output-style", "/vim",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
-    "/web", "/workflow", "/workflow-authoring", "/deep-research", "/code",
+    "/web", "/webphone", "/workflow", "/workflow-authoring", "/deep-research", "/code",
     "/watch", "/reach", "/approvals",
     "/personality",
     "/batch", "/dataviz", "/design", "/artifacts",
@@ -248,6 +250,7 @@ _CMD_META: dict[str, str] = {
     "/session": "会话管理 (无参列出; /session <编号|会话id|latest> 恢复)",
     "/checkpoint": "会话检查点 (save/restore/list)",
     "/web": "启动本地 Web 工作台 (也可在终端直接敲 tuan web 一步呼出) 或快捷联网",
+    "/webphone": "启动竖屏手机 Web 工作台 (也可在终端直接敲 tuan webphone)",
     "/watch": "观看视频: 字幕优先转写 + 档位抽帧 (/watch <路径|URL> [问题] [--detail 档位])",
     "/reach": "多平台联网读取能力层 (/reach <URL> | /reach doctor | /reach channels)",
     "/approvals": "审批三档切换 (Codex 同款): read-only / auto / full-access",
@@ -559,8 +562,19 @@ def _cmd_web(agent: Any, arg: str) -> None:
         ui.answer_md(web_fetch(agent.ctx, arg.strip()))
 
 
-def _launch_web_workbench(agent: Any) -> None:
+def _cmd_webphone(agent: Any, arg: str) -> None:
+    """/webphone 启动竖屏手机 Web 工作台 (与 /web 互不复用)。"""
+    if arg.strip():
+        ui.info("/webphone 不带参数; 联网请用 /web <URL> 或 /web search <关键词>")
+        return
+    _launch_web_workbench(agent, phone=True)
+
+
+def _launch_web_workbench(agent: Any, phone: bool = False) -> None:
     """在后台线程启动本地 Web 工作台 (不阻塞 TUI), 打印访问地址。
+
+    phone=True 时起竖屏手机页 (frontend=phone, 默认端口 8091),
+    与 /web 的横屏页 (frontend=desktop, 8090) 各自独立。
 
     端口避让与 ``tuan web`` 共用 ``web.launcher.pick_port``, 不再各写一份。
     想在终端空窗口一步呼出工作台, 用 ``tuan web`` (会自动开浏览器)。
@@ -582,21 +596,24 @@ def _launch_web_workbench(agent: Any) -> None:
         provider = config.get("model.provider", "unknown") if config is not None else "unknown"
         model = config.get("model.model", "unknown") if config is not None else "unknown"
         try:
-            port = pick_port("127.0.0.1", 8090)
+            port = pick_port("127.0.0.1", 8091 if phone else 8090)
         except OSError:
             port = 0  # 8090~8109 全占用 -> 交给内核分配, 不让 TUI 报错
         server = WebServer(kernel, workspace, port=port,
                            model_label=f"{provider}/{model}",
-                           engine_label="tuan_cli (TUI 内嵌)")
+                           engine_label="tuan_cli (TUI 内嵌)",
+                           frontend="phone" if phone else "desktop")
         server.set_agent_factory(lambda: agent)
-        ui.success(f"Web 工作台启动中: http://127.0.0.1:{port}")
+        ui.success(f"{"竖屏手机" if phone else "横屏/桌面"} Web 工作台启动中: "
+                  f"http://127.0.0.1:{port}")
         ui.info(f"工作区: {workspace}  ·  会话将复用当前 Agent")
 
         def _banner(url: str, ws: str, mdl: str) -> None:
             # TUI 内桥接后进入界面; 独立 CLI (tuan web) 不受影响
             ui.success(f"Web 工作台已启动: {url}")
             ui.info(f"工作区: {ws}  ·  模型: {mdl}")
-            ui.info("在浏览器打开上面的地址; 下次可直接敲 tuan web 一步呼出")
+            ui.info("在浏览器打开上面的地址; 下次可直接敲 "
+                  + ("tuan webphone" if phone else "tuan web") + " 一步呼出")
 
         threading.Thread(
             target=lambda: server.serve_forever(banner=_banner), daemon=True
@@ -1726,6 +1743,8 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
         _cmd_add_dir(agent, arg)
     elif head == "/web":
         _cmd_web(agent, arg)
+    elif head == "/webphone":
+        _cmd_webphone(agent, arg)
     elif head == "/watch":
         _cmd_watch(agent, arg)
     elif head == "/reach":

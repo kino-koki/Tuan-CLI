@@ -28,8 +28,8 @@
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
-| Core subcommands | 93 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 463 | same parser |
+| Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 464 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -44,6 +44,7 @@
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
 - 🎯 **Quick reference:** `tuan help quickstart` — shows the quick start guide directly in the terminal
 - 🌐 **Web workbench in one command:** `tuan web` — starts the local server and opens your browser automatically (no TUI, no `/web`, no copy-paste). Reuses an already-running workbench instead of starting a second one; use `--no-open` on headless/CI machines and `--no-reuse` to force a separate instance.
+- 📱 **Two dedicated workbenches:** `tuan web` (or `/web` in the TUI) serves the landscape/desktop page on port 8090; `tuan webphone` (or `/webphone`) serves a separate portrait phone page on port 8091. Same design language, different pages and ports — they never reuse each other's instance.
 - 📱 **Android-ready workbench:** full-width mobile layout aligned to the Claude app skeleton (56dp fixed top bar with centered session title, centered hero, bottom-docked composer with starter chips above and the mode control row below, ~84vw drawer with a bottom "New chat" CTA) — **geometry only, original design language untouched**. Plus a single-row four-color mode switch (chat/sync/auto/yolo, all design tokens), swipe-through particles, top-bar theme toggle, 320dp/landscape support, and survival under denied `localStorage` (strict `file://` / WebView). Generate a self-contained, **agent-free** phone preview with `python scripts/build_mobile_preview.py --output preview.html` — opens directly in mobile Chrome / WeChat, zero network requests; verify three real device viewports + storage-denied case with `scripts/check_mobile_layout.py`.
 
 ---
@@ -62,7 +63,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
 | 🔒 **Kernel-enforced sandbox** | `claude-codex-fused`: one compile point for Claude's permission/domain axis + Codex's FS/network axis; namespaces, seccomp-bpf (denylist + `socket(domain)` + clone JSET), Landlock, caps, rlimits, read-only root, secret masking — every layer self-checked inside the sandbox, `enforced` is derived from kernel evidence only ([docs/kernel-guard.md](docs/kernel-guard.md)) |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 95 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 97 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🔧 **Plugin Container** | One-line `@plugin`, service registry, append-only event bus, hook middleware |
@@ -165,12 +166,12 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 93 core subcommands + 93 slash commands
+## The command surface: 94 core subcommands + 97 slash commands
 
 | Command | What it's for |
 |---|---|
 | `tuan` | Interactive TUI (Kimi Code skin) |
-| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1400+ models |
+| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1486 models |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | List/resume/remove saved sessions; resume right from the CLI; first run auto-launches the setup wizard (bypass with `setup --skip`) |
 | `tuan models update` | Update the model/provider catalog locally: merge the built-in lists into `~/.tuan/models_catalog.json` (offline, preserves user-added entries; `--check` reports diffs only, `--background` runs async) |
 | `tuan agent` | Named agents (`.claude/agents`-compatible, 3-tier discovery) |
@@ -183,7 +184,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
-> The "95 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 95 commands, 20 core + 38 expert tier + 37 additional.
+> The "97 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 97 commands, 20 core + 39 expert tier + 38 additional.
 
 ---
 
@@ -196,6 +197,7 @@ Three Codex/Claude-grade capability layers, fully self-developed:
 - **`/approvals read-only|auto|full-access`** — Codex-style three-tier approval switch: read-only maps to plan mode, auto is the default policy, full-access enables YOLO (redlines still apply). Synced both ways between the TUI and the agent context.
 - **F3 execution panel** — the TUI renders the agent's live todo list (persisted in `.tuan/todo.json`) as a right-side board: in-progress first, three-state icons, progress counter — toggle with F3, mutually exclusive with the Ctrl+D diff panel.
 - **`/web` in the house style** — the local web workbench now speaks the same Qingnai design language as the website: warm-paper background, olive/lime accent pair, hairline borders, uniform 3px corners, Georgia + PingFang body and IBM Plex Mono labels (light/dark/system themes preserved).
+- **`/webphone` portrait build** — the phone page keeps the same logo, 3px frames, liquid glass, neumorphism and TUAN particles, but applies a drawer layout, 44px touch targets, 16px input (no iOS zoom), four-way safe-area insets and a 2-column starter grid unconditionally.
 
 ---
 

@@ -59,8 +59,8 @@
   `code` 与 `X-Tuan-Request-Id`（只增字段，成功载荷零改动）。
 - CLI 表面进入「公告冻结」：改动需在 CHANGELOG 提供迁移提示 + 一个版本的过渡期。
 - ✅ **D 组三面补齐（v0.5.5）**：记忆与账本格式（19 条）、生态桥接格式
-  （15 条）、工具协议（70 条）已全部纳入 `bench/api-contract.json`，
-  共 **9 个面 / 471 条**；删除/改名会被门禁拦下，配套回归见
+  （15 条）、工具协议（282 条）已全部纳入 `bench/api-contract.json`，
+  共 **9 个面 / 684 条**；删除/改名会被门禁拦下，配套回归见
   `tests/test_api_contract_expanded.py`。详见 `docs/API_FREEZE.md` §8。
   **仍需维护者逐项确认语义并签字**（`docs/API_FREEZE_REVIEW.md`）。
 - 同步发布 `migration` 工具：`tuan doctor` 增加「配置/插件兼容性体检」。
