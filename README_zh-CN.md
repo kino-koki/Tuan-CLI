@@ -33,7 +33,7 @@
 |---|---|
 | 🛡️ **安全优先** | 四道闸：静态评分、影响半径评分下限、YOLO 红线兜底、快照账本 `/undo` 回滚（best-effort，覆盖结构化写操作） |
 | 🔒 **内核强制沙箱** | `claude-codex-fused`：Claude 权限/域名轴 + Codex FS/网络轴单一编译点；namespaces、seccomp-bpf（拒绝集 + `socket(domain)` + clone JSET）、Landlock、caps、rlimits、只读根、密钥遮蔽，每层在沙箱内自检，`enforced` 只认内核证据（见 `docs/kernel-guard.md`） |
-| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、97 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
+| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、98 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
 | 🔌 **模型无关** | 63 家供应商 + 本地 Ollama + 运行时热切换 + 自动路由（`router.*`） |
 | 🧠 **三种主循环** | ReAct / Planner-Execute / DevLoop，可插拔，"同一个内核跑不同的思考节奏" |
 | 🔧 **插件容器** | `@plugin` 一行声明，服务注册表、append-only 事件总线、hook 中间件 |
@@ -175,7 +175,7 @@ tuan --print run "你好，一句话介绍你自己"
 
 ---
 
-## 命令行面：94 个核心子命令（含嵌套共 464 个）+ 97 个斜杠命令
+## 命令行面：96 个核心子命令（含嵌套共 469 个）+ 97 个斜杠命令
 
 上手常用的几个：
 

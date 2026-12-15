@@ -143,6 +143,33 @@ def summary_lines(cfg: Any | None = None) -> list[str]:
     ]
 
 
+def internet_lines() -> list[str]:
+    """Internet 出网总闸姿态 (纯文本无 ANSI, 供 doctor --compact)。"""
+    try:
+        from .. import net_gate
+        st = net_gate.status()
+        on = bool(st["enabled"])
+        s = st.get("stats") or {}
+        return [
+            "internet gate: " + ("ON (允许供应商以外地址)" if on else
+                                 "OFF (仅供应商地址 + 本机回环)")
+            + f" | source={st.get('source')} | provider_hosts={st.get('provider_host_count')}"
+            + f" | hook={'installed' if st.get('installed') else 'NOT INSTALLED'}",
+            f"internet denials: {s.get('denied', 0)} (本进程被总闸拒绝的出站连接数)",
+        ]
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 姿态读取失败如实标注
+        return [f"internet gate: UNKNOWN ({type(exc).__name__}, 按 OFF 处理)"]
+
+
+def setup_lines() -> list[str]:
+    """首次启动/升级姿态 + 全平台 OS 强制能力 (doctor --compact 纯文本)。"""
+    try:
+        from .. import platform_guard, security_setup as ss
+        return [*ss.posture_lines(), *platform_guard.posture_lines()]
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 姿态读取失败如实标注
+        return [f"security setup: UNKNOWN ({type(exc).__name__}, 按最严格处理)"]
+
+
 def fusion_lines(cfg: Any | None = None) -> list[str]:
     """融合执行面 / 内核缺层的附加行 (同样纯文本无 ANSI, 供 doctor --compact)。"""
     fp = fusion_posture(cfg)

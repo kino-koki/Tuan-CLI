@@ -34,6 +34,15 @@ opt-in 旧行为
 
 回退语义: 任何一层失败都**不静默**——记日志并继续向下回退, 保证任何环境下
 Agent 都能启动 (fail-open 仅限位置选择, 安全闸门不受影响)。
+
+2026-12 数据盘模式 (本轮)
+-------------------------
+用户诉求: 别让 tuan 在 C 盘(系统盘/用户目录)做不可逆更改或读隐私。
+**Windows + 可写非系统盘 D 盘** 时, 默认工作区改为
+``D:\\tuan workspace`` (与下载目录 ``D:\\tuan downloads`` 同源, 见
+``storage_paths.py``), 并默认进入该目录; 显式指定 (env/CLI/config) 仍优先。
+``TUAN_DATA_DRIVE`` 可换数据盘; ``TUAN_RESPECT_CWD=1`` 可回到「尊重 CWD」。
+其它平台 / 无 D 盘的机器**保持 2026-10-18 的 CWD 尊重行为**, 不擅自改默认。
 """
 
 from __future__ import annotations
@@ -44,7 +53,12 @@ import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from . import storage_paths
+
 log = logging.getLogger(__name__)
+
+#: 显式恢复「尊重当前目录(CWD)」旧行为的开关 (数据盘模式下也有效)。
+RESPECT_CWD_ENV_VAR = storage_paths.ENV_RESPECT_CWD
 
 #: 工作目录目录名 (opt-in 自动工作区模式下使用)。
 WORKSPACE_DIR_NAME = "Tuan-Workspace"
@@ -139,9 +153,19 @@ def _fallback_candidates() -> list[Path]:
     return out
 
 
+def _data_drive_default_active() -> bool:
+    """数据盘默认工作区是否生效: Windows 数据盘可用 + 未显式要求尊重 CWD。"""
+    if os.environ.get(RESPECT_CWD_ENV_VAR, "").strip().lower() in ("1", "true", "on", "yes"):
+        return False
+    return storage_paths.using_data_drive()
+
+
 def _builtin_candidates() -> list[Path]:
     """完整内置候选链 (仅 opt-in 自动工作区模式使用): 首选 + 回退。"""
-    return [DEFAULT_WORKSPACE_DIR, *_fallback_candidates()]
+    out: list[Path] = []
+    if storage_paths.using_data_drive():
+        out.append(storage_paths.workspace_dir())
+    return [*out, DEFAULT_WORKSPACE_DIR, *_fallback_candidates()]
 
 
 def _resolve_explicit() -> Optional[str]:
@@ -158,11 +182,11 @@ def default_workspace() -> str:
     """返回 Agent 默认工作目录 (绝对路径字符串)。
 
     解析顺序: ``TUAN_WORKSPACE`` 环境变量 > 配置 ``agent.workspace`` >
-    **当前工作目录 (CWD)**。
+    **数据盘专用工作区 (仅 Windows D 盘模式)** > 当前工作目录 (CWD)。
 
-    2026-10-18 起默认尊重 CWD: 用户在哪启动就在哪干活, 不再强制跳转
-    ``D:\\DeliveryOptimization\\Tuan-Workspace``。旧行为可用
-    ``TUAN_AUTO_WORKSPACE=1`` 显式打开 (见模块 docstring)。
+    数据盘模式下自动创建 ``D:\\tuan workspace`` 并作为默认落点, 避免
+    tuan 在 C 盘用户目录里读写; ``TUAN_RESPECT_CWD=1`` 可显式回到 CWD。
+    其它平台保持 2026-10-18 的 CWD 尊重行为。
     """
     global _cached
     if _cached is not None:
@@ -173,7 +197,15 @@ def default_workspace() -> str:
         _cached = resolved
         return _cached
 
-    # 新默认: 尊重用户启动时的当前目录 (绝对化, 避免后续 chdir 语义漂移)
+    if _data_drive_default_active():
+        made = _ensure_dir(storage_paths.workspace_dir())
+        if made is not None:
+            _cached = str(made.resolve())
+            return _cached
+        log.warning("数据盘工作区不可用, 回退当前目录 (CWD): %s",
+                    storage_paths.workspace_dir())
+
+    # 非数据盘模式 / 显式 TUAN_RESPECT_CWD: 尊重用户启动时的当前目录
     _cached = os.path.abspath(os.getcwd())
     return _cached
 
@@ -207,11 +239,16 @@ def workspace_source() -> tuple[str, str]:
     if _from_config():
         return default_workspace(), "config (agent.workspace)"
     path = default_workspace()
-    # opt-in/强制模式下若进了内置独立工作区, 标注出来 (默认模式下不会发生)
+    # 数据盘默认工作区 / opt-in 内置工作区分别标注, 不冒充 cwd
     try:
+        if os.path.normcase(path) == os.path.normcase(
+                str(storage_paths.workspace_dir().resolve())):
+            return path, "data-drive (tuan workspace, 系统盘隐私边界)"
         if os.path.normcase(path) == os.path.normcase(str(DEFAULT_WORKSPACE_DIR.resolve())):
             return path, "default (内置独立工作区, TUAN_AUTO_WORKSPACE=1)"
     except OSError:
+        if path == str(storage_paths.workspace_dir()):
+            return path, "data-drive (tuan workspace, 系统盘隐私边界)"
         if path == str(DEFAULT_WORKSPACE_DIR):
             return path, "default (内置独立工作区, TUAN_AUTO_WORKSPACE=1)"
     return path, "cwd (当前目录)"
@@ -253,24 +290,29 @@ def _auto_workspace_opted_in() -> bool:
 def maybe_enter_default_workspace(argv: Optional[list[str]] = None) -> Optional[str]:
     """按需进入默认工作目录。
 
-    现行默认 (2026-10-18 起): **不跳转** —— 尊重用户启动时的当前目录, 直接
-    返回 None。只有以下两种情况才会 chdir:
-    1. ``TUAN_AUTO_WORKSPACE=1`` (opt-in 旧行为): 未显式指定时进入内置独立工作区;
+    默认 (2026-12 数据盘模式): Windows + 可用 D 盘时**进入**
+    ``D:\\tuan workspace`` (由 ``default_workspace()`` 创建), 避免 tuan 在
+    C 盘用户目录里读写; 显式指定 (env/CLI/config) 仍优先且不跳转;
+    ``TUAN_RESPECT_CWD=1`` 恢复「尊重 CWD」。
+    另有两种强制模式:
+    1. ``TUAN_AUTO_WORKSPACE=1`` (opt-in 旧行为): 进入内置独立工作区;
     2. ``TUAN_FORCE_WORKSPACE=1``: 绝对强制, 忽略显式指定一律进同一工作区。
 
     任何异常都不阻断启动 (位置选择永不应成为启动阻塞项)。
     """
     forced = os.environ.get(FORCE_WORKSPACE_ENV_VAR, "").strip() not in ("", "0", "false", "False")
     opted_in = _auto_workspace_opted_in()
-    if not forced and not opted_in:
-        # 默认: 尊重 CWD, 不跳转不创建
+    data_drive_mode = _data_drive_default_active()
+    if not forced and not opted_in and not data_drive_mode:
+        # 非数据盘模式: 尊重 CWD, 不跳转不创建
         return None
     try:
         tokens = list(sys.argv[1:]) if argv is None else list(argv)
         if not forced and workspace_explicitly_set(tokens):
             return None
-        # opt-in / 强制模式: 用内置候选链 (env > config > D 盘独立目录 > CWD)
-        target = auto_workspace()
+        # 数据盘模式走 default_workspace (env/config 已由上面显式检测排除);
+        # opt-in / 强制模式仍用内置候选链。
+        target = auto_workspace() if (forced or opted_in) else default_workspace()
         current = os.getcwd()
         if os.path.normcase(target) != os.path.normcase(current):
             os.chdir(target)

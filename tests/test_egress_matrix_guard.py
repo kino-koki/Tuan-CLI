@@ -19,6 +19,7 @@ socket 发 CONNECT / 明文 HTTP 绝对 URI, 只认响应首行与脱敏审计:
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -97,7 +98,10 @@ def test_exact_claim_denies_subdomain():
 def test_cli_json_contract():
     proc = subprocess.run(
         [sys.executable, "-m", "tuan_cli", "sandbox", "egress-test", "--json"],
-        capture_output=True, text=True, cwd=str(REPO_ROOT), timeout=120)
+        capture_output=True, text=True, cwd=str(REPO_ROOT), timeout=120,
+        # 子进程姿态独立: 本用例验证 claim 强绑定在出网代理上的强制点,
+        # 显式声明 Internet 已开启; 总闸 OFF 的行为由 test_internet_gate 覆盖。
+        env={**os.environ, "TUAN_INTERNET": "1"})
     assert proc.returncode == 0, proc.stdout + proc.stderr
     d = json.loads(proc.stdout)
     assert d["passed"] and d["enforced_blocked"] == d["enforced_total"] == 12

@@ -52,7 +52,7 @@ def test_total_item_count(contract):
     total = sum(len(v) if isinstance(v, list)
                 else sum(len(x) for x in v.values())
                 for v in contract["faces"].values())
-    assert total == 684, total
+    assert total == 689, total
     assert len(contract["faces"]["tool_protocol"]) == 282
     assert len(contract["faces"]["persistence_formats"]) == 19
     assert len(contract["faces"]["ecosystem_bridge"]) == 15

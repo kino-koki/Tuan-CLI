@@ -20,7 +20,7 @@
 
 | 指标 | 值 |
 |---|---|
-| 顶层 CLI 子命令（核心口径） | 94 |
+| 顶层 CLI 子命令（核心口径） | 96 |
 | 斜杠 `/` 命令 | 97 |
 | Python 文件（tuan_cli） | 1156 |
 | 代码行（tuan_cli） | 346,118 |
@@ -75,7 +75,7 @@
 - [会话与快照 (session)](session.md) —— 会话生命周期、断点恢复
 
 ### 命令面
-- [CLI 命令面 (cli)](cli.md) —— 94 核心子命令（含嵌套 459）+ 97 斜杠命令
+- [CLI 命令面 (cli)](cli.md) —— 96 核心子命令（含嵌套 469）+ 97 斜杠命令
 - [流式 I/O (stream_json)](stream-io.md) —— --input/--output-format stream-json 线协议
 - [Parity 与差距分析 (parity)](parity.md) —— 与 Claude Code 对齐/领先/差距矩阵
 

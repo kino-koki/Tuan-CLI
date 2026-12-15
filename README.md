@@ -28,8 +28,8 @@
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
-| Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 464 | same parser |
+| Core subcommands | 96 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 469 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -38,6 +38,10 @@
 > **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly. The full old-name → current-name mapping is in [docs/NAMING.md](docs/NAMING.md).
 >
 > **Network default, stated plainly:** outbound network is **denied by default** (`sandbox.resource.deny_network_by_default=true` since this hardening round). This is a breaking default change: existing users who need the old behavior can set the one-shot migration switch `sandbox.resource.legacy_network_allow=true` (emits a deprecation warning and will be removed in a later MINOR), or set `deny_network_by_default=false` explicitly. Run `tuan safe baseline strict` for the full strict preset, and `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
+>
+> **Data locations (Windows):** downloads go to `D:\tuan downloads` and the default workspace is `D:\tuan workspace` when a writable non-system D: drive exists — tuan does not write to or read from your C: user folders. `tuan storage downloads` shows the posture; `tuan storage clean` clears downloads; `tuan storage auto-clean on` enables the 24h-throttled cleanup. Override the drive with `TUAN_DATA_DRIVE`, or set `TUAN_RESPECT_CWD=1` to keep starting in the current directory. See [docs/data-drive-storage.md](docs/data-drive-storage.md).
+>
+> **First run / upgrading:** pick a security posture once (strict / balanced / keep-old-behaviour), or tune each item. Upgrading from an older version gets an explicit prompt explaining the new boundaries — nothing changes silently. No extra runtime, no compilation, no admin step required; `tuan security-setup` re-runs it, `tuan doctor --compact` shows the effective posture. See [docs/first-run-security-setup.md](docs/first-run-security-setup.md).
 
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
@@ -63,7 +67,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
 | 🔒 **Kernel-enforced sandbox** | `claude-codex-fused`: one compile point for Claude's permission/domain axis + Codex's FS/network axis; namespaces, seccomp-bpf (denylist + `socket(domain)` + clone JSET), Landlock, caps, rlimits, read-only root, secret masking — every layer self-checked inside the sandbox, `enforced` is derived from kernel evidence only ([docs/kernel-guard.md](docs/kernel-guard.md)) |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 97 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 98 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🔧 **Plugin Container** | One-line `@plugin`, service registry, append-only event bus, hook middleware |
@@ -166,7 +170,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 94 core subcommands + 97 slash commands
+## The command surface: 96 core subcommands + 98 slash commands
 
 | Command | What it's for |
 |---|---|
@@ -184,7 +188,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
-> The "97 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 97 commands, 20 core + 39 expert tier + 38 additional.
+> The "98 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 98 commands, 21 core + 39 expert tier + 38 additional.
 
 ---
 

@@ -60,6 +60,12 @@ def _resolve(ctx: ToolContext, path: str) -> Path:
     if not candidate.is_absolute():
         candidate = workspace / candidate
     resolved = candidate.resolve()
+    # 0) 系统盘隐私边界: Windows 数据盘模式下, C 盘用户/系统目录一律不可读,
+    #    即便工作区恰好在 C 盘或 /add-dir 授权过。非数据盘模式不适用。
+    from ..storage_paths import guard_system_drive
+    gd_ok, gd_why = guard_system_drive(resolved, write=False)
+    if not gd_ok:
+        raise ValueError(gd_why) from None
     # 1) 工作区内: 原样放行 (既有行为, 缓存友好)
     try:
         resolved.relative_to(workspace)

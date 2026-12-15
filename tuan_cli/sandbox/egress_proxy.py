@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+from .. import net_gate
 from .egress import CredentialBroker, SENTINEL_PREFIX
 from .egress_allowlist import NetworkClaim, claim_matches
 
@@ -150,9 +151,20 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                 "connect", host, port, False,
                 "CONNECT 主机不在逐命令声明内"))
             return
+        # 进程级总闸: 即使 claim 允许, Internet 未开启时也不得连到
+        # 供应商以外的地址。这是「任何系统」保证在代理转发路径上的落点。
+        gate_kind, gate_ok, gate_reason = net_gate.classify_host(host)
+        if not gate_ok:
+            self._deny(proxy, ProxyAuditRecord(
+                "connect", host, port, False,
+                f"net-gate 拒绝 ({gate_kind}): {gate_reason}"))
+            return
         proxy._audit(ProxyAuditRecord("connect", host, port, True))
         try:
-            upstream = socket.create_connection((host, port), proxy.timeout)
+            # claim + gate 均已通过, 代理是受控出口; 只在这一个连接上放行
+            # socket 钩子的二次判定 (不是通用绕过后门)。
+            with net_gate.authorized_scope("egress-proxy CONNECT after claim+gate"):
+                upstream = socket.create_connection((host, port), proxy.timeout)
         except OSError as exc:
             proxy._audit(ProxyAuditRecord("connect", host, port, True,
                                           f"上游连接失败: {type(exc).__name__}"))
@@ -179,6 +191,12 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
             self._deny(proxy, ProxyAuditRecord(
                 "plain_http", host, port, False, "HTTP 主机不在逐命令声明内"))
             return
+        gate_kind, gate_ok, gate_reason = net_gate.classify_host(host)
+        if not gate_ok:
+            self._deny(proxy, ProxyAuditRecord(
+                "plain_http", host, port, False,
+                f"net-gate 拒绝 ({gate_kind}): {gate_reason}"))
+            return
         body = b""
         try:
             n = int(headers.get("content-length", "0"))
@@ -197,8 +215,9 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
         if u.query:
             path += "?" + u.query
         try:
-            conn = http.client.HTTPConnection(host, port, timeout=proxy.timeout)
-            conn.request(method, path, body=body or None, headers=fwd)
+            with net_gate.authorized_scope("egress-proxy plain HTTP after claim+gate"):
+                conn = http.client.HTTPConnection(host, port, timeout=proxy.timeout)
+                conn.request(method, path, body=body or None, headers=fwd)
             resp = conn.getresponse()
             payload = resp.read()
             status = resp.status

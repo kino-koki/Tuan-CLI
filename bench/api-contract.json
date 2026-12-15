@@ -51,6 +51,7 @@
         "/impact",
         "/import",
         "/init",
+        "/internet",
         "/keybindings",
         "/language",
         "/log",
@@ -102,6 +103,7 @@
         "/worktree"
       ],
       "subcommands": [
+        "Internet",
         "__dev_codedev",
         "acp",
         "agent",
@@ -173,6 +175,7 @@
         "safety",
         "sandbox",
         "security-review",
+        "security-setup",
         "session",
         "sessions",
         "setup",

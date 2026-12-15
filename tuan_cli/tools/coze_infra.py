@@ -33,7 +33,22 @@ log = logging.getLogger(__name__)
 PROGRESS_THROTTLE_MS = 200
 DOWNLOAD_START_TIMEOUT_MS = 10000
 MAX_PROCESSED_FILE_BYTES = 50 * 1024 * 1024
-DOWNLOADS_DIR = Path.home() / "Downloads"
+# 下载物统一落到数据盘专用目录 (D:\tuan downloads), 不再用 C 盘用户 Downloads。
+# storage_paths 是包外零依赖轻模块, 导入不拖慢启动。
+from .. import storage_paths  # noqa: E402
+
+
+def __getattr__(name: str) -> Any:
+    """``DOWNLOADS_DIR`` 惰性求值 (PEP 562)。
+
+    刻意不做成模块级常量: 首次导入时的 TUAN_HOME / TUAN_DATA_DRIVE 可能在
+    配置热重载或测试里变化, 常量会把路径冻结在旧 home 上 (实测回归抓到
+    ``ci.DOWNLOADS_DIR != storage_paths.downloads_dir()``)。每次访问重算,
+    与下载校验里的 ``download_target()`` 始终同一真值。
+    """
+    if name == "DOWNLOADS_DIR":
+        return storage_paths.downloads_dir()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # ---- 基础设施通道目录 (对齐 main.js ipcMain.handle) ----
 _INFRA_CHANNELS: dict[str, list[str]] = {
@@ -71,11 +86,23 @@ def validate_download_request(request: Any) -> tuple[bool, list[str], dict[str, 
         errors.append("url 必须是 http(s) URL")
     if not isinstance(file_name, str) or not file_name:
         errors.append("fileName 必须是非空字符串")
+    # 外部未给 savePath 时落到专用下载目录; 显式给了也要过隐私边界
+    # (防止模型把文件写回 C 盘用户目录)。
+    save_path = request.get("savePath")
+    if save_path in (None, ""):
+        target = storage_paths.download_target(file_name)
+        if target is None:
+            errors.append("fileName 非法或下载目录不可用")
+        save_path = str(target) if target is not None else None
+    else:
+        ok, why = storage_paths.guard_system_drive(save_path, write=True)
+        if not ok:
+            errors.append(why)
     normalized = {
         "taskId": task_id,
         "url": url,
         "fileName": file_name,
-        "savePath": request.get("savePath"),
+        "savePath": save_path,
         "skipSaveDialog": bool(request.get("skipSaveDialog", False)),
     }
     return len(errors) == 0, errors, normalized
@@ -129,6 +156,7 @@ def coze_infra_catalog(ctx: ToolContext, verbose: bool = True) -> str:
             "progress_throttle_ms": PROGRESS_THROTTLE_MS,
             "start_timeout_ms": DOWNLOAD_START_TIMEOUT_MS,
             "max_processed_file_bytes": MAX_PROCESSED_FILE_BYTES,
+            "downloads_dir": str(DOWNLOADS_DIR),
         },
         "request_shapes": {
             "download:startDownload": {

@@ -1353,3 +1353,30 @@ def register_subcommands(sub: Any) -> None:
     p.add_argument("--file", dest="file", default=None, help="命令文件 (每行一条)")
     p.add_argument("--workspace", default=None, help="工作区目录 (默认当前目录)")
     p.set_defaults(func="cmd_batch")
+
+    # ---- Internet: 供应商以外地址的进程级出网总闸 (出厂 OFF) ----
+    pi = sub.add_parser(
+        "Internet",
+        help="供应商以外地址的出网总闸 (出厂 OFF; on/off/status)",
+    )
+    pi.add_argument("internet_cmd", nargs="?", default="on",
+                    choices=["on", "off", "status"],
+                    help="on=开启(默认) / off=关闭 / status=查看姿态")
+    pi.add_argument("--session", action="store_true",
+                    help="只影响当前进程, 不落盘 (新进程仍为 OFF)")
+    pi.add_argument("--for", dest="for_seconds", type=float, default=0.0,
+                    metavar="SECONDS", help="临时开启, 到期自动关闭")
+    pi.add_argument("--json", action="store_true", help="输出 JSON")
+    pi.set_defaults(func="cmd_internet")
+
+    # ---- security-setup: 首次启动/升级的安全姿态选择 ----
+    pss = sub.add_parser(
+        "security-setup",
+        help="首次启动/升级安全姿态: 选档或逐项自定义 (不装额外运行时)",
+    )
+    pss.add_argument("--show", action="store_true", help="只显示当前姿态")
+    pss.add_argument("--preset", default=None,
+                     choices=["strict", "balanced", "legacy"],
+                     help="非交互直接应用档位 (CI/脚本友好)")
+    pss.add_argument("--json", action="store_true", help="输出 JSON")
+    pss.set_defaults(func="cmd_security_setup")

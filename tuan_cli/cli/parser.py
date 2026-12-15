@@ -146,7 +146,7 @@ _ALL_SELF_REGISTERING_MODULES = (
     ".ext_cli", ".improve_cli", ".cmd_gh", ".cmd_acp", ".cmd_safe",
     ".cmd_harden", ".cmd_tui_parity", ".cmd_migrate", ".cmd_network", ".cmd_rewind",
     ".cmd_project", ".cmd_worktree", ".cmd_handoff", ".cmd_help", ".cmd_skills",
-    ".cmd_team", ".cmd_teamlead",
+    ".cmd_team", ".cmd_teamlead", ".cmd_internet", ".cmd_security_setup",
     # 分片命令模块 (subcommands/ 注册的独立 handler)
     ".cmd_fastindex", ".cmd_kernel", ".cmd_superagent", ".cmd_safety",
     ".cmd_auditstore", ".cmd_webcache", ".cmd_artifact", ".cmd_todo",

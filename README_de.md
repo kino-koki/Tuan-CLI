@@ -38,7 +38,7 @@ Die Kernidee: **das Modell denkt, der Harness lässt es sicher und kontrolliert 
 | Was | Details |
 |---|---|
 | 🛡️ **Sicherheit zuerst** | Vier Tore: statisches Risikoscoring, Wirkradius-Scoring-Untergrenze, YOLO-Redline-Fußboden, Best-Effort-Snapshot-Hauptbuch mit `/undo` |
-| 🎯 **Entwickler-Erlebnis** | Harmlose Dev-Befehle passieren ohne Bestätigung, `/undo` hat deinen Rücken, 95 Slash-Befehle, `tuan safe allow` für explizite Opt-outs, YOLO für Wiederholungen |
+| 🎯 **Entwickler-Erlebnis** | Harmlose Dev-Befehle passieren ohne Bestätigung, `/undo` hat deinen Rücken, 98 Slash-Befehle, `tuan safe allow` für explizite Opt-outs, YOLO für Wiederholungen |
 | 🔌 **Modellneutral** | 63 Anbieter + lokales Ollama + Hot-Swap zur Laufzeit + automatisches Routing (`router.*`) |
 | 🧠 **Drei Hauptschleifen** | ReAct / Planner-Execute / DevLoop — austauschbar; ein Kernel, verschiedene „Denkrhythmen" |
 | 🔧 **Plugin-Container** | Einzeiliges `@plugin`, Service-Registry, append-only Event-Bus, Hook-Middleware |
@@ -137,7 +137,7 @@ tuan --print run "Hallo, stell dich in einem Satz vor."
 
 ---
 
-## Kommandofläche: 94 Kern-Subcommands + Slash-Befehle
+## Kommandofläche: 96 Kern-Subcommands + Slash-Befehle
 
 | Befehl | Wofür |
 |---|---|

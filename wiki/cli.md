@@ -6,20 +6,20 @@
 
 青小团的命令面分三层：
 
-- **顶层 CLI 子命令**：**94 个核心**（`build_parser()` 现场统计；含嵌套共 459 个）。
+- **顶层 CLI 子命令**：**96 个核心**（`build_parser()` 现场统计；含嵌套共 469 个）。
 - **斜杠 `/` 命令**：**97 个**（`SLASH_COMMAND_NAMES` 唯一命令，2026-11-22 补 `/watch` `/reach` `/approvals` 后核实；权威计数 `python scripts/count_slash_commands.py`），`_handle_slash` elif 分支对照：清单无分支 = 0（全部接线）。
 - **子命令分组**：`cli/subcommands/`（安全、内核、账本、会话、工作区、信任策略等）。
 
 ## 为什么
 
-命令面是 Agent 系统的"可发现性"入口。94 核心子命令（含嵌套共 459 个）覆盖安全、模型、MCP、cron、subagent、审批、编排、演化、遥测、审计等；97 斜杠命令对标 Claude Code 的 `/` 交互。
+命令面是 Agent 系统的"可发现性"入口。96 核心子命令（含嵌套共 469 个）覆盖安全、模型、MCP、cron、subagent、审批、编排、演化、遥测、审计等；97 斜杠命令对标 Claude Code 的 `/` 交互。
 
 ## 关键文件
 
 | 文件 | 职责 |
 |---|---|
 | `cli/parser_commands.py` | 顶层命令注册（93 核心 + 分片） |
-| `cli/cmd_slash.py` | 斜杠命令分发（97） |
+| `cli/cmd_slash.py` | 斜杠命令分发（98） |
 | `cli/cmd_slash_claude.py` | Claude 风格斜杠（fork/branch/cd/btw/copy/tasks/theme/loop/review 等） |
 | `cli/cmd_evolve.py` | 进化闭环命令 |
 | `cli/cmd_agents_view.py` | /agents 管理界面 |
@@ -28,7 +28,7 @@
 
 ## 卖点
 
-- 94 核心子命令（含嵌套 459）+ 97 斜杠命令，全部接线（诊断核实无"已实现但未接线"）。
+- 96 核心子命令（含嵌套 469）+ 97 斜杠命令，全部接线（诊断核实无"已实现但未接线"）。
 - `/agents` CLI **与斜杠入口均实现**（`tuan agents` + `/agents`，view/watch/kill/attach，`cmd_agents_view.py:261-294`）。
 - `/review --security` 真接线（categories="security"）。
 - `/help` 输出与 `SLASH_COMMAND_NAMES` 全量同步（97 命令全覆盖，含 `/teamlead`/`/team` 补齐）。

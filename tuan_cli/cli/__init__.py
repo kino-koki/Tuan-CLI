@@ -60,6 +60,42 @@ def main(argv: list | None = None) -> int:
         from ..version import __version__
         print(f"tuan {__version__}")
         return 0
+    # 进程级出网总闸: 在所有真实子命令之前安装。关闭状态下, socket 层
+    # 拒绝一切"供应商以外"的出站连接, 覆盖 Web/CDP/MCP/ACP/工具/插件等
+    # 所有不经 SandboxManager 裁决的系统。只 patch 两个 socket 钩子,
+    # 不读配置、不导入 catalog, 冷启动轻路径不受影响 (见 perf-cold-start.md)。
+    try:
+        from ..net_gate import install as _install_net_gate
+        _install_net_gate()
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 闸门装不上则拒绝启动
+        # 装不上闸门就没有"任何系统都拦得住"的强制点; 不静默降级为裸跑,
+        # 直接拒绝启动并给出可操作提示 (fail-closed at process level)。
+        sys.stderr.write(
+            f"[tuan] 出网总闸安装失败, 已拒绝启动 (避免无强制点的联网): {exc}\n"
+            f"       请用 `tuan Internet status` 复核或报告该环境限制。\n")
+        return 2
+    # 首次启动 / 从旧版升级: 让用户自己选一套安全姿态 (交互 TTY 才弹)。
+    # 必须放在 _enter_default_workspace 之前 —— 工作区落点读的正是这份配置;
+    # 非交互/只读命令只按最严格档落盘, 不阻塞也不"迷迷糊糊"沿用旧值。
+    try:
+        from .cmd_security_setup import maybe_run_security_setup
+        _rc = maybe_run_security_setup(args)
+        if _rc:
+            return _rc
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 向导异常不掀翻启动
+        sys.stderr.write(f"[tuan] 安全姿态向导异常 (按最严格临时姿态): {exc}\n")
+    # 数据盘模式 (Windows + 可写非系统盘 D 盘): 启动时确保两个专用目录存在,
+    # 并跑一次带 24h 节流的自动清理 (默认关闭, 开销 = 一次 stat)。
+    # 非数据盘模式完全不碰磁盘, 保持其它平台原行为。
+    try:
+        from .. import storage_paths as _sp
+        if _sp.using_data_drive():
+            roots = _sp.ensure_storage_roots()
+            for _e in roots["errors"]:
+                log.warning("数据盘目录准备: %s", _e)
+            _sp.maybe_auto_clean()
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 位置/清理不阻断启动
+        log.warning("数据盘准备降级 (不静默): %s", exc)
     if args and args[0] == "--desktop":
         return _run_desktop(args[1:])
     # 工作目录: 默认尊重用户启动时的当前目录 (CWD), 不跳转 (2026-10-18 修正,

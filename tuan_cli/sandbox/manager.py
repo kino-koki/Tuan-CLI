@@ -586,6 +586,21 @@ class SandboxManager:
         包装而不是在各 return 点补审计, 是为了让 egress fail-closed / 融合编译
         拒绝 / 后端异常 / 正常执行 / local 裸跑 都留下同一口径的终态证据。
         """
+        # Internet 未开启时, **所有后端**的子进程一律禁网: local 后端没有
+        # OS 级网络隔离, 强后端虽有 netns 但 network=allow 会放通出站。
+        # 主进程内的其它系统由 net_gate 的 socket 钩子承担; 这里是子进程
+        # 路径的单一强制点, 放在包装层保证审计看到的也是收紧后的 verdict。
+        try:
+            from .. import net_gate
+            if not net_gate.is_enabled():
+                verdict = verdict.merged(Verdict(
+                    layer="net_gate", network=False,
+                    reason="Internet 未开启: 子进程禁用一切出站网络 "
+                           "(仅供应商地址在主进程可用); 用 `tuan Internet` 开启"))
+        except Exception as exc:  # 宽异常兜底 (fail-closed): 闸门异常按最严处理
+            log.debug("安全路径 fallback 降级: %s", exc)
+            verdict = verdict.merged(Verdict(layer="net_gate", network=False,
+                                             reason="net-gate 不可用, fail-closed 禁网"))
         res = self._execute_backend_raw(command, verdict, cwd, timeout)
         try:
             self._emit_execution_audit(command, verdict, res)

@@ -896,7 +896,13 @@ def cmd_doctor(args: Any) -> int:
         # 纯文本、无 ANSI: `tuan doctor --compact | grep -i isolation/network/audit`
         from ..core.runtime_posture import summary_lines as _posture_lines
         from ..core.runtime_posture import fusion_lines as _fusion_lines
+        from ..core.runtime_posture import internet_lines as _internet_lines
+        from ..core.runtime_posture import setup_lines as _setup_lines
         for _line in _posture_lines():
+            print(_line)
+        for _line in _internet_lines():
+            print(_line)
+        for _line in _setup_lines():
             print(_line)
         for _line in _fusion_lines():
             print(_line)

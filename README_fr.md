@@ -38,7 +38,7 @@ L'idée centrale : **le modèle pense ; le harness fait que cette réflexion tou
 | Le truc | Détails |
 |---|---|
 | 🛡️ **Sécurité d'abord** | Quatre barrières : score de risque statique, plancher de scoring par rayon d'impact, plancher de lignes rouges en YOLO, livre de snapshots best-effort avec `/undo` |
-| 🎯 **Expérience développeur** | Les commandes dev bénignes passent sans confirmation, `/undo` vous a le dos, 95 commandes slash, `tuan safe allow` pour des opt-outs explicites, YOLO pour sauter les confirmations répétées |
+| 🎯 **Expérience développeur** | Les commandes dev bénignes passent sans confirmation, `/undo` vous a le dos, 98 commandes slash, `tuan safe allow` pour des opt-outs explicites, YOLO pour sauter les confirmations répétées |
 | 🔌 **Agnostique modèle** | 63 fournisseurs + Ollama local + hot-swap à l'exécution + routage automatique (`router.*`) |
 | 🧠 **Trois boucles principales** | ReAct / Planner-Execute / DevLoop — débranchables ; un seul noyau, différents « rythmes de pensée » |
 | 🔧 **Conteneur de Plugins** | `@plugin` en une ligne, registre de services, bus d'événements append-only, middleware de hooks |
@@ -137,7 +137,7 @@ tuan --print run "Salut, décris-toi en une phrase."
 
 ---
 
-## Surface de commandes : 94 sous-commandes principales + commandes slash
+## Surface de commandes : 96 sous-commandes principales + commandes slash
 
 | Commande | À quoi ça sert |
 |---|---|

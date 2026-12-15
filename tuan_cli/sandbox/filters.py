@@ -482,9 +482,18 @@ class ResourceFilter:
 
         wants_net = _has_network_request(payload.text)
         if wants_net and self._deny_net:
-            v.network = False
-            v.isolate = True
-            v.reason = "策略默认禁网, 含网络请求的命令改走无网隔离执行"
+            # `tuan Internet` / `/Internet` 显式开启后, 不再把含网络请求的命令
+            # 一律标禁网 (否则开关形同虚设); 子进程最终边界仍由
+            # SandboxManager 的统一收紧 + egress 计划 + 内核 netns 决定。
+            try:
+                from .. import net_gate
+                internet_on = net_gate.is_enabled()
+            except Exception:  # 宽异常兜底 (fail-closed): 读不到开关按出厂最严处理
+                internet_on = False
+            if not internet_on:
+                v.network = False
+                v.isolate = True
+                v.reason = "策略默认禁网, 含网络请求的命令改走无网隔离执行"
         return v
 
 

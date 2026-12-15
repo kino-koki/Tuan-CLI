@@ -124,6 +124,13 @@ def recheck_write(ctx: Any, resolved: Path, *, op: str = "write") -> Optional[st
     供 ``filesystem._resolve_write`` 与 ``edit_files`` 写入阶段复用，
     保证「检查点」和「实际写入点」用的是同一份真值（单一出口）。
     """
+    # 系统盘隐私边界 (独立于上面的既有开关): Windows 数据盘模式下,
+    # C 盘路径一律不可写, 不管 /add-dir 是否授权过。非数据盘模式不适用。
+    from ..storage_paths import guard_system_drive
+    gd_ok, gd_why = guard_system_drive(resolved, write=True)
+    if not gd_ok:
+        return f"[已拒绝] {gd_why}"
+
     enabled, note = boundary_enabled(ctx)
     if not enabled:
         return None

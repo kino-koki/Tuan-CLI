@@ -164,6 +164,26 @@ def plan_egress(verdict: Any, backend: str, policy: Any,
 
     env = dict(decision.env)
     audit = decision.to_audit_dict()
+    # net-gate: 声明的目标若不是供应商地址, Internet 未开启时在**计划层**
+    # 就拒绝, 不给任何后端/代理留下"声明过就放行"的解释空间。
+    try:
+        from .. import net_gate
+        if not net_gate.is_enabled() and claim.strict and claim.required_domains:
+            bad = [d for d in claim.required_domains
+                   if not net_gate.gate_allows_host(d)]
+            if bad:
+                audit["net_gate"] = {"enabled": False, "rejected_domains": bad[:5]}
+                return EgressPlan(
+                    MODE_UNPROVABLE, normalized_backend,
+                    "Internet 未开启: 逐命令声明含供应商以外的地址, "
+                    "拒绝出网 (用 `tuan Internet` 或 /Internet 显式开启)",
+                    claim, env=env, guard_audit=audit)
+        audit["net_gate"] = {"enabled": net_gate.is_enabled()}
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 闸门读取异常按最严处理
+        return EgressPlan(
+            MODE_UNPROVABLE, normalized_backend,
+            f"net-gate 判定异常 fail-closed: {type(exc).__name__}",
+            claim, env=env, guard_audit=audit)
     if not decision.allowed:
         return EgressPlan(MODE_DENY, normalized_backend, decision.reason,
                           claim, env=env, guard_audit=audit,
