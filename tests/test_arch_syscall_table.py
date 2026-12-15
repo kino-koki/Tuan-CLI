@@ -160,5 +160,11 @@ def test_real_execution_still_confirms_all_layers():
     ex = FusedKernel(caps).execute([sys.executable, "-c", "print('ok')"], ws,
                                    FusedPolicy(), timeout=60)
     assert ex.result.enforced, ex.evidence.to_dict()
-    assert len(ex.evidence.confirmed) == 17
-    assert ex.plan.guard_plan.probe_syscalls["prctl"] == 157
+    # secrets_hidden 随宿主敏感目录状态动态计入必需层, 不硬编码层数:
+    # 契约是"所有 required 层都被证实", 而不是某个固定数字。
+    req = set(ex.plan.guard_plan.required_layers)
+    assert set(ex.evidence.confirmed) == req
+    assert {"seccomp", "plan_integrity", "exec_domain_verified",
+            "no_self_relaxation", "clone_ns_blocked"} <= req
+    assert ex.plan.guard_plan.probe_syscalls["prctl"] == (
+        157 if g.SYSCALL_ARCH == "x86_64" else 167)
