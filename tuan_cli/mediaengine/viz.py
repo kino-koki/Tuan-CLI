@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from . import pixels
 from .graph import topological_order
 from .nodes import NodeRegistry
+from .web_tokens import full_css
 from .types import Workflow
 
 # 5x7 ASCII 字模 (仅本演示所需字符)
@@ -225,6 +226,7 @@ def render_html(wf: Workflow, events: Sequence[Dict[str, Any]]) -> str:
             "events": [{"event": e.get("event", ""), "node": e.get("node") or e.get("node_id")}
                        for e in events][:120], "span": span}
     payload = json.dumps(data, ensure_ascii=False)
+    tokens = full_css()
     boxes_html = []
     for n in nodes:
         boxes_html.append(
@@ -234,35 +236,42 @@ def render_html(wf: Workflow, events: Sequence[Dict[str, Any]]) -> str:
                html.escape(n["id"]), html.escape(n["type"])))
     return """<!doctype html><html lang="zh"><head><meta charset="utf-8">
 <title>自研媒体引擎 · 执行演示</title><style>
-*{box-sizing:border-box}body{margin:0;background:#F2EFE6;color:#5F6B43;
-font:14px/1.5 system-ui,-apple-system,"WenQuanYi Micro Hei",sans-serif}
-header{background:#5F6B43;color:#F2EFE6;padding:18px 26px;display:flex;
-justify-content:space-between;align-items:center}
+
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);
+font:14px/1.5 var(--font-ui)}
+%s
+body.lang-3px{--paper:var(--canvas);--panel:var(--surface);--line:var(--line-2);
+--r:var(--r-sm);--amber:var(--warn);--blue:var(--info);--red:var(--danger)}
+header{background:var(--olive);color:var(--canvas);padding:18px 26px;display:flex;
+justify-content:space-between;align-items:center;gap:12px}
 header h1{margin:0;font-size:19px;letter-spacing:.5px}
 header small{opacity:.8}main{padding:26px}
-.bar{height:10px;background:#CECCC2;border-radius:6px;overflow:hidden;margin:14px 0 26px}
-.bar>i{display:block;height:100%%;width:0;background:#A7C957;
+.bar{height:10px;background:var(--line-2);border-radius:var(--r-sm);overflow:hidden;
+margin:14px 0 26px}
+.bar>i{display:block;height:100%%;width:0;background:var(--lime);
 animation:fill %fs linear forwards}
 @keyframes fill{to{width:100%%}}
 .grid{display:grid;gap:22px 56px;align-items:start}
-.node{background:#FBF9F2;border:2px solid #5F6B43;border-radius:10px;padding:10px 12px;
-min-width:140px;position:relative;box-shadow:0 2px 0 #CECCC2;transition:.35s}
+.node{background:var(--surface);border:2px solid var(--olive);border-radius:var(--r-sm);
+padding:10px 12px;min-width:140px;position:relative;box-shadow:var(--shadow-1);transition:.35s}
 .node b{display:block;font-size:11px;opacity:.65}.node span{font-size:12px}
 .dot{position:absolute;right:9px;top:9px;width:10px;height:10px;border-radius:50%%;
-background:#CECCC2}
-.node.run{border-color:#D68B3F;transform:translateY(-3px);box-shadow:0 8px 18px #0002}
-.node.run .dot{background:#D68B3F;animation:pulse .6s infinite alternate}
-.node.done{border-color:#A7C957}.node.done .dot{background:#A7C957}
-.node.cached{border-color:#628EB5}.node.cached .dot{background:#628EB5}
+background:var(--line-2)}
+.node.run{border-color:var(--warn);transform:translateY(-3px);box-shadow:var(--shadow-2)}
+.node.run .dot{background:var(--warn);animation:pulse .6s infinite alternate}
+.node.done{border-color:var(--lime)}.node.done .dot{background:var(--lime)}
+.node.cached{border-color:var(--info)}.node.cached .dot{background:var(--info)}
 @keyframes pulse{to{transform:scale(1.7);opacity:.5}}
 h2{font-size:14px;margin:26px 0 10px;letter-spacing:.4px}
-#ev{font:12px/1.7 ui-monospace,Menlo,Consolas,monospace;background:#FBF9F2;
-border:1px solid #CECCC2;border-radius:10px;padding:12px 16px;max-height:210px;overflow:auto}
-#ev div{border-bottom:1px dashed #E4E0D4;padding:2px 0}
+#ev{font:12px/1.7 var(--font-mono);background:var(--surface);
+border:1px solid var(--line-2);border-radius:var(--r-sm);padding:12px 16px;
+max-height:210px;overflow:auto}
+#ev div{border-bottom:1px dashed var(--line);padding:2px 0}
 footer{padding:18px 26px;font-size:12px;opacity:.7}
-</style></head><body>
-<header><h1>自研媒体引擎 · 节点图执行演示</h1>
-<small>DAG / 缓存命中 / 进度事件 · 纯自研</small></header>
+</style></head><body class="lang-3px">
+<header><i class="brand-mark" title="团字 Logo · 与 Web 工作台同源"></i>
+<h1>自研媒体引擎 · 节点图执行演示</h1>
+<small>DAG / 缓存命中 / 进度事件 · 纯自研 · Web 同源令牌</small></header>
 <main><div class="bar"><i></i></div>
 <div class="grid" style="grid-template-columns:repeat(%d,minmax(140px,1fr))">%s</div>
 <h2>事件流</h2><div id="ev"></div></main>
@@ -281,7 +290,7 @@ requestAnimationFrame(tick);
 D.events.forEach((e,k)=>{const d=document.createElement('div');
 d.textContent=String(k+1).padStart(3,'0')+'  '+(e.event||'')+'  '+(e.node||'');
 document.getElementById('ev').appendChild(d);});
-</script></body></html>""" % (span, lay["cols"], "".join(boxes_html), payload)
+</script></body></html>""" % (tokens, span, lay["cols"], "".join(boxes_html), payload)
 
 
 def write_showreel(out_dir: str | Path, wf: Workflow,

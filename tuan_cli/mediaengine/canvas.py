@@ -10,7 +10,8 @@
     一次"执行点亮"交互动画 (CSS 时间轴, 呼应 UI 交互动效方法论)
   * Undo/Redo 栈 (Ctrl+Z / Ctrl+Shift+Z) 覆盖增删节点、连线、参数、移动、
     折叠/展开、导入与清空; 子图折叠把多节点收成可双击展开的组卡,
-    连线自动重定向到组边界, 组信息随节点图 JSON 持久化
+    连线自动重定向到组边界, 组卡内嵌缩略图、组标题/说明可编辑,
+    组信息随节点图 JSON 持久化
   * 所有状态在浏览器内, 无网络请求; 导出形状可被 templates.import_workflow
     与 MediaEngine 直接消费
 
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .nodes import NodeRegistry
+from .web_tokens import full_css
 from .templates import export_workflow
 
 
@@ -47,8 +49,9 @@ def render_canvas(registry: Optional[NodeRegistry] = None,
     reg = registry or default_registry()
     cat = canvas_catalog(reg)
     graph = initial or _initial(reg)
-    return _TEMPLATE.replace("/*__CATALOG__*/", json.dumps(cat, ensure_ascii=False)) \
-                    .replace("/*__GRAPH__*/", json.dumps(graph, ensure_ascii=False))
+    return (_TEMPLATE.replace("/*__WEB_TOKENS__*/", full_css())
+                    .replace("/*__CATALOG__*/", json.dumps(cat, ensure_ascii=False))
+                    .replace("/*__GRAPH__*/", json.dumps(graph, ensure_ascii=False)))
 
 
 def write_canvas(path: str | Path, registry: Optional[NodeRegistry] = None) -> Dict[str, Any]:
@@ -65,18 +68,16 @@ _TEMPLATE = r'''<!doctype html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>自研媒体引擎 · 节点图画布</title><style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}
-:root{--paper:#F4F0E4;--panel:#FBF9F2;--ink:#5F6B43;--ink2:#737C5C;
---muted:#8D8A76;--faint:#A29B80;--line:#DAD5C5;--lime:#B8D640;
---amber:#D68B3F;--blue:#628EB5;--red:#BE5046;--r:3px}
-body{background:var(--paper);color:var(--ink);font:13px/1.5 system-ui,
--apple-system,"WenQuanYi Micro Hei",sans-serif;overflow:hidden}
-header{height:48px;background:var(--ink);color:var(--paper);display:flex;
+/*__WEB_TOKENS__*/
+body.lang-3px{--r-xs:3px;--r-sm:3px;--r-md:3px;--r-lg:3px;--r-xl:3px;--r-full:3px}
+body{background:var(--canvas);color:var(--ink);font:13px/1.5 var(--font-ui);overflow:hidden}
+header{height:48px;background:var(--olive);color:var(--canvas);display:flex;
 align-items:center;gap:14px;padding:0 16px;box-shadow:0 1px 0 #0002;z-index:9}
 header b{font-size:15px;letter-spacing:.6px}
 header .tag{background:var(--lime);color:var(--ink);border-radius:var(--r);
 padding:2px 8px;font-size:11px;font-weight:700}
 header .sp{flex:1}
-header button{background:#ffffff14;color:var(--paper);border:1px solid #ffffff33;
+header button{background:#ffffff14;color:var(--canvas);border:1px solid #ffffff33;
 border-radius:var(--r);padding:5px 11px;cursor:pointer;font-size:12px}
 header button:hover{background:#ffffff26}
 .wrap{display:flex;height:calc(100% - 48px)}
@@ -89,7 +90,7 @@ text-transform:uppercase}
 input[type=text],input[type=number],select,textarea{width:100%;background:var(--paper);
 border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;
 color:var(--ink);font:12px/1.4 inherit;outline:none}
-input:focus,select:focus,textarea:focus{border-color:var(--ink);
+input:focus,select:focus,textarea:focus{border-color:var(--olive);
 box-shadow:0 0 0 2px #5F6B4322}
 #srch{margin-bottom:8px}
 #cats{overflow:auto;flex:1;padding:6px 8px}
@@ -109,14 +110,14 @@ radial-gradient(circle at 1px 1px,#CECABC 1px,transparent 0) 0 0/22px 22px,var(-
 #wires path{fill:none;stroke:#A6A08C;stroke-width:1.6;transition:stroke .2s}
 #wires path.hot{stroke:var(--ink);stroke-width:2.2}
 .node{position:absolute;width:184px;background:var(--panel);
-border:1px solid var(--ink);border-radius:var(--r);box-shadow:0 2px 0 #CECCC2;
+border:1px solid var(--olive);border-radius:var(--r);box-shadow:0 2px 0 #CECCC2;
 cursor:move;user-select:none;transition:box-shadow .2s,transform .2s,border-color .2s}
 .node:hover{box-shadow:0 6px 16px #00000018}
 .node.sel{border-color:var(--lime);box-shadow:0 0 0 2px #B8D64055,0 8px 20px #00000020}
 .node.run{animation:runpulse .7s ease-in-out infinite alternate}
 @keyframes runpulse{to{box-shadow:0 0 0 3px #D68B3F66,0 10px 22px #00000024}}
 .node.done{border-color:var(--lime)}.node.cached{border-color:var(--blue)}
-.nh{background:var(--ink);color:var(--paper);padding:5px 8px;font-size:11px;
+.nh{background:var(--olive);color:var(--canvas);padding:5px 8px;font-size:11px;
 display:flex;justify-content:space-between;align-items:center}
 .nh em{font-style:normal;opacity:.72;font-size:10px}
 .nb{padding:7px 8px}
@@ -125,10 +126,10 @@ position:relative}
 .row span{color:var(--ink2);white-space:nowrap;max-width:92px;overflow:hidden;
 text-overflow:ellipsis}
 .row b{margin-left:auto;font-weight:400;color:var(--faint);font-size:9px}
-.port{width:9px;height:9px;border:1px solid var(--ink);background:var(--paper);
+.port{width:9px;height:9px;border:1px solid var(--olive);background:var(--paper);
 border-radius:50%;position:absolute;cursor:crosshair;flex:none;transition:.15s}
 .port:hover,.port.link{background:var(--lime);transform:scale(1.4)}
-.port.in{left:-6px}.port.out{right:-6px;background:var(--ink)}
+.port.in{left:-6px}.port.out{right:-6px;background:var(--olive)}
 .port.out:hover,.port.out.link{background:var(--lime)}
 #toolbar{position:absolute;left:12px;bottom:12px;display:flex;gap:6px;
 background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
@@ -145,20 +146,34 @@ background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padd
 background:var(--ink);color:var(--paper);border-radius:var(--r);padding:8px 16px;
 font-size:12px;opacity:0;pointer-events:none;transition:.28s;z-index:20}
 #toast.on{opacity:1;transform:translate(-50%,0)}
-.node.multi{outline:2px solid var(--amber);outline-offset:2px}
+.node.multi{outline:2px solid var(--warn);outline-offset:2px}
 .group{position:absolute;min-width:196px;background:var(--panel);
-border:2px dashed var(--ink);border-radius:var(--r);box-shadow:0 4px 12px #00000014;
+border:2px dashed var(--olive);border-radius:var(--r);box-shadow:0 4px 12px #00000014;
 cursor:move;user-select:none;transition:box-shadow .2s}
 .group:hover{box-shadow:0 8px 20px #00000022}
 .group .gh{background:var(--lime);color:var(--ink);padding:6px 9px;
 font-size:11px;font-weight:700;display:flex;justify-content:space-between}
 .group .gb{padding:7px 9px;font-size:10px;color:var(--muted)}
+.group .thumb{display:block;margin:2px 0 5px;border:1px solid var(--line-2);
+border-radius:var(--r-sm);background:var(--canvas)}
+.group .gd{color:var(--faint)}
+#props .gbtn{margin-top:8px;width:100%;background:var(--glass-soft);
+border:1px solid var(--line-2);border-radius:var(--r-sm);padding:6px 8px;
+cursor:pointer;font-size:11px;color:var(--ink)}
 #wires path.gw{stroke:var(--blue);stroke-dasharray:5 3}
 #hint{font-size:10px;color:var(--faint);line-height:1.7}
 @media(max-width:820px){aside{width:170px}aside.right{display:none}}
-</style></head><body>
-<header><b>自研媒体引擎</b><span class="tag">节点图画布</span>
+
+/* ---- 与 Web 工作台同一套: 语义别名 + 3px 语言 ---- */
+body.lang-3px{--paper:var(--canvas);--panel:var(--surface);--line:var(--line-2);
+--r:var(--r-sm);--amber:var(--warn);--blue:var(--info);--red:var(--danger);
+--ink2:var(--ink-2)}
+.brand-mark{display:inline-block;vertical-align:middle}
+</style></head><body class="lang-3px">
+<header><i class="brand-mark" title="团字 Logo · 与 Web 工作台同源"></i>
+<b>自研媒体引擎</b><span class="tag">节点图画布</span>
 <span class="sp"></span><span style="font-size:11px;opacity:.8" id="stat"></span>
+<button id="btnScheme" title="切换深浅主题">◐ 主题</button>
 <button id="btnPlay">▶ 执行演示</button></header>
 <div class="wrap">
 <aside><div class="sec"><h3>节点目录</h3><input id="srch" type="text" placeholder="搜索节点类型…"></div>
@@ -199,7 +214,7 @@ G.links.forEach((l,i)=>{l[0]=i+1});G.last_link_id=G.links.length;
 G.last_node_id=G.nodes.length;
 G.groups.forEach((g,i)=>{g.id=g.id||('g'+(i+1));g.nodes=g.nodes||[];
 g.collapsed=!!g.collapsed;g.pos=g.pos||[40,40];g.size=g.size||[200,84];
-g.title=g.title||('子图 '+g.id)});
+g.title=g.title||('子图 '+g.id);g.note=g.note||''});
 groupSeq=G.groups.length+1}
 norm();
 function snapshot(){return JSON.stringify(G)}
@@ -220,7 +235,7 @@ pushHistory();const ids=[...multi],ns=G.nodes.filter(n=>ids.includes(String(n.id
 const xs=ns.map(n=>(n.pos||[0,0])[0]),ys=ns.map(n=>(n.pos||[0,0])[1]);
 const pos=[Math.min(...xs)-12,Math.min(...ys)-12];
 const g={id:'g'+groupSeq++,title:'子图 '+G.groups.length,nodes:ids,
-collapsed:true,pos:pos,size:[Math.max(216,Math.max(...xs)-pos[0]+196),84]};
+collapsed:true,note:'',pos:pos,size:[Math.max(216,Math.max(...xs)-pos[0]+196),84]};
 G.groups.push(g);multi=new Set();sel=null;render();props();toast('已折叠 '+ids.length+' 个节点')}
 function unfoldAll(){if(!folded().length){toast('没有折叠的子图');return}
 pushHistory();G.groups.forEach(g=>g.collapsed=false);render();props();toast('已展开全部子图')}
@@ -245,6 +260,22 @@ h+='<div class="row"><div class="port in'+(l?' link':'')+'" data-in="'+esc(k)+
 outs.forEach((o,i)=>{h+='<div class="row"><b>'+esc(o)+'</b><span style="margin-left:auto">'+
 'OUT '+i+'</span><div class="port out" data-out="'+i+'" data-n="'+esc(n.id)+'"></div></div>'});
 h+='</div>';return h}
+function groupThumb(g){const ns=G.nodes.filter(n=>g.nodes.includes(String(n.id)));
+if(!ns.length)return '';
+const xs=ns.map(n=>(n.pos||[0,0])[0]),ys=ns.map(n=>(n.pos||[0,0])[1]);
+const x0=Math.min(...xs),y0=Math.min(...ys),x1=Math.max(...xs),y1=Math.max(...ys);
+const W=176,H=26,dx=Math.max(1,x1-x0+60),dy=Math.max(1,y1-y0+40);
+let r='';
+ns.forEach(n=>{const p=n.pos||[0,0];
+const x=4+Math.round((p[0]-x0)/dx*(W-24)),y=3+Math.round((p[1]-y0)/dy*(H-6));
+r+='<rect x="'+x+'" y="'+y+'" width="16" height="8" rx="1" fill="var(--surface)" stroke="var(--olive)"/>'});
+G.links.forEach(l=>{if(!g.nodes.includes(String(l[1]))||!g.nodes.includes(String(l[3])))return;
+const a=ns.find(n=>String(n.id)===String(l[1])),b=ns.find(n=>String(n.id)===String(l[3]));
+if(!a||!b)return;const pa=a.pos||[0,0],pb=b.pos||[0,0];
+const x1=12+Math.round((pa[0]-x0)/dx*(W-24)),y1=7+Math.round((pa[1]-y0)/dy*(H-6));
+const x2=4+Math.round((pb[0]-x0)/dx*(W-24)),y2=7+Math.round((pb[1]-y0)/dy*(H-6));
+r+='<path d="M'+x1+','+y1+' L'+x2+','+y2+'" stroke="var(--muted)" stroke-width=".6" fill="none"/>'});
+return '<svg class="thumb" viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'">'+r+'</svg>'}
 function render(){const box=$('#nodes');box.innerHTML='';
 const hidden=new Set();folded().forEach(g=>g.nodes.forEach(id=>hidden.add(String(id))));
 G.nodes.forEach(n=>{if(hidden.has(String(n.id)))return;
@@ -257,7 +288,9 @@ folded().forEach(g=>{const d=document.createElement('div');d.className='group';
 d.id='gr_'+g.id;d.dataset.group=g.id;
 d.style.left=g.pos[0]+'px';d.style.top=g.pos[1]+'px';d.style.minWidth=g.size[0]+'px';
 d.innerHTML='<div class="gh"><span>'+esc(g.title)+'</span><span>▣</span></div>'+
-'<div class="gb">'+g.nodes.length+' 个节点 · 双击展开<br>连线已重定向到组边界</div>';
+'<div class="gb">'+groupThumb(g)+g.nodes.length+' 个节点 · 双击展开'+
+(g.note?'<div class="gd">'+esc(g.note)+'</div>':'')+
+'<span class="gd">连线已重定向到组边界</span></div>';
 box.appendChild(d)});
 drawWires();info();histInfo();
 $('#stat').textContent=G.nodes.length+' 节点 · '+G.links.length+' 连线 · '+
@@ -279,7 +312,21 @@ p.setAttribute('d','M'+x1+','+y1+' C'+(x1+60)+','+y1+' '+(x2-60)+','+y2+' '+x2+'
 if(gw)p.classList.add('gw');p.dataset.link=l[0];svg.appendChild(p)})}
 function info(){$('#info').innerHTML='节点 '+G.nodes.length+'<br>连线 '+G.links.length+
 '<br>模板 '+esc((G.extra&&G.extra.template)||'—')+'<br>引擎 '+esc(G.engine||'tuan-mediaengine')}
-function props(){const p=$('#props');const n=G.nodes.find(n=>String(n.id)===String(sel));
+function props(){const p=$('#props');
+if(sel&&String(sel).startsWith('g:')){const g=G.groups.find(g=>g.id===String(sel).slice(2));
+if(g){let h='<div class="k">子图组</div><div class="v">'+esc(g.title)+'</div>'+
+'<div class="k">组 ID / 节点数</div><div class="v">'+esc(g.id)+' · '+g.nodes.length+'</div>'+
+'<div class="k">组标题</div><div style="margin:6px 0"><input data-gw="title" type="text" value="'+esc(g.title)+'"></div>'+
+'<div class="k">组说明</div><div style="margin:6px 0"><input data-gw="note" type="text" value="'+esc(g.note||'')+'"></div>'+
+'<div class="k">成员</div><div class="v" style="color:var(--muted)">'+
+g.nodes.map(id=>{const n=G.nodes.find(n=>String(n.id)===String(id));
+return esc(id)+(n?' · '+esc(n.type):'')}).join('<br>')+'</div>'+
+'<button class="gbtn" id="gUnfold">展开子图</button>';
+p.innerHTML=h;
+$$('#props input[data-gw]').forEach(inp=>inp.onchange=()=>{
+pushHistory();g[inp.dataset.gw]=inp.value;render();props();toast('组信息已更新')});
+$('#gUnfold').onclick=()=>unfoldGroup(g.id);return}}
+const n=G.nodes.find(n=>String(n.id)===String(sel));
 if(!n){p.innerHTML='<div class="v" style="color:var(--faint)">选中一个节点查看参数</div>';return}
 const c=byType(n.type),keys=Object.keys(c.inputs||{});
 let h='<div class="k">节点类型</div><div class="v">'+esc(n.type)+'</div>'+
@@ -353,6 +400,7 @@ $('#nodes').addEventListener('dblclick',e=>{const g=e.target.closest('.group');
 if(g)unfoldGroup(g.dataset.group)});
 $('#nodes').addEventListener('mousedown',e=>{const g=e.target.closest('.group');
 if(!g)return;const gr=G.groups.find(x=>x.id===g.dataset.group);
+sel='g:'+g.dataset.group;props();
 const r=$('#main').getBoundingClientRect();pushHistory();
 const dx=(e.clientX-r.left-panX)/scale-gr.pos[0],
 dy=(e.clientY-r.top-panY)/scale-gr.pos[1];
@@ -417,4 +465,7 @@ const d=$('#nd_'+ns[i].id);if(d){d.classList.add('run');d.classList.add('done')}
 i++;setTimeout(step,420)};
 $$('.node').forEach(d=>d.classList.remove('run','done','cached'));step();toast('执行演示开始')};
 renderCats();render();applyStage();histInfo();
+$('#btnScheme').onclick=()=>{const h=document.documentElement;
+h.dataset.scheme=h.dataset.scheme==='dark'?'light':'dark';
+toast('主题: '+(h.dataset.scheme==='dark'?'深':'浅'))};
 </script></body></html>'''

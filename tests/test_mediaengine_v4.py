@@ -178,7 +178,7 @@ def test_canvas_catalog_and_render():
     assert len(cat) >= 186
     assert all("class_type" in c and "inputs" in c for c in cat)
     h = render_canvas()
-    assert len(h) > 40000 and "--r:3px" in h
+    assert len(h) > 40000 and "--r-sm:3px" in h and "TUAN-3PX-CSS-BEGIN" in h
     assert "http://" not in h and "https://" not in h
     assert "/*__CATALOG__*/" not in h and "/*__GRAPH__*/" not in h
     assert "dragstart" in h and "promptShape" in h and "@keyframes" in h

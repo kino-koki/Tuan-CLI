@@ -53,7 +53,13 @@ from .canvas import canvas_catalog, render_canvas, write_canvas
 from .ops import (OP_REGISTRY, OperatorGraph, demo_graph, op_catalog, op_families)
 from .native_backend import (BackendContract, NativeBackendRegistry,
                              NativeWeightBackend, OperatorBackend)
-from .container import encode_avi_av, write_av_container
+from .container import encode_avi_av, validate_av_sync, write_av_container
+from .showcase import render_showcase, write_showcase
+from .onnx_proto import onnx_coverage
+from .template_bridge import (ENGINE_TO_CF, template_catalog, template_names,
+                              template_to_cfdata)
+from .onnx_proto import (ONNX_TO_OP, load_onnx, onnx_to_graph, parse_onnx,
+                         run_onnx, write_tiny_onnx)
 
 __all__ = [
     "MediaAsset", "ModelRef", "NodeInstance", "NodeSpec", "PortType",
@@ -82,4 +88,8 @@ __all__ = [
     "write_canvas", "OP_REGISTRY", "OperatorGraph", "demo_graph", "op_catalog",
     "op_families", "BackendContract", "NativeBackendRegistry",
     "NativeWeightBackend", "OperatorBackend", "encode_avi_av", "write_av_container",
+    "validate_av_sync", "ONNX_TO_OP", "load_onnx", "onnx_to_graph", "parse_onnx",
+    "run_onnx", "write_tiny_onnx", "render_showcase", "write_showcase",
+    "onnx_coverage", "ENGINE_TO_CF", "template_catalog", "template_names",
+    "template_to_cfdata",
 ]

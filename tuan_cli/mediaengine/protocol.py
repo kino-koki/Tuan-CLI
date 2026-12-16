@@ -26,6 +26,8 @@ from .extensions import ExtensionManager
 from .viz import write_showreel
 from .canvas import canvas_catalog, render_canvas, write_canvas
 from .ops import (OP_REGISTRY, OperatorGraph, demo_graph, op_catalog, op_families)
+from .onnx_proto import (run_onnx, onnx_coverage)
+from pathlib import Path
 from .types import BackendError, Workflow, WorkflowError
 
 
@@ -130,6 +132,26 @@ class MediaEngineProtocol:
                     "node_types": [c["class_type"] for c in self.api.object_info()
                                    if c["class_type"] in ("av_mux", "video_container_save")],
                     "note": "未压缩帧容器, 非 HEVC 压缩"}
+        if path == "/onnx/coverage":
+            return onnx_coverage()
+        if path == "/showcase":
+            from .showcase import SCENES, SCENE_SEC, _facts
+            return {"html": "write_showcase()", "scenes": SCENES,
+                    "seconds": len(SCENES) * SCENE_SEC,
+                    "tokens": "Web 同源 (web_tokens.full_css)",
+                    "facts": _facts()}
+        if path == "/onnx":
+            from .web_bridge import get_bridge
+            return get_bridge().onnx_selfcheck()
+        if path == "/web":
+            from .web_bridge import cf_alias_map
+            return {"tokens": "docs/preview/工作台_优化设计.html :root (同源)",
+                    "workbench": "Comfy 全屏画布",
+                    "server_endpoints": ["/api/mediaengine/status",
+                                         "/api/mediaengine/submit",
+                                         "/api/mediaengine/events"],
+                    "alias_map": cf_alias_map(),
+                    "canvas_html": "write_canvas()", "showreel_html": "write_showreel()"}
         if path == "/capabilities_md":
             from .capability import capability_markdown
             return {"type": "markdown", "text": capability_markdown()}
@@ -185,6 +207,12 @@ class MediaEngineProtocol:
                 raise EngineResponse(404, {"error": "未知 prompt_id: " + pid})
             return write_showreel(self.engine.workdir / "visualize" / pid,
                                   j.wf, self.api.events(pid))
+        if path == "/ops/onnx":
+            src = str(b.get("path") or "")
+            if src:
+                return run_onnx(Path(src).read_bytes())
+            from .web_bridge import get_bridge
+            return get_bridge().onnx_selfcheck()
         if path == "/ops/graph":
             doc = b.get("graph") or demo_graph()
             return OperatorGraph(doc).run()
@@ -308,7 +336,10 @@ class MediaEngineProtocol:
             {"method": "GET", "path": "/capabilities_md"},
             {"method": "GET", "path": "/ops"}, {"method": "POST", "path": "/ops/graph"},
             {"method": "GET", "path": "/native"}, {"method": "POST", "path": "/native/check"},
-            {"method": "GET", "path": "/mux"},
+            {"method": "GET", "path": "/mux"}, {"method": "GET", "path": "/web"},
+            {"method": "GET", "path": "/onnx"}, {"method": "POST", "path": "/ops/onnx"},
+            {"method": "GET", "path": "/showcase"},
+            {"method": "GET", "path": "/onnx/coverage"},
         ]
 
 

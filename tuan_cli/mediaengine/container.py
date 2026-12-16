@@ -5,6 +5,7 @@
     movi / '00db' 帧块 / idx1 索引, RIFF 与块长度真实可校验
   * ``write_y4m``: 真 YUV4MPEG2 头 + 逐帧 FRAME, BT.709 有限范围 RGB->YCbCr
   * ``validate_avi`` / ``validate_y4m``: 真解析头与帧数, 返回可核验摘要
+  * ``validate_av_sync``: 逐块对账音视频同步偏移 (样本/毫秒), 不只数帧数
   * ``encode_avi_av``: 真 AVI 双流 mux — vids/DIB 视频轨 + auds/PCM 音频轨,
     每个视频帧对应一段 '01wb' 音频块, idx1 索引双流
   * ``write_video_container`` / ``write_av_container``: 一次产出 avi + y4m +
@@ -18,7 +19,7 @@ from __future__ import annotations
 import json
 import struct
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Sequence, Tuple
 
 from .audio_codec import PCMAudio
 from .pixels import Frame, file_sha256
@@ -149,8 +150,62 @@ def validate_avi(path: str | Path) -> Dict[str, Any]:
     return out
 
 
+def _movi_chunks(raw: bytes) -> List[Tuple[bytes, bytes]]:
+    """顺序取 movi LIST 内的数据块, 供同步偏移逐块对账。"""
+    out: List[Tuple[bytes, bytes]] = []
+    i = raw.find(b"movi")
+    if i < 0: return out
+    i += 4                                     # 'LIST' + size + 'movi'
+    while i + 8 <= len(raw):
+        tag = raw[i:i + 4]
+        n = struct.unpack("<I", raw[i + 4:i + 8])[0]
+        if tag == b"idx1": break
+        if tag == b"LIST": i += 12; continue
+        if n > len(raw) - i - 8: break
+        out.append((tag, raw[i + 8:i + 8 + n]))
+        i += 8 + n + (n % 2)
+    return out
+
+
+def validate_av_sync(path: str | Path) -> Dict[str, Any]:
+    """真对账音视频同步: 每个视频帧对应的音频块样本数 vs 均匀切分期望值。
+
+    报告最大偏移 (样本 / 毫秒) 与总时长差; 不是只看"块数等于帧数"。
+    """
+    m = validate_avi(path)
+    a = m.get("audio")
+    if not a:
+        return {"in_sync": None, "reason": "单视频流, 无音频轨可对账",
+                "frames": m["frames"]}
+    raw = Path(path).read_bytes()
+    chunks = _movi_chunks(raw)
+    vp = [p for t, p in chunks if t == b"00db"]
+    ap = [p for t, p in chunks if t == b"01wb"]
+    sr = a["sample_rate"]; ba = a["block_align"]
+    total = a["declared_samples"] or sum(len(x) // ba for x in ap)
+    n = m["frames"]
+    expect = [total * (i + 1) // n - total * i // n for i in range(n)]
+    actual = [len(x) // ba for x in ap]
+    if len(actual) < n: actual += [0] * (n - len(actual))
+    diffs = [actual[i] - expect[i] for i in range(n)]
+    off = max(abs(d) for d in diffs) if diffs else 0
+    video_ms = n * (1_000_000 / (m["fps"] * 1000)) if m["fps"] else 0
+    audio_ms = (sum(actual) / sr * 1000) if sr else 0
+    return {"in_sync": off <= 1, "frames": n, "video_chunks": len(vp),
+            "audio_chunks": len(ap), "sample_rate": sr, "block_align": ba,
+            "total_samples": total,
+            "expected_per_chunk": expect, "actual_per_chunk": actual[:n],
+            "offset_samples": diffs,
+            "max_offset_samples": off,
+            "max_offset_ms": round(off / sr * 1000, 4) if sr else 0,
+            "video_duration_ms": round(video_ms, 3),
+            "audio_duration_ms": round(audio_ms, 3),
+            "duration_delta_ms": round(abs(video_ms - audio_ms), 3),
+            "sha256": m["sha256"]}
+
+
 def encode_avi_av(frames: Sequence[Frame], audio: PCMAudio, *,
-                  fps: float = 8.0) -> bytes:
+                  fps: float = 8.0, skew_samples: int = 0) -> bytes:
     """真 AVI 双流 mux: 视频 DIB 帧 + PCM16 音频块, idx1 索引两条流。"""
     if not frames:
         raise ValueError("AVI 需要至少一帧")
@@ -183,6 +238,9 @@ def encode_avi_av(frames: Sequence[Frame], audio: PCMAudio, *,
         idx.append(struct.pack("<4sIII", b"00db", 0x10, len(movi) + 4, len(dib)))
         movi += chunk
         s0, s1 = total * i // n, total * (i + 1) // n
+        # skew_samples 仅用于自检: 故意让首块偏多/末块偏少, 供对账器证伪
+        if skew_samples and i == 0: s1 = min(total, s1 + skew_samples)
+        if skew_samples and i == n - 1: s0 += skew_samples
         pcm = struct.pack("<%dh" % (s1 - s0), *audio.samples[s0:s1])
         chunk_a = _chunk(b"01wb", pcm)
         idx.append(struct.pack("<4sIII", b"01wb", 0x10, len(movi) + 4, len(pcm)))
@@ -194,13 +252,15 @@ def encode_avi_av(frames: Sequence[Frame], audio: PCMAudio, *,
 
 def write_av_container(out_dir: str | Path, frames: Sequence[Frame],
                        audio: PCMAudio, *, prefix: str = "av",
-                       fps: float = 8.0,
+                       fps: float = 8.0, skew_samples: int = 0,
                        hdr_metadata: Dict[str, Any] | None = None
                        ) -> Dict[str, Any]:
     """一次产出双流 AVI + Y4M + WAV + 可选 HDR10 元数据 + 清单。"""
     from .audio_codec import write_wav_asset
     d = Path(out_dir); d.mkdir(parents=True, exist_ok=True)
-    ap = d / (prefix + ".avi"); ap.write_bytes(encode_avi_av(frames, audio, fps=fps))
+    ap = d / (prefix + ".avi")
+    ap.write_bytes(encode_avi_av(frames, audio, fps=fps,
+                                 skew_samples=skew_samples))
     yp = d / (prefix + ".y4m"); yp.write_bytes(encode_y4m(frames, fps=fps))
     wp, wsha = write_wav_asset(d / (prefix + ".wav"), audio)
     a, y = validate_avi(ap), validate_y4m(yp)
@@ -208,6 +268,7 @@ def write_av_container(out_dir: str | Path, frames: Sequence[Frame],
         raise ValueError("音视频帧/块数不一致")
     man: Dict[str, Any] = {"format": "tuan-av-container-v1",
                            "frames": a["frames"], "fps": fps,
+                           "sync": validate_av_sync(ap),
                            "avi": {"path": str(ap), **a},
                            "y4m": {"path": str(yp), **y},
                            "wav": {"path": wp, "sha256": wsha,
