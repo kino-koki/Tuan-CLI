@@ -7,7 +7,7 @@
 | 计划起始 | 2026-11-07（B1） |
 | 性质 | 全模块能力对照 → 找缺口 → 分轮补齐 → 在安全维度反超 → 每轮可机器核验 |
 | 覆盖 | **14 个功能域 / 99 个模块 / 12 个轮次**（A 线 2 轮 + B 线 10 轮） |
-| 当前结论 | **尚未「完全超越」**；9 个缺口、第三方自适应红队未做。详见 §3 硬判据、§5 队列与文末三轮收口记录 |
+| 当前结论 | **尚未「完全超越」**；1 个缺口、第三方自适应红队未做。详见 §3 硬判据、§5 队列与文末四轮收口记录 |
 | 机器入口 | `tuan claude parity` / `--gaps` / `--probes` / `--report-json` |
 | 归属 | `NOTICE` 第 14 条（专有产品，仅做行为契约对标） |
 
@@ -18,7 +18,7 @@
 「超 Claude Code 最新版本」不是一句口号，也不靠把状态定义改漂亮来达成。本文档把它拆成三件可核验的事：
 
 1. **锁定基线**：v2.1.319 是 2026-11-06 发布的最新稳定版，不是泛指「最新版」。它的新增与修复逐条列在 §2，来源列在 §10。
-2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 65 / 部分 7 / 缺口 9 / 不适用 8**（B10 收口 6 项 + B9 收口 4 项 + B6 收口 4 项 + B3/B4/B5/B8 收口 5 项，见文末收口记录；B2 落地与收尾见 §12/§13）。`not_applicable` 标注为不适用。
+2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 73 / 部分 7 / 缺口 1 / 不适用 8**（B10 收口 6 项 + B9 收口 4 项 + B6 收口 4 项 + B3/B4/B5/B8 收口 5 项 + B7 收口 8 项，见文末收口记录；B2 落地与收尾见 §12/§13）。`not_applicable` 标注为不适用。
 3. **「超」有硬判据**：六个维度各有运行时探针（真调现有代码，不靠文档自述），`fully_superior` 必须同时满足 5 个条件才算成立（§3）。当前 5 个条件里只有 2 个为真，`fully_superior = false`。
 
 **最该先看的不是领先项，是落后项**：`os_sandbox`（OS 级强制隔离）、`network_default_deny`（网络默认拒）、`credential_masking`（子进程不持密钥）、`worktree_sandbox_escape`。Claude Code 有真 OS 沙箱，Tuan 的 `--isolation` 是可选的 engine/process 级，L3 只在 `verdict.isolate` 时介入，`local` 后端 `enforced=False`。这些在第 1 轮对照 Codex 时就已如实承认，本计划不推翻、不美化，放在 **B2** 优先处理。
@@ -123,15 +123,15 @@ fully_superior = (
 | 技能与记忆 `skills_memory` | 7 | 0 | 6 | 1 | 0 | 0 |
 | 子代理与团队 `subagents_teams` | 9 | 0 | 9 | 0 | 0 | 0 |
 | MCP 全栈 `mcp` | 8 | 1 | 7 | 0 | 0 | 0 |
-| 插件与市场 `plugins_marketplace` | 7 | 0 | 0 | 2 | 5 | 0 |
+| 插件与市场 `plugins_marketplace` | 7 | 0 | 5 | 2 | 0 | 0 |
 | 模式与上下文 `modes_context` | 7 | 0 | 5 | 0 | 0 | 2 |
 | 会话 / 无头 / SDK `session_headless` | 7 | 0 | 7 | 0 | 0 | 0 |
 | TUI 与交互 `tui_interaction` | 8 | 2 | 7 | 0 | 0 | 0 |
 | Git / 后台任务 `git_background` | 6 | 0 | 6 | 0 | 0 | 0 |
-| 代码智能 `code_intelligence` | 5 | 0 | 2 | 0 | 3 | 0 |
+| 代码智能 `code_intelligence` | 5 | 0 | 5 | 0 | 0 | 0 |
 | 云 / 远程 / 集成 `cloud_remote` | 6 | 0 | 0 | 1 | 0 | 5 |
 | 可观测 / 模型 / 成本 `observability_models` | 6 | 2 | 3 | 0 | 0 | 1 |
-| **合计** | **99** | **10** | **65** | **7** | **9** | **8** |
+| **合计** | **99** | **10** | **73** | **7** | **1** | **8** |
 
 状态定义即约束（`evidence.py` 运行时校验）：`ahead` 必须有 `ahead_reason` + 合法维度 + 存在的证据路径；`gap` 必须分配到某个 wave；`not_applicable` 不得带 wave 且必须写清理由；所有非 NA 模块的证据路径必须真实存在。想把缺口改成领先，就得补真实证据、写清理由、跑通探针——**改状态定义凑数会被自检拦下**。
 
@@ -308,24 +308,16 @@ fully_superior = (
 
 ---
 
-## 5. 差距队列（9 个，按轮次）
+## 5. 差距队列（1 个，按轮次）
 
 `tuan claude parity --gaps` 实时输出同一份清单；`--report-json` 供 CI 消费。
 
 | 轮次 | 功能域 | 模块 |
 |---|---|---|
 | B2 | 安全与权限 | `os_sandbox` |
-| B7 | 代码智能 | `lsp` |
-| B7 | 代码智能 | `symbols_navigation` |
-| B7 | 代码智能 | `ultrareview` |
-| B7 | 插件与市场 | `plugin_init_validate` |
-| B7 | 插件与市场 | `plugin_lsp` |
-| B7 | 插件与市场 | `plugin_marketplace` |
-| B7 | 插件与市场 | `plugin_owner_wildcard` |
-| B7 | 插件与市场 | `plugin_sha256_pin` |
 
-按轮次（**上表只列 gap**）：B2 1 个、B7 8 个（B3 / B4 / B5 / B6 / B8 / B9 / B10 已收口，各 0 个）。
-若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B4 1、B7 10、B9 1，合计 17 —— 两种口径此前被混写，这里分开列清楚。
+按轮次（**上表只列 gap**）：B2 1 个（其余 wave 的 gap 已全部收口，各 0 个）。
+若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B4 1、B7 2、B9 1，合计 9 —— 两种口径此前被混写，这里分开列清楚。
 
 ---
 
@@ -409,7 +401,7 @@ B1 不是只写计划。审计 `hooks/manager.py` 时发现两个与 CC `onFailu
 
 1. **最大落后项没修**：`os_sandbox` / `network_default_deny` / `credential_masking` / `worktree_sandbox_escape` 都在 B2。Claude Code 有 OS 级强制沙箱；Tuan 的 `--isolation` 是可选的 engine/process 级，`local` 后端 `enforced=False`。**不要因为本轮 6 个探针全绿就以为安全边界已经对齐**。
 2. **`deny_network_by_default` 出厂仍是 `false`**（前 13 轮保留）。翻 true 是破坏性行为变更，B2 会给迁移开关，需要显式迁移开关。
-3. **`fully_superior=false`**：9 个缺口、B 轮完成 B1 / B3 / B4 / B5 / B6 / B8 / B9 / B10 且 **B2 / B7 未全清**、第三方自适应红队未做。判据 5 项里只有 2 项为真。
+3. **`fully_superior=false`**：1 个缺口 (`os_sandbox`)、B 轮完成 B1 / B3 / B4 / B5 / B6 / B8 / B9 / B10 且 **B2 / B7 仍有 partial**、第三方自适应红队未做。判据 5 项里只有 2 项为真。
 4. **`not_applicable` **：云会话 / self-hosted runner / Chrome / Channels / 语音 / 网关 / 1M 上下文 / effort / feature flags 共 8 项，标注为不适用。
 5. **版本口径**：官方 changelog 按日期组织不写版本号，版本号取自 GitHub release 归档；若后续出新版本，先更新基线再谈超越。
 6. **探针是内部证据，不是第三方证明**：六维探针真调现有代码，但仍是自测。静态基准 / 自建 fuzz / CI gate 都不能替代自适应红队。
@@ -3387,3 +3379,36 @@ B 线按 wave 逐域推进并给出新基线。故按 `note` 自身约定翻 `al
 `wave_load` 合计 17，`fully_superior` 仍 `false`。
 剩余 9 个 gap：B2 `os_sandbox`（最大落后项）+ B7 八项（插件市场 / sha256 固定 /
 owner 通配 / init-validate / plugin LSP / LSP / 符号导航 / ultrareview）。
+
+
+---
+
+## B7 八项收口（最新轮次，2026-12-16，第四波）
+
+**7 项真补代码 + 全 CLI 真接线**, `tests/test_b7_capabilities.py` 32 项真跑对抗:
+- `ecosystem/marketplace.py`: `MarketplaceClient` 发现 / 安装 / 更新;
+  `verify_archive_sha` 对整个 HTTPS zip 字节做显式 sha256 固定,
+  `extract_pinned_archive` 带 zip-slip / 总量 / 成员数上限; `MarketplacePolicy`
+  实现 strictKnownMarketplaces / blockedMarketplaces 的 `owner/*` 通配,
+  blocked 优先、strict fail-closed、坏 pattern 拒绝, 不执行 install hook、不自动批准。
+- `ecosystem/scaffold.py`: `init_plugin` 最小合规骨架 (不覆盖已有文件),
+  `validate_plugin` 校验 semver / skills 路径不越界 / 权限域复用 B4 同一真值源 /
+  `metadata.lsp` 形状, `eval_plugin` 静态 dry 评估 (不执行 hook)。
+- `codeintel/` 四模块: 零依赖 stdio JSON-RPC `LspClient` (Content-Length 帧、
+  initialize/documentSymbol/definition/publishDiagnostics, 复用受 child_guard
+  覆盖的 `popen_new_session`)、插件 `metadata.lsp` 声明接线 (不改 API 冻结面)、
+  `SymbolIndex` 符号导航与实时类型错误 (LSP 不可用时正则降级如实标 degraded)、
+  `ultrareview` 把 `WorkspaceTrust` 前置成硬门 (未 trusted 一律拒绝,
+  `--trust-workspace` 才显式提升, 不偷偷降级)。
+
+CLI 接线: `tuan ecosystem marketplace|plugin-init|plugin-validate|plugin-eval`
+与 `tuan review --ultrareview [--trust-workspace]`, 两份 parser 同步。
+**可信细节**: 深度层写索引改变工作区敏感面, 触发 WorkspaceTrust 指纹衰减,
+下一次不显式同意即如实拒绝 —— 门控不是纸面开关。
+
+新基线: `ahead 10 / aligned 73 / partial 7 / gap 1 / not_applicable 8`,
+`wave_load` 合计 9, `fully_superior` 仍 `false`。
+唯一剩余 gap 是 B2 `os_sandbox` (CC 有 OS 级强制沙箱, Tuan 隔离仍是可选
+engine/process 级); B7 剩 `plugin_manifest` / `managed_dropins` 两条 partial。
+CC 是独立 `claude plugin` 命令组与 marketplace 服务, Tuan 走等价子命令/开关与
+本地可注入 HTTPS 清单通道, 均在各项 note 里标为如实边界, 不冒充同一后端。

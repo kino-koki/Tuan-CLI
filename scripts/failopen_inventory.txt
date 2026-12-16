@@ -47,6 +47,9 @@ codedev/retrieval.py                                 _snippet                   
 codedev/retrieval.py                                 is_fresh                        529 False    NO         False
 codedev/retrieval.py                                 save                            565 False    NO         False
 codedev/retrieval.py                                 load                            576 False    NO         None
+codeintel/lsp_client.py                              recv                            133 False    NO         None
+codeintel/symbols.py                                 fallback_from_source            167 False    NO         []
+codeintel/symbols.py                                 diagnostics                     149 False    NO         []
 completion/tool_catalog.py                           _source                          71 False    NO         ''
 config/loader.py                                     migrate_legacy_home              58 False    YES        False
 config/loader.py                                     read_api_key                    180 False    NO         None
@@ -149,6 +152,7 @@ cron/schedule.py                                     is_valid                   
 cron/store.py                                        _read                            41 False    NO         []
 ecosystem/detect.py                                  _which                           93 False    NO         None
 ecosystem/detect.py                                  _run_version                    106 False    NO         ''
+ecosystem/marketplace.py                             _default_fetcher                370 False    NO         None
 ecosystem/mcp_import.py                              parse_hermes_config              70 False    NO         []
 ecosystem/registry.py                                _fetch_json                      97 False    NO         None
 ecosystem/registry.py                                install_via_git_sparse          179 False    NO         False
@@ -454,4 +458,4 @@ web/server_team.py                                   _team_group_store          
 workflow/engine.py                                   _deep_get                        98 False    NO         None
 workflow/engine.py                                   _compare                        393 False    NO         False
 
-TOTAL 451 | 判据模块 35 | 未解释命中 0
+TOTAL 455 | 判据模块 35 | 未解释命中 0

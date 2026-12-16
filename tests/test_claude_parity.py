@@ -123,8 +123,8 @@ class TestEvidence:
         assert len(s["gap_queue"]) == s["gaps"] == s["by_status"]["gap"]
         waves = {g["wave"] for g in s["gap_queue"]}
         # B10 已全 wave 收口, 正确口径是「B10 不再出现在 gap 队列」
-        # B3/B6/B9/B10 等 wave 已收口; 队列里只剩 B2 与 B7 的 gap
-        assert waves == {"B2", "B7"}
+        # B3/B4/B5/B6/B7/B8/B9/B10 等 wave 已收口; 队列里只剩 B2 的 os_sandbox
+        assert waves == {"B2"} and "B7" not in waves
 
     def test_wave_load_references_every_gap(self):
         load = evidence.wave_load()

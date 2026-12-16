@@ -412,15 +412,65 @@ D7 = (
       STATUS_PARTIAL, ("tuan_cli/ecosystem/registry.py", "tuan_cli/skills/plugin_sdk.py"),
       "有组件注册表与 plugin SDK，但无与 CC 对等的 plugin.json 清单模型", "B7"),
     M("plugin_marketplace", "plugins_marketplace", "Plugins & Marketplaces",
-      STATUS_GAP, ("tuan_cli/ecosystem/",), "缺 marketplace 发现/安装/更新通道", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/marketplace.py",
+                       "tuan_cli/cli/cmd_ecosystem.py",
+                       "tuan_cli/cli/parser_commands.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `ecosystem/marketplace.py` 的 "
+      "`MarketplaceClient` 提供 discover / install / update 通道 —— 从 marketplace "
+      "registry.json 拉条目 (可注入 fetcher, 离线如实 degraded), 通过后落地 "
+      "plugins 目录并写 `.pinned.json`; `tuan ecosystem marketplace` CLI 接进 "
+      "cmd_ecosystem 与两份 parser。与 `ecosystem/registry.py` 的 skill/craft "
+      "硬编码双仓清单各自独立, 不重复造轮子。"
+      "**不执行**任何 install hook、不自动批准 (与 B4 完整性索引同口径)。"
+      "tests/test_b7_capabilities.py  覆盖策略过滤、离线降级、坏清单、安装/更新真值。"
+      "如实边界: CC 有托管 marketplace 服务与插件名命名空间; Tuan 是本地 "
+      "可注入 HTTPS 清单通道, 语义等价而非同一后端。"),
     M("plugin_sha256_pin", "plugins_marketplace", "plugin source pinned by sha256 (v2.1.224+)",
-      STATUS_GAP, ("tuan_cli/harden/repro_build.py",), "缺 HTTPS zip 安装 + sha256 固定", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/marketplace.py",
+                       "tuan_cli/harden/repro_build.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `verify_archive_sha` 要求显式 sha256 pin "
+      "(无 pin / 坏 pin / 超大包一律拒绝), 校验**整个 HTTPS zip 字节**后才解压; "
+      "`extract_pinned_archive` 带 zip-slip 防护 (绝对路径 / `..` / 越界目标)、"
+      "解压总量与成员数上限、原子替换; install 任何失败都不落盘、不执行 hook。"
+      "`harden/repro_build.py` 的 lock-hash 是依赖漂移检测, 与本项的"
+      "**插件源内容固定**互补。"
+      "tests/test_b7_capabilities.py  覆盖 pin 真值表、漂移拒绝、zip-slip、up_to_date 诚实语义。"
+      "如实边界: sha256 内容固定而非非对称签名/证书链; 默认 fetcher 强制 HTTPS。"),
     M("plugin_owner_wildcard", "plugins_marketplace", "owner/* marketplace wildcards (v2.1.223+)",
-      STATUS_GAP, ("tuan_cli/ecosystem/registry.py",), "缺 strictKnownMarketplaces / blockedMarketplaces 的 owner 通配", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/marketplace.py",
+                       "tuan_cli/ecosystem/registry.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `MarketplacePolicy` 从 "
+      "`plugins.strictKnownMarketplaces` / `plugins.blockedMarketplaces` 装配, "
+      "`owner_wildcard_match` 支持 `owner/*` / `*` / 精确 source / owner 简写; "
+      "blocked 优先于 strict, strict 非空时未知来源一律拒绝, **非法 pattern "
+      "fail-closed 拒绝** (绝不静默当没命中), 非法 source 也拒绝。"
+      "tests/test_b7_capabilities.py  覆盖通配语义、blocked 优先、strict fail-closed 与坏策略。"
+      "如实边界: 仅 owner 段通配 (与 CC 一致), 不支持任意位置 `*`; "
+      "策略读本地配置而非组织托管下发 (后者仍属 managed_dropins partial)。"),
     M("plugin_init_validate", "plugins_marketplace", "claude plugin init / validate / eval",
-      STATUS_GAP, ("tuan_cli/cli/cmd_ecosystem.py",), "缺脚手架与清单校验命令", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/scaffold.py",
+                       "tuan_cli/cli/cmd_ecosystem.py",
+                       "tuan_cli/cli/parser_commands.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `ecosystem/scaffold.py` 的 `init_plugin` "
+      "生成最小合规骨架 (plugin.json + SKILL.md + INTEGRITY.json + skills/, "
+      "**不覆盖**已有文件), `validate_plugin` 校验 name/semver/skills 路径存在"
+      "与不越界、权限域合法 (复用 B4 `PERMISSION_DOMAINS` 单一真值源)、"
+      "metadata.lsp 形状; `eval_plugin` 是静态 dry 评估, 不执行 hook/不联网。"
+      "CLI: `tuan ecosystem plugin-init|plugin-validate|plugin-eval`, 两份 parser 同接。"
+      "tests/test_b7_capabilities.py  覆盖骨架合规、防覆盖、穿越/未知域/坏 semver 拒绝与 eval 诚实边界。"
+      "如实边界: CC eval 是运行时评测, Tuan 是静态评估并显式标注; "
+      "命令形态是 ecosystem 子命令而非独立 `claude plugin` 命令组。"),
     M("plugin_lsp", "plugins_marketplace", "Plugin LSP Support",
-      STATUS_GAP, ("ide/",), "缺插件声明的 LSP server 接线", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/plugin_lsp.py",
+                       "tuan_cli/codeintel/lsp_client.py", "ide/", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/plugin_lsp.py` 读插件清单 "
+      "`metadata.lsp` (不改 `PluginManifest` 数据类签名、不动 API 冻结候选面), "
+      "解析成 `LspSpec` (command 字符串经 shlex 拆 argv, **绝不经过 shell**, "
+      "languages / initializationOptions 结构化校验); `list_plugin_lsp` 扫描 "
+      "已装插件声明, `build_client()` 才**显式**拉起 StdioTransport + LspClient。"
+      "只校验/构造阶段零进程创建, 坏声明拒绝并留原因。"
+      "tests/test_b7_capabilities.py  覆盖 argv/list 两种声明、坏形状、扫描与拉起需显式调用。"
+      "如实边界: 不做 marketplace 侧 LSP 自动分发/版本协商, 不改插件协议签名。"),
     M("managed_dropins", "plugins_marketplace", "Managed Drop-ins (v2.1.83)",
       STATUS_PARTIAL, ("tuan_cli/config/",), "有配置分层但缺组织级自动下发", "B7"),
 )
@@ -592,16 +642,51 @@ D11 = (
 # ---------------------------------------------------------------- 12 代码智能
 D12 = (
     M("lsp", "code_intelligence", "Code intelligence / LSP via plugins",
-      STATUS_GAP, ("ide/",), "缺 LSP client 接线", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/lsp_client.py", "ide/", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/lsp_client.py` 零依赖 stdio "
+      "JSON-RPC client —— `encode_frame`/`decode_frames` 处理 Content-Length "
+      "帧 (半包/坏头/超大帧安全跳过), `LspClient` 编排 initialize / initialized / "
+      "textDocument/documentSymbol / definition / publishDiagnostics 收集 / "
+      "shutdown; 进程创建复用 `core.proc.popen_new_session` (child_guard 统一覆盖), "
+      "**导入时不启动任何进程**, transport 可注入; 未 initialize 的请求一律拒绝, "
+      "超时/坏帧/进程退出收敛为可诊断状态。"
+      "tests/test_b7_capabilities.py  用 ScriptedTransport 真跑完整协议流 (含通知与关闭)。"
+      "如实边界: 只覆盖导航/诊断所需请求面, 不等价于完整 LSP 3.17 客户端 "
+      "(无 workspace/symbol、codeAction、补全、增量同步)。"),
     M("symbols_navigation", "code_intelligence", "symbol-level navigation & live type errors",
-      STATUS_GAP, ("tuan_cli/context/fast_index.py",), "有快速索引但缺符号级导航与实时诊断", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/symbols.py",
+                       "tuan_cli/codeintel/lsp_client.py",
+                       "tuan_cli/context/fast_index.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/symbols.py` 的 `SymbolIndex` 把 "
+      "documentSymbol 递归展开成扁平符号表 (DocumentSymbol 层级 + SymbolInformation "
+      "location 两种形状), 提供 `find` / `goto_definition` / `diagnostics` / "
+      "`live_type_errors` (severity==1); 同 uri 重载替换旧条目不重复堆叠。"
+      "LSP 不可用时 `fallback_from_source` 正则降级并**如实标 degraded**, "
+      "不冒充语义精度。`context/fast_index.py` 的文件级索引仍独立存在。"
+      "tests/test_b7_capabilities.py  覆盖层级展开、容器名、跳转到 targetUri、实时类型错误与降级诚实。"
+      "如实边界: 无引用查找 / 重命名 / 类型推导, 诊断来自 LSP 通知而非自行编译。"),
     M("code_review", "code_intelligence", "Code Review / @claude review",
       STATUS_ALIGNED, ("tuan_cli/cli/cmd_review_cli.py",), "代码审查命令已在"),
     M("security_review", "code_intelligence", "/security review",
       STATUS_ALIGNED, ("tuan_cli/cli/cmd_safe.py", "tuan_cli/core/security_auditor.py"),
       "安全审计与报告已在"),
     M("ultrareview", "code_intelligence", "claude ultrareview --trust-workspace",
-      STATUS_GAP, ("tuan_cli/cli/cmd_review_cli.py",), "缺带工作区信任门控的深度审查", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/ultrareview.py",
+                       "tuan_cli/cli/cmd_review_cli.py",
+                       "tuan_cli/core/workspace_trust.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/ultrareview.py` 把 "
+      "`WorkspaceTrust.check_trust()` **前置**成硬门 —— 非 trusted 一律拒绝并给 "
+      "可操作提示, **不偷偷降级成普通评审、不绕过信任**; "
+      "`--trust-workspace` 才显式 `set_trust(TRUSTED)` 并留 `trust_elevated` 标记。"
+      "深度层用 FastFileIndex 收集文件 (有上限) + 复用 "
+      "`tools.code_review` 纯逻辑, 不执行 shell、不联网、不改盘; "
+      "信任读取/索引/评审异常收敛为结构化状态。"
+      "CLI: `tuan review --ultrareview [--trust-workspace]`, 两份 review parser 同步。"
+      "tests/test_b7_capabilities.py  覆盖未信任拒绝、显式提升、信任衰减后重新确认、评审失败结构化。"
+      "**可信细节**: 深度层写索引会改变工作区敏感面并触发 WorkspaceTrust 的 "
+      "指纹衰减, 下一次不显式同意即如实拒绝 —— 门控确实生效, 不是纸面开关。"
+      "如实边界: CC 是独立 `claude ultrareview` 命令, Tuan 走 `review --ultrareview` "
+      "开关; 深度审查是静态分析聚合, 不跑测试/不调模型。"),
 )
 
 # ---------------------------------------------------------------- 13 云 / 远程 / 集成
@@ -718,7 +803,20 @@ WAVES: tuple[dict[str, str], ...] = (
              "tests/test_b6_mcp_capabilities.py 24 项。复用既有 trust tier 与 "
              "SecurityEventBus, **不重开侧门、不改同步 call_tool 行为**"},
     {"wave": "B7", "line": "B (超 Claude Code)", "target": "Plugins + Marketplace(sha256 pin, owner/*) + LSP + 符号导航 + ultrareview",
-     "note": "默认 untrusted + 清单签名，沿用 MCP 信任分级模型"},
+     "note": "**本轮 8 个 gap 全清 (7 项真补代码 + 真接线)**: `ecosystem/marketplace.py` "
+             "(发现/安装/更新 + HTTPS zip 内容 sha256 固定 + zip-slip 防护 + "
+             "strictKnown/blocked 的 owner/* 通配策略), `ecosystem/scaffold.py` "
+             "(plugin init/validate/eval), `codeintel/` 四个模块 (stdio JSON-RPC "
+             "LSP client、插件 metadata.lsp 声明接线、符号导航与实时诊断、"
+             "ultrareview 工作区信任门控); CLI 接 `tuan ecosystem marketplace|"
+             "plugin-init|plugin-validate|plugin-eval` 与 "
+             "`tuan review --ultrareview [--trust-workspace]`, 两份 parser 同接。"
+             "tests/test_b7_capabilities.py 32 项真跑对抗 (ScriptedTransport 真跑 "
+             "LSP 协议流、真 zip 字节 + sha256 漂移/zip-slip、清单穿越与信任衰减)。"
+             "可信细节: 深度层写索引改变工作区敏感面触发 WorkspaceTrust 指纹衰减, "
+             "下次不显式同意即拒绝 —— 门控不是纸面开关。"
+             "剩 `plugin_manifest` / `managed_dropins` 两条 partial (CC 托管下发/"
+             "组织级清单语义), 按如实边界不冒充 aligned; 沿用 MCP 信任分级模型"},
     {"wave": "B8", "line": "B (超 Claude Code)", "target": "permission modes 统一 + idle compaction + 确定性规则前置的形式化证明",
      "note": "**本轮全 wave 收口**: `idle_compaction` 真补 "
              "`context/idle_compaction.py` (空闲墙钟 + 54min 缓存 TTL 前 + "

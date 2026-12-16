@@ -386,9 +386,106 @@ def _cmd_serve(args: Any) -> int:
     )
 
 
+# ---------------------------------------------------------------- B7 市场 / 脚手架
+
+def _json_out(obj: Any) -> None:
+    import json
+    console.print(json.dumps(obj, ensure_ascii=False, indent=2, default=str))
+
+
+def _marketplace_client(args: Any) -> Any:
+    from ..ecosystem.marketplace import MarketplaceClient, MarketplacePolicy
+    from ..config import home_dir
+    policy = MarketplacePolicy.from_config(Config())
+    return MarketplaceClient(Path(home_dir()) / "plugins", policy=policy)
+
+
+def _cmd_marketplace(args: Any) -> int:
+    """`tuan ecosystem marketplace` —— 发现 / sha256 固定安装 / 更新。"""
+    from ..ecosystem.marketplace import MarketplaceEntry
+    client = _marketplace_client(args)
+    registry = getattr(args, "registry", "") or ""
+    source = getattr(args, "source", "") or ""
+    name = getattr(args, "name", "") or ""
+    action = ("update" if getattr(args, "update", False)
+              else "install" if getattr(args, "install", False) else "list")
+    as_json = bool(getattr(args, "json", False))
+
+    disc = client.discover(registry, source=source) if registry else {
+        "ok": True, "status": "no_registry", "entries": [],
+        "policy": client.policy.check(source), "degraded": False}
+    if action == "list" or not name:
+        if as_json:
+            _json_out({"discovery": disc, "status": client.status()})
+        else:
+            console.print(f"市场发现: status={disc['status']} 条目={len(disc['entries'])}")
+            for e in disc["entries"]:
+                console.print(f"  {e['name']:<24} {e['version']:<10} {e['source']} "
+                              f"sha256={e['sha256'][:12] or '未固定'}")
+            console.print("用法: tuan ecosystem marketplace --registry <URL> "
+                          "--source owner/repo --install/--update <name>")
+        return 0 if disc["ok"] else 1
+
+    row = next((e for e in disc["entries"] if e["name"] == name), None)
+    sha = (getattr(args, "sha256", "") or (row or {}).get("sha256") or "")
+    entry = MarketplaceEntry(
+        name=name, source=(row or {}).get("source") or source,
+        version=(row or {}).get("version") or "",
+        path=(row or {}).get("path") or "", sha256=sha,
+        url=(row or {}).get("url") or "")
+    res = client.update(entry) if action == "update" else client.install(entry)
+    if as_json:
+        _json_out(res)
+    else:
+        console.print(f"{action}: status={res['status']} name={name}")
+        if res.get("reason"):
+            console.print("  " + str(res["reason"]))
+        if res.get("digest"):
+            console.print("  sha256=" + res["digest"])
+    return 0 if res["ok"] else 1
+
+
+def _cmd_plugin_init(args: Any) -> int:
+    from ..ecosystem.scaffold import init_plugin
+    from ..config import home_dir
+    dest = Path(getattr(args, "dest", "") or Path(home_dir()) / "plugins")
+    res = init_plugin(dest, getattr(args, "name", "") or "",
+                      description=getattr(args, "description", "") or "")
+    _json_out(res) if getattr(args, "json", False) else console.print(
+        f"init: status={res.get('status', res.get('reason'))} path={res.get('path', '')}")
+    return 0 if res["ok"] else 1
+
+
+def _cmd_plugin_validate(args: Any) -> int:
+    from ..ecosystem.scaffold import validate_plugin
+    res = validate_plugin(Path(getattr(args, "path", "") or "."))
+    _json_out(res) if getattr(args, "json", False) else (
+        console.print(f"validate: {'OK' if res['ok'] else 'INVALID'} "
+                      f"({len(res['issues'])} 问题)"),
+        [console.print("  - " + i) for i in res["issues"]])
+    return 0 if res["ok"] else 1
+
+
+def _cmd_plugin_eval(args: Any) -> int:
+    from ..ecosystem.scaffold import eval_plugin
+    res = eval_plugin(Path(getattr(args, "path", "") or "."))
+    _json_out(res) if getattr(args, "json", False) else (
+        console.print(f"eval: score={res['score']} ({res['honest']})"),
+        [console.print("  - " + a) for a in res["advice"]])
+    return 0 if res["ok"] else 1
+
+
 def cmd_ecosystem(args: Any) -> int:
     """tuan ecosystem 分发器。"""
     action = getattr(args, "ecosystem_cmd", None) or "scan"
+    if action == "marketplace":
+        return _cmd_marketplace(args)
+    if action == "plugin-init":
+        return _cmd_plugin_init(args)
+    if action == "plugin-validate":
+        return _cmd_plugin_validate(args)
+    if action == "plugin-eval":
+        return _cmd_plugin_eval(args)
     if action == "scan":
         return _cmd_scan(args)
     if action == "status":
@@ -401,5 +498,6 @@ def cmd_ecosystem(args: Any) -> int:
         return _cmd_link(args)
     if action == "serve":
         return _cmd_serve(args)
-    console.print(f"未知子命令: {action} (可用: scan/status/import/export/link/serve)")
+    console.print(f"未知子命令: {action} (可用: scan/status/import/export/link/serve/"
+                 "marketplace/plugin-init/plugin-validate/plugin-eval)")
     return 1

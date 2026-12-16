@@ -741,6 +741,29 @@ def register_subcommands(sub: Any) -> None:
     esub.add_parser(
         "serve", help="以 MCP stdio server 运行, 供 Claude Code / Hermes 挂载"
     ).set_defaults(ecosystem_cmd="serve")
+    em = esub.add_parser("marketplace", help="插件市场: 发现 / sha256 固定安装 / 更新")
+    em.add_argument("--registry", default="", help="marketplace registry.json 的 HTTPS 地址")
+    em.add_argument("--source", default="", help="owner/repo (策略通配与固定用)")
+    em.add_argument("--name", default="", help="安装/更新的插件名")
+    em.add_argument("--sha256", default="", help="显式 sha256 固定 (覆盖清单)")
+    em.add_argument("--install", action="store_true", help="安装指定 --name")
+    em.add_argument("--update", action="store_true", help="更新指定 --name")
+    em.add_argument("--json", action="store_true", help="结构化输出")
+    em.set_defaults(ecosystem_cmd="marketplace")
+    pi = esub.add_parser("plugin-init", help="生成最小合规插件骨架")
+    pi.add_argument("name", help="插件名")
+    pi.add_argument("--dest", default="", help="目标根 (默认 ~/.tuan/plugins)")
+    pi.add_argument("--description", default="", help="描述")
+    pi.add_argument("--json", action="store_true")
+    pi.set_defaults(ecosystem_cmd="plugin-init")
+    pv = esub.add_parser("plugin-validate", help="校验插件清单 / 权限域 / 路径")
+    pv.add_argument("path", nargs="?", default=".", help="插件目录")
+    pv.add_argument("--json", action="store_true")
+    pv.set_defaults(ecosystem_cmd="plugin-validate")
+    pe = esub.add_parser("plugin-eval", help="静态评估插件 (不执行 hook)")
+    pe.add_argument("path", nargs="?", default=".", help="插件目录")
+    pe.add_argument("--json", action="store_true")
+    pe.set_defaults(ecosystem_cmd="plugin-eval")
     p.set_defaults(func="cmd_ecosystem")
 
     p = sub.add_parser("hooks", help="用户级 Hooks: 在工具执行前/后挂载自己的脚本")
@@ -1291,6 +1314,10 @@ def register_subcommands(sub: Any) -> None:
     )
     p.add_argument("--json", action="store_true", help="以 JSON 输出结构化结果")
     p.add_argument("--workspace", default=None, help="工作区目录 (默认当前目录)")
+    p.add_argument("--ultrareview", action="store_true",
+                   help="带工作区信任门控的深度审查 (B7)")
+    p.add_argument("--trust-workspace", action="store_true",
+                   help="显式同意信任该工作区 (仅 --ultrareview 生效)")
     p.set_defaults(func="cmd_review")
 
     p = sub.add_parser(
