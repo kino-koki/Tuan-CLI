@@ -74,6 +74,15 @@ def main(argv: list | None = None) -> int:
             f"[tuan] 出网总闸安装失败, 已拒绝启动 (避免无强制点的联网): {exc}\n"
             f"       请用 `tuan Internet status` 复核或报告该环境限制。\n")
         return 2
+    # 子进程出网总闸: patch subprocess.Popen / asyncio spawn 工厂, 覆盖全仓
+    # 180+ 处不经过 core/proc 的裸调出口。只装钩子不做能力探测 (探测在第一次
+    # 真实子进程启动时惰性发生), 冷启动不受影响; 失败只如实标注不阻断启动,
+    # 因为 net_gate 的 socket 钩子仍在主进程生效。
+    try:
+        from ..child_guard import install as _install_child_guard
+        _install_child_guard()
+    except Exception as exc:  # 宽异常兜底: 不静默, doctor 的 hook 行会显示未安装
+        log.warning("子进程出网钩子安装失败 (doctor 可复核): %s", exc)
     # 首次启动 / 从旧版升级: 让用户自己选一套安全姿态 (交互 TTY 才弹)。
     # 必须放在 _enter_default_workspace 之前 —— 工作区落点读的正是这份配置;
     # 非交互/只读命令只按最严格档落盘, 不阻塞也不"迷迷糊糊"沿用旧值。

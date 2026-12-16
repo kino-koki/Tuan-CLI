@@ -40,6 +40,8 @@ Windows    AppContainer / 受限 token (需一次 UAC)     暂无零编译等价
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -48,7 +50,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Iterator, Optional
 
 log = logging.getLogger(__name__)
 
@@ -67,17 +69,62 @@ _PROBE_SCRIPT = (
 _CACHE_LOCK = threading.Lock()
 _CAP_CACHE: Optional[dict[str, Any]] = None
 
+# 进程级钩子: patch subprocess.Popen.__init__ / asyncio 两个 spawn 工厂。
+_INSTALL_LOCK = threading.Lock()
+_ORIG_POPEN_INIT: Any = None
+_ORIG_ASYNC_EXEC: Any = None
+_ORIG_ASYNC_SHELL: Any = None
+_INSTALLED = False
+# 授权作用域 (thread-local): 能力探测 / 自检进程在此作用域内不自动包装,
+# 否则 A/B 对照组也会被隔离, 判据自证失效。作用域只给本模块内部使用。
+_TLS = threading.local()
+_HOOK_STATS = {"wrapped": 0, "skipped": 0, "scope_bypass": 0}
+_HOOK_STATS_LOCK = threading.Lock()
+
+
+def _in_scope() -> bool:
+    return bool(getattr(_TLS, "authorized", 0))
+
+
+@contextlib.contextmanager
+def authorized_scope(reason: str = "") -> Iterator[None]:
+    """仅限本模块能力探测/自检使用: 暂时关闭自动包装 (不改变 should_wrap 判定)。"""
+    _TLS.authorized = getattr(_TLS, "authorized", 0) + 1
+    try:
+        yield
+    finally:
+        _TLS.authorized -= 1
+        if _TLS.authorized <= 0:
+            _TLS.authorized = 0
+
+
+def _bump_hook(key: str) -> None:
+    with _HOOK_STATS_LOCK:
+        _HOOK_STATS[key] = _HOOK_STATS.get(key, 0) + 1
+
+
+def hook_stats() -> dict[str, Any]:
+    with _HOOK_STATS_LOCK:
+        return dict(_HOOK_STATS)
+
+
+def is_installed() -> bool:
+    return _INSTALLED
+
 
 # ------------------------------------------------------------------ 能力探测
 def _run_probe(argv: list[str]) -> Optional[str]:
-    try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=15)
-        return str(json.loads(p.stdout.strip().splitlines()[-1]).get("verdict")
-                   or "NO_ATTEMPT")
-    except (OSError, ValueError, IndexError, AttributeError,
-            subprocess.SubprocessError) as exc:
-        log.debug("child_guard 探针失败: %s", type(exc).__name__)
-        return None
+    # 能力探测必须绕过自动包装: 对照组裸跑才拿得到 baseline=CONNECTED。
+    # 这是本模块唯一合法的 scope 用途, 不对外暴露成"可配置绕过"。
+    with authorized_scope("capability-probe"):
+        try:
+            p = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+            return str(json.loads(p.stdout.strip().splitlines()[-1]).get("verdict")
+                       or "NO_ATTEMPT")
+        except (OSError, ValueError, IndexError, AttributeError,
+                subprocess.SubprocessError) as exc:
+            log.debug("child_guard 探针失败: %s", type(exc).__name__)
+            return None
 
 
 def _bwrap_probe() -> dict[str, Any]:
@@ -261,13 +308,117 @@ def probe_isolation(*, force: bool = False) -> dict[str, Any]:
             "baseline_verdict": baseline}
 
 
+# ------------------------------------------------------------------ 进程级钩子
+def _patched_popen_init(self: Any, args: Any, *a: Any, **kw: Any) -> Any:
+    """subprocess.Popen.__init__ 钩子: 覆盖全仓 180+ 处裸调出口。
+
+    为什么下沉到这一层: 上一轮只在 ``core/proc.py`` 的两个函数里显式包装,
+    但 AST 盘点显示 ``tuan_cli/`` 下有 180+ 处直接 ``subprocess.run`` /
+    ``Popen`` / ``asyncio.create_subprocess_exec``, 它们全都不经过那两个入口。
+    逐个改调用点既易漏又无法防新增; patch 进程级工厂是唯一能给出
+    "任何系统"覆盖的位置 (与 net_gate patch socket 同构)。
+    """
+    global _ORIG_POPEN_INIT
+    if _in_scope():
+        _bump_hook("scope_bypass")
+        return _ORIG_POPEN_INIT(self, args, *a, **kw)
+    shell = bool(kw.get("shell", False))
+    guarded = wrap_argv(args, shell=shell)
+    if guarded is None:
+        _bump_hook("skipped")
+        return _ORIG_POPEN_INIT(self, args, *a, **kw)
+    # 包装后必须是 argv + shell=False; 同时保留调用方给的全部其它 kwargs。
+    kw = dict(kw)
+    kw["shell"] = False
+    _bump_hook("wrapped")
+    return _ORIG_POPEN_INIT(self, guarded, *a, **kw)
+
+
+def _async_exec_wrapper(orig: Callable[..., Any]) -> Callable[..., Any]:
+    """包装 ``asyncio.create_subprocess_exec(*args, **kwargs)``。"""
+    def _wrapped(*args: Any, **kwargs: Any) -> Any:
+        if _in_scope():
+            _bump_hook("scope_bypass")
+            return orig(*args, **kwargs)
+        guarded = wrap_argv(list(args))
+        if guarded is None:
+            _bump_hook("skipped")
+            return orig(*args, **kwargs)
+        _bump_hook("wrapped")
+        return orig(*guarded, **kwargs)
+    return _wrapped
+
+
+def _async_shell_wrapper(orig: Callable[..., Any]) -> Callable[..., Any]:
+    """包装 ``asyncio.create_subprocess_shell(cmd, **kwargs)``。
+
+    shell 语义转 ``/bin/sh -c`` 后交给 exec 工厂, 保持与同步路径同一判据。
+    """
+    def _wrapped(cmd: Any, *args: Any, **kwargs: Any) -> Any:
+        if _in_scope():
+            _bump_hook("scope_bypass")
+            return orig(cmd, *args, **kwargs)
+        guarded = wrap_argv(cmd, shell=True)
+        if guarded is None:
+            _bump_hook("skipped")
+            return orig(cmd, *args, **kwargs)
+        _bump_hook("wrapped")
+        # 前缀里已含 /bin/sh -c, 用 exec 工厂启动 argv (不再经 shell 工厂)。
+        return _ORIG_ASYNC_EXEC(*guarded, **kwargs)
+    return _wrapped
+
+
+def install() -> bool:
+    """安装进程级子进程出网钩子 (幂等)。返回是否已安装。
+
+    刻意**不**在导入时自动调用, 也不在这里做能力探测 (``capability()`` 会真实
+    起两次子进程, 约 0.1–3s, 放进冷启动会毁掉 perf-cold-start.md 的优化)。
+    探测发生在第一次真实子进程启动时, 由 ``wrap_argv`` 惰性触发。
+    """
+    global _INSTALLED, _ORIG_POPEN_INIT, _ORIG_ASYNC_EXEC, _ORIG_ASYNC_SHELL
+    if _INSTALLED:
+        return True
+    with _INSTALL_LOCK:
+        if _INSTALLED:
+            return True
+        _ORIG_POPEN_INIT = subprocess.Popen.__init__
+        _ORIG_ASYNC_EXEC = asyncio.create_subprocess_exec
+        _ORIG_ASYNC_SHELL = asyncio.create_subprocess_shell
+        subprocess.Popen.__init__ = _patched_popen_init
+        asyncio.create_subprocess_exec = _async_exec_wrapper(_ORIG_ASYNC_EXEC)
+        asyncio.create_subprocess_shell = _async_shell_wrapper(_ORIG_ASYNC_SHELL)
+        _INSTALLED = True
+        log.debug("child-guard installed (subprocess.Popen / asyncio spawn)")
+    return True
+
+
+def uninstall() -> None:
+    """仅供测试/受控回退; 生产路径不调用。"""
+    global _INSTALLED
+    if not _INSTALLED:
+        return
+    with _INSTALL_LOCK:
+        if not _INSTALLED:
+            return
+        if _ORIG_POPEN_INIT is not None:
+            subprocess.Popen.__init__ = _ORIG_POPEN_INIT
+        if _ORIG_ASYNC_EXEC is not None:
+            asyncio.create_subprocess_exec = _ORIG_ASYNC_EXEC
+        if _ORIG_ASYNC_SHELL is not None:
+            asyncio.create_subprocess_shell = _ORIG_ASYNC_SHELL
+        _INSTALLED = False
+
+
 def status_lines() -> list[str]:
     """doctor --compact 的纯文本姿态行 (无 ANSI)。"""
     cap = capability()
     wrap, reason = should_wrap()
+    st = hook_stats()
     lines = [
         "child egress guard: " + (f"{cap['mechanism']} | enforced="
-                                   f"{'true' if wrap else 'false'}") ,
+                                   f"{'true' if wrap else 'false'} | hook="
+                                   f"{'installed' if _INSTALLED else 'not-installed'}"
+                                   f" | wrapped={st.get('wrapped', 0)}"),
     ]
     if cap.get("structural_evidence"):
         lines.append("child egress evidence: A/B connect "
@@ -285,4 +436,6 @@ def status_lines() -> list[str]:
 
 
 __all__ = ["capability", "invalidate_cache", "should_wrap", "wrap_argv",
-           "probe_isolation", "status_lines", "ENV_DISABLE", "ENV_FORCE"]
+           "probe_isolation", "status_lines", "install", "uninstall",
+           "is_installed", "hook_stats", "authorized_scope",
+           "ENV_DISABLE", "ENV_FORCE"]

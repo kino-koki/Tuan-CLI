@@ -149,6 +149,8 @@ WHITELIST: list[tuple[str, int, str, str]] = [
     ("freehand/bash_tool.py", 198,
      "subprocess.Popen(command, shell=True, cwd=self.workspace, env=env,", "USER_INPUT"),
     ("office/autotasks.py", 180, "无 shell=True", "REGEX_CONST"),
+    # INTERNAL_PARAM: 传给本包内部函数的布尔参数, 不是 subprocess 调用点。
+    ("child_guard.py", 361, "wrap_argv(cmd, shell=True)", "INTERNAL_PARAM"),
 ]
 
 
@@ -197,6 +199,7 @@ def render_doc() -> str:
         "SHELL_META": "命令含 | & ; > < 等 shell 元字符, 需 shell 解释",
         "REGEX_CONST": "正则/错误消息字符串常量里的字样, 非真实调用点",
         "COMMENT": "注释中的文字描述, 非真实调用点",
+        "INTERNAL_PARAM": "内部函数布尔参数, 非 subprocess 调用点",
         "PLUGIN_HOOK": "命令来自插件 manifest (插件作者 = 外部输入)",
         "SAFE_FALLBACK": "已 shlex 优先, 仅检测到 shell 元字符才回退 shell=True",
     }

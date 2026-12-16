@@ -12,7 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
-          "locales", "sbom", "posture", "strict", "workflows", "contributing")
+          "locales", "sbom", "posture", "strict", "workflows", "contributing",
+          "guards")
 results: list[tuple[str, str, str]] = []
 
 
@@ -62,6 +63,20 @@ def g_numbers():
             continue
         out = (r.stdout + r.stderr).strip().splitlines()
         check("numbers", label, r.returncode == 0, out[-1][:100] if out else "")
+
+
+def g_guards():
+    """子进程出网强制层: 接线 + 低层出口冻结 + 真实 A/B 对抗证据。"""
+    r = run([sys.executable, "scripts/check_subprocess_guard.py"], timeout=180)
+    out = (r.stdout + r.stderr).strip().splitlines()
+    check("guards", "subprocess guard 门禁", r.returncode == 0,
+          out[-1][:120] if out else "")
+    r = run([sys.executable, "-c",
+             "from tuan_cli import child_guard as c;"
+             "print('AB=' + str(c.probe_isolation().get('ab_proof')))"],
+            timeout=120)
+    check("guards", "子进程隔离 A/B 对抗自证", "AB=True" in (r.stdout or ""),
+          (r.stdout or "").strip()[:80] or (r.stderr or "")[:80])
 
 
 def g_archive():
@@ -200,7 +215,8 @@ def g_full():
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
-            "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing}
+            "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
+            "guards": g_guards}
 
 
 def main(argv=None) -> int:

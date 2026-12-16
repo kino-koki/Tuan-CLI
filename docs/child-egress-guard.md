@@ -9,9 +9,14 @@
 拦不住一个直接 `socket()` 的二进制 —— 这是"广度开大、深度没有"的典型空档：
 `platform_guard` 探测并生成了三平台的原生配置文本，**却没有任何执行路径消费它**。
 
-本轮把能力真正接进通用执行入口 `core/proc.py`（`run_with_tree_kill` 与
-`popen_new_session`），让 `Internet OFF` 时所有由 tuan 拉起的子进程都进
-平台自带的隔离机制。
+先把能力接进通用执行入口 `core/proc.py`（`run_with_tree_kill` 与
+`popen_new_session`）；随后 AST 盘点发现 **`tuan_cli/` 下有 207 处
+`subprocess` 工厂出口**，绝大多数是裸调，根本不经过那两个函数 —— 逐个改调用点
+既易漏又防不住新增。于是把强制点进一步下沉到进程级：
+`child_guard.install()` patch `subprocess.Popen.__init__` 与
+`asyncio.create_subprocess_exec/shell`，与 `net_gate` patch socket 同构。
+CLI 主入口在装 socket 钩子后立即安装，冷启动不做能力探测（第一次真实子进程
+启动时惰性触发）。
 
 ## 二、零编译方案（不劝退开箱即用）
 
@@ -76,6 +81,30 @@ python -m pytest -q tests/test_child_guard.py
 无害命令仍正常、`Internet on` 恢复连通、`popen_new_session` 同样包装、
 三平台分支、姿态/缓存失效、A/B 证据。
 
+## 五之二、覆盖门禁（防再长出绕过面）
+
+`scripts/check_subprocess_guard.py`（纯 stdlib AST 扫描，已接入 CI 与
+`day1_verify.py --only guards`）做三件事：
+
+1. **接线校验**：`cli/__init__.py` 必须调用 `child_guard.install()`，防"有实现没接线"；
+2. **绕过面冻结**：扫描不走 `subprocess` 模块的低层出口
+   （`os.system` / `os.popen` / `os.exec*` / `posix_spawn` / `ShellExecuteW`），
+   白名单外新增点直接判红；`platform.system()` 与 `<obj>.fork()` 是查询/会话
+   分叉，显式排除，不算进程创建；
+3. **覆盖量化**：统计并输出 `subprocess` 出口数（当前 **207**），
+   这些出口全部由同一个 `Popen.__init__` 钩子自动覆盖。
+
+当前实测：低层出口 13 处、授权 13 处（8 条白名单，逐条写明为何不产生新的
+外部联网面）、未授权 0、冗余 0。唯一标记为 `KNOWN_RESIDUAL` 的是
+`tools/computer_use.py` 的 `user32.ShellExecuteW`（Windows GUI 层用户显式动作，
+不由 Agent 命令路径拉起）——**如实登记为未覆盖面，不冒充已强制**。
+生成文档：`docs/subprocess_guard.md`（`--doc` 生成，勿手改）。
+
+`tests/test_child_guard_hook.py`（19 项）用真实子进程验证裸调
+`subprocess.run` / `Popen` / `shell=True` / `check_output` 风格 kwargs 保持、
+asyncio 两个工厂、授权作用域、防双重包装、install 后 A/B 判据不被污染、
+门禁自身与 CI/day1 接线。
+
 ## 六、诚实边界
 
 - 只在 `Internet OFF / 出厂姿态` 生效；开启后由代理与 claim 承担，不是全断。
@@ -84,3 +113,8 @@ python -m pytest -q tests/test_child_guard.py
   `child egress pending`，不写成已强制。
 - 不拦入站监听，不替代凭据隔离；以 root/管理员运行会削弱部分机制。
 - 能力探测是**本机实测**，换环境（无外网、无 bwrap、无 userns）会重算并如实降级。
+- 钩子只覆盖 `subprocess` 模块与 asyncio 两个工厂；`os.exec*` / `posix_spawn` /
+  `ShellExecuteW` 等低层出口由门禁冻结 + 白名单登记，其中 `KNOWN_RESIDUAL`
+  一项是**明确未覆盖**，不是能力证据。
+- 钩子安装失败只如实标注（`hook=not-installed`），不阻断启动，因为 `net_gate`
+  的 socket 钩子仍在主进程生效；也不静默降级成"看起来已装"。
