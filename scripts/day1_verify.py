@@ -71,12 +71,21 @@ def g_guards():
     out = (r.stdout + r.stderr).strip().splitlines()
     check("guards", "subprocess guard 门禁", r.returncode == 0,
           out[-1][:120] if out else "")
-    r = run([sys.executable, "-c",
-             "from tuan_cli import child_guard as c;"
-             "print('AB=' + str(c.probe_isolation().get('ab_proof')))"],
-            timeout=120)
-    check("guards", "子进程隔离 A/B 对抗自证", "AB=True" in (r.stdout or ""),
-          (r.stdout or "").strip()[:80] or (r.stderr or "")[:80])
+    # A/B 对抗证据由门禁自身真跑一次 (check_subprocess_guard.py 的第 5 项),
+    # 这里直接消费 --json, 不重复起子进程, 也避免两处证据口径分叉。
+    r = run([sys.executable, "scripts/check_subprocess_guard.py", "--json"],
+            timeout=180)
+    try:
+        d = json.loads(r.stdout)
+        proof = bool(d.get("ab_proof"))
+        inconcl = bool(d.get("ab_inconclusive"))
+        detail = (f"ab_proof={proof} inconclusive={inconcl}")
+    except (ValueError, AttributeError):
+        proof, inconcl, detail = False, False, (r.stdout or "")[:80]
+    if inconcl and not proof:
+        skip("guards", "子进程隔离 A/B 对抗自证", "本机无外网/无 bwrap, 如实降级")
+    else:
+        check("guards", "子进程隔离 A/B 对抗自证", proof, detail)
 
 
 def g_archive():

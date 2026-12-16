@@ -129,8 +129,8 @@ python -m pytest -q tests/test_child_guard.py
 
 ## 五之二、覆盖门禁（防再长出绕过面）
 
-`scripts/check_subprocess_guard.py`（纯 stdlib AST 扫描，已接入 CI 与
-`day1_verify.py --only guards`）做三件事：
+`scripts/check_subprocess_guard.py`（纯 stdlib，已接入 CI 与
+`day1_verify.py --only guards`）做五件事 —— 前三是静态，后两是**防门禁自己空转**：
 
 1. **接线校验**：`cli/__init__.py` 必须调用 `child_guard.install()`，防"有实现没接线"；
 2. **绕过面冻结**：扫描不走 `subprocess` 模块的低层出口
@@ -138,7 +138,19 @@ python -m pytest -q tests/test_child_guard.py
    白名单外新增点直接判红；`platform.system()` 与 `<obj>.fork()` 是查询/会话
    分叉，显式排除，不算进程创建；
 3. **覆盖量化**：统计并输出 `subprocess` 出口数（当前 **207**），
-   这些出口全部由同一个 `Popen.__init__` 钩子自动覆盖。
+   这些出口全部由同一个 `Popen.__init__` 钩子自动覆盖；
+4. **钩子完整性**：AST 解析 `child_guard.install()` 与 `net_gate.install()`
+   函数体里的**实际赋值目标**，校验 3+3 个 patch 全在案。用 AST 而非 grep，
+   注释/docstring 里的字样不算接线；删掉任一 patch 门禁立即红；
+5. **运行时 A/B 对抗**：真起一次独立子进程，`不包装 CONNECTED → 包装
+   BLOCKED:101` 才判 `ab_proof=true`。能力可用却拿不到对照证据 = 判红；
+   环境无外网/无 bwrap 标 `inconclusive` 如实降级。门禁脚本本身仍不 import
+   项目包（通过 `sys.executable -c` 起子进程），不拖累冷启动。
+
+`day1_verify.py` 的 `guards` 组直接消费门禁 `--json` 的 `ab_proof`，不重复
+实跑、不让两处证据口径分叉。`tests/test_guard_selfcheck.py`（15 项）用变异
+测试锁住：删掉一个 child patch / 一个 socket patch / 把 patch 只写在注释里，
+门禁都必须变红；`ab_proof` 失败判红、无外网降级不判红。
 
 当前实测：低层出口 13 处、授权 13 处（8 条白名单，逐条写明为何不产生新的
 外部联网面）、未授权 0、冗余 0。唯一标记为 `KNOWN_RESIDUAL` 的是

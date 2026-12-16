@@ -21,8 +21,8 @@
 | `cli_surface` | 196 | `faces.cli_surface` |
 | `tool_protocol` | 282 | `faces.tool_protocol` |
 | `py_files` | 1020 | `tuan_cli/**/*.py` |
-| `py_lines` | 298742 | `目录现场统计` |
-| `test_files` | 592 | `tests/test_*.py` |
+| `py_lines` | 298748 | `目录现场统计` |
+| `test_files` | 593 | `tests/test_*.py` |
 
 ## 校验覆盖
 

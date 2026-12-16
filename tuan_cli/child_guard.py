@@ -558,10 +558,16 @@ def status_lines() -> list[str]:
     cap = capability()
     wrap, reason = should_wrap()
     st = hook_stats()
+    try:
+        from . import net_gate
+        socket_hook = "installed" if net_gate.stats().get("installed") else "not-installed"
+    except Exception:  # 宽异常兜底: 读不到如实标 unknown, 不冒充
+        socket_hook = "unknown"
     lines = [
         "child egress guard: " + (f"{cap['mechanism']} | enforced="
                                    f"{'true' if wrap else 'false'} | hook="
                                    f"{'installed' if _INSTALLED else 'not-installed'}"
+                                   f" | socket_hook={socket_hook}"
                                    f" | wrapped={st.get('wrapped', 0)}"),
     ]
     if cap.get("structural_evidence"):

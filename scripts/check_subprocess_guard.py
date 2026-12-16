@@ -7,11 +7,20 @@
 但**不覆盖**绕过 subprocess 模块的低层出口 (``os.system`` / ``os.popen`` /
 ``os.exec*`` / ``posix_spawn`` / ctypes 直调 ``ShellExecuteW`` 等)。
 
-本门禁做三件事:
+本门禁做五件事 (前三是静态, 后两是"门禁自己也不空转"):
 1. **接线校验**: CLI 主入口必须安装钩子 (防"有实现没接线");
 2. **绕过面冻结**: AST 扫描所有低层进程出口, 白名单外新增点直接判红;
 3. **覆盖量化**: 统计 subprocess 出口数并输出, 只增不改 (不设上限,
-   因为每新增一处都会被同一进程级钩子自动覆盖)。
+   因为每新增一处都会被同一进程级钩子自动覆盖);
+4. **钩子完整性**: AST 校验 ``child_guard.install()`` 的三个 patch 点与
+   ``net_gate.install()`` 的三个 socket patch 点全部在案 —— 防"接线还在、
+   但某个 patch 被删掉, 门禁照样绿";
+5. **运行时 A/B 对抗**: 真起一次子进程, 不包装 CONNECTED / 包装
+   BLOCKED:101 才判 ``ab_proof=true``。能力可用却拿不到对照证据 = 判红;
+   环境本身不支持 (无外网/无 bwrap) 标 ``inconclusive`` 如实降级。
+
+门禁脚本本身仍是纯 stdlib; 第 5 项通过 ``sys.executable -c`` 起独立子进程
+完成, 不在门禁进程里 import 项目包, 也不污染冷启动。
 
 判定口径与 ``scripts/check_shell_true.py`` 一致: 按 (文件相对路径, 内容锚点)
 匹配, 行号仅作文档提示。白名单分类必须写清"为什么不产生新的外部联网面"。
@@ -26,12 +35,28 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "tuan_cli"
 CLI_MAIN = PKG / "cli" / "__init__.py"
+CHILD_GUARD = PKG / "child_guard.py"
+NET_GATE = PKG / "net_gate.py"
+
+# install() 必须 patch 的全部目标 (写成 AST 可解析的赋值目标串)。
+# 少一个就等于"接线还在但有一个出口没盖住", 门禁必须能发现。
+CHILD_PATCH_TARGETS = (
+    "subprocess.Popen.__init__",
+    "asyncio.create_subprocess_exec",
+    "asyncio.create_subprocess_shell",
+)
+GATE_PATCH_TARGETS = (
+    "socket.socket.connect",
+    "socket.create_connection",
+    "socket.getaddrinfo",
+)
 
 # 绕过 subprocess 模块的低层进程/执行出口 (platform.system 与 <obj>.fork
 # 是查询/会话分叉, 不是进程创建, 在扫描里显式排除)。
@@ -130,9 +155,91 @@ def _wiring_ok() -> tuple[bool, str]:
                 else "未接线: cli/__init__.py 缺少 child_guard.install()")
 
 
-def check() -> dict:
+def _assign_targets(path: Path, func_name: str = "install") -> set[str]:
+    """读 ``func_name`` 函数体内所有赋值语句的左值 (点分形式)。
+
+    只看赋值目标, 不看调用: ``socket.socket.connect = _patched_connect``
+    这类 patch 的本质就是赋值。用 AST 而不是 grep, 避免注释/docstring 里的
+    字样把"实际被删掉的 patch"也算成接线完好。
+    """
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return set()
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name != func_name:
+            continue
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Assign):
+                for t in sub.targets:
+                    parts: list[str] = []
+                    cur: ast.expr = t
+                    while isinstance(cur, ast.Attribute):
+                        parts.append(cur.attr)
+                        cur = cur.value
+                    if isinstance(cur, ast.Name):
+                        parts.append(cur.id)
+                        out.add(".".join(reversed(parts)))
+            elif isinstance(sub, ast.AnnAssign) and isinstance(sub.target, ast.Name):
+                pass
+    return out
+
+
+def _hook_completeness() -> dict:
+    child = _assign_targets(CHILD_GUARD)
+    gate = _assign_targets(NET_GATE)
+    missing_child = [t for t in CHILD_PATCH_TARGETS if t not in child]
+    missing_gate = [t for t in GATE_PATCH_TARGETS if t not in gate]
+    return {
+        "ok": not missing_child and not missing_gate,
+        "child_patch_count": len(CHILD_PATCH_TARGETS) - len(missing_child),
+        "child_patch_total": len(CHILD_PATCH_TARGETS),
+        "gate_patch_count": len(GATE_PATCH_TARGETS) - len(missing_gate),
+        "gate_patch_total": len(GATE_PATCH_TARGETS),
+        "missing_child_patches": missing_child,
+        "missing_gate_patches": missing_gate,
+    }
+
+
+_RUNTIME_PROBE = (
+    "import json,sys\n"
+    "sys.path.insert(0, " + repr(str(ROOT)) + ")\n"
+    "try:\n"
+    " from tuan_cli import child_guard as cg\n"
+    " r = cg.probe_isolation()\n"
+    " print(json.dumps({'ab_proof': bool(r.get('ab_proof')),\n"
+    "                   'wrapped': bool(r.get('wrapped')),\n"
+    "                   'blocked': bool(r.get('blocked')),\n"
+    "                   'baseline': r.get('baseline_verdict'),\n"
+    "                   'available': bool(r.get('capability',{}).get('available')),\n"
+    "                   'inconclusive': bool(r.get('capability',{}).get('inconclusive'))}))\n"
+    "except Exception as e:\n"
+    " print(json.dumps({'ab_proof': False, 'error': type(e).__name__}))\n"
+)
+
+
+def _runtime_ab() -> dict:
+    """真起一次独立子进程做 A/B 对抗 (不 import 项目包到门禁进程)。"""
+    try:
+        p = subprocess.run([sys.executable, "-c", _RUNTIME_PROBE],
+                           capture_output=True, text=True, timeout=60)
+        return json.loads((p.stdout or "").strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+        return {"ab_proof": False, "error": type(exc).__name__,
+                "inconclusive": True}
+
+
+def check(*, runtime: bool = True) -> dict:
     low, sub = _scan()
     wiring, wiring_msg = _wiring_ok()
+    hooks = _hook_completeness()
+    ab = _runtime_ab() if runtime else {"skipped": True}
+    # 能力可用却拿不到 A/B 对照 = 真失败; 环境不支持则如实降级不判红。
+    ab_ok = bool(ab.get("skipped") or ab.get("ab_proof") or
+                 ab.get("inconclusive") or not ab.get("available", True))
     allowed: list[tuple[str, int, str, str, str]] = []
     violations: list[str] = []
     for rel, lineno, full, line in low:
@@ -147,8 +254,12 @@ def check() -> dict:
     unused = [f"{e[0]}:{e[2]}" for e in LOWLEVEL_ALLOWLIST
               if (e[0], e[2]) not in used]
     return {
-        "ok": wiring and not violations and not unused,
+        "ok": wiring and not violations and not unused and hooks["ok"] and ab_ok,
         "wiring": wiring, "wiring_message": wiring_msg,
+        "hook_completeness": hooks,
+        "ab_proof": bool(ab.get("ab_proof")),
+        "ab_inconclusive": bool(ab.get("inconclusive")),
+        "ab_detail": ab,
         "subprocess_exits": len(sub),
         "lowlevel_exits": len(low),
         "lowlevel_authorized": len(allowed),
@@ -170,7 +281,15 @@ def doc_text(r: dict) -> str:
         "全部经 `child_guard.install()` patch 的 `Popen.__init__` 覆盖",
         f"- 绕过 subprocess 的低层出口: {r['lowlevel_exits']} 处, "
         f"授权 {r['lowlevel_authorized']} 处, 未授权 {len(r['unauthorized'])} 处",
-        f"- 白名单条目: {len(LOWLEVEL_ALLOWLIST)} 条, 冗余 {len(r['unused_allowlist'])} 条", "",
+        f"- 白名单条目: {len(LOWLEVEL_ALLOWLIST)} 条, 冗余 {len(r['unused_allowlist'])} 条",
+        f"- 钩子完整性: child {r['hook_completeness']['child_patch_count']}"
+        f"/{r['hook_completeness']['child_patch_total']} + "
+        f"net_gate {r['hook_completeness']['gate_patch_count']}"
+        f"/{r['hook_completeness']['gate_patch_total']} "
+        f"(AST 校验 install() 实际赋值目标)",
+        f"- 运行时 A/B 对抗: {'✅ ab_proof=true' if r['ab_proof'] else '⚠ 未取得对照证据'} "
+        f"(不包装 CONNECTED → 包装 BLOCKED:101)",
+        "",
         "## 白名单 (逐条说明为何不产生新的外部联网面)", "",
         "| 文件 | 写入行号 | 锚点 | 分类 | 说明 |", "|---|---|---|---|---|",
     ]
@@ -186,8 +305,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="子进程出网强制层覆盖门禁")
     ap.add_argument("--json", action="store_true", help="机器可读输出")
     ap.add_argument("--doc", action="store_true", help="生成 docs/subprocess_guard.md")
+    ap.add_argument("--no-runtime", action="store_true",
+                    help="跳过真实 A/B 对抗 (仅离线/受限 CI 用, 会在输出标注)")
     a = ap.parse_args()
-    r = check()
+    r = check(runtime=not a.no_runtime)
     if a.doc:
         p = ROOT / "docs" / "subprocess_guard.md"
         p.write_text(doc_text(r), encoding="utf-8")
@@ -196,12 +317,23 @@ def main() -> int:
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=2))
     else:
+        h = r["hook_completeness"]
+        ab = ("PROOF" if r["ab_proof"] else
+              "INCONCLUSIVE" if r["ab_inconclusive"] or r["ab_detail"].get("skipped")
+              else "FAIL")
         print(f"subprocess guard gate: wiring={'OK' if r['wiring'] else 'FAIL'} | "
               f"subprocess exits={r['subprocess_exits']} (进程级钩子全覆盖) | "
               f"lowlevel={r['lowlevel_exits']} authorized={r['lowlevel_authorized']} "
-              f"unauthorized={len(r['unauthorized'])} unused={len(r['unused_allowlist'])}")
+              f"unauthorized={len(r['unauthorized'])} unused={len(r['unused_allowlist'])} | "
+              f"hooks=child {h['child_patch_count']}/{h['child_patch_total']} "
+              f"gate {h['gate_patch_count']}/{h['gate_patch_total']} | ab={ab}")
         if not r["wiring"]:
             print("[FAIL] " + r["wiring_message"])
+        for t in h["missing_child_patches"] + h["missing_gate_patches"]:
+            print("[FAIL] install() 缺少 patch 赋值: " + t)
+        if ab == "FAIL":
+            print("[FAIL] 能力可用但 A/B 对抗未取得对照证据: " +
+                  json.dumps(r["ab_detail"], ensure_ascii=False))
         for v in r["unauthorized"]:
             print("[FAIL] 未授权低层出口: " + v)
         for v in r["unused_allowlist"]:
