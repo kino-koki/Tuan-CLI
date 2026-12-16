@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 新增 · CUA 升级层 v13–v15 完善（审计真实性 / 热切换 / 演练评测）
+- 审计时间线修复：hybrid 事件补真实 `ts`/`seq`；`image_exits` 不再硬编码
+  `observation_frame=false`，改为实查 perception 历史帧数；`query`/`summary`
+  默认取最新快照而非挂接时的陈旧时间线。
+- `TextOnlyVideoGuard` 封住 `provider` / `complete` 透传出口（此前可绕过护栏
+  直接拿到真实 provider）；探针新增 `flaky` 归因而不覆盖具体降级原因；
+  修 `adaptive_smoke` 文档残留的「红色圆形」，契约校验扩展 ACP 能力声明。
+- `model_switch.py`：运行时热切换所选模型，清两级缓存 → force 重探 →
+  完整迁移接线；审计事件按序迁移、序号接续。CLI `--adaptive-switch`、
+  MCP `cua_adaptive_switch`、ACP `adaptive/switch`。
+- 迁移缺陷回归：修 `ax_provider` 取错层级导致编号视图恒空；修 vision
+  分支只恢复 backend 引用不恢复真实后端；修 text_only 重复包裹护栏产生
+  嵌套 guard、vision 只脱一层留下幽灵 guard；修 vision 模式残留编号定位器。
+- `switch_drill.py`：3 个真实本地端点往返演练（vision→text_only→抖动
+  text_only→vision），逐步校验接线/能力字段/审计顺序/图像出口/端点请求数，
+  并验证编号命令真实路由到执行器；CI 第 9 步一键复现。
+- 契约升至 `cua-api-1.7`；`scripts/cua_ci.sh` 扩为 10 步。
+
 ### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
 - `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
   旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入

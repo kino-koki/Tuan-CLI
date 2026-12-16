@@ -70,6 +70,12 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_switch_drill", "description": "三端点往返热切换演练评测（真实接线/审计/图像出口）",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_adaptive_switch", "description": "运行时切换所选模型并重新探测/迁移接线",
+     "inputSchema": {"type": "object", "properties": {
+         "model": {"type": "string"}, "base_url": {"type": "string"},
+         "mode": {"type": "string"}}}},
     {"name": "cua_text_only_eval", "description": "纯文本编号路线在真实 X11 桌面上的多任务闭环评测",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_hybrid_audit", "description": "导出混合链路决策/降级/拒绝/图像出口审计时间线",
@@ -304,6 +310,18 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_switch_drill":
+            from .switch_drill import SwitchDrill
+            return SwitchDrill().run().to_dict()
+        if name == "cua_adaptive_switch":
+            from . import model_switch as _ms
+            from .config import CuaConfig
+            caps = {}
+            r = _ms.switch(self.agent, caps, CuaConfig.load(),
+                           model=str(args.get("model") or ""),
+                           base_url=str(args.get("base_url") or ""),
+                           mode=str(args.get("mode") or "auto"))
+            return r.to_dict()
         if name == "cua_text_only_eval":
             from .text_only_eval import TextOnlyEvalHarness
             return TextOnlyEvalHarness().run().to_dict()

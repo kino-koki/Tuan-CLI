@@ -19,6 +19,7 @@ v8/v9 的编号观测、充分性门控、任务分级与预算此前只挂在 a
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator, Optional
 
@@ -109,9 +110,13 @@ class HybridController:
         self.stats = {"before_handle": 0, "blocked_visual": 0,
                       "prompt_augmented": 0, "wraps": 0, "conversions": 0}
         self.events: list[dict] = []
+        self._seq = 0
 
     def _event(self, kind: str, **kw) -> None:
-        e = {"kind": kind, "mode": self.mode, **kw}
+        # 真实发生时刻与序号：审计时间线不能把全部事件压成采集时刻
+        self._seq += 1
+        e = {"ts": time.time(), "seq": self._seq,
+             "kind": kind, "mode": self.mode, **kw}
         self.events.append(e)
         self.events = self.events[-128:]
         bus = getattr(self.agent, "bus", None)
@@ -176,7 +181,9 @@ class HybridController:
             "video_pipeline": type(getattr(a, "video_pipeline", None)).__name__,
             "perception_capture": getattr(getattr(rt, "perception", None),
                                           "capture", None) is not None,
-            "observation_frame": False,
+            # 实查最近观测是否含像素帧（而非硬编码 false）
+            "observation_frame": self._recent_frames(),
+            "frames_seen": self._frames_seen(),
         }
         violations = []
         if self.mode == "text_only":
@@ -187,6 +194,14 @@ class HybridController:
             if exits["video_pipeline"] not in ("TextOnlyVideoGuard", "NoneType"):
                 violations.append("video_pipeline not guarded")
         return LeakReport(self.mode, not violations, exits, violations)
+
+    def _frames_seen(self) -> int:
+        p = getattr(getattr(self.agent, "runtime", None), "perception", None)
+        states = getattr(p, "states", None) or []
+        return sum(1 for o in states if getattr(o, "frame", None) is not None)
+
+    def _recent_frames(self) -> bool:
+        return self._frames_seen() > 0
 
     def report(self) -> dict:
         return {"mode": self.mode, "stats": dict(self.stats),

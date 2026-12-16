@@ -131,6 +131,17 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "switch/drill":
+            from .switch_drill import SwitchDrill
+            return self._ok(rid, SwitchDrill().run().to_dict())
+        if m == "adaptive/switch":
+            from . import model_switch as _ms
+            from .config import CuaConfig
+            r = _ms.switch(self.agent, {}, CuaConfig.load(),
+                           model=str(p.get("model") or ""),
+                           base_url=str(p.get("base_url") or ""),
+                           mode=str(p.get("mode") or "auto"))
+            return self._ok(rid, r.to_dict())
         if m == "text-only/eval":
             from .text_only_eval import TextOnlyEvalHarness
             return self._ok(rid, TextOnlyEvalHarness().run().to_dict())

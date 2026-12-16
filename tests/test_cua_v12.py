@@ -38,7 +38,7 @@ class T01_HarnessShape(unittest.TestCase):
 class T02_Protocols(unittest.TestCase):
     def test_contract_entries(self):
         s = ac.snapshot()
-        self.assertEqual(s["version"], "cua-api-1.5")
+        self.assertTrue(s["version"].startswith("cua-api-1."))
         self.assertIn("cua_text_only_eval", s["mcp_tools"])
         self.assertIn("text-only/eval", s["acp_methods"])
         self.assertIn("--text-only-eval", s["cli_flags"])

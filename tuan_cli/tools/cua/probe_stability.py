@@ -55,6 +55,7 @@ class StableProbeResult:
     rounds_run: int = 0
     consecutive_passes: int = 0
     degrade_reason: str = ""
+    flaky: bool = False
     state: StabilityState = field(default_factory=StabilityState)
     probe: vc.VisionProbeResult = field(default_factory=vc.VisionProbeResult)
     cached: bool = False
@@ -67,7 +68,7 @@ class StableProbeResult:
                 "mode": self.mode, "required_passes": self.required_passes,
                 "rounds_run": self.rounds_run,
                 "consecutive_passes": self.consecutive_passes,
-                "degrade_reason": self.degrade_reason,
+                "degrade_reason": self.degrade_reason, "flaky": self.flaky,
                 "state": self.state.to_dict(), "probe": self.probe.to_dict(),
                 "cached": self.cached, "endpoint": self.endpoint,
                 "model": self.model, "latency_ms": round(self.latency_ms, 2)}
@@ -171,6 +172,7 @@ class StableVisionProbe:
         rounds = 0
         last: vc.VisionProbeResult = vc.VisionProbeResult()
         degrade = ""
+        flaky = False
         for _ in range(self.required_passes):
             rounds += 1
             self.stats["rounds"] += 1
@@ -184,6 +186,7 @@ class StableVisionProbe:
                 self.stats["passes"] += 1
                 continue
             degrade = classify(p)
+            flaky = st.consecutive_passes > 0  # 曾有通过轮次却抖动失败
             was_stable = st.stable_vision
             st.consecutive_passes = 0
             st.stable_vision = False
@@ -203,15 +206,16 @@ class StableVisionProbe:
             if not degrade:
                 degrade = "flaky" if st.consecutive_passes > 0 else "incomplete_features"
             st.degrade_reason = degrade
-        return self._finish(ok, last, st, t0, degrade, rounds)
+        return self._finish(ok, last, st, t0, degrade, rounds, flaky)
 
     def _finish(self, ok: bool, p: vc.VisionProbeResult, st: StabilityState,
-                t0: float, degrade: str, rounds: int) -> StableProbeResult:
+                t0: float, degrade: str, rounds: int,
+                flaky: bool = False) -> StableProbeResult:
         r = StableProbeResult(
             probed=True, has_vision=ok, mode="vision" if ok else "text_only",
             required_passes=self.required_passes, rounds_run=rounds,
             consecutive_passes=st.consecutive_passes, degrade_reason=degrade,
-            state=st, probe=p, endpoint=self.base_url, model=self.model,
+            flaky=flaky, state=st, probe=p, endpoint=self.base_url, model=self.model,
             latency_ms=(time.monotonic() - t0) * 1000)
         self.cache.put(self.key, r, st)
         return r

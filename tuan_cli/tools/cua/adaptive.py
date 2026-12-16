@@ -43,17 +43,25 @@ class TextOnlyVideoGuard:
     不偷偷丢图、也不假装成功；返回结构化拒绝，便于审计与上层回退。
     """
     name = "text_only_guard"
+    # 送图给模型的所有出口：不能通过 __getattr__ 透传到 inner
+    _SEALED = ("run", "provider", "complete")
+    provider = None
+
     def __init__(self, inner: Any = None, decision: Optional[AdaptiveDecision] = None) -> None:
         self.inner, self.decision = inner, decision
         self.stats = {"blocked": 0, "allowed": 0}
-    def run(self, frames: list, prompt: str = "") -> dict:
+    def _reject(self, frames: list = None, **kw) -> dict:
         self.stats["blocked"] += 1
         return {"blocked": True, "reason": "text_only_mode_no_image_to_model",
-                "frames_discarded": len(frames), "mode": "text_only",
+                "frames_discarded": len(frames or []), "mode": "text_only",
                 "hint": "用结构化观察（AX/DOM/OCR 文本 / 元素 ID）走纯文本路线"}
+    def run(self, frames: list, prompt: str = "") -> dict:
+        return self._reject(frames, prompt=prompt)
+    def complete(self, payload: dict) -> dict:
+        return self._reject(payload.get("frames") if isinstance(payload, dict) else None)
     def __getattr__(self, name: str):
-        # 其余属性透传，但绝不把 run 透传出去
-        if name == "run": raise AttributeError(name)
+        # 送图出口一律封闭；其余属性才透传
+        if name in self._SEALED: raise AttributeError(name)
         return getattr(self.inner, name)
 
 def _cap_fields(mode: str, probe: vc.VisionProbeResult,
@@ -133,16 +141,25 @@ def apply(agent: Any, caps: dict, decision: AdaptiveDecision) -> dict:
     if mode == "text_only":
         # 1) 摘掉视觉兜底：结构化优先仍在，但任何帧都不会进模型
         vis = getattr(getattr(agent, "runtime", None), "vision", None)
-        if vis is not None: vis.backend = None
+        if vis is not None:
+            if getattr(vis, "backend", None) is not None:
+                agent._stashed_vision_backend = vis.backend
+            vis.backend = None
         agent.vision_backend = None
-        # 2) 视频 token 管线套护栏，禁止送图
-        agent.video_pipeline = TextOnlyVideoGuard(getattr(agent, "video_pipeline", None),
-                                                  decision)
+        # 2) 视频 token 管线套护栏，禁止送图（已是护栏则不重复包裹）
+        vp = getattr(agent, "video_pipeline", None)
+        if not isinstance(vp, TextOnlyVideoGuard):
+            vp = TextOnlyVideoGuard(vp, decision)
+        else:
+            vp.decision = decision
+        agent.video_pipeline = vp
         # 3) 结构化观察源保持开启（AX/DOM/OCR 文本 / 元素 ID）
         agent.text_only_enforced = True
         # 4) 编号化纯文本观测 + 充分性门控：文本模型也能做空间指代
         obs = to.TextualObservation()
-        axp = getattr(getattr(agent, "perception", None), "ax_provider", None)
+        axp = getattr(
+            getattr(getattr(agent, "runtime", None), "perception", None)
+            or getattr(agent, "perception", None), "ax_provider", None)
         if axp:
             try:
                 from .perception import Observation
@@ -159,13 +176,36 @@ def apply(agent: Any, caps: dict, decision: AdaptiveDecision) -> dict:
     else:
         # 视觉模式：恢复视觉兜底与真实视频管线
         agent.text_only_enforced = False
-        agent.vision_backend = getattr(getattr(agent, "runtime", None), "vision", None)
-        if isinstance(getattr(agent, "video_pipeline", None), TextOnlyVideoGuard):
-            agent.video_pipeline = agent.video_pipeline.inner
+        vis = getattr(getattr(agent, "runtime", None), "vision", None)
+        if vis is not None and getattr(vis, "backend", None) is None:
+            backend = getattr(agent, "_stashed_vision_backend", None)
+            if backend is None and getattr(agent, "adaptive_config", None) is not None:
+                from .backends import make_vision_backend
+                backend = make_vision_backend(agent.adaptive_config)
+            if backend is not None:
+                vis.backend = backend
+                agent._stashed_vision_backend = backend
+        agent.vision_backend = vis
+        # 视觉模式不应残留纯文本编号定位器（避免审计看到幽灵视图）
+        agent.text_locator = to.TextLocator()
+        agent._text_observation_nodes = 0
+        # 逐层解包：历史版本可能残留嵌套护栏，只脱一层会留下幽灵 guard
+        vp = getattr(agent, "video_pipeline", None)
+        while isinstance(vp, TextOnlyVideoGuard):
+            vp = vp.inner
+        agent.video_pipeline = vp
+        decision.capabilities = _cap_fields(
+            mode, decision.probe, True, decision.stability, agent)
+        agent.adaptive_policy = decision.capabilities
     # 把混合控制器真实挂进 Runtime 主链路（不只是 agent 上的旁路对象）
     from .hybrid_runtime import attach
     from .hybrid_audit import audit_agent
-    attach(agent, decision)
+    old = getattr(agent, "hybrid", None)
+    prior = list(getattr(old, "events", []) or [])
+    nc = attach(agent, decision)
+    if prior:
+        nc.events = (prior + nc.events)[-128:]
+        nc._seq = max((int(e.get("seq", 0)) for e in nc.events), default=0)
     audit_agent(agent)
     caps.update(decision.capabilities)
     return caps
@@ -179,6 +219,7 @@ def build_adaptive(config: Any = None, mode: str = "auto", force: bool = False,
         config = CuaConfig.load()
     d = decide(config, force=force, requested=mode)
     a, caps = build_agent(config=config, **kw)
+    a.adaptive_config = config
     apply(a, caps, d)
     return a, caps, d
 

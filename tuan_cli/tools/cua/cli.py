@@ -33,6 +33,11 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--switch-drill", action="store_true",
+                    help="三端点往返热切换演练评测（本地真实 HTTP 服务）")
+    ap.add_argument("--adaptive-switch", default="",
+                    help="把当前 harness 热切换到指定模型并重新探测接线")
+    ap.add_argument("--base-url", default="", help="配合 --adaptive-switch 的端点")
     ap.add_argument("--text-only-eval", action="store_true",
                     help="纯文本编号路线真机评测（需 DISPLAY）")
     ap.add_argument("--hybrid-audit", action="store_true",
@@ -84,6 +89,18 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.switch_drill:
+        from .switch_drill import SwitchDrill
+        print(json.dumps(SwitchDrill().run().to_dict(), ensure_ascii=False, indent=2))
+        return 0
+    if a.adaptive_switch:
+        from . import adaptive, model_switch as _ms
+        a2, caps2, d0 = adaptive.build_adaptive(cfg, force=True)
+        r = _ms.switch(a2, caps2, cfg, model=a.adaptive_switch,
+                       base_url=a.base_url)
+        print(json.dumps({"initial": d0.to_dict(), "switch": r.to_dict()},
+                         ensure_ascii=False, indent=2))
+        return 0
     if a.text_only_eval:
         from .text_only_eval import TextOnlyEvalHarness
         print(json.dumps(TextOnlyEvalHarness().run().to_dict(),

@@ -46,7 +46,7 @@ class HybridAudit:
                     float(e.get("ts", time.time())), str(e.get("kind", "hybrid_event")),
                     str(e.get("mode", h.mode)), str(e.get("reason", "")),
                     {k: v for k, v in e.items()
-                     if k not in ("kind", "mode", "reason", "ts")}))
+                     if k not in ("kind", "mode", "reason", "ts", "seq")}))
             leaks = h.image_exits()
             out.append(AuditEvent(time.time(), "image_exit_scan", h.mode,
                                   "clean" if leaks.clean else "violation",
@@ -69,13 +69,14 @@ class HybridAudit:
         return out
 
     def query(self, kind: str = "", mode: str = "") -> list[dict]:
-        rows = [e.to_dict() for e in (self.events or self.collect())]
+        # 审计查询默认取最新快照，不返回挂接时的陈旧时间线
+        rows = [e.to_dict() for e in self.collect()]
         if kind: rows = [r for r in rows if r["kind"] == kind]
         if mode: rows = [r for r in rows if r["mode"] == mode]
         return rows
 
     def summary(self) -> dict:
-        rows = [e.to_dict() for e in (self.events or self.collect())]
+        rows = [e.to_dict() for e in self.collect()]
         by_kind: dict[str, int] = {}
         for r in rows: by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + 1
         h = self._hybrid()
@@ -89,13 +90,14 @@ class HybridAudit:
     def to_json(self, indent: int = 2) -> str:
         self.stats["exports"] += 1
         return json.dumps({"summary": self.summary(),
-                           "events": [e.to_dict() for e in (self.events or self.collect())]},
+                           "events": [e.to_dict() for e in self.events]},
                           ensure_ascii=False, indent=indent)
 
     def to_jsonl(self) -> str:
         self.stats["exports"] += 1
+        self.collect()
         return "\n".join(json.dumps(e.to_dict(), ensure_ascii=False)
-                         for e in (self.events or self.collect()))
+                         for e in self.events)
 
 def audit_agent(agent: Any) -> HybridAudit:
     """取（或创建）挂在 agent 上的审计器并刷新一次采集。"""

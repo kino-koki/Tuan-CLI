@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.5"
+CONTRACT_VERSION = "cua-api-1.7"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -23,18 +23,20 @@ MCP_TOOLS = ("cua_observe", "cua_run_task", "cua_act", "cua_stop",
              "cua_desktop_eval", "cua_diag",
              "cua_provider_smoke", "cua_packaging",
              "cua_vision_probe", "cua_adaptive", "cua_adaptive_smoke",
-             "cua_runtime_policy", "cua_hybrid_audit", "cua_text_only_eval")
+             "cua_runtime_policy", "cua_hybrid_audit", "cua_text_only_eval",
+             "cua_adaptive_switch", "cua_switch_drill")
 ACP_METHODS = ("initialize", "thread/start", "thread/list", "thread/archive",
                "turn/start", "turn/interrupt", "safety/preview", "status/read",
                "probe/run", "video/tokens", "desktop/eval", "contract/read", "diag/read",
                "vision/probe", "adaptive/build", "adaptive/smoke",
-               "runtime/policy", "hybrid/audit", "text-only/eval")
+               "runtime/policy", "hybrid/audit", "text-only/eval",
+               "adaptive/switch", "switch/drill")
 CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--override", "--eval", "--mcp", "--caps", "--contract", "--probe",
              "--video-tokens", "--desktop-eval", "--diag", "--audit", "--config",
              "--provider-smoke", "--packaging", "--vision-probe", "--adaptive",
              "--adaptive-smoke", "--runtime-policy", "--hybrid-audit",
-             "--text-only-eval")
+             "--text-only-eval", "--adaptive-switch", "--switch-drill")
 CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video",
                    "input_inject", "window_tree", "native_ax", "ocr",
                    "audio_capture", "h264_encode", "native_ax_tree",
@@ -87,7 +89,8 @@ def verify(agent: Any = None, caps: dict | None = None) -> dict:
     init = b.handle({"id": 0, "method": "initialize"})
     out["checks"]["acp_capabilities"] = all(
         k in init["result"]["agentCapabilities"]
-        for k in ("probe", "videoTokens", "desktopEval", "contract"))
+        for k in ("threads", "turns", "interrupt", "probe", "videoTokens",
+                  "desktopEval", "contract", "visionProbe", "adaptive"))
     for k, v in out["checks"].items():
         ok = v if isinstance(v, bool) else (v[0] if isinstance(v, tuple) else bool(v))
         if not ok: out["ok"] = False
@@ -118,6 +121,10 @@ COMPATIBILITY_BASELINES: dict[str, dict] = {
                     "capability_keys": 39},   # +混合审计工具/方法/开关
     "cua-api-1.5": {"mcp_tools": 26, "acp_methods": 19, "cli_flags": 24,
                     "capability_keys": 39},   # +纯文本闭环真机评测
+    "cua-api-1.6": {"mcp_tools": 27, "acp_methods": 20, "cli_flags": 25,
+                    "capability_keys": 39},   # +运行时模型热切换
+    "cua-api-1.7": {"mcp_tools": 28, "acp_methods": 21, "cli_flags": 26,
+                    "capability_keys": 39},   # +热切换演练评测
 }
 
 def compatibility(old: dict, new: dict | None = None) -> dict:
