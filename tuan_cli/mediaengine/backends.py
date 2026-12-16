@@ -13,17 +13,14 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import threading
-import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .pixels import (Frame, asset_from_frames, blend, resize, synth_frame,
-                     write_frames, write_png)
-from .types import BackendError, Interrupted, MediaAsset, ModelRef
+from .pixels import (Frame, blend, resize, synth_frame)
+from .types import BackendError, Interrupted, ModelRef
 
 ProgressFn = Callable[[int, int, str], None]
 CancelCheck = Callable[[], bool]

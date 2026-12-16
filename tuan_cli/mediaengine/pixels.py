@@ -7,12 +7,11 @@ from __future__ import annotations
 
 import hashlib
 import math
-import os
 import struct
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, List, Optional, Sequence, Tuple
+from typing import List, Sequence, Tuple
 
 
 @dataclass

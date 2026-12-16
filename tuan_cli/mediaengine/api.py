@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 from .engine import MediaEngine
 from .graph import diff_workflows, validate_workflow
 from .providers import ProviderRegistry, default_providers
-from .types import BackendError, Workflow, WorkflowError
+from .types import Workflow, WorkflowError
 
 
 class MediaEngineAPI:
