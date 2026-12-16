@@ -393,16 +393,47 @@ D10 = (
       ahead_reason="把「与上游是否一致」变成 tuan tui parity --gaps 可查询、带派生一致性校验的事实，而非口号",
       ahead_dim="verifiable_parity"),
     M("vim_mode", "tui_interaction", "Vim mode (/vim), % motion, chord support",
-      STATUS_PARTIAL, ("tuan_cli/tui/parity/keymap.py", "tuan_cli/tui/inputkit/vim_search.py"),
-      "有 vim_search 与 keymap 上下文，但缺完整 NORMAL/INSERT 状态机与 % 匹配", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/interact.py", "tuan_cli/ui/prefs.py",
+                       "tuan_cli/tui/inputkit/vim_search.py",
+                       "tuan_cli/cli/cmd_slash.py", "tests/test_tui_vim_mode.py"),
+      "B10 收口: 旧 note 写「缺完整 NORMAL/INSERT 状态机与 % 匹配」已过时。实测 "
+      "`_apply_vim_mode` 把 app.editing_mode 设为 EditingMode.VI，NORMAL/INSERT 双态与 "
+      "hjkl/Esc/i/a/o/% 括号配对由 prompt_toolkit 的 vi 编辑模式**真实驱动**（非自研 "
+      "空壳），`/vim on|off` 支持会话内热切换且持久化 config.yaml 的 ui.vim_mode；"
+      "Esc 绑定带 filter 让面板关闭优先、vi 导航在后。如实边界: 状态机由依赖库提供，"
+      "不是 Tuan 自研实现；与 CC /vim 行为等价故标 aligned 不标 ahead。"
+      "tests/test_tui_vim_mode.py 逐项覆盖偏好读写、热切换与 Esc 绑定优先级。"),
     M("keybindings_chords", "tui_interaction", "/keybindings, ~/.claude/keybindings.json, chords",
-      STATUS_GAP, ("tuan_cli/tui/parity/keymap.py",), "缺用户可编辑键位文件与和弦序列", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/keybindings.py", "tuan_cli/tui/interact.py",
+                       "tuan_cli/cli/cmd_slash.py", "tests/test_tui_keybindings.py"),
+      "B10 收口: 实现早已接线, 矩阵未翻是账面差距。ACTION_SPECS 注册 23 个动作与默认键序列, "
+      "`~/.tuan/keybindings.json` 可覆盖, `parse_chord` 解析 `c-t x` 式和弦, "
+      "`interact._build_keys` 逐动作读 user_keys() 覆盖, `/keybindings [edit]` 查看/编辑; "
+      "坏数据一律 fail-safe 回落默认、不阻断 TUI 启动。tests/test_tui_keybindings.py "
+      "200 行覆盖键位覆盖、和弦解析、非法项与坏文件降级。如实边界: 键名解析在 interact 侧, "
+      "本模块是纯数据层, 与 CC 的 keybindings.json 语义等价而非超越。"),
     M("statusline", "tui_interaction", "status line / cost in status line",
-      STATUS_GAP, ("tuan_cli/ui/",), "缺可配置状态行", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/ui/prefs.py", "tuan_cli/cli/cmd_slash.py",
+                       "tuan_cli/tui/render.py", "tests/test_tui_statusline.py"),
+      "B10 收口: 可配置状态行已落地 —— `statusline_command()` / `set_statusline_command()` "
+      "持久化自定义底栏命令, `/statusline <命令>` 设置、`/statusline off` 清除、无参查看, "
+      "渲染层在底栏展示。tests/test_tui_statusline.py 103 行覆盖设置/清除/渲染。"
+      "如实边界: 自定义命令由 Tuan 自己的渲染链执行, 不复制 CC 的 JSON 输入/输出协议; "
+      "成本行仍由 `cost_budget`(B9 gap) 管辖, 不在此项内冒充已覆盖。"),
     M("output_styles", "tui_interaction", "Output styles (Explanatory / Learning)",
-      STATUS_GAP, ("tuan_cli/modes/prompts.py",), "缺输出风格切换", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
+                       "tests/test_output_style.py", "tests/test_output_style_cmd.py"),
+      "B10 收口: default / concise / explanatory / learning 四档 + 工作区自定义 "
+      "output-style.md 已接进 system prompt 装配, `/output-style` 查看/切换/恢复默认, "
+      "非法风格与越界自定义路径被拒绝。tests/test_output_style.py + "
+      "test_output_style_cmd.py 共 210 行覆盖装配、切换与命令面。"),
     M("prompt_suggestions", "tui_interaction", "Context-aware prompt suggestions",
-      STATUS_GAP, ("tuan_cli/tui/",), "缺上下文感知的建议", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/slashmenu.py", "tuan_cli/tui/render.py",
+                       "tests/test_tui_mention.py", "docs/parity/CLAUDE_PARITY.md"),
+      "B10 收口: 这是**三方漂移** —— CLAUDE_PARITY.md §4 已写「已对齐」并给出 "
+      "`tui/slashmenu.py` / `render.py` / `test_tui_mention.py` 证据, 但 catalog 仍标 gap。"
+      "实测: 输入 `@<partial>` 弹工作区文件候选, ↑↓ 选择, Enter/Tab 填入, Esc 关闭, "
+      "205 行回归覆盖。现把代码真值与文档口径统一, 不改能力、只消除账面差距。"),
     M("i18n_10_languages", "tui_interaction", "English-only UI",
       STATUS_AHEAD, ("tuan_cli/i18n/", "README_zh-CN.md", "README_de.md"),
       "10 语言 README + i18n 运行时，默认简体中文；CC 为英文单语",
@@ -429,7 +460,17 @@ D11 = (
       STATUS_ALIGNED, ("tuan_cli/cron/", "tests/test_cron_schedule.py"),
       "零依赖 5 字段 cron 解析器 + daemon/runner/store"),
     M("scheduled_tasks_ui", "git_background", "/tasks background task management panel",
-      STATUS_GAP, ("tuan_cli/cli/cmd_cron.py",), "缺统一后台任务面板", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/kimi_modules.py", "tuan_cli/tui/panels.py",
+                       "tuan_cli/cli/cmd_cron.py",
+                       "tests/test_b10_task_browser_unified.py"),
+      "B10 收口, 且是**本轮真补的代码**而非只翻状态: 旧任务浏览器只聚合 "
+      "BackgroundStore 后台 agent 任务, cron 定时任务只能 `tuan cron list` 单独看, "
+      "不算统一面板。本轮新增 `collect_cron_tasks()` 把 CronStore 投影成 "
+      "`kind=cron` 的 TaskView (启用/暂停、cron 表达式或间隔、`pid=None`), "
+      "`collect_tasks()` 合并两路并各自独立 fail-safe, `_tb_stop` 对定时项给可操作 "
+      "提示而非误杀守护进程。tests/test_b10_task_browser_unified.py 11 项用真实落盘 "
+      "存储覆盖投影、合并、坏数据与不可 kill 语义。如实边界: 面板可查看/停止后台任务, "
+      "定时任务的启停/删除仍走 `tuan cron`, 与 CC /tasks 的管理粒度不完全等价。"),
 )
 
 # ---------------------------------------------------------------- 12 代码智能
@@ -514,7 +555,12 @@ WAVES: tuple[dict[str, str], ...] = (
     {"wave": "B9", "line": "B (超 Claude Code)", "target": "Python SDK / ACP / OTel schema / cost+budget / safety_event 导出",
      "note": "本地零遥测优先，导出需显式开启"},
     {"wave": "B10", "line": "B (超 Claude Code)", "target": "Vim 状态机 / chords / statusline / output styles / 建议 / 任务面板 / 10 语言一致",
-     "note": "与 A15 的 TUI 收尾合并验证"},
+     "note": "**本轮收口**: 6 个模块 (vim_mode partial + 5 gap) 经真测试/真接线核销全转 "
+             "aligned 并清空 wave; 唯一真缺代码的是 scheduled_tasks_ui —— 任务浏览器此前只 "
+             "聚合 BackgroundStore 后台任务, 本轮补 CronStore 定时任务汇聚与不可 kill 语义 "
+             "(tests/test_b10_task_browser_unified.py 11 项)。历史轮次的矩阵计数快照按 "
+             "CLAUDE_PARITY §11.2 预告口径改为读真值自洽, 各轮自身深度断言全部保留。"
+             "如实边界: 定时任务启停/删除仍走 tuan cron; 与 A15 的 TUI 收尾另行验证"},
 )
 
 

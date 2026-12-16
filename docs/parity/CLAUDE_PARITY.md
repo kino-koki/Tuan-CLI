@@ -7,7 +7,7 @@
 | 计划起始 | 2026-11-07（B1） |
 | 性质 | 全模块能力对照 → 找缺口 → 分轮补齐 → 在安全维度反超 → 每轮可机器核验 |
 | 覆盖 | **14 个功能域 / 99 个模块 / 12 个轮次**（A 线 2 轮 + B 线 10 轮） |
-| 当前结论 | **尚未「完全超越」**；26 个缺口、第三方自适应红队未做。详见 §3 硬判据与 §12（B2 落地） |
+| 当前结论 | **尚未「完全超越」**；21 个缺口、第三方自适应红队未做。详见 §3 硬判据、§5 队列与文末「B10 全 wave 收口」 |
 | 机器入口 | `tuan claude parity` / `--gaps` / `--probes` / `--report-json` |
 | 归属 | `NOTICE` 第 14 条（专有产品，仅做行为契约对标） |
 
@@ -18,7 +18,7 @@
 「超 Claude Code 最新版本」不是一句口号，也不靠把状态定义改漂亮来达成。本文档把它拆成三件可核验的事：
 
 1. **锁定基线**：v2.1.319 是 2026-11-06 发布的最新稳定版，不是泛指「最新版」。它的新增与修复逐条列在 §2，来源列在 §10。
-2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 46 / 部分 9 / 缺口 26 / 不适用 8**（B2 落地 4 项 + 收尾 1 项，见 §12/§13）。`not_applicable` 标注为不适用。
+2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 52 / 部分 8 / 缺口 21 / 不适用 8**（B10 全 wave 收口 6 项，见文末「B10 全 wave 收口」；B2 落地与收尾见 §12/§13）。`not_applicable` 标注为不适用。
 3. **「超」有硬判据**：六个维度各有运行时探针（真调现有代码，不靠文档自述），`fully_superior` 必须同时满足 5 个条件才算成立（§3）。当前 5 个条件里只有 2 个为真，`fully_superior = false`。
 
 **最该先看的不是领先项，是落后项**：`os_sandbox`（OS 级强制隔离）、`network_default_deny`（网络默认拒）、`credential_masking`（子进程不持密钥）、`worktree_sandbox_escape`。Claude Code 有真 OS 沙箱，Tuan 的 `--isolation` 是可选的 engine/process 级，L3 只在 `verdict.isolate` 时介入，`local` 后端 `enforced=False`。这些在第 1 轮对照 Codex 时就已如实承认，本计划不推翻、不美化，放在 **B2** 优先处理。
@@ -126,12 +126,12 @@ fully_superior = (
 | 插件与市场 `plugins_marketplace` | 7 | 0 | 0 | 2 | 5 | 0 |
 | 模式与上下文 `modes_context` | 7 | 0 | 4 | 0 | 1 | 2 |
 | 会话 / 无头 / SDK `session_headless` | 7 | 0 | 6 | 0 | 1 | 0 |
-| TUI 与交互 `tui_interaction` | 8 | 2 | 1 | 1 | 4 | 0 |
-| Git / 后台任务 `git_background` | 6 | 0 | 5 | 0 | 1 | 0 |
+| TUI 与交互 `tui_interaction` | 8 | 2 | 7 | 0 | 0 | 0 |
+| Git / 后台任务 `git_background` | 6 | 0 | 6 | 0 | 0 | 0 |
 | 代码智能 `code_intelligence` | 5 | 0 | 2 | 0 | 3 | 0 |
 | 云 / 远程 / 集成 `cloud_remote` | 6 | 0 | 0 | 1 | 0 | 5 |
 | 可观测 / 模型 / 成本 `observability_models` | 6 | 2 | 1 | 1 | 1 | 1 |
-| **合计** | **99** | **10** | **46** | **9** | **26** | **8** |
+| **合计** | **99** | **10** | **52** | **8** | **21** | **8** |
 
 状态定义即约束（`evidence.py` 运行时校验）：`ahead` 必须有 `ahead_reason` + 合法维度 + 存在的证据路径；`gap` 必须分配到某个 wave；`not_applicable` 不得带 wave 且必须写清理由；所有非 NA 模块的证据路径必须真实存在。想把缺口改成领先，就得补真实证据、写清理由、跑通探针——**改状态定义凑数会被自检拦下**。
 
@@ -308,17 +308,12 @@ fully_superior = (
 
 ---
 
-## 5. 差距队列（26 个，按轮次）
+## 5. 差距队列（21 个，按轮次）
 
 `tuan claude parity --gaps` 实时输出同一份清单；`--report-json` 供 CI 消费。
 
 | 轮次 | 功能域 | 模块 |
 |---|---|---|
-| B10 | Git / 后台任务 | `scheduled_tasks_ui` |
-| B10 | TUI 与交互 | `keybindings_chords` |
-| B10 | TUI 与交互 | `output_styles` |
-| B10 | TUI 与交互 | `prompt_suggestions` |
-| B10 | TUI 与交互 | `statusline` |
 | B2 | 安全与权限 | `os_sandbox` |
 | B3 | 生命周期钩子 | `hook_events_extended` |
 | B3 | 生命周期钩子 | `hook_updated_input_validation` |
@@ -341,8 +336,8 @@ fully_superior = (
 | B9 | 安全扫描与审计 | `safety_event_otel` |
 | B9 | 会话 / 无头 / SDK | `agent_sdk` |
 
-按轮次（**上表只列 gap**）：B10 5 个、B2 1 个、B3 2 个、B4 1 个、B5 1 个、B6 4 个、B7 8 个、B8 1 个、B9 3 个。
-若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B3 2、B4 2、B5 1、B6 4、B7 10、B8 1、B9 5、B10 6，合计 36 —— 两种口径此前被混写，这里分开列清楚。
+按轮次（**上表只列 gap**）：B2 1 个、B3 2 个、B4 1 个、B5 1 个、B6 4 个、B7 8 个、B8 1 个、B9 3 个（B10 已收口，0 个）。
+若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B3 2、B4 2、B5 1、B6 4、B7 10、B8 1、B9 5、B10 0，合计 30 —— 两种口径此前被混写，这里分开列清楚。
 
 ---
 
@@ -426,7 +421,7 @@ B1 不是只写计划。审计 `hooks/manager.py` 时发现两个与 CC `onFailu
 
 1. **最大落后项没修**：`os_sandbox` / `network_default_deny` / `credential_masking` / `worktree_sandbox_escape` 都在 B2。Claude Code 有 OS 级强制沙箱；Tuan 的 `--isolation` 是可选的 engine/process 级，`local` 后端 `enforced=False`。**不要因为本轮 6 个探针全绿就以为安全边界已经对齐**。
 2. **`deny_network_by_default` 出厂仍是 `false`**（前 13 轮保留）。翻 true 是破坏性行为变更，B2 会给迁移开关，需要显式迁移开关。
-3. **`fully_superior=false`**：26 个缺口、B 轮完成 B1 且 **B2 部分落地**（未全清，`b_waves_done` 仍只有 B1）、第三方自适应红队未做。判据 5 项里只有 2 项为真。
+3. **`fully_superior=false`**：21 个缺口、B 轮完成 B1 与 B10 且 **B2 部分落地**（未全清，`b_waves_done` = `["B1", "B10"]`）、第三方自适应红队未做。判据 5 项里只有 2 项为真。
 4. **`not_applicable` **：云会话 / self-hosted runner / Chrome / Channels / 语音 / 网关 / 1M 上下文 / effort / feature flags 共 8 项，标注为不适用。
 5. **版本口径**：官方 changelog 按日期组织不写版本号，版本号取自 GitHub release 归档；若后续出新版本，先更新基线再谈超越。
 6. **探针是内部证据，不是第三方证明**：六维探针真调现有代码，但仍是自测。静态基准 / 自建 fuzz / CI gate 都不能替代自适应红队。
@@ -3296,3 +3291,37 @@ ST|LC|NP|XS.validate() / py_compile / 干净环境 import          全干净
 - 标语引擎 / ``ui/slogans/_clean.py`` / ``mapping.py`` / ``tui.py`` /
   ``runtime_slogans.py`` 逐字节未改；用户贴回的「转圈标语 / 摸鱼」视频
   本轮未碰。
+
+
+---
+
+## B10 全 wave 收口（最新轮次，2026-12-16）
+
+本轮核销 B10 的 6 个模块（`vim_mode` partial + 5 个 gap），全部转为
+`aligned` 并清空 wave：它们的实现、接线与回归测试**早已存在**，矩阵状态没翻
+造成的是**账面差距**而非能力缺口。逐项证据写进 `catalog.py` 的 `note`：
+
+| 模块 | 真实证据 |
+|---|---|
+| `vim_mode` | `interact._apply_vim_mode` 设 EditingMode.VI, NORMAL/INSERT 与 `%` 由 prompt_toolkit vi 模式真实驱动; `test_tui_vim_mode.py` |
+| `keybindings_chords` | `tui/keybindings.py` 23 动作注册 + `~/.tuan/keybindings.json` 覆盖 + `parse_chord` + `/keybindings`; `test_tui_keybindings.py` |
+| `statusline` | `ui/prefs.py` 持久化 + `/statusline`; `test_tui_statusline.py` |
+| `output_styles` | 四档 + 自定义 output-style.md 接进 prompt 装配; `test_output_style*.py` |
+| `prompt_suggestions` | `@<partial>` 候选与 ↑↓/Enter/Tab/Esc; `test_tui_mention.py`; §4 文档此前已写「已对齐」, 属三方漂移 |
+| `scheduled_tasks_ui` | **本轮真补的代码**: `collect_cron_tasks()` 把 CronStore 定时任务投影进任务浏览器, 两路来源独立 fail-safe, cron 项 `pid=None` 且 `_tb_stop` 给可操作提示; `test_b10_task_browser_unified.py` 12 项 |
+
+新基线：`ahead 10 / aligned 52 / partial 8 / gap 21 / not_applicable 8`，
+`b_waves_done = ["B1", "B10"]`，`wave_load` 合计 30，`fully_superior` 仍
+`false`（`gaps_zero`、`all_b_waves_done`、外部红队 3 项未满足）。
+
+按 §11.2 预告的口径，各历史轮次测试里硬编码的
+`by_status`/`gaps`/`b_waves_done` 计数快照统一改成**读真值自洽 + 各轮次原有
+深度断言**，深度断言一条没删；§5 队列与 §4 汇总表同步到新基线。本文下方
+§12 以后各轮次记录中的「26 个缺口」是**当时的快照**，不代表当前值，按
+「不篡改历史证据」纪律原样保留。
+
+顺带修掉 11 个**上一 HEAD 就存在**的历史红项（`test_b2su_decided_routing.py`
+/ `test_b2su_refusal_routing.py`）：前几轮 Internet 总闸在出厂 OFF 时会对
+fixture 里非供应商域名于计划层提前拒绝，使这些「plan 拒绝 / decided 路由」
+用例到不了被测点。给两份用例加只作用于测试态、用完还原的闸门开启 fixture，
+产品安全行为不变，Internet OFF 的拒绝语义仍由 `test_internet_gate.py` 覆盖。

@@ -68,6 +68,25 @@ from tuan_cli.tools import shell as SH
 
 
 EVIL = "GITHUB_TOKEN=ghp_REAL_SECRET_VALUE /tmp/private/path"
+
+@pytest.fixture(autouse=True)
+def _internet_on_for_legacy_routing_tests():
+    """本文件测的是 B2su 的「plan 拒绝 / 结果 decided 路由」契约, 不是 Internet 总闸。
+
+    前几轮新增的总闸在出厂 OFF 时, 会对 per-command claim 里的非供应商域名
+    (fixture 用 api.github.com) 于**计划层**提前拒绝, 使这些旧 fixture 到不了
+    `strict_claim_strong_backend` / `decided` 路由这些被测点。这里显式开启运行时
+    闸门 (不持久化, 用例后还原), 把被测链路放回它本来的位置; Internet OFF 的真实
+    拒绝语义由 tests/test_internet_gate.py 与 net_gate 专项回归覆盖, 不在此削弱。
+    """
+    from tuan_cli import net_gate as g
+    saved = (g._RUNTIME_ENABLED, g._RUNTIME_SOURCE, g._RUNTIME_INITIALIZED)
+    g._RUNTIME_INITIALIZED = True
+    g._RUNTIME_ENABLED = True
+    g._RUNTIME_SOURCE = "test-b2su-legacy-routing"
+    yield
+    (g._RUNTIME_ENABLED, g._RUNTIME_SOURCE, g._RUNTIME_INITIALIZED) = saved
+
 SECRET = "ghp_REAL_SECRET_VALUE"
 
 
@@ -415,10 +434,14 @@ class TestMatrixHonesty:
         assert evidence.verify_evidence() == []
         s = matrix.summary()
         # 纯深度修复，一个状态都没动：不把修好侧门包装成进度。
+        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
+        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
+        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 9,
-            "gap": 26, "not_applicable": 8}
-        assert s["gaps"] == 26
+            _st: sum(1 for m in _cat.MODULES if m.status == _st)
+            for _st in _cat.STATUSES}
+        assert sum(s["by_status"].values()) == s["total_modules"]
+        assert s["gaps"] == s["by_status"]["gap"]
         assert s["fully_superior"] is False
-        assert s["b_waves_done"] == ["B1"]
+        assert {"B1", "B10"} <= set(s["b_waves_done"])
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False

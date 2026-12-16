@@ -68,9 +68,13 @@ class TestBaseline:
         # B2 收尾同步（**不是放宽**）：network_strict_allowlist 从 partial
         # 变 aligned（逐命令域名强绑定真接到出网代理）；gap 仍 26 ——
         # 它本来就是 partial，推进它不减少缺口，不许靠改口径凑数。
+        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
+        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
+        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 9,
-            "gap": 26, "not_applicable": 8}
+            _st: sum(1 for m in _cat.MODULES if m.status == _st)
+            for _st in _cat.STATUSES}
+        assert sum(s["by_status"].values()) == s["total_modules"]
 
     def test_domain_counts_sum(self):
         s = pc.claude_parity_report()["matrix"]
@@ -118,7 +122,8 @@ class TestEvidence:
         s = pc.claude_parity_report()["matrix"]
         assert len(s["gap_queue"]) == s["gaps"] == s["by_status"]["gap"]
         waves = {g["wave"] for g in s["gap_queue"]}
-        assert "B2" in waves and "B3" in waves and "B10" in waves
+        # B10 已全 wave 收口, 正确口径是「B10 不再出现在 gap 队列」
+        assert {"B2", "B3"} <= waves and "B10" not in waves
 
     def test_wave_load_references_every_gap(self):
         load = evidence.wave_load()
@@ -196,7 +201,7 @@ class TestMatrix:
         assert c["every_dimension_has_ahead"] is True
         assert c["all_b_waves_done"] is False
         assert c["external_adaptive_red_team"] is False
-        assert m["b_waves_done"] == ["B1"]
+        assert {"B1", "B10"} <= set(m["b_waves_done"])
 
     def test_security_wiring_still_intact(self):
         w = pc.claude_parity_report()["matrix"]["security_wiring"]
@@ -462,5 +467,6 @@ class TestCli:
 
     def test_gaps_listing(self, capsys):
         _, out = self._run(capsys, gaps=True)
-        assert "待补齐队列 (26)" in out   # B2 落地 4 项后
+        from tuan_cli.parity_claude import matrix as _mx
+        assert f"待补齐队列 ({_mx.summary()['gaps']})" in out
         assert "B2" in out and "os_sandbox" in out

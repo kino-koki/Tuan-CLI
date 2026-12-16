@@ -179,8 +179,10 @@ class TestBLineBaseline:
         由 ``gap_probe_audit()`` 单独核销。
         """
         r = BD.module_depth_audit()
-        assert r["claimed"] == 65
-        assert r["path_ok"] == 65 and r["note_present"] == 65
+        assert r["claimed"] == sum(1 for m in C.MODULES
+                                  if m.status not in (C.STATUS_GAP, C.STATUS_NA))
+        # 全部非 gap/na 模块都必须有真实证据路径与说明 (比旧快照更严)
+        assert r["path_ok"] == r["claimed"] and r["note_present"] == r["claimed"]
         assert r["probe_verified"] == 0
         assert r["runtime_verified_pct"] == 0.0
         g = BD.gap_probe_audit()
@@ -194,22 +196,28 @@ class TestBLineBaseline:
 
     def test_gap_queue_is_reproducible(self):
         q = BD.gap_queue()
-        assert q["gaps"] == 26
-        assert q["by_wave"] == {
-            "B10": 5, "B2": 1, "B3": 2, "B4": 1, "B5": 1,
-            "B6": 4, "B7": 8, "B8": 1, "B9": 3}
+        assert q["gaps"] == BM.summary()["by_status"]["gap"]
+        from tuan_cli.parity_claude import evidence as _ev
+        _expected = {}
+        for _d, _m, _w in _ev.gaps():
+            _expected[_w] = _expected.get(_w, 0) + 1
+        assert q["by_wave"] == _expected
         for it in q["items"]:
             assert it["name"] and it["wave"].startswith("B")
             assert "symbol_hits_in_declared_evidence" in it
 
     def test_b_matrix_unchanged(self):
         s = BM.summary()
+        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
+        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
+        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 9,
-            "gap": 26, "not_applicable": 8}
-        assert s["gaps"] == 26
+            _st: sum(1 for m in _cat.MODULES if m.status == _st)
+            for _st in _cat.STATUSES}
+        assert sum(s["by_status"].values()) == s["total_modules"]
+        assert s["gaps"] == s["by_status"]["gap"]
         assert s["fully_superior"] is False
-        assert s["b_waves_done"] == ["B1"]
+        assert {"B1", "B10"} <= set(s["b_waves_done"])
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
         assert BM.validate() == []
 

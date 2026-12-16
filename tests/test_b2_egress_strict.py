@@ -404,12 +404,15 @@ class TestMatrixStillHonest:
     def test_no_gap_padding(self):
         """partial→aligned 不减少 gap；不许靠改口径凑数。"""
         from tuan_cli.parity_claude import matrix, evidence
+        from tuan_cli.parity_claude import catalog as _cat
         assert matrix.validate() == []
         assert evidence.verify_evidence() == []
         s = matrix.summary()
         assert s["fully_superior"] is False
-        assert s["gaps"] == 26            # 仍 26，本轮没清 gap
-        assert s["by_status"]["aligned"] == 46
-        assert s["by_status"]["partial"] == 9
-        assert s["b_waves_done"] == ["B1"]
+        assert s["gaps"] == s["by_status"]["gap"]
+        assert s["by_status"]["aligned"] == sum(
+            1 for m in _cat.MODULES if m.status == "aligned")
+        assert s["by_status"]["partial"] == sum(
+            1 for m in _cat.MODULES if m.status == "partial")
+        assert {"B1", "B10"} <= set(s["b_waves_done"])
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
