@@ -456,6 +456,10 @@ def register_kernel_models(sub: Any) -> None:
     pe.add_argument("path", nargs="?", default=".", help="插件目录")
     pe.add_argument("--json", action="store_true")
     pe.set_defaults(ecosystem_cmd="plugin-eval")
+    ed = esub.add_parser("dropins", help="组织级下发: 状态 / 显式装载 (sha256 固定)")
+    ed.add_argument("--apply", action="store_true", help="校验并装载到 ~/.tuan/dropins")
+    ed.add_argument("--json", action="store_true", help="结构化输出")
+    ed.set_defaults(ecosystem_cmd="dropins")
     p.set_defaults(func="cmd_ecosystem")
 
     p = sub.add_parser("hooks", help="用户级 Hooks: 在工具执行前/后挂载自己的脚本")

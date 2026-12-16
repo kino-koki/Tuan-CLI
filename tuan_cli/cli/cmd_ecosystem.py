@@ -475,9 +475,32 @@ def _cmd_plugin_eval(args: Any) -> int:
     return 0 if res["ok"] else 1
 
 
+def _cmd_dropins(args: Any) -> int:
+    """`tuan ecosystem dropins` —— 组织级下发状态 / 显式装载。"""
+    from ..config.managed_dropins import ManagedDropins
+    from ..config.loader import home_dir
+    client = ManagedDropins(Path(home_dir()))
+    if getattr(args, "apply", False):
+        res = client.apply()
+        _json_out(res) if getattr(args, "json", False) else console.print(
+            f"dropins: applied={res['applied']} revoked={res['revoked']} "
+            f"rejected={res['rejected']}")
+        return 0 if res["ok"] else 1
+    st = client.status()
+    _json_out(st) if getattr(args, "json", False) else (
+        console.print(f"managed dropins: sources={len(st['sources'])} "
+                      f"discovered={st['dropins']} rejected={st['rejected']} "
+                      f"locked={len(st['locked'])}"),
+        [console.print(f"  {r['org']}/{r['name']} {r['status']} "
+                       f"{r['reason']}") for r in st["records"]])
+    return 0
+
+
 def cmd_ecosystem(args: Any) -> int:
     """tuan ecosystem 分发器。"""
     action = getattr(args, "ecosystem_cmd", None) or "scan"
+    if action == "dropins":
+        return _cmd_dropins(args)
     if action == "marketplace":
         return _cmd_marketplace(args)
     if action == "plugin-init":

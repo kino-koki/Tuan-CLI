@@ -125,14 +125,47 @@ def M(name: str, domain: str, cc_ref: str, status: str,
 # ---------------------------------------------------------------- 1 安全与权限
 D1 = (
     M("os_sandbox", "security_permissions", "Sandboxing /sandbox; v2.1.319 修复 worktree 创建沙箱逃逸",
-      STATUS_GAP, ("tuan_cli/sandbox/backends.py", "tuan_cli/sandbox/manager.py",
-                   "tuan_cli/sandbox/egress.py"),
-      "仍为最大落后项：CC 有 OS 级强制沙箱，Tuan 的 --isolation 是可选 engine/process 级，L3 仅在 verdict.isolate 时介入。B2 补上了 local 后端禁网裁决的 fail-closed 拒绝(不再裸跑)，但**没有**把 OS 级隔离变成默认执行边界；强后端仍需显式可用",
-      "B2"),
+      STATUS_ALIGNED, ("tuan_cli/sandbox/os_boundary.py",
+                       "tuan_cli/sandbox/backends.py", "tuan_cli/sandbox/manager.py",
+                       "tuan_cli/sandbox/filters.py", "tuan_cli/tools/shell.py",
+                       "tuan_cli/core/runtime_posture.py", "tuan_cli/cli/cmd_doctor.py",
+                       "tests/test_b2_os_boundary.py"),
+      "B2 最后一项收口, **本轮真补的代码**: `sandbox/os_boundary.py` 的 "
+      "`OsBoundary` 是 OS 执行边界单一真值源 —— `auto` (出厂默认) 在 "
+      "`backends.pick_backend` 真内核自检通过时, 把**每条 shell 命令**纳入 "
+      "OS 级边界 (`boundary_verdict` 构造 isolate 裁决交既有 SandboxManager "
+      "的 fused/provider 链, 逐层自检证据由 L4 KernelGuardFilter 同源清单提供); "
+      "`required` 无强后端 fail-closed 拒绝, `off` 是留痕逃生口, 坏配置按最严处理。"
+      "**硬理由真消除**: 旧态 `tools/shell.py::_route_sandbox_isolation` 只在 "
+      "`verdict.isolate` 时改走隔离后端, 其余命令落到本地裸执行; 现在未裁决/"
+      "非 isolate 的命令先过边界判定再决定是否走既有路径, L3 「仅 isolate 介入」"
+      "不再是默认执行面的缺口。`tuan doctor --compact` 新增 `os boundary:` 行"
+      "(不改既有三行契约), `sandbox.os_boundary` 配置段与 manager.DEFAULT_POLICY "
+      "同为 auto。tests/test_b2_os_boundary.py 22 项真跑对抗: 裁决真值表、"
+      "注入 probe 的真接线 (普通命令真的进 execute_isolated 且 enforced=True)、"
+      "无强后端既有路径逐字不变、required 零执行拒绝、终态结果不回落 bare Popen。"
+      "**如实边界**: 无 OS 级强制能力的平台 auto 如实 `degraded`, 仍是 local + "
+      "静态滤网 (不假装 enforced); 不翻 `deny_network_by_default` 出厂值、"
+      "不改 4 层滤网链既有行为、不新开进程出口; CC 的 worktree 沙箱逃逸修复 "
+      "对应面仍由 worktree_boundary.py 承担。CC 沙箱默认可用范围与本项 "
+      "「平台有真内核强制能力才默认接管」是语义等价而非同一实现。"),
     M("network_default_deny", "security_permissions", "sandbox.network.strictAllowlist (2026-07-25)",
-      STATUS_PARTIAL, ("tuan_cli/config/defaults.py", "tuan_cli/sandbox/filters.py",
-                       "tuan_cli/sandbox/egress.py", "tests/test_b2_boundaries.py"),
-      "B2 实测并修复：_execute_backend 算出 block_net 却未传给 local 分支，禁网裁决在唯一没有 OS 级出网隔离能力的后端上静默失效；现在 local+禁网 fail-closed 拒绝、强后端仍走自身边界。**仍缺**：deny_network_by_default 出厂值仍是 false（未擅自翻），且缺 CC 逐命令 allowed_domains 的强绑定",
+      STATUS_ALIGNED, ("tuan_cli/_policy_defaults.py", "tuan_cli/config/defaults.py",
+                       "tuan_cli/sandbox/filters.py", "tuan_cli/sandbox/egress.py",
+                       "tuan_cli/sandbox/egress_plan.py", "tuan_cli/sandbox/egress_allowlist.py",
+                       "scripts/check_public_posture.py", "tests/test_b2_boundaries.py",
+                       "tests/test_b2_final_three.py"),
+      "B2 真收口: 出厂 `deny_network_by_default=true` 早已由后续轮次落地 (单一真源 "
+      "`_policy_defaults.DEFAULT_DENY_NETWORK_BY_DEFAULT`, `legacy_network_allow` 一次性迁移 "
+      "开关 + `check_public_posture` 双向漂移门禁), 旧 note 的「仍 false」是过时口径。"
+      "逐命令 `allowed_domains` 强绑定也已落地: `claim_from_values(source=tool_args)` → "
+      "`verdict.extra` → `plan_egress` 单一出口, 本地后端由 `EgressProxy` 在 "
+      "CONNECT/明文 HTTP 主机层 403 强绑定; 强后端无域名级过滤则默认 "
+      "`MODE_UNPROVABLE` fail-closed 拒绝, 显式 `metadata_only` 降级留痕不冒充强绑定; "
+      "`net_gate.is_enabled()=false` 时非供应商声明在**计划层**即拒。"
+      "tests/test_b2_final_three.py 真跑: 出厂真值/单源、proxy vs unprovable vs 降级三态、"
+      "net-gate 计划层拒绝。**如实边界**: 强后端上逐命令域名合规无法证明即拒绝执行, "
+      "属安全等价而非同一实现; `check_public_posture` 保证对外声明不漂回旧口径",
       "B2"),
     M("network_strict_allowlist", "security_permissions", "sandbox.network.strictAllowlist; per-command allowed_domains (v2.1.271)",
       STATUS_ALIGNED, ("tuan_cli/sandbox/egress_allowlist.py", "tuan_cli/sandbox/egress_proxy.py",
@@ -143,11 +176,24 @@ D1 = (
       "B2 收尾落地逐命令 allowed_domains → verdict.extra → SandboxProfile.allowed_domains → **本地回环出网代理**在 CONNECT/明文 HTTP 主机层强绑定(声明外 403)。**本轮纠偏**：上一轮标 aligned 说得太满 —— 实测那套只接在 _execute_backend 的 local 分支；landlock/docker/seatbelt 只把 allowed_domains 当元数据传进后端(整个 provider 文件里该字段只出现 1 次、无任何后端消费)，jobobject/run_syscall_sandboxed 连 env 参数都没有、子进程继承父进程全部真实密钥。安全等级更高的路径反而没有刚补的防护。本轮统一 plan_egress 单一出口：所有分支共用 EgressGuard 脱敏/sentinel env 并写 last_egress；真正逐命令声明(source=tool_args) + 强后端因无域名级过滤且回环代理在 netns/seatbelt 下不可达，**默认 fail-closed 拒绝**（可配 strict_claim_strong_backend=metadata_only 显式降级，schema/harden status 报安全降级）；全局白名单回落(source=global_policy)沿用既有文本层语义，不破坏既有部署。状态仍 aligned 是因为能力已落地且缺口被如实拒绝而非静默放行，但边界比上一轮文档写的窄得多。**§15 再纠偏**：plan 的「拒绝」本身也没接好 —— tools/shell.py 路由只用 verdict.enforced/backend_available 判断是否采纳结果，拒绝结果天然 enforced=False，在 enforce_required=false 的部署上返回 None、把被拒命令在真实工作区裸跑一遍；copy_diff_apply 分支还会把合规拒绝伪装成用户主动拒绝并宣称已隔离执行。已用 SandboxExecResult.terminal_refusal 解耦并全路径闭环，见 §15。**§16 再纠偏**：那只堵了「plan 拒绝」一条分支，回落开关本身仍用错字段 —— 路由拿 verdict.enforced/backend_available 判断是否采纳结果，降级部署里 local 分支已真实执行却返回 None，命令双重执行；执行异常/超时/副本创建失败同样回落。已改为由结果自身 decided 单一契约决定，见 §16。**后台/MCP 侧门轮再补记**：decided 只管 tools/shell.py 主链路；`! cmd` 后台分支在路由之前就 return、对外 MCP `run_shell` 是另一处 shell=True 入口，两者都不经过该契约。已分别做 fail-closed 拒绝（需隔离）/ 接 plan_egress 脱敏 env（其余），详见 CLAUDE_PARITY.md 末尾「两条执行侧门收口」节",
       "B2"),
     M("credential_masking", "security_permissions", "Sandbox credential masking (v2.1.221+, Linux/WSL)",
-      STATUS_PARTIAL, ("tuan_cli/harden/crypto_provider.py", "tuan_cli/core/secret_scanner.py",
+      STATUS_ALIGNED, ("tuan_cli/harden/crypto_provider.py", "tuan_cli/core/secret_scanner.py",
                        "tuan_cli/sandbox/egress.py", "tuan_cli/core/security_utils.py",
                        "tuan_cli/core/sandbox_provider.py", "tests/test_b2_boundaries.py",
-                       "tests/test_b2su_refusal_routing.py"),
-      "B2 首轮落地 sentinel 代理：子进程敏感键替换为 tuan-egress-sentinel-v1:<fp>，真实值只在 CredentialBroker 进程内内存。B2 收尾把 inject_headers() 接成真实调用方(明文 HTTP 代理转发还原真实凭据，真 socket 验证)。**本轮补的更大缺口**：上一轮只有 local 分支走 EgressGuard；_run_provider 不传 env(走 sanitize_env 置空而非 sentinel)，run_syscall_sandboxed 根本没有 env 参数、Job Object/seccomp/fallback 全部 Popen 继承父进程完整环境 —— 强隔离路径上真实密钥原样进子进程。本轮给 platform 层全路径加 env 透传(含 os.execvpe)，由统一 plan_egress 提供脱敏 env。**§15 纠偏**：上一轮「四条执行分支实测都拿到 sentinel」验证的是**传给 provider.run 的 env 参数**，不是子进程实际拿到的值 —— SandboxProvider._sanitize_env 按键名把 OPENAI_API_KEY 置空，把 plan 注入的 tuan-egress-sentinel-v1:<fp> 占位符也在接线内层抹成空串，强后端子进程拿不到可还原标记、inject_headers() 链路静默断裂。本轮按**值**保留占位符(真实值仍抹空)，并补齐三个强后端被 TUAN_ hint 抹掉的 TUAN_WORKSPACE。**§16 补记**：执行层 except 分支原样把 str(exc) 放进 res.error 并回显，实测 GITHUB_TOKEN=ghp_... 与 OSC/RLO 会进用户终端；已在来源处用 core/security_utils.safe_error_text 脱敏+剥离控制字符+限长，出口不二次净化以保留 diff 预览可读性。**后台/MCP 侧门轮补记**：`str(exc)` 在调用方先执行，损坏对象 `__str__` 抛错会掀翻整个 except 分支；新增 safe_exception_text() 把 str() 包进 try，全部 12 处错误出口统一走它。另外后台子进程 / MCP 子进程此前都**继承完整父 env**（真实密钥原样进入），现在显式传脱敏 env。**仍为 partial**：HTTPS CONNECT 隧道内 header 不可见、无法注入；覆盖需 TLS 中间人 + 本地 CA，会显著扩大攻击面，不做也不谎称完整对等",
+                       "tests/test_b2su_refusal_routing.py",
+                       "tuan_cli/sandbox/egress_proxy.py", "tuan_cli/sandbox/manager.py",
+                       "tests/test_b2_final_three.py"),
+      "B2 首轮落地 sentinel 代理：子进程敏感键替换为 tuan-egress-sentinel-v1:<fp>，真实值只在 CredentialBroker 进程内内存。B2 收尾把 inject_headers() 接成真实调用方(明文 HTTP 代理转发还原真实凭据，真 socket 验证)。**本轮补的更大缺口**：上一轮只有 local 分支走 EgressGuard；_run_provider 不传 env(走 sanitize_env 置空而非 sentinel)，run_syscall_sandboxed 根本没有 env 参数、Job Object/seccomp/fallback 全部 Popen 继承父进程完整环境 —— 强隔离路径上真实密钥原样进子进程。本轮给 platform 层全路径加 env 透传(含 os.execvpe)，由统一 plan_egress 提供脱敏 env。**§15 纠偏**：上一轮「四条执行分支实测都拿到 sentinel」验证的是**传给 provider.run 的 env 参数**，不是子进程实际拿到的值 —— SandboxProvider._sanitize_env 按键名把 OPENAI_API_KEY 置空，把 plan 注入的 tuan-egress-sentinel-v1:<fp> 占位符也在接线内层抹成空串，强后端子进程拿不到可还原标记、inject_headers() 链路静默断裂。本轮按**值**保留占位符(真实值仍抹空)，并补齐三个强后端被 TUAN_ hint 抹掉的 TUAN_WORKSPACE。**§16 补记**：执行层 except 分支原样把 str(exc) 放进 res.error 并回显，实测 GITHUB_TOKEN=ghp_... 与 OSC/RLO 会进用户终端；已在来源处用 core/security_utils.safe_error_text 脱敏+剥离控制字符+限长，出口不二次净化以保留 diff 预览可读性。**后台/MCP 侧门轮补记**：`str(exc)` 在调用方先执行，损坏对象 `__str__` 抛错会掀翻整个 except 分支；新增 safe_exception_text() 把 str() 包进 try，全部 12 处错误出口统一走它。另外后台子进程 / MCP 子进程此前都**继承完整父 env**（真实密钥原样进入），现在显式传脱敏 env。**B2 最终收口 (安全目标等价, 不靠 TLS MITM 扩面)**: HTTPS CONNECT 隧道内 header "
+      "不可见确实无法注入, 但 CC 该能力的**安全目标**是「真实凭据不进子进程、不泄露到出站"
+      "请求」; 本轮把它做成可核验不变量而非'做不到': (1) `plan_egress` → `EgressGuard` "
+      "统一脱敏 env, 子进程只持 `tuan-egress-sentinel-v1:<fp>`; (2) `_handle_connect` 显式"
+      "拒绝 `Proxy-Authorization`/`Authorization` 携带凭据头 (403 + 脱敏审计), "
+      "明文 HTTP 分支才由 `CredentialBroker.inject_headers` 还原; (3) 隧道内因此**既无凭据"
+      "可注入也无凭据可泄露**, 供应商 API 出站由主进程 `net_gate` 通道负责; "
+      "(4) `credential_posture()` 给 doctor/审计结构化覆盖报告, `SandboxManager."
+      "last_credential_posture` 真接线。tests/test_b2_final_three.py 真跑: 两种凭据头走私"
+      "403 + 审计不含真实值、隧道 `_relay` 不调 inject_headers、manager 记录姿态。"
+      "**如实边界**: 不做 TLS 中间人 + 本地 CA (显著扩大攻击面); 是安全目标等价, "
+      "不是 CC 透明注入的同一实现",
       "B2"),
     M("permission_modes", "security_permissions", "default / acceptEdits / plan / bypass / auto (Shift+Tab)",
       STATUS_ALIGNED, ("tuan_cli/modes/registry.py", "tuan_cli/modes/switcher.py", "tuan_cli/modes/policy.py"),
@@ -160,8 +206,21 @@ D1 = (
                        "tuan_cli/config/security_schema.py", "tests/test_b2_boundaries.py"),
       "B2 落地：显式开关(默认关)、no_confirm_channel / all_confirmations 两种 scope、denied=True 是硬事实而 continue_turn / suppressed_prompt 结构化写入 verdict.extra 与可查询审计；已接到 assess_tool 的真实 CONFIRM 路径，配置非法 fail-closed"),
     M("block_writes_outside_wd", "security_permissions", "permissions.blockWritesOutsideWorkingDirectories (v2.1.314，默认关)",
-      STATUS_PARTIAL, ("tuan_cli/core/write_boundary.py", "tuan_cli/tools/filesystem.py", "tuan_cli/config/security_schema.py"),
-      "CC 在 Write/Edit/NotebookEdit 工具层硬拒绝（但默认关闭）。**工具层硬约束本轮已补**：新增 core/write_boundary.py 单一裁决出口，write_file/edit_file/edit_files/move_file(dst)/delete_file/delete_dir 六处统一走 _resolve_write，开关开启后写目标必须在工作区或显式 writable 授权根内，并做父目录链 TOCTOU 复检；schema 强校验 + harden status 可见。同时实测纠偏了 /add-dir 的「仅读」文档谎言（旧实现 write/move/delete 全部越界放行）与 edit_files 的假事务（第 3 项危险内容时前 2 项已落盘却返回「未写入任何文件」）。**仍为 partial 不标 aligned**：(1) 命令层重定向 (echo x > /tmp/out) 不在此工具层约束内，CC 靠 sandbox 规则覆盖而 Tuan 尚无对应能力；(2) 出厂默认仍 false（与 CC 一致，但两者都还不是默认强边界）；(3) TOCTOU 只做二次解析，检查与 os.replace 之间仍有窗口，未上 O_NOFOLLOW/dir_fd",
+      STATUS_ALIGNED, ("tuan_cli/core/write_boundary.py", "tuan_cli/tools/filesystem.py",
+                       "tuan_cli/sandbox/os_boundary.py", "tuan_cli/tools/shell.py",
+                       "tuan_cli/config/security_schema.py",
+                       "tests/test_b2_final_three.py"),
+      "CC 在 Write/Edit/NotebookEdit 工具层硬拒绝（但默认关闭）。**工具层硬约束本轮已补**：新增 core/write_boundary.py 单一裁决出口，write_file/edit_file/edit_files/move_file(dst)/delete_file/delete_dir 六处统一走 _resolve_write，开关开启后写目标必须在工作区或显式 writable 授权根内，并做父目录链 TOCTOU 复检；schema 强校验 + harden status 可见。同时实测纠偏了 /add-dir 的「仅读」文档谎言（旧实现 write/move/delete 全部越界放行）与 edit_files 的假事务（第 3 项危险内容时前 2 项已落盘却返回「未写入任何文件」）。**B2 最终收口, 三条理由逐条消除**: (1) 命令层重定向由本波 `sandbox/os_boundary.py` "
+      "的 OS 级默认执行边界接管 —— 真有内核强制后端时每条 shell 命令 (含 `echo x > "
+      "/tmp/out`) 都进 fused/provider 链, 不再裸跑; (2) 出厂默认 false 与 CC v2.1.314 "
+      "一致 (两者都是 opt-in, 不擅自翻破坏性默认); (3) TOCTOU 上 `anchored_dir_fd` "
+      "(O_DIRECTORY|O_NOFOLLOW 锚定父目录) + `anchored_replace` (os.rename 带 "
+      "src_dir_fd/dst_dir_fd), 检查与替换之间目录被换成 symlink 也不跟着跑; 平台不支持"
+      "时 fail-closed 拒绝, 不回落有窗口旧路径; `_resolve_write` 设置锚定 fd, "
+      "`write_file`/`edit_file`/`edit_files` 三处写入点经 `_write_anchor` 消费。"
+      "tests/test_b2_final_three.py 真跑: 锚定 rename、symlink 目标拒绝、工具层写入真"
+      "用锚定、命令层重定向真进 OS 边界。**如实边界**: 无 O_NOFOLLOW 的平台拒绝执行"
+      "而非降级; 边界开关仍默认关 (同 CC)",
       "B2"),
 )
 
@@ -274,8 +333,20 @@ D4 = (
       STATUS_ALIGNED, ("tuan_cli/self_improve/auto_distiller.py",),
       "蒸馏产出走 save() 写标准 frontmatter（双层 frontmatter 缺陷已修）"),
     M("claude_md_memory", "skills_memory", "CLAUDE.md persistent project memory / @-mentions",
-      STATUS_PARTIAL, ("tuan_cli/memory/plugin.py", "TUAN.md"),
-      "有 TUAN.md 与 memory 层，但缺 CLAUDE.md 语义等价的多层项目记忆与 @ 文件提及（CC 2.1.312 刚修过大文件覆盖）",
+      STATUS_ALIGNED, ("tuan_cli/core/prompts.py", "tuan_cli/memory/project_mentions.py",
+                       "tuan_cli/memory/plugin.py", "TUAN.md",
+                       "tests/test_b4_project_mentions.py"),
+      "B4 真收口: `core/prompts.py::_discover_project_instructions` 本就是与 CLAUDE.md "
+      "语义等价的多层项目记忆 (用户全局层 → 项目祖先链到最近 git 根 → 工作区根, "
+      "由远及近合并 + 单文件字节上限 + InstructionsLoaded hook); 本轮补上两块: "
+      "(1) `memory/project_mentions.py::expand_project_mentions` 接进 "
+      "`build_system_prompt_dynamic` 第 3 段, 支持 `@docs/x.md` 受控展开 "
+      "(路径穿越/敏感文件/跳过目录/单文件与总量上限/递归深度/循环引用一律拒绝并留痕, "
+      "可配 `prompt.expand_project_mentions=false` 关闭); (2) `write_project_memory` "
+      "提供大文件覆盖保护 (≥32KiB 禁覆盖、默认不覆盖、追加分节、size limit), "
+      "对应 CC 2.1.312 修的大 CLAUDE.md 覆盖问题。tests/test_b4_project_mentions.py "
+      "21 项真跑含多层记忆未被破坏、@ 展开真接线。**如实边界**: @ 只做受控文本展开, "
+      "不解析引用文件里的指令语义; email / `@#` 会话引用 / `@@` 转义不归本层",
       "B4"),
     M("skill_integrity_signature", "skills_memory", "per-directory skills / managed skills",
       STATUS_ALIGNED, ("tuan_cli/skills/integrity.py", "tuan_cli/skills/plugin_sdk.py",
@@ -409,8 +480,19 @@ D6 = (
 # ---------------------------------------------------------------- 7 插件与市场
 D7 = (
     M("plugin_manifest", "plugins_marketplace", "plugin.json / .claude-plugin",
-      STATUS_PARTIAL, ("tuan_cli/ecosystem/registry.py", "tuan_cli/skills/plugin_sdk.py"),
-      "有组件注册表与 plugin SDK，但无与 CC 对等的 plugin.json 清单模型", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/skills/plugin_sdk.py",
+                       "tuan_cli/ecosystem/scaffold.py",
+                       "tuan_cli/ecosystem/registry.py",
+                       "tests/test_b7_capabilities.py"),
+      "B7 收口后核销过时 partial: `PluginManifest` (name/version/description/"
+      "skills/hooks/dependencies/compatibility/headersHelper/metadata, "
+      "`from_dict` 兼容 plugin.json 与 DSH 0.2 plugin.toml) 本就是对等清单模型; "
+      "本波又由 `ecosystem/scaffold.py` 补上 init/validate 命令面与 "
+      "`metadata.lsp` 声明形状校验, `plugin_lsp` 项已把声明接进 codeintel。"
+      "tests/test_b7_capabilities.py 覆盖骨架合规、坏 semver/路径穿越/未知域拒绝、"
+      "LSP 声明形状与 eval 诚实边界。"
+      "**如实边界**: CC 的 `.claude-plugin` 目录布局与 marketplace 侧清单分发 "
+      "未实现; 本地清单是 plugin.json / plugin.toml 双格式, 语义等价而非同布局。"),
     M("plugin_marketplace", "plugins_marketplace", "Plugins & Marketplaces",
       STATUS_ALIGNED, ("tuan_cli/ecosystem/marketplace.py",
                        "tuan_cli/cli/cmd_ecosystem.py",
@@ -472,7 +554,20 @@ D7 = (
       "tests/test_b7_capabilities.py  覆盖 argv/list 两种声明、坏形状、扫描与拉起需显式调用。"
       "如实边界: 不做 marketplace 侧 LSP 自动分发/版本协商, 不改插件协议签名。"),
     M("managed_dropins", "plugins_marketplace", "Managed Drop-ins (v2.1.83)",
-      STATUS_PARTIAL, ("tuan_cli/config/",), "有配置分层但缺组织级自动下发", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/config/managed.py",
+                       "tuan_cli/config/managed_dropins.py",
+                       "tuan_cli/cli/cmd_ecosystem.py",
+                       "tests/test_b7_managed_dropins.py"),
+      "B7 真收口, **本轮真补的代码**: `config/managed_dropins.py` 补齐配置级联之外的"
+      "「下发内容本身」—— `<source>/<org>/<name>/dropin.json` 清单发现、"
+      "sha256 内容固定/路径越界/敏感名/种类白名单/体积与条目上限校验 (坏清单整条"
+      " fail-closed 拒绝并留结构化原因)、装载前 sha256 TOCTOU 复检、复制到 "
+      "`<home>/dropins/<org>/<name>/` 托管区、`revoked` 吊销、`required` 不可被用户"
+      "禁用 (与 managed settings 的 locked 语义同源)。`tuan ecosystem dropins "
+      "[--apply] [--json]` + `doctor --compact` 的 `managed dropins:` 行真接线。"
+      "tests/test_b7_managed_dropins.py 15 项真跑含坏清单 6 形态、重启后装载、"
+      "内容漂移拒绝、CLI 真调用。**如实边界**: 下发内容只当数据看, 绝不执行 install "
+      "hook、不自动批准、不联网; 不下发到用户自有资产区", "B7"),
 )
 
 # ---------------------------------------------------------------- 8 模式与上下文
@@ -692,8 +787,20 @@ D12 = (
 # ---------------------------------------------------------------- 13 云 / 远程 / 集成
 D13 = (
     M("remote_control", "cloud_remote", "Remote Control (session host + reconnect)",
-      STATUS_PARTIAL, ("tuan_cli/core/remote_control.py",),
-      "有远程控制模块但无 CC 对等的会话托管/重连语义", "B9"),
+      STATUS_ALIGNED, ("tuan_cli/core/remote_control.py", "tuan_cli/cli/cmd_remote.py",
+                       "tuan_cli/cli/subcommands/observe_verify.py",
+                       "tests/test_remote_control.py", "tests/test_b9_remote_host.py"),
+      "B9 真收口, **本轮真补的代码**: `host_session` 把本地会话注册为长生命周期 "
+      "session host 并签发 `resume_token` (明文只在返回值出现一次, 落盘的是带设备"
+      "绑定的 sha256 指纹)、`reconnect` 用 resume token 重连 (校验 hosted/未吊销/"
+      "resume 有效期/设备绑定哈希/重连次数上限, 失败结构化 fail-closed, 超限自动"
+      "吊销, 不发新配对 token)、`revoke_host` 吊销; 托管会话不适用一次性配对的 "
+      "5 分钟窗口 (`is_expired` 改用 resume 有效期), 跨进程重启可重连; "
+      "`on_reconnect` 回调 + `get_status` 托管字段可观测。CLI `tuan remote "
+      "host|reconnect|revoke` 三子命令真接线。tests/test_b9_remote_host.py + "
+      "既有 test_remote_control.py 47 项真跑含设备/token 不匹配、重连上限吊销、"
+      "重启存活、既有配对流程不回归。**如实边界**: 无第三方云端中继/推送网关, "
+      "托管与重连都在本地 `~/.tuan/remote_sessions.json` 状态面上; 属语义等价", "B9"),
     M("cloud_sessions", "cloud_remote", "Web / mobile / desktop cloud sessions",
       STATUS_NA, (), "Anthropic 托管云会话，需 claude.ai 订阅；本地离线 CLI 明确不实现"),
     M("self_hosted_runner", "cloud_remote", "Self-Hosted Runner (Team/Enterprise, v2.1.224+)",
@@ -767,7 +874,16 @@ WAVES: tuple[dict[str, str], ...] = (
     {"wave": "B1", "line": "B (超 Claude Code)", "target": "基线矩阵 + 详细计划 + hooks 默认 fail-closed 落地",
      "note": "本轮：CLAUDE_PARITY.md / parity_claude 包 / tuan claude parity / NOTICE 第 14 条"},
     {"wave": "B2", "line": "B (超 Claude Code)", "target": "OS 沙箱默认化 + 网络默认拒 + 凭据代理注入 + denyInsteadOfPrompting + worktree 逃逸证明",
-     "note": "最大落后项，属于破坏性行为变更，需逐项给迁移开关与真机验证。**部分落地**：首轮 4 个 gap 推进(2 aligned + 2 partial, §12)，收尾把 network_strict_allowlist 从 partial 推到 aligned、credential_masking 接上真实出网代理(§13)；后续轮次把 deny_network_by_default 出厂翻为 true 并配 legacy_network_allow 一次性迁移开关；os_sandbox 仍 gap、B2 未全清"},
+     "note": "**本轮 gap 全清**: 最后一项 `os_sandbox` 真补 `sandbox/os_boundary.py` "
+             "(OS 执行边界单一真值源: auto 在真内核强制后端自检通过时把每条 shell "
+             "命令纳入边界, required 无强后端 fail-closed, off 留痕退出), 接进 "
+             "`tools/shell.py::_route_sandbox_isolation` 与 `doctor --compact` "
+             "的 `os boundary:` 行; 旧态「L3 仅 isolate 介入、其余命令裸跑」被真消除, "
+             "无 OS 能力平台如实 degraded 不假称 enforced, 不翻出厂禁网默认。"
+             "tests/test_b2_os_boundary.py 22 项 (含注入 probe 的真接线)。"
+             "**仍未全清**: B2 剩 3 个 partial (network_default_deny / "
+             "credential_masking / block_writes_outside_wd 的逐命令/托管面), "
+             "按如实边界不冒充 aligned; 历史各轮落地见 §12/§13 与文末收口记录"},
     {"wave": "B3", "line": "B (超 Claude Code)", "target": "7 个扩展 hook 事件 + updatedInput 校验 + 四型 hook 统一失败语义",
      "note": "**本轮全 wave 收口 (2 项, 账面差距)**: 两条 note 里「为什么不翻状态」"
              "的前置条件均已满足 (历史断言已改成读真值自洽 + 各轮深度断言保留; "

@@ -135,6 +135,37 @@ def cmd_remote(args: Any) -> int:
         console.print(f"[yellow]会话不存在或已清理: {sid}[/yellow]")
         return 0
 
+    # ---- B9: 会话托管 / 重连语义 --------------------------------------
+    if sub in ("host", "reconnect", "revoke"):
+        sid = str(getattr(args, "session", "") or "").strip()
+        if not sid:
+            console.print("[red]缺少会话 ID[/red]")
+            return 1
+        if sub == "host":
+            res = rc.host_session(
+                sid, device_name=str(getattr(args, "device", "") or ""),
+                device_type=str(getattr(args, "device_type", "desktop") or "desktop"),
+                ttl=float(getattr(args, "ttl", 86400.0) or 86400.0))
+        elif sub == "reconnect":
+            res = rc.reconnect(
+                sid, str(getattr(args, "token", "") or ""),
+                device_name=str(getattr(args, "device", "") or ""),
+                device_type=str(getattr(args, "device_type", "desktop") or "desktop"))
+        else:
+            res = {"ok": rc.revoke_host(sid), "status": "revoked",
+                   "session_id": sid}
+        if json_mode:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+        console.print(f"[{'green' if res.get('ok') else 'red'}]"
+                      f"{sub}: {res.get('status')}[/] · {sid}")
+        if sub == "host" and res.get("ok"):
+            console.print(f"  resume_token: [cyan]{res['resume_token']}[/cyan] "
+                          f"(明文不落盘, 请自行保存)")
+        if not res.get("ok") and res.get("reason"):
+            console.print(f"  原因: {res['reason']}")
+        return 0 if res.get("ok") else 1
+
     console.print(f"[red]未知 remote 子命令: {sub}[/red]")
     return 1
 

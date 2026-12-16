@@ -470,6 +470,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "cache_stable_prefix": True,
         # 单项目指令文件大小上限 (对标 Codex project_doc_max_bytes), 超过截断。
         "project_doc_max_bytes": 32768,
+        # B4: 项目指令里的 @ 文件提及展开 (受路径/敏感/总量/循环硬约束)。
+        "expand_project_mentions": True,
         # 提示词分层: 上下文 < 阈值的模型读「小型」提示词 (compact), >= 阈值读「大」提示词 (full)。
         # tier: auto=按上下文窗口自动定档 / compact=强制小型 / full=强制大型 (实测后手动定档)。
         "tier": "auto",
@@ -692,6 +694,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "backend": "auto",               # 隔离后端: auto 强度降序 bwrap-hardened→docker→seatbelt→jobobject→local
         "enforce_required": True,        # 需要强隔离但无强后端时 fail-closed 拒绝 (不静默降级裸执行)
         "deny_unknown_shell": False,     # 未知信任且含 shell 的命令是否直接拒绝
+        # OS 级执行边界: auto 在真有内核强制后端时把每次命令纳入该边界;
+        # 无能力平台如实降级 (既有静态滤网路径逐字不变), required 则拒绝。
+        "os_boundary": {
+            "mode": "auto",              # auto | required | off
+            "required_layers": [],       # 额外必须被内核自检证实的层
+        },
         "allowed_domains": [],           # 域名白名单 (叠加 security.network; 空=不限制)
         "resource": {
             # P0-3: 出厂即拒绝出网 (deny-by-default)。单一真源在

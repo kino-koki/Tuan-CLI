@@ -75,6 +75,7 @@ DEFAULT_POLICY: dict[str, Any] = {
     "enabled": True,
     "backend": "auto",                 # auto | local | docker | landlock | seatbelt | jobobject
     "enforce_required": True,          # 无强后端时 fail-closed 拒绝; 与 config/defaults.py 一致, 禁止静默降级裸执行
+    "os_boundary": {"mode": "auto", "required_layers": []},  # B2: OS 级默认执行边界
     "deny_unknown_shell": False,
     "resource": {
         "deny_network_by_default": False,
@@ -189,6 +190,7 @@ class SandboxManager:
             "detected": [], "unmatched": [], "undetectable": False,
         }
         self.last_proxy_audit: list[dict[str, Any]] = []
+        self.last_credential_posture: dict[str, Any] = {}
         # B2: 无人值守策略 (denyInsteadOfPrompting)
         self._unattended_policy: UnattendedPolicy = UnattendedPolicy.from_mapping(self.policy)
         self._unattended_log: list[dict[str, Any]] = []
@@ -648,6 +650,8 @@ class SandboxManager:
             self._last_proxy = ep  # 供后续 stop / audit
             try:
                 self.last_proxy_audit = ep.audit()
+                # B2 收口: CONNECT 隧道凭据不变量的可机读姿态, 供审计/doctor 复核。
+                self.last_credential_posture = ep.credential_posture()
             except Exception as exc:
                 log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
                 self.last_proxy_audit = []

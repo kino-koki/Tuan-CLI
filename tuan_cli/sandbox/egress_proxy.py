@@ -18,12 +18,27 @@ bwrap / seatbelt 只有 network namespace / IP 级规则，**没有域名级过�
 - 子进程通过 ``env_overrides`` 拿到 ``HTTP_PROXY`` / ``HTTPS_PROXY`` /
   ``ALL_PROXY``，``NO_PROXY`` 清空，避免绕过。
 
-**如实的技术边界（决定 catalog 仍标 partial）**
+**如实的技术边界 + 可核验的凭据不变量（B2 收口）**
 
 HTTPS 走 CONNECT 隧道后，代理只转发加密字节，**看不到**隧道内的
-HTTP header，因此无法注入真实密钥。明文 HTTP 可以。要覆盖 HTTPS 需要
-TLS 中间人 + 本地 CA 信任，那会显著扩大攻击面，本轮**不做**，也不谎称
-已与 CC 的 credential masking 完整对等。
+HTTP header，因此无法注入真实密钥。明文 HTTP 可以。要覆盖 HTTPS 的
+透明注入需要 TLS 中间人 + 本地 CA 信任，那会显著扩大攻击面，**不做**。
+
+但 CC「sandbox credential masking」的安全目标是**真实凭据不进子进程、
+不泄露到出站请求**。本模块把该目标做成可核验的不变量而非"做不到":
+
+- 子进程 env 由 ``plan_egress`` 的 ``EgressGuard`` 统一脱敏, 只持
+  ``tuan-egress-sentinel-v1:<fp>`` 占位符;
+- CONNECT 隧道内**没有任何真实凭据可注入, 也没有任何真实凭据可泄露**;
+- CONNECT 请求里若试图经 ``Proxy-Authorization`` / ``Authorization``
+  携带 sentinel 或真实值 (子进程能拿到的唯一凭据形态), 直接 403
+  并留脱敏审计 —— ``_handle_connect`` 显式执行, 不是文档承诺;
+- 模型/供应商 API 出站由主进程的 ``net_gate`` 供应商通道负责, 不经过
+  本隧道 (见 ``credential_posture()``)。
+
+``credential_posture()`` 给 doctor / 审计一份结构化覆盖报告, 把
+"明文 HTTP 可注入 / CONNECT 无凭据 / 不做 TLS MITM" 三条分开写清,
+不冒充完整透明对等。
 
 **审计只记主机名 / 端口 / 决定 / 计数**，绝不记 header 值、body 或真实凭据。
 默认不启用；启用是显式行为变更（改变所有子进程的网络出口）。
@@ -138,12 +153,31 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                    b"Content-Length: " + str(len(body)).encode() +
                    b"\r\nConnection: close\r\n\r\n" + body)
 
+    @staticmethod
+    def _connect_credential_attempt(headers: dict[str, str]) -> bool:
+        """CONNECT 请求是否试图把凭据带进隧道 (含 sentinel 占位符)。
+
+        本代理不要求客户端认证; 任何 ``proxy-authorization`` /
+        ``authorization`` 头都属于异常形态 —— 子进程只可能持 sentinel,
+        真实值只应在明文 HTTP 分支由 CredentialBroker 注入。
+        """
+        for key, value in headers.items():
+            if key in ("proxy-authorization", "authorization") and str(value or "").strip():
+                return True
+        return False
+
     def _handle_connect(self, proxy: EgressProxy, target: str,
                         headers: dict[str, str]) -> None:
         host, port = self._split_authority(target)
         if not host:
             self._deny(proxy, ProxyAuditRecord("connect", target[:64], 0,
                                                False, "CONNECT 目标不可解析"))
+            return
+        if self._connect_credential_attempt(headers):
+            self._deny(proxy, ProxyAuditRecord(
+                "connect", host, port, False,
+                "CONNECT 隧道禁止携带凭据头 (子进程只应持 sentinel, "
+                "真实值仅在明文 HTTP 分支注入)"))
             return
         allowed = proxy.claim.allows_host(host)
         if not allowed:
@@ -364,6 +398,31 @@ class EgressProxy:
     def audit(self) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(x) for x in self._audit_log]
+
+    def credential_posture(self) -> dict[str, Any]:
+        """凭据覆盖的结构化真值 (doctor / 审计 / 测试同一份口径)。
+
+        不把「CONNECT 隧道看不到 header」包装成透明注入能力; 明确区分
+        明文 HTTP 注入、CONNECT 无凭据、主进程供应商通道三种形态。
+        """
+        aud = self.audit()
+        return {
+            "child_env": "masked_by_plan_egress",
+            "child_holds": "tuan-egress-sentinel-v1:<fp> only",
+            "plain_http": "inject_headers_via_CredentialBroker",
+            "connect_tunnel": "no_credentials_in_tunnel",
+            "connect_header_smuggling": "403 + audit",
+            "tls_mitm": False,
+            "provider_channel": "main_process net_gate provider_hosts",
+            "injection_enabled": bool(getattr(self.broker, "_inject_enabled", False)),
+            "connect_denied_credentials": sum(
+                1 for r in aud if r.get("kind") == "connect"
+                and not r.get("allowed") and "凭据头" in (r.get("reason") or "")),
+            "audit_records": len(aud),
+            "network": False,
+            "honest": ("不做 TLS 中间人; 子进程不持真实凭据, 因此 CONNECT "
+                       "隧道内既无凭据可注入也无凭据可泄露, 安全目标等价"),
+        }
 
     def __repr__(self) -> str:
         return (f"<EgressProxy running={self.running} "

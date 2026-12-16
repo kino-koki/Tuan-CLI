@@ -192,3 +192,21 @@ def fusion_lines(cfg: Any | None = None) -> list[str]:
     if not fp["hide_host_secrets"]:
         lines.append("WARN: host secret hiding disabled (只读根不挡读)")
     return lines
+
+
+def os_boundary_lines(*, probe: Any = None) -> list[str]:
+    """B2: OS 级默认执行边界的附加行 (doctor --compact 纯文本, 不改三行契约)。"""
+    try:
+        from ..sandbox.os_boundary import boundary_lines
+        return boundary_lines(probe=probe)
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:  # fail-soft, 绝不抛到 doctor
+        return [f"os boundary: UNKNOWN ({type(exc).__name__}, 按 auto 降级处理)"]
+
+
+def managed_dropin_lines(*, home: Any = None) -> list[str]:
+    """B7: 组织级下发的附加行 (doctor --compact 纯文本, 不改三行契约)。"""
+    try:
+        from ..config.managed_dropins import dropin_lines
+        return dropin_lines(home)
+    except (OSError, ValueError, TypeError, AttributeError, ImportError) as exc:
+        return [f"managed dropins: UNKNOWN ({type(exc).__name__}, 按不下发处理)"]
