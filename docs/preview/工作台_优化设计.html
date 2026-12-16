@@ -1584,11 +1584,14 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
 .ux-flash{color:var(--olive);font:10.5px var(--font-mono)}
 
 /* 窄屏：刻度条让位，状态条只留必要项 */
+.ux-chip[data-ux="jump"]{display:none}
 @media (max-width:900px){
   #uxRail{display:none}
+  .ux-chip[data-ux="jump"]{display:inline-flex}
 }
 @media (max-width:640px){
   .ux-chip[data-ux="status"]{display:none}
+  .cfoot > .demo-tag{display:none}
   .ux-pop{max-height:52vh}
 }
 @media (prefers-reduced-motion:reduce){
@@ -6344,7 +6347,7 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
     us.forEach(function(m,i){
       var b=el('button','ux-tick');b.type='button';
       b.setAttribute('aria-label','跳转到第 '+(i+1)+' 条提问');
-      var txt=(m.textContent||'').replace(/\s+/g,' ').trim().slice(0,64)||('提问 '+(i+1));
+      var txt=msgText(m).slice(0,64)||('提问 '+(i+1));
       b.appendChild(el('span','ux-tip',txt.replace(/</g,'&lt;')));
       b.addEventListener('click',function(e){e.stopPropagation();
         m.scrollIntoView({block:'center',behavior:'smooth'});flashMark(m)});
@@ -6375,10 +6378,13 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
     var st=el('button','ux-chip');st.type='button';st.setAttribute('data-ux','status');
     st.title='会话状态 · 对齐 Codex /status';st.textContent='状态';
     st.addEventListener('click',function(e){e.stopPropagation();openStatus()});
+    var jump=el('button','ux-chip');jump.type='button';jump.setAttribute('data-ux','jump');
+    jump.title='跳转到提问 · 窄屏下的对话导航入口';jump.textContent='跳转';
+    jump.addEventListener('click',function(e){e.stopPropagation();openJump()});
     chipQueue=el('button','ux-chip');chipQueue.type='button';chipQueue.setAttribute('data-ux','queue');
     chipQueue.title='排队提问 · Alt+Enter 入队 / OpenCode 插队';chipQueue.style.display='none';
     chipQueue.addEventListener('click',function(e){e.stopPropagation();openQueue()});
-    box.appendChild(chipVerb);box.appendChild(st);box.appendChild(chipQueue);
+    box.appendChild(chipVerb);box.appendChild(st);box.appendChild(jump);box.appendChild(chipQueue);
     cfoot.insertBefore(box,cfoot.firstChild);
     pop=el('div','ux-pop');pop.id='uxPop';document.body.appendChild(pop);
     document.addEventListener('click',function(e){
@@ -6391,7 +6397,7 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
     var a=anchor.getBoundingClientRect(),w=pop.offsetWidth||260,h=pop.offsetHeight||180;
     pop.style.left=Math.max(8,Math.min(innerWidth-w-8,a.left))+'px';
     pop.style.top=top?Math.max(8,Math.min(innerHeight-h-8,a.top-h-8))+'px':
-      Math.min(innerHeight-40,a.bottom+6)+'px';
+      Math.max(8,Math.min(innerHeight-h-8,a.bottom+6))+'px';
   }
   function openVerb(){
     var cur='normal';try{var v=localStorage.getItem(K.verb);if(v)cur=v}catch(e){}
@@ -6451,6 +6457,11 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
       })});
   }
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  /* 只取正文气泡，不带「你 11:35」这类 meta 前缀 */
+  function msgText(m){
+    var b=m.querySelector('.bubble')||m.querySelector('.agent-body');
+    return ((b?b.textContent:m.textContent)||'').replace(/\s+/g,' ').trim();
+  }
   function syncQueue(){
     if(!chipQueue)return;
     chipQueue.style.display=queue.length?'inline-flex':'none';
@@ -6496,7 +6507,7 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
     var c=$('#hk .hk-card');if(!c)return;
     var rows=[['撤回刚发消息（输入框为空）','Esc'],['排队提问 / 插到最前','Alt','Enter'],
       ['跳转到提问','Ctrl','Alt','G'],['对话导航条开关','Alt','G'],
-      ['回溯菜单','Alt','R'],['详细度三档','状态条']];
+      ['回溯菜单','Alt','R'],['详细度三档','状态条'],['窄屏跳转提问','状态条 · 跳转']];
     var lab=el('div','ux-h');lab.style.cssText='margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--hair)';
     lab.textContent='桌面级体验 · Claude / Codex / OpenCode';c.appendChild(lab);
     rows.forEach(function(r){
@@ -6514,7 +6525,7 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
     if(pop&&pop.classList.contains('open'))return false;
     var us=$$('#convoInner .msg-user');if(!us.length)return false;
     var last=us[us.length-1];
-    var txt=(last.querySelector('.bubble')||last).textContent.replace(/\s+/g,' ').trim();
+    var txt=msgText(last);
     /* 只移除最后一条提问及其后的消息节点，不误伤审批卡等非消息兄弟 */
     var cur=last;
     while(cur){var nx=cur.nextElementSibling;
@@ -6523,6 +6534,20 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
     inp.value=txt;inp.focus();inp.dispatchEvent(new Event('input',{bubbles:true}));
     syncRail();toast('已撤回上一条提问并放回输入框');return true;
   }
+  /* ---------- Esc 守卫（capture）----------
+     既有主脚本在 bubble 阶段先清掉 drawer-open / palette-open 等 class，
+     UX 层的撤回判定会读到「已清空」的状态而误撤回。这里在捕获阶段先
+     记录真实弹层态：若确有弹层，关掉 ux-pop 并 preventDefault ——
+     UX 层的撤回分支以 !e.defaultPrevented 为门槛，既有 closeOverlays
+     不检查该位，因此原有 Esc 分层退出行为完全不变。 */
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='Escape')return;
+    var guards=['hk-open','modal-open','palette-open','drawer-open','dock-open',
+      'cf-full-open','wf-full-open','streaming'];
+    var busy=guards.some(function(c){return document.body.classList.contains(c)});
+    var p=document.querySelector('#uxPop'),pOpen=p&&p.classList.contains('open');
+    if(busy||pOpen){if(pOpen)p.classList.remove('open');e.preventDefault()}
+  },true);
   /* ---------- 键盘与生命周期 ---------- */
   document.addEventListener('keydown',function(e){
     var mod=e.metaKey||e.ctrlKey,k=(e.key||'').toLowerCase();
@@ -6555,7 +6580,7 @@ body.ux-verbose .msg-meta{color:var(--ink-2)}
     var h='<div class="ux-h">跳转到提问 · Jump to message</div>'+
       '<input class="ux-inp" id="uxJumpInp" placeholder="搜索本会话发过的提问...">';
     us.forEach(function(m,i){
-      var t=(m.textContent||'').replace(/\s+/g,' ').trim().slice(0,54)||('提问 '+(i+1));
+      var t=msgText(m).slice(0,54)||('提问 '+(i+1));
       h+='<button class="ux-item" data-j="'+i+'">'+esc(t)+'<span class="ux-t">#'+(i+1)+'</span></button>';
     });
     if(!us.length)h+='<div class="ux-note">当前会话还没有提问。</div>';
