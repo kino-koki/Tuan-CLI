@@ -25,6 +25,7 @@
 | [first-run-security-setup.md](first-run-security-setup.md) | 首次启动/升级安全姿态自选、全平台 OS 强制探测、零编译方案 |
 | [child-egress-guard.md](child-egress-guard.md) | 子进程 OS 级出网强制（bwrap netns / Seatbelt）、A/B 对照证据与诚实边界 |
 | [subprocess_guard.md](subprocess_guard.md) | 子进程出网强制层覆盖门禁：接线校验、低层出口冻结白名单与 207 处出口覆盖量化（由脚本生成，勿手改） |
+| [public-posture.md](public-posture.md) | 对外姿态声明门禁：出厂默认值与十语种 README / CHANGELOG / CI 注释双向漂移校验（由脚本生成，勿手改） |
 
 ## 治理 / 可信度
 

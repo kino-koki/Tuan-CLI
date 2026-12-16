@@ -13,6 +13,9 @@
 > - **可复现的度量**：我们的目标是「危险命令少放行、良性命令少打扰」，数字**必须由第三方可复现**，不卖无法验证的绝对承诺。内部基准见 [`bench/`](bench/README.md)：1 万条 bash/通用对抗样本 + 5 千条 PowerShell 对抗样本 + 2497 个手工绕过载荷（含灾难后果级断言）。**一条命令 `tuan safe bench` 全程本地复现**（不依赖网络与模型），`tuan safe report` 生成自包含 HTML 安全报告。历史快照（2026-10-25，非当前结论）与权威存档见 `bench/security-bench.json`；当前结论请以本地 `tuan safe bench` 重跑为准，其中刻意保留了一些 fail-closed 的保守升级（如 `nc` 端口探测、`tar|ssh` 外传形态）。
 > - **生态互操作**：不重复造生态，把 Claude Code / Hermes Agent 在本机积累的技能、命名 Agent、记忆、SOUL 人格与 MCP 配置**直接拿来用**（`tuan ecosystem`，一条命令双向搬运）；反向用 MCP 把自己挂进它们（`tuan ecosystem link`）——一个 Harness，三个生态的积累共用。
 
+<!-- public-posture:network-default -->
+> **联网默认值，直说：** 出站连接**默认拒绝**（`sandbox.resource.deny_network_by_default=true`）。需要旧行为可设一次性迁移开关 `sandbox.resource.legacy_network_allow=true`（带弃用警告）。`tuan Internet` / TUI `/Internet` 可显式开启，`tuan doctor --compact` 查看生效姿态。
+
 **语言/Language:** [English](README.md) · **简体中文** · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
 **翻牌子前先看：** [SECURITY.md](SECURITY.md)（威胁模型）· [CHANGELOG.md](CHANGELOG.md)（版本纪律）· [ARCHITECTURE.md](ARCHITECTURE.md)（架构）· [docs/kernel-guard.md](docs/kernel-guard.md)（内核强制层）· [docs/fused-sandbox.md](docs/fused-sandbox.md)（融合双轴与证据）· [docs/parity-sandbox.md](docs/parity-sandbox.md)（对标矩阵与剩余差距）· `tuan models list-providers`

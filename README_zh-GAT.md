@@ -5,6 +5,9 @@
 >
 > **安全語義**：YOLO/`--yolo` 會自動核准通常需要確認的操作，但**不會**繞過硬紅線。`--isolation` 提供引擎/程序層級隔離，以縮小影響範圍並限制故障；它不是完整的作業系統沙箱，也不能取代命令核准。
 
+<!-- public-posture:network-default -->
+> **連網預設值，直說：** 出站連線**預設拒絕**（`sandbox.resource.deny_network_by_default=true`）。需要舊行為可設一次性遷移開關 `sandbox.resource.legacy_network_allow=true`（附棄用警告）。`tuan Internet` / TUI `/Internet` 可明確開啟，`tuan doctor --compact` 查看生效姿態。
+
 **語言/Language:** [English](README.md) · [简体中文](README_zh-CN.md) · **繁體中文** · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
 **動手前先翻：** [SECURITY.md](SECURITY.md)（威脅模型）· [CHANGELOG.md](CHANGELOG.md)（版本紀律）· [ARCHITECTURE.md](ARCHITECTURE.md)（架構）· `tuan models list-providers`

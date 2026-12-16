@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
-          "guards")
+          "guards", "posture_docs")
 results: list[tuple[str, str, str]] = []
 
 
@@ -86,6 +86,24 @@ def g_guards():
         skip("guards", "子进程隔离 A/B 对抗自证", "本机无外网/无 bwrap, 如实降级")
     else:
         check("guards", "子进程隔离 A/B 对抗自证", proof, detail)
+
+
+def g_posture_docs():
+    """对外姿态声明: 出厂默认与十语种 README / CHANGELOG / CI 不许各说一套。"""
+    r = run([sys.executable, "scripts/check_public_posture.py", "--json"],
+            timeout=180)
+    try:
+        d = json.loads(r.stdout)
+        check("posture_docs", "对外姿态声明门禁", bool(d.get("ok")),
+              "deny_by_default=" + str(d.get("truth", {}).get("deny_by_default")) +
+              " | locales=" + str(d.get("locale_count")))
+    except (ValueError, AttributeError):
+        check("posture_docs", "对外姿态声明门禁", False, (r.stdout or "")[:100])
+    r2 = run([sys.executable, "scripts/check_public_posture.py"], timeout=180)
+    out2 = (r2.stdout + r2.stderr).strip().splitlines()
+    check("posture_docs", "门禁命令行复核",
+          r2.returncode == 0 and "[OK]" in (r2.stdout or ""),
+          out2[-1][:100] if out2 else "")
 
 
 def g_archive():
@@ -225,7 +243,7 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
             "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
-            "guards": g_guards}
+            "guards": g_guards, "posture_docs": g_posture_docs}
 
 
 def main(argv=None) -> int:

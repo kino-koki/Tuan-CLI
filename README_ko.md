@@ -5,6 +5,9 @@
 >
 > **안전 동작 의미**: YOLO/`--yolo`는 보통 확인이 필요한 작업을 자동 승인하지만, 하드 레드라인을 우회하지는 **못합니다**. `--isolation`은 영향 범위를 줄이고 장애를 제한하는 엔진/프로세스 수준 격리입니다. 완전한 OS 샌드박스가 아니며 명령 승인을 대체하지 않습니다.
 
+<!-- public-posture:network-default -->
+> **네트워크 기본값:** 아웃바운드 연결은 **기본적으로 거부**됩니다(`sandbox.resource.deny_network_by_default=true`). 이전 동작이 필요하면 일회성 마이그레이션 스위치 `sandbox.resource.legacy_network_allow=true`(폐기 경고 포함)를 사용하세요. `tuan Internet` / TUI `/Internet`로 명시적으로 켤 수 있고, `tuan doctor --compact`에서 실효 상태를 확인합니다.
+
 **언어/Language:** [English](README.md) · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · **한국어** · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
 **깔아보기 전에:** [SECURITY.md](SECURITY.md)（위협 모델）· [CHANGELOG.md](CHANGELOG.md)（버전 규율）· [ARCHITECTURE.md](ARCHITECTURE.md)（아키텍처）· `tuan models list-providers`
