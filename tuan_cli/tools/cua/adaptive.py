@@ -162,6 +162,11 @@ def apply(agent: Any, caps: dict, decision: AdaptiveDecision) -> dict:
         agent.vision_backend = getattr(getattr(agent, "runtime", None), "vision", None)
         if isinstance(getattr(agent, "video_pipeline", None), TextOnlyVideoGuard):
             agent.video_pipeline = agent.video_pipeline.inner
+    # 把混合控制器真实挂进 Runtime 主链路（不只是 agent 上的旁路对象）
+    from .hybrid_runtime import attach
+    from .hybrid_audit import audit_agent
+    attach(agent, decision)
+    audit_agent(agent)
     caps.update(decision.capabilities)
     return caps
 

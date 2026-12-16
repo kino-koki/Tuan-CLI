@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
+- `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
+  旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入
+  `before_handle` / `augment_prompt` / `wrap_stream`，文本模型输出 `#2`
+  即增量转换成 `click x y` 并进既有安全闸门。默认 `hybrid=None` 时旧链路
+  逐字不变。附 `image_exits()` 图像出口扫描。
+- 修复中文关键词过宽短路：含「保存/复制」等词的任务句（如「选中保存项」）
+  不再被误判为语音固定动作。
+- `hybrid_audit.py`：能力判定、降级、拒绝、预算、图像出口状态与闸门动作
+  汇成可查询/可导出（JSON / JSONL）的审计时间线；CLI `--hybrid-audit`、
+  MCP `cua_hybrid_audit`、ACP `hybrid/audit`。
+- `api_contract.py` 增契约兼容演进检查：历史基线（1.0 可由远端 commit
+  `320e3d1287` 复核）只增不删、breaking 变更显式报错。
+- `text_only_eval.py`：4 个真实 X11 窗口任务的编号路线闭环评测，
+  Xvfb 实测 4/4、P50 约 1.4s、`image_to_model=false`、出口扫描 clean。
+- 契约升至 `cua-api-1.5`；`scripts/cua_ci.sh` 扩为 9 步。
+
 ### 新增 · CUA 升级层 v7–v9 完善（稳定性 / 纯文本编号观测 / 运行时预算）
 - `probe_stability.py`：校准图探针连续 N 轮严格命中才开启视觉路线，失败立即
   归零并 fail-closed 回纯文本；降级原因显式分类、成功/失败分级 TTL 缓存。

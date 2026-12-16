@@ -131,6 +131,15 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "text-only/eval":
+            from .text_only_eval import TextOnlyEvalHarness
+            return self._ok(rid, TextOnlyEvalHarness().run().to_dict())
+        if m == "hybrid/audit":
+            from .hybrid_audit import audit_agent
+            a = audit_agent(self.agent)
+            return self._ok(rid, {"summary": a.summary(),
+                                  "events": a.query(kind=str(p.get("kind") or ""),
+                                                    mode=str(p.get("mode") or ""))})
         if m == "runtime/policy":
             from . import runtime_policy as _rp
             pol = getattr(self.agent, "runtime_policy", None) or _rp.RuntimePolicy(

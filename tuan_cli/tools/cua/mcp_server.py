@@ -70,6 +70,11 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_text_only_eval", "description": "纯文本编号路线在真实 X11 桌面上的多任务闭环评测",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_hybrid_audit", "description": "导出混合链路决策/降级/拒绝/图像出口审计时间线",
+     "inputSchema": {"type": "object", "properties": {
+         "kind": {"type": "string"}, "mode": {"type": "string"}}}},
     {"name": "cua_runtime_policy", "description": "任务分级、固定意图短路与图像调用预算降级",
      "inputSchema": {"type": "object", "properties": {
          "text": {"type": "string"}, "mode": {"type": "string"}}, "required": ["text"]}},
@@ -299,6 +304,17 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_text_only_eval":
+            from .text_only_eval import TextOnlyEvalHarness
+            return TextOnlyEvalHarness().run().to_dict()
+        if name == "cua_hybrid_audit":
+            from .hybrid_audit import audit_agent
+            from .api_contract import verify_history
+            a = audit_agent(self.agent)
+            return {"summary": a.summary(),
+                    "events": a.query(kind=str(args.get("kind") or ""),
+                                      mode=str(args.get("mode") or "")),
+                    "contract_history": verify_history()}
         if name == "cua_runtime_policy":
             from . import runtime_policy as _rp
             text = str(args.get("text") or "")

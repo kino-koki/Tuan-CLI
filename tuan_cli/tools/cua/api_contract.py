@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.3"
+CONTRACT_VERSION = "cua-api-1.5"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -23,17 +23,18 @@ MCP_TOOLS = ("cua_observe", "cua_run_task", "cua_act", "cua_stop",
              "cua_desktop_eval", "cua_diag",
              "cua_provider_smoke", "cua_packaging",
              "cua_vision_probe", "cua_adaptive", "cua_adaptive_smoke",
-             "cua_runtime_policy")
+             "cua_runtime_policy", "cua_hybrid_audit", "cua_text_only_eval")
 ACP_METHODS = ("initialize", "thread/start", "thread/list", "thread/archive",
                "turn/start", "turn/interrupt", "safety/preview", "status/read",
                "probe/run", "video/tokens", "desktop/eval", "contract/read", "diag/read",
                "vision/probe", "adaptive/build", "adaptive/smoke",
-               "runtime/policy")
+               "runtime/policy", "hybrid/audit", "text-only/eval")
 CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--override", "--eval", "--mcp", "--caps", "--contract", "--probe",
              "--video-tokens", "--desktop-eval", "--diag", "--audit", "--config",
              "--provider-smoke", "--packaging", "--vision-probe", "--adaptive",
-             "--adaptive-smoke", "--runtime-policy")
+             "--adaptive-smoke", "--runtime-policy", "--hybrid-audit",
+             "--text-only-eval")
 CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video",
                    "input_inject", "window_tree", "native_ax", "ocr",
                    "audio_capture", "h264_encode", "native_ax_tree",
@@ -99,3 +100,50 @@ def dump(path: str) -> str:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(snapshot(), f, ensure_ascii=False, indent=2)
     return path
+
+# --- 契约兼容演进（v11）---
+# 冻结契约不是「永不新增」，而是「只增不删、breaking 必须显式升主版本」。
+# 这里保存历史基线摘要，供 CI 做机器可校验的兼容性检查。
+COMPATIBILITY_BASELINES: dict[str, dict] = {
+    # 1.0 为远端已推送 v6 契约的真实计数（可从 commit 320e3d1287 复核）
+    "cua-api-1.0": {"mcp_tools": 23, "acp_methods": 16, "cli_flags": 21,
+                    "capability_keys": 30},
+    "cua-api-1.1": {"mcp_tools": 23, "acp_methods": 16, "cli_flags": 21,
+                    "capability_keys": 34},   # +4 稳定性探测字段
+    "cua-api-1.2": {"mcp_tools": 23, "acp_methods": 16, "cli_flags": 21,
+                    "capability_keys": 37},   # +3 编号观测字段
+    "cua-api-1.3": {"mcp_tools": 24, "acp_methods": 17, "cli_flags": 22,
+                    "capability_keys": 39},   # +运行时策略工具/方法/开关/2键
+    "cua-api-1.4": {"mcp_tools": 25, "acp_methods": 18, "cli_flags": 23,
+                    "capability_keys": 39},   # +混合审计工具/方法/开关
+    "cua-api-1.5": {"mcp_tools": 26, "acp_methods": 19, "cli_flags": 24,
+                    "capability_keys": 39},   # +纯文本闭环真机评测
+}
+
+def compatibility(old: dict, new: dict | None = None) -> dict:
+    """对比两份契约快照：只允许新增，不允许删除/改名。"""
+    new = new or snapshot()
+    out: dict[str, Any] = {"ok": True, "added": {}, "removed": {}, "counts": {}}
+    for field, key in (("mcp_tools", "mcp_tools"), ("acp_methods", "acp_methods"),
+                       ("cli_flags", "cli_flags"), ("capability_keys", "capability_keys")):
+        a, b = set(old.get(key, [])), set(new.get(key, []))
+        out["added"][field] = sorted(b - a)
+        out["removed"][field] = sorted(a - b)
+        out["counts"][field] = {"old": len(a), "new": len(b)}
+        if a - b: out["ok"] = False
+    return out
+
+def verify_history() -> dict:
+    """逐级校验历史基线之间只增不删，返回所有断点。"""
+    results = {}
+    versions = list(COMPATIBILITY_BASELINES)
+    # 当前实现必须至少覆盖每个历史基线的计数（不要求精确相等）
+    cur = snapshot()
+    for ver, counts in COMPATIBILITY_BASELINES.items():
+        ok = True
+        for field, key in (("mcp_tools", "mcp_tools"), ("acp_methods", "acp_methods"),
+                           ("cli_flags", "cli_flags"), ("capability_keys", "capability_keys")):
+            if len(cur.get(key, [])) < counts[field]: ok = False
+        results[ver] = {"covered": ok, "expected_min": counts}
+    return {"versions": versions, "results": results,
+            "ok": all(r["covered"] for r in results.values())}

@@ -1,5 +1,5 @@
 {
-  "base_url": "http://127.0.0.1:45641/v1",
+  "base_url": "http://127.0.0.1:43367/v1",
   "video": {
     "codec": "h264",
     "encoded_bytes": 3016,

@@ -33,6 +33,10 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--text-only-eval", action="store_true",
+                    help="纯文本编号路线真机评测（需 DISPLAY）")
+    ap.add_argument("--hybrid-audit", action="store_true",
+                    help="导出混合链路决策/降级/拒绝/图像出口审计")
     ap.add_argument("--runtime-policy", default="",
                     help="给出文本的任务分级与预算路由决策")
     ap.add_argument("--config", default="")
@@ -80,6 +84,17 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.text_only_eval:
+        from .text_only_eval import TextOnlyEvalHarness
+        print(json.dumps(TextOnlyEvalHarness().run().to_dict(),
+                         ensure_ascii=False, indent=2)); return 0
+    if a.hybrid_audit:
+        from .hybrid_audit import audit_agent
+        from .api_contract import verify_history
+        d = json.loads(audit_agent(agent).to_json())
+        d["contract_history"] = verify_history()
+        print(json.dumps(d, ensure_ascii=False, indent=2))
+        return 0
     if a.runtime_policy:
         from . import runtime_policy as _rp
         pol = _rp.RuntimePolicy(mode="vision")

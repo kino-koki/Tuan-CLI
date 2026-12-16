@@ -1143,3 +1143,18 @@ SOFTWARE.
     safety control; no vendor code, model internals, or platform-specific
     mechanism is reproduced. Items 1-33 remain unchanged; all attribution
     and "no endorsement" statements still apply unchanged.
+
+35. CUA upgrade layer v10-v12 (2026-12-16): ``hybrid_runtime.py`` connects
+    the previously side-mounted adaptive components into the actual Runtime
+    call chain via an opt-in hook (``hybrid=None`` keeps the legacy path
+    byte-for-byte unchanged), incrementally converting numbered text
+    references into click commands and scanning every image exit of the
+    harness. ``hybrid_audit.py`` exports a queryable timeline of capability
+    decisions, downgrades, refusals, budget state and image-exit scans.
+    ``text_only_eval.py`` runs a four-task real-X11 closed-loop evaluation of
+    the text-only numbered route. ``api_contract.py`` gained
+    compatibility-history verification (only additive changes allowed).
+    These are independent harness-side engineering implementations; no
+    vendor code, model internals, or platform-specific mechanism is
+    reproduced. Items 1-34 remain unchanged; all attribution and "no
+    endorsement" statements still apply unchanged.

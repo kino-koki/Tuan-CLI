@@ -63,6 +63,17 @@ _VISION_HINTS = re.compile(
     r"(按钮|图标|在哪里|指一下|标注|圈出|点.*上面|那个|这个|坐标|位置|"
     r"button|icon|where|click on|highlight|point at)", re.I)
 
+# 明确的任务宾语：出现这些词且不是以固定动作动词开头时，说明是自然语言
+# 任务句而非语音短路指令，不能因为含「保存/复制」等关键词就误短路。
+_TASK_NOUN = re.compile(
+    r"(项|按钮|窗口|文档|文件|菜单|图标|对话框|标签页|"
+    r"button|window|document|file|menu|dialog)", re.I)
+_FIXED_LEAD = re.compile(
+    r"^\s*(向下|往上|向上|往下|下滚|上滚|scroll|下一页|上一页|page|"
+    r"复制|copy|粘贴|paste|全选|select|撤销|undo|保存|save|回车|确认|"
+    r"按下?\s*enter|退出全屏|esc|取消|打开|启动|open|launch|切到|"
+    r"切换到|switch|关掉|关闭窗口|close\s*window)", re.I)
+
 def _is_mac() -> bool:
     import platform
     return platform.system() == "Darwin"
@@ -73,6 +84,8 @@ def route(text: str) -> Route | None:
     if not t:
         return None
     if _VISION_HINTS.search(t):
+        return None
+    if _TASK_NOUN.search(t) and not _FIXED_LEAD.match(t):
         return None
     for pat, build, reason in _RULES:
         m = pat.search(t)

@@ -91,6 +91,8 @@ class Runtime:
         self._injected: list[str] = []
         self._active_gen: Any = None
         self.probe = probe
+        # 混合适配钩子：None 时主链路逐字保持旧行为；由 adaptive.apply 挂接
+        self.hybrid = None
         self.stats = {"event_actions": 0, "popups": 0, "injections": 0,
                       "replans": 0, "motion_predictions": 0,
                       "probe_checks": 0, "probe_blocks": 0}
@@ -139,6 +141,10 @@ class Runtime:
         ep = self.controller.epoch() if epoch is None else epoch
         self.queues.input.push("utterance", {"text": text}, epoch=ep)
         self.bus.emit("input", "utterance", {"text": text}, epoch=ep)
+        # ⓪ 混合适配前置判定（text_only 下视觉必需任务直接 blocked）
+        if self.hybrid is not None and self.hybrid.before_handle(text, rep):
+            self._finalize(rep, t0)
+            return rep
         # ① 固定命令短路
         r = route(text)
         if r is not None:
@@ -166,7 +172,11 @@ class Runtime:
         self.preempt.begin_plan()
         ctx = self.observe(reason="planner_context")
         prompt = build_prompt(text, ctx)
+        if self.hybrid is not None:
+            prompt = self.hybrid.augment_prompt(prompt, ctx)
         chunks = self.planner.stream(prompt, ctx)
+        if self.hybrid is not None:
+            chunks = self.hybrid.wrap_stream(chunks, ctx)
         self._run_stream(chunks, ep, rep, t0)
         self.preempt.done()
         self._finalize(rep, t0)
@@ -243,7 +253,11 @@ class Runtime:
         if self.planner is None:
             return None
         try:
-            return self.planner.stream(build_prompt(text, ctx), ctx)
+            prompt = build_prompt(text, ctx)
+            h = self.hybrid
+            if h is not None: prompt = h.augment_prompt(prompt, ctx)
+            chunks = self.planner.stream(prompt, ctx)
+            return h.wrap_stream(chunks, ctx) if h is not None else chunks
         except Exception:
             return ["stop\n"]
 
