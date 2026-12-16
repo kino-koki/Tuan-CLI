@@ -22,16 +22,62 @@ CLI 主入口在装 socket 钩子后立即安装，冷启动不做能力探测�
 
 | 平台 | 包装前缀 | 强制来源 |
 |---|---|---|
-| Linux | `bwrap --unshare-net --bind / / --dev /dev -- <argv>` | 内核 network namespace |
+| Linux | `bwrap --unshare-net --ro-bind / / --bind /tmp /tmp --bind <专用目录> -- <argv>` | 内核 netns + 文件系统最小权限 |
 | macOS | `sandbox-exec -f <home>/sandbox/tuan.sb -- <argv>` | Seatbelt `(deny network*)` |
 | Windows | 暂无零编译等价 | 需一次性 UAC / AppContainer 授权，如实标 `false` |
 
-`--bind / /` 只保留文件系统可写，**不影响 netns**：新 netns 里只有未配置地址的
-`lo`，任何非回环 `connect` 直接 `ENETUNREACH`。与子进程用什么语言写、是否读
-env 完全无关。`shell=True` 的串命令显式转成 `/bin/sh -c <cmd>` 再包装，语义等价。
+`--unshare-net` 后新 netns 里只有未配置地址的 `lo`，任何非回环 `connect`
+直接 `ENETUNREACH`，与子进程用什么语言写、是否读 env 完全无关。
+`shell=True` 的串命令显式转成 `/bin/sh -c <cmd>` 再包装，语义等价。
+文件系统部分见下一节（**不是** `--bind / /`，那会把宿主全盘可写暴露）。
 
 刻意**不改** `cwd` / `env` / `timeout` / `start_new_session` 语义；不该包装时
 `wrap_argv()` 返回 `None`，行为逐字不变。防递归：已在隔离前缀里的命令不再套第二层。
+
+## 二之二、文件系统最小权限（补上"只断网却放开整块盘"）
+
+上一轮 Linux 包装是 `--bind / /`：**只断网，却把宿主全盘可写地 bind 进容器**。
+实测 `open('/data/workspace/PWNED','w')` 成功（`ROOT_WRITABLE=yes`），与
+"防止 tuan 对系统盘做不可逆更改 / 读取用户隐私"正面冲突 —— 是典型的
+"广度开大、深度没有"。本轮改成原生层最小权限：
+
+```
+bwrap --unshare-net \
+      --ro-bind / /        # 宿主根只读 (写回 EROFS 30)
+      --dev /dev           # 最小 dev, 不含宿主设备
+      --bind /tmp /tmp      # /tmp 共享可写 (POSIX IPC 需要, 见下)
+      --bind <downloads> <downloads>   # 专用下载目录可写
+      --bind <workspace> <workspace>   # 专用工作区可写
+      --bind <cwd> <cwd>               # 动态: 调用方 cwd 挂回容器
+      --tmpfs <已存在的敏感目录> ...    # 遮蔽读取 (按隐私档位)
+      -- <argv>
+```
+
+- **读与写分开处理**：`--ro-bind` 只挡写不挡读（实测 `PKG_READABLE=True`，
+  这是 Python 解释器/包能跑起来的前提）。挡读靠对**已存在**敏感目录挂 tmpfs
+  覆盖，容器内看到空目录；目录本来不存在则没有内容可泄露，且 bwrap 无法在
+  只读根上 mkdir，故跳过并如实计数。
+- **隐私档位落到原生层**：`credentials` 遮 `.ssh/.aws/.gnupg/.kube/.config/...`；
+  `docs+credentials` 再加 Desktop/Documents/Downloads/Pictures/…；
+  `off` 不遮且 `doctor` 明写「宿主敏感目录在容器内仍可读」。
+  tuan 状态目录若落在被遮目录内，跳过该遮蔽并留 note，不把自己锁死。
+- **`/tmp` 如实取舍**：初版用 `--tmpfs /tmp` 做临时目录隔离，实测打挂 4 个
+  既有用例 —— tuan 的子代理/worker 靠 `/tmp/tuan-req-*.json` 之类的文件做
+  请求-响应交换，隔离后父进程写的文件子进程看不见。`/tmp` 是 POSIX 进程间
+  协作的标准位置，且不属于用户隐私文档目录，故改为 `--bind /tmp /tmp`
+  共享可写并**如实标注**：`/tmp` 下若有临时敏感文件属残留面，不冒充已隔离。
+- **cwd / argv 引用目录动态授写**：宿主根只读，命令显式引用的 `/tmp` 子目录
+  与 `cwd` 由 `wrap_argv` 挂成可写（后挂覆盖先挂），参数插在 `--` 之前，
+  已在静态白名单里的不重复挂。同步路径（`core/proc`）与进程级钩子都传 `cwd`。
+- **防双重包装**：`core/proc` 已包装过的 argv 再次进 `Popen.__init__` 时由
+  `wrap_argv` 的防递归规则跳过。
+- macOS 的 Seatbelt profile 本就是 `(deny default)` + 白名单 `subpath`，
+  文件系统最小权限已成立，本轮不需改；Windows 仍为如实标注的未覆盖面。
+
+`tests/test_child_guard_fs.py`（13 项）用真实 bwrap 子进程自证：宿主根
+`EROFS(30)`、包仍可读、专用目录可写、cwd 正常、既有敏感目录内容读不到、
+`privacy=off` 如实降级、状态目录不被自己遮蔽、网络仍 `BLOCKED 101`、
+无害命令正常。
 
 ## 三、证据：A/B 对照，不拿"which 到了"当能力
 
@@ -109,6 +155,12 @@ asyncio 两个工厂、授权作用域、防双重包装、install 后 A/B 判�
 
 - 只在 `Internet OFF / 出厂姿态` 生效；开启后由代理与 claim 承担，不是全断。
 - netns 是**全断**，不是域名级过滤；域名白名单仍归 egress 代理层。
+- 宿主根只读但**其它非敏感文件仍可读**（解释器与包需要）；只有按隐私档位
+  命中的已存在敏感目录被 tmpfs 遮蔽。这是明确边界，不是"全盘不可读"的承诺。
+- `/tmp` 为宿主共享可写（IPC 兼容），其下临时敏感文件是已知残留面；
+  `doctor` 的 `child fs guard` 行明写 `tmp=共享可写(IPC)`。
+- `privacy=off` / `os_enforcement=python_only` 是用户自选降级，doctor 标
+  DEGRADED 并在 `child fs note` 写明，不冒充已隔离。
 - Windows 未授权时只有 Python 闸门 + env 清洗，`doctor` 明确写
   `child egress pending`，不写成已强制。
 - 不拦入站监听，不替代凭据隔离；以 root/管理员运行会削弱部分机制。

@@ -86,7 +86,7 @@ def run_with_tree_kill(
     # wrap_argv 返回 None, 行为逐字不变。详见 tuan_cli/child_guard.py。
     try:
         from ..child_guard import wrap_argv
-        _guarded = wrap_argv(cmd, shell=shell)
+        _guarded = wrap_argv(cmd, shell=shell, cwd=cwd)
         if _guarded is not None:
             cmd, shell = _guarded, False
     except Exception as exc:  # 宽异常兜底 (fail-closed 提示): 包装器异常不掀翻执行
@@ -122,7 +122,8 @@ def popen_new_session(cmd: str | list[str], **kwargs: Any) -> subprocess.Popen:
     # 与 run_with_tree_kill 同一强制口径: 后台/长驻子进程也不能绕过 Internet 总闸
     try:
         from ..child_guard import wrap_argv
-        _guarded = wrap_argv(cmd, shell=bool(kwargs.get("shell", False)))
+        _guarded = wrap_argv(cmd, shell=bool(kwargs.get("shell", False)),
+                             cwd=kwargs.get("cwd"))
         if _guarded is not None:
             cmd = _guarded
             kwargs["shell"] = False

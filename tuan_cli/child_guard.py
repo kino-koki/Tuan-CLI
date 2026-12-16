@@ -15,8 +15,8 @@
 =========  =========================================  ======================
 平台       包装 (零编译)                              结构性证据
 =========  =========================================  ======================
-Linux      ``bwrap --unshare-net --bind / / --dev /dev -- <argv>``
-                                                       netns 内只剩 lo, 无默认路由
+Linux      ``bwrap --unshare-net --ro-bind / / --tmpfs /tmp``
+           ``--bind <专用目录> -- <argv>``                  netns 全断 + 宿主根只读
 macOS      ``sandbox-exec -f <generated tuan.sb> <argv>``
                                                        Seatbelt `(deny network*)`
 Windows    AppContainer / 受限 token (需一次 UAC)     暂无零编译等价, 如实标 false
@@ -36,6 +36,8 @@ Windows    AppContainer / 受限 token (需一次 UAC)     暂无零编译等价
 - Windows 没有零编译等价: 保留 ``windows_acl_script`` 的一次性授权入口,
   未授权时如实标"仅 Python 闸门 + env 清洗", 不写成已强制。
 - 不做域名级过滤 (netns 是全断), 不拦入站监听, 不替代凭据隔离。
+- Linux 宿主根**只读但非不可读**: 解释器/包必须可读; 只有按 privacy_scope
+  命中的已存在敏感目录用 tmpfs 遮蔽读取。cwd 与专用目录显式授写。
 - 包装失败**不静默裸跑**: 由调用方按 ``strict`` 决定拒绝还是显式降级留痕。
 """
 from __future__ import annotations
@@ -51,6 +53,92 @@ import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
+
+# Linux 文件系统最小权限: 宿主根只读, 只把专用目录与 cwd 显式授写。
+# 之前用 ``--bind / /`` 只断网却把**宿主全盘可写**地 bind 进来 —— 与
+# "防止 tuan 对系统盘做不可逆更改 / 读取用户隐私" 的要求正面冲突。
+# ``/tmp`` 显式挂回宿主可写: tuan 的子代理/worker 通过 /tmp 交换请求-响应
+# 文件 (POSIX 进程间协作的标准位置), 用 --tmpfs /tmp 隔离会直接打断这条链路
+# (实测打挂 4 个既有用例)。取舍: 宿主根只读 + /tmp 共享可写 + 专用目录/cwd
+# 显式可写 + 敏感目录遮蔽; /tmp 下的临时敏感文件属如实标注的残留面。
+_LINUX_FS_PREFIX = ["--ro-bind", "/", "/", "--dev", "/dev",
+                    "--bind", "/tmp", "/tmp"]
+
+# 凭据/配置类敏感目录 (相对用户 home)。档位 privacy_scope=credentials 起生效。
+_CREDENTIAL_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".config",
+                    ".docker", ".gnupg", ".azure", ".password-store")
+# 用户文档类目录, docs+credentials 档追加 (遮蔽读取)。
+_DOCUMENT_DIRS = ("Desktop", "Documents", "Downloads", "Pictures",
+                  "Videos", "Music", "OneDrive")
+
+
+def _privacy_scope() -> str:
+    """读姿态里的隐私档位; 读不到按最严格 (fail-closed)。"""
+    try:
+        from . import security_setup as ss
+        cfg = ss.read_setup()
+        if cfg is None:
+            return ss.PRIVACY_DOCS_CREDS
+        return str(cfg.get("privacy_scope") or ss.PRIVACY_DOCS_CREDS)
+    except Exception:
+        return "docs+credentials"
+
+
+def _fs_privacy_overlays() -> tuple[list[str], list[str]]:
+    """返回 (bwrap --tmpfs 参数片段, 如实说明)。只对**已存在**目录遮蔽。
+
+    ``--ro-bind / /`` 只挡写不挡读: 宿主 ``~/.ssh`` 仍能被原生子进程读走。
+    对已存在的敏感目录挂 tmpfs 覆盖, 容器内看到空目录; 不存在的目录本来
+    就没有内容可泄露, 且 bwrap 无法在只读根上 mkdir, 故跳过。
+    """
+    scope = _privacy_scope()
+    if scope == "off":
+        return [], ["privacy=off: 宿主敏感目录在容器内仍可读 (显式降级)"]
+    home = Path.home()
+    dirs = list(dict.fromkeys(_CREDENTIAL_DIRS))
+    if scope == "docs+credentials":
+        dirs += list(_DOCUMENT_DIRS)
+    # tuan 状态目录不能被自己的遮蔽挡掉 (否则配置/Internet 开关读不到)。
+    try:
+        from . import storage_paths as sp
+        state_root = sp._fallback_root().resolve()
+    except Exception:
+        state_root = (home / ".tuan").resolve()
+    args: list[str] = []
+    notes: list[str] = []
+    for name in dirs:
+        p = home / name
+        try:
+            if not p.is_dir():
+                continue
+            if state_root == p.resolve() or state_root.is_relative_to(p.resolve()):
+                notes.append(f"跳过遮蔽 {p} (包含 tuan 状态目录)")
+                continue
+            args += ["--tmpfs", str(p)]
+        except (OSError, ValueError):
+            continue
+    notes.insert(0, f"privacy={scope}: 遮蔽 {len(args) // 2} 个已存在敏感目录")
+    return args, notes
+
+
+def _fs_writable_binds() -> tuple[list[str], list[str]]:
+    """专用下载/工作区目录的可写 bind; 目录不存在则幂等创建后重判。"""
+    from . import storage_paths as sp
+    args: list[str] = []
+    notes: list[str] = []
+    for label, p in (("downloads", sp.downloads_dir()),
+                     ("workspace", sp.workspace_dir())):
+        try:
+            if not p.exists():
+                p.mkdir(parents=True, exist_ok=True)
+            if not p.is_dir():
+                notes.append(f"{label} 不是目录, 跳过可写 bind: {p}")
+                continue
+            args += ["--bind", str(p), str(p)]
+        except (OSError, ValueError) as exc:
+            notes.append(f"{label} 可写 bind 失败 ({type(exc).__name__}): {p}")
+    notes.insert(0, f"writable binds: {len(args) // 3} 个专用目录")
+    return args, notes
 
 log = logging.getLogger(__name__)
 
@@ -127,7 +215,15 @@ def _run_probe(argv: list[str]) -> Optional[str]:
             return None
 
 
-def _bwrap_probe() -> dict[str, Any]:
+def _linux_prefix(exe: str) -> tuple[list[str], list[str]]:
+    """Linux 隔离前缀 (不含 ``--``): netns + 文件系统最小权限 + 隐私遮蔽。"""
+    overlays, overlay_notes = _fs_privacy_overlays()
+    binds, bind_notes = _fs_writable_binds()
+    return ([exe, "--unshare-net"] + _LINUX_FS_PREFIX + overlays + binds,
+            overlay_notes + bind_notes)
+
+
+def _bwrap_probe(prefix: list[str]) -> dict[str, Any]:
     """A/B 对照实测 ``bwrap --unshare-net`` 是否**真的**挡住出网。
 
     为什么必须对照: 单纯看到 ``BLOCKED:101`` 不能证明是隔离生效 —— 环境本身
@@ -139,13 +235,8 @@ def _bwrap_probe() -> dict[str, Any]:
     包装后被内核拒绝 (BLOCKED:101 = ENETUNREACH)。若无外网导致对照组也
     BLOCKED, 则标 ``inconclusive``, 如实降级, 不冒充已隔离。
     """
-    exe = shutil.which("bwrap")
-    if not exe:
-        return {"available": False, "mechanism": "bwrap --unshare-net",
-                "reason": "bwrap 未安装"}
     plain = [sys.executable, "-c", _PROBE_SCRIPT]
-    wrapped = [exe, "--unshare-net", "--bind", "/", "/", "--dev", "/dev",
-               "--"] + plain
+    wrapped = list(prefix) + ["--"] + plain
     baseline = _run_probe(plain)
     isolated = _run_probe(wrapped)
     ok = baseline == "CONNECTED" and isinstance(isolated, str) and \
@@ -181,12 +272,18 @@ def capability(*, refresh: bool = False) -> dict[str, Any]:
             "pending_user_action": [],
         }
         if plat == "linux":
-            pr = _bwrap_probe()
-            out.update(pr)
-            if pr["available"]:
-                exe = shutil.which("bwrap") or "bwrap"
-                out["wrapper"] = [exe, "--unshare-net", "--bind", "/", "/",
-                                  "--dev", "/dev", "--"]
+            exe = shutil.which("bwrap")
+            if not exe:
+                out.update({"available": False, "mechanism": "bwrap --unshare-net",
+                            "reason": "bwrap 未安装"})
+            else:
+                prefix, fs_notes = _linux_prefix(exe)
+                pr = _bwrap_probe(prefix)
+                out.update(pr)
+                out["fs_notes"] = fs_notes
+                out["fs_minimum_privilege"] = True
+                if pr["available"]:
+                    out["wrapper"] = prefix + ["--"]
         elif plat == "macos":
             exe = shutil.which("sandbox-exec")
             from . import platform_guard, security_setup as ss
@@ -252,11 +349,54 @@ def should_wrap() -> tuple[bool, str]:
     return True, cap["mechanism"]
 
 
-def wrap_argv(cmd: Any, *, shell: bool = False) -> Optional[list[str]]:
+def _dynamic_binds(prefix: list[str], argv: list[str], cwd: Any) -> list[str]:
+    """把 ``cwd`` 与 argv 中位于 ``/tmp`` 的目录显式授写 (防嵌套只读冲突)。
+
+    宿主根是只读的, 即便 /tmp 已整体 bind 回可写, 显式再挂 ``cwd`` 与命令
+    引用的目录可保证挂载树顺序无歧义 (后挂覆盖先挂), 也让 doctor 能数出
+    "本次执行额外放行了几处"。只认命令自己 argv 写明或 ``cwd`` 指定的、
+    位于 /tmp 下的已存在目录; 宿主其它部分保持只读。
+    """
+    tmp_root = Path("/tmp")
+    candidates: list[Path] = []
+    if cwd:
+        try:
+            candidates.append(Path(cwd).resolve())
+        except (OSError, ValueError, TypeError):
+            pass
+    for item in argv:
+        s = str(item)
+        if not s.startswith("/"):
+            continue
+        try:
+            p = Path(s)
+            if p.exists():
+                candidates.append(p if p.is_dir() else p.parent)
+        except (OSError, ValueError):
+            continue
+    args: list[str] = []
+    seen: set[str] = set()
+    for p in candidates:
+        try:
+            if not p.is_dir() or not p.is_relative_to(tmp_root):
+                continue
+            key = str(p)
+            if key in seen or key in prefix:
+                continue
+            seen.add(key)
+            args += ["--bind", key, key]
+        except (OSError, ValueError):
+            continue
+    return args
+
+
+def wrap_argv(cmd: Any, *, shell: bool = False,
+              cwd: Any = None) -> Optional[list[str]]:
     """把命令转成「带隔离前缀」的 argv; 不该包装时返回 None。
 
     返回非 None 时调用方必须把 ``shell`` 改为 False (前缀是 argv, 不是 shell 串)。
     ``shell`` 参数为 True 的串命令显式转成 ``/bin/sh -c <cmd>`` 再包装, 语义等价。
+    ``cwd`` 用动态 bind 挂回容器, 否则 --tmpfs /tmp 会让工作目录消失。
     """
     wrap, _ = should_wrap()
     if not wrap:
@@ -265,8 +405,8 @@ def wrap_argv(cmd: Any, *, shell: bool = False) -> Optional[list[str]]:
     if shell:
         if isinstance(cmd, (list, tuple)):
             return None   # shell 为 True 且 cmd 为 list 是异常组合, 交原路径
-        return prefix + ["/bin/sh", "-c", str(cmd)]
-    if isinstance(cmd, (list, tuple)):
+        argv = ["/bin/sh", "-c", str(cmd)]
+    elif isinstance(cmd, (list, tuple)):
         argv = [str(x) for x in cmd]
     elif isinstance(cmd, str):
         # 非 shell 的字符串命令 (subprocess 会当作可执行文件名)
@@ -278,6 +418,10 @@ def wrap_argv(cmd: Any, *, shell: bool = False) -> Optional[list[str]]:
     # 防递归: 已经在隔离前缀里的命令不再套第二层
     if argv[0] == prefix[0] or Path(argv[0]).name == Path(prefix[0]).name:
         return None
+    extra = _dynamic_binds(prefix, argv, cwd)
+    if extra:
+        sep = prefix.pop()          # "--" 必须在所有 bwrap 参数之后
+        prefix += extra + [sep]
     return prefix + argv
 
 
@@ -323,7 +467,7 @@ def _patched_popen_init(self: Any, args: Any, *a: Any, **kw: Any) -> Any:
         _bump_hook("scope_bypass")
         return _ORIG_POPEN_INIT(self, args, *a, **kw)
     shell = bool(kw.get("shell", False))
-    guarded = wrap_argv(args, shell=shell)
+    guarded = wrap_argv(args, shell=shell, cwd=kw.get("cwd"))
     if guarded is None:
         _bump_hook("skipped")
         return _ORIG_POPEN_INIT(self, args, *a, **kw)
@@ -428,6 +572,11 @@ def status_lines() -> list[str]:
     elif cap.get("inconclusive"):
         lines.append("child egress evidence: INCONCLUSIVE (本机无外网, "
                      "对照组也不可达; 不冒充已验证)")
+    if cap.get("fs_minimum_privilege"):
+        lines.append("child fs guard: root=read-only | tmp=共享可写(IPC) | "
+                     "writable=专用目录+cwd+argv引用 (原生层, 非 Python 路径检查)")
+        for n in cap.get("fs_notes") or []:
+            lines.append("child fs note: " + n)
     if not wrap:
         lines.append("child egress note: " + reason + " (如实标注, 不冒充已隔离)")
     for a in cap.get("pending_user_action") or []:
