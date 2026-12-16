@@ -14,6 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 新增 · 后悔药 (RegretPill)：命令级文件还原
+
+- `tuan_cli/core/regret.py`：线性操作链 + 内容寻址 blob 前像 + 检查点，
+  原子还原（`os.replace`）、漂移检测（默认 fail-closed）、`why()` 审计、
+  保留窗口 evicted 与 `gc()`；纯 stdlib，不执行子进程。
+- 挂进 `child_guard` 的 `Popen.__init__` 进程级钩子：任何 tuan 子进程的
+  命令前做前像，`wait`/`communicate` 退出回调落 post 账 —— **已输出的
+  shell 命令的文件面副作用也可还原**，不再止于结构化写工具。
+- `tuan rewind --pill-status | --pill-undo N | --pill-why PATH`（另
+  `--pill-turn` / `--pill-force`），与会话时间线回溯共用既有子命令，
+  核心子命令数字不变。
+- 诚实边界：`EXTERNALLY_IRREVERSIBLE` 类外部副作用只给补偿建议、不承诺
+  回滚；符号链接/路径逃逸拒绝；文件系统一致 ≠ 系统一致；默认 500 条窗口。
+- `scripts/check_regret.py` 门禁（接线 AST + 真跑 A/B 还原 + 边界文档），
+  接进 CI 和 day1 `regret` 组；`tests/test_regret_pill.py` 11 项真跑对抗。
+
+
 ### 文档 · 全仓盘点 / 零漂移 / 十语种生动性
 
 - 新增 `scripts/check_doc_inventory.py` 与生成清单 `docs/DOC_INVENTORY.md`：

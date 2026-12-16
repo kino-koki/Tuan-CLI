@@ -452,6 +452,129 @@ def probe_isolation(*, force: bool = False) -> dict[str, Any]:
             "baseline_verdict": baseline}
 
 
+# ------------------------------------------------------------------ 后悔药挂钩
+# 进程级钩子是「任何 tuan 拉起的子进程」的唯一汇合点, 因此把后悔药的
+# 命令前前像快照 / 命令后落账也挂在这里: 这样即便 shell 命令已经跑完,
+# 文件面副作用仍有前像可还原 (不是反向执行, 是回到执行前)。
+ENV_REGRET_DISABLE = "TUAN_REGRET_DISABLE"
+_REGRET_MAX_PATHS = 64
+_REGRET_ATTACHED = "tuan_regret_attached"
+
+
+def _regret_scope() -> str:
+    """快照范围: 默认只取 argv 引用的纳管路径 (避免每条命令哈希整仓)。"""
+    v = os.environ.get("TUAN_REGRET_SCOPE", "argv").strip().lower()
+    return v if v in ("argv", "all", "off") else "argv"
+
+
+def _regret_pill():
+    try:
+        from . import storage_paths as sp
+        from .core.regret import RegretPill
+        return RegretPill(sp.workspace_dir()), sp.workspace_dir()
+    except (ImportError, OSError, TypeError, ValueError):
+        return None, None
+
+
+def _regret_paths(args: Any, cwd: Any, workspace: Any) -> tuple[list[str] | None, str]:
+    """从 argv / cwd 提取纳管根内的具体路径; 过宽或缺失如实标 skipped。"""
+    scope = _regret_scope()
+    if scope == "off":
+        return None, "TUAN_REGRET_SCOPE=off 显式关闭"
+    ws = Path(workspace).resolve()
+    found: list[str] = []
+    raw: list[Any] = []
+    if isinstance(args, (list, tuple)):
+        raw = list(args)
+    elif isinstance(args, str):
+        # shell 串: 用 shlex 取词, 拿不到就跳过 (不猜测重定向目标)
+        import shlex
+        try:
+            raw = shlex.split(args)
+        except ValueError:
+            raw = []
+    if cwd:
+        raw.append(str(cwd))
+    for item in raw:
+        s = str(item)
+        if not s or s.startswith("-"):
+            continue
+        try:
+            p = Path(s)
+            if not p.is_absolute():
+                p = (Path(cwd) / p) if cwd else p
+            p = p.resolve()
+            if p == ws or not p.is_relative_to(ws) or not p.exists():
+                continue
+            rel = p.relative_to(ws).as_posix()
+            if rel == ".tuan/regret" or rel.startswith(".tuan/regret/"):
+                continue
+            found.append(rel)
+        except (OSError, ValueError, TypeError):
+            continue
+    seen = sorted(set(found))
+    if scope == "all":
+        return None, "all"          # None = capture 整个纳管根
+    if not seen:
+        return None, "argv/cwd 未引用纳管路径, 本次不快照"
+    if len(seen) > _REGRET_MAX_PATHS:
+        return None, f"引用路径 {len(seen)} > {_REGRET_MAX_PATHS}, 范围过宽跳过"
+    return seen, "argv"
+
+
+def _regret_before(args: Any, cwd: Any):
+    if os.environ.get(ENV_REGRET_DISABLE, "").strip().lower() in ("1", "true", "on", "yes"):
+        return None
+    pill, ws = _regret_pill()
+    if pill is None or ws is None:
+        return None
+    paths, reason = _regret_paths(args, cwd, ws)
+    if reason in ("argv", "all"):
+        try:
+            cp = pill.capture(str(args)[:400], provenance="child_guard",
+                              paths=paths)
+            return pill, cp
+        except (OSError, ValueError, TypeError, RuntimeError):
+            # 快照失败不阻断命令, 但如实不产生后悔药 (无前像 = 不可撤)
+            log.debug("regret capture 失败, 本次无前像")
+    return None
+
+
+def _regret_after(popen: Any, ctx: Any) -> None:
+    """给 Popen 实例挂一次性 wait/communicate 回调, 进程真正退出才落 post 账。"""
+    if not ctx:
+        return
+    pill, cp = ctx
+    done = {"v": False}
+
+    def _commit() -> None:
+        if done["v"]:
+            return
+        done["v"] = True
+        try:
+            pill.commit(cp, result="child exited")
+        except (OSError, ValueError, TypeError, RuntimeError):
+            # 落账失败不影响命令结果, 前像仍留在 checkpoint
+            log.debug("regret commit 失败")
+
+    def _wrap(name: str) -> None:
+        orig = getattr(popen, name, None)
+        if not callable(orig) or getattr(orig, "__name__", "") == "_regret_" + name:
+            return
+
+        def _inner(*a: Any, **k: Any) -> Any:
+            r = orig(*a, **k)
+            _commit()
+            return r
+        _inner.__name__ = "_regret_" + name
+        try:
+            setattr(popen, name, _inner)
+        except (AttributeError, TypeError):
+            pass
+    _wrap("wait")
+    _wrap("communicate")
+
+
 # ------------------------------------------------------------------ 进程级钩子
 def _patched_popen_init(self: Any, args: Any, *a: Any, **kw: Any) -> Any:
     """subprocess.Popen.__init__ 钩子: 覆盖全仓 180+ 处裸调出口。
@@ -466,16 +589,21 @@ def _patched_popen_init(self: Any, args: Any, *a: Any, **kw: Any) -> Any:
     if _in_scope():
         _bump_hook("scope_bypass")
         return _ORIG_POPEN_INIT(self, args, *a, **kw)
+    ctx = _regret_before(args, kw.get("cwd"))
     shell = bool(kw.get("shell", False))
     guarded = wrap_argv(args, shell=shell, cwd=kw.get("cwd"))
     if guarded is None:
         _bump_hook("skipped")
-        return _ORIG_POPEN_INIT(self, args, *a, **kw)
+        r = _ORIG_POPEN_INIT(self, args, *a, **kw)
+        _regret_after(self, ctx)
+        return r
     # 包装后必须是 argv + shell=False; 同时保留调用方给的全部其它 kwargs。
     kw = dict(kw)
     kw["shell"] = False
     _bump_hook("wrapped")
-    return _ORIG_POPEN_INIT(self, guarded, *a, **kw)
+    r = _ORIG_POPEN_INIT(self, guarded, *a, **kw)
+    _regret_after(self, ctx)
+    return r
 
 
 def _async_exec_wrapper(orig: Callable[..., Any]) -> Callable[..., Any]:

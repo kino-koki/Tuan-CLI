@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **152** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **153** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 48 |
+| docs/ 说明 | 49 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（48）
+### docs/ 说明（49）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -89,6 +89,7 @@
 - `docs/public-posture.md` · 生成物 — 对外姿态声明门禁
 - `docs/quality_inventory.md` — 生产代码占位与质量信号清单
 - `docs/refactor_plan.md` — 巨型文件拆分与单一真源同步 — 重构方案 (审计 #29 / #28)
+- `docs/regret-pill.md` — 后悔药 (RegretPill)：比 git 更轻量的命令级还原
 - `docs/security-learning.md` — 安全学习机 (Security Learner v2.3)
 - `docs/security_remediation_20261118.md` — 安全审计修复报告 (2026-11-18)
 - `docs/shell_true_whitelist.md` · 生成物 — `shell=True` 白名单公开说明
@@ -220,7 +221,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：98 个，失效 0 个
-- `docs/` 下 `.md`：75 份，未索引 0 份
+- 索引相对链接：99 个，失效 0 个
+- `docs/` 下 `.md`：76 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份
