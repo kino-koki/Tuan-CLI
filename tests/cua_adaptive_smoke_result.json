@@ -1,0 +1,84 @@
+{
+  "endpoints": {
+    "vision_model": "http://127.0.0.1:36899/v1",
+    "text_only_model": "http://127.0.0.1:36233/v1"
+  },
+  "agents": {
+    "vision_model": {
+      "probe": {
+        "probed": true,
+        "has_vision": true,
+        "mode": "vision",
+        "matched": [
+          "blue",
+          "square",
+          "white_background"
+        ],
+        "missing": [],
+        "contradictions": [],
+        "reply": "这是纯白色背景上的一个蓝色方形。",
+        "latency_ms": 0.63,
+        "reason": "all_features_matched",
+        "endpoint": "http://127.0.0.1:36899/v1",
+        "model": "probe-model",
+        "cached": false,
+        "calibration": "纯白背景上一个蓝色方形 320x240 side=120"
+      },
+      "mode": "vision",
+      "decision_model_receives_image": true,
+      "coordinate_source": "model_vision",
+      "structured_observation_source": "ax_dom_ocr_text_plus_vision",
+      "harness_vision_provider": "openai_compatible_vision",
+      "text_only_enforced": false,
+      "vision_backend_none": false,
+      "video_guard": false,
+      "allows_image_to_model": true,
+      "video": {
+        "blocked": false,
+        "codec": "png_frames",
+        "tokens": 3,
+        "provider": "local_echo"
+      },
+      "server_image_requests": 2
+    },
+    "text_only_model": {
+      "probe": {
+        "probed": true,
+        "has_vision": false,
+        "mode": "text_only",
+        "matched": [],
+        "missing": [
+          "blue",
+          "square",
+          "white_background"
+        ],
+        "contradictions": [
+          "no_image"
+        ],
+        "reply": "我看不到图片，只能处理文字，无法描述图像内容。",
+        "latency_ms": 1.21,
+        "reason": "contradictory_or_incomplete: missing=blue,square,white_background contradictions=no_image",
+        "endpoint": "http://127.0.0.1:36233/v1",
+        "model": "probe-model",
+        "cached": false,
+        "calibration": "纯白背景上一个蓝色方形 320x240 side=120"
+      },
+      "mode": "text_only",
+      "decision_model_receives_image": false,
+      "coordinate_source": "structured_tree",
+      "structured_observation_source": "ax_dom_ocr_text",
+      "harness_vision_provider": null,
+      "text_only_enforced": true,
+      "vision_backend_none": true,
+      "video_guard": true,
+      "allows_image_to_model": false,
+      "video": {
+        "blocked": true,
+        "frames_discarded": 3
+      },
+      "server_image_requests": 1
+    }
+  },
+  "routes_differ": true,
+  "calibration": "纯白背景上一个蓝色方形 320x240 side=120"
+}

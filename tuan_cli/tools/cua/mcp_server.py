@@ -63,13 +63,16 @@ EXTRA_TOOLS = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_packaging", "description": "校验升级层会被上游打包配置真实打进 wheel",
      "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "cua_vision_probe", "description": "用极简校准图探测所选模型是否真能看图（红圆/白底）",
+    {"name": "cua_vision_probe", "description": "用极简校准图探测所选模型是否真能看图（白底蓝色方形）",
      "inputSchema": {"type": "object", "properties": {"force": {"type": "boolean"}}}},
     {"name": "cua_adaptive", "description": "按模型视觉能力自动适配视觉/纯文本路线并真实改接线",
      "inputSchema": {"type": "object", "properties": {
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_runtime_policy", "description": "任务分级、固定意图短路与图像调用预算降级",
+     "inputSchema": {"type": "object", "properties": {
+         "text": {"type": "string"}, "mode": {"type": "string"}}, "required": ["text"]}},
 ]
 
 # 标准 JSON-RPC 错误码
@@ -296,6 +299,14 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_runtime_policy":
+            from . import runtime_policy as _rp
+            text = str(args.get("text") or "")
+            mode = str(args.get("mode") or "vision")
+            pol = getattr(self.agent, "runtime_policy", None) or _rp.RuntimePolicy(mode)
+            pol.set_mode(mode)
+            return {"classify": _rp.classify(text),
+                    "plan": pol.plan(text).to_dict(), "report": pol.report()}
         if name == "cua_packaging":
             from .packaging_check import check, read_upstream_config
             from pathlib import Path as _P

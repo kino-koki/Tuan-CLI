@@ -42,6 +42,8 @@ class CuaConfig:
     vision_probe_timeout: float = 8.0
     vision_probe_question: str = "这是什么？请描述图中形状、颜色和背景颜色。"
     vision_probe_cache: bool = True
+    vision_probe_rounds: int = 2
+    vision_probe_failure_cache_ttl: float = 60.0
     token_budget: int = 20000
     api_frozen: bool = False       # 0.5.x 语义：未冻结
 

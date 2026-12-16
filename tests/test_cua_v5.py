@@ -83,7 +83,8 @@ class T02_Packaging(unittest.TestCase):
     def test_clean_cache(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "__pycache__"))
-            open(os.path.join(d, "__init__.py"), "w").write('"""x"""\n')
+            with open(os.path.join(d, "__init__.py"), "w") as f:
+                f.write('"""x"""\n')
             n = pc.clean_cache(d)
             self.assertEqual(n, 1)
             self.assertFalse(os.path.exists(os.path.join(d, "__pycache__")))

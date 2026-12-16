@@ -11,6 +11,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 新增 · CUA 升级层 v7–v9 完善（稳定性 / 纯文本编号观测 / 运行时预算）
+- `probe_stability.py`：校准图探针连续 N 轮严格命中才开启视觉路线，失败立即
+  归零并 fail-closed 回纯文本；降级原因显式分类、成功/失败分级 TTL 缓存。
+- `text_observation.py`：AX/DOM/OCR 项编号成纯文本清单，文本模型输出编号或
+  名称即可完成空间指代；观测充分性门控在结构化信息不足时拒绝猜测坐标。
+- `runtime_policy.py`：任务分级（结构类短路 / 视觉必需 / 模糊），图像调用与
+  探测耗时预算耗尽自动降级；CLI `--runtime-policy`、MCP `cua_runtime_policy`、
+  ACP `runtime/policy` 同步。
+- 修复中文短语后 `\b` 边界失效、宽泛指代词误判视觉必需、端点
+  "does not support image input" 反向语序漏检、编号引用被门控误拦。
+- `scripts/cua_ci.sh` 为不依赖 workflow scope 的 CI 等价入口；契约升至
+  `cua-api-1.3`（向后兼容新增），全套 364 单测 + 15 真机 + 双模型适配通过。
+
+### 新增 · CUA 电脑操作 Agent 升级层（v1–v6，自研 harness）
+- `tuan_cli/tools/cua/` 40 个纯 Python 模块 + `CuaUpgradePlugin()` 注册：
+  五层主链路、EventBus/四队列/时间线、抢占状态机、像素帧差与连续视觉、
+  真实平台后端（X11 截屏 / XTest 注入 / 原生控件树 / Tesseract / ffmpeg）、
+  视频与音频 token 管线、两级探针与闸门联动、真实桌面任务评测、
+  完整 MCP（20 工具）/ ACP（13 方法）/ CLI（17 开关）、冻结契约
+  `cua-api-1.0`、静态质量门禁与 CI。
+- 模型无关：固定命令本地短路不调模型；接任意可流式吐文本的模型即可驱动；
+  视频 / SSE / 视觉三条 provider 链路已用本地 mock 服务端到端跑通。
+- **v6 混合版本**：用自生成的极简校准图（纯白背景上一个蓝色方形，中性地避开
+  任何国旗/符号联想）问所选模型「这是什么」，只有回答完全符合蓝/方/白底三个
+  特征且无矛盾信号，才开启图像/
+  视频 token 路线，否则 fail-closed 走纯文本（AX/DOM/OCR 文本 + 元素 ID）；
+  适配会真实摘/接视觉后端与视频管线护栏，双模型本地服务验证 `routes_differ=True`。
+- 验证：298 单元 + 15 真机（Xvfb）测试、严格门禁 43 文件 0/0、
+  真实桌面任务 4/4（真副作用状态检查）、CI 双版本；
+  上游关键安全/契约/平台测试同批复跑通过（378 项）。
+- 诚实边界：模型原生 video/audio token 支持与内部激活访问属于外部依赖，
+  在 capabilities 中明示 false；真机验证使用 Xvfb（无 WM/AT-SPI，
+  故用 X11 原生控件树）；桌面评测为自建任务集，非 OSWorld 官方评分器。
+
+### 修复 · 核心审计链静默吞异常
+- `tuan_cli/sandbox/manager.py` 两处 `except Exception` 补显式日志
+  （strongbox 开关读取降级、EvidenceLog 写入失败），
+  `test_no_silent_except_security` 由 1 failed 转 17 passed；仅日志，不改行为。
+
+
 ### 变更 · v18 只有粒子
 - 按需求只把 **TUAN 呼吸粒子点阵**请回来：`#tuan-canvas` DOM、完整粒子
   算法（采样字形 / 呼吸脉动 / 鼠标斥力 / 触屏尾迹）、启停与重启调用全部

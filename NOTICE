@@ -1096,3 +1096,50 @@ SOFTWARE.
     object was replaced. Items 9-31 remain unchanged; the Apache-2.0 +
     MIT dual attribution and all "no endorsement" statements still
     apply unchanged.
+
+
+33. CUA (computer-use agent) upgrade layer, versions 1-6: a new self-developed
+    pure-Python harness at ``tuan_cli/tools/cua/`` (40 modules) plus
+    ``CuaUpgradePlugin()`` registration in ``tuan_cli/tools/__init__.py``,
+    six regression files ``tests/test_cua_{upgrade,v2,v3,v4,v5,v6}.py`` and
+    ``tests/test_real_backend.py``, two bench scripts, a CI workflow, and
+    the ``docs/CUA_*`` implementation/matrix documents. Design ideas
+    (local short-circuit routing, line-by-line streaming execution, four
+    queues with backpressure, epoch preemption, frame differencing,
+    accessibility-tree-first perception, transactional undo, model-agnostic
+    streaming planners) are borrowed from the agent projects and protocols
+    already credited above and in the README "Inspiration & attribution"
+    section; ALL code here is independently written Python, NO upstream
+    source was copied and NO existing runtime object was replaced. The
+    layer deliberately does NOT claim to reproduce any vendor's internal
+    model-side mechanism: native video/audio-token understanding and
+    access to internal model activations are explicitly flagged as
+    external model dependencies in ``capabilities``. The v6 hybrid
+    router uses a self-generated minimal calibration image (a blue square
+    on a pure white background, chosen to avoid any flag/symbol
+    connotation) to test whether the selected model can
+    actually see and describe all features, then switches between the
+    image/video-token route and a structured-text-only route; this is an
+    independent engineering implementation of a capability probe, no
+    vendor code or internal mechanism is reproduced. Also in this pass,
+    two pre-existing silent-except sites in ``tuan_cli/sandbox/manager.py``
+    (strongbox enablement read, EvidenceLog append) were given explicit
+    logging so the core audit chain no longer contains silent fail-open
+    handlers; this is a logging-only change with no behavior alteration.
+    Items 9-32 remain unchanged; the Apache-2.0 + MIT dual attribution
+    and all "no endorsement" statements still apply unchanged.
+
+34. CUA upgrade layer v7-v9 (2026-12-16): three additional self-developed
+    modules were added -- ``probe_stability.py`` (multi-round confirmation
+    before enabling any image/video-token route, explicit degrade-reason
+    taxonomy and graded cache TTLs), ``text_observation.py`` (numbered
+    pure-text view of AX/DOM/OCR items so a text-only model can make spatial
+    references without any image token, plus an observation-sufficiency gate
+    that refuses guessed coordinates), and ``runtime_policy.py`` (task
+    classification, fixed-intent short-circuiting, and an image-call budget
+    with explicit downgrade). ``scripts/cua_ci.sh`` provides a CI-equivalent
+    entry point that does not require GitHub workflow token scope. These are
+    independent engineering implementations of harness-side routing and
+    safety control; no vendor code, model internals, or platform-specific
+    mechanism is reproduced. Items 1-33 remain unchanged; all attribution
+    and "no endorsement" statements still apply unchanged.

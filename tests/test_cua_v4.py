@@ -187,7 +187,7 @@ class T04_TwoStageProbe(unittest.TestCase):
 class T05_ApiContract(unittest.TestCase):
     def test_snapshot(self):
         s = ac.snapshot()
-        self.assertEqual(s["version"], "cua-api-1.0")
+        self.assertTrue(s["version"].startswith("cua-api-1."))  # 兼容扩展：minor 递增
         self.assertTrue(s["frozen"])
         self.assertEqual(len(s["mcp_tools"]), len(ac.MCP_TOOLS))
         self.assertIn("--desktop-eval", s["cli_flags"])
@@ -200,7 +200,7 @@ class T05_ApiContract(unittest.TestCase):
     def test_dump(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "c.json"); ac.dump(p)
-            with open(p) as f: self.assertEqual(json.load(f)["version"], "cua-api-1.0")
+            with open(p) as f: self.assertTrue(json.load(f)["version"].startswith("cua-api-1."))
     def test_contract_report(self):
         self.assertTrue(ac.ContractReport().to_dict()["frozen"])
 

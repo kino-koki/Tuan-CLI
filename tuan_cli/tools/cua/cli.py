@@ -33,6 +33,8 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--runtime-policy", default="",
+                    help="给出文本的任务分级与预算路由决策")
     ap.add_argument("--config", default="")
     a = ap.parse_args(argv)
     cfg = CuaConfig.load(a.config) if a.config else CuaConfig.load()
@@ -78,6 +80,15 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.runtime_policy:
+        from . import runtime_policy as _rp
+        pol = _rp.RuntimePolicy(mode="vision")
+        print(json.dumps({"classify": _rp.classify(a.runtime_policy),
+                          "vision_mode": pol.plan(a.runtime_policy).to_dict(),
+                          "text_only_mode": _rp.RuntimePolicy("text_only").plan(
+                              a.runtime_policy).to_dict(),
+                          "report": pol.report()}, ensure_ascii=False, indent=2))
+        return 0
     if a.adaptive_smoke:
         from .adaptive_smoke import run_all
         print(json.dumps(run_all(), ensure_ascii=False, indent=2)); return 0

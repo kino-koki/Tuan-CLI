@@ -207,7 +207,7 @@ class T05_AdaptiveSmoke(unittest.TestCase):
 class T06_ContractAndProtocols(unittest.TestCase):
     def test_snapshot(self):
         s = snapshot()
-        self.assertEqual(len(s["mcp_tools"]), 23)
+        self.assertGreaterEqual(len(s["mcp_tools"]), 23)
         self.assertIn("cua_vision_probe", s["mcp_tools"])
         self.assertIn("--adaptive", s["cli_flags"])
         self.assertIn("vision/probe", s["acp_methods"])

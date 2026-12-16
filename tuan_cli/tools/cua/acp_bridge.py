@@ -131,6 +131,15 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "runtime/policy":
+            from . import runtime_policy as _rp
+            pol = getattr(self.agent, "runtime_policy", None) or _rp.RuntimePolicy(
+                str(p.get("mode") or "vision"))
+            pol.set_mode(str(p.get("mode") or "vision"))
+            text = str(p.get("text", ""))
+            return self._ok(rid, {"classify": _rp.classify(text),
+                                  "plan": pol.plan(text).to_dict(),
+                                  "report": pol.report()})
         if m == "diag/read":
             from . import diag
             return self._ok(rid, {"count": diag.count(), "log": diag.error_log()[-32:]})

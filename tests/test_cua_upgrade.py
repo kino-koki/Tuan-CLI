@@ -267,8 +267,8 @@ class TestBackends(unittest.TestCase):
         a, caps = build_agent(mode='dry-run')
         self.assertIn('platform', caps)
         self.assertTrue(caps['native_audio_token'])
-        self.assertFalse(caps['continuous_video'])
-        self.assertFalse(caps['native_ax_tree'])
+        self.assertEqual(caps['continuous_video'], caps['display'])  # 随真实显示能力变化
+        self.assertEqual(caps['native_ax_tree'], caps['native_ax'])  # 真实探测别名
         r = a.handle('往下滚一点')
         self.assertEqual(r.path, 'shortcut')
 

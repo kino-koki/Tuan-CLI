@@ -46,7 +46,10 @@ _CONTRADICTIONS = {
     "no_image": re.compile(r"(看不到|无法(查看|看到|访问)|没有(图|图片|图像)|cannot\s*(see|view)|no\s*image|I\s*can'?t\s*see|unable\s*to\s*view)", re.I),
 }
 # 明确的「没有图片/不支持图像」错误也算失败信号
-_VISION_ERROR = re.compile(r"(image|vision|multimodal|图片|图像|视觉).{0,40}(not\s*support|unsupported|invalid|不接受|不支持|无法处理)", re.I)
+_VISION_ERROR = re.compile(
+    r"(image|vision|multimodal|图片|图像|视觉).{0,40}(not\s*support|unsupported|invalid|不接受|不支持|无法处理)"
+    r"|(not\s*support|unsupported|不接受|不支持|无法处理).{0,40}(image|vision|multimodal|图片|图像|视觉)",
+    re.I)
 
 @dataclass
 class CalibrationImage:

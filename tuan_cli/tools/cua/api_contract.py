@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.0"
+CONTRACT_VERSION = "cua-api-1.3"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -22,16 +22,18 @@ MCP_TOOLS = ("cua_observe", "cua_run_task", "cua_act", "cua_stop",
              "cua_video_tokens", "cua_audio_align", "cua_probe", "cua_contract",
              "cua_desktop_eval", "cua_diag",
              "cua_provider_smoke", "cua_packaging",
-             "cua_vision_probe", "cua_adaptive", "cua_adaptive_smoke")
+             "cua_vision_probe", "cua_adaptive", "cua_adaptive_smoke",
+             "cua_runtime_policy")
 ACP_METHODS = ("initialize", "thread/start", "thread/list", "thread/archive",
                "turn/start", "turn/interrupt", "safety/preview", "status/read",
                "probe/run", "video/tokens", "desktop/eval", "contract/read", "diag/read",
-               "vision/probe", "adaptive/build", "adaptive/smoke")
+               "vision/probe", "adaptive/build", "adaptive/smoke",
+               "runtime/policy")
 CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--override", "--eval", "--mcp", "--caps", "--contract", "--probe",
              "--video-tokens", "--desktop-eval", "--diag", "--audit", "--config",
              "--provider-smoke", "--packaging", "--vision-probe", "--adaptive",
-             "--adaptive-smoke")
+             "--adaptive-smoke", "--runtime-policy")
 CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video",
                    "input_inject", "window_tree", "native_ax", "ocr",
                    "audio_capture", "h264_encode", "native_ax_tree",
@@ -42,7 +44,12 @@ CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video
                    "model_native_audio", "internal_activation_access",
                    "adaptive_mode", "vision_capability_probe", "vision_probe_passed",
                    "harness_vision_provider", "decision_model_receives_image",
-                   "coordinate_source", "structured_observation_source")
+                   "coordinate_source", "structured_observation_source",
+                   "vision_probe_rounds", "vision_probe_consecutive_passes",
+                   "vision_probe_stable", "vision_probe_degrade_reason",
+                   "text_observation_numbering", "observation_sufficiency_gate",
+                   "text_observation_nodes", "runtime_task_routing",
+                   "runtime_budget_guard")
 
 @dataclass
 class ContractReport:
