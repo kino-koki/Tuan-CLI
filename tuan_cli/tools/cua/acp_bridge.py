@@ -131,13 +131,22 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "vision/bridge":
+            h = getattr(self.agent, "hybrid", None)
+            if h is None: return self._ok(rid, {"available": False})
+            return self._ok(rid, {"available": True,
+                                  "report": h.vision_bridge.report()})
+        if m == "budget/drill":
+            from .budget_drill import BudgetDrill
+            return self._ok(rid, BudgetDrill(
+                max_image_calls=int(p.get("max_image_calls") or 1)).run().to_dict())
         if m == "switch/drill":
             from .switch_drill import SwitchDrill
             return self._ok(rid, SwitchDrill().run().to_dict())
         if m == "adaptive/switch":
             from . import model_switch as _ms
             from .config import CuaConfig
-            r = _ms.switch(self.agent, {}, CuaConfig.load(),
+            r = _ms.switch(self.agent, None, CuaConfig.load(),
                            model=str(p.get("model") or ""),
                            base_url=str(p.get("base_url") or ""),
                            mode=str(p.get("mode") or "auto"))

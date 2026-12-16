@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.7"
+CONTRACT_VERSION = "cua-api-1.8"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -24,19 +24,22 @@ MCP_TOOLS = ("cua_observe", "cua_run_task", "cua_act", "cua_stop",
              "cua_provider_smoke", "cua_packaging",
              "cua_vision_probe", "cua_adaptive", "cua_adaptive_smoke",
              "cua_runtime_policy", "cua_hybrid_audit", "cua_text_only_eval",
-             "cua_adaptive_switch", "cua_switch_drill")
+             "cua_adaptive_switch", "cua_switch_drill",
+             "cua_vision_bridge", "cua_budget_drill")
 ACP_METHODS = ("initialize", "thread/start", "thread/list", "thread/archive",
                "turn/start", "turn/interrupt", "safety/preview", "status/read",
                "probe/run", "video/tokens", "desktop/eval", "contract/read", "diag/read",
                "vision/probe", "adaptive/build", "adaptive/smoke",
                "runtime/policy", "hybrid/audit", "text-only/eval",
-               "adaptive/switch", "switch/drill")
+               "adaptive/switch", "switch/drill",
+               "vision/bridge", "budget/drill")
 CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--override", "--eval", "--mcp", "--caps", "--contract", "--probe",
              "--video-tokens", "--desktop-eval", "--diag", "--audit", "--config",
              "--provider-smoke", "--packaging", "--vision-probe", "--adaptive",
              "--adaptive-smoke", "--runtime-policy", "--hybrid-audit",
-             "--text-only-eval", "--adaptive-switch", "--switch-drill")
+             "--text-only-eval", "--adaptive-switch", "--switch-drill",
+             "--vision-bridge", "--budget-drill")
 CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video",
                    "input_inject", "window_tree", "native_ax", "ocr",
                    "audio_capture", "h264_encode", "native_ax_tree",
@@ -52,7 +55,8 @@ CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video
                    "vision_probe_stable", "vision_probe_degrade_reason",
                    "text_observation_numbering", "observation_sufficiency_gate",
                    "text_observation_nodes", "runtime_task_routing",
-                   "runtime_budget_guard")
+                   "runtime_budget_guard", "vision_task_bridge",
+                   "budget_auto_downgrade")
 
 @dataclass
 class ContractReport:
@@ -125,6 +129,8 @@ COMPATIBILITY_BASELINES: dict[str, dict] = {
                     "capability_keys": 39},   # +运行时模型热切换
     "cua-api-1.7": {"mcp_tools": 28, "acp_methods": 21, "cli_flags": 26,
                     "capability_keys": 39},   # +热切换演练评测
+    "cua-api-1.8": {"mcp_tools": 30, "acp_methods": 23, "cli_flags": 28,
+                    "capability_keys": 41},   # +视觉桥接/预算演练 +2 能力键
 }
 
 def compatibility(old: dict, new: dict | None = None) -> dict:

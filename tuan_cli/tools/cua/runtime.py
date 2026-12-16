@@ -145,6 +145,8 @@ class Runtime:
         if self.hybrid is not None and self.hybrid.before_handle(text, rep):
             self._finalize(rep, t0)
             return rep
+        if self.hybrid is not None and self.hybrid.handle_vision(text, rep, ep, t0):
+            return rep
         # ① 固定命令短路
         r = route(text)
         if r is not None:

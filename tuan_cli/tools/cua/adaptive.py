@@ -90,6 +90,8 @@ def _cap_fields(mode: str, probe: vc.VisionProbeResult,
         "text_observation_nodes": getattr(agent, "_text_observation_nodes", 0),
         "runtime_task_routing": True,
         "runtime_budget_guard": True,
+        "vision_task_bridge": True,
+        "budget_auto_downgrade": True,
     }
 
 def decide(config: Any = None, force: bool = False,
@@ -202,13 +204,39 @@ def apply(agent: Any, caps: dict, decision: AdaptiveDecision) -> dict:
     from .hybrid_audit import audit_agent
     old = getattr(agent, "hybrid", None)
     prior = list(getattr(old, "events", []) or [])
-    nc = attach(agent, decision)
+    nc = attach(agent, decision, caps)
     if prior:
         nc.events = (prior + nc.events)[-128:]
         nc._seq = max((int(e.get("seq", 0)) for e in nc.events), default=0)
     audit_agent(agent)
     caps.update(decision.capabilities)
     return caps
+
+def degrade(agent: Any, caps: dict, reason: str = "budget_exhausted") -> AdaptiveDecision:
+    """运行时预算耗尽：复用完整接线逻辑降级到 text_only，不留幽灵部件。
+
+    与 decide 的区别：不做新的校准图探测（模型能力没变，是预算用完了），
+    但保留原 probe/stability 证据，并把降级原因写进决策 reason 供审计。
+    """
+    old = getattr(agent, "adaptive_decision", None)
+    p = getattr(old, "probe", None) or vc.VisionProbeResult(
+        probed=True, has_vision=True, mode="vision",
+        reason="budget_exhausted_before_degrade")
+    st = getattr(old, "stability", None)
+    d = AdaptiveDecision(
+        "text_only", "auto", p,
+        f"运行时预算耗尽，已真实降级为纯文本路线（{reason}）",
+        _cap_fields("text_only", p, False, st, agent), st)
+    old_policy = getattr(agent, "runtime_policy", None)
+    apply(agent, caps, d)
+    # 降级不应重置预算：把已耗尽的账本与统计延续到新控制器
+    nh = getattr(agent, "hybrid", None)
+    if old_policy is not None and nh is not None:
+        old_policy.set_mode("text_only")
+        agent.runtime_policy = old_policy
+        nh.policy = old_policy
+        nh.vision_bridge.policy = old_policy
+    return d
 
 def build_adaptive(config: Any = None, mode: str = "auto", force: bool = False,
                    **kw):

@@ -1174,3 +1174,21 @@ SOFTWARE.
     implementations; no vendor code, model internals, or platform-specific
     mechanism is reproduced. Items 1-35 remain unchanged; all attribution
     and "no endorsement" statements still apply unchanged.
+
+37. CUA upgrade layer v16-v18 (2026-12-16): ``vision_task_bridge.py``
+    turns the previously audit-only ``vision_tool`` decision into a real
+    image/video payload path (structured or vision-backend single-frame
+    localization, continuous-frame video token payloads, explicit runtime
+    budget charging, and click-command hand-off to the existing safety
+    gate), while refusing any image exit in text-only mode.
+    ``adaptive.degrade()`` performs a full wiring downgrade on budget
+    exhaustion instead of returning a string, preserving the exhausted
+    budget ledger and re-evaluating the current task under the new
+    controller. ``budget_drill.py`` provides a reproducible end-to-end
+    lifecycle drill. Model-switch via MCP/ACP now synchronizes the
+    agent's capability dictionary (previously passed an empty dict).
+    Audit summaries expose vision-task and downgrade counters. These are
+    independent harness-side engineering implementations; no vendor code,
+    model internals, or platform-specific mechanism is reproduced. Items
+    1-36 remain unchanged; all attribution and "no endorsement"
+    statements still apply unchanged.

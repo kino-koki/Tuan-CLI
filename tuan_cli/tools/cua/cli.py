@@ -33,6 +33,10 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--vision-bridge", default="",
+                    help="视觉任务真实送图桥接报告（可给 text 执行一次）")
+    ap.add_argument("--budget-drill", action="store_true",
+                    help="预算耗尽真实降级生命周期演练")
     ap.add_argument("--switch-drill", action="store_true",
                     help="三端点往返热切换演练评测（本地真实 HTTP 服务）")
     ap.add_argument("--adaptive-switch", default="",
@@ -89,6 +93,19 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.budget_drill:
+        from .budget_drill import BudgetDrill
+        print(json.dumps(BudgetDrill().run().to_dict(), ensure_ascii=False, indent=2))
+        return 0
+    if a.vision_bridge:
+        from . import adaptive, model_switch as _ms
+        a2, caps2, d0 = adaptive.build_adaptive(cfg, mode="vision")
+        h = a2.hybrid
+        out = {"report": h.vision_bridge.report()}
+        if a.vision_bridge != "report":
+            out["result"] = h.vision_bridge.execute(a.vision_bridge).to_dict()
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
     if a.switch_drill:
         from .switch_drill import SwitchDrill
         print(json.dumps(SwitchDrill().run().to_dict(), ensure_ascii=False, indent=2))

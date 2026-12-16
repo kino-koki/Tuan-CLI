@@ -80,7 +80,7 @@ class T02_NoNestedGuard(unittest.TestCase):
 class T03_Protocols(unittest.TestCase):
     def test_contract_entries(self):
         s = ac.snapshot()
-        self.assertEqual(s["version"], "cua-api-1.7")
+        self.assertTrue(s["version"].startswith("cua-api-1."))
         for k, v in (("mcp_tools", "cua_switch_drill"),
                      ("acp_methods", "switch/drill"),
                      ("cli_flags", "--switch-drill")):

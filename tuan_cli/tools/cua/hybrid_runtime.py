@@ -26,6 +26,7 @@ from typing import Any, Iterable, Iterator, Optional
 from . import diag
 from . import runtime_policy as rp
 from . import text_observation as to
+from . import vision_task_bridge as vtb
 from .perception import Observation
 
 PROMPT_HEADER = ("\n【纯文本编号观测】以下是当前屏幕的结构化项（无图像）。\n"
@@ -101,16 +102,22 @@ class TextReferencePlanner:
 
 class HybridController:
     """挂到 Runtime.hybrid 上的真实控制器。"""
-    def __init__(self, agent: Any, decision: Any = None) -> None:
+    def __init__(self, agent: Any, decision: Any = None,
+                 caps: Optional[dict] = None) -> None:
         self.agent = agent
+        self.caps = caps if caps is not None else getattr(agent, "adaptive_policy", {})
         self.decision = decision
         self.mode = getattr(decision, "mode", "text_only")
         self.policy = getattr(agent, "runtime_policy", None) or rp.RuntimePolicy(self.mode)
         self.locator = getattr(agent, "text_locator", None) or to.TextLocator()
         self.stats = {"before_handle": 0, "blocked_visual": 0,
-                      "prompt_augmented": 0, "wraps": 0, "conversions": 0}
+                      "prompt_augmented": 0, "wraps": 0, "conversions": 0,
+                      "vision_tasks": 0, "budget_downgrades": 0}
         self.events: list[dict] = []
         self._seq = 0
+        self._last_plan: Any = None
+        self.vision_bridge = vtb.VisionTaskBridge(agent, getattr(agent, "runtime", None),
+                                                  self.policy)
 
     def _event(self, kind: str, **kw) -> None:
         # 真实发生时刻与序号：审计时间线不能把全部事件压成采集时刻
@@ -135,6 +142,7 @@ class HybridController:
         """返回 True 表示已处理完毕、Runtime 应直接收尾。"""
         self.stats["before_handle"] += 1
         p = self.policy.plan(text)
+        self._last_plan = p
         if p.action == "cannot_perform":
             self.stats["blocked_visual"] += 1
             rep.path = "blocked"
@@ -144,9 +152,48 @@ class HybridController:
             return True
         if p.action == "vision_tool":
             self._event("vision_tool", text=text[:120], task_class=p.task_class)
+        elif p.action == "text_fallback" and p.reason == "budget_exhausted":
+            self._degrade_for_budget(text, p)
+            self._last_plan = None  # 已换控制器，不让旧决策残留
+            nh = getattr(self.agent, "hybrid", None)
+            # 降级后按 text_only 重新判定当前任务，避免本轮仍按旧策略放行
+            if nh is not None and nh is not self:
+                return nh.before_handle(text, rep)
         elif p.downgraded:
             self._event("downgrade", text=text[:120], reason=p.reason)
         return False
+
+    def _degrade_for_budget(self, text: str, p: Any) -> None:
+        """预算耗尽：真实把 harness 降级到 text_only，而非只返回字符串。"""
+        from . import adaptive
+        self.stats["budget_downgrades"] += 1
+        try:
+            d = adaptive.degrade(self.agent, self.caps, p.reason)
+            nh = getattr(self.agent, "hybrid", None)
+            if nh is not None:
+                nh._event("budget_downgrade", text=text[:120], reason=p.reason,
+                          from_mode="vision", to_mode=d.mode)
+            else:
+                self._event("budget_downgrade", text=text[:120], reason=p.reason)
+        except Exception as ex:
+            diag.record("hybrid.budget_downgrade", ex)
+            self._event("budget_downgrade_failed", reason=str(ex)[:160])
+
+    def handle_vision(self, text: str, rep: Any, ep: int, t0: float) -> bool:
+        """vision_tool 决策的真实消费点；返回 True 表示该任务已处理完毕。"""
+        p = self._last_plan
+        if p is None or p.action != "vision_tool": return False
+        self.stats["vision_tasks"] += 1
+        r = self.vision_bridge.execute(text)
+        rep.path = "vision"
+        self._event("vision_task_result", text=text[:120], **r.to_dict())
+        if r.ok and r.command is not None:
+            self.runtime._run_commands(
+                iter([r.command.to_line() + "\n", "done\n"]), ep, rep, t0)
+        else:
+            rep.reason = r.reason or "cannot_locate_conservative_block"
+        self.runtime._finalize(rep, t0)
+        return True
 
     def augment_prompt(self, prompt: str, ctx: Any = None) -> str:
         if self.mode != "text_only": return prompt
@@ -207,12 +254,15 @@ class HybridController:
         return {"mode": self.mode, "stats": dict(self.stats),
                 "policy": self.policy.report(),
                 "locator": self.locator.report(),
+                "vision_bridge": self.vision_bridge.report(),
                 "image_exits": self.image_exits().to_dict(),
                 "events": self.events[-16:]}
 
-def attach(agent: Any, decision: Any = None) -> HybridController:
+def attach(agent: Any, decision: Any = None,
+           caps: Optional[dict] = None) -> HybridController:
     """由 adaptive.apply 调用：把控制器真实挂到 Runtime 主链路。"""
-    c = HybridController(agent, decision)
+    c = HybridController(agent, decision, caps)
+    c.runtime = agent.runtime
     agent.hybrid = c
     agent.runtime.hybrid = c
     return c

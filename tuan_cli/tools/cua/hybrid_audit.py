@@ -55,6 +55,10 @@ class HybridAudit:
             out.append(AuditEvent(time.time(), "runtime_budget", h.mode,
                                   "exhausted" if pol.budget.exhausted else "ok",
                                   pol.report()["budget"]))
+            vb = getattr(h, "vision_bridge", None)
+            if vb is not None and vb.stats.get("tasks"):
+                out.append(AuditEvent(time.time(), "vision_bridge_state", h.mode,
+                                      "frames_sent", vb.report()))
         # 安全闸门既有导出并入（动作级证据）
         try:
             for e in self.agent.audit():
@@ -85,7 +89,11 @@ class HybridAudit:
                 "image_exits_clean": bool(h and h.image_exits().clean),
                 "hybrid_stats": h.stats if h else {},
                 "degrade_reasons": sorted({r["reason"] for r in rows
-                                           if r["reason"]})}
+                                           if r["reason"]}),
+                "vision_tasks": int((h.stats.get("vision_tasks", 0)
+                                     if h else 0)),
+                "budget_downgrades": int((h.stats.get("budget_downgrades", 0)
+                                          if h else 0))}
 
     def to_json(self, indent: int = 2) -> str:
         self.stats["exports"] += 1

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 from . import adaptive
 from . import probe_stability as ps
@@ -58,11 +58,12 @@ def _wiring_snapshot(agent: Any) -> dict:
         "hybrid_mode": getattr(getattr(agent, "hybrid", None), "mode", None),
     }
 
-def switch(agent: Any, caps: dict, config: Any = None, *,
+def switch(agent: Any, caps: Optional[dict] = None, config: Any = None, *,
            model: str = "", base_url: str = "", mode: str = "auto",
            force: bool = True) -> SwitchResult:
     """切换所选模型 → 清缓存 → 重探 → 决策 → 完整迁移接线 → 留审计。"""
     t0 = time.monotonic()
+    if caps is None: caps = {}
     cfg = config or getattr(agent, "adaptive_config", None)
     if cfg is None:
         from .config import CuaConfig
@@ -101,5 +102,10 @@ def switch(agent: Any, caps: dict, config: Any = None, *,
         out.audit_events = len(leaks.events)
     from .hybrid_audit import audit_agent
     audit_agent(agent)
+    # 能力字典同步：MCP/ACP 传空 dict 时也要让 agent 自身的可观测状态一致
+    ap = getattr(agent, "adaptive_policy", None)
+    if isinstance(ap, dict): ap.update(d.capabilities)
+    agent.adaptive_policy = d.capabilities
+    out.capabilities = dict(d.capabilities)
     out.latency_ms = (time.monotonic() - t0) * 1000
     return out

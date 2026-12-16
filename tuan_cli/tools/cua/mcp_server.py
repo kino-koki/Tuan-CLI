@@ -70,6 +70,12 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_vision_bridge", "description": "视觉任务真实送图桥接报告（含视频 token 与预算记账）",
+     "inputSchema": {"type": "object", "properties": {
+         "text": {"type": "string"}}}},
+    {"name": "cua_budget_drill", "description": "预算耗尽真实降级生命周期演练",
+     "inputSchema": {"type": "object", "properties": {
+         "max_image_calls": {"type": "integer"}}}},
     {"name": "cua_switch_drill", "description": "三端点往返热切换演练评测（真实接线/审计/图像出口）",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_adaptive_switch", "description": "运行时切换所选模型并重新探测/迁移接线",
@@ -310,14 +316,27 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_vision_bridge":
+            h = getattr(self.agent, "hybrid", None)
+            if h is None:
+                return {"available": False, "report": None,
+                        "reason": "hybrid_not_attached"}
+            text = str(args.get("text") or "")
+            if text:
+                r = h.vision_bridge.execute(text)
+                return {"available": True, "result": r.to_dict(),
+                        "report": h.vision_bridge.report()}
+            return {"available": True, "report": h.vision_bridge.report()}
+        if name == "cua_budget_drill":
+            from .budget_drill import BudgetDrill
+            return BudgetDrill(max_image_calls=int(args.get("max_image_calls") or 1)).run().to_dict()
         if name == "cua_switch_drill":
             from .switch_drill import SwitchDrill
             return SwitchDrill().run().to_dict()
         if name == "cua_adaptive_switch":
             from . import model_switch as _ms
             from .config import CuaConfig
-            caps = {}
-            r = _ms.switch(self.agent, caps, CuaConfig.load(),
+            r = _ms.switch(self.agent, None, CuaConfig.load(),
                            model=str(args.get("model") or ""),
                            base_url=str(args.get("base_url") or ""),
                            mode=str(args.get("mode") or "auto"))

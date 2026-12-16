@@ -29,6 +29,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   并验证编号命令真实路由到执行器；CI 第 9 步一键复现。
 - 契约升至 `cua-api-1.7`；`scripts/cua_ci.sh` 扩为 10 步。
 
+### 新增 · CUA 升级层 v16–v18 完善（视觉任务真桥接 / 预算真实降级 / 演练）
+- **补上 v9 遗留的假接线**：`vision_tool` 决策此前只发审计事件，不消费任何
+  图像载荷。新增 `vision_task_bridge.py`：用连续帧缓冲补 `obs.frame` →
+  结构化/视觉 backend 单帧定位（按真实 `calls` 增量记账，结构化命中不算送图）
+  → `VideoTokenPipeline` 真实视频 token 载荷与 provider 回复 →
+  `RuntimeBudget` 显式记账 → `click` 命令交既有安全闸门。text_only 直接拒绝。
+- `adaptive.degrade()`：预算耗尽不再只返回字符串，复用完整接线逻辑真实
+  降级到 text_only，保留已耗尽的预算账本与统计；降级后按新控制器重判当前
+  任务（避免本轮仍按旧策略放行）。`Runtime.handle` 新增 `handle_vision` 钩子，
+  默认 `hybrid=None` 时行为不变。
+- `budget_drill.py`：一键演练「真实送图 → 耗尽 → 真实降级 → 连续拒绝」，
+  校验命令轨迹、视频 token、图像调用、能力字段、接线状态、预算账本与
+  审计事件顺序；CLI `--budget-drill`、MCP `cua_budget_drill`、ACP `budget/drill`。
+- 修热切换经 MCP/ACP 调用时传空 caps 导致 `adaptive_policy` 不同步的真缺陷；
+  `switch` 现支持 `caps=None` 并同步 agent 自身能力字典。
+- 审计汇总新增 `vision_tasks` / `budget_downgrades` 与 `vision_bridge_state`
+  事件；契约升至 `cua-api-1.8`（30 工具 / 23 方法 / 28 开关 / 41 能力键），
+  CI 扩为 11 步；统一各版本测试的契约版本断言为前缀兼容。
+
 ### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
 - `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
   旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入
