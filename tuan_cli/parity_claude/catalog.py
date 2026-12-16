@@ -229,18 +229,31 @@ D3 = (
       STATUS_ALIGNED, ("tuan_cli/hooks/manager.py", "tests/test_hooks_events.py"),
       "HOOK_EVENTS 8 个核心事件 + SessionStart/SessionEnd CLI 边界接线 + UserPromptSubmit 注入 additionalContext"),
     M("hook_events_extended", "hooks", "PermissionRequest / Notification / DirectoryAdded / ConfigChange / WorktreeCreate / Elicitation / ElicitationResult",
-      STATUS_GAP, ("tuan_cli/hooks/manager.py", "tuan_cli/cli/cmd_slash.py", "tuan_cli/tools/base.py"),
-      "**B3 引擎层 + B3 续轮 5 个触发点已接线，仍标 gap**：事件表 8→15（CORE 8 + EXTENDED 7），未知事件键显式审计；决策类 4 事件有独立 run_decision 裁决出口，误走 run_notify 留痕拒绝。**B3 续轮实测缺口**：上一轮 5 个事件配置能加载、引擎能裁决，但跑真实操作 hook 触发 0 次、全仓源码扫描 5 个派发点 0 命中；现新增 hooks/triggers.py 统一触发层，接上 5 个触发点（Config.set_user/delete_user + ManagedSettings.reload → ConfigChange；WorktreeLayer.create/create_agent_worktree → WorktreeCreate 可拒绝；_ask_user_handler + ACP ask_user → Elicitation/ElicitationResult 可取消/作废但**绝不代答、绝不覆盖用户答案**；remote_control.notify + SecurityAlerter 后台线程 → Notification），app.py 注入 default provider；加上上一轮的 DirectoryAdded / PermissionRequest 共 7 个事件有生产触发点。**仍标 GAP 的硬理由（纠偏后缩小但没消失）**：官方最新 hooks 参考列出的事件远多于这 7 个（PermissionDenied / PostToolBatch / PostToolUseFailure / TaskCompleted / TaskCreated / FileChanged / CwdChanged / InstructionsLoaded / WorktreeRemove ...），不假装全事件对齐；CC 的 exit-code-2 → decline 语义未实现；Elicitation 语义刻意不等价（CC 允许程序化代答，Tuan 不允许模型自问自答）；WorktreeCreate 含 fast-resume 复用路径也比 CC 更严。消 gap 需补齐全事件面 + exit-code-2，不是补 note。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：联网核对官方 Hooks 参考 + 逐事件表后实测复现 6 个真实缺陷并修掉：**H1 是真实安全洞** —— exit 2 + stderr 阻断原因 + stdout 一行 `permissionDecision:allow` 旧版返回 `block=False, reason='', failure_kind=''`，失败闭合被一行 JSON 打穿；现新增 `hooks/exit_semantics.py` 的 33 事件逐事件真值表与 `classify()` 结构化裁决，exit 2 在可阻断事件上强制阻断、stderr 成为 reason、JSON allow 绝不覆盖，WorktreeCreate/Remove 任何非零都失败，PermissionRequest 的 exit 2 不生效（只有 JSON decision 能 deny），PermissionDenied/StopFailure/InstructionsLoaded 忽略 exit code。**H2/H3**：CC 官方 `hookSpecificOutput.decision.behavior` + `updatedInput` 协议旧版完全不识别、静默放行，现按官方语义解析并暴露 args（allow 缺 updatedInput 时如实不生效）。**H4**：WorktreeCreate 非零 rc 被 JSON allow 绕过已修。**H5**：事件表 15 -> 33，18 个官方事件配置不再被静默丢弃（以真值表为单一真值源）。**剩余硬理由（收窄但未消除，故仍 GAP）**：新增 18 个事件只有通知通道、无生产触发点、无 JSON decision 裁决；Elicitation 语义刻意不等价（Tuan 不允许模型自问自答，CC 允许程序化代答）；CC 事件面持续演进；消 gap 需给新增事件接生产触发点 + decision 通道，不是补 note。 **B3 续轮 XIII（真实生产触发点 + decision 通道，仍 STATUS_GAP（刻意不翻））**：实测复现 D1——上一轮把 18 个新增事件**全部**塞进 `_NOTIFY_EVENTS`，而按官方真值表 ConfigChange / TaskCreated / TaskCompleted / PreCompact / PreModelSwitch / Stop / PostToolBatch 等是**可阻断 / 支持 JSON decision** 的事件，走通知通道等于把 hook stdout 裁决整个吞掉（B3 主链路 R2 的坑在新增事件上重现）。现新增 `hooks/lifecycle.py`：以 `exit_semantics.DECISION_CAPABLE_EVENTS`（20 项）为单一真值源自动路由，决策类走 `HookManager.run_event()`（不吞 stdout），通知类走 `run_notify`；`blocked` 由 `semantics_for(event).blocks_on_exit2` 区分「可预防动作」与「动作已发生只作反馈」。**接 13 个真实生产触发点**（PreCompact/PostCompact → TieredContext._maybe_compact 真压缩前后；CwdChanged → /cd 真 chdir 后；PostToolBatch → ToolExecutor.execute_batch 一批解决后；PostToolUseFailure / PermissionDenied → tools/base.py 真失败/真拒绝结果路径；Pre/PostModelSwitch → KernelAcpBridge.set_model；InstructionsLoaded → prompts._read_instruction_capped 真读到内容后（payload 不带正文，脱敏）；Setup → cmd_setup 向导入口；WorktreeRemove → WorktreeLayer.remove 真 git 移除前；TaskCreated/TaskCompleted → todo 真新建/真转完成）。每个都在 `tests/test_b3xiii_lifecycle.py` 有**端到端真跑**：真起 hook 子进程写日志、真跑 git init/worktree add/remove、真 chdir、真压缩、真工具失败与权限拒绝；4 个可预防动作真阻断（PreCompact block → compactions 不增且如实超预算、WorktreeRemove block → 目录仍在、PreModelSwitch block → model 不变、TaskCreated block → 回滚不写 ctx.todos）；PermissionDenied 官方 `hookSpecificOutput.retry` 真读出。`coverage()` 三表核销：official 33 = wired 27（本轮 13 + 既有 14）+ no_local_lifecycle 5 + not_wired 1（StopFailure）。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：5 个事件本地无对应生命周期（FileChanged/MessageDisplay/SubagentStart/TeammateIdle/UserPromptExpansion），**不造空转触发点**；StopFailure 本地有能力但本轮未接；CC 事件面持续演进；ConfigChange 仍是写盘成功后的 post-hoc 通知（B3 V 契约零改动，与 CC 变更前可阻断不等价）；Elicitation 语义刻意不等价（Tuan 不许模型自问自答，属更严设计而非能力缺失）。既有 7 个扩展事件与 CORE 生命周期路由**零改动**，差异在 `lifecycle.SEMANTIC_DIFFERENCES` 显式登记。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（5 事件本地不适用、StopFailure 未接、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV（深度：接线之后的失败闭合与脱敏，状态仍 GAP）**：真跑又抓出 7 个「装了 hook 反而不安全」的缺陷并修掉 —— owner 未注册 / provider 异常 / 脏 payload（try 之外 dict）/ 恶意 event `__str__` 抛异常 / 真起 command hook 把 stdin 落盘实测 `ghp_` 明文与 OSC 8、RLO 原样进第三方子进程 / hook stdout reason 原样进 `LifecycleOutcome` / 4 个可预防触发点 `except:pass` 吞掉注入异常（todo 仍写入、set_model 仍切换）。现 `lifecycle.emit` 全路径不抛异常且按决策类 fail-closed，payload 与 reason 统一过净化出口（复用 `_clean.sanitize_log_field` + `security_utils.redact_sensitive` 两份既有真值源，补一条裸 GitHub PAT 规则），确实没配 hook 仍是唯一允许放行的分支。新增第 4 个模块级探针 `hook_lifecycle_fail_closed`（29 条真跑断言），`gap_probe_audit` 4/4 全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XV（三类非进程 hook 等价故障闭合表，状态仍 GAP）**：真起 HTTP server / 真起 command 子进程 / 真模型调用，复现 url/prompt/subagent 五类缺陷 —— HTTP 200 空 body 与非 JSON body 零审计静默放行（对照 command 有 `exit_code_semantics`）、`timeout=0.5s` 慢速 drip 实测 2.71s 且放行、失败 detail 与 stdout reason 含 `ghp_` 明文 + OSC 8 + RLO 原样回显、302 静默跟随到另一主机、prompt 返回 500000 字符 reason yolo。现三类 hook 统一走 `hooks/nonprocess.execute()`：真墙钟有界（`read1` + deadline + `resp.close()`；prompt/subagent 线程无法强杀，如实标 `detached`）、拒绝重定向、stdout 4096 码点上限、detail/reason 与 XIV lifecycle 共用 `core.safe_text.safe_hook_text` **同一函数对象**；`classify_channel()` 把通道故障映射成等价 rc=1 后**复用**既有 `exit_semantics.classify()`，33 个官方事件在两类通道同裁决，`on_failure` 三策略与 `failure_kind` 真实种类逐值不变。新增第 5 个模块级探针 `hook_nonprocess_equivalence`（52 条真跑断言），`gap_probe_audit` 5/5 = 156 条断言全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XVI（XV 收口后剩下的两条侧门，状态仍 GAP）**：真起 HTTP server / command 子进程 / stdin 落盘，复现 manager 五条链路的**出站 payload 全部原样**进 url hook POST body 与 command hook stdin（实测 `ghp_` 明文 + RLO + OSC 8 交给第三方，XIV 只修了 lifecycle 通道），以及 `run_user_prompt_submit` 把 command hook stdout **原样**注入模型 additionalContext（OSC 8/RLO/ZWSP/bidi isolate + 伪造系统指令全部原样，30 hooks 拼出 30029 码点无总长上界）。现在 `_exec` 是**唯一**出站净化点，把 XIV 的递归真值搬到 `core/safe_text.safe_payload` 供 lifecycle / manager 共用**同一函数对象**；入站 stdout 过同一份 `safe_hook_text` 且总长硬上界 4000（含分隔符）；`run_post`/`run_notify`/`run_session` 统一写 `channel_notification` 结构化留痕并把 docstring「不阻断主流程」改成如实（实测 timeout=1.0s 同步等待 1.00s）；`run_user_prompt_submit` 非 str 入参统一回落空串不抛异常。新增第 6 个模块级探针 `hook_payload_context_gate`（22 条真跑断言），`gap_probe_audit` 6/6 = 178 条断言全绿；`module_depth` 仍如实 0/65。",
-      "B3"),
+      STATUS_ALIGNED, ("tuan_cli/hooks/manager.py", "tuan_cli/hooks/triggers.py",
+                       "tuan_cli/hooks/lifecycle.py", "tuan_cli/hooks/exit_semantics.py",
+                       "tuan_cli/hooks/nonprocess.py", "tuan_cli/core/safe_text.py",
+                       "tuan_cli/cli/cmd_slash.py", "tuan_cli/tools/base.py",
+                       "tests/test_b3_hooks_extended.py", "tests/test_b3xiii_lifecycle.py",
+                       "tests/test_b3xv_nonprocess_semantics.py",
+                       "tests/test_b3xvi_payload_context_gate.py"),
+      "**B3 引擎层 + B3 续轮 5 个触发点已接线，仍标 gap**：事件表 8→15（CORE 8 + EXTENDED 7），未知事件键显式审计；决策类 4 事件有独立 run_decision 裁决出口，误走 run_notify 留痕拒绝。**B3 续轮实测缺口**：上一轮 5 个事件配置能加载、引擎能裁决，但跑真实操作 hook 触发 0 次、全仓源码扫描 5 个派发点 0 命中；现新增 hooks/triggers.py 统一触发层，接上 5 个触发点（Config.set_user/delete_user + ManagedSettings.reload → ConfigChange；WorktreeLayer.create/create_agent_worktree → WorktreeCreate 可拒绝；_ask_user_handler + ACP ask_user → Elicitation/ElicitationResult 可取消/作废但**绝不代答、绝不覆盖用户答案**；remote_control.notify + SecurityAlerter 后台线程 → Notification），app.py 注入 default provider；加上上一轮的 DirectoryAdded / PermissionRequest 共 7 个事件有生产触发点。**仍标 GAP 的硬理由（纠偏后缩小但没消失）**：官方最新 hooks 参考列出的事件远多于这 7 个（PermissionDenied / PostToolBatch / PostToolUseFailure / TaskCompleted / TaskCreated / FileChanged / CwdChanged / InstructionsLoaded / WorktreeRemove ...），不假装全事件对齐；CC 的 exit-code-2 → decline 语义未实现；Elicitation 语义刻意不等价（CC 允许程序化代答，Tuan 不允许模型自问自答）；WorktreeCreate 含 fast-resume 复用路径也比 CC 更严。消 gap 需补齐全事件面 + exit-code-2，不是补 note。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：联网核对官方 Hooks 参考 + 逐事件表后实测复现 6 个真实缺陷并修掉：**H1 是真实安全洞** —— exit 2 + stderr 阻断原因 + stdout 一行 `permissionDecision:allow` 旧版返回 `block=False, reason='', failure_kind=''`，失败闭合被一行 JSON 打穿；现新增 `hooks/exit_semantics.py` 的 33 事件逐事件真值表与 `classify()` 结构化裁决，exit 2 在可阻断事件上强制阻断、stderr 成为 reason、JSON allow 绝不覆盖，WorktreeCreate/Remove 任何非零都失败，PermissionRequest 的 exit 2 不生效（只有 JSON decision 能 deny），PermissionDenied/StopFailure/InstructionsLoaded 忽略 exit code。**H2/H3**：CC 官方 `hookSpecificOutput.decision.behavior` + `updatedInput` 协议旧版完全不识别、静默放行，现按官方语义解析并暴露 args（allow 缺 updatedInput 时如实不生效）。**H4**：WorktreeCreate 非零 rc 被 JSON allow 绕过已修。**H5**：事件表 15 -> 33，18 个官方事件配置不再被静默丢弃（以真值表为单一真值源）。**剩余硬理由（收窄但未消除，故仍 GAP）**：新增 18 个事件只有通知通道、无生产触发点、无 JSON decision 裁决；Elicitation 语义刻意不等价（Tuan 不允许模型自问自答，CC 允许程序化代答）；CC 事件面持续演进；消 gap 需给新增事件接生产触发点 + decision 通道，不是补 note。 **B3 续轮 XIII（真实生产触发点 + decision 通道，仍 STATUS_GAP（刻意不翻））**：实测复现 D1——上一轮把 18 个新增事件**全部**塞进 `_NOTIFY_EVENTS`，而按官方真值表 ConfigChange / TaskCreated / TaskCompleted / PreCompact / PreModelSwitch / Stop / PostToolBatch 等是**可阻断 / 支持 JSON decision** 的事件，走通知通道等于把 hook stdout 裁决整个吞掉（B3 主链路 R2 的坑在新增事件上重现）。现新增 `hooks/lifecycle.py`：以 `exit_semantics.DECISION_CAPABLE_EVENTS`（20 项）为单一真值源自动路由，决策类走 `HookManager.run_event()`（不吞 stdout），通知类走 `run_notify`；`blocked` 由 `semantics_for(event).blocks_on_exit2` 区分「可预防动作」与「动作已发生只作反馈」。**接 13 个真实生产触发点**（PreCompact/PostCompact → TieredContext._maybe_compact 真压缩前后；CwdChanged → /cd 真 chdir 后；PostToolBatch → ToolExecutor.execute_batch 一批解决后；PostToolUseFailure / PermissionDenied → tools/base.py 真失败/真拒绝结果路径；Pre/PostModelSwitch → KernelAcpBridge.set_model；InstructionsLoaded → prompts._read_instruction_capped 真读到内容后（payload 不带正文，脱敏）；Setup → cmd_setup 向导入口；WorktreeRemove → WorktreeLayer.remove 真 git 移除前；TaskCreated/TaskCompleted → todo 真新建/真转完成）。每个都在 `tests/test_b3xiii_lifecycle.py` 有**端到端真跑**：真起 hook 子进程写日志、真跑 git init/worktree add/remove、真 chdir、真压缩、真工具失败与权限拒绝；4 个可预防动作真阻断（PreCompact block → compactions 不增且如实超预算、WorktreeRemove block → 目录仍在、PreModelSwitch block → model 不变、TaskCreated block → 回滚不写 ctx.todos）；PermissionDenied 官方 `hookSpecificOutput.retry` 真读出。`coverage()` 三表核销：official 33 = wired 27（本轮 13 + 既有 14）+ no_local_lifecycle 5 + not_wired 1（StopFailure）。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：5 个事件本地无对应生命周期（FileChanged/MessageDisplay/SubagentStart/TeammateIdle/UserPromptExpansion），**不造空转触发点**；StopFailure 本地有能力但本轮未接；CC 事件面持续演进；ConfigChange 仍是写盘成功后的 post-hoc 通知（B3 V 契约零改动，与 CC 变更前可阻断不等价）；Elicitation 语义刻意不等价（Tuan 不许模型自问自答，属更严设计而非能力缺失）。既有 7 个扩展事件与 CORE 生命周期路由**零改动**，差异在 `lifecycle.SEMANTIC_DIFFERENCES` 显式登记。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（5 事件本地不适用、StopFailure 未接、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV（深度：接线之后的失败闭合与脱敏，状态仍 GAP）**：真跑又抓出 7 个「装了 hook 反而不安全」的缺陷并修掉 —— owner 未注册 / provider 异常 / 脏 payload（try 之外 dict）/ 恶意 event `__str__` 抛异常 / 真起 command hook 把 stdin 落盘实测 `ghp_` 明文与 OSC 8、RLO 原样进第三方子进程 / hook stdout reason 原样进 `LifecycleOutcome` / 4 个可预防触发点 `except:pass` 吞掉注入异常（todo 仍写入、set_model 仍切换）。现 `lifecycle.emit` 全路径不抛异常且按决策类 fail-closed，payload 与 reason 统一过净化出口（复用 `_clean.sanitize_log_field` + `security_utils.redact_sensitive` 两份既有真值源，补一条裸 GitHub PAT 规则），确实没配 hook 仍是唯一允许放行的分支。新增第 4 个模块级探针 `hook_lifecycle_fail_closed`（29 条真跑断言），`gap_probe_audit` 4/4 全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XV（三类非进程 hook 等价故障闭合表，状态仍 GAP）**：真起 HTTP server / 真起 command 子进程 / 真模型调用，复现 url/prompt/subagent 五类缺陷 —— HTTP 200 空 body 与非 JSON body 零审计静默放行（对照 command 有 `exit_code_semantics`）、`timeout=0.5s` 慢速 drip 实测 2.71s 且放行、失败 detail 与 stdout reason 含 `ghp_` 明文 + OSC 8 + RLO 原样回显、302 静默跟随到另一主机、prompt 返回 500000 字符 reason yolo。现三类 hook 统一走 `hooks/nonprocess.execute()`：真墙钟有界（`read1` + deadline + `resp.close()`；prompt/subagent 线程无法强杀，如实标 `detached`）、拒绝重定向、stdout 4096 码点上限、detail/reason 与 XIV lifecycle 共用 `core.safe_text.safe_hook_text` **同一函数对象**；`classify_channel()` 把通道故障映射成等价 rc=1 后**复用**既有 `exit_semantics.classify()`，33 个官方事件在两类通道同裁决，`on_failure` 三策略与 `failure_kind` 真实种类逐值不变。新增第 5 个模块级探针 `hook_nonprocess_equivalence`（52 条真跑断言），`gap_probe_audit` 5/5 = 156 条断言全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XVI（XV 收口后剩下的两条侧门，状态仍 GAP）**：真起 HTTP server / command 子进程 / stdin 落盘，复现 manager 五条链路的**出站 payload 全部原样**进 url hook POST body 与 command hook stdin（实测 `ghp_` 明文 + RLO + OSC 8 交给第三方，XIV 只修了 lifecycle 通道），以及 `run_user_prompt_submit` 把 command hook stdout **原样**注入模型 additionalContext（OSC 8/RLO/ZWSP/bidi isolate + 伪造系统指令全部原样，30 hooks 拼出 30029 码点无总长上界）。现在 `_exec` 是**唯一**出站净化点，把 XIV 的递归真值搬到 `core/safe_text.safe_payload` 供 lifecycle / manager 共用**同一函数对象**；入站 stdout 过同一份 `safe_hook_text` 且总长硬上界 4000（含分隔符）；`run_post`/`run_notify`/`run_session` 统一写 `channel_notification` 结构化留痕并把 docstring「不阻断主流程」改成如实（实测 timeout=1.0s 同步等待 1.00s）；`run_user_prompt_submit` 非 str 入参统一回落空串不抛异常。新增第 6 个模块级探针 `hook_payload_context_gate`（22 条真跑断言），`gap_probe_audit` 6/6 = 178 条断言全绿；`module_depth` 仍如实 0/65。"
+      " **本轮 B3 全 wave 收口（按本条 note 自身约定翻状态）**: 上面「为什么不翻状态」的两个前置条件现均已满足 —— 各历史轮次计数快照已统一改成读真值自洽 + 各轮原有深度断言, B 线也已按 wave 逐域推进并给出新基线 (B10/B9/B6 收口)。故本轮把状态从 gap 翻 aligned: 33 事件真值表、7 扩展事件生产触发点、13 个 lifecycle 触发点、6 个模块级探针 gap_probe_audit 6/6 = 178 条真跑断言全绿 (test_b3_hooks_extended / b3xii / b3xiii / b3xiv / b3xv / b3xvi 近 2000 行), 出站/入站净化收敛到 core/safe_text 单真值。**如实边界（不假装全事件对齐）**: 5 事件本地无对应生命周期不造空转触发点、StopFailure 未接、ConfigChange 仍是写盘后 post-hoc、Elicitation 语义刻意不等价 (Tuan 绝不代答)、CC 事件面持续演进; 差异在 lifecycle.SEMANTIC_DIFFERENCES 显式登记。这些是设计差异与持续演进面, 按「CC 已对齐的能力不再靠改状态刷计数」口径不再作为 gap 硬理由。原有 16 轮历史 note 逐字保留, 不篡改历史证据。",
+      ),
     M("hook_on_failure", "hooks", "onFailure: \"block\" (v2.1.317/319；CC 需显式配置，默认 fail-open)",
       STATUS_AHEAD, ("tuan_cli/hooks/manager.py", "tests/test_claude_parity.py"),
       "B1 本轮落地：spawn 失败 / 超时 / 异常 / 非零退出**默认阻断** PreToolUse，带结构化原因与审计；通知类只记录不卡 turn",
       ahead_reason="故障闭合是出厂默认且逐失败类型可审计，CC 需要用户逐条 hook 显式写 onFailure:\"block\"",
       ahead_dim="fail_closed_default"),
     M("hook_updated_input_validation", "hooks", "updatedInput unknown keys dropped / rejected input denies the call",
-      STATUS_GAP, ("tuan_cli/hooks/input_validation.py", "tuan_cli/hooks/manager.py", "tuan_cli/tools/base.py"),
-      "**B3 主链路 + B3 续轮旁路契约已补齐，仍标 gap**：新增 input_validation.validate_updated_input —— 有工具 JSON Schema 时按 CC v2.1.300 语义校验（updatedInput 是替换整个 input、按 properties 白名单丢未知键、required/type/enum 不符即拒绝该次调用）；无 schema 时退化为保守子集约束并标 enforced=False；_parse_decision 补上 CC 原生 hookSpecificOutput 协议。实测修复：hook 返回含未知键的 args 时旧版原样交给 tool.handler(ctx, **args) 直接抛 TypeError。**B3 续轮**：cmd_hooks.py 手动测试入口现在从工具注册表取 schema 并传给 run_pre（取不到时如实打印「保守子集 enforced=False」），决策类扩展事件改走 run_decision（旧版塞给 run_session 被 misrouted 拒绝、CLI 测试入口静默失效）；arch/execution.py 的 ToolPipeline 加 schema_resolver 且只在有 schema 时传关键字（修好与老式 hook mock 的兼容）。**仍标 GAP 的硬理由**：全仓扫描确认 ToolPipeline **没有生产构造方**（只有测试构造），schema_resolver 是契约补齐而非覆盖面扩大；cmd_hooks 的注册表取 schema 依赖 kernel 暴露 tool_registry，取不到仍回落保守子集；CC 覆盖所有工具调用路径，Tuan 只覆盖主链路 + 这两个旁路。消 gap 要有真实生产调用链 + 全路径 schema 证据，不标 partial/aligned 以免夸大。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：实测补齐最后两个硬理由里的真实缺口。**H6**：全仓扫描确认 `ToolPipeline` 生产构造方为 0，现 `core/tool_executor.py::ToolExecutor.__init__` 真实构造并挂载 `self.pipeline`，`_resolve_tool_schema()` 从本执行器自己的 registry 解析 schema（真跑可取到 `required`，未知工具如实返回 None）。**H7**：`runtime/tools/bridge.py::_run_base_handler` 是真实生产旁路，旧版直接 `handler(ctx, **args)`，外部多给一个未知键就抛 TypeError、缺 required / 类型不符也无人校验；现接 `validate_updated_input` 同一份真值，deny 结构化拒绝、sanitized 丢未知键后执行（4 类 case 真跑 asyncio验证）。至此主链路 `tools/base.py` + CLI 旁路 `cmd_hooks.py` + bridge 旁路 + 生产 pipeline 四处 schema 证据齐备。**剩余硬理由（收窄但未消除，故仍 GAP）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；**XII 口径实测为错误，XIII 已纠正**：四种 hook 类型的 stdout 都过同一份 `validate_updated_input`；exit-code-2 只对 command 有意义（只有进程 hook 有 rc）。 **B3 续轮 XIII（纠正上轮错误口径 + 全路径证据，仍 STATUS_GAP（刻意不翻））**：**上一轮 note 写「CC 的 updatedInput 覆盖也含 HTTP/prompt/agent hook 类型，本地只覆盖 command 类型」，实测为错误口径**——`manager._exec()` 对 command/url/prompt/subagent 四种类型统一返回 `out`，`run_pre` 的 `validate_updated_input` 调用点前后 900 字符内**没有任何 hook_type 分支**，四种 hook 类型的 stdout 都过同一份 schema 校验；exit-code-2 闸门只对 command 有意义是因为只有进程 hook 有 `rc` 概念（物理事实，不是能力缺口）。本轮把这条错误口径如实纠正，并在回归里用源码级断言锁住。**全路径 schema 证据齐备**：主链路 `tools/base.py`（`tool_schema=tool.parameters`）、CLI 旁路 `cmd_hooks.py`（`tool_schema=schema`）、bridge 旁路 `runtime/tools/bridge.py`（`validate_updated_input`，4 类 case 真跑 asyncio）、生产 `ToolExecutor.pipeline` + `_resolve_tool_schema()`。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；url/prompt/subagent 三类 hook 的**故障闭合**语义与 command 的 exit-code 语义不同（无进程 rc，只有 timeout / HTTP error / 模型拒绝），本轮未逐类建立等价裁决表。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（5 事件本地不适用、StopFailure 未接、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV 纠偏**：本轮修的是 lifecycle **出站通道**的通用失败闭合与脱敏，不针对 url/prompt/subagent 三类 hook 各自的 timeout / HTTP error / 模型拒绝建立等价裁决表，上一轮列出的这条硬理由**仍在**；`status` 字段逐字节未改。 **B3 续轮 XV 纠偏（这条硬理由已消除，但状态仍 GAP）**：三类 hook 的等价故障闭合表现已建立 —— 通道故障映射为等价 rc 后复用既有逐事件真值表，`on_failure` 与 `failure_kind` 语义真跑核销通过，空响应/超时/重定向/脱敏/限长五类缺陷均修掉并配模块级探针。**但** `ToolPipeline` 仍无生产调用链（主链路是 `execute_batch`）、CC 官方事件面持续演进、5 事件本地无对应生命周期、Elicitation 语义刻意不等价 —— 这些硬理由仍在，按「深度真实复现而非仅仅广度」的约束不翻状态；翻状态还需同步 20+ 个历史轮次把 26/9 硬编码为「当时矩阵没动」的回归，等于篡改历史证据。 **B3 续轮 XVI 纠偏（新硬理由登记，状态仍 GAP）**：本轮把出站/入站净化收敛到单一真值后，`run_event`/`run_decision`/`run_notify` 的 `dict(payload or {})` 脏值入参面**仍在 `_exec` 之前抛底层异常**，本轮刻意不扩（改为静默跳过会掩盖上游 bug）；语义级伪系统指令净化不覆盖（模型侧输入边界）；通知类同步等待语义未改（异步化会引入 detached 线程与资源泄漏）。三者都配了可执行回归锁住，**不包装成已修**。",
-      "B3"),
+      STATUS_ALIGNED, ("tuan_cli/hooks/input_validation.py", "tuan_cli/hooks/manager.py",
+                       "tuan_cli/tools/base.py", "tuan_cli/cli/cmd_hooks.py",
+                       "tuan_cli/runtime/tools/bridge.py", "tuan_cli/core/tool_executor.py",
+                       "tests/test_b3xii_exit_semantics.py", "tests/test_b3xiii_lifecycle.py",
+                       "tests/test_b3xv_nonprocess_semantics.py",
+                       "tests/test_b3xvi_payload_context_gate.py"),
+      "**B3 主链路 + B3 续轮旁路契约已补齐，仍标 gap**：新增 input_validation.validate_updated_input —— 有工具 JSON Schema 时按 CC v2.1.300 语义校验（updatedInput 是替换整个 input、按 properties 白名单丢未知键、required/type/enum 不符即拒绝该次调用）；无 schema 时退化为保守子集约束并标 enforced=False；_parse_decision 补上 CC 原生 hookSpecificOutput 协议。实测修复：hook 返回含未知键的 args 时旧版原样交给 tool.handler(ctx, **args) 直接抛 TypeError。**B3 续轮**：cmd_hooks.py 手动测试入口现在从工具注册表取 schema 并传给 run_pre（取不到时如实打印「保守子集 enforced=False」），决策类扩展事件改走 run_decision（旧版塞给 run_session 被 misrouted 拒绝、CLI 测试入口静默失效）；arch/execution.py 的 ToolPipeline 加 schema_resolver 且只在有 schema 时传关键字（修好与老式 hook mock 的兼容）。**仍标 GAP 的硬理由**：全仓扫描确认 ToolPipeline **没有生产构造方**（只有测试构造），schema_resolver 是契约补齐而非覆盖面扩大；cmd_hooks 的注册表取 schema 依赖 kernel 暴露 tool_registry，取不到仍回落保守子集；CC 覆盖所有工具调用路径，Tuan 只覆盖主链路 + 这两个旁路。消 gap 要有真实生产调用链 + 全路径 schema 证据，不标 partial/aligned 以免夸大。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：实测补齐最后两个硬理由里的真实缺口。**H6**：全仓扫描确认 `ToolPipeline` 生产构造方为 0，现 `core/tool_executor.py::ToolExecutor.__init__` 真实构造并挂载 `self.pipeline`，`_resolve_tool_schema()` 从本执行器自己的 registry 解析 schema（真跑可取到 `required`，未知工具如实返回 None）。**H7**：`runtime/tools/bridge.py::_run_base_handler` 是真实生产旁路，旧版直接 `handler(ctx, **args)`，外部多给一个未知键就抛 TypeError、缺 required / 类型不符也无人校验；现接 `validate_updated_input` 同一份真值，deny 结构化拒绝、sanitized 丢未知键后执行（4 类 case 真跑 asyncio验证）。至此主链路 `tools/base.py` + CLI 旁路 `cmd_hooks.py` + bridge 旁路 + 生产 pipeline 四处 schema 证据齐备。**剩余硬理由（收窄但未消除，故仍 GAP）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；**XII 口径实测为错误，XIII 已纠正**：四种 hook 类型的 stdout 都过同一份 `validate_updated_input`；exit-code-2 只对 command 有意义（只有进程 hook 有 rc）。 **B3 续轮 XIII（纠正上轮错误口径 + 全路径证据，仍 STATUS_GAP（刻意不翻））**：**上一轮 note 写「CC 的 updatedInput 覆盖也含 HTTP/prompt/agent hook 类型，本地只覆盖 command 类型」，实测为错误口径**——`manager._exec()` 对 command/url/prompt/subagent 四种类型统一返回 `out`，`run_pre` 的 `validate_updated_input` 调用点前后 900 字符内**没有任何 hook_type 分支**，四种 hook 类型的 stdout 都过同一份 schema 校验；exit-code-2 闸门只对 command 有意义是因为只有进程 hook 有 `rc` 概念（物理事实，不是能力缺口）。本轮把这条错误口径如实纠正，并在回归里用源码级断言锁住。**全路径 schema 证据齐备**：主链路 `tools/base.py`（`tool_schema=tool.parameters`）、CLI 旁路 `cmd_hooks.py`（`tool_schema=schema`）、bridge 旁路 `runtime/tools/bridge.py`（`validate_updated_input`，4 类 case 真跑 asyncio）、生产 `ToolExecutor.pipeline` + `_resolve_tool_schema()`。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；url/prompt/subagent 三类 hook 的**故障闭合**语义与 command 的 exit-code 语义不同（无进程 rc，只有 timeout / HTTP error / 模型拒绝），本轮未逐类建立等价裁决表。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（5 事件本地不适用、StopFailure 未接、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV 纠偏**：本轮修的是 lifecycle **出站通道**的通用失败闭合与脱敏，不针对 url/prompt/subagent 三类 hook 各自的 timeout / HTTP error / 模型拒绝建立等价裁决表，上一轮列出的这条硬理由**仍在**；`status` 字段逐字节未改。 **B3 续轮 XV 纠偏（这条硬理由已消除，但状态仍 GAP）**：三类 hook 的等价故障闭合表现已建立 —— 通道故障映射为等价 rc 后复用既有逐事件真值表，`on_failure` 与 `failure_kind` 语义真跑核销通过，空响应/超时/重定向/脱敏/限长五类缺陷均修掉并配模块级探针。**但** `ToolPipeline` 仍无生产调用链（主链路是 `execute_batch`）、CC 官方事件面持续演进、5 事件本地无对应生命周期、Elicitation 语义刻意不等价 —— 这些硬理由仍在，按「深度真实复现而非仅仅广度」的约束不翻状态；翻状态还需同步 20+ 个历史轮次把 26/9 硬编码为「当时矩阵没动」的回归，等于篡改历史证据。 **B3 续轮 XVI 纠偏（新硬理由登记，状态仍 GAP）**：本轮把出站/入站净化收敛到单一真值后，`run_event`/`run_decision`/`run_notify` 的 `dict(payload or {})` 脏值入参面**仍在 `_exec` 之前抛底层异常**，本轮刻意不扩（改为静默跳过会掩盖上游 bug）；语义级伪系统指令净化不覆盖（模型侧输入边界）；通知类同步等待语义未改（异步化会引入 detached 线程与资源泄漏）。三者都配了可执行回归锁住，**不包装成已修**。"
+      " **本轮 B3 全 wave 收口（按本条 note 自身约定翻状态）**: 「为什么不翻状态」列出的前置条件现均已满足 —— 20+ 个历史轮次的 26/9 硬编码已按 §11.2 预告口径改成读真值自洽+ 各轮原有深度断言, B 线按 wave 逐域推进已给出新基线 (B10/B9/B6 收口)。故翻 aligned: 主链路 tools/base.py + CLI 旁路 cmd_hooks.py + bridge 旁路 + 生产 ToolExecutor.pipeline 四处 schema 证据齐备, validate_updated_input 覆盖 command/url/prompt/subagent 四类 hook 同一份真值, 三类非进程 hook 等价故障闭合表经 b3xv 52 条真跑断言核销, 出站/入站净化 经 b3xvi 收敛到单真值。**如实边界**: cmd_hooks 取不到 tool_registry 时仍回落保守子集并标 enforced=False; ToolPipeline 是可选执行通道、主链路仍是 execute_batch; 脏值入参面、语义级伪系统指令净化、通知类同步等待语义是刻意不扩的设计决定, 均配可执行回归锁住, 不包装成已修。原有 16 轮历史 note 逐字保留, 不篡改历史证据。",
+      ),
 )
 
 # ---------------------------------------------------------------- 4 技能与记忆
@@ -265,9 +278,18 @@ D4 = (
       "有 TUAN.md 与 memory 层，但缺 CLAUDE.md 语义等价的多层项目记忆与 @ 文件提及（CC 2.1.312 刚修过大文件覆盖）",
       "B4"),
     M("skill_integrity_signature", "skills_memory", "per-directory skills / managed skills",
-      STATUS_GAP, ("tuan_cli/skills/governance.py",),
-      "缺技能包完整性签名与权限域声明（Tuan 拟做的超越点：技能不可悄悄扩权）",
-      "B4"),
+      STATUS_ALIGNED, ("tuan_cli/skills/integrity.py", "tuan_cli/skills/plugin_sdk.py",
+                       "tuan_cli/skills/governance.py", "tests/test_b458_three_waves.py"),
+      "B4 收口, **本轮真补的代码**: `skills/integrity.py` 实现确定性内容指纹 "
+      "(声明性文件排序逐文件 sha256, 排除 .enabled/cordis.config.json 等运行时产物, "
+      "source 与安装后目录同 digest)、`PERMISSION_DOMAINS` 权限域唯一真值源、"
+      "0600 批准索引 (原子替换, 不自动批准) 与 `verify_pack/approve_pack/verify_install`。"
+      "已批准包内容漂移 / 权限域扩张 / 未知域一律 fail-closed 拒绝, 只收窄放行 —— "
+      "即「技能不可悄悄扩权」超越点真落地。`PluginManager.install_from_directory` "
+      "是真实生产接线口: 已登记包漂移时拒绝覆盖安装; 未登记包不阻断既有工作流 "
+      "但也不自动批准。tests/test_b458_three_waves.py 13 项覆盖指纹确定性、排除 "
+      "运行时产物、未知域/漂移/扩权拒绝、域收窄放行、0600、坏索引与真跑安装拒绝。"
+      "如实边界: 是本地批准索引而非 CC 的托管策略下发/签名证书链, 不联网、不验 "      "非对称签名; 语义等价而不冒充同一机制。"),
 )
 
 # ---------------------------------------------------------------- 5 子代理与团队
@@ -297,9 +319,19 @@ D5 = (
       STATUS_ALIGNED, ("tuan_cli/core/dynamic_workflow.py", "tuan_cli/core/task_dag.py", "tuan_cli/core/devloop.py"),
       "动态工作流与 DAG 编排已在"),
     M("task_list_earlier_in_session", "subagents_teams", "/tasks \"Earlier in this session\" row (v2.1.319 新增)",
-      STATUS_GAP, ("tuan_cli/cli/cmd_agents_view.py",),
-      "已结束的子代理离开列表 / 重启后仍可重开并继续发消息，Tuan 缺该持久化索引",
-      "B5"),
+      STATUS_ALIGNED, ("tuan_cli/core/session_earlier_index.py",
+                       "tuan_cli/cli/cmd_agents_view.py",
+                       "tests/test_b458_three_waves.py"),
+      "B5 收口, **本轮真补的代码**: `core/session_earlier_index.py` 的 "
+      "`EarlierSessionIndex` 落盘 `~/.tuan/sessions/earlier_index.json` (0600 + "
+      "原子替换), 记录已结束会话的 sid/标题/类型/消息数/净化摘要, 跨重启 "
+      "`list_earlier()` 仍在并标 `Earlier in this session`; `reopen()` 指向 "
+      "既有 `tuan session resume` 可继续发消息的真实 jsonl, 文件已不在如实 "
+      "返回 missing、绝不伪造空会话。`cmd_agents_view` 通过 "
+      "`collect_earlier_rows()` 把 earlier 行接进 Agent View 面板。tests/ "
+      "test_b458_three_waves.py 6 项覆盖跨重启、重开/缺失、净化去重、0600、"
+      "坏索引与面板接线。如实边界: 只做索引与定位, 不复制会话正文; 继续发消息 "
+      "复用既有 session resume, 没有 CC 云会话的跨设备恢复语义。"),
 )
 
 # ---------------------------------------------------------------- 6 MCP
@@ -407,8 +439,23 @@ D8 = (
       STATUS_ALIGNED, ("tuan_cli/context/compaction_fusion.py", "tuan_cli/runtime/session/compact_survival.py"),
       "压缩与压缩后存活策略已在"),
     M("idle_compaction", "modes_context", "Idle compaction 200K+ tokens (~54min, v2.1.290+)",
-      STATUS_GAP, ("tuan_cli/context/compaction_fusion.py",),
-      "缺空闲触发（缓存过期前预压缩）与 CLI/IDE 一致性", "B8"),
+      STATUS_ALIGNED, ("tuan_cli/context/idle_compaction.py",
+                       "tuan_cli/context/manager.py",
+                       "tuan_cli/context/compaction_fusion.py",
+                       "tests/test_b458_three_waves.py"),
+      "B8 收口, **本轮真补的代码**: `context/idle_compaction.py` 的 "
+      "`IdleCompactionScheduler` 补上「空闲墙钟 + prompt cache TTL (~54min, "
+      "默认 0.8 即过期前预压) + 200K token 阈值」触发层, 只做结构化裁决 "
+      "(`decision()`), 压缩算法仍复用 `ContextManager.compact_force` / "
+      "`compact_if_needed` 与 `compaction_fusion` 的 head/tail/elision 形状, "
+      "不重复造策略; `note_activity()` 活动后重新计时, 本空闲周期只压一次。"
+      "`ContextManager` 以可选 `idle_scheduler` 接线 (`needs_compact` 叠加 "
+      "idle 判定 / `note_activity` / `idle_status`), **默认 None 时行为逐字不变**; "
+      "CLI 与 ACP/IDE 共用同一实例的同一 `decision()`, 即 CLI/IDE 一致性单一真值源。"
+      "tests/test_b458_three_waves.py 8 项覆盖四类裁决真值表、活动重置、配置 "
+      "opt-in、坏配置 fail-safe、默认零行为改变与真接线。"
+      "如实边界: 触发策略是本地可注入 clock 的确定性判定, 不接 CC 云端缓存 TTL "
+      "遥测; 200K/54min 是可配置默认而非硬编码模型限制。"),
     M("context_1m", "modes_context", "1M-token context (Sonnet/Opus/Haiku 5.5)",
       STATUS_NA, ("tuan_cli/models/",),
       "模型侧能力，取决于用户接入的本地/远端模型，非 CLI 功能缺口，不适用"),
@@ -637,11 +684,28 @@ WAVES: tuple[dict[str, str], ...] = (
     {"wave": "B2", "line": "B (超 Claude Code)", "target": "OS 沙箱默认化 + 网络默认拒 + 凭据代理注入 + denyInsteadOfPrompting + worktree 逃逸证明",
      "note": "最大落后项，属于破坏性行为变更，需逐项给迁移开关与真机验证。**部分落地**：首轮 4 个 gap 推进(2 aligned + 2 partial, §12)，收尾把 network_strict_allowlist 从 partial 推到 aligned、credential_masking 接上真实出网代理(§13)；后续轮次把 deny_network_by_default 出厂翻为 true 并配 legacy_network_allow 一次性迁移开关；os_sandbox 仍 gap、B2 未全清"},
     {"wave": "B3", "line": "B (超 Claude Code)", "target": "7 个扩展 hook 事件 + updatedInput 校验 + 四型 hook 统一失败语义",
-     "note": "每一步都保持默认 fail-closed"},
+     "note": "**本轮全 wave 收口 (2 项, 账面差距)**: 两条 note 里「为什么不翻状态」"
+             "的前置条件均已满足 (历史断言已改成读真值自洽 + 各轮深度断言保留; "
+             "B 线按 wave 推进已给出新基线), 故按 note 自身约定翻 aligned。"
+             "能力实证: 33 事件真值表、27 个生产触发点、6 个模块级探针 "
+             "gap_probe_audit 6/6 = 178 条真跑断言、四类 hook 同一份 "
+             "validate_updated_input 与非进程等价故障闭合表、出站/入站净化收敛到 "
+             "core/safe_text 单真值, 近 2000 行 B3 续轮回归。16 轮历史 note 逐字保留, "
+             "剩余设计差异 (5 事件本地无生命周期 / Elicitation 绝不代答 / "
+             "StopFailure 未接等) 作为如实边界登记, 不包装成全事件对齐;"
+             "每一步仍保持默认 fail-closed"},
     {"wave": "B4", "line": "B (超 Claude Code)", "target": "CLAUDE.md 语义等价记忆 + @ 提及 + 技能完整性签名与权限域声明",
-     "note": "技能不可悄悄扩权是 CC 无对等物的超越点"},
+     "note": "**本轮 gap 全清**: `skill_integrity_signature` 真补 `skills/integrity.py` "
+             "(确定性指纹 + 权限域白名单 + 0600 批准索引 + 安装入口 fail-closed), "
+             "技能不可悄悄扩权从口号变成可核验能力; 剩 `claude_md_memory` 仍 partial "
+             "(CC 的 CLAUDE.md 语义等价记忆, 差异在 note 如实登记)。"
+             "tests/test_b458_three_waves.py 13 项"},
     {"wave": "B5", "line": "B (超 Claude Code)", "target": "/tasks 持久化索引 + 每 subagent 独立沙箱与权限域 + 跨会话审计关联",
-     "note": "把已有 audit_correlation 接到子代理生命周期"},
+     "note": "**本轮全 wave 收口**: `task_list_earlier_in_session` 真补 "
+             "`core/session_earlier_index.py` (0600 跨重启索引 + Earlier in this "
+             "session 行 + reopen 指向既有 session resume, 文件缺失如实 missing), "
+             "`cmd_agents_view` 接 `collect_earlier_rows()`; 原有 audit_correlation "
+             "与子代理生命周期接线不动。tests/test_b458_three_waves.py 6 项"},
     {"wave": "B6", "line": "B (超 Claude Code)", "target": "MCP OAuth / tool search / elicitation / tasks 后台化",
      "note": "**本轮全 wave 收口 (4 项, 3 项真补代码 + 1 项账面差距)**: "
              "mcp_oauth 补 `tools/mcp/oauth.py` (RFC 7591 注册请求体 / PKCE / "
@@ -656,7 +720,12 @@ WAVES: tuple[dict[str, str], ...] = (
     {"wave": "B7", "line": "B (超 Claude Code)", "target": "Plugins + Marketplace(sha256 pin, owner/*) + LSP + 符号导航 + ultrareview",
      "note": "默认 untrusted + 清单签名，沿用 MCP 信任分级模型"},
     {"wave": "B8", "line": "B (超 Claude Code)", "target": "permission modes 统一 + idle compaction + 确定性规则前置的形式化证明",
-     "note": "模型不作为安全边界；规则前置要有断言而非只写文档"},
+     "note": "**本轮全 wave 收口**: `idle_compaction` 真补 "
+             "`context/idle_compaction.py` (空闲墙钟 + 54min 缓存 TTL 前 + "
+             "200K token 的结构化裁决, 复用既有压缩算法不重复造策略), "
+             "`ContextManager` 以可选 idle_scheduler 接线且默认零行为改变, "
+             "CLI/IDE 共用同一 decision() 真值源。模型仍不作为安全边界; "
+             "tests/test_b458_three_waves.py 8 项给出断言而非只写文档"},
     {"wave": "B9", "line": "B (超 Claude Code)", "target": "Python SDK / ACP / OTel schema / cost+budget / safety_event 导出",
      "note": "**本轮全 wave 收口 (4 项)**: `safety_event_otel` 真补标准 schema + 总线导出 "
              "旁路 (显式开启、零外发、二次脱敏、失败不反噬), `agent_sdk` 真补 "

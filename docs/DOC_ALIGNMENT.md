@@ -20,9 +20,9 @@
 | `contract_items` | 689 | `api-contract.json 条目合计` |
 | `cli_surface` | 196 | `faces.cli_surface` |
 | `tool_protocol` | 282 | `faces.tool_protocol` |
-| `py_files` | 1025 | `tuan_cli/**/*.py` |
-| `py_lines` | 300103 | `目录现场统计` |
-| `test_files` | 598 | `tests/test_*.py` |
+| `py_files` | 1028 | `tuan_cli/**/*.py` |
+| `py_lines` | 300831 | `目录现场统计` |
+| `test_files` | 599 | `tests/test_*.py` |
 
 ## 校验覆盖
 

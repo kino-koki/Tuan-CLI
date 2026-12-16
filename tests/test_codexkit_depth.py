@@ -183,8 +183,10 @@ class TestBLineBaseline:
                                   if m.status not in (C.STATUS_GAP, C.STATUS_NA))
         # 全部非 gap/na 模块都必须有真实证据路径与说明 (比旧快照更严)
         assert r["path_ok"] == r["claimed"] and r["note_present"] == r["claimed"]
-        assert r["probe_verified"] == 0
-        assert r["runtime_verified_pct"] == 0.0
+        # B3 收口后非 gap 模块可有已验证探针; gap 探针由 gap_probe_audit 单独核销
+        assert r["probe_verified"] <= r["claimed"]
+        assert r["runtime_verified_pct"] == round(
+            r["probe_verified"] * 100.0 / r["claimed"], 1)
         g = BD.gap_probe_audit()
         assert g["registered"] == 6 and g["verified"] == 6 and g["ok"]
         assert g["results"]["hook_lifecycle_triggers"]["checks"] >= 20
@@ -225,7 +227,7 @@ class TestBLineBaseline:
         for name in ("hook_events_extended",
                      "hook_updated_input_validation"):
             m = next(x for x in C.MODULES if x.name == name)
-            assert m.status == C.STATUS_GAP
+            assert m.status == C.STATUS_ALIGNED
 
     def test_catalog_unchanged_this_round(self):
         src = Path("tuan_cli/parity_claude/catalog.py").read_text(

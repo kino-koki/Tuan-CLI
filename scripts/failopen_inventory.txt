@@ -56,6 +56,8 @@ config/managed.py                                    _load_json                 
 config/security_schema.py                            validate_security_config        198 False    NO         None
 config/security_schema.py                            get                             198 False    NO         None
 context/fast_index.py                                related                         271 False    NO         []
+context/idle_compaction.py                           build_from_config               142 False    YES        None
+context/manager.py                                   needs_compact                   224 False    NO         False
 core/_os_guard_entry.py                              _status                         161 False    NO         ''
 core/agent.py                                        _resolve_soul_tier              245 False    NO         ''
 core/agent_goal.py                                   _check_goal_satisfied            96 False    NO         False
@@ -124,6 +126,7 @@ core/security_learner.py                             _load_state                
 core/security_learner.py                             _load_state                     573 True     YES        None
 core/security_policy.py                              load_rules_from_yaml            352 True     YES        0
 core/security_policy.py                              _pattern_matches                498 True     YES        False
+core/session_earlier_index.py                        _save                            95 False    NO         False
 core/subagents.py                                    cleanup_isolated_workdir         59 False    NO         False
 core/swarm.py                                        seed_code_map                    91 False    YES        ''
 core/team_group.py                                   read_audit                      162 False    NO         []
@@ -286,6 +289,9 @@ self_improve/auto_distiller.py                       _extract_experiences       
 self_improve/plugin.py                               _build_distiller                 72 False    YES        None
 self_improve/plugin.py                               feedback                        179 False    NO         False
 session/store.py                                     remove_session                   99 False    NO         0
+skills/integrity.py                                  _content_files                   83 False    NO         []
+skills/integrity.py                                  pack_digest                     102 False    NO         ''
+skills/integrity.py                                  _save                           178 False    NO         False
 skills/plugin_sdk.py                                 _common_ancestor                 51 False    NO         None
 skills/universal_format.py                           _read_text                      137 False    NO         ''
 space/protocol.py                                    _loads                          191 False    NO         {}
@@ -448,4 +454,4 @@ web/server_team.py                                   _team_group_store          
 workflow/engine.py                                   _deep_get                        98 False    NO         None
 workflow/engine.py                                   _compare                        393 False    NO         False
 
-TOTAL 445 | 判据模块 35 | 未解释命中 0
+TOTAL 451 | 判据模块 35 | 未解释命中 0

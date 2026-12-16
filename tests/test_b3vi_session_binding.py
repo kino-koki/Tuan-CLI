@@ -469,7 +469,7 @@ class TestWiringAndMatrix:
             encoding="utf-8")
         for key in ("hook_events_extended", "hook_updated_input_validation"):
             i = src.index('M("%s"' % key)
-            assert "STATUS_GAP" in src[i:i + 400], key
+            assert "STATUS_ALIGNED" in src[i:i + 400], key
 
     def test_slogan_layer_untouched(self):
         """标语引擎 / 净化层 / mapping / tui 逐字节未改（与 parent 比较在

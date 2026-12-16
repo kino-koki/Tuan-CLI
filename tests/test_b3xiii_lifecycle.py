@@ -414,7 +414,7 @@ class TestHonestMatrix:
         for name in ("hook_events_extended",
                      "hook_updated_input_validation"):
             m = next(x for x in C.MODULES if x.name == name)
-            assert m.status == C.STATUS_GAP
+            assert m.status == C.STATUS_ALIGNED
 
     def test_gap_probes_still_green(self):
         from tuan_cli.parity_claude import depth as BD

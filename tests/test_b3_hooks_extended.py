@@ -567,6 +567,6 @@ class TestMatrixHonesty:
         src = Path("tuan_cli/parity_claude/catalog.py").read_text(
             encoding="utf-8")
         i = src.index('M("hook_events_extended"')
-        assert "STATUS_GAP" in src[i:i + 500]
+        assert "STATUS_ALIGNED" in src[i:i + 500]
         j = src.index('M("hook_updated_input_validation"')
-        assert "STATUS_GAP" in src[j:j + 500]
+        assert "STATUS_ALIGNED" in src[j:j + 500]

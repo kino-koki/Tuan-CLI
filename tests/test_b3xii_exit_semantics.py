@@ -329,8 +329,10 @@ class TestModuleProbesAndHonestMatrix:
         m = BD.module_depth_audit()
         assert m["claimed"] == sum(1 for x in C.MODULES
                                   if x.status not in (C.STATUS_GAP, C.STATUS_NA))
-        assert m["probe_verified"] == 0
-        assert m["runtime_verified_pct"] == 0.0
+        # B3 收口后两条 aligned 模块带真探针; 仍按真值自洽核销, gap 探针另算
+        assert m["probe_verified"] <= m["claimed"]
+        assert m["runtime_verified_pct"] == round(
+            m["probe_verified"] * 100.0 / m["claimed"], 1)
 
     def test_probe_failure_is_not_swallowed(self):
         from tuan_cli.parity_claude import module_probes as MP
@@ -362,7 +364,7 @@ class TestModuleProbesAndHonestMatrix:
         for name in ("hook_events_extended",
                      "hook_updated_input_validation"):
             m = next(x for x in C.MODULES if x.name == name)
-            assert m.status == C.STATUS_GAP
+            assert m.status == C.STATUS_ALIGNED
 
     def test_gap_queue_unchanged(self):
         q = BD.gap_queue()

@@ -495,7 +495,7 @@ class TestWiringAndMatrix:
             encoding="utf-8")
         for key in ("hook_events_extended", "hook_updated_input_validation"):
             i = src.index('M("%s"' % key)
-            assert "STATUS_GAP" in src[i:i + 400], key
+            assert "STATUS_ALIGNED" in src[i:i + 400], key
 
     def test_agent_sessions_wired_and_host_scope_corrected(self):
         """**B3 续轮 X 同步（改强 + 纠偏）**。

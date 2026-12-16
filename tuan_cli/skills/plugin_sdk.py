@@ -468,6 +468,17 @@ class PluginManager:
         if not plugin_name:
             raise ValueError("插件名称不能为空")
 
+        # B4 技能完整性签名: 已批准过的包若内容漂移或权限域扩张, 在这里
+        # fail-closed 拒绝覆盖安装 (技能不可悄悄扩权)。未登记的包不阻断
+        # 既有工作流, 且**不自动批准** —— 批准必须显式 approve_pack()。
+        try:
+            from .integrity import verify_install
+            integrity_ok, integrity_reason = verify_install(source, name=plugin_name)
+            if not integrity_ok:
+                raise ValueError(f"技能完整性核验拒绝安装: {integrity_reason}")
+        except ImportError as exc:
+            log.debug("PluginManager: 完整性模块不可用, 已忽略: %s", type(exc).__name__)
+
         # DSH 兼容性检查 (不阻断安装, 仅警告)
         dsh_version = self.check_dsh_version()
         ok, reason = manifest.validate_dsh_compat(dsh_version)

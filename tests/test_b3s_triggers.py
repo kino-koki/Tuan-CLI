@@ -615,7 +615,7 @@ class TestMatrixHonesty:
             encoding="utf-8")
         for key in ("hook_events_extended", "hook_updated_input_validation"):
             i = src.index('M("%s"' % key)
-            assert "STATUS_GAP" in src[i:i + 400], key
+            assert "STATUS_ALIGNED" in src[i:i + 400], key
         assert "5 个触发点" in src or "触发点已接" in src
 
     def test_event_table_is_official_33(self):
