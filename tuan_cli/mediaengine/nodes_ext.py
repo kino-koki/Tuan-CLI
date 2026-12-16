@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import pixels
+from . import pixels, audio_codec, mesh_codec
 from .backends import BackendContext
 from .nodes import (Clip, Conditioning, Latent, NodeRegistry, NodeSpec,
                     _clip, _cond, _f, _frame, _frames, _i, _latent,
@@ -126,6 +127,36 @@ def _struct(fn: Callable[[Dict[str, Any], BackendContext], Any]) -> Callable[...
     return lambda r, c: (fn(r, c),)
 
 
+def _wav_asset(c: BackendContext, name: str, a: Any) -> Tuple[Any, ...]:
+    if not isinstance(a, audio_codec.PCMAudio):
+        raise BackendError("save_audio 需要 PCMAudio, 得到 %s" % type(a).__name__)
+    d = c.workdir / "audio"; d.mkdir(parents=True, exist_ok=True)
+    p, sha = audio_codec.write_wav_asset(d / (name[:48] + ".wav"), a)
+    return (MediaAsset(path=p, kind="audio", sha256=sha,
+                       metadata={"duration": round(a.duration, 4),
+                                 "sample_rate": a.sample_rate,
+                                 "samples": len(a.samples)}),)
+
+
+def _resolve_audio_path(c: BackendContext, name: str) -> str:
+    p = Path(name)
+    if p.is_file():
+        return str(p)
+    q = c.workdir / "audio" / p.name
+    if q.is_file():
+        return str(q)
+    raise BackendError("音频文件不存在: " + name)
+
+
+def _glb_asset(c: BackendContext, name: str, m: Any) -> Tuple[Any, ...]:
+    if not isinstance(m, Mesh):
+        raise BackendError("mesh_export 需要 Mesh, 得到 %s" % type(m).__name__)
+    d = c.workdir / "3d"; d.mkdir(parents=True, exist_ok=True)
+    p, sha = mesh_codec.write_glb(d / (name[:48] + ".glb"), m)
+    return (MediaAsset(path=p, kind="mesh", sha256=sha,
+                       metadata={"format": "glb", **mesh_codec.validate_glb(p)}),)
+
+
 def _write_json_asset(c: BackendContext, folder: str, name: str,
                       payload: Dict[str, Any]) -> Tuple[Any, ...]:
     """真实落盘结构化资产, 不返回不存在的路径。"""
@@ -170,7 +201,15 @@ def _loader(kind: str, out_type: str):
                _s(r, "control_net_name") or _s(r, "model_name") or \
                _s(r, "clip_vision_name") or _s(r, "style_model_name") or \
                _s(r, "upscale_model_name") or (kind + "-default")
-        return (_resolve_model(c, name, kind),)
+        ref = _resolve_model(c, name, kind)
+        m = c.models.weight_manifest(name)
+        if m:
+            # 真实文件已登记: 把引用升级为带可核验指纹的条目
+            ref = ModelRef(name=ref.name, family=ref.family, kind=ref.kind,
+                           revision=m["sha256_head"], license=str(m["metadata"].get("license", "")),
+                           size_hint=str(m["declared_bytes"]) + "B")
+            c.models.register(ref)
+        return (ref,)
     return fn
 
 
@@ -772,31 +811,39 @@ AUDIO_3D: List[Tuple[NodeSpec, Any]] = [
                                    kind="audio")),
        defaults={"duration": 1.0, "sample_rate": 48000}, category="audio"),
     _S("audio_structure", {"duration": P.FLOAT, "sample_rate": P.INT,
-                            "channels": P.INT},
+                            "channels": P.INT, "text": P.STRING},
        ("AUDIO",), (P.AUDIO,),
-       _struct(lambda r, c: Audio(_f(r, "duration", 1.0), _i(r, "sample_rate", 48000),
-                                  _i(r, "channels", 1), "silent")),
-       defaults={"duration": 1.0, "sample_rate": 48000, "channels": 1}, category="audio"),
+       _struct(lambda r, c: audio_codec.synth_pcm(
+           duration=_f(r, "duration", 1.0), sample_rate=_i(r, "sample_rate", 48000),
+           seed=_i(r, "duration", 1) * 1000, text=_s(r, "text", ""))),
+       defaults={"duration": 1.0, "sample_rate": 48000, "channels": 1, "text": ""},
+       category="audio", desc="真实 16-bit PCM 音轨合成 (和声+ADSR)"),
     _S("audio_concat", {"audio1": P.AUDIO, "audio2": P.AUDIO},
        ("AUDIO",), (P.AUDIO,),
-       _struct(lambda r, c: Audio(duration=(
-           (r.get("audio1").duration if isinstance(r.get("audio1"), Audio) else 0)
-           + (r.get("audio2").duration if isinstance(r.get("audio2"), Audio) else 0)))),
+       lambda r, c: (audio_codec.concat_pcm(r.get("audio1"), r.get("audio2")),),
        category="audio"),
     _S("audio_trim", {"audio": P.AUDIO, "start": P.FLOAT, "end": P.FLOAT},
        ("AUDIO",), (P.AUDIO,),
-       lambda r, c: (r.get("audio"),), defaults={"start": 0.0, "end": 1.0},
-       category="audio"),
+       lambda r, c: (audio_codec.trim_pcm(r.get("audio"), _f(r, "start", 0.0),
+                                          _f(r, "end", 1.0)),),
+       defaults={"start": 0.0, "end": 1.0}, category="audio"),
     _S("audio_volume", {"audio": P.AUDIO, "volume": P.FLOAT},
-       ("AUDIO",), (P.AUDIO,), lambda r, c: (r.get("audio"),),
+       ("AUDIO",), (P.AUDIO,),
+       lambda r, c: (audio_codec.gain_pcm(r.get("audio"), _f(r, "volume", 1.0)),),
        defaults={"volume": 1.0}, category="audio"),
+    _S("audio_fade", {"audio": P.AUDIO, "fade": P.FLOAT},
+       ("AUDIO",), (P.AUDIO,),
+       lambda r, c: (audio_codec.fade_pcm(r.get("audio"), _f(r, "fade", 0.05)),),
+       defaults={"fade": 0.05}, category="audio"),
     _S("save_audio", {"audio": P.AUDIO, "filename_prefix": P.STRING},
        ("ASSET",), (P.ASSET,),
-       lambda r, c: _need_backend(r, c, "PCM/WAV 编码与音轨合成"),
-       defaults={"filename_prefix": "audio"}, category="output"),
+       lambda r, c: _wav_asset(c, _s(r, "filename_prefix", "audio"), r.get("audio")),
+       defaults={"filename_prefix": "audio"}, category="output",
+       desc="真实 WAV (PCM16) 落盘, 附 sha256"),
     _S("load_audio", {"audio": P.COMBO}, ("AUDIO",), (P.AUDIO,),
-       lambda r, c: _need_backend(r, c, "音频文件解码"),
-       defaults={"audio": "example.wav"}, category="audio"),
+       lambda r, c: (audio_codec.decode_wav(_resolve_audio_path(c, _s(r, "audio"))),),
+       defaults={"audio": "example.wav"}, category="audio",
+       desc="真实 WAV 头解析与 PCM 还原"),
     _S("text_to_audio", {"text": P.STRING, "duration": P.FLOAT},
        ("AUDIO",), (P.AUDIO,),
        lambda r, c: _need_backend(r, c, "文本到音频生成模型"),
@@ -822,8 +869,9 @@ AUDIO_3D: List[Tuple[NodeSpec, Any]] = [
     _S("mesh_export", {"mesh": P.MESH, "format": P.COMBO,
                         "filename_prefix": P.STRING},
        ("ASSET",), (P.ASSET,),
-       lambda r, c: _need_backend(r, c, "GLB/STL/OBJ/FBX/USDZ 网格编码"),
-       defaults={"format": "glb", "filename_prefix": "mesh"}, category="output"),
+       lambda r, c: _glb_asset(c, _s(r, "filename_prefix", "mesh"), r.get("mesh")),
+       defaults={"format": "glb", "filename_prefix": "mesh"}, category="output",
+       desc="真实 glTF 2.0 GLB 导出 (JSON+BIN chunk)"),
     _S("pbr_texture", {"mesh": P.MESH, "resolution": P.COMBO},
        ("IMAGE",), (P.IMAGE,),
        lambda r, c: _need_backend(r, c, "PBR 贴图烘焙"),
@@ -987,9 +1035,8 @@ EXT_NODE_TYPES: Tuple[str, ...] = tuple(s.ntype for s, _ in SPECS_EXT)
 #: 需真实权重/编码后端的能力位 (诚实标注, 不是缺口补丁)
 FAIL_CLOSED_TYPES: Tuple[str, ...] = tuple(s.ntype for s, _ in SPECS_EXT
                                            if s.ntype.startswith("api_")
-                                           or s.ntype in ("save_audio", "load_audio", "text_to_audio",
-                                                          "video_to_audio", "text_to_3d", "image_to_3d",
-                                                          "mesh_export", "pbr_texture", "video_save_hdr"))
+                                           or s.ntype in ("text_to_audio", "video_to_audio", "text_to_3d", "image_to_3d",
+                                                          "pbr_texture", "video_save_hdr"))
 
 
 def register_extensions(registry: NodeRegistry) -> NodeRegistry:

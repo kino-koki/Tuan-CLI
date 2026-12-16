@@ -33,6 +33,12 @@ from .templates import (BUILTIN_TEMPLATES, TemplateLibrary, expand_subgraphs,
                         export_workflow, import_workflow, roundtrip)
 from .capability import capability_markdown, capability_matrix
 from .nodes_ext import EXT_NODE_TYPES, FAIL_CLOSED_TYPES, register_extensions
+from .diffusion import (grid_sha256, grid_to_frame, guided_denoise, sigma_schedule)
+from .audio_codec import PCMAudio, decode_wav, synth_pcm, write_wav
+from .mesh_codec import build_glb, validate_glb, write_glb
+from .weights import (WeightManifest, WeightRegistry, parse_safetensors_header,
+                      write_demo_safetensors)
+from .transport import MediaEngineWebSocketServer, accept_key, encode_text_frame
 
 __all__ = [
     "MediaAsset", "ModelRef", "NodeInstance", "NodeSpec", "PortType",
@@ -45,5 +51,10 @@ __all__ = [
     "MediaEngineAPI", "MediaEngineProtocol", "BUILTIN_TEMPLATES",
     "TemplateLibrary", "expand_subgraphs", "export_workflow", "import_workflow",
     "roundtrip", "capability_matrix", "capability_markdown", "EXT_NODE_TYPES",
-    "FAIL_CLOSED_TYPES", "register_extensions",
+    "FAIL_CLOSED_TYPES", "register_extensions", "sigma_schedule",
+    "guided_denoise", "grid_sha256", "grid_to_frame", "PCMAudio", "synth_pcm",
+    "decode_wav", "write_wav", "build_glb", "validate_glb", "write_glb",
+    "WeightManifest", "WeightRegistry", "parse_safetensors_header",
+    "write_demo_safetensors", "MediaEngineWebSocketServer", "accept_key",
+    "encode_text_frame",
 ]

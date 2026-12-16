@@ -52,7 +52,8 @@ def test_all_node_specs_have_valid_signatures():
 def test_fail_closed_types_declared():
     assert "api_text_to_video" in FAIL_CLOSED_TYPES
     assert "text_to_3d" in FAIL_CLOSED_TYPES
-    assert "save_audio" in FAIL_CLOSED_TYPES
+    assert "save_audio" not in FAIL_CLOSED_TYPES   # 已升级为真实 WAV 编码
+    assert "mesh_export" not in FAIL_CLOSED_TYPES  # 已升级为真实 GLB 导出
 
 
 def test_fail_closed_node_really_fails(tmp_path: Path):

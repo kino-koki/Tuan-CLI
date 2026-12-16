@@ -28,6 +28,7 @@ ENGINE_LAYER: List[Dict[str, str]] = [
     {"item": "稀疏注意力 (供应商/设备无关) 策略", "status": "aligned"},
     {"item": "显存预算 / 权重流式加载 / 卸载策略", "status": "structural"},
     {"item": "真实 GPU 显存调度与张量卸载", "status": "slot"},
+    {"item": "sigma 调度 / CFG 概率流逐步去噪 (纯 Python 真迭代)", "status": "aligned"},
     {"item": "子图展开 / 工作流模板 / 节点 diff", "status": "aligned"},
     {"item": "队列批量操作 (清空/重跑/中断)", "status": "aligned"},
     {"item": "工作流 LiteGraph 形状导入导出", "status": "aligned"},
@@ -42,8 +43,9 @@ NODE_LAYER: List[Dict[str, str]] = [
     {"item": "mask (反相/阈值/羽化/扩张/合成/裁剪/实色)", "status": "aligned"},
     {"item": "video (帧插值/去闪烁/拼接/变速/倒放/pingpong/APNG 落盘)", "status": "aligned"},
     {"item": "video latent (空/拼接/选取/放大/噪声遮罩)", "status": "structural"},
-    {"item": "audio (结构/拼接/裁剪/音量; PCM 编码)", "status": "slot"},
-    {"item": "3D / HDR (结构/导出; GLB/HEVC 编码)", "status": "slot"},
+    {"item": "audio (PCM16 合成/拼接/裁剪/音量/淡入淡出/WAV 编解码)", "status": "aligned"},
+    {"item": "3D (结构/glTF 2.0 GLB 真实导出与校验)", "status": "aligned"},
+    {"item": "HDR (BT.2020/HLG 10-bit HEVC 母版编码)", "status": "slot"},
     {"item": "model merge / LoRA 栈 / 量化 / 编译缓存 / 注意力后端", "status": "structural"},
     {"item": "primitives / math / 类型转换", "status": "aligned"},
     {"item": "API partner nodes (图像/视频/编辑/口型/音效/LLM 节点)", "status": "slot"},
@@ -58,12 +60,13 @@ SERVICE_LAYER: List[Dict[str, str]] = [
     {"item": "/ws 事件帧形状 (离线序列化)", "status": "aligned"},
     {"item": "/workflow/diff /validate /export /import", "status": "aligned"},
     {"item": "/template/{name}/submit /queue/batch /capabilities", "status": "aligned"},
-    {"item": "WebSocket 长连接服务端 (实时推送)", "status": "slot"},
+    {"item": "WebSocket 长连接服务端 (RFC6455 + 引擎事件实时广播)", "status": "aligned"},
     {"item": "Vue Nodes 2.0 画布渲染 / 自定义节点 JS 扩展", "status": "external"},
 ]
 
 ECOSYSTEM_LAYER: List[Dict[str, str]] = [
     {"item": "模型权重文件 (Wan2.2 / HunyuanVideo / LTX-2 / Flux / SDXL 等)", "status": "external"},
+    {"item": "safetensors 权重清单解析与边界校验 (自研)", "status": "aligned"},
     {"item": "6 万+ 社区自定义节点生态", "status": "external"},
     {"item": "Comfy Cloud / Router / 按量付费合作节点", "status": "external"},
     {"item": "ComfyUI Manager / 模板库市场", "status": "external"},
@@ -102,6 +105,7 @@ def capability_matrix() -> Dict[str, Any]:
             "架构面覆盖率统计的是引擎/节点/服务分区, 不含模型权重与社区生态",
             "structural 项输出真实可复现对象/像素/文件, 但不是张量运算",
             "slot 项未注册真实权重或编码后端时抛错, 绝不返回假结果",
+            "采样层执行真实数值迭代, 但分数函数不是训练好的 UNet, 不宣称等价画质",
             "不启动、不连接、不桥接任何 ComfyUI 进程或端口",
         ],
     }

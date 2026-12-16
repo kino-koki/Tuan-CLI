@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .pixels import (Frame, blend, resize, synth_frame)
+from . import diffusion
+from .weights import WeightRegistry
 from .types import BackendError, Interrupted, ModelRef
 
 ProgressFn = Callable[[int, int, str], None]
@@ -107,7 +109,16 @@ class ModelManager:
         self._prompt_cache: Dict[str, Any] = {}
         self._compile_cache: Dict[str, str] = {}
         self._weight_hook: Optional[Callable[[ModelRef, str], str]] = None
+        self.weights = WeightRegistry()
         self._lock = threading.RLock()
+
+    def register_weight_file(self, path: str, alias: str = "") -> Dict[str, Any]:
+        """登记真实 safetensors 权重文件, 返回可核验清单; 失败抛错不静默。"""
+        return self.weights.register(path, alias).to_dict()
+
+    def weight_manifest(self, alias: str) -> Optional[Dict[str, Any]]:
+        m = self.weights.get(alias)
+        return m.to_dict() if m else None
 
     def register(self, *refs: ModelRef) -> None:
         with self._lock:
@@ -173,6 +184,7 @@ class ModelManager:
             return {"registered": len(self._models), "prefetched": len(self._prefetched),
                     "prompt_cache": len(self._prompt_cache),
                     "compile_cache": len(self._compile_cache),
+                    "weights": self.weights.stats(),
                     "memory": self.memory.to_dict()}
 
 
@@ -251,14 +263,17 @@ class ReferenceBackend(InferenceBackend):
                          width: int, height: int, seed: int, steps: int,
                          cfg: float, negative: str = "") -> Frame:
         self._guard(ctx, width, height)
-        # 采样步数在这里体现为可观测的进度与相位精化, 而非假装的扩散迭代
-        phase = (seed % 97) / 97.0
-        for i in range(max(1, min(steps, 200))):
-            ctx.check()
-            ctx.progress(i + 1, max(1, steps), "synthesize")
-        hint = "%s|%s" % (prompt, negative)
-        return synth_frame(width, height, seed=seed, phase=phase,
-                           prompt=hint, style="image")
+        # 真实 sigma 调度 + CFG 概率流去噪 (纯 Python 数值迭代, 非权重推理)
+        grid, trace = diffusion.guided_denoise(
+            width=width, height=height, seed=seed, positive=prompt,
+            negative=negative, cfg=cfg, steps=steps, scheduler="normal",
+            precision=ctx.precision,
+            progress=lambda v, m, n: ctx.progress(v, m, n),
+            check=ctx.check)
+        gw = max(8, min(96, width // 8))
+        gh = max(8, min(96, height // 8))
+        return diffusion.grid_to_frame(grid, gw, gh, width, height,
+                                       seed=seed, prompt=prompt + "|" + negative)
 
     def synthesize_video(self, ctx: BackendContext, *, prompt: str,
                          width: int, height: int, frames: int, fps: float,
