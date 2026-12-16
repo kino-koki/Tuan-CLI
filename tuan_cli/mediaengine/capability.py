@@ -28,7 +28,10 @@ ENGINE_LAYER: List[Dict[str, str]] = [
     {"item": "稀疏注意力 (供应商/设备无关) 策略", "status": "aligned"},
     {"item": "显存预算 / 权重流式加载 / 卸载策略", "status": "structural"},
     {"item": "真实 GPU 显存调度与张量卸载", "status": "slot"},
-    {"item": "sigma 调度 / CFG 概率流逐步去噪 (纯 Python 真迭代)", "status": "aligned"},
+    {"item": "执行缓存 LRU 字节预算淘汰 / 持久化 / 命中统计", "status": "aligned"},
+    {"item": "可插拔 InferenceBackend 协议与 caps 协商自检", "status": "aligned"},
+    {"item": "扩展管理 (节点/模板/后端/路由 注册与自检)", "status": "aligned"},
+    {"item": "节点图执行可视化 (APNG 动画 + CSS 时间轴演示页)", "status": "aligned"},
     {"item": "子图展开 / 工作流模板 / 节点 diff", "status": "aligned"},
     {"item": "队列批量操作 (清空/重跑/中断)", "status": "aligned"},
     {"item": "工作流 LiteGraph 形状导入导出", "status": "aligned"},
@@ -45,11 +48,13 @@ NODE_LAYER: List[Dict[str, str]] = [
     {"item": "video latent (空/拼接/选取/放大/噪声遮罩)", "status": "structural"},
     {"item": "audio (PCM16 合成/拼接/裁剪/音量/淡入淡出/WAV 编解码)", "status": "aligned"},
     {"item": "3D (结构/glTF 2.0 GLB 真实导出与校验)", "status": "aligned"},
-    {"item": "HDR (BT.2020/HLG 10-bit HEVC 母版编码)", "status": "slot"},
+    {"item": "HDR10 静态元数据 + 16-bit PNG 帧母版 (BT.2020/HLG/PQ)", "status": "aligned"},
+    {"item": "10-bit HEVC/HLG 视频流编码", "status": "slot"},
     {"item": "model merge / LoRA 栈 / 量化 / 编译缓存 / 注意力后端", "status": "structural"},
     {"item": "primitives / math / 类型转换", "status": "aligned"},
-    {"item": "API partner nodes (图像/视频/编辑/口型/音效/LLM 节点)", "status": "slot"},
-    {"item": "真实扩散采样 / CLIP 编码 / VAE 张量编解码", "status": "slot"},
+    {"item": "API partner nodes 可插拔协议 + 本地确定性适配器 (8 类能力)", "status": "aligned"},
+    {"item": "真实 sigma 调度 / CFG 概率流逐步去噪 (纯 Python 真迭代)", "status": "aligned"},
+    {"item": "UNet / CLIP / VAE 权重张量推理", "status": "slot"},
 ]
 
 SERVICE_LAYER: List[Dict[str, str]] = [
@@ -60,7 +65,8 @@ SERVICE_LAYER: List[Dict[str, str]] = [
     {"item": "/ws 事件帧形状 (离线序列化)", "status": "aligned"},
     {"item": "/workflow/diff /validate /export /import", "status": "aligned"},
     {"item": "/template/{name}/submit /queue/batch /capabilities", "status": "aligned"},
-    {"item": "WebSocket 长连接服务端 (RFC6455 + 引擎事件实时广播)", "status": "aligned"},
+    {"item": "WebSocket 长连接服务端 (RFC6455 + 引擎事件真实广播)", "status": "aligned"},
+    {"item": "/stats /partners /cache /visualize 与扩展路由登记", "status": "aligned"},
     {"item": "Vue Nodes 2.0 画布渲染 / 自定义节点 JS 扩展", "status": "external"},
 ]
 
@@ -106,6 +112,8 @@ def capability_matrix() -> Dict[str, Any]:
             "structural 项输出真实可复现对象/像素/文件, 但不是张量运算",
             "slot 项未注册真实权重或编码后端时抛错, 绝不返回假结果",
             "采样层执行真实数值迭代, 但分数函数不是训练好的 UNet, 不宣称等价画质",
+            "合作节点默认走本地确定性适配器, 不是 Bria/ElevenLabs/云 LLM 的真实调用",
+            "16-bit PNG 静态 HDR 母版不是 10-bit HEVC 视频流编码",
             "不启动、不连接、不桥接任何 ComfyUI 进程或端口",
         ],
     }

@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from .api import MediaEngineAPI
 from .graph import validate_workflow
 from .templates import TemplateLibrary, expand_subgraphs, export_workflow, import_workflow
+from .extensions import ExtensionManager
+from .viz import write_showreel
 from .types import BackendError, Workflow, WorkflowError
 
 
@@ -41,6 +43,9 @@ class MediaEngineProtocol:
         self.engine = self.api.engine
         self._userdata: Dict[str, bytes] = {}
         self._uploads: Dict[str, Dict[str, Any]] = {}
+        self.extensions = ExtensionManager(
+            registry=self.engine.registry, templates=self.templates,
+            partners=self.engine.models.partners)
         self._extensions = [{"name": "tuan-mediaengine",
                              "web_directory": "mediaengine/web",
                              "version": "1.0"}]
@@ -82,7 +87,18 @@ class MediaEngineProtocol:
         if path == "/embeddings":
             return {"embeddings": []}
         if path == "/extensions":
-            return {"extensions": self._extensions}
+            return {"extensions": self._extensions + self.extensions.list(),
+                    "stats": self.extensions.stats(),
+                    "self_check": self.extensions.self_check()}
+        if path == "/stats":
+            return {**self.engine.stats(), "routes": len(self.routes()),
+                    "templates": len(self.templates.names()),
+                    "extensions": self.extensions.stats()}
+        if path == "/partners":
+            return {"backends": self.engine.models.partners.list(),
+                    "stats": self.engine.models.partners.stats()}
+        if path == "/cache":
+            return self.engine.cache.stats()
         if path == "/workflow_templates":
             return {"templates": self.templates.catalog(),
                     "mapping": {"tuan-mediaengine": self.templates.names()}}
@@ -126,6 +142,17 @@ class MediaEngineProtocol:
             return {"path": name, "size": len(self._userdata[name]), "written": True}
         if path == "/queue/batch":
             return self.queue_batch(b)
+        if path == "/cache/save":
+            return self.engine.save_cache()
+        if path == "/visualize":
+            pid = str(b.get("prompt_id") or "")
+            j = self.engine.get(pid)
+            if j is None:
+                raise EngineResponse(404, {"error": "未知 prompt_id: " + pid})
+            return write_showreel(self.engine.workdir / "visualize" / pid,
+                                  j.wf, self.api.events(pid))
+        if path.startswith("/extensions/register"):
+            return {"error": "扩展注册仅允许进程内 API", "status": "by-design"}
         if path == "/workflow/diff":
             return self.api.diff(b.get("a") or {}, b.get("b") or {})
         if path == "/workflow/validate":
@@ -224,6 +251,9 @@ class MediaEngineProtocol:
             {"method": "POST", "path": "/workflow/export"},
             {"method": "POST", "path": "/workflow/import"},
             {"method": "POST", "path": "/template/{name}/submit"},
+            {"method": "GET", "path": "/stats"}, {"method": "GET", "path": "/partners"},
+            {"method": "GET", "path": "/cache"}, {"method": "POST", "path": "/cache/save"},
+            {"method": "POST", "path": "/visualize"},
         ]
 
 

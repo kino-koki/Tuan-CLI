@@ -22,7 +22,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .backends import (BackendContext, InferenceBackend, MemoryPolicy,
                        ModelManager, PrecisionPolicy, ReferenceBackend,
-                       SparseAttentionPolicy)
+                       SparseAttentionPolicy, negotiate_caps)
+from .execution_cache import ExecutionCache
 from .graph import cache_key, resolve_inputs, topological_order, validate_workflow
 from .nodes import NodeRegistry, default_registry
 from .types import (BackendError, ExecutionEvent, Interrupted, MediaEngineError,
@@ -65,7 +66,9 @@ class MediaEngine:
                  models: Optional[ModelManager] = None,
                  max_workers: int = 2,
                  workdir: Optional[str | Path] = None,
-                 history_limit: int = 200) -> None:
+                 history_limit: int = 200,
+                 cache_bytes: int = 64 * 1024 * 1024,
+                 cache_entries: int = 512) -> None:
         self.registry = registry or default_registry()
         self.backend = backend or ReferenceBackend()
         self.models = models or ModelManager()
@@ -80,7 +83,9 @@ class MediaEngine:
         self._jobs: Dict[str, Job] = {}
         self._order: List[str] = []
         self._listeners: List[EventListener] = []
-        self._cache: Dict[str, Tuple[Any, ...]] = {}
+        self.cache = ExecutionCache(
+            max_bytes=cache_bytes, max_entries=cache_entries,
+            persist_path=self.workdir / "execution_cache.bin")
         self._lock = threading.RLock()
         self._history_limit = max(1, history_limit)
         self._counter = 0
@@ -175,6 +180,26 @@ class MediaEngine:
                     self._order.remove(k)
         return len(done)
 
+    def set_backend(self, backend: InferenceBackend, *,
+                    required_caps: Tuple[str, ...] = ()) -> Dict[str, Any]:
+        """切换推理后端并做能力协商; 缺必需能力时拒绝切换 (fail-closed)。"""
+        if not isinstance(backend, InferenceBackend):
+            raise BackendError("后端必须实现 InferenceBackend 协议")
+        neg = negotiate_caps(backend.caps, required=required_caps)
+        with self._lock:
+            self.backend = backend
+        return neg
+
+    def stats(self) -> Dict[str, Any]:
+        """引擎运行统计 (缓存命中 / 模型 / 队列 / 后端)。"""
+        return {"execution_cache": self.cache.stats(), "models": self.models.stats(),
+                "queue": self.queue_status(), "backend": self.backend.capabilities(),
+                "precision": self.precision.to_dict(), "history": len(self._jobs),
+                "max_workers": self._max_workers}
+
+    def save_cache(self) -> Dict[str, Any]:
+        return self.cache.save()
+
     def shutdown(self, wait: bool = True) -> None:
         self._pool.shutdown(wait=wait)
 
@@ -253,8 +278,9 @@ class MediaEngine:
                 ck = cache_key(node, spec, resolved, deps)
                 upstream_keys[nid] = ck
 
-                if ck in self._cache:
-                    outputs[nid] = self._cache[ck]
+                hit = self.cache.get(ck)
+                if hit is not None:
+                    outputs[nid] = hit
                     cached_nodes.append(nid)
                     self._emit("execution_cached", job, nodes=[nid], node_type=node.ntype)
                     continue
@@ -271,8 +297,7 @@ class MediaEngine:
                 t0 = time.time()
                 out = self.registry.execute(node, resolved, ctx)
                 outputs[nid] = tuple(out)
-                with self._lock:
-                    self._cache[ck] = outputs[nid]
+                self.cache.put(ck, outputs[nid])
                 self._emit("executed", job, node_id=nid, node_type=node.ntype,
                            output=_ui_summary(out), elapsed=round(time.time() - t0, 4))
         except Interrupted as e:
@@ -295,7 +320,8 @@ class MediaEngine:
             job.result = {"outputs": {k: _ui_summary(v) for k, v in outputs.items()},
                           "cached_nodes": cached_nodes,
                           "assets": _collect_assets(outputs),
-                          "prompt_cache_entries": self.models.stats()["prompt_cache"]}
+                          "prompt_cache_entries": self.models.stats()["prompt_cache"],
+                          "execution_cache": self.cache.stats()}
         self._emit("execution_success", job, timestamp=time.time())
 
     def _fail(self, job: Job, msg: str, node_id: Optional[str],

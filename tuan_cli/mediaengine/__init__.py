@@ -39,6 +39,11 @@ from .mesh_codec import build_glb, validate_glb, write_glb
 from .weights import (WeightManifest, WeightRegistry, parse_safetensors_header,
                       write_demo_safetensors)
 from .transport import MediaEngineWebSocketServer, accept_key, encode_text_frame
+from .execution_cache import ExecutionCache, estimate_bytes
+from .extensions import Extension, ExtensionManager
+from .partner import (LocalPartnerAdapter, PartnerBackend, PartnerRegistry)
+from .hdr import (decode_png16_meta, encode_png16, hdr10_metadata, write_hdr_master)
+from .viz import layout, render_apng, render_html, write_showreel
 
 __all__ = [
     "MediaAsset", "ModelRef", "NodeInstance", "NodeSpec", "PortType",
@@ -56,5 +61,8 @@ __all__ = [
     "decode_wav", "write_wav", "build_glb", "validate_glb", "write_glb",
     "WeightManifest", "WeightRegistry", "parse_safetensors_header",
     "write_demo_safetensors", "MediaEngineWebSocketServer", "accept_key",
-    "encode_text_frame",
+    "encode_text_frame", "ExecutionCache", "estimate_bytes", "Extension",
+    "ExtensionManager", "PartnerBackend", "PartnerRegistry", "LocalPartnerAdapter",
+    "encode_png16", "decode_png16_meta", "hdr10_metadata", "write_hdr_master",
+    "layout", "render_apng", "render_html", "write_showreel",
 ]

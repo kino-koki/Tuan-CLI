@@ -50,7 +50,8 @@ def test_all_node_specs_have_valid_signatures():
 
 
 def test_fail_closed_types_declared():
-    assert "api_text_to_video" in FAIL_CLOSED_TYPES
+    assert "api_text_to_video" not in FAIL_CLOSED_TYPES  # 已升级为可插拔协议+本地适配器
+    assert "video_save_hdr" not in FAIL_CLOSED_TYPES     # 已升级为 16-bit PNG 静态母版
     assert "text_to_3d" in FAIL_CLOSED_TYPES
     assert "save_audio" not in FAIL_CLOSED_TYPES   # 已升级为真实 WAV 编码
     assert "mesh_export" not in FAIL_CLOSED_TYPES  # 已升级为真实 GLB 导出
@@ -58,8 +59,8 @@ def test_fail_closed_types_declared():
 
 def test_fail_closed_node_really_fails(tmp_path: Path):
     e = _engine(tmp_path, 1)
-    wf = Workflow(nodes={"1": NodeInstance("1", "api_text_to_video",
-                                            {"prompt": "x", "model": "auto"})})
+    wf = Workflow(nodes={"1": NodeInstance("1", "text_to_3d",
+                                            {"text": "x"})})
     j = e.submit(wf)
     assert _wait(j) == "error"
     assert "需本地权重后端" in (j.error or "")

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import pixels, audio_codec, mesh_codec
+from . import pixels, audio_codec, mesh_codec, hdr
 from .backends import BackendContext
 from .nodes import (Clip, Conditioning, Latent, NodeRegistry, NodeSpec,
                     _clip, _cond, _f, _frame, _frames, _i, _latent,
@@ -125,6 +125,21 @@ def _need_backend(r: Dict[str, Any], c: BackendContext, what: str = "真实权�
 
 def _struct(fn: Callable[[Dict[str, Any], BackendContext], Any]) -> Callable[..., Tuple[Any, ...]]:
     return lambda r, c: (fn(r, c),)
+
+
+def _partner_backend(c: BackendContext):
+    return c.models.partners.current()
+
+
+def _hdr_asset(c: BackendContext, name: str, frs: List[Any],
+               transfer: str, fps: float) -> Tuple[Any, ...]:
+    d = c.workdir / "hdr"; d.mkdir(parents=True, exist_ok=True)
+    out = hdr.write_hdr_master(d, frs, prefix=name[:32], transfer=transfer, fps=fps)
+    return (MediaAsset(path=out["manifest"], kind="hdr", sha256=out["sha256"],
+                       metadata={"frames": out["frames"], "transfer": transfer,
+                                 "max_cll": out["max_cll"],
+                                 "metadata_path": out["metadata"],
+                                 "first_frame": out["first_frame"]["path"]}),)
 
 
 def _wav_asset(c: BackendContext, name: str, a: Any) -> Tuple[Any, ...]:
@@ -794,10 +809,18 @@ VIDEO_EXT: List[Tuple[NodeSpec, Any]] = [
        defaults={"fps": 8.0, "format": "image/png", "filename_prefix": "vhs",
                  "loop_count": 0, "pingpong": "disable"}, category="output",
        desc="对齐 VHS VideoCombine (真实 APNG 落盘)"),
-    _S("video_save_hdr", {"video": P.VIDEO, "filename_prefix": P.STRING},
+    _S("video_save_hdr", {"video": P.VIDEO, "filename_prefix": P.STRING,
+                          "transfer": P.COMBO, "mode": P.COMBO, "fps": P.FLOAT},
        ("ASSET",), (P.ASSET,),
-       lambda r, c: _need_backend(r, c, "BT.2020/HLG 10-bit HEVC 编码"),
-       category="output", desc="HDR 母版需视频编码后端, fail-closed"),
+       lambda r, c: (_need_backend(r, c, "10-bit HEVC/HLG 视频流编码")
+                     if _s(r, "mode", "still") == "hevc" else
+                     _hdr_asset(c, _s(r, "filename_prefix", "hdr"),
+                                list(_clip(r.get("video")).frames),
+                                "PQ" if _s(r, "transfer", "HLG").upper() == "PQ" else "HLG",
+                                _f(r, "fps", 8.0))),
+       defaults={"filename_prefix": "hdr", "transfer": "HLG", "mode": "still",
+                 "fps": 8.0}, category="output",
+       desc="真实 16-bit PNG 静态 HDR 母版 + HDR10 元数据; hevc 模式仍需编码后端"),
 ]
 
 
@@ -986,39 +1009,50 @@ PARTNER: List[Tuple[NodeSpec, Any]] = [
     _S("api_text_to_image", {"prompt": P.STRING, "model": P.COMBO,
                               "size": P.COMBO, "quality": P.COMBO},
        ("IMAGE",), (P.IMAGE,),
-       lambda r, c: _need_backend(r, c, "合作伙伴 API 图像节点 (未配置自托管端点)"),
+       lambda r, c: (_partner_backend(c).text_to_image(
+           _s(r, "prompt"), size=_s(r, "size", "1K"),
+           quality=_s(r, "quality", "standard")),),
        defaults={"prompt": "", "model": "auto", "size": "1K", "quality": "standard"},
        category="api"),
     _S("api_text_to_video", {"prompt": P.STRING, "model": P.COMBO,
                               "duration": P.FLOAT, "resolution": P.COMBO},
        ("VIDEO",), (P.VIDEO,),
-       lambda r, c: _need_backend(r, c, "合作伙伴 API 视频节点 (未配置自托管端点)"),
+       lambda r, c: (Clip(frames=_partner_backend(c).text_to_video(
+           _s(r, "prompt"), duration=_f(r, "duration", 5.0),
+           resolution=_s(r, "resolution", "1080p")), fps=8.0),),
        defaults={"prompt": "", "model": "auto", "duration": 5.0,
                  "resolution": "1080p"}, category="api"),
     _S("api_image_edit", {"image": P.IMAGE, "prompt": P.STRING, "model": P.COMBO},
        ("IMAGE",), (P.IMAGE,),
-       lambda r, c: _need_backend(r, c, "图像编辑 API 节点"),
+       lambda r, c: (_partner_backend(c).image_edit(
+           _frame(r.get("image")), _s(r, "prompt")),),
        defaults={"prompt": "", "model": "auto"}, category="api"),
     _S("api_talking_avatar", {"image": P.IMAGE, "audio": P.AUDIO,
                                "duration": P.FLOAT},
        ("VIDEO",), (P.VIDEO,),
-       lambda r, c: _need_backend(r, c, "OmniHuman / Talking Photo 类节点"),
+       lambda r, c: (Clip(frames=_partner_backend(c).talking_avatar(
+           _frame(r.get("image")), _f(r, "duration", 5.0)), fps=8.0),),
        defaults={"duration": 5.0}, category="api"),
     _S("api_video_remix", {"video": P.VIDEO, "image": P.IMAGE},
        ("VIDEO",), (P.VIDEO,),
-       lambda r, c: _need_backend(r, c, "Viggle Video Remix 类节点"),
+       lambda r, c: (Clip(frames=_partner_backend(c).video_remix(
+           list(_clip(r.get("video")).frames), _frame(r.get("image"))),
+           fps=_clip(r.get("video")).fps),),
        category="api"),
     _S("api_llm_text", {"prompt": P.STRING, "model": P.COMBO},
        ("STRING",), (P.STRING,),
-       lambda r, c: _need_backend(r, c, "TextGenerate / Comfy Router LLM 节点"),
+       lambda r, c: (_partner_backend(c).llm_text(
+           _s(r, "prompt"), _s(r, "model", "auto")),),
        defaults={"prompt": "", "model": "auto"}, category="api"),
     _S("api_upscale_exact", {"image": P.IMAGE, "factor": P.INT},
        ("IMAGE",), (P.IMAGE,),
-       lambda r, c: _need_backend(r, c, "Bria Upscale Exact 类节点"),
+       lambda r, c: (_partner_backend(c).upscale_exact(
+           _frame(r.get("image")), _i(r, "factor", 4)),),
        defaults={"factor": 4}, category="api"),
     _S("api_sound_effects", {"text": P.STRING, "duration": P.FLOAT},
        ("AUDIO",), (P.AUDIO,),
-       lambda r, c: _need_backend(r, c, "ElevenLabs SFX 类节点"),
+       lambda r, c: (_partner_backend(c).sound_effects(
+           _s(r, "text"), _f(r, "duration", 5.0)),),
        defaults={"text": "", "duration": 5.0}, category="api"),
 ]
 
@@ -1034,9 +1068,8 @@ EXT_NODE_TYPES: Tuple[str, ...] = tuple(s.ntype for s, _ in SPECS_EXT)
 
 #: 需真实权重/编码后端的能力位 (诚实标注, 不是缺口补丁)
 FAIL_CLOSED_TYPES: Tuple[str, ...] = tuple(s.ntype for s, _ in SPECS_EXT
-                                           if s.ntype.startswith("api_")
-                                           or s.ntype in ("text_to_audio", "video_to_audio", "text_to_3d", "image_to_3d",
-                                                          "pbr_texture", "video_save_hdr"))
+                                           if s.ntype in ("text_to_audio", "video_to_audio", "text_to_3d", "image_to_3d",
+                                                          "pbr_texture"))
 
 
 def register_extensions(registry: NodeRegistry) -> NodeRegistry:

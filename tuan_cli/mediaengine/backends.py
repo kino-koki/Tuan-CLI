@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .pixels import (Frame, blend, resize, synth_frame)
 from . import diffusion
 from .weights import WeightRegistry
+from .partner import PartnerRegistry
 from .types import BackendError, Interrupted, ModelRef
 
 ProgressFn = Callable[[int, int, str], None]
@@ -63,6 +64,10 @@ class PrecisionPolicy:
         if v not in self.allowed:
             raise BackendError("不支持的精度: " + v)
         return v
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"default": self.default, "per_node": dict(self.per_node),
+                "allowed": list(self.allowed)}
 
 
 @dataclass
@@ -110,6 +115,7 @@ class ModelManager:
         self._compile_cache: Dict[str, str] = {}
         self._weight_hook: Optional[Callable[[ModelRef, str], str]] = None
         self.weights = WeightRegistry()
+        self.partners = PartnerRegistry()
         self._lock = threading.RLock()
 
     def register_weight_file(self, path: str, alias: str = "") -> Dict[str, Any]:
@@ -185,6 +191,7 @@ class ModelManager:
                     "prompt_cache": len(self._prompt_cache),
                     "compile_cache": len(self._compile_cache),
                     "weights": self.weights.stats(),
+                    "partners": self.partners.stats(),
                     "memory": self.memory.to_dict()}
 
 
@@ -319,3 +326,14 @@ class ReferenceBackend(InferenceBackend):
             raise BackendError("后端不支持放大")
         n = max(1, min(4, int(factor)))
         return resize(frame, frame.width * n, frame.height * n)
+
+
+def negotiate_caps(caps: BackendCaps, *, required: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    """后端能力协商: 逐项核验必需能力, 缺项抛错 (fail-closed), 不静默降级。"""
+    d = caps.to_dict()
+    missing = [k for k in required if not d.get(k, False)]
+    if missing:
+        raise BackendError("后端 %s 缺必需能力: %s" % (caps.name, ", ".join(missing)))
+    return {"backend": caps.name, "device": caps.device,
+            "required": list(required), "missing": missing,
+            "native_weights": caps.native_weights, "caps": d}
