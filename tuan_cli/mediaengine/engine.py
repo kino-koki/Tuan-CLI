@@ -156,6 +156,25 @@ class MediaEngine:
             j.cancel.set()
         return len(targets)
 
+    def clear_pending(self) -> int:
+        """仅清除尚未开始的任务 (协作式取消, 不强行终止线程)。"""
+        with self._lock:
+            targets = [j for j in self._jobs.values() if j.status == "pending"]
+        for j in targets:
+            j.cancel.set()
+        return len(targets)
+
+    def clear_history(self) -> int:
+        """只清理已结束的历史记录, 运行中任务不动。"""
+        with self._lock:
+            done = [k for k, j in self._jobs.items()
+                    if j.status in ("done", "error", "interrupted")]
+            for k in done:
+                self._jobs.pop(k, None)
+                if k in self._order:
+                    self._order.remove(k)
+        return len(done)
+
     def shutdown(self, wait: bool = True) -> None:
         self._pool.shutdown(wait=wait)
 
@@ -261,7 +280,8 @@ class MediaEngine:
             return
         except (BackendError, WorkflowError, MediaEngineError, ValueError,
                 OSError, KeyError, TypeError) as e:
-            self._fail(job, str(e), nid if order else None, type(e).__name__)
+            self._fail(job, str(e), nid if order else None, type(e).__name__,
+                       "".join(traceback.format_exception_only(type(e), e)).strip())
             return
         except Exception as e:  # 兜底: 绝不静默吞掉
             self._fail(job, "%s: %s" % (type(e).__name__, e),

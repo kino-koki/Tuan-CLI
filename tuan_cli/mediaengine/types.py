@@ -41,11 +41,24 @@ class PortType:
     STRING = "STRING"
     COMBO = "COMBO"
     ASSET = "ASSET"
+    SIGMAS = "SIGMAS"
+    SAMPLER = "SAMPLER"
+    SCHEDULER = "SCHEDULER"
+    GUIDER = "GUIDER"
+    NOISE = "NOISE"
+    CONTROLNET = "CONTROLNET"
+    CLIP_VISION = "CLIP_VISION"
+    STYLE_MODEL = "STYLE_MODEL"
+    UPSCALE_MODEL = "UPSCALE_MODEL"
+    MESH = "MESH"
+    SUBGRAPH = "SUBGRAPH"
     ANY = "*"
 
     ALL = frozenset({MODEL, CLIP, VAE, LATENT, VIDEO_LATENT, CONDITIONING,
                      IMAGE, FRAMES, VIDEO, AUDIO, MASK, INT, FLOAT, STRING,
-                     COMBO, ASSET, ANY})
+                     COMBO, ASSET, ANY, SIGMAS, SAMPLER, SCHEDULER, GUIDER,
+                     NOISE, CONTROLNET, CLIP_VISION, STYLE_MODEL,
+                     UPSCALE_MODEL, MESH, SUBGRAPH})
 
 
 @dataclass(frozen=True)

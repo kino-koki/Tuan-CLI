@@ -623,4 +623,6 @@ def default_registry() -> NodeRegistry:
     reg = NodeRegistry()
     for spec, fn in SPECS:
         reg.register(spec, fn)
-    return reg
+    # 延迟导入避免循环: 扩展节点族依赖本模块的 NodeSpec / 执行辅助函数
+    from .nodes_ext import register_extensions
+    return register_extensions(reg)

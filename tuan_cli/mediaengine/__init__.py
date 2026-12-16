@@ -28,6 +28,11 @@ from .nodes import NODE_SPECS, NodeRegistry, default_registry
 from .engine import MediaEngine, Job, ExecutionEvent
 from .providers import MediaProvider, ProviderRegistry, default_providers
 from .api import MediaEngineAPI
+from .protocol import MediaEngineProtocol
+from .templates import (BUILTIN_TEMPLATES, TemplateLibrary, expand_subgraphs,
+                        export_workflow, import_workflow, roundtrip)
+from .capability import capability_markdown, capability_matrix
+from .nodes_ext import EXT_NODE_TYPES, FAIL_CLOSED_TYPES, register_extensions
 
 __all__ = [
     "MediaAsset", "ModelRef", "NodeInstance", "NodeSpec", "PortType",
@@ -37,5 +42,8 @@ __all__ = [
     "ModelManager", "PrecisionPolicy", "ReferenceBackend", "SparseAttentionPolicy",
     "NODE_SPECS", "NodeRegistry", "default_registry", "MediaEngine", "Job",
     "ExecutionEvent", "MediaProvider", "ProviderRegistry", "default_providers",
-    "MediaEngineAPI",
+    "MediaEngineAPI", "MediaEngineProtocol", "BUILTIN_TEMPLATES",
+    "TemplateLibrary", "expand_subgraphs", "export_workflow", "import_workflow",
+    "roundtrip", "capability_matrix", "capability_markdown", "EXT_NODE_TYPES",
+    "FAIL_CLOSED_TYPES", "register_extensions",
 ]
