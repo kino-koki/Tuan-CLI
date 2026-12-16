@@ -34,6 +34,7 @@ _STATIC_COMMAND_REGISTRY: dict[str, str] = {
     'cmd_goal': '.cmd_goal',
     'cmd_handoff': '.cmd_handoff',
     'cmd_help': '.cmd_help',
+    'cmd_hexagon': '.cmd_hexagon',
     'cmd_image': '.cmd_image',
     'cmd_improve': '.improve_cli',
     'cmd_integrity': '.cmd_integrity',

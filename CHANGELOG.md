@@ -14,6 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 新增 · 六边形融合矩阵（Hermes / OpenCode / Codex 最新版）
+
+- 新增 `tuan hexagon`：把三上游当前稳定版融成六个能力面、可核验模块与
+  运行时探针；`--json` 供 CI，`--probes` 展开探针明细。
+- 判据写死在 `parity_hexagon/matrix.py`：**六面无缺口 / 探针全绿 / 每面都有
+  超越点 / 超越点不堆单面 / 得分均衡 / 三上游锚点齐全 / 证据路径逐个存在**。
+  六面得分极差为零，`tuan hexagon` 与 `scripts/check_hexagon.py --check`
+  消费同一份真值；`day1_verify.py` 新增 `hexagon` 组。
+- 本轮真补四个纯 stdlib 模块：会话回溯与分支（边界指令态 + 指纹）、
+  付费工具硬支出上限与委派输出校验（YOLO 不绕过）、远程 MCP 跨目录单连接池
+  （指纹漂移拒绝复用 + 断线自愈）、`plugin.use` 实际安装源策略
+  （绝不执行 npm/git 子进程）。六个「等价融合但不追平」的边界在
+  `adapted_boundaries` 与 CLI 输出里逐条显式呈现。
+- 三上游 adapter 的口径注释同步到当前稳定版；命令注册表、契约快照、
+  十语种 README 数字与文档对齐门禁一并推进。详见
+  `docs/parity/HEXAGON_PARITY.md` 与 `tests/test_parity_hexagon.py`。
+
+
 ### 变更 · v18 只有粒子
 - 按需求只把 **TUAN 呼吸粒子点阵**请回来：`#tuan-canvas` DOM、完整粒子
   算法（采样字形 / 呼吸脉动 / 鼠标斥力 / 触屏尾迹）、启停与重启调用全部

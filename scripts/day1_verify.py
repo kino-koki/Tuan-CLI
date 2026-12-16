@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
-          "guards", "posture_docs")
+          "guards", "posture_docs", "hexagon")
 results: list[tuple[str, str, str]] = []
 
 
@@ -145,6 +145,17 @@ def g_governance():
     check("governance", "PR 模板要求 AI 辅助声明", "AI 辅助声明" in txt(".github/pull_request_template.md"))
 
 
+def g_hexagon():
+    """六边形融合矩阵: 判据 / 探针 / 证据路径单一门禁消费。"""
+    r = run([sys.executable, "scripts/check_hexagon.py", "--check"])
+    out = (r.stdout + r.stderr).strip().splitlines()
+    check("hexagon", "六边形门禁", r.returncode == 0, out[-1][:120] if out else "")
+    r2 = run([sys.executable, "-c",
+              "from tuan_cli.parity_hexagon import matrix;print(matrix.report()['fully_hexagonal'])"])
+    check("hexagon", "fully_hexagonal 真值", r2.returncode == 0 and
+          "True" in r2.stdout)
+
+
 def g_locales():
     r = run([sys.executable, "scripts/check_locales.py"]); out = (r.stdout + r.stderr).strip().splitlines()
     check("locales", "十语种 key 零漂移", r.returncode == 0, out[-1][:100] if out else "")
@@ -243,7 +254,8 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
             "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
-            "guards": g_guards, "posture_docs": g_posture_docs}
+            "guards": g_guards, "posture_docs": g_posture_docs,
+            "hexagon": g_hexagon}
 
 
 def main(argv=None) -> int:

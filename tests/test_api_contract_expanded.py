@@ -52,7 +52,8 @@ def test_total_item_count(contract):
     total = sum(len(v) if isinstance(v, list)
                 else sum(len(x) for x in v.values())
                 for v in contract["faces"].values())
-    assert total == 689, total
+    # 六边形融合新增 `tuan hexagon` 子命令, cli_surface 面由 689 推进到 690
+    assert total == 690, total
     assert len(contract["faces"]["tool_protocol"]) == 282
     assert len(contract["faces"]["persistence_formats"]) == 19
     assert len(contract["faces"]["ecosystem_bridge"]) == 15

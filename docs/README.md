@@ -26,6 +26,7 @@
 | [child-egress-guard.md](child-egress-guard.md) | 子进程 OS 级出网强制（bwrap netns / Seatbelt）、A/B 对照证据与诚实边界 |
 | [subprocess_guard.md](subprocess_guard.md) | 子进程出网强制层覆盖门禁：接线校验、低层出口冻结白名单与 207 处出口覆盖量化（由脚本生成，勿手改） |
 | [public-posture.md](public-posture.md) | 对外姿态声明门禁：出厂默认值与十语种 README / CHANGELOG / CI 注释双向漂移校验（由脚本生成，勿手改） |
+| [parity/HEXAGON_PARITY.md](parity/HEXAGON_PARITY.md) | **六边形融合矩阵**：Hermes / OpenCode / Codex 最新版锚点、六面判据、真补超越点与等价融合边界 |
 
 ## 治理 / 可信度
 

@@ -28,8 +28,8 @@
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
-| Core subcommands | 96 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 477 | same parser |
+| Core subcommands | 97 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 478 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -171,7 +171,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 96 core subcommands + 98 slash commands
+## The command surface: 97 core subcommands + 98 slash commands
 
 | Command | What it's for |
 |---|---|

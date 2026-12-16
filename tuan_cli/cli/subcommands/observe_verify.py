@@ -274,3 +274,10 @@ def register_observe_verify(sub: Any) -> None:
                      help="最多显示 N 个消息队列 (0=全部)")
     mar.add_argument("--json", action="store_true", help="输出 JSON")
     mar.set_defaults(msg_cmd="archive")
+
+    # ---- hexagon (三上游最新版融合后的六边形能力态势) ----
+    p = sub.add_parser("hexagon",
+                       help="六边形融合矩阵: Hermes / OpenCode / Codex 最新版六面态势")
+    p.set_defaults(func="cmd_hexagon")
+    p.add_argument("--json", action="store_true", help="输出结构化报告 (CI 消费)")
+    p.add_argument("--probes", action="store_true", help="展开六面运行时探针明细")

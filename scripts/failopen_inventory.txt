@@ -130,6 +130,8 @@ core/security_learner.py                             _load_state                
 core/security_policy.py                              load_rules_from_yaml            352 True     YES        0
 core/security_policy.py                              _pattern_matches                498 True     YES        False
 core/session_earlier_index.py                        _save                            95 False    NO         False
+core/spend_guard.py                                  register_paid_tool               81 False    NO         False
+core/spend_guard.py                                  set_limit                        93 False    NO         False
 core/subagents.py                                    cleanup_isolated_workdir         59 False    NO         False
 core/swarm.py                                        seed_code_map                    91 False    YES        ''
 core/team_group.py                                   read_audit                      162 False    NO         []
@@ -461,4 +463,4 @@ web/server_team.py                                   _team_group_store          
 workflow/engine.py                                   _deep_get                        98 False    NO         None
 workflow/engine.py                                   _compare                        393 False    NO         False
 
-TOTAL 458 | 判据模块 35 | 未解释命中 0
+TOTAL 460 | 判据模块 35 | 未解释命中 0
