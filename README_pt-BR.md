@@ -28,6 +28,27 @@
 
 ---
 
+## Como esta versão se sente
+
+Papel quente, tinta oliva, um toque de lima — uma ferramenta de terminal com
+temperamento, que mostra todas as cartas.
+
+- **O limite aparece.** Antes do comando disparar, vem a prévia do raio de
+  impacto; o muro de verdade vem da camada imposta pelo kernel, e
+  `tuan doctor --compact` diz sem rodeios qual backend está valendo.
+  «Ficar te interrompendo» nunca é vendido como segurança.
+- **Três upstreams, um hexágono.** O que há de mais recente no Hermes Agent,
+  OpenCode e Codex CLI se funde em seis faces de capacidade; `tuan hexagon`
+  mostra de relance se alguma face ficou curta. Onde fizemos um equivalente em
+  vez de copiar o runtime do fornecedor, o limite está escrito, não escondido
+  atrás de um check verde.
+- **Honesto até teimosia.** `/undo` realmente recupera escritas estruturadas;
+  efeitos colaterais do shell e consequências já enviadas são marcados como
+  «não reversíveis» em vez de prometidos caladamente. Todo número aqui é
+  recalculável por script, não é slogan.
+
+No fim, as duas chaves ficam com você: como pensa e como pode rodar.
+
 ## TL;DR
 
 A ideia central: **o modelo pensa; o harness faz esse pensamento rodar com segurança e controle.** O Tuan-CLI desacopla «o modelo» do «host»: hot-swap entre muitos provedores, rodar completamente offline, desfazer erros destrutivos e ver o raio de impacto *antes* do comando disparar. O objetivo é ser um host de agente de terminal razoavelmente neutro, auto-hospedável — não um invólucro refém de um único fornecedor.

@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
-          "guards", "posture_docs", "hexagon")
+          "guards", "posture_docs", "hexagon", "docs")
 results: list[tuple[str, str, str]] = []
 
 
@@ -156,6 +156,14 @@ def g_hexagon():
           "True" in r2.stdout)
 
 
+def g_docs():
+    """全仓文档零漂移: 索引零遗漏 / 链接零失效 / 清单一致单一门禁消费。"""
+    r = run([sys.executable, "scripts/check_doc_inventory.py", "--check"])
+    out = (r.stdout + r.stderr).strip().splitlines()
+    check("docs", "全仓文档清单门禁", r.returncode == 0,
+          out[-1][:120] if out else "")
+
+
 def g_locales():
     r = run([sys.executable, "scripts/check_locales.py"]); out = (r.stdout + r.stderr).strip().splitlines()
     check("locales", "十语种 key 零漂移", r.returncode == 0, out[-1][:100] if out else "")
@@ -255,7 +263,7 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
             "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
             "guards": g_guards, "posture_docs": g_posture_docs,
-            "hexagon": g_hexagon}
+            "hexagon": g_hexagon, "docs": g_docs}
 
 
 def main(argv=None) -> int:

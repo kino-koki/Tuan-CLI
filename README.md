@@ -54,6 +54,27 @@
 
 ---
 
+## What it feels like
+
+ Warm paper, olive ink, a flash of lime — a terminal tool with a temper, and a
+ conscience that shows its work.
+
+- **The boundary is visible.** Blast-radius preview before a command fires;
+  the real wall comes from the kernel-enforced layer, and `tuan doctor --compact`
+  tells you plainly which backend is actually in force. Interrupting you is
+  never sold as safety.
+- **Three upstreams, one hexagon.** The freshest ideas from Hermes Agent,
+  OpenCode and Codex CLI are fused into six capability faces; `tuan hexagon`
+  shows at a glance whether any face is short. Where we built an equivalent
+  instead of matching a vendor runtime, the boundary is written down, not
+  hidden behind a green checkmark.
+- **Honest to a fault.** `/undo` really rescues structured writes; shell side
+  effects and consequences already pushed out are labelled non-undoable rather
+  than quietly promised back. Every number here is reproducible from a script,
+  not a slogan.
+
+That's the deal: you keep both keys — how it thinks, and how it is allowed to run.
+
 ## TL;DR
 
 The core idea: **the model does the thinking; the harness makes that thinking run safely and controllably.** Tuan-CLI decouples "the model" from "the host": hot-swap across many providers, run fully offline, roll back destructive mistakes, and see the blast radius *before* the command fires. It aims to be a reasonably neutral, self-hostable terminal agent host — not a captive wrapper around a single vendor.

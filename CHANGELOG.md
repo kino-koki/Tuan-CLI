@@ -14,6 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 文档 · 全仓盘点 / 零漂移 / 十语种生动性
+
+- 新增 `scripts/check_doc_inventory.py` 与生成清单 `docs/DOC_INVENTORY.md`：
+  现场 151 份叙述性文档（技能资源数据、缓存与包元数据按历史盘点口径
+  不计入），按分区逐份列出并标注生成物来源。门禁校验 `docs/README.md`
+  对 `docs/` 下每份 `.md` 零遗漏、相对链接零失效、十语种与根级入口零遗漏、
+  清单与现场零漂移；接进 CI 与 `day1_verify` 的 `docs` 组。
+- 重建 `docs/README.md`：新增「对标矩阵 / 架构与路线 / 安全与沙箱 /
+  Web 工作台预览 / 标语 / 对外入口」六个分节，把此前 44 份未索引文档、
+  十语种 README 与根级对外文档全部登记。
+- 十语种 README 补同结构、各自本地化的「这一版的手感」开场短章：
+  边界看得见、三上游融成一张六边形、诚实到有点倔，均指向真实命令
+  `tuan hexagon` / `tuan doctor --compact` / `/undo`。不引入数量断言、
+  不碰 public-posture 锚点与真值字面量，六项文档门禁保持全绿。
+- `tests/test_doc_inventory.py` 11 项含 4 项变异测试：删索引项 / 造失效
+  链接 / 改清单 / 清单缺失，都必须判红，防门禁自己空转报绿。
+
+
 ### 新增 · 六边形融合矩阵（Hermes / OpenCode / Codex 最新版）
 
 - 新增 `tuan hexagon`：把三上游当前稳定版融成六个能力面、可核验模块与
@@ -252,314 +270,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **测试**: 新增 `tests/test_api_deprecation_runtime.py` (14 例) 与
   `tests/test_api_error_codes.py` (13 例)。
 
-### 续 · Web 工作台一键呼出 (仅 CLI 侧)
+### 归档 · Web 工作台迭代长篇
 
-- **`tuan web` 一步呼出 (核心)**: PowerShell / CMD / 终端空窗口直接敲
-  `tuan web`, 服务起来后**自动打开默认浏览器**, 打印一块纯 ASCII 边框的
-  启动横幅 (URL / 工作区 / 模型 / 停止与快捷提示)。不必再先进 TUI 输
-  `/web`、也不必手动复制地址。此前 `cmd_web` 只把 URL 打到 stdout,
-  且端口 8090 被占用会直接崩。
-- **端口避让**: 新增 `tuan_cli/web/launcher.py`, `pick_port()` 从 8090
-  最多顺延 20 个端口; `--port 0` 交给内核随机分配; 全占用给出可操作提示。
-  就绪探测轮询公开的 `/api/meta`, **显式禁用系统代理** (有些环境设了
-  `HTTP_PROXY` 却没配 `no_proxy=127.0.0.1`, 会把回环探测发给代理)。
-- **开关**: `--no-open` 只起服务不弹浏览器; `TUAN_WEB_NO_OPEN=1` 供 CI /
-  远程会话全局关闭; 无图形环境 `webbrowser` 失败静默降级, 横幅仍留可复制
-  URL。Windows 下 `webbrowser` 失败时用 `os.startfile` 兜底。
-- **横幅兼容**: 只用 ASCII 边框 + 中文, **不输出 ANSI 转义** 与
-  box-drawing 字符, PowerShell 5.1 / CMD 老控制台不会显示成乱码。
-- **`/web` 统一**: TUI 里的 `/web` 复用同一个 `pick_port()` (不再各写一份),
-  横幅加一句「下次可直接敲 tuan web 一步呼出」。
-- **前端体验完善 (设计语言完全遵照)**: 按「完整保持原仓库设计语言与其特色,
-  **仅做体验完善微调**」的口径, 工作台的视觉增强**保留并做实**: 首屏副标题
-  与 5 个一键示例、消息淡入、hero 极淡品牌光晕、焦点环、减少动效支持、
-  窄屏按需展开侧栏。所有新增样式**严格走原令牌表**
-  (`--color-*` / `--space-*` / `--radius-*` 统一 3px / `--font-ui` /
-  `--duration-base --ease-out` / `--p-focus-ring` / `--z-*` / `--shadow-*`),
-  不引入任何硬编码色值、新圆角、新字体或新宽度断点; 且**不覆盖任何既有
-  规则** —— 原 760/640/480 三档响应式逐字保留, 640 档 64px 图标条仍是
-  收起态, 只在 `body.side-open` 时按需展开为 264px 浮层 (`--p-sidebar-w`)。
-  TUAN 粒子呼吸欢迎屏、青奈暖纸底 + 深青柠令牌、hero 空会话版式、
-  深浅主题、i18n、断网可用全部原样保留。
-  `tests/test_web_frontend_polish.py` 逐项锁住「令牌表真源零改动 +
-  原特色锚点 + 完善层令牌合规 + 不覆盖原规则」。
-
-### 续 · 自动呼出逻辑收口
-
-- **修复真 bug**: `launch_browser_async()` 旧实现忽略了就绪探测
-  `check(url)` 的返回值, **服务没就绪也照样弹浏览器**, 用户只会看到
-  「连接被拒」。现在就绪失败就干脆不弹, 让横幅里可复制的 URL 成为唯一出口。
-- **结果闭环**: 新增 `on_result(ok, reason)` 回调 (`opened` /
-  `open_failed` / `not_ready`); 失败时 `cmd_web` 补一行可操作提示,
-  成功时保持横幅干净, 回调内异常一律吞掉不影响服务。
-- **横幅措辞诚实化**: 「浏览器已自动打开」→「正在呼出浏览器」,
-  与异步事实一致 (不再在打开前就宣称成功)。
-- **测试**: `tests/test_web_launcher.py` 与
-  `tests/test_web_frontend_polish.py` (设计语言守护, 含真实 HTTP
-  首页与 `node --check` 全量 JS 语法校验)。
-  **契约快照仍是 9 面 471 条, 零改动**。
-
-### 续 · 启动体验收口 (CLI 侧)
-
-- **不再重复起服务**: 两个进程同时写同一份 `web_sessions.json` 会互相覆盖
-  会话。现在先探测目标端口是否已是运行中的 tuan 工作台 (只读公开的
-  `/api/meta`, 用 `baseline` + `request_id_header` + `error_codes` 等
-  4 个独有字段组合识别, 不会误认别的服务), 是则**直接呼出已有实例**,
-  不构建 kernel、不启动第二个服务, 并打印「不持有服务 / 请到原终端
-  Ctrl+C」的专用横幅。用户显式给了 `--workspace` / `--port 0` /
-  `--no-reuse` 时尊重其意图, 仍另起一个。
-- **修真 bug: 非回环绑定打不开浏览器**: `--host 0.0.0.0` 时
-  `serve_forever` 传给横幅的是 `http://0.0.0.0:8090`, Chrome/Edge 在
-  Windows 上直接拒绝、就绪探测也连不通。新增 `normalize_server_url()`
-  把通配监听地址换成 `127.0.0.1`, **只改展示与探测地址, 不改真正绑定
-  的地址, 也不动 `server.py`**; 具体内网 IP 保持原样。
-- **少让人猜**: 端口顺延会在横幅写明「请求 8090 已占用, 自动顺延到
-  8091」; 通配绑定写明地址已换回环; `--workspace` 指向不存在的目录会
-  提示「文件树可能为空」。
-- **优雅收尾**: `serve_forever` 返回后补一行「服务已停止, 会话已保存」;
-  绑定失败时不打这行, 不假装成功。
-- **开关**: 新增 `--no-reuse`; 复用路径的浏览器呼出是**同步**的
-  (本命令马上返回, 不能交给 daemon 线程)。
-- **测试**: `tests/test_web_launcher.py` 52 例 (新增真实 `/api/meta`
-  识别 + 不误认别的服务、地址规范化、复用/`--no-reuse`/显式工作区/
-  `--port 0` 各分支、通配绑定、顺延提示、缺失工作区、收尾提示);
-  `tests/test_web_frontend_polish.py` 保持设计语言守护不变。
-  **契约快照仍是 9 面 471 条零改动**。
-
-### 续 · 澄清: 体验增强不是撤销, 是「遵照原语言」重做
-
-用户口径澄清: 「完整保持原仓库设计语言与其特色」**不等于**把之前加过的
-体验改进全部撤掉, 而是要求这些改进**严格使用原设计语言**。
-
-- **恢复并重做**了首屏副标题 / 一键示例卡 / 消息淡入 / hero 品牌光晕 /
-  `:focus-visible` / `prefers-reduced-motion` / 窄屏展开。与早期版本相比,
-  这次的差别是**不再另起一套视觉语言**:
-  - 示例卡沿用 `.chip` 语言 (3px 圆角 / 发丝线 / `--color-surface` 底 /
-    hover 用 `--color-accent-soft` + `--color-accent-bd`), 去掉了位移抬升
-    这类偏现代 SaaS 的动效, 改用色彩与描边变化, 贴合青奈雕版感;
-  - 焦点环改用原令牌 `--p-focus-ring`, 不再自定 2px outline;
-  - 发送按钮 hover / 代码块细边框原规则里已有, 不再重复声明;
-  - **窄屏不再替换 640 档**: 收起态仍是原样 64px 图标条 (原规则逐字不动),
-    汉堡按钮半嵌在侧栏右缘 (`position:absolute` 相对原已 `relative` 的
-    `#sidebar`), 只在 `body.side-open` 时把侧栏浮起为 264px; 复用原 640px
-    断点, 没有新增 720px 之类的第四档。
-- **令牌表真源 `assets/tuan-web.css` 与云端 `9ac20ac` 逐字节一致**
-  (SHA256 `f6d4963dcc05433…`), 一行没改。
-- 守护测试从「frontend.py 逐字节一致」改为**语义守护**: 令牌表哈希 +
-  原特色锚点 + 原 640 档逐字保留 + 完善层无硬编码色值/非令牌圆角/新断点
-  + 每处 `#sidebar{` 必须带 `body.side-open` 作用域 + 增强元素存在 +
-  `@` 前缀语义 + `node --check` + 真实 HTTP 首页。共 22 例。
-- 前端 JS 仍是**独立 IIFE**, 不改任何既有函数 / 事件绑定 / API 调用。
-  **契约快照仍是 9 面 471 条, 零改动**。
-
-### 续 · 安卓 / 触屏兼容 + 「不绑定底层 Agent」实操页
-
-- **移动端兼容层 (设计语言完全遵照)**: 全部新增规则挂在
-  `body.mobile-ready` 作用域下 (由启动脚本在 `pointer:coarse` / 有触摸 /
-  窄屏时加类), **桌面零影响**; 令牌表 `assets/tuan-web.css` 仍与云端
-  `9ac20ac` 逐字节一致, 原 760/640/480 三档响应式逐字保留,
-  640 档 64px 图标条收起态不动。覆盖大部分安卓机型:
-  - **可视高度**: 用 `visualViewport.height` 运行时写 `--app-h(px)`,
-    解决 Android Chrome 地址栏收起/展开与软键盘导致的高度抖动;
-    老 WebView 无该 API 时自动回退原 `html,body{height:100%}`;
-    **不依赖 `dvh` / `:has` / container query**, 渐进增强。
-  - **安全区**: `viewport-fit=cover` 已就位, 补齐
-    top/bottom/left/right 四个 `env(safe-area-inset-*)`, 覆盖刘海、挖孔、
-    手势导航条与横屏导航栏。
-  - **触摸**: 发送/停止/示例卡/汉堡/视图切换按钮在 `pointer:coarse` 下
-    ≥44dp; 输入框固定 16px 防 Android 聚焦缩放; `touch-action:manipulation`
-    去 300ms 延迟、`-webkit-tap-highlight-color:transparent` 去点击蓝块、
-    `overscroll-behavior:contain` 去橡皮筋、`-webkit-overflow-scrolling:touch`
-    兼容旧 WebView; `@media (hover:none)` 下还原 hover 态, 避免点完粘住。
-  - **极窄 / 横屏**: 320~360dp 复用原 480 档再收一档 (Galaxy Fold 外屏 /
-    老机型), 横屏矮屏 (`max-height:480px`) 收紧 hero 并隐藏示例卡,
-    不让输入框被顶出屏幕。
-  - **主题**: 从 `--color-bg` 令牌动态写 `theme-color` meta,
-    不硬编码任何色值 (Android Chrome 地址栏染色)。
-- **连接状态显式化**: 新增 `#agent-badge` (默认隐藏)。真实页面里若
-  `/api/*` 不可达, 显示「未连接底层 Agent · 界面可离线预览」而不是白屏
-  或假装已连; 用独立 IIFE 只观察 fetch, 不改返回值、不吞异常。
-- **手机实操预览页 (页面显示不绑定底层 Agent)**:
-  新增 `scripts/build_mobile_preview.py`, 逐字取最新版 `FRONTEND_HTML`,
-  内联令牌表, 注入演示 shim **完全接管 `window.fetch` / `window.open`**
-  (零真实网络请求), `/api/chat` 返回本地 SSE 流让流式渲染照常工作;
-  页面强制挂 `agent-demo mobile-ready`, 显式显示
-  「演示模式 · 不绑定底层 Agent」。产出单文件 HTML, 拷到手机浏览器
-  (Chrome / 微信 / 系统 WebView) 即可实操, 不用起服务、不用配模型。
-- **守护测试**: `test_web_frontend_polish.py` 31 例 (新增视口高度、
-  四向安全区、44dp 触摸目标、无粘滞 hover、极窄/横屏、徽标、令牌化
-  theme-color), `test_mobile_preview.py` 10 例 (自包含、零外链、
-  fetch 全接管、SSE 契约、随最新版前端同步、3 个 script 块
-  `node --check`、CLI 两种模式、契约不变)。
-  **契约快照仍是 9 面 471 条, 零改动**。
-
-### 续 · 手机端真适配（用户实测反馈后重做）
-
-上一版只是给桌面骨架加了几条 scoped 微调, 用户实测「根本就没有适配」——
-真实手机视口 (360x740, is_mobile+has_touch) 渲染证实: 侧栏仍占 64px 且
-文字竖排截断、四个模式 chip 换行两排、示例卡堆两行、粒子与问候语叠成一团。
-本轮动骨架, 不再堆补丁。
-
-- **侧栏默认完全收起**: 手机端 `#sidebar{display:none}`, 主内容全宽;
-  把手 `#menu-toggle` 从 sidebar 内**移到 body 直属** (sidebar 隐藏时子元素
-  即使 `position:fixed` 也不显示), 固定左上角; 抽屉展开时侧栏浮起
-  `min(84vw, --p-sidebar-w)`, 视图切换器收进抽屉底部, 点空白/遮罩/Esc/点
-  会话/切视图自动收起。桌面与窄桌面仍保持原 640 档 64px 图标条。
-- **横屏不再漏掉**: 骨架条件从 `max-width:640px` 改成
-  `@media (max-width:820px), (max-height:480px) and (pointer:coarse)`;
-  此前手机横屏 740x360 宽度大于 640, 整段骨架失效。遮罩规则也一并移进
-  骨架段, 修掉「横屏抽屉能开却关不掉」。
-- **hero 重排**: 粒子与问候占上半、输入区贴底, 不再整块垂直居中;
-  `#msgs` 可伸缩、`#welcome` 自适应剩余高度并覆盖原 `min-height:340px`;
-  问候语与粒子分区, 不再叠字。
-- **一行放得下**: 连接徽标压成一行; 模式行单行; 示例卡改成**横向可滑动**
-  一行 (`overflow-x:auto` + `-webkit-overflow-scrolling:touch`), 不再堆两行。
-- **多模式切换改成单一按钮**: 原 4 个 `mode-chip` (chat/sync/auto/yolo)
-  在窄屏换行两排太乱, 合并为 `#mode-cycle` 一个循环按钮
-  (chat → sync → auto → yolo → chat), 显示当前完整模式名 + `›`,
-  统一青柠实底, 不再按模式换四种颜色; `#model-chip` / `#mode-hint` 手机端
-  隐藏, 桌面保留。`/api/mode` 契约、`/mode` / `/plan` 斜杠命令与
-  `window._curMode` 全部保持兼容。
-- **粒子: 滑动滚过, 不再点一下换一下**:
-  - 根因是只有 `mousemove` 斥力, 手机上只有点击合成的那一帧有反应;
-    问候语还每 6s `setInterval(pickGreet,6000)` 随机换一句并重放入场动画,
-    观感就是「一跳一换」。**去掉自动轮换**, 欢迎语只在新建会话时定一句。
-  - 新增 `touchstart/touchmove/touchend/touchcancel` passive 监听, 把手指
-    轨迹写成带时间戳的 `trail` (最近 16 点 / 260ms), 每帧对每个尾迹点施加
-    径向斥力 + **沿滑动方向的切向带动力**, 粒子被连续推开并缓慢回位;
-    不 `preventDefault`, 页面滚动 / 下拉刷新 / 输入框聚焦都不受影响;
-    触屏合成的 `mousemove` 在 800ms 内忽略, 避免把斥力点钉在点击处。
-  - 手机端粒子字改为**等比缩放并放在欢迎区上部** (桌面逐字保持原拉伸),
-    矮横屏再收一档占比 (`H<220 ? .42 : .56`), 不压扁也不盖住问候语。
-- **真实视口回归**: 新增 `scripts/check_mobile_layout.py` (Playwright +
-  系统 Chrome, 缺依赖自动 SKIP), 按 360x740 / 320x568 / 740x360 三种
-  is_mobile+has_touch 视口渲染, 量 DOM 几何, 点开/关闭抽屉、点单按钮循环、
-  CDP 模拟手指滑动, 断言零 JS 异常; 可出静态首屏与滑动后截图。
-  三种视口全部通过: 主内容全宽 359/319/739px、模式 1 按钮、模式行 34px、
-  示例卡 48/48/0px (横屏按设计隐藏)、输入区均在视口内。
-- **守护测试**: 前端设计语言与手机骨架扩充 (单按钮、body 直属把手、
-  骨架/遮罩/横屏条件、滑动尾迹与切向带动、问候语无 6000ms 轮换、
-  粒子等比布局), 预览页扩充 (mode 回显、单按钮同步、短徽标)。
-  **令牌表仍与云端 `9ac20ac` 逐字节一致; 契约快照 9 面 471 条零改动**。
-
-### 续 · 模式切换改回「不同的彩色按键」(但不再乱)
-
-用户看完单色循环按钮后要求「模式切换按钮需要不同的彩色按键」。上一轮为了
-治「乱」把四色一起删掉了, 其实乱的是**布局**不是颜色 —— 旧版 4 个独立
-chip 在窄屏换行两排, 旁边还挤着模型 chip 与说明文字; 颜色本身是原仓库
-按权限分档的设计语言。本轮把颜色还回来, 同时保留上一轮所有骨架简化。
-
-- **一行四色分段按键**: `#mode-cycle` 从单个按钮改为一个 `role="group"`
-  容器, 内含 4 个 `.mode-key`。每个模式各一色, 全部走原令牌:
-  `chat` 墨灰 `--color-text-muted` / `sync` 青柠 `--color-accent` /
-  `auto` 琥珀 `--color-warn` / `yolo` 朱红 `--color-danger`;
-  未选态用各色 soft 底 + 同色描边 + 同色字, 选中态该色实底 +
-  `--color-surface-raised` 反差字 (深浅主题自动适配), **零硬编码色值**。
-- **依然不乱**: 单行 `flex-wrap:nowrap`, 手机端 4 格**等宽**、
-  44dp 触摸目标、`--text-2xs` 字号, 完整模式名 + 图标都放得下;
-  模型 chip 与说明文字手机端仍隐藏; 原 760/640/480 三档逐字保留,
-  令牌表 `tuan-web.css` 仍与云端 `9ac20ac` 逐字节一致。
-- **交互**: **点哪个按键就切到哪个**, 点当前项幂等不发请求 ——
-  单色循环按钮时期留下的「点当前却跳到下一个」在有 4 个明确按键后
-  变得反直觉, 一并去掉 (`nextMode` 移除)。`/api/mode` 契约、
-  `/mode` `/plan` 斜杠命令、`window._curMode` 全部兼容;
-  `#mode-cycle.dataset.mode` 仍暴露当前模式供外部读取。
-- **真实颜色回归**: `scripts/check_mobile_layout.py` 现在读真实
-  computed style, 断言浅色/深色两种主题下 4 个按键底色互不相同、
-  恰 1 个高亮、且切换后原选中项与新高亮项底色都真的变了;
-  三种触屏视口全部通过 (模式行 44px 单行); 另断言点 auto 直选成功、
-  再点 auto 保持不动。
-- 守护测试更新: 4 个 `.mode-key`、4 组 soft/active 规则、4 个色令牌、
-  直选+循环逻辑、手机端等宽 44dp; 演示页 `/api/mode` 回显照旧,
-  点彩色按键在**不连 Agent** 的预览页里也能真切换。
-  **契约快照仍是 9 面 471 条, 零改动**。
-
-### 续 · 真实浏览器诊断出的 4 个 bug + 4 项收口
-
-用 Playwright + 系统 Chrome 按手机设备参数逐项实测, 不靠静态审查猜:
-
-| 现象 | 根因 | 修复 |
-| --- | --- | --- |
-| **严格 `file://` / 部分安卓 WebView 下页面「半残」**: 问候语空白、模式按键没内容、示例卡点了没反应、发不出消息 | `getTheme()/setTheme()` 裸读写 `localStorage`, 一次 `SecurityError` 就让整个主 IIFE 从 `setTheme(getTheme())` 处中断, 后续所有事件绑定全丢 | 全部读写走 `storageGet/storageSet` try/catch; 实测禁用存储后零 JS 异常、问候语/按键/示例卡/发消息演示回复全部正常 |
-| **软键盘弹起 / 地址栏收起后粒子错位** | 只监听 `window.resize`, 而安卓只改 `visualViewport.height`; 实测 360×740→360×560 时欢迎区 442→262px, canvas 位图仍是 686×884 | 主 IIFE 加 `visualViewport.resize` debounce → `resizeParticles()`; `resize()` 记 `_w/_h`, 尺寸没变就短路, 不会每帧重建全部粒子 |
-| **切深浅主题后 Android 地址栏颜色不跟随** | `theme-color` meta 只在启动时从 `--color-bg` 写一次 | `syncThemeColor()` 在每次 `setTheme` 里重读令牌 (补一帧 rAF 兜底), 并监听 `prefers-color-scheme` 服务 system 模式; 增强层改为 `querySelector` 幂等兜底, 不重复 append |
-| **键盘聚焦当前彩色按键时看不见焦点环** | `.mode-key.active{box-shadow:var(--shadow-input)}` 特异性 0,2,0 盖掉全局 `:focus-visible` 0,1,0 | 补 `.mode-key:focus-visible, .mode-key.active:focus-visible` 用原 `--p-focus-ring` 令牌 |
-
-其余收口:
-- **手机端主题入口**: `#btn-theme` 原本在侧栏 `.foot` 里, 手机端侧栏默认 `display:none`, 用户得先开抽屉才够得着。新增 body 直属的 `#mobile-theme-btn` (同款 `.tb-btn` + 原线性 SVG), 点击转发给 `#btn-theme` 复用同一份 `setTheme`, 不复制状态; aria-label 由 `MutationObserver` 跟着 `data-color-scheme` 同步
-- **模式切换竞态**: 真实网络下快速连点多个彩色按键, 响应乱序会把 UI 打回旧模式。加 `_modeSeq` 只应用最后一次响应; 目标键 pending 半透明态; 失败不再静默吞掉, 给 `mode-hint` 一条 2.4s 提示; 旧请求的 cleanup 不许抢最后一次的状态
-- **触摸尾迹限定欢迎区**: 此前监听挂 `window`, 侧栏滚动 / 示例卡横滑 / 输入框拖拽都会往粒子尾迹写点。现在按触点是否落在 `#welcome` rect 内过滤, 区外直接清空尾迹
-- **演示页非 chat 视图占位**: 点「动画 / 团队」原本是空数据面板, 容易被当成坏了。插入用原 chip 语言的「演示模式 · 此视图不连接底层 Agent」提示条, 真实页面零影响
-- **回归固化**: `scripts/check_mobile_layout.py` 现在读真实 computed style 校验主题色跟随/meta 唯一/顶部按钮可见/粒子位图重算/键盘焦点环/演示占位, 滑动范围按真实 `#welcome` rect 取, 另加「`localStorage` 被拒」独立设备场景; 静态守护测试新增 9 例。三种触屏视口 + 存储拒绝场景全部通过
-- **令牌表 `tuan-web.css` 仍与云端逐字节一致; 契约快照 9 面 471 条零改动**
-
-### 续 · 手机端布局对齐 Claude App（仅几何，设计零改动）
-
-用户要求「对齐 Claude 的 app 端真实布局：仅对齐布局等一些部分（设计不动）」。
-先查证了 Claude Android 的真实骨架: 56dp 固定 TopBar（左菜单 / 居中会话
-标题 / 右动作）、空态 hero 居中偏上（Top ~180dp）、**底部停靠 composer 卡**
-（输入 pill + 其下控制行）、从左侧覆盖 ~84vw 的抽屉（字标 → 导航列表 →
-会话列表 → 底部唯一高对比 "+ New chat" CTA）。本轮只搬**几何与层级**:
-
-| 对齐项 | 改动前 | 改动后 |
-| --- | --- | --- |
-| 顶栏 | 两个 `.tb-btn` 浮动在左上角，无整条栏 | 56dp 固定栏（含安全区）：左汉堡、**居中会话标题**、右主题动作；`#main` 让位 56dp |
-| hero | `#main`/`#welcome` 都 `flex-end`，粒子与问候贴着输入区 | 居中偏上，与底部 composer 拉开距离；横屏矮屏仍保持紧凑贴底 |
-| composer | 模式行 / 徽标在输入卡上方，示例卡在下方 | `order` 重排：徽标 → **示例 chips 在输入卡上方** → composer → **四色模式控制行在输入卡下方**（对齐 Claude 输入 pill 下的控制行） |
-| 抽屉 | 视图切换器横排浮在抽屉底部；新建会话在顶部 | 字标 → **纵列导航列表**（对话/动画/团队）→ 搜索 → 滚动会话列表 → 工具行 → **底部主 CTA「+ 新建会话」**（`order:99` 进 flex 流，不用 absolute 压住工具行） |
-
-**设计语言零改动**：令牌表 `tuan-web.css` 仍与云端逐字节一致；四色按键
-配色/soft 底/实底、粒子滑动、3px 圆角、字体、`.chip`/`.starter`/`.tb-btn`
-语言、原 760/640/480 三档全部原样；桌面布局一行未动（新增元素桌面
-`display:none`）；只复用了已有令牌（`--color-bg`、`--color-line`、
-`--color-accent`、`--radius-md`），零硬编码色值 / 零新圆角 / 零新断点。
-
-**明确没搬的**：Claude 2026-11 新版底部四标签栏（Chat / Projects / Code /
-Artifacts）。它会把输入框顶离屏幕底部，与本项目既有「贴底 composer」冲突；
-本项目把视图切换器收进抽屉成为导航列表，更接近经典版「汉堡主要管历史 +
-导航」的层级。这是取舍不是遗漏。
-
-**过程中修掉两个真问题**：
-- `flex-direction:column` 的 `#inputbar` 里，`#starter-row` 的
-  `overflow-x:auto` 在 Chrome 移动视口下仍按 min-content 撑到 446px，
-  把 layout viewport 从 360 放大到 454，于是 fixed 顶栏 / 遮罩 / 右侧主题
-  按钮全部跑到屏幕外。显式给 `#inputbar > *` 归零 `min-width` 后恢复 360。
-- 抽屉窄到 264px 时工具行 4 个按钮被压成中文逐字竖排、且被底部 CTA 盖住；
-  改为 `flex-wrap` 自动换行 + CTA 进 flex 流末尾，实测工具行 bottom 632px、
-  CTA 675~720px，互不重叠。
-
-**回归固化**：`scripts/check_mobile_layout.py` 新增 56dp 顶栏全宽 / 标题
-居中 / 右侧按钮在视口内 / **零横向溢出** / chips→输入卡→控制行顺序 /
-抽屉底部 CTA / 导航列表与搜索框不重叠 / 抽屉展开时顶栏收起；静态守护
-+3 例。三种触屏视口 + 存储被拒场景全部通过；令牌表哈希与**契约 9 面
-471 条**均零改动。
-
-### 尚未完成 (需要维护者决策, 代码不代为宣布)
-
-1. `docs/API_FREEZE_REVIEW.md` 逐项评审并签字, 把 §6 的「冻结候选面」
-   正式转为「冻结面」;
-2. 一个完整小版本的过渡期观察 (本公告已起算);
-3. 之后才按 `VERSION_POLICY.md` 启用 `1.0`。
-
-### 修复
-- **安全事件总线重入 emit 自死锁** (`tuan_cli/core/security_bus.py` /
-  `security_auditor.py`): 审计器的 `_publish_correlation_alerts` 会**同线程重入**
-  `bus.emit` (security.correlation 事件), 重入 emit 在落盘段再次获取
-  `self._write_lock`。该锁此前是普通 `threading.Lock`, 同线程重入即自死锁
-  (全套件高负载下 `test_shell_safety_guard.py` 实测挂死超时)。现将 `_write_lock`
-  改为可重入 `RLock`, 并让审计器跳过自身派发的 `security.correlation` 事件
-  (切断 emit→record→emit 递归链)。新增
-  `tests/test_security_bus_subscription.py::test_reentrant_emit_from_handler_does_not_deadlock`
-  钉死该场景。
-- **Coze 式工作流引擎图模型/节点修复** (`tuan_cli/workflow/`):
-  - `start_node()/end_node()` 改为按 `ntype` 查找，不再依赖节点 id 恰为
-    `"start"/"end"` (此前任意 id 的工作流会误报"缺少 start 节点")。
-  - `question` 节点此前无执行器，`_exec_node` 直接抛"未注册处理器"，导致
-    `run()` 的提问/等待逻辑永远走不到；新增内置 `_question_handler`。
-  - `answer` 节点补执行器 `_answer_handler`，并在 `run()` 中产出 `answer` 流式事件。
-  - `build_default_engine` 现在为 plugin/knowledge/code/database/agent/chatflow/loop
-    注入默认回调，未注入时返回可读 `not_configured` 降级结果而非抛错。
-  - 新增 `tests/test_workflow_engine.py` 覆盖上述语义 (12 项)。
+「一键呼出 → 启动体验收口 → 手机端真适配 → 布局对齐」等 Web 工作台
+专项迭代记录已移入 [docs/CHANGELOG-archive-web.md](docs/CHANGELOG-archive-web.md)，
+原文保留、此处不重复。当前功能演进仍以本文件 `[Unreleased]` 段为准。
 
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
