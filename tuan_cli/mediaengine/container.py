@@ -5,7 +5,10 @@
     movi / '00db' 帧块 / idx1 索引, RIFF 与块长度真实可校验
   * ``write_y4m``: 真 YUV4MPEG2 头 + 逐帧 FRAME, BT.709 有限范围 RGB->YCbCr
   * ``validate_avi`` / ``validate_y4m``: 真解析头与帧数, 返回可核验摘要
-  * ``write_video_container``: 由 Frame 序列一次产出 avi + y4m + 清单
+  * ``encode_avi_av``: 真 AVI 双流 mux — vids/DIB 视频轨 + auds/PCM 音频轨,
+    每个视频帧对应一段 '01wb' 音频块, idx1 索引双流
+  * ``write_video_container`` / ``write_av_container``: 一次产出 avi + y4m +
+    可选音频轨 + 清单
 
 诚实边界: 这是**未压缩帧容器**, 不做 HEVC/HLG 10-bit 压缩编码; 播放器可播,
 但不是 HDR 视频流。HDR10 静态元数据以 sidecar 形式并列输出。
@@ -17,6 +20,7 @@ import struct
 from pathlib import Path
 from typing import Any, Dict, List, Sequence
 
+from .audio_codec import PCMAudio
 from .pixels import Frame, file_sha256
 
 
@@ -77,7 +81,7 @@ def encode_avi(frames: Sequence[Frame], *, fps: float = 8.0) -> bytes:
 
 
 def validate_avi(path: str | Path) -> Dict[str, Any]:
-    """真解析 RIFF/LIST/idx1, 校验长度与帧数。"""
+    """真解析 RIFF/LIST/idx1, 双流感知地校验长度、帧数与音频轨。"""
     raw = Path(path).read_bytes()
     if raw[:4] != b"RIFF" or raw[8:12] != b"AVI ":
         raise ValueError("不是 RIFF/AVI")
@@ -85,29 +89,140 @@ def validate_avi(path: str | Path) -> Dict[str, Any]:
     if declared != len(raw) - 8:
         raise ValueError("RIFF 长度不符: %d != %d" % (declared, len(raw) - 8))
     found: Dict[str, int] = {}
-    frames = 0
+    idx_fourcc: Dict[str, int] = {}
     off = 12
     while off + 8 <= len(raw):
         tag, n = raw[off:off + 4], struct.unpack("<I", raw[off + 4:off + 8])[0]
-        found[tag.decode("latin-1")] = found.get(tag.decode("latin-1"), 0) + 1
+        key = tag.decode("latin-1")
+        found[key] = found.get(key, 0) + 1
         if tag == b"avih":
             a = struct.unpack("<14I", raw[off + 8:off + 8 + 56])
-            found["_usec"], found["_frames"], found["_w"], found["_h"] = a[0], a[4], a[8], a[9]
-        if tag == b"00db":
-            frames += 1
+            found["_usec"], found["_frames"], found["_streams"] = a[0], a[4], a[6]
+            found["_w"], found["_h"] = a[8], a[9]
+        if tag == b"strh":
+            h = struct.unpack("<4s4sIHHIIIIIIIIhhhh", raw[off + 8:off + 8 + 56])
+            if h[0] == b"auds":
+                # AVISTREAMHEADER: 4s,4s,I,H,H, 8xI, 4xh
+                found["_audio_scale"], found["_audio_rate"] = h[6], h[7]
+                found["_audio_length"] = h[9]
+                found["_audio_sample_size"] = h[12]
+        if tag == b"strf" and found.get("_streams", 1) >= 2 and "_wfmt" not in found:
+            # 视频 strf 先出现 (BITMAPINFOHEADER 40 字节), 音频 WAVEFORMATEX 18 字节
+            if n == 18:
+                w = struct.unpack("<HHIIHH", raw[off + 8:off + 8 + 16])
+                found["_wfmt_tag"], found["_channels"] = w[0], w[1]
+                found["_sample_rate"], found["_avg_bytes"] = w[2], w[3]
+                found["_block_align"], found["_bits"] = w[4], w[5]
+                found["_wfmt"] = 1
         if tag == b"idx1":
-            found["_idx_entries"] = n // 16
+            body = raw[off + 8:off + 8 + n]
+            for i in range(0, len(body) - 15, 16):
+                fc = body[i:i + 4].decode("latin-1", "replace")
+                idx_fourcc[fc] = idx_fourcc.get(fc, 0) + 1
         if tag in (b"LIST", b"RIFF"):
-            # LIST/RIFF 的 size 含四字节类型; 线性遍历内部块而不跳过
             off += 12
         else:
             off += 8 + n + (n % 2)
-    if frames != found.get("_idx_entries", -1):
-        raise ValueError("帧数与 idx1 索引不符")
-    return {"format": "AVI/DIB", "size": len(raw), "frames": frames,
-            "declared_frames": found.get("_frames"), "fps": round(1_000_000 / found["_usec"], 3),
-            "width": found.get("_w"), "height": found.get("_h"),
-            "idx_entries": found["_idx_entries"], "sha256": file_sha256(path)}
+    frames = found.get("00db", 0)
+    achunks = found.get("01wb", 0)
+    entries = sum(idx_fourcc.values())
+    if frames != found.get("_frames", -1):
+        raise ValueError("视频帧数与 avih 不符: %d != %d" % (frames, found.get("_frames", -1)))
+    if entries != frames + achunks:
+        raise ValueError("idx1 索引数与块数不符: %d != %d" % (entries, frames + achunks))
+    if idx_fourcc.get("00db", 0) != frames or idx_fourcc.get("01wb", 0) != achunks:
+        raise ValueError("idx1 按流计数不符")
+    out: Dict[str, Any] = {
+        "format": "AVI/DIB", "size": len(raw), "frames": frames,
+        "declared_frames": found.get("_frames"), "fps": round(1_000_000 / found["_usec"], 3),
+        "width": found.get("_w"), "height": found.get("_h"),
+        "streams": found.get("_streams", 1), "idx_entries": entries,
+        "sha256": file_sha256(path)}
+    if "_wfmt" in found:
+        out["audio"] = {"format": "PCM16", "channels": found["_channels"],
+                        "sample_rate": found["_sample_rate"],
+                        "bits_per_sample": found["_bits"],
+                        "block_align": found["_block_align"],
+                        "avg_bytes_per_sec": found["_avg_bytes"],
+                        "declared_samples": found.get("_audio_length"),
+                        "chunks": achunks}
+    return out
+
+
+def encode_avi_av(frames: Sequence[Frame], audio: PCMAudio, *,
+                  fps: float = 8.0) -> bytes:
+    """真 AVI 双流 mux: 视频 DIB 帧 + PCM16 音频块, idx1 索引两条流。"""
+    if not frames:
+        raise ValueError("AVI 需要至少一帧")
+    w, h = frames[0].width, frames[0].height
+    if any(f.width != w or f.height != h for f in frames):
+        raise ValueError("AVI 要求所有帧同尺寸")
+    dib0, sz = _dib(frames[0])
+    n = len(frames)
+    usec = int(1_000_000 / max(0.01, fps))
+    avih = struct.pack("<14I", usec, w * h * 3 * 8 + audio.sample_rate * 2,
+                       0, 0x10, n, 0, 2, sz, w, h, 0, 0, 0, 0)
+    # 视频流头
+    strh_v = struct.pack("<4s4sIHHIIIIIIIIhhhh", b"vids", b"DIB ", 0, 0, 0, 0,
+                         1, usec, 0, n, sz, 0, 0, 0, 0, w, h)
+    strl_v = _list(b"strl", _chunk(b"strh", strh_v) + _chunk(b"strf", dib0[:40]))
+    # 音频流头: dwScale = block_align, dwRate = sample_rate * block_align
+    sr, ba = audio.sample_rate, 2
+    strh_a = struct.pack("<4s4sIHHIIIIIIIIhhhh", b"auds", b"\x00\x00\x00\x00",
+                         0, 0, 0, 0, ba, sr * ba, 0, len(audio.samples),
+                         sr * ba // max(1, int(fps)), 0, ba, 0, 0, 0, 0)
+    wfmt = struct.pack("<HHIIHHH", 1, 1, sr, sr * ba, ba, 16, 0)
+    strl_a = _list(b"strl", _chunk(b"strh", strh_a) + _chunk(b"strf", wfmt))
+    hdrl = _list(b"hdrl", _chunk(b"avih", avih) + strl_v + strl_a)
+    movi = bytearray()
+    idx: List[bytes] = []
+    total = len(audio.samples)
+    for i, f in enumerate(frames):
+        dib, _ = _dib(f)
+        chunk = _chunk(b"00db", dib)
+        idx.append(struct.pack("<4sIII", b"00db", 0x10, len(movi) + 4, len(dib)))
+        movi += chunk
+        s0, s1 = total * i // n, total * (i + 1) // n
+        pcm = struct.pack("<%dh" % (s1 - s0), *audio.samples[s0:s1])
+        chunk_a = _chunk(b"01wb", pcm)
+        idx.append(struct.pack("<4sIII", b"01wb", 0x10, len(movi) + 4, len(pcm)))
+        movi += chunk_a
+    body = b"AVI " + hdrl + _list(b"movi", bytes(movi)) + \
+        _chunk(b"idx1", b"".join(idx))
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def write_av_container(out_dir: str | Path, frames: Sequence[Frame],
+                       audio: PCMAudio, *, prefix: str = "av",
+                       fps: float = 8.0,
+                       hdr_metadata: Dict[str, Any] | None = None
+                       ) -> Dict[str, Any]:
+    """一次产出双流 AVI + Y4M + WAV + 可选 HDR10 元数据 + 清单。"""
+    from .audio_codec import write_wav_asset
+    d = Path(out_dir); d.mkdir(parents=True, exist_ok=True)
+    ap = d / (prefix + ".avi"); ap.write_bytes(encode_avi_av(frames, audio, fps=fps))
+    yp = d / (prefix + ".y4m"); yp.write_bytes(encode_y4m(frames, fps=fps))
+    wp, wsha = write_wav_asset(d / (prefix + ".wav"), audio)
+    a, y = validate_avi(ap), validate_y4m(yp)
+    if a["frames"] != y["frames"] or a.get("audio", {}).get("chunks") != a["frames"]:
+        raise ValueError("音视频帧/块数不一致")
+    man: Dict[str, Any] = {"format": "tuan-av-container-v1",
+                           "frames": a["frames"], "fps": fps,
+                           "avi": {"path": str(ap), **a},
+                           "y4m": {"path": str(yp), **y},
+                           "wav": {"path": wp, "sha256": wsha,
+                                   "samples": len(audio.samples)}}
+    if hdr_metadata is not None:
+        hp = d / (prefix + ".hdr10.json")
+        hp.write_text(json.dumps(hdr_metadata, ensure_ascii=False, indent=2),
+                      encoding="utf-8")
+        man["hdr10_metadata"] = str(hp)
+    mp = d / (prefix + ".container.json")
+    mp.write_text(json.dumps(man, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"manifest": str(mp), "avi": str(ap), "y4m": str(yp), "wav": wp,
+            "frames": a["frames"], "fps": fps, "audio": a["audio"],
+            "avi_sha256": a["sha256"], "y4m_sha256": y["sha256"],
+            "manifest_sha256": file_sha256(mp)}
 
 
 def _ycbcr(fr: Frame) -> bytes:

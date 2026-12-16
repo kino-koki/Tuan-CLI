@@ -28,10 +28,14 @@ ENGINE_LAYER: List[Dict[str, str]] = [
     {"item": "稀疏注意力 (供应商/设备无关) 策略", "status": "aligned"},
     {"item": "显存预算 / 权重流式加载 / 卸载策略", "status": "structural"},
     {"item": "真实 GPU 显存调度与张量卸载", "status": "slot"},
+    {"item": "ONNX 风格算子注册表 (31 算子 / 10 族) 与 JSON 图执行器", "status": "aligned"},
+    {"item": "真实权重后端六项接口约定 + 契约自检 + 可插拔注册表", "status": "aligned"},
     {"item": "CPU 权重块字节预算调度 (prefetch / LRU 卸载 / 真重载)", "status": "aligned"},
     {"item": "自研 CPU 张量运行时 (safetensors 真装载 + 6 算子前向)", "status": "aligned"},
     {"item": "self-contained 可编辑节点图画布 (拖拽/连线/参数/导入导出)", "status": "aligned"},
     {"item": "标准视频容器 (AVI DIB + Y4M I420) 真写出与校验", "status": "aligned"},
+    {"item": "AVI 音视频双流 mux (vids/DIB + auds/PCM16 + idx1)", "status": "aligned"},
+    {"item": "画布 Undo/Redo 栈与子图折叠/展开 (连线重定向)", "status": "aligned"},
     {"item": "执行缓存 LRU 字节预算淘汰 / 持久化 / 命中统计", "status": "aligned"},
     {"item": "可插拔 InferenceBackend 协议与 caps 协商自检", "status": "aligned"},
     {"item": "扩展管理 (节点/模板/后端/路由 注册与自检)", "status": "aligned"},
@@ -72,6 +76,7 @@ SERVICE_LAYER: List[Dict[str, str]] = [
     {"item": "WebSocket 长连接服务端 (RFC6455 + 引擎事件真实广播)", "status": "aligned"},
     {"item": "/stats /partners /cache /visualize 与扩展路由登记", "status": "aligned"},
     {"item": "/tensor /memory /canvas /canvas/export /capabilities_md", "status": "aligned"},
+    {"item": "/ops /ops/graph /native /native/check /mux", "status": "aligned"},
     {"item": "Vue Nodes 2.0 画布渲染 / 自定义节点 JS 扩展", "status": "external"},
 ]
 
@@ -122,6 +127,9 @@ def capability_matrix() -> Dict[str, Any]:
             "CPU 张量运行时与内存调度运行在进程内存, 不是 CUDA/ROCm 显存分配",
             "AVI/Y4M 为未压缩帧容器, 不是 HLG/PQ 压缩视频流",
             "画布为自研单文件 HTML, 不复用 ComfyUI Vue Nodes 2.0 前端代码",
+            "ONNX 风格算子集对齐算子命名与语义分类, 不是 onnxruntime 绑定或 .onnx 加载",
+            "真实权重后端是接口约定与自检, 不代表已实现 UNet/CLIP/VAE 规模推理",
+            "双流 AVI 为未压缩 PCM 音轨 mux, 不是 AAC/HEVC 压缩流",
             "不启动、不连接、不桥接任何 ComfyUI 进程或端口",
         ],
     }

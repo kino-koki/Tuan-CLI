@@ -25,6 +25,7 @@ from .templates import TemplateLibrary, expand_subgraphs, export_workflow, impor
 from .extensions import ExtensionManager
 from .viz import write_showreel
 from .canvas import canvas_catalog, render_canvas, write_canvas
+from .ops import (OP_REGISTRY, OperatorGraph, demo_graph, op_catalog, op_families)
 from .types import BackendError, Workflow, WorkflowError
 
 
@@ -113,6 +114,22 @@ class MediaEngineProtocol:
         if path == "/canvas":
             return {"type": "html", "catalog": len(canvas_catalog(self.engine.registry)),
                     "html": render_canvas(self.engine.registry)}
+        if path == "/ops":
+            return {"runtime": "tuan-mediaengine-ops", "operators": len(OP_REGISTRY),
+                    "families": op_families(), "catalog": op_catalog(),
+                    "demo_graph": demo_graph()}
+        if path == "/native":
+            reg = self.engine.models.native
+            return {"backends": reg.list(), "stats": reg.stats(),
+                    "contracts": reg.check_all(),
+                    "contract_shape": ["load_manifest", "supported_ops", "run_graph",
+                                       "device_info", "memory_budget", "unload"]}
+        if path == "/mux":
+            return {"formats": ["AVI/DIB + PCM16 双流", "YUV4MPEG2 I420", "WAV PCM16"],
+                    "audio_track": "true mux (strh auds + WAVEFORMATEX + 01wb + idx1)",
+                    "node_types": [c["class_type"] for c in self.api.object_info()
+                                   if c["class_type"] in ("av_mux", "video_container_save")],
+                    "note": "未压缩帧容器, 非 HEVC 压缩"}
         if path == "/capabilities_md":
             from .capability import capability_markdown
             return {"type": "markdown", "text": capability_markdown()}
@@ -168,6 +185,16 @@ class MediaEngineProtocol:
                 raise EngineResponse(404, {"error": "未知 prompt_id: " + pid})
             return write_showreel(self.engine.workdir / "visualize" / pid,
                                   j.wf, self.api.events(pid))
+        if path == "/ops/graph":
+            doc = b.get("graph") or demo_graph()
+            return OperatorGraph(doc).run()
+        if path == "/native/check":
+            name = str(b.get("backend") or "")
+            reg = self.engine.models.native
+            backend = reg.get(name) if name else reg.current()
+            if backend is None:
+                raise EngineResponse(404, {"error": "未注册后端: " + name})
+            return reg.contract.check(backend).to_dict()
         if path == "/canvas/export":
             out = write_canvas(self.engine.workdir / "canvas" / "index.html",
                                self.engine.registry)
@@ -279,6 +306,9 @@ class MediaEngineProtocol:
             {"method": "GET", "path": "/tensor"}, {"method": "GET", "path": "/memory"},
             {"method": "GET", "path": "/canvas"}, {"method": "POST", "path": "/canvas/export"},
             {"method": "GET", "path": "/capabilities_md"},
+            {"method": "GET", "path": "/ops"}, {"method": "POST", "path": "/ops/graph"},
+            {"method": "GET", "path": "/native"}, {"method": "POST", "path": "/native/check"},
+            {"method": "GET", "path": "/mux"},
         ]
 
 

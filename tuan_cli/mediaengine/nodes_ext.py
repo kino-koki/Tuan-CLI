@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import pixels, audio_codec, mesh_codec, hdr, tensor, weights, memory_sched, container
+from . import (pixels, audio_codec, mesh_codec, hdr, tensor, weights,
+               memory_sched, container, ops)
 from .backends import BackendContext
 from .nodes import (Clip, Conditioning, Latent, NodeRegistry, NodeSpec,
                     _clip, _cond, _f, _frame, _frames, _i, _latent,
@@ -1099,6 +1100,27 @@ RUNTIME: List[Tuple[NodeSpec, Any]] = [
            _memory_plan_result(c, r)),
        defaults={"weights": "", "budget": 4096}, category="runtime",
        desc="真字节预算 LRU 卸载 / prefetch / 从文件重载"),
+    _S("onnx_graph_run", {"graph": P.COMBO, "opset": P.INT},
+       ("ASSET",), (P.ASSET,),
+       lambda r, c: _tensor_asset(c, "ops_" + (_s(r, "graph", "demo")[:12] or "demo"),
+           _ops_graph_result(c, r)),
+       defaults={"graph": "demo", "opset": 1}, category="runtime",
+       desc="真跑 ONNX 风格算子图 (31 算子可枚举, 输出签名与轨迹)"),
+    _S("native_backend_probe", {"backend": P.COMBO},
+       ("ASSET",), (P.ASSET,),
+       lambda r, c: _tensor_asset(c, "native_" + (_s(r, "backend", "auto")[:12] or "auto"),
+           _native_probe_result(c, r)),
+       defaults={"backend": "auto"}, category="runtime",
+       desc="真实权重后端六项约定自检 (可插拔, 未注册 fail-closed)"),
+    _S("av_mux", {"video": P.VIDEO, "audio": P.AUDIO,
+                   "filename_prefix": P.STRING, "fps": P.FLOAT},
+       ("ASSET",), (P.ASSET,),
+       lambda r, c: _container_asset(c, _s(r, "filename_prefix", "av"),
+           container.write_av_container(
+               c.workdir / "av", list(_clip(r.get("video")).frames), r.get("audio"),
+               prefix=_s(r, "filename_prefix", "av")[:32], fps=_f(r, "fps", 8.0))),
+       defaults={"filename_prefix": "av", "fps": 8.0}, category="output",
+       desc="真 AVI 双流 mux (vids/DIB + auds/PCM16) + Y4M + WAV"),
     _S("video_container_save", {"video": P.VIDEO, "filename_prefix": P.STRING,
                                  "fps": P.FLOAT},
        ("ASSET",), (P.ASSET,),
@@ -1127,6 +1149,30 @@ def _tensor_forward_result(c: BackendContext, r: Dict[str, Any]) -> Dict[str, An
             "output": y.to_dict(), "cfg": _f(r, "cfg", 7.0),
             "operators": ["matmul", "gelu", "layernorm", "linear", "cfg-residual"],
             "device": "cpu", "note": "自研小规模 CPU 张量运行时, 非 UNet/CLIP/VAE"}
+
+
+def _ops_graph_result(c: BackendContext, r: Dict[str, Any]) -> Dict[str, Any]:
+    name = _s(r, "graph", "demo")
+    doc = ops.demo_graph() if name == "demo" else json.loads(Path(name).read_text(encoding="utf-8"))
+    g = ops.OperatorGraph(doc)
+    out = g.run()
+    out["graph_file"] = name
+    out["catalog_size"] = len(ops.OP_REGISTRY)
+    out["families"] = ops.op_families()
+    return out
+
+
+def _native_probe_result(c: BackendContext, r: Dict[str, Any]) -> Dict[str, Any]:
+    reg = c.models.native
+    name = _s(r, "backend", "auto")
+    backend = reg.current() if name in ("auto", "") else reg.get(name)
+    if backend is None:
+        raise BackendError("未注册真实权重后端: " + name)
+    return {"topic": "native-backend-contract", "backend": backend.name,
+            "scale": backend.scale, "describe": backend.describe(),
+            "contract": reg.contract.check(backend).to_dict(),
+            "registry": reg.stats(), "all_contracts": reg.check_all(),
+            "note": "接口约定与自检, 非 UNet/CLIP/VAE 规模权重推理"}
 
 
 def _memory_plan_result(c: BackendContext, r: Dict[str, Any]) -> Dict[str, Any]:

@@ -50,6 +50,10 @@ from .container import (encode_avi, encode_y4m, validate_avi, validate_y4m,
                         write_video_container)
 from .memory_sched import MemoryScheduler, ResidentBlock
 from .canvas import canvas_catalog, render_canvas, write_canvas
+from .ops import (OP_REGISTRY, OperatorGraph, demo_graph, op_catalog, op_families)
+from .native_backend import (BackendContract, NativeBackendRegistry,
+                             NativeWeightBackend, OperatorBackend)
+from .container import encode_avi_av, write_av_container
 
 __all__ = [
     "MediaAsset", "ModelRef", "NodeInstance", "NodeSpec", "PortType",
@@ -75,5 +79,7 @@ __all__ = [
     "load_tensor", "tiny_denoiser", "write_tiny_weights", "encode_avi",
     "encode_y4m", "validate_avi", "validate_y4m", "write_video_container",
     "MemoryScheduler", "ResidentBlock", "canvas_catalog", "render_canvas",
-    "write_canvas",
+    "write_canvas", "OP_REGISTRY", "OperatorGraph", "demo_graph", "op_catalog",
+    "op_families", "BackendContract", "NativeBackendRegistry",
+    "NativeWeightBackend", "OperatorBackend", "encode_avi_av", "write_av_container",
 ]

@@ -23,6 +23,7 @@ from .pixels import (Frame, blend, resize, synth_frame)
 from . import diffusion
 from .weights import WeightRegistry
 from .partner import PartnerRegistry
+from .native_backend import NativeBackendRegistry
 from .types import BackendError, Interrupted, ModelRef
 
 ProgressFn = Callable[[int, int, str], None]
@@ -116,6 +117,7 @@ class ModelManager:
         self._weight_hook: Optional[Callable[[ModelRef, str], str]] = None
         self.weights = WeightRegistry()
         self.partners = PartnerRegistry()
+        self.native = NativeBackendRegistry()
         self._lock = threading.RLock()
 
     def register_weight_file(self, path: str, alias: str = "") -> Dict[str, Any]:
@@ -192,6 +194,7 @@ class ModelManager:
                     "compile_cache": len(self._compile_cache),
                     "weights": self.weights.stats(),
                     "partners": self.partners.stats(),
+                    "native": self.native.stats(),
                     "memory": self.memory.to_dict()}
 
 
