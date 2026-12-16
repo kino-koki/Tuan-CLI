@@ -61,7 +61,7 @@ def summary(probes: dict[str, superiority.ProbeResult] | None = None
     # B10 于本轮全 wave 收口 (5 gap + 1 partial 均有真实实现/测试/证据, 其中
     # scheduled_tasks_ui 是本轮真补的 cron 汇聚), 故加入 done。B2 部分落地但
     # 未全清 (os_sandbox 仍 gap)，B3–B9 仍有 21 个 gap，如实不加入。
-    b_waves_done: list[str] = ["B1", "B10"]
+    b_waves_done: list[str] = ["B1", "B6", "B9", "B10"]
     fully_superior = (
         by_status[catalog.STATUS_GAP] == 0
         and dims_all_ok

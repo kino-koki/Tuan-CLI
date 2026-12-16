@@ -223,6 +223,17 @@ class SecurityEventBus:
         # 统计计数器
         self._counts: dict[str, int] = {}
         self._severity_counts: dict[str, int] = {}
+        # 结构化安全事件 OTel 导出 (B9): 出厂关闭、显式开启, 由 emit 末尾
+        # 尽力而为旁路消费, 不反噬裁决与审计链。首次构造零额外 import 热路径。
+        self._otel_exporter: Any = None
+        try:
+            from .safety_event_otel import SafetyEventExporter
+            self._otel_exporter = SafetyEventExporter(
+                archive_path=(persist_path.parent / "safety_events_otlp.jsonl")
+                if persist_path is not None else None)
+        except (ImportError, OSError, TypeError, ValueError, AttributeError) as exc:
+            log.debug("SecurityEventBus: OTel 导出器不可用, 已忽略: %s",
+                      type(exc).__name__)
         # 审计哈希链: 从已有持久化文件的最后一条链事件恢复, 进程重启链不断。
         # 这里只取 head, 不做全量校验 (校验是显式的 verify_audit_chain)。
         self._chain_seq = 0
@@ -450,6 +461,17 @@ class SecurityEventBus:
                         self._flush_to_disk()
             except Exception as exc:  # noqa: BLE001
                 log.warning("安全审计落盘失败 (path=%s): %s", self._persist_path, exc)
+
+        # 结构化安全事件 OTel 导出 (B9): 落盘之后、emit 末尾的尽力而为旁路。
+        # 关闭时不构造 payload; 开启时任何失败都只计数, 不改事件/不碰哈希链/
+        # 不反噬安全裁决 (与「审计写入失败不反噬主流程」同一纪律)。
+        exp = self._otel_exporter
+        if exp is not None:
+            try:
+                exp.maybe_export(event)
+            except (OSError, TypeError, ValueError, AttributeError) as exc:
+                log.debug("SecurityEventBus.emit(): 安全事件导出旁路异常已忽略: %s",
+                          type(exc).__name__)
 
     def emit_command_blocked(
         self, command: str, reason: str, source: str = "safety_engine"

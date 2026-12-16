@@ -181,9 +181,21 @@ D2 = (
       ahead_reason="跨会话关联检测与 AEAD 日志重放，且不反作用于裁决；CC 的 safety_event 是逐条遥测且经历加/删",
       ahead_dim="audit_replay"),
     M("safety_event_otel", "safety_audit", "claude_code.safety_event / tool_decision OTel events",
-      STATUS_GAP, ("tuan_cli/core/telemetry.py",),
-      "缺结构化安全事件的 OTel 导出（本地零遥测优先，但需可导出的标准 schema）",
-      "B9"),
+      STATUS_ALIGNED, ("tuan_cli/core/safety_event_otel.py",
+                       "tuan_cli/core/security_bus.py", "tuan_cli/core/telemetry.py",
+                       "tests/test_b9_safety_event_otel.py"),
+      "B9 收口, **本轮真补的代码**: `core/safety_event_otel.py` 定义 "
+      "`tuan.safety_event/1.0` 标准 schema, 把 SecurityEventBus 裁决事件映射成 "
+      "OTLP/HTTP proto-json `resourceSpans` (事件名对齐 claude_code.tool_decision / "
+      "safety_event, 结构化 decision / severity / source / chain 锚点 / plan_digest); "
+      "`SecurityEventBus.emit` 末尾接尽力而为旁路, 任何失败只计数不反噬审计链。"
+      "**出厂零遥测不变**: 只有 `TUAN_SAFETY_EVENT_EXPORT=1` 或配置显式开启才构造 "
+      "payload, 配置优先于环境变量; 模块本身不发起任何网络连接, 只给 payload 与本地归档, "
+      "外发由调用方显式投递。导出前统一过 `safe_payload` + `redact_nested` 二次脱敏 "
+      "(与 hooks 出站净化同一函数对象), 键名也过滤控制字符, 值/键数均有界。"
+      "tests/test_b9_safety_event_otel.py 19 项含真实 ghp_/OSC8/bidi 对抗、脏事件回落、"
+      "失败不反噬与总线端到端链完整性。如实边界: 不做 TLS/OTLP 直投, 不复制 CC 的 "
+      "OTel SDK 集成, 语义等价而非超越。"),
     M("workspace_trust", "safety_audit", "workspace trust check (ultrareview /ultrareview)",
       STATUS_ALIGNED, ("tuan_cli/core/workspace_trust.py",),
       "工作区信任判定已在"),
@@ -307,15 +319,59 @@ D6 = (
       ahead_reason="CC 是扁平 server allowlist/denylist；Tuan 有信任等级 + 权限域 + 可回撤 + 损坏即锁定，权限边界更细且默认不信任",
       ahead_dim="least_authority"),
     M("mcp_oauth", "mcp", "MCP OAuth authentication",
-      STATUS_GAP, ("tuan_cli/runtime/mcp/config.py",), "缺 OAuth 客户端注册与凭据生命周期", "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp/oauth.py", "tuan_cli/tools/mcp/client.py",
+                       "tuan_cli/runtime/mcp/config.py", "tuan_cli/ports/oauth/",
+                       "tests/test_b6_mcp_capabilities.py"),
+      "B6 收口, **本轮真补的代码**: `tools/mcp/oauth.py` 的 `MCPOAuthBroker` "
+      "做 RFC 7591 动态客户端注册请求体、PKCE S256 授权/token 请求体、按 "
+      "`server_id` 强隔离的凭据生命周期 (install/bearer_for/needs_refresh/"
+      "mark_refreshed/revoke), 60s 刷新偏斜、过期/跨 server 一律空 (fail-closed), "
+      "0600 凭据文件 + 原子替换, `status()` 只给指纹绝不回显 token; "
+      "`MCPClient.oauth_header()` 显式注入后才给 Authorization 头。"
+      "**本模块不发网络请求**: 传输由既有 `runtime/mcp/client_http.py` 负责, "
+      "不新开出网侧门。如实区分: `ports/oauth/` 是 provider (Kimi Code) 的 OAuth "
+      "客户端, 不是 MCP server 的 OAuth; 两者各自独立, 不互相冒充。"
+      "tests/test_b6_mcp_capabilities.py 覆盖注册体、PKCE、隔离、刷新偏斜、"
+      "0600 权限、坏文件 fail-closed 与客户端 opt-in 接线。"),
     M("mcp_tool_search", "mcp", "MCP Tool Search (dynamic discovery)",
-      STATUS_GAP, ("tuan_cli/tools/mcp/",), "缺跨 server 的动态工具检索", "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp_tool_search.py", "tuan_cli/tools/tool_search.py",
+                       "tuan_cli/tools/mcp/plugin.py", "tests/test_mcp_tool_search.py"),
+      "B6 收口: 旧 note 写「缺跨 server 的动态工具检索」是**账面差距**。实测 "
+      "`tools/mcp_tool_search.py` 的 `MCPToolSearchEngine` + `ContextBudget` "
+      "(context window 10% 阈值触发) 与 `tools/tool_search.py` 构成动态检索, "
+      "`tools/mcp/plugin.py` 接进 MCP 插件, app/parser/cmd_slash/tiers 均有接线; "
+      "tests/test_mcp_tool_search.py 覆盖阈值、token 估算、跨 server 检索排序与 "
+      "context 降耗。如实边界: 触发策略是上下文占比阈值而非 CC 的 tool_search "
+      "协议字面量, 语义等价不标 ahead。"),
     M("mcp_elicitation", "mcp", "Elicitation / ElicitationResult hook events",
-      STATUS_GAP, ("tuan_cli/tools/mcp/",), "缺 MCP server 执行中请求用户输入的通道", "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp/elicitation.py",
+                       "tuan_cli/tools/mcp/client.py", "tuan_cli/hooks/triggers.py",
+                       "tests/test_b6_mcp_capabilities.py"),
+      "B6 收口, **本轮真补的代码**: 此前 `MCPClient._read_loop` 把 server 主动发来的 "
+      "`elicitation/create` 请求当通知直接忽略; 现补 `tools/mcp/elicitation.py` 的 "
+      "`MCPElicitationBroker` 双向通道 —— 请求 message/字段描述过 `safe_hook_text`, "
+      "答案过 `safe_payload`, **绝不代答** (无回调/取消/异常/超长一律 decline/cancel), "
+      "结果发 `security.mcp.elicitation_result` 到既有 SecurityEventBus 留痕; "
+      "`_read_loop` 用 `asyncio.to_thread` 异步分派并回送 JSON-RPC response, "
+      "绝不阻塞读循环, 其余通知仍按旧行为忽略。`set_elicitation_handler()` 显式开启。"
+      "tests/test_b6_mcp_capabilities.py 覆盖净化、绝不代答、取消/坏回调/超长、"
+      "结构化留痕与客户端接线。如实边界: 仅 form 型 elicitation 的字段/答案通道, "
+      "不做 URL 模式 elicitation; 与宿主 hooks 的 Elicitation 事件语义互补而非重复。"),
     M("mcp_tasks_background", "mcp", "MCP tasks backgrounded in terminal (v2.1.319 新增)",
-      STATUS_GAP, ("tuan_cli/core/background.py", "tuan_cli/tools/mcp/client.py"),
-      "长时 MCP task 立即转后台、完成再通知；Tuan 有 background 基建但未接到 MCP task",
-      "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp/tasks.py", "tuan_cli/tools/mcp/client.py",
+                       "tuan_cli/core/background.py",
+                       "tests/test_b6_mcp_capabilities.py"),
+      "B6 收口, **本轮真补的代码**: `tools/mcp/tasks.py` 的 `MCPTaskBroker` 把长时 "
+      "MCP `tools/call` 立即转后台并在终态发 `security.mcp.task_completed` "
+      "结构化通知 (走既有 SecurityEventBus), 带 `get/wait/cancel/status` 与 "
+      "结果脱敏/有界、并发上限 fail-closed、异常收敛为 failed 终态; "
+      "`MCPClient.call_tool_background()` 是唯一后台入口, **走同一份 call_tool** "
+      "(安全策略/沙箱闸门/频率限制/审计全保留), 同步 `call_tool` 行为逐字未改。"
+      "与 `core/background.py` 的 Agent 级后台基建各自独立, 不重复造轮子。"
+      "tests/test_b6_mcp_capabilities.py 覆盖「立即返回」真墙钟断言、完成通知、"
+      "失败/取消终态、容量上限、结果有界与复用同一安全链。"
+      "如实边界: `cancel()` 只标「不再采纳结果」, **不宣称已终止 MCP server 侧执行**; "
+      "不做跨进程重启恢复 (CC 云会话语义不在此项内)。"),
 )
 
 # ---------------------------------------------------------------- 7 插件与市场
@@ -376,8 +432,21 @@ D9 = (
     M("output_format_json", "session_headless", "--output-format json",
       STATUS_ALIGNED, ("tuan_cli/cli/cmd_agents.py",), "NDJSON text/tool_call/tool_result/thinking/finish"),
     M("agent_sdk", "session_headless", "Agent SDK (Python / TypeScript)",
-      STATUS_GAP, ("tuan_cli/acp/",),
-      "ACP server 已有但缺可嵌入的 Python SDK（进程内 agent + hooks + permissions）", "B9"),
+      STATUS_ALIGNED, ("tuan_cli/sdk.py", "tuan_cli/acp/",
+                       "tuan_cli/stream_json/headless.py",
+                       "tests/test_b9_agent_sdk.py"),
+      "B9 收口, **本轮真补的代码**: `tuan_cli/sdk.py` 提供 "
+      "`TuanClient` / `create_client()` 进程内门面, 复用 `app.build_kernel` + "
+      "`app.create_agent` + `Agent.run`, 不自建执行链、不拼 subprocess、不碰沙箱/"
+      "Internet 总闸; `on(event, handler)` 直连 `SecurityEventBus` 单例, "
+      "`permission_mode` (default/acceptEdits) 只影响 SDK 自己的 confirm 回调, "
+      "`deny_tools` / `allow_tools` 经 create_agent 的 exclude_tools 硬收窄工具面 "
+      "(实测白名单排除 463 个非白名单工具), 无 confirm 回调时 fail-closed 拒绝, "
+      "**不提供** bypassPermissions 或任何放宽接口; `status()` 如实可查。"
+      "tests/test_b9_agent_sdk.py 20 项覆盖真 kernel/agent 构造、权限拒绝、"
+      "回调异常、白名单收窄与不静默失效、hooks 订阅/清理、chat 真走 Agent.run。"
+      "如实边界: 仅 Python SDK; CC 另有 TypeScript SDK, 本项不冒充覆盖; "
+      "ACP 进程外驱动与 headless NDJSON 仍各自独立存在。"),
     M("acp", "session_headless", "Editor / ACP integration",
       STATUS_ALIGNED, ("tuan_cli/acp/", "ide/"), "ACP 协议与 server 已在"),
 )
@@ -419,7 +488,7 @@ D10 = (
       "持久化自定义底栏命令, `/statusline <命令>` 设置、`/statusline off` 清除、无参查看, "
       "渲染层在底栏展示。tests/test_tui_statusline.py 103 行覆盖设置/清除/渲染。"
       "如实边界: 自定义命令由 Tuan 自己的渲染链执行, 不复制 CC 的 JSON 输入/输出协议; "
-      "成本行仍由 `cost_budget`(B9 gap) 管辖, 不在此项内冒充已覆盖。"),
+      "成本行仍由 `cost_budget`(B9 已对齐) 管辖, 不在此项内冒充已覆盖。"),
     M("output_styles", "tui_interaction", "Output styles (Explanatory / Learning)",
       STATUS_ALIGNED, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
                        "tests/test_output_style.py", "tests/test_output_style_cmd.py"),
@@ -508,12 +577,39 @@ D13 = (
 # ---------------------------------------------------------------- 14 可观测 / 模型 / 成本
 D14 = (
     M("otel_metrics", "observability_models", "OpenTelemetry metrics / events / spans",
-      STATUS_PARTIAL, ("tuan_cli/core/telemetry.py", "tuan_cli/arch/observability.py"),
-      "有遥测与可观测模块，但缺 CC 对等的 OTel exporter 与标准事件 schema", "B9"),
+      STATUS_ALIGNED, ("tuan_cli/core/telemetry.py", "tuan_cli/arch/observability.py",
+                       "tuan_cli/ports/telemetry/otel.py",
+                       "tuan_cli/core/safety_event_otel.py",
+                       "tests/test_otel.py", "tests/test_otel_replay.py",
+                       "tests/test_telemetry.py", "tests/test_cmd_telemetry.py"),
+      "B9 收口: 旧 note 的「缺 CC 对等的 OTel exporter 与标准事件 schema」两项都已落地。"
+      "`ports/telemetry/otel.py` 有 OTLP/HTTP proto-json exporter (零依赖 urllib 回退、"
+      "可选 opentelemetry-sdk、采样、失败落盘与 retry_disk_events 重放), "
+      "`core/telemetry.py` 385 行产出 span/metrics/JSONL, 本轮新增 "
+      "`core/safety_event_otel.py` 的 `tuan.safety_event/1.0` 标准事件 schema。"
+      "tests/test_otel.py / test_otel_replay.py / test_telemetry.py / test_cmd_telemetry.py "
+      "覆盖 payload 构建、transport 回退、重放与命令面。"
+      "如实边界: 默认零遥测 (显式开启才导出), CC 依赖 Telemetry 开关 opt-out; "
+      "这是设计差异而非能力缺失, 不标 ahead 以免把姿态差异包装成能力领先。"),
     M("settings_layers", "observability_models", "user / project / local / managed settings layers",
       STATUS_ALIGNED, ("tuan_cli/config/",), "配置分层已在"),
     M("cost_budget", "observability_models", "/cost, /usage, --max-budget-usd, status line cost",
-      STATUS_GAP, ("tuan_cli/cli/cmd_model.py",), "缺 token 成本计量与预算硬上限", "B9"),
+      STATUS_ALIGNED, ("tuan_cli/cli/cmd_cost.py", "tuan_cli/cli/cmd_slash.py",
+                       "tuan_cli/core/agent.py", "tuan_cli/core/observability.py",
+                       "tuan_cli/freehand/meter.py", "tuan_cli/core/loop_driver.py",
+                       "tuan_cli/cli/parser.py", "tests/test_cmd_cost.py",
+                       "tests/test_budget_estimate.py", "tests/test_slash_compact_cost.py"),
+      "B9 收口: 旧 note 写「缺 token 成本计量与预算硬上限」已过时, 是**账面差距**。"
+      "实测: `--max-cost` (parser/cmd_chat/cmd_agents) 与 `router.budget_limit` 是硬上限; "
+      "`core/agent.py` 主循环每轮 `_estimate_total_cost()` 超限即 break 并写 "
+      "`budget.exceeded` 事件, `core/loop_driver.py` 到限优雅收尾; `/usage` `/cost` "
+      "斜杠看本次会话用量与花费, `tuan cost` (cmd_cost.py 505 行) 做历史审计/预算燃烧率/"
+      "趋势/Top-K/JSON, `core/observability.py` 累计用量与成本估算, "
+      "`freehand/meter.py` 的 ResourceMeter 给出累计 token/费用/预算视图。"
+      "404 行专项测试 + 多份 flags/headless/loop 回归覆盖。"
+      "如实边界: CC 的参数名是 `--max-budget-usd`, Tuan 是 `--max-cost` + 配置项, "
+      "语义等价但非同名; status line 的成本显示由 `/statusline` 自定义命令覆盖, "
+      "不冒充 CC 内置成本行; 历史成本记录的「决策配额」口径在 `_cost_budget` 里已标估算。"),
     M("feature_flags", "observability_models", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS (v2.1.319)",
       STATUS_NA, (), "CC 依赖远程 feature-flag 拉取；Tuan 无该机制，不适用而非领先"),
     M("local_models_offline", "observability_models", "Claude models / Bedrock / Vertex / Foundry",
@@ -547,13 +643,27 @@ WAVES: tuple[dict[str, str], ...] = (
     {"wave": "B5", "line": "B (超 Claude Code)", "target": "/tasks 持久化索引 + 每 subagent 独立沙箱与权限域 + 跨会话审计关联",
      "note": "把已有 audit_correlation 接到子代理生命周期"},
     {"wave": "B6", "line": "B (超 Claude Code)", "target": "MCP OAuth / tool search / elicitation / tasks 后台化",
-     "note": "复用已有 trust tier，不重开侧门"},
+     "note": "**本轮全 wave 收口 (4 项, 3 项真补代码 + 1 项账面差距)**: "
+             "mcp_oauth 补 `tools/mcp/oauth.py` (RFC 7591 注册请求体 / PKCE / "
+             "按 server 隔离凭据 / 0600 落盘 / 不联网); mcp_elicitation 补 "
+             "`tools/mcp/elicitation.py` + `_read_loop` 异步 elicitation/create 分派 "
+             "(绝不代答、双向净化、结构化留痕); mcp_tasks_background 补 "
+             "`tools/mcp/tasks.py` + `MCPClient.call_tool_background()` "
+             "(立即返回、完成再通知、走同一份安全链); mcp_tool_search 是账面差距 "
+             "(`tools/mcp_tool_search.py` 与专项测试早已存在)。"
+             "tests/test_b6_mcp_capabilities.py 24 项。复用既有 trust tier 与 "
+             "SecurityEventBus, **不重开侧门、不改同步 call_tool 行为**"},
     {"wave": "B7", "line": "B (超 Claude Code)", "target": "Plugins + Marketplace(sha256 pin, owner/*) + LSP + 符号导航 + ultrareview",
      "note": "默认 untrusted + 清单签名，沿用 MCP 信任分级模型"},
     {"wave": "B8", "line": "B (超 Claude Code)", "target": "permission modes 统一 + idle compaction + 确定性规则前置的形式化证明",
      "note": "模型不作为安全边界；规则前置要有断言而非只写文档"},
     {"wave": "B9", "line": "B (超 Claude Code)", "target": "Python SDK / ACP / OTel schema / cost+budget / safety_event 导出",
-     "note": "本地零遥测优先，导出需显式开启"},
+     "note": "**本轮全 wave 收口 (4 项)**: `safety_event_otel` 真补标准 schema + 总线导出 "
+             "旁路 (显式开启、零外发、二次脱敏、失败不反噬), `agent_sdk` 真补 "
+             "`tuan_cli/sdk.py` 进程内 SDK 门面 (复用既有裁决链、权限只收窄), "
+             "`cost_budget` 与 `otel_metrics` 经实现/测试核销转 aligned (账面差距)。"
+             "剩 `remote_control` 仍 partial (无 CC 对等会话托管/重连语义), 单独留 B9 "
+             "wave 继续; 本地零遥测优先, 导出需显式开启的口径不变"},
     {"wave": "B10", "line": "B (超 Claude Code)", "target": "Vim 状态机 / chords / statusline / output styles / 建议 / 任务面板 / 10 语言一致",
      "note": "**本轮收口**: 6 个模块 (vim_mode partial + 5 gap) 经真测试/真接线核销全转 "
              "aligned 并清空 wave; 唯一真缺代码的是 scheduled_tasks_ui —— 任务浏览器此前只 "

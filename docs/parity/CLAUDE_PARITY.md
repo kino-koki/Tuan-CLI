@@ -7,7 +7,7 @@
 | 计划起始 | 2026-11-07（B1） |
 | 性质 | 全模块能力对照 → 找缺口 → 分轮补齐 → 在安全维度反超 → 每轮可机器核验 |
 | 覆盖 | **14 个功能域 / 99 个模块 / 12 个轮次**（A 线 2 轮 + B 线 10 轮） |
-| 当前结论 | **尚未「完全超越」**；21 个缺口、第三方自适应红队未做。详见 §3 硬判据、§5 队列与文末「B10 全 wave 收口」 |
+| 当前结论 | **尚未「完全超越」**；14 个缺口、第三方自适应红队未做。详见 §3 硬判据、§5 队列与文末两轮收口记录 |
 | 机器入口 | `tuan claude parity` / `--gaps` / `--probes` / `--report-json` |
 | 归属 | `NOTICE` 第 14 条（专有产品，仅做行为契约对标） |
 
@@ -18,7 +18,7 @@
 「超 Claude Code 最新版本」不是一句口号，也不靠把状态定义改漂亮来达成。本文档把它拆成三件可核验的事：
 
 1. **锁定基线**：v2.1.319 是 2026-11-06 发布的最新稳定版，不是泛指「最新版」。它的新增与修复逐条列在 §2，来源列在 §10。
-2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 52 / 部分 8 / 缺口 21 / 不适用 8**（B10 全 wave 收口 6 项，见文末「B10 全 wave 收口」；B2 落地与收尾见 §12/§13）。`not_applicable` 标注为不适用。
+2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 60 / 部分 7 / 缺口 14 / 不适用 8**（B10 收口 6 项 + B9 收口 4 项 + B6 收口 4 项，见文末收口记录；B2 落地与收尾见 §12/§13）。`not_applicable` 标注为不适用。
 3. **「超」有硬判据**：六个维度各有运行时探针（真调现有代码，不靠文档自述），`fully_superior` 必须同时满足 5 个条件才算成立（§3）。当前 5 个条件里只有 2 个为真，`fully_superior = false`。
 
 **最该先看的不是领先项，是落后项**：`os_sandbox`（OS 级强制隔离）、`network_default_deny`（网络默认拒）、`credential_masking`（子进程不持密钥）、`worktree_sandbox_escape`。Claude Code 有真 OS 沙箱，Tuan 的 `--isolation` 是可选的 engine/process 级，L3 只在 `verdict.isolate` 时介入，`local` 后端 `enforced=False`。这些在第 1 轮对照 Codex 时就已如实承认，本计划不推翻、不美化，放在 **B2** 优先处理。
@@ -118,20 +118,20 @@ fully_superior = (
 | 功能域 | 模块 | 领先 | 已对齐 | 部分 | 缺口 | 不适用 |
 |---|---:|---:|---:|---:|---:|---:|
 | 安全与权限 `security_permissions` | 8 | 0 | 4 | 3 | 1 | 0 |
-| 安全扫描与审计 `safety_audit` | 7 | 4 | 2 | 0 | 1 | 0 |
+| 安全扫描与审计 `safety_audit` | 7 | 4 | 3 | 0 | 0 | 0 |
 | 生命周期钩子 `hooks` | 8 | 1 | 5 | 0 | 2 | 0 |
 | 技能与记忆 `skills_memory` | 7 | 0 | 5 | 1 | 1 | 0 |
 | 子代理与团队 `subagents_teams` | 9 | 0 | 8 | 0 | 1 | 0 |
-| MCP 全栈 `mcp` | 8 | 1 | 3 | 0 | 4 | 0 |
+| MCP 全栈 `mcp` | 8 | 1 | 7 | 0 | 0 | 0 |
 | 插件与市场 `plugins_marketplace` | 7 | 0 | 0 | 2 | 5 | 0 |
 | 模式与上下文 `modes_context` | 7 | 0 | 4 | 0 | 1 | 2 |
-| 会话 / 无头 / SDK `session_headless` | 7 | 0 | 6 | 0 | 1 | 0 |
+| 会话 / 无头 / SDK `session_headless` | 7 | 0 | 7 | 0 | 0 | 0 |
 | TUI 与交互 `tui_interaction` | 8 | 2 | 7 | 0 | 0 | 0 |
 | Git / 后台任务 `git_background` | 6 | 0 | 6 | 0 | 0 | 0 |
 | 代码智能 `code_intelligence` | 5 | 0 | 2 | 0 | 3 | 0 |
 | 云 / 远程 / 集成 `cloud_remote` | 6 | 0 | 0 | 1 | 0 | 5 |
-| 可观测 / 模型 / 成本 `observability_models` | 6 | 2 | 1 | 1 | 1 | 1 |
-| **合计** | **99** | **10** | **52** | **8** | **21** | **8** |
+| 可观测 / 模型 / 成本 `observability_models` | 6 | 2 | 3 | 0 | 0 | 1 |
+| **合计** | **99** | **10** | **60** | **7** | **14** | **8** |
 
 状态定义即约束（`evidence.py` 运行时校验）：`ahead` 必须有 `ahead_reason` + 合法维度 + 存在的证据路径；`gap` 必须分配到某个 wave；`not_applicable` 不得带 wave 且必须写清理由；所有非 NA 模块的证据路径必须真实存在。想把缺口改成领先，就得补真实证据、写清理由、跑通探针——**改状态定义凑数会被自检拦下**。
 
@@ -308,7 +308,7 @@ fully_superior = (
 
 ---
 
-## 5. 差距队列（21 个，按轮次）
+## 5. 差距队列（14 个，按轮次）
 
 `tuan claude parity --gaps` 实时输出同一份清单；`--report-json` 供 CI 消费。
 
@@ -319,10 +319,6 @@ fully_superior = (
 | B3 | 生命周期钩子 | `hook_updated_input_validation` |
 | B4 | 技能与记忆 | `skill_integrity_signature` |
 | B5 | 子代理与团队 | `task_list_earlier_in_session` |
-| B6 | MCP 全栈 | `mcp_elicitation` |
-| B6 | MCP 全栈 | `mcp_oauth` |
-| B6 | MCP 全栈 | `mcp_tasks_background` |
-| B6 | MCP 全栈 | `mcp_tool_search` |
 | B7 | 代码智能 | `lsp` |
 | B7 | 代码智能 | `symbols_navigation` |
 | B7 | 代码智能 | `ultrareview` |
@@ -332,12 +328,9 @@ fully_superior = (
 | B7 | 插件与市场 | `plugin_owner_wildcard` |
 | B7 | 插件与市场 | `plugin_sha256_pin` |
 | B8 | 模式与上下文 | `idle_compaction` |
-| B9 | 可观测 / 模型 / 成本 | `cost_budget` |
-| B9 | 安全扫描与审计 | `safety_event_otel` |
-| B9 | 会话 / 无头 / SDK | `agent_sdk` |
 
-按轮次（**上表只列 gap**）：B2 1 个、B3 2 个、B4 1 个、B5 1 个、B6 4 个、B7 8 个、B8 1 个、B9 3 个（B10 已收口，0 个）。
-若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B3 2、B4 2、B5 1、B6 4、B7 10、B8 1、B9 5、B10 0，合计 30 —— 两种口径此前被混写，这里分开列清楚。
+按轮次（**上表只列 gap**）：B2 1 个、B3 2 个、B4 1 个、B5 1 个、B7 8 个、B8 1 个（B6 / B9 / B10 已收口，各 0 个）。
+若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B3 2、B4 2、B5 1、B7 10、B8 1、B9 1、B10 0，合计 22 —— 两种口径此前被混写，这里分开列清楚。
 
 ---
 
@@ -421,7 +414,7 @@ B1 不是只写计划。审计 `hooks/manager.py` 时发现两个与 CC `onFailu
 
 1. **最大落后项没修**：`os_sandbox` / `network_default_deny` / `credential_masking` / `worktree_sandbox_escape` 都在 B2。Claude Code 有 OS 级强制沙箱；Tuan 的 `--isolation` 是可选的 engine/process 级，`local` 后端 `enforced=False`。**不要因为本轮 6 个探针全绿就以为安全边界已经对齐**。
 2. **`deny_network_by_default` 出厂仍是 `false`**（前 13 轮保留）。翻 true 是破坏性行为变更，B2 会给迁移开关，需要显式迁移开关。
-3. **`fully_superior=false`**：21 个缺口、B 轮完成 B1 与 B10 且 **B2 部分落地**（未全清，`b_waves_done` = `["B1", "B10"]`）、第三方自适应红队未做。判据 5 项里只有 2 项为真。
+3. **`fully_superior=false`**：14 个缺口、B 轮完成 B1 / B6 / B9 / B10 且 **B2 部分落地**（未全清）、第三方自适应红队未做。判据 5 项里只有 2 项为真。
 4. **`not_applicable` **：云会话 / self-hosted runner / Chrome / Channels / 语音 / 网关 / 1M 上下文 / effort / feature flags 共 8 项，标注为不适用。
 5. **版本口径**：官方 changelog 按日期组织不写版本号，版本号取自 GitHub release 归档；若后续出新版本，先更新基线再谈超越。
 6. **探针是内部证据，不是第三方证明**：六维探针真调现有代码，但仍是自测。静态基准 / 自建 fuzz / CI gate 都不能替代自适应红队。
@@ -3325,3 +3318,43 @@ ST|LC|NP|XS.validate() / py_compile / 干净环境 import          全干净
 fixture 里非供应商域名于计划层提前拒绝，使这些「plan 拒绝 / decided 路由」
 用例到不了被测点。给两份用例加只作用于测试态、用完还原的闸门开启 fixture，
 产品安全行为不变，Internet OFF 的拒绝语义仍由 `test_internet_gate.py` 覆盖。
+
+
+---
+
+## B9 + B6 全 wave 收口（最新轮次，2026-12-16，第二波）
+
+**B9 收口 4 项**：
+- `safety_event_otel` 真补 `core/safety_event_otel.py`：`tuan.safety_event/1.0`
+  标准 schema、OTLP/HTTP proto-json `resourceSpans`、链字段/plan_digest 锚点、
+  二次脱敏、显式开启、零网络直投；`SecurityEventBus.emit` 末尾接尽力而为旁路,
+  失败只计数不反噬审计链 (`test_b9_safety_event_otel.py` 19 项)。
+- `agent_sdk` 真补 `tuan_cli/sdk.py`：`TuanClient` / `create_client()` 进程内门面,
+  复用 `build_kernel` + `create_agent` + `Agent.run`，`on()` 直连既有事件总线,
+  权限只收窄不放宽、无 confirm 时 fail-closed、不提供 bypassPermissions
+  (`test_b9_agent_sdk.py` 20 项)。
+- `cost_budget` 与 `otel_metrics` 经实现/测试核销转 `aligned` (账面差距):
+  `--max-cost` + `router.budget_limit` 硬上限、`/cost` `/usage`、`tuan cost`
+  505 行历史审计、`ports/telemetry/otel.py` 的 OTLP exporter 与重放都在。
+
+**B6 收口 4 项 (3 项真补代码 + 1 项账面差距)**：
+- `mcp_oauth` 补 `tools/mcp/oauth.py`：RFC 7591 动态注册请求体、PKCE S256、
+  按 `server_id` 强隔离的凭据生命周期、0600 落盘、`status()` 只给指纹;
+  `MCPClient.oauth_header()` 显式注入才生效, 模块本身不联网。
+- `mcp_elicitation` 补 `tools/mcp/elicitation.py` + `_read_loop` 的异步
+  `elicitation/create` 分派：绝不代答、双向净化、结构化留痕、`to_thread`
+  不阻塞读循环, 其余通知仍按旧行为忽略。
+- `mcp_tasks_background` 补 `tools/mcp/tasks.py` +
+  `MCPClient.call_tool_background()`：立即返回 job_id、完成发
+  `security.mcp.task_completed`、走同一份 `call_tool` 安全链、同步行为逐字未改。
+- `mcp_tool_search` 是账面差距 (`tools/mcp_tool_search.py` 与专项测试早已存在)。
+
+`tests/test_b6_mcp_capabilities.py` 24 项 + 两份 B9 测试共 63 项真跑对抗。
+新基线：`ahead 10 / aligned 60 / partial 7 / gap 14 / not_applicable 8`,
+`b_waves_done = ["B1", "B6", "B9", "B10"]`，`wave_load` 合计 22,
+`fully_superior` 仍 `false`。剩余 14 个 gap 集中在 B2 (1) / B3 (2) /
+B4 (1) / B5 (1) / B7 (8) / B8 (1)。
+
+上一轮遗留的两处 `ghp_` 命中已定位：均在补丁内 `tests/test_b2su_decided_routing.py`
+/ `test_b2su_refusal_routing.py` 的**测试假值常量** (`EVIL` / `SECRET`)，
+用于验证脱敏链真的抹掉密钥，不是真实凭据，无需处理。

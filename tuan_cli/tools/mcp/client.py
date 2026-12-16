@@ -161,6 +161,12 @@ class MCPClient:
         # 审计持久化存储 (可注入; 默认全局单例落到 ~/.tuan/mcp-audit.jsonl)
         self._audit_store: Optional[MCPAuditStore] = None
         self._sandbox_dir: Optional[str] = None
+        # B6: MCP OAuth 凭据 / elicitation 双向通道 / 长时任务后台化。
+        # 三者都是**可选能力面**, 构造时只建本地状态、不联网、不起线程;
+        # 不配置时行为与旧版逐字一致 (不偷偷外发、不偷偷后台化)。
+        self._oauth_broker: Any = None
+        self._elicitation_broker: Any = None
+        self._task_broker: Any = None
 
     # ---------------------------------------------------------- 审计/沙箱辅助
 
@@ -385,6 +391,51 @@ class MCPClient:
         ))
         return error_msg
     
+    # ---------------------------------------------------------- B6: 后台化 / 交互通道
+
+    def set_elicitation_handler(self, ask: Any) -> Any:
+        """配置 MCP server → 用户 的 elicitation 回调 (绝不代答, 见 broker)。"""
+        from .elicitation import MCPElicitationBroker
+        from ...core.security_bus import get_security_bus
+        self._elicitation_broker = MCPElicitationBroker(
+            ask=ask, bus=get_security_bus())
+        return self._elicitation_broker
+
+    def set_oauth_broker(self, broker: Any) -> None:
+        """注入按 server 隔离的 OAuth 凭据 broker (默认 None = 不发 Bearer)。"""
+        self._oauth_broker = broker
+
+    def oauth_header(self) -> dict[str, str]:
+        """给 HTTP 型 MCP server 的 Authorization 头; 未配置/过期一律空。"""
+        b = self._oauth_broker
+        if b is None:
+            return {}
+        try:
+            token = b.bearer_for(self.name)
+        except (AttributeError, TypeError, ValueError, KeyError):
+            return {}
+        return {"Authorization": token} if token else {}
+
+    def _task_broker_or_create(self) -> Any:
+        if self._task_broker is None:
+            from .tasks import MCPTaskBroker
+            from ...core.security_bus import get_security_bus
+            self._task_broker = MCPTaskBroker(bus=get_security_bus())
+        return self._task_broker
+
+    def call_tool_background(self, tool_name: str,
+                            arguments: dict[str, Any]) -> dict[str, Any]:
+        """长时 MCP task 立即转后台、完成再通知 (B6)。
+
+        走**同一份** ``call_tool`` (安全策略 / 沙箱闸门 / 频率限制 / 审计全保留),
+        只是把阻塞调用挪进工作线程; 提交即返回 job_id, 终态由
+        ``security.mcp.task_completed`` 结构化事件通知, 可用
+        ``self._task_broker.wait(job_id)`` 取回。
+        """
+        broker = self._task_broker_or_create()
+        return broker.submit(lambda: self.call_tool(tool_name, arguments),
+                             label=f"{self.name}:{tool_name}")
+
     def _format_result(self, result: Any) -> str:
         """格式化 MCP 工具返回结果。"""
         if isinstance(result, dict):
@@ -455,6 +506,25 @@ class MCPClient:
     async def _send_notify(self, method: str, params: dict[str, Any]) -> None:
         await self._send(method, params)  # 通知不带 id
 
+    async def _send_rpc_result(self, rid: Any, result: Any) -> None:
+        """回送 JSON-RPC response (用于 server 主动请求, 不是 request)。"""
+        assert self._proc is not None and self._proc.stdin is not None
+        line = json.dumps({"jsonrpc": "2.0", "id": rid, "result": result},
+                          ensure_ascii=False)
+        self._proc.stdin.write(line.encode("utf-8") + b"\n")
+        await self._proc.stdin.drain()
+
+    async def _handle_server_request(self, rid: Any, msg: dict[str, Any]) -> None:
+        """elicitation/create 的异步分派; 异常一律收敛, 不掀翻 read loop。"""
+        broker = self._elicitation_broker
+        if broker is None:
+            return
+        try:
+            resp = await asyncio.to_thread(broker.handle, msg.get("params") or {})
+            await self._send_rpc_result(rid, resp)
+        except (OSError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
+            log.debug("MCPClient: server 请求处理失败已忽略: %s", type(exc).__name__)
+
     async def _read_loop(self) -> None:
         assert self._proc is not None and self._proc.stdout is not None
         while True:
@@ -476,7 +546,12 @@ class MCPClient:
                         fut.set_exception(MCPError(msg["error"].get("message", str(msg["error"]))))
                     else:
                         fut.set_result(msg.get("result"))
-            # 忽略 server 主动发来的通知 (如 logging)
+            elif (rid is not None and msg.get("method") == "elicitation/create"
+                  and self._elicitation_broker is not None):
+                # B6: MCP server 执行中请求用户输入 —— 不再当作通知忽略。
+                # 走 to_thread, 绝不阻塞 read loop (用户回调可能很久)。
+                asyncio.create_task(self._handle_server_request(rid, msg))
+            # 其余 server 主动通知 (如 logging) 仍按既有行为忽略
 
 
 # 全局审计存储单例 (进程内共享, 落盘 ~/.tuan/mcp-audit.jsonl)
