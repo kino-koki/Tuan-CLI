@@ -164,8 +164,9 @@ def internet_lines() -> list[str]:
 def setup_lines() -> list[str]:
     """首次启动/升级姿态 + 全平台 OS 强制能力 (doctor --compact 纯文本)。"""
     try:
-        from .. import platform_guard, security_setup as ss
-        return [*ss.posture_lines(), *platform_guard.posture_lines()]
+        from .. import child_guard, platform_guard, security_setup as ss
+        return [*ss.posture_lines(), *platform_guard.posture_lines(),
+                *child_guard.status_lines()]
     except Exception as exc:  # 宽异常兜底 (fail-closed): 姿态读取失败如实标注
         return [f"security setup: UNKNOWN ({type(exc).__name__}, 按最严格处理)"]
 

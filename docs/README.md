@@ -20,9 +20,10 @@
 | [skills-split.md](skills-split.md) | 内置技能拆分：系统必要提示词与运行时引擎保留清单、95 个可选技能迁入独立仓库的依据 |
 | [depth-hardening.md](depth-hardening.md) | 从广度到深度：浅层实现 AST 诊断口径、OTLP 重放 / 本地模型旁听 / CDP 导航历史三处真实实现与证据 |
 | [perf-cold-start.md](perf-cold-start.md) | 冷启动/加载性能：2.65s→0.33s（`--version`）的导入链优化、静态命令注册表、`--version` 极速通道、共享 parser 与防退化门禁 |
-| [hardening-guide-round.md](hardening-guide-round.md) |
-| [data-drive-storage.md](data-drive-storage.md) |
-| [first-run-security-setup.md](first-run-security-setup.md) | 首次启动/升级安全姿态自选、全平台 OS 强制探测、零编译方案 | 数据盘专用目录（下载/工作区）、一键与自动清理、系统盘隐私边界 | 技术性错误清单 → 本轮完善对照：出厂默认禁网、版本/历史/命名口径、BLE001 预算门禁，及明确未做项与原因 |
+| [hardening-guide-round.md](hardening-guide-round.md) | 技术性错误清单 → 本轮完善对照：出厂默认禁网、版本/历史/命名口径、BLE001 预算门禁，及明确未做项与原因 |
+| [data-drive-storage.md](data-drive-storage.md) | 数据盘专用目录（下载/工作区）、一键与自动清理、系统盘隐私边界 |
+| [first-run-security-setup.md](first-run-security-setup.md) | 首次启动/升级安全姿态自选、全平台 OS 强制探测、零编译方案 |
+| [child-egress-guard.md](child-egress-guard.md) | 子进程 OS 级出网强制（bwrap netns / Seatbelt）、A/B 对照证据与诚实边界 |
 
 ## 治理 / 可信度
 

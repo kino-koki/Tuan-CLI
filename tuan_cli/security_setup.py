@@ -254,6 +254,11 @@ def apply_setup(cfg: Mapping[str, Any], *, source: str = "wizard") -> dict[str, 
     saved = write_setup(out)
     # 让后续路径判定立刻读到新姿态 (不重启才生效)
     storage_paths.invalidate_setup_cache()
+    try:
+        from . import child_guard
+        child_guard.invalidate_cache()
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 缓存失效失败不谎称成功
+        log.warning("child_guard 缓存失效失败: %s", exc)
     saved["_roots"] = roots
     return saved
 

@@ -91,8 +91,9 @@ os layers unavailable: landlock (如实标注, 不冒充已生效)
 
 ## 六、诚实边界
 
-- 本模块报的是**能力可用性**，不是"已经拦住了"。真正拦住由 `sandbox/` 的融合
-  执行层把子进程放进对应机制（已有实现）。
+- 姿态模块本身只负责**选择**；`platform_guard` 负责**探测/生成配置**，
+  真正把子进程放进机制的是 `child_guard` + `core/proc.py` 的执行入口
+  （见 [child-egress-guard.md](child-egress-guard.md)），并用 A/B 对照自证。
 - Windows ACL 需要一次 UAC 授权；未授权时**只生成脚本不执行**，明确写
   `pending_user_action`，不冒充已生效。
 - 非 x86_64 架构不做 Landlock syscall 编号的错配推断（前几轮抓过 aarch64 用
@@ -103,7 +104,8 @@ os layers unavailable: landlock (如实标注, 不冒充已生效)
 
 ## 七、验证
 
-`tests/test_security_setup.py`（30 项）与 `tests/test_platform_guard.py`（12 项）：
+`tests/test_security_setup.py`（30 项）、`tests/test_platform_guard.py`（12 项）
+与 `tests/test_child_guard.py`（20 项，含真实子进程 A/B 对抗）：
 阶段检测四态、三档预设与脏值校验、apply 到 net_gate / storage / 缓存的全链路、
 隐私范围三档的边界行为、交互向导（默认 / 升级 / 逐项自定义）、非交互不消费首次
 向导、`should_prompt`、CLI `--show`/`--preset`、doctor 姿态行，以及三平台探测、
