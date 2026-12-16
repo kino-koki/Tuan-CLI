@@ -202,6 +202,8 @@ integrations/remotedev.py                            _wsl_hosts                 
 kernel_patch/builtin.py                              _resolve_adapter                 92 False    NO         None
 kernel_patch/patch_base.py                           revert                          349 False    NO         False
 knowledge/kb.py                                      index                            72 False    NO         0
+mediaengine/transport.py                             _recv_exact                      84 False    NO         None
+mediaengine/transport.py                             _send                           224 False    NO         False
 memory/sessions.py                                   _first_event_ts                  31 False    NO         0.0
 memory/sessions.py                                   sum_usage                       143 False    NO         {}
 memory/sessions.py                                   read_meta                       186 False    NO         None
@@ -444,12 +446,12 @@ web/server.py                                        wrapper                    
 web/server.py                                        wrapper                         129 False    NO         None
 web/server.py                                        wrapper                         131 False    NO         None
 web/server.py                                        ask_user                        205 False    NO         ''
-web/server.py                                        _read_body                      387 False    NO         {}
-web/server.py                                        _api_authorized                 467 False    NO         False
-web/server.py                                        _origin_allowed                 488 False    NO         False
-web/server.py                                        load_sessions                  1898 False    NO         0
-web/server.py                                        _cfg                           2691 False    NO         None
-web/server.py                                        slash_commands                 2861 False    NO         []
+web/server.py                                        _read_body                      407 False    NO         {}
+web/server.py                                        _api_authorized                 487 False    NO         False
+web/server.py                                        _origin_allowed                 508 False    NO         False
+web/server.py                                        load_sessions                  1997 False    NO         0
+web/server.py                                        _cfg                           2790 False    NO         None
+web/server.py                                        slash_commands                 2960 False    NO         []
 web/server_config.py                                 _cfg                             30 False    NO         None
 web/server_ext.py                                    skills_list                      93 False    NO         []
 web/server_ext.py                                    skill_search                    126 False    NO         []
@@ -463,4 +465,4 @@ web/server_team.py                                   _team_group_store          
 workflow/engine.py                                   _deep_get                        98 False    NO         None
 workflow/engine.py                                   _compare                        393 False    NO         False
 
-TOTAL 460 | 判据模块 35 | 未解释命中 0
+TOTAL 462 | 判据模块 35 | 未解释命中 0

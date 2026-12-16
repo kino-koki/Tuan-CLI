@@ -7,7 +7,7 @@
 
 - API 版本: `v1` (响应头 `X-Tuan-API-Version`)
 - 契约格式版本: `1`
-- 端点总数: **95**
+- 端点总数: **115**
 - 探测端点: `GET /api/meta`
 
 所有 `/api/*` 响应统一携带 `X-Tuan-API-Version`、`X-Tuan-Contract` 与
@@ -17,7 +17,7 @@
 未知端点返回 JSON 404 而非 HTML。已登记弃用的端点额外带
 `X-Tuan-Deprecated` 与 `X-Tuan-Deprecation-Window` 头。
 
-## GET (50)
+## GET (65)
 
 | 路径 |
 | --- |
@@ -50,6 +50,21 @@
 | `/api/media/job` |
 | `/api/media/jobs` |
 | `/api/media/stats` |
+| `/api/mediaengine/assets` |
+| `/api/mediaengine/capabilities` |
+| `/api/mediaengine/events` |
+| `/api/mediaengine/history` |
+| `/api/mediaengine/job` |
+| `/api/mediaengine/jobs` |
+| `/api/mediaengine/mux` |
+| `/api/mediaengine/native` |
+| `/api/mediaengine/object_info` |
+| `/api/mediaengine/onnx` |
+| `/api/mediaengine/onnx/coverage` |
+| `/api/mediaengine/ops` |
+| `/api/mediaengine/status` |
+| `/api/mediaengine/template` |
+| `/api/mediaengine/templates` |
 | `/api/meta` |
 | `/api/mh/job` |
 | `/api/mh/jobs` |
@@ -72,7 +87,7 @@
 | `/api/teamgroup/snapshot` |
 | `/api/trust` |
 
-## POST (42)
+## POST (47)
 
 | 路径 |
 | --- |
@@ -95,6 +110,11 @@
 | `/api/media/cancel` |
 | `/api/media/clear` |
 | `/api/media/submit` |
+| `/api/mediaengine/aliases` |
+| `/api/mediaengine/graph` |
+| `/api/mediaengine/interrupt` |
+| `/api/mediaengine/rerun` |
+| `/api/mediaengine/submit` |
 | `/api/mh/preview` |
 | `/api/mh/project` |
 | `/api/mh/render` |

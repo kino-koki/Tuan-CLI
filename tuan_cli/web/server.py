@@ -303,6 +303,26 @@ class _WebHTTPServer(ThreadingHTTPServer):
         self.owner = owner
 
 
+# ---------------------------------------------------------------------------
+# 自研媒体引擎 Web 接入 (真端点, 不桥接 ComfyUI 进程/端口)
+# ---------------------------------------------------------------------------
+def _mediaengine_bridge() -> Any:
+    """懒加载进程内单例; 引擎代码在 tuan_cli.mediaengine 内, 自研实现。"""
+    from ..mediaengine.web_bridge import get_bridge
+    return get_bridge()
+
+
+def _mediaengine_result(fn: Callable[..., Any], *args: Any) -> Any:
+    """统一错误渲染: ValueError -> APIError(400), 其余 -> APIError(500)。"""
+    try:
+        return fn(*args)
+    except ValueError as exc:
+        raise APIError(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - 引擎异常不静默吞掉
+        log.warning("媒体引擎端点异常: %s", exc)
+        raise APIError(500, "媒体引擎执行失败: %s" % exc) from exc
+
+
 class _WebHandler(BaseHTTPRequestHandler):
 
     # SSE 每事件只有几十字节: Nagle 算法会把小包攒到 "有未确认数据" 才发,
@@ -544,6 +564,60 @@ class _WebHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/meta":
             self._api_meta()
+            return
+        # ============== 自研媒体引擎 (GET, 真端点) ==============
+        if path == "/api/mediaengine/status":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().status))
+            return
+        if path == "/api/mediaengine/object_info":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().object_info))
+            return
+        if path == "/api/mediaengine/ops":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().ops))
+            return
+        if path == "/api/mediaengine/native":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().native))
+            return
+        if path == "/api/mediaengine/capabilities":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().capabilities))
+            return
+        if path == "/api/mediaengine/mux":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().mux))
+            return
+        if path == "/api/mediaengine/job":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().job, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/jobs":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().queue))
+            return
+        if path == "/api/mediaengine/events":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().events, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/history":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().history))
+            return
+        if path == "/api/mediaengine/assets":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().assets, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/onnx":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().onnx_selfcheck))
+            return
+        if path == "/api/mediaengine/templates":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().templates))
+            return
+        if path == "/api/mediaengine/template":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().template, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/onnx/coverage":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().onnx_coverage))
             return
         if path == "/api/sessions":
             with _SESSIONS_LOCK:
@@ -933,6 +1007,31 @@ class _WebHandler(BaseHTTPRequestHandler):
             if not self._origin_allowed():
                 self._json(403, {"ok": False, "error": "跨源请求已被拒绝"})
                 return
+        # ============== 自研媒体引擎 (POST, 真提交) ==============
+        if path == "/api/mediaengine/submit":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().submit, body))
+            return
+        if path == "/api/mediaengine/graph":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().ops_graph, body.get("graph") or {}))
+            return
+        if path == "/api/mediaengine/aliases":
+            from ..mediaengine.web_bridge import cf_alias_map
+            self._json(200, {"ok": True, **_mediaengine_result(cf_alias_map)})
+            return
+        if path == "/api/mediaengine/interrupt":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().interrupt, str(body.get("id") or "")))
+            return
+        if path == "/api/mediaengine/rerun":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().rerun, str(body.get("id") or "")))
+            return
         if path == "/api/chat":
             self._chat()
             return
@@ -3269,6 +3368,14 @@ class WebServer(_TeamMixin, _MediaMixin, _ExtMixin):
             log.warning("WebServer.cancel_current(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
     def serve_forever(self, banner: Optional[Callable[[str, str, str], None]] = None) -> None:
+        # 自研媒体引擎首次 import + 189 节点注册表约 1s, 后台预热避免首个
+        # /api/mediaengine/* 请求把多个并发探测/提交一起阻塞 (不改任何端点形状)。
+        def _warm_mediaengine() -> None:
+            try:
+                _mediaengine_bridge().status()
+            except Exception as exc:  # noqa: BLE001 - 预热失败不影响 Web 服务
+                log.debug("媒体引擎预热跳过: %s", exc)
+        threading.Thread(target=_warm_mediaengine, daemon=True).start()
         self._httpd = _WebHTTPServer((self.host, self.port), self)
         self.port = self._httpd.server_address[1]  # 端口 0 → 实际分配
         url = f"http://{self.host}:{self.port}"

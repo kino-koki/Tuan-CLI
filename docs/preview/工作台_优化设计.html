@@ -1423,6 +1423,186 @@ body.wf-full-open{overflow:hidden}
 .flux-grain{position:absolute;inset:0;pointer-events:none;opacity:.13;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E")}
 html[data-scheme="dark"] .flux{opacity:.72}
+
+/* ===== TUAN-ENHANCE-CSS-BEGIN =====
+   增强层 v1 · 既有 CSS 是本层的严格前缀，整层删除即逐字节回退。
+   纪律：不改色板默认值、不改几何、不改粒子、不改主按钮、不改间距刻度、不改既有规则。
+   只做四件事：键盘焦点可见、可选清晰文字、可选面板精简、交互态边界与选区。 */
+
+/* 1 · 焦点可见：橄榄描边在暖纸(5.02:1)与深墨(8.68:1)上都达标；仅在键盘焦点时出现 */
+:where(button,input,textarea,select,[tabindex]):focus-visible{
+  outline:2px solid var(--olive);outline-offset:2px}
+html[data-scheme="dark"] :where(button,input,textarea,select,[tabindex]):focus-visible{
+  outline-color:var(--lime)}
+/* 输入框由 .cbox:focus-within 承担提示，这里补一条更明确的承载面 */
+.cbox:focus-within{border-color:var(--olive)}
+
+/* 2 · 交互态边界：inset 发丝线不占几何，静态画面一字不变 */
+:where(.dtab,.sb-row,.sess,.vm-item,.pl-item,.pop-item,.msg-act,.tree-row):hover{
+  box-shadow:inset 0 0 0 1px var(--line-2)}
+:where(.starter,.recent,.dtab,.sb-row,.sess,.proj,.vm-item,.pl-item,.pop-item,.msg-act,.tb-icon,.mini){
+  cursor:pointer}
+:where(.starter,.recent):hover{box-shadow:var(--glass-hi),inset 0 0 0 1px var(--glass-line)}
+
+/* 3 · 清晰文字（可选，默认关闭）：只覆盖两级墨色变量，四级层级仍递减且全部过 AA */
+body.text-clear{--muted:#5F5D46;--faint:#6C6A52}
+html[data-scheme="dark"] body.text-clear{--muted:#B2B498;--faint:#A9AC90}
+/* 系统要求高对比时自动启用同一套提权，无需手动开 */
+@media (prefers-contrast:more){
+  body{--muted:#5F5D46;--faint:#6C6A52}
+  html[data-scheme="dark"] body{--muted:#B2B498;--faint:#A9AC90}
+  :where(.dtab,.sess,.vm-item,.sb-row,.pl-item):hover{box-shadow:inset 0 0 0 1px var(--olive)}
+}
+@media (forced-colors:active){
+  :where(.dtab.active,.mode-key.active,.vm-item.active){outline:1px solid CanvasText}
+  :where(button,input,textarea,select,[tabindex]):focus-visible{outline:2px solid Highlight}
+}
+
+/* 4 · 面板精简（可选，默认关闭）：第 7 项起收进「更多」，12 个 tab 一个不删 */
+.dtab-more{display:none;align-items:center;gap:var(--sp-1);font-size:11.5px;
+  padding:var(--sp-1) var(--sp-2);border-radius:var(--r-sm);color:var(--muted);white-space:nowrap}
+.dtab-more .dtm-n{font:10px var(--font-mono);opacity:.7}
+.dt-more-pop{display:none;position:absolute;right:var(--sp-3);top:100%;z-index:30;
+  flex-direction:column;gap:var(--sp-hair);min-width:150px;padding:var(--sp-2);
+  border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--glass-2);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  box-shadow:var(--shadow-2)}
+.dt-more-wrap{position:relative;display:none}
+.dt-more-wrap.open .dt-more-pop{display:flex}
+.dt-more-pop button{font-size:11.5px;text-align:left;padding:var(--sp-1) var(--sp-2);
+  border-radius:var(--r-sm);color:var(--ink-2)}
+.dt-more-pop button:hover{background:var(--sunken);color:var(--ink)}
+.dt-more-pop button.cur{background:var(--accent-soft);color:var(--olive);font-weight:650}
+body.dock-tidy #dockTabs:has(.dt-more-wrap) > .dtab:nth-child(n+7){display:none}
+body.dock-tidy .dtab-more,body.dock-tidy .dt-more-wrap{display:inline-flex}
+
+/* 5 · 选区与滚动条沿用既有色板，不新增颜色 */
+::selection{background:color-mix(in srgb,var(--lime) 58%,var(--surface));color:var(--ink)}
+
+/* 6 · 减少动效时，新增的交互反馈也不动 */
+@media (prefers-reduced-motion:reduce){
+  :where(.starter,.recent):hover{transform:none}
+}
+/* ===== TUAN-ENHANCE-CSS-END ===== */
+/* ===== 移植：早期默认工作台左上「团」字 Logo（资源逐字节搬自 acb4181）=====
+   不改当前色板、几何、间距刻度与其它任何既有规则；用当前 --ink 染色，深浅自适配，
+   语义对应早期 --color-text-strong。原 22px 橄榄方块「T」由本规则覆盖。 */
+.sb-brand .brand-mark{
+  width:26px;height:26px;border-radius:0;flex:none;
+  background:var(--ink);background-image:none;box-shadow:none;
+  color:transparent;font-size:0;line-height:0;text-align:center;
+  -webkit-mask:url(data:image/png;base64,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) center/contain no-repeat;
+  mask:url(data:image/png;base64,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) center/contain no-repeat;
+}
+
+
+
+/* ===== TUAN-3PX-CSS-BEGIN =====
+   早期青奈设计系统唯一没被当前版继承的口径：--radius-* 一律 3px、禁药丸。
+   色板 / 发丝线 / 极淡分层阴影 / 字体三骨架 / 4px 间距刻度两代本就同源，故不动。
+   只覆盖圆角变量与两处历史硬编码；50% 圆形（头像 / 状态点 / 端口）按老版保留。 */
+body.lang-3px{
+  --r-xs:3px; --r-sm:3px; --r-md:3px; --r-lg:3px; --r-xl:3px; --r-full:3px;
+}
+/* 移植进来的老版团字 Logo：老版是统一 3px 方框，不是直角 */
+body.lang-3px .sb-brand .brand-mark{border-radius:3px}
+/* 兜底：任何残留字面值药丸 / 6px 方块，一律收敛到 3px，不改布局 */
+body.lang-3px :where(.starter,.pill,.badge,.chip-mini,.toast,.vm-label,.tag,.kbd,
+  .ap-tag,.demo-tag,.sb-label,.d-label,.brand-mark,.send,.c-icon,.tb-icon,.mini,
+  .btn,.recent,.rate-btn,.msg-act,.to-bottom,.avatar,.media-thumb,.code-head .lang){
+  border-radius:3px}
+body.lang-3px .dbar,body.lang-3px .dfill{border-radius:3px}
+
+/* ===== TUAN-3PX-CSS-END ===== */
+
+/* ===== TUAN-UX-CSS-BEGIN ===== */
+/* 对话导航条：右缘发丝刻度，不发光、不抢视线；3px 语言下自动收成 3px 方框 */
+#uxRail{position:fixed;z-index:8;pointer-events:none;display:flex;flex-direction:column;
+  gap:3px;align-items:flex-end}
+#uxRail .ux-tick{pointer-events:auto;display:block;width:14px;min-height:3px;
+  border:0;padding:0;border-radius:var(--r-xs);background:var(--line-2);
+  opacity:.72;cursor:pointer;transition:background .18s,opacity .18s,width .18s var(--ease)}
+#uxRail .ux-tick:hover{background:var(--olive);opacity:1;width:22px}
+#uxRail .ux-tick.ux-cur{background:var(--olive);opacity:1}
+#uxRail .ux-tip{position:absolute;right:20px;transform:translateY(-4px);
+  max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  padding:var(--sp-1) var(--sp-2);font:10.5px var(--font-mono);color:var(--ink-2);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--glass-2);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  box-shadow:var(--shadow-1);opacity:0;pointer-events:none;transition:opacity .16s}
+#uxRail .ux-tick:hover .ux-tip,#uxRail .ux-tick:focus-visible .ux-tip{opacity:1}
+body.ux-no-rail #uxRail{display:none}
+
+/* cfoot 上的状态条：复用既有 mono / pill 口径，不引入新色值 */
+.ux-chip{display:inline-flex;align-items:center;gap:var(--sp-1);height:15px;
+  padding:0 var(--sp-1);font:10px var(--font-mono);color:var(--faint);
+  border:1px solid var(--line);border-radius:var(--r-sm);background:transparent;
+  cursor:pointer;white-space:nowrap;transition:background .16s,color .16s,border-color .16s}
+.ux-chip:hover{background:var(--sunken);border-color:var(--line-2);color:var(--ink-2)}
+.ux-chip.on{color:var(--olive);border-color:var(--glass-line);background:var(--accent-soft)}
+.ux-chip .ux-dot{width:5px;height:5px;border-radius:50%;background:var(--olive)}
+.ux-cfoot{display:flex;align-items:center;gap:var(--sp-1);height:15px;flex:none}
+.ux-cfoot .sp{margin-left:auto}
+
+/* 通用浮层：位置贴近状态条，层级低于全屏层、高于 composer */
+.ux-pop{position:fixed;z-index:41;display:none;min-width:220px;max-width:min(340px,calc(100vw - 24px));
+  max-height:min(60vh,420px);overflow:auto;padding:var(--sp-2);
+  border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--glass-2);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  box-shadow:var(--glass-hi),var(--shadow-2)}
+.ux-pop.open{display:block;animation:uxRise .22s var(--ease) both}
+@keyframes uxRise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.ux-pop .ux-h{font:10.5px var(--font-mono);letter-spacing:.06em;color:var(--olive);
+  padding:var(--sp-1) var(--sp-2) var(--sp-2)}
+.ux-pop .ux-item{display:flex;align-items:center;gap:var(--sp-2);width:100%;text-align:left;
+  padding:var(--sp-2);border-radius:var(--r-sm);font-size:12px;color:var(--ink-2);cursor:pointer}
+.ux-pop .ux-item:hover{background:var(--sunken);color:var(--ink)}
+.ux-pop .ux-item.cur{background:var(--accent-soft);color:var(--olive)}
+.ux-pop .ux-item .ux-t{margin-left:auto;font:10px var(--font-mono);color:var(--faint)}
+.ux-pop .ux-kv{display:flex;gap:var(--sp-3);padding:var(--sp-1) var(--sp-2);
+  font:10.5px var(--font-mono);color:var(--ink-2)}
+.ux-pop .ux-kv span:first-child{color:var(--faint);min-width:74px}
+.ux-pop .ux-note{padding:var(--sp-2);font-size:11px;line-height:1.7;color:var(--faint);
+  border-top:1px solid var(--hair);margin-top:var(--sp-1)}
+.ux-pop .ux-inp{width:100%;padding:var(--sp-2);font:11.5px var(--font-mono);
+  color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-sm);
+  background:var(--surface);outline:none}
+.ux-pop .ux-inp:focus{border-color:var(--olive)}
+.ux-pop .ux-mini{width:20px;height:20px;display:grid;place-items:center;flex:none;
+  font:10px var(--font-mono);color:var(--muted);border:1px solid var(--line);
+  border-radius:var(--r-sm);background:var(--surface);cursor:pointer}
+.ux-pop .ux-mini:hover{color:var(--olive);border-color:var(--olive)}
+
+/* 三档详细度：Normal 与既有画面一致；只在 Verbose / Summary 生效 */
+body.ux-summary .msg-meta,body.ux-summary .tool-line,body.ux-summary .reason,
+body.ux-summary .msg-acts{display:none!important}
+body.ux-summary .msg{margin-bottom:var(--sp-4)}
+body.ux-verbose .tool-line,body.ux-verbose .reason{opacity:1}
+body.ux-verbose .msg-meta{color:var(--ink-2)}
+
+/* 队列 / 撤回 / 回溯 的即时提示，沿用 toast 之外不新增浮层 */
+.ux-flash{color:var(--olive);font:10.5px var(--font-mono)}
+
+/* 窄屏：刻度条让位，状态条只留必要项 */
+.ux-chip[data-ux="jump"]{display:none}
+@media (max-width:900px){
+  #uxRail{display:none}
+  .ux-chip[data-ux="jump"]{display:inline-flex}
+}
+@media (max-width:640px){
+  .ux-chip[data-ux="status"]{display:none}
+  .cfoot > .demo-tag{display:none}
+  .ux-pop{max-height:52vh}
+}
+@media (prefers-reduced-motion:reduce){
+  .ux-pop.open{animation:none}
+  #uxRail .ux-tick,#uxRail .ux-tip,.ux-chip{transition:none}
+}
+@media (forced-colors:active){
+  #uxRail .ux-tick{border:1px solid CanvasText}
+  .ux-pop,.ux-chip{border:1px solid CanvasText}
+}
+/* ===== TUAN-UX-CSS-END ===== */
 </style>
 </head>
 <body data-scheme="light">
@@ -1543,7 +1723,7 @@ html[data-scheme="dark"] .flux{opacity:.72}
         <span class="tb-spacer"></span>
         <!-- 顶栏 = 工作模式划分(工作区形态), 不是权限档位; 权限只在输入栏 /approvals -->
         <div class="mode-seg" id="modeSeg" aria-label="工作模式 · Team / Cowork / Comfy">
-          <button class="mode-key active" data-wm="chat" title="对话 · 单一会话工作台（权限由输入栏 /approvals 控制）">对话</button>
+          <button class="mode-key active" data-wm="chat" title="Chat · 单一会话工作台（权限由输入栏 /approvals 控制）">Chat</button>
           <button class="mode-key" data-wm="team" title="Team · 多 Agent 协作：花名册、团组授权、黑板消息、冲突">Team</button>
           <button class="mode-key" data-wm="cowork" title="Cowork · 人机共创：资料空间、文档区域、共创意见、自动任务">Cowork</button>
           <button class="mode-key" data-wm="comfy" title="Comfy · 视频/动画工作台：节点模板、项目、渲染任务队列">Comfy</button>
@@ -1968,7 +2148,7 @@ html[data-scheme="dark"] .flux{opacity:.72}
 <!-- ===== 完善: 工作台视图菜单(收编旧版右上四视图) ===== -->
 <div class="view-menu" id="viewMenu">
   <div class="vm-label">工作模式 · 与权限正交</div>
-  <button class="vm-item active" data-wm="chat"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M2 3.5h12v8H6l-3 2.5v-2.5H2z"/></svg>对话<span class="tag">chat</span></button>
+  <button class="vm-item active" data-wm="chat"><svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M2 3.5h12v8H6l-3 2.5v-2.5H2z"/></svg>Chat<span class="tag">chat</span></button>
   <button class="vm-item" data-wm="team"><svg class="ic ic-sm" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2"/><path d="M2 13v-1a4 4 0 0 1 8 0v1M11 3.5a2 2 0 0 1 0 4M12 10a3 3 0 0 1 2 3"/></svg>Team · 多 Agent 协作<span class="tag">团组 / 黑板</span></button>
   <button class="vm-item" data-wm="cowork"><svg class="ic ic-sm" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6h12M6 6v7"/></svg>Cowork · 人机共创<span class="tag">资料 / 文档</span></button>
   <button class="vm-item" data-wm="comfy"><svg class="ic ic-sm" viewBox="0 0 16 16"><circle cx="5" cy="5" r="2"/><circle cx="11" cy="11" r="2"/><path d="M7 5h3a2 2 0 0 1 2 2v2"/></svg>Comfy · 视频与动画<span class="tag">节点 / 渲染</span></button>
@@ -2543,7 +2723,7 @@ html[data-scheme="dark"] .flux{opacity:.72}
     var v=it.dataset.view;
     if(v==='settings'){openModal();
       $$('.vm-item',viewMenu).forEach(function(x){x.classList.toggle('active',x.dataset.view==='chat')});return}
-    if(v==='chat'){toast('工作台视图：对话');return}
+    if(v==='chat'){toast('工作台视图：Chat');return}
     if(v==='team'&&typeof LINK!=='undefined'&&LINK.live){
       if(!isNarrow())setDock(true);
       $$('.dtab').forEach(function(t){t.classList.toggle('active',t.dataset.panel==='space')});
@@ -4157,7 +4337,7 @@ html[data-scheme="dark"] .flux{opacity:.72}
     cfFullClose();wfClose();
     if(wm==='chat'){
       if($('#wmBoard'))$('#wmBoard').remove();
-      heroMode(true);toast('工作台模式：对话');return;
+      heroMode(true);toast('工作台模式：Chat');return;
     }
     if(wm==='comfy'){
       cfFullOpen();
@@ -4679,14 +4859,14 @@ html[data-scheme="dark"] .flux{opacity:.72}
   function cfShell(){
     return '<div class="cf-full" id="cfFull">'+
       '<header class="cf-bar">'+
-      '<button class="cf-btn" data-act="exit" title="回到对话">← 对话</button>'+
+      '<button class="cf-btn" data-act="exit" title="回到 Chat">← Chat</button>'+
       '<span class="cf-brand">TUAN<span>/</span>COMFY</span>'+
       '<span class="cf-sp"></span>'+
       '<button class="cf-btn only-narrow" data-act="lib">节点库</button>'+
       '<button class="cf-btn only-narrow" data-act="insp">属性</button>'+
       '<button class="cf-btn only-narrow" data-act="more">⋯</button>'+
       '<div class="cf-bar-tools" id="cfBarTools">'+
-      '<select id="cfModeSel" title="切换工作台模式"><option value="chat">对话</option>'+
+      '<select id="cfModeSel" title="切换工作台模式"><option value="chat">Chat</option>'+
       '<option value="team">Team</option><option value="cowork">Cowork</option>'+
       '<option value="comfy" selected>Comfy</option></select>'+
       '<input id="cfGid" class="cf-gid" value="'+cfEsc(CF.gid)+'" title="工作流 id">'+
@@ -5221,7 +5401,7 @@ html[data-scheme="dark"] .flux{opacity:.72}
   function wfBar(wm){
     var name=wm==='team'?'TEAM / 多 Agent 协作':'COWORK / 人机共创';
     return '<header class="wf-bar">'+
-      '<button class="wf-btn" data-w="exit" title="回到对话">← 对话</button>'+
+      '<button class="wf-btn" data-w="exit" title="回到 Chat">← Chat</button>'+
       '<span class="wf-brand">'+wfEsc(name)+'</span>'+
       '<span class="wf-sp"></span>'+
       '<button class="wf-btn only-narrow" data-w="left">左栏</button>'+
@@ -5230,7 +5410,7 @@ html[data-scheme="dark"] .flux{opacity:.72}
       '<select id="wfModeSel" title="切换工作台模式">'+
       ['chat','team','cowork','comfy'].map(function(k){
         return '<option value="'+k+'"'+(k===wm?' selected':'')+'>'+
-          ({chat:'对话',team:'Team',cowork:'Cowork',comfy:'Comfy'}[k])+'</option>'}).join('')+'</select>'+
+          ({chat:'Chat',team:'Team',cowork:'Cowork',comfy:'Comfy'}[k])+'</option>'}).join('')+'</select>'+
       '<div class="wf-bar-tools" id="wfBarTools">'+
       '<button class="wf-btn" data-w="refresh">刷新</button>'+
       (wm==='team'?'<button class="wf-btn danger" data-w="clearBoard">清空黑板</button>':'')+
@@ -5591,6 +5771,14 @@ html[data-scheme="dark"] .flux{opacity:.72}
         cfRender();return;
       }}
   });
+  /* ===== TUAN-ME-HOOK-BEGIN =====
+     Comfy 画布状态与 api 封装在闭包内; 仅导出只读引用给媒体引擎接入层。
+     这是接入所需的唯一一处既有脚本插入, 整块删除即回退。 */
+  window.__TUAN_ME__={api:api,toast:toast,esc:esc,cfEsc:cfEsc,
+    CF:CF,cfData:cfData,cfRender:cfRender,cfBusy:cfBusy,cfOk:cfOk,
+    cfFullOpen:cfFullOpen,cfFullClose:cfFullClose,LINK:LINK,
+    cfLoadData:cfLoadData,cfCommit:cfCommit,cfRenderNodes:cfRenderNodes};
+  /* ===== TUAN-ME-HOOK-END ===== */
   bootLink();
 })();
 
@@ -5979,6 +6167,817 @@ html[data-scheme="dark"] .flux{opacity:.72}
                    renderer:glOK?'webgl':'canvas2d'}},
                  field:function(t){return {t:t,n:BLOBS.length,low:LOW}}};
 })();
+</script>
+
+<script>
+/* ===== TUAN-ENHANCE-JS-BEGIN =====
+   独立 IIFE；既有脚本一行不改，DOM 新增节点全部运行时创建。 */
+(function(){
+  'use strict';
+  var KEY_CLEAR='tuan.ui.textClear', KEY_TIDY='tuan.ui.dockTidy';
+  function flag(k){try{return localStorage.getItem(k)==='1'}catch(e){return false}}
+  function save(k,v){try{localStorage.setItem(k,v?'1':'0')}catch(e){}}
+  function toast(msg){
+    var t=document.querySelector('#toast')||document.querySelector('.toast');
+    if(!t)return;
+    var old=t.textContent; t.textContent=msg; t.classList.add('show');
+    setTimeout(function(){t.textContent=old;t.classList.remove('show')},1800);
+  }
+
+  /* --- 清晰文字 --- */
+  function setClear(on){
+    document.body.classList.toggle('text-clear',on); save(KEY_CLEAR,on);
+    syncMenu(); toast(on?'清晰文字 · 已开启':'清晰文字 · 已关闭');
+  }
+  /* --- 面板精简 --- */
+  var wrap=null, more=null, pop=null;
+  function buildTidy(){
+    var tabs=document.querySelector('#dockTabs'); if(!tabs)return;
+    wrap=document.createElement('span'); wrap.className='dt-more-wrap';
+    more=document.createElement('button'); more.className='dtab-more';
+    more.type='button'; more.title='显示其余面板'; more.setAttribute('aria-label','显示其余面板');
+    pop=document.createElement('div'); pop.className='dt-more-pop';
+    wrap.appendChild(more); wrap.appendChild(pop); tabs.appendChild(wrap);
+    renderPop();
+    more.addEventListener('click',function(e){
+      e.stopPropagation(); renderPop(); wrap.classList.toggle('open');
+    });
+    document.addEventListener('click',function(e){
+      if(wrap && !wrap.contains(e.target)) wrap.classList.remove('open');
+    });
+    var mo=new MutationObserver(function(){ if(document.body.classList.contains('dock-tidy')) renderPop(); });
+    mo.observe(tabs,{attributes:true,attributeFilter:['class'],subtree:true});
+    new MutationObserver(function(){ if(document.body.classList.contains('dock-tidy')) renderPop(); })
+      .observe(document.body,{attributes:true,attributeFilter:['class']});
+  }
+  function hiddenTabs(){
+    return [].slice.call(document.querySelectorAll('#dockTabs > .dtab')).slice(6);
+  }
+  function renderPop(){
+    if(!pop||!more)return;
+    var hs=hiddenTabs(), cur=document.querySelector('#dockTabs > .dtab.active');
+    var inHidden=cur&&hs.indexOf(cur)>=0;
+    more.innerHTML='更多 <span class="dtm-n">'+hs.length+'</span>';
+    more.style.color=inHidden?'var(--olive)':'';
+    pop.innerHTML='';
+    hs.forEach(function(b){
+      var x=document.createElement('button'); x.type='button'; x.textContent=b.textContent;
+      if(b.classList.contains('active'))x.className='cur';
+      x.addEventListener('click',function(ev){ev.stopPropagation();b.click();wrap.classList.remove('open');renderPop();});
+      pop.appendChild(x);
+    });
+  }
+  function setTidy(on){
+    if(on&&!wrap)buildTidy();
+    document.body.classList.toggle('dock-tidy',on); save(KEY_TIDY,on);
+    if(on)renderPop(); syncMenu(); toast(on?'面板精简 · 已开启':'面板精简 · 已关闭');
+  }
+
+  /* --- 视图菜单两项开关，追加到既有菜单末尾 --- */
+  function buildMenu(){
+    var m=document.querySelector('#viewMenu'); if(!m||m.querySelector('[data-ui]'))return;
+    var lab=document.createElement('div'); lab.className='vm-label'; lab.textContent='可读性与密度';
+    m.appendChild(lab);
+    [['clear','清晰文字','Alt C'],['tidy','精简面板','Alt T']].forEach(function(a){
+      var b=document.createElement('button'); b.className='vm-item'; b.type='button';
+      b.setAttribute('data-ui',a[0]);
+      b.innerHTML='<span style="flex:1">'+a[1]+'</span><span class="tag">'+a[2]+'</span>';
+      b.addEventListener('click',function(){ a[0]==='clear'?setClear(!flag(KEY_CLEAR)):setTidy(!flag(KEY_TIDY)); });
+      m.appendChild(b);
+    });
+  }
+  function syncMenu(){
+    var m=document.querySelector('#viewMenu'); if(!m)return;
+    [['clear',flag(KEY_CLEAR)],['tidy',flag(KEY_TIDY)]].forEach(function(a){
+      var b=m.querySelector('[data-ui="'+a[0]+'"]'); if(!b)return;
+      b.classList.toggle('active',a[1]);
+      var tag=b.querySelector('.tag'); if(tag)tag.textContent=a[1]?'已开启':'已关闭';
+    });
+  }
+  document.addEventListener('keydown',function(e){
+    if(!e.altKey||e.ctrlKey||e.metaKey)return;
+    var k=e.key.toLowerCase();
+    if(k==='c'){e.preventDefault();setClear(!flag(KEY_CLEAR))}
+    if(k==='t'){e.preventDefault();setTidy(!flag(KEY_TIDY))}
+  });
+  function boot(){buildMenu();buildTidy();
+    if(flag(KEY_CLEAR))document.body.classList.add('text-clear');
+    if(flag(KEY_TIDY)){document.body.classList.add('dock-tidy');renderPop()}
+    syncMenu();}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+/* ===== TUAN-ENHANCE-JS-END ===== */
+</script>
+
+
+
+
+
+
+
+<script>
+/* ===== TUAN-3PX-JS-BEGIN =====
+   3px 语言开关：独立 IIFE，不修改任何既有脚本；默认开启，Alt+3 或视图菜单可回退。
+   与既有「清晰文字 / 精简面板」正交，三者可任意组合。 */
+(function(){
+  'use strict';
+  var KEY='tuan.ui.lang3px';
+  function flag(){try{return localStorage.getItem(KEY)!=='0'}catch(e){return true}}
+  function save(v){try{localStorage.setItem(KEY,v?'1':'0')}catch(e){}}
+  function $(s){return document.querySelector(s)}
+  function toast(msg){
+    var t=$('.toast')||$('#toast');if(!t)return;
+    var old=t.textContent;t.textContent=msg;t.classList.add('show');
+    setTimeout(function(){t.textContent=old;t.classList.remove('show')},1700);
+  }
+  function set(on,notify){
+    document.body.classList.toggle('lang-3px',on);save(on);sync();
+    if(notify)toast(on?'3px 设计语言 · 已开启':'3px 设计语言 · 已回退');
+  }
+  function buildMenu(){
+    var m=$('#viewMenu');if(!m||m.querySelector('[data-ui3]'))return;
+    var b=document.createElement('button');b.className='vm-item';b.type='button';
+    b.setAttribute('data-ui3','1');
+    b.innerHTML='<svg class="ic ic-sm" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5.5 2.5v11M2.5 5.5h11"/></svg>'+
+      '<span style="flex:1">3px 设计语言</span><span class="tag">Alt+3</span>';
+    b.addEventListener('click',function(){set(!flag(),true)});
+    m.appendChild(b);
+  }
+  function sync(){
+    var m=$('#viewMenu');if(!m)return;
+    var b=m.querySelector('[data-ui3]');if(!b)return;
+    var on=flag();b.classList.toggle('active',on);
+    var t=b.querySelector('.tag');if(t)t.textContent=on?'已开启':'已回退';
+  }
+  document.addEventListener('keydown',function(e){
+    if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.key==='3'){
+      e.preventDefault();set(!flag(),true);
+    }
+  });
+  function boot(){buildMenu();set(flag(),false)}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+/* ===== TUAN-3PX-JS-END ===== */
+</script>
+
+
+<script>
+/* ===== TUAN-UX-JS-BEGIN =====
+   独立 IIFE；既有脚本一行不改，新增节点全部运行时创建。
+   所有动作在离线预览下只作用于界面，不伪造 Agent 结果、不发 API、不写入业务状态。 */
+(function(){
+  'use strict';
+  var K={verb:'tuan.ux.verbosity',rail:'tuan.ux.rail'};
+  function flag(k,d){try{var v=localStorage.getItem(k);return v===null?d:v==='1'}catch(e){return d}}
+  function save(k,v){try{localStorage.setItem(k,v?'1':'0')}catch(e){}}
+  function $(s){return document.querySelector(s)}
+  function $$(s){return [].slice.call(document.querySelectorAll(s))}
+  function el(t,c,h){var e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e}
+  var toastEl=null;
+  function toast(m){toastEl=toastEl||$('#toast');if(!toastEl)return;
+    var o=toastEl.textContent;toastEl.textContent=m;toastEl.classList.add('show');
+    setTimeout(function(){toastEl.textContent=o;toastEl.classList.remove('show')},1700)}
+
+  /* ---------- 1 · 对话导航条（对话条） + Jump to message ---------- */
+  var rail=null, convo=null, railOn=true;
+  function buildRail(){
+    convo=$('#convo');
+    rail=el('div');rail.id='uxRail';document.body.appendChild(rail);
+    railOn=flag(K.rail,true);document.body.classList.toggle('ux-no-rail',!railOn);
+  }
+  function syncRail(){
+    if(!rail||!convo)return;
+    var r=convo.getBoundingClientRect();
+    rail.style.left=(r.right-18)+'px';rail.style.top=(r.top+10)+'px';
+    rail.style.width='14px';rail.style.height=Math.max(0,r.height-20)+'px';
+    var us=$$('#convoInner .msg-user');
+    rail.innerHTML='';
+    us.forEach(function(m,i){
+      var b=el('button','ux-tick');b.type='button';
+      b.setAttribute('aria-label','跳转到第 '+(i+1)+' 条提问');
+      var txt=msgText(m).slice(0,64)||('提问 '+(i+1));
+      b.appendChild(el('span','ux-tip',txt.replace(/</g,'&lt;')));
+      b.addEventListener('click',function(e){e.stopPropagation();
+        m.scrollIntoView({block:'center',behavior:'smooth'});flashMark(m)});
+      rail.appendChild(b);
+    });
+    markRail();
+  }
+  function flashMark(m){
+    if(!m)return;m.style.transition='box-shadow .3s';m.style.boxShadow='0 0 0 2px var(--accent-soft)';
+    setTimeout(function(){m.style.boxShadow=''},700);
+  }
+  function markRail(){
+    if(!rail||!convo)return;
+    var ticks=rail.children,us=$$('#convoInner .msg-user'),cr=convo.getBoundingClientRect(),best=0;
+    us.forEach(function(m,i){if(m.getBoundingClientRect().top<=cr.top+cr.height*.5)best=i});
+    for(var i=0;i<ticks.length;i++)ticks[i].classList.toggle('ux-cur',i===best);
+  }
+
+  /* ---------- 2 · 状态条（Codex /status + Claude usage button） ---------- */
+  var cfoot=null,chipVerb=null,chipQueue=null,pop=null,queue=[];
+  function buildStatus(){
+    cfoot=$('.cfoot');if(!cfoot)return;
+    var box=el('div','ux-cfoot');
+    chipVerb=el('button','ux-chip');chipVerb.type='button';chipVerb.setAttribute('data-ux','verb');
+    chipVerb.title='详细度 · 对齐 Claude Desktop Verbose / Normal / Summary';
+    chipVerb.textContent='Normal';
+    chipVerb.addEventListener('click',function(e){e.stopPropagation();openVerb()});
+    var st=el('button','ux-chip');st.type='button';st.setAttribute('data-ux','status');
+    st.title='会话状态 · 对齐 Codex /status';st.textContent='状态';
+    st.addEventListener('click',function(e){e.stopPropagation();openStatus()});
+    var jump=el('button','ux-chip');jump.type='button';jump.setAttribute('data-ux','jump');
+    jump.title='跳转到提问 · 窄屏下的对话导航入口';jump.textContent='跳转';
+    jump.addEventListener('click',function(e){e.stopPropagation();openJump()});
+    chipQueue=el('button','ux-chip');chipQueue.type='button';chipQueue.setAttribute('data-ux','queue');
+    chipQueue.title='排队提问 · Alt+Enter 入队 / OpenCode 插队';chipQueue.style.display='none';
+    chipQueue.addEventListener('click',function(e){e.stopPropagation();openQueue()});
+    box.appendChild(chipVerb);box.appendChild(st);box.appendChild(jump);box.appendChild(chipQueue);
+    cfoot.insertBefore(box,cfoot.firstChild);
+    pop=el('div','ux-pop');pop.id='uxPop';document.body.appendChild(pop);
+    document.addEventListener('click',function(e){
+      if(pop&&!pop.contains(e.target)&&!e.target.closest('[data-ux]'))pop.classList.remove('open');
+    });
+  }
+  function openAt(anchor,html,top){
+    if(!pop)return;pop.innerHTML=html;
+    pop.style.left='8px';pop.style.top='8px';pop.classList.add('open');
+    var a=anchor.getBoundingClientRect(),w=pop.offsetWidth||260,h=pop.offsetHeight||180;
+    pop.style.left=Math.max(8,Math.min(innerWidth-w-8,a.left))+'px';
+    pop.style.top=top?Math.max(8,Math.min(innerHeight-h-8,a.top-h-8))+'px':
+      Math.max(8,Math.min(innerHeight-h-8,a.bottom+6))+'px';
+  }
+  function openVerb(){
+    var cur='normal';try{var v=localStorage.getItem(K.verb);if(v)cur=v}catch(e){}
+    var modes=[['verbose','Verbose','完整工具调用与思考'],['normal','Normal','默认呈现'],['summary','Summary','只看结果']];
+    var h='<div class="ux-h">详细度 · View modes</div>';
+    modes.forEach(function(m){h+='<button class="ux-item'+(cur===m[0]?' cur':'')+'" data-v="'+m[0]+'">'+m[1]+'<span class="ux-t">'+m[2]+'</span></button>'});
+    h+='<div class="ux-note">对齐 Claude Desktop 三档视图与 OpenCode 安静折叠活动行；Normal 与原有画面一致。</div>';
+    openAt(chipVerb,h,true);
+    pop.querySelectorAll('[data-v]').forEach(function(b){b.addEventListener('click',function(){
+      setVerb(b.dataset.v);pop.classList.remove('open')})});
+  }
+  function setVerb(v){
+    document.body.classList.remove('ux-verbose','ux-summary');
+    if(v==='verbose')document.body.classList.add('ux-verbose');
+    if(v==='summary')document.body.classList.add('ux-summary');
+    try{localStorage.setItem(K.verb,v)}catch(e){}
+    if(chipVerb)chipVerb.textContent=({verbose:'Verbose',normal:'Normal',summary:'Summary'}[v]||'Normal');
+    toast('详细度：'+({verbose:'Verbose',normal:'Normal',summary:'Summary'}[v]||'Normal'));
+  }
+  function openStatus(){
+    var perm=($('#permText')&&$('#permText').textContent)||'auto';
+    var model=($('#modelPill')&&$('#modelPill').textContent.trim())||'demo/no-agent';
+    var ctx=($('#ctxUsed')&&$('#ctxUsed').textContent)||'0 / 1M';
+    var live=(typeof LINK!=='undefined'&&LINK.live);
+    var h='<div class="ux-h">会话状态 · /status</div>'+
+      '<div class="ux-kv"><span>会话</span>'+($('#tbTitle')?$('#tbTitle').textContent:'本地会话')+'</div>'+
+      '<div class="ux-kv"><span>工作区</span>~/dev/tuan-cli</div>'+
+      '<div class="ux-kv"><span>权限档</span>'+perm+'</div>'+
+      '<div class="ux-kv"><span>模型</span>'+model+'</div>'+
+      '<div class="ux-kv"><span>上下文</span>'+ctx+'</div>'+
+      '<div class="ux-kv"><span>连接</span>'+(live?'已连接 Agent':'离线预览')+'</div>'+
+      '<div class="ux-kv"><span>详细度</span>'+(chipVerb?chipVerb.textContent:'Normal')+'</div>'+
+      '<div class="ux-note">对齐 Codex /status 与 Claude Desktop usage 一览；离线预览不伪造速率限制与 token 计。</div>';
+    openAt($('[data-ux="status"]'),h,true);
+  }
+  function openQueue(){
+    if(!queue.length){toast('队列为空');return}
+    var h='<div class="ux-h">排队提问 · '+queue.length+' 条</div>';
+    queue.forEach(function(t,i){
+      h+='<div class="ux-kv"><span>#'+(i+1)+'</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(t)+'</span>'+
+        '<button class="ux-mini" data-q="up" data-i="'+i+'" title="插到最前">↑</button>'+
+        '<button class="ux-mini" data-q="del" data-i="'+i+'" title="移除">✕</button></div>';
+    });
+    h+='<div class="ux-note">Alt+Enter 入队、↑ 插到最前；点条目放回输入框。对齐 OpenCode 队列与 Codex 斜杠排队。</div>';
+    openAt(chipQueue,h,true);
+    pop.querySelectorAll('[data-q]').forEach(function(b){b.addEventListener('click',function(e){
+      e.stopPropagation();var i=+b.dataset.i;
+      if(b.dataset.q==='del')queue.splice(i,1);
+      else{var x=queue.splice(i,1)[0];queue.unshift(x)}
+      syncQueue();openQueue();
+    })});
+    pop.querySelectorAll('.ux-kv').forEach(function(r,i){if(i>=queue.length)return;
+      r.style.cursor='pointer';r.addEventListener('click',function(){
+        var inp=$('#inp');if(inp){inp.value=queue.splice(i,1)[0];inp.focus();
+          inp.dispatchEvent(new Event('input',{bubbles:true}))}
+        syncQueue();pop.classList.remove('open');toast('已放回输入框');
+      })});
+  }
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  /* 只取正文气泡，不带「你 11:35」这类 meta 前缀 */
+  function msgText(m){
+    var b=m.querySelector('.bubble')||m.querySelector('.agent-body');
+    return ((b?b.textContent:m.textContent)||'').replace(/\s+/g,' ').trim();
+  }
+  function syncQueue(){
+    if(!chipQueue)return;
+    chipQueue.style.display=queue.length?'inline-flex':'none';
+    chipQueue.textContent=queue.length?('队列 '+queue.length):'';
+  }
+  function enqueue(){
+    var inp=$('#inp');if(!inp||!inp.value.trim())return;
+    queue.push(inp.value.trim());inp.value='';
+    inp.dispatchEvent(new Event('input',{bubbles:true}));syncQueue();
+    toast('已入队 · Alt+Enter 再入一条，点「队列」管理');
+  }
+
+  /* ---------- 3 · /rewind 回溯菜单（Claude Code checkpointing） ---------- */
+  function openRewind(){
+    if(!pop)return;
+    var acts=[['code+chat','Restore code and conversation','恢复代码和对话'],
+      ['chat','Restore conversation','仅回退对话'],
+      ['code','Restore code','仅还原文件'],
+      ['sum-from','Summarize from here','从此处往后压缩为摘要'],
+      ['sum-to','Summarize up to here','到此为止压缩为摘要'],
+      ['never','Never mind','算了，不做更改']];
+    var h='<div class="ux-h">回溯 · /rewind</div>';
+    acts.forEach(function(a){h+='<button class="ux-item" data-r="'+a[0]+'">'+a[2]+'<span class="ux-t">'+a[1]+'</span></button>'});
+    h+='<div class="ux-note">对齐 Claude Code 检查点菜单的六个动作。离线预览仅演示交互，不伪造回滚与摘要结果。</div>';
+    var anchor=$('[data-ux="rewind"]')||chipVerb;
+    openAt(anchor,h,true);
+    pop.querySelectorAll('[data-r]').forEach(function(b){b.addEventListener('click',function(){
+      pop.classList.remove('open');
+      if(b.dataset.r==='never')return;
+      toast('回溯 · '+b.textContent+'（离线预览仅演示）');
+    })});
+  }
+  function buildMenu(){
+    var m=$('#viewMenu');if(!m)return;
+    var it=el('button','vm-item');it.type='button';it.setAttribute('data-ux','rewind');
+    it.innerHTML='<svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 5-5M3 3v3h3"/></svg>'+
+      '<span style="flex:1">回溯 · /rewind</span><span class="tag">Alt+R</span>';
+    it.addEventListener('click',function(){openRewind()});
+    m.appendChild(it);
+  }
+  /* ---------- 4 · 快捷键总览追加 ---------- */
+  function buildHk(){
+    var c=$('#hk .hk-card');if(!c)return;
+    var rows=[['撤回刚发消息（输入框为空）','Esc'],['排队提问 / 插到最前','Alt','Enter'],
+      ['跳转到提问','Ctrl','Alt','G'],['对话导航条开关','Alt','G'],
+      ['回溯菜单','Alt','R'],['详细度三档','状态条'],['窄屏跳转提问','状态条 · 跳转']];
+    var lab=el('div','ux-h');lab.style.cssText='margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--hair)';
+    lab.textContent='桌面级体验 · Claude / Codex / OpenCode';c.appendChild(lab);
+    rows.forEach(function(r){
+      var d=el('div','hk-row');d.appendChild(document.createTextNode(r[0]));
+      var k=el('span','k');
+      r.slice(1).forEach(function(x){var b=document.createElement('kbd');b.textContent=x;k.appendChild(b)});
+      d.appendChild(k);c.appendChild(d);
+    });
+  }
+  /* ---------- 5 · Esc 撤回刚发消息（OpenCode v2.4.2） ---------- */
+  function recall(){
+    var inp=$('#inp');if(!inp||inp.value.trim())return false;
+    var body=document.body;
+    if(['hk-open','modal-open','palette-open','drawer-open','cf-full-open','wf-full-open'].some(function(c){return body.classList.contains(c)}))return false;
+    if(pop&&pop.classList.contains('open'))return false;
+    var us=$$('#convoInner .msg-user');if(!us.length)return false;
+    var last=us[us.length-1];
+    var txt=msgText(last);
+    /* 只移除最后一条提问及其后的消息节点，不误伤审批卡等非消息兄弟 */
+    var cur=last;
+    while(cur){var nx=cur.nextElementSibling;
+      if(cur===last||cur.classList.contains('msg'))cur.parentNode.removeChild(cur);
+      cur=nx;}
+    inp.value=txt;inp.focus();inp.dispatchEvent(new Event('input',{bubbles:true}));
+    syncRail();toast('已撤回上一条提问并放回输入框');return true;
+  }
+  /* ---------- Esc 守卫（capture）----------
+     既有主脚本在 bubble 阶段先清掉 drawer-open / palette-open 等 class，
+     UX 层的撤回判定会读到「已清空」的状态而误撤回。这里在捕获阶段先
+     记录真实弹层态：若确有弹层，关掉 ux-pop 并 preventDefault ——
+     UX 层的撤回分支以 !e.defaultPrevented 为门槛，既有 closeOverlays
+     不检查该位，因此原有 Esc 分层退出行为完全不变。 */
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='Escape')return;
+    var guards=['hk-open','modal-open','palette-open','drawer-open','dock-open',
+      'cf-full-open','wf-full-open','streaming'];
+    var busy=guards.some(function(c){return document.body.classList.contains(c)});
+    var p=document.querySelector('#uxPop'),pOpen=p&&p.classList.contains('open');
+    if(busy||pOpen){if(pOpen)p.classList.remove('open');e.preventDefault()}
+  },true);
+  /* ---------- 键盘与生命周期 ---------- */
+  document.addEventListener('keydown',function(e){
+    var mod=e.metaKey||e.ctrlKey,k=(e.key||'').toLowerCase();
+    if(e.altKey&&!mod&&k==='enter'){e.preventDefault();enqueue();return}
+    if(e.altKey&&!mod&&k==='g'){e.preventDefault();
+      railOn=!railOn;save(K.rail,railOn);
+      document.body.classList.toggle('ux-no-rail',!railOn);
+      toast(railOn?'对话导航条 · 已开启':'对话导航条 · 已隐藏');return}
+    if(e.altKey&&!mod&&k==='r'){e.preventDefault();openRewind();return}
+    if(mod&&e.altKey&&k==='g'){e.preventDefault();openJump();return}
+    if(e.key==='Escape'&&!e.defaultPrevented){
+      if(pop&&pop.classList.contains('open')){pop.classList.remove('open');return}
+      if(recall()){e.preventDefault();return}
+    }
+    if(pop&&pop.classList.contains('open')&&pop.querySelector('.ux-inp')===document.activeElement){
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        var it=$$('.ux-pop .ux-item'),c=it.findIndex(function(x){return x.classList.contains('cur')});
+        it.forEach(function(x){x.classList.remove('cur')});
+        var n2=(c+(e.key==='ArrowDown'?1:-1)+it.length)%it.length;
+        if(it[n2])it[n2].classList.add('cur');e.preventDefault();
+      }else if(e.key==='Enter'){
+        var p=$$('.ux-pop .ux-item.cur')[0]||$$('.ux-pop .ux-item')[0];
+        if(p){e.preventDefault();p.click()}
+      }
+    }
+  });
+  function openJump(){
+    if(!pop)return;
+    var us=$$('#convoInner .msg-user');
+    var h='<div class="ux-h">跳转到提问 · Jump to message</div>'+
+      '<input class="ux-inp" id="uxJumpInp" placeholder="搜索本会话发过的提问...">';
+    us.forEach(function(m,i){
+      var t=msgText(m).slice(0,54)||('提问 '+(i+1));
+      h+='<button class="ux-item" data-j="'+i+'">'+esc(t)+'<span class="ux-t">#'+(i+1)+'</span></button>';
+    });
+    if(!us.length)h+='<div class="ux-note">当前会话还没有提问。</div>';
+    h+='<div class="ux-note">对齐 OpenCode Desktop 的 Jump to message；↑↓ 选择、↵ 跳转。</div>';
+    openAt(chipVerb,h,true);
+    var input=pop.querySelector('#uxJumpInp');
+    function filter(q){pop.querySelectorAll('[data-j]').forEach(function(b){
+      b.style.display=(!q||b.textContent.toLowerCase().indexOf(q.toLowerCase())>=0)?'flex':'none'})}
+    if(input){input.addEventListener('input',function(){filter(this.value)});input.focus()}
+    pop.querySelectorAll('[data-j]').forEach(function(b){b.addEventListener('click',function(){
+      var m=us[+b.dataset.j];if(m){m.scrollIntoView({block:'center',behavior:'smooth'});flashMark(m)}
+      pop.classList.remove('open');
+    })});
+  }
+  addEventListener('resize',function(){syncRail();markRail()});
+  function boot(){
+    buildRail();buildStatus();buildMenu();buildHk();
+    var v='normal';try{v=localStorage.getItem(K.verb)||'normal'}catch(e){}
+    document.body.classList.remove('ux-verbose','ux-summary');
+    if(v==='verbose')document.body.classList.add('ux-verbose');
+    if(v==='summary')document.body.classList.add('ux-summary');
+    if(chipVerb)chipVerb.textContent=({verbose:'Verbose',normal:'Normal',summary:'Summary'}[v]||'Normal');
+    syncQueue();
+    if(convo){convo.addEventListener('scroll',function(){markRail()},{passive:true});
+      new MutationObserver(function(){syncRail()}).observe($('#convoInner')||convo,{childList:true,subtree:true});}
+    syncRail();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+/* ===== TUAN-UX-JS-END ===== */
+</script>
+<style>
+/* ===== TUAN-ME-CSS-BEGIN =====
+   与 Web 工作台同一套令牌: 只用 :root 既有变量, 不引入新色值/圆角/字体。 */
+.me-chip{display:inline-flex;align-items:center;gap:var(--sp-1);height:28px;
+  padding:0 var(--sp-2);border:1px solid var(--line-2);border-radius:var(--r-sm);
+  background:var(--surface);font:10.5px var(--font-mono);color:var(--muted)}
+.me-chip b{color:var(--olive);font-weight:600}
+.me-chip.off b{color:var(--danger)}
+.me-btn{font:11px var(--font-mono);color:var(--ink-2);background:var(--glass-soft);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-3);
+  cursor:pointer;white-space:nowrap}
+.me-btn:hover{background:var(--surface);border-color:var(--olive);color:var(--olive)}
+.me-btn.go{background:var(--lime);border-color:var(--lime);color:var(--send-ink);font-weight:600}
+.me-panel{position:absolute;right:var(--sp-4);top:60px;width:330px;max-height:calc(100% - 96px);
+  z-index:12;display:none;flex-direction:column;background:var(--glass-2);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);
+  box-shadow:var(--shadow-2);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);font:11px var(--font-mono);color:var(--ink-2)}
+.me-panel.open{display:flex}
+.me-ph{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);
+  border-bottom:1px solid var(--line-2);font-weight:600;color:var(--ink)}
+.me-ph .x{margin-left:auto;cursor:pointer;color:var(--muted)}
+.me-b{padding:var(--sp-3);overflow:auto;line-height:1.7}
+.me-sec{font-size:10px;letter-spacing:.08em;color:var(--faint);text-transform:uppercase;
+  margin:var(--sp-2) 0 var(--sp-1)}
+.me-row{display:flex;justify-content:space-between;gap:var(--sp-2);
+  border-bottom:1px dashed var(--line);padding:2px 0}
+.me-row b{color:var(--olive);font-weight:600;text-align:right;word-break:break-all}
+.me-log{max-height:190px;overflow:auto;background:var(--surface);
+  border:1px solid var(--line-2);border-radius:var(--r-sm);padding:var(--sp-2);
+  font:10.5px/1.6 var(--font-mono);color:var(--muted)}
+.me-log div{border-bottom:1px dashed var(--line);padding:1px 0}
+.me-log .err{color:var(--danger)}
+.me-note{color:var(--faint);font-size:10px;line-height:1.6;margin-top:var(--sp-2)}
+@media (max-width:820px){.me-panel{right:var(--sp-2);width:min(330px,calc(100% - 16px))}}
+.me-tpl{display:flex;gap:var(--sp-1);margin-top:var(--sp-2)}
+.me-tpl select{flex:1;min-width:0;font:10.5px var(--font-mono);color:var(--ink);
+  background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-sm);
+  padding:var(--sp-1) var(--sp-2)}
+.me-tbn{display:flex;gap:var(--sp-1);flex-wrap:wrap;margin-top:var(--sp-2)}
+.me-tbn button{flex:1;min-width:88px;font:10.5px var(--font-mono);color:var(--ink-2);
+  background:var(--glass-soft);border:1px solid var(--line-2);border-radius:var(--r-sm);
+  padding:var(--sp-1) var(--sp-2);cursor:pointer}
+.me-tbn button:hover{border-color:var(--olive);color:var(--olive)}
+.me-cats{max-height:110px;overflow:auto;border:1px solid var(--line-2);
+  border-radius:var(--r-sm);background:var(--surface);padding:var(--sp-1) var(--sp-2)}
+.me-cat{display:flex;justify-content:space-between;padding:1px 0}
+.me-cat b{color:var(--olive)}
+.me-assets{max-height:110px;overflow:auto}
+.me-asset{display:block;border:1px dashed var(--line-2);border-radius:var(--r-sm);
+  padding:var(--sp-1) var(--sp-2);margin-top:var(--sp-1);color:var(--muted);
+  text-decoration:none;word-break:break-all}
+.me-asset:hover{border-color:var(--olive);color:var(--olive)}
+.me-asset b{color:var(--ink-2)}
+/* 执行状态回写画布 (细线着色, 不闪烁不发光, 沿用工作台去 AI 味语言) */
+.cf-node{transition:border-color .35s,box-shadow .35s}
+.cf-node.me-running{border-color:var(--warn);
+  box-shadow:0 0 0 2px rgba(168,122,44,.35)}
+.cf-node.me-done{border-color:var(--lime);
+  box-shadow:0 0 0 2px rgba(184,214,64,.3)}
+.cf-node.me-cached{border-color:var(--info)}
+/* ===== TUAN-ME-CSS-END ===== */
+</style>
+<script>
+/* ===== TUAN-ME-JS-BEGIN =====
+   Comfy 全屏画布 -> 自研媒体引擎真端点 (server.py /api/mediaengine/*)。
+   失败如实显示, 不伪造成功; file:// 离线预览下明确标注"未连接服务"。 */
+(function(){
+  'use strict';
+  var H=window.__TUAN_ME__;
+  if(!H)return;
+  var ME={status:null,aliases:null,prompt:null,panel:null,built:false,
+    timer:null,lines:[],catalog:null,assets:null,onnx:null,ready:null,
+    templates:null,coverage:null};
+
+  function q(s){return document.querySelector(s)}
+  function chip(){return q('#meChip')}
+  function say(t){if(H.toast)H.toast(t)}
+  function setChip(text,cls){
+    var c=chip();if(!c)return;
+    c.innerHTML=text;c.className='me-chip'+(cls?' '+cls:'');
+  }
+  function esc(x){var t=String(x==null?'':x);return H.esc?H.esc(t):t}
+
+  function api(path,opt){
+    return H.api(path,opt||{}).catch(function(e){
+      var m=(e&&e.message)||'';
+      if(/Failed to fetch|NetworkError|Load failed|无法连接/i.test(m))
+        throw new Error('本地服务未连接（离线模式）');
+      throw e;
+    });
+  }
+  function fail(path){return function(e){
+    setChip('自研引擎 · 未连接 <b>离线</b>','off');
+    log('端点 '+path+' 失败: '+(e&&e.message||'无法连接后端'),true);
+  }}
+
+  function log(line,bad){
+    ME.lines.push([line,!!bad]);if(ME.lines.length>60)ME.lines.shift();
+    var el=q('#meLog');if(!el)return;
+    var d=document.createElement('div');
+    if(bad)d.className='err';
+    d.textContent=line;el.appendChild(d);el.scrollTop=el.scrollHeight;
+    while(el.children.length>60)el.removeChild(el.firstChild);
+  }
+  function replay(){
+    var el=q('#meLog');if(!el)return;
+    el.innerHTML='';
+    ME.lines.forEach(function(x){
+      var d=document.createElement('div');if(x[1])d.className='err';
+      d.textContent=x[0];el.appendChild(d)});
+    el.scrollTop=el.scrollHeight;
+  }
+
+  function render(){
+    var b=q('#meBody');if(!b)return;
+    var s=ME.status||{},a=ME.aliases||{};
+    var rows=[['引擎',s.engine||'—'],['自研',s.self_developed?'true':'—'],
+      ['桥接 Comfy',s.comfy_bridge?'true':'false'],
+      ['节点类型',s.node_types!=null?s.node_types:'—'],
+      ['算子',s.operators!=null?s.operators:'—'],
+      ['协议路由',s.routes!=null?s.routes:'—'],
+      ['画布别名',a.count!=null?a.count:(s.aliases!=null?s.aliases:'—')],
+      ['别名未解析',(a.unresolved||[]).length],
+      ['已提交',s.submits!=null?s.submits:'—']];
+    var h='<div class="me-sec">引擎状态</div>';
+    rows.forEach(function(r){h+='<div class="me-row"><span>'+esc(r[0])+
+      '</span><b>'+esc(r[1])+'</b></div>'});
+    var c=ME.catalog||{},cats=c.categories||[];
+    h+='<div class="me-sec">引擎目录 · '+(c.node_types!=null?c.node_types:'—')+' 类型</div>';
+    h+='<div class="me-cats">'+((cats.length?cats.map(function(x){
+      return '<div class="me-cat"><span>'+esc(x)+'</span><b>'+
+        (c.catalog||[]).filter(function(y){return y.category===x}).length+'</b></div>'}
+      ).join(''):'探测中…'))+'</div>';
+    h+='<div class="me-sec">引擎模板 → Comfy 画布</div>'+
+      '<div class="me-tpl"><select id="meTpl">'+
+      ((ME.templates||[]).map(function(x){return '<option value="'+esc(x.name)+'">'+
+        esc(x.name)+' · '+x.nodes+' 节点</option>'}).join('')||
+        '<option value="">载入中…</option>')+'</select>'+
+      '<button class="me-btn" data-me="template">载入画布</button></div>';
+    if(ME.coverage){
+      h+='<div class="me-row"><span>ONNX 算子覆盖</span><b>'+
+        ME.coverage.direct+' direct / '+ME.coverage.composed+' composed</b></div>';
+    }
+    if(ME.onnx){
+      h+='<div class="me-sec">ONNX 二进制自检</div>'+
+        '<div class="me-row"><span>'+esc(ME.onnx.graph)+' · '+ME.onnx.bytes+' B</span>'+
+        '<b>'+ME.onnx.validation+' 节点真跑</b></div>'+
+        '<div class="me-row"><span>输出</span><b>'+
+        esc(JSON.stringify(ME.onnx.outputs&&ME.onnx.outputs.out?
+          ME.onnx.outputs.out.max:''))+'</b></div>';
+    }
+    h+='<div class="me-sec">产物</div><div class="me-assets">';
+    var as=ME.assets||[];
+    h+=as.length?as.map(function(x){
+      return '<a class="me-asset" href="'+esc(x.preview)+'" target="_blank" rel="noopener">'+
+        '<b>'+esc(x.kind||'asset')+'</b> · '+esc(String(x.path).split('/').pop())+
+        '<br>'+esc(String(x.sha256).slice(0,16))+'</a>'}).join(''):'暂无';
+    h+='</div>';
+    h+='<div class="me-tbn">'+
+      '<button data-me="coverage">覆盖报告</button>'+
+      '<button data-me="onnx">ONNX 自检</button>'+
+      '<button data-me="assets">刷新产物</button>'+
+      '<button data-me="interrupt">中断</button>'+
+      '<button data-me="rerun">重跑</button></div>';
+    h+='<div class="me-sec">执行事件</div><div class="me-log" id="meLog"></div>';
+    h+='<div class="me-note">提交的是 Comfy 画布当前 cfData() 图, 经 /api/mediaengine/submit '+
+      '真转换为自研引擎 prompt 并执行; 未登记别名会如实报错, 不静默丢弃。'+
+      '执行事件回写画布节点边框 (琥珀=执行中 / 青柠=完成)。'+
+      '离线打开时画布编辑、撤销、主题照常可用; 提交与目录需启动本地服务。</div>';
+    b.innerHTML=h;
+    replay();
+  }
+
+  function markNode(id,state){
+    if(id==null)return;
+    var el=document.querySelector('.cf-node[data-id="'+String(id)+'"]');
+    if(!el)return;
+    el.classList.remove('me-running','me-done','me-cached');
+    el.classList.add('me-'+state);
+    if(H.CF){H.CF.runState=H.CF.runState||{};
+      if(state==='done')H.CF.runState[String(id)]='ok';
+      if(state==='running')H.CF.runState[String(id)]='running'}
+  }
+  function loadCatalog(){
+    (ME.ready||api('/api/mediaengine/status')).then(function(){
+      return api('/api/mediaengine/object_info')}).then(function(j){ME.catalog=j;
+      log('object_info: '+j.node_types+' 类型 / '+j.categories.length+' 分类');
+      render();}).catch(fail('/api/mediaengine/object_info'));
+  }
+  function loadAssets(pid){
+    (ME.ready||api('/api/mediaengine/status')).then(function(){
+      return api('/api/mediaengine/assets?id='+encodeURIComponent(pid||ME.prompt||''))})
+      .then(function(j){ME.assets=j.assets||[];
+        log('assets: '+ME.assets.length+' 个产物');render();})
+      .catch(fail('/api/mediaengine/assets'));
+  }
+  function doOnnx(){
+    (ME.ready||api('/api/mediaengine/status')).then(function(){
+      return api('/api/mediaengine/onnx')}).then(function(j){ME.onnx=j;
+      log('onnx: '+j.bytes+' B / '+j.nodes+' 节点 / 真跑 '+j.validation);
+      render();}).catch(fail('/api/mediaengine/onnx'));
+  }
+  function doInterrupt(){
+    api('/api/mediaengine/interrupt',{method:'POST',body:{id:ME.prompt||''}})
+      .then(function(j){log('interrupt: '+j.interrupted+' 个任务');say('已请求中断')})
+      .catch(fail('/api/mediaengine/interrupt'));
+  }
+  function doRerun(){
+    api('/api/mediaengine/rerun',{method:'POST',body:{id:ME.prompt||''}})
+      .then(function(j){log('rerun -> '+j.prompt_id);ME.prompt=j.prompt_id;
+        poll(j.prompt_id,40);}).catch(fail('/api/mediaengine/rerun'));
+  }
+  function loadTemplates(){
+    (ME.ready||api('/api/mediaengine/status')).then(function(){
+      return api('/api/mediaengine/templates')}).then(function(j){
+        ME.templates=j.templates||[];
+        if(!ME.status)setChip('自研引擎 <b>'+j.count+' 模板</b>');
+        log('templates: '+j.count+' 个引擎模板可载入画布');render();
+      }).catch(fail('/api/mediaengine/templates'));
+  }
+  function loadTemplate(){
+    var sel=q('#meTpl'),name=sel?sel.value:'';
+    if(!name){say('请先选择模板');return}
+    (ME.ready||api('/api/mediaengine/status')).then(function(){
+      return api('/api/mediaengine/template?id='+encodeURIComponent(name))})
+      .then(function(j){
+        if(!j||!j.nodes)throw new Error('模板返回为空');
+        if(H.cfCommit)H.cfCommit();
+        H.cfLoadData({nodes:j.nodes,edges:j.edges});
+        (H.CF.nodes||[]).forEach(function(n){
+          var p=(j.positions||{})[String(n.id)];
+          if(p){n.x=p[0];n.y=p[1]}});
+        H.cfRender();
+        log('载入模板 '+name+': '+j.nodes.length+' 节点 / '+j.links+' 连线 ('+
+          j.cf_mapped+' CF 类型 / '+j.native_passthrough+' 原生直通)');
+        say('已载入 '+name+' · 可改参数后点「提交引擎」');
+        if(H.cfOk)H.cfOk('已载入引擎模板 '+name);
+      }).catch(function(e){log('模板载入失败: '+(e&&e.message||e),true)});
+  }
+  function doCoverage(){
+    (ME.ready||api('/api/mediaengine/status')).then(function(){
+      return api('/api/mediaengine/onnx/coverage')}).then(function(j){
+        ME.coverage=j;log('onnx/coverage: '+j.direct+' direct / '+
+          j.composed+' composed / '+j.self_only+' self_only');render();
+      }).catch(fail('/api/mediaengine/onnx/coverage'));
+  }
+  function actions(){
+    var p=q('#mePanel');if(!p||p._meAct)return;p._meAct=true;
+    p.addEventListener('click',function(e){
+      var t=e.target.closest('[data-me]');if(!t)return;
+      var a=t.getAttribute('data-me');
+      if(a==='template')loadTemplate();
+      else if(a==='coverage')doCoverage();
+      else if(a==='onnx')doOnnx();
+      else if(a==='assets')loadAssets();
+      else if(a==='interrupt')doInterrupt();
+      else if(a==='rerun')doRerun();
+    });
+  }
+
+  function poll(pid,tries){
+    if(ME.timer)clearTimeout(ME.timer);
+    api('/api/mediaengine/job?id='+encodeURIComponent(pid)).then(function(j){
+      var st=(j.job||{}).status;
+      log('job '+pid+' -> '+st);
+      if(st==='done'||st==='error'||st==='interrupted'||tries<=0){
+        if(st==='error')log((j.job||{}).error||'执行失败',true);
+        return api('/api/mediaengine/events?id='+encodeURIComponent(pid))
+          .then(function(ev){loadAssets(pid);return ev});
+      }
+      ME.timer=setTimeout(function(){poll(pid,tries-1)},300);
+    }).then(function(j){
+      if(!j||!j.events)return;
+      var done={};
+      j.events.slice(-40).forEach(function(e){
+        var t=e.event||e.type||'event',n=e.node;
+        if(n&&(t==='executing'||t==='execution_cached'))
+          markNode(n,t==='execution_cached'?'cached':'running');
+        if(n&&(t==='executed'||t==='execution_success'))done[n]=1;
+      });
+      Object.keys(done).forEach(function(n){markNode(n,'done')});
+      j.events.slice(-24).forEach(function(e){log('  '+(e.event||e.type||'event'))});
+      if(H.cfRender){try{H.cfRender()}catch(x){}}
+      Object.keys(done).forEach(function(n){markNode(n,'done')});
+      say('自研引擎执行'+(j.events.length?'完成':'结束'));
+    }).catch(fail('/api/mediaengine/job'));
+  }
+
+  function submit(){
+    var data;
+    try{data=H.cfData()}catch(e){log('读取画布数据失败: '+e.message,true);return}
+    (ME.ready||api('/api/mediaengine/status')).then(function(ok){
+      if(!ok){say('离线模式：请先启动本地服务再提交引擎');
+        if(H.cfOk)H.cfOk('离线模式 · 画布编辑可用，提交需本地服务');return}
+      doSubmit(data);
+    }).catch(function(e){log('提交就绪检查失败: '+(e&&e.message||''),true)});
+  }
+  function doSubmit(data){
+    log('提交 Comfy 画布: '+(data.nodes||[]).length+' 节点 / '+
+      ((data.edges||data.links||[]).length)+' 连线');
+    if(H.cfBusy)H.cfBusy('提交到自研媒体引擎…');
+    api('/api/mediaengine/submit',{method:'POST',body:{data:data}}).then(function(j){
+      ME.prompt=j.prompt_id;
+      log('已入队 '+j.prompt_id+' · source='+j.source+' · mapped='+
+        Object.keys(j.mapped||{}).length);
+      (j.warnings||[]).forEach(function(w){log('  '+w)});
+      if(H.cfOk)H.cfOk('自研引擎已接收 '+j.prompt_id);
+      poll(j.prompt_id,40);
+    }).catch(function(e){
+      log('提交失败: '+(e&&e.message||'未知错误'),true);
+      if(H.cfOk)H.cfOk('自研引擎提交失败: '+(e&&e.message||'未知错误'));
+    });
+  }
+
+  function build(){
+    var bar=q('#cfBarTools'),full=q('#cfFull');
+    if(!bar||!full||ME.built)return;
+    ME.built=true;
+    var c=document.createElement('span');c.id='meChip';c.className='me-chip';
+    c.innerHTML='自研引擎 · 探测中';bar.appendChild(c);
+    var b=document.createElement('button');b.className='me-btn';b.textContent='引擎';
+    b.title='自研媒体引擎状态';b.addEventListener('click',toggle);bar.appendChild(b);
+    var g=document.createElement('button');g.className='me-btn go';
+    g.textContent='提交引擎';g.title='把当前 Comfy 画布提交到自研媒体引擎';
+    g.addEventListener('click',submit);bar.appendChild(g);
+    var p=document.createElement('div');p.className='me-panel';p.id='mePanel';
+    p.innerHTML='<div class="me-ph">自研媒体引擎 · Comfy 接入'+
+      '<span class="x" id="meX">✕</span></div><div class="me-b" id="meBody"></div>';
+    full.appendChild(p);ME.panel=p;
+    q('#meX').addEventListener('click',toggle);
+    actions();
+    ME.ready=api('/api/mediaengine/status').then(function(j){ME.status=j;
+      setChip('自研引擎 <b>'+j.node_types+' 节点</b>');
+      log('status: '+j.node_types+' 节点 / '+j.operators+' 算子 / '+j.routes+' 路由');
+      render();return j}).catch(function(e){fail('/api/mediaengine/status')(e);
+      setChip('自研引擎 · 未连接 <b>离线</b>','off');return null});
+    ME.ready.then(function(ok){
+      if(!ok)return;                     // 离线: 保留画布, 不发后续探测请求
+      api('/api/mediaengine/aliases',{method:'POST',body:{}}).then(function(j){
+        ME.aliases=j;log('aliases: '+j.count+' 条 / 未解析 '+(j.unresolved||[]).length);
+        render();}).catch(fail('/api/mediaengine/aliases'));
+      loadCatalog();loadTemplates();
+    });
+    setTimeout(function(){if(!ME.status)
+      setChip('自研引擎 · 未连接 <b>离线</b>','off')},5000);
+    render();
+  }
+  function toggle(){var p=q('#mePanel');if(p)p.classList.toggle('open')}
+
+  /* cfFullOpen 运行时创建 .cf-full; 用 MutationObserver 接入, 不改既有函数 */
+  var mo=new MutationObserver(function(){if(q('#cfFull'))build()});
+  mo.observe(document.body,{childList:true,subtree:true});
+  if(document.readyState==='loading')
+    document.addEventListener('DOMContentLoaded',function(){if(q('#cfFull'))build()});
+  else if(q('#cfFull'))build();
+})();
+/* ===== TUAN-ME-JS-END ===== */
 </script>
 </body>
 </html>
