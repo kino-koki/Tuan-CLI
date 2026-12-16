@@ -44,6 +44,12 @@ from .extensions import Extension, ExtensionManager
 from .partner import (LocalPartnerAdapter, PartnerBackend, PartnerRegistry)
 from .hdr import (decode_png16_meta, encode_png16, hdr10_metadata, write_hdr_master)
 from .viz import layout, render_apng, render_html, write_showreel
+from .tensor import (Tensor, conv2d, gelu, layernorm, linear, load_tensor,
+                     matmul, scaled_dot_attention, tiny_denoiser, write_tiny_weights)
+from .container import (encode_avi, encode_y4m, validate_avi, validate_y4m,
+                        write_video_container)
+from .memory_sched import MemoryScheduler, ResidentBlock
+from .canvas import canvas_catalog, render_canvas, write_canvas
 
 __all__ = [
     "MediaAsset", "ModelRef", "NodeInstance", "NodeSpec", "PortType",
@@ -64,5 +70,10 @@ __all__ = [
     "encode_text_frame", "ExecutionCache", "estimate_bytes", "Extension",
     "ExtensionManager", "PartnerBackend", "PartnerRegistry", "LocalPartnerAdapter",
     "encode_png16", "decode_png16_meta", "hdr10_metadata", "write_hdr_master",
-    "layout", "render_apng", "render_html", "write_showreel",
+    "layout", "render_apng", "render_html", "write_showreel", "Tensor", "matmul",
+    "linear", "gelu", "layernorm", "conv2d", "scaled_dot_attention",
+    "load_tensor", "tiny_denoiser", "write_tiny_weights", "encode_avi",
+    "encode_y4m", "validate_avi", "validate_y4m", "write_video_container",
+    "MemoryScheduler", "ResidentBlock", "canvas_catalog", "render_canvas",
+    "write_canvas",
 ]

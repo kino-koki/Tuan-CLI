@@ -24,6 +24,7 @@ from .graph import validate_workflow
 from .templates import TemplateLibrary, expand_subgraphs, export_workflow, import_workflow
 from .extensions import ExtensionManager
 from .viz import write_showreel
+from .canvas import canvas_catalog, render_canvas, write_canvas
 from .types import BackendError, Workflow, WorkflowError
 
 
@@ -99,6 +100,22 @@ class MediaEngineProtocol:
                     "stats": self.engine.models.partners.stats()}
         if path == "/cache":
             return self.engine.cache.stats()
+        if path == "/tensor":
+            return {"node_types": [c["class_type"] for c in self.api.object_info()
+                                   if c["category"] == "runtime"],
+                    "weights": self.engine.models.weights.stats(),
+                    "operators": ["matmul", "gelu", "layernorm", "linear",
+                                  "conv2d", "scaled_dot_attention"]}
+        if path == "/memory":
+            return {"stats": {"device": "cpu-process-memory (not GPU VRAM)"},
+                    "weights": self.engine.models.weights.stats(),
+                    "execution_cache": self.engine.cache.stats()}
+        if path == "/canvas":
+            return {"type": "html", "catalog": len(canvas_catalog(self.engine.registry)),
+                    "html": render_canvas(self.engine.registry)}
+        if path == "/capabilities_md":
+            from .capability import capability_markdown
+            return {"type": "markdown", "text": capability_markdown()}
         if path == "/workflow_templates":
             return {"templates": self.templates.catalog(),
                     "mapping": {"tuan-mediaengine": self.templates.names()}}
@@ -151,6 +168,11 @@ class MediaEngineProtocol:
                 raise EngineResponse(404, {"error": "未知 prompt_id: " + pid})
             return write_showreel(self.engine.workdir / "visualize" / pid,
                                   j.wf, self.api.events(pid))
+        if path == "/canvas/export":
+            out = write_canvas(self.engine.workdir / "canvas" / "index.html",
+                               self.engine.registry)
+            return {"path": out["path"], "bytes": out["bytes"],
+                    "catalog": out["catalog"], "sha256": out["sha256"]}
         if path.startswith("/extensions/register"):
             return {"error": "扩展注册仅允许进程内 API", "status": "by-design"}
         if path == "/workflow/diff":
@@ -254,6 +276,9 @@ class MediaEngineProtocol:
             {"method": "GET", "path": "/stats"}, {"method": "GET", "path": "/partners"},
             {"method": "GET", "path": "/cache"}, {"method": "POST", "path": "/cache/save"},
             {"method": "POST", "path": "/visualize"},
+            {"method": "GET", "path": "/tensor"}, {"method": "GET", "path": "/memory"},
+            {"method": "GET", "path": "/canvas"}, {"method": "POST", "path": "/canvas/export"},
+            {"method": "GET", "path": "/capabilities_md"},
         ]
 
 

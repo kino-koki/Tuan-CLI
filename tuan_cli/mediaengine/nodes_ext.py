@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import pixels, audio_codec, mesh_codec, hdr
+from . import pixels, audio_codec, mesh_codec, hdr, tensor, weights, memory_sched, container
 from .backends import BackendContext
 from .nodes import (Clip, Conditioning, Latent, NodeRegistry, NodeSpec,
                     _clip, _cond, _f, _frame, _frames, _i, _latent,
@@ -125,6 +125,24 @@ def _need_backend(r: Dict[str, Any], c: BackendContext, what: str = "真实权�
 
 def _struct(fn: Callable[[Dict[str, Any], BackendContext], Any]) -> Callable[..., Tuple[Any, ...]]:
     return lambda r, c: (fn(r, c),)
+
+
+def _tensor_asset(c: BackendContext, name: str, payload: Dict[str, Any]) -> Tuple[Any, ...]:
+    d = c.workdir / "tensor"; d.mkdir(parents=True, exist_ok=True)
+    pth = d / (name[:40] + ".json")
+    pth.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return (MediaAsset(path=str(pth), kind="json", sha256=pixels.file_sha256(pth),
+                       metadata={"bytes": pth.stat().st_size, "topic": "tensor"}),)
+
+
+def _container_asset(c: BackendContext, name: str,
+                     out: Dict[str, Any]) -> Tuple[Any, ...]:
+    return (MediaAsset(path=out["manifest"], kind="video",
+                       sha256=out["manifest_sha256"],
+                       metadata={"frames": out["frames"], "fps": out["fps"],
+                                 "avi": out["avi"], "y4m": out["y4m"],
+                                 "avi_sha256": out["avi_sha256"],
+                                 "y4m_sha256": out["y4m_sha256"]}),)
 
 
 def _partner_backend(c: BackendContext):
@@ -1057,11 +1075,78 @@ PARTNER: List[Tuple[NodeSpec, Any]] = [
 ]
 
 
+# ---------------------------------------------------------------- 11. 张量 / 内存 / 视频容器 (真计算)
+
+def _manifest_of(c: BackendContext, name: str) -> weights.WeightManifest:
+    if not name:
+        raise BackendError("需要 safetensors 权重文件别名或路径")
+    m = c.models.weights.get(name)
+    if m is not None:
+        return m
+    return weights.parse_safetensors_header(name)
+
+
+RUNTIME: List[Tuple[NodeSpec, Any]] = [
+    _S("tensor_forward", {"weights": P.COMBO, "seed": P.INT, "cfg": P.FLOAT},
+       ("ASSET",), (P.ASSET,),
+       lambda r, c: _tensor_asset(c, "forward_" + _s(r, "weights", "w")[:16],
+           _tensor_forward_result(c, r)),
+       defaults={"weights": "", "seed": 0, "cfg": 7.0}, category="runtime",
+       desc="真读 safetensors 权重并跑 CPU 张量前向 (Linear/GELU/LN/CFG)"),
+    _S("memory_plan", {"weights": P.COMBO, "budget": P.INT},
+       ("ASSET",), (P.ASSET,),
+       lambda r, c: _tensor_asset(c, "memory_" + _s(r, "weights", "w")[:16],
+           _memory_plan_result(c, r)),
+       defaults={"weights": "", "budget": 4096}, category="runtime",
+       desc="真字节预算 LRU 卸载 / prefetch / 从文件重载"),
+    _S("video_container_save", {"video": P.VIDEO, "filename_prefix": P.STRING,
+                                 "fps": P.FLOAT},
+       ("ASSET",), (P.ASSET,),
+       lambda r, c: _container_asset(c, _s(r, "filename_prefix", "video"),
+           container.write_video_container(
+               c.workdir / "containers", list(_clip(r.get("video")).frames),
+               prefix=_s(r, "filename_prefix", "video")[:32], fps=_f(r, "fps", 8.0))),
+       defaults={"filename_prefix": "video", "fps": 8.0}, category="output",
+       desc="真 AVI (DIB) + Y4M (I420) 标准容器落盘, 附清单与 sha256"),
+]
+
+
+def _tensor_forward_result(c: BackendContext, r: Dict[str, Any]) -> Dict[str, Any]:
+    m = _manifest_of(c, _s(r, "weights"))
+    dim = 8
+    for t in m.tensors:
+        if t.name.endswith("in.weight"):
+            dim = t.shape[0]
+            break
+    x = tensor.from_list([((i * 3 + _i(r, "seed", 0) * 7) % 11 - 5) / 10
+                          for i in range(dim)], 1, dim)
+    y = tensor.tiny_denoiser(x, m, cfg=_f(r, "cfg", 7.0))
+    w = tensor.load_tensor(m, "denoiser.in.weight")
+    return {"topic": "cpu-tensor-forward", "manifest": m.path,
+            "weights_tensor": w.to_dict(), "input": x.to_dict(),
+            "output": y.to_dict(), "cfg": _f(r, "cfg", 7.0),
+            "operators": ["matmul", "gelu", "layernorm", "linear", "cfg-residual"],
+            "device": "cpu", "note": "自研小规模 CPU 张量运行时, 非 UNet/CLIP/VAE"}
+
+
+def _memory_plan_result(c: BackendContext, r: Dict[str, Any]) -> Dict[str, Any]:
+    m = _manifest_of(c, _s(r, "weights"))
+    sched = memory_sched.MemoryScheduler(m, budget_bytes=_i(r, "budget", 4096))
+    names = [t.name for t in m.tensors]
+    half = max(1, len(names) // 2)
+    plan = [names[:half], names[half:], names]
+    res = sched.execute_plan(plan)
+    return {"topic": "memory-scheduling", "manifest": m.path,
+            "plan_steps": len(plan), "stats": res["stats"],
+            "trace": res["trace"][:80], "resident": sched.resident(),
+            "device": "cpu-process-memory (not GPU VRAM)"}
+
+
 # ---------------------------------------------------------------- 汇总
 
 SPECS_EXT: List[Tuple[NodeSpec, Any]] = (
     LOADERS + CONDITIONING + LATENT + SAMPLING + IMAGE + MASK + VIDEO_EXT
-    + AUDIO_3D + MODEL_OPS + MATH + PRIMITIVES + PARTNER
+    + AUDIO_3D + MODEL_OPS + MATH + PRIMITIVES + PARTNER + RUNTIME
 )
 
 EXT_NODE_TYPES: Tuple[str, ...] = tuple(s.ntype for s, _ in SPECS_EXT)

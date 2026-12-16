@@ -28,6 +28,10 @@ ENGINE_LAYER: List[Dict[str, str]] = [
     {"item": "稀疏注意力 (供应商/设备无关) 策略", "status": "aligned"},
     {"item": "显存预算 / 权重流式加载 / 卸载策略", "status": "structural"},
     {"item": "真实 GPU 显存调度与张量卸载", "status": "slot"},
+    {"item": "CPU 权重块字节预算调度 (prefetch / LRU 卸载 / 真重载)", "status": "aligned"},
+    {"item": "自研 CPU 张量运行时 (safetensors 真装载 + 6 算子前向)", "status": "aligned"},
+    {"item": "self-contained 可编辑节点图画布 (拖拽/连线/参数/导入导出)", "status": "aligned"},
+    {"item": "标准视频容器 (AVI DIB + Y4M I420) 真写出与校验", "status": "aligned"},
     {"item": "执行缓存 LRU 字节预算淘汰 / 持久化 / 命中统计", "status": "aligned"},
     {"item": "可插拔 InferenceBackend 协议与 caps 协商自检", "status": "aligned"},
     {"item": "扩展管理 (节点/模板/后端/路由 注册与自检)", "status": "aligned"},
@@ -49,12 +53,12 @@ NODE_LAYER: List[Dict[str, str]] = [
     {"item": "audio (PCM16 合成/拼接/裁剪/音量/淡入淡出/WAV 编解码)", "status": "aligned"},
     {"item": "3D (结构/glTF 2.0 GLB 真实导出与校验)", "status": "aligned"},
     {"item": "HDR10 静态元数据 + 16-bit PNG 帧母版 (BT.2020/HLG/PQ)", "status": "aligned"},
-    {"item": "10-bit HEVC/HLG 视频流编码", "status": "slot"},
+    {"item": "10-bit HEVC/HLG 压缩视频流编码", "status": "slot"},
     {"item": "model merge / LoRA 栈 / 量化 / 编译缓存 / 注意力后端", "status": "structural"},
     {"item": "primitives / math / 类型转换", "status": "aligned"},
     {"item": "API partner nodes 可插拔协议 + 本地确定性适配器 (8 类能力)", "status": "aligned"},
     {"item": "真实 sigma 调度 / CFG 概率流逐步去噪 (纯 Python 真迭代)", "status": "aligned"},
-    {"item": "UNet / CLIP / VAE 权重张量推理", "status": "slot"},
+    {"item": "UNet / CLIP / VAE 规模权重张量推理", "status": "slot"},
 ]
 
 SERVICE_LAYER: List[Dict[str, str]] = [
@@ -67,6 +71,7 @@ SERVICE_LAYER: List[Dict[str, str]] = [
     {"item": "/template/{name}/submit /queue/batch /capabilities", "status": "aligned"},
     {"item": "WebSocket 长连接服务端 (RFC6455 + 引擎事件真实广播)", "status": "aligned"},
     {"item": "/stats /partners /cache /visualize 与扩展路由登记", "status": "aligned"},
+    {"item": "/tensor /memory /canvas /canvas/export /capabilities_md", "status": "aligned"},
     {"item": "Vue Nodes 2.0 画布渲染 / 自定义节点 JS 扩展", "status": "external"},
 ]
 
@@ -114,6 +119,9 @@ def capability_matrix() -> Dict[str, Any]:
             "采样层执行真实数值迭代, 但分数函数不是训练好的 UNet, 不宣称等价画质",
             "合作节点默认走本地确定性适配器, 不是 Bria/ElevenLabs/云 LLM 的真实调用",
             "16-bit PNG 静态 HDR 母版不是 10-bit HEVC 视频流编码",
+            "CPU 张量运行时与内存调度运行在进程内存, 不是 CUDA/ROCm 显存分配",
+            "AVI/Y4M 为未压缩帧容器, 不是 HLG/PQ 压缩视频流",
+            "画布为自研单文件 HTML, 不复用 ComfyUI Vue Nodes 2.0 前端代码",
             "不启动、不连接、不桥接任何 ComfyUI 进程或端口",
         ],
     }
