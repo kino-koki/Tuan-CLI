@@ -8,29 +8,16 @@
 > **安全是优先项，不是可选项**；同时**不拿「打扰」冒充安全**。
 >
 > - **安全优先**：危险命令在**执行前**被拦（影响半径预览 → 硬红线 → 多阶段确认才放行）。**结构化文件写/编辑**进快照账本，`/undo` 可回滚；注意账本是 **best-effort**：经 shell 跑的任意副作用（如 `rm -rf build`）不做字节快照、**不可** `/undo`，且只保留最近 200 条记录（更老的会被淘汰、不可撤销）。
-> - **安全语义**：YOLO/`--yolo` 会自动批准通常需要确认的操作，但**不会**绕过硬红线。`--isolation` 仍是引擎/进程级隔离，**不是**系统级沙箱，也不能替代命令审批。真正的 OS 强制面是 **`claude-codex-fused`** 后端（`SandboxManager` → `FusedKernel` → `bwrap-hardened`）：把 Claude 的权限/域名轴与 Codex 的 FS/网络轴合成一份计划，交给内核原语强制执行；宿主内核没给的能力一律如实标注、fail-closed，绝不拿名字冒充（见[内核强制沙箱](#内核强制沙箱claude-code--codex-融合)）。
+> - **安全语义**：YOLO/`--yolo` 会自动批准通常需要确认的操作，但**不会**绕过硬红线。`--isolation` 提供引擎/进程级隔离，以减小影响半径并限制故障影响；它不是完整的系统级沙箱，也不能替代命令审批。
 > - **保留开发体验**：文件读写、`git` 常规操作、跑测试、lint 等良性开发命令由模式引擎判定为 `none` —— **零确认、零拦截**（`safety_engine.is_benign_dev_command`）。**包管理不再算在这里**：`pip/npm/cargo install` 会在安装期以你的权限执行维护者代码，这正是模式库最容易漏的形状，所以改由效应层接管 —— 人点头一次，或进真隔离域执行，不再静默裸跑（见 `docs/effects.md`）。
 > - **可复现的度量**：我们的目标是「危险命令少放行、良性命令少打扰」，数字**必须由第三方可复现**，不卖无法验证的绝对承诺。内部基准见 [`bench/`](bench/README.md)：1 万条 bash/通用对抗样本 + 5 千条 PowerShell 对抗样本 + 2497 个手工绕过载荷（含灾难后果级断言）。**一条命令 `tuan safe bench` 全程本地复现**（不依赖网络与模型），`tuan safe report` 生成自包含 HTML 安全报告。历史快照（2026-10-25，非当前结论）与权威存档见 `bench/security-bench.json`；当前结论请以本地 `tuan safe bench` 重跑为准，其中刻意保留了一些 fail-closed 的保守升级（如 `nc` 端口探测、`tar|ssh` 外传形态）。
 > - **生态互操作**：不重复造生态，把 Claude Code / Hermes Agent 在本机积累的技能、命名 Agent、记忆、SOUL 人格与 MCP 配置**直接拿来用**（`tuan ecosystem`，一条命令双向搬运）；反向用 MCP 把自己挂进它们（`tuan ecosystem link`）——一个 Harness，三个生态的积累共用。
 
-<!-- public-posture:network-default -->
-> **联网默认值，直说：** 出站连接**默认拒绝**（`sandbox.resource.deny_network_by_default=true`）。需要旧行为可设一次性迁移开关 `sandbox.resource.legacy_network_allow=true`（带弃用警告）。`tuan Internet` / TUI `/Internet` 可显式开启，`tuan doctor --compact` 查看生效姿态。
-
 **语言/Language:** [English](README.md) · **简体中文** · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
-**翻牌子前先看：** [SECURITY.md](SECURITY.md)（威胁模型）· [CHANGELOG.md](CHANGELOG.md)（版本纪律）· [ARCHITECTURE.md](ARCHITECTURE.md)（架构）· [docs/kernel-guard.md](docs/kernel-guard.md)（内核强制层）· [docs/fused-sandbox.md](docs/fused-sandbox.md)（融合双轴与证据）· [docs/parity-sandbox.md](docs/parity-sandbox.md)（对标矩阵与剩余差距）· `tuan models list-providers`
+**翻牌子前先看：** [SECURITY.md](SECURITY.md)（威胁模型）· [CHANGELOG.md](CHANGELOG.md)（版本纪律）· [ARCHITECTURE.md](ARCHITECTURE.md)（架构）· `tuan models list-providers`
 
 ---
-
-## 这一版的手感
-
-暖纸底、橄榄墨、一点青柠——终端里也可以有脾气，但把底牌摊给你看。
-
-- **边界看得见**：命令响之前先看影响半径，真正的墙由内核强制层落地，`tuan doctor --compact` 直说生效的是哪个后端。绝不拿「多打扰你几次」冒充安全。
-- **三个上游，一张六边形**：Hermes Agent、OpenCode、Codex CLI 的最新本事融成六个能力面，`tuan hexagon` 一眼看出哪面还短；凡是做了等价替代而非照搬上游运行时的地方，边界逐条写明，不藏在绿勾后面。
-- **诚实得有点倔**：`/undo` 真能救回结构化写入；shell 副作用、已经 push 出去的后果，老老实实标「撤不回」，不悄悄许诺。这里的每个数字都能用脚本复算，不是口号。
-
-说到底就一句话：会思考的钥匙、能怎么跑的钥匙，都攥在你手里。
 
 ## 一句话
 
@@ -45,16 +32,48 @@
 | 它给的 | 细节 |
 |---|---|
 | 🛡️ **安全优先** | 四道闸：静态评分、影响半径评分下限、YOLO 红线兜底、快照账本 `/undo` 回滚（best-effort，覆盖结构化写操作） |
-| 🔒 **内核强制沙箱** | `claude-codex-fused`：Claude 权限/域名轴 + Codex FS/网络轴单一编译点；namespaces、seccomp-bpf（拒绝集 + `socket(domain)` + clone JSET）、Landlock、caps、rlimits、只读根、密钥遮蔽，每层在沙箱内自检，`enforced` 只认内核证据（见 `docs/kernel-guard.md`） |
-| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、98 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
+| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、97 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
 | 🔌 **模型无关** | 63 家供应商 + 本地 Ollama + 运行时热切换 + 自动路由（`router.*`） |
 | 🧠 **三种主循环** | ReAct / Planner-Execute / DevLoop，可插拔，"同一个内核跑不同的思考节奏" |
+| 🖥️ **Computer Use（CUA 升级层）** | 模型无关的桌面操作：自动视觉/纯文本路由、编号文本观测、流式抢占、音视频统一 token 时间轴、epoch 竞态守卫 —— [见下方章节](#computer-use--cua-升级层) |
 | 🔧 **插件容器** | `@plugin` 一行声明，服务注册表、append-only 事件总线、hook 中间件 |
 | 🗂️ **记忆** | SQLite FTS5 + 会话事件流；三层记忆、`/undo`、checkpoint、replay、Trajectory 导出 |
 | 🧩 **生态** | MCP + ACP + **Claude Code / Hermes Agent 互操作**：技能 / 命名 Agent / 记忆 / SOUL / MCP 配置三方双向搬运（`tuan ecosystem`），彼此开箱即用 |
 | 🤝 **Agent-of-Agents** | 一条 WebSocket 统管本机所有编码 Agent：Claude Code / Codex / Hermes / DeepSeek Harness / Kimi Code，按 `mode` + 健康度自动择优路由；运行态"委派不搬家" |
 | 🌍 **十种语言** | 默认简体中文，界面随机给你换语种，接口也本地化 |
 | 🐍 **纯 Python** | 大面积 `.py` 实现，MIT，想怎么啃怎么啃 |
+
+---
+
+## Computer Use · CUA 升级层
+
+`tuan_cli/tools/cua/` 是一套 **harness 侧**的桌面操作层，延续本项目一贯的拆分：模型负责想，harness 负责让想法安全可控地落地。**模型无关、纯文本优先** —— 没有视觉能力的模型也能操作桌面；只有模型确实证明了自己能看图，才会给它送图。
+
+**自动能力适配**：`auto` 模式下先生成一张**纯白背景上的蓝色方形**校准图，要求所选模型说全形状、颜色、背景三个特征；矛盾回答、"看不到图片"、超时、端点异常一律 fail-closed 回纯文本，连续两轮稳定命中才开启视觉路线。结果按 `(endpoint, model)` 分级 TTL 缓存；热切模型只精准失效对应 key，不影响同进程其他 agent。
+
+**纯文本是真路线，不是降级标签**：AX / DOM / OCR 项编号成 `[2] TreeTarget (window) @ (550, 320)`，文本模型只输出 `#2`，harness 解析成坐标再送进既有安全闸门；prompt 注入与编号解析共用同一视图快照（带内容指纹），观测不足直接拒绝出点击，全程零图像 token。
+
+**实时闭环靠工程做出来**：连续帧 → 帧差门控 / 瞬时弹窗 / 运动跟踪 / 事件驱动定位；PCM16 → 20ms audio token + 能量 VAD；音频与视频 token 合并到**同一时间轴**（对齐对可验证），统一载荷只含 token 元数据与文本、零像素。partial 增量意图可话没说完就短路固定命令；生成中插话在 chunk 边界作废旧 generator 并续跑新计划（**用户输入优先于智能体输入**）。四套队列带幂等、epoch 竞态守卫、取消与背压；6px 鼠标接管、双击 Esc、键盘钩子挂同一打断控制器，在途旧指令作废。
+
+**安全是接线不是提示词**：硬红线、阻断时 command-aware 安全替代、两级激活探针、影响半径回顾、事后动作账本（与实时闸门共用 `PolicyEngine`，并和 `RuntimeReport.trace` 逐项交叉校验，含篡改负例）；预算耗尽做**完整接线降级**而非只返回字符串。
+
+一条命令本地全复现（无云端模型、无外网）：
+
+```bash
+bash scripts/cua_ci.sh          # 16 步等价 CI（自动保障 Xvfb 显示）
+python3 -m cua.cli --adaptive-smoke      # 双模型不同路由
+python3 -m cua.cli --voice-drill          # 语音短路 + 生成中抢占
+python3 -m cua.cli --budget-drill         # 真实送图 → 耗尽 → 降级
+python3 -m cua.cli --action-ledger-drill  # 五路径 + trace 交叉校验负例
+python3 -m cua.cli --skydive-benchmark    # 可复现对标（明确标注口径）
+python3 scripts/readme_cua_numbers.py --check   # README 宣称与代码真值一致
+```
+
+README 里的 CUA 数字块由 `scripts/readme_cua_numbers.py` 从代码现场生成并校验，不手写；校验同时覆盖章节锚点与边界口径，防止文档悄悄跑偏。
+
+**边界如实说**：这是 harness 实现，不是模型。`model_native_video` / `model_native_audio` / `internal_activation_access` 仍为 `false`；"视觉"路线不等于 Skydive 那种连续视频跨帧理解。对标基准里所有 `comparisons` 项都标 `comparable=False` —— 公开参照数字来自真实桌面 + 真实鼠标事件 + 云端模型，我方是 dry-run 调度开销，**不构成排名**。能确认的超越只在可控性：纯文本路线零图像出口、完全离线、模型热切换、历史有界、动作全程可审计。真机验证使用无 auth 的 Xvfb X11 协议栈，非物理桌面；`.github/workflows/cua-ci.yml` 仍受 workflow scope 限制，由 `scripts/cua_ci.sh` 等效落地。
+
+完整英文说明见 [README.md](README.md#computer-use-the-cua-upgrade-layer)，设计与演练记录见 [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md)、[docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md)、[docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md)。
 
 ---
 
@@ -188,7 +207,8 @@ tuan --print run "你好，一句话介绍你自己"
 
 ---
 
-## 命令行面：97 个核心子命令（含嵌套共 478 个）+ 98 个斜杠命令
+## 命令行面：94 个核心子命令（含嵌套共 459 个）+ 97 个斜杠命令
+
 上手常用的几个：
 
 | 命令 | 干啥 |
@@ -245,79 +265,7 @@ tuan --print run "你好，一句话介绍你自己"
 
 规则优先级恒为 `deny > ask > allow`。要更顺手就用 `tuan safe allow <cmd>` 白名单，而不是一键关安全。
 
-**安全深入文档：**[`docs/effects.md`](docs/effects.md) · [`docs/guard-inheritance.md`](docs/guard-inheritance.md) · [`docs/security-learning.md`](docs/security-learning.md) · [`docs/kernel-guard.md`](docs/kernel-guard.md) · [`docs/fused-sandbox.md`](docs/fused-sandbox.md) · [`docs/parity-sandbox.md`](docs/parity-sandbox.md)
-
----
-
-## 内核强制沙箱：Claude Code × Codex 融合
-
-`--isolation` 仍只是引擎/进程级隔离。真正的 OS 强制面是独立后端
-**`claude-codex-fused`**，它是 `bwrap-hardened` 的唯一执行入口：在**单一编译点**
-（`core/fused_sandbox.py` → `FusedPlan`）同时回答 Claude Code 与 Codex 各自
-关心的两轴——
-
-- **Claude 轴**：权限模式、逐命令域名白名单、审批裁决；
-- **Codex 轴**：FS 模式（`read-only` / `workspace-write`）、网络姿态
-  （`deny-all` / `domain-allowlist` / `full`）。
-
-双轴取最严、只收紧不放宽：`workspace-write + plan` 自动收紧为只读，上层禁网
-时配置写 `network=true` 也开不了网；`disable_sandbox` 必须双轴 unrestricted
-加理由，否则编译期 fail-closed。同一份 `FusedPlan` 同时喂给只读挂载进沙箱的
-`GuardPlan`、bwrap/seccomp/Landlock/rlimits 的 `SandboxProfile`、审批轴与审计
-行，没有第二套真值；L0 硬红线任何轴都绕不过。
-
-| 内核原语 | 落地方式 |
-|---|---|
-| 命名空间 | `bwrap --unshare-all`，user/pid/ipc/uts/net/cgroup/mount + `--new-session` |
-| seccomp-bpf | 自构造 classic BPF：架构校验 → x32/高位 nr 拒绝 → 拒绝集 + 条件 `socket(domain)` 与 `clone(CLONE_NEW*)` JSET → ALLOW |
-| 文件系统 | Landlock 规则集（Codex FS 语义）、`--ro-bind / /`、工作区 ro/bind、tmpfs 覆盖宿主密钥与屏蔽路径、独立 `/proc` 视图 |
-| 能力 / 资源 | `PR_CAPBSET_DROP` + NNP、`CapEff=0`；AS/CPU/NPROC/FSIZE/NOFILE/CORE（CPU rlimit 覆盖 fork 出的孙进程） |
-| 出网 | 禁网轴由 seccomp 整类拒；白名单轴内核只放行 `AF_UNIX`，配 `FD_PASS_DENY` 封 SCM_RIGHTS 传 fd，域名判定交给回环代理 |
-
-**证据不认名字。** 后端名、退出码 0、`Seccomp:2` 都不算数：guard entry 在沙箱
-内按**内核返回值**（errno / CapEff / ns inode / 挂载可写性）逐层自检后才
-exec 用户命令，`enforced` 只由这份报告反推。附加证据层包括
-`plan_integrity`（规范化 sha256，沙箱内重算 + 宿主比对）、
-`deny_syscalls_verified`（逐个声明 syscall 实探针，只认 EPERM/EACCES/ENOSYS）、
-filter 字节跨源 sha256、`exec_domain_verified`（fork+exec 孙进程仍在约束下）、
-`no_self_relaxation`（叠加 ALLOW_ALL filter 也放宽不了原拒绝集、NNP 不可逆、
-capset/ambient 必拒）与 `secrets_hidden`。架构同样是单一真值：BPF 的
-`AUDIT_ARCH` 常量、syscall 编号表、本次进程加载的表必须一致，否则后端不可用；
-aarch64 表由 Linux UAPI 头生成且可逐项复算，4 个 x86 专有 syscall 不补假号。
-
-```bash
-tuan sandbox kernel --json        # 能力矩阵 + 逐层自检证据
-tuan sandbox fused --json         # 融合计划、证实层数、plan digest
-tuan sandbox fused --allowed-domain example.com --json   # 白名单轴
-tuan sandbox exec -- ls           # 走完整 L0–L4 与出网管线执行一条命令
-tuan sandbox escape-test --json   # 沙箱内对抗矩阵（禁网轴）
-tuan sandbox escape-test --allowed-domain example.com --json  # 白名单轴矩阵
-tuan sandbox egress-test --json   # 域名白名单端到端对抗（回环代理）
-tuan doctor --compact             # 生效后端 / 出网姿态 / 审计健康
-```
-
-**以下数字只属于开发机，不是通用承诺。** 本机（Linux x86_64、bwrap 0.6.1、
-内核未编译 `CONFIG_SECURITY_LANDLOCK`、无 `/dev/kvm`）：默认 **18 层证实 /
-49 个拒绝 syscall**，白名单轴 **19 层 / 53**；逃逸对抗禁网轴 **72/72**、
-白名单轴 **74/74** 强制项全阻断、0 信息项；`egress-test` **12/12**；UAPI 表
-**316/316** 一致；39 个安全相关测试文件 **496 passed / 0 failed**。每个数字
-都有上面的复现命令——和 `tuan safe bench` 一样，请本地重跑并引用自己的数。
-
-**如实边界（是宿主能力，不是缺的代码）**
-
-- 本机 Landlock ABI=0：规则构造与自检已实现，换有
-  `CONFIG_SECURITY_LANDLOCK` 的内核会自动启用；这里等价的 FS 保证来自 bwrap
-  挂载层 + FS 轴探针，证据写 `landlock_active=false`，不写「Landlock 已启用」。
-- bwrap 0.6.1 无 `--add-seccomp`，第二张 filter 合并进主 filter；无
-  `/dev/kvm` 与 VMM → MicroVM 档位 `available=False` 且给出可读 reason；
-  macOS Seatbelt 健康检查未在本机验证。
-- **域名判定是用户态回环代理，不是内核 LSM**：沙箱独立 netns 下代理本就
-  不可达，内核层另以 `socket(domain)` 条件 seccomp + `FD_PASS_DENY` 阻断非
-  `AF_UNIX` 直连与 fd 传递。HTTPS CONNECT 隧道内看不到 header，真实凭据
-  注入只覆盖明文 HTTP；无上游时的 502 不算「出网成功」。
-- `/undo` 与审计账本射程不变：shell 副作用、网络请求、远端 push 不在覆盖
-  内。审计写失败的行会按序补写、补写/丢弃分别记账，`verify_integrity` 也
-  新增了 `seq` 严格连续判据。
+**安全深入文档：**[`docs/effects.md`](docs/effects.md) · [`docs/guard-inheritance.md`](docs/guard-inheritance.md) · [`docs/security-learning.md`](docs/security-learning.md)
 
 ---
 

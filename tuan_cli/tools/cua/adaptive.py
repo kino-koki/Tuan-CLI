@@ -100,6 +100,7 @@ def _cap_fields(mode: str, probe: vc.VisionProbeResult,
         "audio_input_gateway": True,
         "streaming_preemption": True,
         "skydive_benchmark": True,
+        "readme_contract_check": True,
     }
 
 def decide(config: Any = None, force: bool = False,

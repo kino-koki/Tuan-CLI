@@ -131,6 +131,9 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "readme/check":
+            from .readme_contract import verify
+            return self._ok(rid, verify().to_dict())
         if m == "audio/gateway":
             g = getattr(self.agent, "audio_gateway", None)
             return self._ok(rid, g.report() if g is not None else {"available": False})

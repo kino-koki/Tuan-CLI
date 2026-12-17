@@ -43,53 +43,55 @@ ensure_display || true
 REAL_DISPLAY="${DISPLAY:-}"
 unset DISPLAY
 export REAL_DISPLAY
-echo "[1/15] 静态门禁"
+echo "[1/16] 静态门禁"
 python3 -m cua.quality_gate tuan_cli/tools/cua --strict
-echo "[2/15] 契约校验"
+echo "[2/16] 契约校验"
 python3 -m cua.cli --contract | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["verify"]["ok"], d; print(d["snapshot"]["version"])'
-echo "[3/15] 单元测试（升级层基线 + v2..v27）"
+echo "[3/16] 单元测试（升级层基线 + v2..v30）"
 python3 -m unittest discover -s tests -p 'test_cua_*.py' -q
-echo "[4/15] 真机测试"
+echo "[4/16] 真机测试"
 if [ "$REAL" = 1 ] && [ -n "${REAL_DISPLAY:-}" ]; then
   DISPLAY="$REAL_DISPLAY" python3 -m unittest tests.test_real_backend -q
 else
   echo "  跳过（无可达显示或 --no-real）"
 fi
-echo "[5/15] 评测与基准"
+echo "[5/16] 评测与基准"
 python3 -m cua.cli --eval > /dev/null
 python3 bench_cua.py > /dev/null 2>&1 || true
-echo "[6/15] 契约兼容演进"
+echo "[6/16] 契约兼容演进"
 python3 -c 'from cua.api_contract import verify_history; assert verify_history()["ok"]'
-echo "[7/15] 混合链路审计与图像出口"
+echo "[7/16] 混合链路审计与图像出口"
 python3 -m cua.cli --hybrid-audit | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["summary"]["image_exits_clean"] or d["summary"]["mode"] is None, d; assert d["contract_history"]["ok"], d'
-echo "[8/15] 纯文本编号路线真机评测"
+echo "[8/16] 纯文本编号路线真机评测"
 if [ "$REAL" = 1 ] && [ -n "${REAL_DISPLAY:-}" ]; then
   DISPLAY="$REAL_DISPLAY" python3 -m cua.cli --text-only-eval | python3 -c \
     'import sys,json; d=json.load(sys.stdin); assert d["success_rate"] == 1.0, d'
 else
   echo "  跳过（无可达显示或 --no-real）"
 fi
-echo "[9/15] 热切换往返演练"
+echo "[9/16] 热切换往返演练"
 python3 -m cua.cli --switch-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["audit_timeline_ordered"] and d["numbered_command_routed"], d'
-echo "[10/15] 预算耗尽真实降级演练"
+echo "[10/16] 预算耗尽真实降级演练"
 python3 -m cua.cli --budget-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["no_image_after_degrade"] and d["audit_ordered"], d'
-echo "[11/15] 多 agent 缓存共存演练"
+echo "[11/16] 多 agent 缓存共存演练"
 python3 -m cua.cli --cache-coexistence | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["checks"]["key_b_preserved"] and d["checks"]["b_no_new_endpoint_calls"], d'
-echo "[12/15] 动作账本演练（多路径命令完整性 + 交叉校验负例）"
+echo "[12/16] 动作账本演练（多路径命令完整性 + 交叉校验负例）"
 python3 -m cua.cli --action-ledger-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["negative"]["detected"] and d["report"]["consistency_violations"] == [], d'
-echo "[13/15] 语音插话优先级演练"
+echo "[13/16] 语音插话优先级演练"
 python3 -m cua.cli --voice-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["evidence"]["override_queued"] and d["evidence"]["shortcut_deferred"], d'
-echo "[14/15] Skydive 对标基准（含口径差异）"
+echo "[14/16] Skydive 对标基准（含口径差异）"
 python3 -m cua.cli --skydive-benchmark | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["iterations"] >= 5 and len(d["dimensions"]) == 5 and d["verdict"] and all(c["comparable"] is False for c in d["comparisons"]), d'
-echo "[15/15] 双模型自动适配 + provider smoke"
+echo "[15/16] README CUA 章节契约校验"
+python3 scripts/readme_cua_numbers.py --check
+echo "[16/16] 双模型自动适配 + provider smoke"
 python3 -m cua.cli --adaptive-smoke | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["routes_differ"], d; print("routes_differ=True")'
 python3 -m cua.cli --provider-smoke > /dev/null

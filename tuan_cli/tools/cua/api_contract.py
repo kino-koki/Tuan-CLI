@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.11"
+CONTRACT_VERSION = "cua-api-1.12"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -28,7 +28,8 @@ MCP_TOOLS = ("cua_observe", "cua_run_task", "cua_act", "cua_stop",
              "cua_vision_bridge", "cua_budget_drill",
              "cua_blocked_alternatives", "cua_cache_coexistence",
              "cua_action_ledger", "cua_action_ledger_drill",
-             "cua_audio_gateway", "cua_voice_drill", "cua_skydive_benchmark")
+             "cua_audio_gateway", "cua_voice_drill", "cua_skydive_benchmark",
+             "cua_readme_check")
 ACP_METHODS = ("initialize", "thread/start", "thread/list", "thread/archive",
                "turn/start", "turn/interrupt", "safety/preview", "status/read",
                "probe/run", "video/tokens", "desktop/eval", "contract/read", "diag/read",
@@ -38,7 +39,8 @@ ACP_METHODS = ("initialize", "thread/start", "thread/list", "thread/archive",
                "vision/bridge", "budget/drill",
                "blocked/alternatives", "cache/coexistence",
                "action/ledger", "action/ledger-drill",
-               "audio/gateway", "voice/drill", "benchmark/skydive")
+               "audio/gateway", "voice/drill", "benchmark/skydive",
+               "readme/check")
 CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--override", "--eval", "--mcp", "--caps", "--contract", "--probe",
              "--video-tokens", "--desktop-eval", "--diag", "--audit", "--config",
@@ -48,7 +50,8 @@ CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--vision-bridge", "--budget-drill",
              "--blocked-alternatives", "--cache-coexistence",
              "--action-ledger", "--action-ledger-drill",
-             "--audio-gateway", "--voice-drill", "--skydive-benchmark")
+             "--audio-gateway", "--voice-drill", "--skydive-benchmark",
+             "--readme-check")
 CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video",
                    "input_inject", "window_tree", "native_ax", "ocr",
                    "audio_capture", "h264_encode", "native_ax_tree",
@@ -69,7 +72,7 @@ CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video
                    "precise_cache_invalidation", "safe_alternatives_on_block",
                    "handle_commands_complete", "post_hoc_action_ledger",
                    "audio_input_gateway", "streaming_preemption",
-                   "skydive_benchmark")
+                   "skydive_benchmark", "readme_contract_check")
 
 @dataclass
 class ContractReport:
@@ -150,6 +153,8 @@ COMPATIBILITY_BASELINES: dict[str, dict] = {
                      "capability_keys": 46},  # +动作账本 +2 能力键
     "cua-api-1.11": {"mcp_tools": 37, "acp_methods": 30, "cli_flags": 35,
                      "capability_keys": 49},  # +音频网关/抢占演练/对标基准
+    "cua-api-1.12": {"mcp_tools": 38, "acp_methods": 31, "cli_flags": 36,
+                     "capability_keys": 50},  # +README 契约校验
 }
 
 def compatibility(old: dict, new: dict | None = None) -> dict:

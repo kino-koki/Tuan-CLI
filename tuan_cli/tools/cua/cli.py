@@ -33,6 +33,8 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--readme-check", action="store_true",
+                    help="校验 README 的 CUA 章节/生成块与代码真值一致")
     ap.add_argument("--skydive-benchmark", action="store_true",
                     help="与 Skydive 公开口径逐项对照的可复现基准（含口径差异说明）")
     ap.add_argument("--voice-drill", action="store_true",
@@ -107,6 +109,11 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.readme_check:
+        from .readme_contract import verify
+        r = verify()
+        print(json.dumps(r.to_dict(), ensure_ascii=False, indent=2))
+        return 0 if r.ok else 1
     if a.skydive_benchmark:
         from .skydive_benchmark import SkydiveBenchmark
         print(json.dumps(SkydiveBenchmark().run().to_dict(),

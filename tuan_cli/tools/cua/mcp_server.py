@@ -70,6 +70,8 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_readme_check", "description": "校验 README 的 CUA 章节/生成数字块是否与代码真值一致",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_audio_gateway", "description": "音频输入网关报告（VAD/统一 token/原生输入钩子）",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_voice_drill", "description": "语音插话优先级端到端演练",
@@ -333,6 +335,9 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_readme_check":
+            from .readme_contract import verify
+            return verify().to_dict()
         if name == "cua_audio_gateway":
             g = getattr(self.agent, "audio_gateway", None)
             return g.report() if g is not None else {"available": False}

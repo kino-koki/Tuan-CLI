@@ -8,14 +8,14 @@
 > **Safety is a priority, not an option** — and **interruption is not a substitute for safety**.
 >
 > - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Structured file writes/edits are journaled in a **best-effort snapshot ledger** for `/undo`; arbitrary shell side effects (e.g. `rm -rf build` run via the shell tool) are **not** byte-snapshotted and cannot be `/undo`-ed, and only the most recent 200 records are retained (older ones are evicted and become non-undoable).
-> - **Safety semantics**: YOLO/`--yolo` automatically approves operations that would normally require confirmation, but does **not** bypass hard redlines. `--isolation` still provides engine/process-level isolation only — it is *not* an OS sandbox and does not replace command approval. The real OS-enforcement path is the **`claude-codex-fused`** backend (`SandboxManager` → `FusedKernel` → `bwrap-hardened`), which compiles Claude's permission/domain axis and Codex's FS/network axis into one plan and enforces it with kernel primitives; see [Kernel-enforced sandbox](#kernel-enforced-sandbox-claude-code--codex-fused). Capabilities that the host kernel does not provide are reported as absent and fail closed, never claimed by name.
+> - **Safety semantics**: YOLO/`--yolo` automatically approves operations that would normally require confirmation, but does **not** bypass hard redlines. `--isolation` provides engine/process-level isolation to reduce blast radius and contain failures; it is *not* a full OS sandbox and does not replace command approval.
 > - **Developer experience preserved**: file reads/writes, routine `git` operations, test runs and linters are scored `none` by the pattern engine — **zero confirmation, zero blocking** (`safety_engine.is_benign_dev_command`). Package installs are deliberately **not** in that bucket: `pip/npm/cargo install` executes maintainer-supplied code at install time with your privileges, which is exactly the shape a pattern library misses. The effects layer therefore gates it — a human confirms once, or a real isolation backend contains it; never a silent bare run (see `docs/effects.md`).
 > - **Reproducible measurements**: our goal is "fewer dangerous commands slip through, fewer benign commands nag," and any number we publish **must be reproducible by a third party** — no unverifiable absolute promises. Benchmarks live in [`bench/`](bench/README.md): 10k adversarial bash/generic samples + 5k PowerShell samples + 2,497 hand-crafted bypass payloads (with consequence-level disaster assertions). **One command, `tuan safe bench`, reproduces everything locally** (no network, no model). Current archive (`bench/security-bench.json`, 2026-11-20, Windows 10 / Python 3.12): bypass matrix 2,497 payloads → **bypass 0 / false positive 3 / disaster-intent classes 100% blocked**. The 10k / 5k-PS / realistic-usage suites **timed out at this machine's 600–900 s per-suite limit** and are recorded as errors in the archive — the older 2026-10 "100% recall" figures came from a different machine and are **not reproducible here today**; treat them as historical, not as current claims. Known false positives are documented per-payload in the archive's `anomalies` (e.g. benign `LD_LIBRARY_PATH=… ./app` env-prefix commands). Per-suite timeouts are tunable via `TUAN_SAFE_BENCH_TIMEOUT`; please re-run locally and cite your own numbers.
 > - **Ecosystem interop**: we don't rebuild ecosystems — we **reuse what Claude Code / Hermes Agent already accumulated** on this machine (skills, named agents, memory, SOUL persona, MCP configs). `tuan ecosystem` moves assets both ways in one command; `tuan ecosystem link` mounts tuan back into them over MCP. One harness, three ecosystems' worth of assets.
 
 **Language:** **English** · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
-**Must-reads:** [SECURITY.md](SECURITY.md) (安全子系统说明) · [.github/SECURITY.md](.github/SECURITY.md) (**漏洞报告渠道**, 请勿公开 Issue) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [docs/README.md](docs/README.md) (文档索引) · [docs/kernel-guard.md](docs/kernel-guard.md) (内核强制层) · [docs/fused-sandbox.md](docs/fused-sandbox.md) (融合双轴与证据) · [docs/parity-sandbox.md](docs/parity-sandbox.md) (对标矩阵与剩余差距) · `tuan models list-providers`
+**Must-reads:** [SECURITY.md](SECURITY.md) (安全子系统说明) · [.github/SECURITY.md](.github/SECURITY.md) (**漏洞报告渠道**, 请勿公开 Issue) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [docs/README.md](docs/README.md) (文档索引) · `tuan models list-providers`
 
 <!-- readme-numbers:begin -->
 <!-- 本块由 `python scripts/readme_numbers.py --emit` 生成；`--check` 与 CI 门禁校验，请勿手改。 -->
@@ -28,21 +28,16 @@
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
-| Core subcommands | 97 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 478 | same parser |
+| Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 459 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
 > **Identity note**: this repository (`kino-koki/Tuan-CLI`) is the only canonical home of the project. The former name `Qingxiaotuan-Agent-CLI` (and the `Qingnai-Technology-kino-koki` owner, now offline) redirects here historically; unrelated same-name repositories are not affiliated. See [PROVENANCE.md](PROVENANCE.md) for history and attribution.
 >
-> **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly. The full old-name → current-name mapping is in [docs/NAMING.md](docs/NAMING.md).
+> **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly.
 >
-<!-- public-posture:network-default -->
-> **Network default, stated plainly:** outbound network is **denied by default** (`sandbox.resource.deny_network_by_default=true` since this hardening round). This is a breaking default change: existing users who need the old behavior can set the one-shot migration switch `sandbox.resource.legacy_network_allow=true` (emits a deprecation warning and will be removed in a later MINOR), or set `deny_network_by_default=false` explicitly. Run `tuan safe baseline strict` for the full strict preset, and `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
->
-> **Data locations (Windows):** downloads go to `D:\tuan downloads` and the default workspace is `D:\tuan workspace` when a writable non-system D: drive exists — tuan does not write to or read from your C: user folders. `tuan storage downloads` shows the posture; `tuan storage clean` clears downloads; `tuan storage auto-clean on` enables the 24h-throttled cleanup. Override the drive with `TUAN_DATA_DRIVE`, or set `TUAN_RESPECT_CWD=1` to keep starting in the current directory. See [docs/data-drive-storage.md](docs/data-drive-storage.md).
->
-> **First run / upgrading:** pick a security posture once (strict / balanced / keep-old-behaviour), or tune each item. Upgrading from an older version gets an explicit prompt explaining the new boundaries — nothing changes silently. No extra runtime, no compilation, no admin step required; `tuan security-setup` re-runs it, `tuan doctor --compact` shows the effective posture. See [docs/first-run-security-setup.md](docs/first-run-security-setup.md).
+> **Network default, stated plainly:** outbound network is **allowed by default** (`sandbox.resource.deny_network_by_default=false`). This project is safety-first about *command blast radius*, not air-gapped out of the box. For a no-egress setup run `tuan safe baseline strict`, or set the flag explicitly. Run `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
 
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
@@ -53,27 +48,6 @@
 - 📱 **Android-ready workbench:** full-width mobile layout aligned to the Claude app skeleton (56dp fixed top bar with centered session title, centered hero, bottom-docked composer with starter chips above and the mode control row below, ~84vw drawer with a bottom "New chat" CTA) — **geometry only, original design language untouched**. Plus a single-row four-color mode switch (chat/sync/auto/yolo, all design tokens), swipe-through particles, top-bar theme toggle, 320dp/landscape support, and survival under denied `localStorage` (strict `file://` / WebView). Generate a self-contained, **agent-free** phone preview with `python scripts/build_mobile_preview.py --output preview.html` — opens directly in mobile Chrome / WeChat, zero network requests; verify three real device viewports + storage-denied case with `scripts/check_mobile_layout.py`.
 
 ---
-
-## What it feels like
-
- Warm paper, olive ink, a flash of lime — a terminal tool with a temper, and a
- conscience that shows its work.
-
-- **The boundary is visible.** Blast-radius preview before a command fires;
-  the real wall comes from the kernel-enforced layer, and `tuan doctor --compact`
-  tells you plainly which backend is actually in force. Interrupting you is
-  never sold as safety.
-- **Three upstreams, one hexagon.** The freshest ideas from Hermes Agent,
-  OpenCode and Codex CLI are fused into six capability faces; `tuan hexagon`
-  shows at a glance whether any face is short. Where we built an equivalent
-  instead of matching a vendor runtime, the boundary is written down, not
-  hidden behind a green checkmark.
-- **Honest to a fault.** `/undo` really rescues structured writes; shell side
-  effects and consequences already pushed out are labelled non-undoable rather
-  than quietly promised back. Every number here is reproducible from a script,
-  not a slogan.
-
-That's the deal: you keep both keys — how it thinks, and how it is allowed to run.
 
 ## TL;DR
 
@@ -88,16 +62,120 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | The thing | Details |
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
-| 🔒 **Kernel-enforced sandbox** | `claude-codex-fused`: one compile point for Claude's permission/domain axis + Codex's FS/network axis; namespaces, seccomp-bpf (denylist + `socket(domain)` + clone JSET), Landlock, caps, rlimits, read-only root, secret masking — every layer self-checked inside the sandbox, `enforced` is derived from kernel evidence only ([docs/kernel-guard.md](docs/kernel-guard.md)) |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 98 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 97 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
+| 🖥️ **Computer use (CUA layer)** | Model-agnostic desktop control: auto vision/text routing, numbered text-only observation, streaming preemption, audio+video token timeline, epoch-guarded actions — [details below](#computer-use-the-cua-upgrade-layer) |
 | 🔧 **Plugin Container** | One-line `@plugin`, service registry, append-only event bus, hook middleware |
 | 🗂️ **Memory** | SQLite FTS5 + session event stream; three-tier memory, `/undo`, checkpoint, replay, Trajectory export |
 | 🧩 **Ecosystem** | MCP + ACP + **Claude Code / Hermes Agent interop**: skills / named agents / memory / SOUL / MCP configs move both ways (`tuan ecosystem`), out-of-the-box |
 | 🤝 **Agent-of-Agents** | One WebSocket, every local agent: Claude Code / Codex / Hermes / DeepSeek Harness / Kimi Code, auto-routed by `mode` + health; "delegate, don't migrate" at runtime |
 | 🌍 **Ten languages** | zh-CN default, native localization of the whole UI |
 | 🐍 **Pure Python** | Large `.py` codebase, MIT-licensed |
+
+---
+
+## Computer use: the CUA upgrade layer
+
+A **harness-side computer-use layer** lives in `tuan_cli/tools/cua/`. It follows the
+same split as the rest of the project: the model decides, the harness makes the
+decision run safely and controllably. It is **model-agnostic and text-first** — a
+model without vision can drive the desktop, and a model with vision is only used
+when it has actually proven it can see.
+
+**Automatic capability routing.** In `auto` mode, before any image is sent, the
+harness generates a calibration image — **a blue square on a plain white
+background** — and asks the selected model to describe shape, color and
+background. All three features must be recognized (Chinese or English), with
+contradictory answers, "I cannot see the image", endpoint errors and timeouts
+rejected. Two consecutive stable passes are required before opening the
+vision route; any failure degrades immediately to text-only. Results are cached
+per `(endpoint, model)` with separate success/failure TTLs, and hot-switching a
+model re-probes it with **keyed** cache invalidation so other agents in the same
+process keep their conclusions. `text_only` and `vision` remain explicit overrides.
+
+**A real text-only route, not a fallback label.** AX / DOM / OCR items are numbered
+into a textual view (`[2] TreeTarget (window) @ (550, 320)`). A text model outputs
+`#2`; the harness resolves it to a coordinate and routes the resulting `click`
+through the existing safety gate. The prompt injection and the reference resolver
+share **one** view snapshot (content signature verifiable), so a changing control
+tree cannot silently mis-target a click. Insufficient observation refuses to issue
+a click rather than guessing coordinates. No image token ever reaches the model on
+this path.
+
+**Real-time loop, built from engineering.** Continuous frames feed a ring buffer,
+frame-diff gating, transient-popup detection, motion tracking and event-driven
+locators. PCM16 audio becomes 20ms audio tokens; an energy VAD produces speech
+start / partial / final events; audio and video tokens merge onto **one timeline**
+with verifiable aligned pairs, and the unified payload carries token metadata and
+text only — zero pixel parts. A partial intent can shortcut a fixed command before
+the sentence ends; mid-generation speech injects through `runtime.override` at a
+chunk boundary, invalidating the old generator and continuing with the new plan
+(**user input takes priority over agent input**). Four queues with idempotency,
+epoch guards, cancellation and backpressure carry input → visual → review →
+action. Native hooks (6px pointer takeover, double-Esc, keyboard) attach to the
+same interrupt controller; epoch bumps invalidate in-flight commands so a late
+click cannot land after the human took the mouse back.
+
+**Safety is wiring, not prompt text.** Every command passes hard redlines,
+command-aware safe alternatives on block, a two-stage activation probe, blast-radius
+review and a post-hoc action ledger that shares the live gate's `PolicyEngine` and
+cross-checks `HandleResult.commands` against `RuntimeReport.trace` (including a
+tampering negative case in the drill). Capability-level blocks also get alternatives:
+structured references, the model-upgrade switch, budget-exhaustion notes and
+task-splitting hints. Visual tasks are bridged to a real video-token payload
+path with explicit runtime budget charging; exhaustion performs a **full wiring
+downgrade** to text-only, preserving the exhausted ledger.
+
+**One command reproduces everything** (local, no cloud model, no network):
+
+```bash
+bash scripts/cua_ci.sh          # 15-step equivalent CI (auto-provisions Xvfb)
+python3 -m cua.cli --adaptive-smoke      # two models, different routes
+python3 -m cua.cli --voice-drill          # partial shortcut + mid-generation preemption
+python3 -m cua.cli --budget-drill         # real vision spend → exhaustion → downgrade
+python3 -m cua.cli --action-ledger-drill  # five paths + trace cross-check negative case
+python3 -m cua.cli --skydive-benchmark    # reproducible comparison with explicit caveats
+```
+
+<!-- readme-cua:begin -->
+<!-- 本块由 `python scripts/readme_cua_numbers.py --emit` 生成；`--check` 与 CI 门禁校验，请勿手改。 -->
+### CUA layer: verified numbers (generated, not hand-written)
+
+| Claim | Value | Source |
+|---|---|---|
+| Contract | `cua-api-1.12` | `cua/api_contract.py` snapshot |
+| cua modules | 61 | `tuan_cli/tools/cua/*.py` |
+| CUA test files | 28 | `tests/test_cua_*.py` |
+| MCP tools | 38 | contract snapshot |
+| ACP methods | 31 | contract snapshot |
+| CLI flags | 36 | contract snapshot |
+| Capability keys | 50 | contract snapshot |
+| CI steps | 16 | `scripts/cua_ci.sh` |
+| Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
+<!-- readme-cua:end -->
+
+**Honest boundaries, stated plainly.** This is a harness implementation, not a
+model. `model_native_video`, `model_native_audio` and
+`internal_activation_access` stay `false`: native audio-token representations,
+continuous-video cross-frame semantics and internal-activation probing belong to
+the model side, and the harness only ships payloads, protocols, alignment tokens
+and pluggable probe interfaces. The "vision" route is **not** a claim of
+Skydive-style continuous closed-loop video understanding. Every item in the
+benchmark's `comparisons` is marked `comparable=False` — the public reference
+figures come from a real desktop with real mouse events and a cloud model, while
+our numbers are dry-run scheduling overhead with local mock providers and scripted
+planners; **they are not a ranking**. What can be claimed is controllability:
+zero image egress on the text route, fully offline operation, model hot-switch,
+keyed cache isolation, bounded history and a fully auditable action trail. Real
+desktop verification uses an unauthenticated Xvfb X11 protocol stack, not a
+physical desktop. `.github/workflows/cua-ci.yml` is still blocked by the token's
+missing `workflow` scope, so `scripts/cua_ci.sh` is the equivalent local entry.
+
+Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
+[docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
+[docs/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/CUA_UPGRADE_VIEW_CONSISTENCY.md),
+[docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---
 
@@ -192,7 +270,8 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 97 core subcommands + 98 slash commands
+## The command surface: 94 core subcommands + 97 slash commands
+
 | Command | What it's for |
 |---|---|
 | `tuan` | Interactive TUI (Kimi Code skin) |
@@ -203,13 +282,13 @@ tuan --print run "Hi, describe yourself in one sentence."
 | `tuan acp` | Run an ACP server so VSCode / Zed / JetBrains can drive you |
 | `tuan ecosystem` | **Ecosystem interop**: `scan` probes Claude Code / Hermes; `import` pulls their skills/agents/memory/SOUL/MCP configs into tuan; `export` pushes back; `link` mounts tuan into them over MCP; `serve` runs the MCP server (see [docs/ecosystem_bridge.md](docs/ecosystem_bridge.md)) |
 | `tuan cron` | Scheduled background tasks |
-| `tuan sandbox kernel / fused / exec / escape-test / egress-test` | Kernel-enforced sandbox: capability matrix + fused plan, one-shot execution through the full chain, and two reproducible adversarial matrices (`--json` for CI) |
 | `tuan doctor [--compact]` | Health check (add `--compact` for context-compaction survival self-check) |
 | `tuan dev codedev ...` | Code-dev subsystem (retrieval / verification / decomposition) |
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
-> The "98 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 98 commands, 21 core + 39 expert tier + 38 additional.
+> The "97 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 97 commands, 20 core + 39 expert tier + 38 additional.
+
 ---
 
 ## Watch videos, reach the web, approve with intent
@@ -284,7 +363,7 @@ The model is a **layered system**, not a single gate — each layer is independe
 
 5. **Consequence verdicts (effects layer)** — a second, orthogonal judgement next to the pattern library: instead of asking "does this look dangerous?", it derives what the command will *touch* (`EXEC/READ/WRITE/DELETE/NET/PERSIST`, including `bash -c` / `python -c` payloads and `find -delete` / `tar -C` / `dd of=` shapes) and rules on the capability, not the spelling. Irreversible out-of-bounds consequences are denied; consequences that *establish future capability* (package installs, cron, credential reads, unparsed input) are either confirmed by a human **or** routed into a real isolation backend — never run bare. Soft risks (writing outside the workspace, egress) only attach advice so the existing confirm chain keeps its single prompt. `tuan safe effects "<cmd>"` reproduces any verdict; see `docs/effects.md`.
 
-6. **System-level sandbox isolation** — `SandboxManager` runs four filter layers (L0 intent / L1 trust / L2 resource / L3 strong isolation); when a dangerous command genuinely needs real isolation and no strong backend (Windows jobobject / Linux landlock / Docker) is present, it **fail-closed denies** rather than silently degrading to a bare run (`sandbox.enforce_required`; `tuan harden status` audits this as a security downgrade). On Linux the strong backend is now **`claude-codex-fused`**: it replaces the "metadata-only" strong-isolation path with real kernel enforcement and a single fusion compile point — see the [dedicated section](#kernel-enforced-sandbox-claude-code--codex-fused).
+6. **System-level sandbox isolation** — `SandboxManager` runs four filter layers (L0 intent / L1 trust / L2 resource / L3 strong isolation); when a dangerous command genuinely needs real isolation and no strong backend (Windows jobobject / Linux landlock / Docker) is present, it **fail-closed denies** rather than silently degrading to a bare run (`sandbox.enforce_required`; `tuan harden status` audits this as a security downgrade).
 
 7. **Subagent guard inheritance (0.5.2)** — a localhost-only approval proxy hands delegated agents (`claude -p`, `codex`, subagents) a `BASH_ENV` + address + token, so **every non-interactive bash command they spawn comes back to Tuan for a verdict**; a denied command does not run (the DEBUG hook exits 1). Model-agnostic (no LLM in the verdict path), fail-closed, 32 in-flight cap (`G-BUSY` → deny). `tuan safe inherit selftest|doctor|audit|run`; see `docs/guard-inheritance.md`.
 
@@ -292,103 +371,7 @@ The model is a **layered system**, not a single gate — each layer is independe
 
 Rules always resolve `deny > ask > allow`. Whitelist with `tuan safe allow <cmd>`; never disable safety to save clicks.
 
-**Security deep-dives:** [`docs/effects.md`](docs/effects.md) · [`docs/guard-inheritance.md`](docs/guard-inheritance.md) · [`docs/security-learning.md`](docs/security-learning.md) · [`docs/kernel-guard.md`](docs/kernel-guard.md) · [`docs/fused-sandbox.md`](docs/fused-sandbox.md) · [`docs/parity-sandbox.md`](docs/parity-sandbox.md)
-
----
-
-## Kernel-enforced sandbox: Claude Code × Codex fused
-
-`--isolation` remains engine/process-level isolation. The real OS-enforcement
-path is a separate backend, **`claude-codex-fused`**, wired as the single
-execution entry of `bwrap-hardened`. It answers the two questions Claude Code
-and Codex ask separately at **one compile point** (`core/fused_sandbox.py` →
-`FusedPlan`):
-
-- **Claude axis** — permission mode, per-command domain allow-list, approval decision.
-- **Codex axis** — FS mode (`read-only` / `workspace-write`), network posture
-  (`deny-all` / `domain-allowlist` / `full`).
-
-The strictest axis always wins and the result can only tighten: `workspace-write
-+ plan` collapses to read-only, an upper-layer network denial overrides
-`network=true`, and `disable_sandbox` needs both axes unrestricted plus a
-reason or compilation fails closed. The same `FusedPlan` feeds the read-only
-`GuardPlan` mounted into the sandbox, the bwrap/seccomp/Landlock/rlimits
-`SandboxProfile`, the approval axis and the audit row — no second source of
-truth. L0 hard redlines are never bypassed by any axis.
-
-**What the kernel actually enforces**
-
-| Primitive | Mechanism |
-|---|---|
-| Namespaces | `bwrap --unshare-all` (user/pid/ipc/uts/net/cgroup/mount), `--new-session`, `--die-with-parent` |
-| seccomp-bpf | self-built classic BPF: arch check → x32/high-nr rejection → denylist + conditional `socket(domain)` and `clone(CLONE_NEW*)` JSET → ALLOW |
-| Filesystem | Landlock ruleset (Codex FS semantics), `--ro-bind / /`, workspace `--ro-bind`/`--bind`, tmpfs overlay for host secrets and blocked paths, independent `/proc` view |
-| Capabilities / rlimits | `PR_CAPBSET_DROP` + `PR_SET_NO_NEW_PRIVS`, `CapEff=0`; AS/CPU/NPROC/FSIZE/NOFILE/CORE (CPU rlimit covers forked grandchildren) |
-| Egress | `deny-all` by seccomp; `domain-allowlist` keeps `AF_UNIX` only in the kernel, with `FD_PASS_DENY` blocking SCM_RIGHTS fd passing and a loopback proxy doing host-name judgements |
-
-**Evidence, not names.** A backend name, a zero exit code or `Seccomp:2` in
-`/proc/self/status` is never enough. The guard entry runs inside the sandbox
-and self-checks each layer against **kernel return values** (errno, CapEff, ns
-inodes, mount writability) before executing the user command; `enforced` is
-derived only from those reports. Added evidence layers: `plan_integrity`
-(normalized sha256 of argv/axes/deny set/required layers, recomputed in the
-sandbox and compared host-side), `deny_syscalls_verified` (every declared
-syscall probed, only `EPERM`/`EACCES`/`ENOSYS` counts), filter-byte cross-source
-sha256, `exec_domain_verified` (fork+exec grandchild still constrained),
-`no_self_relaxation` (overlaying an ALLOW_ALL filter cannot relax the denylist;
-NNP is irreversible; capset/ambient raise denied), and `secrets_hidden`.
-Architecture is a single truth too: the BPF `AUDIT_ARCH` constant, the syscall
-number table and the table this process loaded must match, or the backend is
-unavailable. The `aarch64`/asm-generic table is generated from the Linux UAPI
-header and re-checkable against it; four x86-only syscalls have no fake numbers.
-
-**Reproduce it yourself**
-
-```bash
-tuan sandbox kernel --json          # capability matrix + per-layer evidence
-tuan sandbox fused --json           # fused plan, 18 confirmed layers, plan digest
-tuan sandbox fused --allowed-domain example.com --json   # proxy-only axis
-tuan sandbox exec -- ls             # run one command through the full L0–L4 chain
-tuan sandbox escape-test --json     # in-sandbox adversarial matrix (deny-all)
-tuan sandbox escape-test --allowed-domain example.com --json   # proxy-only matrix
-tuan sandbox egress-test --json     # end-to-end domain allow-list matrix (loopback proxy)
-tuan doctor --compact               # effective backend, network posture, audit health
-```
-
-**Numbers from this machine only, not universal claims.** On the development
-host (Linux x86_64, bwrap 0.6.1, no `CONFIG_SECURITY_LANDLOCK`, no `/dev/kvm`):
-default **18 confirmed layers / 49 denied syscalls**, allow-list axis **19
-layers / 53**; escape matrix **72/72** (deny-all) and **74/74** (proxy-only)
-forced cases blocked with 0 informational cases; `egress-test` **12/12**; UAPI
-table **316/316** consistent; **496 passed / 0 failed** across 39
-security-related test files. Every figure has a command above that re-runs it —
-as with `tuan safe bench`, please run locally and cite your own numbers. The
-full capability/evidence descriptions, including what could not be verified
-here, are in [`docs/kernel-guard.md`](docs/kernel-guard.md),
-[`docs/fused-sandbox.md`](docs/fused-sandbox.md) and
-[`docs/parity-sandbox.md`](docs/parity-sandbox.md).
-
-**Honest boundaries (they are capabilities of the host, not missing code)**
-
-- Landlock ABI=0 on this kernel: rule construction and self-check are
-  implemented and activate automatically on a kernel with
-  `CONFIG_SECURITY_LANDLOCK`; here the equivalent FS guarantees come from
-  bwrap mount flags + the FS-axis probe. Evidence says
-  `landlock_active=false`, not "Landlock active".
-- bwrap 0.6.1 has no `--add-seccomp`: the second filter is merged into the
-  primary one. No `/dev/kvm` and no VMM → the MicroVM tier stays
-  `available=False` with a readable reason; macOS Seatbelt healthcheck has not
-  been validated on this host.
-- Domain **judgement** is a user-space loopback proxy, **not a kernel LSM**.
-  Inside the sandbox's independent netns the proxy is unreachable; the kernel
-  layer separately forbids non-`AF_UNIX` sockets and fd passing. After an HTTPS
-  CONNECT tunnel the proxy cannot see headers, so credential injection covers
-  plain HTTP only; a `502` from a missing upstream is never reported as a
-  successful egress.
-- `/undo` and the audit ledger are unchanged in scope: shell side effects,
-  network requests and remote pushes are outside their reach. Audit write
-  failures are queued for ordered replay with separate replay/drop counters,
-  and `verify_integrity` now also enforces strict `seq` continuity.
+**Security deep-dives:** [`docs/effects.md`](docs/effects.md) · [`docs/guard-inheritance.md`](docs/guard-inheritance.md) · [`docs/security-learning.md`](docs/security-learning.md)
 
 ---
 

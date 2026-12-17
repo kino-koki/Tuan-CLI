@@ -1251,3 +1251,19 @@ SOFTWARE.
     platform-specific mechanism is reproduced. Items 1-39 remain
     unchanged; all attribution and "no endorsement" statements still
     apply unchanged.
+
+41. CUA upgrade layer v28-v30 (2026-12-17): the computer-use upgrade is now
+    documented directly in README.md (full English section) and
+    README_zh-CN.md (Chinese section), with one entry added to each
+    overview table. ``readme_contract.py`` plus the thin entry
+    ``scripts/readme_cua_numbers.py`` generate and verify the README's
+    CUA numbers block from live code truth (contract snapshot, module and
+    test-file counts, CI step count, and build_agent capabilities), in the
+    same spirit as the upstream readme_numbers.py script. It also verifies
+    section presence, twelve key anchors and honest-boundary wording,
+    so deleting prose (not just numbers) is detected. CLI/MCP/ACP expose
+    the check and the CI gained a README-contract step. These are
+    independent harness-side engineering implementations; no vendor code,
+    model internals, or platform-specific mechanism is reproduced. Items
+    1-40 remain unchanged; all attribution and "no endorsement"
+    statements still apply unchanged.

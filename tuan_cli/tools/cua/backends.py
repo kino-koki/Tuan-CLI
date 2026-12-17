@@ -186,6 +186,7 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "audio_input_gateway": True,
         "streaming_preemption": True,
         "skydive_benchmark": True,
+        "readme_contract_check": True,
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,
