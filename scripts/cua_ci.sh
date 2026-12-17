@@ -36,44 +36,47 @@ ensure_display() {
   return 1
 }
 ensure_display || true
-echo "[1/12] 静态门禁"
+echo "[1/13] 静态门禁"
 python3 -m cua.quality_gate tuan_cli/tools/cua --strict
-echo "[2/12] 契约校验"
+echo "[2/13] 契约校验"
 python3 -m cua.cli --contract | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["verify"]["ok"], d; print(d["snapshot"]["version"])'
-echo "[3/12] 单元测试（升级层基线 + v2..v21）"
+echo "[3/13] 单元测试（升级层基线 + v2..v24）"
 python3 -m unittest discover -s tests -p 'test_cua_*.py' -q
-echo "[4/12] 真机测试"
+echo "[4/13] 真机测试"
 if [ "$REAL" = 1 ] && [ -n "${DISPLAY:-}" ]; then
   python3 -m unittest tests.test_real_backend -q
 else
   echo "  跳过（无 DISPLAY 或 --no-real）"
 fi
-echo "[5/12] 评测与基准"
+echo "[5/13] 评测与基准"
 python3 -m cua.cli --eval > /dev/null
 python3 bench_cua.py > /dev/null 2>&1 || true
-echo "[6/12] 契约兼容演进"
+echo "[6/13] 契约兼容演进"
 python3 -c 'from cua.api_contract import verify_history; assert verify_history()["ok"]'
-echo "[7/12] 混合链路审计与图像出口"
+echo "[7/13] 混合链路审计与图像出口"
 python3 -m cua.cli --hybrid-audit | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["summary"]["image_exits_clean"] or d["summary"]["mode"] is None, d; assert d["contract_history"]["ok"], d'
-echo "[8/12] 纯文本编号路线真机评测"
+echo "[8/13] 纯文本编号路线真机评测"
 if [ "$REAL" = 1 ] && [ -n "${DISPLAY:-}" ]; then
   python3 -m cua.cli --text-only-eval | python3 -c \
     'import sys,json; d=json.load(sys.stdin); assert d["success_rate"] == 1.0, d'
 else
   echo "  跳过（无 DISPLAY 或 --no-real）"
 fi
-echo "[9/12] 热切换往返演练"
+echo "[9/13] 热切换往返演练"
 python3 -m cua.cli --switch-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["audit_timeline_ordered"] and d["numbered_command_routed"], d'
-echo "[10/12] 预算耗尽真实降级演练"
+echo "[10/13] 预算耗尽真实降级演练"
 python3 -m cua.cli --budget-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["no_image_after_degrade"] and d["audit_ordered"], d'
-echo "[11/12] 多 agent 缓存共存演练"
+echo "[11/13] 多 agent 缓存共存演练"
 python3 -m cua.cli --cache-coexistence | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["checks"]["key_b_preserved"] and d["checks"]["b_no_new_endpoint_calls"], d'
-echo "[12/12] 双模型自动适配 + provider smoke"
+echo "[12/13] 动作账本演练（多路径命令完整性 + 交叉校验负例）"
+python3 -m cua.cli --action-ledger-drill | python3 -c \
+  'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["negative"]["detected"] and d["report"]["consistency_violations"] == [], d'
+echo "[13/13] 双模型自动适配 + provider smoke"
 python3 -m cua.cli --adaptive-smoke | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["routes_differ"], d; print("routes_differ=True")'
 python3 -m cua.cli --provider-smoke > /dev/null

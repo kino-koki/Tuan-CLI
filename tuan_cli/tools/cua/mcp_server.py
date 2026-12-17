@@ -70,6 +70,11 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_action_ledger", "description": "事后动作账本与影响半径回顾（与实际闸门同源风险判定）",
+     "inputSchema": {"type": "object", "properties": {
+         "risk": {"type": "string"}}}},
+    {"name": "cua_action_ledger_drill", "description": "动作账本演练（多路径完整性 + 交叉校验负例）",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_blocked_alternatives", "description": "能力级阻断的安全替代方案（结构化指代/模型升级/预算说明）",
      "inputSchema": {"type": "object", "properties": {
          "text": {"type": "string"}, "reason": {"type": "string"}}}},
@@ -321,6 +326,14 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_action_ledger":
+            from .action_ledger import ActionLedger
+            led = ActionLedger(self.agent)
+            risk = str(args.get("risk") or "")
+            return led.by_risk(risk) if risk else led.report()
+        if name == "cua_action_ledger_drill":
+            from .action_ledger_drill import ActionLedgerDrill
+            return ActionLedgerDrill().run().to_dict()
         if name == "cua_blocked_alternatives":
             from .blocked_alternatives import for_agent
             return for_agent(self.agent, str(args.get("text") or ""),

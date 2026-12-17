@@ -37,7 +37,8 @@ class CuaAgent:
                  max_actions: int = 300,
                  bus: Any = None, confirm: Any = None,
                  strict_egress: bool = False, ledger_capacity: int = 200,
-                 probe: Any = None) -> None:
+                 probe: Any = None,
+                 history_capacity: int = 200) -> None:
         self.controller = InterruptController(threshold_px=threshold_px)
         from .bus import EventBus
         self.bus = bus or EventBus()
@@ -58,6 +59,8 @@ class CuaAgent:
         self._legacy_planner = planner
         self.auto_confirm = True
         self.history: list[HandleResult] = []
+        # 与上游 ledger_capacity(200) 同口径：历史有界，避免长驻 agent 无上限增长
+        self.history_capacity = max(1, int(history_capacity))
         self.runtime = Runtime(bus=self.bus, controller=self.controller,
                                perception=self.perception, differ=self.differ,
                                vision=self.vision, gate=self.gate,
@@ -95,21 +98,27 @@ class CuaAgent:
             ctx = self.runtime.observe(reason="planner_context")
             self.runtime.planner = self._adapt_planner(text, ctx)
         rep = self.runtime.handle(text, epoch=epoch)
+        # 真实缺陷修复：commands 此前只覆盖 shortcut 与 vision 两条路径，
+        # planner / 文本编号 / 视觉桥接等流式规划产生的动作全部返回空列表，
+        # 导致上层（MCP/ACP/回放/影响半径）拿不到实际执行的命令。
+        # RuntimeReport.trace 是进入执行器流水线的统一真实来源：一律以它为准。
         cmds = []
-        r = route(text)
-        if r:
-            cmds = list(r.commands)
-        elif rep.path == "vision":
-            for item in rep.trace:
-                c = parse_line(str(item.get("cmd", "")))
-                if c:
-                    cmds.append(c)
+        for item in rep.trace:
+            c = parse_line(str(item.get("cmd", "")))
+            if c:
+                cmds.append(c)
+        if not cmds and rep.path == "shortcut":
+            r = route(text)
+            if r:
+                cmds = list(r.commands)
         path = rep.path
         if rep.reason in ("cannot_locate_conservative_block", "no_planner_configured"):
             path = "blocked"          # 无后端/无规划器即保守拒绝，不做盲点
         out = HandleResult(path, rep, (time.monotonic()-t0)*1000,
                            _detail_of(rep), cmds)
         self.history.append(out)
+        if len(self.history) > self.history_capacity:
+            del self.history[:len(self.history) - self.history_capacity]
         return out
 
     # --- MCP 风格直调 ---
