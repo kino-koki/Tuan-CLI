@@ -140,6 +140,10 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
     a.aligner = __import__('cua.audio_token', fromlist=['AudioVideoAligner']).AudioVideoAligner()
     from .audio_input_gateway import attach as _attach_gateway
     _attach_gateway(a)
+    from .temporal_reasoner import TemporalReasoner
+    TemporalReasoner().attach(a)
+    from .action_effect import EffectVerifier
+    EffectVerifier().attach(a)
     planner = cfg.build_planner()
     if planner: a.planner = planner
     out = caps.as_dict()
@@ -187,6 +191,10 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "streaming_preemption": True,
         "skydive_benchmark": True,
         "readme_contract_check": True,
+        "structural_layers": True,
+        "temporal_reasoning": True,
+        "action_effect_verification": True,
+        "parallel_overlap": True,
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,

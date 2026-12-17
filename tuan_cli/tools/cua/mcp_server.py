@@ -70,6 +70,14 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_structure_check", "description": "项目结构分层契约校验（依赖方向/循环/孤立模块）",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_parallel_drill", "description": "并行重叠演练（四流不等彼此 + 急停竞态守卫）",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_temporal_drill", "description": "跨帧时间推理演练（纯文本模型读结构化时间线）",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_effect_drill", "description": "动作效果校验演练（确认/无变化/升级/strict 重观察）",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_readme_check", "description": "校验 README 的 CUA 章节/生成数字块是否与代码真值一致",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_audio_gateway", "description": "音频输入网关报告（VAD/统一 token/原生输入钩子）",
@@ -335,6 +343,18 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_structure_check":
+            from . import layers
+            return layers.report()
+        if name == "cua_parallel_drill":
+            from .parallel_drill import ParallelDrill
+            return ParallelDrill().run().to_dict()
+        if name == "cua_temporal_drill":
+            from .temporal_drill import TemporalDrill
+            return TemporalDrill().run().to_dict()
+        if name == "cua_effect_drill":
+            from .effect_drill import EffectDrill
+            return EffectDrill().run().to_dict()
         if name == "cua_readme_check":
             from .readme_contract import verify
             return verify().to_dict()

@@ -40,7 +40,7 @@
       "started": false,
       "errors": 0,
       "ready": false,
-      "startup_ms": 1762.9797649997272
+      "startup_ms": 1763.2611590001943
     }
   },
   "ocr": "tesseract",
@@ -66,12 +66,12 @@
     "tasks": 4,
     "passed": 4,
     "rate": 1.0,
-    "p50_ms": 1999.9,
+    "p50_ms": 2101.4,
     "results": [
       {
         "name": "close_default_button",
         "success": true,
-        "latency_ms": 1967.595588000222,
+        "latency_ms": 2101.405409000108,
         "steps": 1,
         "before_nodes": 5,
         "after_nodes": 0,
@@ -80,7 +80,7 @@
       {
         "name": "close_custom_buttons",
         "success": true,
-        "latency_ms": 1953.675167000256,
+        "latency_ms": 2078.397406000022,
         "steps": 1,
         "before_nodes": 6,
         "after_nodes": 0,
@@ -89,7 +89,7 @@
       {
         "name": "selective_close",
         "success": true,
-        "latency_ms": 1999.9143410000215,
+        "latency_ms": 2124.8559690002367,
         "steps": 1,
         "before_nodes": 10,
         "after_nodes": 5,
@@ -98,7 +98,7 @@
       {
         "name": "window_state_preserved",
         "success": true,
-        "latency_ms": 2073.8209430001007,
+        "latency_ms": 2087.7106170000843,
         "steps": 1,
         "before_nodes": 10,
         "after_nodes": 5,

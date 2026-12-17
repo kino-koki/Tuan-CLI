@@ -101,6 +101,10 @@ def _cap_fields(mode: str, probe: vc.VisionProbeResult,
         "streaming_preemption": True,
         "skydive_benchmark": True,
         "readme_contract_check": True,
+        "structural_layers": True,
+        "temporal_reasoning": True,
+        "action_effect_verification": True,
+        "parallel_overlap": True,
     }
 
 def decide(config: Any = None, force: bool = False,

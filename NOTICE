@@ -1267,3 +1267,29 @@ SOFTWARE.
     model internals, or platform-specific mechanism is reproduced. Items
     1-40 remain unchanged; all attribution and "no endorsement"
     statements still apply unchanged.
+
+42. CUA upgrade layer v31-v35 (2026-12-17): ``layers.py`` makes the
+    project structure a machine-verifiable contract (8 layers, full module
+    registration, downward-only module-level imports, no cycles, no
+    isolated or declared-but-missing modules; function-local deferred
+    imports reported separately). Three module-level upward dependencies
+    were genuinely fixed by reordering layers, and the single historical
+    unwired module (``stream_plan``, superseded by runtime._run_stream) is
+    reported as legacy_unwired rather than hidden.
+    ``temporal_reasoner.py`` converts consecutive frames into a pure-text
+    temporal timeline (change centroid, velocity, predicted landing,
+    transient-popup lifetime, stability) injected through
+    runtime.prompt_hooks so text-only models can reason across frames with
+    zero pixel input. ``action_effect.py`` verifies post-action expected
+    effects from hash/count/signature summaries and escalates repeated
+    no-change into re-observe requests; ``parallel_scheduler.py`` runs four
+    real threads (capture/plan/review/action) with the epoch race guard
+    intact. Four drills (structure_check, parallel_drill, temporal_drill,
+    effect_drill) produce evidence chains including negative cases.
+    Cloud branch consolidation merged dependabot PR #5 and #3, synced the
+    results locally, and deleted stale fully-contained branches; PR #1/#2/#4
+    remain open because the token lacks the workflow scope. These are
+    independent harness-side engineering implementations; no vendor code,
+    model internals, or platform-specific mechanism is reproduced. Items
+    1-41 remain unchanged; all attribution and "no endorsement" statements
+    still apply unchanged.

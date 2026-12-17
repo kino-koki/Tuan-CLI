@@ -127,6 +127,33 @@ task-splitting hints. Visual tasks are bridged to a real video-token payload
 path with explicit runtime budget charging; exhaustion performs a **full wiring
 downgrade** to text-only, preserving the exhausted ledger.
 
+**Structural contract, not a folder shuffle.** `layers.py` is the single source
+of truth for the layer structure: 8 layers, every module registered exactly
+once, **module-level imports only allowed downward**, no cycles, no isolated
+modules, no declared-but-missing implementations. Function-local deferred
+imports are reported separately as deliberate runtime wiring rather than
+misreported as cycles. `python3 -m cua.structure_check` enforces it in CI;
+the one historical unwired module (`stream_plan`, replaced by
+`runtime._run_stream`) is reported as `legacy_unwired`, not hidden.
+
+**Closing the real-time gap with harness engineering.** Three additions target
+what was previously model-side only:
+- `temporal_reasoner.py` turns consecutive frames into a **pure-text temporal
+  timeline** (change-region centroid, velocity and predicted landing point,
+  transient-popup lifetime, screen stability) and injects it into the planner
+  prompt — so a **text-only model can reason across frames** with zero pixel
+  input, with the state also written to the audit bus.
+- `action_effect.py` verifies after each action whether the expected change
+  actually occurred (structured-tree / OCR / frame signature), classifies
+  `confirmed / no_change / ambiguous`, escalates repeated no-change into a
+  re-observe request and command-aware suggestions, and shares the real
+  executor/gate path via `runtime.effect_hooks`.
+- `parallel_scheduler.py` runs **four real threads** — capture, planning,
+  review, action — so perception, reasoning, safety and execution no longer
+  wait for each other; the drill proves first action precedes the end of the
+  planning stream, capture advances during generation, and the epoch guard
+  still cancels in-flight actions after an interrupt.
+
 **One command reproduces everything** (local, no cloud model, no network):
 
 ```bash
@@ -136,6 +163,10 @@ python3 -m cua.cli --voice-drill          # partial shortcut + mid-generation pr
 python3 -m cua.cli --budget-drill         # real vision spend → exhaustion → downgrade
 python3 -m cua.cli --action-ledger-drill  # five paths + trace cross-check negative case
 python3 -m cua.cli --skydive-benchmark    # reproducible comparison with explicit caveats
+python3 -m cua.structure_check            # 8-layer dependency contract
+python3 -m cua.cli --temporal-drill        # text-only model reads cross-frame timeline
+python3 -m cua.cli --effect-drill          # action-effect verification + escalation
+python3 -m cua.cli --parallel-drill        # four-stream overlap + interrupt race guard
 ```
 
 <!-- readme-cua:begin -->
@@ -144,14 +175,14 @@ python3 -m cua.cli --skydive-benchmark    # reproducible comparison with explici
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.12` | `cua/api_contract.py` snapshot |
-| cua modules | 61 | `tuan_cli/tools/cua/*.py` |
-| CUA test files | 28 | `tests/test_cua_*.py` |
-| MCP tools | 38 | contract snapshot |
-| ACP methods | 31 | contract snapshot |
-| CLI flags | 36 | contract snapshot |
-| Capability keys | 50 | contract snapshot |
-| CI steps | 16 | `scripts/cua_ci.sh` |
+| Contract | `cua-api-1.13` | `cua/api_contract.py` snapshot |
+| cua modules | 69 | `tuan_cli/tools/cua/*.py` |
+| CUA test files | 29 | `tests/test_cua_*.py` |
+| MCP tools | 42 | contract snapshot |
+| ACP methods | 35 | contract snapshot |
+| CLI flags | 40 | contract snapshot |
+| Capability keys | 54 | contract snapshot |
+| CI steps | 20 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 

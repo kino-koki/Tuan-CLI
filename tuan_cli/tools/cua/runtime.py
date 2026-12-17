@@ -93,6 +93,10 @@ class Runtime:
         self.probe = probe
         # 混合适配钩子：None 时主链路逐字保持旧行为；由 adaptive.apply 挂接
         self.hybrid = None
+        # prompt 钩子：跨帧时间状态等纯文本增强在此注入（不改命令/轨迹语义）
+        self.prompt_hooks: list = []
+        # 效果钩子：动作执行并回灌新观测后调用（只观测/建议，不改轨迹）
+        self.effect_hooks: list = []
         self.stats = {"event_actions": 0, "popups": 0, "injections": 0,
                       "replans": 0, "motion_predictions": 0,
                       "probe_checks": 0, "probe_blocks": 0}
@@ -176,6 +180,9 @@ class Runtime:
         prompt = build_prompt(text, ctx)
         if self.hybrid is not None:
             prompt = self.hybrid.augment_prompt(prompt, ctx)
+        for hook in self.prompt_hooks:
+            try: prompt = hook(prompt)
+            except Exception as ex: diag.record("runtime.prompt_hook", ex)
         chunks = self.planner.stream(prompt, ctx)
         if self.hybrid is not None:
             chunks = self.hybrid.wrap_stream(chunks, ctx)
@@ -261,6 +268,9 @@ class Runtime:
             prompt = build_prompt(text, ctx)
             h = self.hybrid
             if h is not None: prompt = h.augment_prompt(prompt, ctx)
+            for hook in self.prompt_hooks:
+                try: prompt = hook(prompt)
+                except Exception as ex: diag.record("runtime.replan_prompt_hook", ex)
             chunks = self.planner.stream(prompt, ctx)
             return h.wrap_stream(chunks, ctx) if h is not None else chunks
         except Exception:
@@ -345,8 +355,21 @@ class Runtime:
                           "mode": r.mode, "seq": ev.seq})
         # 新画面回灌，验证上一步（事件驱动动作不再触发新一轮观察，防递归）
         if verify:
-            self.observe(reason="post_action_verify")
+            obs = self.observe(reason="post_action_verify")
+            for hook in self.effect_hooks:
+                try: hook(cmd, obs)
+                except Exception as ex: diag.record("runtime.effect_hook", ex)
+            if any(getattr(getattr(h, "__self__", None), "should_reobserve", False)
+                   for h in self.effect_hooks):
+                self._emit_reobserve(ep)
         return False
+
+    def _emit_reobserve(self, ep: int) -> None:
+        """strict 效果校验下，连续无效动作后请求一次真实重新观察。"""
+        from .protocol import Command
+        if len(self.pending_events) < EVENT_ACTION_LIMIT:
+            self.pending_events.append(Command("observe", {}))
+            self.bus.emit("audit", "effect_reobserve_requested", {"epoch": ep})
 
     def override(self, text: str) -> dict:
         """流式中途插话改需求：若在生成中，注入打断由 _run_stream 接管。"""

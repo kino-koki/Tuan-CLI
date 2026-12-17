@@ -57,6 +57,20 @@
 
 **安全是接线不是提示词**：硬红线、阻断时 command-aware 安全替代、两级激活探针、影响半径回顾、事后动作账本（与实时闸门共用 `PolicyEngine`，并和 `RuntimeReport.trace` 逐项交叉校验，含篡改负例）；预算耗尽做**完整接线降级**而非只返回字符串。
 
+**结构契约不是搬文件夹**：`layers.py` 是 8 层结构的单一真值源——每个模块
+必须且只能注册一层，模块级导入只允许向下、无环、无孤立、无"声明了却没实现"；
+函数内延迟导入单独出报告（是刻意的运行时接线，不误判成环）。
+`python3 -m cua.structure_check` 进 CI 门禁；唯一历史遗留死模块
+`stream_plan`（已被 `runtime._run_stream` 取代）如实标 `legacy_unwired`，不藏。
+
+**补齐实时差距的三件工程**：`temporal_reasoner.py` 把连续帧变成**纯文本跨帧
+时间线**（变化区域质心/速度/预测落点、瞬时弹窗生命周期、画面稳定性）注入
+planner prompt，让**纯文本模型也能跨帧推理**且零像素；`action_effect.py`
+逐步核对动作效果（confirmed / no_change / ambiguous），连续无变化升级为
+重新观察请求与安全替代；`parallel_scheduler.py` 用**四个真实线程**让采集、
+规划、审查、执行互不等待，演练证明首动作早于规划流结束、生成中采集持续推进、
+急停后 epoch 守卫仍作废在途动作。
+
 一条命令本地全复现（无云端模型、无外网）：
 
 ```bash
@@ -67,6 +81,10 @@ python3 -m cua.cli --budget-drill         # 真实送图 → 耗尽 → 降级
 python3 -m cua.cli --action-ledger-drill  # 五路径 + trace 交叉校验负例
 python3 -m cua.cli --skydive-benchmark    # 可复现对标（明确标注口径）
 python3 scripts/readme_cua_numbers.py --check   # README 宣称与代码真值一致
+python3 -m cua.structure_check            # 8 层依赖契约
+python3 -m cua.cli --temporal-drill        # 纯文本模型读跨帧时间线
+python3 -m cua.cli --effect-drill          # 动作效果校验与升级
+python3 -m cua.cli --parallel-drill        # 四流重叠 + 急停竞态守卫
 ```
 
 README 里的 CUA 数字块由 `scripts/readme_cua_numbers.py` 从代码现场生成并校验，不手写；校验同时覆盖章节锚点与边界口径，防止文档悄悄跑偏。

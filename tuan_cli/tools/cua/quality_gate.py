@@ -20,7 +20,7 @@ import sys
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-CLI_MODULES = {"cli.py", "quality_gate.py"}
+CLI_MODULES = {"cli.py", "quality_gate.py", "structure_check.py"}
 SECRET_PAT = re.compile(r"(sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|"
                         r"-----BEGIN (RSA |EC )?PRIVATE KEY-----)")
 

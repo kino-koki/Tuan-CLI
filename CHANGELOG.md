@@ -135,6 +135,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CI 扩 16 步并在第 15 步校验 README 宣称与代码真值一致。
 - 顺手修 `cua.cli --readme-check` 重复调用 `verify()` 的无谓开销。
 
+### 新增 · CUA 升级层 v31–v35 完善（结构契约 / 跨帧 / 效果 / 并行）+ 云端分支合并
+- **云端分支收口**：合并 dependabot PR #5（mypy 约束）与 #3
+  （actions/checkout v7），把合并结果同步回本地；删除 4 个已被 main 完全
+  包含、无独立提交的陈旧分支与已合并 PR 的遗留分支。PR #1/#2/#4 因 token
+  缺 `workflow` scope 被 GitHub 规则拒绝合并，如实保留开放状态。
+- **项目结构变成可校验事实**：`layers.py` 定义 8 层注册表（foundation /
+  perception / execution / runtime / adaptation / assembly / drills / entry），
+  AST 提取模块级依赖图（函数内延迟导入单列，不误判成环），校验覆盖完整性、
+  单向依赖、循环、孤立、声明与实现一致。据此**真修**了 3 处模块级反向依赖
+  并重排层序，最终 0 反向依赖、0 环、0 孤立；历史死模块 `stream_plan`
+  单列 `legacy_unwired`。`structure_check.py` 做成一条命令。
+- `temporal_reasoner.py`：连续帧 → 网格帧差 → 质心/速度/预测落点、瞬时弹窗
+  生命周期、稳定性 → **纯文本跨帧时间线**，经 `runtime.prompt_hooks`
+  注入 planner，让无视觉模型也能跨帧推理；状态写审计总线，零像素。
+- `action_effect.py` + `runtime.effect_hooks`：动作后比对观测摘要（只存
+  哈希/计数/签名），confirmed / no_change / ambiguous 分类，连续无变化升级
+  成重新观察请求与安全替代；默认只观测不改轨迹，strict 模式才请求 observe。
+- `parallel_scheduler.py`：四线程真实消费 capture / plan / review / action，
+  命令仍过既有协议、闸门、执行器；演练证明首动作早于规划流结束、生成中
+  采集持续推进、急停后 epoch 守卫作废在途动作。默认不启动后台线程。
+- 四个演练（structure_check / parallel_drill / temporal_drill / effect_drill）
+  全部带证据与负例；契约升至 `cua-api-1.13`（42 工具 / 35 方法 / 40 开关 /
+  54 能力键），CLI/MCP/ACP 新增入口，CI 扩 20 步；README 中英文同步。
+
 ### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
 - `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
   旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入

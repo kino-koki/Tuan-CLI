@@ -33,6 +33,14 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--effect-drill", action="store_true",
+                    help="动作效果校验演练（确认/无变化/升级/strict 重观察）")
+    ap.add_argument("--temporal-drill", action="store_true",
+                    help="跨帧时间推理演练（纯文本模型读结构化时间线）")
+    ap.add_argument("--parallel-drill", action="store_true",
+                    help="并行重叠演练（四流不等彼此 + 急停竞态守卫）")
+    ap.add_argument("--structure-check", action="store_true",
+                    help="项目结构分层契约校验（依赖方向/循环/孤立/覆盖）")
     ap.add_argument("--readme-check", action="store_true",
                     help="校验 README 的 CUA 章节/生成块与代码真值一致")
     ap.add_argument("--skydive-benchmark", action="store_true",
@@ -109,6 +117,23 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.structure_check:
+        from . import structure_check as sc
+        r = sc.report()
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 0 if r["ok"] else 1
+    if a.effect_drill:
+        from .effect_drill import EffectDrill
+        print(json.dumps(EffectDrill().run().to_dict(), ensure_ascii=False, indent=2))
+        return 0
+    if a.temporal_drill:
+        from .temporal_drill import TemporalDrill
+        print(json.dumps(TemporalDrill().run().to_dict(), ensure_ascii=False, indent=2))
+        return 0
+    if a.parallel_drill:
+        from .parallel_drill import ParallelDrill
+        print(json.dumps(ParallelDrill().run().to_dict(), ensure_ascii=False, indent=2))
+        return 0
     if a.readme_check:
         from .readme_contract import verify
         r = verify()

@@ -131,6 +131,18 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "structure/check":
+            from . import layers
+            return self._ok(rid, layers.report())
+        if m == "parallel/drill":
+            from .parallel_drill import ParallelDrill
+            return self._ok(rid, ParallelDrill().run().to_dict())
+        if m == "temporal/drill":
+            from .temporal_drill import TemporalDrill
+            return self._ok(rid, TemporalDrill().run().to_dict())
+        if m == "effect/drill":
+            from .effect_drill import EffectDrill
+            return self._ok(rid, EffectDrill().run().to_dict())
         if m == "readme/check":
             from .readme_contract import verify
             return self._ok(rid, verify().to_dict())
