@@ -131,6 +131,9 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "parallel/main":
+            from .parallel_runtime_drill import ParallelRuntimeDrill
+            return self._ok(rid, ParallelRuntimeDrill().run().to_dict())
         if m == "structure/check":
             from . import layers
             return self._ok(rid, layers.report())

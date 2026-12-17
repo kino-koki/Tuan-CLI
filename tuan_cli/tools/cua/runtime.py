@@ -97,6 +97,9 @@ class Runtime:
         self.prompt_hooks: list = []
         # 效果钩子：动作执行并回灌新观测后调用（只观测/建议，不改轨迹）
         self.effect_hooks: list = []
+        # 并行主链路钩子：None 时逐字保持同步 _run_stream；由 backend 挂接
+        self.parallel = None
+        self._parallel_active = False
         self.stats = {"event_actions": 0, "popups": 0, "injections": 0,
                       "replans": 0, "motion_predictions": 0,
                       "probe_checks": 0, "probe_blocks": 0}
@@ -186,7 +189,14 @@ class Runtime:
         chunks = self.planner.stream(prompt, ctx)
         if self.hybrid is not None:
             chunks = self.hybrid.wrap_stream(chunks, ctx)
-        self._run_stream(chunks, ep, rep, t0)
+        if self.parallel is not None:
+            self._parallel_active = True
+            try:
+                self.parallel.run(chunks, ep, rep, t0)
+            finally:
+                self._parallel_active = False
+        else:
+            self._run_stream(chunks, ep, rep, t0)
         self.preempt.done()
         self._finalize(rep, t0)
         return rep
@@ -373,6 +383,10 @@ class Runtime:
 
     def override(self, text: str) -> dict:
         """流式中途插话改需求：若在生成中，注入打断由 _run_stream 接管。"""
+        if self._parallel_active and self.parallel is not None:
+            self.queues.input.push("override", {"text": text},
+                                   epoch=self.controller.epoch())
+            return self.parallel.preempt(text)
         if self._active_gen is not None:
             self._injected.append(text)
             self.bus.emit("input", "override_queued", {"text": text})

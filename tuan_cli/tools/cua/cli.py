@@ -33,6 +33,8 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--parallel-runtime-drill", action="store_true",
+                    help="并行主链路演练（agent.handle 走四流且与同步路径等价）")
     ap.add_argument("--effect-drill", action="store_true",
                     help="动作效果校验演练（确认/无变化/升级/strict 重观察）")
     ap.add_argument("--temporal-drill", action="store_true",
@@ -122,6 +124,11 @@ def main(argv=None) -> int:
         r = sc.report()
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0 if r["ok"] else 1
+    if a.parallel_runtime_drill:
+        from .parallel_runtime_drill import ParallelRuntimeDrill
+        print(json.dumps(ParallelRuntimeDrill().run().to_dict(),
+                         ensure_ascii=False, indent=2))
+        return 0
     if a.effect_drill:
         from .effect_drill import EffectDrill
         print(json.dumps(EffectDrill().run().to_dict(), ensure_ascii=False, indent=2))

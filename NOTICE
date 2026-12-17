@@ -1293,3 +1293,25 @@ SOFTWARE.
     model internals, or platform-specific mechanism is reproduced. Items
     1-41 remain unchanged; all attribution and "no endorsement" statements
     still apply unchanged.
+
+43. CUA upgrade layer v36-v38 (2026-12-17): ``parallel_runtime.py`` wires
+    the four-stream scheduler into the real ``Runtime.handle`` main path via
+    a duck-typed ``runtime.parallel`` hook (no upward module-level import);
+    the runtime keeps the synchronous loop byte-for-byte unchanged when the
+    hook is absent. A genuine concurrency defect was fixed: concurrent
+    trace appends could reorder ``done`` before the actions and break
+    HandleResult.commands / action-ledger cross-checks; planning-order
+    sequence numbers now restore the order so synchronous and parallel
+    paths produce equivalent command lists and traces. The scheduler now
+    keeps done/stop/observe out of the executor pipeline and does not
+    masquerade internal re-observation, emergency stop or cancellation as
+    action commands. Effect hooks are wired into the parallel execution
+    stream via an optional effect_sink, and override during a parallel
+    stream bumps the epoch and cancels in-flight actions without claiming
+    automatic replanning. ``parallel_runtime_drill.py`` verifies the main
+    path directly on agent.handle() including overlap, equivalence,
+    audit/ledger/effect wiring, preemption and toggling. These are
+    independent harness-side engineering implementations; no vendor code,
+    model internals, or platform-specific mechanism is reproduced. Items
+    1-42 remain unchanged; all attribution and "no endorsement" statements
+    still apply unchanged.

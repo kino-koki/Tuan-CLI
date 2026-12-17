@@ -105,6 +105,9 @@ def _cap_fields(mode: str, probe: vc.VisionProbeResult,
         "temporal_reasoning": True,
         "action_effect_verification": True,
         "parallel_overlap": True,
+        "parallel_main_path": True,
+        "parallel_main_path_enabled": bool(
+            getattr(getattr(agent, "runtime", None), "parallel", None)),
     }
 
 def decide(config: Any = None, force: bool = False,

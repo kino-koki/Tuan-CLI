@@ -70,6 +70,8 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_parallel_runtime", "description": "并行主链路演练（四流真接进 agent.handle，与同步路径等价）",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_structure_check", "description": "项目结构分层契约校验（依赖方向/循环/孤立模块）",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_parallel_drill", "description": "并行重叠演练（四流不等彼此 + 急停竞态守卫）",
@@ -343,6 +345,9 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_parallel_runtime":
+            from .parallel_runtime_drill import ParallelRuntimeDrill
+            return ParallelRuntimeDrill().run().to_dict()
         if name == "cua_structure_check":
             from . import layers
             return layers.report()

@@ -36,6 +36,8 @@ REQUIRED_ANCHORS = (
     "comparable=False",
     "model_native_video",
     "workflow` scope",
+    "parallel_runtime.py",
+    "agent.handle()",
 )
 
 def _root() -> Path:

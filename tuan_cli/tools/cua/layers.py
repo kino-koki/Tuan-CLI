@@ -46,12 +46,13 @@ LAYERS: dict[int, tuple[str, str, frozenset[str]]] = {
     5: ("assembly", "组装器、审计/评测/基准与共享夹具：被入口层依赖", frozenset({
         "backends", "hybrid_audit", "action_ledger", "eval_harness",
         "desktop_eval", "text_only_eval", "skydive_benchmark",
-        "readme_contract", "adaptive_smoke",
+        "readme_contract", "adaptive_smoke", "parallel_runtime",
     })),
     6: ("drills", "一键演练与 smoke：组合真实对象产出证据链", frozenset({
         "provider_smoke", "budget_drill", "switch_drill",
         "cache_coexistence_drill", "action_ledger_drill",
         "voice_preemption_drill", "structure_check", "parallel_drill",
+        "parallel_runtime_drill",
         "temporal_drill", "effect_drill", "layers",
     })),
     7: ("entry", "对外入口与协议网关（最高层，可依赖所有下层）", frozenset({

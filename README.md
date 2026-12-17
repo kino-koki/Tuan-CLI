@@ -127,6 +127,22 @@ task-splitting hints. Visual tasks are bridged to a real video-token payload
 path with explicit runtime budget charging; exhaustion performs a **full wiring
 downgrade** to text-only, preserving the exhausted ledger.
 
+**Parallel is the main path, not just a drill.** `parallel_runtime.py` wires
+the four-stream scheduler into `Runtime.handle` via the `runtime.parallel`
+hook (the runtime layer does not import upward): `agent.handle()` consumes
+planner chunks on capture / plan / review / action threads, while the same
+prompt hooks, hybrid stream wrapper, safety gate, executor, effect hooks and
+`run_complete` audit stay in place. The adapter restores **planning order** on
+the concurrent trace, so `HandleResult.commands`, the post-hoc action ledger
+and `RuntimeReport.trace` are byte-for-byte equivalent to the synchronous
+path — `parallel_runtime_drill` proves it on `agent.handle()` directly
+(first action 51ms vs planning end 306ms, 28 captures during generation,
+equivalent command lists, zero ledger violations). User override during a
+parallel stream bumps the epoch and cancels in-flight actions; it explicitly
+does **not** auto-replan (a new `handle` is required). Enabled via
+`config.parallel_mode` / `enable()`; with the hook absent, the old loop is
+byte-for-byte unchanged.
+
 **Structural contract, not a folder shuffle.** `layers.py` is the single source
 of truth for the layer structure: 8 layers, every module registered exactly
 once, **module-level imports only allowed downward**, no cycles, no isolated
@@ -167,6 +183,7 @@ python3 -m cua.structure_check            # 8-layer dependency contract
 python3 -m cua.cli --temporal-drill        # text-only model reads cross-frame timeline
 python3 -m cua.cli --effect-drill          # action-effect verification + escalation
 python3 -m cua.cli --parallel-drill        # four-stream overlap + interrupt race guard
+python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync equivalence
 ```
 
 <!-- readme-cua:begin -->
@@ -175,14 +192,14 @@ python3 -m cua.cli --parallel-drill        # four-stream overlap + interrupt rac
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.13` | `cua/api_contract.py` snapshot |
-| cua modules | 69 | `tuan_cli/tools/cua/*.py` |
-| CUA test files | 29 | `tests/test_cua_*.py` |
-| MCP tools | 42 | contract snapshot |
-| ACP methods | 35 | contract snapshot |
-| CLI flags | 40 | contract snapshot |
-| Capability keys | 54 | contract snapshot |
-| CI steps | 20 | `scripts/cua_ci.sh` |
+| Contract | `cua-api-1.14` | `cua/api_contract.py` snapshot |
+| cua modules | 71 | `tuan_cli/tools/cua/*.py` |
+| CUA test files | 30 | `tests/test_cua_*.py` |
+| MCP tools | 43 | contract snapshot |
+| ACP methods | 36 | contract snapshot |
+| CLI flags | 41 | contract snapshot |
+| Capability keys | 56 | contract snapshot |
+| CI steps | 22 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 

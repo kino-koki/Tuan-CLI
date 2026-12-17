@@ -144,6 +144,10 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
     TemporalReasoner().attach(a)
     from .action_effect import EffectVerifier
     EffectVerifier().attach(a)
+    from .parallel_runtime import ParallelRuntime
+    pr = ParallelRuntime(a).attach(a)
+    if bool(getattr(config, "parallel_mode", False)):
+        pr.enable()
     planner = cfg.build_planner()
     if planner: a.planner = planner
     out = caps.as_dict()
@@ -195,6 +199,9 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "temporal_reasoning": True,
         "action_effect_verification": True,
         "parallel_overlap": True,
+        "parallel_main_path": True,
+        "parallel_main_path_enabled": bool(
+            getattr(getattr(a, "runtime", None), "parallel", None)),
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,

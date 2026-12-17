@@ -159,6 +159,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   全部带证据与负例；契约升至 `cua-api-1.13`（42 工具 / 35 方法 / 40 开关 /
   54 能力键），CLI/MCP/ACP 新增入口，CI 扩 20 步；README 中英文同步。
 
+### 新增 · CUA 升级层 v36–v38 完善（并行主链路真接线）
+- **修最后一处"有演练没接线"**：`ParallelScheduler` 此前只在
+  `parallel_drill` 中跑，真实 `agent.handle()` 仍走同步 `_run_stream`。
+  `parallel_runtime.py` 经 `runtime.parallel` 鸭子钩子接进主链路（runtime
+  层不 import 高层），`Runtime.handle` 的流式规划路径在钩子存在时改用四线程
+  消费；prompt 钩子、hybrid.wrap_stream、安全闸门、执行器、效果钩子与
+  `run_complete` 审计全部沿用。默认关闭，旧链路逐字不变。
+- **真修并发顺序错乱**：四线程并发追加 trace 会把 `done` 排到第一条，破坏
+  `HandleResult.commands` 顺序与动作账本交叉校验。现给规划命令编号，输出
+  按规划序号还原；同步/并行两条路径的命令列表与 trace **逐项同序等价**。
+- 并行调度器补齐主链路语义：`done` / `stop` / `observe` 不进执行器流水线，
+  内部重观察/急停/作废不冒充动作命令；`rep.commands` 按解析命令行数计数，
+  与同步 `_step` 口径一致。效果钩子经 `effect_sink` 真接入并行执行流。
+- 并行流中 `runtime.override` 走 `ParallelRuntime.preempt`：推进 epoch、作废
+  在途动作、发审计，**明确不自动 replan**（与同步 MAX_REPLAN_DEPTH 语义
+  不同，报告与 README 均如实标注）。
+- `parallel_runtime_drill.py` 直接对 `agent.handle()` 出证据：首动作 51ms <
+  规划结束 306ms、生成中采集 28 帧、命令等价、动作账本零违规、效果钩子
+  3 次、插话后 epoch 0→1 且作废在途 2 条、启用/关闭可切换。
+- 契约升至 `cua-api-1.14`（43 工具 / 36 方法 / 41 开关 / 56 能力键），
+  CLI/MCP/ACP 新入口，结构分层注册新模块，CI 扩 22 步；README 中英文同步，
+  `readme_contract` 新增两个必检锚点。
+
 ### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
 - `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
   旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入

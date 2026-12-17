@@ -36,16 +36,19 @@ class ParallelReport:
     commands: list = field(default_factory=list)
     timeline: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
+    trace: list = field(default_factory=list)
+    special: dict = field(default_factory=dict)
     def to_dict(self) -> dict:
         return {"all_ok": self.all_ok, "checks": self.checks,
                 "events": self.events, "commands": self.commands,
-                "timeline": self.timeline, "stats": self.stats}
+                "timeline": self.timeline, "stats": self.stats,
+                "trace": self.trace, "special": self.special}
 
 class ParallelScheduler:
     name = "parallel_scheduler"
 
     def __init__(self, agent: Any, *, capture_interval: float = 0.01,
-                 queue_size: int = 64) -> None:
+                 queue_size: int = 64, effect_sink: Any = None) -> None:
         self.agent = agent
         self.runtime = getattr(agent, "runtime", None)
         self.controller = getattr(agent, "controller", None)
@@ -55,6 +58,8 @@ class ParallelScheduler:
         self.bus = getattr(agent, "bus", None)
         self.capture_interval = capture_interval
         self.queue_size = queue_size
+        # 主链路可传入效果校验回调：每次真实执行后用新观测核对预期
+        self.effect_sink = effect_sink
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._t0 = 0.0
@@ -69,6 +74,12 @@ class ParallelScheduler:
         self.capture_during_plan = 0
         self.events: list[dict] = []
         self.commands: list[str] = []
+        # 与同步 RuntimeReport.trace 同形状的统一动作来源
+        self.trace: list[dict] = []
+        self.command_log: list[tuple] = []   # (order, 展示串)
+        self._order = 0
+        self.special = {"done_seen": False, "stop_requested": False,
+                        "observes": 0, "effect_checks": 0}
 
     def attach(self, agent: Any) -> "ParallelScheduler":
         agent.parallel = self
@@ -106,9 +117,13 @@ class ParallelScheduler:
                 with self._lock:
                     self.plan_chunks += 1
                 for cmd in parser.feed(chunk):
-                    review_q.put(cmd)
+                    with self._lock:
+                        self._order += 1; order = self._order
+                    review_q.put((order, cmd))
             for cmd in parser.flush():
-                review_q.put(cmd)
+                with self._lock:
+                    self._order += 1; order = self._order
+                review_q.put((order, cmd))
         except Exception as ex:
             diag.record("parallel_scheduler.plan", ex)
         finally:
@@ -119,27 +134,59 @@ class ParallelScheduler:
 
     def _review(self, review_q: "queue.Queue", action_q: "queue.Queue", ep: int) -> None:
         while True:
-            cmd = review_q.get()
-            if cmd is None:
+            item = review_q.get()
+            if item is None:
                 action_q.put(None); return
+            order, cmd = item
             with self._lock: self.reviewed += 1
+            name = getattr(cmd, "name", "")
+            # 与同步 _step 同语义：done / stop / observe 不进执行器流水线
+            if name == "done":
+                with self._lock:
+                    self.trace.append({"_order": order, "cmd": "done"})
+                    self.command_log.append((order, "done"))
+                    self.special["done_seen"] = True
+                self._mark("done", cmd="done")
+                continue
+            if name == "stop":
+                if self.controller is not None:
+                    self.controller.stop("parallel_model_stop")
+                with self._lock:
+                    self.special["stop_requested"] = True
+                self._mark("stop", cmd="stop")
+                continue
+            if name == "observe":
+                with self._lock:
+                    self.command_log.append((order, "observe"))
+                if self.runtime is not None and hasattr(self.runtime, "observe"):
+                    try: self.runtime.observe(force=True, reason="parallel_model_observe")
+                    except Exception as ex: diag.record("parallel_scheduler.observe", ex)
+                with self._lock:
+                    self.special["observes"] += 1
+                self._mark("observe", cmd="observe")
+                continue
             try:
                 d = self.gate.check(cmd, ep, self.executor.mode)
                 if not d.allowed:
                     with self._lock: self.denied += 1
                     self._mark("deny", cmd=cmd.to_line(), reason=d.reason)
                     self.commands.append(cmd.to_line() + " [deny]")
+                    self.command_log.append((order, cmd.to_line() + " [deny]"))
+                    self.trace.append({"_order": order, "cmd": cmd.to_line(),
+                                       "decision": "deny", "reason": d.reason})
                     continue
-                action_q.put(cmd)
+                action_q.put((order, cmd))
             except Exception as ex:
                 diag.record("parallel_scheduler.review", ex)
 
     def _action(self, action_q: "queue.Queue", ep: int) -> None:
         while True:
-            cmd = action_q.get()
-            if cmd is None: return
+            item = action_q.get()
+            if item is None: return
+            order, cmd = item
             if self.controller is not None and not self.controller.is_valid(ep):
-                with self._lock: self.cancelled += 1
+                with self._lock:
+                    self.cancelled += 1
                 self._mark("cancel", cmd=cmd.to_line())
                 continue
             try:
@@ -149,8 +196,20 @@ class ParallelScheduler:
                         self.first_action_t = time.monotonic() - self._t0
                     if r.ok and not r.skipped: self.executed += 1
                     self.commands.append(cmd.to_line())
+                    self.command_log.append((order, cmd.to_line()))
+                    self.trace.append({"_order": order, "cmd": cmd.to_line(),
+                                       "ok": r.ok, "skipped": r.skipped,
+                                       "mode": r.mode})
                 self._mark("execute", cmd=cmd.to_line(), ok=r.ok,
                            skipped=r.skipped, mode=r.mode)
+                if self.effect_sink is not None:
+                    try:
+                        obs = (self.runtime.observe(reason="parallel_effect_verify")
+                               if self.runtime is not None else None)
+                        self.effect_sink(cmd, obs)
+                        with self._lock: self.special["effect_checks"] += 1
+                    except Exception as ex:
+                        diag.record("parallel_scheduler.effect_sink", ex)
             except Exception as ex:
                 diag.record("parallel_scheduler.action", ex)
 
@@ -188,7 +247,12 @@ class ParallelScheduler:
         self._stop.set()
         with self._lock:
             rep.events = list(self.events)
-            rep.commands = list(self.commands)
+            # 真修：四线程并发追加会打乱命令顺序，按规划序号还原，
+            # 保证 HandleResult.commands / 动作账本 / trace 与同步路径同序。
+            rep.commands = [x[1] for x in sorted(self.command_log)]
+            rep.trace = [{k: v for k, v in t.items() if k != "_order"}
+                         for t in sorted(self.trace, key=lambda x: x["_order"])]
+            rep.special = dict(self.special)
             d = {"captured": self.captured, "plan_chunks": self.plan_chunks,
                  "reviewed": self.reviewed, "executed": self.executed,
                  "cancelled": self.cancelled, "denied": self.denied,

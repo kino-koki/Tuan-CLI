@@ -57,6 +57,17 @@
 
 **安全是接线不是提示词**：硬红线、阻断时 command-aware 安全替代、两级激活探针、影响半径回顾、事后动作账本（与实时闸门共用 `PolicyEngine`，并和 `RuntimeReport.trace` 逐项交叉校验，含篡改负例）；预算耗尽做**完整接线降级**而非只返回字符串。
 
+**并行不只是演练，是主链路**：`parallel_runtime.py` 经 `runtime.parallel`
+鸭子钩子把四流调度接进 `Runtime.handle`（runtime 层不向上 import），
+`agent.handle()` 的 planner chunks 由采集/规划/审查/执行四个线程消费，
+prompt 钩子、混合流包装、安全闸门、执行器、效果钩子与 `run_complete` 审计
+全部沿用。适配器还会**还原并发 trace 的规划顺序**，使
+`HandleResult.commands`、动作账本与 `RuntimeReport.trace` 和同步路径逐项
+同序等价；`parallel_runtime_drill` 直接对 `agent.handle()` 验证（首动作
+51ms < 规划结束 306ms、生成中采集 28 帧、命令列表等价、账本零违规）。
+并行流中插话会推进 epoch 并作废在途动作，**不自动 replan**（需新 handle）。
+由 `config.parallel_mode` / `enable()` 开启；钩子为空时旧链路逐字不变。
+
 **结构契约不是搬文件夹**：`layers.py` 是 8 层结构的单一真值源——每个模块
 必须且只能注册一层，模块级导入只允许向下、无环、无孤立、无"声明了却没实现"；
 函数内延迟导入单独出报告（是刻意的运行时接线，不误判成环）。
@@ -85,6 +96,7 @@ python3 -m cua.structure_check            # 8 层依赖契约
 python3 -m cua.cli --temporal-drill        # 纯文本模型读跨帧时间线
 python3 -m cua.cli --effect-drill          # 动作效果校验与升级
 python3 -m cua.cli --parallel-drill        # 四流重叠 + 急停竞态守卫
+python3 -m cua.cli --parallel-runtime-drill  # 主链路并行 vs 同步等价
 ```
 
 README 里的 CUA 数字块由 `scripts/readme_cua_numbers.py` 从代码现场生成并校验，不手写；校验同时覆盖章节锚点与边界口径，防止文档悄悄跑偏。

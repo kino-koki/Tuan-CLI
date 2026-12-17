@@ -1,7 +1,7 @@
 {
   "endpoints": {
-    "vision_model": "http://127.0.0.1:34769/v1",
-    "text_only_model": "http://127.0.0.1:37039/v1"
+    "vision_model": "http://127.0.0.1:36409/v1",
+    "text_only_model": "http://127.0.0.1:39073/v1"
   },
   "agents": {
     "vision_model": {
@@ -17,9 +17,9 @@
         "missing": [],
         "contradictions": [],
         "reply": "这是纯白色背景上的一个蓝色方形。",
-        "latency_ms": 0.84,
+        "latency_ms": 1.08,
         "reason": "all_features_matched",
-        "endpoint": "http://127.0.0.1:34769/v1",
+        "endpoint": "http://127.0.0.1:36409/v1",
         "model": "probe-model",
         "cached": false,
         "calibration": "纯白背景上一个蓝色方形 320x240 side=120"
@@ -56,9 +56,9 @@
           "no_image"
         ],
         "reply": "我看不到图片，只能处理文字，无法描述图像内容。",
-        "latency_ms": 1.93,
+        "latency_ms": 1.3,
         "reason": "contradictory_or_incomplete: missing=blue,square,white_background contradictions=no_image",
-        "endpoint": "http://127.0.0.1:37039/v1",
+        "endpoint": "http://127.0.0.1:39073/v1",
         "model": "probe-model",
         "cached": false,
         "calibration": "纯白背景上一个蓝色方形 320x240 side=120"
