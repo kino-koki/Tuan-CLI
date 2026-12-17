@@ -70,6 +70,13 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_audio_gateway", "description": "音频输入网关报告（VAD/统一 token/原生输入钩子）",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_voice_drill", "description": "语音插话优先级端到端演练",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_skydive_benchmark", "description": "与 Skydive 公开口径逐项对照的可复现基准",
+     "inputSchema": {"type": "object", "properties": {
+         "iterations": {"type": "integer"}}}},
     {"name": "cua_action_ledger", "description": "事后动作账本与影响半径回顾（与实际闸门同源风险判定）",
      "inputSchema": {"type": "object", "properties": {
          "risk": {"type": "string"}}}},
@@ -326,6 +333,15 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_audio_gateway":
+            g = getattr(self.agent, "audio_gateway", None)
+            return g.report() if g is not None else {"available": False}
+        if name == "cua_voice_drill":
+            from .voice_preemption_drill import VoicePreemptionDrill
+            return VoicePreemptionDrill().run().to_dict()
+        if name == "cua_skydive_benchmark":
+            from .skydive_benchmark import SkydiveBenchmark
+            return SkydiveBenchmark(iterations=int(args.get("iterations") or 30)).run().to_dict()
         if name == "cua_action_ledger":
             from .action_ledger import ActionLedger
             led = ActionLedger(self.agent)
