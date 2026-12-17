@@ -81,7 +81,120 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 三上游 adapter 的口径注释同步到当前稳定版；命令注册表、契约快照、
   十语种 README 数字与文档对齐门禁一并推进。详见
   `docs/parity/HEXAGON_PARITY.md` 与 `tests/test_parity_hexagon.py`。
+### 新增 · CUA 升级层 v13–v15 完善（审计真实性 / 热切换 / 演练评测）
+- 审计时间线修复：hybrid 事件补真实 `ts`/`seq`；`image_exits` 不再硬编码
+  `observation_frame=false`，改为实查 perception 历史帧数；`query`/`summary`
+  默认取最新快照而非挂接时的陈旧时间线。
+- `TextOnlyVideoGuard` 封住 `provider` / `complete` 透传出口（此前可绕过护栏
+  直接拿到真实 provider）；探针新增 `flaky` 归因而不覆盖具体降级原因；
+  修 `adaptive_smoke` 文档残留的「红色圆形」，契约校验扩展 ACP 能力声明。
+- `model_switch.py`：运行时热切换所选模型，清两级缓存 → force 重探 →
+  完整迁移接线；审计事件按序迁移、序号接续。CLI `--adaptive-switch`、
+  MCP `cua_adaptive_switch`、ACP `adaptive/switch`。
+- 迁移缺陷回归：修 `ax_provider` 取错层级导致编号视图恒空；修 vision
+  分支只恢复 backend 引用不恢复真实后端；修 text_only 重复包裹护栏产生
+  嵌套 guard、vision 只脱一层留下幽灵 guard；修 vision 模式残留编号定位器。
+- `switch_drill.py`：3 个真实本地端点往返演练（vision→text_only→抖动
+  text_only→vision），逐步校验接线/能力字段/审计顺序/图像出口/端点请求数，
+  并验证编号命令真实路由到执行器；CI 第 9 步一键复现。
+- 契约升至 `cua-api-1.7`；`scripts/cua_ci.sh` 扩为 10 步。
 
+### 新增 · CUA 升级层 v16–v18 完善（视觉任务真桥接 / 预算真实降级 / 演练）
+- **补上 v9 遗留的假接线**：`vision_tool` 决策此前只发审计事件，不消费任何
+  图像载荷。新增 `vision_task_bridge.py`：用连续帧缓冲补 `obs.frame` →
+  结构化/视觉 backend 单帧定位（按真实 `calls` 增量记账，结构化命中不算送图）
+  → `VideoTokenPipeline` 真实视频 token 载荷与 provider 回复 →
+  `RuntimeBudget` 显式记账 → `click` 命令交既有安全闸门。text_only 直接拒绝。
+- `adaptive.degrade()`：预算耗尽不再只返回字符串，复用完整接线逻辑真实
+  降级到 text_only，保留已耗尽的预算账本与统计；降级后按新控制器重判当前
+  任务（避免本轮仍按旧策略放行）。`Runtime.handle` 新增 `handle_vision` 钩子，
+  默认 `hybrid=None` 时行为不变。
+- `budget_drill.py`：一键演练「真实送图 → 耗尽 → 真实降级 → 连续拒绝」，
+  校验命令轨迹、视频 token、图像调用、能力字段、接线状态、预算账本与
+  审计事件顺序；CLI `--budget-drill`、MCP `cua_budget_drill`、ACP `budget/drill`。
+- 修热切换经 MCP/ACP 调用时传空 caps 导致 `adaptive_policy` 不同步的真缺陷；
+  `switch` 现支持 `caps=None` 并同步 agent 自身能力字典。
+- 审计汇总新增 `vision_tasks` / `budget_downgrades` 与 `vision_bridge_state`
+  事件；契约升至 `cua-api-1.8`（30 工具 / 23 方法 / 28 开关 / 41 能力键），
+  CI 扩为 11 步；统一各版本测试的契约版本断言为前缀兼容。
+
+### 新增 · CUA 升级层 v19–v21 完善（视图一致性 / 精准失效 / 阻断替代）
+- **修静默点错目标的隐患**：`augment_prompt` 与 `wrap_stream` 此前各自独立
+  调用 `from_observation`，若两次观测间控件树变化，prompt 里的 `[1]` 与
+  解析器里的 `[1]` 指向不同元素。现共用同一视图快照（带 `signature()`
+  指纹可比对），同一 ctx 不重复刷新。
+- `blocked_alternatives.py`：对齐 Tuan-CLI「阻断时给安全替代」哲学，
+  `text_only_requires_visual_observation` 不再只给 reason，而是给出
+  结构化编号指代项、模型升级开关、预算耗尽说明、任务拆分建议，并写入
+  `blocked_visual` 审计事件与 controller report。
+- 视觉桥接加保守坐标边界：负坐标、超观测尺寸、无几何时的 16384 上限，
+  以及视频 provider 回复坐标，一律校验后才允许出 `click`；越界计数可查。
+- **修全局缓存污染**：`switch()` 此前 `CACHE.clear()` 会把同进程内其他
+  agent / 其他模型的探测结论一并抹掉（校准图也是图像调用）。两级缓存新增
+  `invalidate(key)` / `keys()`，热切按与 `run_stable_probe` 完全一致的
+  `(base_url, model)` 口径精准失效新旧两个 key；切换结果带
+  `cache_invalidated` 证据。
+- `cache_coexistence_drill.py`：两个真实本地端点、两套 key 验证切换其一
+  后另一 agent 缓存保留、零新增端点调用、仍走视觉路线。
+- 契约升至 `cua-api-1.9`（32 工具 / 25 方法 / 30 开关 / 44 能力键），
+  CLI/MCP/ACP 新增阻断替代与缓存共存入口；CI 扩 12 步并加自动显示保障
+  （DISPLAY 不可达时自起 Xvfb，不靠环境变量冒充可用显示）。
+
+### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
+- `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
+  旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入
+  `before_handle` / `augment_prompt` / `wrap_stream`，文本模型输出 `#2`
+  即增量转换成 `click x y` 并进既有安全闸门。默认 `hybrid=None` 时旧链路
+  逐字不变。附 `image_exits()` 图像出口扫描。
+- 修复中文关键词过宽短路：含「保存/复制」等词的任务句（如「选中保存项」）
+  不再被误判为语音固定动作。
+- `hybrid_audit.py`：能力判定、降级、拒绝、预算、图像出口状态与闸门动作
+  汇成可查询/可导出（JSON / JSONL）的审计时间线；CLI `--hybrid-audit`、
+  MCP `cua_hybrid_audit`、ACP `hybrid/audit`。
+- `api_contract.py` 增契约兼容演进检查：历史基线（1.0 可由远端 commit
+  `320e3d1287` 复核）只增不删、breaking 变更显式报错。
+- `text_only_eval.py`：4 个真实 X11 窗口任务的编号路线闭环评测，
+  Xvfb 实测 4/4、P50 约 1.4s、`image_to_model=false`、出口扫描 clean。
+- 契约升至 `cua-api-1.5`；`scripts/cua_ci.sh` 扩为 9 步。
+
+### 新增 · CUA 升级层 v7–v9 完善（稳定性 / 纯文本编号观测 / 运行时预算）
+- `probe_stability.py`：校准图探针连续 N 轮严格命中才开启视觉路线，失败立即
+  归零并 fail-closed 回纯文本；降级原因显式分类、成功/失败分级 TTL 缓存。
+- `text_observation.py`：AX/DOM/OCR 项编号成纯文本清单，文本模型输出编号或
+  名称即可完成空间指代；观测充分性门控在结构化信息不足时拒绝猜测坐标。
+- `runtime_policy.py`：任务分级（结构类短路 / 视觉必需 / 模糊），图像调用与
+  探测耗时预算耗尽自动降级；CLI `--runtime-policy`、MCP `cua_runtime_policy`、
+  ACP `runtime/policy` 同步。
+- 修复中文短语后 `\b` 边界失效、宽泛指代词误判视觉必需、端点
+  "does not support image input" 反向语序漏检、编号引用被门控误拦。
+- `scripts/cua_ci.sh` 为不依赖 workflow scope 的 CI 等价入口；契约升至
+  `cua-api-1.3`（向后兼容新增），全套 364 单测 + 15 真机 + 双模型适配通过。
+
+### 新增 · CUA 电脑操作 Agent 升级层（v1–v6，自研 harness）
+- `tuan_cli/tools/cua/` 40 个纯 Python 模块 + `CuaUpgradePlugin()` 注册：
+  五层主链路、EventBus/四队列/时间线、抢占状态机、像素帧差与连续视觉、
+  真实平台后端（X11 截屏 / XTest 注入 / 原生控件树 / Tesseract / ffmpeg）、
+  视频与音频 token 管线、两级探针与闸门联动、真实桌面任务评测、
+  完整 MCP（20 工具）/ ACP（13 方法）/ CLI（17 开关）、冻结契约
+  `cua-api-1.0`、静态质量门禁与 CI。
+- 模型无关：固定命令本地短路不调模型；接任意可流式吐文本的模型即可驱动；
+  视频 / SSE / 视觉三条 provider 链路已用本地 mock 服务端到端跑通。
+- **v6 混合版本**：用自生成的极简校准图（纯白背景上一个蓝色方形，中性地避开
+  任何国旗/符号联想）问所选模型「这是什么」，只有回答完全符合蓝/方/白底三个
+  特征且无矛盾信号，才开启图像/
+  视频 token 路线，否则 fail-closed 走纯文本（AX/DOM/OCR 文本 + 元素 ID）；
+  适配会真实摘/接视觉后端与视频管线护栏，双模型本地服务验证 `routes_differ=True`。
+- 验证：298 单元 + 15 真机（Xvfb）测试、严格门禁 43 文件 0/0、
+  真实桌面任务 4/4（真副作用状态检查）、CI 双版本；
+  上游关键安全/契约/平台测试同批复跑通过（378 项）。
+- 诚实边界：模型原生 video/audio token 支持与内部激活访问属于外部依赖，
+  在 capabilities 中明示 false；真机验证使用 Xvfb（无 WM/AT-SPI，
+  故用 X11 原生控件树）；桌面评测为自建任务集，非 OSWorld 官方评分器。
+
+### 修复 · 核心审计链静默吞异常
+- `tuan_cli/sandbox/manager.py` 两处 `except Exception` 补显式日志
+  （strongbox 开关读取降级、EvidenceLog 写入失败），
+  `test_no_silent_except_security` 由 1 failed 转 17 passed；仅日志，不改行为。
 
 ### 变更 · v18 只有粒子
 - 按需求只把 **TUAN 呼吸粒子点阵**请回来：`#tuan-canvas` DOM、完整粒子

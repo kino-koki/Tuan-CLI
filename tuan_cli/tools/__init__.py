@@ -55,6 +55,7 @@ from .office_document import OfficeDocumentPlugin
 # 深度融入: ZCode presentations-plugin 演示文稿引擎 (Python 重写: 图表/表格/文本)
 from .office_pptx import OfficePptxPlugin
 from .computer_use import ComputerUsePlugin
+from .cua.plugin import CuaUpgradePlugin
 from .node_repl import NodeReplPlugin
 from .visualize import VisualizePlugin
 from .design import DesignPlugin
@@ -219,6 +220,8 @@ def builtin_tool_plugins() -> list[Any]:
         # 深度融入: ZCode presentations-plugin 演示文稿引擎 (Python 重写)
         OfficePptxPlugin(),
         ComputerUsePlugin(),
+        # CUA 升级层: 分流 + 逐行流式 + 硬红线 + 可打断 (与 computer_use 共存)
+        CuaUpgradePlugin(),
         NodeReplPlugin(),
         # 深度融入第二轮: ZCode visualize/design/image-search/skill-creator +
         # Coze code-analysis/file-sync + CodeArts web-gui + 模拟器 (Python 重写)

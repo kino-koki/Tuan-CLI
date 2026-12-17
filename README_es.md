@@ -163,7 +163,6 @@ tuan --print run "Hola, descríbete en una frase."
 ---
 
 ## Superficie de comandos: 97 subcomandos principales + comandos slash
-
 | Comando | Para qué |
 |---|---|
 | `tuan` | TUI interactivo (skin de Kimi Code) |

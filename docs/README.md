@@ -167,3 +167,29 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 7 个非运行时目录均为 0 条。完整 tar 打包在本沙箱因文件系统
 `Operation not permitted`（与 `tar` 的 utime 限制同源）中断，故以上为
 `egg_info` 生成的权威清单证据，不是对成品 tarball 的测量。
+
+## CUA 升级层归档（云端 main 0b50f1e 合入）
+
+由云端 CUA upgrade layer v2~v21 系列提交带入的逐轮能力矩阵与升级记录；
+按版本顺序列出，供索引门禁逐份核验（均为史料文档，含旧值不判红）。
+
+| 文档 | 用途 |
+|---|---|
+| [CUA_CAPABILITY_MATRIX.md](CUA_CAPABILITY_MATRIX.md) | 方案 → 实现逐项对照 |
+| [CUA_MATRIX_V2.md](CUA_MATRIX_V2.md) | 方案 → v2 实现逐项对照 |
+| [CUA_MATRIX_V3_FINAL.md](CUA_MATRIX_V3_FINAL.md) | 方案 → v3 最终逐项对照 |
+| [CUA_MATRIX_V4_FINAL.md](CUA_MATRIX_V4_FINAL.md) | 方案 → v4 最终逐项对照（无悬空待办） |
+| [CUA_MATRIX_V5_FINAL.md](CUA_MATRIX_V5_FINAL.md) | 方案 → v5 最终逐项对照 |
+| [CUA_MATRIX_V6_HYBRID.md](CUA_MATRIX_V6_HYBRID.md) | 方案 → v6 混合版本最终对照 |
+| [CUA_MATRIX_V9_HYBRID.md](CUA_MATRIX_V9_HYBRID.md) | CUA 升级层能力矩阵 v7–v9 |
+| [CUA_UPGRADE.md](CUA_UPGRADE.md) | CUA 升级层：把截图—思考—动作串行回路换成「分流 + 逐行流式 + 可打断」 |
+| [CUA_UPGRADE_V12_HYBRID.md](CUA_UPGRADE_V12_HYBRID.md) | CUA 升级层 v10–v12 完善记录 |
+| [CUA_UPGRADE_V15_SWITCH.md](CUA_UPGRADE_V15_SWITCH.md) | CUA 升级层 v13–v15 完善记录 |
+| [CUA_UPGRADE_V18_VISION_BUDGET.md](CUA_UPGRADE_V18_VISION_BUDGET.md) | CUA 升级层 v16–v18 完善记录 |
+| [CUA_UPGRADE_V2.md](CUA_UPGRADE_V2.md) | CUA 升级层 v2：从「五层空壳」到真正跑通的 Agent 运行时 |
+| [CUA_UPGRADE_V21_CONSISTENCY.md](CUA_UPGRADE_V21_CONSISTENCY.md) | CUA 升级层 v19–v21 完善记录 |
+| [CUA_UPGRADE_V3_FINAL.md](CUA_UPGRADE_V3_FINAL.md) | Tuan-CLI CUA 升级层 v3：harness 侧完整交付 |
+| [CUA_UPGRADE_V4_FINAL.md](CUA_UPGRADE_V4_FINAL.md) | Tuan-CLI CUA 升级层 v4：遗留项全部落地 |
+| [CUA_UPGRADE_V5_FINAL.md](CUA_UPGRADE_V5_FINAL.md) | Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」 |
+| [CUA_UPGRADE_V6_HYBRID.md](CUA_UPGRADE_V6_HYBRID.md) | CUA 升级层 v6 · 混合版本：按所选模型自动适配 |
+| [CUA_UPGRADE_V9_RUNTIME.md](CUA_UPGRADE_V9_RUNTIME.md) | CUA 升级层 v7–v9 完善记录 |

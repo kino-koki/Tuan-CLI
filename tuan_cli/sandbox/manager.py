@@ -511,7 +511,10 @@ class SandboxManager:
         """只认显式开启的布尔 True; 读不到/异常一律按未开启 (不改默认行为)。"""
         try:
             return self.policy.get("strongbox_on_local") is True
-        except Exception:  # noqa: BLE001
+        except Exception as _e:  # noqa: BLE001
+            # 读不到策略时按未开启降级，但必须留痕，避免无声 fail-open
+            logging.getLogger(__name__).debug(
+                "strongbox_on_local 读取失败, 按未开启处理: %s", _e)
             return False
 
     def _execute_strongbox(self, command: str, verdict: Verdict, cwd: str,
@@ -558,8 +561,10 @@ class SandboxManager:
                 EvidenceLog().append("sandbox_deny", {
                     "decision": "terminal_refusal", "backend": backend,
                     "reason": out.error, "command": command[:200]})
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _e:  # noqa: BLE001
+                # 审计证据写失败不能静默：拒绝本身已生效，但留痕失败需可见
+                logging.getLogger(__name__).warning(
+                    "sandbox_deny 证据写入失败: %s", _e)
         return out
 
     def should_isolate(self, verdict: Verdict) -> bool:

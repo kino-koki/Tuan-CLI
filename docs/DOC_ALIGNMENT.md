@@ -20,16 +20,16 @@
 | `contract_items` | 710 | `api-contract.json 条目合计` |
 | `cli_surface` | 197 | `faces.cli_surface` |
 | `tool_protocol` | 282 | `faces.tool_protocol` |
-| `py_files` | 1083 | `tuan_cli/**/*.py` |
-| `py_lines` | 314851 | `目录现场统计` |
-| `test_files` | 616 | `tests/test_*.py` |
+| `py_files` | 1139 | `tuan_cli/**/*.py` |
+| `py_lines` | 324619 | `目录现场统计` |
+| `test_files` | 640 | `tests/test_*.py` |
 
 ## 校验覆盖
 
-- 文档性 MD：142 份（排除 `tuan_cli/resources/` 等数据文件）
+- 文档性 MD：161 份（排除 `tuan_cli/resources/` 等数据文件）
 - 数量断言核对：93 条
 - 现行文档漂移：**0**
-- 历史/过程文档登记项：39（不判红，仅要求带时点声明）
+- 历史/过程文档登记项：40（不判红，仅要求带时点声明）
 
 ## 现行文档漂移
 

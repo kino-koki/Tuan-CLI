@@ -162,7 +162,6 @@ tuan --print run "Hallo, stell dich in einem Satz vor."
 ---
 
 ## Kommandofläche: 97 Kern-Subcommands + Slash-Befehle
-
 | Befehl | Wofür |
 |---|---|
 | `tuan` | Interaktives TUI (Kimi-Code-Skin) |

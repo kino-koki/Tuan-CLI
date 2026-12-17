@@ -193,7 +193,6 @@ tuan --print run "Hi, describe yourself in one sentence."
 ---
 
 ## The command surface: 97 core subcommands + 98 slash commands
-
 | Command | What it's for |
 |---|---|
 | `tuan` | Interactive TUI (Kimi Code skin) |
@@ -211,7 +210,6 @@ tuan --print run "Hi, describe yourself in one sentence."
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
 > The "98 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 98 commands, 21 core + 39 expert tier + 38 additional.
-
 ---
 
 ## Watch videos, reach the web, approve with intent

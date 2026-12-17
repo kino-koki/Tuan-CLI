@@ -1096,3 +1096,118 @@ SOFTWARE.
     object was replaced. Items 9-31 remain unchanged; the Apache-2.0 +
     MIT dual attribution and all "no endorsement" statements still
     apply unchanged.
+
+
+33. CUA (computer-use agent) upgrade layer, versions 1-6: a new self-developed
+    pure-Python harness at ``tuan_cli/tools/cua/`` (40 modules) plus
+    ``CuaUpgradePlugin()`` registration in ``tuan_cli/tools/__init__.py``,
+    six regression files ``tests/test_cua_{upgrade,v2,v3,v4,v5,v6}.py`` and
+    ``tests/test_real_backend.py``, two bench scripts, a CI workflow, and
+    the ``docs/CUA_*`` implementation/matrix documents. Design ideas
+    (local short-circuit routing, line-by-line streaming execution, four
+    queues with backpressure, epoch preemption, frame differencing,
+    accessibility-tree-first perception, transactional undo, model-agnostic
+    streaming planners) are borrowed from the agent projects and protocols
+    already credited above and in the README "Inspiration & attribution"
+    section; ALL code here is independently written Python, NO upstream
+    source was copied and NO existing runtime object was replaced. The
+    layer deliberately does NOT claim to reproduce any vendor's internal
+    model-side mechanism: native video/audio-token understanding and
+    access to internal model activations are explicitly flagged as
+    external model dependencies in ``capabilities``. The v6 hybrid
+    router uses a self-generated minimal calibration image (a blue square
+    on a pure white background, chosen to avoid any flag/symbol
+    connotation) to test whether the selected model can
+    actually see and describe all features, then switches between the
+    image/video-token route and a structured-text-only route; this is an
+    independent engineering implementation of a capability probe, no
+    vendor code or internal mechanism is reproduced. Also in this pass,
+    two pre-existing silent-except sites in ``tuan_cli/sandbox/manager.py``
+    (strongbox enablement read, EvidenceLog append) were given explicit
+    logging so the core audit chain no longer contains silent fail-open
+    handlers; this is a logging-only change with no behavior alteration.
+    Items 9-32 remain unchanged; the Apache-2.0 + MIT dual attribution
+    and all "no endorsement" statements still apply unchanged.
+
+34. CUA upgrade layer v7-v9 (2026-12-16): three additional self-developed
+    modules were added -- ``probe_stability.py`` (multi-round confirmation
+    before enabling any image/video-token route, explicit degrade-reason
+    taxonomy and graded cache TTLs), ``text_observation.py`` (numbered
+    pure-text view of AX/DOM/OCR items so a text-only model can make spatial
+    references without any image token, plus an observation-sufficiency gate
+    that refuses guessed coordinates), and ``runtime_policy.py`` (task
+    classification, fixed-intent short-circuiting, and an image-call budget
+    with explicit downgrade). ``scripts/cua_ci.sh`` provides a CI-equivalent
+    entry point that does not require GitHub workflow token scope. These are
+    independent engineering implementations of harness-side routing and
+    safety control; no vendor code, model internals, or platform-specific
+    mechanism is reproduced. Items 1-33 remain unchanged; all attribution
+    and "no endorsement" statements still apply unchanged.
+
+35. CUA upgrade layer v10-v12 (2026-12-16): ``hybrid_runtime.py`` connects
+    the previously side-mounted adaptive components into the actual Runtime
+    call chain via an opt-in hook (``hybrid=None`` keeps the legacy path
+    byte-for-byte unchanged), incrementally converting numbered text
+    references into click commands and scanning every image exit of the
+    harness. ``hybrid_audit.py`` exports a queryable timeline of capability
+    decisions, downgrades, refusals, budget state and image-exit scans.
+    ``text_only_eval.py`` runs a four-task real-X11 closed-loop evaluation of
+    the text-only numbered route. ``api_contract.py`` gained
+    compatibility-history verification (only additive changes allowed).
+    These are independent harness-side engineering implementations; no
+    vendor code, model internals, or platform-specific mechanism is
+    reproduced. Items 1-34 remain unchanged; all attribution and "no
+    endorsement" statements still apply unchanged.
+
+36. CUA upgrade layer v13-v15 (2026-12-16): audit events now carry real
+    timestamps and sequence numbers, image-exit scanning reads actual
+    perception frame history instead of a hard-coded false, and audit queries
+    default to a fresh snapshot. ``TextOnlyVideoGuard`` seals the provider
+    and complete pass-through exits; probe results gained an explicit
+    "flaky" attribution without losing the concrete degrade reason.
+    ``model_switch.py`` adds runtime model hot-swapping with cache
+    invalidation, forced re-probing, full wiring migration and ordered
+    audit-history carry-over; ``switch_drill.py`` provides a reproducible
+    three-endpoint round-trip drill. Several real migration defects were
+    fixed (ax_provider layer, vision backend restoration, nested guards,
+    stale textual locator). These are independent harness-side engineering
+    implementations; no vendor code, model internals, or platform-specific
+    mechanism is reproduced. Items 1-35 remain unchanged; all attribution
+    and "no endorsement" statements still apply unchanged.
+
+37. CUA upgrade layer v16-v18 (2026-12-16): ``vision_task_bridge.py``
+    turns the previously audit-only ``vision_tool`` decision into a real
+    image/video payload path (structured or vision-backend single-frame
+    localization, continuous-frame video token payloads, explicit runtime
+    budget charging, and click-command hand-off to the existing safety
+    gate), while refusing any image exit in text-only mode.
+    ``adaptive.degrade()`` performs a full wiring downgrade on budget
+    exhaustion instead of returning a string, preserving the exhausted
+    budget ledger and re-evaluating the current task under the new
+    controller. ``budget_drill.py`` provides a reproducible end-to-end
+    lifecycle drill. Model-switch via MCP/ACP now synchronizes the
+    agent's capability dictionary (previously passed an empty dict).
+    Audit summaries expose vision-task and downgrade counters. These are
+    independent harness-side engineering implementations; no vendor code,
+    model internals, or platform-specific mechanism is reproduced. Items
+    1-36 remain unchanged; all attribution and "no endorsement"
+    statements still apply unchanged.
+
+38. CUA upgrade layer v19-v21 (2026-12-17): prompt injection and numbered
+    reference resolution now share one textual observation snapshot (with a
+    content signature for verification), eliminating a silent wrong-target
+    risk when the control tree changes between observations.
+    ``blocked_alternatives.py`` implements the upstream project's
+    "no dead-end on block" philosophy at the capability level, attaching
+    structured-reference, model-upgrade, budget and task-splitting
+    suggestions to blocked_visual audit events. The vision task bridge
+    gained conservative coordinate bounds checks. Both probe caches gained
+    keyed invalidation; ``model_switch.switch`` no longer clears global
+    caches, invalidating only the old and new (base_url, model) keys.
+    ``cache_coexistence_drill.py`` verifies multi-agent cache isolation
+    with two real local endpoints. The CI harness now self-provisions an
+    Xvfb display when the configured DISPLAY is unreachable. These are
+    independent harness-side engineering implementations; no vendor code,
+    model internals, or platform-specific mechanism is reproduced. Items
+    1-37 remain unchanged; all attribution and "no endorsement"
+    statements still apply unchanged.

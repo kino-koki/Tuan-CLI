@@ -163,7 +163,6 @@ tuan --print run "Salut, décris-toi en une phrase."
 ---
 
 ## Surface de commandes : 97 sous-commandes principales + commandes slash
-
 | Commande | À quoi ça sert |
 |---|---|
 | `tuan` | TUI interactif (skin Kimi Code) |
