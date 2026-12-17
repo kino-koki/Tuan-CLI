@@ -140,6 +140,14 @@ class _ProbeCache:
         return out
     def put(self, k: tuple[str, str], r: VisionProbeResult) -> None:
         self._d[k] = (time.monotonic(), r)
+    def invalidate(self, key: Optional[tuple[str, str]] = None) -> int:
+        """仅失效指定 (endpoint, model) 的探测结论，保留其他模型的缓存。"""
+        if key is None:
+            n = len(self._d); self._d.clear(); return n
+        existed = key in self._d
+        self._d.pop(key, None)
+        return int(existed)
+    def keys(self) -> list[tuple[str, str]]: return list(self._d)
     def clear(self) -> None:
         self._d.clear()
     def __len__(self) -> int: return len(self._d)

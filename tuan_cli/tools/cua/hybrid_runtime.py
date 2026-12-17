@@ -27,6 +27,7 @@ from . import diag
 from . import runtime_policy as rp
 from . import text_observation as to
 from . import vision_task_bridge as vtb
+from . import blocked_alternatives as ba
 from .perception import Observation
 
 PROMPT_HEADER = ("\n【纯文本编号观测】以下是当前屏幕的结构化项（无图像）。\n"
@@ -116,6 +117,8 @@ class HybridController:
         self.events: list[dict] = []
         self._seq = 0
         self._last_plan: Any = None
+        self._view: to.TextualObservation = self.locator.observation
+        self._last_ctx_id: Optional[int] = None
         self.vision_bridge = vtb.VisionTaskBridge(agent, getattr(agent, "runtime", None),
                                                   self.policy)
 
@@ -132,9 +135,15 @@ class HybridController:
             except Exception as ex: diag.record("hybrid.emit", ex)
 
     def refresh(self, obs: Observation) -> to.TextualObservation:
-        """每轮观测刷新编号视图；不触碰 obs.frame。"""
+        """每轮观测刷新编号视图；不触碰 obs.frame。
+
+        关键：prompt 注入与编号解析必须共用**同一个**视图快照。此前
+        ``from_observation`` 被独立调用两次，若两次观测间屏幕/控件树有变化，
+        prompt 里的 [1] 与解析器里的 [1] 会指向不同元素——静默点错目标。
+        """
         view = to.TextualObservation.from_observation(obs)
-        self.locator.refresh(obs)
+        self.locator.observation = view
+        self._view = view
         self.policy.set_mode(self.mode)
         return view
 
@@ -147,8 +156,11 @@ class HybridController:
             self.stats["blocked_visual"] += 1
             rep.path = "blocked"
             rep.reason = "text_only_requires_visual_observation"
+            alt = ba.build(self.agent, text, rep.reason)
             self._event("blocked_visual", text=text[:120],
-                        reason=p.reason, task_class=p.task_class)
+                        reason=p.reason, task_class=p.task_class,
+                        alternatives=alt.to_dict())
+            self._last_alternatives = alt
             return True
         if p.action == "vision_tool":
             self._event("vision_tool", text=text[:120], task_class=p.task_class)
@@ -199,6 +211,7 @@ class HybridController:
         if self.mode != "text_only": return prompt
         obs = ctx if isinstance(ctx, Observation) else None
         view = self.refresh(obs) if obs is not None else self.locator.observation
+        self._last_ctx_id = id(obs) if obs is not None else None
         if not view.nodes: return prompt
         self.stats["prompt_augmented"] += 1
         return prompt + PROMPT_HEADER + view.render() + "\n"
@@ -207,9 +220,12 @@ class HybridController:
                     ctx: Any = None) -> Iterable[str]:
         if self.mode != "text_only": return chunks
         obs = ctx if isinstance(ctx, Observation) else None
-        if obs is not None: self.refresh(obs)
+        if obs is not None and id(obs) != self._last_ctx_id:
+            self.refresh(obs)
+            self._last_ctx_id = id(obs)
+        view = self._view
         self.stats["wraps"] += 1
-        wrapped = TextReferencePlanner(chunks, self.locator.observation, self.locator)
+        wrapped = TextReferencePlanner(chunks, view, self.locator)
         self.stats["conversions"] += 1
         return wrapped
 
@@ -255,6 +271,11 @@ class HybridController:
                 "policy": self.policy.report(),
                 "locator": self.locator.report(),
                 "vision_bridge": self.vision_bridge.report(),
+                "last_alternatives": (self._last_alternatives.to_dict()
+                                      if getattr(self, "_last_alternatives", None) else None),
+                "text_view": {"nodes": len(self._view.nodes),
+                              "signature": self._view.signature()
+                              if hasattr(self._view, "signature") else None},
                 "image_exits": self.image_exits().to_dict(),
                 "events": self.events[-16:]}
 

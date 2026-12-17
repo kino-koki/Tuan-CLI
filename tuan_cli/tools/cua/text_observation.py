@@ -83,6 +83,13 @@ class TextualObservation:
                     str(it.get("kind") or it.get("role") or source), c, source))
         return cls(nodes, obs.app, obs.reason or "textual_observation")
 
+    def signature(self) -> str:
+        """视图内容指纹：用于证明 prompt 注入与编号解析用的是同一快照。"""
+        import hashlib
+        raw = "\n".join(f"{n.index}|{n.label}|{n.kind}|{n.center}|{n.source}"
+                        for n in self.nodes).encode("utf-8", "replace")
+        return hashlib.blake2b(raw, digest_size=8).hexdigest()
+
     def render(self) -> str:
         """送进文本模型的全部内容：编号 + 名称 + 坐标，无图像。"""
         if not self.nodes:
@@ -157,6 +164,13 @@ class TextLocator:
     def refresh(self, obs: Observation) -> TextualObservation:
         self.observation = TextualObservation.from_observation(obs)
         return self.observation
+
+    def signature(self) -> str:
+        """视图内容指纹：用于证明 prompt 注入与编号解析用的是同一快照。"""
+        import hashlib
+        raw = "\n".join(f"{n.index}|{n.label}|{n.kind}|{n.center}|{n.source}"
+                        for n in self.nodes).encode("utf-8", "replace")
+        return hashlib.blake2b(raw, digest_size=8).hexdigest()
 
     def render(self) -> str: return self.observation.render()
 

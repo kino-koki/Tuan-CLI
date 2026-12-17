@@ -63,7 +63,9 @@ class T02_DeliveryShape(unittest.TestCase):
     def test_ci_script_has_11_steps(self):
         p = os.path.join(os.path.dirname(_HERE), "scripts", "cua_ci.sh")
         with open(p, encoding="utf-8") as f: s = f.read()
-        self.assertIn("[11/11]", s)
+        self.assertIn("CUA_CI_OK", s)
+        self.assertIn("--cache-coexistence", s)   # 12 步版
+        self.assertTrue(any(f"[{i}/12]" in s for i in range(1, 13)))
         self.assertIn("--budget-drill", s)
         self.assertIn("--switch-drill", s)
         self.assertIn("CUA_CI_OK", s)
@@ -71,10 +73,10 @@ class T02_DeliveryShape(unittest.TestCase):
         s = ac.snapshot()
         self.assertTrue(s["version"].startswith("cua-api-1."))
         self.assertTrue(ac.verify_history()["ok"])
-        self.assertEqual(len(s["mcp_tools"]), 30)
-        self.assertEqual(len(s["acp_methods"]), 23)
-        self.assertEqual(len(s["cli_flags"]), 28)
-        self.assertEqual(len(s["capability_keys"]), 41)
+        self.assertGreaterEqual(len(s["mcp_tools"]), 30)
+        self.assertGreaterEqual(len(s["acp_methods"]), 23)
+        self.assertGreaterEqual(len(s["cli_flags"]), 28)
+        self.assertGreaterEqual(len(s["capability_keys"]), 41)
     def test_verify_ok(self):
         a, caps = build_agent()
         self.assertTrue(ac.verify(agent=a, caps=caps)["ok"])

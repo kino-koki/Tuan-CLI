@@ -1192,3 +1192,22 @@ SOFTWARE.
     model internals, or platform-specific mechanism is reproduced. Items
     1-36 remain unchanged; all attribution and "no endorsement"
     statements still apply unchanged.
+
+38. CUA upgrade layer v19-v21 (2026-12-17): prompt injection and numbered
+    reference resolution now share one textual observation snapshot (with a
+    content signature for verification), eliminating a silent wrong-target
+    risk when the control tree changes between observations.
+    ``blocked_alternatives.py`` implements the upstream project's
+    "no dead-end on block" philosophy at the capability level, attaching
+    structured-reference, model-upgrade, budget and task-splitting
+    suggestions to blocked_visual audit events. The vision task bridge
+    gained conservative coordinate bounds checks. Both probe caches gained
+    keyed invalidation; ``model_switch.switch`` no longer clears global
+    caches, invalidating only the old and new (base_url, model) keys.
+    ``cache_coexistence_drill.py`` verifies multi-agent cache isolation
+    with two real local endpoints. The CI harness now self-provisions an
+    Xvfb display when the configured DISPLAY is unreachable. These are
+    independent harness-side engineering implementations; no vendor code,
+    model internals, or platform-specific mechanism is reproduced. Items
+    1-37 remain unchanged; all attribution and "no endorsement"
+    statements still apply unchanged.

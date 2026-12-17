@@ -28,6 +28,19 @@ from .perception import Observation
 
 _COORD = re.compile(r'\{[^{}]*?"x"\s*:\s*(\d+)[^{}]*?"y"\s*:\s*(\d+)[^{}]*?\}', re.S)
 
+def _in_bounds(cmd: Optional[Command], obs: Any = None) -> bool:
+    """保守坐标校验：负坐标 / 明显超出观测尺寸一律拒绝，不盲点。"""
+    if cmd is None or cmd.name != "click": return True
+    x, y = cmd.args.get("x"), cmd.args.get("y")
+    try: x, y = int(x), int(y)
+    except (TypeError, ValueError): return False
+    if x < 0 or y < 0: return False
+    w = int(getattr(getattr(obs, "frame", None), "width", 0) or 0)
+    h = int(getattr(getattr(obs, "frame", None), "height", 0) or 0)
+    # 无尺寸信息时只做保守上限，避免 999999 这类明显无效坐标
+    if w and h: return x <= w and y <= h
+    return x <= 16384 and y <= 16384
+
 @dataclass
 class VisionTaskResult:
     ok: bool = False
@@ -58,6 +71,7 @@ class VisionTaskBridge:
         self.runtime = runtime or getattr(agent, "runtime", None)
         self.policy = policy
         self.stats = {"tasks": 0, "located": 0, "cannot_locate": 0,
+                      "out_of_bounds": 0,
                       "image_calls": 0, "video_runs": 0, "video_tokens": 0,
                       "rejected_text_only": 0, "native_calls": 0}
         self.history: list[dict] = []
@@ -127,8 +141,15 @@ class VisionTaskBridge:
                 if cmd is None and vr.reply:
                     m = _COORD.search(vr.reply)
                     if m:
-                        cmd = Command("click", {"x": int(m.group(1)), "y": int(m.group(2))})
-                        r.backend = "video_provider_coordinate"
+                        cand = Command("click", {"x": int(m.group(1)),
+                                                 "y": int(m.group(2))})
+                        if _in_bounds(cand, obs):
+                            cmd = cand
+                            r.backend = "video_provider_coordinate"
+                        else:
+                            self.stats["out_of_bounds"] += 1
+                            diag.record("vision_task_bridge.out_of_bounds",
+                                        ValueError(str(cand.args)))
             except Exception as ex:
                 diag.record("vision_task_bridge.video", ex)
         # ③ 预算真实记账（不只返回字符串）
@@ -137,6 +158,10 @@ class VisionTaskBridge:
                                      ms=(time.monotonic() - t0) * 1000)
             self.policy.stats["image_calls"] = self.policy.stats.get("image_calls", 0) + r.image_calls
         self.stats["image_calls"] += r.image_calls
+        if cmd is not None and not _in_bounds(cmd, obs):
+            self.stats["out_of_bounds"] += 1
+            diag.record("vision_task_bridge.out_of_bounds", ValueError(str(cmd.args)))
+            cmd = None
         if cmd is not None:
             r.ok = True; r.command = cmd; r.reason = "located"
             self.stats["located"] += 1

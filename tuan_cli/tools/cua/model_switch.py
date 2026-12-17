@@ -33,6 +33,7 @@ class SwitchResult:
     stability: dict = field(default_factory=dict)
     capabilities: dict = field(default_factory=dict)
     wiring: dict = field(default_factory=dict)
+    cache_invalidated: dict = field(default_factory=dict)
     image_exits: dict = field(default_factory=dict)
     audit_events: int = 0
     latency_ms: float = 0.0
@@ -42,7 +43,8 @@ class SwitchResult:
                 "model_before": self.model_before, "model_after": self.model_after,
                 "reason": self.reason, "probe": self.probe,
                 "stability": self.stability, "capabilities": self.capabilities,
-                "wiring": self.wiring, "image_exits": self.image_exits,
+                "wiring": self.wiring, "cache_invalidated": self.cache_invalidated,
+                "image_exits": self.image_exits,
                 "audit_events": self.audit_events,
                 "latency_ms": round(self.latency_ms, 2)}
 
@@ -70,12 +72,28 @@ def switch(agent: Any, caps: Optional[dict] = None, config: Any = None, *,
         cfg = CuaConfig.load()
     before = getattr(getattr(agent, "adaptive_decision", None), "mode", "text_only")
     model_before = getattr(cfg, "model", "")
+
+    def _probe_key(c: Any) -> tuple[str, str]:
+        """与 run_stable_probe / VisionCapabilityProbe 使用完全相同的 key 口径。"""
+        base = str(getattr(c, "base_url", "") or "")
+        model = str(getattr(c, "model", "") or "")
+        if not base:
+            base = ("http://127.0.0.1:11434/v1"
+                    if getattr(c, "planner", "") == "ollama"
+                    else "https://api.openai.com/v1")
+        return (base.rstrip("/"), model)
+
+    old_key = _probe_key(cfg)
     out = SwitchResult(before=before, model_before=model_before)
     if model: cfg.model = model
     if base_url: cfg.base_url = base_url
     out.model_after = getattr(cfg, "model", "")
-    # 切换后旧结论不可复用：清两级缓存再强制重探
-    ps.CACHE.clear(); vc.CACHE.clear()
+    # 切换后该 (endpoint, model) 的旧结论不可复用：精准失效新旧两个 key，
+    # 不 clear 全局——同进程里其他 agent / 其他模型的结论必须保留。
+    probe_key = _probe_key(cfg)
+    keys = list(dict.fromkeys([old_key, probe_key]))
+    ps_invalidated = sum(ps.CACHE.invalidate(k) for k in keys)
+    vc_invalidated = sum(vc.CACHE.invalidate(k) for k in keys)
     agent.adaptive_config = cfg
     try:
         d = adaptive.decide(cfg, force=force, requested=mode)
@@ -84,6 +102,7 @@ def switch(agent: Any, caps: Optional[dict] = None, config: Any = None, *,
         diag.record("model_switch.apply", ex)
         out.ok = False
         out.reason = f"switch_failed:{type(ex).__name__}"
+        out.cache_invalidated = {"keys": [list(probe_key)], "failed": True}
         out.latency_ms = (time.monotonic() - t0) * 1000
         return out
     out.after = d.mode
@@ -92,6 +111,11 @@ def switch(agent: Any, caps: Optional[dict] = None, config: Any = None, *,
     out.probe = d.probe.to_dict()
     out.stability = d.stability.to_dict() if d.stability else {}
     out.capabilities = dict(d.capabilities)
+    out.cache_invalidated = {"keys": [list(k) for k in keys],
+                             "stability": ps_invalidated,
+                             "vision_probe": vc_invalidated,
+                             "global_cleared": False,
+                             "remaining_keys": len(ps.CACHE.keys())}
     out.wiring = _wiring_snapshot(agent)
     leaks = getattr(agent, "hybrid", None)
     if leaks is not None:
@@ -107,5 +131,10 @@ def switch(agent: Any, caps: Optional[dict] = None, config: Any = None, *,
     if isinstance(ap, dict): ap.update(d.capabilities)
     agent.adaptive_policy = d.capabilities
     out.capabilities = dict(d.capabilities)
+    out.cache_invalidated = {"keys": [list(k) for k in keys],
+                             "stability": ps_invalidated,
+                             "vision_probe": vc_invalidated,
+                             "global_cleared": False,
+                             "remaining_keys": len(ps.CACHE.keys())}
     out.latency_ms = (time.monotonic() - t0) * 1000
     return out

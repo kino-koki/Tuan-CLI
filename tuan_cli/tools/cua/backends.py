@@ -175,6 +175,9 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "runtime_budget_guard": True,
         "vision_task_bridge": True,
         "budget_auto_downgrade": True,
+        "text_view_snapshot_consistency": True,
+        "precise_cache_invalidation": True,
+        "safe_alternatives_on_block": True,
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,

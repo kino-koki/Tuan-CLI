@@ -70,6 +70,11 @@ EXTRA_TOOLS = [
          "mode": {"type": "string"}, "force": {"type": "boolean"}}}},
     {"name": "cua_adaptive_smoke", "description": "双模型本地服务验证两条自动适配路线确实不同",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cua_blocked_alternatives", "description": "能力级阻断的安全替代方案（结构化指代/模型升级/预算说明）",
+     "inputSchema": {"type": "object", "properties": {
+         "text": {"type": "string"}, "reason": {"type": "string"}}}},
+    {"name": "cua_cache_coexistence", "description": "多 agent 缓存共存与精准失效演练",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cua_vision_bridge", "description": "视觉任务真实送图桥接报告（含视频 token 与预算记账）",
      "inputSchema": {"type": "object", "properties": {
          "text": {"type": "string"}}}},
@@ -316,6 +321,13 @@ class MCPServer:
         if name == "cua_adaptive_smoke":
             from .adaptive_smoke import run_all
             return run_all()
+        if name == "cua_blocked_alternatives":
+            from .blocked_alternatives import for_agent
+            return for_agent(self.agent, str(args.get("text") or ""),
+                             str(args.get("reason") or ""))
+        if name == "cua_cache_coexistence":
+            from .cache_coexistence_drill import CoexistenceDrill
+            return CoexistenceDrill().run().to_dict()
         if name == "cua_vision_bridge":
             h = getattr(self.agent, "hybrid", None)
             if h is None:

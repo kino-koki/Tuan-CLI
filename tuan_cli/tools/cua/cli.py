@@ -33,6 +33,10 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--cache-coexistence", action="store_true",
+                    help="多 agent 缓存共存/精准失效演练（真实本地端点）")
+    ap.add_argument("--blocked-alternatives", action="store_true",
+                    help="导出能力级阻断的安全替代方案")
     ap.add_argument("--vision-bridge", default="",
                     help="视觉任务真实送图桥接报告（可给 text 执行一次）")
     ap.add_argument("--budget-drill", action="store_true",
@@ -93,6 +97,18 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.cache_coexistence:
+        from .cache_coexistence_drill import CoexistenceDrill
+        print(json.dumps(CoexistenceDrill().run().to_dict(),
+                         ensure_ascii=False, indent=2))
+        return 0
+    if a.blocked_alternatives:
+        from . import adaptive
+        from .blocked_alternatives import for_agent
+        a2, caps2, d0 = adaptive.build_adaptive(cfg, mode="text_only")
+        print(json.dumps(for_agent(a2, "canvas 上的动效"),
+                         ensure_ascii=False, indent=2))
+        return 0
     if a.budget_drill:
         from .budget_drill import BudgetDrill
         print(json.dumps(BudgetDrill().run().to_dict(), ensure_ascii=False, indent=2))

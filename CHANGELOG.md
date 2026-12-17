@@ -48,6 +48,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   事件；契约升至 `cua-api-1.8`（30 工具 / 23 方法 / 28 开关 / 41 能力键），
   CI 扩为 11 步；统一各版本测试的契约版本断言为前缀兼容。
 
+### 新增 · CUA 升级层 v19–v21 完善（视图一致性 / 精准失效 / 阻断替代）
+- **修静默点错目标的隐患**：`augment_prompt` 与 `wrap_stream` 此前各自独立
+  调用 `from_observation`，若两次观测间控件树变化，prompt 里的 `[1]` 与
+  解析器里的 `[1]` 指向不同元素。现共用同一视图快照（带 `signature()`
+  指纹可比对），同一 ctx 不重复刷新。
+- `blocked_alternatives.py`：对齐 Tuan-CLI「阻断时给安全替代」哲学，
+  `text_only_requires_visual_observation` 不再只给 reason，而是给出
+  结构化编号指代项、模型升级开关、预算耗尽说明、任务拆分建议，并写入
+  `blocked_visual` 审计事件与 controller report。
+- 视觉桥接加保守坐标边界：负坐标、超观测尺寸、无几何时的 16384 上限，
+  以及视频 provider 回复坐标，一律校验后才允许出 `click`；越界计数可查。
+- **修全局缓存污染**：`switch()` 此前 `CACHE.clear()` 会把同进程内其他
+  agent / 其他模型的探测结论一并抹掉（校准图也是图像调用）。两级缓存新增
+  `invalidate(key)` / `keys()`，热切按与 `run_stable_probe` 完全一致的
+  `(base_url, model)` 口径精准失效新旧两个 key；切换结果带
+  `cache_invalidated` 证据。
+- `cache_coexistence_drill.py`：两个真实本地端点、两套 key 验证切换其一
+  后另一 agent 缓存保留、零新增端点调用、仍走视觉路线。
+- 契约升至 `cua-api-1.9`（32 工具 / 25 方法 / 30 开关 / 44 能力键），
+  CLI/MCP/ACP 新增阻断替代与缓存共存入口；CI 扩 12 步并加自动显示保障
+  （DISPLAY 不可达时自起 Xvfb，不靠环境变量冒充可用显示）。
+
 ### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
 - `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
   旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入

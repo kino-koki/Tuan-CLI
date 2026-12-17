@@ -92,6 +92,9 @@ def _cap_fields(mode: str, probe: vc.VisionProbeResult,
         "runtime_budget_guard": True,
         "vision_task_bridge": True,
         "budget_auto_downgrade": True,
+        "text_view_snapshot_consistency": True,
+        "precise_cache_invalidation": True,
+        "safe_alternatives_on_block": True,
     }
 
 def decide(config: Any = None, force: bool = False,

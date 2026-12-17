@@ -131,6 +131,14 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "blocked/alternatives":
+            from .blocked_alternatives import for_agent
+            return self._ok(rid, for_agent(self.agent,
+                                           str(p.get("text") or ""),
+                                           str(p.get("reason") or "")))
+        if m == "cache/coexistence":
+            from .cache_coexistence_drill import CoexistenceDrill
+            return self._ok(rid, CoexistenceDrill().run().to_dict())
         if m == "vision/bridge":
             h = getattr(self.agent, "hybrid", None)
             if h is None: return self._ok(rid, {"available": False})
