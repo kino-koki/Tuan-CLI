@@ -118,7 +118,7 @@ dev = [
     # 钉在稳定的 1.x 线: mypy 2.4.x 有「嵌套 dict 字面量推断塌缩」的回归
     # (dict[str, dict[str, str]] 被当成 dict[str, str]), 会产生大量幻影报错,
     # 在上游修复前先锁 1.x 保证类型门禁可用。
-    "mypy>=1.10,<2",
+    "mypy>=1.10,<3",
     "openai>=1.40",
     "httpx>=0.27",
     "PyYAML>=6.0",
