@@ -68,3 +68,48 @@ def test_runtime_proof_is_real(tmp_path):
     ev = d["runtime"]
     assert ev["mutated"] and ev["restored"] and ev["undone"] == 1
     assert ev["backend"] == "fs_snapshot" and ev["why"] >= 1
+
+
+def test_removing_async_exec_pill_turns_gate_red(tmp_path):
+    dst = _copy(tmp_path)
+    p = dst / "tuan_cli/child_guard.py"
+    s = p.read_text(encoding="utf-8")
+    # 只删 async exec 工厂里的 _regret_before 调用 (保留 Popen 钩子的)
+    i = s.index("def _async_exec_wrapper")
+    j = s.index("def _async_shell_wrapper")
+    seg = s[i:j].replace("ctx = _regret_before(list(args), kwargs.get(\"cwd\"))", "ctx = None", 1)
+    p.write_text(s[:i] + seg + s[j:], encoding="utf-8")
+    r = _run(dst, "--no-runtime")
+    assert r.returncode == 1
+    assert "async_exec_pill" in r.stdout
+
+
+def test_removing_poll_hook_turns_gate_red(tmp_path):
+    dst = _copy(tmp_path)
+    p = dst / "tuan_cli/child_guard.py"
+    p.write_text(p.read_text(encoding="utf-8").replace(
+        '_wrap("poll", only_when_exited=True)', 'pass  # poll removed', 1), encoding="utf-8")
+    r = _run(dst, "--no-runtime")
+    assert r.returncode == 1
+    assert "poll_hook" in r.stdout
+
+
+def test_removing_redirect_parse_turns_gate_red(tmp_path):
+    dst = _copy(tmp_path)
+    p = dst / "tuan_cli/child_guard.py"
+    p.write_text(p.read_text(encoding="utf-8").replace(
+        'explicit.append(m.group(1))', 'pass  # redirect removed', 1), encoding="utf-8")
+    r = _run(dst, "--no-runtime")
+    assert r.returncode == 1
+    assert "redirect_paths" in r.stdout
+
+
+def test_runtime_covers_all_three_new_faces():
+    """门禁真跑证据必须同时覆盖重定向 / poll / asyncio 三个面。"""
+    import json
+    r = subprocess.run([sys.executable, str(GATE), "--json"],
+                       cwd=str(ROOT), capture_output=True, text=True, timeout=180)
+    ev = json.loads(r.stdout)["runtime"]
+    assert ev["ok"] is True
+    assert ev["redirect_undo"] and ev["poll_undo"] and ev["async_undo"]
+    assert ev["poll_records"] >= 1 and ev["poll_rc"] is not None

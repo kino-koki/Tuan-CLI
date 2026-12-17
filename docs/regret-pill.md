@@ -63,6 +63,22 @@ git 管「我打算留什么」，后悔药管「我刚搞坏了什么」。两�
 - 以管理员/root 运行不额外提供保证（与其余强制层同一前提）。
 - 引擎纯 stdlib，**不执行子进程**、不联网；挂钩在统一出口，不改产品裁决链。
 
+## 覆盖面补齐：三个真实缺口（第二轮）
+
+第一轮只把后悔药挂到同步 `Popen`，回过头核对进程级钩子的完整出口时发现
+三处"看着全覆盖、实际漏了"：
+
+| 缺口 | 后果 | 补法 |
+|---|---|---|
+| 两个 asyncio spawn 工厂未挂 | `create_subprocess_exec` / `_shell` 拉起的命令无前像 | `_regret_await` 协程包装 + `_regret_after_async` 包 `wait`/`communicate`；后悔药与出网包装互相独立，Internet ON / 包装不可用时照常留前像 |
+| 只包 `wait`/`communicate` | 后台 shell 的 `poll()` 循环永不落账，前像停在 checkpoint | `_regret_after` 加 `poll` 包装，仅在 `returncode` 已定后 commit，进程仍在跑不误落 |
+| shell 重定向目标被"必须已存在"过滤 | `echo x > out.txt` 新建的文件还原时删不掉 | `_regret_paths` 解析 `>`/`>>`/`1>`/`&>`/`tee`/`-o` 等显式写目标，允许命令前不存在，记空前像；普通词仍要求已存在，避免把 `echo`/`hello` 误当路径 |
+
+`scripts/check_regret.py` 的接线项扩到 12 项（新增 `async_exec_pill` /
+`async_shell_pill` / `poll_hook` / `redirect_paths`），运行时证据同时真跑
+重定向、poll、asyncio 三个面；`tests/test_regret_gate.py` 用 4 项变异测试
+锁住：删任一接线都必须判红。`tests/test_regret_pill.py` 对应 3 项真跑对抗。
+
 ## 真跑证据（可复算）
 
 ```

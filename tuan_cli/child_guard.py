@@ -477,17 +477,38 @@ def _regret_pill():
 
 
 def _regret_paths(args: Any, cwd: Any, workspace: Any) -> tuple[list[str] | None, str]:
-    """从 argv / cwd 提取纳管根内的具体路径; 过宽或缺失如实标 skipped。"""
+    """从 argv / cwd / 重定向目标提取纳管根内的具体路径; 过宽或缺失如实标 skipped。
+
+    两条线分开:
+    * 普通词必须是**已存在**的纳管路径 (否则会把 ``echo`` ``hello`` 这类词
+      误当"潜在新增文件", 污染 journal 的空前像);
+    * ``>`` / ``>>`` / ``1>`` / ``&>`` / ``tee`` / ``-o`` 等**显式写目标**即使
+      命令前不存在也要纳入 —— 它们正是「已输出 shell 命令新建文件」的主路径,
+      漏了就导致还原时删不掉新增文件。capture() 对不存在的目标记空前像。
+    """
     scope = _regret_scope()
     if scope == "off":
         return None, "TUAN_REGRET_SCOPE=off 显式关闭"
     ws = Path(workspace).resolve()
     found: list[str] = []
     raw: list[Any] = []
+    explicit: list[str] = []
     if isinstance(args, (list, tuple)):
         raw = list(args)
+        seq = [str(x) for x in raw]
+        for i, t in enumerate(seq):
+            if t in (">", ">>", "1>", "2>", "&>", "-o", "--output", "--out") and i + 1 < len(seq):
+                explicit.append(seq[i + 1])
+            elif t == "tee" and i + 1 < len(seq):
+                explicit.append(seq[i + 1])
     elif isinstance(args, str):
-        # shell 串: 用 shlex 取词, 拿不到就跳过 (不猜测重定向目标)
+        # shell 串: 先抽重定向与 tee 的显式写目标, 再 shlex 取普通词
+        import re
+        for m in re.finditer(r"(?:>>?|&>|1>|2>)\s*([^\s;|&<>\"']+)", args):
+            explicit.append(m.group(1))
+        mt = re.search(r"\btee\s+(?:-[a-zA-Z]+\s+)*([^\s;|&<>\"']+)", args)
+        if mt:
+            explicit.append(mt.group(1))
         import shlex
         try:
             raw = shlex.split(args)
@@ -495,28 +516,38 @@ def _regret_paths(args: Any, cwd: Any, workspace: Any) -> tuple[list[str] | None
             raw = []
     if cwd:
         raw.append(str(cwd))
-    for item in raw:
-        s = str(item)
-        if not s or s.startswith("-"):
-            continue
+
+    def _rel_in_root(s: str, *, must_exist: bool) -> str | None:
         try:
             p = Path(s)
             if not p.is_absolute():
                 p = (Path(cwd) / p) if cwd else p
             p = p.resolve()
-            if p == ws or not p.is_relative_to(ws) or not p.exists():
-                continue
+            if p == ws or not p.is_relative_to(ws) or (must_exist and not p.exists()):
+                return None
             rel = p.relative_to(ws).as_posix()
             if rel == ".tuan/regret" or rel.startswith(".tuan/regret/"):
-                continue
-            found.append(rel)
+                return None
+            return rel
         except (OSError, ValueError, TypeError):
+            return None
+
+    for item in raw:
+        s = str(item)
+        if not s or s.startswith("-"):
             continue
+        r = _rel_in_root(s, must_exist=True)
+        if r:
+            found.append(r)
+    for s in explicit:
+        r = _rel_in_root(s, must_exist=False)
+        if r:
+            found.append(r)
     seen = sorted(set(found))
     if scope == "all":
         return None, "all"          # None = capture 整个纳管根
     if not seen:
-        return None, "argv/cwd 未引用纳管路径, 本次不快照"
+        return None, "argv/cwd/重定向未引用纳管路径, 本次不快照"
     if len(seen) > _REGRET_MAX_PATHS:
         return None, f"引用路径 {len(seen)} > {_REGRET_MAX_PATHS}, 范围过宽跳过"
     return seen, "argv"
@@ -541,7 +572,12 @@ def _regret_before(args: Any, cwd: Any):
 
 
 def _regret_after(popen: Any, ctx: Any) -> None:
-    """给 Popen 实例挂一次性 wait/communicate 回调, 进程真正退出才落 post 账。"""
+    """给 Popen 实例挂一次性 wait/communicate/poll 回调, 进程真正退出才落 post 账。
+
+    ``poll()`` 这条必须有: 后台 shell / 轮询循环不调 ``wait`` 也不调
+    ``communicate``, 只靠它们落账会让前像永远停在 checkpoint、journal 无记录
+    (不可撤)。poll 在进程仍在运行时不 commit, 只在 ``returncode`` 已定后落账。
+    """
     if not ctx:
         return
     pill, cp = ctx
@@ -557,13 +593,15 @@ def _regret_after(popen: Any, ctx: Any) -> None:
             # 落账失败不影响命令结果, 前像仍留在 checkpoint
             log.debug("regret commit 失败")
 
-    def _wrap(name: str) -> None:
+    def _wrap(name: str, *, only_when_exited: bool = False) -> None:
         orig = getattr(popen, name, None)
         if not callable(orig) or getattr(orig, "__name__", "") == "_regret_" + name:
             return
 
         def _inner(*a: Any, **k: Any) -> Any:
             r = orig(*a, **k)
+            if only_when_exited and getattr(popen, "returncode", None) is None:
+                return r
             _commit()
             return r
         _inner.__name__ = "_regret_" + name
@@ -573,6 +611,48 @@ def _regret_after(popen: Any, ctx: Any) -> None:
             pass
     _wrap("wait")
     _wrap("communicate")
+    _wrap("poll", only_when_exited=True)
+
+
+def _regret_after_async(proc: Any, ctx: Any) -> None:
+    """asyncio.subprocess.Process: wait/communicate 是协程, 单独包一层。"""
+    if not ctx or proc is None:
+        return
+    pill, cp = ctx
+    done = {"v": False}
+
+    def _commit() -> None:
+        if done["v"]:
+            return
+        done["v"] = True
+        try:
+            pill.commit(cp, result="async child exited")
+        except (OSError, ValueError, TypeError, RuntimeError):
+            log.debug("regret async commit 失败")
+
+    for name in ("wait", "communicate"):
+        orig = getattr(proc, name, None)
+        if not callable(orig) or getattr(orig, "__name__", "") == "_regret_async_" + name:
+            continue
+
+        def _make(o: Any) -> Any:
+            async def _inner(*a: Any, **k: Any) -> Any:
+                r = await o(*a, **k)
+                _commit()
+                return r
+            _inner.__name__ = "_regret_async_" + name
+            return _inner
+        try:
+            setattr(proc, name, _make(orig))
+        except (AttributeError, TypeError):
+            pass
+
+
+async def _regret_await(coro: Any, ctx: Any) -> Any:
+    """await 原始 spawn 工厂返回的协程, 拿到 Process 后挂后悔药回调。"""
+    proc = await coro
+    _regret_after_async(proc, ctx)
+    return proc
 
 
 # ------------------------------------------------------------------ 进程级钩子
@@ -612,12 +692,14 @@ def _async_exec_wrapper(orig: Callable[..., Any]) -> Callable[..., Any]:
         if _in_scope():
             _bump_hook("scope_bypass")
             return orig(*args, **kwargs)
+        # 后悔药与出网强制互相独立: Internet ON / OS 包装不可用时照常留前像
+        ctx = _regret_before(list(args), kwargs.get("cwd"))
         guarded = wrap_argv(list(args))
         if guarded is None:
             _bump_hook("skipped")
-            return orig(*args, **kwargs)
+            return _regret_await(orig(*args, **kwargs), ctx)
         _bump_hook("wrapped")
-        return orig(*guarded, **kwargs)
+        return _regret_await(orig(*guarded, **kwargs), ctx)
     return _wrapped
 
 
@@ -630,13 +712,14 @@ def _async_shell_wrapper(orig: Callable[..., Any]) -> Callable[..., Any]:
         if _in_scope():
             _bump_hook("scope_bypass")
             return orig(cmd, *args, **kwargs)
+        ctx = _regret_before(cmd, kwargs.get("cwd"))
         guarded = wrap_argv(cmd, shell=True)
         if guarded is None:
             _bump_hook("skipped")
-            return orig(cmd, *args, **kwargs)
+            return _regret_await(orig(cmd, *args, **kwargs), ctx)
         _bump_hook("wrapped")
         # 前缀里已含 /bin/sh -c, 用 exec 工厂启动 argv (不再经 shell 工厂)。
-        return _ORIG_ASYNC_EXEC(*guarded, **kwargs)
+        return _regret_await(_ORIG_ASYNC_EXEC(*guarded, **kwargs), ctx)
     return _wrapped
 
 

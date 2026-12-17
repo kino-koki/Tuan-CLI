@@ -14,6 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 完善 · 后悔药覆盖面补齐（三个真实缺口）
+
+- 两个 asyncio spawn 工厂 (`create_subprocess_exec` / `_shell`) 接入后悔药：
+  `_regret_await` 协程包装 + `_regret_after_async` 包 `wait`/`communicate`；
+  后悔药与出网强制包装互相独立，Internet ON / 包装不可用时照常留前像。
+- `_regret_after` 增加 `poll` 包装且仅在 `returncode` 已定后落账：后台 shell
+  的轮询路径不再让前像停在 checkpoint、journal 无记录（不可撤）。
+- `_regret_paths` 解析 `>` / `>>` / `1>` / `&>` / `tee` / `-o` 等显式写目标，
+  允许命令前不存在并记空前像；普通词仍要求已存在，避免误把 `echo` 类词当路径。
+- `scripts/check_regret.py` 接线项 8 → 12，运行时证据同时真跑重定向 / poll /
+  asyncio 三面；`tests/test_regret_gate.py` 新增 4 项变异测试（删任一接线判红），
+  `tests/test_regret_pill.py` 新增 3 项真跑对抗。
+- 验证：后悔药组 22 passed；相关回归 214 passed；16 项门禁 + day1 全绿；
+  BLE001 预算不上升、fail-open 未解释命中 0。
+
+
 ### 新增 · 后悔药 (RegretPill)：命令级文件还原
 
 - `tuan_cli/core/regret.py`：线性操作链 + 内容寻址 blob 前像 + 检查点，

@@ -223,3 +223,98 @@ def test_pill_status_cli_smoke(ws, monkeypatch):
                            pill_status=True, pill_undo=None, pill_why="",
                            pill_turn="", pill_force=False, to=None)
     assert m.cmd_rewind(args) == 0
+
+
+# ------------------------------------------------------------------ 覆盖面补强
+def test_redirect_new_file_is_undoable(ws, monkeypatch):
+    """shell 重定向新建的文件 (命令前不存在) 必须能还原成「不存在」。"""
+    from tuan_cli import child_guard as cg, storage_paths as sp
+    monkeypatch.setattr(sp, "workspace_dir", lambda: ws, raising=False)
+    monkeypatch.setenv("TUAN_CHILD_GUARD_DISABLE", "1")   # 后悔药独立于出网包装
+    installed = cg.is_installed()
+    if not installed:
+        cg.install()
+    try:
+        subprocess.run("echo hi > out.txt", shell=True, cwd=str(ws),
+                       check=True, timeout=60)
+        assert (ws / "out.txt").read_text(encoding="utf-8").strip() == "hi"
+        pill = RegretPill(ws)
+        assert pill.status()["records"] >= 1
+        r = pill.undo()
+        assert r["ok"]
+        assert not (ws / "out.txt").exists()
+    finally:
+        if not installed:
+            cg.uninstall()
+        monkeypatch.delenv("TUAN_CHILD_GUARD_DISABLE", raising=False)
+
+
+def test_poll_loop_without_wait_still_commits(ws, monkeypatch):
+    """后台/轮询路径只调 poll() 不调 wait/communicate, 也必须有账可撤。"""
+    from tuan_cli import child_guard as cg, storage_paths as sp
+    monkeypatch.setattr(sp, "workspace_dir", lambda: ws, raising=False)
+    monkeypatch.setenv("TUAN_CHILD_GUARD_DISABLE", "1")
+    f = ws / "poll.txt"
+    _write(f, "before-poll")
+    script = ("import sys,pathlib;"
+              "pathlib.Path(sys.argv[1]).write_text('after-poll',encoding='utf-8')")
+    installed = cg.is_installed()
+    if not installed:
+        cg.install()
+    try:
+        p = subprocess.Popen([sys.executable, "-c", script, str(f)], cwd=str(ws))
+        for _ in range(200):
+            rc = p.poll()
+            if rc is not None:
+                break
+            time.sleep(0.01)
+        assert rc is not None
+        assert f.read_text(encoding="utf-8") == "after-poll"
+        pill = RegretPill(ws)
+        assert pill.status()["records"] >= 1, "poll 路径未落账"
+        pill.undo()
+        assert f.read_text(encoding="utf-8") == "before-poll"
+    finally:
+        if not installed:
+            cg.uninstall()
+        monkeypatch.delenv("TUAN_CHILD_GUARD_DISABLE", raising=False)
+
+
+def test_async_exec_and_shell_factories_are_covered(ws, monkeypatch):
+    """两个 asyncio spawn 工厂 (exec / shell) 的副作用也必须有前像。"""
+    import asyncio
+    from tuan_cli import child_guard as cg, storage_paths as sp
+    monkeypatch.setattr(sp, "workspace_dir", lambda: ws, raising=False)
+    monkeypatch.setenv("TUAN_CHILD_GUARD_DISABLE", "1")
+    installed = cg.is_installed()
+    if not installed:
+        cg.install()
+
+    async def _run():
+        a = ws / "async_exec.txt"
+        _write(a, "before-async-exec")
+        script = ("import sys,pathlib;"
+                  "pathlib.Path(sys.argv[1]).write_text('after-async',encoding='utf-8')")
+        p = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", script, str(a), cwd=str(ws))
+        await p.wait()
+        assert a.read_text(encoding="utf-8") == "after-async"
+        # shell 工厂: 重定向新建文件
+        q = await asyncio.create_subprocess_shell(
+            "echo shell > async_shell.txt", cwd=str(ws))
+        await q.wait()
+        assert (ws / "async_shell.txt").exists()
+
+    try:
+        asyncio.run(_run())
+        pill = RegretPill(ws)
+        st = pill.status()
+        assert st["records"] >= 2, st
+        r = pill.undo(2)
+        assert r["ok"] and r["undone"] == 2
+        assert (ws / "async_exec.txt").read_text(encoding="utf-8") == "before-async-exec"
+        assert not (ws / "async_shell.txt").exists()
+    finally:
+        if not installed:
+            cg.uninstall()
+        monkeypatch.delenv("TUAN_CHILD_GUARD_DISABLE", raising=False)
