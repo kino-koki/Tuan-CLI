@@ -131,6 +131,14 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "action/ledger":
+            from .action_ledger import ActionLedger
+            led = ActionLedger(self.agent)
+            risk = str(p.get("risk") or "")
+            return self._ok(rid, led.by_risk(risk) if risk else led.report())
+        if m == "action/ledger-drill":
+            from .action_ledger_drill import ActionLedgerDrill
+            return self._ok(rid, ActionLedgerDrill().run().to_dict())
         if m == "blocked/alternatives":
             from .blocked_alternatives import for_agent
             return self._ok(rid, for_agent(self.agent,

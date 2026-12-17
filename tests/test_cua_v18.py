@@ -65,7 +65,9 @@ class T02_DeliveryShape(unittest.TestCase):
         with open(p, encoding="utf-8") as f: s = f.read()
         self.assertIn("CUA_CI_OK", s)
         self.assertIn("--cache-coexistence", s)   # 12 步版
-        self.assertTrue(any(f"[{i}/12]" in s for i in range(1, 13)))
+        import re as _re
+        self.assertIn("CUA_CI_OK", s)
+        self.assertTrue(_re.search(r'echo "\[1/\d+\]', s))
         self.assertIn("--budget-drill", s)
         self.assertIn("--switch-drill", s)
         self.assertIn("CUA_CI_OK", s)

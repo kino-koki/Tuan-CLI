@@ -126,6 +126,7 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         max_actions=cfg.max_actions,
         strict_egress=cfg.strict_egress,
         ledger_capacity=cfg.ledger_capacity,
+        history_capacity=kw.get("history_capacity", cfg.ledger_capacity),
         backend=kw.get("backend") or make_backend(),
         capture=kw.get("capture") or make_capture(),
         ax_provider=kw.get("ax_provider") or make_ax_provider(),
@@ -178,6 +179,8 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "text_view_snapshot_consistency": True,
         "precise_cache_invalidation": True,
         "safe_alternatives_on_block": True,
+        "handle_commands_complete": True,
+        "post_hoc_action_ledger": True,
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,

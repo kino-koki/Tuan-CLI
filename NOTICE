@@ -1211,3 +1211,21 @@ SOFTWARE.
     model internals, or platform-specific mechanism is reproduced. Items
     1-37 remain unchanged; all attribution and "no endorsement"
     statements still apply unchanged.
+
+39. CUA upgrade layer v22-v24 (2026-12-17): ``HandleResult.commands`` now
+    covers every execution path by deriving from the uniform
+    ``RuntimeReport.trace`` source; previously planner, numbered-text and
+    vision-bridge actions returned an empty command list to upper layers.
+    Agent history is bounded (default 200, matching ledger_capacity).
+    ``action_ledger.py`` adds a post-hoc action ledger and impact-radius
+    review using the same PolicyEngine as the live safety gate, with
+    per-command cross-checks against the runtime trace; its scope is
+    explicitly post-hoc and does not claim to be the upstream project's
+    pre-execution blast-radius preview. ``action_ledger_drill.py``
+    provides a five-path drill including a tampering negative case.
+    Historical tests were normalized to version-prefix, monotonic-count
+    and structural CI assertions so contract upgrades no longer break
+    older suites. These are independent harness-side engineering
+    implementations; no vendor code, model internals, or platform-specific
+    mechanism is reproduced. Items 1-38 remain unchanged; all attribution
+    and "no endorsement" statements still apply unchanged.

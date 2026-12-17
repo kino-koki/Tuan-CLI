@@ -33,6 +33,10 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--action-ledger-drill", action="store_true",
+                    help="动作账本演练：多路径命令完整性 + 交叉校验负例")
+    ap.add_argument("--action-ledger", action="store_true",
+                    help="导出事后动作账本与影响半径回顾")
     ap.add_argument("--cache-coexistence", action="store_true",
                     help="多 agent 缓存共存/精准失效演练（真实本地端点）")
     ap.add_argument("--blocked-alternatives", action="store_true",
@@ -97,6 +101,18 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.action_ledger_drill:
+        from .action_ledger_drill import ActionLedgerDrill
+        print(json.dumps(ActionLedgerDrill().run().to_dict(),
+                         ensure_ascii=False, indent=2))
+        return 0
+    if a.action_ledger:
+        from . import adaptive
+        from .action_ledger import ActionLedger
+        a2, caps2, d0 = adaptive.build_adaptive(cfg, mode="text_only")
+        a2.handle("向下滚动")
+        print(json.dumps(ActionLedger(a2).report(), ensure_ascii=False, indent=2))
+        return 0
     if a.cache_coexistence:
         from .cache_coexistence_drill import CoexistenceDrill
         print(json.dumps(CoexistenceDrill().run().to_dict(),

@@ -140,6 +140,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CLI/MCP/ACP 新增阻断替代与缓存共存入口；CI 扩 12 步并加自动显示保障
   （DISPLAY 不可达时自起 Xvfb，不靠环境变量冒充可用显示）。
 
+### 新增 · CUA 升级层 v22–v24 完善（命令账本 / 影响半径回顾 / 断言口径）
+- **修 HandleResult.commands 只覆盖两条路径**：此前 shortcut 与 vision 会填
+  动作命令，planner / 文本编号 / 视觉桥接等流式规划路径一律返回空列表——
+  上层 MCP/ACP、回放与影响半径都拿不到实际执行的命令，而历次测试只查
+  `report.trace` 所以一直没暴露。现统一以 `RuntimeReport.trace` 为真实来源
+  解析全部路径；blocked 路径保持零命令。`history` 也改为有界（默认与
+  `ledger_capacity` 同为 200），避免长驻 agent 无上限增长。
+- `action_ledger.py`：事后动作账本与影响半径回顾。用**与实际安全闸门同源**
+  的 `PolicyEngine.assess` 分类风险，逐项交叉校验 `commands` 与 `trace`；
+  `scope` 明确为 `post_hoc_action_ledger`，不冒充上游的事前 blast-radius
+  preview。产出风险分布、注入/确认/不可逆计数、一致性违规与可导出 JSON。
+- `action_ledger_drill.py`：五类路径（shortcut / 编号纯文本 / planner /
+  视觉桥接 / blocked）一键演练，并含**负例**——篡改 `commands` 后账本必须
+  检出违规、恢复后复检为零，证明交叉校验不是恒真断言；同时覆盖 critical
+  风险动作被闸门拒绝仍正确入账。
+- 契约升至 `cua-api-1.10`（34 工具 / 27 方法 / 32 开关 / 46 能力键）；
+  CLI/MCP/ACP 新增动作账本与演练入口，CI 扩 13 步。
+- 一次性统一历史测试口径：契约版本改前缀兼容、计数改 `>=`（只增不删）、
+  CI 步数改结构性断言，消除每次升版都要回头改旧测试的问题。
+
 ### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
 - `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
   旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入
