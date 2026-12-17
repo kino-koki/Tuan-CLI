@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass, field, asdict
@@ -109,6 +110,13 @@ def scan_file(path: Path) -> list[Finding]:
     for i, ln in enumerate(src.splitlines(), 1):
         if re.search(r"\b(TODO|FIXME|XXX)\b", ln) and not path.name.startswith("quality_gate"):
             out.append(Finding(path.name, i, "todo_marker", "warn", ln.strip()[:80]))
+
+    # --- 迭代化命名禁令（vNN / _vNN / VNN_FINAL 等） ---
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if re.search(r'(?:^|[_.-])[vV]\d{1,3}(?:$|[_.-])', stem) or re.search(r'_FINAL', stem):
+        out.append({"file": path, "line": 1, "rule": "iterative_naming",
+                    "severity": "error",
+                    "detail": "禁止数字+字母迭代化命名（如 vNN/_vNN/VNN_FINAL）；请按职责语义命名"})
     return out
 
 def run_gate(root: str | Path | None = None, strict: bool = False) -> GateReport:

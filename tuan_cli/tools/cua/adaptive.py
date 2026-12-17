@@ -97,6 +97,9 @@ def _cap_fields(mode: str, probe: vc.VisionProbeResult,
         "safe_alternatives_on_block": True,
         "handle_commands_complete": True,
         "post_hoc_action_ledger": True,
+        "audio_input_gateway": True,
+        "streaming_preemption": True,
+        "skydive_benchmark": True,
     }
 
 def decide(config: Any = None, force: bool = False,

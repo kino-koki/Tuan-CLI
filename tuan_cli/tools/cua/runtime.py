@@ -195,6 +195,9 @@ class Runtime:
         """逐行流式主循环；支持生成中插话（真正作废 generator 并续跑新计划）。"""
         parser = LineStreamParser()
         first = True
+        # 重入保护：保存调用前的 generator，finally 恢复，避免任何
+        # 嵌套调用（如急停窗口里的短路）把外层生成流覆盖丢失。
+        prev_gen = self._active_gen
         self._active_gen = iter(chunks)
         try:
             while True:
@@ -244,7 +247,7 @@ class Runtime:
                 self.controller.epoch(), rep, t0, depth + 1)
             return
         finally:
-            self._active_gen = None
+            self._active_gen = prev_gen
         self._drain_events(ep, rep, t0)
         if not rep.reason:
             rep.reason = "stream_ended"

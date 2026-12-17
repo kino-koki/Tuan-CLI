@@ -131,6 +131,16 @@ class ACPBridge:
         if m == "adaptive/smoke":
             from .adaptive_smoke import run_all
             return self._ok(rid, run_all())
+        if m == "audio/gateway":
+            g = getattr(self.agent, "audio_gateway", None)
+            return self._ok(rid, g.report() if g is not None else {"available": False})
+        if m == "voice/drill":
+            from .voice_preemption_drill import VoicePreemptionDrill
+            return self._ok(rid, VoicePreemptionDrill().run().to_dict())
+        if m == "benchmark/skydive":
+            from .skydive_benchmark import SkydiveBenchmark
+            return self._ok(rid, SkydiveBenchmark(
+                iterations=int(p.get("iterations") or 30)).run().to_dict())
         if m == "action/ledger":
             from .action_ledger import ActionLedger
             led = ActionLedger(self.agent)

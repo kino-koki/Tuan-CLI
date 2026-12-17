@@ -33,6 +33,12 @@ def main(argv=None) -> int:
     ap.add_argument("--adaptive", nargs="?", const="auto", default="",
                     help="auto | vision | text_only")
     ap.add_argument("--adaptive-smoke", action="store_true")
+    ap.add_argument("--skydive-benchmark", action="store_true",
+                    help="与 Skydive 公开口径逐项对照的可复现基准（含口径差异说明）")
+    ap.add_argument("--voice-drill", action="store_true",
+                    help="语音插话优先级端到端演练")
+    ap.add_argument("--audio-gateway", action="store_true",
+                    help="音频输入网关报告（VAD/统一 token/钩子）")
     ap.add_argument("--action-ledger-drill", action="store_true",
                     help="动作账本演练：多路径命令完整性 + 交叉校验负例")
     ap.add_argument("--action-ledger", action="store_true",
@@ -101,6 +107,21 @@ def main(argv=None) -> int:
                           "wiring": {"text_only_enforced": a2.text_only_enforced,
                                      "video_guard": a2.video_pipeline.__class__.__name__}},
                          ensure_ascii=False, indent=2)); return 0
+    if a.skydive_benchmark:
+        from .skydive_benchmark import SkydiveBenchmark
+        print(json.dumps(SkydiveBenchmark().run().to_dict(),
+                         ensure_ascii=False, indent=2))
+        return 0
+    if a.voice_drill:
+        from .voice_preemption_drill import VoicePreemptionDrill
+        print(json.dumps(VoicePreemptionDrill().run().to_dict(),
+                         ensure_ascii=False, indent=2))
+        return 0
+    if a.audio_gateway:
+        from . import adaptive
+        a2, caps2, d0 = adaptive.build_adaptive(cfg, mode="text_only")
+        print(json.dumps(a2.audio_gateway.report(), ensure_ascii=False, indent=2))
+        return 0
     if a.action_ledger_drill:
         from .action_ledger_drill import ActionLedgerDrill
         print(json.dumps(ActionLedgerDrill().run().to_dict(),

@@ -138,6 +138,8 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
     a.video_pipeline = kw.get("video_pipeline") or make_video_pipeline(cfg)
     a.audio_stream = __import__('cua.audio_token', fromlist=['AudioTokenStream']).AudioTokenStream()
     a.aligner = __import__('cua.audio_token', fromlist=['AudioVideoAligner']).AudioVideoAligner()
+    from .audio_input_gateway import attach as _attach_gateway
+    _attach_gateway(a)
     planner = cfg.build_planner()
     if planner: a.planner = planner
     out = caps.as_dict()
@@ -181,6 +183,9 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "safe_alternatives_on_block": True,
         "handle_commands_complete": True,
         "post_hoc_action_ledger": True,
+        "audio_input_gateway": True,
+        "streaming_preemption": True,
+        "skydive_benchmark": True,
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,

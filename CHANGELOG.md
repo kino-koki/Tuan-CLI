@@ -90,6 +90,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 一次性统一历史测试口径：契约版本改前缀兼容、计数改 `>=`（只增不删）、
   CI 步数改结构性断言，消除每次升版都要回头改旧测试的问题。
 
+### 新增 · CUA 升级层 v25–v27 完善（音频网关 / 语音抢占 / 对标基准）
+- **补上最后一处假接线**：`EnergyVAD`、`AudioTokenStream`、
+  `AudioVideoAligner`、`InputHooks` 此前只是被挂成对象或导出，从未被消费。
+  `audio_input_gateway.py` 把它们接成真实链路：PCM16 → 20ms audio token
+  → 能量 VAD 端点 → 与连续帧 token 合并成统一时间轴（可验证对齐对）
+  → 结构化 `unified_payload`（只含 token 元数据与文本，**零像素**）
+  → partial 增量意图命中固定命令即短路（话没说完就动手）、生成流中途
+  经 `runtime.override` 注入（用户输入优先）、final 走正式 `handle`；
+  原生输入钩子（6px / 双击 Esc / 键盘接管）显式挂到同一控制器。
+- **修生成中重入竞态**：生成流未结束时的语音 partial 若直接短路
+  `handle`，内层 `_run_stream` 会覆盖外层 `_active_gen`，旧计划彻底丢失。
+  现生成中不重入、统一交给 override；`_run_stream` 增加 generator
+  保存/恢复的 finally 保护。
+- `voice_preemption_drill.py`：端到端证据链——空闲 partial 亚毫秒短路、
+  音频/视频统一时间轴、生成流中途语音插话在 chunk 边界作废旧 generator、
+  旧计划余下 chunk（含大坐标）不进 trace、新计划执行、epoch 递进与审计
+  事件一致；含重入保护与零图像出口校验。
+- `skydive_benchmark.py`：与 Skydive 公开口径逐项对照的可复现基准，
+  5 个维度取 P50/P95（短路 / 语音短路 / 编号纯文本 / 视觉桥接 / 抢占往返）
+  与合成吞吐。**所有对照项 `comparable=False`**：对方为真实桌面+真实鼠标
+  事件+云端模型，我方为 dry-run 调度开销，不构成排名；可确认的超越只在
+  可控性维度（零图像出口、可离线、热切换、全程可审计）。
+- 契约升至 `cua-api-1.11`（37 工具 / 30 方法 / 35 开关 / 49 能力键），
+  CLI/MCP/ACP 新增音频网关、语音演练、对标基准入口；CI 扩 15 步。
+- CI 显示隔离：单测与本地 mock 演练默认 unset DISPLAY，只有真机步骤
+  显式带回可达显示；修掉「Xvfb 使短路从亚毫秒变数百毫秒」与
+  「Xvfb 中途回收污染真机断言」两类环境耦合。
+
 ### 新增 · CUA 升级层 v10–v12 完善（主链接线 / 审计 / 闭环评测）
 - `hybrid_runtime.py`：此前编号观测、充分性门控、任务分级与预算只挂在 agent
   旁路上，主链路并不消费；本轮通过 `Runtime.hybrid` 钩子真实接入

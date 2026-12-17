@@ -1229,3 +1229,25 @@ SOFTWARE.
     implementations; no vendor code, model internals, or platform-specific
     mechanism is reproduced. Items 1-38 remain unchanged; all attribution
     and "no endorsement" statements still apply unchanged.
+
+40. CUA upgrade layer v25-v27 (2026-12-17): ``audio_input_gateway.py``
+    wires the previously unused EnergyVAD, AudioTokenStream,
+    AudioVideoAligner and InputHooks into a real path: PCM16 to 20ms
+    audio tokens, VAD endpoints, a unified audio/video token timeline
+    with verifiable aligned pairs, a metadata-only unified payload with
+    zero pixel parts, partial-intent shortcut execution, mid-generation
+    override injection, and final-intent formal handling. A re-entrancy
+    race where a partial shortcut could overwrite the outer generation
+    stream was fixed by deferring to override and by generator
+    save/restore protection. ``voice_preemption_drill.py`` provides an
+    end-to-end preemption evidence chain; ``skydive_benchmark.py``
+    provides a reproducible comparison against public Skydive figures
+    with every item explicitly marked non-comparable (real desktop and
+    real mouse events vs dry-run scheduling overhead) and states that
+    only controllability properties are claimed. The CI now isolates
+    DISPLAY so unit tests and local mock drills do not inherit X11
+    capture latency. These are independent harness-side engineering
+    implementations; no vendor code, model internals, or
+    platform-specific mechanism is reproduced. Items 1-39 remain
+    unchanged; all attribution and "no endorsement" statements still
+    apply unchanged.
