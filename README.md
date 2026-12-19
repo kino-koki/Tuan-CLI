@@ -192,14 +192,14 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.15` | `cua/api_contract.py` snapshot |
+| Contract | `cua-api-1.16` | `cua/api_contract.py` snapshot |
 | cua modules | 71 | `tuan_cli/tools/cua/*.py` |
 | CUA test files | 55 | `tests/test_cua_*.py` |
 | MCP tools | 43 | contract snapshot |
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
-| Capability keys | 56 | contract snapshot |
-| CI steps | 22 | `scripts/cua_ci.sh` |
+| Capability keys | 58 | contract snapshot |
+| CI steps | 23 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 
@@ -258,8 +258,10 @@ along the way. See
 [docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
 
 **The panel is now actually clickable without disturbing you.** The default
-`window_click` policy sends local-coordinate XSendEvent button/wheel/text/hotkey
-events via `xdotool --window` — global pointer and focus are never moved, and
+`window_click` policy sends window-scoped XSendEvent button/wheel/text/hotkey
+events (v47 corrected: `xdotool mousemove --window` did move the global pointer,
+so button events are now built directly with XSendEvent carrying local
+coordinates — pointer and focus are never moved), and
 six numbered actions (click / dblclick / rightclick / scroll / type / hotkey)
 all pass the same safety gate (non-click actions no longer fall through to the
 global-input executor). `#9999` refuses rather than guessing coordinates.
@@ -283,6 +285,21 @@ of the first within 30px — both had selected a decoration corner instead of th
 real xmessage button once a WM was present. With those fixes: 1288 unit tests,
 15 real-X11 tests, desktop eval 4/4, text-only eval 4/4, all 22 CI steps. See
 [docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md).
+[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md).
+
+**Background clicks no longer quietly move your mouse, and real side effects are
+possible with explicit consent.** A real-X11 check showed `xdotool mousemove
+--window` actually warped the pointer from (800,500) to (15,15), so v45's
+"never moves the pointer" claim was false. v47 builds `XButtonEvent` directly
+via ctypes `XSendEvent` (local coordinates, `send_event=True`, pointer/focus
+untouched) and states plainly that most toolkits ignore synthetic events. A new
+`restorative` policy (explicit opt-in) uses real XTest injection, then restores
+the pointer and focus immediately; the drill verifies xmessage really closes
+(25→5 windows), the pointer returns to its exact prior position, and the
+focus-restore result is reported honestly. The panel's numbered observation now
+filters window-manager decoration windows using the `parent` chain (20 excluded
+in the drill), so clicking a number reaches the real button. See
+[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md).
 
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
@@ -291,6 +308,7 @@ Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_U
 [docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md),
 [docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md),
 [docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md),
+[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---

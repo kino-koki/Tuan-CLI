@@ -201,6 +201,8 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "temporal_reasoning": True,
         "action_effect_verification": True,
         "parallel_overlap": True,
+        "window_click_pointer_safe": True,
+        "restorative_background_click": True,
         "parallel_main_path": True,
         "parallel_main_path_enabled": bool(
             getattr(getattr(a, "runtime", None), "parallel", None)),

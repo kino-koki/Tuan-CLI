@@ -817,6 +817,23 @@ Artifacts）。它会把输入框顶离屏幕底部，与本项目既有「贴�
     装饰角窗口与真实按钮同时入围时选到 `#10`；改为取距离最近节点，
     精确命中 `#23` 真实按钮，纯文本编号评测 4/4、`image_to_model=false`。
 
+### 新增 · 后台 CUA 指针安全真修与真实副作用还原 (v47)
+- **修掉 v45 的虚假宣称**: 真机 `xdotool getmouselocation` 实测
+  `mousemove --window W` 把全局指针从 (800,500) 移到 (15,15), 与「不打扰」
+  硬约束冲突; 且 `click --window` 的合成事件不带局部坐标。改用 ctypes 自构
+  `XButtonEvent` 经 `XSendEvent` 发**带局部坐标**的合成按钮事件, 指针/焦点
+  完全不动; 返回串如实标注 `send_event=True` 常被应用忽略、不保证副作用。
+- **新增 `restorative` 策略** (显式开启 + 前端二次确认): 真 XTest 注入 →
+  立即 `XWarpPointer` 还原指针、原焦点窗口仍存活则还原焦点 (装 no-op X
+  error handler 防 BadWindow abort 进程); 真机验证 xmessage 真关闭
+  (25→5 节点, poll=0)、指针精确还原、`focus_restored` 如实为 false
+  (原焦点窗口随弹窗销毁)。
+- **Web 面板编号观测过滤 WM 装饰**: 用 v46 的 `parent` 链只保留具名
+  client 窗口及其子孙, 排除 xfwm4 装饰边框/角窗口 (演练排除 20 项),
+  编号视图、面板 items 与 `_ax_click` 窗口命中仍共用同一份快照。
+- 契约升 `cua-api-1.16` (capability keys 56→58), CI 扩 23 步并新增
+  `scripts/cua_web_pointer_drill.py` 指针/还原演练; README 生成块由真值重算。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

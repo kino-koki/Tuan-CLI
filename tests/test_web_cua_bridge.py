@@ -281,3 +281,110 @@ class T45(unittest.TestCase):
                     self.assertEqual(e.code, 401, p)
         finally:
             srv.cua.close()
+
+
+class T47(unittest.TestCase):
+    """v47: 指针安全真修 / restorative 真副作用 / 装饰过滤 / 契约。"""
+
+    def setUp(self):
+        self.s = BackgroundCuaService("/tmp", quiet_seconds=0.1, wait_timeout=0.5)
+        self.s._ensure()
+
+    def tearDown(self):
+        self.s.close()
+
+    @staticmethod
+    def _wm_tree():
+        """模拟 xfwm4 frame + client + 装饰角的 parent 链。"""
+        return [
+            {"id": "100", "name": "x11:100", "box": {"x": 300, "y": 200,
+             "w": 310, "h": 174, "center": (455, 287)}, "parent": "1"},
+            {"id": "101", "name": "x11:101", "box": {"x": 300, "y": 358,
+             "w": 16, "h": 16, "center": (308, 366)}, "parent": "100"},
+            {"id": "200", "name": "xmessage", "box": {"x": 305, "y": 229,
+             "w": 300, "h": 140, "center": (455, 299)}, "parent": "100"},
+            {"id": "201", "name": "x11:201", "box": {"x": 310, "y": 347,
+             "w": 36, "h": 17, "center": (328, 355)}, "parent": "200"},
+            {"id": "999", "name": "xfwm4", "box": {"x": 10, "y": 10,
+             "w": 10, "h": 10, "center": (15, 15)}, "parent": "1"},
+        ]
+
+    def test_filter_decorations(self):
+        tree = self._wm_tree()
+        keep, excluded = BackgroundCuaService._filter_decorations(tree)
+        ids = {n["id"] for n in keep}
+        self.assertEqual(ids, {"200", "201"})
+        self.assertEqual(excluded, 3)
+        # 无 parent 的历史数据原样保留, 不退化
+        flat = [{"id": "1", "name": "x11:1", "box": {"x": 0, "y": 0}}]
+        self.assertEqual(BackgroundCuaService._filter_decorations(flat),
+                         (flat, 0))
+
+    def test_policy_restorative_and_caps(self):
+        self.assertFalse(self.s.set_policy("bogus")["ok"])
+        self.assertEqual(self.s.set_policy("restorative")["policy"],
+                         "restorative")
+        c = self.s.caps()
+        self.assertTrue(c["pointer_safe_background"] is False
+                        or c["background_click_policy"] == "restorative")
+        self.assertTrue(c["restorative_restores_pointer"])
+        self.assertTrue(c["wm_decoration_filter"])
+        self.s.set_policy("window_click")
+        self.assertTrue(self.s.caps()["pointer_safe_background"])
+
+    @unittest.skipUnless(bool(os.environ.get("DISPLAY")), "需要 X11 显示")
+    def test_window_click_does_not_move_pointer(self):
+        if not self.s.available:
+            self.skipTest("CUA 不可用")
+        import subprocess
+        self.s.observe()
+        subprocess.run(["xdotool", "mousemove", "811", "522"],
+                       capture_output=True)
+        time.sleep(0.2)
+        loc = lambda: subprocess.run(
+            ["xdotool", "getmouselocation"], capture_output=True,
+            text=True).stdout.strip()
+        before = loc()
+        self.s.act("# 1")
+        time.sleep(1.0)
+        j = self.s.status()["job"]
+        self.assertEqual(j["state"], "done")
+        self.assertEqual(before, loc(), "window_click 移动了全局指针")
+        self.assertIn("XSendEvent", j["detail"])
+        self.assertNotIn("mousemove", j["detail"])
+
+    @unittest.skipUnless(bool(os.environ.get("DISPLAY")), "需要 X11 显示")
+    def test_restorative_real_side_effect_and_restore(self):
+        if not self.s.available:
+            self.skipTest("CUA 不可用")
+        import subprocess
+        from tuan_cli.tools.cua import desktop_eval as de
+        from tuan_cli.tools.cua import platform_backends as pb
+        de._cleanup_stray(); time.sleep(0.3)
+        p = de._spawn_xmessage("EvalTarget", 300, 200)
+        time.sleep(0.8)
+        try:
+            o = self.s.observe()
+            btn = next((it for it in o["items"]
+                        if it["x"] == 328 and it["y"] == 355), None)
+            self.assertIsNotNone(btn, "过滤后应保留真实按钮")
+            self.assertGreater(o.get("decorations_excluded", 0), 0)
+            subprocess.run(["xdotool", "mousemove", "811", "522"],
+                           capture_output=True)
+            time.sleep(0.2)
+            loc = lambda: subprocess.run(
+                ["xdotool", "getmouselocation"], capture_output=True,
+                text=True).stdout.strip()
+            before = loc()
+            self.s.set_policy("restorative")
+            self.s.act("# " + str(btn["n"]))
+            time.sleep(1.4)
+            j = self.s.status()["job"]
+            self.assertEqual(j["state"], "done")
+            self.assertIn("pointer_restored=True", j["detail"])
+            self.assertEqual(p.poll(), 0, "真 XTest 注入应关闭 xmessage")
+            self.assertEqual(before, loc(), "restorative 未还原指针")
+            self.assertLess(len(pb.x11_native_tree()), 25)
+        finally:
+            try: p.terminate(); p.wait(timeout=2)
+            except Exception: pass

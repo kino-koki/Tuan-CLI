@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.15"
+CONTRACT_VERSION = "cua-api-1.16"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -80,7 +80,8 @@ CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video
                    "skydive_benchmark", "readme_contract_check",
                    "structural_layers", "temporal_reasoning",
                    "action_effect_verification", "parallel_overlap",
-                   "parallel_main_path", "parallel_main_path_enabled")
+                   "parallel_main_path", "parallel_main_path_enabled",
+                   "window_click_pointer_safe", "restorative_background_click")
 
 @dataclass
 class ContractReport:
@@ -168,6 +169,8 @@ COMPATIBILITY_BASELINES: dict[str, dict] = {
     "cua-api-1.14": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 41,
     "cua-api-1.15": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
                        "capability_keys": 56},  # + --menu 分模块一级菜单入口
+    "cua-api-1.16": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                       "capability_keys": 58},  # + 指针安全/还原后台能力键
                      "capability_keys": 56},  # +并行主链路真接线
 }
 

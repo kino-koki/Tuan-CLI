@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import io
 import logging
 import os
@@ -54,6 +55,174 @@ def _mask_b64(png: bytes, width: int = THUMB_WIDTH) -> str:
         return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
     except Exception:
         return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+# ---------------------------------------------------------------------------
+# v47: X11 指针/焦点原语 (ctypes, 无第三方依赖)
+#
+# 背景: v45 的 window_click 用 ``xdotool mousemove --window`` + ``click --window``
+# 宣称「不移动全局指针」, 但真机实测指针被从 (800,500) 移到 (15,15) ——
+# ``mousemove --window`` 是真实的指针移动, 与「不打扰」硬约束冲突, 且
+# ``click --window`` 的 XSendEvent 合成事件不带局部坐标。v47 改为:
+#   * window_click: 自己构造 XButtonEvent 用 XSendEvent 发**带局部坐标**的合成
+#     按钮事件, 指针/焦点完全不动; 如实标注多数 toolkit 会忽略合成事件。
+#   * restorative: 真 XTest 注入(能产生真副作用) + 动作后立即还原指针/焦点,
+#     让用户现场回到动作前状态, 并给出还原是否成功的证据。
+# ---------------------------------------------------------------------------
+class _XButtonEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong), ("root", ctypes.c_ulong),
+        ("subwindow", ctypes.c_ulong), ("time", ctypes.c_ulong),
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("x_root", ctypes.c_int), ("y_root", ctypes.c_int),
+        ("state", ctypes.c_uint), ("button", ctypes.c_uint),
+        ("same_screen", ctypes.c_int),
+    ]
+
+_XLIB: Any = None
+_XTST: Any = None
+_XERR_CB: Any = None
+
+def _xlibs() -> tuple[Any, Any]:
+    """惰性加载 libX11 / libXtst 并装 no-op X error handler。
+
+    XSetInputFocus 还原到已销毁窗口会产生 BadWindow, 默认 handler 会直接
+    abort 整个进程 —— Web 工作台不能因为一次还原就崩, 故必须接管。
+    """
+    global _XLIB, _XTST, _XERR_CB
+    if _XLIB is not None:
+        return _XLIB, _XTST
+    import ctypes
+    X = ctypes.CDLL("libX11.so.6")
+    XT = ctypes.CDLL("libXtst.so.6")
+    X.XOpenDisplay.restype = ctypes.c_void_p
+    X.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    X.XDefaultRootWindow.restype = ctypes.c_ulong
+    X.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    X.XQueryPointer.argtypes = [ctypes.c_void_p, ctypes.c_ulong,
+        ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_uint)]
+    X.XGetInputFocus.argtypes = [ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int)]
+    X.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong,
+        ctypes.c_int, ctypes.c_ulong]
+    X.XWarpPointer.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
+        ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint,
+        ctypes.c_int, ctypes.c_int]
+    X.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong,
+        ctypes.c_void_p]
+    X.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int,
+        ctypes.c_long, ctypes.c_void_p]
+    X.XFlush.argtypes = [ctypes.c_void_p]
+    X.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    X.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    @CB
+    def _ignore(dpy, err):  # noqa: ANN001 - ctypes 回调签名固定
+        return 0
+    X.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+    X.XSetErrorHandler(ctypes.cast(_ignore, ctypes.c_void_p))
+    _XERR_CB = _ignore  # 防 GC: handler 被回收会让回调地址失效
+    XT.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int,
+        ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+    XT.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint,
+        ctypes.c_int, ctypes.c_ulong]
+    _XLIB, _XTST = X, XT
+    return X, XT
+
+def _x11_open():
+    import ctypes
+    X, XT = _xlibs()
+    dpy = X.XOpenDisplay(None)
+    if not dpy:
+        raise RuntimeError("XOpenDisplay 失败")
+    return X, XT, dpy, X.XDefaultRootWindow(dpy)
+
+def _pointer_state(X, dpy, root):
+    import ctypes
+    r, c, x, y, wx, wy, mask = (ctypes.c_ulong(), ctypes.c_ulong(),
+        ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int(),
+        ctypes.c_uint())
+    X.XQueryPointer(dpy, root, ctypes.byref(r), ctypes.byref(c),
+        ctypes.byref(x), ctypes.byref(y), ctypes.byref(wx), ctypes.byref(wy),
+        ctypes.byref(mask))
+    f, rev = ctypes.c_ulong(), ctypes.c_int()
+    X.XGetInputFocus(dpy, ctypes.byref(f), ctypes.byref(rev))
+    return {"x": x.value, "y": y.value, "focus": f.value}
+
+def _window_alive(X, dpy, wid: int) -> bool:
+    import ctypes
+    buf = ctypes.create_string_buffer(256)
+    X.XSync(dpy, 0)
+    ok = X.XGetWindowAttributes(dpy, ctypes.c_ulong(wid), buf)
+    X.XSync(dpy, 0)
+    return bool(ok)
+
+def _xsend_button(wid: int, lx: int, ly: int, *, button: int = 1,
+                  repeat: int = 1) -> str:
+    """XSendEvent 发带局部坐标的 ButtonPress/ButtonRelease, 指针/焦点不动。"""
+    import ctypes
+    X, _, dpy, root = _x11_open()
+    try:
+        for _ in range(max(1, min(repeat, 2))):
+            for typ in (4, 5):  # ButtonPress, ButtonRelease
+                ev = _XButtonEvent()
+                ev.type = typ
+                ev.send_event = 1
+                ev.display = dpy
+                ev.window = ctypes.c_ulong(wid).value
+                ev.root = root
+                ev.subwindow = 0
+                ev.time = 0
+                ev.x, ev.y = int(lx), int(ly)
+                ev.x_root, ev.y_root = 0, 0
+                ev.state, ev.button, ev.same_screen = 0, int(button), 1
+                # XEvent union 192 字节; 传足尺寸 buffer 避免 XSendEvent 越界读
+                buf = ctypes.create_string_buffer(192)
+                ctypes.memmove(buf, ctypes.byref(ev), ctypes.sizeof(ev))
+                X.XSendEvent(dpy, ctypes.c_ulong(wid).value, 0,
+                             ctypes.c_long(4 | 8), buf)  # ButtonPress/ReleaseMask
+        X.XFlush(dpy)
+        return (f"XSendEvent ButtonPress/Release x11:{wid}@({lx},{ly}) "
+                "button=" + str(button) + " (指针/焦点未动; 合成事件 "
+                "send_event=True, 多数应用会忽略, 不保证副作用)")
+    finally:
+        X.XCloseDisplay(dpy)
+
+def _restore_inject(x: int, y: int, *, button: int = 1,
+                    repeat: int = 1) -> dict:
+    """真实 XTest 注入 + 立即还原指针/焦点; 返回可审计证据。"""
+    import ctypes
+    X, XT, dpy, root = _x11_open()
+    before = _pointer_state(X, dpy, root)
+    try:
+        XT.XTestFakeMotionEvent(dpy, -1, int(x), int(y), 0)
+        for _ in range(max(1, min(repeat, 2))):
+            XT.XTestFakeButtonEvent(dpy, ctypes.c_uint(button).value, 1, 0)
+            XT.XTestFakeButtonEvent(dpy, ctypes.c_uint(button).value, 0, 0)
+        X.XFlush(dpy)
+        time.sleep(0.35)  # 让目标应用处理真事件后再还原现场
+        X.XWarpPointer(dpy, 0, root, 0, 0, 0, 0,
+                       int(before["x"]), int(before["y"]))
+        focus_ok = False
+        if before["focus"] and _window_alive(X, dpy, before["focus"]):
+            X.XSetInputFocus(dpy, ctypes.c_ulong(before["focus"]).value, 1, 0)
+            focus_ok = True
+        X.XFlush(dpy)
+        after = _pointer_state(X, dpy, root)
+        return {"injected": True, "at": [int(x), int(y)],
+                "pointer_before": [before["x"], before["y"]],
+                "pointer_after": [after["x"], after["y"]],
+                "pointer_restored": (after["x"], after["y"])
+                                    == (before["x"], before["y"]),
+                "focus_restored": focus_ok,
+                "focus_target_gone": not focus_ok}
+    finally:
+        X.XCloseDisplay(dpy)
 
 
 class _ExecLike:
@@ -106,8 +275,8 @@ class BackgroundCuaService:
         self._audit_path = os.path.join(workspace or ".", ".tuan", "cua_events.jsonl")
         # v44: 后台点击策略。strict=无元素级后端时拒绝(绝不静默降级为全局坐标
         # 点击抢鼠标); window_scoped=显式开启后用 XSendEvent 窗口级按键, 不移动全局指针。
-        # v45 默认: window_click = XSendEvent 窗口级点击, 不移动全局指针/焦点,
-        # 让「可视操作」真正可点; strict 仍可显式切回 (无元素后端时拒绝)。
+        # v45 默认 window_click; v47 修掉 mousemove --window 实为移动全局指针
+        # 的虚假宣称, 改自构 XSendEvent; 新增 restorative(真注入+还原现场)。
         self.background_click_policy = "window_click"
         self._job_seq = 0
         self._pending_action: Dict[str, Any] = {}   # 编号直达 → _ax_click 的动作上下文   # 单调递增, 杜绝同毫秒 job_id 碰撞
@@ -232,6 +401,43 @@ class BackgroundCuaService:
                 "events": list(self._events[-12:]),
             }
 
+    @staticmethod
+    def _filter_decorations(tree: List[dict]) -> tuple[List[dict], int]:
+        """排除窗口管理器装饰窗口, 只留 client 窗口及其子孙。
+
+        v46 给 X11 原生树加了 ``parent``; 带 xfwm4 时一棵 25 节点树里 19 个
+        是 WM frame 的装饰边框/角窗口, 它们既不是控件也没有语义名, 却会被
+        编号进面板、被 ``_button_center`` 类似的几何规则误选。这里用 parent
+        链把候选收窄到「具名 client 窗口 + 其子孙」; 无具名窗口的环境
+        (纯 Xvfb 无 WM) 原样保留, 不造成功能退化。
+        """
+        by_id = {str(n.get("id")): n for n in tree if n.get("id") is not None}
+        clients = {str(n.get("id")) for n in tree
+                   if n.get("id") is not None
+                   and str(n.get("name") or "").strip()
+                   and not str(n.get("name") or "").startswith("x11:")
+                   and str(n.get("name") or "").lower() != "xfwm4"}
+        if not clients or not any(n.get("parent") for n in tree):
+            return list(tree), 0
+
+        def desc(n: dict) -> bool:
+            seen: set[str] = set()
+            pid = str(n.get("parent") or "")
+            while pid and pid not in seen:
+                if pid in clients:
+                    return True
+                seen.add(pid)
+                p = by_id.get(pid)
+                pid = str(p.get("parent") or "") if p else ""
+            return False
+
+        keep = [n for n in tree
+                if str(n.get("id")) in clients or desc(n)]
+        # 只在确有明显装饰层时启用, 避免误删正常窗口
+        if len(keep) < len(tree) * 0.8:
+            return keep, len(tree) - len(keep)
+        return list(tree), 0
+
     def observe(self) -> dict:
         """结构化编号观测 + 画面缩略（缩略图只给前端，不进模型）。"""
         base = self.status()
@@ -244,6 +450,10 @@ class BackgroundCuaService:
             tree, source = pb.structured_tree()
             # v44: 与编号直达路由共用同一份结构化快照 (signature 可机器比对),
             # 避免「面板看到 [2] 与点击时解析的 [2] 不是同一控件」。
+            # v47: 同时排除 WM 装饰窗口, 面板编号与 _ax_click 的窗口命中
+            # 都基于这份过滤后的同一快照。
+            tree, excluded = self._filter_decorations(list(tree))
+            base["decorations_excluded"] = excluded
             self._last_tree = list(tree)
             try:
                 from ..tools.cua.perception import Observation
@@ -253,7 +463,7 @@ class BackgroundCuaService:
             except Exception as ex:  # noqa: BLE001
                 self._last_view_sig = ""
                 base["view_signature_error"] = repr(ex)
-            for i, node in enumerate(tree[:MAX_OBS_ITEMS], 1):
+            for i, node in enumerate(self._last_tree[:MAX_OBS_ITEMS], 1):
                 center = node.get("center")
                 box = node.get("box") or {}
                 x, y = node.get("x"), node.get("y")
@@ -300,14 +510,20 @@ class BackgroundCuaService:
 
     # ------------------------------------------------------------ 后台点击策略
     def _ax_click(self, label: str) -> str:
-        """Executor 的后台点击入口: 不移动全局指针, 不抢焦点。
+        """Executor 的后台点击入口。
 
-        三态策略 (v45):
+        四态策略 (v47):
           * ``strict``: 无元素级无障碍后端时抛错, 绝不降级为全局坐标点击;
           * ``window_scoped``: 向目标 X11 窗口发 Return (XSendEvent 按键);
-          * ``window_click`` (默认): 按动作上下文向目标窗口发局部坐标按钮/
-            滚轮/文本/组合键事件, 全程 ``xdotool --window`` = XSendEvent,
-            不移动全局指针、不改焦点 —— 可视操作真正可点且不打扰用户。
+          * ``window_click`` (默认): 自构 XButtonEvent 经 XSendEvent 发**带局部
+            坐标**的合成按钮事件, 指针/焦点完全不动 (v45 的 mousemove --window
+            实测会移动全局指针, 已移除); 滚轮/文本/热键走 xdotool --window;
+          * ``restorative``: 真 XTest 注入产生真副作用, 动作后立即还原指针/
+            焦点, 给出还原证据; 仅 click/dblclick/rightclick 走此路径。
+
+        诚实标注: XSendEvent 合成事件 send_event=True, 多数 toolkit 会忽略,
+        因此 window_click 只保证「事件已发出」, 不保证应用接受; restorative
+        才验证真实副作用 (由调用方的状态检查器/审计复核)。
 
         动作上下文由 ``_numbered_click`` 在执行器调用前写入 ``_pending_action``
         (单 worker 串行, 无并发覆盖), 用完即清。
@@ -334,7 +550,7 @@ class BackgroundCuaService:
         if policy == "strict":
             raise RuntimeError(
                 "strict_background: 无元素级无障碍后端, 拒绝静默降级为全局坐标点击 "
-                "(可用 /api/cua/policy 切 window_click / window_scoped)")
+                "(可用 /api/cua/policy 切 window_click / window_scoped / restorative)")
         if not wid:
             raise RuntimeError(policy + ": 未找到目标 X11 窗口, 拒绝猜测")
         if not shutil.which("xdotool"):
@@ -350,15 +566,26 @@ class BackgroundCuaService:
         kind = str(act.get("kind") or "click")
         lx = max(0, (x if x is not None else 0) - int(box.get("x", 0)))
         ly = max(0, (y if y is not None else 0) - int(box.get("y", 0)))
+        click_kinds = ("click", "dblclick", "rightclick")
+        button = 3 if kind == "rightclick" else 1
+        repeat = 2 if kind == "dblclick" else 1
+
+        # v47: 真副作用路径 —— XTest 注入 + 指针/焦点还原
+        if policy == "restorative" and kind in click_kinds:
+            ev = _restore_inject(int(x), int(y), button=button, repeat=repeat)
+            return (f"restorative:{kind}:XTest@{ev['at']} "
+                    f"pointer_restored={ev['pointer_restored']} "
+                    f"focus_restored={ev['focus_restored']} "
+                    f"(真实注入后立即还原现场; 副作用由状态检查器复核)")
+
+        # v47: 默认指针安全路径 —— 自构 XSendEvent, 不再 mousemove
+        if policy == "window_click" and kind in click_kinds:
+            detail = _xsend_button(int(wid), lx, ly, button=button,
+                                   repeat=repeat)
+            return (f"window_click:{kind}:x11:{wid}@({lx},{ly}) " + detail)
+
         args: List[str] = []
-        if kind in ("click", "dblclick", "rightclick"):
-            args = ["mousemove", "--window", wid, str(lx), str(ly),
-                    "click", "--window", wid,
-                    "3" if kind == "rightclick" else "1"]
-            if kind == "dblclick":
-                # 插到 "click" 之后: xdotool 的 --repeat/--delay 属于该子命令
-                args[6:6] = ["--repeat", "2", "--delay", "120"]
-        elif kind == "scroll":
+        if kind == "scroll":
             d = int(act.get("delta") or -3)
             btn = "5" if d < 0 else "4"
             args = ["click", "--window", wid, "--repeat",
@@ -368,21 +595,28 @@ class BackgroundCuaService:
                     "--delay", "12", str(act.get("text") or "")]
         elif kind == "hotkey":
             args = ["key", "--window", wid, str(act.get("combo") or "Return")]
+        elif kind in click_kinds:
+            # fallback (不应到达): 仍只用 --window, 绝不 mousemove
+            args = ["click", "--window", wid, "--repeat", str(repeat),
+                    "--delay", "120", str(button)]
         else:
-            raise RuntimeError("window_click: 未知动作 " + kind)
+            raise RuntimeError(policy + ": 未知动作 " + kind)
         try:
             p = subprocess.run(["xdotool"] + args, capture_output=True, timeout=5.0)
         except Exception as ex:  # noqa: BLE001
-            raise RuntimeError("window_click: xdotool 调用失败 " + repr(ex))
+            raise RuntimeError(policy + ": xdotool 调用失败 " + repr(ex))
         if p.returncode != 0:
-            raise RuntimeError("window_click: XSendEvent 失败 " +
+            raise RuntimeError(policy + ": XSendEvent 失败 " +
                                p.stderr.decode("utf-8", "ignore")[:120])
-        return (f"window_click:{kind}:x11:{wid}@({lx},{ly}) "
-                "(XSendEvent, 未移动全局指针/焦点; 应用是否接受由目标窗口决定)")
+        return (f"{policy}:{kind}:x11:{wid}@({lx},{ly}) "
+                "(xdotool --window XSendEvent, 指针/焦点未动; "
+                "应用是否接受由目标窗口决定)")
 
     def set_policy(self, policy: str) -> dict:
-        if policy not in ("strict", "window_scoped", "window_click"):
-            return {"ok": False, "error": "policy 必须是 strict / window_scoped / window_click"}
+        if policy not in ("strict", "window_scoped", "window_click",
+                          "restorative"):
+            return {"ok": False, "error":
+                    "policy 必须是 strict / window_scoped / window_click / restorative"}
         self.background_click_policy = policy
         self._record("set_policy", {"policy": policy})
         return {"ok": True, "policy": policy}
@@ -555,6 +789,10 @@ class BackgroundCuaService:
                "numbered_click_route": True, "task_queue": True,
                "background_click_policy": self.background_click_policy,
                "background_click_strict": self.background_click_policy == "strict",
+               "pointer_safe_background": self.background_click_policy
+                                          in ("window_click", "window_scoped", "strict"),
+               "restorative_restores_pointer": True,
+               "wm_decoration_filter": True,
                "image_to_model": False,
                "model_side": {"native_video": False, "native_audio": False,
                               "internal_activation_access": False}}

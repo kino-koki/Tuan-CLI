@@ -139,6 +139,7 @@ CUA_PANEL_HTML = r"""
           <option value="window_click">window_click · 窗口级点击（XSendEvent，不抢鼠标）</option>
           <option value="strict">strict · 无元素后端则拒绝（最保守）</option>
           <option value="window_scoped">window_scoped · 窗口级按键（XSendEvent）</option>
+          <option value="restorative">restorative · 真注入+还原现场（可产生真副作用）</option>
         </select>
         <span class="tc-xy" id="tcQueue">队列 0</span>
       </div>
@@ -271,7 +272,9 @@ CUA_PANEL_HTML = r"""
     .then(function(){log('已恢复');refresh()})};
   $('tcPolicy').onchange=function(){
     var v=this.value;
-    if((v==='window_scoped'||v==='window_click')&&!confirm('该策略会向目标窗口发送 XSendEvent 事件（不移动全局指针/不抢焦点，应用是否接受由目标窗口决定）。确定开启？')){
+    if(v==='restorative'&&!confirm('该策略会用 XTest 真实注入鼠标事件（可产生真实副作用），并在动作后立即还原指针/焦点。仅在后台静默且你已确认时开启。确定？')){
+      this.value='window_click';return}
+    if((v==='window_scoped'||v==='window_click')&&!confirm('该策略会向目标窗口发送 XSendEvent 合成事件（不移动全局指针/不抢焦点；合成事件常被应用忽略，不保证生效）。确定开启？')){
       this.value='strict';return}
     req('/api/cua/policy',{method:'POST',body:{policy:v}})
       .then(function(r){log(r.ok?('后台点击策略 → '+r.policy):('拒绝: '+r.error));refresh()})
