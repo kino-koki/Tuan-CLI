@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **171** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **185** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 67 |
+| docs/ 说明 | 81 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（67）
+### docs/ 说明（81）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -56,6 +56,8 @@
 - `docs/CHANGELOG-archive-web.md` — CHANGELOG 归档 · Web 工作台迭代（仅 CLI 侧）
 - `docs/CHANGELOG-archive.md` — Changelog 归档（0.3.3 及更早）
 - `docs/CUA_CAPABILITY_MATRIX.md` — 方案 → 实现逐项对照
+- `docs/CUA_MATRIX_HYBRID.md` — 方案 → v6 混合版本最终对照
+- `docs/CUA_MATRIX_TEXT_OBSERVATION.md` — CUA 升级层能力矩阵 v7–v9
 - `docs/CUA_MATRIX_V2.md` — 方案 → v2 实现逐项对照
 - `docs/CUA_MATRIX_V3_FINAL.md` — 方案 → v3 最终逐项对照
 - `docs/CUA_MATRIX_V4_FINAL.md` — 方案 → v4 最终逐项对照（无悬空待办）
@@ -63,16 +65,27 @@
 - `docs/CUA_MATRIX_V6_HYBRID.md` — 方案 → v6 混合版本最终对照
 - `docs/CUA_MATRIX_V9_HYBRID.md` — CUA 升级层能力矩阵 v7–v9
 - `docs/CUA_UPGRADE.md` — CUA 升级层：把截图—思考—动作串行回路换成「分流 + 逐行流式 + 可打断」
+- `docs/CUA_UPGRADE_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
+- `docs/CUA_UPGRADE_HYBRID_RUNTIME.md` — CUA 升级层 v10–v12 完善记录
+- `docs/CUA_UPGRADE_MODEL_SWITCH.md` — CUA 升级层 v13–v15 完善记录
+- `docs/CUA_UPGRADE_PARALLEL_MAIN.md` — CUA 升级层 v36–v38：并行主链路真接线
+- `docs/CUA_UPGRADE_README_CONTRACT.md` — CUA 升级层 v28–v30：README 落地与宣称校验
+- `docs/CUA_UPGRADE_REALTIME_PARITY.md` — CUA 升级层 v25–v27 完善记录（实时链路与对标口径）
+- `docs/CUA_UPGRADE_RUNTIME_WIRING.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
+- `docs/CUA_UPGRADE_STRUCTURE_PARITY.md` — CUA 升级层 v31–v35：结构契约、跨帧/效果/并行完善与云端分支合并
 - `docs/CUA_UPGRADE_V12_HYBRID.md` — CUA 升级层 v10–v12 完善记录
 - `docs/CUA_UPGRADE_V15_SWITCH.md` — CUA 升级层 v13–v15 完善记录
 - `docs/CUA_UPGRADE_V18_VISION_BUDGET.md` — CUA 升级层 v16–v18 完善记录
 - `docs/CUA_UPGRADE_V2.md` — CUA 升级层 v2：从「五层空壳」到真正跑通的 Agent 运行时
 - `docs/CUA_UPGRADE_V21_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
+- `docs/CUA_UPGRADE_V24_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
 - `docs/CUA_UPGRADE_V3_FINAL.md` — Tuan-CLI CUA 升级层 v3：harness 侧完整交付
 - `docs/CUA_UPGRADE_V4_FINAL.md` — Tuan-CLI CUA 升级层 v4：遗留项全部落地
 - `docs/CUA_UPGRADE_V5_FINAL.md` — Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」
 - `docs/CUA_UPGRADE_V6_HYBRID.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
 - `docs/CUA_UPGRADE_V9_RUNTIME.md` — CUA 升级层 v7–v9 完善记录
+- `docs/CUA_UPGRADE_VIEW_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
+- `docs/CUA_UPGRADE_VISION_BUDGET.md` — CUA 升级层 v16–v18 完善记录
 - `docs/DOC_ALIGNMENT.md` · 生成物 — 文档 ↔ 代码 对齐报告
 - `docs/DOC_ALIGNMENT_FIXES.md` — 全量 MD 文档盘点与对齐修正记录
 - `docs/DOC_INVENTORY.md` · 生成物 — 全仓文档清单
@@ -115,6 +128,7 @@
 - `docs/skills-split.md` — 内置技能拆分：系统必要提示词 vs 独立技能仓库
 - `docs/subprocess_guard.md` · 生成物 — 子进程出网强制层覆盖门禁
 - `docs/threat_model.md` — Tuan-CLI 威胁模型：P1/P2 攻击面现状
+- `docs/whole-process-sandbox.md` — 整进程 OS 边界 (Whole-Process Sandbox)
 
 ### wiki 概念百科（33）
 
@@ -239,7 +253,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：117 个，失效 0 个
-- `docs/` 下 `.md`：94 份，未索引 0 份
+- 索引相对链接：131 个，失效 0 个
+- `docs/` 下 `.md`：108 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份

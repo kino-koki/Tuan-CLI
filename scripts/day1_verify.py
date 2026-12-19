@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
-          "guards", "posture_docs", "hexagon", "docs", "regret")
+          "guards", "posture_docs", "hexagon", "docs", "regret", "whole")
 results: list[tuple[str, str, str]] = []
 
 
@@ -266,12 +266,44 @@ def g_full():
     check("tests", "全量 pytest", r.returncode == 0, " / ".join(tail)[:160])
 
 
+def g_whole():
+    """整进程 OS 边界: 接线 + 包装契约 + 真跑 A/B + 姿态矩阵 (消费门禁 JSON)。"""
+    r = run([sys.executable, "scripts/check_whole_process_sandbox.py", "--json"],
+            timeout=240)
+    try:
+        d = json.loads(r.stdout)
+    except (ValueError, AttributeError):
+        check("whole", "整进程边界门禁可解析", False, (r.stdout or "")[:120])
+        return
+    check("whole", "整进程边界门禁", r.returncode == 0 and bool(d.get("ok")))
+    check("whole", "CLI/doctor 接线", bool(d.get("wiring_ok")),
+          json.dumps(d.get("wiring", {}), ensure_ascii=False)[:120])
+    check("whole", "包装契约与诚实边界", bool(d.get("contract_ok")),
+          json.dumps(d.get("wrapper_contract", {}), ensure_ascii=False)[:120])
+    ab = d.get("ab", {})
+    if ab.get("ab_proof") == "inconclusive":
+        skip("whole", "整进程边界 A/B 自证", ab.get("reason", "能力不可用, 如实降级"))
+    else:
+        check("whole", "整进程边界 A/B 自证", bool(d.get("ab_ok")),
+              f"root_write={ab.get('plain_root_write')}->{ab.get('wrapped_root_write')} "
+              f"shadows={len(ab.get('tmpfs_shadows', []))}")
+    pm = d.get("posture_matrix", {})
+    if pm.get("matrix_proof") == "inconclusive":
+        skip("whole", "整进程姿态覆盖矩阵", pm.get("reason", "能力不可用, 如实降级"))
+    else:
+        check("whole", "整进程姿态覆盖矩阵 (无配置/Internet on 仍进边界)",
+              bool(d.get("matrix_ok")) and pm.get("internet_gate_decoupled") is True,
+              f"cases={len(pm.get('observed', {}))} "
+              f"mismatches={len(pm.get('mismatches', {}))}")
+
+
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
             "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
             "guards": g_guards, "posture_docs": g_posture_docs,
-            "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret}
+            "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
+            "whole": g_whole}
 
 
 def main(argv=None) -> int:

@@ -900,6 +900,7 @@ def cmd_doctor(args: Any) -> int:
         from ..core.runtime_posture import setup_lines as _setup_lines
         from ..core.runtime_posture import os_boundary_lines as _boundary_lines
         from ..core.runtime_posture import managed_dropin_lines as _dropin_lines
+        from ..core.runtime_posture import whole_process_lines as _whole_lines
         for _line in _posture_lines():
             print(_line)
         for _line in _internet_lines():
@@ -911,6 +912,8 @@ def cmd_doctor(args: Any) -> int:
         for _line in _boundary_lines():
             print(_line)
         for _line in _dropin_lines():
+            print(_line)
+        for _line in _whole_lines():
             print(_line)
         from ..runtime.session.compact_survival import build_survival_report
         from ..config.loader import Config as _Cfg

@@ -203,6 +203,15 @@ def os_boundary_lines(*, probe: Any = None) -> list[str]:
         return [f"os boundary: UNKNOWN ({type(exc).__name__}, 按 auto 降级处理)"]
 
 
+def whole_process_lines() -> list[str]:
+    """整进程 OS 边界 (whole_process_sandbox) 的 doctor --compact 姿态行。"""
+    try:
+        from ..whole_process_sandbox import posture_lines
+        return posture_lines()
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:  # fail-soft
+        return [f"whole-process sandbox: UNKNOWN ({type(exc).__name__}, 按未进入处理)"]
+
+
 def managed_dropin_lines(*, home: Any = None) -> list[str]:
     """B7: 组织级下发的附加行 (doctor --compact 纯文本, 不改三行契约)。"""
     try:

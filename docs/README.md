@@ -29,7 +29,8 @@
 | [first-run-security-setup.md](first-run-security-setup.md) | 首次启动/升级安全姿态自选、全平台 OS 强制探测、零编译方案 |
 | [child-egress-guard.md](child-egress-guard.md) | 子进程 OS 级出网强制（bwrap netns / Seatbelt）、A/B 对照证据与诚实边界 |
 | [regret-pill.md](regret-pill.md) | **后悔药**：命令级文件前像快照 / 原子还原 / 漂移检测 / EXTERNALLY_IRREVERSIBLE 边界与补偿 |
-| [subprocess_guard.md](subprocess_guard.md) | 子进程出网强制层覆盖门禁：接线校验、低层出口冻结白名单与 207 处出口覆盖量化（由脚本生成，勿手改） |
+| [whole-process-sandbox.md](whole-process-sandbox.md) | **整进程 OS 边界**：bwrap mount/pid/ipc/uts ns 与 Seatbelt 重执行主解释器、A/B 证据、网络面诚实边界与变异门禁 |
+| [subprocess_guard.md](subprocess_guard.md) | 子进程出网强制层覆盖门禁：接线校验、低层出口冻结白名单与 subprocess 出口覆盖量化（由脚本生成，勿手改） |
 | [public-posture.md](public-posture.md) | 对外姿态声明门禁：出厂默认值与十语种 README / CHANGELOG / CI 注释双向漂移校验（由脚本生成，勿手改） |
 | [shell_true_whitelist.md](shell_true_whitelist.md) | `shell=True` 白名单公开说明（由脚本生成，勿手改） |
 | [capability_wiring.md](capability_wiring.md) | Agent 工具面能力接线对照表（由脚本生成，勿手改） |
@@ -181,13 +182,26 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [CUA_MATRIX_V4_FINAL.md](CUA_MATRIX_V4_FINAL.md) | 方案 → v4 最终逐项对照（无悬空待办） |
 | [CUA_MATRIX_V5_FINAL.md](CUA_MATRIX_V5_FINAL.md) | 方案 → v5 最终逐项对照 |
 | [CUA_MATRIX_V6_HYBRID.md](CUA_MATRIX_V6_HYBRID.md) | 方案 → v6 混合版本最终对照 |
+| [CUA_MATRIX_HYBRID.md](CUA_MATRIX_HYBRID.md) | CUA 升级层混合运行时能力矩阵 |
+| [CUA_MATRIX_TEXT_OBSERVATION.md](CUA_MATRIX_TEXT_OBSERVATION.md) | CUA 升级层文本观测矩阵 |
 | [CUA_MATRIX_V9_HYBRID.md](CUA_MATRIX_V9_HYBRID.md) | CUA 升级层能力矩阵 v7–v9 |
 | [CUA_UPGRADE.md](CUA_UPGRADE.md) | CUA 升级层：把截图—思考—动作串行回路换成「分流 + 逐行流式 + 可打断」 |
+| [CUA_UPGRADE_ACTION_LEDGER.md](CUA_UPGRADE_ACTION_LEDGER.md) | CUA v22–v24：HandleResult.commands 完整化与事后动作账本 |
+| [CUA_UPGRADE_HYBRID_RUNTIME.md](CUA_UPGRADE_HYBRID_RUNTIME.md) | CUA v10–v12：从「挂对象」到真接线 |
+| [CUA_UPGRADE_MODEL_SWITCH.md](CUA_UPGRADE_MODEL_SWITCH.md) | CUA v13–v15：模型热切换的 6 个真实缺陷修正 |
+| [CUA_UPGRADE_PARALLEL_MAIN.md](CUA_UPGRADE_PARALLEL_MAIN.md) | CUA v36–v38：并行主链路真接线 |
+| [CUA_UPGRADE_README_CONTRACT.md](CUA_UPGRADE_README_CONTRACT.md) | CUA v28–v30：README 落地与宣称校验 |
+| [CUA_UPGRADE_REALTIME_PARITY.md](CUA_UPGRADE_REALTIME_PARITY.md) | CUA v25–v27：实时链路与对标口径，音频栈假接线收口 |
+| [CUA_UPGRADE_RUNTIME_WIRING.md](CUA_UPGRADE_RUNTIME_WIRING.md) | CUA v6：按所选模型自动适配的混合运行时 |
+| [CUA_UPGRADE_STRUCTURE_PARITY.md](CUA_UPGRADE_STRUCTURE_PARITY.md) | CUA v31–v35：结构契约、跨帧/效果/并行完善与云端分支合并 |
 | [CUA_UPGRADE_V12_HYBRID.md](CUA_UPGRADE_V12_HYBRID.md) | CUA 升级层 v10–v12 完善记录 |
 | [CUA_UPGRADE_V15_SWITCH.md](CUA_UPGRADE_V15_SWITCH.md) | CUA 升级层 v13–v15 完善记录 |
 | [CUA_UPGRADE_V18_VISION_BUDGET.md](CUA_UPGRADE_V18_VISION_BUDGET.md) | CUA 升级层 v16–v18 完善记录 |
 | [CUA_UPGRADE_V2.md](CUA_UPGRADE_V2.md) | CUA 升级层 v2：从「五层空壳」到真正跑通的 Agent 运行时 |
 | [CUA_UPGRADE_V21_CONSISTENCY.md](CUA_UPGRADE_V21_CONSISTENCY.md) | CUA 升级层 v19–v21 完善记录 |
+| [CUA_UPGRADE_V24_ACTION_LEDGER.md](CUA_UPGRADE_V24_ACTION_LEDGER.md) | CUA v24：HandleResult.commands 完整化、事后动作账本与 trace 交叉核验 |
+| [CUA_UPGRADE_VIEW_CONSISTENCY.md](CUA_UPGRADE_VIEW_CONSISTENCY.md) | CUA v19–v21：视图一致性两处真实缺陷修正 |
+| [CUA_UPGRADE_VISION_BUDGET.md](CUA_UPGRADE_VISION_BUDGET.md) | CUA v16–v18：vision_tool 假接线与视觉预算 |
 | [CUA_UPGRADE_V3_FINAL.md](CUA_UPGRADE_V3_FINAL.md) | Tuan-CLI CUA 升级层 v3：harness 侧完整交付 |
 | [CUA_UPGRADE_V4_FINAL.md](CUA_UPGRADE_V4_FINAL.md) | Tuan-CLI CUA 升级层 v4：遗留项全部落地 |
 | [CUA_UPGRADE_V5_FINAL.md](CUA_UPGRADE_V5_FINAL.md) | Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」 |

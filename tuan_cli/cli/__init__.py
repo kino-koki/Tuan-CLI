@@ -60,6 +60,17 @@ def main(argv: list | None = None) -> int:
         from ..version import __version__
         print(f"tuan {__version__}")
         return 0
+    # 整进程 OS 边界: 在**任何**子系统被导入之前, 需要时 os.execvp 重执行
+    # 整个解释器 (bwrap mount/pid/ipc/uts ns 或 Seatbelt)。之后内置文件工具、
+    # 插件、MCP、审计全部在内核边界内; 不包装 / 不可用一律如实标降级。
+    # 放在 --version 极速通道之后, 保持该窄形态逐字不变。
+    try:
+        from ..whole_process_sandbox import ensure as _ensure_whole_sandbox
+        _ensure_whole_sandbox(args)
+    except SystemExit:
+        raise
+    except Exception as exc:  # 宽异常兜底: 不静默, doctor 可复核
+        log.warning("整进程 OS 边界接线失败 (doctor 可复核): %s", exc)
     # 进程级出网总闸: 在所有真实子命令之前安装。关闭状态下, socket 层
     # 拒绝一切"供应商以外"的出站连接, 覆盖 Web/CDP/MCP/ACP/工具/插件等
     # 所有不经 SandboxManager 裁决的系统。只 patch 两个 socket 钩子,

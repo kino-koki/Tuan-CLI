@@ -3,12 +3,15 @@
 > **「Model + Harness = Agent」** —— 把「会思考」和「靠谱地跑」拆开，两者都交到你手里。
 > 一个安全优先、模型无关、纯 Python 的 AI Agent Harness。`v0.5.5` · MIT · Python ≥ 3.10
 
+<!-- public-posture:network-default -->
+> **出网默认值：** 对外连接**默认拒绝**（`sandbox.resource.deny_network_by_default=true`）。需要旧行为的用户可用一次性迁移开关 `sandbox.resource.legacy_network_allow=true`（带弃用警告），或用 `tuan Internet` / TUI `/Internet` 显式开启；`tuan doctor --compact` 可查看生效姿态。
+
 > ### 定位：安全优先的 Agent，尽量不牺牲开发体验
 >
 > **安全是优先项，不是可选项**；同时**不拿「打扰」冒充安全**。
 >
-> - **安全优先**：危险命令在**执行前**被拦（影响半径预览 → 硬红线 → 多阶段确认才放行）。**结构化文件写/编辑**进快照账本，`/undo` 可回滚；注意账本是 **best-effort**：经 shell 跑的任意副作用（如 `rm -rf build`）不做字节快照、**不可** `/undo`，且只保留最近 200 条记录（更老的会被淘汰、不可撤销）。
-> - **安全语义**：YOLO/`--yolo` 会自动批准通常需要确认的操作，但**不会**绕过硬红线。`--isolation` 提供引擎/进程级隔离，以减小影响半径并限制故障影响；它不是完整的系统级沙箱，也不能替代命令审批。
+> - **安全优先**：危险命令在**执行前**被拦（影响半径预览 → 硬红线 → 多阶段确认才放行）。**结构化写**进快照账本，`/undo` 可回滚；更狠的是**后悔药**——`Popen` 进程级钩子在命令执行前留文件前像，`tuan rewind --pill-undo N` 能把**已经跑完的 shell 命令**的文件面副作用原子还原，重定向新建文件、`poll()` 后台轮询、asyncio 拉起的命令都算。外部副作用（`git push`、`curl`、云 CLI）如实标 `EXTERNALLY_IRREVERSIBLE` 只给补偿建议；账本走保留窗口 + gc，不再是死板的 200 条上限。
+> - **安全语义**：YOLO/`--yolo` 会自动批准通常需要确认的操作，但**不会**绕过硬红线。在能力可用的机器上，**整进程 OS 边界**会在 CLI 最早期把解释器零编译重执行进内核 mount/pid/ipc/uts 命名空间（bwrap）或 Seatbelt profile——内置文件工具、插件、MCP、审计全在边界内；原生子进程由 `child_guard` 用真 netns 包住。能力缺失时 `tuan doctor --compact` 如实显示降级，绝不冒充已强制。
 > - **保留开发体验**：文件读写、`git` 常规操作、跑测试、lint 等良性开发命令由模式引擎判定为 `none` —— **零确认、零拦截**（`safety_engine.is_benign_dev_command`）。**包管理不再算在这里**：`pip/npm/cargo install` 会在安装期以你的权限执行维护者代码，这正是模式库最容易漏的形状，所以改由效应层接管 —— 人点头一次，或进真隔离域执行，不再静默裸跑（见 `docs/effects.md`）。
 > - **可复现的度量**：我们的目标是「危险命令少放行、良性命令少打扰」，数字**必须由第三方可复现**，不卖无法验证的绝对承诺。内部基准见 [`bench/`](bench/README.md)：1 万条 bash/通用对抗样本 + 5 千条 PowerShell 对抗样本 + 2497 个手工绕过载荷（含灾难后果级断言）。**一条命令 `tuan safe bench` 全程本地复现**（不依赖网络与模型），`tuan safe report` 生成自包含 HTML 安全报告。历史快照（2026-10-25，非当前结论）与权威存档见 `bench/security-bench.json`；当前结论请以本地 `tuan safe bench` 重跑为准，其中刻意保留了一些 fail-closed 的保守升级（如 `nc` 端口探测、`tar|ssh` 外传形态）。
 > - **生态互操作**：不重复造生态，把 Claude Code / Hermes Agent 在本机积累的技能、命名 Agent、记忆、SOUL 人格与 MCP 配置**直接拿来用**（`tuan ecosystem`，一条命令双向搬运）；反向用 MCP 把自己挂进它们（`tuan ecosystem link`）——一个 Harness，三个生态的积累共用。
@@ -16,6 +19,18 @@
 **语言/Language:** [English](README.md) · **简体中文** · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
 **翻牌子前先看：** [SECURITY.md](SECURITY.md)（威胁模型）· [CHANGELOG.md](CHANGELOG.md)（版本纪律）· [ARCHITECTURE.md](ARCHITECTURE.md)（架构）· `tuan models list-providers`
+
+---
+
+## 这一版的手感
+
+暖纸底、橄榄墨、一点青柠——终端里也能有脾气，但底牌全摊给你看。
+
+- **边界看得见**：命令还没响就先看影响半径，真正的墙由整进程 OS 边界落地，`tuan doctor --compact` 直说生效的是哪个后端。绝不拿「多打扰几次」冒充安全。
+- **三个上游，一张六边形**：Hermes Agent、OpenCode、Codex CLI 的最新本事融成六个能力面，`tuan hexagon` 一眼看出哪面还短；凡做等价替代而非照搬上游执行环境之处，边界逐条写明，不藏在绿勾后面。
+- **诚实得有点倔**：`/undo` 真能救回结构化写入，`tuan rewind` 更把**已跑完的 shell 命令**的文件面副作用从 `Popen` 钩子留的前像里拉回来；真正撤不回的（`git push`、云端后果）老实标 `EXTERNALLY_IRREVERSIBLE`，不偷许承诺。这里每个数字都能用脚本复算，不是口号。
+
+说到底一句话：会思考的钥匙、能怎么跑的钥匙，都握在你手上。
 
 ---
 
@@ -31,7 +46,7 @@
 
 | 它给的 | 细节 |
 |---|---|
-| 🛡️ **安全优先** | 四道闸：静态评分、影响半径评分下限、YOLO 红线兜底、快照账本 `/undo` 回滚（best-effort，覆盖结构化写操作） |
+| 🛡️ **安全优先** | 静态评分、影响半径下限、YOLO 红线兜底、`/undo` 账本 + `tuan rewind` 后悔药（shell 文件面可还原）、整进程 OS 边界 |
 | 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、97 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
 | 🔌 **模型无关** | 63 家供应商 + 本地 Ollama + 运行时热切换 + 自动路由（`router.*`） |
 | 🧠 **三种主循环** | ReAct / Planner-Execute / DevLoop，可插拔，"同一个内核跑不同的思考节奏" |
@@ -291,7 +306,7 @@ tuan --print run "你好，一句话介绍你自己"
 1. **闸一 · 静态评分**：每个 shell 命令执行前经安全引擎门面 `SafetyEngine.score(params)` 判风险（none→critical），含间接调用展开（IFS、`$VAR`、命令替换、ANSI-C/八/十六进转义、PowerShell Base64、Unicode NFKC，递归 ≤32 层）。
 2. **闸二 · 影响半径评分**：危险命令在**执行前**就告诉你它会碰到啥，`--impact` 可视化；它作为综合风险分的下限输入，本身并不因"半径大"而单独拦截。
 3. **闸三 · YOLO 红线兜底**：YOLO 可关闭逐条确认，但**关不掉**硬红线——文件系统/OS 级破坏（递归 `rm`、force-push、`chmod -R 000 /`…）不可自动执行。
-4. **闸四 · 快照账本（best-effort）**：**结构化写操作**记账，`/undo` 用 diff `reverse_transform` + 快照还原。注意：经 shell 跑的副作用不做字节快照、不可 `/undo`；只保留最近 200 条记录，更老的会被淘汰。
+4. **闸四 · 快照账本 + 后悔药**：**结构化写操作**记账，`/undo` 用 diff `reverse_transform` + 检查点还原；`tuan rewind --pill-*` 进一步给**已执行 shell 命令**留文件前像并原子还原（含 `>` 重定向 / 后台轮询 / asyncio 工厂）。如实边界：外部不可逆副作用只给补偿建议、保留窗口外记录会蒸发、文件系统一致 ≠ 系统状态一致。
 
 规则优先级恒为 `deny > ask > allow`。要更顺手就用 `tuan safe allow <cmd>` 白名单，而不是一键关安全。
 
@@ -439,4 +454,4 @@ python -m mypy tuan_cli                  # 类型门禁
 ```
 
 要点：工具返回 `str` 给模型；危险操作在 `run()` 内先走 `ctx.confirm` /
-`safety_engine` 判定（fail-closed）；写操作应登记快照账本以支持 `/undo`（best-effort，不覆盖 shell 副作用）。
+`safety_engine` 判定（fail-closed）；写操作应登记快照账本以支持 `/undo`，命令面副作用由后悔药前像链覆盖（外部不可逆动作只补偿）。
