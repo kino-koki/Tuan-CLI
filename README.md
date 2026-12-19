@@ -238,11 +238,29 @@ Screen thumbnails are for the human operator only — `image_to_model` stays
 `false`. Verified on a real Xvfb X11 stack (native window tree + real captured
 frame) and via the HTTP API end to end; see
 [docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md).
+[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md).
+
+**Numbered clicks are a real route, and background clicks never grab your mouse.**
+Clicking an observation item in the panel dispatches `#N`; the bridge resolves it
+against the *same* structured-view snapshot (signature-verifiable) through
+`TextLocator`, then sends the resulting `click` through the existing safety gate
+and the background executor — no model call, no image token. The default
+`strict` background-click policy **refuses** rather than silently falling back to
+global coordinate injection when no element-level accessibility backend exists;
+`window_scoped` (explicit opt-in) uses `xdotool key --window` XSendEvent so the
+global pointer and focus are untouched. Tasks are consumed by a single-worker
+queue instead of being rejected as busy, `/api/cua/caps` exposes the real
+contract/capability state (model-side abilities stay `false`), and events append
+to `.tuan/cua_events.jsonl`. A pointer-monitor degraded state, `job_id`
+collisions and a pre-existing `__all__` ghost-export crash in the TUI were fixed
+along the way. See
+[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
 
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
 [docs/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/CUA_UPGRADE_VIEW_CONSISTENCY.md),
 [docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md),
+[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---

@@ -726,6 +726,9 @@ class _SlashCompleter(Completer):
 # 里所有依赖这些名字的注解与调用都报 name-defined —— 而运行时完全正常
 # (星号导入按模块 globals 真实展开)。CI 的 `python -m mypy tuan_cli` 门禁
 # 就卡在这里。新增模块级名字时请同步补进本列表。
+# v44: 移除 _bm/_bridge_meta/_head/_subs 等**函数内局部名**的幽灵导出。
+# 旧 __all__ 由推导脚本生成时把循环/函数作用域的名字也列了进来, 导致
+# `from .common import *` 在 state.py 里抛 AttributeError, TUI 整体无法导入。
 __all__ = [
     "Any", "Application", "Callable", "Completer", "Completion",
     "Condition", "ConditionalContainer", "Dict", "Dimension", "DummyOutput",
@@ -741,10 +744,10 @@ __all__ = [
     "_MUTED", "_MeasuredWindow", "_MissingKeys", "_PRIMARY", "_PlaceholderProcessor",
     "_ROLEUSER", "_SHELL", "_SLASH_FLAGS", "_SLASH_MAX_VISIBLE", "_SLASH_SUBCMDS",
     "_SPLASH_FRAMES", "_STYLE_DICT", "_SUCCESS", "_SlashCompleter", "_TEXT",
-    "_TEXT_STRONG", "_TuiLogHandler", "_WARNING", "_ask_user_plain", "_bm",
-    "_bridge_meta", "_disp_width", "_display_width", "_env_flag", "_fuzzy_rank",
-    "_greedy_wrap_height", "_head", "_known_subcommands", "_split_flat_lines",
-    "_subs", "_wcswidth",
+    "_TEXT_STRONG", "_TuiLogHandler", "_WARNING", "_ask_user_plain",
+    "_disp_width", "_display_width", "_env_flag", "_fuzzy_rank",
+    "_greedy_wrap_height", "_known_subcommands", "_split_flat_lines",
+    "_wcswidth",
     "_wcswidth_impl", "annotations", "logging", "lru_cache", "math",
     "os", "re", "shutil", "sys", "t",
     "threading", "time", "to_filter",

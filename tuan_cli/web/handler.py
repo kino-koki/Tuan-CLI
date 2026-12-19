@@ -257,6 +257,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/cua/observe":
             self._json(200, self._owner.cua.observe())
             return
+        if path == "/api/cua/caps":
+            self._json(200, self._owner.cua.caps())
+            return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:
@@ -264,7 +267,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         path = parsed.path
         # ===== v43: 可视操作 / 后台 CUA (POST) =====
         if path in ("/api/cua/act", "/api/cua/mode", "/api/cua/stop",
-                    "/api/cua/resume"):
+                    "/api/cua/resume", "/api/cua/policy"):
             body = self._read_body()
             cua = self._owner.cua
             if path == "/api/cua/act":
@@ -276,6 +279,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             elif path == "/api/cua/mode":
                 self._json(200, cua.set_mode(str((body or {}).get("mode", "")),
                            allow_foreground=bool((body or {}).get("allow_foreground", False))))
+            elif path == "/api/cua/policy":
+                self._json(200, cua.set_policy(str((body or {}).get("policy", ""))))
             elif path == "/api/cua/stop":
                 self._json(200, cua.stop())
             else:

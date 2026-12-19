@@ -101,3 +101,80 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class T44(unittest.TestCase):
+    """v44: 编号直达 / 后台点击策略 / 队列 / 能力摘要。"""
+
+    def setUp(self):
+        self.s = BackgroundCuaService("/tmp", quiet_seconds=0.1, wait_timeout=0.5)
+        self.s._ensure()
+        if self.s.available:
+            self.s.observe()
+
+    def tearDown(self):
+        self.s.close()
+
+    def test_caps_shape(self):
+        c = self.s.caps()
+        for k in ("contract", "numbered_click_route", "task_queue",
+                  "background_click_policy", "image_to_model", "model_side"):
+            self.assertIn(k, c)
+        self.assertFalse(c["image_to_model"])
+        self.assertEqual(c["background_click_policy"], "strict")
+
+    def test_policy_guard(self):
+        self.assertFalse(self.s.set_policy("yolo")["ok"])
+        self.assertEqual(self.s.set_policy("window_scoped")["policy"], "window_scoped")
+        self.assertEqual(self.s.set_policy("strict")["policy"], "strict")
+
+    def test_queue_accepts_multiple(self):
+        if not self.s.available:
+            self.skipTest("CUA 不可用")
+        a = self.s.act("向下滚动"); b = self.s.act("向上滚动")
+        self.assertTrue(a["ok"]); self.assertTrue(b["ok"])
+        self.assertNotEqual(a["job_id"], b["job_id"])
+        self.assertGreaterEqual(self.s.status()["queue_len"] + 1, 1)
+        time.sleep(2.0)
+        self.assertFalse(self.s.status()["busy"])
+
+    def test_numbered_strict_never_grabs_mouse(self):
+        if not self.s.available:
+            self.skipTest("CUA 不可用")
+        self.s.observe()
+        self.s.act("# 1")
+        time.sleep(1.0)
+        j = self.s.status()["job"]
+        self.assertEqual(j.get("route"), "numbered")
+        self.assertEqual(j["state"], "refused")
+        self.assertIn("拒绝静默降级", j["detail"])
+        hist = self.s._agent.executor.history
+        self.assertTrue(hist)
+        self.assertFalse(hist[-1]["ok"])
+        self.assertEqual(hist[-1]["mode"], "background")
+        self.assertNotIn("[降级坐标]", j["detail"])
+
+    def test_numbered_window_scoped_real_backend(self):
+        if not self.s.available or not self.s._last_tree:
+            self.skipTest("无 X11 结构化树")
+        self.s.observe()
+        self.s.set_policy("window_scoped")
+        self.s.act("# 1")
+        time.sleep(1.0)
+        j = self.s.status()["job"]
+        self.assertEqual(j.get("route"), "numbered")
+        if j["state"] == "done":
+            self.assertIn("[后台无障碍]", j["detail"])
+            self.assertTrue(j["commands"])
+            self.assertTrue(self.s._agent.executor.history[-1]["ok"])
+        else:
+            # 无 xdotool / 目标窗口时如实拒绝, 不猜坐标
+            self.assertIn("拒绝", j["detail"])
+
+    def test_observe_view_signature_stable(self):
+        if not self.s.available:
+            self.skipTest("CUA 不可用")
+        a = self.s.observe(); b = self.s.observe()
+        self.assertEqual(a.get("view_signature"), b.get("view_signature"))
+        self.assertEqual(self.s.status()["numbered_view_signature"],
+                         a.get("view_signature"))

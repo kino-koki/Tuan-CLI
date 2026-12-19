@@ -775,6 +775,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/cua/observe":
             self._json(200, self._owner.cua.observe())
             return
+        if path == "/api/cua/caps":
+            self._json(200, self._owner.cua.caps())
+            return
         if path == "/api/auth/status":
             # GitHub 登录状态: 从 Cookie 解析。未配置 client_id 时返回 auth_optional。
             self._json(200, {"ok": True, **self._owner._auth_status(self)})
@@ -1016,7 +1019,7 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
         # ===== v43: 可视操作 / 后台 CUA (POST) =====
         if path in ("/api/cua/act", "/api/cua/mode", "/api/cua/stop",
-                    "/api/cua/resume"):
+                    "/api/cua/resume", "/api/cua/policy"):
             body = self._read_body()
             cua = self._owner.cua
             if path == "/api/cua/act":
@@ -1029,6 +1032,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                 mode = str((body or {}).get("mode", ""))
                 fg = bool((body or {}).get("allow_foreground", False))
                 self._json(200, cua.set_mode(mode, allow_foreground=fg))
+            elif path == "/api/cua/policy":
+                self._json(200, cua.set_policy(str((body or {}).get("policy", ""))))
             elif path == "/api/cua/stop":
                 self._json(200, cua.stop())
             else:

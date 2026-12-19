@@ -95,6 +95,7 @@ CUA_PANEL_HTML = r"""
     <div class="tc-sec">
       <div class="tc-label">状态 <span class="tc-badge" id="tcBadge">探测中</span></div>
       <div class="tc-note" id="tcNote">后台模式只走结构化控件树，不注入全局键鼠；画面缩略仅供查看，不送模型。</div>
+      <div class="tc-note" id="tcCaps" style="margin-top:8px">能力探测中…</div>
     </div>
     <div class="tc-sec">
       <div class="tc-label">画面 <span class="tc-xy" id="tcFrameInfo"></span></div>
@@ -121,6 +122,13 @@ CUA_PANEL_HTML = r"""
           <option value="guide">guide · 只标注</option>
         </select>
         <button class="tc-btn" id="tcRefresh">刷新观测</button>
+      </div>
+      <div class="tc-row">
+        <select class="tc-select" id="tcPolicy" title="后台点击策略">
+          <option value="strict">strict · 无元素后端则拒绝（不抢鼠标）</option>
+          <option value="window_scoped">window_scoped · 窗口级按键（XSendEvent）</option>
+        </select>
+        <span class="tc-xy" id="tcQueue">队列 0</span>
       </div>
     </div>
     <div class="tc-sec">
@@ -153,6 +161,7 @@ CUA_PANEL_HTML = r"""
     var cls='',txt='';
     if(!s.available){cls='warn off';txt='不可用'}
     else if(s.stopped){cls='warn stopped';txt='已急停'}
+    else if(s.monitor_degraded){cls='warn paused';txt='指针监视降级 · 保守'}
     else if(s.user_active||s.auto_paused){cls='warn paused';txt='用户使用中 · 已让位'}
     else if(s.busy){cls='';txt='后台执行中'}
     else{cls='';txt='后台就绪'}
@@ -176,8 +185,14 @@ CUA_PANEL_HTML = r"""
       var xy=document.createElement('span');xy.className='tc-xy';
       xy.textContent=(it.x!=null&&it.y!=null)?('('+it.x+','+it.y+')'):'';
       b.appendChild(n);b.appendChild(nm);b.appendChild(xy);
-      b.onclick=function(){var t=$('tcTask');if(t)t.value='# '+it.n+' '+it.label;
-        if(t)t.focus()};
+      b.onclick=function(){
+        var t=$('tcTask');if(t)t.value='# '+it.n+' '+it.label;
+        log('编号 #'+it.n+' → 后台直达点击');
+        req('/api/cua/act',{method:'POST',body:{task:'# '+it.n}}).then(function(r){
+          log(r.ok?('已排队 '+(r.job_id||'')+' · 队列 '+r.queued):('拒绝: '+r.error));
+          refresh();
+        }).catch(function(e){log('编号下发失败 '+e)});
+      };
       box.appendChild(b);
     });
     var img=$('tcFrame'),emp=$('tcFrameEmpty');
@@ -192,6 +207,15 @@ CUA_PANEL_HTML = r"""
       if(s.job&&s.job.id)log('job '+s.job.id+' · '+s.job.state+
         (s.job.detail?(' · '+s.job.detail):''));
       (s.events||[]).slice(-6).forEach(function(e){log(e.kind||'event')});
+      var q=$('tcQueue');if(q)q.textContent='队列 '+(s.queue_len||0);
+      var pol=$('tcPolicy');if(pol&&s.background_click_policy)pol.value=s.background_click_policy;
+      var cap=$('tcCaps');
+      if(cap)req('/api/cua/caps').then(function(c){
+        cap.textContent='契约 '+(c.contract||'-')+' · 编号直达 '+(c.numbered_click_route?'✓':'✗')
+          +' · 队列 '+(c.task_queue?'✓':'✗')+' · 指针监视 '+(c.user_activity_monitor?'✓':'降级')
+          +' · 后台点击 '+(c.background_click_policy||'-')
+          +' · 图像送模型 '+(c.image_to_model?'是':'否');
+      }).catch(function(){});
     }).catch(function(e){log('status 失败 '+e)});
     if(open){req('/api/cua/observe').then(renderObs).catch(function(e){log('observe 失败 '+e)})}
   }
@@ -214,6 +238,14 @@ CUA_PANEL_HTML = r"""
     .then(function(){log('已急停');refresh()})};
   $('tcResume').onclick=function(){req('/api/cua/resume',{method:'POST',body:{}})
     .then(function(){log('已恢复');refresh()})};
+  $('tcPolicy').onchange=function(){
+    var v=this.value;
+    if(v==='window_scoped'&&!confirm('窗口级按键会向目标窗口发送 XSendEvent 按键事件（不移动全局指针/不抢焦点）。确定开启？')){
+      this.value='strict';return}
+    req('/api/cua/policy',{method:'POST',body:{policy:v}})
+      .then(function(r){log(r.ok?('后台点击策略 → '+r.policy):('拒绝: '+r.error));refresh()})
+      .catch(function(e){log('策略切换失败 '+e)});
+  };
   $('tcMode').onchange=function(){
     var m=this.value,fg=(m==='drive'||m==='guide');
     if(fg&&!confirm('前台模式会占用鼠标或绘制浮层，可能打扰你同时使用电脑。确定切换？')){
