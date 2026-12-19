@@ -87,7 +87,15 @@ class T03_Delivery(unittest.TestCase):
     def test_ci_13_steps(self):
         p = os.path.join(os.path.dirname(_HERE), "scripts", "cua_ci.sh")
         with open(p, encoding="utf-8") as f: s = f.read()
-        self.assertIn("[13/13]", s)
+        # v46: CI 步数随能力演进(现 22 步), 不再写死 [13/13]。
+        # 改为结构性断言: 步号连续、分母统一、且不少于历史 13 步。
+        import re as _re
+        nums = [(int(a), int(b)) for a, b in
+                _re.findall(r'echo "\[(\d+)/(\d+)\]', s)]
+        self.assertGreaterEqual(len(nums), 13)
+        self.assertEqual([a for a, _ in nums],
+                         list(range(1, len(nums) + 1)))
+        self.assertTrue(all(b == len(nums) for _, b in nums))
         self.assertIn("--action-ledger-drill", s)
         self.assertIn("ensure_display", s)
         self.assertIn("CUA_CI_OK", s)

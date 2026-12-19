@@ -1,6 +1,29 @@
 """Localização em português do Brasil."""
 
 TRANSLATIONS = {
+    # ---- 分模块一级菜单 (v46 补齐; 与其他语言包同一键集)
+    "menu.title": "Tuan · Comandos por Módulo",
+    "menu.badge.tuan_only": "Exclusivo Tuan",
+    "menu.module.session": "Sessões",
+    "menu.module.session.desc": "Nova/retomar/ramificar/compactar sessões",
+    "menu.module.model": "Modelos e Provedores",
+    "menu.module.model.desc": "Troca de modelos/provedores, offline, esforço de raciocínio",
+    "menu.module.safety": "Segurança e Reversão",
+    "menu.module.safety.desc": "Prévia do raio de impacto, redlines, /undo, sandbox",
+    "menu.module.cua": "Computer Use",
+    "menu.module.cua.desc": "Controle do desktop, visão/voz, web e reach",
+    "menu.module.build": "Build e Revisão",
+    "menu.module.build.desc": "Plano, código, revisão, workflows",
+    "menu.module.collab": "Colaboração",
+    "menu.module.collab.desc": "Swarm/subagentes/equipe/worktree",
+    "menu.module.memory": "Memória e Ferramentas",
+    "menu.module.memory.desc": "Memória, skills, MCP, ferramentas",
+    "menu.module.observe": "Observação e Diagnóstico",
+    "menu.module.observe.desc": "Status, estatísticas, custo, logs, doctor",
+    "menu.module.extend": "Extensões e Configurações",
+    "menu.module.extend.desc": "Tema, idioma, plugins, metas, segundo plano",
+    "menu.module.other": "Outros",
+    "menu.module.other.desc": "Comandos não categorizados",
     # ---- Banner / dicas
     "banner.welcome": "Bem-vindo ao Tuan-CLI!",
     "banner.help_hint": "Envie /help para ver a ajuda.",

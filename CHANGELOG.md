@@ -796,6 +796,27 @@ Artifacts）。它会把输入框顶离屏幕底部，与本项目既有「贴�
   另修 `POST /api/cua/resume` 用 `else` 分支导致契约提取器收不到端点、
   拒绝/失败动作未记入执行器历史（审计丢负例）。
 
+### 新增 · 全仓 CI 收口与真机评测修复 (v46)
+- **完整跑 22 步 `scripts/cua_ci.sh` 暴露 11 项单测红 + 2 项真机红**, 逐项真修：
+  - 5 个语言包 (`zh_CN`/`zh_TW`/`ko`/`pt_BR`/`ru`) 缺 22 个 `menu.*` 键，
+    导致默认中文渲染回退英文、i18n 覆盖测试失败；补齐后 10 语言键集一致，
+    `--menu` 渲染出「模型与供应商 / 安全与回滚 / Tuan 独有」。
+  - `cua.cli` 挂上历史欠账 `--menu [render|table|json|check]`（此前只有
+    TUI Ctrl-G 与渲染函数，v41 回归测试一直红）；契约升 `cua-api-1.15`
+    （CLI flags 41→42，登记 1.15 兼容基线）。
+  - `test_cua_v24.test_ci_13_steps` 写死 `[13/13]` 改为结构性断言（步号连续、
+    分母统一、不少于 13 步），后续升版不再回头改测试。
+  - README 生成块由真值重算（CUA test files 30→55、contract→1.15、
+    CLI flags→42），`--readme-check` 与 MCP/ACP/CLI 三通道恢复绿。
+- **真机评测两处真实缺陷（带窗口管理器时暴露）**：
+  - `platform_backends.X11NativeTree.tree()` 增加 `parent` 字段；
+    `desktop_eval._button_center` 按 parent 链把候选限定为 client 窗口的子孙，
+    排除 xfwm4 装饰边框角窗口（旧实现 `max(y)` 选中装饰角 → 点击落空、
+    桌面评测 0/4）。修复后 4/4、`success_rate=1.0`。
+  - `text_only_eval._one` 编号匹配原取「30px 阈值内第一个节点」，
+    装饰角窗口与真实按钮同时入围时选到 `#10`；改为取距离最近节点，
+    精确命中 `#23` 真实按钮，纯文本编号评测 4/4、`image_to_model=false`。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

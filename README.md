@@ -192,12 +192,12 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.14` | `cua/api_contract.py` snapshot |
+| Contract | `cua-api-1.15` | `cua/api_contract.py` snapshot |
 | cua modules | 71 | `tuan_cli/tools/cua/*.py` |
-| CUA test files | 30 | `tests/test_cua_*.py` |
+| CUA test files | 55 | `tests/test_cua_*.py` |
 | MCP tools | 43 | contract snapshot |
 | ACP methods | 36 | contract snapshot |
-| CLI flags | 41 | contract snapshot |
+| CLI flags | 42 | contract snapshot |
 | Capability keys | 56 | contract snapshot |
 | CI steps | 22 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
@@ -269,6 +269,20 @@ in the frozen contract baseline and `docs/API_ENDPOINTS.md`; the CUA package's
 implicit `sys.path` dependency was removed so `build_agent()` works in a normal
 wheel install, not just a source checkout. See
 [docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md).
+[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md).
+
+**Full 22-step CI is green again, and two real-desktop defects were fixed at the root.**
+A complete `scripts/cua_ci.sh` run exposed 11 failing unit tests and 2 failing
+real-X11 tests; rather than relaxing assertions, the missing capabilities were
+wired up: 5 locales were missing all 22 `menu.*` keys, `cua.cli --menu
+[render|table|json|check]` did not exist (contract now `cua-api-1.15`, 42 CLI
+flags), and the generated README number block was stale (55 CUA test files).
+`X11NativeTree` now records `parent`, so `_button_center` can exclude window-manager
+decoration corners and `text_only_eval` picks the nearest numbered node instead
+of the first within 30px — both had selected a decoration corner instead of the
+real xmessage button once a WM was present. With those fixes: 1288 unit tests,
+15 real-X11 tests, desktop eval 4/4, text-only eval 4/4, all 22 CI steps. See
+[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md).
 
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
@@ -276,6 +290,7 @@ Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_U
 [docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md),
 [docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md),
 [docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md),
+[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---

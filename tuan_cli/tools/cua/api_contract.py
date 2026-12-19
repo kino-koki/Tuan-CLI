@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.14"
+CONTRACT_VERSION = "cua-api-1.15"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -55,7 +55,8 @@ CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--action-ledger", "--action-ledger-drill",
              "--audio-gateway", "--voice-drill", "--skydive-benchmark",
              "--readme-check", "--structure-check", "--parallel-drill",
-             "--temporal-drill", "--effect-drill", "--parallel-runtime-drill")
+             "--temporal-drill", "--effect-drill", "--parallel-runtime-drill",
+             "--menu")
 CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video",
                    "input_inject", "window_tree", "native_ax", "ocr",
                    "audio_capture", "h264_encode", "native_ax_tree",
@@ -165,6 +166,8 @@ COMPATIBILITY_BASELINES: dict[str, dict] = {
     "cua-api-1.13": {"mcp_tools": 42, "acp_methods": 35, "cli_flags": 40,
                      "capability_keys": 54},  # +结构分层/跨帧/效果/并行
     "cua-api-1.14": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 41,
+    "cua-api-1.15": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                       "capability_keys": 56},  # + --menu 分模块一级菜单入口
                      "capability_keys": 56},  # +并行主链路真接线
 }
 

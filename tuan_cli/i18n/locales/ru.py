@@ -1,6 +1,29 @@
 """Русская локаль."""
 
 TRANSLATIONS = {
+    # ---- 分模块一级菜单 (v46 补齐; 与其他语言包同一键集)
+    "menu.title": "Tuan · Команды по модулям",
+    "menu.badge.tuan_only": "Только Tuan",
+    "menu.module.session": "Сессии",
+    "menu.module.session.desc": "Новая/возобновление/ветвление/сжатие сессий",
+    "menu.module.model": "Модели и провайдеры",
+    "menu.module.model.desc": "Горячая смена моделей/провайдеров, офлайн, глубина рассуждений",
+    "menu.module.safety": "Безопасность и откат",
+    "menu.module.safety.desc": "Предпросмотр радиуса поражения, красные линии, /undo, песочница",
+    "menu.module.cua": "Computer Use",
+    "menu.module.cua.desc": "Управление рабочим столом, зрение/голос, web и reach",
+    "menu.module.build": "Сборка и ревью",
+    "menu.module.build.desc": "Планы, код, ревью, рабочие процессы",
+    "menu.module.collab": "Совместная работа",
+    "menu.module.collab.desc": "Swarm/подагенты/команда/worktree",
+    "menu.module.memory": "Память и инструменты",
+    "menu.module.memory.desc": "Память, навыки, MCP, инструменты",
+    "menu.module.observe": "Наблюдение и диагностика",
+    "menu.module.observe.desc": "Статус, статистика, стоимость, логи, doctor",
+    "menu.module.extend": "Расширения и настройки",
+    "menu.module.extend.desc": "Тема, язык, плагины, цели, фон",
+    "menu.module.other": "Прочее",
+    "menu.module.other.desc": "Неклассифицированные команды",
     # ---- Баннер / подсказки
     "banner.welcome": "Добро пожаловать в Туан-CLI!",
     "banner.help_hint": "Отправьте /help для справки.",

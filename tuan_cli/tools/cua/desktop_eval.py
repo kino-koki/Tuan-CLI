@@ -73,17 +73,47 @@ class X11DesktopEnv:
         self.procs.clear()
 
 def _button_center(candidate_ids: set, win_id: str) -> Optional[tuple[int, int]]:
-    """只在本任务新建的窗口集合里找底部按钮，返回真实中心。"""
+    """只在本任务新建的窗口集合里找底部按钮，返回真实中心。
+
+    v46 真机缺陷修复: 带窗口管理器 (xfwm4) 时, WM 会在 client 窗口周围
+    建装饰边框窗口; 扁平的 X11 原生树里这些装饰角窗口恰好落在 client 窗口
+    的"底部 70%"区域且 y 更大, 旧实现 ``max(cand, key=y)`` 会选中装饰角
+    而不是真实按钮 -> 点击落空、弹窗不关、评测 0/4。
+
+    现在按 ``parent`` 链把候选限制为目标窗口的**子孙窗口**, 装饰窗口的父
+    是 WM frame 而非 client, 自然被排除; 无 parent 字段的历史数据仍按几何
+    条件兜底 (不改变旧行为)。
+    """
     tree = [x for x in pb.x11_native_tree() if x["id"] in candidate_ids]
     win = next((x for x in tree if x["id"] == win_id), None)
     if not win: return None
     b = win["box"]; x1, y1, w, h = b["x"], b["y"], b["w"], b["h"]
+    by_id = {str(x["id"]): x for x in tree}
+    has_parent = any(x.get("parent") for x in tree)
+
+    def _desc_of(x: dict) -> bool:
+        """x 是否为 win_id 的子孙 (沿 parent 链上溯)。"""
+        if not x.get("parent"):
+            return False
+        seen: set[str] = set()
+        cur: Optional[dict] = x
+        while cur is not None:
+            pid = str(cur.get("parent") or "")
+            if not pid or pid in seen: return False
+            if pid == str(win_id): return True
+            seen.add(pid)
+            cur = by_id.get(pid)
+        return False
+
     cand = []
     for x in tree:
         q = x["box"]
         if x["id"] == win_id or q["w"] > 120 or q["h"] > 40: continue
-        if x1 <= q["x"] <= x1+w and y1+h*0.7 <= q["y"] <= y1+h:
-            cand.append(x)
+        if not (x1 <= q["x"] <= x1+w and y1+h*0.7 <= q["y"] <= y1+h):
+            continue
+        if has_parent and not _desc_of(x):
+            continue
+        cand.append(x)
     if not cand: return None
     c = max(cand, key=lambda z: z["box"]["y"])
     return c["center"]
