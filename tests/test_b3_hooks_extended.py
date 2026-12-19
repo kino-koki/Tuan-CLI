@@ -549,16 +549,12 @@ class TestMatrixHonesty:
         assert matrix.validate() == []
         assert evidence.verify_evidence() == []
         s = matrix.summary()
-        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
-        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
-        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            _st: sum(1 for m in _cat.MODULES if m.status == _st)
-            for _st in _cat.STATUSES}
-        assert sum(s["by_status"].values()) == s["total_modules"]
-        assert s["gaps"] == s["by_status"]["gap"]
+            "ahead": 10, "aligned": 46, "partial": 9,
+            "gap": 26, "not_applicable": 8}
+        assert s["gaps"] == 26
         assert s["fully_superior"] is False
-        assert {"B1", "B10"} <= set(s["b_waves_done"])
+        assert s["b_waves_done"] == ["B1"]
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
 
     def test_catalog_still_marks_two_gaps(self):
@@ -567,6 +563,6 @@ class TestMatrixHonesty:
         src = Path("tuan_cli/parity_claude/catalog.py").read_text(
             encoding="utf-8")
         i = src.index('M("hook_events_extended"')
-        assert "STATUS_ALIGNED" in src[i:i + 500]
+        assert "STATUS_GAP" in src[i:i + 500]
         j = src.index('M("hook_updated_input_validation"')
-        assert "STATUS_ALIGNED" in src[j:j + 500]
+        assert "STATUS_GAP" in src[j:j + 500]

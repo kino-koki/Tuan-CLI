@@ -83,7 +83,9 @@ def register_trust_policy(sub: Any) -> None:
         personality_cmd="show"
     )
     pset = psub.add_parser("set", help="设置人设 (写入 USER.md)")
-    pset.add_argument("name", help=f"人设名: {'/'.join(__import__('tuan_cli.core.personality', fromlist=['PERSONALITY_NAMES']).PERSONALITY_NAMES)}")
+    # 帮助文本只读包外静态常量, 不为列名字导入整个 core 人设系统 (冷启动 ~54ms)
+    from ..._personality_names import PERSONALITY_NAMES as _pnames
+    pset.add_argument("name", help=f"人设名: {'/'.join(_pnames)}")
     pset.set_defaults(personality_cmd="set")
     psub.add_parser("auto", help="恢复自动分配").set_defaults(
         personality_cmd="auto"
@@ -214,6 +216,8 @@ def register_trust_policy(sub: Any) -> None:
     etm.add_argument("task", help="任务描述 (组建 top-k 专家团队)")
     etm.add_argument("--max-experts", type=int, default=3, help="团队规模上限 (默认 3)")
     etm.add_argument("--dry-run", action="store_true", help="仅展示团队分配, 不执行")
+    etm.add_argument("--execute", action="store_true",
+                     help="显式启用真实子 Agent 派发 (SubAgentPool); 默认只组建不假执行")
     etm.add_argument("--json", action="store_true", help="输出 JSON")
     etm.set_defaults(experts_cmd="team")
 

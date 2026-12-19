@@ -602,6 +602,19 @@ def build_system_prompt_dynamic(
     # 3. 分层项目级指令 (对标 Claude Code 的 CLAUDE.md 分层记忆)
     project_instructions = _discover_project_instructions(
         workspace, home=home, max_bytes=project_doc_max_bytes, user_mode=user_mode)
+    # B4: @ 文件提及展开 (路径穿越/敏感文件/总量/循环一律拒绝并留痕)。
+    # 默认开启, 可配 prompt.expand_project_mentions=false 显式关闭; 异常收敛。
+    if project_instructions:
+        try:
+            expand_on = True
+            if config is not None and hasattr(config, "get"):
+                expand_on = bool(config.get("prompt.expand_project_mentions", True))
+            if expand_on:
+                from ..memory.project_mentions import expand_project_mentions
+                project_instructions = expand_project_mentions(
+                    project_instructions, workspace=workspace).text
+        except (ImportError, OSError, ValueError, TypeError, AttributeError) as exc:
+            log.debug("项目指令 @ 提及展开降级: %s", type(exc).__name__)
     if project_instructions:
         parts.append(project_instructions)
 

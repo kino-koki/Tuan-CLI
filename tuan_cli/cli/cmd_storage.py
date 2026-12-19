@@ -9,11 +9,16 @@
 把 Tuan-CLI 的持久化层 (20+ 个子系统) 的磁盘占用暴露为只读报表, 运维可
 据此做清理决策 (如 sessions/ 膨胀、checkpoints/ 积压)。
 
-纯只读: 只用 os.walk / Path.iterdir 统计, 不写任何文件。
+overview / top / tree / downloads 为只读: 只用 os.walk / Path.iterdir 统计。
+``clean`` 与 ``auto-clean on/off`` 会写文件, 但作用范围严格限于专用下载目录
+``D:\\tuan downloads`` 与自动清理配置 ``~/.tuan/storage.json`` (见 storage_paths.py)。
 
-  tuan storage [--home H] [--json]             # 各子系统占用概览
-  tuan storage top [--n N] [--home H] [--json] # 全局最大的 N 个文件
-  tuan storage tree <子系统> [--home H]        # 下钻: 子系统内最大文件
+  tuan storage [--home H] [--json]              # 各子系统占用概览
+  tuan storage top [--n N] [--home H] [--json]  # 全局最大的 N 个文件
+  tuan storage tree <子系统> [--home H]         # 下钻: 子系统内最大文件
+  tuan storage downloads [--json]               # 专用下载/工作区目录姿态
+  tuan storage clean [--all] [--dry-run]        # 一键清理下载物
+  tuan storage auto-clean [on|off|status|now]   # 自动清理开关 / 立即跑一次
 """
 
 from __future__ import annotations
@@ -208,8 +213,104 @@ def _cmd_storage_tree(args: Any) -> int:
 
 # ---------------------------------------------------------------- 分发入口
 
+def _emit_json(obj: Any) -> None:
+    """机器可读输出: 直接 print, 不经 rich console (长 JSON 会被自动换行,
+    破坏 ``json.loads`` 的可解析性; 实测 storage downloads --json 踩过)。"""
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def _print_storage_status(st: dict[str, Any]) -> None:
+    from ..storage_paths import DOWNLOADS_DIR_NAME, WORKSPACE_DIR_NAME
+
+    drive = st["data_drive"] or "(无数据盘, 回退 ~/.tuan)"
+    console.print(f"[bold]专用数据目录[/bold]  数据盘: {drive}")
+    d = st["downloads"]
+    console.print(f"  {DOWNLOADS_DIR_NAME}: {d['path']}")
+    console.print(f"    文件 {d['files']} 个 / {_fmt_size(d['bytes'])} "
+                  f"/ 最旧 {d.get('oldest_age_days')} 天")
+    w = st["workspace"]
+    console.print(f"  {WORKSPACE_DIR_NAME}: {w['path']} "
+                  f"({'已创建' if w['exists'] else '未创建'})")
+    ac = st["auto_clean"]
+    console.print(f"  自动清理: {'ON' if ac['auto_clean'] else 'OFF'} "
+                  f"(保留 {ac['retention_days']} 天 / 上限 {ac['max_mb']} MB, 24h 节流)")
+    console.print(f"  隐私边界: {st['privacy_guard']}")
+    for e in st["errors"]:
+        console.print(f"  [yellow]警告: {e}[/yellow]")
+
+
+def _cmd_storage_downloads(args: Any) -> int:
+    from .. import storage_paths
+    st = storage_paths.storage_status()
+    if getattr(args, "json", False):
+        _emit_json(st)
+    else:
+        _print_storage_status(st)
+    return 0
+
+
+def _cmd_storage_clean(args: Any) -> int:
+    from .. import storage_paths
+    cfg = storage_paths.auto_clean_config()
+    all_files = bool(getattr(args, "all", False))
+    older = (None if all_files else
+             (getattr(args, "older_than", None) if getattr(args, "older_than", None) is not None
+              else cfg["retention_days"]))
+    limit = (None if all_files else
+             (getattr(args, "max_mb", None) if getattr(args, "max_mb", None) is not None
+              else cfg["max_mb"]))
+    res = storage_paths.clean_downloads(
+        older_than_days=older, max_total_mb=limit,
+        dry_run=bool(getattr(args, "dry_run", False)))
+    if getattr(args, "json", False):
+        _emit_json({"options": {"older_than_days": older,
+                                "max_total_mb": limit,
+                                "dry_run": res["dry_run"]}, **res})
+    else:
+        tag = "预览 (dry-run)" if res["dry_run"] else "清理完成"
+        console.print(f"[green]{tag}[/green]: 扫描 {res['scanned']} 个文件, "
+                      f"删除 {res['deleted']} 个, 释放 {_fmt_size(res['freed_bytes'])}, "
+                      f"剩余 {_fmt_size(res['kept_bytes'])}")
+        console.print(f"  目录: {res['path']}  (只处理该目录内的文件)")
+        for e in res["errors"]:
+            console.print(f"  [yellow]{e}[/yellow]")
+    return 1 if res["errors"] else 0
+
+
+def _cmd_storage_auto_clean(args: Any) -> int:
+    from .. import storage_paths
+    action = (getattr(args, "action", None) or "status").strip().lower()
+    cfg = storage_paths.auto_clean_config()
+    if action == "now":
+        res = storage_paths.maybe_auto_clean(force=True)
+        if getattr(args, "json", False):
+            _emit_json(res)
+        else:
+            console.print("立即自动清理: " + json.dumps(
+                {k: res.get(k) for k in ("skipped", "scanned", "deleted", "freed_bytes")},
+                ensure_ascii=False))
+        return 0
+    if action in ("on", "off"):
+        cfg = storage_paths.write_auto_clean_config(
+            enabled=(action == "on"),
+            retention_days=getattr(args, "retention_days", None),
+            max_mb=getattr(args, "max_mb", None))
+    st = {"action": action, "config": cfg,
+          "status": storage_paths.storage_status()}
+    if getattr(args, "json", False):
+        _emit_json(st)
+    else:
+        console.print("[green]自动清理已开启[/green]" if action == "on" else
+                      "[yellow]自动清理已关闭[/yellow]" if action == "off" else
+                      f"自动清理: {'ON' if cfg['auto_clean'] else 'OFF'}")
+        console.print(f"  保留 {cfg['retention_days']} 天 / 上限 {cfg['max_mb']} MB "
+                      f"/ 启动后 24h 节流 / TUAN_AUTO_CLEAN=0 可一次性关闭")
+        _print_storage_status(st["status"])
+    return 0
+
+
 def cmd_storage(args: Any) -> int:
-    """持久化数据占用可观测性总入口 (第 100 个独特功能, 纯只读)。"""
+    """持久化数据占用 + 专用下载目录清理总入口。"""
     sub = getattr(args, "storage_cmd", None) or "overview"
 
     if sub == "top":
@@ -218,9 +319,15 @@ def cmd_storage(args: Any) -> int:
         return _cmd_storage_tree(args)
     elif sub in ("overview", ""):
         return _cmd_storage_overview(args)
+    elif sub == "downloads":
+        return _cmd_storage_downloads(args)
+    elif sub == "clean":
+        return _cmd_storage_clean(args)
+    elif sub == "auto-clean":
+        return _cmd_storage_auto_clean(args)
     else:
         console.print(f"[red]未知子命令: {sub}[/red]")
-        console.print("可用: overview / top / tree")
+        console.print("可用: overview / top / tree / downloads / clean / auto-clean")
         return 1
 
 

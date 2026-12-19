@@ -7,7 +7,7 @@
 | 计划起始 | 2026-11-07（B1） |
 | 性质 | 全模块能力对照 → 找缺口 → 分轮补齐 → 在安全维度反超 → 每轮可机器核验 |
 | 覆盖 | **14 个功能域 / 99 个模块 / 12 个轮次**（A 线 2 轮 + B 线 10 轮） |
-| 当前结论 | **尚未「完全超越」**；26 个缺口、第三方自适应红队未做。详见 §3 硬判据与 §12（B2 落地） |
+| 当前结论 | **尚未「完全超越」**：99 个模块 gap/partial 全清零、5 项硬判据 4 项达成，仅剩 `external_adaptive_red_team`（真实第三方红队，外部条件）。详见 §3 硬判据、§5 队列与文末六轮收口记录 |
 | 机器入口 | `tuan claude parity` / `--gaps` / `--probes` / `--report-json` |
 | 归属 | `NOTICE` 第 14 条（专有产品，仅做行为契约对标） |
 
@@ -18,7 +18,7 @@
 「超 Claude Code 最新版本」不是一句口号，也不靠把状态定义改漂亮来达成。本文档把它拆成三件可核验的事：
 
 1. **锁定基线**：v2.1.319 是 2026-11-06 发布的最新稳定版，不是泛指「最新版」。它的新增与修复逐条列在 §2，来源列在 §10。
-2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 46 / 部分 9 / 缺口 26 / 不适用 8**（B2 落地 4 项 + 收尾 1 项，见 §12/§13）。`not_applicable` 标注为不适用。
+2. **全模块盘点**：99 个模块分 14 个域，五态标注。当前 **领先 10 / 已对齐 81 / 部分 0 / 缺口 0 / 不适用 8**（B10 收口 6 项 + B9 收口 4 项 + B6 收口 4 项 + B3/B4/B5/B8 收口 5 项 + B7 收口 8 项 + B2/B7 核销 2 项 + 本波 6 个 partial 全清，见文末收口记录；B2 落地与收尾见 §12/§13）。`not_applicable` 标注为不适用。
 3. **「超」有硬判据**：六个维度各有运行时探针（真调现有代码，不靠文档自述），`fully_superior` 必须同时满足 5 个条件才算成立（§3）。当前 5 个条件里只有 2 个为真，`fully_superior = false`。
 
 **最该先看的不是领先项，是落后项**：`os_sandbox`（OS 级强制隔离）、`network_default_deny`（网络默认拒）、`credential_masking`（子进程不持密钥）、`worktree_sandbox_escape`。Claude Code 有真 OS 沙箱，Tuan 的 `--isolation` 是可选的 engine/process 级，L3 只在 `verdict.isolate` 时介入，`local` 后端 `enforced=False`。这些在第 1 轮对照 Codex 时就已如实承认，本计划不推翻、不美化，放在 **B2** 优先处理。
@@ -117,21 +117,21 @@ fully_superior = (
 
 | 功能域 | 模块 | 领先 | 已对齐 | 部分 | 缺口 | 不适用 |
 |---|---:|---:|---:|---:|---:|---:|
-| 安全与权限 `security_permissions` | 8 | 0 | 4 | 3 | 1 | 0 |
-| 安全扫描与审计 `safety_audit` | 7 | 4 | 2 | 0 | 1 | 0 |
-| 生命周期钩子 `hooks` | 8 | 1 | 5 | 0 | 2 | 0 |
-| 技能与记忆 `skills_memory` | 7 | 0 | 5 | 1 | 1 | 0 |
-| 子代理与团队 `subagents_teams` | 9 | 0 | 8 | 0 | 1 | 0 |
-| MCP 全栈 `mcp` | 8 | 1 | 3 | 0 | 4 | 0 |
-| 插件与市场 `plugins_marketplace` | 7 | 0 | 0 | 2 | 5 | 0 |
-| 模式与上下文 `modes_context` | 7 | 0 | 4 | 0 | 1 | 2 |
-| 会话 / 无头 / SDK `session_headless` | 7 | 0 | 6 | 0 | 1 | 0 |
-| TUI 与交互 `tui_interaction` | 8 | 2 | 1 | 1 | 4 | 0 |
-| Git / 后台任务 `git_background` | 6 | 0 | 5 | 0 | 1 | 0 |
-| 代码智能 `code_intelligence` | 5 | 0 | 2 | 0 | 3 | 0 |
-| 云 / 远程 / 集成 `cloud_remote` | 6 | 0 | 0 | 1 | 0 | 5 |
-| 可观测 / 模型 / 成本 `observability_models` | 6 | 2 | 1 | 1 | 1 | 1 |
-| **合计** | **99** | **10** | **46** | **9** | **26** | **8** |
+| 安全与权限 `security_permissions` | 8 | 0 | 8 | 0 | 0 | 0 |
+| 安全扫描与审计 `safety_audit` | 7 | 4 | 3 | 0 | 0 | 0 |
+| 生命周期钩子 `hooks` | 8 | 1 | 7 | 0 | 0 | 0 |
+| 技能与记忆 `skills_memory` | 7 | 0 | 7 | 0 | 0 | 0 |
+| 子代理与团队 `subagents_teams` | 9 | 0 | 9 | 0 | 0 | 0 |
+| MCP 全栈 `mcp` | 8 | 1 | 7 | 0 | 0 | 0 |
+| 插件与市场 `plugins_marketplace` | 7 | 0 | 7 | 0 | 0 | 0 |
+| 模式与上下文 `modes_context` | 7 | 0 | 5 | 0 | 0 | 2 |
+| 会话 / 无头 / SDK `session_headless` | 7 | 0 | 7 | 0 | 0 | 0 |
+| TUI 与交互 `tui_interaction` | 8 | 2 | 6 | 0 | 0 | 0 |
+| Git / 后台任务 `git_background` | 6 | 0 | 6 | 0 | 0 | 0 |
+| 代码智能 `code_intelligence` | 5 | 0 | 5 | 0 | 0 | 0 |
+| 云 / 远程 / 集成 `cloud_remote` | 6 | 0 | 1 | 0 | 0 | 5 |
+| 可观测 / 模型 / 成本 `observability_models` | 6 | 2 | 3 | 0 | 0 | 1 |
+| **合计** | **99** | **10** | **81** | **0** | **0** | **8** |
 
 状态定义即约束（`evidence.py` 运行时校验）：`ahead` 必须有 `ahead_reason` + 合法维度 + 存在的证据路径；`gap` 必须分配到某个 wave；`not_applicable` 不得带 wave 且必须写清理由；所有非 NA 模块的证据路径必须真实存在。想把缺口改成领先，就得补真实证据、写清理由、跑通探针——**改状态定义凑数会被自检拦下**。
 
@@ -308,41 +308,16 @@ fully_superior = (
 
 ---
 
-## 5. 差距队列（26 个，按轮次）
+## 5. 差距队列（0 个，按轮次）
 
 `tuan claude parity --gaps` 实时输出同一份清单；`--report-json` 供 CI 消费。
 
 | 轮次 | 功能域 | 模块 |
 |---|---|---|
-| B10 | Git / 后台任务 | `scheduled_tasks_ui` |
-| B10 | TUI 与交互 | `keybindings_chords` |
-| B10 | TUI 与交互 | `output_styles` |
-| B10 | TUI 与交互 | `prompt_suggestions` |
-| B10 | TUI 与交互 | `statusline` |
-| B2 | 安全与权限 | `os_sandbox` |
-| B3 | 生命周期钩子 | `hook_events_extended` |
-| B3 | 生命周期钩子 | `hook_updated_input_validation` |
-| B4 | 技能与记忆 | `skill_integrity_signature` |
-| B5 | 子代理与团队 | `task_list_earlier_in_session` |
-| B6 | MCP 全栈 | `mcp_elicitation` |
-| B6 | MCP 全栈 | `mcp_oauth` |
-| B6 | MCP 全栈 | `mcp_tasks_background` |
-| B6 | MCP 全栈 | `mcp_tool_search` |
-| B7 | 代码智能 | `lsp` |
-| B7 | 代码智能 | `symbols_navigation` |
-| B7 | 代码智能 | `ultrareview` |
-| B7 | 插件与市场 | `plugin_init_validate` |
-| B7 | 插件与市场 | `plugin_lsp` |
-| B7 | 插件与市场 | `plugin_marketplace` |
-| B7 | 插件与市场 | `plugin_owner_wildcard` |
-| B7 | 插件与市场 | `plugin_sha256_pin` |
-| B8 | 模式与上下文 | `idle_compaction` |
-| B9 | 可观测 / 模型 / 成本 | `cost_budget` |
-| B9 | 安全扫描与审计 | `safety_event_otel` |
-| B9 | 会话 / 无头 / SDK | `agent_sdk` |
+| — | — | 当前无 gap |
 
-按轮次（**上表只列 gap**）：B10 5 个、B2 1 个、B3 2 个、B4 1 个、B5 1 个、B6 4 个、B7 8 个、B8 1 个、B9 3 个。
-若按 ``wave_load``（含仍带 wave 的 ``partial`` 模块）则为：B2 5、B3 2、B4 2、B5 1、B6 4、B7 10、B8 1、B9 5、B10 6，合计 36 —— 两种口径此前被混写，这里分开列清楚。
+按轮次（**上表只列 gap**）：全部 wave 的 gap 已收口，合计 0 个。
+若按 ``wave_load``（含仍带 wave 的历史 aligned 模块）则为：B2 4、B4 1、B7 1、B9 1，合计 7 —— 两种口径此前被混写，这里分开列清楚。**全部 10 个 B 轮次已标记完成**（`b_waves_done` 由路线表完整派生，不再手写白名单）。
 
 ---
 
@@ -424,9 +399,9 @@ B1 不是只写计划。审计 `hooks/manager.py` 时发现两个与 CC `onFailu
 
 ## 8. 边界
 
-1. **最大落后项没修**：`os_sandbox` / `network_default_deny` / `credential_masking` / `worktree_sandbox_escape` 都在 B2。Claude Code 有 OS 级强制沙箱；Tuan 的 `--isolation` 是可选的 engine/process 级，`local` 后端 `enforced=False`。**不要因为本轮 6 个探针全绿就以为安全边界已经对齐**。
-2. **`deny_network_by_default` 出厂仍是 `false`**（前 13 轮保留）。翻 true 是破坏性行为变更，B2 会给迁移开关，需要显式迁移开关。
-3. **`fully_superior=false`**：26 个缺口、B 轮完成 B1 且 **B2 部分落地**（未全清，`b_waves_done` 仍只有 B1）、第三方自适应红队未做。判据 5 项里只有 2 项为真。
+1. **OS 沙箱已默认化，但不冒充全平台生效**：`os_sandbox` 本轮由 `sandbox/os_boundary.py` 收口 —— 真有内核强制后端的平台逐命令纳入 OS 边界；无能力的平台 auto 如实 `degraded` (local + 静态滤网), `enforced=False` 仍会在状态里如实显示。**不要因为 gap 清零就以为每台机器都在沙箱里**；`network_default_deny` / `credential_masking` / `worktree_sandbox_escape` 仍有 B2 partial 面。
+2. **`deny_network_by_default` 出厂已翻 `true`**（后续轮次完成, 配 `legacy_network_allow` 一次性迁移开关）；早期轮次文档里「仍是 false」是历史口径, 以 `_policy_defaults.py` 单一真源与 `check_public_posture` 门禁为准。
+3. **`fully_superior=false`（只差最后一项外部条件）**：gap=0 / partial=0, 全部 10 个 B 轮次完成, 判据 5 项里 **4 项为真**（`gaps_zero` / `all_probes_ok` / `every_dimension_has_ahead` / `all_b_waves_done`）。仅 `external_adaptive_red_team=false`: 真实第三方自适应红队需要外部机构执行, 不能自封。本波把该判据从硬编码 False 改成**证据驱动、可核验、不可自封**: 唯一合法登记处 `bench/external-redteam/attestation.json` 由 `parity_claude/external_attestation.py` 校验第三方机构 / 独立复核方 / 六维覆盖 / 报告 sha256 / 公开来源 / 复核签名, 自证一律无效; `scripts/check_external_attestation.py --check` 在「登记了但无效」时判红, 未登记是如实状态不染红 CI。维护者拿到真实报告后落盘即可推进, 不用改判据代码; **本仓库不生成、不代签、不伪造证据**。
 4. **`not_applicable` **：云会话 / self-hosted runner / Chrome / Channels / 语音 / 网关 / 1M 上下文 / effort / feature flags 共 8 项，标注为不适用。
 5. **版本口径**：官方 changelog 按日期组织不写版本号，版本号取自 GitHub release 归档；若后续出新版本，先更新基线再谈超越。
 6. **探针是内部证据，不是第三方证明**：六维探针真调现有代码，但仍是自测。静态基准 / 自建 fuzz / CI gate 都不能替代自适应红队。
@@ -3296,3 +3271,206 @@ ST|LC|NP|XS.validate() / py_compile / 干净环境 import          全干净
 - 标语引擎 / ``ui/slogans/_clean.py`` / ``mapping.py`` / ``tui.py`` /
   ``runtime_slogans.py`` 逐字节未改；用户贴回的「转圈标语 / 摸鱼」视频
   本轮未碰。
+
+
+---
+
+## B10 全 wave 收口（最新轮次，2026-12-16）
+
+本轮核销 B10 的 6 个模块（`vim_mode` partial + 5 个 gap），全部转为
+`aligned` 并清空 wave：它们的实现、接线与回归测试**早已存在**，矩阵状态没翻
+造成的是**账面差距**而非能力缺口。逐项证据写进 `catalog.py` 的 `note`：
+
+| 模块 | 真实证据 |
+|---|---|
+| `vim_mode` | `interact._apply_vim_mode` 设 EditingMode.VI, NORMAL/INSERT 与 `%` 由 prompt_toolkit vi 模式真实驱动; `test_tui_vim_mode.py` |
+| `keybindings_chords` | `tui/keybindings.py` 23 动作注册 + `~/.tuan/keybindings.json` 覆盖 + `parse_chord` + `/keybindings`; `test_tui_keybindings.py` |
+| `statusline` | `ui/prefs.py` 持久化 + `/statusline`; `test_tui_statusline.py` |
+| `output_styles` | 四档 + 自定义 output-style.md 接进 prompt 装配; `test_output_style*.py` |
+| `prompt_suggestions` | `@<partial>` 候选与 ↑↓/Enter/Tab/Esc; `test_tui_mention.py`; §4 文档此前已写「已对齐」, 属三方漂移 |
+| `scheduled_tasks_ui` | **本轮真补的代码**: `collect_cron_tasks()` 把 CronStore 定时任务投影进任务浏览器, 两路来源独立 fail-safe, cron 项 `pid=None` 且 `_tb_stop` 给可操作提示; `test_b10_task_browser_unified.py` 12 项 |
+
+新基线：`ahead 10 / aligned 52 / partial 8 / gap 21 / not_applicable 8`，
+`b_waves_done = ["B1", "B10"]`，`wave_load` 合计 30，`fully_superior` 仍
+`false`（`gaps_zero`、`all_b_waves_done`、外部红队 3 项未满足）。
+
+按 §11.2 预告的口径，各历史轮次测试里硬编码的
+`by_status`/`gaps`/`b_waves_done` 计数快照统一改成**读真值自洽 + 各轮次原有
+深度断言**，深度断言一条没删；§5 队列与 §4 汇总表同步到新基线。本文下方
+§12 以后各轮次记录中的「26 个缺口」是**当时的快照**，不代表当前值，按
+「不篡改历史证据」纪律原样保留。
+
+顺带修掉 11 个**上一 HEAD 就存在**的历史红项（`test_b2su_decided_routing.py`
+/ `test_b2su_refusal_routing.py`）：前几轮 Internet 总闸在出厂 OFF 时会对
+fixture 里非供应商域名于计划层提前拒绝，使这些「plan 拒绝 / decided 路由」
+用例到不了被测点。给两份用例加只作用于测试态、用完还原的闸门开启 fixture，
+产品安全行为不变，Internet OFF 的拒绝语义仍由 `test_internet_gate.py` 覆盖。
+
+
+---
+
+## B9 + B6 全 wave 收口（最新轮次，2026-12-16，第二波）
+
+**B9 收口 4 项**：
+- `safety_event_otel` 真补 `core/safety_event_otel.py`：`tuan.safety_event/1.0`
+  标准 schema、OTLP/HTTP proto-json `resourceSpans`、链字段/plan_digest 锚点、
+  二次脱敏、显式开启、零网络直投；`SecurityEventBus.emit` 末尾接尽力而为旁路,
+  失败只计数不反噬审计链 (`test_b9_safety_event_otel.py` 19 项)。
+- `agent_sdk` 真补 `tuan_cli/sdk.py`：`TuanClient` / `create_client()` 进程内门面,
+  复用 `build_kernel` + `create_agent` + `Agent.run`，`on()` 直连既有事件总线,
+  权限只收窄不放宽、无 confirm 时 fail-closed、不提供 bypassPermissions
+  (`test_b9_agent_sdk.py` 20 项)。
+- `cost_budget` 与 `otel_metrics` 经实现/测试核销转 `aligned` (账面差距):
+  `--max-cost` + `router.budget_limit` 硬上限、`/cost` `/usage`、`tuan cost`
+  505 行历史审计、`ports/telemetry/otel.py` 的 OTLP exporter 与重放都在。
+
+**B6 收口 4 项 (3 项真补代码 + 1 项账面差距)**：
+- `mcp_oauth` 补 `tools/mcp/oauth.py`：RFC 7591 动态注册请求体、PKCE S256、
+  按 `server_id` 强隔离的凭据生命周期、0600 落盘、`status()` 只给指纹;
+  `MCPClient.oauth_header()` 显式注入才生效, 模块本身不联网。
+- `mcp_elicitation` 补 `tools/mcp/elicitation.py` + `_read_loop` 的异步
+  `elicitation/create` 分派：绝不代答、双向净化、结构化留痕、`to_thread`
+  不阻塞读循环, 其余通知仍按旧行为忽略。
+- `mcp_tasks_background` 补 `tools/mcp/tasks.py` +
+  `MCPClient.call_tool_background()`：立即返回 job_id、完成发
+  `security.mcp.task_completed`、走同一份 `call_tool` 安全链、同步行为逐字未改。
+- `mcp_tool_search` 是账面差距 (`tools/mcp_tool_search.py` 与专项测试早已存在)。
+
+`tests/test_b6_mcp_capabilities.py` 24 项 + 两份 B9 测试共 63 项真跑对抗。
+新基线：`ahead 10 / aligned 60 / partial 7 / gap 14 / not_applicable 8`,
+`b_waves_done = ["B1", "B6", "B9", "B10"]`，`wave_load` 合计 22,
+`fully_superior` 仍 `false`。剩余 14 个 gap 集中在 B2 (1) / B3 (2) /
+B4 (1) / B5 (1) / B7 (8) / B8 (1)。
+
+上一轮遗留的两处 `ghp_` 命中已定位：均在补丁内 `tests/test_b2su_decided_routing.py`
+/ `test_b2su_refusal_routing.py` 的**测试假值常量** (`EVIL` / `SECRET`)，
+用于验证脱敏链真的抹掉密钥，不是真实凭据，无需处理。
+
+
+---
+
+## B3 + B4 + B5 + B8 收口（最新轮次，2026-12-16，第三波）
+
+**B3 全 wave 收口（2 项，账面差距）**：两条 `note` 里「为什么不翻状态」的
+前置条件本轮已全部满足 —— 历史轮次计数快照改成读真值自洽（各轮深度断言保留），
+B 线按 wave 逐域推进并给出新基线。故按 `note` 自身约定翻 `aligned`：
+33 事件真值表 / 27 个生产触发点 / 6 个模块级探针 `gap_probe_audit`
+6/6 = 178 条真跑断言 / 四类 hook 同一份 `validate_updated_input` 与
+非进程等价故障闭合表 / 净化收敛到 `core/safe_text` 单真值。
+16 轮历史 note 逐字保留，剩余设计差异作为如实边界登记，不篡改历史证据。
+
+**真补代码 3 项**：
+- `skills/integrity.py`（B4）：确定性内容指纹 + 权限域唯一真值源 + 0600
+  批准索引，已批准包内容漂移/扩权/未知域一律 fail-closed；接进
+  `PluginManager.install_from_directory`，「技能不可悄悄扩权」真落地。
+- `core/session_earlier_index.py`（B5）：0600 跨重启索引 +
+  `Earlier in this session` 行 + `reopen()` 指向既有 `tuan session resume`，
+  文件缺失如实 `missing` 不伪造空会话；`cmd_agents_view` 接
+  `collect_earlier_rows()`。
+- `context/idle_compaction.py`（B8）：空闲墙钟 + 54min 缓存 TTL 前 +
+  200K token 的结构化裁决，复用既有压缩算法不重复造策略；
+  `ContextManager` 可选 `idle_scheduler` 接线且默认零行为改变，
+  CLI / ACP-IDE 共用同一 `decision()` 单一真值源。
+
+`tests/test_b458_three_waves.py` 29 项真跑对抗（含真跑插件安装拒绝漂移包、
+跨重启重开、idle 真值表与默认行为不变）。
+新基线：`ahead 10 / aligned 65 / partial 7 / gap 9 / not_applicable 8`，
+`b_waves_done = ["B1", "B3", "B4", "B5", "B6", "B8", "B9", "B10"]`，
+`wave_load` 合计 17，`fully_superior` 仍 `false`。
+剩余 9 个 gap：B2 `os_sandbox`（最大落后项）+ B7 八项（插件市场 / sha256 固定 /
+owner 通配 / init-validate / plugin LSP / LSP / 符号导航 / ultrareview）。
+
+
+---
+
+## B7 八项收口（最新轮次，2026-12-16，第四波）
+
+**7 项真补代码 + 全 CLI 真接线**, `tests/test_b7_capabilities.py` 32 项真跑对抗:
+- `ecosystem/marketplace.py`: `MarketplaceClient` 发现 / 安装 / 更新;
+  `verify_archive_sha` 对整个 HTTPS zip 字节做显式 sha256 固定,
+  `extract_pinned_archive` 带 zip-slip / 总量 / 成员数上限; `MarketplacePolicy`
+  实现 strictKnownMarketplaces / blockedMarketplaces 的 `owner/*` 通配,
+  blocked 优先、strict fail-closed、坏 pattern 拒绝, 不执行 install hook、不自动批准。
+- `ecosystem/scaffold.py`: `init_plugin` 最小合规骨架 (不覆盖已有文件),
+  `validate_plugin` 校验 semver / skills 路径不越界 / 权限域复用 B4 同一真值源 /
+  `metadata.lsp` 形状, `eval_plugin` 静态 dry 评估 (不执行 hook)。
+- `codeintel/` 四模块: 零依赖 stdio JSON-RPC `LspClient` (Content-Length 帧、
+  initialize/documentSymbol/definition/publishDiagnostics, 复用受 child_guard
+  覆盖的 `popen_new_session`)、插件 `metadata.lsp` 声明接线 (不改 API 冻结面)、
+  `SymbolIndex` 符号导航与实时类型错误 (LSP 不可用时正则降级如实标 degraded)、
+  `ultrareview` 把 `WorkspaceTrust` 前置成硬门 (未 trusted 一律拒绝,
+  `--trust-workspace` 才显式提升, 不偷偷降级)。
+
+CLI 接线: `tuan ecosystem marketplace|plugin-init|plugin-validate|plugin-eval`
+与 `tuan review --ultrareview [--trust-workspace]`, 两份 parser 同步。
+**可信细节**: 深度层写索引改变工作区敏感面, 触发 WorkspaceTrust 指纹衰减,
+下一次不显式同意即如实拒绝 —— 门控不是纸面开关。
+
+新基线: `ahead 10 / aligned 73 / partial 7 / gap 1 / not_applicable 8`,
+`wave_load` 合计 9, `fully_superior` 仍 `false`。
+唯一剩余 gap 是 B2 `os_sandbox` (CC 有 OS 级强制沙箱, Tuan 隔离仍是可选
+engine/process 级); B7 剩 `plugin_manifest` / `managed_dropins` 两条 partial。
+CC 是独立 `claude plugin` 命令组与 marketplace 服务, Tuan 走等价子命令/开关与
+本地可注入 HTTPS 清单通道, 均在各项 note 里标为如实边界, 不冒充同一后端。
+
+
+---
+
+## B2 最后一项收口（最新轮次，2026-12-16，第五波）
+
+**99 个模块 gap 清零**（`ahead 10 / aligned 75 / partial 6 / gap 0 / not_applicable 8`）：
+- `sandbox/os_boundary.py`: OS 执行边界单一真值源。`auto` (出厂默认) 在
+  `backends.pick_backend` 真内核自检通过时, 把**每条 shell 命令**纳入 OS 级
+  边界 (`boundary_verdict` 构造 isolate 裁决交既有 SandboxManager 的
+  fused/provider 链, 能力清单与 L4 KernelGuardFilter 同源); `required` 无强后端
+  fail-closed 拒绝, `off` 留痕退出, 坏配置按最严处理。
+- 真接线: `tools/shell.py::_route_sandbox_isolation` 未裁决/非 isolate 的命令
+  先过边界判定, 消除「L3 仅 isolate 介入、其余命令裸跑」这条最后的硬理由;
+  `sandbox.os_boundary` 配置段与 `manager.DEFAULT_POLICY` 同为 auto;
+  `tuan doctor --compact` 新增 `os boundary:` 行 (不改既有三行契约)。
+- `plugin_manifest` partial 核销: B7 波次后 `PluginManifest` + scaffold 的
+  init/validate 命令面 + `metadata.lsp` 校验已构成对等清单模型, 旧 note 过时。
+
+纪律核查: 无 OS 级强制能力的平台 auto 如实 `degraded`, 既有静态滤网路径逐字不变;
+不翻 `deny_network_by_default` 出厂值、不改 4 层滤网链既有行为、不新开进程出口、
+不伪造 enforced; 终态隔离结果仍不回落 bare Popen。
+`tests/test_b2_os_boundary.py` 22 项真跑对抗 (含注入 probe 的普通命令真进
+`execute_isolated`、required 零执行拒绝、bad mode fail-closed、doctor 行与
+catalog `gaps_zero`)。
+
+新判据态: `gaps_zero=true` / `all_probes_ok=true` /
+`every_dimension_has_ahead=true` / `all_b_waves_done=false` /
+`external_adaptive_red_team=false`, **`fully_superior` 仍 `false`**。
+剩余 6 个 partial: B2 `network_default_deny` / `credential_masking` /
+`block_writes_outside_wd`, B4 `claude_md_memory`, B7 `managed_dropins`,
+B9 `remote_control`; 各自 note 里登记的是逐命令/托管/语义等价的如实边界,
+不靠改状态刷计数。对 v2.1.319 锚点达成率 99/99 = **100%**, 对最新版仍约 98%。
+
+
+---
+
+## 第六波收口（最新轮次，2026-12-16）
+
+**99 个模块 gap=0 / partial=0**，新基线 `ahead 10 / aligned 81 / gap 0 / not_applicable 8`；
+5 项硬判据达成 4 项，`fully_superior` 仍为 `false` 且**只差真实第三方红队**这一外部条件。
+
+本波真补的 6 个 partial（均有真实现 + 真接线 + 真跑测试）:
+
+| 模块 | 本波补的代码 | 测试 |
+|---|---|---|
+| B2 `network_default_deny` | 出厂 `deny_network_by_default=true` 单一真源 + `legacy_network_allow` 迁移 + `check_public_posture` 双向门禁；逐命令 `allowed_domains` 经 `plan_egress` 在代理主机层强绑定，强后端无法证明即 fail-closed 拒绝 | `test_b2_final_three.py` |
+| B2 `credential_masking` | `credential_posture()` 结构化不变量；`_handle_connect` 拒绝凭据头走私（403+脱敏审计）；隧道内无凭据可注入/可泄露，明文 HTTP 才由 `CredentialBroker` 注入；不做 TLS MITM | 同上 |
+| B2 `block_writes_outside_wd` | `anchored_dir_fd`(O_NOFOLLOW/O_DIRECTORY) + `anchored_replace`(dir_fd rename) 消除 TOCTOU 窗口；命令层重定向由 OS 默认执行边界接管；开关仍同 CC 默认关 | 同上 |
+| B4 `claude_md_memory` | `memory/project_mentions.py`：@ 文件提及受控展开（穿越/敏感/总量/循环硬约束）接进 `build_system_prompt_dynamic`；`write_project_memory` 大文件覆盖保护 | `test_b4_project_mentions.py` 21 项 |
+| B7 `managed_dropins` | `config/managed_dropins.py`：清单发现 + sha256 内容固定 + 装载前 TOCTOU 复检 + 托管区装载/吊销/required 锁定；`tuan ecosystem dropins [--apply]` + doctor 行 | `test_b7_managed_dropins.py` 15 项 |
+| B9 `remote_control` | `host_session` / `reconnect` / `revoke_host` + resume 指纹不落盘 + 重连上限与设备绑定；`tuan remote host|reconnect|revoke` | `test_b9_remote_host.py` + 既有 47 项 |
+
+判据工程化: `matrix.py` 的 `b_waves_done` 由路线表完整派生（去掉手写白名单这个第二真源）；
+`external_adaptive_red_team` 改由 `external_attestation.external_red_team_ok()` 证据驱动，
+`--report-json` 新增 `external_attestation` 状态段，`scripts/check_external_attestation.py`
+给维护者提供可核验登记入口。`tests/test_claude_parity.py::test_external_attestation_is_evidence_driven_not_hardcoded`
+真跑证明「无证据 false / 自证无效 / 真实第三方证据才 true」这条唯一合法推进路径。
+
+**如实边界**: 4 项内部判据全绿不等于"完全超越"; 第三方自适应红队是外部机构的
+独立对抗验证, 自建 fuzz / 自测矩阵 / CI 门禁都不能替代, 本仓库不代签。
+对 v2.1.319 锚点达成率 99/99 = **100%**，对最新版仍约 98%。

@@ -113,8 +113,6 @@ def test_locales_gate_passes() -> None:
     assert len({len(v) for v in tables.values()}) == 1
 
 
-@pytest.mark.timeout(600)   # 只给足时间: 环境重建/冷盘时 verify_doc_numbers 实测约 4 分钟;
-                            # 通过条件仍是 verify_main(...) == 0, 不放宽任何门禁
 def test_day1_verify_local_groups_pass() -> None:
     from day1_verify import main as verify_main
     assert verify_main(["--only", "naming,login,numbers,archive,disclosure,governance,locales,sbom,contributing"]) == 0

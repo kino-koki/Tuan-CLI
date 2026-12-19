@@ -460,37 +460,3 @@ def _spec_to_chunks(spec):
 def _tool_call(name, arguments, cid="call_1"):
     return {"id": cid, "type": "function",
             "function": {"name": name, "arguments": json.dumps(arguments)}}
-
-
-# ------------------------------------------------------------------ Internet 总闸: 既有内层测试的显式豁免
-# 本轮新增的`net_gate` 是**最外层**边界: 出厂 OFF 时, plan_egress /
-# egress_proxy / SandboxManager 会先于原有的 claim 强绑定逻辑拒绝出网。
-# 下面这些文件验证的是**内层** claim / env / 代理逻辑, 不是总闸本身;
-# 让它们显式处在 "用户已用 `tuan Internet` 开启" 的姿态, 才能继续测原本的
-# 契约。总闸关闭时的行为由 tests/test_internet_gate.py 与
-# tests/test_security_setup.py 单独覆盖, 不在此豁免范围内。
-# 这是白名单式豁免 (只列文件名), 不是全局放宽: 任何新测试默认仍处在 OFF。
-_EGRESS_INNER_TEST_FILES = frozenset({
-    "test_b2_boundaries.py", "test_b2_egress_strict.py",
-    "test_b2s_egress_uniform.py", "test_b2se_background_side_door.py",
-    "test_b2su_write_boundary.py", "test_sandbox_system.py",
-    "test_egress_matrix_guard.py",
-})
-
-
-@pytest.fixture(autouse=True)
-def _internet_on_for_egress_inner_tests(request):
-    fname = Path(str(getattr(request.node, "fspath", ""))).name
-    if fname not in _EGRESS_INNER_TEST_FILES:
-        yield
-        return
-    from tuan_cli import net_gate as _ng
-    saved = (_ng._RUNTIME_ENABLED, _ng._RUNTIME_SOURCE, _ng._RUNTIME_INITIALIZED)
-    _ng._RUNTIME_INITIALIZED = True
-    _ng._RUNTIME_ENABLED = True
-    _ng._RUNTIME_SOURCE = "test-explicit-internet-on"
-    try:
-        yield
-    finally:
-        (_ng._RUNTIME_ENABLED, _ng._RUNTIME_SOURCE,
-         _ng._RUNTIME_INITIALIZED) = saved

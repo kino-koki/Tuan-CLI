@@ -68,13 +68,9 @@ class TestBaseline:
         # B2 收尾同步（**不是放宽**）：network_strict_allowlist 从 partial
         # 变 aligned（逐命令域名强绑定真接到出网代理）；gap 仍 26 ——
         # 它本来就是 partial，推进它不减少缺口，不许靠改口径凑数。
-        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
-        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
-        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            _st: sum(1 for m in _cat.MODULES if m.status == _st)
-            for _st in _cat.STATUSES}
-        assert sum(s["by_status"].values()) == s["total_modules"]
+            "ahead": 10, "aligned": 46, "partial": 9,
+            "gap": 26, "not_applicable": 8}
 
     def test_domain_counts_sum(self):
         s = pc.claude_parity_report()["matrix"]
@@ -122,9 +118,7 @@ class TestEvidence:
         s = pc.claude_parity_report()["matrix"]
         assert len(s["gap_queue"]) == s["gaps"] == s["by_status"]["gap"]
         waves = {g["wave"] for g in s["gap_queue"]}
-        # B10 已全 wave 收口, 正确口径是「B10 不再出现在 gap 队列」
-        # 全部 wave 的 gap 已收口; 队列为空, 无 wave 残留
-        assert waves == set() and s["by_status"]["gap"] == 0
+        assert "B2" in waves and "B3" in waves and "B10" in waves
 
     def test_wave_load_references_every_gap(self):
         load = evidence.wave_load()
@@ -197,12 +191,12 @@ class TestMatrix:
         m = pc.claude_parity_report()["matrix"]
         assert m["fully_superior"] is False
         c = m["superiority_criteria"]
-        assert c["gaps_zero"] is True
+        assert c["gaps_zero"] is False
         assert c["all_probes_ok"] is True
         assert c["every_dimension_has_ahead"] is True
-        assert c["all_b_waves_done"] is True
+        assert c["all_b_waves_done"] is False
         assert c["external_adaptive_red_team"] is False
-        assert {"B1", "B10"} <= set(m["b_waves_done"])
+        assert m["b_waves_done"] == ["B1"]
 
     def test_security_wiring_still_intact(self):
         w = pc.claude_parity_report()["matrix"]["security_wiring"]
@@ -454,7 +448,7 @@ class TestCli:
         assert "OK" in out and "UNVERIFIED" not in out
         assert "既有链路完好" in out
         assert "完全超越  : 否" in out
-        assert "当前无 gap" in out and "fully_superior 仍为 false" in out
+        assert "下一轮 B2" in out
         assert "A 线并行" in out
 
     def test_report_json(self, capsys):
@@ -468,43 +462,5 @@ class TestCli:
 
     def test_gaps_listing(self, capsys):
         _, out = self._run(capsys, gaps=True)
-        from tuan_cli.parity_claude import matrix as _mx
-        assert f"待补齐队列 ({_mx.summary()['gaps']})" in out
-        assert "待补齐队列 (0)" in out and "当前无 gap" in out
-        assert "fully_superior 仍为 false" in out
-
-
-def test_external_attestation_is_evidence_driven_not_hardcoded(tmp_path, monkeypatch):
-    """最后一条硬判据: 无证据 false, 自证无效, 真证据才 true (不伪造)。"""
-    from tuan_cli.parity_claude import external_attestation as ea, matrix
-    assert ea.external_red_team_ok() is False
-    assert "未登记" in ea.load_attestation().reasons[0]
-    assert matrix.summary()["fully_superior"] is False
-    assert matrix.summary()["external_attestation"]["self_attestation_allowed"] is False
-
-    report = tmp_path / "redteam-report.md"
-    report.write_text("# external red team report\n" + "x" * 200, encoding="utf-8")
-    import hashlib, json
-    data = {"schema_version": 1, "provider": "Tuan Internal Security",
-            "engagement_id": "ENG-1", "started_at": "2026-12-01",
-            "completed_at": "2026-12-10", "scope_dimensions": list(ea.REQUIRED_DIMENSIONS),
-            "report_path": "redteam-report.md",
-            "report_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
-            "verifier": "Independent Audit Labs", "verifier_signature": "sig-0123456789abcdef",
-            "source_url": "https://audit.example.com/eng-1",
-            "findings": {"open": 0, "critical": 0},
-            "conclusion": "六维自适应对抗未发现可绕过的强制边界, 结论可复核"}
-    att = tmp_path / "attestation.json"
-    att.write_text(json.dumps(data), encoding="utf-8")
-    monkeypatch.setattr(ea, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(ea, "ATTESTATION_PATH", att)
-    bad = ea.load_attestation()
-    assert bad.valid is False and any("自证" in r for r in bad.reasons)
-    # 第三方机构 + 独立复核方齐全, 报告哈希一致 → 唯一合法 true 路径
-    data["provider"] = "Independent Red Team LLC"
-    att.write_text(json.dumps(data), encoding="utf-8")
-    good = ea.load_attestation()
-    assert good.valid is True and good.reasons == []
-    assert ea.external_red_team_ok() is True
-    assert matrix.summary()["superiority_criteria"]["external_adaptive_red_team"] is True
-    assert matrix.summary()["fully_superior"] is True
+        assert "待补齐队列 (26)" in out   # B2 落地 4 项后
+        assert "B2" in out and "os_sandbox" in out

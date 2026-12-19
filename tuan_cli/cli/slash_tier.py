@@ -9,12 +9,14 @@ from __future__ import annotations
 import logging
 log = logging.getLogger(__name__)
 
-# 核心层 (≤20): / 菜单直接显示
+# 核心层 (≤21): / 菜单直接显示。/internet 是出厂 OFF 的出网总闸,
+# 属于用户必须一眼能找到的安全姿态开关, 不放进折叠的专家层。
 CORE_SLASH_COMMANDS: frozenset[str] = frozenset({
     "/help", "/model", "/mode", "/memory", "/clear",
     "/compact", "/context", "/cost", "/usage", "/undo",
     "/diff", "/export", "/exit", "/status", "/tools",
     "/skills", "/mcp", "/permissions", "/web", "/plan",
+    "/internet",
 })
 
 # 专家层: 折叠，需第二字符或 /more 展开

@@ -79,6 +79,18 @@ def run_with_tree_kill(
     """执行命令; 超时/异常时整树清理后重抛 (语义与 subprocess.run 一致)。"""
     if shell and isinstance(cmd, str):
         cmd = normalize_shell_command(cmd)
+    # 子进程 OS 级出网强制 (Internet OFF 时): net_gate 的 socket 钩子只管当前
+    # Python 进程, 原生子进程不走钩子。这里给 argv 加平台自带的 netns/Seatbelt
+    # 前缀, 让「没开启就连不出去」对 curl/git/pip/node 等二进制同样成立。
+    # 只改 argv 与 shell 标志, 不动 cwd/env/timeout/进程组语义; 不该包装时
+    # wrap_argv 返回 None, 行为逐字不变。详见 tuan_cli/child_guard.py。
+    try:
+        from ..child_guard import wrap_argv
+        _guarded = wrap_argv(cmd, shell=shell, cwd=cwd)
+        if _guarded is not None:
+            cmd, shell = _guarded, False
+    except Exception as exc:  # 宽异常兜底 (fail-closed 提示): 包装器异常不掀翻执行
+        log.debug("child_guard 包装失败 (按原路径执行, doctor 会显示): %s", exc)
     kwargs: dict[str, Any] = dict(cwd=cwd, text=text, env=env, errors=errors)
     if capture_output:
         kwargs["stdout"] = subprocess.PIPE
@@ -107,6 +119,16 @@ def popen_new_session(cmd: str | list[str], **kwargs: Any) -> subprocess.Popen:
     """
     if sys.platform != "win32":
         kwargs["start_new_session"] = True
+    # 与 run_with_tree_kill 同一强制口径: 后台/长驻子进程也不能绕过 Internet 总闸
+    try:
+        from ..child_guard import wrap_argv
+        _guarded = wrap_argv(cmd, shell=bool(kwargs.get("shell", False)),
+                             cwd=kwargs.get("cwd"))
+        if _guarded is not None:
+            cmd = _guarded
+            kwargs["shell"] = False
+    except Exception as exc:  # 宽异常兜底 (fail-closed 提示)
+        log.debug("child_guard 包装失败 (popen): %s", exc)
     return subprocess.Popen(cmd, **kwargs)
 
 

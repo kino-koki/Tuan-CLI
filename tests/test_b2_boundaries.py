@@ -373,8 +373,8 @@ class TestMatrixStillHonest:
         s = matrix.summary()
         assert s["fully_superior"] is False
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
-        assert {"B1", "B10"} <= set(s["b_waves_done"])
-        assert s["gaps"] == s["by_status"]["gap"]
+        assert s["b_waves_done"] == ["B1"]
+        assert s["gaps"] == 26
 
     def test_no_doc_only_status_change(self):
         """加状态必须带真实存在的证据路径。"""

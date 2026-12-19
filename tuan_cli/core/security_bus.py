@@ -58,6 +58,8 @@ class SecurityEventType:
     SANDBOX_BLOCKED = "security.sandbox.blocked"
     SANDBOX_ISOLATED = "security.sandbox.isolated"
     SANDBOX_CONFIRMED = "security.sandbox.confirmed"
+    # 执行层终态 (融合编译/内核自检/后端证据落盘), 与评估期裁决事件分开
+    SANDBOX_EXECUTED = "security.sandbox.executed"
 
     # 系统事件
     SECURITY_SUMMARY = "security.summary"
@@ -74,18 +76,103 @@ class SecurityEvent:
     payload: dict[str, Any]
     source: str = ""  # 来源模块 (safety_engine / network_guard / mcp_guard / classifier)
     severity: str = "info"  # info / low / medium / high / critical
+    # 审计哈希链 (仅由 SecurityEventBus.emit 填充; 手工构造的事件保持旧结构,
+    # 避免破坏既有 to_dict 键集合契约)。落盘后才带这三个字段。
+    seq: int = 0
+    prev_digest: str = ""
+    digest: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "event_type": self.event_type,
             "timestamp": self.timestamp,
             "source": self.source,
             "severity": self.severity,
             "payload": self.payload,
         }
+        if self.digest:
+            d["seq"] = self.seq
+            d["prev_digest"] = self.prev_digest
+            d["digest"] = self.digest
+        return d
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, default=str)
+
+
+# ============================================================ 审计哈希链
+GENESIS = "0" * 64
+
+
+def canonical_for_chain(d: dict[str, Any]) -> str:
+    """规范化事件表示: 排序键 + 紧凑分隔符, 排除链字段自身。"""
+    body = {k: v for k, v in d.items()
+            if k not in ("seq", "prev_digest", "digest")}
+    return json.dumps(body, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), default=str)
+
+
+def chain_digest(event_body: dict[str, Any], prev: str, seq: int) -> str:
+    """digest = sha256(prev | seq | 规范化事件体)。
+
+    把 prev 与序号纳入, 使删行 / 改行 / 重排 / 截断都能被离线核验发现,
+    而不只是单条内容防篡改。
+    """
+    import hashlib
+    blob = f"{prev}|{seq}|{canonical_for_chain(event_body)}"
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def verify_audit_chain(path: Path) -> dict[str, Any]:
+    """离线核验持久化审计链, 返回结构化结论 (不抛异常)。
+
+    能发现: 单条内容被改、prev_digest 不接上一行、序号跳变、中间整行被删、
+    顺序被重排、尾部被截断(仅当留有上一行记录时由 seq 连续性间接体现)。
+    """
+    out: dict[str, Any] = {"ok": True, "lines": 0, "genesis": GENESIS,
+                           "head": GENESIS, "first_bad_line": None,
+                           "reason": "", "has_chain": False}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        # 还没产生过审计事件 ≠ 链断裂, 不误报安全失败
+        out.update(reason="审计文件尚不存在, 无链可核验")
+        return out
+    except OSError as exc:
+        out.update(ok=False, reason=f"无法读取: {type(exc).__name__}")
+        return out
+    prev, expected_seq = GENESIS, 1
+    for i, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:
+            out.update(ok=False, first_bad_line=i, reason="非法 JSON 行")
+            return out
+        if not isinstance(d, dict):
+            out.update(ok=False, first_bad_line=i, reason="行不是对象")
+            return out
+        # 无链字段的旧格式行: 不参与链, 如实标注 (不冒充已核验)
+        if "digest" not in d:
+            out["has_chain"] = False
+            continue
+        out["has_chain"] = True
+        seq, claimed_prev, claimed = int(d.get("seq", 0)), str(
+            d.get("prev_digest", "") or ""), str(d.get("digest", "") or "")
+        recomputed = chain_digest(d, prev, expected_seq)
+        if claimed_prev != prev or seq != expected_seq or claimed != recomputed:
+            out.update(ok=False, first_bad_line=i,
+                       reason=(f"链断裂: seq={seq}(期望 {expected_seq}), "
+                               f"prev={'吻合' if claimed_prev == prev else '不接上一行'}, "
+                               f"digest={'吻合' if claimed == recomputed else '不匹配'}"))
+            return out
+        prev, expected_seq = claimed, expected_seq + 1
+        out["lines"] += 1
+    out["head"] = prev
+    if not out["has_chain"]:
+        out["reason"] = "文件中无链字段 (旧格式或空文件), 未核验任何行"
+    return out
 
 
 # ============================================================ 事件总线
@@ -136,6 +223,33 @@ class SecurityEventBus:
         # 统计计数器
         self._counts: dict[str, int] = {}
         self._severity_counts: dict[str, int] = {}
+        # 结构化安全事件 OTel 导出 (B9): 出厂关闭、显式开启, 由 emit 末尾
+        # 尽力而为旁路消费, 不反噬裁决与审计链。首次构造零额外 import 热路径。
+        self._otel_exporter: Any = None
+        try:
+            from .safety_event_otel import SafetyEventExporter
+            self._otel_exporter = SafetyEventExporter(
+                archive_path=(persist_path.parent / "safety_events_otlp.jsonl")
+                if persist_path is not None else None)
+        except (ImportError, OSError, TypeError, ValueError, AttributeError) as exc:
+            log.debug("SecurityEventBus: OTel 导出器不可用, 已忽略: %s",
+                      type(exc).__name__)
+        # 审计哈希链: 从已有持久化文件的最后一条链事件恢复, 进程重启链不断。
+        # 这里只取 head, 不做全量校验 (校验是显式的 verify_audit_chain)。
+        self._chain_seq = 0
+        self._chain_head = GENESIS
+        if persist_path is not None:
+            try:
+                for line in persist_path.read_text(
+                        encoding="utf-8", errors="replace").splitlines()[-200:]:
+                    if not line.strip():
+                        continue
+                    d = json.loads(line)
+                    if isinstance(d, dict) and d.get("digest"):
+                        self._chain_seq = int(d.get("seq", 0))
+                        self._chain_head = str(d.get("digest", ""))
+            except (OSError, ValueError, TypeError):
+                pass
         # 批量写入优化: 减少磁盘 I/O。
         # 用 RLock: 审计器的 _publish_correlation_alerts 会**同线程重入** bus.emit
         # (security.correlation 事件), 重入 emit 在落盘段 (self._write_lock) 再次
@@ -329,6 +443,14 @@ class SecurityEventBus:
                 self._persist_path.parent.mkdir(parents=True, exist_ok=True)
                 # 使用独立的写锁避免阻塞事件派发
                 with self._write_lock:
+                    # 链字段与入队同处一个临界区: 摘要顺序 == 落盘顺序,
+                    # 并发 emit 不会出现"序号分叉但文件行序相反"的假断裂。
+                    self._chain_seq += 1
+                    event.seq = self._chain_seq
+                    event.prev_digest = self._chain_head
+                    event.digest = chain_digest(
+                        event.to_dict(), self._chain_head, self._chain_seq)
+                    self._chain_head = event.digest
                     self._pending_writes.append(event.to_json())
                     now = time.time()
                     batch_ready = (
@@ -339,6 +461,17 @@ class SecurityEventBus:
                         self._flush_to_disk()
             except Exception as exc:  # noqa: BLE001
                 log.warning("安全审计落盘失败 (path=%s): %s", self._persist_path, exc)
+
+        # 结构化安全事件 OTel 导出 (B9): 落盘之后、emit 末尾的尽力而为旁路。
+        # 关闭时不构造 payload; 开启时任何失败都只计数, 不改事件/不碰哈希链/
+        # 不反噬安全裁决 (与「审计写入失败不反噬主流程」同一纪律)。
+        exp = self._otel_exporter
+        if exp is not None:
+            try:
+                exp.maybe_export(event)
+            except (OSError, TypeError, ValueError, AttributeError) as exc:
+                log.debug("SecurityEventBus.emit(): 安全事件导出旁路异常已忽略: %s",
+                          type(exc).__name__)
 
     def emit_command_blocked(
         self, command: str, reason: str, source: str = "safety_engine"

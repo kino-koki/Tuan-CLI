@@ -5,24 +5,11 @@
 >
 > **安全語義**：YOLO/`--yolo` 會自動核准通常需要確認的操作，但**不會**繞過硬紅線。`--isolation` 提供引擎/程序層級隔離，以縮小影響範圍並限制故障；它不是完整的作業系統沙箱，也不能取代命令核准。
 
-<!-- public-posture:network-default -->
-> **連網預設值，直說：** 出站連線**預設拒絕**（`sandbox.resource.deny_network_by_default=true`）。需要舊行為可設一次性遷移開關 `sandbox.resource.legacy_network_allow=true`（附棄用警告）。`tuan Internet` / TUI `/Internet` 可明確開啟，`tuan doctor --compact` 查看生效姿態。
-
 **語言/Language:** [English](README.md) · [简体中文](README_zh-CN.md) · **繁體中文** · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
 **動手前先翻：** [SECURITY.md](SECURITY.md)（威脅模型）· [CHANGELOG.md](CHANGELOG.md)（版本紀律）· [ARCHITECTURE.md](ARCHITECTURE.md)（架構）· `tuan models list-providers`
 
 ---
-
-## 這一版的手感
-
-暖紙底、橄欖墨、一點青檸——終端裡也能有脾氣，但底牌全攤給你看。
-
-- **邊界看得見**：命令還沒響就先看影響半徑，真正的牆由核心強制層落地，`tuan doctor --compact` 直說生效的是哪個後端。絕不拿「多打擾幾次」冒充安全。
-- **三個上游，一張六邊形**：Hermes Agent、OpenCode、Codex CLI 的最新本事融成六個能力面，`tuan hexagon` 一眼看出哪面還短；凡做等價替代而非照搬上游執行環境之處，邊界逐條寫明，不藏在綠勾後面。
-- **誠實得有點倔**：`/undo` 真能救回結構化寫入；shell 副作用、已經 push 出去的後果，老實標「撤不回」，不偷許諾。這裡每個數字都能用腳本複算，不是口號。
-
-說到底一句話：會思考的鑰匙、能怎麼跑的鑰匙，都握在你手上。
 
 ## 一句話
 
@@ -129,7 +116,8 @@ tuan --print run "你好，一句話介紹你自己"
 
 ---
 
-## 指令面：97 個子指令 + 98 個斜線指令
+## 指令面：94 個子指令 + 97 個斜線指令
+
 | 指令 | 用途 |
 |---|---|
 | `tuan` | 互動 TUI（Kimi Code 皮） |

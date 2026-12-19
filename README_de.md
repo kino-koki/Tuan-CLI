@@ -7,14 +7,11 @@
 >
 > **Sicherheit ist Priorität, keine Option** — und **Unterbrechen ist kein Ersatz für Sicherheit**.
 >
-> - **Sicherheit zuerst**: Gefährliche Befehle werden *vor* ihrem Lauf blockiert (Wirkradius-Vorschau → harte Redline → mehrstufige Bestätigung). Strukturierte Writes landen im Snapshot-Hauptbuch (`/undo`); die **Regret-Pill** (`tuan rewind --pill-undo N`) nimmt am `Popen`-Hook ein Vorabbild auf und stellt *bereits ausgeführte* Shell-Befehle auf Dateiebene atomar wieder her — inklusive `>`-Redirects, `poll()`-Hintergrundschleifen und asyncio-Spawns. Externe Effekte (`git push`, `curl`, Cloud-CLIs) werden ehrlich als `EXTERNALLY_IRREVERSIBLE` markiert und bekommen nur Kompensationshinweise; das Hauptbuch nutzt Retention + gc statt einer harten 200-Eintrags-Grenze.
+> - **Sicherheit zuerst**: Gefährliche Befehle werden *vor* ihrem Lauf blockiert (Wirkradius-Vorschau → harte Redline → mehrstufige Bestätigung). Strukturierte Datei-Writes/-Edits landen in einem **Best-Effort-Snapshot-Hauptbuch** für `/undo`; beliebige Shell-Seiteneffekte (z. B. `rm -rf build` über das Shell-Tool) werden **nicht** byte-gesnapshottet und lassen sich **nicht** per `/undo` zurückrollen, und nur die letzten **200 Einträge** bleiben erhalten (ältere werden verdrängt und sind dann nicht mehr rückgängig zu machen).
 > - **Sicherheitssemantik**: YOLO/`--yolo` genehmigt automatisch Aktionen, die normalerweise eine Bestätigung erfordern, umgeht aber **keine** harten Redlines. `--isolation` bietet Isolation auf Engine-/Prozessebene, um den Wirkungsradius und die Ausbreitung von Fehlern zu begrenzen; es ist **keine** vollständige Betriebssystem-Sandbox und ersetzt nicht die Befehlsfreigabe.
 > - **Entwickler-Erlebnis bleibt erhalten**: Datei-Lesen/Schreiben, routinemäßige `git`-Operationen, Paketinstallationen, Testläufe und Linter werden mit `none` bewertet — **keine Bestätigung, kein Blockieren** (`safety_engine.is_benign_dev_command`). Nur wirklich gefährliche Aktionen werden zu Rat oder Blockade.
 > - **Reproduzierbare Messwerte**: Unser Ziel ist„weniger gefährliche Befehle schlupfen durch, weniger harmlose Befehle nerven", und jede Zahl, die wir veröffentlichen, **muss von Dritten reproduzierbar sein** — keine unverifizierbaren Absolutversprechen. Benchmarks liegen in [`bench/`](bench/README.md): 10k adversariale bash/generic Samples + 5k PowerShell Samples + 2.497 handgemachte Bypass-Payloads (mit Consequence-Level-Disaster-Assertions). **Ein Befehl, `tuan safe bench`, reproduziert alles lokal** (kein Netz, kein Modell); `tuan safe report` erzeugt einen selbständigen HTML-Sicherheitsreport. Historischer Schnappschuss (2026-10-25, keine aktuellen Ergebnisse): die autoritative Zahl steht in `bench/security-bench.json` (2026-11-20): Bypass-Matrix 2.497 Payloads → bypass 0 / false positive 3 (2 env-prefix + 1 account-Befehl `usermod -aG sudo deploy`) / disaster-intent classes 100 % blockiert; die Suiten 10k / 5k-PS / realistische Nutzung **liefen auf dieser Maschine in ein Timeout (600 s)** und sind als Fehler erfasst — die alten 100 %-Zahlen sind historisch und heute nicht reproduzierbar. Einige bewusst fail-closed-konservative Eskalationen bleiben (z. B. `nc`-Port-Probes, `tar|ssh`-exfil-geformte Payloads); bitte lokal mit `tuan safe bench` nachlaufen.
 > - **Ökosystem-Interop**: Wir bauen keine Ökosysteme neu — wir **wiederverwenden, was Claude Code / Hermes Agent auf dieser Maschine schon angesammelt haben** (Skills, benannte Agents, Memory, SOUL-Persona, MCP-Configs). `tuan ecosystem` bewegt Assets in beide Richtungen in einem Befehl; `tuan ecosystem link` mountet tuan über MCP zurück hinein. Ein Harness, drei Ökosysteme an Assets.
-
-<!-- public-posture:network-default -->
-> **Netzwerkstandard, klar gesagt:** ausgehende Verbindungen sind **standardmäßig verweigert** (`sandbox.resource.deny_network_by_default=true`). Wer das alte Verhalten braucht, setzt den einmaligen Migrationsschalter `sandbox.resource.legacy_network_allow=true` (mit Deprecation-Warnung). `tuan Internet` bzw. `/Internet` in der TUI schaltet explizit frei; `tuan doctor --compact` zeigt die wirksame Haltung.
 
 **Sprache/Language:** [English](README.md) · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · **Deutsch** · [Русский](README_ru.md)
 
@@ -28,27 +25,6 @@
 
 ---
 
-## Wie sich diese Version anfühlt
-
-Warmes Papier, olivfarbene Tinte, ein Spritzer Limette — ein Terminal-Werkzeug
-mit Temperament, das seine Karten offen auf den Tisch legt.
-
-- **Die Grenze ist sichtbar.** Vor dem Befehl kommt die Wirkungsradius-Vorschau;
-  die eigentliche Mauer setzt die kernel-erzwungene Schicht, und
-  `tuan doctor --compact` sagt unverblümt, welches Backend wirklich greift.
-  „Dich oft zu unterbrechen" wird nie als Sicherheit verkauft.
-- **Drei Upstreams, ein Sechseck.** Die frischesten Ideen von Hermes Agent,
-  OpenCode und Codex CLI fließen in sechs Fähigkeitsflächen zusammen;
-  `tuan hexagon` zeigt auf einen Blick, wo eine Fläche zu kurz ist. Wo wir eine
-  Entsprechung gebaut statt eine Vendor-Laufzeit kopiert haben, steht die
-  Grenze explizit dabei — nicht versteckt hinter einem grünen Häkchen.
-- **Ehrlich bis zum Eigensinn.** `/undo` holt strukturierte Schreibvorgänge
-  wirklich zurück; Shell-Nebenwirkungen und bereits gepushte Folgen werden
-  schlicht als nicht rückholbar markiert, statt leise etwas zu versprechen.
-  Jede Zahl hier ist per Skript nachrechenbar, keine Parole.
-
-Unterm Strich: Beide Schlüssel bleiben bei dir — wie es denkt und wie es laufen darf.
-
 ## TL;DR
 
 Die Kernidee: **das Modell denkt, der Harness lässt es sicher und kontrolliert laufen.** Tuan-CLI trennt „das Modell" von „dem Host": Hot-Swap zwischen vielen Anbietern, komplett offline laufen, zerstörerische Fehler zurückrollen und den Wirkradius *bevor* der Befehl schießt sehen. Ziel ist ein vernünftig neutraler, selbst hostbarer Terminal-Agent — kein gefangener Wrapper um einen einzelnen Anbieter.
@@ -61,8 +37,8 @@ Die Kernidee: **das Modell denkt, der Harness lässt es sicher und kontrolliert 
 
 | Was | Details |
 |---|---|
-| 🛡️ **Sicherheit zuerst** | Statisches Risikoscoring, Wirkradius-Untergrenze, YOLO-Redline, `/undo`-Hauptbuch + `tuan rewind` Regret-Pill (Shell-Dateiseite rückholbar), Whole-Process-OS-Boundary |
-| 🎯 **Entwickler-Erlebnis** | Harmlose Dev-Befehle passieren ohne Bestätigung, `/undo` hat deinen Rücken, 98 Slash-Befehle, `tuan safe allow` für explizite Opt-outs, YOLO für Wiederholungen |
+| 🛡️ **Sicherheit zuerst** | Vier Tore: statisches Risikoscoring, Wirkradius-Scoring-Untergrenze, YOLO-Redline-Fußboden, Best-Effort-Snapshot-Hauptbuch mit `/undo` |
+| 🎯 **Entwickler-Erlebnis** | Harmlose Dev-Befehle passieren ohne Bestätigung, `/undo` hat deinen Rücken, 95 Slash-Befehle, `tuan safe allow` für explizite Opt-outs, YOLO für Wiederholungen |
 | 🔌 **Modellneutral** | 63 Anbieter + lokales Ollama + Hot-Swap zur Laufzeit + automatisches Routing (`router.*`) |
 | 🧠 **Drei Hauptschleifen** | ReAct / Planner-Execute / DevLoop — austauschbar; ein Kernel, verschiedene „Denkrhythmen" |
 | 🔧 **Plugin-Container** | Einzeiliges `@plugin`, Service-Registry, append-only Event-Bus, Hook-Middleware |
@@ -85,7 +61,7 @@ Feature, kein Bug. Gefährliche Befehle fragen zuerst; YOLO respektiert harte Re
 Nein. Jeder Block/Bestätigung bringt **befehlsbewusste sichere Alternativen** (`tuan safe suggest <cmd>` jederzeit anfragbar): `git push --force` → `--force-with-lease`, `rm -rf` → Trash/Recycle-Rezept, `curl | sh` → „erst herunterladen und prüfen". Wir stoppen dich nicht einfach — wir führen dich auf dem sicheren Weg zum Ziel.
 
 **F: Was kann `/undo` tatsächlich zurückrollen?**
-Jeden **strukturierten Write** durchs Hauptbuch: eine Datei, einen Schritt, einen ganzen Turn (`reverse_transform` + Checkpoints). Dazu die **Regret-Pill**: `tuan rewind --pill-undo N` stellt die Dateiseite *bereits ausgeführter* Shell-Befehle atomar wieder her (Redirects, `poll()`, asyncio); `tuan rewind --pill-why PATH` zeigt, wer eine Datei geändert hat. Drei ehrliche Grenzen: (1) externe Effekte (`git push`, `curl`, Cloud-CLIs) sind `EXTERNALLY_IRREVERSIBLE` und bekommen nur Kompensationshinweise; (2) sehr alte Einträge verschwinden durch Retention + gc; (3) Dateisystem-Konsistenz ≠ Systemzustands-Konsistenz.
+Jeden **strukturierten Write**, der durchs Hauptbuch läuft: eine einzelne Datei, einen einzelnen Schritt, eine ganze Runde. Darunter: Best-Effort-Snapshot-Hauptbuch + diff `reverse_transform` + Checkpoint-Snapshots. Zwei ehrliche Vorbehalte: (1) beliebige **Shell-Seiteneffekte** (z. B. `rm -rf build` über das Shell-Tool) werden **nicht** byte-gesnapshottet und lassen sich **nicht** per `/undo` zurückrollen; (2) nur die letzten **200 Einträge** bleiben erhalten — ältere werden verdrängt und sind dann nicht mehr rückgängig zu machen. Kein Wundermittel, aber für strukturierte Writes macht es aus einem Ausrutscher einen sicheren Verlust zu einem wahrscheinlichen Save.
 
 **F: Liest es meine privaten Dateien?**
 Der Tool-Umfang ist durch eine Domain-Allowlist begrenzt, der Netzausgang gegen Exfiltration gesperrt und Secrets werden in der Ausgabe redacted. Defaults und was du einstellen kannst stehen in [SECURITY.md](SECURITY.md).
@@ -161,7 +137,8 @@ tuan --print run "Hallo, stell dich in einem Satz vor."
 
 ---
 
-## Kommandofläche: 97 Kern-Subcommands + Slash-Befehle
+## Kommandofläche: 94 Kern-Subcommands + Slash-Befehle
+
 | Befehl | Wofür |
 |---|---|
 | `tuan` | Interaktives TUI (Kimi-Code-Skin) |
@@ -209,7 +186,7 @@ tuan ecosystem link                        # Reverse-Mount: Claude Code/Hermes r
 1. **Statisches Scoring** — jeder Shell-Befehl von `SafetyEngine.score(params)` mit `none→critical` bewertet, mit Entfaltung von Indirektionen (IFS, `$VAR`, Befehlsersetzung, ANSI-C/Oktal/Hex-Escapes, PowerShell Base64, NFKC; ≤32 Rekursion).
 2. **Wirkradius-Scoring-Untergrenze** — du siehst, was es anfasst, *bevor* es schießt (`--impact`); der Radius fließt als Untergrenze ins Gesamtrisiko ein, blockiert aber nicht allein deshalb, weil er groß ist.
 3. **YOLO-Redline-Fußboden** — YOLO killt Schritt-bestätigungen, aber **kann nicht** an harte Redlines (`rm` rekursiv, force-push, `chmod -R 000 /`… nie automatisch).
-4. **Snapshot-Hauptbuch + Regret-Pill** — strukturierte Writes haben eine Audit-Spur; `/undo` stellt via `reverse_transform` + Snapshots wieder her, `tuan rewind --pill-*` deckt die Dateiseite bereits ausgeführter Shell-Befehle ab (Redirects / Hintergrund-Polling / asyncio). Ehrliche Grenzen: externe irreversible Aktionen nur kompensiert, alte Einträge verfallen, Dateisystem-Konsistenz ≠ Systemzustand.
+4. **Best-Effort-Snapshot-Hauptbuch** — strukturierte Writes haben eine Audit-Spur; `/undo` stellt via diff `reverse_transform` + Snapshots wieder her (Shell-Seiteneffekte nicht abgedeckt; nur letzte 200 Einträge).
 
 Regeln lösen immer `deny > ask > allow`. Whitelist mit `tuan safe allow <cmd>`; schalte Sicherheit nicht ab, um Klicks zu sparen.
 

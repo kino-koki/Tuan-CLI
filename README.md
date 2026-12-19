@@ -220,9 +220,29 @@ desktop verification uses an unauthenticated Xvfb X11 protocol stack, not a
 physical desktop. `.github/workflows/cua-ci.yml` is still blocked by the token's
 missing `workflow` scope, so `scripts/cua_ci.sh` is the equivalent local entry.
 
+**Visual operations inside the Web workbench, as a background CUA.** `tuan web`
+(and `tuan webphone`) now ship a "后台操作" panel: live screen thumbnail,
+numbered control-tree observations (click one to fill the task), task dispatch,
+mode switch, emergency stop and an action/event trail. It is wired to
+`tuan_cli/web/cua_bridge.py` and `/api/cua/{status,observe,act,mode,stop,resume}`
+— same-origin cookie auth, zero external assets, offline-capable.
+
+It **does not disturb you while you use the computer**: the service starts in
+`background` mode (structured control-tree clicks, no global mouse/keyboard
+injection), foreground modes require an explicit `allow_foreground=true` plus a
+browser confirm, a daemon watcher samples the pointer and immediately hands
+control back when you move it (invalidating in-flight epochs), jobs wait for a
+quiet period and are **deferred without executing any action** if you keep
+working, and tasks run on a separate thread so the chat loop never blocks.
+Screen thumbnails are for the human operator only — `image_to_model` stays
+`false`. Verified on a real Xvfb X11 stack (native window tree + real captured
+frame) and via the HTTP API end to end; see
+[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md).
+
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
 [docs/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/CUA_UPGRADE_VIEW_CONSISTENCY.md),
+[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---

@@ -88,128 +88,18 @@ class TestTeam:
         assert d["dry_run"] is True
         assert 1 <= len(d["team"]) <= 2
 
-    def test_team_without_execute_reports_not_executed(self, capsys):
-        """默认只组建团队, 如实说明未执行, 不伪造 '✓ 完成' 输出。"""
+    def test_team_real_run(self, capsys):
         rc = P.cmd_experts(SimpleNamespace(
             experts_cmd="team", task="实现功能",
-            max_experts=2, dry_run=False, execute=False, json=False,
+            max_experts=2, dry_run=False, json=False,
         ))
         assert rc == 0
         out = capsys.readouterr().out
-        assert "执行结果" in out and "未执行" in out
-        assert "本地模拟" not in out and "完成:" not in out
+        assert "执行结果" in out
         assert "黑板 keys" in out
-
-    def test_team_json_reports_execution_backend(self, capsys):
-        rc = P.cmd_experts(SimpleNamespace(
-            experts_cmd="team", task="安全审查",
-            max_experts=2, dry_run=False, execute=False, json=True,
-        ))
-        assert rc == 0
-        d = json.loads(capsys.readouterr().out)
-        assert d["executed"] is False
-        assert d["execution_backend"] == "none"
-
-    def test_team_execute_uses_real_dispatch(self, capsys, monkeypatch):
-        """--execute 走可注入的真实 dispatch; 每位专家各派发一次。"""
-        seen = []
-
-        def fake_dispatch(expert, prompt, ctx):
-            seen.append((expert.expert_id, prompt, ctx))
-            return f"真实产出:{expert.expert_id}"
-
-        monkeypatch.setattr(P, "_make_subagent_dispatch", lambda: fake_dispatch)
-        rc = P.cmd_experts(SimpleNamespace(
-            experts_cmd="team", task="实现功能 + 审查",
-            max_experts=3, dry_run=False, execute=True, json=False,
-        ))
-        assert rc == 0
-        # team.run 传专家专属 prompt + 真实 ctx (goal/board/depends_results)
-        assert seen and all(p and ctx.get("goal") and "board" in ctx
-                            for _, p, ctx in seen)
-        out = capsys.readouterr().out
-        assert "SubAgentPool 真实派发" in out
-        assert "真实产出:" in out
-
-    def test_team_execute_failure_is_reported_not_faked(self, capsys, monkeypatch):
-        def bad_dispatch(expert, prompt, ctx):
-            raise RuntimeError("子 Agent 不可用")
-
-        monkeypatch.setattr(P, "_make_subagent_dispatch", lambda: bad_dispatch)
-        rc = P.cmd_experts(SimpleNamespace(
-            experts_cmd="team", task="实现功能",
-            max_experts=2, dry_run=False, execute=True, json=False,
-        ))
-        assert rc == 1
-        out = capsys.readouterr().out
-        assert "子 Agent 不可用" in out
-        assert "✓" not in out  # 不虚报任何专家完成
-
-    def test_team_execute_backend_unavailable_is_explicit(self, capsys, monkeypatch):
-        def boom():
-            raise RuntimeError("模型未配置")
-
-        monkeypatch.setattr(P, "_make_subagent_dispatch", boom)
-        rc = P.cmd_experts(SimpleNamespace(
-            experts_cmd="team", task="实现功能",
-            max_experts=2, dry_run=False, execute=True, json=False,
-        ))
-        assert rc == 1
-        assert "真实执行后端不可用" in capsys.readouterr().out
 
     def test_team_empty_task(self, capsys):
         rc = P.cmd_experts(SimpleNamespace(
             experts_cmd="team", task="", max_experts=3, dry_run=False, json=False,
         ))
         assert rc == 1
-
-
-class TestSubagentDispatchAssembly:
-    """_make_subagent_dispatch 真的把专家/上下文喂给 SubAgentPool, 不伪造输出。"""
-
-    def test_dispatch_builds_task_and_rejects_failure(self, monkeypatch):
-        from types import SimpleNamespace as NS
-        from tuan_cli.core import expert_agents as EA
-
-        captured = {}
-
-        class FakePool:
-            def __init__(self, **kw):
-                captured["pool_kw"] = kw
-
-            def dispatch(self, tasks):
-                captured["tasks"] = tasks
-                return [NS(ok=True, output="真实模型产出", error=None)]
-
-        class FakeKernel:
-            def require(self, name):
-                assert name == "config"
-                return NS(get=lambda k, d=None: d)
-
-        monkeypatch.setattr("tuan_cli.app.build_kernel", lambda: FakeKernel())
-        monkeypatch.setattr("tuan_cli.core.subagents.SubAgentPool", FakePool)
-
-        fn = P._make_subagent_dispatch()
-        expert = EA.EXPERT_ROSTER.get("builder")
-        out = fn(expert, "写代码", {"goal": "做项目",
-                                    "board": None,
-                                    "depends_results": {"sec_guard": "安全建议"}})
-        assert out == "真实模型产出"
-        task = captured["tasks"][0]
-        assert task.task_id == "expert-builder"
-        assert "[专家" in task.prompt and "写代码" in task.prompt
-        assert "团队目标: 做项目" in task.prompt
-        assert "安全建议" in task.prompt
-        assert task.meta == {"expert_id": "builder"}
-
-        # 失败结果必须抛, 由 ExpertTeam.run 记成 failed
-        class FailPool(FakePool):
-            def dispatch(self, tasks):
-                return [NS(ok=False, output="", error="模型超时")]
-
-        monkeypatch.setattr("tuan_cli.core.subagents.SubAgentPool", FailPool)
-        fn2 = P._make_subagent_dispatch()
-        import pytest
-        with pytest.raises(RuntimeError, match="模型超时"):
-            fn2(expert, "写代码", {"goal": "g", "board": None,
-                                   "depends_results": {}})

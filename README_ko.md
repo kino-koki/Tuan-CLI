@@ -5,24 +5,11 @@
 >
 > **안전 동작 의미**: YOLO/`--yolo`는 보통 확인이 필요한 작업을 자동 승인하지만, 하드 레드라인을 우회하지는 **못합니다**. `--isolation`은 영향 범위를 줄이고 장애를 제한하는 엔진/프로세스 수준 격리입니다. 완전한 OS 샌드박스가 아니며 명령 승인을 대체하지 않습니다.
 
-<!-- public-posture:network-default -->
-> **네트워크 기본값:** 아웃바운드 연결은 **기본적으로 거부**됩니다(`sandbox.resource.deny_network_by_default=true`). 이전 동작이 필요하면 일회성 마이그레이션 스위치 `sandbox.resource.legacy_network_allow=true`(폐기 경고 포함)를 사용하세요. `tuan Internet` / TUI `/Internet`로 명시적으로 켤 수 있고, `tuan doctor --compact`에서 실효 상태를 확인합니다.
-
 **언어/Language:** [English](README.md) · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · **한국어** · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
 **깔아보기 전에:** [SECURITY.md](SECURITY.md)（위협 모델）· [CHANGELOG.md](CHANGELOG.md)（버전 규율）· [ARCHITECTURE.md](ARCHITECTURE.md)（아키텍처）· `tuan models list-providers`
 
 ---
-
-## 이 버전의 촉감
-
-따뜻한 종이, 올리브 잉크, 살짝 얹은 라임 — 성깔은 있지만 패를 전부 펼쳐 보이는 터미널 도구.
-
-- **경계가 보인다**: 명령이 실행되기 전 영향 반경을 미리 보여주고, 진짜 벽은 커널 강제 계층이 세운다. `tuan doctor --compact`는 실제로 적용된 백엔드를 그대로 말한다. "자꾸 방해하는 것"을 안전이라 바꿔 부르지 않는다.
-- **세 업스트림, 하나의 육각형**: Hermes Agent / OpenCode / Codex CLI의 최신 감각을 여섯 능력 면에 녹였고, `tuan hexagon`으로 어느 면이 모자란지 한눈에 알 수 있다. 상위 런타임을 그대로 옮기지 않고 동등 대체를 택한 곳은 경계를 하나하나 적어두고, 초록 체크 뒤에 숨기지 않는다.
-- **고집스러울 만큼 정직**: `/undo`는 구조화된 쓰기를 진짜로 되돌린다. 반면 셸 부작용과 이미 push한 결과는 "되돌릴 수 없음"으로 분명히 표시하며, 슬쩍 약속하지 않는다. 여기 숫자는 전부 스크립트로 재검산 가능한 값이지 구호가 아니다.
-
-결국 두 열쇠 — 어떻게 생각할지, 어떻게 달려도 될지 — 모두 당신 손에 있다.
 
 ## 한 줄 요약
 
@@ -127,7 +114,8 @@ tuan --print run "안녕? 너를 한 줄로 소개해 봐."
 
 ---
 
-## 커맨드 면: 97 서브커맨드 + 98 슬래시 커맨드
+## 커맨드 면: 94 서브커맨드 + 97 슬래시 커맨드
+
 | 커맨드 | 용도 |
 |---|---|
 | `tuan` | 대화형 TUI (Kimi Code 스킨) |

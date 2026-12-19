@@ -49,6 +49,13 @@ class RemoteSession:
     token_fingerprint: str = ""           # 设备绑定指纹 (确认时写入, 防 token 被异设备复用)
     confirm_attempts: int = 0             # 确认尝试计数 (防爆破)
     requires_confirmation: bool = False   # 最近一条远程 prompt 是否需用户确认
+    # —— B9 会话托管 / 重连语义 (对标 CC Remote Control session host) ——
+    hosted: bool = False                  # 是否由本宿主托管的会话
+    resume_fingerprint: str = ""          # resume token 的哈希 (明文绝不落盘)
+    resume_expires_at: float = 0.0        # resume 有效期
+    reconnect_count: int = 0              # 已重连次数 (有上限)
+    revoked: bool = False                 # resume 是否已被吊销
+    last_reconnect_at: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -61,11 +68,24 @@ class RemoteSession:
             "push_enabled": self.push_enabled,
             "confirmed": self.confirmed,
             "requires_confirmation": self.requires_confirmation,
+            # 托管/重连元数据可观测; resume token 明文与配对 token 一样不落盘。
+            "hosted": self.hosted,
+            "resume_fingerprint": self.resume_fingerprint,
+            "resume_expires_at": self.resume_expires_at,
+            "reconnect_count": self.reconnect_count,
+            "revoked": self.revoked,
+            "last_reconnect_at": self.last_reconnect_at,
         }
 
     @property
     def is_expired(self) -> bool:
-        """配对 token 是否过期 (5 分钟)。"""
+        """配对 token 是否过期 (5 分钟); 托管会话改用 resume 有效期。
+
+        托管会话是长生命周期的 session host, 不能套用一次性配对的 5 分钟
+        窗口, 否则 ``is_active`` 会在 5 分钟后把仍有效的托管会话判死。
+        """
+        if self.hosted:
+            return time.time() > self.resume_expires_at or self.resume_expires_at <= 0
         return time.time() - self.created_at > 300
 
     @property
@@ -82,6 +102,18 @@ def _device_fingerprint(token: str, device_name: str, device_type: str) -> str:
     return hashlib.sha256(
         f"{token}|{device_name}|{device_type}".encode("utf-8")
     ).hexdigest()[:32]
+
+
+# B9 会话托管 / 重连语义
+HOST_RESUME_TTL = 24 * 3600.0     # resume 有效期 (秒)
+MAX_RECONNECTS = 8                # 单个 resume 允许的重连次数, 超过即吊销
+
+
+def _resume_fingerprint(token: str, device_name: str, device_type: str) -> str:
+    """resume token + 设备标识的全量 sha256 (只存哈希, 明文不落盘)。"""
+    return hashlib.sha256(
+        f"resume|{token}|{device_name}|{device_type}".encode("utf-8")
+    ).hexdigest()
 
 
 def _classify_remote(prompt: str) -> Any:
@@ -223,6 +255,95 @@ class RemoteControl:
             return True
         return False
 
+    def host_session(self, session_id: str, *, device_name: str = "",
+                     device_type: str = "desktop",
+                     ttl: float = HOST_RESUME_TTL) -> dict[str, Any]:
+        """把本地会话注册为**托管会话** (CC Remote Control 的 session host)。
+
+        与 ``start_pairing`` 的区别: 配对是一次性 5 分钟 QR 流程; 托管是长
+        生命周期会话, 由 ``resume_token`` 支持断线/进程重启后的重连。
+        resume token 明文只在返回值里出现一次, 落盘的是带设备绑定的哈希。
+        返回结构化结果, 任何异常都收敛为 ``ok=False``, 不掀翻调用方。
+        """
+        try:
+            token = secrets.token_urlsafe(32)
+            now = time.time()
+            rs = RemoteSession(
+                session_id=session_id,
+                pairing_token="",          # 托管会话不发配对 token
+                created_at=now,
+                connected=True,
+                connected_at=now,
+                device_name=device_name,
+                device_type=device_type,
+                confirmed=True,
+                hosted=True,
+                token_fingerprint=_device_fingerprint(token, device_name, device_type),
+                resume_fingerprint=_resume_fingerprint(token, device_name, device_type),
+                resume_expires_at=now + max(60.0, min(float(ttl), 7 * 86400.0)),
+            )
+            self._sessions[session_id] = rs
+            self._save_sessions()
+            return {"ok": True, "status": "hosted", "session_id": session_id,
+                    "resume_token": token, "expires_in": rs.resume_expires_at - now,
+                    "hosted": True, "max_reconnects": MAX_RECONNECTS,
+                    "note": "resume token 明文不落盘; 重连须同一设备标识"}
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            return {"ok": False, "status": "host_failed",
+                    "reason": type(exc).__name__}
+
+    def reconnect(self, session_id: str, resume_token: str, *,
+                  device_name: str = "", device_type: str = "desktop") -> dict[str, Any]:
+        """用 resume token 重连托管会话; 不重新配对、不产生新 token。
+
+        校验: 会话存在且为 hosted、未吊销、resume 未过期、设备绑定哈希一致、
+        重连次数未达上限。失败一律结构化拒绝 (fail-closed), 绝不静默放行;
+        超限自动吊销, 防止 resume token 被无限复用。
+        """
+        rs = self._sessions.get(session_id)
+        if rs is None or not rs.hosted:
+            return {"ok": False, "status": "not_hosted", "session_id": session_id}
+        if rs.revoked:
+            return {"ok": False, "status": "revoked", "session_id": session_id}
+        now = time.time()
+        if rs.resume_expires_at <= 0 or now > rs.resume_expires_at:
+            return {"ok": False, "status": "resume_expired", "session_id": session_id}
+        if rs.reconnect_count >= MAX_RECONNECTS:
+            rs.revoked = True
+            rs.connected = False
+            self._save_sessions()
+            return {"ok": False, "status": "reconnect_limit", "session_id": session_id,
+                    "limit": MAX_RECONNECTS}
+        expected = _resume_fingerprint(str(resume_token or ""), device_name, device_type)
+        if expected != rs.resume_fingerprint:
+            return {"ok": False, "status": "device_or_token_mismatch",
+                    "session_id": session_id,
+                    "reason": "resume token 或设备标识不匹配 (fail-closed)"}
+        rs.connected = True
+        rs.reconnect_count += 1
+        rs.last_reconnect_at = now
+        self._save_sessions()
+        callback = self._callbacks.get("on_reconnect")
+        if callback:
+            try:
+                callback(session_id, rs.reconnect_count)
+            except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+                log.debug("RemoteControl.reconnect(): 回调异常已隔离: %s", type(exc).__name__)
+        return {"ok": True, "status": "reconnected", "session_id": session_id,
+                "reconnect_count": rs.reconnect_count,
+                "resume_expires_at": rs.resume_expires_at,
+                "new_pairing_token_issued": False}
+
+    def revoke_host(self, session_id: str) -> bool:
+        """吊销托管会话的 resume 能力 (不改会话其它状态, 可查)。"""
+        rs = self._sessions.get(session_id)
+        if rs is None or not rs.hosted:
+            return False
+        rs.revoked = True
+        rs.connected = False
+        self._save_sessions()
+        return True
+
     def send_prompt(self, session_id: str, prompt: str) -> bool:
         """发送远程 prompt。
 
@@ -309,6 +430,14 @@ class RemoteControl:
                         device_name=info.get("device_name", ""),
                         device_type=info.get("device_type", ""),
                         push_enabled=info.get("push_enabled", False),
+                        confirmed=bool(info.get("confirmed", False)),
+                        requires_confirmation=bool(info.get("requires_confirmation", False)),
+                        hosted=bool(info.get("hosted", False)),
+                        resume_fingerprint=str(info.get("resume_fingerprint", "") or ""),
+                        resume_expires_at=float(info.get("resume_expires_at", 0) or 0),
+                        reconnect_count=int(info.get("reconnect_count", 0) or 0),
+                        revoked=bool(info.get("revoked", False)),
+                        last_reconnect_at=float(info.get("last_reconnect_at", 0) or 0),
                     )
             except Exception as exc:
                 log.warning("RemoteControl._load_sessions(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
@@ -329,6 +458,10 @@ class RemoteControl:
             "device_type": rs.device_type,
             "connected_at": rs.connected_at,
             "push_enabled": rs.push_enabled,
+            "hosted": rs.hosted,
+            "reconnect_count": rs.reconnect_count,
+            "resume_expires_at": rs.resume_expires_at,
+            "revoked": rs.revoked,
         }
 
 
