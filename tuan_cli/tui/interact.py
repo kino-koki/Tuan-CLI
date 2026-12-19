@@ -283,6 +283,11 @@ class InteractMixin:
                 if self._mention_open and self._mention_items:  # type: ignore[attr-defined]
                     self._accept_mention(event)  # type: ignore[attr-defined]
                     return
+                if self._mm_open and self._mm_items:  # type: ignore[attr-defined]
+                    _cmd = self._mm_accept()  # type: ignore[attr-defined]
+                    if _cmd:
+                        event.current_buffer.insert_text(_cmd)
+                    return
                 if self._slash_open and self._slash_items:
                     self._accept_slash(event)
                     return
@@ -306,6 +311,10 @@ class InteractMixin:
                     return
                 if self._trust_pending:
                     self._trust_index = 1
+                    event.app.invalidate()
+                    return
+                if self._mm_open and self._mm_items:  # type: ignore[attr-defined]
+                    self._mm_move(1)  # type: ignore[attr-defined]
                     event.app.invalidate()
                     return
                 if self._mention_open and self._mention_items:  # type: ignore[attr-defined]
@@ -338,6 +347,10 @@ class InteractMixin:
                     return
                 if self._trust_pending:
                     self._trust_index = 0
+                    event.app.invalidate()
+                    return
+                if self._mm_open and self._mm_items:  # type: ignore[attr-defined]
+                    self._mm_move(-1)  # type: ignore[attr-defined]
                     event.app.invalidate()
                     return
                 if self._mention_open and self._mention_items:  # type: ignore[attr-defined]
@@ -396,6 +409,23 @@ class InteractMixin:
                 event.app.invalidate()
 
             # ---- 面板内单键: 会话选择器 Ctrl+A 切范围 / 任务浏览器 A 切过滤、X 停止 ----
+            @_bind("mm_section_1", "1")
+            @_bind("mm_section_2", "2")
+            @_bind("mm_section_3", "3")
+            def _(event: Any) -> None:
+                # 一级菜单展开时, 数字 1-9 直达对应模块首条命令
+                if not getattr(self, "_mm_open", False):
+                    event.current_buffer.insert_text(event.key_sequence[0].key)
+                    return
+                self._mm_jump_section(int(event.key_sequence[0].key))  # type: ignore[attr-defined]
+                event.app.invalidate()
+
+            @kb.add("c-g")
+            def _(event: Any) -> None:
+                # Tuan 分模块一级菜单 (Ctrl-G 开合; 与 slash 面板互斥)
+                self.toggle_main_menu()  # type: ignore[attr-defined]
+                event.app.invalidate()
+
             @kb.add("c-a")
             def _(event: Any) -> None:
                 if self._sp_panel:
@@ -449,6 +479,9 @@ class InteractMixin:
                 if self._mention_open:  # type: ignore[attr-defined]
                     self._close_mention_menu()  # type: ignore[attr-defined]
                     event.app.invalidate()
+                    return
+                if self._mm_open:  # type: ignore[attr-defined]
+                    self.close_main_menu()  # type: ignore[attr-defined]
                     return
                 if self._slash_open:
                     self._close_slash_menu()
