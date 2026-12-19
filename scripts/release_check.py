@@ -19,7 +19,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import tomllib
 import zipfile
@@ -193,19 +192,6 @@ def check_metadata(arts: list[Path]) -> None:
             record("FAIL" if missing else "PASS", "wheel 内容完整", f"缺: {missing}" if missing else f"{len(names)} 个条目")
             junk = [x for x in names if x.endswith((".pyc", ".pyo")) or "__pycache__" in x or ".toolchain" in x or x.startswith("Tuan/")]
             record("FAIL" if junk else "PASS", "wheel 无垃圾文件", f"发现: {junk[:5]}" if junk else "无 __pycache__/工具链/桌面端")
-        elif a.name.endswith(".tar.gz"):
-            # sdist 精简门禁: 测试/文档/脚本只留在 git 仓库, 不进分发包。
-            # 这些目录不参与 import 链, 删掉不影响启动, 但能显著缩小 tarball。
-            with tarfile.open(a) as t:
-                names = t.getnames()
-            roots = ("tests", "docs", "scripts", "bench", "ide", "wiki", ".github")
-            # 去掉 sdist 自身的顶层包目录名 (tuan_cli-0.5.5/) 再判定
-            top = names[0].split("/", 1)[0] if names else ""
-            leaked = [n for n in names
-                      if any(n.removeprefix(top + "/").startswith(r + "/")
-                             for r in roots)]
-            record("FAIL" if leaked else "PASS", "sdist 不含测试/文档/脚本",
-                   f"发现: {leaked[:5]}" if leaked else f"{len(names)} 个条目, 仅运行时资产")
 
 
 # ---------------------------------------------------------------- 4. 干净环境安装

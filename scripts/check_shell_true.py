@@ -139,18 +139,6 @@ WHITELIST: list[tuple[str, int, str, str]] = [
     ("ecosystem/mcp_server.py", 376, "command, shell=True, capture_output=True,", "USER_INPUT"),
     # 0.4.4 合并: _h_run_shell 的 docstring 描述 (文字常量, 非调用点).
     ("ecosystem/mcp_server.py", 676, "用 ``shell=True`` 执行", "COMMENT"),
-    # 云端 main 合并带进来、此前未被门禁覆盖的三处真实调用点 + 一处文字常量。
-    # 全部为 USER_INPUT/REGEX_CONST, 并未放宽: 命令来自用户/LLM, 由调用方注入
-    # 或经上游裁决链; 登记是为了让「新增一处即红」的门禁继续有效。
-    ("completion/undo_scope.py", 186,
-     "subprocess.run(command, shell=True, cwd=self.workspace,", "USER_INPUT"),
-    ("freehand/bash_tool.py", 187,
-     "subprocess.Popen(command, shell=True, cwd=self.workspace, env=env,", "USER_INPUT"),
-    ("freehand/bash_tool.py", 198,
-     "subprocess.Popen(command, shell=True, cwd=self.workspace, env=env,", "USER_INPUT"),
-    ("office/autotasks.py", 180, "无 shell=True", "REGEX_CONST"),
-    # INTERNAL_PARAM: 传给本包内部函数的布尔参数, 不是 subprocess 调用点。
-    ("child_guard.py", 361, "wrap_argv(cmd, shell=True)", "INTERNAL_PARAM"),
 ]
 
 
@@ -199,7 +187,6 @@ def render_doc() -> str:
         "SHELL_META": "命令含 | & ; > < 等 shell 元字符, 需 shell 解释",
         "REGEX_CONST": "正则/错误消息字符串常量里的字样, 非真实调用点",
         "COMMENT": "注释中的文字描述, 非真实调用点",
-        "INTERNAL_PARAM": "内部函数布尔参数, 非 subprocess 调用点",
         "PLUGIN_HOOK": "命令来自插件 manifest (插件作者 = 外部输入)",
         "SAFE_FALLBACK": "已 shlex 优先, 仅检测到 shell 元字符才回退 shell=True",
     }

@@ -1,6 +1,28 @@
 """Paramètres régionaux français."""
 
 TRANSLATIONS = {
+    "menu.title": 'Tuan · Commandes par module',
+    "menu.badge.tuan_only": 'Tuan exclusif',
+    "menu.module.session": 'Session',
+    "menu.module.session.desc": 'Nouvelle/reprendre/brancher/compacter',
+    "menu.module.model": 'Modèle et fournisseur',
+    "menu.module.model.desc": 'Commutation à chaud, hors ligne, effort',
+    "menu.module.safety": 'Sécurité et annulation',
+    "menu.module.safety.desc": 'Aperçu de portée, lignes rouges, /undo, bac à sable',
+    "menu.module.cua": 'Computer Use',
+    "menu.module.cua.desc": 'Contrôle du bureau, vision/voix, web et portée',
+    "menu.module.build": 'Construire et revoir',
+    "menu.module.build.desc": 'Plan, code, revue, flux',
+    "menu.module.collab": 'Collaboration',
+    "menu.module.collab.desc": 'Swarm/sous-agents/équipe/worktree',
+    "menu.module.memory": 'Mémoire et outils',
+    "menu.module.memory.desc": 'Mémoire, skills, MCP, outils',
+    "menu.module.observe": 'Observer et diagnostiquer',
+    "menu.module.observe.desc": 'État, stats, coût, journaux, doctor',
+    "menu.module.extend": 'Extension et réglages',
+    "menu.module.extend.desc": 'Thème, langue, plugins, objectifs, arrière-plan',
+    "menu.module.other": 'Autres',
+    "menu.module.other.desc": 'Commandes non classées',
     # ---- Bannière / astuces
     "banner.welcome": "Bienvenue dans Tuan-CLI !",
     "banner.help_hint": "Envoyez /help pour l'aide.",

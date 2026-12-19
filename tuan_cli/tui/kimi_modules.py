@@ -355,58 +355,10 @@ def collect_sessions(home: Optional[Path] = None) -> list[SessionEntry]:
         return []
 
 
-def collect_cron_tasks(home: Optional[Path] = None) -> list[TaskView]:
-    """把 ``CronStore`` 里的定时任务投影成 ``TaskView`` (kind="cron")。
-
-    B10 ``scheduled_tasks_ui`` 的真实缺口: 旧的任务浏览器只聚合
-    ``BackgroundStore`` 的后台 agent 任务, cron 定时任务只在
-    ``tuan cron list`` 里单独可见, 不算"统一后台任务面板"。这里补上同一
-    视图的第二类来源; ``pid=None`` 是刻意的 —— 定时任务**没有**可 kill 的
-    运行进程, ``_tb_stop`` 会给出可操作提示而不是误杀守护进程。
-
-    绝不抛异常: 存储损坏 / 后端缺位返回 [] (与 collect_tasks 同口径)。
-    """
-    try:
-        from tuan_cli.cron.store import CronStore
-        from tuan_cli.config.loader import home_dir as _home_dir
-        h = Path(home) if home is not None else Path(_home_dir())
-        out: list[TaskView] = []
-        for j in CronStore(h).list():
-            if not isinstance(j, dict):
-                continue
-            jid = str(j.get("id") or "").strip()
-            if not jid:
-                continue
-            sched = str(j.get("schedule") or "").strip()
-            interval = j.get("interval_minutes")
-            cadence = sched or (
-                f"每 {interval} 分钟"
-                if isinstance(interval, (int, float)) and not isinstance(interval, bool)
-                else "")
-            name = str(j.get("name") or "").strip() or "(未命名定时任务)"
-            last = float(j.get("last_run") or 0) or 0.0
-            enabled = bool(j.get("enabled"))
-            out.append(TaskView(
-                task_id=f"cron:{jid}",
-                description=f"{name}" + (f" · {cadence}" if cadence else ""),
-                kind="cron",
-                status="enabled" if enabled else "paused",
-                started_at=last,
-                updated_at=last,
-                pid=None,                      # 无可 kill 的运行进程
-                result=str(j.get("prompt") or ""),
-            ))
-        return out
-    except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
-        log.debug("collect_cron_tasks(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-        return []
-
-
 def collect_tasks(home: Optional[Path] = None) -> list[TaskView]:
-    """统一后台任务面板: ``BackgroundStore`` 后台任务 + ``CronStore`` 定时任务。
+    """从 tuan_cli.core.background_store.BackgroundStore 聚合后台任务。
 
-    两路来源各自 fail-safe 独立 try, 一路坏了不影响另一路; 合并后按
-    ``updated_at`` 降序 (无更新时间的排末尾), 绝不抛异常。
+    后端缺位 / 无任务目录返回 []。绝不抛异常。
     """
     try:
         from tuan_cli.core.background_store import BackgroundStore
@@ -431,16 +383,10 @@ def collect_tasks(home: Optional[Path] = None) -> list[TaskView]:
                 ))
             except (OSError, ValueError):
                 continue
+        return out
     except Exception as exc:  # noqa: BLE001
-        log.debug("collect_tasks(): 后台任务源读取失败, 已忽略: %s", exc)
-        out = []
-    try:
-        out.extend(collect_cron_tasks(home))
-    except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
-        # 定时任务源异常不影响后台任务源 (BLE001 预算冻结: 不新增宽异常吞掉)
-        log.debug("collect_tasks(): 定时任务源读取失败, 已忽略: %s", exc)
-    out.sort(key=lambda v: (v.updated_at > 0, v.updated_at), reverse=True)
-    return out
+        log.debug("collect_tasks(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+        return []
 
 
 def collect_mcp_servers() -> list[McpServerInfo]:

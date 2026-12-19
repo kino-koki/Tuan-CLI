@@ -184,7 +184,6 @@ SLASH_COMMAND_NAMES: tuple = (
     "/language",
     "/teamlead",
     "/team",
-    "/internet",
 )
 
 
@@ -313,7 +312,6 @@ _CMD_META: dict[str, str] = {
     "/design": "设计工作流 (前端设计产出)",
     "/artifacts": "生成 artifact (自包含 HTML 产物)",
     "/language": "切换界面语言 (/language [代码]; 无参列出可用语言)",
-    "/internet": "供应商以外地址的出网总闸 (/Internet [on|off|status]; 出厂 OFF)",
 }
 
 
@@ -1851,39 +1849,19 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
         cmd_auto_mode_setup(agent, arg)
     elif head == "/config":
         cmd_config_slash(agent, arg)
-    elif head == "/internet":
-        # TUI 的 /Internet (大小写不敏感: head 已 lower)。与 `tuan Internet`
-        # 共用 net_gate 单一开关, 立即作用于当前 TUI 进程并落盘给后续进程。
-        try:
-            from .. import net_gate as _ng
-            from .cmd_internet import _status_text
-            words = arg.strip().lower().split()
-            action = words[0] if words else "on"
-            if action not in ("on", "off", "status"):
-                ui.info("用法: /Internet [on|off|status]  (出厂 OFF)")
-            elif action == "status":
-                ui.info(_status_text(_ng.status()))
-            else:
-                enabled = action == "on"
-                session_only = "--session" in words
-                ttl = 0.0
-                if "--for" in words:
-                    try:
-                        ttl = max(0.0, float(words[words.index("--for") + 1]))
-                    except (ValueError, IndexError):
-                        ui.info("--for 需要一个秒数, 已按 0 (不过期) 处理")
-                _ng.write_state(enabled, source="tui/Internet",
-                                reason="explicit operator action in TUI",
-                                ttl_seconds=ttl, persist=not session_only)
-                ui.info(("[green]Internet 已开启[/green]" if enabled else
-                         "[yellow]Internet 已关闭[/yellow]") +
-                        ("" if not session_only else " (仅本进程, 未落盘)") +
-                        (f"; {int(ttl)} 秒后自动到期" if ttl > 0 else ""))
-                ui.info(_status_text(_ng.status()))
-        except Exception as exc:  # 宽异常兜底 (fail-closed): 开关失败必须显式报错, 不谎称已开
-            ui.info(f"[red]Internet 开关操作失败: {exc}[/red]")
     elif head in ("/exit", "/quit"):
         return False
     else:
         ui.info(f"未知命令: {head} (输入 /help 查看可用命令)")
     return True
+
+
+def render_main_menu(commands=None, table=False, width=100):
+    """Tuan 多语言分模块一级菜单(委托 tui.main_menu)。"""
+    from ..tui import main_menu as _mm
+    cmds = commands if commands is not None else list(SLASH_COMMAND_NAMES)
+    return _mm.render_table(cmds, width=width) if table else _mm.render(cmds)
+
+def main_menu_cross_check():
+    from ..tui import main_menu as _mm
+    return _mm.cross_check(known_commands=list(SLASH_COMMAND_NAMES))

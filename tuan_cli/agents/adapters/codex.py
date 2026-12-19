@@ -2,11 +2,6 @@
 
 调用方式: `codex exec "<prompt>"` (OpenAI 官方 CodeX CLI 的 exec 子命令)。
 输出: 文本流 (stdout)。
-
-上游口径 (Codex CLI v0.177.4, 2026-12-12): `codex exec --cloud` 可从脚本
-跑 Cloud 任务并 resume 线程, 默认共享 MCP 连接; 0.172.0 起斜杠命令参数
-支持 Tab 补全。适配器保持稳定的本地 `exec` 非交互面, 不自动带 --cloud
-(云端执行属显式行为变更, 交由调用方决定)。
 """
 from __future__ import annotations
 

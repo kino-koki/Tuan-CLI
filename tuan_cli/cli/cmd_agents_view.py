@@ -270,14 +270,6 @@ def cmd_agents_view(args: Any) -> int:
         return 0
 
     rows = collect_sessions(sessions_dir)
-    # B5: "Earlier in this session" 行 —— 已结束子代理离开活跃列表, 但跨重启
-    # 仍由持久化索引列出, 可 tuan session resume 重开继续发消息。
-    try:
-        from ..core.session_earlier_index import collect_earlier_rows
-        rows.extend(collect_earlier_rows(home_dir()))
-    except (ImportError, OSError, TypeError, ValueError, AttributeError) as exc:
-        log.debug("cmd_agents_view: earlier 索引不可用, 已忽略: %s",
-                  type(exc).__name__)
     if not rows:
         console.print("没有会话记录")
         return 0

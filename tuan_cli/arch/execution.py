@@ -519,9 +519,6 @@ class LoopProviderBridge:
         self.should_nudge = lambda agent, interval=3: False  # 默认不蒸馏
         self._error_count = 0
         self._last_errors: list[str] = []
-        # 单轮模型返回多个 tool_calls 时不能静默丢弃: 逐步消费, 统计如实留痕
-        self._dropped_tool_calls = 0
-        self._executed_tool_calls = 0
 
     @property
     def error_count(self) -> int:
@@ -533,38 +530,17 @@ class LoopProviderBridge:
         max_steps = max_iterations or int(agent.config.get("agent.max_iterations", 20))
         self._error_count = 0
         self._last_errors = []
-        self._dropped_tool_calls = 0
-        self._executed_tool_calls = 0
 
         # ---- 内部状态: 跨步观察历史 ----
         _observe_history: list[dict[str, Any]] = []  # [{tool, result, ok}, ...]
-        # 一轮模型响应里的全部 tool_calls: arch loop 每步只吃一个 action,
-        # 因此排队逐步投喂, 不再"只执行第一个、其余静默丢弃"
-        _pending_calls: list[dict[str, Any]] = []
-        _active_call_id: str = ""
-        # 畸形响应里 tool_calls 的硬上限, 防止撑爆 max_steps
-        _max_calls_per_turn = 16
 
         # ---- decide_fn: 把 agent 模型调用包装成 arch.decide_fn 签名 ----
         def _decide(history: list) -> dict:
             """把 Agent 模型调用包装为 arch.decide_fn。
 
-            同一轮模型响应的多个 tool_calls 先消费完再重新调用模型, 且每个
-            action 携带原始 call_id, 让 tool 结果消息的 tool_call_id 与
-            assistant.tool_calls 严格对齐 (OpenAI 工具协议要求)。
+            输入 history 是 arch loop 累积的 SemanticEvent 列表 (observe 事件);
+            同时也维护 _observe_history 供后续步骤参考。
             """
-            nonlocal _active_call_id
-            if _pending_calls:
-                tc = _pending_calls.pop(0)
-                _active_call_id = str(tc.get("id") or "")
-                return {
-                    "action": "tool",
-                    "tool": tc.get("function", {}).get("name", ""),
-                    "args": tc.get("function", {}).get("arguments", "{}"),
-                }
-
-            # history 是 arch loop 累积的 SemanticEvent 列表 (observe 事件);
-            # 另维护 _observe_history 供后续步骤参考。
             # 构造 messages: agent 已有 messages (含 system + 历史 tool 消息)
             # 追加最新用户输入 (如果不在末尾)
             messages = list(agent.messages)
@@ -588,32 +564,16 @@ class LoopProviderBridge:
                 return {"action": "finish", "answer": err_msg}
             if result is None:
                 return {"action": "finish", "answer": ""}
-            # 提取 tool_calls: 兼容 SDK 对象与 dict 两种形态。
-            # 旧实现直接 tc.id/tc.name 属性访问, 遇到 dict 形态或畸形项会抛
-            # AttributeError 且不在 try 内 —— 整轮 run_loop 直接崩, 属于
-            # 真实健壮性缺口; 现在统一归一化, 畸形项由下方 valid 过滤如实计数。
-            def _norm_tc(tc: Any) -> dict[str, Any]:
-                if isinstance(tc, dict):
-                    fn = tc.get("function")
-                    if not isinstance(fn, dict):
-                        fn = {}
-                    return {"id": str(tc.get("id") or ""), "type": "function",
-                            "function": {"name": str(fn.get("name") or ""),
-                                         "arguments": fn.get("arguments", "{}")}}
-                fn = getattr(tc, "function", None)
-                if isinstance(fn, dict):
-                    name, args = fn.get("name", ""), fn.get("arguments", "{}")
-                else:
-                    name = getattr(tc, "name", "") or getattr(fn, "name", "")
-                    args = getattr(tc, "arguments", "{}") or getattr(fn, "arguments", "{}")
-                return {"id": str(getattr(tc, "id", "") or ""), "type": "function",
-                        "function": {"name": str(name or ""), "arguments": args}}
-
+            # 提取 tool_calls
             if hasattr(result, "content"):
                 msg_dict: dict[str, Any] = {
                     "role": "assistant",
                     "content": result.content or "",
-                    "tool_calls": [_norm_tc(tc) for tc in (result.tool_calls or [])],
+                    "tool_calls": [
+                        {"id": tc.id, "type": "function",
+                         "function": {"name": tc.name, "arguments": tc.arguments}}
+                        for tc in (result.tool_calls or [])
+                    ],
                 }
             elif isinstance(result, dict):
                 message = result.get("message", result)
@@ -624,22 +584,10 @@ class LoopProviderBridge:
             agent._session_append("assistant", message=msg_dict)
             # 无 tool_calls -> 终止
             tc_list = msg_dict.get("tool_calls", [])
-            if not isinstance(tc_list, list) or not tc_list:
+            if not tc_list:
                 return {"action": "finish", "answer": msg_dict.get("content", "")}
-            # 只收形状完整的调用项, 畸形项如实计数丢弃 (不静默)
-            valid = [tc for tc in tc_list
-                     if isinstance(tc, dict) and isinstance(tc.get("function"), dict)
-                     and tc["function"].get("name")]
-            self._dropped_tool_calls += len(tc_list) - len(valid)
-            if len(valid) > _max_calls_per_turn:
-                self._dropped_tool_calls += len(valid) - _max_calls_per_turn
-                valid = valid[:_max_calls_per_turn]
-            if not valid:
-                return {"action": "finish", "answer": msg_dict.get("content", "")}
-            # 全部入队, 本步返回第一个; 后续步骤由上面的 pending 分支消费
-            _pending_calls.extend(valid[1:])
-            tc = valid[0]
-            _active_call_id = str(tc.get("id") or "")
+            # 有 tool_calls -> 执行第一个 (简化: arch Loop 单工具/步)
+            tc = tc_list[0]
             return {
                 "action": "tool",
                 "tool": tc["function"]["name"],
@@ -653,18 +601,12 @@ class LoopProviderBridge:
             关键: 不再直接调用 registry.dispatch(), 而是构造 tool_call dict
             交给 agent._execute_tools(), 确保:ToolPipeline 5 阶段、HookManager、
             事务账本、MCP 安全加固全部生效。
-
-            call_id 直接沿用模型给的 tool_call id (由 _decide 通过
-            _active_call_id 传入), 保证 tool 结果消息与 assistant.tool_calls
-            一一对应; 只有自定义 loop 未走 decide_fn 时才生成 bridge- 前缀。
             """
-            nonlocal _active_call_id
             if on_tool:
                 on_tool(name, str(args))
+            # 构造 agent._execute_tools 期望的 tool_call dict 格式
             import uuid as _uuid
-            call_id = _active_call_id or f"bridge-{_uuid.uuid4().hex[:8]}"
-            _active_call_id = ""
-            self._executed_tool_calls += 1
+            call_id = f"bridge-{_uuid.uuid4().hex[:8]}"
             args_str = args if isinstance(args, str) else (
                 json.dumps(args, ensure_ascii=False) if isinstance(args, dict) else str(args))
             tool_call_dict = {
@@ -754,8 +696,6 @@ class LoopProviderBridge:
             "loop_name": self.name,
             "error_count": self._error_count,
             "last_errors": list(self._last_errors[-5:]),
-            "executed_tool_calls": self._executed_tool_calls,
-            "dropped_tool_calls": self._dropped_tool_calls,
         }
 
 

@@ -120,10 +120,10 @@ def _cli_namespace(argv: list[str]) -> argparse.Namespace:
 
     抛 ``SystemExit`` (argparse 对 --help/错误) 时原样上抛, 由调用方兜成提示。
     """
-    # 同一 TUI 会话里 /xxx 会高频调用: 复用共享实例, 不每次重建 argparse 树
-    from .parser import get_parser
+    from .parser import build_parser
 
-    return get_parser().parse_args(argv)
+    parser = build_parser()
+    return parser.parse_args(argv)
 
 
 @contextlib.contextmanager
@@ -205,8 +205,8 @@ def _known_subcommands(head: str) -> set[str]:
     func_name, dispatch_attr, _ = _BRIDGE_TABLE[head]
     cli_name = _CLI_NAME_OVERRIDE.get(head, head.lstrip("/"))
     try:
-        from .parser import get_parser
-        parser = get_parser()
+        from .parser import build_parser
+        parser = build_parser()
         # subparsers action -> choices {name: subparser}
         for action in parser._actions:  # noqa: SLF001 - 需读 argparse 内部结构
             if isinstance(action, argparse._SubParsersAction) and cli_name in action.choices:

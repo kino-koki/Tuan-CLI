@@ -39,13 +39,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 import logging
-import os
-import sys
 log = logging.getLogger(__name__)
 
 
 FLAG = "permissions.blockWritesOutsideWorkingDirectories"
-ANCHOR_FD_ATTR = "_write_anchor_fd"
 WRITABLE_DIRS_ATTR = "extra_writable_dirs"
 
 #: 受边界管辖的操作名（仅用于诊断文本，不改变判定）
@@ -127,13 +124,6 @@ def recheck_write(ctx: Any, resolved: Path, *, op: str = "write") -> Optional[st
     供 ``filesystem._resolve_write`` 与 ``edit_files`` 写入阶段复用，
     保证「检查点」和「实际写入点」用的是同一份真值（单一出口）。
     """
-    # 系统盘隐私边界 (独立于上面的既有开关): Windows 数据盘模式下,
-    # C 盘路径一律不可写, 不管 /add-dir 是否授权过。非数据盘模式不适用。
-    from ..storage_paths import guard_system_drive
-    gd_ok, gd_why = guard_system_drive(resolved, write=True)
-    if not gd_ok:
-        return f"[已拒绝] {gd_why}"
-
     enabled, note = boundary_enabled(ctx)
     if not enabled:
         return None
@@ -185,50 +175,3 @@ def decide_write(ctx: Any, raw_path: str, *, op: str = "write") -> WriteDecision
     if err:
         return WriteDecision(False, True, err, resolved)
     return WriteDecision(True, True, note, resolved)
-
-
-# ---------------------------------------------------------------- TOCTOU 收口
-def anchored_dir_fd(ctx: Any, resolved: Path) -> tuple[Optional[int], str]:
-    """以 ``O_DIRECTORY|O_NOFOLLOW`` 锚定写目标父目录, 返回 (fd, 错误)。
-
-    B2 收口: 旧实现「重新解析父目录」只能抓竞态, 检查与 ``os.replace``
-    之间仍有窗口。把目录打开成 fd 后, 后续 ``rename`` 用 ``dir_fd`` 直接
-    作用于该目录项 —— 哪怕路径上的目录被换成 symlink, 写入也不会跟着跑。
-    平台不支持 (Windows / 无 O_NOFOLLOW) 时如实返回失败, 由调用方
-    fail-closed 拒绝, 不静默回落到有窗口的旧路径。
-    """
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
-    directory_flag = getattr(os, "O_DIRECTORY", 0)
-    if not nofollow or not directory_flag or not sys.platform.startswith("linux"):
-        return None, "平台无 O_NOFOLLOW/O_DIRECTORY, 无法锚定目录"
-    try:
-        fd = os.open(str(resolved.parent), os.O_RDONLY | directory_flag | nofollow)
-    except (OSError, ValueError, TypeError) as exc:
-        return None, f"父目录锚定失败 (fail-closed): {type(exc).__name__}"
-    # 二次确认: 锚定 fd 的目标名若已是 symlink, 拒绝 (rename 会替换链接本身,
-    # 但显式拦掉更符合「不跟随符号链接」的边界语义)。
-    try:
-        st = os.stat(resolved.name, dir_fd=fd, follow_symlinks=False)
-        import stat as _stat
-        if _stat.S_ISLNK(st.st_mode):
-            os.close(fd)
-            return None, "写目标是符号链接, fail-closed 拒绝"
-    except FileNotFoundError:
-        pass                     # 新建文件, 合法
-    except (OSError, ValueError, TypeError) as exc:
-        os.close(fd)
-        return None, f"目标 dir_fd 复检失败: {type(exc).__name__}"
-    return fd, ""
-
-
-def anchored_replace(directory: Path, tmp_name: str, target: Path,
-                     anchor_fd: int) -> tuple[bool, str]:
-    """在**已锚定的目录 fd** 上原子 rename, 消除检查→replace 窗口。"""
-    if not sys.platform.startswith("linux") or anchor_fd is None or anchor_fd < 0:
-        return False, "无有效锚定 fd, fail-closed 拒绝"
-    try:
-        os.rename(os.path.basename(tmp_name), target.name,
-                  src_dir_fd=anchor_fd, dst_dir_fd=anchor_fd)
-        return True, ""
-    except (OSError, ValueError, TypeError) as exc:
-        return False, f"锚定 rename 失败 (fail-closed): {type(exc).__name__}"

@@ -21,11 +21,8 @@
 from __future__ import annotations
 
 import functools
-import logging
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
-
-log = logging.getLogger(__name__)
 
 from .compaction_fusion import (
     compact_head_tail_elision,
@@ -80,10 +77,7 @@ class ContextManager:
         dedupe: bool = False,  # 压缩前自动折叠连续重复消息 (默认关: 保持历史行为)
         compress_tools: bool = True,        # 工具输出保真压缩 (对标 Headroom, 原生实现)
         tool_compress_max_chars: int = 4000,  # 工具输出压缩后目标上限 (字符)
-        idle_scheduler: Any = None,        # B8: 可选空闲预压缩 (CLI/IDE 共用同一真值源)
     ) -> None:
-        # 默认 None: 不传时 needs_compact / note_activity 行为逐字不变。
-        self._idle_scheduler = idle_scheduler
         self.keep_recent = keep_recent
         self.budget_tokens = budget_tokens
         # 触发阈值: 默认等于预算, 可配置为略低于预算以提前压缩, 避免临界点抖动
@@ -208,43 +202,8 @@ class ContextManager:
         return current, total_dropped
 
     def needs_compact(self, messages: list[dict[str, Any]]) -> bool:
-        """预判是否即将触发自动压缩 (供 PreCompact hook 与调用方提前感知)。
-
-        B8: 挂了 idle_scheduler 时, 额外按「空闲墙钟 + 缓存 TTL + 200K token」
-        触发预压缩; CLI 与 ACP/IDE 复用同一个 scheduler.decision(), 不搞两套。
-        """
-        tokens = estimate_messages(messages)
-        if tokens > self.compact_trigger:
-            return True
-        sched = self._idle_scheduler
-        if sched is None:
-            return False
-        try:
-            return bool(sched.should_precompact(tokens))
-        except (AttributeError, TypeError, ValueError, OSError) as exc:
-            log.debug("ContextManager.needs_compact(): idle 判定失败, 按关闭处理: %s",
-                      type(exc).__name__)
-            return False
-
-    def note_activity(self, at: Optional[float] = None) -> None:
-        """B8 活动钩子: 转发给可选 idle 调度器, 未挂时严格 no-op。"""
-        sched = self._idle_scheduler
-        if sched is not None:
-            try:
-                sched.note_activity(at)
-            except (AttributeError, TypeError, ValueError, OSError) as exc:
-                log.debug("ContextManager.note_activity(): 活动钩子异常按 no-op 降级: %s",
-                          type(exc).__name__)
-
-    def idle_status(self) -> dict[str, Any]:
-        """B8 可查态势 (CLI / IDE 同一口径); 未启用如实返回 enabled=False。"""
-        sched = self._idle_scheduler
-        if sched is None:
-            return {"enabled": False, "shared_truth": True}
-        try:
-            return {"enabled": True, **sched.status()}
-        except (AttributeError, TypeError, ValueError, OSError):
-            return {"enabled": True, "shared_truth": True, "degraded": True}
+        """预判是否即将触发自动压缩 (供 PreCompact hook 与调用方提前感知)。"""
+        return estimate_messages(messages) > self.compact_trigger
 
     def compact_force(self, messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
         """强制压缩 (对标 Claude Code /compact): 忽略预算阈值, 折叠中间历史直到无法再压缩。"""

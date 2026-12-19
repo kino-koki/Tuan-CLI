@@ -233,16 +233,8 @@ PERSONALITY_BY_NAME: dict[str, Personality] = {p.name: p for p in PERSONALITIES}
 #: 人设 key → Personality 对象 (快速查找)
 PERSONALITY_BY_KEY: dict[str, Personality] = {p.key: p for p in PERSONALITIES}
 
-#: 所有可用的人设名列表。静态清单放在包外轻模块 (CLI 帮助文本冷启动用),
-#: 这里与 PERSONALITIES 逐项比对, 保证两处不漂移。
-from .._personality_names import PERSONALITY_NAMES as _STATIC_PERSONALITY_NAMES  # noqa: E402
-
-_DERIVED_NAMES = [p.name for p in PERSONALITIES]
-if list(_STATIC_PERSONALITY_NAMES) != _DERIVED_NAMES:
-    raise RuntimeError(
-        "人设清单与 _personality_names.py 不一致: "
-        f"static={list(_STATIC_PERSONALITY_NAMES)} derived={_DERIVED_NAMES}")
-PERSONALITY_NAMES: list[str] = list(_STATIC_PERSONALITY_NAMES)
+#: 所有可用的人设名列表
+PERSONALITY_NAMES: list[str] = [p.name for p in PERSONALITIES]
 
 
 # ============================================================ 人设解析

@@ -67,7 +67,7 @@ DOM 只加一个默认 `hidden` 的 `<details id="feedBar">`（隐藏时不占�
   `bootLink` 的 3 处改为 `feedFail(path)`，`feedApi()` 在成功时清账。
   端点失败聚合到右栏标签下方一条琥珀色状态条，点击展开逐项列出中文名称
   与原因（「端点未注册 / 未授权 / 服务出错 / 无法连接后端」）。命中预览扩展
-  端点时附「未注册进 server.py 的 115 端点冻结面，需按 docs/preview/README.md 接线」。
+  端点时附「未注册进 server.py 的 95 端点冻结面，需按 docs/preview/README.md 接线」。
   **正常态整条隐藏**——与「正常就闭嘴」一致，反面才是「异常要说话」。
 - **状态色贯通全工作台**：7 个面板的回归数字（沙箱 / 后端 / 薄档位 / 组织 /
   收口 / 团队沙箱 / 办公）统一按 `passed/total/failed` 落 `.ok/.warn/.bad`

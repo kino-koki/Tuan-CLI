@@ -114,6 +114,19 @@ def register_kernel_models(sub: Any) -> None:
     up.add_argument("--force", action="store_true",
                     help="配合 --online: 忽略 7 天到期检测, 强制重新拉取")
     up.set_defaults(model_cmd="update")
+    rp = msub.add_parser(
+        "reconcile", help="模型清单对账: 新增/下架/退役三态报告 (离线可跑)")
+    rp.add_argument("--live", action="store_true", help="先联网拉官方 /models 再对账")
+    rp.add_argument("--json", action="store_true", help="JSON 输出")
+    rp.add_argument("--write-report", default="", help="Markdown 报告写入路径")
+    rp.set_defaults(model_cmd="reconcile")
+    hs = msub.add_parser(
+        "hermes-sync",
+        help="Hermes 最新模型表对账: 精选覆盖率/退役名/重复 (快照离线可跑)")
+    hs.add_argument("--live", action="store_true",
+                    help="先联网刷新 Hermes 快照再对账 (失败保留旧快照)")
+    hs.add_argument("--json", action="store_true", help="JSON 输出")
+    hs.set_defaults(model_cmd="hermes-sync")
     sw = msub.add_parser("switch", help="运行时热切换 (当前会话立即换脑子, 不写盘)")
     sw.add_argument(
         "provider",
@@ -433,33 +446,6 @@ def register_kernel_models(sub: Any) -> None:
     esub.add_parser(
         "serve", help="以 MCP stdio server 运行, 供 Claude Code / Hermes 挂载"
     ).set_defaults(ecosystem_cmd="serve")
-    em = esub.add_parser("marketplace", help="插件市场: 发现 / sha256 固定安装 / 更新")
-    em.add_argument("--registry", default="", help="marketplace registry.json 的 HTTPS 地址")
-    em.add_argument("--source", default="", help="owner/repo (策略通配与固定用)")
-    em.add_argument("--name", default="", help="安装/更新的插件名")
-    em.add_argument("--sha256", default="", help="显式 sha256 固定 (覆盖清单)")
-    em.add_argument("--install", action="store_true", help="安装指定 --name")
-    em.add_argument("--update", action="store_true", help="更新指定 --name")
-    em.add_argument("--json", action="store_true", help="结构化输出")
-    em.set_defaults(ecosystem_cmd="marketplace")
-    pi = esub.add_parser("plugin-init", help="生成最小合规插件骨架")
-    pi.add_argument("name", help="插件名")
-    pi.add_argument("--dest", default="", help="目标根 (默认 ~/.tuan/plugins)")
-    pi.add_argument("--description", default="", help="描述")
-    pi.add_argument("--json", action="store_true")
-    pi.set_defaults(ecosystem_cmd="plugin-init")
-    pv = esub.add_parser("plugin-validate", help="校验插件清单 / 权限域 / 路径")
-    pv.add_argument("path", nargs="?", default=".", help="插件目录")
-    pv.add_argument("--json", action="store_true")
-    pv.set_defaults(ecosystem_cmd="plugin-validate")
-    pe = esub.add_parser("plugin-eval", help="静态评估插件 (不执行 hook)")
-    pe.add_argument("path", nargs="?", default=".", help="插件目录")
-    pe.add_argument("--json", action="store_true")
-    pe.set_defaults(ecosystem_cmd="plugin-eval")
-    ed = esub.add_parser("dropins", help="组织级下发: 状态 / 显式装载 (sha256 固定)")
-    ed.add_argument("--apply", action="store_true", help="校验并装载到 ~/.tuan/dropins")
-    ed.add_argument("--json", action="store_true", help="结构化输出")
-    ed.set_defaults(ecosystem_cmd="dropins")
     p.set_defaults(func="cmd_ecosystem")
 
     p = sub.add_parser("hooks", help="用户级 Hooks: 在工具执行前/后挂载自己的脚本")

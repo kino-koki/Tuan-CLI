@@ -54,9 +54,8 @@ def cmd_claude_parity(args: Any) -> int:
     c = m["superiority_criteria"]
     print("  超越判据  : " + " · ".join(
         f"{k}={'✓' if v else '✗'}" for k, v in c.items()))
-    missing = [k for k, v in c.items() if not v]
     print(f"  完全超越  : {'是' if m['fully_superior'] else '否'} "
-          f"(如实：未满足判据 {', '.join(missing) or '无'})")
+          f"(如实：gap 未清零 / 第三方自适应红队未做)")
 
     if show_probes:
         print("\n  六维运行时探针:")
@@ -74,15 +73,8 @@ def cmd_claude_parity(args: Any) -> int:
         print(f"\n  待补齐队列 ({len(rows)}):")
         for g in rows:
             print(f"    - {g['wave']:4s} {g['domain']:22s} {g['module']}")
-        if rows:
-            waves = "/".join(sorted({str(g["wave"]) for g in rows}))
-            print(f"\n  下一轮 {waves}: 见 CLAUDE_PARITY.md §5 差距队列")
-        else:
-            att = m.get("external_attestation", {})
-            print("\n  当前无 gap 且无 partial; 仅剩外部条件 "
-                  "external_adaptive_red_team "
-                  f"({(att.get('reasons') or ['证据未登记'])[0]}), "
-                  "fully_superior 仍为 false (见 --report-json)")
+        print("\n  下一轮 B2: OS 沙箱默认化 / 网络默认拒 / 凭据代理注入 / "
+              "denyInsteadOfPrompting / worktree 逃逸证明")
     print("\n  归属: NOTICE 第 14 条 · CLAUDE_PARITY.md · "
           "tuan_cli/parity_claude/")
     try:

@@ -21,10 +21,8 @@ log = logging.getLogger(__name__)
 # YAML 后端门面: 有 PyYAML 就用 PyYAML (完整规范), 否则用内置 stdlib 实现。
 # 两者对本仓库全部 YAML 文件解析结果一致, 因此 PyYAML 可真正作为可选依赖。
 from .. import _yaml  # noqa: E402
-from .._policy_defaults import LEGACY_NETWORK_ALLOW_KEY
 from ..core.errors import ConfigError
 
-from .._dotenv import load_dotenv  # noqa: F401 (re-export, 保持 config.loader API)
 from .defaults import (
     APP_DIR_NAME,
     DEFAULT_CONFIG,
@@ -87,10 +85,26 @@ def home_dir() -> Path:
     return target
 
 
-# load_dotenv 的实现已移到 ``tuan_cli/_dotenv.py`` (包外零依赖轻模块), 这里由
-# 顶部 ``from .._dotenv import load_dotenv`` 保持 ``config.loader.load_dotenv`` 与
-# ``config.load_dotenv`` 两条既有导入路径不变。CLI 启动直接走轻模块, 不必
-# 先把整个配置组合视图 (_yaml / core.errors / defaults) 拉起来。
+def load_dotenv(home: Optional[Path] = None) -> None:
+    """把 ~/.tuan/.env 中的键值加载进进程环境变量 (不覆盖已有变量)。
+
+    密钥集中管理, 不进版本库。.env 权限应为 600。
+    """
+    env_path = (home or home_dir()) / ".env"
+    if not env_path.exists():
+        return
+    try:
+        text = env_path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key, val = key.strip(), val.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
 
 
 def normalize_api_key(raw: str) -> str:
@@ -363,20 +377,6 @@ class Config:
             merged = patch_replace(merged, _load_yaml(Path(patch_file)))
         # 历史 mode.default: yolo 归一化为 chat, 切断"总是自动开 yolo"路径。
         _normalize_mode_field(merged)
-        # P0-3: 出厂默认禁网后的一次性迁移通道。旧用户显式置
-        # sandbox.resource.legacy_network_allow=true 时把 deny 翻回 false,
-        # 但必须留弃用警告 —— 绝不静默恢复"默认允许出网"。
-        try:
-            res = (merged.get("sandbox") or {}).get("resource") or {}
-            if isinstance(res, dict) and res.get(LEGACY_NETWORK_ALLOW_KEY) is True:
-                res["deny_network_by_default"] = False
-                log.warning(
-                    "DEPRECATED: sandbox.resource.legacy_network_allow=true 正在把"
-                    " deny_network_by_default 恢复为 false (默认允许出网)。该迁移开关"
-                    "将在后续 MINOR 版本移除; 请改用 tuan safe baseline strict 或"
-                    "显式设置 sandbox.resource.deny_network_by_default=true。")
-        except Exception as exc:  # noqa: BLE001 - 迁移开关处理绝不阻断启动
-            log.warning("legacy_network_allow 处理失败 (沿用出厂禁网): %s", exc)
         self.data = merged
 
     # ------------------------------------------------------------ 访问

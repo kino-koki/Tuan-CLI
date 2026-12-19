@@ -458,9 +458,7 @@ def register_subcommands(sub: Any) -> None:
         personality_cmd="show"
     )
     pset = psub.add_parser("set", help="设置人设 (写入 USER.md)")
-    # 帮助文本只读包外静态常量, 不为列名字导入整个 core 人设系统 (冷启动 ~54ms)
-    from .._personality_names import PERSONALITY_NAMES as _pnames
-    pset.add_argument("name", help=f"人设名: {'/'.join(_pnames)}")
+    pset.add_argument("name", help=f"人设名: {'/'.join(__import__('tuan_cli.core.personality', fromlist=['PERSONALITY_NAMES']).PERSONALITY_NAMES)}")
     pset.set_defaults(personality_cmd="set")
     psub.add_parser("auto", help="恢复自动分配").set_defaults(
         personality_cmd="auto"
@@ -536,6 +534,21 @@ def register_subcommands(sub: Any) -> None:
     up.add_argument("--background", "--bg", dest="background", action="store_true",
                     help="后台线程执行, 立即返回")
     up.set_defaults(model_cmd="update")
+    up.add_argument("--online", action="store_true", help=("联网同步后再对账"))
+    up.add_argument("--force", action="store_true", help="忽略 7 天 TTL 强制重拉")
+    rp = msub.add_parser("reconcile", help="模型清单对账: 新增/下架/退役三态报告 (离线可跑)")
+    rp.add_argument("--live", action="store_true", help="先联网拉官方 /models 再对账")
+    rp.add_argument("--json", action="store_true", help="JSON 输出")
+    rp.add_argument("--write-report", default="", help="Markdown 报告写入路径")
+    rp.set_defaults(model_cmd="reconcile")
+    hs = msub.add_parser(
+        "hermes-sync",
+        help="Hermes 最新模型表对账: 精选覆盖率/退役名/重复 (快照离线可跑)",
+    )
+    hs.add_argument("--live", action="store_true",
+                    help="先联网刷新 Hermes 快照再对账 (失败保留旧快照)")
+    hs.add_argument("--json", action="store_true", help="JSON 输出")
+    hs.set_defaults(model_cmd="hermes-sync")
     sw = msub.add_parser("switch", help="运行时热切换 (当前会话立即换脑子, 不写盘)")
     sw.add_argument(
         "provider",
@@ -741,33 +754,6 @@ def register_subcommands(sub: Any) -> None:
     esub.add_parser(
         "serve", help="以 MCP stdio server 运行, 供 Claude Code / Hermes 挂载"
     ).set_defaults(ecosystem_cmd="serve")
-    em = esub.add_parser("marketplace", help="插件市场: 发现 / sha256 固定安装 / 更新")
-    em.add_argument("--registry", default="", help="marketplace registry.json 的 HTTPS 地址")
-    em.add_argument("--source", default="", help="owner/repo (策略通配与固定用)")
-    em.add_argument("--name", default="", help="安装/更新的插件名")
-    em.add_argument("--sha256", default="", help="显式 sha256 固定 (覆盖清单)")
-    em.add_argument("--install", action="store_true", help="安装指定 --name")
-    em.add_argument("--update", action="store_true", help="更新指定 --name")
-    em.add_argument("--json", action="store_true", help="结构化输出")
-    em.set_defaults(ecosystem_cmd="marketplace")
-    pi = esub.add_parser("plugin-init", help="生成最小合规插件骨架")
-    pi.add_argument("name", help="插件名")
-    pi.add_argument("--dest", default="", help="目标根 (默认 ~/.tuan/plugins)")
-    pi.add_argument("--description", default="", help="描述")
-    pi.add_argument("--json", action="store_true")
-    pi.set_defaults(ecosystem_cmd="plugin-init")
-    pv = esub.add_parser("plugin-validate", help="校验插件清单 / 权限域 / 路径")
-    pv.add_argument("path", nargs="?", default=".", help="插件目录")
-    pv.add_argument("--json", action="store_true")
-    pv.set_defaults(ecosystem_cmd="plugin-validate")
-    pe = esub.add_parser("plugin-eval", help="静态评估插件 (不执行 hook)")
-    pe.add_argument("path", nargs="?", default=".", help="插件目录")
-    pe.add_argument("--json", action="store_true")
-    pe.set_defaults(ecosystem_cmd="plugin-eval")
-    ed = esub.add_parser("dropins", help="组织级下发: 状态 / 显式装载 (sha256 固定)")
-    ed.add_argument("--apply", action="store_true", help="校验并装载到 ~/.tuan/dropins")
-    ed.add_argument("--json", action="store_true", help="结构化输出")
-    ed.set_defaults(ecosystem_cmd="dropins")
     p.set_defaults(func="cmd_ecosystem")
 
     p = sub.add_parser("hooks", help="用户级 Hooks: 在工具执行前/后挂载自己的脚本")
@@ -1001,16 +987,6 @@ def register_subcommands(sub: Any) -> None:
         "--to", dest="to", type=int, default=None, help="回退到第 N 个快照 (默认最新)"
     )
     p.add_argument("--list", action="store_true", help="列出当前工作区快照")
-    p.add_argument("--pill-status", action="store_true",
-                   help="后悔药: 显示命令级文件前像流水与诚实边界")
-    p.add_argument("--pill-undo", type=int, default=None, metavar="N",
-                   help="后悔药: 原子还原最近 N 条命令的文件面副作用 (默认 1)")
-    p.add_argument("--pill-why", default="", metavar="PATH",
-                   help="后悔药: 查某文件为何变成现在这样 (谁动的)")
-    p.add_argument("--pill-turn", default="", metavar="ID",
-                   help="后悔药: 只撤指定 turn_id 的记录")
-    p.add_argument("--pill-force", action="store_true",
-                   help="后悔药: 漂移检测不通过时仍覆盖 (默认 fail-closed 拒绝)")
     p.set_defaults(func="cmd_rewind")
 
     # ---- project (Project 层: 项目级记忆/配置/工作区隔离) ----
@@ -1328,10 +1304,6 @@ def register_subcommands(sub: Any) -> None:
     )
     p.add_argument("--json", action="store_true", help="以 JSON 输出结构化结果")
     p.add_argument("--workspace", default=None, help="工作区目录 (默认当前目录)")
-    p.add_argument("--ultrareview", action="store_true",
-                   help="带工作区信任门控的深度审查 (B7)")
-    p.add_argument("--trust-workspace", action="store_true",
-                   help="显式同意信任该工作区 (仅 --ultrareview 生效)")
     p.set_defaults(func="cmd_review")
 
     p = sub.add_parser(
@@ -1394,30 +1366,3 @@ def register_subcommands(sub: Any) -> None:
     p.add_argument("--file", dest="file", default=None, help="命令文件 (每行一条)")
     p.add_argument("--workspace", default=None, help="工作区目录 (默认当前目录)")
     p.set_defaults(func="cmd_batch")
-
-    # ---- Internet: 供应商以外地址的进程级出网总闸 (出厂 OFF) ----
-    pi = sub.add_parser(
-        "Internet",
-        help="供应商以外地址的出网总闸 (出厂 OFF; on/off/status)",
-    )
-    pi.add_argument("internet_cmd", nargs="?", default="on",
-                    choices=["on", "off", "status"],
-                    help="on=开启(默认) / off=关闭 / status=查看姿态")
-    pi.add_argument("--session", action="store_true",
-                    help="只影响当前进程, 不落盘 (新进程仍为 OFF)")
-    pi.add_argument("--for", dest="for_seconds", type=float, default=0.0,
-                    metavar="SECONDS", help="临时开启, 到期自动关闭")
-    pi.add_argument("--json", action="store_true", help="输出 JSON")
-    pi.set_defaults(func="cmd_internet")
-
-    # ---- security-setup: 首次启动/升级的安全姿态选择 ----
-    pss = sub.add_parser(
-        "security-setup",
-        help="首次启动/升级安全姿态: 选档或逐项自定义 (不装额外运行时)",
-    )
-    pss.add_argument("--show", action="store_true", help="只显示当前姿态")
-    pss.add_argument("--preset", default=None,
-                     choices=["strict", "balanced", "legacy"],
-                     help="非交互直接应用档位 (CI/脚本友好)")
-    pss.add_argument("--json", action="store_true", help="输出 JSON")
-    pss.set_defaults(func="cmd_security_setup")

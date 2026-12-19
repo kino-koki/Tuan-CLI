@@ -357,6 +357,69 @@ def _model_update(args: Any, config: Any) -> int:
     return 0
 
 
+def _model_reconcile(config: Any, args: Any) -> int:
+    """对账: 精选清单 vs 实时(可选) → 新增/下架/退役三态报告。"""
+    from ..models import model_refresh
+    live = None
+    if getattr(args, "live", False):
+        from ..models import official_sync
+        res = official_sync.sync_models_online(
+            home=getattr(config, "home", None), force=True)
+        live = {k: [m.split("|")[0] for m in v] if isinstance(v, list) else []
+                for k, v in (res.get("live_lists") or res.get("model_lists") or {}).items()
+                if k != "_summary"}
+    rec = model_refresh.reconcile(live=live)
+    out = model_refresh.render_report(rec)
+    if getattr(args, "json", False):
+        out = model_refresh.to_json(rec)
+    console.print(out)
+    if getattr(args, "write_report", ""):
+        with open(args.write_report, "w", encoding="utf-8") as f:
+            f.write(model_refresh.render_report(rec))
+        console.print(f"报告已写入 {args.write_report}")
+    return 0
+
+
+def _model_hermes_sync(config: Any, args: Any) -> int:
+    """Hermes 最新模型表对账: 精选覆盖率 + 退役名 + 重复 (快照离线可跑)。"""
+    from ..models import hermes_sync
+    import json as _json
+    if getattr(args, "live", False):
+        refreshed = hermes_sync.refresh_snapshots()
+        if not getattr(args, "json", False):
+            for k, v in refreshed.items():
+                console.print(f"  快照 {k}: {v}")
+    # 用当前内置清单做覆盖对账
+    try:
+        from ..models import catalog as _cat  # type: ignore
+        model_lists = getattr(_cat, "MODEL_LISTS", None) or getattr(_cat, "model_lists", {})
+    except Exception:
+        model_lists = {}
+    if not isinstance(model_lists, dict) or not model_lists:
+        from ..models import local_catalog
+        home = getattr(config, "home", None)
+        try:
+            loaded = local_catalog.load_catalog(home) if hasattr(local_catalog, "load_catalog") else {}
+            model_lists = (loaded or {}).get("model_lists", {}) if isinstance(loaded, dict) else {}
+        except Exception:
+            model_lists = {}
+    if not isinstance(model_lists, dict):
+        model_lists = {}
+    rep = hermes_sync.cross_check(model_lists)
+    if getattr(args, "json", False):
+        console.print(_json.dumps(rep, ensure_ascii=False, indent=2))
+    else:
+        console.print(f"Hermes 目录: {rep.get('hermes_repo')} @ {rep.get('hermes_updated_at')}")
+        console.print(f"精选 {rep.get('hermes_curated')} 条 / 已覆盖 {rep.get('hermes_covered')} 条 "
+                      f"/ LiteLLM {rep.get('litellm_entries')} 条 / 本地 {rep.get('local_models')} 条")
+        console.print(f"errors={rep.get('errors')} warnings={rep.get('warnings')}")
+        for it in (rep.get("issues") or [])[:12]:
+            console.print(f"  [{it.get('level')}] {it.get('kind')} "
+                          f"{it.get('provider','')}{('/'+it.get('model','')) if it.get('model') else ''}"
+                          f": {it.get('detail','')}")
+    return 0 if not rep.get("errors") else 1
+
+
 def _model_update_online(config: Any, args: Any) -> int:
     """联网同步: 从各供应商官方端点拉取最新模型并合并进本地目录。
 
@@ -491,6 +554,10 @@ def cmd_model(args: Any) -> int:
                 console.print("  可选模型: (未收录, 可手动输入)")
         else:
             console.print(f"未知供应商: {name}")
+    elif model_cmd == "reconcile":
+        return _model_reconcile(config, args)
+    elif model_cmd == "hermes-sync":
+        return _model_hermes_sync(config, args)
     elif model_cmd == "update":
         return _model_update(args, config)
     elif model_cmd == "list-providers":

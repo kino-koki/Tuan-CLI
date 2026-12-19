@@ -19,3 +19,5 @@ def __getattr__(name: str) -> Any:
         mod = importlib.import_module(".tui", __name__)
         return getattr(mod, "QxtTUI")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+from . import main_menu as main_menu  # Tuan 多语言分模块一级菜单

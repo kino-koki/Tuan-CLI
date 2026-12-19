@@ -3,13 +3,10 @@
 调用方式: `hermes chat -q "<prompt>"` (Hermes Agent 的单次查询/非交互模式)。
 输出: 文本流 (stdout)。
 
-实测口径 (Hermes Agent v0.23.0 "The Hearth Release", 2026-11-05):
-顶层 `-z PROMPT` 与 `hermes chat -q QUERY` 等价, 取后者——子命令形式语义
-最明确 ("Single query (non-interactive mode)")。v0.23.0 起会话由单 gateway
-拥有, `hermes mcp serve` 已改名为 `hermes mcp-serve` (CLI 调用面不变),
-付费 MCP 工具有硬支出上限且 YOLO 同样生效; 本适配器仍走非交互单次查询,
-不引入常驻 gateway。命令名可用 TUAN_HERMES_CMD 覆盖; 需要绕过工具审批时
-可追加 --yolo (本适配器不加, 交由调用方策略)。
+实测口径 (hermes v0.17.0): 顶层 `-z PROMPT` 与 `hermes chat -q QUERY` 等价,
+取后者——子命令形式语义最明确 ("Single query (non-interactive mode)")。
+如用户机器上的 hermes 命令名不同, 可通过环境变量 TUAN_HERMES_CMD 覆盖;
+需要完整绕过工具审批时可追加 --yolo (本适配器不加, 交由调用方策略)。
 """
 from __future__ import annotations
 

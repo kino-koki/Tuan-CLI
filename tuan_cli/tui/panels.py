@@ -297,11 +297,7 @@ class PanelsMixin:
                 return False
             try:
                 from ..core.background_store import kill_process_tree
-                if sel.kind == "cron":
-                    # 定时任务没有可 kill 的运行进程; 绝不能误杀 cron 守护。
-                    model.flash_message(
-                        f"定时任务 {sel.task_id} 请用 tuan cron 管理 (disable/remove)")
-                elif sel.pid:
+                if sel.pid:
                     kill_process_tree(sel.pid)
                     model.flash_message(f"已发送停止信号给 {sel.task_id}")
                 else:

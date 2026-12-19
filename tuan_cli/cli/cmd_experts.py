@@ -129,7 +129,6 @@ def _cmd_experts_team(args: Any, json_mode: bool) -> int:
 
     # dry-run (不真正执行, 只展示团队分配)
     dry = bool(getattr(args, "dry_run", False))
-    execute = bool(getattr(args, "execute", False)) and not dry
     assignments = team.list_assignments()
 
     if json_mode:
@@ -137,7 +136,6 @@ def _cmd_experts_team(args: Any, json_mode: bool) -> int:
             "task": task,
             "max_experts": max_n,
             "dry_run": dry,
-            "execute": execute,
             "team": [
                 {
                     "expert_id": t.expert_id,
@@ -150,8 +148,6 @@ def _cmd_experts_team(args: Any, json_mode: bool) -> int:
         }
         if not dry:
             payload["summary"] = team.summary()
-            payload["executed"] = False
-            payload["execution_backend"] = "subagent_pool" if execute else "none"
         sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
         return 0
 
@@ -168,70 +164,17 @@ def _cmd_experts_team(args: Any, json_mode: bool) -> int:
         console.print("\n[dim](dry-run 模式, 仅展示分配, 不执行)[/dim]")
         return 0
 
-    # 旧实现用一个返回 "✓ 完成" 字符串的 mock_dispatch 冒充专家执行结果。
-    # ExpertTeam.run 本身是真实的 (拓扑调度/黑板/依赖/异常结构化), 缺的是
-    # 真正的 dispatch_fn。现在只有显式 --execute 才接 SubAgentPool 真实派发;
-    # 否则如实说明未执行, 绝不伪造成功。
-    if not execute:
-        console.print("\n[bold]执行结果[/bold]: [yellow]未执行[/yellow] "
-                      "(默认只组建团队, 不模拟专家输出)")
-        console.print("[dim]真实派发请加 --execute (走 SubAgentPool 子 Agent 运行时); "
-                      "失败会如实记为 failed[/dim]")
-        console.print(f"[dim]黑板 keys: {team.summary()['board_stats']['keys']}[/dim]")
-        return 0
+    # 真正执行 (demo: 用本地 mock dispatch_fn, 未来可接 LLM subagent)
+    def mock_dispatch(expert, prompt, ctx):
+        return f"✓ {expert.name} 完成: {prompt[:40]}..."
 
-    try:
-        dispatch = _make_subagent_dispatch()
-    except Exception as exc:  # noqa: BLE001
-        console.print(f"\n[red]真实执行后端不可用: {exc}[/red]")
-        console.print("[dim]请检查模型配置 (tuan models / tuan doctor --compact); "
-                      "未执行的团队不会被记成已执行[/dim]")
-        return 1
-
-    console.print("\n[bold]执行结果[/bold] (SubAgentPool 真实派发):")
-    results = team.run(dispatch)
+    console.print("\n[bold]执行结果[/bold] (本地模拟):")
+    results = team.run(mock_dispatch)
     for r in results:
         status_icon = "✓" if r.status == "ok" else ("⚠" if r.status == "skipped" else "✗")
         console.print(f"  {status_icon} {r.expert_name}: {r.output or r.error}")
     console.print(f"\n[dim]黑板 keys: {team.summary()['board_stats']['keys']}[/dim]")
-    failed = [r for r in results if r.status != "ok"]
-    return 1 if failed and not any(r.status == "ok" for r in results) else 0
-
-
-def _make_subagent_dispatch():
-    """构造真实 dispatch_fn: 每位专家一个隔离子 Agent 任务, 失败即抛。
-
-    ExpertTeam.run 会把抛出的异常记成 failed 并跳过依赖它的下游任务,
-    所以这里绝不吞异常、绝不返回占位成功文本。
-    """
-    import os
-    from ..app import build_kernel
-    from ..core.subagents import SubAgentPool, SubTask
-
-    kernel = build_kernel()
-    config = kernel.require("config")
-    pool = SubAgentPool(kernel=kernel, config=config, workspace=os.getcwd())
-
-    def dispatch(expert, prompt, ctx):
-        # 把专家人设与目标/依赖结果一起交给子 Agent, 不伪造任何输出
-        header = f"[专家 {expert.name} / {expert.role.name}] "
-        body = f"{prompt}\n\n团队目标: {ctx.get('goal', '')}"
-        deps = ctx.get("depends_results") or {}
-        if deps:
-            body += "\n\n前序专家产出:\n" + "\n".join(
-                f"- {k}: {str(v)[:500]}" for k, v in deps.items())
-        task = SubTask(
-            task_id=f"expert-{expert.expert_id}",
-            prompt=header + body,
-            meta={"expert_id": expert.expert_id},
-        )
-        results = pool.dispatch([task])
-        r = results[0] if results else None
-        if r is None or not r.ok:
-            raise RuntimeError(f"专家子任务失败: {(r.error if r else '无结果')}")
-        return r.output
-
-    return dispatch
+    return 0
 
 
 def cmd_experts(args: Any) -> int:

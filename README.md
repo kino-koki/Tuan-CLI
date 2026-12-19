@@ -7,8 +7,8 @@
 >
 > **Safety is a priority, not an option** — and **interruption is not a substitute for safety**.
 >
-> - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Structured writes go to the snapshot ledger (`/undo`); on top of that, the **regret pill** (`tuan rewind --pill-undo N`) takes a pre-image snapshot at the process-level `Popen` hook, so *already-executed* shell commands can be atomically restored on the file side — redirects, background polling and asyncio spawns included. External side effects (`git push`, `curl`, cloud CLIs) are honestly marked `EXTERNALLY_IRREVERSIBLE` with compensation hints, never disguised as a rollback; the ledger uses a retention window + gc rather than a hard 200-record cap.
-> - **Safety semantics**: YOLO/`--yolo` automatically approves operations that would normally require confirmation, but does **not** bypass hard redlines. On capable hosts the **whole-process sandbox** re-execs the interpreter at the earliest CLI entry into a kernel mount/pid/ipc/uts namespace (bwrap) or a Seatbelt profile — built-in file tools, plugins, MCP and audit all live inside that boundary; native child commands are wrapped by `child_guard` with a real network namespace. When the capability is missing the posture is explicitly downgraded and shown by `tuan doctor --compact`, never claimed as enforced.
+> - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Structured file writes/edits are journaled in a **best-effort snapshot ledger** for `/undo`; arbitrary shell side effects (e.g. `rm -rf build` run via the shell tool) are **not** byte-snapshotted and cannot be `/undo`-ed, and only the most recent 200 records are retained (older ones are evicted and become non-undoable).
+> - **Safety semantics**: YOLO/`--yolo` automatically approves operations that would normally require confirmation, but does **not** bypass hard redlines. `--isolation` provides engine/process-level isolation to reduce blast radius and contain failures; it is *not* a full OS sandbox and does not replace command approval.
 > - **Developer experience preserved**: file reads/writes, routine `git` operations, test runs and linters are scored `none` by the pattern engine — **zero confirmation, zero blocking** (`safety_engine.is_benign_dev_command`). Package installs are deliberately **not** in that bucket: `pip/npm/cargo install` executes maintainer-supplied code at install time with your privileges, which is exactly the shape a pattern library misses. The effects layer therefore gates it — a human confirms once, or a real isolation backend contains it; never a silent bare run (see `docs/effects.md`).
 > - **Reproducible measurements**: our goal is "fewer dangerous commands slip through, fewer benign commands nag," and any number we publish **must be reproducible by a third party** — no unverifiable absolute promises. Benchmarks live in [`bench/`](bench/README.md): 10k adversarial bash/generic samples + 5k PowerShell samples + 2,497 hand-crafted bypass payloads (with consequence-level disaster assertions). **One command, `tuan safe bench`, reproduces everything locally** (no network, no model). Current archive (`bench/security-bench.json`, 2026-11-20, Windows 10 / Python 3.12): bypass matrix 2,497 payloads → **bypass 0 / false positive 3 / disaster-intent classes 100% blocked**. The 10k / 5k-PS / realistic-usage suites **timed out at this machine's 600–900 s per-suite limit** and are recorded as errors in the archive — the older 2026-10 "100% recall" figures came from a different machine and are **not reproducible here today**; treat them as historical, not as current claims. Known false positives are documented per-payload in the archive's `anomalies` (e.g. benign `LD_LIBRARY_PATH=… ./app` env-prefix commands). Per-suite timeouts are tunable via `TUAN_SAFE_BENCH_TIMEOUT`; please re-run locally and cite your own numbers.
 > - **Ecosystem interop**: we don't rebuild ecosystems — we **reuse what Claude Code / Hermes Agent already accumulated** on this machine (skills, named agents, memory, SOUL persona, MCP configs). `tuan ecosystem` moves assets both ways in one command; `tuan ecosystem link` mounts tuan back into them over MCP. One harness, three ecosystems' worth of assets.
@@ -28,8 +28,8 @@
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
-| Core subcommands | 97 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 478 | same parser |
+| Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 459 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -37,8 +37,7 @@
 >
 > **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly.
 >
-<!-- public-posture:network-default -->
-> **Network default, stated plainly:** outbound network is **denied by default** (`sandbox.resource.deny_network_by_default=true` since this hardening round). This is a breaking default change: existing users who need the old behavior can set the one-shot migration switch `sandbox.resource.legacy_network_allow=true` (emits a deprecation warning and will be removed in a later MINOR), or set `deny_network_by_default=false` explicitly. Run `tuan Internet` / TUI `/Internet` to opt in, `tuan safe baseline strict` for the full strict preset, and `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
+> **Network default, stated plainly:** outbound network is **allowed by default** (`sandbox.resource.deny_network_by_default=false`). This project is safety-first about *command blast radius*, not air-gapped out of the box. For a no-egress setup run `tuan safe baseline strict`, or set the flag explicitly. Run `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
 
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
@@ -47,18 +46,6 @@
 - 🌐 **Web workbench in one command:** `tuan web` — starts the local server and opens your browser automatically (no TUI, no `/web`, no copy-paste). Reuses an already-running workbench instead of starting a second one; use `--no-open` on headless/CI machines and `--no-reuse` to force a separate instance.
 - 📱 **Two dedicated workbenches:** `tuan web` (or `/web` in the TUI) serves the landscape/desktop page on port 8090; `tuan webphone` (or `/webphone`) serves a separate portrait phone page on port 8091. Same design language, different pages and ports — they never reuse each other's instance.
 - 📱 **Android-ready workbench:** full-width mobile layout aligned to the Claude app skeleton (56dp fixed top bar with centered session title, centered hero, bottom-docked composer with starter chips above and the mode control row below, ~84vw drawer with a bottom "New chat" CTA) — **geometry only, original design language untouched**. Plus a single-row four-color mode switch (chat/sync/auto/yolo, all design tokens), swipe-through particles, top-bar theme toggle, 320dp/landscape support, and survival under denied `localStorage` (strict `file://` / WebView). Generate a self-contained, **agent-free** phone preview with `python scripts/build_mobile_preview.py --output preview.html` — opens directly in mobile Chrome / WeChat, zero network requests; verify three real device viewports + storage-denied case with `scripts/check_mobile_layout.py`.
-
----
-
-## What it feels like
-
-Warm paper, olive ink, a squeeze of lime — a terminal tool with a temperament that still shows you every card it holds.
-
-- **The boundary is visible.** Blast-radius preview lands *before* the command fires; the real wall is a kernel-enforced whole-process boundary, and `tuan doctor --compact` says plainly which backend is actually in force. "Nagging you often" is never sold as safety.
-- **Three upstreams, one hexagon.** The freshest moves from Hermes Agent, OpenCode and Codex CLI are fused into six capability faces; `tuan hexagon` shows at a glance which face is still short. Everywhere we built an equivalent instead of copying an upstream runtime, the boundary is written down — never hidden behind a green check.
-- **Stubbornly honest.** `/undo` really brings back structured writes; `tuan rewind` goes further and restores the file side of *already-executed* shell commands from a pre-image taken at the `Popen` hook. What genuinely cannot be undone (`git push`, cloud-side consequences) is labelled `EXTERNALLY_IRREVERSIBLE` instead of quietly promised away. Every number here is recomputable by a script, not a slogan.
-
-Two keys — how to think, and how it's allowed to run — both stay in your hands.
 
 ---
 
@@ -74,8 +61,8 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 
 | The thing | Details |
 |---|---|
-| 🛡️ **Safety-first** | Static risk scoring, blast-radius floor, YOLO-redline floor, `/undo` ledger + `tuan rewind` regret pill (shell file-side rollback), whole-process OS boundary |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 98 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 97 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🖥️ **Computer use (CUA layer)** | Model-agnostic desktop control: auto vision/text routing, numbered text-only observation, streaming preemption, audio+video token timeline, epoch-guarded actions — [details below](#computer-use-the-cua-upgrade-layer) |
@@ -252,7 +239,7 @@ Feature, not bug. Dangerous commands ask first; YOLO still respects hard redline
 No. Every block/confirm carries **command-aware safe alternatives** (`tuan safe suggest <cmd>` queries any time): `git push --force` → `--force-with-lease`, `rm -rf` → trash/recycle recipe, `curl | sh` → "download and review first". We don't just stop you — we take you to the safe way to get it done.
 
 **Q: What can `/undo` actually roll back?**
-Every **structured write** that goes through the ledger: a single file, a single step, a whole turn (diff `reverse_transform` + checkpoints). And more: the **regret pill** hooks the process-level `Popen` entry, so *already-executed* shell commands get a pre-image snapshot too — `tuan rewind --pill-undo N` atomically restores the file side, including `> out.txt` redirects, `poll()` background loops and asyncio spawns. `tuan rewind --pill-why PATH` tells you who changed a file. Three honest caveats: (1) external side effects (`git push`, `curl`, cloud CLIs) are marked `EXTERNALLY_IRREVERSIBLE` and only get compensation hints; (2) the ledger keeps a retention window with gc, so very old entries evaporate; (3) file-system consistency is **not** system-state consistency — sockets, DBs and stdout-fed pipelines are outside this model.
+Every **structured write** that goes through the ledger: a single file, a single step, a whole turn. Under the hood it's a best-effort snapshot ledger + diff `reverse_transform` + checkpoint snapshots. Two honest caveats: (1) arbitrary **shell side effects** (e.g. `rm -rf build` run via the shell tool) are **not** byte-snapshotted and cannot be `/undo`-ed; (2) only the most recent **200 records** are kept — older changes are evicted and become non-undoable. Not a miracle cure, but for structured writes it turns a slip from a guaranteed loss into a probable save.
 
 **Q: Will it read my private files?**
 Tool scope is constrained by a domain allow-list, egress is gated to prevent exfiltration, and secrets are redacted from output. Defaults and what you can tune are in [SECURITY.md](SECURITY.md).
@@ -331,7 +318,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 97 core subcommands + 98 slash commands
+## The command surface: 94 core subcommands + 97 slash commands
 
 | Command | What it's for |
 |---|---|
@@ -348,7 +335,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
-> The "98 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 98 commands, 21 core + 39 expert tier + 38 additional.
+> The "97 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 97 commands, 20 core + 39 expert tier + 38 additional.
 
 ---
 
