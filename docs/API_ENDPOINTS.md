@@ -7,7 +7,7 @@
 
 - API 版本: `v1` (响应头 `X-Tuan-API-Version`)
 - 契约格式版本: `1`
-- 端点总数: **115**
+- 端点总数: **124**
 - 探测端点: `GET /api/meta`
 
 所有 `/api/*` 响应统一携带 `X-Tuan-API-Version`、`X-Tuan-Contract` 与
@@ -17,7 +17,7 @@
 未知端点返回 JSON 404 而非 HTML。已登记弃用的端点额外带
 `X-Tuan-Deprecated` 与 `X-Tuan-Deprecation-Window` 头。
 
-## GET (65)
+## GET (69)
 
 | 路径 |
 | --- |
@@ -30,6 +30,10 @@
 | `/api/codeanim/status` |
 | `/api/config` |
 | `/api/context` |
+| `/api/cua/caps` |
+| `/api/cua/observe` |
+| `/api/cua/status` |
+| `/api/cua/timeline` |
 | `/api/diff` |
 | `/api/experts/registry` |
 | `/api/file` |
@@ -87,7 +91,7 @@
 | `/api/teamgroup/snapshot` |
 | `/api/trust` |
 
-## POST (47)
+## POST (52)
 
 | 路径 |
 | --- |
@@ -103,6 +107,11 @@
 | `/api/config/apikey` |
 | `/api/config/model` |
 | `/api/config/set` |
+| `/api/cua/act` |
+| `/api/cua/mode` |
+| `/api/cua/policy` |
+| `/api/cua/resume` |
+| `/api/cua/stop` |
 | `/api/dispatch` |
 | `/api/graph/run` |
 | `/api/graph/save` |

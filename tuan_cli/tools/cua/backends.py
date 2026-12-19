@@ -136,8 +136,10 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
     )
     a = CuaAgent(**params)
     a.video_pipeline = kw.get("video_pipeline") or make_video_pipeline(cfg)
-    a.audio_stream = __import__('cua.audio_token', fromlist=['AudioTokenStream']).AudioTokenStream()
-    a.aligner = __import__('cua.audio_token', fromlist=['AudioVideoAligner']).AudioVideoAligner()
+    # 相对导入, 不依赖把 tuan_cli/tools 塞进 sys.path (wheel 安装后的真实形态)
+    from .audio_token import AudioTokenStream, AudioVideoAligner
+    a.audio_stream = AudioTokenStream()
+    a.aligner = AudioVideoAligner()
     from .audio_input_gateway import attach as _attach_gateway
     _attach_gateway(a)
     from .temporal_reasoner import TemporalReasoner

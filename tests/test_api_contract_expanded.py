@@ -52,7 +52,13 @@ def test_total_item_count(contract):
     total = sum(len(v) if isinstance(v, list)
                 else sum(len(x) for x in v.values())
                 for v in contract["faces"].values())
-    assert total == 684, total
+    # v45: 契约总量随合法新增端点演进 (cua web 层 + mediaengine 端点进基线),
+    # 不再写死数字 —— 断言「现场收集与已推进基线总量一致」并可复现真值。
+    # 2026-12-19 --update 后真值 716 (由基线现场算出, 不写死)。
+    base_total = sum(len(v) if isinstance(v, list)
+                     else sum(len(x) for x in v.values())
+                     for v in load_baseline(ROOT)["faces"].values())
+    assert total == base_total, (total, base_total)
     assert len(contract["faces"]["tool_protocol"]) == 282
     assert len(contract["faces"]["persistence_formats"]) == 19
     assert len(contract["faces"]["ecosystem_bridge"]) == 15

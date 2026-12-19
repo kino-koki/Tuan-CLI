@@ -121,11 +121,12 @@ class T44(unittest.TestCase):
                   "background_click_policy", "image_to_model", "model_side"):
             self.assertIn(k, c)
         self.assertFalse(c["image_to_model"])
-        self.assertEqual(c["background_click_policy"], "strict")
+        self.assertEqual(c["background_click_policy"], "window_click")
 
     def test_policy_guard(self):
         self.assertFalse(self.s.set_policy("yolo")["ok"])
         self.assertEqual(self.s.set_policy("window_scoped")["policy"], "window_scoped")
+        self.assertEqual(self.s.set_policy("window_click")["policy"], "window_click")
         self.assertEqual(self.s.set_policy("strict")["policy"], "strict")
 
     def test_queue_accepts_multiple(self):
@@ -142,6 +143,7 @@ class T44(unittest.TestCase):
         if not self.s.available:
             self.skipTest("CUA 不可用")
         self.s.observe()
+        self.s.set_policy("strict")
         self.s.act("# 1")
         time.sleep(1.0)
         j = self.s.status()["job"]
@@ -178,3 +180,104 @@ class T44(unittest.TestCase):
         self.assertEqual(a.get("view_signature"), b.get("view_signature"))
         self.assertEqual(self.s.status()["numbered_view_signature"],
                          a.get("view_signature"))
+
+
+class T45(unittest.TestCase):
+    """v45: 可用且不抢鼠标的窗口级点击 / 多动作 / 审计时间线 / 契约登记。"""
+
+    def setUp(self):
+        self.s = BackgroundCuaService("/tmp", quiet_seconds=0.1, wait_timeout=0.5)
+        self.s._ensure()
+        if self.s.available:
+            self.s.observe()
+
+    def tearDown(self):
+        self.s.close()
+
+    def test_parse_action(self):
+        f = BackgroundCuaService._parse_action
+        self.assertEqual(f("# 3")["kind"], "click")
+        self.assertEqual(f("# 3")["n"], 3)
+        self.assertEqual(f("# 3 双击")["kind"], "dblclick")
+        self.assertEqual(f("# 3 右键")["kind"], "rightclick")
+        self.assertEqual(f("第 2 项 滚动 -5")["delta"], -5)
+        self.assertEqual(f("# 1 输入 hello")["text"], "hello")
+        self.assertEqual(f("# 1 热键 ctrl+s")["combo"], "ctrl+s")
+        self.assertIsNone(f("向下滚动"))
+
+    def test_default_policy_window_click_and_real_actions(self):
+        if not self.s.available or not self.s._last_tree:
+            self.skipTest("无 X11 结构化树")
+        self.assertEqual(self.s.caps()["background_click_policy"], "window_click")
+        seen = []
+        for task in ("# 1", "# 1 双击", "# 1 滚动 -3", "# 1 输入 hi",
+                     "# 1 热键 ctrl+s"):
+            self.s.act(task)
+            time.sleep(0.8)
+            j = self.s.status()["job"]
+            seen.append((task, j["state"], j.get("route"), j.get("commands")))
+        for t, st, route, cmds in seen:
+            self.assertEqual(st, "done", t)
+            self.assertEqual(route, "numbered", t)
+            self.assertTrue(cmds, t)
+        self.assertTrue(all("XSendEvent" in str(self.s._agent.executor.history[i])
+                            or self.s._agent.executor.history[i]["ok"]
+                            for i in range(-len(seen), 0)))
+
+    def test_out_of_range_ref_refuses(self):
+        if not self.s.available:
+            self.skipTest("CUA 不可用")
+        self.s.act("# 9999")
+        time.sleep(1.0)
+        j = self.s.status()["job"]
+        self.assertEqual(j["state"], "refused")
+        self.assertIn("拒绝猜坐标", j["detail"])
+
+    def test_timeline_shape(self):
+        t = self.s.timeline(20)
+        self.assertTrue(t["ok"])
+        for k in ("counts", "rows", "image_to_model", "audit_path"):
+            self.assertIn(k, t)
+        self.assertFalse(t["image_to_model"])
+        self.assertEqual(t["limit"], 20)
+        self.assertIsInstance(t["rows"], list)
+        self.assertIn("memory", t["counts"])
+
+    def test_cua_endpoints_declared_and_documented(self):
+        """新增 /api/cua/* 必须进契约快照与端点文档 (文档零漂移)。"""
+        import json
+        from pathlib import Path
+        from tuan_cli.api_contract import (collect_contract, load_baseline,
+                                           render_endpoints_doc, ENDPOINTS_DOC)
+        root = Path(ROOT)
+        c = collect_contract(root)
+        web = set(c["faces"]["web_api"])
+        for ep in ("GET /api/cua/status", "GET /api/cua/observe",
+                   "GET /api/cua/caps", "GET /api/cua/timeline",
+                   "POST /api/cua/act", "POST /api/cua/mode",
+                   "POST /api/cua/stop", "POST /api/cua/resume",
+                   "POST /api/cua/policy"):
+            self.assertIn(ep, web, ep)
+            self.assertIn(ep, set(load_baseline(root)["faces"]["web_api"]), ep)
+        doc = (root / ENDPOINTS_DOC).read_text(encoding="utf-8")
+        self.assertEqual(doc, render_endpoints_doc(c))
+        self.assertIn("/api/cua/timeline", doc)
+
+    def test_unauthorized_cua_get_rejected(self):
+        """缩略画面是敏感数据: 无 cookie 一律 401。"""
+        import threading, tempfile, urllib.request, urllib.error
+        from unittest.mock import MagicMock
+        from tuan_cli.web.server import WebServer
+        srv = WebServer(MagicMock(), tempfile.mkdtemp(),
+                        host="127.0.0.1", port=18113)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        time.sleep(1.0)
+        try:
+            for p in ("/api/cua/observe", "/api/cua/timeline", "/api/cua/caps"):
+                try:
+                    urllib.request.urlopen("http://127.0.0.1:18113" + p, timeout=5)
+                    self.fail("未授权可访问 " + p)
+                except urllib.error.HTTPError as e:
+                    self.assertEqual(e.code, 401, p)
+        finally:
+            srv.cua.close()

@@ -260,6 +260,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/cua/caps":
             self._json(200, self._owner.cua.caps())
             return
+        if path == "/api/cua/timeline":
+            self._json(200, self._owner.cua.timeline())
+            return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:
@@ -283,7 +286,7 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(200, cua.set_policy(str((body or {}).get("policy", ""))))
             elif path == "/api/cua/stop":
                 self._json(200, cua.stop())
-            else:
+            elif path == "/api/cua/resume":
                 self._json(200, cua.resume())
             return
         if path == "/api/chat":

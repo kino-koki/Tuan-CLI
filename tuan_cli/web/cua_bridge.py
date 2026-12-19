@@ -56,6 +56,12 @@ def _mask_b64(png: bytes, width: int = THUMB_WIDTH) -> str:
         return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
+class _ExecLike:
+    """窗口级后台动作的结果载体 (与 ExecResult 同字段, 不引入 cua 模块依赖)。"""
+    def __init__(self, ok: bool, detail: str, mode: str) -> None:
+        self.ok, self.detail, self.mode = ok, detail, mode
+
+
 def _cmd_str(c: Any) -> str:
     """Command 对象 / 字符串统一成可 JSON 序列化的行文本。"""
     if isinstance(c, str):
@@ -100,8 +106,11 @@ class BackgroundCuaService:
         self._audit_path = os.path.join(workspace or ".", ".tuan", "cua_events.jsonl")
         # v44: 后台点击策略。strict=无元素级后端时拒绝(绝不静默降级为全局坐标
         # 点击抢鼠标); window_scoped=显式开启后用 XSendEvent 窗口级按键, 不移动全局指针。
-        self.background_click_policy = "strict"
-        self._job_seq = 0   # 单调递增, 杜绝同毫秒 job_id 碰撞
+        # v45 默认: window_click = XSendEvent 窗口级点击, 不移动全局指针/焦点,
+        # 让「可视操作」真正可点; strict 仍可显式切回 (无元素后端时拒绝)。
+        self.background_click_policy = "window_click"
+        self._job_seq = 0
+        self._pending_action: Dict[str, Any] = {}   # 编号直达 → _ax_click 的动作上下文   # 单调递增, 杜绝同毫秒 job_id 碰撞
 
     # ------------------------------------------------------------ 生命周期
     def _ensure(self) -> bool:
@@ -293,63 +302,140 @@ class BackgroundCuaService:
     def _ax_click(self, label: str) -> str:
         """Executor 的后台点击入口: 不移动全局指针, 不抢焦点。
 
-        strict 下无元素级无障碍后端时**明确拒绝**, 由 Executor 返回失败,
-        绝不走它内置的「[降级坐标]」分支 (那会注入全局鼠标、打扰用户)。
-        window_scoped 经用户显式开启后, 用 xdotool key --window 发
-        XSendEvent 窗口级按键 (不经过焦点/指针), 并如实标注范围。
+        三态策略 (v45):
+          * ``strict``: 无元素级无障碍后端时抛错, 绝不降级为全局坐标点击;
+          * ``window_scoped``: 向目标 X11 窗口发 Return (XSendEvent 按键);
+          * ``window_click`` (默认): 按动作上下文向目标窗口发局部坐标按钮/
+            滚轮/文本/组合键事件, 全程 ``xdotool --window`` = XSendEvent,
+            不移动全局指针、不改焦点 —— 可视操作真正可点且不打扰用户。
+
+        动作上下文由 ``_numbered_click`` 在执行器调用前写入 ``_pending_action``
+        (单 worker 串行, 无并发覆盖), 用完即清。
         """
         import re as _re
         m = _re.search(r"\(?\s*(-?\d+)\s*,\s*(-?\d+)\s*\)?", str(label))
         x = y = None
         if m:
             x, y = int(m.group(1)), int(m.group(2))
-        wid = ""
+        wid, box = "", {}
         for node in self._last_tree:
-            box = node.get("box") or {}
-            if not box: continue
+            b = node.get("box") or {}
+            if not b: continue
             if (x is not None and y is not None
-                    and box.get("x", 0) <= x <= box.get("x", 0) + box.get("w", 0)
-                    and box.get("y", 0) <= y <= box.get("y", 0) + box.get("h", 0)):
-                # x11_native_tree 直接给 id; 其他树可从 "x11:<id>" 解析
+                    and b.get("x", 0) <= x <= b.get("x", 0) + b.get("w", 0)
+                    and b.get("y", 0) <= y <= b.get("y", 0) + b.get("h", 0)):
                 wid = str(node.get("id") or "")
                 if not wid or not wid.isdigit():
                     mm = _re.search(r"x11:(\d+)", str(node.get("name") or ""))
                     wid = mm.group(1) if mm else ""
+                box = b
                 break
-        if self.background_click_policy != "window_scoped":
+        policy = self.background_click_policy
+        if policy == "strict":
             raise RuntimeError(
                 "strict_background: 无元素级无障碍后端, 拒绝静默降级为全局坐标点击 "
-                "(可用 /api/cua/policy 显式切 window_scoped)")
+                "(可用 /api/cua/policy 切 window_click / window_scoped)")
         if not wid:
-            raise RuntimeError("window_scoped: 未找到目标 X11 窗口, 拒绝猜测")
+            raise RuntimeError(policy + ": 未找到目标 X11 窗口, 拒绝猜测")
         if not shutil.which("xdotool"):
-            raise RuntimeError("window_scoped: xdotool 不可用")
-        p = subprocess.run(["xdotool", "key", "--window", wid, "Return"],
-                           capture_output=True, timeout=3.0)
+            raise RuntimeError(policy + ": xdotool 不可用")
+        if policy == "window_scoped":
+            p = subprocess.run(["xdotool", "key", "--window", wid, "Return"],
+                               capture_output=True, timeout=3.0)
+            if p.returncode != 0:
+                raise RuntimeError("window_scoped: XSendEvent 失败")
+            return f"window_scoped:key_to_x11:{wid} (XSendEvent, 未移动全局指针)"
+        act = dict(self._pending_action or {})
+        self._pending_action = {}
+        kind = str(act.get("kind") or "click")
+        lx = max(0, (x if x is not None else 0) - int(box.get("x", 0)))
+        ly = max(0, (y if y is not None else 0) - int(box.get("y", 0)))
+        args: List[str] = []
+        if kind in ("click", "dblclick", "rightclick"):
+            args = ["mousemove", "--window", wid, str(lx), str(ly),
+                    "click", "--window", wid,
+                    "3" if kind == "rightclick" else "1"]
+            if kind == "dblclick":
+                # 插到 "click" 之后: xdotool 的 --repeat/--delay 属于该子命令
+                args[6:6] = ["--repeat", "2", "--delay", "120"]
+        elif kind == "scroll":
+            d = int(act.get("delta") or -3)
+            btn = "5" if d < 0 else "4"
+            args = ["click", "--window", wid, "--repeat",
+                    str(min(abs(d), 10)), "--delay", "60", btn]
+        elif kind == "type":
+            args = ["type", "--window", wid, "--clearmodifiers",
+                    "--delay", "12", str(act.get("text") or "")]
+        elif kind == "hotkey":
+            args = ["key", "--window", wid, str(act.get("combo") or "Return")]
+        else:
+            raise RuntimeError("window_click: 未知动作 " + kind)
+        try:
+            p = subprocess.run(["xdotool"] + args, capture_output=True, timeout=5.0)
+        except Exception as ex:  # noqa: BLE001
+            raise RuntimeError("window_click: xdotool 调用失败 " + repr(ex))
         if p.returncode != 0:
-            raise RuntimeError("window_scoped: XSendEvent 失败")
-        return f"window_scoped:key_to_x11:{wid} (XSendEvent, 未移动全局指针)"
+            raise RuntimeError("window_click: XSendEvent 失败 " +
+                               p.stderr.decode("utf-8", "ignore")[:120])
+        return (f"window_click:{kind}:x11:{wid}@({lx},{ly}) "
+                "(XSendEvent, 未移动全局指针/焦点; 应用是否接受由目标窗口决定)")
 
     def set_policy(self, policy: str) -> dict:
-        if policy not in ("strict", "window_scoped"):
-            return {"ok": False, "error": "policy 必须是 strict 或 window_scoped"}
+        if policy not in ("strict", "window_scoped", "window_click"):
+            return {"ok": False, "error": "policy 必须是 strict / window_scoped / window_click"}
         self.background_click_policy = policy
         self._record("set_policy", {"policy": policy})
         return {"ok": True, "policy": policy}
 
     # ------------------------------------------------------------ 编号直达
-    def _numbered_click(self, task: str) -> Optional[dict]:
-        """面板点编号 → 真坐标 → 既有安全闸门 → background 执行器。
+    @staticmethod
+    def _parse_action(task: str) -> Optional[dict]:
+        """从编号任务里解析动作 (缺省 click)。全部动作都必须最终走安全闸门。
 
-        这是「可视操作」从「能看」到「能点」的真接线：不经过模型、
-        不送任何图像，且拒绝在观测不足时猜坐标 (与 CUA 文本路线同口径)。
-        返回 None 表示这不是编号任务, 交给常规 handle() 处理。
+        支持: "#N", "#N 双击/右键/滚动/输入/热键", 及英文 dblclick/rightclick/
+        scroll/type/hotkey；参数用引号或裸词。
         """
         import re
         m = re.search(r"#\s*(\d+)", task) or re.search(r"第\s*(\d+)\s*项", task)
         if not m:
             return None
         n = int(m.group(1))
+        rest = task[m.end():].strip()
+        kinds = (("双击", "dblclick"), ("右键", "rightclick"),
+                 ("滚动", "scroll"), ("输入", "type"), ("热键", "hotkey"),
+                 ("dblclick", "dblclick"), ("rightclick", "rightclick"),
+                 ("scroll", "scroll"), ("type", "type"), ("hotkey", "hotkey"),
+                 ("点击", "click"), ("click", "click"))
+        kind = "click"
+        for token, k in kinds:
+            if rest.startswith(token):
+                kind = k
+                rest = rest[len(token):].strip()
+                break
+        out: Dict[str, Any] = {"n": n, "kind": kind}
+        val = rest.strip().strip('"').strip()
+        if kind == "scroll":
+            try:
+                out["delta"] = max(-10, min(10, int(val or -3)))
+            except ValueError:
+                out["delta"] = -3
+        elif kind == "type":
+            out["text"] = val[:160]
+        elif kind == "hotkey":
+            out["combo"] = (val or "Return")[:60]
+        return out
+
+    def _numbered_click(self, task: str, action: Optional[dict] = None) -> Optional[dict]:
+        """面板点编号 → 真坐标 → 既有安全闸门 → background 执行器。
+
+        这是「可视操作」从「能看」到「能点」的真接线：不经过模型、
+        不送任何图像，且拒绝在观测不足时猜坐标 (与 CUA 文本路线同口径)。
+        返回 None 表示这不是编号任务, 交给常规 handle() 处理。
+        """
+        act = action or self._parse_action(task)
+        if act is None:
+            return None
+        n, kind = int(act.get("n") or 1), str(act.get("kind") or "click")
         tree = self._last_tree
         if not tree:
             try:
@@ -359,28 +445,106 @@ class BackgroundCuaService:
         try:
             from ..tools.cua.perception import Observation
             from ..tools.cua.text_observation import TextualObservation, TextLocator
+            from ..tools.cua.protocol import Command
             view = TextualObservation.from_observation(Observation(None, ax_tree=tree))
-            locator = TextLocator(view)
-            cmd = locator.click_command(f"#{n}")
+            cmd0 = TextLocator(view).click_command(f"#{n}")
         except Exception as ex:  # noqa: BLE001
             return {"ok": False, "reason": "locator_failed:" + repr(ex)}
-        if cmd is None:
+        if cmd0 is None:
             return {"ok": False, "reason": "insufficient_observation:ref_unresolvable",
                     "detail": f"#{n} 无法在当前编号视图中解析, 拒绝猜坐标",
                     "nodes": len(self._last_tree)}
+        x, y = cmd0.args.get("x"), cmd0.args.get("y")
+        args: Dict[str, Any] = {"x": x, "y": y}
+        if kind == "scroll":
+            args = {"delta": act.get("delta", -3)}
+        elif kind == "type":
+            args = {"text": act.get("text", "")}
+        elif kind == "hotkey":
+            args = {"combo": act.get("combo", "Return")}
+        cmd = Command(kind, args)
         ep = self._controller.epoch() if self._controller is not None else 0
         dec = self._agent.gate.check(cmd, ep, self._agent.executor.mode)
         if not dec.allowed:
             return {"ok": False, "reason": "gate_denied:" + dec.reason,
                     "alternative": dec.alternative, "risk": dec.risk}
         try:
-            r = self._agent.executor.execute(cmd, ep, self._controller)
+            # 关键: 只有 click/dblclick/rightclick 会被 Executor 路由到 ax_click;
+            # scroll/type/hotkey 若交给它就会落到 PlatformExecutor 注入**全局键鼠**,
+            # 违反不打扰约束。background 模式统一由 _ax_click 发窗口级 XSendEvent,
+            # 安全闸门/epoch 守卫/executor.history 仍逐一复现, 不绕过审计。
+            if self._agent.executor.mode == "background":
+                self._pending_action = dict(act)
+                detail = self._ax_click(f"({x},{y})")
+                self._agent.executor.history.append({
+                    "epoch": ep, "cmd": cmd.to_line(), "ok": True,
+                    "skipped": False, "mode": "background"})
+                r = _ExecLike(True, "[后台无障碍] " + detail, "background")
+            else:
+                r = self._agent.executor.execute(cmd, ep, self._controller)
         except Exception as ex:  # noqa: BLE001
+            self._pending_action = {}
+            # 拒绝/失败也是动作: 如实记入执行器历史, 审计时间线不丢负例
+            try:
+                self._agent.executor.history.append({
+                    "epoch": ep, "cmd": cmd.to_line(), "ok": False,
+                    "skipped": False, "mode": self._agent.executor.mode,
+                    "error": repr(ex)})
+            except Exception:  # noqa: BLE001
+                pass
             return {"ok": False, "reason": "exec_failed:" + repr(ex)}
-        return {"ok": bool(r.ok), "reason": r.detail,
+        finally:
+            self._pending_action = {}
+        return {"ok": bool(r.ok), "reason": r.detail, "kind": kind,
                 "path": "numbered_route", "commands": [_cmd_str(cmd)],
                 "mode": r.mode, "view_signature": self._last_view_sig,
                 "image_to_model": False, "risk": dec.risk}
+
+    def timeline(self, limit: int = 80) -> dict:
+        """审计时间线: 内存事件 + 落盘 jsonl + 安全闸门审计 + 执行器历史。
+
+        四个来源都如实给出, 不合并成一个"看起来全"的假流; 每项带 source。
+        """
+        import json as _j
+        n = max(1, min(500, int(limit)))
+        rows: List[dict] = []
+        with self._lock:
+            for e in self._events[-n:]:
+                rows.append({"source": "memory", **e})
+        disk = 0
+        try:
+            if os.path.isfile(self._audit_path):
+                with open(self._audit_path, "r", encoding="utf-8") as f:
+                    lines = f.readlines()[-n:]
+                for line in lines:
+                    try:
+                        rows.append({"source": "disk", **_j.loads(line)})
+                    except Exception:  # noqa: BLE001
+                        continue
+                disk = len(lines)
+        except Exception as ex:  # noqa: BLE001
+            rows.append({"source": "disk", "error": repr(ex)})
+        gate_rows: List[dict] = []
+        exec_rows: List[dict] = []
+        if self.available:
+            try:
+                gate_rows = [dict(x) for x in self._agent.gate.export()][-n:]
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                exec_rows = [dict(x) for x in self._agent.executor.history][-n:]
+            except Exception:  # noqa: BLE001
+                pass
+        for x in gate_rows:
+            rows.append({"source": "gate", **x})
+        for x in exec_rows:
+            rows.append({"source": "executor", **x})
+        return {"ok": True, "limit": n, "counts": {
+                    "memory": len(self._events), "disk_lines": disk,
+                    "gate": len(gate_rows), "executor": len(exec_rows),
+                    "rows": len(rows)},
+                "rows": rows, "image_to_model": False,
+                "audit_path": self._audit_path}
 
     def caps(self) -> dict:
         """能力/契约摘要, 供面板显示真实状态, 不谎称具备模型侧能力。"""
@@ -466,8 +630,8 @@ class BackgroundCuaService:
             if direct is not None:
                 with self._lock:
                     self._job.update({"state": "done" if direct.get("ok") else "refused",
-                                      "detail": str(direct.get("reason")
-                                                    or direct.get("detail") or "")[:400],
+                                      "detail": str(direct.get("detail")
+                                                    or direct.get("reason") or "")[:400],
                                       "commands": direct.get("commands", []),
                                       "path": direct.get("path", ""),
                                       "route": "numbered",

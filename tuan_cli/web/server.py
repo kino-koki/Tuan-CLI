@@ -778,6 +778,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/cua/caps":
             self._json(200, self._owner.cua.caps())
             return
+        if path == "/api/cua/timeline":
+            self._json(200, self._owner.cua.timeline())
+            return
         if path == "/api/auth/status":
             # GitHub 登录状态: 从 Cookie 解析。未配置 client_id 时返回 auth_optional。
             self._json(200, {"ok": True, **self._owner._auth_status(self)})
@@ -1036,7 +1039,7 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(200, cua.set_policy(str((body or {}).get("policy", ""))))
             elif path == "/api/cua/stop":
                 self._json(200, cua.stop())
-            else:
+            elif path == "/api/cua/resume":
                 self._json(200, cua.resume())
             return
         # ============== 自研媒体引擎 (POST, 真提交) ==============

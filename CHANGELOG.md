@@ -768,6 +768,34 @@ Artifacts）。它会把输入框顶离屏幕底部，与本项目既有「贴�
     注入默认回调，未注入时返回可读 `not_configured` 降级结果而非抛错。
   - 新增 `tests/test_workflow_engine.py` 覆盖上述语义 (12 项)。
 
+### 新增 · Web 工作台可视操作 + 后台 CUA (v43–v45)
+- **v43**: `tuan_cli/web/cua_bridge.py` 的 `BackgroundCuaService` 把 CUA 接进
+  Web 工作台。默认 `background` 静默模式、前台模式需显式 `allow_foreground`、
+  指针监视让人即让位（epoch 作废在途动作）、任务等 quiet 期且用户持续活动
+  时零动作让位、独立线程不阻塞聊天、缩略画面只给人看不送模型。
+  `tuan_cli/web/_frontend_cua.py` 注入桌面/手机两页的「后台操作」面板；
+  新增 `/api/cua/{status,observe,act,mode,stop,resume}`。
+  修复上轮整合推送误删的 986 个文件与 52 个被降级文件。
+- **v44**: 编号观测从「只能看」变成真路由 — 同一 `view_signature` 快照 →
+  `TextLocator` → 安全闸门 → background 执行器；观测不足拒绝猜坐标。
+  默认 `strict` 后台点击策略拒绝静默降级为全局坐标点击；`window_scoped`
+  用 XSendEvent 窗口级按键。单 worker 任务队列、`/api/cua/caps`、
+  `/api/cua/policy`、事件落盘 `.tuan/cua_events.jsonl`。修复
+  `tui/common.py` `__all__` 幽灵导出导致 TUI 无法导入的既存缺陷。
+- **v45**: 默认策略改为 `window_click`（`xdotool --window` 的 XSendEvent
+  局部坐标按钮/滚轮/文本/组合键，不移动全局指针与焦点），让可视操作真正
+  可点；编号直达扩展 click/dblclick/rightclick/scroll/type/hotkey 六类动作，
+  非点击动作也统一走窗口级后台路径，避免落到 `PlatformExecutor` 注入全局键鼠。
+  新增 `/api/cua/timeline` 审计时间线（内存/落盘/闸门/执行器四来源）与前端
+  导出；`GET/POST /api/cua/*` 全部登记进 `bench/api-contract.json` 基线并
+  重生成 `docs/API_ENDPOINTS.md`（修复文档漂移、契约门禁 48 项全绿）。
+- **生产形态真实缺陷修复**: `tuan_cli/tools/cua/backends.py` 与
+  `continuous_vision.py` 原用 `__import__('cua.xxx')` 隐式要求
+  `tuan_cli/tools` 在 `sys.path`；wheel 安装形态下 `build_agent()` 会失败、
+  后台 CUA 整体不可用。改为显式相对导入后，仅 `PYTHONPATH=.` 即可真机跑通。
+  另修 `POST /api/cua/resume` 用 `else` 分支导致契约提取器收不到端点、
+  拒绝/失败动作未记入执行器历史（审计丢负例）。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

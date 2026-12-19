@@ -189,7 +189,7 @@ class SwitchDrill:
                 v for s in rep.steps for v in s["checks"].values())
             # 纯文本编号命令链路：切回 text_only 后跑一次真实转换
             ms.switch(agent, caps, cfg, model="drill-text", base_url=bad.base_url)
-            from cua.planner_providers import ScriptedPlanner
+            from .planner_providers import ScriptedPlanner
             agent.planner = ScriptedPlanner(["#2\n", "done\n"])
             r = agent.handle("按编号操作窗口")
             # dry-run 下执行器按设计跳过，但命令必须真实路由到执行器并留痕

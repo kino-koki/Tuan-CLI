@@ -77,12 +77,12 @@ class TextOnlyEvalHarness:
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _one(self, title: str, geom: str) -> TaskResult:
-        from cua import platform_backends as pb
-        from cua import desktop_eval as de
-        from cua import adaptive, adaptive_smoke as asm
-        from cua import text_observation as to
-        from cua.perception import Observation
-        from cua.planner_providers import ScriptedPlanner
+        from . import platform_backends as pb
+        from . import desktop_eval as de
+        from . import adaptive, adaptive_smoke as asm
+        from . import text_observation as to
+        from .perception import Observation
+        from .planner_providers import ScriptedPlanner
 
         de._cleanup_stray(); time.sleep(0.35)
         p = self._spawn(title, geom)

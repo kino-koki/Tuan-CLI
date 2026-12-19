@@ -255,12 +255,27 @@ to `.tuan/cua_events.jsonl`. A pointer-monitor degraded state, `job_id`
 collisions and a pre-existing `__all__` ghost-export crash in the TUI were fixed
 along the way. See
 [docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
+[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
+
+**The panel is now actually clickable without disturbing you.** The default
+`window_click` policy sends local-coordinate XSendEvent button/wheel/text/hotkey
+events via `xdotool --window` — global pointer and focus are never moved, and
+six numbered actions (click / dblclick / rightclick / scroll / type / hotkey)
+all pass the same safety gate (non-click actions no longer fall through to the
+global-input executor). `#9999` refuses rather than guessing coordinates.
+`/api/cua/timeline` exposes the four-source audit trail (memory / jsonl / gate /
+executor) and the panel can export it. All `/api/cua/*` endpoints are registered
+in the frozen contract baseline and `docs/API_ENDPOINTS.md`; the CUA package's
+implicit `sys.path` dependency was removed so `build_agent()` works in a normal
+wheel install, not just a source checkout. See
+[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md).
 
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
 [docs/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/CUA_UPGRADE_VIEW_CONSISTENCY.md),
 [docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md),
 [docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md),
+[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---

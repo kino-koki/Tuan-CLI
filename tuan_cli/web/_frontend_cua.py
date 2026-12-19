@@ -104,6 +104,17 @@ CUA_PANEL_HTML = r"""
     </div>
     <div class="tc-sec">
       <div class="tc-label">编号观测 <span class="tc-xy" id="tcObsInfo"></span></div>
+      <div class="tc-row">
+        <select class="tc-select" id="tcAction" title="点击编号项时执行的动作">
+          <option value="click">点击</option>
+          <option value="dblclick">双击</option>
+          <option value="rightclick">右键</option>
+          <option value="scroll">滚动</option>
+          <option value="type">输入</option>
+          <option value="hotkey">热键</option>
+        </select>
+        <input class="tc-in" id="tcArg" placeholder="动作参数(可选): -3 / 文本 / ctrl+s" style="min-width:120px;flex:1">
+      </div>
       <div class="tc-items" id="tcItems"></div>
     </div>
     <div class="tc-sec">
@@ -125,15 +136,17 @@ CUA_PANEL_HTML = r"""
       </div>
       <div class="tc-row">
         <select class="tc-select" id="tcPolicy" title="后台点击策略">
-          <option value="strict">strict · 无元素后端则拒绝（不抢鼠标）</option>
+          <option value="window_click">window_click · 窗口级点击（XSendEvent，不抢鼠标）</option>
+          <option value="strict">strict · 无元素后端则拒绝（最保守）</option>
           <option value="window_scoped">window_scoped · 窗口级按键（XSendEvent）</option>
         </select>
         <span class="tc-xy" id="tcQueue">队列 0</span>
       </div>
     </div>
     <div class="tc-sec">
-      <div class="tc-label">动作轨迹 / 事件</div>
+      <div class="tc-label">动作轨迹 / 事件 <button class="tc-btn" id="tcAudit" style="margin-left:auto">导出审计</button></div>
       <div class="tc-log" id="tcLog"></div>
+      <div class="tc-note" id="tcAuditInfo" style="margin-top:8px">审计时间线未加载</div>
     </div>
   </div>
 </aside>
@@ -186,9 +199,12 @@ CUA_PANEL_HTML = r"""
       xy.textContent=(it.x!=null&&it.y!=null)?('('+it.x+','+it.y+')'):'';
       b.appendChild(n);b.appendChild(nm);b.appendChild(xy);
       b.onclick=function(){
-        var t=$('tcTask');if(t)t.value='# '+it.n+' '+it.label;
-        log('编号 #'+it.n+' → 后台直达点击');
-        req('/api/cua/act',{method:'POST',body:{task:'# '+it.n}}).then(function(r){
+        var a=($('tcAction')||{}).value||'click',v=(($('tcArg')||{}).value||'').trim();
+        var words={dblclick:'双击',rightclick:'右键',scroll:'滚动',type:'输入',hotkey:'热键'};
+        var task='# '+it.n+(a!=='click'?(' '+(words[a]||a)+(v?' '+v:'')):'');
+        var t=$('tcTask');if(t)t.value=task+' '+it.label;
+        log('编号 #'+it.n+' → 后台直达 '+a+(v?' '+v:''));
+        req('/api/cua/act',{method:'POST',body:{task:task}}).then(function(r){
           log(r.ok?('已排队 '+(r.job_id||'')+' · 队列 '+r.queued):('拒绝: '+r.error));
           refresh();
         }).catch(function(e){log('编号下发失败 '+e)});
@@ -216,6 +232,12 @@ CUA_PANEL_HTML = r"""
           +' · 后台点击 '+(c.background_click_policy||'-')
           +' · 图像送模型 '+(c.image_to_model?'是':'否');
       }).catch(function(){});
+      var ai=$('tcAuditInfo');
+      if(ai)req('/api/cua/timeline').then(function(t){
+        var c=t.counts||{};ai.textContent='审计: 内存 '+(c.memory||0)+' · 落盘 '
+          +(c.disk_lines||0)+' · 闸门 '+(c.gate||0)+' · 执行器 '+(c.executor||0)
+          +' · 图像送模型 '+(t.image_to_model?'是':'否');
+      }).catch(function(){});
     }).catch(function(e){log('status 失败 '+e)});
     if(open){req('/api/cua/observe').then(renderObs).catch(function(e){log('observe 失败 '+e)})}
   }
@@ -226,6 +248,15 @@ CUA_PANEL_HTML = r"""
   fab.onclick=function(){toggle()};
   $('tcClose').onclick=function(){toggle(false)};
   $('tcRefresh').onclick=function(){refresh();log('已刷新观测')};
+  $('tcAudit').onclick=function(){
+    req('/api/cua/timeline').then(function(t){
+      var blob=new Blob([JSON.stringify(t,null,2)],{type:'application/json'});
+      var u=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=u;a.download='tuan-cua-audit.json';a.click();
+      setTimeout(function(){URL.revokeObjectURL(u)},2000);
+      log('审计已导出 · '+(t.counts?t.counts.rows:0)+' 项');
+    }).catch(function(e){log('审计导出失败 '+e)});
+  };
   $('tcRun').onclick=function(){
     var t=$('tcTask'),task=t?t.value.trim():'';
     if(!task){log('请先输入任务');return}
@@ -240,7 +271,7 @@ CUA_PANEL_HTML = r"""
     .then(function(){log('已恢复');refresh()})};
   $('tcPolicy').onchange=function(){
     var v=this.value;
-    if(v==='window_scoped'&&!confirm('窗口级按键会向目标窗口发送 XSendEvent 按键事件（不移动全局指针/不抢焦点）。确定开启？')){
+    if((v==='window_scoped'||v==='window_click')&&!confirm('该策略会向目标窗口发送 XSendEvent 事件（不移动全局指针/不抢焦点，应用是否接受由目标窗口决定）。确定开启？')){
       this.value='strict';return}
     req('/api/cua/policy',{method:'POST',body:{policy:v}})
       .then(function(r){log(r.ok?('后台点击策略 → '+r.policy):('拒绝: '+r.error));refresh()})
