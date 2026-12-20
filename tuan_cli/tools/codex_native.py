@@ -138,13 +138,15 @@ def codex_exec(ctx: ToolContext, prompt: str = "", model: str = "",
     danger-full-access; cd: 工作目录; worktree: 隔离 git worktree; ephemeral: 临时会话;
     image: 附加图片路径; config: key=value 配置覆盖; full_access: 危险全权 (绕过审批)。
     """
-    exe = _codex_exe()
-    if not exe:
-        return "[不可用] 未检测到 codex CLI (设置 TUAN_CODEX 或加入 PATH)。"
+    # v53: 参数校验前置于可执行文件探测 —— 无效输入在任何环境都给确定性
+    # 错误, 而不是先甩「没装 codex」 (校验分支不该依赖本机是否装了 CLI)。
     if not prompt.strip():
         return "[错误] 请提供 prompt (任务指令)。"
     if sandbox and sandbox not in _SANDBOX_MODES:
         return f"[错误] sandbox 仅支持: {', '.join(_SANDBOX_MODES)}。"
+    exe = _codex_exe()
+    if not exe:
+        return "[不可用] 未检测到 codex CLI (设置 TUAN_CODEX 或加入 PATH)。"
     args = [exe, "exec"]
     if model:
         args += ["--model", model]
@@ -186,11 +188,11 @@ def codex_resume(ctx: ToolContext, session_id: str = "", prompt: str = "",
 
     session_id: 会话 id; last: 取最近一次会话; prompt: 本轮追加指令。
     """
+    if not session_id and not last:
+        return "[错误] 请提供 session_id, 或置 last=true 取最近会话。"
     exe = _codex_exe()
     if not exe:
         return "[不可用] 未检测到 codex CLI。"
-    if not session_id and not last:
-        return "[错误] 请提供 session_id, 或置 last=true 取最近会话。"
     args = [exe, "exec", "resume"]
     if last:
         args.append("--last")
@@ -214,6 +216,8 @@ def codex_review(ctx: ToolContext, prompt: str = "", uncommitted: bool = False,
 
     uncommitted: 审查未提交改动; base: 相对基准分支; commit: 审查指定提交; title: 标题。
     """
+    if not (uncommitted or base or commit or title or prompt.strip()):
+        return "[错误] 请提供审查范围 (uncommitted/base/commit) 或 prompt。"
     exe = _codex_exe()
     if not exe:
         return "[不可用] 未检测到 codex CLI。"
@@ -228,8 +232,6 @@ def codex_review(ctx: ToolContext, prompt: str = "", uncommitted: bool = False,
         args += ["--title", title]
     if prompt.strip():
         args.append(prompt)
-    if len(args) == 2 and not prompt.strip():
-        return "[错误] 请提供审查范围 (uncommitted/base/commit) 或 prompt。"
     code, out = _run(args, timeout=timeout)
     out = _clean(out)
     return (out or f"(无输出, 退出码 {code})") + (f"\n[退出码 {code}]" if code else "")
@@ -243,12 +245,12 @@ def codex_apply(ctx: ToolContext, task_id: str,
 
     task_id: Codex agent 任务的 id (来自 exec/review 的产出)。
     """
-    exe = _codex_exe()
-    if not exe:
-        return "[不可用] 未检测到 codex CLI。"
     task_id = (task_id or "").strip()
     if not task_id:
         return "[错误] 请提供 task_id (agent 任务的 id)。"
+    exe = _codex_exe()
+    if not exe:
+        return "[不可用] 未检测到 codex CLI。"
     code, out = _run([exe, "apply", task_id], timeout=timeout)
     out = _clean(out)
     return (out or f"(已应用 {task_id}, 退出码 {code})") + (f"\n[退出码 {code}]" if code else "")
@@ -259,15 +261,15 @@ def codex_apply(ctx: ToolContext, task_id: str,
 def codex_mcp(ctx: ToolContext, action: str = "list", name: str = "",
               command: str = "", timeout: float = 60.0) -> str:
     """管理 Codex 的外部 MCP server (codex mcp list|get|add|remove|login|logout)。"""
-    exe = _codex_exe()
-    if not exe:
-        return "[不可用] 未检测到 codex CLI。"
     action = (action or "list").strip().lower()
     if action not in ("list", "get", "add", "remove", "login", "logout"):
         return f"[错误] 不支持的 action '{action}' (list/get/add/remove/login/logout)。"
-    args = [exe, "mcp", action]
     if action in ("get", "add", "remove") and not name:
         return f"[错误] mcp {action} 需提供 name。"
+    exe = _codex_exe()
+    if not exe:
+        return "[不可用] 未检测到 codex CLI。"
+    args = [exe, "mcp", action]
     if name:
         args.append(name)
     if action == "add" and command:
@@ -280,15 +282,15 @@ def codex_mcp(ctx: ToolContext, action: str = "list", name: str = "",
 def codex_plugin(ctx: ToolContext, action: str = "list", name: str = "",
                  timeout: float = 60.0) -> str:
     """管理 Codex 插件 (codex plugin add|list|marketplace|remove)。"""
-    exe = _codex_exe()
-    if not exe:
-        return "[不可用] 未检测到 codex CLI。"
     action = (action or "list").strip().lower()
     if action not in ("add", "list", "marketplace", "remove"):
         return f"[错误] 不支持的 action '{action}' (add/list/marketplace/remove)。"
-    args = [exe, "plugin", action]
     if action in ("add", "remove") and not name:
         return f"[错误] plugin {action} 需提供 name。"
+    exe = _codex_exe()
+    if not exe:
+        return "[不可用] 未检测到 codex CLI。"
+    args = [exe, "plugin", action]
     if name:
         args.append(name)
     code, out = _run(args, timeout=timeout)

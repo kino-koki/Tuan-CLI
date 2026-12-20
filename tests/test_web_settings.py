@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """Web 工作台「设置」面板 API 测试。
 
 对标 TUI 的 /config /model /permissions 控制面:
@@ -281,8 +281,12 @@ def test_model_switch_rejects_unknown_model(server, tuan_home):
 
 
 def test_model_switch_with_key_persists(server, tuan_home):
+    # v53: deepseek-chat 已退役, 服务端按当前直连清单校验并返回 400;
+    # 从对账模块的单一真源取现行模型名, 验的是「切模型 + 密钥持久化」而非旧名。
+    from tuan_cli.models.model_refresh import RETIRED_MODELS
+    model = RETIRED_MODELS["deepseek-chat"]["replacement"]
     j = _post(server, "/api/config/model",
-              {"provider": "deepseek", "model": "deepseek-chat", "api_key": "sk-web-1"})
+              {"provider": "deepseek", "model": model, "api_key": "sk-web-1"})
     assert j["ok"] and "sk" not in j["note"]
     import os
     assert os.environ.get("DEEPSEEK_API_KEY") == "sk-web-1"

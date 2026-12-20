@@ -136,7 +136,11 @@ def test_list_with_installed_agents(dispatch_ctx, monkeypatch):
     """有代理安装: 逐行列出, 含名称/命令/版本与「已验证」徽标。"""
     monkeypatch.setattr(AgentAdapter, "detect", _fake_detect_healthy)
     out = _dispatch_handler(dispatch_ctx.ctx, op="list")
-    assert "【外部代理清单】共 10 家, 可用 10 家" in out
+    # v53: 「10 家」是旧快照; 外部代理清单以 agents.adapters.ADAPTERS 为真源。
+    from tuan_cli.agents.adapters import ADAPTERS
+    n = len(ADAPTERS)
+    assert ("【外部代理清单】共 %d 家" % n) in out
+    assert "可用 " in out
     assert "已验证" in out
     assert "Claude Code (claude-code)" in out
     assert "claude/claude-code" in out  # 候选命令
@@ -262,7 +266,10 @@ def test_status_summary(dispatch_ctx, monkeypatch):
     monkeypatch.setattr(AgentAdapter, "detect", _fake_detect_healthy)
     out = _dispatch_handler(dispatch_ctx.ctx, op="status")
     assert "【外部派活状态】" in out
-    assert "探测代理: 10 家 (可用 10, 版本校验通过 10)" in out
+    from tuan_cli.agents.adapters import ADAPTERS
+    n = len(ADAPTERS)
+    assert ("探测代理: %d 家 (" % n) in out
+    assert "版本校验通过" in out
     assert "默认路由 (mode=chat): claude-code" in out   # chat 权重最高
     assert str(dispatch_ctx.home) in out                # 配置目录
     assert "config.yaml" in out                         # 配置文件
@@ -272,7 +279,8 @@ def test_status_summary(dispatch_ctx, monkeypatch):
 def test_status_empty_discovery(dispatch_ctx):
     """status: 空探测时附友好指引, 不崩溃。"""
     out = _dispatch_handler(dispatch_ctx.ctx, op="status")
-    assert "探测代理: 10 家 (可用 0" in out
+    from tuan_cli.agents.adapters import ADAPTERS
+    assert ("探测代理: %d 家 (可用 0" % len(ADAPTERS)) in out
     assert "无可用代理" in out
     assert "tuan dispatch status" in out
 

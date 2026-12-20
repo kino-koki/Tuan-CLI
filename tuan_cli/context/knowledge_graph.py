@@ -366,6 +366,10 @@ def build_graph(workspace: str, *, max_files: int = 500,
     # 第一遍: 模块 + 符号节点 + contains 边 (inherits/calls 候选延后解析)
     pending_calls: List[Tuple[ast.Module, str]] = []
     pending_inherits: List[Tuple[str, str]] = []
+    # v53: imports 边必须延后到第二遍 —— 第一遍时 rglob 顺序不保证被导入
+    # 模块已注册为节点, add_edge 会静默丢弃目标未就绪的边 (跨文件 import
+    # 关系凭文件遍历顺序时有时无)。与 inherits/calls 同口径统一解析。
+    pending_imports: List[Tuple[ast.Module, str]] = []
     for path in py_files:
         try:
             rel = str(path.relative_to(root)).replace("\\", "/")
@@ -380,8 +384,7 @@ def build_graph(workspace: str, *, max_files: int = 500,
             kg.add_node(n)
         for e in sym_edges:
             kg.add_edge(e)
-        for e in _collect_imports(tree, module_id):
-            kg.add_edge(e)
+        pending_imports.append((tree, module_id))
         pending_inherits.extend(sym_inherits)
         if include_calls:
             pending_calls.append((tree, module_id))
@@ -395,6 +398,11 @@ def build_graph(workspace: str, *, max_files: int = 500,
         target = short_index.get(base_name)
         if target:
             kg.add_edge(KGEdge(cls_id, target, EDGE_INHERITS, "INFERRED"))
+    # imports 边 (EXTRACTED, 显式; 所有模块节点就绪后再挂, 不依赖遍历顺序)
+    for tree, module_id in pending_imports:
+        for e in _collect_imports(tree, module_id):
+            if e.dst in kg.nodes:
+                kg.add_edge(e)
     # calls 边
     if include_calls:
         for tree, module_id in pending_calls:

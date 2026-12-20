@@ -561,6 +561,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_cua_v50_drill_portability.py` 8 项回归 (含带 WM 装饰角诱饵的
   两种窗口树形态); README 生成数字块由真值重算。
 
+### 新增 · 剩余失败清单清扫 (v53)
+- **4 个真缺陷**: 知识图谱 imports 边被 `add_edge` 按 rglob 顺序静默丢弃 ->
+  延后到第二遍解析; codex_native 参数校验被「未检测到 CLI」抢先 -> 校验前置;
+  `core/sandbox_provider.py` 两处静默吞异常 -> 补日志; **安全红线回归**:
+  归一化把相对目标 realpath 成绝对路径致 `rm -rf build/` 误判 critical ->
+  登记等价相对目标展开, 灾难级目标与变量展开仍硬拦 (红线回归 120 passed)。
+- **历史快照 / 环境竞速**: loop_drive deadline 改可注入 clock; mediaengine
+  showcase 节点数改单调下限; tool_consolidation 改 `full >= 2x standard`
+  守精简语义; tool_dispatch 以 `ADAPTERS` 为真源; tui_markdown /
+  web_settings 的退役名 `deepseek-chat` 改取 `RETIRED_MODELS` 替代名。
+- 详见 [docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md](docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md)。
+
 ### 新增 · 全仓失败清单逐项清扫 (v52)
 - **真缺陷**: `tuan sandbox policy --json` 的 `fusion` 恒空、文本显示未启用,
   与 `runtime_posture.fused_enabled=True` 双向矛盾 -> 从同一真源补 `enabled`;

@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **198** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **199** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 93 |
+| docs/ 说明 | 94 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（93）
+### docs/ 说明（94）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -92,6 +92,7 @@
 - `docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md` — v50: CI 显示栈自洽 + 真机演练环境无关
 - `docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md` — v51: 全仓体检收口 + Web 后台策略服务端强制确认
 - `docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md` — v52: 全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线）
+- `docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md` — v53: 剩余失败清单清扫（4 个真缺陷 + 历史快照 + 安全红线回归）
 - `docs/CUA_UPGRADE_V5_FINAL.md` — Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」
 - `docs/CUA_UPGRADE_V6_HYBRID.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
 - `docs/CUA_UPGRADE_V9_RUNTIME.md` — CUA 升级层 v7–v9 完善记录
@@ -266,7 +267,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：143 个，失效 0 个
-- `docs/` 下 `.md`：120 份，未索引 0 份
+- 索引相对链接：144 个，失效 0 个
+- `docs/` 下 `.md`：121 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份
