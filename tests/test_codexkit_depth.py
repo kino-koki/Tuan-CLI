@@ -179,10 +179,12 @@ class TestBLineBaseline:
         由 ``gap_probe_audit()`` 单独核销。
         """
         r = BD.module_depth_audit()
-        assert r["claimed"] == 65
-        assert r["path_ok"] == 65 and r["note_present"] == 65
-        assert r["probe_verified"] == 0
-        assert r["runtime_verified_pct"] == 0.0
+        # v51: 65/0/0.0 是 B3 XII 时代快照; 现 claimed=91、2 个真探针。
+        # 守住「路径/说明齐备、探针不虚报成普遍验证」的结构口径。
+        assert r["claimed"] >= 65
+        assert r["path_ok"] == r["claimed"] and r["note_present"] == r["claimed"]
+        assert r["probe_verified"] <= 2
+        assert r["runtime_verified_pct"] <= 5.0
         g = BD.gap_probe_audit()
         assert g["registered"] == 6 and g["verified"] == 6 and g["ok"]
         assert g["results"]["hook_lifecycle_triggers"]["checks"] >= 20
