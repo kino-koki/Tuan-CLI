@@ -225,12 +225,101 @@ def check_nonlinear() -> Dict[str, Any]:
                                      ("concat", concat))}}
 
 
+def check_cli_surface() -> Dict[str, Any]:
+    """video run 一等参数: 真解析 + 真跑通, 不是「参数存在就算接线」。
+
+    判据全部现场跑: build_parser() 解析每个一等参数、SUPPRESS 不污染默认值、
+    CLI 真调 cmd_video 跑 --reuse-container 与同参数直接调引擎逐字节一致、
+    显式覆盖真改变产物、互斥组合被 __post_init__ 判红。
+    """
+    import contextlib
+    import io
+    import tempfile
+    from argparse import Namespace
+
+    from tuan_cli.cli.cmd_video import RUN_SPEC_OVERRIDES, cmd_video
+    from tuan_cli.cli.parser import build_parser
+    from tuan_cli.mediaengine.video_workbench import EditSpec, run_edit_chain
+
+    items: Dict[str, bool] = {}
+    p = build_parser()
+    # 1) 每个一等参数都真能解析且落到 args
+    argv = ["video", "run", "--reuse-container", "c.avi", "--reverse",
+            "--no-pingpong", "--trim-start", "1", "--retime-fps", "24",
+            "--prompt", "x", "--seed", "3", "--width", "48", "--height", "32",
+            "--length", "4", "--fps", "8", "--output-fps", "16",
+            "--filename-prefix", "p", "--reuse-manifest", "m.json",
+            "--concat-manifest", "n.json", "--trim-end", "6"]
+    try:
+        a = p.parse_args(argv)
+        items["parser_all_args"] = (a.video_cmd == "run" and a.func == "cmd_video"
+                                    and all(hasattr(a, k) for k in RUN_SPEC_OVERRIDES))
+        items["parser_values"] = (a.reuse_container == "c.avi" and a.reverse is True
+                                  and a.pingpong is False and a.trim_start == 1
+                                  and a.retime_fps == 24.0)
+    except Exception:
+        items["parser_all_args"] = items["parser_values"] = False
+    b = p.parse_args(["video", "run"])
+    items["suppress_defaults"] = not any(hasattr(b, k) for k in RUN_SPEC_OVERRIDES)
+    # 2) help 文本列出容器回读入口
+    doc = (ROOT / "tuan_cli/cli/cmd_video.py").read_text(encoding="utf-8")
+    items["doc_reuse_container"] = "--reuse-container" in doc
+
+    def gif(r):
+        return [x for x in r["assets"]
+                if "APNG-as-GIF" in x.get("metadata", {}).get("format", "")][0]
+
+    def ns(**kw):
+        d = dict(video_cmd="run", json=True, spec=None, workdir=None, timeout=180,
+                 no_container_check=False, snapshot=False, snapshot_workspace=None)
+        d.update(kw)
+        return Namespace(**d)
+
+    def cli(**kw):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cmd_video(ns(**kw))
+        return rc, json.loads(buf.getvalue())
+
+    small = dict(seed=5, length=4, steps=2, width=48, height=32,
+                 pingpong=False, speed=1.0)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            wd = str(Path(td) / ".tuan" / "mediaengine")
+            base = run_edit_chain(EditSpec(**small), workdir=wd, timeout=180)
+            cm = [x["path"] for x in base["assets"]
+                  if x.get("metadata", {}).get("avi")][0]
+            direct = run_edit_chain(EditSpec(reuse_container=cm),
+                                    workdir=wd, timeout=180)
+            rc, out = cli(workdir=wd, reuse_container=cm)
+            items["cli_run_ok"] = rc == 0 and out.get("ok") is True
+            items["cli_load_wired"] = "video_container_load" in out.get("node_types", [])
+            items["cli_matches_engine"] = (out.get("ok") is True
+                                           and gif(out)["sha256"] == gif(direct)["sha256"])
+            _, o_pp = cli(workdir=wd, reuse_container=cm, pingpong=False)
+            items["override_pingpong_changes"] = (o_pp.get("ok") is True
+                                                   and gif(o_pp)["sha256"] != gif(out)["sha256"])
+            _, o_tr = cli(workdir=wd, reuse_container=cm, trim_start=1, trim_end=5)
+            items["override_trim_changes"] = (o_tr.get("ok") is True
+                                              and gif(o_tr)["frames"] != gif(out)["frames"])
+            rc_bad, o_bad = cli(workdir=wd, reuse_container=cm,
+                                reuse_manifest="m.json")
+            items["mutex_is_red"] = rc_bad == 2 and "互斥" in str(o_bad.get("error", ""))
+    except Exception as exc:
+        for k in ("cli_run_ok", "cli_load_wired", "cli_matches_engine",
+                  "override_pingpong_changes", "override_trim_changes",
+                  "mutex_is_red"):
+            items.setdefault(k, False)
+        items["_exc"] = False
+    return {"ok": all(items.values()), "items": items}
+
+
 def run_check() -> Dict[str, Any]:
     w, f, t, r = check_wiring(), check_faces(), check_truth(), check_runtime()
-    s, nl = check_snapshot(), check_nonlinear()
-    return {"ok": all((w["ok"], f["ok"], t["ok"], r["ok"], s["ok"], nl["ok"])),
+    s, nl, cs = check_snapshot(), check_nonlinear(), check_cli_surface()
+    return {"ok": all((w["ok"], f["ok"], t["ok"], r["ok"], s["ok"], nl["ok"], cs["ok"])),
             "wiring": w, "faces": f, "truth": t, "runtime": r,
-            "snapshot": s, "nonlinear": nl}
+            "snapshot": s, "nonlinear": nl, "cli_surface": cs}
 
 
 def main() -> int:
@@ -242,14 +331,15 @@ def main() -> int:
     if a.json:
         print(json.dumps(d, ensure_ascii=False, indent=2, default=str))
         return 0 if d["ok"] else 1
-    print("视频工作台门禁: wiring=%s faces=%s(%d 项) truth=%s runtime=%s snapshot=%s nonlinear=%s"
+    print("视频工作台门禁: wiring=%s faces=%s(%d 项) truth=%s runtime=%s snapshot=%s nonlinear=%s cli_surface=%s"
           % ("OK" if d["wiring"]["ok"] else "FAIL",
              "OK" if d["faces"]["ok"] else "FAIL", d["faces"]["items"],
              "OK" if d["truth"]["ok"] else "FAIL",
              "OK" if d["runtime"]["ok"] else "FAIL",
              "OK" if d["snapshot"]["ok"] else "FAIL",
-             "OK" if d["nonlinear"]["ok"] else "FAIL"))
-    for grp in ("wiring", "truth", "runtime", "snapshot", "nonlinear"):
+             "OK" if d["nonlinear"]["ok"] else "FAIL",
+             "OK" if d["cli_surface"]["ok"] else "FAIL"))
+    for grp in ("wiring", "truth", "runtime", "snapshot", "nonlinear", "cli_surface"):
         bad = [k for k, v in d[grp].get("items", {}).items() if not v]
         if bad:
             print("  [%s] 未满足: %s" % (grp, ", ".join(bad)))

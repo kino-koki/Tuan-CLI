@@ -165,33 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 一次性统一历史测试口径：契约版本改前缀兼容、计数改 `>=`（只增不删）、
   CI 步数改结构性断言，消除每次升版都要回头改旧测试的问题。
 
-### 新增 · CUA 升级层 v25–v27 完善（音频网关 / 语音抢占 / 对标基准）
-- **补上最后一处假接线**：`EnergyVAD`、`AudioTokenStream`、
-  `AudioVideoAligner`、`InputHooks` 此前只是被挂成对象或导出，从未被消费。
-  `audio_input_gateway.py` 把它们接成真实链路：PCM16 → 20ms audio token
-  → 能量 VAD 端点 → 与连续帧 token 合并成统一时间轴（可验证对齐对）
-  → 结构化 `unified_payload`（只含 token 元数据与文本，**零像素**）
-  → partial 增量意图命中固定命令即短路（话没说完就动手）、生成流中途
-  经 `runtime.override` 注入（用户输入优先）、final 走正式 `handle`；
-  原生输入钩子（6px / 双击 Esc / 键盘接管）显式挂到同一控制器。
-- **修生成中重入竞态**：生成流未结束时的语音 partial 若直接短路
-  `handle`，内层 `_run_stream` 会覆盖外层 `_active_gen`，旧计划彻底丢失。
-  现生成中不重入、统一交给 override；`_run_stream` 增加 generator
-  保存/恢复的 finally 保护。
-- `voice_preemption_drill.py`：端到端证据链——空闲 partial 亚毫秒短路、
-  音频/视频统一时间轴、生成流中途语音插话在 chunk 边界作废旧 generator、
-  旧计划余下 chunk（含大坐标）不进 trace、新计划执行、epoch 递进与审计
-  事件一致；含重入保护与零图像出口校验。
-- `skydive_benchmark.py`：与 Skydive 公开口径逐项对照的可复现基准，
-  5 个维度取 P50/P95（短路 / 语音短路 / 编号纯文本 / 视觉桥接 / 抢占往返）
-  与合成吞吐。**所有对照项 `comparable=False`**：对方为真实桌面+真实鼠标
-  事件+云端模型，我方为 dry-run 调度开销，不构成排名；可确认的超越只在
-  可控性维度（零图像出口、可离线、热切换、全程可审计）。
-- 契约升至 `cua-api-1.11`（37 工具 / 30 方法 / 35 开关 / 49 能力键），
-  CLI/MCP/ACP 新增音频网关、语音演练、对标基准入口；CI 扩 15 步。
-- CI 显示隔离：单测与本地 mock 演练默认 unset DISPLAY，只有真机步骤
-  显式带回可达显示；修掉「Xvfb 使短路从亚毫秒变数百毫秒」与
-  「Xvfb 中途回收污染真机断言」两类环境耦合。
+### 归档 · 新增 · CUA 升级层 v25–v27 完善（音频网关 / 语音抢占 / 对标基准）
+- 已移入 `docs/CHANGELOG-archive-web.md`（原文逐字保留）。
 
 ### 新增 · CUA 升级层 v28–v30 完善（README 落地与宣称校验）
 - **Computer use 大升级直接写进 README**：主 `README.md` 新增
@@ -432,33 +407,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     注入默认回调，未注入时返回可读 `not_configured` 降级结果而非抛错。
   - 新增 `tests/test_workflow_engine.py` 覆盖上述语义 (12 项)。
 
-### 新增 · Web 工作台可视操作 + 后台 CUA (v43–v45)
-- **v43**: `tuan_cli/web/cua_bridge.py` 的 `BackgroundCuaService` 把 CUA 接进
-  Web 工作台。默认 `background` 静默模式、前台模式需显式 `allow_foreground`、
-  指针监视让人即让位（epoch 作废在途动作）、任务等 quiet 期且用户持续活动
-  时零动作让位、独立线程不阻塞聊天、缩略画面只给人看不送模型。
-  `tuan_cli/web/_frontend_cua.py` 注入桌面/手机两页的「后台操作」面板；
-  新增 `/api/cua/{status,observe,act,mode,stop,resume}`。
-  修复上轮整合推送误删的 986 个文件与 52 个被降级文件。
-- **v44**: 编号观测从「只能看」变成真路由 — 同一 `view_signature` 快照 →
-  `TextLocator` → 安全闸门 → background 执行器；观测不足拒绝猜坐标。
-  默认 `strict` 后台点击策略拒绝静默降级为全局坐标点击；`window_scoped`
-  用 XSendEvent 窗口级按键。单 worker 任务队列、`/api/cua/caps`、
-  `/api/cua/policy`、事件落盘 `.tuan/cua_events.jsonl`。修复
-  `tui/common.py` `__all__` 幽灵导出导致 TUI 无法导入的既存缺陷。
-- **v45**: 默认策略改为 `window_click`（`xdotool --window` 的 XSendEvent
-  局部坐标按钮/滚轮/文本/组合键，不移动全局指针与焦点），让可视操作真正
-  可点；编号直达扩展 click/dblclick/rightclick/scroll/type/hotkey 六类动作，
-  非点击动作也统一走窗口级后台路径，避免落到 `PlatformExecutor` 注入全局键鼠。
-  新增 `/api/cua/timeline` 审计时间线（内存/落盘/闸门/执行器四来源）与前端
-  导出；`GET/POST /api/cua/*` 全部登记进 `bench/api-contract.json` 基线并
-  重生成 `docs/API_ENDPOINTS.md`（修复文档漂移、契约门禁 48 项全绿）。
-- **生产形态真实缺陷修复**: `tuan_cli/tools/cua/backends.py` 与
-  `continuous_vision.py` 原用 `__import__('cua.xxx')` 隐式要求
-  `tuan_cli/tools` 在 `sys.path`；wheel 安装形态下 `build_agent()` 会失败、
-  后台 CUA 整体不可用。改为显式相对导入后，仅 `PYTHONPATH=.` 即可真机跑通。
-  另修 `POST /api/cua/resume` 用 `else` 分支导致契约提取器收不到端点、
-  拒绝/失败动作未记入执行器历史（审计丢负例）。
+### 归档 · 新增 · Web 工作台可视操作 + 后台 CUA (v43–v45)
+- 已移入 `docs/CHANGELOG-archive-web.md`（原文逐字保留）。
 
 ### 新增 · 全仓 CI 收口与真机评测修复 (v46)
 - **完整跑 22 步 `scripts/cua_ci.sh` 暴露 11 项单测红 + 2 项真机红**, 逐项真修：
@@ -655,35 +605,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.4] - 2026-12-02 (补丁 · 学习机加固: 验收防泄漏 + 不可下调地板)
 
-### 修复 (都是真实可触发的问题, 不是理论风险)
-- **交叉验证泄漏**: `train()` 的 3 折 CV 以"训练后的权重"为起点再拟合,
-  等于先看答案再考试, TPR 被系统性高估 (83.3% → 实际 76.4%)。现在 CV 强制
-  从训练前冷启动快照起步, 每折重训后复原; 全量模型在验完后原样放回。
-  (修这个 bug 时又发现复原逻辑会把最终模型擦掉, 一并修复并加回归。)
-- **批量训练缺红线闸**: `observe()` 拒绝把硬红线学成 safe, 但 `train()` 没有。
-  现在训练样本里 safe 标签的硬红线命令会被剔除并计数
-  (`rejected_safe_redline`), 不能靠"一次批量训练"绕过。
-- **高危特征可被磨平**: "safe" 反馈能一点点把 `has_rm_rf_root` 从 70 压到 0。
-  现在静态权重 ≥60 的高危特征有**不可下调地板** (只升不降), 普通特征相对
-  基线偏移上限 ±60。
-- **在线偏置投毒**: 偏置一涨全库分数一起涨, 两次 danger 反馈即可让任意命令
-  deny。偏置现在永不参与学习; 单次在线反馈总步长 ≤8, 保留"多次反馈可学会"。
-- **小分母骗验收**: FPR 只统计"学习器有话语权"的良性样本, 2 条样本就能
-  造出 0% 误杀。现在 `fpr_all` 分母是全部良性样本 (弃权按不误杀计),
-  并要求 CV 正/负样本各 ≥20。
-- **载入只信签名**: 即使签名有效, schema 外键 / 地板违背 / 越界值 /
-  `validated` 无 metrics / 超大文件也一律拒绝载入, 回退冷启动。
-- 并发 `observe` 无锁会互相覆盖权重 → 加 `RLock`; 落盘临时文件带 pid,
-  避免多进程共用 `.tmp` 互相踩。
-- 学习器把 `/dev/null` 重定向误判为"写设备" (`lex:system_write`),
-  导致 `cp ... 2>/dev/null` 多背 13 分; 已加 `(?!null)`。
-- **dd 只看 `if=`**: `dd if=in of=out.img` 是普通文件复制/做镜像, 之前一律
-  按 60 分 deny。现在只有 `of=/dev/*` (写设备) 才计高危; 写普通文件放行。
-- **git clean 被学习器独杀**: `verb_git_destroy` 正则包含 `clean -f`, 学出 +60
-  直接 deny; 拆出 `git_clean` 特征 (先验 -10, 上限 60) → confirm, 不再 deny。
-- `useradd --help` / `echo hi > /tmp/x` 被学习器收紧为 confirm:
-  新增 `help_only` (-40) / `tmp_write` (-20) 先验, 并冻结
-  `has_hidden_output` / `has_redirect` / `has_overwrite` (日常 shell 语法)。
+### 归档 · 修复 (都是真实可触发的问题, 不是理论风险)
+- 已移入 `docs/CHANGELOG-archive-web.md`（原文逐字保留）。
 
 ### 新增
 - `tuan safe learn --verify`: 自检 schema/边界/高危地板/评估一致性,

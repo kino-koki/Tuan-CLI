@@ -263,3 +263,60 @@ def test_mutate_false_network_boundary_claim_red(monkeypatch):
     ok, d = gate.check_wrapper_contract()
     assert not ok
     assert d.get("network_in_os_boundary") is True
+
+
+# ------------------------------------------------- execvp 前实跑预检 (防黑洞失败)
+def test_probe_gate_is_green():
+    ok, d = gate.check_probe()
+    assert ok is True, d
+    if w.capability()["available"]:
+        assert d.get("probe_proof") == "true"
+        assert d.get("wired") is True
+
+
+def test_probe_rejects_broken_wrapper():
+    if not w.capability()["available"]:
+        pytest.skip("无可用机制")
+    argv, _ = w.build_wrapper(["doctor", "--compact"])
+    bad = list(argv)
+    bad[bad.index("--unshare-pid")] = "--unshare-not-a-real-flag"
+    good, _ = w.probe_wrapper(argv)
+    bad_ok, detail = w.probe_wrapper(bad)
+    assert good is True and bad_ok is False and detail
+
+
+def test_mutate_probe_allows_broken_wrapper_red(monkeypatch):
+    """变异: 预检对坏包装也放行 → 门禁必须判红 (tuan run 黑洞失败会回归)。"""
+    if not w.capability()["available"]:
+        pytest.skip("无可用机制")
+    monkeypatch.setattr(w, "probe_wrapper", lambda *a, **k: (True, "ok"))
+    ok, d = gate.check_probe()
+    assert not ok
+    assert d.get("bad_rejected") is False
+
+
+def test_ensure_probe_failure_is_explicit(monkeypatch, tmp_path):
+    """变异: 预检失败时 ensure 不能 execvp 整个 CLI, 必须给显式信号。
+
+    strict 档拒绝启动 (SystemExit 2); 已选 balanced 姿态则如实降级返回
+    wrapper_probe_failed, 不静默裸跑也不把用户扔进包装器秒退的黑洞。
+    """
+    if not w.capability()["available"]:
+        pytest.skip("无可用机制")
+    from tuan_cli import security_setup as ss
+    import os
+    monkeypatch.setenv("TUAN_HOME", str(tmp_path))
+    for k in (w.ENV_DISABLE, w.ENV_INSIDE, w.ENV_HOST_MNT_NS, w.ENV_HOST_PID_NS,
+              w.ENV_PROFILE):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(w, "probe_wrapper", lambda *a, **k: (False, "模拟内核拒绝"))
+    with pytest.raises(SystemExit) as ei:
+        w.ensure(["doctor", "--compact"])
+    assert ei.value.code == 2
+    cfg = ss.default_profile(ss.PROFILE_BALANCED)
+    cfg["completed_at"] = 1.0
+    cfg["os_enforcement"] = ss.OS_AUTO
+    ss.write_setup(cfg)
+    d = w.ensure(["doctor", "--compact"])
+    assert d["reason"] == "wrapper_probe_failed"
+    assert d["probe"]["ok"] is False

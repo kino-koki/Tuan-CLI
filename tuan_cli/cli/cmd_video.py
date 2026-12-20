@@ -7,10 +7,15 @@
   tuan video faces [--json]                        # 六能力面 × 实现位置
   tuan video nodes [--json]                        # 节点目录
   tuan video templates [--json]                    # 内建工作流模板
-  tuan video run [--spec F.json] [--snapshot]      # 真建图 → 真执行 → 真核验
-                                                   # spec 支持 reuse_manifest /
-                                                   # concat_manifest / trim_* /
-                                                   # reverse / retime_fps 二次剪辑
+  tuan video run [--spec F.json] [一等参数...] [--snapshot]
+                                                   # 真建图 → 真执行 → 真核验
+                                                   # 一等参数: --prompt / --seed /
+                                                   # --width/--height/--length /
+                                                   # --reuse-container (AVI/Y4M/清单) /
+                                                   # --reuse-manifest / --concat-manifest /
+                                                   # --trim-start/--trim-end /
+                                                   # --reverse / --retime-fps
+                                                   # 显式参数覆盖 --spec 同名字段
   tuan video undo [--n N] [--force]                 # 后悔药还原视频工作台产物
   tuan video validate WF.json [--json]             # 提交期 node_errors
   tuan video diff A.json B.json [--json]           # 工作流 diff
@@ -31,6 +36,15 @@ from ._ui_singleton import console
 from .parser import _register_command
 
 _register_command("cmd_video", ".cmd_video")
+
+
+# video run 的一等参数 → EditSpec 字段。门禁 check_cli_surface 会实检
+# build_parser() 能解析且真跑通, 防止「参数注册了但没接进 spec」的假接线。
+RUN_SPEC_OVERRIDES = (
+    "prompt", "seed", "width", "height", "length", "fps", "output_fps",
+    "filename_prefix", "reuse_container", "reuse_manifest", "concat_manifest",
+    "trim_start", "trim_end", "reverse", "retime_fps", "pingpong",
+)
 
 
 def _emit(data: Any, json_mode: bool, text: str = "") -> None:
@@ -97,6 +111,13 @@ def cmd_video(args: Any) -> int:
         raw = getattr(args, "spec", None)
         try:
             spec = EditSpec.from_dict(_load_json(raw)) if raw else EditSpec()
+            # 一等参数显式覆盖 --spec 同名字段 (SUPPRESS 让未传的不出现);
+            # replace 会重跑 __post_init__, 互斥/边界非法组合照样判红。
+            overrides = {k: getattr(args, k) for k in RUN_SPEC_OVERRIDES
+                         if hasattr(args, k)}
+            if overrides:
+                from dataclasses import replace
+                spec = replace(spec, **overrides)
         except (ValueError, TypeError, OSError, json.JSONDecodeError) as e:
             _emit({"ok": False, "error": "bad_spec: %s" % e}, j)
             return 2
@@ -181,6 +202,26 @@ def register_video(sub: Any) -> None:
 
     p = vs.add_parser("run", help="真建图 → 真执行 → 真核验 (自研后端)")
     p.add_argument("--spec", default=None, help="EditSpec JSON 文件 (缺省用内置规格)")
+    # 一等参数: 缺省用 SUPPRESS, 只有显式给出才覆盖 spec, 不与 --spec 默认值打架
+    S = argparse.SUPPRESS
+    p.add_argument("--prompt", default=S, help="镜头描述 (写入条件文本; 参考后端不做权重推理)")
+    p.add_argument("--seed", type=int, default=S)
+    p.add_argument("--width", type=int, default=S)
+    p.add_argument("--height", type=int, default=S)
+    p.add_argument("--length", type=int, default=S, help="生成帧数")
+    p.add_argument("--fps", type=float, default=S)
+    p.add_argument("--output-fps", type=float, default=S)
+    p.add_argument("--filename-prefix", default=S)
+    p.add_argument("--reuse-container", default=S,
+                   help="载入自研 .avi / .y4m / .container.json 真解码回帧再剪辑")
+    p.add_argument("--reuse-manifest", default=S, help="载入 PNG 帧目录清单再剪辑")
+    p.add_argument("--concat-manifest", default=S, help="再载入一段拼接到尾部")
+    p.add_argument("--trim-start", type=int, default=S)
+    p.add_argument("--trim-end", type=int, default=S)
+    p.add_argument("--reverse", action="store_true", default=S)
+    p.add_argument("--retime-fps", type=float, default=S)
+    p.add_argument("--pingpong", action=argparse.BooleanOptionalAction, default=S,
+                   help="回环 (默认开启; --no-pingpong 关闭)")
     p.add_argument("--workdir", default=None, help="产物目录")
     p.add_argument("--timeout", type=float, default=120, help="等待上限秒")
     p.add_argument("--no-container-check", action="store_true", help="跳过容器头解析")

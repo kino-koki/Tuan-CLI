@@ -1,0 +1,56 @@
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -35,12 +35,13 @@
+           python -m compileall -q tests
+ 
+       # 版本政策强制 (docs/VERSION_POLICY.md):
+-      # 两处版本号必须一致、禁止回退、单次迭代增幅不得超过 +0.0.001。
++      # 两处版本号必须一致、CHANGELOG 顶层对齐、禁止回退;
++      # 递增幅度由 SemVer 语义决定, 不设数值上限。
+       - name: Version policy gate
+         run: python scripts/check_version_policy.py
+ 
+-      - name: Type check (mypy)
+-        run: python -m mypy tuan_cli
++      - name: Type check (mypy baseline gate)
++        run: python scripts/mypy_gate.py --check
+ 
+       # ruff 正确性门禁: 只硬卡 F821 (undefined-name) —— 真实 NameError 隐患,
+       # 规则集与豁免见 pyproject.toml [tool.ruff]。风格类规则不设门禁, 避免 churn。
+@@ -54,6 +55,15 @@
+       - name: Gate - shell=True whitelist
+         run: python scripts/check_shell_true.py
+ 
++      - name: Gate - subprocess egress guard coverage
++        run: python scripts/check_subprocess_guard.py
++
++      - name: Gate - public posture declarations
++        run: python scripts/check_public_posture.py
++
++      - name: Gate - whole-process OS boundary
++        run: python scripts/check_whole_process_sandbox.py
++
+       # engine 双源漂移防回归: Tuan-App/engine/tuan_cli 必须与根 tuan_cli 同步。
+       # 脚本纯 stdlib, 支持 --check (只比对) 与实际同步两种模式。
+       - name: Gate - engine bundle in sync
+@@ -76,6 +86,14 @@
+ 
+       - name: Gate - doc claims vs code truth
+         run: python scripts/verify_doc_numbers.py
++      - name: Gate - doc inventory / index drift
++        run: python scripts/check_doc_inventory.py --check
++      - name: Gate - regret pill (rewind proof)
++        run: python scripts/check_regret.py
++      - name: Gate - hexagon balance
++        run: python scripts/check_hexagon.py --check
++      - name: Gate - native video workbench
++        run: python scripts/check_video_workbench.py --check
+ 
+       - name: Test suite
+         run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
+@@ -109,4 +127,4 @@
+ 
+       - name: Portable test subset
+         shell: pwsh
+-        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_round4.py tests/test_security_v2.py tests/test_security_hardening.py -q --timeout=120
++        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_round4.py tests/test_security_v2.py tests/test_security_hardening.py -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"

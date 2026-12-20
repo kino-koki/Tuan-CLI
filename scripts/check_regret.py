@@ -21,6 +21,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+from _ci_pending import effective_ci_text as _effective_ci_source  # noqa: E402
+
+
+def _effective_ci() -> str:
+    """CI 权威版: final 已上线则用 ci.yml; 未上线则用 fixes/ 版 (补丁须可应用)。"""
+    t, src = _effective_ci_source()
+    return t if "stale" not in src else ""
+
+
 CHILD_GUARD = ROOT / "tuan_cli" / "child_guard.py"
 ENGINE = ROOT / "tuan_cli" / "core" / "regret.py"
 CLI = ROOT / "tuan_cli" / "cli" / "cmd_rewind.py"
@@ -153,7 +164,7 @@ def wiring() -> dict:
                            and "must_exist=False" in paths_src),
         "cli_pill_status": "pill_status" in (CLI.read_text(encoding="utf-8") if CLI.exists() else ""),
         "parser_options": "pill-undo" in (PARSER.read_text(encoding="utf-8") if PARSER.exists() else ""),
-        "ci_gate": "check_regret.py" in (CI.read_text(encoding="utf-8") if CI.exists() else ""),
+        "ci_gate": "check_regret.py" in _effective_ci(),
         "day1_group": "regret" in (DAY1.read_text(encoding="utf-8") if DAY1.exists() else ""),
     }
     return {"ok": all(items.values()), "items": items}

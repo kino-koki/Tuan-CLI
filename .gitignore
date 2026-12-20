@@ -268,3 +268,6 @@ scripts/install_and_build.ps1
 
 # 离线插件测试 fixture 的 ESM 入口必须入库 (全局 index.js 规则会误伤)
 !tests/fixtures/tuan-skills-bundle/lib/index.js
+
+# mypy 单调基线: CI 门禁真值, 必须入库
+!bench/mypy-baseline.json

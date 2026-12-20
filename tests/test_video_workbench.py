@@ -425,3 +425,57 @@ def test_reuse_container_spec_validation():
     w = build_edit_workflow(EditSpec(**dict(SMALL, reuse_container="b.avi")))
     assert w.metadata["mode"] == "nonlinear_container_reedit"
     assert "empty_video_latent" not in {v.ntype for v in w.nodes.values()}
+
+
+# --------------------------------------------- video run 一等入口 (CLI 真接线)
+def test_video_run_first_class_args_are_parseable():
+    """build_parser 真解析全部一等参数, 且不污染默认值 (SUPPRESS)。"""
+    from tuan_cli.cli.cmd_video import RUN_SPEC_OVERRIDES
+    from tuan_cli.cli.parser import build_parser
+    p = build_parser()
+    a = p.parse_args(["video", "run", "--reuse-container", "c.avi", "--reverse",
+                      "--no-pingpong", "--trim-start", "1", "--retime-fps", "24",
+                      "--prompt", "x", "--seed", "3", "--width", "48",
+                      "--height", "32", "--length", "4", "--fps", "8",
+                      "--output-fps", "16", "--filename-prefix", "p",
+                      "--reuse-manifest", "m.json", "--concat-manifest", "n.json",
+                      "--trim-end", "6"])
+    assert a.video_cmd == "run" and a.func == "cmd_video"
+    assert all(hasattr(a, k) for k in RUN_SPEC_OVERRIDES)
+    assert a.reuse_container == "c.avi" and a.pingpong is False
+    assert a.retime_fps == 24.0 and a.trim_start == 1
+    b = p.parse_args(["video", "run"])
+    assert not any(hasattr(b, k) for k in RUN_SPEC_OVERRIDES)
+
+
+def test_gate_cli_surface_is_green():
+    from scripts.check_video_workbench import check_cli_surface
+    d = check_cli_surface()
+    assert d["ok"] is True, d["items"]
+    assert d["items"]["cli_matches_engine"] is True
+    assert d["items"]["mutex_is_red"] is True
+
+
+def test_cli_surface_mutant_dropped_override_is_red(monkeypatch):
+    """变异: 合并逻辑漏接 reuse_container → 门禁必须判红 (不是只看参数存在)。"""
+    import tuan_cli.cli.cmd_video as cv
+    import scripts.check_video_workbench as gate
+    monkeypatch.setattr(cv, "RUN_SPEC_OVERRIDES", ())
+    d = gate.check_cli_surface()
+    assert d["ok"] is False
+    assert any(not v for k, v in d["items"].items() if k != "_exc")
+
+
+def test_cli_surface_mutant_dead_run_is_red(monkeypatch):
+    """变异: cmd_video 假装成功但不接 spec → 门禁必须判红。"""
+    import tuan_cli.cli.cmd_video as cv
+    import scripts.check_video_workbench as gate
+    import json as _json
+
+    def dead(args):
+        print(_json.dumps({"ok": True, "assets": [], "node_types": []}))
+        return 0
+
+    monkeypatch.setattr(cv, "cmd_video", dead)
+    d = gate.check_cli_surface()
+    assert d["ok"] is False

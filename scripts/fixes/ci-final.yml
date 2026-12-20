@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }} · pytest
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install package + dev deps
+        run: |
+          python -m pip install --upgrade pip
+          # 注: openai / httpx / PyYAML 属 dev extra, 供测试作为「真实 SDK 行为」
+          # 的回归基准 (对照验证自研 stdlib shim); 运行期核心依赖仅 rich +
+          # prompt_toolkit (+ tomli for py<3.11)。mcp extra 为兼容空 extra。
+          pip install -e ".[dev,mcp]"
+
+      - name: Syntax gate (py_compile)
+        run: |
+          python -m compileall -q tuan_cli
+          python -m compileall -q tests
+
+      # 版本政策强制 (docs/VERSION_POLICY.md):
+      # 两处版本号必须一致、CHANGELOG 顶层对齐、禁止回退;
+      # 递增幅度由 SemVer 语义决定, 不设数值上限。
+      - name: Version policy gate
+        run: python scripts/check_version_policy.py
+
+      - name: Type check (mypy baseline gate)
+        run: python scripts/mypy_gate.py --check
+
+      # ruff 正确性门禁: 只硬卡 F821 (undefined-name) —— 真实 NameError 隐患,
+      # 规则集与豁免见 pyproject.toml [tool.ruff]。风格类规则不设门禁, 避免 churn。
+      - name: Lint correctness gate (ruff F821)
+        run: |
+          python -m pip install -q ruff
+          python -m ruff check tuan_cli
+
+      # shell=True 门禁: 未列入白名单的 subprocess shell=True 调用点直接 fail.
+      # 脚本纯 stdlib, 不 import 项目包; 详见 scripts/check_shell_true.py。
+      - name: Gate - shell=True whitelist
+        run: python scripts/check_shell_true.py
+
+      - name: Gate - subprocess egress guard coverage
+        run: python scripts/check_subprocess_guard.py
+
+      - name: Gate - public posture declarations
+        run: python scripts/check_public_posture.py
+
+      - name: Gate - whole-process OS boundary
+        run: python scripts/check_whole_process_sandbox.py
+
+      # engine 双源漂移防回归: Tuan-App/engine/tuan_cli 必须与根 tuan_cli 同步。
+      # 脚本纯 stdlib, 支持 --check (只比对) 与实际同步两种模式。
+      - name: Gate - engine bundle in sync
+        run: python scripts/sync_engine.py --check
+
+      # 文档数字 / 十语种 locale / API 契约门禁: 对外声明必须与代码真值一致。
+      # 四条独立门禁而非只跑聚合脚本, 是让每个漂移面有各自的失败信号:
+      #   readme_numbers.py --check  → README 数字块 (版本/provider/子命令/语种)
+      #   verify_doc_numbers.py      → 全部文档声明聚合校验 (含上面两项)
+      #   check_locales.py           → 十语种 key 集合零漂移
+      #   api_contract.py --check    → 冻结契约面删除/改签名直接判红
+      - name: Gate - docs numbers
+        run: python scripts/readme_numbers.py --check
+
+      - name: Gate - locale drift (10 languages)
+        run: python scripts/check_locales.py
+
+      - name: Gate - API contract
+        run: python scripts/api_contract.py --check
+
+      - name: Gate - doc claims vs code truth
+        run: python scripts/verify_doc_numbers.py
+      - name: Gate - doc inventory / index drift
+        run: python scripts/check_doc_inventory.py --check
+      - name: Gate - regret pill (rewind proof)
+        run: python scripts/check_regret.py
+      - name: Gate - hexagon balance
+        run: python scripts/check_hexagon.py --check
+      - name: Gate - native video workbench
+        run: python scripts/check_video_workbench.py --check
+
+      - name: Test suite
+        run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
+
+      # MCP 子系统定向子集: mcp extra 现在真实安装 (见 pyproject.toml),
+      # 这里显式跑一次让回归信号更聚焦 (mcp 客户端握手/审计/传输/工具搜索)。
+      - name: MCP subsystem subset
+        run: python -m pytest tests/test_mcp.py tests/test_mcp_multitransport.py tests/test_mcp_security.py tests/test_mcp_tool_search.py tests/test_mcp_e2e.py tests/test_mcp_checkpoint_convergence.py -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest-mcp"
+
+  # Windows 原生体验 (评审 Major #6): 单独矩阵跑跨平台纯 Python 测试子集
+  # (TUI / 安全引擎 / 配置 / 内核 / 遥测 / 难度分类)。bash 与 POSIX 路径依赖的
+  # 单测留在 ubuntu 矩阵, 避免在 Windows 上报假的噪音失败。
+  windows:
+    name: Windows · Python 3.12 · portable subset
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package + dev deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,mcp]"
+
+      - name: Syntax gate (py_compile)
+        run: python -m compileall -q tuan_cli
+
+      - name: Portable test subset
+        shell: pwsh
+        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_round4.py tests/test_security_v2.py tests/test_security_hardening.py -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"

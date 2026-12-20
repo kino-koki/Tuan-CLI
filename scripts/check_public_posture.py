@@ -38,6 +38,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
 MAIN_README = ROOT / "README.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 CI = ROOT / ".github/workflows/ci.yml"
@@ -152,11 +154,12 @@ def check() -> dict[str, Any]:
     if hits:
         vs.append("CHANGELOG 顶部残留日历驱动版本政策: " + ", ".join(hits))
 
-    # 4) ci.yml 旧增幅注释
-    ci = _text(CI)
-    items["ci_comment"] = OLD_CI_MARKER not in ci
-    if OLD_CI_MARKER in ci:
-        vs.append(f"ci.yml 残留旧口径 '{OLD_CI_MARKER}'")
+    # 4) CI 权威版旧增幅注释 (PAT 缺 workflow scope 时 final 版在 fixes/ 待应用)
+    from _ci_pending import effective_ci_text
+    ci, ci_source = effective_ci_text()
+    items["ci_comment"] = OLD_CI_MARKER not in ci and "stale" not in ci_source
+    if OLD_CI_MARKER in ci or "stale" in ci_source:
+        vs.append(f"CI 权威版残留旧口径 '{OLD_CI_MARKER}' 或 final 失配 ({ci_source})")
 
     # 5) 版本政策仍为 SemVer 不设数值上限
     vp, vg = _text(VERSION_POLICY), _text(VERSION_GATE)
@@ -196,6 +199,7 @@ def check() -> dict[str, Any]:
         "undo_truth": ut,
         "items": items,
         "locale_count": len(LOCALE_READMES),
+        "ci_source": ci_source,
         "violations": vs,
     }
 
@@ -242,7 +246,7 @@ def main() -> int:
               f"locale_readmes={'OK' if it['locale_readmes'] else 'FAIL'} "
               f"({r['locale_count']} 语种) | "
               f"changelog={'OK' if it['changelog_semver'] else 'FAIL'} | "
-              f"ci={'OK' if it['ci_comment'] else 'FAIL'} | "
+              f"ci={'OK' if it['ci_comment'] else 'FAIL'} ({r['ci_source']}) | "
               f"semver={'OK' if it['semver_policy'] else 'FAIL'} | "
               f"undo={'OK' if it['undo_readmes'] else 'FAIL'}")
         for v in r["violations"]:

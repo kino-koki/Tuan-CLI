@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
           "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
-          "video_workbench")
+          "video_workbench", "ci_red")
 results: list[tuple[str, str, str]] = []
 
 
@@ -173,10 +173,18 @@ def g_video_workbench():
     except (ValueError, TypeError):
         d = {}
     check("video_workbench", "视频工作台门禁", r.returncode == 0 and d.get("ok") is True,
-          "wiring=%s faces=%s truth=%s runtime=%s snapshot=%s nonlinear=%s" % (
+          "wiring=%s faces=%s truth=%s runtime=%s snapshot=%s nonlinear=%s cli_surface=%s" % (
               d.get("wiring", {}).get("ok"), d.get("faces", {}).get("ok"),
               d.get("truth", {}).get("ok"), d.get("runtime", {}).get("ok"),
-              d.get("snapshot", {}).get("ok"), d.get("nonlinear", {}).get("ok")))
+              d.get("snapshot", {}).get("ok"), d.get("nonlinear", {}).get("ok"),
+              d.get("cli_surface", {}).get("ok")))
+    check("video_workbench", "video run 一等参数真接线 (非纸面注册)",
+          d.get("cli_surface", {}).get("ok") is True and
+          d.get("cli_surface", {}).get("items", {}).get("cli_matches_engine") is True,
+          "parser=%s 覆盖生效=%s 互斥判红=%s" % (
+              d.get("cli_surface", {}).get("items", {}).get("parser_all_args"),
+              d.get("cli_surface", {}).get("items", {}).get("override_trim_changes"),
+              d.get("cli_surface", {}).get("items", {}).get("mutex_is_red")))
     check("video_workbench", "六能力面 30 项可核验",
           d.get("faces", {}).get("items") == 30 and d.get("faces", {}).get("ok") is True)
     check("video_workbench", "非线性编辑真跑 (复用/剪辑/重定时)",
@@ -196,6 +204,28 @@ def g_video_workbench():
               d.get("snapshot", {}).get("products_before"),
               d.get("snapshot", {}).get("products_after"),
               d.get("snapshot", {}).get("changed")))
+
+
+def g_ci_red():
+    """CI 长期红项 / 非 Windows 崩溃的根因修复接线 (单一门禁消费)。"""
+    r = run([sys.executable, "scripts/check_ci_redlines.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+    except (ValueError, AttributeError):
+        check("ci_red", "CI 红项门禁可解析", False, (r.stdout or "")[:120])
+        return
+    check("ci_red", "CI 红项根因修复门禁", r.returncode == 0 and bool(d.get("ok")))
+    for key, label in (
+            ("py311_syntax", "3.10/3.11 语法兼容 (PEP 701 不回漂)"),
+            ("mypy_baseline", "mypy 单调基线门禁接线"),
+            ("patches", "两份 workflow 补丁相对云端版可应用"),
+            ("final_ci_gates", "final ci 八组门禁 + Windows basetemp"),
+            ("safety_gate", "安全基准无效基线假红已修 (三情景)"),
+            ("run_probe", "整进程包装实跑预检 (防 tuan run 黑洞失败)")):
+        v = d.get(key, {})
+        check("ci_red", label, bool(v.get("ok")),
+              json.dumps({k: x for k, x in v.items() if k != "ok"},
+                         ensure_ascii=False)[:110])
 
 
 def g_docs():
@@ -337,7 +367,8 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
             "guards": g_guards, "posture_docs": g_posture_docs,
             "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
-            "whole": g_whole, "video_workbench": g_video_workbench}
+            "whole": g_whole, "video_workbench": g_video_workbench,
+            "ci_red": g_ci_red}
 
 
 def main(argv=None) -> int:

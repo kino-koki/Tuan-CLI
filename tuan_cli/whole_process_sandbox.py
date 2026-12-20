@@ -220,6 +220,44 @@ def build_wrapper(args: list[str], *, inner: Optional[list[str]] = None
     return [], evidence
 
 
+# ------------------------------------------------------------------ 实跑预检
+def probe_wrapper(wrapper: list[str], *, timeout: float = 15.0
+                  ) -> tuple[bool, str]:
+    """execvp 整个 CLI 之前, 用**同一套包装前缀**真跑一个最小进程。
+
+    为什么需要: ``bwrap`` / ``sandbox-exec`` 在 PATH 里不等于真的能用 ——
+    容器缺 ``CAP_SYS_ADMIN``、seccomp 禁 ``unshare``、macOS profile 被拒时,
+    ``os.execvp`` 会**成功返回不返回** (进程被替换), 但包装器随即非零退出,
+    用户看到的就是 ``tuan run`` 等子命令"莫名崩/无输出", 既没有可操作提示,
+    也没有任何子系统来得及装钩子。先真跑一次最小进程, 把这种"黑洞失败"
+    变成带原因的显式信号; 探测用与真实包装完全相同的前缀参数, 避免
+    "探测过、实跑挂"的假绿。
+    """
+    import subprocess
+    if current_platform() == "linux":
+        try:
+            cut = wrapper.index("--") + 1
+        except ValueError:
+            return False, "wrapper 缺少 -- 分隔符"
+        prefix = wrapper[:cut]
+    else:  # macOS: [sandbox-exec, -f, profile]
+        if len(wrapper) < 3:
+            return False, "wrapper 过短"
+        prefix = wrapper[:3]
+    env = dict(os.environ)
+    env[ENV_STATUS] = "probing"
+    try:
+        r = subprocess.run(prefix + [sys.executable, "-c", "pass"],
+                           env=env, capture_output=True, text=True,
+                           timeout=timeout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return False, "%s: %s" % (type(exc).__name__, exc)
+    if r.returncode != 0:
+        tail = (r.stderr or "").strip().splitlines()[-3:]
+        return False, "rc=%d %s" % (r.returncode, " | ".join(tail))
+    return True, "ok"
+
+
 # ------------------------------------------------------------------ 姿态判定
 def _setup_cfg() -> Optional[dict[str, Any]]:
     try:
@@ -284,6 +322,20 @@ def ensure(args: Optional[list[str]] = None) -> dict[str, Any]:
     if not wrapper:
         return {"entered": False, "reason": "wrapper_unavailable",
                 "inside": False, "capability": capability()}
+    # 真跑预检: 机制存在但内核/seccomp 实际不给用时, 不把用户扔进
+    # "execvp 成功 → 包装器秒退 → 子命令莫名崩" 的黑洞。
+    probe_ok, probe_detail = probe_wrapper(wrapper)
+    evidence["probe"] = {"ok": probe_ok, "detail": probe_detail[:300]}
+    if not probe_ok:
+        msg = (f"[tuan] 整进程 OS 边界实跑预检失败 ({probe_detail}); "
+               f"机制={evidence['mechanism']}。可用 TUAN_WPS_DISABLE=1 显式降级, "
+               f"或 `tuan doctor --compact` 复核姿态。\n")
+        sys.stderr.write(("拒绝启动 (strict 档不允许静默裸跑): " if strict else "如实降级: ") + msg)
+        if strict:
+            raise SystemExit(2)
+        return {"entered": False, "reason": "wrapper_probe_failed",
+                "inside": False, "capability": capability(),
+                "probe": evidence["probe"]}
     # macOS: profile 路径要带进环境供 is_inside 校验
     if current_platform() == "macos" and evidence.get("profile"):
         os.environ[ENV_PROFILE] = str(evidence["profile"])
@@ -299,7 +351,8 @@ def ensure(args: Optional[list[str]] = None) -> dict[str, Any]:
         if strict:
             raise SystemExit(2)
         return {"entered": False, "reason": "exec_failed", "inside": False,
-                "capability": capability(), "error": str(exc)}
+                "capability": capability(), "error": str(exc),
+                "probe": evidence["probe"]}
     return {"entered": True, "reason": "unreachable"}  # pragma: no cover
 
 

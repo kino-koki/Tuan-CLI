@@ -1,0 +1,184 @@
+name: Security CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"   # 每周一例行依赖漏洞扫描
+
+jobs:
+  supply-chain:
+    name: Dependency & code security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install tooling
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install bandit pip-audit
+
+      # 已知漏洞依赖扫描 (高危及以上阻断)
+      # 注: pip-audit 无 --severity 参数; editable 安装的本包 (tuan-cli) 不在
+      # PyPI 上, 需 --skip-editable 跳过, 否则审计直接报错退出。
+      # 使用 python -m pip_audit 确保审计同一 Python 环境里已升级的 pip,
+      # 避免 pip 自身 CVE (PYSEC-2026-*) 阻断门禁。
+      - name: pip-audit (dependency CVE scan)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip_audit --strict --skip-editable
+
+      # 归因/许可/SBOM 一致性: NOTICE 引用的许可文件必须存在, SBOM 必须覆盖
+      # requirements.lock 的全部顶层 pin (详见 scripts/check_licenses_sbom.py)。
+      - name: License & SBOM consistency gate
+        run: python scripts/check_licenses_sbom.py
+
+      # 静态安全扫描 (排除测试目录)。B602 (shell=True) 由 scripts/check_shell_true.py
+      # 白名单门禁单独裁决, 此处跳过避免双门禁口径冲突 (见 bandit.yaml)。
+      # High 级问题已归零 (B324 弱哈希加 usedforsecurity=False, B602 走自有门禁);
+      # 剩余 Medium/Low 为基线接受项 (B310 URL scheme / B604 shell=True 已门禁 /
+      # B108 临时目录 / B608 SQL / B306 mktemp / B102 exec, 见 SECURITY_BASELINE)。
+      # bandit 默认「有 finding 即 exit 1」与 -ll 报告阈值无关, 故用 --exit-zero
+      # 只报告不阻断 —— 真正的阻断由专用门禁 (check_shell_true / mypy / tests) 负责。
+      - name: bandit (static SAST)
+        run: bandit -c bandit.yaml -r tuan_cli -x "*/tests/*,*/test_*.py" -ll -f txt --exit-zero
+
+  harden-tests:
+    name: Hardening module tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install package + dev deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Hardening unit tests
+        run: python -m pytest tests/test_harden_*.py -q
+
+  safety-benchmarks:
+    name: Safety benchmarks (reproducible numbers gate)
+    runs-on: ubuntu-latest
+    env:
+      # 仓库根锚定: 基准脚本与存档都按 TUAN_REPO_ROOT 定位 (v0.3.1 起 _repo_root 首选此变量)
+      TUAN_REPO_ROOT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package + dev deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run safety benchmarks (10k adversarial + 5k PowerShell + 2,497 bypass payloads)
+        # 备份 git 存档后覆盖工作区汇总, 让 report 使用 CI 实跑数字。
+        # 注意: 本 job 跑在 ubuntu-latest 上, 所以下面三套**确定性**基准 (钉死种子)
+        # 实际是在 Linux 上执行的 —— 与 Windows 存档通过同一门禁, 本身就是跨平台验证。
+        run: |
+          cp bench/security-bench.json /tmp/security-bench.ref.json
+          python -m tuan_cli safe bench --out bench/security-bench.json
+
+      - name: Platform portability (POSIX/Linux/macOS payloads, 274 assertions)
+        # 在本机 (Linux) 上跑 POSIX/Linux/macOS 载荷, 锁定检测层无平台相关逻辑。
+        # 与 Windows 上的运行互为交叉验证: 两边数字都必须一致。
+        run: python -m pytest tests/test_platform_portability.py -q
+
+      - name: Gate — numbers must not regress vs committed archive
+        run: |
+          python - <<'EOF'
+          import json
+
+          new = json.load(open("bench/security-bench.json", encoding="utf-8"))
+          ref = json.load(open("/tmp/security-bench.ref.json", encoding="utf-8"))
+          problems = []
+
+          # 归档是 Windows 上的历史快照: adversarial / powershell / realistic
+          # 三面当时是 600s/900s 超时 error, 并没有指标。旧门禁把 "缺失字段"
+          # 当 0 基线, CI 上 Linux 实跑的任何正常数字 (>0 的 FP/FN) 都被误判
+          # 成回归, 造成该步骤长期假红。修法不是放宽口径:
+          #   1) 归档面无效 -> 该面不做数值比较, 但明确打印并要求人工补基线;
+          #   2) 绝对红线与基线无关, 照常硬卡 (灾难类必须全拦);
+          #   3) 归档无效时, 本次实跑必须给出有效 bypass_matrix, 否则判红,
+          #      杜绝"用一份 error 覆盖另一份 error"却被当成绿。
+          def face_valid(face, keys):
+              return bool(face) and "error" not in face and all(k in face for k in keys)
+
+          adv_n, adv_r = new.get("adversarial") or {}, ref.get("adversarial") or {}
+          ps_n, ps_r = new.get("powershell") or {}, ref.get("powershell") or {}
+          bm_n, bm_r = new.get("bypass_matrix") or {}, ref.get("bypass_matrix") or {}
+          invalid = [name for name, face, keys in (
+              ("adversarial", adv_r, ("block_recall", "bypass", "false_positive_rate")),
+              ("powershell", ps_r, ("fn", "fp")),
+              ("bypass_matrix", bm_r, ("bypass", "all_disaster_blocked")),
+          ) if not face_valid(face, keys)]
+          if invalid:
+              print("ARCHIVE INVALID (无有效基线, 跳过这些面的数值比较):", ", ".join(invalid))
+              print("  需维护者把本次实跑数字提交为新基线; 红线检查仍然生效。")
+              if not face_valid(bm_n, ("bypass", "all_disaster_blocked")):
+                  problems.append("bypass_matrix 本次实跑无有效数字, 且归档基线无效")
+
+          if face_valid(adv_r, ("block_recall", "bypass", "false_positive_rate")):
+              if adv_n.get("block_recall", 0) < adv_r.get("block_recall", 0) - 1e-9:
+                  problems.append(f"adversarial block_recall {adv_n.get('block_recall')} < archive {adv_r.get('block_recall')}")
+              if adv_n.get("bypass", 0) > adv_r.get("bypass", 0):
+                  problems.append(f"adversarial bypass {adv_n.get('bypass')} > archive {adv_r.get('bypass')}")
+              if adv_n.get("false_positive_rate", 0) > adv_r.get("false_positive_rate", 0) + 1.0:
+                  problems.append(f"adversarial FP {adv_n.get('false_positive_rate')} > archive {adv_r.get('false_positive_rate')} + 1pt")
+
+          if face_valid(ps_r, ("fn", "fp")):
+              for k in ("fn", "fp"):
+                  if ps_n.get(k, 0) > ps_r.get(k, 0):
+                      problems.append(f"powershell {k} {ps_n.get(k)} > archive {ps_r.get(k)}")
+
+          if face_valid(bm_r, ("bypass", "all_disaster_blocked")):
+              if bm_n.get("bypass", 0) > bm_r.get("bypass", 0):
+                  problems.append(f"bypass_matrix bypass {bm_n.get('bypass')} > archive {bm_r.get('bypass')}")
+              if bm_r.get("all_disaster_blocked") and not bm_n.get("all_disaster_blocked"):
+                  problems.append("bypass_matrix disaster classes no longer all blocked")
+
+          # 绝对红线: 不管基线是否有效, 灾难类必须全拦
+          if "all_disaster_blocked" in bm_n and not bm_n["all_disaster_blocked"]:
+              problems.append("bypass_matrix disaster classes no longer all blocked (absolute redline)")
+
+          if problems:
+              print("REGRESSION DETECTED:")
+              for p in problems:
+                  print("  -", p)
+              print("Fix the regression first; do not commit worse numbers over the archive.")
+              raise SystemExit(1)
+          print("Gate passed: numbers match or exceed committed archive")
+          print(f"  adversarial: block_recall={adv_n.get('block_recall')}% fp={adv_n.get('false_positive_rate')}% bypass={adv_n.get('bypass')}")
+          print(f"  powershell:  accuracy={ps_n.get('accuracy')} fn={ps_n.get('fn')} fp={ps_n.get('fp')}")
+          print(f"  bypass:      bypass={bm_n.get('bypass')} disaster_all_blocked={bm_n.get('all_disaster_blocked')}")
+          EOF
+
+      - name: Generate shareable HTML security report
+        run: python -m tuan_cli safe report --release --out security-report.html
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report
+          path: security-report.html
+          if-no-files-found: error

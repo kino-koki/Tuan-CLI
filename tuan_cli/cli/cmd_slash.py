@@ -670,7 +670,10 @@ def _launch_web_workbench(agent: Any, phone: bool = False) -> None:
                            engine_label="tuan_cli (TUI 内嵌)",
                            frontend="phone" if phone else "desktop")
         server.set_agent_factory(lambda: agent)
-        ui.success(f"{"竖屏手机" if phone else "横屏/桌面"} Web 工作台启动中: "
+        # 注意: 不要在 f-string 里嵌套同型引号 (PEP 701 仅 3.12+ 支持);
+        # 运行期最低支持 3.10, CI 3.11 语法门禁会因那写法直接 SyntaxError。
+        layout_label = "竖屏手机" if phone else "横屏/桌面"
+        ui.success(f"{layout_label} Web 工作台启动中: "
                   f"http://127.0.0.1:{port}")
         ui.info(f"工作区: {workspace}  ·  会话将复用当前 Agent")
 

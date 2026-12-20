@@ -270,15 +270,54 @@ def check_posture_matrix() -> tuple[bool, dict]:
                    "internet_gate_decoupled": w.status().get("internet_gate_decoupled") is True}
 
 
+def check_probe() -> tuple[bool, dict]:
+    """execvp 前的实跑预检必须真接线 + 真能区分好坏包装。
+
+    防的正是 ``tuan run`` 等子命令的"黑洞失败": 包装器在 PATH 里但内核/
+    seccomp 不给用时, execvp 成功而包装器秒退, 用户只看到莫名崩/无输出。
+    """
+    sys.path.insert(0, str(ROOT))
+    try:
+        from tuan_cli import whole_process_sandbox as w
+    except Exception as exc:
+        return False, {"error": f"导入失败: {exc}"}
+    src = (ROOT / "tuan_cli" / "whole_process_sandbox.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    ensure_fn = next((n for n in tree.body
+                      if isinstance(n, ast.FunctionDef) and n.name == "ensure"), None)
+    if ensure_fn is None:
+        return False, {"error": "ensure 未找到"}
+    calls = {n.func.id for n in ast.walk(ensure_fn)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    wired = "probe_wrapper" in calls and "wrapper_probe_failed" in src
+    cap = w.capability()
+    argv, _ = w.build_wrapper(["doctor", "--compact"])
+    if not cap["available"] or not argv:
+        return wired, {"wired": wired, "probe_proof": "inconclusive",
+                       "reason": "无可用 OS 机制"}
+    good, detail = w.probe_wrapper(argv)
+    bad = list(argv)
+    try:
+        bad[bad.index("--unshare-pid")] = "--unshare-not-a-real-flag"
+    except ValueError:
+        bad = ["sandbox-exec", "-f", "/nonexistent/tuan.sb"]
+    bad_ok, bad_detail = w.probe_wrapper(bad)
+    return wired and good and not bad_ok, {
+        "wired": wired, "probe_proof": "true" if good and not bad_ok else "false",
+        "good": detail[:200], "bad_rejected": not bad_ok, "bad_detail": bad_detail[:200],
+    }
+
+
 def run_all() -> dict:
     w_ok, w = check_wiring()
     c_ok, c = check_wrapper_contract()
     a_ok, a = check_ab()
     m_ok, m = check_posture_matrix()
-    verdict = bool(w_ok and c_ok and a_ok and m_ok)
+    p_ok, p = check_probe()
+    verdict = bool(w_ok and c_ok and a_ok and m_ok and p_ok)
     return {"ok": verdict, "wiring": w, "wrapper_contract": c, "ab": a,
-            "posture_matrix": m, "wiring_ok": w_ok, "contract_ok": c_ok,
-            "ab_ok": a_ok, "matrix_ok": m_ok}
+            "posture_matrix": m, "probe": p, "wiring_ok": w_ok, "contract_ok": c_ok,
+            "ab_ok": a_ok, "matrix_ok": m_ok, "probe_ok": p_ok}
 
 
 def main(argv=None) -> int:
@@ -289,7 +328,7 @@ def main(argv=None) -> int:
     if args.json:
         print(json.dumps(r, ensure_ascii=False, indent=2))
     else:
-        for k in ("wiring", "wrapper_contract", "ab", "posture_matrix"):
+        for k in ("wiring", "wrapper_contract", "ab", "posture_matrix", "probe"):
             print(f"[{k}] {json.dumps(r[k], ensure_ascii=False)}")
         print("WHOLE_PROCESS_SANDBOX_OK" if r["ok"] else "WHOLE_PROCESS_SANDBOX_FAIL")
     return 0 if r["ok"] else 1
