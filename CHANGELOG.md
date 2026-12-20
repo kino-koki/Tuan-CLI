@@ -562,6 +562,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   两种窗口树形态); README 生成数字块由真值重算。
 
 ### 新增 · 全仓体检收口 + Web 后台策略服务端强制确认 (v51)
+- `cua_ci.sh` 第 3 步前加依赖预检 (pytest/rich/openai 不齐即明确退出)，
+  防止第三方依赖被回收造成的「假红」被误判成产品缺陷；不新增 CI 步数。
+
 - **云端 posture 门禁的 workflow 死锁**: `fix(posture)` 新增的
   `check_public_posture.py` 要求改 `.github/workflows/ci.yml`（删旧
   `+0.0.001` 注释 + 挂门禁步骤），但 token 缺 `workflow` scope 被 GitHub

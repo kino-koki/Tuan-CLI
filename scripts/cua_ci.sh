@@ -57,6 +57,11 @@ python3 -m cua.quality_gate tuan_cli/tools/cua --strict
 echo "[2/27] 契约校验"
 python3 -m cua.cli --contract | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["verify"]["ok"], d; print(d["snapshot"]["version"])'
+# v51: 依赖预检 —— 沙盒会话中曾出现 pytest/rich/openai 被回收, 造成
+# 一批「假红」(conftest 直接 pytest.exit、探针降级成源码级核销命中陈旧
+# 断言)。先给明确信号, 不把环境抖动误判成产品缺陷。
+python3 -c 'import pytest, rich, openai' 2>/dev/null || {
+  echo "依赖缺失: 需要 pytest / rich / openai (pip install -q pytest rich openai)"; exit 1; }
 echo "[3/27] 单元测试（升级层基线 + v2..v38）"
 python3 -m unittest discover -s tests -p 'test_cua_*.py' -q
 echo "[4/27] 真机测试"
