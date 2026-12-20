@@ -65,6 +65,14 @@ v49/v50 已说明：此前 CI 只跑 `test_cua_*.py`，全仓 **683 个测试文
 
 ## 诚实边界
 
+- 沙盒会话中途出现过一次**第三方依赖被回收**（pytest / rich / openai 同时
+  不可导入），导致 `conftest` 报「缺少测试对照依赖: openai」、
+  `probe_hook_lifecycle_triggers` 因 `ImportError` 降级成源码级核销并
+  命中两条陈旧源码断言（写死 `previous_cwd`、按字符串位置比
+  `build_kernel()`），表现为一批假红。**这是环境抖动，不是产品缺陷**：
+  依赖复原后 `gap_probe_audit` 6/6 verified、该探针
+  `cli_runtime=True / problems=[]`、对应单测 1 passed。全仓最终结论以
+  依赖齐备的那一轮为准，不把假红算成修复成果，也不为绕过假红改口径。
 - 本轮改的是**有确凿失败信号**的回归与声明缺失；不宣称全仓零红之外的
   任何新能力等价。
 - 模型侧三项能力仍 `false`；对标全部 `comparable=False`；Xvfb 无 AT-SPI，
