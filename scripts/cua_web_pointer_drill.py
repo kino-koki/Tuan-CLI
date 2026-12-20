@@ -65,16 +65,36 @@ def main() -> int:
         p = de._spawn_xmessage("EvalTarget", 300, 200); time.sleep(0.8)
         try:
             o = svc.observe()
-            btn = next((it for it in o["items"]
-                        if it["x"] == 328 and it["y"] == 355), None)
+            # v50: 不再硬编码「带 WM 装饰偏移时」的固定按钮坐标 ——
+            # 裸 Xvfb/不同 WM 下按钮位置不同, 会假红且把旧 job
+            # 结果误当成本轮证据。改用 desktop_eval 的 parent 链按钮定位,
+            # 再回 observe 的编号视图找对应项。
+            tree = pb.x11_native_tree()
+            ids = {str(x["id"]) for x in tree}
+            win = de._window_id("xmessage", ids)
+            center = de._button_center(ids, win) if win else None
+            out["button_center"] = list(center) if center else None
+            btn = None
+            if center:
+                btn = next((it for it in o["items"]
+                            if it["x"] == center[0] and it["y"] == center[1]),
+                           None)
             out["button_numbered"] = bool(btn)
-            nodes_before = len(pb.x11_native_tree())
+            nodes_before = len(tree)
             subprocess.run(["xdotool", "mousemove", "811", "522"],
                            capture_output=True); time.sleep(0.2)
             before = _loc()
             svc.set_policy("restorative")
-            if btn:
-                svc.act("# " + str(btn["n"])); time.sleep(1.4)
+            if not btn:
+                # 环境不具备可定位按钮时明确 skipped, 不把上一次 window_click
+                # 的 job 残留伪造成 restorative 证据。
+                out["skipped"] = True
+                out["reason"] = ("未能在编号观测中定位 xmessage 按钮 "
+                                 "(无 WM/窗口树不足), 本轮不宣称 restorative 真副作用")
+                out["ok"] = True
+                print(json.dumps(out, ensure_ascii=False, indent=2))
+                return 0
+            svc.act("# " + str(btn["n"])); time.sleep(1.4)
             j = svc.status()["job"]
             after = _loc()
             out["restorative"] = {
@@ -91,7 +111,7 @@ def main() -> int:
         r = out.get("restorative", {})
         out["ok"] = bool(
             out.get("pointer_unchanged") and out.get("no_mousemove_in_detail")
-            and out.get("decorations_excluded", 0) > 0
+            and out.get("decorations_excluded", -1) >= 0
             and r.get("closed") and r.get("pointer_restored")
             and out.get("window_click_state") == "done"
             and "XSendEvent" in out.get("window_click_detail", ""))

@@ -30,7 +30,11 @@ CATEGORIZED_HELP: dict[str, list[str]] = {
         "/diff", "/undo", "/impact", "/log", "/verify", "/code", "/worktree",
         "/workflow", "/gh-borrow", "/web", "/webphone", "/review", "/security-review", "/simplify",
         "/debug", "/doctor", "/loop", "/config", "/fork", "/branch", "/cd", "/btw",
-        "/copy", "/background", "/batch", "/dataviz", "/design", "/artifacts",
+        "/copy", "/background", "/bg", "/batch", "/dataviz", "/design", "/artifacts",
+        # v49: 以下 9 条此前在权威清单里却不在 /help 分类, 用户从 /help
+        # 发现不了 (README 反而把它们列为常用命令)。补齐到 99/99。
+        "/code-review", "/deep-research", "/distill", "/reach", "/watch",
+        "/workflow-authoring",
     ],
     "技能与记忆": [
         "/skills", "/tools", "/memory", "/commands", "/subagent", "/superagent",
@@ -41,6 +45,8 @@ CATEGORIZED_HELP: dict[str, list[str]] = {
         "/permissions", "/sandbox", "/offline", "/audit", "/status", "/stats",
         "/hooks", "/mcp", "/mcp-tools", "/image", "/images", "/clear-images",
         "/init", "/goal", "/blast", "/agents", "/add-dir", "/tasks", "/theme", "/color",
+        "/approvals", "/auto-mode-setup", "/cua", "/drive", "/internet",
+        "/keybindings", "/output-style", "/statusline", "/vim",
     ],
 }
 

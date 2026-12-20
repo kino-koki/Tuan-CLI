@@ -28,8 +28,8 @@
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1587 | `MODEL_LISTS` |
-| Core subcommands | 96 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 485 | same parser |
+| Core subcommands | 98 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 487 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -63,7 +63,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | The thing | Details |
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 98 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 99 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🖥️ **Computer use (CUA layer)** | Model-agnostic desktop control: auto vision/text routing, numbered text-only observation, streaming preemption, audio+video token timeline, epoch-guarded actions — [details below](#computer-use-the-cua-upgrade-layer) |
@@ -193,14 +193,14 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.17` | `cua/api_contract.py` snapshot |
+| Contract | `cua-api-1.18` | `cua/api_contract.py` snapshot |
 | cua modules | 71 | `tuan_cli/tools/cua/*.py` |
-| CUA test files | 56 | `tests/test_cua_*.py` |
+| CUA test files | 58 | `tests/test_cua_*.py` |
 | MCP tools | 43 | contract snapshot |
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
-| Capability keys | 60 | contract snapshot |
-| CI steps | 24 | `scripts/cua_ci.sh` |
+| Capability keys | 62 | contract snapshot |
+| CI steps | 26 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 
@@ -317,6 +317,38 @@ fail-closed, and refusals are visible in the job state and audit trail instead
 of being reported as `done`. A contract-history shape check now catches
 malformed baselines (1.15/1.16 had been accidentally nested inside 1.14). See
 [docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md).
+[docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md).
+
+**A full-repository check found a regression the CUA-only CI could not see.**
+An integrated push had silently replaced `cli/parser.py`,
+`cli/parser_commands.py` and `cli/cmd_slash.py` with older versions: the
+factory-OFF `Internet` egress gate (CLI subcommand, slash command and core
+tier), the static-registry cold-start optimisation, and `security-setup` /
+`marketplace` / `plugin-*` / `--pill-*` subcommands were gone. Restoring the
+upstream baseline while re-applying our own model-table additions brings
+`test_internet_gate.py` from 6 failures to 24 passed. `SandboxManager` now
+tightens `verdict.network` when the gate is OFF (fail-closed) and emits a real
+execution audit; the `/help` categorised list was brought from 83 to 99 entries
+so commands like `/watch`, `/reach`, `/approvals`, `/cua` and `/internet` are
+actually discoverable. A new `scripts/cli_surface_check.py` gate checks all six
+command-surface lists plus downgrade sentinels on the four critical files, and
+runs as CI step 25. See
+[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md).
+[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md).
+
+**The real-machine drill no longer depends on one window manager.** Clearing the
+display stack exposed that CI self-started a bare Xvfb while the pointer/
+restorative drill hard-coded a button coordinate that only exists with xfwm4
+decoration offsets — and, worse, reused the previous job as if it were fresh
+evidence. CI now starts `xfwm4` alongside Xvfb (and reclaims both); the drill
+locates the button from the `parent` chain, reports its measured centre, treats
+decoration counts as report-only, and explicitly skips rather than fabricating
+evidence when no button can be located. Verified on both Xvfb+xfwm4
+(button (328,355), 20 decorations excluded, window really closed 25→5) and
+bare Xvfb (button (324,327), 0 decorations, 5→0) — pointer unchanged and
+restored in both. A portability gate (CI step 26) keeps these assumptions from
+drifting again. See
+[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md).
 
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
@@ -327,6 +359,8 @@ Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_U
 [docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md),
 [docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md),
 [docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md),
+[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md),
+[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---
@@ -422,7 +456,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 96 core subcommands + 98 slash commands
+## The command surface: 98 core subcommands + 99 slash commands
 
 | Command | What it's for |
 |---|---|
@@ -439,7 +473,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help`·`/cua` — full list via `Ctrl-G` in the TUI.
 
-> The "98 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 98 commands, 20 core + 40 expert tier + 38 additional.
+> The "99 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 99 commands, 21 core + 40 expert tier + 38 additional.
 
 ---
 

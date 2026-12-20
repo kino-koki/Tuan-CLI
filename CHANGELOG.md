@@ -505,6 +505,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/cua_entry_check.py` 与 12 项 `test_cua_v48_entry.py` 回归;
   README 生成数字块由真值重算, `bench/api-contract.json` 基线推进。
 
+### 新增 · 全仓上游降级回归修复 + CLI 命令面一致性 (v49)
+- **补上 CI 盲区**: 此前每轮只跑 `test_cua_*.py`; 跑全仓
+  `tests/test_internet_gate.py` 暴露 6 项红, 根因是 v39-v41 整合推送把
+  `cli/parser.py` / `cli/parser_commands.py` / `cli/cmd_slash.py` 换成了
+  更旧版本 (v43 恢复 986 误删 + 52 降级文件时漏了这一组)。
+- **恢复真实能力**: `parser.py` 回到 `0467c71` 基线 (静态注册表冷启动
+  优化、`.cmd_internet`/`.cmd_security_setup` 自注册、确定性重建);
+  `parser_commands.py` 恢复基线后重新应用 v39-v41 合法新增 (`models
+  reconcile` / `hermes-sync` / `upgrade --online/--force`), 找回 `Internet`
+  出网总闸、`security-setup`、`marketplace`、`plugin-*`、`dropins`、
+  `--pill-*`、`--ultrareview`; `cmd_slash.py` 补回 `/internet` 的权威清单/
+  meta/dispatch。出厂 OFF 的安全姿态开关此前实际不可用。
+- **manager 真接线**: `_execute_backend` 改为入口, Internet OFF 时
+  fail-closed 收紧 `verdict.network` (影响 plan_egress/子进程 env/
+  `_run_syscall`/审计), 原函数体改名 `_execute_backend_raw`; 新增真实的
+  `_emit_execution_audit` 执行面审计 (仅挂 auditor/bus 时落, 不反噬主流程)。
+  `test_internet_gate.py` 6 failed → 24 passed。
+- **命令面六清单对齐 99/99**: `/help` 分类帮助 83→99 (补回 `/watch`、
+  `/reach`、`/approvals`、`/cua`、`/internet` 等 16 条常用/新命令),
+  `_CMD_META` 93→99, core 21 + expert 40 + hidden 38, 菜单 0 error。
+  README 98→99 slash commands, `bench/api-contract.json` 基线推进。
+- **防再犯**: 新增 `scripts/cli_surface_check.py` 15 项门禁 (含 4 个关键
+  文件的降级哨兵), CI 24→25 步第 25 步接入;
+  `tests/test_cua_v49_upstream.py` 11 项回归; README CUA 数字块由真值重算。
+
+### 新增 · CI 显示栈自洽 + 真机演练环境无关 (v50)
+- **修掉 25 步 CI 的第 23 步假红**: 清空显示栈后 CI 自起裸 Xvfb(无 xfwm4),
+  而 `cua_web_pointer_drill.py` 硬编码 (328,355) 这个「带 WM 装饰偏移」按钮
+  坐标; 找不到按钮就不发 restorative, 却把上一次 window_click 的 job 残留
+  填进 restorative 字段, 还断言 decorations_excluded>0。
+- **CI 显示栈带 WM**: `ensure_display` 自起 Xvfb 后启动 xfwm4, 记录
+  `CUA_WM_PID` 并在 trap 中一并回收; 复用已有显示时不干预。
+- **演练动态定位 + 诚实跳过**: 改用 `desktop_eval._window_id` +
+  `_button_center` 的 parent 链定位真按钮, 报告实测 `button_center`;
+  装饰排除仅作报告(>=0), 定位失败明确 skipped 且不伪造证据。两种显示栈
+  实测都真关窗 (25→5 / 5→0)、指针不动且精确还原。
+- 契约升 `cua-api-1.18` (能力键 60→62), CI 25→26 步并新增
+  `scripts/cua_drill_portability_check.py` 8 项静态哨兵;
+  `tests/test_cua_v50_drill_portability.py` 8 项回归 (含带 WM 装饰角诱饵的
+  两种窗口树形态); README 生成数字块由真值重算。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

@@ -484,6 +484,65 @@ class SandboxManager:
 
     def _execute_backend(self, command: str, verdict: Verdict, cwd: str,
                          timeout: float) -> SandboxExecResult:
+        """执行入口: 先按进程级出网总闸收紧 verdict.network, 再进真实执行。
+
+        v49 纵深防御: ``net_gate`` 在 socket 层是最终强制点, 但 ``verdict``
+        的 network 位还会影响 ``plan_egress``、子进程 env、``_run_syscall``
+        的 deny_network 参数与审计。Internet 出厂 OFF 时若 verdict 仍自报
+        network=True, 这些下游会按"已允许联网"处理 —— 与「没开启就一定连
+        不出去」的宣称不一致。这里在执行入口统一收紧(fail-closed: 读不到
+        闸门姿态也按 OFF 处理), 再用 raw 方法做原样后端执行。
+        """
+        if bool(getattr(verdict, "network", False)):
+            import copy as _copy
+            enabled = False
+            try:
+                from .. import net_gate as _ng
+                enabled = bool(_ng.is_enabled())
+            except Exception as exc:  # noqa: BLE001
+                log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
+            if not enabled:
+                verdict = _copy.copy(verdict)
+                verdict.network = False
+                self._last_internet_tighten = True
+            else:
+                self._last_internet_tighten = False
+        result = self._execute_backend_raw(command, verdict, cwd, timeout)
+        try:
+            self._emit_execution_audit(command, verdict, result)
+        except Exception as exc:  # noqa: BLE001 - 审计绝不反噬主流程
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
+        return result
+
+    def _emit_execution_audit(self, command: str, verdict: Verdict,
+                              result: SandboxExecResult) -> None:
+        """执行面审计 (v49 补全): 裁决审计只记「要不要放」, 这里记「跑了什么/结果」。
+
+        与 _emit_audit 同风格: 仅在挂了 auditor / bus 时才落, 无副作用默认;
+        任何异常由调用方吞掉, 审计不反噬沙箱主流程。
+        """
+        if not (self._auditor is not None or self._bus is not None):
+            return
+        ctx = {"backend": getattr(result, "backend", ""),
+               "returncode": getattr(result, "returncode", None),
+               "enforced": getattr(result, "enforced", None),
+               "terminal_refusal": getattr(result, "terminal_refusal", False),
+               "network": getattr(verdict, "network", False),
+               "internet_tightened": bool(getattr(self, "_last_internet_tighten", False))}
+        try:
+            if self._auditor is not None:
+                self._auditor.record(
+                    module="sandbox.execution", action="execute",
+                    severity=getattr(verdict, "severity", "low"),
+                    input_summary=(command or "")[:500],
+                    reasons=[getattr(result, "error", "") or ""],
+                    context=ctx,
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
+
+    def _execute_backend_raw(self, command: str, verdict: Verdict, cwd: str,
+                             timeout: float) -> SandboxExecResult:
         """按选中后端在指定工作目录执行 (cwd 可以是真实工作区或隔离副本)。
 
         B2: 执行前统一过 EgressGuard —— 禁网请求在 local 后端上明确拒绝

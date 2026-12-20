@@ -13,10 +13,12 @@ import importlib
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
 from .. import __version__
+from ._command_registry_static import _STATIC_COMMAND_REGISTRY
 from .parser_commands import register_subcommands
 
 import logging
@@ -35,7 +37,11 @@ log = logging.getLogger(__name__)
 # - 注册失败会抛出 AssertionError，确保"漏注册=错误"。
 # ---------------------------------------------------------------------------
 
-_COMMAND_REGISTRY: dict[str, str] = {}  # name -> module_path
+# name -> module_path。由 AST 从各 cmd_* 模块的 _register_command 调用物化而来
+# (见 _command_registry_static.py)。旧实现靠模块加载时导入 48 个自注册模块填表,
+# 冷启动 2.7s 里 90% 花在这批 eager import 上; 现在零导入即可命中, 真正执行
+# 命令时 _resolve_func 才 import 对应模块 (延迟到用得上那一刻)。
+_COMMAND_REGISTRY: dict[str, str] = dict(_STATIC_COMMAND_REGISTRY)
 
 
 def _register_command(name: str, module_path: str) -> None:
@@ -99,10 +105,20 @@ def _resolve_func(name: str) -> Any:
             try:
                 from . import commands
                 func = getattr(commands, name)
-                # 成功获取，返回
+                # 成功获取，返回 (门面优先, 保证外部 monkeypatch 生效)
                 return func
             except (ImportError, AttributeError):
                 pass
+            # 2b. 最后兜底: 若运行时有模块动态注册了新命令, 显式触发一次
+            #     自注册流程再查注册表。正常路径永不走到这里 (静态表已覆盖)。
+            try:
+                _auto_register()
+                module_path = registry.get(name)
+                if module_path is not None:
+                    mod = importlib.import_module(module_path, __package__)
+                    return getattr(mod, name)
+            except Exception as exc:  # noqa: BLE001 - 兜底失败回到友好报错
+                log.debug("_resolve_func 动态注册兜底失败: %s", exc)
 
         # 3. 都没找到，抛出友好错误
         available = sorted(set(registry.keys()))
@@ -130,7 +146,7 @@ _ALL_SELF_REGISTERING_MODULES = (
     ".ext_cli", ".improve_cli", ".cmd_gh", ".cmd_acp", ".cmd_safe",
     ".cmd_harden", ".cmd_tui_parity", ".cmd_migrate", ".cmd_network", ".cmd_rewind",
     ".cmd_project", ".cmd_worktree", ".cmd_handoff", ".cmd_help", ".cmd_skills",
-    ".cmd_team", ".cmd_teamlead",
+    ".cmd_team", ".cmd_teamlead", ".cmd_internet", ".cmd_security_setup",
     # 分片命令模块 (subcommands/ 注册的独立 handler)
     ".cmd_fastindex", ".cmd_kernel", ".cmd_superagent", ".cmd_safety",
     ".cmd_auditstore", ".cmd_webcache", ".cmd_artifact", ".cmd_todo",
@@ -148,23 +164,16 @@ _INDEPENDENT_CMD_MODULES = _ALL_SELF_REGISTERING_MODULES
 
 
 def _ensure_registered_after_reload() -> None:
-    """parser 被 importlib.reload 后, 各命令模块已缓存在 sys.modules,
-    import_module 不会重跑模块顶部 _register_command → 注册表为空。
-    此时对**全部**自注册模块强制 reload, 让模块级注册代码重新执行。
-    """
-    import sys as _sys
+    """parser 被 reload / 注册表被清空后, 用静态表确定性重建。
 
+    旧实现靠「强制 reload 已缓存的 48 个自注册模块」重跑模块级
+    _register_command: 既慢 (等于把冷启动代价再付一遍) 又依赖
+    sys.modules 的当前状态。静态表本来就是同一份映射的物化结果,
+    直接回填即可, 且不再把 commands 门面路由的命令误塞进注册表。
+    """
     if _COMMAND_REGISTRY:
         return
-    for mod in _ALL_SELF_REGISTERING_MODULES:
-        full = f"{__package__}{mod}"
-        mod_obj = _sys.modules.get(full)
-        if mod_obj is None:
-            continue
-        try:
-            importlib.reload(mod_obj)
-        except Exception as exc:  # noqa: BLE001 - 单模块 reload 失败不拖垮整体
-            log.debug("reload %s 跳过 (不改控制流): %s", full, exc)
+    _COMMAND_REGISTRY.update(_STATIC_COMMAND_REGISTRY)
 
 
 def _auto_register() -> None:
@@ -175,8 +184,10 @@ def _auto_register() -> None:
     # commands.py 通过 PEP 562 惰性路由注册所有命令; 不把 _CMD_SOURCES 回填进
     # 注册表 (回填会绕过 commands 门面, 使外部 monkeypatch 失效)。
 
-# 模块加载时自动注册
-_auto_register()
+# 模块加载时自动注册 —— 已改为惰性 (冷启动优化):
+# 注册表在模块加载时由 _STATIC_COMMAND_REGISTRY 直接物化, 不再调用
+# _auto_register()。_auto_register() 保留为显式入口: 测试、需要完整
+# 模块级副作用的场景, 以及 _resolve_func 找不到命令时的最后兜底仍可调。
 
 
 # ---------------------------------------------------------------------------
@@ -188,19 +199,41 @@ def _get_all_registered_commands() -> list[str]:
     return sorted(_COMMAND_REGISTRY.keys())
 
 
+_SHARED_PARSER: argparse.ArgumentParser | None = None
+_SHARED_PARSER_LOCK = threading.Lock()
+
+
+def get_parser() -> argparse.ArgumentParser:
+    """返回进程级共享的完整 ArgumentParser (懒建, 线程安全)。
+
+    ``build_parser()`` 保持"每次新建"的原有契约; 只有**同进程内高频重复
+    解析**的调用方 (slash 桥接: 每次 /xxx 要解析 argv 并枚举子命令)
+    才用本函数, 避免把 ~100-300ms 的 argparse 树构建重复付 N 次。
+
+    argparse 的 ``parse_args`` 只读 actions / option_string_actions, 不改
+    parser 结构, 因此共享实例连续解析不同 argv 是安全的。若运行时确实
+    动态改过命令面 (静态注册表/分片 reload), 调 ``reset_parser_cache()``。
+    """
+    global _SHARED_PARSER
+    if _SHARED_PARSER is None:
+        with _SHARED_PARSER_LOCK:
+            if _SHARED_PARSER is None:
+                _SHARED_PARSER = build_parser()
+    return _SHARED_PARSER
+
+
+def reset_parser_cache() -> None:
+    """丢弃共享 parser, 下次 get_parser() 重新构建。"""
+    global _SHARED_PARSER
+    with _SHARED_PARSER_LOCK:
+        _SHARED_PARSER = None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tuan", description="青小团 CLI - 会成长的插件化 Agent"
     )
     parser.add_argument("--version", action="version", version=f"tuan {__version__}")
-    parser.add_argument(
-        "--menu",
-        dest="menu",
-        nargs="?",
-        const="list",
-        default=None,
-        help="Tuan 分模块一级菜单: 不带值渲染列表; =table 紧凑表格; =json 结构化",
-    )
     parser.add_argument(
         "--profile",
         default="default",
@@ -421,11 +454,22 @@ def _ensure_utf8_safe_stdio() -> None:
 
 def main() -> int:
     _ensure_utf8_safe_stdio()
-    # 先把 ~/.tuan/.env 里的密钥加载进环境 (所有子命令共用)
-    from ..config import load_dotenv
+    # 先把 ~/.tuan/.env 里的密钥加载进环境 (所有子命令共用)。
+    # 直接走 tuan_cli._dotenv (包外零依赖): 旧路径 `from ..config import` 会
+    # 执行 config/__init__.py 连带 defaults/_yaml/core.errors (~0.5s), 而
+    # --version/--help 与多数子命令此刻根本不需要完整配置组合视图。
+    from .._dotenv import load_dotenv
 
     load_dotenv()
-    # C-2.6: 安装全局兜底钩子 (未捕获异常转友好提示; --debug 时由下方 try/except 透传 traceback)
+    parser = build_parser()
+    sys.argv[1:] = _rewrite_dev_codedev(sys.argv[1:])
+    args = parser.parse_args()
+    # C-2.6: --debug 时记录到 sys 全局, 供 excepthook / 兜底分支判断是否输出完整 traceback
+    sys._tuan_verbose = 1 if getattr(args, "debug", False) else 0  # type: ignore[attr-defined]
+    # C-2.6: 安装全局兜底钩子 (未捕获异常转友好提示; --debug 时由下方 try/except 透传 traceback)。
+    # 放在 parse_args 之后: --version / --help / 参数错误都由 argparse 以 SystemExit
+    # 结束, 而钩子对 SystemExit 本来就是直接透传; 提前安装只会让这些轻量路径
+    # 白拉起 core.error_handler (~170ms 冷启动)。真实子命令照旧受兜底保护。
     try:
         from ..core.error_handler import install_top_level_handler
 
@@ -433,12 +477,6 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001 - 钩子安装失败不阻断启动
         log.warning("main(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
     sys._tuan_friendly_errors = True  # type: ignore[attr-defined]
-
-    parser = build_parser()
-    sys.argv[1:] = _rewrite_dev_codedev(sys.argv[1:])
-    args = parser.parse_args()
-    # C-2.6: --debug 时记录到 sys 全局, 供 excepthook / 兜底分支判断是否输出完整 traceback
-    sys._tuan_verbose = 1 if getattr(args, "debug", False) else 0  # type: ignore[attr-defined]
 
     try:
         return _dispatch(parser, args)
@@ -458,19 +496,6 @@ def _dispatch(parser: argparse.ArgumentParser, args: Any) -> int:
     # 交互式/计划/免确认启动形态 (无子命令且非 --print) 直接走内置 Python TUI
     # (tuan_cli/tui/tui.py::QxtTUI, 仅依赖 rich + prompt_toolkit, 开箱即用,
     # 不依赖 Node / 任何 kimi 代码)。下方 fast_chat() 会接管终端。
-
-    # --menu: 渲染 Tuan 分模块一级菜单后退出 (不进入交互/不依赖 rich TUI)
-    menu_mode = getattr(args, "menu", None)
-    if menu_mode is not None:
-        from ..tui import main_menu
-        if menu_mode == "json":
-            import json as _json
-            print(_json.dumps(main_menu.list_modules(), ensure_ascii=False, indent=2))
-        elif menu_mode == "table":
-            print(main_menu.render_table())
-        else:
-            print(main_menu.render())
-        return 0
 
     # -v 详细输出: 配置对应级别的日志 (concise 模式下 REPL 不显示但调试可用)
     verbose = getattr(args, "verbose", 0)
