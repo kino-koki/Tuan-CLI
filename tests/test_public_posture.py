@@ -173,6 +173,71 @@ def test_semver_statement_removed_is_red(sandbox_repo):
     assert r2["ok"] is False
 
 
+# ---------------------------------------------------------------- /undo 对外口径
+def test_undo_truth_reads_source(gate):
+    """窗口数与 Popen 钩子从源码读, 不硬编码。"""
+    ut = gate.undo_truth()
+    assert ut["window"] == 500 and ut["shell_hook"] is True
+    r = gate.check()
+    assert r["items"]["undo_window_truth"] is True
+    assert r["items"]["undo_shell_hook"] is True
+
+
+def _mutated_main_readme(gate, tmp_path, fn):
+    p = tmp_path / "README.md"
+    p.write_text(fn((gate.ROOT / "README.md").read_text(encoding="utf-8")),
+                 encoding="utf-8")
+    return _load(MAIN_README=p)
+
+
+def test_old_undo_wording_is_red(gate, tmp_path):
+    """恢复 '只留 200 条 / shell 副作用不可撤' 旧口径必须判红。"""
+    def mutate(t):
+        return t.replace("**500** command records", "**200 records**", 1).replace(
+            "already-executed shell commands' file-side side effects are also undoable",
+            "arbitrary shell side effects cannot be `/undo`-ed", 1)
+    r = _mutated_main_readme(gate, tmp_path, mutate).check()
+    assert r["items"]["undo_readmes"] is False
+    assert any("/undo 对外声明" in v for v in r["violations"])
+
+
+def test_undo_anchor_removed_is_red(gate, tmp_path):
+    r = _mutated_main_readme(
+        gate, tmp_path,
+        lambda t: t.replace("<!-- public-posture:undo-scope -->", "", 1)).check()
+    assert r["items"]["undo_readmes"] is False
+
+
+def test_undo_boundary_removed_is_red(gate, tmp_path):
+    r = _mutated_main_readme(
+        gate, tmp_path,
+        lambda t: t.replace("EXTERNALLY_IRREVERSIBLE", "compensation-only")).check()
+    assert r["items"]["undo_readmes"] is False
+
+
+def test_shell_hook_removed_is_red(gate, tmp_path):
+    """child_guard 丢了 Popen 钩子 → shell 面不可撤, 门禁必须判红 (真值反证)。"""
+    fake = tmp_path / "child_guard.py"
+    # 保留其余三个符号, 只抽掉 _patched_popen_init → 精确验证「缺一即红」
+    fake.write_text("def _regret_before(a, c): pass\n"
+                    "def _regret_after(a, c): pass\n"
+                    "subprocess.Popen.__init__\n", encoding="utf-8")
+    r = _load(CHILD_GUARD=fake).check()
+    assert r["undo_truth"]["shell_hook"] is False
+    assert r["items"]["undo_shell_hook"] is False and r["ok"] is False
+
+
+def test_undo_window_drift_is_red(gate, tmp_path):
+    """把引擎窗口改成别的数, README 不改 → 判红 (证明 500 不是门禁硬编码)。"""
+    fake = tmp_path / "regret.py"
+    fake.write_text("class RegretPill:\n"
+                    "    def __init__(self, workspace, max_records: int = 777):\n"
+                    "        pass\n", encoding="utf-8")
+    r = _load(REGRET_ENGINE=fake).check()
+    assert r["undo_truth"]["window"] == 777
+    assert r["items"]["undo_readmes"] is False
+
+
 # ---------------------------------------------------------------- CLI / 接线 / 文档
 def test_cli_json_contract():
     r = subprocess.run([sys.executable, str(GATE), "--json"],

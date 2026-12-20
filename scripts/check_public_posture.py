@@ -16,9 +16,12 @@ ci.yml 注释) 仍可能停在旧口径。代码真值改了而对外声明没�
  2. 十语种 README: 每个都有统一锚点 + 真值字面量 (机器可检, 不做自然语言匹配);
  3. CHANGELOG: 不再有日历驱动版本政策 (+0.1 / +0.0.1 等旧口径);
  4. ci.yml: 不再有 "单次增幅不得超过 +0.0.001" 旧注释;
- 5. VERSION_POLICY / check_version_policy: 仍写明"递增幅度不设上限"。
+ 5. VERSION_POLICY / check_version_policy: 仍写明"递增幅度不设上限";
+ 6. /undo 对外口径 vs 后悔药真值: 窗口数从 ``core/regret.py`` 的 AST 读出,
+    shell 钩子从 ``child_guard.py`` 实检, 两份 README 不得残留
+    "shell 副作用不可撤 / 只留 200 条" 旧口径, 且须写明外部不可逆边界。
 
-脚本纯 stdlib, 只 import 零依赖的 ``_policy_defaults`` (不拉起 config/core,
+脚本纯 stdlib, 用 AST / 文本读真值, 不 import 任何项目包 (不拉起 config/core,
 不破坏冷启动)。用法::
 
     python scripts/check_public_posture.py            # 只读门禁
@@ -51,6 +54,39 @@ LOCALE_READMES = (
 # 日历驱动旧政策的特征串 (P1-4 已从 CHANGELOG 删除)。
 CALENDAR_POLICY_MARKERS = ("+0.1", "+0.0.1", "一月一大更新", "每周一小更新")
 OLD_CI_MARKER = "0.0.001"
+
+# /undo 对外口径 (主英 + 中, 逐字命中即机器可检, 不做自然语言匹配)
+UNDO_ANCHOR = "<!-- public-posture:undo-scope -->"
+UNDO_READMES = ("README.md", "README_zh-CN.md")
+REGRET_ENGINE = ROOT / "tuan_cli" / "core" / "regret.py"
+CHILD_GUARD = ROOT / "tuan_cli" / "child_guard.py"
+OLD_UNDO_MARKERS = ("200 records", "200 条", "cannot be `/undo`-ed",
+                    "不可 `/undo`", "not byte-snapshotted", "不做字节快照")
+UNDO_BOUNDARY_MARKERS = ("EXTERNALLY_IRREVERSIBLE",)
+
+
+def undo_truth() -> dict[str, Any]:
+    """从源码读后悔药真值, 不 import 项目包、不破坏冷启动轻路径。"""
+    import ast
+    window = None
+    try:
+        tree = ast.parse(_text(REGRET_ENGINE))
+        for node in ast.walk(tree):
+            if not (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and node.name == "__init__"):
+                continue
+            args, defs = node.args.args, node.args.defaults
+            for a, d in zip(args[len(args) - len(defs):], defs):
+                if a.arg == "max_records" and isinstance(d, ast.Constant) \
+                        and isinstance(d.value, int):
+                    window = d.value
+    except (SyntaxError, ValueError):
+        pass
+    guard = _text(CHILD_GUARD)
+    hooked = all(s in guard for s in (
+        "_patched_popen_init", "subprocess.Popen.__init__",
+        "_regret_before", "_regret_after"))
+    return {"window": window, "shell_hook": hooked}
 
 
 def policy_truth() -> dict[str, Any]:
@@ -129,9 +165,34 @@ def check() -> dict[str, Any]:
     if not semver:
         vs.append("VERSION_POLICY.md / check_version_policy.py 未再声明 SemVer 不设上限")
 
+    # 6) /undo 对外口径 vs 后悔药真值 (双向漂移)
+    ut = undo_truth()
+    items["undo_window_truth"] = isinstance(ut["window"], int) and ut["window"] > 0
+    if not items["undo_window_truth"]:
+        vs.append("core/regret.py 读不出 RegretPill 的 max_records 真值")
+    items["undo_shell_hook"] = ut["shell_hook"] is True
+    if not items["undo_shell_hook"]:
+        vs.append("child_guard.py 的 Popen 级后悔药钩子缺失 (shell 面不可撤)")
+    bad_undo: list[str] = []
+    for name in UNDO_READMES:
+        t = _text(MAIN_README if name == "README.md" else ROOT / name)
+        block = t.split(UNDO_ANCHOR, 1)[1][:1400] if UNDO_ANCHOR in t else ""
+        stale = [m for m in OLD_UNDO_MARKERS if m in t]
+        ok = (UNDO_ANCHOR in t and not stale
+              and isinstance(ut["window"], int)
+              and str(ut["window"]) in block
+              and all(m in block for m in UNDO_BOUNDARY_MARKERS)
+              and ("--pill-undo" in block or "tuan rewind" in block))
+        if not ok:
+            bad_undo.append(name + (" (旧口径: %s)" % ", ".join(stale) if stale else ""))
+    items["undo_readmes"] = not bad_undo
+    if bad_undo:
+        vs.append("/undo 对外声明与后悔药真值漂移: " + ", ".join(bad_undo))
+
     return {
         "ok": all(items.values()),
         "truth": truth,
+        "undo_truth": ut,
         "items": items,
         "locale_count": len(LOCALE_READMES),
         "violations": vs,
@@ -146,7 +207,10 @@ def doc_text(r: dict[str, Any]) -> str:
         "> 真值来自 `tuan_cli/_policy_defaults.py`, 不硬编码。", "",
         f"- 出厂默认: `deny_network_by_default={str(t['deny_by_default']).lower()}`",
         f"- 迁移开关: `sandbox.resource.{t['legacy_key']}=true` (一次性, 带弃用警告)",
-        f"- 覆盖 README 语种: {r['locale_count']} (统一锚点 `{ANCHOR}`)", "",
+        f"- 覆盖 README 语种: {r['locale_count']} (统一锚点 `{ANCHOR}`)",
+        f"- 后悔药窗口: `{r['undo_truth']['window']}` 条 / Popen 级 shell 钩子: "
+        f"{'已接线' if r['undo_truth']['shell_hook'] else '缺失'} "
+        f"(锚点 `{UNDO_ANCHOR}`)", "",
         "## 校验项", "",
     ]
     for k, ok in r["items"].items():
@@ -178,7 +242,8 @@ def main() -> int:
               f"({r['locale_count']} 语种) | "
               f"changelog={'OK' if it['changelog_semver'] else 'FAIL'} | "
               f"ci={'OK' if it['ci_comment'] else 'FAIL'} | "
-              f"semver={'OK' if it['semver_policy'] else 'FAIL'}")
+              f"semver={'OK' if it['semver_policy'] else 'FAIL'} | "
+              f"undo={'OK' if it['undo_readmes'] else 'FAIL'}")
         for v in r["violations"]:
             print("[FAIL] " + v)
         if r["ok"]:
