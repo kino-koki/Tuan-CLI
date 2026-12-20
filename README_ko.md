@@ -1,3 +1,6 @@
+<!-- public-posture:network-default -->
+> **네트워크 기본값:** 아웃바운드 연결은 **기본적으로 거부**됩니다(`sandbox.resource.deny_network_by_default=true`). 이전 동작이 필요하면 일회성 마이그레이션 스위치 `sandbox.resource.legacy_network_allow=true`(폐기 경고 포함)를 사용하세요. `tuan Internet` / TUI `/Internet`로 명시적으로 켤 수 있고, `tuan doctor --compact`에서 실효 상태를 확인합니다.
+
 # Tuan-CLI
 
 > **「Model + Harness = Agent」** — "생각"과 "안전하게 굴리기"를 갈라서, 둘 다 열쇠를 손에 쥐여줍니다.

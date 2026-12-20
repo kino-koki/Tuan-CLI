@@ -203,15 +203,15 @@
 ### 对外入口（十语种 README）（10）
 
 - `README.md` — Tuan-CLI
-- `README_de.md` — Tuan-CLI
-- `README_es.md` — Tuan-CLI
-- `README_fr.md` — Tuan-CLI
-- `README_ja.md` — 青小团 / Tuan-CLI
-- `README_ko.md` — Tuan-CLI
-- `README_pt-BR.md` — Tuan-CLI
-- `README_ru.md` — Tuan-CLI
-- `README_zh-CN.md` — 青小团 · Tuan-CLI
-- `README_zh-GAT.md` — 青小團 · Tuan-CLI
+- `README_de.md` — <!-- public-posture:network-default -->
+- `README_es.md` — <!-- public-posture:network-default -->
+- `README_fr.md` — <!-- public-posture:network-default -->
+- `README_ja.md` — <!-- public-posture:network-default -->
+- `README_ko.md` — <!-- public-posture:network-default -->
+- `README_pt-BR.md` — <!-- public-posture:network-default -->
+- `README_ru.md` — <!-- public-posture:network-default -->
+- `README_zh-CN.md` — <!-- public-posture:network-default -->
+- `README_zh-GAT.md` — <!-- public-posture:network-default -->
 
 ### 对标矩阵（4）
 

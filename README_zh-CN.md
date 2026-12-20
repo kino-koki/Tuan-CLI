@@ -1,3 +1,6 @@
+<!-- public-posture:network-default -->
+> **出网默认值：** 对外连接**默认拒绝**（`sandbox.resource.deny_network_by_default=true`）。需要旧行为的用户可用一次性迁移开关 `sandbox.resource.legacy_network_allow=true`（带弃用警告），或用 `tuan Internet` / TUI `/Internet` 显式开启；`tuan doctor --compact` 可查看生效姿态。
+
 # 青小团 · Tuan-CLI
 
 > **「Model + Harness = Agent」** —— 把「会思考」和「靠谱地跑」拆开，两者都交到你手里。

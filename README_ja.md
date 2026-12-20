@@ -1,3 +1,6 @@
+<!-- public-posture:network-default -->
+> **ネットワークの既定値：** 発信接続は**既定で拒否**されます（`sandbox.resource.deny_network_by_default=true`）。旧挙動が必要な場合は一度きりの移行スイッチ `sandbox.resource.legacy_network_allow=true`（非推奨警告付き）を使います。`tuan Internet` / TUI の `/Internet` で明示的に有効化し、`tuan doctor --compact` で実効姿勢を確認できます。
+
 # 青小团 / Tuan-CLI
 
 > **「Model + Harness = Agent」** —— 「考えること」と「安全に走らせること」を分離して、両方の鍵をあなたに。

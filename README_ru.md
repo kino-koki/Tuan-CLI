@@ -1,3 +1,6 @@
+<!-- public-posture:network-default -->
+> **Сеть по умолчанию, без двусмысленности:** исходящие соединения **запрещены по умолчанию** (`sandbox.resource.deny_network_by_default=true`). Для старого поведения есть одноразовый переключатель миграции `sandbox.resource.legacy_network_allow=true` (с предупреждением об устаревании). `tuan Internet` или `/Internet` в TUI включает явно; `tuan doctor --compact` показывает действующую позицию.
+
 # Tuan-CLI
 
 > **«Model + Harness = Agent.»** — разделяем «как думать» и «как выполнить это безопасно», и отдаём вам оба ключа.

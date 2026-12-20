@@ -1,3 +1,6 @@
+<!-- public-posture:network-default -->
+> **Padrão de rede, sem ambiguidade:** conexões de saída são **negadas por padrão** (`sandbox.resource.deny_network_by_default=true`). Para o comportamento antigo use o interruptor de migração único `sandbox.resource.legacy_network_allow=true` (com aviso de depreciação). `tuan Internet` ou `/Internet` na TUI habilita explicitamente; `tuan doctor --compact` mostra a postura efetiva.
+
 # Tuan-CLI
 
 > **«Model + Harness = Agent.»** — separa o «como pensar» do «como executar com segurança» e entrega as duas chaves pra você.

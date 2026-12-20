@@ -37,7 +37,8 @@
 >
 > **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly.
 >
-> **Network default, stated plainly:** outbound network is **allowed by default** (`sandbox.resource.deny_network_by_default=false`). This project is safety-first about *command blast radius*, not air-gapped out of the box. For a no-egress setup run `tuan safe baseline strict`, or set the flag explicitly. Run `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
+<!-- public-posture:network-default -->
+> **Network default, stated plainly:** outbound network is **denied by default** (`sandbox.resource.deny_network_by_default=true` since this hardening round). This is a breaking default change: existing users who need the old behavior can set the one-shot migration switch `sandbox.resource.legacy_network_allow=true` (emits a deprecation warning and will be removed in a later MINOR), or set `deny_network_by_default=false` explicitly. Run `tuan Internet` / TUI `/Internet` to opt in, `tuan safe baseline strict` for the full strict preset, and `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
 
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`

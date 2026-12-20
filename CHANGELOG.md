@@ -6,24 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## 版本策略 (Version Policy)
-- **一月一大更新**: 主版本号 `+0.1` (如 0.3.x → 0.4.0), 承载新模块/架构级改动。
-- **每周一小更新**: 补丁号 `+0.0.1` (如 0.3.1 → 0.3.2), 承载修复/小功能/依赖治理。
 
-### 新增 · 视频工作台 × 后悔药联动（产物可撤销 / 可核验）
-
-- `video_workbench.py` 增 `run_edit_chain(snapshot=True)` 与 `rewind_edit_chain()`：
-  执行前用自研后悔药对产物目录拍前像（限定 `paths`），执行后把新增产物逐文件
-  登记成空前像再 `commit`，记录带 `provenance=video_workbench`；撤销按来源隔离、
-  漂移检测默认 fail-closed。
-- 修真 bug：产物目录在 capture 时不存在会被记成整目录空前像，导致执行后新增
-  文件不进 `post`、撤销什么也删不掉。现显式先建目录、commit 前逐文件登记，
-  真跑 A/B 成立：空目录落 19 个文件 → undo 归零；已有 19 个旧产物再跑 →
-  undo 回到旧文件集且 sha256 全同。
-- CLI `tuan video run --snapshot [--snapshot-workspace]` 与
-  `tuan video undo [--n N] [--force]`；产物目录越出纳管根如实报错，不假成功。
-- 门禁 `check_video_workbench.py` 增 `snapshot` 组，day1 `video_workbench` 组增
-  「后悔药联动真跑撤销」；测试补 4 项（产物归零 / 旧产物恢复 / 越界 fail-closed /
-  CLI undo 分支），共 31 项。
+版本升降遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)，
+见 [VERSION_POLICY.md](VERSION_POLICY.md) 与 `scripts/check_version_policy.py`
+（0.x 阶段破坏性变更升 MINOR、递增幅度不设数值上限）。本文件只记录变更内容，
+不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
