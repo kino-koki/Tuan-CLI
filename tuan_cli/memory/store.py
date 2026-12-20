@@ -609,16 +609,27 @@ class MemoryStore:
                 log.warning("delete_by_id 失败 (已忽略): %s", exc)
                 return False
 
-    def recall_context(self, task: str, limit: int = 5) -> str:
+    def recall_context(self, task: str, limit: int = 5,
+                       working: Any = None) -> str:
         """上下文感知召回: 根据当前任务自动检索相关记忆, 返回注入上下文的文本。
 
-        策略:
-        1. 全文检索匹配任务关键词
-        2. 检索最近 24h 的记忆
+        策略 (v54 分层):
+        0. 短期工作记忆优先 (会话级, 有界 + TTL, 不落盘)
+        1. 全文检索匹配任务关键词 (长期)
+        2. 检索最近 24h 的记忆 (长期)
         3. 合并去重, 按 kind 优先级 (user > feedback > project > reference) 排序
+
+        ``working`` 由调用方 (``/memory recall``) 从 kernel 取短期层单例;
+        None 时与 v53 行为逐字一致 (旧调用方不受影响)。
         """
         recalled: list[dict[str, Any]] = []
         seen_contents: set[str] = set()
+        short_hits: list[dict[str, Any]] = []
+        if working is not None:
+            try:
+                short_hits = working.recall(task, limit=limit) or []
+            except Exception as exc:  # noqa: BLE001 - 短期层异常不影响长期召回
+                log.debug("短期工作记忆召回失败 (已忽略): %s", exc)
 
         def _push(content: str, kind: str, label: str) -> None:
             key = content[:200]
@@ -660,7 +671,7 @@ class MemoryStore:
                 for item in self.search_by_kind(k, limit=2):
                     _push(item["content"], k, k)
 
-        if not recalled:
+        if not recalled and not short_hits:
             return ""
 
         # 按 kind 优先级排序 (user > feedback > project > reference)
@@ -669,14 +680,15 @@ class MemoryStore:
         )
 
         picked = recalled[:limit]
-        header = f"[上下文召回] 找到 {len(picked)} 条相关记忆:"
-        return (
-            header
-            + "\n"
-            + "\n".join(
-                f"  {i + 1}. [{r['kind']}] {r['content']}" for i, r in enumerate(picked)
-            )
+        lines: list[str] = []
+        for h in short_hits[:limit]:
+            lines.append(f"  [短期] {h['text'][:200]}")
+        lines.extend(
+            f"  {i + 1}. [{r['kind']}] {r['content']}" for i, r in enumerate(picked)
         )
+        header = (f"[上下文召回] 短期 {len(short_hits[:limit])} 条 / "
+                  f"长期 {len(picked)} 条相关记忆:")
+        return header + "\n" + "\n".join(lines) if lines else ""
 
     def get_stats(self) -> dict[str, Any]:
         """获取记忆统计信息。"""

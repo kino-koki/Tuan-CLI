@@ -220,3 +220,4 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](CUA_UPGRADE_V51_FULL_REPO_HARDENING.md) | CUA 升级层 v51：全仓体检收口 + Web 后台策略服务端强制确认 |
 | [CUA_UPGRADE_V52_TRUTH_SWEEP.md](CUA_UPGRADE_V52_TRUTH_SWEEP.md) | CUA 升级层 v52：全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线） |
 | [CUA_UPGRADE_V53_REMAINING_SWEEP.md](CUA_UPGRADE_V53_REMAINING_SWEEP.md) | CUA 升级层 v53：剩余失败清单清扫（4 真缺陷 / 安全红线回归 / 历史快照） |
+| [CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md](CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md) | CUA 升级层 v54：对话分支与长期/短期记忆真接线 |

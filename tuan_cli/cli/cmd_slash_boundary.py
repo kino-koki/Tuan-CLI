@@ -22,10 +22,59 @@ from ._ui_singleton import ui
 # ------------------------------------------------------------ /rewind
 
 def _cmd_rewind(agent: Any, arg: str, workspace: str) -> None:
-    """/rewind [list] [to <N>] —— 回退会话到之前的快照。"""
+    """/rewind [list] [to <N>] [edit <N>] [fork <N>] [boundaries]。
+
+    v54: edit/fork 接 Hermes 风格边界裁决出口
+    (:mod:`tuan_cli.core.session_branch`), 与快照回退 (RewindManager) 互不干扰。
+    """
     mgr = RewindManager(workspace)
     parts = arg.strip().split()
     sub = parts[0].lower() if parts else ""
+
+    if sub in ("edit", "fork", "boundaries"):
+        from ..core import session_branch as sb
+        try:
+            n = int(parts[1]) if sub in ("edit", "fork") and len(parts) > 1 else -1
+        except ValueError:
+            n = -1
+        if sub in ("edit", "fork") and n < 1:
+            ui.error(f"用法: /rewind {sub} <N> (N 见 /rewind boundaries)")
+            return
+        if sub == "boundaries":
+            st = sb.boundary_status(agent)
+            if not st.get("ok"):
+                ui.info("(无会话边界: " + str(st.get("reason", "")) + ")")
+                return
+            bs = st.get("boundaries", [])
+            ui.info(f"对话边界 {len(bs)} 条 (原会话 {st.get('session_id')}):")
+            for b in bs:
+                ui.info(f"  [{b['index']}] {b['digest']}  "
+                        f"指令态 {'有' if b['instruction_state'] else '无'}")
+            ui.info("  /rewind edit <N> 编辑重发; /rewind fork <N> 建真实分支")
+            return
+        # 重启后从 jsonl 补齐边界 (真相源是会话流, 不是进程内存)
+        rebuilt = sb.rebuild_from_session(agent)
+        r = (sb.edit_at_boundary(agent, n) if sub == "edit"
+             else sb.fork_at_boundary(agent, n))
+        if not r.get("ok"):
+            ui.error("/rewind " + sub + " 被拒绝: " + str(r.get("reason", "")))
+            return
+        if sub == "edit":
+            ui.success(f"边界 [{n}] 可编辑重发 (原会话逐字不变: "
+                       f"{r.get('original_unchanged')})")
+            ui.info(f"  编辑分支: {r.get('branch_id')}  "
+                    f"prompt cache 保留: {r.get('prompt_cache_preserved')}")
+            ui.info("  提示: 编辑后的 prompt 由调用方重发; 桥接层不存正文、不执行。")
+            return
+        ui.success(f"已建真实分支 {r['branch_id']} (边界 {r['boundary']}, "
+                   f"at_message={r['at_message']})")
+        ui.info(f"  边界指纹校验: {r['boundary_verified']}  "
+                f"prompt cache 保留: {r['prompt_cache_preserved']}  "
+                f"原会话不变: {r['original_unchanged']}")
+        ui.info(f"  jsonl 边界重建: {rebuilt.get('rebuilt')} 条 "
+                f"(来源 {rebuilt.get('source')})")
+        ui.info("  用 /branch 查看分叉树, @session:<id> 引用该分支")
+        return
 
     if sub == "list":
         snaps = mgr.list_snapshots()
@@ -38,6 +87,7 @@ def _cmd_rewind(agent: Any, arg: str, workspace: str) -> None:
                     f" · {s.reason} · {s.message_count} 条消息")
         ui.info("  /rewind           回退一步 (到上一个快照)")
         ui.info("  /rewind to <N>    回退到序号 N")
+        ui.info("  /rewind boundaries|edit <N>|fork <N>   边界裁决与真实分支")
         return
 
     if sub == "to":

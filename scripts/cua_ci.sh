@@ -52,9 +52,9 @@ ensure_display || true
 REAL_DISPLAY="${DISPLAY:-}"
 unset DISPLAY
 export REAL_DISPLAY
-echo "[1/27] 静态门禁"
+echo "[1/28] 静态门禁"
 python3 -m cua.quality_gate tuan_cli/tools/cua --strict
-echo "[2/27] 契约校验"
+echo "[2/28] 契约校验"
 python3 -m cua.cli --contract | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["verify"]["ok"], d; print(d["snapshot"]["version"])'
 # v51: 依赖预检 —— 沙盒会话中曾出现 pytest/rich/openai 被回收, 造成
@@ -62,88 +62,91 @@ python3 -m cua.cli --contract | python3 -c \
 # 断言)。先给明确信号, 不把环境抖动误判成产品缺陷。
 python3 -c 'import pytest, rich, openai' 2>/dev/null || {
   echo "依赖缺失: 需要 pytest / rich / openai (pip install -q pytest rich openai)"; exit 1; }
-echo "[3/27] 单元测试（升级层基线 + v2..v38）"
+echo "[3/28] 单元测试（升级层基线 + v2..v38）"
 python3 -m unittest discover -s tests -p 'test_cua_*.py' -q
-echo "[4/27] 真机测试"
+echo "[4/28] 真机测试"
 if [ "$REAL" = 1 ] && [ -n "${REAL_DISPLAY:-}" ]; then
   DISPLAY="$REAL_DISPLAY" python3 -m unittest tests.test_real_backend -q
 else
   echo "  跳过（无可达显示或 --no-real）"
 fi
-echo "[5/27] 评测与基准"
+echo "[5/28] 评测与基准"
 python3 -m cua.cli --eval > /dev/null
 python3 bench_cua.py > /dev/null 2>&1 || true
-echo "[6/27] 契约兼容演进"
+echo "[6/28] 契约兼容演进"
 python3 -c 'from cua.api_contract import verify_history; assert verify_history()["ok"]'
-echo "[7/27] 混合链路审计与图像出口"
+echo "[7/28] 混合链路审计与图像出口"
 python3 -m cua.cli --hybrid-audit | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["summary"]["image_exits_clean"] or d["summary"]["mode"] is None, d; assert d["contract_history"]["ok"], d'
-echo "[8/27] 纯文本编号路线真机评测"
+echo "[8/28] 纯文本编号路线真机评测"
 if [ "$REAL" = 1 ] && [ -n "${REAL_DISPLAY:-}" ]; then
   DISPLAY="$REAL_DISPLAY" python3 -m cua.cli --text-only-eval | python3 -c \
     'import sys,json; d=json.load(sys.stdin); assert d["success_rate"] == 1.0, d'
 else
   echo "  跳过（无可达显示或 --no-real）"
 fi
-echo "[9/27] 热切换往返演练"
+echo "[9/28] 热切换往返演练"
 python3 -m cua.cli --switch-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["audit_timeline_ordered"] and d["numbered_command_routed"], d'
-echo "[10/27] 预算耗尽真实降级演练"
+echo "[10/28] 预算耗尽真实降级演练"
 python3 -m cua.cli --budget-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["no_image_after_degrade"] and d["audit_ordered"], d'
-echo "[11/27] 多 agent 缓存共存演练"
+echo "[11/28] 多 agent 缓存共存演练"
 python3 -m cua.cli --cache-coexistence | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["checks"]["key_b_preserved"] and d["checks"]["b_no_new_endpoint_calls"], d'
-echo "[12/27] 动作账本演练（多路径命令完整性 + 交叉校验负例）"
+echo "[12/28] 动作账本演练（多路径命令完整性 + 交叉校验负例）"
 python3 -m cua.cli --action-ledger-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["negative"]["detected"] and d["report"]["consistency_violations"] == [], d'
-echo "[13/27] 语音插话优先级演练"
+echo "[13/28] 语音插话优先级演练"
 python3 -m cua.cli --voice-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["evidence"]["override_queued"] and d["evidence"]["shortcut_deferred"], d'
-echo "[14/27] Skydive 对标基准（含口径差异）"
+echo "[14/28] Skydive 对标基准（含口径差异）"
 python3 -m cua.cli --skydive-benchmark | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["iterations"] >= 5 and len(d["dimensions"]) == 5 and d["verdict"] and all(c["comparable"] is False for c in d["comparisons"]), d'
-echo "[15/27] README CUA 章节契约校验"
+echo "[15/28] README CUA 章节契约校验"
 python3 scripts/readme_cua_numbers.py --check
-echo "[16/27] 项目结构分层契约"
+echo "[16/28] 项目结构分层契约"
 python3 -m cua.structure_check | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"] and d["checks"]["no_upward_dependencies"] and d["checks"]["no_cycles"], d'
-echo "[17/27] 并行重叠演练（四流 + 急停竞态）"
+echo "[17/28] 并行重叠演练（四流 + 急停竞态）"
 python3 -m cua.cli --parallel-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["checks"]["inflight_cancelled"], d'
-echo "[18/27] 跨帧时间推理演练（纯文本读时间线）"
+echo "[18/28] 跨帧时间推理演练（纯文本读时间线）"
 python3 -m cua.cli --temporal-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["checks"]["text_model_reads_prediction"], d'
-echo "[19/27] 动作效果校验演练"
+echo "[19/28] 动作效果校验演练"
 python3 -m cua.cli --effect-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["checks"]["escalation_counted"], d'
-echo "[20/27] 并行主链路演练（四流真接线 + 同步等价）"
+echo "[20/28] 并行主链路演练（四流真接线 + 同步等价）"
 python3 -m cua.cli --parallel-runtime-drill | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["all_ok"] and d["checks"]["sync_parallel_equivalence"] and d["checks"]["preemption_cancels_inflight"], d'
-echo "[21/27] 结构分层契约复核（含新增模块注册）"
+echo "[21/28] 结构分层契约复核（含新增模块注册）"
 python3 -m cua.structure_check | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"] and not d["unregistered"] and not d["isolated"], d'
-echo "[22/27] 双模型自动适配 + provider smoke"
+echo "[22/28] 双模型自动适配 + provider smoke"
 python3 -m cua.cli --adaptive-smoke | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["routes_differ"], d; print("routes_differ=True")'
 python3 -m cua.cli --provider-smoke > /dev/null
-echo "[23/27] Web 后台 CUA 指针安全 + restorative 还原演练"
+echo "[23/28] Web 后台 CUA 指针安全 + restorative 还原演练"
 if [ "$REAL" = 1 ] && [ -n "${REAL_DISPLAY:-}" ]; then
   DISPLAY="$REAL_DISPLAY" python3 scripts/cua_web_pointer_drill.py | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d.get("ok") or d.get("skipped"), d; assert d.get("pointer_unchanged") or d.get("skipped"), d; assert (d.get("restorative") or {}).get("closed") or d.get("skipped"), d; print("pointer_unchanged=%s closed=%s excluded=%s" % (d.get("pointer_unchanged"), (d.get("restorative") or {}).get("closed"), d.get("decorations_excluded")))'
 else
   echo "  跳过（无可达显示或 --no-real）"
 fi
-echo "[24/27] 主 CLI /cua 接线 + background fail-closed 门禁"
+echo "[24/28] 主 CLI /cua 接线 + background fail-closed 门禁"
 python3 scripts/cua_entry_check.py | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"], d; assert d["checks"]["fail_closed_no_backend"] and d["checks"]["baseline_shape"] and d["checks"]["web_hook_attached"], d; print("cua-entry ok, contract=" + d["checks"]["contract_version"])'
-echo "[25/27] 上游降级哨兵 + CLI 命令面六清单一致性"
+echo "[25/28] 上游降级哨兵 + CLI 命令面六清单一致性"
 python3 scripts/cli_surface_check.py | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"], d; assert d["checks"]["no_downgrade"] and d["checks"]["categorized_exact"] and d["checks"]["meta_exact"], d; print("cli-surface ok, slash=" + str(d["checks"]["slash_count"]))'
-echo "[26/27] 真机演练可移植性 + 显示栈自洽门禁"
+echo "[26/28] 真机演练可移植性 + 显示栈自洽门禁"
 python3 scripts/cua_drill_portability_check.py | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"], d; assert d["checks"]["ci_starts_xfwm4"] and d["checks"]["no_hardcoded_button_xy"] and d["checks"]["drill_honest_skip"], d; print("drill-portability ok")'
-echo "[27/27] Web 后台策略服务端强制 + 双实现等价门禁"
+echo "[27/28] Web 后台策略服务端强制 + 双实现等价门禁"
 python3 scripts/cua_web_safety_check.py | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"], d; assert d["checks"]["bridge_refuses_without_flag"] and d["checks"]["dual_impl_same_endpoints"], d; print("web-safety ok")'
+echo "[28/28] 对话分支 / 短期长期记忆分层真接线演练"
+python3 scripts/cua_v54_branch_memory_drill.py | python3 -c \
+  'import sys,json; d=json.load(sys.stdin); b=d["branch"]; m=d["memory"]; assert d["ok"], d; assert b["boundary_verified"] and b["evidence_written"] and b["original_unchanged"], b; assert b["drift_denied"] and b["deny_has_no_side_effect"] and b["descendants_found"], b; assert m["short_never_persisted"] and m["recall_short_label"] and m["secret_redacted"], m; print("branch+memory ok, lineage=%d child=%d" % (b["lineage_len"], b["child_messages"]))'
 echo "CUA_CI_OK"

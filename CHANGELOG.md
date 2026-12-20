@@ -561,6 +561,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_cua_v50_drill_portability.py` 8 项回归 (含带 WM 装饰角诱饵的
   两种窗口树形态); README 生成数字块由真值重算。
 
+### 新增 · 对话分支与长期/短期记忆真接线 (v54)
+- **对话分支**: `ConversationHistory` 此前只被 parity 探针/测试调用, 真实
+  `Agent.run()` 不记录边界、斜杠 `/rewind` 走另一套快照回滚、文件级
+  `SessionStore.fork` 又是一套 —— 新增 `core/session_branch.py` 把裁决出口
+  接进主链路 (kernel 服务 + 每轮 prompt 边界 + 重启后从 jsonl 重建 +
+  `/rewind fork <N>` 生成持久化 child + `session.branch_evidence` 证据);
+  `/rewind boundaries|edit|fork` 与 `/branch switch` 真实可达。指纹前置校验
+  使拒绝路径零副作用; 如实标注「重启重建无法察觉外部篡改」边界。
+- **长期/短期记忆**: 新增 `memory/working_memory.py` 短期工作记忆 (会话级、
+  有界 + TTL、不落盘、脱敏、可显式 promote 到长期库); `MemoryPlugin` 注册
+  `working_memory` / `conversation_history` 服务, `recall_context(working=)`
+  短期优先注入且旧调用方行为不变, `/memory short ...` 全套子命令。
+- 契约 `cua-api-1.20` (能力键 65)、CI 28 步、README 生成数字块重算;
+  演练 `scripts/cua_v54_branch_memory_drill.py` 给出完整证据链。
+- 详见 [docs/CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md](docs/CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md)。
+
 ### 新增 · 剩余失败清单清扫 (v53)
 - **4 个真缺陷**: 知识图谱 imports 边被 `add_edge` 按 rglob 顺序静默丢弃 ->
   延后到第二遍解析; codex_native 参数校验被「未检测到 CLI」抢先 -> 校验前置;
