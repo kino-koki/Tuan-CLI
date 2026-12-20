@@ -13,7 +13,8 @@ if str(ROOT) not in sys.path:
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
-          "guards", "posture_docs", "hexagon", "docs", "regret", "whole")
+          "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
+          "video_workbench")
 results: list[tuple[str, str, str]] = []
 
 
@@ -164,6 +165,32 @@ def g_regret():
           out[-1][:120] if out else "")
 
 
+def g_video_workbench():
+    """自研原生视频工作台: 接线/能力面/真跑链/容器核验单一门禁消费。"""
+    r = run([sys.executable, "scripts/check_video_workbench.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+    except (ValueError, TypeError):
+        d = {}
+    check("video_workbench", "视频工作台门禁", r.returncode == 0 and d.get("ok") is True,
+          "wiring=%s faces=%s truth=%s runtime=%s" % (
+              d.get("wiring", {}).get("ok"), d.get("faces", {}).get("ok"),
+              d.get("truth", {}).get("ok"), d.get("runtime", {}).get("ok")))
+    check("video_workbench", "六能力面 27 项可核验",
+          d.get("faces", {}).get("items") == 27 and d.get("faces", {}).get("ok") is True)
+    check("video_workbench", "真跑链容器头解析成立",
+          d.get("runtime", {}).get("items", {}).get("containers_parsed") is True)
+    check("video_workbench", "无 Comfy 桥接 / 无外部进程",
+          d.get("truth", {}).get("items", {}).get("no_comfy_bridge") is True and
+          d.get("truth", {}).get("items", {}).get("no_external_process") is True)
+    check("video_workbench", "后悔药联动真跑撤销",
+          d.get("snapshot", {}).get("ok") is True,
+          "产物 %s -> %s / 改回 %s" % (
+              d.get("snapshot", {}).get("products_before"),
+              d.get("snapshot", {}).get("products_after"),
+              d.get("snapshot", {}).get("changed")))
+
+
 def g_docs():
     """全仓文档零漂移: 索引零遗漏 / 链接零失效 / 清单一致单一门禁消费。"""
     r = run([sys.executable, "scripts/check_doc_inventory.py", "--check"])
@@ -303,7 +330,7 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
             "guards": g_guards, "posture_docs": g_posture_docs,
             "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
-            "whole": g_whole}
+            "whole": g_whole, "video_workbench": g_video_workbench}
 
 
 def main(argv=None) -> int:

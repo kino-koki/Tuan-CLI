@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **185** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **193** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 81 |
+| docs/ 说明 | 89 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（81）
+### docs/ 说明（89）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -80,6 +80,13 @@
 - `docs/CUA_UPGRADE_V21_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
 - `docs/CUA_UPGRADE_V24_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
 - `docs/CUA_UPGRADE_V3_FINAL.md` — Tuan-CLI CUA 升级层 v3：harness 侧完整交付
+- `docs/CUA_UPGRADE_V42_MAIN_MENU_TUI.md` — v42: Tuan 分模块一级菜单接进 TUI 交互
+- `docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md` — v43: Web 工作台的可视操作 + 后台 CUA（不打扰用户）
+- `docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md` — v44: Web 后台 CUA 的编号直达 / 队列 / 不抢鼠标硬约束
+- `docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md` — v45: 让可视操作真正可点 + 契约零漂移 + 生产形态修复
+- `docs/CUA_UPGRADE_V46_CI_GREEN.md` — v46: 完整 22 步 CI 收口 + 带窗口管理器的真机评测真修
+- `docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md` — v47: 后台 CUA 指针安全真修 + 可验证副作用还原
+- `docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md` — v48: 主 CLI /cua 真接线 + 后台常规任务 fail-closed + 契约基线形状校验
 - `docs/CUA_UPGRADE_V4_FINAL.md` — Tuan-CLI CUA 升级层 v4：遗留项全部落地
 - `docs/CUA_UPGRADE_V5_FINAL.md` — Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」
 - `docs/CUA_UPGRADE_V6_HYBRID.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
@@ -99,6 +106,7 @@
 - `docs/SECURITY_FAILOPEN_SWEEP.md` — 「异常即放行」全局扫荡（独立提交 · 可独立 review / 回滚）
 - `docs/TUAN-CHAT-NATIVE-ARCHITECTURE.md` — Tuan-Chat Native 架构（手机远程调度桌面 Agent-of-Agents）
 - `docs/TUAN-DISPATCH-PROTOCOL.md` — Tuan Dispatch Protocol v1.0
+- `docs/VIDEO_WORKBENCH.md` — 自研原生视频工作台（video workbench）
 - `docs/WEB_FRONTEND_FIXES.md` — 官方默认 Web 前端：窄屏视口撑破与死变量修复
 - `docs/b3xvi_replay_assessment.md` — B3 XVI 备份分支重放评估（已核实 · 结论：无需移植）
 - `docs/capability_wiring.md` · 生成物 — Agent 工具面能力接线对照表
@@ -253,7 +261,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：131 个，失效 0 个
-- `docs/` 下 `.md`：108 份，未索引 0 份
+- 索引相对链接：139 个，失效 0 个
+- `docs/` 下 `.md`：116 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份

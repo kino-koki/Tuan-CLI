@@ -27,9 +27,9 @@
 | Package | `tuan-cli` | `pyproject.toml [project]` |
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
-| Model entries | 1486 | `MODEL_LISTS` |
-| Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 459 | same parser |
+| Model entries | 1587 | `MODEL_LISTS` |
+| Core subcommands | 96 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 485 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -276,7 +276,7 @@ wheel install, not just a source checkout. See
 **Full 22-step CI is green again, and two real-desktop defects were fixed at the root.**
 A complete `scripts/cua_ci.sh` run exposed 11 failing unit tests and 2 failing
 real-X11 tests; rather than relaxing assertions, the missing capabilities were
-wired up: 5 locales were missing all 22 `menu.*` keys, `cua.cli --menu
+wired up: several locale packs were missing all 22 `menu.*` keys, `cua.cli --menu
 [render|table|json|check]` did not exist (contract now `cua-api-1.15`, 42 CLI
 flags), and the generated README number block was stale (55 CUA test files).
 `X11NativeTree` now records `parent`, so `_button_center` can exclude window-manager
@@ -421,12 +421,12 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 94 core subcommands + 98 slash commands
+## The command surface: 96 core subcommands + 98 slash commands
 
 | Command | What it's for |
 |---|---|
 | `tuan` | Interactive TUI (Kimi Code skin) |
-| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1486 models |
+| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1587 models |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | List/resume/remove saved sessions; resume right from the CLI; first run auto-launches the setup wizard (bypass with `setup --skip`) |
 | `tuan models update` | Update the model/provider catalog locally: merge the built-in lists into `~/.tuan/models_catalog.json` (offline, preserves user-added entries; `--check` reports diffs only, `--background` runs async) |
 | `tuan agent` | Named agents (`.claude/agents`-compatible, 3-tier discovery) |

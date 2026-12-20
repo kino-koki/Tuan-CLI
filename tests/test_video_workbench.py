@@ -1,0 +1,279 @@
+"""自研原生视频工作台: 真跑 / 参数敏感性 / 容器核验 / 门禁变异判红。"""
+from __future__ import annotations
+
+import json
+from argparse import Namespace
+from pathlib import Path
+
+import pytest
+
+from tuan_cli.mediaengine.graph import validate_workflow
+from tuan_cli.mediaengine.templates import import_workflow
+from tuan_cli.mediaengine.video_workbench import (
+    VIDEO_FACES, EditSpec, build_edit_workflow, export_canvas, run_edit_chain,
+    verify_assets, workbench_status,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+SMALL = dict(seed=3, length=4, steps=2, width=48, height=32)
+
+
+@pytest.fixture(scope="module")
+def run_result():
+    return run_edit_chain(EditSpec(**SMALL), timeout=180)
+
+
+# --- 规格 fail-closed ---
+@pytest.mark.parametrize("kw", [
+    {"width": 0}, {"length": 0}, {"steps": 0}, {"interpolate": 99},
+    {"speed": 0}, {"fps": -1}, {"width": 4096}, {"length": 999},
+])
+def test_spec_rejects_invalid(kw):
+    with pytest.raises(ValueError):
+        EditSpec(**kw)
+
+
+def test_spec_unknown_field_is_rejected():
+    with pytest.raises(ValueError, match="未知规格字段"):
+        EditSpec.from_dict({"seed": 1, "magic_quality": 999})
+
+
+# --- 真建图 ---
+def test_build_edit_workflow_shape():
+    wf = build_edit_workflow(EditSpec(**SMALL))
+    assert len(wf.nodes) == 12
+    assert "13" in wf.nodes and wf.nodes["13"].ntype == "video_container_save"
+    assert wf.metadata["template"] == "video_workbench_edit"
+    from tuan_cli.mediaengine.engine import MediaEngine
+    e = MediaEngine()
+    try:
+        assert validate_workflow(wf, e.registry) == {}
+    finally:
+        e.shutdown()
+    # 链接引用必须指向已存在的节点
+    for n in wf.nodes.values():
+        for v in n.inputs.values():
+            if isinstance(v, (list, tuple)) and len(v) == 2 and isinstance(v[0], str):
+                assert v[0] in wf.nodes
+
+
+def test_build_without_container_node():
+    wf = build_edit_workflow(EditSpec(**SMALL, emit_container=False))
+    assert "13" not in wf.nodes
+
+
+# --- 真跑链 ---
+def test_run_edit_chain_real(run_result):
+    r = run_result
+    assert r["ok"] is True and r["status"] == "done" and not r["error"]
+    assert r["engine"] == "tuan-mediaengine" and r["external_process"] is False
+    assert len(r["assets"]) >= 3
+    assert r["execution_events"] >= 10
+    assert "execution_start" in r["events"] and "execution_success" in r["events"]
+    assert "executing" in r["events"] and "executed" in r["events"]
+    v = r["verification"]
+    assert v["ok"] and v["verified"] >= 3 and not v["failed"]
+    assert len(v["containers"]) >= 2
+    fmts = {c.get("format") for c in v["containers"]}
+    assert "AVI/DIB" in fmts and "YUV4MPEG2" in fmts
+
+
+def test_seed_changes_output_bytes():
+    a = run_edit_chain(EditSpec(**SMALL), timeout=180)
+    b = run_edit_chain(EditSpec(**dict(SMALL, seed=11)), timeout=180)
+    assert a["ok"] and b["ok"]
+    assert a["assets"][0]["sha256"] != b["assets"][0]["sha256"]
+
+
+def test_prompt_and_interpolate_change_output_bytes():
+    a = run_edit_chain(EditSpec(**SMALL), timeout=180)
+    for kw in ({"prompt": "另一段描述"}, {"interpolate": 3}, {"deflicker": 0.8}):
+        b = run_edit_chain(EditSpec(**dict(SMALL, **kw)), timeout=180)
+        assert b["ok"]
+        assert a["assets"][0]["sha256"] != b["assets"][0]["sha256"], kw
+
+
+def test_steps_cfg_forwarded_but_honestly_not_weight_inference():
+    wf = build_edit_workflow(EditSpec(**dict(SMALL, steps=9, cfg=2.0)))
+    assert wf.nodes["4"].inputs["steps"] == 9
+    assert wf.nodes["4"].inputs["cfg"] == 2.0
+    s = workbench_status()
+    assert any("steps / cfg" in c for c in s["workbench_caveats"])
+
+
+# --- 核验器对抗 ---
+def test_verify_assets_detects_hash_drift(run_result):
+    assets = [dict(a) for a in run_result["assets"]]
+    assets[0]["sha256"] = "0" * 64
+    out = verify_assets(assets)
+    assert not out["ok"]
+    assert any(x["reason"] == "sha256_drift" for x in out["failed"])
+
+
+def test_verify_assets_detects_missing(run_result):
+    fake = [{"path": "/nonexistent/tuan-video/gone.png", "sha256": "0" * 64}]
+    assert verify_assets(fake)["failed"][0]["reason"] == "missing"
+
+
+def test_verify_assets_detects_bad_manifest(tmp_path, run_result):
+    man = next(a for a in run_result["assets"]
+               if a["path"].endswith(".container.json"))
+    d = json.loads(Path(man["path"]).read_text(encoding="utf-8"))
+    d["avi"]["sha256"] = "f" * 64
+    bad = tmp_path / "bad.container.json"
+    bad.write_text(json.dumps(d), encoding="utf-8")
+    out = verify_assets([{"path": str(bad), "sha256": ""}])
+    assert not out["ok"]
+    assert any("container_manifest_invalid" in x["reason"] for x in out["failed"])
+
+
+# --- 能力面 / 门禁变异 ---
+def test_faces_have_real_proofs():
+    rows = [(f, item, proof) for f, v in VIDEO_FACES.items() for item, proof in v]
+    assert len(rows) == 27
+    for face, item, proof in rows:
+        mod = proof.split(":", 1)[0]
+        p = ((ROOT / "tuan_cli" / mod) if mod.startswith("cli/")
+             else (ROOT / "tuan_cli/mediaengine" / mod))
+        assert p.is_file(), (face, item, proof)
+
+
+def test_gate_faces_mutation_is_red():
+    from scripts.check_video_workbench import check_faces
+    faces = {k: [list(x) for x in v] for k, v in VIDEO_FACES.items()}
+    assert check_faces(faces)["ok"] is True
+    faces["output"][0][1] = "nowhere.py:ghost"
+    assert check_faces(faces)["ok"] is False
+    faces2 = {k: v for k, v in faces.items() if k != "interop"}
+    assert check_faces(faces2)["ok"] is False
+
+
+def test_gate_self_check():
+    from scripts.check_video_workbench import run_check
+    d = run_check()
+    assert d["ok"] is True
+    assert d["truth"]["items"]["slots_declared"] is True
+    assert d["runtime"]["items"]["seed_sensitivity"] is True
+
+
+# --- 真值 / CLI ---
+def test_workbench_status_honest():
+    s = workbench_status()
+    assert s["self_developed"] and not s["comfy_bridge"] and not s["external_process"]
+    assert len(s["open_slots"]) == s["capability_counts"]["slot"]
+    assert len(s["video_faces"]) == 6
+    assert s["node_types"] >= 150 and s["templates"] >= 9
+    assert s["honest_caveats"]
+
+
+def test_cli_parser_accepts_video():
+    from tuan_cli.cli.parser import build_parser
+    p = build_parser()
+    assert p.parse_args(["video", "run", "--json"]).video_cmd == "run"
+    assert p.parse_args(["video", "faces"]).func == "cmd_video"
+    assert p.parse_args(["video", "canvas", "--output", "x.html"]).output == "x.html"
+
+
+def test_cli_status_and_faces_json(capsys):
+    from tuan_cli.cli.cmd_video import cmd_video
+    assert cmd_video(Namespace(video_cmd="status", json=True)) == 0
+    d = json.loads(capsys.readouterr().out)
+    assert d["engine"] == "tuan-mediaengine" and d["comfy_bridge"] is False
+    assert cmd_video(Namespace(video_cmd="faces", json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["total"] == 27
+
+
+def test_cli_run_json(capsys, tmp_path):
+    from tuan_cli.cli.cmd_video import cmd_video
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps(SMALL), encoding="utf-8")
+    rc = cmd_video(Namespace(video_cmd="run", json=True, spec=str(spec),
+                             workdir=str(tmp_path), timeout=180,
+                             no_container_check=False))
+    assert rc == 0
+    d = json.loads(capsys.readouterr().out)
+    assert d["ok"] and d["verification"]["ok"]
+
+
+def test_cli_validate_and_diff(tmp_path, capsys):
+    from tuan_cli.cli.cmd_video import cmd_video
+    from tuan_cli.mediaengine.engine import MediaEngine
+    from tuan_cli.mediaengine.templates import export_workflow
+    eng = MediaEngine()
+    try:
+        a = tmp_path / "a.json"; b = tmp_path / "b.json"
+        a.write_text(json.dumps(export_workflow(
+            build_edit_workflow(EditSpec(**SMALL)), eng.registry)), encoding="utf-8")
+        b.write_text(json.dumps(export_workflow(
+            build_edit_workflow(EditSpec(**dict(SMALL, seed=99))), eng.registry)),
+            encoding="utf-8")
+    finally:
+        eng.shutdown()
+    assert cmd_video(Namespace(video_cmd="validate", json=True, file=str(a))) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert cmd_video(Namespace(video_cmd="diff", json=True, a=str(a), b=str(b))) == 0
+    assert isinstance(json.loads(capsys.readouterr().out), dict)
+
+
+def test_snapshot_undo_removes_all_products(tmp_path):
+    from tuan_cli.mediaengine.video_workbench import rewind_edit_chain
+    out = tmp_path / ".tuan" / "mediaengine"
+    r = run_edit_chain(EditSpec(**SMALL), workdir=str(out), timeout=180,
+                       snapshot=True, snapshot_workspace=str(tmp_path))
+    assert r["ok"] and r["snapshot"] is True
+    assert r["snapshot_scope"] == ".tuan/mediaengine"
+    assert r["snapshot_checkpoint"] and r["snapshot_record"]
+    assert r["snapshot_new_files"] >= 3
+    before = [p for p in out.rglob("*") if p.is_file()]
+    assert len(before) >= 3
+    u = rewind_edit_chain(snapshot_workspace=str(tmp_path))
+    assert u["ok"] and u["undone"] == 1
+    assert len(u["changed"]) >= len(before)
+    assert not [p for p in out.rglob("*") if p.is_file()]
+
+
+def test_snapshot_undo_restores_old_products(tmp_path):
+    import hashlib
+    from tuan_cli.mediaengine.video_workbench import rewind_edit_chain
+    out = tmp_path / ".tuan" / "mediaengine"
+    assert run_edit_chain(EditSpec(**SMALL), workdir=str(out), timeout=180)["ok"]
+    old = {p: hashlib.sha256(p.read_bytes()).hexdigest()
+           for p in out.rglob("*") if p.is_file()}
+    r = run_edit_chain(EditSpec(**dict(SMALL, prompt="新镜头")), workdir=str(out),
+                       timeout=180, snapshot=True, snapshot_workspace=str(tmp_path))
+    assert r["ok"] and r["snapshot_pre_files"] == len(old)
+    assert r["snapshot_new_files"] >= 3
+    assert rewind_edit_chain(snapshot_workspace=str(tmp_path))["ok"]
+    now = {p: hashlib.sha256(p.read_bytes()).hexdigest()
+           for p in out.rglob("*") if p.is_file()}
+    assert now == old
+
+
+def test_snapshot_out_of_scope_fails_closed(tmp_path):
+    outside = tmp_path.parent / "outside_video_products"
+    r = run_edit_chain(EditSpec(**SMALL), workdir=str(outside), timeout=180,
+                       snapshot=True, snapshot_workspace=str(tmp_path))
+    assert r["ok"] is False
+    assert "snapshot_error" in r and "不在后悔药纳管根内" in r["snapshot_error"]
+
+
+def test_cli_undo_branch(tmp_path, capsys):
+    from tuan_cli.cli.cmd_video import cmd_video
+    out = tmp_path / ".tuan" / "mediaengine"
+    rc = cmd_video(Namespace(video_cmd="run", json=True, spec=None,
+                             workdir=str(out), timeout=180, no_container_check=False,
+                             snapshot=True, snapshot_workspace=str(tmp_path)))
+    assert rc == 0 and json.loads(capsys.readouterr().out)["snapshot_new_files"] >= 3
+    rc2 = cmd_video(Namespace(video_cmd="undo", json=True, workspace=str(tmp_path),
+                              n=1, force=False))
+    assert rc2 == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+
+
+def test_canvas_export(tmp_path):
+    out = tmp_path / "canvas.html"
+    info = export_canvas(str(out))
+    assert out.is_file() and out.stat().st_size > 1000
+    html = out.read_text(encoding="utf-8")
+    assert "object_info" in html or "节点" in html or "node" in html.lower()
+    assert info

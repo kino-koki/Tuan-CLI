@@ -137,12 +137,12 @@ tuan --print run "Oi, descreva-se em uma frase."
 
 ---
 
-## Superfície de comandos: 94 subcomandos principais + comandos slash
+## Superfície de comandos: 96 subcomandos principais + comandos slash
 
 | Comando | Pra quê |
 |---|---|
 | `tuan` | TUI interativo (skin Kimi Code) |
-| `tuan setup` / `tuan models` | Configurar provedor / listar 63 provedores e 1486 modelos |
+| `tuan setup` / `tuan models` | Configurar provedor / listar 63 provedores e 1587 modelos |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | Listar/retomar/excluir sessões salvas; retomar direto da CLI; o assistente de configuração roda no primeiro uso (`setup --skip` pula) |
 | `tuan models update` | Atualizar o catálogo de modelos/provedores localmente: mesclar as listas embutidas em `~/.tuan/models_catalog.json` (offline, preserva entradas adicionadas pelo usuário; `--check` reporta só diffs, `--background` roda assíncrono) |
 | `tuan agent` | Agentes nomeados (compatível `.claude/agents`, descoberta de 3 níveis) |

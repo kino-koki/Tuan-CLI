@@ -61,6 +61,7 @@
 | [quality_inventory.md](quality_inventory.md) | 生产代码占位与质量信号清单 |
 | [b3xvi_replay_assessment.md](b3xvi_replay_assessment.md) | B3 XVI 备份分支重放评估（已核实 · 无需移植） |
 | [command_consolidation_proposal.md](command_consolidation_proposal.md) | 顶级子命令精简提案（待决策 · 未实施） |
+| [VIDEO_WORKBENCH.md](VIDEO_WORKBENCH.md) | **自研原生视频工作台**：六能力面 / 声明式编辑链 / 真容器核验 / 诚实边界（不套壳 ComfyUI） |
 
 ## 安全 / 沙箱 / 深度实现
 
@@ -207,3 +208,10 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [CUA_UPGRADE_V5_FINAL.md](CUA_UPGRADE_V5_FINAL.md) | Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」 |
 | [CUA_UPGRADE_V6_HYBRID.md](CUA_UPGRADE_V6_HYBRID.md) | CUA 升级层 v6 · 混合版本：按所选模型自动适配 |
 | [CUA_UPGRADE_V9_RUNTIME.md](CUA_UPGRADE_V9_RUNTIME.md) | CUA 升级层 v7–v9 完善记录 |
+| [CUA_UPGRADE_V42_MAIN_MENU_TUI.md](CUA_UPGRADE_V42_MAIN_MENU_TUI.md) | CUA 升级层 v42：Tuan 分模块一级菜单接进 TUI 交互 |
+| [CUA_UPGRADE_V43_WEB_BACKGROUND.md](CUA_UPGRADE_V43_WEB_BACKGROUND.md) | CUA 升级层 v43：Web 工作台可视操作 + 后台 CUA + 回归修复 |
+| [CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](CUA_UPGRADE_V44_WEB_CUA_ROUTING.md) | CUA 升级层 v44：编号直达真路由 + 后台点击不抢鼠标 + 队列/能力/审计 |
+| [CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md) | CUA 升级层 v45：可视操作真正可点 + 契约零漂移 + 生产形态修复 |
+| [CUA_UPGRADE_V46_CI_GREEN.md](CUA_UPGRADE_V46_CI_GREEN.md) | CUA 升级层 v46：完整 22 步 CI 收口 + 带窗口管理器真机评测 |
+| [CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md) | CUA 升级层 v47：后台 CUA 指针安全 + restorative 副作用还原 |
+| [CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md) | CUA 升级层 v48：主 CLI /cua 真接线 + 后台任务 fail-closed |

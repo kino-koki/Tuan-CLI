@@ -261,3 +261,7 @@ def register_agent_features(sub: Any) -> None:
     wfa.add_argument("--json", action="store_true", help="输出 JSON")
     wfa.set_defaults(workflow_cmd="archive")
     pw.add_argument("--json", action="store_true", help="输出 JSON")
+
+    # ---- video (自研原生视频工作台, 不启动 ComfyUI / 不依赖外部节点引擎) ----
+    from ..cmd_video import register_video
+    register_video(sub)
