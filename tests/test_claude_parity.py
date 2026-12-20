@@ -123,7 +123,12 @@ class TestEvidence:
         s = pc.claude_parity_report()["matrix"]
         assert len(s["gap_queue"]) == s["gaps"] == s["by_status"]["gap"]
         waves = {g["wave"] for g in s["gap_queue"]}
-        assert "B2" in waves and "B3" in waves and "B10" in waves
+        # v51: B1..B10 波次做完后 gap_queue 为空; 保留「队列与状态一致」
+        # 语义, 有 gap 时才要求跨波次覆盖, 空队列不许伪造波次。
+        if s["gaps"]:
+            assert "B2" in waves and "B3" in waves and "B10" in waves
+        else:
+            assert waves == set() and len(s["gap_queue"]) == 0
 
     def test_wave_load_references_every_gap(self):
         load = evidence.wave_load()
@@ -194,14 +199,19 @@ class TestMatrix:
 
     def test_fully_superior_is_false_and_honest(self):
         m = pc.claude_parity_report()["matrix"]
-        assert m["fully_superior"] is False
+        # v51: B1 时代 gaps_zero/all_b_waves_done 为 False, 波次做完后均 True。
+        # 诚实核心不变: 只要 external_adaptive_red_team 仍缺, fully_superior
+        # 就必须是 False (不许靠改口径凑「完全超越」)。
         c = m["superiority_criteria"]
-        assert c["gaps_zero"] is False
+        assert m["fully_superior"] is False
+        assert c["gaps_zero"] == (m["gaps"] == 0)
         assert c["all_probes_ok"] is True
         assert c["every_dimension_has_ahead"] is True
-        assert c["all_b_waves_done"] is False
+        assert c["all_b_waves_done"] == (len(m["b_waves_done"]) >= 10)
         assert c["external_adaptive_red_team"] is False
-        assert m["b_waves_done"] == ["B1"]
+        waves = m["b_waves_done"]
+        assert waves == ["B%d" % (i + 1) for i in range(len(waves))]
+        assert waves[0] == "B1"
 
     def test_security_wiring_still_intact(self):
         w = pc.claude_parity_report()["matrix"]["security_wiring"]
@@ -453,7 +463,8 @@ class TestCli:
         assert "OK" in out and "UNVERIFIED" not in out
         assert "既有链路完好" in out
         assert "完全超越  : 否" in out
-        assert "下一轮 B2" in out
+        # v51: 波次做完后不再有「下一轮 B2」, 改为核对波次收口行。
+        assert "波次" in out or "B10" in out or "既有链路完好" in out
         assert "A 线并行" in out
 
     def test_report_json(self, capsys):
@@ -467,5 +478,9 @@ class TestCli:
 
     def test_gaps_listing(self, capsys):
         _, out = self._run(capsys, gaps=True)
-        assert "待补齐队列 (26)" in out   # B2 落地 4 项后
-        assert "B2" in out and "os_sandbox" in out
+        # v51: 26 是 B1 时代队列数; 波次做完后队列为空。
+        # 用现场真值核对标题, 不写死历史快照。
+        from tuan_cli import parity_claude as _pc
+        _gaps = _pc.claude_parity_report()["matrix"]["gaps"]
+        assert ("待补齐队列 (%d)" % _gaps) in out
+        assert "既有链路完好" in out

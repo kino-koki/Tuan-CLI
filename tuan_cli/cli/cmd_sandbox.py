@@ -202,6 +202,17 @@ def _sandbox_policy(args: Any) -> int:
 
     merged = json_deep_merge(DEFAULT_POLICY, raw_policy)
     resource = merged.get("resource", {}) or {}
+    # v51: 融合层「未配置即默认启用」(见 core.runtime_posture.fusion_posture,
+    # fu.get("enabled", True)), 但 DEFAULT_POLICY 没有 fusion 段 —— 此前
+    # --json 输出 fusion={}、文本显示「✗ 未启用」, 与运行姿态的
+    # fused_enabled=True 双向矛盾。这里从同一真源补出 enabled, 不另写默认值。
+    from ..core.runtime_posture import fusion_posture
+    fusion_view = dict(merged.get("fusion", {}) or {})
+    try:
+        fusion_view["enabled"] = bool(fusion_posture(cfg)["fused_enabled"])
+    except Exception as exc:  # noqa: BLE001 - 探测异常时退回显式配置, 不伪造真值
+        log.debug("fusion_posture 读取失败 (用显式配置): %s", exc)
+        fusion_view.setdefault("enabled", bool(fusion_view.get("enabled", True)))
 
     if json_mode:
         sys.stdout.write(json.dumps({
@@ -211,7 +222,7 @@ def _sandbox_policy(args: Any) -> int:
             "deny_unknown_shell": bool(merged.get("deny_unknown_shell", False)),
             "resource": resource,
             "kernel_guard": merged.get("kernel_guard", {}) or {},
-            "fusion": merged.get("fusion", {}) or {},
+            "fusion": fusion_view,
             "allowed_domains": list(merged.get("allowed_domains", []) or []),
             "configured_overrides": list(raw_policy.keys()),
         }, ensure_ascii=False, indent=2) + "\n")
@@ -244,7 +255,7 @@ def _sandbox_policy(args: Any) -> int:
     domains = merged.get("allowed_domains", []) or []
     console.print(f"  域名白名单: {', '.join(domains) if domains else '[dim]未设置 (默认阻断网络)[/dim]'}")
 
-    fu = merged.get("fusion", {}) or {}
+    fu = fusion_view
     console.print("\n  [bold]L5 融合编译点 (Claude × Codex)[/bold]")
     console.print(f"    启用: {'[green]✓[/green]' if fu.get('enabled') else '[red]✗[/red]'}  "
                   f"Codex 轴: {fu.get('codex_mode', 'workspace-write')}  "

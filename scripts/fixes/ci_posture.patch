@@ -1,6 +1,6 @@
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -35,10 +35,14 @@
+@@ -35,10 +35,18 @@
            python -m compileall -q tests
  
        # 版本政策强制 (docs/VERSION_POLICY.md):
@@ -12,6 +12,10 @@
 +      # 对外姿态声明门禁 (出厂默认 / 十语种 README / CHANGELOG / /undo 口径)。
 +      - name: Gate - public posture
 +        run: python scripts/check_public_posture.py
++
++      # 子进程守卫清单门禁 (Popen 级后悔药钩子 / 授权出口一致)。
++      - name: Gate - subprocess guard
++        run: python scripts/check_subprocess_guard.py --json
 +
        - name: Type check (mypy)
          run: python -m mypy tuan_cli

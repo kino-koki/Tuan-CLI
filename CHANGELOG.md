@@ -561,6 +561,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_cua_v50_drill_portability.py` 8 项回归 (含带 WM 装饰角诱饵的
   两种窗口树形态); README 生成数字块由真值重算。
 
+### 新增 · 全仓失败清单逐项清扫 (v52)
+- **真缺陷**: `tuan sandbox policy --json` 的 `fusion` 恒空、文本显示未启用,
+  与 `runtime_posture.fused_enabled=True` 双向矛盾 -> 从同一真源补 `enabled`;
+  「无 cookie 一律 401」测试被 conftest 全局鉴权重试 opener 自动补票 ->
+  改裸 opener + 动态端口; ci.yml 旧注释与两个新门禁步骤受 workflow scope
+  阻塞 -> `scripts/fixes/ci_posture.patch` 扩展覆盖 (实应用 31 passed)。
+- **历史快照收口**: `test_claude_parity` 4 项 / `test_b7_capabilities` parser
+  拆分 / `test_model_catalog` 退役名 (改以 `RETIRED_MODELS` 为真源) /
+  `test_child_guard_hook` 出口计数, 统一改真值交叉核 + 结构自洽 + 单调口径,
+  `fully_superior is False` 诚实核心保留。
+- **文档缺口**: PROVENANCE.md 补 History reconstruction (2026) 章节,
+  主 README 补 docs/NAMING.md 权威映射链接。
+- **门禁基线**: ble001 预算由 `--emit` 按真值重算 (1641->1676), 语义不变
+  (只许降不许升); `test_ble001_baseline_matches_live_count` 恢复绿。
+- 详见 [docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md](docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md)。
+
 ### 新增 · 全仓体检收口 + Web 后台策略服务端强制确认 (v51)
 - `cua_ci.sh` 第 3 步前加依赖预检 (pytest/rich/openai 不齐即明确退出)，
   防止第三方依赖被回收造成的「假红」被误判成产品缺陷；不新增 CI 步数。

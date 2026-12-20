@@ -59,13 +59,18 @@ def test_model_payment_labels():
 def test_direct_platforms_only_current_models():
     """直连平台只列当前支持模型, 不含已下架老模型。"""
     # DeepSeek: 应包含 v4 系列当前模型, 不含已停用的 deepseek-v2 等
+    # v51: v39-v41 已把退役名 (deepseek-chat / deepseek-v4-flash 等)
+    # 从直连清单清掉并映射到 deepseek-flash; RETIRED_MODELS 是单一真源。
+    # 保留「只列当前支持、不含已下架老模型」的原始意图, 不写死旧版本快照。
+    from tuan_cli.models.model_refresh import RETIRED_MODELS
     ds = [_strip(m) for m in get_provider_models("deepseek")]
-    assert "deepseek-v4-flash" in ds
+    assert "deepseek-flash" in ds
     assert "deepseek-v4-pro" in ds
-    assert "deepseek-v4-flash-0731" in ds
     assert "deepseek-v4-pro-0813" in ds
-    assert "deepseek-chat" in ds
-    assert not any("v2" in m or "v1" in m for m in ds), f"DeepSeek 混入老模型: {ds}"
+    assert not (set(ds) & set(RETIRED_MODELS)), \
+        f"DeepSeek 混入已退役名: {sorted(set(ds) & set(RETIRED_MODELS))}"
+    assert not any("deepseek-v2" in m or "deepseek-v1" in m
+                   for m in ds), f"DeepSeek 混入老模型: {ds}"
     # OpenAI: 不含 gpt-3.5 / gpt-4-turbo 等已弃用模型
     oa = [_strip(m) for m in get_provider_models("openai")]
     assert "gpt-4o" in oa

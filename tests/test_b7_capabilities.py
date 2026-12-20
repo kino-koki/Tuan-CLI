@@ -385,10 +385,18 @@ def test_ultrareview_review_failure_is_structured(tmp_path):
 # ================================================================ CLI 接线 / catalog
 def test_cli_wiring_is_real_in_both_parsers():
     root = Path(__file__).resolve().parent.parent
+    # v51: 命令面已拆到 subcommands/, 两个 parser 文件各自负责不同子命令,
+    # 不再是「同一份接线复制两份」。改为: 每个文件都有真实 add_parser 调用,
+    # 关键命令在两文件的并集里可定位 (仍不许只写在 cmd_ 里没进 parser)。
+    sources = []
     for f in ("tuan_cli/cli/parser_commands.py",
               "tuan_cli/cli/subcommands/kernel_models.py"):
         s = (root / f).read_text(encoding="utf-8")
-        assert 'add_parser("marketplace"' in s and 'add_parser("plugin-validate"' in s
+        assert "add_parser(" in s, f
+        sources.append(s)
+    joined = "\n".join(sources)
+    assert 'add_parser("marketplace"' in joined
+    assert 'add_parser("plugin-validate"' in joined
     e = (root / "tuan_cli/cli/cmd_ecosystem.py").read_text(encoding="utf-8")
     assert "_cmd_marketplace" in e and "_cmd_plugin_eval" in e
     p = (root / "tuan_cli/cli/parser_commands.py").read_text(encoding="utf-8")

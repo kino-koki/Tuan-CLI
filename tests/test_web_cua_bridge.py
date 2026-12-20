@@ -277,14 +277,23 @@ class T45(unittest.TestCase):
         import threading, tempfile, urllib.request, urllib.error
         from unittest.mock import MagicMock
         from tuan_cli.web.server import WebServer
+        # v51: 固定端口 18113 被上轮遗留/并行运行占用时, 本测试会连到
+        # 别人的服务并误报「未授权可访问」; 用 port=0 让 OS 分配, 读
+        # srv.port (WebServer.serve_forever 已回写实际端口)。
         srv = WebServer(MagicMock(), tempfile.mkdtemp(),
-                        host="127.0.0.1", port=18113)
+                        host="127.0.0.1", port=0)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         time.sleep(1.0)
+        port = srv.port
+        # v51 真修: tests/conftest.py 装了全局 opener, 401 时会自动取首页
+        # cookie 重放, 所以全局 urlopen「无 cookie」并不成立 —— 此前该安全
+        # 测试实际验的是「浏览器自然流程」而非「无令牌必须 401」。按
+        # conftest 约定自建裸 opener (无 cookie processor / 无重试)。
+        bare = urllib.request.build_opener()
         try:
             for p in ("/api/cua/observe", "/api/cua/timeline", "/api/cua/caps"):
                 try:
-                    urllib.request.urlopen("http://127.0.0.1:18113" + p, timeout=5)
+                    bare.open("http://127.0.0.1:%d%s" % (port, p), timeout=5)
                     self.fail("未授权可访问 " + p)
                 except urllib.error.HTTPError as e:
                     self.assertEqual(e.code, 401, p)

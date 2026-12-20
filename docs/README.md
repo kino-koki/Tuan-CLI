@@ -218,3 +218,4 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md) | CUA 升级层 v49：全仓上游降级回归修复 + CLI 命令面一致性 |
 | [CUA_UPGRADE_V50_DRILL_PORTABILITY.md](CUA_UPGRADE_V50_DRILL_PORTABILITY.md) | CUA 升级层 v50：CI 显示栈自洽 + 真机演练环境无关 |
 | [CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](CUA_UPGRADE_V51_FULL_REPO_HARDENING.md) | CUA 升级层 v51：全仓体检收口 + Web 后台策略服务端强制确认 |
+| [CUA_UPGRADE_V52_TRUTH_SWEEP.md](CUA_UPGRADE_V52_TRUTH_SWEEP.md) | CUA 升级层 v52：全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线） |
