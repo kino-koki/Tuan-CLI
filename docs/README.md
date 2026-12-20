@@ -215,3 +215,5 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [CUA_UPGRADE_V46_CI_GREEN.md](CUA_UPGRADE_V46_CI_GREEN.md) | CUA 升级层 v46：完整 22 步 CI 收口 + 带窗口管理器真机评测 |
 | [CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md) | CUA 升级层 v47：后台 CUA 指针安全 + restorative 副作用还原 |
 | [CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md) | CUA 升级层 v48：主 CLI /cua 真接线 + 后台任务 fail-closed |
+| [CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md) | CUA 升级层 v49：上游降级回归修复 + CLI 命令面一致性 |
+| [CUA_UPGRADE_V50_DRILL_PORTABILITY.md](CUA_UPGRADE_V50_DRILL_PORTABILITY.md) | CUA 升级层 v50：CI 显示栈 / 演练可移植性 |

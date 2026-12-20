@@ -140,7 +140,7 @@ tuan --print run "Hallo, stell dich in einem Satz vor."
 
 ---
 
-## Kommandofläche: 96 Kern-Subcommands + Slash-Befehle
+## Kommandofläche: 98 Kern-Subcommands + Slash-Befehle
 
 | Befehl | Wofür |
 |---|---|

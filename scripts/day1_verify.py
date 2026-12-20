@@ -173,11 +173,18 @@ def g_video_workbench():
     except (ValueError, TypeError):
         d = {}
     check("video_workbench", "视频工作台门禁", r.returncode == 0 and d.get("ok") is True,
-          "wiring=%s faces=%s truth=%s runtime=%s" % (
+          "wiring=%s faces=%s truth=%s runtime=%s snapshot=%s nonlinear=%s" % (
               d.get("wiring", {}).get("ok"), d.get("faces", {}).get("ok"),
-              d.get("truth", {}).get("ok"), d.get("runtime", {}).get("ok")))
-    check("video_workbench", "六能力面 27 项可核验",
-          d.get("faces", {}).get("items") == 27 and d.get("faces", {}).get("ok") is True)
+              d.get("truth", {}).get("ok"), d.get("runtime", {}).get("ok"),
+              d.get("snapshot", {}).get("ok"), d.get("nonlinear", {}).get("ok")))
+    check("video_workbench", "六能力面 29 项可核验",
+          d.get("faces", {}).get("items") == 29 and d.get("faces", {}).get("ok") is True)
+    check("video_workbench", "非线性编辑真跑 (复用/剪辑/重定时)",
+          d.get("nonlinear", {}).get("ok") is True,
+          "逐字节重建=%s reverse=%s concat=%s" % (
+              d.get("nonlinear", {}).get("items", {}).get("byte_exact_reload"),
+              d.get("nonlinear", {}).get("items", {}).get("reverse_changes_sha"),
+              d.get("nonlinear", {}).get("items", {}).get("concat_wired")))
     check("video_workbench", "真跑链容器头解析成立",
           d.get("runtime", {}).get("items", {}).get("containers_parsed") is True)
     check("video_workbench", "无 Comfy 桥接 / 无外部进程",

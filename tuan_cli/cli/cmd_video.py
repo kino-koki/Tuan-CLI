@@ -8,6 +8,9 @@
   tuan video nodes [--json]                        # 节点目录
   tuan video templates [--json]                    # 内建工作流模板
   tuan video run [--spec F.json] [--snapshot]      # 真建图 → 真执行 → 真核验
+                                                   # spec 支持 reuse_manifest /
+                                                   # concat_manifest / trim_* /
+                                                   # reverse / retime_fps 二次剪辑
   tuan video undo [--n N] [--force]                 # 后悔药还原视频工作台产物
   tuan video validate WF.json [--json]             # 提交期 node_errors
   tuan video diff A.json B.json [--json]           # 工作流 diff

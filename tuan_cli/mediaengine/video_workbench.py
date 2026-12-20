@@ -54,6 +54,8 @@ VIDEO_FACES: Dict[str, List[Tuple[str, str]]] = {
         ("video_speed / video_reverse / video_pingpong", "nodes.py:video_speed"),
         ("video_fps 重定时", "nodes.py:video_fps"),
         ("video_load 载入已有片段", "nodes.py:video_load"),
+        ("编辑链真接线: trim / reverse / fps / concat", "video_workbench.py:build_edit_workflow"),
+        ("reuse_manifest 二次编辑 (逐帧精确重建)", "video_workbench.py:build_edit_workflow"),
     ],
     "enhance": [
         ("frame_interpolate 帧插值", "nodes.py:frame_interpolate"),
@@ -108,6 +110,13 @@ class EditSpec:
     output_fps: float = 16.0
     filename_prefix: str = "tuan-edit"
     emit_container: bool = True
+    # ---- 非线性编辑 (默认全关, 不改变既有 DAG 形状) ----
+    reuse_manifest: str = ""        # 载入既有 save_video 的 .json 清单, 跳过生成段
+    concat_manifest: str = ""       # 再载入一段拼接到尾部 (要求同尺寸)
+    trim_start: int = 0
+    trim_end: int = 0               # 0 = 到末尾
+    reverse: bool = False
+    retime_fps: float = 0.0         # 0 = 不重定时
 
     def __post_init__(self) -> None:
         for k in ("width", "height", "length", "steps", "interpolate"):
@@ -116,10 +125,19 @@ class EditSpec:
                 raise ValueError(f"{k} 必须 >= 1")
         if self.width > 2048 or self.height > 2048 or self.length > 240:
             raise ValueError("超出自研后端上限 (max_side=2048 / max_frames=240)")
-        if self.speed <= 0 or self.fps <= 0 or self.output_fps <= 0:
-            raise ValueError("fps / speed 必须 > 0")
+        for k in ("speed", "fps", "output_fps"):
+            if float(getattr(self, k)) <= 0:
+                raise ValueError("%s 必须 > 0" % k)
         if self.interpolate > 8:
             raise ValueError("插值倍率上限 8")
+        if self.trim_start < 0 or self.trim_end < 0:
+            raise ValueError("trim 边界不能为负")
+        if self.trim_end and self.trim_end <= self.trim_start:
+            raise ValueError("trim_end 必须大于 trim_start")
+        if self.retime_fps < 0:
+            raise ValueError("retime_fps 不能为负")
+        if self.concat_manifest and not self.reuse_manifest:
+            raise ValueError("concat_manifest 需配合 reuse_manifest 使用")
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "EditSpec":
@@ -133,39 +151,83 @@ class EditSpec:
 def build_edit_workflow(spec: EditSpec) -> Workflow:
     """把声明式规格真编成自研 DAG (不调用任何外部节点引擎)。
 
-    链: clip 编码 → 空视频潜空间 → 视频采样 → 帧插值 → 去闪烁
-        → [pingpong] → [变速] → 建片段 → GIF → 保存视频容器
+    标准链: clip 编码 → 空视频潜空间 → 视频采样 → 帧插值 → 去闪烁
+            → [pingpong] → [变速] → GIF → 保存视频容器
+    非线性编辑链 (``reuse_manifest`` 或任一 cut/retime 参数启用):
+            video_load [+ video_load → video_concat] → video_trim
+            → video_reverse → video_fps → 后续同上
+
+    ``tail_is_video`` 显式跟踪端口类型: 新增 transform 节点吃 VIDEO,
+    原始生成段尾部是 FRAMES, 两者不能靠猜编号混接。
     """
     wf = Workflow(client_id="video-workbench")
     wf.metadata["template"] = "video_workbench_edit"
     wf.metadata["spec"] = asdict(spec)
     n = wf.nodes
-    n["1"] = NodeInstance("1", "clip_text_encode", {"text": spec.prompt})
-    n["2"] = NodeInstance("2", "checkpoint_loader_simple",
-                          {"ckpt_name": "reference-video"})
-    n["3"] = NodeInstance("3", "empty_video_latent",
-                          {"width": spec.width, "height": spec.height,
-                           "length": spec.length, "seed": spec.seed})
-    n["4"] = NodeInstance("4", "video_sampler",
-                          {"model": L("2"), "positive": L("1"), "video_latent": L("3"),
-                           "seed": spec.seed, "steps": spec.steps, "cfg": spec.cfg,
-                           "fps": spec.fps})
-    n["5"] = NodeInstance("5", "frame_interpolate",
-                          {"frames": L("4"), "factor": spec.interpolate})
-    n["6"] = NodeInstance("6", "video_deflicker",
-                          {"frames": L("5"), "strength": spec.deflicker})
     tail = "6"
+    tail_is_video = False
+
+    if spec.reuse_manifest:
+        # 载入既有产物 (save_video 写出的 .json 清单), 真正的再编辑起点
+        n["1"] = NodeInstance("1", "video_load", {"path": spec.reuse_manifest})
+        tail, tail_is_video = "1", True
+        wf.metadata["mode"] = "nonlinear_reedit"
+        if spec.concat_manifest:
+            n["2"] = NodeInstance("2", "video_load", {"path": spec.concat_manifest})
+            n["19"] = NodeInstance("19", "video_concat",
+                                   {"video1": L("1"), "video2": L("2")})
+            tail = "19"
+    else:
+        n["1"] = NodeInstance("1", "clip_text_encode", {"text": spec.prompt})
+        n["2"] = NodeInstance("2", "checkpoint_loader_simple",
+                              {"ckpt_name": "reference-video"})
+        n["3"] = NodeInstance("3", "empty_video_latent",
+                              {"width": spec.width, "height": spec.height,
+                               "length": spec.length, "seed": spec.seed})
+        n["4"] = NodeInstance("4", "video_sampler",
+                              {"model": L("2"), "positive": L("1"), "video_latent": L("3"),
+                               "seed": spec.seed, "steps": spec.steps, "cfg": spec.cfg,
+                               "fps": spec.fps})
+        n["5"] = NodeInstance("5", "frame_interpolate",
+                              {"frames": L("4"), "factor": spec.interpolate})
+        n["6"] = NodeInstance("6", "video_deflicker",
+                              {"frames": L("5"), "strength": spec.deflicker})
+        wf.metadata["mode"] = "generate"
+
+    cuts = (bool(spec.trim_start or spec.trim_end) or spec.reverse
+            or spec.retime_fps > 0)
+    if cuts and not tail_is_video:
+        n["20"] = NodeInstance("20", "create_video",
+                               {"frames": L(tail), "fps": spec.fps})
+        tail, tail_is_video = "20", True
+    if spec.trim_start or spec.trim_end:
+        n["21"] = NodeInstance("21", "video_trim",
+                               {"video": L(tail), "start": spec.trim_start,
+                                "end": spec.trim_end})
+        tail = "21"
+    if spec.reverse:
+        n["22"] = NodeInstance("22", "video_reverse", {"video": L(tail)})
+        tail = "22"
+    if spec.retime_fps > 0:
+        n["23"] = NodeInstance("23", "video_fps",
+                               {"video": L(tail), "fps": spec.retime_fps})
+        tail = "23"
+
     if spec.pingpong:
-        # pingpong 吃 VIDEO, 先把 FRAMES 收成片段再回环
-        n["7"] = NodeInstance("7", "create_video", {"frames": L(tail), "fps": spec.fps})
-        n["8"] = NodeInstance("8", "video_pingpong", {"video": L("7")})
+        if not tail_is_video:
+            # pingpong 吃 VIDEO, 先把 FRAMES 收成片段再回环
+            n["7"] = NodeInstance("7", "create_video",
+                                  {"frames": L(tail), "fps": spec.fps})
+            tail, tail_is_video = "7", True
+        n["8"] = NodeInstance("8", "video_pingpong", {"video": L(tail)})
         tail = "8"
     if abs(spec.speed - 1.0) > 1e-9:
-        n["9"] = NodeInstance("9", "video_speed", {"video": L(tail), "factor": spec.speed})
-        tail = "9"
-    # tail 是 VIDEO 时直接进 GIF; 是 FRAMES 时先 create_video
-    if tail == "6":
-        n["10"] = NodeInstance("10", "create_video", {"frames": L("6"), "fps": spec.output_fps})
+        n["9"] = NodeInstance("9", "video_speed",
+                              {"video": L(tail), "factor": spec.speed})
+        tail, tail_is_video = "9", True
+    if not tail_is_video:
+        n["10"] = NodeInstance("10", "create_video",
+                               {"frames": L(tail), "fps": spec.output_fps})
         tail = "10"
     n["11"] = NodeInstance("11", "video_gif", {"video": L(tail)})
     n["12"] = NodeInstance("12", "save_video",

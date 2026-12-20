@@ -12,7 +12,7 @@
 - 产物是真落盘文件：APNG-as-GIF、PNG 序列清单、真 AVI (RGB DIB)、真 Y4M (I420) 与容器清单；
 - 工作台模块不引入 `subprocess` / `socket` / `http` / `urllib` / `requests` / `comfy` 类依赖（门禁用 AST 扫描 import 实检）。
 
-## 六个能力面 × 27 项
+## 六个能力面 × 29 项
 
 对齐 ComfyUI v0.44–v0.48 架构面里视频工作流的分区，每项在 `VIDEO_FACES` 里给出**可核验的实现位置**：
 
@@ -27,7 +27,9 @@
 
 ## 声明式编辑链
 
-`EditSpec` 的每个字段都真实参与输出（改 seed / cfg / steps 产物 sha256 就变），字段非法或超出后端上限直接 `ValueError`，不是静默裁剪。
+`EditSpec` 的几何 / seed / prompt / 插值 / 去闪烁 / 回环 / 变速 / fps / 剪辑字段都真实参与帧内容或帧数；`steps` / `cfg` 按节点语义真传给后端，但内置参考后端不做权重推理、不消费这两个量，因此**不改变帧内容**——这条如实登记在 `workbench_status()["workbench_caveats"]`，不冒充画质参数。字段非法或超出后端上限直接 `ValueError`，不是静默裁剪。
+
+标准生成链：
 
 ```
 clip_text_encode → checkpoint_loader_simple → empty_video_latent → video_sampler
@@ -35,7 +37,32 @@ clip_text_encode → checkpoint_loader_simple → empty_video_latent → video_s
   → [video_speed] → video_gif / save_video / video_container_save
 ```
 
+非线性编辑链（`reuse_manifest` 或任一 cut/retime 参数启用）：
+
+```
+video_load [+ video_load → video_concat] → video_trim → video_reverse
+  → video_fps → [video_pingpong] → [video_speed] → 输出同上
+```
+
+`tail_is_video` 显式跟踪端口类型：新增 transform 节点吃 `VIDEO`，生成段尾部是 `FRAMES`，两者不能靠猜节点编号混接。
+
 `run_edit_chain()` 真提交、真等待、真核验：返回事件序列、执行/缓存节点数、资产清单，并由 `verify_assets()` 现场重算 sha256、真解析 AVI/Y4M 头、比对容器清单里的哈希。缺文件、哈希漂移、坏容器一律判红。
+
+## 非线性编辑（载入既有产物再剪辑）
+
+`reuse_manifest` 指向上一次 `save_video` 写出的 `.json` 清单，`video_load` 用自研 stdlib PNG 解码逐帧重建片段，跳过生成段直接进剪辑链；`concat_manifest` 再载入一段做 `video_concat`（要求同尺寸）。`trim_start` / `trim_end` / `reverse` / `retime_fps` 分别接 `video_trim` / `video_reverse` / `video_fps`。
+
+真跑 A/B（门禁 `nonlinear` 组，关闭 pingpong 破除回文对称）：
+
+| 规格 | 证据 |
+|---|---|
+| 仅 reuse | APNG sha256 与原产物**逐字节相同**（36fd12…），证明逐帧精确重建 |
+| \+ reverse | sha 变 c47687… |
+| \+ trim 1–6 | 帧数 7 → 5，sha 变 73e17d… |
+| \+ retime 24fps | fps 16 → 24，sha 变 d4b421… |
+| \+ concat | 帧数增长，`video_concat` 真进 DAG |
+
+诚实边界：开启 pingpong 时「先 reverse 再回环」与原序列的回环数学等价（回文对称），sha 不变是正确结果，不是参数没接线；门禁特意关闭 pingpong 来测 reverse。
 
 ## CLI 一等入口
 
@@ -69,7 +96,7 @@ tuan video queue|history            # 队列 / 历史
 
 ## 门禁与验证
 
-`scripts/check_video_workbench.py --check` 四组判据：wiring（注册表/parser/分片/AST 无外部依赖）、faces（27 项 proof 文件真实存在、六面齐全）、truth（能力矩阵现场统计、slot 如实登记、无桥接无外部进程）、runtime（两个不同 seed 真跑链、资产 sha256 随参数变化、容器头解析 ≥2、`execution_success` 事件）、snapshot（真跑 → 真拍前像 → 真原子还原，产物归零）。测试里的变异用例把 proof 改成不存在或删掉一面，门禁必须判红。
+`scripts/check_video_workbench.py --check` 六组判据：wiring（注册表/parser/分片/AST 无外部依赖）、faces（29 项 proof 文件真实存在、六面齐全）、truth（能力矩阵现场统计、slot 如实登记、无桥接无外部进程）、runtime（两个不同 seed 真跑链、资产 sha256 随参数变化、容器头解析 ≥2、`execution_success` 事件）、snapshot（真跑 → 真拍前像 → 真原子还原，产物归零）、nonlinear（复用产物逐字节重建、reverse/trim/retime/concat 真改变产物）。测试里的变异用例把 proof 改成不存在或删掉一面，门禁必须判红。
 
 ## 诚实边界
 

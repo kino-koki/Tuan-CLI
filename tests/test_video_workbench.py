@@ -130,7 +130,7 @@ def test_verify_assets_detects_bad_manifest(tmp_path, run_result):
 # --- 能力面 / 门禁变异 ---
 def test_faces_have_real_proofs():
     rows = [(f, item, proof) for f, v in VIDEO_FACES.items() for item, proof in v]
-    assert len(rows) == 27
+    assert len(rows) == 29
     for face, item, proof in rows:
         mod = proof.split(":", 1)[0]
         p = ((ROOT / "tuan_cli" / mod) if mod.startswith("cli/")
@@ -180,7 +180,7 @@ def test_cli_status_and_faces_json(capsys):
     d = json.loads(capsys.readouterr().out)
     assert d["engine"] == "tuan-mediaengine" and d["comfy_bridge"] is False
     assert cmd_video(Namespace(video_cmd="faces", json=True)) == 0
-    assert json.loads(capsys.readouterr().out)["total"] == 27
+    assert json.loads(capsys.readouterr().out)["total"] == 29
 
 
 def test_cli_run_json(capsys, tmp_path):
@@ -277,3 +277,71 @@ def test_canvas_export(tmp_path):
     html = out.read_text(encoding="utf-8")
     assert "object_info" in html or "节点" in html or "node" in html.lower()
     assert info
+
+
+# --------------------------------------------------- 非线性编辑 (transform 真接线)
+def test_edit_spec_nonlinear_validation():
+    """非法剪辑参数直接 ValueError, 不静默裁剪。"""
+    for kw in (dict(trim_start=-1), dict(trim_end=2, trim_start=5),
+               dict(retime_fps=-1), dict(concat_manifest="x.json"),
+               dict(trim_end=-3)):
+        try:
+            EditSpec(**dict(SMALL, **kw))
+        except ValueError:
+            continue
+        raise AssertionError("应当拒绝: %r" % kw)
+
+
+def test_build_edit_workflow_wires_all_transform_nodes():
+    """清单里声明的 transform 节点必须真进 DAG, 不能只写在 VIDEO_FACES。"""
+    w = build_edit_workflow(EditSpec(**dict(
+        SMALL, reuse_manifest="a.json", concat_manifest="b.json",
+        trim_start=1, trim_end=6, reverse=True, retime_fps=24.0)))
+    types = {v.ntype for v in w.nodes.values()}
+    assert {"video_load", "video_concat", "video_trim", "video_reverse",
+            "video_fps"} <= types
+    assert w.metadata["mode"] == "nonlinear_reedit"
+    # 生成段不该出现 (载入既有产物后跳过)
+    assert "empty_video_latent" not in types
+    # 默认规格的 DAG 形状不因新字段增加而改变
+    base = build_edit_workflow(EditSpec(**SMALL))
+    assert sorted(base.nodes, key=int) == [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "11", "12", "13"]
+
+
+def test_reuse_manifest_byte_exact_reload_and_cuts(tmp_path):
+    """真跑 A/B: 逐字节精确重建 + 每个 cut 参数真改变产物。"""
+    out = tmp_path / ".tuan" / "mediaengine"
+    small = dict(SMALL, pingpong=False, speed=1.0)
+    base = run_edit_chain(EditSpec(**small), workdir=str(out), timeout=180)
+    assert base["ok"]
+    man = [a["metadata"]["manifest"] for a in base["assets"]
+           if "manifest" in a.get("metadata", {})][0]
+
+    def gif(r):
+        return [a for a in r["assets"]
+                if "APNG-as-GIF" in a.get("metadata", {}).get("format", "")][0]
+
+    def run(**kw):
+        return run_edit_chain(EditSpec(**dict(small, reuse_manifest=man, **kw)),
+                              workdir=str(out), timeout=180)
+
+    g = gif(base)
+    plain = run()
+    assert plain["ok"] and "video_load" in plain["node_types"]
+    # 逐帧精确重建: 不带任何剪辑参数时产物与原产物哈希全同
+    assert gif(plain)["sha256"] == g["sha256"]
+    assert gif(run(reverse=True))["sha256"] != g["sha256"]
+    assert gif(run(trim_start=1, trim_end=6))["frames"] != g["frames"]
+    assert gif(run(retime_fps=24.0))["fps"] == 24.0
+    cat = run(concat_manifest=man)
+    assert "video_concat" in cat["node_types"]
+    assert gif(cat)["frames"] > g["frames"]
+
+
+def test_gate_nonlinear_group_is_green():
+    from scripts.check_video_workbench import check_nonlinear
+    d = check_nonlinear()
+    assert d["ok"] is True, d
+    assert d["items"]["byte_exact_reload"] is True
+    assert d["items"]["reverse_changes_sha"] is True

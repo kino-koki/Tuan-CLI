@@ -141,11 +141,63 @@ def check_snapshot() -> Dict[str, Any]:
                 "changed": len(u.get("changed", []))}
 
 
+def check_nonlinear() -> Dict[str, Any]:
+    """非线性编辑真跑: 复用既有产物 → 逐帧精确重建 → cut/retime 真改变产物。
+
+    关闭 pingpong 破除回文对称性, 否则 reverse 后 pingpong 的帧序列与原序列
+    数学等价, sha 不变会被误判成「参数没接线」。
+    """
+    import tempfile
+    from tuan_cli.mediaengine.video_workbench import EditSpec, run_edit_chain
+    small = dict(seed=5, length=4, steps=2, width=48, height=32,
+                 pingpong=False, speed=1.0)
+    with tempfile.TemporaryDirectory() as d:
+        from pathlib import Path
+        wd = Path(d) / ".tuan" / "mediaengine"
+        base = run_edit_chain(EditSpec(**small), workdir=str(wd), timeout=180)
+        mans = [a["metadata"]["manifest"] for a in base.get("assets", [])
+                if "manifest" in a.get("metadata", {})]
+        if not mans:
+            return {"ok": False, "items": {"base_manifest": False}}
+        man = mans[0]
+
+        def gif(r):
+            hits = [a for a in r.get("assets", [])
+                    if "APNG-as-GIF" in a.get("metadata", {}).get("format", "")]
+            return hits[0] if hits else {}
+
+        def run(**kw):
+            return run_edit_chain(EditSpec(**dict(small, reuse_manifest=man, **kw)),
+                                  workdir=str(wd), timeout=180)
+
+        plain, rev = run(), run(reverse=True)
+        trim, retime = run(trim_start=1, trim_end=6), run(retime_fps=24.0)
+        concat = run(concat_manifest=man)
+        g = gif(base)
+        items = {
+            "base": base.get("ok") is True,
+            "video_load_wired": "video_load" in plain.get("node_types", []),
+            "byte_exact_reload": gif(plain).get("sha256") == g.get("sha256"),
+            "reverse_changes_sha": gif(rev).get("sha256") != g.get("sha256"),
+            "trim_changes_frames": gif(trim).get("frames") != g.get("frames"),
+            "retime_changes_fps": gif(retime).get("fps") == 24.0,
+            "concat_wired": "video_concat" in concat.get("node_types", []),
+            "concat_grows": (gif(concat).get("frames") or 0) > (g.get("frames") or 0),
+        }
+        return {"ok": all(items.values()), "items": items,
+                "base_frames": g.get("frames"),
+                "sha": {k: (gif(v).get("sha256") or "")[:12]
+                        for k, v in (("plain", plain), ("reverse", rev),
+                                     ("trim", trim), ("retime", retime),
+                                     ("concat", concat))}}
+
+
 def run_check() -> Dict[str, Any]:
     w, f, t, r = check_wiring(), check_faces(), check_truth(), check_runtime()
-    s = check_snapshot()
-    return {"ok": all((w["ok"], f["ok"], t["ok"], r["ok"], s["ok"])),
-            "wiring": w, "faces": f, "truth": t, "runtime": r, "snapshot": s}
+    s, nl = check_snapshot(), check_nonlinear()
+    return {"ok": all((w["ok"], f["ok"], t["ok"], r["ok"], s["ok"], nl["ok"])),
+            "wiring": w, "faces": f, "truth": t, "runtime": r,
+            "snapshot": s, "nonlinear": nl}
 
 
 def main() -> int:
@@ -157,13 +209,14 @@ def main() -> int:
     if a.json:
         print(json.dumps(d, ensure_ascii=False, indent=2, default=str))
         return 0 if d["ok"] else 1
-    print("视频工作台门禁: wiring=%s faces=%s(%d 项) truth=%s runtime=%s snapshot=%s"
+    print("视频工作台门禁: wiring=%s faces=%s(%d 项) truth=%s runtime=%s snapshot=%s nonlinear=%s"
           % ("OK" if d["wiring"]["ok"] else "FAIL",
              "OK" if d["faces"]["ok"] else "FAIL", d["faces"]["items"],
              "OK" if d["truth"]["ok"] else "FAIL",
              "OK" if d["runtime"]["ok"] else "FAIL",
-             "OK" if d["snapshot"]["ok"] else "FAIL"))
-    for grp in ("wiring", "truth", "runtime", "snapshot"):
+             "OK" if d["snapshot"]["ok"] else "FAIL",
+             "OK" if d["nonlinear"]["ok"] else "FAIL"))
+    for grp in ("wiring", "truth", "runtime", "snapshot", "nonlinear"):
         bad = [k for k, v in d[grp].get("items", {}).items() if not v]
         if bad:
             print("  [%s] 未满足: %s" % (grp, ", ".join(bad)))

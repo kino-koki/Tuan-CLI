@@ -14,6 +14,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 新增 · 原生视频工作台非线性编辑（载入既有产物再剪辑）
+
+- `VIDEO_FACES` 的 transform 面此前只**声明** `video_trim` / `video_reverse` /
+  `video_fps` / `video_load` / `video_concat`，编辑链实际只接了 pingpong 与 speed，
+  属"清单上写了、DAG 里没接"。现 `build_edit_workflow()` 用 `tail_is_video`
+  显式跟踪端口类型（新增 transform 吃 `VIDEO`、生成段尾部是 `FRAMES`），
+  把这 5 个节点全部真编进 DAG；`EditSpec` 增 `reuse_manifest` /
+  `concat_manifest` / `trim_start` / `trim_end` / `reverse` / `retime_fps`，
+  非法值直接 `ValueError`，默认全关不改变既有 DAG 形状。
+- `reuse_manifest` 指向上次 `save_video` 的 `.json` 清单，自研 stdlib PNG 解码
+  逐帧重建片段，跳过生成段直接进剪辑链；`concat_manifest` 再载入一段做拼接。
+- 真跑 A/B（门禁 `nonlinear` 组）：仅复用时 APNG sha256 与原产物**逐字节相同**
+  （逐帧精确重建）；`+reverse` / `+trim` / `+retime 24fps` / `+concat` 分别
+  改变 sha、帧数、fps 与帧数。开启 pingpong 时「先 reverse 再回环」与原序列
+  数学等价（回文对称），门禁特意关闭 pingpong 来测 reverse，不把正确结果
+  误判成参数没接线。
+- 六能力面 27 → 29 项；`check_video_workbench.py` 增 `nonlinear` 组（六组判据），
+  `day1_verify` 增「非线性编辑真跑」；`tests/test_video_workbench.py` 增 4 项
+  （规格校验 / DAG 全节点接线 / 真跑 A/B / 门禁组真绿），共 35 项。
+- 文档纠偏：`docs/VIDEO_WORKBENCH.md` 原称「改 steps/cfg 产物 sha256 就变」
+  与 `EditSpec` docstring 的诚实边界矛盾（内置参考后端不消费这两个量），
+  改为如实登记；门禁段「四组判据」按真值改为六组。
+
 ### 新增 · CUA 升级层 v13–v15 完善（审计真实性 / 热切换 / 演练评测）
 - 审计时间线修复：hybrid 事件补真实 `ts`/`seq`；`image_exits` 不再硬编码
   `observation_frame=false`，改为实查 perception 历史帧数；`query`/`summary`
