@@ -987,6 +987,16 @@ def register_subcommands(sub: Any) -> None:
         "--to", dest="to", type=int, default=None, help="回退到第 N 个快照 (默认最新)"
     )
     p.add_argument("--list", action="store_true", help="列出当前工作区快照")
+    p.add_argument("--pill-status", action="store_true",
+                   help="后悔药: 显示命令级文件前像流水与诚实边界")
+    p.add_argument("--pill-undo", type=int, default=None, metavar="N",
+                   help="后悔药: 原子还原最近 N 条命令的文件面副作用 (默认 1)")
+    p.add_argument("--pill-why", default="", metavar="PATH",
+                   help="后悔药: 查某文件为何变成现在这样 (谁动的)")
+    p.add_argument("--pill-turn", default="", metavar="ID",
+                   help="后悔药: 只撤指定 turn_id 的记录")
+    p.add_argument("--pill-force", action="store_true",
+                   help="后悔药: 漂移检测不通过时仍覆盖 (默认 fail-closed 拒绝)")
     p.set_defaults(func="cmd_rewind")
 
     # ---- project (Project 层: 项目级记忆/配置/工作区隔离) ----

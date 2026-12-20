@@ -140,7 +140,8 @@ _ALL_SELF_REGISTERING_MODULES = (
     ".cmd_ledger", ".cmd_integrity", ".cmd_alerts",
     ".cmd_storage", ".cmd_posture", ".cmd_telemetry", ".cmd_roles",
     ".cmd_diff", ".cmd_plan", ".cmd_web_audit", ".cmd_claude_parity",
-    ".cmd_experts",
+    ".cmd_experts", ".cmd_hexagon", ".cmd_video",
+    ".cmd_internet", ".cmd_security_setup",
 )
 # 向后兼容: 旧名仍指向同一份模块清单 (测试和外部脚本可能引用)。
 _INDEPENDENT_CMD_MODULES = _ALL_SELF_REGISTERING_MODULES

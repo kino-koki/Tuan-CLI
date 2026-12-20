@@ -225,6 +225,23 @@ def test_pill_status_cli_smoke(ws, monkeypatch):
     assert m.cmd_rewind(args) == 0
 
 
+def test_pill_options_survive_real_parser():
+    """合并回归锁: 必须走真实 build_parser(), 不能只构 SimpleNamespace。
+
+    云端分片 (subcommands/session_workspace.py) 先于内联注册, 曾把
+    --pill-* 五参数吞掉而 cmd_rewind 的 getattr 全走默认 -> 死接线,
+    且直接构 Namespace 的冒烟测试全绿发现不了。
+    """
+    from tuan_cli.cli.parser import build_parser
+    a = build_parser().parse_args(
+        ["rewind", "--pill-undo", "3", "--pill-turn", "t1", "--pill-force"])
+    assert a.func == "cmd_rewind"
+    assert a.pill_undo == 3 and a.pill_turn == "t1" and a.pill_force is True
+    b = build_parser().parse_args(["rewind", "--pill-why", "a.txt"])
+    assert b.pill_why == "a.txt" and b.pill_status is False
+    assert build_parser().parse_args(["rewind", "--pill-status"]).pill_status is True
+
+
 # ------------------------------------------------------------------ 覆盖面补强
 def test_redirect_new_file_is_undoable(ws, monkeypatch):
     """shell 重定向新建的文件 (命令前不存在) 必须能还原成「不存在」。"""
