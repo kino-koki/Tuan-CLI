@@ -207,6 +207,7 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "main_cli_cua_entry": True,
         "ci_display_wm": True,
         "drill_dynamic_button": True,
+        "web_policy_server_guard": True,
         "parallel_main_path": True,
         "parallel_main_path_enabled": bool(
             getattr(getattr(a, "runtime", None), "parallel", None)),

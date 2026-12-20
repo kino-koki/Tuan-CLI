@@ -30,9 +30,15 @@ def _j(obj: Any) -> str:
 class CuaUpgradePlugin(Plugin):
     """分流 + 逐行流式 + 硬红线 + 可打断 + 事务回滚的 computer use 升级层。"""
     name = "deep_integration.cua_upgrade"
+    # v51: 补齐 Plugin 契约 —— 此前 __init__ 没调 super().__init__(), 也没有
+    # provides 类属性, kernel._unsatisfied_requires 访问 plugin.provides 直接
+    # AttributeError, 只要该插件被装载就让整条 agent 链路崩 (全仓 pytest
+    # 首个失败即此项)。声明自身提供的能力组, 并走基类初始化。
+    provides = ["cua_upgrade"]
     requires = ["tool_registry"]
 
     def __init__(self, config: CuaConfig | None = None) -> None:
+        super().__init__()
         self.config = config or CuaConfig.load()
         self.agent, self.config = from_config(self.config)
         self._ctx: Any = None

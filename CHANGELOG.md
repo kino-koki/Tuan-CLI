@@ -561,6 +561,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_cua_v50_drill_portability.py` 8 项回归 (含带 WM 装饰角诱饵的
   两种窗口树形态); README 生成数字块由真值重算。
 
+### 新增 · 全仓体检收口 + Web 后台策略服务端强制确认 (v51)
+- **真跑全仓**: 装齐 pytest/rich/openai, `--basetemp` 绕开沙盒临时目录属主
+  冲突, 跑 683 测试文件 / 12663 用例并按首批失败逐项修根因。
+- **4 个真实缺陷**: `CuaUpgradePlugin` 缺 `provides` 且未走基类初始化
+  (kernel 访问即 AttributeError, 插件装载就让 agent 链路崩);
+  `SandboxManager.last_credential_posture` 只在注释/测试里声明, 补 proxy
+  启动与执行后两处真刷新; `DEFAULT_CONFIG` 缺 `legacy_network_allow`
+  出厂值, 键名改取 `_policy_defaults`; **restorative 策略此前只靠浏览器
+  confirm() 挡着**, 脚本可直接 POST /api/cua/policy 绕过 —— 现服务端强制
+  `allow_injection=true` 且拒绝留审计, server/handler 双实现与前端、演练同步。
+- **历史快照断言收口**: `total_items==471`、21 文件写死
+  `by_status/gaps==26/b_waves_done==["B1"]`、gap_queue 快照、
+  `"STATUS_GAP" in src`、6 处依赖旧「默认放行」姿态的 manager 用例,
+  统一改为结构性 + 单调口径 (不许靠改口径凑数的语义保留);
+  `test_numbered_strict_never_grabs_mouse` 改为环境无关安全语义。
+- 契约升 `cua-api-1.19` (能力键 62→63), CI 26→27 步并新增
+  `scripts/cua_web_safety_check.py` 9 项哨兵与
+  `tests/test_cua_v51_web_guard.py` 10 项回归; README 块由真值重算。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

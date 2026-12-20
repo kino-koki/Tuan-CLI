@@ -149,11 +149,20 @@ class T44(unittest.TestCase):
         j = self.s.status()["job"]
         self.assertEqual(j.get("route"), "numbered")
         self.assertEqual(j["state"], "refused")
-        self.assertIn("拒绝静默降级", j["detail"])
+        # v51: 两种拒绝原因都合法且都不抢鼠标 —— 有编号视图但 strict 无
+        # 元素级后端时「拒绝静默降级」, 无窗口树时「拒绝猜坐标」。
+        # 断言写死前者会让无 DISPLAY 环境假红 (该测试此前不在 CI 的
+        # test_cua_*.py discover 里, 一直没暴露)。
+        self.assertTrue(any(w in j["detail"]
+                            for w in ("拒绝静默降级", "拒绝猜坐标")),
+                        j["detail"])
         hist = self.s._agent.executor.history
-        self.assertTrue(hist)
-        self.assertFalse(hist[-1]["ok"])
-        self.assertEqual(hist[-1]["mode"], "background")
+        # 观测不足时根本不会进 Executor (history 为空), 这同样是零动作证据;
+        # 进过 Executor 则必须是 background 模式下的失败/跳过, 不允许成功动作。
+        self.assertFalse(any(h["ok"] and not h.get("skipped") for h in hist),
+                         hist)
+        for h in hist:
+            self.assertEqual(h["mode"], "background")
         self.assertNotIn("[降级坐标]", j["detail"])
 
     def test_numbered_window_scoped_real_backend(self):
@@ -322,7 +331,13 @@ class T47(unittest.TestCase):
 
     def test_policy_restorative_and_caps(self):
         self.assertFalse(self.s.set_policy("bogus")["ok"])
-        self.assertEqual(self.s.set_policy("restorative")["policy"],
+        # v51: 服务端必须强制二次确认, 浏览器 confirm() 不是安全边界
+        denied = self.s.set_policy("restorative")
+        self.assertFalse(denied["ok"])
+        self.assertIn("allow_injection", denied["error"])
+        self.assertNotEqual(self.s.background_click_policy, "restorative")
+        self.assertEqual(self.s.set_policy("restorative",
+                                           allow_injection=True)["policy"],
                          "restorative")
         c = self.s.caps()
         self.assertTrue(c["pointer_safe_background"] is False
@@ -376,7 +391,7 @@ class T47(unittest.TestCase):
                 ["xdotool", "getmouselocation"], capture_output=True,
                 text=True).stdout.strip()
             before = loc()
-            self.s.set_policy("restorative")
+            self.s.set_policy("restorative", allow_injection=True)
             self.s.act("# " + str(btn["n"]))
             time.sleep(1.4)
             j = self.s.status()["job"]

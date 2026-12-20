@@ -193,14 +193,14 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.18` | `cua/api_contract.py` snapshot |
+| Contract | `cua-api-1.19` | `cua/api_contract.py` snapshot |
 | cua modules | 71 | `tuan_cli/tools/cua/*.py` |
-| CUA test files | 58 | `tests/test_cua_*.py` |
+| CUA test files | 59 | `tests/test_cua_*.py` |
 | MCP tools | 43 | contract snapshot |
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
-| Capability keys | 62 | contract snapshot |
-| CI steps | 26 | `scripts/cua_ci.sh` |
+| Capability keys | 63 | contract snapshot |
+| CI steps | 27 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 
@@ -349,6 +349,22 @@ bare Xvfb (button (324,327), 0 decorations, 5→0) — pointer unchanged and
 restored in both. A portability gate (CI step 26) keeps these assumptions from
 drifting again. See
 [docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md).
+[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md).
+
+**The full repository test suite was finally run, and one security boundary was
+moved server-side.** A complete `pytest tests/` pass (12,663 cases) exposed a
+`CuaUpgradePlugin` with no `provides` declaration (crashing the agent chain on
+load), a `last_credential_posture` audit hook documented but never wired, the
+missing factory value for the `legacy_network_allow` migration switch, and a
+batch of wave-era assertions pinned to stale numbers. All were fixed at the
+root, with historical snapshot checks converted to structural + monotonic
+assertions that keep their "no relabeling to fake progress" intent. The
+`restorative` background policy (real XTest injection) was previously gated
+only by a browser `confirm()` — any script could `POST /api/cua/policy` to
+bypass it. The server now requires an explicit `allow_injection=true`, records
+refusals in the audit, and both HTTP implementations plus the front end and the
+real-machine drill agree. A 9-check gate runs as CI step 27. See
+[docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md).
 
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
@@ -361,6 +377,7 @@ Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_U
 [docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md),
 [docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md),
 [docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md),
+[docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---

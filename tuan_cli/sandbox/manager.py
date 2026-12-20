@@ -85,6 +85,9 @@ DEFAULT_POLICY: dict[str, Any] = {
         "kill_timeout_seconds": 5.0,
         "isolate_copy_threshold": "high",   # 高危以上走 copy-diff-apply
     },
+    # OS 级边界姿态; 与 config/defaults.py 的 sandbox.os_boundary 同为 auto,
+    # 由 OsBoundary.from_policy 消费 (单一真源口径, 不另写第二份默认值)。
+    "os_boundary": {"mode": "auto", "required_layers": []},
     # opt-in: local 后端不再裸跑, 改走 ecs.strongbox 真子进程强隔离。
     # 默认 False = 既有裁决路径不变; 开启后核心护栏双缺时终态拒绝, 不降级裸跑。
     "strongbox_on_local": False,
@@ -166,6 +169,9 @@ class SandboxManager:
             "detected": [], "unmatched": [], "undetectable": False,
         }
         self.last_proxy_audit: list[dict[str, Any]] = []
+        # v51: catalog 明确声明的 SandboxManager.last_credential_posture 真接线
+        # 此前只在注释/测试里存在, 代码没写过 -> doctor/审计拿不到凭据姿态。
+        self.last_credential_posture: dict[str, Any] = {}
         # B2: 无人值守策略 (denyInsteadOfPrompting)
         self._unattended_policy: UnattendedPolicy = UnattendedPolicy.from_mapping(self.policy)
         self._unattended_log: list[dict[str, Any]] = []
@@ -508,6 +514,15 @@ class SandboxManager:
             else:
                 self._last_internet_tighten = False
         result = self._execute_backend_raw(command, verdict, cwd, timeout)
+        # 代理跑过之后才有真实 CONNECT / 明文 HTTP 流量, 刷新一次审计与
+        # 凭据姿态, 让 doctor / 审计读到的是执行后的真值而非启动空表。
+        try:
+            ep = getattr(self, "_last_proxy", None)
+            if ep is not None:
+                self.last_proxy_audit = ep.audit()
+                self.last_credential_posture = ep.credential_posture()
+        except Exception as exc:  # noqa: BLE001
+            log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
         try:
             self._emit_execution_audit(command, verdict, result)
         except Exception as exc:  # noqa: BLE001 - 审计绝不反噬主流程
@@ -581,9 +596,11 @@ class SandboxManager:
             self._last_proxy = ep  # 供后续 stop / audit
             try:
                 self.last_proxy_audit = ep.audit()
+                self.last_credential_posture = ep.credential_posture()
             except Exception as exc:
                 log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
                 self.last_proxy_audit = []
+                self.last_credential_posture = {}
 
         if backend in ("jobobject",) and os.name == "nt":
             return self._run_syscall(command, timeout, not verdict.network, cwd, backend,

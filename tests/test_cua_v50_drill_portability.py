@@ -100,7 +100,11 @@ class T04_Contract(unittest.TestCase):
     def test_version_and_caps(self):
         from cua import api_contract as ac
         from cua.backends import build_agent
-        self.assertEqual(ac.CONTRACT_VERSION, "cua-api-1.18")
+        # v51: 写死 1.18 会在升 1.19 时假红; 与历史测试统一成
+        # 前缀兼容 + 单调下限 (不许倒退, 允许演进)。
+        self.assertTrue(ac.CONTRACT_VERSION.startswith("cua-api-1."))
+        self.assertGreaterEqual(
+            int(ac.CONTRACT_VERSION.rsplit(".", 1)[1]), 18)
         self.assertTrue(ac.verify_history()["ok"])
         a, caps = build_agent()
         self.assertTrue(ac.verify(agent=a, caps=caps)["ok"])

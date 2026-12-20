@@ -283,7 +283,9 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(200, cua.set_mode(str((body or {}).get("mode", "")),
                            allow_foreground=bool((body or {}).get("allow_foreground", False))))
             elif path == "/api/cua/policy":
-                self._json(200, cua.set_policy(str((body or {}).get("policy", ""))))
+                self._json(200, cua.set_policy(
+                    str((body or {}).get("policy", "")),
+                    allow_injection=bool((body or {}).get("allow_injection", False))))
             elif path == "/api/cua/stop":
                 self._json(200, cua.stop())
             elif path == "/api/cua/resume":

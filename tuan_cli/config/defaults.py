@@ -10,7 +10,8 @@ dsh 的规则: patch 替换目标键的整个值, 而非深度合并其中的子
 """
 
 from __future__ import annotations
-from .._policy_defaults import DEFAULT_DENY_NETWORK_BY_DEFAULT
+from .._policy_defaults import (DEFAULT_DENY_NETWORK_BY_DEFAULT,
+                               LEGACY_NETWORK_ALLOW_KEY)
 
 from importlib import resources
 from pathlib import Path
@@ -691,9 +692,20 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "backend": "auto",               # 隔离后端: auto 自动按强度降序探测 docker→landlock→seatbelt→jobobject→local
         "enforce_required": True,        # 需要强隔离但无强后端时 fail-closed 拒绝 (不静默降级裸执行)
         "deny_unknown_shell": False,     # 未知信任且含 shell 的命令是否直接拒绝
+        # v51: os_boundary 配置段在 v39-v41 整合降级中丢失, 而
+        # sandbox/os_boundary.py 的 OsBoundary.from_policy 真实读它,
+        # catalog 与 test_b2_os_boundary 也声明它与 DEFAULT_POLICY 同为 auto。
+        "os_boundary": {
+            "mode": "auto",              # auto | required | off
+            "required_layers": [],       # 额外必须被内核自检证实的层
+        },
         "allowed_domains": [],           # 域名白名单 (叠加 security.network; 空=不限制)
         "resource": {
             "deny_network_by_default": DEFAULT_DENY_NETWORK_BY_DEFAULT,  # 默认禁网 (单一真源)
+            # v51: 一次性迁移开关的出厂值此前只写在 README 与 loader 的
+            # res.get() 里, DEFAULT_CONFIG 没这把键 -> 配置自检/测试取不到,
+            # 「单一真源」少了一环。键名同样取自 _policy_defaults。
+            LEGACY_NETWORK_ALLOW_KEY: False,   # 出厂 OFF; loader 显式开启时打弃用警告
             "max_memory_mb": 0,                 # 强隔离内存上限 (MB, 0=不限; Windows Job Object 用默认 512)
             "max_timeout": 0,                   # 强隔离超时上限 (秒, 0=用调用方默认)
             "cpu_rate_pct": 50,                 # E3: Windows Job Object CPU 硬上限 (1..100)

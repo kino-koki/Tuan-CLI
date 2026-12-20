@@ -276,7 +276,7 @@ CUA_PANEL_HTML = r"""
       this.value='window_click';return}
     if((v==='window_scoped'||v==='window_click')&&!confirm('该策略会向目标窗口发送 XSendEvent 合成事件（不移动全局指针/不抢焦点；合成事件常被应用忽略，不保证生效）。确定开启？')){
       this.value='strict';return}
-    req('/api/cua/policy',{method:'POST',body:{policy:v}})
+    req('/api/cua/policy',{method:'POST',body:{policy:v,allow_injection:(v==='restorative')}})
       .then(function(r){log(r.ok?('后台点击策略 → '+r.policy):('拒绝: '+r.error));refresh()})
       .catch(function(e){log('策略切换失败 '+e)});
   };

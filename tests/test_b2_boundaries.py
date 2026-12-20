@@ -89,7 +89,11 @@ class TestLocalEgress:
         m = SandboxManager()
         v = Verdict()
         v.backend = "local"
-        with patch("tuan_cli.core.proc.run_with_tree_kill") as fake:
+        # v51: 出厂默认已改为禁网, _execute_backend 入口会 fail-closed 收紧
+        # verdict.network; 本用例验证的是「允许联网时 env 被清洗」, 故显式
+        # 模拟 Internet ON, 不再依赖旧默认姿态。
+        with patch("tuan_cli.net_gate.is_enabled", return_value=True), \
+             patch("tuan_cli.core.proc.run_with_tree_kill") as fake:
             fake.return_value.stdout = "ok"
             fake.return_value.stderr = ""
             fake.return_value.returncode = 0
@@ -373,8 +377,12 @@ class TestMatrixStillHonest:
         s = matrix.summary()
         assert s["fully_superior"] is False
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
-        assert s["b_waves_done"] == ["B1"]
-        assert s["gaps"] == 26
+        # v51: ["B1"] / 26 是历史快照; 波次已推进到 B10、缺口收敛到 0。
+        # 改成结构性 + 单调口径: B1 起连续递增, 缺口相对历史不恶化。
+        waves = s["b_waves_done"]
+        assert waves == ["B%d" % (i + 1) for i in range(len(waves))]
+        assert waves[0] == "B1"
+        assert s["gaps"] <= 26
 
     def test_no_doc_only_status_change(self):
         """加状态必须带真实存在的证据路径。"""

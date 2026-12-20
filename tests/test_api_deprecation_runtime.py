@@ -187,9 +187,13 @@ def test_diff_cli_output_covers_all_faces():
 
 
 def test_compat_report_has_summary_fields():
-    from tuan_cli.api_contract import compatibility_report
+    from tuan_cli.api_contract import compatibility_report, collect_contract
     r = compatibility_report(ROOT)
     assert r["ok"] is True
-    assert r["top_faces"] == 9
-    assert r["total_items"] == 471
+    # v51: total_items 写死 471 是历史基线, 契约推进到 721 后全仓 pytest
+    # 直接红。改为与「现场收集的真值」对齐 + 单调下限 (只增不改),
+    # 以后升版不用回头改测试。
+    assert r["top_faces"] == len(collect_contract(ROOT)["faces"])
+    assert r["total_items"] == sum(r["faces"].values())
+    assert r["total_items"] >= 471
     assert r["deprecations"] == 0

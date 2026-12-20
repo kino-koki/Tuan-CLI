@@ -679,13 +679,23 @@ class BackgroundCuaService:
                 "(xdotool --window XSendEvent, 指针/焦点未动; "
                 "应用是否接受由目标窗口决定)")
 
-    def set_policy(self, policy: str) -> dict:
+    def set_policy(self, policy: str, *, allow_injection: bool = False) -> dict:
         if policy not in ("strict", "window_scoped", "window_click",
                           "restorative"):
             return {"ok": False, "error":
                     "policy 必须是 strict / window_scoped / window_click / restorative"}
+        # v51: restorative 会真 XTest 注入 (短暂抢鼠标), 此前只有浏览器端
+        # confirm() 挡着 —— 脚本/第三方直接 POST /api/cua/policy 就能绕过,
+        # 与「后台不打扰用户」硬约束冲突。服务端强制显式确认, 与
+        # set_mode 的 allow_foreground 同构; 拒绝也记审计。
+        if policy == "restorative" and not allow_injection:
+            self._record("set_policy_refused_injection", {"policy": policy})
+            return {"ok": False, "error":
+                    "restorative 需显式 allow_injection=true (真 XTest 注入)",
+                    "hint": "仅在你确认后台静默且允许短暂真注入时开启"}
         self.background_click_policy = policy
-        self._record("set_policy", {"policy": policy})
+        self._record("set_policy", {"policy": policy,
+                                    "allow_injection": bool(allow_injection)})
         return {"ok": True, "policy": policy}
 
     # ------------------------------------------------------------ 编号直达

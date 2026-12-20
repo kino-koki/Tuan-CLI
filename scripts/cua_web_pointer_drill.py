@@ -84,7 +84,7 @@ def main() -> int:
             subprocess.run(["xdotool", "mousemove", "811", "522"],
                            capture_output=True); time.sleep(0.2)
             before = _loc()
-            svc.set_policy("restorative")
+            svc.set_policy("restorative", allow_injection=True)
             if not btn:
                 # 环境不具备可定位按钮时明确 skipped, 不把上一次 window_click
                 # 的 job 残留伪造成 restorative 证据。
