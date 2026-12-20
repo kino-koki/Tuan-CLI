@@ -562,6 +562,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   两种窗口树形态); README 生成数字块由真值重算。
 
 ### 新增 · 全仓体检收口 + Web 后台策略服务端强制确认 (v51)
+- **云端 posture 门禁的 workflow 死锁**: `fix(posture)` 新增的
+  `check_public_posture.py` 要求改 `.github/workflows/ci.yml`（删旧
+  `+0.0.001` 注释 + 挂门禁步骤），但 token 缺 `workflow` scope 被 GitHub
+  拒绝，远端 `test_public_posture.py` 4 项会红。属权限边界非代码缺陷，
+  不放宽门禁换绿；随附 `scripts/fixes/ci_posture.patch`（实应用验证：
+  门禁 [OK] + 22 passed），待带权限 token / 网页端应用。
+
 - **真跑全仓**: 装齐 pytest/rich/openai, `--basetemp` 绕开沙盒临时目录属主
   冲突, 跑 683 测试文件 / 12663 用例并按首批失败逐项修根因。
 - **4 个真实缺陷**: `CuaUpgradePlugin` 缺 `provides` 且未走基类初始化

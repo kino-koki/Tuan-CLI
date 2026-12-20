@@ -1,0 +1,18 @@
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -35,10 +35,14 @@
+           python -m compileall -q tests
+ 
+       # 版本政策强制 (docs/VERSION_POLICY.md):
+-      # 两处版本号必须一致、禁止回退、单次迭代增幅不得超过 +0.0.001。
++      # 两处版本号必须一致、禁止回退; 递增幅度遵循 SemVer 不设数值上限。
+       - name: Version policy gate
+         run: python scripts/check_version_policy.py
+ 
++      # 对外姿态声明门禁 (出厂默认 / 十语种 README / CHANGELOG / /undo 口径)。
++      - name: Gate - public posture
++        run: python scripts/check_public_posture.py
++
+       - name: Type check (mypy)
+         run: python -m mypy tuan_cli
+ 

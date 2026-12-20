@@ -68,5 +68,32 @@ v49/v50 已说明：此前 CI 只跑 `test_cua_*.py`，全仓 **683 个测试文
 - 本轮改的是**有确凿失败信号**的回归与声明缺失；不宣称全仓零红之外的
   任何新能力等价。
 - 模型侧三项能力仍 `false`；对标全部 `comparable=False`；Xvfb 无 AT-SPI，
-  `window_click` 为 XSendEvent 窗口级合成事件；workflow 文件仍受 token
-  缺 `workflow` scope 限制。
+  `window_click` 为 XSendEvent 窗口级合成事件。
+
+### 云端 posture 门禁与 workflow scope 的死锁（如实记录）
+
+云端 `fix(posture)` 提交新增 `scripts/check_public_posture.py` 与
+`tests/test_public_posture.py`，其中两项要求改 `.github/workflows/ci.yml`：
+删掉旧注释 `单次迭代增幅不得超过 +0.0.001`，并把
+`check_public_posture.py` 挂进 CI 步骤。但推送用的 token 只有 `repo` scope，
+GitHub 直接拒绝包含 workflow 变更的提交：
+
+```
+refusing to allow a Personal Access Token to create or update workflow
+.github/workflows/ci.yml without `workflow` scope
+```
+
+因此远端 `test_public_posture.py` 的 `test_baseline_is_green` /
+`test_cli_json_contract` / `test_cli_output_is_readable` /
+`test_ci_and_day1_wiring` 4 项会红——**这是权限边界，不是代码缺陷**，不通过
+放宽门禁来换绿。仓库随附现成补丁 `scripts/fixes/ci_posture.patch`：
+
+```bash
+git apply scripts/fixes/ci_posture.patch   # 两处注释/步骤改动
+# 用带 workflow scope 的 token 或 GitHub 网页端编辑后推送
+python scripts/check_public_posture.py    # 应输出 [OK]
+pytest tests/test_public_posture.py -q    # 22 passed
+```
+
+补丁已在本地实应用验证：门禁 `[OK]`、`test_public_posture.py` 22 passed；
+验证后回退了 ci.yml，故本仓库的工作区与远端一致。
