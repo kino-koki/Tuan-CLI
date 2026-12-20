@@ -12,7 +12,7 @@
 - 产物是真落盘文件：APNG-as-GIF、PNG 序列清单、真 AVI (RGB DIB)、真 Y4M (I420) 与容器清单；
 - 工作台模块不引入 `subprocess` / `socket` / `http` / `urllib` / `requests` / `comfy` 类依赖（门禁用 AST 扫描 import 实检）。
 
-## 六个能力面 × 29 项
+## 六个能力面 × 30 项
 
 对齐 ComfyUI v0.44–v0.48 架构面里视频工作流的分区，每项在 `VIDEO_FACES` 里给出**可核验的实现位置**：
 
@@ -64,6 +64,25 @@ video_load [+ video_load → video_concat] → video_trim → video_reverse
 
 诚实边界：开启 pingpong 时「先 reverse 再回环」与原序列的回环数学等价（回文对称），sha 不变是正确结果，不是参数没接线；门禁特意关闭 pingpong 来测 reverse。
 
+## 真容器回读（写出来的 AVI/Y4M 也能当再编辑起点）
+
+此前 `container.py` 只能**写** AVI (RGB DIB) / Y4M (I420) 并 `validate_*` 解析头与帧数，
+`video_load` 却只吃 PNG 帧目录清单——真容器写出来了读不回来，是剪辑闭环的断点。
+现在 `load_video_container()` 统一接 `.container.json` / `.avi` / `.y4m`，
+`decode_avi()` 逐 `00db` 块把自下而上、4 字节行对齐的 BGR 还原成 RGB 帧，
+`decode_y4m()` 做 BT.709 有限范围逆变换 + 色度最近邻上采样；
+`video_container_load` 节点把它们接进 DAG，`EditSpec.reuse_container` 是入口。
+
+| 回读入口 | 证据 |
+|---|---|
+| `.container.json` / 裸 `.avi` | APNG sha 与原产物**逐字节相同**（36fd12…，AVI 是 RGB8 无损往返） |
+| 裸 `.y4m` | 帧数一致但 sha 变 e0b899…（I420 色度下采样有损，约 1.2% 字节偏差 >8） |
+| 容器 + trim / reverse | sha 真变，剪辑节点真接在回读之后 |
+
+容器清单**优先走 AVI 侧**（无损）；只有 AVI 缺失才降级 Y4M，并在返回里标注
+`source_format`，不把有损回读伪装成精确重建。`reuse_manifest` 与
+`reuse_container` 互斥，非法组合直接 `ValueError`。
+
 ## CLI 一等入口
 
 ```
@@ -96,7 +115,7 @@ tuan video queue|history            # 队列 / 历史
 
 ## 门禁与验证
 
-`scripts/check_video_workbench.py --check` 六组判据：wiring（注册表/parser/分片/AST 无外部依赖）、faces（29 项 proof 文件真实存在、六面齐全）、truth（能力矩阵现场统计、slot 如实登记、无桥接无外部进程）、runtime（两个不同 seed 真跑链、资产 sha256 随参数变化、容器头解析 ≥2、`execution_success` 事件）、snapshot（真跑 → 真拍前像 → 真原子还原，产物归零）、nonlinear（复用产物逐字节重建、reverse/trim/retime/concat 真改变产物）。测试里的变异用例把 proof 改成不存在或删掉一面，门禁必须判红。
+`scripts/check_video_workbench.py --check` 六组判据：wiring（注册表/parser/分片/AST 无外部依赖）、faces（30 项 proof 文件真实存在、六面齐全）、truth（能力矩阵现场统计、slot 如实登记、无桥接无外部进程）、runtime（两个不同 seed 真跑链、资产 sha256 随参数变化、容器头解析 ≥2、`execution_success` 事件）、snapshot（真跑 → 真拍前像 → 真原子还原，产物归零）、nonlinear（复用产物逐字节重建、reverse/trim/retime/concat 真改变产物，外加容器清单 / 裸 AVI 无损回读、裸 Y4M 有损如实标注、容器再剪辑真改产物）。测试里的变异用例把 proof 改成不存在或删掉一面，门禁必须判红。
 
 ## 诚实边界
 

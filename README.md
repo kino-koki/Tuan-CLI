@@ -62,7 +62,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 
 | The thing | Details |
 |---|---|
-| 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
+| 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, transactional snapshot ledger with `/undo`, plus a regret pill that also rolls back executed shell commands' file-side effects |
 | 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 99 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |

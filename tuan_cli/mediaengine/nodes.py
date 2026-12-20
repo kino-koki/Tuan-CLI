@@ -406,6 +406,13 @@ def zlib_decompress(b: bytes) -> bytes:
     return zlib.decompress(b)
 
 
+def n_video_container_load(r: Dict[str, Any], c: BackendContext) -> Tuple[Any, ...]:
+    """从自研真容器 (AVI / Y4M / 容器清单) 真解码回帧, 接进剪辑链。"""
+    from .container import load_video_container
+    fr, fps, fmt = load_video_container(_s(r, "path"))
+    return (Clip(frames=fr, fps=fps),)
+
+
 def n_video_trim(r: Dict[str, Any], c: BackendContext) -> Tuple[Any, ...]:
     clip = _clip(r.get("video"))
     a, b = _i(r, "start", 0), _i(r, "end", clip.count)
@@ -583,6 +590,9 @@ SPECS: List[Tuple[NodeSpec, NodeFn]] = [
           defaults={"filename_prefix": "tuan_video"}, category="output"),
     _spec("video_load", {"path": PortType.STRING},
           ("VIDEO",), (PortType.VIDEO,), n_video_load, category="video"),
+    _spec("video_container_load", {"path": PortType.STRING},
+          ("VIDEO",), (PortType.VIDEO,), n_video_container_load, category="video",
+          desc="从自研 AVI(DIB) / Y4M(I420) / 容器清单真解码回帧"),
     _spec("video_trim", {"video": PortType.VIDEO, "start": PortType.INT,
                          "end": PortType.INT},
           ("VIDEO",), (PortType.VIDEO,), n_video_trim,

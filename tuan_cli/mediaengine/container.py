@@ -345,6 +345,110 @@ def validate_y4m(path: str | Path) -> Dict[str, Any]:
             "sha256": file_sha256(path)}
 
 
+def decode_avi(path: str | Path) -> Tuple[List[Frame], float]:
+    """从自研 AVI (RGB DIB) **真解码回帧** (无损 RGB8 往返)。
+
+    只认本引擎写出的 24-bit 未压缩 DIB: 先过 ``validate_avi`` 严格校验,
+    再逐个 '00db' 块把自下而上、4 字节行对齐的 BGR 还原成 RGB ``Frame``。
+    不是"解析个头就算载入"——每一帧的像素都真回到内存。
+    """
+    m = validate_avi(path)
+    w, h, fps = int(m["width"]), int(m["height"]), float(m["fps"])
+    stride = ((w * 3 + 3) // 4) * 4
+    out: List[Frame] = []
+    for tag, body in _movi_chunks(Path(path).read_bytes()):
+        if tag != b"00db":
+            continue                      # 双流 AVI 的 01wb 音频块不属于帧
+        if len(body) < 40:
+            raise ValueError("00db 块不足 BITMAPINFOHEADER")
+        bisize, bw, bh, planes, bits = struct.unpack("<IiiHH", body[:16])
+        if bisize < 40 or (bw, bh) != (w, h) or planes != 1 or bits != 24:
+            raise ValueError("DIB 头与 avih 不一致或不是 24-bit")
+        if len(body) - 40 < stride * h:
+            raise ValueError("DIB 像素数据不足")
+        px = bytearray(w * h * 3)
+        rows = body[40:40 + stride * h]
+        for y in range(h):
+            # DIB 自下而上: 第 y 行 (自上而下) 对应文件里第 h-1-y 行
+            src = (h - 1 - y) * stride
+            dst = y * w * 3
+            for x in range(w):
+                b, g, r = rows[src + x * 3], rows[src + x * 3 + 1], rows[src + x * 3 + 2]
+                px[dst + x * 3:dst + x * 3 + 3] = bytes((r, g, b))
+        out.append(Frame(w, h, bytes(px)))
+    if len(out) != int(m["frames"]):
+        raise ValueError("解码帧数与 avih 不符: %d != %d" % (len(out), m["frames"]))
+    return out, fps
+
+
+def decode_y4m(path: str | Path) -> Tuple[List[Frame], float]:
+    """从自研 Y4M (I420) **真解码回帧**; 色度下采样有损, 如实标注。
+
+    BT.709 有限范围逆变换 + 色度最近邻上采样 (与 ``_ycbcr`` 的取样点一致)。
+    RGB→YCbCr420→RGB 不可能逐字节还原, 因此 Y4M 回读只保证帧数/尺寸/内容
+    近似, 无损往返请用 AVI 侧。
+    """
+    m = validate_y4m(path)
+    w, h = int(m["width"]), int(m["height"])
+    raw = Path(path).read_bytes()
+    head, rest = raw.split(b"\n", 1)
+    kv = {p[0]: p[1:] for p in head.decode().split()[1:]}
+    f = kv.get("F", "8:1")
+    num, _, den = f.partition(":")
+    fps = float(num) / float(den or 1)
+    plane = w * h * 3 // 2
+    cw, ch = w // 2, h // 2
+    out: List[Frame] = []
+    body = rest
+    while body.startswith(b"FRAME\n"):
+        body = body[6:]
+        if len(body) < plane:
+            raise ValueError("Y4M 帧数据不足")
+        p, body = body[:plane], body[plane:]
+        y, u, v = p[:w * h], p[w * h:w * h + cw * ch], p[w * h + cw * ch:]
+        px = bytearray(w * h * 3)
+        for j in range(h):
+            for i in range(w):
+                yy = (y[j * w + i] - 16) * 255 / 219
+                cb = (u[(j // 2) * cw + i // 2] - 128) * 255 / 224
+                cr = (v[(j // 2) * cw + i // 2] - 128) * 255 / 224
+                k = (j * w + i) * 3
+                px[k] = max(0, min(255, int(yy + 1.5748 * cr)))
+                px[k + 1] = max(0, min(255, int(yy - 0.1873 * cb - 0.4681 * cr)))
+                px[k + 2] = max(0, min(255, int(yy + 1.8556 * cb)))
+        out.append(Frame(w, h, bytes(px)))
+    if len(out) != int(m["frames"]):
+        raise ValueError("解码帧数与 validate_y4m 不符")
+    return out, fps
+
+
+def load_video_container(path: str | Path) -> Tuple[List[Frame], float, str]:
+    """统一回读入口: ``.avi`` / ``.y4m`` / ``.container.json`` 都真解码回帧。
+
+    容器清单优先走 AVI 侧 (无损 RGB8); 找不到 AVI 才降级 Y4M (色度有损)。
+    返回 ``(frames, fps, source_format)``, 让调用方能如实标注用了哪条路。
+    """
+    p = Path(path)
+    if p.suffix == ".json":
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if d.get("format") != "tuan-video-container-v1":
+            raise ValueError("不是自研视频容器清单")
+        avi = d.get("avi", {}).get("path")
+        if avi and Path(avi).is_file():
+            fr, fps = decode_avi(avi)
+            return fr, fps, "AVI/DIB"
+        y4m = d.get("y4m", {}).get("path")
+        if y4m and Path(y4m).is_file():
+            fr, fps = decode_y4m(y4m)
+            return fr, fps, "YUV4MPEG2"
+        raise ValueError("容器清单指向的 AVI / Y4M 都不存在")
+    if p.suffix.lower() == ".avi":
+        fr, fps = decode_avi(p); return fr, fps, "AVI/DIB"
+    if p.suffix.lower() in (".y4m", ".yuv4mpeg2"):
+        fr, fps = decode_y4m(p); return fr, fps, "YUV4MPEG2"
+    raise ValueError("不支持的容器回读路径: " + str(p))
+
+
 def write_video_container(out_dir: str | Path, frames: Sequence[Frame], *,
                           prefix: str = "video", fps: float = 8.0,
                           hdr_metadata: Dict[str, Any] | None = None

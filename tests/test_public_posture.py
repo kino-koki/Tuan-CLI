@@ -201,6 +201,15 @@ def test_old_undo_wording_is_red(gate, tmp_path):
     assert any("/undo 对外声明" in v for v in r["violations"])
 
 
+def test_old_ledger_table_row_is_red(gate, tmp_path):
+    """特性表格行恢复 'best-effort snapshot ledger' 也必须判红。"""
+    r = _mutated_main_readme(
+        gate, tmp_path,
+        lambda t: t.replace("transactional snapshot ledger with `/undo`, plus a regret pill",
+                            "best-effort snapshot ledger with `/undo`", 1)).check()
+    assert r["items"]["undo_readmes"] is False
+
+
 def test_undo_anchor_removed_is_red(gate, tmp_path):
     r = _mutated_main_readme(
         gate, tmp_path,

@@ -56,6 +56,7 @@ VIDEO_FACES: Dict[str, List[Tuple[str, str]]] = {
         ("video_load 载入已有片段", "nodes.py:video_load"),
         ("编辑链真接线: trim / reverse / fps / concat", "video_workbench.py:build_edit_workflow"),
         ("reuse_manifest 二次编辑 (逐帧精确重建)", "video_workbench.py:build_edit_workflow"),
+        ("真容器回读 AVI/Y4M/清单 → 再剪辑", "container.py:load_video_container"),
     ],
     "enhance": [
         ("frame_interpolate 帧插值", "nodes.py:frame_interpolate"),
@@ -112,6 +113,7 @@ class EditSpec:
     emit_container: bool = True
     # ---- 非线性编辑 (默认全关, 不改变既有 DAG 形状) ----
     reuse_manifest: str = ""        # 载入既有 save_video 的 .json 清单, 跳过生成段
+    reuse_container: str = ""       # 载入自研 .avi / .y4m / .container.json, 真解码回帧
     concat_manifest: str = ""       # 再载入一段拼接到尾部 (要求同尺寸)
     trim_start: int = 0
     trim_end: int = 0               # 0 = 到末尾
@@ -136,8 +138,10 @@ class EditSpec:
             raise ValueError("trim_end 必须大于 trim_start")
         if self.retime_fps < 0:
             raise ValueError("retime_fps 不能为负")
-        if self.concat_manifest and not self.reuse_manifest:
-            raise ValueError("concat_manifest 需配合 reuse_manifest 使用")
+        if self.reuse_manifest and self.reuse_container:
+            raise ValueError("reuse_manifest 与 reuse_container 互斥")
+        if self.concat_manifest and not (self.reuse_manifest or self.reuse_container):
+            raise ValueError("concat_manifest 需配合 reuse_manifest / reuse_container 使用")
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "EditSpec":
@@ -167,11 +171,14 @@ def build_edit_workflow(spec: EditSpec) -> Workflow:
     tail = "6"
     tail_is_video = False
 
-    if spec.reuse_manifest:
-        # 载入既有产物 (save_video 写出的 .json 清单), 真正的再编辑起点
-        n["1"] = NodeInstance("1", "video_load", {"path": spec.reuse_manifest})
+    if spec.reuse_manifest or spec.reuse_container:
+        # 再编辑起点: PNG 帧清单或自研真容器 (AVI/Y4M/容器清单), 都真解码回帧
+        src = spec.reuse_container or spec.reuse_manifest
+        loader = "video_container_load" if spec.reuse_container else "video_load"
+        n["1"] = NodeInstance("1", loader, {"path": src})
         tail, tail_is_video = "1", True
-        wf.metadata["mode"] = "nonlinear_reedit"
+        wf.metadata["mode"] = ("nonlinear_container_reedit" if spec.reuse_container
+                               else "nonlinear_reedit")
         if spec.concat_manifest:
             n["2"] = NodeInstance("2", "video_load", {"path": spec.concat_manifest})
             n["19"] = NodeInstance("19", "video_concat",

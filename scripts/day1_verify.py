@@ -177,8 +177,8 @@ def g_video_workbench():
               d.get("wiring", {}).get("ok"), d.get("faces", {}).get("ok"),
               d.get("truth", {}).get("ok"), d.get("runtime", {}).get("ok"),
               d.get("snapshot", {}).get("ok"), d.get("nonlinear", {}).get("ok")))
-    check("video_workbench", "六能力面 29 项可核验",
-          d.get("faces", {}).get("items") == 29 and d.get("faces", {}).get("ok") is True)
+    check("video_workbench", "六能力面 30 项可核验",
+          d.get("faces", {}).get("items") == 30 and d.get("faces", {}).get("ok") is True)
     check("video_workbench", "非线性编辑真跑 (复用/剪辑/重定时)",
           d.get("nonlinear", {}).get("ok") is True,
           "逐字节重建=%s reverse=%s concat=%s" % (

@@ -174,6 +174,26 @@ def check_nonlinear() -> Dict[str, Any]:
         trim, retime = run(trim_start=1, trim_end=6), run(retime_fps=24.0)
         concat = run(concat_manifest=man)
         g = gif(base)
+
+        # 真容器回读: 容器清单 / 裸 AVI / 裸 Y4M 三条入口
+        cms = [a["path"] for a in base.get("assets", [])
+               if a.get("metadata", {}).get("avi")]
+        cm = cms[0] if cms else ""
+        avi = cm.replace(".container.json", ".avi")
+        y4m = cm.replace(".container.json", ".y4m")
+        c_manifest = run_edit_chain(EditSpec(**dict(small, reuse_container=cm)),
+                                    workdir=str(wd), timeout=180) if cm else {}
+        c_avi = run_edit_chain(EditSpec(**dict(small, reuse_container=avi)),
+                               workdir=str(wd), timeout=180) if cm else {}
+        c_y4m = run_edit_chain(EditSpec(**dict(small, reuse_container=y4m)),
+                               workdir=str(wd), timeout=180) if cm else {}
+        c_trim = run_edit_chain(EditSpec(**dict(small, reuse_container=cm,
+                                               trim_start=1, trim_end=5)),
+                                workdir=str(wd), timeout=180) if cm else {}
+
+        def csha(r):
+            return gif(r).get("sha256") if r.get("ok") else None
+
         items = {
             "base": base.get("ok") is True,
             "video_load_wired": "video_load" in plain.get("node_types", []),
@@ -183,9 +203,22 @@ def check_nonlinear() -> Dict[str, Any]:
             "retime_changes_fps": gif(retime).get("fps") == 24.0,
             "concat_wired": "video_concat" in concat.get("node_types", []),
             "concat_grows": (gif(concat).get("frames") or 0) > (g.get("frames") or 0),
+            # 容器侧
+            "container_manifest_present": bool(cm),
+            "container_load_wired": "video_container_load" in c_manifest.get("node_types", []),
+            "container_byte_exact": csha(c_manifest) == g.get("sha256"),
+            "container_avi_byte_exact": csha(c_avi) == g.get("sha256"),
+            "container_y4m_lossy_declared": (
+                csha(c_y4m) != g.get("sha256")
+                and gif(c_y4m).get("frames") == g.get("frames")),
+            "container_cut_changes_sha": csha(c_trim) != csha(c_manifest),
         }
         return {"ok": all(items.values()), "items": items,
                 "base_frames": g.get("frames"),
+                "container": {"manifest": Path(cm).name if cm else None,
+                              "avi_sha": (csha(c_avi) or "")[:12],
+                              "y4m_sha": (csha(c_y4m) or "")[:12],
+                              "base_sha": (g.get("sha256") or "")[:12]},
                 "sha": {k: (gif(v).get("sha256") or "")[:12]
                         for k, v in (("plain", plain), ("reverse", rev),
                                      ("trim", trim), ("retime", retime),

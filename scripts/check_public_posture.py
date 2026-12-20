@@ -61,7 +61,8 @@ UNDO_READMES = ("README.md", "README_zh-CN.md")
 REGRET_ENGINE = ROOT / "tuan_cli" / "core" / "regret.py"
 CHILD_GUARD = ROOT / "tuan_cli" / "child_guard.py"
 OLD_UNDO_MARKERS = ("200 records", "200 条", "cannot be `/undo`-ed",
-                    "不可 `/undo`", "not byte-snapshotted", "不做字节快照")
+                    "不可 `/undo`", "not byte-snapshotted", "不做字节快照",
+                    "best-effort snapshot ledger", "快照账本（best-effort）")
 UNDO_BOUNDARY_MARKERS = ("EXTERNALLY_IRREVERSIBLE",)
 
 

@@ -130,7 +130,7 @@ def test_verify_assets_detects_bad_manifest(tmp_path, run_result):
 # --- 能力面 / 门禁变异 ---
 def test_faces_have_real_proofs():
     rows = [(f, item, proof) for f, v in VIDEO_FACES.items() for item, proof in v]
-    assert len(rows) == 29
+    assert len(rows) == 30
     for face, item, proof in rows:
         mod = proof.split(":", 1)[0]
         p = ((ROOT / "tuan_cli" / mod) if mod.startswith("cli/")
@@ -180,7 +180,7 @@ def test_cli_status_and_faces_json(capsys):
     d = json.loads(capsys.readouterr().out)
     assert d["engine"] == "tuan-mediaengine" and d["comfy_bridge"] is False
     assert cmd_video(Namespace(video_cmd="faces", json=True)) == 0
-    assert json.loads(capsys.readouterr().out)["total"] == 29
+    assert json.loads(capsys.readouterr().out)["total"] == 30
 
 
 def test_cli_run_json(capsys, tmp_path):
@@ -345,3 +345,83 @@ def test_gate_nonlinear_group_is_green():
     assert d["ok"] is True, d
     assert d["items"]["byte_exact_reload"] is True
     assert d["items"]["reverse_changes_sha"] is True
+
+
+# --------------------------------------------------- 真容器回读 (写出来的也能读回来)
+def test_container_roundtrip_is_byte_exact_for_avi_and_lossy_for_y4m():
+    """AVI (RGB DIB) 无损往返; Y4M (I420) 色度下采样有损, 如实不冒充。"""
+    import tempfile
+    from pathlib import Path
+    from tuan_cli.mediaengine.container import (
+        encode_avi, encode_y4m, load_video_container, write_video_container)
+    from tuan_cli.mediaengine.pixels import Frame
+    w, h = 32, 24
+    fr = []
+    for k in range(4):
+        d = bytearray(w * h * 3)
+        for j in range(h):
+            for i in range(w):
+                o = (j * w + i) * 3
+                d[o:o + 3] = bytes(((i * 5 + k * 17) % 256,
+                                    (j * 9 + k * 13) % 256, (i + j + k * 29) % 256))
+        fr.append(Frame(w, h, bytes(d)))
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        (d / "x.avi").write_bytes(encode_avi(fr, fps=12.0))
+        (d / "x.y4m").write_bytes(encode_y4m(fr, fps=12.0))
+        a, fa, fmt_a = load_video_container(d / "x.avi")
+        assert fa == 12.0 and fmt_a == "AVI/DIB" and len(a) == len(fr)
+        assert all(x.data == y.data for x, y in zip(a, fr))   # 无损
+        b, fb, fmt_b = load_video_container(d / "x.y4m")
+        assert fb == 12.0 and fmt_b == "YUV4MPEG2" and len(b) == len(fr)
+        assert any(x.data != y.data for x, y in zip(b, fr))   # 有损, 如实
+        out = write_video_container(d / "c", fr, prefix="v", fps=12.0)
+        m, fm, fmt = load_video_container(out["manifest"])
+        assert fmt == "AVI/DIB" and fm == 12.0                # 清单优先无损侧
+        assert all(x.data == y.data for x, y in zip(m, fr))
+        import json
+        man = json.loads(Path(out["manifest"]).read_text(encoding="utf-8"))
+        man["avi"]["path"] = str(d / "gone.avi")
+        Path(out["manifest"]).write_text(json.dumps(man), encoding="utf-8")
+        y, _, fmt2 = load_video_container(out["manifest"])
+        assert fmt2 == "YUV4MPEG2" and len(y) == len(fr)      # AVI 缺失才降级
+
+
+def test_reuse_container_wires_load_node_and_cuts(tmp_path):
+    """真跑 A/B: 三条容器入口进 DAG, 无损侧逐字节相同, 剪辑真改产物。"""
+    out = tmp_path / ".tuan" / "mediaengine"
+    small = dict(SMALL, pingpong=False, speed=1.0)
+    base = run_edit_chain(EditSpec(**small), workdir=str(out), timeout=180)
+    cm = [a["path"] for a in base["assets"] if a.get("metadata", {}).get("avi")][0]
+
+    def gif(r):
+        return [a for a in r["assets"]
+                if "APNG-as-GIF" in a.get("metadata", {}).get("format", "")][0]
+
+    def run(**kw):
+        return run_edit_chain(EditSpec(**dict(small, **kw)),
+                              workdir=str(out), timeout=180)
+
+    g = gif(base)
+    m = run(reuse_container=cm)
+    assert m["ok"] and "video_container_load" in m["node_types"]
+    assert gif(m)["sha256"] == g["sha256"]                    # 清单→AVI 无损
+    a = run(reuse_container=cm.replace(".container.json", ".avi"))
+    assert gif(a)["sha256"] == g["sha256"]                    # 裸 AVI 无损
+    y = run(reuse_container=cm.replace(".container.json", ".y4m"))
+    assert gif(y)["sha256"] != g["sha256"]                    # 裸 Y4M 有损
+    assert gif(y)["frames"] == g["frames"]
+    assert gif(run(reuse_container=cm, trim_start=1, trim_end=5))["sha256"] != g["sha256"]
+
+
+def test_reuse_container_spec_validation():
+    for kw in (dict(reuse_manifest="a.json", reuse_container="b.avi"),
+               dict(concat_manifest="c.json")):
+        try:
+            EditSpec(**dict(SMALL, **kw))
+        except ValueError:
+            continue
+        raise AssertionError("应当拒绝: %r" % kw)
+    w = build_edit_workflow(EditSpec(**dict(SMALL, reuse_container="b.avi")))
+    assert w.metadata["mode"] == "nonlinear_container_reedit"
+    assert "empty_video_latent" not in {v.ntype for v in w.nodes.values()}

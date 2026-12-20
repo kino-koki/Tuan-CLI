@@ -186,8 +186,13 @@ def test_server_20_endpoints_and_contract():
         assert 'if path == "%s"' % p in s, p
     doc = ROOT / "docs" / "API_ENDPOINTS.md"
     if doc.is_file():
+        # 端点总数不硬编码: 与契约快照 web_api 面现场真值比对
+        import json
+        contract = json.loads((ROOT / "bench/api-contract.json").read_text(encoding="utf-8"))
+        face = contract["faces"]["web_api"]
+        n = len(face["items"]) if isinstance(face, dict) else len(face)
         t = doc.read_text(encoding="utf-8")
-        assert "端点总数: **115**" in t
+        assert ("端点总数: **%d**" % n) in t
 
 
 def test_capability_matrix_v8():

@@ -14,6 +14,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (Web 工作台 · 跨导航与回归修复 + API 冻结准备)
 
+### 新增 · 原生视频工作台真容器回读闭环（写出来的 AVI/Y4M 也能当再编辑起点）
+
+- 此前 `container.py` 只能**写** AVI (RGB DIB) / Y4M (I420) 并用
+  `validate_*` 解析头与帧数，`video_load` 却只吃 PNG 帧目录清单——真容器
+  写出来了读不回来，是上一轮非线性编辑闭环的断点。现 `decode_avi()` 逐
+  `00db` 块把自下而上、4 字节行对齐的 BGR 还原成 RGB 帧，`decode_y4m()`
+  做 BT.709 有限范围逆变换 + 色度最近邻上采样，`load_video_container()`
+  统一接 `.container.json` / `.avi` / `.y4m` 并标注 `source_format`。
+- `video_container_load` 节点接进 DAG，`EditSpec.reuse_container` 是入口；
+  `reuse_manifest` 与 `reuse_container` 互斥、`concat_manifest` 需配合其一，
+  非法组合直接 `ValueError`。容器清单**优先走 AVI 侧**（无损），只有 AVI
+  缺失才降级 Y4M，不把有损回读伪装成精确重建。
+- 真跑 A/B：`.container.json` 与裸 `.avi` 回读后产物 APNG sha256 与原产物
+  **逐字节相同**（36fd12…，AVI 是 RGB8 无损往返）；裸 `.y4m` 帧数一致但
+  sha 变 e0b899…（I420 色度下采样有损，约 1.2% 字节偏差 >8），如实标注；
+  容器 + trim / reverse 真改产物。
+- 六能力面 29 → 30 项；`check_video_workbench.py` 的 `nonlinear` 组增 6 项
+  容器判据，`tests/test_video_workbench.py` 增 3 项（往返无损/有损、三条
+  入口真进 DAG、规格互斥校验），`docs/VIDEO_WORKBENCH.md` 补回读段与证据表。
+- 顺带修两处**硬编码旧真值**：`tests/test_mediaengine_v8.py` 断言
+  `端点总数: **115**` 而契约快照 `web_api` 面现场是 124，改为读
+  `bench/api-contract.json` 真值比对；`README.md` 特性表格行仍写
+  `best-effort snapshot ledger`，改为事务化账本 + 后悔药，并把该旧串纳入
+  `check_public_posture.py` 的 `OLD_UNDO_MARKERS` 与一项变异回归，防回漂。
+
 ### 修复 · `/undo` 对外声明与后悔药能力的双向漂移
 
 - `README.md` 首屏与 Q&A、`README_zh-CN.md` 五处仍停在旧口径：
