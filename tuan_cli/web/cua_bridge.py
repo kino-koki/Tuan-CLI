@@ -299,6 +299,10 @@ class BackgroundCuaService:
                 # 关键: 给 Executor 挂真 ax_click, 否则 background 模式会
                 # 静默降级成全局坐标点击 (抢鼠标), 与「不打扰」硬约束冲突。
                 self._agent.executor.ax_click = self._ax_click
+                # v48: 常规任务(非编号直达)经过 agent.handle -> Executor 时,
+                # scroll/type/press/hotkey 等也会走这个窗口级钩子, 不再落到
+                # PlatformExecutor 的全局 XTest 注入 (后台不打扰的真接线)。
+                self._agent.executor.background_action = self._background_action
                 self.available = True
                 self._monitor = bool(shutil.which("xdotool") and os.environ.get("DISPLAY"))
             except Exception as exc:  # noqa: BLE001
@@ -507,6 +511,69 @@ class BackgroundCuaService:
                 return True
             time.sleep(POLL_SECONDS)
         return False
+
+    # ------------------------------------------------------------ 常规任务后台动作
+    def _background_action(self, cmd: Any) -> str:
+        """Executor.background_action: 常规任务在 background 模式的窗口级动作。
+
+        v48 真接线: 此前 ``_run`` 对非编号任务直接 ``agent.handle(task)``,
+        Executor 只把 click 类交给 ax_click, 其余副作用命令全部落到全局
+        键鼠后端 —— 用户在 Web 面板输入「向下滚动」就会抢走鼠标。这里把
+        scroll/type/press/hotkey 统一改成 ``xdotool --window`` 的 XSendEvent
+        (指针/焦点不动), 需要绝对坐标或全局输入的动作明确拒绝。
+        """
+        name = str(getattr(cmd, "name", "") or "")
+        args = dict(getattr(cmd, "args", {}) or {})
+        wid = ""
+        for node in self._last_tree:
+            ident = str(node.get("id") or "")
+            if ident.isdigit() and str(node.get("name") or "").strip() \
+                    and not str(node.get("name") or "").startswith("x11:"):
+                wid = ident
+                break
+        if not wid:
+            # 没有具名 client 窗口时仍可用 x11: 顶层窗口, 但绝不猜全局坐标
+            for node in self._last_tree:
+                mm = __import__("re").search(
+                    r"x11:(\d+)", str(node.get("name") or ""))
+                if mm:
+                    wid = mm.group(1)
+                    break
+        if not wid:
+            raise RuntimeError("background: 无目标 X11 窗口, 拒绝全局注入")
+        if not shutil.which("xdotool"):
+            raise RuntimeError("background: xdotool 不可用")
+        if name == "scroll":
+            d = int(args.get("delta") or -3)
+            btn = "5" if d < 0 else "4"
+            a = ["click", "--window", wid, "--repeat",
+                 str(min(abs(d), 10)), "--delay", "60", btn]
+        elif name == "type":
+            a = ["type", "--window", wid, "--clearmodifiers",
+                 "--delay", "12", str(args.get("text") or "")]
+        elif name == "press":
+            a = ["key", "--window", wid, str(args.get("key") or "Return")]
+        elif name == "hotkey":
+            a = ["key", "--window", wid, str(args.get("combo") or "Return")]
+        elif name in ("click", "dblclick", "rightclick"):
+            # ax_click 缺失时的兜底, 仍只发窗口级合成事件
+            a = ["click", "--window", wid, "--repeat",
+                 "2" if name == "dblclick" else "1", "--delay", "120",
+                 "3" if name == "rightclick" else "1"]
+        else:
+            raise RuntimeError(
+                f"background: {name} 需要绝对坐标/全局输入, 已拒绝 (fail-closed)")
+        try:
+            r = subprocess.run(["xdotool"] + a, capture_output=True,
+                               timeout=5.0)
+        except Exception as ex:  # noqa: BLE001
+            raise RuntimeError("background: xdotool 调用失败 " + repr(ex))
+        if r.returncode != 0:
+            raise RuntimeError("background: XSendEvent 失败 " +
+                               r.stderr.decode("utf-8", "ignore")[:120])
+        return (f"window_scoped:{name}:x11:{wid} "
+                "(xdotool --window XSendEvent, 指针/焦点未动; "
+                "应用是否接受由目标窗口决定)")
 
     # ------------------------------------------------------------ 后台点击策略
     def _ax_click(self, label: str) -> str:
@@ -877,16 +944,30 @@ class BackgroundCuaService:
                 self._record("act_numbered", {"id": jid, "ok": bool(direct.get("ok")),
                                               "reason": str(direct.get("reason", ""))[:120]})
                 return
+            hist = getattr(self._agent.executor, "history", None)
+            h0 = len(hist) if hist is not None else 0
             rep = self._agent.handle(task)
             detail = getattr(rep, "detail", "") or ""
             # HandleResult.commands 可能是 Command 对象; 统一转字符串,
             # 否则 status() 的 JSON 序列化会 500 (真实线上实测到的缺陷)。
             cmds = [_cmd_str(c) for c in (getattr(rep, "commands", []) or [])]
+            # v48: 后台动作被 fail-closed 拒绝时不能报 "done" 骗用户。
+            # 取本轮新增的 executor 历史, 把拒绝原因写进 job/审计。
+            # history 有界(可能被裁剪): 长度回退时取整段, 不静默丢证据。
+            recent = (list(hist)[h0:] if hist is not None
+                      and len(hist) >= h0 else list(hist or []))
+            refusals = [h for h in recent if not h.get("ok")]
+            state = "refused" if refusals else "done"
+            if refusals:
+                detail = (str(detail) + " | 后台动作失败/拒绝(fail-closed 或钩子异常): "
+                          + "; ".join(str(h.get("cmd") or h) for h in refusals))
             with self._lock:
-                self._job.update({"state": "done", "detail": str(detail)[:400],
+                self._job.update({"state": state, "detail": str(detail)[:400],
                                   "commands": cmds[:40], "route": "handle",
-                                  "path": getattr(rep, "path", "")})
-            self._record("act_done", {"id": jid, "commands": len(cmds)})
+                                  "path": getattr(rep, "path", ""),
+                                  "background_refusals": len(refusals)})
+            self._record("act_done", {"id": jid, "commands": len(cmds),
+                                     "background_refusals": len(refusals)})
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 self._job.update({"state": "error", "detail": repr(exc)})

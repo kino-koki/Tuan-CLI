@@ -28,7 +28,7 @@ EXPERT_SLASH_COMMANDS: frozenset[str] = frozenset({
     "/subagent", "/swarm", "/verify", "/rewind", "/handoff",
     "/worktree", "/workflow", "/code", "/commands", "/personality",
     "/add-dir", "/init", "/resume", "/language", "/keybindings", "/statusline",
-    "/output-style", "/vim", "/webphone",
+    "/output-style", "/vim", "/webphone", "/cua",
 })
 
 

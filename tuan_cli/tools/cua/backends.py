@@ -203,6 +203,8 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "parallel_overlap": True,
         "window_click_pointer_safe": True,
         "restorative_background_click": True,
+        "background_fail_closed": True,
+        "main_cli_cua_entry": True,
         "parallel_main_path": True,
         "parallel_main_path_enabled": bool(
             getattr(getattr(a, "runtime", None), "parallel", None)),

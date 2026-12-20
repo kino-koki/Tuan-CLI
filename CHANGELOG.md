@@ -834,6 +834,28 @@ Artifacts）。它会把输入框顶离屏幕底部，与本项目既有「贴�
 - 契约升 `cua-api-1.16` (capability keys 56→58), CI 扩 23 步并新增
   `scripts/cua_web_pointer_drill.py` 指针/还原演练; README 生成块由真值重算。
 
+### 新增 · 主 CLI /cua 入口 + 后台常规任务 fail-closed (v48)
+- **主命令终于够得着 CUA 升级层**: 新增 `/cua [status|caps|contract|check|
+  menu|drills]` slash 命令 (权威清单/dispatch/meta/expert tier 全登记),
+  只暴露只读自检, 不在 slash 里触发真实桌面动作。slash 命令 97→98
+  (20 core + 40 expert + 38 hidden), README 数字与 `count_slash_commands.py`
+  可复现口径同步。
+- **菜单语义纠错**: `Ctrl-G` 的「Computer Use」模块此前挂的是 `/watch`(视频
+  观看)/`/reach`(联网读取)/`web`/`webphone`, 没有一条是 computer use 入口;
+  改为真实 `/cua`, 四条归入扩展模块, 菜单 0 重复、覆盖率仍 93%。
+- **后台常规任务不再抢键鼠**: `Executor.execute` 在 background 模式此前只把
+  click 类交给 `ax_click`, `scroll/type/press/hotkey/move/drag/open/wait`
+  全部落到全局 XTest 后端。新增 `background_action` 鸭子钩子 (Web 桥接接
+  `xdotool --window` XSendEvent), 无钩子一律 fail-closed 拒绝且不调 backend;
+  非副作用控制命令仍放行。Web 桥接把本轮 executor 失败/拒绝写进 job
+  `state=refused` 与 `background_refusals` 审计, 不再报假 `done`。
+- **修契约历史基线污染**: 1.15/1.16 曾被误嵌进 1.14 的字典,
+  `verify_history` 只读 4 个字段所以照样 ok=true; 现恢复 17 个平级版本并
+  加 `shape_ok` 结构校验 (拒绝嵌套/缺字段/非整数)。
+- 契约升 `cua-api-1.17` (能力键 58→60), CI 23→24 步, 新增
+  `scripts/cua_entry_check.py` 与 12 项 `test_cua_v48_entry.py` 回归;
+  README 生成数字块由真值重算, `bench/api-contract.json` 基线推进。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复

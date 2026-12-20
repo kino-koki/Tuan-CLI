@@ -143,11 +143,17 @@ class TestExecutor(unittest.TestCase):
     def test_modes(self):
         self.assertEqual(len(MODES), 4)
         for m in MODES:
-            e = Executor(mode=m)
+            # v48: background 无窗口级钩子时一律 fail-closed, 故给它 ax_click
+            # 才能代表「已接线的后台」; 其余模式语义不变。
+            ax = (lambda label: 'window:' + label) if m == 'background' else None
+            e = Executor(mode=m, ax_click=ax)
             r = e.execute(Command('click', {'x': 1, 'y': 2}))
-            self.assertTrue(r.ok)
+            self.assertTrue(r.ok, m)
             self.assertEqual(r.mode, m)
         self.assertTrue(Executor(mode='dry-run').execute(Command('click', {'x': 1, 'y': 2})).skipped)
+        r0 = Executor(mode='background').execute(Command('click', {'x': 1, 'y': 2}))
+        self.assertFalse(r0.ok)
+        self.assertIn('fail-closed', r0.detail)
 
     def test_background_ax(self):
         e = Executor(mode='background', ax_click=lambda label: 'ok:' + label)

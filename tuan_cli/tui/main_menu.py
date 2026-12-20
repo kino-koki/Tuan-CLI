@@ -46,7 +46,10 @@ MODULES: list[dict[str, Any]] = [
         "security-review", "verify", "audit", "budget",
     ]},
     {"id": "cua", "icon": "🖱", "tuan_only": True, "commands": [
-        "watch", "reach", "web", "webphone",
+        # v48: 此前挂的 watch(视频观看)/reach(联网读取)/web/webphone 都不是
+        # computer use 入口, 用户进「Computer Use」模块看不到任何 CUA 能力。
+        # 改为真实主 CLI 入口 /cua; 工作台入口归入扩展模块。
+        "cua",
     ]},
     {"id": "build", "icon": "⚙", "tuan_only": False, "commands": [
         "plan", "code", "review", "code-review", "diff", "simplify",
@@ -68,6 +71,7 @@ MODULES: list[dict[str, Any]] = [
         "import", "add-dir", "cd", "dataviz", "design", "artifacts",
         "deep-research", "loop", "drive", "tasks", "background", "bg",
         "goal", "more", "help",
+        "watch", "reach", "web", "webphone",
     ]},
 ]
 

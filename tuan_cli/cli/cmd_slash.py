@@ -168,7 +168,7 @@ TUI 中: 输入 / 或 +/ 即会弹出命令补全菜单 (Tab 切换, 回车执�
 # 权威命令清单: 与 _handle_slash 的 elif 分支一一对应。
 # 供 TUI / REPL 的补全词表、命令发现、ACP/IDE 能力清单共用, 避免多处维护漂移。
 SLASH_COMMAND_NAMES: tuple = (
-    "/add-dir", "/agents", "/audit", "/background", "/bg", "/blast", "/branch", "/btw", "/budget", "/cd", "/checkpoint",
+    "/add-dir", "/agents", "/audit", "/background", "/bg", "/blast", "/branch", "/btw", "/budget", "/cd", "/checkpoint", "/cua",
     "/clear", "/new", "/clear-images", "/color", "/commands", "/compact", "/config",
     "/context", "/copy", "/cost", "/debug", "/diff", "/distill", "/doctor",
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
@@ -220,6 +220,7 @@ def slash_command_tiers() -> dict[str, str]:
 
 # 命令一句话描述 (补全菜单 display_meta / /help 用); 未收录的命令回退通用提示。
 _CMD_META: dict[str, str] = {
+    "/cua": "Computer Use 升级层: /cua status|caps|contract|check|menu|drills",
     "/add-dir": "把工作区外目录纳入本会话可读上下文 (/add-dir [路径])",
     "/help": "显示帮助",
     "/keybindings": "查看/编辑键位与和弦序列 (~/.tuan/keybindings.json)",
@@ -548,6 +549,61 @@ def _cmd_add_dir(agent: Any, arg: str) -> None:
         except Exception as exc:
             log.warning("_cmd_add_dir(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
+
+def _cmd_cua(agent: Any, arg: str) -> None:
+    """/cua [status|caps|contract|check|menu|drills|help] — CUA 升级层主 CLI 入口。
+
+    v48 真接线: 此前 computer use 升级层只能从 ``python -m cua.cli`` 或 Web
+    工作台访问, 主 ``tuan`` 命令完全够不着。这里只暴露**只读/自检**子命令,
+    不在这里触发真实桌面动作 (避免 slash 命令绕过 Web 后台的让位策略)。
+    """
+    import json as _json
+    parts = (arg or "").strip().split()
+    what = parts[0] if parts else "status"
+    try:
+        from ..tools import cua as _cua_pkg  # noqa: F401
+        from ..tools.cua import api_contract as _ac
+        from ..tools.cua.backends import build_agent as _ba
+        from ..tui import main_menu as _mm
+    except Exception as exc:  # noqa: BLE001
+        ui.error(f"[cua] 升级层不可用: {exc}")
+        return
+    try:
+        if what == "status":
+            a, caps = _ba()
+            out = {"contract": _ac.CONTRACT_VERSION,
+                   "mode": a.executor.mode,
+                   "capabilities": len(caps),
+                   "model_side_false": [k for k in
+                       ("model_native_video", "model_native_audio",
+                        "internal_activation_access") if caps.get(k) is False]}
+        elif what == "caps":
+            _, caps = _ba()
+            out = caps
+        elif what == "contract":
+            out = {"snapshot": _ac.snapshot(),
+                   "verify": _ac.verify(),
+                   "history": _ac.verify_history()}
+        elif what == "check":
+            out = {"contract": _ac.verify()["ok"],
+                   "history": _ac.verify_history()["ok"],
+                   "menu": _mm.cross_check()}
+            if not all(v if isinstance(v, bool) else v.get("ok")
+                       for v in out.values()):
+                ui.error("[cua] 自检有失败项 (见 JSON)")
+        elif what == "menu":
+            ui.info(_mm.render())
+            return
+        elif what == "drills":
+            out = {"ci": "bash scripts/cua_ci.sh",
+                   "pointer": "python scripts/cua_web_pointer_drill.py",
+                   "cli": "python -m cua.cli --status / --contract / --readme-check"}
+        else:
+            ui.info("用法: /cua [status|caps|contract|check|menu|drills]")
+            return
+        ui.info(_json.dumps(out, ensure_ascii=False, indent=2))
+    except Exception as exc:  # noqa: BLE001
+        ui.error(f"[cua] {what} 失败: {exc}")
 
 def _cmd_web(agent: Any, arg: str) -> None:
     """/web 启动本地 Web 工作台; /web <URL> 或 /web search <关键词> 快捷联网。"""
@@ -1741,6 +1797,8 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
         _cmd_checkpoint(agent, arg)
     elif head == "/add-dir":
         _cmd_add_dir(agent, arg)
+    elif head == "/cua":
+        _cmd_cua(agent, arg)
     elif head == "/web":
         _cmd_web(agent, arg)
     elif head == "/webphone":
