@@ -4,7 +4,7 @@
 # 青小團 · Tuan-CLI
 
 > **「Model + Harness = Agent」** —— 把「會思考」跟「能穩穩跑」拆開，兩把鑰匙都交到你手上。
-> 一個安全第一、模型不挑、純 Python 的 AI Agent Harness。`v0.5.6` · MIT · Python ≥ 3.10
+> 一個安全第一、模型不挑、純 Python 的 AI Agent Harness。`v0.5.6` · MITNC-1.0 · Python ≥ 3.10
 >
 > **安全語義**：YOLO/`--yolo` 會自動核准通常需要確認的操作，但**不會**繞過硬紅線。`--isolation` 提供引擎/程序層級隔離，以縮小影響範圍並限制故障；它不是完整的作業系統沙箱，也不能取代命令核准。
 
@@ -33,7 +33,7 @@
 |  **記憶** | SQLite FTS5 + 會話事件流；三層記憶、`/undo`、checkpoint、replay、Trajectory 匯出 |
 |  **生態系** | MCP + ACP：能插工具、也能被 IDE 驅動 |
 |  **十種語言** | 預設正體中文用戶開箱即用，介面整個在地化 |
-|  **純 Python** | ~412 個 `.py` / ~7.9 萬行 / 41 包 / 36 插件，MIT |
+|  **純 Python** | ~412 個 `.py` / ~7.9 萬行 / 41 包 / 36 插件，MITNC-1.0 |
 
 ---
 
@@ -202,7 +202,7 @@ tuan models                              # 互動式設定 (API Key 寫入 ~/.tu
 
 ## License & 相關閱讀
 
-- **License**：MIT（自由使用/修改/散佈，保留版權聲明）
+- **License**：MITNC-1.0（`LicenseRef-MITNC-1.0`，MIT + NO CLAUDE License）；除 [LICENSE](LICENSE) Section 2 排除方外享 MIT 式權利。
 - **必讀**：[SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [NOTICE](NOTICE)
 
 > 要「開箱即用、閉源、被綁在特定廠商」的是別家；要「跑在自己的模型上、拿得到控制權、出事能撤回」——鑰匙就在這。

@@ -4,7 +4,7 @@
 # Tuan-CLI
 
 > **„Model + Harness = Agent."** — Trenne „wie denken" von „wie sicher ausführen" und bekomm beide Schlüssel.
-> Ein sicherheitsorientiertes, modellneutrales, rein-python Agent-Harness. `v0.5.6` · MIT · Python ≥ 3.10
+> Ein sicherheitsorientiertes, modellneutrales, rein-python Agent-Harness. `v0.5.6` · MITNC-1.0 · Python ≥ 3.10
 
 > ### Positionierung: ein Sicherheits-agent — ohne Entwickler-Erlebnis zu opfern
 >

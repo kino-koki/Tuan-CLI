@@ -16,6 +16,10 @@ import json
 
 import numpy as np
 import pytest
+
+# 无 torch 的环境 (CI 基础镜像 / 纯 Python 沙盒) 应优雅跳过, 不让采集
+# ERROR 拖垮全仓体检; 有 torch 时行为逐字不变。
+pytest.importorskip("torch", reason="本地 ONNX 测试需要 torch 现场导出 tiny 模型")
 import torch
 import torch.nn as nn
 

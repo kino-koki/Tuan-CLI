@@ -36,7 +36,21 @@ __all__ = [
     "SdkAgent",
     "SdkEvent",
     "SdkResult",
+    # v56: B9 agent_sdk 客户端面 (原 tuan_cli/sdk.py 被同名包遮蔽, 迁入
+    # sdk/client.py 后从包重导出, 两套门面在同一个 import 面上都可达)。
+    "TuanClient",
+    "create_client",
+    "PERMISSION_MODES",
+    "SDK_VERSION",
 ]
+
+# 放在 __all__ 之后、类定义之前: 纯重导出, 不改变本模块任何既有语义。
+from .client import (  # noqa: E402
+    PERMISSION_MODES,
+    SDK_VERSION,
+    TuanClient,
+    create_client,
+)
 
 
 @dataclass

@@ -4,7 +4,7 @@
 # Tuan-CLI
 
 > **«Model + Harness = Agent.»** — separa o «como pensar» do «como executar com segurança» e entrega as duas chaves pra você.
-> Um harness de agentes de IA em Python puro, seguro por padrão e agnóstico de modelo. `v0.5.6` · MIT · Python ≥ 3.10
+> Um harness de agentes de IA em Python puro, seguro por padrão e agnóstico de modelo. `v0.5.6` · MITNC-1.0 · Python ≥ 3.10
 
 > ### Posicionamento: um agente safety-first — sem sacrificar a experiência do desenvolvedor
 >
@@ -48,7 +48,7 @@ A ideia central: **o modelo pensa; o harness faz esse pensamento rodar com segur
 | 🗂️ **Memória** | SQLite FTS5 + stream de eventos de sessão; memória de 3 níveis, `/undo`, checkpoint, replay, exportação de Trajectory |
 | 🧩 **Ecossistema** | MCP + ACP + **interoperabilidade Claude Code / Hermes Agent**: skills / agentes nomeados / memória / SOUL / configs MCP vão nos dois sentidos (`tuan ecosystem`), de fábrica |
 | 🌍 **Dez idiomas** | zh-CN por padrão, localização nativa da interface inteira |
-| 🐍 **Python puro** | Grande base de código `.py`, licença MIT |
+| 🐍 **Python puro** | Grande base de código `.py`, licença MITNC-1.0 |
 
 ---
 

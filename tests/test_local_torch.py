@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
+pytest.importorskip("torch", reason="本地 TorchScript 测试需要 torch.jit")
 import torch
 import torch.nn as nn
 

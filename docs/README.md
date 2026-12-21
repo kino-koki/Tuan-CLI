@@ -223,3 +223,5 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [CUA_UPGRADE_V53_REMAINING_SWEEP.md](CUA_UPGRADE_V53_REMAINING_SWEEP.md) | CUA 升级层 v53：剩余失败清单清扫（4 真缺陷 / 安全红线回归 / 历史快照） |
 | [CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md](CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md) | CUA 升级层 v54：对话分支与长期/短期记忆真接线 |
 | [CUA_UPGRADE_V55_CI_POSTURE.md](CUA_UPGRADE_V55_CI_POSTURE.md) | CUA 升级层 v55：CI 门禁与 workflow scope 权限边界收口 |
+| [CUA_UPGRADE_V56_WORKING_MEMORY_SDK_WIRING.md](CUA_UPGRADE_V56_WORKING_MEMORY_SDK_WIRING.md) | CUA 升级层 v56：短期记忆主链路真接线 + 三方合并后 SDK 断裂修复 |
+| [CUA_UPGRADE_V57_MITNC_RELICENSE.md](CUA_UPGRADE_V57_MITNC_RELICENSE.md) | CUA 升级层 v57：换证 MITNC-1.0 + 权威正文哈希门禁 + 旗下仓库统一 |

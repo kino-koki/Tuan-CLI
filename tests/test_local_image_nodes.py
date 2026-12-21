@@ -12,6 +12,8 @@ from PIL import Image
 from tuan_cli.web.dataflow_graph import DataFlowGraph
 from tuan_cli.web.graph_api import suite_exec_fn
 
+pytest.importorskip("torch", reason="tiny ONNX 模型辅助需要 torch 导出")
+
 from _tiny_onnx import build_tiny_model
 
 

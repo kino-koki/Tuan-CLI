@@ -10,6 +10,8 @@ import pytest
 
 from tuan_cli.web.graph_api import run_graph
 
+pytest.importorskip("torch", reason="tiny ONNX 模型辅助需要 torch 导出")
+
 from _tiny_onnx import build_tiny_model
 
 

@@ -139,7 +139,20 @@ def memory_recall(ctx: ToolContext, task: str, limit: int = 6) -> str:
         limit = max(1, int(limit))
     except (TypeError, ValueError):
         limit = 6
-    text: str = store.recall_context(task, limit=limit)
+    # v56: 工具召回同样消费会话级短期层 (与 /memory recall、主 prompt 同源),
+    # kernel 未注册该服务时降级为纯长期召回, 不报错、不改变接口。
+    working = ctx.kernel.get("working_memory")
+    if working is not None:
+        try:
+            import inspect
+            if "working" in inspect.signature(store.recall_context).parameters:
+                text: str = store.recall_context(task, limit=limit, working=working)
+            else:
+                text = store.recall_context(task, limit=limit)
+        except (TypeError, ValueError):
+            text = store.recall_context(task, limit=limit)
+    else:
+        text = store.recall_context(task, limit=limit)
     if not text:
         return "当前任务无相关长期记忆。"
     return text

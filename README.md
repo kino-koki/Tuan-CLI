@@ -1,7 +1,7 @@
 # Tuan-CLI
 
 > **"Model + Harness = Agent."** — Split "how to think" from "how to run it safely," and hand you both keys.
-> A safety-first, model-agnostic, pure-Python AI Agent harness. `v0.5.6` · MIT · Python ≥ 3.10
+> A safety-first, model-agnostic, pure-Python AI Agent harness. `v0.5.6` · MITNC-1.0 · Python ≥ 3.10
 
 > ### Positioning: a safety-first agent — without sacrificing developer experience
 >
@@ -72,7 +72,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | 🧩 **Ecosystem** | MCP + ACP + **Claude Code / Hermes Agent interop**: skills / named agents / memory / SOUL / MCP configs move both ways (`tuan ecosystem`), out-of-the-box |
 | 🤝 **Agent-of-Agents** | One WebSocket, every local agent: Claude Code / Codex / Hermes / DeepSeek Harness / Kimi Code, auto-routed by `mode` + health; "delegate, don't migrate" at runtime |
 | 🌍 **Ten languages** | zh-CN default, native localization of the whole UI |
-| 🐍 **Pure Python** | Large `.py` codebase, MIT-licensed |
+| 🐍 **Pure Python** | Large `.py` codebase, MITNC-1.0-licensed |
 
 ---
 
@@ -200,7 +200,7 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
 | Capability keys | 67 | contract snapshot |
-| CI steps | 31 | `scripts/cua_ci.sh` |
+| CI steps | 32 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 
@@ -673,7 +673,7 @@ Keys live in `~/.tuan/.env` (chmod 600, never commit); environment variables (e.
 
 ## License & links
 
-- **License**: MIT (use/modify/redistribute freely, keep the notice)
+- **License**: **MITNC-1.0** (`LicenseRef-MITNC-1.0`, "MIT + NO CLAUDE License") — MIT-style rights to everyone except the Excluded Parties defined in Section 2 of [LICENSE](LICENSE); keep copyright + Section 2 in all copies. Source-available, not OSI open source. Third-party material keeps its own licenses (see [NOTICE](NOTICE)).
 - **Read these**: [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [NOTICE](NOTICE)
 
 > Want "open-box, closed, vendor experience"? Plenty of others do that. Want to **run on your own models, keep the control, and be able to take it back when things go sideways**? The keys are right here.

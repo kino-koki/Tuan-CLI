@@ -4,7 +4,7 @@
 # 青小团 · Tuan-CLI
 
 > **「Model + Harness = Agent」** —— 把「会思考」和「靠谱地跑」拆开，两者都交到你手里。
-> 一个安全优先、模型无关、纯 Python 的 AI Agent Harness。`v0.5.6` · MIT · Python ≥ 3.10
+> 一个安全优先、模型无关、纯 Python 的 AI Agent Harness。`v0.5.6` · MITNC-1.0 · Python ≥ 3.10
 
 > ### 定位：安全优先的 Agent，尽量不牺牲开发体验
 >
@@ -44,7 +44,7 @@
 | 🧩 **生态** | MCP + ACP + **Claude Code / Hermes Agent 互操作**：技能 / 命名 Agent / 记忆 / SOUL / MCP 配置三方双向搬运（`tuan ecosystem`），彼此开箱即用 |
 | 🤝 **Agent-of-Agents** | 一条 WebSocket 统管本机所有编码 Agent：Claude Code / Codex / Hermes / DeepSeek Harness / Kimi Code，按 `mode` + 健康度自动择优路由；运行态"委派不搬家" |
 | 🌍 **十种语言** | 默认简体中文，界面随机给你换语种，接口也本地化 |
-| 🐍 **纯 Python** | 大面积 `.py` 实现，MIT，想怎么啃怎么啃 |
+| 🐍 **纯 Python** | 大面积 `.py` 实现，MITNC-1.0，想怎么啃怎么啃 |
 
 ---
 
@@ -382,7 +382,7 @@ tuan models                              # 交互式配置 (API Key 写入 ~/.tu
 ---
 ## License & 关联阅读
 
-- **License**：MIT（自由使用/修改/分发，保留版权声明）
+- **License**：**MITNC-1.0**（`LicenseRef-MITNC-1.0`，MIT + NO CLAUDE License）——除 [LICENSE](LICENSE) Section 2 定义的排除方外，所有人享有 MIT 式权利；复制件须保留版权声明与 Section 2。第三方材料仍按其原许可证（见 [NOTICE](NOTICE)）。
 - **必读**：[SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [NOTICE](NOTICE)（TUI 风格署名）
 
 > 要「开箱即用的闭源体验」有别的选择；要「跑在自己的模型上、拿得到控制权、出事了能撤回」——这里给的是另一条路。

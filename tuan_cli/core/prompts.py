@@ -1053,18 +1053,37 @@ def build_task_context(
     memory_store: Any = None,
     skill_manager: Any = None,
     skill_limit: int = 3,
+    working: Any = None,
 ) -> str:
     """生成「随任务变化的上下文」, 贴在首条 user 消息前 (不进 system, 不破坏缓存)。
 
-    包含: 与当前任务相关的记忆召回 (关键词命中 + 近 24h, 走 recall_context 合并去重)
-    + 相关技能召回。无相关内容时返回空串, 调用方据此决定是否追加。
+    包含: 与当前任务相关的记忆召回 (短期工作记忆 + 关键词命中 + 近 24h,
+    走 recall_context 合并去重) + 相关技能召回。无相关内容时返回空串,
+    调用方据此决定是否追加。
+
+    v56 真接线: ``working`` 是 kernel 的 ``working_memory`` 会话级短期层。
+    v54 实现了 WorkingMemory 并注册成服务, 但主 prompt 构建路径从未取它 ——
+    短期记忆只在 ``/memory short`` 里可见, Agent 对话完全不消费。现在由
+    agent.py / agent_turn.py 传入; 仅在存储后端真的支持 ``working`` 形参时
+    传递 (自定义后端 / 旧版 MemoryStore 逐字保持旧行为), ``working=None``
+    时同样与 v53 行为一致。
     """
     blocks: list[str] = []
     if memory_store and task_hint:
         try:
             if hasattr(memory_store, "recall_context"):
-                # 增强召回 (MemoryStore): 关键词全文命中 + 近 24h 记忆, 已合并去重
-                recalled = memory_store.recall_context(task_hint, limit=5)
+                # 增强召回 (MemoryStore): 短期层 + 关键词全文命中 + 近 24h, 合并去重
+                try:
+                    import inspect
+                    takes_working = "working" in inspect.signature(
+                        memory_store.recall_context).parameters
+                except (TypeError, ValueError):
+                    takes_working = False
+                if working is not None and takes_working:
+                    recalled = memory_store.recall_context(
+                        task_hint, limit=5, working=working)
+                else:
+                    recalled = memory_store.recall_context(task_hint, limit=5)
                 if recalled:
                     blocks.append(recalled)
             elif hasattr(memory_store, "search"):

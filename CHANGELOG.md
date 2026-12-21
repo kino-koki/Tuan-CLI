@@ -14,6 +14,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 变更 · 换证 MITNC-1.0 与旗下仓库许可证统一 (v57)
+
+- **许可证**: `MIT + NO CLAUDE License (MITNC-1.0)` /
+  `LicenseRef-MITNC-1.0`, 权威正文取自 `the-shop/mitnc` 的 `LICENSE`
+  (88 行 / 5168 字节), 只替换版权行为 `Copyright (c) 2026 kino-koki`,
+  正文一字未改。如实标注: source-available, 非 OSI 开源; MIT 式权利给
+  除 Section 2 Excluded Parties 外的所有人, 再分发须携带 Section 2。
+- **真值同源**: `LICENSE` / `pyproject.toml` (PEP 639 `license` +
+  `license-files`) / `sbom.spdx.json` (本项目两包 `licenseConcluded` +
+  `hasExtractedLicensingInfos` 全文) / 主 README 与 9 个语言 README
+  头部及 License 段全部统一。
+- **第三方声明一律不动**: `NOTICE` 的 Kimi Code MIT、Codex Apache-2.0
+  与 `THIRD_PARTY_LICENSES/` 保持原样 —— 跟着换证会歪曲上游权利。
+- **防回漂**: 新增 `scripts/check_license_posture.py` (权威正文哈希
+  `2090f6c6…`, 版权行规范化后比对; 元数据/十语种/第三方声明精确词边界
+  计数), `tests/test_license_posture.py` 9 项变异回归 9 passed;
+  `cua_ci.sh` 31→32 步, 第 32 步真跑门禁并断言, README 数字块重算。
+- **旗下仓库**: 通过 GitHub contents API 逐个 PUT 根目录 `LICENSE`
+  (已有带 sha 更新 / 无则新建), 不改其他文件与历史; 详见
+  [docs/CUA_UPGRADE_V57_MITNC_RELICENSE.md](docs/CUA_UPGRADE_V57_MITNC_RELICENSE.md)。
+  边界: 根目录换证不构成对第三方材料权利的法律判断。
+
+### 新增 · 主链路真接线与三方合并后 SDK 断裂修复 (v56)
+
+- 全仓体检（`pytest tests/ -q -n 8`，731 文件）暴露 6 个采集 ERROR，逐个归因,
+  分类处理而非放宽断言:
+  - **真回归**: 云端三方合并后 `tuan_cli/sdk.py` (B9 `TuanClient`) 与
+    `tuan_cli/sdk/` 包 (`SdkAgent` 门面) 同名, 包优先使前者被静默遮蔽,
+    `from tuan_cli.sdk import PERMISSION_MODES` 采集即崩。唯一实现迁入
+    `tuan_cli/sdk/client.py` (相对导入层数同步), `sdk/__init__.py` 重导出
+    `TuanClient` / `create_client` / `PERMISSION_MODES` / `SDK_VERSION` 并扩
+    `__all__`; 根目录 `sdk.py` 留兼容 shim 且保留源码级回归锁的标记串。
+    两套 SDK 门面现在从同一个 import 面可达, 定向 37 passed。
+  - **环境依赖**: 4 个 torch 测试在无 torch 环境采集 ERROR, 改
+    `pytest.importorskip("torch", reason=...)` 优雅跳过 (有 torch 时行为不变);
+    另清 `__pycache__` 解决 `test_anime_engine.py` 的 import file mismatch。
+    定向 6 文件 83 passed / 4 skipped, 原 6 ERROR 归零。
+- **修 v54 遗留假接线**: `working_memory` 已注册成 kernel 服务且
+  `recall_context` 支持短期层, 但 `core/prompts.build_task_context` 不接受
+  `working`, `core/agent.py` / `core/agent_turn.py` / `tools/memory_tool.py`
+  全不传 —— 短期记忆只在 `/memory short` 可见, Agent 对话完全不消费。
+  现新增形参 (inspect 探测后端支持, 自定义后端逐字保持旧行为), 两个主链路
+  调用点从 kernel 取服务且共用 `memory.auto_inject` 开关, 工具召回同源。
+  新增 `tests/test_memory_working_wiring.py` 7 项回归锁 (含 `[短期]` 真注入、
+  `working=None` 逐字不变、短期层不落长期库、调用点 AST 校验), 7 passed。
+- 门禁复核全绿 (契约 1.21 / API 契约 721 项 / 文档零漂移 / BLE001 1803 /
+  README 数字块 / 对外姿态 / CI 补丁等效); BLE001 计数因 `client.py` 只用
+  具体异常类型而不变。
+- 详见 [docs/CUA_UPGRADE_V56_WORKING_MEMORY_SDK_WIRING.md](docs/CUA_UPGRADE_V56_WORKING_MEMORY_SDK_WIRING.md)。
+
 ### 新增 · CI 门禁与权限边界收口 (v55)
 - 实测确认 GH013: 现有 token 缺 `workflow` scope, 含 ci.yml 变更的 push 被
   GitHub 服务端拒绝; 改为把边界做成可校验事实, 不再留 4 项红。

@@ -4,7 +4,7 @@
 # Tuan-CLI
 
 > **「Model + Harness = Agent」** — "생각"과 "안전하게 굴리기"를 갈라서, 둘 다 열쇠를 손에 쥐여줍니다.
-> 안전 우선 · 모델 무관 · 순수 Python AI Agent Harness. `v0.5.6` · MIT · Python ≥ 3.10
+> 안전 우선 · 모델 무관 · 순수 Python AI Agent Harness. `v0.5.6` · MITNC-1.0 · Python ≥ 3.10
 >
 > **안전 동작 의미**: YOLO/`--yolo`는 보통 확인이 필요한 작업을 자동 승인하지만, 하드 레드라인을 우회하지는 **못합니다**. `--isolation`은 영향 범위를 줄이고 장애를 제한하는 엔진/프로세스 수준 격리입니다. 완전한 OS 샌드박스가 아니며 명령 승인을 대체하지 않습니다.
 
@@ -33,7 +33,7 @@
 | 🗂️ **메모리** | SQLite FTS5 + 세션 이벤트 스트림; 3계층 메모리, `/undo`, checkpoint, replay, Trajectory 내보내기 |
 | 🧩 **생태계** | MCP + ACP — 도구를 꽂거나, IDE한테 몰아붙여짐 |
 | 🌍 **10개 언어** | 기본 중국어 포함 전면 로컬라이즈 |
-| 🐍 **순수 Python** | 약 412 `.py` / 약 7.9만 줄 / 41 패키지 / 36 플러그인, MIT |
+| 🐍 **순수 Python** | 약 412 `.py` / 약 7.9만 줄 / 41 패키지 / 36 플러그인, MITNC-1.0 |
 
 ---
 
@@ -199,7 +199,7 @@ tuan models                              # 대화형 설정 (키는 ~/.tuan/.env
 
 ## License & 관련
 
-- **License**: MIT（자유 사용·수정·배포, 저작권 표시 유지）
+- **License**: MITNC-1.0 (`LicenseRef-MITNC-1.0`, MIT + NO CLAUDE License). Section 2 제외 대상 외에는 MIT와 동일한 권리 ([LICENSE](LICENSE) 참조).
 - **필독**: [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [NOTICE](NOTICE)
 
 > "박스깨고 나오자마자 특정 벤더에 묶이고 싶다"는 사람들은 다른 거 고르세요. **내 모델로 돌리고, 통제권을 갖고, 사고 났을 때 되돌릴 수 있는**——열쇠는 여기.

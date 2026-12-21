@@ -366,6 +366,9 @@ class AgentTurnMixin:
             task_hint=user_input,
             memory_store=self.kernel.get("memory_store") if self.config.get("memory.auto_inject", True) else None,
             skill_manager=self.kernel.get("skill_manager") if self.config.get("skills.auto_inject", True) else None,
+            # v56: 短期工作记忆层真接进主 prompt (与长期记忆同一 auto_inject 开关)
+            working=(self.kernel.get("working_memory")
+                     if self.config.get("memory.auto_inject", True) else None),
         )
         prefix = "\n\n".join(x for x in (task_ctx, hook_ctx) if x)
         _expanded_input = self._resolve_cross_refs(user_input)
