@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (已有带 sha 更新 / 无则新建), 不改其他文件与历史; 详见
   [docs/CUA_UPGRADE_V57_MITNC_RELICENSE.md](docs/CUA_UPGRADE_V57_MITNC_RELICENSE.md)。
   边界: 根目录换证不构成对第三方材料权利的法律判断。
+- **Apache-2.0 上游权重清理**: 用户明确「可以直接删掉, 那些不需要」。用 Git Data
+  API 原子提交 (`base_tree` + `sha:null` → commit → update ref) 从 4 个权重仓库
+  当前 tree 移除 250 个文件 / 约 10.0 GB: `MiniCPM5-1B` 22、
+  `MiniCPM-V-4.7-1B` 32、`MiniCPM5-1B-TS2SC` 84、`TS2SC-VL-1B` 112,
+  逐仓复核 `still_present=0`。保留 README/NOTICE/清单/重组脚本与第三方归属声明;
+  `Qwen3-1.7B-Instruct` HEAD 已无权重文件。边界: 只改当前 tree, 历史 blob 仍可恢复。
 
 ### 新增 · 主链路真接线与三方合并后 SDK 断裂修复 (v56)
 
