@@ -93,7 +93,7 @@ Do not use Chart.js / Recharts / D3 — single artifact, no external deps.
   <div class="body">
     <span class="who">Sarah Chen</span>
     <span class="what"> moved</span>
-    <span class="target">  Q3 Roadmap planning</span>
+    <span class="target"> 🚀 Q3 Roadmap planning</span>
     <span class="what"> to In progress</span>
   </div>
   <div class="time">3 min ago</div>
@@ -135,7 +135,7 @@ of these five.
 
 ```html
 <div class="db-row">
-  <div class="db-cell"></div>
+  <div class="db-cell">📐</div>
   <div class="db-cell title"><span class="t">Design tokens v2 spec</span></div>
   <div class="db-cell"><span class="pill review">In review</span></div>
   <div class="db-cell"><span class="person">…avatar…<span>Lisa Zhao</span></span></div>
@@ -199,7 +199,7 @@ at a time; subsequent calls reset the timer.
 
 ```html
 <div class="callout">
-  <div class="emj"></div>
+  <div class="emj">💡</div>
   <div>
     <div><strong>This page is a Live Artifact.</strong> Numbers below are pulled from
     your <strong>Acme Studio</strong> Notion workspace via the Composio connector.</div>

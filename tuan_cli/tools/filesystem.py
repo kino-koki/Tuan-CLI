@@ -26,11 +26,17 @@ MAX_READ_CHARS = 40000
 DEFAULT_MAX_READ_BYTES = 200 * 1024
 
 
-def _atomic_write_text(path: Path, content: str) -> None:
+def _atomic_write_text(path: Path, content: str, *, anchor_fd: Optional[int] = None) -> None:
     """原子写: 同目录临时文件 + fsync + os.replace, 崩溃不留半截文件。
 
     保留目标文件的既有权限位 (源码/脚本的可执行位不能被替换掉),
     新文件 (目标不存在) 用默认 0644 & umask。
+
+    B2 收口: ``anchor_fd`` 是 ``write_boundary.anchored_dir_fd`` 用
+    ``O_DIRECTORY|O_NOFOLLOW`` 锚定的父目录 fd。传入时最终替换走
+    ``os.rename(..., src_dir_fd, dst_dir_fd)`` —— 检查与替换之间目录被换成
+    symlink 也不跟着跑, 消除旧的 TOCTOU 窗口; 失败即 fail-closed 抛错,
+    不回落到有窗口的路径重命名。未传 (边界关闭) 时逐字沿用旧实现。
     """
     directory = path.parent
     directory.mkdir(parents=True, exist_ok=True)
@@ -56,7 +62,12 @@ def _atomic_write_text(path: Path, content: str) -> None:
                 os.chmod(tmp_name, stat.S_IMODE(path.stat().st_mode))
             except OSError:
                 pass
-        os.replace(tmp_name, path)
+        if anchor_fd is not None:
+            ok, why = anchored_replace(directory, tmp_name, path, anchor_fd)
+            if not ok:
+                raise OSError(why)
+        else:
+            os.replace(tmp_name, path)
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -71,6 +82,12 @@ def _resolve(ctx: ToolContext, path: str) -> Path:
     if not candidate.is_absolute():
         candidate = workspace / candidate
     resolved = candidate.resolve()
+    # 0) 系统盘隐私边界: Windows 数据盘模式下, C 盘用户/系统目录一律不可读,
+    #    即便工作区恰好在 C 盘或 /add-dir 授权过。非数据盘模式不适用。
+    from ..storage_paths import guard_system_drive
+    gd_ok, gd_why = guard_system_drive(resolved, write=False)
+    if not gd_ok:
+        raise ValueError(gd_why) from None
     # 1) 工作区内: 原样放行 (既有行为, 缓存友好)
     try:
         resolved.relative_to(workspace)
@@ -103,6 +120,19 @@ def _rel(ctx: ToolContext, p: Path) -> str:
 # 开关关闭时 recheck_write 立即返回 None, 行为与既有完全一致 (不做破坏性默认变更)。
 from ..core.write_boundary import recheck_write  # noqa: E402
 from ..core.write_boundary import WRITABLE_DIRS_ATTR  # noqa: E402
+from ..core.write_boundary import (  # noqa: E402
+    ANCHOR_FD_ATTR, anchored_dir_fd, anchored_replace, boundary_enabled,
+)
+
+def _write_anchor(ctx: Any) -> Optional[int]:
+    """边界开启时才使用锚定 fd; 关闭时逐字沿用旧原子写。"""
+    try:
+        enabled, _ = boundary_enabled(ctx)
+        fd = getattr(ctx, ANCHOR_FD_ATTR, None)
+        return fd if (enabled and isinstance(fd, int) and fd >= 0) else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
 
 import logging
 log = logging.getLogger(__name__)
@@ -126,6 +156,22 @@ def _resolve_write(ctx: ToolContext, path: str, *,
     err = recheck_write(ctx, p, op=op)
     if err is not None:
         return None, err
+    # B2 TOCTOU 收口: 边界开启时把父目录锚定成 fd, 让实际写入走 dir_fd rename。
+    try:
+        enabled, _ = boundary_enabled(ctx)
+        if enabled:
+            afd, aerr = anchored_dir_fd(ctx, p)
+            if aerr:
+                return None, f"[已拒绝] 写路径锚定失败 ({op}): {aerr}"
+            old = getattr(ctx, ANCHOR_FD_ATTR, None)
+            if isinstance(old, int) and old >= 0 and old != afd:
+                try:
+                    os.close(old)
+                except OSError:
+                    pass
+            setattr(ctx, ANCHOR_FD_ATTR, afd)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None, "[已拒绝] 写路径锚定异常 (fail-closed)"
     return _resolve(ctx, path), None
 
 
@@ -589,7 +635,7 @@ def write_file(ctx: ToolContext, path: str, content: str) -> str:
         warning = format_matches_for_user(matches or [])
         return f"[已拒绝] 文件 {p} 包含危险内容:\n{warning}"
 
-    _atomic_write_text(p, content)
+    _atomic_write_text(p, content, anchor_fd=_write_anchor(ctx))
     return f"已写入 {p} ({len(content)} 字符)"
 
 
@@ -632,7 +678,7 @@ def edit_file(ctx: ToolContext, path: str, old_string: Optional[str] = None,
         warning = format_matches_for_user(matches or [])
         return f"[已拒绝] 文件 {p} 包含危险内容:\n{warning}"
 
-    _atomic_write_text(p, new_text)
+    _atomic_write_text(p, new_text, anchor_fd=_write_anchor(ctx))
     diff = _unified_diff_text(text, new_text, p)
     n = len(reps)
     header = f"已修改 {p} ({n} 处替换)" if n > 1 else f"已修改 {p}"
@@ -771,7 +817,7 @@ def edit_files(ctx: ToolContext, items: list) -> str:
     # ---- 全部通过, 逐文件原子落盘 (循环内无任何拒绝分支) ----
     results: list[str] = []
     for path, p, old_text, new_text, n in prepared:
-        _atomic_write_text(p, new_text)
+        _atomic_write_text(p, new_text, anchor_fd=_write_anchor(ctx))
         diff = _unified_diff_text(old_text, new_text, p)
         header = f"已修改 {_rel(ctx, p)} ({n} 处替换)" if n > 1 else f"已修改 {_rel(ctx, p)}"
         results.append(f"{header}\n{diff}")

@@ -2,6 +2,8 @@
 name: data-analysis
 description: Analyze Excel (.xlsx/.xls) and CSV files using DuckDB SQL engine. Activate on (1) file upload prompts ("User uploaded file paths are:"), or (2) .xlsx/.xls/.csv file references combined with analysis requests (queries, statistics, aggregation, joins, export).
 allowed-tools: Bash, Read
+x-origin: CodeArts Agent (华为)
+x-source-path: data-analysis
 ---
 
 # Data Analysis

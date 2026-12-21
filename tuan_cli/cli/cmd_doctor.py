@@ -742,10 +742,60 @@ def _check_runtime_posture() -> list[dict[str, Any]]:
         detail=("deny_network_by_default=true: 默认禁网。" if deny else
                 "deny_network_by_default=false: **默认允许出网**; 气隙运行请执行 "
                 "`tuan safe baseline strict` 或显式开启该配置。")))
+    replayed, dropped = int(p.get("audit_replayed", 0)), int(p.get("audit_dropped", 0))
+    audit_detail = ("审计写入失败按设计不反噬主流程; 失败行进入待补写队列, "
+                    "下次写入成功时按原序补回。检查 ~/.tuan/audit 目录权限与磁盘空间。"
+                    if fails else
+                    "本进程暂无审计写入失败; 失败时会计数并在退出时打一行摘要。")
+    if replayed or dropped:
+        audit_detail += (" 本进程: 已补写 %d 行, 队列超限丢弃 %d 行"
+                         " (丢弃行无法恢复, 如实记账)。" % (replayed, dropped))
     out.append(_f("runtime", "ok" if fails == 0 else "warn", "audit failures: %d" % fails,
-        detail=("审计写入失败按设计不反噬主流程, 但本进程已有审计行静默丢失; "
-                "检查 ~/.tuan/audit 目录权限与磁盘空间。" if fails else
-                "本进程暂无审计写入失败; 失败时会计数并在退出时打一行摘要。")))
+        detail=audit_detail))
+    return out
+
+
+def _check_fusion_posture() -> list[dict[str, Any]]:
+    """融合编译点诊断 (独立于 3 条 runtime posture 契约, 便于单独断言)。
+
+    选中的后端名不一定是真正执行面; 内核缺层也要如实可见。
+    """
+    out: list[dict[str, Any]] = []
+    try:
+        from ..core.runtime_posture import fusion_posture
+        fp = fusion_posture()
+        exec_backend = str(fp["execution_backend"])
+        fused = bool(fp["fused_enabled"])
+        missing = list(fp["missing_kernel_layers"])
+        if fused and exec_backend == "claude-codex-fused":
+            out.append(_f("runtime", "ok",
+                "execution backend: claude-codex-fused (融合编译点生效)",
+                detail=("选中的 bwrap-hardened 后端经 FusedKernel 单一编译点执行, "
+                        "双轴策略/密钥遮蔽/逐层自检证据可在 "
+                        "`tuan sandbox fused --json` 查看。")))
+        else:
+            out.append(_f("runtime", "warn",
+                "execution backend: %s (融合未生效)" % exec_backend,
+                detail=("执行面不是融合内核, 无双轴证据; "
+                        "检查 sandbox.fusion.enabled / 内核强制后端可用性。")))
+        if not fp["arch_supported"]:
+            out.append(_f("runtime", "warn",
+                "kernel arch unsupported: %s" % fp["audit_arch"],
+                detail=("%s; syscall 编号表与架构不匹配, 内核强制后端 "
+                        "fail-closed 拒绝执行 (见 docs/kernel-guard.md)。"
+                        % fp["arch_detail"])))
+        if missing:
+            out.append(_f("runtime", "warn",
+                "kernel layers unavailable: %s" % ", ".join(missing),
+                detail=("landlock_abi=%s; 拿不到的内核原语如实标注, 由其余层等价承担, "
+                        "不冒充已启用 (见 docs/fused-sandbox.md)。" % fp["landlock_abi"])))
+        if not fp["hide_host_secrets"]:
+            out.append(_f("runtime", "warn",
+                "host secret hiding: off (只读根不挡读)",
+                detail="沙箱内可枚举宿主 ~/.ssh / ~/.tuan 等敏感目录; "
+                       "建议开启 sandbox.fusion.hide_host_secrets。"))
+    except Exception as exc:  # noqa: BLE001 - 诊断项绝不反噬 doctor
+        log.debug("融合姿态诊断降级: %s", exc)
     return out
 
 
@@ -768,6 +818,7 @@ def run_checks(
     findings += _check_dsh_plugins()
     findings += _check_api_contract()
     findings += _check_runtime_posture()
+    findings += _check_fusion_posture()
     if network:
         findings += _check_network(home)
     return findings
@@ -862,7 +913,22 @@ def cmd_doctor(args: Any) -> int:
     if compact:
         # 纯文本、无 ANSI: `tuan doctor --compact | grep -i isolation/network/audit`
         from ..core.runtime_posture import summary_lines as _posture_lines
+        from ..core.runtime_posture import fusion_lines as _fusion_lines
+        from ..core.runtime_posture import internet_lines as _internet_lines
+        from ..core.runtime_posture import setup_lines as _setup_lines
+        from ..core.runtime_posture import os_boundary_lines as _boundary_lines
+        from ..core.runtime_posture import managed_dropin_lines as _dropin_lines
         for _line in _posture_lines():
+            print(_line)
+        for _line in _internet_lines():
+            print(_line)
+        for _line in _setup_lines():
+            print(_line)
+        for _line in _fusion_lines():
+            print(_line)
+        for _line in _boundary_lines():
+            print(_line)
+        for _line in _dropin_lines():
             print(_line)
         from ..runtime.session.compact_survival import build_survival_report
         from ..config.loader import Config as _Cfg

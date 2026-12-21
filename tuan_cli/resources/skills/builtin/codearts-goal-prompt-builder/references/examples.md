@@ -146,7 +146,7 @@ Use a token budget of 130000 tokens for this goal.
 > "I want the coding agent to optimize the whole project so it runs faster"
 
 ### Interview
-- **Skill**:  I see a few things to clarify first:
+- **Skill**: ⚠ I see a few things to clarify first:
   - "the whole project" is too wide — the model cannot build an enumerable boundary during the audit period. Which specific subsystem?
   - "optimize" is a subjective judgment — the model cannot verify it during the audit period. What are the concrete observable metrics? e.g., p99 latency of some endpoint, runtime of some test, memory usage?
   - "runs faster" has no number — what's the target value? What % improvement over baseline?

@@ -65,14 +65,14 @@ slide.addText("Title", {
 ## Lists & Bullets
 
 ```javascript
-//  CORRECT: Multiple bullets
+// ✅ CORRECT: Multiple bullets
 slide.addText([
   { text: "First item", options: { bullet: true, breakLine: true } },
   { text: "Second item", options: { bullet: true, breakLine: true } },
   { text: "Third item", options: { bullet: true } }
 ], { x: 0.5, y: 0.5, w: 8, h: 3 });
 
-//  WRONG: Never use unicode bullets
+// ❌ WRONG: Never use unicode bullets
 slide.addText("• First item", { ... });  // Creates double bullets
 
 // Sub-items and numbered lists
@@ -103,7 +103,7 @@ slide.addShape(pres.shapes.RECTANGLE, {
 });
 
 // Rounded rectangle (rectRadius only works with ROUNDED_RECTANGLE, not RECTANGLE)
-//  Don't pair with rectangular accent overlays — they won't cover rounded corners. Use RECTANGLE instead.
+// ⚠️ Don't pair with rectangular accent overlays — they won't cover rounded corners. Use RECTANGLE instead.
 slide.addShape(pres.shapes.ROUNDED_RECTANGLE, {
   x: 1, y: 1, w: 3, h: 2,
   fill: { color: "FFFFFF" }, rectRadius: 0.1
@@ -286,7 +286,7 @@ slide.addTable(tableData, { x: 1, y: 3.5, w: 8, colW: [4, 4] });
 
 ## Charts
 
-** IMPORTANT: Use Native PowerPoint Charts, NOT Static Images**
+**⚠️ IMPORTANT: Use Native PowerPoint Charts, NOT Static Images**
 
 Native PowerPoint charts are fully editable, scalable, and maintain consistent appearance across different slide sizes. Always use `pres.charts.*` methods instead of exporting charts as static images.
 
@@ -387,18 +387,18 @@ titleSlide.addText("My Title", { placeholder: "title" });
 
 ## Common Pitfalls
 
- These issues cause file corruption, visual bugs, or broken output. Avoid them.
+⚠️ These issues cause file corruption, visual bugs, or broken output. Avoid them.
 
 1. **NEVER use "#" with hex colors** - causes file corruption
    ```javascript
-   color: "FF0000"      //  CORRECT
-   color: "#FF0000"     //  WRONG
+   color: "FF0000"      // ✅ CORRECT
+   color: "#FF0000"     // ❌ WRONG
    ```
 
 2. **NEVER encode opacity in hex color strings** - 8-char colors (e.g., `"00000020"`) corrupt the file. Use the `opacity` property instead.
    ```javascript
-   shadow: { type: "outer", blur: 6, offset: 2, color: "00000020" }          //  CORRUPTS FILE
-   shadow: { type: "outer", blur: 6, offset: 2, color: "000000", opacity: 0.12 }  //  CORRECT
+   shadow: { type: "outer", blur: 6, offset: 2, color: "00000020" }          // ❌ CORRUPTS FILE
+   shadow: { type: "outer", blur: 6, offset: 2, color: "000000", opacity: 0.12 }  // ✅ CORRECT
    ```
 
 3. **Use `bullet: true`** - NEVER unicode symbols like "•" (creates double bullets)
@@ -412,21 +412,21 @@ titleSlide.addText("My Title", { placeholder: "title" });
 7. **NEVER reuse option objects across calls** - PptxGenJS mutates objects in-place (e.g. converting shadow values to EMU). Sharing one object between multiple calls corrupts the second shape.
    ```javascript
    const shadow = { type: "outer", blur: 6, offset: 2, color: "000000", opacity: 0.15 };
-   slide.addShape(pres.shapes.RECTANGLE, { shadow, ... });  //  second call gets already-converted values
+   slide.addShape(pres.shapes.RECTANGLE, { shadow, ... });  // ❌ second call gets already-converted values
    slide.addShape(pres.shapes.RECTANGLE, { shadow, ... });
 
    const makeShadow = () => ({ type: "outer", blur: 6, offset: 2, color: "000000", opacity: 0.15 });
-   slide.addShape(pres.shapes.RECTANGLE, { shadow: makeShadow(), ... });  //  fresh object each time
+   slide.addShape(pres.shapes.RECTANGLE, { shadow: makeShadow(), ... });  // ✅ fresh object each time
    slide.addShape(pres.shapes.RECTANGLE, { shadow: makeShadow(), ... });
    ```
 
 8. **Don't use `ROUNDED_RECTANGLE` with accent borders** - rectangular overlay bars won't cover rounded corners. Use `RECTANGLE` instead.
    ```javascript
-   //  WRONG: Accent bar doesn't cover rounded corners
+   // ❌ WRONG: Accent bar doesn't cover rounded corners
    slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 1, y: 1, w: 3, h: 1.5, fill: { color: "FFFFFF" } });
    slide.addShape(pres.shapes.RECTANGLE, { x: 1, y: 1, w: 0.08, h: 1.5, fill: { color: "0891B2" } });
 
-   //  CORRECT: Use RECTANGLE for clean alignment
+   // ✅ CORRECT: Use RECTANGLE for clean alignment
    slide.addShape(pres.shapes.RECTANGLE, { x: 1, y: 1, w: 3, h: 1.5, fill: { color: "FFFFFF" } });
    slide.addShape(pres.shapes.RECTANGLE, { x: 1, y: 1, w: 0.08, h: 1.5, fill: { color: "0891B2" } });
    ```

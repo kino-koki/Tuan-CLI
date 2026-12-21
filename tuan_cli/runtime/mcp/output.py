@@ -12,6 +12,7 @@ import math
 from typing import Any, Dict, List, Optional
 
 from ..contract import ContentPart
+from .errors import McpMalformedResultError
 from .types import MCPContentBlock, MCPToolResult
 
 MCP_MAX_BINARY_PART_BYTES = 10 * 1024 * 1024
@@ -104,6 +105,19 @@ def result_to_output(result: MCPToolResult, qualified_tool_name: str) -> dict[st
 
     output 为 ``str``（单文本折叠）或 ``List[ContentPart]``（多块/媒体）。
     """
+    # 畸形结果必须显式报错, 不能被静默折叠成"空输出"当成成功。
+    # 旧路径直接 result.content 迭代, dict / None / 字符串都会得到怪结果。
+    if not isinstance(result, MCPToolResult):
+        raise McpMalformedResultError(
+            f"MCP result must be MCPToolResult, got {type(result).__name__}")
+    if not isinstance(result.content, list) or not all(
+            isinstance(b, MCPContentBlock) for b in result.content):
+        raise McpMalformedResultError("MCP result.content must be a list of MCPContentBlock")
+    if not isinstance(result.isError, bool):
+        raise McpMalformedResultError("MCP result.isError must be bool")
+    if result.meta is not None and not isinstance(result.meta, dict):
+        raise McpMalformedResultError("MCP result.meta must be an object or null")
+
     parts = [convert_content_block(b) for b in result.content]
     parts, truncated, notices = _apply_binary_cap(parts)
 

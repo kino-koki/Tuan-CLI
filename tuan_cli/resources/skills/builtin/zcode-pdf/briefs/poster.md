@@ -1,6 +1,6 @@
 # Poster Scene Rules — Creative Pipeline (Poster-Specific Constraints)
 
->  **Playwright/Chromium preflight applies here too.** Posters render via Playwright/Chromium (optional deps). Before rendering, probe availability and — if missing — use **AskUserQuestion** to warn about the long install/download and get confirmation before installing. See `briefs/creative.md` top for the full preflight.
+> 🟡 **Playwright/Chromium preflight applies here too.** Posters render via Playwright/Chromium (optional deps). Before rendering, probe availability and — if missing — use **AskUserQuestion** to warn about the long install/download and get confirmation before installing. See `briefs/creative.md` top for the full preflight.
 
 
 > When poster / 海报 / 传单 / flyer / 宣传页 keywords are detected, load these rules on top of `creative.md`.
@@ -62,14 +62,14 @@ Default dimensions can be overridden via the `canvas` field in the Blueprint. `d
 ### 2.3 Grid Area Allocation Iron Rule
 
 ```
- Correct: Components cover all rows 1→13
+✅ Correct: Components cover all rows 1→13
 Page: [Hero 1→4] [Stats 4→7] [Glass 7→10] [Meta 10→13]
 
- Wrong: Components only reach row 10, rows 11-13 empty
+❌ Wrong: Components only reach row 10, rows 11-13 empty
 Page: [Hero 1→3] [Stats 3→5] [Glass 5→8] [Meta 8→10] [??? 10→13 void]
 ```
 
-### 2.4  Content-Proportional Row Allocation (Anti-Overlap Iron Rule)
+### 2.4 ★★★ Content-Proportional Row Allocation (Anti-Overlap Iron Rule)
 
 > **When two or more text components share a page, rows must be allocated proportionally to content volume — never split evenly!**
 
@@ -79,10 +79,10 @@ Attractions: 450 chars (3 attractions × 150 chars description)
 Food:        250 chars (2 foods × 125 chars description)
 Available rows: 8 rows (5→13)
 
- Even split: Attractions 5→9, Food 9→13 → 4 rows each
+❌ Even split: Attractions 5→9, Food 9→13 → 4 rows each
    → Attractions content far exceeds 4-row capacity, overflows into Food area, text overlaps!
 
- Proportional split:
+✅ Proportional split:
    Attractions: 8 × 450/700 ≈ 5 rows → 5→10
    Food:        8 × 250/700 ≈ 3 rows → 10→13
 ```
@@ -171,7 +171,7 @@ Available rows: 8 rows (5→13)
 
 ---
 
-## 4.5  Anti-Modularization Iron Rule (Anti-Card / Anti-Dashboard)
+## 4.5 ★★★ Anti-Modularization Iron Rule (Anti-Card / Anti-Dashboard)
 
 > **A poster is a complete composition, not a dashboard, not an APP interface, not a report.**
 
@@ -181,7 +181,7 @@ LLMs naturally tend to "classify information → put each category in a box → 
 
 ### Comparison
 
-| Report/UI Thinking  | Poster Thinking  |
+| Report/UI Thinking ❌ | Poster Thinking ✅ |
 |---|---|
 | Each info block wrapped in `border + border-radius + background` as a card | Information placed directly on the canvas, no borders no background |
 | Clear visual boundaries between modules | Modules naturally separated by **whitespace and thin lines** |
@@ -203,17 +203,17 @@ LLMs naturally tend to "classify information → put each category in a box → 
 ### Correct Example (Direct HTML Flow)
 
 ```html
-<!--  Wrong: card wall -->
+<!-- ❌ Wrong: card wall -->
 <div class="card" style="background:rgba(255,255,255,0.5); border-radius:12px; border:1px solid #ddd;">
-  <h3> 展期</h3>
+  <h3>📅 展期</h3>
   <p>7.15 — 8.30</p>
 </div>
 <div class="card" style="background:rgba(255,255,255,0.5); border-radius:12px; border:1px solid #ddd;">
-  <h3> 地点</h3>
+  <h3>📍 地点</h3>
   <p>城市艺术中心</p>
 </div>
 
-<!--  Correct: pure typography, no borders -->
+<!-- ✅ Correct: pure typography, no borders -->
 <div class="info-row" style="display:flex; gap:48px;">
   <div>
     <div style="font-size:10px; letter-spacing:3px; opacity:0.45;">展期</div>
@@ -325,7 +325,7 @@ When content is minimal, prioritize the following compact forms:
 - Icon color: Use the **theme color** (not random colors)
 - Icon size and position: Aligned with surrounding elements, never stretched
 - If positioned beside text: **center-aligned with the first line of text**
-- **Emoji can be used as icons** —    etc. (but remember ReportLab can’t render emoji — only use in HTML/Playwright route)
+- **Emoji can be used as icons** — 🌸 🍴 🏙️ etc. (but remember ReportLab can’t render emoji — only use in HTML/Playwright route)
 - For logos/emblems: Use text "Your Logo" or icons, **never** search for logo images
 
 ---
@@ -365,10 +365,10 @@ When creating posters, actively use images to enrich visual effects. Good images
 - You can try adding **irregularly shaped masks** (CSS `clip-path`) to images for visual interest
 
 ### 8.2 Prohibited Behaviors
--  Placing images directly in corners
--  Images obscuring text or overlapping with other modules
--  Multiple images scattered randomly as decoration
--  Searching for images when logo/badge is needed — use text "Your Logo" or icons instead
+- ❌ Placing images directly in corners
+- ❌ Images obscuring text or overlapping with other modules
+- ❌ Multiple images scattered randomly as decoration
+- ❌ Searching for images when logo/badge is needed — use text "Your Logo" or icons instead
 
 ---
 
@@ -397,13 +397,13 @@ When creating posters, actively use images to enrich visual effects. Good images
 
 | Prohibited | Reason |
 |--------|------|
-|  Timeline graphics | Complex connecting lines easily misalign in PDF rendering |
-|  Complex SVG-drawn structure/flow diagrams | Unless user explicitly requests |
-|  Code-drawn maps or flags | Poor quality |
-|  Base64 images (when exceeding 10MB) | File too large. Small image base64 is acceptable (Playwright cannot load local paths) |
-|  Content truncation | Must adjust container height to ensure all content fully displayed |
-|  Pure white background (#FFFFFF) | Lacks design quality |
-|  Transparent background | PDF output cannot be transparent |
+| ❌ Timeline graphics | Complex connecting lines easily misalign in PDF rendering |
+| ❌ Complex SVG-drawn structure/flow diagrams | Unless user explicitly requests |
+| ❌ Code-drawn maps or flags | Poor quality |
+| ❌ Base64 images (when exceeding 10MB) | File too large. Small image base64 is acceptable (Playwright cannot load local paths) |
+| ❌ Content truncation | Must adjust container height to ensure all content fully displayed |
+| ❌ Pure white background (#FFFFFF) | Lacks design quality |
+| ❌ Transparent background | PDF output cannot be transparent |
 
 ---
 
@@ -445,7 +445,7 @@ When creating posters, actively use images to enrich visual effects. Good images
 
 ## 12. Coordination with design_engine.py
 
-### 12.0  Stable Layout Selection Strategy (Anti-Overflow Core Rule)
+### 12.0 ★★★ Stable Layout Selection Strategy (Anti-Overflow Core Rule)
 
 > **Content-heavy posters must bypass the Blueprint 12×12 Grid and use a pure flow-based HTML approach.**
 
@@ -460,8 +460,8 @@ When creating posters, actively use images to enrich visual effects. Good images
 |------|---------|------|
 | Title poster (≤ 50 chars) | Blueprint JSON | Few components, little content, Grid sufficient |
 | Standard poster (50-150 chars) | Blueprint JSON | Grid mostly sufficient, mind row allocation |
-| **Info-dense poster (>150 chars or multiple sections)** | ** Direct HTML Flow** | **Strongly recommended — completely avoids overflow** |
-| **Multi-page info poster** | ** Direct HTML Flow** | **Strongly recommended** |
+| **Info-dense poster (>150 chars or multiple sections)** | **★ Direct HTML Flow** | **Strongly recommended — completely avoids overflow** |
+| **Multi-page info poster** | **★ Direct HTML Flow** | **Strongly recommended** |
 | Poster with images | Direct HTML Flow | Image embedding is more stable |
 
 ### 12.1 Direct HTML Flow Approach (Recommended Default)
@@ -470,7 +470,7 @@ When creating posters, actively use images to enrich visual effects. Good images
 
 Write HTML directly, convert to PDF via `html2poster.js`. The poster is a **single continuous `<div class="poster">` container** — NOT split into separate `<div class="page">` blocks.
 
-####  Single-Canvas vs Multi-Page (Iron Rule)
+#### ★★★ Single-Canvas vs Multi-Page (Iron Rule)
 
 | Approach | When to Use | HTML Structure |
 |----------|-------------|----------------|
@@ -479,7 +479,7 @@ Write HTML directly, convert to PDF via `html2poster.js`. The poster is a **sing
 
 > **Default = Single Canvas.** A poster is ONE design composition, not a paginated report. Multi-page is only for booklets/multi-page documents where the user explicitly asks for page separation.
 
-####  Dynamic Height (Anti-Blank-Bottom Iron Rule)
+#### ★★★ Dynamic Height (Anti-Blank-Bottom Iron Rule)
 
 **NEVER hardcode `@page { size: W H }` or `.poster { min-height: Xpx }` with a fixed height.** This creates blank space at the bottom when content is shorter than the hardcoded value.
 
@@ -498,12 +498,12 @@ It will automatically:
 4. Measure `.poster` scrollHeight (actual content height)
 5. Generate single-page vector PDF with exact dimensions
 
-** Do NOT use `html2pdf-next.js` for posters.** It is designed for multi-page documents and will inject 20mm margins / A4 pagination.
+**⚠️ Do NOT use `html2pdf-next.js` for posters.** It is designed for multi-page documents and will inject 20mm margins / A4 pagination.
 
-** Do NOT write hand-written Playwright scripts for posters.** `html2poster.js` handles everything.
+**⚠️ Do NOT write hand-written Playwright scripts for posters.** `html2poster.js` handles everything.
 
 ```css
-/*  CORRECT CSS for poster HTML (html2poster.js handles the rest): */
+/* ✅ CORRECT CSS for poster HTML (html2poster.js handles the rest): */
 html, body { margin: 0; padding: 0; background: var(--c-bg); }
 .poster { width: 720px; position: relative; background: var(--c-bg); }
 /* Note: overflow:hidden on .poster is auto-injected by html2poster.js,
@@ -588,15 +588,15 @@ node "$PDF_SKILL_DIR/scripts/html2poster.js" poster.html --output poster.pdf --w
 # Use Playwright screenshot with measured height
 ```
 
-> ** Do NOT write hand-written Playwright `page.pdf()` scripts.** Use `html2poster.js` which handles overflow:hidden, margin:0, background sync, and height measurement automatically.
+> **⚠️ Do NOT write hand-written Playwright `page.pdf()` scripts.** Use `html2poster.js` which handles overflow:hidden, margin:0, background sync, and height measurement automatically.
 
 ### 12.2 Blueprint Grid Approach (Only for Simple Posters)
 
 | Behavior | Status | Notes |
 |------|------|------|
-| Dynamic inset |  Fixed | More content → smaller inset (`8% 10%`), less content → default (`10% 12%`) |
-| Glass Canvas overflow |  Fixed | `min-height:100%` replaces `height:100%`, removed `overflow:hidden` |
-| Glass Canvas / Process List stretch |  Fixed | Auto `align-items: stretch` |
+| Dynamic inset | ✅ Fixed | More content → smaller inset (`8% 10%`), less content → default (`10% 12%`) |
+| Glass Canvas overflow | ✅ Fixed | `min-height:100%` replaces `height:100%`, removed `overflow:hidden` |
+| Glass Canvas / Process List stretch | ✅ Fixed | Auto `align-items: stretch` |
 
 ### 12.3 Poster Marker in Blueprint
 
@@ -652,14 +652,14 @@ Common drift causes and fixes:
 
 **Poster edges, top, and bottom should not have large meaningless whitespace.**
 
-** CRITICAL: Never hardcode poster height.** The poster is a single continuous canvas — its height is defined by content, not by a fixed CSS value.
+**★★★ CRITICAL: Never hardcode poster height.** The poster is a single continuous canvas — its height is defined by content, not by a fixed CSS value.
 
 | Pattern | Status | Result |
 |---------|--------|--------|
-| `@page { size: 720px 3600px }` |  FORBIDDEN | Creates 853px+ blank space at bottom if content is shorter |
-| `.poster { min-height: 3600px }` |  FORBIDDEN | Same problem — blank bottom |
-| `.poster { width: 720px }` (no height) |  CORRECT | Content defines height naturally |
-| `node html2poster.js poster.html --width 720px` |  CORRECT | Auto-measures height, zero blank space |
+| `@page { size: 720px 3600px }` | ❌ FORBIDDEN | Creates 853px+ blank space at bottom if content is shorter |
+| `.poster { min-height: 3600px }` | ❌ FORBIDDEN | Same problem — blank bottom |
+| `.poster { width: 720px }` (no height) | ✅ CORRECT | Content defines height naturally |
+| `node html2poster.js poster.html --width 720px` | ✅ CORRECT | Auto-measures height, zero blank space |
 
 **The 720×960 dimension is for multi-page documents with `page-break-after: always` only — NOT for single-canvas posters.**
 
@@ -680,9 +680,9 @@ Common drift causes and fixes:
 Before outputting JSON Blueprint, verify the following items:
 
 ```
-□  Single-canvas check: poster is ONE continuous <div>, not split into separate pages? (unless user explicitly requests multi-page)
-□  Dynamic height check: no hardcoded @page size height or .poster min-height? PDF generated via html2poster.js?
-□  Anti-modularization check: ≤ 3 containers with background+border in single-page poster? No 2×2 card grid? Hierarchy via font size/weight not border colors?
+□ ★ Single-canvas check: poster is ONE continuous <div>, not split into separate pages? (unless user explicitly requests multi-page)
+□ ★ Dynamic height check: no hardcoded @page size height or .poster min-height? PDF generated via html2poster.js?
+□ ★ Anti-modularization check: ≤ 3 containers with background+border in single-page poster? No 2×2 card grid? Hierarchy via font size/weight not border colors?
 □ Emphasis elements (price/date/address) highlighted via font size+weight, not wrapped in separate color blocks?
 □ Overall looks like a design piece, not an APP interface or dashboard?
 □ total_pages = 1 (single canvas)? (unless user explicitly requests multi-page booklet)

@@ -1,0 +1,28 @@
+{
+  "base_url": "http://127.0.0.1:38197/v1",
+  "video": {
+    "codec": "h264",
+    "encoded_bytes": 3016,
+    "provider": "openai_compatible_video",
+    "native": true,
+    "reply": "{\"x\": 123, \"y\": 45, \"conf\": 0.9}",
+    "tokens": 4
+  },
+  "config_wiring": true,
+  "planner": {
+    "chunks": [
+      "click 10 20\n",
+      "type \"hello\"\n",
+      "done\n"
+    ],
+    "count": 3
+  },
+  "vision": {
+    "x": 123,
+    "y": 45,
+    "conf": 0.9,
+    "backend": "openai_compatible"
+  },
+  "server_requests": 3,
+  "saw_video_part": true
+}

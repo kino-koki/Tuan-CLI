@@ -32,7 +32,7 @@ od:
 
 Single-connector Orbit template scoped to Linear.
 
-##  Source-of-truth protocol (read this first)
+## ⚠️ Source-of-truth protocol (read this first)
 
 **Step 1.** Open and read the shipped `example.html` in this folder
 before writing any output. That file is the canonical design — your
@@ -57,7 +57,7 @@ preview pane, or any chrome ornaments not already in `example.html`.
 The sections below are a **reference for tokens and visual language** —
 not a license to extend the page.
 
-##  Design system policy
+## ⚠️ Design system policy
 
 This skill ships with its **own** complete visual language baked into
 `example.html` (Linear's signature compact UI). The user must **not**
@@ -120,7 +120,7 @@ Type stack:
 1. **Top toolbar** — single row, 44px tall, no shadow, hairline border-bottom.
    Left: breadcrumb `Orbit › Daily Digest › May 6` (13px, `…›…` separators
    in `ink-4`). Then a thin divider, then `▼ My issues` view switcher.
-   Right: ` search`, `+ new`, `▦ display options`, avatar.
+   Right: `🔍 search`, `+ new`, `▦ display options`, avatar.
 
 2. **Cycle progress strip** — slot to the right of the breadcrumb area,
    one line: `Cycle 12 · 60% complete · 3 days left`. Render as 11px caps
@@ -129,7 +129,7 @@ Type stack:
 3. **Three-column main**:
    - **Left nav** (240px): vertical, no background — items at 13px.
      Sections: `Inbox · My issues · Active · Backlog · All issues`,
-     then a divider, then ` Triage ·  Canceled ·  Completed`.
+     then a divider, then `📋 Triage · 🚫 Canceled · ✅ Completed`.
      Active row: `accent-bg` background, `accent` ink.
      Bottom: a tiny `Open Orbit · auto-generated 06:42` muted line.
    - **Issue list** (flex 1): two grouped sections.
@@ -149,7 +149,7 @@ Type stack:
 ## Identifier / chip rules
 
 - Issue IDs (e.g. `ENG-148`) are mono, 12px, `ink-3`.
-- Labels: rounded pill with a 4px colored dot, label text, optional .
+- Labels: rounded pill with a 4px colored dot, label text, optional ✕.
   Hue per label is arbitrary, choose realistic dev-team colors.
 - Cycle chip: small rounded box `Cycle 12` with hairline border.
 - Status dots: 14px circles with internal ring/fill per state above.

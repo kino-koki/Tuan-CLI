@@ -1,6 +1,6 @@
 # 人机交互：TUI / UI 双栈与主题
 
-> 本条目对应 `tuan_cli/tui/`（44 文件/16202 行）、`tuan_cli/ui/`（31 文件/5779 行）、`tuan_cli/ui/theme.py`。
+> 本条目对应 `tuan_cli/tui/`（50 文件/17783 行）、`tuan_cli/ui/`（31 文件/6733 行）、`tuan_cli/ui/theme.py`。
 
 ## 是什么
 

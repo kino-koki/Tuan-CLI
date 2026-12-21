@@ -51,7 +51,7 @@ import pytest
 
 from tuan_cli.config.security_schema import validate_security_config
 from tuan_cli.core.write_boundary import (
-    FLAG, boundary_enabled, decide_write,
+    FLAG, WRITABLE_DIRS_ATTR, boundary_enabled, decide_write,
     recheck_write, writable_roots,
 )
 from tuan_cli.tools import filesystem as FS
@@ -392,12 +392,16 @@ class TestMatrixHonesty:
         s = matrix.summary()
         # 纯深度修复：工具层能力补齐但命令层未覆盖、默认仍 off，
         # 所以状态仍是 partial —— 不把修好的侧门包装成进度。
+        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
+        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
+        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 12,
-            "gap": 23, "not_applicable": 8}
-        assert s["gaps"] == 23
+            _st: sum(1 for m in _cat.MODULES if m.status == _st)
+            for _st in _cat.STATUSES}
+        assert sum(s["by_status"].values()) == s["total_modules"]
+        assert s["gaps"] == s["by_status"]["gap"]
         assert s["fully_superior"] is False
-        assert s["b_waves_done"] == ["B1"]
+        assert {"B1", "B10"} <= set(s["b_waves_done"])
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
 
     def test_catalog_note_no_longer_claims_missing_tool_layer(self):

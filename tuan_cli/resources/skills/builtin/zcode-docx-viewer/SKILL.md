@@ -1,10 +1,10 @@
 ---
 name: docx-viewer
 description: View and discuss Word (.docx) files with the user in the Documents side panel. Use when the user wants to open, read, review or ask about a Word document in the workspace, refers to something they selected or referenced in the Documents viewer, or should check a document you just produced.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: documents-plugin\skills\docx-viewer
 ---
+
 # Word viewer
 
 The Documents panel renders a workspace Word document for the user. You read the same file through tools and point the user at places in it. The viewer is read-only: never claim to have edited a file through it. To create or change Word documents, or to extract their content for other work, use the `docx` skill.

@@ -369,12 +369,18 @@ v0.5.0 在五大子系统之上加了一条**纯能力层**：不触碰 Kernel /
 - 面板按 `in_progress → pending → completed` 排序，进行中条目走 `class:accent` 高亮，
   宽度复用 `_diff_panel_width()`（终端宽 40%，钳制 `[32,64]`），列宽不足时面板整体隐藏。
 
-### 7.5 `/web` 设计语言 — 青奈令牌表
-- `/web` 呼出的 Web 前端设计语言统一收敛到 `web/assets/tuan-web.css` 的 CSS 令牌表
+### 7.5 Web 工作台设计语言 — 青奈令牌表
+- **`tuan web` 一步呼出**本地 Web 工作台（`cli/cmd_web.py`，自动开浏览器；仓库明确 **no TUI、no `/web`、no copy-paste**）。
+  Web 前端设计语言统一收敛到 `web/assets/tuan-web.css` 的 CSS 令牌表
   （`frontend.py` 里的 `FRONTEND_HTML` 只引用 `var(--*)`，不再自带硬编码取值）：
   暖纸底 `#FCFCFA`、极细发丝线、mono 大写标签、统一 3px 圆角、olive `#7A9C22` +
   lime `#B8D640` 青橄榄主行动色、`Georgia + 苹方 + IBM Plex Mono` 字体栈；
   三主题（light 默认 / `[data-color-scheme="dark"]` / `prefers-color-scheme: dark` 下的 system 派生）。
+- **两套令牌各管一摊，勿混用**：`tuan_cli/ui/theme.py` 的 `BRAND_PRIMARY="#5F6B43"` /
+  `BRAND_SECONDARY="#B5C979"` 是 **TUI skin 与官网** 的 olive-ink/moss/lime 品牌色（README
+  「Straight answers」明确它是唯一品牌色）；而 `tuan-web.css` 是 **Web 工作台** 的青奈
+  设计系统版令牌（olive `#7A9C22` + lime `#B8D640`）。`docs/preview/` 的可选预览原型
+  按官网品牌色 `#5F6B43` 取色，不参与默认前端拼装，也不改 `tuan-web.css`。
 - 令牌缺失会由测试门禁兜住：`tests/test_web_server.py` 断言关键令牌取值，
   渲染端引用 `var(--*)` 而 CSS 未定义时会在视觉回归中暴露。
 

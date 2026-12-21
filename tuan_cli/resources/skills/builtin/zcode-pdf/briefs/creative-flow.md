@@ -12,7 +12,7 @@
 
 You write raw HTML/CSS directly (no JSON Blueprint, no `design_engine.py`). The document is one continuous HTML body, and the browser's print engine splits it into pages automatically.
 
-** Iron rule: All HTML→PDF conversions MUST use `html2pdf-next.js` — do NOT write custom Python Playwright scripts.** It automatically handles @page injection, overflow detection, font waiting, Mermaid/KaTeX rendering, PDF metadata, etc.
+**⚠️ Iron rule: All HTML→PDF conversions MUST use `html2pdf-next.js` — do NOT write custom Python Playwright scripts.** It automatically handles @page injection, overflow detection, font waiting, Mermaid/KaTeX rendering, PDF metadata, etc.
 
 ```bash
 node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --width 720px --height 1020px
@@ -39,7 +39,7 @@ node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --
     box-sizing: border-box;
     break-after: page;
     overflow: hidden;  /* OK here — clips decorative elements on cover only */
-    /*  Use justify-content: center (NOT flex-end) to avoid top-heavy blank */
+    /* ⚠️ Use justify-content: center (NOT flex-end) to avoid top-heavy blank */
     /* Add decorative elements (circles, lines) + bottom edition label for visual balance */
 }
 
@@ -108,7 +108,7 @@ html, body {
 }
 ```
 
-** @page rules do NOT resolve CSS variables** (`var(--x)` is silently ignored, falls back to A4). Always use concrete `px` values in `@page`.
+**⚠️ @page rules do NOT resolve CSS variables** (`var(--x)` is silently ignored, falls back to A4). Always use concrete `px` values in `@page`.
 
 ---
 

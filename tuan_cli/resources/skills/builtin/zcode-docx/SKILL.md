@@ -2,12 +2,13 @@
 name: docx
 metadata:
   author: Z.AI
-version: 1
+  version: "1.1"
 description: "Complete DOCX document creation, editing, and analysis capabilities with support for revisions, comments, formatting preservation, and text extraction. Also handles Word format conversion: legacy .doc → .docx, DOCX → PDF, DOCX → images (PNG/JPG) for visual review or previews, and DOCX → Markdown/plain text extraction. Use for creating new documents, modifying content, handling revisions, adding comments, other professional Word document tasks, or when the user asks to convert, export, or render a Word document to another format (e.g. 'Word转PDF', 'doc转docx', 'export this docx as PDF/images')."
 license: Proprietary. LICENSE.txt has complete terms
 x-origin: ZCode (智谱AI)
 x-source-path: documents-plugin\skills\docx
 ---
+
 # DOCX Creation, Editing, and Analysis
 
 ## Quick Setup
@@ -40,7 +41,7 @@ asks — and then copy it to `<stem>_backup.docx` next to it (never `/tmp`) firs
 **Step 5**: Execute per route instructions
 **Step 6**: Run the post-generation checklist
 
- **MANDATORY — Cover Recipe Enforcement (Step 3):**
+⚠️ **MANDATORY — Cover Recipe Enforcement (Step 3):**
 When creating a document that needs a cover page, you MUST use one of the 7 validated cover recipes (R1–R7) from `design-system.md`. **Free-form cover code is FORBIDDEN.** The recipe provides the wrapper table, background, layout structure, border settings, and spacing — do not reinvent any of these.
 
 Workflow: (1) Call `selectCoverRecipe(docType, industry)` to get recipe + palette → (2) Use the corresponding `buildCoverRX()` function code from `design-system.md` → (3) Pass your `config` (title, subtitle, metaLines, etc.) into the recipe builder. If you skip this and write cover code from scratch, the cover WILL have compatibility issues (blank pages in MS Office, missing borders, overflow, etc.).
@@ -66,7 +67,7 @@ if DOCX_SCRIPTS not in sys.path:
     sys.path.insert(0, DOCX_SCRIPTS)
 ```
 
-** NEVER use bare `python3 scripts/...`** — it only works if cwd happens to be the skill directory. Always use the absolute `$DOCX_SCRIPTS` path.
+**⚠️ NEVER use bare `python3 scripts/...`** — it only works if cwd happens to be the skill directory. Always use the absolute `$DOCX_SCRIPTS` path.
 
 ### Task Router
 
@@ -128,7 +129,7 @@ For Chinese font size table and common margins, see `references/common-rules.md`
 - [ ] PageBreak inside Paragraph
 - [ ] ShadingType uses CLEAR
 - [ ] Each numbered list uses unique `reference`
-- [ ] ** CRITICAL — Quotation marks in JS strings properly escaped.** Chinese curly quotes (`""` `''`) MUST use Unicode escapes (`\u201c` `\u201d` `\u2018` `\u2019`); straight quotes (`"` `'`) use `\"` `\'` or alternate delimiters. **This is the #1 most common code generation bug.** Chinese text frequently contains `""` for emphasis or proper nouns (e.g., "双11", "前低后高", "618") — every occurrence MUST be escaped. Failure to escape produces JS syntax errors that silently break document generation.
+- [ ] **⚠️ CRITICAL — Quotation marks in JS strings properly escaped.** Chinese curly quotes (`""` `''`) MUST use Unicode escapes (`\u201c` `\u201d` `\u2018` `\u2019`); straight quotes (`"` `'`) use `\"` `\'` or alternate delimiters. **This is the #1 most common code generation bug.** Chinese text frequently contains `""` for emphasis or proper nouns (e.g., "双11", "前低后高", "618") — every occurrence MUST be escaped. Failure to escape produces JS syntax errors that silently break document generation.
 - [ ] ImageRun includes `type` parameter
 - [ ] Header/footer present (unless scene says otherwise)
 
@@ -148,14 +149,14 @@ For Chinese font size table and common margins, see `references/common-rules.md`
 #### TOC
 → See `references/toc.md` for the complete TOC reference and checklist.
 - [ ] If TOC title exists → `TableOfContents` element must be present
-- [ ] ** MANDATORY PageBreak after TableOfContents** — a Paragraph containing PageBreak MUST immediately follow the `TableOfContents` element; without it, TOC and body content will render on the same page. This is the #1 TOC formatting failure — never omit it
+- [ ] **⚠️ MANDATORY PageBreak after TableOfContents** — a Paragraph containing PageBreak MUST immediately follow the `TableOfContents` element; without it, TOC and body content will render on the same page. This is the #1 TOC formatting failure — never omit it
 - [ ] `add_toc_placeholders.py --auto` runs after generation; exit code = 0
 - [ ] **TOC MUST be in its own section** — body section sets `page: { pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } }` so page numbers start from the first body page, not from the TOC pages
 - [ ] **Page number API nesting** — `pageNumbers` MUST be inside `page: {}`, NOT at properties top level (see toc.md § Page Number API)
 - [ ] **3-section page numbering** — Cover (no page#) → Front matter (Roman i,ii,iii, start=1) → Body (Arabic 1,2,3, start=1)
-- [ ] **Post-process footers** — Roman section footer instrText must contain `PAGE \* ROMAN \* MERGEFORMAT`; Arabic section `PAGE \* arabic \* MERGEFORMAT` (WPS ignores pgNumType fmt). ** NEVER use `\* decimal` in instrText** — `decimal` is a docx-js API enum value (`NumberFormat.DECIMAL`), NOT a valid Word field format switch; using it causes page numbers to render as "1decimal", "2decimal". The correct Word field switch for Arabic numerals is `\* arabic`.
+- [ ] **Post-process footers** — Roman section footer instrText must contain `PAGE \* ROMAN \* MERGEFORMAT`; Arabic section `PAGE \* arabic \* MERGEFORMAT` (WPS ignores pgNumType fmt). **⚠️ NEVER use `\* decimal` in instrText** — `decimal` is a docx-js API enum value (`NumberFormat.DECIMAL`), NOT a valid Word field format switch; using it causes page numbers to render as "1decimal", "2decimal". The correct Word field switch for Arabic numerals is `\* arabic`.
 - [ ] **Remove empty pgNumType** — Post-process to strip `<w:pgNumType/>` from cover section (docx-js emits empty element that confuses WPS)
-- [ ] ** TOC Refresh Hint MANDATORY** — between `TableOfContents` element and the PageBreak, MUST add an italic gray note paragraph telling users to right-click TOC → "Update Field" to refresh page numbers (see toc.md § TOC Refresh Hint)
+- [ ] **⚠️ TOC Refresh Hint MANDATORY** — between `TableOfContents` element and the PageBreak, MUST add an italic gray note paragraph telling users to right-click TOC → "Update Field" to refresh page numbers (see toc.md § TOC Refresh Hint)
 
 #### Table Cross-Page
 - [ ] Header rows: `tableHeader: true`
@@ -187,7 +188,7 @@ python3 "$DOCX_SCRIPTS/postcheck.py" output.docx
 
 Automatically checks 14 business rules: blank pages, **cover overflow (font size/spacing/trailing content)**, line spacing consistency, table margins, table cross-page control (cantSplit/tblHeader), image overflow, image aspect ratio distortion, font fallback, CJK indent, heading hierarchy, ShadingType misuse, TOC quality, document cleanliness (placeholder text/Markdown/HTML residuals), report content quality (abstract presence/heading specificity/vague conclusion detection).
 
- **After generating any document, MUST run postcheck.py and fix all  errors.**
+⚠️ **After generating any document, MUST run postcheck.py and fix all ❌ errors.**
 
 ## Math Formulas
 
@@ -218,7 +219,7 @@ See `references/chart-templates.md`.
 - **defusedxml**: Secure XML parsing
 - **python-docx**: Simple comment operations
 
-###  HARD REQUIREMENT — LibreOffice is missing
+### 🔴 HARD REQUIREMENT — LibreOffice is missing
 
 Any step that calls `libreoffice`/`soffice` (`.doc` → `.docx`, DOCX → PDF, visual verification)
 depends on LibreOffice.
@@ -226,13 +227,13 @@ depends on LibreOffice.
 **If LibreOffice is not installed, you MUST install it. This is not a choice.**
 
 **FORBIDDEN — do not do any of these:**
--  Using Microsoft Word, WPS Office, Pages, or any other program already on the user's machine
+- ❌ Using Microsoft Word, WPS Office, Pages, or any other program already on the user's machine
   *instead of* installing LibreOffice.
--  Deciding on the user's behalf that the download is "too large", "too slow", or "not worth it".
+- ❌ Deciding on the user's behalf that the download is "too large", "too slow", or "not worth it".
   **The package being large is NOT a reason to skip the install.** It is expected to be large.
--  Asking the user "should I use Word instead to save time?" — that is the same violation dressed
+- ❌ Asking the user "should I use Word instead to save time?" — that is the same violation dressed
   up as a question. Do not offer the substitution.
--  Silently degrading (skipping the PDF check, skipping visual verification) to avoid installing.
+- ❌ Silently degrading (skipping the PDF check, skipping visual verification) to avoid installing.
 
 **REQUIRED sequence — no steps skipped, in this order:**
 
@@ -289,7 +290,7 @@ Locators support only `page_number`; otherwise use a plain citation. Do not gues
 ### PDF
 Citations currently support only plain file citations. Do not add `artifact_kind`, `page_number`, or other locators. Never cite rendered PNGs, scratch files, builders, or QA intermediates unless asked. Inspect the complete relevant pages, preserve material headings, table/figure labels, footnotes, sources, and sample sizes, and cite each source PDF once with a plain source citation.
 
-### Presentation
+### Presentation 
 
 inspect the complete relevant slide, including callouts, question wording, chart/table titles, totals/sample sizes, and source/methodology footers. Answer directly, group same-slide claims, and cite that slide once. For concrete chart/table/image/diagram/callout evidence, include exact inspected `slide_id`, `object_id`, and a useful label when available.
 

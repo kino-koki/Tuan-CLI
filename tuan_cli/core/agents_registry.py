@@ -40,8 +40,8 @@ except ImportError:  # pragma: no cover - py<3.9
 # 允许分配的层级权重: 值越大越优先 (消除同名歧义)。
 _LAYER_WEIGHT = {"builtin": 1, "user": 2, "project": 3}
 
-# 应用内置 agents 目录包名 (包内若存在 agents/*.md 则作为 builtin 层)。
-BUILTIN_AGENTS_DIR = _pkg_files("tuan_cli") / "agents"
+# 应用内置 agents 目录 (镜像 resources/skills/builtin 模式; 存在 agents/*.md 则作为 builtin 层)。
+BUILTIN_AGENTS_DIR = Path(__file__).resolve().parent.parent / "resources" / "agents"
 
 _FM_NAME_RE = re.compile(r"^\s*name\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _FM_DESC_RE = re.compile(r"^\s*description\s*:\s*(.+?)\s*$", re.IGNORECASE)

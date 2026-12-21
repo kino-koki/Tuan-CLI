@@ -3,6 +3,8 @@ name: java-test-report
 description: Generate a structured Java unit test report with coverage analysis, quality assessment, exception coverage detection, assertion validity, and naming convention checks. Trigger when user requests a test report or test quality summary.
 allowed-tools: Read, Glob, Grep, CoverageAnalysis
 language: java
+x-origin: CodeArts Agent (华为)
+x-source-path: java-test-report
 ---
 
 # Java Test Report
@@ -72,9 +74,9 @@ Summarize the following checks in a concise checklist format:
 
 | Check Item | Status | Findings | Fix Summary |
 |------------|--------|----------|-------------|
-| Exception Coverage Detection |  Pass /  Fixed /  Issues Found /  No Data | Key findings on catch block coverage, exception handling assertions, etc. | Fixed content or no fix needed |
-| Assertion Validity Check |  Pass /  Issues Found /  No Data | Key findings on early exit, fake assertions, missing assertions, etc. | Fixed content, pending fixes, or no fix needed |
-| Naming Convention Check |  Pass /  Fixed /  Issues Found /  No Data | Key findings on naming, JavaDoc, `@Description`, Copyright, etc. | Fixed content or no fix needed |
+| Exception Coverage Detection | ✅ Pass / 🔧 Fixed / ❌ Issues Found / ⚠️ No Data | Key findings on catch block coverage, exception handling assertions, etc. | Fixed content or no fix needed |
+| Assertion Validity Check | ✅ Pass / ❌ Issues Found / ⚠️ No Data | Key findings on early exit, fake assertions, missing assertions, etc. | Fixed content, pending fixes, or no fix needed |
+| Naming Convention Check | ✅ Pass / 🔧 Fixed / ❌ Issues Found / ⚠️ No Data | Key findings on naming, JavaDoc, `@Description`, Copyright, etc. | Fixed content or no fix needed |
 
 Rules:
 
@@ -99,5 +101,5 @@ Rules:
 | Scenario | Handling |
 |----------|----------|
 | Test file not found | Output error message |
-| Check result unavailable | Mark the corresponding item as ` No Data`, continue report generation |
+| Check result unavailable | Mark the corresponding item as `⚠️ No Data`, continue report generation |
 | Coverage data unavailable | Report quality assessment only, note "Coverage data not available" |

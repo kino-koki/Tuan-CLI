@@ -1,6 +1,8 @@
 ---
 name: static-root-cause-localization
 description: Only the bug-fix sub-agent can use this skill to perform fast, evidence-driven static root-cause localization based on issue analysis, reproduction evidence, and project knowledge. Use this skill when root-cause candidates should be identified through adaptive retrieval, preferring semantic search for behavior, mechanism, or interaction-pattern clues and falling back to module-scoped structural search when semantic retrieval is ineffective or concrete code anchors are available.
+x-origin: CodeArts Agent (华为)
+x-source-path: static-root-cause-localization
 ---
 # Static Root Cause Localization
 

@@ -17,7 +17,7 @@ any P0 is unchecked.
 - [ ] **P0 — Body contrast**. Body text vs. background ≥ 4.5:1.
       Secondary text ≥ 4.0:1.
 - [ ] **P0 — No emoji icon strip across the top**. Page-emoji is one,
-      semantically meaningful (`` for ops, `` for docs, `` for
+      semantically meaningful (`📊` for ops, `📓` for docs, `🚀` for
       launch — never an emoji decoration row).
 
 ## Honesty (the most-violated rule)

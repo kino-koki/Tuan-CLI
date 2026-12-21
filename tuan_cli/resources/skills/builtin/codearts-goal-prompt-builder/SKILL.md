@@ -1,6 +1,8 @@
 ---
 name: goal-prompt-builder
 description: Build high-quality /goal commands for coding agents that support goal mode, maximizing audit-friendliness and minimizing false-completion. Use this skill whenever the user wants to write, draft, generate, improve, or refine a /goal prompt — even if they don't say "skill" — including phrases like "help me write a goal", "design a goal for X", "review my goal command", "make a goal for this repo", or any request involving long-running agent tasks. Also trigger when the user mentions Ralph loop, persistent agent objectives, or asks a coding agent to "keep working until done". Produces a complete, copy-pasteable /goal command using the 5-section golden template (Objective/Scope/Constraints/Done when/Stop if), supports three interaction modes (step-by-step, full-description, hybrid), auto-detects project type (Node/Python/Swift/Go/Rust/static) by inspecting filesystem or repo URL, reads AGENTS.md/CLAUDE.md if present, and predicts audit-friendliness before output.
+x-origin: CodeArts Agent (华为)
+x-source-path: goal-prompt-builder
 ---
 
 # /goal Prompt Builder
@@ -189,7 +191,7 @@ Before showing the final command, internally score it (don't show the math, just
 
 If score is below ~70%, **don't ship the command yet**. Instead, surface the weak spots and ask the user to refine. Be specific:
 
->  I found two spots that could be strengthened:
+> ⚠ I found two spots that could be strengthened:
 > 1. Done when item 2 "test coverage" → change to "test name + exit code" for more precision
 > 2. Stop if is missing a "existing test regression" backstop
 

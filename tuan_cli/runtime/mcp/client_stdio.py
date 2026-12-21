@@ -15,7 +15,8 @@ import os
 from typing import Any, Callable, Dict, List, Optional
 
 from .config import McpServerStdioConfig
-from .errors import McpConnectionError, McpError, McpTimeoutError
+from .errors import (McpConnectionError, McpError, McpMalformedResultError,
+                     McpTimeoutError)
 from .types import (
     MCPClient,
     MCPContentBlock,
@@ -194,6 +195,8 @@ class StdioMcpClient:
         if not isinstance(result, dict):
             result = {}
         content = result.get("content", []) or []
+        if not isinstance(content, list):
+            raise McpMalformedResultError("MCP tools/call content must be a list")
         blocks = [MCPContentBlock.from_dict(b) for b in content]
         return MCPToolResult(
             content=blocks,

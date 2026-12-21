@@ -10,19 +10,23 @@
 
 ## 0. 一句话
 
-**青小团 (Tuan-CLI)** 是一个 **safety-first、model-agnostic、纯 Python** 的多理念融合 AI Agent 终端宿主：它在 **0 星仓库**里用 **~723 个 Python 文件 / ~17.2 万行** 实现了插件容器、四道安全闸门、58 Provider 热切换、三主循环、三层记忆、技能自进化、MCP/ACP 生态互操作、Agent-of-Agents 派发、多 Agent 协作、cron、subagents、Goal mode、持久化编排、审批树、反思性自我进化闭环 —— 而运行时**只依赖 2 个第三方包**（rich、prompt_toolkit），其余 httpx/openai/pydantic/pyyaml 全部由内部零依赖实现替代。
+**青小团 (Tuan-CLI)** 是一个 **safety-first、model-agnostic、纯 Python** 的多理念融合 AI Agent 终端宿主：它在 **0 星仓库**里用 **1156 个 Python 文件 / 约 34.6 万行** 实现了插件容器、四道安全闸门、63 Provider 热切换、三主循环、三层记忆、技能自进化、MCP/ACP 生态互操作、Agent-of-Agents 派发、多 Agent 协作、cron、subagents、Goal mode、持久化编排、审批树、反思性自我进化闭环 —— 而运行时**只依赖 2 个第三方包**（rich、prompt_toolkit），其余 httpx/openai/pydantic/pyyaml 全部由内部零依赖实现替代。
 
-## 1. 关键数字（2026-11-15 快照）
+## 1. 关键数字（2026-12-13 现场复核）
+
+> 由 `scripts/check_doc_alignment.py` 从代码现场生成/校验：子命令与嵌套数来自
+> `build_parser()`，斜杠命令来自 `cmd_slash.SLASH_COMMAND_NAMES`，Provider/模型来自
+> `provider_catalog`，契约条目来自 `bench/api-contract.json`，规模为目录现场统计。
 
 | 指标 | 值 |
 |---|---|
-| 顶层 CLI 子命令 | 94 |
-| 斜杠 `/` 命令 | 88 |
-| Python 文件（tuan_cli） | ~723 |
-| 代码行（tuan_cli） | ~172,000 |
-| 测试文件 | ~484 |
-| 测试用例（收集） | 8,493 |
-| Provider（模型/后端） | 58 |
+| 顶层 CLI 子命令（核心口径） | 96 |
+| 斜杠 `/` 命令 | 97 |
+| Python 文件（tuan_cli） | 1156 |
+| 代码行（tuan_cli） | 346,118 |
+| 测试文件 | 552 |
+| 测试用例（收集） | 8,493（历史快照，本轮未现场复核） |
+| Provider（模型/后端） | 63 |
 | 运行时第三方依赖 | **2**（rich、prompt_toolkit） |
 | 语言 README | 10 |
 | 版本 | 0.5.5 |
@@ -46,7 +50,7 @@
 - [硬化与评审 (harden)](harden.md) —— /security-review、威胁扫描、白名单
 
 ### 生态与互操作
-- [Provider 热切换 (models)](models.md) —— 58 Provider 注册表与路由
+- [Provider 热切换 (models)](models.md) —— 63 Provider 注册表与路由
 - [MCP 接入 (runtime/mcp)](mcp.md) —— 客户端协议、工具策略
 - [ACP 接入 (runtime/acp)](acp.md) —— 客户端/服务端握手
 - [Agent-of-Agents 派发 (agents)](agents.md) —— 五适配器 + mode/health 路由
@@ -71,7 +75,7 @@
 - [会话与快照 (session)](session.md) —— 会话生命周期、断点恢复
 
 ### 命令面
-- [CLI 命令面 (cli)](cli.md) —— 92 子命令（含嵌套 194）+ 91 斜杠命令
+- [CLI 命令面 (cli)](cli.md) —— 96 核心子命令（含嵌套 469）+ 97 斜杠命令
 - [流式 I/O (stream_json)](stream-io.md) —— --input/--output-format stream-json 线协议
 - [Parity 与差距分析 (parity)](parity.md) —— 与 Claude Code 对齐/领先/差距矩阵
 
@@ -97,7 +101,7 @@
 - `--input-format stream-json` 流式输入由 `tuan_cli.stream_json` headless 驱动器支持（`headless.py` + `__main__.py`，输入/输出格式校验已实现）；主 CLI 无独立 input-format 分支（headless 专有）。
 - TUI 无 aria/screen-reader 支持（键盘/鼠标已完整，可访问性待补）。
 - 索引非增量持久化（indexer 每次会话重建）。
-- 测试收集 8493，实跑全量含少数环境相关偶发（如外部引擎 diff 子进程争用）。
+- 测试收集 8493 为 2026-11 快照值，本轮未现场复核；实跑全量含少数环境相关偶发（如外部引擎 diff 子进程争用）。
 
 ## 5. 相关文档索引
 

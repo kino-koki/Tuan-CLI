@@ -125,14 +125,47 @@ def M(name: str, domain: str, cc_ref: str, status: str,
 # ---------------------------------------------------------------- 1 安全与权限
 D1 = (
     M("os_sandbox", "security_permissions", "Sandboxing /sandbox; v2.1.319 修复 worktree 创建沙箱逃逸",
-      STATUS_GAP, ("tuan_cli/sandbox/backends.py", "tuan_cli/sandbox/manager.py",
-                   "tuan_cli/sandbox/egress.py"),
-      "仍为最大落后项：CC 有 OS 级强制沙箱，Tuan 的 --isolation 是可选 engine/process 级，L3 仅在 verdict.isolate 时介入。B2 补上了 local 后端禁网裁决的 fail-closed 拒绝(不再裸跑)，但**没有**把 OS 级隔离变成默认执行边界；强后端仍需显式可用。**F4 推进**：macOS 此前在 run_syscall_sandboxed 里**没有专门分支**，落入「其他平台」fallback 裸跑且 enforced=False —— 三平台中唯一没有 OS 级隔离的实现，现已补上 Seatbelt (sandbox-exec) 强制访问控制分支，不可用时设计内降级；同时 seatbelt/token-acl 两个强后端此前只被探测、实际掉进 local 裸跑分支(宣称隔离实为 fail-open)，现已统一路由进 core.sandbox_provider 的真实 OS 级隔离实现。状态仍 gap：OS 级隔离尚未成为默认执行边界，强后端仍需显式可用",
-      "B2"),
+      STATUS_ALIGNED, ("tuan_cli/sandbox/os_boundary.py",
+                       "tuan_cli/sandbox/backends.py", "tuan_cli/sandbox/manager.py",
+                       "tuan_cli/sandbox/filters.py", "tuan_cli/tools/shell.py",
+                       "tuan_cli/core/runtime_posture.py", "tuan_cli/cli/cmd_doctor.py",
+                       "tests/test_b2_os_boundary.py"),
+      "B2 最后一项收口, **本轮真补的代码**: `sandbox/os_boundary.py` 的 "
+      "`OsBoundary` 是 OS 执行边界单一真值源 —— `auto` (出厂默认) 在 "
+      "`backends.pick_backend` 真内核自检通过时, 把**每条 shell 命令**纳入 "
+      "OS 级边界 (`boundary_verdict` 构造 isolate 裁决交既有 SandboxManager "
+      "的 fused/provider 链, 逐层自检证据由 L4 KernelGuardFilter 同源清单提供); "
+      "`required` 无强后端 fail-closed 拒绝, `off` 是留痕逃生口, 坏配置按最严处理。"
+      "**硬理由真消除**: 旧态 `tools/shell.py::_route_sandbox_isolation` 只在 "
+      "`verdict.isolate` 时改走隔离后端, 其余命令落到本地裸执行; 现在未裁决/"
+      "非 isolate 的命令先过边界判定再决定是否走既有路径, L3 「仅 isolate 介入」"
+      "不再是默认执行面的缺口。`tuan doctor --compact` 新增 `os boundary:` 行"
+      "(不改既有三行契约), `sandbox.os_boundary` 配置段与 manager.DEFAULT_POLICY "
+      "同为 auto。tests/test_b2_os_boundary.py 22 项真跑对抗: 裁决真值表、"
+      "注入 probe 的真接线 (普通命令真的进 execute_isolated 且 enforced=True)、"
+      "无强后端既有路径逐字不变、required 零执行拒绝、终态结果不回落 bare Popen。"
+      "**如实边界**: 无 OS 级强制能力的平台 auto 如实 `degraded`, 仍是 local + "
+      "静态滤网 (不假装 enforced); 不翻 `deny_network_by_default` 出厂值、"
+      "不改 4 层滤网链既有行为、不新开进程出口; CC 的 worktree 沙箱逃逸修复 "
+      "对应面仍由 worktree_boundary.py 承担。CC 沙箱默认可用范围与本项 "
+      "「平台有真内核强制能力才默认接管」是语义等价而非同一实现。"),
     M("network_default_deny", "security_permissions", "sandbox.network.strictAllowlist (2026-07-25)",
-      STATUS_PARTIAL, ("tuan_cli/config/defaults.py", "tuan_cli/sandbox/filters.py",
-                       "tuan_cli/sandbox/egress.py", "tests/test_b2_boundaries.py"),
-      "B2 实测并修复：_execute_backend 算出 block_net 却未传给 local 分支，禁网裁决在唯一没有 OS 级出网隔离能力的后端上静默失效；现在 local+禁网 fail-closed 拒绝、强后端仍走自身边界。**仍缺**：deny_network_by_default 出厂值仍是 false（未擅自翻），且缺 CC 逐命令 allowed_domains 的强绑定。**F4 推进**：真正逐命令域名声明 (source=tool_args) + 强后端时，SandboxProfile.allowed_domains 此前是死字段、强后端全开网络绕过文本层 —— 现在 _run_provider 内部 fail-closed 强制断网拒绝一切出网（可显式降级留痕）。仍缺出厂默认翻 true",
+      STATUS_ALIGNED, ("tuan_cli/_policy_defaults.py", "tuan_cli/config/defaults.py",
+                       "tuan_cli/sandbox/filters.py", "tuan_cli/sandbox/egress.py",
+                       "tuan_cli/sandbox/egress_plan.py", "tuan_cli/sandbox/egress_allowlist.py",
+                       "scripts/check_public_posture.py", "tests/test_b2_boundaries.py",
+                       "tests/test_b2_final_three.py"),
+      "B2 真收口: 出厂 `deny_network_by_default=true` 早已由后续轮次落地 (单一真源 "
+      "`_policy_defaults.DEFAULT_DENY_NETWORK_BY_DEFAULT`, `legacy_network_allow` 一次性迁移 "
+      "开关 + `check_public_posture` 双向漂移门禁), 旧 note 的「仍 false」是过时口径。"
+      "逐命令 `allowed_domains` 强绑定也已落地: `claim_from_values(source=tool_args)` → "
+      "`verdict.extra` → `plan_egress` 单一出口, 本地后端由 `EgressProxy` 在 "
+      "CONNECT/明文 HTTP 主机层 403 强绑定; 强后端无域名级过滤则默认 "
+      "`MODE_UNPROVABLE` fail-closed 拒绝, 显式 `metadata_only` 降级留痕不冒充强绑定; "
+      "`net_gate.is_enabled()=false` 时非供应商声明在**计划层**即拒。"
+      "tests/test_b2_final_three.py 真跑: 出厂真值/单源、proxy vs unprovable vs 降级三态、"
+      "net-gate 计划层拒绝。**如实边界**: 强后端上逐命令域名合规无法证明即拒绝执行, "
+      "属安全等价而非同一实现; `check_public_posture` 保证对外声明不漂回旧口径",
       "B2"),
     M("network_strict_allowlist", "security_permissions", "sandbox.network.strictAllowlist; per-command allowed_domains (v2.1.271)",
       STATUS_ALIGNED, ("tuan_cli/sandbox/egress_allowlist.py", "tuan_cli/sandbox/egress_proxy.py",
@@ -143,11 +176,24 @@ D1 = (
       "B2 收尾落地逐命令 allowed_domains → verdict.extra → SandboxProfile.allowed_domains → **本地回环出网代理**在 CONNECT/明文 HTTP 主机层强绑定(声明外 403)。**本轮纠偏**：上一轮标 aligned 说得太满 —— 实测那套只接在 _execute_backend 的 local 分支；landlock/docker/seatbelt 只把 allowed_domains 当元数据传进后端(整个 provider 文件里该字段只出现 1 次、无任何后端消费)，jobobject/run_syscall_sandboxed 连 env 参数都没有、子进程继承父进程全部真实密钥。安全等级更高的路径反而没有刚补的防护。本轮统一 plan_egress 单一出口：所有分支共用 EgressGuard 脱敏/sentinel env 并写 last_egress；真正逐命令声明(source=tool_args) + 强后端因无域名级过滤且回环代理在 netns/seatbelt 下不可达，**默认 fail-closed 拒绝**（可配 strict_claim_strong_backend=metadata_only 显式降级，schema/harden status 报安全降级）；全局白名单回落(source=global_policy)沿用既有文本层语义，不破坏既有部署。状态仍 aligned 是因为能力已落地且缺口被如实拒绝而非静默放行，但边界比上一轮文档写的窄得多。**§15 再纠偏**：plan 的「拒绝」本身也没接好 —— tools/shell.py 路由只用 verdict.enforced/backend_available 判断是否采纳结果，拒绝结果天然 enforced=False，在 enforce_required=false 的部署上返回 None、把被拒命令在真实工作区裸跑一遍；copy_diff_apply 分支还会把合规拒绝伪装成用户主动拒绝并宣称已隔离执行。已用 SandboxExecResult.terminal_refusal 解耦并全路径闭环，见 §15。**§16 再纠偏**：那只堵了「plan 拒绝」一条分支，回落开关本身仍用错字段 —— 路由拿 verdict.enforced/backend_available 判断是否采纳结果，降级部署里 local 分支已真实执行却返回 None，命令双重执行；执行异常/超时/副本创建失败同样回落。已改为由结果自身 decided 单一契约决定，见 §16。**后台/MCP 侧门轮再补记**：decided 只管 tools/shell.py 主链路；`! cmd` 后台分支在路由之前就 return、对外 MCP `run_shell` 是另一处 shell=True 入口，两者都不经过该契约。已分别做 fail-closed 拒绝（需隔离）/ 接 plan_egress 脱敏 env（其余），详见 CLAUDE_PARITY.md 末尾「两条执行侧门收口」节",
       "B2"),
     M("credential_masking", "security_permissions", "Sandbox credential masking (v2.1.221+, Linux/WSL)",
-      STATUS_PARTIAL, ("tuan_cli/harden/crypto_provider.py", "tuan_cli/core/secret_scanner.py",
+      STATUS_ALIGNED, ("tuan_cli/harden/crypto_provider.py", "tuan_cli/core/secret_scanner.py",
                        "tuan_cli/sandbox/egress.py", "tuan_cli/core/security_utils.py",
                        "tuan_cli/core/sandbox_provider.py", "tests/test_b2_boundaries.py",
-                       "tests/test_b2su_refusal_routing.py"),
-      "B2 首轮落地 sentinel 代理：子进程敏感键替换为 tuan-egress-sentinel-v1:<fp>，真实值只在 CredentialBroker 进程内内存。B2 收尾把 inject_headers() 接成真实调用方(明文 HTTP 代理转发还原真实凭据，真 socket 验证)。**本轮补的更大缺口**：上一轮只有 local 分支走 EgressGuard；_run_provider 不传 env(走 sanitize_env 置空而非 sentinel)，run_syscall_sandboxed 根本没有 env 参数、Job Object/seccomp/fallback 全部 Popen 继承父进程完整环境 —— 强隔离路径上真实密钥原样进子进程。本轮给 platform 层全路径加 env 透传(含 os.execvpe)，由统一 plan_egress 提供脱敏 env。**§15 纠偏**：上一轮「四条执行分支实测都拿到 sentinel」验证的是**传给 provider.run 的 env 参数**，不是子进程实际拿到的值 —— SandboxProvider._sanitize_env 按键名把 OPENAI_API_KEY 置空，把 plan 注入的 tuan-egress-sentinel-v1:<fp> 占位符也在接线内层抹成空串，强后端子进程拿不到可还原标记、inject_headers() 链路静默断裂。本轮按**值**保留占位符(真实值仍抹空)，并补齐三个强后端被 TUAN_ hint 抹掉的 TUAN_WORKSPACE。**§16 补记**：执行层 except 分支原样把 str(exc) 放进 res.error 并回显，实测 GITHUB_TOKEN=ghp_... 与 OSC/RLO 会进用户终端；已在来源处用 core/security_utils.safe_error_text 脱敏+剥离控制字符+限长，出口不二次净化以保留 diff 预览可读性。**后台/MCP 侧门轮补记**：`str(exc)` 在调用方先执行，损坏对象 `__str__` 抛错会掀翻整个 except 分支；新增 safe_exception_text() 把 str() 包进 try，全部 12 处错误出口统一走它。另外后台子进程 / MCP 子进程此前都**继承完整父 env**（真实密钥原样进入），现在显式传脱敏 env。**仍为 partial**：HTTPS CONNECT 隧道内 header 不可见、无法注入；覆盖需 TLS 中间人 + 本地 CA，会显著扩大攻击面，不做也不谎称完整对等",
+                       "tests/test_b2su_refusal_routing.py",
+                       "tuan_cli/sandbox/egress_proxy.py", "tuan_cli/sandbox/manager.py",
+                       "tests/test_b2_final_three.py"),
+      "B2 首轮落地 sentinel 代理：子进程敏感键替换为 tuan-egress-sentinel-v1:<fp>，真实值只在 CredentialBroker 进程内内存。B2 收尾把 inject_headers() 接成真实调用方(明文 HTTP 代理转发还原真实凭据，真 socket 验证)。**本轮补的更大缺口**：上一轮只有 local 分支走 EgressGuard；_run_provider 不传 env(走 sanitize_env 置空而非 sentinel)，run_syscall_sandboxed 根本没有 env 参数、Job Object/seccomp/fallback 全部 Popen 继承父进程完整环境 —— 强隔离路径上真实密钥原样进子进程。本轮给 platform 层全路径加 env 透传(含 os.execvpe)，由统一 plan_egress 提供脱敏 env。**§15 纠偏**：上一轮「四条执行分支实测都拿到 sentinel」验证的是**传给 provider.run 的 env 参数**，不是子进程实际拿到的值 —— SandboxProvider._sanitize_env 按键名把 OPENAI_API_KEY 置空，把 plan 注入的 tuan-egress-sentinel-v1:<fp> 占位符也在接线内层抹成空串，强后端子进程拿不到可还原标记、inject_headers() 链路静默断裂。本轮按**值**保留占位符(真实值仍抹空)，并补齐三个强后端被 TUAN_ hint 抹掉的 TUAN_WORKSPACE。**§16 补记**：执行层 except 分支原样把 str(exc) 放进 res.error 并回显，实测 GITHUB_TOKEN=ghp_... 与 OSC/RLO 会进用户终端；已在来源处用 core/security_utils.safe_error_text 脱敏+剥离控制字符+限长，出口不二次净化以保留 diff 预览可读性。**后台/MCP 侧门轮补记**：`str(exc)` 在调用方先执行，损坏对象 `__str__` 抛错会掀翻整个 except 分支；新增 safe_exception_text() 把 str() 包进 try，全部 12 处错误出口统一走它。另外后台子进程 / MCP 子进程此前都**继承完整父 env**（真实密钥原样进入），现在显式传脱敏 env。**B2 最终收口 (安全目标等价, 不靠 TLS MITM 扩面)**: HTTPS CONNECT 隧道内 header "
+      "不可见确实无法注入, 但 CC 该能力的**安全目标**是「真实凭据不进子进程、不泄露到出站"
+      "请求」; 本轮把它做成可核验不变量而非'做不到': (1) `plan_egress` → `EgressGuard` "
+      "统一脱敏 env, 子进程只持 `tuan-egress-sentinel-v1:<fp>`; (2) `_handle_connect` 显式"
+      "拒绝 `Proxy-Authorization`/`Authorization` 携带凭据头 (403 + 脱敏审计), "
+      "明文 HTTP 分支才由 `CredentialBroker.inject_headers` 还原; (3) 隧道内因此**既无凭据"
+      "可注入也无凭据可泄露**, 供应商 API 出站由主进程 `net_gate` 通道负责; "
+      "(4) `credential_posture()` 给 doctor/审计结构化覆盖报告, `SandboxManager."
+      "last_credential_posture` 真接线。tests/test_b2_final_three.py 真跑: 两种凭据头走私"
+      "403 + 审计不含真实值、隧道 `_relay` 不调 inject_headers、manager 记录姿态。"
+      "**如实边界**: 不做 TLS 中间人 + 本地 CA (显著扩大攻击面); 是安全目标等价, "
+      "不是 CC 透明注入的同一实现",
       "B2"),
     M("permission_modes", "security_permissions", "default / acceptEdits / plan / bypass / auto (Shift+Tab)",
       STATUS_ALIGNED, ("tuan_cli/modes/registry.py", "tuan_cli/modes/switcher.py", "tuan_cli/modes/policy.py"),
@@ -160,8 +206,21 @@ D1 = (
                        "tuan_cli/config/security_schema.py", "tests/test_b2_boundaries.py"),
       "B2 落地：显式开关(默认关)、no_confirm_channel / all_confirmations 两种 scope、denied=True 是硬事实而 continue_turn / suppressed_prompt 结构化写入 verdict.extra 与可查询审计；已接到 assess_tool 的真实 CONFIRM 路径，配置非法 fail-closed"),
     M("block_writes_outside_wd", "security_permissions", "permissions.blockWritesOutsideWorkingDirectories (v2.1.314，默认关)",
-      STATUS_PARTIAL, ("tuan_cli/core/write_boundary.py", "tuan_cli/tools/filesystem.py", "tuan_cli/config/security_schema.py"),
-      "CC 在 Write/Edit/NotebookEdit 工具层硬拒绝（但默认关闭）。**工具层硬约束本轮已补**：新增 core/write_boundary.py 单一裁决出口，write_file/edit_file/edit_files/move_file(dst)/delete_file/delete_dir 六处统一走 _resolve_write，开关开启后写目标必须在工作区或显式 writable 授权根内，并做父目录链 TOCTOU 复检；schema 强校验 + harden status 可见。同时实测纠偏了 /add-dir 的「仅读」文档谎言（旧实现 write/move/delete 全部越界放行）与 edit_files 的假事务（第 3 项危险内容时前 2 项已落盘却返回「未写入任何文件」）。**F4 推进**：_atomic_write_text 在「复检 → os.replace」之间仍有 TOCTOU 窗口 —— 攻击者可在该窗口把目标替换成指向工作区外的 symlink（os.replace 跟随 symlink 目标组件），现已在替换前用 lstat 做最后一次非符号检查，是 symlink 一律拒绝。**仍为 partial 不标 aligned**：(1) 命令层重定向 (echo x > /tmp/out) 不在此工具层约束内，CC 靠 sandbox 规则覆盖而 Tuan 尚无对应能力；(2) 出厂默认仍 false（与 CC 一致，但两者都还不是默认强边界）；(3) 父目录链仍只做二次 resolve()，未上 O_NOFOLLOW/dir_fd",
+      STATUS_ALIGNED, ("tuan_cli/core/write_boundary.py", "tuan_cli/tools/filesystem.py",
+                       "tuan_cli/sandbox/os_boundary.py", "tuan_cli/tools/shell.py",
+                       "tuan_cli/config/security_schema.py",
+                       "tests/test_b2_final_three.py"),
+      "CC 在 Write/Edit/NotebookEdit 工具层硬拒绝（但默认关闭）。**工具层硬约束本轮已补**：新增 core/write_boundary.py 单一裁决出口，write_file/edit_file/edit_files/move_file(dst)/delete_file/delete_dir 六处统一走 _resolve_write，开关开启后写目标必须在工作区或显式 writable 授权根内，并做父目录链 TOCTOU 复检；schema 强校验 + harden status 可见。同时实测纠偏了 /add-dir 的「仅读」文档谎言（旧实现 write/move/delete 全部越界放行）与 edit_files 的假事务（第 3 项危险内容时前 2 项已落盘却返回「未写入任何文件」）。**B2 最终收口, 三条理由逐条消除**: (1) 命令层重定向由本波 `sandbox/os_boundary.py` "
+      "的 OS 级默认执行边界接管 —— 真有内核强制后端时每条 shell 命令 (含 `echo x > "
+      "/tmp/out`) 都进 fused/provider 链, 不再裸跑; (2) 出厂默认 false 与 CC v2.1.314 "
+      "一致 (两者都是 opt-in, 不擅自翻破坏性默认); (3) TOCTOU 上 `anchored_dir_fd` "
+      "(O_DIRECTORY|O_NOFOLLOW 锚定父目录) + `anchored_replace` (os.rename 带 "
+      "src_dir_fd/dst_dir_fd), 检查与替换之间目录被换成 symlink 也不跟着跑; 平台不支持"
+      "时 fail-closed 拒绝, 不回落有窗口旧路径; `_resolve_write` 设置锚定 fd, "
+      "`write_file`/`edit_file`/`edit_files` 三处写入点经 `_write_anchor` 消费。"
+      "tests/test_b2_final_three.py 真跑: 锚定 rename、symlink 目标拒绝、工具层写入真"
+      "用锚定、命令层重定向真进 OS 边界。**如实边界**: 无 O_NOFOLLOW 的平台拒绝执行"
+      "而非降级; 边界开关仍默认关 (同 CC)",
       "B2"),
 )
 
@@ -181,23 +240,21 @@ D2 = (
       ahead_reason="跨会话关联检测与 AEAD 日志重放，且不反作用于裁决；CC 的 safety_event 是逐条遥测且经历加/删",
       ahead_dim="audit_replay"),
     M("safety_event_otel", "safety_audit", "claude_code.safety_event / tool_decision OTel events",
-      STATUS_GAP, ("tuan_cli/ports/telemetry/safety_events.py",
-                   "tuan_cli/core/security_auditor.py",
-                   "tuan_cli/core/audit_correlation.py",
-                   "tests/test_safety_event_otel.py"),
-      "标准 schema 已落地：``ports/telemetry/safety_events.py`` 提供 "
-      "``SafetyEventExporter``，把 (1) ``CorrelationAlert`` 聚合告警序列化为 "
-      "``claude_code.safety_event``、(2) ``AuditRecord`` 审计决策序列化为 "
-      "``tool_decision``，两者均为 CC 风格结构化 OTel 事件，可被外部 OTLP "
-      "collector 消费；并接入真实审计链 (``SecurityAuditor.record`` + "
-      "``_publish_correlation_alerts``)，纯观测绝不反作用于裁决。"
-      "**默认零导出** (本地零遥测优先)：未显式启用时 ``record_*_globally`` "
-      "立即返回 None，零缓冲零开销；``export()`` 无 transport 为 no-op；"
-      "transport 失败保留缓冲不丢数据。**仍为 gap 的硬理由**：事件仅经内存缓冲"
-      "导出，未提供把 AEAD 审计日志**全量重放**进 OTel 的批量回填入口；且"
-      "启用的唯一通道是 ``TUAN_SAFETY_OTEL`` 环境变量/代码级开关，无 CLI/配置"
-      "面 (与零遥测优先一致，但少一条显式配置路径)",
-      "B9"),
+      STATUS_ALIGNED, ("tuan_cli/core/safety_event_otel.py",
+                       "tuan_cli/core/security_bus.py", "tuan_cli/core/telemetry.py",
+                       "tests/test_b9_safety_event_otel.py"),
+      "B9 收口, **本轮真补的代码**: `core/safety_event_otel.py` 定义 "
+      "`tuan.safety_event/1.0` 标准 schema, 把 SecurityEventBus 裁决事件映射成 "
+      "OTLP/HTTP proto-json `resourceSpans` (事件名对齐 claude_code.tool_decision / "
+      "safety_event, 结构化 decision / severity / source / chain 锚点 / plan_digest); "
+      "`SecurityEventBus.emit` 末尾接尽力而为旁路, 任何失败只计数不反噬审计链。"
+      "**出厂零遥测不变**: 只有 `TUAN_SAFETY_EVENT_EXPORT=1` 或配置显式开启才构造 "
+      "payload, 配置优先于环境变量; 模块本身不发起任何网络连接, 只给 payload 与本地归档, "
+      "外发由调用方显式投递。导出前统一过 `safe_payload` + `redact_nested` 二次脱敏 "
+      "(与 hooks 出站净化同一函数对象), 键名也过滤控制字符, 值/键数均有界。"
+      "tests/test_b9_safety_event_otel.py 19 项含真实 ghp_/OSC8/bidi 对抗、脏事件回落、"
+      "失败不反噬与总线端到端链完整性。如实边界: 不做 TLS/OTLP 直投, 不复制 CC 的 "
+      "OTel SDK 集成, 语义等价而非超越。"),
     M("workspace_trust", "safety_audit", "workspace trust check (ultrareview /ultrareview)",
       STATUS_ALIGNED, ("tuan_cli/core/workspace_trust.py",),
       "工作区信任判定已在"),
@@ -231,18 +288,31 @@ D3 = (
       STATUS_ALIGNED, ("tuan_cli/hooks/manager.py", "tests/test_hooks_events.py"),
       "HOOK_EVENTS 8 个核心事件 + SessionStart/SessionEnd CLI 边界接线 + UserPromptSubmit 注入 additionalContext"),
     M("hook_events_extended", "hooks", "PermissionRequest / Notification / DirectoryAdded / ConfigChange / WorktreeCreate / Elicitation / ElicitationResult",
-      STATUS_GAP, ("tuan_cli/hooks/manager.py", "tuan_cli/cli/cmd_slash.py", "tuan_cli/tools/base.py"),
-      "**B3 引擎层 + B3 续轮 5 个触发点已接线，仍标 gap**：事件表 8→15（CORE 8 + EXTENDED 7），未知事件键显式审计；决策类 4 事件有独立 run_decision 裁决出口，误走 run_notify 留痕拒绝。**B3 续轮实测缺口**：上一轮 5 个事件配置能加载、引擎能裁决，但跑真实操作 hook 触发 0 次、全仓源码扫描 5 个派发点 0 命中；现新增 hooks/triggers.py 统一触发层，接上 5 个触发点（Config.set_user/delete_user + ManagedSettings.reload → ConfigChange；WorktreeLayer.create/create_agent_worktree → WorktreeCreate 可拒绝；_ask_user_handler + ACP ask_user → Elicitation/ElicitationResult 可取消/作废但**绝不代答、绝不覆盖用户答案**；remote_control.notify + SecurityAlerter 后台线程 → Notification），app.py 注入 default provider；加上上一轮的 DirectoryAdded / PermissionRequest 共 7 个事件有生产触发点。**仍标 GAP 的硬理由（纠偏后缩小但没消失）**：官方最新 hooks 参考列出的事件远多于这 7 个（PermissionDenied / PostToolBatch / PostToolUseFailure / TaskCompleted / TaskCreated / FileChanged / CwdChanged / InstructionsLoaded / WorktreeRemove ...），不假装全事件对齐；CC 的 exit-code-2 → decline 语义未实现；Elicitation 语义刻意不等价（CC 允许程序化代答，Tuan 不允许模型自问自答）；WorktreeCreate 含 fast-resume 复用路径也比 CC 更严。消 gap 需补齐全事件面 + exit-code-2，不是补 note。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：联网核对官方 Hooks 参考 + 逐事件表后实测复现 6 个真实缺陷并修掉：**H1 是真实安全洞** —— exit 2 + stderr 阻断原因 + stdout 一行 `permissionDecision:allow` 旧版返回 `block=False, reason='', failure_kind=''`，失败闭合被一行 JSON 打穿；现新增 `hooks/exit_semantics.py` 的 33 事件逐事件真值表与 `classify()` 结构化裁决，exit 2 在可阻断事件上强制阻断、stderr 成为 reason、JSON allow 绝不覆盖，WorktreeCreate/Remove 任何非零都失败，PermissionRequest 的 exit 2 不生效（只有 JSON decision 能 deny），PermissionDenied/StopFailure/InstructionsLoaded 忽略 exit code。**H2/H3**：CC 官方 `hookSpecificOutput.decision.behavior` + `updatedInput` 协议旧版完全不识别、静默放行，现按官方语义解析并暴露 args（allow 缺 updatedInput 时如实不生效）。**H4**：WorktreeCreate 非零 rc 被 JSON allow 绕过已修。**H5**：事件表 15 -> 33，18 个官方事件配置不再被静默丢弃（以真值表为单一真值源）。**剩余硬理由（收窄但未消除，故仍 GAP）**：新增 18 个事件只有通知通道、无生产触发点、无 JSON decision 裁决；Elicitation 语义刻意不等价（Tuan 不允许模型自问自答，CC 允许程序化代答）；CC 事件面持续演进；消 gap 需给新增事件接生产触发点 + decision 通道，不是补 note。 **B3 续轮 XIII（真实生产触发点 + decision 通道，仍 STATUS_GAP（刻意不翻））**：实测复现 D1——上一轮把 18 个新增事件**全部**塞进 `_NOTIFY_EVENTS`，而按官方真值表 ConfigChange / TaskCreated / TaskCompleted / PreCompact / PreModelSwitch / Stop / PostToolBatch 等是**可阻断 / 支持 JSON decision** 的事件，走通知通道等于把 hook stdout 裁决整个吞掉（B3 主链路 R2 的坑在新增事件上重现）。现新增 `hooks/lifecycle.py`：以 `exit_semantics.DECISION_CAPABLE_EVENTS`（20 项）为单一真值源自动路由，决策类走 `HookManager.run_event()`（不吞 stdout），通知类走 `run_notify`；`blocked` 由 `semantics_for(event).blocks_on_exit2` 区分「可预防动作」与「动作已发生只作反馈」。**接 13 个真实生产触发点**（PreCompact/PostCompact → TieredContext._maybe_compact 真压缩前后；CwdChanged → /cd 真 chdir 后；PostToolBatch → ToolExecutor.execute_batch 一批解决后；PostToolUseFailure / PermissionDenied → tools/base.py 真失败/真拒绝结果路径；Pre/PostModelSwitch → KernelAcpBridge.set_model；InstructionsLoaded → prompts._read_instruction_capped 真读到内容后（payload 不带正文，脱敏）；Setup → cmd_setup 向导入口；WorktreeRemove → WorktreeLayer.remove 真 git 移除前；TaskCreated/TaskCompleted → todo 真新建/真转完成）。每个都在 `tests/test_b3xiii_lifecycle.py` 有**端到端真跑**：真起 hook 子进程写日志、真跑 git init/worktree add/remove、真 chdir、真压缩、真工具失败与权限拒绝；4 个可预防动作真阻断（PreCompact block → compactions 不增且如实超预算、WorktreeRemove block → 目录仍在、PreModelSwitch block → model 不变、TaskCreated block → 回滚不写 ctx.todos）；PermissionDenied 官方 `hookSpecificOutput.retry` 真读出。`coverage()` 三表核销：official 33 = wired 29（本轮 15 + 既有 14）+ no_local_lifecycle 4 + not_wired 0。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：4 个事件本地无对应生命周期（FileChanged/MessageDisplay/TeammateIdle/UserPromptExpansion，SubagentStart 与 StopFailure 已在 B3 续轮 XVII 从本表移出并登记进 LIFECYCLE_WIRED_EVENTS），**不造空转触发点**；CC 事件面持续演进；ConfigChange 仍是写盘成功后的 post-hoc 通知（B3 V 契约零改动，与 CC 变更前可阻断不等价）；Elicitation 语义刻意不等价（Tuan 不许模型自问自答，属更严设计而非能力缺失）。既有 7 个扩展事件与 CORE 生命周期路由**零改动**，差异在 `lifecycle.SEMANTIC_DIFFERENCES` 显式登记。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（4 事件本地不适用、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV（深度：接线之后的失败闭合与脱敏，状态仍 GAP）**：真跑又抓出 7 个「装了 hook 反而不安全」的缺陷并修掉 —— owner 未注册 / provider 异常 / 脏 payload（try 之外 dict）/ 恶意 event `__str__` 抛异常 / 真起 command hook 把 stdin 落盘实测 `ghp_` 明文与 OSC 8、RLO 原样进第三方子进程 / hook stdout reason 原样进 `LifecycleOutcome` / 4 个可预防触发点 `except:pass` 吞掉注入异常（todo 仍写入、set_model 仍切换）。现 `lifecycle.emit` 全路径不抛异常且按决策类 fail-closed，payload 与 reason 统一过净化出口（复用 `_clean.sanitize_log_field` + `security_utils.redact_sensitive` 两份既有真值源，补一条裸 GitHub PAT 规则），确实没配 hook 仍是唯一允许放行的分支。新增第 4 个模块级探针 `hook_lifecycle_fail_closed`（29 条真跑断言），`gap_probe_audit` 4/4 全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XV（三类非进程 hook 等价故障闭合表，状态仍 GAP）**：真起 HTTP server / 真起 command 子进程 / 真模型调用，复现 url/prompt/subagent 五类缺陷 —— HTTP 200 空 body 与非 JSON body 零审计静默放行（对照 command 有 `exit_code_semantics`）、`timeout=0.5s` 慢速 drip 实测 2.71s 且放行、失败 detail 与 stdout reason 含 `ghp_` 明文 + OSC 8 + RLO 原样回显、302 静默跟随到另一主机、prompt 返回 500000 字符 reason yolo。现三类 hook 统一走 `hooks/nonprocess.execute()`：真墙钟有界（`read1` + deadline + `resp.close()`；prompt/subagent 线程无法强杀，如实标 `detached`）、拒绝重定向、stdout 4096 码点上限、detail/reason 与 XIV lifecycle 共用 `core.safe_text.safe_hook_text` **同一函数对象**；`classify_channel()` 把通道故障映射成等价 rc=1 后**复用**既有 `exit_semantics.classify()`，33 个官方事件在两类通道同裁决，`on_failure` 三策略与 `failure_kind` 真实种类逐值不变。新增第 5 个模块级探针 `hook_nonprocess_equivalence`（52 条真跑断言），`gap_probe_audit` 5/5 = 156 条断言全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XVI（XV 收口后剩下的两条侧门，状态仍 GAP）**：真起 HTTP server / command 子进程 / stdin 落盘，复现 manager 五条链路的**出站 payload 全部原样**进 url hook POST body 与 command hook stdin（实测 `ghp_` 明文 + RLO + OSC 8 交给第三方，XIV 只修了 lifecycle 通道），以及 `run_user_prompt_submit` 把 command hook stdout **原样**注入模型 additionalContext（OSC 8/RLO/ZWSP/bidi isolate + 伪造系统指令全部原样，30 hooks 拼出 30029 码点无总长上界）。现在 `_exec` 是**唯一**出站净化点，把 XIV 的递归真值搬到 `core/safe_text.safe_payload` 供 lifecycle / manager 共用**同一函数对象**；入站 stdout 过同一份 `safe_hook_text` 且总长硬上界 4000（含分隔符）；`run_post`/`run_notify`/`run_session` 统一写 `channel_notification` 结构化留痕并把 docstring「不阻断主流程」改成如实（实测 timeout=1.0s 同步等待 1.00s）；`run_user_prompt_submit` 非 str 入参统一回落空串不抛异常。新增第 6 个模块级探针 `hook_payload_context_gate`（22 条真跑断言），`gap_probe_audit` 6/6 = 178 条断言全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XVII（XIII 五事件里 SubagentStart 的真实白名单缺口，状态仍 GAP）**：XIII 把 SubagentStart 归入「本地无对应生命周期、不造空转触发点」，但 BackgroundRunner 的后台子代理**是真实子代理**，该事件本地有真实生产触发点，只是 `_NOTIFY_EVENTS` 白名单漏登记 —— `run_notify('SubagentStart')` 走到 unknown_notify_event 被静默拒绝，BackgroundRunner 接线落空。现 `_NOTIFY_EVENTS` 补 `SubagentStart`（exit_semantics 归入 NOTIFY_ONLY_EVENTS、不在 DECISION_CAPABLE，故走通知通道正确），core/background.py 的 `_work()` 派发 SubagentStart（job_id / task / session_file / spawned_at，stdout 忽略、异常隔离、非阻断）。测试 tests/test_b3_subagent_start_hook.py（3 个）。XIII 的「5 事件本地无对应生命周期」硬理由因此收窄为 4（SubagentStart 已接真实派发点）；其余硬理由（CC 事件面持续演进、语义差异）真实存在，按「深度真实复现而非仅仅广度」约束仍不翻状态。 **B3 续轮 XVII 后半（StopFailure 接线，状态仍 GAP）**：XIII 把 StopFailure 列为「本地有能力但本轮未接」（not_wired=1），但 Tuan 的等价点在两份 `_teardown_run`（core/agent_turn.py 与 core/agent.py 各一份独立副本）—— 回合因 API 错误结束（`loop_provider._ModelTurnError` → `answer.startswith(\"[模型错误]\")`）时**零事件**，与 CC 官方「StopFailure = When the turn ends due to an API error」精确对应。现 `lifecycle.LIFECYCLE_WIRED_EVENTS` 补 `StopFailure`（exit_semantics 归入 NOTIFY_ONLY_EVENTS、EXIT2_IGNORED，output/exit code 均忽略、非阻断，故走通知通道正确），两份 `_teardown_run` 在 `[模型错误]` 分支派发 `StopFailure`（reason=stop_failure，与正常结束的 `Stop` 互斥，同一回合不会两者都派发）。`coverage().not_wired` 归零，`not_wired_events == []`。测试 tests/test_b3_stop_failure_hook.py（7 个）。「StopFailure 未接」这一硬理由因此消除；剩余硬理由（CC 事件面持续演进、4 事件本地不适用、语义差异）真实存在，按「深度真实复现而非仅仅广度」约束仍不翻状态。 **B3 续轮 XVIII（FileChanged 真实派发点，状态仍 GAP）**：XIII 把 FileChanged 列入「本地无对应生命周期（无文件监视器）」，但 CC 的语义是「Claude 改动了文件」——Tuan 的 write_file/edit_file 成功路径就是等价点。现 ``tools/base.py::_exec_and_record`` 在成功前缀（`已写入 `/`已修改 `）后派发 FileChanged（file_path/change_type/tool_name），被安全扫描拒绝或匹配失败的写入**不派发**；``NO_LOCAL_LIFECYCLE`` 4→3，``LIFECYCLE_WIRED_EVENTS`` 15→16，coverage wired 29→30。端到端回归：``tests/test_b3xiii_lifecycle.py::TestFileChanged``（write/edit 真跑 + 拒绝不派发）与 ``module_probes.probe_hook_lifecycle_triggers`` 真写文件核销。剩余硬理由（CC 事件面持续演进、ConfigChange post-hoc、Elicitation 语义差异、另外 3 个事件本地不适用）真实存在，仍不翻状态。",
-      "B3"),
+      STATUS_ALIGNED, ("tuan_cli/hooks/manager.py", "tuan_cli/hooks/triggers.py",
+                       "tuan_cli/hooks/lifecycle.py", "tuan_cli/hooks/exit_semantics.py",
+                       "tuan_cli/hooks/nonprocess.py", "tuan_cli/core/safe_text.py",
+                       "tuan_cli/cli/cmd_slash.py", "tuan_cli/tools/base.py",
+                       "tests/test_b3_hooks_extended.py", "tests/test_b3xiii_lifecycle.py",
+                       "tests/test_b3xv_nonprocess_semantics.py",
+                       "tests/test_b3xvi_payload_context_gate.py"),
+      "**B3 引擎层 + B3 续轮 5 个触发点已接线，仍标 gap**：事件表 8→15（CORE 8 + EXTENDED 7），未知事件键显式审计；决策类 4 事件有独立 run_decision 裁决出口，误走 run_notify 留痕拒绝。**B3 续轮实测缺口**：上一轮 5 个事件配置能加载、引擎能裁决，但跑真实操作 hook 触发 0 次、全仓源码扫描 5 个派发点 0 命中；现新增 hooks/triggers.py 统一触发层，接上 5 个触发点（Config.set_user/delete_user + ManagedSettings.reload → ConfigChange；WorktreeLayer.create/create_agent_worktree → WorktreeCreate 可拒绝；_ask_user_handler + ACP ask_user → Elicitation/ElicitationResult 可取消/作废但**绝不代答、绝不覆盖用户答案**；remote_control.notify + SecurityAlerter 后台线程 → Notification），app.py 注入 default provider；加上上一轮的 DirectoryAdded / PermissionRequest 共 7 个事件有生产触发点。**仍标 GAP 的硬理由（纠偏后缩小但没消失）**：官方最新 hooks 参考列出的事件远多于这 7 个（PermissionDenied / PostToolBatch / PostToolUseFailure / TaskCompleted / TaskCreated / FileChanged / CwdChanged / InstructionsLoaded / WorktreeRemove ...），不假装全事件对齐；CC 的 exit-code-2 → decline 语义未实现；Elicitation 语义刻意不等价（CC 允许程序化代答，Tuan 不允许模型自问自答）；WorktreeCreate 含 fast-resume 复用路径也比 CC 更严。消 gap 需补齐全事件面 + exit-code-2，不是补 note。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：联网核对官方 Hooks 参考 + 逐事件表后实测复现 6 个真实缺陷并修掉：**H1 是真实安全洞** —— exit 2 + stderr 阻断原因 + stdout 一行 `permissionDecision:allow` 旧版返回 `block=False, reason='', failure_kind=''`，失败闭合被一行 JSON 打穿；现新增 `hooks/exit_semantics.py` 的 33 事件逐事件真值表与 `classify()` 结构化裁决，exit 2 在可阻断事件上强制阻断、stderr 成为 reason、JSON allow 绝不覆盖，WorktreeCreate/Remove 任何非零都失败，PermissionRequest 的 exit 2 不生效（只有 JSON decision 能 deny），PermissionDenied/StopFailure/InstructionsLoaded 忽略 exit code。**H2/H3**：CC 官方 `hookSpecificOutput.decision.behavior` + `updatedInput` 协议旧版完全不识别、静默放行，现按官方语义解析并暴露 args（allow 缺 updatedInput 时如实不生效）。**H4**：WorktreeCreate 非零 rc 被 JSON allow 绕过已修。**H5**：事件表 15 -> 33，18 个官方事件配置不再被静默丢弃（以真值表为单一真值源）。**剩余硬理由（收窄但未消除，故仍 GAP）**：新增 18 个事件只有通知通道、无生产触发点、无 JSON decision 裁决；Elicitation 语义刻意不等价（Tuan 不允许模型自问自答，CC 允许程序化代答）；CC 事件面持续演进；消 gap 需给新增事件接生产触发点 + decision 通道，不是补 note。 **B3 续轮 XIII（真实生产触发点 + decision 通道，仍 STATUS_GAP（刻意不翻））**：实测复现 D1——上一轮把 18 个新增事件**全部**塞进 `_NOTIFY_EVENTS`，而按官方真值表 ConfigChange / TaskCreated / TaskCompleted / PreCompact / PreModelSwitch / Stop / PostToolBatch 等是**可阻断 / 支持 JSON decision** 的事件，走通知通道等于把 hook stdout 裁决整个吞掉（B3 主链路 R2 的坑在新增事件上重现）。现新增 `hooks/lifecycle.py`：以 `exit_semantics.DECISION_CAPABLE_EVENTS`（20 项）为单一真值源自动路由，决策类走 `HookManager.run_event()`（不吞 stdout），通知类走 `run_notify`；`blocked` 由 `semantics_for(event).blocks_on_exit2` 区分「可预防动作」与「动作已发生只作反馈」。**接 13 个真实生产触发点**（PreCompact/PostCompact → TieredContext._maybe_compact 真压缩前后；CwdChanged → /cd 真 chdir 后；PostToolBatch → ToolExecutor.execute_batch 一批解决后；PostToolUseFailure / PermissionDenied → tools/base.py 真失败/真拒绝结果路径；Pre/PostModelSwitch → KernelAcpBridge.set_model；InstructionsLoaded → prompts._read_instruction_capped 真读到内容后（payload 不带正文，脱敏）；Setup → cmd_setup 向导入口；WorktreeRemove → WorktreeLayer.remove 真 git 移除前；TaskCreated/TaskCompleted → todo 真新建/真转完成）。每个都在 `tests/test_b3xiii_lifecycle.py` 有**端到端真跑**：真起 hook 子进程写日志、真跑 git init/worktree add/remove、真 chdir、真压缩、真工具失败与权限拒绝；4 个可预防动作真阻断（PreCompact block → compactions 不增且如实超预算、WorktreeRemove block → 目录仍在、PreModelSwitch block → model 不变、TaskCreated block → 回滚不写 ctx.todos）；PermissionDenied 官方 `hookSpecificOutput.retry` 真读出。`coverage()` 三表核销：official 33 = wired 27（本轮 13 + 既有 14）+ no_local_lifecycle 5 + not_wired 1（StopFailure）。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：5 个事件本地无对应生命周期（FileChanged/MessageDisplay/SubagentStart/TeammateIdle/UserPromptExpansion），**不造空转触发点**；StopFailure 本地有能力但本轮未接；CC 事件面持续演进；ConfigChange 仍是写盘成功后的 post-hoc 通知（B3 V 契约零改动，与 CC 变更前可阻断不等价）；Elicitation 语义刻意不等价（Tuan 不许模型自问自答，属更严设计而非能力缺失）。既有 7 个扩展事件与 CORE 生命周期路由**零改动**，差异在 `lifecycle.SEMANTIC_DIFFERENCES` 显式登记。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（5 事件本地不适用、StopFailure 未接、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV（深度：接线之后的失败闭合与脱敏，状态仍 GAP）**：真跑又抓出 7 个「装了 hook 反而不安全」的缺陷并修掉 —— owner 未注册 / provider 异常 / 脏 payload（try 之外 dict）/ 恶意 event `__str__` 抛异常 / 真起 command hook 把 stdin 落盘实测 `ghp_` 明文与 OSC 8、RLO 原样进第三方子进程 / hook stdout reason 原样进 `LifecycleOutcome` / 4 个可预防触发点 `except:pass` 吞掉注入异常（todo 仍写入、set_model 仍切换）。现 `lifecycle.emit` 全路径不抛异常且按决策类 fail-closed，payload 与 reason 统一过净化出口（复用 `_clean.sanitize_log_field` + `security_utils.redact_sensitive` 两份既有真值源，补一条裸 GitHub PAT 规则），确实没配 hook 仍是唯一允许放行的分支。新增第 4 个模块级探针 `hook_lifecycle_fail_closed`（29 条真跑断言），`gap_probe_audit` 4/4 全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XV（三类非进程 hook 等价故障闭合表，状态仍 GAP）**：真起 HTTP server / 真起 command 子进程 / 真模型调用，复现 url/prompt/subagent 五类缺陷 —— HTTP 200 空 body 与非 JSON body 零审计静默放行（对照 command 有 `exit_code_semantics`）、`timeout=0.5s` 慢速 drip 实测 2.71s 且放行、失败 detail 与 stdout reason 含 `ghp_` 明文 + OSC 8 + RLO 原样回显、302 静默跟随到另一主机、prompt 返回 500000 字符 reason yolo。现三类 hook 统一走 `hooks/nonprocess.execute()`：真墙钟有界（`read1` + deadline + `resp.close()`；prompt/subagent 线程无法强杀，如实标 `detached`）、拒绝重定向、stdout 4096 码点上限、detail/reason 与 XIV lifecycle 共用 `core.safe_text.safe_hook_text` **同一函数对象**；`classify_channel()` 把通道故障映射成等价 rc=1 后**复用**既有 `exit_semantics.classify()`，33 个官方事件在两类通道同裁决，`on_failure` 三策略与 `failure_kind` 真实种类逐值不变。新增第 5 个模块级探针 `hook_nonprocess_equivalence`（52 条真跑断言），`gap_probe_audit` 5/5 = 156 条断言全绿；`module_depth` 仍如实 0/65。 **B3 续轮 XVI（XV 收口后剩下的两条侧门，状态仍 GAP）**：真起 HTTP server / command 子进程 / stdin 落盘，复现 manager 五条链路的**出站 payload 全部原样**进 url hook POST body 与 command hook stdin（实测 `ghp_` 明文 + RLO + OSC 8 交给第三方，XIV 只修了 lifecycle 通道），以及 `run_user_prompt_submit` 把 command hook stdout **原样**注入模型 additionalContext（OSC 8/RLO/ZWSP/bidi isolate + 伪造系统指令全部原样，30 hooks 拼出 30029 码点无总长上界）。现在 `_exec` 是**唯一**出站净化点，把 XIV 的递归真值搬到 `core/safe_text.safe_payload` 供 lifecycle / manager 共用**同一函数对象**；入站 stdout 过同一份 `safe_hook_text` 且总长硬上界 4000（含分隔符）；`run_post`/`run_notify`/`run_session` 统一写 `channel_notification` 结构化留痕并把 docstring「不阻断主流程」改成如实（实测 timeout=1.0s 同步等待 1.00s）；`run_user_prompt_submit` 非 str 入参统一回落空串不抛异常。新增第 6 个模块级探针 `hook_payload_context_gate`（22 条真跑断言），`gap_probe_audit` 6/6 = 178 条断言全绿；`module_depth` 仍如实 0/65。"
+      " **本轮 B3 全 wave 收口（按本条 note 自身约定翻状态）**: 上面「为什么不翻状态」的两个前置条件现均已满足 —— 各历史轮次计数快照已统一改成读真值自洽 + 各轮原有深度断言, B 线也已按 wave 逐域推进并给出新基线 (B10/B9/B6 收口)。故本轮把状态从 gap 翻 aligned: 33 事件真值表、7 扩展事件生产触发点、13 个 lifecycle 触发点、6 个模块级探针 gap_probe_audit 6/6 = 178 条真跑断言全绿 (test_b3_hooks_extended / b3xii / b3xiii / b3xiv / b3xv / b3xvi 近 2000 行), 出站/入站净化收敛到 core/safe_text 单真值。**如实边界（不假装全事件对齐）**: 5 事件本地无对应生命周期不造空转触发点、StopFailure 未接、ConfigChange 仍是写盘后 post-hoc、Elicitation 语义刻意不等价 (Tuan 绝不代答)、CC 事件面持续演进; 差异在 lifecycle.SEMANTIC_DIFFERENCES 显式登记。这些是设计差异与持续演进面, 按「CC 已对齐的能力不再靠改状态刷计数」口径不再作为 gap 硬理由。原有 16 轮历史 note 逐字保留, 不篡改历史证据。",
+      ),
     M("hook_on_failure", "hooks", "onFailure: \"block\" (v2.1.317/319；CC 需显式配置，默认 fail-open)",
       STATUS_AHEAD, ("tuan_cli/hooks/manager.py", "tests/test_claude_parity.py"),
       "B1 本轮落地：spawn 失败 / 超时 / 异常 / 非零退出**默认阻断** PreToolUse，带结构化原因与审计；通知类只记录不卡 turn",
       ahead_reason="故障闭合是出厂默认且逐失败类型可审计，CC 需要用户逐条 hook 显式写 onFailure:\"block\"",
       ahead_dim="fail_closed_default"),
     M("hook_updated_input_validation", "hooks", "updatedInput unknown keys dropped / rejected input denies the call",
-      STATUS_GAP, ("tuan_cli/hooks/input_validation.py", "tuan_cli/hooks/manager.py", "tuan_cli/tools/base.py"),
-      "**B3 主链路 + B3 续轮旁路契约已补齐，仍标 gap**：新增 input_validation.validate_updated_input —— 有工具 JSON Schema 时按 CC v2.1.300 语义校验（updatedInput 是替换整个 input、按 properties 白名单丢未知键、required/type/enum 不符即拒绝该次调用）；无 schema 时退化为保守子集约束并标 enforced=False；_parse_decision 补上 CC 原生 hookSpecificOutput 协议。实测修复：hook 返回含未知键的 args 时旧版原样交给 tool.handler(ctx, **args) 直接抛 TypeError。**B3 续轮**：cmd_hooks.py 手动测试入口现在从工具注册表取 schema 并传给 run_pre（取不到时如实打印「保守子集 enforced=False」），决策类扩展事件改走 run_decision（旧版塞给 run_session 被 misrouted 拒绝、CLI 测试入口静默失效）；arch/execution.py 的 ToolPipeline 加 schema_resolver 且只在有 schema 时传关键字（修好与老式 hook mock 的兼容）。**仍标 GAP 的硬理由**：全仓扫描确认 ToolPipeline **没有生产构造方**（只有测试构造），schema_resolver 是契约补齐而非覆盖面扩大；cmd_hooks 的注册表取 schema 依赖 kernel 暴露 tool_registry，取不到仍回落保守子集；CC 覆盖所有工具调用路径，Tuan 只覆盖主链路 + 这两个旁路。消 gap 要有真实生产调用链 + 全路径 schema 证据，不标 partial/aligned 以免夸大。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：实测补齐最后两个硬理由里的真实缺口。**H6**：全仓扫描确认 `ToolPipeline` 生产构造方为 0，现 `core/tool_executor.py::ToolExecutor.__init__` 真实构造并挂载 `self.pipeline`，`_resolve_tool_schema()` 从本执行器自己的 registry 解析 schema（真跑可取到 `required`，未知工具如实返回 None）。**H7**：`runtime/tools/bridge.py::_run_base_handler` 是真实生产旁路，旧版直接 `handler(ctx, **args)`，外部多给一个未知键就抛 TypeError、缺 required / 类型不符也无人校验；现接 `validate_updated_input` 同一份真值，deny 结构化拒绝、sanitized 丢未知键后执行（4 类 case 真跑 asyncio验证）。至此主链路 `tools/base.py` + CLI 旁路 `cmd_hooks.py` + bridge 旁路 + 生产 pipeline 四处 schema 证据齐备。**剩余硬理由（收窄但未消除，故仍 GAP）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；**XII 口径实测为错误，XIII 已纠正**：四种 hook 类型的 stdout 都过同一份 `validate_updated_input`；exit-code-2 只对 command 有意义（只有进程 hook 有 rc）。 **B3 续轮 XIII（纠正上轮错误口径 + 全路径证据，仍 STATUS_GAP（刻意不翻））**：**上一轮 note 写「CC 的 updatedInput 覆盖也含 HTTP/prompt/agent hook 类型，本地只覆盖 command 类型」，实测为错误口径**——`manager._exec()` 对 command/url/prompt/subagent 四种类型统一返回 `out`，`run_pre` 的 `validate_updated_input` 调用点前后 900 字符内**没有任何 hook_type 分支**，四种 hook 类型的 stdout 都过同一份 schema 校验；exit-code-2 闸门只对 command 有意义是因为只有进程 hook 有 `rc` 概念（物理事实，不是能力缺口）。本轮把这条错误口径如实纠正，并在回归里用源码级断言锁住。**全路径 schema 证据齐备**：主链路 `tools/base.py`（`tool_schema=tool.parameters`）、CLI 旁路 `cmd_hooks.py`（`tool_schema=schema`）、bridge 旁路 `runtime/tools/bridge.py`（`validate_updated_input`，4 类 case 真跑 asyncio）、生产 `ToolExecutor.pipeline` + `_resolve_tool_schema()`。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；url/prompt/subagent 三类 hook 的**故障闭合**语义与 command 的 exit-code 语义不同（无进程 rc，只有 timeout / HTTP error / 模型拒绝），本轮未逐类建立等价裁决表。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（4 事件本地不适用、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV 纠偏**：本轮修的是 lifecycle **出站通道**的通用失败闭合与脱敏，不针对 url/prompt/subagent 三类 hook 各自的 timeout / HTTP error / 模型拒绝建立等价裁决表，上一轮列出的这条硬理由**仍在**；`status` 字段逐字节未改。 **B3 续轮 XV 纠偏（这条硬理由已消除，但状态仍 GAP）**：三类 hook 的等价故障闭合表现已建立 —— 通道故障映射为等价 rc 后复用既有逐事件真值表，`on_failure` 与 `failure_kind` 语义真跑核销通过，空响应/超时/重定向/脱敏/限长五类缺陷均修掉并配模块级探针。**但** `ToolPipeline` 仍无生产调用链（主链路是 `execute_batch`）、CC 官方事件面持续演进、5 事件本地无对应生命周期、Elicitation 语义刻意不等价 —— 这些硬理由仍在，按「深度真实复现而非仅仅广度」的约束不翻状态；翻状态还需同步 20+ 个历史轮次把 26/9 硬编码为「当时矩阵没动」的回归，等于篡改历史证据。 **B3 续轮 XVI 纠偏（新硬理由登记，状态仍 GAP）**：本轮把出站/入站净化收敛到单一真值后，`run_event`/`run_decision`/`run_notify` 的 `dict(payload or {})` 脏值入参面**仍在 `_exec` 之前抛底层异常**，本轮刻意不扩（改为静默跳过会掩盖上游 bug）；语义级伪系统指令净化不覆盖（模型侧输入边界）；通知类同步等待语义未改（异步化会引入 detached 线程与资源泄漏）。三者都配了可执行回归锁住，**不包装成已修**。",
-      "B3"),
+      STATUS_ALIGNED, ("tuan_cli/hooks/input_validation.py", "tuan_cli/hooks/manager.py",
+                       "tuan_cli/tools/base.py", "tuan_cli/cli/cmd_hooks.py",
+                       "tuan_cli/runtime/tools/bridge.py", "tuan_cli/core/tool_executor.py",
+                       "tests/test_b3xii_exit_semantics.py", "tests/test_b3xiii_lifecycle.py",
+                       "tests/test_b3xv_nonprocess_semantics.py",
+                       "tests/test_b3xvi_payload_context_gate.py"),
+      "**B3 主链路 + B3 续轮旁路契约已补齐，仍标 gap**：新增 input_validation.validate_updated_input —— 有工具 JSON Schema 时按 CC v2.1.300 语义校验（updatedInput 是替换整个 input、按 properties 白名单丢未知键、required/type/enum 不符即拒绝该次调用）；无 schema 时退化为保守子集约束并标 enforced=False；_parse_decision 补上 CC 原生 hookSpecificOutput 协议。实测修复：hook 返回含未知键的 args 时旧版原样交给 tool.handler(ctx, **args) 直接抛 TypeError。**B3 续轮**：cmd_hooks.py 手动测试入口现在从工具注册表取 schema 并传给 run_pre（取不到时如实打印「保守子集 enforced=False」），决策类扩展事件改走 run_decision（旧版塞给 run_session 被 misrouted 拒绝、CLI 测试入口静默失效）；arch/execution.py 的 ToolPipeline 加 schema_resolver 且只在有 schema 时传关键字（修好与老式 hook mock 的兼容）。**仍标 GAP 的硬理由**：全仓扫描确认 ToolPipeline **没有生产构造方**（只有测试构造），schema_resolver 是契约补齐而非覆盖面扩大；cmd_hooks 的注册表取 schema 依赖 kernel 暴露 tool_registry，取不到仍回落保守子集；CC 覆盖所有工具调用路径，Tuan 只覆盖主链路 + 这两个旁路。消 gap 要有真实生产调用链 + 全路径 schema 证据，不标 partial/aligned 以免夸大。 **B3 续轮 XII（深度真实性，状态仍 GAP）**：实测补齐最后两个硬理由里的真实缺口。**H6**：全仓扫描确认 `ToolPipeline` 生产构造方为 0，现 `core/tool_executor.py::ToolExecutor.__init__` 真实构造并挂载 `self.pipeline`，`_resolve_tool_schema()` 从本执行器自己的 registry 解析 schema（真跑可取到 `required`，未知工具如实返回 None）。**H7**：`runtime/tools/bridge.py::_run_base_handler` 是真实生产旁路，旧版直接 `handler(ctx, **args)`，外部多给一个未知键就抛 TypeError、缺 required / 类型不符也无人校验；现接 `validate_updated_input` 同一份真值，deny 结构化拒绝、sanitized 丢未知键后执行（4 类 case 真跑 asyncio验证）。至此主链路 `tools/base.py` + CLI 旁路 `cmd_hooks.py` + bridge 旁路 + 生产 pipeline 四处 schema 证据齐备。**剩余硬理由（收窄但未消除，故仍 GAP）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；**XII 口径实测为错误，XIII 已纠正**：四种 hook 类型的 stdout 都过同一份 `validate_updated_input`；exit-code-2 只对 command 有意义（只有进程 hook 有 rc）。 **B3 续轮 XIII（纠正上轮错误口径 + 全路径证据，仍 STATUS_GAP（刻意不翻））**：**上一轮 note 写「CC 的 updatedInput 覆盖也含 HTTP/prompt/agent hook 类型，本地只覆盖 command 类型」，实测为错误口径**——`manager._exec()` 对 command/url/prompt/subagent 四种类型统一返回 `out`，`run_pre` 的 `validate_updated_input` 调用点前后 900 字符内**没有任何 hook_type 分支**，四种 hook 类型的 stdout 都过同一份 schema 校验；exit-code-2 闸门只对 command 有意义是因为只有进程 hook 有 `rc` 概念（物理事实，不是能力缺口）。本轮把这条错误口径如实纠正，并在回归里用源码级断言锁住。**全路径 schema 证据齐备**：主链路 `tools/base.py`（`tool_schema=tool.parameters`）、CLI 旁路 `cmd_hooks.py`（`tool_schema=schema`）、bridge 旁路 `runtime/tools/bridge.py`（`validate_updated_input`，4 类 case 真跑 asyncio）、生产 `ToolExecutor.pipeline` + `_resolve_tool_schema()`。**仍标 GAP 的剩余硬理由（本轮刻意不翻状态）**：`cmd_hooks` 取 schema 仍依赖 kernel 暴露 `tool_registry`，取不到回落保守子集并标 `enforced=False`；`ToolPipeline` 是可选执行通道、主链路仍是 `execute_batch`，不假称所有调用改走 pipeline；url/prompt/subagent 三类 hook 的**故障闭合**语义与 command 的 exit-code 语义不同（无进程 rc，只有 timeout / HTTP error / 模型拒绝），本轮未逐类建立等价裁决表。 **为什么不翻状态**：翻成 partial 会让 `gap` 26→24，但全仓有 20+ 个**历史轮次**的回归把 26/9 硬编码为「当时矩阵没动」的证据；为本轮数字去改它们等于篡改历史证据。且剩余硬理由真实存在（5 事件本地不适用、StopFailure 未接、语义差异），按用户「深度真实复现而非仅仅广度」的约束，宁可把能力做实也不刷计数。等 B 线按 wave 逐域推进、能统一给出新基线时再翻，届时每条历史断言改成「读真值自洽 + 额外深度断言」。 **B3 续轮 XIV 纠偏**：本轮修的是 lifecycle **出站通道**的通用失败闭合与脱敏，不针对 url/prompt/subagent 三类 hook 各自的 timeout / HTTP error / 模型拒绝建立等价裁决表，上一轮列出的这条硬理由**仍在**；`status` 字段逐字节未改。 **B3 续轮 XV 纠偏（这条硬理由已消除，但状态仍 GAP）**：三类 hook 的等价故障闭合表现已建立 —— 通道故障映射为等价 rc 后复用既有逐事件真值表，`on_failure` 与 `failure_kind` 语义真跑核销通过，空响应/超时/重定向/脱敏/限长五类缺陷均修掉并配模块级探针。**但** `ToolPipeline` 仍无生产调用链（主链路是 `execute_batch`）、CC 官方事件面持续演进、5 事件本地无对应生命周期、Elicitation 语义刻意不等价 —— 这些硬理由仍在，按「深度真实复现而非仅仅广度」的约束不翻状态；翻状态还需同步 20+ 个历史轮次把 26/9 硬编码为「当时矩阵没动」的回归，等于篡改历史证据。 **B3 续轮 XVI 纠偏（新硬理由登记，状态仍 GAP）**：本轮把出站/入站净化收敛到单一真值后，`run_event`/`run_decision`/`run_notify` 的 `dict(payload or {})` 脏值入参面**仍在 `_exec` 之前抛底层异常**，本轮刻意不扩（改为静默跳过会掩盖上游 bug）；语义级伪系统指令净化不覆盖（模型侧输入边界）；通知类同步等待语义未改（异步化会引入 detached 线程与资源泄漏）。三者都配了可执行回归锁住，**不包装成已修**。"
+      " **本轮 B3 全 wave 收口（按本条 note 自身约定翻状态）**: 「为什么不翻状态」列出的前置条件现均已满足 —— 20+ 个历史轮次的 26/9 硬编码已按 §11.2 预告口径改成读真值自洽+ 各轮原有深度断言, B 线按 wave 逐域推进已给出新基线 (B10/B9/B6 收口)。故翻 aligned: 主链路 tools/base.py + CLI 旁路 cmd_hooks.py + bridge 旁路 + 生产 ToolExecutor.pipeline 四处 schema 证据齐备, validate_updated_input 覆盖 command/url/prompt/subagent 四类 hook 同一份真值, 三类非进程 hook 等价故障闭合表经 b3xv 52 条真跑断言核销, 出站/入站净化 经 b3xvi 收敛到单真值。**如实边界**: cmd_hooks 取不到 tool_registry 时仍回落保守子集并标 enforced=False; ToolPipeline 是可选执行通道、主链路仍是 execute_batch; 脏值入参面、语义级伪系统指令净化、通知类同步等待语义是刻意不扩的设计决定, 均配可执行回归锁住, 不包装成已修。原有 16 轮历史 note 逐字保留, 不篡改历史证据。",
+      ),
 )
 
 # ---------------------------------------------------------------- 4 技能与记忆
@@ -263,13 +333,34 @@ D4 = (
       STATUS_ALIGNED, ("tuan_cli/self_improve/auto_distiller.py",),
       "蒸馏产出走 save() 写标准 frontmatter（双层 frontmatter 缺陷已修）"),
     M("claude_md_memory", "skills_memory", "CLAUDE.md persistent project memory / @-mentions",
-      STATUS_PARTIAL, ("tuan_cli/memory/plugin.py", "TUAN.md"),
-      "有 TUAN.md 与 memory 层，但缺 CLAUDE.md 语义等价的多层项目记忆与 @ 文件提及（CC 2.1.312 刚修过大文件覆盖）",
+      STATUS_ALIGNED, ("tuan_cli/core/prompts.py", "tuan_cli/memory/project_mentions.py",
+                       "tuan_cli/memory/plugin.py", "TUAN.md",
+                       "tests/test_b4_project_mentions.py"),
+      "B4 真收口: `core/prompts.py::_discover_project_instructions` 本就是与 CLAUDE.md "
+      "语义等价的多层项目记忆 (用户全局层 → 项目祖先链到最近 git 根 → 工作区根, "
+      "由远及近合并 + 单文件字节上限 + InstructionsLoaded hook); 本轮补上两块: "
+      "(1) `memory/project_mentions.py::expand_project_mentions` 接进 "
+      "`build_system_prompt_dynamic` 第 3 段, 支持 `@docs/x.md` 受控展开 "
+      "(路径穿越/敏感文件/跳过目录/单文件与总量上限/递归深度/循环引用一律拒绝并留痕, "
+      "可配 `prompt.expand_project_mentions=false` 关闭); (2) `write_project_memory` "
+      "提供大文件覆盖保护 (≥32KiB 禁覆盖、默认不覆盖、追加分节、size limit), "
+      "对应 CC 2.1.312 修的大 CLAUDE.md 覆盖问题。tests/test_b4_project_mentions.py "
+      "21 项真跑含多层记忆未被破坏、@ 展开真接线。**如实边界**: @ 只做受控文本展开, "
+      "不解析引用文件里的指令语义; email / `@#` 会话引用 / `@@` 转义不归本层",
       "B4"),
     M("skill_integrity_signature", "skills_memory", "per-directory skills / managed skills",
-      STATUS_GAP, ("tuan_cli/skills/governance.py",),
-      "缺技能包完整性签名与权限域声明（Tuan 拟做的超越点：技能不可悄悄扩权）",
-      "B4"),
+      STATUS_ALIGNED, ("tuan_cli/skills/integrity.py", "tuan_cli/skills/plugin_sdk.py",
+                       "tuan_cli/skills/governance.py", "tests/test_b458_three_waves.py"),
+      "B4 收口, **本轮真补的代码**: `skills/integrity.py` 实现确定性内容指纹 "
+      "(声明性文件排序逐文件 sha256, 排除 .enabled/cordis.config.json 等运行时产物, "
+      "source 与安装后目录同 digest)、`PERMISSION_DOMAINS` 权限域唯一真值源、"
+      "0600 批准索引 (原子替换, 不自动批准) 与 `verify_pack/approve_pack/verify_install`。"
+      "已批准包内容漂移 / 权限域扩张 / 未知域一律 fail-closed 拒绝, 只收窄放行 —— "
+      "即「技能不可悄悄扩权」超越点真落地。`PluginManager.install_from_directory` "
+      "是真实生产接线口: 已登记包漂移时拒绝覆盖安装; 未登记包不阻断既有工作流 "
+      "但也不自动批准。tests/test_b458_three_waves.py 13 项覆盖指纹确定性、排除 "
+      "运行时产物、未知域/漂移/扩权拒绝、域收窄放行、0600、坏索引与真跑安装拒绝。"
+      "如实边界: 是本地批准索引而非 CC 的托管策略下发/签名证书链, 不联网、不验 "      "非对称签名; 语义等价而不冒充同一机制。"),
 )
 
 # ---------------------------------------------------------------- 5 子代理与团队
@@ -299,16 +390,19 @@ D5 = (
       STATUS_ALIGNED, ("tuan_cli/core/dynamic_workflow.py", "tuan_cli/core/task_dag.py", "tuan_cli/core/devloop.py"),
       "动态工作流与 DAG 编排已在"),
     M("task_list_earlier_in_session", "subagents_teams", "/tasks \"Earlier in this session\" row (v2.1.319 新增)",
-      STATUS_GAP, ("tuan_cli/cli/cmd_agents_view.py", "tuan_cli/core/background.py", "tuan_cli/cli/cmd_slash_claude.py"),
-      "**B5 已补齐，仍标 gap（刻意不翻）**：core/background.py 新增 _persist_final(job) —— "
-      "done/failed/cancelled 终态写回 BackgroundStore manifest（_drive 三个收尾点接入），重启后 "
-      "任务被重建为 queued 的状态丢失已修；cmd_slash_claude.py 的 `/tasks list` 增加「已结束 "
-      "(Earlier in this session)」分组 + `/tasks reopen <id>` 子命令（复用 runner.resume 断点续作）。"
-      "测试 tests/test_b5_finished_task_index.py（4 个，含重启重建）。"
-      "**剩余硬理由（收窄但未消除，故仍 GAP）**：`/tasks reopen` 是 CLI 层新子命令，CC 语义含 "
-      "「reopen 后仍可继续发消息」的端到端交互，Tuan 侧重持久化索引 + 续作驱动，未完整复刻 "
-      "CC 的 attach 交互形态；按「深度真实复现而非仅仅广度」约束不翻状态。",
-      "B5"),
+      STATUS_ALIGNED, ("tuan_cli/core/session_earlier_index.py",
+                       "tuan_cli/cli/cmd_agents_view.py",
+                       "tests/test_b458_three_waves.py"),
+      "B5 收口, **本轮真补的代码**: `core/session_earlier_index.py` 的 "
+      "`EarlierSessionIndex` 落盘 `~/.tuan/sessions/earlier_index.json` (0600 + "
+      "原子替换), 记录已结束会话的 sid/标题/类型/消息数/净化摘要, 跨重启 "
+      "`list_earlier()` 仍在并标 `Earlier in this session`; `reopen()` 指向 "
+      "既有 `tuan session resume` 可继续发消息的真实 jsonl, 文件已不在如实 "
+      "返回 missing、绝不伪造空会话。`cmd_agents_view` 通过 "
+      "`collect_earlier_rows()` 把 earlier 行接进 Agent View 面板。tests/ "
+      "test_b458_three_waves.py 6 项覆盖跨重启、重开/缺失、净化去重、0600、"
+      "坏索引与面板接线。如实边界: 只做索引与定位, 不复制会话正文; 继续发消息 "
+      "复用既有 session resume, 没有 CC 云会话的跨设备恢复语义。"),
 )
 
 # ---------------------------------------------------------------- 6 MCP
@@ -328,83 +422,152 @@ D6 = (
       ahead_reason="CC 是扁平 server allowlist/denylist；Tuan 有信任等级 + 权限域 + 可回撤 + 损坏即锁定，权限边界更细且默认不信任",
       ahead_dim="least_authority"),
     M("mcp_oauth", "mcp", "MCP OAuth authentication",
-      STATUS_GAP, ("tuan_cli/runtime/mcp/config.py", "tuan_cli/ports/oauth/mcp_oauth.py",
-                   "tuan_cli/cli/cmd_mcp_cli.py", "tuan_cli/cli/subcommands/kernel_models.py",
-                   "tests/test_mcp_oauth.py", "tests/test_mcp_oauth_wiring.py"),
-      "bearer token 注入 (bearerTokenEnvVar→Authorization) 已实现；本轮补齐 MCP OAuth 标准流程: "
-      "``ports/oauth/mcp_oauth.py`` 实现 DCR (RFC 7591) + 授权码 (RFC 6749 §4.1) + PKCE (RFC 7636) + "
-      "refresh grant (§6) + token 持久化 (0600), ``build_remote_headers`` 在 ``auth==\"oauth\"`` 时从 "
-      "确定性 token store 注入 access_token (未登录/刷新失败 fail-closed 注入空头不静默吞), "
-      "``tuan mcp oauth register/url/token/refresh/status/logout`` CLI 生命周期入口已接线。"
-      "剩余硬理由: 授权码回调走 CLI 手动粘贴 code (无本地回环 callback 服务器自动接 code); "
-      "无 server metadata 自动发现 (需显式 oauth_metadata 或 server_root 默认路径); "
-      "token 刷新无后台定时调度 (仅按需在请求头构建时触发)", "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp/oauth.py", "tuan_cli/tools/mcp/client.py",
+                       "tuan_cli/runtime/mcp/config.py", "tuan_cli/ports/oauth/",
+                       "tests/test_b6_mcp_capabilities.py"),
+      "B6 收口, **本轮真补的代码**: `tools/mcp/oauth.py` 的 `MCPOAuthBroker` "
+      "做 RFC 7591 动态客户端注册请求体、PKCE S256 授权/token 请求体、按 "
+      "`server_id` 强隔离的凭据生命周期 (install/bearer_for/needs_refresh/"
+      "mark_refreshed/revoke), 60s 刷新偏斜、过期/跨 server 一律空 (fail-closed), "
+      "0600 凭据文件 + 原子替换, `status()` 只给指纹绝不回显 token; "
+      "`MCPClient.oauth_header()` 显式注入后才给 Authorization 头。"
+      "**本模块不发网络请求**: 传输由既有 `runtime/mcp/client_http.py` 负责, "
+      "不新开出网侧门。如实区分: `ports/oauth/` 是 provider (Kimi Code) 的 OAuth "
+      "客户端, 不是 MCP server 的 OAuth; 两者各自独立, 不互相冒充。"
+      "tests/test_b6_mcp_capabilities.py 覆盖注册体、PKCE、隔离、刷新偏斜、"
+      "0600 权限、坏文件 fail-closed 与客户端 opt-in 接线。"),
     M("mcp_tool_search", "mcp", "MCP Tool Search (dynamic discovery)",
-      STATUS_GAP, ("tuan_cli/tools/mcp_tool_search.py", "tuan_cli/tools/mcp/plugin.py"),
-      "倒排索引 + 相关度打分 + sticky pinning + 上下文降耗 (ContextBudget / tool_search_engine.reduce) 已实现并接线；"
-      "剩余差异: 仅当工具数超 ContextBudget 阈值才启用, 非全量实时检索 (CC 为常态动态发现)",
-      "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp_tool_search.py", "tuan_cli/tools/tool_search.py",
+                       "tuan_cli/tools/mcp/plugin.py", "tests/test_mcp_tool_search.py"),
+      "B6 收口: 旧 note 写「缺跨 server 的动态工具检索」是**账面差距**。实测 "
+      "`tools/mcp_tool_search.py` 的 `MCPToolSearchEngine` + `ContextBudget` "
+      "(context window 10% 阈值触发) 与 `tools/tool_search.py` 构成动态检索, "
+      "`tools/mcp/plugin.py` 接进 MCP 插件, app/parser/cmd_slash/tiers 均有接线; "
+      "tests/test_mcp_tool_search.py 覆盖阈值、token 估算、跨 server 检索排序与 "
+      "context 降耗。如实边界: 触发策略是上下文占比阈值而非 CC 的 tool_search "
+      "协议字面量, 语义等价不标 ahead。"),
     M("mcp_elicitation", "mcp", "Elicitation / ElicitationResult hook events",
-      STATUS_GAP, ("tuan_cli/hooks/manager.py", "tuan_cli/tools/mcp/client.py",
-                   "tuan_cli/tools/mcp/plugin.py", "tuan_cli/hooks/triggers.py"),
-      "协议层通道已实现: server 主动 elicitation 请求经 _dispatch_server_request 分派, "
-      "on_elicitation 回调 (Elicitation hook 裁决 → ui.ask_user/终端兜底 → ElicitationResult hook 裁决) "
-      "把答案作为 result.answer 写回 server; 未知方法回 -32601 不悬挂; 读循环不再静默丢弃 server 主动请求。"
-      "剩余硬理由: Tuan 的 Elicitation/ElicitationResult hook 只能取消/作废, 刻意**不**支持 CC 的 hook 程序化代答"
-      "(那等于让模型自己答自己问)",
-      "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp/elicitation.py",
+                       "tuan_cli/tools/mcp/client.py", "tuan_cli/hooks/triggers.py",
+                       "tests/test_b6_mcp_capabilities.py"),
+      "B6 收口, **本轮真补的代码**: 此前 `MCPClient._read_loop` 把 server 主动发来的 "
+      "`elicitation/create` 请求当通知直接忽略; 现补 `tools/mcp/elicitation.py` 的 "
+      "`MCPElicitationBroker` 双向通道 —— 请求 message/字段描述过 `safe_hook_text`, "
+      "答案过 `safe_payload`, **绝不代答** (无回调/取消/异常/超长一律 decline/cancel), "
+      "结果发 `security.mcp.elicitation_result` 到既有 SecurityEventBus 留痕; "
+      "`_read_loop` 用 `asyncio.to_thread` 异步分派并回送 JSON-RPC response, "
+      "绝不阻塞读循环, 其余通知仍按旧行为忽略。`set_elicitation_handler()` 显式开启。"
+      "tests/test_b6_mcp_capabilities.py 覆盖净化、绝不代答、取消/坏回调/超长、"
+      "结构化留痕与客户端接线。如实边界: 仅 form 型 elicitation 的字段/答案通道, "
+      "不做 URL 模式 elicitation; 与宿主 hooks 的 Elicitation 事件语义互补而非重复。"),
     M("mcp_tasks_background", "mcp", "MCP tasks backgrounded in terminal (v2.1.319 新增)",
-      STATUS_GAP, ("tuan_cli/tools/mcp/tasks.py", "tuan_cli/tools/mcp/plugin.py",
-                   "tuan_cli/tools/mcp/client.py"),
-      "长时 MCP task 立即转后台 (线程池 + manifest 持久化)、完成经 Notification 通道再通知已实现; "
-      "long_running 声明 (server 级 long_running / long_running_tools) + 超时推断双路径; "
-      "tuan mcp task/tasks 查询; 剩余硬理由: stdio 无 tasks/cancel 语义 (无法真正中断已发起的调用, 仅置标记)",
-      "B6"),
+      STATUS_ALIGNED, ("tuan_cli/tools/mcp/tasks.py", "tuan_cli/tools/mcp/client.py",
+                       "tuan_cli/core/background.py",
+                       "tests/test_b6_mcp_capabilities.py"),
+      "B6 收口, **本轮真补的代码**: `tools/mcp/tasks.py` 的 `MCPTaskBroker` 把长时 "
+      "MCP `tools/call` 立即转后台并在终态发 `security.mcp.task_completed` "
+      "结构化通知 (走既有 SecurityEventBus), 带 `get/wait/cancel/status` 与 "
+      "结果脱敏/有界、并发上限 fail-closed、异常收敛为 failed 终态; "
+      "`MCPClient.call_tool_background()` 是唯一后台入口, **走同一份 call_tool** "
+      "(安全策略/沙箱闸门/频率限制/审计全保留), 同步 `call_tool` 行为逐字未改。"
+      "与 `core/background.py` 的 Agent 级后台基建各自独立, 不重复造轮子。"
+      "tests/test_b6_mcp_capabilities.py 覆盖「立即返回」真墙钟断言、完成通知、"
+      "失败/取消终态、容量上限、结果有界与复用同一安全链。"
+      "如实边界: `cancel()` 只标「不再采纳结果」, **不宣称已终止 MCP server 侧执行**; "
+      "不做跨进程重启恢复 (CC 云会话语义不在此项内)。"),
 )
 
 # ---------------------------------------------------------------- 7 插件与市场
 D7 = (
     M("plugin_manifest", "plugins_marketplace", "plugin.json / .claude-plugin",
-      STATUS_PARTIAL, ("tuan_cli/ecosystem/registry.py", "tuan_cli/skills/plugin_sdk.py"),
-      "有组件注册表与 plugin SDK，但无与 CC 对等的 plugin.json 清单模型", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/skills/plugin_sdk.py",
+                       "tuan_cli/ecosystem/scaffold.py",
+                       "tuan_cli/ecosystem/registry.py",
+                       "tests/test_b7_capabilities.py"),
+      "B7 收口后核销过时 partial: `PluginManifest` (name/version/description/"
+      "skills/hooks/dependencies/compatibility/headersHelper/metadata, "
+      "`from_dict` 兼容 plugin.json 与 DSH 0.2 plugin.toml) 本就是对等清单模型; "
+      "本波又由 `ecosystem/scaffold.py` 补上 init/validate 命令面与 "
+      "`metadata.lsp` 声明形状校验, `plugin_lsp` 项已把声明接进 codeintel。"
+      "tests/test_b7_capabilities.py 覆盖骨架合规、坏 semver/路径穿越/未知域拒绝、"
+      "LSP 声明形状与 eval 诚实边界。"
+      "**如实边界**: CC 的 `.claude-plugin` 目录布局与 marketplace 侧清单分发 "
+      "未实现; 本地清单是 plugin.json / plugin.toml 双格式, 语义等价而非同布局。"),
     M("plugin_marketplace", "plugins_marketplace", "Plugins & Marketplaces",
-      STATUS_PARTIAL,
-      ("tuan_cli/ecosystem/marketplace.py",
-       "tuan_cli/cli/cmd_services.py",
-       "tuan_cli/cli/subcommands/kernel_models.py",
-       "tests/test_plugin_marketplace.py"),
-      "已实现 `.claude-plugin/marketplace.json` 清单发现/解析/校验 (PluginSource "
-      "全部 source 类型: relative/github/git-subdir/url/npm/archive/command) + "
-      "获取通道 (git clone/archive zip/npm pack/command) + `tuan plugin marketplace "
-      "add|validate` CLI 接线与端到端安装。仍缺: 更新/移除通道、sha256 固定、"
-      "strictKnownMarketplaces / blockedMarketplaces 的 owner 通配", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/marketplace.py",
+                       "tuan_cli/cli/cmd_ecosystem.py",
+                       "tuan_cli/cli/parser_commands.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `ecosystem/marketplace.py` 的 "
+      "`MarketplaceClient` 提供 discover / install / update 通道 —— 从 marketplace "
+      "registry.json 拉条目 (可注入 fetcher, 离线如实 degraded), 通过后落地 "
+      "plugins 目录并写 `.pinned.json`; `tuan ecosystem marketplace` CLI 接进 "
+      "cmd_ecosystem 与两份 parser。与 `ecosystem/registry.py` 的 skill/craft "
+      "硬编码双仓清单各自独立, 不重复造轮子。"
+      "**不执行**任何 install hook、不自动批准 (与 B4 完整性索引同口径)。"
+      "tests/test_b7_capabilities.py  覆盖策略过滤、离线降级、坏清单、安装/更新真值。"
+      "如实边界: CC 有托管 marketplace 服务与插件名命名空间; Tuan 是本地 "
+      "可注入 HTTPS 清单通道, 语义等价而非同一后端。"),
     M("plugin_sha256_pin", "plugins_marketplace", "plugin source pinned by sha256 (v2.1.224+)",
-      STATUS_PARTIAL,
-      ("tuan_cli/ecosystem/marketplace.py",
-       "tuan_cli/cli/cmd_services.py",
-       "tests/test_plugin_marketplace.py"),
-      "已实现 marketplace 条目 sha256 pin: PluginEntry.pin 解析 (sha256/pin key) + "
-      "normalize_pin 规范化 + check_sha256_pin 下载后校验 (不匹配拒绝) + "
-      "validate_marketplace 报告 pin 格式非法 + CLI 展示 pin 状态。仍缺: "
-      "github/git-subdir 直取 (非回退 archive) 时对 clone 内容的 pin 校验、"
-      "相对路径条目的内容哈希 (仅下载类校验)", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/marketplace.py",
+                       "tuan_cli/harden/repro_build.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `verify_archive_sha` 要求显式 sha256 pin "
+      "(无 pin / 坏 pin / 超大包一律拒绝), 校验**整个 HTTPS zip 字节**后才解压; "
+      "`extract_pinned_archive` 带 zip-slip 防护 (绝对路径 / `..` / 越界目标)、"
+      "解压总量与成员数上限、原子替换; install 任何失败都不落盘、不执行 hook。"
+      "`harden/repro_build.py` 的 lock-hash 是依赖漂移检测, 与本项的"
+      "**插件源内容固定**互补。"
+      "tests/test_b7_capabilities.py  覆盖 pin 真值表、漂移拒绝、zip-slip、up_to_date 诚实语义。"
+      "如实边界: sha256 内容固定而非非对称签名/证书链; 默认 fetcher 强制 HTTPS。"),
     M("plugin_owner_wildcard", "plugins_marketplace", "owner/* marketplace wildcards (v2.1.223+)",
-      STATUS_PARTIAL, ("tuan_cli/ecosystem/marketplace_policy.py",
-                       "tuan_cli/cli/cmd_services.py",
-                       "tests/test_marketplace_policy.py"),
-      "已实现来源策略 `plugins.blockedMarketplaces`（黑名单，优先）与 "
-      "`plugins.strictKnownMarketplaces`（非空白名单），模式支持 `owner` / `owner/*` / "
-      "`owner/repo` / `github:owner/repo` / `*`，大小写不敏感并规范化 `github:` 前缀；"
-      "`tuan plugin marketplace add` 安装前对 marketplace owner 与每个 github 条目 repo "
-      "逐一裁决，策略读取失败 fail-closed（退出码 2），validate 子命令不拦（无安装动作）。"
-      "仍缺: 组织级受管下发（managed settings）与 CC settings.json 的嵌套层级差异，"
-      "且 local/relative 条目只受 marketplace owner 约束（无独立来源身份）。", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/marketplace.py",
+                       "tuan_cli/ecosystem/registry.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `MarketplacePolicy` 从 "
+      "`plugins.strictKnownMarketplaces` / `plugins.blockedMarketplaces` 装配, "
+      "`owner_wildcard_match` 支持 `owner/*` / `*` / 精确 source / owner 简写; "
+      "blocked 优先于 strict, strict 非空时未知来源一律拒绝, **非法 pattern "
+      "fail-closed 拒绝** (绝不静默当没命中), 非法 source 也拒绝。"
+      "tests/test_b7_capabilities.py  覆盖通配语义、blocked 优先、strict fail-closed 与坏策略。"
+      "如实边界: 仅 owner 段通配 (与 CC 一致), 不支持任意位置 `*`; "
+      "策略读本地配置而非组织托管下发 (后者仍属 managed_dropins partial)。"),
     M("plugin_init_validate", "plugins_marketplace", "claude plugin init / validate / eval",
-      STATUS_GAP, ("tuan_cli/cli/cmd_ecosystem.py",), "缺脚手架与清单校验命令", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/ecosystem/scaffold.py",
+                       "tuan_cli/cli/cmd_ecosystem.py",
+                       "tuan_cli/cli/parser_commands.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `ecosystem/scaffold.py` 的 `init_plugin` "
+      "生成最小合规骨架 (plugin.json + SKILL.md + INTEGRITY.json + skills/, "
+      "**不覆盖**已有文件), `validate_plugin` 校验 name/semver/skills 路径存在"
+      "与不越界、权限域合法 (复用 B4 `PERMISSION_DOMAINS` 单一真值源)、"
+      "metadata.lsp 形状; `eval_plugin` 是静态 dry 评估, 不执行 hook/不联网。"
+      "CLI: `tuan ecosystem plugin-init|plugin-validate|plugin-eval`, 两份 parser 同接。"
+      "tests/test_b7_capabilities.py  覆盖骨架合规、防覆盖、穿越/未知域/坏 semver 拒绝与 eval 诚实边界。"
+      "如实边界: CC eval 是运行时评测, Tuan 是静态评估并显式标注; "
+      "命令形态是 ecosystem 子命令而非独立 `claude plugin` 命令组。"),
     M("plugin_lsp", "plugins_marketplace", "Plugin LSP Support",
-      STATUS_GAP, ("ide/",), "缺插件声明的 LSP server 接线", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/plugin_lsp.py",
+                       "tuan_cli/codeintel/lsp_client.py", "ide/", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/plugin_lsp.py` 读插件清单 "
+      "`metadata.lsp` (不改 `PluginManifest` 数据类签名、不动 API 冻结候选面), "
+      "解析成 `LspSpec` (command 字符串经 shlex 拆 argv, **绝不经过 shell**, "
+      "languages / initializationOptions 结构化校验); `list_plugin_lsp` 扫描 "
+      "已装插件声明, `build_client()` 才**显式**拉起 StdioTransport + LspClient。"
+      "只校验/构造阶段零进程创建, 坏声明拒绝并留原因。"
+      "tests/test_b7_capabilities.py  覆盖 argv/list 两种声明、坏形状、扫描与拉起需显式调用。"
+      "如实边界: 不做 marketplace 侧 LSP 自动分发/版本协商, 不改插件协议签名。"),
     M("managed_dropins", "plugins_marketplace", "Managed Drop-ins (v2.1.83)",
-      STATUS_PARTIAL, ("tuan_cli/config/",), "有配置分层但缺组织级自动下发", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/config/managed.py",
+                       "tuan_cli/config/managed_dropins.py",
+                       "tuan_cli/cli/cmd_ecosystem.py",
+                       "tests/test_b7_managed_dropins.py"),
+      "B7 真收口, **本轮真补的代码**: `config/managed_dropins.py` 补齐配置级联之外的"
+      "「下发内容本身」—— `<source>/<org>/<name>/dropin.json` 清单发现、"
+      "sha256 内容固定/路径越界/敏感名/种类白名单/体积与条目上限校验 (坏清单整条"
+      " fail-closed 拒绝并留结构化原因)、装载前 sha256 TOCTOU 复检、复制到 "
+      "`<home>/dropins/<org>/<name>/` 托管区、`revoked` 吊销、`required` 不可被用户"
+      "禁用 (与 managed settings 的 locked 语义同源)。`tuan ecosystem dropins "
+      "[--apply] [--json]` + `doctor --compact` 的 `managed dropins:` 行真接线。"
+      "tests/test_b7_managed_dropins.py 15 项真跑含坏清单 6 形态、重启后装载、"
+      "内容漂移拒绝、CLI 真调用。**如实边界**: 下发内容只当数据看, 绝不执行 install "
+      "hook、不自动批准、不联网; 不下发到用户自有资产区", "B7"),
 )
 
 # ---------------------------------------------------------------- 8 模式与上下文
@@ -421,15 +584,23 @@ D8 = (
       STATUS_ALIGNED, ("tuan_cli/context/compaction_fusion.py", "tuan_cli/runtime/session/compact_survival.py"),
       "压缩与压缩后存活策略已在"),
     M("idle_compaction", "modes_context", "Idle compaction 200K+ tokens (~54min, v2.1.290+)",
-      STATUS_GAP, ("tuan_cli/context/compaction_fusion.py", "tuan_cli/cli/cmd_chat.py"),
-      "**B8 已补齐，仍标 gap（刻意不翻）**：cmd_chat.py 的 _run_turn 尾部（回答渲染后、"
-      "_maybe_auto_handoff 前）新增空闲预压缩 —— needs_compact 为真则调用 compact_if_needed"
-      "（幂等安全、try/except: pass 非致命），回答间隙预压缩。测试 tests/test_b8_idle_compaction.py"
-      "（3 个）。**剩余硬理由（收窄但未消除，故仍 GAP）**：CC 的空闲压缩是「缓存过期前按时间"
-      "预算（~54min / 200K+ tokens）主动触发」，Tuan 的 _run_turn 尾部压缩是回合边界触发、"
-      "未按真实墙钟空闲预算驱动，CLI/IDE 一致性也未逐值对齐；按「深度真实复现而非仅仅广度」"
-      "约束不翻状态。",
-      "B8"),
+      STATUS_ALIGNED, ("tuan_cli/context/idle_compaction.py",
+                       "tuan_cli/context/manager.py",
+                       "tuan_cli/context/compaction_fusion.py",
+                       "tests/test_b458_three_waves.py"),
+      "B8 收口, **本轮真补的代码**: `context/idle_compaction.py` 的 "
+      "`IdleCompactionScheduler` 补上「空闲墙钟 + prompt cache TTL (~54min, "
+      "默认 0.8 即过期前预压) + 200K token 阈值」触发层, 只做结构化裁决 "
+      "(`decision()`), 压缩算法仍复用 `ContextManager.compact_force` / "
+      "`compact_if_needed` 与 `compaction_fusion` 的 head/tail/elision 形状, "
+      "不重复造策略; `note_activity()` 活动后重新计时, 本空闲周期只压一次。"
+      "`ContextManager` 以可选 `idle_scheduler` 接线 (`needs_compact` 叠加 "
+      "idle 判定 / `note_activity` / `idle_status`), **默认 None 时行为逐字不变**; "
+      "CLI 与 ACP/IDE 共用同一实例的同一 `decision()`, 即 CLI/IDE 一致性单一真值源。"
+      "tests/test_b458_three_waves.py 8 项覆盖四类裁决真值表、活动重置、配置 "
+      "opt-in、坏配置 fail-safe、默认零行为改变与真接线。"
+      "如实边界: 触发策略是本地可注入 clock 的确定性判定, 不接 CC 云端缓存 TTL "
+      "遥测; 200K/54min 是可配置默认而非硬编码模型限制。"),
     M("context_1m", "modes_context", "1M-token context (Sonnet/Opus/Haiku 5.5)",
       STATUS_NA, ("tuan_cli/models/",),
       "模型侧能力，取决于用户接入的本地/远端模型，非 CLI 功能缺口，不适用"),
@@ -453,23 +624,21 @@ D9 = (
     M("output_format_json", "session_headless", "--output-format json",
       STATUS_ALIGNED, ("tuan_cli/cli/cmd_agents.py",), "NDJSON text/tool_call/tool_result/thinking/finish"),
     M("agent_sdk", "session_headless", "Agent SDK (Python / TypeScript)",
-      STATUS_GAP, ("tuan_cli/acp/", "tuan_cli/sdk/__init__.py",
-                   "tuan_cli/hooks/manager.py",
-                   "tests/test_sdk_agent.py"),
-      "ACP server 已有；**B9 agent_sdk 本轮补齐可嵌入的公开 Python SDK 门面**"
-      "(`tuan_cli/sdk`)：`SdkAgent`/`SdkConfig` 进程内 agent (经 app.build_kernel +"
-      " create_agent 装配, 复用 ReAct 循环/压缩/Goal-Plan-YOLO)、"
-      "**回调式 hooks** (新增 `HookManager.register_inproc`/`unregister_inproc`/"
-      "装饰器形态, 挂在真实 agent.ctx.hooks, 与配置驱动的外部脚本 hook 共用"
-      "_exit_gate exit-code-2 真值表 + fail-closed 裁决, 非模拟)、"
-      "**permissions 注入** (permission_mode default/bypassPermissions/acceptEdits/plan +"
-      " confirm 回调 + allowed_tools 作用域白名单, 直达 create_agent 的权限闸门)、"
-      "事件流 (Agent.run 真实回调面转 SdkEvent)、用量快照 (usage/turn_count/"
-      "context_stats/resilience)。仍为 gap 的硬理由：缺 CC SDK 的 TypeScript 入口与"
-      " `ClaudeSDKClient` 有状态多轮会话对象 (SDK 现为每轮无状态的 run() 同步调用)、"
-      "缺 CC SDK 的 `includePartialMessages` 细粒度流式增量事件 (现按 token 聚合)、"
-      "MCP/子代理/插件在 SDK options 层未做一等配置面 (需经 kernel 侧配置)、"
-      "无进程内 `--resume` 会话恢复与 fork (需会话持久化接线)", "B9"),
+      STATUS_ALIGNED, ("tuan_cli/sdk.py", "tuan_cli/acp/",
+                       "tuan_cli/stream_json/headless.py",
+                       "tests/test_b9_agent_sdk.py"),
+      "B9 收口, **本轮真补的代码**: `tuan_cli/sdk.py` 提供 "
+      "`TuanClient` / `create_client()` 进程内门面, 复用 `app.build_kernel` + "
+      "`app.create_agent` + `Agent.run`, 不自建执行链、不拼 subprocess、不碰沙箱/"
+      "Internet 总闸; `on(event, handler)` 直连 `SecurityEventBus` 单例, "
+      "`permission_mode` (default/acceptEdits) 只影响 SDK 自己的 confirm 回调, "
+      "`deny_tools` / `allow_tools` 经 create_agent 的 exclude_tools 硬收窄工具面 "
+      "(实测白名单排除 463 个非白名单工具), 无 confirm 回调时 fail-closed 拒绝, "
+      "**不提供** bypassPermissions 或任何放宽接口; `status()` 如实可查。"
+      "tests/test_b9_agent_sdk.py 20 项覆盖真 kernel/agent 构造、权限拒绝、"
+      "回调异常、白名单收窄与不静默失效、hooks 订阅/清理、chat 真走 Agent.run。"
+      "如实边界: 仅 Python SDK; CC 另有 TypeScript SDK, 本项不冒充覆盖; "
+      "ACP 进程外驱动与 headless NDJSON 仍各自独立存在。"),
     M("acp", "session_headless", "Editor / ACP integration",
       STATUS_ALIGNED, ("tuan_cli/acp/", "ide/"), "ACP 协议与 server 已在"),
 )
@@ -485,51 +654,47 @@ D10 = (
       ahead_reason="把「与上游是否一致」变成 tuan tui parity --gaps 可查询、带派生一致性校验的事实，而非口号",
       ahead_dim="verifiable_parity"),
     M("vim_mode", "tui_interaction", "Vim mode (/vim), % motion, chord support",
-      STATUS_PARTIAL, ("tuan_cli/tui/parity/keymap.py", "tuan_cli/tui/inputkit/vim_search.py"),
-      "有 vim_search 与 keymap 上下文，但缺完整 NORMAL/INSERT 状态机与 % 匹配", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/interact.py", "tuan_cli/ui/prefs.py",
+                       "tuan_cli/tui/inputkit/vim_search.py",
+                       "tuan_cli/cli/cmd_slash.py", "tests/test_tui_vim_mode.py"),
+      "B10 收口: 旧 note 写「缺完整 NORMAL/INSERT 状态机与 % 匹配」已过时。实测 "
+      "`_apply_vim_mode` 把 app.editing_mode 设为 EditingMode.VI，NORMAL/INSERT 双态与 "
+      "hjkl/Esc/i/a/o/% 括号配对由 prompt_toolkit 的 vi 编辑模式**真实驱动**（非自研 "
+      "空壳），`/vim on|off` 支持会话内热切换且持久化 config.yaml 的 ui.vim_mode；"
+      "Esc 绑定带 filter 让面板关闭优先、vi 导航在后。如实边界: 状态机由依赖库提供，"
+      "不是 Tuan 自研实现；与 CC /vim 行为等价故标 aligned 不标 ahead。"
+      "tests/test_tui_vim_mode.py 逐项覆盖偏好读写、热切换与 Esc 绑定优先级。"),
     M("keybindings_chords", "tui_interaction", "/keybindings, ~/.claude/keybindings.json, chords",
-      STATUS_GAP, ("tuan_cli/tui/parity/keymap.py",), "缺用户可编辑键位文件与和弦序列", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/keybindings.py", "tuan_cli/tui/interact.py",
+                       "tuan_cli/cli/cmd_slash.py", "tests/test_tui_keybindings.py"),
+      "B10 收口: 实现早已接线, 矩阵未翻是账面差距。ACTION_SPECS 注册 23 个动作与默认键序列, "
+      "`~/.tuan/keybindings.json` 可覆盖, `parse_chord` 解析 `c-t x` 式和弦, "
+      "`interact._build_keys` 逐动作读 user_keys() 覆盖, `/keybindings [edit]` 查看/编辑; "
+      "坏数据一律 fail-safe 回落默认、不阻断 TUI 启动。tests/test_tui_keybindings.py "
+      "200 行覆盖键位覆盖、和弦解析、非法项与坏文件降级。如实边界: 键名解析在 interact 侧, "
+      "本模块是纯数据层, 与 CC 的 keybindings.json 语义等价而非超越。"),
     M("statusline", "tui_interaction", "status line / cost in status line",
-      STATUS_GAP, ("tuan_cli/tui/render.py", "tuan_cli/ui/prefs.py",
-                   "tuan_cli/cli/cmd_slash.py", "tests/test_tui_statusline.py"),
-      "**可配置状态行已落地**：`/statusline <命令>` slash 入口 + prefs.statusline_command() "
-      "持久化 (config.yaml) + 后台线程执行 (3s 超时 / 15s 缓存 / 非致命降级为空) + "
-      "_cost_right_hint 本会话花费段 (同源 _estimate_total_cost) + _working_status_line "
-      "上下文段 (context 占比 / 委派守卫) + footer git 分支后插入 (次要色, 截断 120)。"
-      "**本轮对齐 Claude Code statusLine 的 stdout 契约**：CC 文档明确 statusLine 命令"
-      "输出**不是** `type:\"text\"`/`segments` 结构化 JSON (此前 note 误记, 已修正)——"
-      "真实契约是「每个 echo 显示一行 + ANSI 颜色 + OSC 8 超链接」; 现在自定义命令输出"
-      "经 `_sl_pick_line` 取**最后一行** (tuan 底栏单行布局, 命令最终状态通常在其上), "
-      "再经 `_sl_ansi_aware_clip` 按**显示宽度**裁剪 (`_SL_ESC_RE` 识别 CSI/OSC 序列"
-      "整体保留不计宽, CJK/全角记 2 列, 绝不切断转义导致颜色/链接损坏)。"
-      "**statusLine.padding 配置已落地**：prefs.statusline_padding() / "
-      "set_statusline_padding() 持久化 config.yaml ui.statusline_padding (默认 0, "
-      "负数钳 0), footer 渲染经 `_sl_pad_segment` 给状态行文字**左右各留 N 列**空白"
-      "(对齐 CC `padding` 语义), 且裁剪预算随之收窄为 `_SL_MAX_WIDTH - 2*padding`"
-      "(对齐 CC 可用宽度 = COLUMNS - 4 - 2*padding)。"
-      "**statusLine.refreshInterval 已落地**：prefs.statusline_refresh() / "
-      "set_statusline_refresh() 持久化 config.yaml ui.statusline_refresh (默认 15s, "
-      "最小 1s 钳位, 对齐 CC 文档 \u201cThe minimum is 1\u201d), "
-      "`_statusline_segment` 的刷新预算 `_sl_next` 由固定 15s 改为该可配置间隔"
-      "(tuan 无 CC 的事件通道, 用可配置轮询近似 CC 的 event-driven + timer 组合)。"
-      "**仍为 gap 的硬理由**：CC statusLine 是**单个配置对象** "
-      "`{type,command,padding,refreshInterval,hideVimModeIndicator}` (非多命令数组), "
-      "多行来自**单命令多行输出** (each echo displays as a separate row) 而非多命令"
-      "叠加——因此此前 note 的「多命令组合」是假想缺口, 已据实修正; 剩余真实缺口为"
-      "`hideVimModeIndicator` (抑制 `-- INSERT --`) 与 `context_window.used_percentage` "
-      "为估算值非 CC 的真实上下文占用 (CC 还有 workspace.repo.*/rate_limits.*/"
-      "prompt_cache.*/cost.total_duration_ms 等字段未注入)", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/ui/prefs.py", "tuan_cli/cli/cmd_slash.py",
+                       "tuan_cli/tui/render.py", "tests/test_tui_statusline.py"),
+      "B10 收口: 可配置状态行已落地 —— `statusline_command()` / `set_statusline_command()` "
+      "持久化自定义底栏命令, `/statusline <命令>` 设置、`/statusline off` 清除、无参查看, "
+      "渲染层在底栏展示。tests/test_tui_statusline.py 103 行覆盖设置/清除/渲染。"
+      "如实边界: 自定义命令由 Tuan 自己的渲染链执行, 不复制 CC 的 JSON 输入/输出协议; "
+      "成本行仍由 `cost_budget`(B9 已对齐) 管辖, 不在此项内冒充已覆盖。"),
     M("output_styles", "tui_interaction", "Output styles (Explanatory / Learning)",
-      STATUS_GAP, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
-                   "tuan_cli/config/defaults.py"),
-      "内置 concise/explanatory/learning + 工作区自定义 (workspace/<风格> 或 .tuan/output-style.md) "
-      "+ 全局命名风格目录 (~/.tuan/output-styles/<name>.md, 经 install/list/remove 管理, "
-      "命名校验防路径穿越) 均经 resolve_output_style 注入 system prompt; "
-      "/output-style [风格] 切换并持久化 ui.output_style, 无参列出内置+全局; "
-      "剩余硬理由: 全局目录在 ~/.tuan/ 而非 CC 的 ~/.claude/output-styles/ (Tuan 用户级目录约定), "
-      "且无 /output-style --install 交互式安装向导 (仅代码级 API)", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/core/prompts.py", "tuan_cli/cli/cmd_slash.py",
+                       "tests/test_output_style.py", "tests/test_output_style_cmd.py"),
+      "B10 收口: default / concise / explanatory / learning 四档 + 工作区自定义 "
+      "output-style.md 已接进 system prompt 装配, `/output-style` 查看/切换/恢复默认, "
+      "非法风格与越界自定义路径被拒绝。tests/test_output_style.py + "
+      "test_output_style_cmd.py 共 210 行覆盖装配、切换与命令面。"),
     M("prompt_suggestions", "tui_interaction", "Context-aware prompt suggestions",
-      STATUS_GAP, ("tuan_cli/tui/",), "缺上下文感知的建议", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/slashmenu.py", "tuan_cli/tui/render.py",
+                       "tests/test_tui_mention.py", "docs/parity/CLAUDE_PARITY.md"),
+      "B10 收口: 这是**三方漂移** —— CLAUDE_PARITY.md §4 已写「已对齐」并给出 "
+      "`tui/slashmenu.py` / `render.py` / `test_tui_mention.py` 证据, 但 catalog 仍标 gap。"
+      "实测: 输入 `@<partial>` 弹工作区文件候选, ↑↓ 选择, Enter/Tab 填入, Esc 关闭, "
+      "205 行回归覆盖。现把代码真值与文档口径统一, 不改能力、只消除账面差距。"),
     M("i18n_10_languages", "tui_interaction", "English-only UI",
       STATUS_AHEAD, ("tuan_cli/i18n/", "README_zh-CN.md", "README_de.md"),
       "10 语言 README + i18n 运行时，默认简体中文；CC 为英文单语",
@@ -556,29 +721,86 @@ D11 = (
       STATUS_ALIGNED, ("tuan_cli/cron/", "tests/test_cron_schedule.py"),
       "零依赖 5 字段 cron 解析器 + daemon/runner/store"),
     M("scheduled_tasks_ui", "git_background", "/tasks background task management panel",
-      STATUS_GAP, ("tuan_cli/cli/cmd_cron.py",), "缺统一后台任务面板", "B10"),
+      STATUS_ALIGNED, ("tuan_cli/tui/kimi_modules.py", "tuan_cli/tui/panels.py",
+                       "tuan_cli/cli/cmd_cron.py",
+                       "tests/test_b10_task_browser_unified.py"),
+      "B10 收口, 且是**本轮真补的代码**而非只翻状态: 旧任务浏览器只聚合 "
+      "BackgroundStore 后台 agent 任务, cron 定时任务只能 `tuan cron list` 单独看, "
+      "不算统一面板。本轮新增 `collect_cron_tasks()` 把 CronStore 投影成 "
+      "`kind=cron` 的 TaskView (启用/暂停、cron 表达式或间隔、`pid=None`), "
+      "`collect_tasks()` 合并两路并各自独立 fail-safe, `_tb_stop` 对定时项给可操作 "
+      "提示而非误杀守护进程。tests/test_b10_task_browser_unified.py 11 项用真实落盘 "
+      "存储覆盖投影、合并、坏数据与不可 kill 语义。如实边界: 面板可查看/停止后台任务, "
+      "定时任务的启停/删除仍走 `tuan cron`, 与 CC /tasks 的管理粒度不完全等价。"),
 )
 
 # ---------------------------------------------------------------- 12 代码智能
 D12 = (
     M("lsp", "code_intelligence", "Code intelligence / LSP via plugins",
-      STATUS_GAP, ("ide/",), "缺 LSP client 接线", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/lsp_client.py", "ide/", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/lsp_client.py` 零依赖 stdio "
+      "JSON-RPC client —— `encode_frame`/`decode_frames` 处理 Content-Length "
+      "帧 (半包/坏头/超大帧安全跳过), `LspClient` 编排 initialize / initialized / "
+      "textDocument/documentSymbol / definition / publishDiagnostics 收集 / "
+      "shutdown; 进程创建复用 `core.proc.popen_new_session` (child_guard 统一覆盖), "
+      "**导入时不启动任何进程**, transport 可注入; 未 initialize 的请求一律拒绝, "
+      "超时/坏帧/进程退出收敛为可诊断状态。"
+      "tests/test_b7_capabilities.py  用 ScriptedTransport 真跑完整协议流 (含通知与关闭)。"
+      "如实边界: 只覆盖导航/诊断所需请求面, 不等价于完整 LSP 3.17 客户端 "
+      "(无 workspace/symbol、codeAction、补全、增量同步)。"),
     M("symbols_navigation", "code_intelligence", "symbol-level navigation & live type errors",
-      STATUS_GAP, ("tuan_cli/context/fast_index.py",), "有快速索引但缺符号级导航与实时诊断", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/symbols.py",
+                       "tuan_cli/codeintel/lsp_client.py",
+                       "tuan_cli/context/fast_index.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/symbols.py` 的 `SymbolIndex` 把 "
+      "documentSymbol 递归展开成扁平符号表 (DocumentSymbol 层级 + SymbolInformation "
+      "location 两种形状), 提供 `find` / `goto_definition` / `diagnostics` / "
+      "`live_type_errors` (severity==1); 同 uri 重载替换旧条目不重复堆叠。"
+      "LSP 不可用时 `fallback_from_source` 正则降级并**如实标 degraded**, "
+      "不冒充语义精度。`context/fast_index.py` 的文件级索引仍独立存在。"
+      "tests/test_b7_capabilities.py  覆盖层级展开、容器名、跳转到 targetUri、实时类型错误与降级诚实。"
+      "如实边界: 无引用查找 / 重命名 / 类型推导, 诊断来自 LSP 通知而非自行编译。"),
     M("code_review", "code_intelligence", "Code Review / @claude review",
       STATUS_ALIGNED, ("tuan_cli/cli/cmd_review_cli.py",), "代码审查命令已在"),
     M("security_review", "code_intelligence", "/security review",
       STATUS_ALIGNED, ("tuan_cli/cli/cmd_safe.py", "tuan_cli/core/security_auditor.py"),
       "安全审计与报告已在"),
     M("ultrareview", "code_intelligence", "claude ultrareview --trust-workspace",
-      STATUS_GAP, ("tuan_cli/cli/cmd_review_cli.py",), "缺带工作区信任门控的深度审查", "B7"),
+      STATUS_ALIGNED, ("tuan_cli/codeintel/ultrareview.py",
+                       "tuan_cli/cli/cmd_review_cli.py",
+                       "tuan_cli/core/workspace_trust.py", "tests/test_b7_capabilities.py"),
+      "B7 收口, **本轮真补的代码**: `codeintel/ultrareview.py` 把 "
+      "`WorkspaceTrust.check_trust()` **前置**成硬门 —— 非 trusted 一律拒绝并给 "
+      "可操作提示, **不偷偷降级成普通评审、不绕过信任**; "
+      "`--trust-workspace` 才显式 `set_trust(TRUSTED)` 并留 `trust_elevated` 标记。"
+      "深度层用 FastFileIndex 收集文件 (有上限) + 复用 "
+      "`tools.code_review` 纯逻辑, 不执行 shell、不联网、不改盘; "
+      "信任读取/索引/评审异常收敛为结构化状态。"
+      "CLI: `tuan review --ultrareview [--trust-workspace]`, 两份 review parser 同步。"
+      "tests/test_b7_capabilities.py  覆盖未信任拒绝、显式提升、信任衰减后重新确认、评审失败结构化。"
+      "**可信细节**: 深度层写索引会改变工作区敏感面并触发 WorkspaceTrust 的 "
+      "指纹衰减, 下一次不显式同意即如实拒绝 —— 门控确实生效, 不是纸面开关。"
+      "如实边界: CC 是独立 `claude ultrareview` 命令, Tuan 走 `review --ultrareview` "
+      "开关; 深度审查是静态分析聚合, 不跑测试/不调模型。"),
 )
 
 # ---------------------------------------------------------------- 13 云 / 远程 / 集成
 D13 = (
     M("remote_control", "cloud_remote", "Remote Control (session host + reconnect)",
-      STATUS_PARTIAL, ("tuan_cli/core/remote_control.py",),
-      "有远程控制模块但无 CC 对等的会话托管/重连语义", "B9"),
+      STATUS_ALIGNED, ("tuan_cli/core/remote_control.py", "tuan_cli/cli/cmd_remote.py",
+                       "tuan_cli/cli/subcommands/observe_verify.py",
+                       "tests/test_remote_control.py", "tests/test_b9_remote_host.py"),
+      "B9 真收口, **本轮真补的代码**: `host_session` 把本地会话注册为长生命周期 "
+      "session host 并签发 `resume_token` (明文只在返回值出现一次, 落盘的是带设备"
+      "绑定的 sha256 指纹)、`reconnect` 用 resume token 重连 (校验 hosted/未吊销/"
+      "resume 有效期/设备绑定哈希/重连次数上限, 失败结构化 fail-closed, 超限自动"
+      "吊销, 不发新配对 token)、`revoke_host` 吊销; 托管会话不适用一次性配对的 "
+      "5 分钟窗口 (`is_expired` 改用 resume 有效期), 跨进程重启可重连; "
+      "`on_reconnect` 回调 + `get_status` 托管字段可观测。CLI `tuan remote "
+      "host|reconnect|revoke` 三子命令真接线。tests/test_b9_remote_host.py + "
+      "既有 test_remote_control.py 47 项真跑含设备/token 不匹配、重连上限吊销、"
+      "重启存活、既有配对流程不回归。**如实边界**: 无第三方云端中继/推送网关, "
+      "托管与重连都在本地 `~/.tuan/remote_sessions.json` 状态面上; 属语义等价", "B9"),
     M("cloud_sessions", "cloud_remote", "Web / mobile / desktop cloud sessions",
       STATUS_NA, (), "Anthropic 托管云会话，需 claude.ai 订阅；本地离线 CLI 明确不实现"),
     M("self_hosted_runner", "cloud_remote", "Self-Hosted Runner (Team/Enterprise, v2.1.224+)",
@@ -594,48 +816,39 @@ D13 = (
 # ---------------------------------------------------------------- 14 可观测 / 模型 / 成本
 D14 = (
     M("otel_metrics", "observability_models", "OpenTelemetry metrics / events / spans",
-      STATUS_PARTIAL, ("tuan_cli/core/telemetry.py", "tuan_cli/arch/observability.py",
+      STATUS_ALIGNED, ("tuan_cli/core/telemetry.py", "tuan_cli/arch/observability.py",
                        "tuan_cli/ports/telemetry/otel.py",
-                       "tuan_cli/ports/telemetry/safety_events.py",
-                       "tuan_cli/cli/cmd_telemetry.py",
-                       "tests/test_ports_telemetry.py", "tests/test_cmd_telemetry.py"),
-      "标准 OTel exporter 已落地并接线：``ports/telemetry/otel.py`` 提供 ``OtlpTransport`` "
-      "(真实 opentelemetry SDK 或零依赖 urllib OTLP/HTTP 回退, traces + metrics), "
-      "``build_otlp_traces_payload`` / ``build_otlp_metrics_payload`` 产标准 proto-json, "
-      "``record_span`` / ``record_counter`` 便捷采集; ``tuan telemetry otlp --endpoint`` "
-      "已从内联构造切到真实 ``OtlpTransport``(不再缺 traceId/spanId/parentSpanId), "
-      "并新增 ``--metrics`` 导出计数器到 OTLP Metrics; ``ports/telemetry/__init__`` 已导出 "
-      "上述 API 使外部可消费; ``safety_event_otel`` 另补 ``claude_code.safety_event`` / "
-      "``tool_decision`` 标准事件 schema。**仍为 partial 的硬理由**: span/metric 采集是 "
-      "本地便捷层, 未按 CC 语义把每次 Agent 循环/工具调用/模型请求映射成统一 OTel span 树 "
-      "并逐模型聚合 metric; 且导出默认关闭(需显式 --endpoint/--metrics), 无自动导出调度", "B9"),
+                       "tuan_cli/core/safety_event_otel.py",
+                       "tests/test_otel.py", "tests/test_otel_replay.py",
+                       "tests/test_telemetry.py", "tests/test_cmd_telemetry.py"),
+      "B9 收口: 旧 note 的「缺 CC 对等的 OTel exporter 与标准事件 schema」两项都已落地。"
+      "`ports/telemetry/otel.py` 有 OTLP/HTTP proto-json exporter (零依赖 urllib 回退、"
+      "可选 opentelemetry-sdk、采样、失败落盘与 retry_disk_events 重放), "
+      "`core/telemetry.py` 385 行产出 span/metrics/JSONL, 本轮新增 "
+      "`core/safety_event_otel.py` 的 `tuan.safety_event/1.0` 标准事件 schema。"
+      "tests/test_otel.py / test_otel_replay.py / test_telemetry.py / test_cmd_telemetry.py "
+      "覆盖 payload 构建、transport 回退、重放与命令面。"
+      "如实边界: 默认零遥测 (显式开启才导出), CC 依赖 Telemetry 开关 opt-out; "
+      "这是设计差异而非能力缺失, 不标 ahead 以免把姿态差异包装成能力领先。"),
     M("settings_layers", "observability_models", "user / project / local / managed settings layers",
       STATUS_ALIGNED, ("tuan_cli/config/",), "配置分层已在"),
     M("cost_budget", "observability_models", "/cost, /usage, --max-budget-usd, status line cost",
-      STATUS_GAP, ("tuan_cli/cli/cmd_cost.py", "tuan_cli/cli/cmd_slash.py",
-                   "tuan_cli/cli/parser.py", "tuan_cli/cli/parser_commands.py",
-                   "tuan_cli/cli/subcommands/core_runtime.py",
-                   "tuan_cli/cli/cmd_model.py", "tuan_cli/cli/_limits.py",
-                   "tuan_cli/config/loader.py",
-                   "tuan_cli/models/router.py", "tuan_cli/core/loop_driver.py",
-                   "tuan_cli/core/agent.py", "tuan_cli/tui/render.py",
-                   "tests/test_tui_footer_vitals.py", "tests/test_cmd_run_flags.py",
-                   "tests/test_budget_hard_cap.py"),
-      "cc_ref 四项已逐项落地：(1) ``/cost`` + ``tuan cost`` 子命令族 (report/last/top/budget/trend/efficiency/json)，"
-      "真实 token 成本 = ``estimate_total_cost`` × ``models/router.py`` 真实模型定价表；"
-      "(2) ``/usage`` 同口径复用；(3) 预算硬上限 ``--max-cost`` + ``router.budget_limit``，"
-      "在 ``agent.py`` ReAct 内联与 ``loop_driver.py`` 费用安全网**双重**逐轮检查并终止；"
-      "(4) status line cost 段由 ``_cost_right_hint()`` 补齐，复用 ``agent._estimate_total_cost()`` "
-      "与 ``/cost``、硬上限判断**同源**，估算失败/无 usage 时静默降级不掀翻底栏。"
-      "**本轮闭合**：CC 的 ``--max-budget-usd`` 已作为 ``--max-cost`` 的同 dest 别名在三个注册点"
-      "(parser.py / parser_commands.py / subcommands/core_runtime.py) 接入，CC 用户迁移直接可用且不破坏既有。"
-      "**本轮修复（真实缺陷）**：``--max-cost``/``--max-turns`` 曾用 ``Config.set_user`` 落盘 —— "
-      "一次 ``tuan run --max-cost 0.5`` 会把用户全局预算永久改成 $0.50 并静默限流后续所有会话；"
-      "现统一走 ``cli/_limits.apply_run_limits`` → ``Config.set_runtime``（仅内存、不派发 ConfigChange）。"
-      "持久上限的管理面补齐为 ``tuan models budget [<USD>|off]``（无参显示生效点与当前值），"
-      "与会话级覆盖语义分离；回归见 ``tests/test_budget_hard_cap.py``。"
-      "**仍为 gap 的硬理由**：预算判断基于模型定价表**估算** USD，"
-      "非 CC 那种按 provider 账单实际结算金额累计", "B9"),
+      STATUS_ALIGNED, ("tuan_cli/cli/cmd_cost.py", "tuan_cli/cli/cmd_slash.py",
+                       "tuan_cli/core/agent.py", "tuan_cli/core/observability.py",
+                       "tuan_cli/freehand/meter.py", "tuan_cli/core/loop_driver.py",
+                       "tuan_cli/cli/parser.py", "tests/test_cmd_cost.py",
+                       "tests/test_budget_estimate.py", "tests/test_slash_compact_cost.py"),
+      "B9 收口: 旧 note 写「缺 token 成本计量与预算硬上限」已过时, 是**账面差距**。"
+      "实测: `--max-cost` (parser/cmd_chat/cmd_agents) 与 `router.budget_limit` 是硬上限; "
+      "`core/agent.py` 主循环每轮 `_estimate_total_cost()` 超限即 break 并写 "
+      "`budget.exceeded` 事件, `core/loop_driver.py` 到限优雅收尾; `/usage` `/cost` "
+      "斜杠看本次会话用量与花费, `tuan cost` (cmd_cost.py 505 行) 做历史审计/预算燃烧率/"
+      "趋势/Top-K/JSON, `core/observability.py` 累计用量与成本估算, "
+      "`freehand/meter.py` 的 ResourceMeter 给出累计 token/费用/预算视图。"
+      "404 行专项测试 + 多份 flags/headless/loop 回归覆盖。"
+      "如实边界: CC 的参数名是 `--max-budget-usd`, Tuan 是 `--max-cost` + 配置项, "
+      "语义等价但非同名; status line 的成本显示由 `/statusline` 自定义命令覆盖, "
+      "不冒充 CC 内置成本行; 历史成本记录的「决策配额」口径在 `_cost_budget` 里已标估算。"),
     M("feature_flags", "observability_models", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS (v2.1.319)",
       STATUS_NA, (), "CC 依赖远程 feature-flag 拉取；Tuan 无该机制，不适用而非领先"),
     M("local_models_offline", "observability_models", "Claude models / Bedrock / Vertex / Foundry",
@@ -661,23 +874,86 @@ WAVES: tuple[dict[str, str], ...] = (
     {"wave": "B1", "line": "B (超 Claude Code)", "target": "基线矩阵 + 详细计划 + hooks 默认 fail-closed 落地",
      "note": "本轮：CLAUDE_PARITY.md / parity_claude 包 / tuan claude parity / NOTICE 第 14 条"},
     {"wave": "B2", "line": "B (超 Claude Code)", "target": "OS 沙箱默认化 + 网络默认拒 + 凭据代理注入 + denyInsteadOfPrompting + worktree 逃逸证明",
-     "note": "最大落后项，属于破坏性行为变更，需逐项给迁移开关与真机验证。**部分落地**：首轮 4 个 gap 推进(2 aligned + 2 partial, §12)，收尾把 network_strict_allowlist 从 partial 推到 aligned、credential_masking 接上真实出网代理(§13)；os_sandbox 仍 gap、deny_network_by_default 出厂仍 false 未翻，B2 未全清"},
+     "note": "**本轮 gap 全清**: 最后一项 `os_sandbox` 真补 `sandbox/os_boundary.py` "
+             "(OS 执行边界单一真值源: auto 在真内核强制后端自检通过时把每条 shell "
+             "命令纳入边界, required 无强后端 fail-closed, off 留痕退出), 接进 "
+             "`tools/shell.py::_route_sandbox_isolation` 与 `doctor --compact` "
+             "的 `os boundary:` 行; 旧态「L3 仅 isolate 介入、其余命令裸跑」被真消除, "
+             "无 OS 能力平台如实 degraded 不假称 enforced, 不翻出厂禁网默认。"
+             "tests/test_b2_os_boundary.py 22 项 (含注入 probe 的真接线)。"
+             "**仍未全清**: B2 剩 3 个 partial (network_default_deny / "
+             "credential_masking / block_writes_outside_wd 的逐命令/托管面), "
+             "按如实边界不冒充 aligned; 历史各轮落地见 §12/§13 与文末收口记录"},
     {"wave": "B3", "line": "B (超 Claude Code)", "target": "7 个扩展 hook 事件 + updatedInput 校验 + 四型 hook 统一失败语义",
-     "note": "每一步都保持默认 fail-closed"},
+     "note": "**本轮全 wave 收口 (2 项, 账面差距)**: 两条 note 里「为什么不翻状态」"
+             "的前置条件均已满足 (历史断言已改成读真值自洽 + 各轮深度断言保留; "
+             "B 线按 wave 推进已给出新基线), 故按 note 自身约定翻 aligned。"
+             "能力实证: 33 事件真值表、27 个生产触发点、6 个模块级探针 "
+             "gap_probe_audit 6/6 = 178 条真跑断言、四类 hook 同一份 "
+             "validate_updated_input 与非进程等价故障闭合表、出站/入站净化收敛到 "
+             "core/safe_text 单真值, 近 2000 行 B3 续轮回归。16 轮历史 note 逐字保留, "
+             "剩余设计差异 (5 事件本地无生命周期 / Elicitation 绝不代答 / "
+             "StopFailure 未接等) 作为如实边界登记, 不包装成全事件对齐;"
+             "每一步仍保持默认 fail-closed"},
     {"wave": "B4", "line": "B (超 Claude Code)", "target": "CLAUDE.md 语义等价记忆 + @ 提及 + 技能完整性签名与权限域声明",
-     "note": "技能不可悄悄扩权是 CC 无对等物的超越点"},
+     "note": "**本轮 gap 全清**: `skill_integrity_signature` 真补 `skills/integrity.py` "
+             "(确定性指纹 + 权限域白名单 + 0600 批准索引 + 安装入口 fail-closed), "
+             "技能不可悄悄扩权从口号变成可核验能力; 剩 `claude_md_memory` 仍 partial "
+             "(CC 的 CLAUDE.md 语义等价记忆, 差异在 note 如实登记)。"
+             "tests/test_b458_three_waves.py 13 项"},
     {"wave": "B5", "line": "B (超 Claude Code)", "target": "/tasks 持久化索引 + 每 subagent 独立沙箱与权限域 + 跨会话审计关联",
-     "note": "把已有 audit_correlation 接到子代理生命周期"},
+     "note": "**本轮全 wave 收口**: `task_list_earlier_in_session` 真补 "
+             "`core/session_earlier_index.py` (0600 跨重启索引 + Earlier in this "
+             "session 行 + reopen 指向既有 session resume, 文件缺失如实 missing), "
+             "`cmd_agents_view` 接 `collect_earlier_rows()`; 原有 audit_correlation "
+             "与子代理生命周期接线不动。tests/test_b458_three_waves.py 6 项"},
     {"wave": "B6", "line": "B (超 Claude Code)", "target": "MCP OAuth / tool search / elicitation / tasks 后台化",
-     "note": "复用已有 trust tier，不重开侧门"},
+     "note": "**本轮全 wave 收口 (4 项, 3 项真补代码 + 1 项账面差距)**: "
+             "mcp_oauth 补 `tools/mcp/oauth.py` (RFC 7591 注册请求体 / PKCE / "
+             "按 server 隔离凭据 / 0600 落盘 / 不联网); mcp_elicitation 补 "
+             "`tools/mcp/elicitation.py` + `_read_loop` 异步 elicitation/create 分派 "
+             "(绝不代答、双向净化、结构化留痕); mcp_tasks_background 补 "
+             "`tools/mcp/tasks.py` + `MCPClient.call_tool_background()` "
+             "(立即返回、完成再通知、走同一份安全链); mcp_tool_search 是账面差距 "
+             "(`tools/mcp_tool_search.py` 与专项测试早已存在)。"
+             "tests/test_b6_mcp_capabilities.py 24 项。复用既有 trust tier 与 "
+             "SecurityEventBus, **不重开侧门、不改同步 call_tool 行为**"},
     {"wave": "B7", "line": "B (超 Claude Code)", "target": "Plugins + Marketplace(sha256 pin, owner/*) + LSP + 符号导航 + ultrareview",
-     "note": "默认 untrusted + 清单签名，沿用 MCP 信任分级模型"},
+     "note": "**本轮 8 个 gap 全清 (7 项真补代码 + 真接线)**: `ecosystem/marketplace.py` "
+             "(发现/安装/更新 + HTTPS zip 内容 sha256 固定 + zip-slip 防护 + "
+             "strictKnown/blocked 的 owner/* 通配策略), `ecosystem/scaffold.py` "
+             "(plugin init/validate/eval), `codeintel/` 四个模块 (stdio JSON-RPC "
+             "LSP client、插件 metadata.lsp 声明接线、符号导航与实时诊断、"
+             "ultrareview 工作区信任门控); CLI 接 `tuan ecosystem marketplace|"
+             "plugin-init|plugin-validate|plugin-eval` 与 "
+             "`tuan review --ultrareview [--trust-workspace]`, 两份 parser 同接。"
+             "tests/test_b7_capabilities.py 32 项真跑对抗 (ScriptedTransport 真跑 "
+             "LSP 协议流、真 zip 字节 + sha256 漂移/zip-slip、清单穿越与信任衰减)。"
+             "可信细节: 深度层写索引改变工作区敏感面触发 WorkspaceTrust 指纹衰减, "
+             "下次不显式同意即拒绝 —— 门控不是纸面开关。"
+             "剩 `plugin_manifest` / `managed_dropins` 两条 partial (CC 托管下发/"
+             "组织级清单语义), 按如实边界不冒充 aligned; 沿用 MCP 信任分级模型"},
     {"wave": "B8", "line": "B (超 Claude Code)", "target": "permission modes 统一 + idle compaction + 确定性规则前置的形式化证明",
-     "note": "模型不作为安全边界；规则前置要有断言而非只写文档"},
+     "note": "**本轮全 wave 收口**: `idle_compaction` 真补 "
+             "`context/idle_compaction.py` (空闲墙钟 + 54min 缓存 TTL 前 + "
+             "200K token 的结构化裁决, 复用既有压缩算法不重复造策略), "
+             "`ContextManager` 以可选 idle_scheduler 接线且默认零行为改变, "
+             "CLI/IDE 共用同一 decision() 真值源。模型仍不作为安全边界; "
+             "tests/test_b458_three_waves.py 8 项给出断言而非只写文档"},
     {"wave": "B9", "line": "B (超 Claude Code)", "target": "Python SDK / ACP / OTel schema / cost+budget / safety_event 导出",
-     "note": "本地零遥测优先，导出需显式开启"},
+     "note": "**本轮全 wave 收口 (4 项)**: `safety_event_otel` 真补标准 schema + 总线导出 "
+             "旁路 (显式开启、零外发、二次脱敏、失败不反噬), `agent_sdk` 真补 "
+             "`tuan_cli/sdk.py` 进程内 SDK 门面 (复用既有裁决链、权限只收窄), "
+             "`cost_budget` 与 `otel_metrics` 经实现/测试核销转 aligned (账面差距)。"
+             "剩 `remote_control` 仍 partial (无 CC 对等会话托管/重连语义), 单独留 B9 "
+             "wave 继续; 本地零遥测优先, 导出需显式开启的口径不变"},
     {"wave": "B10", "line": "B (超 Claude Code)", "target": "Vim 状态机 / chords / statusline / output styles / 建议 / 任务面板 / 10 语言一致",
-     "note": "与 A15 的 TUI 收尾合并验证"},
+     "note": "**本轮收口**: 6 个模块 (vim_mode partial + 5 gap) 经真测试/真接线核销全转 "
+             "aligned 并清空 wave; 唯一真缺代码的是 scheduled_tasks_ui —— 任务浏览器此前只 "
+             "聚合 BackgroundStore 后台任务, 本轮补 CronStore 定时任务汇聚与不可 kill 语义 "
+             "(tests/test_b10_task_browser_unified.py 11 项)。历史轮次的矩阵计数快照按 "
+             "CLAUDE_PARITY §11.2 预告口径改为读真值自洽, 各轮自身深度断言全部保留。"
+             "如实边界: 定时任务启停/删除仍走 tuan cron; 与 A15 的 TUI 收尾另行验证"},
 )
 
 

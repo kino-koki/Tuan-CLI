@@ -2,6 +2,8 @@
 name: managing-tasks-document
 description: Manage tasks.md documents for Spec-Driven Development (SDD)
 allowed-tools: Read, Grep, Glob, Edit, Write
+x-origin: CodeArts Agent (华为)
+x-source-path: managing-tasks-document
 ---
 
 # managing sdd tasks markdown

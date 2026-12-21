@@ -1,10 +1,10 @@
 ---
 name: pdf-viewer
 description: View and discuss PDF files with the user in the PDF side panel. Use when the user wants to open, read, review or ask about a PDF in the workspace, refers to something they selected or referenced in the PDF viewer, or should check a PDF you just produced.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: pdf-plugin\skills\pdf-viewer
 ---
+
 # PDF viewer
 
 The PDF panel renders a workspace PDF for the user. You read the same file through tools and point the user at places in it. The viewer is read-only: never claim to have edited a file through it. To produce or change PDFs, or to extract their content for other work, use the `pdf` skill.

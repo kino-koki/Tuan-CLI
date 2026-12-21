@@ -80,7 +80,7 @@ including:
 - Is there one declared design direction (e.g. Monocle / WIRED /
   Kinfolk) or is it three styles in a trench coat?
 - Does the chrome / kicker vocabulary stay in one register, or does
-  page 3 say "Vol.04 · Spring" and page 7 say "BUT WAIT "?
+  page 3 say "Vol.04 · Spring" and page 7 say "BUT WAIT 🔥"?
 - Are accent / serif / mono used by the same rule throughout?
 
 **0–4** Three styles fighting each other. **5–6** One direction but

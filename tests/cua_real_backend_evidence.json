@@ -1,0 +1,145 @@
+{
+  "display": ":98",
+  "caps": {
+    "system": "Linux",
+    "display": true,
+    "capture": true,
+    "continuous_video": true,
+    "input_inject": true,
+    "window_tree": true,
+    "native_ax": true,
+    "ocr": true,
+    "audio_capture": false,
+    "h264_encode": true
+  },
+  "probe": true,
+  "capture": {
+    "backend": "imagemagick_import",
+    "width": 1280,
+    "height": 1024,
+    "bytes": 311
+  },
+  "input": {
+    "backend": "xtest_ctypes",
+    "move": true,
+    "click": true
+  },
+  "executor": {
+    "move 10 10": "ok",
+    "click 20 20": "ok",
+    "type \"hello\"": "ok",
+    "hotkey \"ctrl+c\"": "ok",
+    "scroll -2": "ok",
+    "done": "noop done"
+  },
+  "continuous_video": {
+    "frames": 23,
+    "stats": {
+      "frames": 24,
+      "bytes": 5529600,
+      "started": false,
+      "errors": 0,
+      "ready": false,
+      "startup_ms": 1763.9693360000592
+    }
+  },
+  "ocr": "tesseract",
+  "agent": {
+    "path": "shortcut",
+    "executed": 1,
+    "caps": {
+      "platform_executor": "platform_executor",
+      "capture_backend": "imagemagick_import",
+      "ocr_backend": "tesseract",
+      "continuous_video_capture": true
+    }
+  },
+  "x11_native_tree": {
+    "nodes": 5,
+    "granularity": "native_ax",
+    "located": [
+      551,
+      321
+    ]
+  },
+  "desktop_eval": {
+    "tasks": 4,
+    "passed": 4,
+    "rate": 1.0,
+    "p50_ms": 1822.8,
+    "results": [
+      {
+        "name": "close_default_button",
+        "success": true,
+        "latency_ms": 1777.9119839999566,
+        "steps": 1,
+        "before_nodes": 5,
+        "after_nodes": 0,
+        "detail": "5→0 nodes"
+      },
+      {
+        "name": "close_custom_buttons",
+        "success": true,
+        "latency_ms": 1798.6960910000107,
+        "steps": 1,
+        "before_nodes": 6,
+        "after_nodes": 0,
+        "detail": "6→0 nodes"
+      },
+      {
+        "name": "selective_close",
+        "success": true,
+        "latency_ms": 1822.8449639999553,
+        "steps": 1,
+        "before_nodes": 10,
+        "after_nodes": 5,
+        "detail": "10→5 nodes"
+      },
+      {
+        "name": "window_state_preserved",
+        "success": true,
+        "latency_ms": 1826.2086319999753,
+        "steps": 1,
+        "before_nodes": 10,
+        "after_nodes": 5,
+        "detail": "10→5 nodes"
+      }
+    ]
+  },
+  "video_pipeline": {
+    "codec": "h264",
+    "encoded_bytes": 5475,
+    "tokens": 4,
+    "provider": "local_echo"
+  },
+  "probe_gate": {
+    "blocked": 1,
+    "executed": 0
+  },
+  "contract": {
+    "ok": true,
+    "caps_true": 6
+  },
+  "adaptive_smoke": {
+    "routes_differ": true,
+    "vision": {
+      "mode": "vision",
+      "image": true
+    },
+    "text_only": {
+      "mode": "text_only",
+      "image": false,
+      "blocked_frames": 3
+    }
+  },
+  "text_only_real_action": {
+    "mode": "text_only",
+    "nodes": "5→0",
+    "executed": 1,
+    "image_to_model": false
+  },
+  "calibration": {
+    "describe": "纯白背景上一个蓝色方形 320x240 side=120",
+    "png_bytes": 805
+  }
+}

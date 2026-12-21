@@ -81,8 +81,8 @@ When instantiating this skeleton for a user, the agent MUST write ALL visible co
 
 完整规则、例外条款、跳过声明方式见 `OUTPUT_RULES §三·补`，本文件不重复。
 
->  **未 view 三件套即开始生成 → 视为"凭记忆走捷径" → 必须中止生成、重新走 view 流程**。
->  design-system 明示规范与 craft 黑名单冲突时，按 `OUTPUT_RULES §三·补·补` 仲裁规则 → design-system 胜（详见 OUTPUT_RULES）。
+> ⚠️ **未 view 三件套即开始生成 → 视为"凭记忆走捷径" → 必须中止生成、重新走 view 流程**。
+> ⚠️ design-system 明示规范与 craft 黑名单冲突时，按 `OUTPUT_RULES §三·补·补` 仲裁规则 → design-system 胜（详见 OUTPUT_RULES）。
 
 ## 2. 复制骨架（必做）
 
@@ -150,7 +150,7 @@ When instantiating this skeleton for a user, the agent MUST write ALL visible co
 - 真实写入 `.html` 到工作区，**禁止只展示路径**
 - 主动通过 `MEDIA:` 唤起端内预览
 - 跑 Phase 3 自检 9 项 + DESIGN §十二 8 项
-- 交付完成后按 OUTPUT_RULES §六 归档（加 `[DONE]` 标记，改"已交付"）
+- 交付完成后按 OUTPUT_RULES §六 归档（加 `[DONE]` 标记，改"已交付"）✅
 
 ---
 

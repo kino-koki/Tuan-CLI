@@ -2,6 +2,8 @@
 name: generate-ut-for-cpp
 description: C/C++ Unit Test Generation Expert. Generates high-quality unit tests for C/C++ code, covering the full workflow including function analysis, transitive dependency analysis, call chain extraction, systematic test design, test case generation, compilation fixing, execution verification, case review, and coverage analysis. Supports multiple test frameworks (gtest/gmock/binmock/AMock/mockcpp). Applicable to scenarios such as C/C++ function unit test generation, new code test coverage, boundary condition coverage, resource leak detection, exception path validation, test coverage improvement, test generation based on code changes, and legacy code test supplementation.
 language: c,c++
+x-origin: CodeArts Agent (华为)
+x-source-path: generate-ut-for-cpp
 ---
 
 # C/C++ Unit Test Generator

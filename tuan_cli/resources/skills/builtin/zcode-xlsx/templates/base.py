@@ -29,7 +29,7 @@ def _resolve_font(candidates: list) -> str:
     system = platform.system()
     _platform_hints = {
         "Darwin":  {"Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC"},
-        "Windows": {"Noto Sans SC", "Noto Serif SC"},
+        "Windows": {"Noto Sans SC", "Noto Sans SC", "Noto Serif SC"},
         "Linux":   {"Noto Sans CJK SC", "WenQuanYi Micro Hei", "Source Han Sans SC"},
     }
     available = _platform_hints.get(system, set())

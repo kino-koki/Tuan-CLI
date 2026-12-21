@@ -9,7 +9,7 @@ for covers. The Creative route still composes its cover inside the same HTML doc
 
 ---
 
-##  Critical Rules (Read First)
+## ⚠️ Critical Rules (Read First)
 
 1. **Cover is OPTIONAL.** Do NOT force a cover on documents that don't need one. When in doubt, skip.
 2. **Unified ReportLab cover engine.** Report route uses templates **01–05**; Academic route uses **06–08** (dark, scholarly) and **09** (institutional, white + black frame). All are produced by `cover_render.py` and merged as page 1 via pypdf.
@@ -25,13 +25,13 @@ for covers. The Creative route still composes its cover inside the same HTML doc
 
 | Document Type | Cover Needed | Notes |
 |---------------|-------------|-------|
-| Formal report (annual, research, white paper) |  Required | Conveys professionalism |
-| Proposal / plan |  Required | First impression matters |
-| Resume |  Not needed | Content itself is the cover |
-| Menu / flyer / card |  Not needed | Single page / functional |
-| Invitation |  Not needed | The front side IS the cover |
-| Lab report / academic paper |  Situational | Add when template requires it |
-| Portfolio / lookbook |  Required | Cover sets the tone |
+| Formal report (annual, research, white paper) | ✅ Required | Conveys professionalism |
+| Proposal / plan | ✅ Required | First impression matters |
+| Resume | ❌ Not needed | Content itself is the cover |
+| Menu / flyer / card | ❌ Not needed | Single page / functional |
+| Invitation | ❌ Not needed | The front side IS the cover |
+| Lab report / academic paper | ⚠️ Situational | Add when template requires it |
+| Portfolio / lookbook | ✅ Required | Cover sets the tone |
 
 ---
 

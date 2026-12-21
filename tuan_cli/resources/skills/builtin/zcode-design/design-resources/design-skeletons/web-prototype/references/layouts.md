@@ -212,10 +212,10 @@ Hairline borders, mono numerics, one column highlighted via an accent border. Do
         </tr>
       </thead>
       <tbody>
-        <tr><td>Sync engine v3</td><td class="num-col"></td><td class="num-col"></td><td class="num-col"></td></tr>
-        <tr><td>Per-folder budgets</td><td class="num-col">—</td><td class="num-col"></td><td class="num-col"></td></tr>
-        <tr><td>SAML / SCIM</td><td class="num-col">—</td><td class="num-col">—</td><td class="num-col"></td></tr>
-        <tr><td>Dedicated infra</td><td class="num-col">—</td><td class="num-col">—</td><td class="num-col"></td></tr>
+        <tr><td>Sync engine v3</td><td class="num-col">✓</td><td class="num-col">✓</td><td class="num-col">✓</td></tr>
+        <tr><td>Per-folder budgets</td><td class="num-col">—</td><td class="num-col">✓</td><td class="num-col">✓</td></tr>
+        <tr><td>SAML / SCIM</td><td class="num-col">—</td><td class="num-col">—</td><td class="num-col">✓</td></tr>
+        <tr><td>Dedicated infra</td><td class="num-col">—</td><td class="num-col">—</td><td class="num-col">✓</td></tr>
         <tr style="border-top: 1px solid var(--fg);">
           <td><strong>Monthly</strong></td>
           <td class="num-col"><strong>$0</strong></td>

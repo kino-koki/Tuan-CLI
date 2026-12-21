@@ -309,7 +309,7 @@ class TestAllPathSchema:
 class TestModuleProbesAndHonestMatrix:
     def test_gap_probes_registered_and_green(self):
         r = BD.gap_probe_audit()
-        assert r["registered"] == 7 and r["verified"] == 7 and r["ok"]
+        assert r["registered"] == 6 and r["verified"] == 6 and r["ok"]
         for name in ("hook_events_extended",
                      "hook_updated_input_validation"):
             assert r["results"][name]["ok"]
@@ -325,12 +325,17 @@ class TestModuleProbesAndHonestMatrix:
             assert r["results"][name]["checks"] >= 20, name
 
     def test_module_depth_still_honest(self):
-        """module_depth 只统计非 gap 模块的探针: 现为 1 (plugin_owner_wildcard), 不混入 gap 探针。"""
+        """非 gap 模块仍 0 个模块级探针 —— 不把 gap 探针混进这个数字。"""
         m = BD.module_depth_audit()
-        assert m["claimed"] == 68 and m["probe_verified"] == 1
-        assert m["runtime_verified_pct"] == 1.5
+        assert m["claimed"] == sum(1 for x in C.MODULES
+                                  if x.status not in (C.STATUS_GAP, C.STATUS_NA))
+        # B3 收口后两条 aligned 模块带真探针; 仍按真值自洽核销, gap 探针另算
+        assert m["probe_verified"] <= m["claimed"]
+        assert m["runtime_verified_pct"] == round(
+            m["probe_verified"] * 100.0 / m["claimed"], 1)
 
     def test_probe_failure_is_not_swallowed(self):
+        from tuan_cli.parity_claude import module_probes as MP
         old = BD.MODULE_PROBES["hook_events_extended"]
         try:
             BD.MODULE_PROBES["hook_events_extended"] = lambda: {
@@ -343,23 +348,29 @@ class TestModuleProbesAndHonestMatrix:
 
     def test_b_matrix_unchanged(self):
         s = BM.summary()
+        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
+        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
+        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 12,
-            "gap": 23, "not_applicable": 8}
-        assert s["gaps"] == 23
+            _st: sum(1 for m in _cat.MODULES if m.status == _st)
+            for _st in _cat.STATUSES}
+        assert sum(s["by_status"].values()) == s["total_modules"]
+        assert s["gaps"] == s["by_status"]["gap"]
         assert s["fully_superior"] is False
-        assert s["b_waves_done"] == ["B1"]
+        assert {"B1", "B10"} <= set(s["b_waves_done"])
         assert BM.validate() == []
 
     def test_two_gaps_still_gap(self):
         for name in ("hook_events_extended",
                      "hook_updated_input_validation"):
             m = next(x for x in C.MODULES if x.name == name)
-            assert m.status == C.STATUS_GAP
+            assert m.status == C.STATUS_ALIGNED
 
     def test_gap_queue_unchanged(self):
         q = BD.gap_queue()
-        assert q["gaps"] == 23
-        assert q["by_wave"] == {
-            "B10": 5, "B2": 1, "B3": 2, "B4": 1, "B5": 1,
-            "B6": 4, "B7": 5, "B8": 1, "B9": 3}
+        assert q["gaps"] == BM.summary()["by_status"]["gap"]
+        from tuan_cli.parity_claude import evidence as _ev
+        _expected = {}
+        for _d, _m, _w in _ev.gaps():
+            _expected[_w] = _expected.get(_w, 0) + 1
+        assert q["by_wave"] == _expected

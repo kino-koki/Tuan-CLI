@@ -1,6 +1,8 @@
 # 文档索引
 
 根目录只保留**对外入口**文档；本目录收录按主题整理的说明与历史归档。
+本索引由 `scripts/check_doc_inventory.py --check` 守护：对 `docs/` 下每份
+`.md` 零遗漏、相对链接零失效，生成清单 `DOC_INVENTORY.md` 与现场一致。
 
 ## 上手
 
@@ -9,7 +11,109 @@
 | [QUICKSTART.md](QUICKSTART.md) | 三步上手、决策树、常见问题 |
 | [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（由契约脚本生成，勿手改） |
 | [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围与 deprecation 流程 |
+| [NAMING.md](NAMING.md) | 旧名 → 现名权威映射表（命令 / 包名 / 配置目录 / 仓库） |
 | [effects.md](effects.md) | 按后果判定的效应层 |
+| [DOC_ALIGNMENT.md](DOC_ALIGNMENT.md) | **文档 ↔ 代码对齐报告**（由 `scripts/check_doc_alignment.py --emit` 生成） |
+| [DOC_ALIGNMENT_FIXES.md](DOC_ALIGNMENT_FIXES.md) | 全量 MD 文档盘点与对齐修正记录（史料，含旧值，不判红） |
+| [DOC_INVENTORY.md](DOC_INVENTORY.md) | **全仓文档清单**（由 `scripts/check_doc_inventory.py --emit` 生成，勿手改） |
+| [WEB_FRONTEND_FIXES.md](WEB_FRONTEND_FIXES.md) | 官方默认 Web 前端窄屏视口撑破与未定义变量修复（与预览原型分开） |
+| [preview/](preview/README.md) | 可选 Web 工作台预览前端与新增子系统说明（含 [TEAM_SANDBOX.md](preview/TEAM_SANDBOX.md)、[OFFICE.md](preview/OFFICE.md)、[UI_REVIEW.md](preview/UI_REVIEW.md)） |
+| [kernel-guard.md](kernel-guard.md) | L4 内核强制层：namespaces / seccomp-bpf / Landlock / caps 与逐层自检 |
+| [fused-sandbox.md](fused-sandbox.md) | Claude Code × Codex 融合内核沙箱：双轴编译、密钥遮蔽、审计闭环与逃逸对抗矩阵 |
+| [parity-sandbox.md](parity-sandbox.md) | OS 沙箱对标矩阵：与 Claude Code / Codex 的逐项状态与剩余差距路线图 |
+| [skills-split.md](skills-split.md) | 内置技能拆分：系统必要提示词与运行时引擎保留清单、95 个可选技能迁入独立仓库的依据 |
+| [depth-hardening.md](depth-hardening.md) | 从广度到深度：浅层实现 AST 诊断口径、OTLP 重放 / 本地模型旁听 / CDP 导航历史三处真实实现与证据 |
+| [perf-cold-start.md](perf-cold-start.md) | 冷启动/加载性能：2.65s→0.33s（`--version`）的导入链优化、静态命令注册表、`--version` 极速通道、共享 parser 与防退化门禁 |
+| [hardening-guide-round.md](hardening-guide-round.md) | 技术性错误清单 → 本轮完善对照：出厂默认禁网、版本/历史/命名口径、BLE001 预算门禁，及明确未做项与原因 |
+| [data-drive-storage.md](data-drive-storage.md) | 数据盘专用目录（下载/工作区）、一键与自动清理、系统盘隐私边界 |
+| [first-run-security-setup.md](first-run-security-setup.md) | 首次启动/升级安全姿态自选、全平台 OS 强制探测、零编译方案 |
+| [child-egress-guard.md](child-egress-guard.md) | 子进程 OS 级出网强制（bwrap netns / Seatbelt）、A/B 对照证据与诚实边界 |
+| [regret-pill.md](regret-pill.md) | **后悔药**：命令级文件前像快照 / 原子还原 / 漂移检测 / EXTERNALLY_IRREVERSIBLE 边界与补偿 |
+| [subprocess_guard.md](subprocess_guard.md) | 子进程出网强制层覆盖门禁：接线校验、低层出口冻结白名单与 207 处出口覆盖量化（由脚本生成，勿手改） |
+| [public-posture.md](public-posture.md) | 对外姿态声明门禁：出厂默认值与十语种 README / CHANGELOG / CI 注释双向漂移校验（由脚本生成，勿手改） |
+| [shell_true_whitelist.md](shell_true_whitelist.md) | `shell=True` 白名单公开说明（由脚本生成，勿手改） |
+| [capability_wiring.md](capability_wiring.md) | Agent 工具面能力接线对照表（由脚本生成，勿手改） |
+
+## 对标矩阵 / 差距分析
+
+| 文档 | 用途 |
+|---|---|
+| [parity/HEXAGON_PARITY.md](parity/HEXAGON_PARITY.md) | **六边形融合矩阵**：Hermes / OpenCode / Codex 最新版锚点、六面判据、真补超越点与等价融合边界 |
+| [parity/CLAUDE_PARITY.md](parity/CLAUDE_PARITY.md) | 青小团 × Claude Code v2.1.319：全模块超越计划 |
+| [parity/CAPABILITY-MATRIX.md](parity/CAPABILITY-MATRIX.md) | 青小团 × Claude Code 核心能力对照矩阵 |
+| [parity/TUI_PARITY.md](parity/TUI_PARITY.md) | TUI 与 OpenAI Codex CLI 的对齐矩阵 |
+| [GAP-ANALYSIS-vs-ClaudeCode.md](GAP-ANALYSIS-vs-ClaudeCode.md) | Tuan-CLI ↔ Claude Code v2.1.289 能力差距分析 |
+
+## 架构 / 路线 / 契约
+
+| 文档 | 用途 |
+|---|---|
+| [ROADMAP.md](ROADMAP.md) | 发布路线图：从 0.5.0 到 1.0 |
+| [AGENT-EVOLUTION-ROADMAP.md](AGENT-EVOLUTION-ROADMAP.md) | 最强多理念融合 Agent 系统完善路线图 |
+| [API_FREEZE_REVIEW.md](API_FREEZE_REVIEW.md) | API 正式冻结 · 评审清单 |
+| [TUAN-CHAT-NATIVE-ARCHITECTURE.md](TUAN-CHAT-NATIVE-ARCHITECTURE.md) | Tuan-Chat Native 架构（手机远程调度桌面 Agent-of-Agents） |
+| [TUAN-DISPATCH-PROTOCOL.md](TUAN-DISPATCH-PROTOCOL.md) | Tuan Dispatch Protocol v1.0 |
+| [ECS_STRONGBOX.md](ECS_STRONGBOX.md) | ECS 强隔离执行器（Strongbox） |
+| [FAST-IO.md](FAST-IO.md) | 青小团文件读写极速化 |
+| [modes_contract_20261023.md](modes_contract_20261023.md) | 五模式开发 · 共享接口契约 |
+| [refactor_plan.md](refactor_plan.md) | 巨型文件拆分与单一真源同步 — 重构方案 |
+| [quality_inventory.md](quality_inventory.md) | 生产代码占位与质量信号清单 |
+| [b3xvi_replay_assessment.md](b3xvi_replay_assessment.md) | B3 XVI 备份分支重放评估（已核实 · 无需移植） |
+| [command_consolidation_proposal.md](command_consolidation_proposal.md) | 顶级子命令精简提案（待决策 · 未实施） |
+
+## 安全 / 沙箱 / 深度实现
+
+| 文档 | 用途 |
+|---|---|
+| [threat_model.md](threat_model.md) | Tuan-CLI 威胁模型：P1/P2 攻击面现状 |
+| [guard-inheritance.md](guard-inheritance.md) | 安全继承：子 agent 的每条命令都回 Tuan 审批 |
+| [security-learning.md](security-learning.md) | 安全学习机 (Security Learner v2.3) |
+| [security_remediation_20261118.md](security_remediation_20261118.md) | 安全审计修复报告 (2026-11-18) |
+| [deep_integration_report.md](deep_integration_report.md) | 深度融入完整报告 — ZCode / Coze / CodeArts Agent → Tuan-CLI |
+| [ecosystem_bridge.md](ecosystem_bridge.md) | 生态互操作层（Ecosystem Bridge） |
+| [skill_distillation_guide.md](skill_distillation_guide.md) | 技能蒸馏闭环使用指南 (SkillDistiller Distill Loop) |
+
+## Web 工作台预览子系统
+
+| 文档 | 用途 |
+|---|---|
+| [preview/AGENT_SYSTEM.md](preview/AGENT_SYSTEM.md) | 协作空间：Agent 系统完善落地说明 |
+| [preview/BACKENDS.md](preview/BACKENDS.md) | 全后端完善落地说明 |
+| [preview/COMPLETION.md](preview/COMPLETION.md) | 交付收口：判红门禁与可执行装置 |
+| [preview/ECS.md](preview/ECS.md) | 效应契约沙箱（ECS）落地说明 |
+| [preview/FREEHAND.md](preview/FREEHAND.md) | 借鉴 FreeHand：模型可见面做减法，宿主强制面不减防 |
+| [preview/OTHER_PLACES.md](preview/OTHER_PLACES.md) | 完善其他地方：组织层、Office 区域定位、原生适配器 |
+
+## 标语 / 运行时事件
+
+| 文档 | 用途 |
+|---|---|
+| [slogans/RUNTIME_SLOGANS.md](slogans/RUNTIME_SLOGANS.md) | 运行时标语（Spinner Verbs）与 TUI 缺陷修复 |
+| [slogans/SLOGAN_MAPPING.md](slogans/SLOGAN_MAPPING.md) | 标语 ↔ 真实运行时事件：一一对应表 |
+
+## 对外入口（十语种 README + 根级文档）
+
+| 文档 | 用途 |
+|---|---|
+| [README.md](../README.md) | 英文主 README（对外权威） |
+| [README_zh-CN.md](../README_zh-CN.md) | 简体中文 |
+| [README_zh-GAT.md](../README_zh-GAT.md) | 繁體中文 |
+| [README_ja.md](../README_ja.md) | 日本語 |
+| [README_ko.md](../README_ko.md) | 한국어 |
+| [README_de.md](../README_de.md) | Deutsch |
+| [README_es.md](../README_es.md) | Español |
+| [README_fr.md](../README_fr.md) | Français |
+| [README_pt-BR.md](../README_pt-BR.md) | Português (Brasil) |
+| [README_ru.md](../README_ru.md) | Русский |
+| [ARCHITECTURE.md](../ARCHITECTURE.md) | 架构说明（中文） |
+| [ARCHITECTURE_EN.md](../ARCHITECTURE_EN.md) | Architecture (EN) |
+| [CHANGELOG.md](../CHANGELOG.md) | 功能演进记录 |
+| [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | 行为准则 |
+| [SECURITY.md](../SECURITY.md) | 安全子系统说明（架构 / 决策树 / 审计） |
+| [SECURITY_EN.md](../SECURITY_EN.md) | Security subsystem (EN) |
+| [TUAN.md](../TUAN.md) | 项目总纲 / AI 协作声明 |
+| [VERSION_FAQ.md](../VERSION_FAQ.md) | 版本号常见问答 |
+| [VERSION_POLICY.md](../VERSION_POLICY.md) | SemVer 版本政策 |
 
 ## 治理 / 可信度
 
@@ -20,6 +124,8 @@
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | 提交规范与 AI 辅助声明要求 |
 | [../TODO-2026-12-08.md](../TODO-2026-12-08.md) | 一日整治清单 + 实跑核实记录 |
 | [../PROVENANCE.md](../PROVENANCE.md) | Git 历史重建与署名说明 |
+| [API_FREEZE.md](API_FREEZE.md) | 公共契约冻结范围、9 面快照与 deprecation 流程 |
+| [API_ENDPOINTS.md](API_ENDPOINTS.md) | Web API 端点清单（契约脚本生成，勿手改） |
 
 ## 归档（历史内容原样保留，不再维护）
 
@@ -27,8 +133,63 @@
 |---|---|
 | [CHANGELOG-archive.md](CHANGELOG-archive.md) | 0.3.3 及更早的 CHANGELOG |
 | [CHANGELOG-archive-0.5.md](CHANGELOG-archive-0.5.md) | 0.3.4 ~ 0.5.2 的 CHANGELOG |
+| [CHANGELOG-archive-web.md](CHANGELOG-archive-web.md) | Web 工作台迭代长篇（从 `[Unreleased]` 移入，原文保留） |
 | [archive/](archive/) | 过程产物与构建基线（见下） |
+| [archive/README.md](archive/README.md) | 过程产物归档说明 |
+| [archive/ANDROID_ROADMAP.md](archive/ANDROID_ROADMAP.md) | Tuan-CLI Android 原生运行方案 |
+| [archive/CAPABILITY-MATRIX.md](archive/CAPABILITY-MATRIX.md) | 青小团 × Claude Code 核心能力对照矩阵（归档版） |
+| [archive/CLAUDE_PARITY.md](archive/CLAUDE_PARITY.md) | Claude Code 对齐文档（已迁移） |
+| [archive/HARDENING.md](archive/HARDENING.md) | 青小团安全加固指南 |
+| [archive/KERNEL_PATCH_LAYER.md](archive/KERNEL_PATCH_LAYER.md) | 内核补丁层（扩展增强模块层设计） |
+| [archive/RUNTIME_SLOGANS.md](archive/RUNTIME_SLOGANS.md) | 运行时标语与 TUI 缺陷修复（归档版） |
+| [archive/SECURITY_BASELINE.md](archive/SECURITY_BASELINE.md) | 安全基线（部署者必读） |
+| [archive/SLOGAN_MAPPING.md](archive/SLOGAN_MAPPING.md) | 标语 ↔ 运行时事件对应表（归档版） |
+| [archive/SUPPORTED_MODELS.md](archive/SUPPORTED_MODELS.md) | 支持的 Provider / 模型（实测兼容性） |
+| [archive/TUI_PARITY.md](archive/TUI_PARITY.md) | TUI 与 Codex CLI 对齐矩阵（归档版） |
 
 `archive/` 内是从根目录移入的**过程产物**（能力矩阵、对标清单、加固记录、
 slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的是当时
 的状态，不是当前基线；当前全量测试为 0 failed，请以 `pytest tests/ -q` 为准。
+
+## 安全扫荡（独立提交）
+
+[SECURITY_FAILOPEN_SWEEP.md](SECURITY_FAILOPEN_SWEEP.md) — 「异常即放行」全局扫荡：8 处新修 fail-closed、15 条专项回归、`scripts/scan_failopen.py --check` 门禁（532 处候选 / 34 处判据模块 / 0 未解释命中），以及仍未完成的五项「上新档次」待办。
+
+## 发行包精简（sdist / wheel）
+
+`MANIFEST.in` 的 `prune` 规则把 `tests/ docs/ scripts/ bench/ ide/ wiki/
+.github` 与字节码排除在分发包外：这些目录不参与 `import` 链，删掉不影响
+启动，只缩小 tarball。仓库本身仍完整保留。`scripts/release_check.py`
+新增 "sdist 不含测试/文档/脚本" 门禁，每次发版构建都会校验。
+
+本机实测：`SOURCES.txt` 由 3133 行（其中 571 个 `tests/` 条目）降到
+**2632 行**，`tuan_cli/` 2621 条 + 6 个 egg-info + 6 个根级元文件，
+7 个非运行时目录均为 0 条。完整 tar 打包在本沙箱因文件系统
+`Operation not permitted`（与 `tar` 的 utime 限制同源）中断，故以上为
+`egg_info` 生成的权威清单证据，不是对成品 tarball 的测量。
+
+## CUA 升级层归档（云端 main 0b50f1e 合入）
+
+由云端 CUA upgrade layer v2~v21 系列提交带入的逐轮能力矩阵与升级记录；
+按版本顺序列出，供索引门禁逐份核验（均为史料文档，含旧值不判红）。
+
+| 文档 | 用途 |
+|---|---|
+| [CUA_CAPABILITY_MATRIX.md](CUA_CAPABILITY_MATRIX.md) | 方案 → 实现逐项对照 |
+| [CUA_MATRIX_V2.md](CUA_MATRIX_V2.md) | 方案 → v2 实现逐项对照 |
+| [CUA_MATRIX_V3_FINAL.md](CUA_MATRIX_V3_FINAL.md) | 方案 → v3 最终逐项对照 |
+| [CUA_MATRIX_V4_FINAL.md](CUA_MATRIX_V4_FINAL.md) | 方案 → v4 最终逐项对照（无悬空待办） |
+| [CUA_MATRIX_V5_FINAL.md](CUA_MATRIX_V5_FINAL.md) | 方案 → v5 最终逐项对照 |
+| [CUA_MATRIX_V6_HYBRID.md](CUA_MATRIX_V6_HYBRID.md) | 方案 → v6 混合版本最终对照 |
+| [CUA_MATRIX_V9_HYBRID.md](CUA_MATRIX_V9_HYBRID.md) | CUA 升级层能力矩阵 v7–v9 |
+| [CUA_UPGRADE.md](CUA_UPGRADE.md) | CUA 升级层：把截图—思考—动作串行回路换成「分流 + 逐行流式 + 可打断」 |
+| [CUA_UPGRADE_V12_HYBRID.md](CUA_UPGRADE_V12_HYBRID.md) | CUA 升级层 v10–v12 完善记录 |
+| [CUA_UPGRADE_V15_SWITCH.md](CUA_UPGRADE_V15_SWITCH.md) | CUA 升级层 v13–v15 完善记录 |
+| [CUA_UPGRADE_V18_VISION_BUDGET.md](CUA_UPGRADE_V18_VISION_BUDGET.md) | CUA 升级层 v16–v18 完善记录 |
+| [CUA_UPGRADE_V2.md](CUA_UPGRADE_V2.md) | CUA 升级层 v2：从「五层空壳」到真正跑通的 Agent 运行时 |
+| [CUA_UPGRADE_V21_CONSISTENCY.md](CUA_UPGRADE_V21_CONSISTENCY.md) | CUA 升级层 v19–v21 完善记录 |
+| [CUA_UPGRADE_V3_FINAL.md](CUA_UPGRADE_V3_FINAL.md) | Tuan-CLI CUA 升级层 v3：harness 侧完整交付 |
+| [CUA_UPGRADE_V4_FINAL.md](CUA_UPGRADE_V4_FINAL.md) | Tuan-CLI CUA 升级层 v4：遗留项全部落地 |
+| [CUA_UPGRADE_V5_FINAL.md](CUA_UPGRADE_V5_FINAL.md) | Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」 |
+| [CUA_UPGRADE_V6_HYBRID.md](CUA_UPGRADE_V6_HYBRID.md) | CUA 升级层 v6 · 混合版本：按所选模型自动适配 |
+| [CUA_UPGRADE_V9_RUNTIME.md](CUA_UPGRADE_V9_RUNTIME.md) | CUA 升级层 v7–v9 完善记录 |

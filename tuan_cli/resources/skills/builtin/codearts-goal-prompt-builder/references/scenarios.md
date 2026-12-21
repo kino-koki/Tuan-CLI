@@ -227,14 +227,14 @@ Constraints:
 Done when:
   1. Create docs/<NAME>_AUDIT.md, containing N sections (each corresponding to a unit being audited).
   2. Each section has 4 subsections: (a) verbatim excerpt of the claimed feature (b) actual implementation location cited with line numbers
-     (c) implementation status // + 1-sentence reason (d) risk points (up to 5).
+     (c) implementation status ✅/⚠/❌ + 1-sentence reason (d) risk points (up to 5).
   3. A summary table at the end of the document: audited units × status counts.
   4. The end of the document gives "if you could only fix 1 thing, suggest where to start" + 1-sentence reason.
   5. The final summary confirms: only docs/<NAME>_AUDIT.md was created; no other git diff.
 
 Stop if:
   - A claimed feature cannot be found anywhere in the source (list the searched keywords first; let the user decide whether it's really missing).
-  - A case requires "running to judge" (e.g., animation behavior, async interaction) — mark it  and note "requires runtime verification"; do not blindly give  or .
+  - A case requires "running to judge" (e.g., animation behavior, async interaction) — mark it ⚠ and note "requires runtime verification"; do not blindly give ✅ or ❌.
   - git status shows any change other than the report.
 
 Use a token budget of <60-90K> tokens for this goal.
@@ -242,7 +242,7 @@ Use a token budget of <60-90K> tokens for this goal.
 
 ### Rationale
 - **Done when item 2 pins down the "output format"**: the 4 subsections are the concrete evidence targets of the audit. If you let the model freestyle the structure, results will be all over the place
-- **Stop if "requires running to judge" → **: this is key to anti false-completion. Forces the model to actively admit "I haven't run it" rather than forcing a conclusion from static code analysis
+- **Stop if "requires running to judge" → ⚠**: this is key to anti false-completion. Forces the model to actively admit "I haven't run it" rather than forcing a conclusion from static code analysis
 - **Summary table + "suggest where to start"**: these two are the consumability metrics of an audit report — without them, the report becomes pure listing
 
 ---

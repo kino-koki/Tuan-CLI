@@ -57,7 +57,11 @@ class TestBackendNoSilentFallback:
 
     def test_auto_still_selects_a_backend(self):
         name, ok = pick_backend("auto")
-        assert name in ("landlock", "docker", "seatbelt", "token-acl", "jobobject", "local")
+        # bwrap-hardened / claude-codex-fused 是后续融合轮次加入的更强后端,
+        # 旧的 6 项白名单会让本机 (bwrap 可用) 误报。这里按真实 _BACKENDS 强度
+        # 降序结果断言, 仍是"auto 必须给出已知后端"而非放宽。
+        assert name in ("bwrap-hardened", "claude-codex-fused", "landlock",
+                        "docker", "seatbelt", "token-acl", "jobobject", "local")
         assert isinstance(ok, bool)
 
     def test_hard_filter_denies_when_no_strong_backend(self, monkeypatch):

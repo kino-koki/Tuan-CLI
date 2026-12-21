@@ -1,6 +1,6 @@
 # SuperAgent 超级 Agent 架构
 
-> 本条目对应 `tuan_cli/superagent/`（8 文件/约 1200 行）+ `tuan_cli/agents/`（14 文件/759 行）。
+> 本条目对应 `tuan_cli/superagent/`（9 文件/2829 行）+ `tuan_cli/agents/`（20 文件/1271 行）。
 
 ## 是什么
 

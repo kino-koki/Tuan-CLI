@@ -9,7 +9,7 @@
 
 ## 0. 为什么这份路线图存在
 
-青小团目前是一个**插件容器式分层 Agent 宿主**，已具备：四道安全闸门、事务账本 `/undo`、58 Provider 热切换、三主循环（ReAct/Planner-Execute/DevLoop）、三层记忆、技能自进化、MCP/ACP 生态互操作、Agent-of-Agents 派发、多 Agent 协作（swarm/collaboration）、cron、subagents、Goal mode。
+青小团目前是一个**插件容器式分层 Agent 宿主**，已具备：四道安全闸门、事务账本 `/undo`、63 Provider 热切换、三主循环（ReAct/Planner-Execute/DevLoop）、三层记忆、技能自进化、MCP/ACP 生态互操作、Agent-of-Agents 派发、多 Agent 协作（swarm/collaboration）、cron、subagents、Goal mode。
 
 深度诊断（2026-11-15）表明：**记忆、上下文工程、可观测性、模型路由、MCP/ACP 互操作、沙箱、CLI 命令面已「完整」**。真正限制它成为"最强"的缺口集中在四个理念维度，本路线图逐一补齐。
 

@@ -3,6 +3,8 @@ name: improve-java-ut-coverage
 description: Improve Java unit test coverage, including exception and catch block coverage detection, generating incremental test cases and complete code. Triggers when the user provides a test file and the method under test signature, requesting coverage improvement or exception coverage analysis.
 allowed-tools: Read, Glob, Grep, CoverageAnalysis
 language: java
+x-origin: CodeArts Agent (华为)
+x-source-path: improve-java-ut-coverage
 ---
 
 # Improve Java UT Coverage

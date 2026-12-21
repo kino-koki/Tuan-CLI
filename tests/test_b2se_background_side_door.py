@@ -48,13 +48,16 @@ not_applicable 8`）—— 纯深度修复，不靠改口径凑数。
 from __future__ import annotations
 
 import os
+import re
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 
 from tuan_cli.core import background_shell as BG
 from tuan_cli.core.security_utils import (
-    redact_sensitive, safe_error_text, safe_exception_text,
+    redact_sensitive, safe_error_text, safe_exception_text, sanitize_env,
 )
 from tuan_cli.sandbox.manager import SandboxExecResult, SandboxManager
 from tuan_cli.sandbox.verdict import Verdict
@@ -382,10 +385,14 @@ class TestMatrixHonesty:
         assert evidence.verify_evidence() == []
         s = matrix.summary()
         # 纯深度修复，一个状态都没动：不把修好侧门包装成进度。
+        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
+        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
+        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 12,
-            "gap": 23, "not_applicable": 8}
-        assert s["gaps"] == 23
+            _st: sum(1 for m in _cat.MODULES if m.status == _st)
+            for _st in _cat.STATUSES}
+        assert sum(s["by_status"].values()) == s["total_modules"]
+        assert s["gaps"] == s["by_status"]["gap"]
         assert s["fully_superior"] is False
-        assert s["b_waves_done"] == ["B1"]
+        assert {"B1", "B10"} <= set(s["b_waves_done"])
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False

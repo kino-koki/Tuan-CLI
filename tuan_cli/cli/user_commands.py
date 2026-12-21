@@ -52,14 +52,20 @@ class UserCommand:
         return self.kind == "py"
 
 
+# 应用内置斜杠命令目录 (镜像 resources/skills/builtin; 解编译集成的 ZCode 等命令),
+# 作为最低优先级层: 用户级/项目级命令可覆盖同名内置命令。
+_BUILTIN_COMMANDS_DIR = Path(__file__).resolve().parent.parent / "resources" / "commands"
+
+
 def command_dirs(config: Any, workspace: str = "") -> list[Path]:
-    """指令来源: 用户级 <home>/commands → 项目级 .tuan/commands → 项目级 .claude/commands。
+    """指令来源: 内置 <pkg>/resources/commands → 用户级 <home>/commands → 项目级 .tuan/commands → 项目级 .claude/commands。
 
     末尾目录优先级最高 (加载时表[名称]被后续覆盖) —— Claude Code 的标准位置
     <workspace>/.claude/commands 放在最末, 使从 Claude Code 迁移的用户命令
-    开箱即用且不违法既有 .tuan 语义。
+    开箱即用且不违法既有 .tuan 语义。内置层放在最前, 用户/项目命令可覆盖。
     """
     dirs: list[Path] = []
+    dirs.append(_BUILTIN_COMMANDS_DIR)
     home = getattr(config, "home", None)
     if home is None:
         from ..config.loader import home_dir

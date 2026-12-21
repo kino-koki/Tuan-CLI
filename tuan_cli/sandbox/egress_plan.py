@@ -64,8 +64,10 @@ log = logging.getLogger(__name__)
 
 # 有 OS 级网络隔离、但**没有域名级过滤**能力的后端。
 STRONG_BACKENDS = frozenset({
-    "landlock", "bwrap", "docker", "seatbelt", "jobobject", "syscall",
-    "sandbox-exec", "windows-job-object",
+    "landlock", "bwrap", "bwrap-hardened", "docker", "seatbelt", "jobobject",
+    "syscall", "sandbox-exec", "windows-job-object",
+    # ECS Strongbox: 有 netns/seccomp 内核级出网隔离, 同样没有域名级过滤
+    "strongbox",
 })
 # 本地裸跑后端：唯一能可靠连到宿主机回环代理的路径。
 LOCAL_BACKENDS = frozenset({"local", "", "auto", "fallback", "none"})
@@ -162,6 +164,26 @@ def plan_egress(verdict: Any, backend: str, policy: Any,
 
     env = dict(decision.env)
     audit = decision.to_audit_dict()
+    # net-gate: 声明的目标若不是供应商地址, Internet 未开启时在**计划层**
+    # 就拒绝, 不给任何后端/代理留下"声明过就放行"的解释空间。
+    try:
+        from .. import net_gate
+        if not net_gate.is_enabled() and claim.strict and claim.required_domains:
+            bad = [d for d in claim.required_domains
+                   if not net_gate.gate_allows_host(d)]
+            if bad:
+                audit["net_gate"] = {"enabled": False, "rejected_domains": bad[:5]}
+                return EgressPlan(
+                    MODE_UNPROVABLE, normalized_backend,
+                    "Internet 未开启: 逐命令声明含供应商以外的地址, "
+                    "拒绝出网 (用 `tuan Internet` 或 /Internet 显式开启)",
+                    claim, env=env, guard_audit=audit)
+        audit["net_gate"] = {"enabled": net_gate.is_enabled()}
+    except Exception as exc:  # 宽异常兜底 (fail-closed): 闸门读取异常按最严处理
+        return EgressPlan(
+            MODE_UNPROVABLE, normalized_backend,
+            f"net-gate 判定异常 fail-closed: {type(exc).__name__}",
+            claim, env=env, guard_audit=audit)
     if not decision.allowed:
         return EgressPlan(MODE_DENY, normalized_backend, decision.reason,
                           claim, env=env, guard_audit=audit,

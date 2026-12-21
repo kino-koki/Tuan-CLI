@@ -3,6 +3,8 @@ name: fix-java-ut
 description: This skill provides a structured and expert-driven approach to validating and repairing the correctness of generated unit tests. It ensures both compilation and runtime correctness by leveraging specialized validation tools and expert repair strategies for common and complex test failures. Compared to ad-hoc debugging, this skill offers more efficient and reliable resolution paths. It is particularly suited for validating the correctness of newly generated unit tests and is strongly recommended before proceeding to further coverage or quality optimization.
 allowed-tools: Read, Write, Edit, Glob, Grep, GetErrorMessage,Bash
 language: java
+x-origin: CodeArts Agent (华为)
+x-source-path: fix-java-ut
 ---
 
 

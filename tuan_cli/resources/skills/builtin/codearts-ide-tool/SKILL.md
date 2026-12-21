@@ -1,6 +1,8 @@
 ---
 name: ide-tool
 description: IDE function invocation strategy, prefer using IDE commands or configurations to fulfill user requests whenever possible.
+x-origin: CodeArts Agent (华为)
+x-source-path: ide-tool
 ---
 
 ## Simple Browser

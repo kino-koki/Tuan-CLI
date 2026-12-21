@@ -1,6 +1,8 @@
 ---
 name: restore-legacy-sessions
 description: Use when ZCode needs to inspect, plan, or execute restoration of old ACP-era ZCode sessions from ~/.zcode/v2/sessions into the new ZCode task/session stores. Trigger when the user wants to choose a previous agent, select a workspace to restore, pick a specific historical conversation, dry-run legacy session migration, or reason about tasks-index.sqlite and ~/.zcode/cli/db/db.sqlite consistency.
+x-origin: ZCode (智谱AI)
+x-source-path: restore-legacy-sessions-plugin\skills\restore-legacy-sessions
 ---
 
 # Restore Legacy Sessions

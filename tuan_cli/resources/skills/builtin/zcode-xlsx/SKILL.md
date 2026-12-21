@@ -2,12 +2,13 @@
 name: xlsx
 metadata:
   author: Z.AI
-version: 1
+  version: "1.1"
 description: "Use this skill any time a spreadsheet file is the primary input or output. This means any task where the user wants to: open, read, edit, or fix an existing .xlsx, .xlsm, .csv, or .tsv file; create a new spreadsheet from scratch or from other data sources; analyze data and output results as an Excel file with charts; convert between tabular file formats (CSV/TSV/JSON/PDF-table → XLSX, or XLSX → CSV/JSON); clean, merge, pivot, or transform tabular data. Trigger especially when the user references a spreadsheet file by name or path, says 'make a table/report/model', mentions Excel/CSV/数据分析/报表/汇总, asks to convert or export a spreadsheet (e.g. 'csv转excel', 'json转表格', 'export as CSV'), or wants data visualization inside a spreadsheet."
 license: Proprietary. LICENSE.txt has complete terms
 x-origin: ZCode (智谱AI)
 x-source-path: spreadsheets-plugin\skills\xlsx
 ---
+
 # XLSX — Scene-Driven Spreadsheet Workbench
 
 ## Environment Setup
@@ -22,7 +23,7 @@ This auto-detects and exports `XLSX_SKILL_DIR` and `FONT_DIR`. No manual variabl
 
 **Only if the check fails**, read [`env_setup/setup.md`](env_setup/setup.md) for full platform-specific installation instructions (dependencies, fonts, China mirrors).
 
->  **LibreOffice is install-on-demand and NOT substitutable.** `env_check.sh` reports it as
+> 🔴 **LibreOffice is install-on-demand and NOT substitutable.** `env_check.sh` reports it as
 > `on-demand MISSING` without failing, so a passing check does **not** mean it is present. The moment
 > a task needs `recalc`, `.xlsx`→PDF, or `.csv`→`.xlsx`, you **MUST install it** — using the user's
 > Excel/WPS/Numbers instead is forbidden, and a large download is not a reason to skip.
@@ -201,7 +202,7 @@ for sub in [XLSX_SKILL_DIR, os.path.join(XLSX_SKILL_DIR, "templates")]:
         sys.path.insert(0, sub)
 ```
 
-** NEVER use bare `python3 xlsx.py ...`** — it only works if cwd happens to be the skill directory. Always use the absolute path.
+**⚠️ NEVER use bare `python3 xlsx.py ...`** — it only works if cwd happens to be the skill directory. Always use the absolute path.
 
 ### Tool Reference
 
@@ -231,7 +232,7 @@ Quick reference:
 Blueprint → Build & Self-check (per-sheet) → Inspect → Pivot (if needed) → Release
 ```
 
-###  HARD REQUIREMENT — LibreOffice is missing
+### 🔴 HARD REQUIREMENT — LibreOffice is missing
 
 `recalc` (formula recalculation), `.xlsx` → PDF, and `.csv` → `.xlsx` all run through
 LibreOffice/`soffice`. It is *install-on-demand* only in the sense that it is installed the moment a
@@ -240,13 +241,13 @@ task needs it.
 **If LibreOffice is not installed, you MUST install it. This is not a choice.**
 
 **FORBIDDEN — do not do any of these:**
--  Using Microsoft Excel, WPS Office, Numbers, or any other program already on the user's machine
+- ❌ Using Microsoft Excel, WPS Office, Numbers, or any other program already on the user's machine
   *instead of* installing LibreOffice.
--  Deciding on the user's behalf that the download is "too large", "too slow", or "not worth it".
+- ❌ Deciding on the user's behalf that the download is "too large", "too slow", or "not worth it".
   **The package being large is NOT a reason to skip the install.** It is expected to be large.
--  Asking the user "should I just use Excel instead to save time?" — that is the same violation
+- ❌ Asking the user "should I just use Excel instead to save time?" — that is the same violation
   dressed up as a question. Do not offer the substitution.
--  Skipping recalculation or the release gate altogether to avoid installing.
+- ❌ Skipping recalculation or the release gate altogether to avoid installing.
 
 **REQUIRED sequence — no steps skipped, in this order:**
 
@@ -285,23 +286,23 @@ task needs it.
 
 | Capability | Supported | Scene/Engine |
 |-----------|-----------|-------------|
-| Create from scratch |  | scenes/create |
-| Edit existing file |  | scenes/edit |
-| Data analysis & EDA |  | scenes/analyze |
-| Format conversion |  | scenes/convert |
-| Financial models (DCF/LBO/P&L) |  | scenes/finance |
-| Simple budgets & expenses |  | scenes/finance_lite |
-| VBA macros & automation |  | scenes/vba + engines/vba-templates |
-| Batch processing |  | scenes/advanced |
-| Embedded charts |  | engines/chart |
-| Smart chart recommendation |  | engines/chart |
-| Design system & styling |  | engines/design |
-| PivotTable creation |  | quality/pipeline (pivot cmd) |
-| Formula validation |  | quality/pipeline |
-| Structural validation |  | quality/pipeline |
-| Data provenance tracking |  | scenes/analyze |
-| Large file handling |  | scenes/advanced |
-| Data protection & locking |  | scenes/advanced |
+| Create from scratch | ✅ | scenes/create |
+| Edit existing file | ✅ | scenes/edit |
+| Data analysis & EDA | ✅ | scenes/analyze |
+| Format conversion | ✅ | scenes/convert |
+| Financial models (DCF/LBO/P&L) | ✅ | scenes/finance |
+| Simple budgets & expenses | ✅ | scenes/finance_lite |
+| VBA macros & automation | ✅ | scenes/vba + engines/vba-templates |
+| Batch processing | ✅ | scenes/advanced |
+| Embedded charts | ✅ | engines/chart |
+| Smart chart recommendation | ✅ | engines/chart |
+| Design system & styling | ✅ | engines/design |
+| PivotTable creation | ✅ | quality/pipeline (pivot cmd) |
+| Formula validation | ✅ | quality/pipeline |
+| Structural validation | ✅ | quality/pipeline |
+| Data provenance tracking | ✅ | scenes/analyze |
+| Large file handling | ✅ | scenes/advanced |
+| Data protection & locking | ✅ | scenes/advanced |
 
 ## Final response citations
 
@@ -323,7 +324,7 @@ Locators support only `page_number`; otherwise use a plain citation. Do not gues
 ### PDF
 Citations currently support only plain file citations. Do not add `artifact_kind`, `page_number`, or other locators. Never cite rendered PNGs, scratch files, builders, or QA intermediates unless asked. Inspect the complete relevant pages, preserve material headings, table/figure labels, footnotes, sources, and sample sizes, and cite each source PDF once with a plain source citation.
 
-### Presentation
+### Presentation 
 
 inspect the complete relevant slide, including callouts, question wording, chart/table titles, totals/sample sizes, and source/methodology footers. Answer directly, group same-slide claims, and cite that slide once. For concrete chart/table/image/diagram/callout evidence, include exact inspected `slide_id`, `object_id`, and a useful label when available.
 

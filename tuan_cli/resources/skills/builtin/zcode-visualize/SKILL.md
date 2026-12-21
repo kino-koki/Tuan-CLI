@@ -1,10 +1,10 @@
 ---
 name: visualize
 description: "Create visualizations and interactive tools directly in conversation. Proactively use to show how something works; explore 'what happens when', 'what changes', or 'help me understand'; compare or inspect; create simulations, maps, charts, graphs, and mockups. Use standard tools for static scientific figures."
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: visualize-plugin\skills\visualize
 ---
+
 # Visualize
 
 - A request for a new standalone file, website, app page, component, or other project change is not an in-conversation visualization request, even when the deliverable contains charts or interactive content.

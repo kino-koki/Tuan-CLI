@@ -1,10 +1,10 @@
 ---
 name: control-browser
 description: "Use when opening, navigating, inspecting, testing, clicking, typing, filling, screenshotting, or verifying web pages and local HTTP targets (localhost, 127.0.0.1, ::1) inside ZCode, including browser/web-UI automation, rendered-page scraping, frontend checks, and visible page-state reading. Prefer this over Computer Use for anything that stays inside a web page, unless the user explicitly asks for Computer Use. Main agent only."
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: browser-use-plugin\skills\control-browser
 ---
+
 # Browser automation (agent.browsers)
 
 Use this skill for browser / web-UI tasks: opening and navigating pages, inspecting or reading rendered content, testing local apps, clicking, typing, filling, taking screenshots, and verifying visible page state.

@@ -1,10 +1,10 @@
 ---
 name: computer-use
 description: "Use when a task needs a native desktop app's own UI or the OS. For anything inside a web page, use Browser Use. Main agent only."
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: zcode-cua-plugin\skills\computer-use
 ---
+
 # Computer Use
 
 Read or operate the UI of native apps on the user's computer.

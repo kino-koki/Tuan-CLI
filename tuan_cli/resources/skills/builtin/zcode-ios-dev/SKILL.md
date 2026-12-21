@@ -1,10 +1,10 @@
 ---
 name: ios-dev
 description: Build, run, inspect, and lightly automate iOS simulator apps with the ios-simulator MCP tools.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: ios-simulator-plugin\skills\ios-dev
 ---
+
 # iOS Dev
 
 Use this skill when the user wants you to create, modify, build, run, debug, screenshot, or inspect an iOS app in the macOS iOS Simulator.

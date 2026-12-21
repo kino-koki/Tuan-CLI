@@ -2,6 +2,8 @@
 name: java-assertion-validity-review
 description: Reviews a completed Java test file against two assertion-validity references (DT assertion validity checklist, DT assertion steps and goals), applies fixes step by step, and outputs the modified test file. Use when the user provides a Java test file path and asks for assertion-validity review, assertion validity review, modify test cases per spec, DT assertion checklist, remove fake assertions / add assertions / exception assertion spec, or requires test cases to comply with assertion validity; also prefer this skill when the user mentions "review tests", "strengthen assertions", or "modify test cases".
 language: java
+x-origin: CodeArts Agent (华为)
+x-source-path: java-assertion-validity-review
 ---
 
 # Java Test Assertion Validity Review and Modification

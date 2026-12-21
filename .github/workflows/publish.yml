@@ -20,7 +20,7 @@ jobs:
     name: Build distribution
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -68,7 +68,7 @@ jobs:
         with:
           name: sbom
           path: sbom/
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Create/attach GitHub release
         # tag 推送时可能尚未创建 Release, 故先确保存在再上传; --clobber 让重跑幂等。
         # 注意: 不给 `gh release create` 传 --target —— tag 已存在, 且 --target 会

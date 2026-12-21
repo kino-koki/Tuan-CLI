@@ -1,6 +1,6 @@
 # 可观测性与审计
 
-> 本条目对应 `tuan_cli/audit/`（4 文件/779 行）、`tuan_cli/arch/observability.py`、`tuan_cli/cli/safe/`。
+> 本条目对应 `tuan_cli/audit/`（4 文件/847 行）、`tuan_cli/arch/observability.py`、`tuan_cli/cli/safe/`。
 
 ## 是什么
 

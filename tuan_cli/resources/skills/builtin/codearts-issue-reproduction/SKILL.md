@@ -1,6 +1,8 @@
 ---
 name: issue-reproduction
 description: Generate, compile, execute, and iteratively refine a minimal reproduction test from canonical issue analysis; determine minimal execution context autonomously; collect execution evidence; emit a schema-conformant reproduction result record.
+x-origin: CodeArts Agent (华为)
+x-source-path: issue-reproduction
 ---
 
 # Issue Reproduction

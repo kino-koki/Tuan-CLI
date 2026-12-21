@@ -1,6 +1,8 @@
 ---
 name: codebase-structure
 description: "Only the bug-fix sub-agent can use this skill to analyze a project and generate or improve the codebase-structure.md required by the bug-fix workflow. Use this skill when a structured project overview is needed, including tech stack, directory structure, build/test commands, and key modules. Supports Java, TypeScript, JavaScript, Python, C, and C++. Do NOT use for general code documentation or README generation."
+x-origin: CodeArts Agent (华为)
+x-source-path: codebase-structure
 ---
 
 # Codebase Structure Document Generation
@@ -166,7 +168,7 @@ tests/ or test/               → test framework and coverage scope
    - Cache and coverage: `coverage/` / `.cache/` / `.parcel-cache/` / `.vite/`
 6. **Multi-layer workspace nesting**: If a monorepo sub-package contains another workspace (e.g., `packages/foo/packages/bar`), **must** expand layer by layer to the actual leaf nodes — do not truncate at intermediate layers
 
-###  Correct — folders only, with business-context comments
+### ✅ Correct — folders only, with business-context comments
 
 ```
 ├── controller/        # RESTful endpoints for user auth, order management, and product search
@@ -188,7 +190,7 @@ tests/ or test/               → test framework and coverage scope
 ├── include/           # Public API headers exposed to downstream consumers
 ```
 
-###  Wrong — listing source files
+### ❌ Wrong — listing source files
 
 ```
 ├── controller/
@@ -218,16 +220,16 @@ Evaluate the expanded **primary source path** tree line count **before writing**
 
 **Multi-module / multi-package project** (≥ 3 top-level modules or any module > 40 lines):
 - Each oversized module → `codebase-docs/[module-name]-structure.md`
-- Main doc shows one-liner + `#  See: codebase-docs/[module-name]-structure.md`
+- Main doc shows one-liner + `# 📄 See: codebase-docs/[module-name]-structure.md`
 
 **Single-module with oversized source tree:**
 
 ```
 ├── src/           # Core business code spanning N domains (user/order/payment…)
-│   #  Full directory structure see: codebase-docs/[project]-src-structure.md
+│   # 📄 Full directory structure see: codebase-docs/[project]-src-structure.md
 ```
 
->  Do NOT split modules/packages whose expanded tree is ≤ 40 lines.
+> ⚠️ Do NOT split modules/packages whose expanded tree is ≤ 40 lines.
 
 ---
 
@@ -370,7 +372,7 @@ pytest tests/ -v
 ````markdown
 # [ProjectName] Codebase Document
 
->  This document is a project overview. Modules with complex directory structures have been split into independent sub-documents — see section notes for details.
+> 📁 This document is a project overview. Modules with complex directory structures have been split into independent sub-documents — see section notes for details.
 
 ## 1. Tech Stack
 
@@ -408,8 +410,8 @@ pytest tests/ -v
 
 ## 2. Project Directory Structure
 
->  Modules that have been split into sub-documents are marked with ` See: [path]` in the directory tree and are not expanded here.
->  TS/JS projects: Must expand according to **actual** directory hierarchy (including git submodule / workspace-pulled business source directories) — do not fill in non-existent levels based on templates.
+> 💡 Modules that have been split into sub-documents are marked with `📄 See: [path]` in the directory tree and are not expanded here.
+> 💡 TS/JS projects: Must expand according to **actual** directory hierarchy (including git submodule / workspace-pulled business source directories) — do not fill in non-existent levels based on templates.
 
 ```
 [root directory]/
@@ -459,16 +461,16 @@ pytest tests/ -v
 │   └── CMakeLists.txt
 ├── [notation for oversized src — single module]/
 │   ├── src/                               # Core business code covering [X] top-level packages/modules (user/order/payment, etc.)
-│   │   #  Full directory structure see: codebase-docs/[project-name]-src-structure.md
+│   │   # 📄 Full directory structure see: codebase-docs/[project-name]-src-structure.md
 │   └── [config file]
 ├── [split sub-module 1]/                  # [One-line responsibility summary]
-│   #  See: codebase-docs/[module-name]-structure.md
+│   # 📄 See: codebase-docs/[module-name]-structure.md
 ```
 
 ## 3. Dev Commands (Core)
 
->  All commands are sourced from project documentation. Each command is annotated with its source.
->  TS/JS projects: If build / test commands come from multiple sources, they must undergo Step 4-C cross-verification, with verification markers noted in comments.
+> ⚠️ All commands are sourced from project documentation. Each command is annotated with its source.
+> ⚠️ TS/JS projects: If build / test commands come from multiple sources, they must undergo Step 4-C cross-verification, with verification markers noted in comments.
 
 ### Build Commands
 ```bash
@@ -539,9 +541,9 @@ For **TS/JS projects** (including monorepo / workspace structures), sub-document
 
 **YOU MUST NOT** generate the following sections in TS/JS sub-documents:
 
--  "Key Packages / Module Descriptions"
--  "Key Directory Descriptions"
--  Any form of "Key Code Paths" paragraph or table (i.e., sections that provide additional highlighting / emphasis on specific paths)
+- ❌ "Key Packages / Module Descriptions"
+- ❌ "Key Directory Descriptions"
+- ❌ Any form of "Key Code Paths" paragraph or table (i.e., sections that provide additional highlighting / emphasis on specific paths)
 
 Rationale: TS/JS project business context is sufficiently expressed through directory tree comments; additional key path descriptions would be redundant. Java / Python / C / C++ sub-documents still follow the full template below.
 

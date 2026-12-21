@@ -1,6 +1,6 @@
 # ACP 接入
 
-> 本条目对应 `tuan_cli/runtime/acp/`（4 文件/529 行）。
+> 本条目对应 `tuan_cli/runtime/acp/`（10 文件/2412 行）。
 
 ## 是什么
 

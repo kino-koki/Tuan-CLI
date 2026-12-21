@@ -1,10 +1,10 @@
 ---
 name: plugin-creator
 description: Create or update ZCode plugin source and a local test marketplace, then guide the user to add, install, update and try it in the app. Use for new plugins or changes to an existing plugin's capabilities, manifest or local distribution.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: plugin-creator-plugin\skills\plugin-creator
 ---
+
 # Plugin Creator
 
 Deliver implemented plugin source, a local dev marketplace catalog, and precise UI instructions for the user to add the market, install/update the plugin and try it. Use ZCode manifests.

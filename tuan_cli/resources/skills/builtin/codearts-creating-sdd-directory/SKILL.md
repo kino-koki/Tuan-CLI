@@ -2,6 +2,8 @@
 name: creating-sdd-directory
 description: Initialize structured directory for specification driven development (SDD) based on user requirement descriptions, when user first chats with spec-agent.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash, BashOutput
+x-origin: CodeArts Agent (华为)
+x-source-path: creating-sdd-directory
 ---
 
 

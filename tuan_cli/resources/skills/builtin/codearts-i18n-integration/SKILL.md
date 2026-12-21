@@ -1,6 +1,8 @@
 ---
 name: i18n-integration
 description: Add internationalization (i18n) support to web applications with Chinese/English language switching. Use when User needs to implement i18n for Vue3, React applications, including： (1) Setting up i18n framework and dependencies, (2) Creating translation files and message resources, (3) Implementing language switching functionality, (4) Extracting and organizing translatable text, (5) Managing translation keys and namespaces
+x-origin: CodeArts Agent (华为)
+x-source-path: i18n-integration
 ---
 
 # i18n - Web Application Internationalization

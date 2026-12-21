@@ -32,15 +32,78 @@
 | 它给的 | 细节 |
 |---|---|
 | 🛡️ **安全优先** | 四道闸：静态评分、影响半径评分下限、YOLO 红线兜底、快照账本 `/undo` 回滚（best-effort，覆盖结构化写操作） |
-| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、95 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
+| 🎯 **开发体验** | 良性开发命令零确认零拦截、`/undo` 兜底、97 个斜杠命令、`tuan safe allow` 显式放行、YOLO 一键省掉重复确认 |
 | 🔌 **模型无关** | 63 家供应商 + 本地 Ollama + 运行时热切换 + 自动路由（`router.*`） |
 | 🧠 **三种主循环** | ReAct / Planner-Execute / DevLoop，可插拔，"同一个内核跑不同的思考节奏" |
+| 🖥️ **Computer Use（CUA 升级层）** | 模型无关的桌面操作：自动视觉/纯文本路由、编号文本观测、流式抢占、音视频统一 token 时间轴、epoch 竞态守卫 —— [见下方章节](#computer-use--cua-升级层) |
 | 🔧 **插件容器** | `@plugin` 一行声明，服务注册表、append-only 事件总线、hook 中间件 |
 | 🗂️ **记忆** | SQLite FTS5 + 会话事件流；三层记忆、`/undo`、checkpoint、replay、Trajectory 导出 |
 | 🧩 **生态** | MCP + ACP + **Claude Code / Hermes Agent 互操作**：技能 / 命名 Agent / 记忆 / SOUL / MCP 配置三方双向搬运（`tuan ecosystem`），彼此开箱即用 |
 | 🤝 **Agent-of-Agents** | 一条 WebSocket 统管本机所有编码 Agent：Claude Code / Codex / Hermes / DeepSeek Harness / Kimi Code，按 `mode` + 健康度自动择优路由；运行态"委派不搬家" |
 | 🌍 **十种语言** | 默认简体中文，界面随机给你换语种，接口也本地化 |
 | 🐍 **纯 Python** | 大面积 `.py` 实现，MIT，想怎么啃怎么啃 |
+
+---
+
+## Computer Use · CUA 升级层
+
+`tuan_cli/tools/cua/` 是一套 **harness 侧**的桌面操作层，延续本项目一贯的拆分：模型负责想，harness 负责让想法安全可控地落地。**模型无关、纯文本优先** —— 没有视觉能力的模型也能操作桌面；只有模型确实证明了自己能看图，才会给它送图。
+
+**自动能力适配**：`auto` 模式下先生成一张**纯白背景上的蓝色方形**校准图，要求所选模型说全形状、颜色、背景三个特征；矛盾回答、"看不到图片"、超时、端点异常一律 fail-closed 回纯文本，连续两轮稳定命中才开启视觉路线。结果按 `(endpoint, model)` 分级 TTL 缓存；热切模型只精准失效对应 key，不影响同进程其他 agent。
+
+**纯文本是真路线，不是降级标签**：AX / DOM / OCR 项编号成 `[2] TreeTarget (window) @ (550, 320)`，文本模型只输出 `#2`，harness 解析成坐标再送进既有安全闸门；prompt 注入与编号解析共用同一视图快照（带内容指纹），观测不足直接拒绝出点击，全程零图像 token。
+
+**实时闭环靠工程做出来**：连续帧 → 帧差门控 / 瞬时弹窗 / 运动跟踪 / 事件驱动定位；PCM16 → 20ms audio token + 能量 VAD；音频与视频 token 合并到**同一时间轴**（对齐对可验证），统一载荷只含 token 元数据与文本、零像素。partial 增量意图可话没说完就短路固定命令；生成中插话在 chunk 边界作废旧 generator 并续跑新计划（**用户输入优先于智能体输入**）。四套队列带幂等、epoch 竞态守卫、取消与背压；6px 鼠标接管、双击 Esc、键盘钩子挂同一打断控制器，在途旧指令作废。
+
+**安全是接线不是提示词**：硬红线、阻断时 command-aware 安全替代、两级激活探针、影响半径回顾、事后动作账本（与实时闸门共用 `PolicyEngine`，并和 `RuntimeReport.trace` 逐项交叉校验，含篡改负例）；预算耗尽做**完整接线降级**而非只返回字符串。
+
+**并行不只是演练，是主链路**：`parallel_runtime.py` 经 `runtime.parallel`
+鸭子钩子把四流调度接进 `Runtime.handle`（runtime 层不向上 import），
+`agent.handle()` 的 planner chunks 由采集/规划/审查/执行四个线程消费，
+prompt 钩子、混合流包装、安全闸门、执行器、效果钩子与 `run_complete` 审计
+全部沿用。适配器还会**还原并发 trace 的规划顺序**，使
+`HandleResult.commands`、动作账本与 `RuntimeReport.trace` 和同步路径逐项
+同序等价；`parallel_runtime_drill` 直接对 `agent.handle()` 验证（首动作
+51ms < 规划结束 306ms、生成中采集 28 帧、命令列表等价、账本零违规）。
+并行流中插话会推进 epoch 并作废在途动作，**不自动 replan**（需新 handle）。
+由 `config.parallel_mode` / `enable()` 开启；钩子为空时旧链路逐字不变。
+
+**结构契约不是搬文件夹**：`layers.py` 是 8 层结构的单一真值源——每个模块
+必须且只能注册一层，模块级导入只允许向下、无环、无孤立、无"声明了却没实现"；
+函数内延迟导入单独出报告（是刻意的运行时接线，不误判成环）。
+`python3 -m cua.structure_check` 进 CI 门禁；唯一历史遗留死模块
+`stream_plan`（已被 `runtime._run_stream` 取代）如实标 `legacy_unwired`，不藏。
+
+**补齐实时差距的三件工程**：`temporal_reasoner.py` 把连续帧变成**纯文本跨帧
+时间线**（变化区域质心/速度/预测落点、瞬时弹窗生命周期、画面稳定性）注入
+planner prompt，让**纯文本模型也能跨帧推理**且零像素；`action_effect.py`
+逐步核对动作效果（confirmed / no_change / ambiguous），连续无变化升级为
+重新观察请求与安全替代；`parallel_scheduler.py` 用**四个真实线程**让采集、
+规划、审查、执行互不等待，演练证明首动作早于规划流结束、生成中采集持续推进、
+急停后 epoch 守卫仍作废在途动作。
+
+一条命令本地全复现（无云端模型、无外网）：
+
+```bash
+bash scripts/cua_ci.sh          # 16 步等价 CI（自动保障 Xvfb 显示）
+python3 -m cua.cli --adaptive-smoke      # 双模型不同路由
+python3 -m cua.cli --voice-drill          # 语音短路 + 生成中抢占
+python3 -m cua.cli --budget-drill         # 真实送图 → 耗尽 → 降级
+python3 -m cua.cli --action-ledger-drill  # 五路径 + trace 交叉校验负例
+python3 -m cua.cli --skydive-benchmark    # 可复现对标（明确标注口径）
+python3 scripts/readme_cua_numbers.py --check   # README 宣称与代码真值一致
+python3 -m cua.structure_check            # 8 层依赖契约
+python3 -m cua.cli --temporal-drill        # 纯文本模型读跨帧时间线
+python3 -m cua.cli --effect-drill          # 动作效果校验与升级
+python3 -m cua.cli --parallel-drill        # 四流重叠 + 急停竞态守卫
+python3 -m cua.cli --parallel-runtime-drill  # 主链路并行 vs 同步等价
+```
+
+README 里的 CUA 数字块由 `scripts/readme_cua_numbers.py` 从代码现场生成并校验，不手写；校验同时覆盖章节锚点与边界口径，防止文档悄悄跑偏。
+
+**边界如实说**：这是 harness 实现，不是模型。`model_native_video` / `model_native_audio` / `internal_activation_access` 仍为 `false`；"视觉"路线不等于 Skydive 那种连续视频跨帧理解。对标基准里所有 `comparisons` 项都标 `comparable=False` —— 公开参照数字来自真实桌面 + 真实鼠标事件 + 云端模型，我方是 dry-run 调度开销，**不构成排名**。能确认的超越只在可控性：纯文本路线零图像出口、完全离线、模型热切换、历史有界、动作全程可审计。真机验证使用无 auth 的 Xvfb X11 协议栈，非物理桌面；`.github/workflows/cua-ci.yml` 仍受 workflow scope 限制，由 `scripts/cua_ci.sh` 等效落地。
+
+完整英文说明见 [README.md](README.md#computer-use-the-cua-upgrade-layer)，设计与演练记录见 [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md)、[docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md)、[docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md)。
 
 ---
 
@@ -77,39 +140,6 @@ class MyTool(Plugin):
             return f"echo: {query}"
         kernel.provide("tools.my", _handler)
 ```
-
----
-
-## 自研本地推理后端（ComfyUI 级，**不依赖 ComfyUI**）
-
-`/web/graph` 是 ComfyUI 式数据流画布，而后端现在是**青小团自研**：
-Python + ONNX Runtime + PyTorch，不调用 ComfyUI，也不复制其 GPL 代码。
-
-- **`tuan_cli/local/`**：ONNX **或 TorchScript** 执行、设备/精度/ORT provider 管理、latent 格式
-  （SD1.5 / SDXL / SD3 / Flux）、sigma 调度 + Euler/Euler-a/Heun/DDIM/DPM++ 2M/LMS、
-  CFG、conditioning 组合/区域/时间步，以及 ONNX 扩散内核
-  （文本编码 → 去噪 → VAE 解码，epsilon/v_prediction/flow → x0）。
-- **模型清单**：一个 `tuan_model.json`（`tuan-onnx-diffusion/v1`）描述
-  text_encoder / unet / vae_decoder / vae_encoder / tokenizer / latent 格式 /
-  预测类型；也支持「标准三件套 ONNX」目录自动识别。详见
-  [`docs/LOCAL-BACKEND.md`](docs/LOCAL-BACKEND.md)。
-- **节点**：`local_checkpoint_loader`、`local_clip_encode`、`local_empty_latent`、
-  `local_ksampler`、`local_vae_decode/encode`、`local_t2i`、`local_img2img`、
-  `local_frames_t2i`（逐帧文生视频）、`local_frames_i2i`（视频逐帧重绘）、
-  `local_model_scan/info`。中间 latent/conditioning 以 `.npy` 落盘，图结果保持
-  JSON 安全且可缓存。
-- **工作台**：顶部本地运行时状态、本地模型下拉（选中自动填 `model_path`）、
-  预置图 `local_onnx_t2i` / `local_sd_chain` / `local_t2v_frames` /
-  `local_v2v_frames`；API：`/api/local/status`、`/api/local/models`、
-  `/api/local/model`、`/api/local/unload`。
-- **视频收尾**：12 个 ffmpeg 视频节点（保存/预览、抽音轨/加音轨/混音、xfade 转场、
-  裁剪/补边/拉伸、旋转/翻转、调色、水印、循环、帧回灌、封面），以及
-  `video_concat` 混合分辨率归一化、`video_speed` 保留音轨变速。
-- **ComfyUI workflow 导入/导出**：导入 API 格式 workflow 自动映射到本地节点
-  （Checkpoint/CLIP/latent/KSampler/VAE/图像）；也可把当前图导出回 API 格式，
-  `ckpt_name` 会提示改为本地模型路径。
-- **可选 ComfyUI 集成**：`comfyui_run` 仍可驱动已有 ComfyUI 服务，用于尚未导出
-  ONNX 的模型；它是可选项，不是依赖。
 
 ---
 
@@ -207,14 +237,14 @@ tuan --print run "你好，一句话介绍你自己"
 
 ---
 
-## 命令行面：94 个核心子命令（含嵌套共 467 个）+ 96 个斜杠命令
+## 命令行面：94 个核心子命令（含嵌套共 459 个）+ 97 个斜杠命令
 
 上手常用的几个：
 
 | 命令 | 干啥 |
 |---|---|
 | `tuan` | 交互式 TUI（Kimi Code 皮肤） |
-| `tuan setup` / `tuan models` | 配供应商 / 列出模型（63 家供应商、1400+ 内置模型） |
+| `tuan setup` / `tuan models` | 配供应商 / 列出模型（63 家供应商、1486 内置模型） |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | 列出/恢复/删除已存会话，可从命令行直接续跑；首次运行自动弹出配置向导（`setup --skip` 跳过） |
 | `tuan models update` | 本地更新模型/供应商目录：把内置最新清单合并写入 `~/.tuan/models_catalog.json`（离线、保留用户自建条目；`--check` 只报差异、`--background` 后台执行） |
 | `tuan agent` | 命名 Agents（`.claude/agents` 兼容 + 三层发现） |
@@ -244,6 +274,7 @@ tuan --print run "你好，一句话介绍你自己"
 - **`/approvals read-only|auto|full-access`** —— Codex 同款审批三档：read-only 映射 plan 模式、auto 为默认策略、full-access 开 YOLO（硬红线仍生效）；agent 与 TUI 双向同步。
 - **F3 任务清单执行面板** —— TUI 右侧只读展示 Agent 的实时任务清单（持久化于 `.tuan/todo.json`）：进行中优先、三态图标、进度计数；F3 开关，与 Ctrl+D diff 面板互斥。
 - **`/web` 换上官网同款设计语言** —— 本地 Web 工作台与官网共用青奈设计系统：暖纸底、olive/lime 品牌色对、发丝线描边、统一 3px 圆角、Georgia + 苹方正文与 IBM Plex Mono 标签（light/dark/system 三主题保留）。
+- **两个独立工作台** —— `tuan web`（TUI 里 `/web`）在 8090 起横屏/桌面页；`tuan webphone`（TUI 里 `/webphone`）在 8091 起竖屏手机页。同一套设计语言、两份独立页面与端口，互不复用实例。竖屏版无条件应用抽屉布局、44px 触摸目标、16px 输入框（避免 iOS 聚焦缩放）、四向安全区与双列示例入口。
 
 ---
 

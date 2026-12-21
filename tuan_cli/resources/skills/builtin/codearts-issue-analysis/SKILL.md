@@ -1,6 +1,8 @@
 ---
 name: issue-analysis
 description: Only the bug-fix sub-agent can use this skill to parse a raw issue description into a canonical issue-analysis JSON and determine whether the issue information is sufficient to start the Bug Fix workflow.
+x-origin: CodeArts Agent (华为)
+x-source-path: issue-analysis
 ---
 
 # Issue Analysis

@@ -1,10 +1,10 @@
 ---
 name: xlsx-viewer
 description: View and discuss Excel (.xlsx) workbooks with the user in the Spreadsheets side panel. Use when the user wants to open, look through or ask about a workbook in the workspace together, refers to cells they selected or referenced in the Spreadsheets viewer, or should check a workbook you just produced.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: spreadsheets-plugin\skills\xlsx-viewer
 ---
+
 # Excel viewer
 
 The Spreadsheets panel renders a workspace workbook for the user. You read the same file through tools and point the user at cells in it. The viewer is read-only: never claim to have edited a file through it. To create, change or analyse workbooks, or to extract their data for other work, use the `xlsx` skill.

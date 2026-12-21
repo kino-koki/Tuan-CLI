@@ -3,6 +3,8 @@ name: generate-java-ut
 description: This skill provides a structured approach to creating unit tests for Java functions, ensuring that context information is retrieved in an orderly manner, Mock objects are analyzed, and a comprehensive test plan is generated before producing the final unit test code. It is designed for scenarios where unit tests need to be generated for a target function that align with user specifications.
 allowed-tools: Read, Write, Edit, Glob, Grep, CodeSemanticSearch
 language: java
+x-origin: CodeArts Agent (华为)
+x-source-path: generate-java-ut
 ---
 # Test Case Authoring
 

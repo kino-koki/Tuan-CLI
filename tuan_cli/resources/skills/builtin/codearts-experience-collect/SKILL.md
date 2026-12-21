@@ -6,6 +6,8 @@ description: >-
   when session trace records need to be turned into reusable engineering
   experience documents, or when only new experience files should be created
   without modifying existing experiences.
+x-origin: CodeArts Agent (华为)
+x-source-path: experience-collect
 ---
 
 # Experience Collection

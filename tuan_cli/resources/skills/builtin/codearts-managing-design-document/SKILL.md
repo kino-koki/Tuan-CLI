@@ -2,6 +2,8 @@
 name: managing-design-document
 description: Manage design.md documents for Spec-Driven Development (SDD). Handles creating, updating, and reading design.md files while enforcing "how to build" constraints. Trigger when working with SDD design.md file.
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash, BashOutput
+x-origin: CodeArts Agent (华为)
+x-source-path: managing-design-document
 ---
 
 # managing design document

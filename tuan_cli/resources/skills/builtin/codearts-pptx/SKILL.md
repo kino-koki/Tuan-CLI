@@ -1,15 +1,17 @@
 ---
 name: pptx
 description: "Use this skill any time a .pptx file is involved in any way — as input, output, or both. IMPORTANT: Before generating any slides, you MUST first check if the user has provided enough substantive content. If the user only gives a topic/title with little detail (e.g., just a title + 1-2 sentences, no data, no structure), do NOT auto-generate slides — instead, ask the user to provide more content. If content exceeds 2000 words, auto-summarize and notify the user. This skill covers creating slide decks, pitch decks, or presentations; reading, parsing, or extracting text from any .pptx file; editing, modifying, or updating existing presentations; combining or splitting slide files; working with templates, layouts, speaker notes, or comments. The skill can also extract content from Excel/CSV, PDF, Word documents, text files (markdown/txt), and images (via OCR) to generate presentation content. Trigger whenever the user mentions 'deck', 'slides', 'presentation' or references a .pptx filename."
+x-origin: CodeArts Agent (华为)
+x-source-path: pptx
 ---
 
 ## Workflow (Follow Steps in Order)
 
-** CORE PRINCIPLE: PptxGenJS (npm) is the PRIMARY method for creating presentations from scratch. python-pptx is a FALLBACK only — use it ONLY when npm installation fails AND the user explicitly agrees to downgrade. Do NOT skip the npm installation step or default to python-pptx without attempting npm first.**
+**🔴 CORE PRINCIPLE: PptxGenJS (npm) is the PRIMARY method for creating presentations from scratch. python-pptx is a FALLBACK only — use it ONLY when npm installation fails AND the user explicitly agrees to downgrade. Do NOT skip the npm installation step or default to python-pptx without attempting npm first.**
 
 ### Step 0: Dependency Check — MUST PASS FIRST
 
-** CRITICAL: PptxGenJS (npm) is the PRIMARY method for creating presentations from scratch. You MUST attempt npm installation FIRST before considering any fallback.**
+**⚠️ CRITICAL: PptxGenJS (npm) is the PRIMARY method for creating presentations from scratch. You MUST attempt npm installation FIRST before considering any fallback.**
 
 Follow this **strict order**:
 
@@ -42,10 +44,10 @@ pip install "markitdown[pptx]" Pillow python-pptx lxml defusedxml
 If python-pptx dependencies also fail to install after **3 retries** (in fallback mode), **stop the task immediately** and inform the user:
 
 > **python-pptx 依赖安装失败，无法继续生成 PPT。**
->
+> 
 > 请先手动安装以下依赖后再次尝试：
 > - `pip install python-pptx lxml defusedxml`
->
+> 
 > 安装完成后重新执行即可。
 
 **Do NOT proceed to Step 1** if python-pptx dependencies fail in fallback mode. The task must end here until the user resolves the dependency issue.
@@ -113,7 +115,7 @@ Then classify into ONE of the following cases. Write the classification in your 
 
 ### Step 2: Choose Creation Method
 
-** IMPORTANT: PptxGenJS is the PRIMARY method for creating from scratch. Do NOT default to python-pptx unless FALLBACK_MODE is set.**
+**⚠️ IMPORTANT: PptxGenJS is the PRIMARY method for creating from scratch. Do NOT default to python-pptx unless FALLBACK_MODE is set.**
 
 Decision flow (evaluate in order):
 1. `FALLBACK_MODE=python-pptx`? → Read [python_pptx.md](python_pptx.md) (fallback only, no Node.js)
@@ -310,7 +312,7 @@ python scripts/office/unpack.py presentation.pptx unpacked/
 
 **Read** **[pptxgenjs.md](pptxgenjs.md)** **for full details.**
 
-** PptxGenJS (npm) is the PRIMARY method for creating from scratch.** Use when no template or reference presentation is available. Only fall back to python-pptx if npm/PptxGenJS installation fails and user agrees to downgrade.
+**⚠️ PptxGenJS (npm) is the PRIMARY method for creating from scratch.** Use when no template or reference presentation is available. Only fall back to python-pptx if npm/PptxGenJS installation fails and user agrees to downgrade.
 
 ***
 
@@ -365,7 +367,7 @@ Choose colors that match your topic — don't default to generic blue. Use these
 - Comparison columns (before/after, pros/cons, side-by-side options)
 - Timeline or process flow (numbered steps, arrows)
 
-** AVOID static chart images** — charts exported as PNG/JPG cannot be edited and will appear distorted when resized. Always use `pres.charts.*` methods for data visualization.
+**⚠️ AVOID static chart images** — charts exported as PNG/JPG cannot be edited and will appear distorted when resized. Always use `pres.charts.*` methods for data visualization.
 
 **Visual polish:**
 

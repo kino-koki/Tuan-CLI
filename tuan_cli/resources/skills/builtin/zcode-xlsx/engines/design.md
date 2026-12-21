@@ -117,10 +117,10 @@ Only when the scene is Finance, add the following text color encoding (IB indust
 
 ### 2.5 Color Prohibitions
 
--  Do not introduce any new hues outside of `ACCENT_*`
--  Do not use color for decoration (primary color is sufficient for colored headers)
--  No gradient fills
--  Do not mix two different PRIMARY colors in the same table
+- ❌ Do not introduce any new hues outside of `ACCENT_*`
+- ❌ Do not use color for decoration (primary color is sufficient for colored headers)
+- ❌ No gradient fills
+- ❌ Do not mix two different PRIMARY colors in the same table
 
 ---
 
@@ -224,7 +224,7 @@ HEADER_BOLD = FONT_NAME not in _HEAVY_FONTS
 | Dates | Center-aligned | |
 | Text | Left-aligned | |
 | Headers | Center-aligned | |
-| Titles | Left-aligned |  Not centered |
+| Titles | Left-aligned | ❌ Not centered |
 
 ---
 
@@ -324,10 +324,10 @@ auto_fit_row_heights(ws, header_row=4, data_start_row=5)
 
 ### 5.2 Prohibited Borders
 
--  Full grid (all-sides thin border)
--  Colored borders
--  Double-line borders
--  Thick borders (medium/thick) for decoration
+- ❌ Full grid (all-sides thin border)
+- ❌ Colored borders
+- ❌ Double-line borders
+- ❌ Thick borders (medium/thick) for decoration
 
 ### 5.3 Row Separation Alternative
 
@@ -401,7 +401,7 @@ for i, row in enumerate(ws.iter_rows(min_row=data_start, max_row=data_end)):
         cell.fill = PatternFill('solid', fgColor=fill_color)
         cell.font = Font(name=FONT_NAME, size=11, color=NEUTRAL_900)
         cell.alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
-        #  No borders
+        # ❌ No borders
 ```
 
 **wrap_text=True is mandatory** for data cells — without it, text exceeding column width gets clipped/hidden instead of wrapping to the next line. Combined with `auto_fit_row_heights()`, this ensures all content is always visible.
@@ -422,7 +422,7 @@ ws.sheet_view.showGridLines = False  # Disable Excel default grid lines
 
 ### 8.1 When to Use
 
-|  Use |  Don't Use |
+| ✅ Use | ❌ Don't Use |
 |---------|----------|
 | Data has comparison/ranking semantics (scores, KPIs, growth rates) | Simple entry forms, reference tables |
 | Financial data with positive/negative values (profit/loss, increase/decrease) | Data rows ≤5 |

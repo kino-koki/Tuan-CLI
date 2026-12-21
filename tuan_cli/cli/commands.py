@@ -96,8 +96,9 @@ _CMD_SOURCES = {
     "cmd_sessions": ".cmd_sessions",
     # ---- cmd_usercmd (拆分自 cmd_services) ----
     "cmd_usercmd": ".cmd_usercmd",
-    # ---- cmd_web (本地 Web 工作台: tuan web) ----
+    # ---- cmd_web (本地 Web 工作台: tuan web / tuan webphone) ----
     "cmd_web": ".cmd_web",
+    "cmd_webphone": ".cmd_web",
     # ---- cmd_slash (REPL 斜杠命令) ----
     "_handle_slash": ".cmd_slash",
     "_cmd_image": ".cmd_slash",
@@ -131,7 +132,9 @@ _CMD_SOURCES = {
     "cmd_harden": ".cmd_harden",
     "cmd_tui_parity": ".cmd_tui_parity",
     "cmd_claude_parity": ".cmd_claude_parity",
-    "cmd_drive": ".cmd_drive",  # /drive 长程驱动 (cmd_slash 显式派发, 此处登记保持测试可达性一致)
+    # /drive 由 cmd_slash 直接 import, 但模块底部也 self-register;
+    # 补进门面让注册表可达 (test_parser 的 no-orphan 门禁)。
+    "cmd_drive": ".cmd_drive",
     "cmd_codedev": ".cmd_codedev",  # dev codedev 子命令组 (原顶级 tuan codedev)
     # ---- cmd_tutorial (任务驱动内置教程) ----
     "cmd_tutorial": ".cmd_tutorial",

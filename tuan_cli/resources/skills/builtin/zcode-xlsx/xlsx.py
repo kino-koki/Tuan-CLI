@@ -814,7 +814,7 @@ def cmd_pivot(argv: Sequence[str]) -> int:
     # --- Font resolution (mirrors templates/base.py logic) ---
     _platform_hints = {
         "Darwin":  {"Noto Sans SC", "Noto Sans CJK SC"},
-        "Windows": {"Noto Sans SC"},
+        "Windows": {"Noto Sans SC", "Noto Sans SC"},
         "Linux":   {"Noto Sans CJK SC", "WenQuanYi Micro Hei"},
     }
     _cjk_chain = ["Noto Sans SC", "Noto Sans CJK SC",

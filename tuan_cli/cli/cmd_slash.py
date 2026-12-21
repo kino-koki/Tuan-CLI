@@ -77,6 +77,7 @@ _HELP = """
   /mcp       MCP 管理 (list/tools/audit/security)
   /permissions  展示当前生效的权限策略 (只读)
   /web       启动本地 Web 工作台 (无参数) 或快捷联网 ( /web <URL> 或  /web search <关键词> )
+  /webphone 启动竖屏手机 Web 工作台 (终端等价命令: tuan webphone)
   /plan      切换 Plan 模式 (只读分析, 修改类工具被拦截)
 
 ── 专家层 (Expert, 折叠; 输入 /<首字母> 前缀或 /help 可查全部) ──
@@ -138,6 +139,7 @@ _HELP = """
   [...]/debug     调试开关 ( /debug on|off; 查看日志/跟踪 )
   [...]/doctor    环境健康诊断 ( 检查 Python/Node/git/网络, 可 --fix 修复 )
   [...]/distill   知识蒸馏 ( 提炼会话洞察/经验; 需 self_improve 内核 )
+  [...]/drive    长程自主驱动 ( /drive start|status|stop; 错误循环检测+自动纠偏 )
   [...]/fork      分叉当前会话 ( /fork; 生成新会话副本继续 )
   [...]/loop      循环执行直到条件满足 ( /loop <目标> <条件> )
   [...]/drive     长程驱动 ( /drive start [--hours N] [--cost N] <目标> · status [id] · stop <id> )
@@ -176,13 +178,14 @@ SLASH_COMMAND_NAMES: tuple = (
     "/keybindings", "/statusline", "/output-style", "/vim",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
-    "/web", "/workflow", "/workflow-authoring", "/deep-research", "/code",
+    "/web", "/webphone", "/workflow", "/workflow-authoring", "/deep-research", "/code",
     "/watch", "/reach", "/approvals",
     "/personality",
     "/batch", "/dataviz", "/design", "/artifacts",
     "/language",
     "/teamlead",
     "/team",
+    "/internet",
 )
 
 
@@ -249,6 +252,7 @@ _CMD_META: dict[str, str] = {
     "/session": "会话管理 (无参列出; /session <编号|会话id|latest> 恢复)",
     "/checkpoint": "会话检查点 (save/restore/list)",
     "/web": "启动本地 Web 工作台 (也可在终端直接敲 tuan web 一步呼出) 或快捷联网",
+    "/webphone": "启动竖屏手机 Web 工作台 (也可在终端直接敲 tuan webphone)",
     "/watch": "观看视频: 字幕优先转写 + 档位抽帧 (/watch <路径|URL> [问题] [--detail 档位])",
     "/reach": "多平台联网读取能力层 (/reach <URL> | /reach doctor | /reach channels)",
     "/approvals": "审批三档切换 (Codex 同款): read-only / auto / full-access",
@@ -310,6 +314,7 @@ _CMD_META: dict[str, str] = {
     "/design": "设计工作流 (前端设计产出)",
     "/artifacts": "生成 artifact (自包含 HTML 产物)",
     "/language": "切换界面语言 (/language [代码]; 无参列出可用语言)",
+    "/internet": "供应商以外地址的出网总闸 (/Internet [on|off|status]; 出厂 OFF)",
 }
 
 
@@ -560,8 +565,19 @@ def _cmd_web(agent: Any, arg: str) -> None:
         ui.answer_md(web_fetch(agent.ctx, arg.strip()))
 
 
-def _launch_web_workbench(agent: Any) -> None:
+def _cmd_webphone(agent: Any, arg: str) -> None:
+    """/webphone 启动竖屏手机 Web 工作台 (与 /web 互不复用)。"""
+    if arg.strip():
+        ui.info("/webphone 不带参数; 联网请用 /web <URL> 或 /web search <关键词>")
+        return
+    _launch_web_workbench(agent, phone=True)
+
+
+def _launch_web_workbench(agent: Any, phone: bool = False) -> None:
     """在后台线程启动本地 Web 工作台 (不阻塞 TUI), 打印访问地址。
+
+    phone=True 时起竖屏手机页 (frontend=phone, 默认端口 8091),
+    与 /web 的横屏页 (frontend=desktop, 8090) 各自独立。
 
     端口避让与 ``tuan web`` 共用 ``web.launcher.pick_port``, 不再各写一份。
     想在终端空窗口一步呼出工作台, 用 ``tuan web`` (会自动开浏览器)。
@@ -583,21 +599,24 @@ def _launch_web_workbench(agent: Any) -> None:
         provider = config.get("model.provider", "unknown") if config is not None else "unknown"
         model = config.get("model.model", "unknown") if config is not None else "unknown"
         try:
-            port = pick_port("127.0.0.1", 8090)
+            port = pick_port("127.0.0.1", 8091 if phone else 8090)
         except OSError:
             port = 0  # 8090~8109 全占用 -> 交给内核分配, 不让 TUI 报错
         server = WebServer(kernel, workspace, port=port,
                            model_label=f"{provider}/{model}",
-                           engine_label="tuan_cli (TUI 内嵌)")
+                           engine_label="tuan_cli (TUI 内嵌)",
+                           frontend="phone" if phone else "desktop")
         server.set_agent_factory(lambda: agent)
-        ui.success(f"Web 工作台启动中: http://127.0.0.1:{port}")
+        ui.success(f"{"竖屏手机" if phone else "横屏/桌面"} Web 工作台启动中: "
+                  f"http://127.0.0.1:{port}")
         ui.info(f"工作区: {workspace}  ·  会话将复用当前 Agent")
 
         def _banner(url: str, ws: str, mdl: str) -> None:
             # TUI 内桥接后进入界面; 独立 CLI (tuan web) 不受影响
             ui.success(f"Web 工作台已启动: {url}")
             ui.info(f"工作区: {ws}  ·  模型: {mdl}")
-            ui.info("在浏览器打开上面的地址; 下次可直接敲 tuan web 一步呼出")
+            ui.info("在浏览器打开上面的地址; 下次可直接敲 "
+                  + ("tuan webphone" if phone else "tuan web") + " 一步呼出")
 
         threading.Thread(
             target=lambda: server.serve_forever(banner=_banner), daemon=True
@@ -1764,6 +1783,8 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
         _cmd_add_dir(agent, arg)
     elif head == "/web":
         _cmd_web(agent, arg)
+    elif head == "/webphone":
+        _cmd_webphone(agent, arg)
     elif head == "/watch":
         _cmd_watch(agent, arg)
     elif head == "/reach":
@@ -1868,6 +1889,37 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
         cmd_auto_mode_setup(agent, arg)
     elif head == "/config":
         cmd_config_slash(agent, arg)
+    elif head == "/internet":
+        # TUI 的 /Internet (大小写不敏感: head 已 lower)。与 `tuan Internet`
+        # 共用 net_gate 单一开关, 立即作用于当前 TUI 进程并落盘给后续进程。
+        try:
+            from .. import net_gate as _ng
+            from .cmd_internet import _status_text
+            words = arg.strip().lower().split()
+            action = words[0] if words else "on"
+            if action not in ("on", "off", "status"):
+                ui.info("用法: /Internet [on|off|status]  (出厂 OFF)")
+            elif action == "status":
+                ui.info(_status_text(_ng.status()))
+            else:
+                enabled = action == "on"
+                session_only = "--session" in words
+                ttl = 0.0
+                if "--for" in words:
+                    try:
+                        ttl = max(0.0, float(words[words.index("--for") + 1]))
+                    except (ValueError, IndexError):
+                        ui.info("--for 需要一个秒数, 已按 0 (不过期) 处理")
+                _ng.write_state(enabled, source="tui/Internet",
+                                reason="explicit operator action in TUI",
+                                ttl_seconds=ttl, persist=not session_only)
+                ui.info(("[green]Internet 已开启[/green]" if enabled else
+                         "[yellow]Internet 已关闭[/yellow]") +
+                        ("" if not session_only else " (仅本进程, 未落盘)") +
+                        (f"; {int(ttl)} 秒后自动到期" if ttl > 0 else ""))
+                ui.info(_status_text(_ng.status()))
+        except Exception as exc:  # 宽异常兜底 (fail-closed): 开关失败必须显式报错, 不谎称已开
+            ui.info(f"[red]Internet 开关操作失败: {exc}[/red]")
     elif head in ("/exit", "/quit"):
         return False
     else:

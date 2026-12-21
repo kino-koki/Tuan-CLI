@@ -1,10 +1,10 @@
 ---
 name: skill-creator
 description: Create new skills, edit existing skills, and iterate wording. Use when writing SKILL.md from scratch, improving existing skills, turning repeated workflows into reusable skills, or refining skill descriptions to improve trigger reliability.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: skill-creator-plugin\skills\skill-creator
 ---
+
 # Skill Creator
 
 A skill for authoring and iteratively improving local ZCode skills.

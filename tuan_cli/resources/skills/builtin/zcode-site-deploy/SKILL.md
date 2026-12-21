@@ -1,10 +1,10 @@
 ---
 name: site-deploy
 description: Put a new web project online with ZCode Sites for a preview or share link, and manage those sites. Use for deploy, publish, go-live or share requests, not for the user's own project with its own deploy or release process.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: zcode-site-plugin\skills\site-deploy
 ---
+
 # Site Deploy
 
 Turn the user's project into a **stage directory** whose root holds `start.sh`; `zcode-site deploy` packs and uploads it. The cloud unpacks it to `/app` on Linux and runs `bash start.sh`; the deploy succeeds once `GET /` on port 3000 answers below 500, and it should answer 200 so visitors see a page.

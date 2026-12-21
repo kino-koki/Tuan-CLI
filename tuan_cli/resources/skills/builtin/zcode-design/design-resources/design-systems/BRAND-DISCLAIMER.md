@@ -22,7 +22,7 @@ canva · chatgpt · claude · codepen · coinbase · cursor · dribbble · figma
 glassmorphism · github · google · ibm · linear-app · linkedin · loom · meta ·
 microsoft · midjourney · netflix · notion · openai · perplexity · raycast ·
 react · spotify · stripe · supabase · tailwind · tencent · tesla · vercel ·
-vue · webflow · zoom · ...
+vue · webflow · zoom · ... 
 ```
 
 **完整 149 个品牌列表**通过 `ls design-systems/` 获得。
@@ -33,16 +33,16 @@ vue · webflow · zoom · ...
 
 使用 `design-systems/<brand>/DESIGN.md` 生成设计稿时，**允许**：
 
--  将该品牌的视觉风格作为审美参考（颜色、字体、间距等设计语言层面）
--  在内部设计探索 / 学习 / 原型阶段使用
--  生成"风格类似但内容不同"的设计稿（不混淆产品身份）
+- ✅ 将该品牌的视觉风格作为审美参考（颜色、字体、间距等设计语言层面）
+- ✅ 在内部设计探索 / 学习 / 原型阶段使用
+- ✅ 生成"风格类似但内容不同"的设计稿（不混淆产品身份）
 
 **禁止**：
 
--  在生成的设计稿中**直接使用该品牌的 Logo / 商标 / 注册标识**（除非已获得授权）
--  把生成的设计稿以**该品牌名义**对外发布（比如做一个使用 Linear 视觉风格的稿，却挂上 Linear 品牌名说是 Linear 的产品）
--  用于**仿冒、混淆、欺诈**等违法用途
--  用于与该品牌存在**直接商业竞争**且可能造成市场混淆的产品
+- ❌ 在生成的设计稿中**直接使用该品牌的 Logo / 商标 / 注册标识**（除非已获得授权）
+- ❌ 把生成的设计稿以**该品牌名义**对外发布（比如做一个使用 Linear 视觉风格的稿，却挂上 Linear 品牌名说是 Linear 的产品）
+- ❌ 用于**仿冒、混淆、欺诈**等违法用途
+- ❌ 用于与该品牌存在**直接商业竞争**且可能造成市场混淆的产品
 
 ---
 

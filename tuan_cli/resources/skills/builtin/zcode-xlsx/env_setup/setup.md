@@ -79,17 +79,17 @@ Alternative Windows package managers:
 - `choco install python3`
 - `scoop install python`
 
->  **HARD REQUIREMENT.** LibreOffice is "on demand" only in the sense that it is installed when a
+> 🔴 **HARD REQUIREMENT.** LibreOffice is "on demand" only in the sense that it is installed when a
 > task needs it. Once a task does need it (formula recalculation via `recalc`, .xlsx→PDF, .csv→.xlsx),
 > **you MUST install it. This is not a choice.**
 >
 > **FORBIDDEN:**
-> -  Using Microsoft Excel, WPS Office, Numbers, or any other program already on the user's machine
+> - ❌ Using Microsoft Excel, WPS Office, Numbers, or any other program already on the user's machine
 >   *instead of* installing LibreOffice.
-> -  Deciding on the user's behalf that the download is "too large" or "too slow".
+> - ❌ Deciding on the user's behalf that the download is "too large" or "too slow".
 >   **The package being large is NOT a reason to skip the install** — it is expected to be large.
-> -  Asking "should I just use Excel instead to save time?" — same violation, phrased as a question.
-> -  Skipping recalculation/verification altogether to avoid installing.
+> - ❌ Asking "should I just use Excel instead to save time?" — same violation, phrased as a question.
+> - ❌ Skipping recalculation/verification altogether to avoid installing.
 >
 > **REQUIRED sequence, no steps skipped:**
 >

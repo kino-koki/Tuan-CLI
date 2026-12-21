@@ -39,10 +39,18 @@ _NOTE_TYPES = (MessageType.ARTIFACT,)
 _UPDATE_TYPES = (MessageType.STATUS, MessageType.PROGRESS)
 
 
-def _require_protocol(ctx: ToolContext) -> CollaborationProtocol:
-    """从内核取协作协议服务; 不可用时抛错由外层 except 捕获。"""
-    protocol: CollaborationProtocol = ctx.kernel.require("collaboration_protocol")
-    return protocol
+def _require_protocol(ctx: ToolContext) -> Any:
+    """取协作协议服务。
+
+    `qwen_office` 真模式激活后, office.mode 会注入 `office_protocol`
+    (SpaceCollabBridge, 落 SpaceDB / 真路由 / 持久化); 优先使用它。
+    未激活模式时保持原有 `collaboration_protocol` 行为不变(默认裁决路径零变化)。
+    """
+    try:
+        return ctx.kernel.require("office_protocol")
+    except Exception:  # noqa: BLE001 - 服务未注入即回落到既有协议
+        protocol: CollaborationProtocol = ctx.kernel.require("collaboration_protocol")
+        return protocol
 
 
 # ================================================================ team_share_note
@@ -248,13 +256,17 @@ def _team_list_members_handler(
 ) -> str:
     try:
         protocol = _require_protocol(ctx)
-        msgs = protocol.get_messages(limit=limit)
-        seen: list[str] = []
-        for m in msgs:
-            s = m.sender
-            if not s or s == _RESERVED_SENDER or s in seen:
-                continue
-            seen.append(s)
+        # 真模式桥提供显式花名册; 旧协议无 roster 时保持原「按消息去重」语义
+        if hasattr(protocol, "roster"):
+            seen = [s for s in protocol.roster()[:limit] if s and s != _RESERVED_SENDER]
+        else:
+            msgs = protocol.get_messages(limit=limit)
+            seen = []
+            for m in msgs:
+                s = m.sender
+                if not s or s == _RESERVED_SENDER or s in seen:
+                    continue
+                seen.append(s)
         if not seen:
             return "(黑板暂无成员)"
         return f"团队成员 ({len(seen)}): {', '.join(seen)}"

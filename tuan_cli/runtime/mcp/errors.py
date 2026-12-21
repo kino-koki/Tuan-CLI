@@ -29,6 +29,16 @@ class McpTimeoutError(McpError):
     code = "mcp.timeout"
 
 
+class McpMalformedResultError(McpError):
+    """MCP 工具结果形状不合规 (不是传输失败, 不应触发重连)。
+
+    ``is_mcp_transport_failure`` 只认 Connection/Transport 两类, 因此这一
+    类异常会被原样抛给上层按错误输出处理, 不会被误当断线重发一次。
+    """
+
+    code = "mcp.malformed_result"
+
+
 class McpToolNameCollision(Exception):
     """同名 MCP 工具碰撞：输家被丢弃，派发此错误记录碰撞信息。"""
 
@@ -56,4 +66,4 @@ def is_mcp_transport_failure(error: object) -> bool:
 
 
 def is_mcp_malformed_result_error(error: object) -> bool:
-    return False
+    return isinstance(error, McpMalformedResultError)

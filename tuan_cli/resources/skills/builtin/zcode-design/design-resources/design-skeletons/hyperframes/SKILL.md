@@ -439,7 +439,7 @@ Use `--samples 15` for dense videos and `--at 1.5,4,7.25` for specific hero fram
 `hyperframes validate` runs a WCAG contrast audit by default. It seeks to 5 timestamps, screenshots the page, samples background pixels behind every text element, and computes contrast ratios. Failures appear as warnings:
 
 ```
- WCAG AA contrast warnings (3):
+⚠ WCAG AA contrast warnings (3):
   · .subtitle "secondary text" — 2.67:1 (need 4.5:1, t=5.3s)
 ```
 

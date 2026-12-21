@@ -2,6 +2,8 @@
 name: generate-ut-for-go
 description: Generate high-coverage unit tests for Go functions. Use when the user wants to create, add, or enhance unit tests for Go functions — including requests to generate tests for a specific function, raise coverage, or mock-isolate external dependencies. Uses feature-driven mock tier selection (F1-F13) + probe validation + coverage-first generation with -race verification. NOT for integration tests. No real external services.
 language: go
+x-origin: CodeArts Agent (华为)
+x-source-path: generate-ut-for-go
 ---
 
 ## Overview

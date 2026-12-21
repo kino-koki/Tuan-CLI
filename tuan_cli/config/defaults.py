@@ -15,6 +15,8 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, Dict
 
+from .._policy_defaults import DEFAULT_DENY_NETWORK_BY_DEFAULT
+
 import logging
 log = logging.getLogger(__name__)
 
@@ -461,6 +463,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "cache_stable_prefix": True,
         # 单项目指令文件大小上限 (对标 Codex project_doc_max_bytes), 超过截断。
         "project_doc_max_bytes": 32768,
+        # B4: 项目指令里的 @ 文件提及展开 (受路径/敏感/总量/循环硬约束)。
+        "expand_project_mentions": True,
         # 提示词分层: 上下文 < 阈值的模型读「小型」提示词 (compact), >= 阈值读「大」提示词 (full)。
         # tier: auto=按上下文窗口自动定档 / compact=强制小型 / full=强制大型 (实测后手动定档)。
         "tier": "auto",
@@ -692,12 +696,23 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # 默认开启、trusted 工作区放行; 全部工具统一过这条流水线 (在 ToolExecutor 层堵侧门)。
     "sandbox": {
         "enabled": True,                 # 是否启用 4 层沙箱滤网流水线 (推荐保持 True)
-        "backend": "auto",               # 隔离后端: auto 自动按强度降序探测 docker→landlock→seatbelt→jobobject→local
+        "backend": "auto",               # 隔离后端: auto 强度降序 bwrap-hardened→docker→seatbelt→jobobject→local
         "enforce_required": True,        # 需要强隔离但无强后端时 fail-closed 拒绝 (不静默降级裸执行)
         "deny_unknown_shell": False,     # 未知信任且含 shell 的命令是否直接拒绝
+        # OS 级执行边界: auto 在真有内核强制后端时把每次命令纳入该边界;
+        # 无能力平台如实降级 (既有静态滤网路径逐字不变), required 则拒绝。
+        "os_boundary": {
+            "mode": "auto",              # auto | required | off
+            "required_layers": [],       # 额外必须被内核自检证实的层
+        },
         "allowed_domains": [],           # 域名白名单 (叠加 security.network; 空=不限制)
         "resource": {
-            "deny_network_by_default": False,   # 默认禁网: 含网络请求的命令改走无网隔离执行
+            # P0-3: 出厂即拒绝出网 (deny-by-default)。单一真源在
+            # tuan_cli/_policy_defaults.py, 别在这里手写布尔字面量。
+            "deny_network_by_default": DEFAULT_DENY_NETWORK_BY_DEFAULT,
+            # 一次性迁移开关: 旧用户显式置 true 时, Config 构造阶段把
+            # deny_network_by_default 翻回 false 并打弃用警告 (见 loader.py)。
+            "legacy_network_allow": False,
             "max_memory_mb": 0,                 # 强隔离内存上限 (MB, 0=不限; Windows Job Object 用默认 512)
             "max_timeout": 0,                   # 强隔离超时上限 (秒, 0=用调用方默认)
             "cpu_rate_pct": 50,                 # E3: Windows Job Object CPU 硬上限 (1..100)
@@ -715,6 +730,30 @@ DEFAULT_CONFIG: dict[str, Any] = {
             # 默认拒绝执行, 不假装强绑定生效。metadata_only 是显式降级逃生口,
             # config validate / harden status 会报安全降级。
             "strict_claim_strong_backend": "deny",
+        },
+        # L5 Claude Code × Codex 融合: 双轴策略单一编译点, 只收紧不放宽。
+        "fusion": {
+            "enabled": True,
+            "codex_mode": "workspace-write",
+            "claude_permission_mode": "default",
+            "network": False,
+            "allowed_domains": [],
+            "disable_sandbox": False,
+            "disable_reason": "",
+            "strict_backend": False,   # True=只允许有内核逐层自检证据的融合后端 (其它强后端 fail-closed)
+            "selftest": True,
+        },
+        # L4 内核强制层 (bwrap namespaces + seccomp-bpf + Landlock + caps + rlimits)。
+        # enabled=True 只是"要求": 真实生效以 guard entry 在沙箱内逐层自检为准,
+        # 拿不到的原语 (如本机内核未编译 Landlock) 如实标注, 不宣称可用。
+        "kernel_guard": {
+            "enabled": True,
+            "enforce_required": True,
+            "selftest": True,
+            "deny_syscalls": [],        # 非空时替换默认危险 syscall 拒绝集 (只能更严)
+            "require_layers": [],       # 额外必须被自检证实的层
+            "writable_paths": [],       # 白名单可写 (管制目录不可放宽)
+            "blocked_paths": [],        # 用 tmpfs 覆盖, 宿主内容不可见
         },
     },
 }

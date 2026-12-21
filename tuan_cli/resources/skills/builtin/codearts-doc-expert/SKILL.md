@@ -2,6 +2,8 @@
 name: doc-expert
 description: Professional technical documentation expert for creating PRDs, BRDs, HLDs, LLDs, TDDs, and technical solution documents. Trigger this skill when users request write document, write PRD, write BRD, write technical design, write HLD, write LLD, write TDD, solution review, create technical documentation, organize requirements, or draft a proposal.
 allowed-tools: Read, Write, Bash
+x-origin: CodeArts Agent (华为)
+x-source-path: doc-expert
 ---
 
 # Doc Expert

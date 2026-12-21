@@ -137,8 +137,8 @@ review_ws.sheet_properties.tabColor = "FFC000"
 
 checks = [
     ["Check", "Expected", "Actual", "Status"],
-    ["Total Revenue", "=SUM(Data!B2:B100)", "=Summary!B10", '=IF(B2=C2," PASS"," FAIL")'],
-    ["Row Count", "=COUNTA(Data!A:A)-1", "=Summary!B3", '=IF(B3=C3," PASS"," FAIL")'],
+    ["Total Revenue", "=SUM(Data!B2:B100)", "=Summary!B10", '=IF(B2=C2,"✓ PASS","✗ FAIL")'],
+    ["Row Count", "=COUNTA(Data!A:A)-1", "=Summary!B3", '=IF(B3=C3,"✓ PASS","✗ FAIL")'],
 ]
 for i, row in enumerate(checks, 1):
     for j, val in enumerate(row, 1):
@@ -219,7 +219,7 @@ f'  - SUMIFS(H$1:H{r-1}, A$1:A{r-1}, A{r}, D$1:D{r-1}, D{r})))'
 
 **Key**: `SUMIFS(H$1:H{r-1}, ...)` creates a running total of already-allocated amounts, achieving row-by-row deduction.
 
- This is a self-referencing formula pattern — openpyxl cannot verify it. Must open in Excel to confirm calculation.
+⚠️ This is a self-referencing formula pattern — openpyxl cannot verify it. Must open in Excel to confirm calculation.
 
 ### Data Provenance Implementation
 

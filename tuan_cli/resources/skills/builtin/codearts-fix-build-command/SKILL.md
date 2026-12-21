@@ -1,6 +1,8 @@
 ---
 name: fix-build-command
 description: Only the bug-fix sub-agent can use this skill to validate and iteratively repair the build command documented in codebase-structure.md through lightweight, repository-native, configuration-aware checks. This skill supports Maven, Gradle, and Node.js projects.
+x-origin: CodeArts Agent (华为)
+x-source-path: fix-build-command
 ---
 
 # fix-build-command

@@ -282,7 +282,7 @@ Do not set up all Mocks at once. Proceed step by step:
 When a module executes code on import (e.g., `dotenv.config()`, database connections), hoisted Mock variables must be used:
 
 ```typescript
-// Jest —  Correct: Hoisted variable declared before jest.mock
+// Jest — ✅ Correct: Hoisted variable declared before jest.mock
 const mockDbConnect = jest.fn();
 jest.mock("../../src/db", () => ({
   __esModule: true,
@@ -292,7 +292,7 @@ jest.mock("../../src/db", () => ({
 ```
 
 ```typescript
-// Bun —  Correct: await mock.module in beforeAll
+// Bun — ✅ Correct: await mock.module in beforeAll
 const mockDbConnect = mock(() => undefined);
 beforeAll(async () => {
   await mock.module("../../src/db", () => ({
@@ -394,13 +394,13 @@ Even without existing tests:
 ## Async Testing Best Practices
 
 ```typescript
-//  Correct: Use async/await
+// ✅ Correct: Use async/await
 it("should handle async success", async () => {
   const result = await asyncFunction();
   expect(result).toBe(expected);
 });
 
-//  Wrong: Forgot return or await
+// ❌ Wrong: Forgot return or await
 it("should handle async", () => {
   asyncFunction(); // Assertions will not execute
   expect(mockFn).toHaveBeenCalled();

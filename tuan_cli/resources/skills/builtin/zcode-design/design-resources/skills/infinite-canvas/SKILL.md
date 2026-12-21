@@ -151,11 +151,11 @@ Row 3 的页面设计稿必须：
 ### 使用规范
 
 ```
- 禁止：硬编码猜测
+❌ 禁止：硬编码猜测
 addTitle(100, 90, '标题', { fontSize: 52 });
 addText(100, 160, '描述文字...');   // 160 是猜的，标题可能比预期高
 
- 必须：基于实际渲染高度
+✅ 必须：基于实际渲染高度
 const title = addTitle(100, 90, '标题', { fontSize: 52 });
 const desc = addText(100, below(title, 12), '描述文字...');
 const cardsY = below(desc, 24);

@@ -12,7 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
-          "locales", "sbom", "posture", "strict", "workflows", "contributing")
+          "locales", "sbom", "posture", "strict", "workflows", "contributing",
+          "guards", "posture_docs", "hexagon", "docs", "regret")
 results: list[tuple[str, str, str]] = []
 
 
@@ -48,10 +49,61 @@ def g_login():
 
 
 def g_numbers():
-    for cmd, label in (([sys.executable, "scripts/readme_numbers.py", "--check"], "readme_numbers --check"),
-                       ([sys.executable, "scripts/verify_doc_numbers.py"], "verify_doc_numbers")):
-        r = run(cmd); out = (r.stdout + r.stderr).strip().splitlines()
+    # verify_doc_numbers.py 要跑变异鲁棒性基准 + 扫描多份 README, 在受限/慢盘
+    # 环境下实测可达 4 分钟; 180s 会把它误判成失败并抛裸 TimeoutExpired。
+    # 这里只给足时间 (通过条件仍是 returncode==0, 不放宽任何门禁),
+    # 并把超时变成一条可读的 FAIL, 而不是掀翻整个 verify。
+    for cmd, label, tmo in (
+            ([sys.executable, "scripts/readme_numbers.py", "--check"], "readme_numbers --check", 180),
+            ([sys.executable, "scripts/verify_doc_numbers.py"], "verify_doc_numbers", 600)):
+        try:
+            r = run(cmd, timeout=tmo)
+        except subprocess.TimeoutExpired:
+            bad("numbers", label, f"超时 >{tmo}s (慢盘/受限环境, 非门禁放宽)")
+            continue
+        out = (r.stdout + r.stderr).strip().splitlines()
         check("numbers", label, r.returncode == 0, out[-1][:100] if out else "")
+
+
+def g_guards():
+    """子进程出网强制层: 接线 + 低层出口冻结 + 真实 A/B 对抗证据。"""
+    r = run([sys.executable, "scripts/check_subprocess_guard.py"], timeout=180)
+    out = (r.stdout + r.stderr).strip().splitlines()
+    check("guards", "subprocess guard 门禁", r.returncode == 0,
+          out[-1][:120] if out else "")
+    # A/B 对抗证据由门禁自身真跑一次 (check_subprocess_guard.py 的第 5 项),
+    # 这里直接消费 --json, 不重复起子进程, 也避免两处证据口径分叉。
+    r = run([sys.executable, "scripts/check_subprocess_guard.py", "--json"],
+            timeout=180)
+    try:
+        d = json.loads(r.stdout)
+        proof = bool(d.get("ab_proof"))
+        inconcl = bool(d.get("ab_inconclusive"))
+        detail = (f"ab_proof={proof} inconclusive={inconcl}")
+    except (ValueError, AttributeError):
+        proof, inconcl, detail = False, False, (r.stdout or "")[:80]
+    if inconcl and not proof:
+        skip("guards", "子进程隔离 A/B 对抗自证", "本机无外网/无 bwrap, 如实降级")
+    else:
+        check("guards", "子进程隔离 A/B 对抗自证", proof, detail)
+
+
+def g_posture_docs():
+    """对外姿态声明: 出厂默认与十语种 README / CHANGELOG / CI 不许各说一套。"""
+    r = run([sys.executable, "scripts/check_public_posture.py", "--json"],
+            timeout=180)
+    try:
+        d = json.loads(r.stdout)
+        check("posture_docs", "对外姿态声明门禁", bool(d.get("ok")),
+              "deny_by_default=" + str(d.get("truth", {}).get("deny_by_default")) +
+              " | locales=" + str(d.get("locale_count")))
+    except (ValueError, AttributeError):
+        check("posture_docs", "对外姿态声明门禁", False, (r.stdout or "")[:100])
+    r2 = run([sys.executable, "scripts/check_public_posture.py"], timeout=180)
+    out2 = (r2.stdout + r2.stderr).strip().splitlines()
+    check("posture_docs", "门禁命令行复核",
+          r2.returncode == 0 and "[OK]" in (r2.stdout or ""),
+          out2[-1][:100] if out2 else "")
 
 
 def g_archive():
@@ -98,6 +150,33 @@ def g_governance():
     check("governance", "dependabot 覆盖 pip + github-actions", "pip" in d and "github-actions" in d)
     check("governance", "CODEOWNERS 单列安全路径", "/tuan_cli/core/sandbox" in txt("CODEOWNERS"))
     check("governance", "PR 模板要求 AI 辅助声明", "AI 辅助声明" in txt(".github/pull_request_template.md"))
+
+
+def g_hexagon():
+    """六边形融合矩阵: 判据 / 探针 / 证据路径单一门禁消费。"""
+    r = run([sys.executable, "scripts/check_hexagon.py", "--check"])
+    out = (r.stdout + r.stderr).strip().splitlines()
+    check("hexagon", "六边形门禁", r.returncode == 0, out[-1][:120] if out else "")
+    r2 = run([sys.executable, "-c",
+              "from tuan_cli.parity_hexagon import matrix;print(matrix.report()['fully_hexagonal'])"])
+    check("hexagon", "fully_hexagonal 真值", r2.returncode == 0 and
+          "True" in r2.stdout)
+
+
+def g_regret():
+    """后悔药: 接线 + 真跑 A/B 还原证据 + 诚实边界单一门禁消费。"""
+    r = run([sys.executable, "scripts/check_regret.py"])
+    out = (r.stdout + r.stderr).strip().splitlines()
+    check("regret", "后悔药门禁", r.returncode == 0,
+          out[-1][:120] if out else "")
+
+
+def g_docs():
+    """全仓文档零漂移: 索引零遗漏 / 链接零失效 / 清单一致单一门禁消费。"""
+    r = run([sys.executable, "scripts/check_doc_inventory.py", "--check"])
+    out = (r.stdout + r.stderr).strip().splitlines()
+    check("docs", "全仓文档清单门禁", r.returncode == 0,
+          out[-1][:120] if out else "")
 
 
 def g_locales():
@@ -197,7 +276,9 @@ def g_full():
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
-            "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing}
+            "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
+            "guards": g_guards, "posture_docs": g_posture_docs,
+            "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret}
 
 
 def main(argv=None) -> int:

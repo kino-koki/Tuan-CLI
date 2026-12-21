@@ -78,13 +78,13 @@ function createMockRequest(overrides = {}) {
 When mocking enhanced global types (e.g., Express Request with added `currentUser` property), **prohibited from using `interface extends Partial<Request>`**, which causes TS2430 type conflicts.
 
 ```typescript
-//  Correct: Use intersection type
+// ✅ Correct: Use intersection type
 type MockRequest = Partial<Request> & {
   token: { _id: string };
   currentUser?: Record<string, unknown>;
 };
 
-//  Wrong: interface extends causes type conflicts
+// ❌ Wrong: interface extends causes type conflicts
 // interface MockRequest extends Partial<Request> {
 //   currentUser?: Record<string, unknown>;
 // }

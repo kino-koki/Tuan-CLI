@@ -50,7 +50,7 @@ states do.
 If you create a live artifact using the default `data.json` shipped here,
 you get the canonical "St. Lukes Wellness" demo screen:
 
-- Greeting: `Hey Lukmon, glad to have you back! `
+- Greeting: `Hey Lukmon, glad to have you back! 🙌`
 - Four KPI tiles: Total doctors / Total bookings / Available rooms / Total
   visitors, with mixed amber- and blue-stripe pattern footers and an inline
   General/Private rooms mini-list.
@@ -91,7 +91,7 @@ straight `html_template_v1` substitution.
 | Key | Example | Notes |
 |---|---|---|
 | `brand_name` | `"ST. LUKES"` | Sidebar wordmark. Keep ≤14 characters. |
-| `greeting` | `"Hey Lukmon, glad to have you back! "` | Single emoji allowed at the end; no other emoji anywhere in the artifact. |
+| `greeting` | `"Hey Lukmon, glad to have you back! 🙌"` | Single emoji allowed at the end; no other emoji anywhere in the artifact. |
 | `search_placeholder` | `"Search doctors, patients, rooms…"` | Greeting-row search input ghost text. |
 | `search_shortcut` | `"⌘K"` | Right-side keycap label. |
 | `secondary_action_label` | `"Export CSV"` | Greeting-row secondary button text. |

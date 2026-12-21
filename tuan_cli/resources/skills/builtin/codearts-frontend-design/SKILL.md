@@ -1,6 +1,8 @@
 ---
 name: frontend-design
 description: Create distinctive, production-grade frontend interfaces with high design quality. Use this skill when the user asks to build web components, pages, or applications. Generates creative, polished code that avoids generic AI aesthetics..
+x-origin: CodeArts Agent (华为)
+x-source-path: frontend-design
 ---
 
 This skill guides the creation of distinctive, production-ready frontend interfaces, avoiding generic "AI-generated" aesthetic effects. Implement truly functional code with special attention to aesthetic details and creative choices.

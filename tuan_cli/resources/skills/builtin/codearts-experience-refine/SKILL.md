@@ -6,6 +6,8 @@ description: >-
    needs lifecycle management, systematic evaluation, conflict resolution,
    quality improvement, or partial consolidation after growth or retrieval
    misses.
+x-origin: CodeArts Agent (华为)
+x-source-path: experience-refine
 ---
 
 # Experience Refinement

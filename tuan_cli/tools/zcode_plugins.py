@@ -62,7 +62,10 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _plugin_meta(plugin_dir: Path) -> dict[str, Any]:
-    """读取单个插件的元数据 (plugin.json 优先, 回退 package.json)。"""
+    """读取单个插件的元数据 (plugin.json 优先, 回退 package.json)。
+
+    同时暴露该插件解编译模块的完整能力面: mcp_servers / agents / commands / hooks / skills。
+    """
     meta: dict[str, Any] = {"dir": plugin_dir.name}
     pj = plugin_dir / ".zcode-plugin" / "plugin.json"
     if pj.exists():
@@ -71,6 +74,19 @@ def _plugin_meta(plugin_dir: Path) -> dict[str, Any]:
         meta["version"] = data.get("version", "")
         meta["description"] = data.get("description", "")
         meta["skills"] = data.get("skills", "")
+        mcp = data.get("mcpServers") or {}
+        if mcp:
+            meta["mcp_servers"] = {
+                k: {"type": v.get("type", ""), "command": v.get("command", ""),
+                    "url": v.get("url", "")} for k, v in mcp.items()
+                if isinstance(v, dict)
+            }
+        meta["agents"] = bool((plugin_dir / "agents").is_dir())
+        meta["commands"] = bool((plugin_dir / "commands").is_dir())
+        meta["hooks"] = bool((plugin_dir / "hooks").is_dir())
+        ucfg = data.get("userConfig") or {}
+        if ucfg:
+            meta["user_config"] = sorted(ucfg.keys())
     else:
         pkg = plugin_dir / "package.json"
         if pkg.exists():

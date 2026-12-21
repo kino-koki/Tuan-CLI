@@ -1,10 +1,10 @@
 ---
 name: pptx-viewer
 description: View and discuss PowerPoint (.pptx) decks with the user in the Presentations side panel. Use when the user wants to open, review or ask about a deck in the workspace together, refers to a slide or shape they selected or referenced in the Presentations viewer, or should check a deck you just produced.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: presentations-plugin\skills\pptx-viewer
 ---
+
 # PowerPoint viewer
 
 The Presentations panel renders a workspace deck for the user. You read the same file through tools and point the user at slides and shapes in it. The viewer is read-only: never claim to have edited a file through it. To create or change decks, or to extract their content for other work, use the `pptx` skill.

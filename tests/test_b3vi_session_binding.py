@@ -68,13 +68,15 @@ from __future__ import annotations
 import inspect
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
 from tuan_cli.hooks import (
-    HookTrigger, set_default_hooks_provider, provider_diagnostics, current_session_hooks, bind_session_hooks,
+    HookTrigger, set_default_hooks_provider, get_default_hooks_provider,
+    provider_diagnostics, current_session_hooks, bind_session_hooks,
     register_session, unregister_session, resolve_session,
     session_registry_diagnostics,
 )
@@ -449,12 +451,16 @@ class TestWiringAndMatrix:
         assert matrix.validate() == []
         assert evidence.verify_evidence() == []
         s = matrix.summary()
+        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
+        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
+        from tuan_cli.parity_claude import catalog as _cat
         assert s["by_status"] == {
-            "ahead": 10, "aligned": 46, "partial": 12,
-            "gap": 23, "not_applicable": 8}
-        assert s["gaps"] == 23
+            _st: sum(1 for m in _cat.MODULES if m.status == _st)
+            for _st in _cat.STATUSES}
+        assert sum(s["by_status"].values()) == s["total_modules"]
+        assert s["gaps"] == s["by_status"]["gap"]
         assert s["fully_superior"] is False
-        assert s["b_waves_done"] == ["B1"]
+        assert {"B1", "B10"} <= set(s["b_waves_done"])
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
 
     def test_catalog_unchanged_this_round(self):
@@ -463,7 +469,7 @@ class TestWiringAndMatrix:
             encoding="utf-8")
         for key in ("hook_events_extended", "hook_updated_input_validation"):
             i = src.index('M("%s"' % key)
-            assert "STATUS_GAP" in src[i:i + 400], key
+            assert "STATUS_ALIGNED" in src[i:i + 400], key
 
     def test_slogan_layer_untouched(self):
         """标语引擎 / 净化层 / mapping / tui 逐字节未改（与 parent 比较在

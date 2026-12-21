@@ -5,11 +5,24 @@
 >
 > **安全性の意味**：YOLO/`--yolo` は通常確認が必要な操作を自動承認しますが、ハードレッドラインを回避することは**できません**。`--isolation` は影響範囲を抑え、障害を局所化するエンジン/プロセス単位の隔離です。完全な OS サンドボックスではなく、コマンド承認の代わりにもなりません。
 
+<!-- public-posture:network-default -->
+> **ネットワークの既定値：** 発信接続は**既定で拒否**されます（`sandbox.resource.deny_network_by_default=true`）。旧挙動が必要な場合は一度きりの移行スイッチ `sandbox.resource.legacy_network_allow=true`（非推奨警告付き）を使います。`tuan Internet` / TUI の `/Internet` で明示的に有効化し、`tuan doctor --compact` で実効姿勢を確認できます。
+
 **言語/Language:** [English](README.md) · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-GAT.md) · **日本語** · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · [Deutsch](README_de.md) · [Русский](README_ru.md)
 
 **手に取る前に：** [SECURITY.md](SECURITY.md)（脅威モデル）· [CHANGELOG.md](CHANGELOG.md)（バージョン規律）· [ARCHITECTURE.md](ARCHITECTURE.md)（アーキテクチャ）· `tuan models list-providers`
 
 ---
+
+## この版の手触り
+
+暖かい紙、オリーブ色のインク、ほんの少しのライム——気性はあるのに、手の内は全部見せる端末ツール。
+
+- **境界が見える**：コマンドが走る前に影響範囲を preview し、本当の壁はカーネル強制層が担う。`tuan doctor --compact` は実際に効いているバックエンドを正直に出す。「何度も邪魔する」ことを安全と呼び替えたりしない。
+- **三つの上流、一枚の六角形**：Hermes Agent / OpenCode / Codex CLI の最新の勘所を六つの能力面に溶かし、`tuan hexagon` でどの面が痩せているか一目で判る。上流の実行系を丸写しせず等価代替にした箇所は、境界を逐一書き残し、緑のチェックの裏に隠さない。
+- **頑固なほど正直**：`/undo` は構造化された書き込みを本当に取り戻す。逆に shell の副作用やすでに push した結果は「戻せない」と明記し、黙って約束したりしない。ここにある数字はすべてスクリプトで再計算できる、スローガンではない。
+
+結局のところ二つの鍵——どう考えるか、どう走ってよいか——は、どちらもあなたの手の中にある。
 
 ## ひとことで
 
@@ -114,12 +127,11 @@ tuan --print run "こんにちは、あなたを一言で自己紹介して"
 
 ---
 
-## コマンド面：94 サブコマンド + 93 スラッシュコマンド
-
+## コマンド面：97 サブコマンド + 98 スラッシュコマンド
 | コマンド | 用途 |
 |---|---|
 | `tuan` | 対話型 TUI（Kimi Code スキン） |
-| `tuan setup` / `tuan models` | プロバイダ設定 / 63 プロバイダ & 1400+ モデル一覧 |
+| `tuan setup` / `tuan models` | プロバイダ設定 / 63 プロバイダ & 1486 モデル一覧 |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | 保存済みセッションの一覧・再開・削除。CLI から直接再開可能。初回起動時はセットアップウィザードが自動起動（`setup --skip` でスキップ） |
 | `tuan agent` | 名前付きエージェント（`.claude/agents` 互換、3 層ディスカバリ） |
 | `tuan acp` | ACP server 起動、VSCode / Zed / JetBrains に駆動される |

@@ -70,7 +70,13 @@ def resolve_source(source: str, workdir: Path) -> dict[str, Any]:
             raise ValueError(f"目标是目录, 需要视频文件: {src}")
         return {"path": str(p), "cleanup": None, "origin": "local"}
 
-    tmpdir = Path(tempfile.mkdtemp(prefix="tuan_watch_"))
+    # 下载临时产物统一落在数据盘专用目录的 .tmp 子层, 受
+    # `tuan storage clean` / 自动清理同一策略管辖; 不再用系统临时目录。
+    from .. import storage_paths
+
+    tmp_root = storage_paths.temp_downloads_dir()
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    tmpdir = Path(tempfile.mkdtemp(prefix="tuan_watch_", dir=str(tmp_root)))
     if ytdlp_available():
         out_tpl = str(tmpdir / "video.%(ext)s")
         from ._ff import _run

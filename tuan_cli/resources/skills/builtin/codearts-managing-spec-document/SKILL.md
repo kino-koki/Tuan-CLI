@@ -1,6 +1,8 @@
 ---
 name: managing-spec-document
 description: Manage spec.md documents for Spec-Driven Development (SDD). Handles creating, updating, deleting, and retrieving spec.md files while enforcing "what to build" constraints (excludes design details). Trigger when working with SDD spec.md file and after creating-sdd-directory skill.
+x-origin: CodeArts Agent (华为)
+x-source-path: managing-spec-document
 ---
 
 # managing spec document

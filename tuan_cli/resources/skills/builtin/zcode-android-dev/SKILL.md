@@ -1,10 +1,10 @@
 ---
 name: android-dev
 description: Build, run, inspect, and lightly automate Android apps with the android-emulator MCP tools.
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: android-emulator-plugin\skills\android-dev
 ---
+
 # Android Dev
 
 Use this skill when the user wants you to create, modify, build, run, debug, screenshot, or inspect an Android app in the desktop Android Emulator or on a USB-connected Android device.

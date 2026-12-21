@@ -42,6 +42,26 @@ def cmd_review(args: Any) -> int:
     files = getattr(args, "files", "")
     workspace = _workspace(args)
 
+    # B7 ultrareview: 深度审查带工作区信任门控, 未 trusted 一律拒绝,
+    # 不偷偷降级成普通评审; --trust-workspace 才显式同意提升。
+    if getattr(args, "ultrareview", False):
+        import json as _json
+        from ..codeintel.ultrareview import ultrareview
+        res = ultrareview(
+            workspace,
+            trust_workspace=bool(getattr(args, "trust_workspace", False)))
+        if as_json:
+            console.print(_json.dumps(res, ensure_ascii=False, indent=2,
+                                      default=str))
+        elif res["ok"]:
+            console.print(f"[ultrareview] OK 工作区={workspace} "
+                          f"信任={res['level']} 文件={res['files']}")
+        else:
+            console.print(f"[ultrareview] 拒绝: {res['status']} "
+                          f"信任={res.get('level', '?')} "
+                          f"{res.get('hint', res.get('reason', ''))}")
+        return 0 if res["ok"] else 1
+
     if security:
         # 安全评审: 只跑 security 类别
         categories = "security"

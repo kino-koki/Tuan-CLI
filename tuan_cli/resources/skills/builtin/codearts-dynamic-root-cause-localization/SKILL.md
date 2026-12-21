@@ -1,6 +1,8 @@
 ---
 name: dynamic-root-cause-localization
 description: Only the bug-fix sub-agent can use this skill to first collect dynamic execution traces and then perform evidence-driven root-cause localization based on the collected traces.
+x-origin: CodeArts Agent (华为)
+x-source-path: dynamic-root-cause-localization
 ---
 
 # Dynamic Root Cause Localization

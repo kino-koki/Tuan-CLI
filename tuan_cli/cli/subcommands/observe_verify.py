@@ -222,6 +222,25 @@ def register_observe_verify(sub: Any) -> None:
     rcl.add_argument("session", help="会话 ID")
     rcl.add_argument("--json", action="store_true", help="输出 JSON")
     rcl.set_defaults(remote_cmd="clear")
+    # B9: 会话托管 / 重连语义 (CC Remote Control session host + reconnect)
+    rho = rsub.add_parser("host", help="把会话注册为托管会话并签发 resume token")
+    rho.add_argument("session", help="会话 ID")
+    rho.add_argument("--device", default="", help="设备名 (绑定 resume token)")
+    rho.add_argument("--device-type", default="desktop", help="设备类型")
+    rho.add_argument("--ttl", type=float, default=86400.0, help="resume 有效期(秒)")
+    rho.add_argument("--json", action="store_true", help="输出 JSON")
+    rho.set_defaults(remote_cmd="host")
+    rrc = rsub.add_parser("reconnect", help="用 resume token 重连托管会话")
+    rrc.add_argument("session", help="会话 ID")
+    rrc.add_argument("--token", required=True, help="host 签发的 resume token")
+    rrc.add_argument("--device", default="", help="设备名")
+    rrc.add_argument("--device-type", default="desktop", help="设备类型")
+    rrc.add_argument("--json", action="store_true", help="输出 JSON")
+    rrc.set_defaults(remote_cmd="reconnect")
+    rrv = rsub.add_parser("revoke", help="吊销托管会话的 resume 能力")
+    rrv.add_argument("session", help="会话 ID")
+    rrv.add_argument("--json", action="store_true", help="输出 JSON")
+    rrv.set_defaults(remote_cmd="revoke")
 
     # ---- msg (跨会话消息总线可观测性, 第 92 个独特功能) ----
     p = sub.add_parser(
@@ -255,3 +274,10 @@ def register_observe_verify(sub: Any) -> None:
                      help="最多显示 N 个消息队列 (0=全部)")
     mar.add_argument("--json", action="store_true", help="输出 JSON")
     mar.set_defaults(msg_cmd="archive")
+
+    # ---- hexagon (三上游最新版融合后的六边形能力态势) ----
+    p = sub.add_parser("hexagon",
+                       help="六边形融合矩阵: Hermes / OpenCode / Codex 最新版六面态势")
+    p.set_defaults(func="cmd_hexagon")
+    p.add_argument("--json", action="store_true", help="输出结构化报告 (CI 消费)")
+    p.add_argument("--probes", action="store_true", help="展开六面运行时探针明细")

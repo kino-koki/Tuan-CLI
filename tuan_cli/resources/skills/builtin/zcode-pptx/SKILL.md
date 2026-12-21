@@ -2,7 +2,7 @@
 name: pptx
 metadata:
   author: Z.AI
-version: 1
+  version: "1.1"
 description: "Use this skill any time a presentation file is the primary input or output. Covers: creating new .pptx decks from scratch or from an outline/document (pptxgenjs / python-pptx); editing and restyling an existing .pptx; reading and extracting text/structure from a deck (markitdown); and rendering a deck to PDF (LibreOffice) or to per-slide PNG images (pdftoppm) for previews, thumbnails, or visual review. Trigger when the user references a .pptx file by name or path, says 'make/build a deck, slides, presentation, PPT, 幻灯片, 演示文稿, 汇报/路演材料', or asks to convert, export, render, or preview slides as PDF or images (e.g. 'PPT转PDF', 'ppt导出图片', 'turn these slides into a PDF')."
 license: Proprietary. LICENSE.txt has complete terms
 x-origin: ZCode (智谱AI)
@@ -33,7 +33,7 @@ One color should dominate 60–70% of the visual weight, supported by 1–2 seco
 
 - "Sandwich" structure: **dark backgrounds** for the title and closing slides, **light backgrounds** for content slides. Or commit to dark throughout for a premium feel.
 - Pick **one** signature motif and repeat it on every slide: rounded image frames, oversized numbers, a consistent card treatment, etc.
--  **Do NOT** use a "color bar / accent stripe / sidebar strip" as your motif — that's a hallmark of AI-generated slides (see the avoid list).
+- ⚠️ **Do NOT** use a "color bar / accent stripe / sidebar strip" as your motif — that's a hallmark of AI-generated slides (see the avoid list).
 
 ## 2. Color
 
@@ -136,21 +136,21 @@ Build the palette on the **BACKGROUND → PRIMARY → ACCENT** model, and reuse 
 
 ## 9. Avoid list (sources of an "AI-generated" look)
 
--  **Don't reuse the same layout on every slide** — vary between columns, cards, and callouts
--  **Don't overuse grid layouts** — card/tile grids (2×2, 3×2, 4-up …) are a strong AI-slide tell when repeated. Cap them at roughly **1 in 5 content slides**, never on consecutive slides, and only when the content is genuinely a set of peer items (team, feature matrix). For everything else use a focal-point, column, timeline, or diagram layout instead
--  **Don't center body text** — left-align paragraphs and lists; center only titles
--  **Make size contrast big enough** — titles need 36pt+ to stand out from body text
--  **Don't default to blue** — choose colors that reflect the topic
--  **Don't mix spacing randomly** — pick 0.3" or 0.5" and use it consistently
--  **Don't style one slide and leave the rest plain** — commit fully or keep it simple throughout
--  **Don't create text-only slides** — add images, charts, diagrams, or shapes
--  **Mind text-box padding** — to align text with shapes/lines, set the text box `margin` to 0 (or offset the shape to compensate)
--  **Don't use low contrast** — text and graphics both need strong contrast against the background; avoid light-on-light or dark-on-dark
--  **Never add a decorative underline under titles** — a classic AI-slide tell; use whitespace or background color instead
--  **Never add decorative color bars / accent stripes** — including full-width header/footer bands, vertical sidebar strips, thin colored strips along a card edge, and "single-side borders" on rectangles. To set a card apart, use a **subtle background tint or shadow**, not an edge stripe. In particular, never run the same edge-bar treatment on several consecutive slides
--  **Don't default to cream/beige backgrounds** — when unspecified, use white `FFFFFF` or your brand color; avoid warm-neutral defaults like `F5F5DC`, `FAF0E6`, `FAEBD7`, `FFF8E1`
--  **Don't let text overflow its shape** — if it doesn't fit, reduce the font, split across slides, or enlarge the container; never leave content cut off or spilling out
--  **Don't extra postprocess the east asia font if not needed**
+- ❌ **Don't reuse the same layout on every slide** — vary between columns, cards, and callouts
+- ❌ **Don't overuse grid layouts** — card/tile grids (2×2, 3×2, 4-up …) are a strong AI-slide tell when repeated. Cap them at roughly **1 in 5 content slides**, never on consecutive slides, and only when the content is genuinely a set of peer items (team, feature matrix). For everything else use a focal-point, column, timeline, or diagram layout instead
+- ❌ **Don't center body text** — left-align paragraphs and lists; center only titles
+- ❌ **Make size contrast big enough** — titles need 36pt+ to stand out from body text
+- ❌ **Don't default to blue** — choose colors that reflect the topic
+- ❌ **Don't mix spacing randomly** — pick 0.3" or 0.5" and use it consistently
+- ❌ **Don't style one slide and leave the rest plain** — commit fully or keep it simple throughout
+- ❌ **Don't create text-only slides** — add images, charts, diagrams, or shapes
+- ❌ **Mind text-box padding** — to align text with shapes/lines, set the text box `margin` to 0 (or offset the shape to compensate)
+- ❌ **Don't use low contrast** — text and graphics both need strong contrast against the background; avoid light-on-light or dark-on-dark
+- 🚫 **Never add a decorative underline under titles** — a classic AI-slide tell; use whitespace or background color instead
+- 🚫 **Never add decorative color bars / accent stripes** — including full-width header/footer bands, vertical sidebar strips, thin colored strips along a card edge, and "single-side borders" on rectangles. To set a card apart, use a **subtle background tint or shadow**, not an edge stripe. In particular, never run the same edge-bar treatment on several consecutive slides
+- ❌ **Don't default to cream/beige backgrounds** — when unspecified, use white `FFFFFF` or your brand color; avoid warm-neutral defaults like `F5F5DC`, `FAF0E6`, `FAEBD7`, `FFF8E1`
+- ❌ **Don't let text overflow its shape** — if it doesn't fit, reduce the font, split across slides, or enlarge the container; never leave content cut off or spilling out
+- ❌ **Don't extra postprocess the east asia font if not needed**
 ## 10. QA (recommended)
 
 **Content QA:** check for missing content, typos, wrong order; when using a template, grep for leftover placeholders (`xxx`, `lorem`, `TODO`, `[insert`, etc.).
@@ -177,7 +177,7 @@ pdftoppm -png -r 150 <out_dir>/deck.pdf <out_dir>/slide
 > instance may run at a time — if a conversion hangs, add
 > `--env:UserInstallation=file:///tmp/libreoffice_tmp`.
 >
->  **`soffice` not installed? You MUST install it, not substitute it** — using PowerPoint/Keynote/WPS
+> 🔴 **`soffice` not installed? You MUST install it, not substitute it** — using PowerPoint/Keynote/WPS
 > to render instead is forbidden, and a large download is not a reason to skip. Once installed,
 > **register it on `PATH` and re-verify `soffice --version`** so the next probe doesn't reinstall it
 > (step 4 of the hard requirement). See
@@ -222,7 +222,7 @@ pres.writeFile({ fileName: "Presentation.pptx" }).then(() => console.log("done")
 | `LAYOUT_16x10` | 10 × 6.25                      |
 | `LAYOUT_4x3`   | 10 × 7.5                       |
 
->  **Set `LAYOUT_WIDE` explicitly on every deck.** pptxgenjs defaults to `LAYOUT_16x9`, which is only **10 × 5.625"** — but every type size in this skill (§6: 44–72pt titles, ~24pt body; §3: 60–72pt stat callouts) is tuned for a **13.33 × 7.5"** canvas. Leaving the default gives you a canvas 25% narrower and 25% shorter with type sized for the big one, which overflows systematically — the exact failure §3, §9 and §10 all tell you to avoid. If you deliberately target a 10"-wide layout, scale every font size and the 0.5" margins down by the same factor (×0.75).
+> ⚠️ **Set `LAYOUT_WIDE` explicitly on every deck.** pptxgenjs defaults to `LAYOUT_16x9`, which is only **10 × 5.625"** — but every type size in this skill (§6: 44–72pt titles, ~24pt body; §3: 60–72pt stat callouts) is tuned for a **13.33 × 7.5"** canvas. Leaving the default gives you a canvas 25% narrower and 25% shorter with type sized for the big one, which overflows systematically — the exact failure §3, §9 and §10 all tell you to avoid. If you deliberately target a 10"-wide layout, scale every font size and the 0.5" margins down by the same factor (×0.75).
 
 ## Text & formatting
 
@@ -253,19 +253,19 @@ slide.addText([
 slide.addText("Title", { x: 0.5, y: 0.3, w: 9, h: 0.6, margin: 0 });
 ```
 
->  **Rich text arrays emit one `<a:pPr>` per run, not per paragraph.** Two or more consecutive items *without* `breakLine` land in the same `<a:p>`, each carrying its own `<a:pPr>` — which violates the `pPr? (r|br|fld)* endParaRPr?` schema. LibreOffice renders it fine, so a PDF preview will not catch it; PowerPoint paints the first frame correctly, then re-lays-out the paragraph and the line garbles. Two safe options: give every item `breakLine: true` (one run per paragraph), or, when you genuinely need mixed formatting inline, post-process the slide XML after `writeFile()` and drop every `<a:pPr>` after the first one inside each `<a:p>`. Do **not** fix it by splitting the runs into separate paragraphs — that silently turns one inline-mixed line into two lines and changes the layout you designed.
+> ⚠️ **Rich text arrays emit one `<a:pPr>` per run, not per paragraph.** Two or more consecutive items *without* `breakLine` land in the same `<a:p>`, each carrying its own `<a:pPr>` — which violates the `pPr? (r|br|fld)* endParaRPr?` schema. LibreOffice renders it fine, so a PDF preview will not catch it; PowerPoint paints the first frame correctly, then re-lays-out the paragraph and the line garbles. Two safe options: give every item `breakLine: true` (one run per paragraph), or, when you genuinely need mixed formatting inline, post-process the slide XML after `writeFile()` and drop every `<a:pPr>` after the first one inside each `<a:p>`. Do **not** fix it by splitting the runs into separate paragraphs — that silently turns one inline-mixed line into two lines and changes the layout you designed.
 
 ## Lists & bullets
 
 ```javascript
-//  Correct: multiple bullets
+// ✅ Correct: multiple bullets
 slide.addText([
   { text: "First item",  options: { bullet: true, breakLine: true } },
   { text: "Second item", options: { bullet: true, breakLine: true } },
   { text: "Third item",  options: { bullet: true } }
 ], { x: 0.5, y: 0.5, w: 8, h: 3 });
 
-//  Wrong: never use unicode bullets (creates double bullets)
+// ❌ Wrong: never use unicode bullets (creates double bullets)
 slide.addText("• First item", { ... });
 
 // Sub-items & numbered lists
@@ -480,7 +480,7 @@ slide.addNotes("Open with the FY25 revenue headline; pause after the number. If 
 
 ## Common pitfalls (file corruption / visual bugs / AI look)
 
-1. **Never use `#` with hex** — corrupts the file: `color: "FF0000"`  / `"#FF0000"`
+1. **Never use `#` with hex** — corrupts the file: `color: "FF0000"` ✅ / `"#FF0000"` ❌
 2. **Never encode opacity in hex** — 8-char hex (e.g., `"00000020"`) corrupts the file; use the `opacity` property
 3. **Use `bullet: true`** — never unicode `•` (double bullets)
 4. **Use `breakLine: true`** between array items
@@ -489,7 +489,7 @@ slide.addNotes("Open with the FY25 revenue headline; pause after the number. If 
 7. **Don't reuse option objects across calls** — pptxgenjs **mutates objects in place** (e.g., converts shadow values to EMU), so sharing corrupts the second shape. Use a factory that returns a fresh object:
    ```javascript
    const makeShadow = () => ({ type:"outer", blur:6, offset:2, color:"000000", opacity:0.15 });
-   slide.addShape(pres.shapes.RECTANGLE, { shadow: makeShadow(), ... }); //
+   slide.addShape(pres.shapes.RECTANGLE, { shadow: makeShadow(), ... }); // ✅
    ```
 8. **Don't add edge accent bars to cards** — use a `fill` tint or `shadow` to set them apart
 9. **Rich text arrays emit one `<a:pPr>` per run** — two or more runs in a single paragraph produce duplicate, schema-invalid paragraph properties that only PowerPoint chokes on; see the note under "Text & formatting"
@@ -647,7 +647,7 @@ def shrink_text_to_fit(shape):
     shape.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
 ```
 
->  Both helpers only **write the autofit flag** into the XML — python-pptx does not compute the resized shape or the shrunk font-scale itself. The actual fit is applied by the viewer (PowerPoint / LibreOffice) when the file is opened, so your programmatic overflow check can't see the result. Prefer trimming to `budget` (below), which *is* verifiable without rendering.
+> ⚠️ Both helpers only **write the autofit flag** into the XML — python-pptx does not compute the resized shape or the shrunk font-scale itself. The actual fit is applied by the viewer (PowerPoint / LibreOffice) when the file is opened, so your programmatic overflow check can't see the result. Prefer trimming to `budget` (below), which *is* verifiable without rendering.
 
 1. **Budget first (preferred).** Check `shape.width` × `font_size` from inventory and trim the replacement so it fits the original visual budget. Numeric badges / small label boxes (`width ≤ 0.7"`, `font_size ≥ 16pt`) hold ~3–4 chars max.
 2. **Widen the shape** with `widen_to_fit(shape, Emu(...))` when the content is genuinely longer and there's free space next to it. Always check the shape isn't going to collide with a neighbor first (compare `left+width` against the next shape's `left`).
@@ -685,20 +685,20 @@ Required dependencies (should already be installed):
 - **Poppler**: `sudo apt-get install poppler-utils` (pdftoppm)
 - **defusedxml**: `pip install defusedxml` (secure XML parsing)
 
-###  HARD REQUIREMENT — LibreOffice is missing
+### 🔴 HARD REQUIREMENT — LibreOffice is missing
 
 Every PPTX → PDF conversion and every rendered preview/thumbnail step depends on LibreOffice.
 
 **If LibreOffice is not installed, you MUST install it. This is not a choice.**
 
 **FORBIDDEN — do not do any of these:**
--  Using Keynote, Microsoft PowerPoint, WPS Office, or any other program already on the user's
+- ❌ Using Keynote, Microsoft PowerPoint, WPS Office, or any other program already on the user's
   machine *instead of* installing LibreOffice.
--  Deciding on the user's behalf that the download is "too large", "too slow", or "not worth it".
+- ❌ Deciding on the user's behalf that the download is "too large", "too slow", or "not worth it".
   **The package being large is NOT a reason to skip the install.** It is expected to be large.
--  Asking the user "should I use Keynote/PowerPoint instead to save time?" — that is the same
+- ❌ Asking the user "should I use Keynote/PowerPoint instead to save time?" — that is the same
   violation dressed up as a question. Do not offer the substitution.
--  Silently degrading (shipping the deck without the render check) to avoid installing.
+- ❌ Silently degrading (shipping the deck without the render check) to avoid installing.
 
 **REQUIRED sequence — no steps skipped, in this order:**
 

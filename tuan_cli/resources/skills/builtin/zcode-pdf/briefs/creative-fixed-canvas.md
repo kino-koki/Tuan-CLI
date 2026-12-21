@@ -45,7 +45,7 @@ You must parse the raw text and categorize it into typographic roles:
 
 You will construct your JSON Blueprint using ONLY the following components. These map directly to the `configs/components.md` assets. Do not invent new component types.
 
-> ** Markdown Content Limits**: For `Glass_Canvas`, the golden rule is **under 150 words** for maximum aesthetic breathing room. Absolute physical limit is **250 words**. If content exceeds 250 words, the design engine will overflow. You MUST summarize it or split it into a new page.
+> **⚠️ Markdown Content Limits**: For `Glass_Canvas`, the golden rule is **under 150 words** for maximum aesthetic breathing room. Absolute physical limit is **250 words**. If content exceeds 250 words, the design engine will overflow. You MUST summarize it or split it into a new page.
 
 ### 1. `Hero_Typography`
 Giant, page-dominating text. Usually interacts with the background via blend modes.
@@ -97,7 +97,7 @@ A visual element. The engine will apply a gradient blend to it.
   - `source` (string): A URL, or a descriptive prompt if you expect the system to generate it.
   - `caption` (string, optional): Tiny text under the image.
 
->  **Image_Asset is for CONTENT images only** (user-provided photos, logos, diagrams, charts). It is **NEVER** for decorative stock images, watercolor flowers, clipart, floral borders, gold frames, or AI-generated artwork. All visual decoration must be achieved through geometric shapes (`geometry.md`), typography effects, and color - never through embedded decorative images. See `visual_framework.md` Stock Image Ban.
+> ⚠️ **Image_Asset is for CONTENT images only** (user-provided photos, logos, diagrams, charts). It is **NEVER** for decorative stock images, watercolor flowers, clipart, floral borders, gold frames, or AI-generated artwork. All visual decoration must be achieved through geometric shapes (`geometry.md`), typography effects, and color - never through embedded decorative images. See `visual_framework.md` Stock Image Ban.
 
 ### 7. `Page_Ghost_Number`
 A giant, 4% opacity number acting as a watermark in the background.
@@ -129,7 +129,7 @@ Any component can carry an optional `data_points` array (e.g., `[10, 15, 8, 24, 
 
 ---
 
-###  Advanced Components (Generative Micro-Typesetting)
+### ★ Advanced Components (Generative Micro-Typesetting)
 
 The following components are specialized generative design tools. They unlock visual effects that standard components cannot achieve. Use them deliberately and sparingly - they are powerful but demand the right context.
 
@@ -188,7 +188,7 @@ For each page in your JSON, you must declare an `archetype`. This tells `design_
 - `"shaped_editorial"`: Relaxed safe-zone (5% 6% inset) designed for `Shaped_Canvas`. Centered, generous breathing room. **Must be used when the page contains a `Shaped_Canvas`.** Do NOT mix with `Glass_Canvas`.
 - `"tufte_report"`: **Tufte marginalia layout.** 70% main content column + 30% sidenote rail. Use for long-form reports and analytical pages where citations, data footnotes, or supplementary info should flow parallel to the main text. Place `Sidenote_Block` components in the same `components[]` array - the engine automatically routes them to the side rail.
 
-###  12×12 CSS Grid Coordinate System (Iron Rules)
+### ★ 12×12 CSS Grid Coordinate System (Iron Rules)
 
 The layout engine uses a **12-track CSS Grid** for element placement. The grid lines are numbered **1 to 13** (12 tracks = 13 lines).
 
@@ -203,13 +203,13 @@ The layout engine uses a **12-track CSS Grid** for element placement. The grid l
 
 **40% whitespace rule**: At least 40% of grid cells (≥58 out of 144) must be left empty. Count your occupied cells.
 
-###  Cover Page Constitution (5 Layout System)
+### ★ Cover Page Constitution (5 Layout System)
 
 Cover pages (`archetype: "cover_hero"`) are the first impression. They must be ruthlessly sparse and spatially sophisticated.
 
 **→ MUST READ: `typesetting/cover.md`** before designing any cover.
 
-> ** Template Numbering:** Cover HTML templates use `cover.md`'s authoritative numbering: **01** (HUD), **03** (Academic Anchor), **04** (Academic Symmetric), **06** (Institutional), **07** (Crystal Blue). The "7 Cover Layouts" table below (1A–7B) describes **Blueprint grid coordinate patterns** for positioning cover elements, NOT the HTML template IDs. Do not confuse the two systems.
+> **⚠️ Template Numbering:** Cover HTML templates use `cover.md`'s authoritative numbering: **01** (HUD), **03** (Academic Anchor), **04** (Academic Symmetric), **06** (Institutional), **07** (Crystal Blue). The "7 Cover Layouts" table below (1A–7B) describes **Blueprint grid coordinate patterns** for positioning cover elements, NOT the HTML template IDs. Do not confuse the two systems.
 
 #### Global Iron Rules (Always Apply)
 
@@ -253,7 +253,7 @@ Each layout has 2-3 variants (A/B/C) with specific grid_area mappings - see `typ
 | **Authority** | Luxury / Editorial | 3A, 5A, 2B | **3A** |
 | **Warmth** | Food / Lifestyle / Home | 4A, 5A | **4A** |
 
-###  Component Grid Compatibility Constraints
+### ★ Component Grid Compatibility Constraints
 
 When placing advanced components into the 12×12 grid, obey these minimum size rules:
 
@@ -261,7 +261,7 @@ When placing advanced components into the 12×12 grid, obey these minimum size r
 - **`Shaped_Canvas`**: Must occupy at least **8 columns × 6 rows** (e.g., `"2 / 3 / 8 / 11"`). The CSS `shape-outside` float needs physical space to render the shape boundary. Smaller areas make the float collapse to a line and text cannot wrap around it. **Must use archetype `"shaped_editorial"`.**
 - **`Continuous Flow` background**: Renders in a separate `bg-layer` (`z-index: 1`, `position: absolute`), physically isolated from the grid system (`z-index: 2`). No conflict - background flows independently, grid arranges content on top.
 
-###  Content-Proportional Grid Row Allocation
+### ★ Content-Proportional Grid Row Allocation
 
 When **two or more text-heavy components** (e.g., multiple `Glass_Canvas`) share the same page, their `grid_area` row counts **MUST be proportional to their content length** - never split rows equally.
 
@@ -284,8 +284,8 @@ Food:        8 × 250/700 ≈ 3 rows → grid_area "10 / 1 / 13 / 13"
 
 **Anti-pattern to avoid:**
 ```
- Two Glass_Canvas with very different text lengths both get "5/1/9/13" and "9/1/13/13"
- Longer one gets more rows: "5/1/10/13" and "10/1/13/13"
+❌ Two Glass_Canvas with very different text lengths both get "5/1/9/13" and "9/1/13/13"
+✅ Longer one gets more rows: "5/1/10/13" and "10/1/13/13"
 ```
 
 ---
@@ -381,7 +381,7 @@ The Python engine generates mathematical color palettes. You MUST only select th
 
 4. `design_rationale`: Brief text explaining WHY you chose this mode+harmony combination.
 
-###  Intent Mapping Table (Single Source of Truth)
+### ★ Intent Mapping Table (Single Source of Truth)
 
 This table is the **sole authority** for mapping document intent to concrete design parameters. `visual_framework.md` defines intent *atmospheres*; this table defines intent *parameters*. `design_engine.py` INTENT_HUES/INTENT_HARMONY_MAP must stay in sync with this table.
 
@@ -676,7 +676,7 @@ Execute the design.
 
 When writing raw HTML/CSS for Playwright (bypassing the JSON Blueprint pipeline - e.g., resumes, menus, invitations, business cards, certificates, Japanese/Chinese vertical layouts):
 
-** Iron rule: All bypass-scenario HTML→PDF conversions MUST use `html2pdf-next.js` — do NOT write custom Python Playwright scripts.** `html2pdf-next.js` automatically handles @page injection, overflow detection, font waiting, Mermaid/KaTeX rendering, PDF metadata, etc. See the "HTML→PDF Engine Selection Rules" section in SKILL.md.
+**⚠️ Iron rule: All bypass-scenario HTML→PDF conversions MUST use `html2pdf-next.js` — do NOT write custom Python Playwright scripts.** `html2pdf-next.js` automatically handles @page injection, overflow detection, font waiting, Mermaid/KaTeX rendering, PDF metadata, etc. See the "HTML→PDF Engine Selection Rules" section in SKILL.md.
 
 ```bash
 node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --width 210mm --height 297mm
@@ -688,7 +688,7 @@ node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --
    html, body { margin: 0; padding: 0; width: 800px; }
    .page { width: 800px; height: 1200px; position: relative; }
    ```
-   ** @page rules do NOT resolve CSS variables** (`var(--x)` is silently ignored, falls back to A4). Always use concrete `px` values.
+   **⚠️ @page rules do NOT resolve CSS variables** (`var(--x)` is silently ignored, falls back to A4). Always use concrete `px` values.
    - Each `.page` div = one PDF page, with fixed `height` matching `@page` size.
    - **No `overflow: hidden`** on `.page` — instead, constrain all decorative elements within page bounds (see §0.75).
    - Content must fit within each `.page` — no cross-page flow.
@@ -754,7 +754,7 @@ node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --
    Instead, **constrain all decorative elements within page bounds at the CSS level**:
 
    ```css
-   /*  CORRECT: decorative element stays inside .page */
+   /* ✅ CORRECT: decorative element stays inside .page */
    .deco-circle {
        position: absolute;
        width: 80%;           /* NOT >100% */
@@ -765,7 +765,7 @@ node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --
        opacity: 0.1;
    }
 
-   /*  FORBIDDEN: causes scrollWidth > pageWidth → Playwright shrinks everything */
+   /* ❌ FORBIDDEN: causes scrollWidth > pageWidth → Playwright shrinks everything */
    .deco-circle-bad {
        position: absolute;
        width: 200%;          /* inflates scrollWidth */
@@ -845,4 +845,4 @@ node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --
 - [ ] **Whitespace is design**: Don't fill every gap with decorative elements
 - [ ] **Typography over decoration**: Create hierarchy through font size/weight/spacing/color
 - [ ] **2-typeface maximum**: At most 2 font families
-- [ ] ** NO stock images / clipart / AI-generated decorations**: Only user-provided content images allowed
+- [ ] **🚫 NO stock images / clipart / AI-generated decorations**: Only user-provided content images allowed

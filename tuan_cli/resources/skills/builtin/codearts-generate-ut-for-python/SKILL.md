@@ -2,6 +2,8 @@
 name: generate-ut-for-python
 description: "Generate pytest unit tests for complex Python functions achieving >=90% line coverage. Trigger: prompt asks to generate unit tests for a specific file path and function name. Covers branch analysis, method call inventory with argument verification, guard clause dual-path testing, compound condition sub-cases, multi-exception handling, sequential workflow ordering, decorator-with-optional-args, closure/callback capture, weakref.proxy patterns, contextmanager-factory testing, and coverage gap recovery. Auto-detects or creates a Python virtual environment with pytest/coverage dependencies. Handles any Python project (web frameworks, microservices, standalone scripts, etc.). Not for integration tests or test refactoring."
 language: python
+x-origin: CodeArts Agent (华为)
+x-source-path: generate-ut-for-python
 ---
 
 # Python Unit Test Generation for Complex Functions

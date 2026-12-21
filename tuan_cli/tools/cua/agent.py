@@ -1,0 +1,173 @@
+# -*- coding: utf-8 -*-
+"""CuaAgent：v2 运行时的门面，保留旧调用接口。"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable, Optional
+
+from .protocol import Command, parse_line, parse_stream
+from .router import route
+from .interrupt import InterruptController
+from .perception import Perception
+from .frame_diff import FrameDifferencer
+from .vision_fallback import VisionFallback
+from .safety_gate import SafetyGate
+from .executor import Executor, MODES
+from .overlay import Overlay
+from .ledger import UndoLedger
+from .policy import PolicyEngine
+from .runtime import Runtime, RuntimeReport
+
+@dataclass
+class HandleResult:
+    path: str
+    report: Optional[RuntimeReport] = None
+    latency_ms: float = 0.0
+    detail: str = ""
+    commands: list[Command] = field(default_factory=list)
+
+class CuaAgent:
+    def __init__(self, mode: str = "background", *,
+                 planner: Optional[Callable[[str, Any], Iterable[str]]] = None,
+                 capture: Any = None, ax_provider: Any = None,
+                 ocr_provider: Any = None, vision_backend: Any = None,
+                 backend: Any = None, ax_click: Any = None,
+                 threshold_px: int = 6, pause_seconds: float = 3.0,
+                 max_actions: int = 300,
+                 bus: Any = None, confirm: Any = None,
+                 strict_egress: bool = False, ledger_capacity: int = 200,
+                 probe: Any = None,
+                 history_capacity: int = 200) -> None:
+        self.controller = InterruptController(threshold_px=threshold_px)
+        from .bus import EventBus
+        self.bus = bus or EventBus()
+        self.overlay = Overlay()
+        self.perception = Perception(capture=capture, ax_provider=ax_provider,
+                                     ocr_provider=ocr_provider)
+        self.differ = FrameDifferencer()
+        self.vision = VisionFallback(vision_backend)
+        self.ledger = UndoLedger(capacity=ledger_capacity)
+        self.gate = SafetyGate(confirm=confirm or self._confirm,
+                               pause_seconds=pause_seconds, max_actions=max_actions,
+                               policy=PolicyEngine(confirm_pause=pause_seconds,
+                                                   strict_egress=strict_egress),
+                               ledger=self.ledger, bus=self.bus)
+        self.executor = Executor(mode=mode, backend=backend,
+                                 ax_click=ax_click, overlay=self.overlay)
+        # 兼容旧 planner 签名 (text, observation) -> chunks
+        self._legacy_planner = planner
+        self.auto_confirm = True
+        self.history: list[HandleResult] = []
+        # 与上游 ledger_capacity(200) 同口径：历史有界，避免长驻 agent 无上限增长
+        self.history_capacity = max(1, int(history_capacity))
+        self.runtime = Runtime(bus=self.bus, controller=self.controller,
+                               perception=self.perception, differ=self.differ,
+                               vision=self.vision, gate=self.gate,
+                               executor=self.executor, overlay=self.overlay,
+                               planner=None, probe=probe)
+
+    def _confirm(self, cmd: Command, reason: str) -> bool:
+        return bool(self.auto_confirm)
+
+    @property
+    def planner(self):
+        return getattr(self, "_planner_obj", None)
+
+    @planner.setter
+    def planner(self, value):
+        self._planner_obj = value
+        self.runtime.planner = value
+
+    def _adapt_planner(self, text: str, ctx: Any):
+        """把旧式 callable planner 适配成 v2 Planner 协议。"""
+        from .planner_providers import ScriptedPlanner
+        if self._legacy_planner is None:
+            return None
+        chunks = self._legacy_planner(text, ctx)
+        return ScriptedPlanner(chunks if not isinstance(chunks, str) else [chunks])
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in MODES:
+            raise ValueError(f"unknown mode: {mode}")
+        self.executor.mode = mode
+
+    def handle(self, text: str, *, epoch: Optional[int] = None) -> HandleResult:
+        t0 = time.monotonic()
+        if self._legacy_planner is not None:
+            ctx = self.runtime.observe(reason="planner_context")
+            self.runtime.planner = self._adapt_planner(text, ctx)
+        rep = self.runtime.handle(text, epoch=epoch)
+        # 真实缺陷修复：commands 此前只覆盖 shortcut 与 vision 两条路径，
+        # planner / 文本编号 / 视觉桥接等流式规划产生的动作全部返回空列表，
+        # 导致上层（MCP/ACP/回放/影响半径）拿不到实际执行的命令。
+        # RuntimeReport.trace 是进入执行器流水线的统一真实来源：一律以它为准。
+        cmds = []
+        for item in rep.trace:
+            c = parse_line(str(item.get("cmd", "")))
+            if c:
+                cmds.append(c)
+        if not cmds and rep.path == "shortcut":
+            r = route(text)
+            if r:
+                cmds = list(r.commands)
+        path = rep.path
+        if rep.reason in ("cannot_locate_conservative_block", "no_planner_configured"):
+            path = "blocked"          # 无后端/无规划器即保守拒绝，不做盲点
+        out = HandleResult(path, rep, (time.monotonic()-t0)*1000,
+                           _detail_of(rep), cmds)
+        self.history.append(out)
+        if len(self.history) > self.history_capacity:
+            del self.history[:len(self.history) - self.history_capacity]
+        return out
+
+    # --- MCP 风格直调 ---
+    def observe(self) -> dict:
+        o = self.runtime.observe(force=True, reason="mcp_observe")
+        return {"reason": o.reason, "app": o.app, "structured": o.structured,
+                "ax_count": len(o.ax_tree), "ocr_count": len(o.ocr),
+                "has_frame": o.frame is not None}
+
+    def act(self, line: str) -> dict:
+        c = parse_line(line)
+        if c is None:
+            return {"ok": False, "error": "不可解析命令"}
+        ep = self.controller.epoch()
+        d = self.gate.check(c, ep, self.executor.mode)
+        if not d.allowed:
+            return {"ok": False, "error": d.reason, "alternative": d.alternative}
+        r = self.executor.execute(c, ep, self.controller)
+        return {"ok": r.ok, "detail": r.detail, "mode": r.mode}
+
+    def stop(self, reason: str = "mcp_stop") -> dict:
+        return self.runtime.interrupt(reason)
+
+    def override(self, text: str) -> dict:
+        return self.runtime.override(text)
+
+    def undo(self, epoch: Optional[int] = None) -> dict:
+        return self.gate.undo_last(epoch=epoch)
+
+    def impact(self, text: str) -> dict:
+        self.overlay.clear()
+        r = route(text)
+        cmds = list(r.commands) if r else parse_stream(text)
+        shapes = self.overlay.impact_preview(cmds)
+        return {"commands": [c.to_line() for c in cmds],
+                "shapes": [s.data for s in shapes],
+                "mode": self.executor.mode}
+
+    def audit(self) -> list[dict]:
+        return self.gate.export()
+
+    def status(self) -> dict:
+        return self.runtime.snapshot()
+
+def _detail_of(rep: RuntimeReport) -> str:
+    if rep.path == "shortcut":
+        return "固定动作本地短路，不截屏不调模型"
+    if rep.path == "vision":
+        return "单帧定位（结构化优先 / VLM 兜底）"
+    if rep.path == "planner":
+        return "逐行流式执行 + 四队列 + 抢占状态机"
+    return rep.reason

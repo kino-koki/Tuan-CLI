@@ -15,11 +15,21 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 import logging
+import os
 
 log = logging.getLogger(__name__)
 
-_BACKENDS = ("auto", "local", "docker", "landlock", "seatbelt",
-             "jobobject", "token-acl")
+_BACKENDS = ("auto", "bwrap-hardened", "local", "docker", "landlock",
+             "seatbelt", "jobobject", "token-acl")
+_CODEX_FS_MODES = ("read-only", "workspace-write", "danger-full-access")
+_CLAUDE_MODES = ("default", "acceptEdits", "plan", "bypassPermissions")
+# 未知 syscall 名会被 names_to_numbers 静默过滤 —— 配错等于没配, 必须提前拦住
+def _known_syscalls() -> set[str]:
+    try:
+        from ..core.os_guard import SYSCALL
+        return set(SYSCALL)
+    except Exception:  # noqa: BLE001 - 内核模块不可用时不阻断配置校验
+        return set()
 _THRESHOLDS = ("low", "medium", "high", "critical")
 _ACTIONS = ("allow", "deny", "ask")
 _RULE_KEYS = {"tool", "pattern", "action", "param", "value", "exclude"}
@@ -86,6 +96,93 @@ def _validate_rules(errors: list[str], warnings: list[str], rules: Any) -> None:
                 f"{tag} 是 deny 规则, exclude 会被忽略 (fail-closed, 拒绝规则不允许被放宽)")
 
 
+def _validate_kernel_guard(errors: list[str], warnings: list[str],
+                           kg: Any) -> None:
+    """L4 内核强制层: 把"静默配错"变成 config validate 的显式错误。"""
+    if kg is None:
+        return
+    if not isinstance(kg, dict):
+        errors.append(f"类型错误: sandbox.kernel_guard 应为配置字典, "
+                      f"实际为 {type(kg).__name__} (整段将被忽略)")
+        return
+    _bool_field(errors, "sandbox.kernel_guard.enabled", kg.get("enabled"),
+                dangerous_when_false="L4 内核强制滤网不装配, 只剩 L0-L3 文本/路由层")
+    _bool_field(errors, "sandbox.kernel_guard.enforce_required",
+                kg.get("enforce_required"),
+                dangerous_when_false="内核能力不足时不再 fail-closed 拒绝")
+    _bool_field(errors, "sandbox.kernel_guard.selftest", kg.get("selftest"),
+                dangerous_when_false="逐层自检关闭, enforced 证据不再可靠")
+    for key in ("deny_syscalls", "require_layers", "writable_paths",
+                "blocked_paths"):
+        _str_list(errors, f"sandbox.kernel_guard.{key}", kg.get(key))
+    deny = kg.get("deny_syscalls")
+    if isinstance(deny, (list, tuple)):
+        known = _known_syscalls()
+        if known:
+            unknown = sorted({str(x) for x in deny
+                              if isinstance(x, str) and x not in known})
+            if unknown:
+                errors.append(
+                    f"非法枚举: sandbox.kernel_guard.deny_syscalls 含未知 syscall "
+                    f"{unknown[:8]}, 会被 names_to_numbers 静默过滤 (配错等于没配)")
+    # 管制目录不能作为额外可写路径 (执行层会拒绝, 提前报错更清楚)
+    for p in (kg.get("writable_paths") or []):
+        if not isinstance(p, str):
+            continue
+        from ..core.sandbox_provider import HardenedBwrapSandbox
+        if HardenedBwrapSandbox._is_forbidden(os.path.realpath(os.path.expanduser(p))):
+            errors.append(
+                f"取值非法: sandbox.kernel_guard.writable_paths 含管制目录 {p!r}, "
+                f"防线自身不可被策略放宽")
+
+
+def _validate_fusion(errors: list[str], warnings: list[str], fu: Any) -> None:
+    """L5 融合编译点: 双轴枚举 + 豁免审计要求 + 危险降级可见。"""
+    if fu is None:
+        return
+    if not isinstance(fu, dict):
+        errors.append(f"类型错误: sandbox.fusion 应为配置字典, "
+                      f"实际为 {type(fu).__name__} (整段将被忽略)")
+        return
+    _bool_field(errors, "sandbox.fusion.enabled", fu.get("enabled"),
+                dangerous_when_false="融合编译点关闭, bwrap-hardened 退回旧 provider 路径, 无双轴证据")
+    for key in ("network", "selftest", "disable_sandbox", "strict_backend",
+                "hide_host_secrets"):
+        _bool_field(errors, f"sandbox.fusion.{key}", fu.get(key))
+    for key, allowed in (("codex_mode", _CODEX_FS_MODES),
+                         ("claude_permission_mode", _CLAUDE_MODES)):
+        val = fu.get(key)
+        if val is not None and (not isinstance(val, str) or val not in allowed):
+            errors.append(
+                f"非法枚举: sandbox.fusion.{key}={val!r} 不在 {allowed} 中")
+    _str_list(errors, "sandbox.fusion.allowed_domains", fu.get("allowed_domains"))
+    _str_list(errors, "sandbox.fusion.hidden_paths", fu.get("hidden_paths"))
+    if fu.get("hide_host_secrets") is False:
+        warnings.append(
+            "安全降级: sandbox.fusion.hide_host_secrets=false 时只读根不挡读, "
+            "沙箱内可枚举宿主 ~/.ssh / ~/.tuan 等敏感目录")
+    if fu.get("strict_backend") is True:
+        warnings.append(
+            "行为变更: sandbox.fusion.strict_backend=true 时无逐层自检证据的强后端"
+            " (docker/seatbelt/jobobject/landlock) 直接 fail-closed 拒绝")
+    if fu.get("disable_sandbox") is True:
+        reason = fu.get("disable_reason")
+        if not isinstance(reason, str) or not reason.strip():
+            errors.append(
+                "安全降级: sandbox.fusion.disable_sandbox=true 必须提供非空 "
+                "disable_reason (审计要求), 否则运行时编译直接 fail-closed 拒绝")
+        if fu.get("codex_mode") != "danger-full-access" \
+                or fu.get("claude_permission_mode") != "bypassPermissions":
+            errors.append(
+                "安全降级: sandbox.fusion.disable_sandbox=true 要求 codex_mode="
+                "danger-full-access 且 claude_permission_mode=bypassPermissions "
+                "同时成立 (双轴都无限制才允许显式豁免)")
+        else:
+            warnings.append(
+                "安全降级: sandbox.fusion.disable_sandbox=true, 执行域无内核强制; "
+                "L0 硬红线仍生效但结果会如实 enforced=false")
+
+
 def validate_security_config(config: Any) -> tuple[list[str], list[str]]:
     """校验 sandbox / permissions / 安全相关开关。
 
@@ -125,8 +222,8 @@ def validate_security_config(config: Any) -> tuple[list[str], list[str]]:
                         res.get("deny_network_by_default"))
             if res.get("deny_network_by_default") is False:
                 warnings.append(
-                    "sandbox.resource.deny_network_by_default=false (出厂默认值; "
-                    "生产/托管部署建议开启, 见 SECURITY_BASELINE.md §3.2)")
+                    "sandbox.resource.deny_network_by_default=false (显式降级为默认允许出网, "
+                    "出厂默认为 true; 见 SECURITY_BASELINE.md §3.2)")
             for key in ("max_memory_mb", "max_timeout"):
                 val = res.get(key)
                 if val is None:
@@ -190,6 +287,11 @@ def validate_security_config(config: Any) -> tuple[list[str], list[str]]:
                     warnings.append(
                         "安全降级: sandbox.resource.strict_claim_strong_backend="
                         "metadata_only 时强后端下的逐命令域名声明仅作元数据, 不真正拦截")
+        # L4 / L5: 内核强制层与融合编译点的"静默配错"也必须在 validate 阶段可见。
+        # 复用已取出的 sb dict, 保证 Config 对象与普通 dict 调用方行为一致。
+        if isinstance(sb, dict):
+            _validate_kernel_guard(errors, warnings, sb.get("kernel_guard"))
+            _validate_fusion(errors, warnings, sb.get("fusion"))
 
     _validate_rules(errors, warnings, get("permissions.rules"))
     _str_list(errors, "permissions.shell.deny_patterns", get("permissions.shell.deny_patterns"))

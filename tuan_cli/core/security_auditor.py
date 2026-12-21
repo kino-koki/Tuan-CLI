@@ -67,12 +67,28 @@ log = logging.getLogger(__name__)
 # 变化: 过去是「静默丢失、完全没度量」, 现在累加进程内计数器, 由 doctor 显示,
 # 并在进程退出时向 stderr 打一行摘要。模块级计数跨实例共享。
 _AUDIT_FAILURE_COUNT = 0
+_AUDIT_REPLAYED_COUNT = 0      # 失败之后成功补写的行数 (不含首次写入)
+_AUDIT_DROPPED_COUNT = 0       # 待补写队列超上限被丢弃的行数 (如实记账)
 _AUDIT_FAILURE_LOCK = threading.Lock()
+
+# 单次进程内待补写队列上限: 防止长期不可写时无界增长。超出时丢最老的,
+# 并累加 _AUDIT_DROPPED_COUNT —— 绝不把"丢弃"伪装成"已恢复"。
+MAX_PENDING_AUDIT = 200
 
 
 def audit_failure_count() -> int:
     with _AUDIT_FAILURE_LOCK:
         return _AUDIT_FAILURE_COUNT
+
+
+def audit_replayed_count() -> int:
+    with _AUDIT_FAILURE_LOCK:
+        return _AUDIT_REPLAYED_COUNT
+
+
+def audit_dropped_count() -> int:
+    with _AUDIT_FAILURE_LOCK:
+        return _AUDIT_DROPPED_COUNT
 
 
 def note_audit_failure() -> int:
@@ -82,13 +98,29 @@ def note_audit_failure() -> int:
         return _AUDIT_FAILURE_COUNT
 
 
+def note_audit_replayed(n: int) -> None:
+    global _AUDIT_REPLAYED_COUNT
+    if n > 0:
+        with _AUDIT_FAILURE_LOCK:
+            _AUDIT_REPLAYED_COUNT += n
+
+
+def note_audit_dropped(n: int) -> None:
+    global _AUDIT_DROPPED_COUNT
+    if n > 0:
+        with _AUDIT_FAILURE_LOCK:
+            _AUDIT_DROPPED_COUNT += n
+
+
 def _report_audit_failures_at_exit() -> None:
     try:
         n = audit_failure_count()
         if n:
             sys.stderr.write(
-                "[tuan] 审计写入失败 %d 条 (已按设计不反噬主流程, 但审计链不完整); "
-                "用 `tuan doctor --compact` 复核。\n" % n)
+                "[tuan] 审计写入失败 %d 次 (已按设计不反噬主流程); "
+                "后续成功补写 %d 行, 队列超限丢弃 %d 行; "
+                "用 `tuan doctor --compact` 复核。\n"
+                % (n, audit_replayed_count(), audit_dropped_count()))
     except Exception as exc:
         log.debug("审计失败退出摘要打印失败 (设计内不反噬主流程): %s", exc)
 
@@ -226,6 +258,10 @@ class SecurityAuditor:
         # 惰性打开; 写失败时关闭并回落到逐条打开。
         self._log_fh: Optional[BinaryIO] = None
         self._last_fsync = 0.0
+        # 写入失败时的待补写行 (已加密字节, 保序)。下次写入成功时先补写
+        # 再写当前行, 让"审计链静默丢失"变成"延迟但可恢复"; 失败次数仍如实
+        # 保留, 不把恢复伪装成从未失败。受 _write_lock 保护。
+        self._pending_lines: list[bytes] = []
 
         # 加载已有记录的序号和 prev_hash
         self._load_existing()
@@ -464,12 +500,38 @@ class SecurityAuditor:
         return rec
 
     def _append_encrypted(self, rec: AuditRecord) -> None:
-        """AEAD 加密并追加写入审计日志 (调用方须持有 _write_lock)。"""
+        """AEAD 加密并追加写入; 失败行入待补写队列, 下次成功时按序补写。
+
+        早期版本写失败只 ``note_audit_failure()`` 然后关句柄, 那一行审计
+        记录**静默丢失** —— 安全审计链出现无法事后补齐的空洞。现在把已加密
+        字节留在 ``_pending_lines``, 下次写入前按原序补写; 补写行数与
+        队列超限丢弃数都有独立计数, 失败次数也照常保留:
+        "恢复过"不等于"没失败过"。
+
+        逐条成功即出队, 保证部分写失败不会在下次重复已落盘的行。
+        **如实边界**: ``fh.write`` 成功但随后 ``flush``/``fsync`` 失败时该行
+        已出队, 极端情况可能已落盘却被判失败并关句柄 —— 此时不重发该行,
+        以"不产生重复审计行"为优先, 失败计数照常累加。
+        """
         try:
             data = json.dumps(rec.to_dict(), ensure_ascii=False).encode()
             encrypted = self._provider.seal_raw(data, self._crypto_key)
             line = base64.b64encode(encrypted) + b"\n"
-            with self._write_lock:
+        except Exception as exc:
+            # 序列化/加密就失败: 没有可补写的字节, 只能如实记账
+            note_audit_failure()
+            self._close_log_fh()
+            log.warning("审计日志加密失败 (无字节可补写): %s", exc)
+            return
+        with self._write_lock:
+            self._pending_lines.append(line)
+            if len(self._pending_lines) > MAX_PENDING_AUDIT:
+                dropped = len(self._pending_lines) - MAX_PENDING_AUDIT
+                del self._pending_lines[:dropped]
+                note_audit_dropped(dropped)
+                log.warning("审计待补写队列超限, 丢弃最老 %d 行 (如实记账)", dropped)
+            backlog = len(self._pending_lines) - 1   # 除当前行外都是补写
+            try:
                 fh = self._log_fh
                 if fh is None:
                     created = not self._log_file.exists()
@@ -477,7 +539,9 @@ class SecurityAuditor:
                     self._log_fh = fh
                     if created:
                         self._chmod_600(self._log_file)
-                fh.write(line)
+                while self._pending_lines:
+                    fh.write(self._pending_lines[0])
+                    del self._pending_lines[0]
                 fh.flush()
                 # fsync 降频 (5s): write+flush 已满足「进程退出前已落盘」; 逐条
                 # fsync 在慢盘上会把审计密集场景拖过超时线 (实测)。
@@ -485,11 +549,18 @@ class SecurityAuditor:
                 if now - self._last_fsync > 5.0:
                     os.fsync(fh.fileno())
                     self._last_fsync = now
-        except Exception as exc:
-            # 写失败: 关闭持久句柄 (下次写入重新打开), 不让坏句柄卡死审计链。
-            note_audit_failure()
-            self._close_log_fh()
-            log.warning("审计日志写入失败: %s", exc)
+                note_audit_replayed(backlog)
+            except Exception as exc:
+                # 写失败: 关闭持久句柄 (下次写入重新打开), 未出队的行留待补写。
+                note_audit_failure()
+                self._close_log_fh()
+                log.warning("审计日志写入失败 (待补写 %d 行): %s",
+                            len(self._pending_lines), exc)
+
+    def pending_audit_count(self) -> int:
+        """当前待补写行数 (供 doctor / 姿态探测读取, 只读)。"""
+        with self._write_lock:
+            return len(self._pending_lines)
 
     def _close_log_fh(self) -> None:
         """关闭持久审计写句柄 (写失败/实例清理时)。"""
@@ -651,11 +722,26 @@ class SecurityAuditor:
                     "broken_at_seq": rec.seq,
                     "message": f"防篡改链在 seq={rec.seq} 处断裂",
                 }
+            # 显式 seq 连续性: prev_hash 链已能抓到"中间整行被删"(改后一行
+            # prev_hash 会被 record_hash 校验发现), 但给不出"缺了哪一段"的
+            # 可读证据。把 seq 必须严格 +1 作为独立判据, 与哈希链互补。
+            if i > 0 and rec.seq != records[i - 1].seq + 1:
+                return {
+                    "valid": False,
+                    "checked": i + 1,
+                    "broken_at_seq": rec.seq,
+                    "expected_seq": records[i - 1].seq + 1,
+                    "gap": [records[i - 1].seq + 1, rec.seq - 1],
+                    "message": (f"审计链 seq 不连续: 期望 {records[i - 1].seq + 1}, "
+                                f"实际 {rec.seq} (存在缺失或插入)"),
+                }
 
         return {
             "valid": True,
             "checked": len(records),
-            "message": f"全部 {len(records)} 条记录完整性校验通过",
+            "seq_range": [records[0].seq, records[-1].seq],
+            "message": (f"全部 {len(records)} 条记录完整性校验通过 "
+                        f"(seq {records[0].seq}..{records[-1].seq} 连续)"),
         }
 
     # ---------------------------------------------------------- 导出

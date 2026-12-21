@@ -26,26 +26,26 @@ A document looks "cheap" or "土" when it has too many competing visual elements
 
 **The fix is always:** Delete the decorative element. If the page still communicates its message clearly, it didn't need the decoration. If it doesn't, fix the typography hierarchy — not by adding more visual noise.
 
-###  The Stock Image / Clipart / AI-Generated Decoration Ban
+### 🚫 The Stock Image / Clipart / AI-Generated Decoration Ban
 
 > **ABSOLUTE PROHIBITION: Do NOT embed stock photos, clipart, watercolor illustrations, AI-generated images (flowers, patterns, borders, frames, ornaments), or any decorative raster/vector artwork into PDF documents.**
 
 This is the #1 source of "cheap" / "土" / "婚庆风" design. Examples of what is BANNED:
--  Watercolor flowers / roses / floral corners / vine borders
--  Gold/metallic decorative frames or borders
--  Stock photo backgrounds (landscapes, textures, marble)
--  Clipart illustrations (ribbons, bows, hearts, stars)
--  AI-generated decorative artwork (DALL-E flowers, Midjourney patterns)
--  Any `<img>` tag used for purely decorative (non-informational) purposes
--  Unsplash/Pexels/Pixabay stock photos used as background or decoration
+- ✘ Watercolor flowers / roses / floral corners / vine borders
+- ✘ Gold/metallic decorative frames or borders
+- ✘ Stock photo backgrounds (landscapes, textures, marble)
+- ✘ Clipart illustrations (ribbons, bows, hearts, stars)
+- ✘ AI-generated decorative artwork (DALL-E flowers, Midjourney patterns)
+- ✘ Any `<img>` tag used for purely decorative (non-informational) purposes
+- ✘ Unsplash/Pexels/Pixabay stock photos used as background or decoration
 
 **What IS allowed:**
--  Geometric shapes rendered in CSS/SVG (circles, lines, rectangles — from `geometry.md`)
--  Typography-based decoration (oversized letters, watermark text, letter-spacing effects)
--  Color blocks and gradients (within palette rules)
--  User-provided photos/logos that are CONTENT (not decoration)
--  Charts and data visualizations
--  Diagrams that convey information
+- ✔ Geometric shapes rendered in CSS/SVG (circles, lines, rectangles — from `geometry.md`)
+- ✔ Typography-based decoration (oversized letters, watermark text, letter-spacing effects)
+- ✔ Color blocks and gradients (within palette rules)
+- ✔ User-provided photos/logos that are CONTENT (not decoration)
+- ✔ Charts and data visualizations
+- ✔ Diagrams that convey information
 
 **The principle:** If removing an image doesn't reduce the information content of the document, that image is decoration and should be replaced with typography or geometric elements.
 
@@ -87,7 +87,7 @@ Muddy mid-tones (L 0.30–0.70) for backgrounds produce the "cheap web app" look
 
 Color does not create hierarchy. Size and weight do.
 
-|  Wrong |  Right |
+| ❌ Wrong | ✅ Right |
 |----------|---------|
 | Blue heading, grey subheading, black body | All same hue; heading 900 weight 48px, sub 600 36px, body 400 16px |
 | Colored tags/badges for categories | Monochrome tags with border weight variation |

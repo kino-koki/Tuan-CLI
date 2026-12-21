@@ -29,7 +29,7 @@
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1486 | `MODEL_LISTS` |
 | Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 464 | same parser |
+| Subcommands incl. nested | 459 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -44,6 +44,7 @@
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
 - 🎯 **Quick reference:** `tuan help quickstart` — shows the quick start guide directly in the terminal
 - 🌐 **Web workbench in one command:** `tuan web` — starts the local server and opens your browser automatically (no TUI, no `/web`, no copy-paste). Reuses an already-running workbench instead of starting a second one; use `--no-open` on headless/CI machines and `--no-reuse` to force a separate instance.
+- 📱 **Two dedicated workbenches:** `tuan web` (or `/web` in the TUI) serves the landscape/desktop page on port 8090; `tuan webphone` (or `/webphone`) serves a separate portrait phone page on port 8091. Same design language, different pages and ports — they never reuse each other's instance.
 - 📱 **Android-ready workbench:** full-width mobile layout aligned to the Claude app skeleton (56dp fixed top bar with centered session title, centered hero, bottom-docked composer with starter chips above and the mode control row below, ~84vw drawer with a bottom "New chat" CTA) — **geometry only, original design language untouched**. Plus a single-row four-color mode switch (chat/sync/auto/yolo, all design tokens), swipe-through particles, top-bar theme toggle, 320dp/landscape support, and survival under denied `localStorage` (strict `file://` / WebView). Generate a self-contained, **agent-free** phone preview with `python scripts/build_mobile_preview.py --output preview.html` — opens directly in mobile Chrome / WeChat, zero network requests; verify three real device viewports + storage-denied case with `scripts/check_mobile_layout.py`.
 
 ---
@@ -61,15 +62,168 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | The thing | Details |
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 95 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 97 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
+| 🖥️ **Computer use (CUA layer)** | Model-agnostic desktop control: auto vision/text routing, numbered text-only observation, streaming preemption, audio+video token timeline, epoch-guarded actions — [details below](#computer-use-the-cua-upgrade-layer) |
 | 🔧 **Plugin Container** | One-line `@plugin`, service registry, append-only event bus, hook middleware |
 | 🗂️ **Memory** | SQLite FTS5 + session event stream; three-tier memory, `/undo`, checkpoint, replay, Trajectory export |
 | 🧩 **Ecosystem** | MCP + ACP + **Claude Code / Hermes Agent interop**: skills / named agents / memory / SOUL / MCP configs move both ways (`tuan ecosystem`), out-of-the-box |
 | 🤝 **Agent-of-Agents** | One WebSocket, every local agent: Claude Code / Codex / Hermes / DeepSeek Harness / Kimi Code, auto-routed by `mode` + health; "delegate, don't migrate" at runtime |
 | 🌍 **Ten languages** | zh-CN default, native localization of the whole UI |
 | 🐍 **Pure Python** | Large `.py` codebase, MIT-licensed |
+
+---
+
+## Computer use: the CUA upgrade layer
+
+A **harness-side computer-use layer** lives in `tuan_cli/tools/cua/`. It follows the
+same split as the rest of the project: the model decides, the harness makes the
+decision run safely and controllably. It is **model-agnostic and text-first** — a
+model without vision can drive the desktop, and a model with vision is only used
+when it has actually proven it can see.
+
+**Automatic capability routing.** In `auto` mode, before any image is sent, the
+harness generates a calibration image — **a blue square on a plain white
+background** — and asks the selected model to describe shape, color and
+background. All three features must be recognized (Chinese or English), with
+contradictory answers, "I cannot see the image", endpoint errors and timeouts
+rejected. Two consecutive stable passes are required before opening the
+vision route; any failure degrades immediately to text-only. Results are cached
+per `(endpoint, model)` with separate success/failure TTLs, and hot-switching a
+model re-probes it with **keyed** cache invalidation so other agents in the same
+process keep their conclusions. `text_only` and `vision` remain explicit overrides.
+
+**A real text-only route, not a fallback label.** AX / DOM / OCR items are numbered
+into a textual view (`[2] TreeTarget (window) @ (550, 320)`). A text model outputs
+`#2`; the harness resolves it to a coordinate and routes the resulting `click`
+through the existing safety gate. The prompt injection and the reference resolver
+share **one** view snapshot (content signature verifiable), so a changing control
+tree cannot silently mis-target a click. Insufficient observation refuses to issue
+a click rather than guessing coordinates. No image token ever reaches the model on
+this path.
+
+**Real-time loop, built from engineering.** Continuous frames feed a ring buffer,
+frame-diff gating, transient-popup detection, motion tracking and event-driven
+locators. PCM16 audio becomes 20ms audio tokens; an energy VAD produces speech
+start / partial / final events; audio and video tokens merge onto **one timeline**
+with verifiable aligned pairs, and the unified payload carries token metadata and
+text only — zero pixel parts. A partial intent can shortcut a fixed command before
+the sentence ends; mid-generation speech injects through `runtime.override` at a
+chunk boundary, invalidating the old generator and continuing with the new plan
+(**user input takes priority over agent input**). Four queues with idempotency,
+epoch guards, cancellation and backpressure carry input → visual → review →
+action. Native hooks (6px pointer takeover, double-Esc, keyboard) attach to the
+same interrupt controller; epoch bumps invalidate in-flight commands so a late
+click cannot land after the human took the mouse back.
+
+**Safety is wiring, not prompt text.** Every command passes hard redlines,
+command-aware safe alternatives on block, a two-stage activation probe, blast-radius
+review and a post-hoc action ledger that shares the live gate's `PolicyEngine` and
+cross-checks `HandleResult.commands` against `RuntimeReport.trace` (including a
+tampering negative case in the drill). Capability-level blocks also get alternatives:
+structured references, the model-upgrade switch, budget-exhaustion notes and
+task-splitting hints. Visual tasks are bridged to a real video-token payload
+path with explicit runtime budget charging; exhaustion performs a **full wiring
+downgrade** to text-only, preserving the exhausted ledger.
+
+**Parallel is the main path, not just a drill.** `parallel_runtime.py` wires
+the four-stream scheduler into `Runtime.handle` via the `runtime.parallel`
+hook (the runtime layer does not import upward): `agent.handle()` consumes
+planner chunks on capture / plan / review / action threads, while the same
+prompt hooks, hybrid stream wrapper, safety gate, executor, effect hooks and
+`run_complete` audit stay in place. The adapter restores **planning order** on
+the concurrent trace, so `HandleResult.commands`, the post-hoc action ledger
+and `RuntimeReport.trace` are byte-for-byte equivalent to the synchronous
+path — `parallel_runtime_drill` proves it on `agent.handle()` directly
+(first action 51ms vs planning end 306ms, 28 captures during generation,
+equivalent command lists, zero ledger violations). User override during a
+parallel stream bumps the epoch and cancels in-flight actions; it explicitly
+does **not** auto-replan (a new `handle` is required). Enabled via
+`config.parallel_mode` / `enable()`; with the hook absent, the old loop is
+byte-for-byte unchanged.
+
+**Structural contract, not a folder shuffle.** `layers.py` is the single source
+of truth for the layer structure: 8 layers, every module registered exactly
+once, **module-level imports only allowed downward**, no cycles, no isolated
+modules, no declared-but-missing implementations. Function-local deferred
+imports are reported separately as deliberate runtime wiring rather than
+misreported as cycles. `python3 -m cua.structure_check` enforces it in CI;
+the one historical unwired module (`stream_plan`, replaced by
+`runtime._run_stream`) is reported as `legacy_unwired`, not hidden.
+
+**Closing the real-time gap with harness engineering.** Three additions target
+what was previously model-side only:
+- `temporal_reasoner.py` turns consecutive frames into a **pure-text temporal
+  timeline** (change-region centroid, velocity and predicted landing point,
+  transient-popup lifetime, screen stability) and injects it into the planner
+  prompt — so a **text-only model can reason across frames** with zero pixel
+  input, with the state also written to the audit bus.
+- `action_effect.py` verifies after each action whether the expected change
+  actually occurred (structured-tree / OCR / frame signature), classifies
+  `confirmed / no_change / ambiguous`, escalates repeated no-change into a
+  re-observe request and command-aware suggestions, and shares the real
+  executor/gate path via `runtime.effect_hooks`.
+- `parallel_scheduler.py` runs **four real threads** — capture, planning,
+  review, action — so perception, reasoning, safety and execution no longer
+  wait for each other; the drill proves first action precedes the end of the
+  planning stream, capture advances during generation, and the epoch guard
+  still cancels in-flight actions after an interrupt.
+
+**One command reproduces everything** (local, no cloud model, no network):
+
+```bash
+bash scripts/cua_ci.sh          # 15-step equivalent CI (auto-provisions Xvfb)
+python3 -m cua.cli --adaptive-smoke      # two models, different routes
+python3 -m cua.cli --voice-drill          # partial shortcut + mid-generation preemption
+python3 -m cua.cli --budget-drill         # real vision spend → exhaustion → downgrade
+python3 -m cua.cli --action-ledger-drill  # five paths + trace cross-check negative case
+python3 -m cua.cli --skydive-benchmark    # reproducible comparison with explicit caveats
+python3 -m cua.structure_check            # 8-layer dependency contract
+python3 -m cua.cli --temporal-drill        # text-only model reads cross-frame timeline
+python3 -m cua.cli --effect-drill          # action-effect verification + escalation
+python3 -m cua.cli --parallel-drill        # four-stream overlap + interrupt race guard
+python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync equivalence
+```
+
+<!-- readme-cua:begin -->
+<!-- 本块由 `python scripts/readme_cua_numbers.py --emit` 生成；`--check` 与 CI 门禁校验，请勿手改。 -->
+### CUA layer: verified numbers (generated, not hand-written)
+
+| Claim | Value | Source |
+|---|---|---|
+| Contract | `cua-api-1.14` | `cua/api_contract.py` snapshot |
+| cua modules | 71 | `tuan_cli/tools/cua/*.py` |
+| CUA test files | 30 | `tests/test_cua_*.py` |
+| MCP tools | 43 | contract snapshot |
+| ACP methods | 36 | contract snapshot |
+| CLI flags | 41 | contract snapshot |
+| Capability keys | 56 | contract snapshot |
+| CI steps | 22 | `scripts/cua_ci.sh` |
+| Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
+<!-- readme-cua:end -->
+
+**Honest boundaries, stated plainly.** This is a harness implementation, not a
+model. `model_native_video`, `model_native_audio` and
+`internal_activation_access` stay `false`: native audio-token representations,
+continuous-video cross-frame semantics and internal-activation probing belong to
+the model side, and the harness only ships payloads, protocols, alignment tokens
+and pluggable probe interfaces. The "vision" route is **not** a claim of
+Skydive-style continuous closed-loop video understanding. Every item in the
+benchmark's `comparisons` is marked `comparable=False` — the public reference
+figures come from a real desktop with real mouse events and a cloud model, while
+our numbers are dry-run scheduling overhead with local mock providers and scripted
+planners; **they are not a ranking**. What can be claimed is controllability:
+zero image egress on the text route, fully offline operation, model hot-switch,
+keyed cache isolation, bounded history and a fully auditable action trail. Real
+desktop verification uses an unauthenticated Xvfb X11 protocol stack, not a
+physical desktop. `.github/workflows/cua-ci.yml` is still blocked by the token's
+missing `workflow` scope, so `scripts/cua_ci.sh` is the equivalent local entry.
+
+Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
+[docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
+[docs/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/CUA_UPGRADE_VIEW_CONSISTENCY.md),
+[docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---
 
@@ -164,12 +318,12 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 94 core subcommands + 96 slash commands
+## The command surface: 94 core subcommands + 97 slash commands
 
 | Command | What it's for |
 |---|---|
 | `tuan` | Interactive TUI (Kimi Code skin) |
-| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1400+ models |
+| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1486 models |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | List/resume/remove saved sessions; resume right from the CLI; first run auto-launches the setup wizard (bypass with `setup --skip`) |
 | `tuan models update` | Update the model/provider catalog locally: merge the built-in lists into `~/.tuan/models_catalog.json` (offline, preserves user-added entries; `--check` reports diffs only, `--background` runs async) |
 | `tuan agent` | Named agents (`.claude/agents`-compatible, 3-tier discovery) |
@@ -181,7 +335,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
 
-> The "95 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 95 commands, 20 core + 38 expert tier + 37 additional.
+> The "97 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 97 commands, 20 core + 39 expert tier + 38 additional.
 
 ---
 
@@ -194,41 +348,7 @@ Three Codex/Claude-grade capability layers, fully self-developed:
 - **`/approvals read-only|auto|full-access`** — Codex-style three-tier approval switch: read-only maps to plan mode, auto is the default policy, full-access enables YOLO (redlines still apply). Synced both ways between the TUI and the agent context.
 - **F3 execution panel** — the TUI renders the agent's live todo list (persisted in `.tuan/todo.json`) as a right-side board: in-progress first, three-state icons, progress counter — toggle with F3, mutually exclusive with the Ctrl+D diff panel.
 - **`/web` in the house style** — the local web workbench now speaks the same Qingnai design language as the website: warm-paper background, olive/lime accent pair, hairline borders, uniform 3px corners, Georgia + PingFang body and IBM Plex Mono labels (light/dark/system themes preserved).
-
----
-
-## Self-developed local inference backend (ComfyUI-class, **no ComfyUI**)
-
-`/web/graph` is a ComfyUI-style dataflow canvas, and the backend is now **Tuan's own
-implementation** — Python + ONNX Runtime + PyTorch, with no call to ComfyUI and no
-copy of its GPL code:
-
-- **`tuan_cli/local/`** — ONNX **or TorchScript** execution, device/dtype/provider management, latent formats
-  (SD1.5 / SDXL / SD3 / Flux), sigma schedules + Euler/Euler-a/Heun/DDIM/DPM++ 2M/LMS,
-  CFG, conditioning combine/area/timestep, and an ONNX diffusion engine
-  (text encode → denoise → VAE decode, epsilon/v_prediction/flow → x0).
-- **Model manifest** — a small `tuan_model.json` (`tuan-onnx-diffusion/v1`) describes
-  `text_encoder` / `unet` / `vae_decoder` / `vae_encoder` / tokenizer / latent format /
-  prediction type. Standard `unet.onnx + vae_decoder.onnx + text_encoder.onnx` folders
-  are auto-detected. See [`docs/LOCAL-BACKEND.md`](docs/LOCAL-BACKEND.md).
-- **Graph nodes** — `local_checkpoint_loader`, `local_clip_encode`,
-  `local_empty_latent`, `local_ksampler`, `local_vae_decode/encode`, `local_t2i`,
-  `local_img2img`, `local_frames_t2i` (per-frame text→video), `local_frames_i2i`
-  (video frame restyle), `local_model_scan/info`. Intermediate latents/conditioning are
-  `.npy` files, so graph results stay JSON-safe and cache-friendly.
-- **Workbench** — live local runtime status, model list (fills `model_path`), presets
-  `local_onnx_t2i` / `local_sd_chain` / `local_t2v_frames` / `local_v2v_frames`.
-  APIs: `/api/local/status`, `/api/local/models`, `/api/local/model`, `/api/local/unload`.
-- **Video finishing** — the same ffmpeg nodes as before (12 video nodes: save/preview,
-  audio extract/add/mix, xfade transitions, crop/pad/stretch, rotate/flip, color grading,
-  watermark, loop, frame round-trip, thumbnail), plus `video_concat` normalization and
-  audio-preserving `video_speed`.
-- **ComfyUI workflow import/export** — import an API-format ComfyUI workflow and the
-  converter maps Checkpoint/CLIP/latent/KSampler/VAE/image nodes onto Tuan local nodes
-  (`/api/local/workflow/convert`); export the current graph back to API format
-  (`/api/local/workflow/export`), with explicit warnings for `ckpt_name` paths.
-- **Optional ComfyUI integration** — `comfyui_run` can still drive an existing local
-  ComfyUI server for models you have not exported to ONNX; it is optional, not required.
+- **`/webphone` portrait build** — the phone page keeps the same logo, 3px frames, liquid glass, neumorphism and TUAN particles, but applies a drawer layout, 44px touch targets, 16px input (no iOS zoom), four-way safe-area insets and a 2-column starter grid unconditionally.
 
 ---
 

@@ -7,7 +7,7 @@
 
 - API 版本: `v1` (响应头 `X-Tuan-API-Version`)
 - 契约格式版本: `1`
-- 端点总数: **119**
+- 端点总数: **115**
 - 探测端点: `GET /api/meta`
 
 所有 `/api/*` 响应统一携带 `X-Tuan-API-Version`、`X-Tuan-Contract` 与
@@ -17,7 +17,7 @@
 未知端点返回 JSON 404 而非 HTML。已登记弃用的端点额外带
 `X-Tuan-Deprecated` 与 `X-Tuan-Deprecation-Window` 头。
 
-## GET (60)
+## GET (65)
 
 | 路径 |
 | --- |
@@ -28,7 +28,6 @@
 | `/api/codeanim/jobs` |
 | `/api/codeanim/media` |
 | `/api/codeanim/status` |
-| `/api/comfy/status` |
 | `/api/config` |
 | `/api/context` |
 | `/api/diff` |
@@ -37,7 +36,6 @@
 | `/api/files` |
 | `/api/git` |
 | `/api/graph/get` |
-| `/api/graph/job` |
 | `/api/graph/list` |
 | `/api/graph/models` |
 | `/api/graph/preset` |
@@ -47,16 +45,26 @@
 | `/api/graph/validate` |
 | `/api/history` |
 | `/api/info` |
-| `/api/local/model` |
-| `/api/local/models` |
-| `/api/local/progress` |
-| `/api/local/safetensors` |
-| `/api/local/status` |
 | `/api/mcp` |
 | `/api/media` |
 | `/api/media/job` |
 | `/api/media/jobs` |
 | `/api/media/stats` |
+| `/api/mediaengine/assets` |
+| `/api/mediaengine/capabilities` |
+| `/api/mediaengine/events` |
+| `/api/mediaengine/history` |
+| `/api/mediaengine/job` |
+| `/api/mediaengine/jobs` |
+| `/api/mediaengine/mux` |
+| `/api/mediaengine/native` |
+| `/api/mediaengine/object_info` |
+| `/api/mediaengine/onnx` |
+| `/api/mediaengine/onnx/coverage` |
+| `/api/mediaengine/ops` |
+| `/api/mediaengine/status` |
+| `/api/mediaengine/template` |
+| `/api/mediaengine/templates` |
 | `/api/meta` |
 | `/api/mh/job` |
 | `/api/mh/jobs` |
@@ -75,14 +83,11 @@
 | `/api/skills` |
 | `/api/slash` |
 | `/api/team/board` |
-| `/api/team/tasks/audit` |
-| `/api/team/tasks/events` |
-| `/api/team/tasks/list` |
 | `/api/teamgroup/grant/verify` |
 | `/api/teamgroup/snapshot` |
 | `/api/trust` |
 
-## POST (56)
+## POST (47)
 
 | 路径 |
 | --- |
@@ -99,21 +104,17 @@
 | `/api/config/model` |
 | `/api/config/set` |
 | `/api/dispatch` |
-| `/api/graph/cache/clear` |
-| `/api/graph/cancel` |
 | `/api/graph/run` |
 | `/api/graph/save` |
-| `/api/graph/submit` |
-| `/api/local/model/init` |
-| `/api/local/model/register` |
-| `/api/local/unload` |
-| `/api/local/workflow/convert` |
-| `/api/local/workflow/export` |
 | `/api/mcp` |
 | `/api/media/cancel` |
 | `/api/media/clear` |
 | `/api/media/submit` |
-| `/api/media/upload` |
+| `/api/mediaengine/aliases` |
+| `/api/mediaengine/graph` |
+| `/api/mediaengine/interrupt` |
+| `/api/mediaengine/rerun` |
+| `/api/mediaengine/submit` |
 | `/api/mh/preview` |
 | `/api/mh/project` |
 | `/api/mh/render` |
@@ -129,11 +130,6 @@
 | `/api/stop` |
 | `/api/team/clear` |
 | `/api/team/post` |
-| `/api/team/tasks/assign` |
-| `/api/team/tasks/create` |
-| `/api/team/tasks/delete` |
-| `/api/team/tasks/transition` |
-| `/api/team/tasks/update` |
 | `/api/teamgroup/create` |
 | `/api/teamgroup/grant/issue` |
 | `/api/teamgroup/grant/revoke` |

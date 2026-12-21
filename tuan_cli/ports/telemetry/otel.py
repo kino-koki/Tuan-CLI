@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -29,13 +30,52 @@ import time
 import urllib.request
 from typing import Any, Dict, List, Optional, Sequence
 
-from .transport import TelemetryTransport
-from .types import EnrichedTelemetryEvent
+from .transport import RETRY_BACKOFFS_MS, TelemetryTransport
+from .types import EnrichedTelemetryEvent, is_telemetry_number, is_telemetry_primitive
 
 log = logging.getLogger(__name__)
 
 _DEFAULT_OTLP_ENDPOINT = "http://localhost:4318/v1/traces"
 _SERVICE_NAME = "tuan_cli"
+
+# 磁盘兜底重放: 一批最多导出条数; 同一行最多被重放的次数与上游退避档数一致
+_RETRY_BATCH_SIZE = 64
+_MAX_DISK_ATTEMPTS = len(RETRY_BACKOFFS_MS)
+_ATTEMPT_KEY = "_attempts"
+
+
+def _disk_event_from_json(obj: Any) -> Optional[EnrichedTelemetryEvent]:
+    """把 save_to_disk 写的一行 JSONL 还原成事件; 畸形行返回 None。
+
+    校验与 ``flatten_event`` 同一套 primitive 约束, 避免把落盘文件当作
+    任意 Python 对象来源 (磁盘内容可能是被截断/被外部改写的)。
+    """
+    if not isinstance(obj, dict):
+        return None
+    name = obj.get("event")
+    ts = obj.get("ts")
+    if not isinstance(name, str) or not name:
+        return None
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)) \
+            or not is_telemetry_number(float(ts)):
+        return None
+    props = obj.get("properties", {})
+    ctx = obj.get("context", {})
+    if not isinstance(props, dict) or not isinstance(ctx, dict):
+        return None
+    for mapping in (props, ctx):
+        if any(not isinstance(k, str) or not is_telemetry_primitive(v)
+               for k, v in mapping.items()):
+            return None
+    return EnrichedTelemetryEvent(
+        event=name,
+        timestamp=float(ts),
+        properties=dict(props),
+        context=dict(ctx),
+        event_id=str(obj.get("event_id") or ""),
+        device_id=obj.get("device_id") or None,
+        session_id=obj.get("session_id") or None,
+    )
 
 
 def otel_available() -> bool:
@@ -187,6 +227,10 @@ class OtlpTransport(TelemetryTransport):
         self.sample_rate = min(1.0, max(0.0, float(sample_rate)))
         self._provider: Any = None
         self._sdk_lock = threading.Lock()
+        # save_to_disk 与 retry_disk_events 共用的文件锁: 重放的「读-导出-写回」
+        # 绝不能与 send 失败时的 append 交错, 否则会丢掉重放期间新落盘的事件
+        self._disk_lock = threading.Lock()
+        self.last_retry_stats: dict[str, int] = {}
 
     def _should_sample(self, events: Sequence[EnrichedTelemetryEvent]) -> list[EnrichedTelemetryEvent]:
         """按采样率确定性过滤事件 (同一事件名稳定命中), 降流量。"""
@@ -287,19 +331,130 @@ class OtlpTransport(TelemetryTransport):
         if not events or not self.fallback_path:
             return
         try:
-            with open(self.fallback_path, "a", encoding="utf-8") as f:
-                for ev in events:
-                    f.write(json.dumps({
-                        "event": ev.event,
-                        "ts": ev.timestamp,
-                        "properties": ev.properties,
-                        "context": ev.context,
-                    }) + "\n")
+            with self._disk_lock:
+                with open(self.fallback_path, "a", encoding="utf-8") as f:
+                    for ev in events:
+                        f.write(json.dumps({
+                            "event": ev.event,
+                            "ts": ev.timestamp,
+                            "properties": ev.properties,
+                            "context": ev.context,
+                            "event_id": ev.event_id,
+                            "device_id": ev.device_id,
+                            "session_id": ev.session_id,
+                        }, ensure_ascii=False) + "\n")
         except Exception as exc:  # noqa: BLE001
             log.warning("OtlpTransport.save_to_disk(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
-    async def retry_disk_events(self) -> None:
-        return
+    # ------------------------------------------------------------ 磁盘兜底重放
+    def _export_batch(self, events: Sequence[EnrichedTelemetryEvent]) -> bool:
+        """投递一批事件, 不再次落盘 (重放链路专用, 避免无限追加循环)。"""
+        try:
+            if otel_available():
+                self._send_via_sdk(events)
+                return True
+            payload = build_otlp_traces_payload(events, self.service_name)
+            return bool(_post_json(self.endpoint, payload))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("OTLP replay export failed: %s", exc)
+            return False
+
+    @staticmethod
+    def _write_remaining(path: str, lines: Sequence[str]) -> bool:
+        """原子替换剩余行; 失败返回 False 由调用方保留原文件 (不丢事件)。"""
+        tmp = path + ".retry-tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                for line in lines:
+                    f.write(line.rstrip("\n") + "\n")
+            os.replace(tmp, path)
+            return True
+        except OSError as exc:
+            log.warning("OTLP replay 写回失败 (原文件保留): %s", exc)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return False
+
+    def _retry_disk_events_impl(self, backoffs: Optional[Sequence[int]] = None
+                                ) -> dict[str, int]:
+        """真实重放: 读 JSONL → 校验 → 分批导出(带退避) → 原子保留未成功行。
+
+        返回可断言的结构化统计, 供 ``last_retry_stats`` 与测试核对。
+        畸形行与超过重试上限的行会被丢弃并计数 (避免兜底文件永久卡住/无限膨胀),
+        其余未成功的行连同 ``_attempts`` 一起写回等待下次重放。
+        """
+        stats = {"read": 0, "sent": 0, "failed": 0, "batches": 0,
+                 "dropped_malformed": 0, "dropped_exhausted": 0, "ok": 0}
+        path = self.fallback_path
+        if not path:
+            return stats
+        waits = list(RETRY_BACKOFFS_MS if backoffs is None else backoffs)
+        with self._disk_lock:
+            try:
+                raw = open(path, encoding="utf-8").read().splitlines()
+            except OSError:
+                return stats
+            records: list[tuple[str, EnrichedTelemetryEvent, int]] = []
+            for line in raw:
+                stats["read"] += 1
+                try:
+                    obj = json.loads(line)
+                except (ValueError, TypeError):
+                    stats["dropped_malformed"] += 1
+                    continue
+                attempts = 0
+                if isinstance(obj, dict) and _ATTEMPT_KEY in obj:
+                    v = obj.get(_ATTEMPT_KEY)
+                    if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                        attempts = v
+                ev = _disk_event_from_json(obj)
+                if ev is None:
+                    stats["dropped_malformed"] += 1
+                    continue
+                if attempts >= _MAX_DISK_ATTEMPTS:
+                    stats["dropped_exhausted"] += 1
+                    continue
+                records.append((line, ev, attempts))
+
+            remaining: list[str] = []
+            for start in range(0, len(records), _RETRY_BATCH_SIZE):
+                chunk = records[start:start + _RETRY_BATCH_SIZE]
+                stats["batches"] += 1
+                ok = False
+                for attempt in range(len(waits) + 1):
+                    if self._export_batch([ev for _, ev, _ in chunk]):
+                        ok = True
+                        break
+                    if attempt < len(waits) and waits[attempt]:
+                        time.sleep(waits[attempt] / 1000.0)
+                if ok:
+                    stats["sent"] += len(chunk)
+                else:
+                    stats["failed"] += len(chunk)
+                    for line, _, attempts in chunk:
+                        try:
+                            obj = json.loads(line)
+                            obj[_ATTEMPT_KEY] = attempts + 1
+                            remaining.append(json.dumps(obj, ensure_ascii=False))
+                        except (ValueError, TypeError):
+                            stats["dropped_malformed"] += 1
+            if raw:
+                self._write_remaining(path, remaining)
+        # ok 只表示「本轮确有事件被成功投递且没有残留失败」; 单纯清理掉
+        # 畸形/超限行不算重放成功, 避免把空转报成健康
+        stats["ok"] = int(stats["failed"] == 0 and stats["sent"] > 0)
+        return stats
+
+    async def retry_disk_events(self, backoffs: Optional[Sequence[int]] = None) -> None:
+        """重放 save_to_disk 留下的事件; 文件 IO/退避放到线程, 不阻塞事件循环。
+
+        ``backoffs`` 覆盖上游退避档 (毫秒), 供离线测试/受控调度使用; 默认
+        ``RETRY_BACKOFFS_MS``。抽象基类只要求无参可调用, 默认参数保持兼容。
+        """
+        self.last_retry_stats = await asyncio.to_thread(
+            self._retry_disk_events_impl, backoffs)
 
 
 # ------------------------------------------------------------------ span / counter 便捷采集

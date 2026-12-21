@@ -159,6 +159,30 @@ def register_ledger_ops(sub: Any) -> None:
     sttree.add_argument("--home", default=None, help="TUAN home 目录")
     sttree.set_defaults(storage_cmd="tree")
 
+    # ---- 数据盘专用目录: 一键清理 / 自动清理 ----
+    stcl = stsub.add_parser("clean", help="一键清理 D:\\tuan downloads 下载物")
+    stcl.add_argument("--older-than", type=float, default=None, metavar="DAYS",
+                      help="只删超过该天数的文件 (默认用自动清理配置)")
+    stcl.add_argument("--max-mb", type=float, default=None,
+                      help="删除到总占用低于该 MB (默认用自动清理配置)")
+    stcl.add_argument("--all", action="store_true", help="清空全部下载物 (不限年龄/体积)")
+    stcl.add_argument("--dry-run", action="store_true", help="只统计不删")
+    stcl.add_argument("--json", action="store_true", help="输出 JSON")
+    stcl.set_defaults(storage_cmd="clean")
+    stac = stsub.add_parser("auto-clean", help="下载物自动清理开关 (24h 节流)")
+    stac.add_argument("action", nargs="?", default="status",
+                      choices=["on", "off", "status", "now"],
+                      help="on/off/status/now(立即跑一次, 忽略节流)")
+    stac.add_argument("--retention-days", type=float, default=None,
+                      help="保留天数 (默认 7)")
+    stac.add_argument("--max-mb", type=float, default=None,
+                      help="总体积上限 MB (默认 512)")
+    stac.add_argument("--json", action="store_true", help="输出 JSON")
+    stac.set_defaults(storage_cmd="auto-clean")
+    stdl = stsub.add_parser("downloads", help="查看专用下载/工作区目录姿态")
+    stdl.add_argument("--json", action="store_true", help="输出 JSON")
+    stdl.set_defaults(storage_cmd="downloads")
+
     # ---- posture (跨子系统健康总览, 第 101 个独特功能, 纯只读) ----
     ppo = sub.add_parser(
         "posture",

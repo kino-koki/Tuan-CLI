@@ -1,6 +1,8 @@
 ---
 name: patch-generation
 description: Only the bug-fix sub-agent can use this skill to generate, apply, validate, and iteratively refine a minimal generalizable patch based on root-cause localization results. Use this skill after root-cause localization to eliminate the localized defect, confirm the fix through rebuild and validation, and export an issue-scoped, no-commit, git-apply-compatible patch artifact.
+x-origin: CodeArts Agent (华为)
+x-source-path: patch-generation
 ---
 
 # Patch Generation Skill

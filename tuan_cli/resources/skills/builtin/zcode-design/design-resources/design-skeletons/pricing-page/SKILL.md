@@ -45,7 +45,7 @@ Produce a single-screen pricing page that respects the active DESIGN.md.
       display font + larger scale for the number), 1-line positioning, 4–6
       bullet features, primary CTA. Mark the recommended tier with the DS
       accent border or a small badge.
-   3. **Comparison table** — feature rows × tier columns,  / — / value cells.
+   3. **Comparison table** — feature rows × tier columns, ✓ / — / value cells.
       Group features into 2–3 logical sections (Core, Collaboration,
       Support, Security…). Sticky header.
    4. **FAQ** — 4–6 collapsible Q&A items. Use `<details><summary>` for the

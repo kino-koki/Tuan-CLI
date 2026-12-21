@@ -79,7 +79,7 @@ pdftoppm -png -r 200 input.pdf page
 
 **Best for**: Visual layout analysis, comparing formatting, generating previews, when user asks "what does it look like".
 
->  **This route needs LibreOffice — if it is missing you MUST install it, not substitute it.**
+> 🔴 **This route needs LibreOffice — if it is missing you MUST install it, not substitute it.**
 > Using Word/WPS/Pages to make the preview *instead of* installing is forbidden, and a large download
 > is **not** a reason to skip. Required: explain the necessity (it renders the document exactly as
 > laid out, which is the whole point of a visual check), say the package is large, then install it **from the Tsinghua TUNA mirror** (`https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/26.8.0/`, or the newest version under `.../libreoffice/stable/`; package-manager commands are the fallback). Only

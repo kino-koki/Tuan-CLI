@@ -1,6 +1,8 @@
 ---
 name: document-explorer
 description: Parse and answer questions about .docx, .doc, .pptx, .ppt, .xlsx, .xls, .csv, .pdf, and .md files. Use this skill WHENEVER the user uploads, attaches, points to, or asks about a Word document (including legacy .doc), PowerPoint deck (including legacy .ppt), Excel/spreadsheet (including legacy .xls and .csv), PDF, or Markdown file — including requests like "what's in this file", "summarize this deck", "explain this spreadsheet", "what does this PDF say about X", or any follow-up question about a previously parsed document. It extracts text, structure, and all embedded images in one pass, saves the images locally, then analyzes every image with `analyzeImage` to produce a brief content overview for each one. The user receives a document overview that includes image descriptions, so they can immediately ask informed follow-up questions. Trigger this for the listed file types even when the user doesn't say the word "parse" — questions about the contents of such a file are enough.
+x-origin: CodeArts Agent (华为)
+x-source-path: document-explorer
 ---
 
 # Document Explorer

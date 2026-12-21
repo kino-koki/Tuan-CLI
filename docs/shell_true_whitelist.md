@@ -8,7 +8,7 @@
 (按 文件 + 内容锚点 匹配, 行号仅作文档提示)。白名单外的新调用点直接
 使 CI 失败。
 
-当前白名单条目: 34 条。
+当前白名单条目: 39 条。
 
 | 文件 (相对 tuan_cli/) | 写入行号 | 锚点 | 必要性分类 |
 |---|---|---|---|
@@ -46,4 +46,9 @@
 | `sandbox/manager.py` | 449 | `command, shell=True, cwd=cwd,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
 | `ecosystem/mcp_server.py` | 376 | `command, shell=True, capture_output=True,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
 | `ecosystem/mcp_server.py` | 676 | `用 ``shell=True`` 执行` | COMMENT — 注释中的文字描述, 非真实调用点 |
+| `completion/undo_scope.py` | 186 | `subprocess.run(command, shell=True, cwd=self.workspace,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
+| `freehand/bash_tool.py` | 187 | `subprocess.Popen(command, shell=True, cwd=self.workspace, env=env,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
+| `freehand/bash_tool.py` | 198 | `subprocess.Popen(command, shell=True, cwd=self.workspace, env=env,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
+| `office/autotasks.py` | 180 | `无 shell=True` | REGEX_CONST — 正则/错误消息字符串常量里的字样, 非真实调用点 |
+| `child_guard.py` | 361 | `wrap_argv(cmd, shell=True)` | INTERNAL_PARAM — 内部函数布尔参数, 非 subprocess 调用点 |
 

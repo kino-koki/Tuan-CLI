@@ -66,8 +66,8 @@ Children's education products, traditional government systems, mass retail e-com
 ## Accessibility Considerations
 
 **Contrast:**
-- Primary text (`#EDEDEF` on `#050506`): ~15:1 ratio
-- Muted text (`#8A8F98` on `#050506`): ~6:1 ratio
+- Primary text (`#EDEDEF` on `#050506`): ~15:1 ratio ✓
+- Muted text (`#8A8F98` on `#050506`): ~6:1 ratio ✓
 - Accent on dark: Ensure 4.5:1 minimum for interactive elements
 
 **Focus States:**

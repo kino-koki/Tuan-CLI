@@ -44,7 +44,7 @@ If a Block's calculated width > Max_Width, apply fallback strategies (see §5).
 
 ---
 
-## 1.5  Page Content Centering (Horizontal Centering Iron Rule)
+## 1.5 🔴 Page Content Centering (Horizontal Centering Iron Rule)
 
 > **Symptom:** Cover or body content is shifted left on the page, with noticeably more whitespace on the right than left.
 
@@ -68,13 +68,13 @@ doc = SimpleDocTemplate(
     bottomMargin=MARGIN,
 )
 
-#  WRONG: leftMargin=72, rightMargin=36  → Content shifts left
+# ❌ WRONG: leftMargin=72, rightMargin=36  → Content shifts left
 ```
 
 ```latex
 % LaTeX: Force symmetric margins
 \usepackage[left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm]{geometry}
-%  WRONG: left=3cm, right=1.5cm
+% ❌ WRONG: left=3cm, right=1.5cm
 ```
 
 ---
@@ -83,7 +83,7 @@ doc = SimpleDocTemplate(
 
 ### The Wrong Way
 ```python
-#  NEVER estimate by character count
+# ❌ NEVER estimate by character count
 if len(text) > 20:
     wrap()  # Wrong — 20 CJK chars ≠ 20 Latin chars ≠ 20 mixed chars
 ```
@@ -146,7 +146,7 @@ body {
 }
 
 /* Table cells must constrain content */
-/*  overflow:hidden + ellipsis only for single-line short text cells.
+/* ⚠️ overflow:hidden + ellipsis only for single-line short text cells.
    Multi-line td should use overflow-wrap: break-word, not overflow: hidden,
    otherwise text gets truncated. Especially important in Playwright PDFs. */
 td {
@@ -248,12 +248,12 @@ img, svg, .chart-container {
 
 **Rule 3.5.3 — Arrow/connector separators must not be rigid:**
 ```css
-/*  WRONG — rigid arrow div between flex items */
+/* ❌ WRONG — rigid arrow div between flex items */
 <div class="step">Step 1</div>
 <div class="arrow">→</div>  /* Fixed-width, prevents shrinking */
 <div class="step">Step 2</div>
 
-/*  RIGHT — arrow as pseudo-element, doesn't affect flex layout */
+/* ✅ RIGHT — arrow as pseudo-element, doesn't affect flex layout */
 .flow-step + .flow-step::before {
   content: '→';
   margin: 0 8px;
@@ -385,26 +385,26 @@ def build_safe_table(data, available_width, font_name='Microsoft YaHei', font_si
 Equations are the **#2 overflow source** after tables in two-column papers (ACM `sigconf` column ~241pt, IEEE ~252pt).
 
 ```latex
-%  WRONG — two full equations on one line
+% ❌ WRONG — two full equations on one line
 \begin{equation}
   \mathbf{e}_u = \sum \frac{1}{\sqrt{...}} \mathbf{e}_i, \quad
   \mathbf{e}_i = \sum \frac{1}{\sqrt{...}} \mathbf{e}_u
 \end{equation}
 
-%  CORRECT — one equation per line
+% ✅ CORRECT — one equation per line
 \begin{align}
   \mathbf{e}_u &= \sum \frac{1}{\sqrt{...}} \mathbf{e}_i, \\
   \mathbf{e}_i &= \sum \frac{1}{\sqrt{...}} \mathbf{e}_u.
 \end{align}
 
-%  For wide fractions (softmax, attention)
+% ✅ For wide fractions (softmax, attention)
 % Factor out sub-expressions into separate definitions
 \begin{equation}
   \alpha_{uv} = \frac{\exp(f(u,v))}{\sum_k \exp(f(u,k))},
   \quad \text{where } f(u,v) = \text{LeakyReLU}(\ldots)
 \end{equation}
 
-%  For contrastive losses: use multline
+% ✅ For contrastive losses: use multline
 \begin{multline}
   \mathcal{L}_{\text{SSL}}^u =
     -\log \frac{\exp(\text{sim}(z_u', z_u'')/\tau)}
@@ -419,7 +419,7 @@ See `academic.md` Rules M1–M4 for full patterns.
 ### LaTeX Algorithm Width Management (Dual-Column)
 
 ```latex
-\SetAlFnt{\small}           %  MANDATORY in dual-column
+\SetAlFnt{\small}           % ❗ MANDATORY in dual-column
 \SetAlCapFnt{\small}
 
 % Break long Input/Output across lines:
@@ -430,7 +430,7 @@ See `academic.md` Rules M1–M4 for full patterns.
 \begin{algorithm*}[t] ... \end{algorithm*}
 ```
 
-###  `\columnwidth` vs `\textwidth` in Two-Column Layouts
+### ⚠️ `\columnwidth` vs `\textwidth` in Two-Column Layouts
 
 | Context | `\columnwidth` | `\textwidth` |
 |---------|---------------|-------------|
@@ -453,7 +453,7 @@ When content doesn't fit even after wrapping and scaling, apply these strategies
 | Step | Strategy | Limit | Notes |
 |------|----------|-------|-------|
 | 1 | Wrap text into Paragraph | — | Always do this first |
-| 2 | Shrink font by 1pt | **Min 14pt** (single-col) / **12pt** (dual-col) |  Enforced by `fill-engine.md` Safety Net 1 |
+| 2 | Shrink font by 1pt | **Min 14pt** (single-col) / **12pt** (dual-col) | ⚠️ Enforced by `fill-engine.md` Safety Net 1 |
 | 3 | Reduce padding/spacing | Min 4pt padding | Don't go below 4pt cell padding |
 | 4 | Switch to landscape | Only if user allows | Never change orientation silently |
 | 5 | Split into multiple elements | — | e.g., one wide table → two tables |

@@ -12,12 +12,12 @@
 
 ---
 
-##  Scope of Application
+## ⚠️ Scope of Application
 
--  **Body pages** (body pages of Report / Academic / Creative routes)
--  **All three rendering routes** (ReportLab / LaTeX / Playwright-HTML)
--  **Not applicable to covers** (covers are independently controlled by `cover.md`)
--  **Not applicable to TOC pages** (TOC has a fixed format)
+- ✅ **Body pages** (body pages of Report / Academic / Creative routes)
+- ✅ **All three rendering routes** (ReportLab / LaTeX / Playwright-HTML)
+- ❌ **Not applicable to covers** (covers are independently controlled by `cover.md`)
+- ❌ **Not applicable to TOC pages** (TOC has a fixed format)
 
 ---
 
@@ -84,10 +84,10 @@ def calculate_fill_ratio(content_blocks, available_height, default_styles):
 
 | Fill Ratio | Status | Action |
 |--------|------|------|
-| **≥ 80%** |  Full | No adjustment, render normally |
-| **65%–80%** |  Slightly empty | Light inflation (line-height + paragraph spacing only) |
-| **40%–65%** |  Noticeably empty | Full inflation (line-height + spacing + slight font increase + component inflation) |
-| **< 40%** |  Extremely empty | Full inflation + Y-axis golden ratio anchoring (Safety Net 4) |
+| **≥ 80%** | ✅ Full | No adjustment, render normally |
+| **65%–80%** | ⚠️ Slightly empty | Light inflation (line-height + paragraph spacing only) |
+| **40%–65%** | 🔶 Noticeably empty | Full inflation (line-height + spacing + slight font increase + component inflation) |
+| **< 40%** | 🔴 Extremely empty | Full inflation + Y-axis golden ratio anchoring (Safety Net 4) |
 
 ### Inflation Parameters (Triggered when fill ratio < 65%)
 
@@ -278,7 +278,7 @@ def anchor_content_vertically(content_bbox_height, available_height, fill_ratio)
 │                          │     │                         │
 │                          │     │                         │
 └─────────────────────────┘     └─────────────────────────┘
-       No anchoring                       Golden ratio anchoring
+      ❌ No anchoring                      ✅ Golden ratio anchoring
 ```
 
 ---

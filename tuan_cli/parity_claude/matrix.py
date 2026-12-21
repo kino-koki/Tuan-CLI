@@ -10,8 +10,13 @@
         and external_red_team is True      # 第三方自适应红队, 外部条件
     )
 
-当前 ``external_red_team=False`` 且 gaps > 0，所以 **必然是 false**。
-任何一轮都不许通过修改这个判据来"提前达成"。
+前四项由本仓库内部证据决定; 第五项是**外部条件**, 由
+``external_attestation.load_attestation()`` 从
+``bench/external-redteam/attestation.json`` 做可核验校验 (第三方机构 +
+独立复核方 + 六维覆盖 + 报告 sha256 + 公开来源 + 复核签名), 自证一律无效。
+没有真实外部证据时它保持 False —— 这是如实, 不是判据缺陷; 维护者拿到
+第三方红队报告后落盘即可推进, 不用改判据代码。
+任何一轮都不许通过放宽判据、伪造证据或修改状态定义来"提前达成"。
 
 派生一致性（防靠改状态定义凑数）：
   - 各状态计数之和 == 模块总数；
@@ -26,7 +31,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from . import catalog, evidence, superiority
+from . import catalog, evidence, external_attestation, superiority
 
 import logging
 log = logging.getLogger(__name__)
@@ -54,11 +59,19 @@ def summary(probes: dict[str, superiority.ProbeResult] | None = None
                  for s in catalog.STATUSES}
     gaps = evidence.gaps()
     dim_ahead = evidence.ahead_by_dimension()
-    external_red_team = False  # 第三方自适应红队尚未做，如实
+    # 证据驱动: 唯一合法入口是维护者落盘的真实第三方红队 attestation。
+    # 无证据 / 自证 / 字段不全 / 报告哈希不符一律 False (fail-closed)。
+    external_red_team = external_attestation.external_red_team_ok()
     dims_all_ok = all(probes[d].ok for d in catalog.SUPERIORITY_DIMENSIONS)
     dims_have_ahead = all(dim_ahead[d] for d in catalog.SUPERIORITY_DIMENSIONS)
     b_waves = [w["wave"] for w in catalog.WAVES if w["wave"].startswith("B")]
-    b_waves_done: list[str] = ["B1"]  # B2 部分落地但未全清(os_sandbox 仍 gap)，如实不加入
+    # 全部 B 轮次收口: B2 最后一项 os_sandbox (OS 级默认执行边界) 与随后
+    # 三个 partial (出厂禁网+逐命令强绑定 / 凭据隧道不变量 / 写边界 TOCTOU
+    # 锚定+命令层重定向) 均有真实实现、测试与证据; B4 @ 提及与大文件保护、
+    # B7 managed dropins、B9 session host/reconnect 同样本波补齐。
+    # 此刻 99 模块 gap=0 / partial=0, 故 b_waves_done 由路线表完整派生,
+    # 不再手写白名单 (避免「状态清了、名单没更」的第二真源漂移)。
+    b_waves_done: list[str] = list(b_waves)
     fully_superior = (
         by_status[catalog.STATUS_GAP] == 0
         and dims_all_ok
@@ -90,6 +103,7 @@ def summary(probes: dict[str, superiority.ProbeResult] | None = None
             "external_adaptive_red_team": external_red_team,
         },
         "fully_superior": fully_superior,
+        "external_attestation": external_attestation.status(),
         "b_waves_done": b_waves_done,
         "security_wiring": _existing_security_wiring(),
     }

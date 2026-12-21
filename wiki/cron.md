@@ -1,6 +1,6 @@
 # Cron 调度
 
-> 本条目对应 `tuan_cli/cron/`（8 文件/1469 行）、`tuan_cli/cli/cmd_cron.py`。
+> 本条目对应 `tuan_cli/cron/`（6 文件/700 行）、`tuan_cli/cli/cmd_cron.py`。
 
 ## 是什么
 

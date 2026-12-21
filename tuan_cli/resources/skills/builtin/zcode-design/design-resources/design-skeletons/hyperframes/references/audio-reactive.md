@@ -39,7 +39,7 @@ Audio provides **timing and intensity**. The visual vocabulary comes from the na
 Audio reactivity requires per-frame sampling via a `for` loop with `tl.call()`, not a single tween:
 
 ```js
-//  Correct — sample every frame
+// ✅ Correct — sample every frame
 for (var f = 0; f < AUDIO_DATA.totalFrames; f++) {
   tl.call(
     (function (frame) {
@@ -52,7 +52,7 @@ for (var f = 0; f < AUDIO_DATA.totalFrames; f++) {
   );
 }
 
-//  Wrong — single tween, doesn't react to audio
+// ❌ Wrong — single tween, doesn't react to audio
 gsap.to(".el", { scale: 1.2, duration: totalDuration });
 ```
 

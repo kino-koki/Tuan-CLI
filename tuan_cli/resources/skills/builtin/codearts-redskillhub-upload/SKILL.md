@@ -1,6 +1,8 @@
 ---
 name: redskillhub-upload
 description: 当用户要求在生产环境按照 upload.md 将本地 Skill 上传到小红书 SkillHub，或要求检查 CLI 版本、登录授权、取消登录时使用。发布前必须在对话内展示完整确认卡；修改只更新本次提交信息，不改本地文件；只有用户明确确认后才提交。
+x-origin: CodeArts Agent (华为)
+x-source-path: redskillhub-upload
 ---
 
 # redskillhub-upload（Prod）

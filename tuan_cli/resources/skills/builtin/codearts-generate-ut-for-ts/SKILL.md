@@ -2,6 +2,8 @@
 name: generate-ut-for-ts
 description: Generate high-coverage unit tests for TS/JS functions. Use when "generate unit test", "write unit test", or file path + function name is given. Not for integration/E2E tests.
 language: javascript,typescript
+x-origin: CodeArts Agent (华为)
+x-source-path: generate-ut-for-ts
 ---
 
 # TS/JS Complex Function Unit Test Generation

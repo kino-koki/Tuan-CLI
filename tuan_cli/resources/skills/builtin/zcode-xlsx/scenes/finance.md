@@ -36,16 +36,16 @@ Valuation / Output:
 ### Formula Construction Rules
 
 ```python
-#  CORRECT: Reference assumptions
+# ✅ CORRECT: Reference assumptions
 sheet['C10'] = '=C9*(1+Assumptions!$B$5)'  # Growth rate from assumptions
 
-#  WRONG: Hardcoded magic number
+# ❌ WRONG: Hardcoded magic number
 sheet['C10'] = '=C9*1.05'
 
-#  CORRECT: Protected division
+# ✅ CORRECT: Protected division
 sheet['D15'] = '=IF(C15=0,"-",B15/C15)'
 
-#  CORRECT: Consistent formula across periods
+# ✅ CORRECT: Consistent formula across periods
 # If D10 = '=D9*(1+Assumptions!$B$5)' then E10 must follow the same pattern
 ```
 
@@ -242,23 +242,23 @@ for i, year in enumerate(years):
 Sheet: "P&L"
   Row 1: Company Name + Period
   Row 3: Headers (Month/Quarter columns)
-
+  
   Revenue Section:
     Product Revenue     =Assumptions!B5 * (1+Assumptions!C5)
     Service Revenue     =Assumptions!B6 * (1+Assumptions!C6)
     Total Revenue       =SUM(above)
-
+  
   COGS Section:
     Direct Costs        =Total_Revenue * Assumptions!gross_margin
     Gross Profit        =Total_Revenue - Direct_Costs
     Gross Margin %      =IFERROR(Gross_Profit/Total_Revenue, 0)
-
+  
   OpEx Section:
     S&M, R&D, G&A       (each from Assumptions)
     Total OpEx          =SUM(S&M:G&A)
     EBITDA              =Gross_Profit - Total_OpEx
     EBITDA Margin %     =IFERROR(EBITDA/Total_Revenue, 0)
-
+  
   Below the Line:
     D&A, Interest, Tax
     Net Income          =EBITDA - D&A - Interest - Tax
@@ -269,16 +269,16 @@ Sheet: "P&L"
 ```
 Sheet: "Budget vs Actual"
   Columns: Category | Budget | Actual | Variance | Var %
-
+  
   Key formulas:
     Variance     = =Actual - Budget
     Var %        = =IFERROR(Variance/Budget, 0)
-
+  
   Conditional formatting:
     Var % > 0    → Green font (favorable)
     Var % < -10% → Red font + red fill (unfavorable)
     Var % -10~0  → Orange font (watch)
-
+  
   Summary section:
     Total Budget    =SUM(Budget range)
     Total Actual    =SUM(Actual range)
@@ -297,7 +297,7 @@ Sheet: "SaaS Metrics"
     LTV              =IFERROR(ARPU * Gross_Margin / Monthly_Churn_Rate, 0)
     LTV:CAC Ratio    =IFERROR(LTV / CAC, 0)
     Payback Months   =IFERROR(CAC / (ARPU * Gross_Margin), 0)
-
+    
   Chart: MRR waterfall (starting → new → expansion → contraction → churn → ending)
   Chart: LTV:CAC trend line
 ```
@@ -307,12 +307,12 @@ Sheet: "SaaS Metrics"
 ```
 Sheet: "Project Budget"
   Columns: Phase | Task | Planned Cost | Actual Cost | Remaining | % Spent | Status
-
+  
   Key formulas:
     Remaining   = =Planned - Actual
     % Spent     = =IFERROR(Actual/Planned, 0)
     Status      = =IF(% Spent>1, "Over Budget", IF(% Spent>0.9, "At Risk", "On Track"))
-
+    
   Phase subtotals with SUBTOTAL function
   Grand total row with project-level health indicator
 ```

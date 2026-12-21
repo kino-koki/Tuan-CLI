@@ -1096,36 +1096,83 @@ def _kill_proc_tree(proc: subprocess.Popen) -> None:
             log.warning("_kill_proc_tree(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
 
+def _os_boundary_text(res: Any) -> str:
+    """B2: OS 边界执行结果与本地 shell 路径保持同一输出契约 (含 exit=N)。
+
+    边界内超时/内核自检报告缺失会让融合层 fail-closed 终态拒绝; 此时如实
+    标注「OS 边界终态拒绝」并保留 exit=-1, 绝不回落裸跑、绝不假装超时成功。
+    """
+    rc = int(getattr(res, "returncode", 0) or 0)
+    err = str(getattr(res, "error", "") or "")
+    if rc == -1 and err:
+        timed = "内核强制层" in err or "超时" in err
+        hint = " (命令超时或内核自检报告缺失, 不回落裸跑)" if "内核强制层" in err else ""
+        tail = "\n(命令超时, 进程树已被终止)" if timed else ""
+        return f"exit=-1\n[OS 边界终态拒绝] {err}{hint}{tail}"
+    # 沙箱内被 SIGKILL (rc=-9) 且带超时原因: 归一到本地路径的 exit=-1 契约,
+    # 如实标注是 OS 边界终态拒绝, 不假装本地超时、也不回落裸跑。
+    if rc < 0 and err and ("超时" in err or "内核强制层" in err):
+        return f"exit=-1\n[OS 边界终态拒绝] {err}\n(命令超时, 进程树已被终止)"
+    text = res.as_shell_text()
+    return text if rc == -1 else f"exit={rc}\n{text}"
+
+
 def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> Any:
     """若统一滤网裁决本命令需隔离, 用隔离后端执行并返回结果文本 (None=无需隔离)。
 
     消费 ToolExecutor 在 ctx._sandbox_verdict 写下的 L3 裁决; 未裁决时返回 None,
     交原有本地执行路径。
 
+    B2 收口 (os_sandbox): 未裁决/非 isolate 的命令**不再直接裸跑** —— 先过
+    ``sandbox.os_boundary`` 的 OS 级边界判定。本机真有内核强制后端时, 逐命令
+    默认纳入该边界 (构造 isolate 裁决交既有 SandboxManager 执行链); 无强后端
+    auto 模式如实降级到既有静态滤网路径, required 模式 fail-closed 拒绝。
+    单一真值源在 os_boundary.OsBoundary, 不在此处另写一份策略。
+
     B2: 唯一回落条件是 ``res.decided is False`` (隔离裁决根本没触发)。任何
     真实执行结果 (包括降级部署里 local 分支跑过的、超时返回 -1、强后端抛
     异常) 都是终态 —— 绝不再 bare Popen, 不双重执行, 不丢弃脱敏 env。
     """
-    verdict = getattr(ctx, "_sandbox_verdict", None)
-    if verdict is None or not getattr(verdict, "isolate", False):
-        return None
     try:
         from ..sandbox.manager import SandboxManager
         manager = SandboxManager.from_kernel(getattr(ctx, "kernel", None)) \
             if getattr(ctx, "kernel", None) is not None else SandboxManager()
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:  # 管理器构造异常不外抛, 但也不裸跑
+        from ..core.security_utils import safe_exception_text as _set
+        return f"[错误] 沙箱隔离执行初始化异常: {_set(exc)}"
+    verdict = getattr(ctx, "_sandbox_verdict", None)
+    if verdict is None or not getattr(verdict, "isolate", False):
+        try:
+            from ..sandbox.os_boundary import OsBoundary
+            boundary = OsBoundary.from_policy(manager.policy)
+            d = boundary.decide()
+            setattr(ctx, "_os_boundary", d.to_dict())
+            if d.status == "refused":
+                return boundary.refusal_text(d)
+            if not d.applies:
+                return None                  # auto 且无强后端: 既有路径逐字不变
+            verdict = boundary.boundary_verdict(d)
+        except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:  # 边界探测异常按既有路径处理
+            log.debug("OS 边界判定异常, 回落既有裁决路径 (不裸跑冒充 enforced): %s", exc)
+            return None
+    try:
         res = manager.execute_isolated(command, verdict, ctx, timeout=timeout or 60.0)
     except Exception as exc:  # noqa: BLE001 - 隔离执行异常不外抛, 但也不回落
         from ..core.security_utils import safe_exception_text as _set
         return f"[错误] 沙箱隔离执行初始化异常: {_set(exc)}"
     # B2: 只把 "decided is False" 视为未触发回落; 默认 True 兼容旧结果对象
     if getattr(res, "decided", True):
+        # 云端: OS 边界已强制生效时走同一输出契约 (含 exit=N / 终态拒绝标注)
+        state = getattr(ctx, "_os_boundary", None)
+        if isinstance(state, dict) and state.get("status") == "enforced":
+            return _os_boundary_text(res)
+        # 本地: 空文本不是有效工具结果 —— 调用方(模型)会看到一片空白且无法判断
+        # 发生了什么。明确回显退出码与后端, 让「隔离执行成功但无输出」也可诊断。
         if res.returncode < 0:
             return f"[错误] {res.error or '隔离执行失败'}"
         text = res.as_shell_text()
         if text:
             return text
-        # 空文本不是有效工具结果: 调用方(模型)会看到一片空白且无法判断发生了什么。
-        # 明确回显退出码与后端, 让「隔离执行成功但无输出」也可诊断。
         backend = getattr(res, "backend", "") or "?"
         return f"exit={res.returncode}\n[沙箱 {backend}] 命令执行完成, 无输出"
     return None

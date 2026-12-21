@@ -16,6 +16,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from .._policy_defaults import DEFAULT_DENY_NETWORK_BY_DEFAULT
 from .verdict import Action, Payload, SEV, Verdict, deny, confirm, isolate
 
 log = logging.getLogger(__name__)
@@ -453,12 +454,15 @@ class ResourceFilter:
     def __init__(
         self,
         *,
-        deny_network_by_default: bool = False,
+        deny_network_by_default: bool | None = None,
         max_memory_mb: int = 0,
         max_timeout: float = 0.0,
         isolate_copy_threshold: str = "high",
     ) -> None:
-        self._deny_net = deny_network_by_default
+        # None = 未显式指定 → 出厂单一真源 (P0-3 翻默认时不会漏掉无参实例化)
+        self._deny_net = (DEFAULT_DENY_NETWORK_BY_DEFAULT
+                          if deny_network_by_default is None
+                          else deny_network_by_default)
         self._mem = max_memory_mb
         self._timeout = max_timeout
         self._copy_threshold = isolate_copy_threshold
@@ -478,9 +482,18 @@ class ResourceFilter:
 
         wants_net = _has_network_request(payload.text)
         if wants_net and self._deny_net:
-            v.network = False
-            v.isolate = True
-            v.reason = "策略默认禁网, 含网络请求的命令改走无网隔离执行"
+            # `tuan Internet` / `/Internet` 显式开启后, 不再把含网络请求的命令
+            # 一律标禁网 (否则开关形同虚设); 子进程最终边界仍由
+            # SandboxManager 的统一收紧 + egress 计划 + 内核 netns 决定。
+            try:
+                from .. import net_gate
+                internet_on = net_gate.is_enabled()
+            except Exception:  # 宽异常兜底 (fail-closed): 读不到开关按出厂最严处理
+                internet_on = False
+            if not internet_on:
+                v.network = False
+                v.isolate = True
+                v.reason = "策略默认禁网, 含网络请求的命令改走无网隔离执行"
         return v
 
 
@@ -518,6 +531,52 @@ class HardIsolationFilter:
         )
 
 
+class KernelGuardFilter:
+    """L4 内核强制滤网: 策略层先确认本机真有内核强制能力, 执行层再逐层自检。
+
+    与 L3 的分工: L3 负责"选哪个后端", L4 负责"后端之下还有哪些内核原语必须
+    同时生效"。拿不到 namespace/seccomp 等原语时直接 fail-closed, 而不是让
+    命令落到一个"名字叫沙箱、实际只是子进程"的执行体上。
+
+    真正的逐层证实由 core.os_guard.verify_report 在沙箱内完成 (ptrace 被 EPERM、
+    根不可写、CapEff=0、ns 不同...), 本滤网只做前置能力门槛, 不谎报 enforced。
+    """
+
+    name = "kernel"
+
+    def __init__(self, *, enforce: bool = True, require: Optional[list[str]] = None) -> None:
+        self._enforce = enforce
+        self._require = list(require or [])
+
+    def check(self, payload: Any, verdict: Any = None) -> Optional[Verdict]:
+        v = verdict or Verdict()
+        if not v.isolate:
+            return None
+        try:
+            from ..core import os_guard
+            caps = os_guard.probe_capabilities()
+        except Exception as exc:  # noqa: BLE001
+            return deny(self.name, f"内核能力探测失败, fail-closed: {type(exc).__name__}",
+                        SEV["critical"])
+        base = ["namespace", "seccomp", "capabilities", "no_new_privs",
+                "readonly_root", "rlimits"]
+        if not v.network:
+            base.append("network_denied")
+        needed = sorted(set(base) | set(self._require))
+        achievable = {"rlimits"}
+        if caps.available:
+            achievable |= {"namespace", "seccomp", "capabilities",
+                           "no_new_privs", "readonly_root", "network_denied"}
+        missing = [n for n in needed if n not in achievable]
+        if missing and self._enforce:
+            return deny(self.name,
+                        "内核强制层不可用 (" + ", ".join(missing) +
+                        f"; bwrap={caps.bwrap or 'none'}, seccomp_fd={caps.seccomp_fd}, "
+                        f"landlock_abi={caps.landlock_abi}): fail-closed 拒绝",
+                        SEV["critical"])
+        return None
+
+
 # ================================================================ 编排链
 @dataclass
 class SandboxFilterChain:
@@ -527,6 +586,8 @@ class SandboxFilterChain:
     trust: TrustFilter = field(default_factory=TrustFilter)
     resource: ResourceFilter = field(default_factory=ResourceFilter)
     hard: HardIsolationFilter = field(default_factory=HardIsolationFilter)
+    # L4 内核强制滤网 (可选, 由 build_chain 依据 policy.kernel_guard.enabled 装配)
+    kernel: Optional[Any] = None
 
     # 其它先进可插拔滤网 (如 ai 语义滤网 / 政策规则滤网), 默认空
     extras: list[Any] = field(default_factory=list)
@@ -537,6 +598,8 @@ class SandboxFilterChain:
         yield from self.extras
         yield self.resource
         yield self.hard
+        if self.kernel is not None:
+            yield self.kernel
 
     def evaluate(self, payload: Payload) -> Verdict:
         v = Verdict()
@@ -559,13 +622,15 @@ class SandboxFilterChain:
 
 
 def build_chain(policy: Optional[dict[str, Any]] = None) -> SandboxFilterChain:
-    """按配置构建 4 层滤网链。"""
+    """按配置构建 4 层滤网链 + 可选 L4 内核强制滤网。"""
     policy = policy or {}
     resource = policy.get("resource", {})
+    kg = policy.get("kernel_guard") or {}
     return SandboxFilterChain(
         trust=TrustFilter(deny_unknown_shell=bool(policy.get("deny_unknown_shell", False))),
         resource=ResourceFilter(
-            deny_network_by_default=bool(resource.get("deny_network_by_default", False)),
+            deny_network_by_default=bool(resource.get(
+                "deny_network_by_default", DEFAULT_DENY_NETWORK_BY_DEFAULT)),
             max_memory_mb=int(resource.get("max_memory_mb", 0) or 0),
             max_timeout=float(resource.get("max_timeout", 0) or 0),
             isolate_copy_threshold=resource.get("isolate_copy_threshold", "high"),
@@ -574,4 +639,8 @@ def build_chain(policy: Optional[dict[str, Any]] = None) -> SandboxFilterChain:
             prefer=policy.get("backend", "auto"),
             enforce_require=bool(policy.get("enforce_required", True)),
         ),
+        kernel=(KernelGuardFilter(
+            enforce=bool(kg.get("enforce_required", True)),
+            require=list(kg.get("require_layers") or []),
+        ) if kg.get("enabled", False) else None),
     )

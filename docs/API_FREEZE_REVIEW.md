@@ -7,7 +7,7 @@
 
 ## 为什么需要这张纸
 
-机器侧已经就绪：9 个契约面共 471 条进了快照，删除/改签名会被 CI 拦下，
+机器侧已经就绪：9 个契约面共 684 条进了快照，删除/改签名会被 CI 拦下，
 deprecation window 有了可执行登记，兼容性测试与 `tuan doctor` 体检都在跑。
 
 但**「把候选面宣布为冻结面」是一个向后兼容承诺**，不是代码能替维护者做的
@@ -22,7 +22,7 @@ deprecation window 有了可执行登记，兼容性测试与 `tuan doctor` 体�
 ## A. 机器侧验收（可一键跑，必须全绿）
 
 ```bash
-python scripts/api_contract.py --check       # 471 条未变 / 0 破坏性 / 文档未漂移
+python scripts/api_contract.py --check       # 684 条未变 / 0 破坏性 / 文档未漂移
 python scripts/api_contract.py --deprecations # 弃用登记为空或每条都带公告
 python scripts/api_contract.py --diff        # 基线 vs 现场差异 (贴进 PR)
 python scripts/verify_doc_numbers.py         # 版本/数字/学习机/契约总门禁
@@ -33,7 +33,7 @@ tuan doctor --json | grep api_contract      # 兼容性体检 = ok
 python scripts/api_contract.py --json > /tmp/contract.json
 ```
 
-- [ ] A1 契约门禁绿（9 个面 / 471 条），`breaking` 为空，`doc_drift` 为空，
+- [ ] A1 契约门禁绿（9 个面 / 684 条），`breaking` 为空，`doc_drift` 为空，
       `declaration_drift` 为空
 - [ ] A2 全量测试 0 失败；mypy 0 问题
 - [ ] A3 `tuan doctor` 的 `api_contract` 项为 `ok`
@@ -92,7 +92,7 @@ python scripts/api_contract.py --json > /tmp/contract.json
       `forked_from` / `lock` / `agent` 不落盘，已由测试锁住
 - [x] D2 生态桥接格式：15 条常量与固定文件名；`.mcp.json` / `mcpServers` /
       `mcp.servers` 三处硬编码已收敛为 `detect.py` 的命名常量
-- [x] D3 工具协议：70 条（core / deferred 工具名 + 暴露档位 + 默认值）
+- [x] D3 工具协议：282 条（core / deferred 工具名 + 暴露档位 + 默认值）
 
 **仍需签字确认的语义问题**（勾选框保留，不是代码能替你答的）：
 

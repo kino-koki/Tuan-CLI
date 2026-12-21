@@ -4,7 +4,7 @@
 
 ## 是什么
 
-**58 个 Provider（模型/后端）注册表** + 热切换 + 路由：
+**63 个 Provider（模型/后端）注册表** + 热切换 + 路由：
 
 - `models/`（15 文件 / 4744 行）：Provider 目录、连接信息、预设 profile、密钥管理。
 - `core/agent_routing.py`：按难度/类型路由到子代理。
@@ -26,7 +26,7 @@ model-agnostic 是核心卖点之一：不锁死单一模型商，用户可在 D
 
 ## 卖点
 
-- 58 Provider 覆盖主流模型商与本地引擎（DeepSeek Harness / Kimi Code / Claude Code / Codex / Hermes / Qwen / Gemini / Doubao / OpenCode / Aider 等）。
+- 63 Provider 覆盖主流模型商与本地引擎（DeepSeek Harness / Kimi Code / Claude Code / Codex / Hermes / Qwen / Gemini / Doubao / OpenCode / Aider 等）。
 - Provider 连接信息 `_autofill_preset_fields` 自动补全（只写 provider 名即可）。
 - 密钥管理不落明文（环境变量/安全 schema）。
 

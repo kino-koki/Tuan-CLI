@@ -18,7 +18,7 @@ Single-column, clean layout optimised for Applicant Tracking Systems (ATS). No g
 - **No TOC** - too short for table of contents
 - **Font**: FreeSerif (English) or Noto Sans SC (Chinese)
 - **Body font size**: 10-10.5pt; Name: 22-26pt; Section titles: 13-14pt
-- ** Minimum font size: 12px (9pt) - HARD FLOOR.** No text in the entire resume may render smaller than 12px. This includes contact info, meta text, footnotes, and captions. Anything below 12px is unreadable in print and fails accessibility checks.
+- **⚠️ Minimum font size: 12px (9pt) - HARD FLOOR.** No text in the entire resume may render smaller than 12px. This includes contact info, meta text, footnotes, and captions. Anything below 12px is unreadable in print and fails accessibility checks.
 - **Section separator**: thin horizontal rule (`HRFlowable`)
 - **Bullet style**: `•` with tight spacing
 
@@ -221,7 +221,7 @@ doc.build(story)
 - [ ] Quantified achievements (%, $, count)
 - [ ] No photos, no icons, no colour blocks (ATS-safe)
 - [ ] Font: only registered fonts (FreeSerif / Noto Sans SC)
-- [ ] ** Minimum font size 12px (9pt)** - no text smaller than this anywhere
+- [ ] **⚠️ Minimum font size 12px (9pt)** - no text smaller than this anywhere
 - [ ] **Line breaks are language-aware** - no mid-word English breaks, no CJK punctuation orphans, no date range splits
 - [ ] **Page fill ≥85%** - no large blank area at bottom. If sparse, increase spacing/leading/font size adaptively
 

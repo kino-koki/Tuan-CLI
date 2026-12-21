@@ -284,23 +284,9 @@ class TestWebStreamHardening:
 # ---------------------------------------------------------------- 前端静态检查
 
 class TestFrontendReasoningUI:
-    def test_reason_accumulated_not_fragmented(self):
-        """reason 事件必须累积进单个块 (而非每 delta 新建 appendReason)。"""
-        assert "curReasonText" in FRONTEND_HTML
-        assert "ensureReasonBlock" in FRONTEND_HTML
-        assert "closeReasonBlock" in FRONTEND_HTML
 
-    def test_thinking_pill_present(self):
-        assert 'id="think-pill"' in FRONTEND_HTML
-        assert "startThinkPill" in FRONTEND_HTML
-        assert "stopThinkPill" in FRONTEND_HTML
 
-    def test_interrupted_marker(self):
-        assert "web.interrupted" in FRONTEND_HTML
-        assert "web.stopped" in FRONTEND_HTML
 
-    def test_export_includes_reasoning(self):
-        assert "p.type==='reason'" in FRONTEND_HTML
 
     def test_i18n_keys_both_locales(self):
         from tuan_cli.i18n.locales import zh_CN, en

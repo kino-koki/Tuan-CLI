@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse, parse_qs
 
-from .frontend import FRONTEND_HTML
+from .frontend import DESKTOP_FRONTEND_HTML, PHONE_FRONTEND_HTML
 from .graph_frontend import GRAPH_HTML
 from .github_auth import (
     fetch_github_identity as _gh_fetch_identity,
@@ -59,17 +59,13 @@ log = logging.getLogger(__name__)
 _ASSET_DIR = Path(__file__).resolve().parent / "assets"
 _ASSET_CACHE: dict[str, bytes] = {}  # 读一次缓存, 静态资源体积小但读盘更省
 
+# 回环地址白名单: /api/* 全部**无鉴权**, 因此服务只应绑在本机回环上。
+# 与 CLI 的四道闸门同一条逻辑 —— 默认收紧, 越界必须显式且被明确告知。
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", ""})
+
 # ---------------- API 冻结准备: 版本化 / 边界 / 统一错误 ----------------
 #: 请求体上限。旧实现直接按 Content-Length 读, 超大 body 会吃满内存。
 MAX_API_BODY_BYTES = 10 * 1024 * 1024
-#: 媒体上传上限 (原始字节流直落盘, 不走 JSON/base64)。短视频/图片足够。
-MAX_UPLOAD_BYTES = 512 * 1024 * 1024
-#: 允许上传的媒体扩展名 (白名单, 防止把任意文件塞进 media/)。
-_UPLOAD_EXTS = frozenset({
-    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp",
-    ".mp4", ".webm", ".mov", ".mkv", ".avi",
-    ".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac",
-})
 #: 免鉴权的 /api/* 路径: 登录流程本身 + 版本探测 (只回元信息, 不涉会话/文件)。
 _API_PUBLIC_PREFIXES = ("/api/auth/",)
 _API_PUBLIC_EXACT = frozenset({"/api/meta"})
@@ -144,16 +140,11 @@ def _guard_api(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def is_loopback(host: str) -> bool:
-    """判断绑定地址是否为本机回环 (127.0.0.0/8、::1、localhost)。
-
-    统一委托 ``_common.is_loopback`` (权威实现, 用 ipaddress 判定, 覆盖
-    IPv4/IPv6/括号形式/IPv4-mapped)。此前 server.py 与 _common.py **各自
-    重复定义**了相同逻辑 —— server_runtime.py / web cli 的 ``serve_forever``
-    用的是 ``_common`` 那份, 而 server.py 这份是重复副本; 修复必须落在
-    ``_common`` 才能真正生效于运行期路径, 这里仅做委托以避免两份漂移。
-    """
-    from ._common import is_loopback as _impl
-    return _impl(host)
+    """判断绑定地址是否为本机回环 (127.0.0.0/8、::1、localhost)。"""
+    h = (host or "").strip().lower()
+    if h in _LOOPBACK_HOSTS:
+        return True
+    return h.startswith("127.")
 
 
 def non_loopback_warning(host: str, port: int) -> str:
@@ -242,28 +233,6 @@ def _graph_store(workspace: Optional[str] = None) -> Any:
     return _GRAPH_STORE
 
 
-_GRAPH_CACHE_BY_WS: dict[str, dict[str, Any]] = {}
-_GRAPH_CACHE_MAX = 2000
-
-
-def _graph_cache(workspace: Optional[str] = None) -> dict[str, Any]:
-    """按 workspace 复用图执行缓存 (ComfyUI 式跨运行节点缓存)。"""
-    ws = workspace or "."
-    cache = _GRAPH_CACHE_BY_WS.setdefault(ws, {})
-    if len(cache) > _GRAPH_CACHE_MAX:
-        for key in list(cache)[: len(cache) - _GRAPH_CACHE_MAX]:
-            cache.pop(key, None)
-    return cache
-
-
-def _clear_graph_cache(workspace: Optional[str] = None) -> int:
-    ws = workspace or "."
-    cache = _GRAPH_CACHE_BY_WS.setdefault(ws, {})
-    count = len(cache)
-    cache.clear()
-    return count
-
-
 def _run_log(workspace: Optional[str] = None) -> Any:
     """懒加载运行历史存储 (绑定指定 workspace)。"""
     global _RUN_LOG
@@ -272,15 +241,6 @@ def _run_log(workspace: Optional[str] = None) -> Any:
         _RUN_LOG = _graph_api.RunLog(ws)
         _RUN_LOG._workspace = ws
     return _RUN_LOG
-
-
-def _public_job_dict(job: Any) -> dict[str, Any]:
-    """媒体任务对外快照: graph 任务不返回整张图 (params.data), 避免轮询负载过大。"""
-    d = job.to_dict()
-    params = d.get("params")
-    if d.get("kind") == "graph" and isinstance(params, dict):
-        d["params"] = {k: v for k, v in params.items() if k != "data"}
-    return d
 
 
 def analyze_command(command: str) -> dict[str, Any]:
@@ -341,6 +301,26 @@ class _WebHTTPServer(ThreadingHTTPServer):
     def __init__(self, addr: Any, owner: WebServer) -> None:
         super().__init__(addr, _WebHandler)
         self.owner = owner
+
+
+# ---------------------------------------------------------------------------
+# 自研媒体引擎 Web 接入 (真端点, 不桥接 ComfyUI 进程/端口)
+# ---------------------------------------------------------------------------
+def _mediaengine_bridge() -> Any:
+    """懒加载进程内单例; 引擎代码在 tuan_cli.mediaengine 内, 自研实现。"""
+    from ..mediaengine.web_bridge import get_bridge
+    return get_bridge()
+
+
+def _mediaengine_result(fn: Callable[..., Any], *args: Any) -> Any:
+    """统一错误渲染: ValueError -> APIError(400), 其余 -> APIError(500)。"""
+    try:
+        return fn(*args)
+    except ValueError as exc:
+        raise APIError(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - 引擎异常不静默吞掉
+        log.warning("媒体引擎端点异常: %s", exc)
+        raise APIError(500, "媒体引擎执行失败: %s" % exc) from exc
 
 
 class _WebHandler(BaseHTTPRequestHandler):
@@ -427,86 +407,6 @@ class _WebHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             log.debug("_WebHandler._read_body(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return {}
-
-    def _handle_upload(self) -> None:
-        """POST /api/media/upload: 原始字节流上传 → ``<workspace>/media/uploads/``。
-
-        文件名走 ``X-Tuan-Filename`` 头 (或 ``?name=``), 不经 JSON/base64 ——
-        避免 33% 体积膨胀和 10MB JSON body 上限。白名单扩展名 + 流式落盘 +
-        路径护栏; 字节数不足/超限/非法扩展名一律 fail-closed。
-        """
-        qs = parse_qs(urlparse(self.path).query)
-        raw_name = self.headers.get("X-Tuan-Filename", "") or (qs.get("name") or [""])[0]
-        name = Path(str(raw_name)).name  # 去掉任何目录分量
-        if not name or name in (".", ".."):
-            self._json(400, {"ok": False,
-                             "error": "缺少文件名 (X-Tuan-Filename 头)"})
-            return
-        suffix = Path(name).suffix.lower()
-        if suffix not in _UPLOAD_EXTS:
-            self._json(400, {"ok": False,
-                             "error": f"不支持的媒体类型: {suffix or '(无扩展名)'}"})
-            return
-        raw_len = self.headers.get("Content-Length", 0) or 0
-        try:
-            length = int(raw_len)
-        except (TypeError, ValueError):
-            self._json(400, {"ok": False, "error": "无效的 Content-Length"})
-            return
-        if length <= 0:
-            self._json(400, {"ok": False, "error": "上传内容为空"})
-            return
-        if length > MAX_UPLOAD_BYTES:
-            self._json(413, {"ok": False,
-                             "error": f"上传过大 (上限 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB)"})
-            return
-        workspace = Path(self._owner.workspace or ".")
-        upload_dir = (workspace / "media" / "uploads").resolve()
-        try:
-            upload_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            self._json(500, {"ok": False, "error": f"创建上传目录失败: {exc}"})
-            return
-        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).stem)[:60] or "upload"
-        target = (upload_dir / f"{stem}_{int(time.time() * 1000)}{suffix}").resolve()
-        try:
-            target.relative_to(upload_dir)  # 路径护栏 (符号链接/异常名)
-        except ValueError:
-            self._json(400, {"ok": False, "error": "上传路径越界"})
-            return
-        tmp = target.with_suffix(target.suffix + ".part")
-        remaining, written = length, 0
-        try:
-            with tmp.open("wb") as fh:
-                while remaining > 0:
-                    chunk = self.rfile.read(min(1024 * 1024, remaining))
-                    if not chunk:
-                        break
-                    fh.write(chunk)
-                    written += len(chunk)
-                    remaining -= len(chunk)
-            if written != length:
-                tmp.unlink(missing_ok=True)
-                self._json(400, {"ok": False, "error": "上传中断: 字节数不足"})
-                return
-            tmp.replace(target)
-        except OSError as exc:
-            tmp.unlink(missing_ok=True)
-            self._json(500, {"ok": False, "error": f"写入上传文件失败: {exc}"})
-            return
-        if suffix in (".mp4", ".webm", ".mov", ".mkv", ".avi"):
-            kind = "video"
-        elif suffix in (".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac"):
-            kind = "audio"
-        else:
-            kind = "image"
-        try:
-            rel = target.relative_to((workspace / "media").resolve())
-            media_rel = str(rel).replace("\\", "/")
-        except ValueError:
-            media_rel = target.name
-        self._json(200, {"ok": True, "path": str(target), "media_rel": media_rel,
-                         "size": written, "kind": kind, "filename": name})
 
     def log_message(self, fmt: str, *args: Any) -> None:  # 静默访问日志
         pass
@@ -620,59 +520,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    # ---------------- SSE: 共享任务板实时推送 ----------------
-    def _sse_write(self, payload: dict[str, Any]) -> None:
-        """写一个 SSE data 事件并立即 flush (断开时抛 OSError, 由调用方收尾)。"""
-        data = json.dumps(payload, ensure_ascii=False)
-        self.wfile.write(("data: " + data + "\n\n").encode("utf-8"))
-        self.wfile.flush()
-
-    def _sse_team_tasks(self, parsed: Any) -> None:
-        """GET /api/team/tasks/events: 任务板变更 SSE (默认 1s 轮询 / 300s 上限)。
-
-        首帧立即推送当前快照; 之后仅在快照签名变化时推送, 其余发 ping 心跳。
-        客户端断开 (BrokenPipe/ConnectionReset) 或到达 ``max`` 秒即结束。
-        """
-        qs = parse_qs(parsed.query)
-        try:
-            interval = float((qs.get("interval") or ["1"])[0] or 1)
-        except (TypeError, ValueError):
-            interval = 1.0
-        interval = max(0.2, min(interval, 10.0))
-        try:
-            max_seconds = float((qs.get("max") or ["300"])[0] or 300)
-        except (TypeError, ValueError):
-            max_seconds = 300.0
-        max_seconds = max(1.0, min(max_seconds, 1800.0))
-        try:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
-            self.send_header("X-Accel-Buffering", "no")
-            self.end_headers()
-            deadline = time.time() + max_seconds
-            last_sig = ""
-            snap = self._owner.tb_list()
-            self._sse_write(snap)
-            last_sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
-            while time.time() < deadline:
-                time.sleep(interval)
-                snap = self._owner.tb_list()
-                sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
-                if sig != last_sig:
-                    self._sse_write(snap)
-                    last_sig = sig
-                else:
-                    self._sse_write({"type": "ping", "ts": round(time.time(), 3)})
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            pass
-        finally:
-            self.close_connection = True
-
     # ---------------- routes ----------------
     def _serve_asset(self, name: str) -> None:
-        """静态资源 (官方 Kimi 设计系统 CSS 等)。读一次缓存, 断网可用。"""
+        """静态资源 (品牌 LOGO mask 等)。读一次缓存, 断网可用。"""
         if "/" in name or "\\" in name or ".." in name:
             self._text(404, "not found", "text/plain; charset=utf-8")
             return
@@ -707,13 +557,67 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._serve_asset(path[len("/assets/"):])
             return
         if path == "/" or path == "/index.html":
-            self._serve_page(FRONTEND_HTML)
+            self._serve_page(self._owner._page_html)
             return
         if path == "/web/graph":
             self._serve_page(GRAPH_HTML)
             return
         if path == "/api/meta":
             self._api_meta()
+            return
+        # ============== 自研媒体引擎 (GET, 真端点) ==============
+        if path == "/api/mediaengine/status":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().status))
+            return
+        if path == "/api/mediaengine/object_info":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().object_info))
+            return
+        if path == "/api/mediaengine/ops":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().ops))
+            return
+        if path == "/api/mediaengine/native":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().native))
+            return
+        if path == "/api/mediaengine/capabilities":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().capabilities))
+            return
+        if path == "/api/mediaengine/mux":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().mux))
+            return
+        if path == "/api/mediaengine/job":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().job, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/jobs":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().queue))
+            return
+        if path == "/api/mediaengine/events":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().events, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/history":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().history))
+            return
+        if path == "/api/mediaengine/assets":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().assets, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/onnx":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().onnx_selfcheck))
+            return
+        if path == "/api/mediaengine/templates":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().templates))
+            return
+        if path == "/api/mediaengine/template":
+            qs = parse_qs(parsed.query)
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().template, (qs.get("id") or [""])[0]))
+            return
+        if path == "/api/mediaengine/onnx/coverage":
+            self._json(200, _mediaengine_result(_mediaengine_bridge().onnx_coverage))
             return
         if path == "/api/sessions":
             with _SESSIONS_LOCK:
@@ -872,22 +776,6 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/team/board":
             self._json(200, self._owner.team_board())
             return
-        # ============== 共享任务板 (kanban, GET) ==============
-        if path == "/api/team/tasks/list":
-            qs = parse_qs(parsed.query)
-            status = (qs.get("status") or [""])[0] or None
-            assignee = (qs.get("assignee") or [""])[0] or None
-            self._json(200, self._owner.tb_list(status=status, assignee=assignee))
-            return
-        if path == "/api/team/tasks/audit":
-            qs = parse_qs(parsed.query)
-            limit = int((qs.get("limit") or ["100"])[0] or 100)
-            self._json(200, self._owner.tb_audit(limit=max(1, min(500, limit))))
-            return
-        if path == "/api/team/tasks/events":
-            # SSE: 任务板变更实时推送 (避免前端 5s 轮询)。?interval= 秒, ?max= 秒。
-            self._sse_team_tasks(parsed)
-            return
         # ============== 团组 (v0.4.2, GET) ==============
         if path == "/api/teamgroup/snapshot":
             self._json(200, self._owner.tg_snapshot())
@@ -1012,87 +900,6 @@ class _WebHandler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "providers": providers,
                              "image_models": image_models, "video_models": video_models})
             return
-        if path == "/api/local/progress":
-            qs = parse_qs(parsed.query)
-            key = (qs.get("key") or [""])[0]
-            limit = int((qs.get("limit") or ["50"])[0])
-            from ..local.progress import get_progress, list_progress
-            if key:
-                item = get_progress(key)
-                if item is None:
-                    self._json(404, {"ok": False, "error": f"进度 {key!r} 不存在"})
-                    return
-                self._json(200, {"ok": True, "progress": item})
-                return
-            self._json(200, {"ok": True, "progress": list_progress(limit)})
-            return
-        if path == "/api/local/status":
-            # 自研本地推理栈健康状态 (torch/onnxruntime/设备/provider)
-            from ..local.model_management import status as local_status
-            self._json(200, {"ok": True, **local_status()})
-            return
-        if path == "/api/local/models":
-            qs = parse_qs(parsed.query)
-            raw_dirs = (qs.get("dirs") or [""])[0]
-            dirs = [x.strip() for x in raw_dirs.split(";") if x.strip()] or None
-            from ..local.onnx_backend import discover_models
-            models = discover_models(dirs, workspace=self._owner.workspace)
-            self._json(200, {"ok": True, "models": models, "count": len(models)})
-            return
-        if path == "/api/local/model":
-            qs = parse_qs(parsed.query)
-            mid = (qs.get("id") or [""])[0]
-            from ..local.onnx_backend import load_manifest
-            try:
-                m = load_manifest(mid)
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
-                return
-            self._json(200, {"ok": True, "model": m.to_dict()})
-            return
-        if path == "/api/local/safetensors":
-            # .safetensors 格式体检 (只读, 不物化张量): 让用户确认文件可读、
-            # 看张量计数/占用/前几个张量名。不接入 /api/local/models 可加载清单
-            # —— 单文件无法自证架构, 硬塞只会产出后端加载不了的假阳性条目。
-            qs = parse_qs(parsed.query)
-            fpath = (qs.get("path") or [""])[0]
-            try:
-                sample = int((qs.get("sample") or ["5"])[0])
-            except ValueError:
-                sample = 5
-            from ..local.safetensors_io import (
-                SafetensorsError,
-                inspect_safetensors,
-            )
-            if not fpath:
-                self._json(400, {"ok": False,
-                                  "error": "缺 path 参数 (.safetensors 路径)"})
-                return
-            try:
-                info = inspect_safetensors(fpath, sample_names=sample)
-            except SafetensorsError as exc:
-                self._json(400, {"ok": False, "error": str(exc)})
-                return
-            self._json(200, {"ok": True, "info": info})
-            return
-        if path == "/api/comfy/status":
-            # 本地 ComfyUI 健康探测 (供工作台顶部状态显示; 永不抛异常)
-            from ..media.comfy_client import ComfyUIClient
-            client = ComfyUIClient()
-            ok, detail = client.available()
-            self._json(200, {"ok": True, "available": ok, "detail": detail,
-                             "url": client.base_url})
-            return
-        if path == "/api/graph/job":
-            qs = parse_qs(parsed.query)
-            jid = (qs.get("id") or [""])[0]
-            mq = self._owner._media_queue
-            job = mq.get(jid) if mq else None
-            if job is None:
-                self._json(404, {"ok": False, "error": f"任务 {jid!r} 不存在"})
-                return
-            self._json(200, {"ok": True, "job": _public_job_dict(job)})
-            return
         if path == "/api/graph/validate":
             qs = parse_qs(parsed.query)
             gid = (qs.get("id") or [""])[0]
@@ -1126,11 +933,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             status_filter = (qs.get("status") or [""])[0] or None
             limit = int((qs.get("limit") or ["50"])[0])
             mq = self._owner._media_queue
-            jobs = mq.list_jobs(limit=limit, status=status_filter) if mq else []
-            for d in jobs:
-                if d.get("kind") == "graph" and isinstance(d.get("params"), dict):
-                    d["params"] = {k: v for k, v in d["params"].items() if k != "data"}
-            self._json(200, {"ok": True, "jobs": jobs,
+            self._json(200, {"ok": True,
+                             "jobs": mq.list_jobs(limit=limit, status=status_filter) if mq else [],
                              "stats": mq.stats() if mq else {}})
             return
         if path == "/api/media/job":
@@ -1141,7 +945,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             if media_job is None:
                 self._json(404, {"ok": False, "error": f"任务 {jid!r} 不存在"})
                 return
-            self._json(200, {"ok": True, "job": _public_job_dict(media_job)})
+            self._json(200, {"ok": True, "job": media_job.to_dict()})
             return
         if path == "/api/media/stats":
             mq = self._owner._media_queue
@@ -1203,9 +1007,30 @@ class _WebHandler(BaseHTTPRequestHandler):
             if not self._origin_allowed():
                 self._json(403, {"ok": False, "error": "跨源请求已被拒绝"})
                 return
-        if path == "/api/media/upload":
-            # 原始字节流上传 (不走 _read_body 的 JSON/10MB 限制)
-            self._handle_upload()
+        # ============== 自研媒体引擎 (POST, 真提交) ==============
+        if path == "/api/mediaengine/submit":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().submit, body))
+            return
+        if path == "/api/mediaengine/graph":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().ops_graph, body.get("graph") or {}))
+            return
+        if path == "/api/mediaengine/aliases":
+            from ..mediaengine.web_bridge import cf_alias_map
+            self._json(200, {"ok": True, **_mediaengine_result(cf_alias_map)})
+            return
+        if path == "/api/mediaengine/interrupt":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().interrupt, str(body.get("id") or "")))
+            return
+        if path == "/api/mediaengine/rerun":
+            body = self._read_body()
+            self._json(200, _mediaengine_result(
+                _mediaengine_bridge().rerun, str(body.get("id") or "")))
             return
         if path == "/api/chat":
             self._chat()
@@ -1402,60 +1227,6 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
             self._json(200, self._owner.team_clear())
             return
-        # ============== 共享任务板 (kanban, POST) ==============
-        if path == "/api/team/tasks/create":
-            body = self._read_body()
-            ident = self._owner.current_identity(self)
-            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
-            due = body.get("due")
-            res = self._owner.tb_create(
-                title=str(body.get("title") or ""),
-                assignee=str(body.get("assignee") or ""),
-                actor=actor,
-                description=str(body.get("description") or ""),
-                priority=str(body.get("priority") or "normal"),
-                due=float(due) if due else None)
-            self._json(200 if res.get("ok") else 400, res)
-            return
-        if path == "/api/team/tasks/update":
-            body = self._read_body()
-            ident = self._owner.current_identity(self)
-            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
-            due = body.get("due")
-            res = self._owner.tb_update(
-                task_id=str(body.get("task_id") or ""), actor=actor,
-                title=body.get("title"),
-                description=body.get("description"),
-                priority=body.get("priority"),
-                due=float(due) if due else None)
-            self._json(200 if res.get("ok") else 400, res)
-            return
-        if path == "/api/team/tasks/transition":
-            body = self._read_body()
-            ident = self._owner.current_identity(self)
-            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
-            res = self._owner.tb_transition(
-                task_id=str(body.get("task_id") or ""),
-                status=str(body.get("status") or ""), actor=actor)
-            self._json(200 if res.get("ok") else 400, res)
-            return
-        if path == "/api/team/tasks/assign":
-            body = self._read_body()
-            ident = self._owner.current_identity(self)
-            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
-            res = self._owner.tb_assign(
-                task_id=str(body.get("task_id") or ""),
-                assignee=str(body.get("assignee") or ""), actor=actor)
-            self._json(200 if res.get("ok") else 400, res)
-            return
-        if path == "/api/team/tasks/delete":
-            body = self._read_body()
-            ident = self._owner.current_identity(self)
-            actor = (ident.get("login") if ident else None) or str(body.get("actor") or "")
-            res = self._owner.tb_delete(
-                task_id=str(body.get("task_id") or ""), actor=actor)
-            self._json(200 if res.get("ok") else 400, res)
-            return
         # ============== GitHub 登录 (设备流) ==============
         if path == "/api/auth/github/start":
             self._auth_github_start()
@@ -1585,128 +1356,6 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "graph": record})
             return
-        if path == "/api/local/unload":
-            from ..local.nodes_local import unload_local_models
-            self._json(200, {"ok": True, "unloaded": unload_local_models()})
-            return
-        if path == "/api/graph/cache/clear":
-            cleared = _clear_graph_cache(self._owner.workspace)
-            self._json(200, {"ok": True, "cleared": cleared})
-            return
-        if path == "/api/local/workflow/convert":
-            body = self._read_body()
-            wf = body.get("workflow") or body.get("api_workflow")
-            strict = bool(body.get("strict", True))
-            from ..local.comfy_compat import convert_api_workflow
-            try:
-                out = convert_api_workflow(wf, strict=strict)
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
-                return
-            self._json(200, {"ok": True, **out})
-            return
-        if path == "/api/local/workflow/export":
-            body = self._read_body()
-            graph = body.get("graph") or body.get("data")
-            strict = bool(body.get("strict", True))
-            from ..local.comfy_compat import export_api_workflow
-            try:
-                out = export_api_workflow(graph, strict=strict)
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
-                return
-            self._json(200, {"ok": True, **out})
-            return
-        if path == "/api/local/model/init":
-            body = self._read_body()
-            directory = (body.get("dir") or body.get("directory")
-                         or body.get("path") or "")
-            if not directory:
-                self._json(400, {"ok": False,
-                                 "error": "需要 dir/directory/path (fail-closed)"})
-                return
-            from ..local.onnx_backend import init_manifest
-            try:
-                out = init_manifest(
-                    directory,
-                    name=str(body.get("name") or ""),
-                    force=bool(body.get("force")),
-                    latent_format=str(body.get("latent_format") or "sd15"),
-                    prediction_type=str(body.get("prediction_type") or "epsilon"),
-                    timestep_mode=str(body.get("timestep_mode") or "sigma"))
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
-                return
-            self._json(200, {"ok": True, "model": out})
-            return
-        if path == "/api/local/model/register":
-            body = self._read_body()
-            source = body.get("manifest") or body.get("path") or body.get("id")
-            from ..local.onnx_backend import load_manifest
-            try:
-                m = load_manifest(source)
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
-                return
-            self._json(200, {"ok": True, "model": m.to_dict()})
-            return
-        if path == "/api/graph/submit":
-            # 后台异步跑图: 长耗时视频生成不阻塞 HTTP 请求线程; 前端轮询
-            # /api/graph/job?id= 取状态与结果, 可用 /api/graph/cancel 取消。
-            body = self._read_body()
-            data = body.get("data")
-            if not isinstance(data, dict):
-                self._json(400, {"ok": False, "error": "data 必须是对象 (fail-closed)"})
-                return
-            mq = self._owner._media_queue
-            if mq is None:
-                self._json(503, {"ok": False, "error": "媒体队列未初始化"})
-                return
-            gid = str(body.get("graph_id") or "")
-            gname = str(body.get("name") or "")
-            force = bool(body.get("force"))
-            raw_targets = body.get("targets")
-            targets = ([str(t) for t in raw_targets]
-                       if isinstance(raw_targets, list) and raw_targets else None)
-            from .graph_api import run_graph
-            from ..local.progress import set_progress
-
-            run_id = f"run_{uuid.uuid4().hex[:12]}"
-
-            def cb(nid: str, idx: int, total: int) -> None:
-                set_progress(run_id, idx, total, node_id=nid, message="node")
-
-            def fn(p: dict[str, Any]) -> dict[str, Any]:
-                try:
-                    out = run_graph(p["data"], force=force,
-                                    workspace=self._owner.workspace,
-                                    targets=targets,
-                                    cache=_graph_cache(self._owner.workspace),
-                                    progress_cb=cb, progress_key=run_id)
-                except Exception as exc:  # noqa: BLE001
-                    set_progress(run_id, 1, 1, message=f"failed: {exc}")
-                    self._safe_record_run(gid, gname, False, str(exc), {}, data)
-                    raise
-                set_progress(run_id, 1, 1, message="done")
-                self._safe_record_run(gid, gname, True, None,
-                                      self._summarize_run(out), data)
-                return out
-
-            job = mq.submit("graph", {"data": data, "graph_id": gid,
-                                      "name": gname, "force": force,
-                                      "run_id": run_id}, fn)
-            self._json(200, {"ok": True, "job_id": job.id, "kind": "graph",
-                             "run_id": run_id})
-            return
-        if path == "/api/graph/cancel":
-            body = self._read_body()
-            jid = str(body.get("job_id") or body.get("id") or "")
-            mq = self._owner._media_queue
-            if mq is None or not mq.cancel(jid):
-                self._json(404, {"ok": False, "error": f"任务 {jid!r} 不可取消"})
-                return
-            self._json(200, {"ok": True, "job_id": jid})
-            return
         if path == "/api/graph/run":
             body = self._read_body()
             data = body.get("data")
@@ -1714,33 +1363,19 @@ class _WebHandler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": "data 必须是对象 (fail-closed)"})
                 return
             from .graph_api import run_graph
-            from ..local.progress import set_progress
             gid = str(body.get("graph_id") or "")
             gname = str(body.get("name") or "")
-            run_id = f"run_{uuid.uuid4().hex[:12]}"
-
-            def cb(nid: str, idx: int, total: int) -> None:
-                set_progress(run_id, idx, total, node_id=nid, message="node")
-
             try:
-                raw_targets = body.get("targets")
-                targets = ([str(t) for t in raw_targets]
-                           if isinstance(raw_targets, list) and raw_targets else None)
                 out = run_graph(data, force=bool(body.get("force")),
-                                workspace=self._owner.workspace,
-                                targets=targets,
-                                cache=_graph_cache(self._owner.workspace),
-                                progress_cb=cb, progress_key=run_id)
+                                workspace=self._owner.workspace)
             except Exception as exc:  # noqa: BLE001
                 # 阶段20: 失败也记录运行历史 (供诊断/复现)
-                set_progress(run_id, 1, 1, message=f"failed: {exc}")
                 self._safe_record_run(gid, gname, False, str(exc), {}, data)
-                self._json(200, {"ok": False, "error": str(exc), "run_id": run_id})
+                self._json(200, {"ok": False, "error": str(exc)})
                 return
             # 阶段20: 成功记录运行历史 (含结果摘要与媒体产物)
-            set_progress(run_id, 1, 1, message="done")
             self._safe_record_run(gid, gname, True, None, self._summarize_run(out), data)
-            self._json(200, {"ok": True, "run_id": run_id, **out})
+            self._json(200, {"ok": True, **out})
             return
         # ============== 媒体任务队列 (Phase 3, POST) ==============
         if path == "/api/media/submit":
@@ -2273,9 +1908,15 @@ class WebServer(_TeamMixin, _MediaMixin, _ExtMixin):
     """本地 Web 工作台服务。"""
 
     def __init__(self, kernel: Any, workspace: str, host: str = "127.0.0.1",
-                 port: int = 8090, model_label: str = "", engine_label: str = "") -> None:
+                 port: int = 8090, model_label: str = "", engine_label: str = "",
+                 frontend: str = "desktop") -> None:
+        # 两个入口: desktop(tuan web, /web) 与 phone(tuan webphone, /webphone);
+        # 初版默认页已移除, 未知值回落 desktop, fail-closed。
         self.kernel = kernel
         self.workspace = workspace
+        self._page_html = (PHONE_FRONTEND_HTML if frontend == "phone"
+                           else DESKTOP_FRONTEND_HTML)
+        self.frontend_variant = "phone" if frontend == "phone" else "desktop"
         self.host = host
         self.port = port
         self.model_label = model_label or "tuan"
@@ -3727,6 +3368,14 @@ class WebServer(_TeamMixin, _MediaMixin, _ExtMixin):
             log.warning("WebServer.cancel_current(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
     def serve_forever(self, banner: Optional[Callable[[str, str, str], None]] = None) -> None:
+        # 自研媒体引擎首次 import + 189 节点注册表约 1s, 后台预热避免首个
+        # /api/mediaengine/* 请求把多个并发探测/提交一起阻塞 (不改任何端点形状)。
+        def _warm_mediaengine() -> None:
+            try:
+                _mediaengine_bridge().status()
+            except Exception as exc:  # noqa: BLE001 - 预热失败不影响 Web 服务
+                log.debug("媒体引擎预热跳过: %s", exc)
+        threading.Thread(target=_warm_mediaengine, daemon=True).start()
         self._httpd = _WebHTTPServer((self.host, self.port), self)
         self.port = self._httpd.server_address[1]  # 端口 0 → 实际分配
         url = f"http://{self.host}:{self.port}"

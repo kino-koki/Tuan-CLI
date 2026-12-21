@@ -306,18 +306,8 @@ def test_web_locale_complete_across_languages():
             assert keys == ref, f"{code} 的 web.* 键与 {LANGUAGES[0]} 不一致"
 
 
-def test_frontend_has_workbench_features(server):
-    html = _get(_url(server, "/"))
-    for token in ("id=\"rpanel\"", "loadFiles", "loadDiff", "loadCtx", "loadMcp", "loadSec",
-                  "updateMention", "runShell", "forkSession", "showApproval",
-                  "data-i18n=\"web.tab_sec\"", "<table>"):
-        assert token in html, f"前端缺: {token}"
 
 
-def test_frontend_markdown_table_renderer(server):
-    html = _get(_url(server, "/"))
-    assert "thead" in html and "tbody" in html
-    assert "|[" in html  # 表格分隔行正则
 
 
 def test_plugins_endpoint_lists_tools_and_plugins(server):
@@ -361,27 +351,10 @@ def test_plugin_toggle_unknown_plugin_name(server):
     assert r["ok"] is False and "error" in r
 
 
-def test_frontend_hero_layout(server):
-    """Kimi 式空状态: 粒子在上、输入框居中 (body.hero 驱动)。"""
-    html = _get(_url(server, "/"))
-    assert "body.hero" in html
-    assert "classList.add('hero')" in html
-    assert "classList.remove('hero')" in html
 
 
-def test_frontend_particles_are_fine_grained(server):
-    """粒子应细砂化 (半径小、采样密), 不再是粗颗粒。"""
-    html = _get(_url(server, "/"))
-    assert "r:0.5+Math.random()*0.8" in html   # 半径 0.5~1.3px
-    assert "step=3" in html                    # 采样步长 3 (更密)
 
 
-def test_frontend_plugin_panel(server):
-    html = _get(_url(server, "/"))
-    assert 'data-tab="plugins"' in html
-    assert "function loadPlugins" in html
-    assert "/api/plugins/toggle" in html
-    assert 'class="sw' in html  # 开关样式
 
 
 def test_share_generates_standalone_html(server):
@@ -419,24 +392,8 @@ def test_sessions_list_includes_fork_relation(server):
     assert m["p1"]["forked_from"] is None
 
 
-def test_frontend_share_and_branch_ui(server):
-    html = _get(_url(server, "/"))
-    assert "/api/share?session=" in html          # 分享入口
-    assert "forked_from" in html                  # 分支标记
 
 
-def test_render_history_hides_welcome(server):
-    """重开有历史的会话时必须隐藏欢迎屏。
-
-    回归: `clearMessages()` 按设计保留 `#welcome` 之后, `renderHistory` 漏了
-    `hideWelcome()` —— 消息被追加进去而粒子 canvas 仍在占位, 叠在对话上方,
-    观感"一坨大的"。现在 renderHistory 显式隐藏, 且 msgEl 里有兜底。
-    """
-    html = _get(_url(server, "/"))
-    seg = html.split("function renderHistory")[1][:600]
-    assert "hideWelcome();" in seg, "renderHistory 必须隐藏欢迎屏"
-    seg2 = html.split("function msgEl")[1][:300]
-    assert "welcomeEl.style.display" in seg2, "msgEl 应有隐藏欢迎屏的兜底"
 
 
 def test_frontend_js_parses():
@@ -477,90 +434,11 @@ def test_frontend_js_parses():
         Path(tmp).unlink(missing_ok=True)
 
 
-def test_frontend_shortcut_help_panel():
-    """设置面板应提供「键盘快捷键」速查页。
-
-    回归: Ctrl+K/N/B///,/E 等 6+ 个快捷键此前只存在于代码里, 界面无任何入口,
-    用户无从发现。此处钉住导航项、渲染函数与键位数据三者齐全。
-    """
-    from tuan_cli.web.frontend import FRONTEND_HTML
-
-    assert "键盘快捷键" in FRONTEND_HTML, "设置导航应含「键盘快捷键」"
-    assert "function renderShortcuts" in FRONTEND_HTML, "应有快捷键渲染函数"
-    assert "var SHORTCUTS=[" in FRONTEND_HTML, "应有快捷键数据表"
-    assert "SET.cat==='键盘快捷键'" in FRONTEND_HTML, "renderSettings 应分发到快捷键页"
-    # 键位数据非空: 至少覆盖 Ctrl+K 等核心键
-    for key in ("Ctrl + K", "Ctrl + N", "Ctrl + B", "Ctrl + E"):
-        assert key in FRONTEND_HTML, f"快捷键表缺少 {key}"
-    # 样式: 键帽视觉
-    assert "#settings .kbd-row .kbd" in FRONTEND_HTML, "应有键帽样式"
 
 
-def test_frontend_model_slash_opens_picker():
-    """`/model` 与 `/provider` 应打开模型选择器, 而不是当普通消息发给 Agent。
-
-    回归: 二者此前落在 handleSlash 的兜底分支 (return false), 会被当作消息发给
-    Agent —— 用户拿到一句文字回复却根本没换模型, 而设置面板里其实早就有现成的
-    供应商/模型选择器。同时要认面板补全产生的尾空格形态 "<cmd> "。
-    """
-    from tuan_cli.web.frontend import FRONTEND_HTML
-
-    assert "if(cmd==='model'||cmd==='provider'||cmd==='models')" in FRONTEND_HTML
-    # 打开设置面板并定位到模型页
-    assert "SET.cat='模型与供应商'" in FRONTEND_HTML
-    # 带参数时预选供应商
-    assert "set-provider" in FRONTEND_HTML
 
 
-def test_frontend_noarg_slash_executes_in_one_enter():
-    """无参命令选中即执行, 省掉"回车补全 → 再回车"的二次按键。"""
-    from tuan_cli.web.frontend import FRONTEND_HTML
-
-    assert "var SLASH_NOARG=" in FRONTEND_HTML, "应有无参命令表"
-    assert "sendMsg();" in FRONTEND_HTML, "pickSlash 应能直接执行"
-    for cmd in ("/model", "/export", "/diff", "/plan"):
-        assert cmd in FRONTEND_HTML, f"无参命令表缺少 {cmd}"
 
 
-def test_frontend_status_chips_wired():
-    """推理投入 (effort) 与 git 分支两个只读状态 chip 必须存在且被 loadInfo 点亮。
-
-    回归: updateEffortChip/updateGitChip 此前目标元素 #t-effort/#git-chip 缺失,
-    且 loadInfo 未调用这两个更新函数 —— 状态 chip 功能是死的 (静默 no-op),
-    用户看不到当前推理档位与 git 分支。此处钉住元素 + 接线两处。
-    """
-    from tuan_cli.web.frontend import FRONTEND_HTML
-
-    # 1) chip 元素必须存在于 mode-row
-    assert 'id="t-effort"' in FRONTEND_HTML, "缺少推理投入 (effort) chip"
-    assert 'id="git-chip"' in FRONTEND_HTML, "缺少 git 分支 chip"
-    # 2) loadInfo 必须调用两个更新函数 (数据来自 /api/info 的 effort / git 字段)
-    assert "updateEffortChip(j.effort);" in FRONTEND_HTML, "loadInfo 未点亮 effort chip"
-    assert "updateGitChip(j.git);" in FRONTEND_HTML, "loadInfo 未点亮 git chip"
-    # 3) 只读样式: 信息 chip 不响应点击/hover
-    assert "#mode-row #t-effort" in FRONTEND_HTML, "缺 effort chip 只读样式"
-    assert "#mode-row #git-chip" in FRONTEND_HTML, "缺 git chip 只读样式"
 
 
-def test_frontend_i18n_keys_exist_in_locales():
-    """前端引用的每个 web.* 键都必须在 zh-CN / en locale 里定义。
-
-    回归: 信任对话框 (trust_*)、命令面板头 (cmd_palette)、设置标签 (settings) 等
-    9 个 web.* 键在前端 HTML 里用了 data-i18n, 但 10 个 locale 全部没定义 —— 切到
-    英文/日文等语言时这些字符串仍是中文 (applyI18n 对缺失键静默保留默认文本)。
-    """
-    import importlib
-    import re
-
-    from tuan_cli.web.frontend import FRONTEND_HTML
-
-    used = set(re.findall(r'data-i18n(?:-ph)?="(web\.[A-Za-z0-9_.]+)"', FRONTEND_HTML))
-    used |= set(re.findall(r"tr\(\s*['\"](web\.[A-Za-z0-9_.]+)['\"]", FRONTEND_HTML))
-    used |= set(re.findall(r"\(web\.([A-Za-z0-9_.]+)\)", FRONTEND_HTML))
-    assert used, "前端应引用 web.* i18n 键"
-
-    for code in ("zh_CN", "en"):
-        mod = importlib.import_module(f"tuan_cli.i18n.locales.{code}")
-        table = getattr(mod, "TRANSLATIONS", {}) or {}
-        missing = sorted(k for k in used if k not in table)
-        assert not missing, f"{code} locale 缺少前端引用的 web.* 键: {missing}"

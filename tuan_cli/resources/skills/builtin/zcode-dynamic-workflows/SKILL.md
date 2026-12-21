@@ -2,10 +2,10 @@
 name: dynamic-workflows
 description: "Use when writing, debugging, or resubmitting a dynamic-workflow script for the CreateWorkflow tool: choosing subagent topology, typing subagent results, fanning out over files or git, gating loops on world.run commands, testing pieces with EvalWorkflowSnippet, planner-reviewer loops, confirming findings before reporting them, report() salvage, the report shape a run returns, publishing artifacts the user opens, leaving typed holes to fill mid-run, and handling a backgrounded run."
 when_to_use: "Only for CreateWorkflow scripts. A single delegation or a few independent lookups belong to the Agent tool instead."
-version: 1
 x-origin: ZCode (智谱AI)
 x-source-path: bundled-skills\skills\dynamic-workflows
 ---
+
 # Writing dynamic workflows
 
 This skill is the whole authoring contract for `CreateWorkflow`. The tool descriptions are
@@ -833,13 +833,13 @@ bet — constants are what an amendment tunes, and every ask whose text mentions
 its cache when you tune it, plus everything downstream:
 
 ```ts
-//  Amending PASS_THRESHOLD (say 96 → 94) rewrites this text, so the resumed run
+// ✗ Amending PASS_THRESHOLD (say 96 → 94) rewrites this text, so the resumed run
 //   misses cache at the first revision and re-pays every ask after it.
 draft = await writer.ask<Draft>(
   `Scored ${review.score}; passing needs ${PASS_THRESHOLD}. Revise: ${JSON.stringify(review.comments)}`,
 );
 
-//  Only replayed upstream values and the fact that the branch was taken; amending
+// ✓ Only replayed upstream values and the fact that the branch was taken; amending
 //   the threshold now moves only where the loop exits, and earlier rounds settle from cache.
 draft = await writer.ask<Draft>(
   `The review did not pass. Address each comment: ${JSON.stringify(review.comments)}`,

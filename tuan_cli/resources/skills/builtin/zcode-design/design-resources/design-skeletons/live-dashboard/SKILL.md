@@ -122,7 +122,7 @@ output ships, not only renders.
    `Live · synced` (green pulse), `Syncing…` (blue), `Stale · <ago>`
    (amber, after `stale_after_seconds`).
 3. **Page header**: a Notion `page-emoji` (a single, semantically
-   relevant emoji — never a generic   ), a `page-title` at 40px
+   relevant emoji — never a generic 🚀 ✨ 🔥), a `page-title` at 40px
    weight 700 letter-spacing -0.01em, a meta row with last-edited-by +
    "Last refreshed <timeAgo>" + the auto-toggle button + the Refresh
    button.

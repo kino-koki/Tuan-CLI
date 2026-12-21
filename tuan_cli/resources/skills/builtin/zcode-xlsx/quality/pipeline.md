@@ -18,7 +18,7 @@ All commands: `python3 "$XLSX_SKILL_DIR/xlsx.py" <command> [arguments]`
 | `chart-verify <file>` | Verify embedded charts have data | Builder (self-check) |
 | `validate <file>` | Structural validation (release gate) | Inspector |
 
->  **`recalc` needs LibreOffice — if it is missing you MUST install it, not substitute it.**
+> 🔴 **`recalc` needs LibreOffice — if it is missing you MUST install it, not substitute it.**
 > Forbidden: skipping recalculation, or handing the workbook to the user's Excel/WPS/Numbers *instead
 > of* installing. A large download is **not** a reason to skip. Required: explain the necessity (it is
 > what actually recalculates the formulas so errors surface), say the package is large, then install
@@ -181,9 +181,9 @@ review_ws.sheet_properties.tabColor = "FFC000"  # amber tab
 
 checks = [
     ["Check", "Expected", "Actual", "Status"],
-    ["Total Revenue", "=SUM(Data!B2:B100)", "=Summary!B10", '=IF(B2=C2," PASS"," FAIL")'],
-    ["Row Count", "=COUNTA(Data!A:A)-1", "=Summary!B3", '=IF(B3=C3," PASS"," FAIL")'],
-    ["Grand Total Match", "=Detail!F50", "=Dashboard!C5", '=IF(B4=C4," PASS"," FAIL")'],
+    ["Total Revenue", "=SUM(Data!B2:B100)", "=Summary!B10", '=IF(B2=C2,"✓ PASS","✗ FAIL")'],
+    ["Row Count", "=COUNTA(Data!A:A)-1", "=Summary!B3", '=IF(B3=C3,"✓ PASS","✗ FAIL")'],
+    ["Grand Total Match", "=Detail!F50", "=Dashboard!C5", '=IF(B4=C4,"✓ PASS","✗ FAIL")'],
 ]
 for i, row in enumerate(checks, 1):
     for j, val in enumerate(row, 1):

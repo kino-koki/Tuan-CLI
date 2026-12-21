@@ -1,6 +1,6 @@
 # 流式 I/O（stream-json）
 
-> 本条目对应 `tuan_cli/stream_json/`（5 文件/1219 行）、`tuan_cli/cli/subcommands/core_runtime.py`。
+> 本条目对应 `tuan_cli/stream_json/`（5 文件/1431 行）、`tuan_cli/cli/subcommands/core_runtime.py`。
 
 ## 是什么
 
