@@ -3,31 +3,41 @@
 
 背景: 当前凭据的 X-OAuth-Scopes 只有 repo, GitHub 服务端对任何含
 `.github/workflows/*` 变更的 tree / commit / ref 一律 404 (GH013),
-`workflow` scope 是硬检查, 仓库规则 bypass 也覆盖不到。因此 CI 的 4 项
-残留红 (mypy x3 / Windows portable subset / numbers gate) 的最后一步是:
+`workflow` scope 是硬检查, 仓库规则 bypass 也覆盖不到。CI 的 4 项残留红
+(mypy x3 / Windows portable subset / numbers gate) 的最后一步是:
 
-  方式 A (推荐, 无需新凭据): 浏览器打开
+  方式 A (无需新凭据): 浏览器打开
     https://github.com/kino-koki/Tuan-CLI/edit/main/.github/workflows/ci.yml
     https://github.com/kino-koki/Tuan-CLI/edit/main/.github/workflows/security-ci.yml
   分别全选替换为 ci-final.yml / security-ci-final.yml 的内容后 commit。
 
-  方式 B (有 workflow scope 的凭据): 在本仓库根目录跑
+  方式 B (换带 workflow scope 的凭据, 一条命令闭合):
+    GH_TOKEN=<带 workflow scope 的 token> python scripts/ci_final_apply.py --apply-remote
+
+  方式 C (有 workflow scope 的凭据 + 本地 git):
     python scripts/ci_final_apply.py --apply-local && git add .github/workflows/ && git commit && git push
 
-本脚本不绕过平台鉴权: `--verify` 只读不写, `--apply-local` 只改本地工作树。
+本脚本不绕过平台鉴权: `--verify` 只读不写, `--apply-local` 只改本地工作树,
+`--apply-remote` 先校验 token 确实带 workflow scope, 缺则明确拒绝且不写任何文件。
 """
 from __future__ import annotations
 
 import argparse
+import base64
+import json
+import os
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = ROOT / "scripts" / "fixes"
 WF = ROOT / ".github" / "workflows"
-RAW = "https://raw.githubusercontent.com/kino-koki/Tuan-CLI/main/.github/workflows/"
+REPO = "kino-koki/Tuan-CLI"
+RAW = f"https://raw.githubusercontent.com/{REPO}/main/.github/workflows/"
+API = f"https://api.github.com/repos/{REPO}"
 
 PAIRS = [
     ("ci.yml", "ci-final.yml", "ci-gates-final.patch"),
@@ -35,28 +45,57 @@ PAIRS = [
 ]
 
 
+def _token() -> str | None:
+    return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+
+
+def _req(url: str, method: str = "GET", payload=None, token: str | None = None):
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "tuan-ci-final-apply"}
+    if token:
+        headers["Authorization"] = "token " + token
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=45) as r:
+        return r.status, dict(r.headers), json.load(r)
+
+
 def cloud(name: str) -> str | None:
+    """读云端 workflow: raw 三次重试, 仍失败则回退 Contents API (可带只读 token)。"""
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(RAW + name, timeout=30) as r:
+                return r.read().decode("utf-8")
+        except Exception as exc:
+            if attempt == 2:
+                print(f"  [WARN] raw 三次均超时 ({exc}); 改用 API")
     try:
-        with urllib.request.urlopen(RAW + name, timeout=30) as r:
-            return r.read().decode("utf-8")
+        st, _, d = _req(API + "/contents/.github/workflows/" + name + "?ref=main",
+                        token=_token())
+        return base64.b64decode(d["content"]).decode("utf-8")
     except Exception as exc:
-        print(f"  [WARN] 读取云端 {name} 失败: {exc}")
+        print(f"  [WARN] API 回退也失败: {exc}")
         return None
 
 
 def verify() -> int:
-    ok = True
+    patch_ok = True
+    applied_all = True
     for wf, final, patch in PAIRS:
         cur = cloud(wf)
         tgt = (FIX / final).read_text(encoding="utf-8")
         if cur is None:
             print(f"  [SKIP] {wf}: 云端不可读")
+            applied_all = False
             continue
         applied = cur == tgt
         print(f"  [{'OK' if applied else 'PENDING'}] {wf}: "
               f"{'已应用 final 版' if applied else '仍为旧版, 需应用补丁'}")
+        if not applied:
+            applied_all = False
         # 补丁相对云端版必须可应用 (在临时树里做, 不动工作树)
-        import tempfile, shutil
+        import tempfile
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / ".github" / "workflows"
             p.mkdir(parents=True)
@@ -65,13 +104,13 @@ def verify() -> int:
                                cwd=d, capture_output=True, text=True)
             print(f"  [{'OK' if r.returncode == 0 else 'FAIL'}] {patch} 相对云端可应用")
             if r.returncode != 0:
-                ok = False
-        if not applied:
-            ok = True  # PENDING 是已知边界, 不是脚本失败
-    print("\n结论:", "CI 已闭合" if ok and all(
-        cloud(w) == (FIX / f).read_text(encoding="utf-8") for w, f, _ in PAIRS)
-        else "CI 补丁待应用 (remote_apply_required=true), 见文件头两种方式")
-    return 0
+                patch_ok = False
+    if applied_all and patch_ok:
+        print("\n结论: CI 已闭合 (final 版已在云端, 补丁可应用)")
+    else:
+        print("\n结论: CI 补丁待应用 (remote_apply_required=true); "
+              "补丁可应用=" + str(patch_ok) + "; 见文件头三种方式")
+    return 0 if patch_ok else 1
 
 
 def apply_local() -> int:
@@ -83,9 +122,58 @@ def apply_local() -> int:
     return 0
 
 
+def apply_remote() -> int:
+    """带 workflow scope 的凭据经 Contents API 逐字写入两个 workflow 文件。"""
+    tok = _token()
+    if not tok:
+        print("[FAIL] 需 GH_TOKEN 或 GITHUB_TOKEN 环境变量 (带 workflow scope)", file=sys.stderr)
+        return 2
+    try:
+        st, hdrs, _ = _req(API, token=tok)
+        scopes = (hdrs.get("X-OAuth-Scopes") or "").split(", ")
+    except urllib.error.HTTPError as e:
+        print(f"[FAIL] 凭据校验失败: HTTP {e.code}", file=sys.stderr)
+        return 2
+    print("  X-OAuth-Scopes:", hdrs.get("X-OAuth-Scopes") or "(空)")
+    if "workflow" not in scopes:
+        print("[FAIL] 该凭据缺 workflow scope; GitHub 服务端仍会 GH013 拒绝。"
+              "请生成带 workflow scope 的新 token 后重试。未写入任何文件。", file=sys.stderr)
+        return 2
+    rc = 0
+    for wf, final, _ in PAIRS:
+        txt = (FIX / final).read_text(encoding="utf-8")
+        try:
+            _, _, old = _req(API + "/contents/.github/workflows/" + wf + "?ref=main", token=tok)
+            sha = old.get("sha")
+        except urllib.error.HTTPError as e:
+            print(f"  [FAIL] 读取 {wf} 失败 HTTP {e.code}")
+            rc = 1
+            continue
+        payload = {"message": "fix(ci): " + wf + " 应用 final 版门禁",
+                   "content": base64.b64encode(txt.encode("utf-8")).decode("ascii"),
+                   "branch": "main"}
+        if sha:
+            payload["sha"] = sha
+        try:
+            s, _, d = _req(API + "/contents/.github/workflows/" + wf, "PUT", payload, tok)
+            print(f"  ✅ {wf}: HTTP {s}, commit {str(d.get('commit', {}).get('sha',''))[:8]}")
+        except urllib.error.HTTPError as e:
+            print(f"  ❌ {wf}: HTTP {e.code} {e.read().decode()[:200]}")
+            rc = 1
+    print("\n完成: 全部写入后重跑 --verify 应显示 'CI 已闭合'。" if rc == 0
+          else "\n部分失败, 见上方状态码。")
+    return rc
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--verify", action="store_true")
-    ap.add_argument("--apply-local", action="store_true")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--verify", action="store_true")
+    g.add_argument("--apply-local", action="store_true")
+    g.add_argument("--apply-remote", action="store_true")
     a = ap.parse_args()
-    sys.exit(apply_local() if a.apply_local else verify())
+    if a.apply_local:
+        sys.exit(apply_local())
+    if a.apply_remote:
+        sys.exit(apply_remote())
+    sys.exit(verify())
