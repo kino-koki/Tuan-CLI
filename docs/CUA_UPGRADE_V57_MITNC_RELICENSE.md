@@ -47,6 +47,29 @@ pyproject 回退、SBOM 漂移、语种头部回退、主 README 回退、第三
 **边界**：只改根目录 LICENSE 不构成对第三方材料权利的法律判断；若某仓库含上游
 代码/模型权重，其原有许可声明与第三方权利仍需按各文件实际情况处理。
 
+### 4.1 Apache-2.0 上游权重的清理（用户后续明确「可以直接删掉，那些不需要」）
+
+换证后这 4 个仓库仍带着 **Apache-2.0 上游模型权重**，与 MITNC-1.0 的
+Section 2 flow-down 直接冲突。用 Git Data API 做**一次原子提交**删除整个路径集
+（`create tree` 以 `base_tree` + `sha:null` 删除项 → `create commit` →
+`update ref`），不用 250 次逐文件 DELETE：
+
+| 仓库 | 删除权重文件 | 约体积 | 新 commit |
+|---|---|---|---|
+| `MiniCPM5-1B` | 22 (`model_part_*`) | 2.16 GB | `a828f482` |
+| `MiniCPM-V-4.7-1B` | 32 (`vpart_*`) | 3.11 GB | `ddb182d7` |
+| `MiniCPM5-1B-TS2SC` | 84 (`teacher_shards/` · `weights_v10/` · `weights/` · `identity_*.npz`) | 2.44 GB | `46e9a9fb` |
+| `TS2SC-VL-1B` | 112 (`shard-*.safetensors` · `dc_bias.safetensors`) | 2.29 GB | `b2159c3c` |
+
+合计 **250 个文件 / 约 10.0 GB** 从当前 tree 移除，逐仓复核 `still_present=0`。
+`Qwen3-1.7B-Instruct` 当前 tree 只有 `.gitignore` + `LICENSE`（权重已不在 HEAD），
+无需操作。刻意**保留**：所有 README/NOTICE/清单/`reassemble.py`/`MANIFEST.json`
+等代码与文档，以及 `NOTICE` 里「上游模型许可另阅」的第三方权利事实 —— 删的是
+权重本体，不是归属声明。
+
+**边界**：只改当前 tree 的最新提交，git 历史中的 blob 仍可恢复；这是移除再分发
+内容，不是对历史做法律改写。
+
 ## 5. 验收
 
 - `check_license_posture.py` 绿；`check_licenses_sbom.py` 绿（86 包 / 85 pin 全覆盖）；
