@@ -107,7 +107,9 @@ def test_check_includes_hook_and_ab_fields(gate):
     assert r["hook_completeness"]["ok"] is True
     assert r["ab_proof"] is True
     assert r["ab_inconclusive"] is False
-    assert r["subprocess_exits"] == 207
+    # 出口数随代码推进; 只锁"至少 207 处且全覆盖", 不锁死历史快照数
+    # (与 tests/test_child_guard_hook.py 同口径)。
+    assert r["subprocess_exits"] >= 207
 
 
 def test_no_runtime_is_labeled_inconclusive(gate):

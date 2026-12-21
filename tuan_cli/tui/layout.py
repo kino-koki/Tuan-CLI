@@ -109,6 +109,8 @@ class LayoutMixin:
             rows = self._input_preferred_height() + 1  # 输入 + footer
             if getattr(self, "_help_open", False):
                 rows += self._help_overlay_rows()  # type: ignore[attr-defined]
+            if getattr(self, "_mm_open", False) and getattr(self, "_mm_items", None):
+                rows += self._slash_menu_rows()
             if getattr(self, "_slash_open", False) and getattr(self, "_slash_items", None):
                 rows += self._slash_menu_rows()
             if getattr(self, "_mention_open", False) and getattr(self, "_mention_items", None):

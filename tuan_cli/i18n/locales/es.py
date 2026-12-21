@@ -1,6 +1,28 @@
 """Configuración regional en español."""
 
 TRANSLATIONS = {
+    "menu.title": 'Tuan · Comandos por módulo',
+    "menu.badge.tuan_only": 'Solo Tuan',
+    "menu.module.session": 'Sesión',
+    "menu.module.session.desc": 'Nueva/reanudar/ramificar/compactar',
+    "menu.module.model": 'Modelo y proveedor',
+    "menu.module.model.desc": 'Intercambio en caliente, sin conexión, esfuerzo',
+    "menu.module.safety": 'Seguridad y reversión',
+    "menu.module.safety.desc": 'Vista previa de alcance, líneas rojas, /undo, sandbox',
+    "menu.module.cua": 'Computer Use',
+    "menu.module.cua.desc": 'Control de escritorio, visión/voz, web y alcance',
+    "menu.module.build": 'Construir y revisar',
+    "menu.module.build.desc": 'Plan, código, revisión, flujos',
+    "menu.module.collab": 'Colaboración',
+    "menu.module.collab.desc": 'Swarm/subagentes/equipo/worktree',
+    "menu.module.memory": 'Memoria y herramientas',
+    "menu.module.memory.desc": 'Memoria, skills, MCP, herramientas',
+    "menu.module.observe": 'Observar y diagnosticar',
+    "menu.module.observe.desc": 'Estado, estadísticas, coste, registros, doctor',
+    "menu.module.extend": 'Extensión y ajustes',
+    "menu.module.extend.desc": 'Tema, idioma, plugins, objetivos, fondo',
+    "menu.module.other": 'Otros',
+    "menu.module.other.desc": 'Comandos sin clasificar',
     # ---- Banner / consejos
     "banner.welcome": "¡Bienvenido a Tuan-CLI!",
     "banner.help_hint": "Envía /help para ver la ayuda.",

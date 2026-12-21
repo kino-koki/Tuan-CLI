@@ -1,6 +1,29 @@
 """繁體中文 (台灣用語習慣)。"""
 
 TRANSLATIONS = {
+    # ---- 分模块一级菜单 (v46 补齐; 与其他语言包同一键集)
+    "menu.title": "Tuan · 命令一覽(分模組)",
+    "menu.badge.tuan_only": "Tuan 獨有",
+    "menu.module.session": "會話",
+    "menu.module.session.desc": "新建/恢復/分支/壓縮會話",
+    "menu.module.model": "模型與供應商",
+    "menu.module.model.desc": "模型熱切換/供應商/離線/推理投入",
+    "menu.module.safety": "安全與回滾",
+    "menu.module.safety.desc": "影響半徑預覽、硬紅線、/undo、沙箱",
+    "menu.module.cua": "Computer Use",
+    "menu.module.cua.desc": "桌面控制、視覺/語音、web 與 reach",
+    "menu.module.build": "構建與評審",
+    "menu.module.build.desc": "計畫、程式碼、評審、工作流程",
+    "menu.module.collab": "協作",
+    "menu.module.collab.desc": "Swarm/子代理/團隊/worktree",
+    "menu.module.memory": "記憶與工具",
+    "menu.module.memory.desc": "記憶、技能、MCP、工具",
+    "menu.module.observe": "觀測與診斷",
+    "menu.module.observe.desc": "狀態、統計、成本、日誌、doctor",
+    "menu.module.extend": "擴充與設定",
+    "menu.module.extend.desc": "主題、語言、外掛、目標、背景",
+    "menu.module.other": "其他",
+    "menu.module.other.desc": "未歸類命令",
     # ---- 橫幅 / 提示區
     "banner.welcome": "歡迎使用青小團 · Tuan-CLI!",
     "banner.help_hint": "輸入 /help 查看說明。",

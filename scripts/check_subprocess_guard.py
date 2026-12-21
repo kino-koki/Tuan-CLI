@@ -91,6 +91,9 @@ LOWLEVEL_ALLOWLIST: list[tuple[str, int, str, str, str]] = [
      "探针 exec 固定路径, 不接受外部输入"),
     ("guard/wrap.py", 99, "os.execv", "ISOLATION_IMPL",
      "guard 包装器 exec 自身, argv 由上层守卫构造"),
+    ("whole_process_sandbox.py", 293, "os.execvp", "ISOLATION_IMPL",
+     "整进程 OS 边界: 用平台自带包装器 exec 自身解释器, 进程被替换而非拉起子进程; "
+     "包装器 argv 由 build_wrapper 构造, 不接受外部命令串"),
     # 该文件另有 103 / 118 两处 os.execv, 由本条同一锚点覆盖。
     ("tools/computer_use.py", 564, "user32.ShellExecuteW", "KNOWN_RESIDUAL",
      "Windows 打开 URL/文件的 ShellExecuteW: 由 GUI 层用户显式动作触发, "

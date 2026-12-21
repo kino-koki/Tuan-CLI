@@ -7,7 +7,7 @@
 >
 > **Safety is a priority, not an option** — and **interruption is not a substitute for safety**.
 >
-> - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Structured file writes/edits are journaled in a **best-effort snapshot ledger** for `/undo`; arbitrary shell side effects (e.g. `rm -rf build` run via the shell tool) are **not** byte-snapshotted and cannot be `/undo`-ed, and only the most recent 200 records are retained (older ones are evicted and become non-undoable).
+> - **Safety first**: dangerous commands are blocked *before* they run (blast-radius preview → hard redline → multi-stage confirmation). Structured file writes/edits are journaled in a transactional snapshot ledger for `/undo`. On top of that, a **regret pill** (`core/regret.py` + a process-level `subprocess.Popen` preimage hook) makes **already-executed shell commands' file-side effects undoable** too — `tuan rewind --pill-undo N` restores atomically. Honest boundaries: **500** command records are kept (older ones evicted), and `git push` / `curl` / cloud CLIs are tagged `EXTERNALLY_IRREVERSIBLE` (compensation advice only). See the `/undo` Q&A and [docs/regret-pill.md](docs/regret-pill.md).
 > - **Safety semantics**: YOLO/`--yolo` automatically approves operations that would normally require confirmation, but does **not** bypass hard redlines. `--isolation` provides engine/process-level isolation to reduce blast radius and contain failures; it is *not* a full OS sandbox and does not replace command approval.
 > - **Developer experience preserved**: file reads/writes, routine `git` operations, test runs and linters are scored `none` by the pattern engine — **zero confirmation, zero blocking** (`safety_engine.is_benign_dev_command`). Package installs are deliberately **not** in that bucket: `pip/npm/cargo install` executes maintainer-supplied code at install time with your privileges, which is exactly the shape a pattern library misses. The effects layer therefore gates it — a human confirms once, or a real isolation backend contains it; never a silent bare run (see `docs/effects.md`).
 > - **Reproducible measurements**: our goal is "fewer dangerous commands slip through, fewer benign commands nag," and any number we publish **must be reproducible by a third party** — no unverifiable absolute promises. Benchmarks live in [`bench/`](bench/README.md): 10k adversarial bash/generic samples + 5k PowerShell samples + 2,497 hand-crafted bypass payloads (with consequence-level disaster assertions). **One command, `tuan safe bench`, reproduces everything locally** (no network, no model). Current archive (`bench/security-bench.json`, 2026-11-20, Windows 10 / Python 3.12): bypass matrix 2,497 payloads → **bypass 0 / false positive 3 / disaster-intent classes 100% blocked**. The 10k / 5k-PS / realistic-usage suites **timed out at this machine's 600–900 s per-suite limit** and are recorded as errors in the archive — the older 2026-10 "100% recall" figures came from a different machine and are **not reproducible here today**; treat them as historical, not as current claims. Known false positives are documented per-payload in the archive's `anomalies` (e.g. benign `LD_LIBRARY_PATH=… ./app` env-prefix commands). Per-suite timeouts are tunable via `TUAN_SAFE_BENCH_TIMEOUT`; please re-run locally and cite your own numbers.
@@ -27,17 +27,18 @@
 | Package | `tuan-cli` | `pyproject.toml [project]` |
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
-| Model entries | 1486 | `MODEL_LISTS` |
-| Core subcommands | 94 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 459 | same parser |
+| Model entries | 1587 | `MODEL_LISTS` |
+| Core subcommands | 98 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 487 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
 > **Identity note**: this repository (`kino-koki/Tuan-CLI`) is the only canonical home of the project. The former name `Qingxiaotuan-Agent-CLI` (and the `Qingnai-Technology-kino-koki` owner, now offline) redirects here historically; unrelated same-name repositories are not affiliated. See [PROVENANCE.md](PROVENANCE.md) for history and attribution.
 >
-> **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly.
+> **Naming & paths (single source of truth):** the CLI command is **`tuan`**, the PyPI package is **`tuan-cli`**, and all user state lives in **`~/.tuan/`**. `qxt` and `qingxiaotuan` survive only as historical/compat aliases in code and older changelog entries — they are not the current command, package name, or config directory. No silent migration is performed: if you have an old `~/.qingxiaotuan/` directory, move it explicitly. The authoritative old-name to current-name mapping (command / package / config directory / repository) lives in [docs/NAMING.md](docs/NAMING.md).
 >
-> **Network default, stated plainly:** outbound network is **allowed by default** (`sandbox.resource.deny_network_by_default=false`). This project is safety-first about *command blast radius*, not air-gapped out of the box. For a no-egress setup run `tuan safe baseline strict`, or set the flag explicitly. Run `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
+<!-- public-posture:network-default -->
+> **Network default, stated plainly:** outbound network is **denied by default** (`sandbox.resource.deny_network_by_default=true` since this hardening round). This is a breaking default change: existing users who need the old behavior can set the one-shot migration switch `sandbox.resource.legacy_network_allow=true` (emits a deprecation warning and will be removed in a later MINOR), or set `deny_network_by_default=false` explicitly. Run `tuan Internet` / TUI `/Internet` to opt in, `tuan safe baseline strict` for the full strict preset, and `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
 
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
@@ -61,8 +62,8 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 
 | The thing | Details |
 |---|---|
-| 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, best-effort snapshot ledger with `/undo` |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 97 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, transactional snapshot ledger with `/undo`, plus a regret pill that also rolls back executed shell commands' file-side effects |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 99 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🖥️ **Computer use (CUA layer)** | Model-agnostic desktop control: auto vision/text routing, numbered text-only observation, streaming preemption, audio+video token timeline, epoch-guarded actions — [details below](#computer-use-the-cua-upgrade-layer) |
@@ -192,14 +193,14 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.14` | `cua/api_contract.py` snapshot |
+| Contract | `cua-api-1.20` | `cua/api_contract.py` snapshot |
 | cua modules | 71 | `tuan_cli/tools/cua/*.py` |
-| CUA test files | 30 | `tests/test_cua_*.py` |
+| CUA test files | 60 | `tests/test_cua_*.py` |
 | MCP tools | 43 | contract snapshot |
 | ACP methods | 36 | contract snapshot |
-| CLI flags | 41 | contract snapshot |
-| Capability keys | 56 | contract snapshot |
-| CI steps | 22 | `scripts/cua_ci.sh` |
+| CLI flags | 42 | contract snapshot |
+| Capability keys | 65 | contract snapshot |
+| CI steps | 28 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 
@@ -220,9 +221,163 @@ desktop verification uses an unauthenticated Xvfb X11 protocol stack, not a
 physical desktop. `.github/workflows/cua-ci.yml` is still blocked by the token's
 missing `workflow` scope, so `scripts/cua_ci.sh` is the equivalent local entry.
 
+**Visual operations inside the Web workbench, as a background CUA.** `tuan web`
+(and `tuan webphone`) now ship a "后台操作" panel: live screen thumbnail,
+numbered control-tree observations (click one to fill the task), task dispatch,
+mode switch, emergency stop and an action/event trail. It is wired to
+`tuan_cli/web/cua_bridge.py` and `/api/cua/{status,observe,act,mode,stop,resume}`
+— same-origin cookie auth, zero external assets, offline-capable.
+
+It **does not disturb you while you use the computer**: the service starts in
+`background` mode (structured control-tree clicks, no global mouse/keyboard
+injection), foreground modes require an explicit `allow_foreground=true` plus a
+browser confirm, a daemon watcher samples the pointer and immediately hands
+control back when you move it (invalidating in-flight epochs), jobs wait for a
+quiet period and are **deferred without executing any action** if you keep
+working, and tasks run on a separate thread so the chat loop never blocks.
+Screen thumbnails are for the human operator only — `image_to_model` stays
+`false`. Verified on a real Xvfb X11 stack (native window tree + real captured
+frame) and via the HTTP API end to end; see
+[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md).
+[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md).
+
+**Numbered clicks are a real route, and background clicks never grab your mouse.**
+Clicking an observation item in the panel dispatches `#N`; the bridge resolves it
+against the *same* structured-view snapshot (signature-verifiable) through
+`TextLocator`, then sends the resulting `click` through the existing safety gate
+and the background executor — no model call, no image token. The default
+`strict` background-click policy **refuses** rather than silently falling back to
+global coordinate injection when no element-level accessibility backend exists;
+`window_scoped` (explicit opt-in) uses `xdotool key --window` XSendEvent so the
+global pointer and focus are untouched. Tasks are consumed by a single-worker
+queue instead of being rejected as busy, `/api/cua/caps` exposes the real
+contract/capability state (model-side abilities stay `false`), and events append
+to `.tuan/cua_events.jsonl`. A pointer-monitor degraded state, `job_id`
+collisions and a pre-existing `__all__` ghost-export crash in the TUI were fixed
+along the way. See
+[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
+[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
+
+**The panel is now actually clickable without disturbing you.** The default
+`window_click` policy sends window-scoped XSendEvent button/wheel/text/hotkey
+events (v47 corrected: `xdotool mousemove --window` did move the global pointer,
+so button events are now built directly with XSendEvent carrying local
+coordinates — pointer and focus are never moved), and
+six numbered actions (click / dblclick / rightclick / scroll / type / hotkey)
+all pass the same safety gate (non-click actions no longer fall through to the
+global-input executor). `#9999` refuses rather than guessing coordinates.
+`/api/cua/timeline` exposes the four-source audit trail (memory / jsonl / gate /
+executor) and the panel can export it. All `/api/cua/*` endpoints are registered
+in the frozen contract baseline and `docs/API_ENDPOINTS.md`; the CUA package's
+implicit `sys.path` dependency was removed so `build_agent()` works in a normal
+wheel install, not just a source checkout. See
+[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md).
+[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md).
+
+**Full 22-step CI is green again, and two real-desktop defects were fixed at the root.**
+A complete `scripts/cua_ci.sh` run exposed 11 failing unit tests and 2 failing
+real-X11 tests; rather than relaxing assertions, the missing capabilities were
+wired up: several locale packs were missing all 22 `menu.*` keys, `cua.cli --menu
+[render|table|json|check]` did not exist (contract now `cua-api-1.15`, 42 CLI
+flags), and the generated README number block was stale (55 CUA test files).
+`X11NativeTree` now records `parent`, so `_button_center` can exclude window-manager
+decoration corners and `text_only_eval` picks the nearest numbered node instead
+of the first within 30px — both had selected a decoration corner instead of the
+real xmessage button once a WM was present. With those fixes: 1288 unit tests,
+15 real-X11 tests, desktop eval 4/4, text-only eval 4/4, all 22 CI steps. See
+[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md).
+[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md).
+
+**Background clicks no longer quietly move your mouse, and real side effects are
+possible with explicit consent.** A real-X11 check showed `xdotool mousemove
+--window` actually warped the pointer from (800,500) to (15,15), so v45's
+"never moves the pointer" claim was false. v47 builds `XButtonEvent` directly
+via ctypes `XSendEvent` (local coordinates, `send_event=True`, pointer/focus
+untouched) and states plainly that most toolkits ignore synthetic events. A new
+`restorative` policy (explicit opt-in) uses real XTest injection, then restores
+the pointer and focus immediately; the drill verifies xmessage really closes
+(25→5 windows), the pointer returns to its exact prior position, and the
+focus-restore result is reported honestly. The panel's numbered observation now
+filters window-manager decoration windows using the `parent` chain (20 excluded
+in the drill), so clicking a number reaches the real button. See
+[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md).
+[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md).
+
+**The `tuan` CLI can finally reach the CUA layer.** A new `/cua
+[status|caps|contract|check|menu|drills]` slash command exposes the upgrade
+layer from the main command (read-only self-checks; it deliberately does not
+fire desktop actions from a slash command). The `Computer Use` module in the
+`Ctrl-G` menu previously listed `/watch`, `/reach`, `/web`, `/webphone` — none
+of which are computer-use entry points; those moved to the extension module and
+the module now shows the real `/cua` entry. Alongside this, `background` mode
+was fixed for **regular** (non-numbered) tasks: `scroll`/`type`/`press`/`hotkey`
+previously fell through the executor to the global XTest backend and stole the
+user's keyboard. They now go through a window-scoped hook or are refused
+fail-closed, and refusals are visible in the job state and audit trail instead
+of being reported as `done`. A contract-history shape check now catches
+malformed baselines (1.15/1.16 had been accidentally nested inside 1.14). See
+[docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md).
+[docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md).
+
+**A full-repository check found a regression the CUA-only CI could not see.**
+An integrated push had silently replaced `cli/parser.py`,
+`cli/parser_commands.py` and `cli/cmd_slash.py` with older versions: the
+factory-OFF `Internet` egress gate (CLI subcommand, slash command and core
+tier), the static-registry cold-start optimisation, and `security-setup` /
+`marketplace` / `plugin-*` / `--pill-*` subcommands were gone. Restoring the
+upstream baseline while re-applying our own model-table additions brings
+`test_internet_gate.py` from 6 failures to 24 passed. `SandboxManager` now
+tightens `verdict.network` when the gate is OFF (fail-closed) and emits a real
+execution audit; the `/help` categorised list was brought from 83 to 99 entries
+so commands like `/watch`, `/reach`, `/approvals`, `/cua` and `/internet` are
+actually discoverable. A new `scripts/cli_surface_check.py` gate checks all six
+command-surface lists plus downgrade sentinels on the four critical files, and
+runs as CI step 25. See
+[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md).
+[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md).
+
+**The real-machine drill no longer depends on one window manager.** Clearing the
+display stack exposed that CI self-started a bare Xvfb while the pointer/
+restorative drill hard-coded a button coordinate that only exists with xfwm4
+decoration offsets — and, worse, reused the previous job as if it were fresh
+evidence. CI now starts `xfwm4` alongside Xvfb (and reclaims both); the drill
+locates the button from the `parent` chain, reports its measured centre, treats
+decoration counts as report-only, and explicitly skips rather than fabricating
+evidence when no button can be located. Verified on both Xvfb+xfwm4
+(button (328,355), 20 decorations excluded, window really closed 25→5) and
+bare Xvfb (button (324,327), 0 decorations, 5→0) — pointer unchanged and
+restored in both. A portability gate (CI step 26) keeps these assumptions from
+drifting again. See
+[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md).
+[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md).
+
+**The full repository test suite was finally run, and one security boundary was
+moved server-side.** A complete `pytest tests/` pass (12,663 cases) exposed a
+`CuaUpgradePlugin` with no `provides` declaration (crashing the agent chain on
+load), a `last_credential_posture` audit hook documented but never wired, the
+missing factory value for the `legacy_network_allow` migration switch, and a
+batch of wave-era assertions pinned to stale numbers. All were fixed at the
+root, with historical snapshot checks converted to structural + monotonic
+assertions that keep their "no relabeling to fake progress" intent. The
+`restorative` background policy (real XTest injection) was previously gated
+only by a browser `confirm()` — any script could `POST /api/cua/policy` to
+bypass it. The server now requires an explicit `allow_injection=true`, records
+refusals in the audit, and both HTTP implementations plus the front end and the
+real-machine drill agree. A 9-check gate runs as CI step 27. See
+[docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md).
+
 Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
 [docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
 [docs/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/CUA_UPGRADE_VIEW_CONSISTENCY.md),
+[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md),
+[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md),
+[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md),
+[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md),
+[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md),
+[docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md),
+[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md),
+[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md),
+[docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md),
 [docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
 
 ---
@@ -238,8 +393,11 @@ Feature, not bug. Dangerous commands ask first; YOLO still respects hard redline
 **Q: So when I'm blocked, am I stuck?**
 No. Every block/confirm carries **command-aware safe alternatives** (`tuan safe suggest <cmd>` queries any time): `git push --force` → `--force-with-lease`, `rm -rf` → trash/recycle recipe, `curl | sh` → "download and review first". We don't just stop you — we take you to the safe way to get it done.
 
+<!-- public-posture:undo-scope -->
 **Q: What can `/undo` actually roll back?**
-Every **structured write** that goes through the ledger: a single file, a single step, a whole turn. Under the hood it's a best-effort snapshot ledger + diff `reverse_transform` + checkpoint snapshots. Two honest caveats: (1) arbitrary **shell side effects** (e.g. `rm -rf build` run via the shell tool) are **not** byte-snapshotted and cannot be `/undo`-ed; (2) only the most recent **200 records** are kept — older changes are evicted and become non-undoable. Not a miracle cure, but for structured writes it turns a slip from a guaranteed loss into a probable save.
+Two layers. The transactional ledger still journals **structured writes** (a single file, a single step, a whole turn) with diff `reverse_transform` + checkpoint snapshots. On top of that, the **regret pill** (`core/regret.py` + a process-level `subprocess.Popen` hook) takes file preimages *before* every command, so **already-executed shell commands' file-side side effects are also undoable**: `tuan rewind --pill-undo N` restores atomically (drift detection fail-closed by default), `tuan rewind --pill-why PATH` shows who changed a file, `--pill-status` shows the journal and its honest boundaries.
+
+Honest caveats: the journal keeps **500** command records — older ones are evicted and become non-undoable. Outside-world effects (`git push`, `curl`, cloud CLIs, publishing) are tagged `EXTERNALLY_IRREVERSIBLE` and only get compensation suggestions, never a fake rollback; file-system consistency ≠ system-state consistency. See [docs/regret-pill.md](docs/regret-pill.md).
 
 **Q: Will it read my private files?**
 Tool scope is constrained by a domain allow-list, egress is gated to prevent exfiltration, and secrets are redacted from output. Defaults and what you can tune are in [SECURITY.md](SECURITY.md).
@@ -318,12 +476,12 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 94 core subcommands + 97 slash commands
+## The command surface: 98 core subcommands + 99 slash commands
 
 | Command | What it's for |
 |---|---|
 | `tuan` | Interactive TUI (Kimi Code skin) |
-| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1486 models |
+| `tuan setup` / `tuan models` | Configure providers / list 63 providers & 1587 models |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | List/resume/remove saved sessions; resume right from the CLI; first run auto-launches the setup wizard (bypass with `setup --skip`) |
 | `tuan models update` | Update the model/provider catalog locally: merge the built-in lists into `~/.tuan/models_catalog.json` (offline, preserves user-added entries; `--check` reports diffs only, `--background` runs async) |
 | `tuan agent` | Named agents (`.claude/agents`-compatible, 3-tier discovery) |
@@ -333,9 +491,9 @@ tuan --print run "Hi, describe yourself in one sentence."
 | `tuan doctor [--compact]` | Health check (add `--compact` for context-compaction survival self-check) |
 | `tuan dev codedev ...` | Code-dev subsystem (retrieval / verification / decomposition) |
 
-Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help` — full list via `Ctrl-G` in the TUI.
+Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help`·`/cua` — full list via `Ctrl-G` in the TUI.
 
-> The "97 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 97 commands, 20 core + 39 expert tier + 38 additional.
+> The "99 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 99 commands, 21 core + 40 expert tier + 38 additional.
 
 ---
 

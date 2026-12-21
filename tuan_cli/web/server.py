@@ -768,6 +768,19 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/screenshot":
             self._json(200, self._owner.take_screenshot())
             return
+        # ===== v43: 可视操作 / 后台 CUA (GET) =====
+        if path == "/api/cua/status":
+            self._json(200, self._owner.cua.status())
+            return
+        if path == "/api/cua/observe":
+            self._json(200, self._owner.cua.observe())
+            return
+        if path == "/api/cua/caps":
+            self._json(200, self._owner.cua.caps())
+            return
+        if path == "/api/cua/timeline":
+            self._json(200, self._owner.cua.timeline())
+            return
         if path == "/api/auth/status":
             # GitHub 登录状态: 从 Cookie 解析。未配置 client_id 时返回 auth_optional。
             self._json(200, {"ok": True, **self._owner._auth_status(self)})
@@ -1007,6 +1020,30 @@ class _WebHandler(BaseHTTPRequestHandler):
             if not self._origin_allowed():
                 self._json(403, {"ok": False, "error": "跨源请求已被拒绝"})
                 return
+        # ===== v43: 可视操作 / 后台 CUA (POST) =====
+        if path in ("/api/cua/act", "/api/cua/mode", "/api/cua/stop",
+                    "/api/cua/resume", "/api/cua/policy"):
+            body = self._read_body()
+            cua = self._owner.cua
+            if path == "/api/cua/act":
+                task = str((body or {}).get("task", "")).strip()
+                if not task:
+                    self._json(400, {"ok": False, "error": "task 不能为空"})
+                    return
+                self._json(200, cua.act(task))
+            elif path == "/api/cua/mode":
+                mode = str((body or {}).get("mode", ""))
+                fg = bool((body or {}).get("allow_foreground", False))
+                self._json(200, cua.set_mode(mode, allow_foreground=fg))
+            elif path == "/api/cua/policy":
+                self._json(200, cua.set_policy(
+                    str((body or {}).get("policy", "")),
+                    allow_injection=bool((body or {}).get("allow_injection", False))))
+            elif path == "/api/cua/stop":
+                self._json(200, cua.stop())
+            elif path == "/api/cua/resume":
+                self._json(200, cua.resume())
+            return
         # ============== 自研媒体引擎 (POST, 真提交) ==============
         if path == "/api/mediaengine/submit":
             body = self._read_body()
@@ -1953,6 +1990,9 @@ class WebServer(_TeamMixin, _MediaMixin, _ExtMixin):
         self._approval_lock = threading.Lock()
         self.load_sessions()
         self.load_settings()
+        # v43: Web 可视操作 / 后台 CUA 服务 (惰性构建, 默认 background 不抢鼠标)。
+        from .cua_bridge import BackgroundCuaService
+        self.cua = BackgroundCuaService(workspace)
 
     # ---------------- 审批票据 (审计 P0-04) ----------------
     def issue_approval_ticket(self, command: str) -> str:

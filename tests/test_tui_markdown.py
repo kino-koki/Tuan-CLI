@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """TUI Markdown / 代码语法高亮渲染回归测试。"""
 from __future__ import annotations
 
@@ -102,7 +102,9 @@ class TestArgCompletion:
         tui = _tui()
         cands = tui._arg_completions("model", "")
         assert len(cands) > 50  # 全量模型 ID (各供应商 MODEL_LISTS 并集)
-        assert "deepseek-chat" in cands
+        # v53: deepseek-chat 已于 2026-07-24 退役; 从对账模块的单一真源取替代名。
+        from tuan_cli.models.model_refresh import RETIRED_MODELS
+        assert RETIRED_MODELS["deepseek-chat"]["replacement"] in cands
 
 
 class TestSlashArgMode:

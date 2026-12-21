@@ -44,10 +44,8 @@
 
 ## 安全默认值（避免认知落差）
 
-- `sandbox.resource.deny_network_by_default` **出厂为 `true`**：默认**拒绝出网**。
-  这是破坏性默认变更；旧行为可用一次性迁移开关
-  `sandbox.resource.legacy_network_allow=true`（带弃用警告，后续 MINOR 移除）
-  或显式设 `deny_network_by_default=false`。完整严格预设用 `tuan safe baseline strict`。
+- `sandbox.resource.deny_network_by_default` **出厂为 `false`**：默认**允许出网**。
+  需要气隙运行请执行 `tuan safe baseline strict` 或显式开启该配置。
 - 隔离后端按 `auto` 降级，最末位是 `local`（**没有 OS 级隔离**）。
   用 `tuan doctor --compact` 查看 `isolation backend:` 一行确认当前生效层级；
   为 `local` 时 doctor 会打 WARN。

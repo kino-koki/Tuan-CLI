@@ -264,7 +264,8 @@ class EventDrivenLocator:
         if not comps: return []
         c = max(comps, key=lambda x: x["strength"]*x["cells"])
         if self.vision is not None:
-            obs = __import__('cua.perception', fromlist=['Observation']).Observation(cur.frame)
+            from .perception import Observation
+            obs = Observation(cur.frame)
             cmd = self.vision.click_command(obs, "变化区域")
             if cmd: self.emitted.append(cmd); return [cmd]
         cmd = Command("click", {"x": int(c["center"][0]), "y": int(c["center"][1])})

@@ -1,6 +1,28 @@
 """Deutsches Gebietsschema."""
 
 TRANSLATIONS = {
+    "menu.title": 'Tuan · Befehle nach Modul',
+    "menu.badge.tuan_only": 'Nur Tuan',
+    "menu.module.session": 'Sitzung',
+    "menu.module.session.desc": 'Neu/fortsetzen/verzweigen/komprimieren',
+    "menu.module.model": 'Modell & Anbieter',
+    "menu.module.model.desc": 'Hot-Swap, offline, Denkaufwand',
+    "menu.module.safety": 'Sicherheit & Rollback',
+    "menu.module.safety.desc": 'Wirkungsbereich-Vorschau, rote Linien, /undo, Sandbox',
+    "menu.module.cua": 'Computer Use',
+    "menu.module.cua.desc": 'Desktop-Steuerung, Vision/Sprache, Web & Reichweite',
+    "menu.module.build": 'Bauen & Prüfen',
+    "menu.module.build.desc": 'Plan, Code, Review, Abläufe',
+    "menu.module.collab": 'Zusammenarbeit',
+    "menu.module.collab.desc": 'Swarm/Subagenten/Team/worktree',
+    "menu.module.memory": 'Gedächtnis & Werkzeuge',
+    "menu.module.memory.desc": 'Gedächtnis, Skills, MCP, Werkzeuge',
+    "menu.module.observe": 'Beobachten & Diagnose',
+    "menu.module.observe.desc": 'Status, Statistik, Kosten, Logs, Doctor',
+    "menu.module.extend": 'Erweiterung & Einstellungen',
+    "menu.module.extend.desc": 'Theme, Sprache, Plugins, Ziele, Hintergrund',
+    "menu.module.other": 'Sonstige',
+    "menu.module.other.desc": 'Nicht kategorisierte Befehle',
     # ---- Banner / Hinweise
     "banner.welcome": "Willkommen bei Tuan-CLI!",
     "banner.help_hint": "Sende /help für die Hilfe.",

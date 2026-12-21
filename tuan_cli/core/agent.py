@@ -829,6 +829,13 @@ class Agent(AgentPromptMixin, GoalMixin, VisionMixin, CompatMixin, HooksMixin):
             self.pending_images = []
         self.messages.append(user_msg)
         self._session_append("user", message=user_msg)
+        # v54: 对话分支的边界裁决出口真接线 (只存哈希/指令态, fail-soft)。
+        try:
+            from .session_branch import record_prompt
+            record_prompt(self, _expanded_input)
+        except Exception as exc:  # noqa: BLE001 - 分支记录绝不反噬主循环
+            import logging
+            logging.getLogger(__name__).debug("record_prompt 接线失败 (已忽略): %s", exc)
         self._last_user_input = _expanded_input
 
         return on_token, run_trace, raw_on_token

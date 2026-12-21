@@ -250,11 +250,47 @@ class _WebHandler(BaseHTTPRequestHandler):
         if path == "/api/screenshot":
             self._json(200, self._owner.take_screenshot())
             return
+        # ===== v43: 可视操作 / 后台 CUA (GET) =====
+        if path == "/api/cua/status":
+            self._json(200, self._owner.cua.status())
+            return
+        if path == "/api/cua/observe":
+            self._json(200, self._owner.cua.observe())
+            return
+        if path == "/api/cua/caps":
+            self._json(200, self._owner.cua.caps())
+            return
+        if path == "/api/cua/timeline":
+            self._json(200, self._owner.cua.timeline())
+            return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
+        # ===== v43: 可视操作 / 后台 CUA (POST) =====
+        if path in ("/api/cua/act", "/api/cua/mode", "/api/cua/stop",
+                    "/api/cua/resume", "/api/cua/policy"):
+            body = self._read_body()
+            cua = self._owner.cua
+            if path == "/api/cua/act":
+                task = str((body or {}).get("task", "")).strip()
+                if not task:
+                    self._json(400, {"ok": False, "error": "task 不能为空"})
+                    return
+                self._json(200, cua.act(task))
+            elif path == "/api/cua/mode":
+                self._json(200, cua.set_mode(str((body or {}).get("mode", "")),
+                           allow_foreground=bool((body or {}).get("allow_foreground", False))))
+            elif path == "/api/cua/policy":
+                self._json(200, cua.set_policy(
+                    str((body or {}).get("policy", "")),
+                    allow_injection=bool((body or {}).get("allow_injection", False))))
+            elif path == "/api/cua/stop":
+                self._json(200, cua.stop())
+            elif path == "/api/cua/resume":
+                self._json(200, cua.resume())
+            return
         if path == "/api/chat":
             self._chat()
             return

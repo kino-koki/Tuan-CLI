@@ -43,6 +43,13 @@ def create_agent(*a: Any, **k: Any) -> Any:
     return _f(*a, **k)
 
 
+# headless 退出码契约 (0=成功 / 1=失败) 需要按类型识别装配期错误。
+# 惰性导入: 与 app 链一致, 避免模块加载期循环依赖。
+def _error_classes() -> tuple:
+    from ..core.errors import AuthError, ConfigError
+    return ConfigError, AuthError
+
+
 def seed_builtin_skills(*a: Any, **k: Any) -> Any:
     from ..app import seed_builtin_skills as _f
     return _f(*a, **k)
@@ -331,7 +338,15 @@ def cmd_run(args: Any) -> int:
         ensure_project_context(workspace, config=config, bare=bare)
     except Exception as exc:  # noqa: BLE001
         log.warning("cmd_run(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    agent = create_agent(kernel, workspace)
+    try:
+        agent = create_agent(kernel, workspace)
+    except _error_classes() as exc:  # noqa: E722  (由惰性工厂提供, 见 _error_classes)
+        # headless 契约: 退出码 0=成功 / 1=失败 (docs/CHANGELOG-archive.md)。
+        # 此前装配期配置/鉴权错误未被捕获, 由上层兜底渲染成「配置有误」后仍返回 0,
+        # 导致 CI 脚本把失败当成功。错误文本仍走 stderr, stdout 保持纯净。
+        _err(f"启动失败: {exc}")
+        _err("建议: 请运行 tuan doctor 自动定位并修复配置问题; 或运行 tuan setup 重新初始化。")
+        return 1
     # Auto 模式 (对标 Claude Code): 内部标记, 由 ToolExecutor 经分类器按风险分级决策。
     if mode == "auto":
         agent.ctx.auto_mode = True

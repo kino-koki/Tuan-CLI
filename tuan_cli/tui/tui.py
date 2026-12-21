@@ -29,6 +29,7 @@ from .render import RenderMixin
 from .layout import LayoutMixin
 from .interact import InteractMixin
 from .slashmenu import SlashMenuMixin
+from .mainmenumixin import MainMenuMixin
 from .panels import PanelsMixin
 from .slogan import SloganMixin
 from .lifecycle import LifecycleMixin
@@ -487,7 +488,7 @@ class _SlashCompleter(Completer):
 
 
 class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
-             SlashMenuMixin, PanelsMixin, SloganMixin, LifecycleMixin):
+             SlashMenuMixin, MainMenuMixin, PanelsMixin, SloganMixin, LifecycleMixin):
     """青小团 TUI: 蓝色吉祥物加载屏 + 对话界面 (无侧栏, 单一 Application)。
 
     对外接口与 cmd_chat.py 完全对齐:
@@ -536,6 +537,9 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._slash_metas: list[str] = []
         # C-3.5: slash 命令最近使用历史 (MRU, 最近 10 条; 仅会话内存态, 不落盘)
         self._slash_history: list[str] = []
+        # Tuan 分模块一级菜单 (Ctrl-G 唤起): 与 slash 面板互斥, 惰性构建模块表。
+        # 默认关闭, 未触发时全部逻辑与原链路逐字等价。
+        self._init_main_menu()
         # "@" 文件内联建议 (Claude Code 同款 prompt_suggestions): 输入 "@<partial>"
         # 时在输入框上方弹出工作区文件候选, ↑↓ 选择, Enter/Tab 确认替换 token,
         # Esc 关闭。状态与 slash 面板平行 (互斥展开)。
@@ -778,6 +782,19 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             ),
             filter=Condition(lambda: self._slash_open and bool(self._slash_items)),
         )
+        # Tuan 分模块一级菜单 (Ctrl-G): 与 slash 面板同位置, 二者互斥展开。
+        self._mm_control = FormattedTextControl(
+            self._render_main_menu, show_cursor=False, focusable=False,
+        )
+        main_menu = ConditionalContainer(
+            Window(
+                self._mm_control,
+                height=self._slash_menu_rows,
+                style="class:slashbg",
+                wrap_lines=False,
+            ),
+            filter=Condition(lambda: self._mm_open and bool(self._mm_items)),
+        )
         # "@" 文件内联建议: 输入 "@<partial>" 在输入框上方弹出 (Claude Code 同款),
         # 复用 slash 面板样式与高度契约, ↑↓ 选择 · Enter/Tab 填入 · Esc 关闭。
         self._mention_control = FormattedTextControl(
@@ -811,6 +828,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         # 状态栏之间留一大片空白。高度随菜单/多行输入动态变化, 但**绝不多占**。
         bottom_hs = HSplit([
             help_overlay,
+            main_menu,
             slash_menu,
             mention_menu,
             self._input_frame,

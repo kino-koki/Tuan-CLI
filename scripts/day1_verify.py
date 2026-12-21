@@ -13,7 +13,8 @@ if str(ROOT) not in sys.path:
 
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
-          "guards", "posture_docs", "hexagon", "docs", "regret")
+          "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
+          "video_workbench", "ci_red")
 results: list[tuple[str, str, str]] = []
 
 
@@ -171,6 +172,69 @@ def g_regret():
           out[-1][:120] if out else "")
 
 
+def g_video_workbench():
+    """自研原生视频工作台: 接线/能力面/真跑链/容器核验单一门禁消费。"""
+    r = run([sys.executable, "scripts/check_video_workbench.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+    except (ValueError, TypeError):
+        d = {}
+    check("video_workbench", "视频工作台门禁", r.returncode == 0 and d.get("ok") is True,
+          "wiring=%s faces=%s truth=%s runtime=%s snapshot=%s nonlinear=%s cli_surface=%s" % (
+              d.get("wiring", {}).get("ok"), d.get("faces", {}).get("ok"),
+              d.get("truth", {}).get("ok"), d.get("runtime", {}).get("ok"),
+              d.get("snapshot", {}).get("ok"), d.get("nonlinear", {}).get("ok"),
+              d.get("cli_surface", {}).get("ok")))
+    check("video_workbench", "video run 一等参数真接线 (非纸面注册)",
+          d.get("cli_surface", {}).get("ok") is True and
+          d.get("cli_surface", {}).get("items", {}).get("cli_matches_engine") is True,
+          "parser=%s 覆盖生效=%s 互斥判红=%s" % (
+              d.get("cli_surface", {}).get("items", {}).get("parser_all_args"),
+              d.get("cli_surface", {}).get("items", {}).get("override_trim_changes"),
+              d.get("cli_surface", {}).get("items", {}).get("mutex_is_red")))
+    check("video_workbench", "六能力面 30 项可核验",
+          d.get("faces", {}).get("items") == 30 and d.get("faces", {}).get("ok") is True)
+    check("video_workbench", "非线性编辑真跑 (复用/剪辑/重定时)",
+          d.get("nonlinear", {}).get("ok") is True,
+          "逐字节重建=%s reverse=%s concat=%s" % (
+              d.get("nonlinear", {}).get("items", {}).get("byte_exact_reload"),
+              d.get("nonlinear", {}).get("items", {}).get("reverse_changes_sha"),
+              d.get("nonlinear", {}).get("items", {}).get("concat_wired")))
+    check("video_workbench", "真跑链容器头解析成立",
+          d.get("runtime", {}).get("items", {}).get("containers_parsed") is True)
+    check("video_workbench", "无 Comfy 桥接 / 无外部进程",
+          d.get("truth", {}).get("items", {}).get("no_comfy_bridge") is True and
+          d.get("truth", {}).get("items", {}).get("no_external_process") is True)
+    check("video_workbench", "后悔药联动真跑撤销",
+          d.get("snapshot", {}).get("ok") is True,
+          "产物 %s -> %s / 改回 %s" % (
+              d.get("snapshot", {}).get("products_before"),
+              d.get("snapshot", {}).get("products_after"),
+              d.get("snapshot", {}).get("changed")))
+
+
+def g_ci_red():
+    """CI 长期红项 / 非 Windows 崩溃的根因修复接线 (单一门禁消费)。"""
+    r = run([sys.executable, "scripts/check_ci_redlines.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+    except (ValueError, AttributeError):
+        check("ci_red", "CI 红项门禁可解析", False, (r.stdout or "")[:120])
+        return
+    check("ci_red", "CI 红项根因修复门禁", r.returncode == 0 and bool(d.get("ok")))
+    for key, label in (
+            ("py311_syntax", "3.10/3.11 语法兼容 (PEP 701 不回漂)"),
+            ("mypy_baseline", "mypy 单调基线门禁接线"),
+            ("patches", "两份 workflow 补丁相对云端版可应用"),
+            ("final_ci_gates", "final ci 八组门禁 + Windows basetemp"),
+            ("safety_gate", "安全基准无效基线假红已修 (三情景)"),
+            ("run_probe", "整进程包装实跑预检 (防 tuan run 黑洞失败)")):
+        v = d.get(key, {})
+        check("ci_red", label, bool(v.get("ok")),
+              json.dumps({k: x for k, x in v.items() if k != "ok"},
+                         ensure_ascii=False)[:110])
+
+
 def g_docs():
     """全仓文档零漂移: 索引零遗漏 / 链接零失效 / 清单一致单一门禁消费。"""
     r = run([sys.executable, "scripts/check_doc_inventory.py", "--check"])
@@ -273,12 +337,45 @@ def g_full():
     check("tests", "全量 pytest", r.returncode == 0, " / ".join(tail)[:160])
 
 
+def g_whole():
+    """整进程 OS 边界: 接线 + 包装契约 + 真跑 A/B + 姿态矩阵 (消费门禁 JSON)。"""
+    r = run([sys.executable, "scripts/check_whole_process_sandbox.py", "--json"],
+            timeout=240)
+    try:
+        d = json.loads(r.stdout)
+    except (ValueError, AttributeError):
+        check("whole", "整进程边界门禁可解析", False, (r.stdout or "")[:120])
+        return
+    check("whole", "整进程边界门禁", r.returncode == 0 and bool(d.get("ok")))
+    check("whole", "CLI/doctor 接线", bool(d.get("wiring_ok")),
+          json.dumps(d.get("wiring", {}), ensure_ascii=False)[:120])
+    check("whole", "包装契约与诚实边界", bool(d.get("contract_ok")),
+          json.dumps(d.get("wrapper_contract", {}), ensure_ascii=False)[:120])
+    ab = d.get("ab", {})
+    if ab.get("ab_proof") == "inconclusive":
+        skip("whole", "整进程边界 A/B 自证", ab.get("reason", "能力不可用, 如实降级"))
+    else:
+        check("whole", "整进程边界 A/B 自证", bool(d.get("ab_ok")),
+              f"root_write={ab.get('plain_root_write')}->{ab.get('wrapped_root_write')} "
+              f"shadows={len(ab.get('tmpfs_shadows', []))}")
+    pm = d.get("posture_matrix", {})
+    if pm.get("matrix_proof") == "inconclusive":
+        skip("whole", "整进程姿态覆盖矩阵", pm.get("reason", "能力不可用, 如实降级"))
+    else:
+        check("whole", "整进程姿态覆盖矩阵 (无配置/Internet on 仍进边界)",
+              bool(d.get("matrix_ok")) and pm.get("internet_gate_decoupled") is True,
+              f"cases={len(pm.get('observed', {}))} "
+              f"mismatches={len(pm.get('mismatches', {}))}")
+
+
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
             "strict": g_strict, "workflows": g_workflows, "contributing": g_contributing,
             "guards": g_guards, "posture_docs": g_posture_docs,
-            "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret}
+            "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
+            "whole": g_whole, "video_workbench": g_video_workbench,
+            "ci_red": g_ci_red}
 
 
 def main(argv=None) -> int:

@@ -698,7 +698,10 @@ class X11NativeTree:
                     nm = self._name(cw)
                     out.append({"name": nm or f"x11:{cw}", "kind": "x11_window",
                                 "granularity": "native_ax", "box": g,
-                                "center": g["center"], "id": str(cw)})
+                                "center": g["center"], "id": str(cw),
+                                # v46: 记录父窗口, 让下游能把 client 子窗口与
+                                # WM 装饰窗口区分开 (扁平树此前无法判别归属)。
+                                "parent": str(w)})
                     walk(cw, depth + 1)
                 if children: x.XFree(children)
             except Exception as ex:

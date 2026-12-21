@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.14"
+CONTRACT_VERSION = "cua-api-1.20"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -55,7 +55,8 @@ CLI_FLAGS = ("--text", "--mode", "--status", "--undo", "--impact",
              "--action-ledger", "--action-ledger-drill",
              "--audio-gateway", "--voice-drill", "--skydive-benchmark",
              "--readme-check", "--structure-check", "--parallel-drill",
-             "--temporal-drill", "--effect-drill", "--parallel-runtime-drill")
+             "--temporal-drill", "--effect-drill", "--parallel-runtime-drill",
+             "--menu")
 CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video",
                    "input_inject", "window_tree", "native_ax", "ocr",
                    "audio_capture", "h264_encode", "native_ax_tree",
@@ -79,7 +80,12 @@ CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video
                    "skydive_benchmark", "readme_contract_check",
                    "structural_layers", "temporal_reasoning",
                    "action_effect_verification", "parallel_overlap",
-                   "parallel_main_path", "parallel_main_path_enabled")
+                   "parallel_main_path", "parallel_main_path_enabled",
+                   "window_click_pointer_safe", "restorative_background_click",
+                   "background_fail_closed", "main_cli_cua_entry",
+                   "ci_display_wm", "drill_dynamic_button",
+                   "web_policy_server_guard", "session_boundary_fork",
+                   "short_term_working_memory")
 
 @dataclass
 class ContractReport:
@@ -166,6 +172,18 @@ COMPATIBILITY_BASELINES: dict[str, dict] = {
                      "capability_keys": 54},  # +结构分层/跨帧/效果/并行
     "cua-api-1.14": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 41,
                      "capability_keys": 56},  # +并行主链路真接线
+    "cua-api-1.15": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                     "capability_keys": 56},  # + --menu 分模块一级菜单入口
+    "cua-api-1.16": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                     "capability_keys": 58},  # + 指针安全/还原后台能力键
+    "cua-api-1.17": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                     "capability_keys": 60},  # + 后台 fail-closed / 主 CLI /cua 入口
+    "cua-api-1.18": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                     "capability_keys": 62},  # + CI 显示栈 WM / 演练可移植性
+    "cua-api-1.19": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                     "capability_keys": 63},  # + Web 后台策略服务端强制确认
+    "cua-api-1.20": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                     "capability_keys": 65},  # + 会话边界分支 / 短期工作记忆
 }
 
 def compatibility(old: dict, new: dict | None = None) -> dict:
@@ -187,11 +205,18 @@ def verify_history() -> dict:
     versions = list(COMPATIBILITY_BASELINES)
     # 当前实现必须至少覆盖每个历史基线的计数（不要求精确相等）
     cur = snapshot()
+    fields = ("mcp_tools", "acp_methods", "cli_flags", "capability_keys")
     for ver, counts in COMPATIBILITY_BASELINES.items():
         ok = True
-        for field, key in (("mcp_tools", "mcp_tools"), ("acp_methods", "acp_methods"),
-                           ("cli_flags", "cli_flags"), ("capability_keys", "capability_keys")):
-            if len(cur.get(key, [])) < counts[field]: ok = False
-        results[ver] = {"covered": ok, "expected_min": counts}
+        # v48: 结构校验 —— 历史基线曾被误写成 1.15/1.16 嵌套进 1.14 的
+        # 字典里, 但 verify_history 只读 4 个字段所以照样返回 ok=true。
+        # 现在显式拒绝嵌套/缺字段/非整数, 让契约演进自身可被机器校验。
+        shape = (set(counts) == set(fields)
+                 and all(isinstance(counts.get(f), int) and not isinstance(counts.get(f), bool)
+                         for f in fields))
+        for field, key in zip(fields, fields):
+            if not shape or len(cur.get(key, [])) < counts[field]: ok = False
+        results[ver] = {"covered": ok, "expected_min": counts,
+                        "shape_ok": shape}
     return {"versions": versions, "results": results,
-            "ok": all(r["covered"] for r in results.values())}
+            "ok": all(r["covered"] and r["shape_ok"] for r in results.values())}

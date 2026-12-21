@@ -14,6 +14,38 @@ from .protocol import Command
 from . import platform_backends as pb
 from . import diag
 
+def _v54_wiring_caps() -> dict:
+    """v54 会话分支 / 短期工作记忆接线真值 (轻量结构 + 行为探测)。
+
+    与「硬编码 True」的区别: 真去 import 接线模块、检查 recall_context 的
+    working 形参、跑一次短期层写入/召回, 并确认 MemoryPlugin 注册了服务。
+    纯 stdlib, 不落盘、不联网、不拖慢 build_agent。
+    """
+    out = {"session_boundary_fork": False, "short_term_working_memory": False}
+    try:
+        import inspect
+        from tuan_cli.core import session_branch as sb
+        from tuan_cli.memory.working_memory import WorkingMemory
+        from tuan_cli.memory.store import MemoryStore
+        from tuan_cli.memory.plugin import MemoryPlugin
+        needed = ("ensure_history", "record_prompt", "rebuild_from_session",
+                  "fork_at_boundary", "edit_at_boundary", "read_evidence")
+        has_hook = all(hasattr(sb, n) for n in needed)
+        registered = ("conversation_history" in MemoryPlugin.provides
+                      and "working_memory" in MemoryPlugin.provides)
+        out["session_boundary_fork"] = bool(has_hook and registered)
+        sigok = "working" in inspect.signature(
+            MemoryStore.recall_context).parameters
+        wm = WorkingMemory(capacity=2, ttl=60)
+        eid = wm.add("v54 wiring probe")
+        behavioral = bool(eid and wm.recall("wiring probe"))
+        out["short_term_working_memory"] = bool(sigok and behavioral)
+    except Exception as exc:  # noqa: BLE001 - 探测失败如实留 False, 不反噬总装
+        import logging
+        logging.getLogger(__name__).debug("v54 wiring probe 降级: %s", exc)
+    return out
+
+
 def computer_use_available() -> bool:
     try:
         from .. import computer_use  # noqa: F401
@@ -136,8 +168,10 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
     )
     a = CuaAgent(**params)
     a.video_pipeline = kw.get("video_pipeline") or make_video_pipeline(cfg)
-    a.audio_stream = __import__('cua.audio_token', fromlist=['AudioTokenStream']).AudioTokenStream()
-    a.aligner = __import__('cua.audio_token', fromlist=['AudioVideoAligner']).AudioVideoAligner()
+    # 相对导入, 不依赖把 tuan_cli/tools 塞进 sys.path (wheel 安装后的真实形态)
+    from .audio_token import AudioTokenStream, AudioVideoAligner
+    a.audio_stream = AudioTokenStream()
+    a.aligner = AudioVideoAligner()
     from .audio_input_gateway import attach as _attach_gateway
     _attach_gateway(a)
     from .temporal_reasoner import TemporalReasoner
@@ -199,9 +233,17 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "temporal_reasoning": True,
         "action_effect_verification": True,
         "parallel_overlap": True,
+        "window_click_pointer_safe": True,
+        "restorative_background_click": True,
+        "background_fail_closed": True,
+        "main_cli_cua_entry": True,
+        "ci_display_wm": True,
+        "drill_dynamic_button": True,
+        "web_policy_server_guard": True,
         "parallel_main_path": True,
         "parallel_main_path_enabled": bool(
             getattr(getattr(a, "runtime", None), "parallel", None)),
+        **_v54_wiring_caps(),
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,

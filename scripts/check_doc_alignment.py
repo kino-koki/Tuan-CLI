@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
 HISTORICAL = (
     'CHANGELOG.md', 'docs/CHANGELOG-archive', 'docs/archive/',
     'VERSION_POLICY', 'VERSION_FAQ', 'TODO-2026-12-08',
-    'docs/parity/', 'docs/b3xvi', 'docs/command_consolidation_proposal',
+    'docs/parity/', 'docs/CUA_UPGRADE_', 'docs/b3xvi', 'docs/command_consolidation_proposal',
     'docs/deep_integration_report', 'docs/quality_inventory', 'docs/refactor_plan',
     'docs/security_remediation', 'docs/API_FREEZE_REVIEW',
     'docs/slogans/', 'scripts/debug/TUAN_CLI_EVALUATION.md',

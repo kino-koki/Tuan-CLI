@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """长程驱动 loop 模式测试 —— LoopGuard / LoopDriver / DriveStore。
 
 覆盖:
@@ -147,9 +147,18 @@ class TestLoopDriverPaths:
                            workspace=str(tmp_path))
         # 本测试专注验证「时间上限」路径: 关掉 no-action 检测 (stub 零工具零产物
         # 会提前触发它), 让循环跑到 deadline 而非被纠偏升级。
+        # v53: 旧写法靠 0.18s 真实时限竞速, 但 guard 的「动作停滞」路径 (stub
+        # 零工具, identical_action_threshold=3) 会先连续纠偏到 escalated。按本文件
+        # 设计约束改用可注入 clock: 首轮后时刻越过上限, 确定性命中 deadline 分支。
+        class _Clock:
+            def __init__(self): self.n = 0
+            def __call__(self):
+                self.n += 1
+                return 0.0 if self.n <= 2 else 7200.0
         r = LoopDriver(agent, "g", workspace=str(tmp_path), max_hours=0.00005,
                        guard=LoopGuard(identical_output_threshold=3,
-                                       no_action_threshold=10**9)).run()
+                                       no_action_threshold=10**9),
+                   clock=_Clock()).run()
         assert r.status == "deadline"
 
     def test_budget_over_limit(self, tmp_path):

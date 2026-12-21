@@ -1,4 +1,4 @@
-﻿"""external_dispatch agent 工具测试 (tuan_cli/tools/dispatch_tool.py)。
+"""external_dispatch agent 工具测试 (tuan_cli/tools/dispatch_tool.py)。
 
 离线验证 (镜像 tests/test_tool_ecosystem.py 的内核夹具):
 - 插件注册 / ``tools.dispatch.enabled`` 开关 (stub kernel, 不依赖全量装配);

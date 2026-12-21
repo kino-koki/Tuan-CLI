@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **171** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **200** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 67 |
+| docs/ 说明 | 95 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -17,7 +17,7 @@
 | 对标矩阵 | 4 |
 | 标语 / 运行时事件 | 2 |
 | 根级入口 | 13 |
-| 治理 / 脚本 | 4 |
+| 治理 / 脚本 | 5 |
 | 许可 / 基准 / 示例 / IDE | 8 |
 
 ## 生成物（随门禁更新，勿手改）
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（67）
+### docs/ 说明（95）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -56,6 +56,8 @@
 - `docs/CHANGELOG-archive-web.md` — CHANGELOG 归档 · Web 工作台迭代（仅 CLI 侧）
 - `docs/CHANGELOG-archive.md` — Changelog 归档（0.3.3 及更早）
 - `docs/CUA_CAPABILITY_MATRIX.md` — 方案 → 实现逐项对照
+- `docs/CUA_MATRIX_HYBRID.md` — 方案 → v6 混合版本最终对照
+- `docs/CUA_MATRIX_TEXT_OBSERVATION.md` — CUA 升级层能力矩阵 v7–v9
 - `docs/CUA_MATRIX_V2.md` — 方案 → v2 实现逐项对照
 - `docs/CUA_MATRIX_V3_FINAL.md` — 方案 → v3 最终逐项对照
 - `docs/CUA_MATRIX_V4_FINAL.md` — 方案 → v4 最终逐项对照（无悬空待办）
@@ -63,16 +65,40 @@
 - `docs/CUA_MATRIX_V6_HYBRID.md` — 方案 → v6 混合版本最终对照
 - `docs/CUA_MATRIX_V9_HYBRID.md` — CUA 升级层能力矩阵 v7–v9
 - `docs/CUA_UPGRADE.md` — CUA 升级层：把截图—思考—动作串行回路换成「分流 + 逐行流式 + 可打断」
+- `docs/CUA_UPGRADE_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
+- `docs/CUA_UPGRADE_HYBRID_RUNTIME.md` — CUA 升级层 v10–v12 完善记录
+- `docs/CUA_UPGRADE_MODEL_SWITCH.md` — CUA 升级层 v13–v15 完善记录
+- `docs/CUA_UPGRADE_PARALLEL_MAIN.md` — CUA 升级层 v36–v38：并行主链路真接线
+- `docs/CUA_UPGRADE_README_CONTRACT.md` — CUA 升级层 v28–v30：README 落地与宣称校验
+- `docs/CUA_UPGRADE_REALTIME_PARITY.md` — CUA 升级层 v25–v27 完善记录（实时链路与对标口径）
+- `docs/CUA_UPGRADE_RUNTIME_WIRING.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
+- `docs/CUA_UPGRADE_STRUCTURE_PARITY.md` — CUA 升级层 v31–v35：结构契约、跨帧/效果/并行完善与云端分支合并
 - `docs/CUA_UPGRADE_V12_HYBRID.md` — CUA 升级层 v10–v12 完善记录
 - `docs/CUA_UPGRADE_V15_SWITCH.md` — CUA 升级层 v13–v15 完善记录
 - `docs/CUA_UPGRADE_V18_VISION_BUDGET.md` — CUA 升级层 v16–v18 完善记录
 - `docs/CUA_UPGRADE_V2.md` — CUA 升级层 v2：从「五层空壳」到真正跑通的 Agent 运行时
 - `docs/CUA_UPGRADE_V21_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
+- `docs/CUA_UPGRADE_V24_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
 - `docs/CUA_UPGRADE_V3_FINAL.md` — Tuan-CLI CUA 升级层 v3：harness 侧完整交付
+- `docs/CUA_UPGRADE_V42_MAIN_MENU_TUI.md` — v42: Tuan 分模块一级菜单接进 TUI 交互
+- `docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md` — v43: Web 工作台的可视操作 + 后台 CUA（不打扰用户）
+- `docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md` — v44: Web 后台 CUA 的编号直达 / 队列 / 不抢鼠标硬约束
+- `docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md` — v45: 让可视操作真正可点 + 契约零漂移 + 生产形态修复
+- `docs/CUA_UPGRADE_V46_CI_GREEN.md` — v46: 完整 22 步 CI 收口 + 带窗口管理器的真机评测真修
+- `docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md` — v47: 后台 CUA 指针安全真修 + 可验证副作用还原
+- `docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md` — v48: 主 CLI /cua 真接线 + 后台常规任务 fail-closed + 契约基线形状校验
+- `docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md` — v49: 全仓上游降级回归修复 + CLI 命令面一致性门禁
 - `docs/CUA_UPGRADE_V4_FINAL.md` — Tuan-CLI CUA 升级层 v4：遗留项全部落地
+- `docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md` — v50: CI 显示栈自洽 + 真机演练环境无关
+- `docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md` — v51: 全仓体检收口 + Web 后台策略服务端强制确认
+- `docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md` — v52: 全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线）
+- `docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md` — v53: 剩余失败清单清扫（4 个真缺陷 + 历史快照 + 安全红线回归）
+- `docs/CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md` — v54: 对话分支与长期/短期记忆真接线
 - `docs/CUA_UPGRADE_V5_FINAL.md` — Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」
 - `docs/CUA_UPGRADE_V6_HYBRID.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
 - `docs/CUA_UPGRADE_V9_RUNTIME.md` — CUA 升级层 v7–v9 完善记录
+- `docs/CUA_UPGRADE_VIEW_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
+- `docs/CUA_UPGRADE_VISION_BUDGET.md` — CUA 升级层 v16–v18 完善记录
 - `docs/DOC_ALIGNMENT.md` · 生成物 — 文档 ↔ 代码 对齐报告
 - `docs/DOC_ALIGNMENT_FIXES.md` — 全量 MD 文档盘点与对齐修正记录
 - `docs/DOC_INVENTORY.md` · 生成物 — 全仓文档清单
@@ -86,6 +112,7 @@
 - `docs/SECURITY_FAILOPEN_SWEEP.md` — 「异常即放行」全局扫荡（独立提交 · 可独立 review / 回滚）
 - `docs/TUAN-CHAT-NATIVE-ARCHITECTURE.md` — Tuan-Chat Native 架构（手机远程调度桌面 Agent-of-Agents）
 - `docs/TUAN-DISPATCH-PROTOCOL.md` — Tuan Dispatch Protocol v1.0
+- `docs/VIDEO_WORKBENCH.md` — 自研原生视频工作台（video workbench）
 - `docs/WEB_FRONTEND_FIXES.md` — 官方默认 Web 前端：窄屏视口撑破与死变量修复
 - `docs/b3xvi_replay_assessment.md` — B3 XVI 备份分支重放评估（已核实 · 结论：无需移植）
 - `docs/capability_wiring.md` · 生成物 — Agent 工具面能力接线对照表
@@ -115,6 +142,7 @@
 - `docs/skills-split.md` — 内置技能拆分：系统必要提示词 vs 独立技能仓库
 - `docs/subprocess_guard.md` · 生成物 — 子进程出网强制层覆盖门禁
 - `docs/threat_model.md` — Tuan-CLI 威胁模型：P1/P2 攻击面现状
+- `docs/whole-process-sandbox.md` — 整进程 OS 边界 (Whole-Process Sandbox)
 
 ### wiki 概念百科（33）
 
@@ -181,15 +209,15 @@
 ### 对外入口（十语种 README）（10）
 
 - `README.md` — Tuan-CLI
-- `README_de.md` — Tuan-CLI
-- `README_es.md` — Tuan-CLI
-- `README_fr.md` — Tuan-CLI
-- `README_ja.md` — 青小团 / Tuan-CLI
-- `README_ko.md` — Tuan-CLI
-- `README_pt-BR.md` — Tuan-CLI
-- `README_ru.md` — Tuan-CLI
-- `README_zh-CN.md` — 青小团 · Tuan-CLI
-- `README_zh-GAT.md` — 青小團 · Tuan-CLI
+- `README_de.md` — <!-- public-posture:network-default -->
+- `README_es.md` — <!-- public-posture:network-default -->
+- `README_fr.md` — <!-- public-posture:network-default -->
+- `README_ja.md` — <!-- public-posture:network-default -->
+- `README_ko.md` — <!-- public-posture:network-default -->
+- `README_pt-BR.md` — <!-- public-posture:network-default -->
+- `README_ru.md` — <!-- public-posture:network-default -->
+- `README_zh-CN.md` — <!-- public-posture:network-default -->
+- `README_zh-GAT.md` — <!-- public-posture:network-default -->
 
 ### 对标矩阵（4）
 
@@ -219,10 +247,11 @@
 - `VERSION_FAQ.md` — 青小团 版本策略 FAQ（语义化版本说明，自 0.3.1 起）
 - `VERSION_POLICY.md` — 版本迭代策略 / Version Iteration Policy
 
-### 治理 / 脚本（4）
+### 治理 / 脚本（5）
 
 - `.github/SECURITY.md` — Security Policy · 漏洞报告与披露
 - `.github/pull_request_template.md` — 这次改了什么
+- `scripts/debug/TUAN_CLI_EVALUATION.md` — Tuan-CLI（青小团）深度评审报告
 - `scripts/except_inventory.txt` — except Exception 盘点 (scripts/audit_except.py 生成)
 - `scripts/failopen_inventory.txt` — 异常即放行 全局清单 (scan_failopen.py)
 
@@ -239,7 +268,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：117 个，失效 0 个
-- `docs/` 下 `.md`：94 份，未索引 0 份
+- 索引相对链接：145 个，失效 0 个
+- `docs/` 下 `.md`：122 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份

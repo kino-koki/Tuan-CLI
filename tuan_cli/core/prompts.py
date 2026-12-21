@@ -226,49 +226,109 @@ def _get_system_context() -> str:
     return ", ".join(parts)
 
 
+#: Git 探测超时 (秒)。单个字段探测必须短: 三轮串行曾各占 5s,
+#: 大仓库 / 网络盘 / Windows Defender 扫描下最坏阻塞 15s, 且无缓存时
+#: 一轮 prompt 里会重复触发 (实测日志出现 4 条 timeout)。
+_GIT_PROBE_TIMEOUT = 1.5
+
+#: `git status` 比 `git log -1` 更慢 (要扫工作树 + 索引), 单独给宽一档;
+#: 仍远低于旧值 5s, 且失败只降级不抛异常。
+_GIT_STATUS_TIMEOUT = 2.5
+
+#: 工作区 -> 上下文字符串 的进程内缓存。git 上下文在一次会话内变化
+#: 不影响安全判定, 只为 prompt 提供背景, 缓存避免重复 fork。
+_GIT_CONTEXT_CACHE: dict[str, str] = {}
+
+
 def _get_git_context(workspace: str) -> str:
-    """获取 Git 上下文 (分支、最近 commit、状态)。"""
+    """获取 Git 上下文 (分支、最近 commit、状态)。
+
+    单次 subprocess 调用取齐三字段 (失败可部分降级), 而不是三轮串行;
+    结果按工作区做进程内缓存 (含空结果负缓存), 避免一轮会话内反复 fork。
+    """
     ws = Path(workspace)
     if not (ws / ".git").exists():
         return ""
+    key = str(ws.resolve())
+    if key in _GIT_CONTEXT_CACHE:
+        return _GIT_CONTEXT_CACHE[key]
+
     parts: list[str] = []
-    # 当前分支
+    # 一次调用取齐三字段 (格式化输出, 行序固定, 不依赖分隔符不出现的假设)。
+    fmt = "tuan-field-commit%x00%H%x00tuan-field-subject%x00%s%x00tuan-field-author%x00%an"
+    # 大仓库首次 git log 可能要扫对象库, 给一次短重试; 仍失败则降级不阻塞。
+    for attempt in range(2):
+        try:
+            proc = subprocess.run(
+                ["git", "log", "-1", f"--pretty={fmt}"],
+                cwd=str(ws), capture_output=True, text=True,
+                timeout=_GIT_PROBE_TIMEOUT, errors="replace",
+            )
+            raw = proc.stdout or ""
+            if "\x00" in raw:
+                fields: dict[str, str] = {}
+                toks = raw.split("\x00")
+                for i in range(0, len(toks) - 1, 2):
+                    fields[toks[i].strip()] = toks[i + 1].strip()
+                if fields.get("tuan-field-commit"):
+                    parts.append(f"Commit={fields['tuan-field-commit'][:8]}")
+                if fields.get("tuan-field-subject"):
+                    parts.append(f"Subject={fields['tuan-field-subject'][:80]}")
+                if fields.get("tuan-field-author"):
+                    parts.append(f"Author={fields['tuan-field-author']}")
+                break
+        except Exception as exc:
+            log.debug("_get_git_context() log 探测失败(第 %d 次): %s", attempt + 1, exc)
+
     try:
         branch = subprocess.run(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            cwd=str(ws), capture_output=True, text=True, timeout=5,
-            errors="replace",
+            cwd=str(ws), capture_output=True, text=True,
+            timeout=_GIT_PROBE_TIMEOUT, errors="replace",
         ).stdout.strip()
-        if branch:
+        if branch and branch != "HEAD":
             parts.append(f"Branch={branch}")
     except Exception as exc:
-        log.warning("_get_git_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    # 最近一次 commit
-    try:
-        log_out = subprocess.run(
-            ["git", "log", "-1", "--pretty=%h %s"],
-            cwd=str(ws), capture_output=True, text=True, timeout=5,
-            errors="replace",
-        ).stdout.strip()
-        if log_out:
-            parts.append(f"LastCommit={log_out}")
-    except Exception as exc:
-        log.warning("_get_git_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    # 是否有未提交改动
-    try:
-        status = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=str(ws), capture_output=True, text=True, timeout=5,
-            errors="replace",
-        ).stdout.strip()
-        dirty_count = len(status.splitlines()) if status else 0
-        if dirty_count > 0:
-            parts.append(f"DirtyFiles={dirty_count}")
-        else:
-            parts.append("Clean=true")
-    except Exception as exc:
-        log.warning("_get_git_context(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-    return ", ".join(parts) if parts else ""
+        log.debug("_get_git_context() 分支探测失败(降级): %s", exc)
+
+    # `--porcelain=v2 --branch` 一次调用同时给出分支与脏文件数,
+    # 替代原来独立的第三轮 git; 分支缺失时亦可从 header 兜底。
+    for attempt in range(2):
+        try:
+            status = subprocess.run(
+                ["git", "status", "--porcelain=v2", "--branch"],
+                cwd=str(ws), capture_output=True, text=True,
+                timeout=_GIT_STATUS_TIMEOUT, errors="replace",
+            ).stdout.strip()
+            dirty_count = 0
+            header_branch = ""
+            for line in status.splitlines():
+                if line.startswith("# branch.head "):
+                    header_branch = line.split(" ", 2)[-1].strip()
+                elif line and not line.startswith("#"):
+                    dirty_count += 1
+            if dirty_count > 0:
+                parts.append(f"DirtyFiles={dirty_count}")
+            else:
+                parts.append("Clean=true")
+            if header_branch and header_branch != "(unknown)":
+                if not any(p.startswith("Branch=") for p in parts):
+                    parts.append(f"Branch={header_branch}")
+            break
+        except Exception as exc:
+            log.debug("_get_git_context() 状态探测失败(第 %d 次): %s", attempt + 1, exc)
+
+    result = ", ".join(parts) if parts else ""
+    _GIT_CONTEXT_CACHE[key] = result
+    return result
+
+
+def invalidate_git_context(workspace: str | None = None) -> None:
+    """使 git 上下文缓存失效。写操作 (commit / checkout) 之后调用。"""
+    if workspace is None:
+        _GIT_CONTEXT_CACHE.clear()
+    else:
+        _GIT_CONTEXT_CACHE.pop(str(Path(workspace).resolve()), None)
 
 
 # ============================================================ 稳定前缀 (可缓存)

@@ -24,6 +24,7 @@ def _cmd_memory(agent: Any, config: Any, arg: str) -> None:
       /memory recall <任务> 上下文感知召回 (注入长期记忆到当前任务)
       /memory recent [小时] [kind]  按时间范围检索最近记忆
       /memory tags <标签...>        按标签检索记忆
+      /memory short [add|list|promote|clear|stats]  短期工作记忆 (会话级, 不落盘)
     """
     from rich.console import Console
     from rich.table import Table
@@ -115,15 +116,21 @@ def _cmd_memory(agent: Any, config: Any, arg: str) -> None:
         if not rest.strip():
             ui.info("用法: /memory recall <当前任务描述>  — 注入相关长期记忆")
             return
-        ctx = store.recall_context(rest.strip(), limit=6)
+        # v54: 短期层与长期层一起召回 (kernel 单例, 不是临时对象)
+        working = agent.kernel.get("working_memory") if agent.kernel else None
+        ctx = store.recall_context(rest.strip(), limit=6, working=working)
         if not ctx:
-            ui.info("(当前任务无相关长期记忆)")
+            ui.info("(当前任务无相关短期/长期记忆)")
         else:
             console.print(ctx)
         return
 
     if sub == "recent":
         _cmd_memory_recent(store, console, rest)
+        return
+
+    if sub == "short":
+        _cmd_memory_short(agent, store, rest)
         return
 
     if sub == "tags":
@@ -155,7 +162,11 @@ def _cmd_memory(agent: Any, config: Any, arg: str) -> None:
         "  /memory stats              记忆库统计\n"
         "  /memory recall <任务>      上下文感知召回\n"
         "  /memory recent [小时] [kind]  最近记忆\n"
-        "  /memory tags <标签...>     按标签检索"
+        "  /memory tags <标签...>     按标签检索\n"
+        "  /memory short add <kind> <内容>  写入短期 (会话级, TTL/有界, 不落盘)\n"
+        "  /memory short list|stats         查看短期层\n"
+        "  /memory short promote <id>       显式提升为长期记忆\n"
+        "  /memory short clear              清空短期层"
     )
 
 
@@ -210,3 +221,78 @@ def _cmd_memory_recent(store: Any, console: Any, rest: str) -> None:
         k = r.get("mkind") or r.get("kind", "").split(":", 1)[-1]
         table.add_row(k, r["content"][:200])
     console.print(table)
+
+
+def _cmd_memory_short(agent: Any, store: Any, rest: str) -> None:
+    """/memory short —— 短期工作记忆: 会话级、有界 + TTL、不落盘。
+
+    v54: 长期库 (MEMORY.md / FTS / Auto Memory) 之前的分层入口。
+    promote 走 store.add_auto_memory, 去重/失败如实返回, 不谎报成功。
+    """
+    from rich.table import Table
+    from rich.console import Console
+
+    wm = agent.kernel.get("working_memory") if agent.kernel else None
+    if wm is None:
+        ui.error("短期工作记忆未初始化 (kernel 缺 working_memory 服务)。")
+        return
+    parts = rest.strip().split(None, 1)
+    sub = parts[0].lower() if parts else "list"
+    tail = parts[1] if len(parts) > 1 else ""
+    console = Console()
+
+    if sub == "add":
+        kv = tail.strip().split(None, 1)
+        if len(kv) < 2 or kv[0].lower() not in MEMORY_KINDS:
+            ui.info("用法: /memory short add <" + "/".join(MEMORY_KINDS) + "> <内容>")
+            return
+        eid = wm.add(kv[1].strip(), kind=kv[0].lower(), source="slash")
+        if eid is None:
+            ui.info("(空内容或脱敏后为空, 未写入)")
+        else:
+            ui.success(f"已写入短期记忆 [id={eid}] (会话级, 不落盘, 可用 /memory short promote 提升)")
+        return
+
+    if sub in ("list", ""):
+        rows = wm.list_entries()
+        if not rows:
+            ui.info("(短期记忆为空)")
+            return
+        table = Table(title="短期工作记忆 (会话级 / 不落盘)")
+        table.add_column("ID", style="cyan", justify="right")
+        table.add_column("分类", style="magenta")
+        table.add_column("年龄(s)", justify="right")
+        table.add_column("内容", overflow="fold")
+        for r in rows:
+            table.add_row(str(r["id"]), r["kind"], str(r["age_sec"]), r["text"])
+        console.print(table)
+        return
+
+    if sub == "stats":
+        st = wm.stats()
+        table = Table(title="短期工作记忆状态")
+        table.add_column("指标", style="cyan")
+        table.add_column("数值", style="magenta", justify="right")
+        for k, v in st.items():
+            table.add_row(k, str(v))
+        console.print(table)
+        return
+
+    if sub == "promote":
+        rid = tail.strip()
+        if not rid.isdigit():
+            ui.info("用法: /memory short promote <id> (id 来自 /memory short list)")
+            return
+        r = wm.promote(int(rid), store)
+        if r["ok"]:
+            ui.success(f"已提升为长期记忆 [long_id={r['long_id']}] {r['reason']}")
+        else:
+            ui.info("未提升: " + str(r["reason"]))
+        return
+
+    if sub == "clear":
+        n = wm.clear()
+        ui.success(f"已清空短期工作记忆 ({n} 条)")
+        return
+
+    ui.info("用法: /memory short [add|list|promote|clear|stats]")

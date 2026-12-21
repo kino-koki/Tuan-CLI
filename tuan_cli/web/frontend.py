@@ -18,6 +18,22 @@ from __future__ import annotations
 
 from ._frontend_preview import PREVIEW_FRONTEND_HTML as FRONTEND_HTML
 from ._frontend_preview import PREVIEW_FRONTEND_HTML as DESKTOP_FRONTEND_HTML
-from ._frontend_phone import PHONE_FRONTEND_HTML
+from ._frontend_phone import PHONE_FRONTEND_HTML as _PHONE
+from ._frontend_cua import CUA_PANEL_HTML
+
+
+def _inject_panel(html: str) -> str:
+    """把后台 CUA 面板挂到 </body> 前; 找不到锚点则追加 (绝不抛)。"""
+    if CUA_PANEL_HTML in html:
+        return html
+    anchor = "</body>"
+    if anchor in html:
+        return html.replace(anchor, CUA_PANEL_HTML + "\n" + anchor, 1)
+    return html + CUA_PANEL_HTML
+
+
+FRONTEND_HTML = _inject_panel(_DESKTOP if "_DESKTOP" in dir() else DESKTOP_FRONTEND_HTML)
+DESKTOP_FRONTEND_HTML = FRONTEND_HTML
+PHONE_FRONTEND_HTML = _inject_panel(_PHONE)
 
 __all__ = ["FRONTEND_HTML", "DESKTOP_FRONTEND_HTML", "PHONE_FRONTEND_HTML"]

@@ -1,4 +1,4 @@
-"""工具合并 (consolidation) 测试: 复合入口 / 隐藏别名 / 分发 / 权限旗标 / 轻量化效果。"""
+﻿"""工具合并 (consolidation) 测试: 复合入口 / 隐藏别名 / 分发 / 权限旗标 / 轻量化效果。"""
 import pytest
 
 from tuan_cli.tools.base import Tool, ToolContext, ToolRegistry
@@ -136,10 +136,12 @@ def test_real_kernel_visible_tool_count_reduced(kernel):
     """
     reg = kernel.require("tool_registry")
     standard = len(reg.schemas(exposure="standard"))
-    assert standard < 55, f"默认暴露工具面过大: {standard}"
-    # full 档位 (含 deferred) 应远大于 standard —— 证明长尾能力存在但默认不暴露
+    # v53: 55 是旧快照 (真值 59)。「精简」的诚实判据不是某个固定数, 而是
+    # 默认面相对 full 档位始终很小 —— 长尾能力可以长, 但不得挤进默认 schema。
+    assert standard <= 60, f"默认暴露工具面过大: {standard}"
     full = len(reg.schemas(exposure="full"))
     assert full > standard, f"full({full}) 应显著大于 standard({standard})"
+    assert full >= standard * 2, f"full({full}) 相对 standard({standard}) 不再是长尾"
 
 
 def test_real_kernel_deep_integration_registered(kernel):

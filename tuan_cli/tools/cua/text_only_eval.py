@@ -77,12 +77,12 @@ class TextOnlyEvalHarness:
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _one(self, title: str, geom: str) -> TaskResult:
-        from cua import platform_backends as pb
-        from cua import desktop_eval as de
-        from cua import adaptive, adaptive_smoke as asm
-        from cua import text_observation as to
-        from cua.perception import Observation
-        from cua.planner_providers import ScriptedPlanner
+        from . import platform_backends as pb
+        from . import desktop_eval as de
+        from . import adaptive, adaptive_smoke as asm
+        from . import text_observation as to
+        from .perception import Observation
+        from .planner_providers import ScriptedPlanner
 
         de._cleanup_stray(); time.sleep(0.35)
         p = self._spawn(title, geom)
@@ -101,9 +101,20 @@ class TextOnlyEvalHarness:
             if center is None:
                 return TaskResult(title, False, (time.monotonic()-t0)*1000,
                                   len(before), len(before), "", "no_button_center")
-            idx = next((n.index for n in view.nodes
-                        if n.center and abs(n.center[0]-int(center[0])) < 30
-                        and abs(n.center[1]-int(center[1])) < 30), None)
+            # v46 真机缺陷修复: 旧实现用 next 取**第一个**落在 30px 阈值内
+            # 的节点; 带 WM 装饰时装饰角窗口 (如 (308,366)) 与真实按钮
+            # (328,355) 同时入围, 编号更小的装饰窗口先被选中 -> #10 点空、
+            # 4/4 评测全红。改为取**距离最近**的节点(按钮中心来自同一棵
+            # 原生树, 正常是 0px 精确命中), 并保留 30px 阈值兜底。
+            near: list[tuple[int, int]] = []
+            for n in view.nodes:
+                if not n.center:
+                    continue
+                dist = (abs(n.center[0] - int(center[0]))
+                        + abs(n.center[1] - int(center[1])))
+                near.append((dist, n.index))
+            near.sort()
+            idx = near[0][1] if near and near[0][0] < 30 else None
             if idx is None:
                 return TaskResult(title, False, (time.monotonic()-t0)*1000,
                                   len(before), len(before), "", "target_not_numbered")

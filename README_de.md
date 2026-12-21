@@ -1,3 +1,6 @@
+<!-- public-posture:network-default -->
+> **Netzwerkstandard, klar gesagt:** ausgehende Verbindungen sind **standardmäßig verweigert** (`sandbox.resource.deny_network_by_default=true`). Wer das alte Verhalten braucht, setzt den einmaligen Migrationsschalter `sandbox.resource.legacy_network_allow=true` (mit Deprecation-Warnung). `tuan Internet` bzw. `/Internet` in der TUI schaltet explizit frei; `tuan doctor --compact` zeigt die wirksame Haltung.
+
 # Tuan-CLI
 
 > **„Model + Harness = Agent."** — Trenne „wie denken" von „wie sicher ausführen" und bekomm beide Schlüssel.
@@ -13,9 +16,6 @@
 > - **Reproduzierbare Messwerte**: Unser Ziel ist„weniger gefährliche Befehle schlupfen durch, weniger harmlose Befehle nerven", und jede Zahl, die wir veröffentlichen, **muss von Dritten reproduzierbar sein** — keine unverifizierbaren Absolutversprechen. Benchmarks liegen in [`bench/`](bench/README.md): 10k adversariale bash/generic Samples + 5k PowerShell Samples + 2.497 handgemachte Bypass-Payloads (mit Consequence-Level-Disaster-Assertions). **Ein Befehl, `tuan safe bench`, reproduziert alles lokal** (kein Netz, kein Modell); `tuan safe report` erzeugt einen selbständigen HTML-Sicherheitsreport. Historischer Schnappschuss (2026-10-25, keine aktuellen Ergebnisse): die autoritative Zahl steht in `bench/security-bench.json` (2026-11-20): Bypass-Matrix 2.497 Payloads → bypass 0 / false positive 3 (2 env-prefix + 1 account-Befehl `usermod -aG sudo deploy`) / disaster-intent classes 100 % blockiert; die Suiten 10k / 5k-PS / realistische Nutzung **liefen auf dieser Maschine in ein Timeout (600 s)** und sind als Fehler erfasst — die alten 100 %-Zahlen sind historisch und heute nicht reproduzierbar. Einige bewusst fail-closed-konservative Eskalationen bleiben (z. B. `nc`-Port-Probes, `tar|ssh`-exfil-geformte Payloads); bitte lokal mit `tuan safe bench` nachlaufen.
 > - **Ökosystem-Interop**: Wir bauen keine Ökosysteme neu — wir **wiederverwenden, was Claude Code / Hermes Agent auf dieser Maschine schon angesammelt haben** (Skills, benannte Agents, Memory, SOUL-Persona, MCP-Configs). `tuan ecosystem` bewegt Assets in beide Richtungen in einem Befehl; `tuan ecosystem link` mountet tuan über MCP zurück hinein. Ein Harness, drei Ökosysteme an Assets.
 
-<!-- public-posture:network-default -->
-> **Netzwerkstandard, klar gesagt:** ausgehende Verbindungen sind **standardmäßig verweigert** (`sandbox.resource.deny_network_by_default=true`). Wer das alte Verhalten braucht, setzt den einmaligen Migrationsschalter `sandbox.resource.legacy_network_allow=true` (mit Deprecation-Warnung). `tuan Internet` bzw. `/Internet` in der TUI schaltet explizit frei; `tuan doctor --compact` zeigt die wirksame Haltung.
-
 **Sprache/Language:** [English](README.md) · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-GAT.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Français](README_fr.md) · **Deutsch** · [Русский](README_ru.md)
 
 **Vor dem Handanlegen:** [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · `tuan models list-providers`
@@ -27,27 +27,6 @@
 - 🎯 **Schnellreferenz:** `tuan help quickstart` — zeigt den Quickstart direkt im Terminal
 
 ---
-
-## Wie sich diese Version anfühlt
-
-Warmes Papier, olivfarbene Tinte, ein Spritzer Limette — ein Terminal-Werkzeug
-mit Temperament, das seine Karten offen auf den Tisch legt.
-
-- **Die Grenze ist sichtbar.** Vor dem Befehl kommt die Wirkungsradius-Vorschau;
-  die eigentliche Mauer setzt die kernel-erzwungene Schicht, und
-  `tuan doctor --compact` sagt unverblümt, welches Backend wirklich greift.
-  „Dich oft zu unterbrechen" wird nie als Sicherheit verkauft.
-- **Drei Upstreams, ein Sechseck.** Die frischesten Ideen von Hermes Agent,
-  OpenCode und Codex CLI fließen in sechs Fähigkeitsflächen zusammen;
-  `tuan hexagon` zeigt auf einen Blick, wo eine Fläche zu kurz ist. Wo wir eine
-  Entsprechung gebaut statt eine Vendor-Laufzeit kopiert haben, steht die
-  Grenze explizit dabei — nicht versteckt hinter einem grünen Häkchen.
-- **Ehrlich bis zum Eigensinn.** `/undo` holt strukturierte Schreibvorgänge
-  wirklich zurück; Shell-Nebenwirkungen und bereits gepushte Folgen werden
-  schlicht als nicht rückholbar markiert, statt leise etwas zu versprechen.
-  Jede Zahl hier ist per Skript nachrechenbar, keine Parole.
-
-Unterm Strich: Beide Schlüssel bleiben bei dir — wie es denkt und wie es laufen darf.
 
 ## TL;DR
 
@@ -62,7 +41,7 @@ Die Kernidee: **das Modell denkt, der Harness lässt es sicher und kontrolliert 
 | Was | Details |
 |---|---|
 | 🛡️ **Sicherheit zuerst** | Vier Tore: statisches Risikoscoring, Wirkradius-Scoring-Untergrenze, YOLO-Redline-Fußboden, Best-Effort-Snapshot-Hauptbuch mit `/undo` |
-| 🎯 **Entwickler-Erlebnis** | Harmlose Dev-Befehle passieren ohne Bestätigung, `/undo` hat deinen Rücken, 98 Slash-Befehle, `tuan safe allow` für explizite Opt-outs, YOLO für Wiederholungen |
+| 🎯 **Entwickler-Erlebnis** | Harmlose Dev-Befehle passieren ohne Bestätigung, `/undo` hat deinen Rücken, 95 Slash-Befehle, `tuan safe allow` für explizite Opt-outs, YOLO für Wiederholungen |
 | 🔌 **Modellneutral** | 63 Anbieter + lokales Ollama + Hot-Swap zur Laufzeit + automatisches Routing (`router.*`) |
 | 🧠 **Drei Hauptschleifen** | ReAct / Planner-Execute / DevLoop — austauschbar; ein Kernel, verschiedene „Denkrhythmen" |
 | 🔧 **Plugin-Container** | Einzeiliges `@plugin`, Service-Registry, append-only Event-Bus, Hook-Middleware |
@@ -161,11 +140,12 @@ tuan --print run "Hallo, stell dich in einem Satz vor."
 
 ---
 
-## Kommandofläche: 97 Kern-Subcommands + Slash-Befehle
+## Kommandofläche: 98 Kern-Subcommands + Slash-Befehle
+
 | Befehl | Wofür |
 |---|---|
 | `tuan` | Interaktives TUI (Kimi-Code-Skin) |
-| `tuan setup` / `tuan models` | Anbieter konfigurieren / 63 Anbieter & 1486 Modelle listen |
+| `tuan setup` / `tuan models` | Anbieter konfigurieren / 63 Anbieter & 1587 Modelle listen |
 | `tuan sessions` / `--continue` / `--resume <id>` / `setup --skip` | Gespeicherte Sessions auflisten/fortsetzen/löschen; direkt aus der CLI fortsetzen; beim ersten Start läuft der Setup-Assistent automatisch (`setup --skip` überspringt) |
 | `tuan models update` | Modell-/Anbieter-Katalog lokal aktualisieren: eingebaute Listen in `~/.tuan/models_catalog.json` mergen (offline, behält Benutzer-Einträge; `--check` zeigt nur Diffs, `--background` läuft asynchron) |
 | `tuan agent` | Benannte Agents (`.claude/agents`-kompatibel, 3-Ebenen-Discovery) |

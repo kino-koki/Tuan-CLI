@@ -75,7 +75,39 @@ def main(argv=None) -> int:
     ap.add_argument("--runtime-policy", default="",
                     help="给出文本的任务分级与预算路由决策")
     ap.add_argument("--config", default="")
+    ap.add_argument("--menu", nargs="?", const="render", default="",
+                    help="分模块一级菜单: render(默认) | table | json | check")
     a = ap.parse_args(argv)
+    if a.menu:
+        # v46: 分模块一级菜单 CLI 入口 (此前只有 TUI Ctrl-G 与渲染函数,
+        # v41 的回归测试却要求 --menu, 一直红). 放在构建 agent 之前,
+        # 菜单是纯数据/纯函数, 不依赖 X11 或模型后端。
+        try:
+            from tuan_cli.tui import main_menu as _mm
+        except Exception as exc:  # noqa: BLE001
+            print(json.dumps({"ok": False, "error": "main_menu 不可用: " + repr(exc)},
+                             ensure_ascii=False))
+            return 1
+        mode = a.menu
+        if mode == "render":
+            print(_mm.render())
+        elif mode == "table":
+            print(_mm.render_table())
+        elif mode == "json":
+            print(json.dumps({"modules": _mm.list_modules(),
+                              "cross_check": _mm.cross_check()},
+                             ensure_ascii=False, indent=2))
+        elif mode == "check":
+            r = _mm.cross_check()
+            print(json.dumps(r, ensure_ascii=False, indent=2))
+            return 0 if r["ok"] and r["error_count"] == 0 else 1
+        else:
+            print(json.dumps({"ok": False,
+                              "error": "未知 --menu 模式: " + str(mode),
+                              "choices": ["render", "table", "json", "check"]},
+                             ensure_ascii=False))
+            return 1
+        return 0
     cfg = CuaConfig.load(a.config) if a.config else CuaConfig.load()
     agent, cfg = from_config(cfg, **({"mode": a.mode} if a.mode else {}))
     if a.mcp:

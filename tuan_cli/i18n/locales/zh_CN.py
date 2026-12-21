@@ -1,6 +1,29 @@
 """简体中文 (默认语言) —— 与既有 UI 硬编码文案逐字一致, 保证历史行为不变。"""
 
 TRANSLATIONS = {
+    # ---- 分模块一级菜单 (v46 补齐; 与其他语言包同一键集)
+    "menu.title": "Tuan · 命令一览(分模块)",
+    "menu.badge.tuan_only": "Tuan 独有",
+    "menu.module.session": "会话",
+    "menu.module.session.desc": "新建/恢复/分支/压缩会话",
+    "menu.module.model": "模型与供应商",
+    "menu.module.model.desc": "模型热切换/供应商/离线/推理投入",
+    "menu.module.safety": "安全与回滚",
+    "menu.module.safety.desc": "影响半径预览、硬红线、/undo、沙箱",
+    "menu.module.cua": "Computer Use",
+    "menu.module.cua.desc": "桌面控制、视觉/语音、web 与 reach",
+    "menu.module.build": "构建与评审",
+    "menu.module.build.desc": "计划、代码、评审、工作流",
+    "menu.module.collab": "协作",
+    "menu.module.collab.desc": "Swarm/子代理/团队/worktree",
+    "menu.module.memory": "记忆与工具",
+    "menu.module.memory.desc": "记忆、技能、MCP、工具",
+    "menu.module.observe": "观测与诊断",
+    "menu.module.observe.desc": "状态、统计、成本、日志、doctor",
+    "menu.module.extend": "扩展与设置",
+    "menu.module.extend.desc": "主题、语言、插件、目标、后台",
+    "menu.module.other": "其他",
+    "menu.module.other.desc": "未归类命令",
     # ---- 横幅 / 提示区
     "banner.welcome": "Welcome to 青小团 · Tuan-CLI!",
     "banner.help_hint": "Send /help for help information.",

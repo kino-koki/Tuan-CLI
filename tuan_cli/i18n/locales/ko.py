@@ -1,6 +1,29 @@
 """한국어 로케일."""
 
 TRANSLATIONS = {
+    # ---- 分模块一级菜单 (v46 补齐; 与其他语言包同一键集)
+    "menu.title": "Tuan · 모듈별 명령 목록",
+    "menu.badge.tuan_only": "Tuan 전용",
+    "menu.module.session": "세션",
+    "menu.module.session.desc": "새 세션/재개/분기/압축",
+    "menu.module.model": "모델 및 공급자",
+    "menu.module.model.desc": "모델 핫스왑/공급자/오프라인/추론 강도",
+    "menu.module.safety": "안전 및 롤백",
+    "menu.module.safety.desc": "영향 반경 미리보기, 하드 레드라인, /undo, 샌드박스",
+    "menu.module.cua": "Computer Use",
+    "menu.module.cua.desc": "데스크톱 제어, 비전/음성, web 및 reach",
+    "menu.module.build": "빌드 및 리뷰",
+    "menu.module.build.desc": "계획, 코드, 리뷰, 워크플로",
+    "menu.module.collab": "협업",
+    "menu.module.collab.desc": "Swarm/서브에이전트/팀/worktree",
+    "menu.module.memory": "메모리 및 도구",
+    "menu.module.memory.desc": "메모리, 스킬, MCP, 도구",
+    "menu.module.observe": "관측 및 진단",
+    "menu.module.observe.desc": "상태, 통계, 비용, 로그, doctor",
+    "menu.module.extend": "확장 및 설정",
+    "menu.module.extend.desc": "테마, 언어, 플러그인, 목표, 백그라운드",
+    "menu.module.other": "기타",
+    "menu.module.other.desc": "분류되지 않은 명령",
     # ---- 배너 / 힌트
     "banner.welcome": "투안-CLI에 오신 것을 환영합니다!",
     "banner.help_hint": "/help 를 입력하면 도움말을 볼 수 있습니다.",

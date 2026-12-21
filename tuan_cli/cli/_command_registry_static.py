@@ -64,6 +64,7 @@ _STATIC_COMMAND_REGISTRY: dict[str, str] = {
     'cmd_todo': '.cmd_todo',
     'cmd_tui_parity': '.cmd_tui_parity',
     'cmd_verify': '.cmd_verify',
+    'cmd_video': '.cmd_video',
     'cmd_web_audit': '.cmd_web_audit',
     'cmd_webcache': '.cmd_webcache',
     'cmd_workflow': '.cmd_workflow',

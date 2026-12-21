@@ -1,6 +1,28 @@
 """日本語ロケール。"""
 
 TRANSLATIONS = {
+    "menu.title": 'Tuan · コマンド一覧（モジュール別）',
+    "menu.badge.tuan_only": 'Tuan 独自',
+    "menu.module.session": 'セッション',
+    "menu.module.session.desc": '新規/再開/分岐/圧縮',
+    "menu.module.model": 'モデルとプロバイダ',
+    "menu.module.model.desc": 'ホットスワップ、オフライン、推論強度',
+    "menu.module.safety": '安全とロールバック',
+    "menu.module.safety.desc": '影響範囲プレビュー、硬性レッドライン、/undo、サンドボックス',
+    "menu.module.cua": 'Computer Use',
+    "menu.module.cua.desc": 'デスクトップ操作、視覚/音声、Webと到達',
+    "menu.module.build": 'ビルドとレビュー',
+    "menu.module.build.desc": '計画、コーディング、レビュー、ワークフロー',
+    "menu.module.collab": 'コラボとマルチエージェント',
+    "menu.module.collab.desc": 'Swarm/サブエージェント/チーム/worktree',
+    "menu.module.memory": 'メモリとツール',
+    "menu.module.memory.desc": 'メモリ、スキル、MCP、ツール',
+    "menu.module.observe": '観測と診断',
+    "menu.module.observe.desc": '状態、統計、コスト、ログ、ドクター',
+    "menu.module.extend": '拡張と設定',
+    "menu.module.extend.desc": 'テーマ、言語、プラグイン、ゴール、バックグラウンド',
+    "menu.module.other": 'その他',
+    "menu.module.other.desc": '未分類のコマンド',
     # ---- バナー / ヒント
     "banner.welcome": "青小団 CLI へようこそ!",
     "banner.help_hint": "ヘルプは /help を送信してください。",

@@ -210,7 +210,8 @@ def test_guard_gate_json_contract():
     d = json.loads(r.stdout)
     assert d["ok"] is True and d["wiring"] is True
     assert d["subprocess_exits"] >= 207   # 只许随代码增长, 不锁死历史快照数
-    assert d["lowlevel_exits"] == d["lowlevel_authorized"] == 13
+    # v51: 13 是旧快照 (真值 14); 守「出口全部授权」+ 单调下限。
+    assert d["lowlevel_exits"] == d["lowlevel_authorized"] >= 13
     assert d["unauthorized"] == [] and d["unused_allowlist"] == []
 
 

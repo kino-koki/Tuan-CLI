@@ -40,6 +40,7 @@ from .safety_patterns import (  # noqa: F401
     _RAW_DISK,
 )
 import logging
+import os
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +173,22 @@ def has_dangerous_recursive_rm(text: str) -> bool:
         _EXEC_SINK_RE.search(re.sub(r"'[^']*'|\"[^\"]*\"", " ", text))
         or _CMD_SUB_ANY_RE.search(text)
     )
+    # v53: 归一化变体会把相对目标 realpath 成 cwd 下的绝对路径 (穿透 symlink),
+    # 该绝对路径按 _is_dangerous_rm_target 必然判危险 —— 于是「rm -rf build/」
+    # 在工作区恰好存在 build/ 目录时就从「可确认」误升级成硬红线, 与本文档
+    # 承诺的相对路径分档相反, 且结果依赖真实文件系统。这里登记「原始相对
+    # 目标的 realpath 展开」为等价表示: 它只是同一操作的展开, 不是新危险;
+    # 变量展开出的 `/`、显式绝对路径 `/etc` 等不在集合内, 仍照常硬拦。
+    equiv: set = set()
+    for _seg in _segments(_strip_shell_comments(text)):
+        _parts = _strip_sudo(_seg.split())
+        if _parts and _cmd_name_glob(_parts[0]) == "rm" and _check_rm_flags(_parts):
+            for _t in _rm_targets(_parts):
+                if _t and not _t.startswith(("/", "~", "\\")):
+                    try:
+                        equiv.add(os.path.realpath(_t).rstrip("/"))
+                    except (OSError, ValueError):
+                        pass
     for seg in _scan_variants(text):
         parts = _strip_sudo(seg.split())
         if not parts:
@@ -179,7 +196,8 @@ def has_dangerous_recursive_rm(text: str) -> bool:
         cmd = _cmd_name_glob(parts[0])
         if cmd == "rm":
             if _check_rm_flags(parts) and any(
-                _is_dangerous_rm_target(t) for t in _rm_targets(parts)
+                _is_dangerous_rm_target(t) and t.rstrip("/") not in equiv
+                for t in _rm_targets(parts)
             ):
                 return True
             continue
@@ -189,7 +207,8 @@ def has_dangerous_recursive_rm(text: str) -> bool:
             if _cmd_name_glob(tok) == "rm" and i + 1 < len(parts):
                 remaining = [''] + parts[i + 1:]
                 if _check_rm_flags(remaining) and any(
-                    _is_dangerous_rm_target(t) for t in _rm_targets(remaining)
+                    _is_dangerous_rm_target(t) and t.rstrip("/") not in equiv
+                    for t in _rm_targets(remaining)
                 ):
                     return True
     return False

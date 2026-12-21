@@ -1,6 +1,28 @@
 """English locale."""
 
 TRANSLATIONS = {
+    "menu.title": 'Tuan · Commands by Module',
+    "menu.badge.tuan_only": 'Tuan-only',
+    "menu.module.session": 'Session',
+    "menu.module.session.desc": 'New/resume/branch/compact sessions',
+    "menu.module.model": 'Model & Provider',
+    "menu.module.model.desc": 'Hot-swap models/providers, offline, reasoning effort',
+    "menu.module.safety": 'Safety & Rollback',
+    "menu.module.safety.desc": 'Blast-radius preview, hard redlines, /undo, sandbox',
+    "menu.module.cua": 'Computer Use',
+    "menu.module.cua.desc": 'Desktop control, vision/voice, web & reach',
+    "menu.module.build": 'Build & Review',
+    "menu.module.build.desc": 'Plan, code, review, workflows',
+    "menu.module.collab": 'Collaboration',
+    "menu.module.collab.desc": 'Swarm/subagents/team/worktree',
+    "menu.module.memory": 'Memory & Tools',
+    "menu.module.memory.desc": 'Memory, skills, MCP, tools',
+    "menu.module.observe": 'Observe & Diagnose',
+    "menu.module.observe.desc": 'Status, stats, cost, logs, doctor',
+    "menu.module.extend": 'Extend & Settings',
+    "menu.module.extend.desc": 'Theme, language, plugins, goals, background',
+    "menu.module.other": 'Other',
+    "menu.module.other.desc": 'Uncategorized commands',
     # ---- Banner / tips
     "banner.welcome": "Welcome to Tuan-CLI!",
     "banner.help_hint": "Send /help for help information.",

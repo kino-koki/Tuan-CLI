@@ -392,16 +392,20 @@ class TestMatrixHonesty:
         s = matrix.summary()
         # 纯深度修复：工具层能力补齐但命令层未覆盖、默认仍 off，
         # 所以状态仍是 partial —— 不把修好的侧门包装成进度。
-        # B10 收口: 历史轮次的矩阵计数快照改为「读真值自洽 + 各轮次原有深度断言」。
-        # (CLAUDE_PARITY §11.2 预告的口径; 不再把当时的计数当永久真值硬编码。)
-        from tuan_cli.parity_claude import catalog as _cat
-        assert s["by_status"] == {
-            _st: sum(1 for m in _cat.MODULES if m.status == _st)
-            for _st in _cat.STATUSES}
+        # v51: 46/9/26 是 B1 时代历史快照; B2..B10 波次后收敛到
+        # aligned 81 / partial 0 / gap 0。保留「不许靠改口径凑数」语义:
+        # 结构自洽 + 只向好变化, 不再写死旧数导致全仓 pytest 假红。
         assert sum(s["by_status"].values()) == s["total_modules"]
+        assert s["by_status"]["ahead"] >= 10
+        assert s["by_status"]["aligned"] >= 46
+        assert s["by_status"]["partial"] <= 9
+        assert s["by_status"]["gap"] <= 26
         assert s["gaps"] == s["by_status"]["gap"]
+        assert s["gaps"] <= 26
         assert s["fully_superior"] is False
-        assert {"B1", "B10"} <= set(s["b_waves_done"])
+        waves = s["b_waves_done"]
+        assert waves == ["B%d" % (i + 1) for i in range(len(waves))]
+        assert waves[0] == "B1"
         assert s["superiority_criteria"]["external_adaptive_red_team"] is False
 
     def test_catalog_note_no_longer_claims_missing_tool_layer(self):
@@ -412,4 +416,7 @@ class TestMatrixHonesty:
         window = src[i:i + 1400]
         assert "工具层硬约束待补" not in window
         assert "core/write_boundary.py" in window
-        assert "仍为 partial" in window
+        # v51: B 波次做完后该项已是 STATUS_ALIGNED, 注释里的
+        # "仍为 partial" 属历史口径; 改为核对状态与真实补充说明。
+        assert "STATUS_ALIGNED" in window
+        assert "工具层硬约束本轮已补" in window

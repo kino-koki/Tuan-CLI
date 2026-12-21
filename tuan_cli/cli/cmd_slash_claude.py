@@ -91,8 +91,28 @@ def cmd_fork(agent: Any, arg: str) -> None:
 
 # ---------------------------------------------------------------- /branch
 def cmd_branch(agent: Any, arg: str) -> None:
-    """/branch —— 会话分叉树查看 / 切换。"""
+    """/branch [switch <会话ID>] —— 会话分叉树查看 / 切换。
+
+    v54: 补齐「切换」(此前文档写查看/切换, 实现只有查看)。switch 复用
+    ``/resume`` 的同一入口加载消息, 并让边界裁决出口从新会话 jsonl 重建。
+    """
+    parts = arg.strip().split()
+    if parts and parts[0].lower() == "switch":
+        if len(parts) < 2:
+            ui.error("用法: /branch switch <会话ID|编号>")
+            return
+        from .cmd_chat import _resume_session
+        from ..core.session_branch import rebuild_from_session
+        name = _resume_session(agent, parts[1])
+        if not name:
+            return
+        rebuilt = rebuild_from_session(agent)
+        ui.success(f"已切换到分支会话 {name} ({len(agent.messages)} 条消息)")
+        ui.info(f"  边界重建: {rebuilt.get('rebuilt')} 条 (来源 {rebuilt.get('source')})")
+        return
+
     from ..core.cross_session import CrossSessionResolver
+    from ..core.session_branch import read_evidence
     from ..memory.sessions import SessionStore as _SS
     res = CrossSessionResolver(home=home_dir())
     _sess_dir = res._sessions_dir()
@@ -107,13 +127,28 @@ def cmd_branch(agent: Any, arg: str) -> None:
     if not roots:
         roots = [files[0].stem]
 
+    all_sessions = res.list_sessions()
+
     def _label(sid: str) -> str:
-        info = {s["session_id"]: s for s in res.list_sessions()}.get(sid, {})
+        info = {s["session_id"]: s for s in all_sessions}.get(sid, {})
         title = (info.get("title") or "(无标题)")
         mark = "*" if info.get("forked") else ""
         tail = []
         if info.get("branch_point"):
             tail.append(f"@{info['branch_point']}")
+        # 分支证据从真实 child 文件读 (只取元信息, 不读正文)
+        ev: dict = {}
+        try:
+            probe = _SS(res._sessions_dir().parent)
+            probe.file = res._sessions_dir() / f"{sid}.jsonl"
+            ev = read_evidence(probe)
+        except Exception as exc:  # noqa: BLE001 - 证据缺失不影响树渲染
+            log.debug("branch evidence 读取失败: %s", exc)
+            ev = {}
+        if ev.get("boundary_verified"):
+            tail.append("边界校验✓")
+        if ev.get("prompt_cache_preserved"):
+            tail.append("cache✓")
         return f"{sid}{mark}  {title}" + ("  [分支点 " + " ".join(tail) + "]" if tail else "")
 
     seen: set = set()
@@ -124,14 +159,14 @@ def cmd_branch(agent: Any, arg: str) -> None:
             return
         seen.add(sid)
         ui.info("  " * depth + (f"└─ {_label(sid)}" if depth else f"● {_label(sid)}"))
-        all_sessions = res.list_sessions()
         for child in all_sessions:
             if child.get("forked") and child.get("parent") == sid:
                 _walk(child["session_id"], depth + 1)
 
     for rid in roots:
         _walk(rid, 0)
-    ui.info("  用法: /branch 查看分支树；/fork 创建新分支。")
+    ui.info("  用法: /branch 查看树; /branch switch <id> 切换分支; "
+            "/fork 或 /rewind fork <N> 创建新分支。")
 
 
 # ---------------------------------------------------------------- /cd

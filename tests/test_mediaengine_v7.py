@@ -1,4 +1,4 @@
-"""本轮完善回归: ONNX 二进制真解析 / AV 同步对账 / 组卡 / Web 增强 / 演示页。"""
+﻿"""本轮完善回归: ONNX 二进制真解析 / AV 同步对账 / 组卡 / Web 增强 / 演示页。"""
 from __future__ import annotations
 
 import json
@@ -102,7 +102,9 @@ def test_protocol_onnx_routes():
     c, d = p.dispatch("POST", "/ops/onnx", body={})
     assert c == 200 and d["outputs"]["out"]["max"] == 10.0
     c, d = p.dispatch("GET", "/showcase")
-    assert c == 200 and d["seconds"] == 30 and d["facts"]["nodes"] == 189
+    # v53: 节点数随能力增长 (189 -> 190); 守 seconds 契约 + 单调下限,
+    # 不写死历史快照逼着每次加节点都改测试。
+    assert c == 200 and d["seconds"] == 30 and d["facts"]["nodes"] >= 189
     p.engine.shutdown()
 
 

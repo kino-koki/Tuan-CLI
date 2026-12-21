@@ -116,21 +116,24 @@ _A_CHINA_MAINSTREAM: list[ProviderPreset] = [
         docs_url="https://open.bigmodel.cn/dev/howuse/introduction",
     ),
     # 商汤日日新 SenseNova (Token Plan: sensenova.ai 官网注册;
-    # OpenAI 兼容端点 token.sensenova.ai/v1, 6.8 正式版模型 sensenova-6.8-flash。
-    # 企业大装置端点 api.sensenova.cn/compatible-mode/v2 亦可, 模型名不同)
-    # 2026-11 核实: 旧域名 token.sensenova.cn 已停止 OpenAI 兼容服务 (一切请求均返回
-    # 400 OUT_OF_RANGE), 现统一用国际站 token.sensenova.ai/v1。
-    # Token Plan 公测期"完全免费开放" — Free 档 ¥0/月,
-    # 60000 积分/5h 限流 (sensenova-6.8-flash / sensenova-6.8-flash-lite),
-    # 无需绑卡, 注册即可获取 API Key。
+    # OpenAI 兼容端点 token.sensenova.ai/v1。
+    # 2026-12-09/14 核实: SenseNova 6.9 Flash 正式发布 —— 多模态智能体模型,
+    #   文本+图片输入, 深度思考/Function Calling/结构化输出, 上下文 100 万 tokens,
+    #   最大输出 393216 tokens; API 定价 输入¥1/M 输出¥4/M 缓存命中¥0.1/M。
+    #   模型 ID: sensenova-6.9-flash (Token Plan 亦可经七牛等地经纬度: sensenova/sensenova-6.9-flash)。
+    # 旧域名 token.sensenova.cn 已停止 OpenAI 兼容服务 (400 OUT_OF_RANGE),
+    #   统一用国际站 token.sensenova.ai/v1。
+    # 企业大装置端点 api.sensenova.cn/compatible-mode/v2 亦可, 模型名不同 (SenseChat-5 等)。
     ProviderPreset(
         name="sensenova",
         base_url="https://token.sensenova.ai/v1",
-        model="sensenova-6.8-flash",
+        model="sensenova-6.9-flash",
         api_key_env="SENSENOVA_API_KEY",
-        desc="商汤日日新 SenseNova Token Plan 公测期完全免费 (6.8-flash-lite 多模态, 60k 积分/5h, 无需绑卡)",
+        desc="商汤日日新 SenseNova 6.9 Flash (多模态/深度思考/工具调用, 1M 上下文, Token Plan 免费额度)",
         tier="free", free_tier=True, region="cn", category="免费层",
-        recommended_models=["sensenova-6.8-flash-lite", "sensenova-6.7-flash-lite", "sensenova-u1-fast"],
+        recommended_models=["sensenova-6.9-flash", "sensenova-6.8-flash",
+                            "sensenova-6.8-flash-lite", "sensenova-6.7-flash-lite",
+                            "sensenova-u1-fast"],
         docs_url="https://www.sensenova.cn/token-plan",
         key_hint="日日新 Token Plan API Key: platform.sensenova.cn/console/keys 免费申请 (形如 sk-xxx)",
     ),

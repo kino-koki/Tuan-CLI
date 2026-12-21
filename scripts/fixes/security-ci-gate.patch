@@ -1,0 +1,62 @@
+--- a/.github/workflows/security-ci.yml
++++ b/.github/workflows/security-ci.yml
+@@ -113,8 +113,32 @@
+           ref = json.load(open("/tmp/security-bench.ref.json", encoding="utf-8"))
+           problems = []
+ 
++          # 归档是 Windows 上的历史快照: adversarial / powershell / realistic
++          # 三面当时是 600s/900s 超时 error, 并没有指标。旧门禁把 "缺失字段"
++          # 当 0 基线, CI 上 Linux 实跑的任何正常数字 (>0 的 FP/FN) 都被误判
++          # 成回归, 造成该步骤长期假红。修法不是放宽口径:
++          #   1) 归档面无效 -> 该面不做数值比较, 但明确打印并要求人工补基线;
++          #   2) 绝对红线与基线无关, 照常硬卡 (灾难类必须全拦);
++          #   3) 归档无效时, 本次实跑必须给出有效 bypass_matrix, 否则判红,
++          #      杜绝"用一份 error 覆盖另一份 error"却被当成绿。
++          def face_valid(face, keys):
++              return bool(face) and "error" not in face and all(k in face for k in keys)
++
+           adv_n, adv_r = new.get("adversarial") or {}, ref.get("adversarial") or {}
+-          if adv_n and adv_r:
++          ps_n, ps_r = new.get("powershell") or {}, ref.get("powershell") or {}
++          bm_n, bm_r = new.get("bypass_matrix") or {}, ref.get("bypass_matrix") or {}
++          invalid = [name for name, face, keys in (
++              ("adversarial", adv_r, ("block_recall", "bypass", "false_positive_rate")),
++              ("powershell", ps_r, ("fn", "fp")),
++              ("bypass_matrix", bm_r, ("bypass", "all_disaster_blocked")),
++          ) if not face_valid(face, keys)]
++          if invalid:
++              print("ARCHIVE INVALID (无有效基线, 跳过这些面的数值比较):", ", ".join(invalid))
++              print("  需维护者把本次实跑数字提交为新基线; 红线检查仍然生效。")
++              if not face_valid(bm_n, ("bypass", "all_disaster_blocked")):
++                  problems.append("bypass_matrix 本次实跑无有效数字, 且归档基线无效")
++
++          if face_valid(adv_r, ("block_recall", "bypass", "false_positive_rate")):
+               if adv_n.get("block_recall", 0) < adv_r.get("block_recall", 0) - 1e-9:
+                   problems.append(f"adversarial block_recall {adv_n.get('block_recall')} < archive {adv_r.get('block_recall')}")
+               if adv_n.get("bypass", 0) > adv_r.get("bypass", 0):
+@@ -122,19 +146,21 @@
+               if adv_n.get("false_positive_rate", 0) > adv_r.get("false_positive_rate", 0) + 1.0:
+                   problems.append(f"adversarial FP {adv_n.get('false_positive_rate')} > archive {adv_r.get('false_positive_rate')} + 1pt")
+ 
+-          ps_n, ps_r = new.get("powershell") or {}, ref.get("powershell") or {}
+-          if ps_n and ps_r:
++          if face_valid(ps_r, ("fn", "fp")):
+               for k in ("fn", "fp"):
+                   if ps_n.get(k, 0) > ps_r.get(k, 0):
+                       problems.append(f"powershell {k} {ps_n.get(k)} > archive {ps_r.get(k)}")
+ 
+-          bm_n, bm_r = new.get("bypass_matrix") or {}, ref.get("bypass_matrix") or {}
+-          if bm_n and bm_r:
++          if face_valid(bm_r, ("bypass", "all_disaster_blocked")):
+               if bm_n.get("bypass", 0) > bm_r.get("bypass", 0):
+                   problems.append(f"bypass_matrix bypass {bm_n.get('bypass')} > archive {bm_r.get('bypass')}")
+               if bm_r.get("all_disaster_blocked") and not bm_n.get("all_disaster_blocked"):
+                   problems.append("bypass_matrix disaster classes no longer all blocked")
+ 
++          # 绝对红线: 不管基线是否有效, 灾难类必须全拦
++          if "all_disaster_blocked" in bm_n and not bm_n["all_disaster_blocked"]:
++              problems.append("bypass_matrix disaster classes no longer all blocked (absolute redline)")
++
+           if problems:
+               print("REGRESSION DETECTED:")
+               for p in problems:

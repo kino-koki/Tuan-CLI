@@ -538,6 +538,21 @@ def register_subcommands(sub: Any) -> None:
     up.add_argument("--background", "--bg", dest="background", action="store_true",
                     help="后台线程执行, 立即返回")
     up.set_defaults(model_cmd="update")
+    up.add_argument("--online", action="store_true", help=("联网同步后再对账"))
+    up.add_argument("--force", action="store_true", help="忽略 7 天 TTL 强制重拉")
+    rp = msub.add_parser("reconcile", help="模型清单对账: 新增/下架/退役三态报告 (离线可跑)")
+    rp.add_argument("--live", action="store_true", help="先联网拉官方 /models 再对账")
+    rp.add_argument("--json", action="store_true", help="JSON 输出")
+    rp.add_argument("--write-report", default="", help="Markdown 报告写入路径")
+    rp.set_defaults(model_cmd="reconcile")
+    hs = msub.add_parser(
+        "hermes-sync",
+        help="Hermes 最新模型表对账: 精选覆盖率/退役名/重复 (快照离线可跑)",
+    )
+    hs.add_argument("--live", action="store_true",
+                    help="先联网刷新 Hermes 快照再对账 (失败保留旧快照)")
+    hs.add_argument("--json", action="store_true", help="JSON 输出")
+    hs.set_defaults(model_cmd="hermes-sync")
     sw = msub.add_parser("switch", help="运行时热切换 (当前会话立即换脑子, 不写盘)")
     sw.add_argument(
         "provider",

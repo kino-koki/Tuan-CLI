@@ -464,6 +464,7 @@ class HardenedBwrapSandbox(SandboxProvider):
                     "confirmed": layers, "evidence": r.evidence,
                     "caps": caps.to_dict()}
         except Exception as exc:  # noqa: BLE001
+            log.debug("内核强制自检探测异常 (降级为不可用): %s", exc)
             return {"available": False, "detail": f"自检异常: {exc}"}
         finally:
             shutil.rmtree(ws, ignore_errors=True)
@@ -600,6 +601,7 @@ class DockerSandbox(SandboxProvider):
             return {"available": p.returncode == 0,
                     "detail": "docker daemon 可用" if p.returncode == 0 else "docker daemon 不可用"}
         except Exception as exc:  # noqa: BLE001
+            log.debug("docker daemon 探测异常 (降级为不可用): %s", exc)
             return {"available": False, "detail": f"docker 探测失败: {exc}"}
 
 

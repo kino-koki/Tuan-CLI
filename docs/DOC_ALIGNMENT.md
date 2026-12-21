@@ -10,26 +10,26 @@
 | `version` | 0.5.5 | `tuan_cli/version.py` |
 | `package` | tuan-cli | `pyproject.toml` |
 | `providers` | 63 | `provider_catalog.ALL_PROVIDERS` |
-| `models` | 1486 | `provider_catalog.MODEL_LISTS` |
-| `subcommands` | 97 | `cli.parser.build_parser()` |
-| `subcommands_total` | 478 | `build_parser() 含嵌套` |
-| `slash` | 98 | `cmd_slash.SLASH_COMMAND_NAMES` |
+| `models` | 1587 | `provider_catalog.MODEL_LISTS` |
+| `subcommands` | 98 | `cli.parser.build_parser()` |
+| `subcommands_total` | 487 | `build_parser() 含嵌套` |
+| `slash` | 99 | `cmd_slash.SLASH_COMMAND_NAMES` |
 | `languages` | 10 | `i18n.LANGUAGES` |
-| `endpoints` | 115 | `bench/api-contract.json web_api` |
+| `endpoints` | 124 | `bench/api-contract.json web_api` |
 | `contract_faces` | 9 | `api-contract.json faces` |
-| `contract_items` | 710 | `api-contract.json 条目合计` |
-| `cli_surface` | 197 | `faces.cli_surface` |
+| `contract_items` | 721 | `api-contract.json 条目合计` |
+| `cli_surface` | 199 | `faces.cli_surface` |
 | `tool_protocol` | 282 | `faces.tool_protocol` |
-| `py_files` | 1139 | `tuan_cli/**/*.py` |
-| `py_lines` | 324619 | `目录现场统计` |
-| `test_files` | 640 | `tests/test_*.py` |
+| `py_files` | 1164 | `tuan_cli/**/*.py` |
+| `py_lines` | 331332 | `目录现场统计` |
+| `test_files` | 683 | `tests/test_*.py` |
 
 ## 校验覆盖
 
-- 文档性 MD：161 份（排除 `tuan_cli/resources/` 等数据文件）
-- 数量断言核对：93 条
+- 文档性 MD：185 份（排除 `tuan_cli/resources/` 等数据文件）
+- 数量断言核对：98 条
 - 现行文档漂移：**0**
-- 历史/过程文档登记项：40（不判红，仅要求带时点声明）
+- 历史/过程文档登记项：66（不判红，仅要求带时点声明）
 
 ## 现行文档漂移
 

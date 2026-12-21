@@ -2,21 +2,6 @@ include LICENSE
 include README.md
 include CHANGELOG.md
 include pyproject.toml
-
-# 发行包只装运行时资产。setuptools 的 sdist 默认会把 tracked 的
-# tests/test*.py 与全部 docs/scripts 收进 tarball (SOURCES.txt 曾含 571 个
-# tests 条目), 既不参与 import 也不参与启动, 只放大分发体积。
-# 仓库本身仍完整保留这些文件; 精简的是 sdist/wheel, 不是验证能力。
-prune tests
-prune docs
-prune scripts
-prune bench
-prune ide
-prune wiki
-prune .github
-prune .pytest_cache
-global-exclude *.pyc *.pyo __pycache__/*
-
 recursive-include tuan_cli/resources *.md
 recursive-include tuan_cli/resources *.yaml *.yml *.json
 # §11 打包红线: Android 端免责书随 sdist 分发 (APK 侧再走 SHA256 校验)。
