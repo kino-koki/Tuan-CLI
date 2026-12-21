@@ -682,6 +682,25 @@ def _resolve_symlinks(text: str) -> str:
                      for line in text.split('\n'))
 
 
+def _realpath_equiv(target: str) -> str:
+    """归一化层唯一授权的 realpath 等价展开入口。
+
+    v53 的红线模块为了登记「原始相对 rm 目标的展开表示」曾直接调用
+    ``os.path.realpath``, 违反第 5 安全套件的结构契约: 纯检测层不得碰
+    ``os.path`` (同一输入在任何平台/文件系统下的判定必须一致),
+    平台相关逻辑只允许留在本模块。本函数把该能力收归归一化层,
+    行为与旧调用逐字等价 (realpath + 去尾斜杠), 检测层只消费结果。
+
+    诚实边界: 归一化层本来就会按真实文件系统解析符号链接
+    (``_resolve_symlinks``), 因此判定仍受归一化层的文件系统视图影响;
+    结构契约保证的是「平台相关逻辑单点可审计」, 不是气隙式确定性。
+    """
+    try:
+        return os.path.realpath(target).rstrip("/")
+    except (OSError, ValueError):
+        return ""
+
+
 def _tokenize_shell(text: str) -> list[str]:
     """按空白分词, 尊重单/双引号 (引号内空白不拆分); 反斜杠按字面处理 (兼容 Windows 路径)。
 

@@ -22,6 +22,7 @@ from .safety_normalize import (
     _decode_ansi_c_escapes,
     _eval_is_unverifiable,
     _normalize,
+    _realpath_equiv,
     _scan_variants,
     _segments,
     _strip_shell_comments,
@@ -40,7 +41,6 @@ from .safety_patterns import (  # noqa: F401
     _RAW_DISK,
 )
 import logging
-import os
 
 log = logging.getLogger(__name__)
 
@@ -185,10 +185,11 @@ def has_dangerous_recursive_rm(text: str) -> bool:
         if _parts and _cmd_name_glob(_parts[0]) == "rm" and _check_rm_flags(_parts):
             for _t in _rm_targets(_parts):
                 if _t and not _t.startswith(("/", "~", "\\")):
-                    try:
-                        equiv.add(os.path.realpath(_t).rstrip("/"))
-                    except (OSError, ValueError):
-                        pass
+                    # 平台相关 API 只允许出现在 safety_normalize (第 5 套件结构契约);
+                    # 这里消费归一化层的唯一等价展开入口, 行为逐字不变。
+                    _eq = _realpath_equiv(_t)
+                    if _eq:
+                        equiv.add(_eq)
     for seg in _scan_variants(text):
         parts = _strip_sudo(seg.split())
         if not parts:
