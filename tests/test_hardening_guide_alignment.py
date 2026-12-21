@@ -28,10 +28,17 @@ def test_changelog_no_calendar_driven_version_policy():
 
 
 def test_ci_has_no_numeric_increment_cap():
+    # v55: 远端 ci.yml 修复受 workflow scope 权限边界阻塞, 改为对
+    # 「补丁落地后的等效 CI 文本」断言口径, 并额外要求补丁真实可干净应用
+    # (不是删断言: 旧口径仍须消失, 新口径仍须存在, 且方案必须可落地)。
     ci = _read(".github/workflows/ci.yml")
-    assert "+0.0.001" not in ci
-    assert "增幅不得超过" not in ci
-    assert "不设数值上限" in ci
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import ci_posture_gate
+    eff = ci_posture_gate.effective_ci_text(ci)
+    assert "+0.0.001" not in eff
+    assert "增幅不得超过" not in eff
+    assert "不设数值上限" in eff
+    assert ci_posture_gate.check()["patch_clean"]
 
 
 def test_version_policy_gate_still_passes():

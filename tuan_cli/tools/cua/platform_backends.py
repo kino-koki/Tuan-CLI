@@ -29,6 +29,37 @@ from . import diag
 
 SYSTEM = platform.system()
 
+# v55 真缺陷修复: _find_library_safe() 内部 _findLib_gcc 会 spawn
+# gcc/ldconfig 子进程且**无超时**。在部分容器/沙盒里该子进程会挂住,
+# 使 probe_capabilities() (进而 build_agent / 整条 Agent 启动链路) 永久卡死。
+# 实测栈: ctypes/util.py:134 _findLib_gcc <- platform_backends.py:100
+# probe_capabilities <- backends.py:184 build_agent。
+# 修法: daemon 线程 + 超时 + 进程级缓存。正常环境结果逐字不变; 挂起环境
+# 超时返回 None (诚实降级能力位, 不假装库存在), 且不阻塞进程退出。
+_LIB_CACHE: dict[str, Optional[str]] = {}
+_LIB_TIMEOUT = 2.0
+
+def _find_library_safe(name: str) -> Optional[str]:
+    if name in _LIB_CACHE:
+        return _LIB_CACHE[name]
+    import queue
+    q: "queue.Queue[Optional[str]]" = queue.Queue(maxsize=1)
+
+    def _run() -> None:
+        try:
+            q.put(ctypes.util.find_library(name))
+        except Exception:  # noqa: BLE001 - 探测失败即降级
+            q.put(None)
+
+    t = threading.Thread(target=_run, daemon=True, name="findlib-" + name)
+    t.start()
+    try:
+        val = q.get(timeout=_LIB_TIMEOUT)
+    except Exception:  # noqa: BLE001 - queue.Empty / 任意异常均降级
+        val = None
+    _LIB_CACHE[name] = val
+    return val
+
 # ---------------------------------------------------------------- 能力探测
 @dataclass
 class PlatformCaps:
@@ -47,25 +78,100 @@ class PlatformCaps:
     def as_dict(self) -> dict:
         return self.__dict__
 
+# v55 第二个真缺陷: XOpenDisplay(None) 是阻塞式 C 调用, DISPLAY 指向
+# 残留/不可达 socket 时可能永久挂住 (CI 自起 Xvfb 后回收是典型场景),
+# 且它嵌在 probe_capabilities / 每个 subprocess CLI 子进程里。与 find_library
+# 同法: daemon 线程 + 超时 + 短 TTL 缓存, 超时即诚实判 False 不阻塞进程。
+_DISPLAY_PROBE_CACHE: dict[str, tuple[float, bool]] = {}
+_DISPLAY_PROBE_TTL = 1.0
+_DISPLAY_PROBE_TIMEOUT = 1.5
+
 def x_display_alive() -> bool:
-    """真实验证 X server 连通（而非只看 DISPLAY 环境变量）。"""
-    if not os.environ.get("DISPLAY"):
+    """真实验证 X server 连通（而非只看 DISPLAY 环境变量）, 带超时保护。"""
+    disp = os.environ.get("DISPLAY")
+    if not disp:
         return False
+    now = time.monotonic()
+    hit = _DISPLAY_PROBE_CACHE.get(disp)
+    if hit is not None and now - hit[0] <= _DISPLAY_PROBE_TTL:
+        return hit[1]
+    import queue
+    q: "queue.Queue[bool]" = queue.Queue(maxsize=1)
+
+    def _run() -> None:
+        try:
+            x11 = ctypes.CDLL(_find_library_safe("X11") or "libX11.so.6")
+            x11.XOpenDisplay.restype = ctypes.c_void_p
+            x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+            d = x11.XOpenDisplay(None)
+            if d:
+                x11.XCloseDisplay(d)
+                q.put(True)
+            else:
+                q.put(False)
+        except Exception as ex:  # noqa: BLE001 - 探测失败即降级
+            diag.record("platform.x_display_probe", ex)
+            q.put(False)
+
+    t = threading.Thread(target=_run, daemon=True, name="x-display-probe")
+    t.start()
     try:
-        x11 = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
-        x11.XOpenDisplay.restype = ctypes.c_void_p
-        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-        x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
-        d = x11.XOpenDisplay(None)
-        if d:
-            x11.XCloseDisplay(d)
-            return True
-        return False
-    except Exception as ex:
-        diag.record("platform.x_display_probe", ex)
-        return False
+        alive = bool(q.get(timeout=_DISPLAY_PROBE_TIMEOUT))
+    except Exception as ex:  # noqa: BLE001 - 含 queue.Empty
+        diag.record("platform.x_display_probe_timeout", ex)
+        alive = False
+    _DISPLAY_PROBE_CACHE[disp] = (now, alive)
+    return alive
+
+# v55 第三处收敛: 逐个给探测点打补丁不够 —— 实测还会在
+# _try_import("pyatspi") 的 importlib._path_stat 上挂住 (沙盒挂载点 I/O 卡)。
+# 故给整次探测套一层「daemon 线程 + 总超时 + 短 TTL 缓存」: 正常环境结果
+# 逐字不变; 任何单点/未来新增探测挂住时, 超时返回保守 PlatformCaps() (全
+# False = 诚实降级, 绝不假装能力存在), 主链路不再被拖死。
+_PROBE_CACHE: dict[tuple, tuple[float, PlatformCaps]] = {}
+_PROBE_TTL = 2.0
+_PROBE_TIMEOUT = 3.0
 
 def probe_capabilities() -> PlatformCaps:
+    """真实探测 + 整体超时保护; DISPLAY 存在但连不上也判 false。"""
+    import queue
+    key = (SYSTEM, os.environ.get("DISPLAY"), os.environ.get("WAYLAND_DISPLAY"))
+    now = time.monotonic()
+    hit = _PROBE_CACHE.get(key)
+    if hit is not None and now - hit[0] <= _PROBE_TTL:
+        cached = hit[1]
+        # 返回副本, 且只取 dataclass 声明字段 —— 调用方可能在实例上挂
+        # 额外属性 (如 .platform), 用 __dict__ 展开会把脏键喂给构造函数。
+        import dataclasses
+        return PlatformCaps(**{
+            f.name: (dict(getattr(cached, f.name))
+                     if f.name == "details" else getattr(cached, f.name))
+            for f in dataclasses.fields(PlatformCaps)})
+    q: "queue.Queue[PlatformCaps]" = queue.Queue(maxsize=1)
+
+    def _run() -> None:
+        try:
+            q.put(_probe_capabilities_uncached())
+        except Exception as ex:  # noqa: BLE001 - 探测异常即保守降级
+            diag.record("platform.probe", ex)
+            q.put(PlatformCaps())
+
+    t = threading.Thread(target=_run, daemon=True, name="platform-probe")
+    t.start()
+    try:
+        caps = q.get(timeout=_PROBE_TIMEOUT)
+    except Exception as ex:  # noqa: BLE001 - 含 queue.Empty
+        diag.record("platform.probe_timeout", ex)
+        caps = PlatformCaps()
+    import dataclasses
+    _PROBE_CACHE[key] = (now, PlatformCaps(**{
+        f.name: (dict(getattr(caps, f.name))
+                 if f.name == "details" else getattr(caps, f.name))
+        for f in dataclasses.fields(PlatformCaps)}))
+    return caps
+
+def _probe_capabilities_uncached() -> PlatformCaps:
     """真实探测，不猜、不硬编码为 True；DISPLAY 存在但连不上也判 false。"""
     c = PlatformCaps()
     c.display = (x_display_alive() if SYSTEM == "Linux"
@@ -79,7 +185,7 @@ def probe_capabilities() -> PlatformCaps:
         c.capture = bool(tools["import"]) and c.display
         c.continuous_video = bool(tools["ffmpeg"]) and c.display
         c.h264_encode = bool(tools["ffmpeg"])
-        c.input_inject = (bool(tools["xdotool"]) or ctypes.util.find_library("Xtst") is not None) and c.display
+        c.input_inject = (bool(tools["xdotool"]) or _find_library_safe("Xtst") is not None) and c.display
         c.window_tree = bool(tools["wmctrl"]) and c.display
         c.ocr = bool(tools["tesseract"])
         t = X11NativeTree(); c.native_ax = t.available(); t.close()
@@ -93,11 +199,11 @@ def probe_capabilities() -> PlatformCaps:
         c.ocr = bool(tools["tesseract"])
         c.h264_encode = bool(tools["ffmpeg"])
     elif SYSTEM == "Windows":
-        c.capture = ctypes.util.find_library("gdi32") is not None
-        c.input_inject = ctypes.util.find_library("user32") is not None
+        c.capture = _find_library_safe("gdi32") is not None
+        c.input_inject = _find_library_safe("user32") is not None
         c.native_ax = bool(_try_import("comtypes") or _try_import("uiautomation"))
         c.ocr = bool(tools["tesseract"])
-    c.details["libs"] = {k: ctypes.util.find_library(k)
+    c.details["libs"] = {k: _find_library_safe(k)
                          for k in ("X11", "Xtst", "gdi32", "user32")}
     c.details["display_alive"] = c.display
     return c
@@ -161,7 +267,7 @@ class GdiCapture(CaptureBackend):
     """Windows ctypes GDI BitBlt（有条件时启用）。"""
     name = "gdi32"
     def available(self) -> bool:
-        return SYSTEM == "Windows" and ctypes.util.find_library("gdi32") is not None
+        return SYSTEM == "Windows" and _find_library_safe("gdi32") is not None
     def capture(self) -> Optional[Frame]:
         # 结构复杂且需真实桌面会话，探测到会话后再启用；此处保持保守 None
         return None
@@ -289,10 +395,10 @@ class XTestInput:
         self._lib = None
     def _open(self) -> bool:
         if self._dpy: return True
-        p = ctypes.util.find_library("Xtst")
+        p = _find_library_safe("Xtst")
         if not p: return False
         try:
-            x11 = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+            x11 = ctypes.CDLL(_find_library_safe("X11") or "libX11.so.6")
             self._lib = ctypes.CDLL(p)
             x11.XOpenDisplay.restype = ctypes.c_void_p
             x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
@@ -603,7 +709,7 @@ class X11NativeTree:
     def _open(self) -> bool:
         if self._dpy: return True
         try:
-            x = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+            x = ctypes.CDLL(_find_library_safe("X11") or "libX11.so.6")
             x.XOpenDisplay.restype = ctypes.c_void_p
             x.XOpenDisplay.argtypes = [ctypes.c_char_p]
             x.XCloseDisplay.argtypes = [ctypes.c_void_p]

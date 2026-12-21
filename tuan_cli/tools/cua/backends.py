@@ -14,6 +14,37 @@ from .protocol import Command
 from . import platform_backends as pb
 from . import diag
 
+def _v55_wiring_caps() -> dict:
+    """v55 门禁真值: 对外姿态 + CI 姿态补丁等效 (真跑两个纯 stdlib 门禁)。
+
+    与硬编码 True 的区别: 真去执行 check_public_posture.check() 与
+    ci_posture_gate.check() (后者含 git apply --check 与 unified diff 真应用),
+    任一判红即留 False。wheel 形态缺 scripts/ 时诚实降级为 False。
+    """
+    out = {"public_posture_gate": False, "ci_posture_equivalent_gate": False}
+    try:
+        import importlib.util
+        from pathlib import Path
+        sp = Path(__file__).resolve().parents[3] / "scripts"
+        for mod, name in ((sp / "check_public_posture.py", "_cpp"),
+                          (sp / "ci_posture_gate.py", "_cpg")):
+            if not mod.is_file():
+                return out
+            spec = importlib.util.spec_from_file_location(name, mod)
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            if name == "_cpp":
+                out["public_posture_gate"] = bool(m.check()["ok"])
+            else:
+                r = m.check()
+                out["ci_posture_equivalent_gate"] = bool(
+                    r["ok"] and r["remote_apply_required"])
+    except Exception as exc:  # noqa: BLE001 - 探测失败如实留 False
+        import logging
+        logging.getLogger(__name__).debug("v55 gate probe 降级: %s", exc)
+    return out
+
+
 def _v54_wiring_caps() -> dict:
     """v54 会话分支 / 短期工作记忆接线真值 (轻量结构 + 行为探测)。
 
@@ -243,7 +274,7 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         "parallel_main_path": True,
         "parallel_main_path_enabled": bool(
             getattr(getattr(a, "runtime", None), "parallel", None)),
-        **_v54_wiring_caps(),
+        **_v54_wiring_caps(), **_v55_wiring_caps(),
         # 以下为外部依赖，由所接模型决定，不是本层待办
         "model_native_video": False,
         "model_native_audio": False,

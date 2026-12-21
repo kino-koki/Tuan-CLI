@@ -28,8 +28,8 @@
 | Version | 0.5.5 | `tuan_cli/version.py` |
 | Providers | 63 | `tuan_cli.models.provider_catalog.ALL_PROVIDERS` |
 | Model entries | 1587 | `MODEL_LISTS` |
-| Core subcommands | 98 | `tuan_cli.cli.parser.build_parser()` |
-| Subcommands incl. nested | 487 | same parser |
+| Core subcommands | 99 | `tuan_cli.cli.parser.build_parser()` |
+| Subcommands incl. nested | 493 | same parser |
 | UI languages | 10 | `tuan_cli.i18n.LANGUAGES` |
 <!-- readme-numbers:end -->
 
@@ -193,14 +193,14 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 
 | Claim | Value | Source |
 |---|---|---|
-| Contract | `cua-api-1.20` | `cua/api_contract.py` snapshot |
+| Contract | `cua-api-1.21` | `cua/api_contract.py` snapshot |
 | cua modules | 71 | `tuan_cli/tools/cua/*.py` |
 | CUA test files | 60 | `tests/test_cua_*.py` |
 | MCP tools | 43 | contract snapshot |
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
-| Capability keys | 65 | contract snapshot |
-| CI steps | 28 | `scripts/cua_ci.sh` |
+| Capability keys | 67 | contract snapshot |
+| CI steps | 31 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 
@@ -476,7 +476,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 98 core subcommands + 99 slash commands
+## The command surface: 99 core subcommands + 99 slash commands
 
 | Command | What it's for |
 |---|---|

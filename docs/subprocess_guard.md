@@ -5,7 +5,7 @@
 > 行号仅作文档提示。白名单外的新增大层出口直接使 CI 失败。
 
 - 主入口接线: ✅ 已接线 (主入口安装进程级钩子)
-- `subprocess` 工厂出口: **224** 处, 全部经 `child_guard.install()` patch 的 `Popen.__init__` 覆盖
+- `subprocess` 工厂出口: **255** 处, 全部经 `child_guard.install()` patch 的 `Popen.__init__` 覆盖
 - 绕过 subprocess 的低层出口: 14 处, 授权 14 处, 未授权 0 处
 - 白名单条目: 9 条, 冗余 0 条
 - 钩子完整性: child 3/3 + net_gate 3/3 (AST 校验 install() 实际赋值目标)

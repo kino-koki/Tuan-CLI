@@ -155,11 +155,18 @@ def check() -> dict[str, Any]:
         vs.append("CHANGELOG 顶部残留日历驱动版本政策: " + ", ".join(hits))
 
     # 4) CI 权威版旧增幅注释 (PAT 缺 workflow scope 时 final 版在 fixes/ 待应用)
+    # v55 叠加: 除 _ci_pending 读权威文本外, 再用 ci_posture_gate 校验补丁方案
+    # 本身 (可干净应用 / final 与补丁一致 / 落地口径 / 门禁步骤齐全), 两者 AND。
+    # 判定绑定到**传入的被检查文本**, 沙盒负例不会被「读自己仓库干净版」放跑。
     from _ci_pending import effective_ci_text
     ci, ci_source = effective_ci_text()
-    items["ci_comment"] = OLD_CI_MARKER not in ci and "stale" not in ci_source
-    if OLD_CI_MARKER in ci or "stale" in ci_source:
-        vs.append(f"CI 权威版残留旧口径 '{OLD_CI_MARKER}' 或 final 失配 ({ci_source})")
+    import ci_posture_gate
+    gate_ok = ci_posture_gate.equivalent_ok(_text(CI))
+    items["ci_comment"] = (OLD_CI_MARKER not in ci and "stale" not in ci_source
+                           and gate_ok)
+    if OLD_CI_MARKER in ci or "stale" in ci_source or not gate_ok:
+        vs.append(f"CI 权威版残留旧口径 '{OLD_CI_MARKER}' / final 失配 "
+                  f"({ci_source}) / 补丁等效门禁未通过 (gate_ok={gate_ok})")
 
     # 5) 版本政策仍为 SemVer 不设数值上限
     vp, vg = _text(VERSION_POLICY), _text(VERSION_GATE)
@@ -200,6 +207,8 @@ def check() -> dict[str, Any]:
         "items": items,
         "locale_count": len(LOCALE_READMES),
         "ci_source": ci_source,
+        "ci_patch_pending": ci_posture_gate.check()["remote_apply_required"],
+        "ci_patch_gate_ok": gate_ok,
         "violations": vs,
     }
 
@@ -222,6 +231,10 @@ def doc_text(r: dict[str, Any]) -> str:
         lines.append(f"- {'✅' if ok else '❌'} `{k}`")
     lines += ["", "## 当前违规", ""]
     lines += ["- " + v for v in r["violations"]] or ["- 无"]
+    if r.get("ci_patch_pending"):
+        lines += ["", "> 注: `ci_comment` 为补丁等效态 —— 远端 ci.yml 仍待带 "
+                  "workflow scope 应用 `scripts/fixes/ci-gates-final.patch` "
+                  f"(当前权威文本: {r['ci_source']})。", ""]
     lines += ["", "对应指南: P0-3 (默认拒绝) / P1-4 (版本政策) / P1-5 (十语种口径)。", ""]
     return "\n".join(lines)
 
@@ -251,6 +264,9 @@ def main() -> int:
               f"undo={'OK' if it['undo_readmes'] else 'FAIL'}")
         for v in r["violations"]:
             print("[FAIL] " + v)
+        if r.get("ci_patch_pending"):
+            print("[PENDING] ci.yml 的 final 版以 scripts/fixes/ci-gates-final.patch "
+                  "待应用 (需 workflow scope); 落地口径已由 ci_posture_gate 校验")
         if r["ok"]:
             print("[OK] 出厂默认与对外声明一致 (双向漂移门禁通过)")
     return 0 if r["ok"] else 1

@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **200** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **201** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 95 |
+| docs/ 说明 | 97 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -17,7 +17,7 @@
 | 对标矩阵 | 4 |
 | 标语 / 运行时事件 | 2 |
 | 根级入口 | 13 |
-| 治理 / 脚本 | 5 |
+| 治理 / 脚本 | 4 |
 | 许可 / 基准 / 示例 / IDE | 8 |
 
 ## 生成物（随门禁更新，勿手改）
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（95）
+### docs/ 说明（97）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -94,6 +94,7 @@
 - `docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md` — v52: 全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线）
 - `docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md` — v53: 剩余失败清单清扫（4 个真缺陷 + 历史快照 + 安全红线回归）
 - `docs/CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md` — v54: 对话分支与长期/短期记忆真接线
+- `docs/CUA_UPGRADE_V55_CI_POSTURE.md` — v55: CI 门禁与权限边界的收口（把所有已知红项归零）
 - `docs/CUA_UPGRADE_V5_FINAL.md` — Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」
 - `docs/CUA_UPGRADE_V6_HYBRID.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
 - `docs/CUA_UPGRADE_V9_RUNTIME.md` — CUA 升级层 v7–v9 完善记录
@@ -105,6 +106,7 @@
 - `docs/ECS_STRONGBOX.md` — ECS 强隔离执行器（Strongbox）
 - `docs/FAST-IO.md` — ﻿# 青小团 文件读写极速化
 - `docs/GAP-ANALYSIS-vs-ClaudeCode.md` — Tuan-CLI ↔ Claude Code v2.1.289 能力差距分析
+- `docs/LOCAL-BACKEND.md` — 自研本地推理后端（ComfyUI 式，不依赖 ComfyUI）
 - `docs/NAMING.md` — 命名与历史别名（权威映射表）
 - `docs/QUICKSTART.md` — ﻿# 青小团 CLI (Tuan-CLI) 快速上手指南
 - `docs/README.md` — 文档索引
@@ -247,11 +249,10 @@
 - `VERSION_FAQ.md` — 青小团 版本策略 FAQ（语义化版本说明，自 0.3.1 起）
 - `VERSION_POLICY.md` — 版本迭代策略 / Version Iteration Policy
 
-### 治理 / 脚本（5）
+### 治理 / 脚本（4）
 
 - `.github/SECURITY.md` — Security Policy · 漏洞报告与披露
 - `.github/pull_request_template.md` — 这次改了什么
-- `scripts/debug/TUAN_CLI_EVALUATION.md` — Tuan-CLI（青小团）深度评审报告
 - `scripts/except_inventory.txt` — except Exception 盘点 (scripts/audit_except.py 生成)
 - `scripts/failopen_inventory.txt` — 异常即放行 全局清单 (scan_failopen.py)
 
@@ -268,7 +269,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：145 个，失效 0 个
-- `docs/` 下 `.md`：122 份，未索引 0 份
+- 索引相对链接：146 个，失效 0 个
+- `docs/` 下 `.md`：124 份，未索引 1 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份

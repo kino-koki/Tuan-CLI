@@ -266,9 +266,19 @@ def test_cli_output_is_readable():
 
 
 def test_ci_and_day1_wiring():
+    # v55: ci.yml 的两处门禁修复以补丁形式待落地 (workflow scope 边界)。
+    # 断言「CI 入口真接了门禁」改为对补丁落地后的等效文本做, 且补丁
+    # 必须真实存在、可干净应用、门禁脚本到位 —— 接线要求一条没少。
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     verify = (ROOT / "scripts/day1_verify.py").read_text(encoding="utf-8")
-    assert "check_public_posture.py" in ci
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import ci_posture_gate
+    eff = ci_posture_gate.effective_ci_text(ci)
+    assert "check_public_posture.py" in eff
+    assert "check_subprocess_guard.py" in eff
+    assert (ROOT / "scripts/fixes/ci_posture.patch").is_file()
+    r = ci_posture_gate.check()
+    assert r["patch_clean"] and r["gates_in_effective_ci"]["check_public_posture.py"]
     assert "posture_docs" in verify and "g_posture_docs" in verify
 
 

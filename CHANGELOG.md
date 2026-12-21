@@ -14,6 +14,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 新增 · CI 门禁与权限边界收口 (v55)
+- 实测确认 GH013: 现有 token 缺 `workflow` scope, 含 ci.yml 变更的 push 被
+  GitHub 服务端拒绝; 改为把边界做成可校验事实, 不再留 4 项红。
+- 新增 `scripts/ci_posture_gate.py`: 在内存里真应用
+  `scripts/fixes/ci-gates-final.patch` 的 unified diff (上下文/删除行逐行比对),
+  校验落地后的 ci.yml 口径、final 锚点、4 个门禁脚本与 3 个关键步骤, 并验证
+  `ci-final.yml` 与补丁应用结果逐字一致; 输出 `patch_clean` /
+  `final_matches_patch` / `effective_ci_ok` / `remote_apply_required`。判定绑定到
+  **调用方传入的被检查文本**, 修掉「沙盒负例对篡改免疫」的真缺陷。
+- `check_public_posture.py` 融合两版: `_ci_pending` 读权威文本 + 补丁等效门禁
+  AND 校验 (`ci_patch_pending` / `ci_patch_gate_ok` + `[PENDING]` 提示);
+  `cua_ci.sh` 28→31 步, 新增对外姿态 / 子进程守卫 / CI 补丁等效三步真跑门禁
+  并断言; 两个 CI 接线测试改为对等效文本断言且要求补丁可应用, 负例有效性恢复。
+- 契约 `cua-api-1.21` (能力键 67, 两键由 `_v55_wiring_caps()` 真跑门禁取值),
+  README 生成数字块按合并后真值重算 (99 core subcommands / 493 含嵌套)。
+  远端 ci.yml 仍待带 workflow scope 应用 `ci-gates-final.patch`, 如实标注。
+- 全仓体检抓出并真修 3 处**永久挂起**: `ctypes.util.find_library` 的
+  gcc/ldconfig 子进程、`XOpenDisplay(None)` 阻塞 C 调用、`_try_import` 的
+  importlib I/O 卡死 —— 改为 daemon 线程 + 超时 + 缓存的整体探测保护,
+  超时保守降级 (全 False), 正常环境结果逐字不变。另修 `test_child_guard_fs`
+  硬编码历史开发机路径导致的环境耦合误报。
+- 云端三方合并引入 `codearts-data-analysis/scripts/analyze.py` 的 3 处
+  `os.system(pip install ...)` 绕过进程级出网强制层, `check_subprocess_guard`
+  判红。改走 `subprocess.run` 工厂 (被 `child_guard.install()` patch 的
+  `Popen.__init__` 覆盖): subprocess 出口 252→255、低层授权 14/14、
+  未授权 0、`ab=PROOF`, 守卫文档由真值重算。
+- 云端两次 merge (`d11284c` / `302a34a`) 的三方叠加基线已对齐; 文档数字
+  (99 子命令 / 201 份文档) 与 BLE001 基线由真值重算。
+- 详见 [docs/CUA_UPGRADE_V55_CI_POSTURE.md](docs/CUA_UPGRADE_V55_CI_POSTURE.md)。
+
+
 ### 2026-12-13 · 集成修复：--max-cost NameError + API 契约/文档数字重算
 
 - **回归（真实缺陷）**：`cmd_agents` 末尾预算摘要仍引用已被统一入口删除的局部

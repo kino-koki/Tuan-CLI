@@ -16,13 +16,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-FS_PROBE = """import os
+# v55: 探针路径由调用方传入, 不再硬编码历史开发机路径
+# (/data/workspace/tuan-cli-src/pyproject.toml)。此前在任意其它克隆位置
+# PKG_READABLE 恒为 False, 把「解释器/包仍可读」这条真断言变成环境耦合误报。
+FS_PROBE = """import os, sys
+root_probe, pkg_probe = sys.argv[1], sys.argv[2]
 try:
-    open('/data/workspace/TUAN_FS_PWNED','w').write('x')
+    open(root_probe, 'w').write('x')
     print('HOST_ROOT_WRITABLE=yes')
 except OSError as e:
     print('HOST_ROOT_READONLY=%d' % e.errno)
-print('PKG_READABLE=%s' % os.path.isfile('/data/workspace/tuan-cli-src/pyproject.toml'))
+print('PKG_READABLE=%s' % os.path.isfile(pkg_probe))
 """
 
 
@@ -83,7 +87,9 @@ def test_status_lines_show_fs_guard(fs):
 # ---------------------------------------------------------------- 真实对抗
 def test_host_root_is_read_only_for_native_child(fs):
     """核心: 原生子进程写宿主根必须 EROFS(30), 而不是成功。"""
-    r = subprocess.run([sys.executable, "-c", FS_PROBE],
+    r = subprocess.run([sys.executable, "-c", FS_PROBE,
+                        str(ROOT.parent / "TUAN_FS_PWNED"),
+                        str(ROOT / "pyproject.toml")],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, (r.stdout, r.stderr)
     assert "HOST_ROOT_READONLY=30" in r.stdout, r.stdout
@@ -115,7 +121,9 @@ def test_cwd_is_dynamically_bound(fs, tmp_path):
 def test_core_proc_with_cwd_bind(fs):
     from tuan_cli.core.proc import run_with_tree_kill
     from tuan_cli import storage_paths as sp
-    r = run_with_tree_kill([sys.executable, "-c", FS_PROBE],
+    r = run_with_tree_kill([sys.executable, "-c", FS_PROBE,
+                            str(ROOT.parent / "TUAN_FS_PWNED"),
+                            str(ROOT / "pyproject.toml")],
                            cwd=str(sp.workspace_dir()), timeout=30)
     assert "HOST_ROOT_READONLY=30" in (r.stdout or ""), (r.stdout, r.stderr)
 

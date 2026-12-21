@@ -6,9 +6,9 @@
     "ignored_comment": "非致命异常已忽略",
     "except_noqa": "except Exception:  # noqa"
   },
-  "ble001": 1641,
-  "design_degrade_comment": 691,
-  "ignored_comment": 698,
-  "except_noqa": 276,
-  "py_files": 1083
+  "ble001": 1803,
+  "design_degrade_comment": 699,
+  "ignored_comment": 709,
+  "except_noqa": 319,
+  "py_files": 1220
 }

@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -52,20 +53,25 @@ try:
     import duckdb
 except ImportError:
     logger.error("duckdb is not installed. Installing...")
-    os.system(f"{sys.executable} -m pip install duckdb openpyxl -q")
+    # 走 subprocess 工厂 (child_guard.install() patch 的 Popen.__init__ 覆盖),
+    # 不用 os.system 绕过进程级出网强制层。
+    subprocess.run([sys.executable, "-m", "pip", "install", "duckdb", "openpyxl", "-q"],
+                   check=False)
     import duckdb
 
 try:
     import openpyxl  # noqa: F401
 except ImportError:
     logger.error("openpyxl is not installed. Installing...")
-    os.system(f"{sys.executable} -m pip install openpyxl -q")
+    subprocess.run([sys.executable, "-m", "pip", "install", "openpyxl", "-q"],
+                   check=False)
 
 try:
     import pandas  # noqa: F401
 except ImportError:
     logger.error("pandas is not installed. Installing...")
-    os.system(f"{sys.executable} -m pip install pandas -q")
+    subprocess.run([sys.executable, "-m", "pip", "install", "pandas", "-q"],
+                   check=False)
 
 
 def validate_files(files: list[str]) -> tuple[list[str], list[str], list[str]]:

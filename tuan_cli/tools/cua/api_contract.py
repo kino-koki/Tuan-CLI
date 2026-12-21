@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-CONTRACT_VERSION = "cua-api-1.20"
+CONTRACT_VERSION = "cua-api-1.21"
 API_FROZEN = True
 
 AGENT_METHODS = ("handle", "observe", "act", "stop", "override", "undo",
@@ -85,7 +85,8 @@ CAPABILITY_KEYS = ("platform", "system", "display", "capture", "continuous_video
                    "background_fail_closed", "main_cli_cua_entry",
                    "ci_display_wm", "drill_dynamic_button",
                    "web_policy_server_guard", "session_boundary_fork",
-                   "short_term_working_memory")
+                   "short_term_working_memory", "public_posture_gate",
+                   "ci_posture_equivalent_gate")
 
 @dataclass
 class ContractReport:
@@ -184,6 +185,8 @@ COMPATIBILITY_BASELINES: dict[str, dict] = {
                      "capability_keys": 63},  # + Web 后台策略服务端强制确认
     "cua-api-1.20": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
                      "capability_keys": 65},  # + 会话边界分支 / 短期工作记忆
+    "cua-api-1.21": {"mcp_tools": 43, "acp_methods": 36, "cli_flags": 42,
+                     "capability_keys": 67},  # + 对外姿态 / CI 补丁等效门禁
 }
 
 def compatibility(old: dict, new: dict | None = None) -> dict:

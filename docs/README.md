@@ -62,6 +62,7 @@
 | [b3xvi_replay_assessment.md](b3xvi_replay_assessment.md) | B3 XVI 备份分支重放评估（已核实 · 无需移植） |
 | [command_consolidation_proposal.md](command_consolidation_proposal.md) | 顶级子命令精简提案（待决策 · 未实施） |
 | [VIDEO_WORKBENCH.md](VIDEO_WORKBENCH.md) | **自研原生视频工作台**：六能力面 / 声明式编辑链 / 真容器核验 / 诚实边界（不套壳 ComfyUI） |
+| [LOCAL-BACKEND.md](LOCAL-BACKEND.md) | 自研本地推理后端（ComfyUI 式，不依赖 ComfyUI）：模块分层 / ONNX Runtime / clean-room 实现 |
 
 ## 安全 / 沙箱 / 深度实现
 
@@ -221,3 +222,4 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [CUA_UPGRADE_V52_TRUTH_SWEEP.md](CUA_UPGRADE_V52_TRUTH_SWEEP.md) | CUA 升级层 v52：全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线） |
 | [CUA_UPGRADE_V53_REMAINING_SWEEP.md](CUA_UPGRADE_V53_REMAINING_SWEEP.md) | CUA 升级层 v53：剩余失败清单清扫（4 真缺陷 / 安全红线回归 / 历史快照） |
 | [CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md](CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md) | CUA 升级层 v54：对话分支与长期/短期记忆真接线 |
+| [CUA_UPGRADE_V55_CI_POSTURE.md](CUA_UPGRADE_V55_CI_POSTURE.md) | CUA 升级层 v55：CI 门禁与 workflow scope 权限边界收口 |
