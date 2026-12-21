@@ -140,7 +140,7 @@ tuan --print run "Salut, décris-toi en une phrase."
 
 ---
 
-## Surface de commandes : 98 sous-commandes principales + commandes slash
+## Surface de commandes : 99 sous-commandes principales + commandes slash
 
 | Commande | À quoi ça sert |
 |---|---|

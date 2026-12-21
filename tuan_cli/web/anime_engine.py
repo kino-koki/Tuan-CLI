@@ -27,7 +27,7 @@ from __future__ import annotations
 import math
 import random as _random
 import re as _RE
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union, cast
 
 __all__ = [
     # 缓动
@@ -90,7 +90,7 @@ def _elastic_in(t: float) -> float:
         return 0.0
     if t >= 1.0:
         return 1.0
-    return -(2.0 ** (10.0 * t - 10.0)) * math.sin((t * 10.0 - 10.75) * _ELASTIC_C4)
+    return float(-(2.0 ** (10.0 * t - 10.0)) * math.sin((t * 10.0 - 10.75) * _ELASTIC_C4))
 
 
 def _elastic_out(t: float) -> float:
@@ -98,7 +98,7 @@ def _elastic_out(t: float) -> float:
         return 0.0
     if t >= 1.0:
         return 1.0
-    return (2.0 ** (-10.0 * t)) * math.sin((t * 10.0 - 0.75) * _ELASTIC_C4) + 1.0
+    return float((2.0 ** (-10.0 * t)) * math.sin((t * 10.0 - 0.75) * _ELASTIC_C4) + 1.0)
 
 
 def _elastic_inout(t: float) -> float:
@@ -107,8 +107,8 @@ def _elastic_inout(t: float) -> float:
     if t >= 1.0:
         return 1.0
     if t < 0.5:
-        return -(2.0 ** (20.0 * t - 10.0)) * math.sin((t * 20.0 - 10.75) * _ELASTIC_C4) / 2.0
-    return (2.0 ** (-20.0 * t + 10.0)) * math.sin((t * 20.0 - 10.75) * _ELASTIC_C4) / 2.0 + 1.0
+        return float(-(2.0 ** (20.0 * t - 10.0)) * math.sin((t * 20.0 - 10.75) * _ELASTIC_C4) / 2.0)
+    return float((2.0 ** (-20.0 * t + 10.0)) * math.sin((t * 20.0 - 10.75) * _ELASTIC_C4) / 2.0 + 1.0)
 
 
 def _back_in(t: float) -> float:
@@ -130,10 +130,10 @@ def _make_family(power: float) -> Tuple[Callable[[float], float], Callable[[floa
                                       Callable[[float], float]]:
     """生成 in/out/inout 三向幂缓动 (quad=2, cubic=3, quart=4, quint=5)。"""
     def _in(t: float) -> float:
-        return t ** power
+        return float(t ** power)
 
     def _out(t: float) -> float:
-        return 1.0 - (1.0 - t) ** power
+        return float(1.0 - (1.0 - t) ** power)
 
     def _inout(t: float) -> float:
         if t < 0.5:
@@ -141,8 +141,8 @@ def _make_family(power: float) -> Tuple[Callable[[float], float], Callable[[floa
             # 旧式 "2.0 * t ** power / 2.0" 化简成 t**power, 使首段慢一半且
             # 在 t=0.5 处跳变 (左侧极限 2**(p-1)*0.5**p = 0.5, 右侧 0.5,
             # 本应连续)。修复后 t=0.5 处左极限 = 2**(p-1)*2**-p = 0.5 = 右值。
-            return (2.0 ** (power - 1.0)) * t ** power
-        return 1.0 - ((-2.0 * t + 2.0) ** power) / 2.0
+            return float((2.0 ** (power - 1.0)) * t ** power)
+        return float(1.0 - ((-2.0 * t + 2.0) ** power) / 2.0)
 
     return _in, _out, _inout
 
@@ -160,7 +160,7 @@ def _expo_inout(t: float) -> float:
         return 0.0
     if t >= 1.0:
         return 1.0
-    return (2.0 ** (20.0 * t - 10.0)) / 2.0 if t < 0.5 else (2.0 ** (-20.0 * t + 10.0)) / 2.0 + 1.0
+    return float((2.0 ** (20.0 * t - 10.0)) / 2.0 if t < 0.5 else (2.0 ** (-20.0 * t + 10.0)) / 2.0 + 1.0)
 
 
 def _sine_in(t: float) -> float:
@@ -274,7 +274,7 @@ def resolve_easing(spec: Any) -> EasingFn:
     * 无法识别时**回落 linear** (fail-safe, 绝不抛异常)。
     """
     if callable(spec):
-        return spec  # type: ignore[return_value]
+        return cast('EasingFn', spec)
     if isinstance(spec, (list, tuple)) and len(spec) >= 4:
         try:
             return cubic_bezier(float(spec[0]), float(spec[1]),
@@ -504,9 +504,9 @@ def interpolate_color(a: Any, b: Any, t: float, *,
     ca = ca or (0, 0, 0)
     cb = cb or (0, 0, 0)
     t = _clamp01(t)
-    return format_rgb((ca[0] + (cb[0] - ca[0]) * t,
+    return format_rgb(cast('Tuple[int, int, int]', (ca[0] + (cb[0] - ca[0]) * t,
                        ca[1] + (cb[1] - ca[1]) * t,
-                       ca[2] + (cb[2] - ca[2]) * t), alpha=alpha)
+                       ca[2] + (cb[2] - ca[2]) * t)), alpha=alpha)
 
 
 # ---------------------------------------------------------------------------

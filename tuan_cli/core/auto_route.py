@@ -83,7 +83,7 @@ class AutoRouter:
         """规划阶段强制模型 (留空=按路由 tier 选)。此前该配置项从未被读取。"""
         return str(self.config.get("router.plan_model", "") or "").strip()
 
-    def plan_target(self, session: "RouteSession") -> tuple[str, str]:
+    def plan_target(self, session: "RouteSession") -> "tuple[str, str] | tuple[()]":
         """规划阶段应强制使用的 (provider, model); 不适用时返回空元组 ()。
 
         仅当: 开启 plan_execute + 处于规划首轮 (turn==0) + 同时配置了

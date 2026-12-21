@@ -187,10 +187,11 @@ class _Response:
     headers: dict[str, str]
 
 
-HttpFn = Callable[[str, dict[str, str], str], _Response]
+# (method, url, form) —— 与 _default_http 及各调用点一致; 旧定义把 url/form 顺序写反。
+HttpFn = Callable[[str, str, dict[str, Any]], _Response]
 
 
-def _default_http(method: str, url: str, form: dict[str, str]) -> _Response:
+def _default_http(method: str, url: str, form: dict[str, Any]) -> _Response:
     """stdlib POST/GET form, 返回 (status, json|{}, headers)。"""
     body = urllib.parse.urlencode(form).encode("utf-8")
     req = urllib.request.Request(
@@ -287,11 +288,12 @@ def parse_mcp_token_response(payload: dict[str, Any], now: float | None = None) 
     expires_in = 0
     if isinstance(raw_expires_in, (int, float)) and raw_expires_in > 0:
         expires_in = int(raw_expires_in)
+    _rt = payload.get("refresh_token")
     raw_scope = payload.get("scope")
     raw_token_type = payload.get("token_type")
     return TokenInfo(
         access_token=access_token,
-        refresh_token=payload.get("refresh_token") if isinstance(payload.get("refresh_token"), str) else "",
+        refresh_token=_rt if isinstance(_rt, str) else "",
         expires_at=int(base) + expires_in if expires_in else 0,
         scope=raw_scope if isinstance(raw_scope, str) else "",
         token_type=raw_token_type if isinstance(raw_token_type, str) else "Bearer",

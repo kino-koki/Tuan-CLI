@@ -298,7 +298,7 @@ class RenderMixin:
                     # CC 以 COLUMNS/LINES 注入终端尺寸, 命令据此裁剪输出
                     # (max_width = COLUMNS - 4)。取不到时降级到 shutil 尺寸。
                     try:
-                        _w, _h = self._app.output.get_size()
+                        _w, _h = (self._app.output.get_size() if self._app is not None else (0, 0))
                     except Exception:  # noqa: BLE001 - 应用已退出/无输出
                         _w = _h = 0
                     if _w <= 0:
@@ -1061,7 +1061,7 @@ class RenderMixin:
         前缀改为**旋转 moon 动画帧** (由心跳线程每 90ms 推进 _moon_frame),
         模拟 Codex CLI 的思考指示器 (生成中/工具运行时转动, 不再静态 "•")。
         """
-        frame = _MOON_FRAMES[self._moon_frame % len(_MOON_FRAMES)]
+        frame = _MOON_FRAMES[self._moon_frame % len(_MOON_FRAMES)]  # type: ignore[attr-defined]
         parts: List[Tuple[str, str]] = [("class:textdim", frame + " ")]
         parts.append(("class:textstrong", "Working"))
         elapsed = self._elapsed_since_turn()

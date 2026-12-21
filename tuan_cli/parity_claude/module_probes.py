@@ -1263,7 +1263,7 @@ def probe_cost_budget() -> dict:
         fc = _FC()
         out: list[str] = []
         old_print = CM.console.print
-        CM.console.print = lambda *a, **k: out.append(" ".join(map(str, a)))
+        CM.console.print = lambda *a, **k: out.append(" ".join(map(str, a)))  # type: ignore[method-assign]
         try:
             chk(CM._model_budget(fc, SimpleNamespace(amount="2.5")) == 0
                 and fc.limit == 2.5, "budget set 未生效")
@@ -1272,7 +1272,7 @@ def probe_cost_budget() -> dict:
             chk(CM._model_budget(fc, SimpleNamespace(amount="abc")) == 2,
                 "非法金额未拒绝")
         finally:
-            CM.console.print = old_print
+            CM.console.print = old_print  # type: ignore[method-assign]
 
         from tuan_cli.cli import cmd_cost as CC
 
@@ -1350,12 +1350,12 @@ def probe_marketplace_owner_wildcard() -> dict:
         args = SimpleNamespace(marketplace_cmd="add", source=str(root),
                                plugin=None, list_only=False)
         old_print = CS.console.print
-        CS.console.print = lambda *a, **k: None
+        CS.console.print = lambda *a, **k: None  # type: ignore[method-assign]
         try:
             rc = CS._plugin_cmd_marketplace(
                 SimpleNamespace(plugins_dir=root / "plugins"), args, _Cfg())
         finally:
-            CS.console.print = old_print
+            CS.console.print = old_print  # type: ignore[method-assign]
         chk(rc == 1, "CLI 未拒绝 blocked marketplace")
     except Exception as exc:  # noqa: BLE001
         problems.append("probe 抛 %s: %s" % (type(exc).__name__, exc))

@@ -27,7 +27,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 import logging
 log = logging.getLogger(__name__)
@@ -1380,7 +1380,7 @@ def _ease_kind(t: float, name: str) -> float:
     easeoutbounce / easeoutexpo / easeinexpo; name 也可写成 "out(back)" 等
     anime.js 惯用形式。未知缓动回落 linear (fail-safe)。
     """
-    return _anim().ease(_clamp(t), name)
+    return float(_anim().ease(_clamp(t), name))
 
 
 def _ease_apply(t: float, spec: Any) -> float:
@@ -1392,7 +1392,7 @@ def _ease_apply(t: float, spec: Any) -> float:
       - [x1,y1,x2,y2] 列表/元组;
       - 已是可调用 (fn(t)->eased) 则直接应用。
     """
-    return _anim().ease(_clamp(t), spec)
+    return float(_anim().ease(_clamp(t), spec))
 
 
 def _interp_keyframes(keyframes: list, t: float, name: Any = "linear") -> float:
@@ -1402,7 +1402,7 @@ def _interp_keyframes(keyframes: list, t: float, name: Any = "linear") -> float:
     在相邻关键帧间按 name 缓动插值; 也支持等距序列 [0,100,0]。t 归一化到
     [0,1]。空/单帧安全返回 (0.0 或该帧值)。
     """
-    return _anim().interpolate_keyframes(keyframes, t, name)
+    return float(_anim().interpolate_keyframes(keyframes, t, name))
 
 
 def _stagger_delay(index: int, total: int, *, from_: str = "start",
@@ -1412,7 +1412,7 @@ def _stagger_delay(index: int, total: int, *, from_: str = "start",
     from_="start": 从头依次; "center": 从中间向外; "end"/"last": 从尾。
     返回延迟秒数 (index 越靠后延迟越大, 形成波浪错峰)。
     """
-    return _anim().stagger_delay(index, total, from_=from_, each=each)
+    return float(_anim().stagger_delay(index, total, from_=from_, each=each))
 
 
 def _stagger_grid(index: int, cols: int, rows: int, *, from_: str = "start",
@@ -1423,12 +1423,12 @@ def _stagger_grid(index: int, cols: int, rows: int, *, from_: str = "start",
       "start"  从左上起; "center" 从网格中心向外 (欧氏距离); "end" 从右下。
     返回延迟秒数。
     """
-    return _anim().stagger_grid(index, cols, rows, from_=from_, each=each)
+    return float(_anim().stagger_grid(index, cols, rows, from_=from_, each=each))
 
 
 def _cubic_bezier(x1: float, y1: float, x2: float, y2: float) -> Callable[[float], float]:
     """CSS cubic-bezier(x1,y1,x2,y2) → 缓动函数, 委托给引擎 (结果按参数缓存)。"""
-    return _anim().cubic_bezier(x1, y1, x2, y2)
+    return cast('Callable[[float], float]', _anim().cubic_bezier(x1, y1, x2, y2))
 
 
 def _render_path_motion_node(draw: Any, node: dict[str, Any], t: float,

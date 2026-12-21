@@ -383,7 +383,7 @@ def _collect_imports(tree: ast.AST, module_id: str) -> List[KGEdge]:
     return edges
 
 
-def _import_bindings(tree: ast.AST) -> Dict[str, str]:
+def _import_bindings(tree: ast.Module) -> Dict[str, str]:
     """模块级 import 绑定: 名字 → 被绑定到的模块/符号 (用于精确解析限定符)。
 
     返回形如 {"util": "util", "Base": "base.Base", "np": "numpy"} 的映射:

@@ -34,7 +34,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import logging
 log = logging.getLogger(__name__)
@@ -332,7 +332,7 @@ class SkillManager:
         """当前签名密钥种子 (配置 ``skills.signature.key``, 空则用机器指纹派生)。"""
         try:
             from . import integrity as _integrity
-            return _integrity.policy(self.config).get("key", "")
+            return str(_integrity.policy(self.config).get("key", ""))
         except Exception as exc:  # noqa: BLE001
             log.debug("skills.manager: 取签名种子失败, 回落空: %s", exc)
             return ""
@@ -525,7 +525,7 @@ class SkillManager:
             default_prompt=meta.get("default_prompt", ""),
             allow_implicit=allow_implicit,
             allowed_tools=allowed_tools,
-            signature=signature,
+            signature=cast("dict[str, str]", signature),
             origin=origin,
         )
         # B4 完整性校验 (只读, 不写盘): 任何加载路径都能看到校验结果。

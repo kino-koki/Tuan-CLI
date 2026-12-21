@@ -71,7 +71,7 @@ class SafetensorsError(LocalBackendError):
 
 
 def _u64le(buf: bytes, off: int) -> int:
-    return struct.unpack_from("<Q", buf, off)[0]
+    return int(struct.unpack_from("<Q", buf, off)[0])
 
 
 def _parse_header(buf: bytes, data_len: int) -> Dict[str, Any]:

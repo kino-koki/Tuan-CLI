@@ -140,7 +140,7 @@ tuan --print run "Hola, descríbete en una frase."
 
 ---
 
-## Superficie de comandos: 98 subcomandos principales + comandos slash
+## Superficie de comandos: 99 subcomandos principales + comandos slash
 
 | Comando | Para qué |
 |---|---|

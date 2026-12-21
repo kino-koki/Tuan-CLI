@@ -8,7 +8,7 @@
 (按 文件 + 内容锚点 匹配, 行号仅作文档提示)。白名单外的新调用点直接
 使 CI 失败。
 
-当前白名单条目: 39 条。
+当前白名单条目: 40 条。
 
 | 文件 (相对 tuan_cli/) | 写入行号 | 锚点 | 必要性分类 |
 |---|---|---|---|
@@ -39,7 +39,8 @@
 | `skills/plugin_sdk.py` | 364 | `shell=True,` | PLUGIN_HOOK — 命令来自插件 manifest (插件作者 = 外部输入) |
 | `skills/plugin_sdk.py` | 402 | `shell=True,` | PLUGIN_HOOK — 命令来自插件 manifest (插件作者 = 外部输入) |
 | `skills/plugin_sdk.py` | 532 | `直接 shell=True 执行` | COMMENT — 注释中的文字描述, 非真实调用点 |
-| `tui/render.py` | 117 | `cmd, shell=True, capture_output=True` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
+| `tui/render.py` | 315 | `cmd, shell=True,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
+| `ecosystem/marketplace.py` | 620 | `src.command, shell=True, cwd=str(out_dir),` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
 | `web/handler.py` | 453 | `command, shell=True, cwd=self._owner.workspace` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
 | `web/server.py` | 1092 | `command, shell=True, cwd=self._owner.workspace,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |
 | `tools/shell.py` | 738 | `shell=True,` | USER_INPUT — 命令由用户/LLM 直接提供, 无法安全转 list |

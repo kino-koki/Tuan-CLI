@@ -521,7 +521,7 @@ def _exec_conditioning_average(node: Any, inputs: Dict[str, Any], ctx: Dict[str,
         raise LocalBackendError("conditioning 形状不一致, 无法平均")
     cond = sum(conds) / float(len(conds))
     result = {"cond_path": _save_array(cond, workspace, "cond_avg"),
-              "seq_len": int(cond.shape[1]), "dim": int(cond.shape[2]),
+              "seq_len": int(cond.shape[1]), "dim": int(cond.shape[2]),  # type: ignore[union-attr]
               "count": len(conds)}
     if all(u is not None and u.shape == shape for u in unconds):
         uncond = sum(unconds) / float(len(unconds))  # type: ignore[arg-type]

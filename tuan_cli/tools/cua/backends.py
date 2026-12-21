@@ -31,8 +31,10 @@ def _v55_wiring_caps() -> dict:
             if not mod.is_file():
                 return out
             spec = importlib.util.spec_from_file_location(name, mod)
+            if spec is None or spec.loader is None:
+                return out
             m = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(m)
+            spec.loader.exec_module(m)  # type: ignore[union-attr]
             if name == "_cpp":
                 out["public_posture_gate"] = bool(m.check()["ok"])
             else:
@@ -198,11 +200,11 @@ def build_agent(mode: str = "dry-run", config: Any = None, **kw):
         probe=kw.get("probe") or _make_probe(cfg),
     )
     a = CuaAgent(**params)
-    a.video_pipeline = kw.get("video_pipeline") or make_video_pipeline(cfg)
+    setattr(a, "video_pipeline", kw.get("video_pipeline") or make_video_pipeline(cfg))
     # 相对导入, 不依赖把 tuan_cli/tools 塞进 sys.path (wheel 安装后的真实形态)
     from .audio_token import AudioTokenStream, AudioVideoAligner
-    a.audio_stream = AudioTokenStream()
-    a.aligner = AudioVideoAligner()
+    setattr(a, "audio_stream", AudioTokenStream())
+    setattr(a, "aligner", AudioVideoAligner())
     from .audio_input_gateway import attach as _attach_gateway
     _attach_gateway(a)
     from .temporal_reasoner import TemporalReasoner

@@ -230,11 +230,11 @@ def _cost_budget(rows: list[dict[str, Any]], json_mode: bool) -> None:
     total_decisions = len(rows)
     # 按天聚合: usage 口径用真实费用, 决策口径用决策数 × 0.01
     by_day_decisions: Counter[str] = Counter()
-    by_day_cost: Counter[str] = Counter()
+    by_day_cost: dict[str, float] = {}
     for r in rows:
         day = (r.get("ts") or "")[:10] or "未知"
         if r.get("kind") == "usage":
-            by_day_cost[day] += float(
+            by_day_cost[day] = by_day_cost.get(day, 0.0) + float(
                 r.get("est_cost_usd", r.get("cost_usd", 0.0)) or 0.0)
         else:
             by_day_decisions[day] += 1

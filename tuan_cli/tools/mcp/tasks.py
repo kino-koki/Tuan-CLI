@@ -313,7 +313,7 @@ class MCPBackgroundTasks:
 
 
 def cast_json(text: str) -> dict[str, Any]:
-    return json.loads(text)
+    return json.loads(text)  # type: ignore[no-any-return]
 
 
 # ============================================================================

@@ -127,7 +127,17 @@ WHITELIST: list[tuple[str, int, str, str]] = [
     # 是文字常量不是调用点 (真实调用点由上面三条 PLUGIN_HOOK 覆盖).
     ("skills/plugin_sdk.py", 532, "直接 shell=True 执行", "COMMENT"),
     # tui/render.py: /statusline 自定义命令来自用户配置, 渲染线程后台跑.
-    ("tui/render.py", 117, "cmd, shell=True, capture_output=True", "USER_INPUT"),
+    # 0.5.6 锚点漂移修复: 该调用点后来加了 stdin JSON 上下文 / COLUMNS 注入,
+    # 参数换行排布, 旧锚点 "cmd, shell=True, capture_output=True" 已不命中,
+    # 导致同一真实调用点被误报 unauthorized + unused whitelist 1 (假红)。
+    # 仍按内容锚点匹配, 只把锚点更新为当前行的稳定子串, 不放宽任何规则。
+    ("tui/render.py", 315, "cmd, shell=True,", "USER_INPUT"),
+    # ecosystem/marketplace.py: v55 合并带进来的 `_fetch_command` 真实调用点。
+    # `src.command` 来自插件市场清单 (command 源, 外部输入), 设计上允许
+    # 管道 / 重定向等 shell 语法, 转 list 会丢语义; 与同目录 mcp_server.py
+    # 同类。登记而非豁免: 之后每新增一处 shell=True 仍会直接判红。
+    ("ecosystem/marketplace.py", 620,
+     "src.command, shell=True, cwd=str(out_dir),", "USER_INPUT"),
     # web/handler.py & web/server.py: shell 命令来自 HTTP body, 经安全评估+审批.
     ("web/handler.py", 453, "command, shell=True, cwd=self._owner.workspace", "USER_INPUT"),
     ("web/server.py", 1092, "command, shell=True, cwd=self._owner.workspace,", "USER_INPUT"),

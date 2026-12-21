@@ -430,7 +430,7 @@ def _mcp_oauth(args: Any) -> int:
         return 1
 
     token_path = str(mcp_oauth_token_path(url))
-    meta = {}
+    meta: dict[str, Any] = {}
     cfg_obj = McpOAuthConfig(server_root=url, oauth_metadata=meta,
                              token_store_path=token_path)
     mgr = McpOAuthManager(cfg_obj)
@@ -484,7 +484,7 @@ def _mcp_oauth(args: Any) -> int:
         return 0
 
     if action == "status":
-        tok = load_token(token_path)
+        tok = load_token(token_path)  # type: ignore[assignment]
         if tok is None:
             console.print("[yellow]未登录[/yellow] (无 token store)")
             console.print(f"  [dim]{token_path}[/dim]")

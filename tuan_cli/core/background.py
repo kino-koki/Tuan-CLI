@@ -218,7 +218,7 @@ class BackgroundRunner:
                     hooks.run_notify("SubagentStart", {
                         "job_id": job_id,
                         "task": task[:400],
-                        "session_file": str(stream.path) if stream is not None else "",
+                        "session_file": str(getattr(stream, "path", "")) if stream is not None else "",
                         "spawned_at": job.started_at,
                     })
             except Exception as exc:  # noqa: BLE001

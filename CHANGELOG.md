@@ -14,6 +14,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 新增 · 合并后真值漂移 / 类型债 / 安全门禁收口 (v58)
+
+面向「应用 final 版 CI 补丁后能否一次全绿」的预演式完善：把 final `ci.yml`
+的 19 条 python 门禁逐条在完整树上真跑，修掉其中被旧 mypy 红项掩盖、
+补丁落地后才会暴露的 4 类真红，不靠放宽口径或改门禁换绿。
+
+#### 变更 · 十语种数字与文档真值
+
+- `verify_doc_numbers` 报 7 处「核心子命令 98 != 真值 99」：
+  `README_de/es/fr/ko/pt-BR/ru/zh-GAT` 的指令面标题随 v55 合并回漂，
+  主 README 数字块与 `README_ja` 本就正确。按权威 `build_parser()` 真值
+  逐文件对齐；`day1_verify` 的 numbers 组由 FAIL 转 PASS。
+- `docs/shell_true_whitelist.md` 由 `check_shell_true.py --doc` 重新生成
+  (39 → 40 条)，与 WHITELIST 同源，不留文档/门禁双向漂移。
+
+#### 变更 · shell=True 门禁白名单锚点漂移与新调用点登记
+
+- `tui/render.py` 的 `/statusline` 调用点加了 stdin JSON 上下文与
+  COLUMNS 注入后参数换行，旧锚点 `cmd, shell=True, capture_output=True`
+  不再命中 → 同一真实调用点被误报 unauthorized，且白名单出现 1 条 stale。
+  按「只按 (相对路径 + 内容锚点) 匹配」的既有契约把锚点更新为当前行稳定子串。
+- `ecosystem/marketplace.py` 的 `_fetch_command` 是 v55 合并带进来的真实
+  调用点：`src.command` 来自插件市场清单 (外部输入)、设计上允许管道/重定向,
+  转 list 会丢语义。按 USER_INPUT 登记而非豁免 —— 之后每新增一处
+  `shell=True` 仍直接判红。复跑: 40 hits / 40 authorized / 0 unauthorized /
+  0 stale。
+
+#### 变更 · v55–v57 合并带来的 56 处 mypy 新增错误全部真修
+
+`mypy_gate.py --check` (单调基线: 新增即红) 从「56 新增 / total 510」收敛到
+**「0 新增 / total 450 / 减少 4 个聚合键」**，基线 `bench/mypy-baseline.json`
+一字未动，未用 `--update` 掩盖类型债：
+
+- **契约层真 bug**: `HttpFn = Callable[[str, dict, str], _Response]` 把
+  url/form 顺序写反，与 `_default_http(method, url, form)` 及全部调用点不符；
+  改为 `(str, str, dict[str, Any])` 并同步默认实现注解，13 处连带报错消失。
+  `_rt` 局部变量取代 `payload.get` 二次调用，收窄 refresh_token 为 str。
+- **健壮性真修**: `tools/cua/backends.py` 的 `spec`/`spec.loader` 空值保护；
+  `core/background.py` 的 stream 改 `getattr(stream, "path", "")`；
+  `tui/render.py` 的 `self._app` None 保护；动态挂属性统一 `setattr`
+  (运行时等价、静态可见)；`_import_bindings` 参数由 `ast.AST` 收紧为
+  `ast.Module`；`plan_target` 返回类型承认空元组；`cmd_cost` 按天费用
+  用 `dict[str, float]` 聚合。
+- **语义无损归一**: 数值 `no-any-return` 一律 `float(...)`、`int(...)`、
+  `str(...)` 显式收敛；`_anim()` 返回值同理；Callable 与 tuple 用 `cast`；
+  探针 monkeypatch 与 `**dict` 展开按各自错误码就地标注，不改载荷与行为。
+- 复跑 `python -m compileall -q tuan_cli` rc=0；受影响测试 186 passed /
+  1 skipped；全量门禁 20 项全绿，`day1_verify` 75 PASS / 0 FAIL / 1 SKIP。
+
+#### 边界
+
+仍待闭合的是 `.github/workflows/*` 最后一步 (当前 PAT 缺 `workflow` scope,
+服务端 GH013/404 硬检查)，见 `scripts/ci_final_apply.py --verify` 与
+`RELEASE-0.5.6-交付清单.md`。本轮把「补丁应用后会暴露的真红」提前清零,
+使网页端粘贴 final 版后无需再补代码修复。
+
 ### 变更 · 换证 MITNC-1.0 与旗下仓库许可证统一 (v57)
 
 - **许可证**: `MIT + NO CLAUDE License (MITNC-1.0)` /

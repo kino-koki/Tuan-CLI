@@ -188,7 +188,7 @@ def build_remote_headers(config: Any, env_lookup: Optional[Callable[[str], str]]
         return headers or None
     token_env = _cfg_get(config, "bearerTokenEnvVar")
     if token_env is not None:
-        token = env_lookup(token_env)
+        token = env_lookup(token_env)  # type: ignore[assignment]
         if not token:
             raise McpStartupError(
                 f"MCP {_cfg_get(config, 'transport', 'remote')} bearer token 环境变量 "

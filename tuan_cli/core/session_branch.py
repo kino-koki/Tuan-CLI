@@ -51,7 +51,7 @@ def ensure_history(kernel: Any) -> Optional[ConversationHistory]:
             kernel.provide(SERVICE, h, owner="session_branch")
         except Exception as exc:  # noqa: BLE001 - 注册失败时仍返回实例, 不反噬
             log.debug("ensure_history: 注册失败 (用进程内实例): %s", exc)
-    return h
+    return h  # type: ignore[no-any-return]  # kernel.get 返回 Any, 运行时为 ConversationHistory
 
 
 def instruction_state_of(agent: Any) -> str:

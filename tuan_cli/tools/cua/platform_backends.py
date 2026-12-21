@@ -144,7 +144,7 @@ def probe_capabilities() -> PlatformCaps:
         # 返回副本, 且只取 dataclass 声明字段 —— 调用方可能在实例上挂
         # 额外属性 (如 .platform), 用 __dict__ 展开会把脏键喂给构造函数。
         import dataclasses
-        return PlatformCaps(**{
+        return PlatformCaps(**{  # type: ignore[arg-type]
             f.name: (dict(getattr(cached, f.name))
                      if f.name == "details" else getattr(cached, f.name))
             for f in dataclasses.fields(PlatformCaps)})
@@ -165,7 +165,7 @@ def probe_capabilities() -> PlatformCaps:
         diag.record("platform.probe_timeout", ex)
         caps = PlatformCaps()
     import dataclasses
-    _PROBE_CACHE[key] = (now, PlatformCaps(**{
+    _PROBE_CACHE[key] = (now, PlatformCaps(**{  # type: ignore[arg-type]
         f.name: (dict(getattr(caps, f.name))
                  if f.name == "details" else getattr(caps, f.name))
         for f in dataclasses.fields(PlatformCaps)}))
