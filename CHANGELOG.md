@@ -1076,6 +1076,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/cua_web_safety_check.py` 9 项哨兵与
   `tests/test_cua_v51_web_guard.py` 10 项回归; README 块由真值重算。
 
+## [0.5.6] - 2026-12-21 (补丁 · CI 修复配套 / 检测层平台纯净 / 发布配套)
+
+- **CI 修复配套**: `scripts/ci_final_apply.py` 提供 `--verify` / `--apply-local`
+  两面。`--verify` 把云端 `ci.yml` / `security-ci.yml` 与
+  `scripts/fixes/ci-final.yml` / `security-ci-final.yml` 逐字比对, 并校验两份
+  补丁相对当前云端版可应用; `--apply-local` 把 final 版落到本地
+  `.github/workflows/` 供带 `workflow` scope 的凭据一次推送。诚实边界:
+  当前 PAT 的 `X-OAuth-Scopes` 仅 `repo`, 服务端对含 workflow 路径的
+  tree/commit/ref 一律 404 (GH013), 故最后一步需网页端粘贴或换凭据,
+  不靠绕过平台安全控制伪造绿色。
+- **检测层平台纯净** (`1338597f`): v53 在 `safety_redline.py` 直接调用
+  `os.path.realpath`, 违反第 5 安全套件结构契约, 是 Security CI
+  `Platform portability` 长期判红的真根因。等价展开收归
+  `safety_normalize._realpath_equiv`, 检测层只消费结果, 行为逐字不变;
+  `tests/test_detection_platform_purity.py` 5 项回归锁住不回漂。
+  实跑: 平台可移植性 238 + 新回归 5 = 243 passed, 安全红线相关 38 passed。
+- **发布配套**: `version = "0.5.6"` (pyproject 与 `tuan_cli/version.py` 同源)、
+  本段 CHANGELOG 顶层条目、annotated tag `v0.5.6` 与 GitHub Release。
+  `scripts/check_version_policy.py` 三规则 (一致 / 不回退 / CHANGELOG 对齐)
+  全部满足; `day1_verify` 的「已发布部分 < 50K」口径不受影响 (本段精简,
+  `[Unreleased]` 长篇仍按既有归档惯例留在原处)。
+- **真值不回退**: 10 语种 README、`_policy_defaults` (默认拒绝)、
+  `core/regret.py` (500 窗口)、`cli/cmd_video.py` (一等参数)、
+  `bench/mypy-baseline.json`、v55 的 752 个新增模块全部原样保留。
+
 ## [0.5.5] - 2026-12-02 (补丁 · TUI 贴底布局 + 鼠标滚轮实修)
 
 ### 修复
