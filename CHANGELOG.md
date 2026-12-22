@@ -58,6 +58,11 @@ v58 的「边界」段记录的最后一步已闭合：带 `workflow` scope 的�
 仍如实保留：安全基准语料自构造、无第三方红队 / 外部安全审计；Git 历史于
 2026-09-26 重建不可追溯；提交未签名、PyPI 发布仍为手动 opt-in。
 
+- **待落地**: `.github/workflows/*` 三个文件的 final 版与 action 版本升级受
+  GitHub 对 PAT 的 `workflow` scope 硬检查 (GH013) 阻塞；git push / Contents
+  API / Git Data API / 分支路径均已实测不可写。本地提交与 `scripts/fixes/`
+  归档保持就绪，待带 `workflow` scope 的凭据或网页端粘贴后闭合。
+
 ### 新增 · 合并后真值漂移 / 类型债 / 安全门禁收口 (v58)
 
 面向「应用 final 版 CI 补丁后能否一次全绿」的预演式完善：把 final `ci.yml`
