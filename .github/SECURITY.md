@@ -44,8 +44,11 @@
 
 ## 安全默认值（避免认知落差）
 
-- `sandbox.resource.deny_network_by_default` **出厂为 `false`**：默认**允许出网**。
-  需要气隙运行请执行 `tuan safe baseline strict` 或显式开启该配置。
+- `sandbox.resource.deny_network_by_default` **出厂为 `true`**：默认**拒绝出网**
+  （单一真源 `tuan_cli/_policy_defaults.py`，v59 起为 breaking default change）。
+  需要旧行为可用一次性迁移开关 `sandbox.resource.legacy_network_allow=true`
+  （带弃用警告），或 `tuan Internet` / TUI `/Internet` 显式开启；
+  `tuan safe baseline strict` 为完整严格预设，`tuan doctor --compact` 查看生效姿态。
 - 隔离后端按 `auto` 降级，最末位是 `local`（**没有 OS 级隔离**）。
   用 `tuan doctor --compact` 查看 `isolation backend:` 一行确认当前生效层级；
   为 `local` 时 doctor 会打 WARN。
@@ -56,4 +59,7 @@
 
 - 安全基准语料由本项目自行构造与标注（教考同源），**无第三方红队 / 外部安全审计**。
 - Git 历史于 2026-09-26 重建，此前逐提交演进不可追溯，见 [PROVENANCE.md](../PROVENANCE.md)。
-- 发布资产当前仅提供 sha256 摘要，**无签名 / 无 sigstore**；提交亦未签名。
+- 发布资产附带 `SHA256SUMS.txt` 与 GitHub 官方 **build provenance attestation**
+  (Sigstore bundle, 由 OIDC 签发, 不依赖维护者私钥)；复核示例：
+  `gh attestation verify <file> --owner kino-koki`。**提交本身仍未签名**,
+  签名提交规范见 [CONTRIBUTING.md](../CONTRIBUTING.md)。

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """CI 最终态一键应用 / 校验 (配套 scripts/fixes/ 下的 final 版与补丁)。
 
-背景: 当前凭据的 X-OAuth-Scopes 只有 repo, GitHub 服务端对任何含
+背景: 早期凭据的 X-OAuth-Scopes 只有 repo, GitHub 服务端对任何含
 `.github/workflows/*` 变更的 tree / commit / ref 一律 404 (GH013),
 `workflow` scope 是硬检查, 仓库规则 bypass 也覆盖不到。CI 的 4 项残留红
-(mypy x3 / Windows portable subset / numbers gate) 的最后一步是:
+(mypy x3 / Windows portable subset / numbers gate) 的最后一步是落地 final 版:
 
   方式 A (无需新凭据): 浏览器打开
     https://github.com/kino-koki/Tuan-CLI/edit/main/.github/workflows/ci.yml
@@ -17,6 +17,8 @@
   方式 C (有 workflow scope 的凭据 + 本地 git):
     python scripts/ci_final_apply.py --apply-local && git add .github/workflows/ && git commit && git push
 
+v59 终态: final 版已落地 main, ``--verify`` 对已落地文件不再要求补丁可应用
+(补丁仅作历史归档); 若云端被回退成旧版, 仍按旧口径校验补丁可干净应用。
 本脚本不绕过平台鉴权: `--verify` 只读不写, `--apply-local` 只改本地工作树,
 `--apply-remote` 先校验 token 确实带 workflow scope, 缺则明确拒绝且不写任何文件。
 """
@@ -94,6 +96,9 @@ def verify() -> int:
               f"{'已应用 final 版' if applied else '仍为旧版, 需应用补丁'}")
         if not applied:
             applied_all = False
+        if applied:
+            print(f"  [OK] {wf}: final 版已落地 (终态, 补丁仅作历史归档)")
+            continue
         # 补丁相对云端版必须可应用 (在临时树里做, 不动工作树)
         import tempfile
         with tempfile.TemporaryDirectory() as d:
@@ -106,7 +111,7 @@ def verify() -> int:
             if r.returncode != 0:
                 patch_ok = False
     if applied_all and patch_ok:
-        print("\n结论: CI 已闭合 (final 版已在云端, 补丁可应用)")
+        print("\n结论: CI 已闭合 (final 版已在云端, 补丁已归档)")
     else:
         print("\n结论: CI 补丁待应用 (remote_apply_required=true); "
               "补丁可应用=" + str(patch_ok) + "; 见文件头三种方式")

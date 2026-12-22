@@ -13,7 +13,8 @@
 - ✅ `main_readme`
 - ✅ `locale_readmes`
 - ✅ `changelog_semver`
-- ❌ `ci_comment`
+- ✅ `ci_comment`
+- ✅ `ci_final_applied`
 - ✅ `semver_policy`
 - ✅ `undo_window_truth`
 - ✅ `undo_shell_hook`
@@ -21,6 +22,6 @@
 
 ## 当前违规
 
-- ci.yml 残留旧口径 '0.0.001'
+- 无
 
 对应指南: P0-3 (默认拒绝) / P1-4 (版本政策) / P1-5 (十语种口径)。

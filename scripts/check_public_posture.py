@@ -15,7 +15,8 @@ ci.yml 注释) 仍可能停在旧口径。代码真值改了而对外声明没�
  1. 主 README 网络默认段: 措辞与真值方向一致, 且写出键名/字面量/迁移开关;
  2. 十语种 README: 每个都有统一锚点 + 真值字面量 (机器可检, 不做自然语言匹配);
  3. CHANGELOG: 不再有日历驱动版本政策 (+0.1 / +0.0.1 等旧口径);
- 4. ci.yml: 不再有 "单次增幅不得超过 +0.0.001" 旧注释;
+ 4. ci.yml: 不再有 "单次增幅不得超过 +0.0.001" 旧注释, 且 final 版已落地
+    (不允许靠"补丁可应用"长期留在待应用态);
  5. VERSION_POLICY / check_version_policy: 仍写明"递增幅度不设上限";
  6. /undo 对外口径 vs 后悔药真值: 窗口数从 ``core/regret.py`` 的 AST 读出,
     shell 钩子从 ``child_guard.py`` 实检, 两份 README 不得残留
@@ -154,16 +155,19 @@ def check() -> dict[str, Any]:
     if hits:
         vs.append("CHANGELOG 顶部残留日历驱动版本政策: " + ", ".join(hits))
 
-    # 4) CI 权威版旧增幅注释 (PAT 缺 workflow scope 时 final 版在 fixes/ 待应用)
-    # v55 叠加: 除 _ci_pending 读权威文本外, 再用 ci_posture_gate 校验补丁方案
-    # 本身 (可干净应用 / final 与补丁一致 / 落地口径 / 门禁步骤齐全), 两者 AND。
-    # 判定绑定到**传入的被检查文本**, 沙盒负例不会被「读自己仓库干净版」放跑。
+    # 4) CI 权威版旧增幅注释 (v55 曾受 PAT 缺 workflow scope 限制, final 版
+    #    以补丁形式待应用; v59 已落地, 两种状态都由 ci_posture_gate 判定)
+    #    判定绑定到**传入的被检查文本**, 沙盒负例不会被「读自己仓库干净版」放跑。
     from _ci_pending import effective_ci_text
     ci, ci_source = effective_ci_text()
     import ci_posture_gate
     gate_ok = ci_posture_gate.equivalent_ok(_text(CI))
     items["ci_comment"] = (OLD_CI_MARKER not in ci and "stale" not in ci_source
                            and gate_ok)
+    # v59: final 版必须已落地, 不允许靠"补丁可应用"长期留在待应用态。
+    items["ci_final_applied"] = not ci_posture_gate.check()["remote_apply_required"]
+    if not items["ci_final_applied"]:
+        vs.append("ci.yml 回退成旧版 (final 未落地), 需带 workflow scope 重新推送")
     if OLD_CI_MARKER in ci or "stale" in ci_source or not gate_ok:
         vs.append(f"CI 权威版残留旧口径 '{OLD_CI_MARKER}' / final 失配 "
                   f"({ci_source}) / 补丁等效门禁未通过 (gate_ok={gate_ok})")
@@ -265,8 +269,8 @@ def main() -> int:
         for v in r["violations"]:
             print("[FAIL] " + v)
         if r.get("ci_patch_pending"):
-            print("[PENDING] ci.yml 的 final 版以 scripts/fixes/ci-gates-final.patch "
-                  "待应用 (需 workflow scope); 落地口径已由 ci_posture_gate 校验")
+            print("[FAIL] ci.yml 回退成旧版: 需应用 scripts/fixes/ci-gates-final.patch "
+                  "并带 workflow scope 推送; 落地口径已由 ci_posture_gate 校验")
         if r["ok"]:
             print("[OK] 出厂默认与对外声明一致 (双向漂移门禁通过)")
     return 0 if r["ok"] else 1

@@ -4,8 +4,11 @@
 > 目标：让"允许什么、拒绝什么、为什么"在代码之外也能被快速核对，并给后续增强提供一致性锚点。
 
 > **三条出厂默认值，先说清楚（避免「以为安全、实际没有」）**
-> 1. **出网默认允许**：`sandbox.resource.deny_network_by_default=false`。要气隙运行，
->    执行 `tuan safe baseline strict` 或显式写配置；这不是默认行为。
+> 1. **出网默认拒绝**：`sandbox.resource.deny_network_by_default=true`（单一真源
+>    `tuan_cli/_policy_defaults.py`）。这是 breaking default change：需要旧行为可设
+>    一次性迁移开关 `sandbox.resource.legacy_network_allow=true`（带弃用警告），
+>    或用 `tuan Internet` / TUI `/Internet` 显式开启；`tuan safe baseline strict`
+>    为完整严格预设。`tuan doctor --compact` 可查看生效的网络姿态。
 > 2. **隔离后端会自动降级**，最末位是 `local`（**没有 OS 级隔离**，仅静态滤网兜底）。
 >    降级链 `docker → landlock → seatbelt → jobobject/token-acl → local`。
 >    **如何确认当前生效层级**：`tuan doctor --compact` 看 `isolation backend:` 一行；

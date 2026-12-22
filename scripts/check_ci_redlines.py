@@ -21,10 +21,10 @@
      是个没有任何提示的黑洞。修法: execvp 前用同一套包装前缀真跑预检
      (``whole_process_sandbox.probe_wrapper``), 失败给显式信号/strict 拒绝启动。
 
-本门禁把上述 5 个根因的**修复接线 + 补丁可应用性 + 真跑证据**一次性判读,
-防止"修过又漂移"。workflow 文件因 PAT 缺 ``workflow`` scope 无法推送,
-故 final 版与补丁落在 ``scripts/fixes/`` 由网页端应用; 门禁同时核对补丁
-相对**云端当前版** ``apply --check`` 通过, 不是自说自话。
+本门禁把上述 5 个根因的**修复接线 + 真值一致性 + 真跑证据**一次性判读,
+防止"修过又漂移"。v59 起 final 版已由带 ``workflow`` scope 的凭据推上 main,
+``scripts/fixes/`` 下的补丁保留作历史归档; 门禁在终态直接核对 workflow 与
+final 逐字相同, 若 workflow 被回退则自动落回「补丁可干净应用」分支判红。
 
 用法: python scripts/check_ci_redlines.py [--json]
 """
@@ -129,11 +129,25 @@ def check_patches() -> tuple[bool, dict]:
             items[name] = {"ok": False, "error": "补丁或目标 workflow 缺失"}
             ok = False
             continue
+        final_name = "security-ci-final.yml" if name == "security_ci" else "ci-final.yml"
+        fp = FIX / final_name
+        cur = tp.read_text(encoding="utf-8")
+        # 终态 (v59): final 版已落地 main, 补丁退化为历史归档。此时要求
+        # workflow 与 final 逐字一致, 而不是再对已落地文本跑 apply --check
+        # (那必然失败); 若有人把 workflow 回退成旧版, 自动落回补丁等效分支。
+        if fp.is_file() and cur == fp.read_text(encoding="utf-8"):
+            items[name] = {"state": "final_applied",
+                           "apply_check": "n/a (final 已落地)",
+                           "target_is_final_version": True,
+                           "final_matches_workflow": True,
+                           "archived_patch_present": pp.is_file()}
+            ok &= pp.is_file()
+            continue
         r = subprocess.run(["git", "apply", "--check", str(pp)],
                            cwd=str(ROOT), capture_output=True, text=True)
         # 目标必须是"云端当前版"而非 final 版, 否则补丁会假绿
-        is_cloud = "ARCHIVE INVALID" not in tp.read_text(encoding="utf-8") if name == "security_ci" \
-            else "mypy_gate.py --check" not in tp.read_text(encoding="utf-8")
+        is_cloud = "ARCHIVE INVALID" not in cur if name == "security_ci" \
+            else "mypy_gate.py --check" not in cur
         # 补丁实应用到云端版后必须与 final 逐字相同: 防"改了 final 没更补丁"
         import tempfile
         import shutil
@@ -143,11 +157,10 @@ def check_patches() -> tuple[bool, dict]:
             shutil.copy(tp, wf / target)
             ra = subprocess.run(["git", "apply", str(pp)], cwd=d,
                                 capture_output=True, text=True)
-            final_name = "security-ci-final.yml" if name == "security_ci" else "ci-final.yml"
-            consistent = (ra.returncode == 0 and (FIX / final_name).is_file()
+            consistent = (ra.returncode == 0 and fp.is_file()
                           and (wf / target).read_text(encoding="utf-8")
-                          == (FIX / final_name).read_text(encoding="utf-8"))
-        items[name] = {"apply_check": r.returncode == 0,
+                          == fp.read_text(encoding="utf-8"))
+        items[name] = {"state": "patch_pending", "apply_check": r.returncode == 0,
                        "target_is_cloud_version": is_cloud,
                        "patch_matches_final": consistent,
                        "detail": (r.stderr or ra.stderr or "").strip()[:150]}

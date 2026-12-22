@@ -1,19 +1,21 @@
-"""CI 姿态补丁等效门禁 (v55, 对齐 ci-final 权威版) —— 把 workflow scope 权限边界变成可校验事实。
+"""CI 姿态门禁 (v55 补丁方案 → v59 终态) —— 把 workflow 真值变成可校验事实。
 
-背景: 项目 PAT 缺 ``workflow`` scope, ``.github/workflows/ci.yml`` 改动被
-GitHub 以 GH013 拒绝。权威 final 版落在 ``scripts/fixes/ci-final.yml``,
-由 ``scripts/fixes/ci-gates-final.patch`` 一键应用。``_ci_pending.py`` 负责
-给其它门禁读「权威 CI 文本」, 本脚本负责**校验这套补丁方案本身**没漂移:
+背景: 项目 PAT 曾缺 ``workflow`` scope, ``.github/workflows/ci.yml`` 改动被
+GitHub 以 GH013 拒绝; 权威 final 版因此先落在 ``scripts/fixes/ci-final.yml``,
+由 ``scripts/fixes/ci-gates-final.patch`` 一键应用。v59 起带 workflow scope 的
+凭据已把 final 版推上 ``main``, 本门禁随之从「补丁等效判定」切换为「终态
+一致性判定」, 同时保留旧分支以兼容回退/历史 checkout, 不删任何校验项:
 
-1. ``patch_clean``: 真 ``git apply --check`` 验证 final 补丁可干净应用到当前 ci.yml;
+1. ``patch_clean``: 未落地时真 ``git apply --check`` 验证补丁可干净应用;
+   已落地 (含 final 锚点) 时无待应用补丁, 改校验 final 与 ci.yml 逐字一致;
 2. ``effective_ci_text``: 在内存里**真应用** unified diff (上下文行/删除行逐行
-   与源文件比对, 不符即抛错), 得到「补丁落地后」文本 —— 支持传入任意
-   ``ci_text``, 负例因此不会被「门禁读自己仓库的 ci.yml」放跑;
-3. ``final_matches_patch``: ``ci-final.yml`` 必须与应用结果一致, 防两份真值漂移;
+   与源文件比对, 不符即抛错), 得到「补丁落地后」文本; 已落地时幂等返回原文,
+   支持传入任意 ``ci_text``, 负例不会被「门禁读自己仓库的 ci.yml」放跑;
+3. ``final_matches_patch``: ``ci-final.yml`` 必须与落地结果一致, 防两份真值漂移;
 4. ``effective_ci_ok``: 落地文本不再含旧口径 ``0.0.001``, 写明「不设数值上限」,
    含 final 锚点 ``mypy_gate.py --check``;
 5. ``gates_in_effective_ci``: final 版关键门禁步骤逐个到位, 且对应脚本真实存在;
-6. ``remote_apply_required``: 远端 ci.yml 未上线 final 时如实标 True。
+6. ``remote_apply_required``: 终态为 False; 若 ci.yml 回退成旧版则如实标 True。
 
 纯 stdlib, 不 import 项目包, 不写文件, 不联网; ``--json`` 结构化输出。
 
@@ -62,6 +64,11 @@ def effective_ci_text(src: str | None = None, patch: str | None = None) -> str:
     (往 ci.yml 追加旧注释) 会被门禁读自己仓库的干净版本而永远判不红。
     """
     src_lines = (src if src is not None else CI.read_text(encoding="utf-8")).splitlines()
+    raw_src = src if src is not None else CI.read_text(encoding="utf-8")
+    # 终态幂等: ci.yml 已是 final 版时补丁无需再应用, 直接返回被检查文本,
+    # 避免把「已落地」误判成「补丁上下文漂移」而抛 ValueError。
+    if FINAL_ANCHOR in raw_src:
+        return raw_src
     diff_lines = (patch if patch is not None else
                   PATCH.read_text(encoding="utf-8")).splitlines()
     out: list[str] = []
@@ -121,7 +128,7 @@ def _final_text() -> str:
 def evaluate(ci_text: str, patch_text: str | None = None,
              final_text: str | None = None,
              *, git_check: bool = False) -> dict[str, Any]:
-    """对**传入的** ci.yml 文本做补丁等效判定 (核心: 负例有效性)。"""
+    """对**传入的** ci.yml 文本做终态/补丁等效判定 (核心: 负例有效性)。"""
     patch_text = patch_text if patch_text is not None else (
         PATCH.read_text(encoding="utf-8") if PATCH.is_file() else "")
     final_text = final_text if final_text is not None else _final_text()
@@ -133,7 +140,10 @@ def evaluate(ci_text: str, patch_text: str | None = None,
             eff = effective_ci_text(ci_text, patch_text)
         except (OSError, ValueError):
             applies = False
-    clean = (patch_clean() if git_check else applies)
+    # 终态: 没有待应用补丁, 「可应用性」改判为「ci.yml 与 final 逐字一致」;
+    # 旧态: 仍用真实 git apply --check 卡住补丁失配。
+    clean = final_text.strip() == ci_text.strip() if (already_applied and git_check) \
+        else (patch_clean() if git_check else applies)
     final_matches = bool(final_text) and final_text.strip() == eff.strip()
     eff_ok = (OLD_MARKER not in eff and SEMWER_MARKER in eff
               and "增幅不得超过" not in eff and FINAL_ANCHOR in eff and applies)
@@ -142,9 +152,11 @@ def evaluate(ci_text: str, patch_text: str | None = None,
     steps_in_eff = {step: (step in eff) for step in REQUIRED_STEPS}
     violations: list[str] = []
     if not clean:
-        violations.append("ci-gates-final.patch 无法干净应用到当前 ci.yml")
+        violations.append("ci.yml 与 ci-final.yml 终态漂移 (或补丁无法干净应用)"
+                          if already_applied else
+                          "ci-gates-final.patch 无法干净应用到当前 ci.yml")
     if not final_matches:
-        violations.append("ci-final.yml 与补丁应用结果漂移 (两份真值不一致)")
+        violations.append("ci-final.yml 与落地结果漂移 (两份真值不一致)")
     if not eff_ok:
         violations.append("补丁落地后的 ci.yml 仍不满足版本政策口径 / final 锚点")
     for name, present in gates_present.items():
@@ -167,10 +179,14 @@ def evaluate(ci_text: str, patch_text: str | None = None,
         "gates_present": gates_present,
         "gates_in_effective_ci": gates_in_eff,
         "steps_in_effective_ci": steps_in_eff,
+        "state": "final_applied" if already_applied else "patch_pending",
         "patch": str(PATCH.relative_to(ROOT)),
         "final": str(FINAL.relative_to(ROOT)),
         "violations": violations,
-        "boundary": ("workflow scope: 远端 ci.yml 需带 workflow scope 的 token "
+        "boundary": ("终态: final 版已落地 main, 本门禁卡 ci.yml 与 ci-final.yml "
+                     "逐字一致 + 全部门禁步骤到位; 历史补丁保留作归档"
+                     if already_applied else
+                     "workflow scope: 远端 ci.yml 需带 workflow scope 的 token "
                      "或网页端应用 ci-gates-final.patch; 本门禁校验的是补丁的"
                      "有效性、final 一致性与落地口径"),
     }

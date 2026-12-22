@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """CI 权威真值读取 (供 posture / regret 等门禁共用)。
 
-背景: 项目 PAT 缺 ``workflow`` scope, ``.github/workflows/*.yml`` 的改动无法
-推送, 权威 final 版落在 ``scripts/fixes/`` 由网页端应用。门禁不能因为"没推上"
-就放宽口径, 也不能对着一份过期的云端版判红掩盖真实修复。
+背景: 项目 PAT 曾缺 ``workflow`` scope, ``.github/workflows/*.yml`` 的改动无法
+推送, 权威 final 版曾落在 ``scripts/fixes/`` 由网页端应用。v59 起 final 版已
+落地 main, 下面第 1 条成为常态路径; 第 2/3 条保留作回退兜底, 保证门禁不会
+因为"没推上"就放宽口径, 也不会对着一份过期的云端版判红掩盖真实修复。
 
 规则:
 1. 若当前 ``ci.yml`` 已是 final 版 (含锚点 ``mypy_gate.py --check``), 直接用它;

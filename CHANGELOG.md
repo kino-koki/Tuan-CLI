@@ -14,6 +14,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 新增 · CI 终态闭环与对外口径收口 (v59)
+
+v58 的「边界」段记录的最后一步已闭合：带 `workflow` scope 的凭据把 final 版
+推上 `main`，不再依赖网页端粘贴补丁。本轮把仓库从「补丁等效态」整体切换为
+「终态一致性」，并补齐随之暴露的对外声明与发布可验证性缺口。
+
+#### 变更 · workflow 落地与门禁状态机
+
+- `.github/workflows/ci.yml` ← `scripts/fixes/ci-final.yml`、`.github/workflows/security-ci.yml`
+  ← `scripts/fixes/security-ci-final.yml`（逐字一致）。4 项长期残留红
+  (mypy x3 / Windows portable subset / numbers gate / run probe) 的修复接线真正生效。
+- `ci_posture_gate.py`：`effective_ci_text` 对已落地文本幂等；`patch_clean` 在终态
+  改判「ci.yml 与 ci-final.yml 逐字一致」而非再对已落地文本跑 `git apply --check`；
+  新增 `state=final_applied` / 终态边界文案。旧态分支完整保留，回退即自动判红。
+- `check_ci_redlines.check_patches`：终态直接核对 workflow 与 final 逐字相同、补丁
+  归档仍在；workflow 被回退时自动落回「补丁可干净应用」分支。
+- `check_public_posture`：新增 `ci_final_applied` 校验项，禁止靠「补丁可应用」
+  长期停在待应用态；`docs/public-posture.md` 由 `--doc` 重新生成。
+- `ci_final_apply.py --verify` 对已落地文件不再要求补丁可应用；`_ci_pending` 文档
+  说明更新。新增 `tests/test_ci_terminal_state.py` 终态回归。
+
+#### 变更 · dependabot 待办与对外口径
+
+- `actions/setup-python` 5→7、`actions/upload-artifact` 4→7、
+  `actions/download-artifact` 4→8（workflow 与 fixes/final 两份同步，Closes #1/#2/#4）。
+- `SECURITY.md` / `.github/SECURITY.md` / `SECURITY_EN.md` 的现行出厂默认值段
+  从「默认允许出网」纠正为 `deny_network_by_default=true`，并写明
+  `legacy_network_allow` 一次性迁移开关与 `tuan doctor --compact` 复核方式；
+  历史轮次记录里的时点陈述不动。
+
+#### 变更 · 发布资产可验证性
+
+- `publish.yml`：`build` job 加 `id-token: write`，生成 `SHA256SUMS.txt`
+  (独立 `checksums` artifact，不混入 `dist/` 以免污染 PyPI 上传)，并用
+  `actions/attest-build-provenance@v2` 对 `dist/*` 签发 Sigstore bundle；
+  Release 资产附带摘要，`gh attestation verify <file> --owner kino-koki` 可复核。
+- `.github/SECURITY.md` 的「已知结构性限制」由「无签名 / 无 sigstore」更新为
+  如实写明已有 attestation、**提交本身仍未签名**。
+
+#### 边界
+
+仍如实保留：安全基准语料自构造、无第三方红队 / 外部安全审计；Git 历史于
+2026-09-26 重建不可追溯；提交未签名、PyPI 发布仍为手动 opt-in。
+
 ### 新增 · 合并后真值漂移 / 类型债 / 安全门禁收口 (v58)
 
 面向「应用 final 版 CI 补丁后能否一次全绿」的预演式完善：把 final `ci.yml`
