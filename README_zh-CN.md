@@ -6,6 +6,10 @@
 > **「Model + Harness = Agent」** —— 把「会思考」和「靠谱地跑」拆开，两者都交到你手里。
 > 一个安全优先、模型无关、纯 Python 的 AI Agent Harness。`v0.5.6` · MITNC-1.0 · Python ≥ 3.10
 
+**第五层：意图-效果契约 (IEC)。** L0–L3 判的是命令*文本*，但文本只是承诺、不是事实。动作执行前，调用方提交结构化 `IntentContract`（路径 / 域名 / 子进程 / 不可逆动作）；执行后 IEC 捕获**真实**可观测副作用面做集合差分。`UNDER_DECLARED`（实际超出声明）才是危险信号，且和命令文本看起来多无害完全无关。严格模式下引擎自动调用已接线的 `RegretPill.undo` 把副作用收回，再封出哈希链 `ProofCartridge` —— 第三方无需信任本 harness，用标准库即可离线重算复核。边界如实说：效果面是*可观测*面而非全知，未注入的维度登记为 `unobserved`，外部不可逆动作升级 `critical`（只给补偿建议）。见 [docs/intent-effect-contract.md](docs/intent-effect-contract.md)，用 `python scripts/check_intent_effect.py --json` 复现。
+
+**四个几乎没有可运行闭环的能力方向 (v61)。** 静态白名单不会过期、确认框只给文本预览、子 Agent 隐式继承权限、健康告警不制动 —— 本轮把四处缝隙各补成可复核的制动器：**能力租约**把授权变成带 TTL / 闲置寿命 / 次数 / 任务作用域的租约，自动衰减回收（续租需重新确认，不静默继承）；**委托链单调收窄**要求子 Agent 能力集合必须是父的子集，哈希链可离线复核；**反事实彩排**在批准前把命令在临时副本上真跑一遍，展示字节级 `created / modified / deleted` 后果，真实工作区零改动；**姿态降级预算**把审计写失败、隔离降级、证据链断裂折算成失血分，自动切换 `normal → degraded → fail_closed`，恢复必须人工显式复核。全部纯标准库、哈希链可复核，门禁 `python scripts/check_agent_novelty.py --json`。边界如实说：这些是账本 / 裁决 / 报告层，不是 OS 级沙箱、不是全知效果捕获、也不是安全认证。见 [docs/agent-novelty.md](docs/agent-novelty.md)。
+
 > ### 定位：安全优先的 Agent，尽量不牺牲开发体验
 >
 > **安全是优先项，不是可选项**；同时**不拿「打扰」冒充安全**。

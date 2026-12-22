@@ -1,5 +1,14 @@
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
+@@ -16,7 +16,7 @@
+     steps:
+       - uses: actions/checkout@v7
+ 
+-      - uses: actions/setup-python@v5
++      - uses: actions/setup-python@v7
+         with:
+           python-version: ${{ matrix.python }}
+           cache: pip
 @@ -35,12 +35,13 @@
            python -m compileall -q tests
  
@@ -17,7 +26,7 @@
  
        # ruff 正确性门禁: 只硬卡 F821 (undefined-name) —— 真实 NameError 隐患,
        # 规则集与豁免见 pyproject.toml [tool.ruff]。风格类规则不设门禁, 避免 churn。
-@@ -54,6 +55,15 @@
+@@ -54,6 +55,17 @@
        - name: Gate - shell=True whitelist
          run: python scripts/check_shell_true.py
  
@@ -29,12 +38,18 @@
 +
 +      - name: Gate - whole-process OS boundary
 +        run: python scripts/check_whole_process_sandbox.py
++      - name: Gate - intent-effect conformance
++        run: python scripts/check_intent_effect.py
 +
        # engine 双源漂移防回归: Tuan-App/engine/tuan_cli 必须与根 tuan_cli 同步。
        # 脚本纯 stdlib, 支持 --check (只比对) 与实际同步两种模式。
        - name: Gate - engine bundle in sync
-@@ -76,6 +86,14 @@
+@@ -74,8 +86,18 @@
+       - name: Gate - API contract
+         run: python scripts/api_contract.py --check
  
++      - name: Gate - agent novelty (lease / delegation / rehearsal / posture)
++        run: python scripts/check_agent_novelty.py --check
        - name: Gate - doc claims vs code truth
          run: python scripts/verify_doc_numbers.py
 +      - name: Gate - doc inventory / index drift
@@ -48,7 +63,16 @@
  
        - name: Test suite
          run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
-@@ -109,4 +127,4 @@
+@@ -94,7 +116,7 @@
+     steps:
+       - uses: actions/checkout@v7
+ 
+-      - uses: actions/setup-python@v5
++      - uses: actions/setup-python@v7
+         with:
+           python-version: "3.12"
+           cache: pip
+@@ -109,4 +131,4 @@
  
        - name: Portable test subset
          shell: pwsh

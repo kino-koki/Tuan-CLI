@@ -40,6 +40,10 @@
 <!-- public-posture:network-default -->
 > **Network default, stated plainly:** outbound network is **denied by default** (`sandbox.resource.deny_network_by_default=true` since this hardening round). This is a breaking default change: existing users who need the old behavior can set the one-shot migration switch `sandbox.resource.legacy_network_allow=true` (emits a deprecation warning and will be removed in a later MINOR), or set `deny_network_by_default=false` explicitly. Run `tuan Internet` / TUI `/Internet` to opt in, `tuan safe baseline strict` for the full strict preset, and `tuan doctor --compact` to see the effective isolation backend, network posture and audit health.
 
+**The fifth layer: Intent–Effect Contract (IEC).** L0–L3 judge the *text* of a command; text is a promise, not a fact. Before an action runs, the caller submits a structured `IntentContract` (paths / domains / child programs / irreversible acts); after it runs, IEC captures the **real** observable effect surface and diffs the two. `UNDER_DECLARED` — effects beyond the declaration — is the danger signal, and it is completely independent of how harmless the command text looks. In strict mode the engine calls the wired `RegretPill.undo` to take the side effect back, then seals a hash-chained `ProofCartridge` that any third party can recompute offline with stdlib, without trusting this harness. Honest boundary: the effect surface is what is *observable*, not omniscient — un-injected dimensions are recorded as `unobserved`, and externally irreversible acts escalate to `critical` (compensation only). See [docs/intent-effect-contract.md](docs/intent-effect-contract.md); reproduce with `python scripts/check_intent_effect.py --json`.
+
+**Four capabilities you will not find as a running closed loop elsewhere (v61).** Static allowlists never expire, confirmation dialogs show text previews, sub-agents inherit permissions implicitly, and health warnings do not brake anything. Tuan closes those gaps: **Capability Lease** issues time-, idle-, use- and goal-scoped leases that decay and are reclaimed (renewal, not silent inheritance); **Delegation Monotonic Narrowing** proves every child agent's capability set is a subset of its parent over an offline-verifiable hash chain; **Counterfactual Rehearsal** really runs the command once on a throwaway copy *before* you approve and shows the byte-level `created / modified / deleted` diff while the real workspace stays untouched; **Posture Budget** turns audit-write failures, isolation downgrades and broken evidence chains into a scored budget that automatically moves `normal → degraded → fail_closed`, with explicit human recovery only. All four are pure stdlib, chain-verifiable and gated by `python scripts/check_agent_novelty.py --json`. Honest boundary: these are ledgers, verdicts and reports — not an OS sandbox, not omniscient effect capture, not a security certification. See [docs/agent-novelty.md](docs/agent-novelty.md).
+
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
@@ -200,7 +204,7 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
 | Capability keys | 67 | contract snapshot |
-| CI steps | 32 | `scripts/cua_ci.sh` |
+| CI steps | 34 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 

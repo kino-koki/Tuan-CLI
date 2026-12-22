@@ -63,6 +63,8 @@ jobs:
 
       - name: Gate - whole-process OS boundary
         run: python scripts/check_whole_process_sandbox.py
+      - name: Gate - intent-effect conformance
+        run: python scripts/check_intent_effect.py
 
       # engine 双源漂移防回归: Tuan-App/engine/tuan_cli 必须与根 tuan_cli 同步。
       # 脚本纯 stdlib, 支持 --check (只比对) 与实际同步两种模式。
@@ -84,6 +86,8 @@ jobs:
       - name: Gate - API contract
         run: python scripts/api_contract.py --check
 
+      - name: Gate - agent novelty (lease / delegation / rehearsal / posture)
+        run: python scripts/check_agent_novelty.py --check
       - name: Gate - doc claims vs code truth
         run: python scripts/verify_doc_numbers.py
       - name: Gate - doc inventory / index drift

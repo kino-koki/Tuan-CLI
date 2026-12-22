@@ -34,6 +34,8 @@
 | [public-posture.md](public-posture.md) | 对外姿态声明门禁：出厂默认值与十语种 README / CHANGELOG / CI 注释双向漂移校验（由脚本生成，勿手改） |
 | [shell_true_whitelist.md](shell_true_whitelist.md) | `shell=True` 白名单公开说明（由脚本生成，勿手改） |
 | [capability_wiring.md](capability_wiring.md) | Agent 工具面能力接线对照表（由脚本生成，勿手改） |
+| [intent-effect-contract.md](intent-effect-contract.md) | **意图-效果契约 (IEC)**：第 5 层差分裁决、越界自动收回、可离线复核的决策证据包 |
+| [agent-novelty.md](agent-novelty.md) | **Agent 独特能力层 (v61)**：能力租约衰减 / 委托链单调收窄 / 批准前反事实彩排 / 姿态降级预算 |
 
 ## 对标矩阵 / 差距分析
 

@@ -45,11 +45,13 @@ REQUIRED_GATES = (
     ("check_subprocess_guard.py", ROOT / "scripts" / "check_subprocess_guard.py"),
     ("mypy_gate.py", ROOT / "scripts" / "mypy_gate.py"),
     ("check_whole_process_sandbox.py", ROOT / "scripts" / "check_whole_process_sandbox.py"),
+    ("check_agent_novelty.py", ROOT / "scripts" / "check_agent_novelty.py"),
 )
 REQUIRED_STEPS = (
     "Gate - public posture declarations",
     "Gate - subprocess egress guard coverage",
     "Gate - whole-process OS boundary",
+    "Gate - agent novelty (lease / delegation / rehearsal / posture)",
 )
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")

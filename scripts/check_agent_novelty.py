@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Agent 独特能力层统一门禁 —— 四个新方向的接线 + 真跑 A/B + 离线证据复核。
+
+方向 (均为「此前几乎无人做成可运行闭环」的 harness 能力):
+  1. capability_lease   : 权限随时间/任务边界衰减的租约 (非静态 allowlist)
+  2. delegation_chain   : 子 Agent 委派的能力集合单调收窄证明 (非隐式继承)
+  3. rehearsal          : 批准前在副本上真跑一遍的反事实彩排 (非静态文本预览)
+  4. posture_budget     : 安全子系统自身失血时的自动姿态降级 (非只记 WARN)
+
+判据不放宽: 每个方向都在**独立临时工作区**真跑, 正例必须绿、负例必须红,
+证据链可 offline 重算; 接线检查覆盖 day1_verify / cua_ci.sh / CI workflow /
+docs 索引 / 双语 README / 变异回归测试文件。
+
+用法::
+    python scripts/check_agent_novelty.py           # 可读
+    python scripts/check_agent_novelty.py --json    # 机器可读
+    python scripts/check_agent_novelty.py --check   # CI 门禁 (rc=1 判红)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tuan_cli.core.capability_lease import (  # noqa: E402
+    LeaseAuthority, LeaseScope, export_lease_chain, load_lease_chain, verify_lease_chain)
+from tuan_cli.core.delegation_chain import (  # noqa: E402
+    DelegationGrant, DelegationLedger, export_chain, load_chain, verify_chain)
+from tuan_cli.core.posture_budget import PostureBudget  # noqa: E402
+from tuan_cli.core.rehearsal import RehearsalEngine  # noqa: E402
+
+
+def _ci_equivalent(ci_text: str) -> bool:
+    """权威 CI 文本有效性: 终态或补丁等效态均可, 回退/失配则 False。"""
+    p = str(ROOT / "scripts")
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    try:
+        import ci_posture_gate
+        return bool(ci_posture_gate.equivalent_ok(ci_text))
+    except Exception:  # noqa: BLE001 - 门禁自身异常一律 fail-closed
+        return False
+
+
+def probe_leases() -> dict[str, Any]:
+    a = LeaseAuthority()
+    scope = LeaseScope(goal_digest="goal-A", workspace="/tmp/ws",
+                       paths=("src/", "docs/"), domains=("pypi.org",))
+    a.issue("Bash", scope, session_id="s1", ttl_s=100, idle_s=10, max_uses=2, now=0.0)
+    ok_active = a.check("Bash", scope, session_id="s1", now=1.0)
+    # 作用域放大 / goal 切换 / 跨会话: 都不许静默继承
+    wider = LeaseScope("goal-A", "/tmp/ws", ("src/", "docs/", "secrets/"), ("pypi.org",))
+    widened = a.check("Bash", wider, session_id="s1", now=1.0)
+    cross_session = a.check("Bash", scope, session_id="s2", now=1.0)
+    other_goal = a.check("Bash", LeaseScope("goal-B", "/tmp/ws", ("src/",)),
+                         session_id="s1", now=1.0)
+    # 次数耗尽
+    a.use("Bash", scope, session_id="s1", now=2.0)
+    a.use("Bash", scope, session_id="s1", now=3.0)
+    exhausted = a.check("Bash", scope, session_id="s1", now=4.0)
+    # TTL / idle 过期 (另一实例, 注入时钟)
+    b = LeaseAuthority()
+    b.issue("Edit", scope, session_id="s1", ttl_s=20, idle_s=100, max_uses=10, now=0.0)
+    ttl = b.check("Edit", scope, session_id="s1", now=21.0)
+    c = LeaseAuthority()
+    c.issue("Read", scope, session_id="s1", ttl_s=100, idle_s=5, max_uses=10, now=0.0)
+    idle = c.check("Read", scope, session_id="s1", now=6.0)
+    # goal 边界切换回收 (独立实例, 保证有活租约可收)
+    g = LeaseAuthority()
+    g.issue("Write", scope, session_id="s9", ttl_s=100, idle_s=100, now=0.0)
+    revoked = g.on_goal_change(session_id="s9",
+                               scope=LeaseScope("goal-C", "/tmp/ws"), now=1.0)
+    chain = a.chain()
+    good = verify_lease_chain(chain)
+    tampered = [x for x in chain]
+    if tampered:
+        t = tampered[-1]
+        tampered[-1] = type(t)(**{**t.__dict__, "uses": t.uses + 1})
+    tamper_red = not verify_lease_chain(tampered)["ok"]
+    broken = chain[:-1] + [chain[0]] if len(chain) > 1 else chain
+    break_red = not verify_lease_chain(broken)["ok"]
+    with tempfile.TemporaryDirectory() as d:
+        p = str(Path(d) / "leases.jsonl")
+        export_lease_chain(chain, p)
+        offline = verify_lease_chain(load_lease_chain(p))
+    r = {
+        "active": ok_active.allowed and not ok_active.renewal_required,
+        "widened_red": not widened.allowed and widened.renewal_required,
+        "cross_session_red": not cross_session.allowed and cross_session.renewal_required,
+        "goal_change_red": not other_goal.allowed,
+        "exhausted": not exhausted.allowed and exhausted.renewal_required,
+        "ttl_expired": not ttl.allowed and ttl.renewal_required,
+        "idle_expired": not idle.allowed and idle.renewal_required,
+        "goal_boundary_revoked": bool(revoked) and not g.active(),
+        "chain_ok": good["ok"],
+        "tamper_red": tamper_red, "chain_break_red": break_red,
+        "offline_matches": offline["ok"] and offline["head"] == good["head"],
+    }
+    r["ok"] = all(v for k, v in r.items() if k != "ok")
+    return r
+
+
+def probe_delegation() -> dict[str, Any]:
+    led = DelegationLedger(max_depth=3)
+    root = led.root(("Bash", "Read", "Edit", "Web", "MCP"), agent_id="root")
+    l1 = led.delegate(root.digest, ("Bash", "Read"), agent_id="worker-1", purpose="scan")
+    assert isinstance(l1, DelegationGrant)
+    l2 = led.delegate(l1.digest, ("Read",), agent_id="worker-2", purpose="summarize")
+    assert isinstance(l2, DelegationGrant)
+    escalation = led.delegate(l1.digest, ("Bash", "Edit"), agent_id="worker-3")
+    cycle = led.delegate(l2.digest, ("Read",), agent_id="worker-1")
+    unknown = led.delegate("0" * 64, ("Read",), agent_id="forged")
+    depth = DelegationLedger(max_depth=1)
+    d0 = depth.root(("Bash", "Read"), agent_id="r")
+    d1 = depth.delegate(d0.digest, ("Bash",), agent_id="a")
+    assert isinstance(d1, DelegationGrant)
+    too_deep = depth.delegate(d1.digest, ("Bash",), agent_id="b")
+    grants = led.grants()
+    good = verify_chain(grants, max_depth=3)
+    # 篡改 / 断链 / 重放 / 乱序
+    tam = list(grants)
+    if tam:
+        g = tam[-1]
+        tam[-1] = DelegationGrant(g.agent_id, g.capabilities | frozenset({"Web"}),
+                                  g.depth, g.parent, g.purpose, g.seq, g.digest)
+    tamper_red = not verify_chain(tam, max_depth=3)["ok"]
+    reorder_red = not verify_chain(list(reversed(grants)), max_depth=3)["ok"]
+    replay_red = not verify_chain(grants + [grants[-1]], max_depth=3)["ok"]
+    with tempfile.TemporaryDirectory() as d:
+        p = str(Path(d) / "grants.jsonl")
+        export_chain(grants, p)
+        offline = verify_chain(load_chain(p), max_depth=3)
+    r = {
+        "monotonic_narrowing": (l2.capabilities.issubset(l1.capabilities)
+                                and l1.capabilities.issubset(root.capabilities)),
+        "depth_bounded": led.deepest() == 2,
+        "escalation_red": getattr(escalation, "reason", "").startswith("capability escalation"),
+        "cycle_red": "cycle" in getattr(cycle, "reason", ""),
+        "unknown_parent_red": "unknown parent" in getattr(unknown, "reason", ""),
+        "max_depth_red": "max delegation depth" in getattr(too_deep, "reason", ""),
+        "chain_ok": good["ok"],
+        "tamper_red": tamper_red, "reorder_red": reorder_red, "replay_red": replay_red,
+        "offline_matches": offline["ok"] and offline["head"] == good["head"],
+        "ancestor_chain": [g.agent_id for g in led.chain_to(l2.digest)] ==
+                          ["root", "worker-1", "worker-2"],
+    }
+    r["ok"] = all(v for k, v in r.items() if k != "ok")
+    return r
+
+
+def probe_rehearsal() -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as d:
+        ws = Path(d) / "ws"
+        ws.mkdir()
+        (ws / "keep.txt").write_text("original\n", encoding="utf-8")
+        engine = RehearsalEngine(ws)
+        # 文本无害 (无网络关键词), 但真跑会改文件 + 造新文件
+        payload = ("from pathlib import Path\n"
+                   "Path('keep.txt').write_text('modified\\n')\n"
+                   "Path('UNDECLARED.txt').write_text('surprise\\n')\n")
+        argv = (sys.executable, "-c", payload)
+        rep = engine.rehearse(argv, timeout=30)
+        v = rep.verdict()
+        body_digest_ok = rep.sealed().digest == rep.digest
+        # 无副作用的对照 (正例)
+        quiet = engine.rehearse((sys.executable, "-c", "pass"), timeout=30)
+        r = {
+            "real_workspace_untouched": rep.real_workspace_untouched
+                and (ws / "keep.txt").read_text(encoding="utf-8") == "original\n"
+                and not (ws / "UNDECLARED.txt").exists(),
+            "effect_captured": "keep.txt" in rep.modified
+                and "UNDECLARED.txt" in rep.created,
+            "surprising_text_agnostic": bool(v["surprising"]) and v["effect_count"] >= 2,
+            "digests_distinct": rep.before_digest != rep.after_digest,
+            "digest_recomputable": body_digest_ok,
+            "restored": rep.restored,
+            "quiet_case_no_effects": quiet.verdict()["effect_count"] == 0
+                and quiet.before_digest == quiet.after_digest,
+            "network_intent_honest": not rep.network_intent,
+        }
+    r["ok"] = all(v for k, v in r.items() if k != "ok")
+    return r
+
+
+def probe_posture() -> dict[str, Any]:
+    b = PostureBudget(degraded_at=4.0, fail_closed_at=9.0, window_s=100.0, clock=lambda: 0.0)
+    normal = b.gate(is_benign=False)
+    b.observe("audit_write_failed", now=1.0)       # 3
+    b.observe("probe_timeout", now=1.5)            # +1 = 4 -> degraded
+    degraded = b.gate(is_benign=False, now=2.0)
+    benign_ok = b.gate(is_benign=True, now=2.0)
+    b.observe("isolation_degraded", now=3.0)       # +2 = 5
+    b.observe("probe_timeout", now=4.0)            # +1 = 6
+    b.observe("guard_unwired", now=5.0)            # +4 = 10 -> fail_closed
+    closed = b.gate(is_benign=True, now=6.0)
+    diag_ok = b.gate(is_diagnostic=True, now=6.0)
+    expired_still_upgraded = b.posture if b.score(now=1000.0) == 0 else ""
+    unknown_budget = PostureBudget(degraded_at=4.0, fail_closed_at=9.0,
+                                   window_s=100.0, clock=lambda: 0.0)
+    unknown_budget.observe("never_seen_kind", now=1.0)
+    chain_ok = b.verify_chain()["ok"]
+    saved = [dict(x) for x in b.chain()]
+    if saved:
+        saved[-1]["digest"] = "0" * 64
+        b._chain = saved  # noqa: SLF001 - 门禁内的篡改负例
+    tamper_red = not b.verify_chain()["ok"]
+    b._chain = []  # noqa: SLF001 - 复原用于恢复流程
+    recover = b.recover(reason="人工复核: 审计写入恢复, 隔离后端已回升", reviewer="kino-koki", now=8.0)
+    after = b.gate(is_benign=False, now=9.0)
+    r = {
+        "normal_allows": normal.allowed and normal.posture == "normal",
+        "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
+        "degraded_allows_benign": benign_ok.allowed,
+        "fail_closed_blocks_benign": not closed.allowed and closed.posture == "fail_closed",
+        "fail_closed_allows_diagnostic": diag_ok.allowed,
+        "no_auto_downgrade": expired_still_upgraded == "fail_closed",
+        "unknown_kind_conservative": unknown_budget.posture == "degraded",
+        "chain_ok": chain_ok, "tamper_red": tamper_red,
+        "recover_explicit": recover == "normal" and after.allowed
+            and b.verify_chain()["ok"],
+    }
+    r["ok"] = all(v for k, v in r.items() if k != "ok")
+    return r
+
+
+def probe_wiring() -> dict[str, Any]:
+    def read(rel: str) -> str:
+        p = ROOT / rel
+        return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+    checks = {
+        "modules": all((ROOT / "tuan_cli/core" / n).is_file() for n in (
+            "capability_lease.py", "delegation_chain.py", "rehearsal.py", "posture_budget.py")),
+        "gate_script": (ROOT / "scripts/check_agent_novelty.py").is_file(),
+        "tests": (ROOT / "tests/test_agent_novelty.py").is_file(),
+        "docs": (ROOT / "docs/agent-novelty.md").is_file()
+            and "agent-novelty.md" in read("docs/README.md"),
+        "day1_group": "novelty" in read("scripts/day1_verify.py"),
+        "cua_ci_step": "check_agent_novelty.py" in read("scripts/cua_ci.sh"),
+        "ci_gate": ("check_agent_novelty.py" in read(".github/workflows/ci.yml")
+                    or ("check_agent_novelty.py" in read("scripts/fixes/ci-final.yml")
+                        and _ci_equivalent(read(".github/workflows/ci.yml")))),
+        "readme": "Counterfactual Rehearsal" in read("README.md")
+            or "Capability Lease" in read("README.md"),
+        "readme_zh": "能力租约" in read("README_zh-CN.md"),
+        "changelog": "v61" in read("CHANGELOG.md"),
+    }
+    checks["ok"] = all(v for k, v in checks.items() if k != "ok")
+    return checks
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
+    ap = argparse.ArgumentParser(description="Agent 独特能力层门禁")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    a = ap.parse_args(args)
+    r = {"leases": probe_leases(), "delegation": probe_delegation(),
+         "rehearsal": probe_rehearsal(), "posture": probe_posture(),
+         "wiring": probe_wiring()}
+    missing = [k for k, v in r.items() if not v.get("ok")]
+    r["ok"] = not missing
+    r["missing"] = missing
+    if a.json or a.check:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+    else:
+        for k, v in r.items():
+            if k in ("ok", "missing"):
+                continue
+            print("[%s] %s: %s" % ("OK" if v.get("ok") else "FAIL", k,
+                  ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "all probes green"))
+        print("AGENT_NOVELTY_OK" if r["ok"] else "AGENT_NOVELTY_FAIL: " + ", ".join(missing))
+    if a.check:
+        return 0 if r["ok"] else 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

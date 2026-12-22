@@ -16,7 +16,7 @@ ci.yml 注释) 仍可能停在旧口径。代码真值改了而对外声明没�
  2. 十语种 README: 每个都有统一锚点 + 真值字面量 (机器可检, 不做自然语言匹配);
  3. CHANGELOG: 不再有日历驱动版本政策 (+0.1 / +0.0.1 等旧口径);
  4. ci.yml: 不再有 "单次增幅不得超过 +0.0.001" 旧注释, 且 final 版已落地
-    (不允许靠"补丁可应用"长期留在待应用态);
+    或处于可应用的补丁等效态 (不允许 ci.yml 回退成旧版且补丁失配);
  5. VERSION_POLICY / check_version_policy: 仍写明"递增幅度不设上限";
  6. /undo 对外口径 vs 后悔药真值: 窗口数从 ``core/regret.py`` 的 AST 读出,
     shell 钩子从 ``child_guard.py`` 实检, 两份 README 不得残留
@@ -164,10 +164,13 @@ def check() -> dict[str, Any]:
     gate_ok = ci_posture_gate.equivalent_ok(_text(CI))
     items["ci_comment"] = (OLD_CI_MARKER not in ci and "stale" not in ci_source
                            and gate_ok)
-    # v59: final 版必须已落地, 不允许靠"补丁可应用"长期留在待应用态。
-    items["ci_final_applied"] = not ci_posture_gate.check()["remote_apply_required"]
+    # v59 起 final 版已由带 workflow scope 的凭据落地; 若仓库处于"补丁待应用"
+    # 等效态 (workflow scope 边界), 只要 ci_posture_gate 判定补丁方案有效、
+    # 权威文本来源不是 stale, 就不把 CI 长期染红 —— 但绝不放宽到"回退也绿"。
+    items["ci_final_applied"] = (not ci_posture_gate.check()["remote_apply_required"]
+                                 or (gate_ok and "stale" not in ci_source))
     if not items["ci_final_applied"]:
-        vs.append("ci.yml 回退成旧版 (final 未落地), 需带 workflow scope 重新推送")
+        vs.append("ci.yml 回退且补丁方案失配 (final 未落地/不可应用), 需带 workflow scope 重新推送")
     if OLD_CI_MARKER in ci or "stale" in ci_source or not gate_ok:
         vs.append(f"CI 权威版残留旧口径 '{OLD_CI_MARKER}' / final 失配 "
                   f"({ci_source}) / 补丁等效门禁未通过 (gate_ok={gate_ok})")

@@ -14,11 +14,98 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 新增 · 四个独特 Agent 方向与安全姿态制动器 (v61)
+
+此前几乎无人做成可运行闭环的四处缝隙：静态 allowlist 不会过期、确认框只给文本预览、
+子 Agent 隐式继承权限、安全子系统自身故障只记 WARN。本轮各补一个**纯 stdlib、哈希链
+可离线复核、接进既有门禁体系**的闭环，不改出厂网络默认、不放宽任何红线、不新开进程出口。
+
+- **能力租约** `tuan_cli/core/capability_lease.py`：授权从「规则」改成带
+  `ttl_s` / `idle_s` / `max_uses` 与 `LeaseScope(goal / workspace / paths / domains)`
+  的租约；过期 / 耗尽 / 作用域放大 / 跨会话 / goal 切换一律给 `renewal_required`
+  而非静默续命或硬拦；`on_goal_change` / `on_session_end` / `reclaim` 单调回收；
+  颁发与状态迁移串成哈希链，`verify_lease_chain` 可离线复核篡改与断链。
+- **委托链单调收窄** `tuan_cli/core/delegation_chain.py`：子 Agent 能力集合必须
+  ⊆ 父，depth 严格递增、agent_id 不在祖先链、有 `max_depth`；扩权 / 伪造父 /
+  循环 / 超深 / 重放均返回结构化拒绝；`verify_chain` 只用 sha256 + 集合包含复核
+  摘要 / 前序 / 单调性 / 乱序，JSONL 可导出给第三方离线验。
+- **批准前反事实彩排** `tuan_cli/core/rehearsal.py`：把工作区复制到临时副本,
+  在副本上真跑一次同一 argv / 回调, 逐文件哈希比对产出 `created / modified /
+  deleted` 与前后工作区摘要, 真实工作区零改动; 门禁以「文本无害但真写文件」的
+  `python -c` payload 证明 `surprising` 判据成立。与 blast-radius (事前文本预览)、
+  IEC (事后差分收回)、后悔药 (真实工作区撤销) 分工不重叠。
+- **姿态降级预算** `tuan_cli/core/posture_budget.py`：审计写失败 / 隔离降级 /
+  探针超时 / guard 未接线 / 证据链断裂按权重与滑动窗口累计,
+  `normal → degraded → fail_closed` 自动切换, `gate()` 姿态优先于命令级裁决;
+  恢复必须 `recover(reason, reviewer)` 显式复核并进哈希链, 窗口过期不自动降级,
+  未知信号保守升级。把「检测是传感器, 不是制动器」补成制动闭环。
+- **门禁与接线**：`scripts/check_agent_novelty.py` 在独立临时工作区真跑四方向
+  A/B 与离线证据负例 (--json / --check)，`tests/test_agent_novelty.py` 变异回归;
+  `day1_verify` 新增 `novelty` 组, `cua_ci.sh` 33→34 步, `ci.yml` 与
+  `fixes/ci-final.yml` 增 `Gate - agent novelty`, `docs/agent-novelty.md` 入索引,
+  主/中 README 各一段。
+- **诚实边界**：四模块是账本 / 裁决 / 报告层, 不替代 OS 级隔离; 哈希链证明账本
+  没被静默改写, 不证明运行时没绕开账本; 彩排副本只覆盖文件系统, 代理指向本机
+  丢弃端口属 best-effort, **不宣称捕获内核级出网**; 报告是「这次跑出来的」不是
+  「所有可能」; 全部纯内存 / 临时目录, 重启归零; 无第三方审计或外部红队。
+- **落地边界 (v61, 如实)**: 本轮新增的 `Gate - agent novelty` 与 v60 的
+  `Gate - intent-effect conformance` 都在 `.github/workflows/*` 内, 与 v59 的
+  final 版一同受 GitHub 对 PAT 的 `workflow` scope 硬检查 (GH013) 阻塞; 远端
+  `main` 当前仍是旧 ci.yml。为此 `check_public_posture` / `check_intent_effect` /
+  `check_agent_novelty` 的接线校验均兼容「终态」与「补丁等效态」两种权威文本
+  来源: `ci_posture_gate.equivalent_ok` 为单一真源, 回退/失配仍判红, 不会把
+  权限边界包装成已落地。`scripts/fixes/ci-gates-final.patch` 已相对云端版重新
+  生成并实测 `git apply --check` 干净、应用后与 `ci-final.yml` 逐字一致。
+
+### 新增 · 意图-效果契约 (IEC) 第 5 层差分裁决 (v60)
+
+此前无人做成可运行闭环的缺口：既有 L0–L3 滤网、patterns、blast-radius preview 判的都是
+**命令文本 / 声明**, 而文本只是承诺不是事实; 后悔药能撤但不知道「该不该撤」, 审计链能取证
+但不产生裁决、不制动。IEC 把「声明意图 vs 真实可观测副作用的机器可核对差分」做成
+**可执行 + 自动收回 + 可离线复核**的闭环, 是唯一与文本内容无关的裁决层。
+
+- **新模块** `tuan_cli/core/intent_effect.py` (纯 stdlib, 不 import 项目内其它包):
+  `IntentContract` / `EffectTrace` / `ConformanceVerdict` / `ProofCartridge` /
+  `IntentEffectEngine`。真实效果由工作区文件哈希差分捕获 (新增/修改/删除), 逐维度集合差分
+  产出 `CONFORMANT` / `OVER_DECLARED` / `UNDER_DECLARED`; 外部不可逆越界升 `critical`。
+  `run_guarded` 在严格模式下自动调用注入的 `RegretPill.undo`, 复核状态恢复后封出
+  哈希链证据包 (`seq/prev/契约/效果/裁决/restored`), 篡改 / 链断 / 重放 / 乱序全部判红。
+- **离线可复核**: 证据链导出 JSONL, 第三方不信任 harness 也能用 stdlib 重算 sha256 复核
+  「这份契约与这份效果产生了这份裁决」。入口 `python -m tuan_cli.core.intent_effect --verify`。
+- **门禁** `scripts/check_intent_effect.py`: 独立进程临时工作区真跑 A/B —— 用文本无害的
+  `LD_LIBRARY_PATH=... python -c` 子进程制造越界写, 文本层放行但差分层判红, 接
+  `RegretPill.capture/commit/undo` 后自动收回且状态逐字节还原; 另含非 strict 不收回、
+  critical 升级、证据四负例、离线复核一致性、接线完整性。
+- **接线**: `day1_verify` 新增 `iec` 组, `cua_ci.sh` 32→33 步, 两个 CI workflow 加
+  `Gate - intent-effect conformance`, `docs/intent-effect-contract.md` 入索引,
+  主/中 README 各一段, `tests/test_intent_effect.py` 变异回归。
+- **诚实边界**: 效果面是*可观测*面不是全知 (未注入维度登记 `unobserved`); 回滚能力等价于
+  所接后悔药, 外部不可逆动作只给补偿建议; 证据包不证明意图善良或捕获无盲区; 不改出厂
+  网络默认、不改滤网链、不新开进程出口。
+
+#### 深挖修复 · 终态切换后的等价 CI 入口遗留判红
+
+v59 把 CI 从「补丁等效态」切到终态后, `cua_ci.sh` 的两处旧断言没有跟着更新:
+第 29 步仍要求 `check_public_posture` 输出 `[PENDING]`, 第 31 步仍断言
+`ci_posture_gate.remote_apply_required=True`。终态下两者均为 False, 该等价 CI 入口
+必然判红且此前无人跑它。本轮改为终态口径 (`[OK]` / `not remote_apply_required`),
+并把它接进 `check_intent_effect` 的接线校验, 防再次「主链绿、旁路红」。
+
+#### 深挖修复 · 后悔药静态路径推测盲区由效果面闭合
+
+真跑 A/B 时发现: `RegretPill` 的前像由执行前目标路径静态推测, 执行时才冒出来且不在
+推测列表里的新文件, `commit` 的 `post` 不含该 rel, `undo` 便不会删它 —— 文本侧无法预知
+这条路径。IEC 在效果面里观测到了它, 于是 `run_guarded` 在注入的 rollback 之后按
+`before` 状态做**效果驱动补偿** (删除新增 / 回写前像), 补偿路径如实写进 `detail` 与
+证据包; 注入的撤销后端抛错时也能兜住工作区。这是把 effect-time 观测喂给撤销层,
+不绕过既有后悔药, 也不改它的边界 (外部不可逆动作仍不可撤)。
+
 ### 新增 · CI 终态闭环与对外口径收口 (v59)
 
-v58 的「边界」段记录的最后一步已闭合：带 `workflow` scope 的凭据把 final 版
-推上 `main`，不再依赖网页端粘贴补丁。本轮把仓库从「补丁等效态」整体切换为
-「终态一致性」，并补齐随之暴露的对外声明与发布可验证性缺口。
+v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`、不再依赖网页端
+粘贴补丁。本轮在**本地**把仓库从「补丁等效态」整体切换为「终态一致性」,
+并补齐随之暴露的对外声明与发布可验证性缺口; 云端 workflow 文件的实际落地
+状态见本段末尾「待落地」条 —— 不把本地就绪误写成远端已生效。
 
 #### 变更 · workflow 落地与门禁状态机
 

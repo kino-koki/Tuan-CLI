@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
           "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
-          "video_workbench", "ci_red")
+          "video_workbench", "ci_red", "iec", "novelty")
 results: list[tuple[str, str, str]] = []
 
 
@@ -368,6 +368,47 @@ def g_whole():
               f"mismatches={len(pm.get('mismatches', {}))}")
 
 
+def g_iec():
+    """意图-效果契约: 第 5 层差分层接线 + 真跑 A/B + 离线证据复核。"""
+    r = run([sys.executable, "scripts/check_intent_effect.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+        w, pr = d.get("wiring", {}), d.get("probe", {})
+        check("iec", "IEC 门禁", bool(d.get("ok")) and r.returncode == 0,
+              "wiring=%s probe=%s" % (w.get("ok"), pr.get("ok")))
+        check("iec", "文本无关越界判红 + 自动收回",
+              bool(pr.get("under_declared")) and bool(pr.get("text_agnostic"))
+              and bool(pr.get("restored")),
+              "undeclared=%s" % pr.get("undeclared_dim"))
+        check("iec", "证据包离线可复核 / 篡改判红",
+              bool(pr.get("offline_matches")) and bool(pr.get("tamper_red"))
+              and bool(pr.get("chain_break_red")) and bool(pr.get("replay_red")))
+        check("iec", "诚实边界 (非 strict / 未观测维度 / critical)",
+              bool(pr.get("nonstrict_no_rollback"))
+              and bool(pr.get("unobserved_honest"))
+              and bool(pr.get("irreversible_critical")))
+    except (ValueError, AttributeError):
+        check("iec", "IEC 门禁", False, (r.stdout or r.stderr or "")[:120])
+
+
+def g_novelty():
+    """四个独特 Agent 方向: 真跑 A/B + 离线证据复核 + 接线完整性。"""
+    r = run([sys.executable, "scripts/check_agent_novelty.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+        check("novelty", "Agent 独特能力层门禁", bool(d.get("ok")) and r.returncode == 0,
+              "missing=" + ",".join(d.get("missing", [])))
+        for k, label in (("leases", "能力租约随时间/任务衰减"),
+                         ("delegation", "委托链单调收窄证明"),
+                         ("rehearsal", "批准前反事实彩排"),
+                         ("posture", "姿态降级预算")):
+            v = d.get(k, {})
+            check("novelty", label, bool(v.get("ok")),
+                  ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")
+    except (ValueError, AttributeError):
+        check("novelty", "Agent 独特能力层门禁", False, (r.stdout or r.stderr or "")[:120])
+
+
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
@@ -375,7 +416,7 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "guards": g_guards, "posture_docs": g_posture_docs,
             "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
             "whole": g_whole, "video_workbench": g_video_workbench,
-            "ci_red": g_ci_red}
+            "ci_red": g_ci_red, "iec": g_iec, "novelty": g_novelty}
 
 
 def main(argv=None) -> int:

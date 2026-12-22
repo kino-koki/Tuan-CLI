@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **203** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **205** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 99 |
+| docs/ 说明 | 101 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（99）
+### docs/ 说明（101）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -118,6 +118,7 @@
 - `docs/TUAN-DISPATCH-PROTOCOL.md` — Tuan Dispatch Protocol v1.0
 - `docs/VIDEO_WORKBENCH.md` — 自研原生视频工作台（video workbench）
 - `docs/WEB_FRONTEND_FIXES.md` — 官方默认 Web 前端：窄屏视口撑破与死变量修复
+- `docs/agent-novelty.md` — Agent 独特能力层（v61）：四个此前少有人做成闭环的方向
 - `docs/b3xvi_replay_assessment.md` — B3 XVI 备份分支重放评估（已核实 · 结论：无需移植）
 - `docs/capability_wiring.md` · 生成物 — Agent 工具面能力接线对照表
 - `docs/child-egress-guard.md` — 子进程 OS 级出网强制层（把"没开启就连不出去"落到内核）
@@ -131,6 +132,7 @@
 - `docs/fused-sandbox.md` — Claude Code × Codex 融合内核级沙箱
 - `docs/guard-inheritance.md` — 安全继承: 子 agent 的每条命令都回 Tuan 审批
 - `docs/hardening-guide-round.md` — 技术性错误清单 → 本轮完善对照
+- `docs/intent-effect-contract.md` — 意图-效果契约 (Intent–Effect Contract, IEC)
 - `docs/kernel-guard.md` — L4 内核强制层（Kernel Guard）
 - `docs/modes_contract_20261023.md` — 五模式开发 · 共享接口契约（feat/modes-20261023）
 - `docs/parity-sandbox.md` — OS 沙箱对标矩阵与剩余差距
@@ -271,7 +273,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：149 个，失效 0 个
-- `docs/` 下 `.md`：126 份，未索引 0 份
+- 索引相对链接：151 个，失效 0 个
+- `docs/` 下 `.md`：128 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份
