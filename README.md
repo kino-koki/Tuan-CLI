@@ -44,6 +44,8 @@
 
 **Four capabilities you will not find as a running closed loop elsewhere (v61).** Static allowlists never expire, confirmation dialogs show text previews, sub-agents inherit permissions implicitly, and health warnings do not brake anything. Tuan closes those gaps: **Capability Lease** issues time-, idle-, use- and goal-scoped leases that decay and are reclaimed (renewal, not silent inheritance); **Delegation Monotonic Narrowing** proves every child agent's capability set is a subset of its parent over an offline-verifiable hash chain; **Counterfactual Rehearsal** really runs the command once on a throwaway copy *before* you approve and shows the byte-level `created / modified / deleted` diff while the real workspace stays untouched; **Posture Budget** turns audit-write failures, isolation downgrades and broken evidence chains into a scored budget that automatically moves `normal → degraded → fail_closed`, with explicit human recovery only. All four are pure stdlib, chain-verifiable and gated by `python scripts/check_agent_novelty.py --json`. Honest boundary: these are ledgers, verdicts and reports — not an OS sandbox, not omniscient effect capture, not a security certification. See [docs/agent-novelty.md](docs/agent-novelty.md).
 
+**And it is actually wired into the main loop (v62).** A session-level **Execution Gate** sits between the existing security gate and tool dispatch in `ToolExecutor`, so posture budget, capability leases, delegation-chain checks and optional counterfactual rehearsal are real brakes rather than green side-gates; every decision (allow or deny) lands in a hash-chained **Decision Dossier** whose offline verifier rejects reordering, backfilling, replay and orphan effect receipts on top of plain tampering. The gate is fail-closed on any error and stays compatible with legacy paths (no lease issued → no lease block; no bleed signal → normal posture). `python scripts/check_execution_gate.py --json` really runs `execute_batch` and asserts the registry was **not** dispatched when the posture brakes. See [docs/execution-gate.md](docs/execution-gate.md).
+
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
@@ -204,7 +206,7 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
 | Capability keys | 67 | contract snapshot |
-| CI steps | 34 | `scripts/cua_ci.sh` |
+| CI steps | 35 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 

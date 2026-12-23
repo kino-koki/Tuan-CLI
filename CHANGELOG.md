@@ -14,6 +14,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 新增 · 执行决策闸门与会话决策证明包 (v62)
+
+v60/v61 的能力闭环此前只在门禁里自证, 主执行链 `ToolExecutor` 并不知道它们存在 ——
+「旁路全绿、主链没接」是安全工程最典型的纸面接线。本轮补成**默认生效的真实制动器**,
+并补上可复核性的会话粒度。
+
+- **执行决策闸门** `tuan_cli/core/execution_gate.py`: `ToolExecutor` 在
+  `_execute_single` 与 `_execute_parallel` 两路径的 `_security_gate_check` 之后、
+  `_dispatch` 之前调用 `before_tool`, 执行后 `after_tool` 落效果回执。裁决顺序
+  姿态预算 → 委托链 → 能力租约 → 可选彩排; 姿态优先于命令级, 任何异常
+  fail-closed 拒绝并把 `guard_unwired` 喂回失血预算。
+- **兼容纪律**: 未显式颁发租约的能力不拦、无失血信号时 normal 放行、彩排默认
+  关闭 —— 不因新增闸门让既有 CLI 路径全瘫。
+- **会话决策证明包** `tuan_cli/core/decision_dossier.py`: 带线程锁的单一写入口,
+  `verify_dossier` 除 sha256 / 前序链外还卡 seq 连续、ts 非递减、session 一致、
+  kind 白名单、同一 tool 的因果顺序 (彩排不晚于裁决、裁决不晚于效果、无孤儿效果),
+  篡改 / 断链 / 乱序 / 回填 / 重放 / 跨会话全判红; JSONL 可导出离线复核。
+- **真接线门禁** `scripts/check_execution_gate.py`: 真的构造 `ToolExecutor` 跑
+  `execute_batch`, 判据含「姿态 degraded 时 `registry.dispatch` 未被调用」这类
+  运行时事实, 而非查文件字符串; 另含 fail_closed 诊断例外、显式恢复、租约过期
+  拒绝提示续租、证明包七类负例与离线复核一致性。
+- **接线**: `day1_verify` 新增 `execgate` 组, `cua_ci.sh` 34→35 步,
+  `ci.yml` / `fixes/ci-final.yml` 增 `Gate - execution gate`,
+  `docs/execution-gate.md` 入索引, 主/中 README 各一段,
+  `tests/test_execution_gate.py` 变异回归 (含 monkeypatch 闸门异常 fail-closed)。
+- **诚实边界**: 闸门是裁决与证据层, 不替代 L0–L3 / 硬红线 / OS 隔离; 证明包证明
+  链没被改写, 不证明运行时没绕开写入口; ts 只保证相对单调; 租约按 capability
+  维度登记, 因果约束不覆盖它与决策的先后 (做不到的断言不写); 纯内存、重启归零,
+  无第三方审计。
+
 ### 新增 · 四个独特 Agent 方向与安全姿态制动器 (v61)
 
 此前几乎无人做成可运行闭环的四处缝隙：静态 allowlist 不会过期、确认框只给文本预览、

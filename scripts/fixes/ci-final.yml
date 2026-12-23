@@ -88,6 +88,8 @@ jobs:
 
       - name: Gate - agent novelty (lease / delegation / rehearsal / posture)
         run: python scripts/check_agent_novelty.py --check
+      - name: Gate - execution gate (posture brake / lease / dossier)
+        run: python scripts/check_execution_gate.py --check
       - name: Gate - doc claims vs code truth
         run: python scripts/verify_doc_numbers.py
       - name: Gate - doc inventory / index drift

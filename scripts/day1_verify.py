@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
           "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
-          "video_workbench", "ci_red", "iec", "novelty")
+          "video_workbench", "ci_red", "iec", "novelty", "execgate")
 results: list[tuple[str, str, str]] = []
 
 
@@ -226,7 +226,7 @@ def g_ci_red():
             ("py311_syntax", "3.10/3.11 语法兼容 (PEP 701 不回漂)"),
             ("mypy_baseline", "mypy 单调基线门禁接线"),
             ("patches", "两份 workflow 补丁相对云端版可应用"),
-            ("final_ci_gates", "final ci 八组门禁 + Windows basetemp"),
+            ("final_ci_gates", "final ci 门禁组 + Windows basetemp"),
             ("safety_gate", "安全基准无效基线假红已修 (三情景)"),
             ("run_probe", "整进程包装实跑预检 (防 tuan run 黑洞失败)")):
         v = d.get(key, {})
@@ -409,6 +409,26 @@ def g_novelty():
         check("novelty", "Agent 独特能力层门禁", False, (r.stdout or r.stderr or "")[:120])
 
 
+def g_execgate():
+    """执行决策闸门: 真接进 ToolExecutor 主链 + 姿态制动 + 证明包时序因果。"""
+    r = run([sys.executable, "scripts/check_execution_gate.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+        check("execgate", "执行决策闸门门禁", bool(d.get("ok")) and r.returncode == 0,
+              "missing=" + ",".join(d.get("missing", [])))
+        w, rt, dn = d.get("wiring", {}), d.get("runtime", {}), d.get("dossier_negative", {})
+        check("execgate", "ToolExecutor 真实调用闸门/回执", bool(w.get("ok")),
+              ", ".join(x for x, ok in w.items() if x != "ok" and ok is False) or "wired")
+        check("execgate", "姿态制动真拦截 (dispatch 未调用)",
+              bool(rt.get("degraded_blocks")) and bool(rt.get("fail_closed_blocks_benign")))
+        check("execgate", "租约过期拒绝 / 显式恢复 / 离线复核",
+              bool(rt.get("lease_expired_denied")) and bool(rt.get("recover_allows"))
+              and bool(rt.get("offline_matches")))
+        check("execgate", "证明包时序因果负例全判红", bool(dn.get("ok")))
+    except (ValueError, AttributeError):
+        check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
+
+
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
@@ -416,7 +436,8 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "guards": g_guards, "posture_docs": g_posture_docs,
             "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
             "whole": g_whole, "video_workbench": g_video_workbench,
-            "ci_red": g_ci_red, "iec": g_iec, "novelty": g_novelty}
+            "ci_red": g_ci_red, "iec": g_iec, "novelty": g_novelty,
+            "execgate": g_execgate}
 
 
 def main(argv=None) -> int:

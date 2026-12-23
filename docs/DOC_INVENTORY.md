@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **205** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **206** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 101 |
+| docs/ 说明 | 102 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（101）
+### docs/ 说明（102）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -128,6 +128,7 @@
 - `docs/depth-hardening.md` — 从"广度"到"深度"：三处名义能力的真实实现
 - `docs/ecosystem_bridge.md` — 生态互操作层（Ecosystem Bridge）
 - `docs/effects.md` — 效应层（Effects Layer）：按后果判，而不是按写法猜
+- `docs/execution-gate.md` — 执行决策闸门与会话决策证明包（v62）
 - `docs/first-run-security-setup.md` — 首次启动 / 升级：安全姿态自选（全平台，零额外安装）
 - `docs/fused-sandbox.md` — Claude Code × Codex 融合内核级沙箱
 - `docs/guard-inheritance.md` — 安全继承: 子 agent 的每条命令都回 Tuan 审批
@@ -273,7 +274,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：151 个，失效 0 个
-- `docs/` 下 `.md`：128 份，未索引 0 份
+- 索引相对链接：152 个，失效 0 个
+- `docs/` 下 `.md`：129 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份

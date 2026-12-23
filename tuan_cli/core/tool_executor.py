@@ -356,6 +356,51 @@ class ToolExecutor:
         self._kernel_cache: Any = None
         # E5: 写操作风暴检测器
         self._write_storm = _WriteStormDetector()
+        # v62: 执行决策闸门 (姿态预算 / 能力租约 / 委托链 / 彩排 / 决策证明包)
+        # 懒构建: 只有第一次工具调用才实例化, 不改变冷启动链与既有构造签名。
+        self._execution_gate: Any = None
+
+    # ------------------------------------------------------------ v62 执行决策闸门
+
+    def _execution_gate_obj(self, ctx: Any) -> Any:
+        """惰性取得会话级闸门; 构造失败按 guard_unwired 失血 fail-closed 拒绝。"""
+        if self._execution_gate is not None:
+            return self._execution_gate
+        try:
+            from .execution_gate import ExecutionGate
+            sid = getattr(ctx, "session_id", "")
+            ws = getattr(ctx, "workspace", "")
+            self._execution_gate = ExecutionGate(
+                sid if isinstance(sid, str) and sid else "default-session",
+                workspace=ws if isinstance(ws, str) else "",
+            )
+        except Exception as exc:  # noqa: BLE001 - 闸门不可用是安全事件, 记日志
+            log.error("ToolExecutor: 执行决策闸门构造失败: %s", exc)
+            self._execution_gate = False
+        return self._execution_gate
+
+    def _execution_gate_check(self, fn_name: str, fn_args: Any, ctx: Any) -> Any:
+        """返回 ``(denied, message)``; 与 _security_gate_check 同形, 接在其后。"""
+        gate = self._execution_gate_obj(ctx)
+        if gate is False:
+            return True, "[执行闸门不可用] fail-closed 拒绝 (guard_unwired)"
+        try:
+            d = gate.before_tool(fn_name, fn_args, ctx)
+        except Exception as exc:  # noqa: BLE001 - 闸门异常一律拒绝
+            return True, f"[执行闸门异常] fail-closed 拒绝: {type(exc).__name__}"
+        if d.allowed:
+            return False, ""
+        hint = " (需重新确认/续租)" if d.renewal_required else ""
+        return True, f"[执行决策闸门拦截] {d.reason}{hint}"
+
+    def _execution_gate_after(self, fn_name: str, result: Any) -> None:
+        gate = self._execution_gate
+        if gate is None or gate is False:
+            return
+        try:
+            gate.after_tool(fn_name, result)
+        except Exception as exc:  # noqa: BLE001 - 证据层异常不阻断主流程
+            log.warning("ToolExecutor: 执行回执失败: %s", exc)
 
     def _resolve_tool_schema(self, tool_name: str) -> Optional[dict[str, Any]]:
         """从 registry 取工具 schema (供 hook updatedInput 校验)。"""
@@ -742,13 +787,19 @@ class ToolExecutor:
                 result_text = block_msg
                 log.warning("统一安全闸门拦截 (parallel): %s", fn_name)
             else:
-                try:
-                    # _dispatch: 优先 dispatch_result 保留富通道 (images 等)
-                    result_text = self._dispatch(fn_name, fn_args, ctx)
-                except Exception as exc:  # noqa: BLE001
-                    # 带上异常类型名 (TimeoutError/FileNotFoundError/...): 模型据类型
-                    # 精准自校正 (超时→重试/缩小, 不存在→改路径, 权限→换法), 比裸 "出错" 强。
-                    result_text = f"[错误] {type(exc).__name__}: {fn_name}: {exc}"
+                ex_denied, ex_msg = self._execution_gate_check(fn_name, fn_args, ctx)
+                if ex_denied:
+                    result_text = ex_msg
+                    log.warning("执行决策闸门拦截 (parallel): %s", fn_name)
+                else:
+                    try:
+                        # _dispatch: 优先 dispatch_result 保留富通道 (images 等)
+                        result_text = self._dispatch(fn_name, fn_args, ctx)
+                    except Exception as exc:  # noqa: BLE001
+                        # 带上异常类型名 (TimeoutError/FileNotFoundError/...): 模型据类型
+                        # 精准自校正 (超时→重试/缩小, 不存在→改路径, 权限→换法), 比裸 "出错" 强。
+                        result_text = f"[错误] {type(exc).__name__}: {fn_name}: {exc}"
+                    self._execution_gate_after(fn_name, result_text)
             elapsed = (_time.monotonic() - st) * 1000
             if span is not None:
                 self._telemetry.finish_span(span.span_id, status="ok")
@@ -886,8 +937,23 @@ class ToolExecutor:
                 if on_tool_result:
                     on_tool_result(fn_name, result_text)
                 return
+            # v62: 姿态优先的执行决策闸门 (姿态预算 / 能力租约 / 委托链 / 彩排)
+            ex_denied, ex_msg = self._execution_gate_check(fn_name, fn_args, ctx)
+            if ex_denied:
+                result_text = ex_msg
+                log.warning("执行决策闸门拦截: %s", fn_name)
+                tool_msg = {
+                    "role": "tool", "tool_call_id": tc.get("id", ""),
+                    "name": fn_name, "content": result_text, "status": "denied",
+                }
+                if self.messages is not None:
+                    self.messages.append(tool_msg)
+                if on_tool_result:
+                    on_tool_result(fn_name, result_text)
+                return
             # _dispatch: 优先 dispatch_result 保留 ToolResult 富通道 (images 等)
             result_text = self._dispatch(fn_name, fn_args, ctx)
+            self._execution_gate_after(fn_name, result_text)
         _elapsed = _time.monotonic() - _t0
         if _elapsed > 0.5:
             log.debug("tool %s completed in %.2fs", fn_name, _elapsed)

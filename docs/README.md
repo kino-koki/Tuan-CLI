@@ -36,6 +36,7 @@
 | [capability_wiring.md](capability_wiring.md) | Agent 工具面能力接线对照表（由脚本生成，勿手改） |
 | [intent-effect-contract.md](intent-effect-contract.md) | **意图-效果契约 (IEC)**：第 5 层差分裁决、越界自动收回、可离线复核的决策证据包 |
 | [agent-novelty.md](agent-novelty.md) | **Agent 独特能力层 (v61)**：能力租约衰减 / 委托链单调收窄 / 批准前反事实彩排 / 姿态降级预算 |
+| [execution-gate.md](execution-gate.md) | **执行决策闸门 (v62)**：把独特能力层真正接进 ToolExecutor 主链 + 会话决策证明包的时序因果复核 |
 
 ## 对标矩阵 / 差距分析
 
