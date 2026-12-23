@@ -20,12 +20,12 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Iterable, cast
 
 try:
     from tuan_cli._yaml import safe_load as yaml_load
 except Exception:                                   # pragma: no cover
-    def yaml_load(text: str) -> Any:                # 极简兜底, 不伪装完整 YAML
+    def yaml_load(text: str, *, Loader: Any = None) -> Any:  # 极简兜底, 不伪装完整 YAML
         raise RuntimeError("需要 tuan_cli._yaml 解析 agent.yaml")
 
 ROLE_CATALOG = {
@@ -182,7 +182,7 @@ class OrgChart:
         a = self.agents.get(agent_id)
         if not a:
             return {"ok": False, "reason": "unknown agent"}
-        cap = ROLE_CATALOG.get(a.role, ROLE_CATALOG["custom"])["tier"]
+        cap: int = cast(int, ROLE_CATALOG.get(a.role, ROLE_CATALOG["custom"])["tier"])
         declared = set(a.tools)
         inherited: set[str] = set()
         for anc in self.chain_to_root(agent_id)[1:]:

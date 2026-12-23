@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ctypes
 import errno
+from typing import Any, Optional
 import json
 import os
 import resource
@@ -271,7 +272,7 @@ def _check_proxy_only() -> dict:
         except OSError as exc:
             if exc.errno not in (errno.EPERM, errno.EACCES, errno.ENOSYS,
                                  errno.EAFNOSUPPORT):
-                denied.append({"family": name, "errno": exc.errno,
+                denied.append({"family": name, "errno": exc.errno,  # type: ignore[dict-item]
                                "detail": "非拒绝类错误"})
     unix_ok = False
     unix_err = None

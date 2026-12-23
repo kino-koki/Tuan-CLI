@@ -152,7 +152,7 @@ class SpendGuard:
                     "yolo_bypass": False}
 
 
-_TYPES = {
+_TYPES: dict[str, Any] = {
     "object": dict, "array": list, "string": str, "number": (int, float),
     "integer": int, "boolean": bool, "null": type(None),
 }
@@ -164,7 +164,7 @@ def _type_ok(value: Any, spec: str) -> bool:
     if spec == "integer":
         return isinstance(value, int) and not isinstance(value, bool)
     cls = _TYPES.get(spec)
-    return isinstance(value, cls) if cls is not None else True
+    return isinstance(value, cls) if cls is not None else True  # type: ignore[arg-type]
 
 
 def validate_delegation_output(payload: Any, schema: Any) -> Tuple[bool, str]:

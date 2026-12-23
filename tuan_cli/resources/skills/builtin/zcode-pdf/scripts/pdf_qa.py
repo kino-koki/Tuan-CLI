@@ -115,9 +115,7 @@ def check_last_page_fill(doc, result):
 
     if fill_ratio < 0.25:
         result.error("Last page blank", f"Last page fill ratio only {fill_ratio:.0%}, mostly blank! Consider compressing preceding page spacing or trimming content")
-    elif fill_ratio < LAST_PAGE_MIN_FILL:
-        result.warn("Last page blank", f"Last page fill ratio {fill_ratio:.0%}, somewhat sparse — optimization recommended")
-    else:
+    else:  # LAST_PAGE_MIN_FILL 已禁用 (误报), 不再保留悬空引用
         result.ok(f"Last page fill ratio {fill_ratio:.0%} ✓")
 
 

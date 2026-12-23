@@ -25,7 +25,7 @@ from .audio_codec import PCMAudio
 from .pixels import Frame, file_sha256
 
 
-def _dib(fr: Frame) -> bytes:
+def _dib(fr: Frame) -> tuple[bytes, int]:
     """BITMAPINFOHEADER + 自下而上的 BGR 行 (每行 4 字节对齐)。"""
     w, h = fr.width, fr.height
     stride = ((w * 3 + 3) // 4) * 4

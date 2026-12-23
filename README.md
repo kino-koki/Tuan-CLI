@@ -46,6 +46,8 @@
 
 **And it is actually wired into the main loop (v62).** A session-level **Execution Gate** sits between the existing security gate and tool dispatch in `ToolExecutor`, so posture budget, capability leases, delegation-chain checks and optional counterfactual rehearsal are real brakes rather than green side-gates; every decision (allow or deny) lands in a hash-chained **Decision Dossier** whose offline verifier rejects reordering, backfilling, replay and orphan effect receipts on top of plain tampering. The gate is fail-closed on any error and stays compatible with legacy paths (no lease issued → no lease block; no bleed signal → normal posture). `python scripts/check_execution_gate.py --json` really runs `execute_batch` and asserts the registry was **not** dispatched when the posture brakes. See [docs/execution-gate.md](docs/execution-gate.md).
 
+**And the brake is now wired to the sensors (v63).** v62 put the gate in the main loop but posture only changed when someone called `observe_bleed` by hand. A **Runtime Signal Bridge** now ingests the same read-only probes `doctor` uses — audit write failures, evidence replays, dropped audits, isolation backend availability — with watermark de-duplication, throttled backend probing and fail-soft on probe errors. Real counters rising automatically move `normal → degraded → fail_closed` and actually stop dispatch; guard decisions are serialized by an RLock so the parallel read-only path cannot tear the dossier. `python scripts/check_runtime_bridge.py --json` proves this by patching the *real* signal source rather than invoking the bleed API. We also reproduced every step of the **cloud CI** locally: the bare `mypy tuan_cli` step still carries ~400 historical errors under mypy 2.5.0 (the repo's monotonic baseline gate is 450 historical / 0 new, and the final workflow replacing that step is pending `workflow` scope). We fixed several genuine runtime hazards on the way instead of claiming a green full type check. Third parties can verify an exported session with `python -m tuan_cli.core.decision_dossier --verify FILE`. See [docs/runtime-bridge.md](docs/runtime-bridge.md).
+
 **Quick Start:**
 - 🚀 **Get started in 3 steps:** `pip install tuan-cli` → `tuan setup` → `tuan "your task"`
 - 📖 **Full guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) — includes decision trees, common scenarios, and FAQ
@@ -206,7 +208,7 @@ python3 -m cua.cli --parallel-runtime-drill  # agent.handle() main path vs sync 
 | ACP methods | 36 | contract snapshot |
 | CLI flags | 42 | contract snapshot |
 | Capability keys | 67 | contract snapshot |
-| CI steps | 35 | `scripts/cua_ci.sh` |
+| CI steps | 36 | `scripts/cua_ci.sh` |
 | Model-side deps still `false` | `internal_activation_access`, `model_native_audio`, `model_native_video` | `build_agent()` capabilities |
 <!-- readme-cua:end -->
 

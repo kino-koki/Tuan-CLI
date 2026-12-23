@@ -186,7 +186,7 @@ select = ["F821"]
 
 [tool.ruff.lint.per-file-ignores]
 # 技能脚本以「独立 applet」形式 bundle, 允许运行期动态注入名字, 放宽未定义名检查。
-"resources/skills/**" = ["F821"]
+"**/resources/skills/**" = ["F821"]
 
 [tool.mypy]
 # 运行期最低支持 3.10; 类型检查目标取 3.12, 因为环境里的 numpy 2.x / Pillow

@@ -28,7 +28,7 @@ except Exception:
     try:
         from tuan_cli.models.provider_catalog import ALL_PROVIDERS as PROVIDER_PRESETS  # type: ignore
     except Exception:
-        PROVIDER_PRESETS = None
+        PROVIDER_PRESETS = None  # type: ignore[assignment]
 
 
 def _presets() -> dict[str, Any]:

@@ -45,7 +45,7 @@ class EnergyVAD:
         a = array.array("h"); a.frombytes(pcm[:len(pcm)//2*2])
         if not a:
             return 0.0
-        return (sum(x*x for x in a) / len(a)) ** 0.5 / 32768.0
+        return float((sum(x*x for x in a) / len(a)) ** 0.5 / 32768.0)
 
     def feed(self, pcm: bytes) -> list[VadEvent]:
         out: list[VadEvent] = []

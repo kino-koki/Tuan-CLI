@@ -12,6 +12,8 @@
 
 **并且真的接进了主执行链 (v62)。** 会话级**执行决策闸门**位于 `ToolExecutor` 既有安全闸门与工具分发之间，姿态预算、能力租约、委托链校验与可选反事实彩排由此成为真实制动器，而非旁路自证；每次裁决（含放行）都写进哈希链**决策证明包**，离线复核除篡改外还能判红重排、回填、重放与孤儿效果回执。闸门任何异常一律 fail-closed，同时兼容老路径（未颁发租约不拦、无失血信号姿态为 normal）。`python scripts/check_execution_gate.py --json` 真跑 `execute_batch`，核对姿态制动时 `registry.dispatch` **未被调用**。见 [docs/execution-gate.md](docs/execution-gate.md)。
 
+**并且把制动器接到了传感器上 (v63)。** v62 把闸门装进主链后, 姿态仍只在有人手敲 `observe_bleed` 时才变 —— 真实审计写失败、隔离降级都不会自动流进来。本轮**运行姿态信号桥**消费 `doctor` 同一套只读探测 (审计写失败 / 证据重放 / 丢弃计数 / 隔离后端可用性), 带水位去重、后端探测节流、探测失败 fail-soft;真实计数上涨即自动 `normal → degraded → fail_closed` 并真的拦下 dispatch。裁决由 RLock 串行化, 只读并行路径不会撕裂证明包。`python scripts/check_runtime_bridge.py --json` 通过替换**真实信号源**(而非调用失血接口) 证明这条因果。同时按云端 `ci.yml` 原样复跑每一步: 裸 `mypy tuan_cli` 在 mypy 2.5.0 下仍有约 400 项历史存量错误 (仓库单调基线门禁 450 存量 / 0 新增, 替换该步骤的 final workflow 受 `workflow` scope 限制待落地), 不宣称全量归零; 顺手修掉几处真实运行时隐患。第三方可用 `python -m tuan_cli.core.decision_dossier --verify FILE` 离线复核导出的会话证据。见 [docs/runtime-bridge.md](docs/runtime-bridge.md)。
+
 > ### 定位：安全优先的 Agent，尽量不牺牲开发体验
 >
 > **安全是优先项，不是可选项**；同时**不拿「打扰」冒充安全**。

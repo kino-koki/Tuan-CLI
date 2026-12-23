@@ -173,7 +173,7 @@ def loop_node(node: Node, state: WorkflowState, engine) -> Dict[str, Any]:
     return {out_name: result}
 
 
-def _resolve_params(params: Any, state: WorkflowState) -> Dict[str, Any]:
+def _resolve_params(params: Any, state: WorkflowState) -> Any:
     """递归模板插值参数。"""
     if isinstance(params, dict):
         return {k: _resolve_params(v, state) for k, v in params.items()}

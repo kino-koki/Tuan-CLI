@@ -47,6 +47,7 @@ REQUIRED_GATES = (
     ("check_whole_process_sandbox.py", ROOT / "scripts" / "check_whole_process_sandbox.py"),
     ("check_agent_novelty.py", ROOT / "scripts" / "check_agent_novelty.py"),
     ("check_execution_gate.py", ROOT / "scripts" / "check_execution_gate.py"),
+    ("check_runtime_bridge.py", ROOT / "scripts" / "check_runtime_bridge.py"),
 )
 REQUIRED_STEPS = (
     "Gate - public posture declarations",
@@ -54,6 +55,7 @@ REQUIRED_STEPS = (
     "Gate - whole-process OS boundary",
     "Gate - agent novelty (lease / delegation / rehearsal / posture)",
     "Gate - execution gate (posture brake / lease / dossier)",
+    "Gate - runtime signal bridge (auto brake / concurrency)",
 )
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")

@@ -32,7 +32,7 @@ def _inject_panel(html: str) -> str:
     return html + CUA_PANEL_HTML
 
 
-FRONTEND_HTML = _inject_panel(_DESKTOP if "_DESKTOP" in dir() else DESKTOP_FRONTEND_HTML)
+FRONTEND_HTML = _inject_panel(str(globals().get("_DESKTOP") or DESKTOP_FRONTEND_HTML))
 DESKTOP_FRONTEND_HTML = FRONTEND_HTML
 PHONE_FRONTEND_HTML = _inject_panel(_PHONE)
 

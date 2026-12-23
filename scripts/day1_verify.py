@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
           "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
-          "video_workbench", "ci_red", "iec", "novelty", "execgate")
+          "video_workbench", "ci_red", "iec", "novelty", "execgate", "bridge")
 results: list[tuple[str, str, str]] = []
 
 
@@ -429,6 +429,26 @@ def g_execgate():
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 
 
+def g_bridge():
+    """运行姿态信号桥: 真实失血自动制动 + 并发裁决 + 离线复核。"""
+    r = run([sys.executable, "scripts/check_runtime_bridge.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+        check("bridge", "运行姿态信号桥门禁", bool(d.get("ok")) and r.returncode == 0,
+              "missing=" + ",".join(d.get("missing", [])))
+        w, rb, fc = d.get("wiring", {}), d.get("real_brake", {}), d.get("fail_soft_concurrency", {})
+        check("bridge", "真信号源接线 / 节流 / 去重 / RLock", bool(w.get("ok")),
+              ", ".join(x for x, ok in w.items() if x != "ok" and ok is False) or "wired")
+        check("bridge", "不手敲 observe_bleed 即自动拦下 dispatch",
+              bool(rb.get("brake_without_manual_observe")) and bool(rb.get("auto_degraded")))
+        check("bridge", "水位去重 / 升级 / 显式恢复 / 离线 CLI",
+              bool(rb.get("watermark_dedup")) and bool(rb.get("escalates_to_fail_closed"))
+              and bool(rb.get("offline_cli_ok")))
+        check("bridge", "探测失败 fail-soft / 并发证明包不撕裂", bool(fc.get("ok")))
+    except (ValueError, AttributeError):
+        check("bridge", "运行姿态信号桥门禁", False, (r.stdout or r.stderr or "")[:120])
+
+
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
@@ -437,7 +457,7 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
             "whole": g_whole, "video_workbench": g_video_workbench,
             "ci_red": g_ci_red, "iec": g_iec, "novelty": g_novelty,
-            "execgate": g_execgate}
+            "execgate": g_execgate, "bridge": g_bridge}
 
 
 def main(argv=None) -> int:

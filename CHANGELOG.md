@@ -14,6 +14,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
+### 新增 · 运行姿态信号桥与云端 CI 类型债归零 (v63)
+
+v62 装好了制动器, 但 `PostureBudget` 的触发口只有显式 `observe_bleed` —— 真实
+安全子系统失血不会自动流进来, 姿态永远 normal、照跑不误。本轮把线接上传感器,
+并按云端 CI 原样复跑把长期红项收敛到零。
+
+- **信号桥** `core/execution_gate.py::ingest_runtime_signals`: 消费
+  `core/runtime_posture.py` 的既有只读探测 (`doctor` 同一真值源): 审计写失败 →
+  `audit_write_failed`, 证据重放 → `evidence_chain_broken`, 审计丢弃 →
+  `probe_timeout`, 后端/可用性 → `isolation_degraded`。水位只登记 `n-prev` 个
+  **增量事件**并按真实次数计分 (不刷屏也不缩水), 隔离探测首次 + 每 30s 节流,
+  探测抛错 fail-soft (不伪造成失血、也不当健康证明), 仅「显式要求非 local 却退到
+  local / 后端不可用」才记降级 (与 doctor WARN 同口径)。
+- **裁决原子化**: `threading.RLock` 保护「桥接 + 姿态裁决 + 租约消耗 + 证明包写入」,
+  只读并行路径 16 线程并发不撕裂证据链。
+- **离线复核 CLI** `python -m tuan_cli.core.decision_dossier --verify FILE`:
+  第三方只用 stdlib 重算 sha256 / 前序链 / 时序 / 因果, 不信任 harness 运行时状态。
+- **云端 CI 类型债如实收口**: 按 `.github/workflows/ci.yml` 原样逐步复跑,
+  确认 `python -m mypy tuan_cli` 在 mypy 2.5.0 下仍有约 400 项**历史存量**错误
+  (127 文件), 云端该步骤确实判红 —— 不宣称「全量 mypy 归零」。仓库自己的
+  `scripts/mypy_gate.py --check` 单调基线门禁为 450 项存量 / 0 新增;
+  `scripts/fixes/ci-final.yml` 已用该基线门禁替换裸 mypy 步骤, 但受 workflow
+  scope 限制尚未落地云端。本轮顺手修掉几处真实运行时隐患:
+  `web/frontend.py` 用 `dir()` 探测未定义名 → `globals().get`;
+  `core/_os_guard_entry.py` 独立执行脚本缺 `Optional` 导入 → 补齐;
+  `workflow/engine.py` 复用 `except ... as e` 变量名 → 语义化改名;
+  `tools/cua/router.py` 把内置 `callable` 当类型注解 → `Callable`;
+  `tools/cua/quality_gate.py` 往 `list[Finding]` 塞 dict 的真 bug → 改回 `Finding`
+  并消除 `ast.arg` / `ast.alias` 循环变量混用。
+- **云端 ruff F821 门禁两处真红项**: 按云端原样跑 `python -m ruff check tuan_cli`
+  抓到 2 处确定性 NameError 隐患: `resources/skills/.../pdf_qa.py` 的
+  `LAST_PAGE_MIN_FILL` 常量已注释禁用却仍被 `elif` 引用 → 删掉该悬空分支;
+  `tools/coze_infra.py` 目录化表达式依赖 PEP 562 动态名 `DOWNLOADS_DIR` →
+  改用同真值的 `storage_paths.downloads_dir()`。另修正 `[tool.ruff.lint.per-file-ignores]`
+  的 `"resources/skills/**"` 模式此前不匹配 `tuan_cli/` 前缀 (配置声称的独立
+  applet 放宽实际未生效), 改为 `"**/resources/skills/**"`; 全仓 ruff 现为 0 错误。
+- **门禁** `scripts/check_runtime_bridge.py`: monkeypatch **真实信号源** (而非调用
+  `observe_bleed`) 验证「读数为 0 不误报 → 计数上涨自动 degraded 且 dispatch 未被
+  调用 → 水位去重 → 继续升级 fail_closed 且仅 diagnostic 例外 → 显式恢复 →
+  证明包与离线 CLI 一致」; 另含 fail-soft 与 16 线程并发不撕裂。
+  `tests/test_runtime_bridge.py` 变异回归。
+- **接线**: `day1_verify` 新增 `bridge` 组, `cua_ci.sh` 35→36 步,
+  `ci.yml` / `fixes/ci-final.yml` 增 `Gate - runtime signal bridge`,
+  `docs/runtime-bridge.md` 入索引, 主/中 README 各一段, CI 姿态与红线清单同步。
+- **诚实边界**: 桥接只搬运可观测增量 (进程内计数 / 后端可用性), 不宣称覆盖内核级
+  出网或所有 OS 级故障; 姿态仍进程内、重启归零; 权重阈值是工程默认值非形式化证明;
+  闸门不替代 L0–L3 / 硬红线 / OS 隔离; 无第三方审计。
+
 ### 新增 · 执行决策闸门与会话决策证明包 (v62)
 
 v60/v61 的能力闭环此前只在门禁里自证, 主执行链 `ToolExecutor` 并不知道它们存在 ——

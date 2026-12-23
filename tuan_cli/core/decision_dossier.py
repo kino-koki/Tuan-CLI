@@ -199,3 +199,31 @@ def verify_dossier(records: Iterable[DecisionRecord], *,
                                 (tool, before, after))
     return {"ok": not problems, "count": len(rs), "head": prev,
             "session_id": sid, "problems": problems[:30]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """第三方离线复核入口: ``python -m tuan_cli.core.decision_dossier --verify FILE``.
+
+    只用 stdlib 重算 sha256 / 前序链 / 时序 / 因果, 不 import 项目其它包、
+    不信任 harness 的任何运行时状态。
+    """
+    import argparse
+    ap = argparse.ArgumentParser(description="会话决策证明包离线复核")
+    ap.add_argument("--verify", metavar="JSONL", help="复核导出的证据链")
+    ap.add_argument("--session", default=None, help="可选: 期望的 session_id")
+    a = ap.parse_args(argv)
+    if not a.verify:
+        ap.print_help()
+        return 2
+    try:
+        r = verify_dossier(DecisionDossier.load(a.verify), session_id=a.session)
+    except (OSError, ValueError, KeyError) as exc:
+        print("DOSSIER_VERIFY_FAIL: 无法读取证据链: %s" % exc)
+        return 1
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    print("DOSSIER_VERIFY_OK" if r["ok"] else "DOSSIER_VERIFY_FAIL")
+    return 0 if r["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

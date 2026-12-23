@@ -177,7 +177,8 @@ def check_final_ci_gates() -> tuple[bool, dict]:
                 "check_subprocess_guard.py", "check_regret.py",
                 "check_hexagon.py --check", "check_video_workbench.py --check",
                 "check_doc_inventory.py --check", "mypy_gate.py --check",
-                "check_agent_novelty.py --check", "check_execution_gate.py --check")
+                "check_agent_novelty.py --check", "check_execution_gate.py --check",
+                "check_runtime_bridge.py --check")
     missing = [x for x in required if x not in t]
     # Windows portable 子集必须带 basetemp (120 errors 的根因)
     lines = t.splitlines()

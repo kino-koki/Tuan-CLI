@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Callable, Iterable
 
 from .protocol import Command
 
@@ -19,7 +19,7 @@ class Route:
     needs_vision: bool = False
 
 # (正则, 命令构造器, 说明)。顺序即优先级：越具体越靠前。
-_RULES: list[tuple[re.Pattern, callable, str]] = [
+_RULES: list[tuple[re.Pattern, Callable[[re.Match], list[Command]], str]] = [
     (re.compile(r"(向下|往下|下滚|scroll\s*down)", re.I),
      lambda m: [Command("scroll", {"delta": -3})], "固定动作：向下滚动"),
     (re.compile(r"(向上|往上|上滚|scroll\s*up)", re.I),

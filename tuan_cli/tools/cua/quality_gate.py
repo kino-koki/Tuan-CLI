@@ -76,15 +76,15 @@ def scan_file(path: Path) -> list[Finding]:
     for n in ast.walk(tree):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
             _ann_names(n.returns)
-            for a in list(n.args.args) + list(n.args.kwonlyargs): _ann_names(a.annotation)
+            for arg in list(n.args.args) + list(n.args.kwonlyargs): _ann_names(arg.annotation)
         elif isinstance(n, ast.AnnAssign):
             _ann_names(n.annotation)
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
-            for a in n.names: imported[a.asname or a.name.split(".")[0]] = n.lineno
+            for alias in n.names: imported[alias.asname or alias.name.split(".")[0]] = n.lineno
         elif isinstance(n, ast.ImportFrom):
-            for a in n.names:
-                if a.name != "*": imported[a.asname or a.name] = n.lineno
+            for alias in n.names:
+                if alias.name != "*": imported[alias.asname or alias.name] = n.lineno
         elif isinstance(n, ast.Name):
             used.add(n.id)
         elif isinstance(n, ast.Attribute):
@@ -114,9 +114,8 @@ def scan_file(path: Path) -> list[Finding]:
     # --- 迭代化命名禁令（vNN / _vNN / VNN_FINAL 等） ---
     stem = os.path.splitext(os.path.basename(path))[0]
     if re.search(r'(?:^|[_.-])[vV]\d{1,3}(?:$|[_.-])', stem) or re.search(r'_FINAL', stem):
-        out.append({"file": path, "line": 1, "rule": "iterative_naming",
-                    "severity": "error",
-                    "detail": "禁止数字+字母迭代化命名（如 vNN/_vNN/VNN_FINAL）；请按职责语义命名"})
+        out.append(Finding(path.name, 1, "iterative_naming", "error",
+                       "禁止数字+字母迭代化命名（如 vNN/_vNN/VNN_FINAL）；请按职责语义命名"))
     return out
 
 def run_gate(root: str | Path | None = None, strict: bool = False) -> GateReport:

@@ -1,0 +1,91 @@
+# 运行姿态信号桥（v63）：让制动器真的接到传感器上
+
+> 统一门禁：`python scripts/check_runtime_bridge.py --json`
+> 变异回归：`python -m pytest tests/test_runtime_bridge.py -q`
+> 接线验收：`python scripts/day1_verify.py --only bridge`
+
+## 这一轮修的是「最像完成、其实没完成」的那个缺口
+
+v62 把 `ExecutionGate` 接进了 `ToolExecutor` 主链，姿态预算、能力租约、委托链、
+彩排都能裁决。但 `PostureBudget` 的触发口只有显式 `observe_bleed()` —— 也就是说
+**真实的安全子系统失血不会自动流进来**。审计写入失败仍在累加计数、隔离后端仍会
+降级到 `local`、doctor 仍会 WARN，而执行闸门姿态永远是 `normal`，照跑不误。
+
+这正是仓库自己那句「检测是传感器，不是制动器」没闭环的后半段：v62 装好了制动器，
+v63 把线接上传感器。
+
+## 信号源是真实只读探测，不是门禁里手敲的
+
+`core/execution_gate.py::ingest_runtime_signals()` 消费
+`core/runtime_posture.py` 的既有探测（doctor 用的同一真值源）：
+
+| 真实读数 | 失血信号 | 权重 |
+|---|---|---|
+| `audit_failures()` 审计写失败计数 | `audit_write_failed` | 3 |
+| `audit_replayed_count()` 证据重放 | `evidence_chain_broken` | 4 |
+| `audit_dropped_count()` 审计丢弃 | `probe_timeout` | 1 |
+| `effective_isolation_backend()` 后端/可用性 | `isolation_degraded` | 2 |
+
+设计纪律：
+
+- **水位去重**：计数只登记 `n - prev` 个增量事件，不因每次工具调用反复刷屏；
+- **按真实次数计分**：两次新的审计失败 = 两次 3 分失血，而不是一次 3 分；
+- **节流**：隔离后端探测可能试运行 bwrap，只在首次 + 每 30s 跑一次；
+- **fail-soft**：探测抛错返回空，既不把「读不到」伪造成失血，也不把它当健康证明；
+- **显式要求非 local 却退到 local / 后端不可用**才记隔离降级，与 doctor WARN 同口径，
+  不因默认 `auto` 探测安静而误报；
+- **裁决锁**：`threading.RLock` 保护「桥接 + 姿态裁决 + 租约消耗 + 证明包写入」，
+  只读并行路径下 16 线程并发不撕裂证据链。
+
+## 可复核证据
+
+`scripts/check_runtime_bridge.py` 通过 monkeypatch **真实信号源**（而非调用
+`observe_bleed`）验证完整因果：
+
+1. 读数为 0 → 不误报、姿态 normal、证明包绿；
+2. 审计失败计数升到 2 → 姿态自动 `degraded`，`ToolExecutor` 的
+   `registry.dispatch` **未被调用**、tool 消息 `status=denied`；
+3. 计数不变 → 水位去重，不再追加姿态记录；
+4. 计数继续升 → 自动 `fail_closed`，仅 diagnostic 例外；
+5. 恢复仍必须 `recover(reason, reviewer)` 显式复核；
+6. 证明包内存链与 `python -m tuan_cli.core.decision_dossier --verify FILE` 离线
+   CLI 结论一致；
+7. 探测抛错 fail-soft；16 线程并发 16 条 decision + 16 条 effect，链校验绿。
+
+## 顺带清掉的云端 CI 真红项
+
+按**云端 `ci.yml` 的原样步骤**本地复跑，确认 `python -m mypy tuan_cli` 在
+mypy 2.5.0 下仍有约 400 项历史存量错误（127 文件），云端该步骤确实判红。
+**不宣称全量归零**：仓库用 `scripts/mypy_gate.py --check` 的单调基线门禁
+（450 项存量 / 0 新增）卡住新增，`ci-final.yml` 已替换裸 mypy 步骤，但受
+`workflow` scope 限制尚未落地云端。本轮修掉的是其中几处真实运行时隐患：
+
+- `web/frontend.py` 用 `dir()` 探测未定义名 → 改为 `globals().get`；
+- `core/_os_guard_entry.py` 独立执行脚本缺 `Optional` 导入 → 补齐；
+- `workflow/engine.py` 复用 `except ... as e` 的变量名 → 语义化改名；
+- `tools/cua/router.py` 把内置 `callable` 当类型注解 → 换 `Callable`；
+- `tools/cua/quality_gate.py` 往 `list[Finding]` 塞 dict 的真 bug → 改回 `Finding`，
+  并消除 `ast.arg` / `ast.alias` 循环变量混用。
+
+## 接线点
+
+```
+core/execution_gate.py            ingest_runtime_signals / RLock 裁决
+core/decision_dossier.py           --verify 离线 CLI
+scripts/check_runtime_bridge.py   统一门禁 (--json / --check)
+tests/test_runtime_bridge.py      变异回归
+scripts/day1_verify.py            bridge 组
+scripts/cua_ci.sh                 第 36 步
+.github/workflows/ci.yml          Gate - runtime signal bridge
+scripts/fixes/ci-final.yml        终态一致性同款
+```
+
+## 诚实边界
+
+- 桥接只搬运**可观测增量**：进程内计数、后端可用性；不宣称覆盖内核级出网或
+  所有 OS 级故障；
+- 姿态仍是进程内状态，重启归零；证据在可导出的哈希链里，不假装跨进程持久；
+- `PostureBudget` 的权重与阈值是工程默认值，不是形式化安全证明；
+- 闸门不替代 L0–L3 滤网、硬红线、OS 级隔离；证明包证明链没被改写，
+  不证明运行时没绕开写入口；
+- 无第三方审计 / 外部红队。

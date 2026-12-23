@@ -156,7 +156,7 @@ def coze_infra_catalog(ctx: ToolContext, verbose: bool = True) -> str:
             "progress_throttle_ms": PROGRESS_THROTTLE_MS,
             "start_timeout_ms": DOWNLOAD_START_TIMEOUT_MS,
             "max_processed_file_bytes": MAX_PROCESSED_FILE_BYTES,
-            "downloads_dir": str(DOWNLOADS_DIR),
+            "downloads_dir": str(storage_paths.downloads_dir()),  # 同 __getattr__ 真值
         },
         "request_shapes": {
             "download:startDownload": {

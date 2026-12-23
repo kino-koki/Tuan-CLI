@@ -35,6 +35,7 @@ v60/v61 的租约 / 委托链 / 彩排 / 姿态预算 / IEC / 决策证明包此
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -85,6 +86,19 @@ class ExecutionGate:
         self._clock = clock or time.time
         self._issued: set[str] = set()
         self._decisions: dict[str, int] = {}
+        # v63: 裁决 + 租约消耗必须原子 (只读工具并行执行会并发进入 before_tool)。
+        # RLock 而非 Lock: before_tool 内部经 observe_bleed 会再写同一证明包。
+        self._lock = threading.RLock()
+        # 真实运行姿态信号的水位 (只登记增量, 防同一失败被反复计入失血预算)。
+        self._signal_watermark: dict[str, int] = {}
+        self._signals_seen: list[str] = []
+        # 隔离后端探测较重 (可能试运行 bwrap); 节流到首次 + 每 30s 一次。
+        self._signal_probe_interval = 30.0
+        self._last_signal_probe = 0.0
+
+    @property
+    def signals_seen(self) -> list[str]:
+        return list(self._signals_seen)
 
     def _now(self) -> float:
         return float(self._clock())
@@ -118,9 +132,76 @@ class ExecutionGate:
                                                    "grant": g.digest})
         return g.digest
 
+    # ------------------------------------------------------------ 运行姿态信号桥
+    def ingest_runtime_signals(self, ctx: Any = None) -> list[str]:
+        """把**真实**安全子系统的失血读数喂进姿态预算 (v63 的主链闭环)。
+
+        这是 PostureBudget 从「可运行但没人触发」变成真制动器的关键: 信号源是
+        `core/runtime_posture.py` 的只读探测 (审计写失败 / 重放 / 丢弃计数、
+        隔离后端可用性), 不是门禁里手敲的 observe_bleed。带水位去重: 同一累积
+        计数只登记**增量**, 不因每次工具调用反复刷屏。
+
+        诚实边界: 探测失败一律返回空 (fail-soft), 不把「读不到」伪造成「失血」;
+        也不把「读不到」当成「健康证明」—— 桥接层只搬运可观测增量。
+        """
+        found: list[str] = []
+        try:
+            from . import runtime_posture as rp
+        except Exception:  # noqa: BLE001 - 桥接不可用不阻断主链
+            return found
+        with self._lock:
+            counters = (("audit_write_failed", rp.audit_failures),
+                        ("evidence_chain_broken", rp.audit_replayed),
+                        ("probe_timeout", rp.audit_dropped))
+            for kind, fn in counters:
+                try:
+                    n = int(fn() or 0)
+                except Exception:  # noqa: BLE001
+                    continue
+                prev = self._signal_watermark.get(kind, 0)
+                if n > prev:
+                    self._signal_watermark[kind] = n
+                    # 每一次新的失败都是独立失血事件, 按真实增量次数登记;
+                    # 水位保证不重复。上限防一次性巨量把姿态瞬间打穿 (detail 记全量)。
+                    delta = n - prev
+                    for _ in range(min(delta, 10)):
+                        self.observe_bleed(kind,
+                                           detail="runtime counter %d -> %d (+%d)"
+                                           % (prev, n, delta))
+                    found.append("%s:+%d" % (kind, delta))
+            # 隔离后端: 只有「显式要求非 local 却退到 local / 不可用」才算降级,
+            # 与 doctor 的 WARN 口径一致, 不因默认 auto 探测安静而误报。
+            now = self._now()
+            if now - self._last_signal_probe >= self._signal_probe_interval:
+                self._last_signal_probe = now
+                try:
+                    name, available, prefer = rp.effective_isolation_backend()
+                    if (not available) or (prefer not in ("auto", "local", "")
+                                           and name == "local"):
+                        key = "isolation_degraded"
+                        if key not in self._signal_watermark:
+                            self._signal_watermark[key] = 1
+                            self.observe_bleed(key, detail="backend=%s prefer=%s available=%s"
+                                               % (name, prefer, available))
+                            found.append(key)
+                except Exception:  # noqa: BLE001
+                    pass
+            self._signals_seen.extend(found)
+        return found
+
     # ------------------------------------------------------------ 前置裁决
     def before_tool(self, fn_name: str, fn_args: Any, ctx: Any) -> GateDecision:
         """唯一前置出口。任何异常 → fail-closed 拒绝 + 登记失血。"""
+        with self._lock:
+            # 每次裁决前同步真实安全子系统读数: 失血即自动收紧执行边界。
+            try:
+                self.ingest_runtime_signals(ctx)
+            except Exception as exc:  # noqa: BLE001 - 桥接异常不静默, 记为 guard 失血
+                log.warning("ExecutionGate: 运行姿态桥接异常: %s", exc)
+                self.observe_bleed("guard_unwired", detail="signal bridge: " + type(exc).__name__)
+            return self._before_guarded(fn_name, fn_args, ctx)
+
+    def _before_guarded(self, fn_name: str, fn_args: Any, ctx: Any) -> GateDecision:
         try:
             return self._before(fn_name, fn_args, ctx)
         except Exception as exc:  # noqa: BLE001 - 闸门异常一律拒绝

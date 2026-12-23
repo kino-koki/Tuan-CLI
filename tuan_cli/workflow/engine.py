@@ -243,8 +243,8 @@ class WorkflowEngine:
                 next_edges = workflow.outgoing(node.id, hit_port)
             else:
                 next_edges = workflow.outgoing(node.id)
-            for e in next_edges:
-                nxt = workflow.node(e.target)
+            for edge in next_edges:
+                nxt = workflow.node(edge.target)
                 if nxt is not None and nxt.id not in state.visited:
                     queue.append(nxt)
         if steps >= self.max_steps:
@@ -284,7 +284,7 @@ def _start_handler(node: Node, state: WorkflowState, engine: WorkflowEngine) -> 
     result = {}
     for v in inputs:
         name = v.get("name") if isinstance(v, dict) else str(v)
-        result[name] = state.variables.get(name)
+        result[str(name)] = state.variables.get(str(name))
     return result
 
 
@@ -294,7 +294,7 @@ def _end_handler(node: Node, state: WorkflowState, engine: WorkflowEngine) -> Di
     for v in outputs:
         name = v.get("name") if isinstance(v, dict) else str(v)
         src = (v.get("value") if isinstance(v, dict) else None) or name
-        result[name] = state.get(src)
+        result[str(name)] = state.get(str(src))
     return result
 
 
@@ -365,9 +365,9 @@ def _condition_handler(node: Node, state: WorkflowState, engine: WorkflowEngine)
 def _compare(actual: Any, op: str, expected: Any) -> bool:
     try:
         if op in ("eq", "==", "equals"):
-            return actual == expected
+            return bool(actual == expected)
         if op in ("neq", "!=", "not_equals"):
-            return actual != expected
+            return bool(actual != expected)
         if op in ("gt", ">"):
             return float(actual) > float(expected)
         if op in ("gte", ">="):
@@ -392,4 +392,4 @@ def _compare(actual: Any, op: str, expected: Any) -> bool:
             return str(actual).endswith(str(expected))
     except (TypeError, ValueError):
         return False
-    return actual == expected
+    return bool(actual == expected)

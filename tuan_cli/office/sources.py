@@ -83,14 +83,14 @@ class SourceHub:
         return {"ok": True, "source_id": source_id, "kind": kind}
 
     def list_sources(self) -> list[dict[str, Any]]:
-        return self.db.all("SELECT * FROM of_source WHERE space_id=? ORDER BY created", (self.sid,))
+        return list(self.db.all("SELECT * FROM of_source WHERE space_id=? ORDER BY created", (self.sid,)))
 
     def disable(self, source_id: str) -> bool:
         with self.db.tx():
             r = self.db.c.execute("UPDATE of_source SET state='disabled' "
                                   "WHERE space_id=? AND id=?", (self.sid, source_id))
             self.db.emit(self.sid, "office.source_disabled", {"id": source_id})
-        return r.rowcount > 0
+        return bool(r.rowcount > 0)
 
     def sync(self, source_id: str, max_files: int = 60) -> dict[str, Any]:
         """增量摄取: 指纹未变跳过; 变化生成新 doc 版本 + 写空间上下文 kb。"""

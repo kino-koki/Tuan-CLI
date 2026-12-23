@@ -15,7 +15,7 @@ import hashlib
 import json
 import os
 import time
-from typing import Any, Iterable
+from typing import Any, Iterable, List
 
 POLICY = "office-vault-p1"
 
@@ -68,7 +68,7 @@ class Vault:
         except (ValueError, TypeError):
             return []
 
-    def list(self, origin: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    def list(self, origin: str = "", limit: int = 200) -> List[dict[str, Any]]:
         sql = "SELECT id,title,path,kind,version,content_hash,created,tags,source_id FROM of_doc WHERE space_id=?"
         args: list[Any] = [self.sid]
         if origin:
@@ -88,7 +88,7 @@ class Vault:
                               (json.dumps(merged, ensure_ascii=False), self.sid, doc_id))
         return True
 
-    def search(self, q: str, limit: int = 30) -> list[dict[str, Any]]:
+    def search(self, q: str, limit: int = 30) -> List[dict[str, Any]]:
         """本地全文检索: 标题/正文/路径/标签子串, 命中数降序。不依赖 FTS 扩展。"""
         q = (q or "").strip().lower()
         if not q:
@@ -125,10 +125,10 @@ class Vault:
                               (sid_, self.sid, json.dumps(ids), by, time.time()))
             self.db.emit(self.sid, "office.vault_share", {"id": sid_, "by": by, "docs": len(ids)})
         return {"ok": True, "share_id": sid_, "docs": ids,
-                "manifest": [{"id": d, "title": self.get(d)["title"]} for d in ids],
+                "manifest": [{"id": d, "title": (self.get(d) or {}).get("title", "")} for d in ids],
                 "note": "本地分享清单, 无公网链接 / 无跨设备同步"}
 
-    def shares(self, by: str = "") -> list[dict[str, Any]]:
+    def shares(self, by: str = "") -> List[dict[str, Any]]:
         rows = self.db.all("SELECT * FROM of_share WHERE space_id=? ORDER BY created", (self.sid,))
         return [{**r, "doc_ids": json.loads(r["doc_ids"])} for r in rows
                 if not by or r["by"] == by]
@@ -148,15 +148,15 @@ class Vault:
             self.db.emit(self.sid, "office.thread_started",
                          {"thread": tid, "session": sess, "topic": topic, "docs": len(ids)})
         ctx = "\n".join("[%s] %s" % (d["title"], (self.get(d["id"]) or {}).get("content", "")[:500])
-                        for d in [{"id": x, "title": self.get(x)["title"]} for x in ids])
+                        for d in [{"id": x, "title": (self.get(x) or {}).get("title", "")} for x in ids])
         return {"ok": True, "thread_id": tid, "session_id": sess,
                 "topic": topic, "docs": ids, "context": ctx[:4000],
                 "note": "资料作为对话上下文注入, 不复制文件"}
 
-    def sessions(self) -> list[dict[str, Any]]:
+    def sessions(self) -> List[dict[str, Any]]:
         return self.db.all("SELECT * FROM of_session WHERE space_id=? ORDER BY created", (self.sid,))
 
-    def versions(self, path: str) -> list[dict[str, Any]]:
+    def versions(self, path: str) -> List[dict[str, Any]]:
         """复用 space 的 artifact 版本表(SHA-256 内容寻址)。"""
         return [{k: r[k] for k in ("id", "version", "content_hash", "created")}
                 for r in self.db.all("SELECT * FROM artifact WHERE space_id=? AND path=? "
