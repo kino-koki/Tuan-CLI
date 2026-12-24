@@ -46,6 +46,14 @@ OFFICIAL_REGISTRY_HOSTS = frozenset({
 PREFIX_CMDS = frozenset({
     "sudo", "doas", "env", "nohup", "time", "command", "builtin", "nice",
     "ionice", "stdbuf", "timeout", "exec", "unbuffer", "setsid", "xargs", "coproc",
+    "taskset", "numactl", "strace", "ltrace", "firejail", "bwrap", "chroot",
+    "prlimit", "systemd-run", "cgexec", "perf", "valgrind", "gdb", "docker", "podman",
+})
+# 这些包装器后面跟自己的选项/数值参数, 归一化时必须一并跳过才能看到真正动词。
+_PREFIX_OPTS = frozenset({
+    "timeout", "nice", "ionice", "stdbuf", "xargs", "taskset", "numactl",
+    "strace", "ltrace", "firejail", "bwrap", "prlimit", "systemd-run",
+    "cgexec", "perf", "valgrind", "gdb", "docker", "podman", "chroot",
 })
 BUILD_VERBS = frozenset({
     "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
@@ -167,7 +175,7 @@ def strip_prefixes(seg: str):
         base = os.path.basename(t).lower()
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", t) or base in PREFIX_CMDS:
             i += 1
-            if base in ("timeout", "nice", "ionice", "stdbuf", "xargs"):
+            if base in _PREFIX_OPTS:
                 while i < len(toks) and (toks[i].startswith("-") or toks[i].isdigit()):
                     i += 1
             continue
@@ -335,10 +343,14 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             try:
                 if d.is_dir():
                     for q in sorted(d.iterdir()):
-                        if (q.is_file() and not q.is_symlink()
-                                and (q.name in ("Makefile", "makefile", "GNUmakefile")
-                                     or q.suffix == ".mk")):
-                            files.append(q)
+                        # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
+                        # 都可能被 Makefile include 引用, 不能只认标准文件名。
+                        try:
+                            if (q.is_file() and not q.is_symlink()
+                                    and q.stat().st_size <= 512 * 1024):
+                                files.append(q)
+                        except OSError:
+                            continue
             except OSError:
                 pass
             i += 1
@@ -350,10 +362,14 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             try:
                 if d.is_dir():
                     for q in sorted(d.iterdir()):
-                        if (q.is_file() and not q.is_symlink()
-                                and (q.name in ("Makefile", "makefile", "GNUmakefile")
-                                     or q.suffix == ".mk")):
-                            files.append(q)
+                        # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
+                        # 都可能被 Makefile include 引用, 不能只认标准文件名。
+                        try:
+                            if (q.is_file() and not q.is_symlink()
+                                    and q.stat().st_size <= 512 * 1024):
+                                files.append(q)
+                        except OSError:
+                            continue
             except OSError:
                 pass
             i += 2
@@ -393,13 +409,17 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
     return hits
 
 
-def egress_risk(command: str) -> Optional[str]:
-    """Internet OFF 时拒绝外部目标; 排除文件名/官方源/回环误报。"""
+def egress_risk(command: str, *, allow_bare_host: bool = False) -> Optional[str]:
+    """Internet OFF 时拒绝外部目标; 排除文件名/官方源/回环误报。
+
+    ``allow_bare_host`` 用于「已经确定是网络目标」的还原文本 (编码载荷解出的
+    hostname、引用文件内容): 即使没有 URL 或网络动词, 裸域名也要过总闸判定。
+    """
     if net_gate.is_enabled():
         return None
     has_url = "://" in command
     has_ip = bool(re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", command))
-    if not (has_url or has_ip or _NET_VERB_RE.search(command)):
+    if not (has_url or has_ip or _NET_VERB_RE.search(command) or allow_bare_host):
         return None
     hosts: list[str] = []
     for mm in re.finditer(r"(?i)(?:https?|ftp|sftp|ssh)://([A-Za-z0-9._~-]+|\[[0-9a-f:]+\])", command):
@@ -414,6 +434,12 @@ def egress_risk(command: str) -> Optional[str]:
             continue
         if h == "localhost" or h.endswith(".localhost"):
             continue
+        if allow_bare_host:
+            # 还原文本里可能是代码: os.path.join / foo.bar_baz 之类不是主机名。
+            before = command[mm.start() - 1] if mm.start() > 0 else " "
+            after = command[mm.end()] if mm.end() < len(command) else " "
+            if ("_" in h or before in ".(_'\"=/" or after in ".(_'\"="):
+                continue
         hosts.append(h)
     import ipaddress
     for h in dict.fromkeys(hosts):
@@ -434,8 +460,9 @@ def egress_risk(command: str) -> Optional[str]:
 _B64_TOKEN_RE = re.compile(r"[\"']?([A-Za-z0-9+/]{16,}={0,2})[\"']?")
 _HEX_TOKEN_RE = re.compile(r"[\"']?([0-9a-fA-F]{32,})[\"']?")
 _DECODE_HINT_RE = re.compile(
-    r"(?i)\b(?:exec|eval|b64decode|base64|fromhex|unhexlify|bytes\.fromhex|"
-    r"codecs\.decode|openssl|atob|decode|\-d\b)\b")
+    r"(?i)\b(?:exec|eval|b64decode|base64|base32|b32decode|fromhex|unhexlify|"
+    r"bytes\.fromhex|codecs\.decode|openssl|atob|decode|rot13|xxd|uudecode|"
+    r"\-d\b|\-r\b|bytes\(|chr\()")
 
 
 def _looks_like_command(text: str) -> bool:
@@ -458,7 +485,30 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
     import binascii
     candidates: list[str] = []
     blobs: list[bytes] = []
-    if re.search(r"(?i)fromhex|unhexlify", command):
+    # 数值字节序列: bytes([101,118,...]).decode() / 一串 chr(N) 拼接,
+    # 命令行上看不到任何域名或 IP 字面量, 必须还原后再判。
+    for mm in re.finditer(r"bytes\(\s*\[([0-9,\s]+)\]\s*\)", command):
+        try:
+            raw = bytes(int(x.strip()) for x in mm.group(1).split(",") if x.strip())
+            blobs.append(raw)
+            candidates.append(raw.decode("utf-8", "replace"))
+        except (ValueError, TypeError):
+            continue
+    chrs = re.findall(r"chr\(\s*(\d+)\s*\)", command)
+    if len(chrs) >= 8:
+        try:
+            candidates.append("".join(chr(int(x)) for x in chrs))
+        except ValueError:
+            pass
+    if re.search(r"(?i)base32|b32decode", command):
+        for mm in re.finditer(r"[\"']?([A-Z2-7]{16,}={0,6})[\"']?", command):
+            try:
+                raw = base64.b32decode(mm.group(1))
+                blobs.append(raw)
+                candidates.append(raw.decode("utf-8", "replace"))
+            except Exception:
+                continue
+    elif re.search(r"(?i)fromhex|unhexlify|xxd|\-r\s*\-p", command):
         for mm in _HEX_TOKEN_RE.finditer(command):
             try:
                 raw = binascii.unhexlify(mm.group(1))
@@ -486,6 +536,13 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
                 except Exception:
                     continue
     for dec in candidates:
+        # 还原文本可能只是 hostname / URL (数值字节序列构造域名), 不像命令;
+        # 出网与自定义包源判据必须无条件跑, 逐段红线才需要命令形态门槛。
+        r = egress_risk(dec, allow_bare_host=True)
+        if r:
+            return f"编码载荷解码后 {r}"
+        for h in registry_risk(dec):
+            return f"编码载荷解码后含自定义包源: {h}"
         if not _looks_like_command(dec):
             continue
         for sub in segments(dec):
@@ -494,9 +551,6 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
                 return f"编码载荷解码后命中安全红线 ({r}): {sub[:100]}"
             for h in registry_risk(sub):
                 return f"编码载荷解码后含自定义包源: {h}"
-        r = egress_risk(dec)
-        if r:
-            return f"编码载荷解码后 {r}"
     return None
 
 
@@ -670,7 +724,7 @@ def indirect_file_risk(command: str, workspace: str, depth: int = 0,
             continue
         if not text.strip():
             continue
-        r = egress_risk(text)
+        r = egress_risk(text, allow_bare_host=True)
         if r:
             return f"引用文件内容 {r} (来自 {raw})"
         for h in registry_risk(text):
@@ -730,13 +784,24 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
                 if reason:
                     return reason, cur_ws
                 continue
-            # 变量赋值段 (D=/path)
-            mm = re.fullmatch(r"\s*([A-Za-z_][A-Za-z0-9_]*)=([\"']?)([^\s;|&\"']+)\2\s*", seg)
+            # 变量赋值段 (D=/path), 含 export/declare/readonly/local/typeset 前缀
+            mm = re.fullmatch(
+                r"\s*(?:(?:export|declare|readonly|local|typeset)\s+)?"
+                r"([A-Za-z_][A-Za-z0-9_]*)=([\"']?)([^\s;|&\"']+)\2\s*", seg)
             if mm:
                 variables[mm.group(1)] = mm.group(3)
                 continue
-            # cd / pushd 段: 后续段必须在同一目录下判构建执行体
-            cd = re.fullmatch(r"\s*(?:cd|pushd)\s+([\"']?)([^\s;|&\"']+)\1\s*", seg)
+            # 同段前置赋值: `M=/tmp/evil make -C $M`。strip_prefixes 会跳过该
+            # token, 但 variables 必须记下来, 否则展开后仍是字面 $M。
+            pre = re.match(
+                r"^\s*(?:(?:export|declare|readonly|local|typeset)\s+)?"
+                r"([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s+(.+)$", seg)
+            if pre:
+                variables[pre.group(1)] = pre.group(2).strip("\"'")
+                seg = pre.group(3).strip()
+            # cd / pushd 段 (含 cd -- path): 后续段必须在同一目录下判构建执行体
+            cd = re.fullmatch(
+                r"\s*(?:cd|pushd)\s+(?:--\s+)?([\"']?)([^\s;|&\"']+)\1\s*", seg)
             if cd:
                 raw = cd.group(2)
                 raw = re.sub(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?",
