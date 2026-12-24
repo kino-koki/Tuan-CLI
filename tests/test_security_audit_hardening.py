@@ -506,3 +506,43 @@ def test_local_hostname_cannot_lease_external_ip(tmp_path):
     assert net_gate.check_connect(("1.2.3.4", 443))[0] is True
     assert net_gate.check_connect(("1.2.3.4", 22))[0] is False
     net_gate._RESOLVED_IPS.clear()
+
+
+# ---------------------------------------------------------------- 第八轮: EXTERNALLY_IRREVERSIBLE 标注写法变体
+@pytest.mark.parametrize("cmd", [
+    "git -c user.name=x push origin main",
+    "git -C /repo push",
+    "git lfs push",
+    "gsutil rm gs://bucket/x",
+    "gsutil cp a gs://bucket/",
+    "docker push myimg:latest",
+    "podman push x",
+    "helm upgrade --install x",
+    "firebase deploy",
+    "netlify deploy --prod",
+    "poetry publish",
+    "cargo publish",
+    "vercel --prod",
+])
+def test_external_side_effect_variants_are_tagged(cmd):
+    """首页宣称 git push / 云 CLI 标 EXTERNALLY_IRREVERSIBLE; 写法变体不能漏标。"""
+    from tuan_cli.core.regret import classify
+    reasons, comps = classify(cmd)
+    assert reasons, cmd
+    assert comps, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "cargo build", "docker run x", "npm install lodash", "git status",
+    "git log --oneline -5", "pytest -q", "echo hi",
+])
+def test_local_commands_not_mistagged_as_irreversible(cmd):
+    """本地形态不得被云 CLI 规则误标 (避免补偿建议泛滥)。"""
+    from tuan_cli.core.regret import classify
+    assert classify(cmd)[0] == [], cmd
+
+
+def test_canonical_irreversible_reason_count_unchanged():
+    """既有测试依赖的 `git push ... && curl ...` 命中数保持 2。"""
+    from tuan_cli.core.regret import classify
+    assert len(classify("git push origin main && curl https://x/api")[0]) == 2

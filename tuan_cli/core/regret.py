@@ -45,12 +45,25 @@ from typing import Any, Iterable
 # 不可逆副作用分类: 执行前就标记, 别等撤不了才说
 # ---------------------------------------------------------------------------
 _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
-    (r"\bgit\s+push\b", "git revert <sha> 后再 push (生成补偿提交, 不是回滚远端历史)"),
+    # git push 的合法写法变体 (全局选项 / -C 换目录 / git lfs push) 也必须标:
+    # 首页对外宣称 "git push ... tagged EXTERNALLY_IRREVERSIBLE", 旧正则只认
+    # 动词紧跟 git 的形态, `git -c x push` / `git -C /repo push` 全部漏标。
+    (r"\bgit\s+(?:(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?|lfs)\s+)*push\b",
+     "git revert <sha> 后再 push (生成补偿提交, 不是回滚远端历史)"),
     (r"\b(?:curl|wget)\b", "远端已收到请求; 如有幂等键可重放取消, 否则联系服务方"),
     (r"\b(?:aws|gcloud|az|gh|kubectl|terraform|ansible)\b",
      "云资源/集群变更已生效; 按对应 CLI 生成反向脚本重建或删除"),
     (r"\b(?:npm|pypi|twine|pip)\s+(?:publish|upload)\b",
      "已发布制品不可撤回; 只能发新版本并标记旧版 yanked/deprecated"),
+    # 云/集群/制品 CLI 的另一批常见形态: 旧表只列 aws|gcloud|az|gh|kubectl|
+    # terraform|ansible, gsutil / docker push / helm upgrade / 部署平台 / 语言包
+    # 发布器全部漏标 (审计 P0-22)。只匹配这些 CLI 的外部副作用动词,
+    # `cargo build` / `docker run` 等本地形态不误标。
+    (r"\b(?:gsutil|docker|podman|helm|firebase|netlify|heroku|poetry|cargo|vercel)\s+"
+     r"(?:[^\n;|&]*?\s)?(?:push|publish|deploy|upgrade|upload|rm|cp)\b",
+     "远端制品/资源变更已生效; 按对应 CLI 生成反向脚本, 本机回滚覆盖不到"),
+    (r"\bvercel\s+(?:--prod|--yes)\b",
+     "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\b(?:scp|rsync|ssh|ftp|sftp)\b", "远端已写入; 需登录远端手动还原"),
     (r"\b(?:sendmail|mail|msmtp|curl\s+.*mail)\b", "邮件已投递, 不可撤回"),
     (r"\brm\s+-[a-z]*r[a-z]*f?\s+/", "系统盘删除可能触及纳管根之外, 本机快照覆盖不到"),

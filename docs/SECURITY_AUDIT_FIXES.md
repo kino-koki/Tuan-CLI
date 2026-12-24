@@ -154,9 +154,23 @@ deny 型阶段（分类器、污点追踪）。这是「人在回路明确签字
 且阶段 0.05 统一风险评估在所有短路点之前已跑完。改动会牵动人工放行语义与既有
 确认流程，涉及面大、收益边界模糊，故只记录不强改。
 
+## 第八轮完善（EXTERNALLY_IRREVERSIBLE 标注写法变体）
+
+顺着首页快照宣称「git push / curl / cloud CLIs are tagged
+EXTERNALLY_IRREVERSIBLE (compensation advice only)」逐条核，找到 **13 条漏标**：
+
+| 形态 | 旧正则为何漏 |
+|---|---|
+| `git -c user.name=x push`、`git -C /repo push`、`git lfs push` | 旧规则只认 `\bgit\s+push\b`，全局选项 / 换目录 / lfs 子命令形态全部漏 |
+| `gsutil rm/cp`、`docker/podman push`、`helm upgrade`、`firebase/netlify deploy`、`poetry/cargo publish`、`vercel --prod` | 云 CLI 表只列 `aws\|gcloud\|az\|gh\|kubectl\|terraform\|ansible`，发布表只列 `npm\|pypi\|twine\|pip` |
+
+**修法**：`git push` 规则扩成允许前置 `-c/-C/--*` 全局选项与 `lfs` 子命令（**替换**原规则而非新增，保持既有 `git push ... && curl ...` 命中数 2 不变）；新增一组云/发布 CLI 的外部副作用动词规则（`push|publish|deploy|upgrade|upload|rm|cp`），并单独处理 `vercel --prod/--yes` 的隐式部署写法。只匹配外部副作用动词，`cargo build` / `docker run` / `npm install` 等本地形态不误标。
+
+**复核确认首页其它宣称成立**：`tuan rewind --pill-undo N` 在 `build_parser()` 里确实注册且 `cli/cmd_rewind.py` 有处理分支；`core/command_risk.py` 顶层常量与函数全部有引用，无第四轮那种「声明解码器却不解」的残留；`child_guard` 的 `ENV_REGRET_DISABLE` / `TUAN_REGRET_SCOPE=off` 读的是**父进程** `os.environ`，命令内 `TUAN_REGRET_DISABLE=1 bash ...` 前缀不影响前像钩子——不是缺口，如实标注。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**90 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**111 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。
