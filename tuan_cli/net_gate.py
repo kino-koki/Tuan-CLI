@@ -420,8 +420,12 @@ def check_connect(address: Any) -> tuple[bool, str]:
                     if known_port:
                         ok = port == int(known_port)
                     else:
-                        _kind, _allowed, _why = classify_host(hostname)
-                        ok = bool(_allowed and port in _DEFAULT_PROVIDER_PORTS)
+                        kind, allowed, _why = classify_host(hostname)
+                        # 只认「供应商地址」的解析结果; local (localhost 等)
+                        # 类别被允许只是因为回环豁免, 不是批准过的出网目的地,
+                        # 不能让它把任意外部 IP 的常规端口搭便车放行。
+                        ok = bool(kind == "provider" and allowed
+                                  and port in _DEFAULT_PROVIDER_PORTS)
             if ok:
                 _bump("allowed_provider")
                 return True, "已批准域名的近期解析结果"
@@ -496,7 +500,9 @@ def _remember_resolved(host: str, result: Any) -> None:
     """把已批准域名的解析 IP 记入短时集合, 供 connect(IP) 形态放行。"""
     try:
         kind, allowed, _ = classify_host(host)
-        if not allowed and kind != "local":
+        # 只记供应商域名的解析结果。local 域名的解析 IP 无需记忆:
+        # 真回环由 _is_loopback 直接放行, 外部 IP 不该借 local 名义出网。
+        if kind != "provider" or not allowed:
             return
         with _RESOLVED_LOCK:
             now = time.time()

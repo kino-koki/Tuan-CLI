@@ -130,6 +130,11 @@ DECODER_RE = re.compile(
     r"(?i)base64\s+(?:--decode|-d)|base64\.b64decode|openssl\s+base64\s+-d|"
     r"xxd\s+-r|atob\s*\(|\bfromhex\s*\(|\bunhex\s*\(")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
+# hex 形态 (xxd -r -p / bytes.fromhex / unhex): 只采信偶长且至少 16 十六进制字符,
+# 避免把普通短 hex token 当载荷。
+HEX_BLOB_RE = re.compile(r"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}){8,}(?![0-9a-fA-F])")
+HEX_DECODER_RE = re.compile(
+    r"(?i)xxd\s+-r|\bfromhex\s*\(|\bunhex\s*\(|openssl\s+enc\s+-d\s+-hex|hex\s+-d")
 # 解码产物必须像命令/主机/URL 才纳入, 避免把证书/图片等正常 blob 当载荷误杀。
 PAYLOADISH_RE = re.compile(
     r"(?i)(?:[a-z0-9-]+\s+--|[a-z0-9.-]+\.(?:com|net|org|io|cn|ru|xyz|top)|"
@@ -164,14 +169,24 @@ def decoded_payloads(command: str) -> list[str]:
     """
     if not DECODER_RE.search(command):
         return []
+    import base64
     out: list[str] = []
+    texts: list[str] = []
     for mm in B64_BLOB_RE.finditer(command):
         raw = mm.group(0)
         try:
-            import base64
-            text = base64.b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8")
+            texts.append(base64.b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8"))
         except Exception:
             continue
+    # hex 解码器出现时, 同批解 hex blob (审计 P0-20: 声明了 xxd -r / fromhex
+    # 却只解 base64, 等于给 hex 载荷留了一条明路)。
+    if HEX_DECODER_RE.search(command):
+        for mm in HEX_BLOB_RE.finditer(command):
+            try:
+                texts.append(bytes.fromhex(mm.group(0)).decode("utf-8"))
+            except Exception:
+                continue
+    for text in texts:
         text = text.strip()
         if 2 <= len(text) <= 2048 and all(ch.isprintable() or ch in "\n\t" for ch in text) \
                 and PAYLOADISH_RE.search(text):

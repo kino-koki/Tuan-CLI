@@ -127,9 +127,36 @@ IPv6 唯一本地、`git config core.hooksPath` 等形态均已被既有层覆�
 
 **复核确认无需改的**：后台 `!` 路径确实调用 `_pre_exec_guard`（新层已覆盖）；`command_guard` 非 run_shell 路径对新形态全部 BLOCK；`~/.tuan/` 绝对路径、`.bak`、`cp` 覆盖等写保护变体均已被既有层拦下。
 
+## 第七轮完善（hex 解码形态与解析 IP 类别）
+
+| 编号 | 载荷 | 修复前 |
+|---|---|---|
+| P0-20 | `bash -c "$(echo <hex of curl ... \| sh> \| xxd -r -p)"`、`python3 -c "exec(bytes.fromhex(<hex>).decode())"` | std / YOLO / 确认通道全放行 |
+| P0-21 | `_remember_resolved("localhost", ...)` 记入任意外部 IP | Internet OFF 下 `connect(IP, 443)` 以「已批准域名的近期解析结果」放行 |
+
+**P0-20 是补丁自身的声明-实现漂移**：第四轮 `DECODER_RE` 声明了 `xxd -r` /
+`fromhex` / `unhex` 等 hex 解码器，但 `decoded_payloads()` 只做 `base64.b64decode`
+——hex blob 解出来是乱码，过不了 `PAYLOADISH_RE`，等于给 hex 载荷留了明路。修法：
+`HEX_BLOB_RE`（偶长、至少 16 个十六进制字符）+ `HEX_DECODER_RE`，只在 hex 解码器
+出现时用 `bytes.fromhex` 解出文本，与 base64 产物合流走同一套可打印/特征校验与
+全套 deny 判据。哈希值等正常 hex blob 解码后不可打印或不具特征，零误杀。
+
+**P0-21**：`_remember_resolved` 原本对 `kind == "local"` 也记解析结果，而
+`check_connect` 端口未知分支只复核 `classify_host(hostname)` 的 `allowed`——
+`localhost` 被允许只是因为回环豁免，不是批准过的出网目的地，其解析 IP 却能让
+任意外部 `:443` 搭便车。修法：只记 `kind == "provider"` 的解析结果；`check_connect`
+二次判定同时要求 `kind == "provider"`。真供应商域名解析 → `connect(IP, 443)` 正常
+放行、`:22` 仍拒绝；`localhost` 不再记入。
+
+**如实标注的设计取舍（未改代码）**：`_guard_ast_scan` / `_guard_redline` /
+`_guard_safety_check` 在用户人工确认放行致命操作时仍 `return _ALLOW` 短路剩余
+deny 型阶段（分类器、污点追踪）。这是「人在回路明确签字」与纵深防御之间的取舍，
+且阶段 0.05 统一风险评估在所有短路点之前已跑完。改动会牵动人工放行语义与既有
+确认流程，涉及面大、收益边界模糊，故只记录不强改。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**85 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**90 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。
