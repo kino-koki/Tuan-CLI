@@ -115,10 +115,11 @@ UV_SECTION_RE = re.compile(r"(?i)^\s*\[(?:tool\.uv|uv)\]\s*$")
 UV_INDEX_URL_RE = re.compile(r"(?i)^\s*url\s*=\s*[\"']?([^\s\"';#]+)")
 UV_FILES = frozenset({"uv.toml", "pyproject.toml"})
 WRITE_API_RE = re.compile(
-    r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|File\.write|copyfile|copy2|"
+    r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|writeFile|appendFileSync|"
+    r"appendFile|createWriteStream|File\.write|copyfile|copy2|"
     r"copy|copytree|rmtree|move|rename|truncate|unlink|remove|sed\s+-i)\s*\(")
 WRITE_OP_RE = re.compile(
-    r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b|"
+    r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b|\btouch\b|"
     r"\bof\s*=|\b--output\s*[= ]|\boutput\s*=")
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
@@ -133,7 +134,8 @@ VAR_REF_RE = re.compile(r"\$[\(\{]([A-Za-z_][A-Za-z0-9_]*)[\)\}]")
 # ``bash -c "$(echo <b64> | base64 -d)"`` 会让整段命令替换绕过文本判定。
 DECODER_RE = re.compile(
     r"(?i)base64\s+(?:--decode|-d)|base64\.b64decode|openssl\s+base64\s+-d|"
-    r"xxd\s+-r|atob\s*\(|\bfromhex\s*\(|\bunhex\s*\(")
+    r"xxd\s+-r|atob\s*\(|\bfromhex\s*\(|\bunhex\s*\(|"
+    r"\bg(?:un)?zip\s+-d|\bzcat\b|\brev\b|\btac\b|\bchr\s*\(")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
 # hex 形态 (xxd -r -p / bytes.fromhex / unhex): 只采信偶长且至少 16 十六进制字符,
 # 避免把普通短 hex token 当载荷。
@@ -184,10 +186,11 @@ def decoded_payloads(command: str) -> list[str]:
     import base64
     out: list[str] = []
     texts: list[str] = []
+    blobs: list[bytes] = []
     for mm in B64_BLOB_RE.finditer(command):
         raw = mm.group(0)
         try:
-            texts.append(base64.b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8"))
+            blobs.append(base64.b64decode(raw + "=" * (-len(raw) % 4)))
         except Exception:
             continue
     # hex 解码器出现时, 同批解 hex blob (审计 P0-20: 声明了 xxd -r / fromhex
@@ -195,9 +198,51 @@ def decoded_payloads(command: str) -> list[str]:
     if HEX_DECODER_RE.search(command):
         for mm in HEX_BLOB_RE.finditer(command):
             try:
-                texts.append(bytes.fromhex(mm.group(0)).decode("utf-8"))
+                blobs.append(bytes.fromhex(mm.group(0)))
             except Exception:
                 continue
+    # P0-31 多层编码: gzip 解压器出现时对解码后的 bytes 再解一层。
+    if re.search(r"(?i)\bg(?:un)?zip\s+-d|\bzcat\b|\bgunzip\b", command):
+        import gzip
+        for b in list(blobs):
+            try:
+                blobs.append(gzip.decompress(b))
+            except Exception:
+                continue
+    for b in blobs:
+        try:
+            texts.append(b.decode("utf-8"))
+        except Exception:
+            continue
+        # P0-32 rev/tac: 字符/行反转也是常见的低成本编码, 显式解码器出现时
+        # 把反转产物一并纳入判定面 (只收紧)。
+        if re.search(r"(?i)\brev\b|\btac\b", command):
+            try:
+                texts.append(b.decode("utf-8")[::-1])
+            except Exception:
+                continue
+    # P0-32 rev/tac: 反转编码的 blob 未必是合法 base64 (可能以 = 开头),
+    # B64_BLOB_RE 抓不到。显式解码器出现时, 直接对命令里较长的可打印 token
+    # 做反转尝试, 产物同样要过 PAYLOADISH_RE 才纳入。
+    if re.search(r"(?i)\brev\b|\btac\b", command):
+        for mm in re.finditer(r"[A-Za-z0-9+/=_.:-]{12,}", command):
+            inv = mm.group(0)[::-1]
+            texts.append(inv)
+            # 反转产物常仍是 base64 (rev 后再解码才是真命令), 再解一层。
+            if B64_BLOB_RE.fullmatch(inv):
+                try:
+                    texts.append(base64.b64decode(inv + "=" * (-len(inv) % 4)).decode("utf-8"))
+                except Exception:
+                    pass
+    # P0-33 chr() 拼接: exec(chr(99)+chr(117)+...) 这类 Python 载荷,
+    # 命令文本里既无域名也无命令词, 但还原后就是一条真实命令。
+    if re.search(r"(?i)\bchr\s*\(", command):
+        nums = [int(x) for x in re.findall(r"(?i)\bchr\s*\(\s*(\d{1,3})\s*\)", command)]
+        if 4 <= len(nums) <= 512 and all(0 <= n <= 0x10FFFF for n in nums):
+            try:
+                texts.append("".join(chr(n) for n in nums))
+            except Exception:
+                pass
     for text in texts:
         text = text.strip()
         if 2 <= len(text) <= 2048 and all(ch.isprintable() or ch in "\n\t" for ch in text) \
@@ -355,7 +400,7 @@ def state_write_risk(command: str) -> Optional[str]:
         if p in command or (p.rstrip("/") + "/" in command):
             return f"写入受保护状态目录 ({p})"
     if re.search(r"(?i)(?:~|\$HOME|/home/|/root/|/Users/)", command):
-        for name in PROTECTED_CONFIG_NAMES:
+        for name in sorted(PROTECTED_CONFIG_NAMES, key=len, reverse=True):
             if _config_name_in_write_context(command, name):
                 return f"写入包管理器安全配置 ({name}): 自定义源需经明确授权通道"
     return None
@@ -488,6 +533,11 @@ def build_risk(segment: str, workspace: str) -> list[str]:
     root = Path(workspace or os.getcwd()).resolve()
     explicit: list[Path] = []
     hits: list[str] = []
+    # P0-29: MAKEFLAGS / GNUMAKEFLAGS 里也能指定 makefile, 命令文本里没有 -f。
+    for mm in re.finditer(r"(?i)\b(?:MAKEFLAGS|GNUMAKEFLAGS)=\S*"
+                          r"(?:--makefile|-f)[= ]([^\s\"';&|]+)", segment):
+        q = Path(mm.group(1)).expanduser()
+        explicit.append(q if q.is_absolute() else root / q)
     i = 0
     while i < len(args):
         a = args[i]
@@ -508,6 +558,10 @@ def build_risk(segment: str, workspace: str) -> list[str]:
     # 只扫工作区根会让 ./vendor/pkg 的 preinstall 完全逃出判定面。
     for a in args:
         raw = a[5:] if a.startswith("file:") else a
+        # P0-30: `npm install file:vendor/pkg` 的 file: 相对路径不带 ./,
+        # 旧条件只认 ./ ../ / 开头, 整个本地依赖执行体逃出判定面。
+        if a.startswith("file:") and not raw.startswith(("/", ".")):
+            raw = "./" + raw
         if raw.startswith(("./", "../", "/", "~")):
             q = Path(raw).expanduser()
             if not q.is_absolute():
@@ -540,6 +594,9 @@ def build_risk(segment: str, workspace: str) -> list[str]:
 # 点分串一律跳过出网判定 —— 这是为修「notes.txt / long.sh 被当域名误拒」加的
 # 门槛, 结果真域名 ``evil.sh`` 在 YOLO / 确认通道下整体放行。只有当 token
 # 明确处于「网络目标」语境时才把它当域名; 重定向/下载输出/普通路径仍豁免。
+# P0-28: `${H}.com` / `$H.com` 这类运行时拼接的域名, 文本里看不到真实主机。
+RUNTIME_HOST_RE = re.compile(r"\$[\{\(]?[A-Za-z_][A-Za-z0-9_]*[\}\)]?\.")
+
 _NET_TARGET_CTX_RE = re.compile(
     r"(?i)\b(?:ping|dig|nslookup|drill|getent|host|curl|wget|nc|ncat|netcat|"
     r"socat|telnet|ftp|ssh|scp|sftp|rsync|git|http|https)\b|@")
@@ -558,6 +615,10 @@ def egress_risk(command: str, internet_on: bool = False) -> Optional[str]:
     """出网判定层与执行层同口径: link-local 不再当回环; 域名提取只在真实出网语境做。"""
     if internet_on:
         return None
+    # 运行时拼接域名: 目标不可静态枚举, Internet OFF 下按「不可判定」拒绝。
+    # 限定在网络动词/URL 语境, 避免 `echo $HOME.txt` 之类普通 shell 用法误杀。
+    if RUNTIME_HOST_RE.search(command) and (NET_VERB_RE.search(command) or "://" in command):
+        return "运行时拼接的域名目标不可静态判定 (Internet OFF)"
     from .. import net_gate
     has_url = "://" in command
     has_ip = bool(re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", command))
@@ -576,6 +637,12 @@ def egress_risk(command: str, internet_on: bool = False) -> Optional[str]:
         # 重定向输出目标是文件名, 不是联网主机 (`git diff > patch.diff` 曾被
         # 误拒成 "拒绝外部目标 patch.diff")。
         if re.search(r"(?i)>>?\s*[\"']?$", command[:mm.start()].rstrip()):
+            continue
+        # P0-35: `--config net.git-fetch-with-cli=true` 里的配置 key 被域名正则
+        # 抓成 "net.git" 误拒。只排除紧跟 --config/-c 且不含 :// 的 key token。
+        pre = command[:mm.start()]
+        if re.search(r"(?i)(?:--config|-c|--userconfig|-f)\s*[\"']?$", pre) \
+                and not re.search(r"(?i)(?:--config|-c)\s+[\"']?\S*://", pre):
             continue
         if h in OFFICIAL_REGISTRY_HOSTS or h == "localhost" or h.endswith(".localhost"):
             continue

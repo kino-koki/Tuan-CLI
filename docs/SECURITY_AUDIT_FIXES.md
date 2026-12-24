@@ -213,9 +213,37 @@ EXTERNALLY_IRREVERSIBLE (compensation advice only)」逐条核，找到 **13 条
 
 **复核确认无需改 / 如实保留**：`cargo --config net.git-fetch-with-cli=true build` 仍被「拒绝外部目标 net.git」误拒（配置 key 被域名正则抓到），属既有 fail-closed 误报；为消它开口子会让 `evil.sh-x` 之类形态漏判，故不改。`echo x > ~/.yarnrc.yml` 命中 `.yarnrc` 前缀名（理由略偏、拦截正确）属小口径偏差。headless 严格模式的 4 条无害基线误杀与第九轮完全一致，非回归。
 
+## 第十一轮完善（11 类问题批量收口）
+
+本轮用三组批量探测（40 + 31 + 30 条载荷）系统复核分段、前缀、包源、写保护、
+Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 ~ P0-36）**，另由回归测试抓到 1 个补丁自身引入的回归。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-26 | `touch /home/box/.tuan/config.yaml` 全模式放行 | `WRITE_OP_RE` 补 `touch` |
+| P0-27 | `node -e "appendFileSync('/home/box/.tuan/config.yaml')"` 全放行 | `WRITE_API_RE` 补 appendFile/writeFile/createWriteStream |
+| P0-28 | `curl http://${H}.com/x`（运行时拼接域名）YOLO/确认通道放行 | `RUNTIME_HOST_RE` + 网络语境下按「不可静态判定」拒绝 |
+| P0-29 | `MAKEFLAGS=--makefile=<恶意 Makefile> make` 全放行 | `build_risk` 从 segment 提取 MAKEFLAGS/GNUMAKEFLAGS 里的 makefile 目标 |
+| P0-30 | `npm install file:vendor/pkg` 不带 `./` 时子包 preinstall 逃出判定面 | 本地依赖循环补 `file:` 相对路径归一化 |
+| P0-31 | `bash -c "$(echo <gzip→b64> \| base64 -d \| gunzip)"` 全放行 | `decoded_payloads` 加 gzip 解压层 |
+| P0-32 | `rev` 反转编码（含反转后仍是 base64 的二层形态） | `DECODER_RE` 加 rev/tac + 反转 token 尝试 + 二次 base64 解码 |
+| P0-33 | `python3 -c "exec(chr(99)+chr(117)+...)"` 确认通道放行 | `decoded_payloads` 还原 `chr(N)` 序列 |
+| P0-34 | `npm dist-tag/unpublish`、`helm uninstall`、`gh release delete` 等漏标 EXTERNALLY_IRREVERSIBLE | `_IRREVERSIBLE` 补 registry 元数据 / 集群 / GitHub 远端资源动词 |
+| P0-35 | `cargo --config net.git-fetch-with-cli=true build` 被误拒「外部目标 net.git」 | 域名分支排除 `--config/-c` 后的 key token（不含 `://` 才排除） |
+| P0-36 | `echo x > ~/.yarnrc.yml` 理由命中短名 `.yarnrc` | 保护名按长度降序匹配 |
+
+**补丁自身回归（由既有测试抓到）**：批量替换时 `WRITE_OP_RE` 首行丢了
+`(?i)>>?|` 前缀，导致 `>` 重定向写配置形态整体失效，3 条既有测试立刻变红；
+修回后 189 passed。这又是「收紧规则时误伤自身」的一例，故每轮都先跑既有回归。
+
+**如实标注的非问题**：`curl $(echo ZXZpbC5jb20=)` 无显式解码器，运行时展开为非法主机名，
+不构成可执行绕过；`tuan rewind --pill-undo 1 --force`、`aws lambda invoke` 等是 CLI
+命令名/标注类载荷，`assess` 本就不该拦命令文本，其 EXTERNALLY_IRREVERSIBLE 标注已由
+`classify` 覆盖。`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**165 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**189 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

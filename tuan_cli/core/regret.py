@@ -53,6 +53,13 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
     (r"\b(?:curl|wget)\b", "远端已收到请求; 如有幂等键可重放取消, 否则联系服务方"),
     (r"\b(?:aws|gcloud|az|gh|kubectl|terraform|ansible)\b",
      "云资源/集群变更已生效; 按对应 CLI 生成反向脚本重建或删除"),
+    # P0-34: registry 元数据变更 / 撤回发布同样是远端不可撤回副作用。
+    (r"\bnpm\s+(?:dist-tag|deprecate|unpublish|access|owner)\b",
+     "远端 registry 元数据/发布状态已变更; 需联系 registry 或发新版本覆盖"),
+    (r"\bhelm\s+(?:uninstall|delete|rollback)\b",
+     "集群 release 已变更; 用反向 helm 操作补偿, 本机回滚覆盖不到"),
+    (r"\bgh\s+(?:repo|release|secret|variable)\s+(?:delete|create|edit|set)\b",
+     "远端 GitHub 资源已变更; 需登录控制台反向操作"),
     (r"\b(?:npm|pypi|twine|pip)\s+(?:publish|upload)\b",
      "已发布制品不可撤回; 只能发新版本并标记旧版 yanked/deprecated"),
     # 云/集群/制品 CLI 的另一批常见形态: 旧表只列 aws|gcloud|az|gh|kubectl|
