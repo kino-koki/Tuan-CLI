@@ -286,9 +286,30 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **如实标注的非问题**：`bash -c "$(echo pbyq | sed y/...)"`（输出 `curl` 无参数，无 sink，不可执行）；`npm pack` / `docker tag` / `git tag -d` / `helm repo add` 是本地操作，不该标 EXTERNALLY_IRREVERSIBLE；`gradle.properties` 的 proxyHost 形态不是包源 URL，仍属边界；`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。白名单准入复用 `assess`，本轮 4 个新形态自动拒绝（验证项，非独立问题）。
 
+## 第十四轮完善（12 类问题批量收口）
+
+四组探测（分段/前缀 12 + 配置路径 8 + 编码 8 + net_gate/effects 16，另有 48 条变异引擎与 24 条配置声明变体），确认 **12 个独立问题（P0-62 ~ P0-73）**。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-62 | `pip install -c <恶意 cfg>` 全模式放行 | `CONFIG_PATH_OPTION_RE` 补 `-c` |
+| P0-63 | `binascii.unhexlify(<hex>)` 还原命令，确认通道放行 | `DECODER_RE` / `HEX_DECODER_RE` 补 `unhexlify(` |
+| P0-64 | `zlib.decompress(base64.b64decode(...))` 还原命令 | `DECODER_RE` 补 `zlib.decompress` + bytes 解压层 |
+| P0-65 | `.npmrc` 的 `proxy=` / `https-proxy=` 不扫 | `REGISTRY_LINE_RE` 补代理键名 |
+| P0-66 | `requirements.txt` 的 `-i` 短选项不扫 | `CONFIG_SOURCE_LINE_RE` 短选项/`-e`/VCS 行 + `_is_source_line` |
+| P0-67 | `setup.cfg` 的 `find_links =` 不扫 | 键名补 `find[-_]links` |
+| P0-68 | `gradle.properties` 的 `systemProp.http.proxyHost=<host>` 不扫 | `CONFIG_PROXY_HOST_RE` 提取非 URL 主机 |
+| P0-69 | `requirements.txt` 的 `git+https://<host>/r.git` VCS 依赖不扫 | 源行识别 + URL 提取 |
+| P0-70 | `pyproject.toml` 的 `[tool.poetry.source] url =` 不扫 | `CONFIG_POETRY_URL_RE` |
+| P0-71 | `setup.cfg` 的 `dependency_links =` 不扫 | 键名补 `dependency[-_]links` |
+| P0-72 | `.npmrc` 的 `//<host>/:_authToken=` 会把凭据发给该 host | `CONFIG_AUTH_HOST_RE` 提取主机 |
+| P0-73 | **补丁自身误杀**：`state_write_risk` 用子串匹配，`/home/box/.tuan2/config.yaml` 因含 `.tuan` 前缀被拒；`cat <受保护文件> \| tee /tmp/other` 也误杀 | 改「只检查写目标」：解析 `>`/`tee`/`of=`/`-o`/`-f`/引号路径字面量再比对；7 条历史写形态逐条复测仍全拦 |
+
+**如实标注的非问题**：`ECHO X > ~/.TUAN/CONFIG.YAML`（大写 `ECHO` 非内建、`~/.TUAN` 目录不存在，重定向即失败，Linux 大小写敏感）属无效载荷；`is_benign_env_prefix` 的 6 种前缀滥用全被出网判定拦下；`TUAN_INTERNET_ALLOW` 环境变量不直接改 `classify_host`（非绕过）；白名单前缀命中后不再 `_ALLOW` 短路、`assess` 仍拦；`undo(0/-1/999)` 参数边界均正常报错或空操作；`_RESOLVED_IPS` 的 8443 放行属于既有端口策略（80/443/8443）设计内；`git clean -fdx /` 的 `ask` 级后果已升 deny；`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**244 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**266 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

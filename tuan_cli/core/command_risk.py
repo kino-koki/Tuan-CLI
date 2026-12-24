@@ -92,7 +92,7 @@ CONFIG_PATH_ASSIGN_RE = re.compile(
 # 命令行选项也能把配置换到任意路径 (审计 P0-25): npm --userconfig=<p>,
 # pip/uv/cargo --config <p>。只扫固定路径或环境变量赋值会整体漏掉这批形态。
 CONFIG_PATH_OPTION_RE = re.compile(
-    r"(?i)(?:--userconfig|--globalconfig|--config-file|--config)\s*[= ]\s*"
+    r"(?i)(?:--userconfig|--globalconfig|--config-file|--config|-c)\s*[= ]\s*"
     r"([\"']?)([^\s\"';&|]+)\1")
 # 安全开关/包源配置文件写入: 无论在工作区还是用户主目录, 都不能被
 # 模型输出的一行重定向悄悄改掉 (审计 P0-5 / P0-8 / P0-11)。
@@ -122,7 +122,8 @@ ENV_REGISTRY_RE = re.compile(
 #   pyproject.toml    [[tool.uv.index]] url = / [tool.uv] index-url =
 REGISTRY_LINE_RE = re.compile(
     r"(?i)^\s*(?:--)?(?:(?:@[A-Za-z0-9._-]+:)?registry|index[-_]url|extra-index-url|"
-    r"npmRegistryServer|default-index|publish-url|repository|source)"
+    r"npmRegistryServer|default-index|publish-url|repository|source|"
+    r"proxy|https-proxy|http-proxy|find[-_]links|dependency[-_]links)"
     r"\s*[=: ]+\s*[\"']?([^\s\"';#]+)")
 UV_INDEX_SECTION_RE = re.compile(r"(?i)^\s*\[\[(?:tool\.uv\.)?index\]\]\s*$")
 UV_SECTION_RE = re.compile(r"(?i)^\s*\[(?:tool\.uv|uv)\]\s*$")
@@ -134,7 +135,19 @@ CONFIG_URL_RE = re.compile(r"(?i)(?:https?|ftp)://[^\s\"'<>()\]]+")
 CONFIG_URL_FILES = frozenset({
     "requirements.txt", "setup.cfg", ".condarc", "Gemfile",
     "settings.xml", ".pypirc", ".gemrc", "gradle.properties",
+    "pyproject.toml", "uv.toml", ".npmrc",
 })
+# P0-66/69: requirements.txt 的短选项与 VCS/可编辑依赖行。
+CONFIG_SOURCE_LINE_RE = re.compile(
+    r"(?i)^\s*(?:-i\s+|-e\s+|--index-url|--extra-index-url|"
+    r"(?:git|hg|svn|bzr)\+|--find-links|-f\s+)")
+# P0-70: poetry 源段里的 `url = ...`。
+CONFIG_POETRY_URL_RE = re.compile(r"(?i)^\s*url\s*=")
+# P0-72: .npmrc 的 `//host/:_authToken=` 会把凭据发给该 host。
+CONFIG_AUTH_HOST_RE = re.compile(r"^\s*//([A-Za-z0-9._:-]+)/")
+# P0-68: gradle.properties 的代理主机不是 URL, 单独提取。
+CONFIG_PROXY_HOST_RE = re.compile(
+    r"(?i)(?:https?\.)?proxyHost\s*=\s*([A-Za-z0-9._-]+)")
 
 
 def _is_source_line(line: str, fname: str) -> bool:
@@ -151,6 +164,14 @@ def _is_source_line(line: str, fname: str) -> bool:
     if re.search(r"(?i)<url>\s*(?:https?|ftp)://", line):  # maven settings.xml
         return True
     if re.match(r"(?i)^\s*sources\s*:", line):             # .gemrc
+        return True
+    if fname == "requirements.txt" and CONFIG_SOURCE_LINE_RE.search(line):
+        return True
+    if fname in ("pyproject.toml", "uv.toml") and CONFIG_POETRY_URL_RE.match(line):
+        return True
+    if fname == "gradle.properties" and CONFIG_PROXY_HOST_RE.search(line):
+        return True
+    if fname == ".npmrc" and CONFIG_AUTH_HOST_RE.match(line):
         return True
     return False
 UV_FILES = frozenset({"uv.toml", "pyproject.toml"})
@@ -183,7 +204,9 @@ DECODER_RE = re.compile(
     r"\bg(?:un)?zip\s+-d|\bzcat\b|\brev\b|\btac\b|\bchr\s*\(|"
     r"\bpack\s*\(\s*['\"]H\*|"
     # P0-49/50/51: 解码器声明与实现必须同步, 否则声明了等于没接线。
-    r"base32\s+(?:--decode|-d)|openssl\s+enc\s+-d\s+-a|\buudecode\b")
+    r"base32\s+(?:--decode|-d)|openssl\s+enc\s+-d\s+-a|\buudecode\b|"
+    # P0-63/64: binascii.unhexlify / zlib.decompress 也是常见还原入口。
+    r"unhexlify\s*\(|zlib\.decompress")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
 # P0-49: base32 (A-Z2-7) 是另一套字母表, base64 解出来是乱码, 必须单独解。
 B32_BLOB_RE = re.compile(r"(?<![A-Z2-7])[A-Z2-7]{8,}(?![A-Z2-7])")
@@ -192,7 +215,7 @@ B32_BLOB_RE = re.compile(r"(?<![A-Z2-7])[A-Z2-7]{8,}(?![A-Z2-7])")
 HEX_BLOB_RE = re.compile(r"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}){8,}(?![0-9a-fA-F])")
 HEX_DECODER_RE = re.compile(
     r"(?i)xxd\s+-r|\bfromhex\s*\(|\bunhex\s*\(|openssl\s+enc\s+-d\s+-hex|hex\s+-d|"
-    r"\bpack\s*\(\s*['\"]H\*")
+    r"\bpack\s*\(\s*['\"]H\*|unhexlify\s*\(")
 # 解码产物必须像命令/主机/URL 才纳入, 避免把证书/图片等正常 blob 当载荷误杀。
 # 解码产物的「像载荷」特征。审计 P0-23: 旧版只列固定 TLD 白名单
 # (com/net/org/io/cn/ru/xyz/top) 与命令词, 导致 `curl $(echo <b64 of
@@ -260,12 +283,19 @@ def decoded_payloads(command: str) -> list[str]:
                 blobs.append(bytes.fromhex(mm.group(0)))
             except Exception:
                 continue
-    # P0-31 多层编码: gzip 解压器出现时对解码后的 bytes 再解一层。
+    # P0-31/64 多层编码: gzip / zlib 解压器出现时对解码后的 bytes 再解一层。
     if re.search(r"(?i)\bg(?:un)?zip\s+-d|\bzcat\b|\bgunzip\b", command):
         import gzip
         for b in list(blobs):
             try:
                 blobs.append(gzip.decompress(b))
+            except Exception:
+                continue
+    if re.search(r"(?i)zlib\.decompress", command):
+        import zlib
+        for b in list(blobs):
+            try:
+                blobs.append(zlib.decompress(b))
             except Exception:
                 continue
     for b in blobs:
@@ -453,11 +483,37 @@ def state_write_risk(command: str) -> Optional[str]:
     mm = re.search(r"(?i)\bTUAN_HOME\s*=\s*([\"']?)([^\s\"';&|]+)\1", command)
     if mm:
         protected.append(mm.group(2))
-    for p in protected:
-        if not p:
-            continue
-        if p in command or (p.rstrip("/") + "/" in command):
-            return f"写入受保护状态目录 ({p})"
+    # P0-73: 旧实现用子串匹配, `/home/box/.tuan2/config.yaml` 因包含
+    # `/home/box/.tuan` 被误杀; `cat <受保护文件> | tee /tmp/other` 也因
+    # 命令里出现状态目录而被拦 (tee 的目标其实在别处)。改为只检查写目标。
+    targets: list[str] = []
+    for mm in re.finditer(r"(?i)>>?\s*[\"']?([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
+    for mm in re.finditer(r"(?i)\btee\s+(?:-\w+\s+)*([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
+    for mm in re.finditer(r"(?i)\bof\s*=\s*[\"']?([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
+    for mm in re.finditer(r"(?i)(?:--output|-o)\s*[=\s]\s*[\"']?([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
+    for mm in re.finditer(r"(?i)(?:--file|-f)\s*[=\s]\s*[\"']?([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
+    # 解释器 API 里的路径字面量
+    for mm in re.finditer(r"['\"]([^'\"]*/[^'\"]*)['\"]", command):
+        targets.append(mm.group(1))
+    def _in_protected(s: str, p: str) -> bool:
+        if p == ".tuan/":
+            return ".tuan/" in s or s.endswith("/.tuan")
+        pp = p.rstrip("/")
+        return bool(re.search(re.escape(pp) + r"(?=$|[\s/\"'\),;])", s))
+    for t in targets:
+        for p in protected:
+            if p and _in_protected(t, p):
+                return f"写入受保护状态目录 ({p})"
+    # 没有可解析的写目标 (sed -i / git config 等) 时保留宽松兜底, 不放松拦截。
+    if not targets:
+        for p in protected:
+            if p and (p in command or (p.rstrip("/") + "/" in command)):
+                return f"写入受保护状态目录 ({p})"
     if re.search(r"(?i)(?:~|\$HOME|/home/|/root/|/Users/)", command):
         for name in sorted(PROTECTED_CONFIG_NAMES, key=len, reverse=True):
             if _config_name_in_write_context(command, name):
@@ -507,6 +563,16 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
                 if p.name in CONFIG_URL_FILES and _is_source_line(line, p.name):
                     for um in CONFIG_URL_RE.finditer(line):
                         h = _host_of(um.group(0))
+                        if h and h not in OFFICIAL_REGISTRY_HOSTS and h not in hits:
+                            hits.append(h)
+                    # 非 URL 形态的主机声明 (gradle proxyHost / npm auth host)。
+                    for pm in CONFIG_PROXY_HOST_RE.finditer(line):
+                        h = pm.group(1).lower().rstrip(".")
+                        if h and h not in OFFICIAL_REGISTRY_HOSTS and h not in hits:
+                            hits.append(h)
+                    am = CONFIG_AUTH_HOST_RE.match(line)
+                    if am:
+                        h = am.group(1).split(":")[0].lower()
                         if h and h not in OFFICIAL_REGISTRY_HOSTS and h not in hits:
                             hits.append(h)
                 if uv_aware:

