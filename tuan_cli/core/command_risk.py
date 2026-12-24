@@ -57,11 +57,14 @@ BUILD_VERBS = frozenset({
     "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
     "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
 })
-CONFIG_FILES = (".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml")
+CONFIG_FILES = (
+    ".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml",
+    ".yarnrc", ".yarnrc.yml", "pyproject.toml",
+)
 # 用户主目录下的包管理器配置 (npm/pip/cargo/uv 安装时同样会读)。
 HOME_CONFIG_FILES = (
     ".npmrc", ".pip/pip.conf", ".config/pip/pip.conf",
-    ".cargo/config.toml", ".config/uv/uv.toml",
+    ".cargo/config.toml", ".config/uv/uv.toml", ".yarnrc", ".yarnrc.yml",
 )
 # 包管理器允许用环境变量把配置文件换到任意路径; 只扫固定路径会整体失明。
 # 但只采信「命令文本里显式赋值」的路径 —— 进程全局环境里的既有配置
@@ -75,7 +78,10 @@ CONFIG_PATH_ASSIGN_RE = re.compile(
     r"(?i)\b(?:" + "|".join(CONFIG_PATH_ENVVARS) + r")\s*=\s*([\"']?)([^\s\"';&|]+)\1")
 # 安全开关/包源配置文件写入: 无论在工作区还是用户主目录, 都不能被
 # 模型输出的一行重定向悄悄改掉 (审计 P0-5 / P0-8 / P0-11)。
-PROTECTED_CONFIG_NAMES = (".npmrc", "pip.conf", ".cargo/config.toml", "uv.toml")
+PROTECTED_CONFIG_NAMES = (
+    ".npmrc", "pip.conf", ".cargo/config.toml", "uv.toml",
+    ".yarnrc", ".yarnrc.yml",
+)
 
 BENIGN_ENV_NAMES = frozenset({
     "LD_LIBRARY_PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "TMPDIR",
@@ -89,7 +95,20 @@ FLAG_VALUE_RE = re.compile(
 ENV_REGISTRY_RE = re.compile(
     r"(?i)\b(?:npm_config_registry|pip_index_url|pip_extra_index_url|PIP_INDEX_URL|"
     r"NPM_CONFIG_REGISTRY|UV_INDEX_URL|CARGO_REGISTRIES_\w+_INDEX)\s*=\s*([\"']?)([^\s\"';&|]+)\1")
-REGISTRY_LINE_RE = re.compile(r"(?i)^\s*(?:registry|index-url|extra-index-url)\s*[= ]\s*(\S+)")
+# 包源声明的多种写法:
+#   .npmrc            registry= / @scope:registry= / //host/:_authToken=
+#   pip.conf          index-url = / extra-index-url =
+#   .yarnrc.yml       npmRegistryServer: / npmScopes.<x>.npmRegistryServer:
+#   uv.toml           [[index]] url = / default-index =
+#   .cargo/config     [source.x] registry = "..."
+#   pyproject.toml    [[tool.uv.index]] url = / [tool.uv] index-url =
+REGISTRY_LINE_RE = re.compile(
+    r"(?i)^\s*(?:(?:@[A-Za-z0-9._-]+:)?registry|index-url|extra-index-url|"
+    r"npmRegistryServer|default-index|publish-url)\s*[=: ]\s*[\"']?([^\s\"';#]+)")
+UV_INDEX_SECTION_RE = re.compile(r"(?i)^\s*\[\[(?:tool\.uv\.)?index\]\]\s*$")
+UV_SECTION_RE = re.compile(r"(?i)^\s*\[(?:tool\.uv|uv)\]\s*$")
+UV_INDEX_URL_RE = re.compile(r"(?i)^\s*url\s*=\s*[\"']?([^\s\"';#]+)")
+UV_FILES = frozenset({"uv.toml", "pyproject.toml"})
 WRITE_API_RE = re.compile(
     r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|File\.write|copyfile|copy2|"
     r"copy|copytree|rmtree|move|rename|truncate|unlink|remove|sed\s+-i)\s*\(")
@@ -323,10 +342,21 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
         try:
             if not p.is_file():
                 continue
-            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:200]:
+            in_uv_index = False
+            uv_aware = p.name in UV_FILES
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:400]:
+                if uv_aware:
+                    if UV_INDEX_SECTION_RE.match(line):
+                        in_uv_index = True
+                        continue
+                    if UV_SECTION_RE.match(line):
+                        in_uv_index = False
+                        continue
                 mm = REGISTRY_LINE_RE.match(line)
+                if not mm and uv_aware and in_uv_index:
+                    mm = UV_INDEX_URL_RE.match(line)
                 if mm:
-                    h = _host_of(mm.group(1))
+                    h = _host_of(mm.group(mm.lastindex))
                     if h and h not in OFFICIAL_REGISTRY_HOSTS:
                         hits.append(f"{label} -> {h}")
         except OSError:
