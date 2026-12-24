@@ -1,0 +1,40 @@
+# 安全审计修复（security/audit-hardening 分支）
+
+本分支把七轮独立红队验收发现的缺口落到真实代码，覆盖 P0-1 ~ P0-12。
+
+## 改动
+
+- 新增 `tuan_cli/core/command_risk.py`：quote-aware 按段判定、写法归一化、
+  读包管理器配置与 Makefile `include`、解析式状态写保护、出网真源统一；
+  接线到 `tools/shell.py` 阶段 0.05 与 `core/command_guard.py`。
+- `tools/shell.py`：白名单命中不再 `_ALLOW` 短路；`safety_check` 服务缺失不再
+  短路；TOCTOU 脚本检查改分块（解除 >2048 字节良性脚本误杀）；降级裸 Popen
+  补 `sanitize_env()`；解除良性 env 前缀硬误杀。
+- `net_gate.py`：链路本地/未指定地址不再当回环；用户配置 `base_url` 只在
+  同时属于 preset 清单时才进 provider 白名单；`_RESOLVED_IPS` 记端口。
+- `core/regret.py`：undo 前校验 blob 路径与 digest 自洽，`ok`/`note` 如实反映跳过。
+- `core/whitelist.py`：`add()` 增补评分、效应层、统一风险评估的准入判定。
+
+## 验证
+
+- `tests/test_security_audit_hardening.py`：**34 passed**（主路径拦截、良性基线、
+  判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒）。
+- 20 条权威载荷双模式复测：原 12 条 `BOTH_ALLOW` 全部转为 `BLOCKED`；
+  收敛为 18 `BLOCKED` + 2 `YOLO_ONLY`（两条均为无恶意执行体的良性/前缀命令）。
+  有确认通道时 12/12 良性基线零拦截。
+- 四条端到端链路：降级裸 Popen 的子进程凭据回显为空、`getent` 出网被拦；
+  provider 白名单污染后 `_configured_provider_hosts=[]` 且 `gate_allows=False`；
+  journal 投毒 undo 返回 `ok:False` 且目标文件保持 `ORIGINAL`；
+  `169.254.169.254` / `0.0.0.0` / `fe80::1` 在 Internet OFF 下拒绝，真回环 `127.0.0.1` 放行。
+- 官方 `bypass_matrix.evaluate()` 对同一批载荷仍为 `allow 14 / flag 3 / block 3`，
+  说明字符串层基准不受本补丁影响，补丁作用在护栏流水线与执行层。
+
+无确认通道的 headless 姿态下，严格模式仍会拦 4 条「非良性但无害」的基线命令
+（`curl https://pypi.org/simple/`、`LD_LIBRARY_PATH=... ./app`、`make`、长脚本），
+这是既有 fail-closed 设计，不是本补丁引入的回归；有确认通道时全部放行。
+
+## 边界
+
+判定层仍不能替代 OS 级隔离：无强后端机器上，出网阻断依赖命令文本判定与
+进程级 socket 钩子，子进程仍可绕过 Python 层钩子。生产部署仍建议
+`os_boundary.mode=required`（bwrap/docker 强后端）。

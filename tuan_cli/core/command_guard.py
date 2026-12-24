@@ -14,6 +14,7 @@ fail-closed：任一环节异常 → 拒绝，绝不静默放行（与 SECURITY.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from typing import Any, Callable, Optional
 
@@ -43,6 +44,18 @@ def guard_command(
         from ..modes.policy import get_mode_policy
         if not get_mode_policy(mode).shell_allowed():
             return f"[已拦截] 模式 {mode} 禁用 Shell 命令"
+
+    # 0.5) 统一风险评估：与 run_shell 主路径同源，避免非 run_shell 路径能力缺口
+    try:
+        from .command_risk import assess
+        finding = assess(cmd, str(home or os.getcwd()))
+        if finding is not None and finding.severity == "deny":
+            _emit("security.command.blocked", cmd,
+                  {"reason": "unified_risk", "severity": "critical"})
+            return f"[已拦截] 统一风险评估: {finding.reason}"
+    except Exception as exc:  # noqa: BLE001
+        log.error("命令守卫: 统一风险评估异常, fail-closed 拒绝: %s", exc)
+        return f"[已拦截] 安全评估不可用 (fail-closed): {cmd}"
 
     # 1) 硬红线：与 shell 护栏 step1 同源，永不自动执行
     try:

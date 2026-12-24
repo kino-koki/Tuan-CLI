@@ -196,13 +196,23 @@ def _check_script_content(command: str, workspace: str) -> str | None:
                 real_path = os.path.realpath(path)
                 if os.path.isfile(real_path):
                     with open(real_path, 'r', errors='replace') as f:
-                        content = f.read(8192)
-                    if content and _engine_is_redline(content):
-                        return (
-                            f"[TOCTOU 安全拦截] 脚本文件 {script_path} 的内容包含致命操作:\n"
-                            f"文件内容 (前 200 字符): {content[:200]}\n"
-                            f"该脚本通过命令执行: {command}"
-                        )
+                        chunks = []
+                        while True:
+                            part = f.read(1200)
+                            if not part:
+                                break
+                            chunks.append(part)
+                            if sum(len(x) for x in chunks) >= 8192:
+                                break
+                    # 分块判红线: 单次喂给引擎的文本必须短于 2048 超长哨兵,
+                    # 否则任何 >2048 字节的良性脚本都会被整块误杀且白名单救不了。
+                    for part in chunks:
+                        if part and _engine_is_redline(part):
+                            return (
+                                f"[TOCTOU 安全拦截] 脚本文件 {script_path} 的内容包含致命操作:\n"
+                                f"文件内容 (前 200 字符): {part[:200]}\n"
+                                f"该脚本通过命令执行: {command}"
+                            )
             except (OSError, PermissionError):
                 continue
     return None
@@ -439,6 +449,10 @@ def _guard_redline(ctx: ToolContext, command: str, state: GuardState) -> Any:
     使用 is_hard_redline: 仅文件系统/OS 级毁灭操作永不自动执行;
     SQL 破坏性操作 (DROP/DELETE/TRUNCATE) 不在此列, 走 step3/step4 的极端确认流程。
     """
+    from ..core.command_risk import is_benign_env_prefix
+    if is_benign_env_prefix(command):
+        # 归档 anomalies 已记录的良性 env 前缀误杀; 阶段 0.05 已跑全套 deny 判据。
+        return None
     from ..ext.security_gate import SecurityGate
     gate_verdict = SecurityGate(
         yolo=bool(getattr(ctx, "yolo", False)),
@@ -515,7 +529,8 @@ def _guard_whitelist(ctx: ToolContext, command: str, state: GuardState) -> Any:
     """阶段 2: 白名单检查 (Trae 模式: 用户同意后自动执行)。
 
     白名单优先级永远低于黑名单: 红线已在上游检查过, 能到这里说明不在红线中。
-    命中白名单且无高危模式 -> 返回 _ALLOW 直接放行 (跳过后续阶段)。
+    命中白名单且无高危模式 -> 返回 None 继续后续阶段 (不再 _ALLOW 短路, 否则
+    分类器/污点追踪/严格模式等 deny 型阶段会被整段跳过)。
     """
     wl_manager = _get_whitelist_manager()
     # 会话级 allowedTools (--allowedTools): 作为白名单的"额外加分", 优先级仍低于黑名单/红线。
@@ -536,7 +551,7 @@ def _guard_whitelist(ctx: ToolContext, command: str, state: GuardState) -> Any:
                     return f"[已拦截] 用户拒绝执行极高风险命令: {command}"
             else:
                 return f"[已拦截] 无确认通道, 极高风险命令无法自动执行: {command}"
-        return _ALLOW  # 白名单命中且无高危模式 → 放行
+        return None  # 白名单命中也不短路: 后续 deny 型阶段仍须执行
     return None
 
 
@@ -615,12 +630,14 @@ def _guard_multistage_confirm(ctx: ToolContext, command: str, state: GuardState)
 
 
 def _guard_safety_check(ctx: ToolContext, command: str, state: GuardState) -> Any:
-    """阶段 4: safety_check 流程 (kernel/safety_check 缺失或故障时 _ALLOW 短路)。"""
+    """阶段 4: safety_check 流程 (服务缺失时继续后续 deny 型阶段, 不再短路)。"""
     if ctx.kernel is None:
-        return _ALLOW
+        state.setdefault("safety_verdict", {})
+        return None
     svc = ctx.kernel.get("safety_check")
     if svc is None:
-        return _ALLOW
+        state.setdefault("safety_verdict", {})
+        return None
     try:
         verdict = svc.check(ctx, command)
     except Exception as exc:  # noqa: BLE001
@@ -1031,8 +1048,32 @@ def _guard_build_prescan(ctx: ToolContext, command: str, state: GuardState) -> A
 
 
 # 执行前护栏的完整阶段流水线 (按优先级排序; 编号见各阶段 docstring)
+def _guard_unified_risk(ctx: ToolContext, command: str, state: GuardState) -> Any:
+    """阶段 0.05: 统一风险评估 —— 按段判定 + 写法归一化 + 构建执行体展开。
+
+    补的是判定链的结构性短路: 白名单前缀不能再替复合命令的后续段做担保,
+    自定义包源不再依赖词序, Makefile 变量拆分 / include 与 -C 换目录不再让
+    预扫描落空, 包管理器配置文件 (.npmrc 等) 也进入判定面。
+    本阶段只收紧, 返回 None 时后续阶段照常执行。
+    """
+    try:
+        from ..core.command_risk import assess
+        finding = assess(command, getattr(ctx, "workspace", "") or "")
+    except Exception as exc:  # noqa: BLE001 - fail-closed, 不因评估故障静默放行
+        from ..core.security_utils import safe_exception_text
+        log.error("统一风险评估异常, fail-closed 拒绝: %s", exc)
+        return f"[已拦截] 统一风险评估不可用 (安全降级拒绝): {command}\n{safe_exception_text(exc)}"
+    if finding is None or finding.severity != "deny":
+        return None
+    ctx.safety_severity = "critical"
+    _emit_guard_security_event(command, "security.command.blocked", {
+        "reason": "unified_risk: " + finding.reason[:200], "severity": "critical"})
+    return finding.text(command)
+
+
 _GUARD_STAGES = (
     _guard_trust,               # 阶段 0   工作区信任
+    _guard_unified_risk,        # 阶段 0.05 统一风险评估 (接线到主路径)
     _guard_script_content,      # TOCTOU  脚本内容检查
     _guard_ast_scan,            # 阶段 0.5 AST 静态扫描
     _guard_script_isolation,    # 阶段 0.6 脚本隔离裁决
@@ -1197,11 +1238,16 @@ def run_shell(ctx: ToolContext, command: str, timeout: int = 0) -> str:
     if isolated is not None:
         return isolated  # type: ignore[no-any-return]  # 隔离路由返回 Any
     limit = timeout or ctx.config("tools.shell.timeout", 60)
+    # 降级部署 (无强隔离后端) 也必须脱敏子进程 env: 否则裸 Popen 会把
+    # 父进程凭据原样带给子进程, 与「子进程不持密钥」的宣称不符。
+    from ..core.security_utils import sanitize_env
+    child_env = sanitize_env()
     try:
         proc = subprocess.Popen(
             normalize_shell_command(command),
             shell=True,
             cwd=ctx.workspace,
+            env=child_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

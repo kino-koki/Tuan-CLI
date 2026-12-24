@@ -183,10 +183,25 @@ class WhitelistManager:
         安全约束: 黑名单/红线命令永远无法加入白名单。
         需要传入 is_redline 函数进行验证 (由调用方注入)。
         """
-        from ..ext.safety_engine import is_redline
+        from ..ext.safety_engine import is_redline, SafetyEngine
 
         if is_redline(command):
             log.warning("拒绝将红线命令加入白名单: %s", command)
+            return False
+        # 只查 is_redline 不够: 评分 critical / 效应层越界 / 自定义包源 /
+        # 安全配置写入等都可能被持久化成白名单并短路后续阶段。
+        try:
+            score = SafetyEngine().score({"command": command, "type": "shell"})
+            if isinstance(score, dict) and (score.get("block") or score.get("risk") == "critical"):
+                log.warning("拒绝将临界风险命令加入白名单: %s", command)
+                return False
+            from .command_risk import assess
+            finding = assess(command, "")
+            if finding is not None and finding.severity == "deny":
+                log.warning("拒绝将统一风险评估 deny 的命令加入白名单: %s", command)
+                return False
+        except Exception as exc:  # noqa: BLE001 - fail-closed: 判定不可用则拒绝加入
+            log.warning("白名单准入判定不可用, 拒绝加入: %s", exc)
             return False
 
         cmd_norm = command.strip().lower()

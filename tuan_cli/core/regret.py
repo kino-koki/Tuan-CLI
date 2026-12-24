@@ -295,6 +295,23 @@ class RegretPill:
             raise RegretError("超出保留窗口: %d 条之外已 evicted, 不可撤" % self.max_records)
         return chosen
 
+    def _valid_blob(self, digest: str, blob: Any) -> bool:
+        """前像 blob 必须位于自产 blobs 目录内, 且内容 sha256 与声明的 digest 一致。
+
+        journal 是工作区内可照明文文件, 不能信任其中的绝对路径: 否则一次
+        undo 就会把 /etc/shadow、~/.ssh/id_rsa 等复制进纳管根 (或反向覆盖)。
+        与 ledger._restore_one 的边界防护同口径。
+        """
+        try:
+            if not isinstance(blob, str) or not blob or not digest:
+                return False
+            p = Path(blob).resolve()
+            if not p.is_relative_to(self.blobs.resolve()) or not p.is_file():
+                return False
+            return _hash_file(p) == digest
+        except (OSError, ValueError, RegretError):
+            return False
+
     def _atomic_write(self, dest: Path, blob: str) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.parent / (".regret-" + uuid.uuid4().hex[:10])
@@ -335,8 +352,8 @@ class RegretPill:
                             changed.append(rel + " (删除新增)")
                         continue
                     blob = blobs.get(digest, "")
-                    if not blob or not Path(blob).is_file():
-                        skipped.append(rel + " (前像缺失, 标 non_undoable)")
+                    if not self._valid_blob(digest, blob):
+                        skipped.append(rel + " (前像 blob 越界或 digest 不自洽, 拒绝)")
                         continue
                     self._atomic_write(p, blob)
                     changed.append(rel)
@@ -358,14 +375,16 @@ class RegretPill:
             }
             self._append(audit)
             return {
-                "ok": True,
+                "ok": not bool(skipped),
                 "undone": len(chosen),
                 "changed": changed,
                 "skipped": skipped,
                 "irreversible": audit["externally_irreversible"],
                 "compensations": audit["compensations"],
-                "note": (_COMPENSATION_NOTE if audit["externally_irreversible"]
-                         else "本机文件系统副作用已还原; 逻辑状态与外部副作用不在范围内"),
+                "note": (("部分前像校验失败, 未全部还原: " + "; ".join(skipped[:3]))
+                         if skipped else
+                         (_COMPENSATION_NOTE if audit["externally_irreversible"]
+                          else "本机文件系统副作用已还原; 逻辑状态与外部副作用不在范围内")),
             }
 
     # -------------------------------------------------------------- 视图 / GC

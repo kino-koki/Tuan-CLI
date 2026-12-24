@@ -168,7 +168,9 @@ def _configured_provider_hosts() -> frozenset[str]:
         for dotted in ("model.base_url", "provider.base_url", "model.api_base",
                        "provider.api_base"):
             h = _normalize_host(cfg.get(dotted, ""))
-            if h:
+            # 用户可写配置里的 base_url 不能享有「供应商地址恒允许」待遇:
+            # 只接受同时也在 63 个 preset 生成清单中的主机 (防 provider 白名单污染)。
+            if h and _host_matches(h, provider_hosts()):
                 out.add(h)
     except Exception as exc:  # 宽异常兜底 (fail-closed): 配置读取失败不阻断, 也不放宽
         log.debug("配置 provider host 读取失败: %s", exc)
@@ -196,11 +198,20 @@ def _host_matches(host: str, patterns: frozenset[str]) -> bool:
 
 
 def _is_loopback(host: str) -> bool:
+    """仅真回环; 链路本地/未指定地址不再混入回环豁免 (169.254.169.254 是 IMDS)。"""
     try:
         ip = ipaddress.ip_address(host)
-        return bool(ip.is_loopback or ip.is_link_local or ip.is_unspecified)
+        return bool(ip.is_loopback)
     except ValueError:
         return host in ("localhost", "localhost.localdomain") or host.endswith(".localhost")
+
+
+def _is_link_local(host: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(host)
+        return bool(ip.is_link_local or ip.is_unspecified)
+    except ValueError:
+        return False
 
 
 # ------------------------------------------------------------------ 开关状态
@@ -319,7 +330,15 @@ def classify_host(host: Any) -> tuple[str, bool, str]:
     h = host.strip().lower().rstrip(".").strip("[]")
     if _is_loopback(h):
         _bump("allowed_local")
-        return "local", True, "回环/链路本地 (不是外部联网)"
+        return "local", True, "回环 (不是外部联网)"
+    if _is_link_local(h):
+        if _RUNTIME_ENABLED:
+            _bump("allowed_internet")
+            return "internet", True, "Internet 开关已开启 (链路本地)"
+        _bump("denied")
+        return "internet", False, "链路本地/云元数据地址不属于回环豁免: " + (
+            "Internet 未开启: 禁止对供应商以外的地址联网 "
+            "(用 `tuan Internet` 或 TUI /Internet 显式开启)")
     patterns = provider_hosts() | _configured_provider_hosts()
     if _host_matches(h, patterns):
         _bump("allowed_provider")
@@ -371,13 +390,21 @@ def check_connect(address: Any) -> tuple[bool, str]:
             if _is_loopback(host):
                 _bump("allowed_local")
                 return True, "回环 IP"
+            if _is_link_local(host):
+                if _RUNTIME_ENABLED:
+                    _bump("allowed_internet")
+                    return True, "Internet 开关已开启 (链路本地 IP)"
+                _bump("denied")
+                return False, "链路本地/云元数据 IP 不属于回环豁免, Internet 未开启"
             if _RUNTIME_ENABLED:
                 _bump("allowed_internet")
                 return True, "Internet 开关已开启 (IP 直连)"
             with _RESOLVED_LOCK:
                 now = time.time()
-                exp = _RESOLVED_IPS.get(host)
-                ok = exp is not None and exp > now
+                entry = _RESOLVED_IPS.get(host)
+                # (过期时间, 端口): 已批准域名的解析结果只能放行同一端口,
+                # 不再让该 IP 的任意端口在 TTL 内搭便车。
+                ok = bool(entry and entry[0] > now and int(_port or 0) == int(entry[1]))
             if ok:
                 _bump("allowed_provider")
                 return True, "已批准域名的近期解析结果"
@@ -456,7 +483,7 @@ def _remember_resolved(host: str, result: Any) -> None:
             return
         with _RESOLVED_LOCK:
             now = time.time()
-            for key in [k for k, v in _RESOLVED_IPS.items() if v <= now]:
+            for key in [k for k, v in _RESOLVED_IPS.items() if v[0] <= now]:
                 _RESOLVED_IPS.pop(key, None)
             if len(_RESOLVED_IPS) > _RESOLVED_MAX:
                 for k in list(_RESOLVED_IPS)[:_RESOLVED_MAX // 4]:
@@ -465,7 +492,8 @@ def _remember_resolved(host: str, result: Any) -> None:
             for item in result:
                 sa = item[4] if isinstance(item, (tuple, list)) and len(item) > 4 else None
                 if isinstance(sa, (tuple, list)) and sa and isinstance(sa[0], str):
-                    _RESOLVED_IPS[sa[0]] = exp
+                    port = sa[1] if len(sa) > 1 and isinstance(sa[1], int) else 0
+                    _RESOLVED_IPS[sa[0]] = (exp, port)
     except Exception as exc:  # 宽异常兜底 (fail-closed): 记账失败不阻断, 只会更严
         log.debug("resolved-ip 记账失败: %s", exc)
 
