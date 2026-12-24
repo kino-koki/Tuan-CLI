@@ -105,6 +105,18 @@ FILE_EXT_RE = re.compile(
     r"zip|gz|tar|png|jpg|conf)$")
 VAR_DEF_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[:+]?=\s*(.*)$")
 VAR_REF_RE = re.compile(r"\$[\(\{]([A-Za-z_][A-Za-z0-9_]*)[\)\}]")
+# 命令里出现解码器时, base64/hex blob 的真实内容必须进入判定面:
+# ``bash -c "$(echo <b64> | base64 -d)"`` 会让整段命令替换绕过文本判定。
+DECODER_RE = re.compile(
+    r"(?i)base64\s+(?:--decode|-d)|base64\.b64decode|openssl\s+base64\s+-d|"
+    r"xxd\s+-r|atob\s*\(|\bfromhex\s*\(|\bunhex\s*\(")
+B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
+# 解码产物必须像命令/主机/URL 才纳入, 避免把证书/图片等正常 blob 当载荷误杀。
+PAYLOADISH_RE = re.compile(
+    r"(?i)(?:[a-z0-9-]+\s+--|[a-z0-9.-]+\.(?:com|net|org|io|cn|ru|xyz|top)|"
+    r"https?://|(?:curl|wget|npm|pip|git|sh|bash|python|rm|chmod|chown|dd|make|"
+    r"nc|socat|openssl|eval|exec)\b)")
+
 OUTSIDE_ASK_RE = re.compile(
     r"(?i)(?:\bgit\s+clean\b|\brm\s+-[a-z]*r|\bchmod\s+-R|\bchown\s+-R|\bdd\s+if=)"
     r".{0,40}\s/(?:\s|$|etc|root|boot|dev|usr|home|var)")
@@ -123,6 +135,30 @@ def is_benign_env_prefix(command: str) -> bool:
             r"(?:/opt/|/usr/(?:local/)?lib[0-9A-Za-z_/]*|/lib[0-9A-Za-z_/]*|/usr/share/)[A-Za-z0-9_./:-]*", val):
         return False
     return True
+
+
+def decoded_payloads(command: str) -> list[str]:
+    """把命令里「解码器 + blob」的真实载荷解出来, 供按段判定与出网判定使用。
+
+    只处理含显式解码器的命令, 且解码结果必须含命令/主机/URL 特征; 证书、
+    图片等正常二进制 blob 解码后不可打印或不具特征, 不会误伤。
+    """
+    if not DECODER_RE.search(command):
+        return []
+    out: list[str] = []
+    for mm in B64_BLOB_RE.finditer(command):
+        raw = mm.group(0)
+        try:
+            import base64
+            text = base64.b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8")
+        except Exception:
+            continue
+        text = text.strip()
+        if 2 <= len(text) <= 2048 and all(ch.isprintable() or ch in "\n\t" for ch in text) \
+                and PAYLOADISH_RE.search(text):
+            if text not in out:
+                out.append(text)
+    return out
 
 
 def split_segments(command: str) -> list[str]:
@@ -505,12 +541,15 @@ def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
         internet_on = bool(net_gate.is_enabled())
     except Exception:
         internet_on = False
-    for h in registry_risk(cmd):
+    # 混淆展开: 解码出的真实载荷与命令文本合流后一起判定 (只收紧)。
+    decoded = decoded_payloads(cmd)
+    effective = cmd + (" " + " ".join(decoded) if decoded else "")
+    for h in registry_risk(effective):
         return RiskFinding("deny", f"检测到自定义包源 (供应链劫持/依赖混淆): {h}", cmd)
-    r = state_write_risk(cmd)
+    r = state_write_risk(effective)
     if r:
         return RiskFinding("deny", r + "; 安全开关的变更必须由明确授权通道完成", cmd)
-    r = egress_risk(cmd, internet_on)
+    r = egress_risk(effective, internet_on)
     if r:
         return RiskFinding("deny", r, cmd)
 
@@ -530,7 +569,7 @@ def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
             return RiskFinding("deny", why, seg)
         return None
 
-    for seg in split_segments(cmd):
+    for seg in split_segments(cmd) + decoded:
         r = egress_risk(seg, internet_on)
         if r:
             return RiskFinding("deny", r, seg)
