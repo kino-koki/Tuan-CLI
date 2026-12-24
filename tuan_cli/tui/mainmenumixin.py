@@ -23,6 +23,13 @@ class MainMenuMixin:
     """分模块一级菜单状态与渲染。宿主需提供 slash 面板同名字段 (_term_width /
     _clip_dw / _command_meta / _close_slash_menu / app 等), 缺失时安全降级。"""
 
+    # v66: 宿主提供的字段仅做类级**类型声明** (不带值 = 不创建运行期属性),
+    # 消除 "MainMenuMixin has no attribute ..." 的 8 项误报; 运行期仍由宿主
+    # 注入, _render_main_menu 的 try/except 照旧对缺失字段降级。
+    _term_width: Any
+    _clip_dw: Any
+    _close_slash_menu: Any
+
     # ------------------------------------------------------------ 状态初始化
     def _init_main_menu(self) -> None:
         self._mm_open: bool = False
@@ -57,11 +64,11 @@ class MainMenuMixin:
         sections: List[Tuple[int, str]] = []
         meta_getter = getattr(self, "_command_meta", None) or {}
         for mid in order:
-            cmds = groups.get(mid) or []
+            cmds = groups.get(str(mid or "")) or []
             if not cmds:
                 continue
-            title = titles.get(mid) or str(mid)
-            icon = icons.get(mid) or ""
+            title = titles.get(str(mid or "")) or str(mid)
+            icon = icons.get(str(mid or "")) or ""
             head = f"{icon} {title}" if icon else title
             label = f"{head} 〔{badge_key}〕" if badges.get(mid) and badge_key else head
             sections.append((len(items), str(label)))

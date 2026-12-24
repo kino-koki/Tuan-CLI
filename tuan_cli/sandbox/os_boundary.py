@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypedDict
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +59,20 @@ class BoundaryDecision:
                 "strong": self.strong, "applies": self.applies, "status": self.status,
                 "reason": self.reason, "required_layers": list(self.required_layers),
                 "config_error": self.config_error}
+
+
+class _CommonKwargs(TypedDict):
+    """decide() 里各分支共用的具名参数形状。
+
+    v65 类型债收口: 旧写法 ``common = {...}`` 被推断为 ``dict[str, object]``,
+    ``BoundaryDecision(**common, ...)`` 让 mypy 把每个具名参数都当成 object,
+    产生 15 项 arg-type 误报; TypedDict 展开后每个键保留精确类型, 运行期仍
+    是同一个 dict, 零行为变化。
+    """
+    mode: str
+    prefer: str
+    required_layers: List[str]
+    config_error: bool
 
 
 class OsBoundary:
@@ -119,8 +133,9 @@ class OsBoundary:
 
     def decide(self) -> BoundaryDecision:
         self.decisions += 1
-        common = {"mode": self.mode, "prefer": self.prefer,
-                  "required_layers": self._layers(), "config_error": self.config_error}
+        common: _CommonKwargs = {"mode": self.mode, "prefer": self.prefer,
+                                "required_layers": self._layers(),
+                                "config_error": self.config_error}
         if self.mode == "off":
             return BoundaryDecision(**common, status="off", applies=False,
                                     reason="显式关闭 OS 边界 (sandbox.os_boundary.mode=off)")

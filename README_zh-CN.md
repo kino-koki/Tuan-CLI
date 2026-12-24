@@ -456,3 +456,13 @@ python -m mypy tuan_cli                  # 类型门禁
 
 要点：工具返回 `str` 给模型；危险操作在 `run()` 内先走 `ctx.confirm` /
 `safety_engine` 判定（fail-closed）；写操作应登记快照账本以支持 `/undo`，shell 命令的文件面副作用由后悔药前像钩子覆盖（外部不可逆副作用除外）。
+
+**v66: 历史类型债第二轮真实收口, 不靠 ignore 铺过去。** 按 `(文件, 错误码)` 聚类的
+第二轮修复把同口径裸 `mypy tuan_cli` 从 343 项降到 **221 项** (-122), 单调基线显式
+推进到 221 且 0 新增, 全仓 ruff 保持 0 错误。每一处都是真实注解修复或真实运行时防御:
+同一变量先当修饰键名 (str) 后当虚拟键码 (int) 复用、`getattr(agent,"hybrid",None).events`
+在属性缺失时抛异常被外层吞掉、`vault.get()` 返回 `dict|None` 却直接索引, 以及
+`handlers` 注解声称每项都是 `NodeHandler` 而 `_llm` 槽实际存
+`(model,messages,stream,temperature)` 业务回调 (现用显式 `cast` 标注契约差异)。
+边界不变: 裸 `mypy tuan_cli` 仍判红 (221 项历史存量), 替换它的 final workflow 受
+`workflow` scope 限制待落地。

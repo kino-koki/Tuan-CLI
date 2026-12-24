@@ -391,8 +391,11 @@ class XTestInput:
     """ctypes XTest 真实注入（无第三方库），失败降级 xdotool。"""
     name = "xtest_ctypes"
     def __init__(self) -> None:
-        self._dpy = None
-        self._lib = None
+        # ctypes.CDLL 的属性是运行期动态解析的 (XTestFake* / XFetchName ...),
+        # mypy 无法静态验证; 用 Any 如实注解, 而不是靠 # type: ignore 铺过去。
+        self._dpy: Any = None
+        self._lib: Any = None
+        self._x11: Any = None
     def _open(self) -> bool:
         if self._dpy: return True
         p = _find_library_safe("Xtst")
@@ -503,7 +506,7 @@ def ax_tree() -> list[dict]:
     if api:
         try:
             desktop = api.Registry.getDesktop(0)
-            out = []
+            out: list[dict[str, Any]] = []
             def walk(node, depth=0):
                 if depth > 6 or len(out) > 200: return
                 try:
@@ -703,8 +706,8 @@ class X11NativeTree:
     name = "x11_native_tree"
     def __init__(self, max_depth: int = 5, max_nodes: int = 240) -> None:
         self.max_depth, self.max_nodes = max_depth, max_nodes
-        self._x11 = None
-        self._dpy = None
+        self._x11: Any = None
+        self._dpy: Any = None
 
     def _open(self) -> bool:
         if self._dpy: return True

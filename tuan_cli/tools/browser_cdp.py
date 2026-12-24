@@ -21,7 +21,7 @@ import struct
 import threading
 import time
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -166,7 +166,10 @@ class CdpClient:
                 r = self._pending.pop(mid)["result"]
                 if "error" in r:
                     raise RuntimeError(f"CDP {method} 错误: {r['error']}")
-                return r.get("result", {})
+                # v65: CDP 的 result 字段是动态 JSON, 显式校验形状再返回,
+                # 既不把 Any 冒充 Dict, 也防止畸形响应进入调用方。
+                result = r.get("result", {})
+                return result if isinstance(result, dict) else {}
             time.sleep(0.01)
         raise TimeoutError(f"CDP {method} 超时")
 
@@ -335,7 +338,8 @@ class BrowserController:
 
     def list_tabs(self) -> List[Dict[str, Any]]:
         r = self.cdp.call("Target.getTargets", {})
-        return r.get("targetInfos", [])
+        infos = r.get("targetInfos", [])
+        return infos if isinstance(infos, list) else []
 
     def close(self) -> None:
         self.cdp.close()
@@ -359,7 +363,8 @@ def _discover_ws_url(port: int = 9222) -> Optional[str]:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version",
                                     timeout=2) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-            return data.get("webSocketDebuggerUrl")
+            ws = data.get("webSocketDebuggerUrl")
+            return ws if isinstance(ws, str) else None
     except Exception:  # noqa: BLE001
         return None
 
@@ -372,7 +377,9 @@ class BrowserCdpPlugin(Plugin):
 
     def activate(self, kernel: Kernel) -> None:
         registry = kernel.require("tool_registry")
-        specs = [
+        # v65: 各 handler 签名不同 (部分带 **kw), 不注解时 mypy 把 join 退化成
+        # "function" 而报 arg-type; 显式 Callable[..., str] 如实描述工具契约。
+        specs: List[tuple[str, Callable[..., str], str, Dict[str, str]]] = [
             ("browser_cdp_connect", self._connect, "连接 Chrome/Chromium CDP 端点。",
              {"ws_url": "CDP WebSocket URL (可选, 默认自动发现 9222 端口)", "port": "调试端口"}),
             ("browser_cdp_navigate", self._navigate, "导航到 URL。", {"url": "目标 URL"}),
@@ -404,7 +411,8 @@ class BrowserCdpPlugin(Plugin):
                                    "browser_cdp_text", "browser_cdp_tabs"),
             ))
 
-    def _controller(self, ctx: ToolContext, ws_url: str = "", port: str = "9222"):
+    def _controller(self, ctx: ToolContext, ws_url: str = "",
+                    port: str = "9222") -> BrowserController:
         import os
         url = ws_url or os.environ.get("TUAN_CDP_WS", "")
         if not url:

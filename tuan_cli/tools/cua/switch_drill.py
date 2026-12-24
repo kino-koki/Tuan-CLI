@@ -27,7 +27,15 @@ from . import diag
 GOOD = "这是纯白色背景上的一个蓝色方形。"
 NO_IMG = "我看不到图片，只能处理文字，无法描述图像内容。"
 
+class _DrillHTTPServer(ThreadingHTTPServer):
+    """演练端点服务: replies / requests 显式声明, 不再动态挂到基类实例。"""
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self.replies: list[str] = []
+        self.requests: list[dict[str, Any]] = []
+
 class _Handler(BaseHTTPRequestHandler):
+    server: _DrillHTTPServer  # v66: 覆盖基类 BaseServer 标注, 消除 7 项 attr-defined
     def log_message(self, *a): pass
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
@@ -43,7 +51,7 @@ class _Handler(BaseHTTPRequestHandler):
 class _Endpoint:
     def __init__(self, label: str, *replies):
         self.label = label
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self.httpd = _DrillHTTPServer(("127.0.0.1", 0), _Handler)
         self.httpd.replies = list(replies) or [GOOD]
         self.httpd.requests = []
         self.t = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -51,7 +59,7 @@ class _Endpoint:
     def base_url(self): return f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"
     @property
     def calls(self): return len(self.httpd.requests)
-    def start(self): self.t.start(); return self
+    def start(self) -> "_Endpoint": self.t.start(); return self
     def stop(self):
         self.httpd.shutdown(); self.httpd.server_close(); self.t.join(timeout=2)
 
@@ -197,7 +205,10 @@ class SwitchDrill:
             rep.numbered_command_routed = any(
                 t.get("cmd") == "click 550 320" and t.get("ok") for t in trace)
             rep.all_ok = rep.all_ok and rep.numbered_command_routed
-            rep.audit_events = len(getattr(agent, "hybrid", None).events)
+            # v66: hybrid 缺失时旧写法会 AttributeError 被外层吞掉,
+            # 改成如实记 0, 不伪造也不崩演练。
+            _hybrid = getattr(agent, "hybrid", None)
+            rep.audit_events = len(getattr(_hybrid, "events", []))
             rep.elapsed_ms = (time.monotonic() - t0) * 1000
             return rep
         finally:

@@ -93,13 +93,13 @@ def suite_vault() -> dict[str, Any]:
     up = o.vault.add("调研材料", "行业调研 2026", origin="upload", tags=("调研",))
     gen = o.vault.add("市场规划", "安全闸门与资料空间", origin="generated", tags=("规划",))
     p, f = _case(p, f, d, up["ok"] and gen["ok"], "add_upload_generated")
-    p, f = _case(p, f, d, o.vault.get(up["doc_id"])["title"] == "调研材料", "get")
+    p, f = _case(p, f, d, (o.vault.get(up["doc_id"]) or {})["title"] == "调研材料", "get")
     p, f = _case(p, f, d, len(o.vault.list()) == 2, "list")
     p, f = _case(p, f, d, len(o.vault.list(origin="generated")) == 1, "filter_origin")
     p, f = _case(p, f, d, o.vault.search("安全闸门")[0]["id"] == gen["doc_id"], "search")
     p, f = _case(p, f, d, o.vault.search("不存在") == [], "search_empty")
     o.vault.tag(up["doc_id"], ("补充",))
-    p, f = _case(p, f, d, "补充" in o.vault.get(up["doc_id"])["tags"], "tag")
+    p, f = _case(p, f, d, "补充" in (o.vault.get(up["doc_id"]) or {}).get("tags", []), "tag")
     sh = o.vault.share([up["doc_id"], gen["doc_id"]], by="human")
     p, f = _case(p, f, d, sh["ok"] and len(sh["manifest"]) == 2, "share")
     p, f = _case(p, f, d, len(o.vault.shares()) == 1, "shares_recorded")
@@ -185,7 +185,7 @@ def suite_cocreate_text() -> dict[str, Any]:
     p, f = _case(p, f, d, "+改成二B" in s["preview"] or "改成二B" in s["preview"],
                  "diff_preview", s["preview"][:200])
     c = o.cocreate.confirm(s["patch_id"], by="human")
-    p, f = _case(p, f, d, c.get("ok") and c["version"] == 2, "confirm_new_version", c)
+    p, f = _case(p, f, d, bool(c.get("ok")) and c["version"] == 2, "confirm_new_version", c)
     p, f = _case(p, f, d, len(o.cocreate.versions("plan.md")) == 2, "version_history")
     rb = o.cocreate.rollback("plan.md")
     p, f = _case(p, f, d, rb["ok"] and rb["rolled_back_to"] == 1, "rollback", rb)
@@ -211,7 +211,7 @@ def suite_cocreate_office() -> dict[str, Any]:
     p, f = _case(p, f, d, "-基础方案" in v["preview"] or "基础方案" in v["preview"],
                  "preview_diff", v["preview"][:200])
     c = o.cocreate.confirm(v["patch_id"], by="human")
-    p, f = _case(p, f, d, c.get("ok") and c["regions"] == 2, "office_confirm", c)
+    p, f = _case(p, f, d, bool(c.get("ok")) and c["regions"] == 2, "office_confirm", c)
     p, f = _case(p, f, d, c.get("id_stable") is True, "id_stable_after_write", c)
     p, f = _case(p, f, d, os.path.isfile(c.get("dest", "")) if c.get("ok") else False,
                  "product_copy_written", c)
@@ -324,7 +324,10 @@ def suite_mode_wiring() -> dict[str, Any]:
     p, f = _case(p, f, d, "不合并成一个漂亮数字" in mstat["note"], "honest_tool_status")
     # 四个既有 team_* 工具经桥落到 SpaceDB
     from tuan_cli.tools import team_tool as T
-    ctx = SimpleNamespace(kernel=k)
+    from typing import cast
+    # v66: handler 只用到 ctx.kernel, 测试桩用 SimpleNamespace 做鸭子类型;
+    # cast 表达该契约, 运行期不做任何转换。
+    ctx = cast("Any", SimpleNamespace(kernel=k))
     n = T._team_share_note_handler(ctx, key="design:api", note="v1", sender="xq")
     p, f = _case(p, f, d, "v1" in n or "已共享" in n, "team_share_note", n)
     r = T._team_share_note_handler(ctx, key="design:api", note="v2", sender="w1")

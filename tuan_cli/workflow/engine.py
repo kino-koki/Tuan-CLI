@@ -133,6 +133,13 @@ class WorkflowEngine:
     未注册的节点类型走 `default_handler`（若提供），否则抛错。
     """
 
+    # v66: build_runtime_engine() 注入的运行时扩展槽。类级注解**不创建运行期
+    # 属性**, 只把「这些名字由后端注入」写进类型契约, 消除 7 项 attr-defined。
+    _llm_ref: Any
+    db_backend: Any
+    _loop: Any
+    _chatflow_registry: Any
+
     def __init__(
         self,
         handlers: Optional[Dict[str, NodeHandler]] = None,

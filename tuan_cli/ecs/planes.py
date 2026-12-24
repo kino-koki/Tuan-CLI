@@ -25,7 +25,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable, Optional
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,7 @@ try:
 except Exception:                                   # pragma: no cover
     _HAS_REPO = False
 
+_is_hard_redline: Optional[Callable[[str], bool]]
 try:
     from tuan_cli.ext.security_gate import is_hard_redline as _is_hard_redline
 except Exception:                                   # pragma: no cover
@@ -95,7 +96,9 @@ class CapabilityBroker:
             want = hmac.new(self._secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
             if not hmac.compare_digest(mac, want):
                 return False
-            return json.loads(payload).get("s") == self.session
+            # v65: json.loads 返回 Any, 显式校验形状后再取会话字段, 不把 Any 冒充 bool
+            data = json.loads(payload)
+            return isinstance(data, dict) and data.get("s") == self.session
         except Exception:
             return False
 
@@ -109,8 +112,19 @@ _REWRITE_RULES = ("delete_to_trash", "write_with_backup", "force_with_lease",
 
 def _fallback_analyze(command: str, cwd: str | None = None) -> Any:
     """仓库 effects.parse 不可用时的最小等价实现(仅 selftest 用)。"""
-    class _S: pass
-    s = _S(); s.effects = []; s.opaque = False; s.unparsed = False; s.notes = []
+    # v65: 旧写法 ``class _S: pass`` 再动态挂属性, mypy 只能看到 "_S has no
+    # attribute ..." 10 项; 改成显式字段声明, 运行期形状逐字不变。
+    class _S:
+        effects: list[Any]
+        opaque: bool
+        unparsed: bool
+        notes: list[Any]
+        def __init__(self) -> None:
+            self.effects = []
+            self.opaque = False
+            self.unparsed = False
+            self.notes = []
+    s = _S()
     try:
         argv = shlex.split(command)
     except ValueError:

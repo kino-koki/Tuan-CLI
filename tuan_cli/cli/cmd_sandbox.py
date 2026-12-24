@@ -495,8 +495,13 @@ def _sandbox_kernel(args: Any) -> int:
         detail = f"  [dim]{l.get('detail', '')}[/dim]" if l.get("detail") else ""
         console.print(f"  {mark} {l['layer']:<20} {l['name']}{detail}")
     console.print("\n  [bold]逐层自检[/bold]")
-    confirmed = (hc.get("evidence") or {}).get("confirmed", []) or hc.get("confirmed", [])
-    console.print(f"    已证实: {', '.join(confirmed) if confirmed else '[dim]无[/dim]'}")
+    # v65: hc 是 healthcheck 结果与本地字典的联合, 推断值类型为 Any|object;
+    # 显式校验列表形状再拼接, 不靠 # type: ignore 铺过去。
+    evidence = hc.get("evidence")
+    evidence = evidence if isinstance(evidence, dict) else {}
+    confirmed = evidence.get("confirmed", []) or hc.get("confirmed", [])
+    confirmed = list(confirmed) if isinstance(confirmed, (list, tuple)) else []
+    console.print(f"    已证实: {', '.join(str(x) for x in confirmed) if confirmed else '[dim]无[/dim]'}")
     console.print(f"    结论: {'[green]内核强制生效[/green]' if hc.get('available') else '[red]未生效 (fail-closed)[/red]'}")
     console.print("\n[dim]说明: enforced 只在 guard entry 于沙箱内实测每层后给出; "
                   "拿不到的原语如实标注, 不会宣称可用[/dim]")
@@ -601,6 +606,9 @@ def _sandbox_fused(args: Any) -> int:
     fpolicy = FusedPolicy.from_config(raw, resource=mgr.policy.get("resource", {}))
     kernel = FusedKernel(caps)
     ws = os.getcwd()
+    # v65: 两个分支的 dict join 若不注解会退化为 dict[str, object], 使下面
+    # 10 处 p[...] / ev[...] / arch.get(...) 全成误报。显式 Any 描摹动态 JSON 形状。
+    data: dict[str, Any]
     try:
         plan = kernel.compile(fpolicy, ["/bin/true"], ws)
         ex = kernel.execute(["/bin/true"], ws, fpolicy, timeout=20.0)
@@ -623,6 +631,9 @@ def _sandbox_fused(args: Any) -> int:
         console.print(f"[red]{data['error']}[/red]")
         return 2
     p = data["plan"]
+    if not isinstance(p, dict):
+        console.print("[red]融合计划不可用 (plan 编译为 None), 无法展示细节[/red]")
+        return 2
     console.print(f"  有效 FS 模式: {p['effective_fs_mode']}  "
                   f"网络: {p['network_posture']}  审批: {p['permission_decision']}")
     console.print(f"  必需自检层 ({len(p['required_layers'])}): "
@@ -772,6 +783,9 @@ def asdict_safe(obj: Any) -> dict[str, Any]:
     """dataclass → dict, 非 dataclass 时返回空字典 (CLI 展示用, 不抛异常)。"""
     try:
         import dataclasses
-        return dataclasses.asdict(obj) if dataclasses.is_dataclass(obj) else {}
+        # v65: is_dataclass(cls) 对类对象同样为真, 但 asdict 只接受实例;
+        # 显式排除 type, 避免把类对象交给 asdict 抛 TypeError 后被吞成 {}。
+        return dataclasses.asdict(obj) if (dataclasses.is_dataclass(obj)
+                                           and not isinstance(obj, type)) else {}
     except Exception:  # noqa: BLE001
         return {}

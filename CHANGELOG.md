@@ -13,6 +13,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 历史类型债第二轮真实收口 (v66)
+
+不靠 `# type: ignore` 铺过去, 也不放宽任何门禁; 按 `(文件, 错误码)` 聚合定位后
+逐个改真实注解 / 真实运行时防御, 基线显式 `--update` 锁到新低点防止回退:
+
+- 同口径 `mypy tuan_cli` (mypy 2.5.0, 排除 `tuan_cli/resources/`) **343 → 221**
+  (-122 项); `bench/mypy-baseline.json` 由 271 推进到 **221**,
+  `mypy_gate.py --check` **0 新增**; 全仓 `ruff` 0 错误。
+- 消除的**真实隐患** (不只是类型粉饰):
+  - `tools/computer_use.py`: 同一变量 `m` 先当修饰键名 (str) 后当虚拟键码 (int)
+    复用 → 显式 `list[int]` + 改名; `pyperclip.paste()` 返回 Any → 显式收窄 str;
+    `ctypes.windll` / `WINFUNCTYPE` 平台专属名用 `getattr` 取真值 (Windows 语义不变,
+    Linux 回落 CFUNCTYPE 且被 `IS_WINDOWS` 守卫挡住不会执行);
+  - `tools/cua/switch_drill.py`: HTTPServer 上动态挂 `requests` / `replies` →
+    显式 `_DrillHTTPServer` 子类声明; `getattr(agent,"hybrid",None).events` 在
+    hybrid 缺失时会 AttributeError 被外层吞掉 → 如实记 0;
+    `_Endpoint.start()` 补返回注解;
+  - `tuan_cli/workflow/backends.py`: `handlers` 注解是
+    `Dict[str, NodeHandler]` 但 `_llm` 槽实际存业务回调
+    `(model,messages,stream,temperature)`, 用 `cast` 显式标注这处真实契约差异;
+    `WorkflowEngine` 加类级注解声明 4 个运行时注入扩展槽 (不创建运行期属性);
+  - `office/selftest.py`: `vault.get()` 返回 `dict|None` 却直接索引 → `or {}` 降级;
+    `_case` 的 bool 参数显式 `bool()` 收窄;
+  - `tui/mainmenumixin.py`: mixin 宿主字段用类级注解声明 (不产生运行期属性),
+    `groups.get(mid)` 的 `Any|None` 键显式 `str(mid or "")`;
+  - `tools/cua/adaptive_smoke.py`: 测试桩 `_Cfg` 对齐真实 Config 的
+    `vision_probe_rounds` 字段 (`probe_stability` 用 getattr 读取), 不再靠动态挂属性。
+- **诚实边界不变**: 裸 `python -m mypy tuan_cli` 在 mypy 2.5.0 下仍有 **221 项**
+  历史存量错误, 云端 `Type check (mypy)` 步骤仍会判红; 替换它的 final workflow
+  受 `workflow` scope 限制尚未落地云端, 权威补丁保留在 `scripts/fixes/`。
+  本轮是「持续压降存量」, 不是「全量归零」。
+
 
 ### 新增 · 云端 CI 长期红项的根因收口 (v64)
 

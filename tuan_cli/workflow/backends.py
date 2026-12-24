@@ -93,12 +93,16 @@ class PyCodeExecutor:
 
 
 def _default_agent(agent_id: str, inputs: Dict[str, Any], stream: bool = False,
-                   llm_fn: Optional[Callable] = None) -> Dict[str, Any]:
+                   llm_fn: Optional[Callable[..., Any]] = None) -> Dict[str, Any]:
     """agent 节点默认实现：LLM 驱动子智能体 (agent_id 作为系统角色提示)。"""
     if llm_fn is None:
         from . import build_default_engine
         eng = build_default_engine()
-        llm_fn = eng.handlers["_llm"]
+        # v66: handlers 注解是 Dict[str, NodeHandler] (node,state,engine)->dict,
+        # 但 "_llm" 槽实际存的是业务回调 (model,messages,stream,temperature)。
+        # 用 cast 显式标注这处真实契约差异, 而不是假装类型一致或放宽全局注解。
+        from typing import cast as _cast
+        llm_fn = _cast(Callable[..., Any], eng.handlers["_llm"])
     context = json.dumps(inputs, ensure_ascii=False, default=str)
     messages = [{"role": "system", "content": f"你是子智能体 {agent_id}，根据输入完成任务。"},
                 {"role": "user", "content": f"任务输入: {context}"}]

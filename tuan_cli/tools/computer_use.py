@@ -26,7 +26,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -36,11 +36,17 @@ log = logging.getLogger(__name__)
 
 IS_WINDOWS = platform.system() == "Windows"
 
+# v66: ctypes.windll / WINFUNCTYPE 只在 Windows 构建中存在, Linux 下 mypy 报
+# "Module has no attribute ..." 6 项。用 getattr 取真值 (Windows 语义逐字不变),
+# 非 Windows 回落 CFUNCTYPE; 所有调用点都在 IS_WINDOWS 守卫内, 不会执行回落路径。
+_WIN_DLL_LOADER: Any = getattr(ctypes, "windll", None)
+_WINFUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+
 # ---------------------------------------------------------------- Windows API
 
 if IS_WINDOWS:
-    user32 = ctypes.windll.user32
-    kernel32 = ctypes.windll.kernel32
+    user32 = _WIN_DLL_LOADER.user32
+    kernel32 = _WIN_DLL_LOADER.kernel32
 
     # 设置参数类型 (避免 32/64 位指针截断问题)
     kernel32.GlobalAlloc.restype = ctypes.c_void_p
@@ -243,15 +249,18 @@ def press_key(key: str, modifiers: Optional[list[str]] = None) -> str:
     if vk is None:
         return f"[错误] 未知按键: {key}"
 
-    mod_keys = []
+    # v66: 旧写法 mod_keys=[] 无注解, 且同一变量名 m 先当 str (修饰键名)
+    # 后当 int (虚拟键码) 复用, mypy 推断冲突; 显式 list[int] + 改名,
+    # 运行期行为逐字不变。
+    mod_keys: list[int] = []
     if modifiers:
-        for m in modifiers:
-            if m.lower() in key_map:
-                mod_keys.append(key_map[m.lower()])
+        for mod_name in modifiers:
+            if mod_name.lower() in key_map:
+                mod_keys.append(key_map[mod_name.lower()])
 
     # 按下修饰键
-    for m in mod_keys:
-        _keybd_event(m, 0)
+    for mod_vk in mod_keys:
+        _keybd_event(mod_vk, 0)
     time.sleep(0.05)
     # 按下主键
     _keybd_event(vk, 0)
@@ -260,8 +269,8 @@ def press_key(key: str, modifiers: Optional[list[str]] = None) -> str:
     _keybd_event(vk, 2)
     time.sleep(0.05)
     # 松开修饰键
-    for m in reversed(mod_keys):
-        _keybd_event(m, 2)
+    for mod_vk in reversed(mod_keys):
+        _keybd_event(mod_vk, 2)
 
     return f"已按下 {key}" + (f" (组合: {'+'.join(modifiers)})" if modifiers else "")
 
@@ -308,7 +317,7 @@ def list_windows() -> str:
     try:
         results: list[str] = []
 
-        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        @_WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         def enum_callback(hwnd, lparam):
             if not user32.IsWindowVisible(hwnd):
                 return True
@@ -339,7 +348,7 @@ def activate_window(title: str) -> str:
     try:
         found = []
 
-        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        @_WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         def enum_callback(hwnd, lparam):
             if not user32.IsWindowVisible(hwnd):
                 return True
@@ -369,7 +378,8 @@ def get_clipboard() -> str:
     if not IS_WINDOWS:
         try:
             import pyperclip
-            return pyperclip.paste()
+            # v66: 第三方 paste() 无类型标注 (Any), 显式收窄并保证返回 str
+            return str(pyperclip.paste())
         except ImportError:
             return "[错误] 需要 pyperclip"
     try:
@@ -442,7 +452,7 @@ def _find_window_handle(title: Optional[str] = None):
         if title.lower() in buf.value.lower():
             hwnds.append(h)
         return True
-    CB = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    CB = _WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
     user32.EnumWindows(CB(_enum), 0)
     return hwnds[0] if hwnds else 0
 
@@ -608,7 +618,9 @@ def scroll_line_down(x: Optional[int] = None, y: Optional[int] = None) -> str:
 
 # 工具注册
 
-_TOOL_SPECS = [
+# v66: 各 handler 签名不同, 不注解时 mypy 把 join 退化成 "function"
+# 而报 handler arg-type; 显式 Callable[..., str] 如实描述工具契约。
+_TOOL_SPECS: List[tuple[str, Callable[..., str], str, Dict[str, str]]] = [
     ("cua_move_mouse", move_mouse, "移动鼠标到指定坐标。",
      {"x": "X 坐标", "y": "Y 坐标"}),
     ("cua_click", click, "点击鼠标 (左/右/中, 可选双击)。",

@@ -106,3 +106,16 @@ scripts/fixes/ci-final.yml        终态一致性同款
   全仓 ruff 0 错误。裸 `mypy tuan_cli` 仍红, final workflow 待 `workflow` scope。
 
 详见 `CHANGELOG.md` v64 条目。
+
+## v66 后续: 历史类型债第二轮真实收口
+
+同口径裸 `mypy tuan_cli` (mypy 2.5.0) **343 → 221** (-122 项), 单调基线显式
+`--update` 推进到 221 防止回退, `mypy_gate.py --check` 0 新增, 全仓 ruff 0 错误。
+修法按 `(文件, 错误码)` 聚类逐项改真实注解 / 真实运行时防御, 不使用
+`# type: ignore` 批量掩盖: `computer_use` 的变量复用与平台专属 ctypes 名字、
+`switch_drill` 的 HTTPServer 动态属性与 hybrid None 防御、`workflow/backends` 的
+`_llm` 回调契约差异 (显式 `cast`) 与引擎扩展槽类级声明、`office/selftest` 的
+None 索引降级、`mainmenumixin` 的 mixin 宿主字段声明、测试桩 `_Cfg` 字段对齐。
+**边界不变**: 裸 `mypy tuan_cli` 仍判红 (221 项历史存量), 云端
+`Type check (mypy)` 仍红, final workflow 受 `workflow` scope 限制待落地。
+详见 `CHANGELOG.md` v66 条目。

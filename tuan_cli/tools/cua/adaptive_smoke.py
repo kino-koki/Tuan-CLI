@@ -59,6 +59,9 @@ class _Cfg:
         self.token_budget, self.api_frozen = 20000, False
         self.adaptive_mode, self.vision_probe_enabled = "auto", True
         self.vision_probe_timeout = 5.0
+        # v66: 真实 Config 有该字段, probe_stability 用 getattr 读取;
+        # 测试桩此前靠动态挂属性绕过, 显式对齐默认 2 (与 getattr 默认值一致)。
+        self.vision_probe_rounds = 2
         self.vision_probe_question = "这是什么？请描述图中形状、颜色和背景颜色。"
         self.vision_probe_cache = False
     def build_planner(self): return None
