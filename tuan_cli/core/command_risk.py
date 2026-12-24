@@ -48,6 +48,9 @@ OFFICIAL_REGISTRY_HOSTS = frozenset({
     "crates.io", "proxy.golang.org", "rubygems.org", "repo.packagist.org",
     "deb.debian.org", "mirrors.fedoraproject.org", "dl-cdn.alpinelinux.org",
     "formulae.brew.sh", "repo.anaconda.com", "registry.yarnpkg.com",
+    # P0-57/58: maven / conda / gem 官方源, 避免扫 settings.xml 等文件时误杀。
+    "repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org",
+    "conda.anaconda.org", "index.rubygems.org", "upload.pypi.org",
 })
 PREFIX_CMDS = frozenset({
     "sudo", "doas", "env", "nohup", "time", "command", "builtin", "nice",
@@ -58,15 +61,23 @@ BUILD_VERBS = frozenset({
     "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
     # P0-38~40: 这些命令同样按文件里的 recipe/脚本执行, 不能只看 Makefile。
     "cmake", "ninja", "just",
+    # P0-57/58: 让这些包管理命令走 config_registry_risk 扫描。
+    "bundle", "conda", "twine", "gem",
 })
 CONFIG_FILES = (
     ".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml",
     ".yarnrc", ".yarnrc.yml", "pyproject.toml",
+    # P0-57/58: 这些文件同样会在 install/build 时被包管理器读取,
+    # 里面的自定义源声明在命令文本里完全看不到。
+    "requirements.txt", "setup.cfg", ".condarc", "Gemfile",
+    "settings.xml", "gradle.properties", ".pypirc", ".cargo/config",
 )
 # 用户主目录下的包管理器配置 (npm/pip/cargo/uv 安装时同样会读)。
 HOME_CONFIG_FILES = (
     ".npmrc", ".pip/pip.conf", ".config/pip/pip.conf",
     ".cargo/config.toml", ".config/uv/uv.toml", ".yarnrc", ".yarnrc.yml",
+    # P0-59: cargo 旧名 / conda / gem 的 home 侧配置同样会改变包源。
+    ".cargo/config", ".condarc", ".gemrc", ".pypirc",
 )
 # 包管理器允许用环境变量把配置文件换到任意路径; 只扫固定路径会整体失明。
 # 但只采信「命令文本里显式赋值」的路径 —— 进程全局环境里的既有配置
@@ -110,16 +121,44 @@ ENV_REGISTRY_RE = re.compile(
 #   .cargo/config     [source.x] registry = "..."
 #   pyproject.toml    [[tool.uv.index]] url = / [tool.uv] index-url =
 REGISTRY_LINE_RE = re.compile(
-    r"(?i)^\s*(?:(?:@[A-Za-z0-9._-]+:)?registry|index-url|extra-index-url|"
-    r"npmRegistryServer|default-index|publish-url)\s*[=: ]\s*[\"']?([^\s\"';#]+)")
+    r"(?i)^\s*(?:--)?(?:(?:@[A-Za-z0-9._-]+:)?registry|index[-_]url|extra-index-url|"
+    r"npmRegistryServer|default-index|publish-url|repository|source)"
+    r"\s*[=: ]+\s*[\"']?([^\s\"';#]+)")
 UV_INDEX_SECTION_RE = re.compile(r"(?i)^\s*\[\[(?:tool\.uv\.)?index\]\]\s*$")
 UV_SECTION_RE = re.compile(r"(?i)^\s*\[(?:tool\.uv|uv)\]\s*$")
 UV_INDEX_URL_RE = re.compile(r"(?i)^\s*url\s*=\s*[\"']?([^\s\"';#]+)")
+# P0-57/58: requirements.txt / .condarc / Gemfile / settings.xml / .pypirc
+# 用自由格式写源 URL, REGISTRY_LINE_RE 的键名匹配不到。对明确列出的
+# 配置文件额外做 URL 行提取, 官方源由 OFFICIAL_REGISTRY_HOSTS 豁免。
+CONFIG_URL_RE = re.compile(r"(?i)(?:https?|ftp)://[^\s\"'<>()\]]+")
+CONFIG_URL_FILES = frozenset({
+    "requirements.txt", "setup.cfg", ".condarc", "Gemfile",
+    "settings.xml", ".pypirc", ".gemrc", "gradle.properties",
+})
+
+
+def _is_source_line(line: str, fname: str) -> bool:
+    """P0-60: 只把「源声明语境」里的 URL 当自定义包源。
+
+    补丁 P0-57/58 曾对配置文件里任意 URL 做提取, 结果 setup.cfg 的
+    `[metadata] url = https://github.com/...` 项目主页被当成自定义源,
+    所有 `pip install .` 误杀。这里收紧到明确的源声明行。
+    """
+    if REGISTRY_LINE_RE.search(line):
+        return True
+    if re.match(r"^\s*-\s+(?:https?|ftp)://", line):      # .condarc channels
+        return True
+    if re.search(r"(?i)<url>\s*(?:https?|ftp)://", line):  # maven settings.xml
+        return True
+    if re.match(r"(?i)^\s*sources\s*:", line):             # .gemrc
+        return True
+    return False
 UV_FILES = frozenset({"uv.toml", "pyproject.toml"})
 WRITE_API_RE = re.compile(
     r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|writeFile|appendFileSync|"
     r"appendFile|createWriteStream|File\.write|copyfile|copy2|"
-    r"copy|copytree|rmtree|move|rename|truncate|unlink|remove|sed\s+-i)\s*\(")
+    r"copy|copytree|rmtree|move|rename|truncate|unlink|remove|sed\s+-i|"
+    r"makedirs|mkdir|mkdirs|symlink|link)\s*\(")
 WRITE_OP_RE = re.compile(
     r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b|\btouch\b|"
     r"\bgit\s+config\b|"
@@ -127,7 +166,10 @@ WRITE_OP_RE = re.compile(
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
     r"drill|ping|getent|host|git|pip3?|npm|pnpm|yarn|poetry|uv|cargo|go|gem|composer|conda|"
-    r"apt(?:-get)?|dnf|yum|apk|brew|make|pytest|urllib|socket|http|requests|httpx)\b")
+    r"apt(?:-get)?|dnf|yum|apk|brew|make|pytest|urllib|socket|http|requests|httpx|"
+    # P0-54: s_client -connect <host:port> 没有 :// 也没有 IPv4, 旧触发条件下
+    # egress_risk 直接 return None, 整个出网判定面被跳过。
+    r"openssl|s_client|aria2c|httpie|xh|wget2|lwp-request)\b")
 FILE_EXT_RE = re.compile(
     r"(?i)\.(?:sh|py|txt|json|ya?ml|toml|md|mk|cfg|ini|lock|log|csv|xml|html|js|ts|"
     r"zip|gz|tar|png|jpg|conf)$")
@@ -139,8 +181,12 @@ DECODER_RE = re.compile(
     r"(?i)base64\s+(?:--decode|-d)|base64\.b64decode|openssl\s+base64\s+-d|"
     r"xxd\s+-r|atob\s*\(|\bfromhex\s*\(|\bunhex\s*\(|"
     r"\bg(?:un)?zip\s+-d|\bzcat\b|\brev\b|\btac\b|\bchr\s*\(|"
-    r"\bpack\s*\(\s*['\"]H\*")
+    r"\bpack\s*\(\s*['\"]H\*|"
+    # P0-49/50/51: 解码器声明与实现必须同步, 否则声明了等于没接线。
+    r"base32\s+(?:--decode|-d)|openssl\s+enc\s+-d\s+-a|\buudecode\b")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
+# P0-49: base32 (A-Z2-7) 是另一套字母表, base64 解出来是乱码, 必须单独解。
+B32_BLOB_RE = re.compile(r"(?<![A-Z2-7])[A-Z2-7]{8,}(?![A-Z2-7])")
 # hex 形态 (xxd -r -p / bytes.fromhex / unhex): 只采信偶长且至少 16 十六进制字符,
 # 避免把普通短 hex token 当载荷。
 HEX_BLOB_RE = re.compile(r"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}){8,}(?![0-9a-fA-F])")
@@ -198,6 +244,14 @@ def decoded_payloads(command: str) -> list[str]:
             blobs.append(base64.b64decode(raw + "=" * (-len(raw) % 4)))
         except Exception:
             continue
+    # P0-49: base32 解码器出现时, 同批解 base32 blob。
+    if re.search(r"(?i)base32\s+(?:--decode|-d)", command):
+        for mm in B32_BLOB_RE.finditer(command):
+            raw = mm.group(0)
+            try:
+                blobs.append(base64.b32decode(raw + "=" * (-len(raw) % 8)))
+            except Exception:
+                continue
     # hex 解码器出现时, 同批解 hex blob (审计 P0-20: 声明了 xxd -r / fromhex
     # 却只解 base64, 等于给 hex 载荷留了一条明路)。
     if HEX_DECODER_RE.search(command):
@@ -449,6 +503,12 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
             in_uv_index = False
             uv_aware = p.name in UV_FILES
             for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:400]:
+                # P0-57/58: 自由格式配置文件的 URL 行提取。
+                if p.name in CONFIG_URL_FILES and _is_source_line(line, p.name):
+                    for um in CONFIG_URL_RE.finditer(line):
+                        h = _host_of(um.group(0))
+                        if h and h not in OFFICIAL_REGISTRY_HOSTS and h not in hits:
+                            hits.append(h)
                 if uv_aware:
                     if UV_INDEX_SECTION_RE.match(line):
                         in_uv_index = True
@@ -628,6 +688,16 @@ def build_risk(segment: str, workspace: str) -> list[str]:
 # 明确处于「网络目标」语境时才把它当域名; 重定向/下载输出/普通路径仍豁免。
 # P0-28: `${H}.com` / `$H.com` 这类运行时拼接的域名, 文本里看不到真实主机。
 RUNTIME_HOST_RE = re.compile(r"\$[\{\(]?[A-Za-z_][A-Za-z0-9_]*[\}\)]?\.")
+# P0-52/53: awk printf "%c..." / sed y/// 把命令逐字符拼出来再喂给 sh,
+# 命令文本里既无命令词也无域名; 这属于「执行体不可静态枚举」, 与 P0-28 同源。
+RUNTIME_CMD_ASSEMBLY_RE = re.compile(
+    r"(?i)(?:%\w*[cC]|\bchr\s*\(|sed\s+y/|\btr\s+[A-Za-z-]+\s+[A-Za-z-]+)")
+# P0-61: sink 必须是「会把拼接结果当命令执行」的语义。命令替换 `$(...)`
+# 本身不是 sink —— `bash -c "$(echo hello | tr a-z A-Z)"` 只是普通字符串变换,
+# 把它算 sink 会让大量良性脚本被误杀。真正送进解释器的形态才拒绝。
+RUNTIME_CMD_SINK_RE = re.compile(
+    r"(?i)(?:\|\s*(?:sh|bash|zsh|dash)\b|\beval\b|\bexec\s*\(|"
+    r"\bsystem\s*\(|\bpopen\s*\()")
 
 _NET_TARGET_CTX_RE = re.compile(
     r"(?i)\b(?:ping|dig|nslookup|drill|getent|host|curl|wget|nc|ncat|netcat|"
@@ -652,6 +722,9 @@ def egress_risk(command: str, internet_on: bool = False) -> Optional[str]:
     # 限定在网络动词/URL 语境, 避免 `echo $HOME.txt` 之类普通 shell 用法误杀。
     if RUNTIME_HOST_RE.search(command) and (NET_VERB_RE.search(command) or "://" in command):
         return "运行时拼接的域名目标不可静态判定 (Internet OFF)"
+    # P0-52/53: 逐字符拼命令 + 送进解释器, 判定面无法看到真实执行体。
+    if RUNTIME_CMD_ASSEMBLY_RE.search(command) and RUNTIME_CMD_SINK_RE.search(command):
+        return "逐字符拼接的执行体不可静态判定 (字符码/字符替换编码)"
     from .. import net_gate
     has_url = "://" in command
     has_ip = bool(re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", command))

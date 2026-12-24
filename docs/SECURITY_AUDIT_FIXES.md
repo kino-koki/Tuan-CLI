@@ -262,9 +262,33 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **如实标注的非问题**：`dd of <path> if=...` 不是合法 dd 语法（`of=` 才有效），属无效载荷；`npm run --prefix <空目录>` / `curl $(echo ZXZpbC5jb20=)` 同理；`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。第十二轮 `classify` 的 15 条远端副作用写法变体**零漏标**（第十一轮补丁生效）。
 
+## 第十三轮完善（13 类问题批量收口）
+
+两组批量探测（56 + 35 条载荷），确认 **13 个独立问题（P0-49 ~ P0-61）**，其中 2 个是本轮补丁自身引入的误杀。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-49 | `base32 -d` 编码载荷全模式放行 | `B32_BLOB_RE` + `base64.b32decode`，`DECODER_RE` 加 base32 |
+| P0-50 | `openssl enc -d -a` 声明未接线 | `DECODER_RE` 补齐，B64 blob 合流 |
+| P0-51 | `uudecode` 声明未接线 | `DECODER_RE` 补齐（真实多行 uuencode 格式仍是边界） |
+| P0-52 | `awk 'BEGIN{printf "%c%c%c%c",99,...}' \| sh` 逐字符拼命令 | `RUNTIME_CMD_ASSEMBLY_RE` + 执行 sink 判定 |
+| P0-53 | `sed y/.../` 字符替换编码送入解释器 | 同上 |
+| P0-54 | `openssl s_client -connect evil.example:443` 整条跳进出网判定面 | `NET_VERB_RE` 补 openssl/s_client/aria2c 等 |
+| P0-55 | `os.makedirs('/home/box/.tuan/evil')` 写状态目录 | `WRITE_API_RE` 补 makedirs/mkdir/symlink/link |
+| P0-56 | `pnpm/yarn/uv publish`、`gem push` 漏标 EXTERNALLY_IRREVERSIBLE | `_IRREVERSIBLE` 补其它发布器 |
+| P0-57 | `requirements.txt` 的 `--index-url` 不扫，`pip install -r` 读攻击者源 | `CONFIG_FILES` 补 8 类文件、`BUILD_VERBS` 补 bundle/conda/twine/gem |
+| P0-58 | `setup.cfg`/`.condarc`/`Gemfile`/`settings.xml`/`.pypirc` 自定义源不扫 | `CONFIG_URL_RE` + `_is_source_line` 源声明语境提取；官方源补 6 个 |
+| P0-59 | home 侧 `~/.cargo/config`、`~/.condarc`、`~/.gemrc` 不扫 | `HOME_CONFIG_FILES` 补齐 |
+| P0-60 | **补丁自身误杀**：`setup.cfg` 项目主页 `url = https://github.com/...` 被当自定义源，`pip install .` 全误杀 | URL 提取限定为源声明行（键名 / YAML 列表 / `<url>` / `sources:`） |
+| P0-61 | **补丁自身误杀**：`bash -c "$(echo hello \| tr a-z A-Z)"` 被算成拼接执行体 | sink 去掉 `$(`/反引号，只保留 `\| sh`/`eval`/`exec(`/`system(`/`popen(` |
+
+**P0-60 / P0-61 是这轮最该记的部分**：为覆盖新形态而扩大的判定面，立刻反噬到正常用法，靠良性基线回归在推送前抓到。这与第十一轮 `WRITE_OP_RE` 前缀丢失是同一类纪律问题——每轮必须「先跑既有回归，再收紧」。
+
+**如实标注的非问题**：`bash -c "$(echo pbyq | sed y/...)"`（输出 `curl` 无参数，无 sink，不可执行）；`npm pack` / `docker tag` / `git tag -d` / `helm repo add` 是本地操作，不该标 EXTERNALLY_IRREVERSIBLE；`gradle.properties` 的 proxyHost 形态不是包源 URL，仍属边界；`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。白名单准入复用 `assess`，本轮 4 个新形态自动拒绝（验证项，非独立问题）。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**209 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**244 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。
