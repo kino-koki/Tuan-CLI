@@ -221,6 +221,15 @@ def state_write_risk(command: str, workspace: str) -> Optional[str]:
         return "写入 TUAN_HOME 指向的配置目录"
     if re.search(r"(?i)[\w./-]*tuan[_-]?home[\w./-]*/config\.ya?ml", command):
         return "写入自定义 tuan 配置目录"
+    # 路径拼接/引号拼接: '.tuan','config.yaml' 或 os.path.join(home,'.tuan',...)
+    # 这类写法不产生连续的 ".tuan/" 字面量, 但同样落到受保护目录。
+    low = command.lower()
+    has_state_token = bool(re.search(
+        r"(?i)(?:\.tuan|config\.ya?ml|journal\.jsonl|internet\.json)", command))
+    has_home_hint = bool(re.search(
+        r"(?i)(?:/home/box|\$home|\$\{home\}|tuan_home|userprofile|home_dir)", command))
+    if has_state_token and (has_home_hint or ".tuan" in low):
+        return "写入受保护状态目录 (路径拼接形态)"
     return None
 
 
@@ -270,6 +279,19 @@ def makefile_recipes(p: Path, depth: int = 0) -> list[str]:
     if depth < 3:
         for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
             inc = _VAR_REF_RE.sub(lambda x: variables.get(x.group(1), x.group(0)), mm.group(1))
+            # $(shell cat <file>) 形式: 读无害小文本拿到实际 include 路径。
+            sh = re.search(r"\$\(\s*shell\s+(?:cat|head)\s+([\w./~-]+)\s*\)", inc)
+            if sh:
+                fp = Path(sh.group(1)).expanduser()
+                if not fp.is_absolute():
+                    fp = p.parent / fp
+                try:
+                    if fp.is_file() and fp.stat().st_size <= 64 * 1024:
+                        inc = fp.read_text(encoding="utf-8", errors="replace").strip()
+                    else:
+                        continue
+                except OSError:
+                    continue
             if "$" in inc:
                 continue  # 含无法解析的变量时 fail-closed: 由 recipes 层兜底
             for tok in inc.split():
@@ -306,6 +328,21 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
     i = 0
     while i < len(args):
         a = args[i]
+        if a.startswith("--include-dir=") or (a.startswith("-I") and len(a) > 2):
+            d = Path((a.split("=", 1)[1] if "=" in a else a[2:])).expanduser()
+            if not d.is_absolute():
+                d = root / d
+            try:
+                if d.is_dir():
+                    for q in sorted(d.iterdir()):
+                        if (q.is_file() and not q.is_symlink()
+                                and (q.name in ("Makefile", "makefile", "GNUmakefile")
+                                     or q.suffix == ".mk")):
+                            files.append(q)
+            except OSError:
+                pass
+            i += 1
+            continue
         if a in ("-I", "--include-dir") and i + 1 < len(args):
             d = Path(args[i + 1]).expanduser()
             if not d.is_absolute():
@@ -594,15 +631,21 @@ def _ref_path_tokens(command: str) -> list[str]:
     return [x for x in out if x and not (x in seen or seen.add(x))]
 
 
-def indirect_file_risk(command: str, workspace: str) -> Optional[str]:
+def indirect_file_risk(command: str, workspace: str, depth: int = 0,
+                       seen: Optional[set[str]] = None) -> Optional[str]:
     """引用文件内容 (URL/命令文本/配置声明) 必须过与命令行同一套判据。
 
     `curl -K cfg`、`wget -i urls`、`source script.sh`、`BASH_ENV=... sh -c`、
     `npm --userconfig` 等形式在命令行上没有任何外部主机名, 只有把被引用
-    文件的内容当展开片段判定才能堵住。只读小文本、非符号链接、排除系统
-    目录, 避免误伤。
+    文件的内容当展开片段判定才能堵住。只读小文本、排除系统目录, 避免误伤。
+
+    递归 (depth<=2): 引用文件内容里还可以再引用文件、再放编码载荷或状态
+    写入, 用同一套判据继续判; seen 集合防自引用环。
     """
+    if depth > 2:
+        return None
     root = Path(workspace or os.getcwd()).resolve()
+    seen = seen if seen is not None else set()
     for raw in _ref_path_tokens(command):
         if raw.startswith(_REF_SKIP_PREFIX):
             continue
@@ -610,9 +653,19 @@ def indirect_file_risk(command: str, workspace: str) -> Optional[str]:
             p = Path(raw).expanduser()
             if not p.is_absolute():
                 p = root / p
-            if not p.is_file() or p.is_symlink() or p.stat().st_size > 64 * 1024:
+            # 符号链接: 解析后按同一规则判, 但排除指向系统目录的链接
+            # (防借 symlink 读 /etc 等敏感文件); 不直接跳过, 否则引用
+            # 文件判定可被一个 ln -s 轻易绕过。
+            target = p.resolve() if p.is_symlink() else p
+            key = str(target)
+            if key in seen:
                 continue
-            text = p.read_text(encoding="utf-8", errors="replace")[:8192]
+            seen.add(key)
+            if str(target).startswith(_REF_SKIP_PREFIX):
+                continue
+            if not target.is_file() or target.stat().st_size > 64 * 1024:
+                continue
+            text = target.read_text(encoding="utf-8", errors="replace")[:8192]
         except (OSError, ValueError):
             continue
         if not text.strip():
@@ -627,10 +680,20 @@ def indirect_file_risk(command: str, workspace: str) -> Optional[str]:
             h = host_of(mm.group(1))
             if h and h not in OFFICIAL_REGISTRY_HOSTS:
                 return f"引用文件内容含自定义包源配置: {h} (来自 {raw})"
+        r = state_write_risk(text, workspace)
+        if r:
+            return f"引用文件内容涉及受保护状态写入 ({r}, 来自 {raw})"
         for sub in segments(text):
             r = deny_judges(sub, workspace)
             if r:
                 return f"引用文件内容命中安全红线 ({r}): {sub[:100]}"
+        # 内容里再放编码载荷 / 再引用其它文件: 递归同一套判据
+        r = encoded_payload_risk(text, workspace, depth + 1)
+        if r:
+            return f"引用文件内容 {r} (来自 {raw})"
+        r = indirect_file_risk(text, workspace, depth + 1, seen)
+        if r:
+            return r
     return None
 
 
@@ -682,22 +745,28 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
                     d = Path(raw).expanduser()
                     cur_ws = str((d if d.is_absolute() else Path(cur_ws) / d).resolve())
                 continue
-            r = egress_risk(seg)
-            if r:
-                return r, cur_ws
-            r = indirect_file_risk(seg, cur_ws)
-            if r:
-                return r, cur_ws
-            r = encoded_payload_risk(seg, cur_ws, depth)
-            if r:
-                return r, cur_ws
-            for h in registry_risk(seg):
-                return f"自定义包源 (供应链劫持): {h}", cur_ws
-            for h in build_risk(seg, cur_ws, extra):
-                return f"构建/配置执行体命中安全红线: {h}", cur_ws
-            r = deny_judges(seg, cur_ws)
-            if r:
-                return r, cur_ws
+            # 段内变量展开: `M=/tmp/evil; make -C $M` 之类, 判据必须
+            # 看到展开后的值, 否则目录跟踪与执行体读取都会用错目标。
+            expanded = re.sub(
+                r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?",
+                lambda x: variables.get(x.group(1), x.group(0)), seg)
+            for cand in (seg, expanded) if expanded != seg else (seg,):
+                r = egress_risk(cand)
+                if r:
+                    return r, cur_ws
+                r = indirect_file_risk(cand, cur_ws, depth)
+                if r:
+                    return r, cur_ws
+                r = encoded_payload_risk(cand, cur_ws, depth)
+                if r:
+                    return r, cur_ws
+                for h in registry_risk(cand):
+                    return f"自定义包源 (供应链劫持): {h}", cur_ws
+                for h in build_risk(cand, cur_ws, extra):
+                    return f"构建/配置执行体命中安全红线: {h}", cur_ws
+                r = deny_judges(cand, cur_ws)
+                if r:
+                    return r, cur_ws
         return None, cur_ws
 
     reason, _ = _walk(cmd, ws, {}, 0)
