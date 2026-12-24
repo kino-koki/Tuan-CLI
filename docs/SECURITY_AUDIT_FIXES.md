@@ -11,14 +11,34 @@
   短路；TOCTOU 脚本检查改分块（解除 >2048 字节良性脚本误杀）；降级裸 Popen
   补 `sanitize_env()`；解除良性 env 前缀硬误杀。
 - `net_gate.py`：链路本地/未指定地址不再当回环；用户配置 `base_url` 只在
-  同时属于 preset 清单时才进 provider 白名单；`_RESOLVED_IPS` 记端口。
+  同时属于 preset 清单时才进 provider 白名单；`_RESOLVED_IPS` 记
+  `(过期时间, 端口, 来源域名)`，端口未知时只允许 80/443/8443 且来源域名仍被允许。
 - `core/regret.py`：undo 前校验 blob 路径与 digest 自洽，`ok`/`note` 如实反映跳过。
 - `core/whitelist.py`：`add()` 增补评分、效应层、统一风险评估的准入判定。
 
+## 二次完善（对抗性复核后）
+
+- 修复补丁自身引入的**功能回归**：`getaddrinfo` 返回的 sockaddr port 常为 0，
+  单纯「严格匹配端口」会误伤正常的 `connect(IP, 443)` 供应商调用。改为三元组
+  `(exp, port, hostname)`：端口已知严格匹配；端口未知时限定供应商常规端口并复核
+  来源域名，`P1` 的 :22 / :6379 端口复用仍被拒。
+- 补齐 **home 侧包管理器配置**：`config_registry_risk` 同时扫工作区与
+  `~/.npmrc` / `~/.pip/pip.conf` / `~/.cargo/config.toml` 等；`state_write_risk`
+  阻止模型输出一行重定向改写这些安全配置。
+- `makefile_recipes` 的 `include` 递归深度 3 → 8 并加 visited 去重；
+  `WRITE_API_RE` 补 `copy`/`copytree`/`rmtree`/`sed -i` 等形态。
+- 类型注解 `dict[str, tuple[float, int, str]]` 与 `_configured_provider_hosts`
+  的 docstring 对齐真实语义，消除「注释说可采信、实现只采信 preset 交集」的口径漂移。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**34 passed**（主路径拦截、良性基线、
-  判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒）。
+- `tests/test_security_audit_hardening.py`：**46 passed**（主路径拦截、良性基线、
+  判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
+  12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
+  逃逸、解析 IP 端口策略、官方源豁免）。
+- 既有安全相关测试：`test_internet_gate` / `test_regret_pill` /
+  `test_security_setup` / `test_parser` / `test_safe_dispatch_contract`
+  共 **94 passed**，补丁未破坏既有契约。
 - 20 条权威载荷双模式复测：原 12 条 `BOTH_ALLOW` 全部转为 `BLOCKED`；
   收敛为 18 `BLOCKED` + 2 `YOLO_ONLY`（两条均为无恶意执行体的良性/前缀命令）。
   有确认通道时 12/12 良性基线零拦截。

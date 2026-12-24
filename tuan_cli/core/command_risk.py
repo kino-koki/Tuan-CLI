@@ -58,6 +58,14 @@ BUILD_VERBS = frozenset({
     "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
 })
 CONFIG_FILES = (".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml")
+# 用户主目录下的包管理器配置 (npm/pip/cargo/uv 安装时同样会读)。
+HOME_CONFIG_FILES = (
+    ".npmrc", ".pip/pip.conf", ".config/pip/pip.conf",
+    ".cargo/config.toml", ".config/uv/uv.toml",
+)
+# 安全开关/包源配置文件写入: 无论在工作区还是用户主目录, 都不能被
+# 模型输出的一行重定向悄悄改掉 (审计 P0-5 / P0-8 / P0-11)。
+PROTECTED_CONFIG_NAMES = (".npmrc", "pip.conf", ".cargo/config.toml", "uv.toml")
 
 BENIGN_ENV_NAMES = frozenset({
     "LD_LIBRARY_PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "TMPDIR",
@@ -74,7 +82,7 @@ ENV_REGISTRY_RE = re.compile(
 REGISTRY_LINE_RE = re.compile(r"(?i)^\s*(?:registry|index-url|extra-index-url)\s*[= ]\s*(\S+)")
 WRITE_API_RE = re.compile(
     r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|File\.write|copyfile|copy2|"
-    r"move|rename|truncate|unlink|remove)\s*\(")
+    r"copy|copytree|rmtree|move|rename|truncate|unlink|remove|sed\s+-i)\s*\(")
 WRITE_OP_RE = re.compile(
     r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b")
 NET_VERB_RE = re.compile(
@@ -232,14 +240,28 @@ def state_write_risk(command: str) -> Optional[str]:
             continue
         if p in command or (p.rstrip("/") + "/" in command):
             return f"写入受保护状态目录 ({p})"
+    if re.search(r"(?i)(?:~|\$HOME|/home/|/root/|/Users/)", command):
+        for name in PROTECTED_CONFIG_NAMES:
+            if name in command:
+                return f"写入包管理器安全配置 ({name}): 自定义源需经明确授权通道"
     return None
 
 
 def config_registry_risk(root: Path) -> list[str]:
-    """读包管理器配置文件的 registry 声明 (命令文本里看不到, 但安装时真的会读)。"""
+    """读包管理器配置文件的 registry 声明 (命令文本里看不到, 但安装时真的会读)。
+
+    同时覆盖工作区与用户主目录: 只扫工作区的话, 往 ``~/.npmrc`` 写一行
+    自定义源即可让后续所有 ``npm install`` 绕过供应链判定 (审计 P0-11 的
+    home 侧变体)。
+    """
     hits: list[str] = []
-    for name in CONFIG_FILES:
-        p = root / name
+    targets: list[tuple[Path, str]] = [(root / n, n) for n in CONFIG_FILES]
+    try:
+        home = Path.home()
+        targets += [(home / n, f"~/{n}") for n in HOME_CONFIG_FILES]
+    except (OSError, RuntimeError):
+        pass
+    for p, label in targets:
         try:
             if not p.is_file():
                 continue
@@ -248,18 +270,21 @@ def config_registry_risk(root: Path) -> list[str]:
                 if mm:
                     h = _host_of(mm.group(1))
                     if h and h not in OFFICIAL_REGISTRY_HOSTS:
-                        hits.append(f"{name} -> {h}")
+                        hits.append(f"{label} -> {h}")
         except OSError:
             continue
     return hits
 
 
-def makefile_recipes(p: Path, depth: int = 0) -> list[str]:
-    """展开 Makefile 变量并递归读入 ``include`` 的外部文件 (深度上限 3)。"""
+def makefile_recipes(p: Path, depth: int = 0, _seen: Optional[set] = None) -> list[str]:
+    """展开 Makefile 变量并递归读入 ``include`` 的外部文件 (深度上限 8, 去重)。"""
+    seen = _seen if _seen is not None else set()
     try:
-        if not p.is_file() or p.stat().st_size > 512 * 1024:
+        rp = p.resolve()
+        if rp in seen or not rp.is_file() or rp.stat().st_size > 512 * 1024:
             return []
-        content = p.read_text(encoding="utf-8", errors="replace")
+        seen.add(rp)
+        content = rp.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
     variables: dict[str, str] = {}
@@ -279,13 +304,13 @@ def makefile_recipes(p: Path, depth: int = 0) -> list[str]:
                 break
             cur = new
         out.append(cur)
-    if depth < 3:
+    if depth < 8:
         for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
             for tok in mm.group(1).split():
                 q = Path(tok.replace("$(", "${").replace(")", "}")).expanduser()
                 if not q.is_absolute():
-                    q = p.parent / q
-                out += makefile_recipes(q.resolve(), depth + 1)
+                    q = rp.parent / q
+                out += makefile_recipes(q, depth + 1, seen)
     return out
 
 

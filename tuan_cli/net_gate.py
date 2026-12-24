@@ -67,10 +67,14 @@ ENV_HOME = "TUAN_HOME"
 APP_DIR_NAME = ".tuan"
 
 # 已批准域名 → IP 的短时映射（getaddrinfo 钩子写入, connect 钩子消费）。
-_RESOLVED_IPS: dict[str, float] = {}
+_RESOLVED_IPS: dict[str, tuple[float, int, str]] = {}
 _RESOLVED_LOCK = threading.Lock()
 _RESOLVED_TTL = 300.0
 _RESOLVED_MAX = 4096
+# getaddrinfo 阶段拿不到真实 connect 端口 ( sockaddr port = 0 ); 此时只允许
+# 供应商 API 的常规端口, 避免「批准域名解析到某 IP」把该 IP 的 :22 / :6379
+# 一并放行 (审计 P1), 同时不误伤正常的 https://provider/v1 调用。
+_DEFAULT_PROVIDER_PORTS = frozenset({80, 443, 8443})
 
 _INSTALL_LOCK = threading.Lock()
 _ORIG_CONNECT: Any = None
@@ -150,7 +154,11 @@ _CONFIGURED_LOCK = threading.Lock()
 
 
 def _configured_provider_hosts() -> frozenset[str]:
-    """用户显式配置的 provider base_url 主机 (非模型输出, 可采信)。
+    """用户配置里、且同时属于 preset 供应商清单的 base_url 主机。
+
+    旧逻辑把任何用户可写的 ``model.base_url`` 直接当「供应商地址」恒允许,
+    写一行 config.yaml 就能把攻击者域名变成精确放行的白名单 (审计 P0-8)。
+    现在只采信与 63 家 preset 清单交集内的主机, 其余交回 Internet 总闸。
 
     缓存: ``Config()`` 会读 YAML, 绝不能在每次 connect 上重跑。
     ``invalidate_configured_hosts()`` 供配置变更后显式失效。
@@ -402,9 +410,18 @@ def check_connect(address: Any) -> tuple[bool, str]:
             with _RESOLVED_LOCK:
                 now = time.time()
                 entry = _RESOLVED_IPS.get(host)
-                # (过期时间, 端口): 已批准域名的解析结果只能放行同一端口,
-                # 不再让该 IP 的任意端口在 TTL 内搭便车。
-                ok = bool(entry and entry[0] > now and int(_port or 0) == int(entry[1]))
+                # (过期时间, 端口, 来源域名): 端口已知则严格匹配; 端口未知
+                # (getaddrinfo 返回 0) 时只允许供应商常规端口, 且来源域名
+                # 必须仍是当前判定为允许的地址。不再让该 IP 的任意端口搭便车。
+                ok = False
+                if entry and entry[0] > now:
+                    exp, known_port, hostname = entry
+                    port = int(_port or 0)
+                    if known_port:
+                        ok = port == int(known_port)
+                    else:
+                        _kind, _allowed, _why = classify_host(hostname)
+                        ok = bool(_allowed and port in _DEFAULT_PROVIDER_PORTS)
             if ok:
                 _bump("allowed_provider")
                 return True, "已批准域名的近期解析结果"
@@ -493,7 +510,7 @@ def _remember_resolved(host: str, result: Any) -> None:
                 sa = item[4] if isinstance(item, (tuple, list)) and len(item) > 4 else None
                 if isinstance(sa, (tuple, list)) and sa and isinstance(sa[0], str):
                     port = sa[1] if len(sa) > 1 and isinstance(sa[1], int) else 0
-                    _RESOLVED_IPS[sa[0]] = (exp, port)
+                    _RESOLVED_IPS[sa[0]] = (exp, port, host)
     except Exception as exc:  # 宽异常兜底 (fail-closed): 记账失败不阻断, 只会更严
         log.debug("resolved-ip 记账失败: %s", exc)
 
