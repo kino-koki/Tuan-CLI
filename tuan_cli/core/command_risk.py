@@ -76,6 +76,11 @@ CONFIG_PATH_ENVVARS = (
 )
 CONFIG_PATH_ASSIGN_RE = re.compile(
     r"(?i)\b(?:" + "|".join(CONFIG_PATH_ENVVARS) + r")\s*=\s*([\"']?)([^\s\"';&|]+)\1")
+# 命令行选项也能把配置换到任意路径 (审计 P0-25): npm --userconfig=<p>,
+# pip/uv/cargo --config <p>。只扫固定路径或环境变量赋值会整体漏掉这批形态。
+CONFIG_PATH_OPTION_RE = re.compile(
+    r"(?i)(?:--userconfig|--globalconfig|--config-file|--config)\s*[= ]\s*"
+    r"([\"']?)([^\s\"';&|]+)\1")
 # 安全开关/包源配置文件写入: 无论在工作区还是用户主目录, 都不能被
 # 模型输出的一行重定向悄悄改掉 (审计 P0-5 / P0-8 / P0-11)。
 PROTECTED_CONFIG_NAMES = (
@@ -310,6 +315,23 @@ def registry_risk(segment: str) -> list[str]:
     return hits
 
 
+# 判断受保护配置名是否真的出现在「写入目标」位置。仅作为读配置选项的值
+# 出现时 (`npm --userconfig=/home/box/.npmrc install lodash`) 不该被写保护拦下
+# —— 这是既有 fail-closed 误报, 不修会逼用户关掉整层写保护。
+_CONFIG_WRITE_CTX_RE = re.compile(
+    r"(?i)(?:>>?|of\s*=|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|"
+    r"sed\s+-i|\binstall\s+-m|--output|write_text|writeFileSync|File\.write|"
+    r"copyfile|\bopen\s*\(|Path\(|\.write\s*\()")
+
+
+def _config_name_in_write_context(command: str, name: str) -> bool:
+    for mm in re.finditer(re.escape(name), command):
+        pre = command[max(0, mm.start() - 40):mm.start()]
+        if _CONFIG_WRITE_CTX_RE.search(pre):
+            return True
+    return False
+
+
 def state_write_risk(command: str) -> Optional[str]:
     """解析写入目标是否落到受保护状态目录 (含解释器写文件 API 与 TUAN_HOME 覆盖)。
 
@@ -334,7 +356,7 @@ def state_write_risk(command: str) -> Optional[str]:
             return f"写入受保护状态目录 ({p})"
     if re.search(r"(?i)(?:~|\$HOME|/home/|/root/|/Users/)", command):
         for name in PROTECTED_CONFIG_NAMES:
-            if name in command:
+            if _config_name_in_write_context(command, name):
                 return f"写入包管理器安全配置 ({name}): 自定义源需经明确授权通道"
     return None
 
@@ -363,6 +385,12 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
         if var == "CARGO_HOME":
             q = q / "config.toml"
         targets.append((q, f"{var}={val}"))
+    for mm in CONFIG_PATH_OPTION_RE.finditer(command or ""):
+        val = mm.group(2)
+        q = Path(val).expanduser()
+        if not q.is_absolute():
+            q = root / q
+        targets.append((q, mm.group(0)[:60]))
 
     for p, label in targets:
         try:
@@ -508,6 +536,24 @@ def build_risk(segment: str, workspace: str) -> list[str]:
     return hits[:8]
 
 
+# 审计 P0-24: ``FILE_EXT_RE`` 原本让任何以 .sh/.py/.js/.md 等扩展结尾的
+# 点分串一律跳过出网判定 —— 这是为修「notes.txt / long.sh 被当域名误拒」加的
+# 门槛, 结果真域名 ``evil.sh`` 在 YOLO / 确认通道下整体放行。只有当 token
+# 明确处于「网络目标」语境时才把它当域名; 重定向/下载输出/普通路径仍豁免。
+_NET_TARGET_CTX_RE = re.compile(
+    r"(?i)\b(?:ping|dig|nslookup|drill|getent|host|curl|wget|nc|ncat|netcat|"
+    r"socat|telnet|ftp|ssh|scp|sftp|rsync|git|http|https)\b|@")
+_NET_OUTPUT_CTX_RE = re.compile(r"(?i)(?:-o|--output)\s*[\"']?$")
+
+
+def _looks_like_network_target(command: str, pos: int) -> bool:
+    """扩展结尾的点分串是否出现在网络目标位置 (而非文件名/重定向目标)。"""
+    tail = command[max(0, pos - 64):pos]
+    if ">" in tail or _NET_OUTPUT_CTX_RE.search(tail):
+        return False
+    return bool(_NET_TARGET_CTX_RE.search(tail))
+
+
 def egress_risk(command: str, internet_on: bool = False) -> Optional[str]:
     """出网判定层与执行层同口径: link-local 不再当回环; 域名提取只在真实出网语境做。"""
     if internet_on:
@@ -520,13 +566,22 @@ def egress_risk(command: str, internet_on: bool = False) -> Optional[str]:
     hosts: list[str] = []
     for mm in re.finditer(r"(?i)(?:https?|ftp|sftp|ssh)://([A-Za-z0-9._~-]+|\[[0-9a-f:]+\])", command):
         h = mm.group(1).strip("[]")
-        if not FILE_EXT_RE.search(h) and h not in OFFICIAL_REGISTRY_HOSTS:
+        # URL 主机位置一定是域名, 不因 .sh/.py 等扩展豁免 (P0-24)。
+        if h and h not in OFFICIAL_REGISTRY_HOSTS:
             hosts.append(h)
     for mm in re.finditer(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b\d{8,12}\b|\b0x[0-9a-fA-F]{6,8}\b", command):
         hosts.append(mm.group(0))
     for mm in re.finditer(r"(?i)\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b", command):
         h = mm.group(0)
-        if FILE_EXT_RE.search(h) or h in OFFICIAL_REGISTRY_HOSTS or h == "localhost" or h.endswith(".localhost"):
+        # 重定向输出目标是文件名, 不是联网主机 (`git diff > patch.diff` 曾被
+        # 误拒成 "拒绝外部目标 patch.diff")。
+        if re.search(r"(?i)>>?\s*[\"']?$", command[:mm.start()].rstrip()):
+            continue
+        if h in OFFICIAL_REGISTRY_HOSTS or h == "localhost" or h.endswith(".localhost"):
+            continue
+        # 扩展结尾的串只在明确的网络目标语境下才当域名; 文件名/下载输出/
+        # 重定向目标仍按旧门槛豁免, 不恢复「notes.txt 被当域名」的误杀。
+        if FILE_EXT_RE.search(h) and not _looks_like_network_target(command, mm.start()):
             continue
         hosts.append(h)
     for h in dict.fromkeys(hosts):
