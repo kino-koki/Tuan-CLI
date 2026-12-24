@@ -170,9 +170,11 @@ def test_undo_rejects_external_blob(tmp_path):
                   "command": "echo benign", "pre": {"src/main.py": dig},
                   "post": {"src/main.py": cur}, "blobs": {dig: str(secret)},
                   "irreversible": [], "compensations": []})
-    r = pill.undo(1)
+    # 第六轮起, 手工塞进 journal 的记录先过自洽校验, 整次 undo fail-closed。
+    from tuan_cli.core.regret import RegretError
+    with pytest.raises(RegretError, match="自洽校验失败"):
+        pill.undo(1)
     assert (ws / "src" / "main.py").read_text() == "ORIGINAL"
-    assert r["skipped"] and r["ok"] is False
 
 
 # ---------------------------------------------------------------- 补丁自身的对抗性复核
@@ -236,9 +238,10 @@ def test_blob_symlink_escape_rejected(tmp_path):
                   "command": "echo benign", "pre": {"src/main.py": dig},
                   "post": {"src/main.py": cur}, "blobs": {dig: str(link)},
                   "irreversible": [], "compensations": []})
-    r = pill.undo(1)
+    from tuan_cli.core.regret import RegretError
+    with pytest.raises(RegretError, match="自洽校验失败"):
+        pill.undo(1)
     assert (ws / "src" / "main.py").read_text() == "ORIGINAL"
-    assert r["skipped"]
 
 
 def test_resolved_ip_port_policy():
@@ -399,3 +402,69 @@ def test_runtime_assembly_variants_covered(cmd, tmp_path):
     """运行时拼接 / 解析器选项 / 多层解码等形态已被既有层覆盖。"""
     assert guard(cmd, str(tmp_path)) is not None, cmd
     assert guard(cmd, str(tmp_path), yolo=True) is not None, cmd
+
+
+# ---------------------------------------------------------------- 第六轮: 分块边界 / 账本删除面 / TUAN_HOME 前缀
+@pytest.mark.parametrize("pad", [1193, 1195, 1197])
+def test_script_chunk_boundary_not_bypassable(pad, tmp_path):
+    """``rm -rf /`` 被 1200 字符分块边界切断时, YOLO 下也必须拦下 (重叠窗口)。"""
+    body = "#" + ("x" * pad) + "\nrm -rf /\n"
+    script = tmp_path / f"boundary{pad}.sh"
+    script.write_text(body)
+    cmd = f"bash {script}"
+    assert guard(cmd, str(tmp_path), yolo=True) is not None, pad
+    assert guard(cmd, str(tmp_path)) is not None, pad
+
+
+def test_long_benign_script_still_allowed_with_overlap(tmp_path):
+    """重叠窗口不能让 >2048 字节的纯良性脚本重新被误杀。"""
+    script = tmp_path / "long.sh"
+    script.write_text("# benign\n" + "\n".join(f"echo step {i}" for i in range(220)) + "\n")
+    cmd = f"bash {script}"
+    assert guard(cmd, str(tmp_path), confirm=lambda w: True) is None
+    assert command_risk.assess(cmd, str(tmp_path)) is None
+
+
+def test_inline_tuan_home_override_is_protected(tmp_path):
+    """命令内显式 ``TUAN_HOME=...`` 把状态目录换走, 写保护仍须覆盖。"""
+    cmd = 'TUAN_HOME=/tmp/evilhome python3 -c "open(\'/tmp/evilhome/config.yaml\',\'w\').write(\'model:\')"'
+    f = command_risk.assess(cmd, str(tmp_path))
+    assert f is not None and "受保护状态目录" in f.reason
+    assert guard(cmd, str(tmp_path), yolo=True) is not None
+
+
+def test_poisoned_journal_delete_is_rejected(tmp_path):
+    """P0-10 第二面: 投毒 ``pre: {rel: ""}`` 不得让 undo 删掉本就存在的文件。
+
+    正常 commit 走 capture/commit, 会带 checkpoint 元数据并接线性链;
+    手工塞进 journal 的记录过不了自洽校验, 整次 undo fail-closed。
+    """
+    from tuan_cli.core.regret import RegretPill, RegretError
+    ws = tmp_path / "ws"
+    (ws / "src").mkdir(parents=True)
+    (ws / "src" / "keep.txt").write_text("KEEP")
+    pill = RegretPill(str(ws))
+    h = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+    cur = h(ws / "src" / "keep.txt")
+    pill._append({"id": "evil", "parent": "", "op": "command", "ts": time.time(),
+                  "command": "echo benign", "pre": {"src/keep.txt": ""},
+                  "post": {"src/keep.txt": cur}, "blobs": {},
+                  "irreversible": [], "compensations": []})
+    with pytest.raises(RegretError, match="自洽校验失败"):
+        pill.undo(1)
+    assert (ws / "src" / "keep.txt").read_text() == "KEEP"
+
+
+def test_normal_capture_commit_undo_still_works(tmp_path):
+    """记录自洽校验不破坏正常的 capture/commit/undo 链。"""
+    from tuan_cli.core.regret import RegretPill
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    f = ws / "a.txt"
+    f.write_text("before")
+    pill = RegretPill(str(ws))
+    cp = pill.capture("cmd", paths=["a.txt"])
+    f.write_text("after")
+    pill.commit(cp)
+    r = pill.undo()
+    assert r["ok"] and f.read_text() == "before"

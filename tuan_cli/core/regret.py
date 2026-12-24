@@ -295,6 +295,54 @@ class RegretPill:
             raise RegretError("超出保留窗口: %d 条之外已 evicted, 不可撤" % self.max_records)
         return chosen
 
+    def _valid_record(self, rec: dict[str, Any], expected_parent: str) -> bool:
+        """journal 记录的链/快照自洽校验 (审计 P0-10 第二面)。
+
+        journal 是工作区内明文可写文件。只校验 blob 路径与 digest 不够:
+        投毒一条 ``pre: {rel: ""}`` 的记录, undo 会把本就存在的工作区文件
+        当「命令新增」删掉, 还回报 ok:true。正常 ``commit`` 一定同时落
+        ``checkpoints/<id>`` 元数据并接线性链, 因此这里要求:
+          - checkpoint id 合法且元数据文件存在, id/files/command 与记录一致;
+          - parent 等于 journal 中紧邻前一条记录的 id。
+        篡改 journal 单条记录不再足以驱动删除/还原, 除非连快照元数据一起伪造。
+        """
+        try:
+            if rec.get("op") != "command":
+                return False
+            cp_id = rec.get("checkpoint")
+            if not isinstance(cp_id, str) or not re.fullmatch(r"[0-9a-f]{32}", cp_id):
+                return False
+            if str(rec.get("parent", "")) != str(expected_parent or ""):
+                return False
+            meta_p = self.checkpoints / cp_id
+            if not meta_p.is_file():
+                return False
+            meta = json.loads(meta_p.read_text(encoding="utf-8", errors="replace"))
+            pre, post = rec.get("pre"), rec.get("post")
+            if not isinstance(pre, dict) or not isinstance(post, dict):
+                return False
+            if meta.get("id") != cp_id:
+                return False
+            if int(meta.get("files", -1)) != len(pre):
+                return False
+            if meta.get("command") != str(rec.get("command", ""))[:200]:
+                return False
+            return True
+        except (OSError, ValueError, TypeError, AttributeError, RegretError):
+            return False
+
+    def _assert_records_intact(self, chosen: list[dict[str, Any]]) -> None:
+        """撤销前逐条校验选中记录; 任一不自洽即整次 undo fail-closed (不做任何变更)。"""
+        all_recs = self._read_journal()
+        pos = {r.get("id"): i for i, r in enumerate(all_recs)}
+        for rec in chosen:
+            i = pos.get(rec.get("id"))
+            expected = all_recs[i - 1].get("id", "") if isinstance(i, int) and i > 0 else ""
+            if not self._valid_record(rec, expected):
+                raise RegretError(
+                    "journal 记录自洽校验失败 (疑似投毒/篡改), 拒绝 undo: %s"
+                    % str(rec.get("id", ""))[:16])
+
     def _valid_blob(self, digest: str, blob: Any) -> bool:
         """前像 blob 必须位于自产 blobs 目录内, 且内容 sha256 与声明的 digest 一致。
 
@@ -323,6 +371,7 @@ class RegretPill:
         """原子还原: 漂移检测 → 前像落地 → 新增文件删除 → 审计留痕。"""
         with self._lock:
             chosen = self._select(n, turn_id=turn_id, path=path, provenance=provenance)
+            self._assert_records_intact(chosen)
             changed: list[str] = []
             skipped: list[str] = []
             for rec in chosen:

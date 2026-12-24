@@ -301,6 +301,10 @@ def state_write_risk(command: str) -> Optional[str]:
         protected = [str(home_dir()), os.environ.get("TUAN_HOME", ""), ".tuan/"]
     except Exception:
         protected = [".tuan/"]
+    # 命令内显式改 TUAN_HOME 前缀: 状态目录整体换到别处, 也必须一并保护。
+    mm = re.search(r"(?i)\bTUAN_HOME\s*=\s*([\"']?)([^\s\"';&|]+)\1", command)
+    if mm:
+        protected.append(mm.group(2))
     for p in protected:
         if not p:
             continue

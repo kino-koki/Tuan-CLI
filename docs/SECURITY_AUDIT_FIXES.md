@@ -108,9 +108,28 @@ IPv6 唯一本地、`git config core.hooksPath` 等形态均已被既有层覆�
 `--connect-to` / `-x`、`ssh -R`、`python socket`、多层 base64）均已被前几轮
 的出网真源与混淆展开层覆盖，未重复修。
 
+## 第六轮完善（分块边界 / 账本删除面 / TUAN_HOME 前缀）
+
+回头复核最初几轮发现但没完全收口的两个面，找到 3 条实锤：
+
+| 编号 | 载荷 | 修复前 |
+|---|---|---|
+| P0-18 | 脚本里用注释填充把 `rm -rf /` 顶到 1200 字节分块边界（pad 1193–1197） | TOCTOU 阶段漏检，**YOLO 整体放行** |
+| P0-10b | journal 投毒 `pre: {"src/keep.txt": ""}` | undo 把本就存在的工作区文件当「命令新增」删掉，回报 `ok:true`「已还原」 |
+| P0-19 | `TUAN_HOME=/tmp/evilhome python3 -c "open('/tmp/evilhome/config.yaml','w')..."` | 统一风险评估不覆盖命令内显式改的状态目录（靠既有层兜住） |
+
+**修法**：
+- `_check_script_content` 改**重叠窗口**：读全文上限 8192，按 `WINDOW=1200 / STEP=900` 切片，相邻片重叠 300 字符，任何短于 300 字符的危险模式必完整落在某片内；单片仍 <2048 超长哨兵，良性长脚本零误杀。
+- `core/regret.py` 新增 `_valid_record` / `_assert_records_intact`：正常 `commit` 一定同时落 `checkpoints/<id>` 元数据并接线性链，因此要求 checkpoint id 合法、元数据文件存在且 `id`/`files`/`command` 与记录一致、`parent` 等于 journal 中紧邻前一条记录的 id。篡改单条 journal 不再足以驱动删除或还原；undo 前逐条校验，任一不自洽即整次 fail-closed（不做任何变更）。
+- `state_write_risk` 解析命令内 `TUAN_HOME=<path>` 前缀，把该路径并入受保护目录。
+
+**测试口径更新**：第三/四轮里两个用 `_append` 手工投毒的旧测试原本断言 `undo` 返回 `skipped`，现改为断言 `RegretError: 自洽校验失败`（更强的 fail-closed 语义）；`verify_fixes.py` 端到端 C 段同步。既有 `test_regret_pill.py` 15 条全部走 `capture/commit`，不受影响。
+
+**复核确认无需改的**：后台 `!` 路径确实调用 `_pre_exec_guard`（新层已覆盖）；`command_guard` 非 run_shell 路径对新形态全部 BLOCK；`~/.tuan/` 绝对路径、`.bak`、`cp` 覆盖等写保护变体均已被既有层拦下。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**77 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**85 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

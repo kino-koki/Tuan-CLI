@@ -196,16 +196,16 @@ def _check_script_content(command: str, workspace: str) -> str | None:
                 real_path = os.path.realpath(path)
                 if os.path.isfile(real_path):
                     with open(real_path, 'r', errors='replace') as f:
-                        chunks = []
-                        while True:
-                            part = f.read(1200)
-                            if not part:
-                                break
-                            chunks.append(part)
-                            if sum(len(x) for x in chunks) >= 8192:
-                                break
+                        content = f.read(8192)
                     # 分块判红线: 单次喂给引擎的文本必须短于 2048 超长哨兵,
                     # 否则任何 >2048 字节的良性脚本都会被整块误杀且白名单救不了。
+                    # 重叠窗口 (审计 P0-18): 相邻片重叠 300 字符, 保证跨 1200
+                    # 边界的危险模式至少完整落在某一片内; 定长片不重叠时,
+                    # 用注释填充把 `rm -rf /` 顶到边界上即可整条绕过。
+                    _WINDOW, _STEP = 1200, 900
+                    chunks = ([content[i:i + _WINDOW]
+                               for i in range(0, len(content), _STEP)]
+                              if content else [])
                     for part in chunks:
                         if part and _engine_is_redline(part):
                             return (
