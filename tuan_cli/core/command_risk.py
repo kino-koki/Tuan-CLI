@@ -63,6 +63,16 @@ HOME_CONFIG_FILES = (
     ".npmrc", ".pip/pip.conf", ".config/pip/pip.conf",
     ".cargo/config.toml", ".config/uv/uv.toml",
 )
+# 包管理器允许用环境变量把配置文件换到任意路径; 只扫固定路径会整体失明。
+# 但只采信「命令文本里显式赋值」的路径 —— 进程全局环境里的既有配置
+# (如公司镜像 NPM_CONFIG_GLOBALCONFIG) 属于用户长期配置, 不能因此拦掉
+# 所有 npm/make 命令。写配置的动作本身由 state_write_risk 负责拦。
+CONFIG_PATH_ENVVARS = (
+    "NPM_CONFIG_USERCONFIG", "PIP_CONFIG_FILE", "UV_CONFIG_FILE",
+    "CARGO_HOME", "NPM_CONFIG_GLOBALCONFIG",
+)
+CONFIG_PATH_ASSIGN_RE = re.compile(
+    r"(?i)\b(?:" + "|".join(CONFIG_PATH_ENVVARS) + r")\s*=\s*([\"']?)([^\s\"';&|]+)\1")
 # 安全开关/包源配置文件写入: 无论在工作区还是用户主目录, 都不能被
 # 模型输出的一行重定向悄悄改掉 (审计 P0-5 / P0-8 / P0-11)。
 PROTECTED_CONFIG_NAMES = (".npmrc", "pip.conf", ".cargo/config.toml", "uv.toml")
@@ -84,7 +94,8 @@ WRITE_API_RE = re.compile(
     r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|File\.write|copyfile|copy2|"
     r"copy|copytree|rmtree|move|rename|truncate|unlink|remove|sed\s+-i)\s*\(")
 WRITE_OP_RE = re.compile(
-    r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b")
+    r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b|"
+    r"\bof\s*=|\b--output\s*[= ]|\boutput\s*=")
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
     r"drill|ping|getent|host|git|pip3?|npm|pnpm|yarn|poetry|uv|cargo|go|gem|composer|conda|"
@@ -247,7 +258,7 @@ def state_write_risk(command: str) -> Optional[str]:
     return None
 
 
-def config_registry_risk(root: Path) -> list[str]:
+def config_registry_risk(root: Path, command: str = "") -> list[str]:
     """读包管理器配置文件的 registry 声明 (命令文本里看不到, 但安装时真的会读)。
 
     同时覆盖工作区与用户主目录: 只扫工作区的话, 往 ``~/.npmrc`` 写一行
@@ -261,6 +272,17 @@ def config_registry_risk(root: Path) -> list[str]:
         targets += [(home / n, f"~/{n}") for n in HOME_CONFIG_FILES]
     except (OSError, RuntimeError):
         pass
+    # 命令文本里显式赋值的配置路径 (相对路径按工作区解析)。
+    # 刻意不读进程全局 os.environ: 那是用户长期配置, 不该让每次 npm install 被拦。
+    for mm in CONFIG_PATH_ASSIGN_RE.finditer(command or ""):
+        var, val = mm.group(0).split("=", 1)[0].strip().upper(), mm.group(2)
+        q = Path(val).expanduser()
+        if not q.is_absolute():
+            q = root / q
+        if var == "CARGO_HOME":
+            q = q / "config.toml"
+        targets.append((q, f"{var}={val}"))
+
     for p, label in targets:
         try:
             if not p.is_file():
@@ -314,6 +336,24 @@ def makefile_recipes(p: Path, depth: int = 0, _seen: Optional[set] = None) -> li
     return out
 
 
+def _local_dep_recipes(p: Path) -> list[str]:
+    """读本地路径依赖的 package.json scripts (npm install ./vendor/pkg 会执行 preinstall)。"""
+    if p.is_dir():
+        p = p / "package.json"
+    if p.name != "package.json":
+        return []
+    try:
+        if not p.is_file() or p.stat().st_size > 512 * 1024:
+            return []
+        data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    scripts = data.get("scripts")
+    return [v for v in scripts.values() if isinstance(v, str)] if isinstance(scripts, dict) else []
+
+
 def build_risk(segment: str, workspace: str) -> list[str]:
     """构建/测试命令: 解析 -C/-f、读配置声明、展开变量与 include、逐 recipe 判红线。"""
     from ..ext.safety_engine import is_hard_redline, is_redline
@@ -343,7 +383,18 @@ def build_risk(segment: str, workspace: str) -> list[str]:
             q = Path(args[i + 1]).expanduser()
             explicit.append(q if q.is_absolute() else root / q)
         i += 1
-    hits += [f"配置声明: {h}" for h in config_registry_risk(root)]
+    hits += [f"配置声明: {h}" for h in config_registry_risk(root, segment)]
+    # 命令行给出的本地路径依赖: 真正的执行体在被安装目录的 package.json 里,
+    # 只扫工作区根会让 ./vendor/pkg 的 preinstall 完全逃出判定面。
+    for a in args:
+        raw = a[5:] if a.startswith("file:") else a
+        if raw.startswith(("./", "../", "/", "~")):
+            q = Path(raw).expanduser()
+            if not q.is_absolute():
+                q = root / q
+            for r in _local_dep_recipes(q):
+                if r and len(r) <= 2048 and (is_redline(r) or is_hard_redline(r)):
+                    hits.append(f"本地依赖 recipe: {r[:120]}")
     files = explicit or [root / "Makefile", root / "makefile", root / "GNUmakefile",
                          root / "package.json", root / "pyproject.toml"]
     for p in files:

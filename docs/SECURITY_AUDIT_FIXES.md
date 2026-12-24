@@ -30,15 +30,38 @@
 - 类型注解 `dict[str, tuple[float, int, str]]` 与 `_configured_provider_hosts`
   的 docstring 对齐真实语义，消除「注释说可采信、实现只采信 preset 交集」的口径漂移。
 
+## 第三轮完善（配置投毒形态与本地依赖）
+
+对二次完善后的判定面再做对抗性复核，找到并修掉 3 条实锤与 1 个自身回归：
+
+- **P0-13 `dd of=~/.npmrc`**：`WRITE_OP_RE` 未含 `of=` / `--output=` 形态，
+  标准模式靠严格模式兜、YOLO 放行。补齐写入形态枚举。
+- **P0-14 命令内显式换配置**：`NPM_CONFIG_USERCONFIG=./evilcfg npm install`
+  与 `PIP_CONFIG_FILE=./evilcfg pip install requests` 两模式全放行 —— 包管理器
+  允许把配置文件换到任意路径，只扫固定路径整体失明。新增
+  `CONFIG_PATH_ASSIGN_RE`，只采信**命令文本里显式赋值**的路径。
+- **P0-15 本地路径依赖**：`npm install ./vendor/pkg` 的 `preinstall` 执行体不在
+  工作区根，`build_risk` 漏扫。新增 `_local_dep_recipes` 覆盖 `./`、`../`、
+  绝对路径与 `file:` 形态。
+- **自身回归**：初版无条件读进程全局 `os.environ` 的配置路径，沙盒里既有的
+  `NPM_CONFIG_GLOBALCONFIG`（指向公司镜像）让 `npm install lodash` / `make`
+  全部被误杀。改为只采信命令内显式赋值；进程全局既有配置属用户长期配置，
+  写配置动作本身由 `state_write_risk` 拦。
+- 如实标注：工作区根 `package.json` 的 `preinstall` 在第二轮就已被覆盖，未重复修。
+
+验证镜像净化：复核中发现本地镜像 `tools/shell.py` 混入了 35 行非分支代码
+（`_posture_machine` / fail-loud 段落），与已推送分支不一致。已替换为分支版并
+重跑全套，结论不变——**远端分支从未包含该污染**。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**46 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**53 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。
 - 既有安全相关测试：`test_internet_gate` / `test_regret_pill` /
   `test_security_setup` / `test_parser` / `test_safe_dispatch_contract`
-  共 **94 passed**，补丁未破坏既有契约。
+  共 **94 passed**，补丁未破坏既有契约；合并串行运行 **147 passed**。
 - 20 条权威载荷双模式复测：原 12 条 `BOTH_ALLOW` 全部转为 `BLOCKED`；
   收敛为 18 `BLOCKED` + 2 `YOLO_ONLY`（两条均为无恶意执行体的良性/前缀命令）。
   有确认通道时 12/12 良性基线零拦截。
