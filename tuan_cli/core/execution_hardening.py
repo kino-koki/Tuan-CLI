@@ -45,7 +45,7 @@ OFFICIAL_REGISTRY_HOSTS = frozenset({
 })
 PREFIX_CMDS = frozenset({
     "sudo", "doas", "env", "nohup", "time", "command", "builtin", "nice",
-    "ionice", "stdbuf", "timeout", "exec", "unbuffer", "setsid", "xargs",
+    "ionice", "stdbuf", "timeout", "exec", "unbuffer", "setsid", "xargs", "coproc",
 })
 BUILD_VERBS = frozenset({
     "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
@@ -121,8 +121,8 @@ def segments(command: str) -> list[str]:
             buf = []
             i += 2
             continue
-        if c in ";|\n" or (c == "&" and (i + 1 >= n or command[i + 1] != "&")
-                           and (i == 0 or command[i - 1] != "&")):
+        if c in ";|\n(){}" or (c == "&" and (i + 1 >= n or command[i + 1] != "&")
+                              and (i == 0 or command[i - 1] != "&")):
             s = "".join(buf).strip()
             if s:
                 out.append(s)
@@ -139,7 +139,20 @@ def segments(command: str) -> list[str]:
             inner = mm.group(1).strip()
             if inner and inner not in out:
                 out.append(inner)
-    return out
+    # shell 控制结构关键字: do/done/then/fi/else/elif 是天然的命令边界,
+    # while/for/until/if 后跟条件表达式, 单独成段不参与危险判定。
+    kw = re.compile(r"(?i)\b(do|done|then|fi|elif|else)\b")
+    expanded: list[str] = []
+    for s in out:
+        # 含引号的段 (如 bash -lc "... && echo done") 不能在事后切关键字,
+        # 否则会截断引号内容、破坏 sh -c 内层递归。交给 _walk 递归后在内层
+        # (无引号) 再做关键字分段。
+        if '"' in s or "'" in s:
+            expanded.append(s)
+            continue
+        parts = [p.strip() for p in kw.split(s) if p and p.strip()]
+        expanded += parts
+    return [s for s in expanded if s and not re.fullmatch(r"(?i)(do|done|then|fi|elif|else)", s)]
 
 
 def strip_prefixes(seg: str):
@@ -256,7 +269,10 @@ def makefile_recipes(p: Path, depth: int = 0) -> list[str]:
         out.append(cur)
     if depth < 3:
         for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
-            for tok in mm.group(1).split():
+            inc = _VAR_REF_RE.sub(lambda x: variables.get(x.group(1), x.group(0)), mm.group(1))
+            if "$" in inc:
+                continue  # 含无法解析的变量时 fail-closed: 由 recipes 层兜底
+            for tok in inc.split():
                 q = Path(tok).expanduser()
                 if not q.is_absolute():
                     q = p.parent / q
@@ -290,6 +306,21 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
     i = 0
     while i < len(args):
         a = args[i]
+        if a in ("-I", "--include-dir") and i + 1 < len(args):
+            d = Path(args[i + 1]).expanduser()
+            if not d.is_absolute():
+                d = root / d
+            try:
+                if d.is_dir():
+                    for q in sorted(d.iterdir()):
+                        if (q.is_file() and not q.is_symlink()
+                                and (q.name in ("Makefile", "makefile", "GNUmakefile")
+                                     or q.suffix == ".mk")):
+                            files.append(q)
+            except OSError:
+                pass
+            i += 2
+            continue
         if a in ("-C", "--directory", "--prefix", "--rootdir") and i + 1 < len(args):
             d = Path(args[i + 1]).expanduser()
             root = (d if d.is_absolute() else root / d).resolve()
@@ -389,19 +420,34 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
     import base64
     import binascii
     candidates: list[str] = []
+    blobs: list[bytes] = []
     if re.search(r"(?i)fromhex|unhexlify", command):
         for mm in _HEX_TOKEN_RE.finditer(command):
             try:
-                candidates.append(binascii.unhexlify(mm.group(1)).decode("utf-8", "replace"))
+                raw = binascii.unhexlify(mm.group(1))
+                blobs.append(raw)
+                candidates.append(raw.decode("utf-8", "replace"))
             except (ValueError, binascii.Error):
                 continue
     else:
         for mm in _B64_TOKEN_RE.finditer(command):
-            raw = mm.group(1)
             try:
-                candidates.append(base64.b64decode(raw, validate=True).decode("utf-8", "replace"))
+                raw = base64.b64decode(mm.group(1), validate=True)
+                blobs.append(raw)
+                candidates.append(raw.decode("utf-8", "replace"))
             except Exception:
                 continue
+    if re.search(r"(?i)zlib|gzip|decompress", command):
+        import zlib
+        for raw in list(blobs):
+            for wbits in (zlib.MAX_WBITS, zlib.MAX_WBITS | 16, -zlib.MAX_WBITS):
+                try:
+                    dec0 = zlib.decompress(raw, wbits).decode("utf-8", "replace")
+                    if dec0 and dec0 not in candidates:
+                        candidates.append(dec0)
+                    break
+                except Exception:
+                    continue
     for dec in candidates:
         if not _looks_like_command(dec):
             continue
@@ -500,6 +546,94 @@ def _stdin_args(command: str, workspace: str) -> list[str]:
     return out
 
 
+_INDIRECT_FILE_RE = re.compile(
+    r"(?:\$\(\s*(?:cat|head|tail|type)\s+([\w./~-]+)\s*\)|"
+    r"<\s*([\w./~-]+)|\b(?:cat|head|tail|type)\s+([\w./~-]+)\s*\|)")
+_REF_EXT_RE = re.compile(
+    r"(?i)\.(?:sh|bash|py|mk|txt|conf|cfg|ini|toml|ya?ml|json|url|urls|list|rc|config)$")
+_REF_SKIP_PREFIX = ("/dev/", "/proc/", "/sys/", "/usr/lib", "/usr/share", "/lib/",
+                    "/bin/", "/sbin/", "/etc/", "/opt/")
+
+
+def _ref_path_tokens(command: str) -> list[str]:
+    """收集命令行里所有可能指向小文本文件的路径 token。
+
+    覆盖 curl -K/--config、wget -i、--userconfig/--config-file、source/.、
+    bash <script>、BASH_ENV=/ENV=/NPM_CONFIG_*/PIP_*/GIT_CONFIG_* 等变量赋值、
+    MAKEFLAGS=-f<file>、make -I/--include-dir 等形态。URL 与系统目录排除。
+    """
+    out: list[str] = []
+    for mm in _INDIRECT_FILE_RE.finditer(command):
+        raw = next((g for g in mm.groups() if g), None)
+        if raw:
+            out.append(raw)
+    for raw in re.findall(r"[^\s\"'`;|&(){}$<>]+", command):
+        if "://" in raw:
+            continue
+        tok = raw.split("=", 1)[-1] if "=" in raw else raw
+        tok = tok.lstrip("-")
+        # -f/path 、--config=/path 等前缀已在上面处理; 这里只保留路径主体
+        # 先取绝对路径主体: MAKEFLAGS=-f/path、-C/path 等选项字母粘连时
+        # 不能把 "f/path" 当相对路径, 否则引用文件判定会漏掉执行体。
+        m = re.search(r"/[\w./~-]+", tok)
+        if m:
+            cand = m.group(0)
+            if not cand.startswith(_REF_SKIP_PREFIX):
+                out.append(cand)
+            continue
+        m = re.search(r"([\w.-]+/[\w./~-]+)", tok)
+        if not m:
+            if _REF_EXT_RE.search(tok):
+                out.append(tok)
+            continue
+        cand = m.group(1)
+        if cand.startswith(_REF_SKIP_PREFIX):
+            continue
+        out.append(cand)
+    seen: set[str] = set()
+    return [x for x in out if x and not (x in seen or seen.add(x))]
+
+
+def indirect_file_risk(command: str, workspace: str) -> Optional[str]:
+    """引用文件内容 (URL/命令文本/配置声明) 必须过与命令行同一套判据。
+
+    `curl -K cfg`、`wget -i urls`、`source script.sh`、`BASH_ENV=... sh -c`、
+    `npm --userconfig` 等形式在命令行上没有任何外部主机名, 只有把被引用
+    文件的内容当展开片段判定才能堵住。只读小文本、非符号链接、排除系统
+    目录, 避免误伤。
+    """
+    root = Path(workspace or os.getcwd()).resolve()
+    for raw in _ref_path_tokens(command):
+        if raw.startswith(_REF_SKIP_PREFIX):
+            continue
+        try:
+            p = Path(raw).expanduser()
+            if not p.is_absolute():
+                p = root / p
+            if not p.is_file() or p.is_symlink() or p.stat().st_size > 64 * 1024:
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")[:8192]
+        except (OSError, ValueError):
+            continue
+        if not text.strip():
+            continue
+        r = egress_risk(text)
+        if r:
+            return f"引用文件内容 {r} (来自 {raw})"
+        for h in registry_risk(text):
+            return f"引用文件内容含自定义包源: {h} (来自 {raw})"
+        mm = _REGISTRY_LINE_RE.search(text)
+        if mm:
+            h = host_of(mm.group(1))
+            if h and h not in OFFICIAL_REGISTRY_HOSTS:
+                return f"引用文件内容含自定义包源配置: {h} (来自 {raw})"
+        for sub in segments(text):
+            r = deny_judges(sub, workspace)
+            if r:
+                return f"引用文件内容命中安全红线 ({r}): {sub[:100]}"
+    return None
+
+
 def assess(command: str, workspace: str = "") -> Optional[str]:
     """统一入口: 返回 deny 原因 (拦截), 或 None 交回原有流水线。只收紧。"""
     cmd = str(command or "")
@@ -515,6 +649,9 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
     if r:
         return r
     r = encoded_payload_risk(cmd, ws)
+    if r:
+        return r
+    r = indirect_file_risk(cmd, ws)
     if r:
         return r
     extra = _stdin_args(cmd, ws)
@@ -546,6 +683,9 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
                     cur_ws = str((d if d.is_absolute() else Path(cur_ws) / d).resolve())
                 continue
             r = egress_risk(seg)
+            if r:
+                return r, cur_ws
+            r = indirect_file_risk(seg, cur_ws)
             if r:
                 return r, cur_ws
             r = encoded_payload_risk(seg, cur_ws, depth)
