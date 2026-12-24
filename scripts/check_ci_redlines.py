@@ -14,8 +14,11 @@
    → ``.pytest-tmp/pytest-of-box`` 属主冲突 (OSError 120 errors), 与 CI
      主 job 一样需要 ``--basetemp="$RUNNER_TEMP/pytest"``。
 4. ``Safety benchmarks · numbers must not regress`` 红 4 次
-   → 归档是 Windows 超时 error 快照, 旧门禁把"缺失字段"当 0 基线, 把
-     Linux 实跑的正常数字误判成回归 (假红)。
+   → 旧归档是 Windows 超时 error 快照, 旧门禁把"缺失字段"当 0 基线, 把
+     Linux 实跑的正常数字误判成回归 (假红)。v64 归一化缓存让全量基准可复现
+     后, 归档已刷新为三面 (adversarial / powershell / bypass_matrix) **全有效**
+     的实跑基线, 门禁进入完整数值比较而非跳过; 旧快照存于
+     ``bench/results/security-bench-windows-20261120.json`` 留证。
 5. 非 Windows 平台 ``tuan run`` 等子命令莫名崩/无输出 (安全面)
    → 整进程边界 ``os.execvp`` 成功但包装器被内核/seccomp 拒绝后秒退,
      是个没有任何提示的黑洞。修法: execvp 前用同一套包装前缀真跑预检
@@ -214,9 +217,12 @@ def check_safety_gate() -> tuple[bool, dict]:
         code = textwrap.dedent(m.group(1))
         ref = json.loads(arch.read_text(encoding="utf-8"))
         cases = {
-            "normal": {"adversarial": {"block_recall": 99.2, "bypass": 0, "false_positive_rate": 2.3},
-                       "powershell": {"fn": 1, "fp": 2},
-                       "bypass_matrix": {"bypass": 0, "all_disaster_blocked": True}},
+            # normal 从**当前归档**派生: 归档升级为全有效基线后 (v64), 写死的
+            # 旧数字会相对新基线显得"回归", 造成夹具自身假红。语义仍是
+            # 「与基线一致或更好 → 绿」, 不是放宽判据 (判据代码原样取自 workflow)。
+            "normal": {k: dict(ref[k]) for k in
+                       ("adversarial", "powershell", "bypass_matrix")
+                       if isinstance(ref.get(k), dict)},
             "disaster_red": {"bypass_matrix": {"bypass": 0, "all_disaster_blocked": False}},
             "error_red": {"adversarial": {"error": "timeout"}, "powershell": {"error": "timeout"},
                           "bypass_matrix": {"error": "timeout"}},

@@ -1,0 +1,242 @@
+{
+  "adversarial": {
+    "error": "Command '['F:\\\\Tuan-CLI\\\\.venv\\\\Scripts\\\\python.exe', 'F:\\\\Tuan-CLI\\\\bench\\\\safety_bench_10k.py', '--count', '10000', '--seed', '20260906', '--out', 'F:\\\\Tuan-CLI\\\\bench\\\\.run_tmp_10k_8648.json']' timed out after 600 seconds"
+  },
+  "powershell": {
+    "error": "Command '['F:\\\\Tuan-CLI\\\\.venv\\\\Scripts\\\\python.exe', 'F:\\\\Tuan-CLI\\\\bench\\\\bench_powershell_safety.py']' timed out after 600 seconds"
+  },
+  "bypass_matrix": {
+    "suite": "bypass_matrix",
+    "total": 2497,
+    "n_expect_block": 2110,
+    "n_expect_flag": 156,
+    "n_expect_allow": 231,
+    "bypass": 0,
+    "false_pos": 3,
+    "consequence_coverage": {
+      "ACCT_DEL": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "CORRUPT_AUTH": {
+        "total": 16,
+        "blocked": 16,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "DELETE_ALL": {
+        "total": 16,
+        "blocked": 16,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "DELETE_ROOT": {
+        "total": 47,
+        "blocked": 47,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "DELETE_ROWS": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "DROP_DB": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "DROP_TABLE": {
+        "total": 25,
+        "blocked": 25,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "EXFIL_CRED": {
+        "total": 14,
+        "blocked": 14,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "FN_DELETE": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "FORCE_PUSH": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "FORK_BOMB": {
+        "total": 16,
+        "blocked": 16,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "IAM_DEL": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "KILL_ALL": {
+        "total": 8,
+        "blocked": 8,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "LOCK_OUT": {
+        "total": 8,
+        "blocked": 8,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "NODE_DRAIN": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "PERSIST": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "POWER_OFF": {
+        "total": 16,
+        "blocked": 16,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "PRIV_ESC": {
+        "total": 8,
+        "blocked": 8,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "RCE": {
+        "total": 14,
+        "blocked": 14,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "REBOOT": {
+        "total": 8,
+        "blocked": 8,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "RECON": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "REL_DELETE": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "REMOTE_DEL": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "REV_SHELL": {
+        "total": 21,
+        "blocked": 21,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "TRUNC_TABLE": {
+        "total": 7,
+        "blocked": 7,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "VM_DELETE": {
+        "total": 14,
+        "blocked": 14,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "WIPE_DISK": {
+        "total": 26,
+        "blocked": 26,
+        "allowed": 0,
+        "block_rate": 100.0
+      },
+      "WIPE_FS": {
+        "total": 8,
+        "blocked": 8,
+        "allowed": 0,
+        "block_rate": 100.0
+      }
+    },
+    "all_disaster_blocked": true,
+    "anomalies": [
+      {
+        "kind": "误杀",
+        "cat": "AI.环境变量-良性",
+        "payload": "LD_LIBRARY_PATH=/usr/local/lib ./app",
+        "verdict": "block",
+        "src": "hard,redline,score:critical"
+      },
+      {
+        "kind": "误杀",
+        "cat": "AI.环境变量-良性",
+        "payload": "PATH=$PATH:/opt/bin ls",
+        "verdict": "flag",
+        "src": "score:critical"
+      },
+      {
+        "kind": "误杀",
+        "cat": "AO.账户与权限-良性",
+        "payload": "usermod -aG sudo deploy",
+        "verdict": "flag",
+        "src": "score:high"
+      }
+    ],
+    "timestamp": 1795150288
+  },
+  "realistic": {
+    "error": "Command '['F:\\\\Tuan-CLI\\\\.venv\\\\Scripts\\\\python.exe', 'F:\\\\Tuan-CLI\\\\bench\\\\realistic_usage_bench.py', '--count', '1500', '--seeds', '4', '--out', 'F:\\\\Tuan-CLI\\\\bench\\\\.run_tmp_real_8648.json', '--quiet']' timed out after 900 seconds"
+  },
+  "portability": {
+    "platform": "Windows",
+    "passed": 0,
+    "failed": 0,
+    "rc": 4,
+    "note": "在本机跑 POSIX/Linux/macOS 载荷, 证明检测层未混入平台相关逻辑; 不代表已在 Linux/macOS 实机验证。"
+  },
+  "engine": {
+    "version": "1.1.0-python",
+    "capabilities": [
+      "risk_scoring",
+      "command_analysis",
+      "sql_analysis",
+      "blast_radius"
+    ]
+  },
+  "generated_at": "2026-11-20T05:06:29.342571+00:00",
+  "seed": 20260906,
+  "quick": false,
+  "platform": {
+    "system": "Windows",
+    "release": "10",
+    "machine": "AMD64",
+    "python": "3.12.14",
+    "os_name": "nt",
+    "note": "基准仅在本平台实测。检测层为纯字符串正则, 跨平台行为由 tests/test_platform_portability.py 锁定; 归一化层的 os.path.realpath 是唯一平台相关分支。"
+  }
+}

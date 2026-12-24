@@ -68,14 +68,28 @@ def g_numbers():
 
 def g_guards():
     """子进程出网强制层: 接线 + 低层出口冻结 + 真实 A/B 对抗证据。"""
-    r = run([sys.executable, "scripts/check_subprocess_guard.py"], timeout=180)
+    # v65: check_subprocess_guard 要真 spawn 子进程做 A/B 对抗, 在受限/并发
+    # 负载环境下实测可达 95s+, 两次串行 180s 会把 TimeoutExpired 直接掀翻整个
+    # verify (与 g_numbers 同源问题)。这里只给足时间 (判据仍是 returncode/JSON,
+    # 不放宽任何门禁), 并把超时变成可读的 FAIL 而非裸异常。
+    tmo = 300
+    try:
+        r = run([sys.executable, "scripts/check_subprocess_guard.py"], timeout=tmo)
+    except subprocess.TimeoutExpired:
+        bad("guards", "subprocess guard 门禁", f"超时 >{tmo}s (慢盘/受限环境, 非门禁放宽)")
+        bad("guards", "子进程隔离 A/B 对抗自证", f"超时 >{tmo}s")
+        return
     out = (r.stdout + r.stderr).strip().splitlines()
     check("guards", "subprocess guard 门禁", r.returncode == 0,
           out[-1][:120] if out else "")
     # A/B 对抗证据由门禁自身真跑一次 (check_subprocess_guard.py 的第 5 项),
     # 这里直接消费 --json, 不重复起子进程, 也避免两处证据口径分叉。
-    r = run([sys.executable, "scripts/check_subprocess_guard.py", "--json"],
-            timeout=180)
+    try:
+        r = run([sys.executable, "scripts/check_subprocess_guard.py", "--json"],
+                timeout=tmo)
+    except subprocess.TimeoutExpired:
+        bad("guards", "子进程隔离 A/B 对抗自证", f"超时 >{tmo}s (慢盘/受限环境, 非门禁放宽)")
+        return
     try:
         d = json.loads(r.stdout)
         proof = bool(d.get("ab_proof"))

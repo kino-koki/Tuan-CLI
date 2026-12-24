@@ -279,6 +279,23 @@ def _bench_tail(results: dict[str, Any], out_path: Path, bench_dir: Path,
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    # v64 可观测性: 任一核心面无有效数字时, 在 CI 日志里显式汇总并标红,
+    # 而不是让下游门禁只抛出一句 "REGRESSION DETECTED" 却看不出是哪一面。
+    core_faces = (
+        ("adversarial", ("block_recall", "bypass", "false_positive_rate")),
+        ("powershell", ("fn", "fp")),
+        ("bypass_matrix", ("bypass", "all_disaster_blocked")),
+    )
+    dead = [name for name, keys in core_faces
+            if not (results.get(name) and "error" not in results[name]
+                    and all(k in results[name] for k in keys))]
+    if dead:
+        console.print("[red]✗ 基准核心面无有效数字: %s —— 下游数字门禁会判红, "
+                      "请查上方对应 phase 的 stderr / returncode[/red]" % ", ".join(dead))
+    else:
+        console.print("[green]✓ 三个核心面均有有效数字 (adversarial / powershell / "
+                      "bypass_matrix); 数字门禁可做完整比较[/green]")
+
     console.print(f"\n[green]✓ 汇总已写入: {out_path}[/green]")
     console.print(
         f"[dim]平台: {platform.system()} {platform.release()} / {platform.machine()} / "

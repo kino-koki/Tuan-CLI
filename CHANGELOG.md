@@ -53,6 +53,21 @@ subset / numbers gate), 逐项定位后修复。
   `card()` 重复调用; `tools/record_replay.py` 未 start 即采样; `space/schema.py`
   的 `one()` 返回 None 仍裸索引; `tui/main_menu.py` 变量复用不同形状;
   以及 `pdf_qa.py` 悬空常量分支、 `coze_infra.py` PEP 562 动态名引用。
+- **归档升级为全有效基线**: v64 性能优化后 `tuan safe bench` 第一次跑出「三面
+  全有效」的完整结果 (2026-12-24, Linux / Python 3.12): adversarial
+  拦截召回 99.95% / 误杀率 3.32% / 绕过 8, PowerShell fn 0 / fp 0,
+  bypass_matrix 2,497 条 → 绕过 0 / 误杀 3 / 灾难类别 100% 拦截;
+  portability 238 项载荷判定通过; 仅 realistic-usage 面在本机仍记为 error
+  (如实保留)。旧 Windows 2026-11-20 超时快照不丢弃, 存为
+  `bench/results/security-bench-windows-20261120.json`。
+  - 门禁**收紧**而非放宽: `security-ci.yml` 的 numbers gate 此前因归档三面
+    无效而长期处于「跳过数值比较」的降级模式; 现在 `face_valid` 三面全 True,
+    进入完整数值比较 (block_recall / bypass / FP / fn / fp / disaster redline)。
+  - `scripts/check_ci_redlines.py` 的 `normal` 三情景夹具改为**从当前归档派生**,
+    避免夹具写死旧数字而在新基线前假红; `disaster_red` / `error_red` 仍硬卡红。
+  - `bench_report._bench_tail` 新增「核心面无有效数字」显式告警, 让 CI 日志
+    能直接定位是哪一面出错, 而不是只看到下游一句 REGRESSION DETECTED。
+  - 10 语种 README 的归档口径同步刷新 (日期 / 平台 / 超时面 / 历史快照去向)。
 - **诚实边界不变**: 裸 `python -m mypy tuan_cli` 在 mypy 2.5.0 下仍有 343 项
   历史存量错误, 云端该步骤仍会判红; 替换它的 final workflow 受 `workflow`
   scope 限制尚未落地云端, 权威补丁保留在 `scripts/fixes/`。

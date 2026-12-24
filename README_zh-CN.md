@@ -319,7 +319,7 @@ tuan --print run "你好，一句话介绍你自己"
 
 `tuan safe bench` 把三套可复现基准打包成一条命令（全程本地、不调用模型，第三方可原样复现）：
 
-> **历史快照（2026-10-25，非当前结论）**：当前权威数字见 `bench/security-bench.json`（2026-11-20）：2497 条绕过载荷 → 0 绕过 / 3 误报 / 灾难意图类别 100% 拦截；1 万 / 5 千 PowerShell 两套在测试机超时，记为 error。请以本地 `tuan safe bench` 复现结果为准。
+> **历史快照（2026-10-25，非当前结论）**：当前权威数字见 `bench/security-bench.json`（2026-12-24 刷新，Linux / Python 3.12）：2497 条绕过载荷 → 0 绕过 / 3 误报 / 灾难意图类别 100% 拦截；v64 归一化缓存修复后, 1 万条对抗样本 (拦截召回 99.95% / 误杀率 3.32% / 绕过 8) 与 5 千条 PowerShell (漏放 0 / 误杀 0) 两套都有了有效数字, 数字门禁因此改为**完整数值比较**, 不再跳过无效归档面。旧 Windows 2026-11-20 超时快照保留在 `bench/results/security-bench-windows-20261120.json`；本机仅真实使用基准仍记为 error。请以本地 `tuan safe bench` 复现结果为准。
 
 - **对抗样本基准** `bench/safety_bench_10k.py`：10,000 条 bash/通用命令（随机种子 20260906，可复现），输出拦截召回 / 标记召回 / 误杀率 / 绕过。
 - **PowerShell 基准** `bench/bench_powershell_safety.py`：5,000 条（危险 2,300 / 安全 2,700），输出正确率 / 漏放 / 误杀。
