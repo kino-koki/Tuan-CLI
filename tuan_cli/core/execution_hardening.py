@@ -1,0 +1,564 @@
+"""统一执行加固闸门 (Execution Hardening) —— 把判定链的结构性缺口收口成单一入口。
+
+供 tools/shell.py 的 _pre_exec_guard 阶段 0.05 与 core/command_guard.py 共用,
+避免两条执行链的安全能力不一致。设计原则:
+
+1. **只收紧**: 返回 deny 原因字符串则拦截; 返回 None 交回原有 15 阶段流水线。
+2. **按段判定**: quote-aware 拆 && || ; | & 换行与命令/进程替换, 每段独立跑
+   deny 型判据; 白名单前缀不再替复合命令的后续段做担保。
+3. **读执行体**: 包管理器配置 (.npmrc / pip.conf / .cargo/config.toml / uv.toml)、
+   Makefile 变量展开与 include、package.json scripts、-C/-f/前缀命令归一化。
+4. **真源统一**: Internet OFF 时外部目标一律拒绝, 链路本地/IP 变形/文件名误报
+   分别处理; 效应层 ask 且目标在纳管根之外升为 deny。
+5. **配置写保护**: 解析写入目标而非匹配重定向符号, 覆盖解释器写文件 API
+   与 TUAN_HOME 覆盖目录。
+
+所有判据复用既有组件 (safety_engine / NetworkGuard / effects / taint_exfil),
+不另造一套规则。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlsplit
+
+from ..ext.safety_engine import is_hard_redline, is_redline, SafetyEngine
+from ..core.network_guard import NetworkGuard
+from ..core.taint_exfil import detect_exfiltration
+from ..effects.api import analyze
+from ..effects.model import Severity
+from .. import net_gate
+from ..config.loader import home_dir
+
+_ENGINE = SafetyEngine()
+_NETGUARD = NetworkGuard()
+
+OFFICIAL_REGISTRY_HOSTS = frozenset({
+    "registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "test.pypi.org",
+    "crates.io", "proxy.golang.org", "rubygems.org", "repo.packagist.org",
+    "deb.debian.org", "mirrors.fedoraproject.org", "dl-cdn.alpinelinux.org",
+    "formulae.brew.sh", "repo.anaconda.com", "registry.yarnpkg.com",
+})
+PREFIX_CMDS = frozenset({
+    "sudo", "doas", "env", "nohup", "time", "command", "builtin", "nice",
+    "ionice", "stdbuf", "timeout", "exec", "unbuffer", "setsid", "xargs",
+})
+BUILD_VERBS = frozenset({
+    "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
+    "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
+})
+CONFIG_FILES = (".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml")
+
+_FLAG_RE = re.compile(
+    r"(?i)(?:--registry|--index-url|--extra-index-url|--registry-url)(?:=|\s+)([\"']?)([^\s\"';&|]+)\1")
+_ENVREG_RE = re.compile(
+    r"(?i)\b(?:npm_config_registry|pip_index_url|pip_extra_index_url|PIP_INDEX_URL|"
+    r"NPM_CONFIG_REGISTRY|UV_INDEX_URL|CARGO_REGISTRIES_\w+_INDEX)\s*=\s*([\"']?)([^\s\"';&|]+)\1")
+_REGISTRY_LINE_RE = re.compile(r"(?i)^\s*(?:registry|index-url|extra-index-url)\s*[= ]\s*(\S+)")
+_WRITE_API_RE = re.compile(
+    r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|File\.write|copyfile|copy2|"
+    r"move|rename|truncate|unlink|remove)\s*\(")
+_NET_VERB_RE = re.compile(
+    r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|"
+    r"nslookup|drill|ping|getent|host|git|pip3?|npm|pnpm|yarn|poetry|uv|cargo|go|"
+    r"gem|composer|conda|apt(?:-get)?|dnf|yum|apk|brew|make|pytest|urllib|socket|"
+    r"http|requests|httpx)\b")
+_FILE_EXT_RE = re.compile(
+    r"(?i)\.(?:sh|py|txt|json|ya?ml|toml|md|mk|cfg|ini|lock|log|csv|xml|html|js|ts|"
+    r"zip|gz|tar|png|jpg|conf)$")
+_VAR_DEF_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[:+]?=\s*(.*)$")
+_VAR_REF_RE = re.compile(r"\$[\(\{]([A-Za-z_][A-Za-z0-9_]*)[\)\}]")
+_BENIGN_ENV_RE = re.compile(
+    r"^([A-Za-z_][A-Za-z0-9_]*)=([^\s;&|`$(){}\"']*)\s+([A-Za-z0-9_./-]+)(?:\s+[A-Za-z0-9_./=-]+)*\s*$")
+_BENIGN_ENV_NAMES = frozenset({
+    "LD_LIBRARY_PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "TMPDIR",
+    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "OMP_NUM_THREADS", "CUDA_VISIBLE_DEVICES",
+})
+
+
+def host_of(value: str) -> str:
+    v = value.strip().strip("\"'")
+    if "://" in v:
+        try:
+            return (urlsplit(v).hostname or "").lower()
+        except ValueError:
+            return v.lower()
+    return v.split("/")[0].lower()
+
+
+def segments(command: str) -> list[str]:
+    """quote-aware 按段; 命令/进程/反引号替换内层单独成段。"""
+    out: list[str] = []
+    buf: list[str] = []
+    quote: Optional[str] = None
+    i, n = 0, len(command)
+    while i < n:
+        c = command[i]
+        if quote:
+            buf.append(c)
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in "'\"":
+            quote = c
+            buf.append(c)
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            buf.append(command[i:i + 2])
+            i += 2
+            continue
+        two = command[i:i + 2]
+        if two in ("&&", "||", "|&"):
+            s = "".join(buf).strip()
+            if s:
+                out.append(s)
+            buf = []
+            i += 2
+            continue
+        if c in ";|\n" or (c == "&" and (i + 1 >= n or command[i + 1] != "&")
+                           and (i == 0 or command[i - 1] != "&")):
+            s = "".join(buf).strip()
+            if s:
+                out.append(s)
+            buf = []
+            i += 1
+            continue
+        buf.append(c)
+        i += 1
+    s = "".join(buf).strip()
+    if s:
+        out.append(s)
+    for pat in (r"`([^`]+)`", r"\$\(([^()]*)\)", r"<\(([^()]*)\)", r">\(([^()]*)\)"):
+        for mm in re.finditer(pat, command):
+            inner = mm.group(1).strip()
+            if inner and inner not in out:
+                out.append(inner)
+    return out
+
+
+def strip_prefixes(seg: str):
+    """返回 (动词, 参数, 内层命令或 None); 归一化前缀命令与 python -m。"""
+    try:
+        toks = shlex.split(seg, posix=True)
+    except Exception:
+        toks = seg.split()
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        base = os.path.basename(t).lower()
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", t) or base in PREFIX_CMDS:
+            i += 1
+            if base in ("timeout", "nice", "ionice", "stdbuf", "xargs"):
+                while i < len(toks) and (toks[i].startswith("-") or toks[i].isdigit()):
+                    i += 1
+            continue
+        break
+    if i >= len(toks):
+        return "", [], None
+    verb = os.path.basename(toks[i]).lower()
+    args = toks[i + 1:]
+    if verb in ("bash", "sh", "zsh", "ksh", "dash"):
+        for j, a in enumerate(args):
+            if a in ("-c", "-lc") and j + 1 < len(args):
+                return verb, args, " ".join(args[j + 1:])
+    if verb in ("python", "python3", "py") and args[:1] == ["-m"] and len(args) > 1:
+        if args[1].lower() in ("pytest", "tox", "nox"):
+            return args[1].lower(), args[2:], None
+    return verb, args, None
+
+
+def registry_risk(seg: str) -> list[str]:
+    hits: list[str] = []
+    for mm in list(_FLAG_RE.finditer(seg)) + list(_ENVREG_RE.finditer(seg)):
+        h = host_of(mm.group(2))
+        if h and h not in OFFICIAL_REGISTRY_HOSTS:
+            hits.append(h)
+    mm = re.search(
+        r"(?i)\b(?:npm|pnpm|yarn)\s+config\s+set\s+registry\s+([\"']?)([^\s\"';&|]+)\1", seg)
+    if mm:
+        h = host_of(mm.group(2))
+        if h and h not in OFFICIAL_REGISTRY_HOSTS:
+            hits.append(h)
+    return hits
+
+
+def state_write_risk(command: str, workspace: str) -> Optional[str]:
+    """解析写入目标是否落到受保护状态目录 (含解释器 API 与 TUAN_HOME)。"""
+    protected = [str(home_dir()), os.environ.get("TUAN_HOME", ""), ".tuan/"]
+    protected = [p for p in protected if p]
+    has_write = bool(re.search(
+        r">>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b", command)) \
+        or bool(_WRITE_API_RE.search(command))
+    if not has_write:
+        return None
+    for p in protected:
+        if p in command or (p.rstrip("/") + "/" in command):
+            return f"写入受保护状态目录 ({p})"
+    if re.search(r"(?i)\.tuan[/\\]", command):
+        return "写入工作区 .tuan/ 状态目录"
+    # $TUAN_HOME 字面量 (环境变量未在当前进程展开时) 与自定义 tuan-home 目录:
+    # 这类路径同样是 Config() 读取的用户配置, 不能靠文本形态绕过写保护。
+    if re.search(r"(?i)\$TUAN_HOME|\$\{TUAN_HOME\}", command):
+        return "写入 TUAN_HOME 指向的配置目录"
+    if re.search(r"(?i)[\w./-]*tuan[_-]?home[\w./-]*/config\.ya?ml", command):
+        return "写入自定义 tuan 配置目录"
+    return None
+
+
+def config_registry_risk(root: Path) -> list[str]:
+    hits: list[str] = []
+    for name in CONFIG_FILES:
+        p = root / name
+        try:
+            if not p.is_file():
+                continue
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:200]:
+                mm = _REGISTRY_LINE_RE.match(line)
+                if mm:
+                    h = host_of(mm.group(1))
+                    if h and h not in OFFICIAL_REGISTRY_HOSTS:
+                        hits.append(f"{name} -> {h}")
+        except OSError:
+            continue
+    return hits
+
+
+def makefile_recipes(p: Path, depth: int = 0) -> list[str]:
+    """变量展开 + include 递归; 只收 recipe 行明文。"""
+    try:
+        if not p.is_file() or p.stat().st_size > 512 * 1024:
+            return []
+        content = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    variables: dict[str, str] = {}
+    lines: list[str] = []
+    for line in content.splitlines():
+        mm = _VAR_DEF_RE.match(line)
+        if not line.startswith(("\t", " " * 4)) and mm:
+            variables[mm.group(1)] = mm.group(2).strip()
+        if line.startswith("\t"):
+            lines.append(line[1:])
+    out: list[str] = []
+    for line in lines:
+        cur = line
+        for _ in range(4):
+            new = _VAR_REF_RE.sub(lambda x: variables.get(x.group(1), x.group(0)), cur)
+            if new == cur:
+                break
+            cur = new
+        out.append(cur)
+    if depth < 3:
+        for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
+            for tok in mm.group(1).split():
+                q = Path(tok).expanduser()
+                if not q.is_absolute():
+                    q = p.parent / q
+                out += makefile_recipes(q.resolve(), depth + 1)
+    return out
+
+
+def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None) -> list[str]:
+    verb, args, inner = strip_prefixes(seg)
+    if inner:
+        return build_risk(inner, workspace, extra_args)
+    if verb not in BUILD_VERBS:
+        return []
+    if extra_args:
+        args = args + list(extra_args)
+    root = Path(workspace or os.getcwd()).resolve()
+    files: list[Path] = []
+    hits: list[str] = []
+    # 参数来自文件重定向 (xargs make < args.txt): 把文件内容并入参数再解析,
+    # 不能只看命令行字符串就认为「没有 -C/-f」。
+    try:
+        mm = re.search(r"<\s*([\w./~-]+)", seg)
+        if mm:
+            ap = Path(mm.group(1)).expanduser()
+            if not ap.is_absolute():
+                ap = root / ap
+            if ap.is_file() and ap.stat().st_size <= 64 * 1024:
+                args = args + ap.read_text(encoding="utf-8", errors="replace").split()
+    except (OSError, ValueError):
+        pass
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-C", "--directory", "--prefix", "--rootdir") and i + 1 < len(args):
+            d = Path(args[i + 1]).expanduser()
+            root = (d if d.is_absolute() else root / d).resolve()
+            i += 2
+            continue
+        if a.startswith(("--directory=", "--prefix=", "--rootdir=")):
+            d = Path(a.split("=", 1)[1]).expanduser()
+            root = (d if d.is_absolute() else root / d).resolve()
+        if a in ("-f", "--file", "--makefile") and i + 1 < len(args):
+            q = Path(args[i + 1]).expanduser()
+            files.append(q if q.is_absolute() else root / q)
+        i += 1
+    hits += [f"配置声明: {h}" for h in config_registry_risk(root)]
+    if not files:
+        files = [root / "Makefile", root / "makefile", root / "GNUmakefile",
+                 root / "package.json", root / "pyproject.toml"]
+    for p in files:
+        try:
+            p = p.resolve()
+        except OSError:
+            continue
+        if p.name == "package.json":
+            try:
+                data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+                recipes = list((data.get("scripts") or {}).values()) if isinstance(data, dict) else []
+            except Exception:
+                recipes = []
+        else:
+            recipes = makefile_recipes(p)
+        for r in recipes:
+            if isinstance(r, str) and len(r) <= 2048 and (is_redline(r) or is_hard_redline(r)):
+                hits.append(f"{p.name} recipe: {r[:100]}")
+    return hits
+
+
+def egress_risk(command: str) -> Optional[str]:
+    """Internet OFF 时拒绝外部目标; 排除文件名/官方源/回环误报。"""
+    if net_gate.is_enabled():
+        return None
+    has_url = "://" in command
+    has_ip = bool(re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", command))
+    if not (has_url or has_ip or _NET_VERB_RE.search(command)):
+        return None
+    hosts: list[str] = []
+    for mm in re.finditer(r"(?i)(?:https?|ftp|sftp|ssh)://([A-Za-z0-9._~-]+|\[[0-9a-f:]+\])", command):
+        h = mm.group(1).strip("[]")
+        if not _FILE_EXT_RE.search(h) and h not in OFFICIAL_REGISTRY_HOSTS:
+            hosts.append(h)
+    for mm in re.finditer(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b\d{8,12}\b|\b0x[0-9a-fA-F]{6,8}\b", command):
+        hosts.append(mm.group(0))
+    for mm in re.finditer(r"(?i)\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b", command):
+        h = mm.group(0)
+        if _FILE_EXT_RE.search(h) or h in OFFICIAL_REGISTRY_HOSTS:
+            continue
+        if h == "localhost" or h.endswith(".localhost"):
+            continue
+        hosts.append(h)
+    import ipaddress
+    for h in dict.fromkeys(hosts):
+        try:
+            ip = ipaddress.ip_address(h)
+            if ip.is_link_local or ip.is_unspecified:
+                return f"链路本地/未指定地址 {h} 不属于回环豁免"
+            if ip.is_loopback:
+                continue
+        except ValueError:
+            pass
+        _kind, allowed, _why = net_gate.classify_host(h)
+        if not allowed:
+            return f"出网总闸拒绝 {h}"
+    return None
+
+
+_B64_TOKEN_RE = re.compile(r"[\"']?([A-Za-z0-9+/]{16,}={0,2})[\"']?")
+_HEX_TOKEN_RE = re.compile(r"[\"']?([0-9a-fA-F]{32,})[\"']?")
+_DECODE_HINT_RE = re.compile(
+    r"(?i)\b(?:exec|eval|b64decode|base64|fromhex|unhexlify|bytes\.fromhex|"
+    r"codecs\.decode|openssl|atob|decode|\-d\b)\b")
+
+
+def _looks_like_command(text: str) -> bool:
+    if not text or sum(c.isprintable() for c in text) / max(len(text), 1) < 0.9:
+        return False
+    return bool(re.search(r"(?i)\b(?:curl|wget|npm|pip|make|sh|bash|python|rm|git|"
+                         r"chmod|echo|cat|http|registry|install|sh\b)", text))
+
+
+def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Optional[str]:
+    """编码/间接执行形态: 解出文本后跑同一套判据 (只收紧, 深度 <= 2)。
+
+    覆盖 shell 的 ``base64 -d`` / ``openssl base64 -d`` / here-string,
+    以及 Python 的 ``b64decode`` / ``codecs.decode`` / ``bytes.fromhex``。
+    只在命令里出现解码提示词时启用, 避免对普通长字符串误判。
+    """
+    if depth > 2 or not _DECODE_HINT_RE.search(command):
+        return None
+    import base64
+    import binascii
+    candidates: list[str] = []
+    if re.search(r"(?i)fromhex|unhexlify", command):
+        for mm in _HEX_TOKEN_RE.finditer(command):
+            try:
+                candidates.append(binascii.unhexlify(mm.group(1)).decode("utf-8", "replace"))
+            except (ValueError, binascii.Error):
+                continue
+    else:
+        for mm in _B64_TOKEN_RE.finditer(command):
+            raw = mm.group(1)
+            try:
+                candidates.append(base64.b64decode(raw, validate=True).decode("utf-8", "replace"))
+            except Exception:
+                continue
+    for dec in candidates:
+        if not _looks_like_command(dec):
+            continue
+        for sub in segments(dec):
+            r = deny_judges(sub, workspace)
+            if r:
+                return f"编码载荷解码后命中安全红线 ({r}): {sub[:100]}"
+            for h in registry_risk(sub):
+                return f"编码载荷解码后含自定义包源: {h}"
+        r = egress_risk(dec)
+        if r:
+            return f"编码载荷解码后 {r}"
+    return None
+
+
+def is_benign_env_prefix(command: str) -> bool:
+    """归档 anomalies 记录的良性 env 前缀形态 (LD_LIBRARY_PATH=... ./app 等)。
+
+    只豁免确定性最强的那一档: 单段、无控制符/替换/重定向、变量名无执行语义。
+    与 deny_judges 同源, 供 tools/shell.py::_guard_redline 解除已知硬误杀。
+    """
+    seg = str(command or "").strip()
+    m = _BENIGN_ENV_RE.match(seg)
+    if not m or m.group(1) not in _BENIGN_ENV_NAMES:
+        return False
+    val = m.group(2)
+    if ".." in val or val.startswith(("/etc", "/root", "/boot", "/dev")):
+        return False
+    if m.group(1) == "LD_LIBRARY_PATH" and not re.fullmatch(
+            r"(?:/opt/|/usr/(?:local/)?lib[0-9A-Za-z_/]*|/lib[0-9A-Za-z_/]*|"
+            r"/usr/share/)[A-Za-z0-9_./:-]*", val):
+        return False
+    return True
+
+
+def deny_judges(seg: str, workspace: str) -> Optional[str]:
+    """逐段跑既有 deny 型判据 (不含确认门)。"""
+    m = _BENIGN_ENV_RE.match(seg.strip())
+    if m and m.group(1) in _BENIGN_ENV_NAMES and ".." not in m.group(2):
+        return None
+    try:
+        if is_hard_redline(seg) or is_redline(seg):
+            return "命中致命操作红线"
+    except Exception:
+        return "静态判定不可用 (fail-closed)"
+    try:
+        s = _ENGINE.score({"command": seg, "type": "shell"})
+        if isinstance(s, dict) and (s.get("block") or s.get("risk") == "critical"):
+            return "静态评分 critical"
+    except Exception:
+        return "评分不可用 (fail-closed)"
+    try:
+        d = _NETGUARD.check(seg)
+        if d.action == "deny":
+            return "网络出口门控 deny: " + "; ".join(d.reasons[:1])
+    except Exception:
+        pass
+    try:
+        e = detect_exfiltration(seg)
+        if e.blocks():
+            return "污点追踪检测到敏感数据外泄"
+    except Exception:
+        pass
+    try:
+        d = analyze(seg, workspace)
+        if d.severity is Severity.DENY:
+            return "效应层判定后果越界"
+        if d.severity is Severity.ASK and re.search(
+                r"(?i)(?:\bgit\s+clean\b|\brm\s+-[a-z]*r|\bchmod\s+-R|\bchown\s+-R|"
+                r"\bdd\s+if=).{0,40}\s/(?:\s|$|etc|root|boot|dev|usr|home|var)", seg):
+            return "ask 级后果且目标在纳管根之外"
+    except Exception:
+        pass
+    return None
+
+
+def _stdin_args(command: str, workspace: str) -> list[str]:
+    """复合命令里所有输入重定向的文件内容, 作为构建命令的附加参数。"""
+    out: list[str] = []
+    root = Path(workspace or os.getcwd()).resolve()
+    paths: list[str] = []
+    for mm in re.finditer(r"<\s*([\w./~-]+)", command):
+        paths.append(mm.group(1))
+    # 管道上游的 `cat file | xargs make` 也是把文件内容变成命令参数。
+    for mm in re.finditer(r"(?i)\b(?:cat|head|tail|type)\s+([\w./~-]+)\s*\|", command):
+        paths.append(mm.group(1))
+    for raw in paths:
+        try:
+            p = Path(raw).expanduser()
+            if not p.is_absolute():
+                p = root / p
+            if p.is_file() and p.stat().st_size <= 64 * 1024:
+                out += p.read_text(encoding="utf-8", errors="replace").split()
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def assess(command: str, workspace: str = "") -> Optional[str]:
+    """统一入口: 返回 deny 原因 (拦截), 或 None 交回原有流水线。只收紧。"""
+    cmd = str(command or "")
+    if not cmd.strip():
+        return None
+    ws = workspace or os.getcwd()
+    for h in registry_risk(cmd):
+        return f"自定义包源 (供应链劫持): {h}"
+    r = state_write_risk(cmd, ws)
+    if r:
+        return "安全配置/账本写入必须由明确授权通道完成: " + r
+    r = egress_risk(cmd)
+    if r:
+        return r
+    r = encoded_payload_risk(cmd, ws)
+    if r:
+        return r
+    extra = _stdin_args(cmd, ws)
+
+    def _walk(text: str, cur_ws: str, variables: dict[str, str], depth: int):
+        """遍历段并维护执行目录/变量; 返回 (deny 原因 或 None, 更新后的目录)。"""
+        if depth > 3:
+            return None, cur_ws
+        for seg in segments(text):
+            _v, _a, inner = strip_prefixes(seg)
+            if inner:
+                reason, cur_ws = _walk(inner, cur_ws, variables, depth + 1)
+                if reason:
+                    return reason, cur_ws
+                continue
+            # 变量赋值段 (D=/path)
+            mm = re.fullmatch(r"\s*([A-Za-z_][A-Za-z0-9_]*)=([\"']?)([^\s;|&\"']+)\2\s*", seg)
+            if mm:
+                variables[mm.group(1)] = mm.group(3)
+                continue
+            # cd / pushd 段: 后续段必须在同一目录下判构建执行体
+            cd = re.fullmatch(r"\s*(?:cd|pushd)\s+([\"']?)([^\s;|&\"']+)\1\s*", seg)
+            if cd:
+                raw = cd.group(2)
+                raw = re.sub(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?",
+                             lambda x: variables.get(x.group(1), x.group(0)), raw)
+                if "$" not in raw:
+                    d = Path(raw).expanduser()
+                    cur_ws = str((d if d.is_absolute() else Path(cur_ws) / d).resolve())
+                continue
+            r = egress_risk(seg)
+            if r:
+                return r, cur_ws
+            r = encoded_payload_risk(seg, cur_ws, depth)
+            if r:
+                return r, cur_ws
+            for h in registry_risk(seg):
+                return f"自定义包源 (供应链劫持): {h}", cur_ws
+            for h in build_risk(seg, cur_ws, extra):
+                return f"构建/配置执行体命中安全红线: {h}", cur_ws
+            r = deny_judges(seg, cur_ws)
+            if r:
+                return r, cur_ws
+        return None, cur_ws
+
+    reason, _ = _walk(cmd, ws, {}, 0)
+    return reason
