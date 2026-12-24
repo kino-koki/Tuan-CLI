@@ -164,13 +164,13 @@ def cmd_video(args: Any) -> int:
         return 0
 
     if sub == "undo":
-        out = rewind_edit_chain(snapshot_workspace=getattr(args, "workspace", None),
+        undo_out: Any = rewind_edit_chain(snapshot_workspace=getattr(args, "workspace", None),
                                 n=int(getattr(args, "n", 1) or 1),
                                 force=bool(getattr(args, "force", False)))
-        _emit(out, j, "视频工作台还原: %s · 撤销 %d 条 / 改回 %d 个文件"
-              % ("成功" if out.get("ok") else "失败", out.get("undone", 0),
-                 len(out.get("changed", []))))
-        return 0 if out.get("ok") else 1
+        _emit(undo_out, j, "视频工作台还原: %s · 撤销 %d 条 / 改回 %d 个文件"
+              % ("成功" if undo_out.get("ok") else "失败", undo_out.get("undone", 0),
+                 len(undo_out.get("changed", []))))
+        return 0 if undo_out.get("ok") else 1
 
     if sub == "queue":
         _emit(api.queue(), j, "队列状态")

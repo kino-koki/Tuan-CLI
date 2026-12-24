@@ -54,12 +54,12 @@ class MockOpenAIServer:
     """真实监听 127.0.0.1 随机端口的 mock 服务。"""
     def __init__(self) -> None:
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.httpd.requests: list[tuple[str, dict]] = []  # type: ignore[attr-defined]
+        self.httpd.requests = []  # type: ignore[attr-defined]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
     @property
     def base_url(self) -> str:
         host, port = self.httpd.server_address[:2]
-        return f"http://{host}:{port}/v1"
+        return f"http://{str(host)}:{port}/v1"
     def start(self) -> "MockOpenAIServer":
         self.thread.start(); return self
     def stop(self) -> None:
@@ -86,7 +86,7 @@ def run_all() -> dict:
                                 max_frames=4, mode="h264")
         fs = []
         for i in range(4):
-            a = np.full((240, 320, 3), 20+i*8, dtype=np.uint8)
+            a: Any = np.full((240, 320, 3), 20+i*8, dtype=np.uint8)
             b = io.BytesIO(); Image.fromarray(a).save(b, format="PNG")
             fs.append(Frame(b.getvalue(), 320, 240, ts=i*0.1))
         r = vp.run(fs, "描述屏幕变化")

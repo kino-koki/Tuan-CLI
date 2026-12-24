@@ -14,6 +14,8 @@
 
 **并且把制动器接到了传感器上 (v63)。** v62 把闸门装进主链后, 姿态仍只在有人手敲 `observe_bleed` 时才变 —— 真实审计写失败、隔离降级都不会自动流进来。本轮**运行姿态信号桥**消费 `doctor` 同一套只读探测 (审计写失败 / 证据重放 / 丢弃计数 / 隔离后端可用性), 带水位去重、后端探测节流、探测失败 fail-soft;真实计数上涨即自动 `normal → degraded → fail_closed` 并真的拦下 dispatch。裁决由 RLock 串行化, 只读并行路径不会撕裂证明包。`python scripts/check_runtime_bridge.py --json` 通过替换**真实信号源**(而非调用失血接口) 证明这条因果。同时按云端 `ci.yml` 原样复跑每一步: 裸 `mypy tuan_cli` 在 mypy 2.5.0 下仍有约 400 项历史存量错误 (仓库单调基线门禁 450 存量 / 0 新增, 替换该步骤的 final workflow 受 `workflow` scope 限制待落地), 不宣称全量归零; 顺手修掉几处真实运行时隐患。第三方可用 `python -m tuan_cli.core.decision_dossier --verify FILE` 离线复核导出的会话证据。见 [docs/runtime-bridge.md](docs/runtime-bridge.md)。
 
+**v64: 云端 CI 的长期红项按根因收口, 没有放宽任何门禁。** 数字门禁此前判红是性能问题而非安全回归: `_normalize` 在同一 payload 上被每个检测层重复跑 `realpath`, 2,497 条绕过矩阵本机约 1,878s, 撞上单面 1200s 上限。带 `(文本, cwd)` 键的有界归一化缓存 (文件系统视图改变时用 `clear_normalize_cache()` 失效) 把全量矩阵压到 93s, 结果逐字一致 —— 绕过 0 / 误杀 3 / 灾难类别 100% 拦截, 与归档吻合; 120 条样本等价性 DIFF=0, 300 次 evaluate 225.59s → 11.71s。另查出装了 `otel` extra 时 SDK exporter 会吞掉导出失败, 使 `send()` 的「失败落盘」分支形同虚设、遥测被静默丢弃; 现在由结果回报 exporter 让兜底真正生效。同口径历史类型债 403 → 343, 单调基线门禁 0 新增, 全仓 ruff 0 错误。边界不变: 裸 `mypy tuan_cli` 仍判红, 替换它的 final workflow 受 `workflow` scope 限制待落地。
+
 > ### 定位：安全优先的 Agent，尽量不牺牲开发体验
 >
 > **安全是优先项，不是可选项**；同时**不拿「打扰」冒充安全**。

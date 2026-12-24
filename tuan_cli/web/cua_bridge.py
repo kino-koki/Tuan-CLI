@@ -878,8 +878,10 @@ class BackgroundCuaService:
             out["contract"] = CONTRACT_VERSION
         except Exception:  # noqa: BLE001
             try:
-                from ..tools.cua.api_contract import CONTRACT_SNAPSHOT_VERSION as CONTRACT_VERSION
-                out["contract"] = str(CONTRACT_VERSION)
+                from ..tools.cua import api_contract as _ac
+                out["contract"] = str(getattr(
+                    _ac, "CONTRACT_SNAPSHOT_VERSION",
+                    getattr(_ac, "CONTRACT_VERSION", "unknown")))
             except Exception:
                 out["contract"] = "unknown"
         if self.available:

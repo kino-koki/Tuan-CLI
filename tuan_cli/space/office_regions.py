@@ -239,27 +239,27 @@ class OfficeRegionResolver:
         d = target.detail
         if self.kind == "docx":
             idx = int(d.get("index") or (target.id.split(":")[1] if ":" in target.id else 0))
-            def find(root: ET.Element):
+            def find_docx(root: ET.Element):
                 ps = list(root.iter(W + "p"))
                 return ps[idx - 1] if 0 < idx <= len(ps) else None
-            return "word/document.xml", {"find": find, "tag": W + "t"}
+            return "word/document.xml", {"find": find_docx, "tag": W + "t"}
         if self.kind == "xlsx":
             ref, part = d.get("ref"), d.get("part")
-            def find(root: ET.Element):
+            def find_xlsx(root: ET.Element):
                 for c in root.iter(S + "c"):
                     if c.get("r") == ref:
                         return c
                 return None
-            return part, {"find": find, "tag": S + "t"}
+            return part, {"find": find_xlsx, "tag": S + "t"}
         n = int(re.search(r"slide:(\d+)", target.id).group(1))
         part = d.get("part") or "ppt/slides/slide%d.xml" % n
         shape = d.get("shape")
-        def find(root: ET.Element):
+        def find_ppt(root: ET.Element):
             if not shape:
                 return root
             sps = list(root.iter(P + "sp"))
             return sps[shape - 1] if 0 < shape <= len(sps) else None
-        return part, {"find": find, "tag": A + "t"}
+        return part, {"find": find_ppt, "tag": A + "t"}
 
     def doctor(self) -> dict[str, Any]:
         regs = self.list_regions()

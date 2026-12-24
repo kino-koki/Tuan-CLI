@@ -107,10 +107,11 @@ def verify(agent: Any = None, caps: dict | None = None) -> dict:
     """真实校验当前实现是否符合冻结契约，返回逐项差异。"""
     from .mcp_server import TOOLS, EXTRA_TOOLS
     from .acp_bridge import ACPBridge
-    out = {"version": CONTRACT_VERSION, "frozen": API_FROZEN, "ok": True,
-           "checks": {}}
+    out: dict[str, Any] = {"version": CONTRACT_VERSION, "frozen": API_FROZEN,
+                          "ok": True, "checks": {}}
     actual_tools = {t["name"] for t in TOOLS + EXTRA_TOOLS}
-    out["checks"]["mcp_tools"] = sorted(actual_tools) == sorted(MCP_TOOLS)
+    out["checks"]["mcp_tools"] = (sorted(str(t) for t in actual_tools)
+                                  == sorted(str(t) for t in MCP_TOOLS))
     if agent is not None:
         missing = [m for m in AGENT_METHODS if not hasattr(agent, m)]
         out["checks"]["agent_methods"] = (not missing, missing)

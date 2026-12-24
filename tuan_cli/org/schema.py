@@ -25,7 +25,7 @@ from typing import Any, Iterable, cast
 try:
     from tuan_cli._yaml import safe_load as yaml_load
 except Exception:                                   # pragma: no cover
-    def yaml_load(text: str, *, Loader: Any = None) -> Any:  # 极简兜底, 不伪装完整 YAML
+    def yaml_load(text: Any, *, Loader: Any = ...) -> Any:  # 极简兜底, 不伪装完整 YAML
         raise RuntimeError("需要 tuan_cli._yaml 解析 agent.yaml")
 
 ROLE_CATALOG = {

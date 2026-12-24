@@ -22,9 +22,11 @@
      (``whole_process_sandbox.probe_wrapper``), 失败给显式信号/strict 拒绝启动。
 
 本门禁把上述 5 个根因的**修复接线 + 真值一致性 + 真跑证据**一次性判读,
-防止"修过又漂移"。v59 起 final 版已由带 ``workflow`` scope 的凭据推上 main,
-``scripts/fixes/`` 下的补丁保留作历史归档; 门禁在终态直接核对 workflow 与
-final 逐字相同, 若 workflow 被回退则自动落回「补丁可干净应用」分支判红。
+防止"修过又漂移"。诚实边界 (v64): final 版工作流**尚未**落地云端 main —— 凭据
+只有 ``repo`` scope, GitHub 对 PAT 修改 ``.github/workflows/*`` 做 GH013 硬检查;
+本地 ``scripts/fixes/`` 的权威补丁相对云端版可干净应用且与 final 逐字一致。
+门禁因此同时接受「终态」与「补丁等效态」两种口径: 终态直接核对 workflow 与
+final 逐字相同, 补丁态则核对补丁可应用且产物一致, 二者都不满足才判红。
 
 用法: python scripts/check_ci_redlines.py [--json]
 """

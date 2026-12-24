@@ -739,9 +739,9 @@ def install() -> bool:
         _ORIG_POPEN_INIT = subprocess.Popen.__init__
         _ORIG_ASYNC_EXEC = asyncio.create_subprocess_exec
         _ORIG_ASYNC_SHELL = asyncio.create_subprocess_shell
-        subprocess.Popen.__init__ = _patched_popen_init
-        asyncio.create_subprocess_exec = _async_exec_wrapper(_ORIG_ASYNC_EXEC)
-        asyncio.create_subprocess_shell = _async_shell_wrapper(_ORIG_ASYNC_SHELL)
+        subprocess.Popen.__init__ = _patched_popen_init  # type: ignore[method-assign]
+        asyncio.create_subprocess_exec = _async_exec_wrapper(_ORIG_ASYNC_EXEC)  # type: ignore[method-assign]
+        asyncio.create_subprocess_shell = _async_shell_wrapper(_ORIG_ASYNC_SHELL)  # type: ignore[method-assign]
         _INSTALLED = True
         log.debug("child-guard installed (subprocess.Popen / asyncio spawn)")
     return True
@@ -756,11 +756,11 @@ def uninstall() -> None:
         if not _INSTALLED:
             return
         if _ORIG_POPEN_INIT is not None:
-            subprocess.Popen.__init__ = _ORIG_POPEN_INIT
+            subprocess.Popen.__init__ = _ORIG_POPEN_INIT  # type: ignore[method-assign]
         if _ORIG_ASYNC_EXEC is not None:
-            asyncio.create_subprocess_exec = _ORIG_ASYNC_EXEC
+            asyncio.create_subprocess_exec = _ORIG_ASYNC_EXEC  # type: ignore[method-assign]
         if _ORIG_ASYNC_SHELL is not None:
-            asyncio.create_subprocess_shell = _ORIG_ASYNC_SHELL
+            asyncio.create_subprocess_shell = _ORIG_ASYNC_SHELL  # type: ignore[method-assign]
         _INSTALLED = False
 
 

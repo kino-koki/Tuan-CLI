@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import unicodedata
+from functools import lru_cache
 from typing import Any, Iterator, List
 import logging
 
@@ -1023,8 +1024,11 @@ def _strip_shell_comments(text: str) -> str:
     return '\n'.join(out_lines)
 
 
-def _normalize(text: str) -> str:
+def _normalize_impl(text: str) -> str:
     """归一化间接写法, 让红线判定穿透子壳 / 变量 / 引号 / 解释器包装。
+
+    这是真正的实现; 对外入口 ``_normalize`` 是带 (text, cwd) 键的有界缓存包装,
+    避免同一次命令裁决里 10+ 个检测层对同一 payload 重复跑 realpath/glob。
 
     安全修复 (v1.3):
     - Unicode NFKC 归一化: 防止全角字符/零宽空格/ANSI-C quoting 混淆;
@@ -1207,3 +1211,36 @@ def _normalize(text: str) -> str:
     # 让正则模式库 (\bchmod\b / \bumount\b / \bpkill\b) 也能命中被通配隐藏的命令名。
     cleaned = _expand_glob_cmd_names(cleaned)
     return cleaned
+
+
+# ---------------------------------------------------------------- 归一化结果缓存
+# 性能真因 (v64): 一次命令裁决会被 safety_redline / safety_score / network_guard /
+# security_classifier 各调用一次 _normalize, 每次都对同一批相对路径 token 做
+# os.path.realpath (lstat 链)。2,497 条绕过矩阵在本仓沙盒上实测约 1,878s,
+# 超过 CI 单面 1200s 上限 → 数字门禁拿到 {"error": ...} 判红。
+# 修法不是放宽门禁或减小矩阵: 把「同一 (原始文本, 当前工作目录) 的归一化结果」
+# 缓存起来, 每个 payload 只做一次真实文件系统解析。
+#
+# 诚实边界: 缓存是进程内、有界 (4096 条)、以 cwd 为键组成部分的; 若进程运行中
+# 文件系统被改写 (新建符号链接/glob 目标), 需调用 clear_normalize_cache() 使失效。
+# 这层是**命令文本检测层**的归一化, 不是执行前的 TOCTOU 裁决, 不替代执行层隔离。
+_NORMALIZE_CACHE_SIZE = 4096
+
+
+@lru_cache(maxsize=_NORMALIZE_CACHE_SIZE)
+def _normalize_cached(text: str, cwd: str) -> str:
+    return _normalize_impl(text)
+
+
+def _normalize(text: str) -> str:
+    """归一化入口 (API 不变)。cwd 参与缓存键, 切目录后不会复用旧解析结果。"""
+    try:
+        cwd = os.getcwd()
+    except OSError:  # cwd 被删除等极端情形: 不缓存, 仍走真实实现
+        return _normalize_impl(text)
+    return _normalize_cached(text, cwd)
+
+
+def clear_normalize_cache() -> None:
+    """文件系统视图改变后显式失效 (测试 / 长驻进程用)。"""
+    _normalize_cached.cache_clear()

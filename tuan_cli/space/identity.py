@@ -173,7 +173,8 @@ class IdentityPlane:
         for dim, v in cost.items():
             cur = self.db.one("SELECT used FROM budget_usage WHERE space_id=? AND agent_id=? AND dim=?",
                               (self.sid, agent_id, dim))
-            lim = (self.card(agent_id).budget.get(dim, 0)) if self.card(agent_id) else 0
+            card = self.card(agent_id)
+            lim = card.budget.get(dim, 0) if card else 0
             if (cur["used"] if cur else 0) + v > lim:
                 over.append(dim)
         return over

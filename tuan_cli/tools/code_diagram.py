@@ -78,7 +78,7 @@ def class_diagram(source: str, path: str = "file.py") -> str:
 
 def sequence_diagram(source: str, func: Optional[str] = None, path: str = "file.py") -> str:
     tree = ast.parse(source)
-    functions: List[ast.FunctionDef] = [
+    functions: List[ast.FunctionDef | ast.AsyncFunctionDef] = [
         n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     if not functions:
         return "sequenceDiagram\n  %% 未找到函数"

@@ -14,7 +14,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
 
-### 新增 · 运行姿态信号桥与云端 CI 类型债归零 (v63)
+### 新增 · 云端 CI 长期红项的根因收口 (v64)
+
+v63 把「云端 CI 哪些步骤真红」查清了, 本轮按根因逐个修, 不放宽任何门禁:
+`1f7af07` 的 9 个 check-run 中 5 个 failure (3× Type check / Windows portable
+subset / numbers gate), 逐项定位后修复。
+
+- **numbers gate 假红的真根因是性能, 不是判定**: `safety_normalize._normalize`
+  在一次命令裁决里被 redline / score / network_guard / classifier 重复调用,
+  每次都对同一批相对路径 token 做 `os.path.realpath` (lstat 链)。profile 显示
+  2,497 条绕过矩阵在本机约 **1,878s**, 超过 CI 单面 1200s 上限 → 门禁拿到
+  `{"error": ...}` 而判红, 并非安全指标回归。修法是把「同一 (原始文本, cwd)
+  的归一化结果」用有界 LRU (4096) 缓存, 并提供 `clear_normalize_cache()` 供
+  文件系统视图改变时失效; cwd 参与键, 切目录不复用旧解析结果。
+  - 等价性: 120 条样本缓存实现 vs 原实现 **DIFF=0**。
+  - 加速: 300 次 evaluate **225.59s → 11.71s** (约 19×); 全量 2,497 条
+    **93s** 跑完 (旧实现超时); `total / n_expect_* / bypass=0 / false_pos=3 /
+    all_disaster_blocked=True` 与归档逐字一致。归档无效面跳过数值比较、
+    绝对红线照常硬卡的门禁口径**未改**。
+- **OTLP SDK 模式静默丢遥测数据**: 装了 `otel` extra 时 `send()` 走
+  `_send_via_sdk`, 而 OpenTelemetry HTTP exporter 自带重试且**不抛异常**, 只返回
+  `FAILURE`, 使「失败落盘」分支形同虚设。新增 `_ResultReportingExporter` 把
+  `export()` 结果回报给 transport, 失败真触发 `save_to_disk` (诚实边界: 批次级
+  兜底, 部分成功时可能重复写入已落地事件; 遥测加法语义宁可重复不静默丢)。
+  `tests/test_ports_telemetry.py` 34 项全绿。
+- **Windows portable subset**: final workflow 的 `--basetemp="$RUNNER_TEMP/pytest"`
+  修法已确认消除 `.pytest-tmp/pytest-of-box` 属主冲突的 128 errors; 本地用干净
+  basetemp 复现, 唯一失败项即上面的 OTLP fallback, 已一并修复。
+- **类型债如实下降**: 同口径 `mypy tuan_cli` **403 → 343** (120 文件),
+  `mypy_gate.py --check` 单调基线 **0 新增**; 全仓 `ruff` **0 错误**;
+  `pyproject.toml` 的 mypy exclude 与 `mypy_gate.py --exclude` 对齐为
+  `tuan_cli/resources/`。顺手修掉的真运行时隐患:
+  `mediaengine/api.py` 实例属性 `self.providers` 遮蔽同名方法 `providers()` →
+  改名 `provider_registry`; `video_workbench._snapshot_scope` 返回 3 元组却标
+  2 元组; `org/schema.py` 条件变体签名不一致; `coze_browser.py` 完全重复定义;
+  `cmd_ecosystem.py` 用副作用搭条件表达式 (8 处 func-returns-value);
+  `freehand/boundary.py` 的 `spec is None` 未防御; `space/identity.py` 的
+  `card()` 重复调用; `tools/record_replay.py` 未 start 即采样; `space/schema.py`
+  的 `one()` 返回 None 仍裸索引; `tui/main_menu.py` 变量复用不同形状;
+  以及 `pdf_qa.py` 悬空常量分支、 `coze_infra.py` PEP 562 动态名引用。
+- **诚实边界不变**: 裸 `python -m mypy tuan_cli` 在 mypy 2.5.0 下仍有 343 项
+  历史存量错误, 云端该步骤仍会判红; 替换它的 final workflow 受 `workflow`
+  scope 限制尚未落地云端, 权威补丁保留在 `scripts/fixes/`。
+
+### 新增 · 运行姿态信号桥与云端 CI 类型债如实收口 (v63)
 
 v62 装好了制动器, 但 `PostureBudget` 的触发口只有显式 `observe_bleed` —— 真实
 安全子系统失血不会自动流进来, 姿态永远 normal、照跑不误。本轮把线接上传感器,

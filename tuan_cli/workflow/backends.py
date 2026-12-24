@@ -191,7 +191,7 @@ def build_runtime_engine(
     engine._llm_ref = llm_fn or engine.handlers["_llm"]
     engine.db_backend = db
     # agent / loop / chatflow 真实后端
-    engine.handlers["_agent"] = lambda agent_id, inputs, stream=False: _default_agent(
+    engine.handlers["_agent"] = lambda agent_id, inputs, stream=False: _default_agent(  # type: ignore[misc]
         agent_id, inputs, stream, llm_fn=engine._llm_ref)
     engine._loop = LoopExecutor(engine)
     engine.handlers["_loop"] = engine._loop.call

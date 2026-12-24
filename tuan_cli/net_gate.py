@@ -508,9 +508,9 @@ def install() -> bool:
         _ORIG_CONNECT = socket.socket.connect
         _ORIG_CREATE_CONNECTION = socket.create_connection
         _ORIG_GETADDRINFO = socket.getaddrinfo
-        socket.socket.connect = _patched_connect
-        socket.create_connection = _patched_create_connection
-        socket.getaddrinfo = _patched_getaddrinfo
+        socket.socket.connect = _patched_connect  # type: ignore[method-assign]
+        socket.create_connection = _patched_create_connection  # type: ignore[method-assign]
+        socket.getaddrinfo = _patched_getaddrinfo  # type: ignore[method-assign]
         _INSTALLED = True
         with _STATS_LOCK:
             _STATS["installed"] = True
@@ -530,9 +530,9 @@ def uninstall() -> None:
     with _INSTALL_LOCK:
         if not _INSTALLED:
             return
-        socket.socket.connect = _ORIG_CONNECT
-        socket.create_connection = _ORIG_CREATE_CONNECTION
-        socket.getaddrinfo = _ORIG_GETADDRINFO
+        socket.socket.connect = _ORIG_CONNECT  # type: ignore[method-assign]
+        socket.create_connection = _ORIG_CREATE_CONNECTION  # type: ignore[method-assign]
+        socket.getaddrinfo = _ORIG_GETADDRINFO  # type: ignore[method-assign]
         _INSTALLED = False
         with _STATS_LOCK:
             _STATS["installed"] = False

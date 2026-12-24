@@ -180,12 +180,17 @@ class SpaceDB:
         return sid
 
     def doctor(self, space_id: str) -> dict[str, Any]:
-        t = {n: self.one("SELECT COUNT(*) n FROM " + n + " WHERE space_id=?", (space_id,))["n"]
-             for n in ("member", "agent", "artifact", "task", "thread", "kb",
-                       "message", "dead_letter", "conflict", "arbitration",
-                       "annotation", "patch")}
+        def _count(name: str) -> int:
+            r = self.one("SELECT COUNT(*) n FROM " + name + " WHERE space_id=?",
+                        (space_id,))
+            return int(r["n"]) if r else 0
+        t = {n: _count(n) for n in ("member", "agent", "artifact", "task",
+                                   "thread", "kb", "message", "dead_letter",
+                                   "conflict", "arbitration", "annotation",
+                                   "patch")}
+        wal = self.one("PRAGMA journal_mode")
         return {"schema": SCHEMA_VERSION, "space_id": space_id,
-                "wal": self.one("PRAGMA journal_mode")["journal_mode"],
+                "wal": wal["journal_mode"] if wal else "unknown",
                 "tables": t, "message_full_history": True,
                 "cross_process_lock": "BEGIN IMMEDIATE + busy_timeout=30000"}
 

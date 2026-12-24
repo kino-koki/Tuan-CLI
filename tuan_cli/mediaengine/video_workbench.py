@@ -307,7 +307,7 @@ def verify_assets(assets: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _snapshot_scope(workdir: Optional[str], snapshot_workspace: Optional[str]
-                    ) -> Tuple[Any, str]:
+                    ) -> Tuple[Any, str, Path]:
     """把产物目录映射到后悔药纳管根内的相对路径; 越界直接拒绝, 不假成功。"""
     from ..core.regret import RegretPill
     ws = Path(snapshot_workspace).resolve() if snapshot_workspace else Path.cwd().resolve()

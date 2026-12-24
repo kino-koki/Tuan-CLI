@@ -294,11 +294,6 @@ def is_wait_condition(v: Any) -> bool:
     return False
 
 
-def _has_only_fields(v: dict[str, Any], fields: list[str]) -> bool:
-    """参考 hasOnlyFields: 对象键必须是 fields 的子集 (允许省略可选字段)。"""
-    return set(v).issubset(set(fields))
-
-
 def is_step_request(v: Any) -> bool:
     """校验一个 Coze browser step request (observe/act/wait)。
 

@@ -209,6 +209,33 @@ def _post_json(url: str, payload: dict[str, Any]) -> bool:
         return False
 
 
+class _ResultReportingExporter:  # type: ignore[misc]  # 协议式包装, 运行期 duck-typing
+    """包住 SDK exporter, 把 export() 的失败结果回报给所属 transport。
+
+    SimpleSpanProcessor 会在 span 结束时同步调用 export(); OpenTelemetry 的
+    HTTP exporter 自带重试且**不抛异常**, 只返回 SpanExportResult.FAILURE。
+    不回报这一位, 上层就无从知道该落盘兜底。
+    """
+
+    def __init__(self, delegate: Any, owner: "OtlpTransport") -> None:
+        self._delegate = delegate
+        self._owner = owner
+
+    def export(self, spans: Any) -> Any:
+        result = self._delegate.export(spans)
+        failure = getattr(result, "name", str(result)) != "SUCCESS"
+        if failure:
+            self._owner._sdk_export_failed = True
+        return result
+
+    def shutdown(self) -> None:
+        self._delegate.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return bool(self._delegate.force_flush(timeout_millis))
+
+
+# ------------------------------------------------------------------ 传输实现
 class OtlpTransport(TelemetryTransport):
     """把遥测事件导出到标准 OTLP/HTTP 后端的传输实现。
 
@@ -231,6 +258,10 @@ class OtlpTransport(TelemetryTransport):
         # 绝不能与 send 失败时的 append 交错, 否则会丢掉重放期间新落盘的事件
         self._disk_lock = threading.Lock()
         self.last_retry_stats: dict[str, int] = {}
+        # v64: SDK exporter 会把导出失败内部重试后吞掉 (只打 warning), 导致
+        # send() 的「失败落盘」分支在 otel extra 安装时形同虚设。这里回报结果,
+        # 让 send() 能真正触发 save_to_disk, 而不是静默丢遥测数据。
+        self._sdk_export_failed = False
 
     def _should_sample(self, events: Sequence[EnrichedTelemetryEvent]) -> list[EnrichedTelemetryEvent]:
         """按采样率确定性过滤事件 (同一事件名稳定命中), 降流量。"""
@@ -253,7 +284,13 @@ class OtlpTransport(TelemetryTransport):
             return
         try:
             if otel_available():
+                self._sdk_export_failed = False
                 self._send_via_sdk(sampled)
+                # 诚实边界: 批次级兜底。部分 span 成功部分失败时可能重复写入
+                # 已在后端落地的事件; 遥测是加法语义, 宁可重复也不静默丢数据。
+                if self._sdk_export_failed:
+                    log.warning("OTLP SDK export failed, falling back to disk")
+                    self.save_to_disk(sampled)
             else:
                 payload = build_otlp_traces_payload(sampled, self.service_name)
                 if not _post_json(self.endpoint, payload):
@@ -283,9 +320,9 @@ class OtlpTransport(TelemetryTransport):
         with self._sdk_lock:
             if self._provider is None:
                 provider = TracerProvider()
-                provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(
-                    endpoint=self.endpoint,
-                )))
+                exporter = OTLPSpanExporter(endpoint=self.endpoint)
+                provider.add_span_processor(SimpleSpanProcessor(
+                    _ResultReportingExporter(exporter, self)))  # type: ignore[arg-type]
                 self._provider = provider
         return self._provider
 

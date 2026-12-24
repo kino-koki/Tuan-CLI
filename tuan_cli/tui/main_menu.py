@@ -240,16 +240,16 @@ def cross_check(known_commands: Optional[Sequence[str]] = None) -> dict[str, Any
                                    "module": m["id"], "command": c})
     errors = [i for i in issues if i.get("level") == "error"]
     # 重复命令检测: 同一命令登记到多个模块时告警(以首个为准)
-    seen: dict[str, str] = {}
+    first_seen: dict[str, str] = {}
     dup: list[dict[str, str]] = []
     for m in MODULES:
         for c in m.get("commands", []):
             key = c if c.startswith("/") else "/" + c
-            if key in seen:
-                dup.append({"command": key, "first": seen[key],
+            if key in first_seen:
+                dup.append({"command": key, "first": first_seen[key],
                             "also_in": m["id"]})
             else:
-                seen[key] = m["id"]
+                first_seen[key] = m["id"]
 
     need_i18n = [f"menu.module.{m['id']}" for m in MODULES] + \
                 [f"menu.module.{m['id']}.desc" for m in MODULES] + \

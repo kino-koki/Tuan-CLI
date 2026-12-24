@@ -50,7 +50,7 @@ class WSClient:
         self._sock.sendall(req.encode())
         resp = self._recv_until(b"\r\n\r\n")
         if b"101" not in resp.split(b"\r\n", 1)[0]:
-            raise ConnectionError(f"WebSocket 握手失败: {resp[:200]}")
+            raise ConnectionError(f"WebSocket 握手失败: {resp[:200]!r}")
         self._buf = b""
 
     def _recv_until(self, marker: bytes) -> bytes:

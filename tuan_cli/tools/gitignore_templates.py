@@ -86,7 +86,11 @@ def gitignore_generate(ctx: ToolContext, languages: str, header: str = "") -> st
             unknown.append(lang)
             continue
         body = p.read_text(encoding="utf-8").splitlines()
-        unique = [ln for ln in body if ln not in seen and (seen.add(ln) or True)]
+        unique: list[str] = []
+        for ln in body:
+            if ln not in seen:
+                seen.add(ln)
+                unique.append(ln)
         blocks.append(f"# ===== {lang} =====\n" + "\n".join(unique))
     if not blocks:
         return f"[错误] 无有效模板 ({', '.join(unknown)}); 可用: {', '.join(_LANG_BY_FILE.values())}。"

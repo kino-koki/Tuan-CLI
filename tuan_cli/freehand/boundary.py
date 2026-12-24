@@ -58,8 +58,10 @@ def load_external_corpus(path: str | None = None,
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location("_fh_external_corpus", cand)
+        if spec is None or spec.loader is None:
+            return {"available": False, "loader_present": False,
+                    "reason": "外部语料模块无法解析", "path": cand, "cases": []}
         mod = importlib.util.module_from_spec(spec)
-        assert spec.loader is not None
         spec.loader.exec_module(mod)
         loader = getattr(mod, "load_cases", None)
         if loader is None:

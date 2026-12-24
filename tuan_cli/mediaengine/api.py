@@ -20,7 +20,8 @@ class MediaEngineAPI:
     def __init__(self, engine: Optional[MediaEngine] = None,
                  providers: Optional[ProviderRegistry] = None) -> None:
         self.engine = engine or MediaEngine()
-        self.providers = providers or default_providers()
+        # 不可叫 self.providers: 会遮蔽下面的 providers() 方法 (真冲突)
+        self.provider_registry = providers or default_providers()
 
     # -- 提交 (对齐 /prompt 的形状, 自研实现) --
     def submit(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -73,11 +74,11 @@ class MediaEngineAPI:
 
     def providers(self, *, kind: str = "", task: str = "",
                   offline_only: bool = False) -> List[Dict[str, Any]]:
-        return [p.to_dict() for p in self.providers.list(
+        return [p.to_dict() for p in self.provider_registry.list(
             kind=kind, task=task, offline_only=offline_only)]
 
     def task_matrix(self) -> Dict[str, List[str]]:
-        return self.providers.task_matrix()
+        return self.provider_registry.task_matrix()
 
     def diff(self, a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
         return diff_workflows(Workflow.from_dict(a), Workflow.from_dict(b))

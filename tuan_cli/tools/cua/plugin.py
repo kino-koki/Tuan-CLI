@@ -13,10 +13,10 @@ try:
     from ...core.kernel import Kernel, Plugin
     from ..base import Tool, ToolContext, string_prop
 except ImportError:
-    Kernel = Any
-    Plugin = object
-    Tool = None
-    ToolContext = Any
+    Kernel = Any  # type: ignore[misc, assignment]
+    Plugin = object  # type: ignore[misc, assignment]
+    Tool = None  # type: ignore[misc, assignment]
+    ToolContext = Any  # type: ignore[misc, assignment]
     def string_prop(desc):
         return {"type": "string", "description": desc}
 

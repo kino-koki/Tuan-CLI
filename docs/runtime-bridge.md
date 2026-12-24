@@ -89,3 +89,20 @@ scripts/fixes/ci-final.yml        终态一致性同款
 - 闸门不替代 L0–L3 滤网、硬红线、OS 级隔离；证明包证明链没被改写，
   不证明运行时没绕开写入口；
 - 无第三方审计 / 外部红队。
+
+
+## v64 后续: 云端 CI 长期红项的根因收口
+
+本轮不新增方向, 而是把 v63 查出的云端真红项按根因修掉, 门禁口径一律未放宽:
+
+- **numbers gate**: `_normalize` 被多个检测层重复调用, 每次对同一批相对路径
+  token 做 `os.path.realpath`。2,497 条矩阵实测约 1,878s, 超过 CI 单面 1200s
+  上限, 门禁拿到 `{"error": ...}` 而非安全指标。加有界 `(text, cwd)` 键缓存 +
+  `clear_normalize_cache()` 后全量 93s 跑完, 七项数字与归档逐字一致
+  (bypass 0 / FP 3 / all_disaster_blocked True)。等价性 120 条 DIFF=0。
+- **OTLP SDK 静默丢数据**: exporter 自带重试且不抛异常, 只返回 FAILURE;
+  新增 `_ResultReportingExporter` 回报结果, `send()` 失败真落盘。
+- **类型债**: 同口径 mypy 403 → 343, `mypy_gate.py --check` 0 新增,
+  全仓 ruff 0 错误。裸 `mypy tuan_cli` 仍红, final workflow 待 `workflow` scope。
+
+详见 `CHANGELOG.md` v64 条目。

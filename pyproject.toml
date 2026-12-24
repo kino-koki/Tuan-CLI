@@ -207,7 +207,7 @@ show_error_codes = true
 disallow_untyped_defs = false  # 与注释一致: 逐步收紧, 暂不强制全量注解
 # 内置技能资源是随包分发的**数据资产** (同名脚本散落在多个子目录, 非可导入包),
 # 不参与类型检查; 否则同名模块会让 mypy 直接 bail out。
-exclude = ["^tuan_cli/resources/skills/"]
+exclude = ["^tuan_cli/resources/"]  # 与 scripts/mypy_gate.py 的 --exclude 同口径
 
 # pytest 配置: slow marker 用于「真实 spawn 子进程 / 较重」的隔离验证测试,
 # 默认跳过, 用 `pytest -m slow` 显式运行。

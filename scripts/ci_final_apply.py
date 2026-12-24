@@ -17,8 +17,10 @@
   方式 C (有 workflow scope 的凭据 + 本地 git):
     python scripts/ci_final_apply.py --apply-local && git add .github/workflows/ && git commit && git push
 
-v59 终态: final 版已落地 main, ``--verify`` 对已落地文件不再要求补丁可应用
-(补丁仅作历史归档); 若云端被回退成旧版, 仍按旧口径校验补丁可干净应用。
+v64 诚实边界: 当前凭据只有 ``repo`` scope, final 版**尚未**落地云端 main
+(GH013), 本地留有就绪提交与权威补丁。``--verify`` 双口径: 若 workflow 已是
+final 终态则直接核对逐字相同; 否则核对补丁相对云端版可干净应用且应用后与
+final 一致。云端被回退成旧版时同样按补丁口径校验。
 本脚本不绕过平台鉴权: `--verify` 只读不写, `--apply-local` 只改本地工作树,
 `--apply-remote` 先校验 token 确实带 workflow scope, 缺则明确拒绝且不写任何文件。
 """

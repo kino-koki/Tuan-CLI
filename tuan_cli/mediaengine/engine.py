@@ -290,7 +290,7 @@ class MediaEngine:
                 ctx = BackendContext(
                     backend=self.backend, models=self.models,
                     workdir=self.workdir / job.id,
-                    progress=lambda v, m, name, j=job, n=nid: self._emit(
+                    progress=lambda v, m, name, j=job, n=nid: self._emit(  # type: ignore[misc]
                         "progress", j, node_id=n, value=v, max=m, name=name),
                     cancelled=job.cancel.is_set, precision=prec,
                     sparse=self.sparse, node_id=nid)

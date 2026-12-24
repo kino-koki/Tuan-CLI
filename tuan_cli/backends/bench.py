@@ -266,7 +266,10 @@ def suite_space_orchestration() -> dict[str, Any]:
     p = dag.plan("g1", [("a", []), ("b", ["a"]), ("c", ["a", "b"])])
     items.append(("合法 DAG 可规划", p["ok"] and p["nodes"] == 3))
     calls = []
-    r = dag.execute("g1", lambda n: (calls.append(n), {"ok": True, "n": n})[1])
+    def _run_node(n: Any) -> dict:
+        calls.append(n)
+        return {"ok": True, "n": n}
+    r = dag.execute("g1", _run_node)
     items.append(("拓扑执行顺序正确", r["order"] == ["a", "b", "c"]))
     calls2 = []
     dag.resume("g1", lambda n: calls2.append(n))

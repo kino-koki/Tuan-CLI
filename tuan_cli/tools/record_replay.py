@@ -98,13 +98,15 @@ class RecordReplay:
     def _record_loop(self, max_duration: int) -> None:
         interval = 1.0 / DEFAULT_SAMPLE_HZ
         while not self._stop_ev.is_set():
+            if self._session is None:
+                return
             self._sample()
             if time.time() - self._session.started_at > max_duration:
                 break
             self._stop_ev.wait(interval)
 
     def _sample(self) -> None:
-        if not IS_WINDOWS or not _user32:
+        if not IS_WINDOWS or not _user32 or self._session is None:
             return
         pt = ctypes.wintypes.POINT()
         _user32.GetCursorPos(ctypes.byref(pt))

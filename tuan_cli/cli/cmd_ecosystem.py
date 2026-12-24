@@ -459,19 +459,25 @@ def _cmd_plugin_init(args: Any) -> int:
 def _cmd_plugin_validate(args: Any) -> int:
     from ..ecosystem.scaffold import validate_plugin
     res = validate_plugin(Path(getattr(args, "path", "") or "."))
-    _json_out(res) if getattr(args, "json", False) else (
+    if getattr(args, "json", False):
+        _json_out(res)
+    else:
         console.print(f"validate: {'OK' if res['ok'] else 'INVALID'} "
-                      f"({len(res['issues'])} 问题)"),
-        [console.print("  - " + i) for i in res["issues"]])
+                      f"({len(res['issues'])} 问题)")
+        for i in res["issues"]:
+            console.print("  - " + i)
     return 0 if res["ok"] else 1
 
 
 def _cmd_plugin_eval(args: Any) -> int:
     from ..ecosystem.scaffold import eval_plugin
     res = eval_plugin(Path(getattr(args, "path", "") or "."))
-    _json_out(res) if getattr(args, "json", False) else (
-        console.print(f"eval: score={res['score']} ({res['honest']})"),
-        [console.print("  - " + a) for a in res["advice"]])
+    if getattr(args, "json", False):
+        _json_out(res)
+    else:
+        console.print(f"eval: score={res['score']} ({res['honest']})")
+        for a in res["advice"]:
+            console.print("  - " + a)
     return 0 if res["ok"] else 1
 
 
@@ -487,12 +493,15 @@ def _cmd_dropins(args: Any) -> int:
             f"rejected={res['rejected']}")
         return 0 if res["ok"] else 1
     st = client.status()
-    _json_out(st) if getattr(args, "json", False) else (
+    if getattr(args, "json", False):
+        _json_out(st)
+    else:
         console.print(f"managed dropins: sources={len(st['sources'])} "
                       f"discovered={st['dropins']} rejected={st['rejected']} "
-                      f"locked={len(st['locked'])}"),
-        [console.print(f"  {r['org']}/{r['name']} {r['status']} "
-                       f"{r['reason']}") for r in st["records"]])
+                      f"locked={len(st['locked'])}")
+        for r in st["records"]:
+            console.print(f"  {r['org']}/{r['name']} {r['status']} "
+                          f"{r['reason']}")
     return 0
 
 
