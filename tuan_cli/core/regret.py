@@ -231,7 +231,11 @@ class RegretPill:
                     cp.blobs[digest] = self._blob_put(digest, p)
             (self.checkpoints / cp.id).write_text(
                 json.dumps({"id": cp.id, "ts": cp.ts, "files": len(cp.files),
-                            "command": command[:200], "enforced": cp.enforced},
+                            "command": command[:200], "enforced": cp.enforced,
+                            # P0-46: 只校验 id/files 数量不够, 篡改 pre 字段
+                            # 可让 undo 把既有文件当「命令新增」删掉。
+                            "pre_digest": _sha(json.dumps(
+                                cp.files, ensure_ascii=False, sort_keys=True).encode("utf-8"))},
                            ensure_ascii=False), encoding="utf-8")
         return cp
 
@@ -344,6 +348,9 @@ class RegretPill:
             if meta.get("id") != cp_id:
                 return False
             if int(meta.get("files", -1)) != len(pre):
+                return False
+            expect = _sha(json.dumps(pre, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+            if meta.get("pre_digest") != expect:
                 return False
             if meta.get("command") != str(rec.get("command", ""))[:200]:
                 return False

@@ -48,7 +48,13 @@ def guard_command(
     # 0.5) 统一风险评估：与 run_shell 主路径同源，避免非 run_shell 路径能力缺口
     try:
         from .command_risk import assess
-        finding = assess(cmd, str(home or os.getcwd()))
+        # P0-44: 与主路径同口径取纳管根, 不用 os.getcwd() 当 workspace。
+        try:
+            from .. import storage_paths as _sp
+            _ws = str(home or _sp.workspace_dir())
+        except Exception:
+            _ws = str(home or os.getcwd())
+        finding = assess(cmd, _ws)
         if finding is not None and finding.severity == "deny":
             _emit("security.command.blocked", cmd,
                   {"reason": "unified_risk", "severity": "critical"})

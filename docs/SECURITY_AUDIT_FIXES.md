@@ -241,9 +241,30 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 命令名/标注类载荷，`assess` 本就不该拦命令文本，其 EXTERNALLY_IRREVERSIBLE 标注已由
 `classify` 覆盖。`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。
 
+## 第十二轮完善（12 类问题批量收口）
+
+两组批量探测（46 + 20 条载荷），确认 **12 个独立问题（P0-37 ~ P0-48）**：
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-37 | 全角/兼容字符域名 `ｅｖｉｌ.com` 逃出点分域名正则 | `assess` 对判定文本做 NFKC 归一化（不改执行串） |
+| P0-38 | `cmake -P <恶意脚本>` 全模式放行 | `BUILD_VERBS` 加 cmake/ninja/just；新增 `script_body_recipes` 读显式执行体文件 |
+| P0-39 | `ninja -f <恶意文件>` 同上 | 同上，`-f` 解析进 explicit |
+| P0-40 | `just --justfile <恶意文件>` 同上 | 同上，`--justfile`/`--justfile=` 解析 |
+| P0-41 | `tox -c <恶意文件>` 同上 | 同上，`-c`/`--config-file` 解析 |
+| P0-42 | `npm run --prefix <dir> evil` 不读子目录 scripts | `--prefix` 把 `<dir>/package.json` 加入执行体清单 |
+| P0-43 | `perl pack('H*', <hex>) \| sh` 拼出真命令全放行 | `DECODER_RE` / `HEX_DECODER_RE` 加 `pack('H*'`，hex blob 解出文本 |
+| P0-44 | `command_guard` 用 `os.getcwd()` 当 workspace，与主路径不同源 | 改取 `storage_paths.workspace_dir()` |
+| P0-45 | `git config -f x.yaml` 被「外部目标 x.yaml」误拒 | `_NET_TARGET_CTX_RE` 里 git 需带 clone/fetch/push 等出网子命令 |
+| P0-46 | 合法 checkpoint 元数据 + 篡改 journal 的 `pre` 字段仍可删工作区文件 | checkpoint 元数据加 `pre_digest`，`_valid_record` 校验 |
+| P0-47 | `git config -f /home/box/.tuan/config.yaml` 写状态目录全放行 | `WRITE_OP_RE` 加 `git config`（只有命令里出现受保护路径才实际拒绝） |
+| P0-48 | `git config --get user.name` / `git config user.email` 的 key 被当域名误拒 | 域名分支只跳过紧跟 git config 的第一个点分 token，真 URL/IP 仍拦 |
+
+**如实标注的非问题**：`dd of <path> if=...` 不是合法 dd 语法（`of=` 才有效），属无效载荷；`npm run --prefix <空目录>` / `curl $(echo ZXZpbC5jb20=)` 同理；`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。第十二轮 `classify` 的 15 条远端副作用写法变体**零漏标**（第十一轮补丁生效）。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**189 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**209 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

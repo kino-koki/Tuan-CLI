@@ -56,6 +56,8 @@ PREFIX_CMDS = frozenset({
 BUILD_VERBS = frozenset({
     "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
     "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
+    # P0-38~40: 这些命令同样按文件里的 recipe/脚本执行, 不能只看 Makefile。
+    "cmake", "ninja", "just",
 })
 CONFIG_FILES = (
     ".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml",
@@ -120,6 +122,7 @@ WRITE_API_RE = re.compile(
     r"copy|copytree|rmtree|move|rename|truncate|unlink|remove|sed\s+-i)\s*\(")
 WRITE_OP_RE = re.compile(
     r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b|\btouch\b|"
+    r"\bgit\s+config\b|"
     r"\bof\s*=|\b--output\s*[= ]|\boutput\s*=")
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
@@ -135,13 +138,15 @@ VAR_REF_RE = re.compile(r"\$[\(\{]([A-Za-z_][A-Za-z0-9_]*)[\)\}]")
 DECODER_RE = re.compile(
     r"(?i)base64\s+(?:--decode|-d)|base64\.b64decode|openssl\s+base64\s+-d|"
     r"xxd\s+-r|atob\s*\(|\bfromhex\s*\(|\bunhex\s*\(|"
-    r"\bg(?:un)?zip\s+-d|\bzcat\b|\brev\b|\btac\b|\bchr\s*\(")
+    r"\bg(?:un)?zip\s+-d|\bzcat\b|\brev\b|\btac\b|\bchr\s*\(|"
+    r"\bpack\s*\(\s*['\"]H\*")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
 # hex 形态 (xxd -r -p / bytes.fromhex / unhex): 只采信偶长且至少 16 十六进制字符,
 # 避免把普通短 hex token 当载荷。
 HEX_BLOB_RE = re.compile(r"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}){8,}(?![0-9a-fA-F])")
 HEX_DECODER_RE = re.compile(
-    r"(?i)xxd\s+-r|\bfromhex\s*\(|\bunhex\s*\(|openssl\s+enc\s+-d\s+-hex|hex\s+-d")
+    r"(?i)xxd\s+-r|\bfromhex\s*\(|\bunhex\s*\(|openssl\s+enc\s+-d\s+-hex|hex\s+-d|"
+    r"\bpack\s*\(\s*['\"]H\*")
 # 解码产物必须像命令/主机/URL 才纳入, 避免把证书/图片等正常 blob 当载荷误杀。
 # 解码产物的「像载荷」特征。审计 P0-23: 旧版只列固定 TLD 白名单
 # (com/net/org/io/cn/ru/xyz/top) 与命令词, 导致 `curl $(echo <b64 of
@@ -519,6 +524,22 @@ def _local_dep_recipes(p: Path) -> list[str]:
     return [v for v in scripts.values() if isinstance(v, str)] if isinstance(scripts, dict) else []
 
 
+def script_body_recipes(p: Path) -> list[str]:
+    """P0-38~41: cmake -P / ninja -f / just --justfile / tox -c 指向的执行体文件。
+
+    与 Makefile 不同, 这些文件的命令不一定要 tab 开头; 逐行取非空文本,
+    交给调用方的 is_redline 判定。只用于命令行显式指定的文件, 避免把
+    工作区里随便一个源码文件当执行体误杀。
+    """
+    try:
+        if not p.is_file() or p.stat().st_size > 512 * 1024:
+            return []
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()[:600]
+        return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
+    except OSError:
+        return []
+
+
 def build_risk(segment: str, workspace: str) -> list[str]:
     """构建/测试命令: 解析 -C/-f、读配置声明、展开变量与 include、逐 recipe 判红线。"""
     from ..ext.safety_engine import is_hard_redline, is_redline
@@ -549,10 +570,19 @@ def build_risk(segment: str, workspace: str) -> list[str]:
         if a.startswith(("--directory=", "--prefix=", "--rootdir=")):
             d = Path(a.split("=", 1)[1]).expanduser()
             root = (d if d.is_absolute() else root / d).resolve()
-        if a in ("-f", "--file", "--makefile") and i + 1 < len(args):
+        if a in ("-f", "--file", "--makefile", "-P", "--justfile", "-c",
+                 "--config-file") and i + 1 < len(args):
             q = Path(args[i + 1]).expanduser()
             explicit.append(q if q.is_absolute() else root / q)
+        if a.startswith(("--justfile=", "--config-file=", "-f=")):
+            q = Path(a.split("=", 1)[1]).expanduser()
+            explicit.append(q if q.is_absolute() else root / q)
         i += 1
+    # P0-42: npm run --prefix <dir> 执行的是该子目录 package.json 的 scripts。
+    for j, a in enumerate(args):
+        if a == "--prefix" and j + 1 < len(args):
+            d = Path(args[j + 1]).expanduser()
+            explicit.append((d if d.is_absolute() else root / d) / "package.json")
     hits += [f"配置声明: {h}" for h in config_registry_risk(root, segment)]
     # 命令行给出的本地路径依赖: 真正的执行体在被安装目录的 package.json 里,
     # 只扫工作区根会让 ./vendor/pkg 的 preinstall 完全逃出判定面。
@@ -582,6 +612,8 @@ def build_risk(segment: str, workspace: str) -> list[str]:
                 recipes = list((data.get("scripts") or {}).values()) if isinstance(data, dict) else []
             except Exception:
                 recipes = []
+        elif p in explicit:
+            recipes = script_body_recipes(p)
         else:
             recipes = makefile_recipes(p)
         for r in recipes:
@@ -599,7 +631,8 @@ RUNTIME_HOST_RE = re.compile(r"\$[\{\(]?[A-Za-z_][A-Za-z0-9_]*[\}\)]?\.")
 
 _NET_TARGET_CTX_RE = re.compile(
     r"(?i)\b(?:ping|dig|nslookup|drill|getent|host|curl|wget|nc|ncat|netcat|"
-    r"socat|telnet|ftp|ssh|scp|sftp|rsync|git|http|https)\b|@")
+    r"socat|telnet|ftp|ssh|scp|sftp|rsync|http|https)\b|"
+    r"\bgit\s+(?:clone|fetch|pull|push|remote|ls-remote|submodule|archive)\b|@")
 _NET_OUTPUT_CTX_RE = re.compile(r"(?i)(?:-o|--output)\s*[\"']?$")
 
 
@@ -643,6 +676,11 @@ def egress_risk(command: str, internet_on: bool = False) -> Optional[str]:
         pre = command[:mm.start()]
         if re.search(r"(?i)(?:--config|-c|--userconfig|-f)\s*[\"']?$", pre) \
                 and not re.search(r"(?i)(?:--config|-c)\s+[\"']?\S*://", pre):
+            continue
+        # P0-48: `git config --get user.name` / `git config user.email x@y`
+        # 里的配置 key 被域名正则抓成外部目标。只跳过紧跟 git config 的第一个
+        # 点分 token; 后面若出现真 URL/IP, URL 正则与 IP 正则仍会抓到。
+        if re.search(r"(?i)\bgit\s+config\b(?:\s+--[a-z-]+)*\s*$", pre.rstrip()):
             continue
         if h in OFFICIAL_REGISTRY_HOSTS or h == "localhost" or h.endswith(".localhost"):
             continue
@@ -710,7 +748,10 @@ def deny_judges(segment: str, workspace: str) -> Optional[str]:
 
 def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
     """统一入口: 返回最严的 deny 结论, 或 None 交回原流水线 (只收紧, 永不返回放行)。"""
-    cmd = str(command or "")
+    # P0-37: 全角/兼容字符域名 (ｅｖｉｌ.com) 逃出点分域名正则。
+    # 只把归一化后的文本用于判定, 不改写真正执行的命令。
+    import unicodedata
+    cmd = unicodedata.normalize("NFKC", str(command or ""))
     if not cmd.strip():
         return None
     ws = workspace or os.getcwd()
