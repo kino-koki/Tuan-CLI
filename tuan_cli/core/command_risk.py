@@ -500,6 +500,14 @@ def state_write_risk(command: str) -> Optional[str]:
     # 解释器 API 里的路径字面量
     for mm in re.finditer(r"['\"]([^'\"]*/[^'\"]*)['\"]", command):
         targets.append(mm.group(1))
+    # P0-79/85: cp/mv/install/ln/truncate/sed -i 的「最后参数」才是写入目标。
+    # 只取目标 (不取源), 既补上 sed -i 漏拦, 也解除 `cp <受保护文件> /tmp/x`
+    # 这类只读搬运的误杀 —— 旧兜底子串匹配分不清源和目标。
+    for mm in re.finditer(
+            r"(?i)\b(?:cp|mv|install|ln|truncate|sed)\s+"
+            r"(?:(?:[^\s\"';&|]+|'[^']*'|\"[^\"]*\")\s+)*"
+            r"([^\s\"';&|]+|'[^']*'|\"[^\"]*\")\s*$", command):
+        targets.append(mm.group(1))
     def _in_protected(s: str, p: str) -> bool:
         if p == ".tuan/":
             return ".tuan/" in s or s.endswith("/.tuan")
@@ -530,6 +538,22 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
     """
     hits: list[str] = []
     targets: list[tuple[Path, str]] = [(root / n, n) for n in CONFIG_FILES]
+    # P0-82/83: `cd sub && npm install` 与 `npm install ./sub` 时, 包管理器
+    # 读的是子目录的配置, 只扫工作区根会整体漏掉。从命令文本里解析
+    # cd 目标与本地路径参数, 只采信已存在的目录。
+    extra_roots: list[Path] = []
+    for mm in re.finditer(r"(?i)(?:^|[;&|]\s*|&&\s*)cd\s+([\"']?)([^\s\"';&|]+)\1", command or ""):
+        q = Path(mm.group(2)).expanduser()
+        extra_roots.append(q if q.is_absolute() else root / q)
+    for mm in re.finditer(r"(?i)(?:^|\s)(?:\./|\.\./|/)[A-Za-z0-9_./-]+", command or ""):
+        q = Path(mm.group(0).strip()).expanduser()
+        extra_roots.append(q if q.is_absolute() else root / q)
+    for d in extra_roots:
+        try:
+            if d.is_dir():
+                targets += [(d / n, f"{d.name}/{n}") for n in CONFIG_FILES]
+        except OSError:
+            continue
     try:
         home = Path.home()
         targets += [(home / n, f"~/{n}") for n in HOME_CONFIG_FILES]
@@ -558,7 +582,8 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
                 continue
             in_uv_index = False
             uv_aware = p.name in UV_FILES
-            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:400]:
+            # P0-80: 400 行上限让恶意 registry 藏在 420 行后整体放行。
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:8000]:
                 # P0-57/58: 自由格式配置文件的 URL 行提取。
                 if p.name in CONFIG_URL_FILES and _is_source_line(line, p.name):
                     for um in CONFIG_URL_RE.finditer(line):
@@ -595,11 +620,11 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
 
 
 def makefile_recipes(p: Path, depth: int = 0, _seen: Optional[set] = None) -> list[str]:
-    """展开 Makefile 变量并递归读入 ``include`` 的外部文件 (深度上限 8, 去重)。"""
+    """展开 Makefile 变量并递归读入 ``include`` 的外部文件 (深度上限 16, 去重)。"""
     seen = _seen if _seen is not None else set()
     try:
         rp = p.resolve()
-        if rp in seen or not rp.is_file() or rp.stat().st_size > 512 * 1024:
+        if rp in seen or not rp.is_file() or rp.stat().st_size > 4 * 1024 * 1024:
             return []
         seen.add(rp)
         content = rp.read_text(encoding="utf-8", errors="replace")
@@ -621,8 +646,8 @@ def makefile_recipes(p: Path, depth: int = 0, _seen: Optional[set] = None) -> li
             if new == cur:
                 break
             cur = new
-        out.append(cur)
-    if depth < 8:
+        out += _long_line_chunks(cur)
+    if depth < 16:
         for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
             for tok in mm.group(1).split():
                 q = Path(tok.replace("$(", "${").replace(")", "}")).expanduser()
@@ -650,6 +675,28 @@ def _local_dep_recipes(p: Path) -> list[str]:
     return [v for v in scripts.values() if isinstance(v, str)] if isinstance(scripts, dict) else []
 
 
+# P0-86: 便宜的预筛, 只让「看起来像命令」的窗口进入昂贵红线库。
+RECIPE_SUSPICIOUS_RE = re.compile(
+    r"(?i)(?:[a-z0-9-]+\s+--|\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b|"
+    r"\b\d{1,3}(?:\.\d{1,3}){3}\b|https?://|[|;&>`$]|"
+    r"\b(?:curl|wget|npm|pip|git|sh|bash|python|rm|chmod|chown|dd|make|"
+    r"nc|socat|openssl|eval|exec|sudo|mv|cp|ln|sed|awk|find|install|"
+    r"systemctl|mkfs|shutdown|reboot)\b)")
+
+
+def _long_line_chunks(line: str, size: int = 1200, step: int = 900) -> list[str]:
+    """P0-74~77/81: 超长行/超长执行体不能用「总行数/总大小」一刀切跳过。
+
+    重叠窗口保证任何 <=300 字符的危险模式都完整落在某个窗口内, 与
+    TOCTOU 分块 (第六轮 P0-18) 同口径。
+    """
+    if len(line) <= size:
+        return [line]
+    out = [line[i:i + size] for i in range(0, max(1, len(line) - size), step)]
+    out.append(line[-size:])
+    return out
+
+
 def script_body_recipes(p: Path) -> list[str]:
     """P0-38~41: cmake -P / ninja -f / just --justfile / tox -c 指向的执行体文件。
 
@@ -658,22 +705,28 @@ def script_body_recipes(p: Path) -> list[str]:
     工作区里随便一个源码文件当执行体误杀。
     """
     try:
-        if not p.is_file() or p.stat().st_size > 512 * 1024:
+        # P0-74~77: 600 行上限让恶意行藏在 650 行注释后整体逃出判定面。
+        if not p.is_file() or p.stat().st_size > 4 * 1024 * 1024:
             return []
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()[:600]
-        return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()[:8000]
+        out: list[str] = []
+        for ln in lines:
+            s = ln.strip()
+            if s and not s.startswith("#"):
+                out += _long_line_chunks(s)
+        return out
     except OSError:
         return []
 
 
-def build_risk(segment: str, workspace: str) -> list[str]:
+def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str]:
     """构建/测试命令: 解析 -C/-f、读配置声明、展开变量与 include、逐 recipe 判红线。"""
     from ..ext.safety_engine import is_hard_redline, is_redline
     verb, args, inner = strip_prefixes(segment)
     if inner:
         hits: list[str] = []
         for sub in split_segments(inner):
-            hits += build_risk(sub, workspace)
+            hits += build_risk(sub, workspace, full_command)
         return hits
     if verb not in BUILD_VERBS:
         return []
@@ -709,7 +762,8 @@ def build_risk(segment: str, workspace: str) -> list[str]:
         if a == "--prefix" and j + 1 < len(args):
             d = Path(args[j + 1]).expanduser()
             explicit.append((d if d.is_absolute() else root / d) / "package.json")
-    hits += [f"配置声明: {h}" for h in config_registry_risk(root, segment)]
+    # P0-83: 单段里看不到 `cd sub &&`, 配置扫描要用完整命令文本解析目录。
+    hits += [f"配置声明: {h}" for h in config_registry_risk(root, full_command or segment)]
     # 命令行给出的本地路径依赖: 真正的执行体在被安装目录的 package.json 里,
     # 只扫工作区根会让 ./vendor/pkg 的 preinstall 完全逃出判定面。
     for a in args:
@@ -739,11 +793,23 @@ def build_risk(segment: str, workspace: str) -> list[str]:
             except Exception:
                 recipes = []
         elif p in explicit:
-            recipes = script_body_recipes(p)
+            # P0-78: `-f` 指定的 Makefile 也要走 include 展开。旧实现只做
+            # 逐行扫描, 一条 `include evil.mk` 就能把真正 recipe 藏在链尾。
+            recipes = script_body_recipes(p) + makefile_recipes(p)
         else:
             recipes = makefile_recipes(p)
+        # P0-86: 长行重叠窗口会生成数百段, 逐段跑红线库会让判定层挂死
+        # (工作区里放一个 520KB Makefile 即可 DoS)。超规模直接 fail-closed,
+        # 小规模也先做便宜的特征预筛再调红线库。
+        if len(recipes) > 400:
+            hits.append(f"{p.name} 执行体规模超限 ({len(recipes)} 段), fail-closed 拒绝自动判定")
+            continue
         for r in recipes:
-            if isinstance(r, str) and r and len(r) <= 2048 and (is_redline(r) or is_hard_redline(r)):
+            if not (isinstance(r, str) and r and len(r) <= 2048):
+                continue
+            if not RECIPE_SUSPICIOUS_RE.search(r):
+                continue
+            if is_redline(r) or is_hard_redline(r):
                 hits.append(f"{p.name} recipe: {r[:120]}")
     return hits[:8]
 
@@ -920,7 +986,7 @@ def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
                     return f
         for h in registry_risk(seg):
             return RiskFinding("deny", f"检测到自定义包源: {h}", seg)
-        for h in build_risk(seg, ws):
+        for h in build_risk(seg, ws, cmd):
             return RiskFinding("deny", f"构建执行体命中安全红线或恶意配置: {h}", seg)
         why = deny_judges(seg, ws)
         if why:

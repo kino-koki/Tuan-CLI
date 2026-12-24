@@ -307,9 +307,33 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **如实标注的非问题**：`ECHO X > ~/.TUAN/CONFIG.YAML`（大写 `ECHO` 非内建、`~/.TUAN` 目录不存在，重定向即失败，Linux 大小写敏感）属无效载荷；`is_benign_env_prefix` 的 6 种前缀滥用全被出网判定拦下；`TUAN_INTERNET_ALLOW` 环境变量不直接改 `classify_host`（非绕过）；白名单前缀命中后不再 `_ALLOW` 短路、`assess` 仍拦；`undo(0/-1/999)` 参数边界均正常报错或空操作；`_RESOLVED_IPS` 的 8443 放行属于既有端口策略（80/443/8443）设计内；`git clean -fdx /` 的 `ask` 级后果已升 deny；`curl -o out.json https://api.github.com/repos` 在 Internet OFF 下被拒是预期行为。
 
+## 第十五轮完善（13 类问题批量收口，含判定层 DoS）
+
+两组探测（约 60 条载荷 + 48 条变异 + 配置声明变体），确认 **13 个独立问题（P0-74 ~ P0-86）**，其中 1 个是本轮补丁自身引入的判定层挂死。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-74 | `cmake -P <650 行注释后的恶意行>` 全放行 | `script_body_recipes` 600 行上限提到 8000 行 |
+| P0-75 | `ninja -f` 同形态 | 同上 |
+| P0-76 | `just --justfile` 同形态 | 同上 |
+| P0-77 | `tox -c` 同形态 | 同上 |
+| P0-78 | 9 层 Makefile `include` 链 + `-f` 显式文件只逐行扫、不展开 include | `explicit` 文件合并 `script_body_recipes` + `makefile_recipes`；include 深度 8→16 |
+| P0-79 | `sed -i 's/a/b/' <状态目录文件>` YOLO/确认通道放行 | 写目标解析补命令动词最后参数（含引号 token） |
+| P0-80 | `.npmrc` 恶意 registry 在 420 行后，400 行上限放行 | 配置扫描行数 400→8000 |
+| P0-81 | 520KB 单行 Makefile 超 512KB 上限整体跳过 | 大小上限 512KB→4MB；`_long_line_chunks` 重叠窗口 |
+| P0-82 | `npm install ./sub` 不读子目录 `.npmrc` | `config_registry_risk` 解析命令里的目录参数作为额外扫描根 |
+| P0-83 | `cd sub && npm install` / `npm ci` 同上（单段里看不到 cd） | `build_risk` 增加 `full_command`，配置扫描用完整命令解析 cd 目标 |
+| P0-84 | `cargo yank` / `gem yank` / `pnpm unpublish` 漏标 EXTERNALLY_IRREVERSIBLE | `_IRREVERSIBLE` 补 yank/撤回发布 |
+| P0-85 | `cp`/`mv` 把受保护文件搬到别处被写保护误杀 | 只把命令最后参数当写目标，去掉无差别子串兜底 |
+| P0-86 | **补丁自身 DoS**：长行重叠窗口生成 577 段，逐段跑红线库让判定层挂死（工作区放 520KB Makefile 即可卡死任何命令） | `RECIPE_SUSPICIOUS_RE` 便宜预筛 + 超过 400 段直接 fail-closed 拒绝 |
+
+**P0-86 是本轮最该记的一条**：把「上限」放宽后，判定成本从线性变成可控但巨大的常数；攻击者只需在工作区放一个大文件就能让安全判定本身变成拒绝服务。修复同时收紧了判定上限与失败方向（超规模 deny 而非跳过）。
+
+**如实标注的非问题**：`make -f MEvil.mk -C <dir>` 顺序差异、6 层变量链、进程替换 / 参数展开 / `awk system()` / `os.system()` 等分段形态全部已覆盖；`ECHO X > ~/.TUAN/CONFIG.YAML` 是大小写不存在的无效载荷；`command_guard` 与主路径在临时工作区下 `cg=ALLOW / main=BLOCK` 的 2 条差异源于 `guard_command` 取真实纳管根、探测用临时目录，非绕过；`mv <受保护文件> /tmp/x` 被红线库自身拦下属既有行为；`_RESOLVED_IPS` 的 8443 放行属既有端口策略。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**266 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**284 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

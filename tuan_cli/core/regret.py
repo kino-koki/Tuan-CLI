@@ -53,6 +53,9 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
     (r"\b(?:curl|wget)\b", "远端已收到请求; 如有幂等键可重放取消, 否则联系服务方"),
     (r"\b(?:aws|gcloud|az|gh|kubectl|terraform|ansible)\b",
      "云资源/集群变更已生效; 按对应 CLI 生成反向脚本重建或删除"),
+    # P0-84: yank / 撤回发布同样是远端不可撤回副作用。
+    (r"\b(?:cargo|gem)\s+yank\b|\bpnpm\s+unpublish\b",
+     "已 yank 的版本不可真正撤回; 需联系 registry 或发新版本覆盖"),
     # P0-56: 其它语言/包管理器的发布命令同样是远端不可撤回副作用。
     (r"\b(?:pnpm|yarn|uv|poetry|bundle)\s+publish\b|\bgem\s+push\b",
      "已发布制品不可撤回; 只能发新版本并标记旧版 yanked/deprecated"),
