@@ -234,3 +234,81 @@ class TestUiRefinement:
         for html, name in ((H, "desktop"), (P, "phone")):
             assert "进度未知" in html, name
             assert "不把缺失伪装成 0%" in html, name
+
+
+class TestUiReachability:
+    """UI-audit 3: 更多菜单可达性根因 / 热区 / a11y 角色 / 字号 / 焦点。"""
+
+    def test_menu_is_hoisted_to_body(self):
+        """#dock 的 backdrop-filter 会创建 containing block, 菜单必须挂 body 才是视口 fixed。"""
+        js = _js()
+        assert "function hoistMenu()" in js
+        assert "document.body.appendChild(m)" in js
+        assert "position:fixed;right:auto;top:auto;z-index:9600" in _css()
+
+    def test_menu_positioned_from_trigger_and_clamped(self):
+        js = _js()
+        assert "function placeMenu()" in js
+        assert "getBoundingClientRect()" in js
+        assert "innerWidth-w-pad" in js
+        assert "innerHeight*0.56" in js
+
+    def test_menu_bounded_and_scrollable(self):
+        css = _css()
+        assert "max-height:min(56vh,336px)" in css
+        assert "overflow-y:auto;overscroll-behavior:contain" in css
+
+    def test_menu_aria_linkage(self):
+        js = _js()
+        for token in ("aria-haspopup','menu'", "'aria-controls'," ):
+            assert token in js, token
+        assert "'role','menu'" in js and "'role','menuitem'" in js
+
+    def test_menu_focus_and_keyboard(self):
+        js = _js()
+        assert "function closeMenu(restore)" in js
+        assert "more.focus({preventScroll:true})" in js
+        assert "ArrowDown" in js and "(i+1)%bs.length" in js
+        assert "e.stopPropagation()" in js
+
+    def test_minimum_touch_targets(self):
+        css = _css()
+        assert ".sc-chip,.sc-more{min-height:24px" in css
+        assert ".sc-lead{min-height:24px" in css
+
+    def test_switch_roles_filled(self):
+        js = _js()
+        assert "'role','switch'" in js
+        assert "aria-checked" in js
+        assert ".field-t" in js or '[class*="field-t"]' in js
+
+    def test_aria_live_narrowed_to_lead(self):
+        js = _js()
+        assert "'aria-live','off'" in js
+        assert "'aria-live','polite'" in js
+        assert "'role','status'" in js
+
+    def test_buttons_typed_and_card_controls_labeled(self):
+        js = _js()
+        assert "button:not([type])" in js
+        assert "'type','button'" in js
+        assert ".card [data-card]" in js
+
+    def test_secondary_font_sizes_raised(self):
+        css = _css()
+        assert ".sc-chip{font-size:11px}" in css
+        assert ".sc-src{font-size:11px;color:var(--ink-2)}" in css
+
+    def test_dock_scroll_bottom_clearance_restored(self):
+        """上一轮本地微调未进分支, 本轮补回。"""
+        css = _css()
+        assert ".dock-scroll{padding-bottom:64px}" in css
+        assert "body.review-mode .cbar{flex-wrap:wrap" in css
+        assert "max-width:130px" in css
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA

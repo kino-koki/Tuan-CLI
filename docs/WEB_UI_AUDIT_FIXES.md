@@ -68,11 +68,24 @@
 
 **验证**：契约测试 **38 passed**（首轮 25 + 完善轮 13）；完善轮交互复验 22 项全通过、无 `pageerror`；`node --check`、CSS 花括号、静态 DOM ID 唯一均通过。
 
-## 八、如实保留的边界
+## 八、交互可达性轮（UI-audit 3）
+
+用无头 Chrome 做**几何级**交互审计（此前两轮只验 class，没验元素是不是真的在视口里），找到 15 个问题：
+
+**P0 更多菜单在任何视口都点不出来**：`#dtabMenu` 是 `.dock-tabs` 的**兄弟节点**，`position:absolute;top:100%` 相对全高祖先 → 1440×900 下 `top=900`（正好视口底）、`bottom=1115`；窄屏更被 dock 的 `transform` 带出视口（`left=550 > vw=390`），即使 dock 打开仍在 `top=780 = vh`。改 `position:fixed` 后发现第二层根因——`.dock` 自身的 `backdrop-filter` 会创建 containing block，fixed 子元素仍被按 dock 左上角偏移（`left=2362`）。最终把菜单**挂到 body**，打开时按 `#dtabMore` 的 rect 计算并 clamp 到视口，补 `max-height` / 滚动 / `z-index:9600`。三档视口（1440 / 390 dock-open / 1000×420 矮视口）实测全部 `inView=true`。
+
+**其余 14 个**：菜单无 `max-height`/滚动、`z-index:40` 低于后台胶囊 9200；6 个状态 chip 热区仅 20–21px（WCAG 2.5.8 要求 24×24）；13 个设置开关无 `role="switch"`/`aria-checked`/`aria-label`；`#statusCenter` 以 `role=status aria-live=polite` 全量播报 114 字符，任何子树变更都重复播报；窄屏/深色下 `.sc-chip` 10px、`.sc-src` 10.5px 过小；119 个按钮无 `type`；卡片 toggle/copy 只有 `title` 无 `aria-label`；`#dtabMore` 缺 `aria-haspopup`/`aria-controls`、Esc 关闭不还原焦点；`.sc-src` 深色下 `--muted` 对比度偏低；`#scDetail` 缺 `aria-expanded` 初值；菜单缺 `role=menu` 与方向键循环（本轮第一版还因分支顺序写错让 ArrowDown 被 Escape 的早退挡掉，已修）；**上一轮本地的三处视觉微调（`.dock-scroll` 底部留白 / cbar 换行 / 卡片名 130px 上限）实际未随分支落地**，本轮补回。
+
+**修法**：一个独立 IIFE 完成菜单 hoist + 定位 clamp + 焦点/键盘 + a11y 属性批量补齐（全部从既有 DOM 读，不建状态源），CSS 只追加规则、覆盖新增层自身规则，**设计令牌仍零改动**。
+
+**验证**：契约测试 **50 passed**（前两轮 38 + 本轮 12）；UI3 交互复验 22 项全通过、0 `pageerror`；首轮 21 项 + 完善轮 18 项复验零回归；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。核实「撤销不了什么」在滚动到底后与后台胶囊不重叠（`bottom=819.8 < fab.top=838`），非遮挡缺陷。
+
+## 九、如实保留的边界
 
 - 变更摘要采用「明确标注」方案，**未接入真实逐行 diff 数据**；逐文件回滚、真实 Git 分支/dirty 读取、真实效应清单未接后端。
 - 后台进度依赖 CUA 状态里的 `step/total/progress` 字段，离线预览只显示状态文本。
 - 点阵 TUAN 粒子字标是既有设计语言（v18「只有粒子」），仅压缩空态高度，未移除。
 - 「运行本地安全基准」承接区是提示 + 聚焦，无实测数据；离线预览不写账本。
 - 响应式补齐 1100/900/640/420 四档阶梯并实测五档视口无横向溢出；仍非移动端专用页（竖屏另有 `tuan webphone`）。
+- 左上 `TUAN v0.5.5` 与 README 的 v0.5.6 口径不一致，属既有产品文案，未在本轮「布局/样式微调」范围内改动，仅记录。
 - 设计令牌零改动：修复前后 `:root` 与 `dark` 块 SHA 一致（见契约测试常量）。
