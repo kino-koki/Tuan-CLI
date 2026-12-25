@@ -116,22 +116,24 @@ def architecture_diagram(root: Path) -> str:
         tree = _load_py(p)
         if tree is None:
             continue
-        deps = set()
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Import):
-                for a in n.names:
-                    deps.add(a.name.split(".")[0])
-            elif isinstance(n, ast.ImportFrom):
-                if n.module:
-                    deps.add(n.module.split(".")[0])
+        found_deps = set()
+        # v67: 下面三个循环的 n / deps 曾与后续同名变量复用 (n 先 ast.AST
+        # 后 str, deps 先 set[str] 后 list[str]), 改名让形状各自独立。
+        for ast_node in ast.walk(tree):
+            if isinstance(ast_node, ast.Import):
+                for a in ast_node.names:
+                    found_deps.add(a.name.split(".")[0])
+            elif isinstance(ast_node, ast.ImportFrom):
+                if ast_node.module:
+                    found_deps.add(ast_node.module.split(".")[0])
         mods.setdefault(pkg, [])
-        mods[pkg].extend(sorted(deps))
+        mods[pkg].extend(sorted(found_deps))
     lines = ["flowchart LR"]
-    nodes = {p for p in mods if p != "."} | {d for deps in mods.values() for d in deps}
-    for n in sorted(nodes):
-        lines.append(f"  {n.replace('.', '_')}[\"{n}\"]")
-    for pkg, deps in mods.items():
-        for d in deps:
+    nodes = {p for p in mods if p != "."} | {d for dep_list in mods.values() for d in dep_list}
+    for node_name in sorted(nodes):
+        lines.append(f"  {node_name.replace('.', '_')}[\"{node_name}\"]")
+    for pkg, dep_list in mods.items():
+        for d in dep_list:
             if d in nodes:
                 src = (pkg if pkg != "." else "root").replace(".", "_")
                 lines.append(f"  {src} --> {d.replace('.', '_')}")
@@ -204,8 +206,10 @@ class CodeDiagramPlugin(Plugin):
                     p = p.parent
                 return architecture_diagram(p)
             if not source.strip():
-                src_path = Path(path) if path else ""
-                if src_path and src_path.is_file():
+                # v67: 旧写法 Path|str 联合, 空串分支下 .is_file()/read_text()
+                # 在 str 上不存在 (类型不诚实); 用 Optional[Path] 表达真形状。
+                src_path: Optional[Path] = Path(path) if path else None
+                if src_path is not None and src_path.is_file():
                     source = src_path.read_text(encoding="utf-8", errors="replace")
                 else:
                     return "错误：需要 source 或 path 指向 Python 文件"
@@ -215,7 +219,10 @@ class CodeDiagramPlugin(Plugin):
                 return sequence_diagram(source, func, path)
             return flow_diagram(source, func)
         except Exception as e:  # noqa: BLE001
-            return f"错误：{type(e).__name__}: {e}"
+            # v67: 本方法参数名 type 遮蔽内建 type(), 旧写法在
+            # except 块里调用 type(e) 会抛 TypeError 逃出异常处理 →
+            # 工具崩溃而不是返回友好错误。改用 e.__class__.__name__。
+            return f"错误：{e.__class__.__name__}: {e}"
 
 
 __all__ = ["CodeDiagramPlugin", "class_diagram", "sequence_diagram",

@@ -13,6 +13,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 真 Bug 回归与类型债第三轮收口 (v67)
+
+本轮由「云端 CI 与不同环境复跑」驱动, 抓出 3 个**会真崩/真冲突**的运行时问题,
+并新增回归测试锁死因果; 同口径裸 mypy **221 → 210**, 基线显式推进到 210。
+
+- **`code_diagram` 工具异常路径会二次抛异常**: `CodeDiagramPlugin._handler` 的
+  参数名 `type` 遮蔽内建 `type()`, 而 `except` 块里写的是
+  `return f"错误：{type(e).__name__}: {e}"` —— 真实异常发生时这行抛
+  `TypeError: 'str' object is not callable` 并逃出异常处理, 工具崩溃而不是返回
+  约定的友好错误。改用 `e.__class__.__name__`, 不改工具参数契约 (schema 的
+  `"type"` 键必须保留)。新增 `tests/test_code_diagram_regression.py` 6 项回归:
+  非法源码 → 返回 `错误：SyntaxError: ...` 且不含 `'str' object is not callable`、
+  不支持类型 / 缺 source 的可操作提示、`path` 指向文件时 `Optional[Path]` 分支
+  真能读取源码、正常 class 图与 architecture 图仍正确渲染。
+- **同文件变量跨循环复用不同形状**: `architecture_diagram` 里 `n` 先当
+  `ast.AST` 后当 `str`, `deps` 先当 `set[str]` 后当 `list[str]` → 改名
+  `ast_node` / `found_deps` / `node_name` / `dep_list`; 另把
+  `src_path = Path(path) if path else ""` 的 `Path|str` 联合改成
+  `Optional[Path]`, 空分支不再出现「在 str 上调 `.is_file()`」的不诚实形状。
+- **`cua/cli.py` 同名 import 与变量复用**: 同一个 `main()` 里 119 行
+  `from .api_contract import verify` 与 177 行 `from .readme_contract import verify`
+  绑定同一局部名, 类型检查判 `Incompatible import`; `r` 被复用成 8 种形状
+  (dict / str / ReadmeCheck / SwitchResult ...) 导致 `.to_dict()` / `.ok` 误报。
+  改为 `verify_readme` / `chk` / `sw` 专用名, 运行期行为逐字不变。
+- **环境差异导致的新增错误**: `ui/plain_console.py` 的 `Console._file` 是 rich
+  私有属性, 不同 rich 版本 / 缺 py.typed 时 mypy 报
+  `Cannot determine type of "_file"` (has-type), 会让单调基线门禁在干净环境里
+  判红。在 `PlainConsole` 上做类级 `_file: Any` / `_explicit_file: bool` 声明
+  (不创建运行期属性), 让类型检查不再依赖第三方内部注解。
+- **诚实边界不变**: 裸 `python -m mypy tuan_cli` 仍有 **210 项**历史存量错误,
+  云端 `Type check (mypy)` 仍会判红; final workflow 受 `workflow` scope 限制
+  尚未落地云端。本轮是「持续压降 + 真 bug 回归」, 不是全量归零。
+
 ### 新增 · 历史类型债第二轮真实收口 (v66)
 
 不靠 `# type: ignore` 铺过去, 也不放宽任何门禁; 按 `(文件, 错误码)` 聚合定位后

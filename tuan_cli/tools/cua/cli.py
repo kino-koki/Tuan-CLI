@@ -174,10 +174,10 @@ def main(argv=None) -> int:
         print(json.dumps(ParallelDrill().run().to_dict(), ensure_ascii=False, indent=2))
         return 0
     if a.readme_check:
-        from .readme_contract import verify
-        r = verify()
-        print(json.dumps(r.to_dict(), ensure_ascii=False, indent=2))
-        return 0 if r.ok else 1
+        from .readme_contract import verify as verify_readme
+        chk = verify_readme()
+        print(json.dumps(chk.to_dict(), ensure_ascii=False, indent=2))
+        return 0 if chk.ok else 1
     if a.skydive_benchmark:
         from .skydive_benchmark import SkydiveBenchmark
         print(json.dumps(SkydiveBenchmark().run().to_dict(),
@@ -237,9 +237,9 @@ def main(argv=None) -> int:
     if a.adaptive_switch:
         from . import adaptive, model_switch as _ms
         a2, caps2, d0 = adaptive.build_adaptive(cfg, force=True)
-        r = _ms.switch(a2, caps2, cfg, model=a.adaptive_switch,
-                       base_url=a.base_url)
-        print(json.dumps({"initial": d0.to_dict(), "switch": r.to_dict()},
+        sw = _ms.switch(a2, caps2, cfg, model=a.adaptive_switch,
+                        base_url=a.base_url)
+        print(json.dumps({"initial": d0.to_dict(), "switch": sw.to_dict()},
                          ensure_ascii=False, indent=2))
         return 0
     if a.text_only_eval:

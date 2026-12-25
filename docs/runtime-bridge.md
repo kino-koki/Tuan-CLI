@@ -119,3 +119,19 @@ None 索引降级、`mainmenumixin` 的 mixin 宿主字段声明、测试桩 `_C
 **边界不变**: 裸 `mypy tuan_cli` 仍判红 (221 项历史存量), 云端
 `Type check (mypy)` 仍红, final workflow 受 `workflow` scope 限制待落地。
 详见 `CHANGELOG.md` v66 条目。
+
+## v67 后续: 干净环境复跑抓出的真 Bug 与类型债第三轮
+
+同口径裸 `mypy tuan_cli` **221 → 210**, 基线显式 `--update` 到 210,
+`mypy_gate.py --check` 0 新增, 全仓 ruff 0 错误。三个真运行时问题:
+
+- `code_diagram._handler` 参数 `type` 遮蔽内建 → `except` 里 `type(e)` 二次抛
+  TypeError 逃出异常处理; 改 `e.__class__.__name__` + 6 项回归测试
+  (`tests/test_code_diagram_regression.py`)。
+- `architecture_diagram` 的 `n`/`deps` 跨循环复用不同形状; `src_path` 的
+  `Path|str` 联合改 `Optional[Path]`。
+- `cua/cli.py` 同名 `verify` import 冲突 + `r` 八种形状复用 → 专用名。
+- `ui/plain_console.py` 类级 `_file` 声明, 消除干净环境的 has-type 新增错误。
+
+**边界不变**: 裸 mypy 仍 210 项存量, 云端 `Type check (mypy)` 仍红,
+final workflow 受 `workflow` scope 限制待落地。详见 `CHANGELOG.md` v67 条目。

@@ -466,3 +466,15 @@ python -m mypy tuan_cli                  # 类型门禁
 `(model,messages,stream,temperature)` 业务回调 (现用显式 `cast` 标注契约差异)。
 边界不变: 裸 `mypy tuan_cli` 仍判红 (221 项历史存量), 替换它的 final workflow 受
 `workflow` scope 限制待落地。
+
+**v67: 干净环境复跑抓出 3 个真 Bug, 类型债第三轮收口。** `CodeDiagramPlugin._handler`
+的参数 `type` 遮蔽内建 `type()`, `except` 块里的 `type(e).__name__` 会在真实异常发生时
+抛 `TypeError: 'str' object is not callable` 并逃出异常处理, 工具崩溃而非返回约定的
+友好错误; 已改用 `e.__class__.__name__`, 并新增 6 项回归测试锁死因果。同文件里 `n`
+先当 `ast.AST` 后当 `str`、`deps` 先当 `set[str]` 后当 `list[str]`,
+`src_path` 的 `Path|str` 联合在空分支会对 str 调 `.is_file()`, 全部改成诚实形状。
+`cua/cli.py` 同一函数里两个同名 `verify` import、`r` 复用 8 种形状, 已拆成专用名。
+`ui/plain_console.py` 补类级 `_file` 声明, 让类型检查不再依赖 rich 私有注解
+(干净环境否则会新增 has-type 错误)。裸 `mypy tuan_cli` **221 → 210**, 基线显式推进,
+0 新增, 全仓 ruff 0 错误。边界不变: 裸 mypy 仍判红, final workflow 受
+`workflow` scope 限制待落地。

@@ -1,7 +1,7 @@
 {
   "note": "mypy 历史存量基线 (按 文件|错误码 聚合); 新增错误判红, 减少需显式 --update",
   "exclude": "tuan_cli/resources/",
-  "total": 221,
+  "total": 210,
   "counts": {
     "tuan_cli/backends/__init__.py|no-any-return": 1,
     "tuan_cli/backends/api.py|no-any-return": 2,
@@ -61,10 +61,6 @@
     "tuan_cli/tools/code_analysis.py|arg-type": 1,
     "tuan_cli/tools/code_analysis.py|assignment": 1,
     "tuan_cli/tools/code_analysis.py|var-annotated": 1,
-    "tuan_cli/tools/code_diagram.py|assignment": 2,
-    "tuan_cli/tools/code_diagram.py|attr-defined": 1,
-    "tuan_cli/tools/code_diagram.py|operator": 1,
-    "tuan_cli/tools/code_diagram.py|union-attr": 2,
     "tuan_cli/tools/code_intel.py|no-any-return": 1,
     "tuan_cli/tools/codearts_api.py|arg-type": 1,
     "tuan_cli/tools/codearts_billing.py|call-overload": 1,
@@ -94,8 +90,6 @@
     "tuan_cli/tools/cua/audio_token.py|dict-item": 1,
     "tuan_cli/tools/cua/budget_drill.py|union-attr": 1,
     "tuan_cli/tools/cua/cache_coexistence_drill.py|attr-defined": 3,
-    "tuan_cli/tools/cua/cli.py|assignment": 2,
-    "tuan_cli/tools/cua/cli.py|attr-defined": 3,
     "tuan_cli/tools/cua/config.py|arg-type": 5,
     "tuan_cli/tools/cua/continuous_vision.py|no-any-return": 1,
     "tuan_cli/tools/cua/desktop_eval.py|no-any-return": 2,

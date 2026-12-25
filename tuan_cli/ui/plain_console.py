@@ -68,6 +68,12 @@ def _ensure_rich() -> None:
     class PlainConsole(Console):
         """打印时自动剥离 Rich 标记并禁用语法高亮的 Console, 输出纯文本。"""
 
+        # v67: ``Console._file`` 是 rich 的私有属性, 不同 rich 版本 / 缺 py.typed
+        # 时 mypy 无法确定其类型 ("Cannot determine type")。显式声明两处契约,
+        # 不创建运行期属性、不改任何行为, 只让类型检查不再依赖第三方内部注解。
+        _file: Any
+        _explicit_file: bool
+
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             kwargs.setdefault("highlight", False)
             # 记录调用方是否显式指定了输出流: 显式指定 (如测试传 file=buf) 时
