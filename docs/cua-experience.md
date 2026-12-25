@@ -235,3 +235,71 @@ A/B + 变异探针), `tests/test_cua_v77_autocontract.py` 回归,
 `day1_verify` experience 组新增两项。CI workflow 与权威补丁无需改动。
 两层都只观测/判定/建议, 不改命令轨迹与闸门; 云端 final workflow 仍受
 `workflow` scope 限制待落地。
+
+## v78 后续: 界面漂移守卫与可迁移经验剧本
+
+> 证据来自哪个界面？上次被证实过的路径，能不能带向下一轮？
+
+### 界面漂移守卫 (Viewport Drift Guard)
+
+已有 `ProgressLedger` 只管"条件有没有被观测证实", 不管"这次观测到底
+来自哪个界面" —— 切错窗口后继续点、把别处文字误当成目标达成证据,
+是 CUA 最常见也最难自证的失败。`tuan_cli/tools/cua/viewport_drift.py`
+补上这一层:
+
+- 首次观测建立**目标界面基线** (ax 签名 / ocr 签名 / 帧哈希 / app),
+  判 `established / stable / unknown / context_switch`。
+- 只有 **app 变化** 或 **ax + ocr 双信号整体替换且帧变** 才判切换。
+  实现要点: 用 `ax_count` / `ocr_count` 判"有没有结构化内容" ——
+  空列表的 `_sig` 同样是非空哈希, 直接 `bool(sig)` 会把无控件树误当成
+  有信号; 单信号变化 (任务完成时 OCR 从"就绪"变"导出成功") 绝不误判。
+  纯 OCR / 纯 ax 场景无法可靠区分"界面内更新"与"切到别处", 如实
+  `stable` / `unknown`, 不猜。
+- 切走时 `suspect=True` → `ProgressLedger.note(suspect=...)`: 屏幕类
+  判据 (`SCREEN_KINDS`, 单一真源在 `task_contract`) 不得 confirmed,
+  命令回执类不受影响; 链上留 `suspect` / `suspect_blocks`, 不静默丢弃。
+- 基线**绝不自动更新** (防"漂移洗白"), 只有 `CuaAgent.confirm_viewport()`
+  显式确认回到目标界面才 `reset_baseline`。
+
+主链真接线: `ExperienceLoop.on_effect` **独立于契约**评估漂移;
+`Outcome.evidence["drift"]` 与 `status()["experience"]["drift"]` 出口;
+漂移且契约未证实时给 `viewport_drift` 来源的具体恢复建议
+("回到目标应用/窗口, 再强制重取屏"), 时间线记 `drift` 事件,
+本轮不入库经验剧本。
+
+### 可迁移经验剧本 (Transferable Playbook)
+
+`UndoLedger` 记撤销快照、`decision_dossier` 记决策证据、
+`session_timeline` 记本场叙事, 都不是"可复用的成功路径"。
+`tuan_cli/tools/cua/playbook_memory.py`:
+
+- **准入严格**: 只入库 `achieved` + 契约 satisfied + 时间线复核通过的
+  一轮; 未达成 / 无证据 / 链不干净如实拒绝并计数。
+- **只读先验**: `auto_replay=False` 永远成立, 不重放任何命令
+  (二次真实副作用属红线); `lookup` 返回 `advisory` 明确"仍需本次自己的
+  屏幕证据核实"。
+- **匹配诚实**: 字面指纹 (`sha256(normalize(goal))`) 或可复核线索交集
+  (`clue_overlap`, `confidence=low`), **不是语义嵌入**, advisory 写
+  "字面相似不等于语义相同"; dry-run / guide 路径标 `skipped_modes`,
+  明说不能据此保证本次真实执行结果。
+- **可复核**: 每次入库 / 匹配写 sha256 哈希链; `verify()` 卡 seq 连续、
+  prev 衔接、hash 重算、只许 `achieved` 条目; `note_reuse` 如实记录先验
+  之后是否再次达成, 不把"给了建议"当成功。
+- 出口: `Outcome.evidence["playbook_prior"]`、
+  `render_detail` 的 `[只读先验]` 前缀、
+  `status()["experience"]["playbook"]`。
+
+```python
+r = a.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+prior = r.outcome.evidence["playbook_prior"]   # 第二同目标轮起有值
+print(prior["auto_replay"])                     # False, 永远
+a.confirm_viewport()                            # 显式重置漂移基线
+```
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **11 组** (新增 drift / playbook 真跑 A/B
++ 变异探针), `tests/test_cua_v78_drift_playbook.py` 回归,
+`day1_verify` experience 组新增两项。CI workflow 与权威补丁无需改动。
+两层都只观测/判定/建议, 不改命令轨迹与闸门; 云端 final workflow 仍受
+`workflow` scope 限制待落地。

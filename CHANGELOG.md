@@ -13,6 +13,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 界面漂移守卫与可迁移经验剧本 (v78)
+
+前几层能证明"这轮做成了"、证据没被重排、把整场串成叙事, 但两个体验
+断点仍空着: **观测来自哪个界面**（切错窗口还继续点）、**跨任务的可迁移
+知识**（下次相似目标仍从零开始）。
+
+**1. 界面漂移守卫** (`tuan_cli/tools/cua/viewport_drift.py`)
+- 首次观测建立目标界面基线 (ax 签名 / ocr 签名 / 帧哈希 / app); 判
+  `established / stable / unknown / context_switch`。
+- 判据稳健: 只有 **app 变化** 或 **ax+ocr 双信号整体替换且帧变** 才判
+  切换; 仅帧刷新、以及"任务完成时 OCR 从就绪变成导出成功"这类单信号
+  文本更新**绝不误判漂移** (用 count 判有没有结构化内容, 空列表签名
+  也是非空哈希, 直接 bool 会误判); 纯 OCR / 纯 ax 场景无法可靠区分
+  "界面内更新"与"切到别处", 如实 stable/unknown, 不猜。
+- 切走时标 `suspect=True`, 交给 `ProgressLedger.note(suspect=...)` 让
+  **屏幕类判据在此期间不得 confirmed**（命令回执类不受影响）, 链上
+  如实留 `suspect` 与 `suspect_blocks`; 基线**绝不自动更新**防"漂移洗白",
+  只有 `CuaAgent.confirm_viewport()` 显式确认回到目标界面才重置。
+- 主链真接线: `ExperienceLoop.on_effect` 独立于契约评估漂移,
+  结果卡 `evidence["drift"]` 给 `viewport_drift` 来源的具体恢复建议,
+  时间线记 `drift` 事件; 契约未被证实时不入库经验剧本。
+
+**2. 可迁移经验剧本** (`tuan_cli/tools/cua/playbook_memory.py`)
+- 把"哪条路径被屏幕证据证实过"做成**只读先验**: 只入库 `achieved` +
+  契约 satisfied + 时间线复核通过的一轮; 未达成/链不干净如实拒绝计数。
+- `auto_replay=False` 永远成立, `ExperienceLoop` 不重放任何命令
+  (二次真实副作用属红线); 匹配是字面指纹 / 可复核线索交集, **不是语义
+  嵌入**, "字面相似 ≠ 语义相同"写进 advisory; dry-run/guide 路径标
+  `skipped_modes` 并明说不能据此保证本次真实执行结果。
+- 每次入库/匹配写 sha256 哈希链, 可离线复核; `note_reuse` 如实记录
+  先验给出去后是否再次达成, 不把"给了建议"当成功。
+- 出口: `Outcome.evidence["playbook_prior"]`、`status()["experience"]
+  ["playbook"]`、`render_detail` 的 `[只读先验]` 前缀。
+
+接线: `check_cua_experience.py` 扩到 11 组 (drift / playbook 真跑 A/B +
+变异探针); `tests/test_cua_v78_drift_playbook.py`; day1 experience 组
+新增两项; `docs/cua-experience.md` 追加章节; CHANGELOG / 双语 README
+追加 v78 条目。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 两层都只观测/判定/建议, 不改命令轨迹与闸门; 漂移判据
+在无结构化后端时如实不猜; 经验剧本只读不重放, 字面匹配不保证语义;
+final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · CUA 契约自动编译与会话级体验时间线 (v77)
 
 v76 仍要求调用方手写 `Criterion` —— 用户说"看到导出成功", 还得自己翻译成

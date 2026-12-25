@@ -182,6 +182,16 @@ class CuaAgent:
         """v77: 只编译不执行, 返回可复核的 Compilation.to_dict() (含 applied)。"""
         return self.experience.compile_and_set(goal)
 
+    def confirm_viewport(self) -> dict:
+        """v78: 显式确认已回到目标界面并重置漂移基线 (不重放、不放宽契约)。
+
+        重置后仍需本次屏幕证据重新证实契约条件; 基线绝不自动更新。
+        """
+        obs = self.runtime.observe(force=True, reason="viewport_confirm")
+        baseline = self.experience.drift.reset_baseline(obs)
+        return {"ok": True, "baseline": baseline,
+                "note": "漂移基线已显式重置; 切走期间观测不会补签为达成证据"}
+
     def undo(self, epoch: Optional[int] = None) -> dict:
         return self.gate.undo_last(epoch=epoch)
 

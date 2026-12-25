@@ -615,3 +615,24 @@ v76 还要求手写 `Criterion`: 用户说"直到显示导出成功", 仍得自�
 与 day1 新两项验证; CI workflow 与权威补丁无需改动。边界: 自动编译是
 启发式不保证语义; 时间线只记录已发生的状态转移; 两层都不参与执行
 裁决; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v78: 界面漂移守卫 + 可迁移经验剧本 —— 知道证据来自哪个界面, 把证实过的路径带向下一轮。**
+CUA 最隐蔽的失败是切错窗口后继续点, 甚至把**别处界面的文字**当成目标
+达成的屏幕证据。`tuan_cli/tools/cua/viewport_drift.py` 维护目标界面基线
+(ax/ocr 签名 / 帧哈希 / app), 只有 app 变化或 ax+ocr 双信号整体替换且
+帧变才判 `context_switch`; 正常帧刷新、以及"任务完成时 OCR 从就绪变成
+导出成功"这类单信号文本更新绝不误判 (空列表签名也是非空哈希, 用 count
+判有无结构化内容); 无结构化后端时如实 stable/unknown 不猜。suspect 期间
+`ProgressLedger.note(suspect=...)` 拒绝证实屏幕类判据, 链上如实留
+`suspect` 与 `suspect_blocks`; 基线**绝不自动更新**防漂移洗白, 只有
+`CuaAgent.confirm_viewport()` 显式确认回到目标界面才重置。第二个方向
+`tuan_cli/tools/cua/playbook_memory.py` 把"哪条路径被屏幕证据证实过"
+做成**只读先验**: 只入库 achieved + 契约 satisfied + 时间线复核通过的一轮,
+未达成如实拒绝计数; `auto_replay=False` 永远成立 (二次真实副作用属红线);
+匹配是字面指纹/可复核线索交集, **不是语义嵌入**, advisory 明说"字面相似
+不等于语义相同"; dry-run/guide 路径标 `skipped_modes` 并警告不保证真实
+执行结果。每次入库/匹配写 sha256 链可离线复核, `note_reuse` 如实记先验
+之后是否再次达成。由门禁新增两组真跑 A/B + 变异探针 (共 11 组)、新回归
+测试与 day1 新两项验证; CI workflow 与权威补丁无需改动。边界: 两层都只
+观测/判定/建议, 不改轨迹与闸门; final workflow 仍受 `workflow` scope
+限制待落地。

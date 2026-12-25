@@ -41,6 +41,10 @@ from typing import Any
 
 from . import diag
 
+#: 屏幕证据类判据：界面漂移 suspect 期间不得由观测证实。
+SCREEN_KINDS = frozenset({"ocr_contains", "ax_contains",
+                          "ax_count_min", "frame_changed"})
+
 #: 允许的判据类型；未知类型一律拒绝建契约，不静默忽略。
 KINDS = frozenset({
     "ocr_contains", "ax_contains", "ax_count_min", "frame_changed",
@@ -138,7 +142,7 @@ class ProgressLedger:
         self._prev_summary: dict[str, Any] | None = None
         self._seq = 0
         self.stats = {"observations": 0, "confirms": 0, "stalls": 0,
-                      "commands": 0}
+                      "commands": 0, "suspect_blocks": 0}
 
     # ------------------------------------------------------------ 判定
     def _satisfies(self, c: Criterion, s: dict[str, Any], *,
@@ -165,7 +169,8 @@ class ProgressLedger:
 
     def note(self, obs: Any = None, *, cmd_line: str = "",
              executed: bool = False, summary: dict[str, Any] | None = None,
-             gated: bool = False, t: float | None = None) -> list[str]:
+             gated: bool = False, suspect: bool = False,
+             t: float | None = None) -> list[str]:
         """喂一次真实观测 (或摘要) + 可选命令回执，返回本轮新确认的 key。"""
         s = summary if summary is not None else summarize(obs)
         self.stats["observations"] += 1
@@ -177,8 +182,14 @@ class ProgressLedger:
             st = self.states[c.key]
             if st.status == "confirmed":
                 continue
-            if self._satisfies(c, s, cmd_line=cmd_line, executed=executed,
-                               gated=gated):
+            # v78: 界面疑似已切走时, 屏幕类判据不得由本次观测证实 ——
+            # 否则会把别处界面的文字误当成目标达成证据。如实计数与留痕。
+            screen_blocked = bool(suspect) and c.kind in SCREEN_KINDS
+            if screen_blocked:
+                self.stats["suspect_blocks"] += 1
+            if (not screen_blocked
+                    and self._satisfies(c, s, cmd_line=cmd_line,
+                                        executed=executed, gated=gated)):
                 st.status = "confirmed"
                 st.evidence.append({"seq": self._seq + 1, "cmd": cmd_line,
                                     "kind": c.kind, "value": str(c.value),
@@ -206,7 +217,7 @@ class ProgressLedger:
                     "|".join(s.get("ocr_texts", [])).encode(),
                     digest_size=6).hexdigest(),
                 "frame_hash": s.get("frame_hash", ""),
-                "gated": bool(gated)}
+                "gated": bool(gated), "suspect": bool(suspect)}
         rec = {**body, "prev_hash": self.chain[-1]["hash"] if self.chain
                else "0" * 64}
         rec["hash"] = _chain_hash(rec["prev_hash"], body)
@@ -231,6 +242,7 @@ class ProgressLedger:
         stalled = [c.key for c in req if self.states[c.key].status == "stalled"]
         pending = [c.key for c in req if self.states[c.key].status == "pending"]
         return {"satisfied": bool(req) and confirmed == len(req),
+                "suspect_blocks": int(self.stats["suspect_blocks"]),
                 "confirmed": confirmed, "required": len(req),
                 "progress": (confirmed / len(req)) if req else 0.0,
                 "pending": pending, "stalled": stalled,

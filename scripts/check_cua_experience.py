@@ -44,6 +44,9 @@ from tuan_cli.tools.cua.task_contract import (  # noqa: E402
 from tuan_cli.tools.cua.perception import Frame  # noqa: E402
 from tuan_cli.tools.cua.contract_compiler import ContractCompiler  # noqa: E402
 from tuan_cli.tools.cua.session_timeline import SessionTimeline, verify as verify_timeline  # noqa: E402
+from tuan_cli.tools.cua.playbook_memory import (  # noqa: E402
+    PlaybookMemory, fingerprint, verify as verify_playbook)
+from tuan_cli.tools.cua.viewport_drift import DriftGuard  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -403,6 +406,172 @@ def probe_timeline() -> dict[str, Any]:
                        kind_red, rejected))}
 
 
+def _switching_perception(a: CuaAgent, switch_at: int = 4) -> None:
+    """前 switch_at-1 次取屏是 AppA; 之后切到 AppB 且 OCR 含目标文字陷阱。"""
+    st = {"n": 0}
+
+    def cap() -> Frame:
+        st["n"] += 1
+        if st["n"] < switch_at:
+            return Frame(b"A%d" % st["n"], 10, 10, app="AppA")
+        return Frame(b"B1", 10, 10, app="AppB")
+
+    def ocr(f: Any) -> list[dict[str, str]]:
+        return ([{"text": "就绪"}] if st["n"] < switch_at
+                else [{"text": "导出成功"}])
+
+    a.perception.capture = cap
+    a.perception.ax_provider = lambda: []
+    a.perception.ocr_provider = ocr
+
+
+def probe_drift() -> dict[str, Any]:
+    """界面漂移: 不误伤正常完成, 切走不许把别处文字当证据, 基线不洗白。"""
+    def obs(names, texts, frame, app=""):
+        return SimpleNamespace(
+            ax_tree=[{"name": n} for n in names],
+            ocr=[{"text": t} for t in texts],
+            frame=SimpleNamespace(data=frame), app=app)
+
+    g = DriftGuard()
+    v0 = g.assess(obs(["A窗口", "A按钮"], ["就绪"], b"A1", "AppA"))
+    v1 = g.assess(obs(["A窗口", "A按钮"], ["就绪"], b"A2", "AppA"))
+    v2 = g.assess(obs(["A窗口", "A按钮"], ["导出成功"], b"A3", "AppA"))
+    v3 = g.assess(obs(["B窗口"], ["无关"], b"B1", "AppB"))
+    # 正常帧刷新与"任务完成时文本更新"绝不误判漂移
+    no_false_positive = (v0.status == "established"
+                         and v1.status == "stable"
+                         and v2.status == "stable"
+                         and not v2.suspect)
+    switched = (v3.status == "context_switch" and v3.suspect
+                and g.status == "context_switch")
+    # 基线不自动更新 (防漂移洗白)
+    no_wash = g.report()["baseline"]["app"] == "AppA"
+    # 双结构化信号整体替换 (无 app 信息) 也能判漂移
+    g2 = DriftGuard()
+    g2.assess(obs(["A窗口"], ["就绪"], b"A1"))
+    double_swap = g2.assess(obs(["B窗口"], ["别的"], b"B1")).status \
+        == "context_switch"
+    # 单信号 (纯 OCR 文本变化) 不判漂移, 不猜
+    g3 = DriftGuard()
+    g3.assess(obs([], ["就绪"], b"A1"))
+    single_signal = g3.assess(obs([], ["导出成功"], b"A2")).status != \
+        "context_switch"
+    # 账本: suspect 期间屏幕判据不得证实, 链上留痕
+    from tuan_cli.tools.cua.task_contract import ProgressLedger
+    led = ProgressLedger([Criterion("ocr_contains", "导出成功")])
+    led.note(obs([], ["就绪"], b"A1"), suspect=False)
+    led.note(obs([], ["导出成功"], b"B1"), suspect=True)
+    suspect_blocks = (not led.status()["satisfied"]
+                      and led.status()["suspect_blocks"] == 1
+                      and led.chain[-1]["suspect"] is True)
+    led.note(obs([], ["导出成功"], b"A3"))
+    recovers = led.status()["satisfied"]
+    # 主链真接线: 漂移 + 结果卡 + timeline + 恢复手册 + 不入库
+    a = _agent()
+    _switching_perception(a)
+    a.set_contract([Criterion("ocr_contains", "导出成功")])
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "observe\n", "click 4 4\n", "done\n"])
+    r = a.handle("导出报表")
+    ev = r.outcome.evidence
+    wired = (r.outcome.status == "partial"
+             and ev["drift"]["status"] == "context_switch"
+             and ev["drift"]["suspect"] is True
+             and not ev["contract"]["satisfied"]
+             and r.outcome.next_best is not None
+             and r.outcome.next_best.source == "viewport_drift"
+             and any(x["kind"] == "drift" for x in a.experience.timeline.chain)
+             and a.experience.playbook.stats["recorded"] == 0
+             and a.experience.timeline.verify().ok)
+    # 显式确认回到目标界面才重置基线
+    cv = a.confirm_viewport()
+    reset_ok = (cv["ok"] and a.experience.drift.stats["resets"] == 1)
+    # 恢复手册给的是具体动作, 不是空泛文案
+    concrete = (playbook("context_switch").source == "viewport_drift"
+                and playbook("context_switch").action == "observe"
+                and "回到目标" in playbook("context_switch").why)
+    return {"no_false_positive_on_success": no_false_positive,
+            "app_switch_detected": switched,
+            "baseline_not_auto_washed": no_wash,
+            "double_signal_swap": double_swap,
+            "single_signal_no_guess": single_signal,
+            "suspect_blocks_confirmation": suspect_blocks,
+            "ledger_recovers_after_return": recovers,
+            "main_chain_wired": wired, "explicit_reset": reset_ok,
+            "concrete_recovery": concrete,
+            "ok": all((no_false_positive, switched, no_wash, double_swap,
+                       single_signal, suspect_blocks, recovers, wired,
+                       reset_ok, concrete))}
+
+
+def probe_playbook() -> dict[str, Any]:
+    """只读先验: 只入库已证实达成, 不自动重放, 链可复核, 复用如实记。"""
+    a = _agent()
+    _wire_perception(a, ("导出成功，共 3 页",))
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    goal = '导出报表，直到显示"导出成功"'
+    r = a.handle(goal, auto_contract=True)
+    pb = a.experience.playbook
+    recorded = (r.outcome.status == "achieved"
+                and pb.stats["recorded"] == 1
+                and pb.verify()["ok"]
+                and pb.chain[-1]["confidence"] == "high"
+                and pb.chain[-1]["status"] == "achieved")
+    # 相似目标给只读先验, 永远不自动重放
+    r2 = a.handle(goal, auto_contract=True)
+    prior = r2.outcome.evidence["playbook_prior"]
+    advisory = (isinstance(prior, dict)
+                and prior["match"] == "exact"
+                and prior["auto_replay"] is False
+                and "不自动重放" in prior["advisory"]
+                and "click 10 10" in prior["advisory"]
+                and "dry-run" in prior["advisory"])
+    reused = (pb.stats["reuses"] >= 1 and pb.stats["revalidated"] >= 1)
+    # 未达成一轮不得入库
+    before = pb.stats["recorded"]
+    bad = _agent()
+    bad.experience.playbook.record(
+        goal="失败任务", status="partial", commands=["click 1 1"],
+        contract={"satisfied": False}, timeline_ok=True)
+    reject = (bad.experience.playbook.stats["recorded"] == 0
+              and bad.experience.playbook.stats["rejected"] == 1
+              and pb.stats["recorded"] == before)
+    # 字面线索交集匹配 (低置信度, 明说字面相似不等于语义相同)
+    m = PlaybookMemory()
+    m.record(goal='打开「终端」', status="achieved", commands=["open 终端"],
+             contract={"satisfied": True, "chain_ok": True}, timeline_ok=True)
+    clue = m.lookup('切到「终端」窗口')
+    clue_ok = (clue is not None and clue["match"] == "clue_overlap"
+               and clue["confidence"] == "low"
+               and "字面相似不等于语义相同" in clue["advisory"]
+               and clue["auto_replay"] is False)
+    # 空库同目标且无 planner: 仍 blocked, 证明不重放
+    fresh = _agent()
+    r3 = fresh.handle(goal)
+    no_replay = (r3.outcome.status == "blocked"
+                 and r3.outcome.evidence["playbook_prior"] is None)
+    # 链篡改 / 非 achieved 条目判红
+    good = m.export()
+    tampered = [dict(x) for x in good]
+    tampered[-1]["goal"] = "伪造"
+    tamper_red = not verify_playbook(tampered)["ok"]
+    badstatus = [dict(x) for x in good]
+    badstatus[-1]["status"] = "partial"
+    status_red = not verify_playbook(badstatus)["ok"]
+    exact_fp = fingerprint(goal) == pb.chain[-1]["fingerprint"]
+    return {"only_confirmed_recorded": recorded, "read_only_advisory": advisory,
+            "reuse_recorded": reused, "unconfirmed_rejected": reject,
+            "clue_overlap_low_confidence": clue_ok,
+            "no_auto_replay": no_replay, "chain_tamper_red": tamper_red,
+            "non_achieved_red": status_red, "fingerprint_exact": exact_fp,
+            "ok": all((recorded, advisory, reused, reject, clue_ok,
+                       no_replay, tamper_red, status_red, exact_fp))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -422,29 +591,38 @@ def probe_wiring() -> dict[str, Any]:
         "gate_script": (ROOT / "scripts/check_cua_experience.py").is_file(),
         "tests": all((ROOT / "tests" / n).is_file() for n in (
             "test_cua_v75_experience.py", "test_cua_v76_contract.py",
-            "test_cua_v77_autocontract.py")),
+            "test_cua_v77_autocontract.py", "test_cua_v78_drift_playbook.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "contract_compiler.py", "session_timeline.py")),
+        "v78_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
+            "viewport_drift.py", "playbook_memory.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
                        and "自动编译" in read("scripts/day1_verify.py")
-                       and "会话时间线" in read("scripts/day1_verify.py")),
+                       and "会话时间线" in read("scripts/day1_verify.py")
+                       and "漂移" in read("scripts/day1_verify.py")
+                       and "经验剧本" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
                    and "Task Contract" in read("README.md")
-                   and "Auto-Compiled Contract" in read("README.md")),
+                   and "Auto-Compiled Contract" in read("README.md")
+                   and "Viewport Drift" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
                       and "任务契约" in read("README_zh-CN.md")
-                      and "契约自动编译" in read("README_zh-CN.md")),
+                      and "契约自动编译" in read("README_zh-CN.md")
+                      and "界面漂移" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
                       and "v76" in read("CHANGELOG.md")
-                      and "v77" in read("CHANGELOG.md")),
+                      and "v77" in read("CHANGELOG.md")
+                      and "v78" in read("CHANGELOG.md")),
         "contract_docs": ("任务契约" in read("docs/cua-experience.md")
                           and "自动编译" in read("docs/cua-experience.md")
-                          and "会话级体验时间线" in read("docs/cua-experience.md")),
+                          and "会话级体验时间线" in read("docs/cua-experience.md")
+                          and "界面漂移守卫" in read("docs/cua-experience.md")
+                          and "可迁移经验剧本" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -460,6 +638,7 @@ def main(argv: list[str] | None = None) -> int:
          "stall": probe_stall(), "checkpoint": probe_checkpoint(),
          "contract": probe_contract(), "adoption": probe_adoption(),
          "compilation": probe_compilation(), "timeline": probe_timeline(),
+         "drift": probe_drift(), "playbook": probe_playbook(),
          "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing

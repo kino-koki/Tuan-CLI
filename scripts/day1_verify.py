@@ -504,7 +504,9 @@ def g_experience():
                          ("contract", "目标契约 / 屏幕证据 / 证据链复核"),
                          ("adoption", "建议采纳闭环与重复建议升级"),
                          ("compilation", "契约自动编译 (可解释/不瞎猜/显式优先)"),
-                         ("timeline", "会话时间线 (跨轮叙事/防篡改)")):
+                         ("timeline", "会话时间线 (跨轮叙事/防篡改)"),
+                         ("drift", "界面漂移守卫 (不误伤完成/切走不补签)"),
+                         ("playbook", "可迁移经验剧本 (只读先验/不重放)")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")
