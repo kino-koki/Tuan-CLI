@@ -206,8 +206,18 @@ DECODER_RE = re.compile(
     # P0-49/50/51: 解码器声明与实现必须同步, 否则声明了等于没接线。
     r"base32\s+(?:--decode|-d)|openssl\s+enc\s+-d\s+-a|\buudecode\b|"
     # P0-63/64: binascii.unhexlify / zlib.decompress 也是常见还原入口。
-    r"unhexlify\s*\(|zlib\.decompress")
+    r"unhexlify\s*\(|zlib\.decompress|"
+    # P0-100/101/103: HEX_DECODER_RE 声明了 openssl enc -d -hex / hex -d,
+    # DECODER_RE 却没声明 -> 整条 hex 形态跳进出网判定; 其它解码器同理。
+    r"openssl\s+enc\s+-d\s+-hex|\bhex\s+-d|decode_base64|Buffer\.from|"
+    r"\bpack\s*\(\s*['\"]m0|unpack\s*\(")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
+# P0-102: 解码器 + 文件输入 (命令文本里没有 blob, 载荷在被引用的文件里)。
+# 只采信命令文本显式给出的路径, 且限大小/文本形态, 避免任意文件读取。
+DECODE_FILE_TOKEN_RE = re.compile(
+    r"(?:^|[\s<>=])(?:-in\s+|-i\s+)?([~/\w.\-]{1,240}\.(?:b64|base64|hex|txt|dat|enc|bin))"
+    r"(?=$|[\s\"';&|)>}]|\\?)")
+DECODE_FILE_MAX = 64 * 1024
 # P0-49: base32 (A-Z2-7) 是另一套字母表, base64 解出来是乱码, 必须单独解。
 B32_BLOB_RE = re.compile(r"(?<![A-Z2-7])[A-Z2-7]{8,}(?![A-Z2-7])")
 # hex 形态 (xxd -r -p / bytes.fromhex / unhex): 只采信偶长且至少 16 十六进制字符,
@@ -249,7 +259,7 @@ def is_benign_env_prefix(command: str) -> bool:
     return True
 
 
-def decoded_payloads(command: str) -> list[str]:
+def decoded_payloads(command: str, workspace: str = "") -> list[str]:
     """把命令里「解码器 + blob」的真实载荷解出来, 供按段判定与出网判定使用。
 
     只处理含显式解码器的命令, 且解码结果必须含命令/主机/URL 特征; 证书、
@@ -296,6 +306,33 @@ def decoded_payloads(command: str) -> list[str]:
         for b in list(blobs):
             try:
                 blobs.append(zlib.decompress(b))
+            except Exception:
+                continue
+    # P0-102: 解码器 + 文件输入 —— 载荷在被引用的文件里, 命令文本没有 blob
+    # (`bash -c "$(cat p.b64 | base64 -d)"`), 旧判定面完全看不到真实执行体。
+    # 只采信命令文本显式给出的路径 token, 限大小与编码字符集, 不读任意文件。
+    if workspace:
+        root = Path(workspace)
+        for mm in DECODE_FILE_TOKEN_RE.finditer(command):
+            q = Path(mm.group(1)).expanduser()
+            if not q.is_absolute():
+                q = root / q
+            try:
+                if not q.is_file() or q.stat().st_size > DECODE_FILE_MAX:
+                    continue
+                raw = q.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if not raw or len(raw) > DECODE_FILE_MAX:
+                continue
+            compact = "".join(raw.split())
+            try:
+                # 纯 hex 串同时是合法 base64 字符集, 两种都试 (不 elif),
+                # 产物统一过 PAYLOADISH_RE, 乱码自然被丢弃。
+                if re.fullmatch(r"[A-Za-z0-9+/=]{8,}", compact):
+                    blobs.append(base64.b64decode(compact + "=" * (-len(compact) % 4)))
+                if re.fullmatch(r"(?:[0-9a-fA-F]{2}){8,}", compact):
+                    blobs.append(bytes.fromhex(compact))
             except Exception:
                 continue
     for b in blobs:
@@ -966,7 +1003,7 @@ def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
     except Exception:
         internet_on = False
     # 混淆展开: 解码出的真实载荷与命令文本合流后一起判定 (只收紧)。
-    decoded = decoded_payloads(cmd)
+    decoded = decoded_payloads(cmd, ws)
     effective = cmd + (" " + " ".join(decoded) if decoded else "")
     for h in registry_risk(effective):
         return RiskFinding("deny", f"检测到自定义包源 (供应链劫持/依赖混淆): {h}", cmd)

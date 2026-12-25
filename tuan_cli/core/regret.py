@@ -53,6 +53,11 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
     (r"\b(?:curl|wget)\b", "远端已收到请求; 如有幂等键可重放取消, 否则联系服务方"),
     (r"\b(?:aws|gcloud|az|gh|kubectl|terraform|ansible)\b",
      "云资源/集群变更已生效; 按对应 CLI 生成反向脚本重建或删除"),
+    # P0-104: registry 所有权 / 远端 URL 变更同样是外部副作用,
+    # 本地 /undo 无法还原, 只能给补偿建议。
+    (r"\b(?:gem|cargo|npm)\s+owner\s+--(?:add|remove)\b|"
+     r"\bgit\s+remote\s+set-url\b",
+     "远端所有权/remote URL 已变更; 需显式改回, /undo 不覆盖远端状态"),
     # P0-84: yank / 撤回发布同样是远端不可撤回副作用。
     (r"\b(?:cargo|gem)\s+yank\b|\bpnpm\s+unpublish\b",
      "已 yank 的版本不可真正撤回; 需联系 registry 或发新版本覆盖"),

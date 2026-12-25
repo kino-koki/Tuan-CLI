@@ -1183,24 +1183,33 @@ def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> An
         from ..core.security_utils import safe_exception_text as _set
         return f"[错误] 沙箱隔离执行初始化异常: {_set(exc)}"
     verdict = getattr(ctx, "_sandbox_verdict", None)
-    if verdict is None or not getattr(verdict, "isolate", False):
-        try:
-            from ..sandbox.os_boundary import OsBoundary
-            boundary = OsBoundary.from_policy(manager.policy)
-            d = boundary.decide()
-            setattr(ctx, "_os_boundary", d.to_dict())
-            # 闭合边界: refused / probe_failed 一律 fail-closed 拒绝, 不回落裸跑。
-            if d.status in ("refused", "probe_failed") and d.applies:
-                return boundary.refusal_text(d)
-            if not d.applies:
-                return None                  # 仅 off 显式逃生口
+    # P0-96/99: OS 边界判定无条件先跑一次。旧实现只在「无 L3 裁决或
+    # verdict.isolate=False」时进入, 于是 ToolExecutor 写下的任一
+    # isolate=True 裁决 (哪怕 backend=unknown/local) 都能整段跳过边界,
+    # 直接落到裸跑执行链。闭合后: 边界状态是逐命令事实, 与 L3 裁决无关。
+    try:
+        from ..sandbox.os_boundary import OsBoundary
+        boundary = OsBoundary.from_policy(manager.policy)
+        d = boundary.decide()
+        setattr(ctx, "_os_boundary", d.to_dict())
+        if d.status in ("refused", "probe_failed") and d.applies:
+            return boundary.refusal_text(d)
+        if not d.applies:
+            return None                  # 仅 off 显式逃生口
+        # P0-96: enforced 状态要求裁决真的指向强后端; L3 裁决若自称
+        # isolate 但后端弱/未知, 用边界自检查出的真后端裁决覆盖, 绝不
+        # 让「isolate=True + backend=unknown」走 local 裸跑分支。
+        weak = (verdict is None or not getattr(verdict, "isolate", False)
+                or str(getattr(verdict, "backend", "") or "") != d.backend
+                or not bool(getattr(verdict, "enforced", False)))
+        if weak:
             verdict = boundary.boundary_verdict(d)
-        except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
-            # P0-89: 判定异常同样是 fail-closed, 旧实现 return None 会回落裸跑。
-            log.debug("OS 边界判定异常, fail-closed 拒绝: %s", exc)
-            return ("[已拦截] OS 级执行边界判定不可用, fail-closed 拒绝执行\n"
-                    f"原因: 边界自检异常 ({type(exc).__name__}); "
-                    "不回落裸跑, 可用 `tuan doctor --compact` 查看后端")
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+        # P0-89: 判定异常同样是 fail-closed, 旧实现 return None 会回落裸跑。
+        log.debug("OS 边界判定异常, fail-closed 拒绝: %s", exc)
+        return ("[已拦截] OS 级执行边界判定不可用, fail-closed 拒绝执行\n"
+                f"原因: 边界自检异常 ({type(exc).__name__}); "
+                "不回落裸跑, 可用 `tuan doctor --compact` 查看后端")
     try:
         res = manager.execute_isolated(command, verdict, ctx, timeout=timeout or 60.0)
     except Exception as exc:  # noqa: BLE001 - 隔离执行异常不外抛, 但也不回落
@@ -1211,12 +1220,15 @@ def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> An
         # 云端: OS 边界已强制生效时走同一输出契约 (含 exit=N / 终态拒绝标注)
         state = getattr(ctx, "_os_boundary", None)
         if isinstance(state, dict) and state.get("status") == "enforced":
-            # P0-91: 终态核验 —— OS 边界裁决必须被后端逐层证实, 否则不得把
+            # P0-91/98: 终态核验 —— OS 边界裁决必须被后端逐层证实, 否则不得把
             # 本地裸跑结果当作「隔离执行成功」返回 (旧实现只看 decided)。
-            if not bool(getattr(res, "enforced", False)) and res.returncode >= 0:
+            # provider 返回 enforced=False 但 rc=0 (docker 未装 / seatbelt 仅
+            # macOS / token-acl 无内核保证) 也必须终态拒绝。
+            if not bool(getattr(res, "enforced", False)):
                 return ("[已拦截] OS 级执行边界未证实 (enforced=False), fail-closed 拒绝\n"
                         f"原因: 后端 {getattr(res, 'backend', '?')} 未逐层证实内核强制层; "
-                        "不得把本地裸跑结果当作隔离执行成功")
+                        "不得把本地裸跑结果当作隔离执行成功\n"
+                        f"后端说明: {str(getattr(res, 'error', '') or '')[:200]}")
             return _os_boundary_text(res)
         # 本地: 空文本不是有效工具结果 —— 调用方(模型)会看到一片空白且无法判断
         # 发生了什么。明确回显退出码与后端, 让「隔离执行成功但无输出」也可诊断。
@@ -1227,7 +1239,13 @@ def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> An
             return text
         backend = getattr(res, "backend", "") or "?"
         return f"exit={res.returncode}\n[沙箱 {backend}] 命令执行完成, 无输出"
-    return None
+    # P0-95: decided=False 是旧实现唯一回落条件, 闭合边界后必须改成
+    # fail-closed 拒绝 —— 否则 OS 边界裁决 enforced 却拿到「未触发」结果,
+    # run_shell 会直接落到 bare Popen 裸跑, 整条边界被绕过。
+    return ("[已拦截] OS 级执行边界未触发 (隔离执行器返回 decided=False), "
+            "fail-closed 拒绝\n"
+            "原因: 本次命令要求纳入内核强制后端, 但隔离执行链未产生终态结果; "
+            "不回落裸跑, 可用 `tuan doctor --compact` 查看后端")
 
 
 def run_shell(ctx: ToolContext, command: str, timeout: int = 0) -> str:

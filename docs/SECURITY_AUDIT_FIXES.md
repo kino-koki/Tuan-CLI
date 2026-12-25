@@ -354,9 +354,33 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **如实保留的既有红项**：`tests/test_fused_sandbox.py::test_manager_routes_bwrap_hardened_through_fusion` 需 `SandboxManager._run_fused`，main 与本分支的 `manager.py` 均无此方法（既有代码-测试不同步，非本轮引入），不为造绿而伪造方法。
 
+## 第十七轮：闭合边界后的新面（P0-95 ~ P0-105，11 类问题）
+
+第十六轮把 OS 边界做成默认强制后，反过来打这条新接线本身，发现 **11 个问题**：前 5 个都是「闭合了 A 口，B 口还开着」的实锤，后 6 个是解码器声明-实现漂移与 classify 漏标。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-95 | **实锤**：`_route_sandbox_isolation` 末尾 `return None`（`res.decided is False`）是旧实现唯一回落条件；OS 边界裁决 `enforced`，隔离执行器返回 `decided=False` 时 `run_shell` 直接落到 bare Popen 裸跑 | 改为 fail-closed 拒绝文本，闭合后只有 `off` 逃生口能返回 None |
+| P0-96 | **实锤**：边界判定只在「无 L3 裁决或 `isolate=False`」时进入；ToolExecutor 写下的任一 `isolate=True` 裁决（哪怕 `backend=unknown`/`local`）整段跳过边界，真实执行落到 local 裸跑（`BARE_MARK` 输出） | 边界判定无条件先跑；`enforced` 时若 L3 裁决的 backend 与自检真值不符或 `enforced=False`，用边界裁决覆盖 |
+| P0-97 | P0-90 兜底枚举 7 个后端名，`BWRAP-HARDENED`/`bwrap_hardened`/`strongbox`/`unknown` 等变体全落 local 裸跑 | 改为「凡非 local 且走到 local 分支前 = 无 OS 级执行分支」，一律 `terminal_refusal` |
+| P0-98 | `docker`/`seatbelt`/`token-acl` provider 自报 `enforced=False` 但 `rc=0`（"docker 未装"/"仅 macOS"），L3 路径无终态核验，把失败/裸跑结果当成功返回 | `_run_provider` 加终态核验；`_route_sandbox_isolation` 的 P0-91 核验也放宽到 `rc<0` 情形并保留后端说明 |
+| P0-99 | L3 路径不写 `ctx._os_boundary`，终态核验与状态留痕都缺失 | 由 P0-96 的无条件判定统一解决 |
+| P0-100 | `openssl enc -d -hex` 在 `HEX_DECODER_RE` 声明但不在 `DECODER_RE` → 整条 hex 形态跳进出网判定面 | `DECODER_RE` 补齐 |
+| P0-101 | `perl decode_base64` / `Buffer.from` / `ruby pack('m0')` 等解码器未声明 | `DECODER_RE` 补齐 |
+| P0-102 | **实锤 5 条**：解码器 + 文件输入，载荷在被引用的文件里、命令文本无 blob（`bash -c "$(cat p.b64 \| base64 -d)"`、`base64 -d p.b64`、`xxd -r -p p.hex`、`openssl enc -d -a -in p.b64` 等），YOLO/确认通道全放行 | `decoded_payloads(command, workspace)` 解析命令里显式给出的路径 token，限 64KB、限纯 base64/hex 字符集、hex 与 base64 双解，产物统一过 `PAYLOADISH_RE`；证书/图片 blob 零误杀 |
+| P0-103 | `hex -d` 在 HEX 解码器声明、DECODER_RE 未声明 | 同 P0-100 |
+| P0-104 | `gem owner --add` / `cargo owner --add` / `git remote set-url` 漏标 EXTERNALLY_IRREVERSIBLE | `_IRREVERSIBLE` 补远端所有权/remote URL 变更 |
+| P0-105 | `test_b2_os_boundary.py` 两条旧契约（L3 裁决原样传递、终态结果文本形态）与闭合语义冲突 | 按闭合语义升级断言并补 3 条新回归，如实标注为契约升级 |
+
+**本轮最该记的一条**：P0-95 与 P0-96 都是「上一轮刚闭合的边界，还留着旧回落条件」。闭合不是加一道新门，而是**把每条能返回 None / 落 local 的路径逐个改成 fail-closed**——`decided=False` 是最后一个。
+
+**验证**：主审计 **330 passed**（与 `test_b2_os_boundary` 合并口径）；合并 17 文件 **549 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+
+**如实标注的非问题**：`os_boundary` 配置段为 list/str、`mode=None`/`OFF`/` off ` 等坏形状均按最严处理（`config_error=True` → `required`）；`probe` 返回异常形状一律 `probe_failed`/`refused` 不假装 enforced；`off` 逃生口 route=None 后仍由 `_pre_exec_guard`/`assess` 拦下 `rm -rf /` 与 `curl` 外部目标；`git config --global` 是本地文件写，不该标 EXTERNALLY_IRREVERSIBLE；`CARGO_HOME` 探测中目录不存在故无恶意配置可读，非漏扫。既有红项 `test_fused_sandbox.py::test_manager_routes_bwrap_hardened_through_fusion` 需 `SandboxManager._run_fused`（main 与分支均无，非本轮引入），不为造绿而伪造方法。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**289 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**330 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

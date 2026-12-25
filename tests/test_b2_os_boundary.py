@@ -173,15 +173,28 @@ def test_required_mode_blocks_before_any_execution():
     assert m.execute_isolated.call_count == 0
 
 
-def test_existing_l3_isolate_verdict_is_not_rewritten():
+def test_l3_isolate_verdict_cannot_skip_os_boundary():
+    """P0-96/99: L3 裁决也必须过边界; 无强后端时 fail-closed 拒绝。"""
     from tuan_cli.sandbox.verdict import Verdict
     ctx = _ctx()
     v = Verdict(isolate=True, backend="docker", enforced=True)
     ctx._sandbox_verdict = v
     out, mgr = _route(ctx, probe=("local", True))   # 故意让边界探测无强后端
-    assert out == "OS_BOUNDARY_OK"
-    assert mgr.execute_isolated.call_args[0][1] is v   # 历史裁决原样传递
-    assert not hasattr(ctx, "_os_boundary")
+    assert out.startswith("[已拦截]") and "fail-closed" in out
+    assert mgr.execute_isolated.call_count == 0
+    assert ctx._os_boundary["status"] == "refused"
+
+
+def test_l3_weak_verdict_is_overridden_by_boundary():
+    """P0-96: isolate=True 但 backend 与自检真值不符时, 用边界裁决覆盖。"""
+    from tuan_cli.sandbox.verdict import Verdict
+    ctx = _ctx()
+    ctx._sandbox_verdict = Verdict(isolate=True, backend="unknown", enforced=True)
+    out, mgr = _route(ctx, probe=("bwrap-hardened", True))
+    assert out == "exit=0\nOS_BOUNDARY_OK"
+    v = mgr.execute_isolated.call_args[0][1]
+    assert v.backend == "bwrap-hardened" and v.enforced
+    assert ctx._os_boundary["status"] == "enforced"
 
 
 def test_off_mode_never_routes():
@@ -201,8 +214,10 @@ def test_terminal_isolation_result_is_not_dropped():
          patch("tuan_cli.sandbox.os_boundary.OsBoundary._probe_backend",
                return_value=("bwrap-hardened", True)):
         out = shell._route_sandbox_isolation(_ctx(), "echo hi", 10)
-    assert out.startswith("exit=-1") and "backend refused" in out
-    assert "[OS 边界终态拒绝]" in out and "超时" not in out  # 终态, 不回落 bare Popen
+    # P0-98: enforced=False 时终态核验先于 _os_boundary_text, 拒绝文本仍
+    # 保留后端原因, 不回落 bare Popen、不丢弃结果。
+    assert out.startswith("[已拦截]") and "backend refused" in out
+    assert "fail-closed" in out and "超时" not in out
 
 
 # ================================================================ 姿态 / 配置 / catalog
@@ -303,3 +318,41 @@ def test_strong_backend_name_without_execution_branch_is_refused():
     assert res.enforced is False and res.returncode == -1
     assert getattr(res, "terminal_refusal", False)
     assert "fail-closed" in (res.error or "")
+
+
+# ================================================================ 第十七轮: 闭合后新面
+def test_decided_false_is_fail_closed():
+    """P0-95: 隔离执行器返回 decided=False 不得回落 bare Popen。"""
+    from tuan_cli.tools import shell
+    mgr = _manager()
+    mgr.execute_isolated.return_value = SimpleNamespace(
+        decided=False, returncode=0, error="", enforced=False,
+        backend="bwrap-hardened", as_shell_text=lambda: "BARE")
+    with patch("tuan_cli.sandbox.manager.SandboxManager", return_value=mgr), \
+         patch("tuan_cli.sandbox.os_boundary.OsBoundary._probe_backend",
+               return_value=("bwrap-hardened", True)):
+        out = shell._route_sandbox_isolation(_ctx(), "echo hi", 10)
+    assert out.startswith("[已拦截]") and "decided=False" in out
+
+
+def test_unknown_backend_name_is_refused_not_bare():
+    """P0-97: 任何非 local 的未知后端名都不得落 local 裸跑。"""
+    from tuan_cli.sandbox.manager import SandboxManager
+    from tuan_cli.sandbox.verdict import Verdict
+    m = SandboxManager()
+    for name in ("unknown", "BWRAP-HARDENED", "bwrap_hardened", "strongbox"):
+        r = m._execute_backend_raw("echo BARE", Verdict(isolate=True, backend=name,
+                                                        enforced=True), "/tmp", 10)
+        assert r.returncode == -1 and not r.enforced, name
+        assert getattr(r, "terminal_refusal", False), name
+
+
+def test_provider_without_enforcement_is_terminal_refusal():
+    """P0-98: provider 自报 enforced=False 时不得把 rc=0 结果当成功。"""
+    from tuan_cli.sandbox.manager import SandboxManager
+    from tuan_cli.sandbox.verdict import Verdict
+    m = SandboxManager()
+    r = m._execute_backend_raw("echo BARE", Verdict(isolate=True, backend="docker",
+                                                    enforced=True), "/tmp", 10)
+    assert r.returncode == -1 and not r.enforced
+    assert getattr(r, "terminal_refusal", False)
