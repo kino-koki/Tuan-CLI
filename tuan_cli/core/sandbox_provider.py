@@ -35,7 +35,9 @@ import json
 import logging
 import os
 import platform
-import resource
+# v68: 旧写法顶层裸 `import resource` 在本模块**没有任何使用点**, 却让
+# sandbox_provider / fused_sandbox 在 Windows 上直接 ModuleNotFoundError。
+# 移除无用导入, 不改任何行为 (Linux 语义逐字不变)。
 import shutil
 import signal
 import subprocess

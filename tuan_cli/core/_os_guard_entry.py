@@ -17,6 +17,11 @@
 from __future__ import annotations
 
 import ctypes
+# posix-only-entry
+# 独立 Linux 沙箱 guard entry 脚本: 由 hardened bwrap 后端在**沙箱内部**以
+# `python _os_guard_entry.py` 直接执行, 从不在 Windows 上被 import (也不会
+# 被任何 tuan_cli 包模块导入)。因此需要裸 resource / libc / seccomp 原语,
+# 由 scripts/check_windows_import.py 的 posix-only-entry 标记显式豁免。
 import errno
 from typing import Any, Optional
 import json

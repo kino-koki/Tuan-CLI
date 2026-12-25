@@ -135,3 +135,17 @@ None 索引降级、`mainmenumixin` 的 mixin 宿主字段声明、测试桩 `_C
 
 **边界不变**: 裸 mypy 仍 210 项存量, 云端 `Type check (mypy)` 仍红,
 final workflow 受 `workflow` scope 限制待落地。详见 `CHANGELOG.md` v67 条目。
+
+## v68 后续: 跨平台导入硬崩收口 + 模拟 Windows 门禁
+
+云端 Windows portable subset 长期判红, 日志端点被平台策略 403 拦死。本轮改用
+可复现的本地手段: `sys.meta_path` finder 屏蔽 `resource/fcntl/termios/pwd/grp`,
+真 import 18 个关键模块; 定位到 `core/sandbox_provider.py` 顶层裸
+`import resource` 零使用点却让 `sandbox_provider` / `fused_sandbox` 在 Windows
+直接崩, `ecs/strongbox.py` 同形。修后 18 个模块全绿; `strongbox` 的 rlimits
+仍走既有 `try/except` 如实记 unavailable。新增
+`scripts/check_windows_import.py` (动态模拟 + ast 模块级 import 静态防回退),
+注回裸 import 判红、恢复判绿, 已接入 `day1_verify` 的 `win_import` 组与 final
+workflow 的 `Gate - windows import simulation`。**边界不变**: 不等于云端 Windows
+job 已转绿 (具体报错拿不到, 不猜), final workflow 受 `workflow` scope 限制待落地,
+裸 mypy 仍 210 项存量。详见 `CHANGELOG.md` v68 条目。

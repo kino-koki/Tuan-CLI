@@ -478,3 +478,26 @@ python -m mypy tuan_cli                  # 类型门禁
 (干净环境否则会新增 has-type 错误)。裸 `mypy tuan_cli` **221 → 210**, 基线显式推进,
 0 新增, 全仓 ruff 0 错误。边界不变: 裸 mypy 仍判红, final workflow 受
 `workflow` scope 限制待落地。
+
+**v68: 本地模拟 Windows 抓出的真跨平台 Bug。** GitHub 日志端点被平台策略 403 拦死,
+与其猜云端 `Windows · Python 3.12 · portable subset` 的 8 秒失败, 不如构造可复现的
+Windows 导入环境: 用 `sys.meta_path` finder 把 `resource/fcntl/termios/pwd/grp`
+变成不可导入, 再真 import 18 个关键模块 (含云端 portable subset 导入链)。由此定位
+`core/sandbox_provider.py` 顶层裸 `import resource` **在本文件零使用点**, 却让
+`sandbox_provider` / `core.fused_sandbox` 在 Windows 上直接 ModuleNotFoundError;
+`ecs/strongbox.py` 同形。删掉无用导入; `strongbox` 改成 `resource: Any = None` +
+`try/except ImportError`, 而它所有 `resource.*` 调用本来就在 `try/except Exception`
+内如实把 rlimits 记为 `unavailable` —— Windows 从「import 硬崩」变成项目一贯的
+「诚实降级」, 没有新增任何 Windows 假能力。独立 Linux 沙箱 entry 脚本以
+`# posix-only-entry` 显式豁免并写明理由。新门禁 `scripts/check_windows_import.py`
+动态模拟 + ast 扫模块级 POSIX-only import (必须有守卫或豁免); 注回 `import resource`
+即判红 (2 动态 + 1 静态失败), 恢复即绿。已接入 `day1_verify` 与 final workflow。
+边界不变: 修的是跨平台导入硬崩, **不等于**云端 Windows job 已转绿 (具体报错拿不到,
+不猜); final workflow 仍受 `workflow` scope 限制待落地, 裸 mypy 仍有 210 项存量。
+
+**v68 补充**: 全套复跑还暴露 `scripts/day1_verify.py` 的真实健壮性缺陷 —— 重负载下
+`check_doc_inventory.py --check` 超过 180s, 未捕获的 `TimeoutExpired` 直接掀翻整个
+verify (无任何结果清单); v65 只给 `g_guards` 打过局部补丁。现由 `run()` 统一返回
+`CompletedProcess(rc=124)` 形状的失败结果, 各组输出可读 FAIL; **判据不放宽** (超时
+永远 FAIL, 不降级 SKIP/PASS), 并删掉 v65 局部重复补丁回归单一真值源。注入 1s 超时
+自证不掀翻; `g_docs` 给足 300s, 判据不变。

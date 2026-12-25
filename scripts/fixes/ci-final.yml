@@ -92,6 +92,10 @@ jobs:
         run: python scripts/check_execution_gate.py --check
       - name: Gate - runtime signal bridge (auto brake / concurrency)
         run: python scripts/check_runtime_bridge.py --check
+      # v68: 模拟 Windows 缺失 POSIX-only 模块真跑 import, 防止顶层裸
+      # `import resource` 类跨平台硬崩回归 (云端 Windows portable subset)。
+      - name: Gate - windows import simulation
+        run: python scripts/check_windows_import.py --json
       - name: Gate - doc claims vs code truth
         run: python scripts/verify_doc_numbers.py
       - name: Gate - doc inventory / index drift

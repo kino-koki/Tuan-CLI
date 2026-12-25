@@ -14,7 +14,8 @@ if str(ROOT) not in sys.path:
 GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
           "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
-          "video_workbench", "ci_red", "iec", "novelty", "execgate", "bridge")
+          "video_workbench", "ci_red", "iec", "novelty", "execgate", "bridge",
+          "win_import")
 results: list[tuple[str, str, str]] = []
 
 
@@ -27,7 +28,25 @@ def check(g, l, cond, d=""): (ok if cond else bad)(g, l, d)
 def run(cmd, env=None, timeout=180):
     e = dict(os.environ); e["PYTHONPATH"] = str(ROOT) + os.pathsep + e.get("PYTHONPATH", "")
     if env: e.update(env)
-    return subprocess.run(cmd, cwd=str(ROOT), env=e, capture_output=True, text=True, timeout=timeout)
+    try:
+        return subprocess.run(cmd, cwd=str(ROOT), env=e, capture_output=True,
+                              text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        # v68: 统一验收入口的**全局**收口。v65 只给 g_guards 打过局部补丁,
+        # 但任何 g_* 的 run() 超时仍会抛 TimeoutExpired 掀翻整个 verify
+        # (重负载下 check_doc_inventory.py 实测 180s 超时, DAY1_RC=1 且没有
+        # 结果清单)。这里返回 CompletedProcess 形状的失败结果: rc=124
+        # (timeout 惯用码), 各 check(..., r.returncode == 0) 判红,
+        # json.loads 走既有 except 分支输出可读原因。**判据不放宽** ——
+        # 超时永远是 FAIL, 绝不降级成 SKIP/PASS, 也不吞掉其它异常。
+        def _txt(v):
+            if isinstance(v, bytes):
+                return v.decode("utf-8", "replace")
+            return v or ""
+        return subprocess.CompletedProcess(
+            cmd, 124, stdout=_txt(exc.stdout),
+            stderr=_txt(exc.stderr)
+            + f"\n[day1_verify] 子进程超时 >{timeout}s: {' '.join(map(str, cmd))[:160]}")
 
 
 def txt(rel): return (ROOT / rel).read_text(encoding="utf-8")
@@ -68,28 +87,18 @@ def g_numbers():
 
 def g_guards():
     """子进程出网强制层: 接线 + 低层出口冻结 + 真实 A/B 对抗证据。"""
-    # v65: check_subprocess_guard 要真 spawn 子进程做 A/B 对抗, 在受限/并发
-    # 负载环境下实测可达 95s+, 两次串行 180s 会把 TimeoutExpired 直接掀翻整个
-    # verify (与 g_numbers 同源问题)。这里只给足时间 (判据仍是 returncode/JSON,
-    # 不放宽任何门禁), 并把超时变成可读的 FAIL 而非裸异常。
+    # check_subprocess_guard 要真 spawn 子进程做 A/B 对抗, 受限/并发负载下
+    # 可达 95s+, 故给足 300s (判据仍是 returncode/JSON, 不放宽门禁)。
+    # 超时掀翻 verify 的问题由 run() 的全局收口统一处理, 不再各自打补丁。
     tmo = 300
-    try:
-        r = run([sys.executable, "scripts/check_subprocess_guard.py"], timeout=tmo)
-    except subprocess.TimeoutExpired:
-        bad("guards", "subprocess guard 门禁", f"超时 >{tmo}s (慢盘/受限环境, 非门禁放宽)")
-        bad("guards", "子进程隔离 A/B 对抗自证", f"超时 >{tmo}s")
-        return
+    r = run([sys.executable, "scripts/check_subprocess_guard.py"], timeout=tmo)
     out = (r.stdout + r.stderr).strip().splitlines()
     check("guards", "subprocess guard 门禁", r.returncode == 0,
           out[-1][:120] if out else "")
     # A/B 对抗证据由门禁自身真跑一次 (check_subprocess_guard.py 的第 5 项),
     # 这里直接消费 --json, 不重复起子进程, 也避免两处证据口径分叉。
-    try:
-        r = run([sys.executable, "scripts/check_subprocess_guard.py", "--json"],
-                timeout=tmo)
-    except subprocess.TimeoutExpired:
-        bad("guards", "子进程隔离 A/B 对抗自证", f"超时 >{tmo}s (慢盘/受限环境, 非门禁放宽)")
-        return
+    r = run([sys.executable, "scripts/check_subprocess_guard.py", "--json"],
+            timeout=tmo)
     try:
         d = json.loads(r.stdout)
         proof = bool(d.get("ab_proof"))
@@ -251,7 +260,8 @@ def g_ci_red():
 
 def g_docs():
     """全仓文档零漂移: 索引零遗漏 / 链接零失效 / 清单一致单一门禁消费。"""
-    r = run([sys.executable, "scripts/check_doc_inventory.py", "--check"])
+    r = run([sys.executable, "scripts/check_doc_inventory.py", "--check"],
+            timeout=300)
     out = (r.stdout + r.stderr).strip().splitlines()
     check("docs", "全仓文档清单门禁", r.returncode == 0,
           out[-1][:120] if out else "")
@@ -463,6 +473,23 @@ def g_bridge():
         check("bridge", "运行姿态信号桥门禁", False, (r.stdout or r.stderr or "")[:120])
 
 
+def g_win_import():
+    """跨平台导入门禁: 模拟 Windows 真跑 import + 模块级 POSIX import 静态防回退。"""
+    r = run([sys.executable, "scripts/check_windows_import.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+        check("win_import", "模拟 Windows 关键模块导入链",
+              bool(d.get("dynamic_ok")) and r.returncode == 0,
+              "probed=%s failures=%s" % (d.get("probed"),
+                                         len(d.get("dynamic_failures", []))))
+        check("win_import", "模块级 POSIX import 全有守卫 / 显式豁免",
+              bool(d.get("static_ok")),
+              "exempt=%s failures=%s" % (len(d.get("static_exempt", [])),
+                                         len(d.get("static_failures", []))))
+    except (ValueError, AttributeError):
+        check("win_import", "跨平台导入门禁", False, (r.stdout or r.stderr or "")[:120])
+
+
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
@@ -471,7 +498,8 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "hexagon": g_hexagon, "docs": g_docs, "regret": g_regret,
             "whole": g_whole, "video_workbench": g_video_workbench,
             "ci_red": g_ci_red, "iec": g_iec, "novelty": g_novelty,
-            "execgate": g_execgate, "bridge": g_bridge}
+            "execgate": g_execgate, "bridge": g_bridge,
+            "win_import": g_win_import}
 
 
 def main(argv=None) -> int:

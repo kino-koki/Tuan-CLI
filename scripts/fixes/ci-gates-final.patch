@@ -44,7 +44,7 @@
        # engine 双源漂移防回归: Tuan-App/engine/tuan_cli 必须与根 tuan_cli 同步。
        # 脚本纯 stdlib, 支持 --check (只比对) 与实际同步两种模式。
        - name: Gate - engine bundle in sync
-@@ -74,8 +86,22 @@
+@@ -74,8 +86,26 @@
        - name: Gate - API contract
          run: python scripts/api_contract.py --check
  
@@ -54,6 +54,10 @@
 +        run: python scripts/check_execution_gate.py --check
 +      - name: Gate - runtime signal bridge (auto brake / concurrency)
 +        run: python scripts/check_runtime_bridge.py --check
++      # v68: 模拟 Windows 缺失 POSIX-only 模块真跑 import, 防止顶层裸
++      # `import resource` 类跨平台硬崩回归 (云端 Windows portable subset)。
++      - name: Gate - windows import simulation
++        run: python scripts/check_windows_import.py --json
        - name: Gate - doc claims vs code truth
          run: python scripts/verify_doc_numbers.py
 +      - name: Gate - doc inventory / index drift
@@ -67,7 +71,7 @@
  
        - name: Test suite
          run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
-@@ -94,7 +120,7 @@
+@@ -94,7 +124,7 @@
      steps:
        - uses: actions/checkout@v7
  
@@ -76,7 +80,7 @@
          with:
            python-version: "3.12"
            cache: pip
-@@ -109,4 +135,4 @@
+@@ -109,4 +139,4 @@
  
        - name: Portable test subset
          shell: pwsh

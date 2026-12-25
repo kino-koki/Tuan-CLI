@@ -13,6 +13,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 跨平台导入真 Bug 收口 + 模拟 Windows 门禁 (v68)
+
+云端 ``Windows · Python 3.12 · portable subset`` 长期判红。本轮不靠猜日志
+(GitHub 日志端点被平台策略 403 拦死), 而是**在本地构造可复现的 Windows 导入
+环境**, 定位并修掉一个确凿的跨平台硬崩点, 再新增防回退门禁锁死。
+
+- **真 Bug**: ``tuan_cli/core/sandbox_provider.py`` 顶层裸 ``import resource``
+  在本模块**没有任何使用点**, 却让 ``sandbox_provider`` /
+  ``core.fused_sandbox`` 在 Windows 上直接 ``ModuleNotFoundError``。
+  ``tuan_cli/ecs/strongbox.py`` 同样顶层裸 import POSIX 模块。用
+  ``sys.meta_path`` finder 屏蔽 ``resource/fcntl/termios/pwd/grp`` 后真跑
+  import, 修复前 3 个关键模块判红, 修复后 **18 个关键模块全绿**。
+- **修法不粉饰**: 删掉无用导入 (Linux 语义逐字不变); ``strongbox`` 改为
+  ``resource: Any = None`` + ``try: import resource / except ImportError``。
+  该模块所有 ``resource.*`` 调用本来就在 ``try/except Exception`` 内会如实把
+  rlimits 记成 ``unavailable`` —— Windows 从「import 硬崩」变成项目一贯的
+  「诚实降级、不假装可用」, 没有引入任何 Windows 专属假能力。
+  ``core/_os_guard_entry.py`` 是独立 Linux 沙箱 entry 脚本 (只在沙箱内被
+  ``python _os_guard_entry.py`` 直接执行, 从不被包导入), 打
+  ``# posix-only-entry`` 标记显式豁免并写明理由。
+- **新门禁** ``scripts/check_windows_import.py``: 动态层用 import hook 模拟
+  Windows 真 import 18 个关键模块 (含云端 portable subset 的导入链); 静态层
+  用 ast 扫 ``tuan_cli/**/*.py`` 的**模块级** POSIX-only import, 要求
+  ``try/except ImportError`` 守卫或 ``# posix-only-entry`` 豁免, 防止顶层裸
+  import 回退。判据是运行时事实, 不是字符串匹配。
+- **门禁有效性自证**: 把 ``import resource`` 注回 ``sandbox_provider.py`` →
+  门禁 ``dynamic_ok=False, static_ok=False`` (dynamic_failures=2,
+  static_failures=1); 恢复后 → ``ok=True``。已接入 ``day1_verify.py`` 的
+  ``win_import`` 组 (2 项) 与 final workflow 的
+  ``Gate - windows import simulation``。
+- ``scripts/fixes/ci-final.yml`` 同步加该 step; 权威补丁
+  ``ci-gates-final.patch`` 相对**云端** ci.yml 重新生成, 实测
+  ``patch --dry-run`` 干净且应用后与 final 逐字一致; 本地终态态门禁
+  (``ci_posture_gate`` / ``check_ci_redlines``) 双绿。
+
+- **统一验收入口的全局超时收口**: 本轮全套复跑暴露了
+  ``scripts/day1_verify.py`` 的一个真实健壮性缺陷 —— 重负载下
+  ``check_doc_inventory.py --check`` 跑过 180s, ``subprocess.TimeoutExpired``
+  直接掀翻整个 verify (``DAY1_RC=1`` 且没有任何结果清单)。v65 只给
+  ``g_guards`` 打过局部补丁, 其它组仍裸奔。现由 ``run()`` 统一返回
+  ``CompletedProcess(rc=124)`` 形状的失败结果, 各 ``check`` 判红为可读 FAIL,
+  ``json.loads`` 走既有 except 分支; **判据不放宽** (超时永远 FAIL, 不降级
+  SKIP/PASS), 并删掉 v65 的局部重复补丁回归单一真值源。自证: 注入 1s 超时 →
+  ``rc=124`` + 明确说明, 不掀翻; ``g_docs`` 单独给足 300s (判据不变)。
+
+**诚实边界不变**: 本轮修的是「跨平台导入硬崩」, **不等于**云端 Windows
+portable subset 已转绿 —— 8 秒失败的具体报错因日志端点 403 拿不到, 不猜;
+final workflow (含 Windows ``--basetemp`` 修法与本门禁) 仍受 ``workflow``
+scope 限制待落地, 裸 mypy 仍有 210 项历史存量错误。
+
 ### 新增 · 真 Bug 回归与类型债第三轮收口 (v67)
 
 本轮由「云端 CI 与不同环境复跑」驱动, 抓出 3 个**会真崩/真冲突**的运行时问题,

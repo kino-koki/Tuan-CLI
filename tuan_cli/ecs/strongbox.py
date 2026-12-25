@@ -27,7 +27,16 @@ import errno
 import hashlib
 import json
 import os
-import resource
+# v68: resource 是 POSIX-only。旧写法顶层裸 import 让 strongbox (及间接导入
+# 它的 sandbox_provider / fused_sandbox) 在 Windows 上直接 ModuleNotFoundError;
+# 而本模块所有 resource.* 调用都在 try/except Exception 内, 会如实把 rlimits
+# 记成 unavailable —— 没有理由让 import 本身成为跨平台硬崩点。
+resource: Any = None
+try:
+    import resource as _posix_resource
+    resource = _posix_resource
+except ImportError:  # pragma: no cover - Windows / 非 POSIX
+    pass
 import shutil
 import subprocess
 import sys
