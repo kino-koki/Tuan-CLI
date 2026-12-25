@@ -1302,6 +1302,29 @@ def _start_background(ctx: ToolContext, command: str, timeout: int = 0) -> str:
     guard = _pre_exec_guard(ctx, body)
     if guard:
         return guard
+    # 执行层边界与同步主路径同源 (单一真值源在 sandbox.os_boundary.OsBoundary):
+    # 过去 `!` 分支直接落到 run_in_background, 完全不经过 _route_sandbox_isolation,
+    # 于是 required 且无强后端时同步命令被拒绝、同一条命令加 `!` 却照跑 ——
+    # 一个前缀就能绕过 OS 级硬兜底。这里补同一 decide(), 不另写一份策略。
+    try:
+        from ..sandbox.manager import SandboxManager
+        from ..sandbox.os_boundary import OsBoundary
+        _mgr = (SandboxManager.from_kernel(getattr(ctx, "kernel", None))
+                if getattr(ctx, "kernel", None) is not None else SandboxManager())
+        _boundary = OsBoundary.from_policy(_mgr.policy)
+        _d = _boundary.decide()
+        setattr(ctx, "_os_boundary", _d.to_dict())
+        if _d.status == "refused":
+            return _boundary.refusal_text(_d)
+        if _d.applies:
+            # enforced 或 required 下探测异常: 异步路径套不了同步隔离执行器,
+            # 与下面 isolate 裁决同一处置 —— fail-closed, 绝不假装 enforced。
+            return ("[已拦截] 后台命令不支持 OS 级边界执行: "
+                    f"边界裁决 {_d.status} 要求在内核强制后端内运行, 但 `!` 异步路径"
+                    "无法套用同步隔离执行器与确认流程。请去掉 `!` 同步运行, "
+                    "或调整 sandbox.os_boundary.mode 后再试。")
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+        log.debug("后台 OS 边界判定异常, 按既有裁决路径处理: %s", exc)
     # B2: 后台侧门修复 —— isolate 裁决时 fail-closed 拒绝 (异步路径无法套用
     # 同步隔离执行器与 copy-diff-apply 确认), 不再裸 Popen 绕过整条安全链。
     verdict = getattr(ctx, "_sandbox_verdict", None)
