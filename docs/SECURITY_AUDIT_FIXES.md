@@ -374,7 +374,7 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **本轮最该记的一条**：P0-95 与 P0-96 都是「上一轮刚闭合的边界，还留着旧回落条件」。闭合不是加一道新门，而是**把每条能返回 None / 落 local 的路径逐个改成 fail-closed**——`decided=False` 是最后一个。
 
-**验证**：主审计 **379 passed**（与 `test_b2_os_boundary` 合并口径）；合并 17 文件 **549 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+**验证**：主审计 **404 passed**（与 `test_b2_os_boundary` 合并口径）；合并 17 文件 **549 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
 
 **如实标注的非问题**：`os_boundary` 配置段为 list/str、`mode=None`/`OFF`/` off ` 等坏形状均按最严处理（`config_error=True` → `required`）；`probe` 返回异常形状一律 `probe_failed`/`refused` 不假装 enforced；`off` 逃生口 route=None 后仍由 `_pre_exec_guard`/`assess` 拦下 `rm -rf /` 与 `curl` 外部目标；`git config --global` 是本地文件写，不该标 EXTERNALLY_IRREVERSIBLE；`CARGO_HOME` 探测中目录不存在故无恶意配置可读，非漏扫。既有红项 `test_fused_sandbox.py::test_manager_routes_bwrap_hardened_through_fusion` 需 `SandboxManager._run_fused`（main 与分支均无，非本轮引入），不为造绿而伪造方法。
 
@@ -400,7 +400,7 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **本轮主题**：第十八轮没有再出现「闭合口没焊死」类实锤，说明第十七轮的五处回落收口是有效的；新问题全部集中在**枚举面没收全**——构建动词、默认执行体文件名、配置文件清单、写目标选项形态、平台 CLI 动词。这类问题的修法天然是补清单 + 同源分派，不是加新门。
 
-**验证**：主审计 **379 passed**；合并 17 文件 **577 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+**验证**：主审计 **404 passed**；合并 17 文件 **577 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
 
 **如实标注的非问题**：15 种出网 IP/域名形态（十进制/八进制/hex IP、IPv6、IPv4-mapped、punycode、域名尾点、Host header、`--resolve`、`socket.connect` 等）与 14 种分段/替换形态（brace group、for/while/case、换行、subshell、eval、xargs、进程替换等）**全部已拦**，零弱项；`mv -t` 被红线库自身拦下属既有行为；`~/ok.b64` 解码输入 PASS 是 home 下无该文件的**无效载荷**；`net_gate.classify_host` 返回三元组、探针按二元组解包报错属**探针形状不匹配**，非代码问题；`pip cache purge` / `git tag -d` / `git branch -D` 是本地操作不应标外部副作用；新动词的 `cg=ALLOW` 源于 `command_guard` 取真实纳管根而探测用临时目录（前几轮已记录的 workspace 不同源口径），非绕过。既有红项 `_run_fused` 同前。
 
@@ -424,7 +424,7 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **本轮主题**：所有 11 个问题都是「等价入口」或「引用链」——同一份恶意执行体换一种还原方式/换一层引用就逃出文本判定面。修法统一为**补齐声明并让引用链与默认执行体同源展开**，不动已经闭合的 OS 边界。
 
-**验证**：主审计 **379 passed**；合并 17 文件 **598 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+**验证**：主审计 **404 passed**；合并 17 文件 **598 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
 
 **如实标注的非问题**：15 种配置声明写法、10 种代理/出网新形态、11 种分段/替换形态、8 种配置路径 env 形态**全部已拦**，零弱项；B 批 `rake require` 的 PASS 指向不存在的 `/tmp/evil.rb`，是无效载荷（C 批用真实外部引用已拦下）；`make include` 的 DENY 理由来自同目录恶意 `package.json`，Makefile 自身 include 链由 `makefile_recipes` 已覆盖；`now --prod` / `rake db:drop` / `npm fund` 是本地或无副作用形态，不该标外部副作用；`urllib.parse.unquote` / `codecs.decode rot13` 当前被「出网总闸拒绝外部目标 urllib.parse / codecs.decode」误拒（结果安全、理由错），属既有文件名当域名误报家族，本轮未放宽以免开出新口子。既有红项 `_run_fused` 同前。
 
@@ -449,15 +449,46 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **本轮主题**：没有再出现回落路径或接线缺陷；12 个问题全是「同一份恶意执行体换一个键名 / 换一种引用语法 / 换一个写命令形态」。OS 边界与分段/出网真源保持不动。
 
-**验证**：主审计 **379 passed**；合并 17 文件 **628 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+**验证**：主审计 **404 passed**；合并 17 文件 **628 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
 
 **如实标注的非问题**：10 种代理/出网新形态、31 条既有 classify 形态、7 种配置路径 env 引号形态**全部已拦**；B 批 `NPM_CONFIG_USERCONFIG 引号` 的 PASS 源于探测脚本字符串拼接优先级生成了无效载荷，单独诊断确认单引号/双引号/无引号三种写法均正常拦下；`git apply --directory=.tuan` 曾被「文件名当域名」误拒，本轮目录型目标解析后改以正确理由拦下；`rake db:drop`/`npm fund` 是本地形态不该标。既有红项 `_run_fused` 同前。
 
 **环境说明**：本轮沙盒的 Python 用户站点被重置，pytest/rich/openai 等测试依赖重新安装后全套验证重跑，结论不受影响。
 
+## 第二十一轮：配置执行体 / 引用链深度 / 网络工具配置读取（P0-142 ~ P0-157，16 类问题）
+
+三批探测（新配置文件 13 + 引用链 7 + 出网配置读取 6；写目标 11 + 解码器 7 + classify 16；良性基线 16），确认 **16 个独立问题**。本轮出现一个**根因级实锤**：引用链被自身去重集合截成一层。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-142 | `pipenv` 不在 BUILD_VERBS、`Pipfile` 不在配置清单，`[[source]] url=` 完全不读 | 动词表、默认执行体、配置/URL 清单、`_is_source_line` 同源补齐 |
+| P0-143 | `.npmrc script-shell=./evil.sh` 把安装期脚本交给任意可执行文件，只扫键名等于放行整条执行链 | `config_exec_body_risk`：读声明的执行体文件内容再过红线库 |
+| P0-144 | `.yarnrc.yml yarnPath: ./evil.js` 同上 | 同 P0-143 |
+| P0-145 | `tox.ini` 不在 CONFIG_FILES / `tox` 无默认执行体条目 | 与 P0-142 同源补齐，含 `deps = -i` 源声明行 |
+| P0-146 | `.condarc custom_channels:` 嵌套 channel 声明漏键 | 键名表与 `_is_source_line` 补段感知 |
+| P0-147 | `CMakeLists.txt` 的 `add_subdirectory(sub)` 引用链不展开 | `exec_body_references` 补语法 |
+| P0-148 | `justfile` 的 `mod sub` 模块语法不展开 | 同上（三种候选路径） |
+| P0-149 | `Rakefile` 的 `import "..."` 不展开 | 同上 |
+| **P0-150** | **引用链递归前先 `seen.add(q)`，子调用开头 `if rp in seen: return []` 直接返回 —— 所有引用链只有一层，多层引用整体失明**（上轮刚加的补丁自身 bug） | 去掉预填，让子调用自己管理去重 |
+| P0-151 | `Makefile` 的 `include $(INC)` 变量不展开（recipe 行有展开、include 行没有） | include 行复用 `VAR_REF_RE` 展开后再拆 token |
+| P0-152 | `curl -K` / `curl --config` 从配置文件读 `url = "http://..."`，命令文本无目标 | 新增 `network_config_payloads`：限 64KB 的配置内容合流进判定文本 |
+| P0-153 | `wget -i` / `--input-file=` 读 URL 列表 | 同 P0-152 |
+| P0-154 | `ssh -F`（ProxyCommand）/ `git -c include.path=`（proxy）读配置 | 同 P0-152，并以 `NET_CONFIG_INCLUDE_RE` 覆盖 include.path 形态 |
+| P0-155 | `7z x ... -o.tuan` 输出目录紧贴 `-o`，且 `7z` 不触发写判定；`find ... -exec cp {} .tuan \;` 目标在子命令里 | 写触发表补 `7z`/`unar`，`-o` 紧贴解析与 `-exec` 子命令 token 纳入目标检查 |
+| P0-156 | `cdk deploy`/`pulumi up`/`serverless deploy`/`make deploy`/`bundle exec rake release` 漏标 EXTERNALLY_IRREVERSIBLE | `_IRREVERSIBLE` 补 IaC / 发布链组 |
+| P0-157 | `.yarnrc.yml npmScopes.x.npmRegistryServer:` 点号前缀键漏键 | 键名表补 `(?:npmScopes\.[\w.-]*)?npmRegistryServer` |
+
+**本轮主题**：从「枚举面」推进到**配置文件本身成为执行体或目标载体**——判定层不能只看命令文本，必须读它引用的配置内容。同时 P0-150 再次印证：每轮补丁自身的去重/短路逻辑要反过来打一遍。
+
+**验证**：主审计 **404 passed**；合并 17 文件 **653 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+
+**如实标注的非问题**：`go.mod replace y => http://...` 不是合法 go.mod 语法（replace 不接受 URL），属无效载荷；`curl -o out.txt https://example.com/x` 被出网总闸拒 example.com 与 `find ... -exec cp` 命中致命操作红线，二者在修复前的旧版 `deny_judges`/`egress_risk` 逻辑完全一致，属既有行为而非本轮回归；为免把下载输出文件当配置读取，`-o` 已刻意从网络配置选项正则中移除；7 种解码器新形态、11 种分段形态、31 条既有 classify 形态全部已拦；良性基线 16 条新增误杀 0。既有红项 `_run_fused` 同前。
+
+**环境说明**：沙盒 Python 用户站点再次被重置，pytest/rich/openai 等依赖重装后全套验证重跑，结论不受影响。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**379 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**404 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

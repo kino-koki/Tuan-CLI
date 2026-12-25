@@ -98,6 +98,12 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
      r"create-deployment)\b|--domain\b)",
      "远端制品/资源已变更或同步; 需登录控制台反向操作, /undo 不覆盖远端状态"),
     # P0-141: now --prod 是 vercel 前身的同款部署形态。
+    # P0-156: IaC / 发布链 CLI 的外部副作用动词。
+    (r"\b(?:cdk|pulumi|serverless|sls)\b[^\n;|&]*?"
+     r"\b(?:deploy|destroy|up|remove|down)\b",
+     "云资源/服务端部署已生效; 需按对应 CLI 生成反向脚本, 本机回滚覆盖不到"),
+    (r"\bmake\s+deploy\b|\bbundle\s+exec\s+rake\s+release\b",
+     "远端发布/部署已生效; /undo 不覆盖远端状态"),
     (r"\bnow\s+--prod\b",
      "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\bvercel\s+(?:--prod|--yes)\b",

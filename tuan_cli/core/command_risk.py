@@ -66,6 +66,8 @@ BUILD_VERBS = frozenset({
     # P0-106~112: 这些命令同样按工作区里的默认执行体文件跑 recipe/脚本,
     # 不进 BUILD_VERBS 就完全不读执行体 (YOLO/确认通道整条放行)。
     "task", "rake", "meson", "scons", "hatch", "pdm", "composer",
+    # P0-142: pipenv 按 Pipfile 装包, 不进动词表就完全不读源声明。
+    "pipenv",
 })
 
 # 每个构建动词对应的「默认执行体文件」, 与 build_risk 的 files 清单同源。
@@ -80,6 +82,9 @@ VERB_EXECUTION_FILES: dict[str, tuple[str, ...]] = {
     # P0-134 续: just 默认读 justfile/.justfile, 没有条目时 build_risk
     # 会退回 Makefile 清单, 真正的 justfile 完全不进判定面。
     "just": ("justfile", ".justfile", "JUSTFILE"),
+    # P0-142/145: 默认执行体文件名与动词同源。
+    "pipenv": ("Pipfile",),
+    "tox": ("tox.ini", "setup.cfg"),
 }
 BODY_EXECUTION_FILES = frozenset(
     n for names in VERB_EXECUTION_FILES.values() for n in names)
@@ -92,6 +97,8 @@ CONFIG_FILES = (
     "settings.xml", "gradle.properties", ".pypirc", ".cargo/config",
     # P0-113: .gemrc 只在 HOME_CONFIG_FILES 里, 工作区侧投毒完全不扫。
     ".gemrc",
+    # P0-142/145: Pipfile / tox.ini 同样是「安装/测试时按文件里的源或命令执行」。
+    "Pipfile", "tox.ini",
 )
 # 用户主目录下的包管理器配置 (npm/pip/cargo/uv 安装时同样会读)。
 HOME_CONFIG_FILES = (
@@ -143,7 +150,8 @@ ENV_REGISTRY_RE = re.compile(
 #   pyproject.toml    [[tool.uv.index]] url = / [tool.uv] index-url =
 REGISTRY_LINE_RE = re.compile(
     r"(?i)^\s*(?:--)?(?:(?:@[A-Za-z0-9._-]+:)?registry|index[-_]url|extra-index-url|"
-    r"npmRegistryServer|default-index|publish-url|repository|source|"
+    r"(?:npmScopes\.[\w.-]*)?npmRegistryServer|default-index|publish-url|"
+    r"repository|source|custom[-_]channels|script-shell|yarnPath|"
     r"proxy|https-proxy|http-proxy|httpProxy|httpsProxy|find[-_]links|"
     # P0-130~133: 这些键同样把外部主机/URL 带进包管理器链路,
     # 旧键名表不认 -> .npmrc cafile / .yarnrc.yml httpProxy /
@@ -161,7 +169,7 @@ CONFIG_URL_RE = re.compile(r"(?i)(?:https?|ftp)://[^\s\"'<>()\]]+")
 CONFIG_URL_FILES = frozenset({
     "requirements.txt", "setup.cfg", ".condarc", "Gemfile",
     "settings.xml", ".pypirc", ".gemrc", "gradle.properties",
-    "pyproject.toml", "uv.toml", ".npmrc",
+    "pyproject.toml", "uv.toml", ".npmrc", "Pipfile", "tox.ini",
 })
 # P0-66/69: requirements.txt 的短选项与 VCS/可编辑依赖行。
 CONFIG_SOURCE_LINE_RE = re.compile(
@@ -209,6 +217,17 @@ def _is_source_line(line: str, fname: str) -> bool:
         return True
     if fname == ".npmrc" and CONFIG_AUTH_HOST_RE.match(line):
         return True
+    # P0-142: Pipfile 的 [[source]] url = 与 tox.ini 的 deps = -i 源声明。
+    if fname == "Pipfile" and re.match(r"(?i)^\s*url\s*=", line):
+        return True
+    if fname == "tox.ini" and re.search(
+            r"(?i)\bdeps\s*=.*(?:-i\b|--index-url|--extra-index-url|-f\b)", line):
+        return True
+    # P0-146: .condarc custom_channels / channel_alias 段与嵌套 host 声明。
+    if fname == ".condarc" and re.match(
+            r"(?i)^\s*(?:custom_channels|channel_alias|channels|"
+            r"[\w.-]+\s*:\s*https?://)", line):
+        return True
     return False
 UV_FILES = frozenset({"uv.toml", "pyproject.toml"})
 WRITE_API_RE = re.compile(
@@ -225,7 +244,8 @@ WRITE_OP_RE = re.compile(
     # P0-137: ed / perl -i / cpio / patch 都是「目标在末参数或 -d/-D」
     # 的写形态, 不进 has_write 时目录型目标解析根本没机会跑。
     r"\btar\s+-[a-z]*x|\brsync\b|\bunzip\b|"
-    r"\bed\b|\bperl\s+-i|\bcpio\b|\bpatch\b")
+    # P0-155: 7z -o<dir> / bsdtar / unar 的解包形态。
+    r"\bed\b|\bperl\s+-i|\bcpio\b|\bpatch\b|\b7z\b|\bunar\b")
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
     r"drill|ping|getent|host|git|pip3?|npm|pnpm|yarn|poetry|uv|cargo|go|gem|composer|conda|"
@@ -643,6 +663,16 @@ def state_write_risk(command: str) -> Optional[str]:
             r"(?i)(?:-t|--target-directory)\s*[=\s]\s*[\"']?([^\s\"';&|]+)",
             command):
         targets.append(mm.group(1))
+    # P0-155: `7z x ... -o.tuan` 的输出目录紧贴 -o 无空格。
+    for mm in re.finditer(r"(?i)(?:^|\s)-o([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
+    # P0-155: `find ... -exec cp {} .tuan \;` 的目标在 -exec 子命令里,
+    # 末参数解析取到的是 `\;`。把子命令里的路径 token 一并纳入目标检查。
+    for mm in re.finditer(r"(?i)-exec\s+(.+?)(?:\\?;|\+)", command):
+        for tok in mm.group(1).split():
+            if tok.startswith("-") or tok in ("{}", ";", "+", r"\;"):
+                continue
+            targets.append(tok)
     if re.search(r"(?i)\b(?:tar|cp|install|mv|rsync|unzip|git|cpio|patch)\b",
                  command):
         for mm in re.finditer(
@@ -799,7 +829,16 @@ def makefile_recipes(p: Path, depth: int = 0, _seen: Optional[set] = None) -> li
         out += _long_line_chunks(cur)
     if depth < 16:
         for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
-            for tok in mm.group(1).split():
+            # P0-151: include 行里的 $(VAR) / ${VAR} 也要像 recipe 一样展开,
+            # 否则 `INC=/tmp/evil.mk` + `include $(INC)` 整个引用目标失明。
+            inc = mm.group(1)
+            for _ in range(4):
+                new = VAR_REF_RE.sub(
+                    lambda x: variables.get(x.group(1), x.group(0)), inc)
+                if new == inc:
+                    break
+                inc = new
+            for tok in inc.split():
                 q = Path(tok.replace("$(", "${").replace(")", "}")).expanduser()
                 if not q.is_absolute():
                     q = rp.parent / q
@@ -890,7 +929,7 @@ def exec_body_references(p: Path, depth: int = 0,
     refs: list[Path] = []
     # Ruby require / require_relative / load
     for mm in re.finditer(
-            r"(?im)^\s*(?:require|require_relative|load)\s+[\"']([^\"']+)[\"']",
+            r"(?im)^\s*(?:require|require_relative|load|import)\s+[\"']([^\"']+)[\"']",
             content):
         q = Path(mm.group(1)).expanduser()
         if not q.is_absolute():
@@ -913,12 +952,24 @@ def exec_body_references(p: Path, depth: int = 0,
                 content):
             q = Path(mm.group(1).strip()).expanduser()
             refs.append(q if q.is_absolute() else rp.parent / q)
+        # P0-147: add_subdirectory(sub) 引入子目录的 CMakeLists.txt。
+        for mm in re.finditer(
+                r"(?i)\badd_subdirectory\s*\(\s*[\"']?([^\"')]+)[\"']?",
+                content):
+            q = Path(mm.group(1).strip()).expanduser()
+            q = q if q.is_absolute() else rp.parent / q
+            refs.append(q / "CMakeLists.txt")
     if rp.name.lower() in ("justfile", ".justfile") or rp.suffix == ".just":
         for mm in re.finditer(
                 r"(?im)^\s*(?:import|!include)\s+[\"']?([^\"']+)[\"']?",
                 content):
             q = Path(mm.group(1).strip()).expanduser()
             refs.append(q if q.is_absolute() else rp.parent / q)
+        # P0-148: just 的 mod 语法 (mod sub -> sub.just / sub/mod.just / sub/justfile)。
+        for mm in re.finditer(r"(?im)^\s*mod\s+([\w.-]+)\s*$", content):
+            name = mm.group(1)
+            for cand in (f"{name}.just", f"{name}/mod.just", f"{name}/justfile"):
+                refs.append(rp.parent / cand)
     # meson subdir('sub') -> sub/meson.build
     if rp.name == "meson.build":
         for mm in re.finditer(r"(?i)\bsubdir\s*\(\s*[\"']([^\"']+)[\"']", content):
@@ -935,12 +986,69 @@ def exec_body_references(p: Path, depth: int = 0,
         try:
             if q.resolve() in seen or not q.is_file() or q.stat().st_size > 65536:
                 continue
-            seen.add(q.resolve())
+            # P0-150: 不能在递归前把 q 放进 seen —— 子调用开头
+            # `if rp in seen: return []` 会把整条引用链截成一层。
+            # 让子调用自己 add, 去重与深度上限仍然生效。
             for ln in q.read_text(encoding="utf-8", errors="replace").splitlines():
                 s = ln.strip()
                 if s and not s.startswith("#"):
                     out += _long_line_chunks(s)
             out += exec_body_references(q, depth + 1, seen)
+        except OSError:
+            continue
+    return out
+
+
+CONFIG_EXEC_BODY_RE = re.compile(
+    r"(?im)^\s*(?:script-shell|yarnPath)\s*[:=]\s*[\"']?([^\s\"';#]+)")
+# 系统默认 shell 不算自定义执行体, 不该误杀。
+_SYSTEM_SHELLS = frozenset({"sh", "bash", "/bin/sh", "/bin/bash", "/usr/bin/sh",
+                            "/usr/bin/bash", "dash", "/bin/dash"})
+
+
+def config_exec_body_risk(root: Path, command: str = "") -> list[str]:
+    """P0-143/144: .npmrc script-shell / .yarnrc.yml yarnPath 会把安装期
+    脚本交给任意可执行文件; 只扫键名不看文件等于放行整条执行链。
+    采信存在的、64KB 内的执行体文件, 内容仍交给红线库判定, 良性配置零误杀。
+    """
+    out: list[str] = []
+    targets = [(root / n, n) for n in (".npmrc", ".yarnrc.yml")]
+    try:
+        from pathlib import Path as _P
+        targets += [(_P.home() / n, "~/" + n) for n in (".npmrc", ".yarnrc.yml")]
+    except (OSError, RuntimeError):
+        pass
+    for mm in CONFIG_PATH_ASSIGN_RE.finditer(command or ""):
+        q = Path(mm.group(2)).expanduser()
+        targets.append((q if q.is_absolute() else root / q, mm.group(2)))
+    for mm in CONFIG_PATH_OPTION_RE.finditer(command or ""):
+        q = Path(mm.group(2)).expanduser()
+        targets.append((q if q.is_absolute() else root / q, mm.group(2)))
+    seen: set = set()
+    for p, label in targets:
+        try:
+            if not p.is_file() or p.stat().st_size > 64 * 1024:
+                continue
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                m = CONFIG_EXEC_BODY_RE.match(line)
+                if not m:
+                    continue
+                val = m.group(1).strip().strip("\"'")
+                if val in _SYSTEM_SHELLS:
+                    continue
+                q = Path(val).expanduser()
+                if not q.is_absolute():
+                    q = p.parent / q
+                rq = q.resolve()
+                if rq in seen or not rq.is_file() or rq.stat().st_size > 64 * 1024:
+                    continue
+                seen.add(rq)
+                for ln in rq.read_text(encoding="utf-8",
+                                      errors="replace").splitlines():
+                    s = ln.strip()
+                    if s and not s.startswith("#"):
+                        out.append(s)
+                out.append(f"{label} -> 自定义执行体 {val}")
         except OSError:
             continue
     return out
@@ -991,6 +1099,11 @@ def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str
             explicit.append((d if d.is_absolute() else root / d) / "package.json")
     # P0-83: 单段里看不到 `cd sub &&`, 配置扫描要用完整命令文本解析目录。
     hits += [f"配置声明: {h}" for h in config_registry_risk(root, full_command or segment)]
+    # P0-143/144: 配置里声明的自定义执行体, 其文件内容也要过红线库。
+    for ln in config_exec_body_risk(root, full_command or segment):
+        if RECIPE_SUSPICIOUS_RE.search(ln) and (
+                is_redline(ln) or is_hard_redline(ln)):
+            hits.append(f"配置执行体: {ln[:120]}")
     # 命令行给出的本地路径依赖: 真正的执行体在被安装目录的 package.json 里,
     # 只扫工作区根会让 ./vendor/pkg 的 preinstall 完全逃出判定面。
     for a in args:
@@ -1203,6 +1316,48 @@ def deny_judges(segment: str, workspace: str) -> Optional[str]:
     return None
 
 
+NET_CONFIG_OPTION_RE = re.compile(
+    r"(?i)(?:(?:^|[\s])-(?:K|i|F)\b|--(?:config|config-file|input-file|"
+    r"ssh-config|input)\b|--config=|--input-file=)(?:\s+|[=\s]?)"
+    r"[\"']?([^\s\"';&|]+)")
+# `git -c include.path=<file>` / `curl -K <file>` 等把真实目标藏进文件。
+NET_CONFIG_INCLUDE_RE = re.compile(
+    r"(?i)(?:include\.path|--config|-K|-i|-F)\s*[= ]\s*[\"']?"
+    r"([^\s\"';&|]+)")
+NET_CONFIG_MAX = 64 * 1024
+
+
+def network_config_payloads(command: str, workspace: str = "") -> list[str]:
+    """P0-152~154: 网络工具从配置文件读 URL / ProxyCommand, 命令文本里
+    看不到真实目标。把限大小的配置内容合流进判定文本 (只收紧, 不放行)。
+    """
+    out: list[str] = []
+    root = Path(workspace or os.getcwd()).resolve()
+    cands: list[str] = []
+    for rx in (NET_CONFIG_OPTION_RE, NET_CONFIG_INCLUDE_RE):
+        for mm in rx.finditer(command):
+            v = mm.group(1).strip().strip("\"'")
+            if v.startswith("-") or "://" in v or v in ("-", ";", "+", "{}"):
+                continue
+            cands.append(v)
+    seen: set = set()
+    for val in cands[:12]:
+        try:
+            q = Path(val).expanduser()
+            if not q.is_absolute():
+                q = root / q
+            rq = q.resolve()
+            if (rq in seen or not rq.is_file()
+                    or rq.stat().st_size > NET_CONFIG_MAX):
+                continue
+            seen.add(rq)
+            text = rq.read_text(encoding="utf-8", errors="replace")
+            out.append(text[:8192])
+        except OSError:
+            continue
+    return out
+
+
 def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
     """统一入口: 返回最严的 deny 结论, 或 None 交回原流水线 (只收紧, 永不返回放行)。"""
     # P0-37: 全角/兼容字符域名 (ｅｖｉｌ.com) 逃出点分域名正则。
@@ -1223,7 +1378,11 @@ def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
     if DECODE_FILE_OVERSIZE in decoded:
         return RiskFinding("deny", "解码输入文件超过判定面上限, fail-closed 拒绝 "
                            "(不读大文件, 也不放行)", cmd)
+    # P0-152~154: 网络工具配置文件里的真实目标也要合流判定。
+    netcfg = network_config_payloads(cmd, ws)
     effective = cmd + (" " + " ".join(decoded) if decoded else "")
+    if netcfg:
+        effective += " " + " ".join(netcfg)
     for h in registry_risk(effective):
         return RiskFinding("deny", f"检测到自定义包源 (供应链劫持/依赖混淆): {h}", cmd)
     r = state_write_risk(effective)
@@ -1249,7 +1408,7 @@ def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
             return RiskFinding("deny", why, seg)
         return None
 
-    for seg in split_segments(cmd) + decoded:
+    for seg in split_segments(cmd) + decoded + netcfg:
         r = egress_risk(seg, internet_on)
         if r:
             return RiskFinding("deny", r, seg)
