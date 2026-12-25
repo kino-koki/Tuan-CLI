@@ -1,14 +1,5 @@
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -16,7 +16,7 @@
-     steps:
-       - uses: actions/checkout@v7
- 
--      - uses: actions/setup-python@v5
-+      - uses: actions/setup-python@v7
-         with:
-           python-version: ${{ matrix.python }}
-           cache: pip
 @@ -35,12 +35,13 @@
            python -m compileall -q tests
  
@@ -71,15 +62,6 @@
  
        - name: Test suite
          run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
-@@ -94,7 +124,7 @@
-     steps:
-       - uses: actions/checkout@v7
- 
--      - uses: actions/setup-python@v5
-+      - uses: actions/setup-python@v7
-         with:
-           python-version: "3.12"
-           cache: pip
 @@ -109,4 +139,4 @@
  
        - name: Portable test subset
