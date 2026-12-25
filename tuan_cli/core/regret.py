@@ -351,7 +351,7 @@ class RegretPill:
                     if not blob_ok:
                         skipped.append(rel + " (前像无效/越界, 标 non_undoable)")
                         continue
-                    self._atomic_write(p, bp)
+                    self._atomic_write(p, str(bp))
                     changed.append(rel)
                 # 3) 命令新增的文件 (pre 里没有, post 里有) 也要删
                 for rel in post:
