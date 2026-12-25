@@ -577,7 +577,7 @@ _HEX_TOKEN_RE = re.compile(r"[\"']?([0-9a-fA-F]{32,})[\"']?")
 _DECODE_HINT_RE = re.compile(
     r"(?i)\b(?:exec|eval|b64decode|base64|base32|b32decode|fromhex|unhexlify|"
     r"bytes\.fromhex|codecs\.decode|openssl|atob|decode|rot13|xxd|uudecode|"
-    r"\-d\b|\-r\b|bytes\(|chr\(|printf|\\x[0-9a-f]|\\[0-7]{1,3})")
+    r"\-d\b|\-r\b|bytes\(|chr\(|printf|map\(|join\(|\\x[0-9a-f]|\\[0-7]{1,3})")
 
 
 def _looks_like_command(text: str) -> bool:
@@ -634,6 +634,17 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
             candidates.append("".join(chr(int(x)) for x in chrs))
         except ValueError:
             pass
+    # map(chr, [101,118,...]) / ''.join(map(chr, [...])): 命令行上只有数字列表,
+    # 没有 chr(N) 字面调用, 但语义同样是逐字节构造字符串。
+    if re.search(r"(?i)map\s*\(\s*chr|join\s*\(", command):
+        for mm in re.finditer(r"\[([0-9]{1,3}(?:\s*,\s*[0-9]{1,3}){7,})\]", command):
+            try:
+                nums = [int(x) for x in re.findall(r"[0-9]{1,3}", mm.group(1))]
+                if all(0 <= n <= 255 for n in nums):
+                    blobs.append(bytes(nums))
+                    candidates.append(bytes(nums).decode("utf-8", "replace"))
+            except ValueError:
+                continue
     # \xHH / \NNN(八进制) 连续转义: printf '\x6e\x70...' | sh、
     # printf '\145\166...' | xargs curl, 或 Python exec('\x6e...')。
     # 命令行上没有可读域名, 必须还原字节序列后再判。
@@ -665,12 +676,17 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
                 continue
     else:
         for mm in _B64_TOKEN_RE.finditer(command):
-            try:
-                raw = base64.b64decode(mm.group(1), validate=True)
-                blobs.append(raw)
-                candidates.append(raw.decode("utf-8", "replace"))
-            except Exception:
-                continue
+            tok = mm.group(1)
+            # 无填充 base64 很常见 (shell base64 -d 与 JS atob 都容忍):
+            # 补齐 '=' 再解, 否则 17 字节类载荷会以 Incorrect padding 漏掉。
+            for cand in (tok, tok + "=" * (-len(tok) % 4)):
+                try:
+                    raw = base64.b64decode(cand, validate=True)
+                    blobs.append(raw)
+                    candidates.append(raw.decode("utf-8", "replace"))
+                    break
+                except Exception:
+                    continue
     if re.search(r"(?i)zlib|gzip|decompress", command):
         import zlib
         for raw in list(blobs):
