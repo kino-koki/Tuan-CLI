@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, asdict
+from typing import Any
 from pathlib import Path
 
 CONFIG_DIR = Path(os.environ.get("TUAN_HOME", str(Path.home() / ".tuan")))
@@ -92,7 +93,9 @@ def from_config(cfg: CuaConfig | None = None, **kw):
     """按配置组装带真实 planner 的 CuaAgent。"""
     from .agent import CuaAgent
     c = cfg or CuaConfig.load()
-    params = dict(mode=c.mode, threshold_px=c.threshold_px,
+    # v69: kw 为任意关键字, 不注解时 params 被推成 dict[str, object],
+    # **params 展开到 CuaAgent 的 5 个具名参数全部报 arg-type。
+    params: dict[str, Any] = dict(mode=c.mode, threshold_px=c.threshold_px,
                   pause_seconds=c.pause_seconds, max_actions=c.max_actions,
                   strict_egress=c.strict_egress, ledger_capacity=c.ledger_capacity)
     params.update(kw)

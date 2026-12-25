@@ -90,7 +90,9 @@ def reconcile(live: Optional[Dict[str, List[str]]] = None,
         liv = set((live or {}).get(prov, []))
         retired_hits = [{"model": m, **RETIRED_MODELS[m]}
                         for m in sorted(cur) if m in RETIRED_MODELS]
-        entry: dict[str, dict[str, Any]] = {
+        # v69: entry 的值混合 int / list / str, 旧注解 dict[str, dict[str, Any]]
+        # 与真实形状不符, 造成 8 项 dict-item/assignment 幻影报错。
+        entry: dict[str, Any] = {
             "curated_count": len(cur),
             "retired_hits": retired_hits,
             "source": "live" if (live and prov in live) else "curated",

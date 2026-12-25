@@ -13,6 +13,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 类型契约第四轮真实收口 (v69)
+
+按 ``(文件, 错误码)`` 聚类继续压降, 同口径裸 ``mypy tuan_cli``
+**210 → 187** (-23), 基线显式 ``--update`` 到 187, ``mypy_gate`` 0 新增,
+全仓 ruff 0 错误。核心是把「真实形状」写进类型契约, 而不是加 ignore:
+
+- ``freehand/thickness.py`` 新增 ``ThicknessSpec(TypedDict)`` 描述三档厚度的
+  固定字段 (tier/prompt_words/model_tools/context/compaction/note, 混合
+  str/int)。旧写法被推成 ``dict[str, dict[str, object]]``, 使
+  ``THICKNESS_TIERS`` 变成 ``tuple[object,...]``, 在 ``boundary.py`` 连锁产生
+  6 项幻影报错 (object 作 dict 键 / 与 float 相乘 / 传给 str 参数)。
+  一个 TypedDict 把 6 项从根上消掉, 且比 Any 更精确。
+- ``freehand/boundary.py``: ``BoundaryGate.check`` 缺 platform 时旧写法把
+  ``None`` 塞进平台集合凑数 —— 既是不诚实形状也是 list-item 报错源; 改为
+  ``list[Any]`` 承接后按 ``isinstance(p, str) and p`` 收窄, 缺字段如实按
+  「三平台存档不齐」判红, 不伪造平台名。
+- ``models/model_refresh.py``: ``entry`` 的值混合 int / list / str, 旧注解
+  ``dict[str, dict[str, Any]]`` 与真形状不符 → 改 ``dict[str, Any]``, 8 项
+  dict-item/assignment 幻影报错一次清零。
+- ``tools/cua/config.py``: ``params`` 承接任意 ``**kw``, 不注解时被推成
+  ``dict[str, object]``, 展开到 ``CuaAgent`` 的 5 个具名参数全报 arg-type →
+  显式 ``dict[str, Any]`` (契约本就如此)。
+- ``backends/workflow.py``: ``json.loads`` 返回的 content 直接 ``return``
+  违反 ``str | dict[str, Any]`` 契约 → 非字符串内容如实落空串不伪造;
+  ``reg.register()`` 返回基类 ``Backend`` 让 ``cf._impl`` / ``loop._impl`` 被判
+  attr-defined → 先建具体对象再注册 (语义逐字等价); ``engine`` /
+  ``_EngineBackend.engine`` 显式 ``Any`` 表达「运行时注入」。
+- **真跑验证**: ``BoundaryRunner().run()`` 产 18 条结果、三档 aggregates 均含
+  variance、单平台存档被判红; ``reconcile(live=...)`` 的 live 分支;
+  ``from_config()`` 的 ``**params``; ``build_all_backends()`` 装出 8 个 handler
+  且 chatflow/loop 的 ``_impl`` 非空; 68 项相关 pytest 全绿。
+
+**诚实边界不变**: 裸 ``mypy tuan_cli`` 仍有 **187 项**历史存量错误, 云端
+``Type check (mypy)`` 仍会判红; final workflow 受 ``workflow`` scope 限制待落地。
+
 ### 新增 · 跨平台导入真 Bug 收口 + 模拟 Windows 门禁 (v68)
 
 云端 ``Windows · Python 3.12 · portable subset`` 长期判红。本轮不靠猜日志

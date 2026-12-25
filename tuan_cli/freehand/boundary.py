@@ -157,7 +157,12 @@ class BoundaryGate:
         for tier, agg in (archive.get("aggregates") or {}).items():
             if "variance" not in agg:
                 reasons.append("%s 缺方差" % tier)
-        plats = set(archive_platforms or [archive.get("platform")])
+        # v69: 缺 platform 时旧写法把 None 塞进平台集合凑数, 既是不诚实形状
+        # 也是 mypy 的 list-item 报错源; 只收 str, 缺字段如实按"平台不齐"判红。
+        raw_platforms: list[Any] = list(archive_platforms or [])
+        if not raw_platforms:
+            raw_platforms = [archive.get("platform")]
+        plats = {p for p in raw_platforms if isinstance(p, str) and p}
         if len(plats) < 3:
             reasons.append("三平台存档不齐(单平台自评不能下结论)")
         return {"ok": not reasons, "refused": bool(reasons),

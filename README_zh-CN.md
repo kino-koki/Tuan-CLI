@@ -501,3 +501,18 @@ verify (无任何结果清单); v65 只给 `g_guards` 打过局部补丁。现�
 `CompletedProcess(rc=124)` 形状的失败结果, 各组输出可读 FAIL; **判据不放宽** (超时
 永远 FAIL, 不降级 SKIP/PASS), 并删掉 v65 局部重复补丁回归单一真值源。注入 1s 超时
 自证不掀翻; `g_docs` 给足 300s, 判据不变。
+
+**v69: 把真实形状写进类型契约, 类型债 210 → 187。** `freehand/thickness.py` 新增
+`ThicknessSpec(TypedDict)` 描述三档厚度固定字段 (混合 str/int); 旧写法被推成
+`dict[str, dict[str, object]]`, 在 `boundary.py` 连锁 6 项幻影报错 (object 作 dict
+键 / 与 float 相乘 / 传给 str 参数), 一个 TypedDict 从根上消掉且比 Any 更精确。
+`BoundaryGate.check` 缺 platform 时不再把 `None` 塞进平台集合凑数, 只收真实字符串,
+仍如实按「三平台存档不齐」判红。`model_refresh` 的 `entry` 真实是扁平
+`dict[str, Any]` (8 项报错清零); `cua/config` 的 `params` 显式 `dict[str, Any]`;
+`backends/workflow.py` 不再直接 return json.loads 的 Any (非字符串内容如实落空串),
+先建具体后端对象再注册 (保住 `cf._impl`/`loop._impl` 的类型), 运行时注入的
+engine 槽显式标注。基线显式推进到 187, 0 新增, 全仓 ruff 0 错误。真跑验证:
+`BoundaryRunner().run()` 18 条结果 / 三档 aggregates 含 variance / 单平台判红,
+`reconcile(live=...)`, `from_config`, `build_all_backends` 装出 8 个 handler,
+68 项相关 pytest 全绿。边界不变: 裸 mypy 仍有 187 项存量, final workflow 受
+`workflow` scope 限制待落地。

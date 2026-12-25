@@ -17,11 +17,26 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Iterable, TypedDict
 
 TIERS = ("frontier", "standard", "lower")
 
-THICKNESS = {
+class ThicknessSpec(TypedDict):
+    """一档厚度的固定字段: 值类型混合 str/int, 用 TypedDict 而非 dict[str,object]。
+
+    v69: 旧写法让 mypy 把 THICKNESS 推成 dict[str, dict[str, object]], 于是
+    ``THICKNESS_TIERS`` 变成 tuple[object,...], 下游 boundary.py 出现 6 项
+    连锁幻影报错 (object 作 dict 键 / 与 float 相乘 / 传给 str 参数)。
+    """
+    tier: str
+    prompt_words: int
+    model_tools: int
+    context: str
+    compaction: str
+    note: str
+
+
+THICKNESS: dict[str, ThicknessSpec] = {
     "frontier": {
         "tier": "thin", "prompt_words": 200, "model_tools": 1,
         "context": "self-managed", "compaction": "model-driven",

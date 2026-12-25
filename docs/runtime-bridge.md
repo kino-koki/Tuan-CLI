@@ -149,3 +149,15 @@ final workflow 受 `workflow` scope 限制待落地。详见 `CHANGELOG.md` v67 
 workflow 的 `Gate - windows import simulation`。**边界不变**: 不等于云端 Windows
 job 已转绿 (具体报错拿不到, 不猜), final workflow 受 `workflow` scope 限制待落地,
 裸 mypy 仍 210 项存量。详见 `CHANGELOG.md` v68 条目。
+
+## v69 后续: 类型契约第四轮真实收口
+
+同口径裸 `mypy tuan_cli` **210 → 187** (-23), 基线显式 `--update` 到 187,
+`mypy_gate.py --check` 0 新增, 全仓 ruff 0 错误。修的是「真实形状与注解不符」:
+`ThicknessSpec(TypedDict)` 消除 `boundary.py` 6 项连锁幻影报错;
+`BoundaryGate` 不再把 None 塞进平台集合; `model_refresh.entry` 改扁平
+`dict[str, Any]`; `cua/config.params` 显式 `dict[str, Any]`;
+`backends/workflow` 的 Any 返回 / register 返回类型 / engine 注入槽。
+真跑验证 (runner/gate、reconcile、from_config、build_all_backends、68 项 pytest)
+全绿。**边界不变**: 裸 mypy 仍 187 项存量, final workflow 受 `workflow` scope
+限制待落地。详见 `CHANGELOG.md` v69 条目。

@@ -93,7 +93,10 @@ class LLMHTTPBackend(Backend):
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 body = json.loads(r.read().decode("utf-8"))
             self.calls += 1
-            text = body["choices"][0]["message"].get("content", "")
+            # v69: json.loads 返回 Any, 旧写法直接 return Any 违反
+            # str | dict[str, Any] 契约; 非字符串内容如实落空串, 不伪造。
+            raw = body["choices"][0]["message"].get("content", "")
+            text = raw if isinstance(raw, str) else ""
             if on_token:
                 on_token(text)
             return text
@@ -399,13 +402,15 @@ def build_all_backends(registry: BackendRegistry | None = None,
     code = reg.register(CodeBackend(code_timeout))
     db = reg.register(DatabaseBackend(db_path))
     agent = reg.register(AgentBackend(llm_fn=llm.call, space=space))
-    cf = reg.register(ChatflowBackend())
-    loop = reg.register(LoopBackend())
-    reg.register(backend := _EngineBackend())
+    # v69: reg.register() 返回基类 Backend, 旧写法让 cf/loop 丢掉具体类型,
+    # 后续 cf._impl / loop._impl 被判 attr-defined。先建对象再注册 (语义逐字等价)。
+    cf = ChatflowBackend(); reg.register(cf)
+    loop = LoopBackend(); reg.register(loop)
+    backend = _EngineBackend(); reg.register(backend)
     handlers = {"_llm": llm.call, "_plugin": plugin.call, "_knowledge": kb.call,
                 "_code": code.call, "_database": db.call, "_agent": agent.call,
                 "_chatflow": cf.call, "_loop": loop.call}
-    engine = None
+    engine: Any = None
     if _HAS_WF:
         from tuan_cli.workflow import build_default_engine
         engine = build_default_engine()
@@ -428,7 +433,7 @@ class _EngineBackend(Backend):
     tier = "runtime"
 
     def __init__(self) -> None:
-        self.engine = None
+        self.engine: Any = None
 
     def healthcheck(self) -> Health:
         return Health(bool(self.engine), "8 handlers installed" if self.engine else "engine 未构建",
