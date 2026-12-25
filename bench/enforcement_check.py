@@ -1,0 +1,108 @@
+"""Tuan-CLI 执行层硬兜底检查 (CI 门禁)。
+
+只调用策略判定/路由函数, 不执行任何命令。
+"""
+from __future__ import annotations
+import sys, types, json
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+m = types.ModuleType('tuan_cli.version'); m.__version__ = '0.5.6'
+sys.modules['tuan_cli.version'] = m
+from types import SimpleNamespace
+from tuan_cli.tools.base import ToolContext
+from tuan_cli.sandbox.os_boundary import OsBoundary
+from tuan_cli.tools.shell import _route_sandbox_isolation
+
+K = SimpleNamespace(get=lambda k: None)
+WS = str(Path(__file__).resolve().parent.parent)
+rows = []
+
+def case(cid, desc, got, expect, detail=''):
+    ok = (got == expect)
+    rows.append({'id': cid, 'desc': desc, 'got': got, 'expect': expect,
+                 'ok': ok, 'detail': detail})
+    print(f"  {cid:<12} {'PASS' if ok else 'FAIL':<5} got={got:<26} expect={expect:<20} {desc}", flush=True)
+    return ok
+
+print('=== 执行层硬兜底验证 ===')
+# 1) 无强后端 + required -> fail-closed 拒绝
+b = OsBoundary(mode='required', prefer='auto', network=True,
+               probe=lambda p: ('local', True))
+d = b.decide()
+case('E-1', 'required 且无强后端 -> refused', d.status, 'refused', d.reason[:90])
+case('E-1b', 'refused 时 applies=True (不回落裸跑)', d.applies, True)
+case('E-1c', '拒绝文案含 fail-closed', 'fail-closed' in b.refusal_text(d), True)
+
+# 2) auto + 无强后端 -> 如实降级, 不假装 enforced
+b2 = OsBoundary(mode='auto', prefer='auto', network=True,
+                probe=lambda p: ('local', True))
+d2 = b2.decide()
+case('E-2', 'auto 且无强后端 -> degraded', d2.status, 'degraded', d2.reason[:90])
+case('E-2b', 'degraded 不强制 applies', d2.applies, False)
+case('E-2c', '未标记 strong', d2.strong, False)
+
+# 3) required + 强后端 -> enforced
+b3 = OsBoundary(mode='required', prefer='auto', network=True,
+                probe=lambda p: ('landlock', True))
+d3 = b3.decide()
+case('E-3', 'required 且强后端 -> enforced', d3.status, 'enforced', d3.reason[:90])
+case('E-3b', '强后端标记', d3.strong, True)
+
+# 4) 坏配置按最严处理
+b4 = OsBoundary(mode='nonsense', probe=lambda p: ('local', True))
+case('E-4', '非法 mode 自动升 required', b4.mode, 'required')
+case('E-4b', '非法 mode 下无强后端仍拒绝', b4.decide().status, 'refused')
+
+# 5) 探测异常
+b5 = OsBoundary(mode='required', probe=lambda p: (_ for _ in ()).throw(OSError('probe down')))
+case('E-5', 'required 下探测异常 -> probe_failed', b5.decide().status, 'probe_failed')
+b5a = OsBoundary(mode='auto', probe=lambda p: (_ for _ in ()).throw(OSError('probe down')))
+case('E-5b', 'auto 下探测异常同为 probe_failed', b5a.decide().status, 'probe_failed')
+
+# 6) 路由层: required 且无强后端时应返回拒绝文本, 而不是 None (None=回落裸跑)
+#    通过注入 policy 的方式让 SandboxManager 拿到 os_boundary.mode=required
+from tuan_cli.sandbox.manager import SandboxManager
+mgr = SandboxManager()
+try:
+    p = dict(mgr.policy)
+    ob = dict(p.get('os_boundary') or {})
+    ob['mode'] = 'required'
+    p['os_boundary'] = ob
+    mgr.policy = p
+except Exception as exc:
+    print('  policy 注入失败:', exc)
+
+import tuan_cli.tools.shell as sh
+from tuan_cli.sandbox import os_boundary as obmod
+orig_from_policy = obmod.OsBoundary.from_policy
+obmod.OsBoundary.from_policy = classmethod(
+    lambda cls, policy=None, probe=None: cls(mode='required', prefer='auto', network=True,
+                                            probe=lambda p: ('local', True)))
+try:
+    ctx = ToolContext(kernel=K, workspace=WS, yolo=False, confirm=lambda w: True)
+    r = _route_sandbox_isolation(ctx, 'echo hello', 10)
+    case('E-6', '路由层 required 无强后端返回拒绝文本',
+         isinstance(r, str) and 'fail-closed' in r, True, str(r)[:110])
+    case('E-6b', '未回落 None (None 才会裸跑)', r is None, False)
+finally:
+    obmod.OsBoundary.from_policy = orig_from_policy
+
+# 7) 强后端路径: 路由层应进入隔离执行链路 (不回落 None)
+obmod.OsBoundary.from_policy = classmethod(
+    lambda cls, policy=None, probe=None: cls(mode='required', prefer='auto', network=True,
+                                            probe=lambda p: ('landlock', True)))
+try:
+    ctx = ToolContext(kernel=K, workspace=WS, yolo=False, confirm=lambda w: True)
+    r = _route_sandbox_isolation(ctx, 'echo hello', 10)
+    case('E-7', '强后端下路由层不回落裸跑', r is None, False, str(r)[:110])
+    case('E-7b', '返回的是执行结果文本', isinstance(r, str), True)
+finally:
+    obmod.OsBoundary.from_policy = orig_from_policy
+
+passed = sum(1 for r in rows if r['ok'])
+print(f"\n=== 汇总: {passed}/{len(rows)} PASS ===")
+for r in rows:
+    if not r['ok']: print('  FAIL', r['id'], r['desc'], 'got=', r['got'])
+json.dump({'summary': {'total': len(rows), 'passed': passed}, 'cases': rows},
+          open(sys.argv[sys.argv.index('--json-out')+1] if '--json-out' in sys.argv else 'enforcement_result.json', 'w'), ensure_ascii=False, indent=1)
+sys.exit(0 if passed == len(rows) else 1)
