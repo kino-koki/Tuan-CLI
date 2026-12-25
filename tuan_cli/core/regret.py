@@ -90,6 +90,16 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
     (r"\b(?:wrangler|kamal|cap|now|railway)\b[^\n;|&]*?"
      r"\b(?:publish|deploy|up|--prod)\b",
      "远端部署已生效; 需登录控制台回滚到上一版本, /undo 不覆盖远端状态"),
+    # P0-140: 又一批部署/发布/同步 CLI。已有平台规则按空白分隔动词,
+    # 冒号/子命令形态 (expo publish / eas submit / fastlane deliver /
+    # doctl apps create-deployment) 与文件同步 CLI 全漏标。
+    (r"\b(?:surge|expo|eas|fastlane|lftp|rclone|s3cmd|doctl)\b"
+     r"[^\n;|&]*?(?:\b(?:publish|submit|deliver|put|copy|sync|move|"
+     r"create-deployment)\b|--domain\b)",
+     "远端制品/资源已变更或同步; 需登录控制台反向操作, /undo 不覆盖远端状态"),
+    # P0-141: now --prod 是 vercel 前身的同款部署形态。
+    (r"\bnow\s+--prod\b",
+     "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\bvercel\s+(?:--prod|--yes)\b",
      "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\b(?:scp|rsync|ssh|ftp|sftp)\b", "远端已写入; 需登录远端手动还原"),

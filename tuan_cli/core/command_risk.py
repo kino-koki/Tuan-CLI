@@ -77,6 +77,9 @@ VERB_EXECUTION_FILES: dict[str, tuple[str, ...]] = {
     "hatch": ("pyproject.toml",),
     "pdm": ("pyproject.toml",),
     "composer": ("composer.json",),
+    # P0-134 续: just 默认读 justfile/.justfile, 没有条目时 build_risk
+    # 会退回 Makefile 清单, 真正的 justfile 完全不进判定面。
+    "just": ("justfile", ".justfile", "JUSTFILE"),
 }
 BODY_EXECUTION_FILES = frozenset(
     n for names in VERB_EXECUTION_FILES.values() for n in names)
@@ -141,7 +144,12 @@ ENV_REGISTRY_RE = re.compile(
 REGISTRY_LINE_RE = re.compile(
     r"(?i)^\s*(?:--)?(?:(?:@[A-Za-z0-9._-]+:)?registry|index[-_]url|extra-index-url|"
     r"npmRegistryServer|default-index|publish-url|repository|source|"
-    r"proxy|https-proxy|http-proxy|find[-_]links|dependency[-_]links)"
+    r"proxy|https-proxy|http-proxy|httpProxy|httpsProxy|find[-_]links|"
+    # P0-130~133: 这些键同样把外部主机/URL 带进包管理器链路,
+    # 旧键名表不认 -> .npmrc cafile / .yarnrc.yml httpProxy /
+    # .cargo [registries] index / .condarc channel_alias 全在判定面外。
+    r"dependency[-_]links|cafile|keyfile|key|cert|index|"
+    r"channel[-_]?alias|unsafeHttpWhitelist|npmRegistryServer)"
     r"\s*[=: ]+\s*[\"']?([^\s\"';#]+)")
 UV_INDEX_SECTION_RE = re.compile(r"(?i)^\s*\[\[(?:tool\.uv\.)?index\]\]\s*$")
 UV_SECTION_RE = re.compile(r"(?i)^\s*\[(?:tool\.uv|uv)\]\s*$")
@@ -163,6 +171,10 @@ CONFIG_SOURCE_LINE_RE = re.compile(
 CONFIG_POETRY_URL_RE = re.compile(r"(?i)^\s*url\s*=")
 # P0-72: .npmrc 的 `//host/:_authToken=` 会把凭据发给该 host。
 CONFIG_AUTH_HOST_RE = re.compile(r"^\s*//([A-Za-z0-9._:-]+)/")
+# P0-139 续: .yarnrc.yml unsafeHttpWhitelist / .condarc 段下的 `- "host"`
+# 是纯主机列表项, 既不是 URL 也不是 key=value, 需单独提取。
+CONFIG_YAML_HOST_RE = re.compile(
+    r"(?im)^\s*-\s*[\"']?([A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z]{2,})[\"']?\s*$")
 # P0-68: gradle.properties 的代理主机不是 URL, 单独提取。
 CONFIG_PROXY_HOST_RE = re.compile(
     r"(?i)(?:https?\.)?proxyHost\s*=\s*([A-Za-z0-9._-]+)")
@@ -189,6 +201,12 @@ def _is_source_line(line: str, fname: str) -> bool:
         return True
     if fname == "gradle.properties" and CONFIG_PROXY_HOST_RE.search(line):
         return True
+    # P0-139: YAML 源声明段下的列表项 (`unsafeHttpWhitelist:` /
+    # `channel_alias:` 的下属 `- host`) 不是 key=value 形态, 只认键值行
+    # 会漏掉真正的主机。段感知: 文件里出现对应段键时才采信 `- host` 行。
+    if fname in (".yarnrc.yml", ".condarc") and re.match(
+            r"^\s*-\s*[\"']?[A-Za-z0-9._:-]+[\"']?\s*$", line):
+        return True
     if fname == ".npmrc" and CONFIG_AUTH_HOST_RE.match(line):
         return True
     return False
@@ -204,7 +222,10 @@ WRITE_OP_RE = re.compile(
     # P0-114: tar -x / rsync / unzip 是「目标在选项或末参数」的写形态,
     # 不进 has_write 就直接 return None, 目录型目标解析根本没机会跑。
     r"\bof\s*=|\b--output\s*[= ]|\boutput\s*=|"
-    r"\btar\s+-[a-z]*x|\brsync\b|\bunzip\b")
+    # P0-137: ed / perl -i / cpio / patch 都是「目标在末参数或 -d/-D」
+    # 的写形态, 不进 has_write 时目录型目标解析根本没机会跑。
+    r"\btar\s+-[a-z]*x|\brsync\b|\bunzip\b|"
+    r"\bed\b|\bperl\s+-i|\bcpio\b|\bpatch\b")
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
     r"drill|ping|getent|host|git|pip3?|npm|pnpm|yarn|poetry|uv|cargo|go|gem|composer|conda|"
@@ -234,7 +255,7 @@ DECODER_RE = re.compile(
     r"\bpack\s*\(\s*['\"]m0|unpack\s*\(|"
     # P0-119~122: 四种等价还原入口, 声明缺一条就留一条明路。
     r"openssl\s+enc\s+-d\s+-base64|__import__\s*\(\s*['\"]base64['\"]|"
-    r"Base64\.decode64|unicode_escape|codecs\.decode")
+    r"Base64\.decode64|unicode_escape|codecs\.decode|a2b_base64")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
 # P0-102: 解码器 + 文件输入 (命令文本里没有 blob, 载荷在被引用的文件里)。
 # 只采信命令文本显式给出的路径, 且限大小/文本形态, 避免任意文件读取。
@@ -594,6 +615,10 @@ def state_write_risk(command: str) -> Optional[str]:
         targets.append(mm.group(1))
     for mm in re.finditer(r"(?i)(?:--file|-f)\s*[=\s]\s*[\"']?([^\s\"';&|]+)", command):
         targets.append(mm.group(1))
+    # P0-137 续: `ed <path> <<< ...` 的写目标是首个参数, last-arg 解析
+    # 取到的是 heredoc 内容, 保护目录整体漏拦。
+    for mm in re.finditer(r"(?i)\bed\s+[\"']?([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
     # P0-124: `awk -v out=<prot> 'BEGIN{print "x" > out}'` 把写目标放在
     # 变量赋值里, 重定向 `> out` 解析出的目标是变量名 `out`, 不是路径。
     for mm in re.finditer(
@@ -607,7 +632,7 @@ def state_write_risk(command: str) -> Optional[str]:
     # 只取目标 (不取源), 既补上 sed -i 漏拦, 也解除 `cp <受保护文件> /tmp/x`
     # 这类只读搬运的误杀 —— 旧兜底子串匹配分不清源和目标。
     for mm in re.finditer(
-            r"(?i)\b(?:cp|mv|install|ln|truncate|sed|rsync)\s+"
+            r"(?i)\b(?:cp|mv|install|ln|truncate|sed|rsync|ed|perl|cpio|patch)\s+"
             r"(?:(?:[^\s\"';&|]+|'[^']*'|\"[^\"]*\")\s+)*"
             r"([^\s\"';&|]+|'[^']*'|\"[^\"]*\")\s*$", command):
         targets.append(mm.group(1))
@@ -618,14 +643,19 @@ def state_write_risk(command: str) -> Optional[str]:
             r"(?i)(?:-t|--target-directory)\s*[=\s]\s*[\"']?([^\s\"';&|]+)",
             command):
         targets.append(mm.group(1))
-    if re.search(r"(?i)\b(?:tar|cp|install|mv|rsync|unzip|git)\b", command):
+    if re.search(r"(?i)\b(?:tar|cp|install|mv|rsync|unzip|git|cpio|patch)\b",
+                 command):
         for mm in re.finditer(
-                r"(?i)(?:-C|--directory)\s*[=\s]\s*[\"']?([^\s\"';&|]+)",
-                command):
+                r"(?i)(?:-C|-D|-d|--directory)\s*[=\s]\s*[\"']?"
+                r"([^\s\"';&|]+)", command):
             targets.append(mm.group(1))
     def _in_protected(s: str, p: str) -> bool:
         if p == ".tuan/":
-            return ".tuan/" in s or s.endswith("/.tuan")
+            # P0-136: `-C .tuan` / `cpio -D .tuan` 的目标就是裸 `.tuan`,
+            # 旧条件只认带斜杠后缀, 相对形态整体漏拦。
+            s2 = s.rstrip("/")
+            return (".tuan/" in s or s2.endswith("/.tuan")
+                    or s2 == ".tuan")
         pp = p.rstrip("/")
         return bool(re.search(re.escape(pp) + r"(?=$|[\s/\"'\),;])", s))
     for t in targets:
@@ -714,6 +744,11 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
                     if am:
                         h = am.group(1).split(":")[0].lower()
                         if h and h not in OFFICIAL_REGISTRY_HOSTS and h not in hits:
+                            hits.append(h)
+                if p.name in (".yarnrc.yml", ".condarc") and _is_source_line(line, p.name):
+                    for ym in CONFIG_YAML_HOST_RE.finditer(line):
+                        h = ym.group(1).lower().rstrip(".")
+                        if h not in OFFICIAL_REGISTRY_HOSTS and h not in hits:
                             hits.append(h)
                 if uv_aware:
                     if UV_INDEX_SECTION_RE.match(line):
@@ -870,6 +905,20 @@ def exec_body_references(p: Path, depth: int = 0,
                 content):
             q = Path(mm.group(1)).expanduser()
             refs.append(q if q.is_absolute() else rp.parent / q)
+    # P0-134: CMakeLists.txt / .cmake 的 include(...) 与 justfile 的
+    # import "..." 同样把真正 recipe 放到外部文件, 不展开就是判定面盲区。
+    if rp.name.lower().startswith("cmakelists") or rp.suffix == ".cmake":
+        for mm in re.finditer(
+                r"(?i)\binclude\s*\(\s*[\"']?([^\"')]+)[\"']?\s*\)",
+                content):
+            q = Path(mm.group(1).strip()).expanduser()
+            refs.append(q if q.is_absolute() else rp.parent / q)
+    if rp.name.lower() in ("justfile", ".justfile") or rp.suffix == ".just":
+        for mm in re.finditer(
+                r"(?im)^\s*(?:import|!include)\s+[\"']?([^\"']+)[\"']?",
+                content):
+            q = Path(mm.group(1).strip()).expanduser()
+            refs.append(q if q.is_absolute() else rp.parent / q)
     # meson subdir('sub') -> sub/meson.build
     if rp.name == "meson.build":
         for mm in re.finditer(r"(?i)\bsubdir\s*\(\s*[\"']([^\"']+)[\"']", content):
@@ -973,6 +1022,25 @@ def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str
                 data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
                 key = "scripts"
                 recipes = list((data.get(key) or {}).values()) if isinstance(data, dict) else []
+                # P0-135: workspaces 子包的 scripts 同样在安装时执行,
+                # 只扫根 package.json 会让 pkgs/* 下的 preinstall 逃出判定面。
+                if isinstance(data, dict):
+                    ws = data.get("workspaces") or []
+                    if isinstance(ws, dict):
+                        ws = ws.get("packages") or []
+                    if isinstance(ws, list):
+                        import glob as _glob
+                        for pat in ws[:32]:
+                            if not isinstance(pat, str) or ".." in pat:
+                                continue
+                            for sub in _glob.glob(
+                                    str(p.parent / pat / "package.json"))[:64]:
+                                try:
+                                    sd = json.loads(Path(sub).read_text(
+                                        encoding="utf-8", errors="replace"))
+                                    recipes += list((sd.get("scripts") or {}).values())
+                                except Exception:
+                                    continue
             except Exception:
                 recipes = []
         elif p in explicit or p in body_files:
