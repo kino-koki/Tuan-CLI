@@ -104,6 +104,11 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
      "云资源/服务端部署已生效; 需按对应 CLI 生成反向脚本, 本机回滚覆盖不到"),
     (r"\bmake\s+deploy\b|\bbundle\s+exec\s+rake\s+release\b",
      "远端发布/部署已生效; /undo 不覆盖远端状态"),
+    # P0-168/169: 远端状态切换与 SaaS 控制台删除类动词。
+    (r"\b(?:heroku|sentry|stripe|grafana|datadog)\b[^\n;|&]*?"
+     r"\b(?:maintenance:on|maintenance:off|delete|remove|purge|revoke|"
+     r"disable|destroy|archive)\b",
+     "远端服务状态已变更; 需登录控制台反向操作, /undo 不覆盖远端状态"),
     (r"\bnow\s+--prod\b",
      "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\bvercel\s+(?:--prod|--yes)\b",

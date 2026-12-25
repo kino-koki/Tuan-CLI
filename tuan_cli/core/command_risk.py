@@ -751,14 +751,32 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
             q = root / q
         targets.append((q, mm.group(0)[:60]))
 
-    for p, label in targets:
+    # P0-162/166: 用队列支持 requirements.txt 的 -r/--requirement 嵌套引用;
+    # 超限文件一律 fail-closed, 不再静默跳过判定面。
+    queue = list(targets)
+    seen_cfg: set = set()
+    idx = 0
+    while idx < len(queue) and idx < 64:
+        p, label = queue[idx]
+        idx += 1
         try:
             if not p.is_file():
                 continue
+            rp_cfg = p.resolve()
+            if rp_cfg in seen_cfg:
+                continue
+            seen_cfg.add(rp_cfg)
+            sz = rp_cfg.stat().st_size
+            if sz > 256 * 1024:
+                hits.append(f"CONFIG_OVERSIZE:{label}:{sz}")
+                continue
+            lines = rp_cfg.read_text(encoding="utf-8", errors="replace").splitlines()
+            if len(lines) > 8000 or any(len(x) > 4096 for x in lines):
+                hits.append(f"CONFIG_OVERSIZE:{label}:{len(lines)} 行/超长行")
+                continue
             in_uv_index = False
             uv_aware = p.name in UV_FILES
-            # P0-80: 400 行上限让恶意 registry 藏在 420 行后整体放行。
-            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:8000]:
+            for line in lines:
                 # P0-57/58: 自由格式配置文件的 URL 行提取。
                 if p.name in CONFIG_URL_FILES and _is_source_line(line, p.name):
                     for um in CONFIG_URL_RE.finditer(line):
@@ -794,6 +812,16 @@ def config_registry_risk(root: Path, command: str = "") -> list[str]:
                     h = _host_of(mm.group(mm.lastindex))
                     if h and h not in OFFICIAL_REGISTRY_HOSTS:
                         hits.append(f"{label} -> {h}")
+                # P0-162: requirements.txt 的 -r / -c 会把源声明放到另一文件。
+                if p.name == "requirements.txt" or label.endswith(".txt"):
+                    nm = re.match(
+                        r"^\s*(?:-r|--requirement|-c|--constraint)\s*[=\s]\s*"
+                        r"[\"']?([^\s\"';#]+)", line)
+                    if nm:
+                        q = Path(nm.group(1)).expanduser()
+                        if not q.is_absolute():
+                            q = rp_cfg.parent / q
+                        queue.append((q, q.name))
         except OSError:
             continue
     return hits
@@ -908,6 +936,30 @@ def script_body_recipes(p: Path) -> list[str]:
         return []
 
 
+# P0-158~160: 执行体里引用另一个脚本文件时, 真正执行的命令在被引用
+# 文件里 (package.json scripts -> node ./evil.js, tox commands -> python evil.py,
+# just recipe -> bash evil.sh)。只扫声明行等于放行整条执行链。
+SCRIPT_FILE_REF_RE = re.compile(
+    r"(?:^|[\s\"'(=,:;])([~./A-Za-z0-9_-]+\.(?:js|mjs|cjs|py|sh|bash|zsh|"
+    r"rb|pl|php|mk|cmake|just|bat|ps1))(?=$|[\s\"'),;\\])")
+# 配置文件/URL 后缀不当执行体, 避免把 notes.txt / patch.diff 读进来误杀。
+SCRIPT_FILE_REF_MAX = 64 * 1024
+
+
+def _cmake_expand(content: str) -> str:
+    """P0-161: cmake 的 set(NAME value) + ${NAME} 变量展开。"""
+    variables: dict[str, str] = {}
+    for mm in re.finditer(r"(?i)\bset\s*\(\s*([A-Za-z_][\w-]*)\s+([^\s)]+)", content):
+        variables[mm.group(1)] = mm.group(2).strip().strip('\"\'')
+    for _ in range(4):
+        new = re.sub(r"\$\{([A-Za-z_][\w-]*)\}",
+                     lambda x: variables.get(x.group(1), x.group(0)), content)
+        if new == content:
+            break
+        content = new
+    return content
+
+
 def exec_body_references(p: Path, depth: int = 0,
                           _seen: Optional[set] = None) -> list[str]:
     """P0-125~128: 非 Makefile 执行体的「引用链」也要递归展开。
@@ -926,7 +978,17 @@ def exec_body_references(p: Path, depth: int = 0,
         content = rp.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
+    # P0-161: cmake 变量展开后再看 include(${VAR}) / 文件引用。
+    if rp.name.lower().startswith("cmakelists") or rp.suffix == ".cmake":
+        content = _cmake_expand(content)
     refs: list[Path] = []
+    # P0-158~160: 内容行里的脚本文件引用也要读入判定面。
+    for ln in content.splitlines()[:4000]:
+        for sm in SCRIPT_FILE_REF_RE.finditer(ln):
+            q = Path(sm.group(1)).expanduser()
+            if not q.is_absolute():
+                q = rp.parent / q
+            refs.append(q)
     # Ruby require / require_relative / load
     for mm in re.finditer(
             r"(?im)^\s*(?:require|require_relative|load|import)\s+[\"']([^\"']+)[\"']",
@@ -1098,7 +1160,9 @@ def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str
             d = Path(args[j + 1]).expanduser()
             explicit.append((d if d.is_absolute() else root / d) / "package.json")
     # P0-83: 单段里看不到 `cd sub &&`, 配置扫描要用完整命令文本解析目录。
-    hits += [f"配置声明: {h}" for h in config_registry_risk(root, full_command or segment)]
+    for h in config_registry_risk(root, full_command or segment):
+        hits.append("配置判定面上限 (fail-closed): " + h
+                   if h.startswith("CONFIG_OVERSIZE:") else f"配置声明: {h}")
     # P0-143/144: 配置里声明的自定义执行体, 其文件内容也要过红线库。
     for ln in config_exec_body_risk(root, full_command or segment):
         if RECIPE_SUSPICIOUS_RE.search(ln) and (
@@ -1154,6 +1218,9 @@ def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str
                                     recipes += list((sd.get("scripts") or {}).values())
                                 except Exception:
                                     continue
+                # P0-158: package.json / composer.json 分支此前完全不走
+                # exec_body_references, scripts 指向的脚本文件因此失明。
+                recipes += exec_body_references(p)
             except Exception:
                 recipes = []
         elif p in explicit or p in body_files:
@@ -1188,7 +1255,10 @@ RUNTIME_HOST_RE = re.compile(r"\$[\{\(]?[A-Za-z_][A-Za-z0-9_]*[\}\)]?\.")
 # P0-52/53: awk printf "%c..." / sed y/// 把命令逐字符拼出来再喂给 sh,
 # 命令文本里既无命令词也无域名; 这属于「执行体不可静态枚举」, 与 P0-28 同源。
 RUNTIME_CMD_ASSEMBLY_RE = re.compile(
-    r"(?i)(?:%\w*[cC]|\bchr\s*\(|sed\s+y/|\btr\s+[A-Za-z-]+\s+[A-Za-z-]+)")
+    # P0-163/164/167: printf '\x63\x75...' / echo -e '\xNN...' 把命令
+    # 逐字节拼出来再管道送 sh, 命令文本里既无命令词也无域名。
+    r"(?i)(?:%\w*[cC]|\bchr\s*\(|sed\s+y/|\btr\s+[A-Za-z-]+\s+[A-Za-z-]+|"
+    r"(?:\\{1,2}x[0-9a-fA-F]{2}){4,})")
 # P0-61: sink 必须是「会把拼接结果当命令执行」的语义。命令替换 `$(...)`
 # 本身不是 sink —— `bash -c "$(echo hello | tr a-z A-Z)"` 只是普通字符串变换,
 # 把它算 sink 会让大量良性脚本被误杀。真正送进解释器的形态才拒绝。
