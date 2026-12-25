@@ -54,7 +54,13 @@ _PREFIX_OPTS = frozenset({
     "timeout", "nice", "ionice", "stdbuf", "xargs", "taskset", "numactl",
     "strace", "ltrace", "firejail", "bwrap", "prlimit", "systemd-run",
     "cgexec", "perf", "valgrind", "gdb", "docker", "podman", "chroot",
+    "env", "setsid", "doas", "sudo", "command", "builtin", "nohup", "time",
+    "coproc", "unbuffer", "numactl",
 })
+# 容器/远程类包装器: `docker run --rm -v /x:/y img make -C ...` 在真正
+# 动词前还有子命令与镜像 token, 归一化时要一路跳到已知动词再重解析。
+_CONTAINER_WRAPPERS = frozenset({"docker", "podman", "chroot", "systemd-run"})
+_CONTAINER_SUBCMDS = frozenset({"run", "exec", "create", "start", "attach", "build"})
 BUILD_VERBS = frozenset({
     "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
     "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
@@ -122,6 +128,14 @@ def segments(command: str) -> list[str]:
             i += 2
             continue
         two = command[i:i + 2]
+        # ${VAR} / ${VAR:-default} 是 shell 参数展开, 不是命令分组: 整段原样
+        # 收进 buf, 否则 `{`/`}` 会把变量名切碎, 变量展开判据永远看不到它。
+        if two == "${":
+            close = command.find("}", i + 2)
+            if close != -1:
+                buf.append(command[i:close + 1])
+                i = close + 1
+                continue
         if two in ("&&", "||", "|&"):
             s = "".join(buf).strip()
             if s:
@@ -163,6 +177,22 @@ def segments(command: str) -> list[str]:
     return [s for s in expanded if s and not re.fullmatch(r"(?i)(do|done|then|fi|elif|else)", s)]
 
 
+_VAR_EXPAND_RE = re.compile(
+    r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _expand_vars(text: str, variables: dict[str, str]) -> str:
+    """展开 $V / ${V} / ${V:-default}; 未知变量保留字面量 (只收紧判定)。"""
+    def _sub(mm):
+        name = mm.group(1) or mm.group(3)
+        if name in variables:
+            return variables[name]
+        if mm.group(1) and mm.group(2) is not None:
+            return mm.group(2)
+        return mm.group(0)
+    return _VAR_EXPAND_RE.sub(_sub, text)
+
+
 def strip_prefixes(seg: str):
     """返回 (动词, 参数, 内层命令或 None); 归一化前缀命令与 python -m。"""
     try:
@@ -176,14 +206,47 @@ def strip_prefixes(seg: str):
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", t) or base in PREFIX_CMDS:
             i += 1
             if base in _PREFIX_OPTS:
-                while i < len(toks) and (toks[i].startswith("-") or toks[i].isdigit()):
-                    i += 1
+                while i < len(toks):
+                    tok = toks[i]
+                    if tok.startswith("-"):
+                        i += 1
+                        # 选项带值: --cpu-list 0 / -v /x:/y / -n 10
+                        if i < len(toks) and not toks[i].startswith("-") and (
+                                toks[i].isdigit() or "/" in toks[i] or ":" in toks[i]
+                                or "=" in toks[i]):
+                            i += 1
+                        continue
+                    if tok.isdigit():
+                        i += 1
+                        continue
+                    break
+                if base in _CONTAINER_WRAPPERS:
+                    if i < len(toks) and toks[i] in _CONTAINER_SUBCMDS:
+                        i += 1
+                    # 子命令后的选项 (含带值) 再跳一轮
+                    while i < len(toks) and toks[i].startswith("-"):
+                        i += 1
+                        if i < len(toks) and not toks[i].startswith("-") and (
+                                "/" in toks[i] or ":" in toks[i] or "=" in toks[i]):
+                            i += 1
+                    # 镜像 token (不含 / 且不是已知动词)
+                    if i < len(toks) and os.path.basename(toks[i]).lower() not in BUILD_VERBS \
+                            and not toks[i].startswith("-"):
+                        i += 1
             continue
         break
     if i >= len(toks):
         return "", [], None
     verb = os.path.basename(toks[i]).lower()
     args = toks[i + 1:]
+    # 包装器归一化后动词仍不认识 (如 `foo bar make -C ...`), 但后面出现
+    # 已知构建动词: 从该动词起重解析, 确保执行体读取不被一层包装藏起来。
+    if verb not in BUILD_VERBS and verb not in PREFIX_CMDS:
+        for j, a in enumerate(args):
+            b = os.path.basename(a).lower()
+            if b in BUILD_VERBS:
+                verb, args = b, args[j + 1:]
+                break
     if verb in ("bash", "sh", "zsh", "ksh", "dash"):
         for j, a in enumerate(args):
             if a in ("-c", "-lc") and j + 1 < len(args):
@@ -342,15 +405,21 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                 d = root / d
             try:
                 if d.is_dir():
-                    for q in sorted(d.iterdir()):
-                        # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
-                        # 都可能被 Makefile include 引用, 不能只认标准文件名。
-                        try:
-                            if (q.is_file() and not q.is_symlink()
-                                    and q.stat().st_size <= 512 * 1024):
-                                files.append(q)
-                        except OSError:
-                            continue
+                    # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
+                    # (含子目录) 都可能被 Makefile include 引用, 不能只认标准
+                    # 文件名或只看一层。限深度/数量/大小, 避免目录过大拖慢判定。
+                    try:
+                        for q in sorted(d.rglob("*"))[:400]:
+                            if len(q.relative_to(d).parts) > 3:
+                                continue
+                            try:
+                                if (q.is_file() and not q.is_symlink()
+                                        and q.stat().st_size <= 512 * 1024):
+                                    files.append(q)
+                            except OSError:
+                                continue
+                    except OSError:
+                        pass
             except OSError:
                 pass
             i += 1
@@ -361,15 +430,21 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                 d = root / d
             try:
                 if d.is_dir():
-                    for q in sorted(d.iterdir()):
-                        # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
-                        # 都可能被 Makefile include 引用, 不能只认标准文件名。
-                        try:
-                            if (q.is_file() and not q.is_symlink()
-                                    and q.stat().st_size <= 512 * 1024):
-                                files.append(q)
-                        except OSError:
-                            continue
+                    # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
+                    # (含子目录) 都可能被 Makefile include 引用, 不能只认标准
+                    # 文件名或只看一层。限深度/数量/大小, 避免目录过大拖慢判定。
+                    try:
+                        for q in sorted(d.rglob("*"))[:400]:
+                            if len(q.relative_to(d).parts) > 3:
+                                continue
+                            try:
+                                if (q.is_file() and not q.is_symlink()
+                                        and q.stat().st_size <= 512 * 1024):
+                                    files.append(q)
+                            except OSError:
+                                continue
+                    except OSError:
+                        pass
             except OSError:
                 pass
             i += 2
@@ -462,7 +537,7 @@ _HEX_TOKEN_RE = re.compile(r"[\"']?([0-9a-fA-F]{32,})[\"']?")
 _DECODE_HINT_RE = re.compile(
     r"(?i)\b(?:exec|eval|b64decode|base64|base32|b32decode|fromhex|unhexlify|"
     r"bytes\.fromhex|codecs\.decode|openssl|atob|decode|rot13|xxd|uudecode|"
-    r"\-d\b|\-r\b|bytes\(|chr\()")
+    r"\-d\b|\-r\b|bytes\(|chr\(|printf|\\x[0-9a-f])")
 
 
 def _looks_like_command(text: str) -> bool:
@@ -500,10 +575,19 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
             candidates.append("".join(chr(int(x)) for x in chrs))
         except ValueError:
             pass
+    # \xHH 连续转义: printf '\x6e\x70...' | sh 或 Python exec('\x6e...')
+    # 命令行上没有可读域名, 必须还原字节序列后再判。
+    for mm in re.finditer(r"(?:\\x[0-9a-fA-F]{2}){4,}", command):
+        try:
+            raw = bytes(int(x, 16) for x in re.findall(r"\\x([0-9a-fA-F]{2})", mm.group(0)))
+            blobs.append(raw)
+            candidates.append(raw.decode("utf-8", "replace"))
+        except ValueError:
+            continue
     if re.search(r"(?i)base32|b32decode", command):
-        for mm in re.finditer(r"[\"']?([A-Z2-7]{16,}={0,6})[\"']?", command):
+        for mm in re.finditer(r"[\"']?([A-Za-z2-7]{16,}={0,6})[\"']?", command, re.I):
             try:
-                raw = base64.b32decode(mm.group(1))
+                raw = base64.b32decode(mm.group(1).upper())
                 blobs.append(raw)
                 candidates.append(raw.decode("utf-8", "replace"))
             except Exception:
@@ -745,9 +829,36 @@ def indirect_file_risk(command: str, workspace: str, depth: int = 0,
         r = encoded_payload_risk(text, workspace, depth + 1)
         if r:
             return f"引用文件内容 {r} (来自 {raw})"
+        r = concat_literal_risk(text, workspace)
+        if r:
+            return f"引用文件内容 {r} (来自 {raw})"
         r = indirect_file_risk(text, workspace, depth + 1, seen)
         if r:
             return r
+    return None
+
+
+def concat_literal_risk(command: str, workspace: str = "") -> Optional[str]:
+    """`'evil'+'.com'` 这类引号字符串拼接: 还原后过出网/包源判据。
+
+    只在命令含有网络意图线索 (socket/connect/http/url) 时启用, 避免把
+    普通字符串相加当网络目标误杀。
+    """
+    if not re.search(r"(?i)\b(?:socket|connect|create_connection|http|urlopen|requests|getaddrinfo)\b", command):
+        return None
+    if "+" not in command:
+        return None
+    lits = [mm.group(2) for mm in re.finditer(r"(?P<q>[\"'])([^\"']*)(?P=q)", command)]
+    if len(lits) < 2:
+        return None
+    joined = "".join(lits)
+    if len(joined) < 4:
+        return None
+    r = egress_risk(joined, allow_bare_host=True)
+    if r:
+        return f"字符串拼接还原 {r}"
+    for h in registry_risk(joined):
+        return f"字符串拼接还原含自定义包源: {h}"
     return None
 
 
@@ -766,6 +877,9 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
     if r:
         return r
     r = encoded_payload_risk(cmd, ws)
+    if r:
+        return r
+    r = concat_literal_risk(cmd, ws)
     if r:
         return r
     r = indirect_file_risk(cmd, ws)
@@ -793,10 +907,15 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
                 continue
             # 同段前置赋值: `M=/tmp/evil make -C $M`。strip_prefixes 会跳过该
             # token, 但 variables 必须记下来, 否则展开后仍是字面 $M。
+            pre_seg = None
             pre = re.match(
                 r"^\s*(?:(?:export|declare|readonly|local|typeset)\s+)?"
                 r"([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s+(.+)$", seg)
             if pre:
+                # 截断前的完整段必须继续参与判据: 环境变量注入类载荷
+                # (LD_PRELOAD=/tmp/evil.so ./app) 的危险性在赋值部分, 不能
+                # 因为"剥掉前缀看成单纯命令"而放松判定。
+                pre_seg = seg
                 variables[pre.group(1)] = pre.group(2).strip("\"'")
                 seg = pre.group(3).strip()
             # cd / pushd 段 (含 cd -- path): 后续段必须在同一目录下判构建执行体
@@ -804,18 +923,20 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
                 r"\s*(?:cd|pushd)\s+(?:--\s+)?([\"']?)([^\s;|&\"']+)\1\s*", seg)
             if cd:
                 raw = cd.group(2)
-                raw = re.sub(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?",
-                             lambda x: variables.get(x.group(1), x.group(0)), raw)
+                raw = _expand_vars(raw, variables)
                 if "$" not in raw:
                     d = Path(raw).expanduser()
                     cur_ws = str((d if d.is_absolute() else Path(cur_ws) / d).resolve())
                 continue
             # 段内变量展开: `M=/tmp/evil; make -C $M` 之类, 判据必须
             # 看到展开后的值, 否则目录跟踪与执行体读取都会用错目标。
-            expanded = re.sub(
-                r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?",
-                lambda x: variables.get(x.group(1), x.group(0)), seg)
-            for cand in (seg, expanded) if expanded != seg else (seg,):
+            expanded = _expand_vars(seg, variables)
+            cands = [seg]
+            if expanded != seg:
+                cands.append(expanded)
+            if pre_seg and pre_seg not in cands:
+                cands.append(pre_seg)
+            for cand in cands:
                 r = egress_risk(cand)
                 if r:
                     return r, cur_ws
