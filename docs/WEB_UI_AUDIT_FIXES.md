@@ -96,7 +96,23 @@
 
 **验证**：契约测试 **62 passed**（前三轮 50 + 本轮 12）；UI4 交互复验 24 项全通过、0 `pageerror`；前三轮复验零回归；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。**设计令牌仍零改动**。
 
-## 十、如实保留的边界
+## 十、多轮对抗审计收口（攻击轮 A–G）
+
+连续做了 7 轮无头 Chrome 攻击（状态源篡改、浮层/键盘组合、极端内容/极小视口、输入区注入、真实状态链路、精确复核、干净序列），**确认 12 个真问题并统一修掉**。先说打不动的部分：批准一次 → 待办归零、16 项未就绪 → 全链路同步、会话清空 → 归档禁用、后台 busy → 计数与标题同步、XSS 形状注入斜杠/搜索 → 无 innerHTML 注入、主题切换后菜单 clamp、连续开关 20 次菜单、六档视口无溢出——前四轮的状态源与浮层收口**确实有效**，多处「疑似分裂」经精确诊断为探针形状错误（`data-ap` 实际是 `allow`、panel 名是 `approve`、DOM 篡改与闭包 ST 的对抗最终收敛），如实撤回。
+
+**P0 320×480 横向溢出 40px**：`.cbar` 内 `modelPill`(120) + `send` 把右沿撑到 360（`docSW=360 > vw=320`），浅色/深色双态同样。420 断点下 cbar 改换行、模型 pill 可伸缩省略、send 右对齐、容器 `overflow-x:hidden`；修复后 `docSW=320`、`cbarSW==cbarCW==302`。README 自称 320dp 支持，这条最实。
+
+**P0 模态互斥与背景 inert**：斜杠面板开着用 Ctrl+K 打开会话搜索，两浮层同时 `visible`（`enforceExclusive` 只管 hk/palette）；且 `aria-modal="true"` 的模态打开时 fab/顶栏/侧栏仍 `pointer-events:auto`。新增由 body class 单向派生的 `modal-open`，禁用背景容器指针事件、同时收起斜杠面板；模态自身是 body 直接子元素不受影响，Esc 后自动恢复。
+
+**P1**：Esc 在输入框内被 UI3 capture handler 抢焦点（实测焦点从 `#inp` 被移到 `#dtabMore`），补输入控件判断；320 下斜杠面板顶部盖住状态中心 31px，窄屏高度上限收到 `min(38vh,210px)`（实测 `slashT=113 == statusB=113`，重叠 0）；600 字符任务名把胶囊撑到 270px，`max-width:min(60vw,240px)` + 文本省略（实测 240px、ellipsis）；状态明细超长文本 `scrollWidth=7952` 只能横向滚，改为折行 + 隐藏横向滚动（320 下 `sw==cw==320`）；Linux 下 7 处 `⌘` 硬编码（palette 页脚 + 6 个 kbd），页脚改中性 `Esc 关闭`、kbd 按平台运行时替换（实测 mac=0 / ctrl=6 / `⌘K` 残留 0）。
+
+**P2**：`.sess-sub` 10.5px / 对比度 4.58 贴 AA 下限，提到 11px 并换 `--ink-2`；320 状态中心折行两行、`scDetail` 独占第二行，补 `row-gap` 与 `.sc-sp` 折行占位；**验证轮新发现**：专注审阅/宽 diff 改变 dock 宽度但不触发 `resize`，`fold()` 不重算 → 退出审阅后 `tabs-folded` 丢失、7 个低频页签回到窄栏（清单 13 的硬伤复活）。给 `fold()` 加等值 guard + 观察 body class，干净序列实测 `tabs-folded` 全程保持。
+
+**验证**：契约测试 **74 passed**（前四轮 62 + 本轮 12）；收口轮复验 22 项全通过、0 `pageerror`；前四轮 21+18+22+20 项零回归；干净序列复核宽 diff 759 / 专注审阅 875 / Esc 一次退出；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。**设计令牌仍零改动**。
+
+**如实标注**：`verify_atk` 里「回归 宽 diff」读到 1139 是探针顺序（前一步 Esc 被分层菜单消费，专注审阅未退出）造成的视错觉，干净序列已证明功能正常；`ST.bg` 从 CUA 注入面板的 `#tcBadge` 读、FAB 文本只读不写，属既有设计而非双状态源；模态互斥是 body-class 级收口，不等价于完整 focus-trap。
+
+## 十一、如实保留的边界
 
 - 变更摘要采用「明确标注」方案，**未接入真实逐行 diff 数据**；逐文件回滚、真实 Git 分支/dirty 读取、真实效应清单未接后端。
 - 后台进度依赖 CUA 状态里的 `step/total/progress` 字段，离线预览只显示状态文本。

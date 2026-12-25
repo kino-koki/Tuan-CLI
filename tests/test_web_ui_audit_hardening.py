@@ -388,3 +388,72 @@ class TestUiOverlayReachability:
         assert root and dark
         assert _sha(root.group(0)) == _ROOT_SHA
         assert _sha(dark.group(0)) == _DARK_SHA
+
+
+class TestAttackRoundsClosure:
+    """多轮对抗审计收口: 320 溢出 / 模态背景 / Esc / 互斥 / 平台文案 / 折叠同步。"""
+
+    def test_modal_background_is_inert(self):
+        css, js = _css(), _js()
+        assert "body.modal-open .sidebar,body.modal-open .topbar,body.modal-open .center," in css
+        assert "function syncModal()" in js
+        assert "b.classList.toggle('modal-open',modal)" in js
+
+    def test_slash_closed_when_modal_opens(self):
+        js = _js()
+        assert "if(s&&s.classList.contains('open'))s.classList.remove('open')" in js
+
+    def test_escape_does_not_steal_focus_from_input(self):
+        js = _js()
+        assert "输入框/文本域/选择框内的 Escape" in js
+        assert "if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;" in js
+
+    def test_320_composer_wraps_instead_of_overflowing(self):
+        css = _css()
+        assert "@media (max-width:420px){" in css
+        assert ".cbar{flex-wrap:wrap;gap:var(--sp-1)}" in css
+        assert ".cbar .pill.model-pill{flex:1 1 auto;min-width:0;max-width:100%" in css
+        assert ".cbox,.cbar{overflow-x:hidden}" in css
+
+    def test_320_slash_does_not_cover_status_center(self):
+        assert "#slash{max-height:min(38vh,210px)}" in _css()
+
+    def test_fab_long_task_name_bounded(self):
+        css = _css()
+        assert "#tuanCuaFab{max-width:min(60vw,240px);overflow:hidden}" in css
+        assert "text-overflow:ellipsis;white-space:nowrap" in css
+
+    def test_long_status_detail_wraps(self):
+        css = _css()
+        assert "#scList{overflow-wrap:anywhere;overflow-x:hidden}" in css
+
+    def test_secondary_session_text_raised(self):
+        assert ".sess-sub{font-size:11px;color:var(--ink-2)}" in _css()
+
+    def test_platform_shortcut_labels(self):
+        assert "<span>Esc 关闭</span>" in H
+        assert "<span>⌘K 关闭</span>" not in H
+        js = _js()
+        assert "function platformKeys()" in js
+        assert "navigator.platform||navigator.userAgent" in js
+        assert "k.textContent='Ctrl'" in js
+
+    def test_tab_folding_recomputed_on_layout_change(self):
+        js = _js()
+        assert "var need=w<460,has=document.body.classList.contains('tabs-folded');" in js
+        assert "if(has!==need)document.body.classList.toggle('tabs-folded',need);" in js
+        assert "new MutationObserver(fold).observe(document.body" in js
+
+    def test_no_second_state_source_in_closure(self):
+        tail = _js()
+        tail = tail[tail.find("攻击收口轮 · 模态背景"):]
+        assert "var ST=" not in tail
+        assert "window.ATK" not in tail
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA
+        assert H.count(":root{") == 7
