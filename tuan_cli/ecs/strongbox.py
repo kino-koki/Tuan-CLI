@@ -243,7 +243,8 @@ def probe_guards() -> dict[str, Any]:
     try:
         p = subprocess.run([sys.executable, "-c", code], capture_output=True,
                            text=True, timeout=8)
-        data = json.loads(p.stdout.strip().splitlines()[-1])
+        # v71: json.loads 返回 Any; 探针报告真形状是 dict[str, Any]。
+        data: dict[str, Any] = json.loads(p.stdout.strip().splitlines()[-1])
         data["probe_ok"] = p.returncode == 0
         return data
     except Exception as exc:
@@ -279,7 +280,10 @@ class EvidenceLog:
         if not last:
             return "genesis"
         try:
-            return json.loads(last).get("hash", "genesis")
+            raw: Any = json.loads(last).get("hash", "genesis")
+            # v71: 链尾 hash 必须是 str; 非字符串按"损坏"处理, 不把 Any
+            # 冒充 str (原实现会把 None/int 原样返回给字符串契约)。
+            return raw if isinstance(raw, str) else "corrupt"
         except Exception:
             return "corrupt"
 

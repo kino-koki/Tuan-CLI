@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import threading
 import time
@@ -22,7 +24,14 @@ from . import diag
 
 GOOD = "这是纯白色背景上的一个蓝色方形。"
 
+class _DrillHTTPServer(ThreadingHTTPServer):
+    """演练服务: calls 是正式字段 (v70, 与 switch_drill 同构)。"""
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self.calls: int = 0
+
 class _Handler(BaseHTTPRequestHandler):
+    server: _DrillHTTPServer  # v70: 覆盖基类的 BaseServer 标注
     def log_message(self, *a): pass
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
@@ -35,8 +44,7 @@ class _Handler(BaseHTTPRequestHandler):
 class _Endpoint:
     def __init__(self, label: str) -> None:
         self.label = label
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.httpd.calls = 0
+        self.httpd = _DrillHTTPServer(("127.0.0.1", 0), _Handler)
         self.t = threading.Thread(target=self.httpd.serve_forever, daemon=True)
     @property
     def base_url(self): return f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"

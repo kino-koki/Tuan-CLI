@@ -16,7 +16,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -76,7 +76,7 @@ def analyze_code(path: str, include_imports: bool = True,
         try:
             tree = ast.parse(text)
             if include_imports:
-                imports = []
+                imports: list[str] = []
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
                         imports.extend(a.name for a in node.names)
@@ -259,7 +259,9 @@ def _ast_children(node: ast.AST, depth: int, max_depth: int) -> list:
     return children
 
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("code_analyze", analyze_code,
      "分析代码文件 (函数/类/导入/复杂度)。",
      {"path": "代码文件路径", "include_imports": "分析导入 (true/false)",

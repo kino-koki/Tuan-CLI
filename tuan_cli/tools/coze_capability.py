@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -107,7 +107,9 @@ def coze_capability_group(ctx: ToolContext, group: str = "") -> str:
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("coze_capability_catalog", coze_capability_catalog,
      "Coze 能力目录 (参考 main.js IPC + renderer 功能面): 返回全部分组能力目录 JSON。",
      {"verbose": "是否缩进美化输出 (默认 true)"}),

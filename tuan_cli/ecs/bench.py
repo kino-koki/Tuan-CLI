@@ -43,7 +43,8 @@ def suite_manifest() -> dict[str, Any]:
         ("npm install vitest", {"exec", "net"}),
         ("cat a.py", {"read"}),
     ]
-    passed, failed, details = 0, 0, []
+    passed, failed = 0, 0
+    details: list[dict[str, Any]] = []
     for cmd, expect in cases:
         m = e.effect.compile(cmd, e.session)
         got = m.kinds()

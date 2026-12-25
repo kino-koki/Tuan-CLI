@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ..core.kernel import Kernel, Plugin
 from ..integrations.codearts_api import CodeArtsClient, ENDPOINTS
@@ -109,7 +109,9 @@ def codearts_agent_code_review(ctx: ToolContext, file_path: str, language: str =
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("codearts_agent_capability", codearts_agent_capability,
      "CodeArts Agent 云 API 端点目录 (参考 codebot extension.js): 列出 chat/code/codebases/"
      "codemate/skills/tools/auth 全部端点, 不依赖认证。",

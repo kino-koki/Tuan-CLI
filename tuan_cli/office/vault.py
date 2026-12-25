@@ -154,7 +154,10 @@ class Vault:
                 "note": "资料作为对话上下文注入, 不复制文件"}
 
     def sessions(self) -> List[dict[str, Any]]:
-        return self.db.all("SELECT * FROM of_session WHERE space_id=? ORDER BY created", (self.sid,))
+        # v71: db.all 未标注 (Any), 显式收窄到本方法的声明契约。
+        rows: List[dict[str, Any]] = self.db.all(
+            "SELECT * FROM of_session WHERE space_id=? ORDER BY created", (self.sid,))
+        return rows
 
     def versions(self, path: str) -> List[dict[str, Any]]:
         """复用 space 的 artifact 版本表(SHA-256 内容寻址)。"""

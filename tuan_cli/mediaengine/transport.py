@@ -114,7 +114,8 @@ class MediaEngineWebSocketServer:
         srv.bind((self.host, self.requested_port))
         srv.listen(16)
         srv.settimeout(0.4)
-        self.port = srv.getsockname()[1]
+        # v71: getsockname() 元组元素在 typeshed 中是 Any, 显式收窄成 int。
+        self.port = int(srv.getsockname()[1])
         self._srv = srv
         self._unsubscribe = self.engine.subscribe(self._broadcast)
         self._thread = threading.Thread(target=self._loop, name="mediaengine-ws",

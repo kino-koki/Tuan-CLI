@@ -555,7 +555,7 @@ class TesseractOCR:
             if isinstance(raw, (bytes, bytearray)):
                 try: im = Image.open(io.BytesIO(bytes(raw))).convert("RGB")
                 except Exception:
-                    arr = np.frombuffer(bytes(raw), dtype=np.uint8)
+                    arr: Any = np.frombuffer(bytes(raw), dtype=np.uint8)
                     side = frame.width or 1280
                     n = len(arr) // 3
                     im = Image.frombytes("RGB", (min(side, n // max(1, frame.height or 720)),

@@ -15,7 +15,7 @@ import re
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -134,7 +134,9 @@ def image_to_base64(input: str) -> str:
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("image_search", search_images,
      "搜索图片 (DuckDuckGo, 无需 API key)。",
      {"query": "搜索关键词", "limit": "返回结果数 (默认 5)"}),

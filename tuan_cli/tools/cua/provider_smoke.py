@@ -17,12 +17,19 @@ from typing import Any
 
 SSE_LINES = ["click 10 20\n", "type \"hello\"\n", "done\n"]
 
+class _SmokeHTTPServer(ThreadingHTTPServer):
+    """mock 服务: requests 是正式字段, 不再事后挂到基类实例上。"""
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self.requests: list[tuple[str, Any]] = []
+
 class _Handler(BaseHTTPRequestHandler):
+    server: _SmokeHTTPServer  # v70: 覆盖基类的 BaseServer 标注
     def log_message(self, *a): pass
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
-        self.server.requests.append((self.path, body))  # type: ignore[attr-defined]
+        self.server.requests.append((self.path, body))
         content = body.get("messages", [{}])[-1].get("content", [])
         has_img = any(isinstance(c, dict) and
                       c.get("type") in ("image_url", "video_url") for c in content)
@@ -53,8 +60,7 @@ class _Handler(BaseHTTPRequestHandler):
 class MockOpenAIServer:
     """真实监听 127.0.0.1 随机端口的 mock 服务。"""
     def __init__(self) -> None:
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.httpd.requests = []  # type: ignore[attr-defined]
+        self.httpd = _SmokeHTTPServer(("127.0.0.1", 0), _Handler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
     @property
     def base_url(self) -> str:

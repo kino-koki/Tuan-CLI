@@ -516,3 +516,19 @@ engine 槽显式标注。基线显式推进到 187, 0 新增, 全仓 ruff 0 错�
 `reconcile(live=...)`, `from_config`, `build_all_backends` 装出 8 个 handler,
 68 项相关 pytest 全绿。边界不变: 裸 mypy 仍有 187 项存量, final workflow 受
 `workflow` scope 限制待落地。
+
+**v70–v71: 类型债 187 → 133 → 105, 并修掉 3 个真运行时 Bug 候选。** v70 是被中断的
+一批成果, 本轮完整校验后一并落地: 26 个工具模块把 `_TOOL_SPECS` 显式写成
+`list[tuple[str, Callable[..., str], str, dict[str, str]]]` (此前 mypy 把混合签名
+handler join 成裸 `function`, 产生成片 arg-type 幻影报错);
+`SandboxExecResult` 把 strongbox 证据回传从事后 setattr 动态挂 4 个字段升级成
+正式 dataclass 字段。v71 修三个真隐患: `restorative` 注入路径 `int(x)/int(y)`
+在坐标缺失时真抛 TypeError, 而同函数上方早已用 0 兜底; `_editor` 的 xlsx 分支
+把可能 None 的 `part` 当 str 返回, 调用方 `zip.read(part)` 会崩而非按设计走
+OFC-002 (现返回 `("", None)` + `re.search` None 守卫); `video_token_pipeline`
+把 None 交给 BytesIO 靠 except 吞 TypeError (改成显式缺帧路径)。另把跨分支
+str↔Path / int↔bytes 变量复用改名隔离、同名 `verify` import 冲突拆开、一批
+`no-any-return` 用局部注解收窄到声明契约。基线显式推进到 105, 0 新增,
+全仓 ruff 0 错误, 相关 pytest 子集全绿。边界不变: 裸 mypy 仍有 105 项存量,
+final workflow 受 `workflow` scope 限制待落地, 云端 Windows job 具体报错受
+日志端点 403 限制拿不到, 不猜。

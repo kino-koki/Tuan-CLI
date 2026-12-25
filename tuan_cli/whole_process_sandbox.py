@@ -398,9 +398,11 @@ def boundary_probe() -> dict[str, Any]:
     except OSError:
         out["tmpfs_shadows"] = []
     # 敏感目录可读性: tmpfs 遮蔽后应为空或不可读
-    home = Path.home()
+    # v71: home 在上方是 str (mountpoint.startswith(home + "/")), 这里改成
+    # Path 后又做 / 运算 —— 同一变量两种形状, 注解没法表达。改名隔离。
+    home_path = Path.home()
     for name in (".ssh", ".aws", ".config"):
-        d = home / name
+        d = home_path / name
         try:
             entries = list(d.iterdir()) if d.is_dir() else []
             out[f"priv_{name}"] = f"READABLE:{len(entries)}"

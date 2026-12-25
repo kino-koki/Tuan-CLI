@@ -438,8 +438,12 @@ class MCPClient:
         ``self._task_broker.wait(job_id)`` 取回。
         """
         broker = self._task_broker_or_create()
-        return broker.submit(lambda: self.call_tool(tool_name, arguments),
-                             label=f"{self.name}:{tool_name}")
+        # v71: broker 是动态属性 (Any), submit 实际返回 Dict[str, Any];
+        # 局部注解把契约写实, 不靠 no-any-return 放行。
+        receipt: Dict[str, Any] = broker.submit(
+            lambda: self.call_tool(tool_name, arguments),
+            label=f"{self.name}:{tool_name}")
+        return receipt
 
     def _format_result(self, result: Any) -> str:
         """格式化 MCP 工具返回结果。"""

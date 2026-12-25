@@ -59,6 +59,9 @@ def _varint(buf: bytes, i: int) -> Tuple[int, int]:
 def fields(raw: bytes) -> Dict[int, List[Tuple[int, Any]]]:
     """解一层 protobuf 消息 -> {field_no: [(wire, value), ...]}。"""
     out: Dict[int, List[Tuple[int, Any]]] = {}
+    # v71: v 在 wire==0 分支是 int, 其余分支是 bytes (out 的值已是 Any);
+    # 显式声明, 不再让 mypy 按首个赋值的 int 推断后误报 3 项 assignment。
+    v: Any
     i = 0
     while i < len(raw):
         tag, i = _varint(raw, i)

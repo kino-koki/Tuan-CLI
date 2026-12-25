@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -195,7 +195,9 @@ def office_extract_images(ctx: ToolContext, path: str, output: str = "", flat: b
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("office_xlsx_qa", office_xlsx_qa, "Excel 质量保障引擎 (参考 ZCode xlsx.py): 公式重算、错误审计、结构检查、透视表、图表校验。",
      {"command": "子命令 (recalc/audit/scan/inspect/pivot/chart-verify/validate)",
       "path": "目标 .xlsx 路径", "options": "额外选项 (如 --pretty, --source)"}),

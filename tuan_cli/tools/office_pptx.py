@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -177,7 +177,9 @@ def pptx_slides(ctx: ToolContext, path: str) -> str:
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("pptx_chart", pptx_chart, "演示文稿图表: 向幻灯片添加 bar/line/pie/area/radar 图表。参考 ZCode presentations-plugin。",
      {"path": "目标 .pptx 路径", "slide_index": "幻灯片序号 (从 1)", "chart_type": "bar/line/pie/area/radar/column",
       "categories": "类目 JSON 数组", "series": "系列 JSON (数组或 {name:[...]})",

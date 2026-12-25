@@ -21,6 +21,8 @@
 
 from __future__ import annotations
 
+from typing import Callable
+
 import json
 import os
 from pathlib import Path
@@ -92,7 +94,8 @@ def zcode_sites_status(ctx: ToolContext) -> str:
     }, ensure_ascii=False, indent=2)
 
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str] 契约。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("zcode_sites_cli_catalog", zcode_sites_cli_catalog,
      "ZCode Sites 静态站点托管 CLI 面 (参考 zcode-site.mjs 13 子命令 + 3 MCP 工具 + 鉴权)。",
      {}),

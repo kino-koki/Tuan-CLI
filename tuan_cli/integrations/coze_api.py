@@ -92,25 +92,30 @@ class CozeClient:
 
     def knowledge_document_create(self, dataset_id: str, name: str,
                                   content: str) -> Dict[str, Any]:
-        return self._post("/knowledge/document/create", {
+        # v71: _post 非 stream 分支返回 dict; 局部注解把 Any 收窄到契约,
+        # 不再让 no-any-return 误报, 也不改 stream 分支的 Iterator 语义。
+        out: Dict[str, Any] = self._post("/knowledge/document/create", {
             "dataset_id": dataset_id, "name": name,
             "document_meta": {"format": "txt", "text": content},
         })
+        return out
 
     def knowledge_document_list(self, dataset_id: str, page: int = 1,
                                 size: int = 20) -> Dict[str, Any]:
-        return self._post("/knowledge/document/list", {
+        out: Dict[str, Any] = self._post("/knowledge/document/list", {
             "dataset_id": dataset_id, "page": page, "size": size,
         })
+        return out
 
     # ---------- 插件 ----------
 
     def plugin_call(self, plugin_id: str, tool_name: str,
                     parameters: Dict[str, Any]) -> Dict[str, Any]:
-        return self._post("/plugin/tool/run", {
+        out: Dict[str, Any] = self._post("/plugin/tool/run", {
             "plugin_id": plugin_id, "tool_name": tool_name,
             "tool_parameters": parameters,
         })
+        return out
 
 
 def _read_sse(resp) -> Iterator[Dict[str, Any]]:

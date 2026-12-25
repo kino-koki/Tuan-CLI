@@ -97,6 +97,11 @@ def encode_h264(frames: list[Frame], fps: int = 10) -> bytes:
     raw = bytearray()
     for f in frames:
         b = _png_bytes(f)
+        # v71: _png_bytes 返回 bytes|None; 旧写法把 None 交给 BytesIO 再靠
+        # except 吞掉 TypeError 走 fallback。显式判断, 让"缺帧"是正常路径。
+        if b is None:
+            raw += bytes(w * h * 3)
+            continue
         try:
             arr = np.asarray(Image.open(io.BytesIO(b)).convert("RGB").resize((w, h)))
             raw += arr.tobytes()

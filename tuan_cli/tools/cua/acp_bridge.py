@@ -147,8 +147,8 @@ class ACPBridge:
             from .effect_drill import EffectDrill
             return self._ok(rid, EffectDrill().run().to_dict())
         if m == "readme/check":
-            from .readme_contract import verify
-            return self._ok(rid, verify().to_dict())
+            from .readme_contract import verify as verify_readme
+            return self._ok(rid, verify_readme().to_dict())
         if m == "audio/gateway":
             g = getattr(self.agent, "audio_gateway", None)
             return self._ok(rid, g.report() if g is not None else {"available": False})

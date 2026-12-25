@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -177,7 +177,8 @@ def coze_browser_runtime_version(ctx: ToolContext) -> str:
     }, ensure_ascii=False)
 
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str] 契约。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("coze_browser_protocol_catalog", coze_browser_protocol_catalog,
      "Coze 浏览器运行时 Worker RPC 协议面目录 (参考 worker.js v3.0.0): 18 方法 + "
      "45 CDP 白名单 + 写分类 + 20 错误码。", {}),

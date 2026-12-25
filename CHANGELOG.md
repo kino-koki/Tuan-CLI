@@ -13,6 +13,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 工具规格契约批量收口 (v70) + 真 Bug 候选收口 (v71)
+
+v70 是被中断的一批成果, 本轮完整校验后一并落地; v71 在其上继续按
+`(文件, 错误码)` 聚类收口。同口径裸 `mypy tuan_cli` **187 → 133 (v70) →
+105 (v71)**, 基线显式 `--update` 到 105, `mypy_gate` 0 新增, 全仓 ruff 0 错误。
+
+- **v70 · 42 文件批量形状修复**: 26 个工具模块的 `_TOOL_SPECS` 显式写成
+  `list[tuple[str, Callable[..., str], str, dict[str, str]]]` —— mypy 此前把
+  混合签名的 handler 函数 join 成裸 `function`, 展开到 `Tool(handler=...)`
+  时出现成片 arg-type 幻影报错; `sandbox/manager.py` 的
+  `SandboxExecResult` 把 strongbox 证据回传此前靠**事后 setattr 动态挂 4 个字段**
+  升级成正式 dataclass 字段 (默认值, 不破坏既有构造); 多个 `details` /
+  `imports` 局部变量补真注解。
+- **v71 · 真 Bug 候选**:
+  - `web/cua_bridge.py`: `restorative` 注入路径 `int(x)/int(y)` 在坐标缺失时
+    真抛 TypeError, 而同函数上方 `lx/ly` 早已 `x if x is not None else 0` 兜底
+    —— 用同一口径补齐, 不猜坐标;
+  - `space/office_regions.py`: `_editor` 的 xlsx 分支把可能 None 的 `part`
+    直接当 str 返回, 调用方 `self._zip.read(part)` 会 TypeError 而不是按设计走
+    OFC-002; 改成缺时返回 `("", None)` 让既有 "无法定位 XML 节点" 分支生效;
+    `re.search(...).group()` 两处补 None 守卫 (`_slide_no` / 序号);
+  - `tools/cua/video_token_pipeline.py`: `_png_bytes` 返回 `bytes|None`, 旧写法
+    把 None 交给 `BytesIO` 再靠 except 吞 TypeError 走 fallback —— 改为显式
+    判断, 让"缺帧"成为正常路径而非异常驱动。
+- **v71 · 形状契约**: `whole_process_sandbox` / `mediaengine/nodes` /
+  `onnx_proto` 的同名变量跨分支复用不同形状 (str↔Path / Path↔str / int↔bytes)
+  改名隔离; `cua/mcp_server.py` / `acp_bridge.py` 与 v67 的 `cli.py` 同源的
+  同名 `verify` import 冲突改成 `verify_readme`; 一批 `no-any-return` 用局部
+  变量注解把 `_post` / `broker.submit` / `json.loads` / `db.all` / 探针缓存的
+  Any 收窄到声明契约 (其中 `strongbox` 链尾 hash 非字符串按 "corrupt" 处理,
+  不再把 Any 冒充 str)。
+- **真跑验证**: compileall / ruff 全绿, 相关 pytest 子集 (mediaengine ×7 /
+  mcp / cua web guard / sandbox hardening 等) 全绿, 统一验收见 v71 条目。
+
+**诚实边界不变**: 裸 `mypy tuan_cli` 仍有 **105 项**历史存量错误, 云端
+`Type check (mypy)` 仍会判红; final workflow 受 `workflow` scope 限制待落地,
+云端 Windows portable subset 的具体报错受日志端点 403 限制拿不到, 不猜。
+
 ### 新增 · 类型契约第四轮真实收口 (v69)
 
 按 ``(文件, 错误码)`` 聚类继续压降, 同口径裸 ``mypy tuan_cli``

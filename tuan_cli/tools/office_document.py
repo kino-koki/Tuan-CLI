@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -200,7 +200,9 @@ def doc_read_pptx(ctx: ToolContext, path: str) -> str:
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("doc_read", doc_read, "文档读取: docx/pptx 全部文本内容。参考 ZCode documents-plugin。",
      {"path": "目标 .docx / .pptx 路径"}),
     ("doc_search", doc_search, "文档搜索: 在 docx/pptx 中搜索关键字。参考 ZCode documents-plugin。",

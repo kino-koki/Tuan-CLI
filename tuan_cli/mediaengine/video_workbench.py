@@ -415,7 +415,7 @@ def rewind_edit_chain(*, snapshot_workspace: Optional[str] = None, n: int = 1,
     from ..core.regret import RegretError
     try:
         pill, rel, _ = _snapshot_scope(None, snapshot_workspace)
-        out = pill.undo(n, provenance="video_workbench", force=force)
+        out: dict[str, Any] = pill.undo(n, provenance="video_workbench", force=force)
         out["scope"] = rel
         out["status"] = pill.status()
         return out

@@ -161,3 +161,16 @@ job 已转绿 (具体报错拿不到, 不猜), final workflow 受 `workflow` sco
 真跑验证 (runner/gate、reconcile、from_config、build_all_backends、68 项 pytest)
 全绿。**边界不变**: 裸 mypy 仍 187 项存量, final workflow 受 `workflow` scope
 限制待落地。详见 `CHANGELOG.md` v69 条目。
+
+## v70/v71 后续: 工具规格契约批修与真 Bug 候选收口
+
+同口径裸 `mypy tuan_cli` **187 → 133 (v70) → 105 (v71)**, 基线显式
+`--update` 到 105, `mypy_gate.py --check` 0 新增, 全仓 ruff 0 错误。
+v70: 26 个工具模块的 `_TOOL_SPECS` 显式 `Callable[..., str]` 契约,
+`SandboxExecResult` 的 strongbox 证据字段从 setattr 升级为 dataclass 字段。
+v71 三个真运行时隐患: `cua_bridge` restorative 注入的 None 坐标、
+`office_regions._editor` 的 None part 导致 `zip.read(None)`、
+`video_token_pipeline` 的 `BytesIO(None)` 异常驱动; 另修变量复用形状、
+同名 verify import、一批 no-any-return 收窄。**边界不变**: 裸 mypy 仍
+105 项存量, final workflow 受 `workflow` scope 限制待落地。详见
+`CHANGELOG.md` v70/v71 条目。

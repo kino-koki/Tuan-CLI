@@ -281,7 +281,7 @@ class MCPServer:
             n = min(12, max(1, int(args.get("frames", 4))))
             fs = []
             for i in range(n):
-                arr = np.full((240, 320, 3), 20+i*8, dtype=np.uint8)
+                arr: Any = np.full((240, 320, 3), 20+i*8, dtype=np.uint8)
                 b = _io.BytesIO(); Image.fromarray(arr).save(b, format="PNG")
                 fs.append(Frame(b.getvalue(), 320, 240, ts=i*0.1))
             vp = getattr(a, "video_pipeline", None)
@@ -361,8 +361,8 @@ class MCPServer:
             from .effect_drill import EffectDrill
             return EffectDrill().run().to_dict()
         if name == "cua_readme_check":
-            from .readme_contract import verify
-            return verify().to_dict()
+            from .readme_contract import verify as verify_readme
+            return verify_readme().to_dict()
         if name == "cua_audio_gateway":
             g = getattr(self.agent, "audio_gateway", None)
             return g.report() if g is not None else {"available": False}

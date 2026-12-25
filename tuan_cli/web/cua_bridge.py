@@ -600,7 +600,8 @@ class BackgroundCuaService:
         x = y = None
         if m:
             x, y = int(m.group(1)), int(m.group(2))
-        wid, box = "", {}
+        wid: str = ""
+        box: dict[str, Any] = {}
         for node in self._last_tree:
             b = node.get("box") or {}
             if not b: continue
@@ -639,7 +640,12 @@ class BackgroundCuaService:
 
         # v47: 真副作用路径 —— XTest 注入 + 指针/焦点还原
         if policy == "restorative" and kind in click_kinds:
-            ev = _restore_inject(int(x), int(y), button=button, repeat=repeat)
+            # v71: 旧写法 int(x)/int(y) 在坐标缺失时抛 TypeError, 而上方
+            # lx/ly 早已用 `x if x is not None else 0` 兜底 —— 同一函数的
+            # 恢复性注入路径却漏了。用同一口径补齐, 不猜坐标。
+            gx = x if x is not None else 0
+            gy = y if y is not None else 0
+            ev = _restore_inject(int(gx), int(gy), button=button, repeat=repeat)
             return (f"restorative:{kind}:XTest@{ev['at']} "
                     f"pointer_restored={ev['pointer_restored']} "
                     f"focus_restored={ev['focus_restored']} "

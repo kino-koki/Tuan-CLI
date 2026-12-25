@@ -88,7 +88,7 @@ def run_all() -> dict:
             # 真实跑一次视频管线：视觉模式送出载荷，纯文本模式被护栏拦下
             fs = []
             for i in range(3):
-                arr = np.full((240, 320, 3), 20+i*8, dtype=np.uint8)
+                arr: Any = np.full((240, 320, 3), 20+i*8, dtype=np.uint8)
                 b = io.BytesIO(); Image.fromarray(arr).save(b, format="PNG")
                 fs.append(Frame(b.getvalue(), 320, 240, ts=i*0.1))
             if isinstance(vp, adaptive.TextOnlyVideoGuard):

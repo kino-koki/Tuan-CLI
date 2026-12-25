@@ -485,7 +485,7 @@ class StrongboxSandbox(SandboxProvider):
     name = "strongbox"
     description = "ECS 强隔离子进程 (工作区副本 + NNP + rlimits + netns/seccomp)"
 
-    _probe_cache: dict = {}
+    _probe_cache: dict[str, Any] = {}
 
     @classmethod
     def _probe(cls) -> dict:
@@ -496,7 +496,8 @@ class StrongboxSandbox(SandboxProvider):
             except Exception as exc:  # noqa: BLE001
                 cls._probe_cache["v"] = {"tier": "unavailable",
                                          "error": type(exc).__name__}
-        return cls._probe_cache["v"]
+        cached: dict[str, Any] = cls._probe_cache["v"]
+        return cached
 
     def run(self, command: Any, workspace: Any, *, profile: Any = None,
             env: Any = None, timeout: Any = 120.0) -> SandboxResult:

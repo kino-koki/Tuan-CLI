@@ -55,6 +55,12 @@ class Region:
                 "fingerprint": self.fingerprint, "detail": self.detail}
 
 
+def _slide_no(name: str) -> int:
+    """ppt/slides/slideN.xml -> N; 名字已由 re.match 过滤, 仍显式守卫 None。"""
+    m = re.search(r"slide(\d+)", name)
+    return int(m.group(1)) if m else 0
+
+
 def _sha(b: bytes | str) -> str:
     return hashlib.sha256(b if isinstance(b, bytes) else b.encode("utf-8")).hexdigest()
 
@@ -160,7 +166,7 @@ class OfficeRegionResolver:
         else:
             slides = sorted((x for x in self._names
                              if re.match(r"ppt/slides/slide\d+\.xml$", x)),
-                            key=lambda x: int(re.search(r"slide(\d+)", x).group(1)))
+                            key=_slide_no)
             for n, path in enumerate(slides, 1):
                 root = self._xml(path)
                 sps = list(root.iter(P + "sp"))
@@ -250,8 +256,14 @@ class OfficeRegionResolver:
                     if c.get("r") == ref:
                         return c
                 return None
-            return part, {"find": find_xlsx, "tag": S + "t"}
-        n = int(re.search(r"slide:(\d+)", target.id).group(1))
+            # v71: part 可能缺, 旧写法直接把 None 当 str 返回, 调用方
+            # self._zip.read(part) 会 TypeError 而不是按设计走 OFC-002。
+            # 缺时返回 ("", None) 让既有 "无法定位 XML 节点" 分支生效。
+            part_name = part if isinstance(part, str) and part else ""
+            return (part_name, {"find": find_xlsx, "tag": S + "t"}) \
+                if part_name else ("", None)
+        m = re.search(r"slide:(\d+)", target.id)
+        n = int(m.group(1)) if m else 0
         part = d.get("part") or "ppt/slides/slide%d.xml" % n
         shape = d.get("shape")
         def find_ppt(root: ET.Element):

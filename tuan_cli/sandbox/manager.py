@@ -140,6 +140,12 @@ class SandboxExecResult:
     workspace_mode: str = "direct"
     applied: bool = False
     applied_files: list[str] = field(default_factory=list)
+    # v70: strongbox 证据回传此前靠事后 setattr 动态挂 4 个字段, 类型与
+    # dataclass 契约都不成立; 声明为正式字段 (默认值, 不破坏既有构造)。
+    strongbox_guards: list[str] = field(default_factory=list)
+    strongbox_unavailable: list[str] = field(default_factory=list)
+    strongbox_observed: list[str] = field(default_factory=list)
+    strongbox_evidence: dict[str, Any] = field(default_factory=dict)
     diff_preview: Optional[dict[str, Any]] = None
     confirm_reason: str = ""
 

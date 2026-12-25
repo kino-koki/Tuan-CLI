@@ -82,6 +82,9 @@ class VoicePreemptionDrill:
             snap = rt.snapshot()
             kinds = [e.kind for e in a.bus.by_topic("audit")]
             out.audit_kinds = kinds
+            # v70: 抽出显式注解的局部, 让生成器变量形状不再依赖 Any|list join。
+            _partial_events: list[dict[str, Any]] = (
+                list(planner.partial.events) if planner.partial else [])
             out.evidence = {
                 "idle_partial_shortcut": idle.shortcut,
                 "idle_partial_ms": round(idle.latency_ms, 2),
@@ -92,7 +95,7 @@ class VoicePreemptionDrill:
                 "override_queued": bool(planner.partial and planner.partial.override_queued),
                 "shortcut_deferred": any(
                     e.get("kind") == "shortcut_deferred_to_override"
-                    for e in (planner.partial.events if planner.partial else [])),
+                    for e in _partial_events),
                 "epoch_before": ep0,
                 "epoch_after": a.controller.epoch(),
                 "preemptions": r.report.preemptions,

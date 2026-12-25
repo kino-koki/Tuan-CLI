@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -102,7 +102,9 @@ def gitignore_generate(ctx: ToolContext, languages: str, header: str = "") -> st
     return out
 
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("gitignore_template_list", gitignore_template_list,
      "列出按语言 .gitignore 模板 (参考 CodeArts codebot gitignore 目录): 8 种语言。",
      {}),

@@ -103,6 +103,10 @@ class TextReferencePlanner:
 
 class HybridController:
     """挂到 Runtime.hybrid 上的真实控制器。"""
+
+    # v70: attach() 运行时注入的 Runtime 句柄, 类级注解只写契约不创建属性。
+    runtime: Any
+
     def __init__(self, agent: Any, decision: Any = None,
                  caps: Optional[dict] = None) -> None:
         self.agent = agent

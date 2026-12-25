@@ -186,7 +186,7 @@ class RecordReplay:
         t0 = time.time()
         base = events[0]["t"] if events else 0
         for _ in range(max(1, repeat)):
-            prev_btn = set()
+            prev_btn: set[str] = set()
             for ev in events:
                 # 时间对齐
                 target = t0 + (ev["t"] - base) / speed

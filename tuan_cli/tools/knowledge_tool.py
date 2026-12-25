@@ -167,7 +167,7 @@ class KnowledgePlugin(Plugin):
 
     def _kb_stats(self, ctx: ToolContext, **kw) -> str:
         kb = self._get_kb()
-        datasets = {}
+        datasets: dict[str, int] = {}
         for c in kb.store.chunks:
             ds = c.metadata.get("dataset", "default")
             datasets[ds] = datasets.get(ds, 0) + 1

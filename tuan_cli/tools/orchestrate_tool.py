@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from ..core.kernel import Kernel, Plugin
 from ..core.orchestrator import Orchestrator
@@ -180,7 +180,9 @@ def orchestrate_resume(ctx: ToolContext, group_id: str) -> str:
         return f"[错误] 恢复执行失败: {type(exc).__name__}: {exc}"
 
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str], bool]] = [
     ("orchestrate_plan", orchestrate_plan,
      "定义任务编排 DAG (节点带任务描述 + 依赖), 校验无环并持久化。适合可分解为"
      "多个有依赖关系的子任务、需要故障恢复/断点恢复的复杂长任务。",

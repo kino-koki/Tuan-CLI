@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """跨帧时间推理演练：纯文本模型靠结构化时间线做跨帧判断（零像素）。"""
 from __future__ import annotations
+
+from typing import Any
 import io
 from dataclasses import dataclass, field
 from . import diag
@@ -21,7 +23,7 @@ class TemporalDrillReport:
 def _frame(color, patch=None):
     import numpy as np
     from PIL import Image
-    arr = np.full((240, 320, 3), color, dtype=np.uint8)
+    arr: Any = np.full((240, 320, 3), color, dtype=np.uint8)
     if patch is not None:
         x, y, w, h = patch
         arr[y:y+h, x:x+w] = 240

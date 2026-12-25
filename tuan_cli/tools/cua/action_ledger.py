@@ -73,15 +73,20 @@ class ActionLedger:
     """只读 agent 事实的动作账本。"""
     def __init__(self, agent: Any, policy: Any = None) -> None:
         self.agent = agent
-        self.policy = policy or getattr(getattr(agent, "gate", None), "policy", None)
+        # v70: policy 经 fallback 保证非 None, 显式 Any 承接第三方策略对象。
+        self.policy: Any = policy or getattr(getattr(agent, "gate", None), "policy", None)
         if self.policy is None:
             from .policy import PolicyEngine
             self.policy = PolicyEngine()
 
     @staticmethod
-    def _trace_map(rep: Any) -> dict[str, dict]:
-        """cmd -> trace 项；同名命令出现多次时保留列表做多重集比对。"""
-        out: dict[str, list[dict]] = {}
+    def _trace_map(rep: Any) -> dict[str, list[dict[str, Any]]]:
+        """cmd -> trace 项；同名命令出现多次时保留列表做多重集比对。
+
+        v70: 旧注解写成 dict[str, dict] 与真实形状 (值是 trace 项列表)
+        不符, 导致返回处 return-value 与消费处 assignment 连锁误报。
+        """
+        out: dict[str, list[dict[str, Any]]] = {}
         for t in (getattr(rep, "trace", None) or []):
             line = str(t.get("cmd", ""))
             out.setdefault(line, []).append(t)
@@ -109,7 +114,8 @@ class ActionLedger:
                 cmd = c if isinstance(c, Command) else None
                 a = self.policy.assess(cmd)
                 line = cmd.to_line() if cmd is not None else str(c)
-                trace_items = tmap.get(line) or []
+                # v70: tmap 值形状显式化 (元素为 trace dict)。
+                trace_items: list[dict[str, Any]] = tmap.get(line) or []
                 t0 = trace_items[0] if trace_items else {}
                 if trace_items: trace_items.pop(0)
                 risk = a.risk.value if hasattr(a.risk, "value") else str(a.risk)

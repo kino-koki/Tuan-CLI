@@ -33,7 +33,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -257,7 +257,9 @@ def trae_py_venv(ctx: ToolContext, kind: str, name: str = ".venv",
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("trae_py_lint", trae_py_lint,
      "Python 质量检查 (参考 Trae python-enhance linter.py): 运行 pylint/flake8/bandit/mypy/pycodestyle/pydocstyle/prospector/pylama, 采用 Trae 参数模板, 输出可读。",
      {"linter": "检查器名 (pylint/flake8/bandit/mypy/pycodestyle/pydocstyle/prospector/pylama)",

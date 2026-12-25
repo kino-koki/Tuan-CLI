@@ -346,7 +346,9 @@ def n_save_video(r: Dict[str, Any], c: BackendContext) -> Tuple[Any, ...]:
     prefix = _s(r, "filename_prefix", "tuan_video")[:48] or "tuan_video"
     stem = "%s_%s" % (prefix, c.node_id or "node")
     path = c.workdir / "videos" / (stem + ".png")
-    path, sha = pixels.asset_from_frames(clip.frames, path, fps=clip.fps)
+    # v71: asset_from_frames 返回 (str, str); 旧写法把 Path 变量 path 复用成
+    # str, 随后 MediaAsset(path=...) 收的其实是 str。改名如实表达。
+    written_path, sha = pixels.asset_from_frames(clip.frames, path, fps=clip.fps)
     d = c.workdir / "videos" / (stem + "_frames")
     files = pixels.write_frames(d, clip.frames)
     meta = {"fps": clip.fps, "frames": clip.count, "width": clip.width,
@@ -354,7 +356,7 @@ def n_save_video(r: Dict[str, Any], c: BackendContext) -> Tuple[Any, ...]:
             "format": "APNG (lossless, stdlib)", "engine": "tuan-mediaengine"}
     mp = c.workdir / "videos" / (stem + ".json")
     mp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    return (MediaAsset(path=path, kind="video", width=clip.width,
+    return (MediaAsset(path=written_path, kind="video", width=clip.width,
                        height=clip.height, frames=clip.count, fps=clip.fps,
                        sha256=sha, metadata={"manifest": str(mp)}),)
 
@@ -457,8 +459,8 @@ def n_video_gif(r: Dict[str, Any], c: BackendContext) -> Tuple[Any, ...]:
     """导出无损 APNG 用作 GIF 等价预览 (stdlib 不实现有损 LZW GIF 编码)。"""
     clip = _clip(r.get("video"))
     p = c.workdir / "videos" / ("%s.gif.png" % (c.node_id or "node"))
-    p, sha = pixels.asset_from_frames(clip.frames, p, fps=clip.fps)
-    return (MediaAsset(path=p, kind="video", frames=clip.count, fps=clip.fps,
+    gif_path, sha = pixels.asset_from_frames(clip.frames, p, fps=clip.fps)
+    return (MediaAsset(path=gif_path, kind="video", frames=clip.count, fps=clip.fps,
                        sha256=sha, metadata={"format": "APNG-as-GIF"}),)
 
 

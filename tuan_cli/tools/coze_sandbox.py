@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
@@ -355,7 +355,9 @@ def coze_sandbox_classify(
 
 # ---------------------------------------------------------------- 工具注册
 
-_TOOL_SPECS = [
+# v70: 显式写出工具规格元组的真实形状, 让 handler 保持 Callable[..., str]
+# 契约 (mypy 否则把混合签名的函数 join 成 "function" 而误报 26 项 arg-type)。
+_TOOL_SPECS: list[tuple[str, Callable[..., str], str, dict[str, str]]] = [
     ("coze_sandbox_policy_validate", coze_sandbox_policy_validate,
      "Coze sandbox-policy 校验 (参考 zod schema): 校验 filesystem/network/process 策略结构。",
      {"policy": "sandbox-policy JSON 字符串 (默认 {})"}),
