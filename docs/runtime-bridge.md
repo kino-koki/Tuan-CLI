@@ -186,3 +186,14 @@ VAE handler 的裸 Latent (引擎 `tuple(out)` 会崩)、浏览器校验的 `and
 短路返回 `[]`; 新增 `tests/test_v73_runtime_contracts.py` 7 项回归。
 **边界不变**: 裸 mypy 仍 62 项存量, final workflow 受 `workflow` scope
 限制待落地。详见 `CHANGELOG.md` v72/v73 条目。
+
+## v74 后续: 契约诚实与隐式条件收口
+
+同口径裸 `mypy tuan_cli` **62 → 44** (-18), 基线显式 `--update` 到 44,
+`mypy_gate.py --check` 0 新增, 全仓 ruff 0 错误。真 Bug:
+`CoCreate.confirm` 缺 artifact 守卫; 抽象基类 `SandboxProvider.run` 契约
+改 `str | list[str]`; `os_guard` 隐式条件与 CapEff 解析显式化; 一批混合值
+形状与 `no-any-return` 收窄; 5 项新回归。**云端 4 红根因已用 workflow
+差异核实**: 3 个 Python job 红在裸 mypy 步骤, Windows portable subset 缺
+`--basetemp`, 均随 final workflow 闭合。**边界不变**: 裸 mypy 仍 44 项存量,
+final workflow 受 `workflow` scope 限制待落地。详见 `CHANGELOG.md` v74 条目。

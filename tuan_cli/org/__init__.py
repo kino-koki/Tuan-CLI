@@ -109,7 +109,7 @@ class Organization:
             "org": self.governance.doctor(),
             "office": (self.office.doctor() if self.office else
                        {"available": _HAS_OFFICE, "reason": "office_regions 不可用或夹具未构造"}),
-            "office_cocreate": (OfficeCoCreate.__doc__.split("\n")[1].strip()
+            "office_cocreate": ((OfficeCoCreate.__doc__ or "").split("\n")[1].strip()
                                 if _HAS_OFFICE else "unavailable"),
             "adapters": (self.adapters.doctor() if self.adapters else
                          {"available": _HAS_ADAPTERS}),

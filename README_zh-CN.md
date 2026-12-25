@@ -546,3 +546,15 @@ v73 修三个既有测试从未覆盖的真崩溃/契约破裂: `TextLocator.sig
 62, 0 新增, 全仓 ruff 0 错误, 72 项相关 pytest 全绿。边界不变: 裸 mypy 仍有
 62 项存量, final workflow 受 `workflow` scope 限制待落地, 云端 Windows job
 具体报错受日志端点 403 限制拿不到, 不猜。
+
+**v74: 类型债 62 → 44, 修一个真 None 崩溃, 并用 workflow 差异核实云端 4 红根因。**
+`CoCreate.confirm` 在 artifact 行已删时不再 `None["path"]` 崩, 而是如实判红;
+`SandboxProvider.run` 抽象签名改成真实的 `str | list[str]` (6 个实现与底层
+`run_with_tree_kill` 本就如此); `os_guard` 的 `nums.index` 写出 flag 已蕴含的
+条件; `_resolve_output` 注解承认 `ToolContext | None`; 混合值 dict/list 与一批
+`no-any-return` 用局部注解写实。新增 5 项回归锁死因果。另**用两份 workflow
+的差异**核实云端 4 红都随 final workflow 闭合: 3 个 Python job 红在裸
+`python -m mypy tuan_cli` (44 项存量) 而 final 版是 `mypy_gate.py --check`;
+Windows portable subset 缺 `--basetemp`, final 版已补。边界不变: 裸 mypy 仍
+44 项存量, final workflow 受 `workflow` scope 限制待落地, 云端 job 逐行日志
+受 403 限制拿不到, 不猜。

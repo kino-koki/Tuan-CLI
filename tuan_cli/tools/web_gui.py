@@ -37,7 +37,7 @@ def _playwright_hint() -> str:
             "playwright install chromium)")
 
 
-def _resolve_output(ctx: ToolContext, output: str, default: str) -> Path:
+def _resolve_output(ctx: ToolContext | None, output: str, default: str) -> Path:
     out = Path(output).expanduser()
     if not out.is_absolute():
         ws = getattr(ctx, "workspace", None) or Path.cwd()

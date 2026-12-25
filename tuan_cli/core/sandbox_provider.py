@@ -104,7 +104,9 @@ class SandboxProvider(abc.ABC):
     description: str = ""
 
     @abc.abstractmethod
-    def run(self, command: list[str], workspace: str, *,
+    # v74: 6 个具体实现与底层 run_with_tree_kill 都接受 str|list[str],
+    # 抽象基类旧写法收成 list[str] 过窄 (box_selftest 传 str 被误报 arg-type)。
+    def run(self, command: str | list[str], workspace: str, *,
             profile: Optional[SandboxProfile] = None,
             env: Optional[dict[str, str]] = None,
             timeout: float = 120.0) -> SandboxResult: ...

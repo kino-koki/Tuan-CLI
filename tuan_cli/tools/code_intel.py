@@ -87,7 +87,8 @@ def _llm_call(model: str, prompt: str, system: str = "") -> str:
     with urllib.request.urlopen(req, timeout=120) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     try:
-        return data["choices"][0]["message"]["content"]
+        text: str = data["choices"][0]["message"]["content"]
+        return text
     except (KeyError, IndexError):
         return json.dumps(data, ensure_ascii=False)
 

@@ -365,7 +365,10 @@ def probe_capabilities(*, force: bool = False) -> KernelCapabilities:
         st = open("/proc/self/status", encoding="utf-8").read()
         c.seccomp_mode = int((re.search(r"^Seccomp:\s*(\d+)", st, re.M) or [0, 0])[1])
         c.no_new_privs = "NoNewPrivs:\t1" in st
-        c.cap_eff = (re.search(r"^CapEff:\s*([0-9a-fA-F]+)", st, re.M) or [0, ""])[1]
+        # v74: 旧写法把 Match 与 list 混在一个 `or` 里再取 [1], mypy 只能
+        # 推成 Any|object; 显式分支, 缺失时 "" 的语义不变。
+        m_cap = re.search(r"^CapEff:\s*([0-9a-fA-F]+)", st, re.M)
+        c.cap_eff = m_cap.group(1) if m_cap else ""
     except OSError:
         pass
     for p in ("/sys/kernel/security/lsm", "/proc/self/attr/current"):
@@ -465,8 +468,10 @@ def build_bpf(blocked: Iterable[int], *, arch_const: int = AUDIT_ARCH_X86_64,
     # 否则普通 fork 会被整类拒, 资源轴探针也会失效)。
     clonechk = bool(clone_flags_deny and clone_nr is not None
                     and clone_nr in nums)
-    s = nums.index(socket_nr) if argchk else -1
-    c = nums.index(clone_nr) if clonechk else -1
+    # v74: 显式写出 argchk/clonechk 已蕴含的条件, 便于类型检查理解;
+    # 语义逐字等价 (不满足条件时仍回落 -1)。
+    s = nums.index(socket_nr) if argchk and socket_nr is not None else -1
+    c = nums.index(clone_nr) if clonechk and clone_nr is not None else -1
     x32 = bool(x32_abi_deny)
     prog = [
         ins(_LD_W_ABS, 0, 0, _OFF_ARCH),

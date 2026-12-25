@@ -174,7 +174,9 @@ class HybridController:
             nh = getattr(self.agent, "hybrid", None)
             # 降级后按 text_only 重新判定当前任务，避免本轮仍按旧策略放行
             if nh is not None and nh is not self:
-                return nh.before_handle(text, rep)
+                # nh 是动态 getattr (Any), before_handle 契约是 bool。
+                delegated: bool = nh.before_handle(text, rep)
+                return delegated
         elif p.downgraded:
             self._event("downgrade", text=text[:120], reason=p.reason)
         return False

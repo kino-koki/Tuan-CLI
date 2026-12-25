@@ -81,12 +81,13 @@ class APIBackend(Backend):
         fn = self.handlers.get(key)
         if fn:
             try:
-                return fn(body or {})
+                out: dict[str, Any] = fn(body or {})
+                return out
             except Exception as exc:
                 return {"ok": False, "status": 500,
                         "error": "%s: %s" % (type(exc).__name__, exc)}
         if self.fallback:
-            r = self.fallback(method, path, body or {})
+            r: dict[str, Any] | None = self.fallback(method, path, body or {})
             if r is not None:
                 return r
         return {"ok": False, "status": 404, "error": "no route: %s %s" % key}

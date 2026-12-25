@@ -82,7 +82,8 @@ def doctor(bundle: dict[str, Any] | None = None) -> dict[str, Any]:
         "Landlock/Job Object 真调用只在子进程 preexec/assign 生效, 不锁主进程; "
         "MicroVM 未安装如实不可达; Office 区域定位、TeamGroup 改名、Orchestrator "
         "原 JSON 语义仍保留; 安全 backlog P0 三件事(默认出网/三平台基准/undo 口径)未改默认值")
-    return d
+    report: dict[str, Any] = d
+    return report
 
 
 __all__ = ["Backend", "BackendRegistry", "BackendResult", "Health", "POLICY_VERSION",

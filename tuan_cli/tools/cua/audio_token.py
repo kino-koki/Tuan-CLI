@@ -11,6 +11,8 @@ harness 侧提供的是对齐后的 token 流与 provider 载荷，不承诺模�
 """
 from __future__ import annotations
 
+from typing import Any
+
 import base64
 import json
 import math
@@ -120,7 +122,10 @@ class AudioVideoAligner:
 def unified_payload(seq: list[UnifiedToken], frames_b64: list[str] | None = None,
                     prompt: str = "") -> dict:
     """统一表征 → 模型可消费载荷（audio 摘要 + video parts + 文本）。"""
-    content = [{"type": "text", "text": prompt or "理解这段屏幕与语音"}]
+    # v74: content 的项值混合 str / dict, 旧推断 dict[str,str] 让第二个
+    # append (image_url 嵌套 dict) 报 dict-item; 写真实形状, 不改内容。
+    content: list[dict[str, Any]] = [
+        {"type": "text", "text": prompt or "理解这段屏幕与语音"}]
     n_a = sum(1 for u in seq if u.modality == "audio")
     n_v = sum(1 for u in seq if u.modality == "video")
     content.append({"type": "text", "text": json.dumps(

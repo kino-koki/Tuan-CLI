@@ -13,6 +13,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 契约诚实与隐式条件收口 (v74)
+
+同口径裸 `mypy tuan_cli` **62 → 44** (-18), 基线显式 `--update` 到 44,
+`mypy_gate` 0 新增, 全仓 ruff 0 错误。
+
+- **真 Bug**: `space/cocreate.CoCreate.confirm` 对 `db.one(artifact)` 的
+  返回值不做检查直接 `art["path"]` —— patch 处于 preview 但 artifact 被删 /
+  跨 space 时是真 `TypeError`。改为如实返回
+  `{"ok": False, "reason": "artifact not found for patch"}`。
+- **抽象基类契约说谎**: `core/sandbox_provider.SandboxProvider.run` 声明
+  `command: list[str]`, 但 6 个具体实现全是 `Any`, 底层
+  `run_with_tree_kill` 是 `str | list[str]` —— 改成真实联合类型,
+  `ecs/box_selftest` 传 str 的误报随之消失。
+- **隐式条件显式化**: `core/os_guard` 的 `nums.index(socket_nr)` 处把
+  `argchk` 已蕴含的 `socket_nr is not None` 写出来; `CapEff` 解析把
+  `Match` 与 `list` 混在 `or` 里再取 `[1]` 的写法拆成显式分支 (缺失时 ""
+  语义不变)。
+- **形状收窄**: `tools/web_gui._resolve_output` 注解改 `ToolContext | None`
+  (本就用 `getattr` 容忍 None); `cli/cmd_storage` 的 `st` 与
+  `tools/cua/audio_token` 的 `content` 显式 `dict[str, Any]` /
+  `list[dict[str, Any]]` 表达混合值; `org/__init__` 的 `__doc__` 收窄;
+  `office/room` / `backends/api` / `backends/__init__` / `code_intel` /
+  `cua/hybrid_runtime` 等一批 `no-any-return` 用局部注解写实契约。
+  `audio_token` 真跑确认 prompt 文本 / 统计文本 / 图片三项顺序内容不变。
+- **新增 `tests/test_v74_contract_honesty.py` 5 项回归**: confirm 缺
+  artifact 判红而非崩、patch 非 preview 仍判红、抽象 run 签名含
+  str|list、`_resolve_output(None)` 真跑、audio_token 三项顺序。
+
+**云端 4 红根因已用代码差异核实 (不再靠猜)**: 3 个 `Python x · pytest`
+job 内的 `Type check (mypy)` 步骤跑的是裸 `python -m mypy tuan_cli`
+(44 项存量必然红), final workflow 换成 `mypy_gate.py --check`; Windows
+portable subset 缺 `--basetemp`, final workflow 已补。两者都随 final
+workflow (受 `workflow` scope 限制) 一起闭合。
+
+**诚实边界不变**: 裸 `mypy tuan_cli` 仍有 **44 项**历史存量错误; final
+workflow 受 `workflow` scope 限制待落地, 云端 job 日志端点 403 拿不到逐行
+报错, 结论基于本地同口径复跑与 workflow 差异核实。
+
 ### 新增 · 形状谎言批修 (v72) + 3 个确凿真 Bug 收口 (v73)
 
 同口径裸 `mypy tuan_cli` **105 → 62** (-43), 基线显式 `--update` 到 62,

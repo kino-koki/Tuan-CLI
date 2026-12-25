@@ -53,11 +53,13 @@ class Room:
 
     # ---- 会话 / 消息 ------------------------------------------------------
     def parallel_sessions(self) -> list[dict[str, Any]]:
-        return self.vault.sessions()
+        rows: list[dict[str, Any]] = self.vault.sessions()
+        return rows
 
     def new_session(self, topic: str, doc_ids: Iterable[str] = (),
                     owner: str = "human") -> dict[str, Any]:
-        return self.vault.start_thread(topic, doc_ids, owner)
+        out: dict[str, Any] = self.vault.start_thread(topic, doc_ids, owner)
+        return out
 
     def post(self, sender: str, text: str, recipient: str = "*",
              priority: str = "normal", trace_id: str = "") -> dict[str, Any]:
@@ -75,7 +77,8 @@ class Room:
         return self.post(sender, text, recipient=target, priority="high", trace_id=trace_id)
 
     def inbox(self, member_id: str, since_seq: int = 0) -> list[dict[str, Any]]:
-        return self.space.proto.inbox(member_id, since_seq)
+        rows: list[dict[str, Any]] = self.space.proto.inbox(member_id, since_seq)
+        return rows
 
     # ---- 任务 ------------------------------------------------------------
     def open_run(self, goal: str, tasks: Iterable[dict[str, Any]],

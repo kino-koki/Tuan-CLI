@@ -295,8 +295,9 @@ def _cmd_storage_auto_clean(args: Any) -> int:
             enabled=(action == "on"),
             retention_days=getattr(args, "retention_days", None),
             max_mb=getattr(args, "max_mb", None))
-    st = {"action": action, "config": cfg,
-          "status": storage_paths.storage_status()}
+    # v74: 值混合 str / config dict / status dict, 显式写真实形状。
+    st: dict[str, Any] = {"action": action, "config": cfg,
+                          "status": storage_paths.storage_status()}
     if getattr(args, "json", False):
         _emit_json(st)
     else:
@@ -305,7 +306,8 @@ def _cmd_storage_auto_clean(args: Any) -> int:
                       f"自动清理: {'ON' if cfg['auto_clean'] else 'OFF'}")
         console.print(f"  保留 {cfg['retention_days']} 天 / 上限 {cfg['max_mb']} MB "
                       f"/ 启动后 24h 节流 / TUAN_AUTO_CLEAN=0 可一次性关闭")
-        _print_storage_status(st["status"])
+        status: dict[str, Any] = st["status"]
+        _print_storage_status(status)
     return 0
 
 

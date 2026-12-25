@@ -127,6 +127,10 @@ class CoCreate:
             return {"ok": False, "reason": "patch not in preview"}
         art = self.db.one("SELECT * FROM artifact WHERE space_id=? AND id=?",
                           (self.sid, p["artifact_id"]))
+        # v74: patch 存在但 artifact 已被删/跨 space 时, art 为 None,
+        # 下面 art["path"] 会真 TypeError; 如实判红而不是崩。
+        if not art:
+            return {"ok": False, "reason": "artifact not found for patch"}
         new = self.put_artifact(self.db.uid("art-"), art["path"], p["merged"], art["kind"])
         with self.db.tx():
             self.db.c.execute("UPDATE patch SET state='applied' WHERE id=?", (patch_id,))
