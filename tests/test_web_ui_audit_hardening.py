@@ -157,3 +157,80 @@ class TestCuaFab:
             assert 'id="tuanCuaFabText"' in html, name
             assert 'id="tuanCuaFabStop"' in html, name
             assert "取消当前后台任务" in html, name
+
+
+class TestUiRefinement:
+    """完善轮：中央信息密度 / 专注审阅 / 响应式 / 菜单指示 / 可访问性。"""
+
+    def test_central_info_cards(self):
+        for token in ('id="heroBrief"', 'id="hbPosture"', 'id="hbPending"',
+                      'id="hbUnready"', 'id="hbSessions"', 'id="hbBench"'):
+            assert token in H, token
+        assert H.count('class="hb-card') == 3
+
+    def test_info_cards_read_from_status_center(self):
+        js = _js()
+        for token in ("txt('#scApN'", "txt('#scUrN'", "txt('#recentSess'",
+                      "txt('#ecsBench'", "txt('#secPosture'"):
+            assert token in js, token
+        assert "function syncBrief()" in js
+
+    def test_review_mode(self):
+        assert 'id="reviewMode"' in H
+        assert "body.review-mode .center" in _css()
+        assert "body.review-mode .dock" in _css()
+        assert "exitReview()" in _js()
+        assert "classList.toggle('review-mode')" in _js()
+
+    def test_review_mode_no_topbar_overflow(self):
+        assert "body.review-mode .topbar{gap:var(--sp-1);padding:0 var(--sp-2);overflow:hidden}" in _css()
+
+    def test_mode_button_text_sync(self):
+        assert "function syncMode()" in _js()
+        assert "set('#wideDiff'" in _js()
+        assert "set('#reviewMode'" in _js()
+
+    def test_menu_current_panel_indicator(self):
+        assert "function syncMenu()" in _js()
+        assert "#dtabMenu button.active" in _css()
+        assert "#dtabMore.on" in _css()
+        assert "b.dataset.panel=t.dataset.panel" in _js()
+
+    def test_observer_is_loop_safe(self):
+        """所有 DOM 回写都带等值 guard，观察器有自锁。"""
+        js = _js()
+        assert "var locked=false;" in js
+        assert "if(e&&e.textContent!==v)e.textContent=v" in js
+        assert "more.textContent=" not in js and "w.textContent=" not in js
+
+    def test_responsive_staircase(self):
+        css = _css()
+        for bp in ("@media (max-width:1100px)", "@media (max-width:900px)",
+                   "@media (max-width:640px)", "@media (max-width:420px)"):
+            assert bp in css, bp
+        assert "function adapt()" in _js()
+        assert "window.addEventListener('resize',function(){adapt()})" in _js()
+
+    def test_narrow_dock_left_to_main_drawer(self):
+        css = _css()
+        assert "窄屏 dock 由主脚本的固定抽屉接管" in css
+        assert "body.dock-wide .dock,body.review-mode .dock{" not in css
+
+    def test_narrow_diff_wraps_instead_of_clipping(self):
+        assert "body:not(.dock-wide):not(.review-mode) .diff-line" in _css()
+        assert "overflow-wrap:anywhere" in _css()
+
+    def test_focus_visible_and_status_source_footnote(self):
+        assert ":where(.sc-chip,.dtab,.btn,.mini" in _css()
+        assert 'class="sc-src"' in H
+        assert "#scList.open + .sc-src" in _css()
+
+    def test_escape_keys(self):
+        js = _js()
+        assert "menu.classList.remove('open')" in js
+        assert "exitReview();e.preventDefault()" in js
+
+    def test_cua_progress_unknown_fallback(self):
+        for html, name in ((H, "desktop"), (P, "phone")):
+            assert "进度未知" in html, name
+            assert "不把缺失伪装成 0%" in html, name

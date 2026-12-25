@@ -207,11 +207,13 @@ CUA_PANEL_HTML = r"""
     var busy=!!(s.available&&s.busy&&!s.stopped);
     fab.classList.toggle('busy',busy);
     var task=s.task||s.command||s.action||'当前任务';
+    /* 后端没给 step/total/progress 时如实写「进度未知」, 不把缺失伪装成 0% */
     var step=(s.step!=null&&s.total!=null)?(' · '+s.step+'/'+s.total):
-             (s.progress!=null?(' · '+s.progress+'%'):'');
+             (s.progress!=null?(' · '+s.progress+'%'):' · 进度未知');
     if(ft)ft.textContent=busy?('后台操作 · '+task+step):('后台操作 · '+txt);
     fab.title=busy?('运行中：'+task+step+'；点「急停」可取消，点胶囊看详情')
                   :('后台可视操作 · '+txt+'（无运行中任务）');
+    if(ft)ft.title=busy?(task+step+' · 点「急停」取消'):('后台可视操作 · '+txt);
     if(st){st.style.display=busy?'inline-flex':'none';
       st.title=busy?('取消当前后台任务：'+task):'当前无运行中任务'}
   }
