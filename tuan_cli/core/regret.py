@@ -65,7 +65,7 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
     (r"\b(?:pnpm|yarn|uv|poetry|bundle)\s+publish\b|\bgem\s+push\b",
      "已发布制品不可撤回; 只能发新版本并标记旧版 yanked/deprecated"),
     # P0-34: registry 元数据变更 / 撤回发布同样是远端不可撤回副作用。
-    (r"\bnpm\s+(?:dist-tag|deprecate|unpublish|access|owner)\b",
+    (r"\bnpm\s+(?:dist-tag|deprecate|unpublish|access|owner|star|unstar)\b",
      "远端 registry 元数据/发布状态已变更; 需联系 registry 或发新版本覆盖"),
     (r"\bhelm\s+(?:uninstall|delete|rollback)\b",
      "集群 release 已变更; 用反向 helm 操作补偿, 本机回滚覆盖不到"),
@@ -80,6 +80,12 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
     (r"\b(?:gsutil|docker|podman|helm|firebase|netlify|heroku|poetry|cargo|vercel)\s+"
      r"(?:[^\n;|&]*?\s)?(?:push|publish|deploy|upgrade|upload|rm|cp)\b",
      "远端制品/资源变更已生效; 按对应 CLI 生成反向脚本, 本机回滚覆盖不到"),
+    # P0-116/117: 平台 CLI 的 destroy/delete/:deploy 形态。已有那组规则
+    # 只认空白分隔的 push/publish/deploy/rm/cp, `heroku apps:destroy`、
+    # `netlify sites:delete`、`firebase hosting:channel:deploy` 全漏标。
+    (r"\b(?:heroku|doctl|netlify|firebase|vercel|render|railway|fly|wrangler)\b"
+     r"[^\n;|&]*?(?:destroy|delete|remove|deploy)\b",
+     "远端资源/部署已变更或销毁; 需登录控制台重建或回滚, /undo 不覆盖远端状态"),
     (r"\bvercel\s+(?:--prod|--yes)\b",
      "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\b(?:scp|rsync|ssh|ftp|sftp)\b", "远端已写入; 需登录远端手动还原"),

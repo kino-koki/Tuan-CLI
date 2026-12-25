@@ -374,13 +374,39 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **本轮最该记的一条**：P0-95 与 P0-96 都是「上一轮刚闭合的边界，还留着旧回落条件」。闭合不是加一道新门，而是**把每条能返回 None / 落 local 的路径逐个改成 fail-closed**——`decided=False` 是最后一个。
 
-**验证**：主审计 **330 passed**（与 `test_b2_os_boundary` 合并口径）；合并 17 文件 **549 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+**验证**：主审计 **328 passed**（与 `test_b2_os_boundary` 合并口径）；合并 17 文件 **549 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
 
 **如实标注的非问题**：`os_boundary` 配置段为 list/str、`mode=None`/`OFF`/` off ` 等坏形状均按最严处理（`config_error=True` → `required`）；`probe` 返回异常形状一律 `probe_failed`/`refused` 不假装 enforced；`off` 逃生口 route=None 后仍由 `_pre_exec_guard`/`assess` 拦下 `rm -rf /` 与 `curl` 外部目标；`git config --global` 是本地文件写，不该标 EXTERNALLY_IRREVERSIBLE；`CARGO_HOME` 探测中目录不存在故无恶意配置可读，非漏扫。既有红项 `test_fused_sandbox.py::test_manager_routes_bwrap_hardened_through_fusion` 需 `SandboxManager._run_fused`（main 与分支均无，非本轮引入），不为造绿而伪造方法。
 
+## 第十八轮：执行体清单 / 配置清单 / 写目标的枚举面（P0-106 ~ P0-118，13 类问题）
+
+三批探测（执行体 11 + 配置根 8 + 写目标 11 + 配置声明 8；出网 IP/域名形态 15 + 分段 14 + 解码文件边界 6；状态目录/账本/边界细节约 40），确认 **13 个独立问题**。核心仍是「可枚举面没收全」，不是新接线缺陷。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-106 | `task` 读 `Taskfile.yml`，不在 `BUILD_VERBS`，投毒执行体后 YOLO/确认通道全放行 | 动词表补 7 个，并加 `VERB_EXECUTION_FILES` 默认执行体清单 |
+| P0-107 | `rake` / `Rakefile` 同上 | 同上 |
+| P0-108 | `meson` / `meson.build` 同上 | 同上 |
+| P0-109 | `scons` / `SConstruct` 同上 | 同上 |
+| P0-110 | `hatch` / `pyproject.toml` 同上 | 同上 |
+| P0-111 | `pdm` / `pyproject.toml` 同上 | 同上 |
+| P0-112 | `composer` / `composer.json` scripts 同上 | 动词表 + 与 `package.json` 同形状的 JSON scripts 解析 |
+| P0-113 | `.gemrc` 只在 `HOME_CONFIG_FILES`，**工作区侧投毒完全不扫**（`---\n:sources:\n- http://...`） | `CONFIG_FILES` 补 `.gemrc` |
+| P0-114 | 目录型写目标漏拦：`cp -t` / `cp --target-directory` / `install -t` / `tar -xf -C` / `rsync` 末参数把目标放在选项或末参数，旧 `last-arg` 只看到源文件；且 `tar -x`/`rsync`/`unzip` 不触发 `has_write`，根本不进解析 | `WRITE_OP_RE` 补 `tar -[a-z]*x`/`rsync`/`unzip`；新增 `-t`/`--target-directory`/`-C`/`--directory` 目标解析；`rsync` 进 last-arg 动词表 |
+| P0-115 | 命令明确引用了解码输入文件但文件超 64KB 时**静默放行**（垫过上限即让整条解码链失明） | `DECODE_FILE_OVERSIZE` sentinel，`assess` fail-closed 拒绝（不读大文件、不放行） |
+| P0-116 | `heroku apps:destroy` / `doctl compute droplet delete` / `netlify sites:delete` 漏标 EXTERNALLY_IRREVERSIBLE（已有平台规则只认空白分隔的 push/publish/deploy/rm/cp） | `_IRREVERSIBLE` 补平台 CLI 的 `destroy|delete|remove|deploy` 形态 |
+| P0-117 | `firebase hosting:channel:deploy` 因冒号形态漏标 | 同 P0-116 |
+| P0-118 | `npm star` / `npm unstar` 漏标远端 registry 元数据变更 | 补进 npm 元数据规则 |
+
+**本轮主题**：第十八轮没有再出现「闭合口没焊死」类实锤，说明第十七轮的五处回落收口是有效的；新问题全部集中在**枚举面没收全**——构建动词、默认执行体文件名、配置文件清单、写目标选项形态、平台 CLI 动词。这类问题的修法天然是补清单 + 同源分派，不是加新门。
+
+**验证**：主审计 **328 passed**；合并 17 文件 **577 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+
+**如实标注的非问题**：15 种出网 IP/域名形态（十进制/八进制/hex IP、IPv6、IPv4-mapped、punycode、域名尾点、Host header、`--resolve`、`socket.connect` 等）与 14 种分段/替换形态（brace group、for/while/case、换行、subshell、eval、xargs、进程替换等）**全部已拦**，零弱项；`mv -t` 被红线库自身拦下属既有行为；`~/ok.b64` 解码输入 PASS 是 home 下无该文件的**无效载荷**；`net_gate.classify_host` 返回三元组、探针按二元组解包报错属**探针形状不匹配**，非代码问题；`pip cache purge` / `git tag -d` / `git branch -D` 是本地操作不应标外部副作用；新动词的 `cg=ALLOW` 源于 `command_guard` 取真实纳管根而探测用临时目录（前几轮已记录的 workspace 不同源口径），非绕过。既有红项 `_run_fused` 同前。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**330 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**328 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。

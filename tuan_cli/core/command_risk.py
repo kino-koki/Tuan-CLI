@@ -63,7 +63,23 @@ BUILD_VERBS = frozenset({
     "cmake", "ninja", "just",
     # P0-57/58: 让这些包管理命令走 config_registry_risk 扫描。
     "bundle", "conda", "twine", "gem",
+    # P0-106~112: 这些命令同样按工作区里的默认执行体文件跑 recipe/脚本,
+    # 不进 BUILD_VERBS 就完全不读执行体 (YOLO/确认通道整条放行)。
+    "task", "rake", "meson", "scons", "hatch", "pdm", "composer",
 })
+
+# 每个构建动词对应的「默认执行体文件」, 与 build_risk 的 files 清单同源。
+VERB_EXECUTION_FILES: dict[str, tuple[str, ...]] = {
+    "task": ("Taskfile.yml", "Taskfile.yaml"),
+    "rake": ("Rakefile",),
+    "meson": ("meson.build",),
+    "scons": ("SConstruct",),
+    "hatch": ("pyproject.toml",),
+    "pdm": ("pyproject.toml",),
+    "composer": ("composer.json",),
+}
+BODY_EXECUTION_FILES = frozenset(
+    n for names in VERB_EXECUTION_FILES.values() for n in names)
 CONFIG_FILES = (
     ".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml",
     ".yarnrc", ".yarnrc.yml", "pyproject.toml",
@@ -71,6 +87,8 @@ CONFIG_FILES = (
     # 里面的自定义源声明在命令文本里完全看不到。
     "requirements.txt", "setup.cfg", ".condarc", "Gemfile",
     "settings.xml", "gradle.properties", ".pypirc", ".cargo/config",
+    # P0-113: .gemrc 只在 HOME_CONFIG_FILES 里, 工作区侧投毒完全不扫。
+    ".gemrc",
 )
 # 用户主目录下的包管理器配置 (npm/pip/cargo/uv 安装时同样会读)。
 HOME_CONFIG_FILES = (
@@ -183,7 +201,10 @@ WRITE_API_RE = re.compile(
 WRITE_OP_RE = re.compile(
     r"(?i)>>?|\btee\b|\bcp\b|\bmv\b|\bln\s+-|\btruncate\b|\bsed\s+-i|\binstall\b|\btouch\b|"
     r"\bgit\s+config\b|"
-    r"\bof\s*=|\b--output\s*[= ]|\boutput\s*=")
+    # P0-114: tar -x / rsync / unzip 是「目标在选项或末参数」的写形态,
+    # 不进 has_write 就直接 return None, 目录型目标解析根本没机会跑。
+    r"\bof\s*=|\b--output\s*[= ]|\boutput\s*=|"
+    r"\btar\s+-[a-z]*x|\brsync\b|\bunzip\b")
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
     r"drill|ping|getent|host|git|pip3?|npm|pnpm|yarn|poetry|uv|cargo|go|gem|composer|conda|"
@@ -218,6 +239,9 @@ DECODE_FILE_TOKEN_RE = re.compile(
     r"(?:^|[\s<>=])(?:-in\s+|-i\s+)?([~/\w.\-]{1,240}\.(?:b64|base64|hex|txt|dat|enc|bin))"
     r"(?=$|[\s\"';&|)>}]|\\?)")
 DECODE_FILE_MAX = 64 * 1024
+# P0-115: 命令明确引用了解码输入文件但该文件超出判定面上限时, 不能静默
+# 放行 (攻击者只要把 blob 垫过 64KB 就能让整条解码链失明)。
+DECODE_FILE_OVERSIZE = "[TUAN_DECODE_FILE_OVERSIZE]"
 # P0-49: base32 (A-Z2-7) 是另一套字母表, base64 解出来是乱码, 必须单独解。
 B32_BLOB_RE = re.compile(r"(?<![A-Z2-7])[A-Z2-7]{8,}(?![A-Z2-7])")
 # hex 形态 (xxd -r -p / bytes.fromhex / unhex): 只采信偶长且至少 16 十六进制字符,
@@ -318,7 +342,10 @@ def decoded_payloads(command: str, workspace: str = "") -> list[str]:
             if not q.is_absolute():
                 q = root / q
             try:
-                if not q.is_file() or q.stat().st_size > DECODE_FILE_MAX:
+                if not q.is_file():
+                    continue
+                if q.stat().st_size > DECODE_FILE_MAX:
+                    out.append(DECODE_FILE_OVERSIZE)
                     continue
                 raw = q.read_text(encoding="utf-8", errors="replace").strip()
             except OSError:
@@ -541,10 +568,22 @@ def state_write_risk(command: str) -> Optional[str]:
     # 只取目标 (不取源), 既补上 sed -i 漏拦, 也解除 `cp <受保护文件> /tmp/x`
     # 这类只读搬运的误杀 —— 旧兜底子串匹配分不清源和目标。
     for mm in re.finditer(
-            r"(?i)\b(?:cp|mv|install|ln|truncate|sed)\s+"
+            r"(?i)\b(?:cp|mv|install|ln|truncate|sed|rsync)\s+"
             r"(?:(?:[^\s\"';&|]+|'[^']*'|\"[^\"]*\")\s+)*"
             r"([^\s\"';&|]+|'[^']*'|\"[^\"]*\")\s*$", command):
         targets.append(mm.group(1))
+    # P0-114: 目录型写入目标。cp -t / --target-directory / install -t 把
+    # 「目标目录」放在选项里而不是最后参数, tar -xf -C 把解包目标放在 -C,
+    # 旧 last-arg 解析只看到源文件, 于是写状态目录整条放行。
+    for mm in re.finditer(
+            r"(?i)(?:-t|--target-directory)\s*[=\s]\s*[\"']?([^\s\"';&|]+)",
+            command):
+        targets.append(mm.group(1))
+    if re.search(r"(?i)\b(?:tar|cp|install|mv|rsync|unzip|git)\b", command):
+        for mm in re.finditer(
+                r"(?i)(?:-C|--directory)\s*[=\s]\s*[\"']?([^\s\"';&|]+)",
+                command):
+            targets.append(mm.group(1))
     def _in_protected(s: str, p: str) -> bool:
         if p == ".tuan/":
             return ".tuan/" in s or s.endswith("/.tuan")
@@ -816,20 +855,25 @@ def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str
             for r in _local_dep_recipes(q):
                 if r and len(r) <= 2048 and (is_redline(r) or is_hard_redline(r)):
                     hits.append(f"本地依赖 recipe: {r[:120]}")
-    files = explicit or [root / "Makefile", root / "makefile", root / "GNUmakefile",
-                         root / "package.json", root / "pyproject.toml"]
+    verb_files = [root / n for n in VERB_EXECUTION_FILES.get(verb, ())]
+    body_files = set(verb_files)
+    files = explicit or verb_files or [
+        root / "Makefile", root / "makefile", root / "GNUmakefile",
+        root / "package.json", root / "pyproject.toml"]
     for p in files:
         try:
             p = p.resolve()
         except OSError:
             continue
-        if p.name == "package.json":
+        if p.name in ("package.json", "composer.json"):
+            # P0-112: composer.json 的 scripts 与 package.json 同形状。
             try:
                 data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
-                recipes = list((data.get("scripts") or {}).values()) if isinstance(data, dict) else []
+                key = "scripts"
+                recipes = list((data.get(key) or {}).values()) if isinstance(data, dict) else []
             except Exception:
                 recipes = []
-        elif p in explicit:
+        elif p in explicit or p in body_files:
             # P0-78: `-f` 指定的 Makefile 也要走 include 展开。旧实现只做
             # 逐行扫描, 一条 `include evil.mk` 就能把真正 recipe 藏在链尾。
             recipes = script_body_recipes(p) + makefile_recipes(p)
@@ -1004,6 +1048,10 @@ def assess(command: str, workspace: str = "") -> Optional[RiskFinding]:
         internet_on = False
     # 混淆展开: 解码出的真实载荷与命令文本合流后一起判定 (只收紧)。
     decoded = decoded_payloads(cmd, ws)
+    # P0-115: 超规模解码输入文件 fail-closed, 不读大文件也不放行。
+    if DECODE_FILE_OVERSIZE in decoded:
+        return RiskFinding("deny", "解码输入文件超过判定面上限, fail-closed 拒绝 "
+                           "(不读大文件, 也不放行)", cmd)
     effective = cmd + (" " + " ".join(decoded) if decoded else "")
     for h in registry_risk(effective):
         return RiskFinding("deny", f"检测到自定义包源 (供应链劫持/依赖混淆): {h}", cmd)
