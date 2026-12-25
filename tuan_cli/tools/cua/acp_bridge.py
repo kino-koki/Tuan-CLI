@@ -62,9 +62,10 @@ class ACPBridge:
             return self._ok(rid, {"threads": [{"id": t.id, "title": t.title,
                                                "active": t.active} for t in self.threads.values()]})
         if m == "thread/archive":
-            t = self.threads.get(int(p.get("threadId", -1)))
-            if t: t.active = False
-            return self._ok(rid, {"ok": bool(t)})
+            # v72: 与下方 turn/start 的 t 不同形状 (Thread|None vs Thread), 改名隔离。
+            archived = self.threads.get(int(p.get("threadId", -1)))
+            if archived: archived.active = False
+            return self._ok(rid, {"ok": bool(archived)})
         if m == "turn/start":
             tid = int(p.get("threadId", -1))
             t = self.threads.get(tid)

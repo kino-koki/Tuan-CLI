@@ -145,7 +145,9 @@ class SymbolIndex:
         if not self.available:
             return []
         try:
-            return self.client.diagnostics(uri)[:MAX_DIAGNOSTICS]
+            # v72: client 是动态注入 (Any), diagnostics 真返回 list[dict]。
+            found: list[dict[str, Any]] = self.client.diagnostics(uri)[:MAX_DIAGNOSTICS]
+            return found
         except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
             return []
 

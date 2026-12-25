@@ -195,7 +195,8 @@ class LspClient:
                     break
                 self._drain_notifications(msg)
                 if msg.get("id") == rid:
-                    return msg
+                    reply: dict[str, Any] | None = msg
+                    return reply
         except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
             self.failed += 1
             log.debug("LspClient.request(%s): 失败已收敛: %s", method,

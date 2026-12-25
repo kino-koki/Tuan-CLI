@@ -982,7 +982,8 @@ def _default_fetcher(url: str) -> Optional[bytes]:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": f"tuan-cli/{__version__}"})
         with urllib.request.urlopen(req, timeout=60) as resp:
-            return resp.read(MAX_ARCHIVE_BYTES + 1)
+            blob: bytes = resp.read(MAX_ARCHIVE_BYTES + 1)
+            return blob
     except (OSError, ValueError, TypeError) as exc:
         log.debug("MarketplaceClient: HTTPS 读取失败已降级: %s", type(exc).__name__)
         return None

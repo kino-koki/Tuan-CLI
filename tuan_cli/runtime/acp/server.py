@@ -140,7 +140,9 @@ class AcpServer(AcpConn):
                                  method: str) -> dict[str, Any]:
         """等客户端回执, 带墙钟上限; 超时显式通知客户端取消并抛错。"""
         try:
-            return await asyncio.wait_for(fut, self._rpc_timeout)
+            # v72: 方法契约是 dict[str, Any] (超时走 except 抛错, 不返回 None)。
+            out: dict[str, Any] = await asyncio.wait_for(fut, self._rpc_timeout)
+            return out
         except asyncio.TimeoutError as exc:
             self._rpc_timeouts += 1
             try:

@@ -30,13 +30,28 @@ from __future__ import annotations
 import json
 import re
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, Sequence, TypedDict
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
 
+class LangSpec(TypedDict, total=False):
+    """一种 Agent 文件格式的目录项 (字段可选, 但值类型固定)。
+
+    v72: 旧写法由 mypy 推成 dict[str, Sequence[str]] 混合, ``lang["id"]``
+    变成 Sequence[str] 而 ``_classify`` 声明返回 str —— 3 项 return-value
+    幻影报错 + 185 行 Collection[object] 不可索引。
+    """
+    id: str
+    aliases: Sequence[str]
+    extensions: Sequence[str]
+    filenames: Sequence[str]
+    filenamePatterns: Sequence[str]
+    scope: str
+
+
 # 参考 package.json contributes.languages (4 种 Agent 文件格式)
-_LANGUAGES = [
+_LANGUAGES: list[LangSpec] = [
     {"id": "prompt", "aliases": ["Prompt", "prompt"], "extensions": [".prompt.md"],
      "scope": "text.html.markdown.prompt"},
     {"id": "instructions", "aliases": ["Instructions", "instructions"],

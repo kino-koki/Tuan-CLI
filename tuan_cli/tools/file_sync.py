@@ -119,7 +119,9 @@ def compare_directories(dir_a: str, dir_b: str) -> str:
     only_b = sorted(set(b_files) - set(a_files))
     changed = sorted(set(a_files) & set(b_files))
 
-    result = {
+    # v72: result 的值混合 str/int/list, 旧推断 dict[str, object] 让
+    # result["changed"].append / len(...) 全部误报; 显式写真实契约。
+    result: dict[str, Any] = {
         "dir_a": str(a),
         "dir_b": str(b),
         "only_in_a": [str(x) for x in only_a],

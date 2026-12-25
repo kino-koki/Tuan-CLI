@@ -168,8 +168,10 @@ class TextLocator:
     def signature(self) -> str:
         """视图内容指纹：用于证明 prompt 注入与编号解析用的是同一快照。"""
         import hashlib
+        # v73: TextLocator 只有 self.observation, 旧写法 self.nodes 会
+        # AttributeError; 与 TextualObservation.signature() 用同一真值源。
         raw = "\n".join(f"{n.index}|{n.label}|{n.kind}|{n.center}|{n.source}"
-                        for n in self.nodes).encode("utf-8", "replace")
+                        for n in self.observation.nodes).encode("utf-8", "replace")
         return hashlib.blake2b(raw, digest_size=8).hexdigest()
 
     def render(self) -> str: return self.observation.render()

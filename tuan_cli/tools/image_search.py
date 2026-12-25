@@ -33,7 +33,8 @@ def _fetch(url: str, timeout: int = 15) -> bytes:
         "Accept": "application/json, text/plain, */*",
     })
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+        blob: bytes = resp.read()
+        return blob
 
 
 def search_images(query: str, limit: int = 5) -> str:

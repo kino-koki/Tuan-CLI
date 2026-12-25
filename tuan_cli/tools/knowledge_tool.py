@@ -32,7 +32,8 @@ class KnowledgePlugin(Plugin):
     provides = []  # 无对外服务; 修复 __init__ 覆盖基类后 provides 缺失导致拓扑排序失败
 
     def __init__(self) -> None:
-        self._kb = None  # 延迟创建，避免导入依赖
+        # v72: 延迟注入的 KnowledgeBase 实例 (Any: 避免导入期依赖), 不是恒为 None。
+        self._kb: Any = None  # 延迟创建，避免导入依赖
 
     def _get_kb(self):
         if self._kb is None:
@@ -140,7 +141,8 @@ class KnowledgePlugin(Plugin):
 
     def _kb_context(self, ctx: ToolContext, query: str = "", top_k: Any = "5", **kw) -> str:
         try:
-            return self._get_kb().augment(query, top_k=int(top_k or 5))
+            out: str = self._get_kb().augment(query, top_k=int(top_k or 5))
+            return out
         except Exception as e:  # noqa: BLE001
             return f"错误：{type(e).__name__}: {e}"
 

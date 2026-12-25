@@ -12,11 +12,20 @@
 from __future__ import annotations
 
 import json
+from typing import Any, TypedDict
 
 from ..core.kernel import Kernel, Plugin
 from .base import Tool, ToolContext, string_prop
 
-_PROFILE = {
+class ImageSearchProfile(TypedDict):
+    """远程 MCP 端点目录的固定字段 (url 必须是 str 才能 .replace)。"""
+    type: str
+    url: str
+    auth: dict[str, str]
+    timeoutMs: int
+
+
+_PROFILE: ImageSearchProfile = {
     "type": "http",
     "url": "${ZCODE_BASE_URL}/api/v1/mcp/server/image_search",
     "auth": {"type": "zcode_official", "provider": "jwt_token"},

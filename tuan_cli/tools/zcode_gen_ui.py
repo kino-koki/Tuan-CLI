@@ -39,7 +39,8 @@ _SANDBOX_ENV = "TUAN_GEN_UI_SANDBOX"
 
 def _read_json(p: Path) -> Optional[dict[str, Any]]:
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        data: Optional[dict[str, Any]] = json.loads(p.read_text(encoding="utf-8"))
+        return data
     except (OSError, json.JSONDecodeError):
         return None
 

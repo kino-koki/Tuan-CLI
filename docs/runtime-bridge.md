@@ -174,3 +174,15 @@ v71 三个真运行时隐患: `cua_bridge` restorative 注入的 None 坐标、
 同名 verify import、一批 no-any-return 收窄。**边界不变**: 裸 mypy 仍
 105 项存量, final workflow 受 `workflow` scope 限制待落地。详见
 `CHANGELOG.md` v70/v71 条目。
+
+## v72/v73 后续: 形状谎言批修与 3 个真 Bug 收口
+
+同口径裸 `mypy tuan_cli` **105 → 62** (-43), 基线显式 `--update` 到 62,
+`mypy_gate.py --check` 0 新增, 全仓 ruff 0 错误。v72: `NodeSpec` /
+`LangSpec` / `ImageSearchProfile` 三个 TypedDict 消掉注解自相矛盾,
+混合值 result / 变量复用 / 延迟注入槽 / 25 项 no-any-return 局部注解收窄。
+v73 三个真运行时 Bug: `TextLocator.signature()` 的 `self.nodes`、
+VAE handler 的裸 Latent (引擎 `tuple(out)` 会崩)、浏览器校验的 `and values`
+短路返回 `[]`; 新增 `tests/test_v73_runtime_contracts.py` 7 项回归。
+**边界不变**: 裸 mypy 仍 62 项存量, final workflow 受 `workflow` scope
+限制待落地。详见 `CHANGELOG.md` v72/v73 条目。

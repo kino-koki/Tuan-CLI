@@ -63,7 +63,8 @@ def _load() -> Optional[dict[str, Any]]:
     if not p:
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        data: dict[str, Any] | None = json.loads(p.read_text(encoding="utf-8"))
+        return data
     except (OSError, json.JSONDecodeError):
         return None
 

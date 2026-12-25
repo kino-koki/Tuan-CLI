@@ -241,7 +241,8 @@ def _ast_children(node: ast.AST, depth: int, max_depth: int) -> list:
         return []
     children = []
     for child in ast.iter_child_nodes(node):
-        d = {"type": type(child).__name__}
+        # v72: d 的值混合 str / list[dict], 显式写真实形状。
+        d: dict[str, Any] = {"type": type(child).__name__}
         if isinstance(child, ast.Name):
             d["name"] = child.id
         elif isinstance(child, ast.FunctionDef):

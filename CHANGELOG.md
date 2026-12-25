@@ -13,6 +13,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 形状谎言批修 (v72) + 3 个确凿真 Bug 收口 (v73)
+
+同口径裸 `mypy tuan_cli` **105 → 62** (-43), 基线显式 `--update` 到 62,
+`mypy_gate` 0 新增, 全仓 ruff 0 错误。不靠 `# type: ignore` 铺, 全部是把
+真实形状写进契约 + 真 bug 修复。
+
+**v72 · TypedDict 化「注解说谎」**:
+- `tools/orchestrate_tool._parse_nodes` 声明 `list[dict[str, str]]`, 实际写入
+  `"deps": [str(d) for d in deps]` —— 注解与代码自相矛盾, 使
+  `orch.plan(gid, dag)` 被推成 `list[tuple[str, str]]` 误报。改为
+  `NodeSpec(TypedDict)` 明确 `deps: list[str]`。
+- `tools/prompt_formats._LANGUAGES` 改 `LangSpec(TypedDict)` (id 是 str),
+  消掉 `_classify` 的 3 项 return-value 幻影报错;
+  `tools/zcode_image_search._PROFILE` 改 `ImageSearchProfile(TypedDict)` (url
+  是 str 才能 `.replace`); `file_sync` / `coze_mcp_config` 的 result 改
+  `dict[str, Any]` 表达混合值真形状。
+- **形状谎言/变量复用**批修: `cua/acp_bridge` 的 `t` (Thread vs Thread|None)、
+  `cua/skydive_benchmark` 的 `d` (dict vs Dim)、`coze_mcp_config` 与
+  `code_analysis` 的混合值 dict、`visualize` 的 float 累加器、
+  `knowledge_tool._kb` / `space/team._ECS` 的延迟注入槽显式 `Any`、
+  `cua/adaptive._reject(frames: Optional[list])` 默认值本就是 None。
+- **25 项 `no-any-return` 收窄**: `json.loads` / `resp.read()` / `db.all` /
+  `asyncio.wait_for` / 动态注入对象等一律用局部变量注解写实声明契约, 其中
+  `strongbox` 链尾 hash 非字符串按 "corrupt" 处理 (v71 已做), 不放宽判据。
+
+**v73 · 3 个确凿真运行时 Bug**:
+- `cua/text_observation.TextLocator.signature()` 引用不存在的 `self.nodes`
+  (类里只有 `self.observation`) → 任何调用必 AttributeError。既有测试只覆盖
+  `TextualObservation.signature()`, 没覆盖这里; 改用 `self.observation.nodes`,
+  与编号视图同一真值源。
+- `mediaengine/nodes_ext` 的 `vae_encode` / `vae_encode_for_inpaint` 两个
+  handler 写成 `lambda r, c: (Latent(...))` —— 括号只是分组, 返回**裸 Latent**
+  而非 tuple; 引擎 `engine.py:299` 做 `tuple(out)` 会抛 TypeError 让整个 job
+  失败。补逗号成 `(Latent(...),)`, 与 `outputs=("LATENT",)` 对齐。
+- `tools/coze_browser` 的 `is_semantic_action` (select) 与
+  `is_visual_action` (keypress) 用 `and values` / `and keys` 短路, 空 list 时
+  **返回 `[]` 本身**而非 False, 让声明为 bool 的校验函数返回 list。改
+  `bool(values)` / `bool(keys)`, 短路语义不变契约诚实。
+- 新增 `tests/test_v73_runtime_contracts.py` 7 项回归: TextLocator.signature
+  不抛且与 TextualObservation 同指纹、两个 VAE handler 真跑返回单元素 tuple、
+  4 个浏览器校验分支空/非空时严格 `is False/True`。真跑 72 项相关 pytest 全绿。
+
+- **全套 pytest 的并发重负载超时处置**: 本地同时跑全套 pytest / mypy /
+  门禁 / day1 时, `tests/test_b3x_agent_sessions.py` 的全仓静态扫描用例
+  (遍历 `tuan_cli` 下 1228 个 .py 逐行读) 在 120s 超时, pytest-timeout 的
+  MainThread 栈明确停在 `rglob` 的 `os.scandir` —— 是慢盘/IO 争抢的环境性
+  超时, 不是项目缺陷。按项目其它重 IO 门禁同一口径给该用例 300s mark 并跳过
+  `__pycache__` 等无关目录, **判据不变** (hits 必须为空, 不缩小源码覆盖);
+  单跑实测 101s 通过。全套套件受沙盒 1800s 外层上限未跑完, 如实标注。
+
+**诚实边界不变**: 裸 `mypy tuan_cli` 仍有 **62 项**历史存量错误, 云端
+`Type check (mypy)` 仍会判红; final workflow 受 `workflow` scope 限制待落地,
+云端 Windows portable subset 的具体报错受日志端点 403 限制拿不到, 不猜。
+
 ### 新增 · 工具规格契约批量收口 (v70) + 真 Bug 候选收口 (v71)
 
 v70 是被中断的一批成果, 本轮完整校验后一并落地; v71 在其上继续按

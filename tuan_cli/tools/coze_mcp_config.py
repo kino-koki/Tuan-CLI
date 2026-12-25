@@ -121,7 +121,8 @@ def coze_mcp_validate(ctx: ToolContext, config: str = "") -> str:
             errors.append(f"{name}: 缺少 command")
         if "args" in cfg and not isinstance(cfg["args"], list):
             errors.append(f"{name}: args 应为数组")
-    result = {"valid": not errors, "count": len(servers)}
+    # v72: 值混合 bool/int/list[str], 旧推断 dict[str, int] 让 errors 赋值误报。
+    result: dict[str, Any] = {"valid": not errors, "count": len(servers)}
     if errors:
         result["errors"] = errors
     return json.dumps(result, ensure_ascii=False, indent=2)

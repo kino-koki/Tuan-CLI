@@ -173,7 +173,8 @@ class SkydiveBenchmark:
                 assert d["all_ok"]
                 # 抢占延迟由 preempt() 决策事件承载；用整轮耗时做保守上界
                 dims["preemption_ms"].samples.append(d["evidence"]["total_ms"])
-            for d in dims.values(): d.finish()
+            # v72: d 在上方是 drill.to_dict() 的 dict, 这里是 Dim 对象, 改名隔离。
+            for dim in dims.values(): dim.finish()
             rep.capabilities = {
                 "decision_model_receives_image": caps_plain["decision_model_receives_image"],
                 "model_native_video": caps_plain["model_native_video"],

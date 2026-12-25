@@ -158,7 +158,8 @@ class StableVisionProbe:
 
     def _probe(self) -> vc.VisionCapabilityProbe:
         if self.probe_factory is not None:
-            return self.probe_factory()
+            made: vc.VisionCapabilityProbe = self.probe_factory()
+            return made
         return vc.VisionCapabilityProbe(
             self.base_url, self.model, self.api_key, timeout=self.timeout,
             cache=vc._ProbeCache(0.0), image=self.image)

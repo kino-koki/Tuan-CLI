@@ -532,3 +532,17 @@ str↔Path / int↔bytes 变量复用改名隔离、同名 `verify` import 冲�
 全仓 ruff 0 错误, 相关 pytest 子集全绿。边界不变: 裸 mypy 仍有 105 项存量,
 final workflow 受 `workflow` scope 限制待落地, 云端 Windows job 具体报错受
 日志端点 403 限制拿不到, 不猜。
+
+**v72–v73: 类型债 105 → 62, 并修掉 3 个确凿真运行时 Bug。** v72 把说谎的注解换成
+真实形状: `_parse_nodes` 声明 `list[dict[str, str]]` 却实际存 `deps: list[str]`
+(改 `NodeSpec(TypedDict)`); `_LANGUAGES` / `_PROFILE` 补 `TypedDict`; 混合值
+result 改 `dict[str, Any]`; 变量复用 (Thread / dict / Dim / float 累加器)、
+延迟注入槽与 `Optional[list]` 默认值写实; 25 项 `no-any-return` 用局部注解收窄。
+v73 修三个既有测试从未覆盖的真崩溃/契约破裂: `TextLocator.signature()` 引用
+不存在的 `self.nodes` (调用必 AttributeError); `vae_encode` /
+`vae_encode_for_inpaint` 两个 handler 返回裸 Latent 而非单元素 tuple, 引擎
+`tuple(out)` 会抛 TypeError 让整个 job 失败; 两个浏览器校验函数因 `and values`
+短路在空 list 时返回 `[]` 本身而非 False。新增 7 项回归锁死因果。基线显式推进到
+62, 0 新增, 全仓 ruff 0 错误, 72 项相关 pytest 全绿。边界不变: 裸 mypy 仍有
+62 项存量, final workflow 受 `workflow` scope 限制待落地, 云端 Windows job
+具体报错受日志端点 403 限制拿不到, 不猜。

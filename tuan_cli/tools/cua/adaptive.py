@@ -50,7 +50,8 @@ class TextOnlyVideoGuard:
     def __init__(self, inner: Any = None, decision: Optional[AdaptiveDecision] = None) -> None:
         self.inner, self.decision = inner, decision
         self.stats = {"blocked": 0, "allowed": 0}
-    def _reject(self, frames: list = None, **kw) -> dict:
+    # v72: 默认值就是 None, 旧注解 list 与真契约不符 (complete 分支会传 None)。
+    def _reject(self, frames: Optional[list] = None, **kw) -> dict:
         self.stats["blocked"] += 1
         return {"blocked": True, "reason": "text_only_mode_no_image_to_model",
                 "frames_discarded": len(frames or []), "mode": "text_only",

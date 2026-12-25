@@ -116,12 +116,14 @@ def _button_center(candidate_ids: set, win_id: str) -> Optional[tuple[int, int]]
         cand.append(x)
     if not cand: return None
     c = max(cand, key=lambda z: z["box"]["y"])
-    return c["center"]
+    center: tuple[int, int] | None = c["center"]
+    return center
 
 def _window_id(name: str, candidate_ids: set | None = None) -> Optional[str]:
     for x in pb.x11_native_tree():
         if x["name"] == name and (candidate_ids is None or x["id"] in candidate_ids):
-            return x["id"]
+            rid: str | None = x["id"]
+            return rid
     return None
 
 def _spawn_xmessage(label: str, x: int, y: int,

@@ -451,13 +451,13 @@ LATENT: List[Tuple[NodeSpec, Any]] = [
     _S("vae_encode", {"pixels": P.IMAGE, "vae": P.VAE},
        ("LATENT",), (P.LATENT,), lambda r, c: (
            Latent(width=_frame(r.get("pixels")).width // 8,
-                  height=_frame(r.get("pixels")).height // 8)),
+                  height=_frame(r.get("pixels")).height // 8),),
        category="latent", desc="结构化 latent 元数据; 真实 VAE 张量编码需权重后端"),
     _S("vae_encode_for_inpaint", {"pixels": P.IMAGE, "vae": P.VAE,
                                    "mask": P.MASK, "grow_mask_by": P.INT},
        ("LATENT",), (P.LATENT,), lambda r, c: (
            Latent(width=_frame(r.get("pixels")).width // 8,
-                  height=_frame(r.get("pixels")).height // 8)),
+                  height=_frame(r.get("pixels")).height // 8),),
        defaults={"grow_mask_by": 6}, category="latent"),
     _S("vae_decode_tiled", {"samples": P.LATENT, "vae": P.VAE, "tile_size": P.INT},
        ("IMAGE",), (P.IMAGE,),

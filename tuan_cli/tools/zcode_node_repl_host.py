@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 import json
 from pathlib import Path
 
@@ -59,7 +60,8 @@ _BUILD_IDENTITY = {
 def _plugin_json() -> dict:
     p = _PACKAGE / ".zcode-plugin" / "plugin.json"
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        data: dict[Any, Any] = json.loads(p.read_text(encoding="utf-8"))
+        return data
     except (OSError, json.JSONDecodeError):
         return {}
 

@@ -200,8 +200,10 @@ def is_semantic_action(v: Any) -> bool:
                 and _is_non_empty_str(v.get("key")))
     if name == "select":
         values = v.get("values")
+        # v73: `and values` 会让这个声明为 bool 的函数返回 list 本身;
+        # 显式 bool(values) 保持短路语义, 契约才诚实。
         return (_has_only_fields(v, ["engine", "name", "ref", "values"])
-                and isinstance(values, list) and values
+                and isinstance(values, list) and bool(values)
                 and all(isinstance(x, str) for x in values))
     if name == "scroll":
         return (_has_only_fields(v, ["engine", "name", "ref", "deltaX", "deltaY"])
@@ -241,7 +243,9 @@ def is_visual_action(v: Any) -> bool:
     if name == "keypress":
         keys = v.get("keys")
         return (_has_only_fields(v, ["engine", "name", "keys"])
-                and isinstance(keys, list) and keys
+                # v73: 同 select 分支 —— `and keys` 在空 list 时短路返回 [] 本身,
+                # 让声明为 bool 的函数返回 list; bool(keys) 保持短路语义且契约诚实。
+                and isinstance(keys, list) and bool(keys)
                 and all(_is_non_empty_str(k) for k in keys))
     return False
 
@@ -279,7 +283,7 @@ def is_wait_condition(v: Any) -> bool:
         return (_has_only_fields(v, ["kind", "query", "matcher"])
                 and is_locator_descriptor(v.get("query")) and isinstance(m, dict)
                 and m.get("operator") in ("eq", "gte", "lte")
-                and isinstance(m.get("value"), int) and m.get("value") >= 0)
+                and isinstance(m.get("value"), int) and int(m["value"]) >= 0)
     if kind == "navigation":
         return _has_only_fields(v, ["kind", "since"])
     if kind == "new-tab":

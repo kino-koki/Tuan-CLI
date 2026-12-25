@@ -92,8 +92,10 @@ class CoCreateHub:
         return {**out, "kind": "text"}
 
     def annotations(self, artifact_id: str) -> list[dict[str, Any]]:
-        return self.db.all("SELECT * FROM of_note WHERE space_id=? AND artifact_id=? "
-                           "AND state='open' ORDER BY created", (self.sid, artifact_id))
+        rows: list[dict[str, Any]] = self.db.all(
+            "SELECT * FROM of_note WHERE space_id=? AND artifact_id=? "
+            "AND state='open' ORDER BY created", (self.sid, artifact_id))
+        return rows
 
     # ---- 一次提交 -> 预览 -------------------------------------------------
     def submit(self, artifact_id: str) -> dict[str, Any]:

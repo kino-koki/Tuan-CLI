@@ -521,9 +521,20 @@ class TestNotFixedOnPurpose:
                       "if not active:", "_REENTRY_LOCAL = threading.local()"):
             assert token in src, token
 
+    @pytest.mark.timeout(300)
     def test_no_arg_hooktrigger_code_consumers_still_zero(self):
+        """全仓静态扫描: 判据不变 (hits 必须为空), 只给足时间。
+
+        v73: 这个用例要遍历 tuan_cli 下 1228 个 .py 并逐行读, 在慢盘 /
+        并发重负载下实测 120s 超时 (pytest-timeout thread 方法打印的
+        MainThread 栈正停在 rglob 的 os.scandir)。给 300s 与项目其它
+        重 IO 门禁同一口径; 跳过 __pycache__ 等无关目录减少无谓 stat,
+        不缩小任何源码覆盖范围。
+        """
         hits = []
         for p in Path("tuan_cli").rglob("*.py"):
+            if "__pycache__" in p.parts:
+                continue
             for n, line in enumerate(p.read_text(
                     encoding="utf-8").splitlines(), 1):
                 code = line.strip()

@@ -258,7 +258,8 @@ def _coerce(v: Any) -> Optional[Dict[str, Any]]:
         return v
     if isinstance(v, str):
         try:
-            return json.loads(v)
+            parsed: dict[str, Any] | None = json.loads(v)
+            return parsed
         except json.JSONDecodeError:
             return None
     return None

@@ -80,7 +80,8 @@ def _draw_bar_chart(labels: list[str], values: list[float],
     # 柱子
     n = len(values)
     if n == 0:
-        return img.tobytes()
+        raw: bytes = img.tobytes()
+        return raw
     bar_w = chart_w / n * 0.7
     gap = chart_w / n
 
@@ -181,7 +182,8 @@ def _draw_pie_chart(labels: list[str], values: list[float],
     colors = [(66, 133, 244), (52, 168, 83), (251, 188, 5), (234, 67, 53),
               (156, 39, 176), (0, 188, 212), (255, 112, 67), (121, 85, 72)]
 
-    start_angle = -90
+    # v72: angle 是 360*val/total 的 float, 累加器旧写法被推成 int 而误报。
+    start_angle: float = -90
     for i, (label, val) in enumerate(zip(labels, values)):
         angle = 360 * val / total
         color = colors[i % len(colors)]

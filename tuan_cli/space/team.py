@@ -75,6 +75,8 @@ class TeamRuntime:
         self.sid = space.sid
         self.db.c.executescript(TEAM_DDL)
         self._ecs: dict[str, Any] = {}
+        # v72: 可选导入失败时置 None; 显式声明, 否则被推成 type[ECS]。
+        self._ECS: Any = None
         try:
             from tuan_cli.ecs import ECS as _ECS, DEFAULT_BUDGET  # noqa: WPS433
             self._ECS = _ECS

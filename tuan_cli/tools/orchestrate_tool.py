@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Callable, Dict, Optional
+from typing import Any, TypedDict, Callable, Dict, Optional
 
 from ..core.kernel import Kernel, Plugin
 from ..core.orchestrator import Orchestrator
@@ -37,7 +37,19 @@ def _get_session(group_id: str) -> Optional[Dict[str, Any]]:
     return _SESSIONS.get(group_id)
 
 
-def _parse_nodes(nodes_json: str) -> Optional[list[dict[str, str]]]:
+class NodeSpec(TypedDict):
+    """节点真实形状: deps 是 list[str], 不是 str。
+
+    v72: 旧注解 ``list[dict[str, str]]`` 与第 60 行实际写入的
+    ``"deps": [str(d) for d in deps]`` 自相矛盾, 导致下游
+    ``orch.plan(gid, dag)`` 被推成 list[tuple[str, str]] 误报 arg-type。
+    """
+    id: str
+    task: str
+    deps: list[str]
+
+
+def _parse_nodes(nodes_json: str) -> Optional[list[NodeSpec]]:
     """解析节点定义 JSON: [{id, task, deps?}]。非法返回 None。"""
     try:
         raw = json.loads(nodes_json)
@@ -45,7 +57,7 @@ def _parse_nodes(nodes_json: str) -> Optional[list[dict[str, str]]]:
         return None
     if not isinstance(raw, list) or not raw:
         return None
-    nodes: list[dict[str, str]] = []
+    nodes: list[NodeSpec] = []
     for item in raw:
         if not isinstance(item, dict):
             continue
