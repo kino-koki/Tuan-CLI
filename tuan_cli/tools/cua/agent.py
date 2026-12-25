@@ -18,6 +18,7 @@ from .overlay import Overlay
 from .ledger import UndoLedger
 from .policy import PolicyEngine
 from .runtime import Runtime, RuntimeReport
+from .experience import ExperienceLoop
 
 @dataclass
 class HandleResult:
@@ -26,6 +27,8 @@ class HandleResult:
     latency_ms: float = 0.0
     detail: str = ""
     commands: list[Command] = field(default_factory=list)
+    # v75: 运行结果卡 (做成没有 / 卡在哪 / 下一步怎么走), 见 experience.py
+    outcome: Any = None
 
 class CuaAgent:
     def __init__(self, mode: str = "background", *,
@@ -66,6 +69,9 @@ class CuaAgent:
                                vision=self.vision, gate=self.gate,
                                executor=self.executor, overlay=self.overlay,
                                planner=None, probe=probe)
+        # v75: 体验闭环默认接线 —— 结果卡 / 恢复手册 / 续跑检查点。
+        # 只观测与建议, 不改轨迹、不改闸门、不重放有副作用动作。
+        self.experience = ExperienceLoop().attach(self)
 
     def _confirm(self, cmd: Command, reason: str) -> bool:
         return bool(self.auto_confirm)
@@ -116,6 +122,10 @@ class CuaAgent:
             path = "blocked"          # 无后端/无规划器即保守拒绝，不做盲点
         out = HandleResult(path, rep, (time.monotonic()-t0)*1000,
                            _detail_of(rep), cmds)
+        # v75: 消费真实 trace / 效果校验 / 闸门审计, 产出可判定结论;
+        # 原路径描述保留为前缀, 追加结论与可执行下一步。
+        out.outcome = self.experience.debrief(text, out)
+        out.detail = self.experience.render_detail(out, out.detail)
         self.history.append(out)
         if len(self.history) > self.history_capacity:
             del self.history[:len(self.history) - self.history_capacity]
@@ -140,10 +150,19 @@ class CuaAgent:
         return {"ok": r.ok, "detail": r.detail, "mode": r.mode}
 
     def stop(self, reason: str = "mcp_stop") -> dict:
+        # v75: 停机前落续跑检查点, 别把上一轮上下文直接丢掉
+        self.experience.checkpoint(reason=reason, hint="resume")
         return self.runtime.interrupt(reason)
 
     def override(self, text: str) -> dict:
+        # v75: 插话切新计划前落检查点 (只记摘要, 不重放)
+        self.experience.checkpoint(goal=text, reason="epoch_invalid",
+                                   hint="在新 epoch 下重新规划: " + str(text))
         return self.runtime.override(text)
+
+    def resume(self) -> dict:
+        """v75: advisory 续跑 —— 刷新无副作用观察 + 给续跑提示, 不重放动作。"""
+        return self.experience.resume()
 
     def undo(self, epoch: Optional[int] = None) -> dict:
         return self.gate.undo_last(epoch=epoch)
@@ -161,7 +180,10 @@ class CuaAgent:
         return self.gate.export()
 
     def status(self) -> dict:
-        return self.runtime.snapshot()
+        s = self.runtime.snapshot()
+        # v75: 体验层结果卡与检查点进统一状态出口
+        s["experience"] = self.experience.report()
+        return s
 
 def _detail_of(rep: RuntimeReport) -> str:
     if rep.path == "shortcut":

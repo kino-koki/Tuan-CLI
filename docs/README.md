@@ -38,6 +38,7 @@
 | [agent-novelty.md](agent-novelty.md) | **Agent 独特能力层 (v61)**：能力租约衰减 / 委托链单调收窄 / 批准前反事实彩排 / 姿态降级预算 |
 | [execution-gate.md](execution-gate.md) | **执行决策闸门 (v62)**：把独特能力层真正接进 ToolExecutor 主链 + 会话决策证明包的时序因果复核 |
 | [runtime-bridge.md](runtime-bridge.md) | **运行姿态信号桥 (v63)**：真实审计失败/隔离降级自动收紧执行边界 + 云端 CI 类型债归零 |
+| [cua-experience.md](cua-experience.md) | **CUA 体验闭环 (v75)**：运行结果卡 / 可执行恢复手册 / 卡住自诊断 / 可续跑检查点 |
 
 ## 对标矩阵 / 差距分析
 

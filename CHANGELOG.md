@@ -13,6 +13,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 体验闭环层 (v75): 做成没有 / 卡在哪 / 下一步怎么走
+
+这一轮不再是刷类型债数字, 而是补 CUA 主链路**用户出口是哑的**这一层。
+实现 `tuan_cli/tools/cua/experience.py`, 由 `CuaAgent.__init__` 默认挂接,
+只观测/判定/建议, 不改命令轨迹、不改闸门判定、不自动重放有副作用动作。
+
+**四个真实断点 (修复前均可复现)**:
+1. `CuaAgent._detail_of` 返回静态路径文案 ("逐行流式执行 + 四队列 +
+   抢占状态机"), 完全不消费 `RuntimeReport.trace` —— 跑完拿到描述不是结论。
+2. `Runtime._step` 的 deny 只写 `reason`, 闸门算出的 `Decision.alternative`
+   在主链路结果里丢失; 更隐蔽的是 `_run_stream` 正常收尾把
+   `rep.reason` 写成 `"done"`, **遮蔽**真实拒绝原因。
+3. `EffectVerifier` 的 confirmed / no_change / ambiguous 只进审计总线,
+   `HandleResult` / `status()` 都不带 —— 连点三次点空了外层仍只看到
+   "执行成功 3 步"。
+4. `override` / `interrupt` 直接切计划或停机, 无续跑摘要。
+
+**四个方向**:
+- **Run Outcome 结果卡**: `achieved / partial / blocked / stalled /
+  cancelled` + evidence (commands/executed/denied/cancelled/skipped/modes/
+  耗时/效果/denials/trace_tail/block_reason) + 一句话 human_summary;
+  原路径描述保留为 `detail` 前缀, 追加结论与下一步。dry-run 跳过真实
+  副作用时判 achieved 但 confidence=low 且明写"未产生真实副作用";
+  无真实帧 ambiguous 判 partial, 不谎称成功。
+- **可执行恢复手册**: `NextBestAction{kind, action, why, safe, source}`
+  把定位失败 / 无规划器 / 未确认敏感动作(带具体 safe alternative) /
+  预算耗尽 / 速率限制 / probe_block / no_change / ambiguous / 中断 映射成
+  command / config / human / resume 的具体动作; 未知原因保守兜底
+  `observe`, 不猜测不盲目前进。
+- **卡住自诊断升级**: EffectVerifier verdict 汇聚进结果卡, 连续无效动作
+  判 stalled + 具体坐标/权限/编号定位建议; 变异探针 (清空效果记录后
+  不得再判 stalled) 锁死"结论真消费效果记录"这条因果。
+- **可续跑检查点**: override / stop 前落 `Checkpoint` (goal/epoch/
+  done_lines/blocked_at/reason/resume_hint/replay_safe=False);
+  `CuaAgent.resume()` advisory 模式只刷新一次无副作用 observe,
+  `replayed=0`, **绝不自动重放已执行动作** (二次真实副作用属红线)。
+
+**接线**: `status()["experience"]` 统一出口; 新门禁
+`scripts/check_cua_experience.py` (4 方向真跑 A/B + 变异 + 接线完整性,
+兼容终态/补丁等效态); `tests/test_cua_v75_experience.py` 回归;
+`day1_verify` 新 `experience` 组; `cua_ci.sh` / `ci-final.yml` 新步骤;
+`docs/cua-experience.md` + 索引。
+
+**诚实边界**: 本层不改轨迹与闸门, `EffectVerifier.strict` /
+`should_reobserve` 语义不变; `safe` 只表示建议本身无副作用;
+云端 final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 契约诚实与隐式条件收口 (v74)
 
 同口径裸 `mypy tuan_cli` **62 → 44** (-18), 基线显式 `--update` 到 44,

@@ -1,0 +1,112 @@
+# CUA 体验闭环层 (v75)
+
+> 一次运行必须给得出「做成没有 / 卡在哪 / 下一步怎么走」。
+> 实现：`tuan_cli/tools/cua/experience.py`，默认由 `CuaAgent.__init__` 挂接。
+
+## 为什么要做这一层
+
+此前 CUA 主链路的安全与调度能力已经很完整，但**用户出口是哑的**。四个
+可复现的真实断点：
+
+1. `CuaAgent._detail_of()` 返回静态路径文案（"逐行流式执行 + 四队列 +
+   抢占状态机"），完全不消费 `RuntimeReport.trace`。跑完一次任务拿到的是
+   描述，不是结论。
+2. `Runtime._step()` 的 deny 只往 trace 写 `reason`；闸门已经算出的
+   `Decision.alternative` 在主链路结果里丢失。用户看到"被拒"却不知道怎么继续。
+   更隐蔽的是 `Runtime._run_stream()` 正常收尾会把 `rep.reason` 写成
+   `"done"`，它会**遮蔽**真实拒绝原因。
+3. `EffectVerifier` 已把每个动作的 `confirmed / no_change / ambiguous`
+   写进审计总线，但 `HandleResult` / `status()` 都不带它。连点三次点空了，
+   外层依然只看到"执行成功 3 步"。
+4. `override()` / `interrupt()` 直接切新计划或停机，上一轮没有可续跑摘要；
+   插一句话之后上下文全丢。
+
+## 四个方向
+
+### 1. 运行结果卡 `Outcome`
+
+`ExperienceLoop.debrief(goal, HandleResult)` 消费三份真值：`RuntimeReport`
+（path/reason/trace/计数/耗时）、`EffectVerifier.report()`（效果计数与
+streak）、`SafetyGate.export()`（deny 原因）。产出：
+
+| status | 触发条件 |
+|---|---|
+| `achieved` | 正常终态（`done` / `stream_ended`）、无 deny、无 cancel；效果可判定或按设计跳过 |
+| `partial` | 有真实帧但效果 `ambiguous`；或既有执行又有异常 |
+| `blocked` | 定位失败 / 无规划器 / 有 deny；`block_reason` 从 trace 与闸门审计回溯 |
+| `stalled` | 效果 streak ≥ 2 或连续 `no_change`；效果记录真实参与判定 |
+| `cancelled` | `stop` / `interrupted_during_confirm` / `interrupted` / epoch 失效 |
+
+`evidence` 含 `commands / executed / denied / cancelled / skipped / modes /
+first_action_ms / total_ms / effect / denials / trace_tail / block_reason`。
+`human_summary` 是一句带数字的结论；`detail` 保留原路径描述作前缀，追加
+结论与"下一步[类型]: 具体动作"。
+
+**不谎称成功**：dry-run / guide 下 `ok=true, skipped=true` 是正常语义，
+判 `achieved` 但 `confidence=low` 且摘要明写"未产生真实副作用"；无真实帧
+且效果 `ambiguous` 时判 `partial` 并给 config 建议，不冒充达成。
+
+### 2. 可执行恢复手册 `NextBestAction`
+
+`playbook(reason, alternative=...)` 把原因映射成 `{kind, action, why, safe,
+source}`，`kind ∈ command / config / human / resume`：
+
+| 原因 | 建议 |
+|---|---|
+| `cannot_locate_conservative_block` | `observe`（强制重取屏，再用控件树编号定位） |
+| `no_planner_configured` | `tuan setup` 配置 planner 或改用固定命令 |
+| `用户未确认敏感动作` | 确认窗口批准，或改用闸门给出的**具体** safe alternative |
+| `动作预算耗尽` / `动作速率限制` | 调高预算拆短任务 / `wait` 后重试 |
+| `probe_block` / `no_change` | `observe` + 检查坐标/权限/编号定位 |
+| `ambiguous` | 接入真实帧源或切换非 dry-run 后端 |
+| `interrupted_during_confirm` / `stop` / `epoch_invalid` | `resume`（不重放） |
+
+未知原因一律保守兜底 `observe` + `source=fallback`，不猜测、不盲目前进。
+`safe` 只表示**该建议本身无副作用**，不表示"照做一定成"。
+
+### 3. 卡住自诊断升级
+
+`EffectVerifier` 的 verdict 通过 `ExperienceLoop._effect()` 汇聚进结果卡：
+连续无效动作 → `stalled` + 具体 `no_change` 建议；无真实帧 → `partial` +
+config 建议。效果记录被清空时结论必须变化（门禁里的变异探针锁死这条
+因果），保证不是靠字符串猜。
+
+**边界**：本层只观测、判定与建议，不改命令轨迹、不改闸门判定。
+`EffectVerifier.should_reobserve` / `strict` 的原有语义保持不变。
+
+### 4. 可续跑检查点 `Checkpoint`
+
+`override()` / `stop()` 前自动落检查点，含 `goal / epoch / done_lines /
+blocked_at / reason / resume_hint / replay_safe=False`。`CuaAgent.resume()`
+是 **advisory 模式**：只调一次无副作用的 `observe()` 刷新上下文，返回
+`replayed=0` 与续跑提示。
+
+**绝不自动重放已执行动作** —— 重放会产生二次真实副作用，属红线。
+`replay_safe` 永远为 False，并在返回 `note` 里明写。
+
+## 使用
+
+```python
+from tuan_cli.tools.cua.agent import CuaAgent
+
+a = CuaAgent(mode="dry-run", pause_seconds=0)
+r = a.handle("往下滚")
+print(r.detail)                    # 路径描述 | 已达成: ... | 下一步[...]: ...
+print(r.outcome.to_dict())         # 完整结果卡
+print(a.status()["experience"])    # 最新结果卡 + 检查点 + 统计
+
+a.override("改成点取消")           # 自动落检查点
+print(a.resume())                  # advisory, replayed=0
+```
+
+## 验证
+
+- `python scripts/check_cua_experience.py --check` —— 统一门禁：4 个方向
+  真跑 A/B + 变异探针 + 接线完整性（CI / cua_ci / day1 / docs / 双语 README）
+- `python -m pytest tests/test_cua_v75_experience.py -q` —— 回归测试
+- `python scripts/day1_verify.py --only experience` —— 统一验收分组
+
+门禁判据不放宽：正例必须绿、负例必须红；结论必须真消费 trace / 效果
+记录 / 闸门审计。`check_cua_experience.py` 的 `wiring` 组要求
+`ci_posture_gate.equivalent_ok()` 通过（终态或补丁等效态均可），因此
+云端 workflow 尚未落地 `workflow` scope 时不会误判红。

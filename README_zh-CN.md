@@ -558,3 +558,21 @@ v73 修三个既有测试从未覆盖的真崩溃/契约破裂: `TextLocator.sig
 Windows portable subset 缺 `--basetemp`, final 版已补。边界不变: 裸 mypy 仍
 44 项存量, final workflow 受 `workflow` scope 限制待落地, 云端 job 逐行日志
 受 403 限制拿不到, 不猜。
+
+**v75: CUA 体验闭环 —— 一次运行必须回答「做成没有 / 卡在哪 / 下一步怎么走」。**
+`tuan_cli/tools/cua/experience.py` 默认挂进 `CuaAgent`, 把每次 `handle()`
+变成**运行结果卡** (achieved / partial / blocked / stalled / cancelled),
+带真实 evidence (trace 尾部 / 闸门拒绝 / 效果判定 / 耗时)、一句话结论和
+具体 `NextBestAction`。此前 `detail` 只是静态路径文案, 闸门算出的安全替代
+到不了用户; 更隐蔽的是 runtime 正常收尾的 `"done"` 会遮蔽真实拒绝原因。
+恢复手册把定位失败 / 无规划器 / 未确认敏感动作(带具体安全替代) /
+预算速率限制 / probe_block / no_change / ambiguous / 中断 映射成
+command / config / human / resume 的具体动作, 未知原因保守兜底
+`observe`, 不猜测不盲目前进。`EffectVerifier` 判定现在进用户出口: 连续无效
+动作诊断成 stalled, 无真实帧的 dry-run 判 partial (不假成功)。`override` /
+`stop` 落可续跑检查点, `resume()` 仅 advisory —— 刷新一次无副作用观察,
+**绝不自动重放已执行动作** (二次真实副作用属红线)。由
+`check_cua_experience.py` (4 方向真跑 A/B + 变异 + 接线)、新回归测试、
+day1 新组与 CI/cua_ci 步骤验证。边界不变: 只观测/判定/建议, 不改轨迹与
+闸门, `EffectVerifier.strict` 语义不变; final workflow 仍受 `workflow`
+scope 限制待落地。

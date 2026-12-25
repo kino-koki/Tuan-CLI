@@ -1,0 +1,448 @@
+# -*- coding: utf-8 -*-
+"""CUA 体验闭环层：一次运行必须给得出「做成没有 / 卡在哪 / 下一步怎么走」。
+
+此前主链路的体验断点是真实存在的，不是包装问题：
+
+- ``CuaAgent._detail_of`` 返回的是静态路径文案（"逐行流式执行 +
+  四队列 + 抢占状态机"），完全不消费 ``RuntimeReport.trace``；用户跑完
+  一次任务拿到的是描述，不是结论。
+- ``Runtime._step`` 的 deny 只往 trace 写 ``reason``，闸门已算出的
+  ``Decision.alternative`` 在主链路结果里彻底丢失；用户看到"被拒"却
+  不知道怎么继续。
+- ``EffectVerifier`` 已经把每个动作的 confirmed / no_change / ambiguous
+  写进审计总线，但 ``HandleResult`` / ``status()`` 都不带它 —— 连点三次
+  点空了，外层依然只看到"执行成功 3 步"。
+- ``override`` / ``interrupt`` 直接切新计划或停机，上一次运行没有可续跑
+  摘要；插一句话之后上下文全丢。
+
+本模块补四件事，全部只**观测、判定与建议**，不改命令轨迹、不改闸门
+判定、不自动重放已执行动作（重放会产生二次真实副作用，属红线）：
+
+1. ``Outcome`` 运行结果卡：achieved / partial / blocked / stalled /
+   cancelled，带 evidence（效果计数、拒绝原因、耗时、trace 尾部）、
+   一句话 human_summary 与置信度。
+2. ``NextBestAction`` 可执行恢复手册：把 deny / probe_block /
+   cannot_locate / no_planner / 中断 / 卡住 映射成具体 command / config /
+   human 动作 + 原因 + 是否无副作用，而不是空泛文案。
+3. ``Checkpoint`` 续跑检查点：压缩已执行命令、卡住位置、续跑提示；
+   ``resume()`` 明确 advisory 模式，只刷新无副作用观察并给出提示。
+4. ``ExperienceLoop`` 统一挂到 agent，结果卡进 ``HandleResult.detail``
+   与 ``status()``，override / stop 前自动落检查点。
+
+用法::
+
+    loop = ExperienceLoop().attach(agent)
+    outcome = loop.debrief("点开设置", handle_result)
+    loop.playbook("用户未确认敏感动作")
+    agent.resume()
+
+判据诚实：dry-run / 无真实帧时效果判 ambiguous 而非 confirmed，
+不谎称成功；恢复建议的 ``safe`` 只表示"该建议本身无副作用"，不表示
+"照做一定成"。
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+# 运行结果终态
+ACHIEVED = "achieved"
+PARTIAL = "partial"
+BLOCKED = "blocked"
+STALLED = "stalled"
+CANCELLED = "cancelled"
+
+BLOCK_REASONS = frozenset({
+    "cannot_locate_conservative_block", "no_planner_configured",
+})
+CANCEL_REASONS = frozenset({
+    "stop", "interrupted_during_confirm", "epoch_invalid", "interrupted",
+})
+# runtime._run_stream 正常结束也会写 reason, 不能把 "done"/"stream_ended"
+# 误当异常; 以前 `not reason` 的达成判据实际上永远不成立。
+NORMAL_END_REASONS = frozenset({"done", "stream_ended"})
+
+
+@dataclass
+class NextBestAction:
+    """一条能直接执行/照做的下一步，不是安慰性文案。"""
+    kind: str = "command"          # command | config | human | resume
+    action: str = ""
+    why: str = ""
+    safe: bool = True              # 该建议本身无副作用
+    source: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "action": self.action, "why": self.why,
+                "safe": self.safe, "source": self.source}
+
+
+@dataclass
+class Outcome:
+    """一次 handle 的可判定结论。"""
+    status: str = PARTIAL
+    goal: str = ""
+    human_summary: str = ""
+    evidence: dict[str, Any] = field(default_factory=dict)
+    next_best: NextBestAction | None = None
+    confidence: str = "low"        # high | medium | low
+    t: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"status": self.status, "goal": self.goal,
+                "human_summary": self.human_summary,
+                "evidence": self.evidence,
+                "next_best": self.next_best.to_dict() if self.next_best else None,
+                "confidence": self.confidence, "t": round(self.t, 4)}
+
+
+@dataclass
+class Checkpoint:
+    """可续跑摘要；**不**包含可自动重放的有副作用动作。"""
+    goal: str = ""
+    epoch: int = 0
+    done_lines: list[str] = field(default_factory=list)
+    blocked_at: str = ""
+    reason: str = ""
+    resume_hint: str = ""
+    replay_safe: bool = False
+    t: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"goal": self.goal, "epoch": self.epoch,
+                "done_lines": list(self.done_lines),
+                "blocked_at": self.blocked_at, "reason": self.reason,
+                "resume_hint": self.resume_hint,
+                "replay_safe": self.replay_safe, "t": round(self.t, 4)}
+
+
+# ---------------------------------------------------------------- 恢复手册
+#: reason / 判据 -> (kind, action, why, safe, source)
+_PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
+    "cannot_locate_conservative_block": (
+        "command", "observe",
+        "单帧定位失败是保守拒绝而非盲点；强制重取屏后再用控件树编号定位", True,
+        "vision_locate"),
+    "no_planner_configured": (
+        "config", "tuan setup 配置 planner，或改用固定命令（tuan help quickstart）",
+        "没有规划器时主链路直接拒绝，不假装能跑", True, "planner"),
+    "用户未确认敏感动作": (
+        "human", "在确认窗口批准该动作，或改用闸门给出的安全替代",
+        "硬红线不放宽；YOLO 也只自动批准确认环节", True, "safety_gate"),
+    "动作预算耗尽": (
+        "config", "调高 max_actions 后重新发起，或拆成多个短任务",
+        "动作预算是防失控上限，不允许静默绕过", True, "safety_gate"),
+    "动作速率限制": (
+        "command", "wait 后重试",
+        "速率限制是防抖保护，等待即可恢复", True, "safety_gate"),
+    "probe_block": (
+        "command", "observe",
+        "稳定性探针判此动作高风险；重取屏后换更保守的路径", True, "probe"),
+    "no_change": (
+        "command", "observe",
+        "动作后画面与控件树均未变化：检查坐标/权限，或改用控件树编号定位", True,
+        "action_effect"),
+    "ambiguous": (
+        "config", "接入真实帧源或切换非 dry-run 后端后重跑",
+        "无真实帧可比对，效果不可判定，不谎称成功", True, "action_effect"),
+    "interrupted_during_confirm": (
+        "resume", "resume",
+        "确认窗口被打断；续跑不重放已执行动作，避免二次副作用", True, "interrupt"),
+    "stop": (
+        "resume", "resume",
+        "用户停机；续跑只给上下文与建议，不自动重放", True, "interrupt"),
+    "epoch_invalid": (
+        "resume", "resume",
+        "插话使 epoch 失效；新 epoch 下重新规划，不重放旧动作", True, "override"),
+}
+
+
+def playbook(reason: str, *, alternative: str = "", source: str = "") -> NextBestAction:
+    """把原因映射成一条具体可执行的下一步；未知原因也有保守兜底。"""
+    key = (reason or "").strip()
+    hit = _PLAYBOOK.get(key)
+    if hit is None:
+        # 子串匹配: 闸门 reason 常带 "；" 拼接的多条原因
+        for k, v in _PLAYBOOK.items():
+            if k and k in key:
+                hit = v
+                break
+    if hit is None:
+        return NextBestAction(
+            "command", "observe",
+            "原因未收录于恢复手册，保守重取屏后再决定；不猜测、不盲目前进",
+            True, source or "fallback")
+    kind, action, why, safe, src = hit
+    if alternative and kind == "human":
+        action = "在确认窗口批准该动作，或改用安全替代: " + alternative
+    return NextBestAction(kind, action, why, safe, source or src)
+
+
+class ExperienceLoop:
+    """挂在 CuaAgent 上的体验闭环；不改轨迹、不改闸门。"""
+    name = "cua_experience"
+
+    def __init__(self, *, stall_after: int = 2) -> None:
+        self.agent: Any = None
+        self.stall_after = max(1, int(stall_after))
+        self.outcomes: list[Outcome] = []
+        self.checkpoints: list[Checkpoint] = []
+        self.stats = {"debriefs": 0, "achieved": 0, "partial": 0,
+                      "blocked": 0, "stalled": 0, "cancelled": 0,
+                      "playbooks": 0, "checkpoints": 0, "resumes": 0}
+
+    def attach(self, agent: Any) -> "ExperienceLoop":
+        self.agent = agent
+        agent.experience = self
+        return self
+
+    # ------------------------------------------------------------ 证据采集
+    def _effect(self) -> dict[str, Any]:
+        eff = getattr(self.agent, "effect", None)
+        if eff is None or not hasattr(eff, "report"):
+            return {"available": False, "stats": {}, "streak": 0}
+        try:
+            r = eff.report()
+            return {"available": True,
+                    "stats": dict(r.get("stats") or {}),
+                    "streak": int(r.get("streak") or 0),
+                    "should_reobserve": bool(r.get("should_reobserve")),
+                    "recent": list(r.get("recent") or [])}
+        except Exception:  # noqa: BLE001 - 诊断层异常不得影响主链路
+            return {"available": False, "stats": {}, "streak": 0}
+
+    def _denials(self) -> list[dict[str, str]]:
+        gate = getattr(self.agent, "gate", None)
+        if gate is None or not hasattr(gate, "export"):
+            return []
+        try:
+            rows = gate.export() or []
+        except Exception:  # noqa: BLE001
+            return []
+        out: list[dict[str, str]] = []
+        for r in rows[-16:]:
+            if not isinstance(r, dict):
+                continue
+            d = str(r.get("decision", ""))
+            if "deny" in d or "block" in d:
+                out.append({"command": str(r.get("command", "")),
+                            "decision": d, "reason": str(r.get("reason", ""))})
+        return out
+
+    def _alternative(self, cmd_line: str) -> str:
+        """闸门拒绝时的安全替代：优先用策略引擎给出的真实 alternative。"""
+        gate = getattr(self.agent, "gate", None)
+        if gate is None:
+            return ""
+        try:
+            from .protocol import parse_line
+            from .policy import safe_alternative
+            c = parse_line(cmd_line)
+            return safe_alternative(c) if c is not None else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+    # ------------------------------------------------------------ 结果卡
+    def debrief(self, goal: str, result: Any) -> Outcome:
+        """消费真实报告 + 效果校验 + 闸门审计，产出可判定结论。"""
+        rep = getattr(result, "report", None)
+        self.stats["debriefs"] += 1
+        o = Outcome(goal=str(goal or ""), t=time.monotonic())
+        if rep is None:
+            o.status = BLOCKED
+            o.human_summary = "无运行报告，无法判定是否达成"
+            o.next_best = playbook("no_planner_configured")
+            o.confidence = "low"
+            self._store(o)
+            return o
+
+        effect = self._effect()
+        denials = self._denials()
+        eff_stats = effect.get("stats") or {}
+        n_confirmed = int(eff_stats.get("confirmed", 0) or 0)
+        n_no_change = int(eff_stats.get("no_change", 0) or 0)
+        n_ambiguous = int(eff_stats.get("ambiguous", 0) or 0)
+        streak = int(effect.get("streak", 0) or 0)
+        reason = str(getattr(rep, "reason", "") or "")
+        executed = int(getattr(rep, "executed", 0) or 0)
+        denied = int(getattr(rep, "denied", 0) or 0)
+        cancelled = int(getattr(rep, "cancelled", 0) or 0)
+        commands = int(getattr(rep, "commands", 0) or 0)
+        trace = list(getattr(rep, "trace", None) or [])
+
+        skipped = sum(1 for x in trace if x.get("skipped"))
+        modes = sorted({str(x.get("mode", "")) for x in trace if x.get("mode")})
+        o.evidence = {
+            "path": getattr(rep, "path", ""), "reason": reason,
+            "skipped": skipped, "modes": modes,
+            "commands": commands, "executed": executed, "denied": denied,
+            "cancelled": cancelled,
+            "first_action_ms": round(float(getattr(rep, "first_action_ms", 0) or 0), 2),
+            "total_ms": round(float(getattr(rep, "total_ms", 0) or 0), 2),
+            "effect": {"available": effect.get("available", False),
+                       "confirmed": n_confirmed, "no_change": n_no_change,
+                       "ambiguous": n_ambiguous, "streak": streak},
+            "denials": denials[-5:], "trace_tail": trace[-5:],
+        }
+
+        # 判定优先级：取消 > 明确阻塞 > 卡住 > 正常终态 > 部分
+        normal_end = reason in NORMAL_END_REASONS
+        if reason in CANCEL_REASONS or (cancelled > 0 and executed == 0 and not normal_end):
+            o.status = CANCELLED
+            o.confidence = "high"
+            o.next_best = playbook(reason or "stop", source="runtime")
+        elif (reason in BLOCK_REASONS
+              or (denied > 0 and executed == 0 and commands > 0)
+              or (denied > 0 and reason)):
+            o.status = BLOCKED
+            o.confidence = "high"
+            # v75: runtime._run_stream 正常收尾会把 rep.reason 写成 "done",
+            # 它会遮蔽真实拒绝原因。必须从 trace / 闸门审计回溯 deny 原因,
+            # 否则结果卡显示"被阻断: done"并落到兜底建议, 等于没诊断。
+            deny_reason = ""
+            last_cmd = ""
+            for item in reversed(trace):
+                if str(item.get("decision", "")).startswith("deny") or \
+                        str(item.get("decision", "")) == "probe_block":
+                    deny_reason = str(item.get("reason", "")) or deny_reason
+                    last_cmd = str(item.get("cmd", "")) or last_cmd
+            if not deny_reason and denials:
+                deny_reason = denials[-1]["reason"]
+            dr = (reason if reason in BLOCK_REASONS else
+                  deny_reason or (reason if reason not in NORMAL_END_REASONS else "")
+                  or "deny")
+            o.evidence["block_reason"] = dr
+            o.next_best = playbook(dr, alternative=self._alternative(last_cmd),
+                                   source="safety_gate")
+        elif streak >= self.stall_after or (n_no_change >= self.stall_after and executed > 0):
+            o.status = STALLED
+            o.confidence = "medium" if effect.get("available") else "low"
+            o.next_best = playbook("no_change", source="action_effect")
+        elif normal_end and denied == 0 and cancelled == 0:
+            if n_ambiguous > 0 and n_confirmed == 0:
+                # 有真实帧但效果不可判定：不把"命令跑完"谎称成"目标达成"
+                o.status = PARTIAL
+                o.confidence = "low"
+                o.next_best = playbook("ambiguous", source="action_effect")
+            elif skipped > 0 and executed == 0:
+                # dry-run / guide: 命令走完但按设计跳过真实副作用。
+                # 判 achieved, 但置信度 low 且摘要明说"未产生真实副作用"。
+                o.status = ACHIEVED
+                o.confidence = "low"
+                o.next_best = None
+            else:
+                o.status = ACHIEVED
+                o.confidence = "high" if n_confirmed > 0 else "medium"
+                o.next_best = None
+        else:
+            o.status = PARTIAL
+            o.confidence = "medium"
+            o.next_best = playbook(reason or "no_change", source="runtime")
+
+        self.stats[o.status] = self.stats.get(o.status, 0) + 1
+        if o.next_best is not None:
+            self.stats["playbooks"] += 1
+        o.human_summary = self._summary(o)
+        self._store(o)
+        return o
+
+    def _summary(self, o: Outcome) -> str:
+        e = o.evidence
+        eff = e.get("effect") or {}
+        base = ("%d 个动作/执行 %d/拒绝 %d，耗时 %.0fms" %
+                (e.get("commands", 0), e.get("executed", 0), e.get("denied", 0),
+                 e.get("total_ms", 0)))
+        if o.status == ACHIEVED:
+            tail = ("（%d 步确认生效）" % eff.get("confirmed", 0)
+                    if eff.get("confirmed") else "")
+            if e.get("skipped") and not e.get("executed"):
+                tail += "（%s 按设计跳过，未产生真实副作用）" % (
+                    "/".join(e.get("modes") or []) or "dry-run")
+            return "已达成: " + base + tail
+        if o.status == STALLED:
+            return ("卡住: 连续 %d 个动作画面无变化；" % eff.get("streak", eff.get("no_change", 0))
+                    + base)
+        if o.status == BLOCKED:
+            return "被阻断: %s；%s" % (e.get("block_reason") or e.get("reason")
+                                      or "闸门拒绝", base)
+        if o.status == CANCELLED:
+            return "已中断: %s；%s" % (e.get("reason") or "用户停机", base)
+        return "部分完成: " + base + (
+            "；效果不可判定（无真实帧）" if eff.get("ambiguous") else "")
+
+    def _store(self, o: Outcome) -> None:
+        self.outcomes.append(o)
+        self.outcomes = self.outcomes[-64:]
+
+    # ------------------------------------------------------------ 用户出口
+    def render_detail(self, result: Any, base_detail: str) -> str:
+        """保留原路径描述，追加结论与可执行下一步。"""
+        o = getattr(result, "outcome", None)
+        if o is None:
+            o = self.outcomes[-1] if self.outcomes else None
+        if o is None:
+            return base_detail
+        parts = [base_detail, o.human_summary]
+        if o.next_best is not None and o.next_best.action:
+            parts.append("下一步[%s]: %s" % (o.next_best.kind, o.next_best.action))
+        return " | ".join(p for p in parts if p)
+
+    # ------------------------------------------------------------ 检查点 / 续跑
+    def checkpoint(self, goal: str = "", *, reason: str = "",
+                   hint: str = "") -> Checkpoint:
+        o = self.outcomes[-1] if self.outcomes else None
+        rep = None
+        hist = getattr(self.agent, "history", None) or []
+        if hist:
+            rep = getattr(hist[-1], "report", None)
+        # v75: dry-run/guide 下 ok=true 但 skipped=true 也是"走过的命令",
+        # 只收 not skipped 会让续跑摘要永远是空列表。
+        done: list[str] = []
+        if rep is not None:
+            for item in getattr(rep, "trace", None) or []:
+                if item.get("ok") and item.get("cmd"):
+                    done.append(str(item.get("cmd", "")))
+        nb = o.next_best if o is not None else None
+        ctrl = getattr(self.agent, "controller", None)
+        ep = getattr(ctrl, "epoch", 0)
+        epoch = int(ep() if callable(ep) else (ep or 0))
+        cp = Checkpoint(
+            goal=str(goal or (o.goal if o else "")),
+            epoch=epoch,
+            done_lines=done[-32:],
+            blocked_at=done[-1] if done else "",
+            reason=str(reason or (o.evidence.get("reason") if o else "") or ""),
+            resume_hint=str(hint or (nb.action if nb else "")),
+            replay_safe=False, t=time.monotonic())
+        self.checkpoints.append(cp)
+        self.checkpoints = self.checkpoints[-32:]
+        self.stats["checkpoints"] += 1
+        return cp
+
+    def resume(self) -> dict[str, Any]:
+        """advisory 续跑：只刷新无副作用观察，不重放已执行动作。"""
+        self.stats["resumes"] += 1
+        cp = self.checkpoints[-1] if self.checkpoints else None
+        if cp is None:
+            return {"ok": False, "mode": "advisory", "replayed": 0,
+                    "reason": "无检查点", "hint": "重新发起一次任务"}
+        refreshed = False
+        try:
+            # observe 是 NO_EXPECT 命令: 只取屏, 无真实副作用
+            self.agent.observe()
+            refreshed = True
+        except Exception:  # noqa: BLE001 - 续跑不得掩盖原异常
+            refreshed = False
+        return {"ok": True, "mode": "advisory", "replayed": 0,
+                "refreshed_observation": refreshed,
+                "goal": cp.goal, "done_count": len(cp.done_lines),
+                "blocked_at": cp.blocked_at, "reason": cp.reason,
+                "hint": cp.resume_hint or "该轮已正常完成，无需续跑；可直接发起新任务",
+                "note": "不自动重放已执行动作，避免二次副作用；按 hint 重新规划"}
+
+    def report(self) -> dict[str, Any]:
+        return {"name": self.name, "stats": dict(self.stats),
+                "latest": self.outcomes[-1].to_dict() if self.outcomes else None,
+                "checkpoint": self.checkpoints[-1].to_dict() if self.checkpoints else None,
+                "recent": [o.to_dict() for o in self.outcomes[-5:]]}

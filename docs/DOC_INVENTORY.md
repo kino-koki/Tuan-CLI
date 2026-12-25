@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **207** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **208** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 10 |
-| docs/ 说明 | 103 |
+| docs/ 说明 | 104 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 13 |
@@ -46,7 +46,7 @@
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 
-### docs/ 说明（103）
+### docs/ 说明（104）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -123,6 +123,7 @@
 - `docs/capability_wiring.md` · 生成物 — Agent 工具面能力接线对照表
 - `docs/child-egress-guard.md` — 子进程 OS 级出网强制层（把"没开启就连不出去"落到内核）
 - `docs/command_consolidation_proposal.md` — 顶级子命令精简提案（待决策 · 未实施）
+- `docs/cua-experience.md` — CUA 体验闭环层 (v75)
 - `docs/data-drive-storage.md` — 数据盘专用目录、下载清理与系统盘隐私边界
 - `docs/deep_integration_report.md` — 深度融入完整报告 — ZCode / Coze / CodeArts Agent → Tuan-CLI
 - `docs/depth-hardening.md` — 从"广度"到"深度"：三处名义能力的真实实现
@@ -275,7 +276,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：153 个，失效 0 个
-- `docs/` 下 `.md`：130 份，未索引 0 份
+- 索引相对链接：154 个，失效 0 个
+- `docs/` 下 `.md`：131 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份

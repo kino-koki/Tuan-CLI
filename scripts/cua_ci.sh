@@ -171,6 +171,9 @@ echo "[35/36] 执行决策闸门真接线 (姿态制动 / 租约拒绝 / 决策�
 python3 scripts/check_execution_gate.py --json | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"] and not d["missing"], d; assert d["runtime"]["degraded_blocks"] and d["runtime"]["lease_expired_denied"] and d["runtime"]["offline_matches"], d; print("execution-gate ok, ToolExecutor 真接线")'
 echo "[36/36] 运行姿态信号桥 (真实失血自动制动 / 并发裁决 / 离线复核)"
+python3 scripts/check_cua_experience.py --json | python3 -c \
+  "import sys,json; d=json.load(sys.stdin); print('cua_experience:', d['ok'], d['missing']); sys.exit(0 if d['ok'] else 1)"
+
 python3 scripts/check_runtime_bridge.py --json | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"] and not d["missing"], d; assert d["real_brake"]["brake_without_manual_observe"] and d["fail_soft_concurrency"]["concurrent_chain_ok"], d; print("runtime-bridge ok, 真信号自动制动")'
 echo "CUA_CI_OK"

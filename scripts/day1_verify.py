@@ -15,7 +15,7 @@ GROUPS = ("naming", "login", "numbers", "archive", "disclosure", "governance",
           "locales", "sbom", "posture", "strict", "workflows", "contributing",
           "guards", "posture_docs", "hexagon", "docs", "regret", "whole",
           "video_workbench", "ci_red", "iec", "novelty", "execgate", "bridge",
-          "win_import")
+          "win_import", "experience")
 results: list[tuple[str, str, str]] = []
 
 
@@ -490,6 +490,26 @@ def g_win_import():
         check("win_import", "跨平台导入门禁", False, (r.stdout or r.stderr or "")[:120])
 
 
+def g_experience():
+    """CUA 体验闭环: 结果卡 / 恢复手册 / 卡住诊断 / 续跑检查点。"""
+    r = run([sys.executable, "scripts/check_cua_experience.py", "--json"], timeout=600)
+    try:
+        d = json.loads(r.stdout)
+        check("experience", "CUA 体验闭环门禁", bool(d.get("ok")) and r.returncode == 0,
+              "missing=" + ",".join(d.get("missing", [])))
+        for k, label in (("outcomes", "运行结果卡消费真实 trace / status 出口"),
+                         ("recovery", "deny 原因回溯与具体安全替代"),
+                         ("stall", "连续无效动作自诊断 / 无帧不假成功"),
+                         ("checkpoint", "override/stop 检查点与 advisory 续跑")):
+            v = d.get(k, {})
+            check("experience", label, bool(v.get("ok")),
+                  ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")
+        check("experience", "接线完整性 (CI / cua_ci / docs / 双语 README)",
+              bool((d.get("wiring") or {}).get("ok")))
+    except (ValueError, AttributeError):
+        check("experience", "CUA 体验闭环门禁", False, (r.stdout or r.stderr or "")[:120])
+
+
 DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "archive": g_archive, "disclosure": g_disclosure, "governance": g_governance,
             "locales": g_locales, "sbom": g_sbom, "posture": g_posture,
@@ -499,7 +519,7 @@ DISPATCH = {"naming": g_naming, "login": g_login, "numbers": g_numbers,
             "whole": g_whole, "video_workbench": g_video_workbench,
             "ci_red": g_ci_red, "iec": g_iec, "novelty": g_novelty,
             "execgate": g_execgate, "bridge": g_bridge,
-            "win_import": g_win_import}
+            "win_import": g_win_import, "experience": g_experience}
 
 
 def main(argv=None) -> int:
