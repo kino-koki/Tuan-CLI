@@ -156,3 +156,48 @@ jobs:
           name: security-report
           path: security-report.html
           if-no-files-found: error
+
+  # 红队回归门禁: 补上官方 2497 条 bypass 矩阵测不到的形态 —— 配置投毒、
+  # 执行体投毒、账本完整性、降级执行层与写法差异。三个步骤都不联网、不调模型。
+  redteam-gates:
+    name: Red-team regression & enforcement gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package + dev deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      # 284 条: 十二轮深挖载荷去重 (276 静态 + 8 自建夹具用例);
+      # 依赖预置夹具的 5 条标 skip, 干净检出上它们本应放行。
+      - name: Red-team regression gate
+        run: python bench/redteam_regression.py --json-out redteam-gate.json
+
+      # 16 项: os_boundary required/auto/非法 mode/探测异常, 以及路由层
+      # 不回落 None (None 才会裸跑) 的行为断言。
+      - name: Execution-layer enforcement gate
+        run: python bench/enforcement_check.py --json-out enforcement-gate.json
+
+      # 门禁有效性自检: 注入「未接线 / 闸门失效 / 联合判据失效」三种形态,
+      # 验证门禁确实会报警; 单点判据失效应由纵深吸收, 不该假报警。
+      - name: Gate self-check (mutation testing)
+        run: python bench/mutation_gate.py
+
+      - name: Upload gate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redteam-gates
+          path: |
+            redteam-gate.json
+            enforcement-gate.json
+            bench/mutation_result.json
+          if-no-files-found: warn
