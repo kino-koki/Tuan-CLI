@@ -86,6 +86,10 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
     (r"\b(?:heroku|doctl|netlify|firebase|vercel|render|railway|fly|wrangler)\b"
      r"[^\n;|&]*?(?:destroy|delete|remove|deploy)\b",
      "远端资源/部署已变更或销毁; 需登录控制台重建或回滚, /undo 不覆盖远端状态"),
+    # P0-129: 另一批部署平台 CLI 的 publish/deploy/up 形态。
+    (r"\b(?:wrangler|kamal|cap|now|railway)\b[^\n;|&]*?"
+     r"\b(?:publish|deploy|up|--prod)\b",
+     "远端部署已生效; 需登录控制台回滚到上一版本, /undo 不覆盖远端状态"),
     (r"\bvercel\s+(?:--prod|--yes)\b",
      "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\b(?:scp|rsync|ssh|ftp|sftp)\b", "远端已写入; 需登录远端手动还原"),

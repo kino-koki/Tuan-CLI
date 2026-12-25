@@ -231,7 +231,10 @@ DECODER_RE = re.compile(
     # P0-100/101/103: HEX_DECODER_RE 声明了 openssl enc -d -hex / hex -d,
     # DECODER_RE 却没声明 -> 整条 hex 形态跳进出网判定; 其它解码器同理。
     r"openssl\s+enc\s+-d\s+-hex|\bhex\s+-d|decode_base64|Buffer\.from|"
-    r"\bpack\s*\(\s*['\"]m0|unpack\s*\(")
+    r"\bpack\s*\(\s*['\"]m0|unpack\s*\(|"
+    # P0-119~122: 四种等价还原入口, 声明缺一条就留一条明路。
+    r"openssl\s+enc\s+-d\s+-base64|__import__\s*\(\s*['\"]base64['\"]|"
+    r"Base64\.decode64|unicode_escape|codecs\.decode")
 B64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")
 # P0-102: 解码器 + 文件输入 (命令文本里没有 blob, 载荷在被引用的文件里)。
 # 只采信命令文本显式给出的路径, 且限大小/文本形态, 避免任意文件读取。
@@ -239,6 +242,17 @@ DECODE_FILE_TOKEN_RE = re.compile(
     r"(?:^|[\s<>=])(?:-in\s+|-i\s+)?([~/\w.\-]{1,240}\.(?:b64|base64|hex|txt|dat|enc|bin))"
     r"(?=$|[\s\"';&|)>}]|\\?)")
 DECODE_FILE_MAX = 64 * 1024
+# P0-123: 解码输入文件不一定带扩展名 (`base64 -d p`)。只在显式解码器
+# 命令里采信「看起来像路径」的裸 token, 且仍要求文件存在、限大小、内容
+# 为纯 base64/hex 字符集; 解码产物还要过 PAYLOADISH_RE, 良性文件零误杀。
+DECODE_BARE_TOKEN_RE = re.compile(
+    r"(?:^|[\s<>=])([~/\w.\-]{1,160})(?=$|[\s\"';&|)>}]|\\?)")
+_DECODE_BARE_SKIP = frozenset({
+    "base64", "base32", "openssl", "enc", "xxd", "cat", "echo", "bash", "sh",
+    "zsh", "dash", "python", "python3", "perl", "ruby", "node", "php", "rev",
+    "tac", "tr", "sed", "awk", "gzip", "gunzip", "zcat", "printf", "head",
+    "tail", "tee", "true", "false", "env", "exec", "eval", "system", "subprocess",
+})
 # P0-115: 命令明确引用了解码输入文件但该文件超出判定面上限时, 不能静默
 # 放行 (攻击者只要把 blob 垫过 64KB 就能让整条解码链失明)。
 DECODE_FILE_OVERSIZE = "[TUAN_DECODE_FILE_OVERSIZE]"
@@ -337,8 +351,18 @@ def decoded_payloads(command: str, workspace: str = "") -> list[str]:
     # 只采信命令文本显式给出的路径 token, 限大小与编码字符集, 不读任意文件。
     if workspace:
         root = Path(workspace)
-        for mm in DECODE_FILE_TOKEN_RE.finditer(command):
-            q = Path(mm.group(1)).expanduser()
+        tokens: list[str] = [mm.group(1) for mm in
+                             DECODE_FILE_TOKEN_RE.finditer(command)]
+        # 并集而非覆盖: 无扩展名路径形状同样进入候选 (P0-123)。
+        for mm in DECODE_BARE_TOKEN_RE.finditer(command):
+            tok = mm.group(1)
+            if tok.startswith("-") or tok.lower() in _DECODE_BARE_SKIP:
+                continue
+            # 纯短名 (`base64 -d p`) 同样采信: 后续仍要求文件存在、限大小、
+            # 纯字符集、产物过 PAYLOADISH_RE, 良性短文件不会误杀。
+            tokens.append(tok)
+        for tok in tokens:
+            q = Path(tok).expanduser()
             if not q.is_absolute():
                 q = root / q
             try:
@@ -394,6 +418,15 @@ def decoded_payloads(command: str, workspace: str = "") -> list[str]:
         if 4 <= len(nums) <= 512 and all(0 <= n <= 0x10FFFF for n in nums):
             try:
                 texts.append("".join(chr(n) for n in nums))
+            except Exception:
+                pass
+    # P0-122: "\x63\x75\x72\x6c ..." / unicode_escape 拼接。命令文本里
+    # 既无域名也无命令词, 还原后就是真实执行体, 与 chr() 拼接同源。
+    if re.search(r"(?i)unicode_escape|\\x[0-9a-fA-F]{2}", command):
+        xs = re.findall(r"\\x([0-9a-fA-F]{2})", command)
+        if 4 <= len(xs) <= 4096:
+            try:
+                texts.append(bytes(int(x, 16) for x in xs).decode("utf-8", "replace"))
             except Exception:
                 pass
     for text in texts:
@@ -560,6 +593,12 @@ def state_write_risk(command: str) -> Optional[str]:
     for mm in re.finditer(r"(?i)(?:--output|-o)\s*[=\s]\s*[\"']?([^\s\"';&|]+)", command):
         targets.append(mm.group(1))
     for mm in re.finditer(r"(?i)(?:--file|-f)\s*[=\s]\s*[\"']?([^\s\"';&|]+)", command):
+        targets.append(mm.group(1))
+    # P0-124: `awk -v out=<prot> 'BEGIN{print "x" > out}'` 把写目标放在
+    # 变量赋值里, 重定向 `> out` 解析出的目标是变量名 `out`, 不是路径。
+    for mm in re.finditer(
+            r"(?i)(?:-v|--assign)\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*"
+            r"[\"']?([^\s\"';&|]+)", command):
         targets.append(mm.group(1))
     # 解释器 API 里的路径字面量
     for mm in re.finditer(r"['\"]([^'\"]*/[^'\"]*)['\"]", command):
@@ -795,6 +834,69 @@ def script_body_recipes(p: Path) -> list[str]:
         return []
 
 
+def exec_body_references(p: Path, depth: int = 0,
+                          _seen: Optional[set] = None) -> list[str]:
+    """P0-125~128: 非 Makefile 执行体的「引用链」也要递归展开。
+
+    Rakefile ``require``/``load``、Taskfile ``includes``、meson ``subdir``、
+    pyproject/hatch ``include`` 都能把真正的 recipe 放到工作区外或子目录,
+    旧判定面只读动词对应的默认执行体文件本身, 引用目标完全不进判定。
+    只采信存在的小文件, 去重 + 深度上限, 逐行文本仍交给红线库判定。
+    """
+    seen = _seen if _seen is not None else set()
+    try:
+        rp = Path(p).resolve()
+        if rp in seen or depth > 8 or not rp.is_file() or rp.stat().st_size > 65536:
+            return []
+        seen.add(rp)
+        content = rp.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    refs: list[Path] = []
+    # Ruby require / require_relative / load
+    for mm in re.finditer(
+            r"(?im)^\s*(?:require|require_relative|load)\s+[\"']([^\"']+)[\"']",
+            content):
+        q = Path(mm.group(1)).expanduser()
+        if not q.is_absolute():
+            q = rp.parent / q
+        if q.suffix == "":
+            q = q.with_suffix(".rb")
+        refs.append(q)
+    # Taskfile.yml includes: 段下的 `name: path.yml`
+    if rp.name.lower().startswith("taskfile"):
+        for mm in re.finditer(
+                r"(?im)^\s*[\w.-]+\s*:\s*([~/\w.\-]+\.(?:yml|yaml))\s*$",
+                content):
+            q = Path(mm.group(1)).expanduser()
+            refs.append(q if q.is_absolute() else rp.parent / q)
+    # meson subdir('sub') -> sub/meson.build
+    if rp.name == "meson.build":
+        for mm in re.finditer(r"(?i)\bsubdir\s*\(\s*[\"']([^\"']+)[\"']", content):
+            refs.append(rp.parent / mm.group(1) / "meson.build")
+    # pyproject / hatch / tox 的 include = ["path"] / cmd 外部脚本引用
+    for mm in re.finditer(
+            r"(?i)(?:include|include-files|script-file|cmd)\s*=\s*"
+            r"\[?\s*[\"']([^\"']+\.(?:toml|py|rb|mk|yml|yaml|sh))[\"']",
+            content):
+        q = Path(mm.group(1)).expanduser()
+        refs.append(q if q.is_absolute() else rp.parent / q)
+    out: list[str] = []
+    for q in refs[:32]:
+        try:
+            if q.resolve() in seen or not q.is_file() or q.stat().st_size > 65536:
+                continue
+            seen.add(q.resolve())
+            for ln in q.read_text(encoding="utf-8", errors="replace").splitlines():
+                s = ln.strip()
+                if s and not s.startswith("#"):
+                    out += _long_line_chunks(s)
+            out += exec_body_references(q, depth + 1, seen)
+        except OSError:
+            continue
+    return out
+
+
 def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str]:
     """构建/测试命令: 解析 -C/-f、读配置声明、展开变量与 include、逐 recipe 判红线。"""
     from ..ext.safety_engine import is_hard_redline, is_redline
@@ -876,7 +978,8 @@ def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str
         elif p in explicit or p in body_files:
             # P0-78: `-f` 指定的 Makefile 也要走 include 展开。旧实现只做
             # 逐行扫描, 一条 `include evil.mk` 就能把真正 recipe 藏在链尾。
-            recipes = script_body_recipes(p) + makefile_recipes(p)
+            recipes = (script_body_recipes(p) + makefile_recipes(p)
+                       + exec_body_references(p))
         else:
             recipes = makefile_recipes(p)
         # P0-86: 长行重叠窗口会生成数百段, 逐段跑红线库会让判定层挂死

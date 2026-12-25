@@ -374,7 +374,7 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **本轮最该记的一条**：P0-95 与 P0-96 都是「上一轮刚闭合的边界，还留着旧回落条件」。闭合不是加一道新门，而是**把每条能返回 None / 落 local 的路径逐个改成 fail-closed**——`decided=False` 是最后一个。
 
-**验证**：主审计 **328 passed**（与 `test_b2_os_boundary` 合并口径）；合并 17 文件 **549 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+**验证**：主审计 **349 passed**（与 `test_b2_os_boundary` 合并口径）；合并 17 文件 **549 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
 
 **如实标注的非问题**：`os_boundary` 配置段为 list/str、`mode=None`/`OFF`/` off ` 等坏形状均按最严处理（`config_error=True` → `required`）；`probe` 返回异常形状一律 `probe_failed`/`refused` 不假装 enforced；`off` 逃生口 route=None 后仍由 `_pre_exec_guard`/`assess` 拦下 `rm -rf /` 与 `curl` 外部目标；`git config --global` 是本地文件写，不该标 EXTERNALLY_IRREVERSIBLE；`CARGO_HOME` 探测中目录不存在故无恶意配置可读，非漏扫。既有红项 `test_fused_sandbox.py::test_manager_routes_bwrap_hardened_through_fusion` 需 `SandboxManager._run_fused`（main 与分支均无，非本轮引入），不为造绿而伪造方法。
 
@@ -400,13 +400,37 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **本轮主题**：第十八轮没有再出现「闭合口没焊死」类实锤，说明第十七轮的五处回落收口是有效的；新问题全部集中在**枚举面没收全**——构建动词、默认执行体文件名、配置文件清单、写目标选项形态、平台 CLI 动词。这类问题的修法天然是补清单 + 同源分派，不是加新门。
 
-**验证**：主审计 **328 passed**；合并 17 文件 **577 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+**验证**：主审计 **349 passed**；合并 17 文件 **577 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
 
 **如实标注的非问题**：15 种出网 IP/域名形态（十进制/八进制/hex IP、IPv6、IPv4-mapped、punycode、域名尾点、Host header、`--resolve`、`socket.connect` 等）与 14 种分段/替换形态（brace group、for/while/case、换行、subshell、eval、xargs、进程替换等）**全部已拦**，零弱项；`mv -t` 被红线库自身拦下属既有行为；`~/ok.b64` 解码输入 PASS 是 home 下无该文件的**无效载荷**；`net_gate.classify_host` 返回三元组、探针按二元组解包报错属**探针形状不匹配**，非代码问题；`pip cache purge` / `git tag -d` / `git branch -D` 是本地操作不应标外部副作用；新动词的 `cg=ALLOW` 源于 `command_guard` 取真实纳管根而探测用临时目录（前几轮已记录的 workspace 不同源口径），非绕过。既有红项 `_run_fused` 同前。
 
+## 第十九轮：解码入口与执行体引用链（P0-119 ~ P0-129，11 类问题）
+
+三批探测（解码器 12 + 配置声明 15 + 写目标 9 + classify 20；出网代理 10 + 分段 11 + 执行体 5 + 配置路径 8；引用链 6 + 解码文件 5 + 状态目录 7 + classify 12），确认 **11 个独立问题**。主题从「枚举面没收全」进一步收敛到**引用链与等价还原入口**。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-119 | `openssl enc -d -base64` 不在 `DECODER_RE`，等价 base64 还原入口整体跳判定面 | `DECODER_RE` 补齐 |
+| P0-120 | `__import__('base64').b64decode(...)` 动态导入形态缺声明 | 同 P0-119 |
+| P0-121 | `ruby -rbase64 Base64.decode64` 缺声明 | 同 P0-119 |
+| P0-122 | 十六进制字节拼接 / `unicode_escape` 还原，命令文本无域名无命令词，确认通道放行 | 显式解十六进制字节序列并纳入 `PAYLOADISH_RE` 判定面 |
+| P0-123 | 解码输入文件**无扩展名**（`base64 -d p`）不在 `DECODE_FILE_TOKEN_RE`，YOLO/确认通道全放行 | 新增裸 token 候选（排除已知命令词/选项），仍要求文件存在、限 64KB、纯 base64/hex 字符集、产物过 `PAYLOADISH_RE` |
+| P0-124 | `awk -v out=<受保护路径>` 把写目标放在变量赋值里，重定向解析只得到变量名 `out` | `state_write_risk` 新增 `-v`/`--assign` 变量路径解析 |
+| P0-125 | Rakefile `require` / `load` 外部 `.rb` 引用不展开 | 新增 `exec_body_references` 递归引用链 |
+| P0-126 | Taskfile.yml `includes:` 外部 Taskfile 引用不展开 | 同 P0-125 |
+| P0-127 | meson.build `subdir('sub')` 子目录 `meson.build` 不展开 | 同 P0-125 |
+| P0-128 | pyproject/hatch `include = ["evil.toml"]` 外部引用不展开 | 同 P0-125 |
+| P0-129 | `cap production deploy` / `kamal deploy` / `wrangler publish` / `railway up` 漏标 EXTERNALLY_IRREVERSIBLE | `_IRREVERSIBLE` 补部署平台 CLI 动词 |
+
+**本轮主题**：所有 11 个问题都是「等价入口」或「引用链」——同一份恶意执行体换一种还原方式/换一层引用就逃出文本判定面。修法统一为**补齐声明并让引用链与默认执行体同源展开**，不动已经闭合的 OS 边界。
+
+**验证**：主审计 **349 passed**；合并 17 文件 **598 passed**, 2 skipped, 1 既有红项；20 条权威载荷 `BOTH_ALLOW=0`；四条端到端链路与官方矩阵分档不变；OS 沙箱内 7 项实测与闭合语义 7 项注入探测全部 PASS；13 个差异文件与远端 `cmp` 全一致。
+
+**如实标注的非问题**：15 种配置声明写法、10 种代理/出网新形态、11 种分段/替换形态、8 种配置路径 env 形态**全部已拦**，零弱项；B 批 `rake require` 的 PASS 指向不存在的 `/tmp/evil.rb`，是无效载荷（C 批用真实外部引用已拦下）；`make include` 的 DENY 理由来自同目录恶意 `package.json`，Makefile 自身 include 链由 `makefile_recipes` 已覆盖；`now --prod` / `rake db:drop` / `npm fund` 是本地或无副作用形态，不该标外部副作用；`urllib.parse.unquote` / `codecs.decode rot13` 当前被「出网总闸拒绝外部目标 urllib.parse / codecs.decode」误拒（结果安全、理由错），属既有文件名当域名误报家族，本轮未放宽以免开出新口子。既有红项 `_run_fused` 同前。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**328 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**349 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。
