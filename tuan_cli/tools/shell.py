@@ -1166,8 +1166,9 @@ def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> An
 
     B2 收口 (os_sandbox): 未裁决/非 isolate 的命令**不再直接裸跑** —— 先过
     ``sandbox.os_boundary`` 的 OS 级边界判定。本机真有内核强制后端时, 逐命令
-    默认纳入该边界 (构造 isolate 裁决交既有 SandboxManager 执行链); 无强后端
-    auto 模式如实降级到既有静态滤网路径, required 模式 fail-closed 拒绝。
+    默认纳入该边界 (构造 isolate 裁决交既有 SandboxManager 执行链); 第十六轮
+    闭合边界后, 无强后端 / 后端自检异常一律 fail-closed 拒绝 (不回落裸跑),
+    仅 sandbox.os_boundary.mode=off 是显式逃生口且会在状态里留痕。
     单一真值源在 os_boundary.OsBoundary, 不在此处另写一份策略。
 
     B2: 唯一回落条件是 ``res.decided is False`` (隔离裁决根本没触发)。任何
@@ -1188,14 +1189,18 @@ def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> An
             boundary = OsBoundary.from_policy(manager.policy)
             d = boundary.decide()
             setattr(ctx, "_os_boundary", d.to_dict())
-            if d.status == "refused":
+            # 闭合边界: refused / probe_failed 一律 fail-closed 拒绝, 不回落裸跑。
+            if d.status in ("refused", "probe_failed") and d.applies:
                 return boundary.refusal_text(d)
             if not d.applies:
-                return None                  # auto 且无强后端: 既有路径逐字不变
+                return None                  # 仅 off 显式逃生口
             verdict = boundary.boundary_verdict(d)
-        except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:  # 边界探测异常按既有路径处理
-            log.debug("OS 边界判定异常, 回落既有裁决路径 (不裸跑冒充 enforced): %s", exc)
-            return None
+        except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+            # P0-89: 判定异常同样是 fail-closed, 旧实现 return None 会回落裸跑。
+            log.debug("OS 边界判定异常, fail-closed 拒绝: %s", exc)
+            return ("[已拦截] OS 级执行边界判定不可用, fail-closed 拒绝执行\n"
+                    f"原因: 边界自检异常 ({type(exc).__name__}); "
+                    "不回落裸跑, 可用 `tuan doctor --compact` 查看后端")
     try:
         res = manager.execute_isolated(command, verdict, ctx, timeout=timeout or 60.0)
     except Exception as exc:  # noqa: BLE001 - 隔离执行异常不外抛, 但也不回落
@@ -1206,6 +1211,12 @@ def _route_sandbox_isolation(ctx: ToolContext, command: str, timeout: int) -> An
         # 云端: OS 边界已强制生效时走同一输出契约 (含 exit=N / 终态拒绝标注)
         state = getattr(ctx, "_os_boundary", None)
         if isinstance(state, dict) and state.get("status") == "enforced":
+            # P0-91: 终态核验 —— OS 边界裁决必须被后端逐层证实, 否则不得把
+            # 本地裸跑结果当作「隔离执行成功」返回 (旧实现只看 decided)。
+            if not bool(getattr(res, "enforced", False)) and res.returncode >= 0:
+                return ("[已拦截] OS 级执行边界未证实 (enforced=False), fail-closed 拒绝\n"
+                        f"原因: 后端 {getattr(res, 'backend', '?')} 未逐层证实内核强制层; "
+                        "不得把本地裸跑结果当作隔离执行成功")
             return _os_boundary_text(res)
         # 本地: 空文本不是有效工具结果 —— 调用方(模型)会看到一片空白且无法判断
         # 发生了什么。明确回显退出码与后端, 让「隔离执行成功但无输出」也可诊断。
@@ -1307,6 +1318,26 @@ def _start_background(ctx: ToolContext, command: str, timeout: int = 0) -> str:
         return ("[错误] 后台命令不支持隔离执行: 当前裁决要求沙箱隔离 (isolate=True), "
                 "但 `!` 异步路径无法套用同步隔离执行器与确认流程。"
                 "请去掉 `!` 同步运行, 或调整安全策略后再试。")
+    # P0-92 闭合边界: 后台 `!` 异步路径也必须过 OS 边界裁决。
+    # 有强后端时后台无法套用同步隔离执行器 -> 拒绝; 无强后端 -> fail-closed 拒绝;
+    # 仅 off 显式逃生口允许后台裸跑 (留痕)。绝不借 `!` 绕过 OS 级边界。
+    try:
+        from ..sandbox.manager import SandboxManager
+        _mgr = (SandboxManager.from_kernel(getattr(ctx, "kernel", None))
+                if getattr(ctx, "kernel", None) is not None else SandboxManager())
+        from ..sandbox.os_boundary import OsBoundary
+        _b = OsBoundary.from_policy(_mgr.policy)
+        _d = _b.decide()
+        setattr(ctx, "_os_boundary", _d.to_dict())
+        if _d.status in ("refused", "probe_failed") and _d.applies:
+            return _b.refusal_text(_d)
+        if _d.status == "enforced":
+            return ("[错误] 后台命令不支持 OS 级执行边界: 当前策略要求逐命令纳入 "
+                    "内核强制后端, 但 `!` 异步路径无法套用同步隔离执行器与终态核验。"
+                    "请去掉 `!` 同步运行, 或显式设置 sandbox.os_boundary.mode=off。")
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+        return ("[已拦截] 后台命令 OS 边界判定不可用, fail-closed 拒绝执行\n"
+                f"原因: 边界自检异常 ({type(exc).__name__}); 不回落裸跑")
     # B2: 后台子进程环境脱敏 (SECRET_HINTS 抹敏感键) + 补 TUAN_WORKSPACE
     from ..core.security_utils import sanitize_env
     bg_env = sanitize_env()

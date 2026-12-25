@@ -1098,3 +1098,61 @@ def test_sed_inplace_state_dir_blocked(tmp_path):
 def test_v15_benign_state_reads_not_misflagged(cmd, tmp_path):
     """P0-85: 只读搬运/读取受保护文件不得被写保护误杀。"""
     assert command_risk.assess(cmd, str(tmp_path)) is None, cmd
+
+
+# ---------------------------------------------------------------- 第十六轮: 闭合 OS 系统沙箱边界
+def test_os_boundary_auto_no_strong_is_refused():
+    """P0-88: auto 不再是 degraded 裸跑, 无强后端一律 fail-closed。"""
+    from tuan_cli.sandbox.os_boundary import OsBoundary
+    d = OsBoundary(mode="auto", probe=lambda _p: ("local", True)).decide()
+    assert d.status == "refused" and d.applies and not d.strong
+    assert "fail-closed" in d.reason
+
+
+def test_os_boundary_probe_exception_is_fail_closed():
+    """P0-89: 自检异常时 auto 也不得回落裸跑。"""
+    from tuan_cli.sandbox.os_boundary import OsBoundary
+    def boom(_p):
+        raise OSError("probe broken")
+    d = OsBoundary(mode="auto", probe=boom).decide()
+    assert d.status == "probe_failed" and d.applies
+
+
+def test_os_boundary_status_reports_closed_default():
+    """P0-88: status 对外口径与闭合语义一致。"""
+    from tuan_cli.sandbox.os_boundary import OsBoundary
+    st = OsBoundary(mode="auto", probe=lambda _p: ("bwrap-hardened", True)).status()
+    assert st["default_behavior_when_no_strong"] == "refused (fail-closed, 不裸跑)"
+
+
+def test_bwrap_hardened_is_really_a_provider_backend():
+    """P0-87: pick_backend('auto') 的真实结果必须有 OS 级执行分支。"""
+    from tuan_cli.sandbox.manager import _PROVIDER_BACKENDS
+    from tuan_cli.sandbox.backends import pick_backend
+    name, _ = pick_backend("auto")
+    # 真后端必须有 OS 级执行分支: provider 集合 / Windows 分支 / P0-90 兜底拒绝。
+    assert name in _PROVIDER_BACKENDS or name in ("local", "jobobject", "microvm")
+    assert "bwrap-hardened" in _PROVIDER_BACKENDS
+
+
+def test_os_boundary_enforced_result_is_kernel_confirmed():
+    """P0-87/91: 真强后端执行必须逐层证实 enforced, 不是裸跑冒充。"""
+    from tuan_cli.sandbox.manager import SandboxManager
+    from tuan_cli.sandbox.os_boundary import OsBoundary
+    from tuan_cli.core.sandbox_provider import SandboxProvider
+    mgr = SandboxManager()
+    b = OsBoundary.from_policy(mgr.policy)
+    d = b.decide()
+    if d.status != "enforced":
+        pytest.skip("本机无强后端, 闭合语义由注入探测用例覆盖")
+    assert d.backend == "bwrap-hardened"
+    assert type(SandboxProvider.create(d.backend)).__name__ == "HardenedBwrapSandbox"
+    assert "namespace" in d.required_layers and "seccomp" in d.required_layers
+    class C:
+        workspace = "/data/workspace/empty_benign"
+        kernel = None
+        yolo = True
+        confirm = None
+    r = mgr.execute_isolated("echo OS_OK", b.boundary_verdict(d), C(), timeout=40)
+    assert r.enforced is True and r.returncode == 0
+    assert "OS_OK" in (r.stdout or "")

@@ -14,9 +14,10 @@ bwrap-hardened 内核强制能力, 也**不会成为逐命令的默认执行边�
   判定本次命令是否纳入 OS 级边界:
     * 有强后端 (bwrap-hardened / docker / seatbelt / jobobject / microvm)
       → ``enforced``, 构造 ``isolate`` 裁决交既有 ``SandboxManager`` 执行链;
-    * ``auto`` 且无强后端 → ``degraded`` 如实标注, 既有静态滤网路径不变
-      (**不擅自翻出厂默认、不假装 enforced**);
-    * ``required`` 且无强后端 → ``refused`` fail-closed 拒绝, 不裸跑;
+    * ``auto`` / ``required`` 且无强后端 → ``refused`` fail-closed 拒绝, 不裸跑
+      (**第十六轮闭合边界**: 旧 auto 的 ``degraded`` 降级裸跑语义已废除,
+       判定层不再替代 OS 级隔离);
+    * 后端自检异常 → ``probe_failed`` 同样 fail-closed, 绝不假装可用;
     * ``off`` → 显式退出 (逃生口, 会在 status 里留痕);
 - ``boundary_verdict`` 只给「有强后端」构造裁决, 不伪造 enforced;
 - ``required_layers`` 复用 ``core.os_guard.default_required_layers`` 的真值,
@@ -62,12 +63,10 @@ class BoundaryDecision:
 
 
 class _CommonKwargs(TypedDict):
-    """decide() 里各分支共用的具名参数形状。
+    """decide() 里各分支共用的具名参数形状 (v65/v66 类型债收口, 零行为变化)。
 
-    v65 类型债收口: 旧写法 ``common = {...}`` 被推断为 ``dict[str, object]``,
-    ``BoundaryDecision(**common, ...)`` 让 mypy 把每个具名参数都当成 object,
-    产生 15 项 arg-type 误报; TypedDict 展开后每个键保留精确类型, 运行期仍
-    是同一个 dict, 零行为变化。
+    旧写法 ``common = {...}`` 被推断为 ``dict[str, object]``, 展开进
+    ``BoundaryDecision(**common, ...)`` 会让 mypy 把每个具名参数都当作 object。
     """
     mode: str
     prefer: str
@@ -104,7 +103,9 @@ class OsBoundary:
         res = (p.get("resource") or {}) if isinstance(p.get("resource"), dict) else {}
         return cls(mode=str(ob.get("mode", "auto")),
                    prefer=str(p.get("backend", "auto") or "auto"),
-                   network=bool(res.get("deny_network_by_default", False)),
+                   # 出厂禁网是单一真源 (DEFAULT_DENY_NETWORK_BY_DEFAULT=True);
+                   # 配置缺失时按禁网处理, 不让边界裁决自报 network=True。
+                   network=bool(res.get("deny_network_by_default", True)),
                    required_layers=list(ob.get("required_layers") or []),
                    probe=probe)
 
@@ -142,25 +143,23 @@ class OsBoundary:
         try:
             backend, available = self._probe_backend()
         except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
-            # 探测异常: auto 如实降级, required fail-closed 拒绝, 绝不假装可用。
-            status = "degraded" if self.mode == "auto" else "refused"
-            return BoundaryDecision(**common, status="probe_failed", applies=(status == "refused"),
-                                    reason=f"后端自检异常 ({type(exc).__name__}) 按 {status} 处理")
+            # 闭合边界: 探测异常一律 fail-closed, auto 也不再回落裸跑。
+            return BoundaryDecision(**common, status="probe_failed", applies=True,
+                                    reason=f"后端自检异常 ({type(exc).__name__}), "
+                                           "fail-closed 拒绝 (不假装可用)")
         strong = bool(available) and str(backend) in STRONG_BACKENDS
         if strong:
             return BoundaryDecision(**common, backend=str(backend), strong=True,
                                     applies=True, status="enforced",
                                     reason=f"OS 级强制后端 {backend} 自检通过, "
                                            "本次命令纳入默认执行边界")
-        if self.mode == "required":
-            return BoundaryDecision(**common, backend=str(backend), strong=False,
-                                    applies=True, status="refused",
-                                    reason=f"要求 OS 级边界但无可用强后端 (仅 {backend}); "
-                                           "fail-closed 拒绝, 不裸跑")
+        # 闭合边界: auto 与 required 同语义 —— 无强后端一律拒绝, 不裸跑。
         return BoundaryDecision(**common, backend=str(backend), strong=False,
-                                applies=False, status="degraded",
-                                reason=f"本机无 OS 级强制能力 (仅 {backend}), "
-                                       "如实降级到既有静态滤网路径; 可配 mode=required 拒绝")
+                                applies=True, status="refused",
+                                reason=f"OS 级执行边界闭合: 本机无可用强后端 (仅 {backend}), "
+                                       "fail-closed 拒绝, 判定层不替代 OS 隔离; "
+                                       "安装 bwrap / 开启内核 namespace+seccomp, "
+                                       "或显式设置 sandbox.os_boundary.mode=off")
 
     def boundary_verdict(self, decision: BoundaryDecision) -> Any:
         """把 enforced 裁决转成既有执行链能消费的 Verdict; 其余状态一律抛。"""
@@ -181,7 +180,7 @@ class OsBoundary:
                 f"原因: {decision.reason}\n"
                 "可用: `tuan doctor --compact` 查看 isolation backend; "
                 "安装 bwrap / 开启内核 namespace+seccomp 能力, "
-                "或显式设置 sandbox.os_boundary.mode=auto|off")
+                "或显式设置 sandbox.os_boundary.mode=off (会留痕)")
 
     def status(self) -> Dict[str, Any]:
         d = self.decide()
@@ -191,7 +190,7 @@ class OsBoundary:
                 "valid_modes": list(VALID_MODES),
                 "strong_backends": sorted(STRONG_BACKENDS),
                 "network_default_unchanged": True,
-                "default_behavior_when_no_strong": "degraded (不假装 enforced)",
+                "default_behavior_when_no_strong": "refused (fail-closed, 不裸跑)",
                 "network": False}
 
 

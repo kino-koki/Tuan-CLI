@@ -2,9 +2,9 @@
 """B2 最后一项 os_sandbox 真补齐回归: OS 级默认执行边界。
 
 核销「L3 只在 verdict.isolate 时介入」这条硬理由被真消除: 所有 shell 命令
-都过一次 OS 边界判定, 有真内核强制后端时逐命令纳入边界, 无能力平台如实
-降级 (既有路径逐字不变), required 模式 fail-closed 拒绝; 不翻出厂禁网默认、
-不伪造 enforced、不新开进程出口。
+都过一次 OS 边界判定, 有真内核强制后端时逐命令纳入边界; 第十六轮闭合边界后
+无能力平台与后端自检异常一律 fail-closed 拒绝 (旧 auto 的降级裸跑语义已废除),
+仅 off 是显式逃生口; 不翻出厂禁网默认、不伪造 enforced、不新开进程出口。
 """
 from __future__ import annotations
 
@@ -34,10 +34,12 @@ def test_auto_enforced_only_with_real_strong_backend():
 
 @pytest.mark.parametrize("backend,available", [("local", True), ("docker", False),
                                                ("unknown", False)])
-def test_auto_without_strong_is_honest_degradation(backend, available):
+def test_auto_without_strong_is_fail_closed(backend, available):
+    """闭合边界: auto 不再 degraded 裸跑, 无强后端一律 refused。"""
     d = _b("auto", lambda _p, b=backend, a=available: (b, a)).decide()
-    assert d.status == "degraded" and not d.applies and not d.strong
-    assert "如实降级" in d.reason
+    assert d.status == "refused" and d.applies and not d.strong
+    assert "fail-closed" in d.reason
+    assert "[已拦截]" in _b("auto", lambda _p, b=backend, a=available: (b, a)).refusal_text(d)
 
 
 def test_required_fail_closed_without_strong_backend():
@@ -59,8 +61,10 @@ def test_probe_exception_never_pretends_enforced():
         raise OSError("probe broken")
     auto = _b("auto", boom).decide()
     req = _b("required", boom).decide()
-    assert auto.status == "probe_failed" and not auto.applies
-    assert req.status == "probe_failed" and req.applies   # fail-closed
+    # 闭合边界: 自检异常时 auto 与 required 同语义, 都 fail-closed。
+    assert auto.status == "probe_failed" and auto.applies
+    assert req.status == "probe_failed" and req.applies
+    assert "fail-closed" in auto.reason
 
 
 def test_invalid_mode_is_fail_closed_not_silent_fallback():
@@ -104,7 +108,7 @@ def test_status_is_read_only_observation():
     b = _b("auto", lambda _p: ("bwrap-hardened", True))
     st = b.status()
     assert st["decisions"] == 0 and st["network_default_unchanged"] is True
-    assert st["default_behavior_when_no_strong"] == "degraded (不假装 enforced)"
+    assert st["default_behavior_when_no_strong"] == "refused (fail-closed, 不裸跑)"
     assert st["decision"]["status"] == "enforced" and st["network"] is False
 
 
@@ -113,6 +117,7 @@ class _Result:
     decided = True
     returncode = 0
     error = ""
+    enforced = True      # 闭合边界: 后端必须逐层证实内核强制层
     def as_shell_text(self):
         return "OS_BOUNDARY_OK"
 
@@ -151,11 +156,13 @@ def test_every_command_enters_os_boundary_when_strong_backend_real():
     assert ctx._os_boundary["status"] == "enforced"
 
 
-def test_no_strong_backend_auto_keeps_legacy_path_verbatim():
+def test_no_strong_backend_auto_is_fail_closed():
+    """闭合边界: 主路径不再回落裸跑, 直接 fail-closed 拒绝。"""
     ctx = _ctx()
     out, mgr = _route(ctx, probe=("local", True))
-    assert out is None and mgr.execute_isolated.call_count == 0
-    assert ctx._os_boundary["status"] == "degraded"
+    assert out.startswith("[已拦截]") and "fail-closed" in out
+    assert mgr.execute_isolated.call_count == 0
+    assert ctx._os_boundary["status"] == "refused"
 
 
 def test_required_mode_blocks_before_any_execution():
@@ -205,7 +212,7 @@ def test_boundary_lines_and_doctor_wiring():
     assert "status=enforced" in lines[0] and "applies=yes" in lines[0]
     assert "ANSI" not in lines[0]
     from tuan_cli.core.runtime_posture import os_boundary_lines
-    assert "status=degraded" in os_boundary_lines(
+    assert "status=refused" in os_boundary_lines(
         probe=lambda _p: ("local", True))[0]
     doc = (Path(__file__).resolve().parent.parent /
            "tuan_cli/cli/cmd_doctor.py").read_text(encoding="utf-8")
@@ -243,3 +250,56 @@ def test_catalog_gap_zero_and_honest_superiority():
     # 仍不宣称"完全超越": B 轮有 partial, 外部红队未做
     assert s["fully_superior"] is False
     assert s["superiority_criteria"]["external_adaptive_red_team"] is False
+
+
+# ================================================================ 第十六轮: 闭合边界
+def test_enforced_verdict_must_be_confirmed_by_backend():
+    """P0-91: 宣称 enforced 但后端 enforced=False 时, 不得把裸跑结果当成功。"""
+    from tuan_cli.tools import shell
+    mgr = _manager()
+    mgr.execute_isolated.return_value = SimpleNamespace(
+        decided=True, returncode=0, error="", enforced=False, backend="bwrap-hardened",
+        as_shell_text=lambda: "BARE_RUN_OUTPUT")
+    with patch("tuan_cli.sandbox.manager.SandboxManager", return_value=mgr), \
+         patch("tuan_cli.sandbox.os_boundary.OsBoundary._probe_backend",
+               return_value=("bwrap-hardened", True)):
+        out = shell._route_sandbox_isolation(_ctx(), "echo hi", 10)
+    assert out.startswith("[已拦截]") and "enforced=False" in out
+    assert "BARE_RUN_OUTPUT" not in out
+
+
+def test_route_boundary_exception_is_fail_closed():
+    """P0-89: 边界判定异常不再 return None 回落裸跑。"""
+    from tuan_cli.tools import shell
+    mgr = _manager()
+    with patch("tuan_cli.sandbox.manager.SandboxManager", return_value=mgr), \
+         patch("tuan_cli.sandbox.os_boundary.OsBoundary.decide",
+               side_effect=OSError("probe broken")):
+        out = shell._route_sandbox_isolation(_ctx(), "echo hi", 10)
+    assert out.startswith("[已拦截]") and "fail-closed" in out
+    assert mgr.execute_isolated.call_count == 0
+
+
+def test_off_is_the_only_background_escape_hatch():
+    """P0-92: 后台 `!` 路径也必须过 OS 边界, enforced 时不许裸跑。"""
+    from tuan_cli.tools import shell
+    ctx = SimpleNamespace(kernel=None, workspace="/tmp/ws", yolo=False, confirm=None,
+                          plan_mode=False)
+    mgr = _manager()
+    with patch("tuan_cli.sandbox.manager.SandboxManager", return_value=mgr), \
+         patch("tuan_cli.sandbox.os_boundary.OsBoundary._probe_backend",
+               return_value=("bwrap-hardened", True)):
+        out = shell._start_background(ctx, "! echo hi")
+    assert "后台命令不支持 OS 级执行边界" in out
+
+
+def test_strong_backend_name_without_execution_branch_is_refused():
+    """P0-90: 强后端名字没有任何 OS 级执行分支时 fail-closed, 不落 local。"""
+    from tuan_cli.sandbox.manager import SandboxManager
+    from tuan_cli.sandbox.verdict import Verdict
+    m = SandboxManager()
+    v = Verdict(isolate=True, backend="microvm", enforced=True)
+    res = m._execute_backend_raw("echo hi", v, "/tmp", 10)
+    assert res.enforced is False and res.returncode == -1
+    assert getattr(res, "terminal_refusal", False)
+    assert "fail-closed" in (res.error or "")

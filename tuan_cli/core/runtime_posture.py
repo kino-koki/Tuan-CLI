@@ -200,7 +200,8 @@ def os_boundary_lines(*, probe: Any = None) -> list[str]:
         from ..sandbox.os_boundary import boundary_lines
         return boundary_lines(probe=probe)
     except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:  # fail-soft, 绝不抛到 doctor
-        return [f"os boundary: UNKNOWN ({type(exc).__name__}, 按 auto 降级处理)"]
+        # 闭合边界: 观测异常同样按 fail-closed 表述, 不再说 auto 降级。
+        return [f"os boundary: UNKNOWN ({type(exc).__name__}, 按 fail-closed 处理)"]
 
 
 def whole_process_lines() -> list[str]:

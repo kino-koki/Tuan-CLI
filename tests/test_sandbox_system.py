@@ -165,14 +165,14 @@ class TestChain:
 class TestBackends:
     def test_pick_backend_returns_tuple(self):
         name, ok = pick_backend("auto")
-        assert name in ("landlock", "docker", "seatbelt", "token-acl", "jobobject", "local")
+        assert name in ("microvm", "bwrap-hardened", "landlock", "docker", "seatbelt", "token-acl", "jobobject", "local")
         assert isinstance(ok, bool)
 
     def test_local_always_available(self):
         # 不强依赖 CI 上一定装了 docker/bwrap: 无强后端时 auto 允许回落到 local,
         # 但 HardIsolationFilter 会在 enforce_required=True 时拒绝裸执行 (见 R2/回归用例)。
         name, ok = pick_backend("auto")
-        assert name in ("landlock", "docker", "seatbelt", "token-acl", "jobobject", "local")
+        assert name in ("microvm", "bwrap-hardened", "landlock", "docker", "seatbelt", "token-acl", "jobobject", "local")
         assert isinstance(ok, bool)
         assert pick_backend("local") == ("local", True)
 

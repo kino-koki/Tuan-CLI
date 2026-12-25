@@ -331,9 +331,32 @@ Makefile、编码形态、标注、误报，确认 **10 个独立问题（P0-26 
 
 **如实标注的非问题**：`make -f MEvil.mk -C <dir>` 顺序差异、6 层变量链、进程替换 / 参数展开 / `awk system()` / `os.system()` 等分段形态全部已覆盖；`ECHO X > ~/.TUAN/CONFIG.YAML` 是大小写不存在的无效载荷；`command_guard` 与主路径在临时工作区下 `cg=ALLOW / main=BLOCK` 的 2 条差异源于 `guard_command` 取真实纳管根、探测用临时目录，非绕过；`mv <受保护文件> /tmp/x` 被红线库自身拦下属既有行为；`_RESOLVED_IPS` 的 8443 放行属既有端口策略。
 
+## 第十六轮：闭合边界，OS 系统沙箱（P0-87 ~ P0-94）
+
+用户口径「闭合边界，os 系统沙箱」= 不再保留「无强后端机器上判定层不能替代 OS 级隔离」这条边界，而是把 OS 级边界做成默认强制且可实证。**8 个问题**已修，其中 P0-87 是宣称/实现分裂的实锤。
+
+| 编号 | 问题 | 修法 |
+|---|---|---|
+| P0-87 | **实锤**：`pick_backend("auto")` 在本机返回 `bwrap-hardened`，但 `_PROVIDER_BACKENDS` 不含它 → `os_boundary` 宣称 `enforced`，`execute_isolated` 实际落到 local 裸跑（`res.enforced=False`），上层只看 `decided` 就把裸跑结果当成功返回 | `_PROVIDER_BACKENDS` 加 `bwrap-hardened`；并做终态核验 |
+| P0-88 | `auto` 无强后端时 `degraded` 如实降级裸跑（旧契约），边界始终没闭合 | `auto` 与 `required` 同语义：无强后端 `refused` + `applies=True`；仅 `off` 是显式逃生口且留痕；`status()` 与 docstring 口径同步 |
+| P0-89 | 后端自检异常 / 边界判定异常时 `_route_sandbox_isolation` 直接 `return None` 回落裸跑 | `probe_failed` 与判定异常一律 fail-closed 拒绝文本，`execute_isolated` 调用次数为 0 |
+| P0-90 | 强后端名字（microvm/jobobject 等）没有任何 OS 级执行分支时，仍会落到 local 裸跑分支 | `_execute_backend_raw` 在 local 分支前加 fail-closed `terminal_refusal` |
+| P0-91 | OS 边界 `enforced` 裁决的结果只看 `res.decided`，不核验 `res.enforced` | 终态核验：`enforced` 裁决要求后端逐层证实，否则返回「OS 级执行边界未证实」拒绝，不把裸跑输出当成功 |
+| P0-92 | 后台 `! cmd` 路径在 guard 之后直接裸跑 `run_in_background`，完全不过 OS 边界 | 后台路径也过 `OsBoundary.decide()`：`enforced` 时拒绝（异步无法套同步隔离执行器与终态核验），`refused`/异常 fail-closed，仅 `off` 放行 |
+| P0-93 | `runtime_posture` / `shell` docstring 仍写「按 auto 降级处理」 | 口径统一为 fail-closed |
+| P0-94 | `OsBoundary.from_policy` 的 `network` 默认 `False`（允许出网），与出厂 `DEFAULT_DENY_NETWORK_BY_DEFAULT=True` 不同源 | 配置缺失时按禁网处理 |
+
+**OS 沙箱真实强制验证**（`verify_os_boundary.py`，沙箱内实测而非读宣称）：`auto` + `bwrap-hardened` → `status=enforced`、`required_layers=15` 层；`execute_isolated` 五次执行全部 `enforced=True`。沙箱内实测：`NSpid: 67`（namespace 内，非宿主 1）、`CapEff=0`、父进程注入的 `DEEPSEEK_API_KEY` 只以 `TUAN_MASKED_*` sentinel 出现、`socket()` 直接被 seccomp/netns 拒绝（**OS 层断网，不是文本判定**）、`/etc` 写返回 `Read-only file system`、工作区可写。7 项检查全 PASS。
+
+**闭合语义验证**（`verify_closure.py`，注入探测）：auto/required 无强后端 → 拒绝且 0 次执行；自检异常 → 拒绝；`off` → 唯一逃生口；`enforced=False` → 终态拒绝；后台 `!` → 拒绝；强后端无分支 → `terminal_refusal`。
+
+**契约升级（如实标注）**：`tests/test_b2_os_boundary.py` 的旧断言把「auto 无强后端 → degraded，既有路径逐字不变」当契约，本轮按闭合语义更新 8 处断言并补 4 条新回归；`tests/test_sandbox_system.py` 的后端名列表补 `microvm`/`bwrap-hardened`（本机真探测到后者）。`verify_fixes.py` 的「子进程凭据回显」链路在无强后端模拟下从「脱敏后执行」变成 `fail-closed 拒绝`，是闭合的预期结果而非回归；凭据隔离已由沙箱内实测覆盖。
+
+**如实保留的既有红项**：`tests/test_fused_sandbox.py::test_manager_routes_bwrap_hardened_through_fusion` 需 `SandboxManager._run_fused`，main 与本分支的 `manager.py` 均无此方法（既有代码-测试不同步，非本轮引入），不为造绿而伪造方法。
+
 ## 验证
 
-- `tests/test_security_audit_hardening.py`：**284 passed**（主路径拦截、良性基线、
+- `tests/test_security_audit_hardening.py`：**289 passed**（主路径拦截、良性基线、
   判定面自身、账本完整性、`-C` / `include` / `.npmrc` 投毒，以及针对本补丁的
   12 条对抗性复核：registry 写法变体、home 侧配置、6 层 include、blobs symlink
   逃逸、解析 IP 端口策略、官方源豁免）。
