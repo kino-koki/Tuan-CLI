@@ -1,0 +1,159 @@
+# -*- coding: utf-8 -*-
+"""Web 工作台 UI 审计修复契约（截图硬清单的回归护栏）。
+
+约束：设计令牌冻结；状态源统一；安全入口前置；宽 diff 与页签折叠；
+术语消歧；演示态与发送态明确。只做静态断言，不依赖浏览器。
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+
+from tuan_cli.web.frontend import DESKTOP_FRONTEND_HTML as H
+from tuan_cli.web.frontend import PHONE_FRONTEND_HTML as P
+
+# 设计令牌两大真源块的冻结哈希（修复前分支 a4a100e 的值）
+_ROOT_SHA = "6db6696fc4a0c37d"
+_DARK_SHA = "d208f81adb2f559a"
+
+
+def _sha(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
+
+
+def _css() -> str:
+    return H.split("<style>", 1)[1].split("</style>", 1)[0]
+
+
+def _js() -> str:
+    return H.split("<script>", 1)[1].split("</script>", 1)[0]
+
+
+class TestDesignTokensFrozen:
+    def test_root_and_dark_token_blocks_byte_identical(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA, "浅色设计令牌被改动"
+        assert _sha(dark.group(0)) == _DARK_SHA, "深色设计令牌被改动"
+
+    def test_no_new_root_definition(self):
+        # 审计修复层只加 CSS 规则，不新增/改写 :root 定义
+        assert H.count(":root{") == 7
+
+    def test_css_braces_still_balanced(self):
+        css = _css()
+        assert css.count("{") == css.count("}")
+
+
+class TestUnifiedStatusSource:
+    def test_status_center_exists(self):
+        for token in ('id="statusCenter"', 'id="scList"', 'id="scApprove"',
+                      'id="scUnready"', 'id="scBg"', 'id="scGit"', 'id="scDetail"'):
+            assert token in H, token
+
+    def test_greet_driven_by_status_center(self):
+        js = _js()
+        assert "setText('#greet',headline)" in js
+        assert "var ST={sessions:" in js
+        assert "window.MutationObserver" in js or "MutationObserver" in js
+
+    def test_status_chips_cover_connection_sessions_unready_pending_bg(self):
+        js = _js()
+        for token in ("setText('#scConn'", "setText('#recentSess'",
+                      "setText('#scUrN'", "setText('#scApN'",
+                      "setText('#scBg'", "setText('#ctxFoot'"):
+            assert token in js, token
+
+    def test_context_single_source(self):
+        assert 'id="ctxFoot"' in H and 'id="ctxUsed"' in H
+        assert "setText('#ctxUsed',ST.context" in _js()
+
+    def test_empty_state_archive_disabled(self):
+        assert "arch.disabled=ST.sessions===0" in _js()
+
+    def test_demo_mode_explained(self):
+        assert "离线预览 · 不调用模型" in H
+        assert "离线预览不调用模型、不写入账本" in _js()
+
+
+class TestSafetyFirstCTA:
+    def test_safety_cta_group(self):
+        for w in ("approve", "diff", "undo", "bench"):
+            assert 'data-focus="%s"' % w in H, w
+        assert 'id="heroSafe"' in H
+
+    def test_pending_badges(self):
+        assert 'id="apBadge"' in H and 'id="safeBadge"' in H
+        assert 'id="heroApN"' in H
+
+    def test_no_duplicate_starter_capsules(self):
+        # 中央胶囊组已删除；左侧「空会话态」的快捷按钮只在无会话时出现，不算重复入口
+        assert '<div class="starter-row">' not in H
+        static = H.split("<body", 1)[1].split("<script>", 1)[0]
+        assert 'class="starter" data-fill' not in static
+
+    def test_approval_tab_and_undo_are_actionable(self):
+        for token in ('id="undoRound"', 'id="undoRound2"', 'id="wideDiff"',
+                      "function doUndo()", "function focusPanel("):
+            assert token in H, token
+
+    def test_undo_boundary_explained(self):
+        assert "撤销不了什么" in H
+        assert "EXTERNALLY_IRREVERSIBLE" in H
+        assert "3 个文件 / 3 次写入" in H
+
+
+class TestWideDiffAndTabs:
+    def test_wide_diff_css_and_fold(self):
+        assert "body.dock-wide .dock" in _css()
+        assert "body.tabs-folded .dtab.extra{display:none}" in _css()
+        assert "setTimeout(fold,300)" in _js()
+
+    def test_more_menu_and_no_jargon_tab(self):
+        assert 'id="dtabMore"' in H and 'id="dtabMenu"' in H
+        assert "模型可见面" in H
+        assert "薄Harn" not in H and "薄Harness</button>" not in H
+
+    def test_diff_marked_as_summary_with_risk_semantics(self):
+        assert "变更摘要" in H
+        assert "风险降低" in H
+        assert "已移除 yolo 绕过检查" in H
+        assert 'class="mk">+</span>' in H and 'class="mk">−</span>' in H
+
+    def test_card_tools(self):
+        assert H.count('data-card="toggle"') >= 3
+        assert H.count('data-card="copy"') >= 3
+        assert 'class="card-body"' in H
+
+
+class TestTerminologyAndComposer:
+    def test_l0_explained(self):
+        assert "L0（无隔离）" in H
+
+    def test_permission_and_effort_labels(self):
+        assert 'class="pill-k">权限' in H
+        assert 'class="pill-k">思考' in H
+
+    def test_send_disabled_on_empty_input(self):
+        assert 'id="send" title="先输入消息再发送" aria-label="发送" disabled' in H
+        assert "send.disabled=!inp.value.trim()" in _js()
+
+    def test_platform_adaptive_shortcut(self):
+        assert 'id="kbdHint"' in H
+        assert "k.textContent=mac?'⌘K':'Ctrl K'" in _js()
+
+    def test_git_state_and_chevron(self):
+        assert 'id="wsGit"' in H and "main · 3 个改动未提交" in H
+        assert "~/dev/tuan-cli ⌄" not in H
+
+    def test_input_placeholder_hints(self):
+        assert "/ 唤起斜杠命令，@ 引用文件" in H
+
+
+class TestCuaFab:
+    def test_fab_shows_task_and_cancel_entry(self):
+        for html, name in ((H, "desktop"), (P, "phone")):
+            assert 'id="tuanCuaFabText"' in html, name
+            assert 'id="tuanCuaFabStop"' in html, name
+            assert "取消当前后台任务" in html, name

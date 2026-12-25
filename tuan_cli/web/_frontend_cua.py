@@ -24,6 +24,12 @@ CUA_PANEL_HTML = r"""
 #tuanCuaDot.paused{background:var(--warn,#A87A2C)}
 #tuanCuaDot.stopped{background:var(--danger,#A8513F)}
 #tuanCuaDot.off{background:var(--line-2,#CFC6AE)}
+#tuanCuaFabText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+#tuanCuaFabStop{display:none;align-items:center;gap:5px;margin-left:2px;padding:2px 8px;
+  border-radius:999px;border:1px solid var(--danger,#A8513F);
+  color:var(--danger,#A8513F);font:10.5px var(--font-mono,monospace);cursor:pointer}
+#tuanCuaFab.busy #tuanCuaFabStop{display:inline-flex}
+#tuanCuaFabStop:hover{background:var(--danger-soft,#F6E9E1)}
 #tuanCuaPanel{position:fixed;top:0;right:0;bottom:0;width:min(380px,92vw);z-index:9300;
   display:flex;flex-direction:column;transform:translateX(102%);
   transition:transform .28s cubic-bezier(.16,1,.3,1);
@@ -83,7 +89,7 @@ CUA_PANEL_HTML = r"""
   #tuanCuaPanel{width:100vw}}
 </style>
 <button id="tuanCuaFab" type="button" title="后台可视操作">
-  <span id="tuanCuaDot"></span><span>后台操作</span>
+  <span id="tuanCuaDot"></span><span id="tuanCuaFabText">后台操作 · 空闲</span><span id="tuanCuaFabStop" role="button" tabindex="0" title="取消当前后台任务（急停）">急停</span>
 </button>
 <aside id="tuanCuaPanel" aria-label="后台可视操作面板">
   <div class="tc-head">
@@ -156,6 +162,17 @@ CUA_PANEL_HTML = r"""
   var $=function(id){return document.getElementById(id)};
   var fab=$('tuanCuaFab'),panel=$('tuanCuaPanel');
   if(!fab||!panel)return;
+  var fabStop=$('tuanCuaFabStop');
+  function cancelFromFab(e){
+    if(e){e.stopPropagation();if(e.preventDefault)e.preventDefault()}
+    var st=$('tcStop');if(st)st.click();
+    else{var f=$('tuanCuaFabText');if(f)f.textContent='后台操作 · 已请求急停'}
+  }
+  if(fabStop){
+    fabStop.addEventListener('click',cancelFromFab);
+    fabStop.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '){cancelFromFab(e)}});
+  }
   var open=false, timer=null;
   function req(path,opt){
     opt=opt||{};
@@ -185,6 +202,18 @@ CUA_PANEL_HTML = r"""
     if(sub)sub.textContent=s.available
       ?('模式 '+String(s.mode||'-')+' · epoch '+String(s.epoch||0)+' · 不送图像给模型')
       :('降级：'+String(s.unavailable_reason||'CUA 模块不可用'));
+    /* 悬浮胶囊显示「跑什么 / 进度 / 能否取消」, 不再只有一个状态点 */
+    var ft=$('tuanCuaFabText'),st=$('tuanCuaFabStop');
+    var busy=!!(s.available&&s.busy&&!s.stopped);
+    fab.classList.toggle('busy',busy);
+    var task=s.task||s.command||s.action||'当前任务';
+    var step=(s.step!=null&&s.total!=null)?(' · '+s.step+'/'+s.total):
+             (s.progress!=null?(' · '+s.progress+'%'):'');
+    if(ft)ft.textContent=busy?('后台操作 · '+task+step):('后台操作 · '+txt);
+    fab.title=busy?('运行中：'+task+step+'；点「急停」可取消，点胶囊看详情')
+                  :('后台可视操作 · '+txt+'（无运行中任务）');
+    if(st){st.style.display=busy?'inline-flex':'none';
+      st.title=busy?('取消当前后台任务：'+task):'当前无运行中任务'}
   }
   function renderObs(d){
     var box=$('tcItems');if(!box)return;
