@@ -269,10 +269,10 @@ def registry_risk(seg: str) -> list[str]:
         h = host_of(mm.group(2))
         if h and h not in OFFICIAL_REGISTRY_HOSTS:
             hits.append(h)
-    mm = re.search(
+    cfg_mm = re.search(
         r"(?i)\b(?:npm|pnpm|yarn)\s+config\s+set\s+registry\s+([\"']?)([^\s\"';&|]+)\1", seg)
-    if mm:
-        h = host_of(mm.group(2))
+    if cfg_mm:
+        h = host_of(cfg_mm.group(2))
         if h and h not in OFFICIAL_REGISTRY_HOSTS:
             hits.append(h)
     return hits
@@ -770,10 +770,10 @@ def deny_judges(seg: str, workspace: str) -> Optional[str]:
     except Exception:
         pass
     try:
-        d = analyze(seg, workspace)
-        if d.severity is Severity.DENY:
+        eff = analyze(seg, workspace)
+        if eff.severity is Severity.DENY:
             return "效应层判定后果越界"
-        if d.severity is Severity.ASK and re.search(
+        if eff.severity is Severity.ASK and re.search(
                 r"(?i)(?:\bgit\s+clean\b|\brm\s+-[a-z]*r|\bchmod\s+-R|\bchown\s+-R|"
                 r"\bdd\s+if=).{0,40}\s/(?:\s|$|etc|root|boot|dev|usr|home|var)", seg):
             return "ask 级后果且目标在纳管根之外"
@@ -849,7 +849,12 @@ def _ref_path_tokens(command: str) -> list[str]:
             continue
         out.append(cand)
     seen: set[str] = set()
-    return [x for x in out if x and not (x in seen or seen.add(x))]
+    uniq: list[str] = []
+    for x in out:
+        if x and x not in seen:
+            seen.add(x)
+            uniq.append(x)
+    return uniq
 
 
 def indirect_file_risk(command: str, workspace: str, depth: int = 0,
@@ -974,7 +979,7 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
         return r
     extra = _stdin_args(cmd, ws)
 
-    def _walk(text: str, cur_ws: str, variables: dict[str, str], depth: int):
+    def _walk(text: str, cur_ws: str, variables: dict[str, str], depth: int) -> tuple[Optional[str], str]:
         """遍历段并维护执行目录/变量; 返回 (deny 原因 或 None, 更新后的目录)。"""
         if depth > 3:
             return None, cur_ws
