@@ -98,8 +98,12 @@ class CuaAgent:
             raise ValueError(f"unknown mode: {mode}")
         self.executor.mode = mode
 
-    def handle(self, text: str, *, epoch: Optional[int] = None) -> HandleResult:
+    def handle(self, text: str, *, epoch: Optional[int] = None,
+               auto_contract: bool = False) -> HandleResult:
         t0 = time.monotonic()
+        # v77: 可选的自然语言契约自动编译; 默认 False 时逐字保持旧行为
+        if auto_contract:
+            self.experience.compile_and_set(text)
         if self._legacy_planner is not None:
             ctx = self.runtime.observe(reason="planner_context")
             self.runtime.planner = self._adapt_planner(text, ctx)
@@ -173,6 +177,10 @@ class CuaAgent:
         criteria 为 ``task_contract.Criterion`` 列表; 返回 ProgressLedger。
         """
         return self.experience.set_contract(list(criteria), stall_after=stall_after)
+
+    def compile_contract(self, goal: str) -> dict:
+        """v77: 只编译不执行, 返回可复核的 Compilation.to_dict() (含 applied)。"""
+        return self.experience.compile_and_set(goal)
 
     def undo(self, epoch: Optional[int] = None) -> dict:
         return self.gate.undo_last(epoch=epoch)

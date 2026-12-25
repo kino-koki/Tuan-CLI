@@ -174,3 +174,64 @@ print(verify_chain(led.chain))         # 离线复核证据链
 experience 组新增两项。契约与采纳层**只观测/判定/建议**, 不改命令轨迹
 与闸门; `safe` 仍只表示建议本身无副作用; 云端 final workflow 仍受
 `workflow` scope 限制待落地。
+
+## v77 后续: 契约自动编译与会话级体验时间线
+
+> 用户只说一句任务, 系统自己推导完成条件; 整场尝试还能按顺序复核。
+
+### 契约自动编译 (Auto-Compiled Contract)
+
+v76 要手写 `Criterion`, 这是体验断点: "导出报表，直到显示"导出成功""
+还得自己翻译成 `ocr_contains`。`tuan_cli/tools/cua/contract_compiler.py`
+用**纯规则、无模型、无网络、确定性**的编译补上这一步:
+
+| 线索 | 推出的断言 | 置信度 |
+|---|---|---|
+| 引号 / 书名号内文案 | `ocr_contains` | high |
+| 出现 / 显示 / 看到 / 提示 / 直到 X | `ocr_contains` | medium |
+| 打开 / 启动 / 切换到 X | `ax_contains` | medium |
+| 无线索 | **零条件** | unknown |
+
+`Compilation` 带 `source` 与 `assumptions`, 每次都能复核"为什么推出这条"。
+**诚实边界**: 没有屏幕证据线索时 `confidence=unknown`、`criteria=()`,
+assumptions 明写原因并请人显式给条件 —— 绝不套 `frame_changed` 蒙混过关。
+自动编译是启发式, 不保证语义正确; 显式 `set_contract()` 永远优先
+(已有契约不覆盖用户裁决)。
+
+```python
+a = CuaAgent(mode="dry-run", pause_seconds=0)
+r = a.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+print(r.outcome.evidence["compilation"])   # source/confidence/assumptions/applied
+print(r.outcome.evidence["contract"])      # 屏幕证据证实情况
+print(a.compile_contract("切换到设置窗口"))  # 只编译不执行
+```
+
+默认 `auto_contract=False` 时 v76/v75 行为逐字不变。
+
+### 会话级体验时间线 (Session Timeline)
+
+`core/decision_dossier` 证明"整场会话的决策证据有没有被重排",
+`EffectVerifier` 证明"单个动作有没有生效", 中间空着**用户视角的整场
+体验叙事**。`tuan_cli/tools/cua/session_timeline.py` 把每次结果卡、
+契约编译、检查点、续跑写成带 `seq / ts / prev_hash / hash` 的记录链:
+
+- 只存结构化摘要与结论文本, 不存像素; 由 `ExperienceLoop._store` /
+  `checkpoint` / `resume` / `compile_and_set` 统一喂入, 不参与裁决。
+- `verify()` 离线复核: seq 连续、ts 非递减、prev 衔接、hash 重算一致、
+  kind 白名单; 篡改 / 断链 / 乱序 / 时间戳回填 / 未知 kind 全判红。
+- 未知 kind 在写入端直接拒绝并计入 `rejected`, 不静默忽略。
+- 出口: `status()["experience"]["timeline"]` (`ok / records / last /
+  recent / stats`)。
+
+```python
+tl = a.experience.timeline
+print(tl.verify().to_dict(), tl.export())
+```
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **9 组** (新增 compilation / timeline 真跑
+A/B + 变异探针), `tests/test_cua_v77_autocontract.py` 回归,
+`day1_verify` experience 组新增两项。CI workflow 与权威补丁无需改动。
+两层都只观测/判定/建议, 不改命令轨迹与闸门; 云端 final workflow 仍受
+`workflow` scope 限制待落地。

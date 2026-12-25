@@ -595,3 +595,23 @@ config/human 无法证实的如实记 False 不猜; 连续两轮同一无效建�
 A/B + 变异探针、新回归测试与 day1 新项验证; CI workflow 无需改动,
 权威补丁保持新鲜。边界: 只观测/判定/建议, 不改轨迹与闸门; final
 workflow 仍受 `workflow` scope 限制待落地。
+
+**v77: 契约自动编译 + 会话时间线 —— 说一句自然语言任务, 拿到可复核的整场叙事。**
+v76 还要求手写 `Criterion`: 用户说"直到显示导出成功", 仍得自己翻成屏幕
+断言。`tuan_cli/tools/cua/contract_compiler.py` 用纯规则确定性编译
+(无模型/无网络): 引号书名号文案 → `ocr_contains` (high),
+"出现/显示/直到 X" → `ocr_contains` (medium), "打开/切换到 X" →
+`ax_contains` (medium), 每次 `Compilation` 带 source / assumptions,
+可复核"为什么推出这条"。**诚实边界**: 没有任何屏幕证据线索时返回
+`confidence=unknown`、零条件, 绝不套 `frame_changed` 蒙混过关。
+`handle(..., auto_contract=True)` 与 `compile_contract(goal)` 接进
+`Outcome.evidence` 与 `status()`; 显式 `set_contract()` 永远优先,
+默认行为逐字不变。第二个方向 `tuan_cli/tools/cua/session_timeline.py`
+把每次结果卡/契约编译/检查点/续跑写成 seq/ts/prev_hash/hash 链 ——
+用户视角的整场体验叙事, 与 `decision_dossier` (决策证据) /
+`EffectVerifier` (单动作效果) 分工明确。`verify()` 离线重算:
+篡改/断链/乱序/时间戳回填/未知 kind 全判红, 未知 kind 写入端也直接
+拒绝并计数。由门禁新增两组真跑 A/B + 变异探针 (共 9 组)、新回归测试
+与 day1 新两项验证; CI workflow 与权威补丁无需改动。边界: 自动编译是
+启发式不保证语义; 时间线只记录已发生的状态转移; 两层都不参与执行
+裁决; final workflow 仍受 `workflow` scope 限制待落地。

@@ -13,6 +13,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 契约自动编译与会话级体验时间线 (v77)
+
+v76 仍要求调用方手写 `Criterion` —— 用户说"看到导出成功", 还得自己翻译成
+屏幕断言; 且多轮结果卡/采纳记录/检查点散落各处, 拿不到一条按顺序复核的
+叙事。本轮补两件事:
+
+**1. 自然语言契约自动编译** (`tuan_cli/tools/cua/contract_compiler.py`)
+- 纯规则、无模型、无网络、确定性 (同输入必同输出), 可解释且有置信度:
+  引号/书名号文案 → `ocr_contains` (high); "出现/显示/看到/直到 X" →
+  `ocr_contains` (medium); "打开/启动/切换到 X" → `ax_contains` (medium)。
+- **诚实边界**: 没有任何屏幕证据线索时 `confidence=unknown`、
+  `criteria=()`, assumptions 明写原因并请人显式给条件 —— **绝不套
+  `frame_changed` 蒙混过关**。`Compilation` 带 source / assumptions /
+  compilable, 每次都能复核"为什么推出这条"。
+- 真接线: `CuaAgent.handle(..., auto_contract=True)` 与
+  `CuaAgent.compile_contract(goal)` → `ExperienceLoop.compile_and_set`;
+  编译结果进 `Outcome.evidence["compilation"]` 与 `status()` 出口。
+  显式 `set_contract()` 永远优先 (已有契约不覆盖), 默认 `False` 时
+  v76/v75 行为逐字不变。
+
+**2. 会话级体验时间线** (`tuan_cli/tools/cua/session_timeline.py`)
+- 把每次结果卡 / 契约编译 / 检查点 / 续跑写成带 seq / ts / prev_hash /
+  hash 的记录链; 只存结构化摘要与结论文本, 不存像素。
+- `verify()` 离线复核: seq 连续、ts 非递减、prev 衔接、hash 重算一致、
+  kind 白名单; 篡改 / 断链 / 乱序 / 时间戳回填 / 未知 kind 全判红,
+  未知 kind 写入端也直接拒绝并计数, 不静默忽略。
+- 与 `core/decision_dossier` (决策证据) / `EffectVerifier` (单动作效果)
+  分工明确: 本层是**用户视角的整场体验叙事**。
+- 接线: `ExperienceLoop._store` / `checkpoint` / `resume` /
+  `compile_and_set` 统一喂入, `status()["experience"]["timeline"]` 出口。
+
+接线: `check_cua_experience.py` 扩到 9 组 (新增 compilation / timeline
+真跑 A/B + 变异探针); `tests/test_cua_v77_autocontract.py`; day1
+experience 组新增两项; `docs/cua-experience.md` 追加章节;
+CHANGELOG / 双语 README 追加 v77 条目。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 自动编译是启发式, 不保证语义正确; 时间线只记录已发生的
+状态转移, 不预测不补写; 两层都不参与执行裁决; final workflow 仍受
+`workflow` scope 限制待落地。
+
 ### 新增 · CUA 目标契约与建议采纳闭环 (v76): 命令跑完 ≠ 目标达成
 
 v75 解决了单轮结果卡, 但**目标级体验**还差最后一档: 一次 `handle` 的

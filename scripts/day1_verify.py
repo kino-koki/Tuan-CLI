@@ -502,7 +502,9 @@ def g_experience():
                          ("stall", "连续无效动作自诊断 / 无帧不假成功"),
                          ("checkpoint", "override/stop 检查点与 advisory 续跑"),
                          ("contract", "目标契约 / 屏幕证据 / 证据链复核"),
-                         ("adoption", "建议采纳闭环与重复建议升级")):
+                         ("adoption", "建议采纳闭环与重复建议升级"),
+                         ("compilation", "契约自动编译 (可解释/不瞎猜/显式优先)"),
+                         ("timeline", "会话时间线 (跨轮叙事/防篡改)")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")

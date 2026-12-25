@@ -47,6 +47,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import diag
+from .contract_compiler import ContractCompiler
+from .session_timeline import SessionTimeline
 from .task_contract import Criterion, ProgressLedger
 
 # 运行结果终态
@@ -199,6 +201,10 @@ class ExperienceLoop:
         # v76: 可选任务契约 / 建议采纳闭环
         self.contract: ProgressLedger | None = None
         self.adoptions: list[dict[str, Any]] = []
+        # v77: 自然语言契约自动编译 + 会话级体验时间线
+        self.compiler = ContractCompiler()
+        self.compilations: list[dict[str, Any]] = []
+        self.timeline = SessionTimeline()
         self._last_advice: NextBestAction | None = None
         self._prev_status: str = ""
         self._repeat_count: int = 0
@@ -207,6 +213,7 @@ class ExperienceLoop:
     def attach(self, agent: Any) -> "ExperienceLoop":
         self.agent = agent
         agent.experience = self
+        self.timeline.bus = self.timeline.bus or getattr(agent, "bus", None)
         # v76 真接线: runtime 每次 post_action_verify 后都会调
         # effect_hooks 里的 (cmd, obs)。这样契约消费的是**真实观测**,
         # 不是另造一次 observe, 也不改命令轨迹。
@@ -228,6 +235,33 @@ class ExperienceLoop:
                                        bus=getattr(self.agent, "bus", None))
         self.contract.bus = self.contract.bus or getattr(self.agent, "bus", None)
         return self.contract
+
+    def compile_and_set(self, goal: str) -> dict[str, Any]:
+        """v77: 从自然语言编译完成条件; unknown 时**不**设契约, 如实记录。
+
+        显式 set_contract() 优先: 已有契约时不覆盖用户的裁决。
+        """
+        c = self.compiler.compile(goal)
+        d = c.to_dict()
+        self.compilations.append(d)
+        self.compilations = self.compilations[-32:]
+        applied = False
+        if c.criteria and self.contract is None:
+            self.set_contract(c.criteria_list())
+            applied = True
+            self.timeline.note(kind="contract", goal=c.goal,
+                               status="compiled", summary=c.source,
+                               contract={"confidence": c.confidence,
+                                         "source": c.source,
+                                         "required": len(c.criteria)})
+        d["applied"] = applied
+        if not c.criteria:
+            self.timeline.note(kind="contract", goal=c.goal,
+                               status="unknown",
+                               summary="无线索, 不推断完成条件",
+                               contract={"confidence": "unknown",
+                                         "source": c.source})
+        return d
 
     def on_effect(self, cmd: Any, obs: Any) -> None:
         """effect_hook: 以动作后的真实观测推进契约条件。"""
@@ -344,6 +378,8 @@ class ExperienceLoop:
         contract_hint = contract.next_hint() if contract is not None else ""
         o.evidence = {
             "path": getattr(rep, "path", ""), "reason": reason,
+            "compilation": (self.compilations[-1]
+                            if self.compilations else None),
             "skipped": skipped, "modes": modes,
             "commands": commands, "executed": executed, "denied": denied,
             "cancelled": cancelled,
@@ -472,6 +508,12 @@ class ExperienceLoop:
     def _store(self, o: Outcome) -> None:
         self.outcomes.append(o)
         self.outcomes = self.outcomes[-64:]
+        # v77: 每次结果卡都是一次真实状态转移, 写进会话时间线。
+        # 即便无报告的早退分支也走 _store, 叙事不会断链。
+        self.timeline.note(
+            kind="outcome", goal=o.goal, status=o.status,
+            summary=o.human_summary, contract=o.evidence.get("contract"),
+            advice=self.adoptions[-1] if self.adoptions else None)
 
     # ------------------------------------------------------------ 用户出口
     def render_detail(self, result: Any, base_detail: str) -> str:
@@ -516,6 +558,9 @@ class ExperienceLoop:
         self.checkpoints.append(cp)
         self.checkpoints = self.checkpoints[-32:]
         self.stats["checkpoints"] += 1
+        self.timeline.note(kind="checkpoint", goal=cp.goal,
+                           status=cp.reason, summary=cp.resume_hint,
+                           checkpoint=cp.blocked_at)
         return cp
 
     def resume(self) -> dict[str, Any]:
@@ -532,6 +577,8 @@ class ExperienceLoop:
             refreshed = True
         except Exception:  # noqa: BLE001 - 续跑不得掩盖原异常
             refreshed = False
+        self.timeline.note(kind="resume", goal=cp.goal, status="advisory",
+                           summary=cp.resume_hint or "续跑")
         return {"ok": True, "mode": "advisory", "replayed": 0,
                 "refreshed_observation": refreshed,
                 "goal": cp.goal, "done_count": len(cp.done_lines),
@@ -590,5 +637,7 @@ class ExperienceLoop:
                 "latest": self.outcomes[-1].to_dict() if self.outcomes else None,
                 "checkpoint": self.checkpoints[-1].to_dict() if self.checkpoints else None,
                 "contract": self.contract.report() if self.contract is not None else None,
+                "compilation": self.compilations[-1] if self.compilations else None,
+                "timeline": self.timeline.report(),
                 "adoptions": [dict(x) for x in self.adoptions[-5:]],
                 "recent": [o.to_dict() for o in self.outcomes[-5:]]}

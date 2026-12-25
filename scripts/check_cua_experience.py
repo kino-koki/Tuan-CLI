@@ -42,6 +42,8 @@ from tuan_cli.tools.cua.protocol import parse_line  # noqa: E402
 from tuan_cli.tools.cua.task_contract import (  # noqa: E402
     Criterion, verify_chain)
 from tuan_cli.tools.cua.perception import Frame  # noqa: E402
+from tuan_cli.tools.cua.contract_compiler import ContractCompiler  # noqa: E402
+from tuan_cli.tools.cua.session_timeline import SessionTimeline, verify as verify_timeline  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -292,6 +294,115 @@ def probe_adoption() -> dict[str, Any]:
             "ok": escalated and has_records and resolved_ok}
 
 
+def probe_compilation() -> dict[str, Any]:
+    """自然语言 -> 屏幕断言: 可解释、不瞎猜、真影响结果卡、显式契约优先。"""
+    cc = ContractCompiler()
+    quoted = cc.compile('导出报表，直到显示"导出成功"')
+    quoted_ok = (quoted.confidence == "high" and quoted.source == "quoted"
+                 and [c.key for c in quoted.criteria] == ["ocr_contains:导出成功"]
+                 and bool(quoted.assumptions))
+    switch = cc.compile("切换到设置窗口")
+    switch_ok = (switch.confidence == "medium" and switch.source == "switch_clause"
+                 and switch.criteria[0].kind == "ax_contains")
+    evidence = cc.compile("出现 完成 后停下")
+    evidence_ok = (evidence.confidence == "medium"
+                   and evidence.source == "evidence_clause"
+                   and evidence.criteria[0].kind == "ocr_contains")
+    # 诚实边界: 无线索绝不套 frame_changed 蒙混
+    unknown = cc.compile("导出报表然后发给我")
+    unknown_ok = (unknown.confidence == "unknown" and not unknown.criteria
+                  and unknown.source == "no_evidence"
+                  and any("不推断" in a for a in unknown.assumptions))
+    # 确定性: 同输入必同输出
+    deterministic = (cc.compile('打开「终端」').to_dict()
+                     == cc.compile('打开「终端」').to_dict())
+    # 真接线: auto_contract=True 且屏幕有证据 -> 契约证实、结果卡写明
+    a = _agent()
+    _wire_perception(a, ("导出成功，共 3 页",))
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    r = a.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+    wired = (r.outcome.status == "achieved"
+             and r.outcome.evidence["compilation"] is not None
+             and r.outcome.evidence["compilation"]["applied"] is True
+             and r.outcome.evidence["contract"]["satisfied"]
+             and "已由屏幕证据证实" in r.detail)
+    # 负例: 同一任务但不启用 auto_contract -> 无契约, v76/v75 行为不变
+    b = _agent()
+    _wire_perception(b, ("导出成功，共 3 页",))
+    b.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    r2 = b.handle('导出报表，直到显示"导出成功"')
+    compat = (r2.outcome.evidence["compilation"] is None
+              and r2.outcome.evidence["contract"] is None
+              and r2.outcome.status == "achieved")
+    # 负例: unknown 不设契约, 但如实留痕
+    c = _agent()
+    c.handle("导出报表然后发给我", auto_contract=True)
+    unknown_trace = (c.experience.contract is None
+                     and c.experience.compilations[-1]["confidence"] == "unknown"
+                     and any(x["kind"] == "contract" and x["status"] == "unknown"
+                             for x in c.experience.timeline.chain))
+    # 显式 set_contract 优先于自动编译
+    from tuan_cli.tools.cua.task_contract import Criterion
+    d = _agent()
+    d.set_contract([Criterion("ax_count_min", 1)])
+    comp = d.compile_contract('导出报表，直到显示"导出成功"')
+    explicit_wins = (comp["applied"] is False
+                     and [x.key for x in d.experience.contract.criteria]
+                     == ["ax_count_min:1"])
+    return {"quoted_high": quoted_ok, "switch_clause": switch_ok,
+            "evidence_clause": evidence_ok, "unknown_honest": unknown_ok,
+            "deterministic": deterministic, "autocontract_wired": wired,
+            "default_compat": compat, "unknown_no_contract": unknown_trace,
+            "explicit_contract_wins": explicit_wins,
+            "ok": all((quoted_ok, switch_ok, evidence_ok, unknown_ok,
+                       deterministic, wired, compat, unknown_trace,
+                       explicit_wins))}
+
+
+def probe_timeline() -> dict[str, Any]:
+    """会话叙事: 跨轮 seq/ts/hash 可复核, 篡改判红, 未知 kind 拒绝。"""
+    a = _agent()
+    _wire_perception(a, ("就绪",))
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    a.handle("往下滚", auto_contract=True)
+    a.handle("往上滚")
+    a.override("改成点取消")
+    a.resume()
+    a.stop("user")
+    tl = a.experience.timeline
+    chains = tl.verify()
+    kinds = {x["kind"] for x in tl.chain}
+    narrative = (chains.ok and len(tl.chain) >= 5
+                 and {"outcome", "contract", "checkpoint", "resume"} <= kinds
+                 and all(x["seq"] == i + 1 for i, x in enumerate(tl.chain))
+                 and any(x.get("contract") for x in tl.chain)
+                 and a.status()["experience"]["timeline"]["ok"])
+    # 负例: 篡改 / 断链 / 回填 / 未知 kind 全判红
+    good = tl.export()
+    tampered = [dict(x) for x in good]
+    tampered[-1]["summary"] = "伪造的结论"
+    tamper_red = not verify_timeline(tampered).ok
+    broken = good[:-1] + [good[0]]
+    break_red = not verify_timeline(broken).ok
+    backfill = [dict(x) for x in good]
+    backfill[1]["t"] = backfill[0]["t"] - 10
+    time_red = not verify_timeline(backfill).ok
+    badkind = [dict(x) for x in good]
+    badkind[-1]["kind"] = "made_up_kind"
+    kind_red = not verify_timeline(badkind).ok
+    fresh = SessionTimeline()
+    rejected = (fresh.note(kind="made_up_kind") is None
+                and fresh.stats["rejected"] == 1 and fresh.verify().ok)
+    return {"cross_turn_narrative": narrative, "tamper_red": tamper_red,
+            "chain_break_red": break_red, "timestamp_backfill_red": time_red,
+            "unknown_kind_red": kind_red, "unknown_kind_rejected": rejected,
+            "records": len(tl.chain),
+            "ok": all((narrative, tamper_red, break_red, time_red,
+                       kind_red, rejected))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -309,22 +420,31 @@ def probe_wiring() -> dict[str, Any]:
                         read("tuan_cli/tools/cua/agent.py")
                         and "experience.debrief" in read("tuan_cli/tools/cua/agent.py")),
         "gate_script": (ROOT / "scripts/check_cua_experience.py").is_file(),
-        "tests": ((ROOT / "tests/test_cua_v75_experience.py").is_file()
-                  and (ROOT / "tests/test_cua_v76_contract.py").is_file()),
+        "tests": all((ROOT / "tests" / n).is_file() for n in (
+            "test_cua_v75_experience.py", "test_cua_v76_contract.py",
+            "test_cua_v77_autocontract.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
+        "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
+            "contract_compiler.py", "session_timeline.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
-                       and "目标契约" in read("scripts/day1_verify.py")),
+                       and "自动编译" in read("scripts/day1_verify.py")
+                       and "会话时间线" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
-                   and "Task Contract" in read("README.md")),
+                   and "Task Contract" in read("README.md")
+                   and "Auto-Compiled Contract" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
-                      and "任务契约" in read("README_zh-CN.md")),
+                      and "任务契约" in read("README_zh-CN.md")
+                      and "契约自动编译" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
-                      and "v76" in read("CHANGELOG.md")),
-        "contract_docs": "任务契约" in read("docs/cua-experience.md"),
+                      and "v76" in read("CHANGELOG.md")
+                      and "v77" in read("CHANGELOG.md")),
+        "contract_docs": ("任务契约" in read("docs/cua-experience.md")
+                          and "自动编译" in read("docs/cua-experience.md")
+                          and "会话级体验时间线" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -339,6 +459,7 @@ def main(argv: list[str] | None = None) -> int:
     r = {"outcomes": probe_outcomes(), "recovery": probe_recovery(),
          "stall": probe_stall(), "checkpoint": probe_checkpoint(),
          "contract": probe_contract(), "adoption": probe_adoption(),
+         "compilation": probe_compilation(), "timeline": probe_timeline(),
          "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
