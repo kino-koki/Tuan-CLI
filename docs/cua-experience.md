@@ -110,3 +110,67 @@ print(a.resume())                  # advisory, replayed=0
 记录 / 闸门审计。`check_cua_experience.py` 的 `wiring` 组要求
 `ci_posture_gate.equivalent_ok()` 通过（终态或补丁等效态均可），因此
 云端 workflow 尚未落地 `workflow` scope 时不会误判红。
+
+## v76 后续: 任务契约与建议采纳闭环
+
+> 一次运行不只是"命令跑完了", 而是"目标有没有被屏幕证据证实"。
+
+### 目标契约 (Task Contract)
+
+此前 `achieved` 只表示命令流走完: 点空按钮、只读框 type、弹窗被挡,
+命令全 ok 而屏幕毫无变化, 结果卡照样判达成。`tuan_cli/tools/cua/task_contract.py`
+把任务编译成 `Criterion` 屏幕断言, `ProgressLedger` 跨轮追踪并把每次
+转移写进 sha256 哈希链 (seq 连续 / prev 衔接 / hash 可重算, 可离线复核)。
+
+| kind | 判据 |
+|---|---|
+| `ocr_contains` | OCR 文本含指定串 |
+| `ax_contains` | 控件名含指定串 |
+| `ax_count_min` | 控件数 ≥ 阈值 |
+| `frame_changed` | 相邻两次**真实**观测的帧哈希不同 |
+| `command_executed` | 命令真实执行 (executor 回执 `ok && !skipped`) |
+
+- 只存结构化文本/计数/帧哈希, **绝不存像素**; 未知 kind 直接 `ValueError`。
+- 没有"refuted"假装能判否; 观测不到如实 pending, 多次未证实判 stalled。
+- **真接线**: `ExperienceLoop.attach` 把 `on_effect` 挂到
+  `runtime.effect_hooks`, 消费动作后的真实观测; `CuaAgent.observe()`
+  直调也推进证据。
+- 帧差门控返回 `frame_gated` 空观测时回退 `perception.last()`
+  (上一次真实观测), 账本如实标 `gated=True`, 且 `frame_changed` 在
+  gated 时一律不推进 —— 不拿旧帧假称新变化。
+- 契约未满足: 即便 `rep.reason="done"` 也判 `partial`, 给未满足条件的
+  具体下一步; 满足: `achieved` 且摘要明写"目标契约 n/n 已由屏幕证据证实"。
+- **契约可选**: 未调用 `set_contract()` 时 v75 行为逐字不变;
+  `status()["experience"]["contract"]` 是统一出口。
+
+```python
+from tuan_cli.tools.cua.agent import CuaAgent
+from tuan_cli.tools.cua.task_contract import Criterion, verify_chain
+
+a = CuaAgent(mode="dry-run", pause_seconds=0)
+led = a.set_contract([Criterion("ocr_contains", "导出成功")])
+r = a.handle("导出报表")
+print(r.outcome.status)                # 契约未证实 -> partial
+print(r.outcome.evidence["contract"])
+print(verify_chain(led.chain))         # 离线复核证据链
+```
+
+### 建议采纳闭环 (Advice Adoption Proof)
+
+恢复手册给了建议, 却没人管有没有用 —— 连续多轮重复同一条 `observe`
+就是"建议疲劳"。现在每轮 debrief 回溯上一轮 `NextBestAction`:
+
+- `adopted`: command 类在真实 `rep.trace` 里查命令, resume 类查 resume
+  计数; config/human 无法从 trace 证实的**如实记 False, 不猜**。
+- `resolved`: 上一轮 blocked/stalled/partial/cancelled 且本轮 achieved。
+- 记录进 `adoptions` 与 `status()["experience"]`, 带 from/to 状态。
+- 连续两轮同一建议未转化状态 → 升级成 human 级具体动作
+  (`source=advice_escalation`), 不再重复原样建议。
+
+### 验证与边界
+
+`check_cua_experience.py` 新增 contract / adoption 两组 (真跑 A/B +
+变异探针), `tests/test_cua_v76_contract.py` 回归, `day1_verify`
+experience 组新增两项。契约与采纳层**只观测/判定/建议**, 不改命令轨迹
+与闸门; `safe` 仍只表示建议本身无副作用; 云端 final workflow 仍受
+`workflow` scope 限制待落地。

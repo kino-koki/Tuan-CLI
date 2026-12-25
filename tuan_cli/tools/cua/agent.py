@@ -134,6 +134,9 @@ class CuaAgent:
     # --- MCP 风格直调 ---
     def observe(self) -> dict:
         o = self.runtime.observe(force=True, reason="mcp_observe")
+        # v76: 用户主动取屏也是一次真实观测, 应推进目标契约证据
+        if self.experience.contract is not None:
+            self.experience.contract.note(o)
         return {"reason": o.reason, "app": o.app, "structured": o.structured,
                 "ax_count": len(o.ax_tree), "ocr_count": len(o.ocr),
                 "has_frame": o.frame is not None}
@@ -163,6 +166,13 @@ class CuaAgent:
     def resume(self) -> dict:
         """v75: advisory 续跑 —— 刷新无副作用观察 + 给续跑提示, 不重放动作。"""
         return self.experience.resume()
+
+    def set_contract(self, criteria: list, *, stall_after: int = 3):
+        """v76: 启用可选任务契约 (屏幕证据完成条件); 不调用时行为不变。
+
+        criteria 为 ``task_contract.Criterion`` 列表; 返回 ProgressLedger。
+        """
+        return self.experience.set_contract(list(criteria), stall_after=stall_after)
 
     def undo(self, epoch: Optional[int] = None) -> dict:
         return self.gate.undo_last(epoch=epoch)

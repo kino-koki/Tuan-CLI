@@ -46,6 +46,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import diag
+from .task_contract import Criterion, ProgressLedger
+
 # 运行结果终态
 ACHIEVED = "achieved"
 PARTIAL = "partial"
@@ -190,12 +193,75 @@ class ExperienceLoop:
         self.checkpoints: list[Checkpoint] = []
         self.stats = {"debriefs": 0, "achieved": 0, "partial": 0,
                       "blocked": 0, "stalled": 0, "cancelled": 0,
-                      "playbooks": 0, "checkpoints": 0, "resumes": 0}
+                      "playbooks": 0, "checkpoints": 0, "resumes": 0,
+                      "advice_adopted": 0, "advice_resolved": 0,
+                      "advice_escalations": 0}
+        # v76: 可选任务契约 / 建议采纳闭环
+        self.contract: ProgressLedger | None = None
+        self.adoptions: list[dict[str, Any]] = []
+        self._last_advice: NextBestAction | None = None
+        self._prev_status: str = ""
+        self._repeat_count: int = 0
+        self._resumes_at_debrief: int = 0
 
     def attach(self, agent: Any) -> "ExperienceLoop":
         self.agent = agent
         agent.experience = self
+        # v76 真接线: runtime 每次 post_action_verify 后都会调
+        # effect_hooks 里的 (cmd, obs)。这样契约消费的是**真实观测**,
+        # 不是另造一次 observe, 也不改命令轨迹。
+        rt = getattr(agent, "runtime", None)
+        if rt is not None:
+            hooks = getattr(rt, "effect_hooks", None)
+            if hooks is None:
+                hooks = []
+                rt.effect_hooks = hooks
+            if self.on_effect not in hooks:
+                hooks.append(self.on_effect)
         return self
+
+    # ------------------------------------------------------ v76 任务契约
+    def set_contract(self, criteria: list[Criterion], *,
+                     stall_after: int = 3) -> ProgressLedger:
+        """启用可选目标契约；未调用时 v75 行为逐字不变。"""
+        self.contract = ProgressLedger(criteria, stall_after=stall_after,
+                                       bus=getattr(self.agent, "bus", None))
+        self.contract.bus = self.contract.bus or getattr(self.agent, "bus", None)
+        return self.contract
+
+    def on_effect(self, cmd: Any, obs: Any) -> None:
+        """effect_hook: 以动作后的真实观测推进契约条件。"""
+        if self.contract is None:
+            return
+        line = cmd.to_line() if hasattr(cmd, "to_line") else str(cmd)
+        # Executor.execute 每次都把真实结果写进 history; hook 紧随其后
+        # 被调用, history[-1] 就是本动作, 不靠猜。
+        executed = False
+        try:
+            h = self.agent.executor.history[-1]
+            executed = bool(h.get("ok")) and not bool(h.get("skipped"))
+        except Exception:  # noqa: BLE001 - 诊断层不得影响主链路
+            executed = False
+        # 感知层帧差门控会返回 "frame_gated" 空观测 (静态帧不重复 OCR)。
+        # 此时回退到 perception.last() —— 那是**上一次真实观测**,
+        # 并在账本里如实标 gated=True; frame_changed 判据在 gated 时
+        # 一律不推进, 不拿旧帧假称新变化。
+        eff_obs, gated = obs, False
+        has_any = (bool(getattr(obs, "ax_tree", None))
+                   or bool(getattr(obs, "ocr", None))
+                   or bool(getattr(getattr(obs, "frame", None), "data", None)))
+        if not has_any:
+            try:
+                last = self.agent.perception.last()
+            except Exception:  # noqa: BLE001
+                last = None
+            if last is not None:
+                eff_obs, gated = last, True
+        try:
+            self.contract.note(eff_obs, cmd_line=line, executed=executed,
+                               gated=gated)
+        except Exception as ex:  # noqa: BLE001 - 诊断层不得影响主链路
+            diag.record("experience.on_effect", ex)
 
     # ------------------------------------------------------------ 证据采集
     def _effect(self) -> dict[str, Any]:
@@ -273,6 +339,9 @@ class ExperienceLoop:
 
         skipped = sum(1 for x in trace if x.get("skipped"))
         modes = sorted({str(x.get("mode", "")) for x in trace if x.get("mode")})
+        contract = self.contract
+        contract_state = contract.status() if contract is not None else None
+        contract_hint = contract.next_hint() if contract is not None else ""
         o.evidence = {
             "path": getattr(rep, "path", ""), "reason": reason,
             "skipped": skipped, "modes": modes,
@@ -284,6 +353,16 @@ class ExperienceLoop:
                        "confirmed": n_confirmed, "no_change": n_no_change,
                        "ambiguous": n_ambiguous, "streak": streak},
             "denials": denials[-5:], "trace_tail": trace[-5:],
+            "contract": ({"satisfied": contract_state["satisfied"],
+                          "confirmed": contract_state["confirmed"],
+                          "required": contract_state["required"],
+                          "progress": contract_state["progress"],
+                          "pending": contract_state["pending"],
+                          "stalled": contract_state["stalled"],
+                          "chain_ok": contract_state["chain_ok"],
+                          "records": contract_state["records"],
+                          "hint": contract_hint}
+                         if contract_state is not None else None),
         }
 
         # 判定优先级：取消 > 明确阻塞 > 卡住 > 正常终态 > 部分
@@ -320,7 +399,17 @@ class ExperienceLoop:
             o.confidence = "medium" if effect.get("available") else "low"
             o.next_best = playbook("no_change", source="action_effect")
         elif normal_end and denied == 0 and cancelled == 0:
-            if n_ambiguous > 0 and n_confirmed == 0:
+            if contract_state is not None and not contract_state["satisfied"]:
+                # v76: 命令流走完 ≠ 目标达成。没有屏幕证据证实契约,
+                # 一律 partial, 并给未满足条件的具体下一步。
+                stalled_keys = contract_state["stalled"]
+                o.status = PARTIAL
+                o.confidence = "high" if contract_state["confirmed"] else "low"
+                o.next_best = NextBestAction(
+                    "config" if stalled_keys else "command",
+                    contract_hint if stalled_keys else "observe",
+                    contract_hint, True, "task_contract")
+            elif n_ambiguous > 0 and n_confirmed == 0:
                 # 有真实帧但效果不可判定：不把"命令跑完"谎称成"目标达成"
                 o.status = PARTIAL
                 o.confidence = "low"
@@ -343,6 +432,7 @@ class ExperienceLoop:
         self.stats[o.status] = self.stats.get(o.status, 0) + 1
         if o.next_best is not None:
             self.stats["playbooks"] += 1
+        self._track_adoption(o, rep)
         o.human_summary = self._summary(o)
         self._store(o)
         return o
@@ -359,6 +449,10 @@ class ExperienceLoop:
             if e.get("skipped") and not e.get("executed"):
                 tail += "（%s 按设计跳过，未产生真实副作用）" % (
                     "/".join(e.get("modes") or []) or "dry-run")
+            c = e.get("contract")
+            if c and c.get("satisfied"):
+                tail += "（目标契约 %d/%d 已由屏幕证据证实）" % (
+                    c.get("confirmed", 0), c.get("required", 0))
             return "已达成: " + base + tail
         if o.status == STALLED:
             return ("卡住: 连续 %d 个动作画面无变化；" % eff.get("streak", eff.get("no_change", 0))
@@ -368,8 +462,12 @@ class ExperienceLoop:
                                       or "闸门拒绝", base)
         if o.status == CANCELLED:
             return "已中断: %s；%s" % (e.get("reason") or "用户停机", base)
-        return "部分完成: " + base + (
-            "；效果不可判定（无真实帧）" if eff.get("ambiguous") else "")
+        c = e.get("contract")
+        tail = "；效果不可判定（无真实帧）" if eff.get("ambiguous") else ""
+        if c and not c.get("satisfied"):
+            tail += ("；目标契约 %d/%d 已由屏幕证据证实" %
+                     (c.get("confirmed", 0), c.get("required", 0)))
+        return "部分完成: " + base + tail
 
     def _store(self, o: Outcome) -> None:
         self.outcomes.append(o)
@@ -441,8 +539,56 @@ class ExperienceLoop:
                 "hint": cp.resume_hint or "该轮已正常完成，无需续跑；可直接发起新任务",
                 "note": "不自动重放已执行动作，避免二次副作用；按 hint 重新规划"}
 
+    # ------------------------------------------------------ v76 建议采纳闭环
+    def _track_adoption(self, o: Outcome, rep: Any) -> None:
+        """上一轮建议有没有被真采纳、有没有真解决问题；重复无效则升级。"""
+        prev = self._last_advice
+        from_status = self._prev_status
+        if prev is not None:
+            adopted = False
+            if prev.kind == "command" and prev.action:
+                lines = [str(x.get("cmd", ""))
+                         for x in (getattr(rep, "trace", None) or [])]
+                adopted = any(prev.action in ln for ln in lines)
+            elif prev.kind == "resume":
+                adopted = self.stats["resumes"] > self._resumes_at_debrief
+            # config / human 无法从 trace 证实采纳 -> 如实 False, 不猜
+            resolved = (from_status in (BLOCKED, STALLED, PARTIAL, CANCELLED)
+                        and o.status == ACHIEVED)
+            if adopted:
+                self.stats["advice_adopted"] += 1
+            if resolved:
+                self.stats["advice_resolved"] += 1
+            rec = {"advice": prev.to_dict(), "adopted": adopted,
+                   "resolved": resolved, "from_status": from_status,
+                   "to_status": o.status, "t": time.monotonic()}
+            self.adoptions.append(rec)
+            self.adoptions = self.adoptions[-64:]
+            same = (o.next_best is not None
+                    and o.next_best.action == prev.action
+                    and o.status != ACHIEVED)
+            self._repeat_count = (self._repeat_count + 1
+                                  if same and from_status in
+                                  (BLOCKED, STALLED, PARTIAL, CANCELLED) else 0)
+            if self._repeat_count >= 2 and o.next_best is not None:
+                # 建议疲劳: 连续同一条建议没解决问题, 不再重复给 observe
+                self.stats["advice_escalations"] += 1
+                o.next_best = NextBestAction(
+                    "human",
+                    "重复建议 %r 未解决问题：停止重试同一动作，检查坐标/权限/"
+                    "后端是否有真实帧，或改用控件树编号定位与 config 调整"
+                    % prev.action,
+                    "连续两轮同一建议未转化状态，继续原样建议只会浪费动作预算",
+                    True, "advice_escalation")
+                self._repeat_count = 0
+        self._last_advice = o.next_best
+        self._prev_status = o.status
+        self._resumes_at_debrief = self.stats["resumes"]
+
     def report(self) -> dict[str, Any]:
         return {"name": self.name, "stats": dict(self.stats),
                 "latest": self.outcomes[-1].to_dict() if self.outcomes else None,
                 "checkpoint": self.checkpoints[-1].to_dict() if self.checkpoints else None,
+                "contract": self.contract.report() if self.contract is not None else None,
+                "adoptions": [dict(x) for x in self.adoptions[-5:]],
                 "recent": [o.to_dict() for o in self.outcomes[-5:]]}

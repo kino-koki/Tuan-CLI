@@ -13,6 +13,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 目标契约与建议采纳闭环 (v76): 命令跑完 ≠ 目标达成
+
+v75 解决了单轮结果卡, 但**目标级体验**还差最后一档: 一次 `handle` 的
+`achieved` 只表示命令流走完, 不表示目标真的达成 —— 点空按钮、只读框
+type、弹窗被挡, 命令全 ok 而屏幕毫无变化。本轮补两件事:
+
+**1. 任务契约 + 进度账本** (`tuan_cli/tools/cua/task_contract.py`)
+- `Criterion` 把任务编译成可验证的屏幕断言: `ocr_contains` /
+  `ax_contains` / `ax_count_min` / `frame_changed` /
+  `command_executed`, 全部基于观测摘要, **绝不存像素**; 未知判据类型
+  直接 ValueError, 不静默忽略。
+- `ProgressLedger` 跨多轮追踪 pending → confirmed, 每次转移写 sha256
+  哈希链 (seq 连续 / prev 衔接 / hash 可重算), 可离线复核; 没有假装能判
+  "refuted", 观测不到就如实 pending / stalled。
+- **真接线**: `ExperienceLoop.attach` 把 `on_effect` 挂到
+  `runtime.effect_hooks`, 消费的是动作后**真实观测**; 感知帧差门控返回
+  `frame_gated` 空观测时回退到 `perception.last()` (上一次真实观测),
+  并在账本如实标 `gated=True`, 且 `frame_changed` 判据在 gated 时
+  一律不推进, 不拿旧帧假称新变化。`CuaAgent.observe()` 直调也推进证据。
+- `ExperienceLoop.debrief` 把契约状态写进结果卡: 契约未满足时, 即便
+  `done` 也判 `partial` 并给未满足条件的具体下一步; 满足时 `achieved`
+  且摘要明写"目标契约 n/n 已由屏幕证据证实"。**契约可选**: 未调用
+  `set_contract` 时 v75 行为逐字不变, `status()` 新增 contract 出口。
+
+**2. 建议采纳闭环 (Advice Adoption Proof)**
+- 每轮 debrief 回溯上一轮 `NextBestAction`: 是否真被采纳 (command 类
+  查 rep.trace 真实命令; resume 类查 resume 计数), 是否真解决问题
+  (blocked/stalled/partial → achieved), 记入 `adoptions` 与
+  `status()["experience"]`。config/human 无法从 trace 证实的如实记
+  False, 不猜。
+- **建议疲劳自动升级**: 连续两轮同一条建议仍未转化状态, 不再重复给
+  `observe`, 升级成 human 级具体动作 (停止重试同一动作 / 检查坐标
+  权限后端 / 换控件树编号定位与 config 调整), `source=advice_escalation`。
+
+接线: `CuaAgent.set_contract()`; `check_cua_experience.py` 新增 contract /
+adoption 两组真跑 A/B + 变异探针; `tests/test_cua_v76_contract.py` 回归;
+`day1_verify` experience 组新增两项; `docs/cua-experience.md` 追加章节;
+CHANGELOG / 双语 README 追加 v76 条目。CI workflow 无需改动
+(仍接同一门禁脚本), 权威补丁保持新鲜。
+
+**诚实边界**: 契约只观测/判定/建议, 不改命令轨迹与闸门; `safe` 仍只表示
+建议本身无副作用; final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · CUA 体验闭环层 (v75): 做成没有 / 卡在哪 / 下一步怎么走
 
 这一轮不再是刷类型债数字, 而是补 CUA 主链路**用户出口是哑的**这一层。

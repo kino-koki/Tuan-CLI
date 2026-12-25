@@ -576,3 +576,22 @@ command / config / human / resume 的具体动作, 未知原因保守兜底
 day1 新组与 CI/cua_ci 步骤验证。边界不变: 只观测/判定/建议, 不改轨迹与
 闸门, `EffectVerifier.strict` 语义不变; final workflow 仍受 `workflow`
 scope 限制待落地。
+
+**v76: 任务契约 —— "命令流走完"不是"目标达成"。**
+`tuan_cli/tools/cua/task_contract.py` 把任务编译成可验证的屏幕断言
+(ocr_contains / ax_contains / ax_count_min / frame_changed /
+command_executed), `ProgressLedger` 跨轮追踪 pending → confirmed,
+每次转移写 sha256 哈希链可离线复核; 不存像素, 也不假装能判"refuted",
+观测不到就如实 pending / stalled。通过 `ExperienceLoop.on_effect` 挂进
+`runtime.effect_hooks`, 消费**动作后真实观测**; 帧差门控返回
+`frame_gated` 空观测时回退 `perception.last()` 但如实标 `gated=True`,
+且 `frame_changed` 在 gated 时一律不推进, 不拿旧帧假称新变化。
+契约未满足时即便 `done` 也判 partial 并给具体下一步; 满足时摘要明写
+"目标契约 n/n 已由屏幕证据证实"。契约**可选**: 不调用 `set_contract`
+时 v75 行为逐字不变。第二个方向是**建议采纳闭环**: 每轮回溯上一轮
+建议是否真被采纳 (command 查真实 trace, resume 查计数)、是否真解决问题,
+config/human 无法证实的如实记 False 不猜; 连续两轮同一无效建议自动
+升级成 human 级具体动作, 不再无限重复 `observe`。由门禁新增两组真跑
+A/B + 变异探针、新回归测试与 day1 新项验证; CI workflow 无需改动,
+权威补丁保持新鲜。边界: 只观测/判定/建议, 不改轨迹与闸门; final
+workflow 仍受 `workflow` scope 限制待落地。

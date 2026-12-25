@@ -39,6 +39,9 @@ from tuan_cli.tools.cua.experience import (  # noqa: E402
     ACHIEVED, BLOCKED, CANCELLED, PARTIAL, STALLED, ExperienceLoop, playbook)
 from tuan_cli.tools.cua.planner_providers import ScriptedPlanner  # noqa: E402
 from tuan_cli.tools.cua.protocol import parse_line  # noqa: E402
+from tuan_cli.tools.cua.task_contract import (  # noqa: E402
+    Criterion, verify_chain)
+from tuan_cli.tools.cua.perception import Frame  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -175,6 +178,120 @@ def probe_checkpoint() -> dict[str, Any]:
             "ok": cp_ok and resume_ok and stop_ok and no_cp_red}
 
 
+def _wire_perception(a: CuaAgent, texts: tuple[str, ...] | list[str],
+                     frame: bytes = b"F2") -> None:
+    a.perception.capture = lambda: Frame(frame, 10, 10)
+    a.perception.ax_provider = lambda: []
+    a.perception.ocr_provider = lambda f: [{"text": x} for x in texts]
+
+
+def probe_contract() -> dict[str, Any]:
+    """目标契约: 命令跑完 ≠ 目标达成; 证据链可离线复核; 无契约行为不变。"""
+    # 未满足: 命令流 done, 屏幕无证据 -> partial + 具体下一步
+    a = _agent()
+    led = a.set_contract([Criterion("ocr_contains", "导出成功"),
+                          Criterion("ax_contains", "确认")])
+    _wire_perception(a, ("就绪",))
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    r = a.handle("导出报表")
+    o = r.outcome
+    unmet = (o.status == "partial"
+             and o.evidence["contract"] is not None
+             and not o.evidence["contract"]["satisfied"]
+             and "目标契约 0/2" in r.detail
+             and o.next_best is not None
+             and o.next_best.source == "task_contract")
+    # 满足: 上次真实观测含证据 -> achieved, 且显式写"屏幕证据证实"
+    b = _agent()
+    led2 = b.set_contract([Criterion("ocr_contains", "导出成功")])
+    _wire_perception(b, ("导出成功，共 3 页",))
+    b.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    r2 = b.handle("导出报表")
+    met = (r2.outcome.status == "achieved"
+           and r2.outcome.evidence["contract"]["satisfied"]
+           and "已由屏幕证据证实" in r2.detail
+           and verify_chain(led2.chain)["ok"]
+           and led2.chain[-1].get("gated") is True)
+    # 负例: 篡改证据链必须判红
+    tampered = [dict(x) for x in led2.chain]
+    if tampered:
+        tampered[-1]["ocr_sig"] = "deadbeef"
+    chain_red = not verify_chain(tampered)["ok"]
+    # 负例: gated 复用观测不得假称"画面变了"
+    c = _agent()
+    led3 = c.set_contract([Criterion("frame_changed")])
+    led3.note(summary={"ax_names": [], "ocr_texts": [], "ax_count": 0,
+                       "ocr_count": 0, "frame_hash": "aa"}, gated=False)
+    led3.note(summary={"ax_names": [], "ocr_texts": [], "ax_count": 0,
+                       "ocr_count": 0, "frame_hash": "bb"}, gated=True)
+    gated_red = not led3.status()["satisfied"]
+    # 负例: 未知判据类型不得静默忽略
+    try:
+        Criterion("totally_unknown_kind")
+        bad_kind_red = False
+    except ValueError:
+        bad_kind_red = True
+    # 兼容: 未启用契约时 v75 行为逐字不变
+    d = _agent()
+    r4 = d.handle("往下滚")
+    compat = (r4.outcome.status == "achieved"
+              and r4.outcome.evidence["contract"] is None
+              and d.status()["experience"]["contract"] is None)
+    # observe 直调也推进证据
+    e = _agent()
+    led5 = e.set_contract([Criterion("ocr_contains", "就绪")])
+    _wire_perception(e, ("就绪",))
+    e.observe()
+    observe_ok = led5.status()["satisfied"]
+    return {"unmet_contract_partial": unmet, "met_contract_achieved": met,
+            "chain_tamper_red": chain_red, "gated_no_fake_change": gated_red,
+            "unknown_kind_red": bad_kind_red, "no_contract_compat": compat,
+            "observe_feeds_contract": observe_ok, "chain_records": len(led.chain),
+            "ok": all((unmet, met, chain_red, gated_red, bad_kind_red,
+                       compat, observe_ok))}
+
+
+def probe_adoption() -> dict[str, Any]:
+    """建议采纳闭环: 重复无效建议自动升级, 解决时如实记 resolved。"""
+    a = _agent()
+    eff = EffectVerifier().attach(a)
+    static = SimpleNamespace(ax_tree=[], ocr=[],
+                             frame=SimpleNamespace(data=b"S"))
+    sources: list[str] = []
+    for _ in range(3):
+        eff.note(parse_line("observe"), static)
+        eff.note(parse_line("click 1 1"), static)
+        r = a.handle("往下滚")
+        nb = r.outcome.next_best
+        sources.append(nb.source if nb else "")
+    escalated = (any(x == "advice_escalation" for x in sources)
+                 and a.experience.stats["advice_escalations"] >= 1)
+    has_records = (len(a.experience.adoptions) >= 2
+                   and all({"adopted", "resolved", "from_status", "to_status"}
+                           <= set(x) for x in a.experience.adoptions))
+    # 负例/正例: 卡住后恢复为 achieved, 必须记 advice_resolved
+    b = _agent()
+    eff2 = EffectVerifier().attach(b)
+    eff2.note(parse_line("observe"), static)
+    eff2.note(parse_line("click 1 1"), static)
+    b.handle("往下滚")
+    eff2._streak = 0
+    eff2.stats = {"checks": 0, "confirmed": 0, "no_change": 0,
+                  "ambiguous": 0, "escalations": 0, "suggestions": 0}
+    # 移除效果钩子, 否则 dry-run 无真实帧会再记 ambiguous -> partial,
+    # 那是正确行为但会掩盖"卡住恢复成 achieved"这条因果。
+    b.runtime.effect_hooks = [h for h in b.runtime.effect_hooks
+                              if getattr(h, "__self__", None) is not eff2]
+    b.handle("往下滚")
+    resolved_ok = (b.experience.stats["advice_resolved"] >= 1
+                   and b.experience.adoptions[-1]["resolved"] is True)
+    return {"advice_fatigue_escalated": escalated,
+            "adoption_records": has_records, "resolved_recorded": resolved_ok,
+            "stats": dict(a.experience.stats),
+            "ok": escalated and has_records and resolved_ok}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -192,15 +309,22 @@ def probe_wiring() -> dict[str, Any]:
                         read("tuan_cli/tools/cua/agent.py")
                         and "experience.debrief" in read("tuan_cli/tools/cua/agent.py")),
         "gate_script": (ROOT / "scripts/check_cua_experience.py").is_file(),
-        "tests": (ROOT / "tests/test_cua_v75_experience.py").is_file(),
+        "tests": ((ROOT / "tests/test_cua_v75_experience.py").is_file()
+                  and (ROOT / "tests/test_cua_v76_contract.py").is_file()),
+        "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
-        "day1_group": "g_experience" in read("scripts/day1_verify.py"),
+        "day1_group": ("g_experience" in read("scripts/day1_verify.py")
+                       and "目标契约" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
-        "readme": "Run Outcome" in read("README.md"),
-        "readme_zh": "运行结果卡" in read("README_zh-CN.md"),
-        "changelog": "v75" in read("CHANGELOG.md"),
+        "readme": ("Run Outcome" in read("README.md")
+                   and "Task Contract" in read("README.md")),
+        "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
+                      and "任务契约" in read("README_zh-CN.md")),
+        "changelog": ("v75" in read("CHANGELOG.md")
+                      and "v76" in read("CHANGELOG.md")),
+        "contract_docs": "任务契约" in read("docs/cua-experience.md"),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -214,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(args)
     r = {"outcomes": probe_outcomes(), "recovery": probe_recovery(),
          "stall": probe_stall(), "checkpoint": probe_checkpoint(),
+         "contract": probe_contract(), "adoption": probe_adoption(),
          "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing

@@ -500,7 +500,9 @@ def g_experience():
         for k, label in (("outcomes", "运行结果卡消费真实 trace / status 出口"),
                          ("recovery", "deny 原因回溯与具体安全替代"),
                          ("stall", "连续无效动作自诊断 / 无帧不假成功"),
-                         ("checkpoint", "override/stop 检查点与 advisory 续跑")):
+                         ("checkpoint", "override/stop 检查点与 advisory 续跑"),
+                         ("contract", "目标契约 / 屏幕证据 / 证据链复核"),
+                         ("adoption", "建议采纳闭环与重复建议升级")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")
