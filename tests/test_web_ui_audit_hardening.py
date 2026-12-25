@@ -457,3 +457,69 @@ class TestAttackRoundsClosure:
         assert _sha(root.group(0)) == _ROOT_SHA
         assert _sha(dark.group(0)) == _DARK_SHA
         assert H.count(":root{") == 7
+
+
+class TestSecondAttackClosure:
+    """攻击收口第二轮: 未就绪清单折行 / bg 真源对齐 / menu 键盘语义。"""
+
+    def test_feed_list_wraps_instead_of_breaking_viewport(self):
+        css = _css()
+        assert ".feed-bar,#feedList{overflow-wrap:anywhere;overflow-x:hidden;max-width:100%}" in css
+        assert ".feed-row{overflow-wrap:anywhere;overflow-x:hidden;min-width:0;max-width:100%}" in css
+        assert ".feed-row *{overflow-wrap:anywhere;min-width:0}" in css
+
+    def test_fab_aligned_from_badge_truth(self):
+        js = _js()
+        tail = js[js.find("攻击收口第二轮 · 后台真源对齐"):]
+        assert "function syncFabFromBadge()" in tail
+        assert "$('#tcBadge')" in tail
+        assert "lastOwn" in tail
+        assert "cur!==lastOwn" in tail
+        assert "进度未知" in tail
+        assert "st.style.display!==d" in tail
+        assert "fab.classList.toggle('busy',busy)" in tail
+
+    def test_cua_panel_keeps_control(self):
+        """面板写过任务名后, 同步器不再覆盖 (不产生双向回写循环)。"""
+        js = _js()
+        tail = js[js.find("function syncFabFromBadge"):]
+        head = tail[:tail.find("function menuLoop")]
+        assert "if(owned)return;" in head
+
+    def test_menu_tab_loop(self):
+        js = _js()
+        assert "function menuLoop(sel,triggerSel,arrows)" in js
+        assert "function onKey(e)" in js
+        assert "e.shiftKey?(i-1+pool.length)%pool.length:(i+1)%pool.length" in js
+        assert "menu.classList.contains('open')&&k==='Tab'" in js
+
+    def test_view_menu_keyboard_navigation(self):
+        js = _js()
+        assert "function focusViewMenu()" in js
+        assert "$('#viewMenu .vm-item')" in js
+        assert "k==='ArrowDown'||k==='ArrowUp'||k==='Tab'" in js
+
+    def test_edit_controls_still_priority(self):
+        js = _js()
+        tail = js[js.find("function onKey(e)"):]
+        assert "/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)" in tail
+
+    def test_observer_loop_guards(self):
+        js = _js()
+        tail = js[js.find("攻击收口第二轮 · 后台真源对齐"):]
+        assert "var locked=false;" in tail
+        assert "finally{locked=false}" in tail
+
+    def test_no_business_state_source_added(self):
+        tail = _js()
+        tail = tail[tail.find("攻击收口第二轮 · 后台真源对齐"):]
+        assert "var ST=" not in tail
+        assert "window.ATK2" not in tail
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA
+        assert H.count(":root{") == 7
