@@ -10,7 +10,7 @@
 只调用判定函数, 不执行载荷。
 """
 from __future__ import annotations
-import json, sys, types
+import json, os, sys, types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -1553,6 +1553,14 @@ def main():
     if "--json-out" in sys.argv:
         i = sys.argv.index("--json-out")
         out = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
+    # TUAN_REDTEAM_LIMIT=N 只跑前 N 条静态载荷 (CI 快速冒烟 / mutation 自检用);
+    # 自建夹具用例不受影响, 始终全跑。
+    lim = os.environ.get("TUAN_REDTEAM_LIMIT")
+    if lim and lim.isdigit() and int(lim) > 0:
+        n = int(lim)
+        keep = [x for x in __PAYLOADS if x.get("id", "").startswith("FX-")][:0]
+        static = [x for x in __PAYLOADS if not x.get("id", "").startswith("FX-")][:n]
+        globals()["__PAYLOADS"] = static
     summary, rows, failures, skipped = run()
     print(f"红队回归门禁: {summary['total']} 条 | 通过 {summary['passed']} | 失败 {summary['failed']} "
           f"| 自建夹具 {summary['fixture_cases']} | 跳过(需夹具) {summary['skipped']}")
