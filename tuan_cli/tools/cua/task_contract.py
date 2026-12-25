@@ -142,7 +142,11 @@ class ProgressLedger:
         self._prev_summary: dict[str, Any] | None = None
         self._seq = 0
         self.stats = {"observations": 0, "confirms": 0, "stalls": 0,
-                      "commands": 0, "suspect_blocks": 0}
+                      "commands": 0, "suspect_blocks": 0,
+                      "fusion_blocks": 0, "fusion_conflicts": 0,
+                      "fusion_corroborated": 0}
+        # v79: 可选跨通道融合引擎; None 时 v76 行为逐字不变
+        self.fusion: Any = None
 
     # ------------------------------------------------------------ 判定
     def _satisfies(self, c: Criterion, s: dict[str, Any], *,
@@ -170,6 +174,7 @@ class ProgressLedger:
     def note(self, obs: Any = None, *, cmd_line: str = "",
              executed: bool = False, summary: dict[str, Any] | None = None,
              gated: bool = False, suspect: bool = False,
+             fusion_verdicts: dict[str, Any] | None = None,
              t: float | None = None) -> list[str]:
         """喂一次真实观测 (或摘要) + 可选命令回执，返回本轮新确认的 key。"""
         s = summary if summary is not None else summarize(obs)
@@ -178,6 +183,29 @@ class ProgressLedger:
             self.stats["commands"] += 1
         newly: list[str] = []
         transitions: dict[str, str] = {}
+        # v79: 融合裁决优先于单通道命中 —— 冲突/单通道/仅帧变化都不许
+        # 把判据判成"已由屏幕证据证实"。不传 fusion 时完全跳过。
+        fv: dict[str, Any] = fusion_verdicts or {}
+        if self.fusion is not None and not fv:
+            try:
+                fv = self.fusion.assess_all(self.criteria, s)
+            except Exception as ex:  # noqa: BLE001 - 诊断层不得影响主链路
+                diag.record("task_contract.fusion", ex)
+                fv = {}
+        fv_slim: dict[str, Any] = {}
+        for c in self.criteria:
+            v = fv.get(c.key)
+            if v is None:
+                continue
+            d = v.to_dict() if hasattr(v, "to_dict") else dict(v)
+            fv_slim[c.key] = {"verdict": d.get("verdict"),
+                              "allow_confirm": bool(d.get("allow_confirm")),
+                              "supports": d.get("supports"),
+                              "contradicts": d.get("contradicts")}
+            if d.get("verdict") == "conflict":
+                self.stats["fusion_conflicts"] += 1
+            elif d.get("verdict") == "corroborated":
+                self.stats["fusion_corroborated"] += 1
         for c in self.criteria:
             st = self.states[c.key]
             if st.status == "confirmed":
@@ -187,7 +215,12 @@ class ProgressLedger:
             screen_blocked = bool(suspect) and c.kind in SCREEN_KINDS
             if screen_blocked:
                 self.stats["suspect_blocks"] += 1
-            if (not screen_blocked
+            fusion_ok = True
+            if fv_slim and c.key in fv_slim:
+                fusion_ok = bool(fv_slim[c.key]["allow_confirm"])
+                if not fusion_ok:
+                    self.stats["fusion_blocks"] += 1
+            if (not screen_blocked and fusion_ok
                     and self._satisfies(c, s, cmd_line=cmd_line,
                                         executed=executed, gated=gated)):
                 st.status = "confirmed"
@@ -217,7 +250,8 @@ class ProgressLedger:
                     "|".join(s.get("ocr_texts", [])).encode(),
                     digest_size=6).hexdigest(),
                 "frame_hash": s.get("frame_hash", ""),
-                "gated": bool(gated), "suspect": bool(suspect)}
+                "gated": bool(gated), "suspect": bool(suspect),
+                "fusion": fv_slim or None}
         rec = {**body, "prev_hash": self.chain[-1]["hash"] if self.chain
                else "0" * 64}
         rec["hash"] = _chain_hash(rec["prev_hash"], body)
@@ -243,6 +277,9 @@ class ProgressLedger:
         pending = [c.key for c in req if self.states[c.key].status == "pending"]
         return {"satisfied": bool(req) and confirmed == len(req),
                 "suspect_blocks": int(self.stats["suspect_blocks"]),
+                "fusion_blocks": int(self.stats["fusion_blocks"]),
+                "fusion_conflicts": int(self.stats["fusion_conflicts"]),
+                "fusion_corroborated": int(self.stats["fusion_corroborated"]),
                 "confirmed": confirmed, "required": len(req),
                 "progress": (confirmed / len(req)) if req else 0.0,
                 "pending": pending, "stalled": stalled,

@@ -506,7 +506,10 @@ def g_experience():
                          ("compilation", "契约自动编译 (可解释/不瞎猜/显式优先)"),
                          ("timeline", "会话时间线 (跨轮叙事/防篡改)"),
                          ("drift", "界面漂移守卫 (不误伤完成/切走不补签)"),
-                         ("playbook", "可迁移经验剧本 (只读先验/不重放)")):
+                         ("playbook", "可迁移经验剧本 (只读先验/不重放)"),
+                         ("fusion", "跨通道印证 (冲突不补签/双通道才证实)"),
+                         ("effort", "动作预算 (轨迹停止/最小充分轨迹)"),
+                         ("handoff", "会话移交包 (离线复核/no_replay)")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")

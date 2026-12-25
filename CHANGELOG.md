@@ -13,6 +13,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 跨通道印证、动作预算与会话移交 (v79)
+
+三个方向都指向同一件事：**别把"看起来像"当成"真的成了 / 该继续干"**。
+
+**1. 跨通道证据融合** (`tuan_cli/tools/cua/evidence_fusion.py`)
+- 把观测拆成 `ax / ocr / frame` 三通道，对每条 `Criterion` 投
+  `supports / contradicts / silent`；只有 `supports` 通道数 ≥
+  `min_corroboration` 且无任何 `contradicts` 才允许 confirmed。
+- 真实假阳性场景：OCR 读到"导出成功"但控件树仍是"确认/取消"对话框 →
+  `conflict`，不补签为达成；双通道都出现目标文案才 `corroborated`。
+  命令回执类判据不走屏幕融合；帧哈希不承载文本语义，不参与文本投票。
+- **修掉一个感知层根因缺口**：`Perception.observe` 原先"结构化优先"
+  在 `ax` 非空时直接返回 `Observation(None, ax_tree=ax)`，导致 ax 与
+  ocr **永远互斥**，三通道根本无法交叉印证。现在结构化路径在同时具备
+  帧采集与 OCR 后端时补采一次帧与文本（补采失败不改变原结构化结果,
+  不触碰帧差门控状态 `_last_digest`），ax/ocr/frame 可同时可观测。
+- 可选启用：`CuaAgent.enable_fusion()` / `ExperienceLoop.enable_fusion()`;
+  不调用时单通道判据行为逐字不变。裁决进结果卡、契约链 `fusion` 字段
+  与 `status()` 出口；`verdicts_digest` 给可复核摘要。
+
+**2. 动作预算与徒劳归因** (`tuan_cli/tools/cua/effort_ledger.py`)
+- 每个真实动作记 `cmd/ok/skipped/transitions/fusion/drift`，`productive`
+  只在该动作对应的契约链记录确有 `confirmed` 转移时为 True；
+  **没设契约如实 `unknown`**，不猜。
+- `drought` 连续无推进段、`wasted_ratio`、`longest_drought` 全部由
+  记录重算；连续 ≥ `drought_limit` 且契约未满足时 `should_stop=True`,
+  给**基于轨迹的停止条件**（不是文案升级），有更具体根因
+  (界面漂移 / 效果验证器已判卡住) 时让位给它们。
+- "最小充分轨迹"只列发生过推进的动作，明说**不保证反事实等价**、
+  不自动重放；每次记录写 sha256 链可离线复核。
+
+**3. 会话移交包** (`tuan_cli/tools/cua/handoff.py`)
+- 把契约定义、编译线索、各条证据链、漂移基线、经验先验、检查点、
+  采纳记录、结果卡状态收成单个 JSON 可序列化包并算 `content_hash`。
+- `verify(pkg)` **离线逐链重算**（各模块自己的复核器）+ 重算包摘要：
+  篡改 / 断链 / 乱序 / 伪造 achieved 条目 / 把随包 `ok` 直接改 True
+  全判红；`restore_readonly(pkg)` 产出人可读交接卡,
+  `no_replay=True` 永远成立 —— 只交接"知道什么", 绝不交接"再做一遍"。
+- `python -m tuan_cli.tools.cua.handoff --verify FILE [--card]` 可脱离
+  运行时状态复核；包里不存像素、令牌、凭据，dry-run 的 `skipped_modes`
+  如实带上。
+
+接线: `CuaAgent.enable_fusion/handoff/effort`;
+`check_cua_experience.py` 扩到 14 组 (fusion / effort / handoff 真跑
+A/B + 变异探针, handoff 还实跑离线 CLI 子进程);
+`tests/test_cua_v79_fusion_effort.py`; day1 experience 组新增三项;
+`docs/cua-experience.md` 追加章节; CHANGELOG / 双语 README 追加
+v79 条目。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 三层都只观测/判定/建议, 不改命令轨迹与闸门; 融合不是语义
+理解, "两通道都说 X"仍不等于目标真的达成, 只是抬高假阳性门槛;
+努力账本不证明反事实; 移交包只读、不重放; final workflow 仍受
+`workflow` scope 限制待落地。
+
 ### 新增 · CUA 界面漂移守卫与可迁移经验剧本 (v78)
 
 前几层能证明"这轮做成了"、证据没被重排、把整场串成叙事, 但两个体验

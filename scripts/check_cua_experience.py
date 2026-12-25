@@ -47,6 +47,10 @@ from tuan_cli.tools.cua.session_timeline import SessionTimeline, verify as verif
 from tuan_cli.tools.cua.playbook_memory import (  # noqa: E402
     PlaybookMemory, fingerprint, verify as verify_playbook)
 from tuan_cli.tools.cua.viewport_drift import DriftGuard  # noqa: E402
+from tuan_cli.tools.cua.evidence_fusion import (  # noqa: E402
+    EvidenceFusion, verdicts_digest)
+from tuan_cli.tools.cua.effort_ledger import EffortLedger, verify as verify_effort  # noqa: E402
+from tuan_cli.tools.cua import handoff  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -572,6 +576,225 @@ def probe_playbook() -> dict[str, Any]:
                        no_replay, tamper_red, status_red, exact_fp))}
 
 
+def _three_channel_perception(a: CuaAgent, texts, names, frame=b"F1") -> None:
+    a.perception.capture = lambda: Frame(frame, 10, 10)
+    a.perception.ax_provider = lambda: [{"name": n} for n in names]
+    a.perception.ocr_provider = lambda f: [{"text": x} for x in texts]
+
+
+def probe_fusion() -> dict[str, Any]:
+    """跨通道印证: 单通道假阳性被挡, 双通道才证实, 默认行为不变。"""
+    f = EvidenceFusion()
+    c = Criterion("ocr_contains", "导出成功")
+    s_conflict = {"ax_names": ["确认", "取消"], "ocr_texts": ["导出成功"],
+                  "ax_count": 2, "ocr_count": 1, "frame_hash": "aa"}
+    s_ok = {"ax_names": ["完成", "导出成功"], "ocr_texts": ["导出成功"],
+            "ax_count": 2, "ocr_count": 1, "frame_hash": "bb"}
+    v1, v2 = f.assess(c, s_conflict), f.assess(c, s_ok)
+    conflict = (v1.verdict == "conflict" and not v1.allow_confirm
+                and v1.contradicts == 1 and bool(v1.reasons)
+                and any("矛盾" in x for x in v1.reasons))
+    corroborated = (v2.verdict == "corroborated" and v2.allow_confirm
+                    and v2.supports >= 2 and v2.contradicts == 0)
+    # 对称判据 + 命令回执类不走屏幕融合
+    ca = Criterion("ax_contains", "完成")
+    ax_conflict = f.assess(ca, {"ax_names": ["完成"], "ocr_texts": ["处理中"],
+                                "ax_count": 1, "ocr_count": 1,
+                                "frame_hash": "cc"}).verdict == "conflict"
+    cmd = f.assess(Criterion("command_executed", "click"), s_ok)
+    cmd_silent = (all(v.decision == "silent" for v in cmd.votes)
+                  and cmd.verdict == "no_signal")
+    # 单通道阈值可调但必须显式
+    single = f.assess(c, s_ok, min_corroboration=3).verdict == "single_channel"
+    digest_ok = (len(verdicts_digest({"a": v1, "b": v2})) == 16
+                 and verdicts_digest({"a": v1, "b": v2})
+                 == verdicts_digest({"b": v2, "a": v1}))
+    # 感知层: ax/ocr/frame 三通道可同时观测 (v79 修掉结构化独占)
+    p = _agent()
+    _three_channel_perception(p, ("导出成功",), ("完成",))
+    o = p.runtime.observe(force=True, reason="fusion_probe")
+    tri = (bool(o.ax_tree) and bool(o.ocr) and o.frame is not None
+           and bool(getattr(o.frame, "data", None)))
+    # 主链: 启用融合后单通道假阳性不判达成, 链上留痕
+    a = _agent()
+    _three_channel_perception(a, ("导出成功",), ("确认", "取消"))
+    a.enable_fusion()
+    a.set_contract([c])
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a.planner = ScriptedPlanner(["observe\n", "click 1 1\n", "done\n"])
+    r = a.handle("导出报表")
+    wired_block = (r.outcome.status == "partial"
+                   and not r.outcome.evidence["contract"]["satisfied"]
+                   and r.outcome.evidence["fusion"]["stats"]["conflict"] >= 1
+                   and a.experience.contract.status()["fusion_conflicts"] >= 1
+                   and isinstance(a.experience.contract.chain[-1].get("fusion"),
+                                  dict))
+    # 主链: 双通道印证才判达成
+    b = _agent()
+    _three_channel_perception(b, ("导出成功",), ("完成", "导出成功"))
+    b.enable_fusion()
+    b.set_contract([Criterion("ocr_contains", "导出成功")])
+    b.planner = ScriptedPlanner(["observe\n", "click 1 1\n", "done\n"])
+    r2 = b.handle("导出报表")
+    wired_ok = (r2.outcome.status == "achieved"
+                and r2.outcome.evidence["contract"]["satisfied"]
+                and b.experience.contract.status()["fusion_corroborated"] >= 1)
+    # 兼容: 不启用融合时同一假阳性场景仍按 v76 行为 (不偷偷改默认)
+    d = _agent()
+    _three_channel_perception(d, ("导出成功",), ("确认", "取消"))
+    d.set_contract([c])
+    d.planner = ScriptedPlanner(["observe\n", "click 1 1\n", "done\n"])
+    r3 = d.handle("导出报表")
+    compat = (r3.outcome.evidence["fusion"] is None
+              and r3.outcome.evidence["contract"]["satisfied"])
+    return {"conflict_blocks_false_positive": conflict,
+            "corroboration_allows_confirm": corroborated,
+            "ax_contains_symmetric": ax_conflict,
+            "command_receipt_not_fused": cmd_silent,
+            "explicit_threshold": single,
+            "digest_stable": digest_ok,
+            "perception_three_channels": tri,
+            "main_chain_blocks": wired_block,
+            "main_chain_confirms": wired_ok,
+            "default_compat": compat,
+            "ok": all((conflict, corroborated, ax_conflict, cmd_silent,
+                       single, digest_ok, tri, wired_block, wired_ok,
+                       compat))}
+
+
+def probe_effort() -> dict[str, Any]:
+    """动作预算: 纯空转触发停止, 有进展记最小充分轨迹, 无契约如实 unknown。"""
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    # 纯空转 (无 EffectVerifier / 无漂移) -> 基于轨迹的停止条件
+    a = _agent()
+    _wire_perception(a, ("就绪",))
+    a.set_contract([Criterion("ocr_contains", "导出成功")])
+    a.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "observe\n", "click 4 4\n",
+         "observe\n", "click 5 5\n", "done\n"])
+    r = a.handle("导出报表")
+    e = r.outcome.evidence["effort"]
+    stop = (e["should_stop"] and e["wasted_ratio"] == 1.0
+            and e["sufficient_trace"] == []
+            and r.outcome.next_best is not None
+            and r.outcome.next_best.source == "effort_ledger"
+            and "停止重试" in r.outcome.next_best.action
+            and e["ok"] and e["records"] >= 4)
+    # 有进展: 记 productive 与"最小充分轨迹", 但不谎称反事实等价
+    b = _agent()
+    _three_channel_perception(b, ("导出成功",), ("完成", "导出成功"))
+    b.set_contract([Criterion("ocr_contains", "导出成功")])
+    b.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    b.handle("导出报表")
+    er = b.experience.effort.report()
+    productive = (er["stats"]["productive"] >= 1
+                  and er["sufficient_trace"]
+                  and "不保证反事实等价" in er["trace_note"])
+    # 无契约时如实 unknown, 不假装知道有没有推进
+    c = _agent()
+    c.handle("往下滚")
+    unknown = (c.experience.effort.stats["unknown"] >= 1
+               and c.experience.effort.stats["actions"] >= 1)
+    # 链篡改判红
+    good = b.experience.effort.export()
+    tampered = [dict(x) for x in good]
+    tampered[-1]["cmd"] = "伪造"
+    tamper_red = not verify_effort(tampered)["ok"]
+    # 漂移根因优先于泛化预算停止 (不盖掉可执行恢复动作)
+    d = _agent()
+    _switching_perception(d)
+    d.set_contract([Criterion("ocr_contains", "导出成功")])
+    d.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "observe\n", "click 4 4\n", "done\n"])
+    r4 = d.handle("导出报表")
+    drift_priority = (r4.outcome.next_best is not None
+                      and r4.outcome.next_best.source == "viewport_drift")
+    # 独立账本: unknown 动作不误算 productive, 篡改判红, 出口完整
+    el = EffortLedger(drought_limit=2)
+    el.note(cmd="click 1 1", ok=True, has_contract=False)
+    el.note(cmd="click 2 2", ok=True, has_contract=True)
+    el.note(cmd="click 3 3", ok=True, has_contract=True)
+    independent = (el.stats["unknown"] == 1 and el.stats["unproductive"] == 2
+                   and el.stats["productive"] == 0
+                   and el.should_stop() and "连续" in el.hint()
+                   and el.verify()["ok"])
+    status_ok = "effort" in a.status()["experience"]
+    return {"trajectory_stop": stop, "productive_trace": productive,
+            "no_contract_unknown": unknown, "chain_tamper_red": tamper_red,
+            "drift_root_cause_priority": drift_priority,
+            "independent_ledger": independent, "status_export": status_ok,
+            "ok": all((stop, productive, unknown, tamper_red,
+                       drift_priority, independent, status_ok))}
+
+
+def probe_handoff() -> dict[str, Any]:
+    """会话移交: 离线逐链复核, no_replay, CLI 可复核, 篡改判红。"""
+    import json as _json
+    import os
+    import subprocess
+    import tempfile
+    a = _agent()
+    _three_channel_perception(a, ("导出成功",), ("完成", "导出成功"))
+    a.enable_fusion()
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    a.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+    a.override("改成点取消")
+    pkg = a.handoff()
+    v = handoff.verify(pkg)
+    built = (v["ok"] and all(v["chains"].values())
+             and v["records"]["contract"] >= 1
+             and v["records"]["timeline"] >= 3
+             and v["records"]["playbook"] >= 1
+             and pkg["schema"] == "tuan-cua-handoff/1")
+    card = handoff.restore_readonly(pkg)
+    readonly = (card["ok"] and card["no_replay"] is True
+                and "不交接" in card["note"]
+                and bool(card["criteria"])
+                and "目标:" in card["card"]
+                and bool(card["prior_goals"]))
+    # 真跑离线 CLI (不依赖进程内状态)
+    fd, path = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        _json.dump(pkg, fh, ensure_ascii=False)
+    try:
+        cp = subprocess.run(
+            [sys.executable, "-m", "tuan_cli.tools.cua.handoff",
+             "--verify", path, "--card"],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=120)
+        cli_ok = cp.returncode == 0 and '"ok": true' in cp.stdout
+        cli_card = "目标:" in cp.stdout and "契约" in cp.stdout
+    finally:
+        os.unlink(path)
+    # 篡改 / 断链 / 伪造非 achieved 条目全判红
+    bad = dict(pkg)
+    bad["goal"] = "伪造目标"
+    tamper_red = not handoff.verify(bad)["ok"]
+    broken = dict(pkg)
+    broken["timeline"] = {"chain": pkg["timeline"]["chain"][:-1], "ok": True}
+    break_red = not handoff.verify(broken)["ok"]
+    forged = dict(pkg)
+    pbc = [dict(x) for x in pkg["playbook"]["chain"]]
+    if pbc:
+        pbc[-1]["status"] = "partial"
+        forged["playbook"] = {"chain": pbc, "ok": True,
+                             "stats": pkg["playbook"]["stats"]}
+        forged_red = not handoff.verify(forged)["ok"]
+    else:
+        forged_red = False
+    # 复核未通过的包, 交接卡必须警告且不改 no_replay
+    warn = ("不要据此接续" in handoff.restore_readonly(bad)["card"]
+            and handoff.restore_readonly(bad)["no_replay"] is True)
+    return {"built_and_verified": built, "readonly_card": readonly,
+            "offline_cli": cli_ok and cli_card, "tamper_red": tamper_red,
+            "chain_break_red": break_red, "non_achieved_red": forged_red,
+            "reject_warns": warn,
+            "ok": all((built, readonly, cli_ok, cli_card, tamper_red,
+                       break_red, forged_red, warn))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -591,38 +814,48 @@ def probe_wiring() -> dict[str, Any]:
         "gate_script": (ROOT / "scripts/check_cua_experience.py").is_file(),
         "tests": all((ROOT / "tests" / n).is_file() for n in (
             "test_cua_v75_experience.py", "test_cua_v76_contract.py",
-            "test_cua_v77_autocontract.py", "test_cua_v78_drift_playbook.py")),
+            "test_cua_v77_autocontract.py", "test_cua_v78_drift_playbook.py",
+            "test_cua_v79_fusion_effort.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "contract_compiler.py", "session_timeline.py")),
         "v78_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "viewport_drift.py", "playbook_memory.py")),
+        "v79_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
+            "evidence_fusion.py", "effort_ledger.py", "handoff.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
                        and "自动编译" in read("scripts/day1_verify.py")
                        and "会话时间线" in read("scripts/day1_verify.py")
                        and "漂移" in read("scripts/day1_verify.py")
-                       and "经验剧本" in read("scripts/day1_verify.py")),
+                       and "经验剧本" in read("scripts/day1_verify.py")
+                       and "印证" in read("scripts/day1_verify.py")
+                       and "移交包" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
                    and "Task Contract" in read("README.md")
                    and "Auto-Compiled Contract" in read("README.md")
-                   and "Viewport Drift" in read("README.md")),
+                   and "Viewport Drift" in read("README.md")
+                   and "Evidence Fusion" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
                       and "任务契约" in read("README_zh-CN.md")
                       and "契约自动编译" in read("README_zh-CN.md")
-                      and "界面漂移" in read("README_zh-CN.md")),
+                      and "界面漂移" in read("README_zh-CN.md")
+                      and "证据融合" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
                       and "v76" in read("CHANGELOG.md")
                       and "v77" in read("CHANGELOG.md")
-                      and "v78" in read("CHANGELOG.md")),
+                      and "v78" in read("CHANGELOG.md")
+                      and "v79" in read("CHANGELOG.md")),
         "contract_docs": ("任务契约" in read("docs/cua-experience.md")
                           and "自动编译" in read("docs/cua-experience.md")
                           and "会话级体验时间线" in read("docs/cua-experience.md")
                           and "界面漂移守卫" in read("docs/cua-experience.md")
-                          and "可迁移经验剧本" in read("docs/cua-experience.md")),
+                          and "可迁移经验剧本" in read("docs/cua-experience.md")
+                          and "跨通道证据融合" in read("docs/cua-experience.md")
+                          and "会话移交包" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -639,7 +872,8 @@ def main(argv: list[str] | None = None) -> int:
          "contract": probe_contract(), "adoption": probe_adoption(),
          "compilation": probe_compilation(), "timeline": probe_timeline(),
          "drift": probe_drift(), "playbook": probe_playbook(),
-         "wiring": probe_wiring()}
+         "fusion": probe_fusion(), "effort": probe_effort(),
+         "handoff": probe_handoff(), "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

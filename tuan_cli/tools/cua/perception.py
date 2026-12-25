@@ -71,7 +71,23 @@ class Perception:
         ax = self.ax_provider() if self.ax_provider else []
         if ax:
             self.stats["structured"] += 1
-            obs = Observation(None, ax_tree=ax, reason=reason or "ax_tree")
+            # v79: 结构化优先不再"独占"观测 —— 若同时具备帧采集与 OCR
+            # 后端, 补采一次帧与文本, 让 ax/ocr/frame 三通道可交叉印证
+            # (evidence_fusion 的前提)。补采失败不改变原有结构化结果,
+            # 也不触碰帧差门控状态 (_last_digest 只由帧路径维护)。
+            frame = None
+            ocr: list[dict] = []
+            if self.capture and self.ocr_provider:
+                try:
+                    frame = self._downscale(self.capture())
+                    frame.digest = self.digest_of(frame)
+                    self.stats["captured"] += 1
+                    ocr = self.ocr_provider(frame) or []
+                    self.stats["sent"] += 1
+                except Exception:  # noqa: BLE001 - 补采失败不影响结构化路径
+                    frame, ocr = None, []
+            obs = Observation(frame, ax_tree=ax, ocr=ocr,
+                              reason=reason or "ax_tree")
             self.states.append(obs)
             return obs
         if not self.capture:

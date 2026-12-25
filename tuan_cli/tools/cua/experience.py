@@ -48,6 +48,8 @@ from typing import Any
 
 from . import diag
 from .contract_compiler import ContractCompiler
+from .effort_ledger import EffortLedger
+from .evidence_fusion import EvidenceFusion
 from .playbook_memory import PlaybookMemory
 from .session_timeline import SessionTimeline
 from .task_contract import Criterion, ProgressLedger
@@ -153,6 +155,10 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
     "ambiguous": (
         "config", "接入真实帧源或切换非 dry-run 后端后重跑",
         "无真实帧可比对，效果不可判定，不谎称成功", True, "action_effect"),
+    "budget_stop": (
+        "human", "连续多个动作未推进任何契约条件：停止重试同一路径，"
+        "重取屏 / 核对坐标与权限 / 确认是否切错界面后再决定",
+        "基于轨迹的停止条件，不是文案升级", True, "effort_ledger"),
     "context_switch": (
         "command", "observe",
         "界面疑似已切换：先回到目标应用/窗口，再强制重取屏；切走期间的观测"
@@ -214,6 +220,9 @@ class ExperienceLoop:
         # v78: 界面漂移守卫 + 可迁移经验剧本 (只读先验)
         self.drift = DriftGuard()
         self.playbook = PlaybookMemory()
+        # v79: 跨通道融合 / 动作预算归因 / 会话移交 (均可选、只读)
+        self.fusion: EvidenceFusion | None = None
+        self.effort = EffortLedger()
         self._last_advice: NextBestAction | None = None
         self._prev_status: str = ""
         self._repeat_count: int = 0
@@ -225,6 +234,7 @@ class ExperienceLoop:
         self.timeline.bus = self.timeline.bus or getattr(agent, "bus", None)
         self.drift.bus = self.drift.bus or getattr(agent, "bus", None)
         self.playbook.bus = self.playbook.bus or getattr(agent, "bus", None)
+        self.effort.bus = self.effort.bus or getattr(agent, "bus", None)
         # v76 真接线: runtime 每次 post_action_verify 后都会调
         # effect_hooks 里的 (cmd, obs)。这样契约消费的是**真实观测**,
         # 不是另造一次 observe, 也不改命令轨迹。
@@ -245,7 +255,22 @@ class ExperienceLoop:
         self.contract = ProgressLedger(criteria, stall_after=stall_after,
                                        bus=getattr(self.agent, "bus", None))
         self.contract.bus = self.contract.bus or getattr(self.agent, "bus", None)
+        self.contract.fusion = self.fusion
         return self.contract
+
+    def enable_fusion(self, *, min_corroboration: int = 2) -> EvidenceFusion:
+        """v79: 启用跨通道印证门控; 未调用时单通道判据行为逐字不变。"""
+        self.fusion = EvidenceFusion(min_corroboration=min_corroboration)
+        if self.contract is not None:
+            self.contract.fusion = self.fusion
+        self.timeline.note(kind="fusion", goal="", status="enabled",
+                           summary="min_corroboration=%d" % min_corroboration)
+        return self.fusion
+
+    def handoff(self) -> dict[str, Any]:
+        """v79: 生成可离线复核的只读会话移交包 (不重放任何命令)。"""
+        from .handoff import build
+        return build(self)
 
     def compile_and_set(self, goal: str) -> dict[str, Any]:
         """v77: 从自然语言编译完成条件; unknown 时**不**设契约, 如实记录。
@@ -311,13 +336,37 @@ class ExperienceLoop:
                                contract={"status": dv.status,
                                          "reason": dv.reason,
                                          "hint": "回到目标界面后重取屏"})
-        if self.contract is None:
-            return
-        try:
-            self.contract.note(eff_obs, cmd_line=line, executed=executed,
-                               gated=gated, suspect=dv.suspect)
-        except Exception as ex:  # noqa: BLE001 - 诊断层不得影响主链路
-            diag.record("experience.on_effect", ex)
+        fv: dict[str, Any] = {}
+        if self.fusion is not None and self.contract is not None:
+            try:
+                fv = self.fusion.assess_all(self.contract.criteria, eff_obs)
+            except Exception as ex:  # noqa: BLE001 - 诊断层不得影响主链路
+                diag.record("experience.fusion", ex)
+                fv = {}
+        before = len(self.contract.chain) if self.contract is not None else 0
+        if self.contract is not None:
+            try:
+                self.contract.note(eff_obs, cmd_line=line, executed=executed,
+                                   gated=gated, suspect=dv.suspect,
+                                   fusion_verdicts=fv)
+            except Exception as ex:  # noqa: BLE001 - 诊断层不得影响主链路
+                diag.record("experience.on_effect", ex)
+        # v79: 每个真实动作记一次努力归因; transitions 取自本次契约链记录
+        tr: dict[str, str] = {}
+        fusion_label = ""
+        if self.contract is not None and len(self.contract.chain) > before:
+            tr = dict(self.contract.chain[-1].get("transitions") or {})
+            fv_raw = self.contract.chain[-1].get("fusion") or {}
+            if isinstance(fv_raw, dict):
+                fusion_label = ",".join(
+                    "%s=%s" % (k, x.get("verdict"))
+                    for k, x in sorted(fv_raw.items()) if isinstance(x, dict))
+        cs = self.contract.status() if self.contract is not None else None
+        self.effort.note(cmd=line, ok=executed, skipped=not executed,
+                         transitions=tr,
+                         has_contract=self.contract is not None,
+                         contract_satisfied=bool(cs and cs["satisfied"]),
+                         fusion=fusion_label, drift=dv.status)
 
     # ------------------------------------------------------------ 证据采集
     def _effect(self) -> dict[str, Any]:
@@ -399,6 +448,8 @@ class ExperienceLoop:
         contract_state = contract.status() if contract is not None else None
         prior = self.playbook.lookup(str(goal or ""))
         contract_hint = contract.next_hint() if contract is not None else ""
+        effort = self.effort.report(
+            contract_satisfied=bool(contract_state and contract_state["satisfied"]))
         o.evidence = {
             "path": getattr(rep, "path", ""), "reason": reason,
             "compilation": (self.compilations[-1]
@@ -407,6 +458,8 @@ class ExperienceLoop:
                       "suspect": self.drift.suspect,
                       "stats": dict(self.drift.stats)},
             "playbook_prior": prior,
+            "fusion": self.fusion.report() if self.fusion is not None else None,
+            "effort": effort,
             "skipped": skipped, "modes": modes,
             "commands": commands, "executed": executed, "denied": denied,
             "cancelled": cancelled,
@@ -457,6 +510,15 @@ class ExperienceLoop:
             o.evidence["block_reason"] = dr
             o.next_best = playbook(dr, alternative=self._alternative(last_cmd),
                                    source="safety_gate")
+        elif (effort["should_stop"] and not self.drift.suspect
+              and streak < self.stall_after
+              and (contract_state is None or not contract_state["satisfied"])):
+            # v79: 基于轨迹的停止条件。有更具体根因 (界面漂移 / 效果验证器
+            # 已判卡住) 时让位给它们, 只在"纯空转、无更具体解释"时兜底,
+            # 免得泛化建议盖掉可执行的根因恢复动作。
+            o.status = PARTIAL
+            o.confidence = "high"
+            o.next_best = playbook("budget_stop", source="effort_ledger")
         elif self.drift.suspect and (contract_state is None
                                      or not contract_state["satisfied"]):
             # v78: 界面已切走时, 不把本轮命令流当作目标推进; 给"回目标界面"建议
@@ -698,5 +760,8 @@ class ExperienceLoop:
                 "timeline": self.timeline.report(),
                 "drift": self.drift.report(),
                 "playbook": self.playbook.report(),
+                "fusion": (self.fusion.report()
+                           if self.fusion is not None else None),
+                "effort": self.effort.report(),
                 "adoptions": [dict(x) for x in self.adoptions[-5:]],
                 "recent": [o.to_dict() for o in self.outcomes[-5:]]}

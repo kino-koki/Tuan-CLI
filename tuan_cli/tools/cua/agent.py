@@ -182,6 +182,19 @@ class CuaAgent:
         """v77: 只编译不执行, 返回可复核的 Compilation.to_dict() (含 applied)。"""
         return self.experience.compile_and_set(goal)
 
+    def enable_fusion(self, *, min_corroboration: int = 2) -> dict:
+        """v79: 启用跨通道印证门控 (OCR/控件树/帧互相印证才许证实契约)。"""
+        return self.experience.enable_fusion(
+            min_corroboration=min_corroboration).report()
+
+    def handoff(self) -> dict:
+        """v79: 只读会话移交包; 可离线复核, 绝不重放任何命令。"""
+        return self.experience.handoff()
+
+    def effort(self) -> dict:
+        """v79: 动作预算与徒劳归因 (只读)。"""
+        return self.experience.effort.report()
+
     def confirm_viewport(self) -> dict:
         """v78: 显式确认已回到目标界面并重置漂移基线 (不重放、不放宽契约)。
 

@@ -303,3 +303,91 @@ a.confirm_viewport()                            # 显式重置漂移基线
 `day1_verify` experience 组新增两项。CI workflow 与权威补丁无需改动。
 两层都只观测/判定/建议, 不改命令轨迹与闸门; 云端 final workflow 仍受
 `workflow` scope 限制待落地。
+
+## v79 后续: 跨通道证据融合、动作预算与会话移交包
+
+> 别把"看起来像"当成"真的成了 / 该继续干"。
+
+### 跨通道证据融合 (Evidence Fusion)
+
+单通道判据是真实假阳性缺口: OCR 读到"导出成功"、控件树却仍是
+"确认/取消"对话框时, 以前照样判"已由屏幕证据证实"。
+`tuan_cli/tools/cua/evidence_fusion.py` 把观测拆成
+`ax / ocr / frame` 三通道, 对每条 `Criterion` 投
+`supports / contradicts / silent`:
+
+| 判据 | ax | ocr | frame |
+|---|---|---|---|
+| `ocr_contains` | 同名文本印证 / 未完成态控件冲突 | 命中即 supports / 有内容未命中 contradicts | silent (帧不承载文本语义) |
+| `ax_contains` | 主通道 | 同名印证 / "处理中·失败"冲突 | silent |
+| `ax_count_min` | 计数达标 | 有文本佐证可观测 | 有真实帧佐证 |
+| `command_executed` | silent | silent | silent (不走屏幕融合) |
+| `frame_changed` | silent | silent | 有帧哈希 |
+
+只有 `supports ≥ min_corroboration`（默认 2）且零 `contradicts` 才
+`allow_confirm=True`；否则 `conflict / single_channel / frame_only /
+no_signal`，裁决与 `reasons` 全可复核。
+
+**顺带修掉的感知层根因**: `Perception.observe` 的"结构化优先"原先在
+`ax` 非空时直接返回 `Observation(None, ax_tree=ax)`，使 ax 与 ocr
+**永远互斥**，三通道印证在物理上不可能。现在结构化路径在同时具备帧
+采集与 OCR 后端时补采一次帧与文本；补采失败不改变原结构化结果，
+也不触碰帧差门控状态 `_last_digest`（仍只由帧路径维护）。
+
+```python
+a.enable_fusion(min_corroboration=2)   # 可选; 不调用时行为逐字不变
+a.set_contract([Criterion("ocr_contains", "导出成功")])
+```
+
+结果卡 `evidence["fusion"]`、契约链 `fusion` 字段、`status()["experience"]
+["fusion"]` 是统一出口；`verdicts_digest` 给顺序无关的可复核摘要。
+
+### 动作预算与徒劳归因 (Effort Ledger)
+
+`tuan_cli/tools/cua/effort_ledger.py` 对每个真实动作记
+`cmd/ok/skipped/transitions/fusion/drift`：
+
+- `productive` 只在**该动作对应的契约链记录**确有 `confirmed` 转移时
+  为 True；没设契约如实 `unknown`，不猜。
+- `drought / longest_drought / wasted_ratio` 全部由记录重算；连续 ≥
+  `drought_limit` 且契约未满足 → `should_stop=True`，给
+  `budget_stop` human 级停止理由（**基于轨迹，不是文案升级**）。
+  有更具体根因（界面漂移 / 效果验证器已判卡住）时**让位**给它们，
+  免得泛化建议盖掉可执行的恢复动作。
+- "最小充分轨迹"只列发生过推进的动作，明说**不保证反事实等价**、
+  不自动重放 —— 去掉某动作是否仍能达成，本层不证明。
+- sha256 链可离线复核；出口 `Outcome.evidence["effort"]` /
+  `CuaAgent.effort()` / `status()`。
+
+### 会话移交包 (Session Handoff)
+
+`tuan_cli/tools/cua/handoff.py` 把前面每一层收进一个可交接的边界：
+契约定义、编译线索、各条证据链、漂移基线、经验先验、检查点、
+采纳记录、结果卡状态 → 单个 JSON 可序列化包 + `content_hash`。
+
+- `verify(pkg)` **离线逐链重算**（复用各模块自己的复核器）并重算包
+  摘要；篡改 / 断链 / 乱序 / 伪造 achieved / 把随包 `ok` 直接改 True
+  全判红。随包 `verify.chains` 只是快照，不信任。
+- `restore_readonly(pkg)` 出人可读交接卡，`no_replay=True` 永远成立：
+  **只交接"知道什么", 绝不交接"再做一遍"**；接续需重新取屏与自己的
+  证据链。复核未通过的包会在卡上明确警告。
+- `python -m tuan_cli.tools.cua.handoff --verify FILE [--card]` 可脱离
+  运行时状态复核。
+- 不存像素 / 令牌 / 凭据；dry-run 的 `skipped_modes` 如实随先验带上，
+  不被包装成真实执行保证。
+
+```python
+pkg = a.handoff()                  # 只读, 不重放
+from tuan_cli.tools.cua import handoff
+print(handoff.verify(pkg))
+print(handoff.restore_readonly(pkg)["card"])
+```
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **14 组**（fusion / effort / handoff
+真跑 A/B + 变异探针；handoff 还实跑离线 CLI 子进程），
+`tests/test_cua_v79_fusion_effort.py` 回归，`day1_verify` experience
+组新增三项。CI workflow 与权威补丁无需改动。三层都只观测/判定/建议，
+不改命令轨迹与闸门；融合不是语义理解，努力账本不证明反事实，
+移交包只读不重放；云端 final workflow 仍受 `workflow` scope 限制待落地。

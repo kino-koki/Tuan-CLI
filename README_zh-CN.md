@@ -636,3 +636,30 @@ CUA 最隐蔽的失败是切错窗口后继续点, 甚至把**别处界面的文
 测试与 day1 新两项验证; CI workflow 与权威补丁无需改动。边界: 两层都只
 观测/判定/建议, 不改轨迹与闸门; final workflow 仍受 `workflow` scope
 限制待落地。
+
+**v79: 证据融合 + 动作预算 + 会话移交 —— 别把"看起来像"当成"真的成了"。**
+单通道判据是真实假阳性缺口: OCR 读到"导出成功"而控件树仍是"确认/取消"
+对话框, 以前照样算"已由屏幕证据证实"。`tuan_cli/tools/cua/evidence_fusion.py`
+把观测拆成 `ax / ocr / frame` 三通道, 每条判据投
+`supports / contradicts / silent`; 只有印证通道数 ≥ `min_corroboration`
+且零冲突才许 confirmed。命令回执类不走屏幕融合, 帧哈希不投票文本语义。
+启用时还暴露并修掉一个感知层缺陷: `Perception.observe` 的"结构化优先"
+在 ax 非空时直接返回 `Observation(None, ax_tree=ax)`, 导致 ax 与 ocr
+**永远互斥**, 三通道根本无法交叉印证; 现在在同时具备帧采集与 OCR 后端时
+补采一次帧与文本, 不触碰帧差门控状态。第二个方向
+`effort_ledger.py` 对每个真实动作归因: `productive` 只在该动作对应的
+契约链记录确有 `confirmed` 转移时为 True, 没设契约如实 `unknown`;
+重算 drought / `wasted_ratio` / `longest_drought` 与基于轨迹的
+`should_stop`, 有更具体根因 (界面漂移 / 效果验证器卡住) 时让位;
+"最小充分轨迹"只列发生过推进的动作, 明说**不保证反事实等价、不重放**。
+第三个方向 `handoff.py` 把契约定义、编译线索、各条证据链、漂移基线、
+经验先验、检查点、采纳记录收成单个 JSON 包并 `content_hash` 封存:
+`verify(pkg)` 离线逐链重算 (篡改 / 断链 / 乱序 / 伪造 achieved /
+把随包 ok 改 True 全判红), `restore_readonly` 出交接卡且
+`no_replay=True` 永远成立, `python -m tuan_cli.tools.cua.handoff
+--verify FILE [--card]` 可脱离运行时复核。不存像素/令牌/凭据,
+dry-run 的 `skipped_modes` 如实随先验带上。由门禁新增三组真跑 A/B +
+变异探针 (共 14 组, handoff 还实跑离线 CLI 子进程)、新回归测试与 day1
+新三项验证; CI workflow 与权威补丁无需改动。边界: 三层都只观测/判定/
+建议; 融合不是语义理解; 努力账本不证明反事实; 移交包只读不重放;
+final workflow 仍受 `workflow` scope 限制待落地。
