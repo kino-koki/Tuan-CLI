@@ -312,3 +312,79 @@ class TestUiReachability:
         assert root and dark
         assert _sha(root.group(0)) == _ROOT_SHA
         assert _sha(dark.group(0)) == _DARK_SHA
+
+
+class TestUiOverlayReachability:
+    """UI-audit 4: 浮层高度上限 / 层级真源 / aria-hidden / 角色 / 版本号。"""
+
+    def test_slash_bounded_and_scrollable(self):
+        css = _css()
+        assert "#slash{max-height:min(52vh,420px);overflow-y:auto" in css
+        assert "overscroll-behavior:contain" in css
+        assert "#slash .sl-head{position:sticky" in css
+
+    def test_view_menu_and_palette_bounded(self):
+        css = _css()
+        assert ".view-menu{max-height:min(72vh,460px)" in css
+        assert ".palette{max-height:min(80vh,520px);display:flex" in css
+        assert ".palette .pl-list{min-height:0;flex:1}" in css
+
+    def test_overlay_z_index_order(self):
+        css = _css()
+        for token in ("#hk{z-index:9800}", "#viewMenu{z-index:9760}",
+                      "#palette{z-index:9750}", "#dtabMenu{z-index:9550}",
+                      "#tuanCuaFab{z-index:9200}"):
+            assert token in css, token
+
+    def test_hidden_overlays_out_of_accessibility_tree(self):
+        css, js = _css(), _js()
+        assert ".palette,.view-menu,.hk{visibility:hidden}" in css
+        assert "body.palette-open .palette,body.view-open .view-menu,body.hk-open .hk{visibility:visible}" in css
+        assert "function syncHidden()" in js
+        assert "setHidden($('#palette'),!b.classList.contains('palette-open'))" in js
+        assert "setHidden(m,!open)" in js
+
+    def test_modal_exclusivity(self):
+        js = _js()
+        assert "function enforceExclusive()" in js
+        assert "function closeMore()" in js
+        assert "b.classList.contains('hk-open')" in js
+        assert "m.classList.remove('open')" in js
+
+    def test_hk_and_view_menu_roles(self):
+        js = _js()
+        assert "'role','dialog'" in js and "'aria-modal','true'" in js
+        assert "'aria-label','快捷键帮助'" in js
+        assert "'role','menu'" in js and "'role','menuitem'" in js
+
+    def test_aria_hidden_observer_is_loop_safe(self):
+        js = _js()
+        assert "var locked=false;" in js
+        assert "finally{locked=false}" in js
+
+    def test_secondary_labels_raised(self):
+        css = _css()
+        assert ".sl-head,.vm-label,.hb-t{font-size:11px;color:var(--ink-2)}" in css
+
+    def test_version_label_aligned(self):
+        assert '<span class="brand-ver">v0.5.6</span>' in H
+        assert '<span class="brand-ver">v0.5.5</span>' not in H
+
+    def test_benchmark_result_takeover_exists(self):
+        """清单 43 的结果承接区: 点击后显示如实降级文案。"""
+        assert 'id="benchResult"' in H
+        assert "运行 tuan safe bench 可在本地复现" in H
+
+    def test_no_state_source_duplication(self):
+        """UI4 只读 body class / 既有 DOM, 不新建 ST 之类状态对象。"""
+        js = _js()
+        tail = js[js.find("UI-audit 4"):]
+        assert "var ST=" not in tail
+        assert "window.UI4" not in tail
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA

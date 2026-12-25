@@ -80,12 +80,28 @@
 
 **验证**：契约测试 **50 passed**（前两轮 38 + 本轮 12）；UI3 交互复验 22 项全通过、0 `pageerror`；首轮 21 项 + 完善轮 18 项复验零回归；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。核实「撤销不了什么」在滚动到底后与后台胶囊不重叠（`bottom=819.8 < fab.top=838`），非遮挡缺陷。
 
-## 九、如实保留的边界
+## 九、浮层可达性轮（UI-audit 4）
+
+把审计面从「改动栏浮层」扩到**全部浮层**（会话搜索、视图菜单、快捷键帮助、斜杠命令、状态明细），用无头 Chrome 逐档量几何、层级与可访问性树，确认 **13 个问题**：
+
+**P0 斜杠命令面板永远看不全**：23 项、881px 高、`overflow:hidden`、无 `max-height`，`bottom:calc(100% + 8px)` 上浮后 1440×900 下 `top=-132`（顶部 3 项被切，第一可见项是 `/plan`），390×780 下 `top=-272` 更严重。已加 `max-height:min(52vh,420px)` + 滚动 + sticky 表头，三档视口实测 `inView=true`、`hidden=0`、可滚动。
+
+**P0 层级倒挂**：`#dtabMenu`(9600) 与后台胶囊(9200) 反盖在 `.hk`(52) / `#viewMenu`(31) / `#palette`(30) 之上；实测先开更多菜单再按 `?`，菜单仍 `display:grid` 且盖在快捷键遮罩上。已建单一层级真源：`hk 9800 > viewMenu 9760 > palette 9750 > dtabMenu 9550 > fab 9200`，并在打开任一模态时收起不该并存的浮层。
+
+**P0 隐藏浮层仍在可访问性树里**：三个 `opacity:0;pointer-events:none` 浮层（含 `aria-modal="true"` 的会话搜索）都缺 `aria-hidden` / `visibility`，屏幕阅读器会读到未打开的内容。已补 `visibility:hidden` + 由 body class 单向推导的 `aria-hidden` 同步。
+
+**P1**：420 矮视口下 `#viewMenu` 452px(`bottom=504`) 与填充后的 `#palette` 429px(`bottom=472`) 溢出视口，已加高度上限与滚动；`.hk` 缺 `role=dialog`/`aria-modal`/标签、`#viewMenu` 缺 `role=menu` 与 6 个 `menuitem`；`.hb-t`/`.vm-label`/`.sl-head` 10.5px 过小（深色下 `.hb-t` 对比度仅 4.62）统一提到 11px 并换 `--ink-2`；左上 `v0.5.5` 与 README / `pyproject.toml` 的 `0.5.6` 漂移，改为 `v0.5.6`。
+
+**如实撤回**：状态明细 139 字符 / 84px 实测 `scrollHeight==clientHeight`，`#scList` 已有 168px 上限与滚动，不是缺陷；基准按钮已有 `#benchResult` 承接（如实写「离线预览无实测数据，运行 `tuan safe bench` 可在本地复现」），清单 43 已闭合；palette 连续 6 次 Tab 未逃逸出模态，焦点管理已足够；后台胶囊与右栏文本几何上无重叠（`.dock-scroll` 底部留白生效），截图里的"嵌字"是相邻行视觉错觉。
+
+**验证**：契约测试 **62 passed**（前三轮 50 + 本轮 12）；UI4 交互复验 24 项全通过、0 `pageerror`；前三轮复验零回归；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。**设计令牌仍零改动**。
+
+## 十、如实保留的边界
 
 - 变更摘要采用「明确标注」方案，**未接入真实逐行 diff 数据**；逐文件回滚、真实 Git 分支/dirty 读取、真实效应清单未接后端。
 - 后台进度依赖 CUA 状态里的 `step/total/progress` 字段，离线预览只显示状态文本。
 - 点阵 TUAN 粒子字标是既有设计语言（v18「只有粒子」），仅压缩空态高度，未移除。
 - 「运行本地安全基准」承接区是提示 + 聚焦，无实测数据；离线预览不写账本。
 - 响应式补齐 1100/900/640/420 四档阶梯并实测五档视口无横向溢出；仍非移动端专用页（竖屏另有 `tuan webphone`）。
-- 左上 `TUAN v0.5.5` 与 README 的 v0.5.6 口径不一致，属既有产品文案，未在本轮「布局/样式微调」范围内改动，仅记录。
+- 左上版本号已在本轮对齐为 `v0.5.6`。
 - 设计令牌零改动：修复前后 `:root` 与 `dark` 块 SHA 一致（见契约测试常量）。
