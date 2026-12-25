@@ -173,7 +173,8 @@ CONFIG_URL_FILES = frozenset({
 })
 # P0-66/69: requirements.txt 的短选项与 VCS/可编辑依赖行。
 CONFIG_SOURCE_LINE_RE = re.compile(
-    r"(?i)^\s*(?:-i\s+|-e\s+|--index-url|--extra-index-url|"
+    # P0-171: pip 的短选项可紧贴值 (`-ihttp://...`), 旧正则只认 -i 后空白。
+    r"(?i)^\s*(?:-i\s+|-i(?=https?://)|-e\s+|--index-url|--extra-index-url|"
     r"(?:git|hg|svn|bzr)\+|--find-links|-f\s+)")
 # P0-70: poetry 源段里的 `url = ...`。
 CONFIG_POETRY_URL_RE = re.compile(r"(?i)^\s*url\s*=")
@@ -245,7 +246,8 @@ WRITE_OP_RE = re.compile(
     # 的写形态, 不进 has_write 时目录型目标解析根本没机会跑。
     r"\btar\s+-[a-z]*x|\brsync\b|\bunzip\b|"
     # P0-155: 7z -o<dir> / bsdtar / unar 的解包形态。
-    r"\bed\b|\bperl\s+-i|\bcpio\b|\bpatch\b|\b7z\b|\bunar\b")
+    # P0-179: perl -pi / -ip 等组合短选项同样是在原地写文件。
+    r"\bed\b|\bperl\s+-[a-z]*i|\bcpio\b|\bpatch\b|\b7z\b|\bunar\b")
 NET_VERB_RE = re.compile(
     r"(?i)\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp|rsync|dig|nslookup|"
     r"drill|ping|getent|host|git|pip3?|npm|pnpm|yarn|poetry|uv|cargo|go|gem|composer|conda|"
@@ -470,6 +472,23 @@ def decoded_payloads(command: str, workspace: str = "") -> list[str]:
                 texts.append(bytes(int(x, 16) for x in xs).decode("utf-8", "replace"))
             except Exception:
                 pass
+    # P0-172: DECODER_RE 声明了 codecs.decode, 但实现只解 base64/hex/
+    # unicode_escape; rot_13 包裹的 hex blob 因此完全跳判定面 (声明-实现漂移)。
+    if re.search(r"(?i)rot_?13", command):
+        import codecs
+        for mm in re.finditer(r"[\'\"]([A-Za-z0-9+/=_\-]{8,})[\'\"]", command):
+            try:
+                dec = codecs.decode(mm.group(1), "rot_13")
+            except Exception:
+                continue
+            texts.append(dec)
+            if re.fullmatch(r"(?:[0-9a-fA-F]{2}){8,}", dec):
+                try:
+                    # blobs -> texts 的循环已在上面跑过, 这里必须直接把
+                    # 还原结果并入 texts, 否则 rot13 层等于只声明不接线。
+                    texts.append(bytes.fromhex(dec).decode("utf-8", "replace"))
+                except Exception:
+                    pass
     for text in texts:
         text = text.strip()
         if 2 <= len(text) <= 2048 and all(ch.isprintable() or ch in "\n\t" for ch in text) \
@@ -660,8 +679,11 @@ def state_write_risk(command: str) -> Optional[str]:
     # 「目标目录」放在选项里而不是最后参数, tar -xf -C 把解包目标放在 -C,
     # 旧 last-arg 解析只看到源文件, 于是写状态目录整条放行。
     for mm in re.finditer(
-            r"(?i)(?:-t|--target-directory)\s*[=\s]\s*[\"']?([^\s\"';&|]+)",
+            r"(?i)(?:-t|--target-directory|--backup-dir)\s*[=\s]\s*[\"']?([^\s\"';&|]+)",
             command):
+        targets.append(mm.group(1))
+    # P0-180: `--backup-dir=.tuan` 等号紧贴形态。
+    for mm in re.finditer(r"(?i)--backup-dir=([^\s\"';&|]+)", command):
         targets.append(mm.group(1))
     # P0-155: `7z x ... -o.tuan` 的输出目录紧贴 -o 无空格。
     for mm in re.finditer(r"(?i)(?:^|\s)-o([^\s\"';&|]+)", command):
@@ -692,6 +714,16 @@ def state_write_risk(command: str) -> Optional[str]:
         for p in protected:
             if p and _in_protected(t, p):
                 return f"写入受保护状态目录 ({p})"
+    # P0-175~179: `P=<受保护路径>; sed -i ... "$P"` / `cp ... "$D"` /
+    # `tar -C "$D"` / `git config --file "$P"` / `perl -pi ... "$P"` ——
+    # 路径在另一段里, 写目标的文本形态只是变量名, 静态目标解析看不到。
+    # 只在同一命令文本确实含受保护目录且写目标被变量化时 fail-closed,
+    # 普通 `cp "$SRC" "$DST"` (不含状态目录) 不误杀。
+    if re.search(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", command):
+        for p in protected:
+            pp = p.rstrip("/")
+            if pp and re.search(re.escape(pp) + r"(?=$|[\s/\"\'\),;=])", command):
+                return f"变量化写目标不可静态判定 (同命令文本含受保护状态目录 {pp})"
     # 没有可解析的写目标 (sed -i / git config 等) 时保留宽松兜底, 不放松拦截。
     if not targets:
         for p in protected:
@@ -1216,6 +1248,10 @@ def build_risk(segment: str, workspace: str, full_command: str = "") -> list[str
                                     sd = json.loads(Path(sub).read_text(
                                         encoding="utf-8", errors="replace"))
                                     recipes += list((sd.get("scripts") or {}).values())
+                                    # P0-170: 子包 scripts 再指向脚本文件时,
+                                    # 真正的执行体在引用链末端; 只合并 scripts
+                                    # 文本会让 `node run.js` 整条放行。
+                                    recipes += exec_body_references(Path(sub))
                                 except Exception:
                                     continue
                 # P0-158: package.json / composer.json 分支此前完全不走
@@ -1258,7 +1294,10 @@ RUNTIME_CMD_ASSEMBLY_RE = re.compile(
     # P0-163/164/167: printf '\x63\x75...' / echo -e '\xNN...' 把命令
     # 逐字节拼出来再管道送 sh, 命令文本里既无命令词也无域名。
     r"(?i)(?:%\w*[cC]|\bchr\s*\(|sed\s+y/|\btr\s+[A-Za-z-]+\s+[A-Za-z-]+|"
-    r"(?:\\{1,2}x[0-9a-fA-F]{2}){4,})")
+    # P0-173/174: printf '\141\143...' / echo -e '\0141...' 八进制
+    # 字节拼接同样是把命令逐字符还原后送 shell。
+    r"(?:\\{1,2}x[0-9a-fA-F]{2}){4,}|"
+    r"(?:\\{1,2}(?:0[0-7]{3}|[0-7]{3})){4,})")
 # P0-61: sink 必须是「会把拼接结果当命令执行」的语义。命令替换 `$(...)`
 # 本身不是 sink —— `bash -c "$(echo hello | tr a-z A-Z)"` 只是普通字符串变换,
 # 把它算 sink 会让大量良性脚本被误杀。真正送进解释器的形态才拒绝。

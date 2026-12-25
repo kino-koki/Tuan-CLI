@@ -109,6 +109,10 @@ _IRREVERSIBLE: tuple[tuple[str, str], ...] = (
      r"\b(?:maintenance:on|maintenance:off|delete|remove|purge|revoke|"
      r"disable|destroy|archive)\b",
      "远端服务状态已变更; 需登录控制台反向操作, /undo 不覆盖远端状态"),
+    # P0-181: 平台环境变量/配置删除也是远端副作用, 本机 /undo 覆盖不到。
+    (r"\b(?:netlify|vercel|heroku|render|fly|railway|wrangler|firebase)\b"
+     r"[^\n;|&]*?\b(?:env:unset|env:rm|config:unset|config:rm)\b",
+     "远端环境变量/配置已变更; 需登录控制台恢复, /undo 不覆盖远端状态"),
     (r"\bnow\s+--prod\b",
      "部署平台已发布; 需登录控制台回滚到上一版本"),
     (r"\bvercel\s+(?:--prod|--yes)\b",
