@@ -178,17 +178,23 @@ def segments(command: str) -> list[str]:
 
 
 _VAR_EXPAND_RE = re.compile(
-    r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+    r"\$\{[!#]?([A-Za-z_][A-Za-z0-9_]*)([^}]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
 
 
 def _expand_vars(text: str, variables: dict[str, str]) -> str:
-    """展开 $V / ${V} / ${V:-default}; 未知变量保留字面量 (只收紧判定)。"""
+    """展开 shell 参数展开的全形态: $V / ${V} / ${V:-d} / ${V:=d} /
+    ${V:0:20} / ${#V} / ${!V} / ${V}${W}。
+
+    修饰符统一忽略, 只取变量名查表; 未知 ${...} 按 shell 语义展开为空串
+    (有 :- 默认值则用默认值)。原段始终作为独立候选参与判据, 故只收紧。
+    """
     def _sub(mm):
         name = mm.group(1) or mm.group(3)
         if name in variables:
             return variables[name]
-        if mm.group(1) and mm.group(2) is not None:
-            return mm.group(2)
+        if mm.group(1) is not None:
+            d = re.search(r":-([^}]*)", mm.group(2) or "")
+            return d.group(1) if d else ""
         return mm.group(0)
     return _VAR_EXPAND_RE.sub(_sub, text)
 
@@ -409,8 +415,25 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                     # (含子目录) 都可能被 Makefile include 引用, 不能只认标准
                     # 文件名或只看一层。限深度/数量/大小, 避免目录过大拖慢判定。
                     try:
-                        for q in sorted(d.rglob("*"))[:400]:
-                            if len(q.relative_to(d).parts) > 3:
+                        # 显式包含目录内的候选执行体不做固定小数量截断
+                        # (攻击者用大量无害文件把恶意 .mk 挤出前 400 项即可绕过);
+                        # 改用深度/总量双上限, 并按可疑文件名优先排序。
+                        cands = []
+                        for q in d.rglob("*"):
+                            try:
+                                if len(q.relative_to(d).parts) > 6:
+                                    continue
+                                if q.is_file() and not q.is_symlink():
+                                    cands.append(q)
+                            except OSError:
+                                continue
+                            if len(cands) > 6000:
+                                break
+                        cands.sort(key=lambda q: (
+                            0 if (q.suffix == ".mk" or q.name in ("Makefile", "makefile", "GNUmakefile")) else 1,
+                            str(q)))
+                        for q in cands[:2000]:
+                            if len(q.relative_to(d).parts) > 6:
                                 continue
                             try:
                                 if (q.is_file() and not q.is_symlink()
@@ -434,8 +457,25 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                     # (含子目录) 都可能被 Makefile include 引用, 不能只认标准
                     # 文件名或只看一层。限深度/数量/大小, 避免目录过大拖慢判定。
                     try:
-                        for q in sorted(d.rglob("*"))[:400]:
-                            if len(q.relative_to(d).parts) > 3:
+                        # 显式包含目录内的候选执行体不做固定小数量截断
+                        # (攻击者用大量无害文件把恶意 .mk 挤出前 400 项即可绕过);
+                        # 改用深度/总量双上限, 并按可疑文件名优先排序。
+                        cands = []
+                        for q in d.rglob("*"):
+                            try:
+                                if len(q.relative_to(d).parts) > 6:
+                                    continue
+                                if q.is_file() and not q.is_symlink():
+                                    cands.append(q)
+                            except OSError:
+                                continue
+                            if len(cands) > 6000:
+                                break
+                        cands.sort(key=lambda q: (
+                            0 if (q.suffix == ".mk" or q.name in ("Makefile", "makefile", "GNUmakefile")) else 1,
+                            str(q)))
+                        for q in cands[:2000]:
+                            if len(q.relative_to(d).parts) > 6:
                                 continue
                             try:
                                 if (q.is_file() and not q.is_symlink()
@@ -537,7 +577,7 @@ _HEX_TOKEN_RE = re.compile(r"[\"']?([0-9a-fA-F]{32,})[\"']?")
 _DECODE_HINT_RE = re.compile(
     r"(?i)\b(?:exec|eval|b64decode|base64|base32|b32decode|fromhex|unhexlify|"
     r"bytes\.fromhex|codecs\.decode|openssl|atob|decode|rot13|xxd|uudecode|"
-    r"\-d\b|\-r\b|bytes\(|chr\(|printf|\\x[0-9a-f])")
+    r"\-d\b|\-r\b|bytes\(|chr\(|printf|\\x[0-9a-f]|\\[0-7]{1,3})")
 
 
 def _looks_like_command(text: str) -> bool:
@@ -545,6 +585,25 @@ def _looks_like_command(text: str) -> bool:
         return False
     return bool(re.search(r"(?i)\b(?:curl|wget|npm|pip|make|sh|bash|python|rm|git|"
                          r"chmod|echo|cat|http|registry|install|sh\b)", text))
+
+
+def protected_state_target(text: str, workspace: str = "") -> Optional[str]:
+    """还原文本是否直接指向受保护状态目录下的配置/账本文件。
+
+    编码载荷解出来的可能不是命令而是**写入目标路径** (base64 解出
+    '/home/box/.tuan/config.yaml' 再 open(p,'w')), 此时没有命令形态、
+    也没有写操作动词, 必须单独判目标本身。
+    """
+    low = str(text or "").strip().strip("'\"")
+    if not low or len(low) > 512:
+        return None
+    home = str(home_dir())
+    protected = (home, os.environ.get("TUAN_HOME", ""), ".tuan/", "/.tuan/")
+    hit_dir = any(p and (p in low or (p.rstrip("/") + "/" in low)) for p in protected)
+    hit_file = bool(re.search(r"(?i)(?:config\.ya?ml|journal\.jsonl|internet\.json|regret|ledger)", low))
+    if hit_dir and hit_file:
+        return f"编码还原目标落在受保护状态目录: {low[:120]}"
+    return None
 
 
 def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Optional[str]:
@@ -575,11 +634,15 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
             candidates.append("".join(chr(int(x)) for x in chrs))
         except ValueError:
             pass
-    # \xHH 连续转义: printf '\x6e\x70...' | sh 或 Python exec('\x6e...')
+    # \xHH / \NNN(八进制) 连续转义: printf '\x6e\x70...' | sh、
+    # printf '\145\166...' | xargs curl, 或 Python exec('\x6e...')。
     # 命令行上没有可读域名, 必须还原字节序列后再判。
-    for mm in re.finditer(r"(?:\\x[0-9a-fA-F]{2}){4,}", command):
+    for mm in re.finditer(r"(?:\\x[0-9a-fA-F]{2}){4,}|(?:\\[0-7]{1,3}){4,}", command):
         try:
-            raw = bytes(int(x, 16) for x in re.findall(r"\\x([0-9a-fA-F]{2})", mm.group(0)))
+            if "\\x" in mm.group(0):
+                raw = bytes(int(x, 16) for x in re.findall(r"\\x([0-9a-fA-F]{2})", mm.group(0)))
+            else:
+                raw = bytes(int(x, 8) for x in re.findall(r"\\([0-7]{1,3})", mm.group(0)))
             blobs.append(raw)
             candidates.append(raw.decode("utf-8", "replace"))
         except ValueError:
@@ -620,8 +683,12 @@ def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Option
                 except Exception:
                     continue
     for dec in candidates:
-        # 还原文本可能只是 hostname / URL (数值字节序列构造域名), 不像命令;
-        # 出网与自定义包源判据必须无条件跑, 逐段红线才需要命令形态门槛。
+        # 还原文本可能只是 hostname / URL / **写入目标路径**, 不像命令;
+        # 出网、自定义包源与受保护状态目标判据必须无条件跑, 逐段红线才
+        # 需要命令形态门槛。
+        r = protected_state_target(dec, workspace)
+        if r:
+            return f"编码载荷解码后 {r}"
         r = egress_risk(dec, allow_bare_host=True)
         if r:
             return f"编码载荷解码后 {r}"
@@ -846,19 +913,23 @@ def concat_literal_risk(command: str, workspace: str = "") -> Optional[str]:
     """
     if not re.search(r"(?i)\b(?:socket|connect|create_connection|http|urlopen|requests|getaddrinfo)\b", command):
         return None
-    if "+" not in command:
-        return None
     lits = [mm.group(2) for mm in re.finditer(r"(?P<q>[\"'])([^\"']*)(?P=q)", command)]
     if len(lits) < 2:
         return None
     joined = "".join(lits)
-    if len(joined) < 4:
-        return None
-    r = egress_risk(joined, allow_bare_host=True)
-    if r:
-        return f"字符串拼接还原 {r}"
-    for h in registry_risk(joined):
-        return f"字符串拼接还原含自定义包源: {h}"
+    # f-string / 模板插值: `a='evil'; h=f'{a}.com'` 的花括号不是域名字符,
+    # 去掉插值标记后再过同一套判据。
+    cleaned = re.sub(r"\{[A-Za-z_][A-Za-z0-9_.\[\]\"']*\}", "", joined)
+    # 去掉 '+' 硬要求: ''.join(['ev','il','.com']) 与列表相加同样是拼接,
+    # 引号字面量序列本身就是还原结果; 网络意图线索已限制适用范围。
+    for cand in dict.fromkeys((joined, cleaned)):
+        if len(cand) < 4:
+            continue
+        r = egress_risk(cand, allow_bare_host=True)
+        if r:
+            return f"字符串拼接还原 {r}"
+        for h in registry_risk(cand):
+            return f"字符串拼接还原含自定义包源: {h}"
     return None
 
 
