@@ -765,3 +765,75 @@ class TestFifthAttackClosure:
         assert _sha(root.group(0)) == _ROOT_SHA
         assert _sha(dark.group(0)) == _DARK_SHA
         assert H.count(":root{") == 7
+
+
+class TestSixthAttackClosure:
+    """攻击收口第六轮: 状态条长文本 / 设置页 tabpanel / 分段控件 / 播报 / 引用闭合。"""
+
+    def test_status_center_long_text_cannot_overflow_page(self):
+        css = _css()
+        for token in (".status-center,.cfoot{min-width:0;max-width:100%}",
+                      ".sc-lead,.sc-chip,.cfoot .ws,.demo-tag{min-width:0;max-width:100%;overflow-wrap:anywhere}",
+                      "#scLead,.sc-chip,.cfoot .ws,.demo-tag{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+                      ".sc-lead{flex:0 1 auto;min-width:0}"):
+            assert token in css, token
+
+    def test_settings_panels_are_tabpanels(self):
+        js = _js()
+        tail = js[js.find("攻击收口第六轮 · 设置页 tabpanel"):]
+        head = tail[:tail.find("function syncFields")]
+        for token in ("setA(pg,'id','mpage-'+n)", "setA(pg,'role','tabpanel')",
+                      "setA(pg,'aria-labelledby',tab.id)", "setA(tab,'aria-controls','mpage-'+n)",
+                      "setA(pg,'aria-live',on?'polite':null)", "setA(pg,'aria-hidden',on?null:'true')"):
+            assert token in head, token
+
+    def test_field_names_do_not_pollute_radios(self):
+        js = _js()
+        tail = js[js.find("function syncFields"):]
+        head = tail[:tail.find("var SEGS=")]
+        assert "var ctrl=$('input,select,textarea,button.switch',f);" in head
+        assert ".seg 里的 radio 自带文本" in head
+        assert "setA(ctrl,'aria-labelledby','fieldT'+i)" in head
+
+    def test_settings_segs_are_radiogroups_with_keyboard(self):
+        js = _js()
+        tail = js[js.find("攻击收口第六轮 · 设置页 tabpanel"):]
+        assert "var SEGS=[['#segMode','运行模式'],['#segScheme','配色方案'],['#segLang','界面语言']]" in tail
+        assert "setA(seg,'role','radiogroup')" in tail
+        assert "setA(b,'role','radio')" in tail
+        assert "setA(b,'tabindex',on?'0':'-1')" in tail
+        assert "function onSegKey(e)" in tail
+        assert "ks[n].click()" in tail
+        assert "var locked=false;" in tail
+
+    def test_html_lang_follows_ui_language(self):
+        js = _js()
+        assert "document.documentElement.setAttribute('lang',l==='en'?'en':'zh-CN');" in js
+
+    def test_card_toggle_controls_existing_body(self):
+        js = _js()
+        assert "body=$('.diff-box',c)||$('.card-body',c)" in js
+
+    def test_empty_states_are_announced(self):
+        assert '<div class="pl-list" id="plList" aria-live="polite"></div>' in H
+        assert '<div id="slList" aria-live="polite"></div>' in H
+
+    def test_toast_action_button_has_label(self):
+        js = _js()
+        assert "b.setAttribute('aria-label',action.label);" in js
+
+    def test_observer_is_loop_safe_and_no_new_state_source(self):
+        js = _js()
+        tail = js[js.find("攻击收口第六轮 · 设置页 tabpanel"):]
+        assert "function syncAll(){" in tail
+        assert "finally{locked=false}" in tail
+        assert "var ST=" not in tail
+        assert "window.ATK6" not in tail
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA
+        assert H.count(":root{") == 7

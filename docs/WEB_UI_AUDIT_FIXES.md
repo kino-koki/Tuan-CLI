@@ -195,7 +195,35 @@
 
 **如实撤回**：R5b「模式切换不生效」是离线预览回落 Chat 的既有设计；R7 会话项探针用了 `:nth-child(2)` 错形状；R4「抽屉没关」是探针没点 scrim；`End` 落「更多」并开菜单是 tablist 合理键盘流；AA5 按 Enter 未关面板是 Esc 后焦点已离开 `tcClose` 的探针形状问题（Z8 已证聚焦时有效）。Z10 日志里残留的 `TypeError: Failed to fetch` 来自既有 `refresh()` 的 catch 日志，不是未捕获异常。
 
-## 十五、如实保留的边界
+## 十五、攻击收口第六轮（T–V 轮）
+
+再做 3 轮攻击（设置弹窗 7 页 / 语言与配色段 / 卡片工具 / palette 查询 / toast 反悔 / 长状态 / 多图 / 存储拒绝，再精确复核与长文本载体扩展），**确认 12 个真问题**。打不动的部分：pill 三档循环、离线模式下工作模式回落 Chat、拖拽反馈、280×600 设置弹窗、宽 diff 与设置弹窗叠加、深色对比度、8 张媒体轨窄屏、存储拒绝下的主题切换、9 档视口均正常。
+
+**P0-A 状态中心长标题整页溢出**：`#scLead` 注入 600 字符后 `docSW=6393`（vw 1440），`white-space:normal / overflow:visible` 让 `scrollWidth` 一路冒泡到 `.app`。此前只修过 `.feed-row` 的长端点名，状态条自身没处理。补 `min-width:0` + `overflow:hidden` + `text-overflow:ellipsis` + `overflow-wrap:anywhere`；实测 `docSW=1440`、`leadCW=789` 且标题内部裁剪。
+
+**P0-B 五个状态 chip 长文本溢出**：`#scGit`/`#scConn`/`#scApN`/`#scUrN`/`#scBg` 各 400 字符时 `docSW=2938~2975`。`.sc-chip` 是 `white-space:nowrap` 且无 `min-width:0`；同一组 CSS 规则收口，五项逐条复测 `docSW=1440`。
+
+**P0-C 脚注两处长文本溢出**：`.cfoot .ws` 400 字符 `docSW=3061`、`.cfoot .demo-tag` `docSW=3312`。同一规则补齐，两处逐条复测 `docSW=1440`。
+
+**P1-D 设置页 7 个 `.mpage` 无 tabpanel 语义**：第四轮补齐了 `#modalNav` 的 tablist 侧，但 7 个页面没有 `role=tabpanel`/id/`aria-labelledby`，7 个 `.mn-item` 也没有 `aria-controls`。由既有 `.dataset.page` 与 `.mn-item` id 单向派生，补 `mpage-<pg>` / `aria-controls` / `aria-labelledby` / 非当前页 `aria-hidden=true`；实测 7 页与 7 个 tab 全部配对。
+
+**P1-E 设置页切换不播报**：`#modal [aria-live]` 为 0。只给当前 active 页设 `aria-live="polite"`，非当前页移除，避免七页同时进 live 区；实测 `liveCount=1`、方向键切页后焦点 `mnTab1`、active/live/role 同步。
+
+**P1-F 26 个 `.field` 无可访问名称**：由 `.field-t1` 文本派生 `fieldT<i>` + `aria-labelledby` + `aria-label`，只覆盖独立控件（`input/select/textarea/button.switch`）。**本轮自身回归**：初版用了 `$('input,select,textarea,button',f)`，把 `.seg` 里的 radio 也打了 `aria-label="界面语言"`，同组两个 radio 同名、语义被破坏；精确复核抓到后收窄到 `button.switch`，复测 radio 的 `aria-label`/`aria-labelledby` 均为空、13 个独立开关有名称、26 个 field 中其余是纯文本或自带文本的 radio。
+
+**P2 六项**：
+- `#segMode`/`#segScheme`/`#segLang` 三个分段控件无 `radiogroup`/`radio`/`aria-checked`/roving tabindex 与方向键；一并补齐，实测 4/3/2 个 radio、各 1 个 checked、方向键与 Home 正确切换（切到 en 时 `html lang=en`、切回 zh 时 `zh-CN`）。
+- `html lang` 不随 UI 语言切换（切 English 仍 `zh-CN`）；在 `applyLang()` 同步，实测往返 `en` / `zh-CN`。
+- 第三张卡片（`ledger.py`）用 `.card-body`，`syncCardSem` 只找 `.diff-box`，导致 `aria-expanded` 按钮的 `aria-controls` 悬空；改成两者皆认，实测三个 toggle 的控制目标全部存在。
+- palette「没有匹配的会话」与斜杠「没有匹配的命令」无播报；给两个列表容器补 `aria-live="polite"`。
+- toast 反悔按钮「撤销」无 `aria-label`；在 `toast()` 里由 `action.label` 派生。
+- 契约断言按新真源升级，设计令牌仍冻结。
+
+**验证**：契约测试 **123 passed**（前九轮 113 + 本轮 10）；第六轮复验 20 组 + 分段控件 4 组全通过、0 `pageerror`；既有九轮 21+18+22+20+22+21+24+27+26 项零回归；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。
+
+**如实撤回**：U2「删除没有反悔按钮」是探针用了 `data-a='del'`（实际是 `delete`），正确触发后按钮、pe、live 均在；U9「斜杠长过滤后失 combobox 语义」是面板关闭后的既有设计；U10「页切换焦点不在 mnTab0」是 evaluate click 不聚焦的探针形状（方向键切页实测焦点跟随）；R7 会话项 `:nth-child(2)` 错形状；W7b 初版探针在 `mpage-general` 下聚焦 `mpage-appearance` 里的隐藏 radio，focus 必然失败，改正确探针后方向键有效。
+
+## 十六、如实保留的边界
 
 - 变更摘要采用「明确标注」方案，**未接入真实逐行 diff 数据**；逐文件回滚、真实 Git 分支/dirty 读取、真实效应清单未接后端。
 - 后台进度依赖 CUA 状态里的 `step/total/progress` 字段，离线预览只显示状态文本。
