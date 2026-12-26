@@ -41,6 +41,10 @@ from tuan_cli.core.recovery_probe import (  # noqa: E402
 from tuan_cli.core.receipt_ledger import (  # noqa: E402
     ReceiptLedger, attest_recovery, window_nonce, report as attestation_report)
 from tuan_cli.core.execution_gate import ExecutionGate  # noqa: E402
+from tuan_cli.core.session_seal import (  # noqa: E402
+    seal_gate, verify_seal, restore_gate, report as seal_report)
+from tuan_cli.core.grant_dispatch import (  # noqa: E402
+    reconcile, verify_reconciliation, report as gd_report)
 from tuan_cli.core.rehearsal import RehearsalEngine  # noqa: E402
 
 
@@ -334,6 +338,56 @@ def probe_posture() -> dict[str, Any]:
                   and g.receipt_ledger.verify()["ok"]
                   and g.posture.verify_chain()["ok"])
 
+    # v87: 会话终态封存 —— 文档旧口径"重启前的失血证据仍在审计链里"
+    # 实际没落地 (链都是进程内 list), 显式 seal 才让姿态可延续
+    sg = ExecutionGate("seal-src", workspace="")
+    # 真跑一次裁决建立 allowed decision (因果对账需要授权真值)
+    class _C:
+        session_id = "seal-src"
+        workspace = ""
+        diagnostic = False
+    sg.before_tool("probe", "{}", _C())
+    sg.observe_bleed("audit_write_failed")
+    sg.observe_bleed("guard_unwired")
+    sg.observe_bleed("isolation_degraded")
+    sg.observe_bleed("evidence_chain_broken")
+    sealed = seal_gate(sg, created_at=100.0)
+    body = sealed.get("seal")
+    seal_ok = (sealed["ok"] and body is not None
+               and verify_seal(body).ok
+               and body["posture"] == "fail_closed"
+               and len(body["bleed_events"]) == 4
+               and seal_report()["version"] == 1)
+    sg2 = ExecutionGate("seal-dst", workspace="")
+    restored = restore_gate(body, sg2) if body is not None else {}
+    carry_ok = (restored.get("restored") is True
+                and sg2.posture.posture == "fail_closed"
+                and sg2.posture.score() > 0
+                and sg2.posture.verify_chain()["ok"]
+                and sg2.verify()["ok"])
+    import copy as _copy
+    bad_seal = _copy.deepcopy(body)
+    bad_seal["score"] = 0.0
+    bad_ok = not verify_seal(bad_seal).ok
+    corrupt = restore_gate(bad_seal, sg2)
+    corrupt_ok = (not corrupt["ok"] and not corrupt["restored"])
+    # v87: 授权-执行因果对账 (独立真值 vs gate 内部回执)
+    recs = sg.dossier.records()
+    gd = reconcile(recs, ["probe"], internal_dispatches=["probe"],
+                   external=True)
+    gd_missing = reconcile(recs, ["probe", "curl"],
+                           internal_dispatches=["probe"], external=True)
+    gd_after = reconcile(recs, ["probe"], internal_dispatches=[],
+                         external=True)
+    gd_ok = (gd.ok and gd.external
+             and verify_reconciliation(recs, ["probe"], gd.to_dict(),
+                                       internal_dispatches=["probe"],
+                                       external=True)["ok"]
+             and not gd_missing.ok and "curl" in gd_missing.ungranted_dispatch
+             and not gd_after.ok and "probe" not in gd_after.ungranted_dispatch
+             and "probe" in gd_after.after_unobserved
+             and gd_report()["name"] == "grant_dispatch")
+
     rules_ok = (not miss.granted and bool(miss.missing)
                 and not unk.granted and bool(unk.unknown)
                 and good.granted and good.receipt is not None
@@ -361,6 +415,9 @@ def probe_posture() -> dict[str, Any]:
         "v86_probe_spoof_rejected": spoof_rejected,
         "v86_replay_guard_and_chain": replay_guard,
         "v86_gate_real_probe_wired": gate_wired,
+        "v87_seal_verifiable": seal_ok,
+        "v87_restart_carries_posture": carry_ok and bad_ok and corrupt_ok,
+        "v87_grant_dispatch_reconciliation": gd_ok,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

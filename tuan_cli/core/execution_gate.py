@@ -105,6 +105,8 @@ class ExecutionGate:
         # 隔离后端探测较重 (可能试运行 bwrap); 节流到首次 + 每 30s 一次。
         self._signal_probe_interval = 30.0
         self._last_signal_probe = 0.0
+        # v87: gate 自己的 after_tool 回执序列 (内部真值, 不冒充外部独立观测)
+        self._dispatches: list[str] = []
 
     @property
     def signals_seen(self) -> list[str]:
@@ -318,6 +320,7 @@ class ExecutionGate:
     def after_tool(self, fn_name: str, result: Any) -> None:
         """执行后落一条可复核的效果回执 (不含正文, 只含状态摘要)。"""
         try:
+            self._dispatches.append(str(fn_name))
             text = str(result)[:200]
             self._record("effect", fn_name, {
                 "status": "ok" if not text.startswith(("[已禁用]", "[已限流]", "[安全")) else "denied",
@@ -328,6 +331,56 @@ class ExecutionGate:
                 self.observe_bleed("evidence_chain_broken", detail=type(exc).__name__)
             except Exception:  # noqa: BLE001
                 pass
+
+    # ------------------------------------------------------------ v87 终态 / 因果对账
+    @property
+    def dispatches(self) -> list[str]:
+        """gate 自身 after_tool 回执序列 (只读, 不是外部独立真值)。"""
+        return list(self._dispatches)
+
+    def seal(self, *, path: str | None = None,
+             created_at: float | None = None) -> dict[str, Any]:
+        """显式封存会话终态; 链不自洽时如实拒绝。"""
+        from .session_seal import seal_gate
+        return seal_gate(self, path=path, created_at=created_at)
+
+    def restore_from_seal(self, data: Any) -> dict[str, Any]:
+        """按封条延续姿态; 损坏封条记 seal_corrupt 失血。"""
+        from .session_seal import restore_gate
+        return restore_gate(data, self)
+
+    def reconcile_dispatches(self, tool_calls: Any = None, *,
+                            external: bool = False) -> dict[str, Any]:
+        """授权—执行因果对账; 发现绕行/回执缺失则喂回姿态预算。
+
+        ``tool_calls`` 应来自**独立真值** (``ToolExecutor`` 的
+        ``session_append("tool_call", ...)``) 并置 ``external=True``;
+        不传时只用 gate 内部回执序列, 如实标 ``external=False``,
+        不写"能抓到绕过闸门"这种做不到的断言。
+        """
+        from .grant_dispatch import reconcile, verify_reconciliation
+        calls = (self._dispatches if tool_calls is None else tool_calls)
+        r = reconcile(self.dossier.records(), calls,
+                      internal_dispatches=self._dispatches,
+                      external=external)
+        out = r.to_dict()
+        out["verify"] = verify_reconciliation(
+            self.dossier.records(), calls, out,
+            internal_dispatches=self._dispatches, external=external)
+        out["external"] = bool(external)
+        out["ok"] = bool(r.ok and out["verify"]["ok"])
+        if not out["ok"]:
+            self.observe_bleed("grant_dispatch_gap",
+                               detail=("ungranted=%s order=%s dup=%s after=%s"
+                                       % (",".join(r.ungranted_dispatch),
+                                          ",".join(r.order_breaks),
+                                          ",".join(r.duplicate_dispatch),
+                                          ",".join(r.after_unobserved)))[:180])
+            self.dossier.append("decision", tool="reconcile_dispatches",
+                                payload={"allowed": False,
+                                         "reason": "grant-dispatch gap",
+                                         "digest": r.digest})
+        return out
 
     # ------------------------------------------------------------ 复核
     def verify(self) -> dict[str, Any]:

@@ -59,6 +59,14 @@ def probe_wiring() -> dict[str, Any]:
             or ("check_execution_gate.py" in _read("scripts/fixes/ci-final.yml")
                 and _ci_equivalent(_read(".github/workflows/ci.yml"))),
         "changelog": "v62" in _read("CHANGELOG.md"),
+        "v87_modules": all((ROOT / "tuan_cli/core" / n).is_file() for n in (
+            "session_seal.py", "grant_dispatch.py")),
+        "v87_tests": (ROOT / "tests/test_core_v87_seal_grant.py").is_file(),
+        "v87_docs": ("会话终态封存" in _read("docs/execution-gate.md")
+                     and "授权—执行因果对账" in _read("docs/execution-gate.md")),
+        "v87_changelog": "v87" in _read("CHANGELOG.md"),
+        "v87_day1": "会话终态封存与重启姿态延续" in _read(
+            "scripts/day1_verify.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -198,13 +206,134 @@ def probe_dossier_negative() -> dict[str, Any]:
     return r
 
 
+def probe_v87_seal_and_causality() -> dict[str, Any]:
+    """v87: 会话终态封存 + 授权-执行因果对账, 真跑 ToolExecutor 外部真值。"""
+    import copy
+    from tuan_cli.core.tool_executor import ToolExecutor
+    from tuan_cli.core.session_seal import verify_seal, report as seal_report
+    from tuan_cli.core.grant_dispatch import (reconcile,
+                                              verify_reconciliation,
+                                              report as gd_report)
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def build():
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        external: list[str] = []
+
+        def sess(kind: str, *a: Any, **kw: Any) -> None:
+            if kind == "tool_call":
+                external.append(str(kw.get("name", "")))
+
+        ex = ToolExecutor(registry=reg, messages=msgs, session_append=sess)
+        ctx = types.SimpleNamespace(session_id="s-v87", workspace="",
+                                    diagnostic=False)
+        return reg, msgs, external, ex, ctx
+
+    def run(ex, ctx, name):
+        ex.execute_batch([{"id": "t1", "function": {"name": name,
+                                                    "arguments": "{}"}}], ctx)
+
+    reg, msgs, external, ex, ctx = build()
+    run(ex, ctx, "probe")
+    run(ex, ctx, "read_file")
+    gate = ex._execution_gate  # noqa: SLF001 - 门禁读主链闸门做真值核对
+    wired = (gate is not None and len(external) == 2
+             and len(gate.dispatches) == 2
+             and reg.calls == ["probe", "read_file"])
+    # 干净场景: 外部真值 vs 内部回执 一致
+    clean = gate.reconcile_dispatches(external, external=True)
+    clean_ok = (clean["ok"] and clean["external"] and clean["verify"]["ok"]
+                and clean["state"] == "consistent" and bool(clean["digest"])
+                and clean["matched"] == 2)
+    stable = (verify_reconciliation(gate.dossier.records(), external,
+                                    clean,
+                                    internal_dispatches=gate.dispatches,
+                                    external=True)["ok"]
+              and reconcile(gate.dossier.records(), external,
+                            internal_dispatches=gate.dispatches,
+                            external=True).digest == clean["digest"])
+    # 变异 A: 外部真值多出一条 (模拟绕过 gate 直接 dispatch)
+    rogue = gate.reconcile_dispatches(external + ["curl"], external=True)
+    rogue_red = (not rogue["ok"]
+                 and "curl" in rogue["ungranted_dispatch"])
+    bleed = any("grant_dispatch_gap" in str(x.payload)
+                for x in gate.dossier.records()
+                if x.kind == "posture_change")
+    # 变异 B: 内部 after 回执缺失
+    saved = list(gate._dispatches)  # noqa: SLF001 - 门禁内变异负例
+    gate._dispatches.pop()  # noqa: SLF001
+    after_gap = gate.reconcile_dispatches(external, external=True)
+    after_red = (not after_gap["ok"]
+                 and "read_file" in after_gap["after_unobserved"])
+    gate._dispatches = saved  # noqa: SLF001 - 复原
+    # 正常 deny 不误伤: 外部真值里被 deny 的工具不算绕行
+    deny_ok = False
+    deny_gate = gate
+    deny_gate.observe_bleed("guard_unwired")
+    deny_gate.observe_bleed("isolation_degraded")
+    deny_gate.observe_bleed("evidence_chain_broken")
+    deny_calls = list(external)
+    run(ex, ctx, "probe")           # 姿态 fail_closed 下被拒, 但 tool_call 仍发出
+    deny_calls.append("probe")
+    dr = deny_gate.reconcile_dispatches(deny_calls, external=True)
+    deny_ok = ("probe" not in dr["ungranted_dispatch"]
+               and "probe" not in dr["after_unobserved"])
+    # 封存: 链自洽才可封, 篡改判红
+    out = gate.seal(created_at=100.0)
+    s = out.get("seal")
+    sealed = bool(out.get("ok")) and s is not None and verify_seal(s).ok
+    tampered = copy.deepcopy(s)
+    tampered["posture"] = "normal"
+    tamper_red = not verify_seal(tampered).ok
+    # 真"重启": 封条延续 fail_closed, 新进程制动器真的拦下 dispatch
+    reg2, msgs2, ext2, ex2, ctx2 = build()
+    run(ex2, ctx2, "probe")  # 建立 gate
+    g2 = ex2._execution_gate  # noqa: SLF001
+    r = g2.restore_from_seal(s)
+    run(ex2, ctx2, "probe")
+    carried = (r["restored"] and r["posture"] == "fail_closed"
+               and g2.posture.posture == "fail_closed"
+               and reg2.calls == ["probe"]
+               and "执行决策闸门拦截" in str(msgs2[-1]["content"]))
+    corrupt = g2.restore_from_seal(tampered)
+    corrupt_red = (not corrupt["ok"] and not corrupt["restored"])
+    chain_ok = bool(g2.posture.verify_chain()["ok"] and g2.verify()["ok"])
+    reports_ok = (seal_report()["version"] == 1
+                  and gd_report()["name"] == "grant_dispatch")
+    return {"external_truth_wired": wired,
+            "clean_reconciliation": clean_ok,
+            "digest_recomputable": stable,
+            "ungranted_dispatch_red": rogue_red,
+            "gap_feeds_posture_bleed": bleed,
+            "after_unobserved_red": after_red,
+            "normal_deny_not_false_positive": deny_ok,
+            "seal_only_on_healthy_chains": sealed,
+            "seal_tamper_red": tamper_red,
+            "restart_carries_posture_and_brakes": carried,
+            "corrupt_seal_rejected": corrupt_red,
+            "chains_verifiable": chain_ok,
+            "reports": reports_ok,
+            "ok": all((wired, clean_ok, stable, rogue_red, bleed,
+                       after_red, deny_ok, sealed, tamper_red, carried,
+                       corrupt_red, chain_ok, reports_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args(argv)
     r = {"wiring": probe_wiring(), "runtime": probe_runtime(),
-         "dossier_negative": probe_dossier_negative()}
+         "dossier_negative": probe_dossier_negative(),
+         "v87_seal_causality": probe_v87_seal_and_causality()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

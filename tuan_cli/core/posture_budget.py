@@ -29,8 +29,9 @@ Harness 的论文与工程都在强调「检测是传感器, 不是制动器」�
   「共享一份可复核的失血预算」。
 
 诚实边界:
-* 姿态是本机进程内状态, 重启即回 normal —— 重启前的失血证据仍在审计链里,
-  不假装跨进程持久;
+* 姿态默认本机进程内状态, 重启即回 normal; 审计链同样是进程内账本,
+  未落盘时**不会**自动跨进程存在。v87 起可显式 ``gate.seal()`` 封存终态
+  并用 ``gate.restore_from_seal()`` 延续姿态; 未封存时不假装跨进程持久;
 * 权重与阈值是**工程默认值**, 不是形式化安全证明, 可按部署调整;
 * 不主动杀进程、不改配置、不联网, 只通过 ``gate`` 给裁决。
 """
@@ -55,6 +56,9 @@ BLEED_WEIGHTS: dict[str, float] = {
     "cua_stale_evidence": 2.0,
     "cua_channel_failure": 2.5,
     "cua_capability_gap": 1.0,
+    # v87: 会话封条损坏 / 授权-执行因果对账发现绕行, 都是制动器级失血
+    "seal_corrupt": 4.0,
+    "grant_dispatch_gap": 4.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

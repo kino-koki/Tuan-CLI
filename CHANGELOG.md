@@ -13,6 +13,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 会话终态封存与授权—执行因果对账 (v87, 安全系统强化)
+
+**1. 会话终态封存** (`tuan_cli/core/session_seal.py`)
+旧诚实边界写"重启即回 normal —— 重启前的失血证据仍在审计链里,
+不假装跨进程持久", 但 `_events` / `_chain` / `dossier._records` /
+`ReceiptLedger.chain` **全是进程内 list** —— 后半句没有落地:
+下次启动既没证据, 也没"上次是 fail_closed"的痕迹, 制动器被一次
+重启无声清零。这是安全姿态上最容易被无视的绕行路径。
+
+- `seal_gate(gate, path=...)` 显式 opt-in 才把姿态、失血窗口事件、
+  四条链链头、恢复证据来源压成带 sha256 digest 的 JSON;
+  **任一链自身复核不通过就拒绝封存**, 不把坏链包装成完整封条;
+  `verify_seal()` 离线复核版本/字段白名单/digest/事件结构/链头格式/
+  姿态取值, 篡改、缺字段、乱填全判红。
+- `restore_gate()` 把封条里的失血事件**原样注回**新进程, 姿态延续
+  而不是无条件 normal; 封条损坏记 `seal_corrupt` 失血 (权重 4.0,
+  直达 degraded), 不当成健康证明。
+- `ExecutionGate` 出口 `seal()` / `restore_from_seal()`;
+  `posture_budget` 诚实边界措辞改为"默认进程内、未封存不假装跨
+  进程持久", `docs/agent-novelty.md` / `docs/runtime-bridge.md`
+  同步。
+
+**2. 授权—执行因果对账** (`tuan_cli/core/grant_dispatch.py`)
+`DecisionDossier` 只校验**链内**因果 (decision → effect), 而
+`effect` 由 `_execution_gate_after` 在 dispatch 之后写入。盲区:
+链里每条记录都能自证清白, 但没人把"闸门允许过的决策集合"与
+"真实 dispatch 序列"做集合对账 —— 绕开 `before_tool` 直接
+`registry.dispatch` 时链内哈希与已有不变量依然全绿。
+
+- `reconcile(records, tool_calls, internal_dispatches=..., external=...)`
+  按单调消费对账, 输出 `ungranted_dispatch` / `order_breaks` /
+  `duplicate_dispatch` / `after_unobserved` / `allowed_unused`
+  (信息项, 不算违规); `digest` 可离线重算,
+  `verify_reconciliation()` 检查随包结论没被事后改写。
+- `tool_calls` 应来自独立真值 (`ToolExecutor` 的
+  `session_append("tool_call", ...)`) 并置 `external=True`; 不传时
+  只用 gate 内部回执, 如实标 `external=False`, 不写做不到的断言。
+  被 deny 的工具由 `denied_tools()` 排除, **不误伤正常拦截**
+  (门禁有专门负例)。
+- `ExecutionGate.reconcile_dispatches()` 发现 gap 时
+  `observe_bleed("grant_dispatch_gap")` (权重 4.0) 并写 deny 决策,
+  把传感器接回制动器; `after_tool` 维护内部回执序列。
+
+**新增失血种类**: `seal_corrupt` / `grant_dispatch_gap` (各 4.0,
+与 degraded_at 对齐 —— 单次即收紧, 不空转)。
+
+接线: `check_execution_gate.py` 新增 `v87_seal_causality` 组
+(真构造 ToolExecutor + session_append 收集器做外部真值 A/B,
+含"真重启延续且 registry.dispatch 真的被拦");
+`check_agent_novelty` posture 组新增 3 项;
+`tests/test_core_v87_seal_grant.py` (12 项); `day1_verify` 新增
+3 项; `probe_wiring` 新增 v87 模块/测试/文档/CHANGELOG/day1 五项
+防回退; docs/execution-gate.md / 双语 README / CHANGELOG 同步。
+CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 封条显式 opt-in, 默认进程内, 只含姿态与可复核摘要,
+不含像素/密钥/命令正文大段; `restored` 只表示复现上次终态,
+恢复仍需 v86 逐项真实证据; 对账只做已声明序列, 不证明 dispatch
+内部行为、不重新执行工具; `external=False` 时不声称能抓绕行;
+final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 恢复证据自动采集与凭证防重放 (v86, 安全系统强化)
 
 **1. 恢复证据自动采集探针** (`tuan_cli/core/recovery_probe.py`)

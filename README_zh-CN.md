@@ -871,3 +871,39 @@ guard_ok=self._guard_healthy)` 与 `ReceiptLedger`, 两处
 探针只观测, 不改配置/不联网/不落盘; nonce 来自调用方窗口事件;
 凭证链进程内; granted 只表示证据齐备且未重放, 不等于子系统已修好;
 final workflow 仍受 `workflow` scope 限制待落地。
+
+**v87: 会话终态封存 + 授权—执行因果对账 —— 一次重启不该无声摘掉制动器, 链内自洽也不等于"真没绕过闸门"。**
+旧诚实边界写"重启即回 normal —— 重启前的失血证据仍在审计链里,
+不假装跨进程持久", 但 `_events` / `_chain` / dossier / receipt ledger
+**全是进程内 list**: 前半句真, 后半句从未落地 —— 重启后既没证据,
+也没"上次是 fail_closed"的痕迹, 制动器被无声清零。
+`tuan_cli/core/session_seal.py` 提供显式 opt-in 终态封条:
+`gate.seal(path=...)` 把姿态、失血窗口事件、四条链链头、恢复证据
+来源压成带 sha256 digest 的 JSON; **任一链自身复核不通过就拒绝
+封存**, 不把坏链包装成完整封条; `verify_seal()` 离线复核版本/
+字段白名单/digest/事件结构/链头格式/姿态取值; `restore_gate()`
+把封条里的失血事件**原样注回**新进程, 姿态延续而非无条件 normal;
+封条损坏记 `seal_corrupt` 失血 (权重 4.0, 直达 degraded), 不当成
+健康证明。第二个方向 `tuan_cli/core/grant_dispatch.py` 补上
+`DecisionDossier` 只校验**链内**因果 (decision → effect) 的盲区:
+`effect` 由 `_execution_gate_after` 在 dispatch 之后写入, 每条记录
+都能自证清白, 却没人把"闸门允许过的决策集合"与"真实 dispatch
+序列"做集合对账 —— 绕开 `before_tool` 直接 `registry.dispatch`
+时链内哈希与已有不变量依然全绿。`reconcile()` 按单调消费对账,
+输出 `ungranted_dispatch` / `order_breaks` / `duplicate_dispatch`
+/ `after_unobserved` (有授权、外部真调了、内部回执却缺) /
+`allowed_unused` (信息项, 不算违规)。`tool_calls` 应来自独立真值
+(`ToolExecutor` 的 `session_append("tool_call", ...)`, 在 before_tool
+之前发出) 并置 `external=True`; 不传时如实标 `external=False`,
+不写做不到的断言; 被 deny 的工具由 `denied_tools()` 排除,
+**不误伤正常拦截**。`ExecutionGate.reconcile_dispatches()` 发现
+gap 时喂回 `grant_dispatch_gap` 失血 (4.0) 并写 deny 决策,
+把传感器接回制动器。由 `check_execution_gate` 新增真跑组
+(真构造 ToolExecutor + session_append 收集器, 含"真重启延续且
+registry.dispatch 真的被拦")、`check_agent_novelty` 新增 3 项、
+12 项新回归测试、day1 新增 3 项验证; CI workflow 与权威补丁
+无需改动。边界: 封条显式 opt-in、默认进程内、只含姿态与可复核
+摘要; `restored` 只表示复现上次终态, 恢复仍需 v86 逐项真实证据;
+对账只做已声明序列, 不证明 dispatch 内部行为、不重新执行工具;
+`external=False` 时不声称能抓绕行; final workflow 仍受
+`workflow` scope 限制待落地。

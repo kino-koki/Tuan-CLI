@@ -449,6 +449,21 @@ def g_execgate():
               bool(rt.get("lease_expired_denied")) and bool(rt.get("recover_allows"))
               and bool(rt.get("offline_matches")))
         check("execgate", "证明包时序因果负例全判红", bool(dn.get("ok")))
+        v87 = d.get("v87_seal_causality", {})
+        check("execgate", "会话终态封存与重启姿态延续",
+              bool(v87.get("seal_only_on_healthy_chains"))
+              and bool(v87.get("seal_tamper_red"))
+              and bool(v87.get("restart_carries_posture_and_brakes"))
+              and bool(v87.get("corrupt_seal_rejected")),
+              ", ".join(x for x, ok in v87.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "授权-执行因果对账 (外部真值/绕行判红)",
+              bool(v87.get("external_truth_wired"))
+              and bool(v87.get("clean_reconciliation"))
+              and bool(v87.get("ungranted_dispatch_red"))
+              and bool(v87.get("after_unobserved_red"))
+              and bool(v87.get("normal_deny_not_false_positive")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 
@@ -539,6 +554,14 @@ def g_experience():
                   bool(nd.get("ok")) and all(posture.get(k) is True
                                              for k in receipt_keys),
                   ", ".join(k for k in receipt_keys
+                            if posture.get(k) is not True) or "probes green")
+            v87_keys = ("v87_seal_verifiable",
+                        "v87_restart_carries_posture",
+                        "v87_grant_dispatch_reconciliation")
+            check("experience", "v87 终态封存与因果对账 (安全侧)",
+                  bool(nd.get("ok")) and all(posture.get(k) is True
+                                             for k in v87_keys),
+                  ", ".join(k for k in v87_keys
                             if posture.get(k) is not True) or "probes green")
             v86_keys = ("v86_probe_spoof_rejected",
                         "v86_replay_guard_and_chain",

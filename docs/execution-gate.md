@@ -89,3 +89,73 @@ scripts/fixes/ci-final.yml        终态一致性同款
 - 纯内存、不持久化、不联网，进程重启归零；导出 JSONL 是显式动作；
 - payload 只放结构化摘要，调用方负责不塞凭据或正文；
 - 无第三方审计 / 外部红队；这些是可复核的工程闭环，不是安全认证。
+
+## v87 后续: 会话终态封存 + 授权—执行因果对账
+
+> 一次重启不该无声摘掉制动器；链内自洽也不等于"真没绕过闸门"。
+
+### 会话终态封存 (`core/session_seal.py`)
+
+旧诚实边界写着"重启即回 normal —— 重启前的失血证据仍在审计链里，
+不假装跨进程持久"。但 `_events` / `_chain` / `dossier._records` /
+`ReceiptLedger.chain` **全是进程内 list**：前半句是真的，后半句
+没有落地 —— 下次启动既没证据，也没有"上次是 fail_closed"的痕迹。
+
+```python
+s = gate.seal(path="~/.tuan/session-seal.json")   # 显式 opt-in
+r = new_gate.restore_from_seal(s["seal"])
+```
+
+- **任一链自身复核不通过就拒绝封存**（`posture.verify_chain` /
+  `gate.verify` / `receipt_ledger.verify`），不把坏链包装成完整封条；
+- `verify_seal(data)` 离线复核版本 / 字段白名单 / digest / 事件结构 /
+  链头格式 / 姿态取值，篡改、缺字段、乱填全判红；
+- `restore_gate` 把封条里的失血窗口事件**原样注回**新进程，姿态
+  延续而不是无条件 normal；封条损坏时记 `seal_corrupt` 失血
+  （权重 4.0，直达 degraded），**不**当成健康证明；
+- `ExecutionGate` 出口：`seal()` / `restore_from_seal()`。
+
+诚实边界：默认仍进程内、不自动落盘、不后台线程、不联网；封条只含
+姿态与可复核摘要，不含像素 / 密钥 / 命令正文大段；`restored` 只表示
+"复现上次终态"，恢复仍需 v86 的逐项真实证据。
+
+### 授权—执行因果对账 (`core/grant_dispatch.py`)
+
+`DecisionDossier` 校验的是**证明包链内**因果（rehearsal → decision →
+effect），而 `effect` 由 `_execution_gate_after` 在 dispatch 之后写入。
+盲区：链里每条记录都能自证清白，但没人把"闸门允许过的决策集合"
+与"真实 dispatch 序列"做集合对账 —— 绕开 `before_tool` 直接
+`registry.dispatch` 时，链内哈希与已有不变量依然全绿。
+
+```python
+r = gate.reconcile_dispatches(tool_calls, external=True)
+r["ok"], r["ungranted_dispatch"], r["after_unobserved"], r["digest"]
+```
+
+| 判据 | 含义 |
+|---|---|
+| `ungranted_dispatch` | 有 dispatch 却无对应授权决策（绕行 / 伪造回执） |
+| `order_breaks` | dispatch 顺序与授权 seq 不单调一致 |
+| `duplicate_dispatch` | 同一授权被多次消费 |
+| `after_unobserved` | 有授权、外部真值确实调了、内部 `after_tool` 回执却缺失 |
+| `allowed_unused` | 授权了但未执行（信息项，不算违规，不假称成功） |
+
+`tool_calls` 应来自**独立真值**（`ToolExecutor` 的
+`session_append("tool_call", ...)`，在 `before_tool` 之前发出）并置
+`external=True`；不传时只用 gate 内部回执，如实标 `external=False`，
+不写"能抓到绕过闸门"这种做不到的断言。被 `deny` 的工具在 dossier
+里是 `allowed=False`，由 `denied_tools()` 排除，**不误伤正常拦截**。
+
+`digest` 覆盖 verdict 与两侧序列，`verify_reconciliation()` 离线
+重算检查随包结论没被事后改写。`reconcile_dispatches()` 发现 gap 时
+`observe_bleed("grant_dispatch_gap")`（权重 4.0）并写一条 deny
+决策，把"传感器"接回制动器。
+
+### 验证
+
+`check_execution_gate.py` 新增 `v87_seal_causality` 组（真构造
+`ToolExecutor` + `session_append` 收集器做外部真值 A/B：干净 /
+未授权 / 回执缺失 / 正常 deny 不误伤 / 篡改封条 / 真重启延续且
+`registry.dispatch` 真的被拦）；`check_agent_novelty` posture 组
+新增 3 项；`tests/test_core_v87_seal_grant.py`（12 项）；
+`day1_verify` 新增 3 项。CI workflow 与权威补丁无需改动。
