@@ -83,6 +83,15 @@ _RULES: dict[str, tuple[str, str, str]] = {
     "I14_checkpoint_timeline_prefix": (
         "critical", "检查点落点的时间线头不在当前时间线链中 (叙事被改写)",
         "时间线只可追加不可改写; 重新落检查点后再交接"),
+    "I15_root_cause_consistent_with_action": (
+        "critical", "结果卡的声明式根因裁决与实际 next_best 分歧",
+        "核对 debrief 隐式优先级与 TAXONOMY 声明式优先级, 如实修正裁决表"),
+    "I16_scope_mismatch_blocks_confirmation": (
+        "critical", "契约作用域不一致的记录里出现了 confirmed 转移",
+        "旧目标的完成契约不得判本轮达成; 重新编译/绑定契约"),
+    "I17_root_cause_digest_recomputable": (
+        "critical", "结果卡根因裁决摘要无法离线重算 (裁决被事后改写)",
+        "用 failure_taxonomy.arbitrate 对结果卡重算, 不接受随包写死的摘要"),
 }
 
 
@@ -193,6 +202,32 @@ def check(pkg: dict[str, Any]) -> InvariantReport:
     else:
         verdicts["I13_checkpoint_has_fingerprint"] = None
         verdicts["I14_checkpoint_timeline_prefix"] = None
+
+    # I15 / I17: 结果卡根因裁决与实际动作一致, 且摘要可离线重算
+    from .failure_taxonomy import arbitrate
+    outcomes = [dict(x) for x in (pkg.get("outcomes") or [])
+                if isinstance(x, dict)]
+    rcs: list[dict[str, Any]] = []
+    for _o in outcomes:
+        _rc = _dict(_o.get("evidence")).get("root_cause")
+        if isinstance(_rc, dict):
+            rcs.append(dict(_rc))
+    if rcs:
+        verdicts["I15_root_cause_consistent_with_action"] = all(
+            bool(x.get("consistent_with_next_action")) for x in rcs)
+        recomputed = [arbitrate(x).digest for x in outcomes
+                      if isinstance(_dict(x.get("evidence")).get("root_cause"),
+                                    dict)]
+        verdicts["I17_root_cause_digest_recomputable"] = all(
+            a == b for a, b in zip(recomputed,
+                                   [str(x.get("digest", "")) for x in rcs]))
+    else:
+        verdicts["I15_root_cause_consistent_with_action"] = None
+        verdicts["I17_root_cause_digest_recomputable"] = None
+
+    # I16: 契约作用域不一致不得证实旧尺子
+    verdicts["I16_scope_mismatch_blocks_confirmation"] = not any(
+        bool(x.get("scope_mismatch")) and _confirmed(x) for x in cchain)
 
     # I01: satisfied 必须有链上 confirmed 转移
     any_confirmed = any(_confirmed(x) for x in cchain)

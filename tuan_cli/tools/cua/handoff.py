@@ -94,6 +94,9 @@ def build(exp: Any) -> dict[str, Any]:
                                     exp.freshness.verdicts[-32:]]}
                       if exp.freshness is not None else None),
         "capability": exp.preflight.report(),
+        "contract_scope": (exp.contract.scope.report()
+                           if exp.contract is not None
+                           and exp.contract.scope is not None else None),
     }
     # 包内复核结果随包带上，但 verify() 会独立重算, 不信任这里的值
     pkg["verify"] = {"chains": _verify_chains(pkg),
@@ -199,6 +202,8 @@ def restore_readonly(pkg: dict[str, Any]) -> dict[str, Any]:
                                 .get("report") or {}).get("state", "未启用")),
              "能力对账: %s 次检查" % (((pkg.get("capability") or {})
                                   .get("stats") or {}).get("checks", 0)),
+             "契约作用域: %s" % (((pkg.get("contract_scope") or {})
+                               .get("status")) or "未绑定"),
              "努力账本: %s" % ((ef.get("report") or {}).get("hint", "无记录")),
              "随包检查点: %d 个 / 采纳记录: %d 条" %
              (len(pkg.get("checkpoints") or []), len(pkg.get("adoptions") or []))]

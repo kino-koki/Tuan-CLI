@@ -560,3 +560,86 @@ print(r["resume_consistent"], r["integrity"]["mismatches"], r["advisory"])
 无需改动。两层都只观测/判定/建议，不改命令轨迹与闸门；不变量是工程
 约束而非形式化证明，指纹不声称覆盖运行时全部状态；云端 final
 workflow 仍受 `workflow` scope 限制待落地。
+
+## v82 后续: 根因裁决与契约作用域
+
+> 让隐式优先级可复核；别让旧目标的尺子判本轮达成。
+
+### 声明式根因裁决 (Failure Taxonomy)
+
+`debrief` 的判定分支从 v75 长到 v81，优先级是**隐式** `if/elif` 链，
+`stale`/`budget_stop` 让位给 `drift`/`stall` 只写在注释里。
+`tuan_cli/tools/cua/failure_taxonomy.py` 是**只读旁路**，不改任何判定：
+
+| 优先级 | 根因 | 对应 `next_best.source` |
+|---|---|---|
+| 10 | `cancelled` | `runtime` |
+| 20 | `blocked` | `safety_gate` |
+| 25 | `scope_mismatch` | `contract_scope` |
+| 30 | `stale_evidence` | `observation_freshness` |
+| 40 | `budget_stop` | `effort_ledger` |
+| 50 | `context_switch` | `viewport_drift` |
+| 60 | `stalled` | `action_effect` |
+| 70 | `contract_unmet` | `task_contract` |
+| 80 | `ambiguous_effect` | `action_effect` |
+| 90 | `no_signal` | `runtime` |
+
+`arbitrate(outcome)` 从 `evidence` 提取信号 → 收集所有候选 → 按优先级
+裁决 `primary`/`secondary`；被条件压制的候选列 `suppressed` 并写明
+`suppressed_by`。`consistent_with_next_action` 对账实际 `next_best.source`，
+分歧标 `arbitration_mismatch` 并写进 `rationale`，**不偷偷改判定**。
+
+```python
+from tuan_cli.tools.cua.failure_taxonomy import arbitrate
+rep = arbitrate(a.history[-1].outcome)
+print(rep.primary, rep.secondary, rep.suppressed, rep.digest)
+```
+
+`digest` 可对 `outcome.to_dict()` 离线重算；结果卡
+`evidence["root_cause"]`、移交包 `outcomes`、`status()` 统一出口。
+
+### 契约作用域 (Contract Scope)
+
+`set_contract()` 之后契约一直挂在 `ExperienceLoop` 上，连着处理**不同
+目标**时会用旧尺子判新目标；v81 的 `resume_integrity` 看检查点落点 ↔
+当前运行时，**不看契约本来为哪个目标而立**。
+
+`tuan_cli/tools/cua/contract_scope.py`：
+
+- `bind(goal, epoch, criteria_digest)` 落点；`assess()` 输出
+  `bound / unbound / mismatch`。目标文本或判据指纹变了 → mismatch；
+  epoch 提升属插话后预期，只记不判红。
+- 按**字面目标指纹**比对，不做语义相似度判断：表述不同但同一件事
+  会请人重新编译，这是保守而非误判的伪装。
+- `handle` 每轮 `check_scope(text)`；mismatch 时 `ProgressLedger.note`
+  阻断屏幕类判据，链上留 `scope_mismatch` / `scope_blocks`，结果卡标
+  `applicable=False`，给 `rebind_contract` 动作，时间线记 `scope`。
+- **真实缺口修复**：`note` 循环对已 `confirmed` 判据 `continue`，作用域
+  不一致那一轮连阻断计数都不加；现在按轮统一计数，debrief 的 scope
+  分支也不再要求契约未 satisfied —— 链内 `satisfied` 仍如实为 True
+  （上一目标确实达成过），但对当前目标**不适用**。
+
+```python
+a.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+print(a.experience.check_scope("改成点取消"))  # mismatch + remedy
+```
+
+默认（直接 `set_contract`）不绑定，行为逐字不变；显式契约永远优先；
+`auto_contract=True` 对编译自有契约可随新目标刷新绑定。
+
+### 跨账本不变量扩到 17 条
+
+| ID | 约束 |
+|---|---|
+| I15 | 结果卡根因裁决与 `next_best` 一致 |
+| I16 | `scope_mismatch` 记录不得有 `confirmed` |
+| I17 | 根因裁决摘要可用 `arbitrate` 离线重算 |
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **21 组**（taxonomy / scope 真跑 A/B +
+变异探针，invariants 组新增 3 条语义变异），
+`tests/test_cua_v82_taxonomy_scope.py` 回归，`day1_verify` 新增两项。
+CI workflow 与权威补丁无需改动。两层都只观测/判定/建议，优先级是
+工程约定而非形式化因果证明，指纹不声称语义等价；云端 final workflow
+仍受 `workflow` scope 限制待落地。

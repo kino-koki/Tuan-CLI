@@ -109,6 +109,8 @@ class CuaAgent:
         # v77: 可选的自然语言契约自动编译; 默认 False 时逐字保持旧行为
         if auto_contract:
             self.experience.compile_and_set(text)
+        # v82: 契约作用域对账 (旧目标的尺子不得判本轮达成)
+        self.experience.check_scope(text)
         # v80: 开工前可行性对账。impossible 时**不进入 runtime** ——
         # trace 为空是真实的"零动作", 不是把失败包装成成功。
         pf = self.experience.run_preflight(text) if preflight else None

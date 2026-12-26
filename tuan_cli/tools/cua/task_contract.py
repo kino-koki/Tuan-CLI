@@ -144,9 +144,13 @@ class ProgressLedger:
         self.stats = {"observations": 0, "confirms": 0, "stalls": 0,
                       "commands": 0, "suspect_blocks": 0,
                       "fusion_blocks": 0, "fusion_conflicts": 0,
-                      "fusion_corroborated": 0, "freshness_blocks": 0}
+                      "fusion_corroborated": 0, "freshness_blocks": 0,
+                      "scope_blocks": 0}
         # v79: 可选跨通道融合引擎; None 时 v76 行为逐字不变
         self.fusion: Any = None
+        # v82: 可选契约作用域; 不绑定时不做作用域判定
+        self.scope: Any = None
+        self.scope_mismatch: bool = False
 
     # ------------------------------------------------------------ 判定
     def _satisfies(self, c: Criterion, s: dict[str, Any], *,
@@ -184,6 +188,12 @@ class ProgressLedger:
             self.stats["commands"] += 1
         newly: list[str] = []
         transitions: dict[str, str] = {}
+        # v82: 作用域不一致时, 无论判据是否已 confirmed, 本轮都如实
+        # 记一次"旧尺子被阻断"; 否则 confirmed 状态会 continue 掉整轮,
+        # 让上一目标的达成状态静默沿用成新目标的达成依据。
+        if self.scope_mismatch and any(c.kind in SCREEN_KINDS
+                                       for c in self.criteria):
+            self.stats["scope_blocks"] += 1
         # v79: 融合裁决优先于单通道命中 —— 冲突/单通道/仅帧变化都不许
         # 把判据判成"已由屏幕证据证实"。不传 fusion 时完全跳过。
         fv: dict[str, Any] = fusion_verdicts or {}
@@ -216,6 +226,9 @@ class ProgressLedger:
             screen_blocked = bool(suspect) and c.kind in SCREEN_KINDS
             # v80: 证据过期与界面漂移是两个独立根因 —— 前者是时间维度,
             # 后者是界面来源维度; 都阻断屏幕类判据但分别计数留痕。
+            # v82: 契约属于别的目标时, 本轮屏幕证据不得证实旧尺子
+            scope_blocked = (bool(self.scope_mismatch)
+                             and c.kind in SCREEN_KINDS)
             stale_blocked = bool(evidence_stale) and c.kind in SCREEN_KINDS
             if screen_blocked:
                 self.stats["suspect_blocks"] += 1
@@ -226,7 +239,8 @@ class ProgressLedger:
                 fusion_ok = bool(fv_slim[c.key]["allow_confirm"])
                 if not fusion_ok:
                     self.stats["fusion_blocks"] += 1
-            if (not screen_blocked and not stale_blocked and fusion_ok
+            if (not screen_blocked and not stale_blocked
+                    and not scope_blocked and fusion_ok
                     and self._satisfies(c, s, cmd_line=cmd_line,
                                         executed=executed, gated=gated)):
                 st.status = "confirmed"
@@ -258,6 +272,7 @@ class ProgressLedger:
                 "frame_hash": s.get("frame_hash", ""),
                 "gated": bool(gated), "suspect": bool(suspect),
                 "evidence_stale": bool(evidence_stale),
+                "scope_mismatch": bool(self.scope_mismatch),
                 "fusion": fv_slim or None}
         rec = {**body, "prev_hash": self.chain[-1]["hash"] if self.chain
                else "0" * 64}
@@ -288,6 +303,8 @@ class ProgressLedger:
                 "fusion_conflicts": int(self.stats["fusion_conflicts"]),
                 "fusion_corroborated": int(self.stats["fusion_corroborated"]),
                 "freshness_blocks": int(self.stats["freshness_blocks"]),
+                "scope_blocks": int(self.stats["scope_blocks"]),
+                "scope_mismatch": bool(self.scope_mismatch),
                 "confirmed": confirmed, "required": len(req),
                 "progress": (confirmed / len(req)) if req else 0.0,
                 "pending": pending, "stalled": stalled,

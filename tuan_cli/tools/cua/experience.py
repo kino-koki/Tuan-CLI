@@ -48,6 +48,8 @@ from typing import Any
 
 from . import diag
 from . import cross_ledger_invariants
+from .contract_scope import ContractScope, criteria_digest
+from .failure_taxonomy import arbitrate, report as failure_taxonomy_report
 from .capability_preflight import CapabilityPreflight
 from .contract_compiler import ContractCompiler
 from .effort_ledger import EffortLedger
@@ -167,6 +169,11 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
         "屏幕证据已过期（超时未重取屏或连续复用旧观测）：强制重取屏后再判，"
         "过期证据不会证实目标契约",
         True, "observation_freshness"),
+    "rebind_contract": (
+        "config", "重新编译或显式绑定当前目标的完成契约",
+        "契约落点目标与当前目标不一致：旧目标的完成条件不得判本轮达成，"
+        "可用 handle(auto_contract=True) 或重新 set_contract",
+        True, "contract_scope"),
     "resume_mismatch": (
         "command", "observe --force",
         "检查点与当前环境不一致：先重取屏并重新核对目标与完成条件，"
@@ -278,14 +285,48 @@ class ExperienceLoop:
         return self
 
     # ------------------------------------------------------ v76 任务契约
+    def _epoch(self) -> int:
+        ctrl = getattr(self.agent, "controller", None)
+        ep = getattr(ctrl, "epoch", 0)
+        return int(ep() if callable(ep) else (ep or 0))
+
     def set_contract(self, criteria: list[Criterion], *,
-                     stall_after: int = 3) -> ProgressLedger:
-        """启用可选目标契约；未调用时 v75 行为逐字不变。"""
+                     stall_after: int = 3,
+                     bound_goal: str | None = None) -> ProgressLedger:
+        """启用可选目标契约；未调用时 v75 行为逐字不变。
+
+        v82: ``bound_goal`` 非空时把契约绑定到落点目标/epoch, 之后目标
+        变化会被 ``check_scope`` 判为 mismatched 并阻断屏幕证实。
+        """
         self.contract = ProgressLedger(criteria, stall_after=stall_after,
                                        bus=getattr(self.agent, "bus", None))
         self.contract.bus = self.contract.bus or getattr(self.agent, "bus", None)
         self.contract.fusion = self.fusion
+        if bound_goal is not None:
+            sc = ContractScope(bus=getattr(self.agent, "bus", None))
+            sc.bind(bound_goal, self._epoch(), criteria_digest(criteria))
+            self.contract.scope = sc
         return self.contract
+
+    def check_scope(self, goal: str) -> dict[str, Any]:
+        """v82: 当前目标 ↔ 契约落点对账 (只读, 不自动清除契约)。"""
+        c = self.contract
+        if c is None or c.scope is None:
+            if c is not None:
+                c.scope_mismatch = False
+            return ContractScope().assess(goal, self._epoch(),
+                                         criteria_digest(
+                                             c.criteria if c else [])).to_dict()
+        sc: ContractScope = c.scope
+        v = sc.assess(goal, self._epoch(), criteria_digest(c.criteria))
+        c.scope_mismatch = v.status == "mismatch"
+        self.timeline.note(kind="scope", goal=goal, status=v.status,
+                           summary=v.reason[:180],
+                           contract={"status": v.status,
+                                     "bound_goal": v.bound_goal,
+                                     "digest": v.digest})
+        out: dict[str, Any] = v.to_dict()
+        return out
 
     def enable_freshness(self, *, max_age_s: float = 5.0,
                          max_gated: int = 3) -> ObservationFreshness:
@@ -347,8 +388,13 @@ class ExperienceLoop:
         self.compilations.append(d)
         self.compilations = self.compilations[-32:]
         applied = False
-        if c.criteria and self.contract is None:
-            self.set_contract(c.criteria_list())
+        # v82: 编译器自己创建的契约 (带 scope 绑定) 可随新目标刷新;
+        # 显式 set_contract 不带绑定, 永远优先, 不被覆盖。
+        compiled_owned = (self.contract is not None
+                          and getattr(self.contract, "scope", None) is not None
+                          and self.contract.scope.bound_goal is not None)
+        if c.criteria and (self.contract is None or compiled_owned):
+            self.set_contract(c.criteria_list(), bound_goal=c.goal)
             applied = True
             self.timeline.note(kind="contract", goal=c.goal,
                                status="compiled", summary=c.source,
@@ -524,6 +570,8 @@ class ExperienceLoop:
             contract_satisfied=bool(contract_state and contract_state["satisfied"]))
         fresh = (self.freshness.report()
                  if self.freshness is not None else None)
+        scope_off = (self.contract is not None
+                     and self.contract.scope_mismatch)
         o.evidence = {
             "path": getattr(rep, "path", ""), "reason": reason,
             "compilation": (self.compilations[-1]
@@ -553,7 +601,12 @@ class ExperienceLoop:
                           "stalled": contract_state["stalled"],
                           "chain_ok": contract_state["chain_ok"],
                           "records": contract_state["records"],
-                          "hint": contract_hint}
+                          "hint": contract_hint,
+                          "applicable": not scope_off,
+                          "scope_mismatch": contract_state.get(
+                              "scope_mismatch", False),
+                          "scope_blocks": contract_state.get(
+                              "scope_blocks", 0)}
                          if contract_state is not None else None),
         }
 
@@ -586,6 +639,14 @@ class ExperienceLoop:
             o.evidence["block_reason"] = dr
             o.next_best = playbook(dr, alternative=self._alternative(last_cmd),
                                    source="safety_gate")
+        elif (scope_off and not self.drift.suspect
+              and streak < self.stall_after):
+            # v82: 旧目标的完成契约不得判本轮达成。即使链上已 satisfied
+            # (上一轮的目标), 对当前目标而言这份契约**不适用** —— 结果卡
+            # 标 applicable=False, 不把旧成就静默沿用成新成就。
+            o.status = PARTIAL
+            o.confidence = "high"
+            o.next_best = playbook("rebind_contract", source="contract_scope")
         elif (fresh is not None and fresh["stale"]
               and not self.drift.suspect
               and streak < self.stall_after
@@ -646,6 +707,10 @@ class ExperienceLoop:
             o.confidence = "medium"
             o.next_best = playbook(reason or "no_change", source="runtime")
 
+        # v82: 声明式根因裁决 (只读旁路) —— 把 if/elif 的隐式"让位"
+        # 变成可复核的 primary/secondary/suppressed 结论, 不改判定本身。
+        rc = arbitrate(o)
+        o.evidence["root_cause"] = rc.to_dict()
         self.stats[o.status] = self.stats.get(o.status, 0) + 1
         if o.next_best is not None:
             self.stats["playbooks"] += 1
@@ -870,5 +935,10 @@ class ExperienceLoop:
                 "preflight": self.preflight.report(),
                 "resume_integrity": self.resume_integrity.report(),
                 "invariants": cross_ledger_invariants.report(),
+                "failure_taxonomy": failure_taxonomy_report(),
+                "contract_scope": (self.contract.scope.report()
+                                   if self.contract is not None
+                                   and self.contract.scope is not None
+                                   else None),
                 "adoptions": [dict(x) for x in self.adoptions[-5:]],
                 "recent": [o.to_dict() for o in self.outcomes[-5:]]}

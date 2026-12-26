@@ -13,6 +13,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 声明式根因裁决与契约作用域 (v82)
+
+**1. 声明式根因裁决** (`tuan_cli/tools/cua/failure_taxonomy.py`)
+`debrief` 的判定分支从 v75 长到 v81，根因优先级是**隐式** if/elif 链，
+`stale`/`budget_stop` 让位给 `drift`/`stall` 只写在注释里，用户永远看不到
+"这轮为什么判成这个、哪些根因被压住了"，改一处顺序就可能悄悄改结论。
+本模块做**只读旁路**，不改任何判定分支：
+
+- `TAXONOMY` 把 10 个根因写成带优先级的声明式单一真源，每个带
+  `detect` 条件、`source`（对应 `NextBestAction.source`）、`remedy`；
+- `arbitrate(outcome)` 从结果卡 `evidence` 提取信号，收集**所有**候选，
+  按优先级裁决 `primary`/`secondary`；被显式条件压制的候选单独列
+  `suppressed` 并写明 `suppressed_by`，把"让位逻辑"变成可复核结论；
+- `consistent_with_next_action` 校验裁决与实际 `next_best.source` 一致，
+  不一致时如实标 `arbitration_mismatch` —— **不偷偷改判定**，而是把
+  "隐式优先级与声明式优先级分歧"变成可诊断事实；
+- `digest` 稳定可离线重算（对 `outcome.to_dict()` 重算一致）；
+  结果卡 `evidence["root_cause"]`、移交包、`status()` 统一出口。
+
+修掉一个真实实现陷阱：`_signals` 里残留的 `nb = getattr(...)` 覆盖了
+dict 分支的 `next_best`，导致对 `to_dict()` 后结果卡重算时读不到
+`next_source`，离线复核误报分歧 —— 删除残留行后对象/字典两条路径一致。
+
+**2. 契约作用域** (`tuan_cli/tools/cua/contract_scope.py`)
+`set_contract()` 之后契约一直挂在 `ExperienceLoop` 上，连着处理**不同
+目标**时，旧契约的 `ocr_contains` 会被新目标的屏幕证据"证实"，甚至
+上一轮已 `satisfied` 的契约被静默沿用成新目标的达成依据。v81 的
+`resume_integrity` 看的是检查点落点 ↔ 当前运行时，**不看契约本来是为
+哪个目标立的**。
+
+- `ContractScope.bind(goal, epoch, criteria_digest)` 落点记录；
+  `assess()` 逐项比对输出 `bound / unbound / mismatch` 与可复核 `reason`。
+  目标文本变了或判据指纹变了判 mismatch；epoch 提升属插话后的预期
+  变化，只记不判红。按**字面目标指纹**比对，不做语义相似度判断。
+- `handle` 每轮做一次 `check_scope(text)`；mismatch 时
+  `ProgressLedger.note(scope_mismatch=...)` 阻断屏幕类判据，链上独立留
+  `scope_mismatch` / `scope_blocks`，结果卡标 `applicable=False` 并给
+  `rebind_contract` 具体动作，时间线记 `scope` 事件。
+- **真实缺口修复**：`note` 循环对已 `confirmed` 的判据 `continue`，
+  导致作用域不一致时这一轮**连阻断计数都不加**，旧成就静默沿用。
+  现在在循环开头统一按轮记一次 `scope_blocks`；debrief 的 scope 分支
+  也不再要求"契约未 satisfied" —— 链内 `satisfied` 仍如实为 True
+  （上一目标确实达成过），但对当前目标**不适用**。
+- 默认（直接 `set_contract`）不绑定，行为逐字不变；显式契约永远优先
+  不被自动编译覆盖；`auto_contract=True` 对编译自有契约可随新目标刷新
+  作用域（`compile_and_set` 据此重编译并重新绑定）。
+
+**跨账本不变量扩到 17 条**：新增 I15（根因裁决与 next_best 一致）、
+I16（scope_mismatch 记录不得 confirmed）、I17（根因摘要可离线重算）；
+`handoff.verify()` 统一出口随之覆盖新维度。
+
+接线: `check_cua_experience.py` 扩到 21 组 (taxonomy / scope 真跑 A/B +
+变异探针, invariants 组新增 3 条语义变异并更新到 17 条口径);
+`tests/test_cua_v82_taxonomy_scope.py`; day1 experience 组新增两项;
+docs / 双语 README / CHANGELOG 追加 v82 条目。CI workflow 与权威补丁
+无需改动。
+
+**诚实边界**: 两层都只观测/判定/建议, 不改判定分支与闸门（裁决层是
+只读旁路, 作用域层是可选绑定）; 优先级是工程约定而非形式化因果证明;
+指纹是工程摘要, 不声称语义等价; final workflow 仍受 `workflow` scope
+限制待落地。
+
 ### 新增 · CUA 跨账本不变量与续跑一致性 (v81)
 
 **1. 跨账本语义不变量** (`tuan_cli/tools/cua/cross_ledger_invariants.py`)

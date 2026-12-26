@@ -34,7 +34,8 @@ from . import diag
 
 #: 允许的记录类型；未知类型拒绝写入，避免悄悄塞进不可复核的事件
 KINDS = frozenset({"outcome", "checkpoint", "resume", "contract",
-                   "drift", "fusion", "handoff", "freshness", "preflight"})
+                   "drift", "fusion", "handoff", "freshness", "preflight",
+                   "scope"})
 
 
 def _hash(prev: str, body: dict[str, Any]) -> str:
@@ -87,7 +88,7 @@ class SessionTimeline:
         self.stats = {"outcome": 0, "checkpoint": 0, "resume": 0,
                       "contract": 0, "drift": 0, "fusion": 0,
                       "handoff": 0, "freshness": 0, "preflight": 0,
-                      "rejected": 0}
+                      "scope": 0, "rejected": 0}
 
     def note(self, *, kind: str, goal: str = "", status: str = "",
              summary: str = "", contract: dict[str, Any] | None = None,

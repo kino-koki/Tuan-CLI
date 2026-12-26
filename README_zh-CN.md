@@ -719,3 +719,31 @@ critical 并给 `observe --force` 具体恢复动作; `epoch`/`drift_baseline`/
 权威补丁无需改动。边界: 两层都只观测/判定/建议; 不变量是工程约束非
 形式化证明; 指纹不声称覆盖运行时全部状态; final workflow 仍受
 `workflow` scope 限制待落地。
+
+**v82: 根因裁决 + 契约作用域 —— 让隐式优先级可复核, 别让旧目标的尺子判本轮达成。**
+`debrief` 判定分支从 v75 长到 v81, 根因优先级藏在 `if/elif` 里,
+"让位给更具体根因"只写在注释中。`tuan_cli/tools/cua/failure_taxonomy.py`
+做**只读旁路**: `TAXONOMY` 把 10 个根因写成带优先级的声明式单一真源
+(每个带 detect 条件、对应 `NextBestAction.source`、remedy);
+`arbitrate(outcome)` 收集所有候选择出 `primary`/`secondary`, 并把每个
+**被压制**候选连同 `suppressed_by` 理由列出。`consistent_with_next_action`
+校验裁决与实际 `next_best.source`, 分歧如实标 `arbitration_mismatch`
+而**不偷偷改判定**; digest 可对 `outcome.to_dict()` 离线重算 (顺带修掉
+一行覆盖 dict 分支 `next_best` 的残留赋值); 结果卡、移交包、`status()`
+统一出口。第二个方向 `contract_scope.py`: `ProgressLedger` 一直挂在
+`ExperienceLoop` 上, 连着处理**不同目标**时旧契约的 `ocr_contains`
+会被新目标屏幕证据"证实", 甚至上一轮已 `satisfied` 的成就被静默沿用。
+`bind()` 记录落点 goal/epoch/判据摘要, `assess()` 输出
+`bound/unbound/mismatch` 与可复核理由 (epoch 提升属预期不单独判红;
+按字面指纹比对, 不猜语义相似度); `handle` 每轮对账, mismatch 时阻断
+屏幕类判据、链上独立留 `scope_mismatch`/`scope_blocks`、结果卡标
+`applicable=False` 并给 `rebind_contract` 具体动作, 时间线记 `scope`。
+真实缺口修复: `note` 循环对已 `confirmed` 判据 `continue`, 导致作用域
+不一致那一轮**连阻断计数都不加**; 现在按轮统一计数, debrief 的 scope
+分支也不再要求"契约未 satisfied" —— 链内 `satisfied` 仍如实为 True
+(上一目标确实达成过), 但对当前目标**不适用**。默认不绑定时行为逐字
+不变, 显式契约永远优先, `auto_contract=True` 可随新目标刷新编译自有
+绑定。跨账本不变量扩到 17 条 (I15–I17); 由门禁新增两组真跑 A/B +
+变异探针 (共 21 组)、新回归测试、3 条新语义变异、day1 新两项验证;
+CI workflow 与权威补丁无需改动。边界: 两层都只观测/判定/建议; 优先级
+是工程约定非形式化因果证明; final workflow 仍受 `workflow` scope 限制。

@@ -63,6 +63,9 @@ from tuan_cli.core.execution_gate import ExecutionGate  # noqa: E402
 from tuan_cli.core.tool_executor import ToolExecutor  # noqa: E402
 from tuan_cli.tools.cua import cross_ledger_invariants as cli  # noqa: E402
 from tuan_cli.tools.cua.resume_integrity import ResumeIntegrity  # noqa: E402
+from tuan_cli.tools.cua.failure_taxonomy import (  # noqa: E402
+    arbitrate, report as taxonomy_report, TAXONOMY)
+from tuan_cli.tools.cua.contract_scope import ContractScope, criteria_digest  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -1018,7 +1021,7 @@ def probe_invariants() -> dict[str, Any]:
     import copy
     a, pkg = _rich_pkg()
     inv = cli.check(pkg)
-    clean = (inv.ok and inv.checks == 14
+    clean = (inv.ok and inv.checks == 17
              and inv.passed >= 10 and bool(inv.digest)
              and handoff.verify(pkg)["invariants"]["ok"])
     stable = (cli.check(pkg).digest == inv.digest
@@ -1097,6 +1100,24 @@ def probe_invariants() -> dict[str, Any]:
     def timeline_break(q):
         q["timeline"]["chain"][-1]["kind"] = "伪造"
 
+    def forged_rc_digest(q):
+        for x in q["outcomes"]:
+            rc = (x.get("evidence") or {}).get("root_cause")
+            if isinstance(rc, dict):
+                rc["digest"] = "deadbeef"
+                break
+
+    def flipped_rc_consistency(q):
+        for x in q["outcomes"]:
+            rc = (x.get("evidence") or {}).get("root_cause")
+            if isinstance(rc, dict):
+                rc["consistent_with_next_action"] = False
+                break
+
+    def scope_with_confirm(q):
+        for x in q["contract"]["chain"]:
+            x["scope_mismatch"] = True
+
     checks = {
         "I01_confirmed_requires_chain": (fake_satisfied, "critical"),
         "I02_satisfied_requires_productive": (no_productive, "critical"),
@@ -1111,6 +1132,11 @@ def probe_invariants() -> dict[str, Any]:
         "I12_chains_internally_verified": (timeline_break, "critical"),
         "I09_effort_covers_contract": (effort_short, "warn"),
         "I11_stale_state_agreement": (stale_state, "warn"),
+        "I15_root_cause_consistent_with_action": (flipped_rc_consistency,
+                                                  "critical"),
+        "I16_scope_mismatch_blocks_confirmation": (scope_with_confirm,
+                                                   "critical"),
+        "I17_root_cause_digest_recomputable": (forged_rc_digest, "critical"),
     }
     caught: dict[str, bool] = {}
     for iid, (fn, sev) in checks.items():
@@ -1127,7 +1153,7 @@ def probe_invariants() -> dict[str, Any]:
                in hv["invariants"]["violations"])
     # 交接卡也要带上不变量结论
     card_ok = "跨账本不变量" in handoff.restore_readonly(pkg)["card"]
-    status_ok = a.status()["experience"]["invariants"]["count"] == 14
+    status_ok = a.status()["experience"]["invariants"]["count"] == 17
     return {"clean_package": clean, "digest_stable_offline": stable,
             "mutations_caught": caught, "handoff_unified_exit": unified,
             "card_shows_invariants": card_ok, "status_export": status_ok,
@@ -1235,6 +1261,181 @@ def probe_resume_integrity() -> dict[str, Any]:
                        events_ok, concrete, status_ok, stats_ok))}
 
 
+def probe_taxonomy() -> dict[str, Any]:
+    """声明式根因裁决: 隐式让位显式化, 与实际 next_best 对账复核。"""
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+
+    def multi():
+        a = _agent()
+        _wire_perception(a, ("就绪",))
+        a.set_contract([Criterion("ocr_contains", "导出成功")])
+        a.planner = ScriptedPlanner(
+            ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+             "observe\n", "click 3 3\n", "observe\n", "click 4 4\n",
+             "observe\n", "click 5 5\n", "done\n"])
+        return a, a.handle("导出报表")
+
+    a, r = multi()
+    rc = r.outcome.evidence["root_cause"]
+    multi_ok = (rc["primary"] == "budget_stop"
+                and rc["primary_source"] == "effort_ledger"
+                and "contract_unmet" in rc["secondary"]
+                and rc["consistent_with_next_action"]
+                and not rc["arbitration_mismatch"]
+                and "P=40" in rc["rationale"]
+                and len(rc["candidates"]) >= 3
+                and bool(rc["digest"]))
+    # 离线重算: 对 to_dict() 后的结果卡重算, 摘要一致
+    recomputed = arbitrate(r.outcome.to_dict())
+    offline_ok = (recomputed.digest == rc["digest"]
+                  and recomputed.primary == rc["primary"])
+    # 达成场景无失败根因
+    b = _agent()
+    _three_channel_perception(b, ("导出成功",), ("完成", "导出成功"))
+    b.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    r2 = b.handle("导出报表")
+    rc2 = r2.outcome.evidence["root_cause"]
+    achieved_ok = (rc2["primary"] == "achieved"
+                   and rc2["candidates"] == []
+                   and rc2["consistent_with_next_action"]
+                   and not r2.outcome.next_best)
+    # 压制: drift suspect 时 stale/budget 被显式压制并写明理由
+    c = _agent()
+    _switching_perception(c)
+    c.enable_freshness(max_age_s=0.001, max_gated=2)
+    c.set_contract([Criterion("ocr_contains", "导出成功")])
+    c.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "observe\n", "click 4 4\n", "done\n"])
+    r3 = c.handle("导出报表")
+    rc3 = r3.outcome.evidence["root_cause"]
+    suppressed_ok = (rc3["primary"] == "context_switch"
+                     and any(x["suppressed_by"] == "context_switch"
+                             for x in rc3["suppressed"])
+                     and "被显式压制" in rc3["rationale"])
+    # 裁决与实际动作分歧: 如实标 arbitration_mismatch, 不偷偷改判定
+    fake = {"status": "partial",
+            "evidence": {"effect": {}, "freshness": {}, "effort": {},
+                         "drift": {}, "contract": {}},
+            "next_best": {"source": "totally_wrong_source"}}
+    mism = arbitrate(fake)
+    mismatch_ok = (mism.arbitration_mismatch
+                   and not mism.consistent_with_next_action
+                   and "分歧" in mism.rationale)
+    # 优先级声明式单一真源, 数字越小越优先
+    declarative = (taxonomy_report()["count"] == 10
+                   and [x[1] for x in TAXONOMY]
+                   == sorted(x[1] for x in TAXONOMY)
+                   and any(x[0] == "scope_mismatch" for x in TAXONOMY))
+    status_ok = a.status()["experience"]["failure_taxonomy"]["count"] == 10
+    # 所有真跑结果卡都与实际 next_best 一致
+    all_consistent = all(
+        x.outcome.evidence["root_cause"]["consistent_with_next_action"]
+        for x in (r, r2, r3))
+    return {"multi_root_arbitration": multi_ok,
+            "offline_recompute": offline_ok,
+            "achieved_no_root_cause": achieved_ok,
+            "suppression_explicit": suppressed_ok,
+            "mismatch_reported_not_hidden": mismatch_ok,
+            "declarative_priority_source": declarative,
+            "status_export": status_ok,
+            "real_outcomes_consistent": all_consistent,
+            "ok": all((multi_ok, offline_ok, achieved_ok, suppressed_ok,
+                       mismatch_ok, declarative, status_ok,
+                       all_consistent))}
+
+
+def probe_scope() -> dict[str, Any]:
+    """契约作用域: 旧目标的尺子不得判本轮达成, 绑定可复核。"""
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+
+    def compiled():
+        a = _agent()
+        _three_channel_perception(a, ("导出成功",), ("完成", "导出成功"))
+        a.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+        return a
+
+    # 独立账本: unbound / bound / mismatch / epoch 提升不单独判红
+    sc = ContractScope()
+    unbound = sc.assess("导出报表", 0, "fp1").status == "unbound"
+    sc.bind("导出报表", 0, "fp1")
+    bound = sc.assess("导出报表", 0, "fp1").status == "bound"
+    mm = sc.assess("改成点取消", 0, "fp1")
+    mismatch = (mm.status == "mismatch" and mm.remedy
+                and "重新编译" in mm.remedy and bool(mm.digest))
+    epoch_ok = sc.assess("导出报表", 3, "fp1").epoch_advanced
+    crit_changed = sc.assess("导出报表", 0, "fp2").criteria_changed
+    digest_stable = (criteria_digest([Criterion("ocr_contains", "完成")])
+                     == criteria_digest([Criterion("ocr_contains", "完成")]))
+
+    # 未绑定时行为逐字不变 (直接 set_contract)
+    d = _agent()
+    _three_channel_perception(d, ("导出成功",), ("完成", "导出成功"))
+    d.set_contract([Criterion("ocr_contains", "导出成功")])
+    d.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    r0 = d.handle("导出报表")
+    unbound_compat = (r0.outcome.status == "achieved"
+                      and d.experience.check_scope("另一个目标")["status"]
+                      == "unbound")
+    # 编译绑定: 同目标 bound, 新目标 mismatch
+    a = compiled()
+    a.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+    bound_main = (a.experience.contract.scope.status == "bound"
+                  and a.experience.check_scope(
+                      '导出报表，直到显示"导出成功"')["status"] == "bound")
+    v = a.experience.check_scope("改成点取消")
+    mismatch_main = (v["status"] == "mismatch"
+                     and a.experience.contract.scope_mismatch is True
+                     and any(x["kind"] == "scope"
+                             for x in a.experience.timeline.chain))
+    # 主链: 新目标下旧契约不得被屏幕证据证实, 给重新绑定建议
+    r = a.handle("改成点取消")
+    # 链内 satisfied 仍如实为 True (上一目标确实达成过), 但对本轮
+    # **不适用**: applicable=False 才是作用域契约要守的口径。
+    main_blocks = (r.outcome.status != "achieved"
+                   and r.outcome.evidence["contract"]["applicable"] is False
+                   and a.experience.contract.status()["scope_blocks"] >= 1
+                   and any(x.get("scope_mismatch")
+                           for x in a.experience.contract.chain)
+                   and r.outcome.next_best is not None
+                   and r.outcome.next_best.source == "contract_scope"
+                   and "重新编译" in r.outcome.next_best.action)
+    # 裁决层把 scope_mismatch 列为最高优先级候选之一
+    arb_ok = arbitrate(r.outcome).primary == "scope_mismatch"
+    # auto_contract 对编译自有契约可随新目标刷新作用域
+    e = compiled()
+    e.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+    v2 = e.handle('查看日志，直到显示"完成"', auto_contract=True)
+    refresh_ok = (e.experience.contract.scope.status == "bound"
+                  and not e.experience.contract.scope_mismatch)
+    # 显式 set_contract 永远优先, 不被自动编译覆盖
+    f = _agent()
+    f.set_contract([Criterion("ocr_contains", "显式条件")])
+    comp = f.experience.compile_and_set('自动编译，直到显示"完成"')
+    explicit_wins = comp["applied"] is False
+    # 移交包 / 交接卡 / status 出口
+    pkg = a.handoff()
+    card = handoff.restore_readonly(pkg)
+    export_ok = (pkg.get("contract_scope") is not None
+                 and "契约作用域" in card["card"]
+                 and a.status()["experience"]["contract_scope"]["status"]
+                 == "mismatch")
+    return {"independent_state_machine": unbound and bound and mismatch
+            and epoch_ok and crit_changed and digest_stable,
+            "unbound_default_compat": unbound_compat,
+            "compile_binds_scope": bound_main,
+            "mismatch_detected": mismatch_main,
+            "main_chain_blocks_old_ruler": main_blocks,
+            "taxonomy_sees_scope": arb_ok,
+            "auto_contract_refreshes": refresh_ok,
+            "explicit_contract_priority": explicit_wins,
+            "package_and_status_export": export_ok,
+            "ok": all((unbound, bound, mismatch, epoch_ok, crit_changed,
+                       digest_stable, unbound_compat, bound_main,
+                       mismatch_main, main_blocks, arb_ok, refresh_ok,
+                       explicit_wins, export_ok))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -1256,7 +1457,8 @@ def probe_wiring() -> dict[str, Any]:
             "test_cua_v75_experience.py", "test_cua_v76_contract.py",
             "test_cua_v77_autocontract.py", "test_cua_v78_drift_playbook.py",
             "test_cua_v79_fusion_effort.py", "test_cua_v80_preflight_freshness.py",
-            "test_cua_v81_invariants_resume.py")),
+            "test_cua_v81_invariants_resume.py",
+            "test_cua_v82_taxonomy_scope.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "contract_compiler.py", "session_timeline.py")),
@@ -1268,6 +1470,8 @@ def probe_wiring() -> dict[str, Any]:
             "capability_preflight.py", "observation_freshness.py")),
         "v81_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "cross_ledger_invariants.py", "resume_integrity.py")),
+        "v82_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
+            "failure_taxonomy.py", "contract_scope.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
@@ -1280,7 +1484,9 @@ def probe_wiring() -> dict[str, Any]:
                        and "预检" in read("scripts/day1_verify.py")
                        and "安全联动" in read("scripts/day1_verify.py")
                        and "不变量" in read("scripts/day1_verify.py")
-                       and "续跑一致性" in read("scripts/day1_verify.py")),
+                       and "续跑一致性" in read("scripts/day1_verify.py")
+                       and "根因裁决" in read("scripts/day1_verify.py")
+                       and "契约作用域" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
@@ -1289,21 +1495,24 @@ def probe_wiring() -> dict[str, Any]:
                    and "Viewport Drift" in read("README.md")
                    and "Evidence Fusion" in read("README.md")
                    and "Capability Preflight" in read("README.md")
-                   and "Cross-Ledger Invariants" in read("README.md")),
+                   and "Cross-Ledger Invariants" in read("README.md")
+                   and "Failure Taxonomy" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
                       and "任务契约" in read("README_zh-CN.md")
                       and "契约自动编译" in read("README_zh-CN.md")
                       and "界面漂移" in read("README_zh-CN.md")
                       and "证据融合" in read("README_zh-CN.md")
                       and "能力预检" in read("README_zh-CN.md")
-                      and "跨账本不变量" in read("README_zh-CN.md")),
+                      and "跨账本不变量" in read("README_zh-CN.md")
+                      and "契约作用域" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
                       and "v76" in read("CHANGELOG.md")
                       and "v77" in read("CHANGELOG.md")
                       and "v78" in read("CHANGELOG.md")
                       and "v79" in read("CHANGELOG.md")
                       and "v80" in read("CHANGELOG.md")
-                      and "v81" in read("CHANGELOG.md")),
+                      and "v81" in read("CHANGELOG.md")
+                      and "v82" in read("CHANGELOG.md")),
         "contract_docs": ("任务契约" in read("docs/cua-experience.md")
                           and "自动编译" in read("docs/cua-experience.md")
                           and "会话级体验时间线" in read("docs/cua-experience.md")
@@ -1314,7 +1523,9 @@ def probe_wiring() -> dict[str, Any]:
                           and "能力预检" in read("docs/cua-experience.md")
                           and "观测新鲜度" in read("docs/cua-experience.md")
                           and "跨账本不变量" in read("docs/cua-experience.md")
-                          and "续跑一致性" in read("docs/cua-experience.md")),
+                          and "续跑一致性" in read("docs/cua-experience.md")
+                          and "根因裁决" in read("docs/cua-experience.md")
+                          and "契约作用域" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -1337,6 +1548,7 @@ def main(argv: list[str] | None = None) -> int:
          "safety_linkage": probe_safety_linkage(),
          "invariants": probe_invariants(),
          "resume_integrity": probe_resume_integrity(),
+         "taxonomy": probe_taxonomy(), "scope": probe_scope(),
          "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
