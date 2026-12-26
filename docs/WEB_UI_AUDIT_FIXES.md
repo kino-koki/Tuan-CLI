@@ -168,7 +168,34 @@
 
 **如实撤回**：Q3/P7 的「设置弹窗 Tab 逃逸 9/10 次」是弹窗根本没打开导致的伪问题；P3/P9 的 `ERR` 是探针用了不存在的 `.a-panel[data-panel=...]` 选择器（实际是 `.panel[data-panel=...]`）；P11 斜杠+Ctrl+K 是正确互斥而非冲突。另外 `End` 落在「更多」触发器并打开菜单是 tablist 的合理键盘流，不是方向键失效。
 
-## 十四、如实保留的边界
+## 十四、攻击收口第五轮（R–S 轮）
+
+再做 2 轮攻击（pill 循环 / toast 反悔 / 会话项 / 顶栏 aria / 后台面板 / mode-seg / 拖拽 / 明细 / 极端视口设置弹窗，再精确复核），**确认 12 个真问题**。打不动的部分：pill 三档循环、离线模式下工作模式回落 Chat（既有设计）、拖拽反馈、280×600 设置弹窗无溢出、宽 diff 与设置弹窗叠加、深色对比度、9 档视口均正常。
+
+**P1-A `viewBtn` 的 `aria-expanded` 永不同步**：其 click 带 `e.stopPropagation()`，`document.addEventListener('click',syncAria)` 永远收不到，打开 `view-open` 时仍 `false`、关闭也 `false`。改由 body class 单向派生，连同 `hamb` 一起不再依赖事件顺序；实测开 `true` / 关 `false`。
+
+**P1-B `hamb` 单向 open 与 toggle 语义不符**：点第二次不关闭抽屉（只有 scrim 能关），`aria-expanded` 却宣称可展开。改成 `classList.toggle('drawer-open')`；实测第二次点击后 `false` 且抽屉关闭。
+
+**P1-C 后台面板关闭控件键盘不可用（第四轮补丁引入）**：第四轮把焦点交接给 `#tcClose`，但它是 `DIV` 无 `role`/`tabindex`/键盘处理，Enter 关不掉。补 `role=button`/`aria-label`/`tabindex=0` 与 Enter/Space 处理；实测聚焦 `tcClose` 后 Enter 使 `.open` 落回 false。
+
+**P1-D 急停在离线预览下抛未捕获异常、且零反馈**：`tcStop.click()` 的 `req('/api/cua/stop')` 在 `file://` 下必然 `Failed to fetch`，`.then` 无 catch 产生 `pageerror`，badge 仍「后台执行中」。离线分支直接写本地反馈（badge「已急停（离线预览）」、胶囊「已请求急停（离线预览）」、日志说明），在线 `.then` 补 catch。实测 `0 pageerror` 且反馈可见。
+
+**P1-E 状态播报链静默**：`/approvals`、思考档位、模型、工作模式、反悔按钮全靠 `#toast`，但容器无 `role`/`aria-live`；`#tcBadge` 状态变化也无播报。补 `role=status aria-live=polite aria-atomic=true` 与 badge 的 live；不重复给 pill 加 live，避免双播报。
+
+**P2 七项**：
+- 右键菜单 `#pop` / 6 个 `.pop-item` 无 `menu`/`menuitem` 语义。
+- `#modeSeg` 改 `radiogroup`、4 个 `.mode-key` 派生 `role=radio`/`aria-checked`/roving tabindex 与方向键 Home/End。
+- `#scList` 补 `role=region`、`#scDetail` 补 `aria-label`、`#navReopen` 补 `aria-expanded="false"`（恒定，不反向派生以免与「展开侧栏」动作语义相反）。
+- 会话项切换后焦点留在旧控件 → 交回 `#inp`。
+- `#tuanCuaFabStop` 补 `aria-label`。
+- **`#tuanCuaPanel` 显隐真源修正**：面板靠 `.open` + `transform` 移出屏幕，`visibility` 始终 `visible`；第三轮 `syncPanelInert` 与第四轮 `#scBg` 焦点交接却用 `getComputedStyle(...).visibility` 判断，注释也写错。统一改读 `.open` class，CUA 脚本自己在 `toggle()` 里同步 `aria-hidden`（关闭态也退出可访问性树），实测打开 `false` / 模态叠加 `true` / Esc 恢复 `false`。
+- 第三轮契约断言按新真源升级（如实标注契约变更，非回归）。
+
+**验证**：契约测试 **113 passed**（前八轮 102 + 本轮 11）；第五轮复验 26 组 + 面板真源 5 组全通过、0 `pageerror`；既有八轮 21+18+22+20+22+21+24+25 项零回归；`node --check`（主脚本与 CUA 片段各一次）/ CSS 括号 / 静态 DOM ID 唯一均通过。**设计令牌仍零改动**。
+
+**如实撤回**：R5b「模式切换不生效」是离线预览回落 Chat 的既有设计；R7 会话项探针用了 `:nth-child(2)` 错形状；R4「抽屉没关」是探针没点 scrim；`End` 落「更多」并开菜单是 tablist 合理键盘流；AA5 按 Enter 未关面板是 Esc 后焦点已离开 `tcClose` 的探针形状问题（Z8 已证聚焦时有效）。Z10 日志里残留的 `TypeError: Failed to fetch` 来自既有 `refresh()` 的 catch 日志，不是未捕获异常。
+
+## 十五、如实保留的边界
 
 - 变更摘要采用「明确标注」方案，**未接入真实逐行 diff 数据**；逐文件回滚、真实 Git 分支/dirty 读取、真实效应清单未接后端。
 - 后台进度依赖 CUA 状态里的 `step/total/progress` 字段，离线预览只显示状态文本。

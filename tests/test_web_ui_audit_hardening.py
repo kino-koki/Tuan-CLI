@@ -29,6 +29,12 @@ def _js() -> str:
     return H.split("<script>", 1)[1].split("</script>", 1)[0]
 
 
+def _cua_js() -> str:
+    """CUA 面板片段由 frontend.py 注入为最后一个 <script> 块。"""
+    i = H.rfind("<script>")
+    return H[i:].split("</script>", 1)[0]
+
+
 class TestDesignTokensFrozen:
     def test_root_and_dark_token_blocks_byte_identical(self):
         root = re.search(r":root\{(.*?)\n\}", H, re.S)
@@ -571,7 +577,8 @@ class TestThirdAttackClosure:
         js = _js()
         tail = js[js.find("function syncPanelInert"):]
         head = tail[:tail.find("var locked=false;")]
-        assert "modal&&shown" in head
+        assert "(!shown||modal)" in head
+        assert "panel.classList.contains('open')" in head
         assert "setA(panel,'aria-hidden'" in head
 
     def test_observer_is_loop_safe(self):
@@ -671,6 +678,85 @@ class TestFourthAttackClosure:
         assert "finally{locked=false}" in tail
         assert "var ST=" not in tail
         assert "window.ATK4" not in tail
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA
+        assert H.count(":root{") == 7
+
+
+class TestFifthAttackClosure:
+    """攻击收口第五轮: 顶栏 aria 同源 / 语义播报 / 后台面板键盘与离线急停。"""
+
+    def test_toast_and_pop_are_announced(self):
+        assert '<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>' in H
+        assert '<div class="pop" id="pop" role="menu" aria-label="会话操作"></div>' in H
+
+    def test_mode_seg_radiogroup_and_detail_semantics(self):
+        assert '<div class="mode-seg" id="modeSeg" role="radiogroup"' in H
+        assert '<div id="scList" role="region" aria-label="未就绪数据明细"></div>' in H
+        assert 'id="scDetail" title="展开/收起状态明细" aria-label="展开/收起状态明细"' in H
+        assert 'id="navReopen" title="展开侧栏" aria-label="展开侧栏" aria-expanded="false"' in H
+
+    def test_hamb_is_a_real_toggle(self):
+        js = _js()
+        assert "body.classList.remove('dock-open');body.classList.toggle('drawer-open')" in js
+
+    def test_session_switch_hands_focus_to_input(self):
+        js = _js()
+        assert "var i=$('#inp');if(i)try{i.focus({preventScroll:true})}catch(x){}" in js
+
+    def test_topbar_aria_derived_from_body_class(self):
+        js = _js()
+        tail = js[js.find("攻击收口第五轮 · 顶栏 aria 同源派生"):]
+        head = tail[:tail.find("function syncPop")]
+        assert "b.classList.contains('drawer-open')" in head
+        assert "b.classList.contains('view-open')" in head
+        assert "setA($('#viewBtn'),'aria-expanded'" in head
+        assert "恒定 false" in tail  # navReopen 不反向派生
+
+    def test_radiogroup_keyboard_and_derived_semantics(self):
+        js = _js()
+        tail = js[js.find("攻击收口第五轮 · 顶栏 aria 同源派生"):]
+        assert "function syncPop()" in tail
+        assert "setA(x,'role','menuitem')" in tail
+        assert "function syncMode()" in tail
+        assert "setA(k,'role','radio')" in tail
+        assert "setA(k,'aria-checked',on?'true':'false')" in tail
+        assert "function onModeKey(e)" in tail
+        assert "ks[n].click()" in tail
+        assert "var locked=false;" in tail
+
+    def test_cua_panel_open_class_is_the_only_visibility_source(self):
+        js = _cua_js()
+        assert "panel.classList.toggle('open',open);" in js
+        assert "panel.setAttribute('aria-hidden',open?'false':'true');" in js
+        assert 'id="tuanCuaPanel" aria-label="后台可视操作面板" role="complementary" aria-hidden="true"' in H
+        main = _js()
+        assert "var shown=panel.classList.contains('open');" in main
+        assert "setA(panel,'aria-hidden',(!shown||modal)?'true':'false');" in main
+        assert "if(c&&p&&p.classList.contains('open'))" in main
+
+    def test_cua_close_is_keyboard_operable(self):
+        assert 'id="tcClose" title="关闭" role="button" aria-label="关闭后台可视操作面板" tabindex="0"' in H
+        js = _cua_js()
+        assert "$('tcClose').onkeydown=function(e){if(e.key==='Enter'||e.key===' ')" in js
+
+    def test_cua_status_and_stop_labels(self):
+        assert 'id="tcBadge" role="status" aria-live="polite"' in H
+        assert 'aria-label="取消当前后台任务（急停）"' in H
+
+    def test_offline_stop_has_local_feedback_and_no_fetch(self):
+        js = _cua_js()
+        tail = js[js.find("function cancelFromFab"):]
+        assert "if(!/^https?:$/.test(location.protocol))" in tail
+        assert "'后台操作 · 已请求急停（离线预览）'" in tail
+        assert "'已急停（离线预览）'" in tail
+        assert "return;" in tail
+        assert ".catch(function(e){log('急停失败 '+(e&&e.message||e))})" in js
 
     def test_design_tokens_still_frozen(self):
         root = re.search(r":root\{(.*?)\n\}", H, re.S)
