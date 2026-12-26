@@ -61,6 +61,8 @@ from tuan_cli.tools.cua.observation_freshness import ObservationFreshness  # noq
 from tuan_cli.core import posture_budget as rp  # noqa: E402
 from tuan_cli.core.execution_gate import ExecutionGate  # noqa: E402
 from tuan_cli.core.tool_executor import ToolExecutor  # noqa: E402
+from tuan_cli.tools.cua import cross_ledger_invariants as cli  # noqa: E402
+from tuan_cli.tools.cua.resume_integrity import ResumeIntegrity  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -999,6 +1001,240 @@ def probe_safety_linkage() -> dict[str, Any]:
                        r.outcome.status != "achieved"))}
 
 
+def _rich_pkg() -> tuple[Any, dict[str, Any]]:
+    """带契约/检查点/经验剧本/努力账本/漂移的丰满移交包。"""
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    a = _agent()
+    _three_channel_perception(a, ("导出成功",), ("完成", "导出成功"))
+    a.enable_fusion()
+    a.planner = ScriptedPlanner(["observe\n", "click 10 10\n", "done\n"])
+    a.handle('导出报表，直到显示"导出成功"', auto_contract=True)
+    a.override("改成点取消")
+    return a, a.handoff()
+
+
+def probe_invariants() -> dict[str, Any]:
+    """跨账本语义不变量: 每链自证清白 != 链间说的是同一件事。"""
+    import copy
+    a, pkg = _rich_pkg()
+    inv = cli.check(pkg)
+    clean = (inv.ok and inv.checks == 14
+             and inv.passed >= 10 and bool(inv.digest)
+             and handoff.verify(pkg)["invariants"]["ok"])
+    stable = (cli.check(pkg).digest == inv.digest
+              and cli.check(json.loads(json.dumps(pkg, ensure_ascii=False)))
+              .digest == inv.digest)
+    # 语义变异: **不重新计算链哈希**, 证明是跨链语义层抓到, 而非哈希层
+    def mutate(fn):
+        q = copy.deepcopy(pkg)
+        fn(q)
+        return cli.check(q)
+
+    def add_suspect(q):
+        for x in q["contract"]["chain"]:
+            if x.get("transitions"):
+                x["suspect"] = True
+                x["transitions"]["ocr_contains:导出成功"] = "confirmed"
+                break
+
+    def add_stale(q):
+        for x in q["contract"]["chain"]:
+            if x.get("transitions"):
+                x["evidence_stale"] = True
+                x["transitions"]["ocr_contains:导出成功"] = "confirmed"
+                break
+
+    def add_conflict(q):
+        for x in q["contract"]["chain"]:
+            if x.get("transitions"):
+                x["fusion"] = {"ocr_contains:导出成功": {
+                    "verdict": "conflict", "allow_confirm": False}}
+                x["transitions"]["ocr_contains:导出成功"] = "confirmed"
+                break
+
+    def fake_satisfied(q):
+        q["contract"]["satisfied"] = True
+        q["contract"]["chain"] = [{k: v for k, v in x.items()
+                                   if k != "transitions"}
+                                  for x in q["contract"]["chain"]]
+
+    def no_productive(q):
+        q["contract"]["satisfied"] = True
+        q["effort"]["chain"] = [dict(x, outcome="unproductive")
+                                for x in q["effort"]["chain"]]
+
+    def gated_frame(q):
+        for x in q["contract"]["chain"]:
+            x["gated"] = True
+            x.setdefault("transitions", {})["frame_changed:x"] = "confirmed"
+            break
+
+    def bad_playbook(q):
+        if q["playbook"]["chain"]:
+            q["playbook"]["chain"][-1]["status"] = "partial"
+
+    def drop_fp(q):
+        for x in q["checkpoints"]:
+            x.pop("env_fingerprint", None)
+
+    def forge_head(q):
+        for x in q["checkpoints"]:
+            x["env_fingerprint"]["timeline_head"] = "deadbeef"
+
+    def wash_drift(q):
+        q["drift"]["last"] = {"status": "context_switch",
+                              "baseline": {"app": "AppA"},
+                              "current": {"app": "AppA"}}
+
+    def stale_state(q):
+        q["freshness"] = {"report": {"state": "stale"}, "verdicts": []}
+        q["contract"]["satisfied"] = True
+
+    def effort_short(q):
+        # 契约观测多于动作归因: 追加一条契约链记录 (effort 仍非空)
+        q["contract"]["chain"].append(dict(q["contract"]["chain"][-1]))
+
+    def timeline_break(q):
+        q["timeline"]["chain"][-1]["kind"] = "伪造"
+
+    checks = {
+        "I01_confirmed_requires_chain": (fake_satisfied, "critical"),
+        "I02_satisfied_requires_productive": (no_productive, "critical"),
+        "I03_suspect_blocks_confirmation": (add_suspect, "critical"),
+        "I04_stale_blocks_confirmation": (add_stale, "critical"),
+        "I05_fusion_conflict_blocks_confirmation": (add_conflict, "critical"),
+        "I06_gated_frame_no_confirm": (gated_frame, "critical"),
+        "I08_playbook_only_achieved": (bad_playbook, "critical"),
+        "I10_drift_baseline_not_washed": (wash_drift, "critical"),
+        "I13_checkpoint_has_fingerprint": (drop_fp, "critical"),
+        "I14_checkpoint_timeline_prefix": (forge_head, "critical"),
+        "I12_chains_internally_verified": (timeline_break, "critical"),
+        "I09_effort_covers_contract": (effort_short, "warn"),
+        "I11_stale_state_agreement": (stale_state, "warn"),
+    }
+    caught: dict[str, bool] = {}
+    for iid, (fn, sev) in checks.items():
+        r = mutate(fn)
+        bucket = (r.violations if sev == "critical" else
+                  r.violations + r.warnings)
+        caught[iid] = (not r.ok and iid in bucket)
+    # 语义矛盾同时进 handoff.verify 的统一出口
+    q = copy.deepcopy(pkg)
+    add_suspect(q)
+    hv = handoff.verify(q)
+    unified = (not hv["ok"] and not hv["invariants"]["ok"]
+               and "I03_suspect_blocks_confirmation"
+               in hv["invariants"]["violations"])
+    # 交接卡也要带上不变量结论
+    card_ok = "跨账本不变量" in handoff.restore_readonly(pkg)["card"]
+    status_ok = a.status()["experience"]["invariants"]["count"] == 14
+    return {"clean_package": clean, "digest_stable_offline": stable,
+            "mutations_caught": caught, "handoff_unified_exit": unified,
+            "card_shows_invariants": card_ok, "status_export": status_ok,
+            "ok": all((clean, stable, unified, card_ok, status_ok,
+                       *caught.values()))}
+
+
+def probe_resume_integrity() -> dict[str, Any]:
+    """续跑一致性: 落点与当前环境对账, 变了就不照旧 hint 盲目继续。"""
+    def mk():
+        a = _agent()
+        a.perception.capture = lambda: Frame(b"F1", 10, 10, app="AppA")
+        a.perception.ocr_provider = lambda f: [{"text": "就绪"}]
+        return a
+
+    def fields(r):
+        return [(x["field"], x["severity"])
+                for x in r["integrity"]["mismatches"]]
+
+    a = mk()
+    a.handle("往下滚")
+    cp = a.experience.checkpoints[-1] if a.experience.checkpoints else None
+    a.override("改成点取消")
+    r = a.resume()
+    normal = (r["ok"] and r["resume_consistent"]
+              and ("epoch", "warn") in fields(r)
+              and "重新取屏" not in r["advisory"]
+              and r["next_best"] is None
+              and bool(r["integrity"]["digest"])
+              and any(x["status"] == "advisory"
+                      for x in a.experience.timeline.chain
+                      if x["kind"] == "resume"))
+    # 检查点带可复核指纹
+    snap_ok = (cp is not None
+               or bool(a.experience.checkpoints[-1].env_fingerprint.get("digest")))
+    fp_ok = bool(a.experience.checkpoints[-1].env_fingerprint.get("digest"))
+    # 契约被换 -> critical mismatch + 具体恢复动作 + 时间线记 mismatch
+    b = mk()
+    b.handle("往下滚")
+    b.override("改成点取消")
+    b.set_contract([Criterion("ocr_contains", "导出成功")])
+    r2 = b.resume()
+    contract_changed = (not r2["resume_consistent"]
+                        and ("contract_fingerprint", "critical") in fields(r2)
+                        and r2["next_best"] is not None
+                        and r2["next_best"]["source"] == "resume_integrity"
+                        and "observe --force" in r2["next_best"]["action"]
+                        and any(x["status"] == "resume_mismatch"
+                                for x in b.experience.timeline.chain
+                                if x["kind"] == "resume"))
+    # 目标被换 (直接对账构造快照)
+    c = mk()
+    c.handle("往下滚")
+    snap = ResumeIntegrity.snapshot(c.experience)
+    snap["goal"] = "另一个目标"
+    ri = ResumeIntegrity().check(snap, c.experience)
+    goal_changed = (not ri.ok and any(x.field == "goal" for x in ri.mismatches))
+    # 基线实质改变 -> warn (换帧内容后显式确认界面)
+    d = mk()
+    d.handle("往下滚")
+    d.override("改成点取消")
+    d.perception.capture = lambda: Frame(b"F2", 10, 10, app="AppA")
+    d.confirm_viewport()
+    r4 = d.resume()
+    baseline_warn = ("drift_baseline" in r4["integrity"]["warnings"]
+                     and r4["resume_consistent"])
+    # 时间线前缀被改写 -> critical
+    e = mk()
+    e.handle("往下滚")
+    e.override("改成点取消")
+    head = e.experience.checkpoints[-1].env_fingerprint["timeline_head"]
+    idx = [i for i, x in enumerate(e.experience.timeline.chain)
+           if x["hash"] == head]
+    if idx:
+        e.experience.timeline.chain[idx[0]]["hash"] = "deadbeef"
+    r5 = e.resume()
+    prefix_rewritten = (not r5["resume_consistent"]
+                        and ("timeline_rewritten", "critical") in fields(r5))
+    # 旧格式检查点 (无指纹) 如实拒绝
+    f = mk()
+    f.handle("往下滚")
+    f.override("改成点取消")
+    f.experience.checkpoints[-1].env_fingerprint = {}
+    r6 = f.resume()
+    legacy_refused = (not r6["resume_consistent"]
+                      and "旧检查点" in r6["advisory"])
+    # 新事件如实列出, 不假装时间线没动
+    events_ok = bool(r["integrity"]["new_events"])
+    # 恢复手册给具体动作, 不是空泛文案
+    concrete = (playbook("resume_mismatch").source == "resume_integrity"
+                and "observe --force" in playbook("resume_mismatch").action)
+    status_ok = "resume_integrity" in a.status()["experience"]
+    stats_ok = a.experience.resume_integrity.stats["checks"] >= 1
+    return {"normal_consistent": normal, "checkpoint_fingerprint": snap_ok
+            and fp_ok, "contract_changed_mismatch": contract_changed,
+            "goal_changed_mismatch": goal_changed,
+            "baseline_reset_warn": baseline_warn,
+            "timeline_prefix_rewritten": prefix_rewritten,
+            "legacy_checkpoint_refused": legacy_refused,
+            "new_events_listed": events_ok,
+            "concrete_recovery": concrete,
+            "status_export": status_ok, "stats_recorded": stats_ok,
+            "ok": all((normal, fp_ok, contract_changed, goal_changed,
+                       baseline_warn, prefix_rewritten, legacy_refused,
+                       events_ok, concrete, status_ok, stats_ok))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -1019,7 +1255,8 @@ def probe_wiring() -> dict[str, Any]:
         "tests": all((ROOT / "tests" / n).is_file() for n in (
             "test_cua_v75_experience.py", "test_cua_v76_contract.py",
             "test_cua_v77_autocontract.py", "test_cua_v78_drift_playbook.py",
-            "test_cua_v79_fusion_effort.py", "test_cua_v80_preflight_freshness.py")),
+            "test_cua_v79_fusion_effort.py", "test_cua_v80_preflight_freshness.py",
+            "test_cua_v81_invariants_resume.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "contract_compiler.py", "session_timeline.py")),
@@ -1029,6 +1266,8 @@ def probe_wiring() -> dict[str, Any]:
             "evidence_fusion.py", "effort_ledger.py", "handoff.py")),
         "v80_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "capability_preflight.py", "observation_freshness.py")),
+        "v81_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
+            "cross_ledger_invariants.py", "resume_integrity.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
@@ -1039,7 +1278,9 @@ def probe_wiring() -> dict[str, Any]:
                        and "印证" in read("scripts/day1_verify.py")
                        and "移交包" in read("scripts/day1_verify.py")
                        and "预检" in read("scripts/day1_verify.py")
-                       and "安全联动" in read("scripts/day1_verify.py")),
+                       and "安全联动" in read("scripts/day1_verify.py")
+                       and "不变量" in read("scripts/day1_verify.py")
+                       and "续跑一致性" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
@@ -1047,19 +1288,22 @@ def probe_wiring() -> dict[str, Any]:
                    and "Auto-Compiled Contract" in read("README.md")
                    and "Viewport Drift" in read("README.md")
                    and "Evidence Fusion" in read("README.md")
-                   and "Capability Preflight" in read("README.md")),
+                   and "Capability Preflight" in read("README.md")
+                   and "Cross-Ledger Invariants" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
                       and "任务契约" in read("README_zh-CN.md")
                       and "契约自动编译" in read("README_zh-CN.md")
                       and "界面漂移" in read("README_zh-CN.md")
                       and "证据融合" in read("README_zh-CN.md")
-                      and "能力预检" in read("README_zh-CN.md")),
+                      and "能力预检" in read("README_zh-CN.md")
+                      and "跨账本不变量" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
                       and "v76" in read("CHANGELOG.md")
                       and "v77" in read("CHANGELOG.md")
                       and "v78" in read("CHANGELOG.md")
                       and "v79" in read("CHANGELOG.md")
-                      and "v80" in read("CHANGELOG.md")),
+                      and "v80" in read("CHANGELOG.md")
+                      and "v81" in read("CHANGELOG.md")),
         "contract_docs": ("任务契约" in read("docs/cua-experience.md")
                           and "自动编译" in read("docs/cua-experience.md")
                           and "会话级体验时间线" in read("docs/cua-experience.md")
@@ -1068,7 +1312,9 @@ def probe_wiring() -> dict[str, Any]:
                           and "跨通道证据融合" in read("docs/cua-experience.md")
                           and "会话移交包" in read("docs/cua-experience.md")
                           and "能力预检" in read("docs/cua-experience.md")
-                          and "观测新鲜度" in read("docs/cua-experience.md")),
+                          and "观测新鲜度" in read("docs/cua-experience.md")
+                          and "跨账本不变量" in read("docs/cua-experience.md")
+                          and "续跑一致性" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -1089,6 +1335,8 @@ def main(argv: list[str] | None = None) -> int:
          "handoff": probe_handoff(),
          "preflight": probe_preflight(), "freshness": probe_freshness(),
          "safety_linkage": probe_safety_linkage(),
+         "invariants": probe_invariants(),
+         "resume_integrity": probe_resume_integrity(),
          "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing

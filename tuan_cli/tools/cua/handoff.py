@@ -35,7 +35,8 @@ import json
 import sys
 from typing import Any
 
-from . import effort_ledger, playbook_memory, session_timeline, task_contract
+from . import (cross_ledger_invariants, effort_ledger, playbook_memory,
+               session_timeline, task_contract)
 
 _PKG_KEYS = ("schema", "generated_t", "goal", "status", "contract",
              "compilation", "drift", "timeline", "playbook", "effort",
@@ -144,6 +145,12 @@ def verify(pkg: dict[str, Any]) -> dict[str, Any]:
     for k, ok in chains.items():
         if not ok:
             reasons.append("%s 链复核未通过" % k)
+    # v81: 链内哈希防改写, 跨账本不变量防链间语义矛盾 —— 两者互补。
+    # 纯函数、离线重算, 不信任随包声明。
+    inv = cross_ledger_invariants.check(pkg)
+    if not inv.ok:
+        reasons.append("跨账本不变量违反: %s"
+                       % ",".join(inv.violations + inv.warnings))
     # 经验剧本里只许 achieved 条目 (由 playbook verify 保证), 此处再查声明状态
     pb = pkg.get("playbook")
     if isinstance(pb, dict):
@@ -152,7 +159,7 @@ def verify(pkg: dict[str, Any]) -> dict[str, Any]:
                 reasons.append("经验剧本含非证实达成条目")
                 break
     return {"ok": not reasons, "reason": "; ".join(reasons),
-            "chains": chains, "records": {
+            "chains": chains, "invariants": inv.to_dict(), "records": {
                 "contract": len((pkg.get("contract") or {}).get("chain", [])),
                 "timeline": len((pkg.get("timeline") or {}).get("chain", [])),
                 "playbook": len((pb or {}).get("chain", [])),
@@ -184,6 +191,10 @@ def restore_readonly(pkg: dict[str, Any]) -> dict[str, Any]:
               dr.get("status", "unknown"), bool(dr.get("suspect"))),
              "可用只读先验: %s" % (", ".join(priors) or "无"),
              "经验链复核: %s" % v["chains"].get("playbook"),
+             "跨账本不变量: %s (%d 项检查 / %d 通过)" %
+             ("通过" if (v.get("invariants") or {}).get("ok") else "违反",
+              (v.get("invariants") or {}).get("checks", 0),
+              (v.get("invariants") or {}).get("passed", 0)),
              "观测新鲜度: %s" % (((pkg.get("freshness") or {})
                                 .get("report") or {}).get("state", "未启用")),
              "能力对账: %s 次检查" % (((pkg.get("capability") or {})
@@ -197,6 +208,7 @@ def restore_readonly(pkg: dict[str, Any]) -> dict[str, Any]:
     if not v["ok"]:
         lines.append("⚠ 移交包复核未通过: %s —— 不要据此接续任何动作" % v["reason"])
     return {"ok": v["ok"], "reason": v["reason"], "chains": v["chains"],
+            "invariants": v.get("invariants"),
             "no_replay": True,
             "note": "只交接'知道什么', 不交接'再做一遍'; 接续需重新取屏与"
                     "自己的证据链, 重放命令会产生二次真实副作用",

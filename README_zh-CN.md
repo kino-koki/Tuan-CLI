@@ -690,3 +690,32 @@ final workflow 仍受 `workflow` scope 限制待落地。
 能力对账验证; CI workflow 与权威补丁无需改动。边界: 三层都只观测/判定/
 建议; ready 不保证成功; 新鲜度不猜未知时间线; final workflow 仍受
 `workflow` scope 限制待落地。
+
+**v81: 跨账本不变量 + 续跑一致性 —— 每条链都能自证清白, 现在有人查它们说的是不是同一件事。**
+契约链、时间线、经验剧本、努力账本、漂移判定、姿态预算都各自带哈希复核,
+但**链与链之间互相矛盾**没人管: 契约说 `satisfied` 而努力账本说 0 个动作
+推进, 或某条契约记录同时标 `suspect=True` 又写进 `confirmed`。
+`tuan_cli/tools/cua/cross_ledger_invariants.py` 把跨链约束写成 14 条
+**可证伪、带 ID、带 remedy** 的不变量 (I01–I14), 输入是 `handoff.build()`
+只读包, 纯函数、离线可复核, 与链内哈希**互补**: 哈希防事后改写,
+本层防语义矛盾。每条输出 `pass/fail/skipped`, `skipped` 如实表示"无足够
+信息判定"而非通过。接进 `handoff.verify()` 统一出口 (违反时整包判红并
+列出 ID)、只读交接卡与 `status()["experience"]["invariants"]`, digest
+稳定可复核; 门禁用**不重算链哈希**的语义变异逐条证明规则真的生效。
+第二个方向 `resume_integrity.py` 补上**恢复时对账**: v75 检查点 + advisory
+续跑正确, 但 override / 换契约 / 确认界面 / 时间线插入新事件之后, 旧
+`resume_hint` 描述的是另一个环境。检查点落点写入可复核环境指纹 (目标 /
+epoch / 契约指纹 / 漂移基线 / 时间线头与长度 / 新鲜度状态), `check()`
+重算逐字段比对: `goal`/`contract_fingerprint`/`timeline_rewritten` 变判
+critical 并给 `observe --force` 具体恢复动作; `epoch`/`drift_baseline`/
+`freshness_state` 变判 warn。真实缺陷修复: `checkpoint` 在
+`runtime.override()` **之前**落点, 插话后 epoch 必然 +1, 判 critical 会
+把最常见的 override→resume 场景全误伤; 归 warn 并说明"仍须按新 epoch
+重规划"。时间线增长属正常如实列 `new_events`, 仅前缀改写判 critical;
+旧格式无指纹检查点如实拒绝。`resume()` 返回 `resume_consistent`/
+`integrity`/`advisory`/`next_best`, 时间线记 `resume_mismatch`,
+`ok` 仍只表示"刷新观察完成", 不混淆两种成功。由门禁新增两组真跑 A/B +
+语义变异探针 (共 19 组)、新回归测试与 day1 新两项验证; CI workflow 与
+权威补丁无需改动。边界: 两层都只观测/判定/建议; 不变量是工程约束非
+形式化证明; 指纹不声称覆盖运行时全部状态; final workflow 仍受
+`workflow` scope 限制待落地。

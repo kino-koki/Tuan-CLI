@@ -478,3 +478,85 @@ experience 组新增三项；`handoff.py` 把 freshness 裁决与能力对账
 收进移交包。CI workflow 与权威补丁无需改动。三层都只观测/判定/建议，
 不改命令轨迹与闸门；云端 final workflow 仍受 `workflow` scope 限制
 待落地。
+
+## v81 后续: 跨账本不变量与续跑一致性
+
+> 每条链都能自证清白，现在有人查它们说的是不是同一件事；落点之后环境变了，就不照旧 hint 盲目继续。
+
+### 跨账本不变量 (Cross-Ledger Invariants)
+
+`tuan_cli/tools/cua/cross_ledger_invariants.py` 把跨链约束写成 14 条
+**可证伪、带 ID、带 remedy** 的不变量，输入 `handoff.build()` 只读包，
+因此**纯函数、离线可复核**。与链内哈希互补：哈希防事后改写，本层防
+语义矛盾。变异探针**故意不重算链哈希**，证明抓到的是语义层而非哈希层。
+
+| ID | 约束 |
+|---|---|
+| I01 | `satisfied` 必须有链上 `confirmed` 转移 |
+| I02 | `satisfied` 时努力账本至少有一个 `productive` 动作 |
+| I03–I06 | `suspect` / `evidence_stale` / `fusion conflict` / `gated frame` 记录不得有 `confirmed` |
+| I07 / I08 | 经验剧本准入要求时间线干净、且只许 `achieved` |
+| I09 | 努力账本动作数应覆盖契约链记录数 (warn) |
+| I10 | 判界面切换时基线不得与当前界面相同 (防漂移洗白) |
+| I11 | `stale` 读数与链上留痕一致 (warn) |
+| I12 | 各链内部哈希复核全通过 |
+| I13 / I14 | 检查点必须带落点指纹, 且落点时间线头在当前链中 |
+
+每条输出 `pass / fail / skipped`；`skipped` 如实表示"该场景无足够
+信息判定"，**不假装通过**。`handoff.verify()` 作为统一出口：违反时整包
+判红并列出 ID；`restore_readonly` 交接卡带上
+`跨账本不变量: 通过 (N 项检查 / M 通过)`；
+`status()["experience"]["invariants"]` 暴露规则清单；
+`digest` 稳定可离线重算。
+
+```python
+from tuan_cli.tools.cua import cross_ledger_invariants as cli
+rep = cli.check(a.handoff())
+print(rep.ok, rep.violations, rep.digest)
+```
+
+### 续跑一致性 (Resume Integrity)
+
+v75 的 `checkpoint` + advisory 续跑是对的，但**恢复时没有对账**：
+插话 override / 显式确认界面 / 换契约 / 时间线插入新事件之后，旧
+`resume_hint` 描述的是**另一个环境**。
+
+`tuan_cli/tools/cua/resume_integrity.py` 把落点压成可复核指纹：
+
+```
+goal / epoch / contract_fingerprint / drift_baseline /
+timeline_head / timeline_len / freshness_state / digest
+```
+
+`check(snap, exp)` 重算当前指纹逐字段比对：
+
+| 变化 | 级别 |
+|---|---|
+| `goal` / `contract_fingerprint` / `timeline_rewritten` | critical |
+| `epoch` / `drift_baseline` / `freshness_state` | warn |
+
+**真实缺陷修复**：`checkpoint` 在 `runtime.override()` **之前**落点，
+插话后 epoch 必然 +1 —— 判 critical 会把最常见的 override→resume
+场景全部误伤。归 warn 并在 detail 里明说"仍须按新 epoch 重规划"。
+时间线**增长**属正常，如实列 `new_events`；只有前缀被改写 / 长度
+回退才判 critical。旧格式无指纹检查点如实拒绝。
+
+`Checkpoint.env_fingerprint` 落点写入；`ExperienceLoop.resume()` 对账后
+返回 `resume_consistent` / `integrity` / `advisory` / `next_best`
+（critical 时给 `observe --force`），时间线记 `resume_mismatch`。
+注意 `ok` 仍只表示"刷新观察完成"，续跑能不能照旧 hint 走看
+`resume_consistent` —— **不混淆两种成功**。
+
+```python
+r = a.resume()
+print(r["resume_consistent"], r["integrity"]["mismatches"], r["advisory"])
+```
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **19 组**（invariants / resume_integrity
+真跑 A/B + 语义变异探针），`tests/test_cua_v81_invariants_resume.py`
+回归，`day1_verify` experience 组新增两项。CI workflow 与权威补丁
+无需改动。两层都只观测/判定/建议，不改命令轨迹与闸门；不变量是工程
+约束而非形式化证明，指纹不声称覆盖运行时全部状态；云端 final
+workflow 仍受 `workflow` scope 限制待落地。

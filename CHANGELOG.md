@@ -13,6 +13,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 跨账本不变量与续跑一致性 (v81)
+
+**1. 跨账本语义不变量** (`tuan_cli/tools/cua/cross_ledger_invariants.py`)
+前面每层都能**链内**自证哈希正确，却没人检查**链与链之间互相矛盾**：
+契约说 `satisfied` 而努力账本说 0 个动作推进，或某条契约记录同时标
+`suspect=True` 又写进 `confirmed` —— 单链内部完全正确，合起来互相
+打架。本模块把跨链约束写成 14 条**可证伪、带 ID、带 remedy** 的不变量
+(I01–I14)，输入是 `handoff.build()` 只读包，因此纯函数、离线可复核，
+与链内哈希**互补**：哈希防事后改写，本层防语义矛盾。
+
+覆盖：satisfied 必须有链上 confirmed 与 productive 动作、suspect /
+evidence_stale / fusion conflict / gated 期间不得 confirmed、经验剧本
+准入要求时间线干净且只许 achieved、努力账本应覆盖契约观测、漂移基线
+不许洗白、stale 读数与链上留痕一致、各链内部复核通过、检查点必须带
+落点指纹且落点头在当前时间线链中。每条输出 `pass/fail/skipped`，
+`skipped` 如实表示"该场景无足够信息判定"，不假装通过。
+
+接进 `handoff.verify()` 作为统一出口（违反时整包判红并列出 ID），
+`restore_readonly` 交接卡带上结论，`status()["experience"]["invariants"]`
+暴露规则清单；结果可稳定 `digest` 复核。门禁用**不重算链哈希**的语义
+变异逐条证明每条规则确实被抓到。
+
+**2. 续跑一致性契约** (`tuan_cli/tools/cua/resume_integrity.py`)
+v75 检查点 + advisory 续跑正确但漏了**恢复时对账**：override / 换契约 /
+确认界面 / 时间线插入新事件之后，旧 `resume_hint` 描述的是另一个环境。
+本模块把落点压成可复核指纹（目标、epoch、契约指纹、漂移基线摘要、
+时间线头与长度、新鲜度状态），`check()` 重算当前指纹逐字段比对：
+
+- `goal` / `contract_fingerprint` / `timeline_rewritten` 变 → critical，
+  明确"不按旧 hint 盲目续跑"，给 `observe --force` 具体恢复动作；
+- `epoch` / `drift_baseline` / `freshness_state` 变 → warn。
+  真实缺陷修复：`checkpoint` 在 `runtime.override()` **之前**落点，插话后
+  epoch 必然 +1，判 critical 会把最常见的 override→resume 场景全误伤；
+  归 warn 并在 detail 里说明"仍须按新 epoch 重规划"。
+- 时间线**增长**属正常，如实列 `new_events`；前缀被改写 / 长度回退
+  才判 critical。旧格式无指纹检查点如实拒绝。
+
+`Checkpoint.env_fingerprint` 落点写入；`ExperienceLoop.resume()` 对账后
+返回 `resume_consistent` / `integrity` / `advisory` / `next_best`，
+时间线记 `resume_mismatch` 状态（`ok` 仍只表示"刷新观察完成"，语义
+由 `resume_consistent` 承担，不混淆两种成功）。
+
+接线: `check_cua_experience.py` 扩到 19 组 (invariants / resume_integrity
+真跑 A/B + 语义变异探针); `tests/test_cua_v81_invariants_resume.py`;
+day1 experience 组新增两项; docs / 双语 README / CHANGELOG 追加 v81
+条目。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 两层都只观测/判定/建议, 不改命令轨迹与闸门; 不变量是
+工程约束而非形式化证明; 指纹是工程摘要, 不声称覆盖运行时全部状态;
+final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · CUA 能力预检、观测新鲜度与安全姿态联动 (v80)
 
 **1. 开工前可行性契约** (`tuan_cli/tools/cua/capability_preflight.py`)

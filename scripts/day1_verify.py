@@ -512,7 +512,9 @@ def g_experience():
                          ("handoff", "会话移交包 (离线复核/no_replay)"),
                          ("preflight", "能力预检 (impossible 零动作/不猜语义)"),
                          ("freshness", "观测新鲜度 (证据 TTL/过期不补签)"),
-                         ("safety_linkage", "安全联动 (证据恶化 -> 姿态降级 -> 真拦 dispatch)")):
+                         ("safety_linkage", "安全联动 (证据恶化 -> 姿态降级 -> 真拦 dispatch)"),
+                         ("invariants", "跨账本不变量 (链间语义矛盾/离线复核)"),
+                         ("resume_integrity", "续跑一致性 (落点指纹对账/不盲目续跑)")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")

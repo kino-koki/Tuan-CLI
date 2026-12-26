@@ -47,11 +47,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import diag
+from . import cross_ledger_invariants
 from .capability_preflight import CapabilityPreflight
 from .contract_compiler import ContractCompiler
 from .effort_ledger import EffortLedger
 from .evidence_fusion import EvidenceFusion
 from .observation_freshness import ObservationFreshness
+from .resume_integrity import ResumeIntegrity
 from .playbook_memory import PlaybookMemory
 from .session_timeline import SessionTimeline
 from .task_contract import Criterion, ProgressLedger
@@ -119,13 +121,16 @@ class Checkpoint:
     resume_hint: str = ""
     replay_safe: bool = False
     t: float = 0.0
+    # v81: 落点环境指纹 (续跑一致性契约对账用)
+    env_fingerprint: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {"goal": self.goal, "epoch": self.epoch,
                 "done_lines": list(self.done_lines),
                 "blocked_at": self.blocked_at, "reason": self.reason,
                 "resume_hint": self.resume_hint,
-                "replay_safe": self.replay_safe, "t": round(self.t, 4)}
+                "replay_safe": self.replay_safe, "t": round(self.t, 4),
+                "env_fingerprint": dict(self.env_fingerprint)}
 
 
 # ---------------------------------------------------------------- 恢复手册
@@ -162,6 +167,11 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
         "屏幕证据已过期（超时未重取屏或连续复用旧观测）：强制重取屏后再判，"
         "过期证据不会证实目标契约",
         True, "observation_freshness"),
+    "resume_mismatch": (
+        "command", "observe --force",
+        "检查点与当前环境不一致：先重取屏并重新核对目标与完成条件，"
+        "必要时重新落检查点后再规划，不按旧 hint 盲目续跑",
+        True, "resume_integrity"),
     "preflight_impossible": (
         "config", "接入缺失后端或改用可证实的完成条件",
         "开工前能力对账判为 impossible：部分完成条件在当前后端上物理上"
@@ -237,6 +247,7 @@ class ExperienceLoop:
         self.effort = EffortLedger()
         # v80: 能力预检 / 观测新鲜度 / 安全姿态联动 (均可选、只读)
         self.preflight = CapabilityPreflight()
+        self.resume_integrity = ResumeIntegrity()
         self.freshness: ObservationFreshness | None = None
         self.bleed_sink: Any = None
         self._last_advice: NextBestAction | None = None
@@ -252,6 +263,7 @@ class ExperienceLoop:
         self.playbook.bus = self.playbook.bus or getattr(agent, "bus", None)
         self.effort.bus = self.effort.bus or getattr(agent, "bus", None)
         self.preflight.bus = self.preflight.bus or getattr(agent, "bus", None)
+        self.resume_integrity.bus = getattr(agent, "bus", None)
         # v76 真接线: runtime 每次 post_action_verify 后都会调
         # effect_hooks 里的 (cmd, obs)。这样契约消费的是**真实观测**,
         # 不是另造一次 observe, 也不改命令轨迹。
@@ -727,7 +739,9 @@ class ExperienceLoop:
             blocked_at=done[-1] if done else "",
             reason=str(reason or (o.evidence.get("reason") if o else "") or ""),
             resume_hint=str(hint or (nb.action if nb else "")),
-            replay_safe=False, t=time.monotonic())
+            replay_safe=False, t=time.monotonic(),
+            env_fingerprint=ResumeIntegrity.snapshot(self))
+        self.resume_integrity.stats["snapshots"] += 1
         self.checkpoints.append(cp)
         self.checkpoints = self.checkpoints[-32:]
         self.stats["checkpoints"] += 1
@@ -737,12 +751,13 @@ class ExperienceLoop:
         return cp
 
     def resume(self) -> dict[str, Any]:
-        """advisory 续跑：只刷新无副作用观察，不重放已执行动作。"""
+        """advisory 续跑：先对账落点环境, 再只刷新观察, 不重放动作。"""
         self.stats["resumes"] += 1
         cp = self.checkpoints[-1] if self.checkpoints else None
         if cp is None:
             return {"ok": False, "mode": "advisory", "replayed": 0,
                     "reason": "无检查点", "hint": "重新发起一次任务"}
+        integ = self.resume_integrity.check(cp.env_fingerprint, self)
         refreshed = False
         try:
             # observe 是 NO_EXPECT 命令: 只取屏, 无真实副作用
@@ -750,14 +765,27 @@ class ExperienceLoop:
             refreshed = True
         except Exception:  # noqa: BLE001 - 续跑不得掩盖原异常
             refreshed = False
-        self.timeline.note(kind="resume", goal=cp.goal, status="advisory",
-                           summary=cp.resume_hint or "续跑")
+        self.timeline.note(
+            kind="resume", goal=cp.goal,
+            status="resume_mismatch" if not integ.ok else "advisory",
+            summary=integ.advisory or cp.resume_hint or "续跑",
+            contract={"consistent": integ.ok,
+                      "mismatches": [x.field for x in integ.mismatches],
+                      "digest": integ.digest})
         return {"ok": True, "mode": "advisory", "replayed": 0,
                 "refreshed_observation": refreshed,
                 "goal": cp.goal, "done_count": len(cp.done_lines),
                 "blocked_at": cp.blocked_at, "reason": cp.reason,
                 "hint": cp.resume_hint or "该轮已正常完成，无需续跑；可直接发起新任务",
-                "note": "不自动重放已执行动作，避免二次副作用；按 hint 重新规划"}
+                "resume_consistent": integ.ok,
+                "integrity": integ.to_dict(),
+                "advisory": integ.advisory,
+                "next_best": (playbook("resume_mismatch",
+                                       source="resume_integrity").to_dict()
+                              if not integ.ok else None),
+                "note": "不自动重放已执行动作，避免二次副作用；"
+                        "ok 仅表示刷新观察完成，续跑是否可照旧 hint 看 "
+                        "resume_consistent"}
 
     # ------------------------------------------------------ v78 经验剧本同步
     def _sync_playbook(self, o: Outcome, rep: Any,
@@ -840,5 +868,7 @@ class ExperienceLoop:
                 "freshness": (self.freshness.report()
                               if self.freshness is not None else None),
                 "preflight": self.preflight.report(),
+                "resume_integrity": self.resume_integrity.report(),
+                "invariants": cross_ledger_invariants.report(),
                 "adoptions": [dict(x) for x in self.adoptions[-5:]],
                 "recent": [o.to_dict() for o in self.outcomes[-5:]]}
