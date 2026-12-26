@@ -352,6 +352,10 @@ def makefile_recipes(p: Path, depth: int = 0,
     """
     try:
         if not p.is_file():
+            # depth>0 说明这是被 include 明确引用的执行体; 引用目标缺失
+            # (或环境重置导致 /tmp 夹具消失) 时不能静默当安全。
+            if depth > 0 and issues is not None:
+                issues.append(f"被 include 引用的执行体不存在: {p.name}")
             return []
         sz = p.stat().st_size
         if sz > 512 * 1024:
