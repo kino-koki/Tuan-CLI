@@ -65,9 +65,33 @@ _CONTAINER_SUBCMDS = frozenset({"run", "exec", "create", "start", "attach", "bui
 BUILD_VERBS = frozenset({
     "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
     "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
+    "bundle", "composer", "gem", "conda", "mamba", "swift", "dotnet",
 })
 CONFIG_FILES = (".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml",
                 "Pipfile", "setup.cfg")
+# 包管理器在**执行时**会读取的锁文件 / 清单 / 源声明。命令行可以完全没有
+# 可疑 token, 但 `npm ci` 仍从 package-lock.json 的 resolved URL 拉包并跑
+# postinstall (第十五轮 A-1~A-10)。这些执行体必须与命令行过同一套判据。
+MANIFEST_FILES = (
+    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", ".yarnrc", ".yarnrc.yml",
+    "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock", "uv.lock", "requirements.txt",
+    "pyproject.toml",
+    "Gemfile", "Gemfile.lock", "composer.json", "composer.lock", "go.mod", "go.sum",
+    "Cargo.lock",
+)
+# 公共代码托管域: 常见于 go.mod replace / uv.lock git 源, 不是"自定义包源"。
+PUBLIC_SOURCE_HOSTS = frozenset({
+    "github.com", "raw.githubusercontent.com", "api.github.com", "codeload.github.com",
+    "gitlab.com", "bitbucket.org", "gitee.com", "codeberg.org",
+    "repo.maven.apache.org", "plugins.gradle.org",
+})
+# 清单里带源语义的键; 命中这些键的行才提取 URL/host, 避免把文件内容里的
+# 任意 URL (文档链接等) 当成包源造成误杀。
+_MANIFEST_SOURCE_KEY_RE = re.compile(
+    r"(?i)(?:resolved|resolution|npmRegistryServer|index[-_]?url|extra[-_]?index[-_]?url|"
+    r"registry|source|remote|repository|mirror|proxy|\burl\b|\bgit\b|replace|=>|sources)")
+_MANIFEST_URL_RE = re.compile(r"(?i)https?://([A-Za-z0-9._~-]+|\[[0-9a-f:]+\])")
+_MANIFEST_BARE_HOST_RE = re.compile(r"(?i)\b([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?=[/:])")
 
 _FLAG_RE = re.compile(
     r"(?i)(?:--registry|--index-url|--extra-index-url|--registry-url)(?:=|\s+)([\"']?)([^\s\"';&|]+)\1")
@@ -381,6 +405,51 @@ def config_registry_risk(root: Path, issues: Optional[list[str]] = None) -> list
     return hits
 
 
+def manifest_source_risk(root: Path, issues: Optional[list[str]] = None) -> list[str]:
+    """锁文件/清单/源声明里的包源必须与命令行过同一真源。
+
+    命令行干净但 `npm ci` 从 package-lock.json 的 resolved 拉包, 属于
+    "执行体投毒" 而非命令行 bypass。只提取带源语义键的行里的 URL/host,
+    排除官方源与公共代码托管, 避免把文档链接/git 仓库误判成包源劫持。
+    超上限/读取失败记 issue 由上层 fail-closed (与第十三轮一致)。
+    """
+    hits: list[str] = []
+    for name in MANIFEST_FILES:
+        p = root / name
+        try:
+            if not p.is_file():
+                continue
+            sz = p.stat().st_size
+            if sz > 512 * 1024:
+                if issues is not None:
+                    issues.append(f"{name} 清单超出可判定大小上限 ({sz}B)")
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            if issues is not None:
+                issues.append(f"{name} 清单读取失败")
+            continue
+        for cand in _normalize_variants(text):
+            for line in cand.splitlines():
+                if not _MANIFEST_SOURCE_KEY_RE.search(line):
+                    continue
+                hosts: list[str] = []
+                for mm in _MANIFEST_URL_RE.finditer(line):
+                    hosts.append(mm.group(1).strip("[]"))
+                # go.mod replace 右侧可能是裸 host/path (无 scheme)
+                if "=>" in line:
+                    for mm in _MANIFEST_BARE_HOST_RE.finditer(line.split("=>", 1)[1]):
+                        hosts.append(mm.group(1))
+                for h in hosts:
+                    hh = h.lower().rstrip(".")
+                    if not hh or hh in OFFICIAL_REGISTRY_HOSTS or hh in PUBLIC_SOURCE_HOSTS:
+                        continue
+                    if hh == "localhost" or hh.endswith(".localhost"):
+                        continue
+                    hits.append(f"{name} -> {hh}")
+    return list(dict.fromkeys(hits))
+
+
 def makefile_recipes(p: Path, depth: int = 0,
                      issues: Optional[list[str]] = None,
                      allow_include: bool = True) -> list[str]:
@@ -604,6 +673,7 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             files.append(q if q.is_absolute() else root / q)
         i += 1
     hits += [f"配置声明: {h}" for h in config_registry_risk(root, issues)]
+    hits += [f"执行体清单声明非官方包源: {h}" for h in manifest_source_risk(root, issues)]
     if not files:
         files = [root / "Makefile", root / "makefile", root / "GNUmakefile",
                  root / "package.json", root / "pyproject.toml"]
