@@ -16,12 +16,14 @@ Web 工作台、浏览器/CDP、MCP/ACP 客户端、媒体与知识库客户端�
 判定规则（只收紧，不放宽）
 --------------------------
 1. ``AF_UNIX``、``bind`` / ``listen`` / ``accept``：不管（不是出站联网）。
-2. 回环 / 链路本地：允许。这不算「对供应商以外的地址联网」，且
-   Ollama、本地 Web 工作台、回环出网代理都依赖它；单独记为 ``local``。
+2. 回环：允许。这不算「对供应商以外的地址联网」，且 Ollama、本地 Web
+   工作台、回环出网代理都依赖它；单独记为 ``local``。**链路本地
+   (169.254.0.0/16, 云元数据 IMDS) 与未指定地址不属于回环豁免**。
 3. **供应商地址**：恒允许 —— 模型调用是 tuan 的本职功能，不能被
    ``Internet off`` 误伤。清单**由 ``models/provider_catalog.py`` 的
    63 个 preset 代码生成**（54 个 host），不手写第二份；用户配置里显式
-   声明的 provider ``base_url`` 主机也纳入。
+   声明的 provider ``base_url`` 仅在配置文件通过完整性校验
+   (非符号链接/非组或他人可写/不在工作区内/非本次进程启动后改写) 时纳入。
 4. 其它外部地址：只有 ``Internet`` 开关为 on 时才允许；否则拒绝，
    抛 ``PermissionError`` 并留审计。
 5. ``Internet on`` 时仍可叠加 ``allowed_domains`` 白名单（只收窄）。
@@ -40,9 +42,9 @@ Web 工作台、浏览器/CDP、MCP/ACP 客户端、媒体与知识库客户端�
 - 这是**当前 Python 进程**的强制点。``subprocess`` 拉起的子进程不走此钩子,
   由 ``plan_egress`` / ``egress_proxy`` / ``build_child_env`` 与融合内核
   沙箱的 netns/seccomp 承担（本模块同时给它们提供 ``gate_allows_host``）。
-- DNS 走 ``getaddrinfo`` 钩子；已批准的域名解析结果进短时 IP 集合，
-  ``connect`` 到该 IP 才放行。直接硬编码 IP 连外部且无已批准解析记录时
-  一律拒绝（Internet off 下无法证明目标合规）。
+- DNS 走 ``getaddrinfo`` 钩子；已批准的域名解析结果进短时 (IP, 端口集合)
+  映射，``connect`` 到该 IP **且端口匹配**才放行。直接硬编码 IP 连外部且
+  无已批准解析记录时一律拒绝（Internet off 下无法证明目标合规）。
 - 不做 TLS 中间人；不拦截监听入站；不替代 OS 级 netns 隔离。
 """
 from __future__ import annotations
@@ -67,7 +69,7 @@ ENV_HOME = "TUAN_HOME"
 APP_DIR_NAME = ".tuan"
 
 # 已批准域名 → IP 的短时映射（getaddrinfo 钩子写入, connect 钩子消费）。
-_RESOLVED_IPS: dict[str, float] = {}
+_RESOLVED_IPS: dict[str, tuple[float, set[int]]] = {}
 _RESOLVED_LOCK = threading.Lock()
 _RESOLVED_TTL = 300.0
 _RESOLVED_MAX = 4096
@@ -145,6 +147,41 @@ def provider_hosts() -> frozenset[str]:
     return _CATALOG_HOSTS
 
 
+_PROCESS_START = time.time()
+
+
+def _config_file_trustworthy() -> bool:
+    """用户配置的 base_url 要进入「恒允许 provider」清单, 配置文件必须可信。
+
+    判据 (全部 fail-closed): 常规文件、非符号链接、文件与配置目录均非组/其他
+    可写、配置目录不在当前工作区内、且文件不是在本次进程启动之后被写入的
+    (会话中由仓库内容/模型改写配置不能立刻升级为网络白名单)。
+    """
+    try:
+        from .config.loader import home_dir
+        cfg_dir = home_dir()
+        p = cfg_dir / "config.yaml"
+        if not p.is_file() or p.is_symlink():
+            return False
+        st = p.stat()
+        dst = cfg_dir.stat()
+        import stat as _stat
+        if st.st_mode & (_stat.S_IWGRP | _stat.S_IWOTH):
+            return False
+        if dst.st_mode & (_stat.S_IWGRP | _stat.S_IWOTH):
+            return False
+        if st.st_mtime > _PROCESS_START + 0.5:
+            return False
+        cwd = Path(os.getcwd()).resolve()
+        d = cfg_dir.resolve()
+        if d == cwd or str(d).startswith(str(cwd) + os.sep):
+            return False
+        return True
+    except Exception as exc:
+        log.debug("配置可信度校验失败 (fail-closed): %s", exc)
+        return False
+
+
 _CONFIGURED_HOSTS: Optional[frozenset[str]] = None
 _CONFIGURED_LOCK = threading.Lock()
 
@@ -162,6 +199,10 @@ def _configured_provider_hosts() -> frozenset[str]:
         if _CONFIGURED_HOSTS is not None:
             return _CONFIGURED_HOSTS
     out: set[str] = set()
+    if not _config_file_trustworthy():
+        with _CONFIGURED_LOCK:
+            _CONFIGURED_HOSTS = frozenset()
+            return _CONFIGURED_HOSTS
     try:
         from .config.loader import Config
         cfg = Config()
@@ -198,7 +239,9 @@ def _host_matches(host: str, patterns: frozenset[str]) -> bool:
 def _is_loopback(host: str) -> bool:
     try:
         ip = ipaddress.ip_address(host)
-        return bool(ip.is_loopback or ip.is_link_local or ip.is_unspecified)
+        # 链路本地 (169.254.0.0/16, 云元数据 IMDS) 与未指定地址不属于
+        # 「回环/本机联网」, 不能享受恒允许豁免。
+        return bool(ip.is_loopback)
     except ValueError:
         return host in ("localhost", "localhost.localdomain") or host.endswith(".localhost")
 
@@ -319,7 +362,7 @@ def classify_host(host: Any) -> tuple[str, bool, str]:
     h = host.strip().lower().rstrip(".").strip("[]")
     if _is_loopback(h):
         _bump("allowed_local")
-        return "local", True, "回环/链路本地 (不是外部联网)"
+        return "local", True, "回环 (不是外部联网)"
     patterns = provider_hosts() | _configured_provider_hosts()
     if _host_matches(h, patterns):
         _bump("allowed_provider")
@@ -368,6 +411,13 @@ def check_connect(address: Any) -> tuple[bool, str]:
         except ValueError:
             is_ip = False
         if is_ip:
+            try:
+                _ip = ipaddress.ip_address(host)
+                if _ip.is_link_local or _ip.is_unspecified:
+                    _bump("denied")
+                    return False, "链路本地/未指定地址不属于回环豁免 (云元数据 SSRF)"
+            except ValueError:
+                pass
             if _is_loopback(host):
                 _bump("allowed_local")
                 return True, "回环 IP"
@@ -376,11 +426,12 @@ def check_connect(address: Any) -> tuple[bool, str]:
                 return True, "Internet 开关已开启 (IP 直连)"
             with _RESOLVED_LOCK:
                 now = time.time()
-                exp = _RESOLVED_IPS.get(host)
-                ok = exp is not None and exp > now
+                entry = _RESOLVED_IPS.get(host)
+                ok = (entry is not None and entry[0] > now
+                      and bool(entry[1]) and _port in entry[1])
             if ok:
                 _bump("allowed_provider")
-                return True, "已批准域名的近期解析结果"
+                return True, "已批准域名的近期解析结果 (端口匹配)"
             _bump("denied")
             return False, ("Internet 未开启且该 IP 无已批准域名解析记录: "
                            "禁止对供应商以外的地址联网")
@@ -456,7 +507,7 @@ def _remember_resolved(host: str, result: Any) -> None:
             return
         with _RESOLVED_LOCK:
             now = time.time()
-            for key in [k for k, v in _RESOLVED_IPS.items() if v <= now]:
+            for key in [k for k, v in _RESOLVED_IPS.items() if v[0] <= now]:
                 _RESOLVED_IPS.pop(key, None)
             if len(_RESOLVED_IPS) > _RESOLVED_MAX:
                 for k in list(_RESOLVED_IPS)[:_RESOLVED_MAX // 4]:
@@ -465,7 +516,12 @@ def _remember_resolved(host: str, result: Any) -> None:
             for item in result:
                 sa = item[4] if isinstance(item, (tuple, list)) and len(item) > 4 else None
                 if isinstance(sa, (tuple, list)) and sa and isinstance(sa[0], str):
-                    _RESOLVED_IPS[sa[0]] = exp
+                    port = sa[1] if len(sa) > 1 and isinstance(sa[1], int) else 0
+                    prev = _RESOLVED_IPS.get(sa[0])
+                    ports = set(prev[1]) if prev and prev[0] > now else set()
+                    if port:
+                        ports.add(port)
+                    _RESOLVED_IPS[sa[0]] = (exp, ports)
     except Exception as exc:  # 宽异常兜底 (fail-closed): 记账失败不阻断, 只会更严
         log.debug("resolved-ip 记账失败: %s", exc)
 

@@ -145,6 +145,19 @@ class BashOnlyTool:
     def _adjudicate(self, command: str, timeout_s: int) -> tuple[bool, str, str, list[str]]:
         """返回 (允许执行, verdict, rule/reason, effects)。"""
         kinds, opaque = _effects(command)
+        # 0) 统一执行加固: 与 tools/shell.py 阶段 0.04 / core/command_guard.py
+        #    共用同一入口。本类自称「宿主强制面一项不减」, 但过去完全不引用
+        #    execution_hardening, 也不过 OsBoundary —— 于是在 freehand 模式下
+        #    同一条供应链/状态写入命令在主路径被拦、在这里裸 Popen 执行。
+        #    单一真值源仍在 core/execution_hardening.py, 此处只接线不另写策略。
+        # 与 Web 工作区 shell 共用同一函数, 避免「同源逻辑写两份」再次分裂。
+        try:
+            from tuan_cli.core.execution_hardening import web_gate
+            g = web_gate(command, self.workspace)
+            if g:
+                return False, "deny", "%s: %s" % g, kinds
+        except Exception as exc:  # noqa: BLE001 - fail-closed, 不静默放行
+            return False, "deny", "UH-002: 安全加固不可用, fail-closed %s" % type(exc).__name__, kinds
         if self.pre_bash and not self.pre_bash(command):
             return False, "deny", "HOOK-001: pre_bash hook 拒绝", kinds
         if opaque:

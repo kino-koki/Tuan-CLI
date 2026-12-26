@@ -35,8 +35,14 @@ def _refuse_if_redline(command: str) -> Optional[dict[str, Any]]:
                 "stderr": f"[安全拦截] {verdict.reasons[0] if verdict.reasons else '命中红线'}",
                 "sandboxed": False,
             }
-    except Exception as exc:  # noqa: BLE001 - 异常时放行给后续执行 (执行器自身也有护栏)
-        log.warning("MCP 沙箱操作异常(设计内忽略): %s", exc)
+    except Exception as exc:  # noqa: BLE001 - fail-closed, 不静默放行
+        log.warning("MCP 沙箱安全闸门异常(拒绝执行): %s", exc)
+        return {
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "[安全拦截] 红线判定不可用 (fail-closed)",
+            "sandboxed": False,
+        }
     return None
 
 
@@ -113,6 +119,26 @@ class MCPSandbox:
         timeout: int = 30,
     ) -> dict[str, Any]:
         """在沙箱中执行命令。"""
+        # 统一执行加固 (与 CLI 主路径 / freehand / Web / MCP run_shell 共用
+        # web_gate): 过去这里只有文本红线判定, 配置投毒、Makefile include、
+        # 状态写入、OS 边界全部不参与, 而 _execute_local 是裸 shell=True。
+        try:
+            from ...core.execution_hardening import web_gate
+            g = web_gate(command, self.workspace)
+            if g:
+                return {
+                    "exit_code": -1,
+                    "stdout": "",
+                    "stderr": "[安全拦截] %s: %s" % g,
+                    "sandboxed": False,
+                }
+        except Exception as exc:  # noqa: BLE001 - fail-closed
+            return {
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": "[安全拦截] UH-002: 安全加固不可用, fail-closed " + type(exc).__name__,
+                "sandboxed": False,
+            }
         # 执行前安全闸门: 命中致命红线直接拒绝 (远程/MCP 工具调用前最后一道防线)
         blocked = _refuse_if_redline(command)
         if blocked is not None:
