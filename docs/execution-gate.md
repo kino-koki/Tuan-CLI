@@ -615,3 +615,102 @@ normal 封条洗白全部判红；纯函数四分类、单调链篡改、原子�
 单调性需调用方显式 `save` / `load`，模块不替用户决定路径。与 v86 凭证
 防重放、v87 终态封存、v91 manifest 首纪元锚互补，不互相替代。
 CI workflow 与权威补丁无需改动。
+
+## v93 后续: 证据写入回执与元失血 (`core/evidence_write_receipt.py`)
+
+> 链内自洽 ≠ 没有漏写；传感器坏了，谁来看传感器。
+
+### 真实缺口（实测复现）
+
+v86–v92 造了六条各自防篡改的链，但把 `DecisionDossier.append` 在写
+`effect` 回执时注入成抛异常后，`after_tool` 的 `except` 喂一次
+`evidence_chain_broken` 失血就结束了；接着看证据层自己：
+
+| 复核 | 结果 |
+|---|---|
+| `dossier.verify()` | `ok=True`（链内 hash/seq 自洽） |
+| `ledgers.verify()` | `ok=True`（head/count 与实际一致） |
+| `anchor_ledgers()` | `ok=True`（没有"本该 +1"的真值） |
+| `arguments` / `adjudication` | `ok=True` |
+
+**所有可离线复核的证据都说"完整"，而 `effect` 回执确实丢了。** 因为
+每条链只知道自己**实际**写了什么，没有任何一层持有"调用方期望写
+几条"的独立真值。v90 `batch_conservation` 是并行批次的聚合计数，
+定位不到具体哪次写入丢了，也不覆盖串行路径与 `observe_bleed`
+自己的姿势回执；v89 registry 比较的是两次实际快照，期望值缺失时
+无从判红。
+
+### 1. Append-only 因果凭证链
+
+```python
+from tuan_cli.core.evidence_write_receipt import WriteReceiptLedger
+led = WriteReceiptLedger()
+seq, bad = led.issue("dossier", "effect", expected_len=expected)
+try:
+    dossier.append("effect", ...)
+except Exception as exc:
+    led.lose(seq, type(exc).__name__)
+else:
+    led.confirm(seq, len(dossier.records()))
+v = led.verify(); v["ok"], v["lost"], led.gaps()
+```
+
+`issue()` 在**每次证据写入之前**追加 `issue` 记录（component /
+write_kind / expected_len / writer），`confirm` / `lose` 追加一条
+`settlement` 指回它。链只追加、绝不就地改 hash —— 否则落定一条凭证
+会让后续记录的 `prev_hash` 全部失效（第一次实现踩过这个，已改为
+append-only）。`expected_len` 由写入**之前**的真实记录数 +1 得出，
+是独立于链内 hash 的期望真值；`confirm` 把写入后的真实记录数钉进
+凭证，离线重算即可发现"本该 +1 却没 +1"。
+
+**每条写入都有凭证**：漏写不是"少了一条记录"这种看不出来的事，
+而是一条显式 `lost` settlement 带具体 seq 与异常类型。`gaps()`
+给出 component / kind / issue_seq / exc_kind / expected_len 明细。
+`verify()` 复核链 + 状态机 + 期望/实际长度对账，规则含
+`lost_write` / `missing_confirm` / `orphan_settlement` /
+`duplicate_settlement` / `expected_len_mismatch` /
+`meta_ledger_failure`；`digest` 绑定真实凭证序列，`verify_claim()`
+防结论被改写。诚实边界：别的链全绿时**不假装它们坏了**，只如实报
+"本链漏写 N 条"。
+
+### 2. 元账本自身失败不静默
+
+`issue` / `confirm` / `lose` 自身抛异常时 `meta_failures` 计数
+（进程内 int，不依赖任何链）并返回 `meta_failure=True`；主链据此
+`_guard_healthy=False`、`posture.observe("evidence_sink_failure")`
+绕过 dossier 写入，并在 `_before` 里**同一轮**返回
+`GateDecision(False, "证据凭证账本异常, fail-closed 拒绝")`。
+这是"传感器坏了谁来看传感器"的最后一招：不用凭证链去证明凭证链
+自己没坏。`SinkBleedWindow` 让同 component 连续失败只喂一次
+`evidence_sink_failure` 失血（4.0），但**每条丢失写入仍逐条记凭证**。
+
+### 3. 真接线
+
+`ExecutionGate._receipted_append()` 包住所有 dossier 写入
+（decision / effect / posture_change / recovery / rehearsal /
+lease / delegation / reconcile），`_record()` 只有在**真实写入成功**
+时才更新 `_decisions[tool]` —— 漏写不假装已裁决。
+`write_receipts` 注册进 `LedgerRegistry`（第 7 条链）并纳入 v2
+`ledger_manifest` 与 `seal_gate` 的链检查，坏凭证链**拒绝封存**，
+不把坏链包装成完整封条；v91 的 6 链口径同步对齐为 7。
+
+### 接线时抓出的第二个真实缺陷：并发消费原子性
+
+`ArgumentBinder.verify_dispatch` 原本把"查找未消费 bind → 落定
+dispatch_check"分成两步（各自在锁内，但整体不原子）。v90 只把
+**单条链写入**原子化，没管消费决策：40 个同名 `probe` 并发时多个
+线程读到同一份 bind 快照、消费同一个 `open_binds[0]`，触发
+`duplicate_consumption` 假阳性 → `argument_drift` 失血 → 正常并发
+会话被拉到 degraded，只剩 1 次 dispatch。写入时序因凭证层变化后
+稳定复现。现把查找 + 落定放进同一把 RLock，40 次 dispatch 全通过、
+六链与凭证链全绿、姿态保持 normal。`probe_v87` 也改成用**干净的
+fail_closed 会话**封存，而不是拿变异探针污染过的链去封。
+
+### 边界
+
+默认进程内账本，不自动落盘；凭证只含 component / kind / 期望与实际
+链长 / 异常类型摘要，不含正文、密钥、像素；`expected_len` 是
+"记录数 +1" 的结构守恒，不证明记录内容正确；元账本失败靠进程内
+计数 + 姿态预算，不是分布式共识；不替代 v86 逐项真实证据、v90
+批次计数守恒、v91 manifest 首纪元锚、v92 封条单调守卫，各层互补。
+CI workflow 与权威补丁无需改动。

@@ -13,6 +13,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 证据写入回执与元账本 fail-closed (v93, 安全系统强化)
+
+`tuan_cli/core/evidence_write_receipt.py`。**实测复现的真实盲区**:
+把 `DecisionDossier.append` 写 effect 时注入成抛异常后,
+`dossier.verify()` / `ledgers.verify()` / `anchor_ledgers()` /
+`arguments` / `adjudication` **全部 ok=True** —— 每条链只知道
+自己实际写了什么, 没有一层持有"调用方期望写几条"的独立真值,
+所有可离线复核的证据都说"完整"而回执确实丢了。v90
+batch_conservation 是并行批次聚合计数, 定位不到具体哪次写入丢了;
+v89 registry 比较两次实际快照, 期望值缺失时无从判红。
+
+- **Append-only 因果凭证链**: `issue()` 在每次证据写入前追加
+  issue (component/write_kind/expected_len/writer), `confirm` /
+  `lose` 追加 settlement 指回它; 链只追加不就地改 hash (否则落定
+  会让后续 prev_hash 全失效)。`expected_len` = 写入前真实记录数+1,
+  是独立于链内 hash 的期望真值; confirm 把写入后真实记录数钉进
+  凭证。**每条写入都有凭证**, 漏写变成显式 `lost` settlement 带
+  seq/异常类型, `gaps()` 给明细。`verify()` 复核链 + 状态机 +
+  期望/实际长度对账 (lost_write / missing_confirm /
+  orphan_settlement / duplicate_settlement /
+  expected_len_mismatch / meta_ledger_failure), `digest` 绑定真实
+  序列, `verify_claim()` 防结论被改写。别的链全绿时如实不假装
+  它们坏了。
+- **元账本自身失败不静默**: issue/confirm/lose 自身异常时
+  `meta_failures` 计数 (进程内 int, 不依赖任何链) + 返回
+  `meta_failure=True`; 主链 `_guard_healthy=False`、
+  `posture.observe("evidence_sink_failure")` 绕过 dossier 写入,
+  `_before` **同一轮**返回 fail-closed 拒绝。不用凭证链证明凭证链
+  自己没坏。`SinkBleedWindow` 同 component 连续失败只喂一次
+  `evidence_sink_failure` 失血 (4.0), 但每条丢失写入仍逐条记凭证。
+- **真接线**: `ExecutionGate._receipted_append()` 包住所有 dossier
+  写入; `_record()` 只在真实写入成功时才更新 `_decisions[tool]`,
+  漏写不假装已裁决。`write_receipts` 注册进 `LedgerRegistry`
+  (第 7 条链) 并纳入 v2 `ledger_manifest` 与 `seal_gate` 链检查,
+  坏凭证链**拒绝封存**; 6 链口径同步对齐为 7。
+
+**接线时抓出的第二个真实缺陷 (并发消费原子性)**:
+`ArgumentBinder.verify_dispatch` 的"查找未消费 bind -> 落定
+dispatch_check"分两步, v90 只把单条链写入原子化; 40 个同名
+`probe` 并发时多线程读到同一份 bind 快照、消费同一个
+open_binds[0], 触发 `duplicate_consumption` 假阳性 ->
+`argument_drift` 失血 -> 正常并发会话被拉到 degraded, 只剩 1 次
+dispatch (凭证层改变时序后稳定复现)。改为查找+落定同锁原子,
+40 次 dispatch 全通过、六链与凭证链全绿、姿态 normal。
+`probe_v87` 改用干净 fail_closed 会话封存, 不拿变异污染的链去封。
+
+接线: `check_execution_gate.py` 新增 `v93_evidence_receipts` 真跑组
+(注入 sink 失败 -> lost 凭证/gaps/元失血/制动轮 dispatch 真被拦,
+其它链如实全绿; 元账本失败同轮 fail-closed; 40 并发消费原子;
+append-only 篡改/状态机负例/verify_claim; 坏凭证链拒绝封存)
++ `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
+3 项; `tests/test_core_v93_evidence_receipts.py` (11 项);
+`day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
+双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 默认进程内账本不自动落盘; 凭证只含摘要不含正文/
+密钥/像素; `expected_len` 是结构守恒不证明记录内容正确; 元账本
+失败靠进程内计数 + 姿态预算, 不是分布式共识; 不替代 v86/v90/v91/
+v92 各层证据; final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 封条单调守卫与恢复动作账本 (v92, 安全系统强化)
 
 `tuan_cli/core/seal_sequence.py`。**实测复现的真实绕行路径**:

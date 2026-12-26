@@ -195,6 +195,9 @@ def seal_gate(gate: Any, *, path: str | None = None,
         "ledgers": (gate.ledgers.verify().to_dict()
                     if getattr(gate, "ledgers", None) is not None
                     else {"ok": True}),
+        "write_receipts": (gate.write_receipts.verify()
+                           if getattr(gate, "write_receipts", None)
+                           is not None else {"ok": True}),
     }
     adj = getattr(gate, "adjudication", None)
     chains["adjudication"] = (adj.verify().to_dict()

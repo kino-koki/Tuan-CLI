@@ -90,12 +90,12 @@ class T01_SealV2(unittest.TestCase):
         c = verify_seal(s)
         self.assertTrue(c.ok, c.problems)
         self.assertEqual(c.version, 2)
-        self.assertEqual(c.manifest_chains, 6)
+        self.assertEqual(c.manifest_chains, 7)
         self.assertFalse(c.legacy_no_manifest)
         chains = s["ledger_manifest"]["chains"]
         self.assertEqual(set(chains), {
             "adjudication", "arguments", "clock", "dossier", "posture",
-            "receipt"})
+            "receipt", "write_receipts"})
         for name, row in chains.items():
             self.assertIsInstance(row["head"], str)
             self.assertIsInstance(row["count"], int)
@@ -110,7 +110,7 @@ class T01_SealV2(unittest.TestCase):
     def test_manifest_from_gate_and_broken_chain_rejected(self):
         g = _build()._execution_gate  # noqa: SLF001
         m = manifest_from_gate(g)
-        self.assertEqual(len(m["chains"]), 6)
+        self.assertEqual(len(m["chains"]), 7)
         # 坏链不包装成"看起来完整"的封条
         g.ledgers.chain.append({"bogus": True})  # 破坏 ledger_registry 链
         out = seal_gate(g, created_at=100.0)
@@ -271,7 +271,7 @@ class T03_FirstEpochAnchor(unittest.TestCase):
         self.assertTrue(audit["rebuilt_empty"])
         self.assertEqual(r["restored"]["version"], 2)
         self.assertFalse(r["restored"]["legacy_no_manifest"])
-        self.assertEqual(r["restored"]["manifest_chains"], 6)
+        self.assertEqual(r["restored"]["manifest_chains"], 7)
 
     def test_first_epoch_already_passed_is_skipped(self):
         s = _seal()

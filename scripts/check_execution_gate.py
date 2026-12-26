@@ -98,6 +98,12 @@ def probe_wiring() -> dict[str, Any]:
                      or "seal_sequence" in _read("docs/execution-gate.md")),
         "v92_changelog": "v92" in _read("CHANGELOG.md"),
         "v92_day1": "封条单调守卫" in _read("scripts/day1_verify.py"),
+        "v93_modules": (ROOT / "tuan_cli/core/evidence_write_receipt.py").is_file(),
+        "v93_tests": (ROOT / "tests/test_core_v93_evidence_receipts.py").is_file(),
+        "v93_docs": ("证据写入回执" in _read("docs/execution-gate.md")
+                     or "evidence_write_receipt" in _read("docs/execution-gate.md")),
+        "v93_changelog": "v93" in _read("CHANGELOG.md"),
+        "v93_day1": "证据写入回执" in _read("scripts/day1_verify.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -317,8 +323,16 @@ def probe_v87_seal_and_causality() -> dict[str, Any]:
     dr = deny_gate.reconcile_dispatches(deny_calls, external=True)
     deny_ok = ("probe" not in dr["ungranted_dispatch"]
                and "probe" not in dr["after_unobserved"])
-    # 封存: 链自洽才可封, 篡改判红
-    out = gate.seal(created_at=100.0)
+    # 封存: 链自洽才可封, 篡改判红。
+    # v93: 上面的变异探针会污染 arguments 链 (duplicate_consumption),
+    # 被污染的链本就不该拿来封存 —— 用一条干净的 fail_closed 会话封存,
+    # 这恰好是 seal_gate 现在检查全部账本后应得的语义。
+    from tuan_cli.core.execution_gate import ExecutionGate as _EG
+    clean_gate = _EG("s-v87-seal", workspace="")
+    for k in ("audit_write_failed", "guard_unwired",
+              "isolation_degraded", "evidence_chain_broken"):
+        clean_gate.observe_bleed(k)
+    out = clean_gate.seal(created_at=100.0)
     s = out.get("seal")
     sealed = bool(out.get("ok")) and s is not None and verify_seal(s).ok
     tampered = copy.deepcopy(s)
@@ -524,7 +538,7 @@ def probe_v89_binding_and_epochs() -> dict[str, Any]:
     ev = gate.ledgers.verify()
     epochs_ok = (ev.ok and ev.epoch >= 3
                  and gate.ledgers.stats["violations"] == 0
-                 and len(gate.ledgers.names) == 6)
+                 and len(gate.ledgers.names) == 7)
     # str/dict 两种形态同语义必须同 digest (不误伤主链)
     semantic = (canonical_args({"a": 1, "b": 2})[0]
                 == canonical_args('{"b": 2, "a": 1}')[0]
@@ -872,14 +886,14 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
         out["ok"] and chk is not None and chk.ok
         and SEAL_VERSION == 2
         and chk.version == 2
-        and chk.manifest_chains == 6
+        and chk.manifest_chains == 7
         and seal_report()["version"] == 2
         and "ledger_manifest" in seal_report()["fields"])
     names = (sorted(s["ledger_manifest"]["chains"])
              if isinstance(s, dict) else [])
     all_chains_sealed = (
         {"adjudication", "arguments", "clock", "dossier", "posture",
-         "receipt"} <= set(names)
+         "receipt", "write_receipts"} <= set(names)
         and all(isinstance(s["ledger_manifest"]["chains"][k], dict)
                 and "head" in s["ledger_manifest"]["chains"][k]
                 and "count" in s["ledger_manifest"]["chains"][k]
@@ -928,7 +942,7 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
     extra_cur["rogue"] = {"head": "x", "count": 1, "instance": "new"}
     ax = audit_manifest(man, extra_cur)
     audit_ok = (
-        ac["ok"] and ac["sealed"] == 6
+        ac["ok"] and ac["sealed"] == 7
         and "manifest_ledger_missing" in [x["rule"] for x in am["problems"]]
         and ae["rebuilt_empty"] and len(ae["rebuilt"]) > 0
         and any(x["rule"] == "session_continuity_gap"
@@ -1212,6 +1226,198 @@ def probe_v92_seal_monotonic() -> dict[str, Any]:
                        combination))}
 
 
+def probe_v93_evidence_receipts() -> dict[str, Any]:
+    """v93: 证据写入回执 + 元失血 + 并发消费原子性, 真跑 A/B。"""
+    import concurrent.futures
+    import copy
+    import types
+    from tuan_cli.core.evidence_write_receipt import (SinkBleedWindow,
+                                                      WriteReceiptLedger,
+                                                      report as wr_report)
+    from tuan_cli.core.posture_budget import BLEED_WEIGHTS
+    from tuan_cli.core.session_seal import seal_gate
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return types.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def build(n: int = 4) -> tuple:
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=reg, messages=msgs)
+        ctx = types.SimpleNamespace(session_id="s-v93", workspace="",
+                                    diagnostic=False)
+        g = ex._execution_gate_obj(ctx)  # noqa: SLF001
+        return ex, g, reg, msgs, ctx
+
+    wired = (wr_report()["name"] == "evidence_write_receipt"
+             and "evidence_sink_failure" in BLEED_WEIGHTS)
+    # 干净主链: 每次证据写入都有 issue+settlement 凭证
+    ex0, g0, reg0, _m0, c0 = build()
+    ex0.execute_batch([{"id": "t%d" % i, "function": {
+        "name": "probe", "arguments": "{}"}} for i in range(3)], c0)
+    rv0 = g0.write_receipts.verify()
+    clean_ok = (len(reg0.calls) == 3 and rv0["ok"]
+                and rv0["issued"] >= 6 and rv0["lost"] == 0
+                and rv0["meta_failures"] == 0
+                and g0.posture.posture == "normal"
+                and "write_receipts" in g0.ledgers.names
+                and len(g0.ledgers.names) == 7
+                and "write_receipts" in seal_gate(g0)["seal"]
+                ["ledger_manifest"]["chains"])
+
+    # 真主链 A: dossier.append 写 effect 时坏 -> 漏写变显式 lost 凭证
+    ex, g, reg, msgs, c = build()
+    d = g.dossier
+    orig = d.append
+    state = {"n": 0}
+
+    def broken(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            state["n"] += 1
+            raise RuntimeError("sink write failed")
+        return orig(kind, **kw)
+
+    d.append = broken
+    ex.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], c)
+    rv = g.write_receipts.verify()
+    gaps = g.write_receipts.gaps()
+    bleeds = [x.payload.get("kind") for x in g.dossier.records()
+              if x.kind == "posture_change"]
+    claim_ok = (g.write_receipts.verify_claim(rv)["ok"]
+                and g.sink_window.stats["bleeds"] == 1)
+    bad_claim = dict(rv)
+    bad_claim["lost"] = 0
+    claim_tamper = not g.write_receipts.verify_claim(bad_claim)["ok"]
+    before_calls = len(reg.calls)
+    ex.execute_batch([{"id": "t2", "function": {
+        "name": "probe", "arguments": "{}"}}], c)
+    wash_ok = (
+        len(reg.calls) == 1 and state["n"] == 1
+        and not rv["ok"] and rv["lost"] == 1
+        and len(gaps) == 1 and gaps[0]["kind"] == "effect"
+        and gaps[0]["component"] == "dossier"
+        and gaps[0]["exc_kind"] == "RuntimeError"
+        and "evidence_sink_failure" in bleeds
+        and g.posture.posture in ("degraded", "fail_closed")
+        and "执行决策闸门拦截" in str(msgs[-1]["content"])
+        and len(reg.calls) == before_calls
+        # 诚实: 别的证据链全绿, 不假装它们坏了
+        and g.verify()["ok"] and g.ledgers.verify().ok
+        and g.arguments.verify().ok)
+
+    # 真主链 B: 元账本自身失败 -> 发现轮即 fail-closed
+    ex2, g2, reg2, msgs2, c2 = build()
+    g2.write_receipts._append = (  # noqa: SLF001 - 门禁内变异负例
+        lambda b: (_ for _ in ()).throw(RuntimeError("meta")))
+    ex2.execute_batch([{"id": "t3", "function": {
+        "name": "probe", "arguments": "{}"}}], c2)
+    meta_ok = (len(reg2.calls) == 0
+               and g2.write_receipts.meta_failures > 0
+               and not g2._guard_healthy  # noqa: SLF001
+               and "凭证账本异常" in str(msgs2[-1]["content"])
+               and "meta_ledger_failure" in
+               [x["rule"] for x in g2.write_receipts.verify()["problems"]])
+
+    # 并发消费原子性 (v93 接线时抓出的真实缺陷): 40 个同名 probe 全 dispatch
+    ex3, g3, reg3, msgs3, c3 = build()
+    ex3.execute_batch([{"id": "t%d" % i, "function": {
+        "name": "probe", "arguments": "{}"}} for i in range(40)], c3)
+    concurrent_ok = (len(reg3.calls) == 40
+                     and g3.arguments.verify().ok
+                     and g3.write_receipts.verify()["ok"]
+                     and ex3.last_concurrency_audit["ok"]
+                     and g3.posture.posture == "normal")
+
+    # 纯函数: append-only 链 / 状态机 / 期望长度对账 / 篡改
+    led = WriteReceiptLedger()
+    seq, bad = led.issue("dossier", "decision", expected_len=1)
+    led.confirm(seq, 1)
+    s2, _ = led.issue("dossier", "effect", expected_len=2)
+    led.lose(s2, "RuntimeError")
+    s3, _ = led.issue("dossier", "effect", expected_len=3)
+    led.confirm(s3, 2)          # 故意错: expected_len_mismatch
+    v = led.verify()
+    pure_ok = (
+        not bad and not v["ok"] and v["issued"] == 3
+        and v["lost"] == 1 and v["meta_failures"] == 0
+        and "lost_write" in [x["rule"] for x in v["problems"]]
+        and "expected_len_mismatch" in
+        [x["rule"] for x in v["problems"]]
+        and len(led.gaps()) == 1
+        and led.verify_claim(v)["ok"])
+    q = copy.deepcopy(led.chain)
+    q[0]["component"] = "rogue"
+    l2 = WriteReceiptLedger(); l2.chain = q
+    chain_tamper = not l2.verify()["ok"]
+    # orphan / duplicate / missing_confirm 负例
+    l3 = WriteReceiptLedger()
+    s0, _ = l3.issue("dossier", "decision", expected_len=1)
+    l3.confirm(s0, 1)
+    l3._append({"kind": "settlement", "issue_seq": s0,
+                "state": "confirmed", "actual_len": 1,
+                "exc_kind": ""})            # duplicate_settlement
+    l3.confirm(99, 1)                       # orphan_settlement
+    s4, _ = l3.issue("dossier", "effect", expected_len=1)
+    rules = [x["rule"] for x in l3.verify()["problems"]]
+    invariants_ok = ("orphan_settlement" in rules
+                     and "duplicate_settlement" in rules
+                     and "missing_confirm" in rules
+                     and s4 > 0)
+    l4 = WriteReceiptLedger()
+    l4._append = lambda b: (_ for _ in ()).throw(  # noqa: SLF001
+        RuntimeError("meta"))
+    _, meta_bad = l4.issue("dossier", "effect", expected_len=1)
+    meta_unit = (meta_bad and l4.meta_failures == 1
+                 and "meta_ledger_failure" in
+                 [x["rule"] for x in l4.verify()["problems"]])
+    w = SinkBleedWindow()
+    window_ok = (w.should_bleed("dossier") and not w.should_bleed("dossier")
+                 and w.stats == {"bleeds": 1, "suppressed": 1})
+    # 并发发票不乱链
+    l5 = WriteReceiptLedger()
+
+    def work(i: int) -> None:
+        s, _b = l5.issue("dossier", "effect", expected_len=i + 1)
+        l5.confirm(s, i + 1)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+        list(pool.map(work, range(60)))
+    unit_concurrent = (l5.verify()["ok"]
+                       and l5.verify()["issued"] == 60)
+    # 坏凭证链拒绝封存 (不把坏链包装成完整封条)
+    ex4, g4, _r4, _m4, _c4 = build()
+    g4.write_receipts.chain.append({"bogus": True})
+    bad_seal = seal_gate(g4)
+    seal_refuses = (not bad_seal["ok"]
+                    and "chain not verifiable" in bad_seal["reason"]
+                    and "write_receipts" in bad_seal["reason"])
+
+    return {"main_chain_wired": wired and clean_ok,
+            "lost_write_becomes_explicit_receipt": wash_ok,
+            "claim_and_bleed_window": claim_ok and claim_tamper
+                                      and window_ok,
+            "meta_ledger_failure_fail_closed": meta_ok and meta_unit,
+            "concurrent_consumption_atomic": concurrent_ok
+                                             and unit_concurrent,
+            "append_only_chain_tamper_red": pure_ok and chain_tamper,
+            "settlement_invariants": invariants_ok,
+            "bad_receipt_chain_refuses_seal": seal_refuses,
+            "ok": all((wired, clean_ok, wash_ok, claim_ok, claim_tamper,
+                       meta_ok, concurrent_ok, pure_ok, chain_tamper,
+                       invariants_ok, meta_unit, window_ok,
+                       unit_concurrent, seal_refuses))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -1224,7 +1430,8 @@ def main(argv: list[str] | None = None) -> int:
          "v89_binding_epochs": probe_v89_binding_and_epochs(),
          "v90_concurrency": probe_v90_concurrency(),
          "v91_seal_manifest": probe_v91_seal_manifest(),
-         "v92_seal_monotonic": probe_v92_seal_monotonic()}
+         "v92_seal_monotonic": probe_v92_seal_monotonic(),
+         "v93_evidence_receipts": probe_v93_evidence_receipts()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

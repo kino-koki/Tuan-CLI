@@ -541,6 +541,20 @@ def g_execgate():
               and bool(v92.get("atomic_disk_and_corrupt_load"))
               and bool(v92.get("ledger_decision_invariants")),
               "probes green")
+        v93 = d.get("v93_evidence_receipts", {})
+        check("execgate", "证据写入回执 (漏写不再全链装没事)",
+              bool(v93.get("main_chain_wired"))
+              and bool(v93.get("lost_write_becomes_explicit_receipt"))
+              and bool(v93.get("claim_and_bleed_window"))
+              and bool(v93.get("append_only_chain_tamper_red"))
+              and bool(v93.get("settlement_invariants"))
+              and bool(v93.get("bad_receipt_chain_refuses_seal")),
+              ", ".join(x for x, ok in v93.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "元账本 fail-closed 与并发消费原子性",
+              bool(v93.get("meta_ledger_failure_fail_closed"))
+              and bool(v93.get("concurrent_consumption_atomic")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

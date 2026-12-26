@@ -67,6 +67,8 @@ BLEED_WEIGHTS: dict[str, float] = {
     "ledger_reset": 4.0,
     # v92: 封条重放 / 回滚 / 拿旧松封条洗白当前制动器
     "seal_monotonic_violation": 4.0,
+    # v93: 证据 sink 写入失败 (链内自洽看不出的漏写)
+    "evidence_sink_failure": 4.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

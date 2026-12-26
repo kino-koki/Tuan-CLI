@@ -49,6 +49,8 @@ from .recovery_probe import RecoveryProbe
 from .clock_guard import ClockGuard
 from .argument_binding import ArgumentBinder, canonical_args
 from .ledger_registry import LedgerRegistry
+from .evidence_write_receipt import (SinkBleedWindow,
+                                     WriteReceiptLedger)
 from .seal_sequence import RestoreLedger, SealSequence, guard_restore
 
 log = logging.getLogger(__name__)
@@ -121,6 +123,9 @@ class ExecutionGate:
         # v92: 封条单调守卫 + 恢复动作账本 (合法封条不该是洗白券)
         self.seal_seq = SealSequence()
         self.restore_ledger = RestoreLedger()
+        # v93: 逐次证据写入的因果凭证 (链内自洽 != 没有漏写)
+        self.write_receipts = WriteReceiptLedger()
+        self.sink_window = SinkBleedWindow()
         self._register_ledgers()
 
     def _register_ledgers(self) -> None:
@@ -152,6 +157,11 @@ class ExecutionGate:
                      lambda: len(self.arguments.chain),
                      instance=lambda: str(id(self.arguments)),
                      lock=self.arguments.lock)
+        reg.register("write_receipts",
+                     lambda: str(self.write_receipts.verify()["head"]),
+                     lambda: len(self.write_receipts.chain),
+                     instance=lambda: str(id(self.write_receipts)),
+                     lock=self.write_receipts.lock)
         # v91: 注册表自身的违规 (含 enforce 首纪元锚) 接回姿态预算,
         # 与 anchor_ledgers 的手工注入互斥, 避免同一事件双重失血。
         reg.bleed_sink = self.observe_bleed
@@ -236,7 +246,7 @@ class ExecutionGate:
         lease = self.leases.issue(capability, scope, session_id=self.session_id,
                                   ttl_s=ttl_s, idle_s=idle_s, max_uses=max_uses)
         self._issued.add(capability)
-        self.dossier.append("lease_issued", tool=capability,
+        self._receipted_append("lease_issued", tool=capability,
                             payload={"lease_id": lease.lease_id,
                                      "scope": scope.body(), "ttl_s": ttl_s})
         return lease.lease_id
@@ -244,7 +254,7 @@ class ExecutionGate:
     def observe_bleed(self, kind: str, *, detail: str = "") -> str:
         """外部安全子系统把失血信号喂进来: 这是姿态制动器的真实触发口。"""
         p = self.posture.observe(kind, detail=detail)
-        self.dossier.append("posture_change", payload={"posture": p, "kind": kind})
+        self._receipted_append("posture_change", payload={"posture": p, "kind": kind})
         return p
 
     def recover(self, *, reason: str, reviewer: str = "",
@@ -252,7 +262,7 @@ class ExecutionGate:
         p = self.posture.recover(reason=reason, reviewer=reviewer,
                                  evidence=evidence)
         a = self.posture.last_attestation
-        self.dossier.append("recovery", payload={
+        self._receipted_append("recovery", payload={
             "reviewer": reviewer, "posture": p,
             "granted": bool(a.granted) if a is not None else False,
             "replay": bool(a.replay) if a is not None else False,
@@ -262,7 +272,7 @@ class ExecutionGate:
 
     def delegation_root(self, capabilities: tuple[str, ...]) -> str:
         g = self.delegation.root(capabilities, agent_id=self.session_id)
-        self.dossier.append("delegation", payload={"agent_id": self.session_id,
+        self._receipted_append("delegation", payload={"agent_id": self.session_id,
                                                    "grant": g.digest})
         return g.digest
 
@@ -387,11 +397,64 @@ class ExecutionGate:
                                 self.posture.posture)
 
     def _record(self, kind: str, tool: str, payload: dict[str, Any]) -> None:
-        self.dossier.append(kind, tool=tool, payload=payload)
-        if kind == "decision":
+        # v93: 只有真实写入成功才登记 decision 序号; 漏写不假装已裁决
+        if (self._receipted_append(kind, tool=tool, payload=payload)
+                and kind == "decision"):
             self._decisions[tool] = len(self.dossier.records())
 
+    # -------------------------------------------------- v93 证据写入凭证
+    def _sink_bleed(self, component: str, exc_kind: str) -> None:
+        """证据写入失败喂回制动器; 同 component 只喂一次, 凭证仍逐条记。"""
+        if not self.sink_window.should_bleed(component):
+            return
+        try:
+            self.observe_bleed("evidence_sink_failure",
+                               detail="%s:%s" % (component, exc_kind))
+        except Exception as exc:  # noqa: BLE001 - posture 已 observe, 不二次静默
+            log.error("ExecutionGate: 元失血登记异常: %s", exc)
+            self._guard_healthy = False
+
+    def _receipted_append(self, kind: str, *, tool: str = "",
+                          payload: dict[str, Any] | None = None) -> bool:
+        """每次 dossier 写入前后发凭证; 漏写变成显式 lost 记录。
+
+        ``expected_len`` 由写入**之前**的真实记录数 +1 得出, 是独立于
+        链内 hash 的期望真值; ``confirm`` 把写入后的真实记录数钉进
+        凭证, 离线重算即可发现"本该 +1 却没 +1"。
+        """
+        def length() -> int:
+            return len(self.dossier.records())
+
+        expected = length() + 1
+        seq, bad = self.write_receipts.issue(
+            "dossier", kind, expected_len=expected)
+        if bad:
+            # 元账本自身坏了: 不用凭证链证明凭证链, 直接 fail-closed
+            self._guard_healthy = False
+            try:
+                self.posture.observe("evidence_sink_failure",
+                                     detail="meta ledger failure")
+            except Exception as exc:  # noqa: BLE001
+                log.error("ExecutionGate: 元账本 fail-closed 异常: %s", exc)
+            return False
+        kw: dict[str, Any] = {"payload": payload or {}}
+        if tool:
+            kw["tool"] = tool
+        try:
+            self.dossier.append(kind, **kw)  # 真实写入 (不可走凭证包装, 防递归)
+        except Exception as exc:  # noqa: BLE001 - 不改控制流, 但绝不静默
+            self.write_receipts.lose(seq, type(exc).__name__)
+            self._sink_bleed("dossier", type(exc).__name__)
+            return False
+        if not self.write_receipts.confirm(seq, length()):
+            self._guard_healthy = False
+        return True
+
     def _before(self, fn_name: str, fn_args: Any, ctx: Any) -> GateDecision:
+        # v93: 凭证账本自身异常不走"链内自洽"那套, 直接 fail-closed
+        if self.write_receipts.meta_failures:
+            return GateDecision(False, "证据凭证账本异常, fail-closed 拒绝",
+                                self.posture.posture)
         diag = bool(getattr(ctx, "diagnostic", False))
         benign = bool(getattr(ctx, "benign", False))
         pv = self.posture.gate(is_benign=benign or self._is_benign(fn_name),
@@ -439,6 +502,10 @@ class ExecutionGate:
             "args_digest": args_digest,
             "lease_checked": bool(cap and cap in self._issued)})
         # 只有放行的决策才登记绑定; decision_seq 与 dossier 序号一致
+        # v93: 本轮才出现的元账本异常也不能放行 (发现轮即制动)
+        if self.write_receipts.meta_failures:
+            return GateDecision(False, "证据凭证账本异常, fail-closed 拒绝",
+                                self.posture.posture)
         self.arguments.bind(fn_name, fn_args,
                             decision_seq=self._decisions.get(fn_name, 0))
         evidence["args_digest"] = args_digest
@@ -460,7 +527,7 @@ class ExecutionGate:
             from .rehearsal import RehearsalEngine
             rep = RehearsalEngine(self.workspace).rehearse(
                 getattr(ctx, "rehearsal_argv", ()) or (), timeout=15.0)
-            self.dossier.append("rehearsal", tool=fn_name, payload={
+            self._receipted_append("rehearsal", tool=fn_name, payload={
                 "created": list(rep.created), "modified": list(rep.modified),
                 "deleted": list(rep.deleted),
                 "surprising": bool(rep.verdict()["surprising"]),
@@ -614,7 +681,7 @@ class ExecutionGate:
                                           ",".join(r.order_breaks),
                                           ",".join(r.duplicate_dispatch),
                                           ",".join(r.after_unobserved)))[:180])
-            self.dossier.append("decision", tool="reconcile_dispatches",
+            self._receipted_append("decision", tool="reconcile_dispatches",
                                 payload={"allowed": False,
                                          "reason": "grant-dispatch gap",
                                          "digest": r.digest})

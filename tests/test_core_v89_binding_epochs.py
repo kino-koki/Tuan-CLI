@@ -203,7 +203,7 @@ class T03_MainChain(unittest.TestCase):
         self.assertIsNotNone(gate.arguments)
         self.assertIsNotNone(gate.ledgers)
         self.assertIn("adjudication", gate.ledgers.names)
-        self.assertEqual(len(gate.ledgers.names), 6)
+        self.assertEqual(len(gate.ledgers.names), 7)
         v = gate.arguments.verify()
         self.assertTrue(v.ok and v.binds == 3 and v.consumed == 3)
         self.assertTrue(gate.ledgers.verify().ok)

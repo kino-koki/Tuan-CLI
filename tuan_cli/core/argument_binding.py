@@ -179,38 +179,44 @@ class ArgumentBinder:
     def verify_dispatch(self, tool: str, fn_args: Any) -> BindingVerdict:
         """真实 dispatch 前重算比对; 违规可选喂回失血（不改控制流）。"""
         digest, _shape = canonical_args(fn_args)
+        problems: list[dict[str, str]] = []
+        # v93: "查找未消费 bind -> 落定 dispatch_check" 必须是**单次原子
+        # 操作**。v90 只把单条链写入原子化, 但 verify_dispatch 分两步:
+        # 多个并行线程读到同一份 bind 快照, 找到同一个 open_binds[0],
+        # 都写同一个 decision_seq -> duplicate_consumption 假阳性 ->
+        # argument_drift 失血 -> 正常并发会话被无端拉到 degraded。
+        # 写入时序变化后稳定复现 (40 个同名 probe 并发只剩 1 次 dispatch)。
         with self._lock:
             self.stats["checks"] += 1
             rs = [dict(x) for x in self.chain]
-        problems: list[dict[str, str]] = []
-        # 单调消费: 只找该 tool 尚未被 dispatch_check 消费的 bind
-        consumed_seqs = {int(r.get("decision_seq", 0))
-                         for r in rs
-                         if r.get("kind") == "dispatch_check"}
-        open_binds = [r for r in rs
-                      if r.get("kind") == "bind"
-                      and str(r.get("tool", "")) == str(tool)
-                      and int(r.get("decision_seq", 0)) not in consumed_seqs]
-        matched_seq = 0
-        if not open_binds:
-            # 该工具是否曾被明确放行过 (bind 过但已消费) -> duplicate
-            ever = [r for r in rs
-                    if r.get("kind") == "bind"
-                    and str(r.get("tool", "")) == str(tool)]
-            rule = "duplicate_consumption" if ever else "unbound_dispatch"
-            problems.append({"rule": rule, "tool": str(tool),
-                             "digest": digest,
-                             "remedy": "dispatch 前必须有未消费的放行决策绑定"})
-        else:
-            b = open_binds[0]
-            matched_seq = int(b.get("decision_seq", 0))
-            if str(b.get("digest", "")) != digest:
-                problems.append({
-                    "rule": "arg_drift", "tool": str(tool),
-                    "digest": "%s->%s" % (b.get("digest", ""), digest),
-                    "remedy": "裁决实参被改写, 必须重新裁决而非执行"})
-        state = "consistent" if not problems else "gap"
-        with self._lock:
+            # 单调消费: 只找该 tool 尚未被 dispatch_check 消费的 bind
+            consumed_seqs = {int(r.get("decision_seq", 0))
+                             for r in rs
+                             if r.get("kind") == "dispatch_check"}
+            open_binds = [r for r in rs
+                          if r.get("kind") == "bind"
+                          and str(r.get("tool", "")) == str(tool)
+                          and int(r.get("decision_seq", 0))
+                          not in consumed_seqs]
+            matched_seq = 0
+            if not open_binds:
+                # 该工具是否曾被明确放行过 (bind 过但已消费) -> duplicate
+                ever = [r for r in rs
+                        if r.get("kind") == "bind"
+                        and str(r.get("tool", "")) == str(tool)]
+                rule = "duplicate_consumption" if ever else "unbound_dispatch"
+                problems.append({"rule": rule, "tool": str(tool),
+                                 "digest": digest,
+                                 "remedy": "dispatch 前必须有未消费的放行决策绑定"})
+            else:
+                b = open_binds[0]
+                matched_seq = int(b.get("decision_seq", 0))
+                if str(b.get("digest", "")) != digest:
+                    problems.append({
+                        "rule": "arg_drift", "tool": str(tool),
+                        "digest": "%s->%s" % (b.get("digest", ""), digest),
+                        "remedy": "裁决实参被改写, 必须重新裁决而非执行"})
+            state = "consistent" if not problems else "gap"
             self._append(kind="dispatch_check", tool=str(tool),
                          digest=digest, decision_seq=matched_seq,
                          state=state,

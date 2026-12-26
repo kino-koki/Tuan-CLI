@@ -456,7 +456,7 @@ def probe_posture() -> dict[str, Any]:
             "name": _n, "arguments": "{}"}}], _ctx)
     _g = _ex._execution_gate  # noqa: SLF001 - 门禁读主链真值
     v89_wired = (
-        len(_g.ledgers.names) == 6
+        len(_g.ledgers.names) == 7
         and "adjudication" in _g.ledgers.names
         and _g.arguments.verify().binds == 3
         and _g.arguments.verify().consumed == 3
@@ -538,7 +538,7 @@ def probe_posture() -> dict[str, Any]:
     _q = _copy.deepcopy(_s)
     _q["ledger_manifest"]["chains"]["clock"]["count"] = 999
     v91_manifest = (
-        _chk.ok and _chk.version == 2 and _chk.manifest_chains == 6
+        _chk.ok and _chk.version == 2 and _chk.manifest_chains == 7
         and not _vs(_q).ok
         and "instance" not in _s["ledger_manifest"]["chains"]["clock"])
     _cur = {k: {"head": v["head"], "count": v["count"],
@@ -644,6 +644,91 @@ def probe_posture() -> dict[str, Any]:
         and _cur92.restore_ledger.verify()["ok"]
         and _cur92.seal_seq.verify()["entries"] == 0)
 
+    # v93: 证据写入回执 / 元账本 fail-closed / 并发消费原子性
+    import copy as _c93
+    import types as _t93
+    from tuan_cli.core.evidence_write_receipt import (  # noqa: E402
+        SinkBleedWindow as _SB93,
+        WriteReceiptLedger as _WRL93, report as _wr_report93)
+    from tuan_cli.core.posture_budget import BLEED_WEIGHTS as _BW93
+
+    _l93 = _WRL93()
+    _s93, _ = _l93.issue("dossier", "decision", expected_len=1)
+    _l93.confirm(_s93, 1)
+    _s93b, _ = _l93.issue("dossier", "effect", expected_len=2)
+    _l93.lose(_s93b, "RuntimeError")
+    _v93 = _l93.verify()
+    _q93 = _c93.deepcopy(_l93.chain)
+    _q93[0]["component"] = "rogue"
+    _l93b = _WRL93(); _l93b.chain = _q93
+    v93_receipts = (
+        _wr_report93()["name"] == "evidence_write_receipt"
+        and "evidence_sink_failure" in _BW93
+        and not _v93["ok"] and _v93["lost"] == 1
+        and _l93.gaps()[0]["kind"] == "effect"
+        and _l93.verify_claim(_v93)["ok"]
+        and not _l93b.verify()["ok"]
+        and len(_l93.chain) == 4)  # append-only
+    _l93c = _WRL93()
+    _l93c._append = lambda b: (_ for _ in ()).throw(  # noqa: SLF001
+        RuntimeError("meta"))
+    _, _mb = _l93c.issue("dossier", "effect", expected_len=1)
+    _w93 = _SB93()
+    v93_meta = (
+        _mb and _l93c.meta_failures == 1
+        and "meta_ledger_failure" in
+        [x["rule"] for x in _l93c.verify()["problems"]]
+        and _w93.should_bleed("dossier")
+        and not _w93.should_bleed("dossier"))
+    # 真主链: 注入 sink 失败 -> lost 凭证 + 元失血 + 制动轮 dispatch 真被拦
+    class _R93b:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return _t93.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+    _r93 = _R93b()
+    _msgs93: list[dict[str, Any]] = []
+    _ex93 = ToolExecutor(registry=_r93, messages=_msgs93)
+    _c93b = _t93.SimpleNamespace(session_id="s-v93", workspace="",
+                                 diagnostic=False)
+    _g93 = _ex93._execution_gate_obj(_c93b)  # noqa: SLF001
+    _d93 = _g93.dossier
+    _orig93 = _d93.append
+
+    def _broken93(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("sink write failed")
+        return _orig93(kind, **kw)
+
+    _d93.append = _broken93
+    _ex93.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], _c93b)
+    _rv93 = _g93.write_receipts.verify()
+    _ex93.execute_batch([{"id": "t2", "function": {
+        "name": "probe", "arguments": "{}"}}], _c93b)
+    v93_main_chain = (
+        len(_r93.calls) == 1 and not _rv93["ok"]
+        and _rv93["lost"] == 1
+        and len(_g93.write_receipts.gaps()) == 1
+        and "执行决策闸门拦截" in str(_msgs93[-1]["content"])
+        and _g93.verify()["ok"] and _g93.ledgers.verify().ok
+        and len(_g93.ledgers.names) == 7)
+    # 并发消费原子性
+    _r93c = _R93b()
+    _msgs93c: list[dict[str, Any]] = []
+    _ex93c = ToolExecutor(registry=_r93c, messages=_msgs93c)
+    _ex93c.execute_batch([{"id": "t%d" % i, "function": {
+        "name": "probe", "arguments": "{}"}} for i in range(40)], _c93b)
+    v93_concurrency = (
+        len(_r93c.calls) == 40
+        and _ex93c._execution_gate.arguments.verify().ok  # noqa: SLF001
+        and _ex93c.last_concurrency_audit["ok"])
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -677,6 +762,10 @@ def probe_posture() -> dict[str, Any]:
         "v92_seal_monotonic_guard": v92_guard,
         "v92_sequence_and_ledger": v92_sequence and v92_ledger,
         "v92_old_seal_wash_blocked": v92_wash_blocked,
+        "v93_evidence_write_receipts": v93_receipts,
+        "v93_meta_ledger_fail_closed": v93_meta,
+        "v93_lost_write_brakes_and_consumption": (v93_main_chain
+                                                   and v93_concurrency),
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r
