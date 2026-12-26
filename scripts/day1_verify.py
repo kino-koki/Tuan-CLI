@@ -464,6 +464,21 @@ def g_execgate():
               and bool(v87.get("after_unobserved_red"))
               and bool(v87.get("normal_deny_not_false_positive")),
               "probes green")
+        v88 = d.get("v88_clock_stages", {})
+        check("execgate", "时钟异常守卫 (回拨不让传感器静默)",
+              bool(v88.get("clock_states_and_monotonic_now"))
+              and bool(v88.get("clock_chain_tamper_red"))
+              and bool(v88.get("throttle_baseline_reset")),
+              ", ".join(x for x, ok in v88.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "多级闸门裁决账 (跳级/拒绝被覆盖判红)",
+              bool(v88.get("main_chain_wired"))
+              and bool(v88.get("clean_stage_sequence"))
+              and bool(v88.get("same_tool_multiple_calls"))
+              and bool(v88.get("claim_recomputable"))
+              and bool(v88.get("stage_gap_red"))
+              and bool(v88.get("gap_brakes_real_dispatch")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

@@ -907,3 +907,47 @@ registry.dispatch 真的被拦")、`check_agent_novelty` 新增 3 项、
 对账只做已声明序列, 不证明 dispatch 内部行为、不重新执行工具;
 `external=False` 时不声称能抓绕行; final workflow 仍受
 `workflow` scope 限制待落地。
+
+**v88: 时钟异常守卫 + 多级闸门裁决账 —— 改系统时间不该静默掐掉传感器, 链内自洽之外还要证明每一级都按序说话了。**
+姿态预算 / 决策证明包 / 恢复凭证 / 信号桥节流**全部**读 wall clock,
+"改一下系统时间"是几乎没人当成 agent harness 制动器攻击面的真实入口:
+回拨让 `now - last_probe >= 30` 长期不成立 → 隔离探测静默被节流,
+新失血不再被采集, 且 `t - e.at` 变负让事件永不过期、姿态卡死;
+前跳让失血瞬间"过期"、节流基准落后反复重探测。
+`tuan_cli/core/clock_guard.py` 用 wall (`time.time`) / mono
+(`time.monotonic`) 双读数, `expected = prev_wall + (mono - prev_mono)`
+按真实经过时间推算; 超容差判 `backward` / `forward` 并写 sha256 链
+(离线 `verify()`)。异常分支基准**不锚到被篡改的 wall**, 留在单调轴:
+`now()` 永远按真实经过时间推进, 节流基准不会被时间旅行掐死。
+`ExecutionGate.check_clock()` 在每次 `before_tool` 先看时钟: 异常时
+重置 `_last_signal_probe` 让下一次立即重探测, 以水位去重登记一次
+`clock_skew` 失血 (4.0, 直达 degraded), 连续异常不刷屏;
+`ingest_runtime_signals` 节流基准改用 `clock_guard.now()`。
+不改 `score()` / window 语义、不放宽任何判据。第二个方向
+`tuan_cli/core/adjudication_ledger.py`: v87 `grant_dispatch` 对账
+"授权决策集合 vs 真实 dispatch 序列" (外部真值), 但主链
+`_security_gate_check` → `_sandbox_gate_check` →
+`_execution_gate_check` → `_dispatch` 是**多级串联**, 现有证据只覆盖
+后两级; 跳过统一安全闸门直奔执行闸门、或某级拒绝后仍出现后级放行,
+链内哈希 / 姿态预算 / grant_dispatch 都可能依然自洽。
+`STAGES` 是声明式单一真源, `note()` 写 sha256 链并按**调用实例**
+(`inv`, 遇到 security 自动开新组) 分组, 校验 5 条阶段不变量:
+`unknown_stage` / `stage_skipped` / `stage_reordered` /
+`deny_overridden` / `dispatch_unadjudicated`, 逐条带 tool/stage/remedy;
+`digest` 绑定**真实裁决序列** (不是只盖 verdict, 否则 clean 与
+normal_deny 会同签名), `verify_claim()` 离线重算。**真接线**:
+`ToolExecutor` 两处路径 (serial/parallel) 在 security 裁决后、
+execution 裁决后、真实 `_dispatch` 后登记三级; `_execution_gate_obj`
+把 `bleed_sink` 绑到 `ExecutionGate.observe_bleed`, 阶段违规喂回
+`gate_stage_gap` 失血 (4.0) 并真的拦下 `registry.dispatch`。
+**接线时抓出的真实缺陷**: 按工具名分组会把同一工具多次调用误判
+`stage_reordered`, 改为按 `inv` 实例分组后三次调用得到 3 组且全绿。
+由 `check_execution_gate` 新增真跑组 (真构造 ToolExecutor + 可控
+wall/mono, 含"注入跳级 → 姿态收紧 → dispatch 真的被拦"与"回拨/前跳
+不改单调基准、去重不刷屏")、12 项新回归测试、day1 新增 2 项验证;
+CI workflow 与权威补丁无需改动。边界: 时钟守卫只观测/推算, 不改
+系统时钟、不改既有 `score()` 语义、不联网对时; 裁决账只记录如实
+登记的阶段, 不自己截获 dispatch、不证明某级内部逻辑、不重新执行
+工具; `grant_dispatch` (外部真值) / `adjudication_ledger` (阶段序列)
+/ `DecisionDossier` (链内因果) 三层互补不互相替代; 两链进程内;
+final workflow 仍受 `workflow` scope 限制待落地。

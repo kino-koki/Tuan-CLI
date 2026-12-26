@@ -13,6 +13,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 时钟异常守卫与多级闸门裁决账 (v88, 安全系统强化)
+
+**1. 时钟异常守卫** (`tuan_cli/core/clock_guard.py`)
+姿态预算 / 决策证明包 / 恢复凭证 / 信号桥节流**全部**读 wall
+clock, "改一下系统时间"是几乎没人当成 agent harness 制动器攻击面
+的真实入口: 回拨让 `now - last_probe >= 30` 长期不成立 → 隔离
+探测静默被节流, 新失血不再被采集, 且 `t - e.at` 变负让事件永不
+过期、姿态卡死; 前跳让失血瞬间"过期"、节流基准落后反复重探测。
+
+- wall (`time.time`) / mono (`time.monotonic`) 双读数,
+  `expected = prev_wall + (mono - prev_mono)` 按真实经过时间推算;
+  超容差判 `backward` / `forward`, 写 sha256 链 (seq/prev/hash/
+  wall/mono/expected/skew/state), `verify()` 离线复核篡改/断链/
+  乱序/mono 单调/状态白名单。
+- 异常分支基准**不锚到被篡改的 wall**, 留在单调轴: `now()` 永远
+  按真实经过时间推进, 节流基准不会被时间旅行掐死; 时钟持续异常
+  时每次 check 如实报, 由调用方水位去重。
+- `ExecutionGate.check_clock()` 在每次 `before_tool` 先看时钟:
+  异常时重置 `_last_signal_probe=0.0` 让下一次立即重探测, 登记一次
+  `clock_skew` 失血 (4.0, 直达 degraded); 连续异常不刷屏, 恢复后
+  重新武装。`ingest_runtime_signals` 节流基准改用
+  `clock_guard.now()`。不改 `score()` / window 语义、不放宽判据。
+
+**2. 多级闸门裁决账** (`tuan_cli/core/adjudication_ledger.py`)
+v87 grant_dispatch 对账的是"授权决策集合 vs 真实 dispatch 序列"
+(外部真值); 但主链 `_security_gate_check` → `_sandbox_gate_check`
+→ `_execution_gate_check` → `_dispatch` 是**多级串联**, 现有证据
+只覆盖后两级。跳过统一安全闸门直奔执行闸门, 或某级拒绝后仍出现
+后级放行, 链内哈希、姿态预算、grant_dispatch 都可能依然自洽。
+
+- `STAGES = ("security","execution","dispatch")` 声明式单一真源;
+  `note()` 写 sha256 链并按**调用实例** (`inv`, 遇到 security 自动
+  开新组) 分组; 校验 5 条阶段不变量: `unknown_stage` /
+  `stage_skipped` / `stage_reordered` / `deny_overridden` /
+  `dispatch_unadjudicated`, 逐条带 tool/stage/remedy。
+- `digest` 绑定**真实裁决序列** (不是只盖 verdict, 否则 clean 与
+  normal_deny 会同签名); `verify_claim()` 离线重算防随包结论被改写。
+- **真接线**: `ToolExecutor` 两处路径 (serial / parallel) 在
+  security 裁决后、execution 裁决后、真实 `_dispatch` 后登记三级;
+  `_execution_gate_obj` 把 `bleed_sink` 绑到
+  `ExecutionGate.observe_bleed`, 阶段违规喂回 `gate_stage_gap`
+  失血 (4.0) 并真的拦下 `registry.dispatch`; 证据层异常不阻断主链。
+- **接线时抓出的真实缺陷**: 按工具名分组会把同一工具的多次调用
+  误判 `stage_reordered` (门禁真跑一度判红), 改为按 `inv` 调用
+  实例分组后同一工具三次调用得到 3 组且全 consistent。
+
+**新增失血种类**: `clock_skew` / `gate_stage_gap` (各 4.0, 与
+degraded_at 对齐, 单次即收紧不空转)。
+
+接线: `check_execution_gate.py` 新增 `v88_clock_stages` 真跑组
+(真构造 ToolExecutor 主链 + 可控 wall/mono 双读数, 含"注入跳级
+阶段 → 姿态收紧 → registry.dispatch 真的被拦"与"回拨/前跳不改
+单调基准、水位去重不刷屏") + `probe_wiring` 五项防回退;
+`tests/test_core_v88_clock_stages.py` (12 项); `day1_verify`
+execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
+CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 时钟守卫只观测/推算, 不改系统时钟、不改既有
+`score()` 语义、不联网对时; 裁决账只记录调用方如实登记的阶段,
+不自己截获 dispatch、不证明某级内部逻辑正确、不重新执行工具;
+`grant_dispatch` (外部真值) / `adjudication_ledger` (阶段序列) /
+`DecisionDossier` (链内因果) 三层互补不互相替代; 两链都是进程内
+账本; final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 会话终态封存与授权—执行因果对账 (v87, 安全系统强化)
 
 **1. 会话终态封存** (`tuan_cli/core/session_seal.py`)

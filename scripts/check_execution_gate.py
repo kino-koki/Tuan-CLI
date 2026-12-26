@@ -67,6 +67,13 @@ def probe_wiring() -> dict[str, Any]:
         "v87_changelog": "v87" in _read("CHANGELOG.md"),
         "v87_day1": "会话终态封存与重启姿态延续" in _read(
             "scripts/day1_verify.py"),
+        "v88_modules": all((ROOT / "tuan_cli/core" / n).is_file() for n in (
+            "clock_guard.py", "adjudication_ledger.py")),
+        "v88_tests": (ROOT / "tests/test_core_v88_clock_stages.py").is_file(),
+        "v88_docs": ("时钟异常守卫" in _read("docs/execution-gate.md")
+                     and "多级闸门裁决账" in _read("docs/execution-gate.md")),
+        "v88_changelog": "v88" in _read("CHANGELOG.md"),
+        "v88_day1": "时钟异常守卫" in _read("scripts/day1_verify.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -326,6 +333,124 @@ def probe_v87_seal_and_causality() -> dict[str, Any]:
                        corrupt_red, chain_ok, reports_ok))}
 
 
+def probe_v88_clock_and_stages() -> dict[str, Any]:
+    """v88: 时钟异常守卫 + 多级闸门裁决账, 真接主链并做 A/B 变异。"""
+    import copy
+    import types
+    from tuan_cli.core.clock_guard import ClockGuard
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    reg = _Reg()
+    msgs: list[dict[str, Any]] = []
+    ex = ToolExecutor(registry=reg, messages=msgs)
+    ctx = types.SimpleNamespace(session_id="s-v88", workspace="",
+                                diagnostic=False)
+
+    def call(name: str = "probe") -> str:
+        ex.execute_batch([{"id": "t1", "function": {"name": name,
+                                                    "arguments": "{}"}}], ctx)
+        return str(msgs[-1]["content"]) if msgs else ""
+
+    call()
+    call("read_file")
+    gate = ex._execution_gate  # noqa: SLF001 - 门禁读主链闸门做真值核对
+    wired = (gate is not None and ex.adjudication is not None
+             and ex.adjudication.bleed_sink is not None
+             and gate.clock_guard is not None
+             and reg.calls == ["probe", "read_file"])
+    v = ex.adjudication.verify()
+    clean = (v.ok and v.state == "consistent" and v.groups == 2
+             and ex.adjudication.stats["violations"] == 0
+             and bool(v.digest))
+    same_tool = call("probe")   # 同一工具第三次调用, 不得误判 stage_reordered
+    v2 = ex.adjudication.verify()
+    regrouped = (same_tool == "OK" and v2.ok and v2.groups == 3
+                 and v2.digest != v.digest)
+    claim_ok = ex.adjudication.verify_claim(v2.to_dict())["ok"]
+    bad_claim = copy.deepcopy(v2.to_dict())
+    bad_claim["digest"] = "deadbeef"
+    claim_tamper = not ex.adjudication.verify_claim(bad_claim)["ok"]
+
+    # 变异: 注入"跳过 security 的 execute 阶段" -> 阶段账判红 + 喂回失血
+    # -> 姿态收紧 -> 真实 dispatch 被拦
+    before = gate.posture.posture
+    ex.adjudication.note("bogus_tool", "execution", True)
+    gap = ex.adjudication.verify()
+    gap_red = (not gap.ok
+               and any(x["rule"] == "stage_skipped"
+                       for x in gap.violations))
+    bleed = any("gate_stage_gap" in str(x.payload)
+                for x in gate.dossier.records() if x.kind == "posture_change")
+    blocked = "执行决策闸门拦截" in call()
+    brake = (before == "normal" and bleed and blocked
+             and gate.posture.posture in ("degraded", "fail_closed"))
+    # 恢复供后续断言
+    gate.recover(reason="v88 探针复位", reviewer="kino-koki")
+
+    # 时钟守卫: 可控 wall/mono, 回拨/前跳都不改单调时间基准
+    wall = [1000.0]
+    mono = [0.0]
+    cg = ClockGuard(wall=lambda: wall[0], mono=lambda: mono[0],
+                    tolerance=0.5)
+    from tuan_cli.core.execution_gate import ExecutionGate
+    cg_gate = ExecutionGate("clock", workspace="")
+    cg_gate.clock_guard = cg
+    cg_gate._last_signal_probe = 1040.0  # noqa: SLF001 - 模拟已探测过的节流基准
+
+    def step(dw: float, dm: float = 1.0) -> tuple[str, float]:
+        wall[0] += dw
+        mono[0] += dm
+        st = cg_gate.check_clock()
+        return st, cg.now()
+
+    s0, n0 = step(0.0, 0.0)
+    s1, n1 = step(1.0)
+    s2, n2 = step(-30.0)          # 时钟回拨: 旧实现会让节流静默
+    s3, n3 = step(1.0)            # 连续异常: 水位去重, 不刷屏
+    s4, n4 = step(60.0)           # 前跳
+    s5, n5 = step(0.0)            # 恢复到单调轴附近
+    monotonic_now = (n0 < n1 < n2 < n3 < n4 < n5)
+    skew_bleeds = [x for x in cg_gate.dossier.records()
+                   if x.kind == "posture_change"
+                   and "clock_skew" in str(x.payload)]
+    clock_ok = (s0 == "ok" and s1 == "ok"
+                and s2 == "backward" and s3 == "backward"
+                and s4 == "forward" and monotonic_now
+                and len(skew_bleeds) == 1     # 水位去重, 连续异常只记一次
+                and cg_gate._last_signal_probe == 0.0  # noqa: SLF001
+                and cg.verify()["ok"]
+                and cg.stats["backward"] >= 2
+                and cg.stats["forward"] >= 1)
+    cq = copy.deepcopy(cg.chain)
+    cq[1]["state"] = "bogus"
+    cg2 = ClockGuard(); cg2.chain = cq
+    clock_tamper = not cg2.verify()["ok"]
+    throttle_ok = (cg_gate.posture.posture in ("normal", "degraded")
+                   and cg_gate.posture.verify_chain()["ok"])
+
+    return {"main_chain_wired": wired,
+            "clean_stage_sequence": clean,
+            "same_tool_multiple_calls": regrouped,
+            "claim_recomputable": claim_ok and claim_tamper,
+            "stage_gap_red": gap_red,
+            "gap_feeds_posture_bleed": bleed,
+            "gap_brakes_real_dispatch": brake,
+            "clock_states_and_monotonic_now": clock_ok,
+            "clock_chain_tamper_red": clock_tamper,
+            "throttle_baseline_reset": throttle_ok,
+            "ok": all((wired, clean, regrouped, claim_ok, claim_tamper,
+                       gap_red, bleed, brake, clock_ok, clock_tamper,
+                       throttle_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -333,7 +458,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     r = {"wiring": probe_wiring(), "runtime": probe_runtime(),
          "dossier_negative": probe_dossier_negative(),
-         "v87_seal_causality": probe_v87_seal_and_causality()}
+         "v87_seal_causality": probe_v87_seal_and_causality(),
+         "v88_clock_stages": probe_v88_clock_and_stages()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

@@ -46,6 +46,7 @@ from .delegation_chain import DelegationLedger, verify_chain
 from .posture_budget import PostureBudget
 from .receipt_ledger import ReceiptLedger
 from .recovery_probe import RecoveryProbe
+from .clock_guard import ClockGuard
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +108,9 @@ class ExecutionGate:
         self._last_signal_probe = 0.0
         # v87: gate 自己的 after_tool 回执序列 (内部真值, 不冒充外部独立观测)
         self._dispatches: list[str] = []
+        # v88: wall/mono 双读数时钟守卫 (异常不让传感器静默)
+        self.clock_guard = ClockGuard()
+        self._clock_skew_seen = False
 
     @property
     def signals_seen(self) -> list[str]:
@@ -191,7 +195,8 @@ class ExecutionGate:
                     found.append("%s:+%d" % (kind, delta))
             # 隔离后端: 只有「显式要求非 local 却退到 local / 不可用」才算降级,
             # 与 doctor 的 WARN 口径一致, 不因默认 auto 探测安静而误报。
-            now = self._now()
+            # v88: 节流基准用单调推算时间, 不受系统改时间影响
+            now = self.clock_guard.now()
             if now - self._last_signal_probe >= self._signal_probe_interval:
                 self._last_signal_probe = now
                 try:
@@ -210,9 +215,34 @@ class ExecutionGate:
         return found
 
     # ------------------------------------------------------------ 前置裁决
+    def check_clock(self) -> str:
+        """v88: 时钟异常单独记失血, 并重置节流基准防传感器静默。
+
+        水位去重: 连续异常期间只登记一次, 不每次工具调用刷屏;
+        异常恢复后重新武装。不改 score()/window 语义。
+        """
+        state = self.clock_guard.check()
+        if state == "ok":
+            self._clock_skew_seen = False
+            return state
+        self._last_signal_probe = 0.0   # 让下一次立即重探测, 不被回拨卡死
+        if not self._clock_skew_seen:
+            self._clock_skew_seen = True
+            self.observe_bleed(
+                "clock_skew",
+                detail="%s skew=%.3fs (wall/mono 双读数)" %
+                       (state, self.clock_guard.last_skew))
+        return state
+
     def before_tool(self, fn_name: str, fn_args: Any, ctx: Any) -> GateDecision:
         """唯一前置出口。任何异常 → fail-closed 拒绝 + 登记失血。"""
         with self._lock:
+            # v88: 时钟异常先看, 再做任何依赖时间基准的探测
+            try:
+                self.check_clock()
+            except Exception:  # noqa: BLE001 - 守卫异常不静默
+                self.observe_bleed("guard_unwired",
+                                   detail="clock_guard check failed")
             # 每次裁决前同步真实安全子系统读数: 失血即自动收紧执行边界。
             try:
                 self.ingest_runtime_signals(ctx)

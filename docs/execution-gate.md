@@ -159,3 +159,94 @@ r["ok"], r["ungranted_dispatch"], r["after_unobserved"], r["digest"]
 `registry.dispatch` 真的被拦）；`check_agent_novelty` posture 组
 新增 3 项；`tests/test_core_v87_seal_grant.py`（12 项）；
 `day1_verify` 新增 3 项。CI workflow 与权威补丁无需改动。
+
+## v88 后续: 时钟异常守卫 + 多级闸门裁决账
+
+> 改一下系统时间不该静默掐掉传感器；链内自洽之外，还要证明每一级
+> 都真的按序说话了。
+
+### 时钟异常守卫 (`core/clock_guard.py`)
+
+姿态预算、决策证明包、恢复凭证、信号桥节流**全部**读 wall clock。
+几乎没人把"时钟异常"当 agent harness 的制动器攻击面，但它是真实
+且双向的：
+
+- **回拨**（NTP 校正 / 用户改时间 / 容器快照恢复）：
+  `_last_signal_probe` 是 wall-clock 基准，回拨后
+  `now - last_probe >= 30` 长期不成立 → 隔离后端探测**静默被节流**，
+  新失血不再被采集；`t - e.at` 变负，失血事件永不过期，姿态卡在
+  升级态（fail-closed 方向但永久卡死且难诊断）。
+- **前跳**：`t - e.at` 巨大 → 失血事件瞬间"过期"，`score()` 归零；
+  `_posture` 单调不自动降（既有防线守住了），但节流基准落后，
+  每次工具调用重跑重探测。
+
+```python
+from tuan_cli.core.clock_guard import ClockGuard
+g = ClockGuard()
+state = g.check()      # ok / backward / forward
+base = g.now()         # 单调推算的墙上时间基准
+g.verify(), g.report()
+```
+
+双读数 wall (`time.time`) 与 mono (`time.monotonic`)，
+`expected = prev_wall + (mono - prev_mono)` 按**真实经过时间**推算，
+与系统改时间无关。异常写 sha256 链（seq/prev/hash/wall/mono/
+expected/skew/state），`verify()` 离线复核篡改/断链/乱序/mono 单调/
+状态白名单。异常分支基准**不锚到被篡改的 wall**，而是留在单调轴：
+`now()` 永远按真实经过时间推进，节流基准不会被时间旅行掐死。
+
+`ExecutionGate.check_clock()` 在每次 `before_tool` 先看时钟：异常时
+重置 `_last_signal_probe = 0.0` 让下一次立即重探测，并以水位去重
+登记一次 `clock_skew` 失血（4.0，直达 degraded）；连续异常不刷屏，
+恢复后重新武装。`ingest_runtime_signals` 的节流基准改用
+`clock_guard.now()`。**不**改 `score()` / window 语义、不放宽任何判据。
+
+### 多级闸门裁决账 (`core/adjudication_ledger.py`)
+
+v87 的 `grant_dispatch` 对账"授权决策集合 vs 真实 dispatch 序列"
+（**外部**真值），但主链
+`_security_gate_check` → `_sandbox_gate_check` →
+`_execution_gate_check` → `_dispatch` 是**多级串联**，现有证据只
+覆盖后两级。跳过统一安全闸门直奔执行闸门，或某级拒绝后仍出现
+后级放行，链内哈希、姿态预算、grant_dispatch 都可能依然自洽。
+
+```python
+led = ex.adjudication
+v = led.verify()
+v.ok, v.violations, v.digest
+```
+
+`STAGES = ("security", "execution", "dispatch")` 是声明式单一真源；
+`note()` 写 sha256 链并按**调用实例**（`inv`，遇到 security 自动开新
+组）分组，校验 5 条阶段不变量：
+
+| 规则 | 含义 |
+|---|---|
+| `unknown_stage` | 阶段不在 STAGES 真源内 |
+| `stage_skipped` | 缺 security 却出现 execution/dispatch |
+| `stage_reordered` | 阶段序号非递增（含重复阶段） |
+| `deny_overridden` | 任一级拒绝后仍出现更后阶段 |
+| `dispatch_unadjudicated` | dispatch 缺前置裁决 |
+
+违规逐条带 tool / stage / remedy，`digest` 绑定**真实裁决序列**
+（不是只盖 verdict，否则 clean 与 normal_deny 会同签名）；
+`verify_claim()` 离线重算检查随包结论没被事后改写。
+
+**真接线**：`ToolExecutor` 两处路径（serial / parallel）在
+security 裁决后、execution 裁决后、真实 `_dispatch` 后登记三级；
+`_execution_gate_obj` 把 `bleed_sink` 绑定到
+`ExecutionGate.observe_bleed`，阶段违规喂回 `gate_stage_gap`
+失血（4.0）并真的拦下 `registry.dispatch`。证据层异常不阻断主链。
+
+**接线时抓出的真实缺陷**：按工具名分组会把同一工具的多次调用
+误判 `stage_reordered` —— 改为按 `inv` 调用实例分组后，同一工具
+三次调用得到 3 组且全 consistent（门禁有专门判定）。
+
+### 分层与边界
+
+`grant_dispatch`（外部真值 vs 授权）、`adjudication_ledger`（内部
+阶段序列）、`DecisionDossier`（链内因果）三层互补，不互相替代。
+时钟守卫只观测/推算，不改系统时钟、不改既有 `score()` 语义、
+不联网对时；裁决账只记录调用方如实登记的阶段，不自己截获
+dispatch、不证明某级内部逻辑正确、不重新执行工具；两者链都是
+进程内账本。CI workflow 与权威补丁无需改动。

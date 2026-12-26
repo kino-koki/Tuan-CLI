@@ -359,6 +359,9 @@ class ToolExecutor:
         # v62: 执行决策闸门 (姿态预算 / 能力租约 / 委托链 / 彩排 / 决策证明包)
         # 懒构建: 只有第一次工具调用才实例化, 不改变冷启动链与既有构造签名。
         self._execution_gate: Any = None
+        # v88: 多级闸门裁决序列账 (security -> execution -> dispatch)
+        from .adjudication_ledger import AdjudicationLedger
+        self.adjudication = AdjudicationLedger()
 
     # ------------------------------------------------------------ v62 执行决策闸门
 
@@ -374,10 +377,20 @@ class ToolExecutor:
                 sid if isinstance(sid, str) and sid else "default-session",
                 workspace=ws if isinstance(ws, str) else "",
             )
+            # 阶段违规喂回姿态预算 (传感器 -> 制动器), 不改主链控制流
+            self.adjudication.bleed_sink = self._execution_gate.observe_bleed
         except Exception as exc:  # noqa: BLE001 - 闸门不可用是安全事件, 记日志
             log.error("ToolExecutor: 执行决策闸门构造失败: %s", exc)
             self._execution_gate = False
         return self._execution_gate
+
+    def _adjudication_note(self, fn_name: str, stage: str,
+                           allowed: bool, *, reason: str = "") -> None:
+        """v88: 登记一级裁决; 证据层异常不阻断主链。"""
+        try:
+            self.adjudication.note(fn_name, stage, allowed, reason=reason)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ToolExecutor: 裁决账登记失败: %s", exc)
 
     def _execution_gate_check(self, fn_name: str, fn_args: Any, ctx: Any) -> Any:
         """返回 ``(denied, message)``; 与 _security_gate_check 同形, 接在其后。"""
@@ -783,11 +796,16 @@ class ToolExecutor:
             span = self._telemetry.start_span(f"tool.{fn_name}", trace_id=self._trace_id) if self._telemetry is not None else None
             st = _time.monotonic()
             denied, block_msg = self._security_gate_check(fn_name, fn_args, ctx)
+            self._adjudication_note(fn_name, "security", not bool(denied),
+                                    reason=str(block_msg or "")[:120])
             if denied:
                 result_text = block_msg
                 log.warning("统一安全闸门拦截 (parallel): %s", fn_name)
             else:
                 ex_denied, ex_msg = self._execution_gate_check(fn_name, fn_args, ctx)
+                self._adjudication_note(fn_name, "execution",
+                                        not bool(ex_denied),
+                                        reason=str(ex_msg or "")[:120])
                 if ex_denied:
                     result_text = ex_msg
                     log.warning("执行决策闸门拦截 (parallel): %s", fn_name)
@@ -795,6 +813,7 @@ class ToolExecutor:
                     try:
                         # _dispatch: 优先 dispatch_result 保留富通道 (images 等)
                         result_text = self._dispatch(fn_name, fn_args, ctx)
+                        self._adjudication_note(fn_name, "dispatch", True)
                     except Exception as exc:  # noqa: BLE001
                         # 带上异常类型名 (TimeoutError/FileNotFoundError/...): 模型据类型
                         # 精准自校正 (超时→重试/缩小, 不存在→改路径, 权限→换法), 比裸 "出错" 强。
@@ -925,6 +944,8 @@ class ToolExecutor:
             # 统一安全闸门 (fail-closed) + 审计溯源: 每个工具调用都过闸,
             # 危险操作默认拦截; 拒绝记录写入安全审计日志。
             denied, block_msg = self._security_gate_check(fn_name, fn_args, ctx)
+            self._adjudication_note(fn_name, "security", not bool(denied),
+                                    reason=str(block_msg or "")[:120])
             if denied:
                 result_text = block_msg
                 log.warning("统一安全闸门拦截: %s", fn_name)
@@ -939,6 +960,8 @@ class ToolExecutor:
                 return
             # v62: 姿态优先的执行决策闸门 (姿态预算 / 能力租约 / 委托链 / 彩排)
             ex_denied, ex_msg = self._execution_gate_check(fn_name, fn_args, ctx)
+            self._adjudication_note(fn_name, "execution", not bool(ex_denied),
+                                    reason=str(ex_msg or "")[:120])
             if ex_denied:
                 result_text = ex_msg
                 log.warning("执行决策闸门拦截: %s", fn_name)
@@ -953,6 +976,7 @@ class ToolExecutor:
                 return
             # _dispatch: 优先 dispatch_result 保留 ToolResult 富通道 (images 等)
             result_text = self._dispatch(fn_name, fn_args, ctx)
+            self._adjudication_note(fn_name, "dispatch", True)
             self._execution_gate_after(fn_name, result_text)
         _elapsed = _time.monotonic() - _t0
         if _elapsed > 0.5:
