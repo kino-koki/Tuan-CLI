@@ -58,13 +58,13 @@ class T01_Invariants(unittest.TestCase):
         _, pkg = _rich()
         inv = cli.check(pkg)
         self.assertTrue(inv.ok)
-        self.assertEqual(inv.checks, 21)
+        self.assertEqual(inv.checks, 22)
         self.assertTrue(inv.digest)
         self.assertEqual(cli.check(json.loads(json.dumps(
             pkg, ensure_ascii=False))).digest, inv.digest)
         self.assertTrue(handoff.verify(pkg)["invariants"]["ok"])
         self.assertEqual(_agent().status()["experience"]["invariants"]["count"],
-                         21)
+                         22)
 
     def test_semantic_mutations_caught_by_id(self):
         _, pkg = _rich()

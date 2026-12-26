@@ -116,7 +116,7 @@ class T01_PerceptionHealth(unittest.TestCase):
         self.assertTrue(pkg["perception_health"]["verify"]["ok"])
         self.assertIn("观测通道", handoff.restore_readonly(pkg)["card"])
         self.assertTrue(a.status()["experience"]["perception_health"]["failure"])
-        self.assertEqual(cli.check(pkg).checks, 21)
+        self.assertEqual(cli.check(pkg).checks, 22)
         q = copy.deepcopy(pkg)
         q["perception_health"]["status"] = "failure"
         chain = (q.get("contract") or {}).get("chain") or []

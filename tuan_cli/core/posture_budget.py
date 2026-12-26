@@ -172,15 +172,41 @@ class PostureBudget:
         return PostureVerdict(True, p, "normal", s)
 
     def recover(self, *, reason: str, reviewer: str = "",
-                now: float | None = None) -> str:
-        """显式复核才能恢复; 事件窗口清空, 恢复动作进哈希链。"""
+                now: float | None = None,
+                evidence: dict[str, Any] | None = None) -> str:
+        """v85: 恢复必须逐项出示失血来源的已解除证据, 不再凭一句话回 normal。
+
+        原实现只要 ``reason`` 非空就整窗清空并一步回 ``normal``：
+        哈希链只防"悄悄调回去", 不防"无证据调回去"。现在：
+
+        * 有 ``evidence`` 且 ``verify_recovery`` 判定 granted → 回 normal,
+          链里记凭证 digest；
+        * 否则**只降一档** (fail_closed → degraded), 不清空事件窗口,
+          链里如实记 ``unverified_recovery`` 与 missing/unknown 清单。
+        """
+        from .recovery_receipt import verify_recovery
         if not reason.strip():
             raise ValueError("recovery requires an explicit reason")
         t = self._now(now)
-        self._events = []
-        self._posture = "normal"
-        self._record("recovery", "normal",
-                     "reviewer=%s reason=%s" % (reviewer[:60], reason[:160]), t)
+        kinds = [e.kind for e in self._events]
+        check = verify_recovery(kinds, evidence, reviewer=reviewer,
+                                reason=reason)
+        if check.granted and check.receipt is not None:
+            self._events = []
+            self._posture = "normal"
+            self._record("recovery", "normal",
+                         "reviewer=%s reason=%s receipt=%s"
+                         % (reviewer[:60], reason[:140],
+                            check.receipt.digest), t)
+        else:
+            old = self._posture
+            # 只降一档; 已经是 degraded 就原地不动, 绝不静默回 normal
+            self._posture = ("degraded" if old == "fail_closed" else old)
+            detail = ("reviewer=%s reason=%s unverified: missing=%s unknown=%s"
+                      % (reviewer[:60], reason[:100],
+                         ",".join(check.missing)[:120],
+                         ",".join(check.unknown)[:80]))
+            self._record("unverified_recovery", self._posture, detail, t)
         return self._posture
 
     def verify_chain(self) -> dict[str, Any]:

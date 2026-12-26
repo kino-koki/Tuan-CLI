@@ -803,3 +803,34 @@ remedy / I21 通道故障不得 confirmed); 由门禁新增两组真跑 A/B + �
 口径同步、day1 新两项验证; CI workflow 与权威补丁无需改动。边界:
 两层都只观测/判定/建议; 预演是基于已知维度的工程研判, 不保证采纳后
 成功; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v85: 恢复后果账本 + 姿态恢复凭证 —— 修完要按维度验证真好了, 别让一句"看起来好了"摘掉所有制动器。**
+v76 采纳闭环只看"建议有没有被采纳 + status 有没有 achieved", 不区分
+"根因解除"与"碰巧达成", 也不看**具体哪个阻断维度还挂着**。
+`tuan_cli/tools/cua/remedy_ledger.py` 声明 7 个可证伪维度及对应
+`next_best.source`, `note(outcome)` 逐维度记
+`resolved/persisting/regressed` 并写 sha256 链 (离线 `verify()`):
+上一轮给过针对某维度的药、本轮该维度仍 persisting →
+`ineffective_remedy`, debrief 升级成人工动作 —— 换了个动作却还在
+同一坑里转 (采纳闭环按 action 重复计数抓不到) 现在抓得到。
+`peek()` 只读预看不写链, 先定稿 `next_best` 再写链; 之后**重算**
+root_cause / advice_executability / advice_forecast / attestation,
+修掉"局部一致、全局撒谎" (I17/I19/I20 对最终卡重算判红), taxonomy
+补第 12 条 `ineffective_remedy` (P=27) 消除 I15 真分歧。安全侧:
+`PostureBudget.recover` 原先只要 `reason` 非空就整窗清空、从
+fail_closed 一步回 normal; 哈希链只防"悄悄调回去", 不防**无证据**
+调回去 —— "人工复核: 审计写入恢复, 隔离后端已回升" 只是口头声明。
+`tuan_cli/core/recovery_receipt.py` 把 10 类失血信号映射成必须出示的
+已解除证据字段, `verify_recovery()` 逐项核对输出
+`satisfied/missing/unknown`, 齐备且有显式 reviewer 才签发带 digest
+的凭证; `reason` 自然语言不参与判定, 未知种类不放行。有凭证 → 回
+normal 且链里记 `receipt=`; 否则**只降一档** (fail_closed →
+degraded)、不清空窗口、如实记 `unverified_recovery` 与 missing 清单。
+`ExecutionGate.recover` 透传 evidence, 5 处既有调用点同步传全量证据,
+`check_agent_novelty` 新增 3 项真跑判定。跨账本不变量扩到 22 条
+(I22 remedy 链可复核、无效恢复不得谎称 resolved); 由门禁新增一组
+真跑 A/B + 变异探针 (共 26 组)、新回归测试、day1 新两项验证;
+CI workflow 与权威补丁无需改动。边界: 维度来自已声明的结构化字段,
+不重新观测, `resolved` 只表示本轮声明里维度消失; 凭证只校验证据
+结构与取值, 不代替真实探测; 进程内记录; final workflow 仍受
+`workflow` scope 限制待落地。

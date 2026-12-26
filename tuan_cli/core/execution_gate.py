@@ -121,8 +121,10 @@ class ExecutionGate:
         self.dossier.append("posture_change", payload={"posture": p, "kind": kind})
         return p
 
-    def recover(self, *, reason: str, reviewer: str = "") -> str:
-        p = self.posture.recover(reason=reason, reviewer=reviewer)
+    def recover(self, *, reason: str, reviewer: str = "",
+                evidence: dict | None = None) -> str:
+        p = self.posture.recover(reason=reason, reviewer=reviewer,
+                                 evidence=evidence)
         self.dossier.append("recovery", payload={"reviewer": reviewer})
         return p
 

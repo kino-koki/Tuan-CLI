@@ -48,9 +48,10 @@ from typing import Any
 
 from . import diag
 from . import cross_ledger_invariants
-from .advice_executability import AdviceExecutability
+from .advice_executability import AdviceExecutability, assess
 from .advice_forecast import forecast, report as forecast_report
 from .perception_health import PerceptionHealth
+from .remedy_ledger import RemedyLedger
 from .contract_scope import ContractScope, criteria_digest
 from .failure_taxonomy import arbitrate, report as failure_taxonomy_report
 from .outcome_attestation import (attest, report as attestation_report,
@@ -251,7 +252,7 @@ class ExperienceLoop:
                       "blocked": 0, "stalled": 0, "cancelled": 0,
                       "playbooks": 0, "checkpoints": 0, "resumes": 0,
                       "advice_adopted": 0, "advice_resolved": 0,
-                      "advice_escalations": 0}
+                      "advice_escalations": 0, "remedy_escalations": 0}
         # v76: 可选任务契约 / 建议采纳闭环
         self.contract: ProgressLedger | None = None
         self.adoptions: list[dict[str, Any]] = []
@@ -270,6 +271,7 @@ class ExperienceLoop:
         self.resume_integrity = ResumeIntegrity()
         self.advice_exec = AdviceExecutability()
         self.perception_health = PerceptionHealth()
+        self.remedy = RemedyLedger()
         self.attestations: list[Attestation] = []
         self.freshness: ObservationFreshness | None = None
         self.bleed_sink: Any = None
@@ -288,6 +290,7 @@ class ExperienceLoop:
         self.preflight.bus = self.preflight.bus or getattr(agent, "bus", None)
         self.resume_integrity.bus = getattr(agent, "bus", None)
         self.perception_health.bus = getattr(agent, "bus", None)
+        self.remedy.bus = getattr(agent, "bus", None)
         # v76 真接线: runtime 每次 post_action_verify 后都会调
         # effect_hooks 里的 (cmd, obs)。这样契约消费的是**真实观测**,
         # 不是另造一次 observe, 也不改命令轨迹。
@@ -613,6 +616,7 @@ class ExperienceLoop:
             "freshness": fresh,
             "preflight": self.preflight.report(),
             "perception_health": self.perception_health.report()["last"],
+            "remedy": None,   # debrief 末尾按维度对账后回填
             "skipped": skipped, "modes": modes,
             "commands": commands, "executed": executed, "denied": denied,
             "cancelled": cancelled,
@@ -760,7 +764,29 @@ class ExperienceLoop:
         self.stats[o.status] = self.stats.get(o.status, 0) + 1
         if o.next_best is not None:
             self.stats["playbooks"] += 1
+        # v85: 按根因维度预看恢复后果 (采纳闭环只看 status, 看不出
+        # "换了动作但同一根因还挂着")。peek 不写链, 便于先定稿 next_best。
+        _trans, ineffective = self.remedy.peek(o)
         self._track_adoption(o, rep)
+        if ineffective and o.status != ACHIEVED and o.next_best is not None:
+            # 给过药、维度没解除 -> 升级成人工动作, 不继续在同一坑里转
+            self.stats["remedy_escalations"] += 1
+            o.next_best = NextBestAction(
+                "human",
+                "恢复动作未解除根因 (%s)：先逐项核实对应子系统是否真的恢复，"
+                "再决定是否继续；不再换皮重试同一路径"
+                % ", ".join(ineffective),
+                "按阻断维度对账: 上一轮给过对应建议, 本轮维度仍 persisting",
+                True, "remedy_ledger")
+            self._last_advice = o.next_best
+        # next_best 定稿后重算所有依赖它的派生字段, 避免
+        # "局部一致、全局撒谎" (I17/I19/I20 对最终卡重算会判红)。
+        rv = self.remedy.note(o)
+        o.evidence["remedy"] = rv.to_dict()
+        o.evidence["root_cause"] = arbitrate(o).to_dict()
+        o.evidence["advice_executability"] = assess(o.next_best).to_dict()
+        self.advice_exec.last = assess(o.next_best)
+        o.evidence["advice_forecast"] = forecast(o).to_dict()
         o.human_summary = self._summary(o)
         self._store(o)
         self._sync_playbook(o, rep, prior, contract_state)
@@ -1005,6 +1031,7 @@ class ExperienceLoop:
                 "outcome_attestation": attestation_report(),
                 "perception_health": self.perception_health.report(),
                 "advice_forecast": forecast_report(),
+                "remedy": self.remedy.report(),
                 "contract_scope": (self.contract.scope.report()
                                    if self.contract is not None
                                    and self.contract.scope is not None

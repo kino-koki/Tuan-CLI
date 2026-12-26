@@ -520,10 +520,29 @@ def g_experience():
                          ("advice_executability", "建议可执行性 (行协议真解析/无假参数)"),
                          ("attestation", "决策签名 (卡片/时间线/移交包三方对账)"),
                          ("perception_health", "通道健康 (传感器失效 != 任务卡住)"),
-                         ("advice_forecast", "有效性预演 (建议发出前自检/不改动作)")):
+                         ("advice_forecast", "有效性预演 (建议发出前自检/不改动作)"),
+                         ("remedy", "恢复后果 (按根因维度对账/无效恢复升级)")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")
+        # v85 安全线: 姿态恢复凭证在 check_agent_novelty 的 posture 组真跑,
+        # 不属于 CUA 体验门禁的 probe 集合, 单独对账三项新判定。
+        nr = run([sys.executable, "scripts/check_agent_novelty.py", "--json"],
+                 timeout=600)
+        try:
+            nd = json.loads(nr.stdout)
+            posture = (nd.get("posture") or {})
+            receipt_keys = ("unverified_recovery_does_not_reach_normal",
+                            "evidenced_recovery_reaches_normal",
+                            "receipt_rules_missing_unknown_granted")
+            check("experience", "恢复凭证 (无证据不得直达 normal)",
+                  bool(nd.get("ok")) and all(posture.get(k) is True
+                                             for k in receipt_keys),
+                  ", ".join(k for k in receipt_keys
+                            if posture.get(k) is not True) or "probes green")
+        except (ValueError, AttributeError):
+            check("experience", "恢复凭证 (无证据不得直达 normal)", False,
+                  (nr.stdout or nr.stderr or "")[:120])
         check("experience", "接线完整性 (CI / cua_ci / docs / 双语 README)",
               bool((d.get("wiring") or {}).get("ok")))
     except (ValueError, AttributeError):

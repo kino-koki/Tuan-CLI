@@ -34,6 +34,8 @@ from tuan_cli.core.capability_lease import (  # noqa: E402
 from tuan_cli.core.delegation_chain import (  # noqa: E402
     DelegationGrant, DelegationLedger, export_chain, load_chain, verify_chain)
 from tuan_cli.core.posture_budget import PostureBudget  # noqa: E402
+from tuan_cli.core.recovery_receipt import (  # noqa: E402
+    verify_recovery, report as recovery_report)
 from tuan_cli.core.rehearsal import RehearsalEngine  # noqa: E402
 
 
@@ -212,8 +214,56 @@ def probe_posture() -> dict[str, Any]:
         b._chain = saved  # noqa: SLF001 - 门禁内的篡改负例
     tamper_red = not b.verify_chain()["ok"]
     b._chain = []  # noqa: SLF001 - 复原用于恢复流程
-    recover = b.recover(reason="人工复核: 审计写入恢复, 隔离后端已回升", reviewer="kino-koki", now=8.0)
+    recover = b.recover(reason="人工复核: 审计写入恢复, 隔离后端已回升",
+                  reviewer="kino-koki", now=8.0, evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
+                       "isolation_backend": "engine",
+                       "evidence_chain_ok": True, "audit_replay_count": 0,
+                       "audit_drop_count": 0, "freshness_state": "fresh",
+                       "perception_health_status": "healthy",
+                       "capability_status": "ready"})
     after = b.gate(is_benign=False, now=9.0)
+
+    # v85: 无证据的"看起来好了"不得一步摘掉全部制动器
+    naked = PostureBudget(degraded_at=4.0, fail_closed_at=9.0,
+                          window_s=600.0, clock=lambda: 0.0)
+    naked.observe("audit_write_failed", now=1.0)
+    naked.observe("guard_unwired", now=1.5)
+    naked.observe("isolation_degraded", now=2.0)
+    was_closed = naked.posture == "fail_closed"
+    unverified = naked.recover(reason="看起来好了", reviewer="kino-koki",
+                               now=3.0)
+    unverified_ok = (was_closed and unverified == "degraded"
+                     and not naked.gate(is_benign=False, now=4.0).allowed
+                     and any(x["kind"] == "unverified_recovery"
+                             for x in naked.chain())
+                     and naked.verify_chain()["ok"])
+    full_ev = {"audit_write_ok": True, "guard_wired": True,
+               "isolation_backend": "engine"}
+    evidenced = naked.recover(reason="逐项复核完成", reviewer="kino-koki",
+                              evidence=full_ev, now=5.0)
+    evidenced_ok = (evidenced == "normal"
+                    and naked.gate(is_benign=False, now=6.0).allowed
+                    and any("receipt=" in x["detail"]
+                            for x in naked.chain()
+                            if x["kind"] == "recovery"))
+    # 纯函数逐项核对: missing / unknown / granted
+    miss = verify_recovery(["audit_write_failed"], {},
+                           reviewer="kino-koki")
+    unk = verify_recovery(["never_seen_signal"], full_ev,
+                          reviewer="kino-koki")
+    good = verify_recovery(["audit_write_failed", "guard_unwired",
+                            "isolation_degraded"], full_ev,
+                           reviewer="kino-koki", reason="复核")
+    rules_ok = (not miss.granted and bool(miss.missing)
+                and not unk.granted and bool(unk.unknown)
+                and good.granted and good.receipt is not None
+                and len(good.receipt.digest) == 16
+                and good.receipt.digest == verify_recovery(
+                    ["audit_write_failed", "guard_unwired",
+                     "isolation_degraded"], full_ev,
+                    reviewer="kino-koki", reason="复核").receipt.digest
+                and recovery_report()["rules"] >= 10)
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -225,6 +275,9 @@ def probe_posture() -> dict[str, Any]:
         "chain_ok": chain_ok, "tamper_red": tamper_red,
         "recover_explicit": recover == "normal" and after.allowed
             and b.verify_chain()["ok"],
+        "unverified_recovery_does_not_reach_normal": unverified_ok,
+        "evidenced_recovery_reaches_normal": evidenced_ok,
+        "receipt_rules_missing_unknown_granted": rules_ok,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

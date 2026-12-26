@@ -151,7 +151,7 @@ class T02_Attestation(unittest.TestCase):
 
     def test_i19_and_handoff_exits(self):
         _, pkg = _multi()
-        self.assertEqual(cli.check(pkg).checks, 21)
+        self.assertEqual(cli.check(pkg).checks, 22)
         self.assertIn("结果卡签名", handoff.restore_readonly(pkg)["card"])
         q = copy.deepcopy(pkg)
         q["attestations"][-1]["digest"] = "deadbeef"

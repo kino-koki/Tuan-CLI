@@ -13,6 +13,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 恢复动作后果账本与姿态恢复凭证 (v85)
+
+**1. 恢复动作后果账本** (`tuan_cli/tools/cua/remedy_ledger.py`)
+v76 采纳闭环只看"建议有没有被采纳 + status 有没有变成 achieved"，
+不区分"根因解除"与"碰巧达成"，也**不看具体哪个阻断维度还挂着**；
+v84 forecast 是发出前的静态预演，v82 taxonomy 是单轮裁决。中间空着
+**跨轮按维度对账**。真实反例：通道 failure 时给了"修复 provider"，
+下一轮换了个动作（不再是同一条建议，采纳闭环的按 action 重复计数
+抓不到），但 ax/ocr 依然无信号 —— agent 继续在同一个坑里转。
+
+- `BLOCKER_SOURCE` 声明 7 个可证伪维度及其对应 `next_best.source`；
+  `blockers_of(evidence)` 只从结果卡已声明的结构化字段提取。
+- `note(outcome)` 逐维度给 `resolved / persisting / regressed`，写 sha256
+  链（`verify()` 离线复核 seq/prev/hash/维度与转移白名单）；
+  **上一轮给过针对某维度的药、本轮维度仍 persisting →
+  `ineffective_remedy`**，debrief 据此升级成人工动作，不换皮重试。
+- `peek()` 只读预看不写链：调用方先定稿 `next_best` 再 `note`，
+  避免"局部一致、全局撒谎"。
+- 主链派生字段顺序修复：`peek` → 采纳闭环 → 无效恢复升级 →
+  `remedy.note` 回填 → **重算** root_cause / advice_executability /
+  advice_forecast → `_store`。此前在升级前算的派生摘要会让
+  I17/I19/I20 对最终卡重算判红，且 taxonomy 缺 `ineffective_remedy`
+  导致 I15 真分歧；现补 P=27 根因（共 12 条）使裁决与动作一致。
+
+**2. 姿态恢复凭证** (`tuan_cli/core/recovery_receipt.py`, 安全系统强化)
+`PostureBudget.recover(reason, reviewer)` 原先只要 `reason` 非空就
+**整窗清空失血事件并一步回 `normal`**（fail_closed → normal）。已有
+哈希链只防"悄悄调回去"，不防"**无证据**调回去"：审查者写的
+"人工复核: 审计写入恢复, 隔离后端已回升" 是纯口头声明，没有任何
+逐项核对 —— 这是制动器最容易被一句话摘掉的地方。
+
+- `EVIDENCE_RULES` 把 10 类失血信号映射成必须出示的已解除证据字段；
+  `verify_recovery(kinds, evidence)` 逐项核对，输出
+  `satisfied / missing / unknown`，全部齐备且有显式 reviewer 才
+  `granted=True`，签发带 digest 的 `RecoveryReceipt`（可离线重算）。
+- `reason` 自然语言**不参与判定**，只作审计文本；未知失血种类
+  如实记 `unknown` 不放行。
+- `PostureBudget.recover(..., evidence=...)`：有 granted 凭证 → 回
+  normal，链里记 `receipt=`；否则**只降一档**（fail_closed →
+  degraded）、不清空事件窗口、链里如实记 `unverified_recovery` 与
+  missing/unknown 清单。`ExecutionGate.recover` 透传 evidence。
+- 现有 5 处调用点（门禁/测试）同步传全量证据；`check_agent_novelty`
+  新增 3 项真跑判定：无证据不得直达 normal、有凭证可达 normal、
+  纯函数 missing/unknown/granted 三态与 digest 稳定。
+
+**跨账本不变量扩到 22 条**：I22（remedy 链可离线复核、无效恢复不得
+谎称 resolved）。taxonomy 12 条 / 手册 18 条 / 不变量 22 条数字口径
+同步。
+
+接线: `check_cua_experience.py` 扩到 26 组 (remedy 真跑 A/B +
+变异探针, invariants 组新增 I22 变异并更新到 22 条口径);
+`tests/test_cua_v85_remedy_receipt.py`; day1 experience 组新增两项;
+docs / 双语 README / CHANGELOG 追加 v85 条目。CI workflow 与权威
+补丁无需改动。
+
+**诚实边界**: 维度来自结果卡已声明的结构化字段, 不重新观测屏幕,
+`resolved` 只表示"本轮声明里该维度消失", 不等于系统已修好; 恢复
+凭证只校验调用方如实提供的证据结构与取值, 不能代替真的去探测
+子系统; 凭证是进程内可复核记录, 不落盘、不跨进程; final workflow
+仍受 `workflow` scope 限制待落地。
+
 ### 新增 · CUA 观测通道健康与建议有效性预演 (v84)
 
 **1. 观测通道健康账本** (`tuan_cli/tools/cua/perception_health.py`)

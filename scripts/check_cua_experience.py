@@ -74,6 +74,8 @@ from tuan_cli.tools.cua.experience import _PLAYBOOK  # noqa: E402
 from tuan_cli.tools.cua.advice_forecast import (  # noqa: E402
     forecast, report as forecast_report)
 from tuan_cli.tools.cua.perception_health import PerceptionHealth  # noqa: E402
+from tuan_cli.tools.cua.remedy_ledger import (  # noqa: E402
+    RemedyLedger, blockers_of, BLOCKER_SOURCE)
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -1029,7 +1031,7 @@ def probe_invariants() -> dict[str, Any]:
     import copy
     a, pkg = _rich_pkg()
     inv = cli.check(pkg)
-    clean = (inv.ok and inv.checks == 21
+    clean = (inv.ok and inv.checks == 22
              and inv.passed >= 10 and bool(inv.digest)
              and handoff.verify(pkg)["invariants"]["ok"])
     stable = (cli.check(pkg).digest == inv.digest
@@ -1160,6 +1162,9 @@ def probe_invariants() -> dict[str, Any]:
         "I21_channel_failure_blocks_confirmation": (
             lambda q: q["perception_health"].__setitem__(
                 "status", "failure"), "critical"),
+        "I22_remedy_ledger_recomputable": (
+            lambda q: q["remedy"]["chain"][-1].__setitem__(
+                "blockers", ["bogus_dim"]), "critical"),
     }
     caught: dict[str, bool] = {}
     for iid, (fn, sev) in checks.items():
@@ -1176,7 +1181,7 @@ def probe_invariants() -> dict[str, Any]:
                in hv["invariants"]["violations"])
     # 交接卡也要带上不变量结论
     card_ok = "跨账本不变量" in handoff.restore_readonly(pkg)["card"]
-    status_ok = a.status()["experience"]["invariants"]["count"] == 21
+    status_ok = a.status()["experience"]["invariants"]["count"] == 22
     return {"clean_package": clean, "digest_stable_offline": stable,
             "mutations_caught": caught, "handoff_unified_exit": unified,
             "card_shows_invariants": card_ok, "status_export": status_ok,
@@ -1347,11 +1352,11 @@ def probe_taxonomy() -> dict[str, Any]:
                    and not mism.consistent_with_next_action
                    and "分歧" in mism.rationale)
     # 优先级声明式单一真源, 数字越小越优先
-    declarative = (taxonomy_report()["count"] == 11
+    declarative = (taxonomy_report()["count"] == 12
                    and [x[1] for x in TAXONOMY]
                    == sorted(x[1] for x in TAXONOMY)
                    and any(x[0] == "scope_mismatch" for x in TAXONOMY))
-    status_ok = a.status()["experience"]["failure_taxonomy"]["count"] == 11
+    status_ok = a.status()["experience"]["failure_taxonomy"]["count"] == 12
     # 所有真跑结果卡都与实际 next_best 一致
     all_consistent = all(
         x.outcome.evidence["root_cause"]["consistent_with_next_action"]
@@ -1783,6 +1788,105 @@ def probe_advice_forecast() -> dict[str, Any]:
                        rules_ok, i20_red))}
 
 
+def probe_remedy() -> dict[str, Any]:
+    """恢复动作后果: 按根因维度对账, 换了动作但同一坑里转也抓得到。"""
+    import copy
+
+    def card(blockers=None, source="", action="", **extra):
+        e = {"contract": {}, "freshness": {}, "drift": {}, "effort": {},
+             "effect": {}, "preflight": {}, "root_cause": {},
+             "perception_health": {}}
+        for k, v in (blockers or {}).items():
+            e[k] = v
+        for k, v in extra.items():
+            e[k] = v
+        return e
+
+    # 独立账本: persisting -> ineffective, resolved, regressed
+    r = RemedyLedger()
+    c1 = {"status": "partial",
+          "evidence": card({"perception_health": {"status": "failure"}}),
+          "next_best": {"kind": "config", "action": "修复 provider",
+                        "source": "perception_health"}}
+    v1 = r.note(c1)
+    # 换了个动作 (采纳闭环按 action 重复计数抓不到), 同一个维度还挂着
+    c2 = {"status": "partial",
+          "evidence": card({"perception_health": {"status": "failure"}}),
+          "next_best": {"kind": "command", "action": "observe",
+                        "source": "safety_gate"}}
+    v2 = r.note(c2)
+    persisting = (v2.transitions.get("channel_failure") == "persisting"
+                  and "channel_failure" in v2.ineffective
+                  and v2.advice_action != v1.advice_action)
+    c3 = {"status": "achieved",
+          "evidence": card({"perception_health": {"status": "healthy"}}),
+          "next_best": None}
+    v3 = r.note(c3)
+    resolved = (v3.transitions.get("channel_failure") == "resolved"
+                and not v3.ineffective)
+    c4 = {"status": "partial",
+          "evidence": card({"freshness": {"stale": True}}),
+          "next_best": {"kind": "command", "action": "observe",
+                        "source": "safety_gate"}}
+    v4 = r.note(c4)
+    regressed = v4.transitions.get("stale_evidence") == "regressed"
+    chain_ok = r.verify()["ok"] and r.report()["verify"]["ok"]
+    q = copy.deepcopy(r.chain)
+    q[1]["transitions"]["channel_failure"] = "bogus"
+    r2 = RemedyLedger(); r2.chain = q
+    tamper_red = not r2.verify()["ok"]
+    q2 = copy.deepcopy(r.chain)
+    q2[0]["hash"] = "deadbeef"
+    r3 = RemedyLedger(); r3.chain = q2
+    hash_red = not r3.verify()["ok"]
+    dims_ok = (len(BLOCKER_SOURCE) == 7
+               and blockers_of({"drift": {"suspect": True}})
+               == ("context_switch",))
+
+    # 主链: 通道持续故障 -> 无效恢复升级成人工动作
+    a = _agent()
+    a.perception.capture = lambda: Frame(b"F1", 10, 10)
+    a.perception.ax_provider = lambda: []
+    a.perception.ocr_provider = lambda f: []
+    a.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "observe\n", "click 4 4\n",
+         "done\n"])
+    r1 = a.handle("导出报表")
+    r2 = a.handle("再试一次")
+    main_ineffective = (a.experience.remedy.report()["stats"]
+                        ["ineffective"] >= 1)
+    escalated = (r2.outcome.next_best is not None
+                 and r2.outcome.next_best.source == "remedy_ledger"
+                 and "恢复动作未解除根因" in r2.outcome.next_best.action)
+    card_wired = all("remedy" in (x.get("evidence") or {})
+                     for x in a.handoff()["outcomes"])
+    # 签名与移交包 / 交接卡 / status 出口
+    pkg = a.handoff()
+    export_ok = (pkg["remedy"]["verify"]["ok"]
+                 and "恢复后果对账" in handoff.restore_readonly(pkg)["card"]
+                 and "remedy" in a.status()["experience"]
+                 and cli.check(pkg).ok)
+    # I22 变异
+    pq = copy.deepcopy(pkg)
+    pq["remedy"]["chain"][-1]["blockers"] = ["bogus_dim"]
+    i22_red = ("I22_remedy_ledger_recomputable"
+               in cli.check(pq).violations)
+    return {"cross_round_persisting": persisting,
+            "resolved_and_regressed": resolved and regressed,
+            "chain_offline_verify": chain_ok,
+            "chain_tamper_red": tamper_red and hash_red,
+            "dimensions_declarative": dims_ok,
+            "main_chain_detects_ineffective": main_ineffective,
+            "main_chain_escalates": escalated,
+            "result_card_wired": card_wired,
+            "package_status_exports": export_ok,
+            "i22_mutation_caught": i22_red,
+            "ok": all((persisting, resolved, regressed, chain_ok,
+                       tamper_red, hash_red, dims_ok, main_ineffective,
+                       escalated, card_wired, export_ok, i22_red))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -1807,7 +1911,8 @@ def probe_wiring() -> dict[str, Any]:
             "test_cua_v81_invariants_resume.py",
             "test_cua_v82_taxonomy_scope.py",
             "test_cua_v83_advice_attestation.py",
-            "test_cua_v84_health_forecast.py")),
+            "test_cua_v84_health_forecast.py",
+            "test_cua_v85_remedy_receipt.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "contract_compiler.py", "session_timeline.py")),
@@ -1825,6 +1930,8 @@ def probe_wiring() -> dict[str, Any]:
             "advice_executability.py", "outcome_attestation.py")),
         "v84_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "perception_health.py", "advice_forecast.py")),
+        "v85_modules": all((ROOT / "tuan_cli" / n).is_file() for n in (
+            "tools/cua/remedy_ledger.py", "core/recovery_receipt.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
@@ -1843,7 +1950,9 @@ def probe_wiring() -> dict[str, Any]:
                        and "建议可执行性" in read("scripts/day1_verify.py")
                        and "决策签名" in read("scripts/day1_verify.py")
                        and "通道健康" in read("scripts/day1_verify.py")
-                       and "有效性预演" in read("scripts/day1_verify.py")),
+                       and "有效性预演" in read("scripts/day1_verify.py")
+                       and "恢复后果" in read("scripts/day1_verify.py")
+                       and "恢复凭证" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
@@ -1855,7 +1964,8 @@ def probe_wiring() -> dict[str, Any]:
                    and "Cross-Ledger Invariants" in read("README.md")
                    and "Failure Taxonomy" in read("README.md")
                    and "Advice Executability" in read("README.md")
-                   and "Perception Health" in read("README.md")),
+                   and "Perception Health" in read("README.md")
+                   and "Recovery Receipt" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
                       and "任务契约" in read("README_zh-CN.md")
                       and "契约自动编译" in read("README_zh-CN.md")
@@ -1865,7 +1975,8 @@ def probe_wiring() -> dict[str, Any]:
                       and "跨账本不变量" in read("README_zh-CN.md")
                       and "契约作用域" in read("README_zh-CN.md")
                       and "决策签名" in read("README_zh-CN.md")
-                      and "有效性预演" in read("README_zh-CN.md")),
+                      and "有效性预演" in read("README_zh-CN.md")
+                      and "恢复凭证" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
                       and "v76" in read("CHANGELOG.md")
                       and "v77" in read("CHANGELOG.md")
@@ -1875,7 +1986,8 @@ def probe_wiring() -> dict[str, Any]:
                       and "v81" in read("CHANGELOG.md")
                       and "v82" in read("CHANGELOG.md")
                       and "v83" in read("CHANGELOG.md")
-                      and "v84" in read("CHANGELOG.md")),
+                      and "v84" in read("CHANGELOG.md")
+                      and "v85" in read("CHANGELOG.md")),
         "contract_docs": ("任务契约" in read("docs/cua-experience.md")
                           and "自动编译" in read("docs/cua-experience.md")
                           and "会话级体验时间线" in read("docs/cua-experience.md")
@@ -1892,7 +2004,8 @@ def probe_wiring() -> dict[str, Any]:
                           and "建议可执行性" in read("docs/cua-experience.md")
                           and "决策签名" in read("docs/cua-experience.md")
                           and "通道健康" in read("docs/cua-experience.md")
-                          and "有效性预演" in read("docs/cua-experience.md")),
+                          and "有效性预演" in read("docs/cua-experience.md")
+                          and "恢复后果" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -1920,6 +2033,7 @@ def main(argv: list[str] | None = None) -> int:
          "attestation": probe_attestation(),
          "perception_health": probe_perception_health(),
          "advice_forecast": probe_advice_forecast(),
+         "remedy": probe_remedy(),
          "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing

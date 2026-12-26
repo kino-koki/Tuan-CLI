@@ -42,7 +42,7 @@ _PKG_KEYS = ("schema", "generated_t", "goal", "status", "contract",
              "compilation", "drift", "timeline", "playbook", "effort",
              "adoptions", "checkpoints", "outcomes",
              "freshness", "capability", "attestations",
-             "perception_health")
+             "perception_health", "remedy")
 SCHEMA = "tuan-cua-handoff/1"
 
 
@@ -97,6 +97,7 @@ def build(exp: Any) -> dict[str, Any]:
                       if exp.freshness is not None else None),
         "capability": exp.preflight.report(),
         "perception_health": exp.perception_health.report(),
+        "remedy": exp.remedy.report(),
         "contract_scope": (exp.contract.scope.report()
                            if exp.contract is not None
                            and exp.contract.scope is not None else None),
@@ -210,6 +211,11 @@ def restore_readonly(pkg: dict[str, Any]) -> dict[str, Any]:
              "结果卡签名: %d 条" % len(pkg.get("attestations") or []),
              "观测通道: %s" % (((pkg.get("perception_health") or {})
                              .get("status")) or "healthy"),
+             "恢复后果对账: %s 轮 / %s 次无效恢复"
+             % (((pkg.get("remedy") or {}).get("stats") or {})
+                .get("notes", 0),
+                ((pkg.get("remedy") or {}).get("stats") or {})
+                .get("ineffective", 0)),
              "努力账本: %s" % ((ef.get("report") or {}).get("hint", "无记录")),
              "随包检查点: %d 个 / 采纳记录: %d 条" %
              (len(pkg.get("checkpoints") or []), len(pkg.get("adoptions") or []))]

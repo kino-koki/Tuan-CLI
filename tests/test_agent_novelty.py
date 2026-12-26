@@ -180,7 +180,13 @@ def test_posture_escalates_and_requires_explicit_recovery():
     assert b.gate(is_diagnostic=True, now=4.0).allowed
     assert b.score(now=1000.0) == 0 and b.posture == "fail_closed"
     assert b.verify_chain()["ok"]
-    assert b.recover(reason="人工复核: 子系统恢复", reviewer="kino-koki", now=5.0) == "normal"
+    assert b.recover(reason="人工复核: 子系统恢复", reviewer="kino-koki",
+               now=5.0, evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
+                       "isolation_backend": "engine",
+                       "evidence_chain_ok": True, "audit_replay_count": 0,
+                       "audit_drop_count": 0, "freshness_state": "fresh",
+                       "perception_health_status": "healthy",
+                       "capability_status": "ready"}) == "normal"
     assert b.gate(is_benign=False, now=6.0).allowed
 
 

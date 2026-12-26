@@ -104,6 +104,9 @@ _RULES: dict[str, tuple[str, str, str]] = {
     "I21_channel_failure_blocks_confirmation": (
         "critical", "ax/ocr 双通道故障 (传感器坏) 的记录里出现了 confirmed 转移",
         "通道无信号不等于条件未满足; 先修复观测通道, 不接受空观测证实判据"),
+    "I22_remedy_ledger_recomputable": (
+        "critical", "恢复后果账本链无法离线复核 (维度对账被事后改写)",
+        "重算 remedy 链 seq/prev/hash/维度白名单; 无效恢复不得谎称 resolved"),
 }
 
 
@@ -278,6 +281,23 @@ def check(pkg: dict[str, Any]) -> InvariantReport:
     # futile 必须带 remedy, 并入 I20 的判定 (不新增 ID)
     if real_fc and not ok_futile:
         verdicts["I20_advice_forecast_recomputable"] = False
+
+    # I22: 恢复后果账本链可离线复核, 且无效恢复不得谎称 resolved
+    from .remedy_ledger import RemedyLedger
+    rem = _dict(pkg.get("remedy"))
+    if rem:
+        lr = RemedyLedger()
+        lr.chain = [dict(x) for x in (rem.get("chain") or [])
+                    if isinstance(x, dict)]
+        vchain = lr.verify()
+        declared_last = _dict(rem.get("last"))
+        ineffective = declared_last.get("ineffective") or []
+        trans = _dict(declared_last.get("transitions"))
+        consistent = all(trans.get(d) != "resolved" for d in ineffective)
+        verdicts["I22_remedy_ledger_recomputable"] = bool(
+            vchain["ok"] and consistent)
+    else:
+        verdicts["I22_remedy_ledger_recomputable"] = None
 
     # I01: satisfied 必须有链上 confirmed 转移
     any_confirmed = any(_confirmed(x) for x in cchain)

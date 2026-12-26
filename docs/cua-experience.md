@@ -783,3 +783,65 @@ advice_forecast 真跑 A/B + 变异探针，invariants 组新增 2 条变异）�
 `tests/test_cua_v84_health_forecast.py`，`day1_verify` 新增两项。
 CI workflow 与权威补丁无需改动。两层都只观测/判定/建议；预演不保证
 采纳后成功；云端 final workflow 仍受 `workflow` scope 限制待落地。
+
+## v85 后续: 恢复后果与恢复凭证
+
+> 修完要按维度验证真好了；别让一句"看起来好了"摘掉所有制动器。
+
+### 恢复动作后果 (Remedy Ledger)
+
+`tuan_cli/tools/cua/remedy_ledger.py` 声明 7 个可证伪维度：
+
+| 维度 | 对应 `next_best.source` |
+|---|---|
+| `scope_mismatch` | `contract_scope` |
+| `channel_failure` | `perception_health` |
+| `stale_evidence` | `observation_freshness` |
+| `context_switch` | `viewport_drift` |
+| `budget_stop` | `effort_ledger` |
+| `capability_gap` | `capability_preflight` |
+| `suspect_confirmation` | `safety_gate` |
+
+```python
+from tuan_cli.tools.cua.remedy_ledger import RemedyLedger
+r = RemedyLedger()
+v = r.note(outcome)
+print(v.transitions, v.ineffective, r.verify())
+```
+
+`transitions` 逐维度 `resolved / persisting / regressed`；上一轮给过
+对应建议、本轮仍 persisting → `ineffective_remedy`，debrief 升级为
+人工动作。`peek()` 只读预看不写链，保证 `next_best` 定稿后再写链，
+所有派生摘要随后重算，避免"局部一致、全局撒谎"。taxonomy 第 12 条
+`ineffective_remedy`（P=27）让裁决与升级动作一致。
+
+### 姿态恢复凭证 (Recovery Receipt, 安全侧)
+
+```python
+from tuan_cli.core.recovery_receipt import verify_recovery
+v = verify_recovery(["audit_write_failed", "guard_unwired"],
+                    {"audit_write_ok": True, "guard_wired": True},
+                    reviewer="kino-koki", reason="逐项复核")
+v.granted, v.receipt.digest
+```
+
+`PostureBudget.recover(..., evidence=...)`：有 granted 凭证 → `normal`
+且链里记 `receipt=`；否则**只降一档**（`fail_closed` → `degraded`）、
+不清空失血窗口、如实记 `unverified_recovery`。`reason` 自然语言
+不参与判定；未知失血种类记 `unknown` 不放行。
+
+### 跨账本不变量扩到 22 条
+
+| ID | 约束 |
+|---|---|
+| I22 | remedy 链可离线复核；`ineffective` 维度不得同时标 `resolved` |
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **26 组**（remedy 真跑 A/B + 变异
+探针，invariants 组新增 I22 变异），
+`tests/test_cua_v85_remedy_receipt.py`，`check_agent_novelty` 新增
+3 项安全侧判定，`day1_verify` 新增两项。CI workflow 与权威补丁
+无需改动。维度只来自已声明的结构化字段，`resolved` 不等于系统已
+修好；凭证只校验调用方提供的证据结构，不代替真实探测；云端
+final workflow 仍受 `workflow` scope 限制待落地。

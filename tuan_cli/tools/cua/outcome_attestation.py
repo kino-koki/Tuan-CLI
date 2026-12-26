@@ -113,6 +113,9 @@ def attest(outcome: Any, *, seq: int = 0) -> Attestation:
                             .get("digest")},
         "perception_health": {"status": _dict(e.get("perception_health"))
                               .get("status")},
+        "remedy": {"digest": _dict(e.get("remedy")).get("digest"),
+                   "ineffective": _dict(e.get("remedy"))
+                   .get("ineffective")},
     }
     # 不含 t / human_summary 自由文本: 签名只锁定结论字节
     return Attestation(_sha(body)[:16], int(seq), status, goal, conf,
@@ -169,5 +172,5 @@ def report() -> dict[str, Any]:
             "fields": ["status", "goal", "confidence", "next_best",
                        "counts", "contract", "root_cause",
                        "advice_executability", "advice_forecast",
-                       "perception_health"],
+                       "perception_health", "remedy"],
             "note": "不含自由文本与时间戳; 纯函数离线可重算"}

@@ -88,12 +88,12 @@ class T01_Taxonomy(unittest.TestCase):
         self.assertTrue(rc2["consistent_with_next_action"])
 
     def test_declarative_priority_and_export(self):
-        self.assertEqual(report()["count"], 11)
+        self.assertEqual(report()["count"], 12)
         self.assertEqual([x[1] for x in TAXONOMY],
                          sorted(x[1] for x in TAXONOMY))
         self.assertTrue(any(x[0] == "scope_mismatch" for x in TAXONOMY))
         self.assertEqual(_agent().status()["experience"]
-                         ["failure_taxonomy"]["count"], 11)
+                         ["failure_taxonomy"]["count"], 12)
         fake = {"status": "partial",
                 "evidence": {"effect": {}, "freshness": {}, "effort": {},
                              "drift": {}, "contract": {}},
@@ -171,7 +171,7 @@ class T02_Scope(unittest.TestCase):
         self.assertEqual(a.status()["experience"]["contract_scope"]["status"],
                          "mismatch")
         inv = cli.check(pkg)
-        self.assertEqual(inv.checks, 21)
+        self.assertEqual(inv.checks, 22)
         self.assertTrue(inv.ok)
         q = copy.deepcopy(pkg)
         q["outcomes"][-1]["evidence"]["root_cause"]["digest"] = "deadbeef"
