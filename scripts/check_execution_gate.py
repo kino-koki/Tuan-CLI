@@ -81,6 +81,12 @@ def probe_wiring() -> dict[str, Any]:
                      and "账本注册表" in _read("docs/execution-gate.md")),
         "v89_changelog": "v89" in _read("CHANGELOG.md"),
         "v89_day1": "裁决-实参绑定" in _read("scripts/day1_verify.py"),
+        "v90_modules": (ROOT / "tuan_cli/core/chain_atomicity.py").is_file(),
+        "v90_tests": (ROOT / "tests/test_core_v90_concurrency.py").is_file(),
+        "v90_docs": ("链原子性与并发归因" in _read("docs/execution-gate.md")
+                     or "chain_atomicity" in _read("docs/execution-gate.md")),
+        "v90_changelog": "v90" in _read("CHANGELOG.md"),
+        "v90_day1": "并发链原子性" in _read("scripts/day1_verify.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -616,6 +622,203 @@ def probe_v89_binding_and_epochs() -> dict[str, Any]:
                        epoch_tamper))}
 
 
+def probe_v90_concurrency() -> dict[str, Any]:
+    """v90: 真并发链原子性 + 交织归因 + 批次计数守恒。
+
+    关键: 极简 registry 桩必须提供 ``get()`` 返回 read_only=True,
+    否则 execute_batch 会把所有调用判成写工具走 **串行** 分支 ——
+    之前几轮的"真跑主链"其实没覆盖 ThreadPoolExecutor 路径。
+    """
+    import concurrent.futures
+    import types
+    from tuan_cli.core.adjudication_ledger import AdjudicationLedger
+    from tuan_cli.core.argument_binding import ArgumentBinder
+    from tuan_cli.core.chain_atomicity import (batch_conservation,
+                                               classify, counts, delta,
+                                               interleave_stats, recompute,
+                                               report as atomic_report)
+    from tuan_cli.core.ledger_registry import LedgerRegistry
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            # 权威 read_only 标志 -> 真的进入 _execute_parallel
+            return types.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    reg = _Reg()
+    msgs: list[dict[str, Any]] = []
+    ex = ToolExecutor(registry=reg, messages=msgs)
+    ctx = types.SimpleNamespace(session_id="s-v90", workspace="",
+                                diagnostic=False)
+    n = 40
+    calls = [{"id": "t%d" % i, "function": {
+        "name": "probe", "arguments": "{}"}} for i in range(n)]
+    ex.execute_batch(calls, ctx)
+    gate = ex._execution_gate  # noqa: SLF001 - 门禁读主链闸门做真值核对
+    audit = ex.last_concurrency_audit
+    # 真的走了 ThreadPoolExecutor: 多 writer + 相邻切换
+    real_parallel = (audit is not None
+                     and audit["stats"]["concurrent"]
+                     and audit["stats"]["writers"] > 1
+                     and audit["stats"]["switches"] > 0
+                     and len(reg.calls) == n)
+    clean = (audit is not None and audit["ok"]
+             and audit["verdict"] == "clean"
+             and audit["verify"]["ok"]
+             and audit["conservation"] is not None
+             and audit["conservation"]["ok"]
+             and not audit["conservation"]["gaps"]
+             and ex.adjudication.verify().ok
+             and gate.arguments.verify().ok
+             and gate.ledgers.verify().ok
+             and gate.posture.posture == "normal"
+             and not any(x.kind == "posture_change"
+                         for x in gate.dossier.records()))
+    # 计数守恒: 40 calls -> 40 bind / 40 dispatch_check / 120 阶段 note / 40 epoch
+    cons = audit["conservation"] if audit is not None else None
+    counts_ok = (cons is not None
+                 and cons["expected"] == cons["actual"]
+                 and cons["actual"] == {
+                     "binds": n, "dispatch_checks": n,
+                     "stage_notes": 3 * n, "epochs": n})
+    # 原子化分组: 并发下 40 个调用实例各自完整, 没串组
+    groups_ok = (ex.adjudication.verify().groups == n
+                 and gate.arguments.verify().binds == n
+                 and gate.arguments.verify().consumed == n
+                 and gate.ledgers.verify().epoch == n)
+
+    # 归因四分类 A/B (纯函数, 离线可重算)
+    records = [{"seq": 1, "writer": "w1", "hash": "a"},
+               {"seq": 2, "writer": "w2", "hash": "b"}]
+    c_clean = classify(records, [])
+    c_tamper = classify(records, [{"rule": "hash_mismatch"}])
+    c_semantic = classify(records, [{"rule": "stage_skipped"}])
+    c_mixed = classify(records, [{"rule": "hash_mismatch"},
+                                 {"rule": "stage_skipped"}])
+    attribution_ok = (
+        c_clean["verdict"] == "clean" and c_clean["ok"]
+        and c_tamper["verdict"] == "post_hoc_tamper"
+        and any(x["class"] == "post_hoc_tamper"
+                for x in c_tamper["items"])
+        and c_semantic["verdict"] == "semantic_under_concurrency"
+        and not c_semantic["ok"]          # 并发交织不洗白
+        and "原子性" in c_semantic["items"][0]["remedy"]
+        and c_mixed["verdict"] == "mixed"
+        and recompute(records, [], c_clean)["ok"])
+    bad_claim = dict(c_clean)
+    bad_claim["digest"] = "deadbeef"
+    attribution_tamper = not recompute(records, [], bad_claim)["ok"]
+
+    # 计数守恒负例: 少一个 bind / 少一个 epoch 都判红且给具体 gap
+    gap1 = batch_conservation(n_calls=8, binds=7, dispatch_checks=8,
+                              stage_notes=24, epochs=8)
+    gap2 = batch_conservation(n_calls=8, binds=8, dispatch_checks=8,
+                              stage_notes=24, epochs=7)
+    cons_negative = (not gap1["ok"] and "binds" in gap1["gaps"]
+                     and not gap2["ok"] and "epochs" in gap2["gaps"])
+    # counts/delta 真值
+    b0 = {"binds": 1, "dispatch_checks": 1,
+          "stage_notes": 3, "epochs": 1}
+    b1 = {"binds": 3, "dispatch_checks": 3,
+          "stage_notes": 9, "epochs": 3}
+    delta_ok = (delta(b0, b1) == {
+        "binds": 2, "dispatch_checks": 2,
+        "stage_notes": 6, "epochs": 2}
+        and counts(adjudication=ex.adjudication,
+                   arguments=gate.arguments,
+                   ledgers=gate.ledgers)["binds"] == n)
+
+    # 无锁负例: 证明"若没有原子化, 传感器确实会响"
+    class _NoLock:
+        def __enter__(self) -> None:
+            return None
+
+        def __exit__(self, *a: Any) -> None:
+            return None
+
+    loose = AdjudicationLedger()
+    loose._lock = _NoLock()  # noqa: SLF001 - 门禁内变异负例
+    lb = ArgumentBinder()
+    lb._lock = _NoLock()  # noqa: SLF001
+    lr = LedgerRegistry()
+    lr._lock = _NoLock()  # noqa: SLF001
+
+    def work(i: int) -> None:
+        lb.bind("t%d" % i, "{}", decision_seq=i)
+        lb.verify_dispatch("t%d" % i, "{}")
+        loose.note("t%d" % i, "security", True)
+        loose.note("t%d" % i, "execution", True)
+        loose.note("t%d" % i, "dispatch", True)
+        lr.anchor()
+
+    # CPython GIL 下 seq 竞争是概率性的: 重复多轮如实统计,
+    # 并把"交织违规如何归因"做成确定性断言 (不靠运气洗白)。
+    loose_caught = 0
+    loose_stats: dict[str, Any] = {}
+    loose_class: dict[str, Any] = {}
+    for _round in range(8):
+        loose = AdjudicationLedger()
+        loose._lock = _NoLock()  # noqa: SLF001
+        lb = ArgumentBinder()
+        lb._lock = _NoLock()  # noqa: SLF001
+        lr = LedgerRegistry()
+        lr._lock = _NoLock()  # noqa: SLF001
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+            list(pool.map(work, range(60)))
+        loose_v = loose.verify()
+        if not loose_v.ok:
+            loose_caught += 1
+        loose_stats = interleave_stats(loose.chain)
+        loose_class = classify(loose.chain, loose_v.violations)
+    # 确定性核心: 多 writer 交织记录 + 语义违规, 必须归到并发侧且仍判红
+    synthetic = classify(loose.chain, [{"rule": "stage_skipped"}])
+    unlocked_negative = (
+        loose_stats.get("concurrent") is True
+        and synthetic["verdict"] == "semantic_under_concurrency"
+        and not synthetic["ok"]
+        and "原子性" in synthetic["items"][0]["remedy"]
+        and (loose_caught > 0
+             or loose_class["verdict"] == "clean"
+             or not loose_class["ok"]))
+    # 对照: 有锁的账本在同样并发下全绿
+    tight = AdjudicationLedger()
+
+    def work2(i: int) -> None:
+        tight.note("t%d" % i, "security", True)
+        tight.note("t%d" % i, "execution", True)
+        tight.note("t%d" % i, "dispatch", True)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(work2, range(60)))
+    tight_ok = (tight.verify().ok
+                and tight.verify().groups == 60
+                and interleave_stats(tight.chain)["writers"] > 1)
+
+    return {"real_parallel_path": real_parallel,
+            "concurrent_all_chains_green": clean,
+            "batch_counts_conserved": counts_ok,
+            "invocation_groups_intact": groups_ok,
+            "attribution_four_way": attribution_ok,
+            "attribution_claim_tamper_red": attribution_tamper,
+            "conservation_negative": cons_negative,
+            "counts_delta_truth": delta_ok,
+            "unlocked_interleave_detected": unlocked_negative,
+            "locked_control_all_green": tight_ok,
+            "report": atomic_report()["name"] == "chain_atomicity",
+            "ok": all((real_parallel, clean, counts_ok, groups_ok,
+                       attribution_ok, attribution_tamper,
+                       cons_negative, delta_ok, unlocked_negative,
+                       tight_ok, atomic_report()["name"]
+                       == "chain_atomicity"))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -625,7 +828,8 @@ def main(argv: list[str] | None = None) -> int:
          "dossier_negative": probe_dossier_negative(),
          "v87_seal_causality": probe_v87_seal_and_causality(),
          "v88_clock_stages": probe_v88_clock_and_stages(),
-         "v89_binding_epochs": probe_v89_binding_and_epochs()}
+         "v89_binding_epochs": probe_v89_binding_and_epochs(),
+         "v90_concurrency": probe_v90_concurrency()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

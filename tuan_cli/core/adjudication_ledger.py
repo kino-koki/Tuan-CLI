@@ -47,6 +47,8 @@ from dataclasses import dataclass
 from typing import Any
 
 STAGES: tuple[str, ...] = ("security", "execution", "dispatch")
+from .chain_atomicity import chain_lock, writer_tag
+
 _STATES = ("consistent", "gap")
 
 
@@ -78,6 +80,8 @@ class AdjudicationLedger:
 
     def __init__(self, *, bleed_sink: Any = None) -> None:
         self.chain: list[dict[str, Any]] = []
+        # v90: 并行路径下 note() 会被多线程同时调用; 单条写入必须原子
+        self._lock = chain_lock()
         self.bleed_sink = bleed_sink
         self.stats = {"notes": 0, "denies": 0, "violations": 0,
                       "bleeds": 0}
@@ -85,27 +89,45 @@ class AdjudicationLedger:
         # 若按 tool 分组会把多次 security 记录误判成 stage_reordered。
         # 每次必经的 security 阶段自动开新 inv (篡改 inv 会被 hash 校验抓到)。
         self._inv = 0
+        # v90: (tool, writer) -> 当前打开的调用实例。并发下若只把
+        # "_inv 自增" 放进锁、后续阶段仍读全局 _inv, 一个调用的
+        # security 会拿到 inv=16 而它的 execution 读到别的线程推到
+        # 的 inv=20 —— 分组错乱并被误判 stage_skipped (实测复现)。
+        self._open: dict[tuple[str, str], int] = {}
         self.last_verdict: StageVerdict | None = None
+
+    @property
+    def lock(self) -> Any:
+        return self._lock
 
     def note(self, tool: str, stage: str, allowed: bool,
              *, reason: str = "") -> StageVerdict:
-        """登记一级裁决；违规时可选喂回失血（不改控制流）。"""
-        if str(stage) == STAGES[0]:
-            self._inv += 1
-        body: dict[str, Any] = {
-            "seq": len(self.chain) + 1, "inv": self._inv,
-            "tool": str(tool),
-            "stage": str(stage), "allowed": bool(allowed),
-            "reason": str(reason)[:160]}
-        prev = str(self.chain[-1]["hash"]) if self.chain else "0" * 64
-        body["prev_hash"] = prev
-        body["hash"] = _sha({"prev": prev, **{k: v for k, v in
-                                               body.items()
-                                               if k != "prev_hash"}})
-        self.chain.append(body)
-        self.stats["notes"] += 1
-        if not allowed:
-            self.stats["denies"] += 1
+        """登记一级裁决；违规时可选喂回失血（不改控制流）。
+
+        v90: 单条写入原子 + 实例按 (tool, writer) 归属; 失血回调在
+        锁外调用, 避免与 ExecutionGate._lock 形成锁序倒置。
+        """
+        with self._lock:
+            w = writer_tag()
+            key = (str(tool), w)
+            if str(stage) == STAGES[0]:
+                self._inv += 1
+                self._open[key] = self._inv
+            cur_inv = int(self._open.get(key, 0))
+            body: dict[str, Any] = {
+                "seq": len(self.chain) + 1, "inv": cur_inv,
+                "tool": str(tool),
+                "stage": str(stage), "allowed": bool(allowed),
+                "reason": str(reason)[:160], "writer": w}
+            prev = str(self.chain[-1]["hash"]) if self.chain else "0" * 64
+            body["prev_hash"] = prev
+            body["hash"] = _sha({"prev": prev, **{k: v for k, v in
+                                                   body.items()
+                                                   if k != "prev_hash"}})
+            self.chain.append(body)
+            self.stats["notes"] += 1
+            if not allowed:
+                self.stats["denies"] += 1
         v = self.verify()
         self.last_verdict = v
         if not v.ok:
@@ -126,7 +148,9 @@ class AdjudicationLedger:
         prev = "0" * 64
         groups: dict[str, list[dict[str, Any]]] = {}
         problems: list[dict[str, str]] = []
-        for i, r in enumerate(self.chain):
+        with self._lock:
+            rs = [dict(x) for x in self.chain]
+        for i, r in enumerate(rs):
             if not isinstance(r, dict):
                 problems.append({"rule": "non_dict", "tool": "",
                                  "stage": "seq%d" % i,
@@ -204,8 +228,8 @@ class AdjudicationLedger:
                      "tool": str(r.get("tool", "")),
                      "stage": str(r.get("stage", "")),
                      "allowed": bool(r.get("allowed"))}
-                    for r in self.chain if isinstance(r, dict)]
-        head = str(self.chain[-1].get("hash", ""))[:16] if self.chain else ""
+                    for r in rs if isinstance(r, dict)]
+        head = str(rs[-1].get("hash", ""))[:16] if rs else ""
         verdict_state = "consistent" if ok else "gap"
         verdict_body: dict[str, Any] = {
             "ok": ok, "state": verdict_state, "violations": uniq,

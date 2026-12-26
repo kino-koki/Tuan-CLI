@@ -51,6 +51,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from .chain_atomicity import chain_lock, writer_tag
+
 _STATES = ("consistent", "gap")
 _KINDS = ("bind", "dispatch_check")
 _REMEDIES = {
@@ -126,25 +128,31 @@ class ArgumentBinder:
 
     def __init__(self, *, bleed_sink: Any = None) -> None:
         self.chain: list[dict[str, Any]] = []
+        self._lock = chain_lock()
         self.bleed_sink = bleed_sink
         self.stats = {"binds": 0, "checks": 0, "violations": 0,
                       "bleeds": 0}
         self.last_verdict: BindingVerdict | None = None
 
+    @property
+    def lock(self) -> Any:
+        return self._lock
+
     def _append(self, *, kind: str, tool: str, digest: str,
                 decision_seq: int = 0, state: str = "consistent",
                 detail: str = "") -> None:
-        body: dict[str, Any] = {
-            "seq": len(self.chain) + 1, "kind": str(kind),
-            "tool": str(tool), "digest": str(digest),
-            "decision_seq": int(decision_seq), "state": str(state),
-            "detail": str(detail)[:160]}
-        prev = str(self.chain[-1]["hash"]) if self.chain else "0" * 64
-        body["prev_hash"] = prev
-        body["hash"] = _sha({"prev": prev, **{k: v for k, v in
-                                               body.items()
-                                               if k != "prev_hash"}})
-        self.chain.append(body)
+        with self._lock:
+            body: dict[str, Any] = {
+                "seq": len(self.chain) + 1, "kind": str(kind),
+                "tool": str(tool), "digest": str(digest),
+                "decision_seq": int(decision_seq), "state": str(state),
+                "detail": str(detail)[:160], "writer": writer_tag()}
+            prev = str(self.chain[-1]["hash"]) if self.chain else "0" * 64
+            body["prev_hash"] = prev
+            body["hash"] = _sha({"prev": prev, **{k: v for k, v in
+                                                   body.items()
+                                                   if k != "prev_hash"}})
+            self.chain.append(body)
 
     def _bleed(self, rules: list[dict[str, str]]) -> None:
         if self.bleed_sink is None or not rules:
@@ -162,28 +170,31 @@ class ArgumentBinder:
              decision_seq: int = 0) -> str:
         """只登记**放行**决策的实参摘要; 返回 digest。"""
         digest, _shape = canonical_args(fn_args)
-        self._append(kind="bind", tool=str(tool), digest=digest,
-                     decision_seq=decision_seq)
-        self.stats["binds"] += 1
+        with self._lock:
+            self._append(kind="bind", tool=str(tool), digest=digest,
+                         decision_seq=decision_seq)
+            self.stats["binds"] += 1
         return digest
 
     def verify_dispatch(self, tool: str, fn_args: Any) -> BindingVerdict:
         """真实 dispatch 前重算比对; 违规可选喂回失血（不改控制流）。"""
         digest, _shape = canonical_args(fn_args)
-        self.stats["checks"] += 1
+        with self._lock:
+            self.stats["checks"] += 1
+            rs = [dict(x) for x in self.chain]
         problems: list[dict[str, str]] = []
         # 单调消费: 只找该 tool 尚未被 dispatch_check 消费的 bind
         consumed_seqs = {int(r.get("decision_seq", 0))
-                         for r in self.chain
+                         for r in rs
                          if r.get("kind") == "dispatch_check"}
-        open_binds = [r for r in self.chain
+        open_binds = [r for r in rs
                       if r.get("kind") == "bind"
                       and str(r.get("tool", "")) == str(tool)
                       and int(r.get("decision_seq", 0)) not in consumed_seqs]
         matched_seq = 0
         if not open_binds:
             # 该工具是否曾被明确放行过 (bind 过但已消费) -> duplicate
-            ever = [r for r in self.chain
+            ever = [r for r in rs
                     if r.get("kind") == "bind"
                     and str(r.get("tool", "")) == str(tool)]
             rule = "duplicate_consumption" if ever else "unbound_dispatch"
@@ -199,10 +210,11 @@ class ArgumentBinder:
                     "digest": "%s->%s" % (b.get("digest", ""), digest),
                     "remedy": "裁决实参被改写, 必须重新裁决而非执行"})
         state = "consistent" if not problems else "gap"
-        self._append(kind="dispatch_check", tool=str(tool),
-                     digest=digest, decision_seq=matched_seq,
-                     state=state,
-                     detail=";".join(x["rule"] for x in problems))
+        with self._lock:
+            self._append(kind="dispatch_check", tool=str(tool),
+                         digest=digest, decision_seq=matched_seq,
+                         state=state,
+                         detail=";".join(x["rule"] for x in problems))
         v = self.verify()
         self.last_verdict = v
         # 本次新出现的违规 (而非历史累计) 才喂回失血, 避免刷屏
@@ -219,7 +231,9 @@ class ArgumentBinder:
         problems: list[dict[str, str]] = []
         binds = 0
         consumed: set[int] = set()
-        for i, r in enumerate(self.chain):
+        with self._lock:
+            rs = [dict(x) for x in self.chain]
+        for i, r in enumerate(rs):
             if not isinstance(r, dict):
                 problems.append({"rule": "non_dict", "tool": "",
                                  "digest": "", "remedy": "重算链"})
@@ -277,13 +291,12 @@ class ArgumentBinder:
                      "tool": str(r.get("tool", "")),
                      "digest": str(r.get("digest", "")),
                      "state": str(r.get("state", ""))}
-                    for r in self.chain if isinstance(r, dict)]
+                    for r in rs if isinstance(r, dict)]
         verdict_body: dict[str, Any] = {
             "ok": ok, "state": state, "violations": uniq,
             "binds": binds, "consumed": len(consumed),
             "seq": seq_rows,
-            "head": str(self.chain[-1].get("hash", ""))[:16]
-                    if self.chain else ""}
+            "head": str(rs[-1].get("hash", ""))[:16] if rs else ""}
         return BindingVerdict(ok, state, tuple(uniq), binds,
                               len(consumed), _sha(verdict_body)[:16])
 

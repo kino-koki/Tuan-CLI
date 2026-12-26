@@ -996,3 +996,45 @@ Callable; `anchor()["ok"]` 改为只表示**本轮**一致, 累计链内自洽�
 正确; `instance` 是**进程内标识, 不是密码学证明** (id 复用需显式
 开新纪元); 五层证据互补不互相替代; 两链进程内; final workflow
 仍受 `workflow` scope 限制待落地。
+
+**v90: 链原子性与并发归因 —— 多线程交织不该被当成篡改, 并发噪声也不该把真篡改洗白。**
+v88/v89 三本账 (`adjudication` / `arguments` / `ledgers`) 都是普通
+list, 而 `ToolExecutor._execute_parallel` 用 `ThreadPoolExecutor`
+**真并发**; `ExecutionGate` 的 RLock 只保护 gate 内部。实测后果两头
+不讨好: 交织让阶段账报 `stage_skipped` 并喂回 `gate_stage_gap` 失血
+(对正常并发会话的**假阳性制动**), 而真 `hash_mismatch` 混进并发
+噪声里无法归因。`tuan_cli/core/chain_atomicity.py` 加三层:
+(1) 各账 `chain_lock()` 把单条记录写入原子化 (`verify()` 锁内取只读
+快照), 提供可复用 `AtomicChain`; 原子的是**单条记录不是整批
+dispatch**, 不牺牲并行度, 失血回调在锁外调用避免锁序倒置;
+(2) 每条记录带 `writer_tag()` (线程标识稳定摘要, 不参与放行判定),
+`classify()` 四分类 `clean` / `post_hoc_tamper` /
+`semantic_under_concurrency` / `mixed` —— **任何 hash/seq 问题一律
+真篡改不被并发洗白, 并发交织也仍判红不被当成健康证明**, remedy
+指向"先查写入原子性", `recompute()` 离线重算;
+(3) `counts()` / `delta()` / `batch_conservation()` 并行批次计数守恒:
+N calls 应恰好 N bind / N dispatch_check / 3N 阶段 note / N epoch
+anchor, 否则给具体 `gaps`。
+**接线时抓出的两个真实缺陷**: 一是 **inv 串组** —— 只把
+`_inv += 1` 放进锁、后续阶段仍读全局 `_inv`, 一个调用的 security
+拿到 inv=16 而 execution 读到别的线程推到的 inv=20, 分组错乱并误判
+`stage_skipped`; 改为按 `(tool, writer)` 维护 `_open`, 同一次调用
+三阶段共享 inv。二是**纪元快照撕裂** —— `snapshot()` 的 head 与
+count 分两次读, 中间被别的线程写入触发 `head_stale` 假阳性; 改为
+`register(..., lock=...)` 传与该链写入一致的锁, 主链 6 个注册项全传。
+还有一处**验证缺口**: 此前门禁/测试的极简 registry 桩没有 `get()`
+返回 `read_only=True`, `execute_batch` 把所有调用判成写工具走
+**串行**分支 —— 之前几轮"真跑主链"根本没覆盖 `ThreadPoolExecutor`;
+v90 桩已修正并断言 `writers > 1`、`switches > 0` 证明真的并发。
+**真接线 (只读)**: `ExecutionGate.concurrency_audit()` 汇总归因 +
+守恒 + 离线重算 (不传 before 如实标 `conservation=None`, 不编造
+结论); `ToolExecutor._execute_parallel` 批前取 counts 快照、批末
+调用审计并留 `last_concurrency_audit`, 不改裁决/控制流。由
+`check_execution_gate` 新增 `v90_concurrency` 真跑组 (40 并行调用:
+六链全绿/零假失血/守恒 40-40-120-40; 归因四分类 A/B、claim 篡改
+判红、守恒负例、无锁交织负例重复 8 轮 + 确定性归因断言、有锁对照
+全绿) + 5 项防回退、12 项新回归测试、day1 新增 2 项验证;
+CI workflow 与权威补丁无需改动。边界: 只做进程内原子性与归因,
+不是分布式共识、不防多进程写同一文件; writer_tag 是线程摘要不是
+身份凭证; 计数守恒只覆盖已声明账本; 六层证据互补不互相替代;
+链进程内; final workflow 仍受 `workflow` scope 限制待落地。

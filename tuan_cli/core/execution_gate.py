@@ -116,6 +116,7 @@ class ExecutionGate:
         # v89: 裁决-实参绑定 (内容层) + 跨链纪元锚 (结构层)
         self.arguments = ArgumentBinder()
         self.ledgers = LedgerRegistry()
+        self.last_concurrency_audit: dict[str, Any] | None = None
         self._register_ledgers()
 
     def _register_ledgers(self) -> None:
@@ -124,24 +125,29 @@ class ExecutionGate:
         reg.register("dossier",
                      lambda: str(self.dossier.head),
                      lambda: len(self.dossier.records()),
-                     instance=lambda: str(id(self.dossier)))
+                     instance=lambda: str(id(self.dossier)),
+                     lock=self._lock)
         reg.register("posture",
                      lambda: str(self.posture.verify_chain().get("head", "")),
                      lambda: len(self.posture.chain()),
-                     instance=lambda: str(id(self.posture)))
+                     instance=lambda: str(id(self.posture)),
+                     lock=self._lock)
         reg.register("receipt",
                      lambda: str(self.receipt_ledger.verify().get("head", "")),
                      lambda: len(self.receipt_ledger.chain),
-                     instance=lambda: str(id(self.receipt_ledger)))
+                     instance=lambda: str(id(self.receipt_ledger)),
+                     lock=self._lock)
         reg.register("clock",
                      lambda: str(self.clock_guard.verify().get("head", "")),
                      lambda: len(self.clock_guard.chain),
-                     instance=lambda: str(id(self.clock_guard)))
+                     instance=lambda: str(id(self.clock_guard)),
+                     lock=self._lock)
         # ArgumentBinder.verify() 返回 dataclass (不是 dict), 用属性取值
         reg.register("arguments",
                      lambda: str(self.arguments.verify().digest),
                      lambda: len(self.arguments.chain),
-                     instance=lambda: str(id(self.arguments)))
+                     instance=lambda: str(id(self.arguments)),
+                     lock=self.arguments.lock)
 
     def anchor_ledgers(self) -> dict[str, Any]:
         """v89: 跨链纪元对账; 某条链被静默换新实例则喂回失血。"""
@@ -448,6 +454,45 @@ class ExecutionGate:
         """按封条延续姿态; 损坏封条记 seal_corrupt 失血。"""
         from .session_seal import restore_gate
         return restore_gate(data, self)
+
+    def concurrency_audit(self, *, n_calls: int = 0,
+                          before: Any = None,
+                          adjudication: Any = None) -> dict[str, Any]:
+        """v90: 并行批次结束后的原子性归因 + 计数守恒 (只读, 不改裁决)。
+
+        ``before`` 是批次前的 ``chain_atomicity.counts()`` 快照;
+        不传时只做归因、如实标 ``conservation=None``, 不编造守恒结论。
+        """
+        from .chain_atomicity import (batch_conservation, classify,
+                                      counts, delta, recompute,
+                                      interleave_stats)
+        adj = adjudication
+        probs: list[dict[str, Any]] = []
+        for obj in (adj, self.arguments, self.ledgers):
+            if obj is None:
+                continue
+            v = obj.verify()
+            probs.extend(v.violations)
+        records = (list(adj.chain) if adj is not None else []) + \
+                  list(self.arguments.chain) + list(self.ledgers.chain)
+        verdict = classify(records, probs)
+        after = counts(adjudication=adj, arguments=self.arguments,
+                       ledgers=self.ledgers)
+        cons = None
+        if isinstance(before, dict) and n_calls > 0:
+            d = delta(before, after)
+            cons = batch_conservation(
+                n_calls=n_calls, binds=d["binds"],
+                dispatch_checks=d["dispatch_checks"],
+                stage_notes=d["stage_notes"], epochs=d["epochs"])
+        out = {"ok": bool(verdict["ok"] and (cons is None or cons["ok"])),
+               "verdict": verdict["verdict"],
+               "classification": verdict, "conservation": cons,
+               "stats": interleave_stats(records),
+               "counts": after,
+               "verify": recompute(records, probs, verdict)}
+        self.last_concurrency_audit = out
+        return out
 
     def reconcile_dispatches(self, tool_calls: Any = None, *,
                             external: bool = False) -> dict[str, Any]:

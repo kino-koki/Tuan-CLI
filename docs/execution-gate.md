@@ -342,3 +342,101 @@ a["ok"], a["violations"], reg.verify()
 不证明链内容正确；`instance` 是**进程内标识，不是密码学证明**
 （id 复用场景需上层显式开新纪元）；两链都是进程内账本。
 CI workflow 与权威补丁无需改动。
+
+## v90 后续: 链原子性与并发归因 (`core/chain_atomicity.py`)
+
+> 别把"多线程交织"当成"有人篡改"，也别用并发噪声把真篡改洗白。
+
+### 真实缺口
+
+v88/v89 的三条新账本（`adjudication` / `arguments` / `ledgers`）都是
+普通 list，而 `ToolExecutor._execute_parallel` 用 `ThreadPoolExecutor`
+**真并发**：`note()` / `bind()` / `verify_dispatch()` / `anchor()` 会在
+同一条链上被多个线程同时"读 len → 构造 body → 算 hash → append"。
+`ExecutionGate` 的 RLock 只保护 gate 内部，锁外这三本账没有保护。
+
+实测后果不是偶发崩溃，而是两头不讨好：
+
+- **假阳性制动**：交织让阶段账 `verify()` 报 `stage_skipped` /
+  `dispatch_unadjudicated`，喂回 `gate_stage_gap` 失血，把正常并发
+  会话无端拉到 degraded；
+- **归因失效**：真篡改（`hash_mismatch`）混进并发语义噪声里，分不清
+  是"写入没加锁"还是"有人改了链"。
+
+**接线时抓出的两个真实缺陷**（都不是假想问题）：
+
+1. **inv 串组**：只把 `_inv += 1` 放进锁、后续阶段仍读全局 `_inv`，
+   一个调用的 `security` 拿到 inv=16 而它的 `execution` 读到别的
+   线程推到的 inv=20 → 分组错乱并被误判 `stage_skipped`。修法是
+   按 `(tool, writer)` 维护 `_open` 映射，`security` 开新实例，
+   同一次调用的三个阶段共享同一个 inv。
+2. **纪元快照撕裂**：`snapshot()` 的 head 与 count 分两次读，中间
+   被别的线程写入 → `head_stale` / `head_regression` 假阳性。修法是
+   `register(..., lock=...)` 传入与写入该链一致的锁，head 与 count
+   在**同一把锁下**一次读出。主链 6 个注册项全部传 `lock`。
+
+另有一处**验证缺口**：此前门禁/测试用的极简 registry 桩没有 `get()`
+返回 `read_only=True`，`execute_batch` 会把所有调用判成写工具走
+**串行**分支 —— 之前几轮的"真跑主链"根本没覆盖
+`ThreadPoolExecutor` 路径。v90 门禁桩已修正，并断言
+`interleave_stats()["writers"] > 1` 且 `switches > 0`，证明真的并发。
+
+### 三层能力
+
+```python
+from tuan_cli.core.chain_atomicity import (
+    classify, batch_conservation, counts, delta, report)
+c = classify(records, problems)
+c["verdict"], c["digest"]          # 可离线重算 (recompute)
+b = batch_conservation(n_calls=40, binds=40, dispatch_checks=40,
+                       stage_notes=120, epochs=40)
+```
+
+1. **原子单条写入**：三本账各自 `chain_lock()`（RLock），把"读 seq
+   → 构造 → 算 hash → append"做成单次原子操作；`verify()` 用同一把锁
+   取只读快照。原子的是**单条记录**，不是整批 dispatch —— 不串行化
+   工具执行，不牺牲并行度。失血回调一律在锁**外**调用，避免与
+   `ExecutionGate._lock` 形成锁序倒置。`AtomicChain` 是可复用的
+   原子链容器（含 `write()` / `snapshot()`）。
+2. **writer 归因**：每条记录带 `writer_tag()`（线程标识的稳定摘要，
+   不泄露线程名/堆栈、**不参与放行判定**）。`classify()` 把违规分成
+   四类：
+
+   | verdict | 含义 |
+   |---|---|
+   | `clean` | 无违规 |
+   | `post_hoc_tamper` | hash/seq/prev 类问题，真篡改 |
+   | `semantic_under_concurrency` | 链自洽但语义违规且多 writer 交错，**仍判红不洗白**，remedy 指向"先查写入原子性" |
+   | `mixed` | 两侧同时存在 |
+
+   原则：**任何 hash/seq 问题一律真篡改，不被并发噪声洗白**；并发
+   交织也不被当成健康证明。`recompute()` 离线重算检查随包结论。
+3. **批次计数守恒**：`counts()` 在批次前后各取一次快照，`delta()`
+   求差，`batch_conservation()` 断言 N 个 tool call 恰好产生
+   N bind / N dispatch_check / 3N 阶段 note / N epoch anchor；
+   缺任一数即"并发下证据丢失"，给出具体 `gaps`。
+
+### 真接线
+
+`ExecutionGate.concurrency_audit(n_calls, before, adjudication)` 汇总
+三本账的违规做归因、算计数守恒、离线重算 `verify`；不传 `before`
+时如实标 `conservation=None`，不编造守恒结论。
+`ToolExecutor._execute_parallel` 在批次前取 `counts()` 快照、批末
+调用审计，结果留在 `last_concurrency_audit` 供门禁/外部复核 ——
+**只读，不改裁决、不改控制流**；异常只记日志不阻断主链。
+
+门禁 `v90_concurrency` 真跑 40 个并行调用：多 writer、相邻切换
+>0、6 条链 `verify()` 全绿、40 个调用实例完整、零假失血、计数
+守恒 `40/40/120/40`；归因四分类 A/B、claim 篡改判红、守恒负例、
+无锁账本交织负例（重复 8 轮 + 确定性归因断言，不靠 GIL 运气）、
+有锁对照组全绿。
+
+### 边界
+
+只做进程内原子性与归因，不是分布式共识、不防多进程写同一文件；
+`writer_tag` 是线程标识摘要不是身份凭证；计数守恒只覆盖已声明
+账本，不证明工具内部行为；链仍是进程内账本，不落盘。
+`grant_dispatch`（外部真值）/ `adjudication_ledger`（阶段）/
+`DecisionDossier`（链内因果）/ `argument_binding`（实参）/
+`ledger_registry`（跨链纪元）/ `chain_atomicity`（并发原子性）
+六层互补，不互相替代。CI workflow 与权威补丁无需改动。

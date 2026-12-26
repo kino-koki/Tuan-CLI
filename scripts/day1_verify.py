@@ -495,6 +495,22 @@ def g_execgate():
               and bool(v89.get("silent_ledger_swap_red"))
               and bool(v89.get("epoch_gap_and_tamper")),
               "probes green")
+        v90 = d.get("v90_concurrency", {})
+        check("execgate", "并发链原子性 (真 ThreadPoolExecutor 路径)",
+              bool(v90.get("real_parallel_path"))
+              and bool(v90.get("concurrent_all_chains_green"))
+              and bool(v90.get("invocation_groups_intact"))
+              and bool(v90.get("locked_control_all_green"))
+              and bool(v90.get("unlocked_interleave_detected")),
+              ", ".join(x for x, ok in v90.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "交织归因与批次计数守恒",
+              bool(v90.get("attribution_four_way"))
+              and bool(v90.get("attribution_claim_tamper_red"))
+              and bool(v90.get("conservation_negative"))
+              and bool(v90.get("counts_delta_truth"))
+              and bool(v90.get("batch_counts_conserved")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

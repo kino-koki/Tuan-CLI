@@ -464,6 +464,46 @@ def probe_posture() -> dict[str, Any]:
         and _g.ledgers.verify().ok
         and len(_reg.calls) == 3)
 
+    # v90: 真并发链原子性 / 交织归因 / 批次计数守恒
+    import concurrent.futures as _cf
+    from tuan_cli.core.adjudication_ledger import (  # noqa: E402
+        AdjudicationLedger as _AL)
+    from tuan_cli.core.chain_atomicity import (  # noqa: E402
+        batch_conservation as _bc, classify as _cl,
+        interleave_stats as _ist, recompute as _rc,
+        report as _atomic_report)
+
+    _adj = _AL()
+
+    def _w(i: int) -> None:
+        _adj.note("c%d" % i, "security", True)
+        _adj.note("c%d" % i, "execution", True)
+        _adj.note("c%d" % i, "dispatch", True)
+
+    with _cf.ThreadPoolExecutor(max_workers=12) as _pool:
+        list(_pool.map(_w, range(40)))
+    _st = _ist(_adj.chain)
+    v90_atomic = (_adj.verify().ok and _adj.verify().groups == 40
+                  and _st["concurrent"] and _st["writers"] > 1
+                  and _atomic_report()["name"] == "chain_atomicity")
+    _recs = [{"seq": 1, "writer": "w1"}, {"seq": 2, "writer": "w2"}]
+    _cc = _cl(_recs, [])
+    _ct = _cl(_recs, [{"rule": "hash_mismatch"}])
+    _cs = _cl(_recs, [{"rule": "stage_skipped"}])
+    v90_attribution = (
+        _cc["verdict"] == "clean"
+        and _ct["verdict"] == "post_hoc_tamper"
+        and _cs["verdict"] == "semantic_under_concurrency"
+        and not _cs["ok"] and "原子性" in _cs["items"][0]["remedy"]
+        and _rc(_recs, [], _cc)["ok"])
+    _good = _bc(n_calls=40, binds=40, dispatch_checks=40,
+                stage_notes=120, epochs=40)
+    _bad = _bc(n_calls=40, binds=39, dispatch_checks=40,
+               stage_notes=120, epochs=40)
+    v90_conservation = (_good["ok"] and _good["expected"]
+                        == _good["actual"] and not _bad["ok"]
+                        and "binds" in _bad["gaps"])
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -487,6 +527,9 @@ def probe_posture() -> dict[str, Any]:
         "v89_argument_binding": v89_bind_ok,
         "v89_ledger_epoch_anchor": v89_epoch_ok,
         "v89_main_chain_wired": v89_wired,
+        "v90_concurrent_atomicity": v90_atomic,
+        "v90_interleave_attribution": v90_attribution,
+        "v90_batch_conservation": v90_conservation,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

@@ -13,6 +13,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 链原子性与并发归因 (v90, 安全系统强化)
+
+`tuan_cli/core/chain_atomicity.py`。v88/v89 三条新账本都是普通 list,
+而 `ToolExecutor._execute_parallel` 用 ThreadPoolExecutor **真并发**;
+ExecutionGate 的 RLock 只保护 gate 内部, 锁外三本账没有保护。实测
+两头不讨好: 交织让阶段账报 `stage_skipped` 并喂回
+`gate_stage_gap` 失血 (假阳性制动), 而真篡改
+(`hash_mismatch`) 混进并发噪声里无法归因。
+
+- 三本账各自 `chain_lock()` (RLock), 把"读 seq → 构造 → 算 hash →
+  append"做成原子单条写入; `verify()` 用同一把锁取只读快照。
+  原子的是单条记录, **不串行化 dispatch**; 失血回调在锁外调用,
+  避免与 ExecutionGate._lock 形成锁序倒置。提供可复用的
+  `AtomicChain` (write/snapshot)。
+- 每条记录带 `writer_tag()` (线程标识稳定摘要, 不参与放行判定);
+  `classify()` 四分类 `clean` / `post_hoc_tamper` /
+  `semantic_under_concurrency` / `mixed`。原则: **任何 hash/seq
+  问题一律真篡改不被并发噪声洗白; 并发交织也不被当成健康证明**;
+  并发侧 remedy 指向"先查写入原子性"; `recompute()` 离线重算。
+- `counts()` / `delta()` / `batch_conservation()`: 并行批次计数守恒,
+  N calls 应恰好 N bind / N dispatch_check / 3N 阶段 note /
+  N epoch anchor, 缺任一数即"并发下证据丢失"并给具体 gaps。
+
+**接线时抓出的两个真实缺陷**:
+1. **inv 串组**: 只把 `_inv += 1` 放进锁、后续阶段仍读全局
+   `_inv`, 一个调用的 security 拿到 inv=16 而 execution 读到别的
+   线程推到的 inv=20 → 分组错乱、误判 stage_skipped (实测复现)。
+   改为按 `(tool, writer)` 维护 `_open`, security 开新实例,
+   同一次调用三阶段共享同一 inv。
+2. **纪元快照撕裂**: `snapshot()` 的 head 与 count 分两次读,
+   中间被别的线程写入 → `head_stale` 假阳性。改为
+   `register(..., lock=...)` 传与写入该链一致的锁, head/count
+   在同一把锁下一次读出; 主链 6 个注册项全部传 lock。
+
+**验证缺口修正**: 此前门禁/测试的极简 registry 桩没有 `get()`
+返回 `read_only=True`, `execute_batch` 把所有调用判成写工具走
+**串行**分支 —— 之前几轮的"真跑主链"根本没覆盖
+ThreadPoolExecutor 路径。v90 桩已修正并断言
+`writers > 1` 且 `switches > 0` 证明真的并发。
+
+**真接线**: `ExecutionGate.concurrency_audit()` 汇总归因 + 守恒 +
+离线重算 (不传 before 如实标 conservation=None, 不编造结论);
+`ToolExecutor._execute_parallel` 批前取 counts 快照、批末调用审计,
+结果留 `last_concurrency_audit`; **只读, 不改裁决/控制流**。
+
+接线: `check_execution_gate.py` 新增 `v90_concurrency` 真跑组
+(40 并行调用: 6 链全绿/零假失血/守恒 40-40-120-40; 归因四分类
+A/B、claim 篡改判红、守恒负例、无锁交织负例重复 8 轮 + 确定性
+归因断言、有锁对照组全绿) + `probe_wiring` 五项防回退;
+`tests/test_core_v90_concurrency.py` (12 项); `day1_verify`
+execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
+CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 只做进程内原子性与归因, 不是分布式共识、不防多进程
+写同一文件; writer_tag 是线程摘要不是身份凭证; 计数守恒只覆盖已
+声明账本, 不证明工具内部行为; 六层证据互补不互相替代; 链进程内;
+final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 裁决—实参绑定与账本注册表 (v89, 安全系统强化)
 
 **1. 裁决—实参绑定** (`tuan_cli/core/argument_binding.py`)

@@ -45,6 +45,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .chain_atomicity import chain_lock, writer_tag
+
 _STATES = ("consistent", "gap")
 _RULES = ("ledger_disappeared", "unknown_ledger", "ledger_replaced",
           "head_regression", "head_stale")
@@ -86,16 +88,23 @@ class LedgerRegistry:
 
     def __init__(self, *, bleed_sink: Any = None) -> None:
         self._entries: dict[str, tuple[Callable[[], str],
-                                       Callable[[], int], Any]] = {}
+                                       Callable[[], int], Any,
+                                       Any]] = {}
         self.chain: list[dict[str, Any]] = []
+        self._lock = chain_lock()
         self.bleed_sink = bleed_sink
         self.stats = {"anchors": 0, "violations": 0, "bleeds": 0}
         self._history: dict[str, list[str]] = {}
         self.last_verdict: EpochVerdict | None = None
 
+    @property
+    def lock(self) -> Any:
+        return self._lock
+
     def register(self, name: str, head_fn: Callable[[], str],
                  count_fn: Callable[[], int], *,
-                 instance: Any = "") -> None:
+                 instance: Any = "",
+                 lock: Any = None) -> None:
         """声明式登记; 重复登记同名视为替换 (由 anchor 判 ledger_replaced)。
 
         ``instance`` 是进程内实例标识。仅靠 head 不够: 哈希链是确定性
@@ -104,7 +113,10 @@ class LedgerRegistry:
         """
         # instance 可为静态 str 或 Callable (动态探测当前链对象)。
         # 静态值抓不到"注册后把链对象换成新实例", 故主链一律用 Callable。
-        self._entries[str(name)] = (head_fn, count_fn, instance)
+        # lock: 与写入该链的锁一致, 保证 head 与 count 是**同一时刻**
+        # 的读数。并发下分两次读会被别的线程撕裂, 触发 head_stale /
+        # head_regression 假阳性 (接线时实测复现)。
+        self._entries[str(name)] = (head_fn, count_fn, instance, lock)
 
     @property
     def names(self) -> list[str]:
@@ -113,15 +125,22 @@ class LedgerRegistry:
     def snapshot(self) -> dict[str, dict[str, Any]]:
         """只读取每链 head/count; 探测失败记 unavailable 而非伪造健康。"""
         out: dict[str, dict[str, Any]] = {}
-        for name, (hf, cf, inst) in self._entries.items():
-            try:
-                head = str(hf() or "")
-            except Exception:  # noqa: BLE001
-                head = "unavailable"
-            try:
-                count = int(cf() or 0)
-            except Exception:  # noqa: BLE001
-                count = -1
+        for name, (hf, cf, inst, lk) in self._entries.items():
+            def read() -> tuple[str, int]:
+                try:
+                    h = str(hf() or "")
+                except Exception:  # noqa: BLE001
+                    h = "unavailable"
+                try:
+                    c = int(cf() or 0)
+                except Exception:  # noqa: BLE001
+                    c = -1
+                return h, c
+            if lk is not None:
+                with lk:
+                    head, count = read()
+            else:
+                head, count = read()
             try:
                 ident = str(inst() if callable(inst) else (inst or ""))
             except Exception:  # noqa: BLE001
@@ -174,19 +193,23 @@ class LedgerRegistry:
             if h and h not in self._history.setdefault(name, []):
                 self._history[name].append(h)
         state = "consistent" if not problems else "gap"
-        epoch = len(self.chain) + 1
-        body: dict[str, Any] = {
-            "seq": epoch, "epoch": epoch, "heads": snap,
-            "state": state, "problems": problems}
-        prev_hash = str(prev["hash"]) if prev is not None else "0" * 64
-        body["prev_hash"] = prev_hash
-        body["hash"] = _sha({"prev": prev_hash, **{k: v for k, v in
-                                                    body.items()
-                                                    if k != "prev_hash"}})
-        body["digest"] = _sha({"seq": epoch, "heads": snap,
-                               "state": state, "problems": problems})[:16]
-        self.chain.append(body)
-        self.stats["anchors"] += 1
+        with self._lock:
+            epoch = len(self.chain) + 1
+            body: dict[str, Any] = {
+                "seq": len(self.chain) + 1, "epoch": epoch, "heads": snap,
+                "state": state, "problems": problems,
+                "writer": writer_tag()}
+            prev_hash = (str(self.chain[-1]["hash"])
+                         if self.chain else "0" * 64)
+            body["prev_hash"] = prev_hash
+            body["hash"] = _sha({"prev": prev_hash, **{k: v for k, v in
+                                                        body.items()
+                                                        if k != "prev_hash"}})
+            body["digest"] = _sha({"seq": body["seq"], "heads": snap,
+                                   "state": state,
+                                   "problems": problems})[:16]
+            self.chain.append(body)
+            self.stats["anchors"] += 1
         v = self.verify()
         self.last_verdict = v
         if problems:
@@ -212,7 +235,9 @@ class LedgerRegistry:
         """离线复核纪元链 + 逐纪元违规清单; digest 绑定真实快照序列。"""
         prev = "0" * 64
         problems: list[dict[str, str]] = []
-        for i, r in enumerate(self.chain):
+        with self._lock:
+            rs = [dict(x) for x in self.chain]
+        for i, r in enumerate(rs):
             if not isinstance(r, dict):
                 problems.append({"rule": "non_dict", "ledger": "",
                                  "epoch": str(i), "remedy": "重算链"})
@@ -258,7 +283,7 @@ class LedgerRegistry:
                  "heads": dict(r.get("heads") or {}),
                  "state": str(r.get("state", "")),
                  "digest": str(r.get("digest", ""))}
-                for r in self.chain if isinstance(r, dict)]
+                for r in rs if isinstance(r, dict)]
         verdict_body: dict[str, Any] = {
             "ok": ok, "state": state, "epoch": len(self.chain),
             "violations": uniq, "rows": rows, "head": prev[:16]}

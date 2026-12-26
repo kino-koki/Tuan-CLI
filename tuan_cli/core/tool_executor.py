@@ -384,7 +384,8 @@ class ToolExecutor:
                 "adjudication",
                 lambda: str(self.adjudication.verify().digest),
                 lambda: len(self.adjudication.chain),
-                instance=lambda: str(id(self.adjudication)))
+                instance=lambda: str(id(self.adjudication)),
+                lock=self.adjudication.lock)
         except Exception as exc:  # noqa: BLE001 - 闸门不可用是安全事件, 记日志
             log.error("ToolExecutor: 执行决策闸门构造失败: %s", exc)
             self._execution_gate = False
@@ -805,6 +806,14 @@ class ToolExecutor:
         on_tool_result: Optional[Callable] = None,
     ) -> None:
         """并发执行多个只读工具。"""
+        # v90: 批次前取一次跨账本计数快照, 批末做原子性归因 + 计数守恒。
+        # 证据层审计不阻断主链, 但结果留在 last_concurrency_audit 供
+        # 门禁 / 外部复核; 不传 before 时不编造守恒结论。
+        from .chain_atomicity import counts
+        gate = self._execution_gate_obj(ctx)
+        before = counts(adjudication=self.adjudication,
+                        arguments=getattr(gate, "arguments", None),
+                        ledgers=getattr(gate, "ledgers", None))
 
         def _run_one(tc: dict) -> tuple:
             fn_name = tc["function"]["name"]
@@ -905,6 +914,17 @@ class ToolExecutor:
             if self._telemetry is not None:
                 status = tool_msg.get("status", _status_of(result_text))
                 self._telemetry.record_tool_call(fn_name, elapsed, success=(status == "ok"))
+        # v90: 批次真接线 —— 并行结束后只读审计 (不改裁决、不改控制流)
+        if gate is not None and gate is not False:
+            try:
+                gate.concurrency_audit(n_calls=len(tool_calls),
+                                       before=before,
+                                       adjudication=self.adjudication)
+            except Exception as exc:  # noqa: BLE001 - 证据层异常不阻断主链
+                log.warning("ToolExecutor: 并发审计失败: %s", exc)
+        self.last_concurrency_audit = (
+            getattr(gate, "last_concurrency_audit", None)
+            if gate is not None and gate is not False else None)
 
     def _rate_overrides(self, ctx: ToolContext) -> dict[str, Any]:
         """读取 ``tools.rate_limits`` 配置 (按工具覆盖限速, 0 = 不限)。"""
