@@ -98,6 +98,12 @@ _RULES: dict[str, tuple[str, str, str]] = {
     "I19_outcome_attestation_consistent": (
         "critical", "结果卡结论与时间线 attestation 事件/随包签名三方脱节",
         "用 outcome_attestation.verify_package 离线重算, 改写卡片或事件都不接受"),
+    "I20_advice_forecast_recomputable": (
+        "critical", "结果卡建议有效性预演摘要无法离线重算 (预演被事后改写)",
+        "用 advice_forecast.forecast 对结果卡重算, 不接受随包写死的结论"),
+    "I21_channel_failure_blocks_confirmation": (
+        "critical", "ax/ocr 双通道故障 (传感器坏) 的记录里出现了 confirmed 转移",
+        "通道无信号不等于条件未满足; 先修复观测通道, 不接受空观测证实判据"),
 }
 
 
@@ -248,6 +254,30 @@ def check(pkg: dict[str, Any]) -> InvariantReport:
     verdicts["I18_command_advice_executable"] = not bad_advice
     att = verify_package(pkg)
     verdicts["I19_outcome_attestation_consistent"] = bool(att["ok"])
+
+    # I20: 建议有效性预演可离线重算
+    from .advice_forecast import forecast
+    forecasts = [_dict(_dict(x.get("evidence")).get("advice_forecast"))
+                 for x in outcomes]
+    real_fc = [(i, f) for i, f in enumerate(forecasts) if f]
+    if real_fc:
+        recomputed_fc = [forecast(outcomes[i]).digest for i, _ in real_fc]
+        declared_fc = [str(f.get("digest", "")) for _, f in real_fc]
+        verdicts["I20_advice_forecast_recomputable"] = (
+            recomputed_fc == declared_fc)
+        futile = [(i, f) for i, f in real_fc
+                  if f.get("status") == "futile"]
+        ok_futile = all(bool(f.get("remedy")) for _, f in futile)
+    else:
+        verdicts["I20_advice_forecast_recomputable"] = None
+        ok_futile = True
+    # I21: 传感器故障时不得拿空观测证实屏幕判据
+    ph = _dict(pkg.get("perception_health"))
+    verdicts["I21_channel_failure_blocks_confirmation"] = not (
+        ph.get("status") == "failure" and any(_confirmed(x) for x in cchain))
+    # futile 必须带 remedy, 并入 I20 的判定 (不新增 ID)
+    if real_fc and not ok_futile:
+        verdicts["I20_advice_forecast_recomputable"] = False
 
     # I01: satisfied 必须有链上 confirmed 转移
     any_confirmed = any(_confirmed(x) for x in cchain)

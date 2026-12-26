@@ -49,6 +49,8 @@ from typing import Any
 from . import diag
 from . import cross_ledger_invariants
 from .advice_executability import AdviceExecutability
+from .advice_forecast import forecast, report as forecast_report
+from .perception_health import PerceptionHealth
 from .contract_scope import ContractScope, criteria_digest
 from .failure_taxonomy import arbitrate, report as failure_taxonomy_report
 from .outcome_attestation import (attest, report as attestation_report,
@@ -174,6 +176,11 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
         "过期证据不会证实目标契约；行协议 observe 不带 --force 假参数"
         "（强制取屏由 observe 直调承担）",
         True, "observation_freshness"),
+    "channel_failure": (
+        "config", "修复/接入 ax_provider / ocr_provider / 帧源后重跑",
+        "ax/ocr 双通道连续无信号 (传感器故障): 单纯重取屏或重试动作"
+        "不会恢复信号, 不把'没看到条件'伪装成'任务卡住'",
+        True, "perception_health"),
     "rebind_contract": (
         "config", "重新编译或显式绑定当前目标的完成契约",
         "契约落点目标与当前目标不一致：旧目标的完成条件不得判本轮达成，"
@@ -262,6 +269,7 @@ class ExperienceLoop:
         self.preflight = CapabilityPreflight()
         self.resume_integrity = ResumeIntegrity()
         self.advice_exec = AdviceExecutability()
+        self.perception_health = PerceptionHealth()
         self.attestations: list[Attestation] = []
         self.freshness: ObservationFreshness | None = None
         self.bleed_sink: Any = None
@@ -279,6 +287,7 @@ class ExperienceLoop:
         self.effort.bus = self.effort.bus or getattr(agent, "bus", None)
         self.preflight.bus = self.preflight.bus or getattr(agent, "bus", None)
         self.resume_integrity.bus = getattr(agent, "bus", None)
+        self.perception_health.bus = getattr(agent, "bus", None)
         # v76 真接线: runtime 每次 post_action_verify 后都会调
         # effect_hooks 里的 (cmd, obs)。这样契约消费的是**真实观测**,
         # 不是另造一次 observe, 也不改命令轨迹。
@@ -449,6 +458,16 @@ class ExperienceLoop:
             if last is not None:
                 eff_obs, gated = last, True
         dv = self.drift.assess(eff_obs)
+        # v84: 观测通道健康归因 —— 消费同一份真实观测, 不另取屏。
+        # 通道静默失效时, '没看到条件' 不能被伪装成 '任务卡住'。
+        hv = self.perception_health.note(eff_obs, gated=gated)
+        if hv.status == "failure":
+            self._emit_bleed("cua_channel_failure", hv.reason)
+            self.timeline.note(kind="channel", goal="", status="failure",
+                               summary=hv.reason[:180],
+                               contract={"status": hv.status,
+                                         "digest": hv.digest,
+                                         "reason": hv.reason})
         fv_fresh = (self.freshness.assess(eff_obs, gated=gated)
                     if self.freshness is not None else None)
         stale = bool(fv_fresh and fv_fresh.stale)
@@ -580,6 +599,7 @@ class ExperienceLoop:
                  if self.freshness is not None else None)
         scope_off = (self.contract is not None
                      and self.contract.scope_mismatch)
+        hv_failure = self.perception_health.failure
         o.evidence = {
             "path": getattr(rep, "path", ""), "reason": reason,
             "compilation": (self.compilations[-1]
@@ -592,6 +612,7 @@ class ExperienceLoop:
             "effort": effort,
             "freshness": fresh,
             "preflight": self.preflight.report(),
+            "perception_health": self.perception_health.report()["last"],
             "skipped": skipped, "modes": modes,
             "commands": commands, "executed": executed, "denied": denied,
             "cancelled": cancelled,
@@ -655,6 +676,16 @@ class ExperienceLoop:
             o.status = PARTIAL
             o.confidence = "high"
             o.next_best = playbook("rebind_contract", source="contract_scope")
+        elif (hv_failure and not self.drift.suspect
+              and streak < self.stall_after
+              and (contract_state is None
+                   or not contract_state["satisfied"])):
+            # v84: 传感器故障不是任务卡住 —— 给通道级恢复动作,
+            # 不让 agent 在空观测上继续无效重试。
+            o.status = PARTIAL
+            o.confidence = "high"
+            o.next_best = playbook("channel_failure",
+                                   source="perception_health")
         elif (fresh is not None and fresh["stale"]
               and not self.drift.suspect
               and streak < self.stall_after
@@ -723,6 +754,9 @@ class ExperienceLoop:
         # 解析, 且不得带被静默吞掉的假参数。只静态校验, 不执行。
         ae = self.advice_exec.note(o.next_best)
         o.evidence["advice_executability"] = ae.to_dict()
+        # v84: 发出前自检这条建议会不会被现状吃掉 (只读预演)
+        fc = forecast(o)
+        o.evidence["advice_forecast"] = fc.to_dict()
         self.stats[o.status] = self.stats.get(o.status, 0) + 1
         if o.next_best is not None:
             self.stats["playbooks"] += 1
@@ -802,6 +836,11 @@ class ExperienceLoop:
             if isinstance(ae, dict) and ae.get("dishonest"):
                 parts.append("[建议可执行性告警] %s: %s"
                              % (ae.get("status"), ae.get("remedy")))
+            fc = o.evidence.get("advice_forecast")
+            if isinstance(fc, dict) and fc.get("status") != "viable":
+                parts.append("[建议有效性预演] %s (%s): %s"
+                             % (fc.get("status"), fc.get("blocked_by"),
+                                fc.get("remedy")))
         return " | ".join(p for p in parts if p)
 
     # ------------------------------------------------------------ 检查点 / 续跑
@@ -964,6 +1003,8 @@ class ExperienceLoop:
                 "failure_taxonomy": failure_taxonomy_report(),
                 "advice_executability": self.advice_exec.report(),
                 "outcome_attestation": attestation_report(),
+                "perception_health": self.perception_health.report(),
+                "advice_forecast": forecast_report(),
                 "contract_scope": (self.contract.scope.report()
                                    if self.contract is not None
                                    and self.contract.scope is not None

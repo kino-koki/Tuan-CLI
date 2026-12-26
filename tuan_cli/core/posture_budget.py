@@ -53,6 +53,7 @@ BLEED_WEIGHTS: dict[str, float] = {
     # v80: CUA 证据质量恶化也是安全子系统失血 (由 ExperienceLoop 通过
     # 可选 bleed_sink 注入, 例如 core.execution_gate.observe_bleed)
     "cua_stale_evidence": 2.0,
+    "cua_channel_failure": 2.5,
     "cua_capability_gap": 1.0,
 }
 

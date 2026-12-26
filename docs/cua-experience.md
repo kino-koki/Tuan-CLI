@@ -717,3 +717,69 @@ attestation 真跑 A/B + 变异探针，invariants 组新增 2 条变异），
 `tests/test_cua_v83_advice_attestation.py`，`day1_verify` 新增两项。
 CI workflow 与权威补丁无需改动。不执行命令、不改闸门；云端 final
 workflow 仍受 `workflow` scope 限制待落地。
+
+## v84 后续: 通道健康与有效性预演
+
+> 别把传感器坏了当成任务卡住；建议发出前先自检会不会被现状吃掉。
+
+### 观测通道健康 (Perception Health)
+
+`tuan_cli/tools/cua/perception_health.py` 消费 `on_effect` 里**同一份
+真实观测**，不另取屏。三个通道：
+
+| 通道 | 可用性判据 |
+|---|---|
+| `ax` | `ax_count > 0` 或有 `ax_names` |
+| `ocr` | `ocr_count > 0` 或有 `ocr_texts` |
+| `frame` | `frame_hash` 非空 |
+
+连续 `absent_after`（默认 3）轮 ax/ocr **双通道**无信号 → `failure`，
+`inconclusive=True` 明确声明"无信号不等于条件未满足"。仅 frame 缺席
+不判无信号；静帧只记 `static_frames` 辅助信号，正常静态屏不判故障。
+
+```python
+from tuan_cli.tools.cua.perception_health import PerceptionHealth
+h = PerceptionHealth()
+v = h.note(obs)
+print(v.status, v.inconclusive, h.verify())
+```
+
+主链联动：failure → `cua_channel_failure` 失血（`posture_budget` 权重
+2.5，驱动姿态降级与执行制动）、时间线 `channel` 事件、debrief
+通道级恢复动作（修复 provider，不是重取屏）、taxonomy
+`perception_channel_failure`（P=28）、`handoff` 与交接卡出口。
+
+### 建议有效性预演 (Advice Forecast)
+
+| 阻断维度 | 判定 |
+|---|---|
+| `contract_scope` mismatch 且建议非重新绑定 | `futile` |
+| `perception_health` failure 且动作是 `observe` | `futile` |
+| `viewport_drift` suspect | `conditional` |
+| `observation_freshness` stale 且动作是 `observe` | `conditional` |
+| `effort_ledger` budget_stop 且动作是 `observe` | `conditional` |
+
+```python
+from tuan_cli.tools.cua.advice_forecast import forecast
+f = forecast(outcome)
+print(f.status, f.blocked_by, f.remedy, f.digest)
+```
+
+`futile` 不替换 `next_best`，只给"先做什么"；`render_detail` 仅在
+非 viable 时追加 `[建议有效性预演]` 说明。digest 可离线重算，
+`attest()` 已纳入预演与通道状态。
+
+### 跨账本不变量扩到 21 条
+
+| ID | 约束 |
+|---|---|
+| I20 | forecast 摘要可用 `advice_forecast.forecast` 重算；futile 必带 remedy |
+| I21 | 通道故障记录里不得出现 `confirmed` 转移 |
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **25 组**（perception_health /
+advice_forecast 真跑 A/B + 变异探针，invariants 组新增 2 条变异），
+`tests/test_cua_v84_health_forecast.py`，`day1_verify` 新增两项。
+CI workflow 与权威补丁无需改动。两层都只观测/判定/建议；预演不保证
+采纳后成功；云端 final workflow 仍受 `workflow` scope 限制待落地。

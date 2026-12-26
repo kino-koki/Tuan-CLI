@@ -54,7 +54,7 @@ class T01_AdviceExecutability(unittest.TestCase):
     def test_handbook_audit_clean(self):
         r = audit_playbook(_PLAYBOOK)
         self.assertTrue(r["ok"], r["violations"])
-        self.assertEqual(r["count"], 17)
+        self.assertEqual(r["count"], 18)
         self.assertGreaterEqual(r["command_count"], 7)
         self.assertEqual(audit_playbook(_PLAYBOOK)["digest"], r["digest"])
 
@@ -151,7 +151,7 @@ class T02_Attestation(unittest.TestCase):
 
     def test_i19_and_handoff_exits(self):
         _, pkg = _multi()
-        self.assertEqual(cli.check(pkg).checks, 19)
+        self.assertEqual(cli.check(pkg).checks, 21)
         self.assertIn("结果卡签名", handoff.restore_readonly(pkg)["card"])
         q = copy.deepcopy(pkg)
         q["attestations"][-1]["digest"] = "deadbeef"

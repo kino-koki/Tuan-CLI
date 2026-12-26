@@ -43,6 +43,9 @@ TAXONOMY: tuple[tuple[str, int, str, str, str], ...] = (
      "查看 denials / block_reason, 采用安全替代或人工确认"),
     ("scope_mismatch", 25, "contract_scope", "契约落点目标与当前目标不一致",
      "重新编译或显式绑定当前目标的完成契约, 旧尺子不得判本轮达成"),
+    ("perception_channel_failure", 28, "perception_health",
+     "ax/ocr 双通道连续无信号 (传感器故障, 不等于任务卡住)",
+     "先修复/接入观测通道, 不在空观测上继续无效重试"),
     ("stale_evidence", 30, "observation_freshness", "屏幕证据已过期",
      "observe --force 强制重取屏后再判"),
     ("budget_stop", 40, "effort_ledger", "连续动作未推进任何契约条件",
@@ -97,6 +100,8 @@ def _signals(o: Any) -> dict[str, Any]:
         "contract_set": bool(cs),
         "contract_satisfied": bool(cs.get("satisfied")),
         "scope_mismatch": bool(cs.get("scope_mismatch")),
+        "channel_failure": str(_dict(e.get("perception_health"))
+                               .get("status", "")) == "failure",
         "next_source": (str(nb.get("source", "") or "") if isinstance(nb, dict)
                         else str(getattr(nb, "source", "") or "")),
         "has_next": nb is not None,
@@ -175,6 +180,14 @@ def _detect(rid: str, s: dict[str, Any]) -> tuple[bool, str, str]:
         if s["streak"] >= stall_after:
             return False, "stalled", "streak>=stall_after 时让位"
         return True, "", "scope_mismatch=True 且无更具体根因"
+    if rid == "perception_channel_failure":
+        if not s["channel_failure"]:
+            return False, "", "perception_health.status != failure"
+        if s["drift_suspect"]:
+            return False, "context_switch", "drift.suspect=True 时让位"
+        if s["streak"] >= stall_after:
+            return False, "stalled", "streak>=stall_after 时让位"
+        return True, "", "channel_failure=True 且无更具体根因"
     if rid == "stale_evidence":
         if not s["stale"]:
             return False, "", "freshness.stale=False"

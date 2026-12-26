@@ -41,7 +41,8 @@ from . import (cross_ledger_invariants, effort_ledger, playbook_memory,
 _PKG_KEYS = ("schema", "generated_t", "goal", "status", "contract",
              "compilation", "drift", "timeline", "playbook", "effort",
              "adoptions", "checkpoints", "outcomes",
-             "freshness", "capability", "attestations")
+             "freshness", "capability", "attestations",
+             "perception_health")
 SCHEMA = "tuan-cua-handoff/1"
 
 
@@ -95,6 +96,7 @@ def build(exp: Any) -> dict[str, Any]:
                                     exp.freshness.verdicts[-32:]]}
                       if exp.freshness is not None else None),
         "capability": exp.preflight.report(),
+        "perception_health": exp.perception_health.report(),
         "contract_scope": (exp.contract.scope.report()
                            if exp.contract is not None
                            and exp.contract.scope is not None else None),
@@ -206,6 +208,8 @@ def restore_readonly(pkg: dict[str, Any]) -> dict[str, Any]:
              "契约作用域: %s" % (((pkg.get("contract_scope") or {})
                                .get("status")) or "未绑定"),
              "结果卡签名: %d 条" % len(pkg.get("attestations") or []),
+             "观测通道: %s" % (((pkg.get("perception_health") or {})
+                             .get("status")) or "healthy"),
              "努力账本: %s" % ((ef.get("report") or {}).get("hint", "无记录")),
              "随包检查点: %d 个 / 采纳记录: %d 条" %
              (len(pkg.get("checkpoints") or []), len(pkg.get("adoptions") or []))]

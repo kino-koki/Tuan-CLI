@@ -13,6 +13,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 观测通道健康与建议有效性预演 (v84)
+
+**1. 观测通道健康账本** (`tuan_cli/tools/cua/perception_health.py`)
+前面每层都**默认观测通道还能用**：新鲜度管时间、漂移管界面来源、
+融合管单轮印证、`ProgressLedger` 管"没看到条件就记一次 miss"。但
+ax/ocr 通道静默失效时（provider 恒返回 [] / OCR 后端掉线 / 帧源断流），
+"根本没观测到"会被当成"条件未满足"，一路把 agent 推向 stalled /
+budget_stop / 无效重试 —— **传感器故障被伪装成任务卡住**。
+
+- `note(obs)` 消费 `on_effect` 里**同一份真实观测**（不另取屏），逐通道
+  记 ax/ocr/frame 可用性，写 sha256 链（`verify()` 离线复核 seq/prev/
+  hash/状态白名单）；连续双文本通道缺席达阈值 → `failure`，附
+  `inconclusive=True` 明确声明"无信号不等于条件未满足"。
+- 诚实边界：仅 frame 缺席时 ax/ocr 仍可用，不判无信号；静帧只记
+  `static_frames` 辅助信号，正常静态屏**不**判故障；只做可用性归因，
+  不证明通道内容正确、不修复通道。
+- 主链真接线：`on_effect` 归因 → failure 时 `_emit_bleed(
+  "cua_channel_failure")`（`posture_budget` 新增 2.5 失血权重，驱动
+  姿态降级/主链制动）+ 时间线 `channel` 事件；debrief 新增通道级
+  分支给 `channel_failure` 恢复动作（修复 provider，不是"重取屏"），
+  taxonomy 新增 `perception_channel_failure`（P=28）保证裁决一致。
+
+**2. 建议有效性预演** (`tuan_cli/tools/cua/advice_forecast.py`)
+v76 采纳闭环是**事后**回溯，v83 可执行性只管**语法**，中间空着
+"这条建议在当前证据状态下是否具备推进可能性"。真实反例：作用域
+mismatch 时给 `observe`（旧尺子没重绑，取多少次屏都不算达成）、
+通道 failure 时给 `observe`（传感器坏了，重取还是空信号）、证据
+stale 时给 `observe`（门控可能继续回退旧观测）—— 语法全合法，却
+必然无效，是"建议疲劳"的另一半来源。
+
+- `forecast(outcome)` 纯函数、离线可重算，从结果卡 `evidence` 提取
+  信号按规则表输出 `viable / conditional / futile` + `blocked_by` /
+  `reason` / `remedy`；`futile` **不偷偷替换用户看到的动作**（与 v83
+  一致），只给"先做什么"，`render_detail` 对非 viable 给可见
+  `[建议有效性预演]` 说明。
+- 覆盖：contract_scope / perception_health / viewport_drift /
+  observation_freshness / effort_ledger 五类阻断；`digest` 稳定可对
+  `outcome.to_dict()` 重算；`attest` 签名纳入 forecast 与通道状态。
+
+**跨账本不变量扩到 21 条**：I20（forecast 摘要可离线重算且 futile
+必须带 remedy）、I21（通道故障记录不得出现 confirmed 转移）。与
+I03/I04/I16 互补：那些管 suspect/stale/scope 维度，I21 管传感器
+本身坏掉这一独立维度。
+
+接线: `check_cua_experience.py` 扩到 25 组 (perception_health /
+advice_forecast 真跑 A/B + 变异探针, invariants 组新增 2 条变异并
+更新到 21 条口径, taxonomy 11 条 / 手册 18 条口径同步);
+`tests/test_cua_v84_health_forecast.py`; day1 experience 组新增两项;
+docs / 双语 README / CHANGELOG 追加 v84 条目。CI workflow 与权威
+补丁无需改动。
+
+**诚实边界**: 两层都只观测/判定/建议, 不改判定分支与闸门; 预演是
+基于已知状态维度的工程研判, 不保证采纳后一定成功; 通道账本只做
+可用性归因, 不证明内容正确; final workflow 仍受 `workflow` scope
+限制待落地。
+
 ### 新增 · CUA 建议可执行性与结果卡决策签名 (v83)
 
 **1. 恢复动作可执行性契约** (`tuan_cli/tools/cua/advice_executability.py`)

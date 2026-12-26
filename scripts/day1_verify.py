@@ -518,7 +518,9 @@ def g_experience():
                          ("taxonomy", "根因裁决 (声明式优先级/压制可复核/不隐藏分歧)"),
                          ("scope", "契约作用域 (旧目标尺子不得判本轮达成)"),
                          ("advice_executability", "建议可执行性 (行协议真解析/无假参数)"),
-                         ("attestation", "决策签名 (卡片/时间线/移交包三方对账)")):
+                         ("attestation", "决策签名 (卡片/时间线/移交包三方对账)"),
+                         ("perception_health", "通道健康 (传感器失效 != 任务卡住)"),
+                         ("advice_forecast", "有效性预演 (建议发出前自检/不改动作)")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")

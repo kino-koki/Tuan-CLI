@@ -776,3 +776,30 @@ root_cause 摘要/建议可执行性) 压成稳定 digest, 不含自由文本与
 CI workflow 与权威补丁无需改动。边界: 只校验语法可执行性, 不证明运行时
 有效; 不执行命令、不改闸门; 签名只保证结论字节一致, 不证明当时判断
 正确; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v84: 观测通道健康 + 建议有效性预演 —— 别把传感器坏了当成任务卡住, 建议发出前先自检。**
+此前每层都默认观测通道还能用: 新鲜度管时间、漂移管界面来源、融合管
+单轮印证、契约账本把"没看到条件"记一次 miss。`ax_provider`/OCR 静默
+失效时, "根本没观测到"会被当成"条件未满足", 一路推向 stalled /
+budget_stop / 无效重试。`tuan_cli/tools/cua/perception_health.py` 消费
+`on_effect` 里**同一份真实观测** (不另取屏), 逐通道记 ax/ocr/frame
+可用性并写 sha256 链 (离线 `verify()`), 连续双文本通道缺席判
+`failure` 且明写 `inconclusive=True`: 无信号不等于条件未满足。
+诚实边界: 仅 frame 缺席不判无信号; 静帧只记辅助信号, 正常静态屏不判
+故障; 只做可用性归因, 不证明内容正确、不修复通道。主链真接线:
+failure 触发 `cua_channel_failure` 失血 (`posture_budget` 新增 2.5
+权重, 驱动姿态降级/主链制动)、时间线 `channel` 事件、debrief 通道级
+分支给"修复/接入 provider"而非"重取屏"的恢复动作, taxonomy 同步
+`perception_channel_failure` (P=28)。第二个方向 `advice_forecast.py`
+补上 v76 事后采纳闭环与 v83 仅语法校验之间的空档: 作用域 mismatch /
+通道 failure / 证据 stale 时给 `observe`, 语法全合法却必然无效。
+`forecast(outcome)` 纯函数、离线可重算, 输出 `viable/conditional/
+futile` + `blocked_by` + 具体"先做什么"; **不偷偷替换用户看到的动作**,
+仅对非 viable 在 `render_detail` 给可见 `[建议有效性预演]` 说明;
+覆盖五类阻断, digest 可对 `outcome.to_dict()` 重算, `attest()` 纳入
+预演与通道状态。跨账本不变量扩到 21 条 (I20 预演可重算且 futile 必带
+remedy / I21 通道故障不得 confirmed); 由门禁新增两组真跑 A/B + 变异
+探针 (共 25 组)、新回归测试、taxonomy 11 条/手册 18 条/不变量 21 条
+口径同步、day1 新两项验证; CI workflow 与权威补丁无需改动。边界:
+两层都只观测/判定/建议; 预演是基于已知维度的工程研判, 不保证采纳后
+成功; final workflow 仍受 `workflow` scope 限制待落地。

@@ -107,6 +107,12 @@ def attest(outcome: Any, *, seq: int = 0) -> Attestation:
                        "digest": rc.get("digest")},
         "advice_executability": {"status": ae.get("status"),
                                  "digest": ae.get("digest")},
+        "advice_forecast": {"status": _dict(e.get("advice_forecast"))
+                            .get("status"),
+                            "digest": _dict(e.get("advice_forecast"))
+                            .get("digest")},
+        "perception_health": {"status": _dict(e.get("perception_health"))
+                              .get("status")},
     }
     # 不含 t / human_summary 自由文本: 签名只锁定结论字节
     return Attestation(_sha(body)[:16], int(seq), status, goal, conf,
@@ -162,5 +168,6 @@ def report() -> dict[str, Any]:
     return {"name": "outcome_attestation",
             "fields": ["status", "goal", "confidence", "next_best",
                        "counts", "contract", "root_cause",
-                       "advice_executability"],
+                       "advice_executability", "advice_forecast",
+                       "perception_health"],
             "note": "不含自由文本与时间戳; 纯函数离线可重算"}
