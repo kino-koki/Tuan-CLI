@@ -36,6 +36,11 @@ from tuan_cli.core.delegation_chain import (  # noqa: E402
 from tuan_cli.core.posture_budget import PostureBudget  # noqa: E402
 from tuan_cli.core.recovery_receipt import (  # noqa: E402
     verify_recovery, report as recovery_report)
+from tuan_cli.core.recovery_probe import (  # noqa: E402
+    RecoveryProbe, AUTOMATED_FIELDS)
+from tuan_cli.core.receipt_ledger import (  # noqa: E402
+    ReceiptLedger, attest_recovery, window_nonce, report as attestation_report)
+from tuan_cli.core.execution_gate import ExecutionGate  # noqa: E402
 from tuan_cli.core.rehearsal import RehearsalEngine  # noqa: E402
 
 
@@ -216,7 +221,7 @@ def probe_posture() -> dict[str, Any]:
     b._chain = []  # noqa: SLF001 - 复原用于恢复流程
     recover = b.recover(reason="人工复核: 审计写入恢复, 隔离后端已回升",
                   reviewer="kino-koki", now=8.0, evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
-                       "isolation_backend": "engine",
+                       "isolation_backend": "engine", "isolation_ok": True,
                        "evidence_chain_ok": True, "audit_replay_count": 0,
                        "audit_drop_count": 0, "freshness_state": "fresh",
                        "perception_health_status": "healthy",
@@ -238,7 +243,8 @@ def probe_posture() -> dict[str, Any]:
                              for x in naked.chain())
                      and naked.verify_chain()["ok"])
     full_ev = {"audit_write_ok": True, "guard_wired": True,
-               "isolation_backend": "engine"}
+               "isolation_backend": "engine", "isolation_ok": True,
+               "probe_ok": True, "evidence_chain_ok": True}
     evidenced = naked.recover(reason="逐项复核完成", reviewer="kino-koki",
                               evidence=full_ev, now=5.0)
     evidenced_ok = (evidenced == "normal"
@@ -254,6 +260,80 @@ def probe_posture() -> dict[str, Any]:
     good = verify_recovery(["audit_write_failed", "guard_unwired",
                             "isolation_degraded"], full_ev,
                            reviewer="kino-koki", reason="复核")
+    # v86: 自动证据探针 —— 调用方填 True 不能伪造真实传感器
+    from tuan_cli.core import runtime_posture as rp
+    orig = rp.audit_failures
+    rp.audit_failures = lambda: 7          # 真实审计仍在失败
+    try:
+        spoof = RecoveryProbe().collect(
+            caller_evidence={"audit_write_ok": True,
+                             "freshness_state": "fresh"})
+    finally:
+        rp.audit_failures = orig
+    spoof_rejected = (spoof.evidence["audit_write_ok"] is False
+                      and "audit_write_ok" in spoof.override_rejected
+                      and spoof.sources["audit_write_ok"].startswith(
+                          "runtime_posture.")
+                      and spoof.sources["freshness_state"]
+                      == "caller_supplied"
+                      and len(AUTOMATED_FIELDS) == 6)
+    # v86: 同一份凭证不得重放; 链可离线复核且篡改判红
+    ev = [{"kind": "audit_write_failed", "at": 1.0,
+           "weight": 3.0, "detail": ""}]
+    nonce = window_nonce(ev)
+    probe = RecoveryProbe(chain_ok=lambda: True, guard_ok=lambda: True)
+    led = ReceiptLedger()
+    caller = {"probe_ok": True, "freshness_state": "fresh",
+              "perception_health_status": "healthy",
+              "capability_status": "ready"}
+    kinds = ["audit_write_failed"]
+    a1 = attest_recovery(kinds, reviewer="kino-koki", reason="复核",
+                         probe=probe, caller_evidence=caller,
+                         nonce=nonce, ledger=led)
+    a2 = attest_recovery(kinds, reviewer="kino-koki", reason="复核",
+                         probe=probe, caller_evidence=caller,
+                         nonce=nonce, ledger=led)
+    # 新窗口 (不同 nonce) 允许新凭证, 不是永久拉黑
+    ev2 = [{"kind": "audit_write_failed", "at": 9.0,
+            "weight": 3.0, "detail": ""}]
+    a3 = attest_recovery(kinds, reviewer="kino-koki", reason="复核2",
+                         probe=probe, caller_evidence=caller,
+                         nonce=window_nonce(ev2), ledger=led)
+    chain_bad = ReceiptLedger()
+    chain_bad.chain = [dict(x) for x in led.chain]
+    chain_bad.chain[0]["receipt_digest"] = "deadbeef"
+    replay_guard = (a1.granted and not a1.replay
+                    and a2.replay and not a2.granted
+                    and a3.granted and not a3.replay
+                    and led.verify()["ok"] and led.report()["verify"]["ok"]
+                    and not chain_bad.verify()["ok"]
+                    and led.stats["granted"] == 2
+                    and led.stats["replay"] >= 1
+                    and window_nonce(ev) == nonce
+                    and attestation_report()["rules"] >= 10)
+    # v86: 主链真接线 —— ExecutionGate 的恢复用真实探针 + 凭证账本
+    g = ExecutionGate("s", workspace="")
+    wired = (g.posture.probe is not None
+             and g.posture.ledger is not None
+             and g.recovery_probe is not None
+             and g.receipt_ledger is not None)
+    fake_ev = dict(caller)
+    fake_ev.update({"audit_write_ok": True, "guard_wired": True,
+                    "evidence_chain_ok": True, "isolation_ok": True})
+    g.observe_bleed("audit_write_failed")
+    first = g.recover(reason="逐项复核", reviewer="kino-koki",
+                      evidence=fake_ev)
+    # 再来一次: nonce 变了 (新窗口空), 但探针会拒绝覆盖自动字段
+    g.observe_bleed("audit_write_failed")
+    second = g.recover(reason="再来一次", reviewer="kino-koki",
+                       evidence=fake_ev)
+    rec = [x for x in g.dossier.records() if x.kind == "recovery"]
+    gate_wired = (wired and first == "normal" and second == "normal"
+                  and len(rec) >= 2 and bool(rec[-1].payload["sources"])
+                  and g.receipt_ledger.stats["granted"] == 2
+                  and g.receipt_ledger.verify()["ok"]
+                  and g.posture.verify_chain()["ok"])
+
     rules_ok = (not miss.granted and bool(miss.missing)
                 and not unk.granted and bool(unk.unknown)
                 and good.granted and good.receipt is not None
@@ -278,6 +358,9 @@ def probe_posture() -> dict[str, Any]:
         "unverified_recovery_does_not_reach_normal": unverified_ok,
         "evidenced_recovery_reaches_normal": evidenced_ok,
         "receipt_rules_missing_unknown_granted": rules_ok,
+        "v86_probe_spoof_rejected": spoof_rejected,
+        "v86_replay_guard_and_chain": replay_guard,
+        "v86_gate_real_probe_wired": gate_wired,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

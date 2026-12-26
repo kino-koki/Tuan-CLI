@@ -44,6 +44,8 @@ from .capability_lease import LeaseAuthority, LeaseScope
 from .decision_dossier import DecisionDossier, verify_dossier
 from .delegation_chain import DelegationLedger, verify_chain
 from .posture_budget import PostureBudget
+from .receipt_ledger import ReceiptLedger
+from .recovery_probe import RecoveryProbe
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +81,15 @@ class ExecutionGate:
                  workspace: str = "") -> None:
         self.session_id = str(session_id)
         self.workspace = str(workspace)
-        self.posture = PostureBudget(clock=clock)
+        # v86: 恢复证据来自真实只读探测 + 一次性凭证消费, 不认口头声明。
+        self.receipt_ledger = ReceiptLedger()
+        self._guard_healthy = True
+        self.recovery_probe = RecoveryProbe(
+            chain_ok=lambda: self.verify(),
+            guard_ok=lambda: self._guard_healthy)
+        self.posture = PostureBudget(clock=clock,
+                                     probe=self.recovery_probe,
+                                     ledger=self.receipt_ledger)
         self.leases = LeaseAuthority(clock=clock)
         self.delegation = DelegationLedger()
         self.dossier = DecisionDossier(self.session_id, clock=clock)
@@ -125,7 +135,13 @@ class ExecutionGate:
                 evidence: dict | None = None) -> str:
         p = self.posture.recover(reason=reason, reviewer=reviewer,
                                  evidence=evidence)
-        self.dossier.append("recovery", payload={"reviewer": reviewer})
+        a = self.posture.last_attestation
+        self.dossier.append("recovery", payload={
+            "reviewer": reviewer, "posture": p,
+            "granted": bool(a.granted) if a is not None else False,
+            "replay": bool(a.replay) if a is not None else False,
+            "receipt": a.receipt_digest if a is not None else "",
+            "sources": dict(a.sources or {}) if a is not None else {}})
         return p
 
     def delegation_root(self, capabilities: tuple[str, ...]) -> str:
@@ -200,6 +216,7 @@ class ExecutionGate:
                 self.ingest_runtime_signals(ctx)
             except Exception as exc:  # noqa: BLE001 - 桥接异常不静默, 记为 guard 失血
                 log.warning("ExecutionGate: 运行姿态桥接异常: %s", exc)
+                self._guard_healthy = False
                 self.observe_bleed("guard_unwired", detail="signal bridge: " + type(exc).__name__)
             return self._before_guarded(fn_name, fn_args, ctx)
 
@@ -209,6 +226,7 @@ class ExecutionGate:
         except Exception as exc:  # noqa: BLE001 - 闸门异常一律拒绝
             log.error("ExecutionGate.before_tool(): 闸门异常, fail-closed: %s", exc)
             try:
+                self._guard_healthy = False
                 self.observe_bleed("guard_unwired", detail=type(exc).__name__)
             except Exception:  # noqa: BLE001
                 pass

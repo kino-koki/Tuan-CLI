@@ -56,7 +56,7 @@ def test_posture_bleed_brakes_execution_and_requires_explicit_recovery():
     assert g.verify()["ok"]
     assert g.recover(reason="人工复核", reviewer="kino-koki",
                evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
-                       "isolation_backend": "engine",
+                       "isolation_backend": "engine", "isolation_ok": True,
                        "evidence_chain_ok": True, "audit_replay_count": 0,
                        "audit_drop_count": 0, "freshness_state": "fresh",
                        "perception_health_status": "healthy",

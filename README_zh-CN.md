@@ -834,3 +834,40 @@ CI workflow 与权威补丁无需改动。边界: 维度来自已声明的结构
 不重新观测, `resolved` 只表示本轮声明里维度消失; 凭证只校验证据
 结构与取值, 不代替真实探测; 进程内记录; final workflow 仍受
 `workflow` scope 限制待落地。
+
+**v86: 恢复证据自动采集 + 凭证防重放 —— 不再采信自己填的"全好了", 也不再让旧凭证重放。**
+v85 把"写一句 reason"换成"填一串 True", 门槛提高了, **证据来源仍无任何
+核验**: 构造 `{"audit_write_ok": True, "guard_wired": True, ...}` 就能
+摘掉制动器。`tuan_cli/core/recovery_probe.py` 把 6 个字段改为真实只读
+传感器采集: 审计 fail/replay/drop 计数 ← `runtime_posture` (与
+`ingest_runtime_signals` 同源), `isolation_ok` ←
+`effective_isolation_backend()`, `evidence_chain_ok` / `guard_wired`
+← 注入探针; 调用方覆盖自动字段被拒并计 `override_rejected`, 无法自动
+探测的 CUA 维度可补但如实标 `caller_supplied`, 探测失败记
+`unavailable` 不伪造健康。顺带暴露 v85 一处真不一致:
+`EVIDENCE_RULES["isolation_degraded"]` 期望 `("engine","process")`,
+与 `pick_backend` 真实返回名 (如 `bwrap-hardened`) 完全对不上,
+旧路径靠调用方自己填 `"isolation_backend": "engine"` 蒙混过关;
+现改为 `("isolation_ok", True)`, 与失血判据严格对偶 (可用且非
+local/unknown 降级)。第二个方向 `tuan_cli/core/receipt_ledger.py`
+补防重放: v85 的 `verify_recovery` 是纯函数, 同一份 evidence +
+reviewer 反复调用永远 granted, 旧凭证可重放到新窗口。
+`window_nonce(events)` 把窗口压成稳定、离线可重算的指纹;
+`ReceiptLedger.consume` 对 `(digest, nonce)` 查重并写 sha256 链
+(离线 `verify()`); `attest_recovery()` 组合"自动证据 + 规则核对 +
+一次性消费"给单一出口, 如实返回
+`sources / unavailable / override_rejected / replay`。主链真接线:
+`PostureBudget(probe=..., ledger=...)` 可选注入, `ExecutionGate`
+构造真实 `RecoveryProbe(chain_ok=self.verify,
+guard_ok=self._guard_healthy)` 与 `ReceiptLedger`, 两处
+`guard_unwired` 异常路径置 `_guard_healthy=False` 作为真实 guard
+证据来源; `recover()` 记 `sources=` 摘要, 重放拒签记
+`replay_rejected_recovery`, dossier 如实带
+`granted / replay / receipt / sources`。**语义变化 (如实)**:
+调用方填 True 不再能覆盖真实传感器 —— `test_runtime_bridge` 场景里
+审计计数仍为 3 时口头复核被拒 (degraded), 归零后才放行 (normal)。
+由 `check_agent_novelty` posture 组新增 3 项真跑判定、12 项新回归
+测试、day1 新增一项验证; CI workflow 与权威补丁无需改动。边界:
+探针只观测, 不改配置/不联网/不落盘; nonce 来自调用方窗口事件;
+凭证链进程内; granted 只表示证据齐备且未重放, 不等于子系统已修好;
+final workflow 仍受 `workflow` scope 限制待落地。

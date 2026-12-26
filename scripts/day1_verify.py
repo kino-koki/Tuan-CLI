@@ -540,6 +540,14 @@ def g_experience():
                                              for k in receipt_keys),
                   ", ".join(k for k in receipt_keys
                             if posture.get(k) is not True) or "probes green")
+            v86_keys = ("v86_probe_spoof_rejected",
+                        "v86_replay_guard_and_chain",
+                        "v86_gate_real_probe_wired")
+            check("experience", "证据来源与防重放 (自动探针/一次性凭证)",
+                  bool(nd.get("ok")) and all(posture.get(k) is True
+                                             for k in v86_keys),
+                  ", ".join(k for k in v86_keys
+                            if posture.get(k) is not True) or "probes green")
         except (ValueError, AttributeError):
             check("experience", "恢复凭证 (无证据不得直达 normal)", False,
                   (nr.stdout or nr.stderr or "")[:120])

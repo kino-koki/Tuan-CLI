@@ -42,7 +42,10 @@ EVIDENCE_RULES: dict[str, tuple[str, Any]] = {
     "audit_write_failed": ("audit_write_ok", True),
     "audit_replay_detected": ("audit_replay_count", 0),
     "audit_drop_detected": ("audit_drop_count", 0),
-    "isolation_degraded": ("isolation_backend", ("engine", "process")),
+    # 与 ingest_runtime_signals 的失血判据对偶: 可用且非 local/unknown 降级。
+    # v85 手写 ("engine","process") 与 pick_backend 的真实返回名不符,
+    # 自动探针一接就暴露: 健康环境会被误判成证据不齐。
+    "isolation_degraded": ("isolation_ok", True),
     "evidence_chain_broken": ("evidence_chain_ok", True),
     "guard_unwired": ("guard_wired", True),
     "probe_timeout": ("probe_ok", True),

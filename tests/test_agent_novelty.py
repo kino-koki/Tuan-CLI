@@ -182,7 +182,7 @@ def test_posture_escalates_and_requires_explicit_recovery():
     assert b.verify_chain()["ok"]
     assert b.recover(reason="人工复核: 子系统恢复", reviewer="kino-koki",
                now=5.0, evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
-                       "isolation_backend": "engine",
+                       "isolation_backend": "engine", "isolation_ok": True,
                        "evidence_chain_ok": True, "audit_replay_count": 0,
                        "audit_drop_count": 0, "freshness_state": "fresh",
                        "perception_health_status": "healthy",

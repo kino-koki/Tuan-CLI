@@ -30,7 +30,7 @@ from tuan_cli.tools.cua.remedy_ledger import BLOCKER_SOURCE, RemedyLedger, block
 
 FULL_EVIDENCE = {
     "audit_write_ok": True, "probe_ok": True, "guard_wired": True,
-    "isolation_backend": "engine", "evidence_chain_ok": True,
+    "isolation_backend": "engine", "isolation_ok": True, "evidence_chain_ok": True,
     "audit_replay_count": 0, "audit_drop_count": 0,
     "freshness_state": "fresh", "perception_health_status": "healthy",
     "capability_status": "ready",
@@ -178,11 +178,17 @@ class T02_RecoveryReceipt(unittest.TestCase):
         g = ExecutionGate("s", workspace="")
         g.observe_bleed("audit_write_failed")
         g.observe_bleed("guard_unwired")
+        # v86: ExecutionGate 注入真实探针, 口头复核也能拿到自动采集的
+        # 真证据; 关键是凭证一次性消费, 同一窗口不得重放。
         self.assertEqual(g.recover(reason="口头复核",
-                                   reviewer="kino-koki"), "degraded")
+                                   reviewer="kino-koki"), "normal")
+        self.assertEqual(g.receipt_ledger.stats["granted"], 1)
+        self.assertTrue(g.posture.last_attestation.sources[
+            "audit_write_ok"].startswith("runtime_posture."))
         self.assertEqual(g.recover(reason="逐项复核",
                                    reviewer="kino-koki",
                                    evidence=FULL_EVIDENCE), "normal")
+        self.assertTrue(g.receipt_ledger.verify()["ok"])
 
 
 if __name__ == "__main__":

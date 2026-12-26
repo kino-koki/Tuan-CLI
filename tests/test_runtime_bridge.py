@@ -66,13 +66,23 @@ def test_escalation_to_fail_closed_and_explicit_recovery(signals):
     assert not d.allowed and d.posture == "fail_closed"
     diag = types.SimpleNamespace(**{**vars(CTX), "diagnostic": True})
     assert g.before_tool("read_file", "{}", diag).allowed
-    assert g.recover(reason="人工复核: 审计写入恢复", reviewer="kino-koki",
-               evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
-                       "isolation_backend": "engine",
-                       "evidence_chain_ok": True, "audit_replay_count": 0,
-                       "audit_drop_count": 0, "freshness_state": "fresh",
-                       "perception_health_status": "healthy",
-                       "capability_status": "ready"}) == "normal"
+    # v86: 证据由真实只读探针采集 —— 审计计数仍为 3 时, 调用方填
+    # audit_write_ok=True 也不能摘掉制动器; 真正恢复后才放行。
+    ev = {"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
+          "isolation_backend": "engine", "isolation_ok": True,
+          "evidence_chain_ok": True, "audit_replay_count": 0,
+          "audit_drop_count": 0, "freshness_state": "fresh",
+          "perception_health_status": "healthy",
+          "capability_status": "ready"}
+    assert g.recover(reason="口头复核", reviewer="kino-koki",
+                     evidence=ev) == "degraded"
+    att = g.posture.last_attestation
+    assert att.missing and att.sources["audit_write_ok"].startswith(
+        "runtime_posture.")
+    signals["fails"] = 0
+    assert g.recover(reason="逐项复核: 审计写入已恢复",
+                     reviewer="kino-koki", evidence=ev) == "normal"
+    assert g.receipt_ledger.verify()["ok"]
     # 水位不回退, 恢复后同一计数不会立刻再把姿态打回去
     assert g.before_tool("custom_probe", "{}", CTX).allowed
 

@@ -13,6 +13,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 恢复证据自动采集与凭证防重放 (v86, 安全系统强化)
+
+**1. 恢复证据自动采集探针** (`tuan_cli/core/recovery_probe.py`)
+v85 的 `verify_recovery` 只校验调用方**如实提供**的证据结构；诚实边界
+已写明"不能代替真的去探测子系统"。于是看似把"写一句 reason"换成了
+"填一串 True"，门槛提高了，**证据来源仍然没有任何核验** —— 构造
+`{"audit_write_ok": True, "guard_wired": True, ...}` 就能摘掉制动器。
+这是恢复链上最后一个可 spoof 的环节。
+
+- `AUTOMATED_FIELDS` 6 个字段改为从**真实只读传感器**采集：
+  `audit_write_ok / audit_replay_count / audit_drop_count` ←
+  `runtime_posture` 累积计数（与 `ingest_runtime_signals` 同源），
+  `isolation_ok` ← `effective_isolation_backend()`，
+  `evidence_chain_ok` ← 注入的 `chain_ok` 探针，
+  `guard_wired` ← 注入的 `guard_ok` 探针。
+- 调用方试图覆盖自动字段 → `override_rejected` 计数并丢弃；
+  无法自动探测的 CUA 维度允许调用方补，但来源如实标
+  `caller_supplied`，**不假装自动采集**；探测失败记 `unavailable`，
+  不伪造健康。输出带 digest 的 `ProbeSnapshot` 可离线重算。
+
+**顺带修掉 v85 的一处真不一致**：`EVIDENCE_RULES["isolation_degraded"]`
+手写期望 `("engine","process")`，与 `pick_backend` 的真实返回名
+（如 `bwrap-hardened`）完全对不上 —— 旧路径靠调用方自己填
+`"isolation_backend": "engine"` 蒙混过关，自动探针一接就暴露。
+现改为 `("isolation_ok", True)`，与 `ingest_runtime_signals` 的失血
+判据**严格对偶**（可用且非 local/unknown 降级）。
+
+**2. 恢复凭证防重放链** (`tuan_cli/core/receipt_ledger.py`)
+v85 的 `verify_recovery` 是纯函数，同一份 evidence + reviewer 反复
+调用永远 granted；`recover` 每次签发都清空窗口、一步回 normal ——
+**一份旧凭证可以重放**到新的失血窗口。
+
+- `window_nonce(events)` 把当前失血窗口压成稳定指纹（kind / at /
+  weight / detail，离线可重算，不是随机数）；
+- `ReceiptLedger.consume(receipt_digest, nonce, ...)` 对
+  `(digest, nonce)` 查重，重复判 replay 并拒绝；首次签发写 sha256
+  链（seq / prev_hash / hash），`verify()` 离线复核篡改/断链/乱序；
+- `attest_recovery()` 组合「自动证据 + 规则核对 + 一次性消费」给
+  恢复链单一出口，如实返回 `sources / unavailable /
+  override_rejected / replay`；无账本时保持 v85 行为（向后兼容）。
+
+**主链真接线**：`PostureBudget(probe=..., ledger=...)` 可选注入，
+`ExecutionGate` 构造时创建真实 `RecoveryProbe(chain_ok=self.verify,
+guard_ok=self._guard_healthy)` 与 `ReceiptLedger`；两处
+`guard_unwired` 异常路径把 `_guard_healthy` 置 False，作为真实
+guard 证据来源。`recover()` 改用 `attest_recovery`，链里记
+`sources=` 摘要；重放拒签记 `replay_rejected_recovery`；
+`ExecutionGate.recover` 的 dossier 记录如实带
+`granted / replay / receipt / sources`。
+
+**语义变化（如实）**：调用方填 True 不再能覆盖真实传感器。
+`test_runtime_bridge` 场景里审计计数仍为 3 时口头复核被拒
+（degraded），计数归零后才放行（normal）—— 这正是新安全语义；
+`test_cua_v85_remedy_receipt` 的 gate passthrough 同步改为
+"口头复核也能拿到自动采集的真证据，但凭证不可重放"。
+
+接线: `check_agent_novelty` 的 posture 组新增 3 项真跑判定
+（探针 spoof 拒绝 / 防重放与链 / 主链真接线）；
+`tests/test_core_v86_recovery_hardening.py`（12 项）；
+day1 experience 组新增一项；docs / 双语 README / CHANGELOG
+追加 v86 条目。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 探针只观测, 不改配置/不联网/不落盘; nonce 由调用方
+如实提供窗口事件, 本模块不自己取时钟; 凭证链是进程内账本, 不落盘、
+不跨进程; granted 只表示"证据齐备且凭证未被重放", 不等于子系统
+已修好; final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 恢复动作后果账本与姿态恢复凭证 (v85)
 
 **1. 恢复动作后果账本** (`tuan_cli/tools/cua/remedy_ledger.py`)

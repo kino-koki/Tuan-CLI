@@ -845,3 +845,63 @@ v.granted, v.receipt.digest
 无需改动。维度只来自已声明的结构化字段，`resolved` 不等于系统已
 修好；凭证只校验调用方提供的证据结构，不代替真实探测；云端
 final workflow 仍受 `workflow` scope 限制待落地。
+
+## v86 后续: 恢复证据来源与凭证防重放（安全侧）
+
+> v85 收紧的是"要不要出示证据"，v86 收紧的是"证据从哪来、能不能复用"。
+
+### 自动证据探针 (`core/recovery_probe.py`)
+
+| 字段 | 真实来源 |
+|---|---|
+| `audit_write_ok` | `runtime_posture.audit_failures` |
+| `audit_replay_count` | `runtime_posture.audit_replayed` |
+| `audit_drop_count` | `runtime_posture.audit_dropped` |
+| `isolation_ok` | `runtime_posture.effective_isolation_backend` |
+| `evidence_chain_ok` | 注入的 `chain_ok` 探针 |
+| `guard_wired` | 注入的 `guard_ok` 探针 |
+
+```python
+from tuan_cli.core.recovery_probe import RecoveryProbe
+s = RecoveryProbe(chain_ok=lambda: True, guard_ok=lambda: True).collect(
+    caller_evidence={"freshness_state": "fresh"})
+print(s.evidence, s.sources, s.override_rejected, s.unavailable)
+```
+
+调用方覆盖自动字段 → `override_rejected` 且丢弃；无法自动探测的
+维度标 `caller_supplied`；探测失败记 `unavailable`，不伪造健康。
+
+`EVIDENCE_RULES["isolation_degraded"]` 现为
+`("isolation_ok", True)`，与 `ingest_runtime_signals` 的失血判据
+严格对偶。v85 手写的 `("engine","process")` 与 `pick_backend` 的
+真实返回名不符，是被自动探针暴露出来的真不一致。
+
+### 凭证防重放 (`core/receipt_ledger.py`)
+
+```python
+from tuan_cli.core.receipt_ledger import attest_recovery, window_nonce
+a = attest_recovery(kinds, reviewer="kino-koki", reason="逐项复核",
+                    probe=probe, nonce=window_nonce(events), ledger=led)
+print(a.granted, a.replay, a.sources, a.receipt_digest)
+```
+
+`window_nonce` 是窗口事件的稳定指纹（离线可重算，不是随机数）；
+`ReceiptLedger.consume` 对 `(digest, nonce)` 查重，首次签发写
+sha256 链，`verify()` 离线复核。新窗口允许新凭证，不是永久拉黑。
+
+### 主链语义变化
+
+`ExecutionGate` 注入真实探针与账本；`recover()` 用
+`attest_recovery`，链里记 `sources=`，重放拒签记
+`replay_rejected_recovery`，dossier 带
+`granted / replay / receipt / sources`。**调用方填 True 不再能覆盖
+真实传感器**：审计计数仍失败时口头复核保持 `degraded`，真正恢复后
+才 `normal`。
+
+### 验证与边界
+
+`check_agent_novelty` posture 组新增 3 项真跑判定，
+`tests/test_core_v86_recovery_hardening.py`（12 项），
+`day1_verify` 新增一项。探针只观测、不改配置/不联网/不落盘；
+凭证链进程内；`granted` 不等于子系统已修好；云端 final workflow
+仍受 `workflow` scope 限制待落地。

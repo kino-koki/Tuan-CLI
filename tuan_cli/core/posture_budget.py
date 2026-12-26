@@ -95,7 +95,8 @@ class PostureBudget:
     """失血预算 + 姿态状态机 + 显式恢复审计链。"""
 
     def __init__(self, *, degraded_at: float = 4.0, fail_closed_at: float = 9.0,
-                 window_s: float = 600.0, clock: Any = None) -> None:
+                 window_s: float = 600.0, clock: Any = None,
+                 probe: Any = None, ledger: Any = None) -> None:
         self._degraded_at = float(degraded_at)
         self._fail_closed_at = float(fail_closed_at)
         self._window = float(window_s)
@@ -103,6 +104,10 @@ class PostureBudget:
         self._events: list[BleedEvent] = []
         self._posture = "normal"
         self._chain: list[dict[str, Any]] = []
+        # v86: 可选注入真实证据探针与防重放凭证账本; 都未注入时保持 v85 行为。
+        self.probe = probe
+        self.ledger = ledger
+        self.last_attestation: Any = None
 
     def _now(self, now: float | None = None) -> float:
         return float(now if now is not None else self._clock())
@@ -184,29 +189,41 @@ class PostureBudget:
         * 否则**只降一档** (fail_closed → degraded), 不清空事件窗口,
           链里如实记 ``unverified_recovery`` 与 missing/unknown 清单。
         """
-        from .recovery_receipt import verify_recovery
+        from .receipt_ledger import attest_recovery, window_nonce
         if not reason.strip():
             raise ValueError("recovery requires an explicit reason")
         t = self._now(now)
         kinds = [e.kind for e in self._events]
-        check = verify_recovery(kinds, evidence, reviewer=reviewer,
-                                reason=reason)
-        if check.granted and check.receipt is not None:
+        nonce = window_nonce(self._events)
+        check = attest_recovery(kinds, reviewer=reviewer, reason=reason,
+                                probe=self.probe,
+                                caller_evidence=evidence,
+                                nonce=nonce, ledger=self.ledger)
+        self.last_attestation = check
+        if check.granted:
             self._events = []
             self._posture = "normal"
+            src = ",".join(sorted(set(
+                (check.sources or {}).values())))[:80]
             self._record("recovery", "normal",
-                         "reviewer=%s reason=%s receipt=%s"
-                         % (reviewer[:60], reason[:140],
-                            check.receipt.digest), t)
+                         "reviewer=%s reason=%s receipt=%s sources=%s"
+                         % (reviewer[:60], reason[:110],
+                            check.receipt_digest, src), t)
         else:
             old = self._posture
             # 只降一档; 已经是 degraded 就原地不动, 绝不静默回 normal
             self._posture = ("degraded" if old == "fail_closed" else old)
-            detail = ("reviewer=%s reason=%s unverified: missing=%s unknown=%s"
-                      % (reviewer[:60], reason[:100],
-                         ",".join(check.missing)[:120],
-                         ",".join(check.unknown)[:80]))
-            self._record("unverified_recovery", self._posture, detail, t)
+            why = ("replay_rejected" if check.replay else "unverified")
+            detail = ("reviewer=%s reason=%s %s: missing=%s unknown=%s "
+                      "unavailable=%s overrides=%s"
+                      % (reviewer[:60], reason[:80], why,
+                         ",".join(check.missing)[:110],
+                         ",".join(check.unknown)[:60],
+                         ",".join(check.unavailable)[:60],
+                         ",".join(check.override_rejected)[:60]))
+            self._record(("%s_recovery" % why) if check.replay
+                         else "unverified_recovery",
+                         self._posture, detail, t)
         return self._posture
 
     def verify_chain(self) -> dict[str, Any]:
