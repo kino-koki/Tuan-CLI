@@ -13,6 +13,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 封条单调守卫与恢复动作账本 (v92, 安全系统强化)
+
+`tuan_cli/core/seal_sequence.py`。**实测复现的真实绕行路径**:
+`restore_gate` 把 `posture._events` / `_posture` 整体覆盖成封条值,
+`verify_seal` 只校验 digest —— 一份密码学合法但**更旧更松**的
+封条, 就能把当前 fail_closed 会话的全部失血证据抹掉、制动器一步
+回 normal, 且可无限重放。v86 凭证防重放、v91 manifest 封存都不
+覆盖**封条本身的单调性**。
+
+- `SealSequence`: 已接受封条的单调序号链 (seq/digest/created_at/
+  posture/manifest_chains/head), sha256 离线复核; 可选 `save/load`
+  原子落盘, 坏链拒绝写, 损坏文件如实 `ok=False`。
+- `guard_restore()` 纯判定三条规则: `seal_replay` (同 digest 已接受) /
+  `seal_rollback` (created_at 早于最新) / `seal_downgrade_attempt`
+  (当前姿态严于封条姿态 fail_closed>degraded>normal); 命中即拒绝,
+  **不覆盖当前姿态与失血窗口**, 可选喂回
+  `seal_monotonic_violation` 失血 (4.0)。合法延续 (normal ->
+  fail_closed) 与同等级续跑照常放行; 未知姿态按最严处理。
+- `RestoreLedger`: 每次 restore **尝试** (含被拒) 写账,
+  before/after/decision/rules/digest; `verify()` 复核链 + 决策一致性
+  (rejected 必 before==after), `digest` 绑定真实序列,
+  `verify_claim()` 防随包结论被改写。
+
+**真接线**: `ExecutionGate.restore_from_seal()` 先过守卫再决定是否
+调 v87 `restore_gate`; 拒绝时写 deny decision + 失血 + 账本,
+`posture._events` / `_posture` 一个字节都不动; 放行时
+`seal_seq.accept()` -> restore -> 账本 accepted。
+`resume_from_seal()` 联动: 封条未接受时 `epoch_anchor=None`、
+不新增纪元、`ok=False`, 避免"restore 被拦、锚定却生效" (接线时
+抓出的第二个真实点)。新增失血种类 `seal_monotonic_violation` (4.0)。
+
+接线: `check_execution_gate.py` 新增 `v92_seal_monotonic` 真跑组
++ `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
+3 项; `tests/test_core_v92_seal_monotonic.py` (12 项);
+`day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
+双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 默认进程内账本不自动落盘; 落盘文件只做链内自洽复核,
+**不带 MAC/签名**, 不防持写权限者替换整个文件; 判定只看声明的姿态/
+序号/摘要, 不证明封条内容真实、不替代 v86 逐项真实证据; 跨进程单调
+需显式 save/load; final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 封条全账本清单与封条驱动首纪元锚 (v91, 安全系统强化)
 
 **真实缺口**: v87 `session_seal.py` 文档写"四条链链头", 实际只封

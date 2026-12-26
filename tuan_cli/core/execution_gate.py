@@ -49,6 +49,7 @@ from .recovery_probe import RecoveryProbe
 from .clock_guard import ClockGuard
 from .argument_binding import ArgumentBinder, canonical_args
 from .ledger_registry import LedgerRegistry
+from .seal_sequence import RestoreLedger, SealSequence, guard_restore
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +118,9 @@ class ExecutionGate:
         self.arguments = ArgumentBinder()
         self.ledgers = LedgerRegistry()
         self.last_concurrency_audit: dict[str, Any] | None = None
+        # v92: 封条单调守卫 + 恢复动作账本 (合法封条不该是洗白券)
+        self.seal_seq = SealSequence()
+        self.restore_ledger = RestoreLedger()
         self._register_ledgers()
 
     def _register_ledgers(self) -> None:
@@ -174,7 +178,7 @@ class ExecutionGate:
         check = verify_seal(data)
         restored = self.restore_from_seal(data)
         anchor: dict[str, Any] | None = None
-        if check.ok and check.version == 2:
+        if check.ok and check.version == 2 and not restored.get("blocked"):
             man = data.get("ledger_manifest") if isinstance(data, dict) else None
             if self.ledgers.chain == []:
                 anchor = self.ledgers.anchor(from_manifest=man,
@@ -187,8 +191,11 @@ class ExecutionGate:
         return {"seal_check": check.to_dict(),
                 "epoch_anchor": anchor,
                 "restored": restored,
-                "ok": bool(check.ok and restored.get("ok")),
-                "note": "首纪元由封条清单锚定; 新账本如实标 rebuilt_empty"}
+                "ok": bool(check.ok and restored.get("ok")
+                          and not restored.get("blocked")),
+                "note": ("首纪元由封条清单锚定; 新账本如实标 rebuilt_empty"
+                         if not restored.get("blocked") else
+                         "封条被单调守卫拒绝, 不锚定、不延续姿态")}
 
     def anchor_ledgers(self) -> dict[str, Any]:
         """v89: 跨链纪元对账; v91: 由注册表自身接回制动器 (不双重失血)。"""
@@ -492,9 +499,54 @@ class ExecutionGate:
         return seal_gate(self, path=path, created_at=created_at)
 
     def restore_from_seal(self, data: Any) -> dict[str, Any]:
-        """按封条延续姿态; 损坏封条记 seal_corrupt 失血。"""
+        """按封条延续姿态; v92: 先过封条单调守卫, 拒绝则不覆盖姿态。
+
+        v87 ``restore_gate`` 会把 ``posture._events`` / ``_posture``
+        整体覆盖成封条值; 一份合法但**更旧更松**的封条足以把当前
+        fail_closed 洗白成 normal, 且可无限重放 (实测复现)。守卫在
+        restore **之前**判定, 命中 ``seal_replay`` / ``seal_rollback`` /
+        ``seal_downgrade_attempt`` 即拒绝并记失血 + deny decision,
+        当前姿态与失血窗口**原封不动**。
+        """
         from .session_seal import restore_gate
-        return restore_gate(data, self)
+        cur = str(self.posture.posture)
+        v = guard_restore(data, current_posture=cur,
+                          sequence=self.seal_seq,
+                          bleed_sink=self.observe_bleed)
+        if not v["seal_ok"]:
+            # 损坏封条仍走 v87 的 seal_corrupt 路径
+            r = restore_gate(data, self)
+            self.restore_ledger.note(
+                seal_digest=v["digest"], before=cur,
+                after=str(self.posture.posture), decision="rejected",
+                rules=v["rules"], session_id=getattr(self, "session_id", ""))
+            return {**r, "monotonic": v,
+                    "restore_ledger": self.restore_ledger.verify()}
+        if not v["allowed"]:
+            self._record("decision", "restore_from_seal", {
+                "allowed": False,
+                "reason": "seal monotonic guard: "
+                + ",".join(v["rules"])[:100], "posture": cur})
+            self.restore_ledger.note(
+                seal_digest=v["digest"], before=cur, after=cur,
+                decision="rejected", rules=v["rules"],
+                session_id=getattr(self, "session_id", ""))
+            return {"restored": False, "ok": False, "blocked": True,
+                    "posture": cur, "rules": list(v["rules"]),
+                    "remedies": list(v["remedies"]),
+                    "monotonic": v,
+                    "restore_ledger": self.restore_ledger.verify(),
+                    "note": "旧/重放/更松封条不放行; 不覆盖当前姿态, "
+                            "失血已登记且尝试已留痕"}
+        self.seal_seq.accept(data)
+        r = restore_gate(data, self)
+        self.restore_ledger.note(
+            seal_digest=v["digest"], before=cur,
+            after=str(self.posture.posture), decision="accepted",
+            rules=(), session_id=getattr(self, "session_id", ""))
+        return {**r, "blocked": False, "monotonic": v,
+                "restore_ledger": self.restore_ledger.verify(),
+                "seal_sequence": self.seal_seq.verify()}
 
     def concurrency_audit(self, *, n_calls: int = 0,
                           before: Any = None,

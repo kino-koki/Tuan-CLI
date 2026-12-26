@@ -577,6 +577,73 @@ def probe_posture() -> dict[str, Any]:
         and _ge.ledgers.stats["bleeds"] == 1
         and _re["ok"])
 
+    # v92: 封条单调守卫 / 恢复动作账本 / 旧封条洗白拦截
+    import copy as _c92
+    from tuan_cli.core.seal_sequence import (  # noqa: E402
+        RestoreLedger as _RL92, SealSequence as _SS92,
+        guard_restore as _gr92, posture_rank as _pr92,
+        report as _seq_report92)
+
+    _old92 = seal_gate(ExecutionGate("v92-old", workspace=""),
+                       created_at=100.0)["seal"]
+    _strict_src = ExecutionGate("v92-strict", workspace="")
+    for _k in ("audit_write_failed", "guard_unwired",
+               "isolation_degraded", "evidence_chain_broken"):
+        _strict_src.observe_bleed(_k)
+    _strict92 = seal_gate(_strict_src, created_at=200.0)["seal"]
+    _sq = _SS92()
+    _v_legit = _gr92(_strict92, current_posture="normal", sequence=_sq)
+    _sq.accept(_strict92)
+    _v_rep = _gr92(_strict92, current_posture="normal", sequence=_sq)
+    _v_down = _gr92(_old92, current_posture="fail_closed", sequence=_sq)
+    v92_guard = (
+        _seq_report92()["name"] == "seal_sequence"
+        and _v_legit["allowed"]
+        and _v_rep["rules"] == ("seal_replay",)
+        and "seal_downgrade_attempt" in _v_down["rules"]
+        and not _v_down["allowed"]
+        and _pr92("fail_closed") > _pr92("degraded") > _pr92("normal")
+        and _sq.verify()["ok"])
+    _older92 = _c92.deepcopy(_strict92)
+    _older92["created_at"] = 150.0
+    import hashlib as _hl92
+    import json as _js92
+    _canon92 = lambda o: _js92.dumps(  # noqa: E731
+        o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    _older92["digest"] = _hl92.sha256(_canon92(
+        {k: v for k, v in _older92.items() if k != "digest"}
+    ).encode()).hexdigest()
+    _v_roll = _gr92(_older92, current_posture="normal", sequence=_sq)
+    _q92 = _c92.deepcopy(_sq.chain)
+    _q92[0]["posture"] = "normal"
+    _sq2 = _SS92(); _sq2.chain = _q92
+    v92_sequence = (
+        "seal_rollback" in _v_roll["rules"]
+        and not _sq2.verify()["ok"]
+        and not _sq2.save("/dev/null/nope")["ok"])
+    _led92 = _RL92()
+    _led92.note(seal_digest="a", before="normal", after="fail_closed",
+                decision="accepted")
+    _led92.note(seal_digest="b", before="fail_closed",
+                after="fail_closed", decision="rejected",
+                rules=("seal_replay",))
+    _lv = _led92.verify()
+    _bad_claim = dict(_lv); _bad_claim["digest"] = "deadbeef"
+    v92_ledger = (_lv["ok"] and _led92.verify_claim(_lv)["ok"]
+                  and not _led92.verify_claim(_bad_claim)["ok"])
+    # 真主链: fail_closed + 旧 normal 封条 -> 被拦且姿态不动
+    _cur92 = ExecutionGate("v92-cur", workspace="")
+    for _k in ("audit_write_failed", "guard_unwired",
+               "isolation_degraded", "evidence_chain_broken"):
+        _cur92.observe_bleed(_k)
+    _r92 = _cur92.restore_from_seal(_old92)
+    v92_wash_blocked = (
+        _r92["blocked"] and not _r92["restored"]
+        and _cur92.posture.posture == "fail_closed"
+        and len(_cur92.posture._events) >= 5  # noqa: SLF001
+        and _cur92.restore_ledger.verify()["ok"]
+        and _cur92.seal_seq.verify()["entries"] == 0)
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -607,6 +674,9 @@ def probe_posture() -> dict[str, Any]:
         "v91_manifest_audit": v91_audit,
         "v91_first_epoch_and_enforce_order": (v91_first_epoch
                                                and v91_enforce_order),
+        "v92_seal_monotonic_guard": v92_guard,
+        "v92_sequence_and_ledger": v92_sequence and v92_ledger,
+        "v92_old_seal_wash_blocked": v92_wash_blocked,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

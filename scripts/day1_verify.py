@@ -525,6 +525,22 @@ def g_execgate():
               and bool(v91.get("cross_session_gap_recorded"))
               and bool(v91.get("plain_anchor_unchanged")),
               "probes green")
+        v92 = d.get("v92_seal_monotonic", {})
+        check("execgate", "封条单调守卫 (旧封条洗白真被拦下)",
+              bool(v92.get("main_chain_wired"))
+              and bool(v92.get("old_seal_downgrade_brakes_dispatch"))
+              and bool(v92.get("legit_continuation_allowed"))
+              and bool(v92.get("replay_rollback_downgrade_red"))
+              and bool(v92.get("resume_blocked_no_anchor")),
+              ", ".join(x for x, ok in v92.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "恢复动作账本与单调链离线复核",
+              bool(v92.get("restore_ledger_and_claim"))
+              and bool(v92.get("guard_four_way_and_rank"))
+              and bool(v92.get("sequence_chain_tamper_red"))
+              and bool(v92.get("atomic_disk_and_corrupt_load"))
+              and bool(v92.get("ledger_decision_invariants")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

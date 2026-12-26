@@ -528,3 +528,90 @@ a["cross_session"], a["violations"]
 `session_continuity_gap` 是**如实登记**而不是"已恢复证据"的声明，
 恢复仍需 v86 逐项真实证据；累计 `verify()` 会持续判红首纪元的历史
 违规，这是诚实口径而非回归。CI workflow 与权威补丁无需改动。
+
+## v92 后续: 封条单调守卫与恢复动作账本 (`core/seal_sequence.py`)
+
+> 合法封条不该是一张免费的洗白券。
+
+### 真实缺口（实测复现，不是假想）
+
+v91 把 v87 封条与 v89 注册表接起来后，仍留着一条**合法的绕行路径**：
+
+```python
+old = seal_gate(normal_gate)["seal"]      # 上次会话一切正常
+# 本会话已因 4 次真实失血到达 fail_closed
+gate.restore_from_seal(old)               # v87 原样覆盖 _posture/_events
+gate.before_tool("probe", ...)            # -> gate allow
+```
+
+`restore_gate` 把 `posture._events` / `_posture` **整体覆盖**成封条值，
+`verify_seal` 又只校验 digest —— 一份密码学上完全合法、只是**更旧更松**
+的封条，就能把当前会话的全部失血证据抹掉、制动器一步回到 normal，且
+同一封条可无限重放。v86 `receipt_ledger` 防的是"恢复凭证重放"，v91
+manifest 防的是"新账本没落地证据"，都不覆盖**封条本身的单调性**。
+
+### 1. `SealSequence` + `guard_restore()`
+
+```python
+from tuan_cli.core.seal_sequence import SealSequence, guard_restore
+seq = SealSequence()
+v = guard_restore(seal, current_posture="fail_closed", sequence=seq)
+v["allowed"], v["rules"], v["remedies"]
+seq.accept(seal)     # 由调用方在放行后显式执行
+```
+
+`SealSequence` 是已接受封条的单调序号链（`seq` / `digest` / `created_at`
+/ `posture` / `manifest_chains` / `head`），sha256 可离线复核；可选
+`save(path)` / `load(path)` 原子落盘，读时复核链，损坏如实返回
+`ok=False`，**链不自洽时拒绝写**，不把坏链包装成完整文件。
+
+`guard_restore()` 是纯判定（除可选失血回调外无副作用），三条可证伪规则：
+
+| 规则 | 含义 |
+|---|---|
+| `seal_replay` | 同一 digest 已接受过，拒绝重复 restore |
+| `seal_rollback` | created_at 早于最新已接受封条，不得用旧封条回滚 |
+| `seal_downgrade_attempt` | 当前姿态**严于**封条姿态（fail_closed > degraded > normal），旧封条不得洗白制动器 |
+
+命中任一即拒绝，**不覆盖当前姿态与失血窗口**；可选 `bleed_sink` 喂回
+`seal_monotonic_violation` 失血（4.0）。合法场景（当前 normal、封条
+degraded/fail_closed 的 v87 延续；或同等级重启续跑）照常放行。
+`posture_rank()` 未知取值按最严处理，不给未知取值留降级空间。
+
+### 2. `RestoreLedger`
+
+每次 restore **尝试**（含被拒的）都写账：`before` / `after` 姿态、
+`decision`、`rules`、封条 digest。`verify()` 离线复核链 + 决策一致性
+（accepted 不得带规则、rejected 必带规则且 **before == after**），
+`digest` 绑定真实记录序列，`verify_claim()` 防随包结论被改写。
+被拦下来的洗白尝试也有证据，不是"悄悄拒绝就算了"。
+
+### 真接线
+
+`ExecutionGate` 构造时持有 `seal_seq` / `restore_ledger`；
+`restore_from_seal()` 现在**先过守卫再决定是否调 v87 `restore_gate`**：
+- `verify_seal` 失败 → 仍走原有 `seal_corrupt` 路径，如实记 rejected；
+- 守卫拒绝 → 写 deny decision + 失血 + 账本，返回 `blocked=True`，
+  `posture._events` / `_posture` **一个字节都不动**；
+- 放行 → `seal_seq.accept()` → `restore_gate()` → 账本记 accepted。
+
+`resume_from_seal()`（v91 组合路径）联动：封条未接受时
+`epoch_anchor=None`、不新增纪元、`ok=False` —— 不锚定旧封条的首纪元，
+避免"restore 被拦、锚定却生效"的部分生效状态。这是接线时抓出的
+第二个真实点。
+
+门禁 `v92_seal_monotonic` 真跑：当前 fail_closed + 旧 normal 封条 →
+被拦、`registry.dispatch` 真的不被调用、原失血窗口仍在；合法延续
+（normal → fail_closed）放行；同封条重放 / created_at 回退 / 再拿
+normal 封条洗白全部判红；纯函数四分类、单调链篡改、原子落盘与
+损坏文件拒载、账本决策不变量、`verify_claim` 篡改、v91 组合路径
+被拦不锚定，逐项断言。
+
+### 边界
+
+默认进程内账本，不自动落盘、不后台线程；落盘文件只做链内自洽复核，
+**不带 MAC/签名**，不防持写权限者替换整个文件；判定只看声明的姿态/
+序号/摘要，不证明封条内容真实、不替代 v86 的逐项真实证据；跨进程
+单调性需调用方显式 `save` / `load`，模块不替用户决定路径。与 v86 凭证
+防重放、v87 终态封存、v91 manifest 首纪元锚互补，不互相替代。
+CI workflow 与权威补丁无需改动。

@@ -92,6 +92,12 @@ def probe_wiring() -> dict[str, Any]:
                      or "ledger_manifest" in _read("docs/execution-gate.md")),
         "v91_changelog": "v91" in _read("CHANGELOG.md"),
         "v91_day1": "封条全账本清单" in _read("scripts/day1_verify.py"),
+        "v92_modules": (ROOT / "tuan_cli/core/seal_sequence.py").is_file(),
+        "v92_tests": (ROOT / "tests/test_core_v92_seal_monotonic.py").is_file(),
+        "v92_docs": ("封条单调守卫" in _read("docs/execution-gate.md")
+                     or "seal_sequence" in _read("docs/execution-gate.md")),
+        "v92_changelog": "v92" in _read("CHANGELOG.md"),
+        "v92_day1": "封条单调守卫" in _read("scripts/day1_verify.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -992,6 +998,220 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
                        epoch_ok, skipped, plain_ok))}
 
 
+def probe_v92_seal_monotonic() -> dict[str, Any]:
+    """v92: 封条单调守卫 + 恢复动作账本, 真跑洗白拦截 A/B。
+
+    核心真缺口 (实测复现): 一份密码学合法但**更旧更松**的封条,
+    经 v87 restore_gate 覆盖 _posture/_events 后, 能把当前
+    fail_closed 直接洗白成 normal, 且可无限重放。
+    """
+    import copy
+    import hashlib
+    import json
+    import os
+    import tempfile
+    import types
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.posture_budget import BLEED_WEIGHTS
+    from tuan_cli.core.seal_sequence import (RestoreLedger, SealSequence,
+                                             guard_restore, posture_rank,
+                                             report as seq_report)
+    from tuan_cli.core.session_seal import seal_gate, verify_seal
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return types.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def build(n: int = 4) -> tuple:
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=reg, messages=msgs)
+        ctx = types.SimpleNamespace(session_id="s-v92", workspace="",
+                                    diagnostic=False)
+        ex.execute_batch([{"id": "t%d" % i, "function": {
+            "name": "probe", "arguments": "{}"}} for i in range(n)], ctx)
+        return ex, ctx, reg, msgs
+
+    def rehash(s: dict[str, Any]) -> dict[str, Any]:
+        canon = json.dumps({k: v for k, v in s.items() if k != "digest"},
+                           ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"))
+        s["digest"] = hashlib.sha256(canon.encode("utf-8")).hexdigest()
+        return s
+
+    _ex, _ctx, _reg, _msgs = build()
+    normal_seal = seal_gate(_ex._execution_gate,  # noqa: SLF001
+                           created_at=100.0)["seal"]
+    # 一份更严、更新的封条 (v87 的合法用途: 延续上次终态)
+    strict_gate = ExecutionGate("strict", workspace="")
+    for k in ("audit_write_failed", "guard_unwired",
+              "isolation_degraded", "evidence_chain_broken"):
+        strict_gate.observe_bleed(k)
+    strict_seal = seal_gate(strict_gate, created_at=200.0)["seal"]
+    wired = (normal_seal["posture"] == "normal"
+             and strict_seal["posture"] == "fail_closed"
+             and verify_seal(normal_seal).ok and verify_seal(strict_seal).ok
+             and seq_report()["name"] == "seal_sequence"
+             and "seal_monotonic_violation" in BLEED_WEIGHTS)
+
+    # 真主链 A: 当前 fail_closed + 旧 normal 封条 -> 洗白被拦, dispatch 真被拒
+    ex2, ctx2, reg2, msgs2 = build()
+    g2 = ex2._execution_gate  # noqa: SLF001
+    for k in ("audit_write_failed", "guard_unwired",
+              "isolation_degraded", "evidence_chain_broken"):
+        g2.observe_bleed(k)
+    before_calls = len(reg2.calls)
+    r = g2.restore_from_seal(normal_seal)
+    bleeds = [x.payload.get("kind") for x in g2.dossier.records()
+              if x.kind == "posture_change"]
+    ex2.execute_batch([{"id": "x1", "function": {
+        "name": "probe", "arguments": "{}"}}], ctx2)
+    wash_blocked = (
+        r["blocked"] and not r["restored"]
+        and "seal_downgrade_attempt" in r["rules"]
+        and g2.posture.posture == "fail_closed"
+        and len(g2.posture._events) >= 5  # 原失血窗口原封不动
+        and "seal_monotonic_violation" in bleeds
+        and "执行决策闸门拦截" in str(msgs2[-1]["content"])
+        and len(reg2.calls) == before_calls)
+    ledger_ok = (
+        g2.restore_ledger.verify()["ok"]
+        and g2.restore_ledger.stats["attempts"] == 1
+        and g2.restore_ledger.stats["rejected"] == 1
+        and g2.seal_seq.verify()["entries"] == 0
+        and g2.restore_ledger.verify_claim(
+            g2.restore_ledger.verify())["ok"])
+    bad_claim = dict(g2.restore_ledger.verify())
+    bad_claim["digest"] = "deadbeef"
+    claim_tamper = not g2.restore_ledger.verify_claim(bad_claim)["ok"]
+
+    # 真主链 B: 合法延续 (normal -> fail_closed) 放行, 随后重放被拒
+    fresh = ExecutionGate("fresh", workspace="")
+    ok1 = fresh.restore_from_seal(strict_seal)
+    legit_ok = (
+        ok1["restored"] and not ok1["blocked"]
+        and fresh.posture.posture == "fail_closed"
+        and fresh.seal_seq.verify()["entries"] == 1
+        and fresh.restore_ledger.stats["accepted"] == 1)
+    rep = fresh.restore_from_seal(strict_seal)
+    replay_red = (rep["blocked"]
+                  and "seal_replay" in rep["rules"]
+                  and fresh.posture.posture == "fail_closed"
+                  and fresh.restore_ledger.verify()["ok"])
+    # 回滚: 已接受 created_at=200, 拿合法的 150 封条
+    older = rehash(copy.deepcopy(strict_seal))
+    older["created_at"] = 150.0
+    older = rehash(older)
+    roll = fresh.restore_from_seal(older)
+    rollback_red = (roll["blocked"]
+                    and "seal_rollback" in roll["rules"]
+                    and verify_seal(older).ok
+                    and fresh.seal_seq.verify()["entries"] == 1)
+    # 更严封条被当前 normal 接受后, 当前变严; 此时旧 normal 封条再来 -> 洗白
+    down2 = fresh.restore_from_seal(normal_seal)
+    downgrade_red = (down2["blocked"]
+                     and "seal_downgrade_attempt" in down2["rules"])
+
+    # 纯函数四分类 + 单调链
+    seq = SealSequence()
+    v_legit = guard_restore(strict_seal, current_posture="normal",
+                            sequence=seq)
+    seq.accept(strict_seal)
+    v_replay = guard_restore(strict_seal, current_posture="normal",
+                             sequence=seq)
+    v_roll = guard_restore(older, current_posture="normal",
+                           sequence=seq)
+    v_down = guard_restore(normal_seal, current_posture="fail_closed",
+                           sequence=seq)
+    seen_bleeds: list[str] = []
+    v_bleed = guard_restore(normal_seal, current_posture="fail_closed",
+                            sequence=seq,
+                            bleed_sink=lambda k, **kw: seen_bleeds.append(k))
+    pure_ok = (
+        v_legit["allowed"] and v_replay["rules"] == ("seal_replay",)
+        and "seal_rollback" in v_roll["rules"]
+        and "seal_downgrade_attempt" in v_down["rules"]
+        and not v_bleed["allowed"]
+        and seen_bleeds == ["seal_monotonic_violation"]
+        and posture_rank("fail_closed") > posture_rank("degraded")
+        > posture_rank("normal")
+        and posture_rank("unknown") == 2
+        and seq.verify()["ok"])
+    q = copy.deepcopy(seq.chain)
+    q[0]["posture"] = "normal"
+    seq2 = SealSequence(); seq2.chain = q
+    seq_tamper = not seq2.verify()["ok"]
+    bad_seq_save = (not seq2.save("/dev/null/nope")["ok"])
+
+    # 显式落盘: 原子写 + 载入复核 + 篡改文件拒载
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "seal-seq.json")
+        saved = seq.save(path)
+        loaded = SealSequence().load(path)
+        tampered = json.load(open(path, encoding="utf-8"))
+        tampered["chain"][0]["created_at"] = 999
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(tampered, fh, ensure_ascii=False, sort_keys=True)
+        corrupt = SealSequence().load(path)
+    disk_ok = (saved["ok"] and loaded["ok"]
+               and loaded["entries"] == 1
+               and not corrupt["ok"]
+               and "not verifiable" in corrupt.get("reason", ""))
+
+    # RestoreLedger 决策一致性 A/B (纯函数)
+    led = RestoreLedger()
+    led.note(seal_digest="a", before="normal", after="fail_closed",
+             decision="accepted")
+    led.note(seal_digest="b", before="fail_closed",
+             after="fail_closed", decision="rejected",
+             rules=("seal_replay",))
+    lv = led.verify()
+    bad_row = [dict(x) for x in led.chain]
+    bad_row[1]["after"] = "normal"
+    led2 = RestoreLedger(); led2.chain = bad_row
+    ledger_invariants = (lv["ok"] and lv["entries"] == 2
+                         and not led2.verify()["ok"]
+                         and bad_seq_save)
+
+    # v91 组合路径: resume_from_seal 被拦时绝不锚定
+    ex3, ctx3, reg3, msgs3 = build()
+    g3 = ex3._execution_gate  # noqa: SLF001
+    for k in ("audit_write_failed", "guard_unwired",
+              "isolation_degraded", "evidence_chain_broken"):
+        g3.observe_bleed(k)
+    epochs_before = len(g3.ledgers.chain)
+    rr = g3.resume_from_seal(normal_seal)
+    combination = (
+        not rr["ok"] and rr["restored"]["blocked"]
+        and rr["epoch_anchor"] is None
+        and g3.posture.posture == "fail_closed"
+        and len(g3.ledgers.chain) == epochs_before)  # 不锚定新纪元
+
+    return {"main_chain_wired": wired,
+            "old_seal_downgrade_brakes_dispatch": wash_blocked,
+            "restore_ledger_and_claim": ledger_ok and claim_tamper,
+            "legit_continuation_allowed": legit_ok,
+            "replay_rollback_downgrade_red": (replay_red and rollback_red
+                                              and downgrade_red),
+            "guard_four_way_and_rank": pure_ok,
+            "sequence_chain_tamper_red": seq_tamper,
+            "atomic_disk_and_corrupt_load": disk_ok,
+            "ledger_decision_invariants": ledger_invariants,
+            "resume_blocked_no_anchor": combination,
+            "ok": all((wired, wash_blocked, ledger_ok, claim_tamper,
+                       legit_ok, replay_red, rollback_red, downgrade_red,
+                       pure_ok, seq_tamper, disk_ok, ledger_invariants,
+                       combination))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -1003,7 +1223,8 @@ def main(argv: list[str] | None = None) -> int:
          "v88_clock_stages": probe_v88_clock_and_stages(),
          "v89_binding_epochs": probe_v89_binding_and_epochs(),
          "v90_concurrency": probe_v90_concurrency(),
-         "v91_seal_manifest": probe_v91_seal_manifest()}
+         "v91_seal_manifest": probe_v91_seal_manifest(),
+         "v92_seal_monotonic": probe_v92_seal_monotonic()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

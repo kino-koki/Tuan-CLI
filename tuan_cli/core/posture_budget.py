@@ -65,6 +65,8 @@ BLEED_WEIGHTS: dict[str, float] = {
     # v89: 裁决-实参漂移 (内容层) / 账本被静默换新实例 (结构层)
     "argument_drift": 4.0,
     "ledger_reset": 4.0,
+    # v92: 封条重放 / 回滚 / 拿旧松封条洗白当前制动器
+    "seal_monotonic_violation": 4.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")
