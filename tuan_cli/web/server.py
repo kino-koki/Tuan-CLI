@@ -1698,6 +1698,21 @@ class _WebHandler(BaseHTTPRequestHandler):
         # 发生过」, 且票据无法跨命令/跨会话复用。
         ticket = str(body.get("approval_ticket") or "")
         verdict = analyze_command(command)
+        # 统一执行加固 (与 CLI 主路径 / freehand 共用 web_gate): Web 工作区
+        # shell 不是「规则引擎 + 人工审批」就能豁免的侧门。审批票据只证明
+        # 用户点过确认, 不替代 deny 型判定与 OS 级边界; 异常一律 fail-closed。
+        try:
+            from ..core.execution_hardening import web_gate
+            g = web_gate(command, getattr(self._owner, "workspace", "") or "")
+            if g:
+                self._json(200, {"ok": False, "needs_approval": False,
+                                 "error": "%s: %s" % g, "command": command,
+                                 "verdict": verdict})
+                return
+        except Exception as exc:  # noqa: BLE001
+            self._json(200, {"ok": False,
+                             "error": "UH-002: 安全加固不可用, fail-closed %s" % type(exc).__name__})
+            return
         # v0.4: 多维风险向量 + 执行域决策 (审批弹窗可见"危险在哪一类/要不要沙箱")
         try:
             from .ext.risk_vector import assess as _risk_assess
