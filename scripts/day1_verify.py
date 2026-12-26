@@ -479,6 +479,22 @@ def g_execgate():
               and bool(v88.get("stage_gap_red"))
               and bool(v88.get("gap_brakes_real_dispatch")),
               "probes green")
+        v89 = d.get("v89_binding_epochs", {})
+        check("execgate", "裁决-实参绑定 (漂移真拦下 dispatch)",
+              bool(v89.get("main_chain_wired"))
+              and bool(v89.get("clean_binding_and_epochs"))
+              and bool(v89.get("semantic_normalization"))
+              and bool(v89.get("unit_clean_and_claim"))
+              and bool(v89.get("unit_drift_and_unbound"))
+              and bool(v89.get("real_drift_brakes_dispatch")),
+              ", ".join(x for x, ok in v89.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "账本注册表 / 跨链纪元锚 (静默换链判红)",
+              bool(v89.get("unit_chain_tamper_red"))
+              and bool(v89.get("unknown_ledger_brakes"))
+              and bool(v89.get("silent_ledger_swap_red"))
+              and bool(v89.get("epoch_gap_and_tamper")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

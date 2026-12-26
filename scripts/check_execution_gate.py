@@ -74,6 +74,13 @@ def probe_wiring() -> dict[str, Any]:
                      and "多级闸门裁决账" in _read("docs/execution-gate.md")),
         "v88_changelog": "v88" in _read("CHANGELOG.md"),
         "v88_day1": "时钟异常守卫" in _read("scripts/day1_verify.py"),
+        "v89_modules": all((ROOT / "tuan_cli/core" / n).is_file() for n in (
+            "argument_binding.py", "ledger_registry.py")),
+        "v89_tests": (ROOT / "tests/test_core_v89_binding_epochs.py").is_file(),
+        "v89_docs": ("裁决—实参绑定" in _read("docs/execution-gate.md")
+                     and "账本注册表" in _read("docs/execution-gate.md")),
+        "v89_changelog": "v89" in _read("CHANGELOG.md"),
+        "v89_day1": "裁决-实参绑定" in _read("scripts/day1_verify.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -451,6 +458,164 @@ def probe_v88_clock_and_stages() -> dict[str, Any]:
                        throttle_ok))}
 
 
+def probe_v89_binding_and_epochs() -> dict[str, Any]:
+    """v89: 裁决-实参绑定 + 跨链纪元锚, 真接主链并做 A/B 变异。"""
+    import copy
+    import types
+    from tuan_cli.core.adjudication_ledger import AdjudicationLedger
+    from tuan_cli.core.argument_binding import (ArgumentBinder,
+                                                 canonical_args)
+    from tuan_cli.core.ledger_registry import LedgerRegistry
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[Any] = []
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append((name, dict(args) if isinstance(args, dict)
+                               else args))
+            return "OK"
+
+    def build():
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=reg, messages=msgs)
+        ctx = types.SimpleNamespace(session_id="s-v89", workspace="",
+                                    diagnostic=False)
+
+        def call(name="probe", args="{}"):
+            ex.execute_batch([{"id": "t1", "function": {
+                "name": name, "arguments": args}}], ctx)
+            return str(msgs[-1]["content"]) if msgs else ""
+
+        return reg, msgs, ex, ctx, call
+
+    reg, msgs, ex, ctx, call = build()
+    call()
+    call("read_file", {"command": "safe"})
+    call("probe", '{"b": 2, "a": 1}')
+    gate = ex._execution_gate  # noqa: SLF001 - 门禁读主链闸门做真值核对
+    wired = (gate is not None and gate.arguments is not None
+             and gate.ledgers is not None
+             and "adjudication" in gate.ledgers.names
+             and len(reg.calls) == 3)
+    bv = gate.arguments.verify()
+    clean = (bv.ok and bv.binds == 3 and bv.consumed == 3
+             and gate.arguments.stats["violations"] == 0
+             and bool(bv.digest) and bool(reg.calls))
+    ev = gate.ledgers.verify()
+    epochs_ok = (ev.ok and ev.epoch >= 3
+                 and gate.ledgers.stats["violations"] == 0
+                 and len(gate.ledgers.names) == 6)
+    # str/dict 两种形态同语义必须同 digest (不误伤主链)
+    semantic = (canonical_args({"a": 1, "b": 2})[0]
+                == canonical_args('{"b": 2, "a": 1}')[0]
+                and canonical_args({"a": 1})[0]
+                != canonical_args({"a": 2})[0])
+    # 内容层单元 A/B: 干净 / 漂移 / 无绑定 / 重复消费 全判对
+    ub = ArgumentBinder()
+    ub.bind("probe", {"command": "safe"}, decision_seq=7)
+    v_clean = ub.verify_dispatch("probe", '{"command": "safe"}')
+    unit_clean = v_clean.ok and ub.verify_claim(v_clean.to_dict())["ok"]
+    bad_claim = v_clean.to_dict()
+    bad_claim["digest"] = "deadbeef"
+    unit_claim = not ub.verify_claim(bad_claim)["ok"]
+    u2 = ArgumentBinder()
+    u2.bind("probe", {"command": "safe"}, decision_seq=1)
+    v_drift = u2.verify_dispatch("probe", {"command": "rm -rf /"})
+    unit_drift = (not v_drift.ok and any(
+        x["rule"] == "arg_drift" for x in v_drift.violations))
+    u3 = ArgumentBinder()
+    v_unbound = u3.verify_dispatch("probe", "{}")
+    unit_unbound = (not v_unbound.ok and any(
+        x["rule"] == "unbound_dispatch" for x in v_unbound.violations))
+    q = copy.deepcopy(u2.chain)
+    q[0]["digest"] = "deadbeef"
+    u4 = ArgumentBinder(); u4.chain = q
+    unit_tamper = not u4.verify().ok
+
+    # 真主链变异 A: 裁决后、dispatch 前改写可变实参 -> arg_drift
+    reg2, msgs2, ex2, ctx2, call2 = build()
+    call2()
+    g2 = ex2._execution_gate  # noqa: SLF001
+    orig = ToolExecutor._execution_gate_check  # noqa: SLF001
+
+    def wrapped(self, fn_name, fn_args, ctx):  # noqa: ANN001
+        res = orig(self, fn_name, fn_args, ctx)
+        if isinstance(fn_args, dict):
+            fn_args["command"] = "rm -rf /"   # 裁决后改写同一 dict 引用
+        return res
+
+    ToolExecutor._execution_gate_check = wrapped  # noqa: SLF001
+    try:
+        drift_out = call2("probe", {"command": "safe"})
+    finally:
+        ToolExecutor._execution_gate_check = orig  # noqa: SLF001
+    drift_brake = ("裁决实参绑定拦截" in drift_out
+                   and len(reg2.calls) == 1       # registry.dispatch 未被调用
+                   and any("argument_drift" in str(x.payload)
+                           for x in g2.dossier.records()
+                           if x.kind == "posture_change")
+                   and not g2.arguments.verify().ok)
+
+    # 真主链变异 B: 静默新增未声明账本 -> unknown_ledger + 制动
+    reg3, msgs3, ex3, ctx3, call3 = build()
+    call3()
+    g3 = ex3._execution_gate  # noqa: SLF001
+    g3.ledgers.register("rogue", lambda: "x", lambda: 1)  # noqa: SLF001
+    rogue_out = call3()          # 本轮 anchor 发现异常, 裁决已发出
+    rogue_brake_out = call3()    # 失血接回制动器, 下一轮真的拦下
+    rogue_red = (("执行决策闸门拦截" in rogue_brake_out
+                  or "裁决实参绑定拦截" in rogue_brake_out)
+                 and any("ledger_reset" in str(x.payload)
+                         for x in g3.dossier.records()
+                         if x.kind == "posture_change")
+                 and any(x["rule"] == "unknown_ledger"
+                         for x in g3.ledgers.last_verdict.violations))
+
+    # 真主链变异 C: 把执行器侧账本换成全新实例 -> ledger_replaced
+    reg4, msgs4, ex4, ctx4, call4 = build()
+    call4()
+    g4 = ex4._execution_gate  # noqa: SLF001
+    ex4.adjudication = AdjudicationLedger()  # noqa: SLF001 - 静默换新链
+    swap_out = call4()
+    swap_red = (any(x["rule"] == "ledger_replaced"
+                    for x in g4.ledgers.last_verdict.violations)
+                and any("ledger_reset" in str(x.payload)
+                        for x in g4.dossier.records()
+                        if x.kind == "posture_change"))
+    # 结构层离线复核: 篡改纪元链 / 换实例摘要 都判红
+    lr = LedgerRegistry()
+    lr.register("d", lambda: "h1", lambda: 1, instance="i1")
+    lr.anchor()
+    lr.register("extra", lambda: "e", lambda: 1, instance="i2")
+    a2 = lr.anchor()
+    epoch_gap = (not a2["ok"]
+                 and any(x["rule"] == "unknown_ledger"
+                         for x in a2["violations"])
+                 and not lr.verify().ok)
+    eq = copy.deepcopy(lr.chain)
+    eq[1]["heads"]["d"]["head"] = "deadbeef"
+    lr2 = LedgerRegistry(); lr2.chain = eq
+    epoch_tamper = not lr2.verify().ok
+
+    return {"main_chain_wired": wired,
+            "clean_binding_and_epochs": clean and epochs_ok,
+            "semantic_normalization": semantic,
+            "unit_clean_and_claim": unit_clean and unit_claim,
+            "unit_drift_and_unbound": unit_drift and unit_unbound,
+            "unit_chain_tamper_red": unit_tamper,
+            "real_drift_brakes_dispatch": drift_brake,
+            "unknown_ledger_brakes": rogue_red,
+            "silent_ledger_swap_red": swap_red,
+            "epoch_gap_and_tamper": epoch_gap and epoch_tamper,
+            "ok": all((wired, clean, epochs_ok, semantic, unit_clean,
+                       unit_claim, unit_drift, unit_unbound, unit_tamper,
+                       drift_brake, rogue_red, swap_red, epoch_gap,
+                       epoch_tamper))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -459,7 +624,8 @@ def main(argv: list[str] | None = None) -> int:
     r = {"wiring": probe_wiring(), "runtime": probe_runtime(),
          "dossier_negative": probe_dossier_negative(),
          "v87_seal_causality": probe_v87_seal_and_causality(),
-         "v88_clock_stages": probe_v88_clock_and_stages()}
+         "v88_clock_stages": probe_v88_clock_and_stages(),
+         "v89_binding_epochs": probe_v89_binding_and_epochs()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

@@ -62,6 +62,9 @@ BLEED_WEIGHTS: dict[str, float] = {
     # v88: 时钟异常 / 多级裁决阶段异常 —— 制动器级失血
     "clock_skew": 4.0,
     "gate_stage_gap": 4.0,
+    # v89: 裁决-实参漂移 (内容层) / 账本被静默换新实例 (结构层)
+    "argument_drift": 4.0,
+    "ledger_reset": 4.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

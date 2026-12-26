@@ -13,6 +13,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 裁决—实参绑定与账本注册表 (v89, 安全系统强化)
+
+**1. 裁决—实参绑定** (`tuan_cli/core/argument_binding.py`)
+`grant_dispatch` 对账工具名序列、`adjudication_ledger` 对账阶段序列、
+`DecisionDossier` 校验链内因果 —— 三者都看不到**实参内容**。
+`before_tool(fn_name, fn_args, ctx)` 裁决一份实参,
+`_dispatch(fn_name, fn_args, ctx)` 用同一个变量; 可变实参被改写后
+"裁决了什么"与"真的执行了什么"分叉, 而三层证据依然全部自洽。
+
+- `canonical_args()` 对 dict / JSON 字符串 / 其它形态做语义规范化,
+  `{"a":1,"b":2}` 与 `'{"b":2,"a":1}'` 同 digest, 不误伤主链两种
+  实参形态; 只对**放行**决策 bind (正常 deny 从未 bind, 不误伤)。
+- `verify_dispatch()` 按单调消费比对: `arg_drift` /
+  `unbound_dispatch` / `duplicate_consumption` 逐条带 remedy;
+  `digest` 绑定真实记录序列, `verify_claim()` 离线重算。
+- **真接线**: `_before` 放行分支把 `args_digest` 写进 decision
+  payload 并 bind; `ToolExecutor` 两处路径在真实 `_dispatch` 前调用
+  `check_argument_binding()`, 漂移即 fail-closed 拒绝、喂回
+  `argument_drift` 失血 (4.0) 并写 deny decision,
+  `registry.dispatch` 真的不被调用 (门禁包一层
+  `_execution_gate_check` 改写同一 dict 引用做真变异)。
+
+**2. 账本注册表 / 跨链纪元锚** (`tuan_cli/core/ledger_registry.py`)
+v86–v88 造了很多条**各自**可复核的链, 但运行时没有一层发现
+"某条链被静默换成全新实例"; v87 seal 只在显式调用时封存终态,
+v88 inv 分组只是链内。
+
+- `register(name, head_fn, count_fn, instance=...)` 声明式登记;
+  `anchor()` 与上一纪元对账 5 条判定 `ledger_disappeared` /
+  `unknown_ledger` / `ledger_replaced` / `head_regression` /
+  `head_stale`, 逐条带 ledger/epoch/remedy; 纪元写 sha256 链并有
+  离线 `verify()`。
+- **接线时抓出的真实结构缺陷**: 哈希链是确定性的, 换成"内容相同的
+  全新实例"会得到同一个 head 与 count, head-only 锚完全看不出来;
+  因此加入**动态 `instance` 探测** (Callable 每次快照重取进程内
+  实例标识), 主链 6 条注册项一律用 Callable。另修口径混用:
+  `anchor()["ok"]` 只表示**本轮**一致, 累计链内自洽在 `verify`
+  字段单独给, 否则历史违规会让之后每轮误报。
+- **真接线**: `ExecutionGate._register_ledgers()` 登记 5 条自有链,
+  `ToolExecutor._execution_gate_obj()` 登记 `adjudication` 为第 6 条;
+  `before_tool` 末尾 `anchor_ledgers()`, 异常喂回 `ledger_reset`
+  失血 (4.0) 让**下一轮**裁决收紧 (anchor 在裁决之后, 不假装本轮
+  已拦下; 门禁专门断言"发现轮 dispatch、制动轮拦截")。
+
+**新增失血种类**: `argument_drift` / `ledger_reset` (各 4.0, 与
+degraded_at 对齐)。
+
+接线: `check_execution_gate.py` 新增 `v89_binding_epochs` 真跑组
++ `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
+3 项; `tests/test_core_v89_binding_epochs.py` (12 项);
+`day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
+双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 实参绑定只做已声明实参的规范化比对, 不证明工具内部
+没读别的状态、不替代安全引擎对命令内容的判定、不重新执行工具;
+注册表只观测 head/count/实例摘要, 不自己写链、不证明链内容正确;
+`instance` 是**进程内标识, 不是密码学证明** (id 复用需上层显式开
+新纪元); 五层证据互补不互相替代; 两链进程内; final workflow 仍受
+`workflow` scope 限制待落地。
+
 ### 新增 · 时钟异常守卫与多级闸门裁决账 (v88, 安全系统强化)
 
 **1. 时钟异常守卫** (`tuan_cli/core/clock_guard.py`)

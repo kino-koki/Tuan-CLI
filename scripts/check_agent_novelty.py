@@ -45,6 +45,11 @@ from tuan_cli.core.session_seal import (  # noqa: E402
     seal_gate, verify_seal, restore_gate, report as seal_report)
 from tuan_cli.core.grant_dispatch import (  # noqa: E402
     reconcile, verify_reconciliation, report as gd_report)
+from tuan_cli.core.argument_binding import (  # noqa: E402
+    ArgumentBinder, canonical_args, report as bind_report)
+from tuan_cli.core.ledger_registry import (  # noqa: E402
+    LedgerRegistry, report as reg_report)
+from tuan_cli.core.tool_executor import ToolExecutor  # noqa: E402
 from tuan_cli.core.rehearsal import RehearsalEngine  # noqa: E402
 
 
@@ -398,6 +403,67 @@ def probe_posture() -> dict[str, Any]:
                     reviewer="kino-koki", reason="复核").receipt.digest
                 and recovery_report()["rules"] >= 10)
 
+    # v89: 裁决-实参绑定 (内容层)
+    ab = ArgumentBinder()
+    ab.bind("probe", {"command": "safe"}, decision_seq=1)
+    v_clean = ab.verify_dispatch("probe", '{"command": "safe"}')
+    ab2 = ArgumentBinder()
+    ab2.bind("probe", {"command": "safe"}, decision_seq=1)
+    v_bad = ab2.verify_dispatch("probe", {"command": "evil"})
+    v89_bind_ok = (
+        canonical_args({"a": 1, "b": 2})[0]
+        == canonical_args('{"b": 2, "a": 1}')[0]
+        and canonical_args({"a": 1})[0] != canonical_args({"a": 2})[0]
+        and v_clean.ok and ab.verify_claim(v_clean.to_dict())["ok"]
+        and not v_bad.ok
+        and any(x["rule"] == "arg_drift" for x in v_bad.violations)
+        and bind_report()["name"] == "argument_binding")
+
+    # v89: 跨链纪元锚 + 动态实例探测 (head-only 锚的确定性盲区)
+    lr = LedgerRegistry()
+    holder = [type("L", (), {"head": "h1", "count": 3})()]
+    lr.register("d", lambda: holder[0].head, lambda: holder[0].count,
+                instance=lambda: str(id(holder[0])))
+    e1 = lr.anchor()
+    lr.register("rogue", lambda: "x", lambda: 1, instance="i2")
+    e2 = lr.anchor()
+    holder[0] = type("L", (), {"head": "h1", "count": 3})()
+    e3 = lr.anchor()
+    v89_epoch_ok = (
+        e1["ok"] and not e2["ok"]
+        and any(x["rule"] == "unknown_ledger" for x in e2["violations"])
+        and not e3["ok"]
+        and any(x["rule"] == "ledger_replaced" for x in e3["violations"])
+        and not lr.verify().ok
+        and reg_report()["name"] == "ledger_registry")
+
+    # v89: 真主链接线 (6 条注册 / 3 bind 3 dispatch / 纪元全绿)
+    import types as _types
+    class _R:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+    _reg = _R()
+    _msgs: list[dict[str, Any]] = []
+    _ex = ToolExecutor(registry=_reg, messages=_msgs)
+    _ctx = _types.SimpleNamespace(session_id="s-v89", workspace="",
+                                  diagnostic=False)
+    for _n in ("probe", "read_file", "probe"):
+        _ex.execute_batch([{"id": "t1", "function": {
+            "name": _n, "arguments": "{}"}}], _ctx)
+    _g = _ex._execution_gate  # noqa: SLF001 - 门禁读主链真值
+    v89_wired = (
+        len(_g.ledgers.names) == 6
+        and "adjudication" in _g.ledgers.names
+        and _g.arguments.verify().binds == 3
+        and _g.arguments.verify().consumed == 3
+        and _g.arguments.verify().ok
+        and _g.ledgers.verify().ok
+        and len(_reg.calls) == 3)
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -418,6 +484,9 @@ def probe_posture() -> dict[str, Any]:
         "v87_seal_verifiable": seal_ok,
         "v87_restart_carries_posture": carry_ok and bad_ok and corrupt_ok,
         "v87_grant_dispatch_reconciliation": gd_ok,
+        "v89_argument_binding": v89_bind_ok,
+        "v89_ledger_epoch_anchor": v89_epoch_ok,
+        "v89_main_chain_wired": v89_wired,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

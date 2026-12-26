@@ -47,6 +47,8 @@ from .posture_budget import PostureBudget
 from .receipt_ledger import ReceiptLedger
 from .recovery_probe import RecoveryProbe
 from .clock_guard import ClockGuard
+from .argument_binding import ArgumentBinder, canonical_args
+from .ledger_registry import LedgerRegistry
 
 log = logging.getLogger(__name__)
 
@@ -111,6 +113,60 @@ class ExecutionGate:
         # v88: wall/mono 双读数时钟守卫 (异常不让传感器静默)
         self.clock_guard = ClockGuard()
         self._clock_skew_seen = False
+        # v89: 裁决-实参绑定 (内容层) + 跨链纪元锚 (结构层)
+        self.arguments = ArgumentBinder()
+        self.ledgers = LedgerRegistry()
+        self._register_ledgers()
+
+    def _register_ledgers(self) -> None:
+        """v89: 声明式登记 gate 自有链 (只读 head/count 摘要)。"""
+        reg = self.ledgers
+        reg.register("dossier",
+                     lambda: str(self.dossier.head),
+                     lambda: len(self.dossier.records()),
+                     instance=lambda: str(id(self.dossier)))
+        reg.register("posture",
+                     lambda: str(self.posture.verify_chain().get("head", "")),
+                     lambda: len(self.posture.chain()),
+                     instance=lambda: str(id(self.posture)))
+        reg.register("receipt",
+                     lambda: str(self.receipt_ledger.verify().get("head", "")),
+                     lambda: len(self.receipt_ledger.chain),
+                     instance=lambda: str(id(self.receipt_ledger)))
+        reg.register("clock",
+                     lambda: str(self.clock_guard.verify().get("head", "")),
+                     lambda: len(self.clock_guard.chain),
+                     instance=lambda: str(id(self.clock_guard)))
+        # ArgumentBinder.verify() 返回 dataclass (不是 dict), 用属性取值
+        reg.register("arguments",
+                     lambda: str(self.arguments.verify().digest),
+                     lambda: len(self.arguments.chain),
+                     instance=lambda: str(id(self.arguments)))
+
+    def anchor_ledgers(self) -> dict[str, Any]:
+        """v89: 跨链纪元对账; 某条链被静默换新实例则喂回失血。"""
+        a = self.ledgers.anchor()
+        if not a["ok"]:
+            self.observe_bleed(
+                "ledger_reset",
+                detail=";".join(x["rule"] + ":" + x["ledger"]
+                                for x in a["violations"])[:180])
+        return a
+
+    def check_argument_binding(self, fn_name: str, fn_args: Any
+                               ) -> tuple[bool, str]:
+        """v89: 真实 dispatch 前重算实参; 漂移则拒绝并喂回失血。"""
+        v = self.arguments.verify_dispatch(fn_name, fn_args)
+        if v.ok:
+            return False, ""
+        rules = [x["rule"] for x in v.violations]
+        self.observe_bleed("argument_drift",
+                           detail=";".join(rules)[:180])
+        self._record("decision", fn_name, {
+            "allowed": False, "reason": "argument binding drift: "
+            + ",".join(rules)[:100], "posture": self.posture.posture})
+        return True, ("[裁决实参绑定拦截] 裁决与执行实参不一致 (%s), 已拒绝执行"
+                      % ",".join(rules)[:100])
 
     @property
     def signals_seen(self) -> list[str]:
@@ -250,7 +306,15 @@ class ExecutionGate:
                 log.warning("ExecutionGate: 运行姿态桥接异常: %s", exc)
                 self._guard_healthy = False
                 self.observe_bleed("guard_unwired", detail="signal bridge: " + type(exc).__name__)
-            return self._before_guarded(fn_name, fn_args, ctx)
+            decision = self._before_guarded(fn_name, fn_args, ctx)
+            # v89: 每次裁决后做一次跨链纪元对账 (最后一道结构层传感器)
+            try:
+                self.anchor_ledgers()
+            except Exception as exc:  # noqa: BLE001 - 守卫异常不静默
+                log.warning("ExecutionGate: 跨链纪元对账异常: %s", exc)
+                self.observe_bleed("guard_unwired",
+                                   detail="ledger anchor: " + type(exc).__name__)
+            return decision
 
     def _before_guarded(self, fn_name: str, fn_args: Any, ctx: Any) -> GateDecision:
         try:
@@ -315,9 +379,15 @@ class ExecutionGate:
         if getattr(ctx, "rehearsal_requested", False) and self.workspace:
             self._rehearse(fn_name, ctx, evidence)
 
+        args_digest, _shape = canonical_args(fn_args)
         self._record("decision", fn_name, {
             "allowed": True, "reason": "gate allow", "posture": pv.posture,
+            "args_digest": args_digest,
             "lease_checked": bool(cap and cap in self._issued)})
+        # 只有放行的决策才登记绑定; decision_seq 与 dossier 序号一致
+        self.arguments.bind(fn_name, fn_args,
+                            decision_seq=self._decisions.get(fn_name, 0))
+        evidence["args_digest"] = args_digest
         return GateDecision(True, "gate allow", pv.posture, False, evidence)
 
     @staticmethod

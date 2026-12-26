@@ -951,3 +951,48 @@ CI workflow 与权威补丁无需改动。边界: 时钟守卫只观测/推算, 
 工具; `grant_dispatch` (外部真值) / `adjudication_ledger` (阶段序列)
 / `DecisionDossier` (链内因果) 三层互补不互相替代; 两链进程内;
 final workflow 仍受 `workflow` scope 限制待落地。
+
+**v89: 裁决—实参绑定 + 账本注册表 —— "允许了哪个工具"不等于"跑的是哪份参数", 每条链防篡改也不等于"没被整条换掉"。**
+`grant_dispatch` 对账**工具名**、`adjudication_ledger` 对账**阶段**、
+`DecisionDossier` 校验**链内**因果, 三者都看不到实参内容。
+`before_tool(fn_name, fn_args, ctx)` 裁决一份实参, `_dispatch` 用同一个
+变量; 可变实参 dict 在中间被改写 (回调 / 并行共享对象), "裁决了什么"
+与"真的执行了什么"就分叉, 三层证据依然全绿。
+`tuan_cli/core/argument_binding.py` 在放行时绑定规范化 digest、在真实
+dispatch 前重算: `canonical_args()` 对 dict / JSON 字符串 / 其它形态
+语义规范化 (`{"a":1,"b":2}` 与 `'{"b":2,"a":1}'` 同 digest, 不误伤
+主链 str/dict 两种形态); `verify_dispatch()` 单调消费, 输出
+`arg_drift` / `unbound_dispatch` / `duplicate_consumption` 逐条带
+remedy; `digest` 绑定真实序列, `verify_claim()` 离线重算; 只对**放行**
+决策 bind (正常 deny 从未 bind, 与 `denied_tools()` 排除互补)。
+**真接线**: `_before` 放行分支写 `args_digest` 并 bind;
+`ToolExecutor` 两处路径在 `_dispatch` 前调 `check_argument_binding()`,
+漂移即 fail-closed、喂回 `argument_drift` 失血 (4.0) 并写 deny
+decision, `registry.dispatch` 真的不被调用 (门禁包一层
+`_execution_gate_check` 在裁决后改写同一 dict 引用做真变异)。
+第二个方向 `tuan_cli/core/ledger_registry.py`: v86–v88 造了很多条
+**各自**可复核的链 (dossier/posture/receipt/clock/adjudication/
+arguments), 每条都防篡改、防乱序、防重放, 却没人发现"某条链被静默
+换成全新实例": 换掉 adjudication 账本后其余链照常增长且各自
+`verify()` 全绿; v87 seal 只在显式调用时封存终态, v88 `inv` 只是
+链内分组。`anchor()` 与上一纪元对账 5 条判定
+`ledger_disappeared` / `unknown_ledger` / `ledger_replaced` /
+`head_regression` / `head_stale`, 逐条带 ledger/epoch/remedy,
+写 sha256 纪元链并有离线 `verify()`。**接线时抓出的真实结构缺陷**:
+哈希链是**确定性**的, 换成内容相同的新实例会得到同一个 head 与
+count, head-only 锚完全看不出来; 因此加**动态 `instance` 探测**
+(Callable 每次快照重取进程内实例标识), 主链 6 条注册项一律用
+Callable; `anchor()["ok"]` 改为只表示**本轮**一致, 累计链内自洽在
+`verify` 字段单独给。**真接线**: `_register_ledgers()` 登记 5 条
+自有链, `_execution_gate_obj()` 登记 `adjudication` 为第 6 条,
+`before_tool` 末尾 `anchor_ledgers()`, 异常喂回 `ledger_reset`
+失血 (4.0) 让**下一轮**裁决收紧 (anchor 在裁决之后, 不假装本轮已
+拦下; 门禁断言"发现轮 dispatch、制动轮拦截")。由
+`check_execution_gate` 新增真跑组 + 5 项防回退、
+`check_agent_novelty` 新增 3 项、12 项新回归测试、day1 新增 2 项
+验证; CI workflow 与权威补丁无需改动。边界: 实参绑定只做已声明实参
+的规范化比对, 不证明工具内部没读别的状态、不替代安全引擎对命令内容
+的判定; 注册表只观测 head/count/实例摘要, 不自己写链、不证明链内容
+正确; `instance` 是**进程内标识, 不是密码学证明** (id 复用需显式
+开新纪元); 五层证据互补不互相替代; 两链进程内; final workflow
+仍受 `workflow` scope 限制待落地。

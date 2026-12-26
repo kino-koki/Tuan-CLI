@@ -250,3 +250,95 @@ security 裁决后、execution 裁决后、真实 `_dispatch` 后登记三级；
 不联网对时；裁决账只记录调用方如实登记的阶段，不自己截获
 dispatch、不证明某级内部逻辑正确、不重新执行工具；两者链都是
 进程内账本。CI workflow 与权威补丁无需改动。
+
+## v89 后续: 裁决—实参绑定 + 账本注册表（跨链纪元锚）
+
+> 工具名、阶段序列、链内因果都自洽，仍可能"裁的是这份、跑的是那份"；
+> 每条链都防篡改，仍可能整条被换成干净新实例。
+
+### 裁决—实参绑定 (`core/argument_binding.py`)
+
+`grant_dispatch` 对账**工具名**序列，`adjudication_ledger` 对账
+**阶段**序列，`DecisionDossier` 校验**链内**因果 —— 三者都看不到
+实参内容。`before_tool(fn_name, fn_args, ctx)` 裁决的是一份实参，
+`_dispatch(fn_name, fn_args, ctx)` 用的是同一个变量；一旦中间可变
+实参被改写（dict 形态、回调注入、并行路径共享对象），"裁决了什么"
+与"真的执行了什么"就分叉了，而上面三层证据**依然全部自洽**。这是
+TOCTOU 类缺口，也是 harness 里几乎没人做的内容层绑定。
+
+```python
+from tuan_cli.core.argument_binding import ArgumentBinder, canonical_args
+b = ArgumentBinder()
+b.bind("probe", {"command": "safe"}, decision_seq=7)
+v = b.verify_dispatch("probe", {"command": "safe"})
+v.ok, v.violations, v.digest
+```
+
+| 规则 | 含义 |
+|---|---|
+| `arg_drift` | 裁决与执行实参不一致，必须重新裁决而非执行 |
+| `unbound_dispatch` | 没有对应放行决策就 dispatch |
+| `duplicate_consumption` | 同一绑定被消费两次 |
+
+`canonical_args()` 对 dict / JSON 字符串 / 其它形态做语义规范化，
+`{"a":1,"b":2}` 与 `'{"b":2,"a":1}'` 同 digest，**不误伤主链里
+str/dict 两种实参形态**。只登记放行的决策（正常 deny 从未 bind，
+不会误伤，与 `grant_dispatch` 的 `denied_tools()` 排除互补）。
+`digest` 绑定真实记录序列，`verify_claim()` 离线重算防随包结论被改写。
+
+**真接线**：`ExecutionGate._before` 放行分支把 `args_digest` 写进
+decision payload 并 `arguments.bind(...)`；
+`ToolExecutor` 两处路径在真实 `_dispatch` **之前**调用
+`_argument_binding_check` → `gate.check_argument_binding()`，
+漂移即 fail-closed 拒绝、喂回 `argument_drift` 失血（4.0）并写一条
+deny decision，`registry.dispatch` 真的不被调用；不写 dispatch 阶段
+note、不写 effect 回执。门禁的变异方式是包一层
+`_execution_gate_check`，在裁决返回后改写**同一个 dict 引用**，
+真制造"裁决后、dispatch 前"的实参漂移。
+
+### 账本注册表 (`core/ledger_registry.py`)
+
+v86–v88 造了很多条**各自**可离线复核的账本：dossier / posture /
+receipt / clock / adjudication / arguments。每条链都防篡改、防乱序、
+防重放，但**没有一层**在运行时发现"某条链被静默换成全新实例"。
+把 `adjudication` 账本清空重来，其余链照常增长、各自 `verify()`
+全绿，主链照样跑；v87 的 seal 只在显式调用时封存终态，v88 的
+`inv` 分组只是链内。
+
+```python
+reg.register("dossier", lambda: d.head, lambda: len(d.records()),
+             instance=lambda: str(id(d)))
+a = reg.anchor()
+a["ok"], a["violations"], reg.verify()
+```
+
+每次 `anchor()` 与上一纪元对账 5 条可证伪判定：
+`ledger_disappeared` / `unknown_ledger` / `ledger_replaced` /
+`head_regression` / `head_stale`，逐条带 ledger / epoch / remedy；
+纪元写 sha256 链，`verify()` 离线复核，`digest` 绑定真实快照序列。
+
+**接线时抓出的真实结构缺陷**：哈希链是**确定性**的，把链换成
+"内容相同的全新实例"会得到同一个 head 和同一个 count —— head-only
+锚完全看不出来。因此注册表除 `head_fn` / `count_fn` 外还支持
+**动态 `instance` 探测**（Callable，每次快照重取进程内实例标识）；
+主链 6 条注册项一律用 Callable。另修一处口径混用：`anchor()["ok"]`
+现在只表示**本轮**一致，累计链内自洽在 `verify` 字段单独给出，
+否则一次历史违规会让之后每个纪元都误报本轮失败。
+
+**真接线**：`ExecutionGate._register_ledgers()` 登记 5 条自有链，
+`ToolExecutor._execution_gate_obj()` 把 `adjudication` 登记为第 6 条；
+`before_tool` 末尾 `anchor_ledgers()` 做一次跨链对账，异常喂回
+`ledger_reset` 失血（4.0）并让**下一轮**裁决收紧（anchor 在裁决
+之后，本轮不能假装已经拦下 —— 门禁专门断言"发现轮 dispatch、
+制动轮拦截"）。
+
+### 分层与边界
+
+`grant_dispatch`（工具名 / 外部真值）、`adjudication_ledger`（阶段
+序列）、`DecisionDossier`（链内因果）、`argument_binding`（实参内容）、
+`ledger_registry`（跨链纪元）五层互补，不互相替代。实参绑定只做
+已声明实参的规范化比对，不证明工具内部没读别的状态、不替代安全
+引擎对命令内容的判定；注册表只观测 head/count/实例摘要，不自己写链、
+不证明链内容正确；`instance` 是**进程内标识，不是密码学证明**
+（id 复用场景需上层显式开新纪元）；两链都是进程内账本。
+CI workflow 与权威补丁无需改动。

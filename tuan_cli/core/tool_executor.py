@@ -379,6 +379,12 @@ class ToolExecutor:
             )
             # 阶段违规喂回姿态预算 (传感器 -> 制动器), 不改主链控制流
             self.adjudication.bleed_sink = self._execution_gate.observe_bleed
+            # v89: 把执行器侧账本登记进跨链纪元注册表 (只读 head/count)
+            self._execution_gate.ledgers.register(
+                "adjudication",
+                lambda: str(self.adjudication.verify().digest),
+                lambda: len(self.adjudication.chain),
+                instance=lambda: str(id(self.adjudication)))
         except Exception as exc:  # noqa: BLE001 - 闸门不可用是安全事件, 记日志
             log.error("ToolExecutor: 执行决策闸门构造失败: %s", exc)
             self._execution_gate = False
@@ -391,6 +397,19 @@ class ToolExecutor:
             self.adjudication.note(fn_name, stage, allowed, reason=reason)
         except Exception as exc:  # noqa: BLE001
             log.warning("ToolExecutor: 裁决账登记失败: %s", exc)
+
+    def _argument_binding_check(self, fn_name: str, fn_args: Any
+                                ) -> tuple[bool, str]:
+        """v89: 裁决实参 vs 真实 dispatch 实参, 漂移即 fail-closed 拒绝。"""
+        gate = self._execution_gate
+        if gate is None or gate is False:
+            return True, "[裁决实参绑定不可用] fail-closed 拒绝"
+        try:
+            denied, msg = gate.check_argument_binding(fn_name, fn_args)
+            return bool(denied), str(msg)
+        except Exception as exc:  # noqa: BLE001 - 绑定层异常一律拒绝
+            log.warning("ToolExecutor: 实参绑定检查异常: %s", exc)
+            return True, "[裁决实参绑定异常] fail-closed 拒绝"
 
     def _execution_gate_check(self, fn_name: str, fn_args: Any, ctx: Any) -> Any:
         """返回 ``(denied, message)``; 与 _security_gate_check 同形, 接在其后。"""
@@ -810,15 +829,21 @@ class ToolExecutor:
                     result_text = ex_msg
                     log.warning("执行决策闸门拦截 (parallel): %s", fn_name)
                 else:
-                    try:
-                        # _dispatch: 优先 dispatch_result 保留富通道 (images 等)
-                        result_text = self._dispatch(fn_name, fn_args, ctx)
-                        self._adjudication_note(fn_name, "dispatch", True)
-                    except Exception as exc:  # noqa: BLE001
-                        # 带上异常类型名 (TimeoutError/FileNotFoundError/...): 模型据类型
-                        # 精准自校正 (超时→重试/缩小, 不存在→改路径, 权限→换法), 比裸 "出错" 强。
-                        result_text = f"[错误] {type(exc).__name__}: {fn_name}: {exc}"
-                    self._execution_gate_after(fn_name, result_text)
+                    arg_denied, arg_msg = self._argument_binding_check(
+                        fn_name, fn_args)
+                    if arg_denied:
+                        result_text = arg_msg
+                        log.warning("裁决实参绑定拦截 (parallel): %s", fn_name)
+                    else:
+                        try:
+                            # _dispatch: 优先 dispatch_result 保留富通道 (images 等)
+                            result_text = self._dispatch(fn_name, fn_args, ctx)
+                            self._adjudication_note(fn_name, "dispatch", True)
+                        except Exception as exc:  # noqa: BLE001
+                            # 带上异常类型名 (TimeoutError/FileNotFoundError/...): 模型据类型
+                            # 精准自校正 (超时→重试/缩小, 不存在→改路径, 权限→换法), 比裸 "出错" 强。
+                            result_text = f"[错误] {type(exc).__name__}: {fn_name}: {exc}"
+                        self._execution_gate_after(fn_name, result_text)
             elapsed = (_time.monotonic() - st) * 1000
             if span is not None:
                 self._telemetry.finish_span(span.span_id, status="ok")
@@ -965,6 +990,21 @@ class ToolExecutor:
             if ex_denied:
                 result_text = ex_msg
                 log.warning("执行决策闸门拦截: %s", fn_name)
+                tool_msg = {
+                    "role": "tool", "tool_call_id": tc.get("id", ""),
+                    "name": fn_name, "content": result_text, "status": "denied",
+                }
+                if self.messages is not None:
+                    self.messages.append(tool_msg)
+                if on_tool_result:
+                    on_tool_result(fn_name, result_text)
+                return
+            # v89: 真实 dispatch 前重算实参, 漂移即 fail-closed 拒绝
+            arg_denied, arg_msg = self._argument_binding_check(
+                fn_name, fn_args)
+            if arg_denied:
+                result_text = arg_msg
+                log.warning("裁决实参绑定拦截: %s", fn_name)
                 tool_msg = {
                     "role": "tool", "tool_call_id": tc.get("id", ""),
                     "name": fn_name, "content": result_text, "status": "denied",
