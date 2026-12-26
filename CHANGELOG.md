@@ -13,6 +13,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 静默丢弃识别与证据 sink 失败硬 fail-closed (v94, 安全系统强化)
+
+**实测复现的两条真实绕行**: (1) `DecisionDossier.append` 对非法
+kind / 跨会话 / 时间倒填是**返回 None 静默丢弃** (不抛异常); v93
+只凭证化了抛异常路径, 注入 `return None` 后当轮 `lost=0` /
+`gaps=[]` / 无失血 / 姿态 normal / dispatch 照走, 只在离线
+`verify()` 留一条 `expected_len_mismatch`。(2) v93 抛异常后只到
+`degraded`, 而 degraded 仍允许 benign dev commands —— 实测
+`read_file` / `git_status` 照样 dispatch, `_guard_healthy=True`,
+证据链不完整却只软降级。
+
+- **逐条真值 + floor 下界语义**: `confirm/lose(..., floor=True)`
+  在 settlement 记 `floor`; `verify()` 对 floor 模式只要求
+  `actual_len >= expected_len` (下界), 严格模式仍要求相等 (v93
+  单元测试语义不回退)。`_receipted_append` 改用 `append` 返回的
+  `DecisionRecord.seq` 而非全局 `length()`。
+  **接线时抓出的第三处真缺陷**: 首版把 `length() == expected`
+  提前到当轮, 并发下别的线程推高全局记录数, 40 个并行调用被
+  误判成 `silent_drop` -> 失血 -> fail-closed, 只剩 13 次
+  dispatch; 改为 `rec.seq` + floor 后 4 轮 40 并发稳定全绿。
+- **静默丢弃变显式 lost 凭证**: `rec is None` 时
+  `lose(seq, "silent_drop", actual_len=length(), floor=True)` +
+  `_sink_bleed`; `gaps()` 给出 expected/actual 现场; `verify()`
+  额外报 `silent_drop` 与 `sink_failure_active`;
+  `note_sink_failure()` 是独立于链的进程内计数, 进 digest 绑定,
+  `verify_claim()` 校验它。
+- **硬 fail-closed**: `ExecutionGate._evidence_sink_failed` 进程内
+  标志; `_before` 开头与写 decision 之后都检查, 返回
+  "证据写入失败, fail-closed 拒绝", **绕过 degraded 的 benign
+  放行**; `_record()` 返回 bool 且只在真实写入成功时更新
+  `_decisions[tool]`。发现轮 `decision` 静默丢弃时 `dispatch=0`。
+
+接线: `check_execution_gate.py` 新增 `v94_sink_fail_closed` 真跑组
++ `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
+3 项; `tests/test_core_v94_sink_fail_closed.py` (9 项);
+`day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
+双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: `_evidence_sink_failed` 进程内标志重启即清零, 跨进程
+需按 v91/v92 封条与单调守卫显式延续; `floor` 只做结构守恒不证明
+记录内容正确; `sink_failures` 不落盘不带签名; fail-closed 意味着
+证据写不进去就不再放行任何工具 (含 benign), 是刻意收紧的口径,
+恢复仍需 v86 逐项真实证据; final workflow 仍受 `workflow` scope
+限制待落地。
+
 ### 新增 · 证据写入回执与元账本 fail-closed (v93, 安全系统强化)
 
 `tuan_cli/core/evidence_write_receipt.py`。**实测复现的真实盲区**:

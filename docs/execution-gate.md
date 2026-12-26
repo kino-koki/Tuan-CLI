@@ -714,3 +714,87 @@ fail_closed 会话**封存，而不是拿变异探针污染过的链去封。
 计数 + 姿态预算，不是分布式共识；不替代 v86 逐项真实证据、v90
 批次计数守恒、v91 manifest 首纪元锚、v92 封条单调守卫，各层互补。
 CI workflow 与权威补丁无需改动。
+
+## v94 后续: 静默丢弃识别与证据 sink 失败硬 fail-closed
+
+> 链里"事后判红"不等于当轮"拦得住"；degraded 也不等于 fail-closed。
+
+### 真实缺口（实测复现）
+
+v93 把"抛异常"路径凭证化后，仍留着两条绕行：
+
+**其一，静默丢弃。** `DecisionDossier.append` 对非法 kind / 跨会话 /
+时间倒填是**返回 `None` 静默丢弃**（不抛异常）。把 `effect` 写入注入成
+`return None` 后，v93 的 `_receipted_append` 照样走 `confirm`，结果：
+
+```
+dispatch=1  posture=normal  lost=0  gaps=[]
+problems=['expected_len_mismatch']  bleeds=[]  guard_healthy=True
+```
+
+只有一条离线 `expected_len_mismatch` 问题，当轮没有任何失血、没有
+制动，第二次调用继续 `OK`。v93 修的是"抛异常"，漏的是"不抛异常但
+也没写进去"。
+
+**其二，软降级挡不住 benign。** v93 抛异常路径喂 `evidence_sink_failure`
+(4.0) 后只到 `degraded`，而 `degraded` 仍允许 benign dev commands /
+diagnostics。实测注入失败后 `read_file` / `git_status` **照样 dispatch**，
+`_guard_healthy` 还是 True。证据链已经不完整，制动器却只降了一档。
+
+### 1. 逐条真值 + `floor` 下界语义
+
+`confirm(..., floor=True)` / `lose(..., floor=True)` 在 settlement 里记
+`floor` 标志。`verify()` 对 `floor=True` 的 confirmed 只要求
+`actual_len >= expected_len`（下界），`floor=False` 仍要求严格相等
+（保留 v93 单元测试语义）。`_receipted_append` 改用 **`append` 返回的
+`DecisionRecord.seq`** 而不是全局 `length()`：这是"这条写入真的进链了"
+的逐条真值，不受并发交织影响。
+
+> 接线时抓出的第三处真缺陷：第一版把 `length() == expected` 提前到
+> 当轮，并发下别的线程把全局记录数推高，40 个并行调用被误判成
+> `silent_drop` → 失血 → fail-closed，**只剩 13 次 dispatch**。改为
+> `rec.seq` + `floor` 后 4 轮 40 并发稳定全绿、姿态 normal。
+
+### 2. 静默丢弃变成显式 `lost` 凭证
+
+```
+rec = dossier.append(kind, **kw)
+if rec is None:
+    write_receipts.lose(seq, "silent_drop",
+                        actual_len=length(), floor=True)
+    _sink_bleed("dossier", "silent_drop")
+    return False
+```
+
+`gaps()` 现在给出 `expected_len` 与 `actual_len` 的现场；`verify()` 除
+`lost_write` 外额外报 `silent_drop`，并在 `sink_failures > 0` 时报
+`sink_failure_active`。`note_sink_failure()` 是独立于凭证链的进程内
+计数（与 `meta_failures` 同口径），进 `verify()` 的 digest 绑定，
+`verify_claim()` 也校验它，防随包结论被改写。
+
+### 3. 证据写入失败 → 硬 fail-closed
+
+`ExecutionGate` 新增 `_evidence_sink_failed`（进程内标志）。`_before`
+开头在 `meta_failures` 之外再查它，直接返回
+`GateDecision(False, "证据写入失败, fail-closed 拒绝")`，**绕过
+degraded 的 benign 放行**；写 decision 之后也检查 `_record` 返回值，
+发现轮即拒绝、不 `arguments.bind`。`_record()` 现在返回 bool，且只在
+真实写入成功时更新 `_decisions[tool]`。
+
+| 场景 | v93 | v94 |
+|---|---|---|
+| `effect` 静默丢弃 | `lost=0`、无失血、normal、dispatch 照走 | `lost=1`、`silent_drop`、失血、后续 benign 被拦 |
+| `effect` 抛异常 | degraded，benign 仍 dispatch | degraded 但硬 fail-closed，benign 被拦 |
+| `decision` 静默丢弃 | allow，dispatch 越过闸门 | 发现轮 `dispatch=0` |
+| 40 并发正常写入 | 全绿 | 全绿（floor 语义，4 轮稳定） |
+
+### 边界
+
+`_evidence_sink_failed` 是进程内标志，重启即清零（与姿态同口径），
+跨进程需调用方按 v91/v92 的封条与单调守卫显式延续；`floor` 只做
+"序号不低于写入前下界"的结构守恒，不证明记录内容正确；
+`sink_failures` 是进程内计数、不落盘、不带签名，不防持写权限者
+直接改内存；fail-closed 意味着**证据写不进去就不再放行任何工具**
+（含 benign），这是刻意收紧的口径，恢复仍需 v86 逐项真实证据。
+与 v86/v90/v91/v92/v93 各层互补，不互相替代。CI workflow 与权威
+补丁无需改动。

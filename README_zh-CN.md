@@ -1156,3 +1156,39 @@ day1 新增 2 项验证; CI workflow 与权威补丁无需改动。边界: 默�
 结构守恒不证明记录内容正确; 元账本失败靠进程内计数+姿态预算, 不是
 分布式共识; 不替代 v86/v90/v91/v92 各层证据; final workflow 仍受
 `workflow` scope 限制待落地。
+
+**v94: 静默丢弃识别 + 证据 sink 失败硬 fail-closed —— 离线判红不等于当轮拦得住, degraded 也不等于 fail_closed。**
+实测复现的两条真实绕行: (1) `DecisionDossier.append` 对非法 kind /
+跨会话 / 时间倒填是**返回 None 静默丢弃** (不抛异常); v93 只凭证化
+了抛异常路径, 注入 `return None` 后当轮 `lost=0` / `gaps=[]` /
+无失血 / 姿态 normal / dispatch 照走, 只在离线 `verify()` 留一条
+`expected_len_mismatch`。(2) v93 抛异常后只到 `degraded`, 而
+degraded 仍允许 benign dev commands —— 实测 `read_file` /
+`git_status` 照样 dispatch, `_guard_healthy=True`。
+`evidence_write_receipt.py` 现在区分**逐条真值**与全局计数:
+`confirm/lose(..., floor=True)` 记 `floor` 标志, `verify()` 对
+floor 模式把 `expected_len` 当下界 (`actual_len >= expected_len`),
+非 floor 仍严格相等 (v93 单元测试语义不回退); `_receipted_append`
+改用 `append` 返回的 `DecisionRecord.seq` 而非全局 `length()`。
+**接线时抓出的第三处真缺陷**: 首版把 `length() == expected` 提前
+到当轮, 并发下别的线程推高全局记录数, 40 个并行调用被误判成
+`silent_drop` -> 失血 -> fail-closed, **只剩 13 次 dispatch**;
+改为 `rec.seq` + floor 后 4 轮 40 并发稳定全绿。
+`None` 返回变成 `lose(seq, "silent_drop", actual_len=...,
+floor=True)` + 失血; `gaps()` 给出 expected/actual 现场,
+`verify()` 额外报 `silent_drop` 与 `sink_failure_active`,
+`note_sink_failure()` 是独立于链的进程内计数、进 digest 绑定,
+`verify_claim()` 校验它。
+`ExecutionGate._evidence_sink_failed` 在 `_before` 开头与写
+decision 之后都检查, 返回"证据写入失败, fail-closed 拒绝",
+**绕过 degraded 的 benign 放行**; `_record()` 返回 bool 且只在
+真实写入成功时更新 `_decisions[tool]`; decision 静默丢弃时
+发现轮 `dispatch=0`。由 `check_execution_gate` 新增
+`v94_sink_fail_closed` 真跑组 + 5 项防回退、`check_agent_novelty`
+新增 3 项、9 项新回归测试、day1 新增 2 项验证; CI workflow 与
+权威补丁无需改动。边界: `_evidence_sink_failed` 进程内标志重启即
+清零, 跨进程需按 v91/v92 封条与单调守卫显式延续; `floor` 只做
+结构守恒不证明记录内容正确; `sink_failures` 不落盘不带签名;
+fail-closed 刻意意味着证据写不进去就不再放行任何工具 (含
+benign), 恢复仍需 v86 逐项真实证据; final workflow 仍受
+`workflow` scope 限制待落地。

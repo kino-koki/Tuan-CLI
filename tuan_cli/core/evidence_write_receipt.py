@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """证据写入回执账本：链内自洽 ≠ 没有漏写，元失血也不许被静默吞掉。
 
-v86–v92 造了六条各自防篡改的链，但有个**实测复现**的盲区：把
+v86–v93 造了七条各自防篡改的链，但有个**实测复现**的盲区：把
 ``DecisionDossier.append`` 在写 ``effect`` 回执时注入成抛异常，
 ``after_tool`` 的 ``except`` 喂一次 ``evidence_chain_broken`` 失血后
 就结束了；接着看证据层自己——
@@ -18,7 +18,7 @@ v86–v92 造了六条各自防篡改的链，但有个**实测复现**的盲区
 不覆盖 ``observe_bleed`` 自己的姿势回执；v89 的 registry 比较的是
 两次实际快照，期望值缺失时无从判红。
 
-本模块给三层：
+本模块给四层：
 
 1. **Append-only 因果凭证链**：``issue()`` 在**每次证据写入之前**
    追加一条 ``issue`` 记录（component / kind / expected_len / writer）；
@@ -31,7 +31,15 @@ v86–v92 造了六条各自防篡改的链，但有个**实测复现**的盲区
    ``gaps()`` 给出丢失明细（component / kind / seq / exc_kind），
    ``digest`` 绑定真实凭证序列，``verify_claim()`` 防结论被改写。
    诚实边界：别的链全绿时**不假装它们坏了**，只如实报"本链漏写 N 条"。
-3. **元账本自身失败不静默**：``issue()`` / ``confirm()`` / ``lose()``
+3. **v94 补的静默丢弃**：``append`` 返回 ``None`` 不抛异常时,
+   ``expected_len`` 与写入后真实记录数不等 —— v93 只在离线
+   ``verify()`` 留一条 ``expected_len_mismatch``, 当轮却是
+   ``lost=0`` / 无失血 / 姿态 normal / dispatch 照走。本模块把
+   ``lose(..., "silent_drop", actual_len=...)`` 与 ``note_sink_failure()``
+   接成实时口径, ``verify()`` 额外报 ``silent_drop`` /
+   ``sink_failure_active``。
+
+4. **元账本自身失败不静默**：``issue()`` / ``confirm()`` / ``lose()``
    自身抛异常时 ``meta_failures`` 计数（进程内 int，不依赖任何链），
    并返回 ``meta_failure=True``；主链据此把 ``_guard_healthy=False``
    并 fail-closed。这是"传感器坏了谁来看传感器"的最后一招，
@@ -68,8 +76,10 @@ _REMEDIES = {
     "missing_confirm": "issue 无 settlement: 核对写入是否真的发生",
     "orphan_settlement": "settlement 指向不存在的 issue",
     "duplicate_settlement": "同一 issue 被重复落定",
-    "expected_len_mismatch": "confirm 的实际链长与期望不符",
+    "expected_len_mismatch": "confirm 的实际链长与期望不符 (floor 模式下低于下界)",
     "lost_write": "证据写入失败: 链内自洽不覆盖漏写, 须按 component 复核",
+    "silent_drop": "append 返回 None 静默丢弃: 不抛异常也会漏写, 必须 fail-closed",
+    "sink_failure_active": "证据 sink 已失败过: 必须 fail-closed, 不能只降到 degraded",
     "meta_ledger_failure": "凭证账本自身异常: 必须 fail-closed, 不静默",
 }
 
@@ -89,14 +99,31 @@ class WriteReceiptLedger:
         self.chain: list[dict[str, Any]] = []
         self._lock = threading.RLock()
         self._meta_failures = 0
+        # v94: 证据 sink 失败标志 —— 进程内 int, 不依赖任何链。
+        # degraded 仍允许 benign dev commands, 光靠姿态预算不够硬。
+        self._sink_failures = 0
         self.stats: dict[str, int] = {
             "issued": 0, "confirmed": 0, "lost": 0,
-            "meta_failures": 0,
+            "meta_failures": 0, "sink_failures": 0,
         }
 
     @property
     def meta_failures(self) -> int:
         return self._meta_failures
+
+    @property
+    def sink_failures(self) -> int:
+        return self._sink_failures
+
+    def note_sink_failure(self, exc_kind: str = "") -> int:
+        """登记一次证据 sink 失败; 返回累计次数。
+
+        独立于凭证链的进程内计数, 与 ``meta_failures`` 同口径:
+        不用链去证明"链有没有在记失败"。
+        """
+        self._sink_failures += 1
+        self.stats["sink_failures"] = self._sink_failures
+        return self._sink_failures
 
     @property
     def lock(self) -> Any:
@@ -139,31 +166,45 @@ class WriteReceiptLedger:
 
     def _settle(self, issue_seq: int, *, state: str,
                 actual_len: int | None = None,
-                exc_kind: str = "") -> bool:
+                exc_kind: str = "", floor: bool = False) -> bool:
         try:
             self._append({"kind": "settlement",
                           "issue_seq": int(issue_seq),
                           "state": state,
                           "actual_len": (int(actual_len)
                                          if actual_len is not None else -1),
-                          "exc_kind": str(exc_kind)[:120]})
+                          "exc_kind": str(exc_kind)[:120],
+                          "floor": bool(floor)})
             return True
         except Exception:  # noqa: BLE001
             self._meta_failures += 1
             self.stats["meta_failures"] = self._meta_failures
             return False
 
-    def confirm(self, issue_seq: int, actual_len: int) -> bool:
-        """写入成功后落定；同时把实际链长钉进凭证，供离线对账。"""
+    def confirm(self, issue_seq: int, actual_len: int,
+                *, floor: bool = False) -> bool:
+        """写入成功后落定；把实际序号/链长钉进凭证，供离线对账。
+
+        ``floor=True`` (v94) 用于**并发**写入: ``actual_len`` 是本次
+        写入自己的 ``rec.seq``, ``expected_len`` 只是"必须大于写入前
+        记录数"的下界。多个写入交织时全局 ``length()`` 会被别的线程
+        推高, 用相等比较会把正常并发误判成 ``silent_drop``。
+        """
         ok = self._settle(issue_seq, state="confirmed",
-                          actual_len=int(actual_len))
+                          actual_len=int(actual_len), floor=floor)
         if ok:
             self.stats["confirmed"] += 1
         return ok
 
-    def lose(self, issue_seq: int, exc_kind: str = "") -> bool:
-        """写入失败后落定；漏写变成一条**显式可复核**的凭证。"""
-        ok = self._settle(issue_seq, state="lost", exc_kind=exc_kind)
+    def lose(self, issue_seq: int, exc_kind: str = "",
+             actual_len: int = -1, *, floor: bool = False) -> bool:
+        """写入失败后落定；漏写变成一条**显式可复核**的凭证。
+
+        ``actual_len`` (v94) 钉进"静默丢弃但链长没变"的现场, 让
+        ``gaps()`` 能同时给出期望值与实际值, 而不只是一句异常类型。
+        """
+        ok = self._settle(issue_seq, state="lost", exc_kind=exc_kind,
+                          actual_len=actual_len, floor=floor)
         if ok:
             self.stats["lost"] += 1
         return ok
@@ -184,7 +225,8 @@ class WriteReceiptLedger:
                         "component": str(src.get("component", "")),
                         "kind": str(src.get("write_kind", "")),
                         "exc_kind": str(r.get("exc_kind", "")),
-                        "expected_len": int(src.get("expected_len", -1))})
+                        "expected_len": int(src.get("expected_len", -1)),
+                        "actual_len": int(r.get("actual_len", -1))})
         return out
 
     def verify(self) -> dict[str, Any]:
@@ -227,10 +269,18 @@ class WriteReceiptLedger:
                     problems.append({"rule": "lost_write",
                                      "seq": str(i + 1),
                                      "remedy": _REMEDIES["lost_write"]})
+                    if str(r.get("exc_kind", "")) == "silent_drop":
+                        problems.append({"rule": "silent_drop",
+                                         "seq": str(i + 1),
+                                         "remedy": _REMEDIES["silent_drop"]})
                 elif st == "confirmed":
                     exp = int(issues.get(s, {}).get("expected_len", -1))
                     act = int(r.get("actual_len", -1))
-                    if act != exp:
+                    # floor 模式: expected_len 是序号下界 (并发交织);
+                    # 严格模式: 必须恰好等于 (串行/单元测试)。
+                    mismatched = (act < exp if bool(r.get("floor", False))
+                                  else act != exp)
+                    if mismatched:
                         problems.append({
                             "rule": "expected_len_mismatch",
                             "seq": str(i + 1),
@@ -243,6 +293,9 @@ class WriteReceiptLedger:
         for s in sorted(set(issues) - set(settled)):
             problems.append({"rule": "missing_confirm", "seq": str(s),
                              "remedy": _REMEDIES["missing_confirm"]})
+        if self._sink_failures:
+            problems.append({"rule": "sink_failure_active", "seq": "sink",
+                             "remedy": _REMEDIES["sink_failure_active"]})
         if self._meta_failures:
             problems.append({"rule": _RULE_META_FAILURE, "seq": "meta",
                              "remedy": _REMEDIES[_RULE_META_FAILURE]})
@@ -251,7 +304,8 @@ class WriteReceiptLedger:
                  "issue_seq": r.get("issue_seq"),
                  "component": str(r.get("component", "")),
                  "expected_len": r.get("expected_len"),
-                 "actual_len": r.get("actual_len")}
+                 "actual_len": r.get("actual_len"),
+                 "floor": bool(r.get("floor", False))}
                 for r in rs if isinstance(r, dict)]
         lost = sum(1 for x in rows if x["state"] == "lost")
         confirmed = sum(1 for x in rows if x["state"] == "confirmed")
@@ -260,6 +314,7 @@ class WriteReceiptLedger:
                 "head": prev[:16],
                 "issued": len(issues), "confirmed": confirmed,
                 "lost": lost, "pending": len(issues) - len(settled),
+                "sink_failures": self._sink_failures,
                 "meta_failures": self._meta_failures}
         return {**body, "digest": _sha(body)[:16],
                 "note": "链内自洽 + 期望写入守恒; 别的链全绿时不假装它们坏了"}
@@ -274,10 +329,13 @@ class WriteReceiptLedger:
             errs.append("ok mismatch")
         if int(c.get("lost", -1)) != v["lost"]:
             errs.append("lost mismatch")
+        if int(c.get("sink_failures", -1)) != v["sink_failures"]:
+            errs.append("sink_failures mismatch")
         return {"ok": not errs, "problems": errs, "recomputed": v}
 
     def report(self) -> dict[str, Any]:
         return {"name": self.name, "stats": dict(self.stats),
+                "sink_failures": self._sink_failures,
                 "meta_failures": self._meta_failures,
                 "verify": self.verify(),
                 "note": "逐次写入因果凭证; 元账本异常 fail-closed"}
@@ -306,8 +364,9 @@ class SinkBleedWindow:
 def report() -> dict[str, Any]:
     return {"name": "evidence_write_receipt",
             "kinds": list(_KINDS), "states": list(_STATES),
-            "rules": ["lost_write", "missing_confirm",
-                      "orphan_settlement", "duplicate_settlement",
-                      "expected_len_mismatch", _RULE_META_FAILURE],
-            "note": "期望写入守恒 + 元账本失败 fail-closed; "
+            "rules": ["lost_write", "silent_drop", "sink_failure_active",
+                      "missing_confirm", "orphan_settlement",
+                      "duplicate_settlement", "expected_len_mismatch",
+                      _RULE_META_FAILURE],
+            "note": "期望写入守恒 + 静默丢弃识别 + sink 失败 fail-closed; "
                     "与 v90 批次计数守恒互补"}

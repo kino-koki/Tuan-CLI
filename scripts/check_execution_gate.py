@@ -104,6 +104,13 @@ def probe_wiring() -> dict[str, Any]:
                      or "evidence_write_receipt" in _read("docs/execution-gate.md")),
         "v93_changelog": "v93" in _read("CHANGELOG.md"),
         "v93_day1": "证据写入回执" in _read("scripts/day1_verify.py"),
+        "v94_tests": (ROOT / "tests/test_core_v94_sink_fail_closed.py").is_file(),
+        "v94_docs": ("静默丢弃" in _read("docs/execution-gate.md")
+                     or "sink_failure_active" in _read("docs/execution-gate.md")),
+        "v94_changelog": "v94" in _read("CHANGELOG.md"),
+        "v94_day1": "证据 sink 失败" in _read("scripts/day1_verify.py"),
+        "v94_gate": "_evidence_sink_failed" in _read(
+            "tuan_cli/core/execution_gate.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -1418,6 +1425,192 @@ def probe_v93_evidence_receipts() -> dict[str, Any]:
                        unit_concurrent, seal_refuses))}
 
 
+def probe_v94_sink_fail_closed() -> dict[str, Any]:
+    """v94: 静默丢弃识别 + sink 失败硬 fail-closed + 并发下界语义。
+
+    真实缺口 (实测复现): v93 只把"抛异常"路径凭证化,
+    ``DecisionDossier.append`` 返回 ``None`` 静默丢弃 (unknown kind /
+    跨会话 / 时间倒填) 时当轮 ``lost=0`` / 无失血 / 姿态 normal /
+    dispatch 照走, 只在离线 ``verify()`` 留一条
+    ``expected_len_mismatch``。另一头 v93 抛异常后只到 degraded,
+    而 degraded 仍允许 benign dev commands —— ``read_file`` /
+    ``git_status`` 照样 dispatch, 证据链不完整却只软降级。
+    """
+    import types
+    from tuan_cli.core.evidence_write_receipt import (
+        WriteReceiptLedger, report as wr_report)
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return types.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def build() -> tuple:
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=reg, messages=msgs)
+        ctx = types.SimpleNamespace(session_id="s-v94", workspace="",
+                                    diagnostic=False)
+        g = ex._execution_gate_obj(ctx)  # noqa: SLF001
+        return ex, g, reg, msgs, ctx
+
+    def patch_silent(dossier: Any, kinds: tuple[str, ...]) -> None:
+        orig = dossier.append
+
+        def silent(kind: str, **kw: Any) -> Any:
+            if kind in kinds:
+                return None
+            return orig(kind, **kw)
+
+        dossier.append = silent
+
+    def patch_boom(dossier: Any, kinds: tuple[str, ...]) -> None:
+        orig = dossier.append
+
+        def boom(kind: str, **kw: Any) -> Any:
+            if kind in kinds:
+                raise RuntimeError("sink write failed")
+            return orig(kind, **kw)
+
+        dossier.append = boom
+
+    wired = ("silent_drop" in wr_report()["rules"]
+             and "sink_failure_active" in wr_report()["rules"])
+    # 干净主链 (含 40 并发) 不受影响
+    ex0, g0, reg0, _m0, c0 = build()
+    ex0.execute_batch([{"id": "t%d" % i, "function": {
+        "name": "probe", "arguments": "{}"}} for i in range(40)], c0)
+    clean_ok = (len(reg0.calls) == 40
+                and g0.posture.posture == "normal"
+                and g0.write_receipts.verify()["ok"]
+                and ex0.last_concurrency_audit["ok"]
+                and not g0._evidence_sink_failed)  # noqa: SLF001
+
+    # A: effect 静默丢弃 -> 显式 lost / silent_drop / 失血 / benign 不再放行
+    ex, g, reg, msgs, c = build()
+    patch_silent(g.dossier, ("effect",))
+    ex.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], c)
+    v = g.write_receipts.verify()
+    rules = [x["rule"] for x in v["problems"]]
+    gaps = g.write_receipts.gaps()
+    bleeds = [x.payload.get("kind") for x in g.dossier.records()
+              if x.kind == "posture_change"]
+    before = len(reg.calls)
+    ex.execute_batch([{"id": "b1", "function": {
+        "name": "read_file", "arguments": "{}"}},
+        {"id": "b2", "function": {
+            "name": "git_status", "arguments": "{}"}}], c)
+    silent_red = (
+        before == 1 and v["lost"] == 1
+        and "lost_write" in rules and "silent_drop" in rules
+        and "sink_failure_active" in rules
+        and len(gaps) == 1 and gaps[0]["exc_kind"] == "silent_drop"
+        and gaps[0]["expected_len"] > gaps[0]["actual_len"]
+        and "evidence_sink_failure" in bleeds
+        and g._evidence_sink_failed  # noqa: SLF001
+        and v["sink_failures"] >= 1
+        and len(reg.calls) == before
+        and "证据写入失败" in str(msgs[-1]["content"])
+        and "执行决策闸门拦截" in str(msgs[-1]["content"]))
+    claim_ok = g.write_receipts.verify_claim(v)["ok"]
+    bad_claim = dict(v); bad_claim["sink_failures"] = 0
+    claim_tamper = not g.write_receipts.verify_claim(bad_claim)["ok"]
+
+    # B: v93 的抛异常路径也不再只软降到 degraded
+    ex2, g2, reg2, msgs2, c2 = build()
+    patch_boom(g2.dossier, ("effect",))
+    ex2.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], c2)
+    ex2.execute_batch([{"id": "b1", "function": {
+        "name": "read_file", "arguments": "{}"}}], c2)
+    hard_brake = (reg2.calls == ["probe"]
+                  and g2.posture.posture in ("degraded", "fail_closed")
+                  and "证据写入失败" in str(msgs2[-1]["content"])
+                  and g2._evidence_sink_failed  # noqa: SLF001
+                  and g2.write_receipts.verify()["lost"] == 1)
+
+    # C: decision 写入静默丢弃 -> 发现轮即拒, dispatch 一次都不发生
+    ex3, g3, reg3, msgs3, c3 = build()
+    patch_silent(g3.dossier, ("decision",))
+    ex3.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], c3)
+    v3 = g3.write_receipts.verify()
+    same_round = (len(reg3.calls) == 0
+                  and v3["lost"] == 1
+                  and "silent_drop" in [x["rule"] for x in v3["problems"]]
+                  and "证据写入失败" in str(msgs3[-1]["content"]))
+
+    # D: 并发下界语义 4 轮稳定 (接线时抓出的第三处真缺陷)
+    concurrent_ok = True
+    for _ in range(4):
+        exc, gc, regc, _mc, cc = build()
+        exc.execute_batch([{"id": "t%d" % i, "function": {
+            "name": "probe", "arguments": "{}"}} for i in range(40)], cc)
+        rc = gc.write_receipts.verify()
+        if not (len(regc.calls) == 40 and rc["ok"]
+                and rc["lost"] == 0
+                and gc.posture.posture == "normal"
+                and not gc._evidence_sink_failed):  # noqa: SLF001
+            concurrent_ok = False
+            break
+
+    # E: 纯函数 floor 语义 / 严格模式不回退 / 元账本仍 fail-closed
+    led = WriteReceiptLedger()
+    s1, _ = led.issue("dossier", "effect", expected_len=2)
+    led.confirm(s1, 7, floor=True)   # 并发: rec.seq 高于下界, 合法
+    v_strict = led.verify()
+    led2 = WriteReceiptLedger()
+    s2, _ = led2.issue("dossier", "effect", expected_len=1)
+    led2.confirm(s2, 99)             # 严格模式: 仍判 mismatch (v93 语义)
+    led3 = WriteReceiptLedger()
+    s3, _ = led3.issue("dossier", "effect", expected_len=2)
+    led3.lose(s3, "silent_drop", actual_len=1, floor=True)
+    led3.note_sink_failure("silent_drop")
+    v3u = led3.verify()
+    rules3 = [x["rule"] for x in v3u["problems"]]
+    floor_ok = (
+        v_strict["ok"] and v_strict["rows"][1]["floor"] is True
+        and "expected_len_mismatch" in
+        [x["rule"] for x in led2.verify()["problems"]]
+        and "silent_drop" in rules3
+        and "sink_failure_active" in rules3
+        and v3u["lost"] == 1 and v3u["sink_failures"] == 1
+        and led3.gaps()[0]["actual_len"] == 1
+        and led3.verify_claim(v3u)["ok"])
+    bad3 = dict(v3u); bad3["sink_failures"] = 0
+    claim3_tamper = not led3.verify_claim(bad3)["ok"]
+
+    # F: 元账本自身失败仍是同轮 fail-closed (v93 能力不回退)
+    ex4, g4, reg4, msgs4, c4 = build()
+    g4.write_receipts._append = (  # noqa: SLF001 - 门禁内变异负例
+        lambda b: (_ for _ in ()).throw(RuntimeError("meta")))
+    ex4.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], c4)
+    meta_ok = (len(reg4.calls) == 0
+               and "凭证账本异常" in str(msgs4[-1]["content"])
+               and g4.write_receipts.meta_failures > 0)
+
+    return {"main_chain_wired": wired and clean_ok,
+            "silent_drop_becomes_explicit_lost": silent_red,
+            "claim_and_sink_counter": claim_ok and claim_tamper,
+            "raised_path_hard_fail_closed": hard_brake,
+            "decision_drop_same_round_denied": same_round,
+            "concurrent_floor_semantics_stable": concurrent_ok,
+            "floor_and_strict_modes": floor_ok and claim3_tamper,
+            "meta_ledger_still_fail_closed": meta_ok,
+            "ok": all((wired, clean_ok, silent_red, claim_ok,
+                       claim_tamper, hard_brake, same_round,
+                       concurrent_ok, floor_ok, claim3_tamper, meta_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -1431,7 +1624,8 @@ def main(argv: list[str] | None = None) -> int:
          "v90_concurrency": probe_v90_concurrency(),
          "v91_seal_manifest": probe_v91_seal_manifest(),
          "v92_seal_monotonic": probe_v92_seal_monotonic(),
-         "v93_evidence_receipts": probe_v93_evidence_receipts()}
+         "v93_evidence_receipts": probe_v93_evidence_receipts(),
+         "v94_sink_fail_closed": probe_v94_sink_fail_closed()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

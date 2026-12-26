@@ -555,6 +555,20 @@ def g_execgate():
               bool(v93.get("meta_ledger_failure_fail_closed"))
               and bool(v93.get("concurrent_consumption_atomic")),
               "probes green")
+        v94 = d.get("v94_sink_fail_closed", {})
+        check("execgate", "证据 sink 失败硬 fail-closed (静默丢弃不再全放行)",
+              bool(v94.get("main_chain_wired"))
+              and bool(v94.get("silent_drop_becomes_explicit_lost"))
+              and bool(v94.get("claim_and_sink_counter"))
+              and bool(v94.get("raised_path_hard_fail_closed"))
+              and bool(v94.get("decision_drop_same_round_denied")),
+              ", ".join(x for x, ok in v94.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "并发下界语义与 floor/strict 双模式",
+              bool(v94.get("concurrent_floor_semantics_stable"))
+              and bool(v94.get("floor_and_strict_modes"))
+              and bool(v94.get("meta_ledger_still_fail_closed")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

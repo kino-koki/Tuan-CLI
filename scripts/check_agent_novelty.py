@@ -729,6 +729,85 @@ def probe_posture() -> dict[str, Any]:
         and _ex93c._execution_gate.arguments.verify().ok  # noqa: SLF001
         and _ex93c.last_concurrency_audit["ok"])
 
+    # v94: 静默丢弃识别 / sink 失败硬 fail-closed / 并发下界语义
+    import types as _t94
+    from tuan_cli.core.evidence_write_receipt import (  # noqa: E402
+        WriteReceiptLedger as _WRL94, report as _wr_report94)
+
+    _l94 = _WRL94()
+    _s94, _ = _l94.issue("dossier", "effect", expected_len=2)
+    _l94.confirm(_s94, 7, floor=True)
+    _l94b = _WRL94()
+    _s94b, _ = _l94b.issue("dossier", "effect", expected_len=2)
+    _l94b.lose(_s94b, "silent_drop", actual_len=1, floor=True)
+    _l94b.note_sink_failure("silent_drop")
+    _v94b = _l94b.verify()
+    _rules94 = [x["rule"] for x in _v94b["problems"]]
+    v94_floor = (
+        "silent_drop" in _wr_report94()["rules"]
+        and "sink_failure_active" in _wr_report94()["rules"]
+        and _l94.verify()["ok"]
+        and "silent_drop" in _rules94
+        and "sink_failure_active" in _rules94
+        and _v94b["lost"] == 1
+        and _l94b.gaps()[0]["actual_len"] == 1
+        and _l94b.verify_claim(_v94b)["ok"])
+
+    class _R94:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return _t94.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def _build94() -> tuple:
+        r = _R94()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=r, messages=msgs)
+        ctx = _t94.SimpleNamespace(session_id="s-v94", workspace="",
+                                   diagnostic=False)
+        g = ex._execution_gate_obj(ctx)  # noqa: SLF001
+        return ex, g, r, msgs, ctx
+
+    # 静默丢弃 -> 显式 lost + benign 不再放行
+    _ex94, _g94, _r94, _m94, _c94 = _build94()
+    _d94 = _g94.dossier
+    _orig94 = _d94.append
+
+    def _silent94(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            return None
+        return _orig94(kind, **kw)
+
+    _d94.append = _silent94
+    _ex94.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], _c94)
+    _rv94 = _g94.write_receipts.verify()
+    _ex94.execute_batch([{"id": "b1", "function": {
+        "name": "read_file", "arguments": "{}"}}], _c94)
+    v94_silent_drop = (
+        _r94.calls == ["probe"] and _rv94["lost"] == 1
+        and "silent_drop" in [x["rule"] for x in _rv94["problems"]]
+        and "sink_failure_active" in
+        [x["rule"] for x in _rv94["problems"]]
+        and _g94._evidence_sink_failed  # noqa: SLF001
+        and "证据写入失败" in str(_m94[-1]["content"])
+        and _g94.write_receipts.gaps()[0]["exc_kind"] == "silent_drop")
+    # 并发下界语义 40 并发仍全绿
+    _ex94c, _g94c, _r94c, _m94c, _c94c = _build94()
+    _ex94c.execute_batch([{"id": "t%d" % i, "function": {
+        "name": "probe", "arguments": "{}"}} for i in range(40)], _c94c)
+    v94_concurrent = (
+        len(_r94c.calls) == 40
+        and _g94c.write_receipts.verify()["ok"]
+        and _g94c.posture.posture == "normal"
+        and not _g94c._evidence_sink_failed  # noqa: SLF001
+        and _ex94c.last_concurrency_audit["ok"])
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -766,6 +845,9 @@ def probe_posture() -> dict[str, Any]:
         "v93_meta_ledger_fail_closed": v93_meta,
         "v93_lost_write_brakes_and_consumption": (v93_main_chain
                                                    and v93_concurrency),
+        "v94_floor_and_sink_counter": v94_floor,
+        "v94_silent_drop_hard_fail_closed": v94_silent_drop,
+        "v94_concurrent_floor_stable": v94_concurrent,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

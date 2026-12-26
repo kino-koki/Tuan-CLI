@@ -126,6 +126,8 @@ class ExecutionGate:
         # v93: 逐次证据写入的因果凭证 (链内自洽 != 没有漏写)
         self.write_receipts = WriteReceiptLedger()
         self.sink_window = SinkBleedWindow()
+        # v94: 证据 sink 失败标志 (degraded 仍放行 benign, 不够硬)
+        self._evidence_sink_failed = False
         self._register_ledgers()
 
     def _register_ledgers(self) -> None:
@@ -396,15 +398,26 @@ class ExecutionGate:
             return GateDecision(False, "执行闸门异常, fail-closed 拒绝",
                                 self.posture.posture)
 
-    def _record(self, kind: str, tool: str, payload: dict[str, Any]) -> None:
+    def _record(self, kind: str, tool: str, payload: dict[str, Any]) -> bool:
         # v93: 只有真实写入成功才登记 decision 序号; 漏写不假装已裁决
-        if (self._receipted_append(kind, tool=tool, payload=payload)
-                and kind == "decision"):
+        ok = self._receipted_append(kind, tool=tool, payload=payload)
+        if ok and kind == "decision":
             self._decisions[tool] = len(self.dossier.records())
+        return ok
 
     # -------------------------------------------------- v93 证据写入凭证
     def _sink_bleed(self, component: str, exc_kind: str) -> None:
-        """证据写入失败喂回制动器; 同 component 只喂一次, 凭证仍逐条记。"""
+        """证据写入失败喂回制动器; 同 component 只喂一次, 凭证仍逐条记。
+
+        v94: 无论去重是否放行, 都登记 sink 失败标志与账本计数 ——
+        证据写不进去必须 fail-closed, 不能只靠 degraded 软降级。
+        """
+        self._evidence_sink_failed = True
+        try:
+            self.write_receipts.note_sink_failure(exc_kind)
+        except Exception as exc:  # noqa: BLE001 - 计数异常不静默
+            log.error("ExecutionGate: sink 失败计数异常: %s", exc)
+            self._guard_healthy = False
         if not self.sink_window.should_bleed(component):
             return
         try:
@@ -431,6 +444,7 @@ class ExecutionGate:
         if bad:
             # 元账本自身坏了: 不用凭证链证明凭证链, 直接 fail-closed
             self._guard_healthy = False
+            self._evidence_sink_failed = True
             try:
                 self.posture.observe("evidence_sink_failure",
                                      detail="meta ledger failure")
@@ -441,19 +455,41 @@ class ExecutionGate:
         if tool:
             kw["tool"] = tool
         try:
-            self.dossier.append(kind, **kw)  # 真实写入 (不可走凭证包装, 防递归)
+            # 真实写入 (不可走凭证包装, 防递归)。返回 sealed record:
+            # 这是"这条写入真的进链了"的**逐条**真值, 不受并发交织影响。
+            rec = self.dossier.append(kind, **kw)
         except Exception as exc:  # noqa: BLE001 - 不改控制流, 但绝不静默
             self.write_receipts.lose(seq, type(exc).__name__)
             self._sink_bleed("dossier", type(exc).__name__)
             return False
-        if not self.write_receipts.confirm(seq, length()):
+        # v94: 期望/实际长度对账从"事后离线"提前到"当轮实时"。
+        # append 返回 None 静默丢弃 (unknown kind / 跨会话 / 时间倒填)
+        # 时不抛异常, v93 只会在 verify 里留一条 expected_len_mismatch,
+        # 当轮却 lost=0 / 无失血 / 姿态 normal / dispatch 照走。
+        # 用 rec.seq 而非全局 length(): 并发下 length() 会被别的线程
+        # 推高, 相等比较会把正常并发误判成 silent_drop (接线时实测,
+        # 40 个并行调用只剩 13 次 dispatch)。
+        if rec is None:
+            self.write_receipts.lose(seq, "silent_drop",
+                                     actual_len=length(), floor=True)
+            self._sink_bleed("dossier", "silent_drop")
+            return False
+        if not self.write_receipts.confirm(
+                seq, int(getattr(rec, "seq", expected)), floor=True):
             self._guard_healthy = False
+            self._evidence_sink_failed = True
         return True
 
     def _before(self, fn_name: str, fn_args: Any, ctx: Any) -> GateDecision:
         # v93: 凭证账本自身异常不走"链内自洽"那套, 直接 fail-closed
         if self.write_receipts.meta_failures:
             return GateDecision(False, "证据凭证账本异常, fail-closed 拒绝",
+                                self.posture.posture)
+        # v94: 证据 sink 失败后必须硬 fail-closed。degraded 仍允许
+        # benign dev commands / diagnostics, 软降级挡不住后续写入,
+        # 而证据链已经不完整 —— 这是 v93 实测留下的绕行路径。
+        if self._evidence_sink_failed:
+            return GateDecision(False, "证据写入失败, fail-closed 拒绝",
                                 self.posture.posture)
         diag = bool(getattr(ctx, "diagnostic", False))
         benign = bool(getattr(ctx, "benign", False))
@@ -497,7 +533,7 @@ class ExecutionGate:
             self._rehearse(fn_name, ctx, evidence)
 
         args_digest, _shape = canonical_args(fn_args)
-        self._record("decision", fn_name, {
+        decision_ok = self._record("decision", fn_name, {
             "allowed": True, "reason": "gate allow", "posture": pv.posture,
             "args_digest": args_digest,
             "lease_checked": bool(cap and cap in self._issued)})
@@ -505,6 +541,11 @@ class ExecutionGate:
         # v93: 本轮才出现的元账本异常也不能放行 (发现轮即制动)
         if self.write_receipts.meta_failures:
             return GateDecision(False, "证据凭证账本异常, fail-closed 拒绝",
+                                self.posture.posture)
+        # v94: 本轮 decision 写入静默丢弃/异常时, 发现轮即拒绝,
+        # 不 bind、不返回 allow (否则 dispatch 已经越过闸门)
+        if not decision_ok or self._evidence_sink_failed:
+            return GateDecision(False, "证据写入失败, fail-closed 拒绝",
                                 self.posture.posture)
         self.arguments.bind(fn_name, fn_args,
                             decision_seq=self._decisions.get(fn_name, 0))
