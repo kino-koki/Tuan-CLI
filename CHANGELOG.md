@@ -13,6 +13,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 建议可执行性与结果卡决策签名 (v83)
+
+**1. 恢复动作可执行性契约** (`tuan_cli/tools/cua/advice_executability.py`)
+已有层都在管"该给什么建议"，没有一层管"这条建议交出去能不能跑"。
+用真实 `parse_line` 一查就抓到两处**手册里的假命令**（不是假想缺口）：
+
+| 原动作 | 真实解析结果 |
+|---|---|
+| `wait 后重试` | `parse_line` 返回 `None`（`wait` 需整数 `ms`），上行命令被静默丢弃 |
+| `observe --force` | `Command("observe", {})` —— `--force` 被 `_SPEC["observe"] == []` **静默吞掉**，用户以为强制重取屏，执行的是普通 observe |
+
+本模块用**真实的 `protocol.parse_line`** 做静态校验（不执行、无副作用）：
+`kind == "command"` 必须解析成功且 `parsed.to_line()` 与动作串一致
+（多余 token 被吞判 `silent_args_dropped`），否则 `unparseable`；
+`config / human / resume` 如实标 `non_protocol`（自然语言指引或 API
+调用，不判红也不假装能跑）。输出逐条 `Assessment` 与稳定 `digest`。
+
+`_PLAYBOOK` 两处假命令已修：`wait 后重试` → `wait 500`，
+`observe --force` → `observe`（why 明说"强制取屏由 observe 直调承担，
+行命令不带假 --force 参数"）。`audit_playbook()` 提供**手册整体护栏**：
+17 条里 7 条 command 建议全 `executable`、零违规；`debrief` 把校验写进
+结果卡 `evidence["advice_executability"]`，`render_detail` 仅对不诚实
+情况给可见告警（正常情况逐字不变）。
+
+**2. 结果卡决策签名** (`tuan_cli/tools/cua/outcome_attestation.py`)
+时间线 `outcome` 事件写的是 `human_summary` **自由文本**，handoff 的
+`outcomes` 是独立复制的另一份，I17 只重算卡片内部 `root_cause` 摘要
+—— 把移交包里某张卡的 `status` 从 `partial` 改成 `achieved`、或换掉
+`next_best`，链内哈希与已有不变量都仍然自洽，**卡片与叙事脱节没人抓**。
+
+`attest(outcome)` 取固定语义字段（status / goal / confidence /
+next_best / 关键计数 / contract 适用性 / root_cause 摘要 / 建议可执行性），
+不含自由文本与时间戳，稳定可重算；`_store` 在写 `outcome` 事件后补一条
+`attestation` 时间线事件（KINDS / stats / `_slim` 同步扩字段），
+`handoff` 收 `attestations` 声明并在交接卡显示条数。
+`verify_package(pkg)` 对 `outcomes` **逐张重算**，与随包声明、时间线
+事件三方比对：改写卡片、改写声明、改写事件、增删卡片、乱序全判红
+并给具体 `mismatches`。
+
+**跨账本不变量扩到 19 条**：I18（command 类下一步必须可执行）、
+I19（签名三方一致，`verify_package` 离线重算）。与 I17 互补：I17 只
+锁定卡片内部裁决摘要，I19 锁定整张卡结论与叙事的绑定。
+
+接线: `check_cua_experience.py` 扩到 23 组 (advice_executability /
+attestation 真跑 A/B + 变异探针, invariants 组新增 2 条变异并更新到
+19 条口径); `tests/test_cua_v83_advice_attestation.py`; day1 experience
+组新增两项; docs / 双语 README / CHANGELOG 追加 v83 条目。
+CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 只校验**语法可执行性**，不证明动作在当前界面上有效
+（坐标/权限属运行时）; 不执行命令、不改闸门, 校验失败只如实标注并给
+remedy; 签名只保证结论字节一致, 不证明当时判断正确; final workflow
+仍受 `workflow` scope 限制待落地。
+
 ### 新增 · CUA 声明式根因裁决与契约作用域 (v82)
 
 **1. 声明式根因裁决** (`tuan_cli/tools/cua/failure_taxonomy.py`)

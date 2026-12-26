@@ -747,3 +747,32 @@ critical 并给 `observe --force` 具体恢复动作; `epoch`/`drift_baseline`/
 变异探针 (共 21 组)、新回归测试、3 条新语义变异、day1 新两项验证;
 CI workflow 与权威补丁无需改动。边界: 两层都只观测/判定/建议; 优先级
 是工程约定非形式化因果证明; final workflow 仍受 `workflow` scope 限制。
+
+**v83: 建议可执行性 + 结果卡决策签名 —— 最后一公里, 以及卡片必须和自己的叙事对得上。**
+此前每层都在决定"给什么建议", 没有一层管"这条建议交出去能不能跑"。
+用真实 `protocol.parse_line` 一查就抓到**恢复手册里两处假命令**:
+`wait 后重试` 返回 `None` (`wait` 需整数 `ms`) 会被静默丢弃;
+`observe --force` 解析成 `Command("observe", {})`, `--force` 被
+`_SPEC["observe"] == []` **静默吞掉** —— 用户以为强制重取屏, 执行的
+却是普通 observe。`tuan_cli/tools/cua/advice_executability.py` 静态校验
+每条 `NextBestAction` (不执行、无副作用): `command` 类必须解析成功且
+`parsed.to_line()` 与动作串一致 (否则 `unparseable` /
+`silent_args_dropped`), `config/human/resume` 如实标 `non_protocol`,
+不假装能跑。两处假命令已修 (`wait 500`、纯 `observe` 并在 why 明说
+强制取屏由 observe 直调承担), `audit_playbook()` 守住全部 17 条
+(7 条 command 全 executable、零违规), `debrief` 把校验写进结果卡,
+`render_detail` 仅对不诚实情况给可见告警 (正常逐字不变)。第二个方向
+`outcome_attestation.py`: 时间线 `outcome` 事件写的是自由文本
+`human_summary`, handoff 的 `outcomes` 是另一份拷贝, I17 只重算卡片
+内部 `root_cause` 摘要 —— 把某张卡 `status` 改成 `achieved` 或换掉
+`next_best`, 链内哈希与已有不变量仍全部自洽。**决策签名**把固定语义
+字段 (status/goal/confidence/next_best/关键计数/contract 适用性/
+root_cause 摘要/建议可执行性) 压成稳定 digest, 不含自由文本与时间戳;
+`_store` 补一条 `attestation` 时间线事件, handoff 收声明、交接卡显示
+条数, `verify_package()` 逐张重算并与声明、事件三方对账: 改写卡片/
+声明/事件、增删卡片、乱序全判红并给具体 mismatches。跨账本不变量扩到
+19 条 (I18 建议可执行 / I19 签名三方一致); 由门禁新增两组真跑 A/B +
+变异探针 (共 23 组)、新回归测试、2 条新语义变异、day1 新两项验证;
+CI workflow 与权威补丁无需改动。边界: 只校验语法可执行性, 不证明运行时
+有效; 不执行命令、不改闸门; 签名只保证结论字节一致, 不证明当时判断
+正确; final workflow 仍受 `workflow` scope 限制待落地。

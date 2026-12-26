@@ -92,6 +92,12 @@ _RULES: dict[str, tuple[str, str, str]] = {
     "I17_root_cause_digest_recomputable": (
         "critical", "结果卡根因裁决摘要无法离线重算 (裁决被事后改写)",
         "用 failure_taxonomy.arbitrate 对结果卡重算, 不接受随包写死的摘要"),
+    "I18_command_advice_executable": (
+        "critical", "结果卡给出 command 类下一步但行协议解析不了或带假参数",
+        "用 protocol.parse_line 校验动作串, 去掉被静默吞掉的多余 token"),
+    "I19_outcome_attestation_consistent": (
+        "critical", "结果卡结论与时间线 attestation 事件/随包签名三方脱节",
+        "用 outcome_attestation.verify_package 离线重算, 改写卡片或事件都不接受"),
 }
 
 
@@ -228,6 +234,20 @@ def check(pkg: dict[str, Any]) -> InvariantReport:
     # I16: 契约作用域不一致不得证实旧尺子
     verdicts["I16_scope_mismatch_blocks_confirmation"] = not any(
         bool(x.get("scope_mismatch")) and _confirmed(x) for x in cchain)
+
+    # I18 / I19: 建议可执行性 + 结果卡决策签名三方对账
+    from .advice_executability import assess
+    from .outcome_attestation import verify_package
+    bad_advice: list[str] = []
+    for i, _o in enumerate(outcomes):
+        _nb = _o.get("next_best")
+        if isinstance(_nb, dict) and _nb.get("kind") == "command":
+            _a = assess(_nb)
+            if _a.status in ("unparseable", "silent_args_dropped"):
+                bad_advice.append("outcomes[%d]:%s" % (i, _a.status))
+    verdicts["I18_command_advice_executable"] = not bad_advice
+    att = verify_package(pkg)
+    verdicts["I19_outcome_attestation_consistent"] = bool(att["ok"])
 
     # I01: satisfied 必须有链上 confirmed 转移
     any_confirmed = any(_confirmed(x) for x in cchain)

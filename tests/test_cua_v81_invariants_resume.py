@@ -58,13 +58,13 @@ class T01_Invariants(unittest.TestCase):
         _, pkg = _rich()
         inv = cli.check(pkg)
         self.assertTrue(inv.ok)
-        self.assertEqual(inv.checks, 17)
+        self.assertEqual(inv.checks, 19)
         self.assertTrue(inv.digest)
         self.assertEqual(cli.check(json.loads(json.dumps(
             pkg, ensure_ascii=False))).digest, inv.digest)
         self.assertTrue(handoff.verify(pkg)["invariants"]["ok"])
         self.assertEqual(_agent().status()["experience"]["invariants"]["count"],
-                         17)
+                         19)
 
     def test_semantic_mutations_caught_by_id(self):
         _, pkg = _rich()
@@ -178,7 +178,7 @@ class T02_ResumeIntegrity(unittest.TestCase):
         self.assertFalse(r["resume_consistent"])
         self.assertIn(("contract_fingerprint", "critical"), self._fields(r))
         self.assertEqual(r["next_best"]["source"], "resume_integrity")
-        self.assertIn("observe --force", r["next_best"]["action"])
+        self.assertEqual(r["next_best"]["action"], "observe")
         self.assertTrue(any(x["status"] == "resume_mismatch"
                             for x in a.experience.timeline.chain
                             if x["kind"] == "resume"))

@@ -41,7 +41,7 @@ from . import (cross_ledger_invariants, effort_ledger, playbook_memory,
 _PKG_KEYS = ("schema", "generated_t", "goal", "status", "contract",
              "compilation", "drift", "timeline", "playbook", "effort",
              "adoptions", "checkpoints", "outcomes",
-             "freshness", "capability")
+             "freshness", "capability", "attestations")
 SCHEMA = "tuan-cua-handoff/1"
 
 
@@ -89,6 +89,7 @@ def build(exp: Any) -> dict[str, Any]:
         "adoptions": [dict(x) for x in exp.adoptions[-16:]],
         "checkpoints": [cp.to_dict() for cp in exp.checkpoints[-8:]],
         "outcomes": [o.to_dict() for o in exp.outcomes[-8:]],
+        "attestations": [a.to_dict() for a in exp.attestations[-8:]],
         "freshness": ({"report": exp.freshness.report(),
                        "verdicts": [v.to_dict() for v in
                                     exp.freshness.verdicts[-32:]]}
@@ -204,6 +205,7 @@ def restore_readonly(pkg: dict[str, Any]) -> dict[str, Any]:
                                   .get("stats") or {}).get("checks", 0)),
              "契约作用域: %s" % (((pkg.get("contract_scope") or {})
                                .get("status")) or "未绑定"),
+             "结果卡签名: %d 条" % len(pkg.get("attestations") or []),
              "努力账本: %s" % ((ef.get("report") or {}).get("hint", "无记录")),
              "随包检查点: %d 个 / 采纳记录: %d 条" %
              (len(pkg.get("checkpoints") or []), len(pkg.get("adoptions") or []))]

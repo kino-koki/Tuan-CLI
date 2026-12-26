@@ -137,7 +137,7 @@ class T02_Freshness(unittest.TestCase):
         self.assertGreaterEqual(a.experience.contract.status()["freshness_blocks"], 1)
         self.assertTrue(any(x.get("evidence_stale")
                             for x in a.experience.contract.chain))
-        self.assertIn("observe --force", r.outcome.next_best.action)
+        self.assertEqual(r.outcome.next_best.action, "observe")
 
     def test_default_compat(self):
         a = _agent()

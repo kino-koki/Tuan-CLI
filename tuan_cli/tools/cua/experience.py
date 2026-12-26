@@ -48,8 +48,11 @@ from typing import Any
 
 from . import diag
 from . import cross_ledger_invariants
+from .advice_executability import AdviceExecutability
 from .contract_scope import ContractScope, criteria_digest
 from .failure_taxonomy import arbitrate, report as failure_taxonomy_report
+from .outcome_attestation import (attest, report as attestation_report,
+                                  Attestation)
 from .capability_preflight import CapabilityPreflight
 from .contract_compiler import ContractCompiler
 from .effort_ledger import EffortLedger
@@ -152,8 +155,9 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
         "config", "调高 max_actions 后重新发起，或拆成多个短任务",
         "动作预算是防失控上限，不允许静默绕过", True, "safety_gate"),
     "动作速率限制": (
-        "command", "wait 后重试",
-        "速率限制是防抖保护，等待即可恢复", True, "safety_gate"),
+        "command", "wait 500",
+        "速率限制是防抖保护，等待即可恢复；行协议 wait 需要整数 ms，"
+        "不写'后重试'这类解析不了的自然语言", True, "safety_gate"),
     "probe_block": (
         "command", "observe",
         "稳定性探针判此动作高风险；重取屏后换更保守的路径", True, "probe"),
@@ -165,9 +169,10 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
         "config", "接入真实帧源或切换非 dry-run 后端后重跑",
         "无真实帧可比对，效果不可判定，不谎称成功", True, "action_effect"),
     "stale_evidence": (
-        "command", "observe --force",
-        "屏幕证据已过期（超时未重取屏或连续复用旧观测）：强制重取屏后再判，"
-        "过期证据不会证实目标契约",
+        "command", "observe",
+        "屏幕证据已过期（超时未重取屏或连续复用旧观测）：重取屏后再判，"
+        "过期证据不会证实目标契约；行协议 observe 不带 --force 假参数"
+        "（强制取屏由 observe 直调承担）",
         True, "observation_freshness"),
     "rebind_contract": (
         "config", "重新编译或显式绑定当前目标的完成契约",
@@ -175,9 +180,10 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
         "可用 handle(auto_contract=True) 或重新 set_contract",
         True, "contract_scope"),
     "resume_mismatch": (
-        "command", "observe --force",
+        "command", "observe",
         "检查点与当前环境不一致：先重取屏并重新核对目标与完成条件，"
-        "必要时重新落检查点后再规划，不按旧 hint 盲目续跑",
+        "必要时重新落检查点后再规划，不按旧 hint 盲目续跑；"
+        "observe 行命令不带假 --force 参数（强制取屏由 observe 直调承担）",
         True, "resume_integrity"),
     "preflight_impossible": (
         "config", "接入缺失后端或改用可证实的完成条件",
@@ -255,6 +261,8 @@ class ExperienceLoop:
         # v80: 能力预检 / 观测新鲜度 / 安全姿态联动 (均可选、只读)
         self.preflight = CapabilityPreflight()
         self.resume_integrity = ResumeIntegrity()
+        self.advice_exec = AdviceExecutability()
+        self.attestations: list[Attestation] = []
         self.freshness: ObservationFreshness | None = None
         self.bleed_sink: Any = None
         self._last_advice: NextBestAction | None = None
@@ -711,6 +719,10 @@ class ExperienceLoop:
         # 变成可复核的 primary/secondary/suppressed 结论, 不改判定本身。
         rc = arbitrate(o)
         o.evidence["root_cause"] = rc.to_dict()
+        # v83: 最后一公里 —— 结果卡给出的"下一步"必须真的能被行协议
+        # 解析, 且不得带被静默吞掉的假参数。只静态校验, 不执行。
+        ae = self.advice_exec.note(o.next_best)
+        o.evidence["advice_executability"] = ae.to_dict()
         self.stats[o.status] = self.stats.get(o.status, 0) + 1
         if o.next_best is not None:
             self.stats["playbooks"] += 1
@@ -761,6 +773,16 @@ class ExperienceLoop:
             kind="outcome", goal=o.goal, status=o.status,
             summary=o.human_summary, contract=o.evidence.get("contract"),
             advice=self.adoptions[-1] if self.adoptions else None)
+        # v83: 结果卡决策签名 —— 结论字节与时间线叙事绑定, 防卡片
+        # 被事后改写 / 与叙事脱节 (I19 三方离线对账)。
+        a = attest(o, seq=len(self.outcomes) - 1)
+        self.attestations.append(a)
+        self.attestations = self.attestations[-64:]
+        self.timeline.note(
+            kind="attestation", goal=o.goal, status=o.status,
+            summary=a.digest,
+            contract={"attestation": a.digest, "status": o.status,
+                      "confidence": o.confidence})
 
     # ------------------------------------------------------------ 用户出口
     def render_detail(self, result: Any, base_detail: str) -> str:
@@ -776,6 +798,10 @@ class ExperienceLoop:
             parts.append("[只读先验] " + str(prior.get("advisory", "")))
         if o.next_best is not None and o.next_best.action:
             parts.append("下一步[%s]: %s" % (o.next_best.kind, o.next_best.action))
+            ae = o.evidence.get("advice_executability")
+            if isinstance(ae, dict) and ae.get("dishonest"):
+                parts.append("[建议可执行性告警] %s: %s"
+                             % (ae.get("status"), ae.get("remedy")))
         return " | ".join(p for p in parts if p)
 
     # ------------------------------------------------------------ 检查点 / 续跑
@@ -936,6 +962,8 @@ class ExperienceLoop:
                 "resume_integrity": self.resume_integrity.report(),
                 "invariants": cross_ledger_invariants.report(),
                 "failure_taxonomy": failure_taxonomy_report(),
+                "advice_executability": self.advice_exec.report(),
+                "outcome_attestation": attestation_report(),
                 "contract_scope": (self.contract.scope.report()
                                    if self.contract is not None
                                    and self.contract.scope is not None

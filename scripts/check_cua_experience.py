@@ -66,6 +66,11 @@ from tuan_cli.tools.cua.resume_integrity import ResumeIntegrity  # noqa: E402
 from tuan_cli.tools.cua.failure_taxonomy import (  # noqa: E402
     arbitrate, report as taxonomy_report, TAXONOMY)
 from tuan_cli.tools.cua.contract_scope import ContractScope, criteria_digest  # noqa: E402
+from tuan_cli.tools.cua.advice_executability import (  # noqa: E402
+    assess, audit_playbook)
+from tuan_cli.tools.cua.outcome_attestation import (  # noqa: E402
+    attest, verify_package, report as attestation_report)
+from tuan_cli.tools.cua.experience import _PLAYBOOK  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -914,7 +919,7 @@ def probe_freshness() -> dict[str, Any]:
              and "freshness" in a.status()["experience"])
     # 具体恢复动作 (强制重取屏), 不是空泛文案
     concrete = (playbook("stale_evidence").source == "observation_freshness"
-                and "observe --force" in playbook("stale_evidence").action
+                and assess(playbook("stale_evidence")).status == "executable"
                 and "重取屏" in playbook("stale_evidence").why)
     # 默认不启用时行为逐字不变
     d = _agent()
@@ -1021,7 +1026,7 @@ def probe_invariants() -> dict[str, Any]:
     import copy
     a, pkg = _rich_pkg()
     inv = cli.check(pkg)
-    clean = (inv.ok and inv.checks == 17
+    clean = (inv.ok and inv.checks == 19
              and inv.passed >= 10 and bool(inv.digest)
              and handoff.verify(pkg)["invariants"]["ok"])
     stable = (cli.check(pkg).digest == inv.digest
@@ -1137,6 +1142,15 @@ def probe_invariants() -> dict[str, Any]:
         "I16_scope_mismatch_blocks_confirmation": (scope_with_confirm,
                                                    "critical"),
         "I17_root_cause_digest_recomputable": (forged_rc_digest, "critical"),
+        "I18_command_advice_executable": (lambda q: q["outcomes"][-1]
+                                          .__setitem__("next_best", {
+                                              "kind": "command",
+                                              "action": "wait 后重试",
+                                              "why": "", "safe": True,
+                                              "source": "x"}), "critical"),
+        "I19_outcome_attestation_consistent": (
+            lambda q: q["attestations"][-1].__setitem__("digest", "deadbeef"),
+            "critical"),
     }
     caught: dict[str, bool] = {}
     for iid, (fn, sev) in checks.items():
@@ -1153,7 +1167,7 @@ def probe_invariants() -> dict[str, Any]:
                in hv["invariants"]["violations"])
     # 交接卡也要带上不变量结论
     card_ok = "跨账本不变量" in handoff.restore_readonly(pkg)["card"]
-    status_ok = a.status()["experience"]["invariants"]["count"] == 17
+    status_ok = a.status()["experience"]["invariants"]["count"] == 19
     return {"clean_package": clean, "digest_stable_offline": stable,
             "mutations_caught": caught, "handoff_unified_exit": unified,
             "card_shows_invariants": card_ok, "status_export": status_ok,
@@ -1200,7 +1214,7 @@ def probe_resume_integrity() -> dict[str, Any]:
                         and ("contract_fingerprint", "critical") in fields(r2)
                         and r2["next_best"] is not None
                         and r2["next_best"]["source"] == "resume_integrity"
-                        and "observe --force" in r2["next_best"]["action"]
+                        and r2["next_best"]["action"] == "observe"
                         and any(x["status"] == "resume_mismatch"
                                 for x in b.experience.timeline.chain
                                 if x["kind"] == "resume"))
@@ -1244,7 +1258,8 @@ def probe_resume_integrity() -> dict[str, Any]:
     events_ok = bool(r["integrity"]["new_events"])
     # 恢复手册给具体动作, 不是空泛文案
     concrete = (playbook("resume_mismatch").source == "resume_integrity"
-                and "observe --force" in playbook("resume_mismatch").action)
+                and assess(playbook("resume_mismatch")).status
+                == "executable")
     status_ok = "resume_integrity" in a.status()["experience"]
     stats_ok = a.experience.resume_integrity.stats["checks"] >= 1
     return {"normal_consistent": normal, "checkpoint_fingerprint": snap_ok
@@ -1436,6 +1451,124 @@ def probe_scope() -> dict[str, Any]:
                        explicit_wins, export_ok))}
 
 
+def probe_advice_executability() -> dict[str, Any]:
+    """最后一公里: 下一步写着 command, 就得真能被行协议解析。"""
+    audit = audit_playbook(_PLAYBOOK)
+    handbook_ok = (audit["ok"] and audit["count"] == 17
+                   and audit["command_count"] >= 7
+                   and bool(audit["digest"]))
+    # 两处真实假命令必须被识别 (修复前它们就在手册里)
+    old_fake = (assess({"kind": "command", "action": "wait 后重试"}).status
+                == "unparseable"
+                and assess({"kind": "command",
+                            "action": "observe --force"}).status
+                == "silent_args_dropped")
+    # 修复后的动作真能解析且无吞参
+    fixed = all(assess({"kind": k, "action": a}).status == "executable"
+                for k, a in (("command", "wait 500"),
+                             ("command", "observe")))
+    # config/human/resume 如实标 non_protocol, 不判红也不假装能跑
+    nonprotocol = all(
+        assess({"kind": k, "action": "自然语言指引"}).status == "non_protocol"
+        for k in ("config", "human", "resume"))
+    # 主链: 结果卡 evidence 带 assessment, 且 digest 可重算
+    a, pkg = _rich_pkg()
+    o = pkg["outcomes"][-1]
+    ae = (o.get("evidence") or {}).get("advice_executability")
+    wired = (isinstance(ae, dict)
+             and ae["digest"] == assess(o.get("next_best")).digest
+             and "dishonest" in ae)
+    # 不诚实建议给可见告警 (正常情况逐字不变)
+    b = _agent()
+    b.handle("往下滚")
+    fake = b.history[-1].outcome
+    fake.next_best = playbook("stale_evidence")
+    fake.next_best.action = "wait 后重试"   # 故意造一条解析不了的命令
+    fake.evidence["advice_executability"] = assess(fake.next_best).to_dict()
+    warned = "[建议可执行性告警]" in b.experience.render_detail(
+        b.history[-1], "base")
+    clean_no_warn = "[建议可执行性告警]" not in a.history[-1].detail
+    # status / 手册摘要稳定
+    status_ok = "advice_executability" in a.status()["experience"]
+    stable = audit_playbook(_PLAYBOOK)["digest"] == audit["digest"]
+    return {"handbook_audit_all_executable": handbook_ok,
+            "old_fake_commands_recognized": old_fake,
+            "fixed_actions_parseable": fixed,
+            "non_protocol_honest": nonprotocol,
+            "result_card_wired": wired,
+            "dishonest_advice_warned": warned,
+            "normal_detail_unchanged": clean_no_warn,
+            "status_export": status_ok, "digest_stable": stable,
+            "ok": all((handbook_ok, old_fake, fixed, nonprotocol, wired,
+                       warned, clean_no_warn, status_ok, stable))}
+
+
+def probe_attestation() -> dict[str, Any]:
+    """结果卡决策签名: 卡片/时间线事件/随包声明三方离线对账。"""
+    import copy
+    a = _agent()
+    _wire_perception(a, ("就绪",))
+    a.handle("往下滚")
+    a.handle("再滚一下")
+    a.handle("点确认")
+    pkg = a.handoff()
+    att = verify_package(pkg)
+    clean = (att["ok"] and att["checked"] == 3
+             and att["declared"] == 3 and att["events"] == 3
+             and len(set(att["digests"])) == 3)
+    # 稳定可重算: 对 to_dict() 后的卡片重算一致
+    recomputed = [attest(o).digest for o in pkg["outcomes"]]
+    stable = recomputed == att["digests"]
+
+    def mutate(fn):
+        q = copy.deepcopy(pkg)
+        fn(q)
+        return verify_package(q)
+
+    def flip_status(q):
+        q["outcomes"][1]["status"] = "BLOCKED_FAKE"
+
+    def flip_confidence(q):
+        q["outcomes"][1]["confidence"] = "low"
+
+    def tamper_decl(q):
+        q["attestations"][1]["digest"] = "deadbeef"
+
+    def tamper_event(q):
+        ev = [x for x in q["timeline"]["chain"]
+              if x["kind"] == "attestation"]
+        ev[1]["contract"]["attestation"] = "deadbeef"
+
+    def drop_card(q):
+        q["outcomes"].pop()
+
+    def drop_event(q):
+        q["timeline"]["chain"] = [x for x in q["timeline"]["chain"]
+                                  if x["kind"] != "attestation"] or q[
+                                      "timeline"]["chain"][:1]
+
+    def reorder(q):
+        q["outcomes"].reverse()
+
+    muts = {"status_rewritten": flip_status,
+            "confidence_rewritten": flip_confidence,
+            "declaration_tampered": tamper_decl,
+            "event_tampered": tamper_event,
+            "card_removed": drop_card,
+            "event_removed": drop_event,
+            "cards_reordered": reorder}
+    caught = {k: (not mutate(fn)["ok"]) for k, fn in muts.items()}
+    # 交接卡 / status / 规则清单出口
+    card_ok = "结果卡签名" in handoff.restore_readonly(pkg)["card"]
+    status_ok = "outcome_attestation" in a.status()["experience"]
+    report_ok = attestation_report()["name"] == "outcome_attestation"
+    return {"clean_three_way": clean, "digests_recomputable": stable,
+            "mutations_caught": caught, "handoff_card": card_ok,
+            "status_export": status_ok, "rules_report": report_ok,
+            "ok": all((clean, stable, card_ok, status_ok, report_ok,
+                       *caught.values()))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -1458,7 +1591,8 @@ def probe_wiring() -> dict[str, Any]:
             "test_cua_v77_autocontract.py", "test_cua_v78_drift_playbook.py",
             "test_cua_v79_fusion_effort.py", "test_cua_v80_preflight_freshness.py",
             "test_cua_v81_invariants_resume.py",
-            "test_cua_v82_taxonomy_scope.py")),
+            "test_cua_v82_taxonomy_scope.py",
+            "test_cua_v83_advice_attestation.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "contract_compiler.py", "session_timeline.py")),
@@ -1472,6 +1606,8 @@ def probe_wiring() -> dict[str, Any]:
             "cross_ledger_invariants.py", "resume_integrity.py")),
         "v82_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "failure_taxonomy.py", "contract_scope.py")),
+        "v83_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
+            "advice_executability.py", "outcome_attestation.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
@@ -1486,7 +1622,9 @@ def probe_wiring() -> dict[str, Any]:
                        and "不变量" in read("scripts/day1_verify.py")
                        and "续跑一致性" in read("scripts/day1_verify.py")
                        and "根因裁决" in read("scripts/day1_verify.py")
-                       and "契约作用域" in read("scripts/day1_verify.py")),
+                       and "契约作用域" in read("scripts/day1_verify.py")
+                       and "建议可执行性" in read("scripts/day1_verify.py")
+                       and "决策签名" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
@@ -1496,7 +1634,8 @@ def probe_wiring() -> dict[str, Any]:
                    and "Evidence Fusion" in read("README.md")
                    and "Capability Preflight" in read("README.md")
                    and "Cross-Ledger Invariants" in read("README.md")
-                   and "Failure Taxonomy" in read("README.md")),
+                   and "Failure Taxonomy" in read("README.md")
+                   and "Advice Executability" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
                       and "任务契约" in read("README_zh-CN.md")
                       and "契约自动编译" in read("README_zh-CN.md")
@@ -1504,7 +1643,8 @@ def probe_wiring() -> dict[str, Any]:
                       and "证据融合" in read("README_zh-CN.md")
                       and "能力预检" in read("README_zh-CN.md")
                       and "跨账本不变量" in read("README_zh-CN.md")
-                      and "契约作用域" in read("README_zh-CN.md")),
+                      and "契约作用域" in read("README_zh-CN.md")
+                      and "决策签名" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
                       and "v76" in read("CHANGELOG.md")
                       and "v77" in read("CHANGELOG.md")
@@ -1512,7 +1652,8 @@ def probe_wiring() -> dict[str, Any]:
                       and "v79" in read("CHANGELOG.md")
                       and "v80" in read("CHANGELOG.md")
                       and "v81" in read("CHANGELOG.md")
-                      and "v82" in read("CHANGELOG.md")),
+                      and "v82" in read("CHANGELOG.md")
+                      and "v83" in read("CHANGELOG.md")),
         "contract_docs": ("任务契约" in read("docs/cua-experience.md")
                           and "自动编译" in read("docs/cua-experience.md")
                           and "会话级体验时间线" in read("docs/cua-experience.md")
@@ -1525,7 +1666,9 @@ def probe_wiring() -> dict[str, Any]:
                           and "跨账本不变量" in read("docs/cua-experience.md")
                           and "续跑一致性" in read("docs/cua-experience.md")
                           and "根因裁决" in read("docs/cua-experience.md")
-                          and "契约作用域" in read("docs/cua-experience.md")),
+                          and "契约作用域" in read("docs/cua-experience.md")
+                          and "建议可执行性" in read("docs/cua-experience.md")
+                          and "决策签名" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -1549,6 +1692,8 @@ def main(argv: list[str] | None = None) -> int:
          "invariants": probe_invariants(),
          "resume_integrity": probe_resume_integrity(),
          "taxonomy": probe_taxonomy(), "scope": probe_scope(),
+         "advice_executability": probe_advice_executability(),
+         "attestation": probe_attestation(),
          "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing

@@ -643,3 +643,77 @@ print(a.experience.check_scope("改成点取消"))  # mismatch + remedy
 CI workflow 与权威补丁无需改动。两层都只观测/判定/建议，优先级是
 工程约定而非形式化因果证明，指纹不声称语义等价；云端 final workflow
 仍受 `workflow` scope 限制待落地。
+
+## v83 后续: 建议可执行性与决策签名
+
+> 最后一公里：写着的"下一步"真能跑；卡片必须和自己的叙事对得上。
+
+### 建议可执行性 (Advice Executability)
+
+`tuan_cli/tools/cua/advice_executability.py` 用**真实
+`protocol.parse_line`** 静态校验（不执行、无副作用）。修复前手册里
+确实存在两处假命令：
+
+| 原动作 | 真实解析 |
+|---|---|
+| `wait 后重试` | `None`（`wait` 需整数 `ms`），被静默丢弃 |
+| `observe --force` | `Command("observe", {})` —— `--force` 被吞掉，假语义 |
+
+状态机：
+
+| 状态 | 含义 |
+|---|---|
+| `executable` | 解析成功且 `to_line()` 与动作串一致 |
+| `unparseable` | `parse_line` 返回 `None` |
+| `silent_args_dropped` | 解析成功但多余 token 被忽略（假参数） |
+| `non_protocol` | `config/human/resume`，自然语言/API 指引，如实标注 |
+
+```python
+from tuan_cli.tools.cua.advice_executability import assess, audit_playbook
+from tuan_cli.tools.cua.experience import _PLAYBOOK
+print(audit_playbook(_PLAYBOOK))        # 17 条 / 7 command / 零违规
+print(assess({"kind": "command", "action": "observe --force"}).status)
+# silent_args_dropped
+```
+
+`debrief` 把 `Assessment` 写进 `evidence["advice_executability"]`；
+`render_detail` 仅对 `dishonest` 情况追加
+`[建议可执行性告警]`，正常输出逐字不变。只校验**语法可执行性**，
+不证明坐标命中或权限具备。
+
+### 结果卡决策签名 (Outcome Attestation)
+
+`outcome_attestation.py` 把固定语义字段压成稳定 digest：
+
+```
+status / goal / confidence / next_best / 关键计数 /
+contract 适用性 / root_cause 摘要 / advice_executability
+```
+
+不含 `t` 与 `human_summary` 自由文本。`_store` 在 `outcome` 事件后写
+一条 `attestation` 事件；`handoff` 收 `attestations` 声明，交接卡显示
+`结果卡签名: N 条`；`verify_package(pkg)` 对 `outcomes` **逐张重算**
+并与声明、时间线事件三方对账：
+
+```python
+from tuan_cli.tools.cua.outcome_attestation import verify_package
+print(verify_package(a.handoff()))   # ok / mismatches / digests
+```
+
+改写卡片、改写声明、改写事件、增删卡片、乱序全部判红并给出具体
+`mismatches`。签名只保证**结论字节一致**，不证明当时判断正确。
+
+### 跨账本不变量扩到 19 条
+
+| ID | 约束 |
+|---|---|
+| I18 | `command` 类下一步必须 `executable`（用 `parse_line` 重算） |
+| I19 | 卡片 / 声明 / 时间线 `attestation` 事件三方一致 |
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **23 组**（advice_executability /
+attestation 真跑 A/B + 变异探针，invariants 组新增 2 条变异），
+`tests/test_cua_v83_advice_attestation.py`，`day1_verify` 新增两项。
+CI workflow 与权威补丁无需改动。不执行命令、不改闸门；云端 final
+workflow 仍受 `workflow` scope 限制待落地。

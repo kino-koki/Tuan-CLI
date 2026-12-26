@@ -171,7 +171,7 @@ class T02_Scope(unittest.TestCase):
         self.assertEqual(a.status()["experience"]["contract_scope"]["status"],
                          "mismatch")
         inv = cli.check(pkg)
-        self.assertEqual(inv.checks, 17)
+        self.assertEqual(inv.checks, 19)
         self.assertTrue(inv.ok)
         q = copy.deepcopy(pkg)
         q["outcomes"][-1]["evidence"]["root_cause"]["digest"] = "deadbeef"
