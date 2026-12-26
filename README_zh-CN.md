@@ -663,3 +663,30 @@ dry-run 的 `skipped_modes` 如实随先验带上。由门禁新增三组真跑 
 新三项验证; CI workflow 与权威补丁无需改动。边界: 三层都只观测/判定/
 建议; 融合不是语义理解; 努力账本不证明反事实; 移交包只读不重放;
 final workflow 仍受 `workflow` scope 限制待落地。
+
+**v80: 能力预检 + 观测新鲜度 + 安全姿态联动 —— 烧轨迹前先知道可不可能, 让制动器感到传感器在烂。**
+`tuan_cli/tools/cua/capability_preflight.py` 回答最省钱的问题:
+**这条任务的完成条件在当前后端上到底能不能被观测证实**。
+`REQUIRED_BY_KIND` 把每条 `Criterion` 映射到所需原子能力,
+`probe_available()` 只读探测 `Perception`/`Executor` 的**真实可调用后端**
+(不读配置口号), 输出 `ready/degraded/impossible`、逐条 `verifiable`、
+缺项与可执行补法、稳定 digest。`impossible` 时 `handle(preflight=True)`
+直接不进 runtime —— `trace=[]` 是真实零动作, 不把失败包装成成功。
+能力齐备明说只是**必要而非充分**条件, 不猜任务语义。第二个方向
+`observation_freshness.py` 补上**时间维度** (drift 管界面来源, fusion 管
+单轮印证): 证据有 TTL 与连续 gated 上限, `stale` 经
+`ProgressLedger.note(evidence_stale=...)` 阻断屏幕类判据, 链上独立留
+`evidence_stale`/`freshness_blocks`, 结果卡给 `observe --force`。
+顺带修真实缺陷: 连续多轮**全 gated、从未建立真实观测时间线**时原本判
+`unknown` (最常见场景里空转), 现在如实判 `stale` 并写明原因; 默认不启用
+时行为逐字不变。第三个方向是安全系统强化: `core/posture_budget.py`
+新增 `cua_stale_evidence` (2.0) / `cua_capability_gap` (1.0) 失血信号,
+`ExperienceLoop` 提供可选 `bleed_sink` (如 `ExecutionGate.observe_bleed`),
+由 `CuaAgent(bleed_sink=...)` 绑定, 异常 fail-soft。门禁用**真实
+`ToolExecutor` + 同一个 gate 实例**证明: CUA 主链证据过期 → 姿态自动
+`degraded` → `registry.dispatch` 真的未被调用, 诊断类只读仍可过;
+未绑定 sink 时核心执行链完全不受影响。由门禁新增三组真跑 A/B + 变异
+探针 (共 17 组)、新回归测试、day1 新三项、handoff 收 freshness 裁决与
+能力对账验证; CI workflow 与权威补丁无需改动。边界: 三层都只观测/判定/
+建议; ready 不保证成功; 新鲜度不猜未知时间线; final workflow 仍受
+`workflow` scope 限制待落地。

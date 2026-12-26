@@ -144,7 +144,7 @@ class ProgressLedger:
         self.stats = {"observations": 0, "confirms": 0, "stalls": 0,
                       "commands": 0, "suspect_blocks": 0,
                       "fusion_blocks": 0, "fusion_conflicts": 0,
-                      "fusion_corroborated": 0}
+                      "fusion_corroborated": 0, "freshness_blocks": 0}
         # v79: 可选跨通道融合引擎; None 时 v76 行为逐字不变
         self.fusion: Any = None
 
@@ -175,6 +175,7 @@ class ProgressLedger:
              executed: bool = False, summary: dict[str, Any] | None = None,
              gated: bool = False, suspect: bool = False,
              fusion_verdicts: dict[str, Any] | None = None,
+             evidence_stale: bool = False,
              t: float | None = None) -> list[str]:
         """喂一次真实观测 (或摘要) + 可选命令回执，返回本轮新确认的 key。"""
         s = summary if summary is not None else summarize(obs)
@@ -213,14 +214,19 @@ class ProgressLedger:
             # v78: 界面疑似已切走时, 屏幕类判据不得由本次观测证实 ——
             # 否则会把别处界面的文字误当成目标达成证据。如实计数与留痕。
             screen_blocked = bool(suspect) and c.kind in SCREEN_KINDS
+            # v80: 证据过期与界面漂移是两个独立根因 —— 前者是时间维度,
+            # 后者是界面来源维度; 都阻断屏幕类判据但分别计数留痕。
+            stale_blocked = bool(evidence_stale) and c.kind in SCREEN_KINDS
             if screen_blocked:
                 self.stats["suspect_blocks"] += 1
+            if stale_blocked:
+                self.stats["freshness_blocks"] += 1
             fusion_ok = True
             if fv_slim and c.key in fv_slim:
                 fusion_ok = bool(fv_slim[c.key]["allow_confirm"])
                 if not fusion_ok:
                     self.stats["fusion_blocks"] += 1
-            if (not screen_blocked and fusion_ok
+            if (not screen_blocked and not stale_blocked and fusion_ok
                     and self._satisfies(c, s, cmd_line=cmd_line,
                                         executed=executed, gated=gated)):
                 st.status = "confirmed"
@@ -251,6 +257,7 @@ class ProgressLedger:
                     digest_size=6).hexdigest(),
                 "frame_hash": s.get("frame_hash", ""),
                 "gated": bool(gated), "suspect": bool(suspect),
+                "evidence_stale": bool(evidence_stale),
                 "fusion": fv_slim or None}
         rec = {**body, "prev_hash": self.chain[-1]["hash"] if self.chain
                else "0" * 64}
@@ -280,6 +287,7 @@ class ProgressLedger:
                 "fusion_blocks": int(self.stats["fusion_blocks"]),
                 "fusion_conflicts": int(self.stats["fusion_conflicts"]),
                 "fusion_corroborated": int(self.stats["fusion_corroborated"]),
+                "freshness_blocks": int(self.stats["freshness_blocks"]),
                 "confirmed": confirmed, "required": len(req),
                 "progress": (confirmed / len(req)) if req else 0.0,
                 "pending": pending, "stalled": stalled,

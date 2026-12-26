@@ -47,9 +47,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import diag
+from .capability_preflight import CapabilityPreflight
 from .contract_compiler import ContractCompiler
 from .effort_ledger import EffortLedger
 from .evidence_fusion import EvidenceFusion
+from .observation_freshness import ObservationFreshness
 from .playbook_memory import PlaybookMemory
 from .session_timeline import SessionTimeline
 from .task_contract import Criterion, ProgressLedger
@@ -155,6 +157,16 @@ _PLAYBOOK: dict[str, tuple[str, str, str, bool, str]] = {
     "ambiguous": (
         "config", "接入真实帧源或切换非 dry-run 后端后重跑",
         "无真实帧可比对，效果不可判定，不谎称成功", True, "action_effect"),
+    "stale_evidence": (
+        "command", "observe --force",
+        "屏幕证据已过期（超时未重取屏或连续复用旧观测）：强制重取屏后再判，"
+        "过期证据不会证实目标契约",
+        True, "observation_freshness"),
+    "preflight_impossible": (
+        "config", "接入缺失后端或改用可证实的完成条件",
+        "开工前能力对账判为 impossible：部分完成条件在当前后端上物理上"
+        "永不可能被证实，不产生徒劳轨迹",
+        True, "capability_preflight"),
     "budget_stop": (
         "human", "连续多个动作未推进任何契约条件：停止重试同一路径，"
         "重取屏 / 核对坐标与权限 / 确认是否切错界面后再决定",
@@ -223,6 +235,10 @@ class ExperienceLoop:
         # v79: 跨通道融合 / 动作预算归因 / 会话移交 (均可选、只读)
         self.fusion: EvidenceFusion | None = None
         self.effort = EffortLedger()
+        # v80: 能力预检 / 观测新鲜度 / 安全姿态联动 (均可选、只读)
+        self.preflight = CapabilityPreflight()
+        self.freshness: ObservationFreshness | None = None
+        self.bleed_sink: Any = None
         self._last_advice: NextBestAction | None = None
         self._prev_status: str = ""
         self._repeat_count: int = 0
@@ -235,6 +251,7 @@ class ExperienceLoop:
         self.drift.bus = self.drift.bus or getattr(agent, "bus", None)
         self.playbook.bus = self.playbook.bus or getattr(agent, "bus", None)
         self.effort.bus = self.effort.bus or getattr(agent, "bus", None)
+        self.preflight.bus = self.preflight.bus or getattr(agent, "bus", None)
         # v76 真接线: runtime 每次 post_action_verify 后都会调
         # effect_hooks 里的 (cmd, obs)。这样契约消费的是**真实观测**,
         # 不是另造一次 observe, 也不改命令轨迹。
@@ -257,6 +274,42 @@ class ExperienceLoop:
         self.contract.bus = self.contract.bus or getattr(self.agent, "bus", None)
         self.contract.fusion = self.fusion
         return self.contract
+
+    def enable_freshness(self, *, max_age_s: float = 5.0,
+                         max_gated: int = 3) -> ObservationFreshness:
+        """v80: 启用观测新鲜度门控; 未调用时证据无 TTL, 行为逐字不变。"""
+        self.freshness = ObservationFreshness(
+            max_age_s=max_age_s, max_gated=max_gated)
+        self.freshness.bus = getattr(self.agent, "bus", None)
+        self.timeline.note(kind="freshness", goal="", status="enabled",
+                           summary="max_age_s=%s max_gated=%d"
+                                   % (max_age_s, max_gated))
+        return self.freshness
+
+    def run_preflight(self, goal: str = "") -> dict[str, Any]:
+        """v80: 开工前能力对账 (只读); impossible 时如实上报, 不改运行时。"""
+        criteria = (self.contract.criteria
+                    if self.contract is not None else [])
+        rep = self.preflight.check(self.agent, list(criteria)).to_dict()
+        self.timeline.note(kind="preflight", goal=goal, status=rep["status"],
+                           summary="missing=%s" % ",".join(rep["missing"]),
+                           contract={"status": rep["status"],
+                                     "missing": rep["missing"],
+                                     "digest": rep["digest"]})
+        if rep["status"] == "impossible":
+            self._emit_bleed("cua_capability_gap",
+                             "preflight impossible missing=%s"
+                             % ",".join(rep["missing"]))
+        return rep
+
+    def _emit_bleed(self, kind: str, detail: str) -> None:
+        """v80: 把 CUA 证据质量恶化注入安全姿态预算 (可选 sink, fail-soft)。"""
+        if self.bleed_sink is None:
+            return
+        try:
+            self.bleed_sink(kind, detail=detail)
+        except Exception as ex:  # noqa: BLE001 - 诊断层不得影响主链路
+            diag.record("experience.emit_bleed", ex)
 
     def enable_fusion(self, *, min_corroboration: int = 2) -> EvidenceFusion:
         """v79: 启用跨通道印证门控; 未调用时单通道判据行为逐字不变。"""
@@ -330,6 +383,12 @@ class ExperienceLoop:
             if last is not None:
                 eff_obs, gated = last, True
         dv = self.drift.assess(eff_obs)
+        fv_fresh = (self.freshness.assess(eff_obs, gated=gated)
+                    if self.freshness is not None else None)
+        stale = bool(fv_fresh and fv_fresh.stale)
+        if stale and fv_fresh is not None:
+            self._emit_bleed("cua_stale_evidence",
+                             fv_fresh.reason or "stale observation")
         if dv.status == "context_switch":
             self.timeline.note(kind="drift", goal="", status=dv.status,
                                summary=dv.reason,
@@ -348,6 +407,7 @@ class ExperienceLoop:
             try:
                 self.contract.note(eff_obs, cmd_line=line, executed=executed,
                                    gated=gated, suspect=dv.suspect,
+                                   evidence_stale=stale,
                                    fusion_verdicts=fv)
             except Exception as ex:  # noqa: BLE001 - 诊断层不得影响主链路
                 diag.record("experience.on_effect", ex)
@@ -450,6 +510,8 @@ class ExperienceLoop:
         contract_hint = contract.next_hint() if contract is not None else ""
         effort = self.effort.report(
             contract_satisfied=bool(contract_state and contract_state["satisfied"]))
+        fresh = (self.freshness.report()
+                 if self.freshness is not None else None)
         o.evidence = {
             "path": getattr(rep, "path", ""), "reason": reason,
             "compilation": (self.compilations[-1]
@@ -460,6 +522,8 @@ class ExperienceLoop:
             "playbook_prior": prior,
             "fusion": self.fusion.report() if self.fusion is not None else None,
             "effort": effort,
+            "freshness": fresh,
+            "preflight": self.preflight.report(),
             "skipped": skipped, "modes": modes,
             "commands": commands, "executed": executed, "denied": denied,
             "cancelled": cancelled,
@@ -510,6 +574,16 @@ class ExperienceLoop:
             o.evidence["block_reason"] = dr
             o.next_best = playbook(dr, alternative=self._alternative(last_cmd),
                                    source="safety_gate")
+        elif (fresh is not None and fresh["stale"]
+              and not self.drift.suspect
+              and streak < self.stall_after
+              and (contract_state is None
+                   or not contract_state["satisfied"])):
+            # v80: 证据过期是时间维度的独立根因, 恢复动作是"强制重取屏"
+            o.status = PARTIAL
+            o.confidence = "high"
+            o.next_best = playbook("stale_evidence",
+                                   source="observation_freshness")
         elif (effort["should_stop"] and not self.drift.suspect
               and streak < self.stall_after
               and (contract_state is None or not contract_state["satisfied"])):
@@ -763,5 +837,8 @@ class ExperienceLoop:
                 "fusion": (self.fusion.report()
                            if self.fusion is not None else None),
                 "effort": self.effort.report(),
+                "freshness": (self.freshness.report()
+                              if self.freshness is not None else None),
+                "preflight": self.preflight.report(),
                 "adoptions": [dict(x) for x in self.adoptions[-5:]],
                 "recent": [o.to_dict() for o in self.outcomes[-5:]]}

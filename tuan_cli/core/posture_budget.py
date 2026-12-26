@@ -50,6 +50,10 @@ BLEED_WEIGHTS: dict[str, float] = {
     "probe_timeout": 1.0,
     "guard_unwired": 4.0,
     "evidence_chain_broken": 4.0,
+    # v80: CUA 证据质量恶化也是安全子系统失血 (由 ExperienceLoop 通过
+    # 可选 bleed_sink 注入, 例如 core.execution_gate.observe_bleed)
+    "cua_stale_evidence": 2.0,
+    "cua_capability_gap": 1.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

@@ -391,3 +391,90 @@ print(handoff.restore_readonly(pkg)["card"])
 组新增三项。CI workflow 与权威补丁无需改动。三层都只观测/判定/建议，
 不改命令轨迹与闸门；融合不是语义理解，努力账本不证明反事实，
 移交包只读不重放；云端 final workflow 仍受 `workflow` scope 限制待落地。
+
+## v80 后续: 能力预检、观测新鲜度与安全姿态联动
+
+> 烧轨迹前先知道可不可能；证据有时间维度；制动器能感到传感器在烂。
+
+### 能力预检 / 可行性契约 (Capability Preflight)
+
+`effort_ledger` 是**事后**归因，本层回答更省钱的问题：目标契约在当前
+后端上有没有可能被证实。`tuan_cli/tools/cua/capability_preflight.py`:
+
+| 判据 | 所需能力 |
+|---|---|
+| `ocr_contains` | `ocr` |
+| `ax_contains` / `ax_count_min` | `ax_tree` |
+| `frame_changed` | `frame` |
+| `command_executed` | `executor` |
+
+`probe_available()` 只读探测 `Perception.capture / ax_provider /
+ocr_provider` 与 `Executor` 的**真实可调用后端**，不读配置口号；输出
+`ready / degraded / impossible`、逐条 `verifiable`、缺项与可执行补法
+（`REMEDIES`）、稳定 `digest`。未登记的判据类型如实 `degraded`，
+不假装可证实。
+
+```python
+a.set_contract([Criterion("ocr_contains", "导出成功")])
+print(a.preflight("导出报表"))       # 只读
+r = a.handle("导出报表", preflight=True)
+```
+
+`impossible` 时 **`handle` 根本不进入 runtime**：`RuntimeReport` 的
+`trace=[]` 是真实零动作，结果卡给 `接入缺失后端或改用可证实的完成条件`，
+时间线记 `preflight` 事件。**能力齐备只保证完成条件可被观测证实**
+（必要条件），不保证任务一定做成；不猜任务语义。
+
+### 观测新鲜度 (Observation Freshness)
+
+`viewport_drift` 管"证据来自哪个界面"，`evidence_fusion` 管"单轮里
+几个通道印证"，**时间**是第三个维度：帧差门控连续返回 `frame_gated`
+并回退 `perception.last()` 时，旧屏文字仍可能反复"证实"条件。
+
+`tuan_cli/tools/cua/observation_freshness.py`：
+
+- 每次真实（非 gated）观测记 `t` 与 `digest`；gated 只累加
+  `gated_streak`，不刷新时间线。
+- 超过 `max_age_s` 或连续 gated ≥ `max_gated` 判 `stale`；
+  `fresh / stale / unknown` 三态，理由可复核。
+- **真实缺陷修复**：连续多轮全 gated、从未建立真实观测时间线时，
+  原本判 `unknown`（最常见场景里这层空转），现在如实 `stale` 并写明
+  "从未建立真实观测时间线"。
+- `stale` → `ProgressLedger.note(evidence_stale=...)`：屏幕类判据
+  不得 confirmed（命令回执类不受影响），链上独立留 `evidence_stale`
+  与 `freshness_blocks`；与 drift 的 `suspect` 是**两个独立根因**。
+- 结果卡给 `stale_evidence` 来源的 `observe --force` 恢复建议；
+  默认不启用时行为逐字不变。
+
+```python
+a.enable_freshness(max_age_s=5.0, max_gated=3)
+print(a.freshness())
+```
+
+### 安全姿态联动 (Safety Linkage)
+
+`core/posture_budget.py` 新增两类失血信号：
+
+| 信号 | 权重 |
+|---|---|
+| `cua_stale_evidence` | 2.0 |
+| `cua_capability_gap` | 1.0 |
+
+`ExperienceLoop.bleed_sink` 可选绑定（例如
+`core.execution_gate.ExecutionGate.observe_bleed`），由
+`CuaAgent(..., bleed_sink=...)` 传入；异常 fail-soft，绝不反向影响
+CUA 主链。门禁 `safety_linkage` 组用**真实 `ToolExecutor` + 同一个
+gate 实例**证明闭环：CUA 主链证据过期 → `cua_stale_evidence` 自动
+进入姿态预算 → `degraded` → `registry.dispatch` 真的未被调用；
+`diagnostic=True` 时只读诊断仍可过；未绑定 sink 时核心链完全不受影响。
+失血来自主链，不是门禁手敲 `observe_bleed`。
+
+### 验证与边界
+
+`check_cua_experience.py` 扩到 **17 组**（preflight / freshness /
+safety_linkage 真跑 A/B + 变异探针），
+`tests/test_cua_v80_preflight_freshness.py` 回归，`day1_verify`
+experience 组新增三项；`handoff.py` 把 freshness 裁决与能力对账
+收进移交包。CI workflow 与权威补丁无需改动。三层都只观测/判定/建议，
+不改命令轨迹与闸门；云端 final workflow 仍受 `workflow` scope 限制
+待落地。

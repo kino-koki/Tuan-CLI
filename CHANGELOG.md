@@ -13,6 +13,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · CUA 能力预检、观测新鲜度与安全姿态联动 (v80)
+
+**1. 开工前可行性契约** (`tuan_cli/tools/cua/capability_preflight.py`)
+`effort_ledger` 是事后归因; 本层回答更省钱的问题: **这条任务在当前后端
+上有没有可能被证实**。`REQUIRED_BY_KIND` 把每条 `Criterion` 映射到所需
+原子能力, `probe_available()` 只读探测 `Perception` / `Executor` 的
+**真实可调用后端**(不读配置口号); 输出 `ready/degraded/impossible`、
+逐条 `verifiable` 判定、缺项与**可执行补法**。`impossible` 时
+`handle(preflight=True)` 直接不进入 runtime —— `trace=[]` 是真实的
+"零动作", 不把失败包装成成功。能力齐备只保证完成条件**可被观测证实**
+(必要条件), advisory 明说不是充分条件、不猜任务语义。
+
+**2. 观测新鲜度门控** (`tuan_cli/tools/cua/observation_freshness.py`)
+`viewport_drift` 管界面来源, `evidence_fusion` 管单轮印证, **时间**是
+第三个维度: 帧差门控连续返回 `frame_gated` 并回退 `perception.last()`
+时, 旧屏文字仍可能反复"证实"条件。本层给证据 TTL 与连续 gated 上限,
+判 `fresh/stale/unknown`; `stale` 经 `ProgressLedger.note(evidence_stale=)`
+阻断屏幕类判据(命令回执类不受影响), 链上独立留 `evidence_stale` /
+`freshness_blocks`, 结果卡给 `observe --force` 具体恢复动作。真实缺陷
+修复: 连续多轮**全 gated、从未建立真实观测时间线**时原本判 `unknown`
+(最常见场景里空转), 现在如实判 `stale` 并写明原因。默认不启用时行为
+逐字不变。
+
+**3. 安全系统强化: CUA 证据恶化进入姿态预算**
+`core/posture_budget.py` 新增 `cua_stale_evidence` (2.0) /
+`cua_capability_gap` (1.0) 两类失血信号; `ExperienceLoop` 提供可选
+`bleed_sink`(例如 `core.execution_gate.ExecutionGate.observe_bleed`),
+由 `CuaAgent(bleed_sink=...)` 绑定, 异常 fail-soft。门禁用**真实
+`ToolExecutor` + 同一个 gate 实例**证明: CUA 主链证据过期 → 姿态自动
+`degraded` → `registry.dispatch` 真的未被调用, 诊断类只读仍可过;
+未绑定 sink 时核心执行链完全不受影响。不是手敲 `observe_bleed`。
+
+接线: `CuaAgent.enable_freshness/preflight/freshness` 与
+`handle(preflight=True)`; `check_cua_experience.py` 扩到 17 组
+(preflight/freshness/safety_linkage 真跑 A/B + 变异探针);
+`tests/test_cua_v80_preflight_freshness.py`; day1 experience 组新增三项;
+`handoff.py` 收 freshness 裁决与能力对账进移交包; docs / 双语 README /
+CHANGELOG 追加 v80 条目。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 三层都只观测/判定/建议, 不改命令轨迹与闸门; 能力齐备
+不保证任务成功; 新鲜度不猜测未知时间线; 未绑定 sink 时不触碰核心链;
+final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · CUA 跨通道印证、动作预算与会话移交 (v79)
 
 三个方向都指向同一件事：**别把"看起来像"当成"真的成了 / 该继续干"**。

@@ -41,7 +41,8 @@ class CuaAgent:
                  bus: Any = None, confirm: Any = None,
                  strict_egress: bool = False, ledger_capacity: int = 200,
                  probe: Any = None,
-                 history_capacity: int = 200) -> None:
+                 history_capacity: int = 200,
+                 bleed_sink: Optional[Callable[[str, str], Any]] = None) -> None:
         self.controller = InterruptController(threshold_px=threshold_px)
         from .bus import EventBus
         self.bus = bus or EventBus()
@@ -72,6 +73,9 @@ class CuaAgent:
         # v75: 体验闭环默认接线 —— 结果卡 / 恢复手册 / 续跑检查点。
         # 只观测与建议, 不改轨迹、不改闸门、不重放有副作用动作。
         self.experience = ExperienceLoop().attach(self)
+        # v80: 可选安全姿态联动 (例如 core.execution_gate.observe_bleed);
+        # 不传时 CUA 证据质量恶化只在本层留痕, 不碰核心执行链。
+        self.experience.bleed_sink = bleed_sink
 
     def _confirm(self, cmd: Command, reason: str) -> bool:
         return bool(self.auto_confirm)
@@ -99,11 +103,27 @@ class CuaAgent:
         self.executor.mode = mode
 
     def handle(self, text: str, *, epoch: Optional[int] = None,
-               auto_contract: bool = False) -> HandleResult:
+               auto_contract: bool = False,
+               preflight: bool = False) -> HandleResult:
         t0 = time.monotonic()
         # v77: 可选的自然语言契约自动编译; 默认 False 时逐字保持旧行为
         if auto_contract:
             self.experience.compile_and_set(text)
+        # v80: 开工前可行性对账。impossible 时**不进入 runtime** ——
+        # trace 为空是真实的"零动作", 不是把失败包装成成功。
+        pf = self.experience.run_preflight(text) if preflight else None
+        if pf is not None and pf["status"] == "impossible":
+            from .runtime import RuntimeReport
+            rep = RuntimeReport(path="blocked", reason="preflight_impossible",
+                                total_ms=(time.monotonic()-t0)*1000)
+            out = HandleResult("blocked", rep, (time.monotonic()-t0)*1000,
+                               _detail_of(rep), [])
+            out.outcome = self.experience.debrief(text, out)
+            out.detail = self.experience.render_detail(out, out.detail)
+            self.history.append(out)
+            if len(self.history) > self.history_capacity:
+                del self.history[:len(self.history) - self.history_capacity]
+            return out
         if self._legacy_planner is not None:
             ctx = self.runtime.observe(reason="planner_context")
             self.runtime.planner = self._adapt_planner(text, ctx)
@@ -181,6 +201,22 @@ class CuaAgent:
     def compile_contract(self, goal: str) -> dict:
         """v77: 只编译不执行, 返回可复核的 Compilation.to_dict() (含 applied)。"""
         return self.experience.compile_and_set(goal)
+
+    def enable_freshness(self, *, max_age_s: float = 5.0,
+                         max_gated: int = 3) -> dict:
+        """v80: 启用观测新鲜度门控 (证据 TTL / 连续旧观测上限)。"""
+        return self.experience.enable_freshness(
+            max_age_s=max_age_s, max_gated=max_gated).report()
+
+    def preflight(self, goal: str = "") -> dict:
+        """v80: 开工前能力对账 (只读, 不改运行时)。"""
+        return self.experience.run_preflight(goal)
+
+    def freshness(self) -> dict:
+        """v80: 观测新鲜度读数 (只读)。"""
+        f = self.experience.freshness
+        return f.report() if f is not None else {"name": "observation_freshness",
+                                                 "enabled": False}
 
     def enable_fusion(self, *, min_corroboration: int = 2) -> dict:
         """v79: 启用跨通道印证门控 (OCR/控件树/帧互相印证才许证实契约)。"""

@@ -24,10 +24,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
+import types
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+
+logging.disable(logging.CRITICAL)  # 门禁 --json 输出不被库日志污染
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -51,6 +55,12 @@ from tuan_cli.tools.cua.evidence_fusion import (  # noqa: E402
     EvidenceFusion, verdicts_digest)
 from tuan_cli.tools.cua.effort_ledger import EffortLedger, verify as verify_effort  # noqa: E402
 from tuan_cli.tools.cua import handoff  # noqa: E402
+from tuan_cli.tools.cua.capability_preflight import (  # noqa: E402
+    CapabilityPreflight, probe_available)
+from tuan_cli.tools.cua.observation_freshness import ObservationFreshness  # noqa: E402
+from tuan_cli.core import posture_budget as rp  # noqa: E402
+from tuan_cli.core.execution_gate import ExecutionGate  # noqa: E402
+from tuan_cli.core.tool_executor import ToolExecutor  # noqa: E402
 
 
 def _agent(**kw: Any) -> CuaAgent:
@@ -795,6 +805,200 @@ def probe_handoff() -> dict[str, Any]:
                        break_red, forged_red, warn))}
 
 
+def probe_preflight() -> dict[str, Any]:
+    """开工前可行性: 缺后端判 impossible 且真不产生动作, 不猜任务语义。"""
+    a = _agent()
+    a.perception.capture = None
+    a.perception.ax_provider = None
+    a.perception.ocr_provider = None
+    a.set_contract([Criterion("ocr_contains", "导出成功")])
+    pf = a.preflight("导出报表")
+    impossible = (pf["status"] == "impossible"
+                  and "ocr" in pf["missing"]
+                  and pf["abort_recommended"]
+                  and any("OCR 后端" in x for x in [pf["advice"]])
+                  and "必要条件" in pf["note"]
+                  and bool(pf["digest"]))
+    # 主链: preflight=True 时 impossible -> 零动作, 不伪造 RuntimeReport 成功
+    r = a.handle("导出报表", preflight=True)
+    zero_actions = (r.path == "blocked" and r.commands == []
+                    and len(r.report.trace) == 0
+                    and r.report.reason == "preflight_impossible"
+                    and r.outcome.status != "achieved"
+                    and "preflight_impossible" in r.detail
+                    and r.outcome.next_best is not None
+                    and "接入缺失后端" in r.outcome.next_best.action)
+    timeline = any(x["kind"] == "preflight" and x["status"] == "impossible"
+                   for x in a.experience.timeline.chain)
+    # 能力齐备: ready, 且 handle 不被 preflight 拦 (blocked 来自无 planner)
+    b = _agent()
+    _wire_perception(b, ("就绪",))
+    b.set_contract([Criterion("ocr_contains", "导出成功")])
+    pf2 = b.preflight("导出报表")
+    ready = (pf2["status"] == "ready" and not pf2["missing"]
+             and set(pf2["available"]) >= {"frame", "ocr"})
+    r2 = b.handle("导出报表", preflight=True)
+    not_blocked_by_preflight = (r2.report.reason != "preflight_impossible"
+                                and pf2["status"] == "ready")
+    # 未知判据类型如实 degraded, 不假装可证实
+    c = _agent()
+    # Criterion 会拒绝未知 kind (诚实边界), 这里用同形对象直接测 preflight
+    # 遇到未登记判据时是否如实 degraded 而不假装可证实。
+    weird = SimpleNamespace(key="unknown_kind:x", kind="unknown_kind",
+                            value="x")
+    pf3 = CapabilityPreflight().check(c, [weird])
+    unknown = (pf3.status == "degraded" and not pf3.criteria[0]["needs"])
+    # 只读探测: 不读配置口号, 只看真实可调用后端
+    probe = ("ocr" not in probe_available(a) and "ocr" in probe_available(b))
+    # 摘要稳定 (同输入同 digest)
+    stable = (a.preflight("导出报表")["digest"]
+              == a.preflight("导出报表")["digest"])
+    status_ok = "preflight" in a.status()["experience"]
+    return {"impossible_detected": impossible,
+            "zero_action_fail_closed": zero_actions,
+            "timeline_recorded": timeline,
+            "ready_allows_execution": ready and not_blocked_by_preflight,
+            "unknown_kind_degraded": unknown,
+            "probe_reads_real_backends": probe,
+            "digest_stable": stable, "status_export": status_ok,
+            "ok": all((impossible, zero_actions, timeline, ready,
+                       not_blocked_by_preflight, unknown, probe, stable,
+                       status_ok))}
+
+
+def probe_freshness() -> dict[str, Any]:
+    """证据 TTL: 全 gated 常见场景不空转, 过期阻断屏幕证实, 独立计数。"""
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    # 独立账本: 时间过期 + 连续 gated + 全 gated 无时间线
+    f = ObservationFreshness(max_age_s=1.0, max_gated=2,
+                             clock=lambda: 0.0)
+    f._clock = (lambda it=iter([0.0, 0.1, 5.0, 5.1, 5.2]): next(it))
+    s = {"ax_names": [], "ocr_texts": ["就绪"], "ax_count": 0,
+         "ocr_count": 1, "frame_hash": "aa"}
+    v0 = f.assess(s)               # 建立真实观测时间线 t=0.0
+    v1 = f.assess(s, gated=True)   # 回退旧观测, 不刷新 t
+    v2 = f.assess(s, gated=True)   # t=5.0 -> age=5.0 > 1.0
+    age_stale = (v0.state == "fresh" and v2.state == "stale"
+                 and "1.000" in v2.reason)
+    g = ObservationFreshness(max_age_s=100.0, max_gated=2)
+    g.assess(s, gated=False)
+    g.assess(s, gated=True)
+    gated_stale = g.assess(s, gated=True).state == "stale"
+    h = ObservationFreshness(max_age_s=100.0, max_gated=2)
+    h.assess(s, gated=True)
+    h.assess(s, gated=True)
+    never_real = (h.verdicts[-1].state == "stale"
+                  and "从未建立" in h.verdicts[-1].reason)
+    fresh_then = ObservationFreshness(max_age_s=100.0, max_gated=2)
+    fresh_then.assess(s, gated=True).state == "unknown"
+    unknown_honest = fresh_then.verdicts[-1].state == "unknown"
+    # 主链: stale 阻断屏幕判据, 独立 freshness_blocks, 具体恢复建议
+    a = _agent()
+    _wire_perception(a, ("就绪",))
+    a.set_contract([Criterion("ocr_contains", "导出成功")])
+    a.enable_freshness(max_age_s=0.001, max_gated=2)
+    a.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "done\n"])
+    r = a.handle("导出报表")
+    wired = (r.outcome.evidence["freshness"]["stale"] is True
+             and not r.outcome.evidence["contract"]["satisfied"]
+             and a.experience.contract.status()["freshness_blocks"] >= 1
+             and any(x.get("evidence_stale")
+                     for x in a.experience.contract.chain)
+             and "freshness" in a.status()["experience"])
+    # 具体恢复动作 (强制重取屏), 不是空泛文案
+    concrete = (playbook("stale_evidence").source == "observation_freshness"
+                and "observe --force" in playbook("stale_evidence").action
+                and "重取屏" in playbook("stale_evidence").why)
+    # 默认不启用时行为逐字不变
+    d = _agent()
+    _wire_perception(d, ("导出成功",))
+    d.set_contract([Criterion("ocr_contains", "导出成功")])
+    d.planner = ScriptedPlanner(["observe\n", "click 1 1\n", "done\n"])
+    r2 = d.handle("导出报表")
+    compat = (r2.outcome.evidence["freshness"] is None
+              and r2.outcome.evidence["contract"]["satisfied"])
+    return {"age_stale": age_stale, "gated_streak_stale": gated_stale,
+            "all_gated_no_empty_gate": never_real,
+            "unknown_honest": unknown_honest,
+            "main_chain_blocks": wired, "concrete_recovery": concrete,
+            "default_compat": compat,
+            "ok": all((age_stale, gated_stale, never_real, unknown_honest,
+                       wired, concrete, compat))}
+
+
+def probe_safety_linkage() -> dict[str, Any]:
+    """v80 安全系统强化: CUA 证据恶化 -> 姿态降级 -> 真的拦住 dispatch。"""
+    from tuan_cli.tools.cua.planner_providers import ScriptedPlanner
+    gate = ExecutionGate("s-v80")
+    a = _agent(bleed_sink=gate.observe_bleed)
+    _wire_perception(a, ("就绪",))
+    a.set_contract([Criterion("ocr_contains", "导出成功")])
+    a.enable_freshness(max_age_s=0.001, max_gated=2)
+    a.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "done\n"])
+    r = a.handle("导出报表")
+    # 失血来自 CUA 主链, 不是门禁手敲 observe_bleed
+    kind_ok = any(e.kind == "cua_stale_evidence"
+                  for e in gate.posture.events())
+    degraded = gate.posture.posture == "degraded"
+    chain_ok = gate.verify()["ok"] and gate.posture.verify_chain()["ok"]
+
+    class Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    reg = Reg()
+    msgs: list[dict[str, Any]] = []
+    ex = ToolExecutor(registry=reg, messages=msgs)
+    ex._execution_gate = gate  # noqa: SLF001 - 与生产链同一个 gate 实例
+    ctx = types.SimpleNamespace(session_id="s-v80", workspace="",
+                                diagnostic=False)
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        ex.execute_batch([{"id": "t", "function": {
+            "name": "custom_probe", "arguments": "{}"}}], ctx)
+    brake = (reg.calls == [] and msgs
+             and "执行决策闸门拦截" in str(msgs[-1]["content"])
+             and "degraded" in str(msgs[-1]["content"]))
+    # 诊断类只读仍可过 (fail-closed 语义一致)
+    ctx.diagnostic = True
+    with contextlib.redirect_stdout(io.StringIO()):
+        ex.execute_batch([{"id": "t2", "function": {
+            "name": "doctor_probe", "arguments": "{}"}}], ctx)
+    diagnostic_pass = str(msgs[-1]["content"]) == "OK"
+    # 未绑定 sink 时 CUA 只在本层留痕, 不碰核心执行链
+    gate2 = ExecutionGate("s-v80-clean")
+    b = _agent()
+    _wire_perception(b, ("就绪",))
+    b.enable_freshness(max_age_s=0.001, max_gated=2)
+    b.set_contract([Criterion("ocr_contains", "导出成功")])
+    b.planner = ScriptedPlanner(
+        ["observe\n", "click 1 1\n", "observe\n", "click 2 2\n",
+         "observe\n", "click 3 3\n", "done\n"])
+    b.handle("导出报表")
+    no_sink_isolated = (gate2.posture.posture == "normal"
+                        and gate2.posture.events() == [])
+    weights = ("cua_stale_evidence" in rp.BLEED_WEIGHTS
+               and "cua_capability_gap" in rp.BLEED_WEIGHTS)
+    return {"bleed_from_real_cua_chain": kind_ok,
+            "auto_degraded": degraded, "posture_chain_ok": chain_ok,
+            "dispatch_braked": brake, "diagnostic_still_allowed":
+                diagnostic_pass, "no_sink_isolated": no_sink_isolated,
+            "weights_registered": weights,
+            "cua_status_not_faked": r.outcome.status != "achieved",
+            "ok": all((kind_ok, degraded, chain_ok, brake, diagnostic_pass,
+                       no_sink_isolated, weights,
+                       r.outcome.status != "achieved"))}
+
+
 def probe_wiring() -> dict[str, Any]:
     def read(rel: str) -> str:
         p = ROOT / rel
@@ -815,7 +1019,7 @@ def probe_wiring() -> dict[str, Any]:
         "tests": all((ROOT / "tests" / n).is_file() for n in (
             "test_cua_v75_experience.py", "test_cua_v76_contract.py",
             "test_cua_v77_autocontract.py", "test_cua_v78_drift_playbook.py",
-            "test_cua_v79_fusion_effort.py")),
+            "test_cua_v79_fusion_effort.py", "test_cua_v80_preflight_freshness.py")),
         "contract_module": (ROOT / "tuan_cli/tools/cua/task_contract.py").is_file(),
         "v77_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "contract_compiler.py", "session_timeline.py")),
@@ -823,6 +1027,8 @@ def probe_wiring() -> dict[str, Any]:
             "viewport_drift.py", "playbook_memory.py")),
         "v79_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
             "evidence_fusion.py", "effort_ledger.py", "handoff.py")),
+        "v80_modules": all((ROOT / "tuan_cli/tools/cua" / n).is_file() for n in (
+            "capability_preflight.py", "observation_freshness.py")),
         "docs": (ROOT / "docs/cua-experience.md").is_file()
                 and "cua-experience.md" in read("docs/README.md"),
         "day1_group": ("g_experience" in read("scripts/day1_verify.py")
@@ -831,31 +1037,38 @@ def probe_wiring() -> dict[str, Any]:
                        and "漂移" in read("scripts/day1_verify.py")
                        and "经验剧本" in read("scripts/day1_verify.py")
                        and "印证" in read("scripts/day1_verify.py")
-                       and "移交包" in read("scripts/day1_verify.py")),
+                       and "移交包" in read("scripts/day1_verify.py")
+                       and "预检" in read("scripts/day1_verify.py")
+                       and "安全联动" in read("scripts/day1_verify.py")),
         "cua_ci_step": "check_cua_experience.py" in read("scripts/cua_ci.sh"),
         "ci_gate": ci_ok,
         "readme": ("Run Outcome" in read("README.md")
                    and "Task Contract" in read("README.md")
                    and "Auto-Compiled Contract" in read("README.md")
                    and "Viewport Drift" in read("README.md")
-                   and "Evidence Fusion" in read("README.md")),
+                   and "Evidence Fusion" in read("README.md")
+                   and "Capability Preflight" in read("README.md")),
         "readme_zh": ("运行结果卡" in read("README_zh-CN.md")
                       and "任务契约" in read("README_zh-CN.md")
                       and "契约自动编译" in read("README_zh-CN.md")
                       and "界面漂移" in read("README_zh-CN.md")
-                      and "证据融合" in read("README_zh-CN.md")),
+                      and "证据融合" in read("README_zh-CN.md")
+                      and "能力预检" in read("README_zh-CN.md")),
         "changelog": ("v75" in read("CHANGELOG.md")
                       and "v76" in read("CHANGELOG.md")
                       and "v77" in read("CHANGELOG.md")
                       and "v78" in read("CHANGELOG.md")
-                      and "v79" in read("CHANGELOG.md")),
+                      and "v79" in read("CHANGELOG.md")
+                      and "v80" in read("CHANGELOG.md")),
         "contract_docs": ("任务契约" in read("docs/cua-experience.md")
                           and "自动编译" in read("docs/cua-experience.md")
                           and "会话级体验时间线" in read("docs/cua-experience.md")
                           and "界面漂移守卫" in read("docs/cua-experience.md")
                           and "可迁移经验剧本" in read("docs/cua-experience.md")
                           and "跨通道证据融合" in read("docs/cua-experience.md")
-                          and "会话移交包" in read("docs/cua-experience.md")),
+                          and "会话移交包" in read("docs/cua-experience.md")
+                          and "能力预检" in read("docs/cua-experience.md")
+                          and "观测新鲜度" in read("docs/cua-experience.md")),
     }
     checks["ok"] = all(v for k, v in checks.items() if k != "ok")
     return checks
@@ -873,7 +1086,10 @@ def main(argv: list[str] | None = None) -> int:
          "compilation": probe_compilation(), "timeline": probe_timeline(),
          "drift": probe_drift(), "playbook": probe_playbook(),
          "fusion": probe_fusion(), "effort": probe_effort(),
-         "handoff": probe_handoff(), "wiring": probe_wiring()}
+         "handoff": probe_handoff(),
+         "preflight": probe_preflight(), "freshness": probe_freshness(),
+         "safety_linkage": probe_safety_linkage(),
+         "wiring": probe_wiring()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

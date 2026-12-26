@@ -39,7 +39,8 @@ from . import effort_ledger, playbook_memory, session_timeline, task_contract
 
 _PKG_KEYS = ("schema", "generated_t", "goal", "status", "contract",
              "compilation", "drift", "timeline", "playbook", "effort",
-             "adoptions", "checkpoints", "outcomes")
+             "adoptions", "checkpoints", "outcomes",
+             "freshness", "capability")
 SCHEMA = "tuan-cua-handoff/1"
 
 
@@ -87,6 +88,11 @@ def build(exp: Any) -> dict[str, Any]:
         "adoptions": [dict(x) for x in exp.adoptions[-16:]],
         "checkpoints": [cp.to_dict() for cp in exp.checkpoints[-8:]],
         "outcomes": [o.to_dict() for o in exp.outcomes[-8:]],
+        "freshness": ({"report": exp.freshness.report(),
+                       "verdicts": [v.to_dict() for v in
+                                    exp.freshness.verdicts[-32:]]}
+                      if exp.freshness is not None else None),
+        "capability": exp.preflight.report(),
     }
     # 包内复核结果随包带上，但 verify() 会独立重算, 不信任这里的值
     pkg["verify"] = {"chains": _verify_chains(pkg),
@@ -178,6 +184,10 @@ def restore_readonly(pkg: dict[str, Any]) -> dict[str, Any]:
               dr.get("status", "unknown"), bool(dr.get("suspect"))),
              "可用只读先验: %s" % (", ".join(priors) or "无"),
              "经验链复核: %s" % v["chains"].get("playbook"),
+             "观测新鲜度: %s" % (((pkg.get("freshness") or {})
+                                .get("report") or {}).get("state", "未启用")),
+             "能力对账: %s 次检查" % (((pkg.get("capability") or {})
+                                  .get("stats") or {}).get("checks", 0)),
              "努力账本: %s" % ((ef.get("report") or {}).get("hint", "无记录")),
              "随包检查点: %d 个 / 采纳记录: %d 条" %
              (len(pkg.get("checkpoints") or []), len(pkg.get("adoptions") or []))]

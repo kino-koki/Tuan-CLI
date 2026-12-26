@@ -509,7 +509,10 @@ def g_experience():
                          ("playbook", "可迁移经验剧本 (只读先验/不重放)"),
                          ("fusion", "跨通道印证 (冲突不补签/双通道才证实)"),
                          ("effort", "动作预算 (轨迹停止/最小充分轨迹)"),
-                         ("handoff", "会话移交包 (离线复核/no_replay)")):
+                         ("handoff", "会话移交包 (离线复核/no_replay)"),
+                         ("preflight", "能力预检 (impossible 零动作/不猜语义)"),
+                         ("freshness", "观测新鲜度 (证据 TTL/过期不补签)"),
+                         ("safety_linkage", "安全联动 (证据恶化 -> 姿态降级 -> 真拦 dispatch)")):
             v = d.get(k, {})
             check("experience", label, bool(v.get("ok")),
                   ", ".join(x for x, ok in v.items() if x != "ok" and ok is False) or "probes green")
