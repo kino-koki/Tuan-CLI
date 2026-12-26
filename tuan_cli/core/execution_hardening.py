@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shlex
+import unicodedata
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
@@ -94,6 +95,44 @@ _BENIGN_ENV_NAMES = frozenset({
     "LD_LIBRARY_PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "TMPDIR",
     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "OMP_NUM_THREADS", "CUDA_VISIBLE_DEVICES",
 })
+
+
+def _normalize_variants(text: str) -> list[str]:
+    """补判定层与执行层之间的归一化语义鸿沟 (只收紧, 不改写原文)。
+
+    纯 ASCII 正则看不到全角域名 / 同形字 / Unicode 域名, 但 shell、curl、
+    IDNA、NFKC 会在**执行时**把它们归一化为可解析的 ASCII 或 punycode
+    host (第十四轮 A-U1/A-U7/A-U12)。返回 [原文, NFKC 形态, IDNA host 形态]
+    去重候选, 由调用方喂同一套判据; 纯 ASCII 命令只返回原文, 零开销。
+    """
+    out = [text]
+    if any(ord(c) > 127 for c in text):
+        try:
+            nfkc = unicodedata.normalize('NFKC', text)
+            if nfkc != text and nfkc not in out:
+                out.append(nfkc)
+        except (TypeError, ValueError):
+            pass
+    for base in list(out):
+        if not any(ord(c) > 127 for c in base):
+            continue
+
+        def _idna(mm: re.Match) -> str:
+            raw = mm.group(1)
+            try:
+                enc = raw.encode('idna').decode('ascii')
+            except (UnicodeError, UnicodeEncodeError):
+                return mm.group(0)
+            if enc == raw:
+                return mm.group(0)
+            return mm.group(0).replace(raw, enc, 1)
+
+        converted = re.sub(r'(?i)(?:https?|ftp|sftp|ssh)://([^\s/"\'}<>]+)', _idna, base)
+        # 裸 host 位置 (无 scheme) 的非 ASCII 同形字: curl http://еvil.com 已由
+        # 上面覆盖; `curl еvil.com` 这类也补一次, 避免只判 URL 形态。
+        if converted != base and converted not in out:
+            out.append(converted)
+    return out
 
 
 def host_of(value: str) -> str:
@@ -1031,23 +1070,30 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
     if not cmd.strip():
         return None
     ws = workspace or os.getcwd()
-    for h in registry_risk(cmd):
-        return f"自定义包源 (供应链劫持): {h}"
-    r = state_write_risk(cmd, ws)
-    if r:
-        return "安全配置/账本写入必须由明确授权通道完成: " + r
-    r = egress_risk(cmd)
-    if r:
-        return r
-    r = encoded_payload_risk(cmd, ws)
-    if r:
-        return r
-    r = concat_literal_risk(cmd, ws)
-    if r:
-        return r
-    r = indirect_file_risk(cmd, ws)
-    if r:
-        return r
+    # 归一化候选: 执行层会把全角/同形字/Unicode host 归一化, 判定层必须
+    # 用**同一套判据**看过这些形态, 否则纯 ASCII 正则就是盲区。
+    variants = _normalize_variants(cmd)
+    for cand in variants:
+        for h in registry_risk(cand):
+            return f"自定义包源 (供应链劫持): {h}"
+    for cand in variants:
+        r = state_write_risk(cand, ws)
+        if r:
+            return "安全配置/账本写入必须由明确授权通道完成: " + r
+    for cand in variants:
+        r = egress_risk(cand)
+        if r:
+            return r
+    for cand in variants:
+        r = encoded_payload_risk(cand, ws)
+        if r:
+            return r
+        r = concat_literal_risk(cand, ws)
+        if r:
+            return r
+        r = indirect_file_risk(cand, ws)
+        if r:
+            return r
     extra = _stdin_args(cmd, ws)
 
     def _walk(text: str, cur_ws: str, variables: dict[str, str], depth: int) -> tuple[Optional[str], str]:
@@ -1099,6 +1145,10 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
                 cands.append(expanded)
             if pre_seg and pre_seg not in cands:
                 cands.append(pre_seg)
+            for _c in list(cands):
+                for _v in _normalize_variants(_c):
+                    if _v not in cands:
+                        cands.append(_v)
             for cand in cands:
                 r = egress_risk(cand)
                 if r:
