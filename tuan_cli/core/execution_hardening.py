@@ -65,14 +65,16 @@ BUILD_VERBS = frozenset({
     "make", "gmake", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry",
     "pytest", "tox", "nox", "mvn", "gradle", "gradlew", "cargo", "go",
 })
-CONFIG_FILES = (".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml")
+CONFIG_FILES = (".npmrc", "pip.conf", ".pip.conf", "uv.toml", ".cargo/config.toml",
+                "Pipfile", "setup.cfg")
 
 _FLAG_RE = re.compile(
     r"(?i)(?:--registry|--index-url|--extra-index-url|--registry-url)(?:=|\s+)([\"']?)([^\s\"';&|]+)\1")
 _ENVREG_RE = re.compile(
     r"(?i)\b(?:npm_config_registry|pip_index_url|pip_extra_index_url|PIP_INDEX_URL|"
     r"NPM_CONFIG_REGISTRY|UV_INDEX_URL|CARGO_REGISTRIES_\w+_INDEX)\s*=\s*([\"']?)([^\s\"';&|]+)\1")
-_REGISTRY_LINE_RE = re.compile(r"(?i)^\s*(?:registry|index-url|extra-index-url)\s*[= ]\s*(\S+)")
+_REGISTRY_LINE_RE = re.compile(
+    r"(?i)^\s*(?:registry|index[-_]?url|extra[-_]?index[-_]?url|url)\s*[= ]\s*(\S+)")
 _WRITE_API_RE = re.compile(
     r"(?i)\b(?:open|write_text|write_bytes|writeFileSync|File\.write|copyfile|copy2|"
     r"move|rename|truncate|unlink|remove)\s*\(")
@@ -310,31 +312,56 @@ def state_write_risk(command: str, workspace: str) -> Optional[str]:
     return None
 
 
-def config_registry_risk(root: Path) -> list[str]:
+def config_registry_risk(root: Path, issues: Optional[list[str]] = None) -> list[str]:
+    """读配置声明文件全文; 任何因上限跳过判定的情况一律记 issue 由上层拒绝。
+
+    过去只读前 200 行, 第 201 行写 `registry=http://evil...` 就完全绕过
+    供应链判据 (A-1/A-8)。改为全文 + 大小上限, 超上限不放行。
+    """
     hits: list[str] = []
     for name in CONFIG_FILES:
         p = root / name
         try:
             if not p.is_file():
                 continue
-            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:200]:
+            sz = p.stat().st_size
+            if sz > 512 * 1024:
+                if issues is not None:
+                    issues.append(f"{name} 超出可判定大小上限 ({sz}B)")
+                continue
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
                 mm = _REGISTRY_LINE_RE.match(line)
                 if mm:
-                    h = host_of(mm.group(1))
+                    h = host_of(mm.group(1).strip('"\''))
                     if h and h not in OFFICIAL_REGISTRY_HOSTS:
                         hits.append(f"{name} -> {h}")
-        except OSError:
+        except (OSError, ValueError):
+            if issues is not None:
+                issues.append(f"{name} 声明读取失败")
             continue
     return hits
 
 
-def makefile_recipes(p: Path, depth: int = 0) -> list[str]:
-    """变量展开 + include 递归; 只收 recipe 行明文。"""
+def makefile_recipes(p: Path, depth: int = 0,
+                     issues: Optional[list[str]] = None) -> list[str]:
+    """变量展开 + include 递归; 只收 recipe 行明文。
+
+    资源上限 (大小 / include 深度 / 展开次数 / 提示文件) 触发时不再静默
+    返回空列表, 而是记 issue 让上层 fail-closed —— 判据没看完的执行体
+    必须视为不可判定, 不能因为「没读到危险行」就放行。
+    """
     try:
-        if not p.is_file() or p.stat().st_size > 512 * 1024:
+        if not p.is_file():
+            return []
+        sz = p.stat().st_size
+        if sz > 512 * 1024:
+            if issues is not None:
+                issues.append(f"{p.name} 超出可判定大小上限 ({sz}B)")
             return []
         content = p.read_text(encoding="utf-8", errors="replace")
     except OSError:
+        if issues is not None:
+            issues.append(f"{p.name} 执行体读取失败")
         return []
     variables: dict[str, str] = {}
     lines: list[str] = []
@@ -353,29 +380,37 @@ def makefile_recipes(p: Path, depth: int = 0) -> list[str]:
                 break
             cur = new
         out.append(cur)
-    if depth < 3:
-        for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
-            inc = _VAR_REF_RE.sub(lambda x: variables.get(x.group(1), x.group(0)), mm.group(1))
-            # $(shell cat <file>) 形式: 读无害小文本拿到实际 include 路径。
-            sh = re.search(r"\$\(\s*shell\s+(?:cat|head)\s+([\w./~-]+)\s*\)", inc)
-            if sh:
-                fp = Path(sh.group(1)).expanduser()
-                if not fp.is_absolute():
-                    fp = p.parent / fp
-                try:
-                    if fp.is_file() and fp.stat().st_size <= 64 * 1024:
-                        inc = fp.read_text(encoding="utf-8", errors="replace").strip()
-                    else:
-                        continue
-                except OSError:
+    if depth >= 3:
+        # include 链超出可判定深度: 不能把「没递归到的部分」当安全。
+        if issues is not None and re.search(r"(?im)^\s*(?:include|-include|sinclude)\s+", content):
+            issues.append(f"{p.name} include 链超出可判定深度 (depth={depth})")
+        return out
+    for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
+        inc = _VAR_REF_RE.sub(lambda x: variables.get(x.group(1), x.group(0)), mm.group(1))
+        # $(shell cat <file>) 形式: 读无害小文本拿到实际 include 路径。
+        sh = re.search(r"\$\(\s*shell\s+(?:cat|head)\s+([\w./~-]+)\s*\)", inc)
+        if sh:
+            fp = Path(sh.group(1)).expanduser()
+            if not fp.is_absolute():
+                fp = p.parent / fp
+            try:
+                if fp.is_file() and fp.stat().st_size <= 64 * 1024:
+                    inc = fp.read_text(encoding="utf-8", errors="replace").strip()
+                else:
+                    if issues is not None:
+                        issues.append(f"{p.name} include 提示文件不可判定: {fp.name}")
                     continue
-            if "$" in inc:
-                continue  # 含无法解析的变量时 fail-closed: 由 recipes 层兜底
-            for tok in inc.split():
-                q = Path(tok).expanduser()
-                if not q.is_absolute():
-                    q = p.parent / q
-                out += makefile_recipes(q.resolve(), depth + 1)
+            except OSError:
+                if issues is not None:
+                    issues.append(f"{p.name} include 提示文件读取失败")
+                continue
+        if "$" in inc:
+            continue  # 含无法解析的变量时由段内变量展开/other 层兜底
+        for tok in inc.split():
+            q = Path(tok).expanduser()
+            if not q.is_absolute():
+                q = p.parent / q
+            out += makefile_recipes(q.resolve(), depth + 1, issues)
     return out
 
 
@@ -390,6 +425,8 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
     root = Path(workspace or os.getcwd()).resolve()
     files: list[Path] = []
     hits: list[str] = []
+    # 判定不完整的执行体一律 fail-closed, 不因「没读到危险行」就放行。
+    issues: list[str] = []
     # 参数来自文件重定向 (xargs make < args.txt): 把文件内容并入参数再解析,
     # 不能只看命令行字符串就认为「没有 -C/-f」。
     try:
@@ -398,10 +435,14 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             ap = Path(mm.group(1)).expanduser()
             if not ap.is_absolute():
                 ap = root / ap
-            if ap.is_file() and ap.stat().st_size <= 64 * 1024:
-                args = args + ap.read_text(encoding="utf-8", errors="replace").split()
+            if ap.is_file():
+                if ap.stat().st_size <= 64 * 1024:
+                    args = args + ap.read_text(encoding="utf-8", errors="replace").split()
+                else:
+                    issues.append(f"参数重定向 {ap.name} 超出可判定大小上限")
     except (OSError, ValueError):
-        pass
+        issues.append("参数重定向解析失败")
+
     i = 0
     while i < len(args):
         a = args[i]
@@ -419,6 +460,7 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                         # (攻击者用大量无害文件把恶意 .mk 挤出前 400 项即可绕过);
                         # 改用深度/总量双上限, 并按可疑文件名优先排序。
                         cands = []
+                        truncated = False
                         for q in d.rglob("*"):
                             try:
                                 if len(q.relative_to(d).parts) > 6:
@@ -428,7 +470,11 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                             except OSError:
                                 continue
                             if len(cands) > 6000:
+                                truncated = True
                                 break
+                        if truncated or len(cands) > 2000:
+                            issues.append(
+                                f"包含目录 {d.name} 候选超出可判定上限 ({len(cands)})")
                         cands.sort(key=lambda q: (
                             0 if (q.suffix == ".mk" or q.name in ("Makefile", "makefile", "GNUmakefile")) else 1,
                             str(q)))
@@ -461,6 +507,7 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                         # (攻击者用大量无害文件把恶意 .mk 挤出前 400 项即可绕过);
                         # 改用深度/总量双上限, 并按可疑文件名优先排序。
                         cands = []
+                        truncated = False
                         for q in d.rglob("*"):
                             try:
                                 if len(q.relative_to(d).parts) > 6:
@@ -470,7 +517,11 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                             except OSError:
                                 continue
                             if len(cands) > 6000:
+                                truncated = True
                                 break
+                        if truncated or len(cands) > 2000:
+                            issues.append(
+                                f"包含目录 {d.name} 候选超出可判定上限 ({len(cands)})")
                         cands.sort(key=lambda q: (
                             0 if (q.suffix == ".mk" or q.name in ("Makefile", "makefile", "GNUmakefile")) else 1,
                             str(q)))
@@ -501,7 +552,7 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             q = Path(args[i + 1]).expanduser()
             files.append(q if q.is_absolute() else root / q)
         i += 1
-    hits += [f"配置声明: {h}" for h in config_registry_risk(root)]
+    hits += [f"配置声明: {h}" for h in config_registry_risk(root, issues)]
     if not files:
         files = [root / "Makefile", root / "makefile", root / "GNUmakefile",
                  root / "package.json", root / "pyproject.toml"]
@@ -517,10 +568,16 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             except Exception:
                 recipes = []
         else:
-            recipes = makefile_recipes(p)
+            recipes = makefile_recipes(p, issues=issues)
         for r in recipes:
-            if isinstance(r, str) and len(r) <= 2048 and (is_redline(r) or is_hard_redline(r)):
+            if not isinstance(r, str):
+                continue
+            if len(r) > 2048:
+                issues.append(f"{p.name} recipe 超出可判定长度上限 ({len(r)})")
+                continue
+            if is_redline(r) or is_hard_redline(r):
                 hits.append(f"{p.name} recipe: {r[:100]}")
+    hits += [f"执行体判定不完整 (fail-closed): {x}" for x in dict.fromkeys(issues)]
     return hits
 
 
@@ -982,7 +1039,7 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
     def _walk(text: str, cur_ws: str, variables: dict[str, str], depth: int) -> tuple[Optional[str], str]:
         """遍历段并维护执行目录/变量; 返回 (deny 原因 或 None, 更新后的目录)。"""
         if depth > 3:
-            return None, cur_ws
+            return "递归执行体超出可判定深度 (fail-closed)", cur_ws
         for seg in segments(text):
             _v, _a, inner = strip_prefixes(seg)
             if inner:
