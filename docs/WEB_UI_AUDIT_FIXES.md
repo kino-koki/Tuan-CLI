@@ -144,7 +144,31 @@
 
 **如实撤回**：发消息后 `#recentSess` / `#hbSessions` 消失是 hero 被对话流替换的设计，探针假设元素常存导致 `ERR`；斜杠方向键早先读到 `cur=0` 是没 focus 输入框；`palette Tab 后 Enter 关掉搜索` 是激活会话项的预期行为；`#modal` 常态 `pointer-events:none` 是隐藏态而非 inert 残留；`escaped=1` 仍是循环池内触发按钮。
 
-## 十三、如实保留的边界
+## 十三、攻击收口第四轮（P–Q 轮）
+
+再做 2 轮攻击（dtab tablist / 审批链路 / 设置弹窗 / 媒体轨 / chip 承接 / 快捷键冲突，精确复核真实入口），**确认 12 个真问题**。打不动的部分：斜杠打开时 Ctrl+K 正确互斥（slash 收起、palette 打开）、`?` 在输入框内不抢焦点、shell/`@` 模式横幅、媒体轨增删内容、审批三种链路的角标与待办归零、9 档视口与深色对比度均正常。
+
+**P0-A 设置弹窗完全打不开（第三轮自伤回归）**：真实入口 `#settingsBtn` 点击后 `body` 仍是 `tabs-folded`、`#modal` opacity=0 / pe=none。根因是 `openModal()` 给 body 加 `modal-open`，而 UI4 的 `syncModal()` 把同一个 class 派生为「hk-open 或 palette-open」，观察者一触发就把它移除。
+
+**P0-B 第三轮 inert 误伤设置弹窗自身**：`body.modal-open #modal{pointer-events:none}` 特异性高于 `body.modal-open .modal{pointer-events:auto}`，即便 class 短暂存在，弹窗也被自己禁掉。前几轮验证用 `classList.add('open')` 的错形状（真实打开靠 body class）没发现；V4 把 `modalPE:none` 当作修复成功，实际是打不开。
+
+**根因修法是真源分离，不是再加一道门**：`openModal`/`closeModal` 改用独立 `settings-open`；隐藏态给 `.modal` 加 `visibility:hidden`（这才是「palette 里 Tab 跑到设置弹窗按钮」的正解，隐藏按钮不再进 Tab 序列）；`body.settings-open` 派生背景 inert 与弹窗显示；既有焦点陷阱改认 `settings-open`；第三轮 inert 只留 `#tuanCuaPanel`。实测真实入口打开后 `opacity=1 / pe=auto / vis=visible / focus=mnTab0`，弹窗内 7 项导航可点、Tab 20 次零逃逸、Escape 关闭后焦点回 `#settingsBtn`；palette 打开时 `#modal` `vis=hidden / pe=none`。
+
+**P1 审批结果区静默 + 焦点丢失**：`#apResult` 承载「已处理 · 结果写入事务账本 / 可用 /undo 回滚本轮」却无 `role`/`aria-live`；处理后 `#approvalCard` 隐藏，焦点落到 `BODY`。补 `role=status aria-live=polite tabindex=-1`，按钮点击后把焦点交给结果区；实测 `focus=apResult`、角标与待办同步归零。
+
+**P2 八项语义/键盘补齐**：
+- `#dockTabs` 无 `role=tablist`、12 个 `.dtab` 无 `aria-controls`/roving tabindex、方向键完全无效；12 个 `.panel` 无 `role=tabpanel`/`aria-labelledby`。由既有 `.active`/`.panel` 单向派生，补方向键/Home/End；实测 ArrowRight `diff→tasks` 且面板/aria-selected/tabindex 同步，End 到「更多」并聚焦菜单首项、Home 从菜单归位 `files`。
+- `#modalNav` / 7 个 `.mn-item` 缺 tablist 语义与方向键；一并补齐。
+- `#scUnready` 是状态明细的第二入口，直接 toggle `#scList.open` 却绕过 `#scDetail` 的 `aria-expanded`（实测展开后仍 false）；改为由 `#scList` class 同源派生。
+- `#scBg` 打开后台面板后焦点 BODY → 焦点进 `#tcClose`（补 tabindex）。
+- 媒体轨 `.x` 无 `aria-label`、移除后焦点 BODY → 补标签并回 `#attach`。
+- `#dtabMore` 作为 tablist 成员补齐 `tabindex=-1` / `aria-selected=false`；`body.modal-open .modal{pointer-events:none}` 恢复第三轮口径且不再误伤（设置弹窗用独立真源）。
+
+**验证**：契约测试 **102 passed**（前七轮 92 + 本轮 10）；第四轮复验 25 组全通过、0 `pageerror`；既有七轮 21+18+22+20+22+21+18 项零回归；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。**设计令牌仍零改动**。
+
+**如实撤回**：Q3/P7 的「设置弹窗 Tab 逃逸 9/10 次」是弹窗根本没打开导致的伪问题；P3/P9 的 `ERR` 是探针用了不存在的 `.a-panel[data-panel=...]` 选择器（实际是 `.panel[data-panel=...]`）；P11 斜杠+Ctrl+K 是正确互斥而非冲突。另外 `End` 落在「更多」触发器并打开菜单是 tablist 的合理键盘流，不是方向键失效。
+
+## 十四、如实保留的边界
 
 - 变更摘要采用「明确标注」方案，**未接入真实逐行 diff 数据**；逐文件回滚、真实 Git 分支/dirty 读取、真实效应清单未接后端。
 - 后台进度依赖 CUA 状态里的 `step/total/progress` 字段，离线预览只显示状态文本。

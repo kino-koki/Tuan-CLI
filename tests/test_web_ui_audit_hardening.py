@@ -533,7 +533,9 @@ class TestThirdAttackClosure:
 
     def test_modal_open_inert_covers_background_overlays(self):
         css = _css()
-        assert "body.modal-open #modal,body.modal-open #tuanCuaPanel{pointer-events:none}" in css
+        assert "body.modal-open #tuanCuaPanel{pointer-events:none}" in css
+        assert "body.modal-open .modal{pointer-events:none}" in css
+        assert ".modal{visibility:hidden}" in css
 
     def test_palette_focus_trap(self):
         js = _js()
@@ -585,6 +587,90 @@ class TestThirdAttackClosure:
         assert "var ST=" not in tail
         assert "window.ATK3" not in tail
         assert "document.body.classList.contains('palette-open')" in tail
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA
+        assert H.count(":root{") == 7
+
+
+class TestFourthAttackClosure:
+    """攻击收口第四轮: 设置弹窗真源分离 / tablist / 审批焦点 / aria 同源。"""
+
+    def test_settings_modal_has_own_body_class(self):
+        js = _js()
+        assert "body.classList.add('settings-open')" in js
+        assert "function closeModal(){body.classList.remove('settings-open')}" in js
+        assert "body.classList.contains('settings-open')?$('#modal .modal-card')" in js
+        assert "b.classList.toggle('modal-open',modal)" in js  # hk/palette 派生保持
+
+    def test_hidden_modal_exits_accessibility_tree(self):
+        css = _css()
+        assert ".modal{visibility:hidden}" in css
+        assert "body.settings-open .modal{opacity:1;pointer-events:auto;visibility:visible}" in css
+        assert "body.modal-open .modal{pointer-events:none}" in css
+
+    def test_settings_open_background_is_inert(self):
+        css = _css()
+        assert "body.settings-open .sidebar,body.settings-open .topbar,body.settings-open .center," in css
+        assert "body.settings-open #tuanCuaPanel,body.settings-open #slash{pointer-events:none}" in css
+
+    def test_approval_result_is_live_and_focusable(self):
+        assert '<div id="apResult" class="empty" role="status" aria-live="polite" tabindex="-1" style="display:none">' in H
+        js = _js()
+        tail = js[js.find("攻击收口第四轮 · tablist 键盘语义"):]
+        assert "$('#apResult')" in tail
+        assert "r.focus({preventScroll:true})" in tail
+
+    def test_tablist_semantics_from_existing_dom(self):
+        js = _js()
+        tail = js[js.find("function syncTabs"):]
+        head = tail[:tail.find("function syncDetail")]
+        for token in ("setA(wrap,'role','tablist')", "setA(wrap,'aria-label','右侧工作面板')",
+                      "setA(p,'id','panel-'+n)", "setA(p,'role','tabpanel')",
+                      "setA(p,'aria-labelledby','tab-'+n)", "setA(t,'id','tab-'+n)",
+                      "setA(t,'aria-controls','panel-'+n)", "setA(t,'tabindex',on?'0':'-1')",
+                      "setA(nav,'role','tablist')", "setA(nav,'aria-label','设置分类')",
+                      "setA(m,'role','tab')", "setA(m,'tabindex',on?'0':'-1')",
+                      "setA(more,'tabindex','-1')", "setA(tc,'tabindex','0')",
+                      "setA(x,'aria-label','移除媒体')"):
+            assert token in head, token
+
+    def test_tab_arrow_navigation(self):
+        js = _js()
+        tail = js[js.find("function onArrow"):]
+        head = tail[:tail.find("function syncSettingsFocus")]
+        assert "['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Home','End']" in head
+        assert "a.closest('[role=\"tablist\"]')" in head
+        assert "wrap.id==='dockTabs'" in head
+        assert "items[n].click()" in head
+        assert "a.closest('#dtabMenu')" in head  # 菜单内 Home/End 归位
+
+    def test_detail_aria_is_derived_not_click_only(self):
+        js = _js()
+        tail = js[js.find("function syncDetail"):]
+        head = tail[:tail.find("function onArrow")]
+        assert "l.classList.contains('open')?'true':'false'" in head
+
+    def test_focus_handoffs(self):
+        js = _js()
+        tail = js[js.find("攻击收口第四轮 · tablist 键盘语义"):]
+        assert "function syncSettingsFocus()" in tail
+        assert "prevSettings" in tail
+        assert "a===document.body" in tail  # visibility:hidden 后焦点甩到 BODY
+        assert "var c=$('#tcClose')" in tail
+        assert "var a=$('#attach');if(a)" in tail
+
+    def test_observer_is_loop_safe_and_no_new_state_source(self):
+        js = _js()
+        tail = js[js.find("攻击收口第四轮 · tablist 键盘语义"):]
+        assert "var locked=false,prevSettings=false;" in tail
+        assert "finally{locked=false}" in tail
+        assert "var ST=" not in tail
+        assert "window.ATK4" not in tail
 
     def test_design_tokens_still_frozen(self):
         root = re.search(r":root\{(.*?)\n\}", H, re.S)
