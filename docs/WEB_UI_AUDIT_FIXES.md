@@ -126,7 +126,25 @@
 
 **如实标注**：`escaped:1` 的几处是焦点落在循环池内的触发按钮「更多 ▾」/「视图」，不是逃逸到背景；`H7` 模态时用 DOM click 展开状态明细属于绕过 `pointer-events` 的程序性调用，真实用户点不到；`L1` 审批命令 900 字符正常折行，`J2` 早先读到 `sw=0` 是探针没切到 approve 面板。
 
-## 十二、如实保留的边界
+## 十二、攻击收口第三轮（M–O 轮）
+
+再做 3 轮攻击（动态消息/会话操作/主题/后台面板组合、焦点与语义精确复核、focus trap 全貌），**确认 5 个真问题**。打不动的部分：发送消息与流式生成、连续 8 条消息、新建/归档会话、主题双态、后台面板 320 适应、9 档视口、斜杠方向键与 Enter（真实焦点下 `cur 0→1`、激活 `/approvals`）、hk 内 Tab 20 次不逃逸、视图菜单方向键、卡片折叠 `display:none` 有效——均正常。
+
+**P1 `aria-modal=true` 的会话搜索没有焦点闭环**：`#palette` 里 Tab 遍历 8 项后跑到分类设置弹窗的「账号与用量」按钮，Enter 能激活背景并把搜索关掉、焦点留在背景按钮。`body.modal-open` 的 inert 列表此前只覆盖 sidebar / topbar / center / dock / fab，漏了同样是背景浮层的 `#modal`（`role=dialog`）与 `#tuanCuaPanel`。已补 inert，并给 `palette-open` 加 capture 阶段 Tab/Shift+Tab 循环（池 = `#plInput` + 8 个 `.pl-item`）；实测 Tab 20 次、Shift+Tab 12 次 `escaped=0`，模态打开时 `#modal` / `#tuanCuaPanel` / `.center` 均 `pointer-events:none`，Esc 后恢复。
+
+**P1 结果承接区对屏幕阅读器静默**：`#benchResult` 承载「已复制路径」「回滚范围：本轮 3 个文件…」「本地安全基准…离线预览无实测数据」三处关键反馈，却无 `role` / `aria-live`。已补 `role=status aria-live=polite aria-atomic=true`。
+
+**P2 命令面板缺 combobox/listbox 语义**：`#plInput` / `#inp` 无 role、无 `aria-expanded` / `aria-controls` / `aria-activedescendant`，`#plList` / `#slList` 无 `role=listbox`，`.pl-item` / `.sl-item` 无 `role=option` / `aria-selected`。已由既有 DOM class 单向派生：常态 `#inp` 仍是普通消息输入框，仅斜杠列表打开时呈现 combobox 语义并回收；实测 23 个 option、方向键 `aria-activedescendant` 从 `slOpt0` 同步到 `slOpt1`、`aria-selected` 唯一。
+
+**P2 卡片折叠态对 AT 不可见**：`.card [data-card="toggle"]` 无 `aria-expanded` / `aria-controls`。已给 `.diff-box` 分配 id 并与折叠 class 同步（含 `aria-hidden`）；实测折叠后 `exp=false`、body `aria-hidden=true`、其余卡片保持 `true`。第三个卡片本就没有 `.diff-box`（安全替代建议），不强行造控件。
+
+**P2 后台面板在模态打开时留在可访问性树里**：面板打开时按 `?`，`modal-open` 的 CSS 不覆盖它、`aria-hidden` 也为空。已由 body class 派生同步；实测 `panelPE=none`、`panelAria=true`、焦点 `hkClose`，Esc 后 `pe=auto`、`aria=null`。
+
+**验证**：契约测试 **92 passed**（前六轮 83 + 本轮 9）；第三轮复验 18 组全通过、0 `pageerror`；既有六轮 21+18+22+20+22+16 项零回归；`node --check` / CSS 括号 / 静态 DOM ID 唯一均通过。**设计令牌仍零改动**。
+
+**如实撤回**：发消息后 `#recentSess` / `#hbSessions` 消失是 hero 被对话流替换的设计，探针假设元素常存导致 `ERR`；斜杠方向键早先读到 `cur=0` 是没 focus 输入框；`palette Tab 后 Enter 关掉搜索` 是激活会话项的预期行为；`#modal` 常态 `pointer-events:none` 是隐藏态而非 inert 残留；`escaped=1` 仍是循环池内触发按钮。
+
+## 十三、如实保留的边界
 
 - 变更摘要采用「明确标注」方案，**未接入真实逐行 diff 数据**；逐文件回滚、真实 Git 分支/dirty 读取、真实效应清单未接后端。
 - 后台进度依赖 CUA 状态里的 `step/total/progress` 字段，离线预览只显示状态文本。

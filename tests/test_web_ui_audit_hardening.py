@@ -523,3 +523,73 @@ class TestSecondAttackClosure:
         assert _sha(root.group(0)) == _ROOT_SHA
         assert _sha(dark.group(0)) == _DARK_SHA
         assert H.count(":root{") == 7
+
+
+class TestThirdAttackClosure:
+    """攻击收口第三轮: 模态焦点闭环 / live 语义 / combobox / 折叠态 / inert。"""
+
+    def test_bench_result_is_live_region(self):
+        assert '<div class="bench-result" id="benchResult" role="status" aria-live="polite" aria-atomic="true" hidden></div>' in H
+
+    def test_modal_open_inert_covers_background_overlays(self):
+        css = _css()
+        assert "body.modal-open #modal,body.modal-open #tuanCuaPanel{pointer-events:none}" in css
+
+    def test_palette_focus_trap(self):
+        js = _js()
+        tail = js[js.find("攻击收口第三轮 · 模态焦点闭环"):]
+        assert "function palettePool()" in tail
+        assert "function onTab(e)" in tail
+        assert "e.shiftKey?(i-1+pool.length)%pool.length:(i+1)%pool.length" in tail
+        assert "document.addEventListener('keydown',onTab,true)" in tail
+
+    def test_combobox_listbox_semantics(self):
+        js = _js()
+        tail = js[js.find("function syncListSem"):]
+        head = tail[:tail.find("function syncCardSem")]
+        for token in ("'role','combobox'", "'aria-autocomplete','list'",
+                      "'aria-controls','plList'", "'aria-expanded',pOpen?'true':'false'",
+                      "'role','listbox'", "'aria-label','会话搜索结果'",
+                      "'role','option'", "setA(x,'id','plOpt'+i)",
+                      "'aria-selected',x.classList.contains('cur')?'true':'false'",
+                      "'aria-activedescendant'", "'aria-controls',sOpen?'slList':null",
+                      "'aria-label','斜杠命令'", "setA(x,'id','slOpt'+i)",
+                      "setA(inp,'role',sOpen?'combobox':null)"):
+            assert token in head, token
+
+    def test_card_collapse_semantics(self):
+        js = _js()
+        tail = js[js.find("function syncCardSem"):]
+        head = tail[:tail.find("function syncPanelInert")]
+        assert "setA(body,'id','cardBody'+i)" in head
+        assert "setA(t,'aria-controls','cardBody'+i)" in head
+        assert "setA(t,'aria-expanded',c.classList.contains('collapsed')?'false':'true')" in head
+
+    def test_panel_out_of_accessibility_tree_when_modal(self):
+        js = _js()
+        tail = js[js.find("function syncPanelInert"):]
+        head = tail[:tail.find("var locked=false;")]
+        assert "modal&&shown" in head
+        assert "setA(panel,'aria-hidden'" in head
+
+    def test_observer_is_loop_safe(self):
+        js = _js()
+        tail = js[js.find("攻击收口第三轮 · 模态焦点闭环"):]
+        assert "var locked=false;" in tail
+        assert "finally{locked=false}" in tail
+
+    def test_semantics_derived_from_existing_dom(self):
+        """第三轮只读 body class / 既有 DOM, 不新建业务状态源。"""
+        tail = _js()
+        tail = tail[tail.find("攻击收口第三轮 · 模态焦点闭环"):]
+        assert "var ST=" not in tail
+        assert "window.ATK3" not in tail
+        assert "document.body.classList.contains('palette-open')" in tail
+
+    def test_design_tokens_still_frozen(self):
+        root = re.search(r":root\{(.*?)\n\}", H, re.S)
+        dark = re.search(r'html\[data-scheme="dark"\]\{\n(.*?)\n\}', H, re.S)
+        assert root and dark
+        assert _sha(root.group(0)) == _ROOT_SHA
+        assert _sha(dark.group(0)) == _DARK_SHA
+        assert H.count(":root{") == 7
