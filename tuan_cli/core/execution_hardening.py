@@ -1049,3 +1049,34 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
 
     reason, _ = _walk(cmd, ws, {}, 0)
     return reason
+
+def web_gate(command: str, workspace: str = "") -> Optional[tuple[str, str]]:
+    """非 run_shell 执行面 (freehand / Web workbench) 共用的前置闸门。
+
+    返回 (code, reason) 表示拒绝, None 表示放行到该执行面自己的判定链。
+    单一真值源仍是本模块的 assess() 与 sandbox.os_boundary.OsBoundary:
+    人工审批只解决「要不要问」, 不能替代 deny 型判定; 发现过的两条侧门
+    (`!` 后台路径、freehand BashOnlyTool、Web /api/shell) 都收敛到这里。
+
+    异常一律 fail-closed, 不静默放行。
+    """
+    try:
+        reason = assess(command, workspace)
+        if reason:
+            return "UH-001", "统一执行加固 " + reason
+    except Exception as exc:  # noqa: BLE001
+        return "UH-002", "安全加固不可用, fail-closed %s" % type(exc).__name__
+    try:
+        from ..sandbox.os_boundary import OsBoundary
+        from ..sandbox.manager import SandboxManager
+        b = OsBoundary.from_policy(SandboxManager().policy)
+        d = b.decide()
+        if d.status == "refused":
+            return "OSB-001", b.refusal_text(d)[:200]
+        if d.applies:
+            return "OSB-002", ("边界裁决 %s 要求内核强制后端, 本执行面无同步"
+                               "隔离执行器, fail-closed" % d.status)
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+        return "OSB-003", "OS 边界探测异常, fail-closed %s" % type(exc).__name__
+    return None
+
