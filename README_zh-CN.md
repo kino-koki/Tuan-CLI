@@ -1038,3 +1038,42 @@ CI workflow 与权威补丁无需改动。边界: 只做进程内原子性与归
 不是分布式共识、不防多进程写同一文件; writer_tag 是线程摘要不是
 身份凭证; 计数守恒只覆盖已声明账本; 六层证据互补不互相替代;
 链进程内; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v91: 封条全账本清单 + 封条驱动首纪元锚 —— 封条声称封了链头, 新账本终态却没落地; 注册表首纪元没有上一纪元可对账。**
+v87 `session_seal.py` 文档写"四条链链头", 实际只封 3 条
+(posture/dossier/receipt); v88-v90 又新增 clock/arguments/
+adjudication 并全部登记进 `LedgerRegistry`, 这些新账本终态**完全没有
+落地证据**, 重启后无声清零而封条看着完整。另一头
+`LedgerRegistry.anchor()` 新进程**首纪元** `prev_snap=None` 跳过全部
+对账, 空链被当成合法健康起点 —— v87 与 v89 从未接起来。
+v2 `ledger_manifest`: `SEAL_VERSION=2`, `manifest_from_gate()` 只读
+汇总**全部已注册账本** head/count 并做逐链结构 + 内层 digest 复核;
+`seal_gate()` 对 7 条链做 verify, 任一坏链拒绝封存不包装成"看起来
+完整"; `verify_seal()` 支持 v1/v2, v2 篡改 count / 删 digest / 删清单
+/ 加幻影账本 / 负数 count / 未知字段全判红, **v1 仍可复核与
+restore** 但如实标 `legacy_no_manifest`。清单**不含 instance** ——
+跨进程 `id()` 必然不同, 存了只会让每次正常重启误判
+`ledger_replaced`。`audit_manifest()` 纯函数离线可重算
+(`manifest_ledger_missing` / `manifest_ledger_extra` /
+`session_continuity_gap` / `session_count_regression` +
+`rebuilt_empty`), `recompute_manifest_audit()` 防随包结论被改写;
+`restore_gate()` 如实标"新账本重建但为空", **不假装延续**。
+第二半: `anchor(from_manifest=..., enforce=...)` 首纪元把封条清单当
+上一会话真值, 新增两条规则; 跨会话**不比较 instance**、不做
+`head_regression` (新会话无本会话历史), 默认只如实记入纪元链不喂
+失血误伤正常重启, `enforce=True` 才接回制动器;
+`ExecutionGate.resume_from_seal()` 组合两者, 首纪元已过如实标
+`skipped`。**接线时抓出的真实缺陷 (顺序)**: v87 `restore_gate` 会把
+`posture._events` / `_posture` **原样覆盖**成封条值; 若先 anchor
+(enforce 喂回 `ledger_reset` 失血) 再 restore, 失血被静默抹掉 ——
+链里写过、姿态却假装没发生。改为 **restore 在前、锚定在后**; 门禁
+用 `enforce=True` 断言 posture=degraded 且失血仍可见。另把
+`LedgerRegistry.bleed_sink` 真绑到 `ExecutionGate.observe_bleed`,
+`anchor_ledgers()` 只在未绑定时手工喂, 避免双重失血。由
+`check_execution_gate` 新增 `v91_seal_manifest` 真跑组 + 4 项防回退、
+`check_agent_novelty` 新增 3 项、12 项新回归测试、day1 新增 2 项
+验证; CI workflow 与权威补丁无需改动。边界: 封条只含姿态与可复核
+摘要、不含 instance; resume 显式 opt-in; `session_continuity_gap`
+是如实登记而非"证据已恢复"声明, 恢复仍需 v86 逐项真实证据; 累计
+`verify` 持续判红首纪元历史违规是诚实口径非回归; final workflow
+仍受 `workflow` scope 限制待落地。

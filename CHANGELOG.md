@@ -13,6 +13,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 封条全账本清单与封条驱动首纪元锚 (v91, 安全系统强化)
+
+**真实缺口**: v87 `session_seal.py` 文档写"四条链链头", 实际只封
+3 条 (posture/dossier/receipt); v88-v90 又新增 clock/arguments/
+adjudication 等账本并全部登记进 LedgerRegistry, 这些新账本的终态
+**根本没有落地证据**, 重启后无声清零而封条声称完整。另一头
+`LedgerRegistry.anchor()` 的新进程**首纪元** prev_snap=None 跳过
+全部对账, 空链被当成合法健康起点 —— v87 与 v89 从未接起来。
+
+**1. v2 `ledger_manifest`** (`tuan_cli/core/session_seal.py`)
+- `SEAL_VERSION=2`, `_FIELDS_V2` 增 `ledger_manifest`;
+  `manifest_from_gate()` 只读汇总**全部已注册账本** head/count,
+  逐链结构 + 内层 digest 复核; **清单不含 instance** (跨进程 id
+  必然不同, 存了只会让每次正常重启误判 ledger_replaced)。
+- `seal_gate()` 现在对 7 条链做 verify, 任一坏链拒绝封存;
+  `verify_seal()` 支持 v1/v2: v2 篡改 count / 删 digest / 删清单 /
+  加幻影账本 / 负数 count / 未知字段全判红, **v1 仍可复核与
+  restore** 但如实标 `legacy_no_manifest`。
+- `audit_manifest()` 纯函数离线可重算: `manifest_ledger_missing` /
+  `manifest_ledger_extra` / `session_continuity_gap` /
+  `session_count_regression` + `rebuilt_empty`, `recompute_manifest_audit()`
+  防随包结论被改写; `restore_gate()` 对账后如实标"新账本重建但为空",
+  **不假装延续**。
+
+**2. 封条驱动首纪元锚** (`tuan_cli/core/ledger_registry.py`)
+- `anchor(from_manifest=..., enforce=...)`: 首纪元把封条清单当上一
+  会话真值, 新增 `session_continuity_gap` / `session_count_regression`;
+  跨会话**不比较 instance**、不做 `head_regression` (否则每次正常
+  重启误判)。默认只如实记入纪元链 (verify 判红) 不喂失血误伤,
+  `enforce=True` 才接回制动器; 首纪元已过如实标 skipped。
+- `ExecutionGate.resume_from_seal()` 组合锚定 + 姿态延续。
+
+**接线时抓出的真实缺陷 (顺序)**: v87 `restore_gate` 会把
+`posture._events` / `_posture` **原样覆盖**成封条值; 若先 anchor
+(enforce 喂回 `ledger_reset` 失血) 再 restore, 失血会被静默抹掉 ——
+链里写过、姿态却假装没发生。改为 **restore 在前、锚定在后**;
+门禁用 enforce=True 断言 posture=degraded 且失血仍可见。另把
+`LedgerRegistry.bleed_sink` 真绑到 `ExecutionGate.observe_bleed`,
+`anchor_ledgers()` 只在未绑定时手工喂, 避免双重失血。
+
+接线: `check_execution_gate.py` 新增 `v91_seal_manifest` 真跑组
+(真跑 ToolExecutor -> seal v2 -> 篡改负例 -> v1 兼容 -> 清单对账 ->
+全新会话首纪元锚 enforce A/B) + `probe_wiring` 四项防回退;
+`check_agent_novelty` posture 组新增 3 项;
+`tests/test_core_v91_seal_manifest.py` (12 项); `day1_verify`
+execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
+CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 封条只含姿态与可复核摘要, 不含 instance;
+`resume_from_seal` 显式 opt-in; `session_continuity_gap` 是如实登记
+而非"证据已恢复"声明, 恢复仍需 v86 逐项真实证据; 累计 verify 会
+持续判红首纪元历史违规 (诚实口径非回归); final workflow 仍受
+`workflow` scope 限制待落地。
+
 ### 新增 · 链原子性与并发归因 (v90, 安全系统强化)
 
 `tuan_cli/core/chain_atomicity.py`。v88/v89 三条新账本都是普通 list,

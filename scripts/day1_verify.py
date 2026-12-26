@@ -511,6 +511,20 @@ def g_execgate():
               and bool(v90.get("counts_delta_truth"))
               and bool(v90.get("batch_counts_conserved")),
               "probes green")
+        v91 = d.get("v91_seal_manifest", {})
+        check("execgate", "封条全账本清单 (v2 / v1 兼容 / 篡改判红)",
+              bool(v91.get("sealed_all_registered_chains"))
+              and bool(v91.get("seal_tamper_negative"))
+              and bool(v91.get("v1_legacy_compatible"))
+              and bool(v91.get("manifest_audit_and_recompute")),
+              ", ".join(x for x, ok in v91.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "封条驱动首纪元锚 (重启清零不再无声)",
+              bool(v91.get("first_epoch_from_manifest"))
+              and bool(v91.get("enforce_after_restore_not_overwritten"))
+              and bool(v91.get("cross_session_gap_recorded"))
+              and bool(v91.get("plain_anchor_unchanged")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

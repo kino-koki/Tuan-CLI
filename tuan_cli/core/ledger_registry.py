@@ -49,13 +49,17 @@ from .chain_atomicity import chain_lock, writer_tag
 
 _STATES = ("consistent", "gap")
 _RULES = ("ledger_disappeared", "unknown_ledger", "ledger_replaced",
-          "head_regression", "head_stale")
+          "head_regression", "head_stale", "session_continuity_gap",
+          "session_count_regression")
 _REMEDIES = {
     "ledger_disappeared": "已注册账本不得从快照消失, 检查是否被替换",
     "unknown_ledger": "新账本必须先 register 声明, 不得静默加入",
     "ledger_replaced": "count 回退/head 变空视为换新实例, 须显式开新纪元",
     "head_regression": "head 回退到历史值, 须显式开新纪元且留证据",
     "head_stale": "count 增长但 head 未变, 检查链是否真的写入",
+    "session_continuity_gap": "上次终态有记录, 本会话账本为空: "
+                              "如实登记重启清零, 不假装延续",
+    "session_count_regression": "账本记录数少于封条终态, 须核对",
 }
 
 
@@ -149,13 +153,42 @@ class LedgerRegistry:
                          "instance": ident}
         return out
 
-    def anchor(self) -> dict[str, Any]:
-        """取一个跨链纪元锚, 与上一纪元对账; 违规可选喂回失血。"""
+    def anchor(self, *, from_manifest: Any = None,
+               enforce: bool = False) -> dict[str, Any]:
+        """取一个跨链纪元锚, 与上一纪元对账; 违规可选喂回失血。
+
+        v91: ``from_manifest`` 是 v2 封条的 ``ledger_manifest``。
+        新进程**首纪元**原本 ``prev_snap=None`` 会跳过全部对账 ——
+        于是"重启后所有账本被换成空的新实例"恰恰是注册表最看不出来
+        的场景, 空链被当成合法健康起点。传入封条清单后首纪元有了
+        上一会话真值, 可判 ``session_continuity_gap`` 等。
+
+        跨会话对账**不比较 instance** (进程内 id 必然不同, 比较会让
+        每次正常重启都误判 ledger_replaced); 也不比较 head_regression
+        (新会话没有本会话历史)。``enforce=False`` 时只把违规如实记进
+        纪元链 (verify 判红), 不喂回失血 —— 重启是正常事件, 不误伤;
+        ``enforce=True`` 连跨会话 continuity_gap 也接回制动器, 供显式
+        opt-in 的续跑使用 (正常重启用默认 False, 不误伤)。调用方须保证
+        enforce 的失血**不会**被后续 restore 覆盖 (见
+        ``ExecutionGate.resume_from_seal`` 的顺序说明)。
+        """
         snap = self.snapshot()
         prev = self.chain[-1] if self.chain else None
         prev_snap = (dict(prev["heads"]) if prev is not None
                      and isinstance(prev.get("heads"), dict) else None)
         problems: list[dict[str, str]] = []
+        cross_session = False
+        if prev_snap is None and from_manifest is not None:
+            man = from_manifest.get("chains", {}) if isinstance(
+                from_manifest, dict) else {}
+            if isinstance(man, dict) and man:
+                prev_snap = {
+                    name: {"head": str(row.get("head", "")),
+                           "count": int(row.get("count", 0)),
+                           "instance": ""}
+                    for name, row in man.items()
+                    if isinstance(row, dict)}
+                cross_session = True
         if prev_snap is not None:
             for name in set(prev_snap) - set(snap):
                 problems.append({"rule": "ledger_disappeared",
@@ -172,7 +205,20 @@ class LedgerRegistry:
                 h, c = str(cur["head"]), int(cur["count"])
                 oh, oc = str(old.get("head", "")), int(old.get("count", 0))
                 oi = str(old.get("instance", ""))
-                if (str(cur["instance"]) != oi
+                if cross_session:
+                    # 跨会话: 上一会话终态有记录, 本会话链是空的 =>
+                    # 如实登记重启清零, 不假装延续, 也不误判成篡改。
+                    if oc > 0 and oh and (c == 0 or not h):
+                        problems.append({
+                            "rule": "session_continuity_gap",
+                            "ledger": name, "epoch": str(len(self.chain)),
+                            "remedy": _REMEDIES["session_continuity_gap"]})
+                    elif c < oc:
+                        problems.append({
+                            "rule": "session_count_regression",
+                            "ledger": name, "epoch": str(len(self.chain)),
+                            "remedy": _REMEDIES["session_count_regression"]})
+                elif (str(cur["instance"]) != oi
                         or c < oc or (not h and c > 0)
                         or h == "unavailable"):
                     problems.append({"rule": "ledger_replaced",
@@ -198,6 +244,7 @@ class LedgerRegistry:
             body: dict[str, Any] = {
                 "seq": len(self.chain) + 1, "epoch": epoch, "heads": snap,
                 "state": state, "problems": problems,
+                "cross_session": cross_session,
                 "writer": writer_tag()}
             prev_hash = (str(self.chain[-1]["hash"])
                          if self.chain else "0" * 64)
@@ -206,15 +253,19 @@ class LedgerRegistry:
                                                         body.items()
                                                         if k != "prev_hash"}})
             body["digest"] = _sha({"seq": body["seq"], "heads": snap,
-                                   "state": state,
-                                   "problems": problems})[:16]
+                                   "state": state, "problems": problems,
+                                   "cross_session": cross_session})[:16]
             self.chain.append(body)
             self.stats["anchors"] += 1
         v = self.verify()
         self.last_verdict = v
         if problems:
             self.stats["violations"] += len(problems)
-            if self.bleed_sink is not None:
+            self.stats["cross_session_anchors"] = (
+                self.stats.get("cross_session_anchors", 0)
+                + (1 if cross_session else 0))
+            if (self.bleed_sink is not None
+                    and (not cross_session or enforce)):
                 try:
                     self.bleed_sink(
                         "ledger_reset",
@@ -226,6 +277,7 @@ class LedgerRegistry:
         # ok 只表示**本轮**一致; 累计链内自洽在 verify 字段里单独给,
         # 否则一次历史违规会让之后每个纪元都误报"本轮失败"。
         return {"ok": not problems, "state": state, "epoch": epoch,
+                "cross_session": cross_session, "enforced": bool(enforce),
                 "violations": [dict(x) for x in problems],
                 "digest": v.digest, "snapshot": snap,
                 "verify": v.to_dict(),
@@ -256,7 +308,9 @@ class LedgerRegistry:
                                  "epoch": str(i), "remedy": "离线重算 digest"})
             if _sha({"seq": r.get("seq"), "heads": r.get("heads"),
                      "state": r.get("state"),
-                     "problems": r.get("problems")})[:16] != str(
+                     "problems": r.get("problems"),
+                     "cross_session": r.get("cross_session",
+                                            False)})[:16] != str(
                          r.get("digest", "")):
                 problems.append({"rule": "verdict_digest_mismatch",
                                  "ledger": "", "epoch": str(i),

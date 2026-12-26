@@ -54,7 +54,7 @@ class T01_SessionSeal(unittest.TestCase):
         self.assertEqual(c.posture, "fail_closed")
         self.assertEqual(c.events, 4)
         self.assertEqual(len(c.digest), 16)
-        self.assertEqual(report()["version"], 1)
+        self.assertEqual(report()["version"], 2)
         self.assertIn("seal_corrupt", BLEED_WEIGHTS)
 
     def test_tamper_and_unknown_fields_red(self):

@@ -362,7 +362,7 @@ def probe_posture() -> dict[str, Any]:
                and verify_seal(body).ok
                and body["posture"] == "fail_closed"
                and len(body["bleed_events"]) == 4
-               and seal_report()["version"] == 1)
+               and seal_report()["version"] == 2)
     sg2 = ExecutionGate("seal-dst", workspace="")
     restored = restore_gate(body, sg2) if body is not None else {}
     carry_ok = (restored.get("restored") is True
@@ -504,6 +504,79 @@ def probe_posture() -> dict[str, Any]:
                         == _good["actual"] and not _bad["ok"]
                         and "binds" in _bad["gaps"])
 
+    # v91: 封条全账本清单 / 首纪元锚 / 顺序缺陷回归
+    import copy as _copy
+    import types as _t91
+    from tuan_cli.core.session_seal import (  # noqa: E402
+        audit_manifest as _am, recompute_manifest_audit as _rma,
+        seal_gate as _sg, verify_seal as _vs)
+
+    class _R91:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return _t91.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def _build91() -> tuple:
+        reg = _R91()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=reg, messages=msgs)
+        c = _t91.SimpleNamespace(session_id="s-v91", workspace="",
+                                 diagnostic=False)
+        ex.execute_batch([{"id": "t%d" % i, "function": {
+            "name": "probe", "arguments": "{}"}} for i in range(5)], c)
+        return ex, c
+
+    _ex, _c91 = _build91()
+    _s = _sg(_ex._execution_gate, created_at=100.0)["seal"]  # noqa: SLF001
+    _chk = _vs(_s)
+    _q = _copy.deepcopy(_s)
+    _q["ledger_manifest"]["chains"]["clock"]["count"] = 999
+    v91_manifest = (
+        _chk.ok and _chk.version == 2 and _chk.manifest_chains == 6
+        and not _vs(_q).ok
+        and "instance" not in _s["ledger_manifest"]["chains"]["clock"])
+    _cur = {k: {"head": v["head"], "count": v["count"],
+                "instance": "new"}
+            for k, v in _s["ledger_manifest"]["chains"].items()}
+    _a = _am(_s["ledger_manifest"], _cur)
+    _empty = _am(_s["ledger_manifest"], {
+        k: {"head": "", "count": 0} for k in _cur})
+    v91_audit = (_a["ok"] and _rma(_s["ledger_manifest"], _cur, _a)["ok"]
+                 and _empty["rebuilt_empty"]
+                 and any(x["rule"] == "session_continuity_gap"
+                         for x in _empty["problems"]))
+
+    def _fresh91() -> Any:
+        e = ToolExecutor(registry=_R91(), messages=[])
+        return e._execution_gate_obj(_c91)  # noqa: SLF001
+
+    _gq = _fresh91()
+    _rq = _gq.resume_from_seal(_s)
+    _aq = _rq["epoch_anchor"]
+    v91_first_epoch = (
+        _aq is not None and _aq["cross_session"]
+        and _aq["epoch"] == 1 and not _aq["ok"]
+        and any(x["rule"] == "session_continuity_gap"
+                for x in _aq["violations"])
+        and _gq.posture.posture == "normal"
+        and not _gq.ledgers.verify().ok)
+    _ge = _fresh91()
+    _re = _ge.resume_from_seal(_s, enforce=True)
+    _bl = [x.payload.get("kind") for x in _ge.dossier.records()
+           if x.kind == "posture_change"]
+    v91_enforce_order = (
+        _re["epoch_anchor"]["enforced"]
+        and "ledger_reset" in _bl
+        and _ge.posture.posture in ("degraded", "fail_closed")
+        and _ge.ledgers.stats["bleeds"] == 1
+        and _re["ok"])
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -530,6 +603,10 @@ def probe_posture() -> dict[str, Any]:
         "v90_concurrent_atomicity": v90_atomic,
         "v90_interleave_attribution": v90_attribution,
         "v90_batch_conservation": v90_conservation,
+        "v91_seal_manifest": v91_manifest,
+        "v91_manifest_audit": v91_audit,
+        "v91_first_epoch_and_enforce_order": (v91_first_epoch
+                                               and v91_enforce_order),
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

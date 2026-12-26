@@ -148,11 +148,52 @@ class ExecutionGate:
                      lambda: len(self.arguments.chain),
                      instance=lambda: str(id(self.arguments)),
                      lock=self.arguments.lock)
+        # v91: 注册表自身的违规 (含 enforce 首纪元锚) 接回姿态预算,
+        # 与 anchor_ledgers 的手工注入互斥, 避免同一事件双重失血。
+        reg.bleed_sink = self.observe_bleed
+
+    def resume_from_seal(self, data: Any, *,
+                         enforce: bool = False) -> dict[str, Any]:
+        """v91: 显式 opt-in 续跑 —— 延续姿态后, 用封条清单锚定首纪元。
+
+        顺序是**接线时抓出的真实缺陷**: v87 ``restore_gate`` 会把
+        ``posture._events`` / ``_posture`` **原样覆盖**成封条值。若先
+        anchor (enforce 喂回 ``ledger_reset`` 失血) 再 restore, 那次失血
+        会被 restore 静默抹掉 —— 链里写过、姿态却假装没发生。因此
+        restore 必须在前, 锚定在后; ``enforce=True`` 的失血落在 restore
+        之后, 不会被覆盖。
+
+        新进程的 ``LedgerRegistry`` 首纪元原本 ``prev_snap=None`` 跳过
+        全部对账, 空链被当成合法健康起点; v2 封条的 ``ledger_manifest``
+        提供上一会话真值。跨会话清零默认只如实登记 (不误伤正常重启),
+        ``enforce=True`` 才接回制动器。``verify_seal`` 失败时不锚定,
+        只走 restore 的 ``seal_corrupt`` 失血路径。首纪元已过时如实标
+        ``skipped``, 不编造锚定结论。
+        """
+        from .session_seal import verify_seal
+        check = verify_seal(data)
+        restored = self.restore_from_seal(data)
+        anchor: dict[str, Any] | None = None
+        if check.ok and check.version == 2:
+            man = data.get("ledger_manifest") if isinstance(data, dict) else None
+            if self.ledgers.chain == []:
+                anchor = self.ledgers.anchor(from_manifest=man,
+                                             enforce=enforce)
+            else:
+                anchor = {"ok": False, "skipped": True,
+                          "epoch": len(self.ledgers.chain),
+                          "reason": "first epoch already passed; "
+                                    "manifest used for restore audit only"}
+        return {"seal_check": check.to_dict(),
+                "epoch_anchor": anchor,
+                "restored": restored,
+                "ok": bool(check.ok and restored.get("ok")),
+                "note": "首纪元由封条清单锚定; 新账本如实标 rebuilt_empty"}
 
     def anchor_ledgers(self) -> dict[str, Any]:
-        """v89: 跨链纪元对账; 某条链被静默换新实例则喂回失血。"""
+        """v89: 跨链纪元对账; v91: 由注册表自身接回制动器 (不双重失血)。"""
         a = self.ledgers.anchor()
-        if not a["ok"]:
+        if not a["ok"] and self.ledgers.bleed_sink is None:
             self.observe_bleed(
                 "ledger_reset",
                 detail=";".join(x["rule"] + ":" + x["ledger"]

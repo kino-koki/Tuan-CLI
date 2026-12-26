@@ -440,3 +440,91 @@ b = batch_conservation(n_calls=40, binds=40, dispatch_checks=40,
 `DecisionDossier`（链内因果）/ `argument_binding`（实参）/
 `ledger_registry`（跨链纪元）/ `chain_atomicity`（并发原子性）
 六层互补，不互相替代。CI workflow 与权威补丁无需改动。
+
+## v91 后续: 封条全账本清单 + 封条驱动首纪元锚
+
+> 封条声称"封了链头"，新账本的终态却根本没落地；注册表的新进程
+> 首纪元没有上一纪元可对账，空链被当成合法健康起点。
+
+### 真实缺口
+
+v87 的 `session_seal.py` 文档写着"四条链的链头"，实际 `chains` 只有
+**三条**（`posture` / `dossier` / `receipt`）；v88–v90 又新增
+`clock` / `arguments` / `adjudication` 等账本并全部登记进
+`LedgerRegistry`。这些新账本的终态**完全没有落地证据**：重启后无声
+清零，封条却声称完整。这是 v87 自己留下的漂移。
+
+另一头，`LedgerRegistry.anchor()` 在新进程的**首纪元**
+`prev_snap=None`，直接跳过全部对账 —— 于是"重启后所有账本被换成空
+的新实例"恰恰是 v89 注册表最看不出来的场景，空链被当成合法健康
+起点。v87 封条想解决"重启无声清零"，v89 注册表想解决"链被静默
+换掉"，但两者从没接起来过。
+
+### 1. v2 `ledger_manifest` (`core/session_seal.py`)
+
+```python
+from tuan_cli.core.session_seal import seal_gate, verify_seal, audit_manifest
+s = seal_gate(gate, created_at=100.0)["seal"]
+c = verify_seal(s)
+c.version, c.manifest_chains, c.legacy_no_manifest
+a = audit_manifest(s["ledger_manifest"], new_gate.ledgers.snapshot())
+```
+
+- `SEAL_VERSION = 2`，`_FIELDS_V2` 增 `ledger_manifest`；
+  `manifest_from_gate()` 只读汇总**全部已注册账本**的
+  `head`/`count`，逐链结构 + 内层 digest 复核。
+- **清单不含 `instance`**：跨进程 `id()` 必然不同，存了只会让每次
+  正常重启都被误判 `ledger_replaced`。
+- `seal_gate()` 现在对 7 条链（原有 3 条 + clock / arguments /
+  ledgers / adjudication）做 `verify()`，任一坏链拒绝封存，不把坏链
+  包装成"看起来完整"的封条。
+- `verify_seal()` 支持版本 1 和 2：v2 复核清单结构与字段白名单，
+  篡改 count / 删 digest / 删清单 / 加幻影账本 / 负数 count / 未知
+  字段全判红；**v1 封条仍可复核与 restore**，但如实标
+  `legacy_no_manifest`，不假装含新账本。
+- `audit_manifest(manifest, current)` 是纯函数、可离线重算：
+  `manifest_ledger_missing` / `manifest_ledger_extra` /
+  `session_continuity_gap` / `session_count_regression`，并给
+  `rebuilt_empty` 与 `rebuilt` 列表；`recompute_manifest_audit()`
+  检查随包结论没被事后改写。`restore_gate()` 把清单与新进程账本
+  对账，**如实标"新账本已重建但为空"，不假装延续**。
+
+### 2. 封条驱动首纪元锚 (`core/ledger_registry.py`)
+
+```python
+a = reg.anchor(from_manifest=seal["ledger_manifest"], enforce=False)
+a["cross_session"], a["violations"]
+```
+
+`anchor()` 新增 `from_manifest` / `enforce`：首纪元且传入清单时，
+把封条清单当作**上一会话真值**做对账，新增两条规则
+`session_continuity_gap`（上次有记录、本会话账本为空）与
+`session_count_regression`（记录数少于封条终态）。跨会话对账
+**不比较 `instance`**（进程内标识）、也不做 `head_regression`
+（新会话没有本会话历史），否则每次正常重启都会误判。
+
+默认 `enforce=False` 只把违规**如实记进纪元链**（`verify()` 判红），
+不喂失血误伤正常重启；`enforce=True` 才接回制动器。
+`ExecutionGate.resume_from_seal(seal, enforce=False)` 组合两者，
+首纪元已过时如实标 `skipped`，不编造锚定结论。
+
+**接线时抓出的真实缺陷（顺序）**：v87 `restore_gate` 会把
+`posture._events` / `_posture` **原样覆盖**成封条值。若先 anchor
+（`enforce=True` 喂回 `ledger_reset` 失血）再 restore，那次失血会
+被 restore 静默抹掉 —— 链里写过、姿态却假装没发生。因此
+`resume_from_seal` 必须 **restore 在前、锚定在后**；门禁用
+`enforce=True` 断言 `posture=degraded` 且 `ledger_reset` 在恢复
+之后仍可见，证明失血没被覆盖。
+
+另把 `LedgerRegistry.bleed_sink` 真正绑到 `ExecutionGate.observe_bleed`
+（此前只有 `anchor_ledgers()` 手工注入），`anchor_ledgers()` 相应改为
+只在未绑定时手工喂，避免同一事件双重失血。
+
+### 边界
+
+封条只含姿态与可复核摘要，不含像素、密钥、大段命令自由文本；
+清单不含进程内 instance，跨会话比较只用 head/count；
+`resume_from_seal` 是显式 opt-in，默认仍是进程内状态、不自动落盘；
+`session_continuity_gap` 是**如实登记**而不是"已恢复证据"的声明，
+恢复仍需 v86 逐项真实证据；累计 `verify()` 会持续判红首纪元的历史
+违规，这是诚实口径而非回归。CI workflow 与权威补丁无需改动。

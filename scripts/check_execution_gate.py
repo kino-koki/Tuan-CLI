@@ -87,6 +87,11 @@ def probe_wiring() -> dict[str, Any]:
                      or "chain_atomicity" in _read("docs/execution-gate.md")),
         "v90_changelog": "v90" in _read("CHANGELOG.md"),
         "v90_day1": "并发链原子性" in _read("scripts/day1_verify.py"),
+        "v91_tests": (ROOT / "tests/test_core_v91_seal_manifest.py").is_file(),
+        "v91_docs": ("全账本清单" in _read("docs/execution-gate.md")
+                     or "ledger_manifest" in _read("docs/execution-gate.md")),
+        "v91_changelog": "v91" in _read("CHANGELOG.md"),
+        "v91_day1": "封条全账本清单" in _read("scripts/day1_verify.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -326,7 +331,7 @@ def probe_v87_seal_and_causality() -> dict[str, Any]:
     corrupt = g2.restore_from_seal(tampered)
     corrupt_red = (not corrupt["ok"] and not corrupt["restored"])
     chain_ok = bool(g2.posture.verify_chain()["ok"] and g2.verify()["ok"])
-    reports_ok = (seal_report()["version"] == 1
+    reports_ok = (seal_report()["version"] == 2
                   and gd_report()["name"] == "grant_dispatch")
     return {"external_truth_wired": wired,
             "clean_reconciliation": clean_ok,
@@ -819,6 +824,174 @@ def probe_v90_concurrency() -> dict[str, Any]:
                        == "chain_atomicity"))}
 
 
+def probe_v91_seal_manifest() -> dict[str, Any]:
+    """v91: 封条全账本清单 + 封条驱动首纪元锚, 真跑续跑并做 A/B 变异。"""
+    import copy
+    import hashlib
+    import json
+    import types
+    from tuan_cli.core.ledger_registry import LedgerRegistry
+    from tuan_cli.core.session_seal import (SEAL_VERSION, audit_manifest,
+                                             recompute_manifest_audit,
+                                             report as seal_report,
+                                             seal_gate, verify_seal)
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return types.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def build(n: int = 5) -> tuple:
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=reg, messages=msgs)
+        ctx = types.SimpleNamespace(session_id="s-v91", workspace="",
+                                    diagnostic=False)
+        ex.execute_batch([{"id": "t%d" % i, "function": {
+            "name": "probe", "arguments": "{}"}} for i in range(n)], ctx)
+        return ex, ctx
+
+    src, _ctx = build()
+    out = seal_gate(src._execution_gate, created_at=100.0)  # noqa: SLF001
+    s = out.get("seal")
+    chk = verify_seal(s) if s is not None else None
+    sealed_ok = (
+        out["ok"] and chk is not None and chk.ok
+        and SEAL_VERSION == 2
+        and chk.version == 2
+        and chk.manifest_chains == 6
+        and seal_report()["version"] == 2
+        and "ledger_manifest" in seal_report()["fields"])
+    names = (sorted(s["ledger_manifest"]["chains"])
+             if isinstance(s, dict) else [])
+    all_chains_sealed = (
+        {"adjudication", "arguments", "clock", "dossier", "posture",
+         "receipt"} <= set(names)
+        and all(isinstance(s["ledger_manifest"]["chains"][k], dict)
+                and "head" in s["ledger_manifest"]["chains"][k]
+                and "count" in s["ledger_manifest"]["chains"][k]
+                for k in names)
+        and "instance" not in s["ledger_manifest"]["chains"][names[0]])
+    # 封条篡改负例
+    def mutated(fn: Any) -> bool:
+        q = copy.deepcopy(s)
+        fn(q)
+        return not verify_seal(q).ok
+
+    tamper_ok = all((
+        mutated(lambda q: q["ledger_manifest"]["chains"]["clock"].__setitem__(
+            "count", 999)),
+        mutated(lambda q: q["ledger_manifest"].pop("digest")),
+        mutated(lambda q: q.pop("ledger_manifest")),
+        mutated(lambda q: q["ledger_manifest"]["chains"].__setitem__(
+            "rogue", {"head": "x", "count": 1})),
+        mutated(lambda q: q["ledger_manifest"]["chains"]["clock"].__setitem__(
+            "count", -1)),
+        mutated(lambda q: q.__setitem__("bogus", 1)),
+    ))
+    # v1 兼容: 合法旧封条仍可复核, 如实标 legacy_no_manifest
+    v1 = copy.deepcopy(s)
+    v1["version"] = 1
+    v1.pop("ledger_manifest")
+    canon = lambda o: json.dumps(  # noqa: E731
+        o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    v1["digest"] = hashlib.sha256(canon(
+        {k: v for k, v in v1.items() if k != "digest"}).encode()).hexdigest()
+    v1c = verify_seal(v1)
+    legacy_ok = (v1c.ok and v1c.legacy_no_manifest
+                 and v1c.version == 1 and v1c.manifest_chains == 0)
+
+    # 清单对账纯函数 + 离线重算
+    man = s["ledger_manifest"]
+    clean_cur = {k: {"head": v["head"], "count": v["count"],
+                     "instance": "new"} for k, v in man["chains"].items()}
+    ac = audit_manifest(man, clean_cur)
+    missing_cur = {k: v for k, v in clean_cur.items() if k != "clock"}
+    am = audit_manifest(man, missing_cur)
+    empty_cur = {k: {"head": "", "count": 0, "instance": "new"}
+                 for k in clean_cur}
+    ae = audit_manifest(man, empty_cur)
+    extra_cur = dict(clean_cur)
+    extra_cur["rogue"] = {"head": "x", "count": 1, "instance": "new"}
+    ax = audit_manifest(man, extra_cur)
+    audit_ok = (
+        ac["ok"] and ac["sealed"] == 6
+        and "manifest_ledger_missing" in [x["rule"] for x in am["problems"]]
+        and ae["rebuilt_empty"] and len(ae["rebuilt"]) > 0
+        and any(x["rule"] == "session_continuity_gap"
+                for x in ae["problems"])
+        and "manifest_ledger_extra" in [x["rule"] for x in ax["problems"]]
+        and recompute_manifest_audit(man, clean_cur, ac)["ok"])
+    bad_claim = dict(ac)
+    bad_claim["digest"] = "deadbeef"
+    claim_tamper = not recompute_manifest_audit(man, clean_cur,
+                                                bad_claim)["ok"]
+
+    # 真续跑 A/B: 全新会话首纪元由封条清单锚定
+    def resume(enforce: bool) -> tuple:
+        ex = ToolExecutor(registry=_Reg(), messages=[])
+        ctx = types.SimpleNamespace(session_id="s-v91", workspace="",
+                                    diagnostic=False)
+        g = ex._execution_gate_obj(ctx)  # noqa: SLF001
+        r = g.resume_from_seal(s, enforce=enforce)
+        bleeds = [x.payload.get("kind") for x in g.dossier.records()
+                  if x.kind == "posture_change"]
+        return g, r, bleeds
+
+    g0, r0, b0 = resume(False)
+    a0 = r0["epoch_anchor"]
+    quiet_ok = (
+        a0 is not None and a0["cross_session"] and a0["epoch"] == 1
+        and not a0["enforced"] and not a0["ok"]
+        and any(x["rule"] == "session_continuity_gap"
+                for x in a0["violations"])
+        and not r0["restored"]["manifest_audit"]["ok"]
+        and r0["restored"]["manifest_audit"]["rebuilt_empty"]
+        and b0 == [] and g0.posture.posture == "normal"
+        and g0.ledgers.bleed_sink is not None)
+    g1, r1, b1 = resume(True)
+    a1 = r1["epoch_anchor"]
+    # 顺序回归: enforce 失血必须落在 restore 之后, 不被 _posture 覆盖抹掉
+    enforce_ok = (
+        a1["enforced"] and not a1["ok"] and a1["cross_session"]
+        and "ledger_reset" in b1
+        and g1.posture.posture in ("degraded", "fail_closed")
+        and g1.ledgers.stats["bleeds"] == 1
+        and g1.ledgers.stats["cross_session_anchors"] == 1
+        and r1["ok"])
+    # 累计链内复核判红 + 首纪元已过如实 skipped
+    epoch_ok = (not g1.ledgers.verify().ok
+                and not g0.ledgers.verify().ok)
+    ex2, _c2 = build(3)
+    a2 = ex2._execution_gate.resume_from_seal(s)["epoch_anchor"]  # noqa: SLF001
+    skipped = bool(a2 and a2.get("skipped")
+                   and "first epoch" in a2.get("reason", ""))
+    # 无清单锚: 普通 anchor 行为不变 (prev_snap=None -> consistent)
+    plain = LedgerRegistry()
+    plain.register("d", lambda: "h1", lambda: 1, instance="i1")
+    p1 = plain.anchor()
+    plain_ok = p1["ok"] and not p1["cross_session"]
+
+    return {"sealed_all_registered_chains": sealed_ok and all_chains_sealed,
+            "seal_tamper_negative": tamper_ok,
+            "v1_legacy_compatible": legacy_ok,
+            "manifest_audit_and_recompute": audit_ok and claim_tamper,
+            "first_epoch_from_manifest": quiet_ok,
+            "enforce_after_restore_not_overwritten": enforce_ok,
+            "cross_session_gap_recorded": epoch_ok and skipped,
+            "plain_anchor_unchanged": plain_ok,
+            "ok": all((sealed_ok, all_chains_sealed, tamper_ok, legacy_ok,
+                       audit_ok, claim_tamper, quiet_ok, enforce_ok,
+                       epoch_ok, skipped, plain_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -829,7 +1002,8 @@ def main(argv: list[str] | None = None) -> int:
          "v87_seal_causality": probe_v87_seal_and_causality(),
          "v88_clock_stages": probe_v88_clock_and_stages(),
          "v89_binding_epochs": probe_v89_binding_and_epochs(),
-         "v90_concurrency": probe_v90_concurrency()}
+         "v90_concurrency": probe_v90_concurrency(),
+         "v91_seal_manifest": probe_v91_seal_manifest()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing
