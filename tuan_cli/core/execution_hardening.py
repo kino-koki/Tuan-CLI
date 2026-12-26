@@ -343,7 +343,8 @@ def config_registry_risk(root: Path, issues: Optional[list[str]] = None) -> list
 
 
 def makefile_recipes(p: Path, depth: int = 0,
-                     issues: Optional[list[str]] = None) -> list[str]:
+                     issues: Optional[list[str]] = None,
+                     allow_include: bool = True) -> list[str]:
     """变量展开 + include 递归; 只收 recipe 行明文。
 
     资源上限 (大小 / include 深度 / 展开次数 / 提示文件) 触发时不再静默
@@ -384,13 +385,20 @@ def makefile_recipes(p: Path, depth: int = 0,
                 break
             cur = new
         out.append(cur)
+    include_re = r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$"
+    # pyproject.toml / package.json 等配置里可能出现 `include = [...]` 之类
+    # TOML/JSON 写法, 不是 Makefile 的 include 指令; 只解析 Makefile 家族。
+    if not allow_include:
+        return out
     if depth >= 3:
         # include 链超出可判定深度: 不能把「没递归到的部分」当安全。
-        if issues is not None and re.search(r"(?im)^\s*(?:include|-include|sinclude)\s+", content):
+        if issues is not None and re.search(include_re, content):
             issues.append(f"{p.name} include 链超出可判定深度 (depth={depth})")
         return out
-    for mm in re.finditer(r"(?im)^\s*(?:include|-include|sinclude)\s+(.+)$", content):
+    for mm in re.finditer(include_re, content):
         inc = _VAR_REF_RE.sub(lambda x: variables.get(x.group(1), x.group(0)), mm.group(1))
+        if inc.lstrip().startswith(("=", "[", "{")):
+            continue  # 配置语言的赋值/数组, 不是 Makefile include 目标
         # $(shell cat <file>) 形式: 读无害小文本拿到实际 include 路径。
         sh = re.search(r"\$\(\s*shell\s+(?:cat|head)\s+([\w./~-]+)\s*\)", inc)
         if sh:
@@ -414,7 +422,7 @@ def makefile_recipes(p: Path, depth: int = 0,
             q = Path(tok).expanduser()
             if not q.is_absolute():
                 q = p.parent / q
-            out += makefile_recipes(q.resolve(), depth + 1, issues)
+            out += makefile_recipes(q.resolve(), depth + 1, issues, allow_include)
     return out
 
 
@@ -572,7 +580,9 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             except Exception:
                 recipes = []
         else:
-            recipes = makefile_recipes(p, issues=issues)
+            _is_make = (p.name in ("Makefile", "makefile", "GNUmakefile")
+                        or p.suffix == ".mk")
+            recipes = makefile_recipes(p, issues=issues, allow_include=_is_make)
         for r in recipes:
             if not isinstance(r, str):
                 continue
