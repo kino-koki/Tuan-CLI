@@ -215,15 +215,28 @@ class SinkClearance:
                  and ap.get("nonce") == nonce
                  and ap.get("reviewer") == rid
                  and ap.get("grant"))
+        binding: dict[str, Any] = {"ok": False, "problems": []}
         if ap_ok:
-            from .clearance_authority import find_approval
-            rec = find_approval(self.gate, str(ap["digest"]))
-            ap_ok = (rec is not None
-                     and str(getattr(rec, "payload", {}).get(
-                         "grant", "")) == str(ap["grant"]))
+            # 第十七轮修复: 签发前用与离线 verify() 同源的 verify_binding
+            # 对"拟签发的凭证行"做完整 AP01–AP05 复核。旧逻辑只查
+            # find_approval + grant 一致, approval_seq 与真实决策 seq 的
+            # 绑定 (AP05) 只在事后 verify() 里复核 —— 篡改 approval["seq"]
+            # 能清掉 _evidence_sink_failed 并放行, 凭证链事后才判红
+            # (签发时未复核、运行时不看的时序缺口)。nonce/ reviewer 一律
+            # 用本轮独立重算的真值, 不采信随包字段。
+            row_like = {"approval_digest": str(ap["digest"])[:16],
+                        "approval_seq": int(ap.get("seq", 0) or 0),
+                        "grant": str(ap["grant"]),
+                        "nonce": nonce,
+                        "reviewer": rid}
+            binding = verify_binding(self.gate, row_like,
+                                     window_nonce=nonce)
+            ap_ok = bool(binding["ok"])
         add("SC07", "pass" if ap_ok else "fail",
-            "approval=%s grant=%s" % (bool(ap.get("ok")),
-                                      str(ap.get("grant", ""))[:16]))
+            "approval=%s grant=%s binding=%s" % (
+                bool(ap.get("ok")), str(ap.get("grant", ""))[:16],
+                ",".join(str(x) for x in binding.get("problems", []))[:60]
+                or "ok"))
         statuses = {x["status"] for x in out}
         ok = "fail" not in statuses and "skipped" not in statuses
         body = {"ok": ok,
