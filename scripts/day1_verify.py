@@ -584,6 +584,22 @@ def g_execgate():
               and bool(v95.get("v1_v2_legacy_no_sink_state"))
               and bool(v95.get("monotonic_guard_and_resume_on_v3")),
               "probes green")
+        v96 = d.get("v96_restore_fidelity", {})
+        check("execgate", "恢复落地保真 (封条声明 vs 新进程实际)",
+              bool(v96.get("main_chain_wired"))
+              and bool(v96.get("brake_probe_is_real"))
+              and bool(v96.get("claim_tamper_red"))
+              and bool(v96.get("unmaterialized_losses_red"))
+              and bool(v96.get("flag_and_counter_red")),
+              ", ".join(x for x, ok in v96.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "落地凭证负例与 v2 legacy 如实 skipped",
+              bool(v96.get("probe_false_red"))
+              and bool(v96.get("chain_tamper_red"))
+              and bool(v96.get("duplicate_materialize_rejected"))
+              and bool(v96.get("legacy_v2_skipped"))
+              and bool(v96.get("enforce_clean")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

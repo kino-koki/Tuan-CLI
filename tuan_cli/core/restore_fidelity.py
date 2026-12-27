@@ -1,0 +1,234 @@
+# -*- coding: utf-8 -*-
+"""恢复落地保真：封条声明状态 vs 新进程实际状态的跨层不变量对账。
+
+v95 把 v94 的 ``_evidence_sink_failed`` / ``sink_failures`` 写进 v3
+封条，并在 ``restore_gate`` 里复现标志与计数 —— 但**没有复现漏写
+凭证**。实测（v96 接线时复现）::
+
+    A(失败会话): sink_failed=True sink_failures=1 lost=1 issued=3
+    seal:        write_receipt_lost=1, write_receipt_head=74191fe8...
+    B(重启):     sink_failed=True sink_failures=1 lost=0 issued=0
+                 gaps()=[], chain_ok=True, registry ok=True
+
+封条说"上次丢了 1 条"，新账本说"一条没丢、也没发过凭证"；
+``sink_failures=1`` 与 ``receipt lost=0`` 自相矛盾，而 ``verify_seal``
+只查封条内部一致性、``verify()`` 只查链内自洽、v91 manifest 首纪元锚
+只比 head/count、v92 单调守卫只防洗白 —— **没有任何一层做"声明 vs
+落地"的交叉真值**。v95 复现的是"计数"，不是"证据"。
+
+本模块两层：
+
+1. ``WriteReceiptLedger.materialize()``（在 ``evidence_write_receipt.py``）
+   把封条声明的历史漏写落地成 append-only ``restored_loss`` 凭证，
+   钉住 seal_digest / old_head / lost / sink_failures，可离线复核；
+   同一封条只落地一次；**历史摘要不冒充本会话真实漏写**。
+2. 这里的 ``assess()`` 把跨层约束写成 **RF01–RF11 条可证伪、带 ID、
+   带 remedy** 的不变量，输入是只读快照，纯函数、离线可复核，
+   输出 ``pass/fail/skipped`` 与绑定真实结果序列的 ``digest``。
+   ``skipped`` 如实表示"无足够信息判定"而非假装通过。
+
+与 v81 ``cross_ledger_invariants``（CUA 账本语义）互补：那边管目标/
+契约/漂移/时间线，这边管核心证据层的重启保真；与链内 hash 互补：
+hash 防事后改写，本层防"两边各自自洽、合起来撒谎"。
+
+用法::
+
+    from tuan_cli.core.restore_fidelity import assess, snapshot_gate
+    r = assess(seal, snapshot_gate(gate), brake_probe=...)
+    r["ok"], r["results"], r["digest"]
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+_VERSIONS_SUPPORTED = (3,)
+
+INVARIANTS: tuple[tuple[str, str, str], ...] = (
+    ("RF01", "封条复核通过", "损坏封条不得进入落地对账"),
+    ("RF02", "sink 失败标志已延续", "v95 标志须在新进程原样置位"),
+    ("RF03", "sink 失败计数不低于封条", "计数被静默清零即漏掉历史失血"),
+    ("RF04", "历史漏写已落地为凭证", "materialize() 须把 lost 数落地, 不能只留计数"),
+    ("RF05", "落地凭证绑定旧链头", "old_head 必须与封条 write_receipt_head 一致"),
+    ("RF06", "manifest 与封条头部交叉真值", "v91 清单与 v95 独立字段必须同值"),
+    ("RF07", "新凭证链结构自洽", "chain_ok 为 False 时不可当作健康恢复"),
+    ("RF08", "元账本无异常", "meta_failures>0 须 fail-closed, 不静默"),
+    ("RF09", "单调守卫已接受该封条", "restore_ledger / seal_seq 须有接受记录"),
+    ("RF10", "制动器真的拦下 benign", "标志延续但工具仍放行等于没恢复"),
+    ("RF11", "恢复动作账本自洽", "restore_ledger.verify() 须通过"),
+)
+
+
+def _sha(obj: Any) -> str:
+    raw = json.dumps(obj, ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def snapshot_gate(gate: Any) -> dict[str, Any]:
+    """只读采集新进程状态快照；不写任何链、不改姿态。"""
+    wr = getattr(gate, "write_receipts", None)
+    v = wr.verify() if wr is not None else {}
+    rl = getattr(gate, "restore_ledger", None)
+    rl_v = rl.verify() if rl is not None else {}
+    seq = getattr(gate, "seal_seq", None)
+    seq_v = seq.verify() if seq is not None else {}
+    reg = getattr(gate, "ledgers", None)
+    reg_v = reg.verify().to_dict() if reg is not None else {}
+    restored = wr.restored_losses() if wr is not None else []
+    return {
+        "evidence_sink_failed": bool(
+            getattr(gate, "_evidence_sink_failed", False)),
+        "guard_healthy": bool(getattr(gate, "_guard_healthy", True)),
+        "posture": str(getattr(getattr(gate, "posture", None),
+                               "posture", "")),
+        "receipts": {
+            "ok": bool(v.get("ok", False)),
+            "chain_ok": bool(v.get("chain_ok", False)),
+            "head": str(v.get("head", "")),
+            "lost": int(v.get("lost", 0)),
+            "issued": int(v.get("issued", 0)),
+            "sink_failures": int(v.get("sink_failures", 0)),
+            "meta_failures": int(v.get("meta_failures", 0)),
+            "restored_losses": int(v.get("restored_losses", 0)),
+            "restored_seals": int(v.get("restored_seals", 0)),
+        },
+        "restored_rows": [dict(x) for x in restored],
+        "restore_ledger": {
+            "ok": bool(rl_v.get("ok", False)),
+            "last_decision": str(rl_v.get("last_decision", "")),
+            "entries": int(rl_v.get("entries", 0)),
+        },
+        "seal_sequence": {
+            "ok": bool(seq_v.get("ok", False)),
+            "entries": int(seq_v.get("entries", 0)),
+        },
+        "ledgers": {"ok": bool(reg_v.get("ok", False))},
+    }
+
+
+def _result(rid: str, status: str, detail: str = "") -> dict[str, str]:
+    remedy = dict((x[0], x[2]) for x in INVARIANTS).get(rid, "")
+    return {"id": rid, "status": status, "detail": detail,
+            "remedy": remedy}
+
+
+def assess(seal: Any, snap: dict[str, Any], *,
+           brake_probe: bool | None = None) -> dict[str, Any]:
+    """纯函数：封条声明 vs 新进程实际；可离线重算。
+
+    ``brake_probe`` 由调用方真跑 ``before_tool`` 后传入；不传时 RF10
+    如实 ``skipped``，不编造"制动器有效"的结论。
+    """
+    from .session_seal import verify_seal
+    s = dict(seal) if isinstance(seal, dict) else {}
+    check = verify_seal(s) if s else None
+    version = int(s.get("version", 0) or 0)
+    supported = version in _VERSIONS_SUPPORTED
+    out: list[dict[str, str]] = []
+    def add(rid: str, status: str, detail: str = "") -> None:
+        out.append(_result(rid, status, detail))
+    # RF01: 封条复核
+    if check is None:
+        add("RF01", "skipped", "no seal")
+    else:
+        add("RF01", "pass" if check.ok else "fail",
+            "problems=%d" % len(check.problems))
+    # 版本不支持的层如实 skipped (v1/v2 不含 sink 状态)
+    ids = ("RF02", "RF03", "RF04", "RF05", "RF06", "RF07",
+           "RF08", "RF09", "RF10", "RF11")
+    if not supported:
+        for rid in ids:
+            add(rid, "skipped", "version=%d: legacy_no_sink_state" % version)
+    elif check is None or not check.ok:
+        for rid in ids:
+            add(rid, "skipped", "seal not verified")
+    else:
+        r = snap.get("receipts", {})
+        rows = snap.get("restored_rows", [])
+        sf = bool(s.get("evidence_sink_failed", False))
+        n_sink = int(s.get("sink_failures", 0))
+        n_lost = int(s.get("write_receipt_lost", 0))
+        head = str(s.get("write_receipt_head", ""))
+        add("RF02", "fail" if sf and not snap.get(
+            "evidence_sink_failed", False) else "pass",
+            "sealed=%s actual=%s" % (sf, snap.get("evidence_sink_failed")))
+        act_sink = int(r.get("sink_failures", 0))
+        add("RF03", "pass" if act_sink >= n_sink else "fail",
+            "sealed=%d actual=%d" % (n_sink, act_sink))
+        act_rest = int(r.get("restored_losses", 0))
+        if n_lost > 0:
+            add("RF04", "pass" if act_rest >= n_lost else "fail",
+                "sealed=%d materialized=%d" % (n_lost, act_rest))
+            bound = [x for x in rows
+                     if str(x.get("seal_digest", "")) ==
+                     str(s.get("digest", ""))[:16]]
+            ok_head = (bool(bound) and all(
+                str(x.get("old_head", "")) == head for x in bound))
+            add("RF05", "pass" if ok_head else "fail",
+                "sealed_head=%s rows=%d" % (head, len(bound)))
+        else:
+            add("RF04", "skipped", "no sealed losses")
+            add("RF05", "skipped", "no sealed losses")
+        man = s.get("ledger_manifest")
+        row = (man.get("chains", {}).get("write_receipts")
+               if isinstance(man, dict) else None)
+        man_head = str(row.get("head", "")) if isinstance(row, dict) else ""
+        add("RF06", "pass" if man_head and man_head == head else "fail",
+            "manifest=%s sealed=%s" % (man_head, head))
+        add("RF07", "pass" if bool(r.get("chain_ok")) else "fail",
+            "chain_ok=%s" % r.get("chain_ok"))
+        meta = int(r.get("meta_failures", 0))
+        add("RF08", "pass" if meta == 0 else "fail",
+            "meta_failures=%d" % meta)
+        rl = snap.get("restore_ledger", {})
+        sq = snap.get("seal_sequence", {})
+        accepted = (bool(sq.get("ok")) and int(sq.get("entries", 0)) > 0
+                    and bool(rl.get("ok")) and int(rl.get("entries", 0)) > 0)
+        add("RF09", "pass" if accepted else "fail",
+            "seq_entries=%d ledger_entries=%d ledger_ok=%s"
+            % (sq.get("entries", 0), rl.get("entries", 0), rl.get("ok")))
+        if brake_probe is None:
+            add("RF10", "skipped", "no runtime brake probe supplied")
+        else:
+            add("RF10", "pass" if bool(brake_probe) else "fail",
+                "brake_probe=%s" % bool(brake_probe))
+        add("RF11", "pass" if bool(rl.get("ok")) else "fail",
+            "restore_ledger_ok=%s" % rl.get("ok"))
+    statuses = {x["status"] for x in out}
+    ok = "fail" not in statuses
+    body = {"ok": ok, "version": version,
+            "supported": supported, "results": [dict(x) for x in out],
+            "pass": sum(1 for x in out if x["status"] == "pass"),
+            "fail": sum(1 for x in out if x["status"] == "fail"),
+            "skipped": sum(1 for x in out if x["status"] == "skipped"),
+            "failed_ids": [x["id"] for x in out
+                           if x["status"] == "fail"],
+            "note": "封条声明 vs 新进程落地; skipped 如实表示无足够信息"}
+    return {**body, "digest": _sha(body)[:16]}
+
+
+def verify_claim(claimed: Any, seal: Any,
+                 snap: dict[str, Any], *,
+                 brake_probe: bool | None = None) -> dict[str, Any]:
+    """对随包结论离线重算，防改写。"""
+    v = assess(seal, snap, brake_probe=brake_probe)
+    c = dict(claimed) if isinstance(claimed, dict) else {}
+    errs: list[str] = []
+    if c.get("digest") != v["digest"]:
+        errs.append("digest mismatch")
+    if bool(c.get("ok")) != v["ok"]:
+        errs.append("ok mismatch")
+    if list(c.get("failed_ids", [])) != v["failed_ids"]:
+        errs.append("failed_ids mismatch")
+    return {"ok": not errs, "problems": errs, "recomputed": v}
+
+
+def report() -> dict[str, Any]:
+    return {"name": "restore_fidelity",
+            "versions": list(_VERSIONS_SUPPORTED),
+            "invariants": [{"id": x[0], "description": x[1],
+                            "remedy": x[2]} for x in INVARIANTS],
+            "note": "声明 vs 落地的跨层真值; 与链内 hash / v81 语义"
+                    "不变量 / v91 manifest 锚互补"}

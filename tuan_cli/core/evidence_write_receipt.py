@@ -18,7 +18,7 @@ v86–v93 造了七条各自防篡改的链，但有个**实测复现**的盲区
 不覆盖 ``observe_bleed`` 自己的姿势回执；v89 的 registry 比较的是
 两次实际快照，期望值缺失时无从判红。
 
-本模块给四层：
+本模块给五层：
 
 1. **Append-only 因果凭证链**：``issue()`` 在**每次证据写入之前**
    追加一条 ``issue`` 记录（component / kind / expected_len / writer）；
@@ -39,7 +39,16 @@ v86–v93 造了七条各自防篡改的链，但有个**实测复现**的盲区
    接成实时口径, ``verify()`` 额外报 ``silent_drop`` /
    ``sink_failure_active``。
 
-4. **元账本自身失败不静默**：``issue()`` / ``confirm()`` / ``lose()``
+4. **v96 历史漏写落地** (``materialize()``): v95 restore 复现了标志
+   与计数却没复现凭证, 封条说 ``write_receipt_lost=1``、新账本
+   ``lost=0`` / ``issued=0`` / ``gaps()=[]``。追加 ``restored_loss``
+   append-only 凭证把封条 digest / 旧链 head / 漏写数 / 失败计数钉进
+   新链可离线复核; 同一封条只落地一次; **历史摘要不冒充本会话真实
+   漏写** (``lost`` 仍只统计 settlement)。``RestoreFidelity``
+   (``core/restore_fidelity.py``) 再做"封条声明 vs 新进程实际"的
+   跨层不变量对账。
+
+5. **元账本自身失败不静默**：``issue()`` / ``confirm()`` / ``lose()``
    自身抛异常时 ``meta_failures`` 计数（进程内 int，不依赖任何链），
    并返回 ``meta_failure=True``；主链据此把 ``_guard_healthy=False``
    并 fail-closed。这是"传感器坏了谁来看传感器"的最后一招，
@@ -69,8 +78,11 @@ import json
 import threading
 from typing import Any
 
-_KINDS = ("issue", "settlement")
+_KINDS = ("issue", "settlement", "restored_loss")
 _STATES = ("confirmed", "lost")
+# v96: 历史漏写落地凭证的结构规则 (进 structural_problems -> 影响 chain_ok)
+_RESTORED_RULES = ("duplicate_restored_seal", "bad_restored_seal",
+                   "restored_state_inconsistent")
 # v95: 「链内结构自洽」与「没有漏写」必须分开。
 # 结构性问题是链坏了 (不可封存); 事件性问题是链如实记下了漏写
 # (链本身完全自洽, 可以也应该封存 —— 否则失败状态无法跨进程落地)。
@@ -85,7 +97,15 @@ _REMEDIES = {
     "silent_drop": "append 返回 None 静默丢弃: 不抛异常也会漏写, 必须 fail-closed",
     "sink_failure_active": "证据 sink 已失败过: 必须 fail-closed, 不能只降到 degraded",
     "meta_ledger_failure": "凭证账本自身异常: 必须 fail-closed, 不静默",
+    "duplicate_restored_seal": "同一封条的历史漏写不得重复落地",
+    "bad_restored_seal": "历史漏写凭证字段格式非法",
+    "restored_state_inconsistent": "封条声称漏写却无失败计数",
 }
+
+
+def _hex16(value: Any) -> bool:
+    s = str(value or "")
+    return len(s) == 16 and all(c in "0123456789abcdef" for c in s)
 
 
 def _sha(obj: Any) -> str:
@@ -213,6 +233,53 @@ class WriteReceiptLedger:
             self.stats["lost"] += 1
         return ok
 
+    def materialize(self, *, seal_digest: str, old_head: str,
+                    lost: int, sink_failures: int) -> bool:
+        """v96: 把封条声明的**历史漏写**落地成可复核的 append-only 凭证。
+
+        v95 ``restore_gate`` 复现了 ``_evidence_sink_failed`` 标志与
+        ``sink_failures`` 计数, 却**没有复现漏写凭证**: 封条说
+        ``write_receipt_lost=1``, 新账本 ``lost=0`` / ``issued=0`` /
+        ``gaps()=[]`` —— "上次丢了什么"的证据跨进程蒸发, 只剩一个
+        计数和标志。本方法追加一条 ``restored_loss`` 记录, 把封条
+        digest、旧链 head、漏写数、失败计数钉进新链, 可离线复核。
+
+        同一封条 digest 只允许落地一次 (重复返回 False, 不写链)。
+        注意: 这是**历史摘要**, 不冒充本会话真实漏写 (``lost`` 仍只
+        统计 ``settlement(state=lost)``), 也不修改姿态与裁决。
+        """
+        sd = str(seal_digest)[:16]
+        oh = str(old_head)[:16]
+        n = int(lost)
+        sf = int(sink_failures)
+        try:
+            with self._lock:
+                if any(str(r.get("seal_digest", "")) == sd
+                       for r in self.chain
+                       if r.get("kind") == "restored_loss"):
+                    return False
+                self._append({"kind": "restored_loss",
+                              "seal_digest": sd,
+                              "old_head": oh,
+                              "lost": n,
+                              "sink_failures": sf})
+            return True
+        except Exception:  # noqa: BLE001 - 元账本异常绝不静默
+            self._meta_failures += 1
+            self.stats["meta_failures"] = self._meta_failures
+            return False
+
+    def restored_losses(self) -> list[dict[str, Any]]:
+        """只读列出已落地的历史漏写凭证 (离线复核用)。"""
+        with self._lock:
+            rs = [dict(x) for x in self.chain]
+        return [{"seq": int(r.get("seq", 0)),
+                 "seal_digest": str(r.get("seal_digest", "")),
+                 "old_head": str(r.get("old_head", "")),
+                 "lost": int(r.get("lost", 0)),
+                 "sink_failures": int(r.get("sink_failures", 0))}
+                for r in rs if r.get("kind") == "restored_loss"]
+
     def gaps(self) -> list[dict[str, Any]]:
         """只报本链的漏写明细；不假装别的链坏了。"""
         with self._lock:
@@ -241,6 +308,8 @@ class WriteReceiptLedger:
         problems: list[dict[str, str]] = []
         issues: dict[int, dict[str, Any]] = {}
         settled: dict[int, dict[str, Any]] = {}
+        restored: list[dict[str, Any]] = []
+        restored_seals: set[str] = set()
         for i, r in enumerate(rs):
             if not isinstance(r, dict):
                 problems.append({"rule": "non_dict", "seq": str(i + 1)})
@@ -292,6 +361,38 @@ class WriteReceiptLedger:
                 else:
                     problems.append({"rule": "unknown_state",
                                      "seq": str(i + 1)})
+            elif kind == "restored_loss":
+                # v96: 历史漏写落地凭证的结构复核 (进 structural -> chain_ok)
+                sd = str(r.get("seal_digest", ""))
+                oh = str(r.get("old_head", ""))
+                n = r.get("lost", -1)
+                sf = r.get("sink_failures", -1)
+                if (not _hex16(sd) or (oh and not _hex16(oh))
+                        or not isinstance(n, int) or isinstance(n, bool)
+                        or n < 0 or not isinstance(sf, int)
+                        or isinstance(sf, bool) or sf < 0):
+                    problems.append({"rule": "bad_restored_seal",
+                                     "seq": str(i + 1),
+                                     "remedy": _REMEDIES["bad_restored_seal"]})
+                elif sd in restored_seals:
+                    problems.append({
+                        "rule": "duplicate_restored_seal",
+                        "seq": str(i + 1),
+                        "remedy": _REMEDIES["duplicate_restored_seal"]})
+                else:
+                    restored_seals.add(sd)
+                if isinstance(n, int) and n > 0 and (
+                        not isinstance(sf, int) or sf < 1):
+                    problems.append({
+                        "rule": "restored_state_inconsistent",
+                        "seq": str(i + 1),
+                        "remedy": _REMEDIES[
+                            "restored_state_inconsistent"]})
+                restored.append({"seq": int(r.get("seq", 0)),
+                                 "seal_digest": sd, "old_head": oh,
+                                 "lost": n if isinstance(n, int) else -1,
+                                 "sink_failures": (sf if isinstance(sf, int)
+                                                   else -1)})
             else:
                 problems.append({"rule": "unknown_kind", "seq": str(i + 1)})
         for s in sorted(set(issues) - set(settled)):
@@ -309,7 +410,11 @@ class WriteReceiptLedger:
                  "component": str(r.get("component", "")),
                  "expected_len": r.get("expected_len"),
                  "actual_len": r.get("actual_len"),
-                 "floor": bool(r.get("floor", False))}
+                 "floor": bool(r.get("floor", False)),
+                 "seal_digest": str(r.get("seal_digest", "")),
+                 "old_head": str(r.get("old_head", "")),
+                 "lost": r.get("lost", 0),
+                 "sink_failures": r.get("sink_failures", 0)}
                 for r in rs if isinstance(r, dict)]
         lost = sum(1 for x in rows if x["state"] == "lost")
         confirmed = sum(1 for x in rows if x["state"] == "confirmed")
@@ -331,6 +436,9 @@ class WriteReceiptLedger:
                 "issued": len(issues), "confirmed": confirmed,
                 "lost": lost, "pending": len(issues) - len(settled),
                 "sink_failures": self._sink_failures,
+                "restored_losses": sum(max(0, int(x["lost"]))
+                                      for x in restored),
+                "restored_seals": len(restored),
                 "meta_failures": self._meta_failures}
         return {**body, "digest": _sha(body)[:16],
                 "note": "chain_ok=结构自洽 (可封存); ok=完全干净; "
@@ -348,6 +456,8 @@ class WriteReceiptLedger:
             errs.append("lost mismatch")
         if int(c.get("sink_failures", -1)) != v["sink_failures"]:
             errs.append("sink_failures mismatch")
+        if int(c.get("restored_losses", -1)) != v["restored_losses"]:
+            errs.append("restored_losses mismatch")
         return {"ok": not errs, "problems": errs, "recomputed": v}
 
     def report(self) -> dict[str, Any]:
@@ -381,9 +491,11 @@ class SinkBleedWindow:
 def report() -> dict[str, Any]:
     return {"name": "evidence_write_receipt",
             "kinds": list(_KINDS), "states": list(_STATES),
+            "kinds": list(_KINDS),
             "rules": ["lost_write", "silent_drop", "sink_failure_active",
                       "missing_confirm", "orphan_settlement",
                       "duplicate_settlement", "expected_len_mismatch",
-                      _RULE_META_FAILURE],
+                      "duplicate_restored_seal", "bad_restored_seal",
+                      "restored_state_inconsistent", _RULE_META_FAILURE],
             "note": "期望写入守恒 + 静默丢弃识别 + sink 失败 fail-closed; "
                     "与 v90 批次计数守恒互补"}

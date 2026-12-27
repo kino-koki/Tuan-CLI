@@ -903,6 +903,67 @@ def probe_posture() -> dict[str, Any]:
                    and not _f95h._evidence_sink_failed  # noqa: SLF001
                    and _f95h.before_tool("probe", {}, _c95c).allowed)
 
+    # v96: 恢复落地保真 (封条声明 vs 新进程实际)
+    import types as _t96
+    from tuan_cli.core.evidence_write_receipt import (  # noqa: E402
+        WriteReceiptLedger as _WRL96)
+    from tuan_cli.core.execution_gate import ExecutionGate as _EG96
+    from tuan_cli.core.restore_fidelity import (  # noqa: E402
+        assess as _assess96, report as _rf_report96,
+        snapshot_gate as _snap96, verify_claim as _vc96)
+    from tuan_cli.core.session_seal import seal_gate as _seal_gate96
+
+    _gA = _EG96("s-A-v96", workspace="")
+    _dA = _gA.dossier; _oA = _dA.append
+
+    def _boom96(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("sink write failed")
+        return _oA(kind, **kw)
+
+    _dA.append = _boom96
+    _cA = _t96.SimpleNamespace(session_id="s-A-v96", workspace="",
+                               diagnostic=False)
+    _gA.before_tool("probe", "{}", _cA); _gA.after_tool("probe", "OK")
+    _s96 = _seal_gate96(_gA, created_at=100.0)["seal"]
+    _gB = _EG96("s-B-v96", workspace="")
+    _r96 = _gB.restore_from_seal(_s96)
+    _f96 = _r96["fidelity"]
+    _v96 = _gB.write_receipts.verify()
+    v96_materialized = (
+        len(_rf_report96()["invariants"]) == 11
+        and bool(_r96.get("losses_materialized"))
+        and _v96["restored_losses"] == int(_s96["write_receipt_lost"])
+        and _v96["lost"] == 0 and _v96["issued"] >= 1
+        and bool(_v96["chain_ok"])
+        and _gB.write_receipts.restored_losses()[0]["old_head"]
+        == _s96["write_receipt_head"]
+        and bool(_f96["ok"]) and _f96["pass"] == 11
+        and _vc96(_f96, _s96, _snap96(_gB), brake_probe=True)["ok"])
+    # 负例: 模拟 v95 (只复现计数, 不复现凭证)
+    _gC = _EG96("s-C-v96", workspace="")
+    _gC.restore_from_seal(_s96)
+    _gC.write_receipts.chain = [
+        x for x in _gC.write_receipts.chain
+        if x.get("kind") != "restored_loss"]
+    _fC = _assess96(_s96, _snap96(_gC), brake_probe=True)
+    v96_gap_red = (not _fC["ok"] and "RF04" in _fC["failed_ids"]
+                   and "RF05" in _fC["failed_ids"])
+    # 纯函数 + 防重放 + brake_probe 真值
+    _l96 = _WRL96()
+    _ok96 = _l96.materialize(seal_digest="a" * 16,
+                             old_head="b" * 16,
+                             lost=2, sink_failures=2)
+    _dup96 = _l96.materialize(seal_digest="a" * 16,
+                              old_head="b" * 16,
+                              lost=2, sink_failures=2)
+    _fF = _assess96(_s96, _snap96(_gB), brake_probe=False)
+    v96_fidelity_hard = (
+        _ok96 and not _dup96
+        and _l96.verify()["restored_losses"] == 2
+        and _l96.verify()["chain_ok"]
+        and "RF10" in _fF["failed_ids"])
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -946,6 +1007,9 @@ def probe_posture() -> dict[str, Any]:
         "v95_chain_ok_split": v95_split,
         "v95_v3_seal_and_cross_truth": v95_seal and v95_cross,
         "v95_restore_brake_and_healthy": v95_restore and v95_healthy,
+        "v96_restore_fidelity_materialized": v96_materialized,
+        "v96_unmaterialized_gap_red": v96_gap_red,
+        "v96_fidelity_claim_and_brake": v96_fidelity_hard,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

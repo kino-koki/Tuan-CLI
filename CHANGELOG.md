@@ -13,6 +13,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 恢复落地保真 (v96, 安全系统强化)
+
+`tuan_cli/core/restore_fidelity.py` + `evidence_write_receipt.materialize()`。
+**实测复现的真实缺口**: v95 restore 复现了 `_evidence_sink_failed`
+标志与 `sink_failures` 计数, 却**没有复现漏写凭证** —— 封条说
+`write_receipt_lost=1`, 新账本 `lost=0` / `issued=0` / `gaps()=[]`;
+两层各自自洽、合起来撒谎。`verify_seal` 只查封条内部, `verify()`
+只查链内, v91 manifest 锚只比 head/count, v92 只防洗白, 没有一层
+做"声明 vs 落地"的交叉真值。v95 复现的是**计数**, 不是**证据**。
+
+- **历史漏写落地凭证**: `_KINDS` 扩为
+  `(issue, settlement, restored_loss)`; v3 且 failed 的 restore
+  追加一条 append-only `restored_loss`, 钉住 seal_digest / old_head /
+  lost / sink_failures, 同一封条只落地一次。`verify()` 新增
+  `restored_losses` / `restored_seals` 与三条结构规则
+  (`duplicate_restored_seal` / `bad_restored_seal` /
+  `restored_state_inconsistent`), `verify_claim()` 校验新计数。
+  诚实边界: **历史摘要不冒充本会话真实漏写** (`lost` 仍只统计
+  settlement), 合法落地不进 problems, `chain_ok` 保持 True。
+- **跨层不变量 RF01–RF11**: `assess()` 纯函数、离线可重算, 输出
+  pass/fail/skipped + failed_ids + digest 绑定真实结果序列;
+  `verify_claim()` 防结论改写; `skipped` 如实表示无足够信息
+  (v1/v2 不含 sink 状态、未给 brake_probe), 不假装通过。覆盖
+  封条复核 / 标志延续 / 计数下限 / 漏写落地 / 旧链头绑定 /
+  manifest 交叉真值 / chain_ok / 元账本 / 单调守卫接受 /
+  制动器真拦 benign / restore_ledger 自洽。`brake_probe`
+  来自 `restore_from_seal` 里真跑 `before_tool` 的结果, 不是常量。
+  `resume_from_seal(enforce=True)` 不一致时喂
+  `restore_fidelity_gap` 失血 (3.0), 干净恢复不喂。
+- **接线时抓出的第二个真实缺陷**: `restore_gate` 两处直接
+  `gate.dossier.append("recovery", ...)` 绕过 v93 凭证包装;
+  现改走 `_receipted_append`, 恢复写入本身也有凭证。
+
+负例真跑: 跳过 materialize (模拟 v95) -> RF04/RF05 红; 标志未延续
+/ 计数清零 -> RF02/RF03 红; brake_probe=False -> RF10 红; 篡改链内
+落地凭证 -> RF07 或 RF05 红; 重复落地拒写; 结论篡改判红; v2 封条
+10 项如实 skipped。接线: `check_execution_gate.py` 新增
+`v96_restore_fidelity` 真跑组 + `probe_wiring` 七项防回退;
+`check_agent_novelty` posture 组新增 3 项;
+`tests/test_core_v96_restore_fidelity.py` (11 项); `day1_verify`
+execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
+CHANGELOG 同步。CI workflow 与权威补丁无需改动。
+
+**诚实边界**: `restored_loss` 只落历史摘要不含旧链正文 (旧链仍需
+按封条 head 与 v91 manifest 独立复核); `assess` 是纯函数快照对账,
+不落盘不带签名, 不防持写权限者直接改内存; `skipped` 不是 `pass`;
+`enforce` 默认关闭; 不替代 v81/v86/v91/v92/v93/v95 各层证据;
+final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 结构自洽/清洁度分离与 v3 封条落地制动器状态 (v95, 安全系统强化)
 
 **实测复现的真实设计矛盾**: v94 的 `_evidence_sink_failed` /

@@ -410,11 +410,20 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
               "session=%s events=%d head=%s"
               % (data["session_id"], len(events),
                  str(data["digest"])[:16]), p._now())  # noqa: SLF001
-    gate.dossier.append("recovery", payload={
-        "reviewer": "session_seal", "posture": p._posture,  # noqa: SLF001
-        "granted": False, "replay": False,
-        "receipt": str(data["attestation_digest"]),
-        "sources": {"seal": "session_seal.restore_gate"}})
+    # v96: 恢复写入也必须走凭证包装 (此前直接 append 绕过了 v93 凭证链)
+    _append = getattr(gate, "_receipted_append", None)
+    if _append is not None:
+        _append("recovery", payload={
+            "reviewer": "session_seal", "posture": p._posture,  # noqa: SLF001
+            "granted": False, "replay": False,
+            "receipt": str(data["attestation_digest"]),
+            "sources": {"seal": "session_seal.restore_gate"}})
+    else:
+        gate.dossier.append("recovery", payload={
+            "reviewer": "session_seal", "posture": p._posture,
+            "granted": False, "replay": False,
+            "receipt": str(data["attestation_digest"]),
+            "sources": {"seal": "session_seal.restore_gate"}})
     # v2/v3: 封条清单与新进程当前账本对账 (如实, 不假装新账本也延续了)
     audit = None
     if check.version in (2, 3):
@@ -441,11 +450,27 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
         if wr is not None:
             for _ in range(max(0, int(data.get("sink_failures", 1)))):
                 wr.note_sink_failure("seal_restore")
-        gate.dossier.append("recovery", payload={
+        # v96: 把封条声明的历史漏写落地成可复核凭证, 不只复现计数。
+        # 否则 seal.write_receipt_lost=1 而新账本 lost=0 / issued=0 /
+        # gaps()=[] —— "上次丢了什么"跨进程蒸发 (实测复现)。
+        materialized = False
+        if wr is not None and hasattr(wr, "materialize"):
+            materialized = wr.materialize(
+                seal_digest=str(data["digest"])[:16],
+                old_head=str(data.get("write_receipt_head", "")),
+                lost=int(data.get("write_receipt_lost", 0)),
+                sink_failures=int(data.get("sink_failures", 0)))
+        wr_append = getattr(gate, "_receipted_append", None)
+        payload = {
             "reviewer": "session_seal", "posture": p._posture,  # noqa: SLF001
             "granted": False, "replay": False,
             "receipt": str(data["digest"])[:16],
-            "sources": {"seal": "session_seal.sink_state_restored"}})
+            "sources": {"seal": "session_seal.sink_state_restored",
+                        "materialized": bool(materialized)}}
+        if wr_append is not None:
+            wr_append("recovery", payload=payload)
+        else:
+            gate.dossier.append("recovery", payload=payload)
         sink_restored = True
     note = ("延续上次终态; 恢复仍需 v86 逐项真实证据"
             if audit is None else
@@ -463,6 +488,8 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
             "manifest_chains": check.manifest_chains,
             "manifest_audit": audit,
             "sink_state_restored": sink_restored,
+            "losses_materialized": (bool(materialized)
+                                    if sink_restored else False),
             "note": note}
 
 

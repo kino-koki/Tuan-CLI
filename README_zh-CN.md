@@ -1232,3 +1232,44 @@ digest 的攻击者不在本层防护范围 (不防整包重签, 与 v87 同口�
 `sink_failures` 复现的是计数而非上次具体失败现场, 新进程仍需
 v86 逐项真实证据才能恢复; chain_ok 只做结构守恒; v3 不自动落盘;
 final workflow 仍受 `workflow` scope 限制待落地。
+
+**v96: 恢复落地保真 —— 两层各自自洽、合起来仍可能撒谎; 复现计数不等于复现证据。**
+实测复现的缺口: v95 `restore_gate` 复现了 `_evidence_sink_failed`
+标志与 `sink_failures` 计数, 制动器确实保持 fail-closed, 却**没有
+复现漏写凭证** —— 封条说 `write_receipt_lost=1`, 新账本 `lost=0` /
+`issued=0` / `gaps()=[]`。`verify_seal` 只查封条内部一致性,
+`verify()` 只查链内自洽, v91 manifest 首纪元锚只比 head/count,
+v92 单调守卫只防洗白, **没有一层做"声明 vs 落地"的交叉真值**。
+v95 复现的是**计数**, 不是**证据**。
+`evidence_write_receipt.py` 的 `_KINDS` 扩为
+`(issue, settlement, restored_loss)`: v3 且失败会话的 restore
+追加一条 append-only `restored_loss`, 钉住 seal_digest / old_head /
+lost / sink_failures, 同一封条只落地一次; `verify()` 新增
+`restored_losses` / `restored_seals` 与三条结构规则
+(`duplicate_restored_seal` / `bad_restored_seal` /
+`restored_state_inconsistent`), `verify_claim()` 校验新计数。
+诚实边界: 这是**历史摘要**, 不冒充本会话真实漏写 (`lost` 仍只统计
+settlement), 合法落地不进 problems, `chain_ok` 保持 True。
+`core/restore_fidelity.py` 的 `assess()` 是纯函数、离线可重算,
+把跨层约束写成 **RF01–RF11** 条带 ID / remedy 的可证伪不变量
+(封条复核 / 标志延续 / 计数下限 / 漏写落地 / 旧链头绑定 /
+manifest 交叉真值 / chain_ok / 元账本 / 单调守卫接受 / 制动器真拦
+benign / restore_ledger 自洽), 输出 pass/fail/skipped + failed_ids
++ 绑定真实结果序列的 digest; `verify_claim()` 防结论改写;
+`skipped` 如实表示无足够信息 (v1/v2 不含 sink 状态、未给
+brake_probe), 不假装通过。`brake_probe` 来自真跑 `before_tool`
+的结果, 不是常量。`resume_from_seal(enforce=True)` 不一致时喂
+`restore_fidelity_gap` 失血 (3.0), 干净恢复不喂。
+**接线时抓出的第二个真实缺陷**: `restore_gate` 两处直接
+`gate.dossier.append("recovery", ...)` 绕过 v93 凭证包装, 现改走
+`_receipted_append`, 恢复写入本身也有凭证。
+负例真跑: 跳过 materialize (模拟 v95) -> RF04/RF05 红; 标志未延续
+/ 计数清零 -> RF02/RF03 红; brake_probe=False -> RF10 红; 篡改链内
+落地凭证 -> RF07 或 RF05 红; 重复落地拒写; 结论篡改判红; v2 封条
+10 项如实 skipped。由 `check_execution_gate` 新增
+`v96_restore_fidelity` 真跑组 + 7 项防回退、`check_agent_novelty`
+新增 3 项、11 项新回归测试、day1 新增 2 项验证; CI workflow 与
+权威补丁无需改动。边界: `restored_loss` 只落历史摘要不含旧链正文;
+`assess` 不落盘不带签名, 不防持写权限者直接改内存; `skipped`
+不是 `pass`; `enforce` 默认关闭; 不替代 v81/v86/v91/v92/v93/v95
+各层证据; final workflow 仍受 `workflow` scope 限制待落地。

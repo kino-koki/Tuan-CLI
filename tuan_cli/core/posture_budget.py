@@ -69,6 +69,8 @@ BLEED_WEIGHTS: dict[str, float] = {
     "seal_monotonic_violation": 4.0,
     # v93: 证据 sink 写入失败 (链内自洽看不出的漏写)
     "evidence_sink_failure": 4.0,
+    # v96: 封条声明状态与恢复落地对账不一致 (enforce 模式才喂)
+    "restore_fidelity_gap": 3.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

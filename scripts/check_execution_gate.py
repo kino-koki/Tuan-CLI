@@ -111,6 +111,15 @@ def probe_wiring() -> dict[str, Any]:
         "v94_day1": "证据 sink 失败" in _read("scripts/day1_verify.py"),
         "v94_gate": "_evidence_sink_failed" in _read(
             "tuan_cli/core/execution_gate.py"),
+        "v96_module": (ROOT / "tuan_cli/core/restore_fidelity.py").is_file(),
+        "v96_tests": (ROOT / "tests/test_core_v96_restore_fidelity.py").is_file(),
+        "v96_docs": "恢复落地保真" in _read("docs/execution-gate.md"),
+        "v96_changelog": "v96" in _read("CHANGELOG.md"),
+        "v96_day1": "恢复落地保真" in _read("scripts/day1_verify.py"),
+        "v96_receipt": "restored_loss" in _read(
+            "tuan_cli/core/evidence_write_receipt.py"),
+        "v96_seal": "materialize" in _read(
+            "tuan_cli/core/session_seal.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -1825,6 +1834,160 @@ def probe_v95_sink_state_seal() -> dict[str, Any]:
                        healthy_ok, legacy_ok, replay_red, resume_ok))}
 
 
+def probe_v96_restore_fidelity() -> dict[str, Any]:
+    """v96: 封条声明 vs 恢复落地的跨层保真对账, 真跑 A/B + 变异。
+
+    真实缺口 (实测复现): v95 restore 复现了 _evidence_sink_failed
+    标志与 sink_failures 计数, 却**没有复现漏写凭证** —— 封条说
+    write_receipt_lost=1, 新账本 lost=0 / issued=0 / gaps()=[]。
+    两层各自自洽, 合起来撒谎; verify_seal 只查封条内部, verify()
+    只查链内, v91 manifest 锚只比 head/count, v92 只防洗白。
+    """
+    import copy
+    import types
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.restore_fidelity import (assess, report as rf_report,
+                                                snapshot_gate, verify_claim)
+    from tuan_cli.core.session_seal import seal_gate
+    from tuan_cli.core.posture_budget import BLEED_WEIGHTS
+
+    def failing_session() -> tuple[ExecutionGate, dict[str, Any]]:
+        g = ExecutionGate("s-A", workspace="")
+        d = g.dossier
+        orig = d.append
+
+        def boom(kind: str, **kw: Any) -> Any:
+            if kind == "effect":
+                raise RuntimeError("sink write failed")
+            return orig(kind, **kw)
+
+        d.append = boom
+        ctx = types.SimpleNamespace(session_id="s-A", workspace="",
+                                    diagnostic=False)
+        g.before_tool("probe", "{}", ctx)
+        g.after_tool("probe", "OK")
+        return g, seal_gate(g, created_at=100.0)["seal"]
+
+    wired = (len(rf_report()["invariants"]) == 11
+             and "restore_fidelity_gap" in BLEED_WEIGHTS)
+    gA, seal = failing_session()
+    # 干净闭环: 真"重启"
+    gB = ExecutionGate("s-B", workspace="")
+    r = gB.restore_from_seal(seal)
+    f = r["fidelity"]
+    v = gB.write_receipts.verify()
+    clean_ok = (
+        bool(r.get("sink_state_restored"))
+        and bool(r.get("losses_materialized"))
+        and gB._evidence_sink_failed  # noqa: SLF001
+        and v["restored_losses"] == int(seal["write_receipt_lost"])
+        and v["lost"] == 0  # 历史摘要不冒充本会话真实漏写
+        and v["issued"] >= 1  # restore 写入本身有凭证 (v96 修的绕过点)
+        and bool(v["chain_ok"])
+        and bool(f["ok"]) and f["pass"] == 11 and f["fail"] == 0
+        and f["skipped"] == 0
+        and len(gB.write_receipts.restored_losses()) == 1
+        and gB.write_receipts.restored_losses()[0]["old_head"]
+        == seal["write_receipt_head"]
+        and verify_claim(f, seal, snapshot_gate(gB),
+                         brake_probe=True)["ok"])
+    bad_claim = dict(f); bad_claim["failed_ids"] = ["RF04"]
+    claim_tamper = not verify_claim(bad_claim, seal,
+                                    snapshot_gate(gB),
+                                    brake_probe=True)["ok"]
+    # 制动器真的拦下 benign (RF10 的真值来源, 不是硬编码)
+    brake = gB.before_tool("read_file", "{}", types.SimpleNamespace(
+        session_id="s-B", workspace="", diagnostic=False))
+    brake_ok = not brake.allowed and "证据写入失败" in brake.reason
+
+    # 负例 1: 跳过 materialize (模拟 v95 行为) -> RF04/RF05 判红
+    gC = ExecutionGate("s-C", workspace="")
+    rC = gC.restore_from_seal(seal)
+    # 手动回退 v96 落地, 只看纯函数对账
+    gC.write_receipts.chain = [
+        x for x in gC.write_receipts.chain
+        if x.get("kind") != "restored_loss"]
+    gC.write_receipts.chain = [
+        {**x, "seq": i + 1} for i, x in enumerate(gC.write_receipts.chain)]
+    fC = assess(seal, snapshot_gate(gC), brake_probe=True)
+    idsC = set(fC["failed_ids"])
+    unmaterialized_red = (not fC["ok"] and "RF04" in idsC
+                          and "RF05" in idsC
+                          and bool(rC.get("sink_state_restored")))
+    # 负例 2: 标志没延续 -> RF02
+    gD = ExecutionGate("s-D", workspace="")
+    gD.restore_from_seal(seal)
+    gD._evidence_sink_failed = False  # noqa: SLF001
+    fD = assess(seal, snapshot_gate(gD), brake_probe=True)
+    flag_red = (not fD["ok"] and "RF02" in fD["failed_ids"])
+    # 负例 3: 计数被清零 -> RF03
+    gE = ExecutionGate("s-E", workspace="")
+    gE.restore_from_seal(seal)
+    gE.write_receipts._sink_failures = 0  # noqa: SLF001
+    fE = assess(seal, snapshot_gate(gE), brake_probe=True)
+    counter_red = (not fE["ok"] and "RF03" in fE["failed_ids"])
+    # 负例 4: 显式 brake_probe=False -> RF10
+    fF = assess(seal, snapshot_gate(gB), brake_probe=False)
+    probe_red = (not fF["ok"] and "RF10" in fF["failed_ids"])
+    # 负例 5: 篡改链内落地凭证 -> RF07 (chain_ok)
+    gG = ExecutionGate("s-G", workspace="")
+    gG.restore_from_seal(seal)
+    for row in gG.write_receipts.chain:
+        if row.get("kind") == "restored_loss":
+            row["old_head"] = "0" * 16
+    fG = assess(seal, snapshot_gate(gG), brake_probe=True)
+    chain_red = ("RF07" in fG["failed_ids"]
+                 or "RF05" in fG["failed_ids"])
+    # 负例 6: 重复落地同一封条 -> 不写链
+    gH = ExecutionGate("s-H", workspace="")
+    gH.restore_from_seal(seal)
+    nH = len(gH.write_receipts.chain)
+    dup = gH.write_receipts.materialize(
+        seal_digest=str(seal["digest"])[:16],
+        old_head=str(seal["write_receipt_head"]),
+        lost=int(seal["write_receipt_lost"]),
+        sink_failures=int(seal["sink_failures"]))
+    dup_ok = (not dup and len(gH.write_receipts.chain) == nH
+              and len(gH.write_receipts.restored_losses()) == 1)
+    # 负例 7: v2 封条如实 skipped, 不编造结论
+    legacy = copy.deepcopy(seal)
+    legacy["version"] = 2
+    for k in ("evidence_sink_failed", "sink_failures",
+              "write_receipt_lost", "write_receipt_head",
+              "write_receipt_chain_ok"):
+        legacy.pop(k, None)
+    from tuan_cli.core.session_seal import _sha as _seal_sha
+    legacy["digest"] = _seal_sha({k2: v for k2, v in legacy.items()
+                                  if k2 != "digest"})
+    fL = assess(legacy, snapshot_gate(gB))
+    legacy_ok = (fL["ok"] and fL["skipped"] == 10
+                 and fL["pass"] == 1
+                 and "legacy_no_sink_state" in
+                 str(fL["results"][1]["detail"]))
+    # 负例 8: enforce 下不一致喂回制动器
+    gI = ExecutionGate("s-I", workspace="")
+    rI = gI.resume_from_seal(seal, enforce=True)
+    enforce_ok = (bool(rI["fidelity"]["ok"])
+                  and not any(
+                      x.payload.get("kind") == "restore_fidelity_gap"
+                      for x in gI.dossier.records()
+                      if x.kind == "posture_change"))
+    return {"main_chain_wired": wired and clean_ok,
+            "brake_probe_is_real": brake_ok,
+            "claim_tamper_red": claim_tamper,
+            "unmaterialized_losses_red": unmaterialized_red,
+            "flag_and_counter_red": flag_red and counter_red,
+            "probe_false_red": probe_red,
+            "chain_tamper_red": chain_red,
+            "duplicate_materialize_rejected": dup_ok,
+            "legacy_v2_skipped": legacy_ok,
+            "enforce_clean": enforce_ok,
+            "ok": all((wired, clean_ok, brake_ok, claim_tamper,
+                       unmaterialized_red, flag_red, counter_red,
+                       probe_red, chain_red, dup_ok, legacy_ok,
+                       enforce_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -1840,7 +2003,8 @@ def main(argv: list[str] | None = None) -> int:
          "v92_seal_monotonic": probe_v92_seal_monotonic(),
          "v93_evidence_receipts": probe_v93_evidence_receipts(),
          "v94_sink_fail_closed": probe_v94_sink_fail_closed(),
-         "v95_sink_state_seal": probe_v95_sink_state_seal()}
+         "v95_sink_state_seal": probe_v95_sink_state_seal(),
+         "v96_restore_fidelity": probe_v96_restore_fidelity()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

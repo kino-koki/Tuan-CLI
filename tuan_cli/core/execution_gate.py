@@ -80,6 +80,16 @@ class GateDecision:
                 "evidence": self.evidence}
 
 
+class _FidelityCtx:
+    """v96 保真探针: 只读诊断上下文, 不请求任何特权。"""
+
+    def __init__(self) -> None:
+        self.session_id = ""
+        self.workspace = ""
+        self.diagnostic = True
+        self.benign = False
+
+
 class ExecutionGate:
     """会话级执行决策闸门: 唯一前置出口 + 效果回执 + 决策证明包。"""
 
@@ -190,6 +200,11 @@ class ExecutionGate:
         check = verify_seal(data)
         restored = self.restore_from_seal(data)
         anchor: dict[str, Any] | None = None
+        # v96: enforce 模式下, 落地对账不一致喂回姿态预算 (不改裁决口径)
+        fid = restored.get("fidelity")
+        if enforce and isinstance(fid, dict) and not fid.get("ok"):
+            self.observe_bleed("restore_fidelity_gap",
+                               detail=";".join(fid.get("failed_ids", []))[:180])
         if check.ok and check.version in (2, 3) \
                 and not restored.get("blocked"):
             man = data.get("ledger_manifest") if isinstance(data, dict) else None
@@ -204,6 +219,7 @@ class ExecutionGate:
         return {"seal_check": check.to_dict(),
                 "epoch_anchor": anchor,
                 "restored": restored,
+                "fidelity": fid,
                 "ok": bool(check.ok and restored.get("ok")
                           and not restored.get("blocked")),
                 "note": ("首纪元由封条清单锚定; 新账本如实标 rebuilt_empty"
@@ -653,7 +669,22 @@ class ExecutionGate:
             seal_digest=v["digest"], before=cur,
             after=str(self.posture.posture), decision="accepted",
             rules=(), session_id=getattr(self, "session_id", ""))
+        # v96: 封条声明 vs 新进程落地的跨层不变量对账 (纯函数, 可离线重算)
+        from .restore_fidelity import assess, snapshot_gate
+        brake_probe = None
+        if bool(getattr(self, "_evidence_sink_failed", False)):
+            d = self.before_tool("read_file", "{}", _FidelityCtx())
+            brake_probe = not bool(d.allowed)
+        fidelity = assess(data, snapshot_gate(self),
+                          brake_probe=brake_probe)
+        self._record("decision", "restore_fidelity", {
+            "allowed": bool(fidelity["ok"]),
+            "reason": "restore fidelity: %s" % (
+                ",".join(fidelity["failed_ids"]) or "consistent")[:100],
+            "posture": str(self.posture.posture),
+            "fidelity_digest": fidelity["digest"]})
         return {**r, "blocked": False, "monotonic": v,
+                "fidelity": fidelity,
                 "restore_ledger": self.restore_ledger.verify(),
                 "seal_sequence": self.seal_seq.verify()}
 

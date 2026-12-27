@@ -877,3 +877,84 @@ manifest digest 的攻击者不在本层防护范围（不防整包重签，与 
 新进程仍需 v86 逐项真实证据才能恢复；`chain_ok` 只做结构守恒，
 不证明记录内容正确；v3 不自动落盘、不后台线程。CI workflow 与
 权威补丁无需改动。
+
+## v96 后续: 恢复落地保真 —— 封条声明 vs 新进程实际
+
+> 两层各自自洽，合起来仍可能撒谎；复现计数不等于复现证据。
+
+### 真实缺口（实测复现）
+
+v95 把 v94 的 `_evidence_sink_failed` / `sink_failures` 写进 v3 封条，
+并在 `restore_gate` 里复现标志与计数，制动器确实保持 fail-closed。
+但**没有复现漏写凭证**：
+
+```
+A(失败会话): sink_failed=True  sink_failures=1  lost=1  issued=3
+seal:        write_receipt_lost=1  write_receipt_head=74191fe8...
+B(重启):     sink_failed=True  sink_failures=1  lost=0  issued=0
+             gaps()=[]  chain_ok=True  registry ok=True
+```
+
+封条说"上次丢了 1 条"，新账本说"一条没丢、也没发过凭证"；
+`sink_failures=1` 与 `receipt lost=0` 自相矛盾。而 `verify_seal` 只查
+封条内部一致性、`verify()` 只查链内自洽、v91 manifest 首纪元锚只比
+head/count、v92 单调守卫只防洗白 —— **没有任何一层做"声明 vs 落地"
+的交叉真值**。v95 复现的是"计数"，不是"证据"。
+
+**接线时抓出的第二个真实缺陷**：`restore_gate` 两处直接
+`gate.dossier.append("recovery", ...)` 绕过了 v93 的凭证包装；恢复
+写入本身没有凭证，与"每次证据写入都有凭证"的口径不符。
+
+### 1. 历史漏写落地凭证（`WriteReceiptLedger.materialize`）
+
+`_KINDS` 扩为 `("issue", "settlement", "restored_loss")`。v3 且
+`evidence_sink_failed` 的 restore 追加一条 `restored_loss` append-only
+记录，钉住 `seal_digest` / `old_head` / `lost` / `sink_failures`；
+同一封条 digest 只落地一次（重复返回 False、不写链）。`verify()`
+新增 `restored_losses` / `restored_seals` 统计与三条结构规则
+`duplicate_restored_seal` / `bad_restored_seal` /
+`restored_state_inconsistent`（进 `structural_problems` → 影响
+`chain_ok`）；`verify_claim()` 校验 `restored_losses`。
+
+**诚实边界**：这是**历史摘要**，不冒充本会话真实漏写 —— `lost` 仍只
+统计 `settlement(state=lost)`；落地不修改姿态与裁决；`restored_loss`
+的合法落地不进任何 problems，`chain_ok` 保持 True。
+
+### 2. 跨层不变量（`core/restore_fidelity.py`）
+
+`assess(seal, snapshot_gate(gate), brake_probe=...)` 是纯函数、离线可
+重算，把跨层约束写成 **RF01–RF11** 条带 ID / remedy 的不变量：
+封条复核、sink 标志延续、失败计数下限、历史漏写已落地、落地凭证绑定
+旧链头、manifest 与封条头部交叉真值、新链 `chain_ok`、元账本无异常、
+单调守卫已接受、制动器真的拦下 benign、恢复动作账本自洽。输出
+`pass/fail/skipped` + `failed_ids` + 绑定真实结果序列的 `digest`，
+`verify_claim()` 防随包结论被改写。`skipped` 如实表示"无足够信息
+判定"（v1/v2 不含 sink 状态、未提供 `brake_probe` 时），不假装通过。
+
+`brake_probe` 来自 `ExecutionGate.restore_from_seal` 里真跑一次
+`before_tool("read_file", ..., diagnostic ctx)` 的结果，不是硬编码
+常量。`resume_from_seal(enforce=True)` 在落地对账不一致时喂
+`restore_fidelity_gap` 失血（3.0），但不改裁决口径；干净恢复不喂。
+`restore_from_seal` 另写一条 `restore_fidelity` decision 回执，
+带 `fidelity_digest`。
+
+### 负例矩阵（门禁真跑）
+
+| 变异 | 结果 |
+|---|---|
+| 跳过 materialize（模拟 v95） | RF04 / RF05 判红 |
+| 标志未延续 / 计数清零 | RF02 / RF03 判红 |
+| `brake_probe=False` | RF10 判红；不传则如实 `skipped` |
+| 篡改链内 `restored_loss.old_head` | RF07 或 RF05 判红 |
+| 重复落地同一封条 | 返回 False，链不增长 |
+| 篡改封条结论 `failed_ids` | `verify_claim` 判红 |
+| v2 封条 | 10 项如实 `skipped`，不编造结论 |
+
+### 边界
+
+`restored_loss` 只落历史摘要，不含旧链正文（旧链仍需按封条
+`write_receipt_head` 与 v91 manifest 独立复核）；`assess` 是纯函数快照
+对账，不落盘、不带签名，不防持写权限者直接改内存；`skipped` 不是
+`pass`；`enforce` 默认关闭。与 v81 CUA 语义不变量、v86 逐项真实证据、
+v91 manifest 锚、v92 单调守卫、v93 凭证链、v95 v3 封条互补，不互相
+替代。CI workflow 与权威补丁无需改动。
