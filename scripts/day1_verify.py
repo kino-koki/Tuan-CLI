@@ -569,6 +569,21 @@ def g_execgate():
               and bool(v94.get("floor_and_strict_modes"))
               and bool(v94.get("meta_ledger_still_fail_closed")),
               "probes green")
+        v95 = d.get("v95_sink_state_seal", {})
+        check("execgate", "证据 sink 状态封存 (失败会话终态不再被拒封/清零)",
+              bool(v95.get("main_chain_wired"))
+              and bool(v95.get("chain_ok_split_from_clean"))
+              and bool(v95.get("failed_session_sealable_with_sink_state"))
+              and bool(v95.get("structural_bad_chain_still_refused"))
+              and bool(v95.get("v3_sink_field_tamper_red")),
+              ", ".join(x for x, ok in v95.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "v3 重启延续硬制动器 / healthy 与 legacy 不误伤",
+              bool(v95.get("sink_state_restored_and_benign_blocked"))
+              and bool(v95.get("healthy_v3_not_false_positive"))
+              and bool(v95.get("v1_v2_legacy_no_sink_state"))
+              and bool(v95.get("monotonic_guard_and_resume_on_v3")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

@@ -190,7 +190,8 @@ class ExecutionGate:
         check = verify_seal(data)
         restored = self.restore_from_seal(data)
         anchor: dict[str, Any] | None = None
-        if check.ok and check.version == 2 and not restored.get("blocked"):
+        if check.ok and check.version in (2, 3) \
+                and not restored.get("blocked"):
             man = data.get("ledger_manifest") if isinstance(data, dict) else None
             if self.ledgers.chain == []:
                 anchor = self.ledgers.anchor(from_manifest=man,

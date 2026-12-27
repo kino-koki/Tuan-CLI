@@ -111,6 +111,13 @@ def probe_wiring() -> dict[str, Any]:
         "v94_day1": "证据 sink 失败" in _read("scripts/day1_verify.py"),
         "v94_gate": "_evidence_sink_failed" in _read(
             "tuan_cli/core/execution_gate.py"),
+        "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
+        "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
+                     or "chain_ok" in _read("docs/execution-gate.md")),
+        "v95_changelog": "v95" in _read("CHANGELOG.md"),
+        "v95_day1": "证据 sink 状态封存" in _read("scripts/day1_verify.py"),
+        "v95_seal": "SEAL_VERSION = 3" in _read(
+            "tuan_cli/core/session_seal.py"),
     }
     items["ok"] = all(v for k, v in items.items() if k != "ok")
     return items
@@ -358,7 +365,7 @@ def probe_v87_seal_and_causality() -> dict[str, Any]:
     corrupt = g2.restore_from_seal(tampered)
     corrupt_red = (not corrupt["ok"] and not corrupt["restored"])
     chain_ok = bool(g2.posture.verify_chain()["ok"] and g2.verify()["ok"])
-    reports_ok = (seal_report()["version"] == 2
+    reports_ok = (seal_report()["version"] == 3
                   and gd_report()["name"] == "grant_dispatch")
     return {"external_truth_wired": wired,
             "clean_reconciliation": clean_ok,
@@ -891,10 +898,10 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
     chk = verify_seal(s) if s is not None else None
     sealed_ok = (
         out["ok"] and chk is not None and chk.ok
-        and SEAL_VERSION == 2
-        and chk.version == 2
+        and SEAL_VERSION == 3
+        and chk.version == 3
         and chk.manifest_chains == 7
-        and seal_report()["version"] == 2
+        and seal_report()["version"] == 3
         and "ledger_manifest" in seal_report()["fields"])
     names = (sorted(s["ledger_manifest"]["chains"])
              if isinstance(s, dict) else [])
@@ -927,6 +934,10 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
     v1 = copy.deepcopy(s)
     v1["version"] = 1
     v1.pop("ledger_manifest")
+    for k in ("evidence_sink_failed", "sink_failures",
+              "write_receipt_lost", "write_receipt_head",
+              "write_receipt_chain_ok"):
+        v1.pop(k, None)
     canon = lambda o: json.dumps(  # noqa: E731
         o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     v1["digest"] = hashlib.sha256(canon(
@@ -1611,6 +1622,209 @@ def probe_v94_sink_fail_closed() -> dict[str, Any]:
                        concurrent_ok, floor_ok, claim3_tamper, meta_ok))}
 
 
+def probe_v95_sink_state_seal() -> dict[str, Any]:
+    """v95: 分离结构自洽/清洁度 + v3 封条落地制动器标志, 真跑 A/B。
+
+    真实设计矛盾 (实测复现): v94 的 ``_evidence_sink_failed`` /
+    ``sink_failures`` 是**进程内**标志, v2 封条一个字段都没有; 而
+    ``write_receipts.verify()["ok"]`` 在含显式 lost 凭证时判红,
+    ``seal_gate`` 因此**拒绝封存失败会话** —— 失败状态既封不进封条,
+    重启后又被无声清零 (v87 修过的"重启无声清零"换个标志重演)。
+    """
+    import copy
+    import hashlib
+    import json
+    import types
+    from tuan_cli.core.evidence_write_receipt import WriteReceiptLedger
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.session_seal import (SEAL_VERSION, seal_gate,
+                                            verify_seal, report as seal_report)
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return types.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    canon = lambda o: json.dumps(  # noqa: E731
+        o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    def rehash(s: dict[str, Any]) -> dict[str, Any]:
+        s["digest"] = hashlib.sha256(canon(
+            {k: v for k, v in s.items() if k != "digest"}
+        ).encode("utf-8")).hexdigest()
+        return s
+
+    def failed_gate() -> tuple:
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        ex = ToolExecutor(registry=reg, messages=msgs)
+        ctx = types.SimpleNamespace(session_id="s-v95", workspace="",
+                                    diagnostic=False)
+        g = ex._execution_gate_obj(ctx)  # noqa: SLF001
+        d = g.dossier
+        orig = d.append
+
+        def boom(kind: str, **kw: Any) -> Any:
+            if kind == "effect":
+                raise RuntimeError("sink write failed")
+            return orig(kind, **kw)
+
+        d.append = boom
+        ex.execute_batch([{"id": "t1", "function": {
+            "name": "probe", "arguments": "{}"}}], ctx)
+        return ex, g, reg, msgs, ctx
+
+    wired = (SEAL_VERSION == 3
+             and seal_report()["version"] == 3
+             and seal_report()["versions"] == [1, 2, 3]
+             and "evidence_sink_failed" in seal_report()["fields"])
+    # 纯函数: chain_ok 与 ok 分离 (结构自洽但含漏写事件)
+    led = WriteReceiptLedger()
+    s1, _ = led.issue("dossier", "effect", expected_len=2)
+    led.lose(s1, "silent_drop", actual_len=1, floor=True)
+    led.note_sink_failure("silent_drop")
+    v = led.verify()
+    split_ok = (not v["ok"] and v["chain_ok"] is True
+                and not v["structural_problems"]
+                and {x["rule"] for x in v["event_problems"]}
+                == {"lost_write", "silent_drop", "sink_failure_active"})
+    q = copy.deepcopy(led.chain)
+    q[0]["component"] = "rogue"
+    l2 = WriteReceiptLedger(); l2.chain = q
+    structural_red = (not l2.verify()["chain_ok"]
+                      and "hash_mismatch" in
+                      [x["rule"] for x in l2.verify()["structural_problems"]])
+
+    # A: 失败会话现在**可以**封存, 且字段如实
+    ex, g, reg, msgs, ctx = failed_gate()
+    out = seal_gate(g, created_at=300.0)
+    s = out.get("seal")
+    chk = verify_seal(s) if s is not None else None
+    sealed_ok = (
+        out["ok"] and s is not None and chk is not None and chk.ok
+        and s["version"] == 3 and chk.evidence_sink_failed
+        and not chk.legacy_no_sink_state
+        and s["evidence_sink_failed"] is True
+        and s["sink_failures"] >= 1
+        and s["write_receipt_lost"] >= 1
+        and s["write_receipt_chain_ok"] is True
+        and len(s["write_receipt_head"]) == 16
+        and chk.manifest_chains == 7
+        and g._evidence_sink_failed)  # noqa: SLF001
+    # 结构性坏链仍拒绝封存 (不因 chain_ok 分离而放松)
+    ex_b, g_b, _r, _m, _c = failed_gate()
+    g_b.write_receipts.chain[0]["component"] = "rogue"
+    bad_chain_seal = seal_gate(g_b, created_at=300.0)
+    structural_seal_red = (not bad_chain_seal["ok"]
+                           and "write_receipts" in bad_chain_seal["reason"])
+
+    # B: 篡改 v3 sink 字段全部判红 (与既有门禁同口径: 改字段不重签)
+    tampered_ok = True
+    for key, val in (("evidence_sink_failed", False),
+                     ("sink_failures", 99),
+                     ("write_receipt_lost", 99),
+                     ("write_receipt_head", "deadbeefdeadbeef"),
+                     ("write_receipt_chain_ok", False)):
+        bad = copy.deepcopy(s)
+        bad[key] = val
+        if verify_seal(bad).ok:
+            tampered_ok = False
+    unknown_field = copy.deepcopy(s)
+    unknown_field["rogue_field"] = 1
+    rehash(unknown_field)
+    tampered_ok = tampered_ok and not verify_seal(unknown_field).ok
+    # 重签封条 digest 但不同步 v91 manifest -> 交叉真值仍判红
+    resign = copy.deepcopy(s)
+    resign["write_receipt_head"] = "deadbeefdeadbeef"
+    rehash(resign)
+    cross_red = (not verify_seal(resign).ok
+                 and "head vs manifest" in
+                 " ".join(verify_seal(resign).problems))
+    tampered_ok = tampered_ok and cross_red
+
+    # C: 真重启延续 (新进程 restore 后 benign 真的被拦)
+    fresh = ExecutionGate("fresh-v95", workspace="")
+    rr = fresh.restore_from_seal(s)
+    ctx2 = types.SimpleNamespace(session_id="fresh-v95", workspace="",
+                                 diagnostic=False)
+    d2 = fresh.before_tool("read_file", {}, ctx2)
+    restored_ok = (
+        rr["restored"] and not rr["blocked"]
+        and rr.get("sink_state_restored") is True
+        and rr["version"] == 3
+        and fresh._evidence_sink_failed  # noqa: SLF001
+        and fresh.write_receipts.sink_failures >= 1
+        and not d2.allowed
+        and "证据写入失败" in d2.reason
+        # before_tool 本身会锚定一个纪元, 如实不假装没有
+        and len(fresh.ledgers.chain) >= 1)
+
+    # D: 健康 v3 封条 -> 新进程正常放行 (不误伤)
+    h = ExecutionGate("healthy-v95", workspace="")
+    hs = seal_gate(h, created_at=400.0)["seal"]
+    f2 = ExecutionGate("healthy-fresh", workspace="")
+    hr = f2.restore_from_seal(hs)
+    healthy_ok = (hs["version"] == 3
+                  and hs["evidence_sink_failed"] is False
+                  and hr["restored"]
+                  and not hr.get("sink_state_restored")
+                  and not f2._evidence_sink_failed  # noqa: SLF001
+                  and f2.before_tool("probe", {}, ctx2).allowed)
+
+    # E: v1/v2 legacy 如实标 legacy_no_sink_state, 仍可复核/restore
+    v2 = copy.deepcopy(s)
+    v2["version"] = 2
+    for k in ("evidence_sink_failed", "sink_failures",
+              "write_receipt_lost", "write_receipt_head",
+              "write_receipt_chain_ok"):
+        v2.pop(k, None)
+    rehash(v2)
+    c2 = verify_seal(v2)
+    f3 = ExecutionGate("legacy-v2", workspace="")
+    r3 = f3.restore_from_seal(v2)
+    v1 = copy.deepcopy(v2)
+    v1["version"] = 1
+    v1.pop("ledger_manifest")
+    rehash(v1)
+    c1 = verify_seal(v1)
+    legacy_ok = (c2.ok and c2.legacy_no_sink_state
+                 and r3["restored"] and r3.get("legacy_no_sink_state")
+                 and not f3._evidence_sink_failed  # noqa: SLF001
+                 and c1.ok and c1.legacy_no_manifest
+                 and c1.legacy_no_sink_state
+                 and c1.manifest_chains == 0)
+
+    # F: v92 单调守卫对 v3 仍生效 + v91 resume 对 v3 仍锚定
+    replay = fresh.restore_from_seal(s)
+    replay_red = (replay["blocked"]
+                  and "seal_replay" in replay["rules"]
+                  and fresh._evidence_sink_failed)  # noqa: SLF001
+    g4 = ExecutionGate("resume-v95", workspace="")
+    resume = g4.resume_from_seal(hs)   # 干净会话 + 健康 v3 封条
+    resume_ok = (resume["ok"] and resume["epoch_anchor"] is not None
+                 and not g4._evidence_sink_failed)  # noqa: SLF001
+
+    return {"main_chain_wired": wired,
+            "chain_ok_split_from_clean": split_ok and structural_red,
+            "failed_session_sealable_with_sink_state": sealed_ok,
+            "structural_bad_chain_still_refused": structural_seal_red,
+            "v3_sink_field_tamper_red": tampered_ok,
+            "sink_state_restored_and_benign_blocked": restored_ok,
+            "healthy_v3_not_false_positive": healthy_ok,
+            "v1_v2_legacy_no_sink_state": legacy_ok,
+            "monotonic_guard_and_resume_on_v3": replay_red and resume_ok,
+            "ok": all((wired, split_ok, structural_red, sealed_ok,
+                       structural_seal_red, tampered_ok, restored_ok,
+                       healthy_ok, legacy_ok, replay_red, resume_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -1625,7 +1839,8 @@ def main(argv: list[str] | None = None) -> int:
          "v91_seal_manifest": probe_v91_seal_manifest(),
          "v92_seal_monotonic": probe_v92_seal_monotonic(),
          "v93_evidence_receipts": probe_v93_evidence_receipts(),
-         "v94_sink_fail_closed": probe_v94_sink_fail_closed()}
+         "v94_sink_fail_closed": probe_v94_sink_fail_closed(),
+         "v95_sink_state_seal": probe_v95_sink_state_seal()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

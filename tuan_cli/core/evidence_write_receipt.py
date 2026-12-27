@@ -71,6 +71,10 @@ from typing import Any
 
 _KINDS = ("issue", "settlement")
 _STATES = ("confirmed", "lost")
+# v95: 「链内结构自洽」与「没有漏写」必须分开。
+# 结构性问题是链坏了 (不可封存); 事件性问题是链如实记下了漏写
+# (链本身完全自洽, 可以也应该封存 —— 否则失败状态无法跨进程落地)。
+_EVENT_RULES = frozenset(("lost_write", "silent_drop", "sink_failure_active"))
 _RULE_META_FAILURE = "meta_ledger_failure"
 _REMEDIES = {
     "missing_confirm": "issue 无 settlement: 核对写入是否真的发生",
@@ -309,15 +313,28 @@ class WriteReceiptLedger:
                 for r in rs if isinstance(r, dict)]
         lost = sum(1 for x in rows if x["state"] == "lost")
         confirmed = sum(1 for x in rows if x["state"] == "confirmed")
+        structural = [x for x in problems
+                      if str(x.get("rule", "")) not in _EVENT_RULES]
+        events = [x for x in problems
+                  if str(x.get("rule", "")) in _EVENT_RULES]
+        # chain_ok: 链内 hash/seq/状态机/期望长度都自洽, 元账本没坏。
+        # 允许 chain_ok=True 且 events 非空 —— 一条**如实**记录了漏写
+        # 的凭证链不是坏链, 不该被 seal_gate 当成"不可封存"而丢掉
+        # 整个失败会话的终态 (v95 实测复现的设计矛盾)。
+        chain_ok = not structural
         ok = not problems
-        body = {"ok": ok, "problems": problems, "rows": rows,
+        body = {"ok": ok, "chain_ok": chain_ok,
+                "structural_problems": structural,
+                "event_problems": events,
+                "problems": problems, "rows": rows,
                 "head": prev[:16],
                 "issued": len(issues), "confirmed": confirmed,
                 "lost": lost, "pending": len(issues) - len(settled),
                 "sink_failures": self._sink_failures,
                 "meta_failures": self._meta_failures}
         return {**body, "digest": _sha(body)[:16],
-                "note": "链内自洽 + 期望写入守恒; 别的链全绿时不假装它们坏了"}
+                "note": "chain_ok=结构自洽 (可封存); ok=完全干净; "
+                        "别的链全绿时不假装它们坏了"}
 
     def verify_claim(self, claimed: Any) -> dict[str, Any]:
         v = self.verify()

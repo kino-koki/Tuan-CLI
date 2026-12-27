@@ -1192,3 +1192,43 @@ decision 之后都检查, 返回"证据写入失败, fail-closed 拒绝",
 fail-closed 刻意意味着证据写不进去就不再放行任何工具 (含
 benign), 恢复仍需 v86 逐项真实证据; final workflow 仍受
 `workflow` scope 限制待落地。
+
+**v95: chain_ok/ok 分离 + v3 封条落地制动器状态 —— 如实记录了漏写的链不是坏链。**
+实测复现的真实设计矛盾: v94 的 `_evidence_sink_failed` /
+`sink_failures` 是**进程内**标志, v2 封条一个字段都没有; 而
+`write_receipts.verify()["ok"]` 在含显式 lost 凭证时判红,
+`seal_gate` 因此**拒绝封存失败会话** —— 失败状态既封不进封条,
+重启后又被无声清零 (v87 修过的"重启无声清零"换个标志重演)。
+v94 文档写"跨进程需按 v91/v92 封条与单调守卫显式延续", 但 v91
+manifest 只封 head/count、v92 SealSequence 只封
+digest/created_at/posture, **根本没对应字段或接口**。
+`verify()` 现在把 problems 分成 `structural_problems`
+(seq/hash/状态机/期望长度/元账本失败) 与 `event_problems`
+(lost_write / silent_drop / sink_failure_active):
+`chain_ok` = 结构自洽**可封存** (含显式 lost 凭证时仍 True),
+`ok` = 完全干净。`seal_gate` 对 write_receipts 改用 chain_ok,
+其它链仍用 ok; 结构性坏链照样拒封, 不因分离而放松。
+**v3 封条** (SEAL_VERSION=3, versions 1/2/3) 新增 5 个 digest
+绑定字段: `evidence_sink_failed` / `sink_failures` /
+`write_receipt_lost` / `write_receipt_head` /
+`write_receipt_chain_ok`; `verify_seal` 复核类型、非负、
+chain_ok=True、失败/计数一致性, 并做**交叉真值**:
+write_receipt_head 必须等于
+ledger_manifest.chains["write_receipts"]["head"] —— 即使重算封条
+digest 单独改 head、不同步 v91 清单 (清单有自己的 digest) 也判红。
+v1/v2 仍可复核/restore, 如实标 `legacy_no_sink_state`; v1 另标
+`legacy_no_manifest`。
+**真重启延续硬 fail-closed**: `restore_gate` 对 v3 且
+evidence_sink_failed 的封条置 `_evidence_sink_failed=True`、
+按 sink_failures 登记 note_sink_failure()、写 recovery 说明,
+返回 `sink_state_restored=True`; 后续 _before 仍走 v94 硬拦,
+`read_file` 真被拦。`resume_from_seal` 锚定条件扩到 (2,3); v92
+单调守卫对 v3 继续生效; 健康 v3 封条 restore 正常放行。
+由 `check_execution_gate` 新增 `v95_sink_state_seal` 真跑组
++ 5 项防回退、`check_agent_novelty` 新增 3 项、10 项新回归测试、
+day1 新增 2 项验证; CI workflow 与权威补丁无需改动。边界: 封条
+digest 仍是**无密钥 sha256**, 能同时重算封条 digest 与 manifest
+digest 的攻击者不在本层防护范围 (不防整包重签, 与 v87 同口径);
+`sink_failures` 复现的是计数而非上次具体失败现场, 新进程仍需
+v86 逐项真实证据才能恢复; chain_ok 只做结构守恒; v3 不自动落盘;
+final workflow 仍受 `workflow` scope 限制待落地。

@@ -79,17 +79,17 @@ def _fresh() -> Any:
 
 class T01_SealV2(unittest.TestCase):
     def test_version_and_report(self):
-        self.assertEqual(SEAL_VERSION, 2)
+        self.assertEqual(SEAL_VERSION, 3)
         r = report()
-        self.assertEqual(r["version"], 2)
-        self.assertEqual(r["versions"], [1, 2])
+        self.assertEqual(r["version"], 3)
+        self.assertEqual(r["versions"], [1, 2, 3])
         self.assertIn("ledger_manifest", r["fields"])
 
     def test_all_registered_chains_sealed(self):
         s = _seal()
         c = verify_seal(s)
         self.assertTrue(c.ok, c.problems)
-        self.assertEqual(c.version, 2)
+        self.assertEqual(c.version, 3)
         self.assertEqual(c.manifest_chains, 7)
         self.assertFalse(c.legacy_no_manifest)
         chains = s["ledger_manifest"]["chains"]
@@ -145,6 +145,10 @@ class T01_SealV2(unittest.TestCase):
         v1 = copy.deepcopy(s)
         v1["version"] = 1
         v1.pop("ledger_manifest")
+        for k in ("evidence_sink_failed", "sink_failures",
+                  "write_receipt_lost", "write_receipt_head",
+                  "write_receipt_chain_ok"):
+            v1.pop(k, None)
         canon = lambda o: json.dumps(  # noqa: E731
             o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         v1["digest"] = hashlib.sha256(canon(
@@ -173,6 +177,10 @@ def _v1_body(s: dict[str, Any]) -> dict[str, Any]:
     v1 = copy.deepcopy(s)
     v1["version"] = 1
     v1.pop("ledger_manifest")
+    for k in ("evidence_sink_failed", "sink_failures",
+              "write_receipt_lost", "write_receipt_head",
+              "write_receipt_chain_ok"):
+        v1.pop(k, None)
     canon = lambda o: json.dumps(  # noqa: E731
         o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     v1["digest"] = hashlib.sha256(canon(
@@ -269,7 +277,7 @@ class T03_FirstEpochAnchor(unittest.TestCase):
         self.assertIsNotNone(audit)
         self.assertFalse(audit["ok"])
         self.assertTrue(audit["rebuilt_empty"])
-        self.assertEqual(r["restored"]["version"], 2)
+        self.assertEqual(r["restored"]["version"], 3)
         self.assertFalse(r["restored"]["legacy_no_manifest"])
         self.assertEqual(r["restored"]["manifest_chains"], 7)
 

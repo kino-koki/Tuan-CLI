@@ -362,7 +362,7 @@ def probe_posture() -> dict[str, Any]:
                and verify_seal(body).ok
                and body["posture"] == "fail_closed"
                and len(body["bleed_events"]) == 4
-               and seal_report()["version"] == 2)
+               and seal_report()["version"] == 3)
     sg2 = ExecutionGate("seal-dst", workspace="")
     restored = restore_gate(body, sg2) if body is not None else {}
     carry_ok = (restored.get("restored") is True
@@ -538,7 +538,7 @@ def probe_posture() -> dict[str, Any]:
     _q = _copy.deepcopy(_s)
     _q["ledger_manifest"]["chains"]["clock"]["count"] = 999
     v91_manifest = (
-        _chk.ok and _chk.version == 2 and _chk.manifest_chains == 7
+        _chk.ok and _chk.version == 3 and _chk.manifest_chains == 7
         and not _vs(_q).ok
         and "instance" not in _s["ledger_manifest"]["chains"]["clock"])
     _cur = {k: {"head": v["head"], "count": v["count"],
@@ -808,6 +808,101 @@ def probe_posture() -> dict[str, Any]:
         and not _g94c._evidence_sink_failed  # noqa: SLF001
         and _ex94c.last_concurrency_audit["ok"])
 
+    # v95: chain_ok/ok 分离 + v3 封条落地制动器状态
+    import copy as _c95
+    import hashlib as _hl95
+    import json as _js95
+    import types as _t95
+    from tuan_cli.core.evidence_write_receipt import (  # noqa: E402
+        WriteReceiptLedger as _WRL95)
+    from tuan_cli.core.session_seal import (  # noqa: E402
+        SEAL_VERSION as _SV95, seal_gate as _sg95,
+        verify_seal as _vs95, report as _sr95)
+
+    _canon95 = lambda o: _js95.dumps(  # noqa: E731
+        o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    _l95 = _WRL95()
+    _s95, _ = _l95.issue("dossier", "effect", expected_len=2)
+    _l95.lose(_s95, "silent_drop", actual_len=1, floor=True)
+    _l95.note_sink_failure("silent_drop")
+    _v95 = _l95.verify()
+    _q95 = _c95.deepcopy(_l95.chain)
+    _q95[0]["component"] = "rogue"
+    _l95b = _WRL95(); _l95b.chain = _q95
+    v95_split = (
+        _SV95 == 3 and _sr95()["versions"] == [1, 2, 3]
+        and "evidence_sink_failed" in _sr95()["fields"]
+        and not _v95["ok"] and _v95["chain_ok"] is True
+        and not _v95["structural_problems"]
+        and {x["rule"] for x in _v95["event_problems"]}
+        == {"lost_write", "silent_drop", "sink_failure_active"}
+        and not _l95b.verify()["chain_ok"])
+
+    class _R95c:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get(self, name: str) -> Any:
+            return _t95.SimpleNamespace(read_only=True)
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    _r95 = _R95c()
+    _msgs95: list[dict[str, Any]] = []
+    _ex95 = ToolExecutor(registry=_r95, messages=_msgs95)
+    _c95b = _t95.SimpleNamespace(session_id="s-v95", workspace="",
+                                 diagnostic=False)
+    _g95 = _ex95._execution_gate_obj(_c95b)  # noqa: SLF001
+    _d95 = _g95.dossier
+    _orig95 = _d95.append
+
+    def _boom95(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("sink write failed")
+        return _orig95(kind, **kw)
+
+    _d95.append = _boom95
+    _ex95.execute_batch([{"id": "t1", "function": {
+        "name": "probe", "arguments": "{}"}}], _c95b)
+    _out95 = _sg95(_g95, created_at=300.0)
+    _seal95 = _out95["seal"]
+    _chk95 = _vs95(_seal95) if _seal95 else None
+    v95_seal = (
+        _out95["ok"] and _chk95 is not None and _chk95.ok
+        and _seal95["version"] == 3
+        and _chk95.evidence_sink_failed
+        and _seal95["sink_failures"] >= 1
+        and _seal95["write_receipt_lost"] >= 1
+        and _chk95.manifest_chains == 7)
+    _bad95 = _c95.deepcopy(_seal95)
+    _bad95["write_receipt_head"] = "deadbeefdeadbeef"
+    _bad95["digest"] = _hl95.sha256(_canon95(
+        {k: v for k, v in _bad95.items() if k != "digest"}
+    ).encode()).hexdigest()
+    v95_cross = (not _vs95(_bad95).ok
+                 and any("head vs manifest" in x
+                         for x in _vs95(_bad95).problems))
+    _fresh95 = ExecutionGate("fresh-v95", workspace="")
+    _rr95 = _fresh95.restore_from_seal(_seal95)
+    _c95c = _t95.SimpleNamespace(session_id="fresh-v95", workspace="",
+                                 diagnostic=False)
+    _dd95 = _fresh95.before_tool("read_file", {}, _c95c)
+    v95_restore = (
+        _rr95["restored"] and _rr95.get("sink_state_restored") is True
+        and _fresh95._evidence_sink_failed  # noqa: SLF001
+        and not _dd95.allowed
+        and "证据写入失败" in _dd95.reason)
+    _h95 = ExecutionGate("healthy-v95", workspace="")
+    _hs95 = _sg95(_h95, created_at=400.0)["seal"]
+    _f95h = ExecutionGate("healthy-fresh", workspace="")
+    _hr95 = _f95h.restore_from_seal(_hs95)
+    v95_healthy = (_hr95["restored"]
+                   and not _hr95.get("sink_state_restored")
+                   and not _f95h._evidence_sink_failed  # noqa: SLF001
+                   and _f95h.before_tool("probe", {}, _c95c).allowed)
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -848,6 +943,9 @@ def probe_posture() -> dict[str, Any]:
         "v94_floor_and_sink_counter": v94_floor,
         "v94_silent_drop_hard_fail_closed": v94_silent_drop,
         "v94_concurrent_floor_stable": v94_concurrent,
+        "v95_chain_ok_split": v95_split,
+        "v95_v3_seal_and_cross_truth": v95_seal and v95_cross,
+        "v95_restore_brake_and_healthy": v95_restore and v95_healthy,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

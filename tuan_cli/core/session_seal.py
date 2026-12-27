@@ -56,14 +56,22 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any
 
-SEAL_VERSION = 2
-_VERSIONS = (1, 2)
+SEAL_VERSION = 3
+_VERSIONS = (1, 2, 3)
 _POSTURES = ("normal", "degraded", "fail_closed")
 _FIELDS = ("version", "created_at", "session_id", "posture", "score",
            "bleed_events", "posture_chain_head", "dossier_head",
            "dossier_count", "receipt_chain_head", "receipt_count",
            "recovery_sources", "attestation_digest")
 _FIELDS_V2 = _FIELDS + ("ledger_manifest",)
+# v95: 制动器证据标志落地。v94 的 _evidence_sink_failed /
+# sink_failures 是**进程内**标志, v2 封条一个字段都没有; 而 v94
+# 又让 write_receipts.verify()["ok"] 在含 lost 凭证时判红,
+# seal_gate 因此拒绝封存失败会话 —— 失败状态既封不进封条, 重启后
+# 又无声清零。v3 把"结构自洽但含显式漏写"的链如实封存。
+_FIELDS_V3 = _FIELDS_V2 + ("evidence_sink_failed", "sink_failures",
+                           "write_receipt_lost", "write_receipt_head",
+                           "write_receipt_chain_ok")
 
 
 def _canon(obj: Any) -> str:
@@ -90,6 +98,8 @@ class SealCheck:
     version: int = 0
     manifest_chains: int = 0
     legacy_no_manifest: bool = False
+    evidence_sink_failed: bool = False
+    legacy_no_sink_state: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"ok": self.ok, "problems": list(self.problems),
@@ -97,7 +107,9 @@ class SealCheck:
                 "digest": self.digest, "version": self.version,
                 "manifest_chains": self.manifest_chains,
                 "legacy_no_manifest": self.legacy_no_manifest,
-                "note": "v1 封条不含新账本清单; 不假装完整"}
+                "evidence_sink_failed": self.evidence_sink_failed,
+                "legacy_no_sink_state": self.legacy_no_sink_state,
+                "note": "v1 不含新账本清单; v1/v2 不含 sink 状态, 均不假装完整"}
 
 
 def manifest_from_gate(gate: Any) -> dict[str, Any]:
@@ -202,7 +214,12 @@ def seal_gate(gate: Any, *, path: str | None = None,
     adj = getattr(gate, "adjudication", None)
     chains["adjudication"] = (adj.verify().to_dict()
                               if adj is not None else {"ok": True})
-    broken = [k for k, v in chains.items() if not v.get("ok")]
+    # v95: write_receipts 的 "ok" 混合了结构自洽与"没有漏写";
+    # 含显式 lost 凭证的链是**如实**记录失败的好链, 应允许封存并把
+    # 失败状态一起落地, 而不是拒绝封存导致重启后无声清零。
+    broken = [k for k, v in chains.items()
+              if not (v.get("chain_ok") if k == "write_receipts"
+                      else v.get("ok"))]
     if broken:
         return {"ok": False, "reason": "chain not verifiable: "
                 + ",".join(broken), "seal": None}
@@ -231,6 +248,16 @@ def seal_gate(gate: Any, *, path: str | None = None,
                                if att is not None else ""),
         "ledger_manifest": manifest,
     }
+    # v95: 把进程内制动器标志压进封条, 供新进程延续而非清零
+    wr = chains["write_receipts"]
+    body.update({
+        "evidence_sink_failed": bool(
+            getattr(gate, "_evidence_sink_failed", False)),
+        "sink_failures": int(wr.get("sink_failures", 0)),
+        "write_receipt_lost": int(wr.get("lost", 0)),
+        "write_receipt_head": str(wr.get("head", "")),
+        "write_receipt_chain_ok": bool(wr.get("chain_ok", True)),
+    })
     body["digest"] = _sha(body)
     out: dict[str, Any] = {"ok": True, "seal": body}
     if path:
@@ -262,7 +289,8 @@ def verify_seal(data: Any) -> SealCheck:
     if data.get("version") not in _VERSIONS:
         problems.append("version mismatch")
     version = int(data.get("version", 0))
-    allowed = set(_FIELDS_V2 if version == 2 else _FIELDS)
+    allowed = set(_FIELDS_V3 if version == 3
+                  else (_FIELDS_V2 if version == 2 else _FIELDS))
     if not isinstance(data.get("created_at"), (int, float)):
         problems.append("created_at missing or not numeric")
     if str(data.get("posture", "")) not in _POSTURES:
@@ -292,7 +320,43 @@ def verify_seal(data: Any) -> SealCheck:
         problems.append("recovery_sources missing")
     manifest_chains = 0
     legacy = version == 1
-    if version == 2:
+    legacy_sink = version in (1, 2)
+    sink_failed = False
+    if version == 3:
+        sf = data.get("evidence_sink_failed")
+        ns = data.get("sink_failures")
+        lost = data.get("write_receipt_lost")
+        head = data.get("write_receipt_head")
+        cok = data.get("write_receipt_chain_ok")
+        if not isinstance(sf, bool):
+            problems.append("evidence_sink_failed missing or not bool")
+        if not isinstance(ns, int) or isinstance(ns, bool) or ns < 0:
+            problems.append("bad sink_failures")
+        if not isinstance(lost, int) or isinstance(lost, bool) or lost < 0:
+            problems.append("bad write_receipt_lost")
+        if not isinstance(head, str) or (head and not _hex(head, 16)):
+            problems.append("bad write_receipt_head")
+        if not isinstance(cok, bool) or not cok:
+            problems.append("write_receipt_chain_ok must be true")
+        # 一致性: 声称失败却没有任何失败凭证, 或反过来
+        if isinstance(sf, bool) and sf and (
+                not isinstance(ns, int) or ns < 1
+                or not isinstance(lost, int) or lost < 1):
+            problems.append("sink state inconsistent: failed but no losses")
+        if isinstance(sf, bool) and not sf and (
+                isinstance(lost, int) and lost > 0):
+            problems.append("sink state inconsistent: losses but not failed")
+        # 交叉真值: v91 manifest 也封了 write_receipts 的 head, 与 v3
+        # 单独字段必须一致。单独重算封条 digest 改 head 而不动清单时
+        # 能被离线复核发现 (清单有自己的 digest)。
+        man = data.get("ledger_manifest")
+        if isinstance(man, dict) and isinstance(man.get("chains"), dict):
+            row = man["chains"].get("write_receipts")
+            if isinstance(row, dict) and isinstance(head, str) \
+                    and str(row.get("head", "")) != head:
+                problems.append("sink state inconsistent: head vs manifest")
+        sink_failed = sf is True
+    if version in (2, 3):
         man = data.get("ledger_manifest")
         if not isinstance(man, dict):
             problems.append("ledger_manifest missing")
@@ -321,7 +385,8 @@ def verify_seal(data: Any) -> SealCheck:
                      str(data.get("posture", "")),
                      len(ev) if isinstance(ev, list) else 0,
                      str(data.get("digest", ""))[:16],
-                     version, manifest_chains, legacy)
+                     version, manifest_chains, legacy,
+                     sink_failed, legacy_sink)
 
 
 def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
@@ -350,9 +415,9 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
         "granted": False, "replay": False,
         "receipt": str(data["attestation_digest"]),
         "sources": {"seal": "session_seal.restore_gate"}})
-    # v2: 封条清单与新进程当前账本对账 (如实, 不假装新账本也延续了)
+    # v2/v3: 封条清单与新进程当前账本对账 (如实, 不假装新账本也延续了)
     audit = None
-    if check.version == 2:
+    if check.version in (2, 3):
         reg = getattr(gate, "ledgers", None)
         cur = (reg.snapshot() if reg is not None
                and hasattr(reg, "snapshot") else {})
@@ -364,21 +429,46 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
                 for x in audit["problems"]):
             gate.observe_bleed("seal_corrupt",
                                detail="manifest ledger missing in new session")
+    # v95: 延续证据 sink 失败标志 —— 不是"重启即清零"。
+    # v94 的硬 fail-closed 靠进程内 _evidence_sink_failed; v2 封条
+    # 一个字段都没有, 新进程 restore 后照常放行工具, 失败历史被
+    # 无声清零。v3 把标志与计数一起落地, 这里原样复现并登记计数,
+    # 后续 _before 仍会硬拦 dispatch。v1/v2 如实标 legacy_no_sink_state。
+    sink_restored = False
+    if check.version == 3 and check.evidence_sink_failed:
+        gate._evidence_sink_failed = True  # noqa: SLF001
+        wr = getattr(gate, "write_receipts", None)
+        if wr is not None:
+            for _ in range(max(0, int(data.get("sink_failures", 1)))):
+                wr.note_sink_failure("seal_restore")
+        gate.dossier.append("recovery", payload={
+            "reviewer": "session_seal", "posture": p._posture,  # noqa: SLF001
+            "granted": False, "replay": False,
+            "receipt": str(data["digest"])[:16],
+            "sources": {"seal": "session_seal.sink_state_restored"}})
+        sink_restored = True
+    note = ("延续上次终态; 恢复仍需 v86 逐项真实证据"
+            if audit is None else
+            "姿态延续; 新账本如实标 rebuilt_empty, 不假装延续")
+    if sink_restored:
+        note += "; v95 证据 sink 失败状态已延续, 制动器保持 fail-closed"
+    elif check.legacy_no_sink_state:
+        note += "; v1/v2 封条不含 sink 状态, 不假装延续"
     return {"restored": True, "ok": True, "posture": p._posture,
             "events": len(events), "digest": check.digest,
             "sources": list(data["recovery_sources"]),
             "version": check.version,
             "legacy_no_manifest": check.legacy_no_manifest,
+            "legacy_no_sink_state": check.legacy_no_sink_state,
             "manifest_chains": check.manifest_chains,
             "manifest_audit": audit,
-            "note": ("延续上次终态; 恢复仍需 v86 逐项真实证据"
-                     if audit is None else
-                     "姿态延续; 新账本如实标 rebuilt_empty, 不假装延续")}
+            "sink_state_restored": sink_restored,
+            "note": note}
 
 
 def report() -> dict[str, Any]:
     return {"name": "session_seal", "version": SEAL_VERSION,
             "versions": list(_VERSIONS),
-            "fields": list(_FIELDS_V2),
+            "fields": list(_FIELDS_V3),
             "note": "v2 ledger_manifest 封存全部已注册账本; "
                     "v1 如实标 legacy_no_manifest; 损坏封条不放行"}
