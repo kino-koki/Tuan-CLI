@@ -44,7 +44,7 @@ from .capability_lease import LeaseAuthority, LeaseScope
 from .decision_dossier import DecisionDossier, verify_dossier
 from .delegation_chain import DelegationLedger, verify_chain
 from .posture_budget import PostureBudget
-from .receipt_ledger import ReceiptLedger
+from .receipt_ledger import ReceiptLedger, window_nonce
 from .recovery_probe import RecoveryProbe
 from .clock_guard import ClockGuard
 from .argument_binding import ArgumentBinder, canonical_args
@@ -148,6 +148,11 @@ class ExecutionGate:
         # v98: fail-closed 的合规出口 (不进 manifest/封条, 跨进程重签)
         from .sink_clearance import SinkClearance
         self.sink_clearance = SinkClearance(self)
+        # 第十八轮: v99 clearance 的恢复审批豁免只在**签发时的姿态恢复
+        # 窗口**有效, 不得变成任意后续失血窗口的永久授权。
+        self._clearance_recovery_window = ""
+        # 已消费豁免的恢复窗口 (独立一次性标记, 不占 RA 审批消费账本)
+        self._clearance_waiver_consumed = ""
         # v100: 恢复审批决策锚 (fail_closed -> normal 的整窗姿态恢复)
         from .recovery_authority import RecoveryApprovalLedger
         self.recovery_approvals = RecoveryApprovalLedger()
@@ -320,16 +325,39 @@ class ExecutionGate:
                                   reviewer: str) -> dict[str, Any]:
         """v100: PostureBudget.recover 的审批锚回调 (注入, 不反向依赖)。
 
-        豁免: 当前窗口已有 v99 有效 clearance 凭证时视为等效审批 ——
+        豁免: 签发 v99 clearance 时的**同一姿态恢复窗口**视为等效审批 ——
         SC07 已经要求过真实审批决策 + delegation 授权 + 真跑写入探针,
         不该再逼用户签第二次 (否则 v98/v99 的合规出口会被重新锁死)。
+
+        第十八轮收紧: clearance 的 nonce 是 sink 失败固有量, 而本回调的
+        nonce 是 posture 失血窗口, 两套真源本不相干。旧实现只查
+        ``sc.current()["valid"]`` 就无条件、无限次豁免, 于是旧窗口凭证
+        可豁免后续任意新失血窗口的整窗恢复, 且完全不走 RA05 一次性
+        消费 (reviewer 仍是任意字符串)。现在豁免必须同时满足:
+        (1) clearance 仍有效; (2) 恢复窗口与签发时记录的窗口一致;
+        (3) 该窗口的豁免未被消费过 (独立一次性标记, 不占 RA 审批账本,
+        保持 v100 官方契约「豁免不逼签第二次、不额外消费审批凭证」)。
+        诚实边界同上游: 不防能同时改全部账本与窗口属性的持写权限者。
         """
         sc = getattr(self, "sink_clearance", None)
-        if sc is not None and bool(sc.current().get("valid", False)):
-            return {"ok": True, "waived": "v99_clearance",
-                    "approval_digest": str(
-                        sc.current().get("digest", "")),
-                    "note": "v99 clearance 审批已成立, 等效恢复审批"}
+        cur = sc.current() if sc is not None else {}
+        bound_window = (bool(cur.get("valid"))
+                        and bool(getattr(self, "_clearance_recovery_window", ""))
+                        and str(nonce) == str(self._clearance_recovery_window))
+        if bound_window:
+            digest = str(cur.get("digest", ""))[:16]
+            consumed_before = str(
+                getattr(self, "_clearance_waiver_consumed", ""))
+            if consumed_before != str(nonce):
+                self._clearance_waiver_consumed = str(nonce)
+                return {"ok": True, "waived": "v99_clearance",
+                        "consumed": True, "approval_digest": digest,
+                        "note": "v99 clearance 审批已成立, 等效恢复审批 "
+                                "(绑定签发时恢复窗口 + 一次性消费)"}
+            return {"ok": False, "consumed": False,
+                    "approval_digest": digest,
+                    "problems": ["v99 clearance waiver replay"],
+                    "note": "同一恢复窗口的豁免凭证已消费过"}
         from .recovery_authority import verify_binding
         b = verify_binding(self, approval, nonce=nonce,
                            reviewer=str(reviewer or ""))
@@ -473,6 +501,11 @@ class ExecutionGate:
                     "note": "解除凭证未签发; 标志保持置位"}
         cl = res["clearance"]
         self._evidence_sink_failed = False
+        # 第十八轮: 把"免二次签发"的豁免钉在解除那一刻的姿态恢复窗口上。
+        # 两套 nonce 真源 (sink 失败固有量 / posture 失血事件) 此前没有任何
+        # 交叉绑定, 一次合法 clearance 可无限豁免后续任意新失血窗口的整窗
+        # 姿态恢复, 且完全绕过 RA05 一次性消费 (实测复现)。
+        self._clearance_recovery_window = window_nonce(self.posture.events())
         self.sink_window.clear("dossier")
         self._receipted_append("recovery", payload={
             "reviewer": str(cl["reviewer"]), "posture": self.posture.posture,

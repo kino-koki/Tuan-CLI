@@ -164,14 +164,27 @@ def _recovery_authority_snapshot(gate: Any) -> dict[str, Any]:
         v: dict[str, Any] = (ra.verify() if ra is not None
                              else {"ok": False})
         sc = getattr(gate, "sink_clearance", None)
-        waived = bool(sc is not None and sc.current().get("valid"))
-        digest = str(cur.get("digest", ""))
+        # 第十八轮: 旧 `waived` 只看 clearance 有效就无条件放行 RF16,
+        # 与运行时 `_recovery_authority_check` 的收紧不同源 —— 旧窗口
+        # clearance 可掩盖后续新失血窗口的无审批恢复。现在 v99 豁免用
+        # 与签发侧同源的三项真值: 恢复窗口绑定 + 独立一次性消费标记 +
+        # 真实 recovery 事件的 clearance digest 绑定; 不再有"有效
+        # clearance 即洗白"的旁路。RA 审批路径仍走 cur/event_bound。
+        sc_cur = sc.current() if sc is not None else {}
+        clr_digest = str(sc_cur.get("digest", ""))[:16]
+        win = str(getattr(gate, "_clearance_recovery_window", ""))
+        used = str(getattr(gate, "_clearance_waiver_consumed", ""))
         evs = [x for x in recs
                if str(x.get("kind", "")) == "recovery"]
+        last_detail = str(evs[-1].get("detail", "")) if evs else ""
+        waived = (bool(sc_cur.get("valid")) and bool(win)
+                  and used == win and bool(clr_digest)
+                  and ("recovery_authority=%s" % clr_digest) in last_detail)
+        digest = str(cur.get("digest", ""))
         event_bound = (bool(evs) and bool(digest)
                        and ("recovery_authority=%s" % digest[:16])
-                       in str(evs[-1].get("detail", "")))
-        valid = (bool(cur.get("valid")) and event_bound) or waived
+                       in last_detail)
+        valid = bool(bool(cur.get("valid")) and event_bound) or waived
         return {"present": ra is not None,
                 "required": bool(required), "valid": valid,
                 "chain_ok": bool(v.get("ok")),
