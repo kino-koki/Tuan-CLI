@@ -305,8 +305,61 @@ class ExecutionGate:
             "sources": dict(a.sources or {}) if a is not None else {}})
         return p
 
+    def authorize_clearance(self, *, reviewer: str = "",
+                            reason: str = "",
+                            grant: str = "") -> dict[str, Any]:
+        """v99: 解除 fail-closed 的**审批决策**入口, 写进 dossier 决策链。
+
+        v98 的 SC01 只要求 reviewer 非空, 而 reviewer 是任意字符串:
+        没有任何 capability、没有审批动作、没有授权来源, 凭证链与
+        RF14 仍全绿; 抹掉 dossier 回执后凭证依旧有效 (实测复现)。
+        本方法要求一个**真实 delegation grant** (链复核 + 显式
+        ``sink_clearance`` capability), 然后把批准动作写成一条
+        ``decision`` 记录并绑定当前失败窗口 nonce, 返回审批凭证供
+        ``clear_sink_failure(approval=...)`` 使用。
+
+        诚实边界: 不防能调 ``delegation_root(("sink_clearance",))``
+        的持写权限者; 落地的是"审批动作必须是链内可复核、与凭证
+        绑定的真实决策"。
+        """
+        from .clearance_authority import (CAPABILITY, approval_digest,
+                                          approval_payload)
+        from .delegation_chain import verify_chain
+        rid = str(reviewer or "").strip()
+        if not rid:
+            return {"ok": False, "note": "审批须有具名 reviewer"}
+        chain = self.delegation.chain_to(str(grant or ""))
+        v = verify_chain(chain) if chain else {"ok": False}
+        if not chain or not v.get("ok"):
+            return {"ok": False, "note": "grant 不在有效 delegation 链上"}
+        caps = set(str(x) for x in getattr(
+            chain[-1], "capabilities", ()))
+        if CAPABILITY not in caps:
+            return {"ok": False,
+                    "note": "grant 未声明 %s capability" % CAPABILITY}
+        nonce = self.sink_clearance.window_nonce()
+        payload = approval_payload(reviewer=rid, reason=reason,
+                                   nonce=nonce, grant=str(grant))
+        ok = self._receipted_append("decision", payload=payload)
+        if not ok:
+            return {"ok": False, "note": "审批决策写入失败 (凭证链不完整)"}
+        recs = [x for x in self.dossier.records()
+                if str(getattr(x, "kind", "")) == "decision"
+                and dict(getattr(x, "payload", {})).get("approval")
+                and approval_digest(dict(getattr(x, "payload", {})))
+                == approval_digest(payload)]
+        if not recs:
+            return {"ok": False, "note": "审批决策未落地"}
+        rec = recs[-1]
+        return {"ok": True, "digest": approval_digest(payload),
+                "seq": int(getattr(rec, "seq", 0)),
+                "nonce": nonce, "grant": str(grant),
+                "reviewer": rid,
+                "note": "审批决策已写入 dossier 并绑定当前失败窗口"}
+
     def clear_sink_failure(self, *, reviewer: str = "",
-                           reason: str = "") -> dict[str, Any]:
+                           reason: str = "",
+                           approval: dict | None = None) -> dict[str, Any]:
         """v98: 解除 v94 硬 fail-closed 的**唯一**合规入口。
 
         v94 置位 ``_evidence_sink_failed`` 后全仓无清除路径; v95 v3
@@ -326,7 +379,8 @@ class ExecutionGate:
         granted —— 恢复链至此闭环。跨进程必须重新签发。
         """
         res = self.sink_clearance.issue(reviewer=reviewer,
-                                       reason=reason)
+                                       reason=reason,
+                                       approval=approval)
         if not res.get("ok"):
             return {"ok": False, "cleared": False,
                     "clearance": None, "evaluation": res["evaluation"],
@@ -340,6 +394,8 @@ class ExecutionGate:
             "receipt": str(cl["digest"]),
             "sources": {"seal": "sink_clearance.issue",
                         "nonce": str(cl["nonce"]),
+                        "approval_digest": str(cl["approval_digest"]),
+                        "grant": str(cl["grant"]),
                         "probe_rounds": 3}})
         return {"ok": True, "cleared": True,
                 "clearance": dict(cl),

@@ -67,7 +67,7 @@ def _v2(seal: dict[str, Any]) -> dict[str, Any]:
 
 class T01_Unit(unittest.TestCase):
     def test_report_and_weight(self):
-        self.assertEqual(len(report()["invariants"]), 14)
+        self.assertEqual(len(report()["invariants"]), 15)
         self.assertEqual(report()["versions"], [3])
         self.assertIn("restore_fidelity_gap", BLEED_WEIGHTS)
 
@@ -121,7 +121,7 @@ class T02_MainChain(unittest.TestCase):
         self.assertGreaterEqual(v["issued"], 1)  # restore 写入有凭证
         self.assertTrue(v["chain_ok"])
         self.assertTrue(f["ok"])
-        self.assertEqual((f["pass"], f["fail"], f["skipped"]), (14, 0, 0))
+        self.assertEqual((f["pass"], f["fail"], f["skipped"]), (14, 0, 1))
         rows = g.write_receipts.restored_losses()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["old_head"],
@@ -196,7 +196,7 @@ class T02_MainChain(unittest.TestCase):
         g.restore_from_seal(seal)
         f = assess(_v2(seal), snapshot_gate(g))
         self.assertTrue(f["ok"])
-        self.assertEqual(f["skipped"], 13)
+        self.assertEqual(f["skipped"], 14)
         self.assertEqual(f["pass"], 1)
         self.assertIn("legacy_no_sink_state",
                       str(f["results"][1]["detail"]))

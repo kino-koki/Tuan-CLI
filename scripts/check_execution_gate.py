@@ -139,6 +139,17 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/recovery_receipt.py"),
         "v98_fidelity": "RF14" in _read(
             "tuan_cli/core/restore_fidelity.py"),
+        "v99_module": (ROOT / "tuan_cli/core/clearance_authority.py").is_file(),
+        "v99_tests": (ROOT / "tests/test_core_v99_clearance_authority.py").is_file(),
+        "v99_docs": "审批决策锚" in _read("docs/execution-gate.md"),
+        "v99_changelog": "v99" in _read("CHANGELOG.md"),
+        "v99_day1": "审批决策锚" in _read("scripts/day1_verify.py"),
+        "v99_gate": "authorize_clearance" in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v99_fidelity": "RF15" in _read(
+            "tuan_cli/core/restore_fidelity.py"),
+        "v99_clearance": "SC07" in _read(
+            "tuan_cli/core/sink_clearance.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -1887,7 +1898,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         g.after_tool("probe", "OK")
         return g, seal_gate(g, created_at=100.0)["seal"]
 
-    wired = (len(rf_report()["invariants"]) == 14
+    wired = (len(rf_report()["invariants"]) == 15
              and "restore_fidelity_gap" in BLEED_WEIGHTS)
     gA, seal = failing_session()
     # 干净闭环: 真"重启"
@@ -1904,7 +1915,8 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         and v["issued"] >= 1  # restore 写入本身有凭证 (v96 修的绕过点)
         and bool(v["chain_ok"])
         and bool(f["ok"]) and f["pass"] == 14 and f["fail"] == 0
-        and f["skipped"] == 0
+        # v99: 本窗口没有解除凭证 -> RF15 如实 skipped
+        and f["skipped"] == 1
         and len(gB.write_receipts.restored_losses()) == 1
         and gB.write_receipts.restored_losses()[0]["old_head"]
         == seal["write_receipt_head"]
@@ -1979,7 +1991,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
     legacy["digest"] = _seal_sha({k2: v for k2, v in legacy.items()
                                   if k2 != "digest"})
     fL = assess(legacy, snapshot_gate(gB))
-    legacy_ok = (fL["ok"] and fL["skipped"] == 13
+    legacy_ok = (fL["ok"] and fL["skipped"] == 14
                  and fL["pass"] == 1
                  and "legacy_no_sink_state" in
                  str(fL["results"][1]["detail"]))
@@ -2049,7 +2061,7 @@ def probe_v97_fidelity_guard() -> dict[str, Any]:
         return types.SimpleNamespace(session_id=sid, workspace="",
                                     diagnostic=False)
 
-    wired = len(rf_report()["invariants"]) == 14
+    wired = len(rf_report()["invariants"]) == 15
     hs = healthy_seal()
     fs = failing_session()
 
@@ -2061,10 +2073,10 @@ def probe_v97_fidelity_guard() -> dict[str, Any]:
                   and g0._fidelity_seal is not None  # noqa: SLF001
                   and bool(r0["fidelity"]["ok"])
                   # 健康 v3: 无漏写 (RF04/RF05 skipped)、无
-                  # brake_probe (RF10 skipped) -> 11 pass / 3 skipped,
+                  # brake_probe/RF15 (no clearance) -> 11 pass / 4 skipped,
                   # 其余 10 项不含任何 fail, 不误伤正常会话
                   and r0["fidelity"]["pass"] == 11
-                  and r0["fidelity"]["skipped"] == 3
+                  and r0["fidelity"]["skipped"] == 4
                   and r0["fidelity"]["fail"] == 0
                   and benign0.allowed and benign0.reason == "gate allow")
 
@@ -2181,7 +2193,12 @@ def probe_v98_sink_clearance() -> dict[str, Any]:
         g.restore_from_seal(seal)
         return g
 
-    wired = (len(sc_mod.report()["invariants"]) == 6
+    def approve(g: Any, reviewer: str = "ops") -> dict[str, Any]:
+        """v99: 合法审批决策 + delegation 授权 (负例也用合法审批)。"""
+        grant = g.delegation_root(("sink_clearance",))
+        return g.authorize_clearance(reviewer=reviewer, grant=grant)
+
+    wired = (len(sc_mod.report()["invariants"]) == 7
              and EVIDENCE_RULES.get("evidence_sink_failure")
              == ("sink_clearance_ok", True)
              and "sink_clearance_ok" in AUTOMATED_FIELDS)
@@ -2197,8 +2214,9 @@ def probe_v98_sink_clearance() -> dict[str, Any]:
 
     # B: 合规出口闭环
     g1 = restarted(s, "s-y1")
+    ap1 = approve(g1)
     cl = g1.clear_sink_failure(reviewer="ops",
-                               reason="审计写入恢复")
+                               reason="审计写入恢复", approval=ap1)
     ev = cl["evaluation"]
     p = g1.recover(reason="已修好", reviewer="ops")
     a = g1.posture.last_attestation
@@ -2206,7 +2224,7 @@ def probe_v98_sink_clearance() -> dict[str, Any]:
              for x in ("read_file", "git_status", "doctor")]
     clean_ok = (
         bool(cl["ok"]) and bool(cl["cleared"])
-        and ev["pass"] == 6 and ev["fail"] == 0
+        and ev["pass"] == 7 and ev["fail"] == 0
         and cl["fidelity_guard"] == "active"
         and p == "normal" and bool(a.granted)
         and a.sources.get("sink_clearance_ok") == "sink_clearance.current"
@@ -2218,26 +2236,31 @@ def probe_v98_sink_clearance() -> dict[str, Any]:
 
     # 负例 1: 空 reviewer 拒签, 标志不动
     g2 = restarted(s, "s-y2")
-    r2 = g2.clear_sink_failure(reviewer="", reason="x")
+    ap2 = approve(g2)
+    r2 = g2.clear_sink_failure(reviewer="", reason="x",
+                               approval=ap2)
     no_reviewer = (not r2["ok"] and bool(r2["evaluation"]["failed_ids"])
                    and bool(g2._evidence_sink_failed))  # noqa: SLF001
 
     # 负例 2: 写入通道探针失败 (sink 仍坏) -> 拒签
     g3 = restarted(s, "s-y3")
+    ap3 = approve(g3)  # 审批必须在探针注入之前 (真实写入通道可用)
     d3 = g3.dossier; o3 = d3.append
 
     def boom3(kind: str, **kw: Any) -> Any:
         raise RuntimeError("still down")
 
     d3.append = boom3
-    r3 = g3.clear_sink_failure(reviewer="ops", reason="x")
+    r3 = g3.clear_sink_failure(reviewer="ops", reason="x",
+                               approval=ap3)
     probe_failed = (not r3["ok"]
                     and "SC03" in r3["evaluation"]["failed_ids"]
                     and bool(g3._evidence_sink_failed))  # noqa: SLF001
     d3.append = o3
 
     # 负例 3: 同一窗口重复签发拒 (防重放)
-    r4 = g1.clear_sink_failure(reviewer="ops", reason="again")
+    r4 = g1.clear_sink_failure(reviewer="ops", reason="again",
+                               approval=ap1)
     replay = (not r4["ok"] and g1.sink_clearance.stats["replays"] >= 1
               and g1.sink_clearance.verify()["entries"] == 1)
 
@@ -2252,7 +2275,9 @@ def probe_v98_sink_clearance() -> dict[str, Any]:
 
     # 负例 5: 篡改凭证链 -> RF14/RF02 判红, 持续守卫拦 benign
     g6 = restarted(s, "s-y6")
-    g6.clear_sink_failure(reviewer="ops", reason="x")
+    ap6 = approve(g6)
+    g6.clear_sink_failure(reviewer="ops", reason="x",
+                          approval=ap6)
     g6.sink_clearance.chain[-1]["reviewer"] = ""
     d6 = [g6.before_tool(x, "{}", ctx("s-y6"))
           for x in ("read_file", "git_status")]
@@ -2286,6 +2311,175 @@ def probe_v98_sink_clearance() -> dict[str, Any]:
                        no_inherit, claim))}
 
 
+def probe_v99_clearance_authority() -> dict[str, Any]:
+    """v99: 解除审批决策锚; 真跑 A/B + 变异。
+
+    真实缺口 (实测复现): v98 的 SC01 只要求 ``reviewer`` 非空,
+    而 reviewer 是任意字符串 —— 没有 capability、没有审批动作、
+    没有授权来源; 传 ``reviewer="anyone_who_can_call_python"`` 就能
+    解除 fail-closed, 凭证链 / RF14 / v97 守卫 / v86 attest 全绿。
+    抹掉 dossier 里凭证对应的回执后 ``current()["valid"]`` 仍为
+    True、保真对账仍全绿、benign 照常放行 —— **解除是唯一没有
+    决策锚的高特权动作**。
+    """
+    import types
+    from tuan_cli.core.clearance_authority import (CAPABILITY, report as ca_report,
+                                                   verify_binding)
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.restore_fidelity import assess, snapshot_gate
+    from tuan_cli.core.session_seal import seal_gate
+
+    def ctx(sid: str) -> Any:
+        return types.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    def failing_seal() -> dict[str, Any]:
+        g = ExecutionGate("s-A", workspace="")
+        d = g.dossier; orig = d.append
+
+        def boom(kind: str, **kw: Any) -> Any:
+            if kind == "effect":
+                raise RuntimeError("audit sink down")
+            return orig(kind, **kw)
+
+        d.append = boom
+        g.before_tool("probe", "{}", ctx("s-A"))
+        g.after_tool("probe", "OK")
+        return seal_gate(g, created_at=100.0)["seal"]
+
+    def restarted(seal: dict[str, Any], tag: str) -> Any:
+        g = ExecutionGate(tag, workspace="")
+        g.restore_from_seal(seal)
+        return g
+
+    def approve(g: Any, reviewer: str = "ops",
+                caps: tuple[str, ...] = (CAPABILITY,)) -> dict[str, Any]:
+        grant = g.delegation_root(caps)
+        return g.authorize_clearance(reviewer=reviewer, grant=grant)
+
+    wired = len(ca_report()["invariants"]) == 5
+    s = failing_seal()
+
+    # A: 旧缺口不再成立 —— 任意字符串 reviewer 无审批则拒签
+    g0 = restarted(s, "s-z0")
+    r0 = g0.clear_sink_failure(
+        reviewer="anyone_who_can_call_python")
+    no_approval = (not r0["ok"]
+                   and "SC07" in r0["evaluation"]["failed_ids"]
+                   and bool(g0._evidence_sink_failed))  # noqa: SLF001
+
+    # B: 合法审批闭环 (AP01-AP05 全绿)
+    g1 = restarted(s, "s-z1")
+    ap1 = approve(g1)
+    cl = g1.clear_sink_failure(reviewer="ops", reason="审计恢复",
+                               approval=ap1)
+    ev = cl["evaluation"]
+    b1 = verify_binding(g1, g1.sink_clearance.chain[-1],
+                        window_nonce=g1.sink_clearance.window_nonce())
+    f1 = assess(s, snapshot_gate(g1), brake_probe=True)
+    p = g1.recover(reason="已修好", reviewer="ops")
+    tools = [g1.before_tool(x, "{}", ctx("s-z1"))
+             for x in ("read_file", "git_status", "doctor")]
+    clean_ok = (
+        bool(ap1["ok"]) and bool(cl["ok"]) and bool(cl["cleared"])
+        and ev["pass"] == 7 and ev["fail"] == 0
+        and bool(b1["ok"]) and all(b1["checks"].values())
+        and g1.sink_clearance.verify()["ok"]
+        and g1.sink_clearance.current()["valid"]
+        and "RF15" not in f1["failed_ids"] and bool(f1["ok"])
+        and p == "normal" and bool(g1.posture.last_attestation.granted)
+        and all(x.allowed and x.reason == "gate allow" for x in tools)
+        and cl["fidelity_guard"] == "active")
+
+    # 负例 1: grant 没有 sink_clearance capability
+    g2 = restarted(s, "s-z2")
+    bad_ap = approve(g2, caps=("read_only",))
+    cap_red = (not bad_ap["ok"]
+               and not g2.clear_sink_failure(
+                   reviewer="ops", approval=bad_ap)["ok"])
+
+    # 负例 2: 空 reviewer 审批 / 伪造 grant
+    g3 = restarted(s, "s-z3")
+    no_rev = not g3.authorize_clearance(
+        reviewer="", grant=g3.delegation_root((CAPABILITY,)))["ok"]
+    fake = not g3.authorize_clearance(
+        reviewer="ops", grant="0" * 64)["ok"]
+    approval_input_red = no_rev and fake
+
+    # 负例 3: 删除审批决策 -> AP01 红 + 凭证失效 + 守卫拦 benign
+    #         (v98 实测: 删回执后凭证仍有效、benign 照常放行)
+    g4 = restarted(s, "s-z4")
+    ap4 = approve(g4)
+    g4.clear_sink_failure(reviewer="ops", approval=ap4)
+    g4.dossier._records = [  # noqa: SLF001
+        x for x in g4.dossier._records  # noqa: SLF001
+        if not dict(getattr(x, "payload", {})).get("approval")]
+    b4 = verify_binding(g4, g4.sink_clearance.chain[-1],
+                        window_nonce=g4.sink_clearance.window_nonce())
+    d4 = [g4.before_tool(x, "{}", ctx("s-z4"))
+          for x in ("read_file", "git_status")]
+    ids4 = set(g4._fidelity_last.get("failed_ids", []))  # noqa: SLF001
+    decision_deleted_red = (
+        not b4["ok"] and not b4["checks"]["AP01"]
+        and not g4.sink_clearance.verify()["ok"]
+        and not g4.sink_clearance.current()["valid"]
+        and all(not x.allowed for x in d4)
+        and ("RF15" in ids4 or "RF14" in ids4 or "RF02" in ids4))
+
+    # 负例 4: 审批决策载荷被改 -> AP02 红
+    g5 = restarted(s, "s-z5")
+    ap5 = approve(g5)
+    g5.clear_sink_failure(reviewer="ops", approval=ap5)
+    for r in g5.dossier._records:  # noqa: SLF001
+        if dict(getattr(r, "payload", {})).get("approval"):
+            r.payload["reviewer"] = "attacker"
+    b5 = verify_binding(g5, g5.sink_clearance.chain[-1],
+                        window_nonce=g5.sink_clearance.window_nonce())
+    payload_red = (not b5["ok"] and not b5["checks"]["AP02"]
+                   and not g5.sink_clearance.verify()["ok"])
+
+    # 负例 5: 凭证里的 approval_digest / grant 被改 -> 绑定判红
+    g6 = restarted(s, "s-z6")
+    ap6 = approve(g6)
+    g6.clear_sink_failure(reviewer="ops", approval=ap6)
+    g6.sink_clearance.chain[-1]["approval_digest"] = "0" * 16
+    b6 = verify_binding(g6, g6.sink_clearance.chain[-1],
+                        window_nonce=g6.sink_clearance.window_nonce())
+    binding_red = (not b6["ok"]
+                   and not g6.sink_clearance.verify()["ok"])
+
+    # 负例 6: 审批决策序号被倒填 -> AP05 红
+    g7 = restarted(s, "s-z7")
+    ap7 = approve(g7)
+    g7.clear_sink_failure(reviewer="ops", approval=ap7)
+    g7.sink_clearance.chain[-1]["approval_seq"] = 0
+    b7 = verify_binding(g7, g7.sink_clearance.chain[-1],
+                        window_nonce=g7.sink_clearance.window_nonce())
+    seq_red = not b7["ok"] and not b7["checks"]["AP05"]
+
+    # 负例 7: 旧窗口审批不能用于新窗口 (AP03)
+    g8 = restarted(s, "s-z8")
+    stale = approve(g8)
+    g8.observe_bleed("audit_write_failed")  # 制造新失血但 nonce 只看固有量
+    g8.write_receipts.note_sink_failure("v99-probe")
+    r8 = g8.clear_sink_failure(reviewer="ops", approval=stale)
+    window_red = (not r8["ok"]
+                  and "SC07" in r8["evaluation"]["failed_ids"])
+    return {"main_chain_wired": wired and clean_ok,
+            "arbitrary_reviewer_refused": no_approval,
+            "capability_required": cap_red,
+            "approval_input_red": approval_input_red,
+            "decision_deleted_red": decision_deleted_red,
+            "payload_tamper_red": payload_red,
+            "binding_tamper_red": binding_red,
+            "approval_seq_red": seq_red,
+            "stale_window_approval_red": window_red,
+            "ok": all((wired, clean_ok, no_approval, cap_red,
+                       approval_input_red, decision_deleted_red,
+                       payload_red, binding_red, seq_red,
+                       window_red))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -2304,7 +2498,8 @@ def main(argv: list[str] | None = None) -> int:
          "v95_sink_state_seal": probe_v95_sink_state_seal(),
          "v96_restore_fidelity": probe_v96_restore_fidelity(),
          "v97_fidelity_guard": probe_v97_fidelity_guard(),
-         "v98_sink_clearance": probe_v98_sink_clearance()}
+         "v98_sink_clearance": probe_v98_sink_clearance(),
+         "v99_clearance_authority": probe_v99_clearance_authority()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

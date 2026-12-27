@@ -33,6 +33,7 @@ sink 已修好、v86 全套真实证据齐备，也永久锁死；唯一"出路"
   ``restored_losses`` 与 ``sink_failures`` 对账）
 - SC05 落地保真 ``assess()`` 干净（v97 持续守卫同一真值）
 - SC06 凭证绑定窗口指纹且未重放
+- SC07 (v99) 审批决策已落地且绑定凭证
 
 签发成功才由 ``ExecutionGate.clear_sink_failure()`` 清除标志；
 ``_fidelity_seal`` 持续守卫**不关闭**，且 ``restore_fidelity.RF02``
@@ -50,7 +51,10 @@ sink 已修好、v86 全套真实证据齐备，也永久锁死；唯一"出路"
 
 用法::
 
-    r = gate.clear_sink_failure(reviewer="ops", reason="审计写入恢复")
+    grant = gate.delegation_root(("sink_clearance",))       # v99
+    ap = gate.authorize_clearance(reviewer="ops", grant=grant)
+    r = gate.clear_sink_failure(reviewer="ops", reason="审计写入恢复",
+                                approval=ap)
     r["ok"], r["clearance"], gate.sink_clearance.verify()
 """
 from __future__ import annotations
@@ -67,6 +71,8 @@ INVARIANTS: tuple[tuple[str, str, str], ...] = (
     ("SC04", "失败历史已如实落地凭证", "历史不可补, 但必须已如实记账"),
     ("SC05", "落地保真 assess 干净", "v97 持续守卫同一真值不得有 fail"),
     ("SC06", "凭证绑定当前窗口且未重放", "同一窗口只签发一次"),
+    # v99: 解除是唯一没有决策锚的高特权动作; reviewer 只是任意字符串
+    ("SC07", "审批决策已落地且绑定凭证", "须有真实 delegation 授权 + dossier 审批决策"),
 )
 
 _PROBE_ROUNDS = 3
@@ -164,8 +170,10 @@ class SinkClearance:
                                       lost, rest))
 
     def evaluate(self, *, reviewer: str = "",
-                 reason: str = "") -> dict[str, Any]:
+                 reason: str = "",
+                 approval: dict[str, Any] | None = None) -> dict[str, Any]:
         """只读评估 + 真跑探针；**不签发、不修改标志**。"""
+        from .clearance_authority import verify_binding
         from .restore_fidelity import assess, snapshot_gate
         self.stats["evaluations"] += 1
         rid = str(reviewer or "").strip()
@@ -200,6 +208,22 @@ class SinkClearance:
                      for x in self.chain)
         add("SC06", "fail" if issued else "pass",
             "nonce=%s issued=%s" % (nonce, issued))
+        # v99 SC07: 审批决策锚。没有真实 delegation 授权 + dossier
+        # 审批决策, 就只是一句 reviewer 字符串, 不该解除 fail-closed。
+        ap = dict(approval) if isinstance(approval, dict) else {}
+        ap_ok = (bool(ap.get("ok")) and ap.get("digest")
+                 and ap.get("nonce") == nonce
+                 and ap.get("reviewer") == rid
+                 and ap.get("grant"))
+        if ap_ok:
+            from .clearance_authority import find_approval
+            rec = find_approval(self.gate, str(ap["digest"]))
+            ap_ok = (rec is not None
+                     and str(getattr(rec, "payload", {}).get(
+                         "grant", "")) == str(ap["grant"]))
+        add("SC07", "pass" if ap_ok else "fail",
+            "approval=%s grant=%s" % (bool(ap.get("ok")),
+                                      str(ap.get("grant", ""))[:16]))
         statuses = {x["status"] for x in out}
         ok = "fail" not in statuses and "skipped" not in statuses
         body = {"ok": ok,
@@ -214,10 +238,11 @@ class SinkClearance:
                 "note": "只评估+真跑探针; 不签发、不修改标志"}
         return {**body, "digest": _sha(body)[:16]}
 
-    def issue(self, *, reviewer: str = "",
-              reason: str = "") -> dict[str, Any]:
+    def issue(self, *, reviewer: str = "", reason: str = "",
+              approval: dict[str, Any] | None = None) -> dict[str, Any]:
         """评估通过才签发一次性凭证；写 append-only 链, 可离线复核。"""
-        ev = self.evaluate(reviewer=reviewer, reason=reason)
+        ev = self.evaluate(reviewer=reviewer, reason=reason,
+                           approval=approval)
         if not ev["ok"]:
             self.stats["denied"] += 1
             # SC06 已在 evaluate 阶段挡住同一窗口的重复签发;
@@ -243,6 +268,12 @@ class SinkClearance:
                     "reason": ev["reason"],
                     "evaluation_digest": ev["digest"],
                     "probe_rounds": _PROBE_ROUNDS,
+                    # v99: 审批决策锚 (SC07 / RF15 的交叉真值来源)
+                    "approval_digest": str(
+                        (approval or {}).get("digest", ""))[:16],
+                    "approval_seq": int(
+                        (approval or {}).get("seq", 0) or 0),
+                    "grant": str((approval or {}).get("grant", "")),
                     "prev_hash": prev}
             row = {**body, "hash": _sha({
                 "prev": prev, **{k: x for k, x in body.items()
@@ -253,6 +284,8 @@ class SinkClearance:
               "nonce": nonce, "reviewer": ev["reviewer"],
               "reason": ev["reason"],
               "evaluation_digest": ev["digest"],
+              "approval_digest": str(row["approval_digest"]),
+              "grant": str(row["grant"]),
               "seq": row["seq"]}
         return {"ok": True, "granted": True, "evaluation": ev,
                 "clearance": cl,
@@ -279,6 +312,7 @@ class SinkClearance:
         prev = "0" * 64
         problems: list[str] = []
         seen: set[str] = set()
+        from .clearance_authority import verify_binding
         for i, r in enumerate(rs):
             if int(r.get("seq", -1)) != i + 1:
                 problems.append("seq_gap at %d" % i)
@@ -299,6 +333,12 @@ class SinkClearance:
                 seen.add(n)
             if not str(r.get("reviewer", "")):
                 problems.append("missing reviewer at %d" % i)
+            # v99: 每条凭证都必须有真实审批决策绑定 (离线可复核)
+            b = verify_binding(self.gate, r,
+                               window_nonce=self.window_nonce())
+            if not b["ok"]:
+                problems.extend("%s@%d: %s" % (
+                    str(x).split()[0], i, x) for x in b["problems"])
         body = {"ok": not problems, "head": prev[:16],
                 "entries": len(rs), "problems": problems,
                 "stats": dict(self.stats),

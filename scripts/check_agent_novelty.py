@@ -932,7 +932,7 @@ def probe_posture() -> dict[str, Any]:
     _f96 = _r96["fidelity"]
     _v96 = _gB.write_receipts.verify()
     v96_materialized = (
-        len(_rf_report96()["invariants"]) == 14
+        len(_rf_report96()["invariants"]) == 15
         and bool(_r96.get("losses_materialized"))
         and _v96["restored_losses"] == int(_s96["write_receipt_lost"])
         and _v96["lost"] == 0 and _v96["issued"] >= 1
@@ -940,6 +940,7 @@ def probe_posture() -> dict[str, Any]:
         and _gB.write_receipts.restored_losses()[0]["old_head"]
         == _s96["write_receipt_head"]
         and bool(_f96["ok"]) and _f96["pass"] == 14
+        and _f96["skipped"] == 1  # v99: 无解除凭证 -> RF15 如实 skipped
         and _vc96(_f96, _s96, _snap96(_gB), brake_probe=True)["ok"])
     # 负例: 模拟 v95 (只复现计数, 不复现凭证)
     _gC = _EG96("s-C-v96", workspace="")
@@ -981,7 +982,7 @@ def probe_posture() -> dict[str, Any]:
     _r97 = _g97.restore_from_seal(_hs97)
     _b97 = _g97.before_tool("read_file", "{}", _ctx97("h97r"))
     v97_guard_active = (
-        len(_rf97()["invariants"]) == 14
+        len(_rf97()["invariants"]) == 15
         and _r97.get("fidelity_guard") == "active"
         and _g97._fidelity_seal is not None  # noqa: SLF001
         and bool(_r97["fidelity"]["ok"])
@@ -1045,12 +1046,15 @@ def probe_posture() -> dict[str, Any]:
     _g98 = _EG98("s-B98", workspace="")
     _g98.restore_from_seal(_s98)
     _dead98 = _g98.recover(reason="x", reviewer="ops", evidence={})
-    _cl98 = _g98.clear_sink_failure(reviewer="ops", reason="审计恢复")
+    _ap98 = _g98.authorize_clearance(
+        reviewer="ops", grant=_g98.delegation_root(("sink_clearance",)))
+    _cl98 = _g98.clear_sink_failure(
+        reviewer="ops", reason="审计恢复", approval=_ap98)
     _p98 = _g98.recover(reason="x", reviewer="ops")
     _a98 = _g98.posture.last_attestation
     _b98 = _g98.before_tool("read_file", "{}", _ctx98("s-B98"))
     v98_exit = (
-        len(_scr98()["invariants"]) == 6
+        len(_scr98()["invariants"]) == 7
         and _RULES98.get("evidence_sink_failure")
         == ("sink_clearance_ok", True)
         and not _g98.posture.last_attestation.unknown
@@ -1073,7 +1077,10 @@ def probe_posture() -> dict[str, Any]:
         raise RuntimeError("still down")
 
     _db98.append = _boom98b
-    _r98b = _g98b.clear_sink_failure(reviewer="ops", reason="x")
+    _ap98b = _g98b.authorize_clearance(
+        reviewer="ops", grant=_g98b.delegation_root(("sink_clearance",)))
+    _r98b = _g98b.clear_sink_failure(
+        reviewer="ops", reason="x", approval=_ap98b)
     _db98.append = _ob98
     v98_negatives = (
         _stable98
@@ -1085,7 +1092,8 @@ def probe_posture() -> dict[str, Any]:
         caller_evidence={"sink_clearance_ok": True})
     _g98c = _EG98("s-D98", workspace="")
     _g98c.restore_from_seal(_s98)
-    _dup98 = (not _g98.clear_sink_failure(reviewer="ops")["ok"])
+    _dup98 = (not _g98.clear_sink_failure(
+        reviewer="ops", approval=_ap98)["ok"])
     _g98.sink_clearance.chain[-1]["reviewer"] = ""
     _d98c = _g98.before_tool("doctor", "{}", _ctx98("s-B98"))
     v98_hardening = (
@@ -1095,6 +1103,87 @@ def probe_posture() -> dict[str, Any]:
         and _dup98
         and not _g98.sink_clearance.verify()["ok"]
         and not _d98c.allowed)
+
+    # v99: 解除审批决策锚 (谁有权解除不再是任意字符串)
+    from tuan_cli.core.clearance_authority import (  # noqa: E402
+        report as _ca99, verify_binding as _vb99)
+    from tuan_cli.core.execution_gate import ExecutionGate as _EG99  # noqa: E402
+    from tuan_cli.core.session_seal import seal_gate as _sgate99  # noqa: E402
+    import types as _t99
+
+    def _ctx99(sid: str) -> Any:
+        return _t99.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    _gA99 = _EG99("s-A99", workspace="")
+    _dA99 = _gA99.dossier; _oA99 = _dA99.append
+
+    def _boom99(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("audit sink down")
+        return _oA99(kind, **kw)
+
+    _dA99.append = _boom99
+    _gA99.before_tool("probe", "{}", _ctx99("s-A99"))
+    _gA99.after_tool("probe", "OK")
+    _s99 = _sgate99(_gA99, created_at=100.0)["seal"]
+
+    def _restart99(tag: str) -> Any:
+        g = _EG99(tag, workspace="")
+        g.restore_from_seal(_s99)
+        return g
+
+    _g99a = _restart99("s-B99")
+    _no99 = _g99a.clear_sink_failure(
+        reviewer="anyone_who_can_call_python")
+    _g99 = _restart99("s-C99")
+    _ap99 = _g99.authorize_clearance(
+        reviewer="ops", grant=_g99.delegation_root(("sink_clearance",)))
+    _cl99 = _g99.clear_sink_failure(
+        reviewer="ops", reason="审计恢复", approval=_ap99)
+    _b99 = _vb99(_g99, _g99.sink_clearance.chain[-1],
+                 window_nonce=_g99.sink_clearance.window_nonce())
+    _p99 = _g99.recover(reason="已修好", reviewer="ops")
+    _t99b = _g99.before_tool("read_file", "{}", _ctx99("s-C99"))
+    v99_authority = (
+        len(_ca99()["invariants"]) == 5
+        and not _no99["ok"]
+        and "SC07" in _no99["evaluation"]["failed_ids"]
+        and bool(_ap99["ok"]) and bool(_cl99["ok"])
+        and bool(_b99["ok"]) and all(_b99["checks"].values())
+        and _g99.sink_clearance.verify()["ok"]
+        and _p99 == "normal"
+        and _t99b.allowed and _t99b.reason == "gate allow")
+    # 负例: 缺 capability / 删审批决策 / 篡改绑定
+    _g99b = _restart99("s-D99")
+    _badcap = _g99b.authorize_clearance(
+        reviewer="ops", grant=_g99b.delegation_root(("read_only",)))
+    _g99c = _restart99("s-E99")
+    _ap99c = _g99c.authorize_clearance(
+        reviewer="ops", grant=_g99c.delegation_root(("sink_clearance",)))
+    _g99c.clear_sink_failure(reviewer="ops", approval=_ap99c)
+    _g99c.dossier._records = [  # noqa: SLF001
+        x for x in _g99c.dossier._records  # noqa: SLF001
+        if not dict(getattr(x, "payload", {})).get("approval")]
+    _b99c = _vb99(_g99c, _g99c.sink_clearance.chain[-1],
+                  window_nonce=_g99c.sink_clearance.window_nonce())
+    _d99c = _g99c.before_tool("doctor", "{}", _ctx99("s-E99"))
+    v99_binding = (
+        not _badcap["ok"]
+        and not _b99c["ok"] and not _b99c["checks"]["AP01"]
+        and not _g99c.sink_clearance.current()["valid"]
+        and not _d99c.allowed)
+    _g99d = _restart99("s-F99")
+    _ap99d = _g99d.authorize_clearance(
+        reviewer="ops", grant=_g99d.delegation_root(("sink_clearance",)))
+    _g99d.clear_sink_failure(reviewer="ops", approval=_ap99d)
+    _g99d.sink_clearance.chain[-1]["approval_digest"] = "0" * 16
+    _dup99 = not _g99.clear_sink_failure(
+        reviewer="ops", approval=_ap99)["ok"]
+    v99_hardening = (
+        not _g99d.sink_clearance.verify()["ok"]
+        and _dup99
+        and _g99.sink_clearance.current()["valid"])
 
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
@@ -1148,6 +1237,9 @@ def probe_posture() -> dict[str, Any]:
         "v98_sink_clearance_exit": v98_exit,
         "v98_probe_and_window_binding": v98_negatives,
         "v98_spoof_replay_inheritance": v98_hardening,
+        "v99_clearance_authority": v99_authority,
+        "v99_decision_binding_red": v99_binding,
+        "v99_binding_tamper_and_replay": v99_hardening,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

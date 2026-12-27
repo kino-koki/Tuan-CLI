@@ -13,6 +13,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 解除审批决策锚 (v99, 安全系统强化)
+
+`tuan_cli/core/clearance_authority.py`。**实测复现的真实缺口**:
+v98 的 SC01 只要求 reviewer 非空, 而 reviewer 是**任意字符串** ——
+传 `reviewer="anyone_who_can_call_python"` 就能解除 fail-closed,
+没有 capability / 审批动作 / 授权来源, 凭证链、RF14、v97 守卫、
+v86 attest 全绿。抹掉 dossier 里凭证对应的回执后
+`clearance.current()["valid"]` 仍为 True、保真对账仍全绿、
+benign 照常放行 —— **解除是唯一没有决策锚的高特权动作**。
+
+- **AP01–AP05 纯函数**: 审批决策真实存在于 dossier (不认随包声称)
+  / 载荷与凭证逐字段绑定 / nonce 绑定当前失败窗口 / grant 在有效
+  delegation 链上且显式声明 `sink_clearance` capability /
+  `approval_seq` 绑定决策发生在凭证之前。`find_approval()` 按摘要
+  找真实 `decision` 记录, `verify_binding()` 给 checks/problems/digest。
+- **真接线**: `SinkClearance` 新增 **SC07** (evaluate/issue/verify),
+  凭证钉住 `approval_digest` / `approval_seq` / `grant`,
+  `verify()` 对每条凭证跑 `verify_binding()`, 审批决策缺失或载荷
+  被改立刻判红、`current()` 失效。`ExecutionGate.authorize_clearance()`
+  是审批入口: 要求真实 delegation grant + 显式 capability, 把批准
+  动作写成 `decision` 记录 (经 `_receipted_append`) 并绑定窗口
+  nonce, 返回审批凭证供 `clear_sink_failure(approval=...)` 使用。
+- **守卫协同**: `snapshot_gate` 新增 `authority` 摘要 (AP 逐项
+  checks); 新增 **RF15**: 有效 clearance 必须有真实审批决策锚,
+  否则由 v97 持续守卫发现轮拦下 benign; 无解除凭证窗口如实
+  `skipped`。不变量扩到 **RF01–RF15**。
+
+负例真跑: 任意 reviewer 无审批 -> SC07 红拒签; 缺 capability /
+伪造 grant / 空 reviewer -> 审批入口拒绝; 删审批决策 -> AP01 红
+(凭证链红 / current 失效 / RF15/RF14/RF02 红 / benign 被拦);
+篡改审批载荷 -> AP02 红; 篡改凭证 approval_digest -> 绑定红;
+倒填 approval_seq -> AP05 红; 旧窗口审批 -> AP03/SC07 红;
+重复签发仍 SC06 红; 审批写入不改变 window_nonce。接线:
+`check_execution_gate.py` 新增 `v99_clearance_authority` 真跑组 +
+`probe_wiring` 八项防回退; `check_agent_novelty` posture 组
+新增 3 项; `tests/test_core_v99_clearance_authority.py` (11 项);
+`day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
+双语 README / CHANGELOG 同步; v98 口径 14 -> 15 全量对齐
+(含 v96/v97/v98 门禁与回归测试的 pass/skipped 断言)。
+CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 不防能调 `delegation_root(("sink_clearance",))` 并
+同时改 dossier/全部账本的持写权限者; 落地的是"审批动作必须是
+链内可复核、与凭证绑定的真实决策", 不是外部身份认证。
+`verify_binding` 是纯只读快照对账, 不落盘不带签名; skipped 不是
+pass; 凭证仍不进 v91 manifest / v3 封条, 跨进程必须重新审批
+与签发; 不替代 v86–v98 各层; final workflow 仍受 `workflow`
+scope 限制待落地。
+
 ### 新增 · fail-closed 的合规出口 / 证据 sink 解除凭证 (v98, 安全系统强化)
 
 `tuan_cli/core/sink_clearance.py`。**实测复现的真实死锁**: v94 置位

@@ -60,6 +60,7 @@ INVARIANTS: tuple[tuple[str, str, str], ...] = (
     ("RF12", "历史摘要必须源自已接受封条", "restored_loss.seal_digest 须在单调守卫已接受集合中"),
     ("RF13", "历史摘要守恒", "条数与累计 lost 不得超过已接受封条数与实际失败计数上界"),
     ("RF14", "解除凭证绑定当前窗口且链自洽", "clearance 标志与凭证不得口头伪造"),
+    ("RF15", "解除凭证有审批决策锚", "有效 clearance 须绑定真实 dossier 审批决策 + delegation 授权"),
 )
 
 
@@ -119,7 +120,27 @@ def snapshot_gate(gate: Any) -> dict[str, Any]:
         "ledgers": {"ok": bool(reg_v.get("ok", False))},
         # v98: 证据 sink 解除凭证 (合规出口), 不进 manifest/封条
         "clearance": _clearance_snapshot(gate),
+        # v99: 解除的审批决策锚 (真实 dossier 决策 + delegation 授权)
+        "authority": _authority_snapshot(gate),
     }
+
+
+def _authority_snapshot(gate: Any) -> dict[str, Any]:
+    """只读复核当前有效凭证的审批绑定; 无凭证时如实标 absent。"""
+    from .clearance_authority import verify_binding
+    sc = getattr(gate, "sink_clearance", None)
+    cur = sc.current() if sc is not None else {}
+    if sc is None or not cur.get("valid") or not sc.chain:
+        return {"present": False, "ok": False, "checks": {},
+                "approval_digest": "", "approval_seq": 0}
+    row = sc.chain[-1]
+    b = verify_binding(gate, row,
+                       window_nonce=sc.window_nonce())
+    return {"present": True, "ok": bool(b["ok"]),
+            "checks": dict(b["checks"]),
+            "problems": list(b["problems"]),
+            "approval_digest": str(b["approval_digest"]),
+            "approval_seq": int(b["approval_seq"])}
 
 
 def _clearance_snapshot(gate: Any) -> dict[str, Any]:
@@ -174,7 +195,7 @@ def assess(seal: Any, snap: dict[str, Any], *,
     # 版本不支持的层如实 skipped (v1/v2 不含 sink 状态)
     ids = ("RF02", "RF03", "RF04", "RF05", "RF06", "RF07",
            "RF08", "RF09", "RF10", "RF11", "RF12", "RF13",
-           "RF14")
+           "RF14", "RF15")
     if not supported:
         for rid in ids:
             add(rid, "skipped", "version=%d: legacy_no_sink_state" % version)
@@ -283,6 +304,15 @@ def assess(seal: Any, snap: dict[str, Any], *,
                cl.get("chain_ok"),
                str(cl.get("nonce", ""))
                == str(cl.get("expected_nonce", ""))))
+        au = snap.get("authority", {})
+        # v99: 有效解除凭证必须有真实审批决策锚 (AP01-AP05);
+        # 无凭证时如实跳过, 不假装"不需要审批"。
+        if cl.get("valid"):
+            add("RF15", "fail" if not au.get("ok") else "pass",
+                "checks=%s problems=%d" % (
+                    au.get("checks", {}), len(au.get("problems", []))))
+        else:
+            add("RF15", "skipped", "no valid clearance in this window")
     statuses = {x["status"] for x in out}
     ok = "fail" not in statuses
     body = {"ok": ok, "version": version,
@@ -293,7 +323,8 @@ def assess(seal: Any, snap: dict[str, Any], *,
             "failed_ids": [x["id"] for x in out
                            if x["status"] == "fail"],
             "note": "封条声明 vs 新进程落地; skipped 如实表示无足够信息;"
-                    " v97 接进 _before 做持续守卫; v98 接受合规解除凭证"}
+                    " v97 接进 _before 做持续守卫; v98 接受合规解除凭证;"
+                    " v99 解除须有审批决策锚"}
     return {**body, "digest": _sha(body)[:16]}
 
 

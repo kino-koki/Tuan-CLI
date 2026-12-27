@@ -1137,3 +1137,83 @@ digest / nonce / **expected_nonce**，后者由 `window_nonce()`
 账本与标志的持写权限者不在本层防护范围（同 v87/v95/v97 口径）。
 与 v86/v91/v92/v93/v94/v95/v96/v97 各层互补，不互相替代。
 CI workflow 与权威补丁无需改动。
+
+## v99 后续: 解除审批决策锚 —— "谁有权解除"不再是一句字符串
+
+> v98 给了 fail-closed 一个出口，但出口的钥匙是任意字符串。
+
+### 真实缺口（实测复现）
+
+v98 的 ``SC01`` 只要求 ``reviewer`` 非空，而 reviewer 是**任意字符串**：
+
+```
+cl = g.clear_sink_failure(reviewer="anyone_who_can_call_python")
+cl["ok"] = True
+clearance.verify()["ok"] = True,  assess()["failed_ids"] = []
+审批决策记录数 = 0     # dossier 里没有任何"批准解除"的动作
+```
+
+没有 capability、没有审批动作、没有授权来源；v98 凭证链、RF14、
+v97 持续守卫、v86 ``attest_recovery`` 全部自洽全绿。更实的一条：
+**抹掉 dossier 里凭证对应的回执后** ``clearance.current()["valid"]``
+仍为 True、保真对账仍全绿、benign 照常放行 —— "解除"这个动作本身
+没有被任何一层钉在证据链上。**解除是唯一没有决策锚的高特权动作**，
+与 v87 封条 / v92 恢复动作账本 / v93 凭证链的诚实口径不一致。
+
+### 1. 审批决策锚（`core/clearance_authority.py`）
+
+**AP01–AP05** 纯函数、离线可复核：审批决策真实存在于 dossier（不认
+随包声称）/ 审批载荷与解除凭证逐字段绑定/ 审批绑定当前失败窗口
+（nonce 等于独立重算的 ``window_nonce()``）/ 授权 grant 有效且显式
+声明 ``sink_clearance`` capability（``delegation.chain_to`` +
+``verify_chain``）/ 审批决策发生在凭证之前（``approval_seq`` 绑定）。
+
+``approval_payload()`` 构造标准决策载荷，``approval_digest()`` 给
+16 位摘要，``find_approval()`` 在 ``dossier.records()`` 中按摘要找
+真实的 ``decision`` 记录，``verify_binding()`` 输出
+``checks`` / ``problems`` / digest。
+
+### 2. 真接线
+
+``SinkClearance`` 新增 **SC07**：``evaluate(approval=...)`` 要求审批
+凭证 ``ok``、digest、nonce 与当前窗口一致、reviewer/grant 匹配，且
+``find_approval()`` 能在 dossier 里找到对应决策；``issue()`` 把
+``approval_digest`` / ``approval_seq`` / ``grant`` 钉进 append-only
+凭证；``verify()`` 对每条凭证跑 ``verify_binding()``，审批决策缺失
+或载荷被改立刻判红，``current()`` 随之失效。
+
+``ExecutionGate.authorize_clearance(reviewer, grant)`` 是**审批入口**：
+要求 grant 在有效 delegation 链上且显式声明 ``sink_clearance``
+capability，然后把批准动作写成一条 ``decision`` 记录（经
+``_receipted_append`` 凭证包装）并绑定当前失败窗口 nonce，返回审批
+凭证供 ``clear_sink_failure(approval=...)`` 使用。审批写入不改变
+``window_nonce`` 的四个失败固有量，因此不会像 v98 首版那样把凭证
+自己写过期。
+
+**守卫协同**：``snapshot_gate`` 新增 ``authority`` 摘要（含 AP 逐项
+``checks``）；新增 **RF15**：有效 clearance 必须有真实审批决策锚，
+否则判红，由 v97 持续守卫在发现轮拦下 benign；无解除凭证的窗口
+如实 ``skipped``。不变量扩到 **RF01–RF15**。
+
+### 负例矩阵（门禁真跑）
+
+| 变异 | 结果 |
+|---|---|
+| 任意字符串 reviewer、无审批 | SC07 判红，拒签，标志不动 |
+| grant 未声明 `sink_clearance` / 伪造 grant / 空 reviewer | 审批入口拒绝 |
+| 删除 dossier 审批决策 | AP01 红 → 凭证链红 → current 失效 → RF15/RF14/RF02 红，benign 被拦 |
+| 篡改审批载荷 reviewer | AP02 红 |
+| 篡改凭证 `approval_digest` | 绑定判红 |
+| 倒填 `approval_seq` | AP05 红 |
+| 旧窗口审批用于新窗口 | AP03 / SC07 红 |
+| 同一凭证重复签发 | SC06 红（v98 语义不回退） |
+
+### 边界
+
+不防能调 ``delegation_root(("sink_clearance",))`` 并同时改 dossier /
+全部账本的持写权限者（同 v87/v95/v97/v98 口径）；这里落地的是
+"审批动作必须是链内可复核、与凭证绑定的真实决策"，不是外部身份
+认证。``verify_binding`` 是纯只读快照对账，不落盘不带签名；
+``skipped`` 不是 ``pass``。凭证仍不进 v91 manifest / v3 封条，
+跨进程必须重新审批与签发。与 v86–v98 各层互补，不互相替代。
+CI workflow 与权威补丁无需改动。

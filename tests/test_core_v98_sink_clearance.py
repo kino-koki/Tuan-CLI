@@ -55,6 +55,12 @@ def _failing_seal() -> dict[str, Any]:
     return seal_gate(g, created_at=100.0)["seal"]
 
 
+def _approve(g: ExecutionGate, reviewer: str = "ops") -> dict[str, Any]:
+    """v99: 合法审批决策 + delegation 授权。"""
+    grant = g.delegation_root(("sink_clearance",))
+    return g.authorize_clearance(reviewer=reviewer, grant=grant)
+
+
 def _restarted(seal: dict[str, Any], tag: str) -> ExecutionGate:
     g = ExecutionGate(tag, workspace="")
     g.restore_from_seal(seal)
@@ -63,11 +69,11 @@ def _restarted(seal: dict[str, Any], tag: str) -> ExecutionGate:
 
 class T01_Wiring(unittest.TestCase):
     def test_rules_and_report(self):
-        self.assertEqual(len(sc_report()["invariants"]), 6)
+        self.assertEqual(len(sc_report()["invariants"]), 7)
         self.assertEqual(EVIDENCE_RULES.get("evidence_sink_failure"),
                          ("sink_clearance_ok", True))
         self.assertIn("sink_clearance_ok", AUTOMATED_FIELDS)
-        self.assertEqual(len(report()["invariants"]), 14)
+        self.assertEqual(len(report()["invariants"]), 15)
 
 
 class T02_DeadlockAndExit(unittest.TestCase):
@@ -83,11 +89,12 @@ class T02_DeadlockAndExit(unittest.TestCase):
     def test_full_exit_closes_loop(self):
         s = _failing_seal()
         g = _restarted(s, "s-y1")
+        ap = _approve(g)
         cl = g.clear_sink_failure(reviewer="ops",
-                                  reason="审计写入恢复")
+                                  reason="审计写入恢复", approval=ap)
         self.assertTrue(cl["ok"] and cl["cleared"])
         ev = cl["evaluation"]
-        self.assertEqual((ev["pass"], ev["fail"]), (6, 0))
+        self.assertEqual((ev["pass"], ev["fail"]), (7, 0))
         self.assertEqual(cl["fidelity_guard"], "active")
         self.assertTrue(g.sink_clearance.verify()["ok"])
         self.assertTrue(g.sink_clearance.current()["valid"])
@@ -107,14 +114,16 @@ class T02_DeadlockAndExit(unittest.TestCase):
         self.assertTrue(f["ok"])
         # 不传 brake_probe -> RF10 如实 skipped (13 pass / 1 skipped)
         self.assertEqual((f["pass"], f["fail"], f["skipped"]),
-                         (13, 0, 1))
+                         (14, 0, 1))
 
     def test_window_nonce_stable_after_receipt(self):
         """接线缺陷回归: 回执写入不得让刚签发的凭证过期。"""
         s = _failing_seal()
         g = _restarted(s, "s-y8")
         before = g.sink_clearance.window_nonce()
-        cl = g.clear_sink_failure(reviewer="ops", reason="x")
+        ap = _approve(g)
+        cl = g.clear_sink_failure(reviewer="ops", reason="x",
+                                  approval=ap)
         self.assertEqual(before, g.sink_clearance.window_nonce())
         self.assertEqual(cl["clearance"]["nonce"], before)
         self.assertTrue(g.sink_clearance.current()["valid"])
@@ -125,7 +134,8 @@ class T03_Negatives(unittest.TestCase):
     def test_no_reviewer_refused(self):
         s = _failing_seal()
         g = _restarted(s, "s-y2")
-        r = g.clear_sink_failure(reviewer="", reason="x")
+        r = g.clear_sink_failure(reviewer="", reason="x",
+                                 approval=_approve(g))
         self.assertFalse(r["ok"])
         self.assertIn("SC01", r["evaluation"]["failed_ids"])
         self.assertTrue(g._evidence_sink_failed)  # noqa: SLF001
@@ -133,6 +143,7 @@ class T03_Negatives(unittest.TestCase):
     def test_failed_probe_refused(self):
         s = _failing_seal()
         g = _restarted(s, "s-y3")
+        ap = _approve(g)  # 审批在探针注入之前 (真实写入通道可用)
         d = g.dossier
         orig = d.append
 
@@ -141,7 +152,8 @@ class T03_Negatives(unittest.TestCase):
 
         d.append = boom
         try:
-            r = g.clear_sink_failure(reviewer="ops", reason="x")
+            r = g.clear_sink_failure(reviewer="ops", reason="x",
+                                     approval=ap)
         finally:
             d.append = orig
         self.assertFalse(r["ok"])
@@ -151,8 +163,11 @@ class T03_Negatives(unittest.TestCase):
     def test_replay_refused(self):
         s = _failing_seal()
         g = _restarted(s, "s-y4")
-        self.assertTrue(g.clear_sink_failure(reviewer="ops")["ok"])
-        r = g.clear_sink_failure(reviewer="ops", reason="again")
+        ap = _approve(g)
+        self.assertTrue(g.clear_sink_failure(
+            reviewer="ops", approval=ap)["ok"])
+        r = g.clear_sink_failure(reviewer="ops", reason="again",
+                                 approval=ap)
         self.assertFalse(r["ok"])
         self.assertGreaterEqual(g.sink_clearance.stats["replays"], 1)
         self.assertEqual(g.sink_clearance.verify()["entries"], 1)
@@ -170,7 +185,8 @@ class T03_Negatives(unittest.TestCase):
     def test_tampered_chain_red_by_guard(self):
         s = _failing_seal()
         g = _restarted(s, "s-y6")
-        g.clear_sink_failure(reviewer="ops", reason="x")
+        g.clear_sink_failure(reviewer="ops", reason="x",
+                             approval=_approve(g))
         g.sink_clearance.chain[-1]["reviewer"] = ""
         self.assertFalse(g.sink_clearance.verify()["ok"])
         for tool in ("read_file", "git_status"):
@@ -189,7 +205,8 @@ class T03_Negatives(unittest.TestCase):
     def test_verify_claim(self):
         s = _failing_seal()
         g = _restarted(s, "s-y9")
-        g.clear_sink_failure(reviewer="ops", reason="x")
+        g.clear_sink_failure(reviewer="ops", reason="x",
+                             approval=_approve(g))
         v = g.sink_clearance.verify()
         self.assertTrue(g.sink_clearance.verify_claim(v)["ok"])
         bad = dict(v); bad["ok"] = False

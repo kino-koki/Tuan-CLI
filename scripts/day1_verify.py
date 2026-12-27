@@ -626,6 +626,21 @@ def g_execgate():
               and bool(v98.get("clearance_not_inherited_across_process"))
               and bool(v98.get("claim_tamper_red")),
               "probes green")
+        v99 = d.get("v99_clearance_authority", {})
+        check("execgate", "解除审批决策锚 (真实授权 + 链内审批决策)",
+              bool(v99.get("main_chain_wired"))
+              and bool(v99.get("arbitrary_reviewer_refused"))
+              and bool(v99.get("capability_required"))
+              and bool(v99.get("approval_input_red")),
+              ", ".join(x for x, ok in v99.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "审批锚负例 (删决策/篡改载荷/序号/窗口)",
+              bool(v99.get("decision_deleted_red"))
+              and bool(v99.get("payload_tamper_red"))
+              and bool(v99.get("binding_tamper_red"))
+              and bool(v99.get("approval_seq_red"))
+              and bool(v99.get("stale_window_approval_red")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 
