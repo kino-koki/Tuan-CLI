@@ -151,6 +151,22 @@ def audit_chain_verdicts(verdicts: Any, gate: Any) -> dict[str, Any]:
         rows = {}
     if isinstance(cv.get("digest"), str) and cv["digest"] and             _sha({"chains": rows})[:16] != cv["digest"]:
         problems.append("chain_verdicts digest mismatch")
+    # 第二十一轮: 只遍历封条声明的行, 声明漏了一条链就无人复核它。
+    # 用当前会话的 manifest_from_gate + 模块级 _CHAIN_VERIFY 双真源作
+    # 覆盖基准 (跨会话不比 head/count/instance 的 v91 口径不变)。
+    expected = set(_CHAIN_VERIFY)
+    try:
+        expected |= set(manifest_from_gate(gate)["chains"])
+    except Exception:  # noqa: BLE001 - 探测失败不伪造健康
+        problems.append("current manifest probe failed")
+    missing_cv = sorted(expected - set(rows))
+    extra_cv = sorted(set(rows) - expected)
+    if missing_cv:
+        problems.append("chain_verdicts coverage missing: "
+                        + ",".join(missing_cv))
+    if extra_cv:
+        problems.append("chain_verdicts coverage phantom: "
+                        + ",".join(extra_cv))
     for name in sorted(rows):
         ok = _chain_ok(gate, name)
         checked.append(name)
@@ -512,8 +528,24 @@ def verify_seal(data: Any) -> SealCheck:
                             problems.append("bad chain_verdicts.chains")
                         else:
                             chain_verdicts = len(rows)
-                            expected = (set(chains)
-                                        | {"ledgers", "adjudication"})
+                            # 第二十一轮: 旧判据的 expected 来自**封条自己的
+                            # manifest**, 完整性基准与声称同源 —— 把 manifest
+                            # 与 chain_verdicts 同步删掉同一条链并逐层重算
+                            # digest, "声称完整"就退化成"声称的集合自洽",
+                            # 被漏掉的那条链在新会话里改坏也无人复核。
+                            # 改用模块级 _CHAIN_VERIFY 作离线独立真源:
+                            # manifest 必须是全部已注册账本, verdicts 必须是
+                            # 全部被复核链 (manifest 全集 + 两条未注册链)。
+                            # 静态真源是**下界**: 有些官方 gate 变体把
+                            # adjudication 也注册进 registry (manifest 9 条),
+                            # 不能硬要求恰好 8 条; 但 _CHAIN_VERIFY 的已注册
+                            # 链一条都不能少, 声明集合也不能小于它。
+                            core_manifest = set(_CHAIN_VERIFY) - {
+                                "ledgers", "adjudication"}
+                            if not core_manifest.issubset(set(chains)):
+                                problems.append(
+                                    "manifest chain coverage mismatch")
+                            expected = set(_CHAIN_VERIFY) | set(chains)
                             if set(rows) != expected:
                                 problems.append(
                                     "chain_verdicts coverage mismatch")

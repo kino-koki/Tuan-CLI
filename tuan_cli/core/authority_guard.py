@@ -105,7 +105,11 @@ def assess(gate: Any) -> dict[str, Any]:
         problems.append("AG01 recovery authority probe failed: "
                         "anchor unverifiable")
     checks["AG02"] = bool(ra.get("chain_ok", True))
-    if required and not checks["AG02"]:
+    # 第二十一轮: 旧口径只在 required (姿态链有 recovery 事件) 时把
+    # AG02 坏链算 gap; 无恢复事件窗口里消费链被改坏仍 ok=True / gap=False,
+    # 与 v102 补 AG04/AG05 的"链自身坏了运行态无感"同构。链的自洽是
+    # 结构性真值, 不依赖当前窗口有没有恢复事件。
+    if not checks["AG02"]:
         problems.append("AG02 approval consumption chain not verifiable")
     missing: list[str] = [x for x in REQUIRED_LEDGERS
                           if x not in names]
@@ -131,7 +135,7 @@ def assess(gate: Any) -> dict[str, Any]:
     checks["AG05"] = reg_ok
     if not reg_ok:
         problems.append("AG05 ledger epoch chain not verifiable")
-    gap = bool(required) and (not checks["AG01"] or not checks["AG02"])
+    gap = (bool(required) and not checks["AG01"]) or not checks["AG02"]
     # 注册缺失本身也是结构性 gap (即使当前没有 recovery 事件):
     # 漏登记会让未来的锚定/封条都看不到这两条链。
     gap = gap or bool(missing) or probe_failed
