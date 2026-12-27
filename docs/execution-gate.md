@@ -1217,3 +1217,99 @@ capability，然后把批准动作写成一条 ``decision`` 记录（经
 ``skipped`` 不是 ``pass``。凭证仍不进 v91 manifest / v3 封条，
 跨进程必须重新审批与签发。与 v86–v98 各层互补，不互相替代。
 CI workflow 与权威补丁无需改动。
+
+## v100 后续: 整窗姿态恢复的审批决策锚 —— v99 的审批锚不该有旁路
+
+> 解除被钉死了，但同一会话里更宽的特权路径没被它约束。
+
+### 真实缺口（实测复现）
+
+v99 把**解除** evidence sink fail-closed 标志钉成 SC07 / AP01–AP05 /
+RF15，但 ``PostureBudget.recover`` 仍只靠 v86 自动证据 + 任意
+``reviewer`` 字符串就从 ``fail_closed`` 回到 ``normal``：
+
+```
+for k in ("audit_write_failed", "isolation_degraded", "guard_unwired"):
+    g.observe_bleed(k)                       # posture -> fail_closed
+g.recover(reason="口头复核", reviewer="anyone_who_can_call_python")
+# -> "normal", granted=True, 三个 benign 全 "gate allow"
+#    dossier 审批决策数 = 0, clearance entries = 0, 无 delegation 授权
+```
+
+v86 的 ``attest_recovery`` 只要自动探针证据齐备 + ``reviewer`` 非空
+就 ``granted``；v99 指出的"谁有权"问题在 **fail_closed → normal 的
+整窗姿态恢复**上原封不动。v99 的审批锚被一条完全没被它约束的旁路
+绕过，且这条旁路恢复的是**整窗姿态**（比解除单个标志更宽）。
+
+### 1. 恢复审批决策锚（`core/recovery_authority.py`）
+
+**RA01–RA05** 纯函数、离线可复核：审批决策真实存在于 dossier（不认
+随包声称）/ 载荷绑定 reviewer 与**恢复窗口 nonce**（``receipt_ledger.
+window_nonce``，与 v86 凭证同一真源）/ grant 在有效 delegation 链上且
+显式声明 ``posture_recovery`` capability / ``approval_seq`` 绑定真实
+dossier 决策 / ``(approval_digest, nonce)`` 一次性消费防重放。
+
+``approval_payload()`` 构造标准决策载荷，``find_approval()`` 按摘要
+找真实 ``decision`` 记录，``verify_binding()`` 给
+``checks`` / ``problems`` / digest；``RecoveryApprovalLedger`` 是
+append-only sha256 链，``consume()`` / ``current()`` / ``verify()`` /
+``verify_claim()`` 与 v86/v99 账本同构。
+
+### 2. 真接线（不改底层类依赖方向）
+
+``PostureBudget.recover(approval=...)`` 通过构造注入的
+``authority_check`` 回调消费本层（底层类不反向依赖 gate；未注入时
+保持 v86 行为，直接构造 ``PostureBudget`` 的既有测试不受影响）。
+回调在 v86 ``attest_recovery`` 判定 ``granted`` **之后**生效：审批锚
+不通过则走"只降一档、不清窗"分支，链里如实记
+``authority_unverified_recovery`` 与 RA 问题清单。v86 的
+``granted`` 仍只表示"证据齐备"，不冒充 v100 结论。
+
+``ExecutionGate.authorize_recovery(reviewer, grant)`` 是审批入口：
+要求真实 delegation grant 显式声明 ``posture_recovery`` capability，
+把批准写成 ``decision`` 记录（经 ``_receipted_append``）并绑定当前
+失血窗口 nonce；``recover(approval=...)`` 透传并在回执里带
+``approval_digest`` / ``authority``。姿态链 ``recovery`` 事件的
+detail 带完整 ``recovery_authority=<digest>`` 标记，供 RF16 做
+独立绑定复核（标记放最前且不被 src 截断 —— 接线时抓出的真实
+缺陷）。
+
+**豁免（避免 v98/v99 死锁）**：当前窗口已有 **v99 有效 clearance
+凭证**时视为等效审批（SC07 已经要求过真实审批决策 + delegation
+授权 + 真跑写入探针），不逼用户签第二次，并在
+``last_authority`` 里如实标 ``waived="v99_clearance"``。
+
+### 3. 守卫协同（RF16）
+
+``snapshot_gate`` 新增 ``recovery_authority`` 摘要；**RF16** 要求
+"姿态链里真有 ``recovery`` 事件且已回 normal"的窗口必须有合法
+审批锚，否则 v97 持续守卫在发现轮拦下 benign；无恢复事件的窗口
+如实 ``skipped``。不变量扩到 **RF01–RF16**。
+
+**接线时抓出的第二个真实耦合缺陷**：``recover`` 成功后会清空失血
+窗口，``posture.events()`` 变空 → 窗口 nonce 与消费时不同，刚签发
+的审批凭证永远"查不到"，RF16 把合规恢复误判成无审批。现回退到
+消费链尾记录的窗口，并用真实 ``recovery`` 事件里的 digest 标记做
+二次独立绑定。
+
+### 负例矩阵（门禁真跑）
+
+| 变异 | 结果 |
+|---|---|
+| 任意 reviewer、无审批 | 姿态只降一档到 degraded，RA01 红 |
+| 缺 capability / 伪造 grant / 空 reviewer | 审批入口拒绝 |
+| 删除 dossier 审批决策 | RA01 红，恢复不成立 |
+| 篡改审批载荷 / `approval_digest` / `approval_seq` | RA02 / 绑定 / RA04 红 |
+| 旧窗口审批用于新窗口 / 同一审批再用 | RA02 红，消费链不增长 |
+| 篡改消费链 | RF16 红，`verify_claim` 判红 |
+| v99 有效 clearance 已成立 | 豁免生效，不二次签发 |
+
+### 边界
+
+不防能调 ``delegation_root(("posture_recovery",))`` 并同时改
+dossier / 全部账本的持写权限者（同 v87/v95/v97/v98/v99 口径）；
+落地的是"恢复审批必须是链内可复核、与窗口绑定的真实决策"，不是
+外部身份认证。``verify_binding`` 是纯只读快照对账，不落盘不带
+签名；``skipped`` 不是 ``pass``。凭证不进 v91 manifest / v3 封条，
+跨进程必须重新审批与签发。与 v86–v99 各层互补，不互相替代；
+CI workflow 与权威补丁无需改动。

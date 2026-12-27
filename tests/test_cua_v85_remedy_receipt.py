@@ -180,14 +180,22 @@ class T02_RecoveryReceipt(unittest.TestCase):
         g.observe_bleed("guard_unwired")
         # v86: ExecutionGate 注入真实探针, 口头复核也能拿到自动采集的
         # 真证据; 关键是凭证一次性消费, 同一窗口不得重放。
+        ap = g.authorize_recovery(
+            reviewer="kino-koki",
+            grant=g.delegation_root(("posture_recovery",)))
         self.assertEqual(g.recover(reason="口头复核",
-                                   reviewer="kino-koki"), "normal")
+                                   reviewer="kino-koki",
+                                   approval=ap), "normal")
         self.assertEqual(g.receipt_ledger.stats["granted"], 1)
         self.assertTrue(g.posture.last_attestation.sources[
             "audit_write_ok"].startswith("runtime_posture."))
+        ap2 = g.authorize_recovery(
+            reviewer="kino-koki",
+            grant=g.delegation_root(("posture_recovery",)))
         self.assertEqual(g.recover(reason="逐项复核",
                                    reviewer="kino-koki",
-                                   evidence=FULL_EVIDENCE), "normal")
+                                   evidence=FULL_EVIDENCE,
+                                   approval=ap2), "normal")
         self.assertTrue(g.receipt_ledger.verify()["ok"])
 
 

@@ -63,7 +63,7 @@ def _healthy_seal() -> dict[str, Any]:
 class T01_Invariants(unittest.TestCase):
     def test_report_has_13(self):
         inv = report()["invariants"]
-        self.assertEqual(len(inv), 15)
+        self.assertEqual(len(inv), 16)
         ids = {x["id"] for x in inv}
         self.assertIn("RF12", ids)
         self.assertIn("RF13", ids)
@@ -76,7 +76,7 @@ class T01_Invariants(unittest.TestCase):
         self.assertTrue(f["ok"])
         self.assertEqual(f["fail"], 0)
         # 健康 v3: RF04/RF05 无漏写、RF10 无 brake_probe -> 3 skipped
-        self.assertEqual((f["pass"], f["skipped"]), (11, 4))
+        self.assertEqual((f["pass"], f["skipped"]), (11, 5))
         self.assertEqual(r.get("fidelity_guard"), "active")
         self.assertIsNotNone(g._fidelity_seal)  # noqa: SLF001
         d = g.before_tool("read_file", "{}", _ctx("h0"))

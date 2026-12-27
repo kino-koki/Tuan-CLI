@@ -73,7 +73,7 @@ class T01_Wiring(unittest.TestCase):
         self.assertEqual(EVIDENCE_RULES.get("evidence_sink_failure"),
                          ("sink_clearance_ok", True))
         self.assertIn("sink_clearance_ok", AUTOMATED_FIELDS)
-        self.assertEqual(len(report()["invariants"]), 15)
+        self.assertEqual(len(report()["invariants"]), 16)
 
 
 class T02_DeadlockAndExit(unittest.TestCase):
@@ -114,7 +114,7 @@ class T02_DeadlockAndExit(unittest.TestCase):
         self.assertTrue(f["ok"])
         # 不传 brake_probe -> RF10 如实 skipped (13 pass / 1 skipped)
         self.assertEqual((f["pass"], f["fail"], f["skipped"]),
-                         (14, 0, 1))
+                         (15, 0, 1))
 
     def test_window_nonce_stable_after_receipt(self):
         """接线缺陷回归: 回执写入不得让刚签发的凭证过期。"""

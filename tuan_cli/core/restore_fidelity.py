@@ -61,6 +61,7 @@ INVARIANTS: tuple[tuple[str, str, str], ...] = (
     ("RF13", "历史摘要守恒", "条数与累计 lost 不得超过已接受封条数与实际失败计数上界"),
     ("RF14", "解除凭证绑定当前窗口且链自洽", "clearance 标志与凭证不得口头伪造"),
     ("RF15", "解除凭证有审批决策锚", "有效 clearance 须绑定真实 dossier 审批决策 + delegation 授权"),
+    ("RF16", "整窗姿态恢复有审批决策锚", "fail_closed/degraded -> normal 须有 recovery_authority 消费或 v99 clearance 豁免"),
 )
 
 
@@ -122,7 +123,72 @@ def snapshot_gate(gate: Any) -> dict[str, Any]:
         "clearance": _clearance_snapshot(gate),
         # v99: 解除的审批决策锚 (真实 dossier 决策 + delegation 授权)
         "authority": _authority_snapshot(gate),
+        # v100: 整窗姿态恢复的审批决策锚
+        "recovery_authority": _recovery_authority_snapshot(gate),
     }
+
+
+def _recovery_authority_snapshot(gate: Any) -> dict[str, Any]:
+    """只读复核"整窗姿态恢复"是否有合法审批锚。
+
+    v99 把解除钉成审批锚, 但 ``PostureBudget.recover`` 仍可靠任意
+    reviewer 字符串 + 自动证据从 fail_closed 回 normal (v100 实测)。
+    ``required`` 由**真实姿态链里的 recovery 事件**独立判定, 不认
+    随包声称; v99 有效 clearance 视为等效审批 (SC07 已要求过审批)。
+    """
+    from .receipt_ledger import window_nonce
+    posture = getattr(gate, "posture", None)
+    if posture is None:
+        return {"present": False, "required": False, "valid": False,
+                "chain_ok": False, "consumed": False, "waived": False,
+                "recovery_events": 0, "problems": ["no posture"],
+                "approval_digest": "", "nonce": ""}
+    try:
+        chain = posture.verify_chain()
+        recs = posture.chain()
+        n = sum(1 for x in recs
+                if str(x.get("kind", "")) == "recovery")
+        required = n > 0 and str(getattr(posture, "_posture", "")) == "normal"
+        nonce = window_nonce(posture.events())
+        ra = getattr(gate, "recovery_approvals", None)
+        cur = ra.current(nonce=nonce) if ra is not None else {}
+        # 接线时抓出的真实耦合缺陷: recover 成功后会清空失血窗口,
+        # posture.events() 变成空 -> nonce 与消费时不同, 刚签发的
+        # 审批凭证永远"查不到", RF16 把合规恢复误判成无审批。
+        # 回退到消费链尾记录的窗口, 并用真实 recovery 事件里的
+        # recovery_authority=<digest> 标记做二次独立绑定。
+        rows = list(getattr(ra, "chain", [])) if ra is not None else []
+        if not cur.get("valid") and rows:
+            nonce = str(rows[-1].get("nonce", ""))
+            cur = ra.current(nonce=nonce) if ra is not None else {}
+        v: dict[str, Any] = (ra.verify() if ra is not None
+                             else {"ok": False})
+        sc = getattr(gate, "sink_clearance", None)
+        waived = bool(sc is not None and sc.current().get("valid"))
+        digest = str(cur.get("digest", ""))
+        evs = [x for x in recs
+               if str(x.get("kind", "")) == "recovery"]
+        event_bound = (bool(evs) and bool(digest)
+                       and ("recovery_authority=%s" % digest[:16])
+                       in str(evs[-1].get("detail", "")))
+        valid = (bool(cur.get("valid")) and event_bound) or waived
+        return {"present": ra is not None,
+                "required": bool(required), "valid": valid,
+                "chain_ok": bool(v.get("ok")),
+                "consumed": bool(cur.get("valid")),
+                "waived": waived, "event_bound": event_bound,
+                "recovery_events": n,
+                "posture_chain_ok": bool(chain.get("ok")),
+                "problems": [str(x) for x in
+                             (v.get("problems") or [])],
+                "approval_digest": digest,
+                "nonce": str(nonce)}
+    except Exception as exc:  # noqa: BLE001 - 探测失败不伪造健康
+        return {"present": False, "required": False, "valid": False,
+                "chain_ok": False, "consumed": False, "waived": False,
+                "recovery_events": 0,
+                "problems": ["probe failed: %s" % type(exc).__name__],
+                "approval_digest": "", "nonce": ""}
 
 
 def _authority_snapshot(gate: Any) -> dict[str, Any]:
@@ -195,7 +261,7 @@ def assess(seal: Any, snap: dict[str, Any], *,
     # 版本不支持的层如实 skipped (v1/v2 不含 sink 状态)
     ids = ("RF02", "RF03", "RF04", "RF05", "RF06", "RF07",
            "RF08", "RF09", "RF10", "RF11", "RF12", "RF13",
-           "RF14", "RF15")
+           "RF14", "RF15", "RF16")
     if not supported:
         for rid in ids:
             add(rid, "skipped", "version=%d: legacy_no_sink_state" % version)
@@ -304,6 +370,18 @@ def assess(seal: Any, snap: dict[str, Any], *,
                cl.get("chain_ok"),
                str(cl.get("nonce", ""))
                == str(cl.get("expected_nonce", ""))))
+        ra16 = snap.get("recovery_authority", {})
+        # v100: 整窗姿态恢复 (posture 链里真有 recovery 事件且已回
+        # normal) 必须有合法审批锚; 无恢复事件如实 skipped 不假装通过。
+        if ra16.get("required"):
+            add("RF16", "fail" if not ra16.get("valid") else "pass",
+                "required=%s valid=%s consumed=%s waived=%s events=%d"
+                % (ra16.get("required"), ra16.get("valid"),
+                   ra16.get("consumed"), ra16.get("waived"),
+                   int(ra16.get("recovery_events", 0))))
+        else:
+            add("RF16", "skipped", "no posture recovery in this window")
+
         au = snap.get("authority", {})
         # v99: 有效解除凭证必须有真实审批决策锚 (AP01-AP05);
         # 无凭证时如实跳过, 不假装"不需要审批"。
@@ -324,7 +402,7 @@ def assess(seal: Any, snap: dict[str, Any], *,
                            if x["status"] == "fail"],
             "note": "封条声明 vs 新进程落地; skipped 如实表示无足够信息;"
                     " v97 接进 _before 做持续守卫; v98 接受合规解除凭证;"
-                    " v99 解除须有审批决策锚"}
+                    " v99 解除须有审批决策锚; v100 整窗姿态恢复须有审批锚"}
     return {**body, "digest": _sha(body)[:16]}
 
 

@@ -108,7 +108,8 @@ class ExecutionGate:
             clearance_ok=self._clearance_valid)
         self.posture = PostureBudget(clock=clock,
                                      probe=self.recovery_probe,
-                                     ledger=self.receipt_ledger)
+                                     ledger=self.receipt_ledger,
+                                     authority_check=self._recovery_authority_check)
         self.leases = LeaseAuthority(clock=clock)
         self.delegation = DelegationLedger()
         self.dossier = DecisionDossier(self.session_id, clock=clock)
@@ -147,6 +148,9 @@ class ExecutionGate:
         # v98: fail-closed 的合规出口 (不进 manifest/封条, 跨进程重签)
         from .sink_clearance import SinkClearance
         self.sink_clearance = SinkClearance(self)
+        # v100: 恢复审批决策锚 (fail_closed -> normal 的整窗姿态恢复)
+        from .recovery_authority import RecoveryApprovalLedger
+        self.recovery_approvals = RecoveryApprovalLedger()
         self._register_ledgers()
 
     def _register_ledgers(self) -> None:
@@ -293,17 +297,99 @@ class ExecutionGate:
         return bool(sc.current().get("valid", False))
 
     def recover(self, *, reason: str, reviewer: str = "",
-                evidence: dict | None = None) -> str:
+                evidence: dict | None = None,
+                approval: dict | None = None) -> str:
         p = self.posture.recover(reason=reason, reviewer=reviewer,
-                                 evidence=evidence)
+                                 evidence=evidence, approval=approval)
         a = self.posture.last_attestation
         self._receipted_append("recovery", payload={
             "reviewer": reviewer, "posture": p,
             "granted": bool(a.granted) if a is not None else False,
             "replay": bool(a.replay) if a is not None else False,
             "receipt": a.receipt_digest if a is not None else "",
-            "sources": dict(a.sources or {}) if a is not None else {}})
+            "sources": dict(a.sources or {}) if a is not None else {},
+            "approval_digest": str(
+                self.posture.last_authority.get(
+                    "approval_digest", "")),
+            "authority": "v99_clearance" if self.posture.last_authority.get(
+                "waived") else "recovery_authority"
+            if self.posture.last_authority.get("consumed") else "none"})
         return p
+
+    def _recovery_authority_check(self, approval: Any, nonce: str,
+                                  reviewer: str) -> dict[str, Any]:
+        """v100: PostureBudget.recover 的审批锚回调 (注入, 不反向依赖)。
+
+        豁免: 当前窗口已有 v99 有效 clearance 凭证时视为等效审批 ——
+        SC07 已经要求过真实审批决策 + delegation 授权 + 真跑写入探针,
+        不该再逼用户签第二次 (否则 v98/v99 的合规出口会被重新锁死)。
+        """
+        sc = getattr(self, "sink_clearance", None)
+        if sc is not None and bool(sc.current().get("valid", False)):
+            return {"ok": True, "waived": "v99_clearance",
+                    "approval_digest": str(
+                        sc.current().get("digest", "")),
+                    "note": "v99 clearance 审批已成立, 等效恢复审批"}
+        from .recovery_authority import verify_binding
+        b = verify_binding(self, approval, nonce=nonce,
+                           reviewer=str(reviewer or ""))
+        consumed = self.recovery_approvals.consume(
+            str(b["approval_digest"]), nonce=str(nonce),
+            reviewer=str(reviewer or ""), binding_ok=bool(b["ok"]))
+        out = dict(b)
+        out["consumed"] = consumed
+        out["ok"] = bool(b["ok"]) and consumed
+        out["problems"] = list(b["problems"])
+        if b["ok"] and not consumed:
+            out["problems"].append("RA05 approval replay / consumption denied")
+        out["approval_digest"] = str(b["approval_digest"])
+        return out
+
+    def authorize_recovery(self, *, reviewer: str = "",
+                           reason: str = "",
+                           grant: str = "") -> dict[str, Any]:
+        """v100: 姿态恢复的**审批决策**入口, 写进 dossier 决策链。
+
+        v99 把"解除"钉成审批锚, 但 ``PostureBudget.recover`` 仍靠
+        任意 reviewer 字符串 + 自动证据就从 fail_closed 回 normal
+        (实测复现)。本方法要求真实 delegation grant 显式声明
+        ``posture_recovery`` capability, 把批准写成 ``decision``
+        记录并绑定当前失血窗口 nonce (``receipt_ledger.window_nonce``),
+        返回审批凭证供 ``recover(approval=...)`` 使用。
+        """
+        from .receipt_ledger import window_nonce
+        from .delegation_chain import verify_chain
+        from .recovery_authority import (CAPABILITY, approval_digest,
+                                         approval_payload)
+        rid = str(reviewer or "").strip()
+        if not rid:
+            return {"ok": False, "note": "恢复审批须有具名 reviewer"}
+        chain = self.delegation.chain_to(str(grant or ""))
+        v = verify_chain(chain) if chain else {"ok": False}
+        if not chain or not v.get("ok"):
+            return {"ok": False, "note": "grant 不在有效 delegation 链上"}
+        if CAPABILITY not in set(str(x) for x in getattr(
+                chain[-1], "capabilities", ())):
+            return {"ok": False,
+                    "note": "grant 未声明 %s capability" % CAPABILITY}
+        nonce = window_nonce(self.posture.events())
+        payload = approval_payload(reviewer=rid, reason=reason,
+                                   nonce=nonce, grant=str(grant))
+        if not self._receipted_append("decision", payload=payload):
+            return {"ok": False, "note": "审批决策写入失败"}
+        recs = [x for x in self.dossier.records()
+                if str(getattr(x, "kind", "")) == "decision"
+                and dict(getattr(x, "payload", {})).get("kind")
+                == "posture_recovery_approval"
+                and approval_digest(dict(getattr(x, "payload", {})))
+                == approval_digest(payload)]
+        if not recs:
+            return {"ok": False, "note": "审批决策未落地"}
+        return {"ok": True, "digest": approval_digest(payload),
+                "seq": int(getattr(recs[-1], "seq", 0)),
+                "nonce": nonce, "grant": str(grant),
+                "reviewer": rid,
+                "note": "恢复审批决策已写入 dossier 并绑定当前失血窗口"}
 
     def authorize_clearance(self, *, reviewer: str = "",
                             reason: str = "",

@@ -76,7 +76,7 @@ class T01_Wiring(unittest.TestCase):
     def test_reports(self):
         self.assertEqual(len(ca_report()["invariants"]), 5)
         self.assertEqual(len(sc_report()["invariants"]), 7)
-        self.assertEqual(len(report()["invariants"]), 15)
+        self.assertEqual(len(report()["invariants"]), 16)
         self.assertEqual(ca_report()["capability"], CAPABILITY)
 
 

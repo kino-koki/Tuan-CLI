@@ -112,7 +112,8 @@ class PostureBudget:
 
     def __init__(self, *, degraded_at: float = 4.0, fail_closed_at: float = 9.0,
                  window_s: float = 600.0, clock: Any = None,
-                 probe: Any = None, ledger: Any = None) -> None:
+                 probe: Any = None, ledger: Any = None,
+                 authority_check: Any = None) -> None:
         self._degraded_at = float(degraded_at)
         self._fail_closed_at = float(fail_closed_at)
         self._window = float(window_s)
@@ -123,6 +124,11 @@ class PostureBudget:
         # v86: 可选注入真实证据探针与防重放凭证账本; 都未注入时保持 v85 行为。
         self.probe = probe
         self.ledger = ledger
+        # v100: 由 gate 注入的恢复审批锚回调 (approval, nonce, reviewer) -> dict
+        # 底层类不反向依赖 gate; 未注入时保持 v86 行为 (直接构造 PostureBudget
+        # 的既有测试/门禁不受影响)。
+        self._authority_check = authority_check
+        self.last_authority: dict[str, Any] = {}
         self.last_attestation: Any = None
 
     def _now(self, now: float | None = None) -> float:
@@ -194,7 +200,8 @@ class PostureBudget:
 
     def recover(self, *, reason: str, reviewer: str = "",
                 now: float | None = None,
-                evidence: dict[str, Any] | None = None) -> str:
+                evidence: dict[str, Any] | None = None,
+                approval: dict[str, Any] | None = None) -> str:
         """v85: 恢复必须逐项出示失血来源的已解除证据, 不再凭一句话回 normal。
 
         原实现只要 ``reason`` 非空就整窗清空并一步回 ``normal``：
@@ -216,11 +223,30 @@ class PostureBudget:
                                 caller_evidence=evidence,
                                 nonce=nonce, ledger=self.ledger)
         self.last_attestation = check
-        if check.granted:
+        # v100: v86 的 granted 只表示"自动证据齐备 + reviewer 非空";
+        # 而 reviewer 是任意字符串。fail_closed/degraded -> normal 的整窗
+        # 姿态恢复必须另有**审批决策锚** (真实 delegation 授权 + dossier
+        # 决策 + 窗口绑定 + 一次性消费)。实测缺口: 三次规则表内失血到
+        # fail_closed, recover(reviewer="anyone...") 直接回 normal,
+        # dossier 审批决策数=0, clearance=0 —— v99 的 SC07 被完全绕过。
+        auth: dict[str, Any] = {"ok": True, "skipped": True,
+                                "note": "no authority_check injected"}
+        granted = bool(check.granted)
+        if check.granted and self._authority_check is not None:
+            auth = self._authority_check(approval, nonce, reviewer) or {}
+            granted = bool(auth.get("ok"))
+        self.last_authority = auth
+        if granted:
             self._events = []
             self._posture = "normal"
             src = ",".join(sorted(set(
-                (check.sources or {}).values())))[:80]
+                (check.sources or {}).values())))[:110]
+            # v100: 审批 digest 标记放最前且不被 src 截断, 供
+            # RF16 对真实 recovery 事件做独立绑定复核。
+            mark = ("recovery_authority=%s " %
+                    str(auth["approval_digest"])[:16]
+                    ) if auth.get("approval_digest") else ""
+            src = (mark + src)[:160]
             self._record("recovery", "normal",
                          "reviewer=%s reason=%s receipt=%s sources=%s"
                          % (reviewer[:60], reason[:110],
@@ -229,7 +255,9 @@ class PostureBudget:
             old = self._posture
             # 只降一档; 已经是 degraded 就原地不动, 绝不静默回 normal
             self._posture = ("degraded" if old == "fail_closed" else old)
-            why = ("replay_rejected" if check.replay else "unverified")
+            why = ("replay_rejected" if check.replay
+                   else "authority_unverified_recovery"
+                   if (check.granted and not granted) else "unverified")
             detail = ("reviewer=%s reason=%s %s: missing=%s unknown=%s "
                       "unavailable=%s overrides=%s"
                       % (reviewer[:60], reason[:80], why,
@@ -237,8 +265,13 @@ class PostureBudget:
                          ",".join(check.unknown)[:60],
                          ",".join(check.unavailable)[:60],
                          ",".join(check.override_rejected)[:60]))
+            if why == "unverified_recovery" and auth.get("problems"):
+                detail += (" authority=%s"
+                           % ",".join(str(x) for x in auth["problems"])[:90])
             self._record(("%s_recovery" % why) if check.replay
-                         else "unverified_recovery",
+                         else ("unverified_recovery"
+                               if why == "unverified"
+                               else "authority_unverified_recovery"),
                          self._posture, detail, t)
         return self._posture
 

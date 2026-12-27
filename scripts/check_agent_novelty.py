@@ -331,12 +331,19 @@ def probe_posture() -> dict[str, Any]:
     fake_ev.update({"audit_write_ok": True, "guard_wired": True,
                     "evidence_chain_ok": True, "isolation_ok": True})
     g.observe_bleed("audit_write_failed")
+    # v100: 整窗姿态恢复须有审批决策锚 (RA01-RA05), 每个窗口各签一次
+    _ap1 = g.authorize_recovery(
+        reviewer="kino-koki",
+        grant=g.delegation_root(("posture_recovery",)))
     first = g.recover(reason="逐项复核", reviewer="kino-koki",
-                      evidence=fake_ev)
+                      evidence=fake_ev, approval=_ap1)
     # 再来一次: nonce 变了 (新窗口空), 但探针会拒绝覆盖自动字段
     g.observe_bleed("audit_write_failed")
+    _ap2 = g.authorize_recovery(
+        reviewer="kino-koki",
+        grant=g.delegation_root(("posture_recovery",)))
     second = g.recover(reason="再来一次", reviewer="kino-koki",
-                       evidence=fake_ev)
+                       evidence=fake_ev, approval=_ap2)
     rec = [x for x in g.dossier.records() if x.kind == "recovery"]
     gate_wired = (wired and first == "normal" and second == "normal"
                   and len(rec) >= 2 and bool(rec[-1].payload["sources"])
@@ -932,7 +939,7 @@ def probe_posture() -> dict[str, Any]:
     _f96 = _r96["fidelity"]
     _v96 = _gB.write_receipts.verify()
     v96_materialized = (
-        len(_rf_report96()["invariants"]) == 15
+        len(_rf_report96()["invariants"]) == 16
         and bool(_r96.get("losses_materialized"))
         and _v96["restored_losses"] == int(_s96["write_receipt_lost"])
         and _v96["lost"] == 0 and _v96["issued"] >= 1
@@ -940,7 +947,7 @@ def probe_posture() -> dict[str, Any]:
         and _gB.write_receipts.restored_losses()[0]["old_head"]
         == _s96["write_receipt_head"]
         and bool(_f96["ok"]) and _f96["pass"] == 14
-        and _f96["skipped"] == 1  # v99: 无解除凭证 -> RF15 如实 skipped
+        and _f96["skipped"] == 2  # v99/v100 -> RF15/RF16 如实 skipped
         and _vc96(_f96, _s96, _snap96(_gB), brake_probe=True)["ok"])
     # 负例: 模拟 v95 (只复现计数, 不复现凭证)
     _gC = _EG96("s-C-v96", workspace="")
@@ -982,7 +989,7 @@ def probe_posture() -> dict[str, Any]:
     _r97 = _g97.restore_from_seal(_hs97)
     _b97 = _g97.before_tool("read_file", "{}", _ctx97("h97r"))
     v97_guard_active = (
-        len(_rf97()["invariants"]) == 15
+        len(_rf97()["invariants"]) == 16
         and _r97.get("fidelity_guard") == "active"
         and _g97._fidelity_seal is not None  # noqa: SLF001
         and bool(_r97["fidelity"]["ok"])
@@ -1185,6 +1192,105 @@ def probe_posture() -> dict[str, Any]:
         and _dup99
         and _g99.sink_clearance.current()["valid"])
 
+    # v100: 整窗姿态恢复的审批决策锚 (v99 审批锚的旁路)
+    from tuan_cli.core import recovery_authority as _ra100  # noqa: E402
+    from tuan_cli.core.execution_gate import ExecutionGate as _EG100  # noqa: E402
+    from tuan_cli.core.restore_fidelity import (  # noqa: E402
+        assess as _assess100, snapshot_gate as _snap100)
+    from tuan_cli.core.session_seal import seal_gate as _sgate100  # noqa: E402
+
+    def _bled100(tag: str) -> Any:
+        gg = _EG100(tag, workspace="")
+        for k in ("audit_write_failed", "isolation_degraded",
+                  "guard_unwired"):
+            gg.observe_bleed(k, detail="probe")
+        return gg
+
+    def _ap100(gg: Any, caps: tuple[str, ...]
+               = (_ra100.CAPABILITY,)) -> dict[str, Any]:
+        return gg.authorize_recovery(
+            reviewer="ops", grant=gg.delegation_root(caps))
+
+    _g100a = _bled100("s-A100")
+    _p100a = _g100a.recover(
+        reason="口头复核", reviewer="anyone_who_can_call_python")
+    _g100 = _bled100("s-B100")
+    _apx100 = _ap100(_g100)
+    _p100 = _g100.recover(reason="逐项复核完成", reviewer="ops",
+                          approval=_apx100)
+    _at100 = _g100.posture.last_authority
+    _sn100 = _snap100(_g100)
+    _f100 = _assess100(
+        _sgate100(_EG100("h-100", workspace=""), created_at=50.0)["seal"],
+        _sn100, brake_probe=True)
+    _rf16100 = next(x["status"] for x in _f100["results"]
+                    if x["id"] == "RF16")
+    v100_authority = (
+        len(_ra100.report()["invariants"]) == 5
+        and _p100a != "normal" and _p100 == "normal"
+        and not bool(_g100a.posture.last_authority.get("ok"))
+        and bool(_at100.get("ok")) and bool(_at100.get("consumed"))
+        and all(_at100.get("checks", {}).values())
+        and bool(_g100.recovery_approvals.verify()["ok"])
+        and bool(_sn100["recovery_authority"]["valid"])
+        and _rf16100 == "pass")
+    # 负例: 缺 capability / 删审批决策 / 篡改消费链
+    _g100b = _bled100("s-C100")
+    _badcap100 = not _ap100(_g100b, ("read_only",))["ok"]
+    _g100c = _bled100("s-D100")
+    _ap100c = _ap100(_g100c)
+    _g100c.dossier._records = [  # noqa: SLF001
+        x for x in _g100c.dossier._records  # noqa: SLF001
+        if dict(getattr(x, "payload", {})).get("kind")
+        != "posture_recovery_approval"]
+    _p100c = _g100c.recover(reason="逐项复核", reviewer="ops",
+                            approval=_ap100c)
+    _g100d = _bled100("s-E100")
+    _ap100d = _ap100(_g100d)
+    _g100d.recover(reason="逐项复核", reviewer="ops",
+                   approval=_ap100d)
+    _g100d.recovery_approvals.chain[-1]["reviewer"] = ""
+    _f100d = _assess100(
+        _sgate100(_EG100("h-100d", workspace=""),
+                  created_at=50.0)["seal"],
+        _snap100(_g100d), brake_probe=True)
+    _rf16100d = next(x["status"] for x in _f100d["results"]
+                     if x["id"] == "RF16")
+    v100_binding = (
+        _badcap100 and _p100c != "normal"
+        and not _g100c.posture.last_authority["checks"]["RA01"]
+        and not _g100d.recovery_approvals.verify()["ok"]
+        and _rf16100d == "fail"
+        and not _snap100(_g100d)["recovery_authority"]["valid"])
+    # 豁免: v99 clearance 审批已成立时不再逼签第二次
+    _g100e = _bled100("s-F100")
+    _ap100e = _ap100(_g100e)
+    _g100e.recover(reason="逐项复核", reviewer="ops",
+                   approval=_ap100e)
+    _dg100 = _g100e.dossier; _og100 = _dg100.append
+
+    def _boom100(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("audit sink down")
+        return _og100(kind, **kw)
+
+    _dg100.append = _boom100
+    _g100e.before_tool("probe", "{}", _t99.SimpleNamespace(
+        session_id="s-F100", workspace="", diagnostic=False))
+    _g100e.after_tool("probe", "OK")
+    _dg100.append = _og100
+    _cap100 = _g100e.authorize_clearance(
+        reviewer="ops",
+        grant=_g100e.delegation_root(("sink_clearance",)))
+    _cl100 = _g100e.clear_sink_failure(reviewer="ops",
+                                       approval=_cap100)
+    _p100e = _g100e.recover(reason="已修好", reviewer="ops")
+    v100_waiver = (
+        bool(_cl100["ok"]) and _p100e == "normal"
+        and _g100e.posture.last_authority.get("waived")
+        == "v99_clearance"
+        and _g100e.recovery_approvals.verify()["entries"] == 1)
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -1240,6 +1346,9 @@ def probe_posture() -> dict[str, Any]:
         "v99_clearance_authority": v99_authority,
         "v99_decision_binding_red": v99_binding,
         "v99_binding_tamper_and_replay": v99_hardening,
+        "v100_recovery_authority": v100_authority,
+        "v100_decision_and_chain_red": v100_binding,
+        "v100_v99_clearance_waiver": v100_waiver,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

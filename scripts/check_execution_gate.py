@@ -150,6 +150,17 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/restore_fidelity.py"),
         "v99_clearance": "SC07" in _read(
             "tuan_cli/core/sink_clearance.py"),
+        "v100_module": (ROOT / "tuan_cli/core/recovery_authority.py").is_file(),
+        "v100_tests": (ROOT / "tests/test_core_v100_recovery_authority.py").is_file(),
+        "v100_docs": "整窗姿态恢复" in _read("docs/execution-gate.md"),
+        "v100_changelog": "v100" in _read("CHANGELOG.md"),
+        "v100_day1": "恢复审批决策锚" in _read("scripts/day1_verify.py"),
+        "v100_gate": "authorize_recovery" in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v100_posture": "authority_check" in _read(
+            "tuan_cli/core/posture_budget.py"),
+        "v100_fidelity": "RF16" in _read(
+            "tuan_cli/core/restore_fidelity.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -230,7 +241,12 @@ def probe_runtime() -> dict[str, Any]:
     ctx.diagnostic = False
 
     # 恢复必须显式
+    # v100: 整窗姿态恢复须有审批决策锚 (不再是任意 reviewer 字符串)
+    _ap_rt = gate.authorize_recovery(
+        reviewer="kino-koki",
+        grant=gate.delegation_root(("posture_recovery",)))
     gate.recover(reason="人工复核: 审计写入恢复", reviewer="kino-koki",
+                 approval=_ap_rt,
                     evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
                        "isolation_backend": "engine", "isolation_ok": True,
                        "evidence_chain_ok": True, "audit_replay_count": 0,
@@ -1898,7 +1914,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         g.after_tool("probe", "OK")
         return g, seal_gate(g, created_at=100.0)["seal"]
 
-    wired = (len(rf_report()["invariants"]) == 15
+    wired = (len(rf_report()["invariants"]) == 16
              and "restore_fidelity_gap" in BLEED_WEIGHTS)
     gA, seal = failing_session()
     # 干净闭环: 真"重启"
@@ -1915,8 +1931,8 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         and v["issued"] >= 1  # restore 写入本身有凭证 (v96 修的绕过点)
         and bool(v["chain_ok"])
         and bool(f["ok"]) and f["pass"] == 14 and f["fail"] == 0
-        # v99: 本窗口没有解除凭证 -> RF15 如实 skipped
-        and f["skipped"] == 1
+        # v99/v100: 无解除凭证 / 无整窗姿态恢复 -> RF15, RF16 如实 skipped
+        and f["skipped"] == 2
         and len(gB.write_receipts.restored_losses()) == 1
         and gB.write_receipts.restored_losses()[0]["old_head"]
         == seal["write_receipt_head"]
@@ -1991,7 +2007,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
     legacy["digest"] = _seal_sha({k2: v for k2, v in legacy.items()
                                   if k2 != "digest"})
     fL = assess(legacy, snapshot_gate(gB))
-    legacy_ok = (fL["ok"] and fL["skipped"] == 14
+    legacy_ok = (fL["ok"] and fL["skipped"] == 15
                  and fL["pass"] == 1
                  and "legacy_no_sink_state" in
                  str(fL["results"][1]["detail"]))
@@ -2061,7 +2077,7 @@ def probe_v97_fidelity_guard() -> dict[str, Any]:
         return types.SimpleNamespace(session_id=sid, workspace="",
                                     diagnostic=False)
 
-    wired = len(rf_report()["invariants"]) == 15
+    wired = len(rf_report()["invariants"]) == 16
     hs = healthy_seal()
     fs = failing_session()
 
@@ -2073,10 +2089,10 @@ def probe_v97_fidelity_guard() -> dict[str, Any]:
                   and g0._fidelity_seal is not None  # noqa: SLF001
                   and bool(r0["fidelity"]["ok"])
                   # 健康 v3: 无漏写 (RF04/RF05 skipped)、无
-                  # brake_probe/RF15 (no clearance) -> 11 pass / 4 skipped,
+                  # brake_probe/RF15/RF16 (no recovery) -> 11 pass / 5 skipped,
                   # 其余 10 项不含任何 fail, 不误伤正常会话
                   and r0["fidelity"]["pass"] == 11
-                  and r0["fidelity"]["skipped"] == 4
+                  and r0["fidelity"]["skipped"] == 5
                   and r0["fidelity"]["fail"] == 0
                   and benign0.allowed and benign0.reason == "gate allow")
 
@@ -2480,6 +2496,223 @@ def probe_v99_clearance_authority() -> dict[str, Any]:
                        window_red))}
 
 
+def probe_v100_recovery_authority() -> dict[str, Any]:
+    """v100: 整窗姿态恢复的审批决策锚; 真跑 A/B + 变异。
+
+    真实缺口 (实测复现): v99 把**解除**钉成 SC07 审批锚, 但同一会话
+    里更宽的特权路径 ``PostureBudget.recover`` 仍只靠任意 reviewer
+    字符串 + v86 自动证据就从 fail_closed 回 normal::
+
+        for k in ("audit_write_failed", "isolation_degraded",
+                  "guard_unwired"): g.observe_bleed(k)
+        g.recover(reason="口头复核", reviewer="anyone_who_can_call_python")
+        # -> normal, granted=True, 三个 benign 全 gate allow
+        #    dossier 审批决策数 = 0, clearance entries = 0
+
+    v99 的审批锚被一条完全没被它约束的旁路绕过, 且这条旁路恢复的是
+    **整窗姿态** (比解除单个标志更宽)。
+    """
+    import types
+    from tuan_cli.core import recovery_authority as ra
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.restore_fidelity import assess, snapshot_gate
+    from tuan_cli.core.session_seal import seal_gate
+
+    def ctx(sid: str) -> Any:
+        return types.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    def bled(tag: str) -> Any:
+        g = ExecutionGate(tag, workspace="")
+        for k in ("audit_write_failed", "isolation_degraded",
+                  "guard_unwired"):
+            g.observe_bleed(k, detail="probe")
+        return g
+
+    def approve(g: Any, reviewer: str = "ops",
+                caps: tuple[str, ...] = (ra.CAPABILITY,)) -> dict[str, Any]:
+        return g.authorize_recovery(
+            reviewer=reviewer, grant=g.delegation_root(caps))
+
+    wired = (len(ra.report()["invariants"]) == 5
+             and "RF16" in _read(
+                 "tuan_cli/core/restore_fidelity.py")
+             and "authorize_recovery" in _read(
+                 "tuan_cli/core/execution_gate.py"))
+
+    # A: 旧缺口不再成立 —— 任意 reviewer 不能回 normal
+    g0 = bled("s-w0")
+    r0 = g0.recover(reason="口头复核",
+                    reviewer="anyone_who_can_call_python")
+    blocked = (r0 != "normal" and g0.posture.posture == "degraded"
+               and not g0.posture.last_authority.get("ok")
+               and not g0.posture.last_authority.get("consumed")
+               and "RA01" in " ".join(
+                   str(x) for x in g0.posture.last_authority.get(
+                       "problems", [])))
+
+    # B: 合法审批闭环 (RA01-RA05 全绿)
+    g1 = bled("s-w1")
+    ap1 = approve(g1)
+    p = g1.recover(reason="逐项复核完成", reviewer="ops",
+                   approval=ap1)
+    a = g1.posture.last_authority
+    tools = [g1.before_tool(x, "{}", ctx("s-w1"))
+             for x in ("read_file", "git_status", "doctor")]
+    hs = seal_gate(ExecutionGate("h-w1", workspace=""),
+                   created_at=50.0)["seal"]
+    f = assess(hs, snapshot_gate(g1), brake_probe=True)
+    # 只看 RF16 单项状态: 健康封条对账一个失血过的 gate 会让 RF09
+    # 判红 (与 v100 无关), 不拿整包 ok 当本层结论。
+    rf16_ok = next(x["status"] for x in f["results"]
+                   if x["id"] == "RF16")
+    clean_ok = (
+        bool(ap1["ok"]) and p == "normal"
+        and bool(a.get("ok")) and bool(a.get("consumed"))
+        and all(a.get("checks", {}).values())
+        and g1.recovery_approvals.verify()["ok"]
+        and g1.recovery_approvals.current(
+            nonce=a["nonce"])["valid"]
+        and all(x.allowed and x.reason == "gate allow" for x in tools)
+        and rf16_ok == "pass"
+        and bool(g1.posture.verify_chain()["ok"]))
+
+    # 豁免: v99 clearance 审批已成立时不再逼签第二次 (v98/v99 不死锁)
+    g2 = bled("s-w2")
+    ap2 = approve(g2)
+    g2.recover(reason="逐项复核", reviewer="ops", approval=ap2)
+    # 构造一个 evidence sink 失败并取得有效 clearance 的新窗口
+    d = g2.dossier; orig = d.append
+
+    def boom(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("audit sink down")
+        return orig(kind, **kw)
+
+    d.append = boom
+    g2.before_tool("probe", "{}", ctx("s-w2"))
+    g2.after_tool("probe", "OK")
+    d.append = orig
+    cap = g2.authorize_clearance(
+        reviewer="ops", grant=g2.delegation_root(("sink_clearance",)))
+    cl = g2.clear_sink_failure(reviewer="ops", approval=cap)
+    pr = g2.recover(reason="已修好", reviewer="ops")
+    waived = (bool(cl["ok"]) and pr == "normal"
+              and g2.posture.last_authority.get("waived")
+              == "v99_clearance"
+              and g2.recovery_approvals.verify()["entries"] == 1)
+
+    # 负例 1: 审批入口拒绝空 reviewer / 缺 capability / 伪造 grant
+    g3 = bled("s-w3")
+    no_rev = not g3.authorize_recovery(
+        reviewer="", grant=g3.delegation_root((ra.CAPABILITY,)))["ok"]
+    badcap = not g3.authorize_recovery(
+        reviewer="ops", grant=g3.delegation_root(("read_only",)))["ok"]
+    fake = not g3.authorize_recovery(
+        reviewer="ops", grant="0" * 64)["ok"]
+    approval_input_red = no_rev and badcap and fake
+
+    # 负例 2: 删除审批决策 -> RA01 红, recover 不回 normal
+    g4 = bled("s-w4")
+    ap4 = approve(g4)
+    g4.dossier._records = [  # noqa: SLF001
+        x for x in g4.dossier._records  # noqa: SLF001
+        if dict(getattr(x, "payload", {})).get("kind")
+        != "posture_recovery_approval"]
+    p4 = g4.recover(reason="逐项复核", reviewer="ops",
+                    approval=ap4)
+    decision_deleted = (p4 != "normal"
+                        and not g4.posture.last_authority["checks"]["RA01"]
+                        and not g4.recovery_approvals.verify()["entries"])
+
+    # 负例 3: 篡改审批载荷 / 凭证 digest / seq -> 绑定判红
+    g5 = bled("s-w5")
+    ap5 = approve(g5)
+    for r in g5.dossier._records:  # noqa: SLF001
+        if dict(getattr(r, "payload", {})).get(
+                "kind") == "posture_recovery_approval":
+            r.payload["reviewer"] = "attacker"
+    p5 = g5.recover(reason="逐项复核", reviewer="ops",
+                    approval=ap5)
+    payload_red = (p5 != "normal"
+                   and not g5.posture.last_authority["checks"]["RA02"])
+    g6 = bled("s-w6")
+    ap6 = approve(g6)
+    ap6["digest"] = "0" * 16
+    p6 = g6.recover(reason="逐项复核", reviewer="ops",
+                    approval=ap6)
+    digest_red = p6 != "normal" and not g6.posture.last_authority["ok"]
+    g7 = bled("s-w7")
+    ap7 = approve(g7)
+    ap7["seq"] = 0
+    p7 = g7.recover(reason="逐项复核", reviewer="ops",
+                    approval=ap7)
+    seq_red = p7 != "normal" and not g7.posture.last_authority["checks"]["RA04"]
+
+    # 负例 4: 旧窗口审批不能用于新窗口 (RA02) + 重放审批 (RA05)
+    g8 = bled("s-w8")
+    stale = approve(g8)
+    g8.observe_bleed("audit_drop_detected", detail="probe")
+    p8 = g8.recover(reason="逐项复核", reviewer="ops",
+                    approval=stale)
+    stale_red = p8 != "normal" and not g8.posture.last_authority["ok"]
+    g9 = bled("s-w9")
+    ap9 = approve(g9)
+    g9.recover(reason="逐项复核", reviewer="ops", approval=ap9)
+    before9 = g9.recovery_approvals.verify()["entries"]
+    # 同一份审批用于**新的**失血窗口: nonce 已变, RA02 判红且
+    # 消费链不得增长 (不改账本内存, 是真实的防重放语义)。
+    # 用规则表内、自动探针可核验的失血开新窗口, 保证 v86 会 granted
+    # 从而真正走到 v100 审批锚 (否则停在 v86 证据层看不出 RA02)。
+    g9.observe_bleed("audit_write_failed", detail="probe")
+    p9 = g9.recover(reason="再次复核", reviewer="ops",
+                    approval=ap9)
+    # 姿态本来就在 normal, v85 的"只降一档"语义不会把它降下来;
+    # 判据是**审批锚拒绝这次恢复**且消费链不增长、v86 确实 granted
+    # (证明真的走到了 v100 层, 不是被 v86 证据层挡住)。
+    replay_red = (before9 == 1
+                  and bool(g9.posture.last_attestation.granted)
+                  and g9.recovery_approvals.verify()["entries"] == 1
+                  and not g9.posture.last_authority.get("ok")
+                  and not g9.posture.last_authority.get("consumed")
+                  and not g9.posture.last_authority.get(
+                      "checks", {}).get("RA02", True))
+
+    # 负例 5: 篡改消费链 -> RF16 判红, 持续守卫发现轮拦 benign
+    g10 = bled("s-w10")
+    ap10 = approve(g10)
+    g10.recover(reason="逐项复核", reviewer="ops", approval=ap10)
+    g10.recovery_approvals.chain[-1]["reviewer"] = ""
+    f10 = assess(hs, snapshot_gate(g10), brake_probe=True)
+    rf16_10 = next(x["status"] for x in f10["results"]
+                   if x["id"] == "RF16")
+    chain_red = (not g10.recovery_approvals.verify()["ok"]
+                 and rf16_10 == "fail"
+                 and not snapshot_gate(g10)[
+                     "recovery_authority"]["valid"]
+                 and not g10.recovery_approvals.verify_claim(
+                     {"ok": True, "digest": "0" * 16})["ok"])
+
+    # 负例 6: verify_claim 篡改判红
+    v = g1.recovery_approvals.verify()
+    bad = dict(v); bad["ok"] = False
+    claim = (g1.recovery_approvals.verify_claim(v)["ok"]
+             and not g1.recovery_approvals.verify_claim(bad)["ok"])
+    return {"main_chain_wired": wired and clean_ok,
+            "arbitrary_reviewer_blocked": blocked,
+            "v99_clearance_waiver": waived,
+            "approval_input_red": approval_input_red,
+            "decision_deleted_red": decision_deleted,
+            "payload_digest_seq_red": payload_red and digest_red and seq_red,
+            "stale_and_replay_red": stale_red and replay_red,
+            "consumption_chain_red": chain_red,
+            "claim_tamper_red": claim,
+            "ok": all((wired, clean_ok, blocked, waived,
+                       approval_input_red, decision_deleted,
+                       payload_red, digest_red, seq_red,
+                       stale_red, replay_red, chain_red, claim))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -2499,7 +2732,8 @@ def main(argv: list[str] | None = None) -> int:
          "v96_restore_fidelity": probe_v96_restore_fidelity(),
          "v97_fidelity_guard": probe_v97_fidelity_guard(),
          "v98_sink_clearance": probe_v98_sink_clearance(),
-         "v99_clearance_authority": probe_v99_clearance_authority()}
+         "v99_clearance_authority": probe_v99_clearance_authority(),
+         "v100_recovery_authority": probe_v100_recovery_authority()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

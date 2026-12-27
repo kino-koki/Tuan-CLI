@@ -54,7 +54,12 @@ def test_posture_bleed_brakes_execution_and_requires_explicit_recovery():
     diag = types.SimpleNamespace(**{**vars(CTX), "diagnostic": True})
     assert g.before_tool("read_file", "{}", diag).allowed
     assert g.verify()["ok"]
+    # v100: 整窗姿态恢复须有审批决策锚 (不再是任意 reviewer 字符串)
+    ap = g.authorize_recovery(
+        reviewer="kino-koki",
+        grant=g.delegation_root(("posture_recovery",)))
     assert g.recover(reason="人工复核", reviewer="kino-koki",
+               approval=ap,
                evidence={"audit_write_ok": True, "probe_ok": True, "guard_wired": True,
                        "isolation_backend": "engine", "isolation_ok": True,
                        "evidence_chain_ok": True, "audit_replay_count": 0,

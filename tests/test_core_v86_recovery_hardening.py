@@ -159,8 +159,11 @@ class T03_MainChain(unittest.TestCase):
     def test_gate_recover_uses_real_probe_and_replay_guard(self):
         g = ExecutionGate("s", workspace="")
         g.observe_bleed("audit_write_failed")
+        ap1 = g.authorize_recovery(
+            reviewer="kino-koki",
+            grant=g.delegation_root(("posture_recovery",)))
         first = g.recover(reason="逐项复核", reviewer="kino-koki",
-                          evidence=FULL)
+                          evidence=FULL, approval=ap1)
         a = g.posture.last_attestation
         self.assertEqual(first, "normal")
         self.assertTrue(a.granted)
@@ -177,8 +180,11 @@ class T03_MainChain(unittest.TestCase):
                             if x["kind"] == "recovery"))
         # 新窗口允许新凭证, 不是永久拉黑
         g.observe_bleed("audit_write_failed")
+        ap2 = g.authorize_recovery(
+            reviewer="kino-koki",
+            grant=g.delegation_root(("posture_recovery",)))
         second = g.recover(reason="再来一次", reviewer="kino-koki",
-                           evidence=FULL)
+                           evidence=FULL, approval=ap2)
         self.assertEqual(second, "normal")
         self.assertEqual(g.receipt_ledger.stats["granted"], 2)
 

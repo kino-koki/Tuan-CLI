@@ -80,8 +80,12 @@ def test_escalation_to_fail_closed_and_explicit_recovery(signals):
     assert att.missing and att.sources["audit_write_ok"].startswith(
         "runtime_posture.")
     signals["fails"] = 0
+    ap = g.authorize_recovery(
+        reviewer="kino-koki",
+        grant=g.delegation_root(("posture_recovery",)))
     assert g.recover(reason="逐项复核: 审计写入已恢复",
-                     reviewer="kino-koki", evidence=ev) == "normal"
+                     reviewer="kino-koki", evidence=ev,
+                     approval=ap) == "normal"
     assert g.receipt_ledger.verify()["ok"]
     # 水位不回退, 恢复后同一计数不会立刻再把姿态打回去
     assert g.before_tool("custom_probe", "{}", CTX).allowed

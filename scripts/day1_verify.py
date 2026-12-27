@@ -641,6 +641,21 @@ def g_execgate():
               and bool(v99.get("approval_seq_red"))
               and bool(v99.get("stale_window_approval_red")),
               "probes green")
+        v100 = d.get("v100_recovery_authority", {})
+        check("execgate", "恢复审批决策锚 (整窗姿态恢复 + v99 豁免)",
+              bool(v100.get("main_chain_wired"))
+              and bool(v100.get("arbitrary_reviewer_blocked"))
+              and bool(v100.get("v99_clearance_waiver"))
+              and bool(v100.get("approval_input_red")),
+              ", ".join(x for x, ok in v100.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "恢复审批负例 (删决策/篡改/重放/消费链)",
+              bool(v100.get("decision_deleted_red"))
+              and bool(v100.get("payload_digest_seq_red"))
+              and bool(v100.get("stale_and_replay_red"))
+              and bool(v100.get("consumption_chain_red"))
+              and bool(v100.get("claim_tamper_red")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

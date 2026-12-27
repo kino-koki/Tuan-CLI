@@ -1409,3 +1409,58 @@ dossier/全部账本的持写权限者; 落地的是"审批动作必须是链内
 只读快照对账, 不落盘不带签名; `skipped` 不是 `pass`; 凭证仍不进
 v91 manifest / v3 封条, 跨进程必须重新审批与签发; 不替代 v86–v98
 各层; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v100: 整窗姿态恢复的审批决策锚 —— v99 的审批锚不该有旁路。**
+v99 把**解除**钉成 SC07 / AP01-AP05 / RF15, 但同一会话里更宽的
+特权路径没被它约束: `PostureBudget.recover` 仍只靠 v86 自动证据 +
+任意 `reviewer` 字符串就从 fail_closed 回 normal。实测: 三次规则
+表内失血后 `recover(reason="口头复核",
+reviewer="anyone_who_can_call_python")` -> `normal`、`granted=True`、
+三个 benign 全 gate allow, 而 dossier 里**零审批决策**、
+clearance entries=0、无 delegation 授权。**v99 的审批锚被一条
+完全没被它约束的旁路绕过, 且这条旁路恢复的是整窗姿态
+(比解除单个标志更宽)。** `core/recovery_authority.py` 新增
+**RA01-RA05** 纯函数、离线可复核: 审批决策真实存在于
+`dossier.records()` / 载荷绑定 reviewer 与**恢复窗口 nonce**
+(`receipt_ledger.window_nonce`, 与 v86 凭证同一真源) / grant 在
+有效 delegation 链上且显式声明 `posture_recovery` capability /
+`approval_seq` 绑定真实决策 / `(digest, nonce)` 经 append-only
+sha256 `RecoveryApprovalLedger` 一次性消费防重放。
+`PostureBudget.recover(approval=...)` 通过构造注入的
+`authority_check` 回调消费本层 (底层类不反向依赖 gate, 未注入时
+保持 v86 行为), 在 v86 `attest_recovery` granted **之后**生效;
+不通过则走"只降一档、不清窗"分支并如实记
+`authority_unverified_recovery` 与 RA 问题清单。v86 的 granted
+仍只表示"证据齐备", 不冒充 v100 结论。
+`ExecutionGate.authorize_recovery()` 是审批入口 (真实 grant +
+显式 capability, 写 `decision` 记录并绑定窗口 nonce),
+`recover(approval=...)` 透传, 回执带 `approval_digest`/`authority`,
+姿态链 `recovery` 事件 detail 带完整 `recovery_authority=<digest>`
+标记 (放最前不被 src 截断 —— 接线时抓出的真实缺陷)。
+**豁免**: 当前窗口已有 **v99 有效 clearance 凭证**时视为等效审批
+(SC07 已要求过真实审批 + delegation 授权 + 真跑探针), 不二次
+签发, 如实标 `waived="v99_clearance"`, v98/v99 出口不死锁。
+`snapshot_gate` 新增 `recovery_authority` 摘要; **RF16** 要求
+有真实 `recovery` 事件且已回 normal 的窗口必须有合法审批锚,
+否则 v97 持续守卫发现轮拦 benign; 无恢复事件如实 `skipped`。
+不变量扩到 **RF01-RF16**。
+**接线时抓出的第二个真实耦合缺陷**: recover 成功后清空失血窗口,
+`posture.events()` 变空 -> nonce 与消费时不同, 刚签发的审批凭证
+永远"查不到", RF16 把合规恢复误判成无审批; 现回退到消费链尾
+记录的窗口, 并用真实 recovery 事件里的 digest 标记二次独立绑定。
+负例真跑: 任意 reviewer 无审批 -> 只降一档 + RA01 红; 缺
+capability / 伪造 grant / 空 reviewer -> 审批入口拒绝; 删审批
+决策 -> RA01 红; 篡改载荷 / digest / seq -> RA02/绑定/RA04 红;
+旧窗口审批 / 同一审批再用 -> RA02 红且消费链不增长; 篡改消费链
+-> RF16 红 + verify_claim 红; v99 clearance 豁免生效。由
+`check_execution_gate` 新增 `v100_recovery_authority` 真跑组 +
+8 项防回退、`check_agent_novelty` 新增 3 项、10 项新回归测试、
+day1 新增 2 项验证; v99 口径 15 -> 16 全量对齐 (含 v96/v97/v98/v99
+门禁与回归的 pass/skipped 断言), 6 处旧 `recover()` 调用按新语义
+补审批锚; CI workflow 与权威补丁无需改动。
+边界: 不防能调 `delegation_root(("posture_recovery",))` 并同时改
+dossier/全部账本的持写权限者; 落地的是"恢复审批必须是链内可复核、
+与窗口绑定的真实决策", 不是外部身份认证。`verify_binding` 是纯
+只读快照对账, 不落盘不带签名; `skipped` 不是 `pass`; 凭证不进
+v91 manifest / v3 封条, 跨进程必须重新审批与签发; 不替代 v86-v99
+各层; final workflow 仍受 `workflow` scope 限制待落地。
