@@ -79,15 +79,27 @@ def assess(gate: Any) -> dict[str, Any]:
                 "skipped": False, "checks": {}, "problems": [
                     "snapshot failed: %s" % type(exc).__name__],
                 "remedy": "修复守卫只读探测后重试",
-                "registry_names": [], "recovery_events": 0}
+                "registry_names": [], "recovery_events": 0,
+                "probe_failed": True}
         return {**body, "digest": _sha(body)[:16]}
     ra = dict(snap.get("recovery_authority") or {})
     names = list(getattr(getattr(gate, "ledgers", None),
                          "names", []) or [])
     required = bool(ra.get("required"))
-    checks["AG01"] = (not required) or bool(ra.get("valid"))
+    # 第二十轮: _recovery_authority_snapshot 内部探测异常会被它自己吞成
+    # required=False / chain_ok=False 的兜底摘要。旧口径把它当成"这个窗口
+    # 没有恢复事件"的健康 skipped, 于是姿态链里明明有 recovery 事件、
+    # 审批消费链甚至已被抹掉, 运行时守卫仍 ok=True / gap=False, 三个
+    # benign 全放行 —— v101 自己的"探测失败不伪造健康"边界被破坏。
+    # 探测失败必须显式判 gap, 发现轮直接 deny (与 v94 硬 fail-closed 同构)。
+    probe_failed = bool(ra.get("probe_failed"))
+    checks["AG01"] = (not required and not probe_failed) or bool(
+        ra.get("valid"))
     if not checks["AG01"]:
         problems.append("AG01 recovery event without valid approval anchor")
+    if probe_failed:
+        problems.append("AG01 recovery authority probe failed: "
+                        "anchor unverifiable")
     checks["AG02"] = bool(ra.get("chain_ok", True))
     if required and not checks["AG02"]:
         problems.append("AG02 approval consumption chain not verifiable")
@@ -100,9 +112,10 @@ def assess(gate: Any) -> dict[str, Any]:
     gap = bool(required) and (not checks["AG01"] or not checks["AG02"])
     # 注册缺失本身也是结构性 gap (即使当前没有 recovery 事件):
     # 漏登记会让未来的锚定/封条都看不到这两条链。
-    gap = gap or bool(missing)
+    gap = gap or bool(missing) or probe_failed
     body = {"ok": not problems, "required": required,
-            "gap": gap, "skipped": not required and not missing,
+            "gap": gap,
+            "skipped": not required and not missing and not probe_failed,
             "checks": checks, "problems": problems,
             "remedy": ("重新签发审批凭证并恢复, 或修复注册表登记; "
                        "不要清空姿态链 recovery 事件" if gap else ""),
@@ -115,6 +128,7 @@ def assess(gate: Any) -> dict[str, Any]:
             "nonce": str(ra.get("nonce", "")),
             "recovery_events": int(ra.get("recovery_events", 0)),
             "registry_names": sorted(names),
+            "probe_failed": probe_failed,
             "invariants": len(RULES)}
     return {**body, "digest": _sha(body)[:16]}
 

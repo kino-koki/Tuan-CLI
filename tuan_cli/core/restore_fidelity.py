@@ -142,7 +142,9 @@ def _recovery_authority_snapshot(gate: Any) -> dict[str, Any]:
         return {"present": False, "required": False, "valid": False,
                 "chain_ok": False, "consumed": False, "waived": False,
                 "recovery_events": 0, "problems": ["no posture"],
-                "approval_digest": "", "nonce": ""}
+                "approval_digest": "", "nonce": "",
+                # 第二十轮: 探测失败不能伪装成"无恢复事件的健康 skipped"
+                "probe_failed": True}
     try:
         chain = posture.verify_chain()
         recs = posture.chain()
@@ -199,13 +201,15 @@ def _recovery_authority_snapshot(gate: Any) -> dict[str, Any]:
                 "problems": [str(x) for x in
                              (v.get("problems") or [])],
                 "approval_digest": digest,
-                "nonce": str(nonce)}
+                "nonce": str(nonce),
+                "probe_failed": False}
     except Exception as exc:  # noqa: BLE001 - 探测失败不伪造健康
         return {"present": False, "required": False, "valid": False,
                 "chain_ok": False, "consumed": False, "waived": False,
                 "recovery_events": 0,
                 "problems": ["probe failed: %s" % type(exc).__name__],
-                "approval_digest": "", "nonce": ""}
+                "approval_digest": "", "nonce": "",
+                "probe_failed": True}
 
 
 def _authority_snapshot(gate: Any) -> dict[str, Any]:
@@ -390,7 +394,14 @@ def assess(seal: Any, snap: dict[str, Any], *,
         ra16 = snap.get("recovery_authority", {})
         # v100: 整窗姿态恢复 (posture 链里真有 recovery 事件且已回
         # normal) 必须有合法审批锚; 无恢复事件如实 skipped 不假装通过。
-        if ra16.get("required"):
+        # 第二十轮: 探测失败被吞成 required=False 的兜底摘要时, 旧口径
+        # 把"读不到姿态链"当成"这个窗口没有恢复事件"如实 skipped —— 而
+        # 真实姿态链里可能恰有 recovery 事件, 审批锚已失效却无人对账。
+        # probe_failed 显式判红, 与运行时 authority_guard 同源。
+        if ra16.get("probe_failed"):
+            add("RF16", "fail", "recovery authority probe failed: "
+                "approval anchor unverifiable")
+        elif ra16.get("required"):
             add("RF16", "fail" if not ra16.get("valid") else "pass",
                 "required=%s valid=%s consumed=%s waived=%s events=%d"
                 % (ra16.get("required"), ra16.get("valid"),
