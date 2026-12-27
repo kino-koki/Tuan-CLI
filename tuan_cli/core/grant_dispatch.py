@@ -113,19 +113,34 @@ class Reconciliation:
 
 
 def denied_tools(records: Any) -> set[str]:
-    """被闸门明确拒绝过的工具名集合 (externals 里的正常 deny, 不算绕行)。"""
-    out: set[str] = set()
-    for r in records or []:
+    """被闸门明确拒绝过的工具名集合 (兼容旧调用点; reconcile 不再用它做
+    无限排除, 见 denied_decisions)。"""
+    return {t for _, t in denied_decisions(records)}
+
+
+def denied_decisions(records: Any) -> list[tuple[int, str]]:
+    """deny 决策的 **逐条** 凭证 (seq, tool), 按 seq 单调递增。
+
+    第十九轮: 旧 reconcile 用 denied_tools() 的**按名集合**整体剔除外部
+    真值里的所有同名调用, 一条 deny 决策因此可以解释无限次同名 dispatch
+    —— 绕过闸门后额外发生的未授权 dispatch 被静默吞掉, 对账层报
+    consistent 且不喂失血。这里把 deny 还原成可单调消费的逐条凭证。
+    """
+    out: list[tuple[int, str]] = []
+    for i, r in enumerate(records or []):
         if isinstance(r, dict):
-            kind, payload, tool = (str(r.get("kind", "")),
-                                   dict(r.get("payload") or {}),
-                                   str(r.get("tool", "")))
+            kind, payload, tool, seq = (
+                str(r.get("kind", "")), dict(r.get("payload") or {}),
+                str(r.get("tool", "")), int(r.get("seq", i + 1) or i + 1))
         else:
-            kind, payload, tool = (str(getattr(r, "kind", "")),
-                                   dict(getattr(r, "payload", None) or {}),
-                                   str(getattr(r, "tool", "") or ""))
+            kind, payload, tool, seq = (
+                str(getattr(r, "kind", "")),
+                dict(getattr(r, "payload", None) or {}),
+                str(getattr(r, "tool", "") or ""),
+                int(getattr(r, "seq", i + 1) or i + 1))
         if kind == "decision" and payload.get("allowed") is False:
-            out.add(tool)
+            out.append((seq, tool))
+    out.sort(key=lambda x: x[0])
     return out
 
 
@@ -141,12 +156,29 @@ def reconcile(records: Any, tool_calls: Any, *,
     同一份链内数据自证，不写做不到的断言。
     """
     grants = decision_grants(records)
-    denied = denied_tools(records)
+    denies = denied_decisions(records)
     # ToolExecutor 的 session_append("tool_call") 在 before_tool 之前
     # 发出, 被 deny 的工具也会出现在外部真值里 —— 这是正常拦截,
-    # 不是绕行。只在 dossier 里确有 allowed=False 决策时排除。
-    calls = tuple(_tool_of(c) for c in (tool_calls or [])
-                  if _tool_of(c) not in denied)
+    # 不是绕行。但一条 deny 决策只能解释**一次**它的调用: 按 seq 单调
+    # 消费逐条凭证, 超出的同名调用必须继续进对账 (ungranted / duplicate),
+    # 否则一次 deny 就成了无限豁免券, 额外绕行被静默吞掉 (第十九轮)。
+    deny_used: set[int] = set()
+    last_deny_seq = -1
+    call_list: list[str] = []
+    for c in (tool_calls or []):
+        tool = _tool_of(c)
+        idx = -1
+        for j, (dseq, dtool) in enumerate(denies):
+            if j not in deny_used and dtool == tool and dseq > last_deny_seq:
+                idx = j
+                break
+        if idx >= 0:
+            deny_used.add(idx)
+            last_deny_seq = int(denies[idx][0])
+            continue
+        call_list.append(tool)
+    calls = tuple(call_list)
+    denied_excluded = sorted({denies[j][1] for j in deny_used})
     internal = (tuple(_tool_of(c) for c in internal_dispatches)
                 if internal_dispatches is not None else None)
     ungranted: list[str] = []
@@ -196,7 +228,7 @@ def reconcile(records: Any, tool_calls: Any, *,
     state = "consistent" if not violations else "gap"
     body = {"ok": not violations, "state": state,
             "grants": grants, "dispatches": list(calls),
-            "denied_excluded": sorted(denied),
+            "denied_excluded": denied_excluded,
             "ungranted_dispatch": ungranted, "order_breaks": order,
             "duplicate_dispatch": duplicate,
             "allowed_unused": list(unused),
