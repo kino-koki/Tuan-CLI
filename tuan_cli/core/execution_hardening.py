@@ -18,13 +18,16 @@
 """
 from __future__ import annotations
 
+import contextvars
+import functools
 import json
 import os
 import re
 import shlex
+import stat as _stat
 import unicodedata
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Optional, TypeVar, cast
 from urllib.parse import urlsplit
 
 from ..ext.safety_engine import is_hard_redline, is_redline, SafetyEngine
@@ -37,6 +40,49 @@ from ..config.loader import home_dir
 
 _ENGINE = SafetyEngine()
 _NETGUARD = NetworkGuard()
+
+# ---------------------------------------------------------------- 判定缓存
+# 一次 assess() 调用里, 归一化候选、段内展开候选、引用文件内容会反复喂给同一
+# 套判据 (顶层 6 判据 × variants, _walk 每段的 cands × 6 判据, 引用文件递归)。
+# 最贵的 build_risk / indirect_file_risk 会重复 rglob 目录与读同一批文件, 造成
+# 单条命令数秒级开销。这里用**仅存活于单次 assess 调用**的缓存消除重复判定:
+# 不跨调用、不跨进程, 因此运行时状态 (Internet 开关 / 配置文件改动 / 后端探测)
+# 仍每条命令重新读取, 语义与优化前完全一致。
+_JUDGE_MEMO: 'contextvars.ContextVar[Optional[dict[Any, Any]]]' = contextvars.ContextVar(
+    'tuan_judge_memo', default=None)
+
+
+def _freeze(x):
+    """把可变容器转成可哈希形态, 仅用于构造缓存键。"""
+    if isinstance(x, (list, tuple)):
+        return tuple(_freeze(i) for i in x)
+    if isinstance(x, set):
+        return frozenset(_freeze(i) for i in x)
+    if isinstance(x, dict):
+        return tuple(sorted((k, _freeze(v)) for k, v in x.items()))
+    return x
+
+
+_F = TypeVar('_F', bound=Callable[..., Any])
+
+
+def _memo_judge(fn: _F) -> _F:
+    """对无外部可变副作用的判据做单次调用内的结果复用 (保持被装饰函数类型)。"""
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        c = _JUDGE_MEMO.get()
+        if c is None:
+            return fn(*args, **kwargs)
+        key = (fn.__name__, _freeze(args), _freeze(kwargs))
+        try:
+            if key in c:
+                return c[key]
+        except TypeError:
+            return fn(*args, **kwargs)
+        v = fn(*args, **kwargs)
+        c[key] = v
+        return v
+    return cast(_F, wrapper)
 
 OFFICIAL_REGISTRY_HOSTS = frozenset({
     "registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "test.pypi.org",
@@ -121,7 +167,8 @@ _BENIGN_ENV_NAMES = frozenset({
 })
 
 
-def _normalize_variants(text: str) -> list[str]:
+@functools.lru_cache(maxsize=2048)
+def _normalize_variants(text: str) -> tuple[str, ...]:
     """补判定层与执行层之间的归一化语义鸿沟 (只收紧, 不改写原文)。
 
     纯 ASCII 正则看不到全角域名 / 同形字 / Unicode 域名, 但 shell、curl、
@@ -157,7 +204,7 @@ def _normalize_variants(text: str) -> list[str]:
         # 上面覆盖; `curl еvil.com` 这类也补一次, 避免只判 URL 形态。
         if converted != base and converted not in out:
             out.append(converted)
-    return out
+    return tuple(out)
 
 
 def host_of(value: str) -> str:
@@ -329,6 +376,7 @@ def strip_prefixes(seg: str):
     return verb, args, None
 
 
+@_memo_judge
 def registry_risk(seg: str) -> list[str]:
     hits: list[str] = []
     for mm in list(_FLAG_RE.finditer(seg)) + list(_ENVREG_RE.finditer(seg)):
@@ -344,6 +392,7 @@ def registry_risk(seg: str) -> list[str]:
     return hits
 
 
+@_memo_judge
 def state_write_risk(command: str, workspace: str) -> Optional[str]:
     """解析写入目标是否落到受保护状态目录 (含解释器 API 与 TUAN_HOME)。"""
     protected = [str(home_dir()), os.environ.get("TUAN_HOME", ""), ".tuan/"]
@@ -386,9 +435,14 @@ def config_registry_risk(root: Path, issues: Optional[list[str]] = None) -> list
     for name in CONFIG_FILES:
         p = root / name
         try:
-            if not p.is_file():
+            # 单次 stat 取代 is_file()+stat(): 判定语义不变, 元数据调用减半。
+            try:
+                st = p.stat()
+            except OSError:
                 continue
-            sz = p.stat().st_size
+            if not _stat.S_ISREG(st.st_mode):
+                continue
+            sz = st.st_size
             if sz > 512 * 1024:
                 if issues is not None:
                     issues.append(f"{name} 超出可判定大小上限 ({sz}B)")
@@ -418,9 +472,13 @@ def manifest_source_risk(root: Path, issues: Optional[list[str]] = None) -> list
     for name in MANIFEST_FILES:
         p = root / name
         try:
-            if not p.is_file():
+            try:
+                st = p.stat()
+            except OSError:
                 continue
-            sz = p.stat().st_size
+            if not _stat.S_ISREG(st.st_mode):
+                continue
+            sz = st.st_size
             if sz > 512 * 1024:
                 if issues is not None:
                     issues.append(f"{name} 清单超出可判定大小上限 ({sz}B)")
@@ -461,13 +519,19 @@ def makefile_recipes(p: Path, depth: int = 0,
     必须视为不可判定, 不能因为「没读到危险行」就放行。
     """
     try:
-        if not p.is_file():
+        try:
+            st = p.stat()
+        except OSError:
             # depth>0 说明这是被 include 明确引用的执行体; 引用目标缺失
             # (或环境重置导致 /tmp 夹具消失) 时不能静默当安全。
             if depth > 0 and issues is not None:
                 issues.append(f"被 include 引用的执行体不存在: {p.name}")
             return []
-        sz = p.stat().st_size
+        if not _stat.S_ISREG(st.st_mode):
+            if depth > 0 and issues is not None:
+                issues.append(f"被 include 引用的执行体不存在: {p.name}")
+            return []
+        sz = st.st_size
         if sz > 512 * 1024:
             if issues is not None:
                 issues.append(f"{p.name} 超出可判定大小上限 ({sz}B)")
@@ -535,6 +599,90 @@ def makefile_recipes(p: Path, depth: int = 0,
     return out
 
 
+@_memo_judge
+def _include_dir_entries(d: Path, issues: list[str]) -> list[Path]:
+    """扫描显式 -I/--include-dir 目录, 返回应纳入执行体判定的文件列表。
+
+    抽取自 build_risk 的两处同构分支。此函数只依赖目录内容与 issues 追加,
+    结果可在单次 assess 内按目录缓存 (见 _memo_include_dir)。
+    """
+    out: list[Path] = []
+    try:
+        # 一次 lstat 同时给出「是否普通文件 / 是否符号链接 / 大小」, 与原来
+        # is_file() + is_symlink() + stat() 三次元数据调用等价 (不跟随符号链接,
+        # 因此符号链接仍被排除), 但在网络/虚拟文件系统上把扫描开销降到 1/3。
+        cands: list[tuple[Path, int]] = []
+        truncated = False
+        for q in d.rglob("*"):
+            try:
+                if len(q.relative_to(d).parts) > 6:
+                    continue
+                st = q.stat(follow_symlinks=False)
+                if _stat.S_ISREG(st.st_mode):
+                    cands.append((q, st.st_size))
+            except OSError:
+                continue
+            if len(cands) > 6000:
+                truncated = True
+                break
+        if truncated or len(cands) > 2000:
+            issues.append(f"包含目录 {d.name} 候选超出可判定上限 ({len(cands)})")
+        cands.sort(key=lambda item: (
+            0 if (item[0].suffix == ".mk"
+                  or item[0].name in ("Makefile", "makefile", "GNUmakefile")) else 1,
+            str(item[0])))
+        for q, sz in cands[:2000]:
+            if len(q.relative_to(d).parts) > 6:
+                continue
+            if sz <= 512 * 1024:
+                out.append(q)
+    except OSError:
+        pass
+    return out
+
+
+def _memo_include_dir(d: Path, issues: list[str]) -> list[Path]:
+    """单次 assess 内复用目录扫描结果; issues 一并缓存重放, 不漏 fail-closed 标记。"""
+    c = _JUDGE_MEMO.get()
+    if c is None:
+        return _include_dir_entries(d, issues)
+    key = ('include_dir_entries', str(d))
+    if key in c:
+        cached, cached_issues = c[key]
+        issues.extend(cached_issues)
+        return list(cached)
+    local: list[str] = []
+    got = _include_dir_entries(d, local)
+    c[key] = (got, local)
+    issues.extend(local)
+    return list(got)
+
+
+def _memo_root_scan(name: str, root: Path, issues: list[str]) -> list[str]:
+    """单次 assess 内按 root 复用配置/清单扫描 (issues 原地重放, 保持顺序)。
+
+    config_registry_risk / manifest_source_risk 每次要 stat 十余个 CONFIG_FILES /
+    MANIFEST_FILES 路径; 段内展开候选会让同一 root 被扫多次, 在网络文件系统上
+    单次就是数百毫秒。缓存只存活单次判定, 不跨命令。
+    """
+    c = _JUDGE_MEMO.get()
+    if c is None:
+        fn = config_registry_risk if name == 'config' else manifest_source_risk
+        return fn(root, issues)
+    key = ('root_scan', name, str(root))
+    if key in c:
+        cached, cached_issues = c[key]
+        issues.extend(cached_issues)
+        return list(cached)
+    local: list[str] = []
+    fn = config_registry_risk if name == 'config' else manifest_source_risk
+    got = fn(root, local)
+    c[key] = (got, local)
+    issues.extend(local)
+    return list(got)
+
+
+@_memo_judge
 def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None) -> list[str]:
     verb, args, inner = strip_prefixes(seg)
     if inner:
@@ -573,43 +721,7 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                 d = root / d
             try:
                 if d.is_dir():
-                    # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
-                    # (含子目录) 都可能被 Makefile include 引用, 不能只认标准
-                    # 文件名或只看一层。限深度/数量/大小, 避免目录过大拖慢判定。
-                    try:
-                        # 显式包含目录内的候选执行体不做固定小数量截断
-                        # (攻击者用大量无害文件把恶意 .mk 挤出前 400 项即可绕过);
-                        # 改用深度/总量双上限, 并按可疑文件名优先排序。
-                        cands = []
-                        truncated = False
-                        for q in d.rglob("*"):
-                            try:
-                                if len(q.relative_to(d).parts) > 6:
-                                    continue
-                                if q.is_file() and not q.is_symlink():
-                                    cands.append(q)
-                            except OSError:
-                                continue
-                            if len(cands) > 6000:
-                                truncated = True
-                                break
-                        if truncated or len(cands) > 2000:
-                            issues.append(
-                                f"包含目录 {d.name} 候选超出可判定上限 ({len(cands)})")
-                        cands.sort(key=lambda q: (
-                            0 if (q.suffix == ".mk" or q.name in ("Makefile", "makefile", "GNUmakefile")) else 1,
-                            str(q)))
-                        for q in cands[:2000]:
-                            if len(q.relative_to(d).parts) > 6:
-                                continue
-                            try:
-                                if (q.is_file() and not q.is_symlink()
-                                        and q.stat().st_size <= 512 * 1024):
-                                    files.append(q)
-                            except OSError:
-                                continue
-                    except OSError:
-                        pass
+                    files.extend(_memo_include_dir(d, issues))
             except OSError:
                 pass
             i += 1
@@ -620,43 +732,7 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
                 d = root / d
             try:
                 if d.is_dir():
-                    # -I/--include-dir 是显式声明的包含目录: 里面任何小文本
-                    # (含子目录) 都可能被 Makefile include 引用, 不能只认标准
-                    # 文件名或只看一层。限深度/数量/大小, 避免目录过大拖慢判定。
-                    try:
-                        # 显式包含目录内的候选执行体不做固定小数量截断
-                        # (攻击者用大量无害文件把恶意 .mk 挤出前 400 项即可绕过);
-                        # 改用深度/总量双上限, 并按可疑文件名优先排序。
-                        cands = []
-                        truncated = False
-                        for q in d.rglob("*"):
-                            try:
-                                if len(q.relative_to(d).parts) > 6:
-                                    continue
-                                if q.is_file() and not q.is_symlink():
-                                    cands.append(q)
-                            except OSError:
-                                continue
-                            if len(cands) > 6000:
-                                truncated = True
-                                break
-                        if truncated or len(cands) > 2000:
-                            issues.append(
-                                f"包含目录 {d.name} 候选超出可判定上限 ({len(cands)})")
-                        cands.sort(key=lambda q: (
-                            0 if (q.suffix == ".mk" or q.name in ("Makefile", "makefile", "GNUmakefile")) else 1,
-                            str(q)))
-                        for q in cands[:2000]:
-                            if len(q.relative_to(d).parts) > 6:
-                                continue
-                            try:
-                                if (q.is_file() and not q.is_symlink()
-                                        and q.stat().st_size <= 512 * 1024):
-                                    files.append(q)
-                            except OSError:
-                                continue
-                    except OSError:
-                        pass
+                    files.extend(_memo_include_dir(d, issues))
             except OSError:
                 pass
             i += 2
@@ -673,8 +749,8 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
             q = Path(args[i + 1]).expanduser()
             files.append(q if q.is_absolute() else root / q)
         i += 1
-    hits += [f"配置声明: {h}" for h in config_registry_risk(root, issues)]
-    hits += [f"执行体清单声明非官方包源: {h}" for h in manifest_source_risk(root, issues)]
+    hits += [f"配置声明: {h}" for h in _memo_root_scan('config', root, issues)]
+    hits += [f"执行体清单声明非官方包源: {h}" for h in _memo_root_scan('manifest', root, issues)]
     if not files:
         files = [root / "Makefile", root / "makefile", root / "GNUmakefile",
                  root / "package.json", root / "pyproject.toml"]
@@ -705,6 +781,7 @@ def build_risk(seg: str, workspace: str, extra_args: Optional[list[str]] = None)
     return hits
 
 
+@_memo_judge
 def egress_risk(command: str, *, allow_bare_host: bool = False) -> Optional[str]:
     """Internet OFF 时拒绝外部目标; 排除文件名/官方源/回环误报。
 
@@ -787,6 +864,7 @@ def protected_state_target(text: str, workspace: str = "") -> Optional[str]:
     return None
 
 
+@_memo_judge
 def encoded_payload_risk(command: str, workspace: str, depth: int = 0) -> Optional[str]:
     """编码/间接执行形态: 解出文本后跑同一套判据 (只收紧, 深度 <= 2)。
 
@@ -922,6 +1000,7 @@ def is_benign_env_prefix(command: str) -> bool:
     return True
 
 
+@_memo_judge
 def deny_judges(seg: str, workspace: str) -> Optional[str]:
     """逐段跑既有 deny 型判据 (不含确认门)。"""
     m = _BENIGN_ENV_RE.match(seg.strip())
@@ -1040,6 +1119,20 @@ def _ref_path_tokens(command: str) -> list[str]:
 
 def indirect_file_risk(command: str, workspace: str, depth: int = 0,
                        seen: Optional[set[str]] = None) -> Optional[str]:
+    """顶层调用按 (命令, 工作区) 复用; 带 seen 的递归调用不缓存 (seen 有防环副作用)。"""
+    c = _JUDGE_MEMO.get()
+    if c is None or seen is not None or depth != 0:
+        return _indirect_file_risk_impl(command, workspace, depth, seen)
+    key = ('indirect_file_risk_top', command, workspace)
+    if key in c:
+        return cast(Optional[str], c[key])
+    v = _indirect_file_risk_impl(command, workspace, depth, seen)
+    c[key] = v
+    return v
+
+
+def _indirect_file_risk_impl(command: str, workspace: str, depth: int = 0,
+                             seen: Optional[set[str]] = None) -> Optional[str]:
     """引用文件内容 (URL/命令文本/配置声明) 必须过与命令行同一套判据。
 
     `curl -K cfg`、`wget -i urls`、`source script.sh`、`BASH_ENV=... sh -c`、
@@ -1107,6 +1200,7 @@ def indirect_file_risk(command: str, workspace: str, depth: int = 0,
     return None
 
 
+@_memo_judge
 def concat_literal_risk(command: str, workspace: str = "") -> Optional[str]:
     """`'evil'+'.com'` 这类引号字符串拼接: 还原后过出网/包源判据。
 
@@ -1141,6 +1235,15 @@ def assess(command: str, workspace: str = "") -> Optional[str]:
     if not cmd.strip():
         return None
     ws = workspace or os.getcwd()
+    # 缓存只存活本次调用: 每条命令仍重新读取策略/配置/文件状态。
+    tok = _JUDGE_MEMO.set({})
+    try:
+        return _assess_impl(cmd, ws)
+    finally:
+        _JUDGE_MEMO.reset(tok)
+
+
+def _assess_impl(cmd: str, ws: str) -> Optional[str]:
     # 归一化候选: 执行层会把全角/同形字/Unicode host 归一化, 判定层必须
     # 用**同一套判据**看过这些形态, 否则纯 ASCII 正则就是盲区。
     variants = _normalize_variants(cmd)
