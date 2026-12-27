@@ -148,7 +148,11 @@ def _recovery_authority_snapshot(gate: Any) -> dict[str, Any]:
         recs = posture.chain()
         n = sum(1 for x in recs
                 if str(x.get("kind", "")) == "recovery")
-        required = n > 0 and str(getattr(posture, "_posture", "")) == "normal"
+        # v101 接线时抓出的真实缺陷: 旧口径还要求"当前姿态 == normal",
+        # 于是恢复后只要再来一次别的失血把姿态拉走, 曾有 recovery 事件
+        # 但审批锚已失效的窗口就被如实洗成 skipped —— 守卫失效。
+        # 恢复事件是**历史事实**, 不随当前姿态变化; required 只看链。
+        required = n > 0
         nonce = window_nonce(posture.events())
         ra = getattr(gate, "recovery_approvals", None)
         cur = ra.current(nonce=nonce) if ra is not None else {}

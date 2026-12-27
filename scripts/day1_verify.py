@@ -656,6 +656,21 @@ def g_execgate():
               and bool(v100.get("consumption_chain_red"))
               and bool(v100.get("claim_tamper_red")),
               "probes green")
+        v101 = d.get("v101_authority_guard", {})
+        check("execgate", "运行时审批锚守卫 (注册完整性/换空账本)",
+              bool(v101.get("main_chain_wired"))
+              and bool(v101.get("no_recovery_skipped"))
+              and bool(v101.get("swapped_ledger_blocked"))
+              and bool(v101.get("guard_persists_each_round"))
+              and bool(v101.get("v99_waiver_not_hurt"))
+              and bool(v101.get("legitimate_reapproval_ok")),
+              ", ".join(x for x, ok in v101.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "审批锚负例 (漏登记/消费链/结论改写)",
+              bool(v101.get("unregistered_ledger_red"))
+              and bool(v101.get("consumption_chain_red"))
+              and bool(v101.get("claim_tamper_red")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

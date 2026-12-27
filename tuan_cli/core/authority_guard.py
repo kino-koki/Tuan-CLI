@@ -1,0 +1,143 @@
+# -*- coding: utf-8 -*-
+"""运行时审批锚守卫：RF16 不该只在封条续跑语境生效。
+
+v101 实测复现的真实缺口（局部一致、全局撒谎）::
+
+    g = ExecutionGate("s", workspace="")
+    for k in ("audit_write_failed", "isolation_degraded",
+              "guard_unwired"): g.observe_bleed(k)
+    ap = g.authorize_recovery(reviewer="ops",
+        grant=g.delegation_root(("posture_recovery",)))
+    g.recover(reason="逐项复核", reviewer="ops", approval=ap)
+    g.ledgers.anchor()
+    g.recovery_approvals = RecoveryApprovalLedger()   # 静默换成空实例
+    g.ledgers.anchor()                               # -> ok=True (漏登记)
+    g.before_tool("read_file", "{}", ctx)            # -> gate allow
+
+v100 的恢复审批消费账本与 v99 的解除凭证链**没登记进** v89 的
+``LedgerRegistry``，``anchor()`` 的 ``ledger_replaced`` /
+``head_regression`` 看不到；v91 v2 manifest 从注册表汇总，封条也不含
+它们；v90 并发守恒同样不含。更关键的是：v97 的持续守卫绑定
+``_fidelity_seal``，只有 ``restore_from_seal`` 之后才每轮跑
+``assess()`` —— **普通会话压根不跑保真对账**，RF16 完全不生效。
+姿态链里明明有 ``recovery`` 事件（独立真值），
+``snapshot_gate()['recovery_authority']['valid']`` 也如实为 False，
+却没有任何运行时层把这个不一致喂回制动器，三个 benign 全放行。
+
+本模块提供**不依赖封条**的每轮只读守卫：
+
+- ``assess(gate)`` 汇总三条独立真值：v100 ``recovery_authority``
+  摘要（姿态链真实 recovery 事件 + 消费链/豁免绑定）、v99
+  ``authority`` 摘要、``LedgerRegistry.names`` 注册完整性；
+  输出 ``ok / required / gap / skipped / problems / remedy / digest``。
+- ``verify_report(claimed, gate)`` 纯函数离线重算，防随包结论被改写。
+
+``ExecutionGate._before`` 每轮调用：``gap`` 时喂
+``recovery_authority_gap`` 失血（4.0）并在**发现轮直接 deny**，绕过
+degraded 的 benign 放行（与 v94 硬 fail-closed 同构）。无恢复事件的
+窗口如实 ``skipped``，健康窗口不改裁决口径。
+
+诚实边界：只读快照对账，不落盘不带签名；``skipped`` 不是 ``pass``；
+守卫不阻止"合法再审批 + 再恢复"（那是合规路径，姿态链会多一个
+recovery 事件且消费链相应增长）。与 v89 注册表、v91 manifest、
+v97 持续守卫、v99/v100 审批锚**互补**，不互相替代；注册完整性与
+封条清单是两层独立真值。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+REQUIRED_LEDGERS: tuple[str, ...] = ("sink_clearance",
+                                    "recovery_approvals")
+
+RULES: tuple[tuple[str, str, str], ...] = (
+    ("AG01", "恢复窗口必须有有效审批锚",
+     "姿态链真有 recovery 事件且回 normal 时, 须有消费链绑定或 v99 clearance 豁免"),
+    ("AG02", "审批消费链自身可复核", "recovery_approvals.verify() 须 ok"),
+    ("AG03", "两条新链已登记进 LedgerRegistry",
+     "漏登记时 anchor() 的 ledger_replaced 看不到换实例"),
+)
+
+
+def _sha(obj: Any) -> str:
+    raw = json.dumps(obj, ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def assess(gate: Any) -> dict[str, Any]:
+    """只读评估当前运行态的审批锚一致性; 不依赖任何封条。"""
+    from .restore_fidelity import snapshot_gate
+    problems: list[str] = []
+    checks: dict[str, bool] = {}
+    try:
+        snap = snapshot_gate(gate)
+    except Exception as exc:  # noqa: BLE001 - 探测失败不伪造健康
+        body = {"ok": False, "required": False, "gap": True,
+                "skipped": False, "checks": {}, "problems": [
+                    "snapshot failed: %s" % type(exc).__name__],
+                "remedy": "修复守卫只读探测后重试",
+                "registry_names": [], "recovery_events": 0}
+        return {**body, "digest": _sha(body)[:16]}
+    ra = dict(snap.get("recovery_authority") or {})
+    names = list(getattr(getattr(gate, "ledgers", None),
+                         "names", []) or [])
+    required = bool(ra.get("required"))
+    checks["AG01"] = (not required) or bool(ra.get("valid"))
+    if not checks["AG01"]:
+        problems.append("AG01 recovery event without valid approval anchor")
+    checks["AG02"] = bool(ra.get("chain_ok", True))
+    if required and not checks["AG02"]:
+        problems.append("AG02 approval consumption chain not verifiable")
+    missing: list[str] = [x for x in REQUIRED_LEDGERS
+                          if x not in names]
+    checks["AG03"] = not missing
+    if missing:
+        problems.append("AG03 unregistered ledgers: %s"
+                        % ",".join(missing))
+    gap = bool(required) and (not checks["AG01"] or not checks["AG02"])
+    # 注册缺失本身也是结构性 gap (即使当前没有 recovery 事件):
+    # 漏登记会让未来的锚定/封条都看不到这两条链。
+    gap = gap or bool(missing)
+    body = {"ok": not problems, "required": required,
+            "gap": gap, "skipped": not required and not missing,
+            "checks": checks, "problems": problems,
+            "remedy": ("重新签发审批凭证并恢复, 或修复注册表登记; "
+                       "不要清空姿态链 recovery 事件" if gap else ""),
+            "valid": bool(ra.get("valid")),
+            "consumed": bool(ra.get("consumed")),
+            "waived": bool(ra.get("waived")),
+            "event_bound": bool(ra.get("event_bound")),
+            "chain_ok": bool(ra.get("chain_ok", True)),
+            "approval_digest": str(ra.get("approval_digest", "")),
+            "nonce": str(ra.get("nonce", "")),
+            "recovery_events": int(ra.get("recovery_events", 0)),
+            "registry_names": sorted(names),
+            "invariants": len(RULES)}
+    return {**body, "digest": _sha(body)[:16]}
+
+
+def verify_report(claimed: Any, gate: Any) -> dict[str, Any]:
+    """离线重算守卫结论, 防随包摘要被事后改写。"""
+    recomputed = assess(gate)
+    c = dict(claimed) if isinstance(claimed, dict) else {}
+    errs: list[str] = []
+    if c.get("digest") != recomputed["digest"]:
+        errs.append("digest mismatch")
+    if bool(c.get("ok")) != recomputed["ok"]:
+        errs.append("ok mismatch")
+    if bool(c.get("gap")) != recomputed["gap"]:
+        errs.append("gap mismatch")
+    return {"ok": not errs, "problems": errs,
+            "recomputed": recomputed}
+
+
+def report() -> dict[str, Any]:
+    return {"name": "authority_guard",
+            "rules": [{"id": x[0], "description": x[1],
+                       "remedy": x[2]} for x in RULES],
+            "required_ledgers": list(REQUIRED_LEDGERS),
+            "note": "RF16 的运行时对偶: 不依赖 _fidelity_seal, 每轮只读复核;"
+                    " 与 v89 registry / v91 manifest / v97 守卫互补"}

@@ -71,6 +71,8 @@ BLEED_WEIGHTS: dict[str, float] = {
     "evidence_sink_failure": 4.0,
     # v96: 封条声明状态与恢复落地对账不一致 (enforce 模式才喂)
     "restore_fidelity_gap": 3.0,
+    # v101: 运行时审批锚缺口 (换空消费账本 / 漏登记新链)
+    "recovery_authority_gap": 4.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

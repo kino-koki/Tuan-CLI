@@ -1313,3 +1313,93 @@ dossier / 全部账本的持写权限者（同 v87/v95/v97/v98/v99 口径）；
 签名；``skipped`` 不是 ``pass``。凭证不进 v91 manifest / v3 封条，
 跨进程必须重新审批与签发。与 v86–v99 各层互补，不互相替代；
 CI workflow 与权威补丁无需改动。
+
+## v101: 运行时审批锚守卫 —— RF16 不该只在封条续跑语境生效
+
+### 真实缺口（实测复现，局部一致、全局撒谎）
+
+v99 的解除凭证链、v100 的恢复审批消费账本**都没登记进** v89 的
+``LedgerRegistry``；v91 v2 manifest 从注册表汇总，封条不含它们；
+v90 并发守恒同样不含。更关键的是 v97 的持续守卫绑定
+``_fidelity_seal`` —— 只有 ``restore_from_seal`` 之后才每轮
+``assess()``，**普通会话压根不跑保真对账**，RF16 完全不生效：
+
+```
+g.recover(reason="逐项复核", reviewer="ops", approval=ap)  # 合法审批恢复
+g.ledgers.anchor()
+g.recovery_approvals = RecoveryApprovalLedger()   # 静默换成空实例
+g.ledgers.anchor()                               # -> ok=True (漏登记)
+g.before_tool("read_file", "{}", ctx)            # -> gate allow
+```
+
+姿态链里明明有 ``recovery`` 事件（独立真值），
+``snapshot_gate()['recovery_authority']['valid']`` 也如实为 False，
+却没有任何运行时层把这个不一致喂回制动器：v89 ``anchor()`` 的
+``ledger_replaced`` / ``head_regression`` 看不到未登记的链；v91
+manifest 没有它们的落地证据；三个 benign 全部放行。v100 的审批锚
+因此可以被"换掉账本实例"这一结构性动作无声抹掉。
+
+### 1. 注册完整性（结构层）
+
+``ExecutionGate._register_ledgers()`` 补登记 ``sink_clearance`` 与
+``recovery_approvals``，与其余 6 项同构：Callable 动态 ``instance``
+（v89 抓出过"内容相同的全新实例 head 相同"）+ 与写入该链一致的
+``lock``（v90 抓出过并发下 head/count 撕裂）。注册表由 6 → **8 项**，
+v91 v2 manifest 由 7 → **9 条链**，``seal_gate`` 的坏链复核相应扩展。
+换空实例后 ``anchor()`` 现在判 ``ledger_replaced`` 并喂
+``ledger_reset`` 失血（v91 已接的 ``bleed_sink``），不再全绿。
+
+### 2. 运行时审批锚守卫（`core/authority_guard.py`）
+
+**AG01–AG03** 纯函数、离线可复核、不依赖任何封条：
+
+| ID | 判据 | 独立真值 |
+|---|---|---|
+| AG01 | 恢复窗口必须有有效审批锚 | 姿态链真实 ``recovery`` 事件 + v100 ``recovery_authority`` 摘要 |
+| AG02 | 审批消费链自身可复核 | ``recovery_approvals.verify()`` |
+| AG03 | 两条新链已登记进注册表 | ``LedgerRegistry.names`` |
+
+``assess(gate)`` 汇总三条真值给 ``ok / required / gap / skipped /
+problems / remedy / digest``；``verify_report(claimed, gate)`` 离线
+重算防随包结论改写。``ExecutionGate._before`` **每轮**调用（不传
+``brake_probe``，避免递归）：``gap`` 时喂
+``recovery_authority_gap`` 失血（4.0）并在**发现轮直接 deny**，
+绕过 degraded 的 benign 放行（与 v94 硬 fail-closed 同构）。无恢复
+事件的窗口如实 ``skipped``，健康窗口不改裁决口径。
+
+**接线时抓出的真实缺陷**：v100 ``_recovery_authority_snapshot`` 的
+``required`` 旧口径还要求"当前姿态 == normal"。恢复后只要再来别的
+失血把姿态拉走，"曾有 recovery 事件但审批锚已失效"就被洗成
+``skipped``，守卫失效。现改为**只看姿态链里的真实 recovery 事件**
+—— 恢复事件是历史事实，不随当前姿态变化；合法恢复后来失血的场景
+仍判 pass，不误伤。
+
+### 3. 两层独立真值，不是互相替代
+
+注册完整性让 v89 anchor / v91 manifest / v90 守恒**看到**新链；
+运行时守卫让**没有封条**的普通会话也每轮复核审批锚。前者是结构层，
+后者是运行态层；v97 持续守卫仍负责封条续跑语境下的 RF 全量对账，
+三者互补。
+
+### 负例矩阵（门禁真跑）
+
+| 变异 | 结果 |
+|---|---|
+| 合法审批恢复 | AG01–AG03 全绿，三个 benign 放行 |
+| 无恢复事件窗口 | 如实 ``skipped``，放行不误伤 |
+| 换空 ``recovery_approvals`` | anchor ``ledger_replaced`` 红 + AG01 红 + 发现轮 deny + 连续 3 轮每轮都拦 |
+| 从注册表注销一条新链 | AG03 红 + deny |
+| 篡改消费链 | AG02/AG01 红 + RF16 红 + deny |
+| 改写守卫结论 | ``verify_report`` 判红 |
+| v99 clearance 豁免窗口 | ``waived`` 生效，不误伤合规出口 |
+| 合法再审批 + 再恢复 | ``recovery_events=2``，放行 |
+
+### 边界
+
+只读快照对账，不落盘不带签名；``skipped`` 不是 ``pass``；守卫不
+阻止"合法再审批 + 再恢复"（合规路径，姿态链会多一个 recovery 事件、
+消费链相应增长）。注册进 manifest 后跨会话 ``audit_manifest`` 会把
+这两条链纳入 head/count 对账，但凭证本身仍不进封条内容，跨进程
+必须重新审批与签发（同 v99/v100 口径）。不防能同时改 dossier /
+全部账本 / 注册表的持写权限者（同 v87/v95/v97/v98/v99 口径）。
+CI workflow 与权威补丁无需改动。

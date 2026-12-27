@@ -145,6 +145,8 @@ class ExecutionGate:
         # v97: 当前会话由哪份封条延续而来; 有值时 _before 每次重算保真
         self._fidelity_seal: Any = None
         self._fidelity_last: dict[str, Any] = {}
+        # v101: 每轮审批锚守卫结论 (只读摘要, 供离线复核)
+        self._authority_guard_last: dict[str, Any] = {}
         # v98: fail-closed 的合规出口 (不进 manifest/封条, 跨进程重签)
         from .sink_clearance import SinkClearance
         self.sink_clearance = SinkClearance(self)
@@ -192,6 +194,20 @@ class ExecutionGate:
                      lambda: len(self.write_receipts.chain),
                      instance=lambda: str(id(self.write_receipts)),
                      lock=self.write_receipts.lock)
+        # v101: v99/v100 新增的两条链此前漏登记 —— 把它们换成全新
+        # 空实例时 registry.anchor() 全绿、v91 manifest 无落地证据、
+        # v90 并发守恒不含它们, 实测可静默抹掉审批消费记录。
+        # 与其余注册项同构: Callable 动态 instance + 写入该链的锁。
+        reg.register("sink_clearance",
+                     lambda: str(self.sink_clearance.verify()["head"]),
+                     lambda: len(self.sink_clearance.chain),
+                     instance=lambda: str(id(self.sink_clearance)),
+                     lock=self.sink_clearance._lock)  # noqa: SLF001
+        reg.register("recovery_approvals",
+                     lambda: str(self.recovery_approvals.verify()["head"]),
+                     lambda: len(self.recovery_approvals.chain),
+                     instance=lambda: str(id(self.recovery_approvals)),
+                     lock=self.recovery_approvals._lock)  # noqa: SLF001
         # v91: 注册表自身的违规 (含 enforce 首纪元锚) 接回姿态预算,
         # 与 anchor_ledgers 的手工注入互斥, 避免同一事件双重失血。
         reg.bleed_sink = self.observe_bleed
@@ -759,6 +775,21 @@ class ExecutionGate:
                 return GateDecision(False,
                                     "恢复落地保真失效, fail-closed 拒绝",
                                     self.posture.posture)
+        # v101: 恢复审批锚的**运行时**守卫。v97 持续守卫绑定
+        # _fidelity_seal, 只有 restore_from_seal 之后才每轮 assess();
+        # 普通会话不跑保真对账, RF16 完全不生效 —— 实测把
+        # recovery_approvals 换成空实例后姿态链仍有 recovery 事件
+        # (独立真值), 三个 benign 却全放行且 registry 已喂 ledger_reset
+        # 失血也只到 degraded (软降级挡不住 benign)。
+        from .authority_guard import assess as _ag_assess
+        ag = _ag_assess(self)
+        self._authority_guard_last = ag
+        if ag["gap"]:
+            self.observe_bleed("recovery_authority_gap",
+                               detail=";".join(ag["problems"])[:180])
+            return GateDecision(False,
+                                "恢复审批锚失效, fail-closed 拒绝",
+                                self.posture.posture)
         diag = bool(getattr(ctx, "diagnostic", False))
         benign = bool(getattr(ctx, "benign", False))
         pv = self.posture.gate(is_benign=benign or self._is_benign(fn_name),

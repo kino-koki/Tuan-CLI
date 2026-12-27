@@ -1464,3 +1464,57 @@ dossier/全部账本的持写权限者; 落地的是"恢复审批必须是链内
 只读快照对账, 不落盘不带签名; `skipped` 不是 `pass`; 凭证不进
 v91 manifest / v3 封条, 跨进程必须重新审批与签发; 不替代 v86-v99
 各层; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v101: 运行时审批锚守卫 —— RF16 不该只在封条续跑语境生效。**
+v99 的解除凭证链、v100 的恢复审批消费账本**都没登记进** v89
+`LedgerRegistry`; v91 v2 manifest 从注册表汇总, 封条不含它们;
+v90 并发守恒同样不含。更关键的是 v97 持续守卫绑定
+`_fidelity_seal` —— 只有 `restore_from_seal` 之后才每轮
+`assess()`, **普通会话压根不跑保真对账**, RF16 完全不生效。
+实测: 合法 `recover(..., approval=ap)` + `anchor()` 后把
+`g.recovery_approvals` 换成全新空实例, `anchor()` 仍 `ok=True`,
+而姿态链里明明有真实 `recovery` 事件 (独立真值),
+`snapshot_gate()['recovery_authority']['valid']` 也如实 False,
+却没有任何运行时层把这个不一致喂回制动器, 三个 benign 全
+`gate allow`。v100 的审批锚可被结构性换实例无声抹掉。
+**结构层**: `_register_ledgers()` 补登记 `sink_clearance` 与
+`recovery_approvals`, 与其余 6 项同构 (Callable 动态 instance
+—— v89 抓出过"内容相同的新实例 head 相同"; 加与写入该链一致的
+lock —— v90 抓出过并发快照撕裂)。注册表 6 -> **8 项**、
+v2 manifest 7 -> **9 条链**, `seal_gate` 坏链复核相应扩展;
+换空实例现在判 `ledger_replaced` 并经 v91 `bleed_sink` 喂
+`ledger_reset` 失血。**运行态层**: `core/authority_guard.py`
+新增 **AG01-AG03** 纯函数、离线可复核、不依赖任何封条 ——
+恢复窗口须有有效审批锚 / 审批消费链自身可复核 / 两条新链已
+登记进注册表。`assess(gate)` 给
+`ok/required/gap/skipped/problems/remedy/digest`,
+`verify_report(claimed, gate)` 防随包结论改写。`_before` **每轮**
+调用 (不传 brake_probe 避免递归): gap 时喂
+`recovery_authority_gap` 失血 (4.0) 并在**发现轮直接 deny**,
+绕过 degraded 的 benign 放行 (与 v94 硬 fail-closed 同构);
+无恢复事件如实 skipped, 健康窗口裁决口径不变。
+**接线时抓出的真实缺陷**: v100 的 `required` 旧口径还要求
+"当前姿态 == normal", 恢复后只要再来别的失血把姿态拉走,
+"曾有 recovery 事件但审批锚已失效" 就被洗成 skipped, 守卫
+失效; 现改为**只看姿态链里的真实 recovery 事件** (历史事实,
+不随当前姿态变化), 合法恢复后失血仍判 pass 不误伤。
+**两层独立真值、不是互相替代**: 注册完整性让 v89 anchor /
+v91 manifest / v90 守恒看到新链; 运行时守卫让**没有封条**的
+普通会话也每轮复核审批锚; v97 仍负责封条续跑语境下的 RF
+全量对账。负例真跑: 换空账本 -> anchor `ledger_replaced` 红 +
+AG01 红 + 发现轮 deny + 连续 3 轮每轮都拦; 注销注册项 ->
+AG03 红 + deny; 篡改消费链 -> AG02/RF16 红 + deny; 改写结论
+-> `verify_report` 红; v99 clearance 豁免与合法再审批均不误伤
+(`recovery_events=2`, benign 放行)。由 `check_execution_gate`
+新增 `v101_authority_guard` 真跑组 + 8 项防回退、
+`check_agent_novelty` 新增 3 项、11 项新回归测试、day1 新增
+2 项验证; 注册项 6->8 / manifest 7->9 口径全量对齐 (含
+v89/v91/v93/v95 门禁与 novelty 断言); CI workflow 与权威补丁
+无需改动。边界: 只读快照对账, 不落盘不带签名; skipped 不是
+pass; 守卫不阻止"合法再审批 + 再恢复" (合规路径, 姿态链多一个
+recovery 事件、消费链相应增长)。注册进 manifest 后跨会话
+`audit_manifest` 把两条链纳入 head/count 对账, 但凭证本身仍
+不进封条内容, 跨进程必须重新审批与签发 (同 v99/v100 口径);
+不防能同时改 dossier / 全部账本 / 注册表的持写权限者;
+不替代 v86-v100 各层; final workflow 仍受 `workflow` scope
+限制待落地。

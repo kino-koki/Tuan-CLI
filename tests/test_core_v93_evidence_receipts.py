@@ -158,7 +158,7 @@ class T02_MainChain(unittest.TestCase):
         self.assertGreaterEqual(v["issued"], 6)
         self.assertEqual(v["lost"], 0)
         self.assertEqual(g.posture.posture, "normal")
-        self.assertEqual(len(g.ledgers.names), 7)
+        self.assertEqual(len(g.ledgers.names), 9)
         self.assertIn("write_receipts", g.ledgers.names)
         self.assertIn("write_receipts",
                       seal_gate(g)["seal"]["ledger_manifest"]["chains"])

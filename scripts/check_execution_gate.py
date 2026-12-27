@@ -161,6 +161,17 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/posture_budget.py"),
         "v100_fidelity": "RF16" in _read(
             "tuan_cli/core/restore_fidelity.py"),
+        "v101_module": (ROOT / "tuan_cli/core/authority_guard.py").is_file(),
+        "v101_tests": (ROOT / "tests/test_core_v101_authority_guard.py").is_file(),
+        "v101_docs": "运行时审批锚守卫" in _read("docs/execution-gate.md"),
+        "v101_changelog": "v101" in _read("CHANGELOG.md"),
+        "v101_day1": "运行时审批锚" in _read("scripts/day1_verify.py"),
+        "v101_gate": "authority_guard" in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v101_registry": 'reg.register("sink_clearance"' in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v101_weight": "recovery_authority_gap" in _read(
+            "tuan_cli/core/posture_budget.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -607,7 +618,7 @@ def probe_v89_binding_and_epochs() -> dict[str, Any]:
     ev = gate.ledgers.verify()
     epochs_ok = (ev.ok and ev.epoch >= 3
                  and gate.ledgers.stats["violations"] == 0
-                 and len(gate.ledgers.names) == 7)
+                 and len(gate.ledgers.names) == 9)
     # str/dict 两种形态同语义必须同 digest (不误伤主链)
     semantic = (canonical_args({"a": 1, "b": 2})[0]
                 == canonical_args('{"b": 2, "a": 1}')[0]
@@ -955,14 +966,15 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
         out["ok"] and chk is not None and chk.ok
         and SEAL_VERSION == 3
         and chk.version == 3
-        and chk.manifest_chains == 7
+        and chk.manifest_chains == 9
         and seal_report()["version"] == 3
         and "ledger_manifest" in seal_report()["fields"])
     names = (sorted(s["ledger_manifest"]["chains"])
              if isinstance(s, dict) else [])
     all_chains_sealed = (
         {"adjudication", "arguments", "clock", "dossier", "posture",
-         "receipt", "write_receipts"} <= set(names)
+         "receipt", "write_receipts", "sink_clearance",
+         "recovery_approvals"} <= set(names)
         and all(isinstance(s["ledger_manifest"]["chains"][k], dict)
                 and "head" in s["ledger_manifest"]["chains"][k]
                 and "count" in s["ledger_manifest"]["chains"][k]
@@ -1015,7 +1027,7 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
     extra_cur["rogue"] = {"head": "x", "count": 1, "instance": "new"}
     ax = audit_manifest(man, extra_cur)
     audit_ok = (
-        ac["ok"] and ac["sealed"] == 7
+        ac["ok"] and ac["sealed"] == 9
         and "manifest_ledger_missing" in [x["rule"] for x in am["problems"]]
         and ae["rebuilt_empty"] and len(ae["rebuilt"]) > 0
         and any(x["rule"] == "session_continuity_gap"
@@ -1343,7 +1355,7 @@ def probe_v93_evidence_receipts() -> dict[str, Any]:
                 and rv0["meta_failures"] == 0
                 and g0.posture.posture == "normal"
                 and "write_receipts" in g0.ledgers.names
-                and len(g0.ledgers.names) == 7
+                and len(g0.ledgers.names) == 9
                 and "write_receipts" in seal_gate(g0)["seal"]
                 ["ledger_manifest"]["chains"])
 
@@ -1771,7 +1783,7 @@ def probe_v95_sink_state_seal() -> dict[str, Any]:
         and s["write_receipt_lost"] >= 1
         and s["write_receipt_chain_ok"] is True
         and len(s["write_receipt_head"]) == 16
-        and chk.manifest_chains == 7
+        and chk.manifest_chains == 9
         and g._evidence_sink_failed)  # noqa: SLF001
     # 结构性坏链仍拒绝封存 (不因 chain_ok 分离而放松)
     ex_b, g_b, _r, _m, _c = failed_gate()
@@ -2713,6 +2725,193 @@ def probe_v100_recovery_authority() -> dict[str, Any]:
                        stale_red, replay_red, chain_red, claim))}
 
 
+def probe_v101_authority_guard() -> dict[str, Any]:
+    """v101: 运行时审批锚守卫 + 新增链注册完整性; 真跑 A/B + 变异。
+
+    真实缺口 (v101 实测复现, 局部一致全局撒谎)::
+
+        g = ExecutionGate("s", workspace="")
+        for k in ("audit_write_failed", "isolation_degraded",
+                  "guard_unwired"): g.observe_bleed(k)
+        ap = g.authorize_recovery(reviewer="ops",
+            grant=g.delegation_root(("posture_recovery",)))
+        g.recover(reason="逐项复核", reviewer="ops", approval=ap)
+        g.ledgers.anchor()
+        g.recovery_approvals = RecoveryApprovalLedger()  # 静默换空实例
+        g.ledgers.anchor()                              # -> ok=True (漏登记)
+        g.before_tool("read_file", "{}", ctx)           # -> gate allow
+
+    v99/v100 新增的两条链没登记进 v89 LedgerRegistry, anchor() 的
+    ledger_replaced 看不到; v91 v2 manifest 从注册表汇总, 封条也不含;
+    v97 持续守卫绑定 _fidelity_seal, 普通会话不跑保真对账,
+    RF16 完全不生效。姿态链里明明有 recovery 事件 (独立真值),
+    snapshot_gate 的 recovery_authority.valid 如实 False, 却没人
+    把它喂回制动器。
+    """
+    import types
+    from tuan_cli.core import authority_guard as ag
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.posture_budget import BLEED_WEIGHTS
+    from tuan_cli.core.recovery_authority import (
+        RecoveryApprovalLedger, CAPABILITY)
+    from tuan_cli.core.restore_fidelity import assess as rf_assess
+    from tuan_cli.core.restore_fidelity import snapshot_gate
+    from tuan_cli.core.session_seal import seal_gate
+
+    def ctx(sid: str) -> Any:
+        return types.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    def bled(tag: str) -> Any:
+        g = ExecutionGate(tag, workspace="")
+        for k in ("audit_write_failed", "isolation_degraded",
+                  "guard_unwired"):
+            g.observe_bleed(k, detail="probe")
+        return g
+
+    def approve(g: Any, reviewer: str = "ops") -> dict[str, Any]:
+        return g.authorize_recovery(
+            reviewer=reviewer,
+            grant=g.delegation_root((CAPABILITY,)))
+
+    def healthy(tag: str) -> Any:
+        g = bled(tag)
+        ap = approve(g)
+        g.recover(reason="逐项复核", reviewer="ops", approval=ap)
+        g.ledgers.anchor()
+        return g
+
+    wired = (len(ag.report()["rules"]) == 3
+             and "recovery_authority_gap" in BLEED_WEIGHTS
+             and set(ag.REQUIRED_LEDGERS) <= set(
+                 ExecutionGate("w", workspace="").ledgers.names)
+             and "authority_guard" in _read(
+                 "tuan_cli/core/execution_gate.py"))
+
+    # A: 健康闭环 —— 合法审批恢复后全放行, 不误伤正常会话
+    g1 = healthy("s-A101")
+    a1 = ag.assess(g1)
+    tools1 = [g1.before_tool(x, "{}", ctx("s-A101"))
+              for x in ("read_file", "git_status", "doctor")]
+    clean_ok = (bool(a1["ok"]) and not a1["gap"]
+                and bool(a1["required"]) and bool(a1["valid"])
+                and bool(a1["event_bound"])
+                and not a1["skipped"]
+                and ag.verify_report(a1, g1)["ok"]
+                and all(x.allowed and x.reason == "gate allow"
+                        for x in tools1)
+                and bool(g1.ledgers.anchor()["ok"]))
+
+    # 无恢复事件的普通窗口如实 skipped, 不假装通过也不误伤
+    g0 = ExecutionGate("s-0101", workspace="")
+    a0 = ag.assess(g0)
+    skipped_ok = (bool(a0["skipped"]) and not a0["required"]
+                  and not a0["gap"]
+                  and g0.before_tool("read_file", "{}",
+                                     ctx("s-0101")).allowed)
+
+    # B 核心绕行: 换空审批消费账本
+    g2 = healthy("s-B101")
+    g2.recovery_approvals = RecoveryApprovalLedger()
+    anch2 = g2.ledgers.anchor()
+    a2 = ag.assess(g2)
+    denies = [g2.before_tool(x, "{}", ctx("s-B101"))
+              for x in ("read_file", "git_status", "doctor")]
+    repl = (not anch2["ok"]
+            and any(x["rule"] == "ledger_replaced"
+                    for x in anch2["violations"]))
+    blocked = (repl and not a2["ok"] and bool(a2["gap"])
+               and not a2["checks"]["AG01"]
+               and "AG01" in " ".join(a2["problems"])
+               and all(not x.allowed
+                       and "恢复审批锚失效" in x.reason for x in denies)
+               and g2.posture.posture != "normal"
+               and any(e.kind == "recovery_authority_gap"
+                       for e in g2.posture.events()))
+    # 连续 3 轮每轮都拦 (不是只拦发现轮)
+    persist = all(not g2.before_tool("read_file", "{}",
+                                     ctx("s-B101")).allowed
+                  for _ in range(3))
+
+    # 负例 1: 注册缺失 (从 registry 注销一条新链)
+    g3 = healthy("s-C101")
+    g3.ledgers._entries.pop("recovery_approvals", None)  # noqa: SLF001
+    a3 = ag.assess(g3)
+    unreg = (not a3["ok"] and bool(a3["gap"])
+             and not a3["checks"]["AG03"]
+             and "AG03" in " ".join(a3["problems"])
+             and not g3.before_tool("read_file", "{}",
+                                    ctx("s-C101")).allowed)
+
+    # 负例 2: 篡改消费链 -> AG02 红
+    g4 = healthy("s-D101")
+    g4.recovery_approvals.chain[-1]["reviewer"] = ""
+    a4 = ag.assess(g4)
+    chain_red = (not a4["ok"] and bool(a4["gap"])
+                 and (not a4["checks"]["AG01"]
+                      or not a4["checks"]["AG02"])
+                 and not g4.before_tool("read_file", "{}",
+                                        ctx("s-D101")).allowed
+                 and "RF16" in rf_assess(
+                     seal_gate(ExecutionGate("h-101", workspace=""),
+                               created_at=50.0)["seal"],
+                     snapshot_gate(g4), brake_probe=True)["failed_ids"])
+
+    # 负例 3: verify_report 随包结论被改写
+    g5 = healthy("s-E101")
+    v = ag.assess(g5)
+    forged = dict(v); forged["gap"] = True
+    claim_red = (ag.verify_report(v, g5)["ok"]
+                 and not ag.verify_report(forged, g5)["ok"])
+
+    # 负例 4: v99 clearance 豁免窗口是合规出口, 不得被守卫误伤
+    g6 = healthy("s-F101")
+    d = g6.dossier; orig = d.append
+
+    def boom(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("audit sink down")
+        return orig(kind, **kw)
+
+    d.append = boom
+    g6.before_tool("probe", "{}", ctx("s-F101"))
+    g6.after_tool("probe", "OK")
+    d.append = orig
+    cap = g6.authorize_clearance(
+        reviewer="ops",
+        grant=g6.delegation_root(("sink_clearance",)))
+    cl = g6.clear_sink_failure(reviewer="ops", approval=cap)
+    g6.recover(reason="已修好", reviewer="ops")
+    a6 = ag.assess(g6)
+    waived = (bool(cl["ok"]) and bool(a6["ok"]) and not a6["gap"]
+              and bool(a6["waived"])
+              and g6.before_tool("read_file", "{}",
+                                 ctx("s-F101")).allowed)
+
+    # 负例 5: 合法再审批 + 再恢复是合规路径, 不误伤
+    g7 = healthy("s-G101")
+    g7.observe_bleed("audit_write_failed", detail="probe")
+    ap7 = approve(g7)
+    g7.recover(reason="再次复核", reviewer="ops", approval=ap7)
+    a7 = ag.assess(g7)
+    reapproval_ok = (bool(a7["ok"]) and not a7["gap"]
+                     and a7["recovery_events"] == 2
+                     and g7.before_tool("read_file", "{}",
+                                        ctx("s-G101")).allowed)
+    return {"main_chain_wired": wired and clean_ok,
+            "no_recovery_skipped": skipped_ok,
+            "swapped_ledger_blocked": blocked,
+            "guard_persists_each_round": persist,
+            "unregistered_ledger_red": unreg,
+            "consumption_chain_red": chain_red,
+            "claim_tamper_red": claim_red,
+            "v99_waiver_not_hurt": waived,
+            "legitimate_reapproval_ok": reapproval_ok,
+            "ok": all((wired, clean_ok, skipped_ok, blocked, persist,
+                       unreg, chain_red, claim_red, waived,
+                       reapproval_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -2733,7 +2932,8 @@ def main(argv: list[str] | None = None) -> int:
          "v97_fidelity_guard": probe_v97_fidelity_guard(),
          "v98_sink_clearance": probe_v98_sink_clearance(),
          "v99_clearance_authority": probe_v99_clearance_authority(),
-         "v100_recovery_authority": probe_v100_recovery_authority()}
+         "v100_recovery_authority": probe_v100_recovery_authority(),
+         "v101_authority_guard": probe_v101_authority_guard()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

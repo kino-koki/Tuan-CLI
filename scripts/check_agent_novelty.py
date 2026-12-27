@@ -464,7 +464,7 @@ def probe_posture() -> dict[str, Any]:
             "name": _n, "arguments": "{}"}}], _ctx)
     _g = _ex._execution_gate  # noqa: SLF001 - 门禁读主链真值
     v89_wired = (
-        len(_g.ledgers.names) == 7
+        len(_g.ledgers.names) == 9
         and "adjudication" in _g.ledgers.names
         and _g.arguments.verify().binds == 3
         and _g.arguments.verify().consumed == 3
@@ -546,7 +546,7 @@ def probe_posture() -> dict[str, Any]:
     _q = _copy.deepcopy(_s)
     _q["ledger_manifest"]["chains"]["clock"]["count"] = 999
     v91_manifest = (
-        _chk.ok and _chk.version == 3 and _chk.manifest_chains == 7
+        _chk.ok and _chk.version == 3 and _chk.manifest_chains == 9
         and not _vs(_q).ok
         and "instance" not in _s["ledger_manifest"]["chains"]["clock"])
     _cur = {k: {"head": v["head"], "count": v["count"],
@@ -725,7 +725,7 @@ def probe_posture() -> dict[str, Any]:
         and len(_g93.write_receipts.gaps()) == 1
         and "执行决策闸门拦截" in str(_msgs93[-1]["content"])
         and _g93.verify()["ok"] and _g93.ledgers.verify().ok
-        and len(_g93.ledgers.names) == 7)
+        and len(_g93.ledgers.names) == 9)
     # 并发消费原子性
     _r93c = _R93b()
     _msgs93c: list[dict[str, Any]] = []
@@ -883,7 +883,7 @@ def probe_posture() -> dict[str, Any]:
         and _chk95.evidence_sink_failed
         and _seal95["sink_failures"] >= 1
         and _seal95["write_receipt_lost"] >= 1
-        and _chk95.manifest_chains == 7)
+        and _chk95.manifest_chains == 9)
     _bad95 = _c95.deepcopy(_seal95)
     _bad95["write_receipt_head"] = "deadbeefdeadbeef"
     _bad95["digest"] = _hl95.sha256(_canon95(
@@ -1291,6 +1291,64 @@ def probe_posture() -> dict[str, Any]:
         == "v99_clearance"
         and _g100e.recovery_approvals.verify()["entries"] == 1)
 
+    # v101: 运行时审批锚守卫 + 两条新链的注册完整性
+    from tuan_cli.core import authority_guard as _ag101  # noqa: E402
+    from tuan_cli.core.posture_budget import BLEED_WEIGHTS as _BW101  # noqa: E402
+
+    def _healthy101(tag: str) -> Any:
+        gg = _EG100(tag, workspace="")
+        for k in ("audit_write_failed", "isolation_degraded",
+                  "guard_unwired"):
+            gg.observe_bleed(k, detail="probe")
+        ap = _ap100(gg)
+        gg.recover(reason="逐项复核", reviewer="ops", approval=ap)
+        gg.ledgers.anchor()
+        return gg
+
+    _gh101 = _healthy101("s-H101")
+    _ah101 = _ag101.assess(_gh101)
+    v101_wiring = (
+        len(_ag101.report()["rules"]) == 3
+        and "recovery_authority_gap" in _BW101
+        and set(_ag101.REQUIRED_LEDGERS) <= set(_gh101.ledgers.names)
+        and bool(_ah101["ok"]) and not _ah101["gap"]
+        and bool(_ah101["required"]) and bool(_ah101["valid"])
+        and _ag101.verify_report(_ah101, _gh101)["ok"]
+        and _gh101.before_tool(
+            "read_file", "{}", _t99.SimpleNamespace(
+                session_id="s-H101", workspace="",
+                diagnostic=False)).allowed)
+    _gs101 = _healthy101("s-I101")
+    _gs101.recovery_approvals = _ra100.RecoveryApprovalLedger()
+    _anch101 = _gs101.ledgers.anchor()
+    _ag101a = _ag101.assess(_gs101)
+    _d101 = [_gs101.before_tool(
+        x, "{}", _t99.SimpleNamespace(
+            session_id="s-I101", workspace="", diagnostic=False))
+        for x in ("read_file", "git_status", "doctor")]
+    v101_guard = (
+        not _anch101["ok"]
+        and any(x["rule"] == "ledger_replaced"
+                for x in _anch101["violations"])
+        and not _ag101a["ok"] and bool(_ag101a["gap"])
+        and not _ag101a["checks"]["AG01"]
+        and all(not x.allowed and "恢复审批锚失效" in x.reason
+                for x in _d101)
+        and any(e.kind == "recovery_authority_gap"
+                for e in _gs101.posture.events()))
+    _gu101 = _healthy101("s-J101")
+    _gu101.ledgers._entries.pop("recovery_approvals", None)  # noqa: SLF001
+    _au101 = _ag101.assess(_gu101)
+    _gf101 = dict(_ah101); _gf101["gap"] = True
+    v101_red = (
+        not _au101["ok"] and bool(_au101["gap"])
+        and not _au101["checks"]["AG03"]
+        and not _gu101.before_tool(
+            "read_file", "{}", _t99.SimpleNamespace(
+                session_id="s-J101", workspace="",
+                diagnostic=False)).allowed
+        and not _ag101.verify_report(_gf101, _gh101)["ok"])
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -1349,6 +1407,9 @@ def probe_posture() -> dict[str, Any]:
         "v100_recovery_authority": v100_authority,
         "v100_decision_and_chain_red": v100_binding,
         "v100_v99_clearance_waiver": v100_waiver,
+        "v101_authority_guard_wiring": v101_wiring,
+        "v101_swapped_ledger_brakes": v101_guard,
+        "v101_registry_and_claim_red": v101_red,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

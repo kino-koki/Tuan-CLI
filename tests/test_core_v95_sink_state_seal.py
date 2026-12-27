@@ -134,7 +134,7 @@ class T02_SealV3(unittest.TestCase):
         self.assertGreaterEqual(s["write_receipt_lost"], 1)
         self.assertTrue(s["write_receipt_chain_ok"])
         self.assertEqual(len(s["write_receipt_head"]), 16)
-        self.assertEqual(c.manifest_chains, 7)
+        self.assertEqual(c.manifest_chains, 9)
 
     def test_structural_bad_chain_still_refused(self):
         _ex, g, _reg, _msgs = _failed_gate()

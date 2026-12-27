@@ -13,6 +13,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 运行时审批锚守卫与注册完整性 (v101, 安全系统强化)
+
+`core/authority_guard.py` + `ExecutionGate._register_ledgers()` 补齐。
+**实测复现的真实缺口 (局部一致、全局撒谎)**: v99 的解除凭证链、
+v100 的恢复审批消费账本**都没登记进** v89 `LedgerRegistry`;
+v91 v2 manifest 从注册表汇总, 封条不含它们; v90 并发守恒同样不含。
+更关键的是 v97 持续守卫绑定 `_fidelity_seal` —— 只有
+`restore_from_seal` 之后才每轮 `assess()`，**普通会话压根不跑保真
+对账**, RF16 完全不生效::
+
+    g.recover(reason="逐项复核", reviewer="ops", approval=ap)
+    g.ledgers.anchor()
+    g.recovery_approvals = RecoveryApprovalLedger()  # 静默换空实例
+    g.ledgers.anchor()                              # -> ok=True (漏登记)
+    g.before_tool("read_file", "{}", ctx)           # -> gate allow
+
+姿态链里明明有 `recovery` 事件 (独立真值),
+`snapshot_gate()['recovery_authority']['valid']` 也如实 False,
+却没有任何运行时层把这个不一致喂回制动器, 三个 benign 全放行。
+
+- **注册完整性 (结构层)**: 补登记 `sink_clearance` 与
+  `recovery_approvals`, 与其余 6 项同构 (Callable 动态 instance +
+  与写入该链一致的 lock)。注册表 6 -> **8 项**, v91 v2 manifest
+  7 -> **9 条链**, `seal_gate` 坏链复核相应扩展; 换空实例后
+  `anchor()` 现在判 `ledger_replaced` 并喂 `ledger_reset` 失血。
+- **运行时守卫 (`core/authority_guard.py`)**: **AG01-AG03** 纯函数、
+  离线可复核、不依赖任何封条 —— 恢复窗口须有有效审批锚 / 审批
+  消费链自身可复核 / 两条新链已登记进注册表。`assess(gate)` 给
+  `ok/required/gap/skipped/problems/remedy/digest`,
+  `verify_report(claimed, gate)` 防随包结论改写。`_before` **每轮**
+  调用, gap 时喂 `recovery_authority_gap` 失血 (4.0) 并在发现轮
+  直接 deny, 绕过 degraded 的 benign 放行; 无恢复事件如实 skipped。
+- **接线时抓出的真实缺陷**: v100 `_recovery_authority_snapshot` 的
+  `required` 旧口径还要求"当前姿态 == normal", 恢复后只要再来别的
+  失血把姿态拉走, "曾有 recovery 事件但审批锚已失效"就被洗成
+  skipped, 守卫失效。现改为**只看姿态链里的真实 recovery 事件**
+  (历史事实, 不随当前姿态变化), 合法恢复后失血仍判 pass 不误伤。
+- **两层独立真值**: 注册完整性让 v89 anchor / v91 manifest /
+  v90 守恒看到新链; 运行时守卫让**没有封条**的普通会话也每轮
+  复核审批锚; v97 仍负责封条续跑语境下的 RF 全量对账, 三者互补。
+
+负例真跑: 换空账本 -> anchor `ledger_replaced` 红 + AG01 红 +
+发现轮 deny + 连续 3 轮每轮都拦; 注销注册项 -> AG03 红 + deny;
+篡改消费链 -> AG02/RF16 红 + deny; 改写结论 -> verify_report 红;
+v99 clearance 豁免与合法再审批均不误伤。接线:
+`check_execution_gate.py` 新增 `v101_authority_guard` 真跑组 +
+`probe_wiring` 八项防回退; `check_agent_novelty` posture 组新增
+3 项; `tests/test_core_v101_authority_guard.py` (11 项);
+`day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
+双语 README / CHANGELOG 同步; 注册项 6->8 / manifest 7->9 口径
+全量对齐 (含 v89/v91/v93/v95 门禁与 novelty 断言)。CI workflow
+与权威补丁无需改动。
+
+**诚实边界**: 只读快照对账, 不落盘不带签名; skipped 不是 pass;
+守卫不阻止"合法再审批 + 再恢复" (合规路径, 姿态链多一个 recovery
+事件、消费链相应增长)。注册进 manifest 后跨会话 `audit_manifest`
+把两条链纳入 head/count 对账, 但凭证本身仍不进封条内容, 跨进程
+必须重新审批与签发 (同 v99/v100 口径)。不防能同时改 dossier /
+全部账本 / 注册表的持写权限者; 不替代 v86-v100 各层; final
+workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 整窗姿态恢复的审批决策锚 (v100, 安全系统强化)
 
 `tuan_cli/core/recovery_authority.py`。**实测复现的真实旁路**: v99
