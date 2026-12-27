@@ -99,7 +99,10 @@ DEFAULT_POLICY: dict[str, Any] = {
 # docker 保留在集合中是既有行为 (SandboxProvider.create("docker") 对 docker
 # 抛 ValueError, 由 _run_provider 收敛成 fail-closed 结果), 不改变现状。
 _PROVIDER_BACKENDS = frozenset({
-    "landlock", "docker", "seatbelt", "token-acl",
+    # P0-87: pick_backend('auto') 在本机返回的正是 bwrap-hardened, 但它不在
+    # 集合里 —— os_boundary 宣称 enforced, 执行却掉进 local 裸跑 (res.enforced=False)。
+    # 真接线: 让 OS 边界裁决真的走 HardenedBwrapSandbox 的 namespace/seccomp 强制层。
+    "bwrap-hardened", "landlock", "docker", "seatbelt", "token-acl",
 })
 
 # 工具名 → 方法类别 (供信任/计划模式滤网判断"只读")
@@ -140,12 +143,6 @@ class SandboxExecResult:
     workspace_mode: str = "direct"
     applied: bool = False
     applied_files: list[str] = field(default_factory=list)
-    # v70: strongbox 证据回传此前靠事后 setattr 动态挂 4 个字段, 类型与
-    # dataclass 契约都不成立; 声明为正式字段 (默认值, 不破坏既有构造)。
-    strongbox_guards: list[str] = field(default_factory=list)
-    strongbox_unavailable: list[str] = field(default_factory=list)
-    strongbox_observed: list[str] = field(default_factory=list)
-    strongbox_evidence: dict[str, Any] = field(default_factory=dict)
     diff_preview: Optional[dict[str, Any]] = None
     confirm_reason: str = ""
 
@@ -665,6 +662,15 @@ class SandboxManager:
             # opt-in strongbox_on_local=True 时改走真子进程强隔离, 且强制失败即终态拒绝。
             if self._strongbox_enabled():
                 return self._execute_strongbox(command, verdict, cwd, timeout, backend)
+            # P0-90/97: 凡不是 local 的后端名, 走到这里说明没有任何 OS 级
+            # 执行分支接住 (jobobject / _PROVIDER_BACKENDS / strongbox 都在
+            # 上面已分派)。旧实现枚举 7 个名字, 大小写变体/下划线变体/
+            # 未知名字全落 local 裸跑。闭合后一律 fail-closed 拒绝。
+            if backend != "local":
+                return SandboxExecResult(returncode=-1, backend=backend,
+                                         enforced=False, terminal_refusal=True,
+                                         error=f"后端 {backend} 无可用 OS 级执行分支, "
+                                               "fail-closed 拒绝 (不回落裸跑)")
             # local / 其它: 裸跑(非 OS 级隔离), 交由上层 enforce 决定是否接受
             try:
                 from ..core.proc import run_with_tree_kill
@@ -832,6 +838,13 @@ class SandboxManager:
                 note = ("逐命令域名声明在无域名级过滤的强后端下 fail-closed 断网 "
                         "(拒绝一切出网); 域名级过滤需出网代理")
                 result.stderr = (result.stderr or "") + ("\n" if result.stderr else "") + note
+            # P0-98: provider 自报 enforced=False (docker 未装 / seatbelt 仅
+            # macOS / token-acl 无内核保证) 时不得把 rc=0 的裸跑结果当成功。
+            if not bool(result.enforced):
+                return SandboxExecResult(returncode=-1, backend=backend,
+                                         enforced=False, terminal_refusal=True,
+                                         error=f"强后端 {backend} 未逐层证实内核强制层: "
+                                               f"{str(result.error or '')[:200]}")
             return SandboxExecResult(stdout=result.stdout, stderr=result.stderr,
                                      returncode=result.returncode,
                                      backend=backend, enforced=result.enforced,

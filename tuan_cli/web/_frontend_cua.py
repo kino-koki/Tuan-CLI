@@ -24,6 +24,12 @@ CUA_PANEL_HTML = r"""
 #tuanCuaDot.paused{background:var(--warn,#A87A2C)}
 #tuanCuaDot.stopped{background:var(--danger,#A8513F)}
 #tuanCuaDot.off{background:var(--line-2,#CFC6AE)}
+#tuanCuaFabText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+#tuanCuaFabStop{display:none;align-items:center;gap:5px;margin-left:2px;padding:2px 8px;
+  border-radius:999px;border:1px solid var(--danger,#A8513F);
+  color:var(--danger,#A8513F);font:10.5px var(--font-mono,monospace);cursor:pointer}
+#tuanCuaFab.busy #tuanCuaFabStop{display:inline-flex}
+#tuanCuaFabStop:hover{background:var(--danger-soft,#F6E9E1)}
 #tuanCuaPanel{position:fixed;top:0;right:0;bottom:0;width:min(380px,92vw);z-index:9300;
   display:flex;flex-direction:column;transform:translateX(102%);
   transition:transform .28s cubic-bezier(.16,1,.3,1);
@@ -83,17 +89,17 @@ CUA_PANEL_HTML = r"""
   #tuanCuaPanel{width:100vw}}
 </style>
 <button id="tuanCuaFab" type="button" title="后台可视操作">
-  <span id="tuanCuaDot"></span><span>后台操作</span>
+  <span id="tuanCuaDot"></span><span id="tuanCuaFabText">后台操作 · 空闲</span><span id="tuanCuaFabStop" role="button" tabindex="0" aria-label="取消当前后台任务（急停）" title="取消当前后台任务（急停）">急停</span>
 </button>
-<aside id="tuanCuaPanel" aria-label="后台可视操作面板">
+<aside id="tuanCuaPanel" aria-label="后台可视操作面板" role="complementary" aria-hidden="true">
   <div class="tc-head">
     <div><div class="tc-title">可视操作 · 后台 CUA</div>
       <div class="tc-sub" id="tcSub">不抢鼠标 · 用户动即让位</div></div>
-    <div class="tc-x" id="tcClose" title="关闭">✕</div>
+    <div class="tc-x" id="tcClose" title="关闭" role="button" aria-label="关闭后台可视操作面板" tabindex="0">✕</div>
   </div>
   <div class="tc-body">
     <div class="tc-sec">
-      <div class="tc-label">状态 <span class="tc-badge" id="tcBadge">探测中</span></div>
+      <div class="tc-label">状态 <span class="tc-badge" id="tcBadge" role="status" aria-live="polite">探测中</span></div>
       <div class="tc-note" id="tcNote">后台模式只走结构化控件树，不注入全局键鼠；画面缩略仅供查看，不送模型。</div>
       <div class="tc-note" id="tcCaps" style="margin-top:8px">能力探测中…</div>
     </div>
@@ -156,6 +162,27 @@ CUA_PANEL_HTML = r"""
   var $=function(id){return document.getElementById(id)};
   var fab=$('tuanCuaFab'),panel=$('tuanCuaPanel');
   if(!fab||!panel)return;
+  var fabStop=$('tuanCuaFabStop');
+  function cancelFromFab(e){
+    if(e){e.stopPropagation();if(e.preventDefault)e.preventDefault()}
+    var st=$('tcStop');
+    /* 离线预览(file://)下 /api/cua/stop 必然 Failed to fetch:
+       不发无法完成的请求, 直接给本地可见反馈, 避免未捕获的 promise 异常 */
+    if(!/^https?:$/.test(location.protocol)){
+      var f=$('tuanCuaFabText'),b=$('tcBadge'),l=$('tcLog');
+      if(f)f.textContent='后台操作 · 已请求急停（离线预览）';
+      if(b)b.textContent='已急停（离线预览）';
+      if(l){var d=document.createElement('div');d.textContent='急停：离线预览，未连接后端';l.appendChild(d)}
+      return;
+    }
+    if(st)st.click();
+    else{var f2=$('tuanCuaFabText');if(f2)f2.textContent='后台操作 · 已请求急停'}
+  }
+  if(fabStop){
+    fabStop.addEventListener('click',cancelFromFab);
+    fabStop.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '){cancelFromFab(e)}});
+  }
   var open=false, timer=null;
   function req(path,opt){
     opt=opt||{};
@@ -185,6 +212,20 @@ CUA_PANEL_HTML = r"""
     if(sub)sub.textContent=s.available
       ?('模式 '+String(s.mode||'-')+' · epoch '+String(s.epoch||0)+' · 不送图像给模型')
       :('降级：'+String(s.unavailable_reason||'CUA 模块不可用'));
+    /* 悬浮胶囊显示「跑什么 / 进度 / 能否取消」, 不再只有一个状态点 */
+    var ft=$('tuanCuaFabText'),st=$('tuanCuaFabStop');
+    var busy=!!(s.available&&s.busy&&!s.stopped);
+    fab.classList.toggle('busy',busy);
+    var task=s.task||s.command||s.action||'当前任务';
+    /* 后端没给 step/total/progress 时如实写「进度未知」, 不把缺失伪装成 0% */
+    var step=(s.step!=null&&s.total!=null)?(' · '+s.step+'/'+s.total):
+             (s.progress!=null?(' · '+s.progress+'%'):' · 进度未知');
+    if(ft)ft.textContent=busy?('后台操作 · '+task+step):('后台操作 · '+txt);
+    fab.title=busy?('运行中：'+task+step+'；点「急停」可取消，点胶囊看详情')
+                  :('后台可视操作 · '+txt+'（无运行中任务）');
+    if(ft)ft.title=busy?(task+step+' · 点「急停」取消'):('后台可视操作 · '+txt);
+    if(st){st.style.display=busy?'inline-flex':'none';
+      st.title=busy?('取消当前后台任务：'+task):'当前无运行中任务'}
   }
   function renderObs(d){
     var box=$('tcItems');if(!box)return;
@@ -244,10 +285,15 @@ CUA_PANEL_HTML = r"""
   }
   function toggle(v){open=(v===undefined)?!open:v;
     panel.classList.toggle('open',open);
+    /* 面板靠 transform 移出屏幕, visibility 始终 visible:
+       显式同步 aria-hidden, 让关闭态退出可访问性树 */
+    panel.setAttribute('aria-hidden',open?'false':'true');
     if(open)req('/api/cua/observe').then(renderObs).catch(function(){});
   }
   fab.onclick=function(){toggle()};
   $('tcClose').onclick=function(){toggle(false)};
+  $('tcClose').onkeydown=function(e){if(e.key==='Enter'||e.key===' '){
+    if(e.preventDefault)e.preventDefault();toggle(false);}};
   $('tcRefresh').onclick=function(){refresh();log('已刷新观测')};
   $('tcAudit').onclick=function(){
     req('/api/cua/timeline').then(function(t){
@@ -267,7 +313,8 @@ CUA_PANEL_HTML = r"""
     }).catch(function(e){log('下发失败 '+e)});
   };
   $('tcStop').onclick=function(){req('/api/cua/stop',{method:'POST',body:{}})
-    .then(function(){log('已急停');refresh()})};
+    .then(function(){log('已急停');refresh()})
+    .catch(function(e){log('急停失败 '+(e&&e.message||e))})};
   $('tcResume').onclick=function(){req('/api/cua/resume',{method:'POST',body:{}})
     .then(function(){log('已恢复');refresh()})};
   $('tcPolicy').onchange=function(){
