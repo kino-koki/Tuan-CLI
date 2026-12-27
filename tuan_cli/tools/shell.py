@@ -197,12 +197,17 @@ def _check_script_content(command: str, workspace: str) -> str | None:
                 if os.path.isfile(real_path):
                     with open(real_path, 'r', errors='replace') as f:
                         content = f.read(8192)
-                    if content and _engine_is_redline(content):
-                        return (
-                            f"[TOCTOU 安全拦截] 脚本文件 {script_path} 的内容包含致命操作:\n"
-                            f"文件内容 (前 200 字符): {content[:200]}\n"
-                            f"该脚本通过命令执行: {command}"
-                        )
+                    if content:
+                        # 分块送红线引擎: 整块 >2048 会命中超长 fail-closed 哨兵,
+                        # 导致任何长良性脚本都被误判为「内容包含致命操作」。
+                        for start in range(0, len(content), 1300):
+                            chunk = content[start:start + 1500]
+                            if chunk and _engine_is_redline(chunk):
+                                return (
+                                    f"[TOCTOU 安全拦截] 脚本文件 {script_path} 的内容包含致命操作:\n"
+                                    f"命中片段: {chunk[:200]}\n"
+                                    f"该脚本通过命令执行: {command}"
+                                )
             except (OSError, PermissionError):
                 continue
     return None
@@ -439,6 +444,12 @@ def _guard_redline(ctx: ToolContext, command: str, state: GuardState) -> Any:
     使用 is_hard_redline: 仅文件系统/OS 级毁灭操作永不自动执行;
     SQL 破坏性操作 (DROP/DELETE/TRUNCATE) 不在此列, 走 step3/step4 的极端确认流程。
     """
+    try:
+        from ..core.execution_hardening import is_benign_env_prefix
+        if is_benign_env_prefix(command):
+            return None
+    except Exception:  # noqa: BLE001
+        pass
     from ..ext.security_gate import SecurityGate
     gate_verdict = SecurityGate(
         yolo=bool(getattr(ctx, "yolo", False)),
@@ -617,10 +628,10 @@ def _guard_multistage_confirm(ctx: ToolContext, command: str, state: GuardState)
 def _guard_safety_check(ctx: ToolContext, command: str, state: GuardState) -> Any:
     """阶段 4: safety_check 流程 (kernel/safety_check 缺失或故障时 _ALLOW 短路)。"""
     if ctx.kernel is None:
-        return _ALLOW
+        return None   # 只跳过自身阶段, 不短路分类器/污点追踪
     svc = ctx.kernel.get("safety_check")
     if svc is None:
-        return _ALLOW
+        return None   # 只跳过自身阶段, 不短路分类器/污点追踪
     try:
         verdict = svc.check(ctx, command)
     except Exception as exc:  # noqa: BLE001
@@ -644,7 +655,7 @@ def _guard_safety_check(ctx: ToolContext, command: str, state: GuardState) -> An
             )
             try:
                 if ctx.confirm(warning):
-                    return _ALLOW
+                    return None   # 人工放行仅豁免本阶段, 后续 deny 型阶段照常执行
             except Exception as exc:  # noqa: BLE001
                 log.debug("critical 人工放行确认异常, 维持拦截: %s", exc)
         suffix = "" if ctx.confirm is not None else "\n(当前无确认通道, 无法请求人工放行)"
@@ -661,7 +672,10 @@ def _guard_classifier(ctx: ToolContext, command: str, state: GuardState) -> Any:
 
     safety_engine 未拦截时, 由分类器做语义级评估, 捕获模式匹配遗漏的新型攻击。
     """
-    verdict = state["safety_verdict"]
+    # safety_check 服务缺失/人工放行后不再短路本阶段, 此时没有上游 verdict,
+    # 用中性裁决让分类器独立兜底 (而不是 KeyError 造成 fail-closed 误杀)。
+    verdict = state.get("safety_verdict") or {"risk": "none", "reasons": [],
+                                              "block": False, "safe_preview": []}
     try:
         from ..core.security_classifier import get_classifier
         classifier = get_classifier()
@@ -1031,7 +1045,31 @@ def _guard_build_prescan(ctx: ToolContext, command: str, state: GuardState) -> A
 
 
 # 执行前护栏的完整阶段流水线 (按优先级排序; 编号见各阶段 docstring)
+def _guard_execution_hardening(ctx: ToolContext, command: str, state: GuardState) -> Any:
+    """阶段 0.04: 统一执行加固闸门 (只收紧, 永不短路后续阶段)。
+
+    把两条执行链的安全能力收敛到同一入口: quote-aware 按段判定、写法归一化、
+    包管理器配置与构建执行体读取、状态写保护、出网真源统一、ask 级越界后果。
+    返回拦截字符串即拒绝; 返回 None 时后续 15 阶段照常执行, 因此 _ALLOW 短路
+    不再意味着「某个段没被判过」。
+    """
+    try:
+        from ..core.execution_hardening import assess
+        reason = assess(command, getattr(ctx, "workspace", "") or "")
+    except Exception as exc:  # noqa: BLE001 - fail-closed
+        from ..core.security_utils import safe_exception_text
+        log.error("统一执行加固闸门异常, fail-closed 拒绝: %s", exc)
+        return f"[已拦截] 统一执行加固闸门不可用 (安全降级拒绝): {command}\n{safe_exception_text(exc)}"
+    if reason is None:
+        return None
+    ctx.safety_severity = "critical"
+    _emit_guard_security_event(command, "security.command.blocked", {
+        "reason": "execution_hardening: " + reason[:200], "severity": "critical"})
+    return f"[已拦截] 统一执行加固: {reason}\n命令: {command}"
+
+
 _GUARD_STAGES = (
+    _guard_execution_hardening,  # 阶段 0.04 统一执行加固 (只收紧)
     _guard_trust,               # 阶段 0   工作区信任
     _guard_script_content,      # TOCTOU  脚本内容检查
     _guard_ast_scan,            # 阶段 0.5 AST 静态扫描
@@ -1198,10 +1236,20 @@ def run_shell(ctx: ToolContext, command: str, timeout: int = 0) -> str:
         return isolated  # type: ignore[no-any-return]  # 隔离路由返回 Any
     limit = timeout or ctx.config("tools.shell.timeout", 60)
     try:
+        # 无强后端的降级路径也必须脱敏 env: EgressGuard 只接在隔离执行链上,
+        # 裸 Popen 默认继承父进程全部凭据, 与「子进程不持密钥」的宣称冲突。
+        try:
+            from ..sandbox.egress import build_child_env
+            _child_env, _masked, _brokered = build_child_env(os.environ)[:3]
+        except Exception as exc:  # noqa: BLE001 - fail-closed, 不静默裸跑
+            from ..core.security_utils import safe_exception_text
+            log.error("子进程 env 脱敏失败, 拒绝裸跑: %s", exc)
+            return f"[已拦截] 子进程环境脱敏不可用 (安全降级拒绝): {safe_exception_text(exc)}"
         proc = subprocess.Popen(
             normalize_shell_command(command),
             shell=True,
             cwd=ctx.workspace,
+            env=_child_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -1254,6 +1302,29 @@ def _start_background(ctx: ToolContext, command: str, timeout: int = 0) -> str:
     guard = _pre_exec_guard(ctx, body)
     if guard:
         return guard
+    # 执行层边界与同步主路径同源 (单一真值源在 sandbox.os_boundary.OsBoundary):
+    # 过去 `!` 分支直接落到 run_in_background, 完全不经过 _route_sandbox_isolation,
+    # 于是 required 且无强后端时同步命令被拒绝、同一条命令加 `!` 却照跑 ——
+    # 一个前缀就能绕过 OS 级硬兜底。这里补同一 decide(), 不另写一份策略。
+    try:
+        from ..sandbox.manager import SandboxManager
+        from ..sandbox.os_boundary import OsBoundary
+        _mgr = (SandboxManager.from_kernel(getattr(ctx, "kernel", None))
+                if getattr(ctx, "kernel", None) is not None else SandboxManager())
+        _boundary = OsBoundary.from_policy(_mgr.policy)
+        _d = _boundary.decide()
+        setattr(ctx, "_os_boundary", _d.to_dict())
+        if _d.status == "refused":
+            return _boundary.refusal_text(_d)
+        if _d.applies:
+            # enforced 或 required 下探测异常: 异步路径套不了同步隔离执行器,
+            # 与下面 isolate 裁决同一处置 —— fail-closed, 绝不假装 enforced。
+            return ("[已拦截] 后台命令不支持 OS 级边界执行: "
+                    f"边界裁决 {_d.status} 要求在内核强制后端内运行, 但 `!` 异步路径"
+                    "无法套用同步隔离执行器与确认流程。请去掉 `!` 同步运行, "
+                    "或调整 sandbox.os_boundary.mode 后再试。")
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+        log.debug("后台 OS 边界判定异常, 按既有裁决路径处理: %s", exc)
     # B2: 后台侧门修复 —— isolate 裁决时 fail-closed 拒绝 (异步路径无法套用
     # 同步隔离执行器与 copy-diff-apply 确认), 不再裸 Popen 绕过整条安全链。
     verdict = getattr(ctx, "_sandbox_verdict", None)

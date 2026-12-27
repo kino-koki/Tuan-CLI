@@ -724,6 +724,17 @@ class McpToolServer:
         command = str(args.get("command", "")).strip()
         if not command:
             return _err("command 不能为空")
+        # 统一执行加固 (与 CLI 主路径 / freehand / Web 双链共用 web_gate):
+        # 本通道是同步裸 subprocess.run, 旧层只看文本红线 / 打分 / 四层滤网,
+        # 不读包管理器配置与 Makefile include、不做状态写保护、不过 OS 边界。
+        # 单一真值源仍在 core/execution_hardening.py, 此处只接线不另写策略。
+        try:
+            from ..core.execution_hardening import web_gate
+            g = web_gate(command, str(self.workspace) if self.workspace else "")
+            if g:
+                return _err("%s: %s" % g)
+        except Exception as exc:  # noqa: BLE001 - fail-closed, 不静默放行
+            return _err("UH-002: 安全加固不可用, fail-closed " + type(exc).__name__)
         try:
             hard = is_hard_redline(command)
             risk = is_redline(command)

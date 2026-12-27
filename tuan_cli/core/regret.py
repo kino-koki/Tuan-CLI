@@ -335,10 +335,23 @@ class RegretPill:
                             changed.append(rel + " (删除新增)")
                         continue
                     blob = blobs.get(digest, "")
-                    if not blob or not Path(blob).is_file():
-                        skipped.append(rel + " (前像缺失, 标 non_undoable)")
+                    # 账本完整性: journal 是明文 JSONL、无签名, blob 路径必须
+                    # 是本模块生成的 blobs 目录内的文件, 且内容 digest 自洽。
+                    # 与 core/ledger.py::_restore_one 的边界防护同源。
+                    blob_ok = False
+                    if blob:
+                        try:
+                            bp = Path(blob).resolve()
+                            in_blobs = (bp == self.blobs.resolve()
+                                        or str(bp).startswith(str(self.blobs.resolve()) + os.sep))
+                            blob_ok = (in_blobs and bp.is_file() and not bp.is_symlink()
+                                       and _hash_file(bp) == digest)
+                        except (OSError, ValueError, TypeError):
+                            blob_ok = False
+                    if not blob_ok:
+                        skipped.append(rel + " (前像无效/越界, 标 non_undoable)")
                         continue
-                    self._atomic_write(p, blob)
+                    self._atomic_write(p, str(bp))
                     changed.append(rel)
                 # 3) 命令新增的文件 (pre 里没有, post 里有) 也要删
                 for rel in post:

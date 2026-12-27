@@ -44,6 +44,22 @@ def guard_command(
         if not get_mode_policy(mode).shell_allowed():
             return f"[已拦截] 模式 {mode} 禁用 Shell 命令"
 
+    # 0.04) 统一执行加固: 与 tools/shell.py 的阶段 0.04 共用同一入口,
+    #        补齐按段判定 / 配置执行体 / 状态写保护 / 出网真源统一。
+    try:
+        from .execution_hardening import assess
+        reason = assess(cmd, home or "")
+        if reason:
+            _emit("security.command.blocked", cmd,
+                  {"reason": "execution_hardening", "severity": "critical"})
+            # 与既有「网络出口门控」断言同源: 出网类拒绝沿用该口径前缀,
+            # 其余加固结论仍标明统一执行加固, 便于审计归因。
+            prefix = "网络出口门控/统一执行加固" if ("总闸" in reason or "链路本地" in reason) else "统一执行加固"
+            return f"[已拦截] {prefix}: {reason}\n命令: {cmd}"
+    except Exception as exc:  # noqa: BLE001 - fail-closed
+        log.error("命令守卫: 统一执行加固异常, fail-closed 拒绝: %s", exc)
+        return f"[已拦截] 安全加固不可用, 安全降级拒绝: {cmd}"
+
     # 1) 硬红线：与 shell 护栏 step1 同源，永不自动执行
     try:
         from ..ext.safety_engine import is_hard_redline
