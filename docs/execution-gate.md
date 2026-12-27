@@ -958,3 +958,82 @@ head/count、v92 单调守卫只防洗白 —— **没有任何一层做"声明 
 `pass`；`enforce` 默认关闭。与 v81 CUA 语义不变量、v86 逐项真实证据、
 v91 manifest 锚、v92 单调守卫、v93 凭证链、v95 v3 封条互补，不互相
 替代。CI workflow 与权威补丁无需改动。
+
+## v97 后续: 恢复落地保真作为持续守卫
+
+> 一次性证明只在证明那一刻成立；守卫要在每一轮都重新问一遍。
+
+### 真实缺口（实测复现）
+
+**其一，v96 的 `assess()` 只在 `restore_from_seal` 里算一次。** 之后
+把 `_evidence_sink_failed` 清掉并清空凭证链：
+
+```
+before: failed=True  restored=1  fidelity ok=True
+after:  failed=False restored=0  posture=degraded
+read_file  allowed=True  gate allow
+git_status allowed=True  gate allow
+doctor     allowed=True  gate allow
+registry=False   receipts verify()['ok']=True
+```
+
+`degraded` 软降级只拦非 benign，空链自身完全自洽，`registry` 判红却
+没人调 `anchor_ledgers()` 喂失血 —— v94 的硬 fail-closed 被一次
+状态清洗绕过，而 v96 的保真结论还停留在恢复那一刻。
+
+**其二，`restored_losses` 与 `sink_failures` 互不校验。** 塞 999 条
+不同 digest 的历史摘要后得 `sink_failures=1` /
+`restored_losses=1000` / `fidelity ok=True` / `chain_ok=True`：
+RF03 只比 `sink_failures >= sealed`，RF04 只比
+`restored_losses >= sealed_lost`，两者各自成立、合起来撒谎。
+
+### 1. 持续守卫（真接线）
+
+`ExecutionGate._fidelity_seal` 在 `restore_from_seal` 的守卫放行后
+激活（放在 `fidelity` 算完之后，避免 `brake_probe` 真跑 `before_tool`
+时与尚未定稿的回执互相耦合）。`_before` 每轮在 v93 元账本、v94
+硬拦之后重算 `assess(seal, snapshot_gate(self))`：
+
+- 不一致 → 喂 `restore_fidelity_gap` 失血并**发现轮即返回 deny**
+  `恢复落地保真失效, fail-closed 拒绝`，绕过 degraded 的 benign 放行；
+- 干净 → 正常走姿态/委托/租约/彩排/绑定链，不改裁决口径；
+- 结果存 `_fidelity_last`，可离线复核。
+
+`brake_probe` 在持续守卫里不传（RF10 如实 `skipped`），RF10 由
+`restore_from_seal` 里真跑一次 `before_tool` 建立，避免 `_before` 内
+递归。健康 v3 封条 restore 后 `10 pass / 3 skipped / 0 fail`，
+benign 正常放行 —— 不误伤正常会话。
+
+### 2. 两条新不变量（RF01–RF11 → RF01–RF13）
+
+`snapshot_gate` 新增 `accepted_digests`（`SealSequence.chain` 的
+`digest`）与 `accepted_restore_digests`（`RestoreLedger.chain` 里
+`decision=accepted` 的 `seal_digest`），双真源交叉。
+
+- **RF12 历史摘要必须源自已接受封条**：每条 `restored_loss` 的
+  `seal_digest` 必须同时出现在两个已接受集合中；orphan 摘要判红。
+- **RF13 历史摘要守恒**：`restored_seals <= 已接受封条数` 且
+  累计 `restored_losses <= sink_failures + sealed_lost`。
+  999 条摘要场景 `seals=1000/1 losses=1000/2` 判红。
+
+两条进 `results` 与 `digest` 绑定，`verify_claim()` 对新结论同样
+生效；`report()["invariants"]` 为 13 条。
+
+### 负例矩阵（门禁真跑）
+
+| 变异 | 结果 |
+|---|---|
+| 失败封条 restore 后洗掉标志 + 清空凭证链 | 三个 benign 全被持续守卫拦，RF02/03/04/05 判红，喂失血 |
+| 健康封条 + 注入 999 条 orphan 摘要 | `failed=False`（v94 不生效）下 RF12/RF13 判红，benign 被拦 |
+| 同一违规连续 3 轮 | 每轮都拦，不是只拦第一轮 |
+| 健康 v3 封条正常恢复 | 10 pass / 3 skipped / 0 fail，benign 放行 |
+| 篡改 `failed_ids` 结论 | `verify_claim` 判红 |
+
+### 边界
+
+`_fidelity_seal` 是进程内属性；能同时清掉它、姿态、全部账本与
+`SealSequence` 的持写权限者不在本层防护范围（与 v87/v95 同口径）。
+`assess` 仍是纯函数快照对账，不落盘、不带签名；`skipped` 不是
+`pass`；RF12 依赖 `SealSequence` / `RestoreLedger` 两条链自身诚实
+（它们各自有 `verify()`）。`enforce` 默认关闭。与 v81/v86/v91/v92/
+v93/v95/v96 各层互补，不互相替代。CI workflow 与权威补丁无需改动。

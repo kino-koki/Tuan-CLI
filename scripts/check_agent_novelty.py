@@ -931,14 +931,14 @@ def probe_posture() -> dict[str, Any]:
     _f96 = _r96["fidelity"]
     _v96 = _gB.write_receipts.verify()
     v96_materialized = (
-        len(_rf_report96()["invariants"]) == 11
+        len(_rf_report96()["invariants"]) == 13
         and bool(_r96.get("losses_materialized"))
         and _v96["restored_losses"] == int(_s96["write_receipt_lost"])
         and _v96["lost"] == 0 and _v96["issued"] >= 1
         and bool(_v96["chain_ok"])
         and _gB.write_receipts.restored_losses()[0]["old_head"]
         == _s96["write_receipt_head"]
-        and bool(_f96["ok"]) and _f96["pass"] == 11
+        and bool(_f96["ok"]) and _f96["pass"] == 13
         and _vc96(_f96, _s96, _snap96(_gB), brake_probe=True)["ok"])
     # 负例: 模拟 v95 (只复现计数, 不复现凭证)
     _gC = _EG96("s-C-v96", workspace="")
@@ -963,6 +963,59 @@ def probe_posture() -> dict[str, Any]:
         and _l96.verify()["restored_losses"] == 2
         and _l96.verify()["chain_ok"]
         and "RF10" in _fF["failed_ids"])
+
+    # v97: 恢复落地保真是持续守卫, 不是一次性快照
+    from tuan_cli.core.execution_gate import ExecutionGate as _EG97  # noqa: E402
+    from tuan_cli.core.restore_fidelity import (  # noqa: E402
+        report as _rf97, assess as _as97, snapshot_gate as _sg97)
+    from tuan_cli.core.session_seal import seal_gate as _sgate97  # noqa: E402
+    import types as _t97
+
+    def _ctx97(sid: str) -> Any:
+        return _t97.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    _hs97 = _sgate97(_EG97("h97", workspace=""), created_at=50.0)["seal"]
+    _g97 = _EG97("h97r", workspace="")
+    _r97 = _g97.restore_from_seal(_hs97)
+    _b97 = _g97.before_tool("read_file", "{}", _ctx97("h97r"))
+    v97_guard_active = (
+        len(_rf97()["invariants"]) == 13
+        and _r97.get("fidelity_guard") == "active"
+        and _g97._fidelity_seal is not None  # noqa: SLF001
+        and bool(_r97["fidelity"]["ok"])
+        and _b97.allowed and _b97.reason == "gate allow")
+    # 洗掉落地状态 -> 持续守卫拦 benign (用**失败**封条才有落地
+    # 状态可洗; 健康封条 n_lost=0, 清空链本就不违反保真不变量)
+    _g97w = _EG97("s97w", workspace="")
+    _g97w.restore_from_seal(_s96)
+    _g97w._evidence_sink_failed = False  # noqa: SLF001
+    _g97w.write_receipts.chain = []
+    _g97w.write_receipts._sink_failures = 0
+    _w97 = [_g97w.before_tool(x, "{}", _ctx97("s97w"))
+            for x in ("read_file", "git_status", "doctor")]
+    v97_sustained = (
+        all(not d.allowed and "恢复落地保真失效" in d.reason
+            for d in _w97)
+        and "restore_fidelity_gap" in
+        [x.payload.get("kind") for x in _g97w.dossier.records()
+         if x.kind == "posture_change"]
+        and {"RF02", "RF03"} <= set(
+            _g97w._fidelity_last.get("failed_ids", [])))  # noqa: SLF001
+    # 独立 A/B: _evidence_sink_failed=False 时注入 orphan 摘要
+    _g97b = _EG97("h97b", workspace="")
+    _g97b.restore_from_seal(_hs97)
+    for _i in range(50):
+        _g97b.write_receipts.materialize(
+            seal_digest="%016x" % _i, old_head="d" * 16,
+            lost=1, sink_failures=1)
+    _f97 = _as97(_hs97, _sg97(_g97b))
+    _d97 = _g97b.before_tool("doctor", "{}", _ctx97("h97b"))
+    v97_orphan_red = (
+        not _f97["ok"] and {"RF12", "RF13"} <= set(_f97["failed_ids"])
+        and not _g97b._evidence_sink_failed  # noqa: SLF001
+        and not _d97.allowed
+        and "恢复落地保真失效" in _d97.reason)
 
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
@@ -1010,6 +1063,9 @@ def probe_posture() -> dict[str, Any]:
         "v96_restore_fidelity_materialized": v96_materialized,
         "v96_unmaterialized_gap_red": v96_gap_red,
         "v96_fidelity_claim_and_brake": v96_fidelity_hard,
+        "v97_guard_active_and_healthy": v97_guard_active,
+        "v97_washed_state_sustained": v97_sustained,
+        "v97_orphan_summaries_red": v97_orphan_red,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

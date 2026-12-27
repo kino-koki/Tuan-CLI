@@ -57,6 +57,8 @@ INVARIANTS: tuple[tuple[str, str, str], ...] = (
     ("RF09", "单调守卫已接受该封条", "restore_ledger / seal_seq 须有接受记录"),
     ("RF10", "制动器真的拦下 benign", "标志延续但工具仍放行等于没恢复"),
     ("RF11", "恢复动作账本自洽", "restore_ledger.verify() 须通过"),
+    ("RF12", "历史摘要必须源自已接受封条", "restored_loss.seal_digest 须在单调守卫已接受集合中"),
+    ("RF13", "历史摘要守恒", "条数与累计 lost 不得超过已接受封条数与实际失败计数上界"),
 )
 
 
@@ -104,6 +106,15 @@ def snapshot_gate(gate: Any) -> dict[str, Any]:
             "ok": bool(seq_v.get("ok", False)),
             "entries": int(seq_v.get("entries", 0)),
         },
+        "accepted_digests": sorted({
+            str(x.get("digest", ""))[:16] for x in
+            (list(getattr(seq, "chain", [])) if seq is not None else [])
+            if isinstance(x, dict) and x.get("digest")}),
+        "accepted_restore_digests": sorted({
+            str(x.get("seal_digest", ""))[:16] for x in
+            (list(getattr(rl, "chain", [])) if rl is not None else [])
+            if isinstance(x, dict)
+            and str(x.get("decision", "")) == "accepted"}),
         "ledgers": {"ok": bool(reg_v.get("ok", False))},
     }
 
@@ -137,7 +148,7 @@ def assess(seal: Any, snap: dict[str, Any], *,
             "problems=%d" % len(check.problems))
     # 版本不支持的层如实 skipped (v1/v2 不含 sink 状态)
     ids = ("RF02", "RF03", "RF04", "RF05", "RF06", "RF07",
-           "RF08", "RF09", "RF10", "RF11")
+           "RF08", "RF09", "RF10", "RF11", "RF12", "RF13")
     if not supported:
         for rid in ids:
             add(rid, "skipped", "version=%d: legacy_no_sink_state" % version)
@@ -196,6 +207,25 @@ def assess(seal: Any, snap: dict[str, Any], *,
                 "brake_probe=%s" % bool(brake_probe))
         add("RF11", "pass" if bool(rl.get("ok")) else "fail",
             "restore_ledger_ok=%s" % rl.get("ok"))
+        accepted_set: set[str] = set(snap.get("accepted_digests", []))
+        accepted_rl: set[str] = set(
+            snap.get("accepted_restore_digests", []))
+        digests = [str(x.get("seal_digest", ""))[:16]
+                   for x in rows]
+        orphans = [x for x in digests
+                   if x and (x not in accepted_set
+                             or x not in accepted_rl)]
+        add("RF12", "fail" if orphans else "pass",
+            "orphans=%d accepted=%d"
+            % (len(orphans), len(accepted_set)))
+        n_seals = int(r.get("restored_seals", 0))
+        n_rest = int(r.get("restored_losses", 0))
+        cap = act_sink + n_lost
+        add("RF13", "fail" if (
+            n_seals > max(1, len(accepted_set)) or n_rest > cap)
+            else "pass",
+            "seals=%d/%d losses=%d/%d" % (
+                n_seals, len(accepted_set), n_rest, cap))
     statuses = {x["status"] for x in out}
     ok = "fail" not in statuses
     body = {"ok": ok, "version": version,
@@ -205,7 +235,8 @@ def assess(seal: Any, snap: dict[str, Any], *,
             "skipped": sum(1 for x in out if x["status"] == "skipped"),
             "failed_ids": [x["id"] for x in out
                            if x["status"] == "fail"],
-            "note": "封条声明 vs 新进程落地; skipped 如实表示无足够信息"}
+            "note": "封条声明 vs 新进程落地; skipped 如实表示无足够信息;"
+                    " v97 接进 _before 做持续守卫"}
     return {**body, "digest": _sha(body)[:16]}
 
 

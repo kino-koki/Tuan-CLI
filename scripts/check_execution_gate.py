@@ -120,6 +120,14 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/evidence_write_receipt.py"),
         "v96_seal": "materialize" in _read(
             "tuan_cli/core/session_seal.py"),
+        "v97_tests": (ROOT / "tests/test_core_v97_fidelity_guard.py").is_file(),
+        "v97_docs": "持续守卫" in _read("docs/execution-gate.md"),
+        "v97_changelog": "v97" in _read("CHANGELOG.md"),
+        "v97_day1": "持续保真守卫" in _read("scripts/day1_verify.py"),
+        "v97_gate": "_fidelity_seal" in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v97_invariants": "RF12" in _read(
+            "tuan_cli/core/restore_fidelity.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -1868,7 +1876,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         g.after_tool("probe", "OK")
         return g, seal_gate(g, created_at=100.0)["seal"]
 
-    wired = (len(rf_report()["invariants"]) == 11
+    wired = (len(rf_report()["invariants"]) == 13
              and "restore_fidelity_gap" in BLEED_WEIGHTS)
     gA, seal = failing_session()
     # 干净闭环: 真"重启"
@@ -1884,7 +1892,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         and v["lost"] == 0  # 历史摘要不冒充本会话真实漏写
         and v["issued"] >= 1  # restore 写入本身有凭证 (v96 修的绕过点)
         and bool(v["chain_ok"])
-        and bool(f["ok"]) and f["pass"] == 11 and f["fail"] == 0
+        and bool(f["ok"]) and f["pass"] == 13 and f["fail"] == 0
         and f["skipped"] == 0
         and len(gB.write_receipts.restored_losses()) == 1
         and gB.write_receipts.restored_losses()[0]["old_head"]
@@ -1960,7 +1968,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
     legacy["digest"] = _seal_sha({k2: v for k2, v in legacy.items()
                                   if k2 != "digest"})
     fL = assess(legacy, snapshot_gate(gB))
-    legacy_ok = (fL["ok"] and fL["skipped"] == 10
+    legacy_ok = (fL["ok"] and fL["skipped"] == 12
                  and fL["pass"] == 1
                  and "legacy_no_sink_state" in
                  str(fL["results"][1]["detail"]))
@@ -1988,6 +1996,139 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
                        enforce_ok))}
 
 
+def probe_v97_fidelity_guard() -> dict[str, Any]:
+    """v97: 恢复落地保真从"一次性快照"变成"持续守卫", 真跑 A/B + 变异。
+
+    真实缺口 (实测复现): v96 的 ``assess()`` 只在 ``restore_from_seal``
+    里算一次; 之后把 ``_evidence_sink_failed`` 清掉并清空凭证链,
+    ``read_file`` / ``git_status`` / ``doctor`` **全部放行**
+    (degraded 软降级只拦非 benign), 而空链 ``verify()['ok']=True``、
+    ``registry`` 判红却没人喂失血。另一头 ``restored_losses`` 与
+    ``sink_failures`` 互不校验: 塞 999 条历史摘要得
+    ``sink_failures=1`` / ``restored_losses=1000`` / `fidelity ok=True`。
+    """
+    import types
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.restore_fidelity import (assess, report as rf_report,
+                                                snapshot_gate, verify_claim)
+    from tuan_cli.core.session_seal import seal_gate
+
+    def failing_session() -> dict[str, Any]:
+        g = ExecutionGate("s-A", workspace="")
+        d = g.dossier
+        orig = d.append
+
+        def boom(kind: str, **kw: Any) -> Any:
+            if kind == "effect":
+                raise RuntimeError("sink write failed")
+            return orig(kind, **kw)
+
+        d.append = boom
+        ctx = types.SimpleNamespace(session_id="s-A", workspace="",
+                                    diagnostic=False)
+        g.before_tool("probe", "{}", ctx)
+        g.after_tool("probe", "OK")
+        return seal_gate(g, created_at=100.0)["seal"]
+
+    def healthy_seal() -> dict[str, Any]:
+        g = ExecutionGate("h", workspace="")
+        return seal_gate(g, created_at=50.0)["seal"]
+
+    def ctx(sid: str) -> Any:
+        return types.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    wired = len(rf_report()["invariants"]) == 13
+    hs = healthy_seal()
+    fs = failing_session()
+
+    # A: 健康 v3 封条 -> 守卫激活, benign 正常放行 (不误伤)
+    g0 = ExecutionGate("h0", workspace="")
+    r0 = g0.restore_from_seal(hs)
+    benign0 = g0.before_tool("read_file", "{}", ctx("h0"))
+    healthy_ok = (bool(r0.get("fidelity_guard"))
+                  and g0._fidelity_seal is not None  # noqa: SLF001
+                  and bool(r0["fidelity"]["ok"])
+                  # 健康 v3: 无漏写 (RF04/RF05 skipped)、无
+                  # brake_probe (RF10 skipped) -> 10 pass / 3 skipped,
+                  # 其余 10 项不含任何 fail, 不误伤正常会话
+                  and r0["fidelity"]["pass"] == 10
+                  and r0["fidelity"]["skipped"] == 3
+                  and r0["fidelity"]["fail"] == 0
+                  and benign0.allowed and benign0.reason == "gate allow")
+
+    # B: 失败封条 restore 后洗掉落地状态 -> 持续守卫在 _before 拦 benign
+    g1 = ExecutionGate("s-C", workspace="")
+    r1 = g1.restore_from_seal(fs)
+    clean_brake = g1.before_tool("read_file", "{}", ctx("s-C"))
+    g1._evidence_sink_failed = False  # noqa: SLF001
+    g1.write_receipts.chain = []
+    g1.write_receipts._sink_failures = 0
+    washed = [g1.before_tool(t, "{}", ctx("s-C"))
+              for t in ("read_file", "git_status", "doctor")]
+    bleeds = [x.payload.get("kind") for x in g1.dossier.records()
+              if x.kind == "posture_change"]
+    ids1 = set(g1._fidelity_last.get("failed_ids", []))  # noqa: SLF001
+    sustained_ok = (
+        bool(r1["fidelity"]["ok"]) and not clean_brake.allowed
+        and all(not d.allowed and "恢复落地保真失效" in d.reason
+                for d in washed)
+        and "restore_fidelity_gap" in bleeds
+        and {"RF02", "RF03", "RF04", "RF05"} <= ids1)
+
+    # C: 健康封条 + 注入 999 条 orphan 摘要 -> 只有保真守卫能拦
+    #    (此处 _evidence_sink_failed=False, v94 硬拦不生效, 独立 A/B)
+    g2 = ExecutionGate("h2", workspace="")
+    g2.restore_from_seal(hs)
+    for i in range(999):
+        g2.write_receipts.materialize(
+            seal_digest="%016x" % i, old_head="b" * 16,
+            lost=1, sink_failures=1)
+    f2 = assess(hs, snapshot_gate(g2))
+    d2 = [g2.before_tool(t, "{}", ctx("h2"))
+          for t in ("read_file", "git_status", "doctor")]
+    ids2 = set(f2["failed_ids"])
+    orphan_ok = (
+        not f2["ok"] and "RF12" in ids2 and "RF13" in ids2
+        and not g2._evidence_sink_failed  # noqa: SLF001
+        and all(not d.allowed and "恢复落地保真失效" in d.reason
+                for d in d2)
+        and "restore_fidelity_gap" in
+        [x.payload.get("kind") for x in g2.dossier.records()
+         if x.kind == "posture_change"]
+        and set(g2._fidelity_last.get("failed_ids", []))  # noqa: SLF001
+        >= {"RF12", "RF13"})
+
+    # D: 每条 restored_loss 必须源自已接受封条 (digest 归属)
+    g3 = ExecutionGate("h3", workspace="")
+    r3 = g3.restore_from_seal(hs)
+    f3 = assess(hs, snapshot_gate(g3))
+    claim_ok = verify_claim(f3, hs, snapshot_gate(g3))["ok"]
+    bad = dict(f3); bad["failed_ids"] = ["RF12"]
+    claim_tamper = not verify_claim(bad, hs, snapshot_gate(g3))["ok"]
+    origin_ok = (bool(f3["ok"]) and "RF12" not in f3["failed_ids"]
+                 and bool(r3.get("fidelity_guard"))
+                 and claim_ok and claim_tamper)
+
+    # E: 守卫对同一违规连续生效 (不是只拦一轮)
+    g4 = ExecutionGate("h4", workspace="")
+    g4.restore_from_seal(hs)
+    for i in range(9):
+        g4.write_receipts.materialize(
+            seal_digest="%016x" % i, old_head="c" * 16,
+            lost=1, sink_failures=1)
+    d4 = [g4.before_tool("doctor", "{}", ctx("h4")) for _ in range(3)]
+    repeated_ok = all(not d.allowed and "恢复落地保真失效" in d.reason
+                      for d in d4)
+    return {"main_chain_wired": wired and healthy_ok,
+            "sustained_guard_blocks_washed_state": sustained_ok,
+            "orphan_summaries_red_without_v94": orphan_ok,
+            "digest_origin_and_claim": origin_ok,
+            "guard_repeats_every_round": repeated_ok,
+            "ok": all((wired, healthy_ok, sustained_ok, orphan_ok,
+                       origin_ok, repeated_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -2004,7 +2145,8 @@ def main(argv: list[str] | None = None) -> int:
          "v93_evidence_receipts": probe_v93_evidence_receipts(),
          "v94_sink_fail_closed": probe_v94_sink_fail_closed(),
          "v95_sink_state_seal": probe_v95_sink_state_seal(),
-         "v96_restore_fidelity": probe_v96_restore_fidelity()}
+         "v96_restore_fidelity": probe_v96_restore_fidelity(),
+         "v97_fidelity_guard": probe_v97_fidelity_guard()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

@@ -138,6 +138,9 @@ class ExecutionGate:
         self.sink_window = SinkBleedWindow()
         # v94: 证据 sink 失败标志 (degraded 仍放行 benign, 不够硬)
         self._evidence_sink_failed = False
+        # v97: 当前会话由哪份封条延续而来; 有值时 _before 每次重算保真
+        self._fidelity_seal: Any = None
+        self._fidelity_last: dict[str, Any] = {}
         self._register_ledgers()
 
     def _register_ledgers(self) -> None:
@@ -508,6 +511,21 @@ class ExecutionGate:
         if self._evidence_sink_failed:
             return GateDecision(False, "证据写入失败, fail-closed 拒绝",
                                 self.posture.posture)
+        # v97: 恢复落地保真是**持续守卫**, 不是 restore 时算一次就完。
+        # v96 的 assess() 只在 restore_from_seal 里跑一次; 之后把
+        # _evidence_sink_failed 清掉 + 清空凭证链, benign 工具全部放行
+        # (degraded 软降级只拦非 benign), 而空链 verify()['ok']=True、
+        # registry 判红却没人喂失血 —— 实测复现的绕行路径。
+        if self._fidelity_seal is not None:
+            from .restore_fidelity import assess, snapshot_gate
+            f = assess(self._fidelity_seal, snapshot_gate(self))
+            self._fidelity_last = f
+            if not f["ok"]:
+                self.observe_bleed("restore_fidelity_gap",
+                                   detail=";".join(f["failed_ids"])[:180])
+                return GateDecision(False,
+                                    "恢复落地保真失效, fail-closed 拒绝",
+                                    self.posture.posture)
         diag = bool(getattr(ctx, "diagnostic", False))
         benign = bool(getattr(ctx, "benign", False))
         pv = self.posture.gate(is_benign=benign or self._is_benign(fn_name),
@@ -683,7 +701,12 @@ class ExecutionGate:
                 ",".join(fidelity["failed_ids"]) or "consistent")[:100],
             "posture": str(self.posture.posture),
             "fidelity_digest": fidelity["digest"]})
+        # v97: 激活持续守卫 (放在 fidelity 算完之后, 避免 brake_probe
+        # 真跑 before_tool 时守卫与尚未定稿的回执互相耦合)
+        self._fidelity_seal = data
+        self._fidelity_last = fidelity
         return {**r, "blocked": False, "monotonic": v,
+                "fidelity_guard": "active",
                 "fidelity": fidelity,
                 "restore_ledger": self.restore_ledger.verify(),
                 "seal_sequence": self.seal_seq.verify()}

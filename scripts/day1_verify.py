@@ -600,6 +600,17 @@ def g_execgate():
               and bool(v96.get("legacy_v2_skipped"))
               and bool(v96.get("enforce_clean")),
               "probes green")
+        v97 = d.get("v97_fidelity_guard", {})
+        check("execgate", "持续保真守卫 (恢复态每轮重算, 不误伤健康会话)",
+              bool(v97.get("main_chain_wired"))
+              and bool(v97.get("sustained_guard_blocks_washed_state"))
+              and bool(v97.get("digest_origin_and_claim")),
+              ", ".join(x for x, ok in v97.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "历史摘要守恒与守卫逐轮生效",
+              bool(v97.get("orphan_summaries_red_without_v94"))
+              and bool(v97.get("guard_repeats_every_round")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

@@ -1273,3 +1273,43 @@ brake_probe), 不假装通过。`brake_probe` 来自真跑 `before_tool`
 `assess` 不落盘不带签名, 不防持写权限者直接改内存; `skipped`
 不是 `pass`; `enforce` 默认关闭; 不替代 v81/v86/v91/v92/v93/v95
 各层证据; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v97: 恢复落地保真作为持续守卫 —— 一次性证明只在证明那一刻成立。**
+实测复现的两条真实缺口: (1) v96 的 `assess()` 只在
+`restore_from_seal` 里算一次; 之后把 `_evidence_sink_failed` 清掉并
+清空凭证链, `read_file` / `git_status` / `doctor` **全部
+`gate allow`** (degraded 只拦非 benign), 而空链
+`verify()['ok']=True`、`registry` 判红却没人喂失血 —— v94 硬
+fail-closed 被一次状态清洗绕过, v96 结论却停在恢复那一刻。
+(2) `restored_losses` 与 `sink_failures` 互不校验: 塞 999 条
+摘要得 `sink_failures=1` / `restored_losses=1000` /
+`fidelity ok=True` / `chain_ok=True`。
+`ExecutionGate._fidelity_seal` 在放行恢复后激活, `_before`
+**每轮重算** `assess(seal, snapshot_gate(self))`: 不一致即喂
+`restore_fidelity_gap` 失血并**发现轮 deny**
+(`恢复落地保真失效, fail-closed 拒绝`), 绕过 degraded 的 benign
+放行; 干净则正常, 不改裁决口径; `_fidelity_last` 可离线复核。
+持续守卫不传 `brake_probe` (RF10 如实 `skipped`), RF10 仍由
+restore 时真跑一次 `before_tool` 建立, 避免 `_before` 内递归。
+健康 v3 封条 `10 pass / 3 skipped / 0 fail`, benign 正常放行。
+`snapshot_gate` 新增 `accepted_digests` (SealSequence) 与
+`accepted_restore_digests` (RestoreLedger accepted) 双真源,
+不变量扩到 **RF01–RF13**: **RF12** 每条
+`restored_loss.seal_digest` 必须同时属于两个已接受集合
+(orphan 判红); **RF13** `restored_seals <= 已接受封条数` 且
+累计 `restored_losses <= sink_failures + sealed_lost`
+(999 摘要: `seals=1000/1 losses=1000/2` 判红)。两条进
+results 与 digest 绑定, `verify_claim()` 仍生效。
+负例真跑: 洗掉落地状态 -> 三个 benign 全拦 + RF02/03/04/05 红;
+健康封条 + 999 orphan 摘要 -> `failed=False` 下仅保真守卫生效,
+RF12/RF13 红; 同一违规连续 3 轮每轮都拦; 健康会话不误伤;
+结论篡改判红。由 `check_execution_gate` 新增
+`v97_fidelity_guard` 真跑组 + 6 项防回退、`check_agent_novelty`
+新增 3 项、7 项新回归测试、day1 新增 2 项验证; v96 口径
+11 -> 13 全量对齐; CI workflow 与权威补丁无需改动。
+边界: `_fidelity_seal` 是进程内属性, 能同时清掉它/姿态/全部账本/
+SealSequence 的持写权限者不在本层防护范围 (与 v87/v95 同口径);
+`assess` 仍是纯函数快照对账, 不落盘不带签名; `skipped` 不是
+`pass`; RF12 依赖两条接受链自身诚实 (各有 verify); `enforce`
+默认关闭; 不替代 v81/v86/v91/v92/v93/v95/v96 各层;
+final workflow 仍受 `workflow` scope 限制待落地。
