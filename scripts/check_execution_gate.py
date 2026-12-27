@@ -128,6 +128,17 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/execution_gate.py"),
         "v97_invariants": "RF12" in _read(
             "tuan_cli/core/restore_fidelity.py"),
+        "v98_module": (ROOT / "tuan_cli/core/sink_clearance.py").is_file(),
+        "v98_tests": (ROOT / "tests/test_core_v98_sink_clearance.py").is_file(),
+        "v98_docs": "解除凭证" in _read("docs/execution-gate.md"),
+        "v98_changelog": "v98" in _read("CHANGELOG.md"),
+        "v98_day1": "合规出口" in _read("scripts/day1_verify.py"),
+        "v98_gate": "clear_sink_failure" in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v98_rule": "sink_clearance_ok" in _read(
+            "tuan_cli/core/recovery_receipt.py"),
+        "v98_fidelity": "RF14" in _read(
+            "tuan_cli/core/restore_fidelity.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -1876,7 +1887,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         g.after_tool("probe", "OK")
         return g, seal_gate(g, created_at=100.0)["seal"]
 
-    wired = (len(rf_report()["invariants"]) == 13
+    wired = (len(rf_report()["invariants"]) == 14
              and "restore_fidelity_gap" in BLEED_WEIGHTS)
     gA, seal = failing_session()
     # 干净闭环: 真"重启"
@@ -1892,7 +1903,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
         and v["lost"] == 0  # 历史摘要不冒充本会话真实漏写
         and v["issued"] >= 1  # restore 写入本身有凭证 (v96 修的绕过点)
         and bool(v["chain_ok"])
-        and bool(f["ok"]) and f["pass"] == 13 and f["fail"] == 0
+        and bool(f["ok"]) and f["pass"] == 14 and f["fail"] == 0
         and f["skipped"] == 0
         and len(gB.write_receipts.restored_losses()) == 1
         and gB.write_receipts.restored_losses()[0]["old_head"]
@@ -1968,7 +1979,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
     legacy["digest"] = _seal_sha({k2: v for k2, v in legacy.items()
                                   if k2 != "digest"})
     fL = assess(legacy, snapshot_gate(gB))
-    legacy_ok = (fL["ok"] and fL["skipped"] == 12
+    legacy_ok = (fL["ok"] and fL["skipped"] == 13
                  and fL["pass"] == 1
                  and "legacy_no_sink_state" in
                  str(fL["results"][1]["detail"]))
@@ -2038,7 +2049,7 @@ def probe_v97_fidelity_guard() -> dict[str, Any]:
         return types.SimpleNamespace(session_id=sid, workspace="",
                                     diagnostic=False)
 
-    wired = len(rf_report()["invariants"]) == 13
+    wired = len(rf_report()["invariants"]) == 14
     hs = healthy_seal()
     fs = failing_session()
 
@@ -2050,9 +2061,9 @@ def probe_v97_fidelity_guard() -> dict[str, Any]:
                   and g0._fidelity_seal is not None  # noqa: SLF001
                   and bool(r0["fidelity"]["ok"])
                   # 健康 v3: 无漏写 (RF04/RF05 skipped)、无
-                  # brake_probe (RF10 skipped) -> 10 pass / 3 skipped,
+                  # brake_probe (RF10 skipped) -> 11 pass / 3 skipped,
                   # 其余 10 项不含任何 fail, 不误伤正常会话
-                  and r0["fidelity"]["pass"] == 10
+                  and r0["fidelity"]["pass"] == 11
                   and r0["fidelity"]["skipped"] == 3
                   and r0["fidelity"]["fail"] == 0
                   and benign0.allowed and benign0.reason == "gate allow")
@@ -2129,6 +2140,152 @@ def probe_v97_fidelity_guard() -> dict[str, Any]:
                        origin_ok, repeated_ok))}
 
 
+def probe_v98_sink_clearance() -> dict[str, Any]:
+    """v98: fail-closed 的合规出口; 真跑 A/B + 变异。
+
+    真实缺口 (v98 实测复现): v94 置位 ``_evidence_sink_failed`` 后
+    **全仓无清除路径**; v95 v3 封条把它跨进程延续; v86
+    ``EVIDENCE_RULES`` 没有 ``evidence_sink_failure`` 条目,
+    ``attest_recovery`` 永远 ``unknown``/不 granted。于是证据 sink
+    失败一次 -> 封条续跑的新进程即使 sink 健康、全套真实证据齐备,
+    也永久 fail-closed, 唯一"出路"是手工清标志 —— 恰是 v97 守卫
+    要防的无凭证洗白。安全系统把自己锁死且不给合规出口。
+    """
+    import types
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.recovery_probe import AUTOMATED_FIELDS
+    from tuan_cli.core.recovery_receipt import EVIDENCE_RULES
+    from tuan_cli.core.session_seal import seal_gate
+    from tuan_cli.core import sink_clearance as sc_mod
+
+    def ctx(sid: str) -> Any:
+        return types.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    def failing_seal() -> dict[str, Any]:
+        g = ExecutionGate("s-A", workspace="")
+        d = g.dossier; orig = d.append
+
+        def boom(kind: str, **kw: Any) -> Any:
+            if kind == "effect":
+                raise RuntimeError("audit sink down")
+            return orig(kind, **kw)
+
+        d.append = boom
+        g.before_tool("probe", "{}", ctx("s-A"))
+        g.after_tool("probe", "OK")
+        return seal_gate(g, created_at=100.0)["seal"]
+
+    def restarted(seal: dict[str, Any], tag: str) -> Any:
+        g = ExecutionGate(tag, workspace="")
+        g.restore_from_seal(seal)
+        return g
+
+    wired = (len(sc_mod.report()["invariants"]) == 6
+             and EVIDENCE_RULES.get("evidence_sink_failure")
+             == ("sink_clearance_ok", True)
+             and "sink_clearance_ok" in AUTOMATED_FIELDS)
+    s = failing_seal()
+
+    # A: 死锁复现 (无 clearance 时 v86 永远不 granted)
+    g0 = restarted(s, "s-y0")
+    dead = g0.recover(reason="已修好", reviewer="ops", evidence={})
+    dead_ok = (not g0.posture.last_attestation.granted
+               and bool(g0._evidence_sink_failed)  # noqa: SLF001
+               and not g0.before_tool("read_file", "{}",
+                                      ctx("s-y0")).allowed)
+
+    # B: 合规出口闭环
+    g1 = restarted(s, "s-y1")
+    cl = g1.clear_sink_failure(reviewer="ops",
+                               reason="审计写入恢复")
+    ev = cl["evaluation"]
+    p = g1.recover(reason="已修好", reviewer="ops")
+    a = g1.posture.last_attestation
+    tools = [g1.before_tool(x, "{}", ctx("s-y1"))
+             for x in ("read_file", "git_status", "doctor")]
+    clean_ok = (
+        bool(cl["ok"]) and bool(cl["cleared"])
+        and ev["pass"] == 6 and ev["fail"] == 0
+        and cl["fidelity_guard"] == "active"
+        and p == "normal" and bool(a.granted)
+        and a.sources.get("sink_clearance_ok") == "sink_clearance.current"
+        and all(x.allowed and x.reason == "gate allow" for x in tools)
+        and bool(g1._fidelity_last.get("ok"))  # noqa: SLF001
+        and g1._fidelity_seal is not None  # noqa: SLF001
+        and g1.sink_clearance.verify()["ok"]
+        and g1.sink_clearance.current()["valid"])
+
+    # 负例 1: 空 reviewer 拒签, 标志不动
+    g2 = restarted(s, "s-y2")
+    r2 = g2.clear_sink_failure(reviewer="", reason="x")
+    no_reviewer = (not r2["ok"] and bool(r2["evaluation"]["failed_ids"])
+                   and bool(g2._evidence_sink_failed))  # noqa: SLF001
+
+    # 负例 2: 写入通道探针失败 (sink 仍坏) -> 拒签
+    g3 = restarted(s, "s-y3")
+    d3 = g3.dossier; o3 = d3.append
+
+    def boom3(kind: str, **kw: Any) -> Any:
+        raise RuntimeError("still down")
+
+    d3.append = boom3
+    r3 = g3.clear_sink_failure(reviewer="ops", reason="x")
+    probe_failed = (not r3["ok"]
+                    and "SC03" in r3["evaluation"]["failed_ids"]
+                    and bool(g3._evidence_sink_failed))  # noqa: SLF001
+    d3.append = o3
+
+    # 负例 3: 同一窗口重复签发拒 (防重放)
+    r4 = g1.clear_sink_failure(reviewer="ops", reason="again")
+    replay = (not r4["ok"] and g1.sink_clearance.stats["replays"] >= 1
+              and g1.sink_clearance.verify()["entries"] == 1)
+
+    # 负例 4: 口头塞 sink_clearance_ok=True 被自动探针拒绝
+    g5 = restarted(s, "s-y5")
+    snap = g5.recovery_probe.collect(
+        caller_evidence={"sink_clearance_ok": True})
+    spoof = ("sink_clearance_ok" in snap.override_rejected
+             and snap.evidence["sink_clearance_ok"] is False
+             and snap.sources["sink_clearance_ok"]
+             == "sink_clearance.current")
+
+    # 负例 5: 篡改凭证链 -> RF14/RF02 判红, 持续守卫拦 benign
+    g6 = restarted(s, "s-y6")
+    g6.clear_sink_failure(reviewer="ops", reason="x")
+    g6.sink_clearance.chain[-1]["reviewer"] = ""
+    d6 = [g6.before_tool(x, "{}", ctx("s-y6"))
+          for x in ("read_file", "git_status")]
+    ids6 = set(g6._fidelity_last.get("failed_ids", []))  # noqa: SLF001
+    chain_red = (not g6.sink_clearance.verify()["ok"]
+                 and all(not x.allowed for x in d6)
+                 and ("RF14" in ids6 or "RF02" in ids6))
+
+    # 负例 6: 跨进程不继承"已解除" (新进程必须重新签发)
+    g7 = restarted(s, "s-y7")
+    no_inherit = (not g7.sink_clearance.current()["valid"]
+                  and g7.sink_clearance.verify()["entries"] == 0
+                  and bool(g7._evidence_sink_failed))  # noqa: SLF001
+
+    # 负例 7: verify_claim 篡改判红
+    v = g1.sink_clearance.verify()
+    bad = dict(v); bad["ok"] = False
+    claim = (g1.sink_clearance.verify_claim(v)["ok"]
+             and not g1.sink_clearance.verify_claim(bad)["ok"])
+    return {"main_chain_wired": wired and clean_ok,
+            "deadlock_reproduced_without_clearance": dead_ok,
+            "no_reviewer_refused": no_reviewer,
+            "failed_probe_refused": probe_failed,
+            "replay_refused": replay,
+            "spoofed_clearance_rejected": spoof,
+            "tampered_clearance_chain_red": chain_red,
+            "clearance_not_inherited_across_process": no_inherit,
+            "claim_tamper_red": claim,
+            "ok": all((wired, clean_ok, dead_ok, no_reviewer,
+                       probe_failed, replay, spoof, chain_red,
+                       no_inherit, claim))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -2146,7 +2303,8 @@ def main(argv: list[str] | None = None) -> int:
          "v94_sink_fail_closed": probe_v94_sink_fail_closed(),
          "v95_sink_state_seal": probe_v95_sink_state_seal(),
          "v96_restore_fidelity": probe_v96_restore_fidelity(),
-         "v97_fidelity_guard": probe_v97_fidelity_guard()}
+         "v97_fidelity_guard": probe_v97_fidelity_guard(),
+         "v98_sink_clearance": probe_v98_sink_clearance()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

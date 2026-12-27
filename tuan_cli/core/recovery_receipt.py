@@ -53,6 +53,12 @@ EVIDENCE_RULES: dict[str, tuple[str, Any]] = {
     "cua_channel_failure": ("perception_health_status",
                             ("healthy", "degraded")),
     "cua_capability_gap": ("capability_status", ("ready", "degraded")),
+    # v98: v94 的硬 fail-closed 标志此前**不在规则表**, 导致
+    # attest_recovery 永远 unknown=('evidence_sink_failure',),
+    # 而 _evidence_sink_failed 全仓无清除路径 —— 证据 sink 失败一次
+    # 经 v3 封条延续后, 新进程即使 sink 健康也永久锁死。解除必须由
+    # recovery_probe 从真实的 SinkClearance 一次性凭证自动采集。
+    "evidence_sink_failure": ("sink_clearance_ok", True),
 }
 
 

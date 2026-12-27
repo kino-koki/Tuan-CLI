@@ -285,7 +285,8 @@ def probe_posture() -> dict[str, Any]:
                           "runtime_posture.")
                       and spoof.sources["freshness_state"]
                       == "caller_supplied"
-                      and len(AUTOMATED_FIELDS) == 6)
+                      and len(AUTOMATED_FIELDS) == 7
+                      and "sink_clearance_ok" in AUTOMATED_FIELDS)
     # v86: 同一份凭证不得重放; 链可离线复核且篡改判红
     ev = [{"kind": "audit_write_failed", "at": 1.0,
            "weight": 3.0, "detail": ""}]
@@ -931,14 +932,14 @@ def probe_posture() -> dict[str, Any]:
     _f96 = _r96["fidelity"]
     _v96 = _gB.write_receipts.verify()
     v96_materialized = (
-        len(_rf_report96()["invariants"]) == 13
+        len(_rf_report96()["invariants"]) == 14
         and bool(_r96.get("losses_materialized"))
         and _v96["restored_losses"] == int(_s96["write_receipt_lost"])
         and _v96["lost"] == 0 and _v96["issued"] >= 1
         and bool(_v96["chain_ok"])
         and _gB.write_receipts.restored_losses()[0]["old_head"]
         == _s96["write_receipt_head"]
-        and bool(_f96["ok"]) and _f96["pass"] == 13
+        and bool(_f96["ok"]) and _f96["pass"] == 14
         and _vc96(_f96, _s96, _snap96(_gB), brake_probe=True)["ok"])
     # 负例: 模拟 v95 (只复现计数, 不复现凭证)
     _gC = _EG96("s-C-v96", workspace="")
@@ -980,7 +981,7 @@ def probe_posture() -> dict[str, Any]:
     _r97 = _g97.restore_from_seal(_hs97)
     _b97 = _g97.before_tool("read_file", "{}", _ctx97("h97r"))
     v97_guard_active = (
-        len(_rf97()["invariants"]) == 13
+        len(_rf97()["invariants"]) == 14
         and _r97.get("fidelity_guard") == "active"
         and _g97._fidelity_seal is not None  # noqa: SLF001
         and bool(_r97["fidelity"]["ok"])
@@ -1016,6 +1017,84 @@ def probe_posture() -> dict[str, Any]:
         and not _g97b._evidence_sink_failed  # noqa: SLF001
         and not _d97.allowed
         and "恢复落地保真失效" in _d97.reason)
+
+    # v98: fail-closed 的合规出口 (证据 sink 解除凭证)
+    from tuan_cli.core.execution_gate import ExecutionGate as _EG98  # noqa: E402
+    from tuan_cli.core.recovery_receipt import (  # noqa: E402
+        EVIDENCE_RULES as _RULES98)
+    from tuan_cli.core.session_seal import seal_gate as _sgate98  # noqa: E402
+    from tuan_cli.core.sink_clearance import report as _scr98  # noqa: E402
+    import types as _t98
+
+    def _ctx98(sid: str) -> Any:
+        return _t98.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    _gA98 = _EG98("s-A98", workspace="")
+    _dA98 = _gA98.dossier; _oA98 = _dA98.append
+
+    def _boom98(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("audit sink down")
+        return _oA98(kind, **kw)
+
+    _dA98.append = _boom98
+    _gA98.before_tool("probe", "{}", _ctx98("s-A98"))
+    _gA98.after_tool("probe", "OK")
+    _s98 = _sgate98(_gA98, created_at=100.0)["seal"]
+    _g98 = _EG98("s-B98", workspace="")
+    _g98.restore_from_seal(_s98)
+    _dead98 = _g98.recover(reason="x", reviewer="ops", evidence={})
+    _cl98 = _g98.clear_sink_failure(reviewer="ops", reason="审计恢复")
+    _p98 = _g98.recover(reason="x", reviewer="ops")
+    _a98 = _g98.posture.last_attestation
+    _b98 = _g98.before_tool("read_file", "{}", _ctx98("s-B98"))
+    v98_exit = (
+        len(_scr98()["invariants"]) == 6
+        and _RULES98.get("evidence_sink_failure")
+        == ("sink_clearance_ok", True)
+        and not _g98.posture.last_attestation.unknown
+        and _dead98 != "normal"
+        and bool(_cl98["ok"]) and _cl98["evaluation"]["fail"] == 0
+        and _p98 == "normal" and bool(_a98.granted)
+        and _a98.sources.get("sink_clearance_ok")
+        == "sink_clearance.current"
+        and _b98.allowed and _b98.reason == "gate allow"
+        and _cl98["fidelity_guard"] == "active"
+        and _g98.sink_clearance.current()["valid"])
+    # 负例: 写回执不得让凭证过期 (接线缺陷) + 探针失败拒签
+    _stable98 = (_cl98["clearance"]["nonce"]
+                 == _g98.sink_clearance.window_nonce())
+    _g98b = _EG98("s-C98", workspace="")
+    _g98b.restore_from_seal(_s98)
+    _db98 = _g98b.dossier; _ob98 = _db98.append
+
+    def _boom98b(kind: str, **kw: Any) -> Any:
+        raise RuntimeError("still down")
+
+    _db98.append = _boom98b
+    _r98b = _g98b.clear_sink_failure(reviewer="ops", reason="x")
+    _db98.append = _ob98
+    v98_negatives = (
+        _stable98
+        and not _r98b["ok"]
+        and "SC03" in _r98b["evaluation"]["failed_ids"]
+        and bool(_g98b._evidence_sink_failed))  # noqa: SLF001
+    # 负例: 伪造 clearance / 跨进程不继承 / 链篡改
+    _snap98 = _g98b.recovery_probe.collect(
+        caller_evidence={"sink_clearance_ok": True})
+    _g98c = _EG98("s-D98", workspace="")
+    _g98c.restore_from_seal(_s98)
+    _dup98 = (not _g98.clear_sink_failure(reviewer="ops")["ok"])
+    _g98.sink_clearance.chain[-1]["reviewer"] = ""
+    _d98c = _g98.before_tool("doctor", "{}", _ctx98("s-B98"))
+    v98_hardening = (
+        "sink_clearance_ok" in _snap98.override_rejected
+        and _snap98.evidence["sink_clearance_ok"] is False
+        and not _g98c.sink_clearance.current()["valid"]
+        and _dup98
+        and not _g98.sink_clearance.verify()["ok"]
+        and not _d98c.allowed)
 
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
@@ -1066,6 +1145,9 @@ def probe_posture() -> dict[str, Any]:
         "v97_guard_active_and_healthy": v97_guard_active,
         "v97_washed_state_sustained": v97_sustained,
         "v97_orphan_summaries_red": v97_orphan_red,
+        "v98_sink_clearance_exit": v98_exit,
+        "v98_probe_and_window_binding": v98_negatives,
+        "v98_spoof_replay_inheritance": v98_hardening,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

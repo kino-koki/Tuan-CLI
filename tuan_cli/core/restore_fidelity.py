@@ -59,6 +59,7 @@ INVARIANTS: tuple[tuple[str, str, str], ...] = (
     ("RF11", "恢复动作账本自洽", "restore_ledger.verify() 须通过"),
     ("RF12", "历史摘要必须源自已接受封条", "restored_loss.seal_digest 须在单调守卫已接受集合中"),
     ("RF13", "历史摘要守恒", "条数与累计 lost 不得超过已接受封条数与实际失败计数上界"),
+    ("RF14", "解除凭证绑定当前窗口且链自洽", "clearance 标志与凭证不得口头伪造"),
 )
 
 
@@ -116,7 +117,31 @@ def snapshot_gate(gate: Any) -> dict[str, Any]:
             if isinstance(x, dict)
             and str(x.get("decision", "")) == "accepted"}),
         "ledgers": {"ok": bool(reg_v.get("ok", False))},
+        # v98: 证据 sink 解除凭证 (合规出口), 不进 manifest/封条
+        "clearance": _clearance_snapshot(gate),
     }
+
+
+def _clearance_snapshot(gate: Any) -> dict[str, Any]:
+    """只读采集 SinkClearance 当前凭证状态; 无模块时如实标 absent。"""
+    sc = getattr(gate, "sink_clearance", None)
+    if sc is None:
+        return {"present": False, "valid": False, "chain_ok": False,
+                "digest": "", "nonce": "", "entries": 0}
+    cur = sc.current()
+    v = sc.verify()
+    expected = ""
+    if hasattr(sc, "window_nonce"):
+        try:
+            expected = str(sc.window_nonce())
+        except Exception:  # noqa: BLE001 - 探测失败不伪造窗口真值
+            expected = ""
+    return {"present": True, "valid": bool(cur.get("valid")),
+            "chain_ok": bool(v.get("ok")),
+            "digest": str(cur.get("digest", "")),
+            "nonce": str(cur.get("nonce", "")),
+            "expected_nonce": expected,
+            "entries": int(v.get("entries", 0))}
 
 
 def _result(rid: str, status: str, detail: str = "") -> dict[str, str]:
@@ -148,7 +173,8 @@ def assess(seal: Any, snap: dict[str, Any], *,
             "problems=%d" % len(check.problems))
     # 版本不支持的层如实 skipped (v1/v2 不含 sink 状态)
     ids = ("RF02", "RF03", "RF04", "RF05", "RF06", "RF07",
-           "RF08", "RF09", "RF10", "RF11", "RF12", "RF13")
+           "RF08", "RF09", "RF10", "RF11", "RF12", "RF13",
+           "RF14")
     if not supported:
         for rid in ids:
             add(rid, "skipped", "version=%d: legacy_no_sink_state" % version)
@@ -162,9 +188,21 @@ def assess(seal: Any, snap: dict[str, Any], *,
         n_sink = int(s.get("sink_failures", 0))
         n_lost = int(s.get("write_receipt_lost", 0))
         head = str(s.get("write_receipt_head", ""))
+        # v98: sealed failed=True 但标志已被**合规凭证**解除时,
+        # 不判红 —— 否则 v98 的 fail-closed 出口会被 v97 守卫
+        # 立刻重新锁死。豁免必须有 RF14 校验过的真实凭证。
+        cl = snap.get("clearance", {})
+        cleared = (sf and not snap.get("evidence_sink_failed", False)
+                   and bool(cl.get("present")) and bool(cl.get("valid"))
+                   and bool(cl.get("chain_ok"))
+                   and bool(cl.get("digest"))
+                   and str(cl.get("nonce", ""))
+                   == str(cl.get("expected_nonce", "")))
         add("RF02", "fail" if sf and not snap.get(
-            "evidence_sink_failed", False) else "pass",
-            "sealed=%s actual=%s" % (sf, snap.get("evidence_sink_failed")))
+            "evidence_sink_failed", False) and not cleared else "pass",
+            "sealed=%s actual=%s cleared_by=%s"
+            % (sf, snap.get("evidence_sink_failed"),
+               str(cl.get("digest", "")) if cleared else ""))
         act_sink = int(r.get("sink_failures", 0))
         add("RF03", "pass" if act_sink >= n_sink else "fail",
             "sealed=%d actual=%d" % (n_sink, act_sink))
@@ -226,6 +264,25 @@ def assess(seal: Any, snap: dict[str, Any], *,
             else "pass",
             "seals=%d/%d losses=%d/%d" % (
                 n_seals, len(accepted_set), n_rest, cap))
+        # v98: 口头 clearance 不得豁免 RF02。凭证必须链自洽、
+        # 有 digest/nonce、且 nonce 与**当前失败窗口**指纹一致
+        # (expected_nonce 由 SinkClearance.window_nonce() 独立重算)。
+        bad_cl = bool(cl.get("present")) and (
+            not cl.get("chain_ok")
+            or not cl.get("expected_nonce"))
+        if cl.get("valid") and (
+                len(str(cl.get("digest", ""))) != 16
+                or len(str(cl.get("nonce", ""))) != 16
+                or str(cl.get("nonce", ""))
+                != str(cl.get("expected_nonce", ""))
+                or int(cl.get("entries", 0)) < 1):
+            bad_cl = True
+        add("RF14", "fail" if bad_cl else "pass",
+            "present=%s valid=%s chain_ok=%s window_bound=%s"
+            % (cl.get("present"), cl.get("valid"),
+               cl.get("chain_ok"),
+               str(cl.get("nonce", ""))
+               == str(cl.get("expected_nonce", ""))))
     statuses = {x["status"] for x in out}
     ok = "fail" not in statuses
     body = {"ok": ok, "version": version,
@@ -236,7 +293,7 @@ def assess(seal: Any, snap: dict[str, Any], *,
             "failed_ids": [x["id"] for x in out
                            if x["status"] == "fail"],
             "note": "封条声明 vs 新进程落地; skipped 如实表示无足够信息;"
-                    " v97 接进 _before 做持续守卫"}
+                    " v97 接进 _before 做持续守卫; v98 接受合规解除凭证"}
     return {**body, "digest": _sha(body)[:16]}
 
 

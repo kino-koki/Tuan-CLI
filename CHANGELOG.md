@@ -13,6 +13,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · fail-closed 的合规出口 / 证据 sink 解除凭证 (v98, 安全系统强化)
+
+`tuan_cli/core/sink_clearance.py`。**实测复现的真实死锁**: v94 置位
+`_evidence_sink_failed` 后**全仓无清除路径**; v95 v3 封条把它跨
+进程延续; v86 `EVIDENCE_RULES` 没有 `evidence_sink_failure` 条目,
+`attest_recovery` 永远不 granted。证据 sink 失败一次 -> 封条续跑的
+新进程即使 sink 健康、全套真实证据齐备, 也永久 fail-closed,
+唯一"出路"是手工清标志 —— 恰是 v97 守卫要防的无凭证洗白。
+**安全系统把自己锁死且不给合规解除路径。**
+
+- **解除凭证 SC01–SC06**: 显式 reviewer / 失败标志当前置位 /
+  **真实写入通道往返探针** (真实 `_receipted_append` 上跑 3 次,
+  逐条确认无新增 lost / silent_drop、chain_ok 仍成立, 探针如实标
+  `probe=True` 不冒充业务证据) / 失败历史已如实落地凭证 /
+  落地保真 `assess()` 干净 / 凭证绑定当前窗口且未重放。
+  `evaluate()` 只评估+真跑探针不签发不改标志; `issue()` 通过才
+  追加 append-only `clearance` 凭证 (sha256 链、nonce 唯一),
+  `verify()` 离线复核、`verify_claim()` 防结论改写。
+- **接线时抓出的第二个真实缺陷**: 首版 `window_nonce()` 纳入
+  `write_receipts.head`, 而签发后 `clear_sink_failure` 必然写一条
+  `recovery` 回执 (本身也是凭证写入), head 立刻变化, 刚签发的
+  凭证下一轮即被判窗口不匹配 —— 出口被自己写下的回执锁死。
+  现只用 sink_failures / lost / restored_losses / seal digest
+  四个**失败固有量**。
+- **真接线**: `ExecutionGate.clear_sink_failure()` 是唯一解除
+  入口; 成功才清标志 + 复位 sink_window + 写 recovery 回执带
+  凭证 digest/nonce, **`_fidelity_seal` 持续守卫不关闭**。
+  `EVIDENCE_RULES` 新增 `evidence_sink_failure ->
+  ("sink_clearance_ok", True)`, `AUTOMATED_FIELDS` 新增
+  `sink_clearance_ok` (由 `SinkClearance.current()` 自动采集,
+  调用方填 True 被 `override_rejected` 拒绝), 于是
+  `attest_recovery()` 能真正 granted、`recover()` 回 normal。
+- **守卫协同**: `snapshot_gate` 新增 `clearance` 摘要含
+  `expected_nonce` (由 `window_nonce()` 独立重算); RF02 在封条
+  声明失败但标志已被**合规凭证**解除时改判 pass 并记
+  `cleared_by=<digest>` (否则 v98 出口会被 v97 守卫重新锁死);
+  新增 **RF14** 校验凭证链自洽、digest/nonce 格式、nonce 与当前
+  窗口指纹一致、entries>=1, 防口头豁免。不变量扩到 **RF01–RF14**。
+
+负例真跑: 无 clearance 时 recover 死锁复现; 空 reviewer / 探针
+仍坏 -> SC01/SC03 红拒签; 重复签发 -> SC06 红 + replays 计数;
+口头塞 `sink_clearance_ok=True` -> 自动探针拒绝; 篡改凭证链 ->
+RF14/RF02 红且守卫拦 benign; 跨进程不继承 "已解除"; 结论篡改
+判红; 写回执后 `window_nonce` 稳定。接线:
+`check_execution_gate.py` 新增 `v98_sink_clearance` 真跑组 +
+`probe_wiring` 八项防回退; `check_agent_novelty` posture 组
+新增 3 项; `tests/test_core_v98_sink_clearance.py` (11 项);
+`day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
+双语 README / CHANGELOG 同步; v97 口径 13 -> 14 全量对齐。
+CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 不宣称"丢掉的历史证据被补回", 只证明"当前写入
+通道恢复且失败历史已如实落地凭证"; `lost` / `restored_losses`
+永久保留。凭证是进程内账本, **不进 v91 manifest / v3 封条**:
+跨进程必须重新签发, 不能继承"已解除" (正是想要的安全语义)。
+能同时改内存所有账本与标志的持写权限者不在本层防护范围;
+不替代 v86/v91/v92/v93/v94/v95/v96/v97 各层;
+final workflow 仍受 `workflow` scope 限制待落地。
+
 ### 新增 · 恢复落地保真作为持续守卫 (v97, 安全系统强化)
 
 **实测复现的两条真实缺口**: (1) v96 的 `assess()` 只在

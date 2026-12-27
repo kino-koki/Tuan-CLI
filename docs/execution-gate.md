@@ -1037,3 +1037,103 @@ benign 正常放行 —— 不误伤正常会话。
 `pass`；RF12 依赖 `SealSequence` / `RestoreLedger` 两条链自身诚实
 （它们各自有 `verify()`）。`enforce` 默认关闭。与 v81/v86/v91/v92/
 v93/v95/v96 各层互补，不互相替代。CI workflow 与权威补丁无需改动。
+
+## v98 后续: fail-closed 的合规出口（证据 sink 解除凭证）
+
+> 三层各自正确，合起来把系统锁死：安全系统既要能拦，也要能在真修好之后合规放行。
+
+### 真实缺口（实测复现）
+
+v94 把"证据写入失败"做成硬标志 `_evidence_sink_failed`，v95 的 v3
+封条把它跨进程延续，v97 的持续守卫每轮重算保真。但：
+
+```
+A(失败): failed=True  sink_failures=1  lost=1
+seal v3: evidence_sink_failed=True
+B(重启, sink 健康): restore -> failed=True (v95 延续)
+B.recover(全套真实证据): granted=False
+B.before_tool('read_file'): 证据写入失败, fail-closed 拒绝
+```
+
+`recovery_receipt.EVIDENCE_RULES` **没有** `evidence_sink_failure`
+条目，`recovery_probe` 没有对应自动字段，而
+`_evidence_sink_failed` 在全仓**没有任何清除代码路径**（只被置
+True）。于是：证据 sink 失败一次 → 封条如实延续 → 新进程即使 sink
+已修好、v86 全套真实证据齐备，也永久锁死；唯一"出路"是手工清进程
+内标志 —— 恰恰是 v97 持续守卫要防的无凭证洗白。**安全系统把自己
+锁死，且不给合规解除路径。**
+
+### 1. 解除凭证（`core/sink_clearance.py`）
+
+`SinkClearance` 把解除约束成 **SC01–SC06** 条带 ID / remedy 的可证伪
+不变量：显式 reviewer / 失败标志当前置位 / **真实写入通道往返探针**
+（在真实 `_receipted_append` 上做 3 次写入，逐条确认无新增
+`lost`、`silent_drop`、`chain_ok` 仍成立、探针如实标 `probe=True`
+不冒充业务证据）/ 失败历史已如实落地凭证（`chain_ok`、
+`meta_failures=0`、`lost+restored_losses >= sink_failures`）/ 落地保真
+`assess()` 干净 / 凭证绑定当前窗口且未重放。
+
+`evaluate()` 只评估 + 真跑探针，**不签发、不改标志**；`issue()`
+通过才追加一条 append-only `clearance` 凭证（sha256 链、seq、
+nonce 唯一、reviewer 白名单），`verify()` 离线复核，
+`verify_claim()` 防结论改写，`current()` 只读给出当前有效凭证。
+
+**接线时抓出的第二个真实缺陷**：首版 `window_nonce()` 把
+`write_receipts` 的 `head` 纳入指纹，而签发后
+`clear_sink_failure` 必然写一条 `recovery` 回执（本身也是凭证写入），
+head 立刻变化，刚签发的凭证下一轮就被判窗口不匹配而失效 ——
+出口被自己写下的回执锁死。现只用 `sink_failures` / `lost` /
+`restored_losses` / seal digest 这四个**失败固有量**，探针与回执的
+成功写入都不改变它们。
+
+### 2. 真接线（`ExecutionGate.clear_sink_failure`）
+
+全仓**唯一**解除入口：凭证未签发 → 标志保持置位、`ok=False`；
+签发成功 → 清 `_evidence_sink_failed`、复位 `sink_window` 去重窗口、
+写 `recovery` 回执带凭证 digest/nonce/sources；
+**`_fidelity_seal` 持续守卫不关闭**。
+
+与 v86 闭环：`EVIDENCE_RULES` 新增
+`evidence_sink_failure -> ("sink_clearance_ok", True)`，
+`AUTOMATED_FIELDS` 新增 `sink_clearance_ok`（由
+`SinkClearance.current()` 自动采集，调用方填 `True` 被
+`override_rejected` 拒绝）。于是 `attest_recovery()` 能真正
+`granted=True`，`recover()` 把姿态恢复到 `normal`。
+
+完整链路（真跑）：失败会话 → v3 封条 → 重启 → 守卫激活 →
+`clear_sink_failure` 真跑探针签凭证 → `recover` granted →
+三个 benign 工具 `gate allow` → 保真守卫仍 active 且干净。
+
+### 3. 守卫协同（RF14）
+
+`snapshot_gate` 新增 `clearance` 摘要（present / valid / chain_ok /
+digest / nonce / **expected_nonce**，后者由 `window_nonce()`
+独立重算）。RF02 在"封条声明失败但标志已被**合规凭证**解除"时
+改判 pass 并记 `cleared_by=<digest>`，否则 v98 的出口会被 v97
+守卫立刻重新锁死；新增 **RF14** 校验凭证链自洽、digest/nonce
+格式、nonce 与当前窗口指纹一致、entries ≥ 1，防口头豁免把守卫
+变成摆设。不变量扩到 **RF01–RF14**；`verify_claim()` 对新结论
+同样生效。
+
+### 负例矩阵（门禁真跑）
+
+| 变异 | 结果 |
+|---|---|
+| 无 clearance 时 `recover(全套证据)` | 死锁复现，granted=False，benign 被拦 |
+| 空 reviewer / 写入通道探针仍坏 | SC01 / SC03 判红，拒签，标志不动 |
+| 同一窗口重复签发 | SC06 判红，`replays` 计数，链不增长 |
+| 口头塞 `sink_clearance_ok=True` | 自动探针拒绝，来源仍为 `sink_clearance.current` |
+| 篡改凭证链 `reviewer` | RF14 / RF02 判红，持续守卫拦 benign |
+| 跨进程续跑 | `current()["valid"]=False`，必须重新签发 |
+| 篡改 `verify()` 结论 | `verify_claim` 判红 |
+
+### 边界
+
+不宣称"丢掉的历史证据被补回"，只证明"当前写入通道恢复且失败历史
+已如实落地凭证"；`lost` / `restored_losses` 永久保留。探针产生真实
+写入并如实标 `probe=True`。凭证是进程内账本，**不进 v91 manifest
+/ v3 封条**：跨进程必须重新签发，不能继承"已解除"（这正是想要的
+安全语义，也避免动到 v91/v95 的链清单口径）。能同时改内存所有
+账本与标志的持写权限者不在本层防护范围（同 v87/v95/v97 口径）。
+与 v86/v91/v92/v93/v94/v95/v96/v97 各层互补，不互相替代。
+CI workflow 与权威补丁无需改动。

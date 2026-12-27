@@ -102,7 +102,10 @@ class ExecutionGate:
         self._guard_healthy = True
         self.recovery_probe = RecoveryProbe(
             chain_ok=lambda: self.verify(),
-            guard_ok=lambda: self._guard_healthy)
+            guard_ok=lambda: self._guard_healthy,
+            # v98: 证据 sink 解除凭证由真实账本自动采集, 调用方
+            # 填 True 不得覆盖 (AUTOMATED_FIELDS)
+            clearance_ok=self._clearance_valid)
         self.posture = PostureBudget(clock=clock,
                                      probe=self.recovery_probe,
                                      ledger=self.receipt_ledger)
@@ -141,6 +144,9 @@ class ExecutionGate:
         # v97: 当前会话由哪份封条延续而来; 有值时 _before 每次重算保真
         self._fidelity_seal: Any = None
         self._fidelity_last: dict[str, Any] = {}
+        # v98: fail-closed 的合规出口 (不进 manifest/封条, 跨进程重签)
+        from .sink_clearance import SinkClearance
+        self.sink_clearance = SinkClearance(self)
         self._register_ledgers()
 
     def _register_ledgers(self) -> None:
@@ -279,6 +285,13 @@ class ExecutionGate:
         self._receipted_append("posture_change", payload={"posture": p, "kind": kind})
         return p
 
+    def _clearance_valid(self) -> bool:
+        """v98: 自动探针读真实解除凭证 (getattr 避开构造期属性排序)。"""
+        sc = getattr(self, "sink_clearance", None)
+        if sc is None:
+            return False
+        return bool(sc.current().get("valid", False))
+
     def recover(self, *, reason: str, reviewer: str = "",
                 evidence: dict | None = None) -> str:
         p = self.posture.recover(reason=reason, reviewer=reviewer,
@@ -291,6 +304,51 @@ class ExecutionGate:
             "receipt": a.receipt_digest if a is not None else "",
             "sources": dict(a.sources or {}) if a is not None else {}})
         return p
+
+    def clear_sink_failure(self, *, reviewer: str = "",
+                           reason: str = "") -> dict[str, Any]:
+        """v98: 解除 v94 硬 fail-closed 的**唯一**合规入口。
+
+        v94 置位 ``_evidence_sink_failed`` 后全仓无清除路径; v95 v3
+        封条又把它跨进程延续, v86 恢复凭证因规则表缺条目永远
+        ``unknown``, 于是"证据 sink 失败一次 = 会话及其封条续跑永久
+        锁死"。本方法先由 ``SinkClearance`` 真跑写入通道探针并签发
+        绑定当前失败窗口的一次性凭证, 通过才清标志:
+
+        - 凭证未签发 -> 标志保持置位, 返回 ok=False;
+        - 签发成功 -> 清标志 + 复位失血去重窗口 + 写 ``recovery``
+          回执带凭证 digest / sources;
+        - **``_fidelity_seal`` 持续守卫不关闭**: v97 每轮重算保真,
+          RF02 接受合规解除, RF14 校验凭证与窗口绑定。
+
+        签发后调用 ``recover()`` 时, ``RecoveryProbe`` 自动采集
+        ``sink_clearance_ok=True``, v86 ``attest_recovery`` 才能
+        granted —— 恢复链至此闭环。跨进程必须重新签发。
+        """
+        res = self.sink_clearance.issue(reviewer=reviewer,
+                                       reason=reason)
+        if not res.get("ok"):
+            return {"ok": False, "cleared": False,
+                    "clearance": None, "evaluation": res["evaluation"],
+                    "note": "解除凭证未签发; 标志保持置位"}
+        cl = res["clearance"]
+        self._evidence_sink_failed = False
+        self.sink_window.clear("dossier")
+        self._receipted_append("recovery", payload={
+            "reviewer": str(cl["reviewer"]), "posture": self.posture.posture,
+            "granted": True, "replay": False,
+            "receipt": str(cl["digest"]),
+            "sources": {"seal": "sink_clearance.issue",
+                        "nonce": str(cl["nonce"]),
+                        "probe_rounds": 3}})
+        return {"ok": True, "cleared": True,
+                "clearance": dict(cl),
+                "evaluation": res["evaluation"],
+                "fidelity_guard": "active" if self._fidelity_seal
+                is not None else "inactive",
+                "clearance_chain": self.sink_clearance.verify(),
+                "note": "当前写入通道已恢复且失败历史已如实记账; "
+                        "历史丢失证据不补, 跨进程需重新签发"}
 
     def delegation_root(self, capabilities: tuple[str, ...]) -> str:
         g = self.delegation.root(capabilities, agent_id=self.session_id)

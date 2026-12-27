@@ -50,7 +50,9 @@ class T01_Probe(unittest.TestCase):
                          "runtime_posture.effective_isolation_backend")
         self.assertEqual(s.sources["evidence_chain_ok"], "dossier.verify")
         self.assertEqual(s.sources["probe_ok"], "caller_supplied")
-        self.assertEqual(len(AUTOMATED_FIELDS), 6)
+        # v98: 新增 sink_clearance_ok 自动字段 (证据 sink 解除凭证)
+        self.assertEqual(len(AUTOMATED_FIELDS), 7)
+        self.assertIn("sink_clearance_ok", AUTOMATED_FIELDS)
         self.assertEqual(EVIDENCE_RULES["isolation_degraded"],
                          ("isolation_ok", True))
         self.assertTrue(s.digest)

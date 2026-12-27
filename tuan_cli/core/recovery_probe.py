@@ -15,6 +15,8 @@ v85 看似把"写一句 reason"换成了"填一串 True"，门槛提高了，但
 - ``isolation_backend`` ← ``effective_isolation_backend()``；
 - ``evidence_chain_ok`` ← 调用方注入的 ``chain_ok`` 只读探针；
 - ``guard_wired`` ← 调用方注入的 ``guard_ok`` 只读探针；
+- ``sink_clearance_ok`` ← ``SinkClearance.current()`` (v98, 绑定当前
+  失败窗口的一次性凭证；调用方填 ``True`` 不得覆盖自动采集)；
 - 无法自动探测的 CUA 维度（freshness/perception_health/capability/
   probe_ok）如实标 ``caller_supplied``，允许调用方补但**不假装是
   自动采集**，且拒绝调用方覆盖自动字段（``override_rejected``）。
@@ -39,7 +41,9 @@ from typing import Any
 #: 可自动核验的证据字段（调用方不得覆盖）
 AUTOMATED_FIELDS: tuple[str, ...] = (
     "audit_write_ok", "audit_replay_count", "audit_drop_count",
-    "isolation_ok", "evidence_chain_ok", "guard_wired")
+    "isolation_ok", "evidence_chain_ok", "guard_wired",
+    # v98: 证据 sink 解除凭证 (调用方不得伪造 True)
+    "sink_clearance_ok")
 
 
 def _sha(obj: Any) -> str:
@@ -71,9 +75,11 @@ class RecoveryProbe:
     name = "recovery_probe"
 
     def __init__(self, *, chain_ok: Any = None, guard_ok: Any = None,
-                 cfg: Any = None, bus: Any = None) -> None:
+                 cfg: Any = None, bus: Any = None,
+                 clearance_ok: Any = None) -> None:
         self._chain_ok = chain_ok
         self._guard_ok = guard_ok
+        self._clearance_ok = clearance_ok
         self.cfg = cfg
         self.bus = bus
         self.stats = {"collects": 0, "automated": 0,
@@ -136,7 +142,9 @@ class RecoveryProbe:
                 unavailable.append("isolation_ok")
         for field, probe, tag in (
                 ("evidence_chain_ok", self._chain_ok, "dossier.verify"),
-                ("guard_wired", self._guard_ok, "execution_gate.guard_ok")):
+                ("guard_wired", self._guard_ok, "execution_gate.guard_ok"),
+                ("sink_clearance_ok", self._clearance_ok,
+                 "sink_clearance.current")):
             if probe is None:
                 unavailable.append(field)
                 continue

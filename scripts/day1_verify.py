@@ -611,6 +611,21 @@ def g_execgate():
               bool(v97.get("orphan_summaries_red_without_v94"))
               and bool(v97.get("guard_repeats_every_round")),
               "probes green")
+        v98 = d.get("v98_sink_clearance", {})
+        check("execgate", "合规出口 (证据 sink 解除凭证 + v86 恢复链闭环)",
+              bool(v98.get("main_chain_wired"))
+              and bool(v98.get("deadlock_reproduced_without_clearance"))
+              and bool(v98.get("replay_refused")),
+              ", ".join(x for x, ok in v98.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "解除凭证负例 (探针/伪造/窗口/跨进程)",
+              bool(v98.get("no_reviewer_refused"))
+              and bool(v98.get("failed_probe_refused"))
+              and bool(v98.get("spoofed_clearance_rejected"))
+              and bool(v98.get("tampered_clearance_chain_red"))
+              and bool(v98.get("clearance_not_inherited_across_process"))
+              and bool(v98.get("claim_tamper_red")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 
