@@ -141,15 +141,16 @@ def _normalize_variants(text: str) -> list[str]:
         if not any(ord(c) > 127 for c in base):
             continue
 
-        def _idna(mm: re.Match) -> str:
-            raw = mm.group(1)
+        def _idna(mm: 're.Match[str]') -> str:
+            whole = str(mm.group(0))
+            raw = str(mm.group(1))
             try:
                 enc = raw.encode('idna').decode('ascii')
             except (UnicodeError, UnicodeEncodeError):
-                return mm.group(0)
+                return whole
             if enc == raw:
-                return mm.group(0)
-            return mm.group(0).replace(raw, enc, 1)
+                return whole
+            return whole.replace(raw, enc, 1)
 
         converted = re.sub(r'(?i)(?:https?|ftp|sftp|ssh)://([^\s/"\'}<>]+)', _idna, base)
         # 裸 host 位置 (无 scheme) 的非 ASCII 同形字: curl http://еvil.com 已由
