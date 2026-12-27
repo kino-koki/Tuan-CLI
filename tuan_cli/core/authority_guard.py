@@ -58,6 +58,10 @@ RULES: tuple[tuple[str, str, str], ...] = (
     ("AG02", "审批消费链自身可复核", "recovery_approvals.verify() 须 ok"),
     ("AG03", "两条新链已登记进 LedgerRegistry",
      "漏登记时 anchor() 的 ledger_replaced 看不到换实例"),
+    ("AG04", "解除凭证链自身可复核",
+     "sink_clearance.verify() 须 ok; 改坏凭证不得靠 v99 摘要蒙混"),
+    ("AG05", "注册表纪元链自身可复核",
+     "ledgers.verify() 须 ok; 改坏纪元链不得只在封存时才被发现"),
 )
 
 
@@ -109,10 +113,31 @@ def assess(gate: Any) -> dict[str, Any]:
     if missing:
         problems.append("AG03 unregistered ledgers: %s"
                         % ",".join(missing))
+    # v102: AG02 只看恢复审批消费链, 解除凭证链与注册表纪元链
+    # 改坏时此前运行态无感 —— 实测把 clearance 链尾 reviewer 清空后
+    # 三个 benign 仍全 gate allow, AG01-AG03 全绿, _clearance_snapshot
+    # 早如实 chain_ok=False 却没人喂回制动器。v97 的 RF14 只在有
+    # _fidelity_seal 的续跑会话里查。
+    cl = dict(snap.get("clearance") or {})
+    cl_present = bool(cl.get("present")) and int(cl.get("entries", 0)) > 0
+    checks["AG04"] = (not cl_present) or bool(cl.get("chain_ok"))
+    if cl_present and not checks["AG04"]:
+        problems.append("AG04 clearance chain not verifiable")
+    reg = getattr(gate, "ledgers", None)
+    try:
+        reg_ok = bool(reg is not None and reg.verify().ok)
+    except Exception:  # noqa: BLE001 - 探测失败不伪造健康
+        reg_ok = False
+    checks["AG05"] = reg_ok
+    if not reg_ok:
+        problems.append("AG05 ledger epoch chain not verifiable")
     gap = bool(required) and (not checks["AG01"] or not checks["AG02"])
     # 注册缺失本身也是结构性 gap (即使当前没有 recovery 事件):
     # 漏登记会让未来的锚定/封条都看不到这两条链。
     gap = gap or bool(missing) or probe_failed
+    # v102: clearance / 纪元链自身坏了同样是 gap (另起一行, 不改写
+    # 云端第二十轮静态钉住的探测失败判据)
+    gap = gap or not checks["AG04"] or not checks["AG05"]
     body = {"ok": not problems, "required": required,
             "gap": gap,
             "skipped": not required and not missing and not probe_failed,
@@ -127,6 +152,9 @@ def assess(gate: Any) -> dict[str, Any]:
             "approval_digest": str(ra.get("approval_digest", "")),
             "nonce": str(ra.get("nonce", "")),
             "recovery_events": int(ra.get("recovery_events", 0)),
+            "clearance_present": cl_present,
+            "clearance_chain_ok": bool(cl.get("chain_ok", True)),
+            "registry_chain_ok": reg_ok,
             "registry_names": sorted(names),
             "probe_failed": probe_failed,
             "invariants": len(RULES)}
@@ -154,4 +182,5 @@ def report() -> dict[str, Any]:
                        "remedy": x[2]} for x in RULES],
             "required_ledgers": list(REQUIRED_LEDGERS),
             "note": "RF16 的运行时对偶: 不依赖 _fidelity_seal, 每轮只读复核;"
+                    " v102 扩到 clearance/registry 两条链的自身可复核性;"
                     " 与 v89 registry / v91 manifest / v97 守卫互补"}

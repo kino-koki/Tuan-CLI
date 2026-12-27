@@ -148,7 +148,7 @@ class T01_SealV2(unittest.TestCase):
         v1.pop("ledger_manifest")
         for k in ("evidence_sink_failed", "sink_failures",
                   "write_receipt_lost", "write_receipt_head",
-                  "write_receipt_chain_ok"):
+                  "write_receipt_chain_ok", "chain_verdicts"):
             v1.pop(k, None)
         canon = lambda o: json.dumps(  # noqa: E731
             o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -180,7 +180,7 @@ def _v1_body(s: dict[str, Any]) -> dict[str, Any]:
     v1.pop("ledger_manifest")
     for k in ("evidence_sink_failed", "sink_failures",
               "write_receipt_lost", "write_receipt_head",
-              "write_receipt_chain_ok"):
+              "write_receipt_chain_ok", "chain_verdicts"):
         v1.pop(k, None)
     canon = lambda o: json.dumps(  # noqa: E731
         o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

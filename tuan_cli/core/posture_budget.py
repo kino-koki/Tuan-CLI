@@ -73,6 +73,8 @@ BLEED_WEIGHTS: dict[str, float] = {
     "restore_fidelity_gap": 3.0,
     # v101: 运行时审批锚缺口 (换空消费账本 / 漏登记新链)
     "recovery_authority_gap": 4.0,
+    # v102: 封条链健康声明落地不一致 (不直达 fail_closed, 如实收紧)
+    "seal_chain_verdict_gap": 3.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

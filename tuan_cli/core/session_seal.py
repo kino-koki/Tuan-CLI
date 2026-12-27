@@ -71,7 +71,110 @@ _FIELDS_V2 = _FIELDS + ("ledger_manifest",)
 # 又无声清零。v3 把"结构自洽但含显式漏写"的链如实封存。
 _FIELDS_V3 = _FIELDS_V2 + ("evidence_sink_failed", "sink_failures",
                            "write_receipt_lost", "write_receipt_head",
-                           "write_receipt_chain_ok")
+                           "write_receipt_chain_ok", "chain_verdicts")
+
+# v102: 封条声称"完整"时, 必须逐条声明**每条已注册账本当时可复核**。
+# v91 manifest 只封 head/count, 不带链的 verify 结论; v101 新注册的两条
+# 链又没进 seal_gate 的坏链复核字典 —— 实测把 recovery_approvals 链尾
+# 改坏后 seal_gate/verify_seal 全绿, 坏链被包装成完整封条。
+_CHAIN_VERIFY: tuple[str, ...] = (
+    "dossier", "posture", "receipt", "clock", "arguments", "ledgers",
+    "write_receipts", "adjudication", "sink_clearance",
+    "recovery_approvals",
+)
+
+
+def _chain_ok(gate: Any, name: str) -> bool | None:
+    """只读取一条已封复核账本的**结构自洽**结论; 无探针如实返回 None。
+
+    ``write_receipts`` 用 ``chain_ok`` 而非 ``ok`` (v95: 含显式 lost
+    凭证的链是如实记录失败的好链, 不因 ok=False 拒绝封存)。对象缺失
+    时与 ``seal_gate`` 的 ``{"ok": True}`` 兜底同源, 不误伤。
+    """
+    if name not in _CHAIN_VERIFY:
+        return None
+    try:
+        if name == "dossier":
+            return bool(gate.verify().get("ok"))
+        attr = {
+            "posture": "posture", "receipt": "receipt_ledger",
+            "clock": "clock_guard", "arguments": "arguments",
+            "ledgers": "ledgers", "write_receipts": "write_receipts",
+            "adjudication": "adjudication",
+            "sink_clearance": "sink_clearance",
+            "recovery_approvals": "recovery_approvals",
+        }.get(name, "")
+        obj = getattr(gate, attr, None) if attr else None
+        if obj is None:
+            return True
+        if name in ("arguments", "ledgers", "adjudication"):
+            return bool(obj.verify().ok)
+        if name == "posture":
+            return bool(obj.verify_chain().get("ok"))
+        if name == "write_receipts":
+            return bool(obj.verify().get("chain_ok"))
+        return bool(obj.verify().get("ok"))
+    except Exception:  # noqa: BLE001 - 探测失败不伪造健康
+        return False
+
+
+def verdicts_from_gate(gate: Any) -> dict[str, Any]:
+    """只读汇总**全部已注册账本**的健康声明; 与 manifest 同一键集合。"""
+    man = manifest_from_gate(gate)
+    # 覆盖 ``seal_gate`` 坏链复核字典的**全集**: manifest 的已注册
+    # 账本 + 注册表纪元链 / 多级裁决账 (后两者不注册进 registry,
+    # 但封条复核里一直有它们)。只覆盖 manifest 会漏掉 ledgers 链
+    # 自身被改坏的情形 (v102 接线时实测复现)。
+    names = set(man["chains"]) | {"ledgers", "adjudication"}
+    chains: dict[str, dict[str, Any]] = {}
+    for name in sorted(names):
+        ok = _chain_ok(gate, name)
+        chains[name] = {"ok": bool(ok), "verifiable": ok is not None}
+    return {"chains": chains,
+            "digest": _sha({"chains": chains})[:16]}
+
+
+def audit_chain_verdicts(verdicts: Any, gate: Any) -> dict[str, Any]:
+    """离线复核封条健康声明 vs 当前会话每条链的真实 verify 结论。
+
+    纯函数, 可离线重算。跨会话**不比 head/count/instance** (v91 口径);
+    只复核"声称当时可复核的链, 现在确实也能复核", 新链重建为空链
+    (verify 通过) 不算违规, 不误伤正常重启。
+    """
+    cv: dict[str, Any] = (dict(verdicts)
+                          if isinstance(verdicts, dict) else {})
+    rows = cv.get("chains")
+    problems: list[str] = []
+    checked: list[str] = []
+    if not isinstance(rows, dict):
+        problems.append("chain_verdicts.chains missing")
+        rows = {}
+    if isinstance(cv.get("digest"), str) and cv["digest"] and             _sha({"chains": rows})[:16] != cv["digest"]:
+        problems.append("chain_verdicts digest mismatch")
+    for name in sorted(rows):
+        ok = _chain_ok(gate, name)
+        checked.append(name)
+        if ok is None:
+            problems.append("no verifier for %s" % name)
+        elif not ok:
+            problems.append("chain not verifiable: %s" % name)
+    body = {"ok": not problems, "problems": problems,
+            "checked": checked, "count": len(checked),
+            "recomputed_digest": _sha({"chains": rows})[:16]}
+    return {**body, "digest": _sha(body)[:16]}
+
+
+def verify_verdict_claim(claimed: Any, verdicts: Any,
+                         gate: Any) -> dict[str, Any]:
+    """防随包结论被改写 (与 verify_claim / verify_report 同构)。"""
+    r = audit_chain_verdicts(verdicts, gate)
+    c = dict(claimed) if isinstance(claimed, dict) else {}
+    errs: list[str] = []
+    if c.get("digest") != r["digest"]:
+        errs.append("digest mismatch")
+    if bool(c.get("ok")) != r["ok"]:
+        errs.append("ok mismatch")
+    return {"ok": not errs, "problems": errs, "recomputed": r}
 
 
 def _canon(obj: Any) -> str:
@@ -100,6 +203,8 @@ class SealCheck:
     legacy_no_manifest: bool = False
     evidence_sink_failed: bool = False
     legacy_no_sink_state: bool = False
+    chain_verdicts: int = 0
+    legacy_no_chain_verdicts: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"ok": self.ok, "problems": list(self.problems),
@@ -109,7 +214,10 @@ class SealCheck:
                 "legacy_no_manifest": self.legacy_no_manifest,
                 "evidence_sink_failed": self.evidence_sink_failed,
                 "legacy_no_sink_state": self.legacy_no_sink_state,
-                "note": "v1 不含新账本清单; v1/v2 不含 sink 状态, 均不假装完整"}
+                "chain_verdicts": self.chain_verdicts,
+                "legacy_no_chain_verdicts": self.legacy_no_chain_verdicts,
+                "note": "v1 不含新账本清单; v1/v2 不含 sink 状态/链健康声明,"
+                        " 均不假装完整"}
 
 
 def manifest_from_gate(gate: Any) -> dict[str, Any]:
@@ -214,6 +322,14 @@ def seal_gate(gate: Any, *, path: str | None = None,
     adj = getattr(gate, "adjudication", None)
     chains["adjudication"] = (adj.verify().to_dict()
                               if adj is not None else {"ok": True})
+    # v102: v99/v100 新增的两条链此前没进坏链复核 —— 实测改坏
+    # recovery_approvals 链尾后 seal_gate 仍把封条签成"完整"。
+    sc = getattr(gate, "sink_clearance", None)
+    chains["sink_clearance"] = (sc.verify() if sc is not None
+                                else {"ok": True})
+    ra = getattr(gate, "recovery_approvals", None)
+    chains["recovery_approvals"] = (ra.verify() if ra is not None
+                                    else {"ok": True})
     # v95: write_receipts 的 "ok" 混合了结构自洽与"没有漏写";
     # 含显式 lost 凭证的链是**如实**记录失败的好链, 应允许封存并把
     # 失败状态一起落地, 而不是拒绝封存导致重启后无声清零。
@@ -225,6 +341,12 @@ def seal_gate(gate: Any, *, path: str | None = None,
                 + ",".join(broken), "seal": None}
     # v2: 全部已注册账本清单 (含 v88-v90 新增), 任一链坏链已在上一步拒绝
     manifest = manifest_from_gate(gate)
+    verdicts = verdicts_from_gate(gate)
+    unverifiable = [k for k, row in verdicts["chains"].items()
+                    if not row["verifiable"] or not row["ok"]]
+    if unverifiable:
+        return {"ok": False, "reason": "chain verdict unverifiable: "
+                + ",".join(unverifiable), "seal": None}
     att = getattr(posture, "last_attestation", None)
     events = [{"kind": e.kind, "weight": float(e.weight),
                "at": float(e.at), "detail": str(e.detail)[:200]}
@@ -247,6 +369,7 @@ def seal_gate(gate: Any, *, path: str | None = None,
         "attestation_digest": (str(att.receipt_digest)
                                if att is not None else ""),
         "ledger_manifest": manifest,
+        "chain_verdicts": verdicts,
     }
     # v95: 把进程内制动器标志压进封条, 供新进程延续而非清零
     wr = chains["write_receipts"]
@@ -319,6 +442,7 @@ def verify_seal(data: Any) -> SealCheck:
     if not isinstance(data.get("recovery_sources"), list):
         problems.append("recovery_sources missing")
     manifest_chains = 0
+    chain_verdicts = 0
     legacy = version == 1
     legacy_sink = version in (1, 2)
     sink_failed = False
@@ -375,6 +499,36 @@ def verify_seal(data: Any) -> SealCheck:
                         break
                 if _sha({"chains": chains})[:16] != str(man.get("digest", "")):
                     problems.append("manifest digest mismatch")
+                # v102: v3 封条必须逐条声明"每条已注册账本当时可复核"。
+                # 覆盖集合必须与 manifest 完全一致 (无缺失/无幻影),
+                # 每条 ok/verifiable 为真, 且声明自带 digest 绑定。
+                cv = data.get("chain_verdicts")
+                if version == 3:
+                    if not isinstance(cv, dict):
+                        problems.append("chain_verdicts missing")
+                    else:
+                        rows = cv.get("chains")
+                        if not isinstance(rows, dict):
+                            problems.append("bad chain_verdicts.chains")
+                        else:
+                            chain_verdicts = len(rows)
+                            expected = (set(chains)
+                                        | {"ledgers", "adjudication"})
+                            if set(rows) != expected:
+                                problems.append(
+                                    "chain_verdicts coverage mismatch")
+                            for name, row in rows.items():
+                                if (not isinstance(name, str)
+                                        or not isinstance(row, dict)
+                                        or row.get("ok") is not True
+                                        or row.get("verifiable") is not True):
+                                    problems.append(
+                                        "bad chain_verdict: %s" % name)
+                                    break
+                            if _sha({"chains": rows})[:16] != str(
+                                    cv.get("digest", "")):
+                                problems.append(
+                                    "chain_verdicts digest mismatch")
     body = {k: v for k, v in data.items() if k != "digest"}
     if _sha(body) != str(data.get("digest", "")):
         problems.append("digest mismatch (tampered)")
@@ -386,7 +540,8 @@ def verify_seal(data: Any) -> SealCheck:
                      len(ev) if isinstance(ev, list) else 0,
                      str(data.get("digest", ""))[:16],
                      version, manifest_chains, legacy,
-                     sink_failed, legacy_sink)
+                     sink_failed, legacy_sink, chain_verdicts,
+                     version in (1, 2))
 
 
 def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
@@ -472,6 +627,16 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
         else:
             gate.dossier.append("recovery", payload=payload)
         sink_restored = True
+    # v102: 封条逐条健康声明的**落地**复核。verify_seal 已保证声明
+    # 自洽且覆盖 manifest, 但新会话的链可能恰好被改坏 —— 声明说
+    # "当时 ok", 现在不 ok 就不能假装完整落地。新链重建为空链
+    # (verify 通过) 不算违规, 不误伤正常重启。
+    cv_audit: dict[str, Any] | None = None
+    if check.version == 3:
+        cv_audit = audit_chain_verdicts(data.get("chain_verdicts"), gate)
+        if not cv_audit["ok"]:
+            gate.observe_bleed("seal_chain_verdict_gap",
+                               detail=";".join(cv_audit["problems"])[:180])
     note = ("延续上次终态; 恢复仍需 v86 逐项真实证据"
             if audit is None else
             "姿态延续; 新账本如实标 rebuilt_empty, 不假装延续")
@@ -479,6 +644,10 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
         note += "; v95 证据 sink 失败状态已延续, 制动器保持 fail-closed"
     elif check.legacy_no_sink_state:
         note += "; v1/v2 封条不含 sink 状态, 不假装延续"
+    if check.legacy_no_chain_verdicts:
+        note += "; v1/v2 封条不含链健康声明, 不假装复核"
+    elif cv_audit is not None and not cv_audit["ok"]:
+        note += "; v102 链健康声明落地不一致, 已喂失血"
     return {"restored": True, "ok": True, "posture": p._posture,
             "events": len(events), "digest": check.digest,
             "sources": list(data["recovery_sources"]),
@@ -487,6 +656,9 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
             "legacy_no_sink_state": check.legacy_no_sink_state,
             "manifest_chains": check.manifest_chains,
             "manifest_audit": audit,
+            "chain_verdicts": check.chain_verdicts,
+            "chain_verdict_audit": cv_audit,
+            "legacy_no_chain_verdicts": check.legacy_no_chain_verdicts,
             "sink_state_restored": sink_restored,
             "losses_materialized": (bool(materialized)
                                     if sink_restored else False),
@@ -498,4 +670,5 @@ def report() -> dict[str, Any]:
             "versions": list(_VERSIONS),
             "fields": list(_FIELDS_V3),
             "note": "v2 ledger_manifest 封存全部已注册账本; "
+                    "v3 chain_verdicts 逐条声明链健康; "
                     "v1 如实标 legacy_no_manifest; 损坏封条不放行"}

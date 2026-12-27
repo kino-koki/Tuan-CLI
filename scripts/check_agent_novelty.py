@@ -1308,7 +1308,7 @@ def probe_posture() -> dict[str, Any]:
     _gh101 = _healthy101("s-H101")
     _ah101 = _ag101.assess(_gh101)
     v101_wiring = (
-        len(_ag101.report()["rules"]) == 3
+        len(_ag101.report()["rules"]) == 5
         and "recovery_authority_gap" in _BW101
         and set(_ag101.REQUIRED_LEDGERS) <= set(_gh101.ledgers.names)
         and bool(_ah101["ok"]) and not _ah101["gap"]
@@ -1348,6 +1348,94 @@ def probe_posture() -> dict[str, Any]:
                 session_id="s-J101", workspace="",
                 diagnostic=False)).allowed
         and not _ag101.verify_report(_gf101, _gh101)["ok"])
+
+    # v102: 封条链健康声明 + 运行时守卫 AG04/AG05
+    import copy as _copy102  # noqa: E402
+    from tuan_cli.core.session_seal import (  # noqa: E402
+        seal_gate as _sg102, verify_seal as _vs102,
+        _sha as _sha102, audit_chain_verdicts as _acv102,
+        verify_verdict_claim as _vvc102)
+
+    _g102 = _healthy101("s-K102")
+    _s102 = _sg102(_g102, created_at=100.0)["seal"]
+    _c102 = _vs102(_s102)
+    _gd102 = _EG100("s-L102", workspace="")
+    _r102 = _gd102.restore_from_seal(_s102)
+    _a102 = _ag101.assess(_g102)
+    v102_verdicts = (
+        len(_ag101.report()["rules"]) == 5
+        and "seal_chain_verdict_gap" in _BW101
+        and bool(_c102.ok) and _c102.chain_verdicts == 10
+        and not _c102.legacy_no_chain_verdicts
+        and set(_s102["chain_verdicts"]["chains"])
+        == (set(_s102["ledger_manifest"]["chains"])
+            | {"ledgers", "adjudication"})
+        and bool(_r102.get("ok"))
+        and bool(_r102["chain_verdict_audit"]["ok"])
+        and _r102["chain_verdicts"] == 10
+        and bool(_a102["ok"]) and all(_a102["checks"].values())
+        and _gd102.before_tool(
+            "read_file", "{}", _t99.SimpleNamespace(
+                session_id="s-L102", workspace="",
+                diagnostic=False)).allowed)
+
+    _gb102 = _healthy101("s-M102")
+    _gb102.recovery_approvals.chain[-1]["reviewer"] = "attacker"
+    _bs102 = _sg102(_gb102, created_at=101.0)
+    _gc102 = _healthy101("s-N102")
+    _dc102 = _gc102.dossier; _oc102 = _dc102.append
+
+    def _boom102(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("sink down")
+        return _oc102(kind, **kw)
+
+    _dc102.append = _boom102
+    _gc102.before_tool("probe", "{}", _t99.SimpleNamespace(
+        session_id="s-N102", workspace="", diagnostic=False))
+    _gc102.after_tool("probe", "OK")
+    _dc102.append = _oc102
+    _cap102 = _gc102.authorize_clearance(
+        reviewer="ops",
+        grant=_gc102.delegation_root(("sink_clearance",)))
+    _cl102 = _gc102.clear_sink_failure(reviewer="ops",
+                                       approval=_cap102)
+    _gc102.sink_clearance.chain[-1]["reviewer"] = ""
+    _bsc102 = _sg102(_gc102, created_at=102.0)
+    _ac102 = _ag101.assess(_gc102)
+    v102_broken_chain = (
+        not _bs102["ok"]
+        and "recovery_approvals" in _bs102.get("reason", "")
+        and bool(_cl102["ok"]) and not _bsc102["ok"]
+        and "sink_clearance" in _bsc102.get("reason", "")
+        and not _ac102["ok"] and bool(_ac102["gap"])
+        and not _ac102["checks"]["AG04"]
+        and not _gc102.before_tool(
+            "read_file", "{}", _t99.SimpleNamespace(
+                session_id="s-N102", workspace="",
+                diagnostic=False)).allowed)
+
+    _ge102 = _EG100("s-O102", workspace="")
+    _ge102.ledgers.chain.append({"bogus": True})
+    _ae102 = _ag101.assess(_ge102)
+    _re102 = _ge102.restore_from_seal(_s102)
+    _good102 = _acv102(_s102["chain_verdicts"], _g102)
+    _bad102 = dict(_good102); _bad102["ok"] = False
+    _q102 = _copy102.deepcopy(_s102)
+    _q102["chain_verdicts"]["chains"].pop("ledgers")
+    _q102["chain_verdicts"]["digest"] = _sha102(
+        {"chains": _q102["chain_verdicts"]["chains"]})[:16]
+    _q102["digest"] = _sha102(
+        {k: v for k, v in _q102.items() if k != "digest"})
+    v102_epoch_and_claim = (
+        not _ae102["ok"] and not _ae102["checks"]["AG05"]
+        and not _re102["chain_verdict_audit"]["ok"]
+        and any(e.kind == "seal_chain_verdict_gap"
+                for e in _ge102.posture.events())
+        and bool(_good102["ok"])
+        and _vvc102(_good102, _s102["chain_verdicts"], _g102)["ok"]
+        and not _vvc102(_bad102, _s102["chain_verdicts"], _g102)["ok"]
+        and not _vs102(_q102).ok)
 
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
@@ -1410,6 +1498,9 @@ def probe_posture() -> dict[str, Any]:
         "v101_authority_guard_wiring": v101_wiring,
         "v101_swapped_ledger_brakes": v101_guard,
         "v101_registry_and_claim_red": v101_red,
+        "v102_chain_verdicts_wiring": v102_verdicts,
+        "v102_broken_chain_refuses_and_brakes": v102_broken_chain,
+        "v102_epoch_and_claim_red": v102_epoch_and_claim,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

@@ -58,7 +58,7 @@ def _v2(seal: dict[str, Any]) -> dict[str, Any]:
     legacy["version"] = 2
     for k in ("evidence_sink_failed", "sink_failures",
               "write_receipt_lost", "write_receipt_head",
-              "write_receipt_chain_ok"):
+              "write_receipt_chain_ok", "chain_verdicts"):
         legacy.pop(k, None)
     legacy["digest"] = _sha({k: v for k, v in legacy.items()
                              if k != "digest"})

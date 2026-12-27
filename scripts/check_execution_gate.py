@@ -172,6 +172,18 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/execution_gate.py"),
         "v101_weight": "recovery_authority_gap" in _read(
             "tuan_cli/core/posture_budget.py"),
+        "v102_module": "chain_verdicts" in _read(
+            "tuan_cli/core/session_seal.py"),
+        "v102_tests": (ROOT / "tests/test_core_v102_chain_verdicts.py").is_file(),
+        "v102_docs": "封条链健康声明" in _read("docs/execution-gate.md"),
+        "v102_changelog": "v102" in _read("CHANGELOG.md"),
+        "v102_day1": "封条链健康声明" in _read("scripts/day1_verify.py"),
+        "v102_guard": "AG04" in _read(
+            "tuan_cli/core/authority_guard.py"),
+        "v102_weight": "seal_chain_verdict_gap" in _read(
+            "tuan_cli/core/posture_budget.py"),
+        "v102_restore": "chain_verdict_audit" in _read(
+            "tuan_cli/core/session_seal.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -1003,7 +1015,7 @@ def probe_v91_seal_manifest() -> dict[str, Any]:
     v1.pop("ledger_manifest")
     for k in ("evidence_sink_failed", "sink_failures",
               "write_receipt_lost", "write_receipt_head",
-              "write_receipt_chain_ok"):
+              "write_receipt_chain_ok", "chain_verdicts"):
         v1.pop(k, None)
     canon = lambda o: json.dumps(  # noqa: E731
         o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -1850,7 +1862,7 @@ def probe_v95_sink_state_seal() -> dict[str, Any]:
     v2["version"] = 2
     for k in ("evidence_sink_failed", "sink_failures",
               "write_receipt_lost", "write_receipt_head",
-              "write_receipt_chain_ok"):
+              "write_receipt_chain_ok", "chain_verdicts"):
         v2.pop(k, None)
     rehash(v2)
     c2 = verify_seal(v2)
@@ -2013,7 +2025,7 @@ def probe_v96_restore_fidelity() -> dict[str, Any]:
     legacy["version"] = 2
     for k in ("evidence_sink_failed", "sink_failures",
               "write_receipt_lost", "write_receipt_head",
-              "write_receipt_chain_ok"):
+              "write_receipt_chain_ok", "chain_verdicts"):
         legacy.pop(k, None)
     from tuan_cli.core.session_seal import _sha as _seal_sha
     legacy["digest"] = _seal_sha({k2: v for k2, v in legacy.items()
@@ -2781,7 +2793,7 @@ def probe_v101_authority_guard() -> dict[str, Any]:
         g.ledgers.anchor()
         return g
 
-    wired = (len(ag.report()["rules"]) == 3
+    wired = (len(ag.report()["rules"]) == 5
              and "recovery_authority_gap" in BLEED_WEIGHTS
              and set(ag.REQUIRED_LEDGERS) <= set(
                  ExecutionGate("w", workspace="").ledgers.names)
@@ -2912,6 +2924,233 @@ def probe_v101_authority_guard() -> dict[str, Any]:
                        reapproval_ok))}
 
 
+def probe_v102_chain_verdicts() -> dict[str, Any]:
+    """v102: 封条链健康声明 + 运行时守卫扩到 AG04/AG05; 真跑 A/B + 变异。
+
+    两个实测复现的缺口 (同一类"声称完整、实际有链坏了没人看")::
+
+        # (1) 封条侧: v101 新注册的两条链没进 seal_gate 坏链复核
+        g.recovery_approvals.chain[-1]["reviewer"] = "attacker"
+        seal_gate(g)              # -> ok=True, verify_seal 全绿
+        # (2) 运行态侧: v101 AG01-AG03 只看恢复审批消费链
+        g.sink_clearance.chain[-1]["reviewer"] = ""
+        ag.assess(g)             # -> ok=True, 三个 benign 全 gate allow
+
+    修法: ``chain_verdicts`` 逐条声明**每条被复核链当时可复核**
+    (manifest 全集 + ledgers/adjudication), 自带 digest、覆盖集合绑定
+    manifest、verify_seal 校验、restore_gate 落地复核并喂失血;
+    ``authority_guard`` 扩到 AG04 (clearance 链) / AG05 (纪元链)。
+    """
+    import copy
+    import types
+    from tuan_cli.core import authority_guard as ag
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.posture_budget import BLEED_WEIGHTS
+    from tuan_cli.core.recovery_authority import CAPABILITY
+    from tuan_cli.core.session_seal import (
+        _sha, audit_chain_verdicts, seal_gate, verify_seal,
+        verify_verdict_claim)
+
+    def ctx(sid: str) -> Any:
+        return types.SimpleNamespace(session_id=sid, workspace="",
+                                    diagnostic=False)
+
+    def bled(tag: str) -> Any:
+        g = ExecutionGate(tag, workspace="")
+        for k in ("audit_write_failed", "isolation_degraded",
+                  "guard_unwired"):
+            g.observe_bleed(k, detail="probe")
+        return g
+
+    def approve(g: Any, reviewer: str = "ops") -> dict[str, Any]:
+        return g.authorize_recovery(
+            reviewer=reviewer,
+            grant=g.delegation_root((CAPABILITY,)))
+
+    def healthy(tag: str) -> Any:
+        g = bled(tag)
+        ap = approve(g)
+        g.recover(reason="逐项复核", reviewer="ops", approval=ap)
+        return g
+
+    def rehash(q: dict[str, Any]) -> None:
+        q["digest"] = _sha({k: v for k, v in q.items() if k != "digest"})
+
+    wired = (len(ag.report()["rules"]) == 5
+             and "seal_chain_verdict_gap" in BLEED_WEIGHTS
+             and "chain_verdicts" in _read("tuan_cli/core/session_seal.py")
+             and 'reg.register("sink_clearance"' in _read(
+                 "tuan_cli/core/execution_gate.py"))
+
+    # A: 健康封存 —— 声明覆盖完整、复核通过、落地一致、benign 放行
+    g1 = healthy("s-A102")
+    out = seal_gate(g1, created_at=100.0)
+    s = out.get("seal")
+    chk = verify_seal(s) if s is not None else None
+    g2 = ExecutionGate("s-B102", workspace="")
+    r = g2.restore_from_seal(s) if s is not None else {}
+    tools = [g2.before_tool(x, "{}", ctx("s-B102"))
+             for x in ("read_file", "git_status", "doctor")]
+    a1 = ag.assess(g1)
+    clean_ok = (
+        bool(out["ok"]) and s is not None and chk is not None
+        and bool(chk.ok) and chk.version == 3
+        and chk.chain_verdicts == 10
+        and not chk.legacy_no_chain_verdicts
+        and set(s["chain_verdicts"]["chains"]) == (
+            set(s["ledger_manifest"]["chains"])
+            | {"ledgers", "adjudication"})
+        and all(x["ok"] and x["verifiable"]
+                for x in s["chain_verdicts"]["chains"].values())
+        and bool(r.get("ok")) and r.get("chain_verdicts") == 10
+        and bool(r["chain_verdict_audit"]["ok"])
+        and all(x.allowed and x.reason == "gate allow" for x in tools)
+        and bool(a1["ok"]) and all(a1["checks"].values())
+        and ag.verify_report(a1, g1)["ok"])
+
+    # 负例 1: 坏的新注册链不得再被封成"完整"封条
+    g3 = healthy("s-C102")
+    g3.recovery_approvals.chain[-1]["reviewer"] = "attacker"
+    bad_ra = seal_gate(g3, created_at=101.0)
+    g4 = healthy("s-D102")
+    d = g4.dossier
+    orig = d.append
+
+    def boom(kind: str, **kw: Any) -> Any:
+        if kind == "effect":
+            raise RuntimeError("sink down")
+        return orig(kind, **kw)
+
+    d.append = boom
+    g4.before_tool("probe", "{}", ctx("s-D102"))
+    g4.after_tool("probe", "OK")
+    d.append = orig
+    cap = g4.authorize_clearance(
+        reviewer="ops",
+        grant=g4.delegation_root(("sink_clearance",)))
+    cl = g4.clear_sink_failure(reviewer="ops", approval=cap)
+    g4.sink_clearance.chain[-1]["reviewer"] = ""
+    bad_sc = seal_gate(g4, created_at=102.0)
+    a4 = ag.assess(g4)
+    denies4 = [g4.before_tool(x, "{}", ctx("s-D102"))
+               for x in ("read_file", "git_status", "doctor")]
+    chain_red = (
+        not bad_ra["ok"] and "recovery_approvals" in bad_ra.get(
+            "reason", "")
+        and bool(cl["ok"]) and not bad_sc["ok"]
+        and "sink_clearance" in bad_sc.get("reason", "")
+        and not a4["ok"] and bool(a4["gap"])
+        and not a4["checks"]["AG04"]
+        and "AG04" in " ".join(a4["problems"])
+        and all(not x.allowed for x in denies4))
+
+    # 负例 2: 注册表纪元链改坏 -> AG05 + restore 落地复核判红
+    g5 = healthy("s-E102")
+    s5 = seal_gate(g5, created_at=103.0)["seal"]
+    g6 = ExecutionGate("s-F102", workspace="")
+    g6.ledgers.chain.append({"bogus": True})
+    a6 = ag.assess(g6)
+    r6 = g6.restore_from_seal(s5)
+    epoch_red = (
+        not a6["ok"] and bool(a6["gap"])
+        and not a6["checks"]["AG05"]
+        and not g6.before_tool("read_file", "{}",
+                               ctx("s-F102")).allowed
+        and not r6["chain_verdict_audit"]["ok"]
+        and any("ledgers" in x
+                for x in r6["chain_verdict_audit"]["problems"])
+        and any(e.kind == "seal_chain_verdict_gap"
+                for e in g6.posture.events()))
+
+    # 负例 3: 声明篡改矩阵 (digest / ok / 覆盖 / 幻影 / verifiable)
+    def mutated(fn: Any) -> bool:
+        q = copy.deepcopy(s)
+        fn(q)
+        if isinstance(q.get("chain_verdicts"), dict):
+            q["chain_verdicts"]["digest"] = _sha(
+                {"chains": q["chain_verdicts"]["chains"]})[:16]
+        rehash(q)
+        return not verify_seal(q).ok
+
+    tamper_ok = all(mutated(fn) for fn in (
+        lambda q: q["chain_verdicts"]["chains"]["posture"].update(
+            {"ok": False}),
+        lambda q: q["chain_verdicts"]["chains"]["posture"].update(
+            {"verifiable": False}),
+        lambda q: q["chain_verdicts"]["chains"].pop("ledgers"),
+        lambda q: q["chain_verdicts"]["chains"].update(
+            {"phantom": {"ok": True, "verifiable": True}}),
+        lambda q: q.pop("chain_verdicts"),
+        lambda q: q["chain_verdicts"].update({"chains": "bogus"}),
+    ))
+    # 声明 digest 变异: mutated() 会重算声明 digest, 会把它抹掉,
+    # 因此单独在"只重算封条 digest"的前提下测。
+    q0 = copy.deepcopy(s)
+    q0["chain_verdicts"]["digest"] = "0" * 16
+    rehash(q0)
+    cv_digest_red = not verify_seal(q0).ok
+    # 单独重算封条 digest 但不动声明 digest
+    q1 = copy.deepcopy(s)
+    q1["chain_verdicts"]["chains"]["posture"]["ok"] = False
+    rehash(q1)
+    digest_red = not verify_seal(q1).ok
+
+    # 负例 4: audit / claim 离线重算防随包结论改写
+    good_audit = audit_chain_verdicts(s["chain_verdicts"], g1)
+    bad_audit = dict(good_audit); bad_audit["ok"] = False
+    claim = (bool(good_audit["ok"])
+             and verify_verdict_claim(good_audit,
+                                      s["chain_verdicts"], g1)["ok"]
+             and not verify_verdict_claim(
+                 bad_audit, s["chain_verdicts"], g1)["ok"]
+             and not audit_chain_verdicts(
+                 {"chains": {"ledgers": {"ok": True, "verifiable": True}}},
+                 g6)["ok"])
+
+    # 负例 5: v1/v2 legacy 如实标 legacy_no_chain_verdicts, 仍可复核
+    v2 = copy.deepcopy(s)
+    v2["version"] = 2
+    for k in ("evidence_sink_failed", "sink_failures",
+              "write_receipt_lost", "write_receipt_head",
+              "write_receipt_chain_ok", "chain_verdicts"):
+        v2.pop(k, None)
+    rehash(v2)
+    c2 = verify_seal(v2)
+    v1 = copy.deepcopy(v2)
+    v1["version"] = 1
+    v1.pop("ledger_manifest")
+    rehash(v1)
+    c1 = verify_seal(v1)
+    legacy_ok = (bool(c2.ok) and c2.legacy_no_chain_verdicts
+                 and c2.chain_verdicts == 0
+                 and bool(c1.ok) and c1.legacy_no_chain_verdicts
+                 and c1.chain_verdicts == 0)
+
+    # 负例 6: 合法再审批 + 再封存是合规路径, 不误伤
+    g7 = healthy("s-G102")
+    g7.observe_bleed("audit_write_failed", detail="probe")
+    ap7 = approve(g7)
+    g7.recover(reason="再次复核", reviewer="ops", approval=ap7)
+    out7 = seal_gate(g7, created_at=104.0)
+    reapproval_ok = (bool(out7["ok"])
+                     and bool(verify_seal(out7["seal"]).ok)
+                     and bool(ag.assess(g7)["ok"])
+                     and g7.before_tool("read_file", "{}",
+                                        ctx("s-G102")).allowed)
+
+    return {"main_chain_wired": wired and clean_ok,
+            "broken_chain_seal_red": chain_red,
+            "epoch_chain_red": epoch_red,
+            "verdict_tamper_matrix_red": (tamper_ok and digest_red
+                                          and cv_digest_red),
+            "audit_and_claim_red": claim,
+            "v1_v2_legacy_honest": legacy_ok,
+            "legitimate_reapproval_ok": reapproval_ok,
+            "ok": all((wired, clean_ok, chain_red, epoch_red,
+                       tamper_ok, digest_red, cv_digest_red, claim,
+                       legacy_ok, reapproval_ok))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -2933,7 +3172,8 @@ def main(argv: list[str] | None = None) -> int:
          "v98_sink_clearance": probe_v98_sink_clearance(),
          "v99_clearance_authority": probe_v99_clearance_authority(),
          "v100_recovery_authority": probe_v100_recovery_authority(),
-         "v101_authority_guard": probe_v101_authority_guard()}
+         "v101_authority_guard": probe_v101_authority_guard(),
+         "v102_chain_verdicts": probe_v102_chain_verdicts()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

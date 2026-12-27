@@ -13,6 +13,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 新增 · 封条链健康声明与守卫扩面 (v102, 安全系统强化)
+
+**两个同一类的真实缺口 (实测复现, "声称完整、实际有链坏了没人看")**:
+v101 补登记了两条新链, 但 `seal_gate` 的坏链复核字典还是**硬编码
+9 项**, 不含 `sink_clearance` / `recovery_approvals`; v91
+`ledger_manifest` 只封 head/count, 不带每条链的 verify 结论::
+
+    g.recovery_approvals.chain[-1]["reviewer"] = "attacker"
+    seal_gate(g)          # -> ok=True, verify_seal 全绿
+    # 坏链被包装成"完整"封条, manifest head/count 看着完全合法
+
+运行态侧: v101 的 AG01-AG03 只看恢复审批消费链, 把
+`sink_clearance.chain[-1]["reviewer"]` 清空后 `ag.assess(g)` 全绿、
+三个 benign 全 gate allow —— `_clearance_snapshot` 早如实
+`chain_ok=False`, 却只在绑定 `_fidelity_seal` 的续跑会话里被 RF14
+读取, 普通会话每轮无复核; `ledgers` 纪元链同理。
+
+- **`chain_verdicts` 封条逐条健康声明**: v3 封条新增字段, 键集合 =
+  `ledger_manifest` 全部已注册账本 **∪ {`ledgers`, `adjudication`}**
+  (后两者不注册进 registry 但一直在 seal_gate 复核字典里), 每条
+  `{"ok", "verifiable"}`, 自带 digest 并纳入封条整体 digest。
+  `verdicts_from_gate` / `_chain_ok` 声明式映射各链 verify 真源
+  (`write_receipts` 用 `chain_ok`, 沿用 v95 口径; 对象缺失与
+  seal_gate 兜底同源)。`seal_gate` 补两条新链, 坏链拒签给具体链名,
+  无复核探针的链拒绝封存 (`chain verdict unverifiable`)。
+  `verify_seal` 对 v3 要求声明存在、覆盖集合与 manifest 全集一致
+  (无缺失/无幻影)、每条 ok/verifiable 为真、声明与封条 digest 双重
+  自洽; `SealCheck` 新增 `chain_verdicts` / `legacy_no_chain_verdicts`,
+  v1/v2 如实标 legacy。`restore_gate` 接 `audit_chain_verdicts`
+  做**落地**复核, 不一致喂 `seal_chain_verdict_gap` 失血 (3.0),
+  `verify_verdict_claim` 防随包结论改写; 跨会话不比
+  head/count/instance (v91 口径), 新链重建为空链不算违规。
+- **运行时守卫 AG01-AG05**: `authority_guard.assess` 新增 AG04
+  (解除凭证链自身可复核, 只在 present 且 entries>0 时要求) 与
+  AG05 (注册表纪元链自身可复核), 任一 gap 仍是发现轮 deny +
+  `recovery_authority_gap` 失血。
+- **接线时抓出的真实缺陷**: 首版声明只覆盖 manifest 键, 改坏
+  `ledgers` 纪元链后 restore 落地复核全绿 (它不在 registry.names
+  里); 改为覆盖 seal_gate 复核字典**全集**后判红并喂失血。
+- **三层互补**: 注册完整性 (v101 结构层) 让 anchor/manifest/守恒
+  看到新链; 运行时守卫 (v101/v102 运行态层) 让没有封条的普通会话
+  每轮复核; 封条链健康声明 (v102 终态层) 让"封存时完整"与
+  "落地时完整"都是可证伪、带 digest 的声明; v97 仍负责续跑 RF 全量
+  对账。
+
+负例真跑: 改坏两条新链 -> seal_gate 拒签 + AG04 红 + deny; 改坏
+`ledgers` -> AG05 红 + deny + restore audit 红 + 失血; 声明篡改矩阵
+(改写 ok/verifiable、删条、幻影、删声明、坏 chains、坏 digest)
+全判红; v1/v2 legacy 仍可复核; 合法再审批不误伤。接线:
+`check_execution_gate.py` 新增 `v102_chain_verdicts` 真跑组 +
+probe_wiring 八项防回退; `check_agent_novelty` posture 组新增 3 项;
+`tests/test_core_v102_chain_verdicts.py` (10 项); `day1_verify`
+execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
+CHANGELOG 同步; AG 规则 3->5、v3 字段集合、legacy 构造与门禁口径
+全量对齐。合并云端第十九轮 (grant-dispatch deny 逐条一次性消费)
+后核心门禁与关键回归复跑全绿; CI workflow 与权威补丁无需改动。
+
+**诚实边界**: 只读快照对账, 不落盘不带签名; skipped 不是 pass;
+声明不含凭证内容, 跨进程仍须重新审批与签发 (同 v99/v100 口径)。
+`chain_verdicts` 是 v3 字段, 不升 `SEAL_VERSION`, v1/v2 走 legacy
+路径不改既有语义; 不防能同时改 dossier/全部账本/注册表/封条
+digest 的持写权限者; 不替代 v86-v101 各层; final workflow 仍受
+`workflow` scope 限制待落地。
+
 ### 新增 · 运行时审批锚守卫与注册完整性 (v101, 安全系统强化)
 
 `core/authority_guard.py` + `ExecutionGate._register_ledgers()` 补齐。

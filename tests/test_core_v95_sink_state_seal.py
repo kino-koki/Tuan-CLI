@@ -88,7 +88,7 @@ def _failed_gate():
 def _v3_fields() -> tuple[str, ...]:
     return ("evidence_sink_failed", "sink_failures",
             "write_receipt_lost", "write_receipt_head",
-            "write_receipt_chain_ok")
+            "write_receipt_chain_ok", "chain_verdicts")
 
 
 class T01_ChainOkSplit(unittest.TestCase):

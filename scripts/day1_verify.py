@@ -671,6 +671,19 @@ def g_execgate():
               and bool(v101.get("consumption_chain_red"))
               and bool(v101.get("claim_tamper_red")),
               "probes green")
+        v102 = d.get("v102_chain_verdicts", {})
+        check("execgate", "封条链健康声明 (逐条复核 + 落地对账)",
+              bool(v102.get("main_chain_wired"))
+              and bool(v102.get("v1_v2_legacy_honest"))
+              and bool(v102.get("legitimate_reapproval_ok")),
+              ", ".join(x for x, ok in v102.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "封条负例 (坏链拒签/纪元链/声明篡改/结论)",
+              bool(v102.get("broken_chain_seal_red"))
+              and bool(v102.get("epoch_chain_red"))
+              and bool(v102.get("verdict_tamper_matrix_red"))
+              and bool(v102.get("audit_and_claim_red")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 
