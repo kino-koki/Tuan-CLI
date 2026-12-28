@@ -437,17 +437,10 @@ def assess(seal: Any, snap: dict[str, Any], *,
 def verify_claim(claimed: Any, seal: Any,
                  snap: dict[str, Any], *,
                  brake_probe: bool | None = None) -> dict[str, Any]:
-    """对随包结论离线重算，防改写。"""
-    v = assess(seal, snap, brake_probe=brake_probe)
-    c = dict(claimed) if isinstance(claimed, dict) else {}
-    errs: list[str] = []
-    if c.get("digest") != v["digest"]:
-        errs.append("digest mismatch")
-    if bool(c.get("ok")) != v["ok"]:
-        errs.append("ok mismatch")
-    if list(c.get("failed_ids", [])) != v["failed_ids"]:
-        errs.append("failed_ids mismatch")
-    return {"ok": not errs, "problems": errs, "recomputed": v}
+    """对随包结论离线重算，防改写 (终审: 全集绑定单一真源)。"""
+    from .claim_binding import bind_claim
+    return bind_claim(claimed,
+                      assess(seal, snap, brake_probe=brake_probe))
 
 
 def report() -> dict[str, Any]:

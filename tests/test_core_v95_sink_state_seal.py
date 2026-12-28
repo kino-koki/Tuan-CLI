@@ -220,7 +220,13 @@ class T03_RestoreV3(unittest.TestCase):
         r = restore_gate(v2, f)
         self.assertTrue(r["restored"])
         self.assertTrue(r["legacy_no_sink_state"])
-        self.assertFalse(f._evidence_sink_failed)  # noqa: SLF001
+        # 终审: 本用例构造的正是"从 v3 裁掉 sink 状态"的降级封条, 且
+        # bleed_events 如实留有 evidence_sink_failure 事件 (独立真值)。
+        # 旧断言把"降级可清零 v95 制动器"固化成了合法 legacy 契约;
+        # restore_gate 现在用该真值判 downgrade 并保持 fail-closed,
+        # 真正的 v1/v2 老封条 (无此事件) 仍不假装延续。
+        self.assertTrue(f._evidence_sink_failed)  # noqa: SLF001
+        self.assertTrue(r["sink_state_downgrade"])
         v1 = copy.deepcopy(v2)
         v1["version"] = 1
         v1.pop("ledger_manifest")

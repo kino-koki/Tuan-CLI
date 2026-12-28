@@ -445,20 +445,9 @@ class WriteReceiptLedger:
                         "别的链全绿时不假装它们坏了"}
 
     def verify_claim(self, claimed: Any) -> dict[str, Any]:
-        v = self.verify()
-        c = dict(claimed) if isinstance(claimed, dict) else {}
-        errs: list[str] = []
-        if c.get("digest") != v["digest"]:
-            errs.append("digest mismatch")
-        if bool(c.get("ok")) != v["ok"]:
-            errs.append("ok mismatch")
-        if int(c.get("lost", -1)) != v["lost"]:
-            errs.append("lost mismatch")
-        if int(c.get("sink_failures", -1)) != v["sink_failures"]:
-            errs.append("sink_failures mismatch")
-        if int(c.get("restored_losses", -1)) != v["restored_losses"]:
-            errs.append("restored_losses mismatch")
-        return {"ok": not errs, "problems": errs, "recomputed": v}
+        """离线重算随包结论 (终审: 全集绑定单一真源)。"""
+        from .claim_binding import bind_claim
+        return bind_claim(claimed, self.verify())
 
     def report(self) -> dict[str, Any]:
         return {"name": self.name, "stats": dict(self.stats),

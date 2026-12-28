@@ -359,15 +359,9 @@ class SinkClearance:
         return {**body, "digest": _sha(body)[:16]}
 
     def verify_claim(self, claimed: Any) -> dict[str, Any]:
-        """对随包结论离线重算，防改写。"""
-        v = self.verify()
-        c = dict(claimed) if isinstance(claimed, dict) else {}
-        errs: list[str] = []
-        if c.get("digest") != v["digest"]:
-            errs.append("digest mismatch")
-        if bool(c.get("ok")) != v["ok"]:
-            errs.append("ok mismatch")
-        return {"ok": not errs, "problems": errs, "recomputed": v}
+        """对随包结论离线重算，防改写 (终审: 全集绑定单一真源)。"""
+        from .claim_binding import bind_claim
+        return bind_claim(claimed, self.verify())
 
 
 def report() -> dict[str, Any]:

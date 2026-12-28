@@ -245,24 +245,13 @@ def verify_reconciliation(records: Any, tool_calls: Any,
                           claimed: Any, *,
                           internal_dispatches: Any = None,
                           external: bool = False) -> dict[str, Any]:
-    """离线重算对账结论，检查随包摘要没被事后改写。"""
+    """离线重算对账结论 (终审: 全集绑定单一真源)。"""
+    from .claim_binding import bind_claim
     r = reconcile(records, tool_calls,
                   internal_dispatches=internal_dispatches,
                   external=external)
-    c = dict(claimed) if isinstance(claimed, dict) else {}
-    problems: list[str] = []
-    if c.get("digest") != r.digest:
-        problems.append("digest mismatch")
-    if bool(c.get("ok")) != r.ok:
-        problems.append("ok mismatch")
-    if list(c.get("ungranted_dispatch") or []) != list(
-            r.ungranted_dispatch):
-        problems.append("ungranted_dispatch mismatch")
-    if int(c.get("matched", -1)) != r.matched:
-        problems.append("matched mismatch")
-    return {"ok": not problems, "problems": problems,
-            "recomputed": r.to_dict(),
-            "note": "随包结论与重算结果三方对账"}
+    b = bind_claim(claimed, r)
+    return {**b, "note": "随包结论与重算结果三方对账"}
 
 
 def report() -> dict[str, Any]:

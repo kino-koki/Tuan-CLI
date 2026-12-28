@@ -75,6 +75,9 @@ BLEED_WEIGHTS: dict[str, float] = {
     "recovery_authority_gap": 4.0,
     # v102: 封条链健康声明落地不一致 (不直达 fail_closed, 如实收紧)
     "seal_chain_verdict_gap": 3.0,
+    # 终审: 封条版本降级裁掉 sink 状态, 但封条自身失血窗口如实留有
+    # 证据 sink 失败事件 —— 不得靠"legacy 不含该字段"清零 v95 制动器
+    "seal_sink_state_downgrade": 4.0,
 }
 
 _POSTURES = ("normal", "degraded", "fail_closed")

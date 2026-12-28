@@ -238,19 +238,9 @@ class AdjudicationLedger:
                             _sha(verdict_body)[:16])
 
     def verify_claim(self, claimed: Any) -> dict[str, Any]:
-        """离线重算随包结论，检查没被事后改写。"""
-        v = self.verify()
-        c = dict(claimed) if isinstance(claimed, dict) else {}
-        problems: list[str] = []
-        if c.get("digest") != v.digest:
-            problems.append("digest mismatch")
-        if bool(c.get("ok")) != v.ok:
-            problems.append("ok mismatch")
-        if list(c.get("violations") or []) != [dict(x) for x in
-                                               v.violations]:
-            problems.append("violations mismatch")
-        return {"ok": not problems, "problems": problems,
-                "recomputed": v.to_dict()}
+        """离线重算随包结论，检查没被事后改写 (终审: 全集绑定单一真源)。"""
+        from .claim_binding import bind_claim
+        return bind_claim(claimed, self.verify())
 
     def report(self) -> dict[str, Any]:
         return {"name": self.name, "stages": list(STAGES),

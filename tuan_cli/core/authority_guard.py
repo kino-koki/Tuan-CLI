@@ -192,32 +192,13 @@ def assess(gate: Any) -> dict[str, Any]:
 
 
 def verify_report(claimed: Any, gate: Any) -> dict[str, Any]:
-    """离线重算守卫结论, 防随包摘要被事后改写。"""
-    recomputed = assess(gate)
-    c = dict(claimed) if isinstance(claimed, dict) else {}
-    errs: list[str] = []
-    if c.get("digest") != recomputed["digest"]:
-        errs.append("digest mismatch")
-    if bool(c.get("ok")) != recomputed["ok"]:
-        errs.append("ok mismatch")
-    if bool(c.get("gap")) != recomputed["gap"]:
-        errs.append("gap mismatch")
-    # v103: 随包同源摘要也不得改写 (伪造 chain_health_bad 把坏链
-    # 说成干净, 旧 verify_report 只比 ok/gap/digest 看不出来)。
-    if list(c.get("chain_health_bad") or []) != list(
-            recomputed["chain_health_bad"]):
-        errs.append("chain_health_bad mismatch")
-    if bool(c.get("chain_health_ok")) != recomputed["chain_health_ok"]:
-        errs.append("chain_health_ok mismatch")
-    # 第二十三轮: 逐字段比对会不断漏掉新字段 (实测改 chain_health_count
-    # 或整个 checks 判据字典、保留 digest/ok/gap 后旧 verify_report 判绿,
-    # "防随包摘要被事后改写"形同虚设)。改为重算 claimed **body 全集**的
-    # digest: 任一字段 (含未来新增) 被改写都会与随包 digest 不符。
-    if _sha({k: v for k, v in c.items()
-             if k != "digest"})[:16] != str(c.get("digest", "")):
-        errs.append("body digest mismatch")
-    return {"ok": not errs, "problems": errs,
-            "recomputed": recomputed}
+    """离线重算守卫结论 (终审: 全集绑定单一真源)。
+
+    第二十三轮曾用 body digest 局部修法; 终审发现全仓还有十余处同构的
+    "逐字段比对"复核, 统一到 claim_binding.bind_claim, 避免两套口径。
+    """
+    from .claim_binding import bind_claim
+    return bind_claim(claimed, assess(gate))
 
 
 def report() -> dict[str, Any]:

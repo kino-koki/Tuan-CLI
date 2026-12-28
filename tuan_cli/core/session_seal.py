@@ -228,15 +228,9 @@ def audit_chain_verdicts(verdicts: Any, gate: Any) -> dict[str, Any]:
 
 def verify_verdict_claim(claimed: Any, verdicts: Any,
                          gate: Any) -> dict[str, Any]:
-    """防随包结论被改写 (与 verify_claim / verify_report 同构)。"""
-    r = audit_chain_verdicts(verdicts, gate)
-    c = dict(claimed) if isinstance(claimed, dict) else {}
-    errs: list[str] = []
-    if c.get("digest") != r["digest"]:
-        errs.append("digest mismatch")
-    if bool(c.get("ok")) != r["ok"]:
-        errs.append("ok mismatch")
-    return {"ok": not errs, "problems": errs, "recomputed": r}
+    """防随包结论被改写 (终审: 全集绑定单一真源)。"""
+    from .claim_binding import bind_claim
+    return bind_claim(claimed, audit_chain_verdicts(verdicts, gate))
 
 
 def _canon(obj: Any) -> str:
@@ -347,15 +341,9 @@ def audit_manifest(manifest: Any, current: Any) -> dict[str, Any]:
 
 def recompute_manifest_audit(manifest: Any, current: Any,
                              claimed: Any) -> dict[str, Any]:
-    """离线重算对账结论, 检查随包摘要没被事后改写。"""
-    r = audit_manifest(manifest, current)
-    c = dict(claimed) if isinstance(claimed, dict) else {}
-    errs: list[str] = []
-    if c.get("digest") != r["digest"]:
-        errs.append("digest mismatch")
-    if bool(c.get("ok")) != r["ok"]:
-        errs.append("ok mismatch")
-    return {"ok": not errs, "problems": errs, "recomputed": r}
+    """离线重算对账结论 (终审: 全集绑定单一真源)。"""
+    from .claim_binding import bind_claim
+    return bind_claim(claimed, audit_manifest(manifest, current))
 
 
 def seal_gate(gate: Any, *, path: str | None = None,
@@ -715,11 +703,36 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
         if not cv_audit["ok"]:
             gate.observe_bleed("seal_chain_verdict_gap",
                                detail=";".join(cv_audit["problems"])[:180])
+    # 终审: 封条**版本降级**重开 v95 制动器清零。version 字段本身来自
+    # 封条、可自证: 把 v3 失败态封条裁成 v2 (删 evidence_sink_failed /
+    # sink_failures / lost / head / chain_ok / chain_verdicts 并重算 digest)
+    # 后 verify_seal 全绿、legacy_no_sink_state=True, restore 静默把
+    # _evidence_sink_failed 清零, 三个 benign 全放行 —— 与 v3 正对照
+    # (制动器保持 fail-closed) 完全相反。
+    # 但封条自身的 bleed_events 是**独立真值**, 降级裁不掉: 上一会话
+    # 真发生过证据 sink 失败时, 失血窗口里留有 evidence_sink_failure
+    # 事件。落地层用这个真值区分"真正的 v1/v2 老封条"与"从 v3 裁下来的
+    # 降级封条": 后者不得静默清零, 必须如实喂失血并保持 fail-closed。
+    downgrade = False
+    if check.legacy_no_sink_state:
+        kinds = {str(e.get("kind", "")) for e in data["bleed_events"]
+                 if isinstance(e, dict)}
+        sink_kinds = ("evidence_sink_failure", "audit_write_failed",
+                      "evidence_chain_broken")
+        if any(k in sink_kinds for k in kinds):
+            downgrade = True
+            gate._evidence_sink_failed = True  # noqa: SLF001
+            gate.observe_bleed(
+                "seal_sink_state_downgrade",
+                detail="legacy seal carries sink-failure bleed but no "
+                       "sink state: possible v3->v2 downgrade")
     note = ("延续上次终态; 恢复仍需 v86 逐项真实证据"
             if audit is None else
             "姿态延续; 新账本如实标 rebuilt_empty, 不假装延续")
     if sink_restored:
         note += "; v95 证据 sink 失败状态已延续, 制动器保持 fail-closed"
+    elif downgrade:
+        note += "; 封条版本降级携带 sink 失败真值, 已喂失血并保持 fail-closed"
     elif check.legacy_no_sink_state:
         note += "; v1/v2 封条不含 sink 状态, 不假装延续"
     if check.legacy_no_chain_verdicts:
@@ -738,6 +751,7 @@ def restore_gate(data: Any, gate: Any) -> dict[str, Any]:
             "chain_verdict_audit": cv_audit,
             "legacy_no_chain_verdicts": check.legacy_no_chain_verdicts,
             "sink_state_restored": sink_restored,
+            "sink_state_downgrade": downgrade,
             "losses_materialized": (bool(materialized)
                                     if sink_restored else False),
             "note": note}
