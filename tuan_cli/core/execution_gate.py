@@ -147,6 +147,12 @@ class ExecutionGate:
         self._fidelity_last: dict[str, Any] = {}
         # v101: 每轮审批锚守卫结论 (只读摘要, 供离线复核)
         self._authority_guard_last: dict[str, Any] = {}
+        # 第二十四轮: 闸门自己知道自己本轮拒绝了哪个工具。v104 的
+        # decision 锚写进 dossier 才有离线真值, 但证据 sink 降级时
+        # _receipted_append 返回 False (v93 "漏写不假装已裁决"), 锚消失;
+        # 对账层因此无法区分"合法拦截"与"真绕行"。这份进程内登记**不依赖
+        # 写入成功**, 是"闸门拒绝过什么"的独立真源, 上限 32 条防增长。
+        self._deny_anchors: list[str] = []
         # v98: fail-closed 的合规出口 (不进 manifest/封条, 跨进程重签)
         from .sink_clearance import SinkClearance
         self.sink_clearance = SinkClearance(self)
@@ -309,6 +315,22 @@ class ExecutionGate:
         p = self.posture.observe(kind, detail=detail)
         self._receipted_append("posture_change", payload={"posture": p, "kind": kind})
         return p
+
+    def _safe_bleed(self, kind: str, *, detail: str = "") -> None:
+        """第二十四轮: 传感器自身的失血登记失败不得让 before_tool 逃逸。
+
+        ``before_tool`` 的契约是"任何异常 -> fail-closed 拒绝 + 登记失血",
+        但三个前置传感器 except 分支直接调 ``observe_bleed``; 当 posture
+        相关对象被损毁时 (第二十三轮形态), 探针异常触发的失血登记自己再抛
+        一次, 异常从 before_tool 逃出, ``_before_guarded`` 与它的决策锚
+        接线完全没跑 —— 只剩 ToolExecutor 的无根因兜底消息。这里如实记
+        ``_guard_healthy=False`` 并继续走完 fail-closed 链路, 不静默。
+        """
+        try:
+            self.observe_bleed(kind, detail=detail)
+        except Exception as exc:  # noqa: BLE001 - 传感器异常不阻断主链
+            self._guard_healthy = False
+            log.error("ExecutionGate: 失血登记异常, 降级但不逃逸: %s", exc)
 
     def _clearance_valid(self) -> bool:
         """v98: 自动探针读真实解除凭证 (getattr 避开构造期属性排序)。"""
@@ -632,28 +654,29 @@ class ExecutionGate:
             try:
                 self.check_clock()
             except Exception:  # noqa: BLE001 - 守卫异常不静默
-                self.observe_bleed("guard_unwired",
-                                   detail="clock_guard check failed")
+                self._safe_bleed("guard_unwired",
+                                 detail="clock_guard check failed")
             # 每次裁决前同步真实安全子系统读数: 失血即自动收紧执行边界。
             try:
                 self.ingest_runtime_signals(ctx)
             except Exception as exc:  # noqa: BLE001 - 桥接异常不静默, 记为 guard 失血
                 log.warning("ExecutionGate: 运行姿态桥接异常: %s", exc)
                 self._guard_healthy = False
-                self.observe_bleed("guard_unwired", detail="signal bridge: " + type(exc).__name__)
+                self._safe_bleed("guard_unwired",
+                                 detail="signal bridge: " + type(exc).__name__)
             decision = self._before_guarded(fn_name, fn_args, ctx)
             # v89: 每次裁决后做一次跨链纪元对账 (最后一道结构层传感器)
             try:
                 self.anchor_ledgers()
             except Exception as exc:  # noqa: BLE001 - 守卫异常不静默
                 log.warning("ExecutionGate: 跨链纪元对账异常: %s", exc)
-                self.observe_bleed("guard_unwired",
-                                   detail="ledger anchor: " + type(exc).__name__)
+                self._safe_bleed("guard_unwired",
+                                 detail="ledger anchor: " + type(exc).__name__)
             return decision
 
     def _before_guarded(self, fn_name: str, fn_args: Any, ctx: Any) -> GateDecision:
         try:
-            return self._before(fn_name, fn_args, ctx)
+            decision = self._before(fn_name, fn_args, ctx)
         except Exception as exc:  # noqa: BLE001 - 闸门异常一律拒绝
             log.error("ExecutionGate.before_tool(): 闸门异常, fail-closed: %s", exc)
             try:
@@ -661,11 +684,46 @@ class ExecutionGate:
                 self.observe_bleed("guard_unwired", detail=type(exc).__name__)
             except Exception:  # noqa: BLE001
                 pass
-            self._record("decision", fn_name, {
-                "allowed": False, "reason": "gate failure (fail-closed)",
-                "posture": self.posture.posture, "renewal_required": False})
-            return GateDecision(False, "执行闸门异常, fail-closed 拒绝",
-                                self.posture.posture)
+            # 第二十四轮: 旧兜底自己读 self.posture.posture, 而异常恰恰可能
+            # 来自 posture 相关对象缺失 (第二十三轮形态) —— 兜底再抛一次,
+            # _before_guarded 连 decision 锚都写不出, ToolExecutor 只能给
+            # 一条 "[执行闸门异常] ...: AttributeError" 的无根因消息。
+            # 兜底必须自身异常安全, 并用只读 chain_health 补上根因诊断。
+            posture = str(getattr(getattr(self, "posture", None),
+                                  "posture", ""))
+            bad: list[str] = []
+            try:
+                from .session_seal import chain_health
+                bad = list(chain_health(self).get("bad") or [])
+            except Exception:  # noqa: BLE001 - 探测失败不伪造健康
+                bad = ["chain_health probe failed"]
+            hint = ""
+            if bad:
+                hint = " [守卫=gate_exception 链=%s; 修复后重试]" % (
+                    ",".join(bad)[:100])
+            reason = "执行闸门异常, fail-closed 拒绝" + hint
+            try:
+                self._record("decision", fn_name, {
+                    "allowed": False, "reason": reason,
+                    "posture": posture, "renewal_required": False,
+                    "guard": "execution_gate_exception",
+                    "rules": [], "chains": bad,
+                    "exception": type(exc).__name__})
+            except Exception as log_exc:  # noqa: BLE001 - 锚写不进也不静默
+                log.error("ExecutionGate: fail-closed 决策锚写入异常: %s",
+                          log_exc)
+            self._deny_anchors.append(str(fn_name))
+            del self._deny_anchors[:-32]
+            return GateDecision(False, reason, posture)
+
+        # 第二十四轮: 所有 deny 都在这个唯一出口登记进程内锚, 不依赖
+        # dossier 是否写成功。v104 只给 AG06 gap 分支补了 decision 锚,
+        # 而 _before 的 v93/v94/v97 三个早期 fail-closed 分支直接 return
+        # GateDecision, 同样没有锚 —— 合法拦截又被对账判成绕行。
+        if not decision.allowed:
+            self._deny_anchors.append(str(fn_name))
+            del self._deny_anchors[:-32]
+        return decision
 
     def _record(self, kind: str, tool: str, payload: dict[str, Any]) -> bool:
         # v93: 只有真实写入成功才登记 decision 序号; 漏写不假装已裁决
@@ -805,6 +863,14 @@ class ExecutionGate:
                 hint = " [守卫=%s%s; 按具体规则修复后重试]" % (
                     ",".join(rules) or "-",
                     (" 链=" + ",".join(bad)) if bad else "")
+            # 第二十四轮: 第二十轮的探测失败形态里 assess 返回
+            # checks={} / chain_health_bad=[] / probe_failed=True,
+            # 旧 hint 为空 -> reason 只剩通用前缀, 运维被指向"查审批凭证"
+            # 而真实根因是只读传感器异常。如实把 problems 拼进诊断。
+            if not hint and ag.get("probe_failed"):
+                probs = [str(p) for p in (ag.get("problems") or [])][:3]
+                hint = " [只读探测失败:%s; 修复守卫探测后重试]" % (
+                    ";".join(probs)[:120] or "unknown")
             reason = ("恢复审批锚失效, fail-closed 拒绝" + hint)
             self._record("decision", fn_name, {
                 "allowed": False, "reason": reason,
@@ -1056,13 +1122,63 @@ class ExecutionGate:
             internal_dispatches=self._dispatches, external=external)
         out["external"] = bool(external)
         out["ok"] = bool(r.ok and out["verify"]["ok"])
+        # 第二十四轮: v104 在 AG06 gap 分支补的 decision 锚, 在**证据 sink
+        # 降级**时写不进去 (_receipted_append 返回 False, v93 "漏写不假装
+        # 已裁决")。此时 dossier 里没有 allowed=False 的 decision, 一次
+        # 合法拦截被 reconcile 判成 ungranted_dispatch / state=gap —— 凭空
+        # 多一次假阳失血与"绕过闸门"的错误根因, 正是 v104 声明修掉的问题
+        # 在降级路径复现 (实测 decision sink down / meta ledger down 两形态)。
+        # 但有独立真值能区分它与真的绕行: write_receipts 的 lost 凭证 /
+        # _evidence_sink_failed 标志证明"这段窗口的决策锚不完整"。据此如实
+        # 标 inconclusive, 不断言绕过, 也**不静默放行**: 仍判红、仍喂失血,
+        # 只是失血根因写明"证据锚不完整, 不可判定"而非 "绕行"。
+        # 注意 out["ungranted_dispatch"] 保持原值: verify_reconciliation
+        # 要求随包结论与重算严格一致, 伪造清空会破坏离线复核。
+        anchor_incomplete = False
+        try:
+            wr = getattr(self, "write_receipts", None)
+            lost = int((wr.verify().get("lost", 0))
+                       if wr is not None else 0)
+            sink_events = sum(
+                1 for e in getattr(getattr(self, "posture", None),
+                                   "events", lambda: [])()
+                if getattr(e, "kind", "") in (
+                    "evidence_sink_failure", "guard_unwired"))
+            # 只把"证据不完整能解释的"调用标 inconclusive:
+            # ① 有降级真值 (lost 凭证 / 进程内 fail-closed 标志)
+            # ② 数量不超过 lost 凭证 + 失血事件 + 1 (meta-ledger 形态)
+            # ③ 没有其它对账异常 (after_unobserved / order / duplicate)
+            # 否则一次历史 sink 故障会永久把**真绕行**洗成 inconclusive,
+            # 反而削弱第十九轮的绕行检测 —— 判据必须绑独立真值, 不能凭
+            # 一个永不复位的进程内标志无条件洗白。
+            explainable = max(lost, sink_events) + 1
+            anchor_incomplete = bool(
+                (getattr(self, "_evidence_sink_failed", False) or lost > 0)
+                and len(r.ungranted_dispatch) <= explainable
+                and not (r.after_unobserved or r.order_breaks
+                         or r.duplicate_dispatch)
+                # 闸门内存真值: 这些调用必须是它本轮**亲自拒绝过**的,
+                # 否则 sink 降级历史会把一次真绕行洗成 inconclusive。
+                and set(r.ungranted_dispatch).issubset(
+                    set(self._deny_anchors)))
+        except Exception:  # noqa: BLE001 - 探测失败不伪造健康
+            anchor_incomplete = False
+        if anchor_incomplete and r.ungranted_dispatch:
+            out["evidence_anchor_incomplete"] = True
+            out["inconclusive_dispatch"] = list(r.ungranted_dispatch)
+            out["state"] = "inconclusive"
+            out["root_cause"] = ("evidence anchor incomplete: "
+                                 "cannot assert dispatch bypass")
         if not out["ok"]:
+            tag = (" [evidence-anchor incomplete: inconclusive, not bypass]"
+                   if out.get("evidence_anchor_incomplete") else "")
             self.observe_bleed("grant_dispatch_gap",
                                detail=("ungranted=%s order=%s dup=%s after=%s"
                                        % (",".join(r.ungranted_dispatch),
                                           ",".join(r.order_breaks),
                                           ",".join(r.duplicate_dispatch),
-                                          ",".join(r.after_unobserved)))[:180])
+                                          ",".join(r.after_unobserved)))[:140]
+                                      + tag)
             self._receipted_append("decision", tool="reconcile_dispatches",
                                 payload={"allowed": False,
                                          "reason": "grant-dispatch gap",
