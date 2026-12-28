@@ -1501,6 +1501,80 @@ def probe_posture() -> dict[str, Any]:
                 session_id="s-R103", workspace="",
                 diagnostic=False)).allowed)
 
+    # v104: 拒绝路径的决策锚与根因诊断 (真跑 ToolExecutor)
+    from tuan_cli.core.tool_executor import ToolExecutor as _TE104  # noqa: E402
+    from tuan_cli.core import grant_dispatch as _gd104  # noqa: E402
+
+    class _R104:
+        def __init__(self): self.calls = []
+        def dispatch(self, name, args, ctx): self.calls.append(name); return "OK"
+
+    def _b104(tag):
+        reg = _R104(); msgs = []; ext = []
+        def sess(kind, *a, **kw):
+            if kind == "tool_call": ext.append(str(kw.get("name", "")))
+        ex = _TE104(registry=reg, messages=msgs, session_append=sess)
+        c = _t99.SimpleNamespace(session_id=tag, workspace="",
+                                 diagnostic=False)
+        return reg, msgs, ex, c, ext
+
+    def _run104(ex, c, name):
+        ex.execute_batch([{"id": "t1", "function": {
+            "name": name, "arguments": "{}"}}], c)
+
+    _r0, _m0, _e0, _c0, _x0 = _b104("s-S104")
+    _run104(_e0, _c0, "read_file")
+    _g0 = _e0._execution_gate  # noqa: SLF001
+    _rc0 = _g0.reconcile_dispatches(_x0, external=True)
+    v104_clean = (_rc0["ok"] and bool(_rc0["verify"]["ok"])
+                  and not _gd104.denied_decisions(_g0.dossier.records())
+                  and _g0.before_tool(
+                      "read_file", "{}", _t99.SimpleNamespace(
+                          session_id="s-S104", workspace="",
+                          diagnostic=False)).allowed)
+
+    _r1, _m1, _e1, _c1, _x1 = _b104("s-T104")
+    _g1 = _e1._execution_gate_obj(_c1)
+    _g1.clock_guard.chain.append({"bogus": True})
+    _run104(_e1, _c1, "read_file")
+    _dn1 = _gd104.denied_decisions(_g1.dossier.records())
+    _rc1 = _g1.reconcile_dispatches(_x1, external=True)
+    _texts = [str(m.get("content", "")) for m in _m1]
+    v104_anchor = (
+        _r1.calls == [] and _x1 == ["read_file"]
+        and len(_dn1) == 1 and _dn1[0][1] == "read_file"
+        and any("AG06" in x and "clock" in x for x in _texts)
+        and bool(_rc1["ok"]) and _rc1["state"] == "consistent"
+        and not _rc1["ungranted_dispatch"]
+        and bool(_rc1["verify"]["ok"])
+        and any(e.kind == "recovery_authority_gap"
+                for e in _g1.posture.events())
+        and not any(e.kind == "grant_dispatch_gap"
+                    for e in _g1.posture.events())
+        and '"guard": "authority_guard"' in (
+            ROOT / "tuan_cli" / "core" / "execution_gate.py"
+        ).read_text(encoding="utf-8"))
+
+    _r2, _m2, _e2, _c2, _x2 = _b104("s-U104")
+    _g2 = _e2._execution_gate_obj(_c2)
+    _g2.clock_guard.chain.append({"bogus": True})
+    _rec = _g2._record  # noqa: SLF001
+    _g2._record = lambda *a, **kw: False  # noqa: SLF001
+    _run104(_e2, _c2, "read_file")
+    _dn2 = _gd104.denied_decisions(_g2.dossier.records())
+    _rc2 = _g2.reconcile_dispatches(_x2, external=True)
+    _g2._record = _rec  # noqa: SLF001
+    _bad = dict(_rc1); _bad["digest"] = "0" * 16
+    v104_variants = (
+        not _dn2 and not _rc2["ok"]
+        and list(_rc2["ungranted_dispatch"]) == ["read_file"]
+        and bool(_gd104.verify_reconciliation(
+            _g1.dossier.records(), _x1, _rc1, external=True)["ok"])
+        and not _gd104.verify_reconciliation(
+            _g1.dossier.records(), _x1, _bad, external=True)["ok"]
+        and not _g0.reconcile_dispatches(
+            _x0 + ["curl"], external=True)["ok"])
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -1568,6 +1642,9 @@ def probe_posture() -> dict[str, Any]:
         "v103_chain_health_same_source": v103_same_source,
         "v103_unwatched_chain_brakes": v103_unwatched_red,
         "v103_three_layer_same_source": v103_three_layer,
+        "v104_clean_and_anchor": v104_clean and v104_anchor,
+        "v104_deny_anchor_wiring": v104_anchor,
+        "v104_record_and_claim_variants_red": v104_variants,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

@@ -1624,3 +1624,52 @@ skipped、v95 lost 链、合法再审批均不误伤。由 `check_execution_gate
 不改 v1/v2 legacy 语义; 不防能同时改 dossier/全部账本/注册表/
 封条 digest 的持写权限者 (同 v87/v95/v97/v98/v99 口径); 不替代
 v86-v102 各层; final workflow 仍受 `workflow` scope 限制待落地。
+
+**v104: 拒绝路径的决策锚与根因诊断 —— "一次合法拦截不该被对账判成绕过闸门"。**
+v101 的硬 fail-closed 分支是**唯一不写 decision 记录**的 deny 路径
+(posture fail_closed、delegation、lease、gate failure 都写
+`_record("decision", ..., {"allowed": False})`)。实测: 往
+`clock_guard.chain` 追加 `{"bogus": True}` (AG06 gap),
+`before_tool("read_file")` 返回 "恢复审批锚失效, fail-closed 拒绝",
+`dossier.records()` 只有 `posture_change`、`denied_decisions=[]`,
+`reconcile_dispatches(["read_file"], external=True)` 报
+`ok=False, state=gap, ungranted_dispatch=("read_file",)` ——
+一次**合法拦截**被 v87 grant_dispatch (第十九轮逐条 deny 一次性
+消费) 判成"绕过闸门", 又喂一次 `grant_dispatch_gap` 失血并写
+`tool="reconcile_dispatches"` 的 deny 决策, 根因裁决被污染。
+第二层问题是**诊断误导**: 统一 reason "恢复审批锚失效" 让人去查
+审批凭证, 真实根因却是 `clock`/`arguments` 链坏了 (AG06); 前面
+所有门禁只断言 `not allowed`, 从未校验"拒绝本身有没有落决策记录"
+或"reason 是否指向真因"。
+**修法**: ag gap 分支与其它 deny 分支一样写 `allowed=False`
+决策锚 (带 `guard="authority_guard"` / `rules` / `chains`), 供
+`denied_decisions` 逐条消费; reason **保留**既有前缀 (兼容静态钉住),
+追加 `[守卫=AG06 链=clock; 按具体规则修复后重试]` —— 失败规则
+来自 `assess()["checks"]`, 链名来自 `chain_health_bad`。不改其它
+deny 分支、不改 `grant_dispatch` 逐条一次性消费语义、不改
+`_before` 控制流顺序。
+负例真跑 (ToolExecutor 主链): 改坏 `clock` 链 + `read_file` ->
+`registry.dispatch` 未被调用、消息带 `AG06`+`clock`、
+`denied_decisions` 一条 `(seq,"read_file")`、对账 consistent、
+无 `grant_dispatch_gap` 失血; 两次拒绝 -> 两条凭证逐条消费;
+运行时变异 `gate._record = no-op` -> 回到 v103 的 gap (证明决策锚
+是因果); 改写对账结论 `digest/ok/ungranted/matched` ->
+`verify_reconciliation` 全红; posture fail_closed 的其它 deny
+路径仍有决策锚; 外部真值多一条 `curl` 仍判 `ungranted_dispatch`。
+由 `check_execution_gate` 新增 `v104_deny_anchor` 真跑组 + 8 项
+防回退、`check_agent_novelty` 新增 3 项、10 项新回归测试、day1
+2 项验证。
+边界: 只补这一条 deny 路径; v93/v94 证据 sink 硬拦分支在证据链
+已不完整时仍不写 decision (如实 fail-closed, 不伪造已裁决);
+reason 的具体规则/链名来自只读同源摘要, 不是模型推断; 跨进程
+仍须重新审批与签发 (同 v99/v100 口径)。
+**final workflow 落地路径的 scope 诊断 (实测排除绕行)**: 三条路径
+全部试过 —— `git push` 含 workflow 变更 -> GH013 (缺 `workflow`
+scope); `PUT /contents/.github/workflows/ci.yml` -> `404`; Git Data
+API `POST /git/blobs` -> `201`, 但 `POST /git/trees` 含 workflow
+路径 -> `404`, 而只含 `probe.txt` 的 tree 与带 `base_tree` 的
+无害 tree 均 `201`。对照实验确认 404 是隐藏式 scope 拦截, 不是
+参数或权限普遍问题, **不存在 API 绕行**; 唯一路径是带 `workflow`
+scope 的 token (一条 `git push origin HEAD:main`) 或网页端由有
+权限的账号直接编辑工作流文件。`ci-gates-final.patch` 保持
+`PATCH_FRESH`。

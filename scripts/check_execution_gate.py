@@ -195,6 +195,17 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/authority_guard.py"),
         "v103_weight": "recovery_authority_gap" in _read(
             "tuan_cli/core/posture_budget.py"),
+        "v104_module": '"guard": "authority_guard"' in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v104_tests": (ROOT / "tests/test_core_v104_deny_anchor.py").is_file(),
+        "v104_docs": "拒绝路径的决策锚" in _read(
+            "docs/execution-gate.md"),
+        "v104_changelog": "v104" in _read("CHANGELOG.md"),
+        "v104_day1": "拒绝路径" in _read("scripts/day1_verify.py"),
+        "v104_reason": "按具体规则修复后重试" in _read(
+            "tuan_cli/core/execution_gate.py"),
+        "v104_novelty": "v104_deny_anchor" in _read(
+            "scripts/check_agent_novelty.py"),
         "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
@@ -3331,6 +3342,172 @@ def probe_v103_chain_health() -> dict[str, Any]:
                        lost_ok))}
 
 
+def probe_v104_deny_anchor() -> dict[str, Any]:
+    """v104: 拒绝路径的决策锚与根因诊断; 真跑 ToolExecutor + A/B 变异。
+
+    v101 引入的硬 fail-closed 分支是**唯一不写 decision 记录**的
+    deny 路径 (实测复现)::
+
+        g.clock_guard.chain.append({"bogus": True})   # AG06 gap
+        g.before_tool("read_file", ...)  # -> "恢复审批锚失效, fail-closed 拒绝"
+        g.dossier.records()               # 只有 posture_change, denied_decisions=[]
+        g.reconcile_dispatches(["read_file"], external=True)
+        # -> ok=False, state=gap, ungranted_dispatch=("read_file",)
+
+    一次**合法拦截**被 v87 grant_dispatch (第十九轮逐条 deny 排除)
+    判成"绕过闸门", 凭空多一次假阳失血与错误根因。且统一 reason
+    "恢复审批锚失效"会让人去查审批凭证, 真实根因却是 clock 链坏了。
+
+    修法: 该分支与其它 deny 分支一样写 allowed=False 决策锚; reason
+    保留既有前缀, 追加失败规则与具体链名。不改其它 deny 分支。
+    """
+    from tuan_cli.core import authority_guard as ag
+    from tuan_cli.core import grant_dispatch as gd
+    from tuan_cli.core.execution_gate import ExecutionGate
+    from tuan_cli.core.tool_executor import ToolExecutor
+
+    class _Reg:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def dispatch(self, name: str, args: Any, ctx: Any) -> str:
+            self.calls.append(name)
+            return "OK"
+
+    def build(tag: str):
+        reg = _Reg()
+        msgs: list[dict[str, Any]] = []
+        external: list[str] = []
+
+        def sess(kind: str, *a: Any, **kw: Any) -> None:
+            if kind == "tool_call":
+                external.append(str(kw.get("name", "")))
+
+        ex = ToolExecutor(registry=reg, messages=msgs, session_append=sess)
+        ctx = types.SimpleNamespace(session_id=tag, workspace="",
+                                    diagnostic=False)
+        return reg, ex, ctx, external
+
+    def run(ex: Any, ctx: Any, name: str) -> None:
+        ex.execute_batch([{"id": "t1", "function": {
+            "name": name, "arguments": "{}"}}], ctx)
+
+    wired = ("v104" in _read("tuan_cli/core/execution_gate.py")
+             and '"guard": "authority_guard"' in _read(
+                 "tuan_cli/core/execution_gate.py")
+             and 'chain_health_bad' in _read(
+                 "tuan_cli/core/execution_gate.py"))
+
+    # A: 健康主链 (放行, 外部真值 vs 内部回执 一致)
+    reg0, ex0, ctx0, ext0 = build("s-A104")
+    run(ex0, ctx0, "read_file")
+    run(ex0, ctx0, "git_status")
+    g0 = ex0._execution_gate  # noqa: SLF001 - 门禁读主链闸门做真值核对
+    r0 = g0.reconcile_dispatches(ext0, external=True)
+    clean_ok = (len(reg0.calls) == 2 and len(ext0) == 2
+                and not gd.denied_decisions(g0.dossier.records())
+                and bool(r0["ok"]) and r0["state"] == "consistent"
+                and bool(r0["verify"]["ok"]) and r0["matched"] == 2)
+
+    # B 核心: 主链 AG06 gap 的拒绝必须留下可逐条消费的决策锚
+    reg1, ex1, ctx1, ext1 = build("s-B104")
+    g1 = ex1._execution_gate_obj(ctx1)
+    g1.clock_guard.chain.append({"bogus": True})
+    a1 = ag.assess(g1)
+    run(ex1, ctx1, "read_file")
+    recs1 = g1.dossier.records()
+    denies1 = gd.denied_decisions(recs1)
+    # 主链拒绝消息里应带具体根因
+    texts = [str(m.get("content", "")) for m in ex1.messages]
+    reason_diag = any("AG06" in x and "clock" in x for x in texts)
+    r1 = g1.reconcile_dispatches(ext1, external=True)
+    anchor_ok = (
+        len(reg1.calls) == 0 and ext1 == ["read_file"]
+        and bool(a1["gap"]) and not a1["checks"]["AG06"]
+        and reason_diag
+        and len(denies1) == 1 and denies1[0][1] == "read_file"
+        and bool(r1["ok"]) and r1["state"] == "consistent"
+        and not r1["ungranted_dispatch"]
+        and bool(r1["verify"]["ok"])
+        and any(e.kind == "recovery_authority_gap"
+                for e in g1.posture.events())
+        and not any(e.kind == "grant_dispatch_gap"
+                    for e in g1.posture.events()))
+
+    # 逐条一次性消费: 两次拒绝 -> 两条凭证, 不能一条解释无限次
+    reg2, ex2, ctx2, ext2 = build("s-C104")
+    g2 = ex2._execution_gate_obj(ctx2)
+    g2.arguments.chain.append({"bogus": True})
+    run(ex2, ctx2, "read_file")
+    run(ex2, ctx2, "git_status")
+    denies2 = gd.denied_decisions(g2.dossier.records())
+    r2 = g2.reconcile_dispatches(ext2, external=True)
+    oneshot = (len(denies2) == 2
+               and [x[1] for x in denies2] == ["read_file", "git_status"]
+               and bool(r2["ok"]) and r2["state"] == "consistent"
+               # 两条 deny 各解释一次调用, 对账的 dispatches 应为空
+               and list(r2["dispatches"]) == []
+               and not r2["ungranted_dispatch"])
+
+    # 负例 1: 运行时变异 —— 把 gate._record 换成 no-op 即回到 v103 的
+    # "合法拦截被判成绕过闸门", 证明决策锚是因果而非装饰。
+    reg3, ex3, ctx3, ext3 = build("s-D104")
+    g3 = ex3._execution_gate_obj(ctx3)
+    g3.clock_guard.chain.append({"bogus": True})
+    record = g3._record  # noqa: SLF001
+    g3._record = lambda *a, **kw: False  # noqa: SLF001
+    run(ex3, ctx3, "read_file")
+    # 先取"拒绝时"的凭证: reconcile 自身发现 gap 会写一条
+    # tool="reconcile_dispatches" 的 deny 决策, 之后查会混入该记录。
+    denies3 = gd.denied_decisions(g3.dossier.records())
+    r3 = g3.reconcile_dispatches(ext3, external=True)
+    g3._record = record  # noqa: SLF001
+    variant_red = (
+        len(reg3.calls) == 0 and not denies3
+        and not r3["ok"] and r3["state"] == "gap"
+        and list(r3["ungranted_dispatch"]) == ["read_file"])
+
+    # 负例 2: 随包对账结论被改写 (digest / ok / ungranted / matched)
+    good_claim = gd.verify_reconciliation(
+        g1.dossier.records(), ext1, r1, external=True)
+    bad_claims = []
+    for key, val in (("digest", "0" * 16), ("ok", False),
+                     ("ungranted_dispatch", ["probe"]),
+                     ("matched", 99)):
+        q = dict(r1); q[key] = val
+        bad_claims.append(gd.verify_reconciliation(
+            g1.dossier.records(), ext1, q, external=True)["ok"])
+    claim_red = bool(good_claim["ok"])
+    claim_red2 = not any(bad_claims)
+
+    # 负例 3: 其它 deny 分支不受影响 (posture fail_closed 也有决策锚)
+    g4 = ExecutionGate("s-E104", workspace="")
+    for k in ("audit_write_failed", "isolation_degraded",
+              "guard_unwired", "clock_skew"):
+        g4.observe_bleed(k, detail="probe")
+    d4 = g4.before_tool("probe", "{}", types.SimpleNamespace(
+        session_id="s-E104", workspace="", diagnostic=False))
+    others_ok = (not d4.allowed
+                 and len(gd.denied_decisions(g4.dossier.records())) >= 1
+                 and bool(ag.assess(g4)["checks"]["AG06"]))
+
+    # 负例 4: 真实绕过仍被抓 (不因补了 deny 锚而放松)
+    r5 = g0.reconcile_dispatches(ext0 + ["curl"], external=True)
+    rogue_red = (not r5["ok"] and r5["state"] == "gap"
+                 and "curl" in r5["ungranted_dispatch"])
+
+    return {"main_chain_wired": wired and clean_ok,
+            "deny_decision_anchor": anchor_ok,
+            "oneshot_consumption": oneshot,
+            "record_variant_red": variant_red,
+            "claim_tamper_red": claim_red and claim_red2,
+            "other_deny_paths_ok": others_ok,
+            "real_rogue_still_red": rogue_red,
+            "ok": all((wired, clean_ok, anchor_ok, oneshot,
+                       variant_red, claim_red, claim_red2,
+                       others_ok, rogue_red))}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="执行决策闸门门禁")
     ap.add_argument("--json", action="store_true")
@@ -3354,7 +3531,8 @@ def main(argv: list[str] | None = None) -> int:
          "v100_recovery_authority": probe_v100_recovery_authority(),
          "v101_authority_guard": probe_v101_authority_guard(),
          "v102_chain_verdicts": probe_v102_chain_verdicts(),
-         "v103_chain_health": probe_v103_chain_health()}
+         "v103_chain_health": probe_v103_chain_health(),
+         "v104_deny_anchor": probe_v104_deny_anchor()}
     missing = [k for k, v in r.items() if not v.get("ok")]
     r["ok"] = not missing
     r["missing"] = missing

@@ -787,9 +787,31 @@ class ExecutionGate:
         if ag["gap"]:
             self.observe_bleed("recovery_authority_gap",
                                detail=";".join(ag["problems"])[:180])
-            return GateDecision(False,
-                                "恢复审批锚失效, fail-closed 拒绝",
-                                self.posture.posture)
+            # v104: 与其它 deny 分支一样留下**决策锚**。此前本分支直接
+            # return GateDecision, dossier 里只有 posture_change 没有
+            # allowed=False 的 decision —— 一次合法拦截被 v87
+            # grant_dispatch (第十九轮逐条 deny 排除) 对账判成
+            # ungranted_dispatch / state=gap, 凭空多一次假阳失血与
+            # "绕过闸门"的错误根因。实测: clock 链坏 -> 本分支拒绝 ->
+            # denied_decisions=[] 且 reconcile 报 ungranted_dispatch。
+            bad = list(ag.get("chain_health_bad") or [])
+            rules = sorted(k for k, v in (ag.get("checks") or {}).items()
+                           if not v)
+            # v104: 统一 reason 会让人去查审批凭证, 而真实根因可能是
+            # AG06 的 clock/arguments 链坏了。保留既有前缀子串以兼容
+            # 静态钉住, 追加可复核的具体规则与链名作为下一步。
+            hint = ""
+            if rules or bad:
+                hint = " [守卫=%s%s; 按具体规则修复后重试]" % (
+                    ",".join(rules) or "-",
+                    (" 链=" + ",".join(bad)) if bad else "")
+            reason = ("恢复审批锚失效, fail-closed 拒绝" + hint)
+            self._record("decision", fn_name, {
+                "allowed": False, "reason": reason,
+                "posture": self.posture.posture,
+                "guard": "authority_guard",
+                "rules": rules, "chains": bad})
+            return GateDecision(False, reason, self.posture.posture)
         diag = bool(getattr(ctx, "diagnostic", False))
         benign = bool(getattr(ctx, "benign", False))
         pv = self.posture.gate(is_benign=benign or self._is_benign(fn_name),

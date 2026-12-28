@@ -698,6 +698,19 @@ def g_execgate():
               and bool(v103.get("claim_tamper_red"))
               and bool(v103.get("health_claim_cannot_wash")),
               "probes green")
+        v104 = d.get("v104_deny_anchor", {})
+        check("execgate", "拒绝路径的决策锚与根因诊断 (ToolExecutor 真跑)",
+              bool(v104.get("main_chain_wired"))
+              and bool(v104.get("deny_decision_anchor"))
+              and bool(v104.get("oneshot_consumption"))
+              and bool(v104.get("other_deny_paths_ok")),
+              ", ".join(x for x, ok in v104.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "拒绝路径负例 (记录变异/结论篡改/真实绕行)",
+              bool(v104.get("record_variant_red"))
+              and bool(v104.get("claim_tamper_red"))
+              and bool(v104.get("real_rogue_still_red")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

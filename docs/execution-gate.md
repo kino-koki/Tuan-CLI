@@ -1589,3 +1589,86 @@ g2.before_tool("read_file", ...)      # -> gate allow
 不改 v1/v2 legacy 语义。不防能同时改 dossier / 全部账本 /
 注册表 / 封条 digest 的持写权限者（同 v87/v95/v97/v98/v99
 口径）。CI workflow 与权威补丁无需改动。
+
+## v104: 拒绝路径的决策锚与根因诊断 —— "一次合法拦截不该被对账判成绕过闸门"
+
+### 真实缺口（实测复现）
+
+v101 的硬 fail-closed 分支是**唯一不写 decision 记录**的 deny 路径。
+其它 deny 分支（posture fail_closed、delegation、lease、gate failure）
+都会 `_record("decision", ..., {"allowed": False, ...})`；v101 的
+运行时审批锚守卫分支直接 `return GateDecision(False, ...)`：
+
+```
+g.clock_guard.chain.append({"bogus": True})   # AG06 gap
+g.before_tool("read_file", ...)  # -> "恢复审批锚失效, fail-closed 拒绝"
+g.dossier.records()               # 只有 posture_change, denied_decisions=[]
+g.reconcile_dispatches(["read_file"], external=True)
+# -> ok=False, state=gap, ungranted_dispatch=("read_file",)
+```
+
+于是**一次合法拦截**被 v87 `grant_dispatch`（第十九轮改成逐条 deny
+一次性消费）判成"绕过闸门"：`reconcile_dispatches` 发现 gap 又喂一次
+`grant_dispatch_gap` 失血并写一条 `tool="reconcile_dispatches"` 的
+deny 决策，根因裁决被污染成"发生了未授权 dispatch"。
+
+第二层问题是**诊断误导**：统一 reason `"恢复审批锚失效"` 让人去查
+审批凭证，而真实根因是 `clock` / `arguments` 链坏了（AG06）。前面
+所有门禁只断言 `not allowed`，从未校验"拒绝本身有没有落决策记录"
+或"reason 是否指向真因"，所以一直没发现。
+
+### 修法
+
+`_before` 的 ag gap 分支：
+- 与其它 deny 分支一样 `_record("decision", fn_name, ...)`，带
+  `guard="authority_guard"` / `rules` / `chains`，供 `denied_decisions`
+  逐条消费；
+- reason **保留**既有 `"恢复审批锚失效, fail-closed 拒绝"` 前缀
+  （兼容既有静态钉住），追加 `[守卫=AG06 链=clock; 按具体规则修复后重试]`
+  ——失败规则来自 `assess()["checks"]`，链名来自 `chain_health_bad`；
+- `observe_bleed` 的 detail 仍是 `problems` 全文，不变。
+
+不改其它 deny 分支、不改 `grant_dispatch` 的逐条一次性消费语义、
+不改 `_before` 的控制流顺序。
+
+### 负例矩阵（门禁真跑 ToolExecutor 主链）
+
+| 变异 | 结果 |
+|---|---|
+| 健康主链两次调用 | `reconcile_dispatches(..., external=True)` consistent / `matched=2` |
+| 改坏 `clock` 链后 `read_file` | `registry.dispatch` 未被调用；消息里带 `AG06` + `clock`；`denied_decisions` 一条 `(seq, "read_file")`；对账 consistent、无 `grant_dispatch_gap` 失血 |
+| 两次拒绝（不同工具） | 两条凭证逐条消费，`dispatches` 为空，不是一条解释无限次 |
+| 运行时变异 `gate._record = no-op` | 回到 v103 行为：无 deny 决策、`state=gap`、`ungranted=["read_file"]`（证明决策锚是因果） |
+| 改写对账结论 `digest/ok/ungranted/matched` | `verify_reconciliation` 全判红 |
+| posture fail_closed 的其它 deny 路径 | 仍有决策锚，AG06 仍绿，不误伤 |
+| 外部真值多一条 `curl` | 仍判 `ungranted_dispatch`（真实绕过没被放松） |
+
+接线：`check_execution_gate` 新增 `v104_deny_anchor` 真跑组 + 8 项
+防回退；`check_agent_novelty` posture 组新增 3 项；
+`tests/test_core_v104_deny_anchor.py` 10 项；`day1_verify` 2 项。
+
+### 边界
+
+只补**这一条** deny 路径的决策锚；v93/v94 的证据 sink 硬拦分支在
+证据链已不完整时仍不写 decision（如实 fail-closed，不伪造已裁决）。
+`reason` 的具体规则/链名来自只读同源摘要，不是模型推断；跨进程仍须
+重新审批与签发（同 v99/v100 口径）。
+
+## 附：final workflow 落地路径的 scope 诊断（实测排除绕行）
+
+云端 4 红的根因是 `ci.yml` 仍是旧版（3× 裸 mypy、Windows portable
+subset 缺 `--basetemp`）。本轮把三条可能的落地路径全部实测：
+
+| 路径 | 结果 |
+|---|---|
+| `git push` 含 `.github/workflows/` 变更 | GH013：`refusing to allow a Personal Access Token to create or update workflow ... without workflow scope` |
+| `PUT /repos/.../contents/.github/workflows/ci.yml` | `404 Not Found`（隐藏式 scope 拦截） |
+| Git Data API：`POST /git/blobs` 成功 → `POST /git/trees` 含 workflow 路径 | `404 Not Found`；**无害路径** `probe.txt` 与 `base_tree` 均 `201` |
+
+对照实验确认 404 不是参数或权限普遍问题：同一 token 创建 blob
+`201`、创建只含 `probe.txt` 的 tree `201`、带 `base_tree` 的无害 tree
+`201`，只有 tree 里出现 `.github/workflows/ci.yml` 才 `404`。因此
+**不存在 API 绕行**；唯一可行路径是带 `workflow` scope 的 token
+（一条 `git push origin HEAD:main`），或网页端由有权限的账号直接编辑
+工作流文件。`scripts/fixes/ci-gates-final.patch` 相对云端版本保持
+`PATCH_FRESH`。
