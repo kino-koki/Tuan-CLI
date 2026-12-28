@@ -92,7 +92,7 @@ def _with_clearance(g: ExecutionGate) -> ExecutionGate:
 
 class T01_Wiring(unittest.TestCase):
     def test_rules_and_weight(self):
-        self.assertEqual(len(ag.report()["rules"]), 5)
+        self.assertEqual(len(ag.report()["rules"]), 6)
         self.assertIn("seal_chain_verdict_gap", BLEED_WEIGHTS)
 
     def test_healthy_seal_verdicts(self):

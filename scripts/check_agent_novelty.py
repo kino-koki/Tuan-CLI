@@ -1308,7 +1308,7 @@ def probe_posture() -> dict[str, Any]:
     _gh101 = _healthy101("s-H101")
     _ah101 = _ag101.assess(_gh101)
     v101_wiring = (
-        len(_ag101.report()["rules"]) == 5
+        len(_ag101.report()["rules"]) == 6
         and "recovery_authority_gap" in _BW101
         and set(_ag101.REQUIRED_LEDGERS) <= set(_gh101.ledgers.names)
         and bool(_ah101["ok"]) and not _ah101["gap"]
@@ -1363,7 +1363,7 @@ def probe_posture() -> dict[str, Any]:
     _r102 = _gd102.restore_from_seal(_s102)
     _a102 = _ag101.assess(_g102)
     v102_verdicts = (
-        len(_ag101.report()["rules"]) == 5
+        len(_ag101.report()["rules"]) == 6
         and "seal_chain_verdict_gap" in _BW101
         and bool(_c102.ok) and _c102.chain_verdicts == 10
         and not _c102.legacy_no_chain_verdicts
@@ -1437,6 +1437,70 @@ def probe_posture() -> dict[str, Any]:
         and not _vvc102(_bad102, _s102["chain_verdicts"], _g102)["ok"]
         and not _vs102(_q102).ok)
 
+    # v103: 声明全集与运行时守卫同源 (AG06)
+    from tuan_cli.core.session_seal import (  # noqa: E402
+        _CHAIN_VERIFY as _CV103, chain_health as _ch103,
+        verdicts_from_gate as _vdg103, seal_gate as _sg103,
+        verify_seal as _vs103,
+        audit_chain_verdicts as _acv103)
+
+    _g103 = _EG100("s-P103", workspace="")
+    _g103.observe_bleed("guard_unwired", detail="probe")
+    _h103 = _ch103(_g103)
+    _v103 = _vdg103(_g103)
+    _s103 = _sg103(_g103, created_at=100.0)["seal"]
+    _a103 = _ag101.assess(_g103)
+    v103_same_source = (
+        len(_ag101.report()["rules"]) == 6
+        and _ag101.report()["rules"][-1]["id"] == "AG06"
+        and len(_CV103) == 10 and bool(_h103["ok"])
+        and _h103["count"] == 10
+        and all(_v103["chains"][k]["ok"]
+                == bool(_h103["chains"][k]) for k in _v103["chains"])
+        and all(_s103["chain_verdicts"]["chains"][k]["ok"]
+                == bool(_h103["chains"][k])
+                for k in _s103["chain_verdicts"]["chains"])
+        and bool(_vs103(_s103).ok)
+        and bool(_a103["ok"]) and all(_a103["checks"].values())
+        and _a103["chain_health_count"] == 10
+        and _ag101.verify_report(_a103, _g103)["ok"]
+        and _g103.before_tool(
+            "read_file", "{}", _t99.SimpleNamespace(
+                session_id="s-P103", workspace="",
+                diagnostic=False)).allowed)
+
+    _gw103 = _EG100("s-Q103", workspace="")
+    _gw103.observe_bleed("guard_unwired", detail="probe")
+    _gw103.clock_guard.chain.append({"bogus": True})
+    _aw103 = _ag101.assess(_gw103)
+    _f103 = dict(_a103); _f103["chain_health_bad"] = ["clock"]
+    v103_unwatched_red = (
+        not _aw103["ok"] and bool(_aw103["gap"])
+        and not _aw103["checks"]["AG06"]
+        and _aw103["chain_health_bad"] == ["clock"]
+        and not _acv103(_s103["chain_verdicts"], _gw103)["ok"]
+        and not _sg103(_gw103, created_at=101.0)["ok"]
+        and not _gw103.before_tool(
+            "read_file", "{}", _t99.SimpleNamespace(
+                session_id="s-Q103", workspace="",
+                diagnostic=False)).allowed
+        and not _ag101.verify_report(_f103, _g103)["ok"])
+
+    _gl103 = _EG100("s-R103", workspace="")
+    _r103 = _gl103.restore_from_seal(_s103)
+    _gl103.arguments.chain.append({"bogus": True})
+    _al103 = _ag101.assess(_gl103)
+    v103_three_layer = (
+        bool(_r103.get("ok"))
+        and bool(_gl103._fidelity_seal)  # noqa: SLF001
+        and not _al103["ok"] and not _al103["checks"]["AG06"]
+        and "arguments" in _al103["chain_health_bad"]
+        and not _acv103(_s103["chain_verdicts"], _gl103)["ok"]
+        and not _gl103.before_tool(
+            "read_file", "{}", _t99.SimpleNamespace(
+                session_id="s-R103", workspace="",
+                diagnostic=False)).allowed)
+
     r = {
         "normal_allows": normal.allowed and normal.posture == "normal",
         "degraded_blocks_non_benign": not degraded.allowed and degraded.posture == "degraded",
@@ -1501,6 +1565,9 @@ def probe_posture() -> dict[str, Any]:
         "v102_chain_verdicts_wiring": v102_verdicts,
         "v102_broken_chain_refuses_and_brakes": v102_broken_chain,
         "v102_epoch_and_claim_red": v102_epoch_and_claim,
+        "v103_chain_health_same_source": v103_same_source,
+        "v103_unwatched_chain_brakes": v103_unwatched_red,
+        "v103_three_layer_same_source": v103_three_layer,
     }
     r["ok"] = all(v for k, v in r.items() if k != "ok")
     return r

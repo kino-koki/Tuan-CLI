@@ -118,17 +118,42 @@ def _chain_ok(gate: Any, name: str) -> bool | None:
         return False
 
 
+def chain_health(gate: Any) -> dict[str, Any]:
+    """v103: 只读逐条复核 ``_CHAIN_VERIFY`` **全集**的真实 verify 结论。
+
+    与 ``verdicts_from_gate`` / ``audit_chain_verdicts`` / 运行时 AG06
+    共用**同一套** ``_chain_ok`` 映射 —— 让"封存时完整""运行态完整"
+    "落地时完整"不再是三套各说各话的口径。v102 实测留下来的缺口:
+    chain_verdicts 声明 10 条链当时可复核, 离线 audit 能判红, 但
+    AG01-AG05 每轮只覆盖 recovery/registry/clearance/ledgers 几条,
+    改坏 clock / arguments / adjudication / write_receipts 等"声明了
+    却没人每轮看"的链后运行态全绿、benign 放行。
+    """
+    rows: dict[str, bool | None] = {}
+    for name in _CHAIN_VERIFY:
+        rows[name] = _chain_ok(gate, name)
+    bad = sorted(k for k, v in rows.items() if v is not True)
+    body: dict[str, Any] = {"chains": rows, "ok": not bad,
+                            "bad": bad, "count": len(rows)}
+    return {**body, "digest": _sha({"chains": rows})[:16]}
+
+
 def verdicts_from_gate(gate: Any) -> dict[str, Any]:
-    """只读汇总**全部已注册账本**的健康声明; 与 manifest 同一键集合。"""
+    """只读汇总**全部已注册账本**的健康声明; 与 manifest 同一键集合。
+
+    v103: 改为复用 ``chain_health()`` 的同源真值, 不再自己逐条调用
+    ``_chain_ok`` —— 封条声明与运行时 AG06 必须读同一份结论。
+    """
     man = manifest_from_gate(gate)
     # 覆盖 ``seal_gate`` 坏链复核字典的**全集**: manifest 的已注册
     # 账本 + 注册表纪元链 / 多级裁决账 (后两者不注册进 registry,
     # 但封条复核里一直有它们)。只覆盖 manifest 会漏掉 ledgers 链
     # 自身被改坏的情形 (v102 接线时实测复现)。
     names = set(man["chains"]) | {"ledgers", "adjudication"}
+    health = chain_health(gate)["chains"]
     chains: dict[str, dict[str, Any]] = {}
     for name in sorted(names):
-        ok = _chain_ok(gate, name)
+        ok = health.get(name)
         chains[name] = {"ok": bool(ok), "verifiable": ok is not None}
     return {"chains": chains,
             "digest": _sha({"chains": chains})[:16]}
@@ -703,4 +728,5 @@ def report() -> dict[str, Any]:
             "fields": list(_FIELDS_V3),
             "note": "v2 ledger_manifest 封存全部已注册账本; "
                     "v3 chain_verdicts 逐条声明链健康; "
+                    "v103 chain_health 让声明与运行时 AG06 同源; "
                     "v1 如实标 legacy_no_manifest; 损坏封条不放行"}

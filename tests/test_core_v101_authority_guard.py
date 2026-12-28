@@ -75,7 +75,7 @@ def _healthy(tag: str) -> ExecutionGate:
 
 class T01_Wiring(unittest.TestCase):
     def test_report_and_weights(self):
-        self.assertEqual(len(ag.report()["rules"]), 5)
+        self.assertEqual(len(ag.report()["rules"]), 6)
         self.assertEqual(set(ag.REQUIRED_LEDGERS),
                          {"sink_clearance", "recovery_approvals"})
         self.assertIn("recovery_authority_gap", BLEED_WEIGHTS)

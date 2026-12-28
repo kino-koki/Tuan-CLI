@@ -1501,3 +1501,91 @@ degraded 的 benign 放行。AG04 只在确实有凭证（`present` 且
 是 v3 字段，不升 `SEAL_VERSION`，v1/v2 走 legacy 路径不改既有语义。
 不防能同时改 dossier / 全部账本 / 注册表 / 封条 digest 的持写权限者
 （同 v87/v95/v97/v98/v99 口径）。CI workflow 与权威补丁无需改动。
+
+## v103: 声明全集与运行时守卫同源 —— "封条说了 10 条，运行态只看了 5 条"
+
+### 真实缺口（实测复现）
+
+v102 让 v3 封条用 `chain_verdicts` 逐条声明 **10 条链**「封存时可复核」，
+`audit_chain_verdicts` 离线复核也能判红。但运行态每轮只看
+AG01–AG05 覆盖的少数链；v97 的 RF 组里没有对应不变量（只在
+`restore_gate` 那一刻落地复核一次）。`clock` / `arguments` /
+`write_receipts` / `adjudication` / `dossier` / `posture` / `receipt`
+是**声明了却没人每轮看**的链：
+
+```
+s = seal_gate(g)                       # 声明 10 条链 ok
+g2 = ExecutionGate(...); g2.restore_from_seal(s)
+g2.clock_guard.chain.append({"bogus": True})
+ag.assess(g2)["ok"]                   # -> True (AG01–AG05 全绿)
+rf_assess(_fidelity_seal, ...)["ok"]  # -> True (RF 组不覆盖此维度)
+audit_chain_verdicts(s["chain_verdicts"], g2)["ok"]   # -> False
+g2.before_tool("read_file", ...)      # -> gate allow
+```
+
+封存时完整、运行态完整、落地时完整，是**三套各说各话的口径**；
+离线判红不等于当轮拦得住。
+
+### 1. `chain_health()` 单一真源
+
+`session_seal.chain_health(gate)` 对 `_CHAIN_VERIFY` 全集逐条
+`_chain_ok(gate, name)`，返回 `chains / ok / bad / count / digest`。
+`verdicts_from_gate()` 改为复用它，不再自己逐条调用；
+`audit_chain_verdicts()` 与 AG06 也读同一套 `_chain_ok` 映射。
+`write_receipts` 仍用 `chain_ok` 而非 `ok`（v95：含显式 `lost`
+凭证的链是如实记录失败的好链），对象缺失与 `seal_gate` 的
+`{"ok": True}` 兜底同源，不误伤。
+
+### 2. AG06：声明全集接进每轮守卫
+
+`authority_guard` 扩到 **AG01–AG06**：
+
+| ID | 判据 | 真源 |
+|---|---|---|
+| AG06 | 封条声明全集在运行时逐条可复核 | `chain_health(gate)`（`ok` 且 `count == len(_CHAIN_VERIFY)`） |
+
+`assess()` 函数内延迟导入 `session_seal.chain_health`（`session_seal`
+顶层不导入守卫，无循环），坏链进 `chain_health_bad` / `problems`；
+`gap` 另起一行 `gap = gap or not checks["AG06"]`，保留云端第二十轮
+静态钉住的探测失败判据。`_before` 无需改动：既有发现轮 deny +
+`recovery_authority_gap` 失血直接生效，绕过 degraded 的 benign 放行。
+`verify_report` 增加 `chain_health_bad` / `chain_health_ok` 复核——
+旧版只比 `ok/gap/digest`，伪造随包同源摘要把坏链说成干净看不出来。
+
+**接线时抓出的真实点**：v97 的 RF 组仍全绿（如实记录它不覆盖此
+维度），由 AG06 而非 RF17 承担每轮复核，避免把 16 不变量口径全量
+重排；门禁里专门断言这一「RF 绿但 AG06 红」的分工，不粉饰成
+"RF 也修了"。
+
+### 3. 三层同源
+
+| 层 | 真源 | 动作 |
+|---|---|---|
+| 封存时完整 | `verdicts_from_gate` ← `chain_health` | `verify_seal` 校验声明 |
+| 运行态完整 | `AG06` ← `chain_health` | 每轮 gap → 发现轮 deny |
+| 落地时完整 | `audit_chain_verdicts` ← `_chain_ok` | restore 不一致喂失血 |
+
+`seal_gate` 坏链复核字典也复用同一 `_chain_ok`，改坏任一链时
+**封条拒签 / AG06 红 / 离线 audit 红**三者同时成立。
+
+### 负例矩阵（门禁真跑）
+
+| 变异 | 结果 |
+|---|---|
+| 健康会话 | 10 条声明全绿、三层同源、三个 benign 放行 |
+| 逐条改坏 `clock` / `arguments` / `write_receipts` | AG06 红、`bad=[链名]`、离线 audit 红、`seal_gate` 拒签、三个 benign 全拦 |
+| 续跑会话改坏 `arguments` | AG06 / 离线 audit / 制动器同时判红；v97 RF 组仍绿；连续 3 轮每轮都拦 |
+| 伪造 `chain_health_bad` / `gap` / `chain_health_ok` | `verify_report` 判红 |
+| 改写 `chain_health` 摘要想替运行态洗白 | 运行态仍判红（只读同源真值） |
+| 无恢复窗口 | 如实 `skipped`，放行不误伤 |
+| v95 含显式 `lost` 凭证的 `write_receipts` | `chain_ok=True`，不误伤 |
+| 合法再审批 + 再封存 | 不误伤 |
+
+### 边界
+
+只读快照对账，不落盘不带签名；`skipped` 不是 `pass`；声明不含
+凭证内容，跨进程仍须重新审批与签发（同 v99/v100 口径）。
+`chain_health` 是 v3 语境的公开只读函数，不升 `SEAL_VERSION`、
+不改 v1/v2 legacy 语义。不防能同时改 dossier / 全部账本 /
+注册表 / 封条 digest 的持写权限者（同 v87/v95/v97/v98/v99
+口径）。CI workflow 与权威补丁无需改动。

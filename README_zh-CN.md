@@ -1574,3 +1574,53 @@ v1/v2 legacy 仍可复核; 合法再审批不误伤。由 `check_execution_gate`
 路径不改既有语义; 不防能同时改 dossier/全部账本/注册表/封条
 digest 的持写权限者; 不替代 v86-v101 各层; final workflow 仍受
 `workflow` scope 限制待落地。
+
+**v103: 声明全集与运行时守卫同源 —— "封条说了 10 条, 运行态只看了 5 条"。**
+v102 让 v3 封条用 `chain_verdicts` 逐条声明 **10 条链**"封存时可复核",
+`audit_chain_verdicts` 离线复核也能判红; 但运行态每轮只看 AG01-AG05
+覆盖的少数链, v97 的 RF 组里没有对应不变量 (只在 `restore_gate`
+那一刻落地复核一次)。`clock` / `arguments` / `write_receipts` /
+`adjudication` / `dossier` / `posture` / `receipt` 是**声明了却没人
+每轮看**的链。实测: 健康 `restore_from_seal` 后往
+`clock_guard.chain` 追加 `{"bogus": True}`, `ag.assess()["ok"]=True`、
+`rf_assess(_fidelity_seal, ...)["ok"]=True`、
+`audit_chain_verdicts(...)["ok"]=False`, `before_tool("read_file")`
+仍 `gate allow` —— 封存时完整、运行态完整、落地时完整三套口径
+各说各话, 离线判红不等于当轮拦得住。
+**`chain_health()` 单一真源**: `session_seal.chain_health(gate)` 对
+`_CHAIN_VERIFY` 全集逐条 `_chain_ok`, 返回
+`chains/ok/bad/count/digest`; `verdicts_from_gate` 改为复用它,
+`audit_chain_verdicts` / AG06 / `seal_gate` 坏链复核亦读同一映射。
+`write_receipts` 仍用 `chain_ok` 而非 `ok` (v95: 含显式 lost 凭证
+的链是如实记录失败的好链), 对象缺失与 seal_gate 兜底同源。
+**AG06**: `authority_guard` 扩到 AG01-AG06, 函数内延迟导入
+`chain_health` (无循环), 坏链进 `chain_health_bad` / problems;
+gap 另起一行 `gap = gap or not checks["AG06"]`, 保留云端第二十轮
+静态钉住的探测失败判据。`_before` 无需改动, 既有发现轮 deny +
+`recovery_authority_gap` 失血直接生效, 绕过 degraded 的 benign
+放行。`verify_report` 增加 `chain_health_bad` / `chain_health_ok`
+复核 (旧版只比 ok/gap/digest, 伪造随包同源摘要把坏链说成干净
+看不出来)。
+**接线时抓出的真实点**: v97 的 RF 组仍全绿 (如实记录它不覆盖此
+维度), 由 AG06 而非 RF17 承担每轮复核, 避免把 16 不变量口径
+全量重排; 门禁专门断言"RF 绿但 AG06 红"的分工, 不粉饰成
+"RF 也修了"。**三层同源**: 封存时完整 (`verdicts_from_gate`) /
+运行态完整 (AG06) / 落地时完整 (`audit_chain_verdicts`) 共用
+`chain_health` 与 `_chain_ok`; 改坏任一链时**封条拒签 / AG06 红 /
+离线 audit 红**三者同时成立。
+负例真跑: 逐条改坏 `clock`/`arguments`/`write_receipts` -> AG06 红
++ `bad=[链名]` + 离线 audit 红 + seal_gate 拒签 + 三个 benign 全拦;
+续跑会话改坏链 -> 三层同时判红 + 连续 3 轮每轮都拦; 伪造
+`chain_health_bad`/`gap`/`chain_health_ok` -> verify_report 红;
+改写 chain_health 摘要替运行态洗白 -> 仍判红; 无恢复窗口如实
+skipped、v95 lost 链、合法再审批均不误伤。由 `check_execution_gate`
+新增 `v103_chain_health` 真跑组 + 8 项防回退、
+`check_agent_novelty` 新增 3 项、10 项新回归测试、day1 新增 2 项
+验证; AG 规则 5->6 口径全量对齐 (v101/v102 门禁、novelty 与回归
+断言); CI workflow 与权威补丁无需改动。
+边界: 只读快照对账, 不落盘不带签名; skipped 不是 pass; 声明不含
+凭证内容, 跨进程仍须重新审批与签发 (同 v99/v100 口径)。
+`chain_health` 是 v3 语境的公开只读函数, 不升 `SEAL_VERSION`、
+不改 v1/v2 legacy 语义; 不防能同时改 dossier/全部账本/注册表/
+封条 digest 的持写权限者 (同 v87/v95/v97/v98/v99 口径); 不替代
+v86-v102 各层; final workflow 仍受 `workflow` scope 限制待落地。

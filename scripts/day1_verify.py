@@ -684,6 +684,20 @@ def g_execgate():
               and bool(v102.get("verdict_tamper_matrix_red"))
               and bool(v102.get("audit_and_claim_red")),
               "probes green")
+        v103 = d.get("v103_chain_health", {})
+        check("execgate", "声明全集与运行时守卫同源 (AG06)",
+              bool(v103.get("main_chain_wired"))
+              and bool(v103.get("three_layer_same_source"))
+              and bool(v103.get("no_recovery_skipped"))
+              and bool(v103.get("v95_lost_chain_ok")),
+              ", ".join(x for x, ok in v103.items()
+                        if x != "ok" and ok is False) or "probes green")
+        check("execgate", "声明全集负例 (逐链改坏/结论/同源摘要)",
+              bool(v103.get("unwatched_chains_red"))
+              and bool(v103.get("guard_persists_each_round"))
+              and bool(v103.get("claim_tamper_red"))
+              and bool(v103.get("health_claim_cannot_wash")),
+              "probes green")
     except (ValueError, AttributeError):
         check("execgate", "执行决策闸门门禁", False, (r.stdout or r.stderr or "")[:120])
 

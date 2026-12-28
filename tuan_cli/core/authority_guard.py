@@ -62,6 +62,8 @@ RULES: tuple[tuple[str, str, str], ...] = (
      "sink_clearance.verify() 须 ok; 改坏凭证不得靠 v99 摘要蒙混"),
     ("AG05", "注册表纪元链自身可复核",
      "ledgers.verify() 须 ok; 改坏纪元链不得只在封存时才被发现"),
+    ("AG06", "封条声明全集在运行时逐条可复核",
+     "chain_health 与 verdicts_from_gate 同源; 声明了却没人每轮看的链必须判 gap"),
 )
 
 
@@ -142,6 +144,27 @@ def assess(gate: Any) -> dict[str, Any]:
     # v102: clearance / 纪元链自身坏了同样是 gap (另起一行, 不改写
     # 云端第二十轮静态钉住的探测失败判据)
     gap = gap or not checks["AG04"] or not checks["AG05"]
+    # v103: 封条 chain_verdicts 声明了 10 条链"封存时可复核", 但
+    # AG01-AG05 每轮只覆盖其中几条; v97 的 RF 组也没有对应不变量
+    # (只在 restore 那一刻落地复核一次)。实测改坏 clock_guard.chain
+    # 后 AG 全绿、持续守卫全绿、benign 放行, 离线 audit 却判红 ——
+    # "声明了却没人每轮看"。AG06 复用 session_seal.chain_health
+    # 的**同源**逐条真值 (与 verdicts_from_gate / audit_chain_verdicts
+    # 同一套 _chain_ok 映射), 让三层不再是三套各说各话的口径。
+    from .session_seal import _CHAIN_VERIFY, chain_health
+    try:
+        ch = chain_health(gate)
+    except Exception as exc:  # noqa: BLE001 - 探测失败不伪造健康
+        ch = {"ok": False, "chains": {}, "bad": [
+            "probe failed: %s" % type(exc).__name__], "count": 0}
+    ch_bad = list(ch.get("bad") or [])
+    checks["AG06"] = (bool(ch.get("ok"))
+                      and int(ch.get("count", 0)) == len(_CHAIN_VERIFY))
+    if not checks["AG06"]:
+        problems.append("AG06 chain health gap: %s"
+                        % (",".join(ch_bad) or "probe incomplete"))
+    # v103: 另起一行, 不改写云端第二十轮静态钉住的探测失败判据
+    gap = gap or not checks["AG06"]
     body = {"ok": not problems, "required": required,
             "gap": gap,
             "skipped": not required and not missing and not probe_failed,
@@ -159,6 +182,9 @@ def assess(gate: Any) -> dict[str, Any]:
             "clearance_present": cl_present,
             "clearance_chain_ok": bool(cl.get("chain_ok", True)),
             "registry_chain_ok": reg_ok,
+            "chain_health_ok": bool(ch.get("ok")),
+            "chain_health_bad": ch_bad,
+            "chain_health_count": int(ch.get("count", 0)),
             "registry_names": sorted(names),
             "probe_failed": probe_failed,
             "invariants": len(RULES)}
@@ -176,6 +202,13 @@ def verify_report(claimed: Any, gate: Any) -> dict[str, Any]:
         errs.append("ok mismatch")
     if bool(c.get("gap")) != recomputed["gap"]:
         errs.append("gap mismatch")
+    # v103: 随包同源摘要也不得改写 (伪造 chain_health_bad 把坏链
+    # 说成干净, 旧 verify_report 只比 ok/gap/digest 看不出来)。
+    if list(c.get("chain_health_bad") or []) != list(
+            recomputed["chain_health_bad"]):
+        errs.append("chain_health_bad mismatch")
+    if bool(c.get("chain_health_ok")) != recomputed["chain_health_ok"]:
+        errs.append("chain_health_ok mismatch")
     return {"ok": not errs, "problems": errs,
             "recomputed": recomputed}
 
@@ -187,4 +220,5 @@ def report() -> dict[str, Any]:
             "required_ledgers": list(REQUIRED_LEDGERS),
             "note": "RF16 的运行时对偶: 不依赖 _fidelity_seal, 每轮只读复核;"
                     " v102 扩到 clearance/registry 两条链的自身可复核性;"
+                    " v103 AG06 复用 chain_health 同源逐条复核声明全集;"
                     " 与 v89 registry / v91 manifest / v97 守卫互补"}
