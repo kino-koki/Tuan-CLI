@@ -135,12 +135,16 @@ def test_truth_wiring_is_pinned():
     assert broken != ss and marks[1] not in broken, \
         "真源判据对 unavailable 不敏感 (恒真断言)"
 
+    # 终审: 第二十三轮的 body-digest 局部修法已被 claim_binding 的
+    # 全集绑定单一真源替代 (全仓 11 处复核统一); 钉住新的接线。
     ags = (ROOT / "tuan_cli" / "core" / "authority_guard.py").read_text(
         encoding="utf-8")
-    pin = ('if _sha({k: v for k, v in c.items()\n'
-           '             if k != "digest"})[:16] != str(c.get("digest", "")):')
-    assert pin in ags, "body 全集 digest 绑定被删/改写"
-    assert 'errs.append("body digest mismatch")' in ags
-    broken_ag = ags.replace('errs.append("body digest mismatch")',
-                            'pass  # tampered')
-    assert broken_ag != ags, "verify_report 负对照失效"
+    pin = "from .claim_binding import bind_claim"
+    assert pin in ags, "verify_report 未接入 claim_binding 单一真源"
+    cb = ROOT / "tuan_cli" / "core" / "claim_binding.py"
+    assert cb.exists()
+    cbt = cb.read_text(encoding="utf-8")
+    assert '"%s mismatch" % key' in cbt, "全集绑定判据被删/改写"
+    broken_ag = cbt.replace('"%s mismatch" % key', "pass  # tampered")
+    assert broken_ag != cbt and '"%s mismatch" % key' not in broken_ag, \
+        "全集绑定负对照失效"

@@ -83,10 +83,28 @@ def test_degraded_deny_is_inconclusive_not_bypass():
                 pid, r["state"])
         assert r.get("evidence_anchor_incomplete")
         assert list(r.get("inconclusive_dispatch") or []) == ["read_file"]
-        # 随包结论仍与离线重算严格一致 (不伪造清空)
-        assert gd.verify_reconciliation(
+        # 终审: 随包复核升级为全集绑定后, reconcile_dispatches 的**根因
+        # 包装体** (state=inconclusive + evidence_anchor_incomplete 等) 不再
+        # 能冒充 reconcile() 的原始随包结论 —— 二次复核应判红。差异必须
+        # 只有可离线重算的那一处 (state), 且重算结论字段一个都不能被伪造
+        # 清空 (这是 v104 注释里锁死的契约)。
+        recomputed = gd.reconcile(
+            g.dossier.records(), ["read_file"],
+            internal_dispatches=g._dispatches,  # noqa: SLF001
+            external=True).to_dict()
+        assert not recomputed["ok"], "%s: 重算结论被伪造" % pid
+        for k, v in recomputed.items():
+            if k != "state":
+                assert k in r and r[k] == v, \
+                    "%s: 包装体改写了重算结论字段 %s" % (pid, k)
+        assert r["state"] == "inconclusive"
+        assert list(r.get("inconclusive_dispatch") or []) == list(
+            recomputed["ungranted_dispatch"]), \
+            "%s: inconclusive 声明与重算的未授权调用不符" % pid
+        assert not gd.verify_reconciliation(
             g.dossier.records(), ["read_file"], r,
-            external=True)["ok"], "%s: 离线复核被破坏" % pid
+            external=True)["ok"], \
+            "%s: 包装体被误认成原始随包结论" % pid
         # 探测器仍有反应, 且根因写明"不可判定, 非绕行"
         bleeds = [getattr(e, "kind", "") for e in g.posture.events()]
         assert "grant_dispatch_gap" in bleeds, "%s: 未喂失血" % pid
