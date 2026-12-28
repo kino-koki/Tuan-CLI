@@ -209,6 +209,13 @@ def verify_report(claimed: Any, gate: Any) -> dict[str, Any]:
         errs.append("chain_health_bad mismatch")
     if bool(c.get("chain_health_ok")) != recomputed["chain_health_ok"]:
         errs.append("chain_health_ok mismatch")
+    # 第二十三轮: 逐字段比对会不断漏掉新字段 (实测改 chain_health_count
+    # 或整个 checks 判据字典、保留 digest/ok/gap 后旧 verify_report 判绿,
+    # "防随包摘要被事后改写"形同虚设)。改为重算 claimed **body 全集**的
+    # digest: 任一字段 (含未来新增) 被改写都会与随包 digest 不符。
+    if _sha({k: v for k, v in c.items()
+             if k != "digest"})[:16] != str(c.get("digest", "")):
+        errs.append("body digest mismatch")
     return {"ok": not errs, "problems": errs,
             "recomputed": recomputed}
 

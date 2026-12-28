@@ -88,8 +88,19 @@ def _chain_ok(gate: Any, name: str) -> bool | None:
     """只读取一条已封复核账本的**结构自洽**结论; 无探针如实返回 None。
 
     ``write_receipts`` 用 ``chain_ok`` 而非 ``ok`` (v95: 含显式 lost
-    凭证的链是如实记录失败的好链, 不因 ok=False 拒绝封存)。对象缺失
-    时与 ``seal_gate`` 的 ``{"ok": True}`` 兜底同源, 不误伤。
+    凭证的链是如实记录失败的好链, 不因 ok=False 拒绝封存)。
+
+    第二十三轮: 旧口径在对象缺失时一律 ``True`` ("与 seal_gate 的
+    {"ok": True} 兜底同源, 不误伤"), 但 v103 的 chain_health / AG06 /
+    verdicts_from_gate / audit_chain_verdicts 全部复用本函数作**唯一**
+    真源 —— 于是把一条已登记进 LedgerRegistry 的链对象抹成 None 时,
+    四层一起把"没有任何探针、registry.snapshot 记 unavailable"的链写成
+    "可复核", AG06 全绿、benign 放行 (实测 receipt/clock/sink_clearance)。
+    同源不等于真: 缺失兜底要用 registry 的独立真值区分两种合法/异常
+    形态 —— adjudication 由 ToolExecutor 登记但探针对象在 executor 上
+    (gate 属性本就不存在, snapshot 的 head/count 正常), 是合法缺失;
+    登记闭包指向 gate 自身属性的链被抹掉时 snapshot 记
+    ``head="unavailable"/count=-1``, 必须判不可复核。
     """
     if name not in _CHAIN_VERIFY:
         return None
@@ -106,6 +117,16 @@ def _chain_ok(gate: Any, name: str) -> bool | None:
         }.get(name, "")
         obj = getattr(gate, attr, None) if attr else None
         if obj is None:
+            # registry 的 head/count 是注册闭包对**真实对象**的读数:
+            # 探针坏/被抹 => unavailable / -1; 合法缺失 (探针在别处) => 正常。
+            try:
+                row = manifest_from_gate(gate)["chains"].get(name)
+            except Exception:  # noqa: BLE001 - 探测失败不伪造健康
+                return False
+            if isinstance(row, dict) and (
+                    str(row.get("head", "")) == "unavailable"
+                    or int(row.get("count", 0)) < 0):
+                return False
             return True
         if name in ("arguments", "ledgers", "adjudication"):
             return bool(obj.verify().ok)
