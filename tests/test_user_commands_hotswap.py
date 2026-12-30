@@ -82,25 +82,28 @@ def test_enable_disable(tmp_path):
     d.mkdir()
     _write_cmd(d, "ping", "def run(args, agent, config, workspace):\n    return True\n")
     cfg = _Cfg(tmp_path)
-    assert uc.reload_user_commands(cfg, "") == 1
-    items = uc.describe_commands()
-    assert items[0]["enabled"] is True
+    # 命令表含内置层, 重载返回值不再等于"用户命令数"; 按名字定位自己的命令。
+    assert uc.reload_user_commands(cfg, "") >= 1
+    def _ping():
+        return next(i for i in uc.describe_commands() if i["name"] == "ping")
+    assert _ping()["enabled"] is True
     assert uc.set_command_enabled("ping", False) is False
     assert uc.set_command_enabled("ping", True) is True
     assert uc.set_command_enabled("ghost", True) is None
     uc.set_command_enabled("ping", False)
-    items = uc.describe_commands()
-    assert items[0]["enabled"] is False
+    assert _ping()["enabled"] is False
 
 
 def test_reload_picks_up_new_file(tmp_path):
     d = tmp_path / "commands"
     d.mkdir()
     cfg = _Cfg(tmp_path)
-    assert uc.reload_user_commands(cfg, "") == 0
+    names = lambda: {i["name"] for i in uc.describe_commands()}
+    assert uc.reload_user_commands(cfg, "") >= 1   # 内置层始终在
+    assert "later" not in names()
     _write_cmd(d, "later", "def run(args, agent, config, workspace):\n    return True\n")
-    assert uc.reload_user_commands(cfg, "") == 1
-    assert uc.describe_commands()[0]["name"] == "later"
+    assert uc.reload_user_commands(cfg, "") >= 2
+    assert "later" in names(), "热重载应拾取新增文件"
 
 
 def test_md_command_still_parsed(tmp_path):

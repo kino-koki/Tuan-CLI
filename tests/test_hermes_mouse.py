@@ -208,3 +208,17 @@ def test_mouse_tracking_runtime_setter_and_bridge():
 
 def test_tui_wheel_base_matches_hermes_default():
     assert QxtTUI._MOUSE_WHEEL_LINES == 1
+
+
+# ============================================================ 命令可发现性
+def test_mouse_slash_is_discoverable_in_tui():
+    """/mouse 必须在权威清单 / meta / 专家层里, 否则补全菜单判 hidden 永不可见。"""
+    from tuan_cli.cli import cmd_slash, slash_tier
+
+    assert "/mouse" in cmd_slash.list_slash_commands()
+    assert "/mouse" in cmd_slash.slash_command_meta()
+    assert cmd_slash.slash_command_tiers()["/mouse"] == "expert"
+    assert slash_tier.slash_command_tier("/mouse") == "expert", (
+        "slash_tier 缺登记会被判 hidden, filter_slash_commands 永不返回")
+    assert "/mouse" in slash_tier.filter_slash_commands(
+        ["/mouse"], include_expert=True)

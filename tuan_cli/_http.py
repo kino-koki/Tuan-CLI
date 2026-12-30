@@ -193,6 +193,36 @@ class Headers:
 _PROXY_HOST_RE = re.compile(r"^(?:(?:https?|socks5)?://)?([^/@:]+)(?::(\d+))?$")
 
 
+
+def _ensure_trace_handler() -> None:
+    """TUAN_HTTP_TRACE=1 时挂独立文件 handler, 保证诊断真的看得见。
+
+    TUI 的 attach_ui() 会把 ``tuan_cli`` logger 的 WARNING+ 转发进渲染层,
+    且 root 只留 WARNING+; 单纯 ``log.info()`` 会被 logger level 挡掉,
+    而把 ``tuan_cli`` 提到 INFO 又会让所有模块 INFO 刷屏全屏界面。
+    因此诊断走专用文件 (默认 ~/.tuan/http-trace.log), 并关闭向上传播。
+    """
+    if getattr(log, "_tuan_trace_ready", False):
+        return
+    try:
+        from pathlib import Path
+        path = os.environ.get("TUAN_HTTP_TRACE_FILE") or ""
+        if not path:
+            path = str(Path.home() / ".tuan" / "http-trace.log")
+        fp = Path(path)
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(str(fp), encoding="utf-8")
+        handler.setLevel(logging.INFO)
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        log.addHandler(handler)
+        log.setLevel(logging.INFO)
+        log.propagate = False       # 不再进 TUI 渲染层, 避免诊断刷屏
+        log._tuan_trace_ready = True   # type: ignore[attr-defined]
+    except Exception as exc:  # noqa: BLE001 - 诊断失败绝不阻断网络请求
+        log.debug("HTTP trace handler 初始化失败: %s", exc)
+
+
 def _proxy_for(url: str, explicit: Optional[str]) -> Optional[tuple[str, int]]:
     """解析代理地址。explicit 优先, 其次环境变量。返回 (host, port) 或 None。"""
     parts = urllib.parse.urlsplit(url)
@@ -333,6 +363,7 @@ def _open(
         _diag = ("HTTP %s %s | proxy=%s | connect=%ss read=%ss | tls_verify=%s",
                  method, current_url, pxy or "direct", t.connect, t.read, verify)
         if os.environ.get("TUAN_HTTP_TRACE"):
+            _ensure_trace_handler()
             log.info(*_diag)
         else:
             log.debug(*_diag)

@@ -87,14 +87,19 @@ def test_claude_commands_discovered_and_take_precedence(tuan_home, tmp_path,
 
 
 def test_claude_commands_listing_order(tuan_home, tmp_path, monkeypatch):
-    """command_dirs 输出: 用户级 → .tuan → .claude (优先级递增); 需显式开启。"""
+    """command_dirs 输出: 内置 → 用户级 → .tuan → .claude (优先级递增); 需显式开启。
+
+    内置层 <pkg>/resources/commands 是后加的产品能力 (11 条 site-*/ios-dev 等),
+    排在优先级最低处, 用户/项目命令可覆盖它; 测试断言的是**相对顺序**而非层数。
+    """
     monkeypatch.setenv("TUAN_LOAD_WORKSPACE_COMMANDS", "1")
     dirs = uc_mod.command_dirs("no-such-config", str(tmp_path / "ws"))
-    assert len(dirs) == 3
+    assert len(dirs) == 4
+    assert str(dirs[0]).endswith("resources/commands"), "首项应为内置层"
     assert dirs[-1].name == "commands" and ".claude" in str(dirs[-1])
     assert ".tuan" in str(dirs[-2])
-    # 无 workspace 时只有用户级
-    assert len(uc_mod.command_dirs("no-such-config", "")) == 1
+    # 无 workspace 时不加载项目级目录 (只剩内置 + 用户级)
+    assert len(uc_mod.command_dirs("no-such-config", "")) == 2
 
 
 def test_expand_arguments_and_shell(tmp_path, tuan_home):

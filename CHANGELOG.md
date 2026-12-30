@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · TUI 键鼠映射替换为 Hermes 风格 + 模型调用/输出/斜杠命令回归修复
+
+- **键鼠映射整体替换**: 新增 `tuan_cli/tui/inputkit/hermes_mouse.py` (行为契约
+  移植, 非源码复制), 把固定 3 行滚轮 / 二值 `TUAN_NO_MOUSE` / Ctrl+↑↓ 主路径
+  换成滚轮加速状态机 (native ramp + xterm.js 衰减 + 编码器 bounce/wheel-mode)、
+  precision mode、半屏翻页、四态分级跟踪 `off|wheel|buttons|all`。
+  `prompt_toolkit` 的二值 `mouse_support` 停用, DECSET/DECRST 由自管; 退出撤销。
+  保留自有 SGR/X10/Windows 解码、卡片让位、点击映射。
+- **`/mouse` 命令**: 运行时切换并落 `ui.mouse_tracking`; 已同步进权威清单、
+  meta、帮助文本、`slash_tier` 专家层与 API 契约基线 (99 → 100 slash commands)。
+- **模型调用失败收口**: NO_PROXY 前导点判断与小写 `https_proxy`; 单次请求
+  `timeout` 不再被 `**_` 吞掉; `Accept` 按 stream 分离; `KernelModelAdapter`
+  在已运行事件循环内改线程执行; `TUAN_HTTP_TRACE=1` 零模型诊断走独立文件
+  handler (不被 TUI 日志重定向吞掉、也不刷屏)。
+- **模型输出回 TUI**: `TuiUI.stream` 转发 `stream_assistant`, `answer_md` 按轮去重;
+  TUI 主对话 `submit_in_tui` 与 slash 自定义命令 `_run_turn` 两条路径各自正确接线。
+- **`/` 命令重复执行**: `install_user_commands` 改为包装 `cmd_slash` 真身
+  (不再只改 PEP 562 惰性门面), 单一分派面; `_handle_enter` 加 350ms 提交幂等键。
+- **测试**: 新增 `test_hermes_mouse.py` / `test_transport_diag.py`; 修复 3 项
+  因内置命令层加入而漂移的用户命令测试期望 (聚焦原意图, 不改产品行为)。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

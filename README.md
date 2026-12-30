@@ -73,7 +73,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | The thing | Details |
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, transactional snapshot ledger with `/undo`, plus a regret pill that also rolls back executed shell commands' file-side effects |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 99 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 100 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🖥️ **Computer use (CUA layer)** | Model-agnostic desktop control: auto vision/text routing, numbered text-only observation, streaming preemption, audio+video token timeline, epoch-guarded actions — [details below](#computer-use-the-cua-upgrade-layer) |
@@ -486,7 +486,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 99 core subcommands + 99 slash commands
+## The command surface: 99 core subcommands + 100 slash commands
 
 | Command | What it's for |
 |---|---|
@@ -503,9 +503,38 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help`·`/cua` — full list via `Ctrl-G` in the TUI.
 
-> The "99 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 99 commands, 21 core + 40 expert tier + 38 additional.
+> The "100 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 100 commands, 21 core + 41 expert tier + 38 additional.
 
 ---
+
+## TUI keyboard & mouse: Hermes-style scroll mapping
+
+The full-screen TUI no longer uses the old fixed-3-line wheel handler. Its
+mouse mapping follows the Hermes Agent TUI behaviour contract (acceleration
+state machine, precision wheel, graded mouse tracking); see
+[`docs/HERMES_MOUSE_MAPPING.md`](docs/HERMES_MOUSE_MAPPING.md).
+
+```
+/mouse                     show the current tracking mode
+/mouse wheel               1000+1006 wheel only (no hover; recommended inside tmux)
+/mouse buttons             + 1002 drag-select
+/mouse all                 + 1003 hover-driven UI (default)
+/mouse off                 native terminal selection/scroll
+/mouse toggle              all <-> off
+```
+
+`PageUp`/`PageDown` move half a viewport (50% continuity), `Shift+Up`/`Down`
+move exactly one line, and a modifier (`Ctrl`/`Meta`) wheel enters precision
+mode. Scroll speed: `TUAN_TUI_SCROLL_SPEED` (also `HERMES_TUI_SCROLL_SPEED` /
+`CLAUDE_CODE_SCROLL_SPEED`), default 1, clamped to `(0, 20]`. The tracking mode
+persists to `ui.mouse_tracking` in `~/.tuan/config.yaml`; env
+`TUAN_TUI_MOUSE_TRACKING` takes priority, and `TUAN_NO_MOUSE=1` is the legacy
+kill switch.
+
+Diagnosing a model call needs no model: `TUAN_HTTP_TRACE=1` writes the actual
+endpoint / proxy / connect & read timeouts / TLS-verify decision to
+`~/.tuan/http-trace.log` (override with `TUAN_HTTP_TRACE_FILE`), without
+flooding the full-screen UI.
 
 ## Watch videos, reach the web, approve with intent
 

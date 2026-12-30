@@ -308,7 +308,7 @@ def resolve_mouse_tracking(configured: object = None) -> str:
         v = str(configured).strip().lower()
         if v in MOUSE_TRACKING_MODES:
             return v
-        if v in _MODE_ALIASES and v in _TRUTHY | _FALSY:
+        if v in _MODE_ALIASES:   # on/true/1/yes -> all; off/false/0/no -> off
             return _MODE_ALIASES[v]
     if is_termux_tui_mode():
         return "off"

@@ -46,6 +46,11 @@ NousResearch/hermes-agent 的 TUI 鼠标映射（行为契约移植，**非源�
 滚轮手感旋钮：`TUAN_TUI_SCROLL_SPEED` / `HERMES_TUI_SCROLL_SPEED` /
 `CLAUDE_CODE_SCROLL_SPEED`，默认 1，clamp (0, 20]。
 
+排查模型调用：`TUAN_HTTP_TRACE=1` 把实际端点/代理/三段超时/TLS 校验写进
+`~/.tuan/http-trace.log`（可用 `TUAN_HTTP_TRACE_FILE` 改路径）。诊断走独立
+文件 handler 并关闭传播，既不会被 TUI 的 logging 重定向按 WARNING 级别吞掉，
+也不会把 INFO 刷进全屏界面。
+
 ## 保留的 Tuan 自有资产
 
 SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态滚轮让位
@@ -57,5 +62,5 @@ SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态�
 | 症状 | 修复 |
 |---|---|
 | 模型调用无论什么供应商都失败 | `_http._proxy_for` 的 NO_PROXY 前导点判断、大小写环境变量；单次请求 timeout 不再被 `**_` 吞掉；`TUAN_HTTP_TRACE=1` 零模型诊断；`Accept` 按 stream 分离；`KernelModelAdapter` 在已运行事件循环内改线程执行 |
-| 模型输出不反 TUI | `TuiUI.stream` 不再 `pass`，转发 `stream_assistant`；`answer_md` 按轮去重并收尾；`_run_turn` 与 `submit_in_tui` 共用同一回调装配点 |
+| 模型输出不反 TUI | `TuiUI.stream` 不再 `pass`，转发 `stream_assistant`；`answer_md` 按轮去重并收尾。TUI 主对话走 `submit_in_tui` 直接调 `tui.stream_assistant`，slash 自定义命令走 `_run_turn` → `ui.stream` 桥接，两条独立路径各自接到同一个渲染入口 |
 | `/` 命令重复 2 次甚至多次 | `install_user_commands` 改为包装 `cmd_slash` 真身（不再只改 PEP 562 惰性门面），单一分派面；`_handle_enter` 加 350ms 提交幂等键 |
