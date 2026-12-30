@@ -103,7 +103,15 @@ class KernelModelAdapter(ModelAdapter):
                 history.append(_to_kernel_message(m))
 
         kt = [_to_kernel_tool(t) for t in (tools or [])]
-        callbacks = GenerateCallbacks(on_token=on_token, on_reasoning=on_reason)
+        # generate() 内部总是 ``async for part in streamed`` 聚合, stream=False
+        # 时若不摘掉回调, token 仍会沿途发一遍, 而 ModelResponse 又带整段
+        # content —— 调用方 (TuiUI.answer_md / REPL) 会再上屏一次, 表现为
+        # 非流式模式输出重复。与 OpenAICompatAdapter 的契约对齐:
+        # 只有 stream=True 才走 on_token / on_reasoning。
+        callbacks = GenerateCallbacks(
+            on_token=on_token if stream else None,
+            on_reasoning=on_reason if stream else None,
+        )
         options = GenerateOptions()
 
         # TUI / REPL / ACP 可能已在事件循环内: asyncio.run 会抛

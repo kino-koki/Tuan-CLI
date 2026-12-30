@@ -194,16 +194,24 @@ _PROXY_HOST_RE = re.compile(r"^(?:(?:https?|socks5)?://)?([^/@:]+)(?::(\d+))?$")
 
 
 
-def _ensure_trace_handler() -> None:
-    """TUAN_HTTP_TRACE=1 时挂独立文件 handler, 保证诊断真的看得见。
+_TRACE_LOGGER_NAME = "tuan_cli._http.trace"
 
-    TUI 的 attach_ui() 会把 ``tuan_cli`` logger 的 WARNING+ 转发进渲染层,
-    且 root 只留 WARNING+; 单纯 ``log.info()`` 会被 logger level 挡掉,
-    而把 ``tuan_cli`` 提到 INFO 又会让所有模块 INFO 刷屏全屏界面。
-    因此诊断走专用文件 (默认 ~/.tuan/http-trace.log), 并关闭向上传播。
+
+def _trace_logger() -> Any:
+    """返回零模型诊断专用 logger, 挂独立文件 handler。
+
+    为什么不复用 ``log`` (tuan_cli._http):
+    TUI 的 attach_ui() 把 ``tuan_cli`` 的 WARNING+ 转发进渲染层, 且 root 只留
+    WARNING+。若把 ``log`` 提到 INFO 又设 propagate=False (上一轮做法), 诊断确实
+    落了文件, 但 **_http 模块自身的 WARNING 报错 (TLS 校验失败 / 连接错误) 也被
+    一并挡在 TUI 之外** —— 用户开着诊断反而看不到错误, 是引入的回归。
+
+    现在诊断走独立的子 logger 并 propagate=False, ``log`` 的 level / propagate
+    一个都不动: INFO 诊断进文件, WARNING 报错照旧进 TUI 渲染层, 互不干扰。
     """
-    if getattr(log, "_tuan_trace_ready", False):
-        return
+    lg = logging.getLogger(_TRACE_LOGGER_NAME)
+    if getattr(lg, "_tuan_trace_ready", False):
+        return lg
     try:
         from pathlib import Path
         path = os.environ.get("TUAN_HTTP_TRACE_FILE") or ""
@@ -215,12 +223,13 @@ def _ensure_trace_handler() -> None:
         handler.setLevel(logging.INFO)
         handler.setFormatter(logging.Formatter(
             "%(asctime)s %(levelname)s %(name)s: %(message)s"))
-        log.addHandler(handler)
-        log.setLevel(logging.INFO)
-        log.propagate = False       # 不再进 TUI 渲染层, 避免诊断刷屏
-        log._tuan_trace_ready = True   # type: ignore[attr-defined]
+        lg.addHandler(handler)
+        lg.setLevel(logging.INFO)
+        lg.propagate = False       # 诊断不进 TUI 渲染层, 避免 INFO 刷屏
+        lg._tuan_trace_ready = True   # type: ignore[attr-defined]
     except Exception as exc:  # noqa: BLE001 - 诊断失败绝不阻断网络请求
         log.debug("HTTP trace handler 初始化失败: %s", exc)
+    return lg
 
 
 def _proxy_for(url: str, explicit: Optional[str]) -> Optional[tuple[str, int]]:
@@ -363,8 +372,7 @@ def _open(
         _diag = ("HTTP %s %s | proxy=%s | connect=%ss read=%ss | tls_verify=%s",
                  method, current_url, pxy or "direct", t.connect, t.read, verify)
         if os.environ.get("TUAN_HTTP_TRACE"):
-            _ensure_trace_handler()
-            log.info(*_diag)
+            _trace_logger().info(*_diag)
         else:
             log.debug(*_diag)
         sock = _connect_socket(

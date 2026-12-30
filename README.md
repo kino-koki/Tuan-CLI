@@ -534,7 +534,8 @@ kill switch.
 Diagnosing a model call needs no model: `TUAN_HTTP_TRACE=1` writes the actual
 endpoint / proxy / connect & read timeouts / TLS-verify decision to
 `~/.tuan/http-trace.log` (override with `TUAN_HTTP_TRACE_FILE`), without
-flooding the full-screen UI.
+flooding the full-screen UI. The trace uses its own logger, so `_http`
+WARNING-level errors (TLS / connect failures) still reach the TUI.
 
 ## Watch videos, reach the web, approve with intent
 

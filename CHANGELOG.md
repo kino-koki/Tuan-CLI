@@ -34,6 +34,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **测试**: 新增 `test_hermes_mouse.py` / `test_transport_diag.py`; 修复 3 项
   因内置命令层加入而漂移的用户命令测试期望 (聚焦原意图, 不改产品行为)。
 
+### 修复 · 继续完善 Hermes 键鼠映射 (诊断回归 / 拖拽误触 / stream 契约 / 提示诚实性)
+
+四条都是上一轮落地后才暴露的真实缺口, 全部留在 Tuan-CLI 单仓库内:
+
+- **诊断回归 (自己引入)**: 上一轮让 `TUAN_HTTP_TRACE=1` 走独立文件 handler 时,
+  顺手把 `tuan_cli._http` logger 设成 `propagate=False` —— 诊断确实落了盘,
+  但**该模块的 WARNING 报错 (TLS 校验失败 / 连接错误) 也被挡在 TUI 渲染层之外**,
+  开着诊断反而看不到错误。现改为独立子 logger `tuan_cli._http.trace`
+  (文件 handler + propagate=False), `_http.log` 的 level/propagate/handlers
+  一个都不动: INFO 诊断进文件, WARNING 报错照旧进 TUI。
+- **1002/1003 拖拽档松手误触选项**: buttons/all 档为保留拖选复制开启 button-motion,
+  但拖选终点的 `MOUSE_UP` 会进 `_on_click`, 落在卡片/菜单行上直接确认或执行命令,
+  与"保留拖选"的初衷相反。现按下记坐标、拖拽中作废、释放点一致才算点击;
+  `wheel` 档仍完全不接点击映射。加了回归测试锁住"滚滚轮仍照常翻历史"。
+- **KernelModelAdapter 忽略 stream 形参**: `generate()` 内部总是 `async for` 聚合,
+  `stream=False` 时若不摘回调, token 沿途发一遍、`ModelResponse` 又带整段
+  content, 调用方再上屏一次 → 非流式模式输出重复。现与 OpenAICompatAdapter
+  对齐, 仅 `stream=True` 挂 `on_token` / `on_reasoning`。
+- **`/mouse` 提示诚实性**: REPL / `--print` 无渲染层时旧提示"已切换为"属误导;
+  现区分"已切换为" / "已写入配置 (下次启动 TUI 生效)" / "落盘失败, 重启不保留"。
+
+新增 `tests/test_round3_regressions.py` (6 项) 并重写 `test_transport_diag.py`
+的 trace 断言以覆盖 WARNING 传播; 合并回归集合 863 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

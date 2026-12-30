@@ -28,6 +28,7 @@ class InteractMixin:
     _wheel_accel: Any
     _precision_wheel: Any
     _mouse_tracking: Any
+    _mouse_press_pos: Any
     _submit_guard: Any
     _accept_slash: Callable[..., Any]
     _ask_free: bool
@@ -274,12 +275,35 @@ class InteractMixin:
                 if name == "SCROLL_DOWN":
                     self._mouse_wheel(event, up=False, modifiers=modifiers)
                     return None
-                if name == "MOUSE_UP" and tracking_allows_buttons(mode):
+                if tracking_allows_buttons(mode) and name in (
+                        "MOUSE_DOWN", "MOUSE_MOVE", "MOUSE_UP"):
                     pos = getattr(data, "position", None)
+                    cur = (pos.x, pos.y) if pos is not None else None
+                    if name == "MOUSE_DOWN":
+                        # 记下按下坐标: 只有"按下与释放同点"才算点击。
+                        # buttons/all 档开了 1002/1003 后拖拽选择会在松手时
+                        # 上报 MOUSE_UP; 不做判定, 拖选终点若落在卡片/菜单行上
+                        # 就会**误触选项** (确认/执行命令), 与"保留拖选复制"
+                        # 的初衷正好相反。
+                        self._mouse_press_pos = cur
+                        return NotImplemented
+                    if name == "MOUSE_MOVE":
+                        # button-motion (拖拽中): 作废按下点, 阻止松手误触。
+                        self._mouse_press_pos = "drag"
+                        return NotImplemented
+                    # MOUSE_UP
+                    press = getattr(self, "_mouse_press_pos", None)
+                    self._mouse_press_pos = None
+                    if press == "drag":
+                        return NotImplemented
+                    # press is None: 终端只发 UP / 测试注入, 保持旧行为允许点击;
+                    # press 是坐标: 必须与释放点一致才算点击。
+                    if press is not None and cur is not None and press != cur:
+                        return NotImplemented
                     if self._on_click(event, pos=pos):
                         return None
                     return NotImplemented
-                # 其余 (MOUSE_DOWN/MOUSE_MOVE 等): 不消费, 交回终端原生拖选复制
+                # 其余 (含 wheel 档的点击/移动): 不消费, 交回终端原生拖选复制
                 return NotImplemented
 
             @kb.add("s-up")

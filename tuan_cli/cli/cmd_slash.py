@@ -1470,12 +1470,22 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                     applied = str(ui.set_mouse_tracking(sub) or "")
                 except Exception:  # noqa: BLE001 - REPL / 无 TUI 时仅落配置
                     applied = ""
+                persisted = False
                 if hasattr(config, "set_user"):
                     try:
                         config.set_user("ui.mouse_tracking", sub)
+                        persisted = bool(getattr(config, "last_write_persisted", True))
                     except Exception as exc:  # noqa: BLE001
                         log.warning("_handle_slash(/mouse): 配置持久化失败: %s", exc)
-                ui.info(f"鼠标跟踪已切换为: {applied or sub} — {describe_mouse_tracking(sub)}")
+                desc = describe_mouse_tracking(sub)
+                if applied:
+                    ui.info(f"鼠标跟踪已切换为: {applied} — {desc}")
+                elif persisted:
+                    # REPL / --print 等无 TUI 会话: 没有可切换的渲染层, 只落盘。
+                    # 旧提示"已切换为"会让用户以为当前会话立即生效, 属于误导。
+                    ui.info(f"已写入配置: {sub} (当前非 TUI 会话, 下次启动 TUI 生效) — {desc}")
+                else:
+                    ui.info(f"请求档位: {sub} — {desc}; 但配置落盘失败, 重启后不会保留")
     elif head == "/keybindings":
         # 用户可编辑键位与和弦序列 (Claude Code 同款): 列出当前生效键位表。
         # 编辑方式: 直接改 ~/.tuan/keybindings.json (动作 → 键序列), 重启生效。

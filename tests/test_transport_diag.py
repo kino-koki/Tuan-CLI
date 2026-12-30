@@ -14,9 +14,9 @@ from tuan_cli.cli import cmd_slash
 
 
 @pytest.fixture
-def restore_http_logger():
-    """保存并还原 _http logger 的全局状态 (trace handler 会改 level/propagate)。"""
-    lg = _http.log
+def restore_trace_logger():
+    """保存并还原诊断专用 logger 的全局状态 (trace handler 会改 level/propagate)。"""
+    lg = logging.getLogger(_http._TRACE_LOGGER_NAME)
     saved = (lg.level, lg.propagate, list(lg.handlers),
              getattr(lg, "_tuan_trace_ready", False))
     yield lg
@@ -31,17 +31,13 @@ def restore_http_logger():
     lg.propagate = saved[1]
     if saved[3]:
         lg._tuan_trace_ready = True
-    else:
-        if hasattr(lg, "_tuan_trace_ready"):
-            del lg._tuan_trace_ready
+    elif hasattr(lg, "_tuan_trace_ready"):
+        del lg._tuan_trace_ready
 
 
-def test_http_trace_writes_file(monkeypatch, tmp_path, restore_http_logger):
-    """TUAN_HTTP_TRACE=1 的诊断必须真的落文件, 不被 TUI 重定向吞掉。
-
-    模拟 attach_ui 的效果: 父 logger 桥接 + WARNING 级别, 且关闭传播。
-    """
-    lg = restore_http_logger
+def test_http_trace_writes_file(monkeypatch, tmp_path, restore_trace_logger):
+    """诊断必须落文件, 且**不能**把 _http 模块自身的 WARNING 报错挡在 TUI 之外。"""
+    lg = restore_trace_logger
     trace_file = tmp_path / "diag" / "http-trace.log"
     monkeypatch.setenv("TUAN_HTTP_TRACE", "1")
     monkeypatch.setenv("TUAN_HTTP_TRACE_FILE", str(trace_file))
@@ -50,29 +46,56 @@ def test_http_trace_writes_file(monkeypatch, tmp_path, restore_http_logger):
     lg.setLevel(logging.WARNING)
     lg.propagate = True
 
-    _http._ensure_trace_handler()
-    assert lg.level == logging.INFO
-    assert lg.propagate is False, "诊断不应进 TUI 渲染层"
-    lg.info("HTTP POST https://example.com/v1 | proxy=direct | connect=10s read=60s")
+    http_log = _http.log
+    saved = (http_log.level, http_log.propagate, list(http_log.handlers))
+    try:
+        t = _http._trace_logger()
+        assert t is lg
+        assert lg.level == logging.INFO
+        assert lg.propagate is False, "诊断不应进 TUI 渲染层"
+        # 关键: 诊断走独立 logger, _http.log 的 level/propagate/handlers 一个都不动
+        assert http_log.level == saved[0]
+        assert http_log.propagate == saved[1]
+        assert list(http_log.handlers) == saved[2]
 
-    content = trace_file.read_text(encoding="utf-8")
-    assert "https://example.com/v1" in content
-    assert "proxy=direct" in content
-    assert "connect=10s" in content
-    # 幂等: 二次调用不重复挂 handler
-    n = len(lg.handlers)
-    _http._ensure_trace_handler()
-    assert len(lg.handlers) == n
+        t.info("HTTP POST https://example.com/v1 | proxy=direct | connect=10s read=60s")
+        content = trace_file.read_text(encoding="utf-8")
+        assert "https://example.com/v1" in content
+        assert "proxy=direct" in content
+        assert "connect=10s" in content
+
+        # 模拟 TUI attach_ui 把桥接挂在 tuan_cli logger 上: WARNING 仍要能到达
+        parent = logging.getLogger("tuan_cli")
+        captured: list[logging.LogRecord] = []
+
+        class _Cap(logging.Handler):
+            def emit(self, record):
+                captured.append(record)
+
+        cap = _Cap()
+        parent.addHandler(cap)
+        try:
+            http_log.warning("TLS 证书校验失败 (fake)")
+        finally:
+            parent.removeHandler(cap)
+        assert any("TLS" in r.getMessage() for r in captured), \
+            "开 trace 后仍必须能在 TUI 里看到 _http 的 WARNING 报错"
+
+        # 幂等: 二次调用不重复挂 handler
+        n = len(lg.handlers)
+        _http._trace_logger()
+        assert len(lg.handlers) == n
+    finally:
+        http_log.setLevel(saved[0])
+        http_log.propagate = saved[1]
 
 
-def test_trace_off_keeps_logger_quiet(monkeypatch, restore_http_logger):
-    lg = restore_http_logger
+def test_trace_off_keeps_logger_quiet(monkeypatch, restore_trace_logger):
+    lg = restore_trace_logger
     monkeypatch.delenv("TUAN_HTTP_TRACE", raising=False)
     if hasattr(lg, "_tuan_trace_ready"):
         del lg._tuan_trace_ready
-    assert not lg.handlers or all(
-        not isinstance(h, logging.FileHandler) for h in lg.handlers
-    )
+    assert all(not isinstance(h, logging.FileHandler) for h in lg.handlers)
 
 
 def test_no_proxy_leading_dot_and_lowercase(monkeypatch):

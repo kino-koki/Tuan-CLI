@@ -48,14 +48,29 @@ NousResearch/hermes-agent 的 TUI 鼠标映射（行为契约移植，**非源�
 
 排查模型调用：`TUAN_HTTP_TRACE=1` 把实际端点/代理/三段超时/TLS 校验写进
 `~/.tuan/http-trace.log`（可用 `TUAN_HTTP_TRACE_FILE` 改路径）。诊断走独立
-文件 handler 并关闭传播，既不会被 TUI 的 logging 重定向按 WARNING 级别吞掉，
-也不会把 INFO 刷进全屏界面。
+独立子 logger 并关闭传播，既不会被 TUI 的 logging 重定向按 WARNING 级别吞掉，
+也不会把 INFO 刷进全屏界面；同时 `_http` 自身的 WARNING 报错照旧能进 TUI。
 
 ## 保留的 Tuan 自有资产
 
 SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态滚轮让位
 （`_wheel_owner`）、点击坐标映射（`_on_click`）—— 这些实现是正确的，只接入新的
 跟踪与加速语义，没有推倒重写。
+
+## 分级跟踪下的点击安全
+
+`buttons` / `all` 档开启 1002/1003 后，拖拽选择会产生 button-motion 事件并在松手时
+上报 `MOUSE_UP`。若不加判定，拖选终点落在卡片/菜单行上会直接误触选项（甚至执行命令）。
+因此鼠标绑定维护一个按下坐标：`MOUSE_DOWN` 记录、`MOUSE_MOVE` 置 `"drag"` 哨兵作废、
+`MOUSE_UP` 仅当按下点与释放点一致（或终端只发 UP 时按兼容路径）才调 `_on_click`。
+`wheel` 档 `tracking_allows_buttons()` 返回 False，完全不接点击映射，交回终端原生复制。
+
+## 零模型诊断的日志边界
+
+`TUAN_HTTP_TRACE=1` 走独立子 logger `tuan_cli._http.trace`（文件 handler +
+`propagate=False`），**不改动** `tuan_cli._http` 的 level / propagate / handlers。
+这样 INFO 诊断只进文件，而 `_http` 模块自身的 WARNING 报错（TLS 校验失败、连接错误）
+仍能经 `attach_ui()` 的桥接进 TUI 渲染层——两者互不干扰。
 
 ## 同轮修复的其它问题
 
@@ -64,3 +79,6 @@ SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态�
 | 模型调用无论什么供应商都失败 | `_http._proxy_for` 的 NO_PROXY 前导点判断、大小写环境变量；单次请求 timeout 不再被 `**_` 吞掉；`TUAN_HTTP_TRACE=1` 零模型诊断；`Accept` 按 stream 分离；`KernelModelAdapter` 在已运行事件循环内改线程执行 |
 | 模型输出不反 TUI | `TuiUI.stream` 不再 `pass`，转发 `stream_assistant`；`answer_md` 按轮去重并收尾。TUI 主对话走 `submit_in_tui` 直接调 `tui.stream_assistant`，slash 自定义命令走 `_run_turn` → `ui.stream` 桥接，两条独立路径各自接到同一个渲染入口 |
 | `/` 命令重复 2 次甚至多次 | `install_user_commands` 改为包装 `cmd_slash` 真身（不再只改 PEP 562 惰性门面），单一分派面；`_handle_enter` 加 350ms 提交幂等键 |
+| `stream=False` 输出重复 | `KernelModelAdapter.chat` 仅在 `stream=True` 时挂 `on_token`/`on_reasoning`，与 legacy adapter 契约一致 |
+| 拖选松手误触选项 | 按下/释放坐标一致性判定，button-motion 作废按下点；`wheel` 档不接点击 |
+| `/mouse` 非 TUI 提示误导 | 区分「已切换为」「已写入配置，下次启动 TUI 生效」「落盘失败」三种反馈 |
