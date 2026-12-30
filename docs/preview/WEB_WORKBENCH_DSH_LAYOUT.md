@@ -174,3 +174,48 @@ JS 每次只算 `rightbarMax = clamp(pref,300,0.7×viewport)` 与 track，
 
 JS 错误 0。`:root` 与 `dark` 令牌块仍逐字节未动，
 `--danger:#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 全原样。
+
+## 第四轮 · 工作区面板极简化（12 → 4 个看板）
+
+右侧「工作区面板」原有 12 个 dtab 模块看板，读起来像把全部后端端点平铺成
+导航。按「只留 2~4 个最主要模块看板，其他直接删除」清到 **4 个**：
+
+| 保留 | 理由 |
+|---|---|
+| 改动 `diff` | 爆破半径预览与 /undo 账本的落点，默认激活；`/diff /cost /budget /stats` 映射至此与 `tasks` |
+| 任务 `tasks` | 会话执行进度，`markLivePanels` 与工作模式切换都指向它 |
+| 审批 `approve` | 红线闸门，待处理审批直接出现在对话流 |
+| 安全 `safe` | ECS / 安全姿态基准，`/sandbox /impact /audit /offline` 的目标 |
+
+删除 8 个看板：文件、空间、后端、薄 Harness、组织、收口、团队·沙箱、办公。
+
+### 不是隐藏，是删除
+
+- **DOM**：8 个 `.dtab` 与 8 个 `.panel` 内容块整块移除，保留 `.dock-head`、
+  `.dock-tabs`、`.dock-scroll` 与 `.feed-bar` 骨架。
+- **数据链路**：`refreshPanels()` 里 16 个只服务这些看板的 `feedApi(...)` 条目
+  一并删掉（`/api/context`、`/api/completion/*`、`/api/teamsandbox/*`、
+  `/api/office/*`、`/api/org/*`、`/api/freehand/*`、`/api/backends/*`、
+  `/api/space/*`、`/api/files?path=`）。保留 5 条：`/api/security`、`/api/diff`、
+  `/api/ecs/doctor`、`/api/ecs/bench`、`/api/mcp`。
+  `FEED_LABEL` 同步收窄，`PREVIEW_EXT` 收成 `/api/ecs/`，不再产生无关的
+  「端点未注册」提示条。
+- **死引用**：`offlinePlaceholders` 的 `#tsBoundary/#ofBoundary` 兜底删除；
+  `WM_SPEC` 的 dock 指向重定向（team→tasks、cowork→approve，comfy 仍 tasks），
+  视图菜单「团队协作」改指 tasks。
+- **孤儿 CSS**：删除 67 行仅供被删看板使用的规则（`.sp-*`、`.be-*`、
+  `.fh-*`、`.og-*`、`.cp-row`、`.of-*` 等），保留仍被 JS 兜底引用的
+  `.sp-empty` 与 `.sb-empty*`。
+
+设计令牌、三轮布局层（三列 grid / `computeColumns` 求解 / 平列化 / inert /
+ThemePresenter / 偏好契约）全部未动。
+
+### 验证（Playwright + Chromium 实渲）
+
+4 tab / 4 panel，逐个点击 active 与 panel 同步；`/diff /sandbox /stats
+/impact /cost /budget` 经 `send()` → `runSlash` 全部落到保留看板；
+rail `56px`、右栏关闭 `280/1160/0`、暗色 `theme-color`、状态行折叠往返、
+窄屏抽屉 `inert` 与焦点归还全回归通过；`node --check` 通过，JS 错误 0。
+期间修掉一处结构风险：删末尾 panel 块时多删了 `.dock-scroll`/`.dock`/`.main`
+的闭合标签，导致底行脱离 grid；已补回并复验 `.app` 的 7 个子项与
+`866px 34px` 两行。
