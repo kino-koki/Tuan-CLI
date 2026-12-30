@@ -838,3 +838,69 @@ SSE 两条审批/提问即时入队且角标 2→1→0、批准与回答真发 P
 九套离线历史回归（v22 / v23 / panels / fullscreen / theme / v26 / v27 /
 cleanup / hero_cleanup）全重跑通过，`node --check` 通过。
 设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
+
+## 第十四轮 · 操作逻辑: dsh 简洁链 + 思考可见/动画/轨迹 + 上滚不被拽回
+
+用户指出两处反人类操作逻辑：agent 输出执行时应采用 dsh 的**简洁链、思考
+可见、动画、轨迹**；以及「用户手动上拉 web 页面不动（现在随 agent 输出随
+下滑）」。本轮从 dsh master 新拉 `packages/client/ui-chat`、
+`ui-trajectory`、`apps/web/tests/chat-scroll-contract.e2e.ts` 与
+`.agents/notes/archived/bug-fix/2026-09-22-chat-scroll-follow-and-footer-geometry.zh.md`
+精读，落到两件事。
+
+### ① 移植 ScrollFollow：跟随意图与滚动位置分离
+
+根因：业务脚本 `scrollBottom(){convo.scrollTop=convo.scrollHeight}` 被
+`liveText/liveTool/liveReason/liveApproval/addUser` 等 14 处直接调用，
+每次输出都无条件写 `scrollTop`，读者位置毫无地位。
+
+按 `use-scroll-follow.ts` 移植控制器：`sample()` 只把**读者位移**当意图
+（原生动画期间 target 未清，不改意图）、`toBottom()` 内容增长时对活跃的
+原生动画 retarget 而不是切断、`interrupt()` 在浏览器处理滚轮/触摸/键盘前
+取消原生动画、`settle()`/`scrollend` 结算落点、`jump()` 立即定位并采纳
+结果意图、`reset()` 用于导航。阈值 2px，reduced-motion 走即时定位。
+
+契约标记与 dsh 测试一致：`[data-chat-following-tail]`（跟随态）、
+`[data-chat-running]`（运行态）、`[data-chat-turn-spacer]`、
+`[data-chat-anchor-key]`、`[data-chat-flow-key]`、`data-chat-motion`、
+`data-streaming`、`Back to bottom`（`#toBottom` 的 aria-label/title）。
+`body[data-chat-unfollowed]` 只在「脱离跟随且离底 >120px」时出现按钮。
+
+**读者上滚后的锚定**：`holdAnchor()` 记录离视口顶最近的 anchor 行的 top，
+内容增长后 rAF 内比较，偏差 >2px 则补偿 `convo.scrollTop`（正是 e2e 里
+`awayAnchor` + `GEOMETRY_TOLERANCE` 的语义），配合浏览器原生 scroll
+anchoring 双保险。`scrollBottom` 改成委托 `FLOW.followBottom(false)`，
+只在跟随态才动；`grow()` 同理由 `toBottom(...,'instant')` 接管。
+`#toBottom` 点击走 `FLOW.backToBottom()`，`re-pin` 只来自读者自身动作——
+与 dsh 注记「re-pin 必须来自读者自身滚动」一致。
+
+### ② 简洁链 / 思考可见 / 动画 / 轨迹
+
+把 `liveAgent/liveText/liveReason/liveTool` 的实现接管为 dsh 风格的
+**按事件一行**的 `.flow-row` 链（发丝分隔、无卡片浮起），不再是大段文字
+加零散 tool-line：
+
+| dsh 依据 | 落地 |
+|---|---|
+| `ReasoningRow.tsx/.module.css` | `data-variant="think"` 折叠行固定 24px、`data-preview`、摘要取**最新完成段落首行**、`mask-image` 流式渐隐、点击展开 `.flow-think-body` 完整思考，`data-expanded` 切换不卸载 |
+| `CommandStatusRow.module.css` | 工具行 0.5px 状态边框 + 限高 260px 的 `.flow-cmd-body` 展开 args/out |
+| `RunningStatus.tsx`/`TextShimmer` | `[data-chat-running]` + 每秒计时 + `.flow-shimmer` 文字扫光；`data-chat-motion="rise"` 行入场；reduced-motion 全关 |
+| `TrajectoryTimeline` / `turn-rail-items` | `.flow-rail` 轨迹条按真实事件顺序投影 think/text/tool/approval 节点，点击即时定位到对应锚点行（导航用即时滚动） |
+| `ui-trajectory/README.zh.md` | 「流式输出期间跟随尾部，直到你向上滚动；向上滚动暂停跟随」 |
+
+审批/提问 SSE 事件由 `chainEvent()` 投影一条链行与轨迹节点，操作仍唯一
+交给 v28 审批看板（真发 `/api/approve`、`/api/ask`），不重复弹卡。
+`endLive` 包装成 `FLOW.finish()` 收口运行态、扫光与全部 `data-streaming`。
+
+### 验证
+
+`mock_backend.py` 的 SSE 改为先铺 40 段预置回复形成可滚动历史，再每
+0.35s 持续吐 delta + reason/approval/ask；`verify_flow.py` 端到端断言：
+链行 5 类齐全、`data-chat-motion`/`data-streaming` 标记、思考摘要与渐隐
+遮罩、展开后完整思考文本、轨迹节点数、运行态计时；
+**核心场景**：滚轮上滚 → `following=false` + Back to bottom 出现，
+随后 3s 内 8 片新输出、floor 1024→1224，`scrollTop 99→99`、锚点
+`69→69`；轨迹节点即时定位到目标行且保留落点；再上滚仍能脱离；
+点击回到底部 → 跟随恢复且后续增长跟到 floor；完成后流式标记归零。
+十套历史回归（含 v28 实时接入）全重跑通过，`node --check` 通过，
+JS 错误 0。设计令牌仍逐字节不动。
