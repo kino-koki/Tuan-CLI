@@ -855,11 +855,15 @@ class InteractMixin:
             direction, now_ms, has_modifier=has_precision_modifier(modifiers)
         )
         if rows is None:
+            # 加速状态机返回的已是最终行数 (已含 base)。旧实现在这里又
+            # 乘了一次 base: 旋钮=3 实际滚 9 行、xterm.js 路径滚 54 行,
+            # 旋钮=20 更会到 400/2400 行 —— 一格直接翻出整个对话历史。
             rows = compute_wheel_step(self._wheel_accel, direction, now_ms)
+        else:
+            # precision: 至多一个 wheelStep, 不参与加速, 但仍受旋钮影响。
+            rows = max(1, int(round(rows * base)))
         if rows:
-            # 视口偏移按终端行取整; 速度旋钮 <1 时至少滚 1 行, 保证有反馈。
-            delta = int(round(direction * rows * base)) or direction
-            self._scroll_log(delta)
+            self._scroll_log(direction * rows)
         # rows == 0: 方向翻转待判 (bounce detection), 调用方 no-op
         try:
             event.app.invalidate()

@@ -83,6 +83,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 新增 `tests/test_round4_regressions.py` (8 项, 含可控时钟下的 momentum 端到端
 断言), 同步 `test_hermes_mouse.py` 的 reset 序列断言; 合并回归集合 871 passed。
 
+### 修复 · 继续完善 (速度旋钮双重缩放 / 加速路径行数口径统一)
+
+本轮抓到的是上一轮旋钮接线后**最影响实际手感**的数值 bug, 此前
+`test_scroll_speed_knob_applies_to_real_wheel` 断言 `moved >= 3`, 被双重缩放
+后的 9 行蒙混过关:
+
+- **`_mouse_wheel` 把已含旋钮的行数又乘了一次 `base`**:
+  `compute_wheel_step` 的两条路径返回值都已含 base, 而调用方还做
+  `int(round(direction * rows * base))` —— 实测 base=3 时 native 滚 9 行
+  (应 3)、xterm.js 滚 54 行 (应 18); base=20 时更到 400 / 2400 行,
+  一格直接翻出整个对话历史。现去掉二次缩放, `delta = direction * rows`。
+- **`mult` 语义混淆**: `init_wheel_accel` / `_reset` 把相对倍率 `mult` 从
+  `base` 起步, 与 native 的绝对 cap `WHEEL_ACCEL_MAX=6` 冲突 —— base>6 时
+  `min(6, base+0.3)=6`, 旋钮越大反而越慢甚至失效; xterm.js 路径又另算一套。
+  现统一为 `mult` = 相对倍率 (1.0 起步, cap 6/15), `base` = 旋钮基线行数,
+  最终行数 = `mult * base` **只乘一次**, 两条路径口径一致。
+- **precision 单独按旋钮换算**: 精度模式返回 1 步, 乘 `base` 得一个
+  wheelStep (受旋钮影响但不参与加速), 不再随加速状态机放大。
+- 同步 `test_hermes_mouse.py` 的 `st.mult == 3` 混淆断言为 `mult == 1.0`,
+  补强 `test_round4_regressions.py` 的 `moved >= 3` 为 `moved == 3`。
+
+新增 `tests/test_round5_regressions.py` (8 项, 用捕获 `_scroll_log` delta 精确
+锁定"旋钮只生效一次"与两路径一致性); 合并回归集合 879 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

@@ -97,8 +97,11 @@ class WheelAccelState:
 
 
 def init_wheel_accel(xterm_js: bool = False, base: float = 1.0) -> WheelAccelState:
+    # mult 是**相对倍率** (1.0 起步, cap 6/15); base 是速度旋钮的基线行数。
+    # 二者相乘一次得到最终行数。旧实现让 mult 从 base 起步, 与 native 的
+    # 绝对 cap 6 冲突 (base>6 时旋钮反被压回 6), 且两条路径口径不一致。
     return WheelAccelState(
-        mult=max(0.01, float(base)), base=max(0.01, float(base)),
+        mult=1.0, base=max(0.01, float(base)),
         xterm_js=bool(xterm_js),
     )
 
@@ -144,7 +147,7 @@ def init_wheel_accel_for_host(base: Optional[float] = None) -> WheelAccelState:
 
 
 def _reset(state: WheelAccelState, now: float, direction: int) -> None:
-    state.mult = state.base
+    state.mult = 1.0
     state.dir = direction
     state.time = now
     state.frac = 0.0
@@ -153,14 +156,17 @@ def _reset(state: WheelAccelState, now: float, direction: int) -> None:
 
 
 def native_step(state: WheelAccelState, direction: int, now: float) -> int:
-    """Native 终端路径: gap<5ms burst → 1 行; <40ms ramp +0.3 cap 6。"""
+    """Native 终端路径: gap<5ms burst → 1 行; <40ms ramp +0.3 cap 6。
+
+    返回**最终行数** (相对倍率 mult × 速度旋钮 base), 调用方不得再乘 base。
+    """
     gap = (now - state.time) if state.time else float("inf")
 
     # idle disengage 先跑, 避免 pending bounce 把"暂停后点一下"误判成翻转
     if state.wheel_mode and gap > WHEEL_MODE_IDLE_DISENGAGE_MS:
         state.wheel_mode = False
         state.burst_count = 0
-        state.mult = state.base
+        state.mult = 1.0
 
     if state.pending_flip:
         state.pending_flip = False
@@ -173,13 +179,13 @@ def native_step(state: WheelAccelState, direction: int, now: float) -> int:
             state.wheel_mode = True
             state.mult = min(state.mult + WHEEL_MODE_RAMP, WHEEL_MODE_CAP)
             state.time = now
-            return max(1, int(state.mult * state.base / max(state.base, 1e-6)))
+            return max(1, int(state.mult * state.base))
 
     if gap < WHEEL_BURST_MS:
         state.burst_count += 1
         if state.burst_count >= 5:  # trackpad flick → disengage wheel-mode
             state.wheel_mode = False
-            state.mult = state.base
+            state.mult = 1.0
     else:
         state.burst_count = 0
 
@@ -191,18 +197,21 @@ def native_step(state: WheelAccelState, direction: int, now: float) -> int:
         return 0
 
     if gap > WHEEL_ACCEL_WINDOW_MS:
-        state.mult = state.base
+        state.mult = 1.0
     else:
         state.mult = min(WHEEL_ACCEL_MAX, state.mult + WHEEL_ACCEL_STEP)
     if state.wheel_mode:
         state.mult = min(WHEEL_MODE_CAP, state.mult + WHEEL_MODE_RAMP)
     state.time = now
     state.dir = direction
-    return max(1, int(state.mult))
+    return max(1, int(state.mult * state.base))
 
 
 def xtermjs_step(state: WheelAccelState, direction: int, now: float) -> int:
-    """xterm.js 路径: 150ms 半衰期衰减, cap 3 slow / 6 fast, frac 携带余量。"""
+    """xterm.js 路径: 150ms 半衰期衰减, cap 3 slow / 6 fast, frac 携带余量。
+
+    同样返回最终行数 (mult × base + frac), 与 native 口径一致。
+    """
     gap = (now - state.time) if state.time else float("inf")
     if gap > WHEEL_DECAY_IDLE_MS or direction != state.dir:
         _reset(state, now, direction)
@@ -219,7 +228,11 @@ def xtermjs_step(state: WheelAccelState, direction: int, now: float) -> int:
 
 
 def compute_wheel_step(state: WheelAccelState, direction: int, now: float) -> int:
-    """返回本次滚轮应滚动的行数; 0 = 方向翻转待判, 调用方应 no-op。"""
+    """返回本次滚轮应滚动的**最终行数** (已含速度旋钮 base)。
+
+    0 = 方向翻转待判, 调用方应 no-op。调用方不要再乘 base —— 旋钮只在
+    这里生效一次, 否则 base=3 会变成 9 行、base=20 会变成 400 行。
+    """
     if direction not in (-1, 1):
         return 0
     return xtermjs_step(state, direction, now) if state.xterm_js \

@@ -102,7 +102,7 @@ def test_scroll_speed_knob_applies_to_real_wheel(monkeypatch):
     before = tui._scroll_state()[1]
     tui._mouse_wheel(_wheel_sgr(), up=True, modifiers=frozenset())
     moved = before - tui._scroll_state()[1]
-    assert moved >= 3, f"旋钮=3 时首格至少应滚 3 行, 实际 {moved}"
+    assert moved == 3, f"旋钮=3 时首格应恰好 3 行 (双重缩放会给 9), 实际 {moved}"
     assert tui._wheel_accel.base == 3
 
 

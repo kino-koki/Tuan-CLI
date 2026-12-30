@@ -98,7 +98,7 @@ def test_read_scroll_speed_base_clamped(monkeypatch):
 def test_init_for_host_uses_speed_knob(monkeypatch):
     monkeypatch.setenv("TUAN_TUI_SCROLL_SPEED", "3")
     st = init_wheel_accel_for_host()
-    assert st.base == 3 and st.mult == 3
+    assert st.base == 3 and st.mult == 1.0, "mult 是相对倍率, base 是旋钮; 二者不得混用"
 
 
 # ============================================================ precision / page

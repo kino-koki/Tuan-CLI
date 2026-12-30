@@ -66,6 +66,19 @@ SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态�
 `MOUSE_UP` 仅当按下点与释放点一致（或终端只发 UP 时按兼容路径）才调 `_on_click`。
 `wheel` 档 `tracking_allows_buttons()` 返回 False，完全不接点击映射，交回终端原生复制。
 
+## 行数口径: 旋钮只生效一次
+
+`WheelAccelState.mult` 是**相对倍率**（1.0 起步，cap 6 / wheel-mode cap 15），
+`base` 是速度旋钮的基线行数；最终行数 = `mult * base`，**只乘一次**。两条加速
+路径（native ramp、xterm.js 衰减）的 `compute_wheel_step()` 都返回这个最终行数，
+`_mouse_wheel` 直接 `direction * rows`，不得再乘 `base`。precision 模式返回 1 步，
+单独乘 `base` 换算成一个 wheelStep，不参与加速。
+
+早期实现把 `mult` 从 `base` 起步（与 native 的绝对 cap 6 冲突，base>6 时旋钮反而
+失效），调用方又乘一次 `base`：base=3 时 native 滚 9 行、xterm.js 滚 54 行，
+base=20 到 400 / 2400 行。现在由 `test_round5_regressions.py` 捕获 `_scroll_log`
+的 delta 精确锁定。
+
 ## precision sticky 的窗口起点
 
 `PrecisionWheel` 的 sticky 是「释放修饰键后固定 `PRECISION_WHEEL_STICKY_MS`
@@ -103,3 +116,4 @@ attach 时 `_animate` 首帧能再发 DECSET。
 | `/mouse` 非 TUI 提示误导 | 区分「已切换为」「已写入配置，下次启动 TUI 生效」「落盘失败」三种反馈 |
 | 释放修饰键后滚轮锁死慢速 | `PrecisionWheel` 的 sticky 起点改为最后一次带修饰键事件，80ms 后回到加速路径 |
 | 1015 残留 / 重进 TUI 滚轮失效 | reset 序列补 `1015l`；`detach_ui` 复位 `_mouse_tracking_applied` |
+| 速度旋钮一格翻出整个历史 | `mult` 改相对倍率、行数只乘一次 `base`；两条加速路径口径统一 |
