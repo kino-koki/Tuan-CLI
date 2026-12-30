@@ -409,3 +409,65 @@ v22 契约、面板极简化两套历史回归重跑通过；`node --check` 通�
 `InputBar` 属会话内容层，工作台保留自身的 hero 与 composer 视觉。
 
 设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
+
+## 第七轮 · 暗色主题归位（黑色版本不再偏离原本）
+
+用户复核指出暗色版本「已经严重偏离原本」。拉第一轮布局改动前的
+`2d44f16441` 版本实渲暗色对照，定位到根因是**第三轮 v21 平列化的
+过度覆盖**，不是令牌问题：
+
+`AppFrame.module.css` / `ui-sidebar-right` README 的「它是页面的一列，
+不是压在页面上的卡片」针对的是**浮起感**（景深、折射、玻璃卡片），
+并不要求三列与中栏是同一个颜色：dsh 自己的 `.sidebarCol` 用
+`--dsw-specific-sidebar-fill`，`.centerCol` / `.bottomRow` 才用
+`--dsw-alias-bg-base`，macOS 桌面壳还给侧栏 translucent tint/wash。
+v21 把这条减法写成了「三列一律 `background:var(--canvas)!important`
++ `backdrop-filter:none` + `box-shadow:none` + `::before{display:none}`」，
+等于把暗色令牌块专为暗色定义的 `--glass-soft` 叠层（1580-1582）、
+v10 上缘高光 `--v10-hi`、以及「让玻璃面有厚度」的斜向 `::before`
+白光（`opacity:.3`）一并抹平。浅色下底色本来就接近，问题不显；
+暗色下三列与中栏全部 `#141610`，整屏一片死黑。
+
+### 修复口径
+
+新增 v24 层，**只在 `html[data-scheme="dark"]` 下**把列底色与高光还给
+原本：
+
+| 项 | 修复前（v21 覆盖） | 修复后 = 原本 |
+|---|---|---|
+| 三列 / 顶栏 | `--canvas` `#141610` | `--glass-soft` `rgba(34,37,26,.44)` |
+| 滚动态顶栏 | `--canvas` | `--glass-soft` |
+| 全屏形态 dock | `--canvas` | `--glass-soft` |
+| `shell.bottom` | `--canvas` | `--surface` `#1B1D16` |
+| 上缘高光 | `none` | `--v10-hi`（内联，不含 `--v10-depth` 外景深） |
+| `::before` 斜向白光 | `display:none` | `display:block; opacity:.3` |
+| `backdrop-filter` | `none` | 保持 `none` |
+| 0.5px 发丝分栏 | 保留 | 保留 |
+
+刻意**不**恢复 `backdrop-filter` 与 `--v10-depth` 外景深，所以暗色没有
+退回「浮起玻璃卡片」；这恰好对应 dsh 的 specific-sidebar-fill 与
+alias-bg-base 分色。浅色主题完全不受影响，仍是 dsh 平列化口径。
+
+### 量化对照（实渲像素中位色）
+
+| 区域 | 原本 `2d44f16441` | 修复前 | 修复后 |
+|---|---|---|---|
+| 侧栏空白 | `#1A1C13` | `#141610` | `#1A1C14` |
+| 顶栏空白 | `#1F2118` | `#141610` | `#1F2119` |
+| 中栏 | `#141610` | `#141610` | `#141610` |
+
+修复前三列与中栏零差别（这就是「一片死黑」），修复后回到原本同一档
+（±1_RGB，来自高光取整）；computed style 更是与原本逐字符一致：
+`rgba(34, 37, 26, 0.44)`、`::before opacity 0.3`、`backdrop-filter none`。
+
+### 验证
+
+暗色/滚动态/全屏形态/浅色四态 computed 对照；v22 契约、v23 剩余契约、
+面板极简化、push/fullscreen 形态四套历史回归全部重跑通过；
+`node --check` 通过，JS 错误 0。`theme-color` 仍跟 body 背景
+`#141610`，与原本一致。设计令牌仍逐字节不动：`#C8161D` 两处、
+`--r-brand:3px`、`web_tokens.py` 原样。
+
+**口径说明**：现在浅色走 dsh 的实心底平列化，暗色走原本的
+`--glass-soft` 叠层 + 结构高光；这是两轮用户诉求（对齐 dsh 骨架、
+暗色别偏离原本）的并集，不是矛盾。
