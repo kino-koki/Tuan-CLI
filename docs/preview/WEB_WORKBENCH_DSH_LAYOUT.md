@@ -686,3 +686,57 @@ JS 错误 0。
 §品牌与 New Session 的 workspace 绑定优先级与版本徽标复制属产品层，不套用。
 
 设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
+
+## 第十一轮 · 真删示例数据与底部 logo
+
+用户要求：删"本地工作区"旁边的 logo（左上角不动）、删示例会话
+（「无用而且下载这个版本会一起搞下来」）。按**真删 DOM/静态数据**处理，
+不是 CSS 隐藏，也不是运行时清空。
+
+### ① 底部账户入口的 logo
+
+`#sbTheme` 里的 `<span class="avatar" aria-label="TUAN"></span>` 整块移除，
+它原先复用 `--tuan-logo` mask 做「与左上角 LOGO 同源」的 3px 玻璃方框。
+左上角 `.brand-mark` 与其 `--tuan-logo` 变量**原样保留**；`#sbTheme` 现在
+只有文字块 + 随主题切换的太阳/月亮图标（v25 仍在同步两处图标）。
+顺带清掉 4 组只为已删 DOM 服务的孤儿 CSS：`.avatar` 的三段专属规则
+（24px 圆头像 / 20px 方形等宽 / 3px mask 徽标）与 `.proj`/`.proj .cnt`。
+组合选择器里与 `.brand-mark`、`.chip-mini` 等共享的 `.avatar` 项不动。
+
+### ② 示例会话
+
+`.sb-scroll` 里原有 **8 条静态 `.sess`**（会话 4 / 项目 2 / 子 Agent 2）、
+1 条 `.proj`（`~/dev/tuan-cli` + 计数 4）以及"项目""子 Agent"两个整组，
+全部连同标题、时间戳、`2,497 payloads`、`320dp / 横屏`、`50MB 防线`
+等假数据一起删除。顶栏初始标题 `重构权限裁决层` 改为 `新会话`，
+`document.title` 由 v23 DocumentTitle 派生为
+`新会话 · TUAN · Web Workbench`。
+
+**保留"会话"分组的壳**：`.sb-group` / `.sb-label` / 两个 `.grp-acts`
+mini 按钮（新建、归档）是导航结构，且 `renderSessions()` 用
+`$('.sb-group')` 作 `/api/sessions` 的渲染容器；`data-sidebar-scrollport`、
+`scrollbar-gutter:stable`、quiet 滚动条与 v27 的 3px 内缩样式都还挂在这套
+结构上。删掉静态数据后会话区是干净空态，真会话进来仍能正确套用样式。
+
+### 验证
+
+`verify_cleanup.py` 双层级校验：
+- **源文件级**：13 组示例文案在单文件 HTML 中零残留、`class="avatar"`
+  零命中、`class="brand-mark"` 恰 1 —— 直接对应"下载这个版本会一起搞下来"；
+- **运行态**：`.sess`/`.proj`/`.avatar` 全为 0、`.sb-group` 恰 1、左上角
+  logo 28px 且 mask 仍是 data URL、账户入口只剩 `acct-meta` + 图标、
+  `data-sidebar-scrollport` 与两个 mini 按钮在、搜索面板显示
+  「没有匹配的会话」、新建会话与文档标题正常；
+- **动态链路**：按 `renderSessions` 的结构注入 2 条真会话，验证
+  `padding-left:5px` + `border-left:3px` + `background-clip:padding-box`
+  + 253px 行宽等 v27 契约仍生效；
+- **手机抽屉**：无 avatar、左上角 logo 在、会话空态、切暗色正常。
+
+七套历史回归（v22 契约 / v23 剩余契约 / 面板极简化 / push-fullscreen /
+主题 56 项矩阵 / v26 抽屉与宿主声明 / v27 侧栏外壳）全部重跑通过；
+`node --check` 通过，JS 错误 0。`verify_v23.py` 的初始标题断言与
+`verify_v27.py` 的会话样式探针按新口径更新。
+（`verify_dsh.py` 是早期针对独立 mock 服务 `127.0.0.1:8123` 的骨架测试，
+与当前单文件工作台无关，本轮未纳入。）
+
+设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
