@@ -597,3 +597,92 @@ v22 契约 / v23 剩余契约 / 面板极简化 / push-fullscreen 形态 / 主�
 五套历史回归重跑通过（其中两套验证脚本按新的 `light dark` 口径更新断言）；
 `node --check` 通过，JS 错误 0。设计令牌仍逐字节不动：`#C8161D` 两处、
 `--r-brand:3px`、`web_tokens.py` 原样。
+
+## 第十轮 · 侧栏外壳契约（`ui-sidebar/README.zh.md` 全文）
+
+前九轮把框架层、主题层、抽屉层都对齐了，这轮精读尚未全文用过的
+`packages/client/ui-sidebar/README.zh.md`（19383 字节），把**侧栏外壳**
+自身的契约补齐。五件事，都可实证：
+
+### ① 四个可继承外壳变量 + 底色内缩不移动内容
+
+§理解实现：「侧边栏根节点向 `sidebar.workspaces` 与 `sidebar.settings`
+提供可继承的 CSS 属性：`--dsh-sidebar-inline-padding:8px`、
+`--dsh-sidebar-row-padding:12px`、`--dsh-sidebar-label-gap:6px` 和
+`--dsh-sidebar-paint-inset:3px`」「底色内缩不移动内容：行从左右内边距中
+减去该内缩值，并以等宽透明边框承载内缩」。
+
+`.sidebar` 发布这四个值；`.sess` 由 `padding:4px 8px` 改为
+`padding-inline:calc(8px − 3px)` + `border-inline:3px solid transparent`
++ `background-clip:padding-box` + `box-sizing:border-box`，**盒宽与行位置
+不变**（8 = 5+3），只是悬停/选中底色两侧各内缩 3px；行尾状态圈同步从
+`right:8px` 移到 `right:11px`。另发布 `--dsh-sidebar-animating-duration/
+ease`，取自 AppFrame 轨道的同一条 slow/ease-in-out，供 §折叠行为的
+"展开内容沿框架轨道同一条曲线缓动"使用。
+
+### ② `data-sidebar-scrollport` 与 `scrollbar-gutter:stable`
+
+§理解实现：「展开时视口带有 `data-sidebar-scrollport`，这是供测试和集成方
+定位的稳定标记」「避免行位移的空间预留属于滚动区域本身，所以显示滑块不会
+引起重排」。`.sb-scroll` 补标记与 `scrollbar-gutter:stable`。
+
+**修掉一处真实竞态**：最初用 `getBoundingClientRect().width` 判定展开态，
+rail 过渡的动画帧（实测 100ms 时 67.9px）会被误判成展开，且
+`transitionend` 前 MutationObserver 不再触发，标记残留。改为读框架布局
+owner 报告的**目标栏宽** `--frame-sidebar`（rail 时立刻是 56px、抽屉 0px），
+不依赖动画中间值。实测：桌面展开 `true` → rail `false` → 展开 `true`。
+
+### ③ quiet 滚动条：500ms 延迟 + 200ms 线性淡出
+
+§滚动条：「指针在侧栏外时，外壳在已绑定的滚动容器上设置
+`data-sidebar-scrollbar-quiet`……指针离开后，滑块先保留 500ms，再在 200ms
+内线性淡出；淡出结束前指针返回会立即重新显示滑块，减弱动态效果时保留延迟
+但不淡出。是否在栏内按栏的矩形范围判定，对每次到达该栏的指针移动都会判定，
+因此指针位于固定定位的设置面板或栏外的 portal 菜单上时，同样算作在栏外」。
+
+上一轮 v26 用的是 `:hover`/`:focus-within` 简版；本轮换成矩形判定 +
+500ms 定时 + 200ms `linear` 过渡 + `focusin` 立即唤醒 +
+`prefers-reduced-motion` 只关淡出不关延迟。实测四态：栏外 200ms 仍亮、
+600ms 设 quiet、指针返回立即恢复、`x=281`（侧栏矩形之外）算栏外；
+滑块显隐前后 `.sess` 盒宽逐像素不变。
+
+### ④ `aria-keyshortcuts` 与折叠开关提示
+
+§品牌与 New Session / §折叠行为：「所有控件均提供 `aria-keyshortcuts`」
+「侧栏及会话头部的开关从命令目录读取当前有效快捷键，用于悬停、键盘聚焦
+提示和 `aria-keyshortcuts`」。按工作台命令目录给 7 个控件补属性：
+`#newSession` `Control+N Meta+N`、`#navToggle`/`#navReopen`
+`Control+B Meta+B`、`#openPalette` `Control+K Meta+K`、`#dockToggle`
+`Control+I Meta+I`、`#themeBtn`/`#sbTheme` `Control+Shift+L Meta+Shift+L`；
+`#navToggle` 的 title 补上 `⌘B / Ctrl+B`。
+
+### ⑤ 抽屉 ↔ 图标栏焦点转交
+
+§使用本包 / §折叠行为：「打开的抽屉切换为收起图标栏时，仍在展开内容中的
+焦点会在该内容卸载前转交给图标栏开关」「收起的图标栏变为隐藏抽屉时，侧栏
+将自身焦点转交给顶部展开按钮」。v21 已管首聚焦/Escape 归还，v27 补形态
+切换时的转交，并额外补一条真实缺口：**图标栏开关点下后自身被隐藏，焦点
+原本会落到 `body`**；现在记下这次展开，在展开内容挂载后把焦点交给
+`#newSession`。
+
+工作台 390px 没有"抽屉→图标栏"形态（`toggleNav()` 在 mobile 下只 toggle
+`drawer-open`），所以兼容分支在此不适用；验证按 README 的另一条「将焦点还
+给打开它的控件」断言 `focus=hamb`。跨桌面 rail 与手机抽屉的实测：
+抽屉开 → `navToggle`；内容聚焦 → `sbSettings`；Mod+B 切出 → `hamb`；
+回抽屉 → `navToggle`；桌面 rail→展开 → 焦点不再丢到 `body`。
+
+### 第十轮验证与仍存差异
+
+`verify_v27.py` 断言四个变量 computed 值、`data-sidebar-scrollport` 三态、
+`scrollbar-gutter:stable`、内缩后的 padding/border/clip/box-sizing 与
+行尾圈位置、`aria-keyshortcuts` 七个、quiet 四态与行宽不变量、焦点五态。
+六套历史回归（v22 契约 / v23 剩余契约 / 面板极简化 / push-fullscreen /
+主题 56 项矩阵 / v26 抽屉与宿主声明）全部重跑通过；`node --check` 通过，
+JS 错误 0。
+
+如实保留的差异：§全局面板入口的 `sidebar.panellist` 注册模型、更多菜单与
+取消固定、§理解实现的滚轮手势跨导航边界分配与原生拖拽自动滚动、§点击埋点
+的 `sidebar_menu_click`，都属于 dsh 插件组合层，工作台无对应席位与埋点服务；
+§品牌与 New Session 的 workspace 绑定优先级与版本徽标复制属产品层，不套用。
+
+设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
