@@ -740,3 +740,43 @@ mini 按钮（新建、归档）是导航结构，且 `renderSessions()` 用
 与当前单文件工作台无关，本轮未纳入。）
 
 设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
+
+## 第十二轮 · 删 hero 圈内引导与最近项目 + git 署名固化
+
+用户给出首屏截图，红圈圈住 `#hero` 下方两块：四个 starter 引导按钮
+（梳理四道闸门 / 查看本轮改动 / 查看 undo 范围 / 跑本地安全基准）与两张
+recent 工作区卡（`~/dev/tuan-cli` 继续上次·4 个会话、`~/notes/tuan`
+文档与安全基准），要求真删（「无用的东西，看着还不好」）。
+
+### 删除范围
+
+- `.starter-row` 与 `.recent-row` 两个整块 DOM 连同 6 个按钮删除，
+  `#hero` 只剩 `#welcome`（TUAN 粒子字标 + 工作区已就绪 + 副标题）。
+- 两段空转绑定 `$$('.starter')` / `$$('.recent')` 删除。
+- `renderSessions()` 的侧栏空态原本还会注入 3 个 `.sb-empty-t`，**文案与
+  圈内 starter 完全同源**（梳理四道闸门 / 查看本轮改动 / 跑本地安全基准），
+  一并收成纯「暂无会话」——否则 `/api/sessions` 返回空时，刚删掉的引导
+  会从侧栏换个位置冒出来，且假文案仍随单文件下载。
+- 规则级清掉 33 条**专属** CSS，再补清 3 条残留选择器
+  （`.recent-row{display:none}`、`.starter-row .starter:nth-child(n+3)`、
+  组合选择器里的 `.starter-row,`）。组合选择器中与 `.pill`/`.btn`/`.cfoot`
+  等共享的规则**整条保留**，避免误伤其他控件。
+
+### git 署名
+
+用户要求「无论本地 git 工作还是推送云端，git 署名永远 kino-koki」。
+核验现有云端提交：`author.login` 与 `commit.author` / `commit.committer`
+均为 `kino-koki <1736306360@qq.com>`。本地原先 `user.name` / `user.email`
+完全未配置，现写入 `/data/workspace/.gitconfig` 同名同邮箱；实测空提交
+`%an <%ae> | %cn <%ce>` 输出 `kino-koki <1736306360@qq.com>` 两次。
+后续本地 git 操作带 `GIT_CONFIG_GLOBAL=/data/workspace/.gitconfig`，云端
+建 commit 时显式传 `author` / `committer` 同名同邮箱，双端一致。
+
+### 验证
+
+`verify_hero_cleanup.py`：源文件级 14 组圈内标记零残留；桌面浅/桌面暗/
+手机浅三态断言 `.starter`/`.recent`/`.starter-row`/`.recent-row`/`.sb-empty-t`
+全 0、`#hero` 仅 `welcome` 一个子节点、字标与问候文案不变、composer 仍在
+hero 下方；输入发送后 hero 正常撤下；侧栏动态空态只剩「暂无会话」。
+八套历史回归（含上一轮清理专项）全重跑通过，`node --check` 通过，
+JS 错误 0。设计令牌仍逐字节不动。
