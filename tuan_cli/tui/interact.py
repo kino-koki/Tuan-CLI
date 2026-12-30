@@ -12,7 +12,7 @@ from .keybindings import load_user_bindings, parse_chord, user_keys
 from .inputkit.hermes_mouse import (
     PrecisionWheel, compute_wheel_step, has_precision_modifier,
     init_wheel_accel_for_host, normalize_mouse_tracking, page_step,
-    read_scroll_speed_base, tracking_allows_buttons,
+    tracking_allows_buttons,
 )
 
 import logging
@@ -841,9 +841,10 @@ class InteractMixin:
             return
 
         if not hasattr(self, "_wheel_accel") or self._wheel_accel is None:
-            self._wheel_accel = init_wheel_accel_for_host(
-                read_scroll_speed_base(getattr(self, "_MOUSE_WHEEL_LINES", 1))
-            )
+            # 让 init_wheel_accel_for_host 内部统一读旋钮 (TUAN_TUI_SCROLL_SPEED
+            # 等三个别名), 不再在外面读一次又把结果当 base 传进去 —— 那种写法
+            # 让内部 read_scroll_speed_base() 被短路, 旋钮口径分散在两处。
+            self._wheel_accel = init_wheel_accel_for_host()
         if not hasattr(self, "_precision_wheel") or self._precision_wheel is None:
             self._precision_wheel = PrecisionWheel()
 

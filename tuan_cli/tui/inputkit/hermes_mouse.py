@@ -236,15 +236,23 @@ class PrecisionWheel:
 
     active: bool = False
     dir: int = 0
-    last_event_at_ms: float = 0.0
+    last_modifier_at_ms: float = 0.0   # 修饰键**最后一次**按下的时刻 (sticky 起点)
     last_scroll_at_ms: float = 0.0
 
     def step(self, direction: int, now: float, *, has_modifier: bool) -> Optional[int]:
-        """返回 1 = 精度滚动一步, 0 = 节流 no-op, None = 走加速路径。"""
-        sticky = self.active and (now - self.last_event_at_ms < PRECISION_WHEEL_STICKY_MS)
+        """返回 1 = 精度滚动一步, 0 = 节流 no-op, None = 走加速路径。
+
+        Hermes 的 sticky 是「释放修饰键后固定 80ms 窗口」, 防止 momentum 中途
+        串档。窗口起点必须是**最后一次带修饰键的事件**, 不能随无修饰事件续期:
+        否则滚轮 momentum 的事件间隔通常 <80ms, sticky 会被自己不断续命,
+        加速状态机永远拿不到事件 —— 表现为"滚轮被锁死在逐行慢速"。
+        """
+        sticky = self.active and (
+            now - self.last_modifier_at_ms < PRECISION_WHEEL_STICKY_MS)
         if has_modifier or sticky:
             self.active = True
-            self.last_event_at_ms = now
+            if has_modifier:
+                self.last_modifier_at_ms = now   # 只在这里推进窗口起点
             if direction == self.dir and now - self.last_scroll_at_ms < PRECISION_WHEEL_MIN_GAP_MS:
                 return 0
             self.last_scroll_at_ms = now
@@ -329,8 +337,13 @@ def mouse_tracking_sequences(mode: str) -> tuple[str, ...]:
 
 
 def reset_mouse_tracking_sequences() -> tuple[str, ...]:
-    """DECRST: 先关派生能力, 再关基础滚轮, 避免残留悬停事件。"""
-    return tuple(f"\x1b[?{s}l" for s in ("1003", "1002", "1006", "1000"))
+    """DECRST: 先关派生能力, 再关基础滚轮, 避免残留悬停事件。
+
+    1015 (urxvt) 一并撤销: prompt_toolkit 的 ``enable_mouse_support()`` 会开它,
+    同一进程里若曾以 ``mouse_support=True`` 起过 TUI (或宿主终端被别的程序开过),
+    残留 1015 会让滚轮改走 urxvt 编码上报, 且退出后污染宿主终端。
+    """
+    return tuple(f"\x1b[?{s}l" for s in ("1003", "1002", "1015", "1006", "1000"))
 
 
 def tracking_allows_buttons(mode: str) -> bool:

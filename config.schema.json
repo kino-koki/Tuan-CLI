@@ -882,6 +882,17 @@
           "type": "string",
           "default": "",
           "description": "配置项 ui.editor（默认值: ''）"
+        },
+        "mouse_tracking": {
+          "type": "string",
+          "enum": [
+            "off",
+            "wheel",
+            "buttons",
+            "all"
+          ],
+          "default": "all",
+          "description": "TUI 鼠标分级跟踪 (Hermes /mouse): off/wheel/buttons/all"
         }
       },
       "additionalProperties": true,

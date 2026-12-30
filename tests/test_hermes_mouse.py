@@ -140,7 +140,9 @@ def test_mouse_tracking_modes_and_sequences():
     assert mouse_tracking_sequences("wheel") == ("\x1b[?1000h", "\x1b[?1006h")
     assert "\x1b[?1002h" in mouse_tracking_sequences("buttons")
     assert "\x1b[?1003h" in mouse_tracking_sequences("all")
-    assert len(reset_mouse_tracking_sequences()) == 4
+    assert len(reset_mouse_tracking_sequences()) == 5
+    assert "\x1b[?1015l" in reset_mouse_tracking_sequences(), \
+        "pt enable_mouse_support 会开 1015, 退出时也必须撤销"
 
 
 def test_tracking_buttons_gating():

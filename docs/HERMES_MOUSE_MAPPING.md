@@ -44,7 +44,8 @@ NousResearch/hermes-agent 的 TUI 鼠标映射（行为契约移植，**非源�
 （`HERMES_TUI_MOUSE_TRACKING` 亦可）优先，`TUAN_NO_MOUSE=1` 为 legacy kill switch。
 
 滚轮手感旋钮：`TUAN_TUI_SCROLL_SPEED` / `HERMES_TUI_SCROLL_SPEED` /
-`CLAUDE_CODE_SCROLL_SPEED`，默认 1，clamp (0, 20]。
+`CLAUDE_CODE_SCROLL_SPEED`，默认 1，clamp (0, 20]。旋钮由
+`init_wheel_accel_for_host()` 内部统一读取，调用方不要再传 `base` 覆盖。
 
 排查模型调用：`TUAN_HTTP_TRACE=1` 把实际端点/代理/三段超时/TLS 校验写进
 `~/.tuan/http-trace.log`（可用 `TUAN_HTTP_TRACE_FILE` 改路径）。诊断走独立
@@ -65,6 +66,24 @@ SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态�
 `MOUSE_UP` 仅当按下点与释放点一致（或终端只发 UP 时按兼容路径）才调 `_on_click`。
 `wheel` 档 `tracking_allows_buttons()` 返回 False，完全不接点击映射，交回终端原生复制。
 
+## precision sticky 的窗口起点
+
+`PrecisionWheel` 的 sticky 是「释放修饰键后固定 `PRECISION_WHEEL_STICKY_MS`
+(80ms) 窗口」，防止 trackpad momentum 中途串档。窗口起点记在
+`last_modifier_at_ms`，**只随带修饰键的事件推进**；早期实现记的是
+`last_event_at_ms` 并在每个 sticky 事件里续期，而 momentum 间隔通常 <80ms，
+结果 sticky 自我续命、`compute_wheel_step` 永远拿不到事件，滚轮被锁死在逐行
+慢速。现在 80ms 后自动脱离并交回加速状态机（由
+`test_precision_long_momentum_returns_to_accel` 用可控时钟锁住）。
+
+## 分级跟踪的终端残留处理
+
+`reset_mouse_tracking_sequences()` 除 1003/1002/1006/1000 外还撤销 **1015
+(urxvt)**：prompt_toolkit 的 `enable_mouse_support()` 会开它，同进程内若曾以
+`mouse_support=True` 起过 TUI，残留 1015 会让滚轮改走 urxvt 编码上报，且退出后
+污染宿主终端。`detach_ui()` 会复位 `_mouse_tracking_applied`，保证同一实例重新
+attach 时 `_animate` 首帧能再发 DECSET。
+
 ## 零模型诊断的日志边界
 
 `TUAN_HTTP_TRACE=1` 走独立子 logger `tuan_cli._http.trace`（文件 handler +
@@ -82,3 +101,5 @@ SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态�
 | `stream=False` 输出重复 | `KernelModelAdapter.chat` 仅在 `stream=True` 时挂 `on_token`/`on_reasoning`，与 legacy adapter 契约一致 |
 | 拖选松手误触选项 | 按下/释放坐标一致性判定，button-motion 作废按下点；`wheel` 档不接点击 |
 | `/mouse` 非 TUI 提示误导 | 区分「已切换为」「已写入配置，下次启动 TUI 生效」「落盘失败」三种反馈 |
+| 释放修饰键后滚轮锁死慢速 | `PrecisionWheel` 的 sticky 起点改为最后一次带修饰键事件，80ms 后回到加速路径 |
+| 1015 残留 / 重进 TUI 滚轮失效 | reset 序列补 `1015l`；`detach_ui` 复位 `_mouse_tracking_applied` |

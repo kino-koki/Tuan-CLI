@@ -629,6 +629,11 @@ class StateMixin:
         else:
             _ui_singleton._ui = prev
 
+        # 跟踪序列是终端全局状态: detach 后若同一实例重新 attach,
+        # _animate 首帧必须重新下发 DECSET, 否则终端停留在 DECRST 撤销态
+        # (表现为"重新进 TUI 后滚轮又没反应")。
+        self._mouse_tracking_applied = False
+
         # 移除本实例的日志转发器 (根 / tuan / tuan_cli), 恢复原传播设置
         for name in ("", "tuan", "tuan_cli"):
             lg = _logging.getLogger(name)

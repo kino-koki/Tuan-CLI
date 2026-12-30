@@ -58,6 +58,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 新增 `tests/test_round3_regressions.py` (6 项) 并重写 `test_transport_diag.py`
 的 trace 断言以覆盖 WARNING 传播; 合并回归集合 863 passed。
 
+### 修复 · 继续完善 (precision sticky 语义 / 旋钮单一来源 / 1015 撤销 / detach 复位)
+
+本轮不铺新功能, 只收口 Hermes 映射落地后才暴露的行为偏差:
+
+- **precision sticky 永不脱离 (影响手感的核心偏差)**: 旧实现把
+  `last_event_at_ms` 在每个 sticky 事件里续期, 而滚轮 momentum 间隔通常 <80ms,
+  于是 sticky 自我续命, `compute_wheel_step` 永远拿不到事件 —— 表现为"释放
+  修饰键后滚轮被锁死在逐行慢速, 加速状态机全废"。现改为 `last_modifier_at_ms`,
+  只在带修饰键的事件推进窗口起点, 释放后固定 80ms 自动回到加速路径。
+- **速度旋钮口径收口**: `_mouse_wheel` 不再在外面读一次旋钮又把结果当 `base`
+  传给 `init_wheel_accel_for_host` (那样会短路内部的 `read_scroll_speed_base`),
+  改由该函数内部统一读 `TUAN_TUI_SCROLL_SPEED` 等三个别名。
+- **1015 撤销**: `reset_mouse_tracking_sequences()` 补 `[?1015l`。
+  prompt_toolkit 的 `enable_mouse_support()` 会开 urxvt 1015, 同进程里若曾以
+  `mouse_support=True` 起过 TUI, 残留 1015 会让滚轮改走 urxvt 编码, 且退出后
+  污染宿主终端。
+- **`detach_ui` 复位 `_mouse_tracking_applied`**: 终端跟踪是全局状态, detach
+  后同一实例重新 attach 时 `_animate` 首帧必须能再发 DECSET, 否则终端停在
+  DECRST 撤销态 ("重新进 TUI 后滚轮又没反应")。
+- **`config.schema.json` 显式登记 `ui.mouse_tracking`** (enum off/wheel/buttons/all,
+  default all), 不再只靠 `additionalProperties: true` 静默放行。
+
+新增 `tests/test_round4_regressions.py` (8 项, 含可控时钟下的 momentum 端到端
+断言), 同步 `test_hermes_mouse.py` 的 reset 序列断言; 合并回归集合 871 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:
