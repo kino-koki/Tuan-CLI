@@ -64,3 +64,56 @@ README 里写明的骨架：三栏 AppFrame（右栏作为贴边面板的轨道�
 | 窄屏 390×844 | `0px 390px 0px` | `810px 34px` |
 
 两个手柄、折叠后重新展开、统计明细浮层、窄屏抽屉均验证过；JS 错误 0。
+
+## 第二轮 · 忠实 `computeColumns` 与阅读型减法
+
+继续读同一 commit 的 `columns.ts`、`AppFrame.tsx`、
+`ui-conversation/skeleton/control-row-layout.ts`、`ui-sidebar/README.zh.md`、
+`HeroShell.module.css`，补上四层：
+
+**① 原生 grid 求解（`columns.ts` 常量照搬）**
+`CENTER_MIN=400`、`RIGHTBAR_MIN=300`、`RIGHTBAR_MAX_RATIO=0.7`、`SIDEBAR_AUTO_COLLAPSE=1024`。
+`AppFrame.tsx` 的做法是让 grid 自己解挤压、JS 只保留离散决策，避免
+ResizeObserver+rAF 滞后带来的中栏抖动。据此把三列改成
+`var(--frame-sidebar) minmax(400px,1fr) minmax(0px,var(--frame-rightbar))`：
+右栏先让步、失去轨道（`data-track="0"`，中栏 min 归 0），中栏才降到最小。
+JS 每次只算 `rightbarMax = clamp(pref,300,0.7×viewport)` 与 track，
+手柄的 `left` 绑到 grid 实际解出的 `--frame-rightbar-actual`。
+1024 以下自动收 56px rail（与 `SIDEBAR_AUTO_COLLAPSE` 一致），手动展开过就不再接管。
+
+**② 控制行模型折叠（`control-row-layout.ts` 移植）**
+`observeControlRow` 用 ResizeObserver + rAF + MutationObserver 测
+「展开控件共不下一行」，需要时才给 `.cbar` 打 `data-model-compact`，
+模型文字收成图标。测量时排除 flex 占位的 `.sp`（工作台自有结构）。
+默认态不折叠——挤不下才动，这正是原函数的语义。
+
+**③ 侧栏几何（`ui-sidebar/README.zh.md`）**
+展开态 32px 行、2px 间距、8px 外距、前置单元 16px 与标签间隔 6px；
+状态圈行尾化（左侧竖条退成弱标记）；时间让位给行内操作；
+分组标题与动作默认安静，悬停或聚焦才亮。
+
+**④ 阅读型减法**
+顶栏只留一道发丝阴影；`.convo` 顶边 12px 渐隐、滚动不被硬切；
+滚动条常态透明、悬停才现；`.cfoot` 与顶栏 badge 默认半透明，指针靠近才亮。
+`HeroShell.module.css` 的 12px 堆叠节奏与卡片居中没有硬搬，
+工作台的粒子字标与 composer 结构原样保留。
+
+### 第二轮验证（Playwright + Chromium 实渲）
+
+| 视口 | 三列 | track | 自动 rail |
+|---|---|---|---|
+| 1440 | `280 / 820 / 340` | 1 | — |
+| 1200 | `280 / 580 / 340` | 1 | — |
+| 1100 | `280 / 480 / 340` | 1 | — |
+| 1024 | `280 / 404 / 340` | 1 | — |
+| 1000 | `56 / 944 / 0` | 0 | 是 |
+| 900 | `56 / 844 / 0` | 0 | 是 |
+| 820 / 390 | `0 / 满宽 / 0` | 0 | 抽屉 |
+
+1024px 的 `280/404/340` 正是 `computeColumns` 的结果：
+`available = 1024−280−400 = 344 ≥ 300`，右栏取 `min(344,340)`，中栏剩 404。
+1000px 自动 rail 后手动展开 → `280/620/0` 且 `nav-manual` 生效，再手动收起回 rail。
+把 composer 压到 200px 时 `data-model-compact` 触发、模型文字 `font-size:0` 收成图标。
+收起/展开/右栏关闭/拖拽 +50px/状态行折叠往返/窄屏抽屉全部回归通过，
+`node --check` 通过，JS 错误 0。`:root` 与 `dark` 令牌块仍逐字节未动，
+`--danger:#C8161D` 两处、`web_tokens.py` 未改。
