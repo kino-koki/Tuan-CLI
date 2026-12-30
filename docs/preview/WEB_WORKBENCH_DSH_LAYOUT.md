@@ -780,3 +780,61 @@ recent 工作区卡（`~/dev/tuan-cli` 继续上次·4 个会话、`~/notes/tuan
 hero 下方；输入发送后 hero 正常撤下；侧栏动态空态只剩「暂无会话」。
 八套历史回归（含上一轮清理专项）全重跑通过，`node --check` 通过，
 JS 错误 0。设计令牌仍逐字节不动。
+
+## 第十三轮 · 四块看板真正接后端并实时
+
+用户要求「改动」「任务」「审批」「安全」真正的接入可使用的、实时的。
+本轮从云端 `tuan_cli/web/server.py` 拉真实源码核对冻结面端点与响应字段，
+发现旧实现有三处硬伤：
+
+| 问题 | 依据 |
+|---|---|
+| `/api/diff` 返回 `{ok, diff}`（`git_diff()` 拼 `--stat` + 全文的**字符串**），旧 `refreshPanels` 却读 `files/diffs/changes/entries` | server.py:715-716, 2203-2224 |
+| `/api/ecs/doctor`、`/api/ecs/bench` 是**预览扩展面**，未注册进 server.py 冻结面，一直 404 | `docs/preview/README.md` 与旧 `PREVIEW_EXT` 注释 |
+| 「任务」「审批」两面板是 100% 静态假数据（4/8 进度、`npm install --save-dev vitest`），审批按钮走本地演示，不发 `/api/approve` | 静态 DOM 与 `data-ap` 绑定 |
+
+### 端点映射（全部冻结面内真端点）
+
+| 看板 | 读 | 写 |
+|---|---|---|
+| 改动 | `/api/diff` 解析 diff 字符串（stat 段 + `diff --git` 分段 + 增删行 + 样本行）、`/api/git` 分支与 dirty | `POST /api/undo` 回滚本轮写入 |
+| 任务 | `/api/agent-status`（provider/model/mode/effort/messages/usage/cost_est_usd/resilience）、`/api/context`（window/total_est_tokens/sessions）、`/api/sessions` | — |
+| 审批 | SSE `/api/chat` 的 `approval` / `ask` 事件（`{id,prompt,verdict}`） | `POST /api/approve {id,decision}`、`POST /api/ask {id,answer}` |
+| 安全 | `/api/security`（gates/recent/benchmark/available）、`/api/info.security`、`/api/trust`、`/api/plugins`、`/api/mcp` | — |
+
+`resolve_approval()` 在服务端靠 `id` 找 `_APPROVALS` 并 `event.set()` 放行 worker
+线程（server.py:2773-2797）；看板提交的就是这个 id，不是演示开关。
+旧 `liveApproval` / `liveAsk` 作为面板层未加载时的回退保留，不再与看板重复弹卡。
+
+### 实时机制
+
+- `bootLink()` 探测 `/api/meta` 成功后启动面板层：可见页 **3s 并行轮询** 10 个端点，
+  `document.hidden` 暂停，恢复可见立即刷新；`visibilitychange` 订阅。
+- SSE 事件即时渲染，不等轮询：`approval`/`ask` 入队列并刷新角标；
+  `tool`/`tool_result`/`delta`/`reason` 更新运行态与本轮工具调用；
+  `session`/`done`/`error` 触发一次完整刷新。
+- 面板 tab 点击即时刷新；每个面板标题带 `实时 · HH:MM:SS` 时间戳。
+- 审批角标 `body.live-agent .dtab[...] .n{display:none}` 由 v28 的
+  `[data-count]` + inline 显示纠正，数字跟真实队列长度（0 时隐藏）。
+- 失败不静默：对应面板显示「数据未就绪 · 原因」，**不回落到假数字**。
+- `file://` 离线预览：不轮询，四个面板统一显示
+  「离线预览 · 未连接 Agent / 由 /web 启动后接 /api/ 冻结面真端点并 3s 实时刷新」，
+  原先写死的 3 个文件 / 4-of-8 / `23 / 256` 预算等演示数字不再出现。
+
+`refreshPanels()` 保留函数名（bootLink / endLive / `linkSlash('/undo')` 仍调用），
+委托给 `window.__PANELS__.refreshAll()`；`FEED_LABEL` 补 6 个端点中文名，
+`markLivePanels` 的「本地任务清单 · 不写回后端」改为真实口径。
+
+### 验证
+
+`mock_backend.py` 按 server.py 的真实响应结构复刻冻结面；
+`verify_live_panels.py` 端到端跑：初次四面板真值断言（2 个文件 diff、
+`deepseek / deepseek-v4-flash`、`12.5k / 128.0k`、5 道闸门、拦截记录、
+`seatbelt`、`limited`、MCP 2 服务）、后端 diff 变化后 3s 内看板跟着变、
+SSE 两条审批/提问即时入队且角标 2→1→0、批准与回答真发 POST 并被服务端记录、
+`done` 触发刷新、`/undo` 真发请求且提示不被重绘清空、隐藏页 3.6s 内零轮询、
+恢复可见立即刷新、四个 tab 切换与全部既有交互。JS 错误 0。
+
+九套离线历史回归（v22 / v23 / panels / fullscreen / theme / v26 / v27 /
+cleanup / hero_cleanup）全重跑通过，`node --check` 通过。
+设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
