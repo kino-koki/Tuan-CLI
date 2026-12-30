@@ -219,3 +219,86 @@ rail `56px`、右栏关闭 `280/1160/0`、暗色 `theme-color`、状态行折叠
 期间修掉一处结构风险：删末尾 panel 块时多删了 `.dock-scroll`/`.dock`/`.main`
 的闭合标签，导致底行脱离 grid；已补回并复验 `.app` 的 7 个子项与
 `866px 34px` 两行。
+
+## 第五轮 · AppFrame 契约完整对齐（基本完全一样）
+
+再精读同一 commit 的 `AppFrame.tsx` 全文与 `AppFrame.module.css` 全文，
+把**框架层**从"形似"推到"契约一致"：新增 v22 控制器成为唯一几何权威，
+并把右栏标题行按 `ui-sidebar-right` README 收编。
+
+### ① `gridTemplateColumns` 公式原样搬来
+
+`AppFrame.tsx` 的 render 里是：
+
+```
+`${cols.sidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`
+```
+
+v22 用同一公式写进 `.app` 的 inline style，替换前几轮分散在 CSS 媒体查询里的
+track 分支。配套把 `computeColumns` 原样移植（含 `centeredSidebar` 与
+`collapsedWidth` 参数），并复刻 `normal` / `cols` 双次求解：
+`normal` 供 occupant 宽度与手柄，`cols` 只留离散决策；
+`rightbarMax = cols.rightbar===0 ? 0 : clamp(pref,300,.7×viewport)`；
+`sidebarWidth = drawer ? min(saved,viewport−48) : cols.sidebar`。
+9 档视口实渲与手算逐档一致，1024px 得 `280/404/340` —— 正是
+`available=344≥300 → 右栏 340、中栏 404`。
+
+### ② 8 个 frame `data-*` 契约
+
+`data-sidebar-collapsed`、`data-sidebar-drawer`、`data-sidebar-instant`、
+`data-rightbar-collapsed`、`data-rightbar-fullscreen`、`data-rightbar-instant`、
+`data-dragging`、`data-animating`。列/席位侧补 `data-rightbar-col`（`.dock`）、
+`data-sidebar-mask`（`.scrim`）、`data-shell-overlay`（`.br-detail`），
+`data-shell-bottom` 本来就有。
+
+`animateTracks` / `trackToggle` 按 TSX 复刻：
+`trackToggle = ${sidebarCollapsed}:${rightbarTrack}:${centeredSidebar}`；
+**只有 viewport 不变且离散 toggle 变化**才挂 `data-animating`，
+`transitionend`（`grid-template-columns`）或 600ms fallback 清除；
+视口变化立即清 animating。`sidebarTransition` 用 TSX 的
+`useState({drawer, collapsed, instant:true})` 初值，抽屉首屏正确挂
+`data-sidebar-instant`。
+
+### ③ `AppFrame.module.css` 规则对齐
+
+- `.frame[data-animating]` 只对 `grid-template-columns` 做 slow/ease-in-out；
+  `[data-dragging]` / `[data-rightbar-fullscreen]` / `[data-rightbar-instant]` `transition:none`。
+- `.handle` 是 frame 直接子项、`grid-area:1/1/2/-1`、**inline `left` 骑列边界**、
+  `[data-animating]` 时 `transition:left` 同一条曲线。两个手柄的 left 现在是
+  `cols.sidebar` 与 `viewport − normal.rightbar`，挂载条件也照 TSX。
+- `.drawerMask`（`.scrim`）：frame 绝对定位子元素、`inset:chrome-top 0 0`、
+  `z-index:70`、opacity 过渡、非 collapsed 才亮。
+- `[data-sidebar-drawer]`：`overflow:clip`；`.sidebarCol` 绝对定位、
+  `z-index:71`、`transform:none` / `translateX(-100%)` +
+  `visibility` 延迟隐藏、`[data-sidebar-instant]` 无过渡。
+- `.rightbarCol` `overflow:visible`，无轨道时退成零宽悬挂；
+  `.bottomRow` 跨三列；`.overlayLayer` 自身不抢指针、子项才接管。
+- 三处 `prefers-reduced-motion` 与 TSX/CSS 对应。
+
+### ④ 右栏标题行收编（`ui-sidebar-right` README §形态）
+
+「面板没有标题行。它的两个控件——形态切换与折叠按钮——搭在套件 chrome
+席位上，位于右上格 tab 条的最末端，因此 tab 条就是面板的整条上边。」
+据此删掉 `.dock-head`（"工作区面板" + 收起），把 `#dockClose` 作为
+`data-panel-control` 移到 `#dockTabs` 末端并 `margin-left:auto`。
+面板从"带标题的卡片"变成"由 tab 条直接封顶的一列"。
+
+### ⑤ 期间修掉两处真实回归
+
+- v20 的 `autoRail()` 在窄屏自动收起时把 `nav-collapsed` 写进 body，
+  跨回宽屏后残留，导致 1024px 得 `56/628/340` 而非 `280/404/340`。
+  改为**只在从窄屏跨回宽屏时**清响应态（与 `setViewportWidth` 跨断点清
+  `narrowExpanded` 同义）——不能每次调用都清，否则会撤销用户在宽屏的手动收起。
+- 顺带确认 `data-animating` 期间 computed 轨道值是缓动中间态（如 88px），
+  与 dsh 的 `transition: grid-template-columns` 一致，不是 bug。
+
+### 第五轮验证
+
+`gridTemplateColumns` 公式逐字符一致；9 档视口 + 1024 手算比对；
+8 个 `data-*` 与 4 个列属性齐备；离散 toggle 挂/清 `data-animating`；
+拖拽 `data-dragging` 关过渡且手柄 left 实时跟随；右栏关闭得
+`minmax(0px,1fr) minmax(0px,0px)`；抽屉 `instant`/遮罩层级/侧栏
+`transform`/`visibility`/`inert`/焦点归还全过；
+4 个看板切换、`/diff /sandbox /stats`、暗色主题、状态行折叠、
+`node --check` 全回归通过，JS 错误 0。
+设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
