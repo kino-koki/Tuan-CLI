@@ -471,3 +471,61 @@ alias-bg-base 分色。浅色主题完全不受影响，仍是 dsh 平列化口�
 **口径说明**：现在浅色走 dsh 的实心底平列化，暗色走原本的
 `--glass-soft` 叠层 + 结构高光；这是两轮用户诉求（对齐 dsh 骨架、
 暗色别偏离原本）的并集，不是矛盾。
+
+## 第八轮 · 明暗切换状态收敛（用户指出"切换有问题，可能不止手机版"）
+
+做了 4 组环境（桌面/手机 × 系统浅/暗）× 全部切换路径的状态矩阵，
+确认**主题计算本身没反**（浅 `#F4F0E4`、深 `#141610` 两态取色一直正确），
+坏的是**状态源分裂与指示器各自为政**，桌面与手机同病：
+
+| 症状 | 根因 |
+|---|---|
+| 点顶栏按钮切到暗色，打开设置仍高亮「浅色」 | `themeBtn`/`sbTheme`/`Mod+Shift+L` 走 `toggleTheme`，不调 `syncSchemeSeg`；只有分段点击和快捷键才调 |
+| 侧栏底部入口暗色下还是月亮 | `setScheme` 只更新 `#themeBtn svg`，`#sbTheme svg` 是静态标记 |
+| 按钮恒显示"切换深浅主题"，说不出当前/目标态 | `title`/`aria-label` 是静态属性 |
+| 「系统」分段永远不高亮、刷新后固化 | 业务把解析出的 `light`/`dark` 直接写进 `tuan-web.color-scheme`，`system` 只生效一次；无 `matchMedia change` 跟随 |
+| `<html>` 无 `data-scheme`、`<body data-scheme="light">` 有值 | 双权威分裂；全部 CSS 用 `html[data-scheme="dark"]`，而 `setScheme` 写两处 |
+| 手机刷新后「系统」高亮被打回浅色 | 业务 `window.resize` 处理器里也调 `syncSchemeSeg()`；手机刷新必触发 resize |
+
+### 修复口径（v25，不改业务脚本）
+
+以 `<html data-scheme>` 为**唯一状态源**，新增独立层：
+
+- `MutationObserver` 观察 html 属性变化，派生同步 `body[data-scheme]`、
+  `#sbTheme svg`（复制顶栏图标）、`title`/`aria-label`/侧栏副标题
+  （浅色→"切换到深色"，暗色→"切换到浅色"）、分段高亮。
+- 初始化补齐 html 的权威属性（此前缺失），`system` 存档按
+  `prefers-color-scheme` 解析。
+- 捕获阶段接管 `#segScheme` 的「系统」按钮：存 `'system'` 而非解析值，
+  并订阅 `matchMedia change` 跟随系统偏好；点「浅色/深色」即自动退出
+  系统模式（业务 `setScheme` 写回 light/dark）。
+- **最终权威加固**：观察分段内 `active` class 的回写，与期望档不符立即
+  纠正（幂等收敛），并补 `resize` 兜底 —— 专门治手机刷新时业务
+  `syncSchemeSeg()` 把 `system*` 改回 `light*` 的竞态。
+- `theme-color` / `color-scheme` / `data-theme-source` 仍由 v23 presenter
+  跟 html 属性，不重复写入。
+
+### 验证
+
+`verify_theme.py` 跑 4 组环境 × 14 个状态点 = 56 项，逐项断言
+html/body/theme-source/dark-attr/inline/computed `colorScheme`、
+bodyBg/bodyColor、`--canvas`/`--ink`/`--danger`、`theme-color`、
+两处图标一致、title/aria/侧栏文案、分段唯一高亮与 `data-mode`、
+localStorage 存档语义。覆盖：初次无存档、顶栏按钮、侧栏入口、
+`Mod+Shift+L`、刷新持久化、分段 system/light/dark、系统偏好动态变化
+与复原、手动档退出 system、明暗实渲截图。
+
+修复前后关键对照（桌面/系统浅）：
+
+```
+点1次后   修前: html=dark bodyBg=rgb(20,22,16) seg=system light* dark
+          修后: html=dark bodyBg=rgb(20,22,16) seg=system light dark*
+                icon 两处一致, title=切换到浅色
+```
+
+实渲取色：浅色全图 `#F4F0E4` / 侧栏 `#FBF8F0`；暗色全图与侧栏
+均 `#1A1C14`，与第七轮归位后的原本暗色一致。
+
+v22 契约 / v23 剩余契约 / 面板极简化 / push-fullscreen 形态四套历史回归
+全部重跑通过；`node --check` 通过，JS 错误 0。设计令牌仍逐字节不动：
+`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
