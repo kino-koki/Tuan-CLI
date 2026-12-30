@@ -529,3 +529,71 @@ localStorage 存档语义。覆盖：初次无存档、顶栏按钮、侧栏入�
 v22 契约 / v23 剩余契约 / 面板极简化 / push-fullscreen 形态四套历史回归
 全部重跑通过；`node --check` 通过，JS 错误 0。设计令牌仍逐字节不动：
 `#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
+
+## 第九轮 · 手机抽屉实渲复核（两张截图对照）
+
+用户给出两张手机抽屉实渲（7:41 与 7:42）要求自行核对。逐项比对：
+
+| | 图 38（7:41） | 图 37（7:42） |
+|---|---|---|
+| 画面 | 暗 | 暗 |
+| 底部入口 | 切换到浅色 + 太阳 | **切换到深色 + 月亮** |
+| 推断 `data-scheme` | dark | light |
+
+即"切到浅色"后**只有指示器翻了、视觉没变亮**，正是上一轮"明明白色确是暖暗色"的现场；
+另外两图里"工作区已就绪"、starter 按钮字**透过侧栏**与会话列表叠字，
+侧栏右缘还有一条偏白常驻滚动条。
+
+### ① 抽屉态不透明（截图确证，且有源码依据）
+
+`ui-layout/README.zh.md` 第 34 行：「macOS 抽屉与 Web 使用相同的不透明背景，
+毛玻璃仅用于窗口非全屏时的普通侧栏」—— 第六轮引用过这句却没落地。
+v24 把暗色列底还给 `--glass-soft`（半透明）后，抽屉态（v22 的
+`position:absolute` 覆盖在主内容上）就透出了后面主界面文字。
+
+v26 给 `.app[data-sidebar-drawer] .sidebar` 单独回不透明底：
+浅色 `--surface`；暗色 `color-mix(in srgb,var(--surface) 88%,var(--canvas))`
+（computed `color(srgb .1026 .1104 .0835)` ≈ `#1A1C14`，与原本暗色列同档）。
+**普通列态不受影响**：桌面暗色仍 `--glass-soft` + `::before` 斜光 + v10 上缘高光，
+第七轮归位成果保留。
+
+### ② 宿主明暗声明（针对"浅色状态却暖暗"的防御性修复）
+
+head 里 `<meta name="color-scheme" content="light dark">` 声明了页面自管明暗，
+但 v21 lite 与 v23 完整 ThemePresenter 各有一行
+`document.documentElement.style.colorScheme = scheme`，把 **inline 单值**
+`light` / `dark` 盖在 meta 之上。手机预览 / Android WebView 类宿主见到
+computed `color-scheme: light` 且系统处于深色时，会按 force-dark 对浅色页面
+做自动反色 —— 于是 `data-scheme=light`、按钮写"切换到深色"、画面却仍是暗的。
+
+v26 把两处都改成写 `'light dark'`，与 meta 完全一致，**生效档只由**
+`data-scheme` / `data-theme-source` / `body[data-ds-dark-theme]` 表达：
+宿主不再反色，主题状态与视觉同源。UA 原生控件按 `light dark` 跟随系统偏好，
+工作台的滚动条、输入框、按钮均为自定义样式，不受影响。
+
+说明边界：headless Chromium 的 `--force-dark-mode` 未在合成层复现该反色
+（computed 底色仍是浅色），所以这一条是**针对宿主层机制的声明式防御**，
+无法在沙盒里实证；而 ① 的抽屉叠字是截图与实渲双向确证的。
+
+### ③ 侧栏滚动条收敛
+
+`.sb-scroll` 的 `scrollbar-color:var(--line-2) transparent` 在暗色里是一条
+偏白常驻竖条（截图右缘明显），与 v20 已给 `.convo` 做的"悬停才现"不同口径。
+v26 统一：默认透明，`:hover` / `:focus-within` 才给 `--line-2`，
+webkit thumb 同步处理。
+
+### 验证
+
+`verify_v26.py` 跑桌面 / 手机系统浅 / 手机系统暗 3 组：
+初次、`sbTheme` 切暗、抽屉态（不透明断言、`sbPos`、`scrim` 模糊与
+opacity、`inert`）、抽屉内切回浅（bodyBg/canvas/ink/theme-color/图标/分段）、
+Escape 退出，逐项断言 `inlineCS == computedCS == metaCS == 'light dark'`
+且 `source` 跟生效档；暗色 `::before` 斜光 `0.3` 与桌面普通列半透明底保留。
+实渲两态截图：暗抽屉 `#1A1C14` 不透字、无白滚动条、底部"切换到浅色"+太阳；
+浅抽屉暖纸底、底部"切换到深色"+月亮 —— 与用户图 37 的"暗画面 + 切到深色"
+形成正确对照。
+
+v22 契约 / v23 剩余契约 / 面板极简化 / push-fullscreen 形态 / 主题 56 项矩阵
+五套历史回归重跑通过（其中两套验证脚本按新的 `light dark` 口径更新断言）；
+`node --check` 通过，JS 错误 0。设计令牌仍逐字节不动：`#C8161D` 两处、
+`--r-brand:3px`、`web_tokens.py` 原样。
