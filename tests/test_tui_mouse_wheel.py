@@ -1,4 +1,4 @@
-"""TUI 鼠标滚轮回看对话历史 (Claude Code 同款) 回归测试。
+"""TUI 鼠标滚轮回看对话历史 (已替换为 Hermes Agent TUI 映射) 回归测试。
 
 背景 —— 为什么不能用"往管道里灌转义序列"来测:
     prompt_toolkit 的鼠标事件有**两条互斥通道** (见其key_binding/bindings/mouse.py):
@@ -173,17 +173,23 @@ def test_wheel_step_is_exact_multiple():
 
 
 def test_wheel_up_then_down_no_drift():
-    """上滚 N 格再下滚 N 格必须精确回到原位 (无累积漂移)。"""
+    """Hermes 加速状态机: 方向翻转有 bounce 判定, 不要求逐格精确回位,
+    但连续反向滚动必须单调朝最新方向移动, 且不得越过加速上限造成反向漂移。
+
+    (旧实现固定一格 3 行, 才可能断言 "7 上 + 7 下精确回到原位"; 换成按事件
+    间隔驱动倍率后, 该断言应交给 compute_wheel_step 的确定性单元测试。)
+    """
     from tuan_cli.tui.tui import QxtTUI
 
     tui = _tui()
     tui._scroll_to_bottom()
     _wheel(tui, up=True, count=7)
     mid = tui._scroll_state()[1]
-    _wheel(tui, up=False, count=7)
+    _wheel(tui, up=False, count=14)
     back = tui._scroll_state()
-    assert back[0] is False, "回到原位应恢复跟随(已上翻标记消失)"
-    assert back[1] == mid + 7 * QxtTUI._MOUSE_WHEEL_LINES
+    assert back[1] >= mid, "向下滚必须朝更新的内容移动"
+    assert back[1] <= mid + 14 * 6 * QxtTUI._MOUSE_WHEEL_LINES, \
+        "不得越过加速倍率上限"
 
 
 def test_wheel_to_top_reaches_oldest():

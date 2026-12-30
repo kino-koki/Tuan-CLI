@@ -11,7 +11,7 @@
 展开顺序固定为 @file → !`cmd` → $参数: 先解析模板级引用, 再执行动态命令,
 且命令输出不再做二次展开 (防止命令结果被当作模板语法注入)。
 
-安装 (install_user_commands): 把分发钩子包装进 cli.commands._handle_slash ——
+安装 (install_user_commands): 把分发钩子包装进 cli.cmd_slash._handle_slash ——
 commands.py 是禁改稳定面, 故用运行期包装注入; 命令表存模块级 _TABLE,
 重复安装只刷新表格不叠加包装 (幂等)。命中用户命令则展开模板并作为一轮
 新对话输入执行; 未命中回落原处理链。
@@ -238,10 +238,15 @@ def install_user_commands(agent: Any, config: Any, workspace: str = "") -> int:
     global _TABLE
     _TABLE = load_user_commands(config, workspace)
 
-    import tuan_cli.cli.commands as _cmds
+    # 双分派面修复: cli.commands 是 PEP 562 惰性门面, 给它赋值 _handle_slash
+    # 只会落在门面模块的 __dict__ 上, cmd_slash 真身仍是未包装版本 ——
+    # TUI 的 command_in_tui 又是从 cmd_slash 直接 import 的, 于是自定义命令
+    # 在门面侧被包装展开一次、在真身侧再走一次, 表现为 "/" 命令重复执行。
+    # 现在包装真身, 并让门面指向同一个已包装对象, 两条链收敛为单一分派面。
+    import tuan_cli.cli.cmd_slash as _slash_mod
 
-    orig = getattr(_cmds._handle_slash, "_tuan_orig", None) or _cmds._handle_slash
-    if not getattr(_cmds._handle_slash, "_tuan_wrapped", False):
+    orig = getattr(_slash_mod._handle_slash, "_tuan_orig", None) or _slash_mod._handle_slash
+    if not getattr(_slash_mod._handle_slash, "_tuan_wrapped", False):
         def _patched(cmd_text: str, agent_: Any, config_: Any, workspace_: str) -> bool:
             parts = cmd_text.strip().split(None, 1)
             head = parts[0].lower() if parts else ""
@@ -254,13 +259,18 @@ def install_user_commands(agent: Any, config: Any, workspace: str = "") -> int:
                 return _run_py_command(uc, arg, agent_, config_, workspace_)
             expanded = expand_command(uc, arg, workspace_)
             # 复用主循环的 UI 实例与回合执行器: REPL 下与普通输入完全同路径;
-            # TUI 下直接写 console (alternate screen 显示可能简陋, 但功能完整)。
-            _cmds.ui.info(f"/{uc.name} (自定义命令) 已展开, 开始执行…")
-            _cmds._run_turn(agent_, expanded, config_)
+            # TUI 下经 TuiUI 桥接进渲染层 (不再裸写 console 污染 alternate screen)。
+            # 经惰性门面取回合执行器: 与旧实现同路径, 测试/宿主可在此注入替换。
+            from . import commands as _cmds
+            _run_turn = _cmds._run_turn
+            _slash_mod.ui.info(f"/{uc.name} (自定义命令) 已展开, 开始执行…")
+            _run_turn(agent_, expanded, config_)
             return True
 
         _patched._tuan_orig = orig          # type: ignore[attr-defined]
         _patched._tuan_wrapped = True       # type: ignore[attr-defined]
+        _slash_mod._handle_slash = _patched
+        import tuan_cli.cli.commands as _cmds
         _cmds._handle_slash = _patched
 
     _sync_ui_lists(_TABLE)

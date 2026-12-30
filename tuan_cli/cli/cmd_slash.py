@@ -158,6 +158,7 @@ _HELP = """
   [...]/teamlead   外部专家团: 调度本机已安装的 CLI agent 组成开发团 ( /teamlead discover|plan|run )
   [...]/team       团组管理: 查看/审计本地团组状态 ( /team [show|audit] )
   [...]/keybindings  查看/编辑键位与和弦序列 ( ~/.tuan/keybindings.json; /keybindings edit 打开 )
+  [...]/mouse       鼠标跟踪分级 ( off|wheel|buttons|all; wheel=滚轮, all=+悬停 )
   [...]/statusline  设置自定义底栏命令 ( /statusline <命令>; off 清除 )
   [...]/output-style 切换输出风格 ( default/concise/explanatory/learning 或自定义文件 )
   [...]/vim       切换 vi 编辑模式 ( /vim on|off; NORMAL/INSERT 双态, Esc/i/hjkl/% 等 )
@@ -175,7 +176,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
     "/help", "/hooks", "/image", "/init", "/images", "/impact", "/import", "/log",
     "/loop", "/drive", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
-    "/keybindings", "/statusline", "/output-style", "/vim",
+    "/keybindings", "/statusline", "/output-style", "/vim", "/mouse",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
     "/web", "/webphone", "/workflow", "/workflow-authoring", "/deep-research", "/code",
@@ -226,6 +227,7 @@ _CMD_META: dict[str, str] = {
     "/add-dir": "把工作区外目录纳入本会话可读上下文 (/add-dir [路径])",
     "/help": "显示帮助",
     "/keybindings": "查看/编辑键位与和弦序列 (~/.tuan/keybindings.json)",
+    "/mouse": "鼠标跟踪分级切换 (off|wheel|buttons|all, 对齐 Hermes /mouse)",
     "/statusline": "设置自定义底栏命令 (/statusline <命令>; off 清除)",
     "/output-style": "切换输出风格 (default/concise/explanatory/learning 或自定义文件)",
     "/vim": "切换 vi 编辑模式 (/vim on|off; NORMAL/INSERT 双态, Esc/i/hjkl/% 等)",
@@ -1439,6 +1441,41 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                 ui.info(categorized_help_text())
         except Exception:  # noqa: BLE001 - 回退到静态帮助文本
             ui.info(_HELP)
+    elif head == "/mouse":
+        # Hermes Agent TUI 同款运行时分级跟踪 (见 tui/inputkit/hermes_mouse.py)。
+        # 持久化到 config.yaml 的 ui.mouse_tracking, 会话内即时下发 DECSET/DECRST。
+        from ..tui.inputkit.hermes_mouse import describe_mouse_tracking
+        sub = arg.strip().lower()
+        cur = ""
+        try:
+            cur = str(ui.current_mouse_tracking() or "")
+        except Exception:  # noqa: BLE001 - REPL UI 无此钩子
+            cur = ""
+        if not cur:
+            cur = str(config.get("ui.mouse_tracking", "all") or "all")
+        if sub in ("", "status"):
+            ui.info(f"当前鼠标跟踪: {cur} — {describe_mouse_tracking(cur)}")
+            ui.info("用法: /mouse [on|off|toggle|wheel|buttons|all] (对齐 Hermes /mouse)")
+            ui.info("  wheel=1000+1006 滚轮 (无悬停); buttons=+1002 拖拽; all=+1003 悬停")
+        else:
+            if sub == "toggle":
+                sub = "off" if cur == "all" else "all"
+            elif sub == "on":
+                sub = "all"
+            if sub not in ("off", "wheel", "buttons", "all"):
+                ui.info(f"无效档位: {sub} (可用 off|wheel|buttons|all)")
+            else:
+                applied = ""
+                try:
+                    applied = str(ui.set_mouse_tracking(sub) or "")
+                except Exception:  # noqa: BLE001 - REPL / 无 TUI 时仅落配置
+                    applied = ""
+                if hasattr(config, "set_user"):
+                    try:
+                        config.set_user("ui.mouse_tracking", sub)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("_handle_slash(/mouse): 配置持久化失败: %s", exc)
+                ui.info(f"鼠标跟踪已切换为: {applied or sub} — {describe_mouse_tracking(sub)}")
     elif head == "/keybindings":
         # 用户可编辑键位与和弦序列 (Claude Code 同款): 列出当前生效键位表。
         # 编辑方式: 直接改 ~/.tuan/keybindings.json (动作 → 键序列), 重启生效。

@@ -33,6 +33,7 @@ class LifecycleMixin:
     # 与 _release_slogan_owner 的 dict 行共存 —— 元素类型按 Any 声明
     _slogan_sealed: Tuple[Any, ...]
     _streaming: Any
+    apply_mouse_tracking: Callable[..., Any]
 
     def close(self) -> None:
             self._closed = True
@@ -46,11 +47,29 @@ class LifecycleMixin:
             sealed = mapping.take_owner_log(self._slogan_owner)
             with self._slogan_lock:
                 self._slogan_sealed = sealed
+            # 退出前撤销全部鼠标上报能力, 避免残留悬停/拖拽序列污染宿主终端。
+            try:
+                from .inputkit.hermes_mouse import reset_mouse_tracking_sequences
+                out = getattr(getattr(self, "_app", None), "output", None)
+                if out is not None and hasattr(out, "write_raw"):
+                    for seq in reset_mouse_tracking_sequences():
+                        out.write_raw(seq)
+                    out.flush()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("LifecycleMixin.close(): 鼠标跟踪撤销失败: %s", exc)
             if self._app and self._app.is_running:
                 self._app.exit()
 
     def _animate(self) -> None:
             while not self._closed:
+                # 首帧就绪后应用 Hermes 分级鼠标跟踪 (此时 output 已可用)。
+                # pt 的 mouse_support 已置 False, 序列完全由我们控制。
+                if (not getattr(self, "_mouse_tracking_applied", False)
+                        and self._app and self._app.is_running):
+                    try:
+                        self.apply_mouse_tracking()
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("LifecycleMixin._animate(): 鼠标跟踪应用失败: %s", exc)
                 if self._busy or self._streaming or self._running:
                     # 模型思考/流式/工具期间: 月亮转圈, 每帧 120ms
                     self._moon_frame = (self._moon_frame + 1) % len(_MOON_FRAMES)

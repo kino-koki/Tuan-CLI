@@ -11,6 +11,7 @@ print() 都直接写 stdout。在 QxtTUI (prompt_toolkit 全屏 Application) 运
 """
 from __future__ import annotations
 
+import time
 from typing import Any, List, Optional
 
 import logging
@@ -27,6 +28,8 @@ class TuiUI:
     def __init__(self, tui: Any) -> None:
         self._tui = tui
         self._tokens = 0
+        self._streamed_chars = 0      # 本轮已流式上屏的字符数 (answer_md 去重)
+        self._last_stream_at = 0.0
 
     # ------------------------------------------------------------ 文本输出
     def info(self, text: str) -> None:
@@ -49,15 +52,47 @@ class TuiUI:
     def success(self, text: str) -> None:
         self._tui.append_log(f"  ✓ {text}", cls="class:success")
 
+    def begin_turn(self) -> None:
+        """一轮对话开始: 由 cmd_chat._run_turn 在 agent.run 之前调用。"""
+        self._streamed_chars = 0
+        self._last_stream_at = 0.0
+
     def answer_md(self, text: str) -> None:
-        # TUI 日志区按纯文本渲染; markdown 源码保留可读性, 不在此做二次渲染
+        # 本轮 token 已由 stream() 转发进 stream_assistant → 只做收尾,
+        # 不再把整段回答 append_log 一遍 (避免 TUI 里输出重复两遍)。
+        # 旧实现是纯 pass 的 stream + 无条件 append_log, 流式模式下 answer
+        # 通常为空, 于是整轮模型输出凭空消失 —— 这就是"模型输出不反 TUI"。
+        if self._streamed_chars:
+            try:
+                end = getattr(self._tui, "end_stream", None)
+                if end:
+                    end()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("TuiUI.answer_md(): end_stream 失败: %s", exc)
+            self.begin_turn()
+            return
+        # 非流式 / 命令输出: TUI 日志区按纯文本渲染, markdown 源码保留可读性
         self._tui.append_log(str(text))
 
     def think_start(self) -> None:
         pass  # TUI 自带思考月亮动画
 
     def stream(self, token: str) -> None:
-        pass  # TUI 流式渲染由 stream_assistant 负责
+        """token 统一转发到 TUI 流式渲染层, 不再吞掉 (Hermes/Claude Code 同款)。
+
+        旧实现是 pass, 注释称"由 stream_assistant 负责", 但通用 _run_turn 路径
+        的 on_token 只到 ui.stream, 与 submit_in_tui 的专有接线互不相通。
+        """
+        if not token:
+            return
+        text = str(token)
+        self._streamed_chars += len(text)
+        self._last_stream_at = time.monotonic()
+        fn = getattr(self._tui, "stream_assistant", None)
+        if fn is not None:
+            fn(text)
+        else:
+            self._tui.append_log(text, cls="class:textdim")
 
     def reason(self, text: str) -> None:
         self._tui.append_log(f"  ? {text}", cls="class:textdim")
@@ -110,6 +145,18 @@ class TuiUI:
         except Exception as exc:  # noqa: BLE001
             log.debug("TuiUI.ask_user(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
             return ""
+
+    # ------------------------------------------------------------ 鼠标跟踪 (/mouse)
+    def set_mouse_tracking(self, mode: str) -> str:
+        """转发运行时分级跟踪到 TUI (Hermes ``/mouse`` 同款)。"""
+        fn = getattr(self._tui, "set_mouse_tracking", None)
+        if fn is None:
+            return ""
+        return str(fn(mode))
+
+    def current_mouse_tracking(self) -> str:
+        fn = getattr(self._tui, "current_mouse_tracking", None)
+        return str(fn()) if fn else ""
 
     # ------------------------------------------------------------ 交互确认
     def confirm(self, prompt: str, *, expected: Optional[str] = None,

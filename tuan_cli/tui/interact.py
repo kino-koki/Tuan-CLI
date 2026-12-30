@@ -9,6 +9,11 @@ from __future__ import annotations
 
 from .common import *  # noqa: F401,F403
 from .keybindings import load_user_bindings, parse_chord, user_keys
+from .inputkit.hermes_mouse import (
+    PrecisionWheel, compute_wheel_step, has_precision_modifier,
+    init_wheel_accel_for_host, normalize_mouse_tracking, page_step,
+    read_scroll_speed_base, tracking_allows_buttons,
+)
 
 import logging
 log = logging.getLogger(__name__)
@@ -20,6 +25,10 @@ class InteractMixin:
 
     # ---- 跨 mixin 共享实例属性/方法 (纯声明, 运行期不赋值) ----
     _MOUSE_WHEEL_LINES: Any
+    _wheel_accel: Any
+    _precision_wheel: Any
+    _mouse_tracking: Any
+    _submit_guard: Any
     _accept_slash: Callable[..., Any]
     _ask_free: bool
     _ask_index: Any
@@ -190,12 +199,12 @@ class InteractMixin:
             # (不用 Ctrl+U/Ctrl+D: 会被输入框的编辑键抢占, 见 TextArea buffer 绑定)
             @_bind("scroll_up_page", "pageup")
             def _(event: Any) -> None:
-                self._scroll_log(-self._viewport_rows())
+                self._scroll_log(-page_step(self._viewport_rows()))
                 event.app.invalidate()
 
             @_bind("scroll_down_page", "pagedown")
             def _(event: Any) -> None:
-                self._scroll_log(self._viewport_rows())
+                self._scroll_log(page_step(self._viewport_rows()))
                 event.app.invalidate()
 
             # Shift+PgUp/PgDn: 逐行微调 (整屏翻页有时太粗, 尤其快到顶/底时)
@@ -209,7 +218,8 @@ class InteractMixin:
                 self._scroll_log(1)
                 event.app.invalidate()
 
-            # Ctrl+↑/↓: 同样逐行翻 (终端不总把 Shift+PgUp 传对时的等价键)
+            # Ctrl+↑/↓: 等价降级键 (不再是主路径)。主路径为鼠标滚轮 /
+            # PageUp/PageDown 半屏 / Shift+方向键逐行 —— 对齐 Hermes TUI 映射。
             @_bind("scroll_up_line", "c-up")
             def _(event: Any) -> None:
                 self._scroll_log(-1)
@@ -242,6 +252,9 @@ class InteractMixin:
             @kb.add(Keys.Vt100MouseEvent)
             @kb.add(Keys.WindowsMouseEvent)
             def _(event: Any) -> Any:
+                mode = normalize_mouse_tracking(getattr(self, "_mouse_tracking", "all"))
+                if mode == "off":
+                    return NotImplemented
                 # 关键: 这里的 event.data 是**原始转义串** ("\x1b[<64;40;10M"),
                 # 不是 MouseEvent。旧代码直接读 data.event_type 恒为空 →
                 # 滚轮永远匹配不上, 用户实测"滚轮没反应"的根因。
@@ -256,12 +269,12 @@ class InteractMixin:
                 if any(getattr(m, "name", "") == "SHIFT" for m in modifiers):
                     return NotImplemented
                 if name == "SCROLL_UP":
-                    self._mouse_wheel(event, up=True)
+                    self._mouse_wheel(event, up=True, modifiers=modifiers)
                     return None
                 if name == "SCROLL_DOWN":
-                    self._mouse_wheel(event, up=False)
+                    self._mouse_wheel(event, up=False, modifiers=modifiers)
                     return None
-                if name == "MOUSE_UP":
+                if name == "MOUSE_UP" and tracking_allows_buttons(mode):
                     pos = getattr(data, "position", None)
                     if self._on_click(event, pos=pos):
                         return None
@@ -271,11 +284,13 @@ class InteractMixin:
 
             @kb.add("s-up")
             def _(event: Any) -> None:
-                self._mouse_wheel(event, up=True)
+                self._scroll_log(-1)
+                event.app.invalidate()
 
             @kb.add("s-down")
             def _(event: Any) -> None:
-                self._mouse_wheel(event, up=False)
+                self._scroll_log(1)
+                event.app.invalidate()
 
             # ---- "/" 命令面板: Tab 确认填入, ↑↓ 游走菜单 (关闭时回退默认行为), Esc 关闭 ----
             @_bind("panel_accept", "c-i")  # Tab
@@ -638,6 +653,15 @@ class InteractMixin:
             elif text.startswith("+/"):
                 cmd = "/" + text[2:]
             if cmd and self.on_command:
+                # 提交幂等键: 同一命令在 350ms 内的重复 Enter 直接忽略。
+                # 防止键位重复注册 / 双分派面导致 "/" 命令被执行 2 次甚至多次。
+                _now = time.monotonic()
+                guard = getattr(self, "_submit_guard", None)
+                if guard is not None and guard[0] == cmd and _now - guard[1] < 0.35:
+                    self._busy = False
+                    event.app.invalidate()
+                    return
+                self._submit_guard = (cmd, _now)
                 self._record_slash_usage(cmd)  # C-3.5: 记录最近使用, 下次 "/" 优先
                 result = self.on_command(cmd)
                 if result:
@@ -768,33 +792,54 @@ class InteractMixin:
             log.debug("InteractMixin._decode_mouse_data(): 忽略无法解析的鼠标事件: %s", exc)
             return None
 
-    def _mouse_wheel(self, event: Any, up: bool) -> None:
-            """滚轮事件入口: 按终端行上下平移对话区视口。
+    def _mouse_wheel(self, event: Any, up: bool, modifiers: Any = None) -> None:
+        """滚轮事件入口 —— Hermes Agent TUI 映射 (wheelAccel.ts + useInputHandlers.ts)。
 
-            `up=True` 向历史方向 (内容下移), `up=False` 回到最新。
-            """
-            if self._wheel_owner():
-                # 卡片态: 滚轮与 ↑↓ 键同义 —— 在选项之间移动高亮。
-                delta = -1 if up else 1
-                if self._ask_pending:
-                    self._ask_move(delta)
-                elif self._trust_pending:
-                    # 信任卡是两项 radiolist (0=信任 / 1=只读); 与 ↑↓ 键行为一致:
-                    # up 直接回 0、down 直接到 1 (而不是循环切换)。
-                    self._trust_index = 0 if up else 1
-                elif self._slash_open and self._slash_items:
-                    self._slash_move(delta)
-                try:
-                    event.app.invalidate()
-                except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
-                    log.warning("InteractMixin._mouse_wheel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
-                return
-            # 一格滚轮 = _MOUSE_WHEEL_LINES 终端行, 快速滑动才能翻整屏
-            self._scroll_log(-self._MOUSE_WHEEL_LINES if up else self._MOUSE_WHEEL_LINES)
+        一格滚轮不再是固定的 3 行: 由事件间隔驱动加速状态机决定行数,
+        修饰键进入 precision mode, 速度旋钮 TUAN_TUI_SCROLL_SPEED 可调。
+        `up=True` 向历史方向 (内容下移), `up=False` 回到最新。
+        """
+        if self._wheel_owner():
+            # 卡片态: 滚轮与 ↑↓ 键同义 —— 在选项之间移动高亮 (Hermes overlay 优先)。
+            delta = -1 if up else 1
+            if self._ask_pending:
+                self._ask_move(delta)
+            elif self._trust_pending:
+                self._trust_index = 0 if up else 1
+            elif self._confirm_pending:
+                pass
+            elif self._slash_open and self._slash_items:
+                self._slash_move(delta)
             try:
                 event.app.invalidate()
             except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
                 log.warning("InteractMixin._mouse_wheel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+            return
+
+        if not hasattr(self, "_wheel_accel") or self._wheel_accel is None:
+            self._wheel_accel = init_wheel_accel_for_host(
+                read_scroll_speed_base(getattr(self, "_MOUSE_WHEEL_LINES", 1))
+            )
+        if not hasattr(self, "_precision_wheel") or self._precision_wheel is None:
+            self._precision_wheel = PrecisionWheel()
+
+        direction = -1 if up else 1
+        now_ms = time.monotonic() * 1000.0
+        base = self._wheel_accel.base
+        rows: Optional[int] = self._precision_wheel.step(
+            direction, now_ms, has_modifier=has_precision_modifier(modifiers)
+        )
+        if rows is None:
+            rows = compute_wheel_step(self._wheel_accel, direction, now_ms)
+        if rows:
+            # 视口偏移按终端行取整; 速度旋钮 <1 时至少滚 1 行, 保证有反馈。
+            delta = int(round(direction * rows * base)) or direction
+            self._scroll_log(delta)
+        # rows == 0: 方向翻转待判 (bounce detection), 调用方 no-op
+        try:
+            event.app.invalidate()
+        except Exception as exc:  # noqa: BLE001 - 无 app 时忽略
+            log.warning("InteractMixin._mouse_wheel(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
     def _on_click(self, event: Any, pos: Any = None) -> bool:
             """左键 MOUSE_UP 点击: 命中卡片/菜单可见选项时触发对应动作。

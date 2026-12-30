@@ -181,7 +181,7 @@ class _Completions:
         while True:
             with self._client._http.stream(
                 "POST", self._client._endpoint("/chat/completions"),
-                json=body, headers=self._client._headers(),
+                json=body, headers=self._client._headers(True),
                 timeout=self._client._timeout,
             ) as resp:
                 if resp.is_success:
@@ -296,10 +296,12 @@ class OpenAI:
     def _endpoint(self, path: str) -> str:
         return f"{self._base_url}{path}"
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, stream: bool = False) -> dict[str, str]:
+        # 修复: 旧实现无条件发 Accept: text/event-stream, 连非流式请求也带;
+        # 严格网关按 SSE 语义回包, 落到 _Completion(resp.json()) 直接炸。
         h: dict[str, str] = {
             "Content-Type": "application/json",
-            "Accept": "text/event-stream",
+            "Accept": "text/event-stream" if stream else "application/json",
         }
         if self._api_key:
             # Azure OpenAI 的 API key 走 "api-key" 头; 发 Bearer 会被 401 拒绝。
@@ -314,7 +316,7 @@ class OpenAI:
 
     def _request(self, path: str, body: dict[str, Any]) -> _http.Response:
         return self._http.post(
-            self._endpoint(path), json=body, headers=self._headers(),
+            self._endpoint(path), json=body, headers=self._headers(False),
             timeout=self._timeout,
         )
 

@@ -730,6 +730,10 @@ def _run_turn(agent: Any, user_input: str, config: Config, stream: bool | None =
     def on_tool(name: str, arguments: str) -> None:
         ui.tool_call(name, _parse_args(arguments))
 
+    # TUI 桥接: 标记新一轮开始, 让 TuiUI 按轮做流式去重 (REPL UI 无此钩子)。
+    _begin_turn = getattr(ui, "begin_turn", None)
+    if _begin_turn is not None:
+        _begin_turn()
     answer = agent.run(
         user_input,
         stream=stream if stream is not None else config.get("model.stream", True),

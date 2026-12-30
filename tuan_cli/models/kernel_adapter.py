@@ -106,8 +106,11 @@ class KernelModelAdapter(ModelAdapter):
         callbacks = GenerateCallbacks(on_token=on_token, on_reasoning=on_reason)
         options = GenerateOptions()
 
-        result = asyncio.run(
-            generate(self._provider, system_prompt, kt, history, callbacks, options)
+        # TUI / REPL / ACP 可能已在事件循环内: asyncio.run 会抛
+        # "cannot be called from a running event loop", 表现为"换任何供应商
+        # 都失败"。同步 chat() 契约不变, 改为在独立线程里跑聚合器。
+        result = _run_generate(
+            self._provider, system_prompt, kt, history, callbacks, options
         )
 
         msg = result.message
@@ -122,6 +125,25 @@ class KernelModelAdapter(ModelAdapter):
             usage=result.usage.to_dict(),
             reasoning="",
         )
+
+
+
+def _run_generate(provider: Any, system_prompt: str, tools: list,
+                  history: list, callbacks: Any, options: Any) -> Any:
+    """在独立线程中构造 coroutine 并 asyncio.run, 兼容已运行的事件循环。"""
+    import concurrent.futures
+
+    def _worker() -> Any:
+        return asyncio.run(generate(provider, system_prompt, tools,
+                                    history, callbacks, options))
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(generate(provider, system_prompt, tools,
+                                    history, callbacks, options))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(_worker).result()
 
 
 def create_kernel_adapter(config: Any) -> KernelModelAdapter:

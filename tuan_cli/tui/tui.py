@@ -911,10 +911,13 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         except Exception as exc:
             log.warning("QxtTUI.__init__(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
 
-        # 鼠标滚轮回看历史 (Claude Code 同款)。开启后终端把滚轮上报为转义序列,
-        # 代价是**鼠标左键拖选复制被终端截走**(选不中文字)。可用
-        # TUAN_NO_MOUSE=1 临时关掉滚轮、恢复文本选择。
-        mouse = not _env_flag("TUAN_NO_MOUSE")
+        # 键鼠映射已整体替换为 Hermes Agent TUI 映射 (见
+        # tuan_cli/tui/inputkit/hermes_mouse.py): 分级跟踪 off|wheel|buttons|all,
+        # 由 apply_mouse_tracking() 自己发 DECSET/DECRST 序列, 不再用
+        # prompt_toolkit 的二值 mouse_support (它只能全开 1000+1003+1006,
+        # 会让滚轮与拖拽选择互相抢)。输入侧的 Vt100 解码保持不变。
+        from .inputkit.hermes_mouse import resolve_mouse_tracking
+        self._mouse_tracking = resolve_mouse_tracking()
 
         try:
             self._app = Application(
@@ -922,7 +925,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
                 key_bindings=self._build_keys(),
                 style=STYLE,
                 full_screen=True,
-                mouse_support=mouse,
+                mouse_support=False,
                 output=output,
             )
         except Exception as exc:
@@ -935,7 +938,7 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
                 key_bindings=self._build_keys(),
                 style=STYLE,
                 full_screen=True,
-                mouse_support=mouse,
+                mouse_support=False,
                 output=DummyOutput(),
             )
 
@@ -1057,9 +1060,10 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
 
     # ============================================================ 鼠标滚轮
 
-    #: 一次滚轮 notch 翻多少终端行。终端无法上报 notch 数量, 统一按 3 行 ——
-    #: 与浏览器/Claude Code 的手感接近, 又不至于一格就翻出屏幕。
-    _MOUSE_WHEEL_LINES = 3
+    #: 滚轮基线行数 (Hermes wheelAccel.ts readScrollSpeedBase 默认 1)。
+    #: 实际行数 = base x 加速倍率, 由 compute_wheel_step() 按事件间隔决定;
+    #: 速度旋钮 TUAN_TUI_SCROLL_SPEED / HERMES_TUI_SCROLL_SPEED 可覆盖。
+    _MOUSE_WHEEL_LINES = 1
 
     
 

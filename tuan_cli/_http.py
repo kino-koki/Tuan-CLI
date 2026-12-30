@@ -201,7 +201,8 @@ def _proxy_for(url: str, explicit: Optional[str]) -> Optional[tuple[str, int]]:
     if explicit:
         candidates.append(explicit)
     env_key = "HTTPS_PROXY" if scheme == "https" else "HTTP_PROXY"
-    for var in (env_key, "ALL_PROXY"):
+    # 大小写两种拼写都读 (常见 *nix 工具只设小写 https_proxy)。
+    for var in (env_key, env_key.lower(), "ALL_PROXY", "all_proxy"):
         val = os.environ.get(var)
         if val:
             candidates.append(val)
@@ -210,10 +211,16 @@ def _proxy_for(url: str, explicit: Optional[str]) -> Optional[tuple[str, int]]:
     host = parts.hostname or ""
     if host and no_proxy:
         for entry in no_proxy.split(","):
-            entry = entry.strip().lstrip(".")
+            entry = entry.strip()
             if not entry:
                 continue
-            if host == entry or host.endswith("." + entry) or (
+            if entry == "*":
+                return None
+            # 修复: 旧代码先 lstrip(".") 去掉了前导点, 下面
+            # entry.startswith(".") 分支永远为假 —— ".example.com" 这类
+            # NO_PROXY 条目完全失效, 国内端点也被塞进 CONNECT 隧道。
+            bare = entry.lstrip(".")
+            if host == bare or host.endswith("." + bare) or (
                 entry.startswith(".") and host.endswith(entry)
             ):
                 return None
@@ -321,6 +328,14 @@ def _open(
             path += "#" + parts.fragment
 
         pxy = _proxy_for(current_url, proxy) if scheme in ("http", "https") else None
+        # 零模型诊断探针: 开 TUAN_HTTP_TRACE=1 可看到实际生效的端点/代理/
+        # 三段超时/TLS 校验, 不必先猜是哪一家供应商的问题。
+        _diag = ("HTTP %s %s | proxy=%s | connect=%ss read=%ss | tls_verify=%s",
+                 method, current_url, pxy or "direct", t.connect, t.read, verify)
+        if os.environ.get("TUAN_HTTP_TRACE"):
+            log.info(*_diag)
+        else:
+            log.debug(*_diag)
         sock = _connect_socket(
             host, port, scheme,
             connect_timeout=t.connect, read_timeout=t.read,
@@ -652,6 +667,7 @@ class Client:
         content: Optional[Union[bytes, str]] = None,
         data: Any = None,
         follow_redirects: bool = True,
+        timeout: Any = None,
         **_: Any,
     ) -> Response:
         url = _resolve_url(self.base_url, url)
@@ -669,10 +685,17 @@ class Client:
             if isinstance(content, str):
                 content = content.encode("utf-8")
         body = content
+        # 修复: timeout 此前被 **_ 吞掉, 所有单次请求级超时都无效。
+        if isinstance(timeout, Timeout):
+            t_eff = timeout
+        elif isinstance(timeout, (int, float)):
+            t_eff = Timeout(float(timeout), connect=float(timeout))
+        else:
+            t_eff = self.timeout
         try:
             final_url, resp = _open(
                 method.upper(), url, headers=headers, body=body,
-                timeout=self.timeout, proxy=self._proxy, verify=self.verify,
+                timeout=t_eff, proxy=self._proxy, verify=self.verify,
                 follow_redirects=follow_redirects,
             )
         except HTTPError:
@@ -713,6 +736,7 @@ class Client:
         content: Optional[Union[bytes, str]] = None,
         data: Any = None,
         follow_redirects: bool = True,
+        timeout: Any = None,
     ) -> Response:
         """建立流式响应: 打开连接并保持, 返回带 ``stream`` 的 Response。
 
@@ -732,9 +756,15 @@ class Client:
             headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
         elif content is not None:
             body = content.encode("utf-8") if isinstance(content, str) else bytes(content)
+        if isinstance(timeout, Timeout):
+            t_eff = timeout
+        elif isinstance(timeout, (int, float)):
+            t_eff = Timeout(float(timeout), connect=float(timeout))
+        else:
+            t_eff = self.timeout
         final_url, resp = _open(
             method.upper(), url, headers=headers, body=body,
-            timeout=self.timeout, proxy=self._proxy, verify=self.verify,
+            timeout=t_eff, proxy=self._proxy, verify=self.verify,
             follow_redirects=follow_redirects,
         )
         return Response(resp.status, list(resp.getheaders()), url=final_url, stream=resp)
@@ -749,11 +779,13 @@ class Client:
         json: Any = None,
         content: Optional[Union[bytes, str]] = None,
         data: Any = None,
+        timeout: Any = None,
         **_: Any,
     ) -> Iterator[Response]:
         """流式上下文管理器: yield 一个持有打开连接的 Response。"""
         response = self._stream_open(
-            method, url, headers=headers, json=json, content=content, data=data
+            method, url, headers=headers, json=json, content=content, data=data,
+            timeout=timeout,
         )
         try:
             yield response

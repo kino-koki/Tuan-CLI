@@ -513,6 +513,42 @@ class StateMixin:
         if self._app and self._app.is_running:
             self._app.invalidate()
 
+    # ============================================================ 鼠标分级跟踪 (Hermes /mouse)
+    def apply_mouse_tracking(self) -> None:
+        """按 Hermes ``display.mouse_tracking`` 四态发 DECSET/DECRST 序列。
+
+        prompt_toolkit 的 ``mouse_support`` 只会全开 1000+1003+1006, 无法表达
+        ``wheel`` (无悬停) 与 ``buttons`` (无悬停但有拖拽) 的差异; 改由本方法
+        精确控制终端上报能力, 与输入侧 SGR 1006 解码配套。
+        """
+        from .inputkit.hermes_mouse import (
+            mouse_tracking_sequences, normalize_mouse_tracking,
+            reset_mouse_tracking_sequences,
+        )
+        out = getattr(getattr(self, "_app", None), "output", None)
+        if out is None or not hasattr(out, "write_raw"):
+            return
+        mode = normalize_mouse_tracking(getattr(self, "_mouse_tracking", "all"))
+        try:
+            for seq in reset_mouse_tracking_sequences():
+                out.write_raw(seq)
+            for seq in mouse_tracking_sequences(mode):
+                out.write_raw(seq)
+            out.flush()
+            self._mouse_tracking_applied = True
+        except Exception as exc:  # noqa: BLE001 - 终端能力探测失败不拖垮界面
+            log.warning("StateMixin.apply_mouse_tracking(): 非致命异常已忽略(设计内降级, 不改控制流): %s", exc)
+
+    def set_mouse_tracking(self, mode: str) -> str:
+        """运行时切换 (对齐 Hermes ``/mouse``), 返回生效模式。"""
+        from .inputkit.hermes_mouse import normalize_mouse_tracking
+        self._mouse_tracking = normalize_mouse_tracking(mode)
+        self.apply_mouse_tracking()
+        return str(self._mouse_tracking)
+
+    def current_mouse_tracking(self) -> str:
+        return str(getattr(self, "_mouse_tracking", "all"))
+
     def attach_ui(self) -> None:
         """把 _ui_singleton.ui 替换为 TUI 桥接, 使 slash 命令 / 后台线程
         (如 /web 服务器) 的输出进入本界面, 不再直接打 stdout 挤爆全屏渲染。
@@ -752,6 +788,15 @@ class StateMixin:
             hint += " " + t("tui.no_key_hint", env=prov or "API Key")
         # 接线: 把 _ui_singleton.ui 替换为 TUI 桥接, 使 slash 命令 / 后台线程
         # 的输出进入渲染层 (append_log), 不再直接打 stdout 挤爆全屏界面。
+        # 鼠标分级跟踪: config.yaml 的 ui.mouse_tracking 由 /mouse 命令写入,
+        # env 显式覆盖仍优先 (见 hermes_mouse.resolve_mouse_tracking)。
+        try:
+            from .inputkit.hermes_mouse import resolve_mouse_tracking
+            cfg_mode = config.get("ui.mouse_tracking")
+            if cfg_mode:
+                self._mouse_tracking = resolve_mouse_tracking(cfg_mode)
+        except Exception as exc:  # noqa: BLE001 - 配置读取失败保留启动期解析值
+            log.warning("StateMixin.set_ready(): 鼠标跟踪配置读取失败: %s", exc)
         self.attach_ui()
         # Super-Agent 引擎绑定: 让 TUI 与 /superagent 命令复用同一引擎,
         # 并把 Router 的后台任务事件推入对话区 (而不仅是底栏徽标)。
