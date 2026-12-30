@@ -117,3 +117,60 @@ JS 每次只算 `rightbarMax = clamp(pref,300,0.7×viewport)` 与 track，
 收起/展开/右栏关闭/拖拽 +50px/状态行折叠往返/窄屏抽屉全部回归通过，
 `node --check` 通过，JS 错误 0。`:root` 与 `dark` 令牌块仍逐字节未动，
 `--danger:#C8161D` 两处、`web_tokens.py` 未改。
+
+## 第三轮 · 结构面平列化与框架层收口
+
+继续读同一 commit 的 `ui-sidebar-right/README.zh.md`、`AppFrame.tsx`
+的 `inertProps`、`ui-sidebar/README.zh.md` 的抽屉焦点约束、
+`theme-presenter.ts`、`stores.ts` 的偏好恢复契约。四层收口：
+
+**① 结构面从「浮起的玻璃卡片」退回「页面的一列」**
+`ui-sidebar-right` README 原话：「面板取会话区的底色与正文字号，而不是自成
+一层浮起的表面：它是页面的一列，不是压在页面上的卡片。」
+`AppFrame.module.css` 也只用 `--dsw-specific-sidebar-fill` /
+`--dsw-alias-bg-base` + `0.5px` 的 `border-l3`，没有 backdrop-filter 和
+玻璃景深；只有 darwin 桌面壳才给侧栏加 translucent tint/wash。
+据此把 `.app .sidebar` / `.topbar` / `.dock` 三个结构列改成实心底、
+无折射、无景深、0.5px 发丝边界，去掉 `::before` 折射高光；
+右栏与中栏取同一底色。滚动态顶栏只加一道 `var(--hair)` 极轻阴影。
+遮罩按 `.drawerMask` 补一层 2px 轻模糊。
+**玻璃变量、`.glass` 类、弹层/卡片/控件上的玻璃用法全部保留** ——
+玻璃留给浮层，列不浮。这是用法调整，不是令牌改动。
+
+**② `inert` 与抽屉焦点约束（`AppFrame.tsx` / `ui-sidebar` README）**
+抽屉打开时给 `.center` / `.dock` / `.bottom-row` / 拖拽手柄 / 明细浮层加
+`inert`；首聚焦收起按钮，Tab 只在抽屉内循环；Escape 与点蒙层仍由工作台
+原有键盘体系和 scrim 关闭，关闭后把焦点还给打开它的控件。
+
+**③ ThemePresenter lite（`theme-presenter.ts`）**
+根 `color-scheme`、主题源属性、`<meta name="theme-color">` 跟随
+`getComputedStyle(document.body).backgroundColor`；主题切换后自动刷新，
+颜色权威仍是令牌样式表。
+
+**④ 布局偏好契约（`stores.ts` 的 `restoreWidths` / `setRightbar`）**
+只接有限数字；`sidebar<=0` 回默认 280 且不落盘、其余 clamp 到 `[264,420]`；
+`rightbar` 下限 300、拖拽上限改为 `max(300,0.7×frame)`；
+跨 `1024/768` 断点清窄屏展开覆盖，打开右栏也清覆盖。
+工作台已有 340px 右栏偏好，不套用 dsh 的 `0.45×frame` 首次打开默认
+（那是停靠套件自己的偏好），与 `saveLayoutWidths` 的「首次默认不保存」一致。
+
+期间修掉一处真实回归：偏好规范化曾把 inline `--frame-sidebar:280px` 写进
+`.app`，压过了收起态的 56px rail。改为「无偏好不写 inline、有非法值删 inline」，
+并让 rail 的自定义属性用 `!important` 覆盖拖拽留下的 inline 偏好；
+展开态自动回落到拖拽宽度 —— 正是 `toggleSidebar` 的「只翻覆盖、
+宽度偏好不动」。
+
+### 第三轮验证（Playwright + Chromium 实渲）
+
+| 项 | 结果 |
+|---|---|
+| 三列 computed | `backdrop-filter:none`、`box-shadow:none`、`::before:none`；0.5px `var(--line)` 边界 |
+| 滚动态顶栏 | 实心 `rgb(244,240,228)` + 一道 `rgba(48,44,30,.067) 0 1px 0`，不发玻璃 |
+| 主题切换 | `color-scheme` / `data-theme-source` = `dark`，`theme-color` 跟随 `rgb(20,22,16)` |
+| 抽屉 | `inert` 命中 5 处、首聚焦 `navToggle`、Tab 循环、Escape 后 `inert=0` 且焦点回 `hamb` |
+| 偏好契约 | `{sidebar:-3,rightbar:12}` → `{rightbar:300}` 且 sidebar 回落 280；`{sidebar:999,rightbar:120}` → `{420,300}` |
+| rail 回归 | 拖拽到 330px → rail `56px` → 展开回 `330px` |
+| 原有交互 | 右栏关闭 `280/1160/0`、状态行折叠往返、拖手柄、`node --check` 全过 |
+
+JS 错误 0。`:root` 与 `dark` 令牌块仍逐字节未动，
+`--danger:#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 全原样。
