@@ -904,3 +904,69 @@ anchoring 双保险。`scrollBottom` 改成委托 `FLOW.followBottom(false)`，
 点击回到底部 → 跟随恢复且后续增长跟到 floor；完成后流式标记归零。
 十套历史回归（含 v28 实时接入）全重跑通过，`node --check` 通过，
 JS 错误 0。设计令牌仍逐字节不动。
+
+## 第十五轮 · 操作逻辑闭环: 排队 / 停止定稿 / 真值反馈
+
+「继续」沿第十四轮方向补齐执行态的三处缺口。新拉 dsh master 的
+`ui-conversation/stop-sequence.ts`、`stop-shortcut.ts`、
+`queue/QueueDock.tsx/.module.css`、`context-occupancy.ts`、
+`skeleton/ContextMeter`、`ui-chat/StatsPills`、`TurnUsagePanel`、
+`token-format.ts` 与
+`.agents/notes/archived/architecture/2026-08-10-cancelled-stream-prefix-finalize.zh.md`
+精读后落地。
+
+### ① 消息排队（QueueDock）
+
+原 `linkSend()` 在 `LINK.busy` 时只 `toast('正在生成，可按 Esc 停止')`
+把输入丢回去。按 dsh `stop-shortcut.ts` 的「cancel ... preserves Queue」与
+`QueueDock` 形态，改为贴在输入卡上方的 `.queue-dock`：
+
+- 生成中发送的消息进入队列，清空输入框并同步 token 估算，不再弹 toast 打断；
+- header 显示「排队 · N 条」，可折叠（chevron / `aria-expanded`），
+  list 限高 180px，每行 preview + 「待发送」状态 + 删除按钮；
+- 面板出现/消失调用 `FLOW.grow()`，composer 实时高度变化被跟随控制器接住；
+- **正常轮次结束时自动出队**：把队首写回 `#inp` 再走 `send() → linkSend()
+  → /api/chat`，是真发送，不是本地演示（验证里检查 POST body 的 message）；
+- `endLive` 包装做 busy 收尾幂等判断，停止与流中断同时收尾时不会误出队。
+
+### ② 停止定稿（Stopped marker）
+
+`cancelled-stream-prefix-finalize.zh.md` 明确「Chat 渲染 Stopped marker」、
+「打断先于分派，没有真实工具结果」。用户主动停止（Esc / 停止按钮）时：
+
+- `Q.hold=true`，**队列保留**并显示「点发送继续」，不自动发出；
+- 运行条从「已完成」改成「已停止 · 前缀已保留」，链尾插入
+  `data-sig="stopped"` 的定稿行「已停止 · 已生成内容保留」；
+- 未完成调用的状态文本（调用中 / 待回填 / 流式 / 完成）统一改「已停止」，
+  不冒充真实工具结果，也不伪造耗时；
+- 用户再次主动发送时 `hold` 解除，队列在后续轮次结束时继续出队。
+
+### ③ 真值反馈（StatsPills / ContextMeter / 底栏）
+
+底栏原本写死 `轮次 0` / `ctx 0%`，`data-detail` 还自称「数字随会话实时
+更新，不写死在布局里」，自相矛盾。现在只投影 v28 已轮询的冻结面真值，
+**不新增端点、不新增轮询、不伪造数字**：
+
+| 位置 | 数据 | 口径 |
+|---|---|---|
+| 底栏 `轮次` | `/api/agent-status` 的 `messages` | 生成速度 = `completion_tokens / v29 运行秒数`，标 `est` |
+| 底栏 `ctx` | `/api/context` 的 `total_est_tokens / window` | `context-occupancy.ts` 的 `min(100, round(...))`；≥80% warn、≥90% high，`.br-dot` 转警示色 |
+| 链尾用量 pills | `usage.total_tokens` / `prompt` `completion` / `cost_est_usd` / 本轮耗时 | `token-format.ts` 紧凑计数（517 / 12.2K / 517K / 1.2M），`StatsPills` 相邻 pill + tabular-nums |
+
+pills 用 `data-sig` 防抖：真值未变不重绘，不反复触发 `data-chat-motion`
+入场动画；明细已展开时同步刷新 `data-detail` 文案。离线预览（`file://`）
+完全不动底栏与链尾。
+
+### 验证
+
+`verify_ops.py` 端到端：初次底栏 `3` / `10%` 与真值文案；生成中连发两条
+进 dock，折叠/删除/清空输入；轮次结束自动出队且 POST body 为原消息；
+Esc 停止后 Stopped marker、hold、队列保留、无多余 `/api/chat`；
+主动发送解除 hold；`/api/context` 升到 118000 后 `92%` + `high` +
+「118K / 128K」；`data-sig` 稳定不重绘。九套离线回归 + 三套 live 回归
+（v28 实时接入、v29 执行链、本轮）全通过，`node --check` 通过，JS 错误 0。
+设计令牌仍逐字节不动，`#C8161D` 两处、`--r-brand:3px` 原样。
+
+顺带修了 `mock_backend.py` 的两处验证时序脆弱性：diff/context 覆盖改为
+持续生效（由验证脚本末尾清理），`done` 后刷新断言给 2s 轮询窗口——
+`refreshAll()` 在 busy 窗口内跳过是设计内行为，不是回归。
