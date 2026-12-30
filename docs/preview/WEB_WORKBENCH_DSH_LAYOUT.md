@@ -1015,3 +1015,79 @@ superellipse 生效）、`--dsh-hairline-width = 1px`、`data-ds-theme-source` �
 九套离线回归 + 三套 live 回归（v28 实时接入、v29 执行链、v30 排队）+
 本轮服用验证全通过，`node --check` 通过，JS 错误 0。顺带把三套 live
 回归的收尾断言改成轮询等待，消除 mock SSE 的偶发串扰（产品代码未动）。
+
+## 第十七轮 · 真实动画 + 操作性对齐 dsh
+
+第十六轮服用的是 dsh 的**样式代码**；本轮把 dsh 的**动画机制本体与操作
+契约**接到 Tuan 的真实 DOM 上，不再用简化 CSS 代替。新拉
+`ui-primitives/TextShimmer.tsx/.module.css`、`AnimatedRows.tsx`、
+`ui-chat/flow-motion.ts`、`stop-sequence.ts`、`stop-shortcut.ts`、
+`shortcuts/src/index.ts`(stopSequenceMs default 500)、
+`AppFrame.tsx`、`control-row-layout.ts` 精读后移植。
+
+### ① TextShimmer 真实双层结构
+
+之前 v29 的 `.flow-shimmer` 是 `background-clip:text` 渐变，不是 dsh 机制。
+现按 `TextShimmer.tsx` 生成双层 DOM：base content + `inert`、`aria-hidden`
+的 decoration clone，两层都用 `data-shimmer-text` + `::after content:attr()`；
+`.sweep` 用 105deg 移动 mask，`.highlight` 用**相反 transform 保持字形对齐**，
+`steps(48,end)`、1.5s、delay .3s。挂在 `[data-chat-running] .flow-shimmer`
+与 `.flow-summary[data-streaming]`，文本变化只更新属性；状态收口时
+`deshimmer()` 还原成可选中的普通文本。
+
+服用在已有 flex summary 上时补了一条几何保真覆盖，避免 `inline-grid` /
+`width:max-content` 改变链行高度与跟随 floor（实测回到底部 dist 从 3 回 0）。
+
+### ② AnimatedRows: keyed row FLIP
+
+移植 `AnimatedRows.tsx` 的 `getSnapshotBeforeUpdate` 等价机制：positions
+缓存、100ms fade 入场、200ms glide 位移（`element.animate` + ease-out）、
+inert clone 退场 overlay、首次全局输入后 armed、reduced-motion 跳过、
+首次挂载只建快照不动。挂在执行链（`[data-chat-flow-body]`）与排队列表
+（`.queue-list`），自动补 `data-row-key`。退场 overlay 用视口坐标系
+（dsh `visibleViewport` 本就用 window 几何），删除最后一条排队消息时
+dock 隐藏也仍能看到 100ms 淡出。
+
+### ③ flow-motion 折叠帧时钟
+
+移植常量 `FADE_OUT 70 / CLOSE_DELAY 50 / CLOSE 110 / SETTLE_SLACK 80`、
+`cubic-bezier(0.4,0,0.2,1)`、smoothstep progress，用单条 rAF 帧时钟统一
+驱动 `height / margin-top / opacity / translate`，`data-chat-motion` opt-in、
+`data-chat-motion="collapse"` 标记、帧内屏蔽 CSS 过渡与 v29 的 flow-rise
+fill 动画，结束清临时样式。capture 接管思考行点击，走帧时钟再提交内容
+（与 dsh ReasoningRow 的 24px 折叠态一致）。
+
+实测展开采样：height `24 → 32.8 → 86.2 → 146.7 → 168`，opacity
+`0 → 0.06 → 0.43 → 0.85 → 1`；收起时 `data-dsh-folding` +
+`data-chat-motion="collapse"`；reduced-motion 下即时定位不进帧时钟。
+
+### ④ StopSequence: 两次独立 Esc
+
+移植 `stop-sequence.ts` + `stop-shortcut.ts` 的判定：`repeat`、
+`isComposing`、修饰键、`defaultPrevented`、modal 全部 reset；
+校验 `sessionId / turn / generation / region` 一致且未超 500ms
+（`shortcuts/src/index.ts` 的 `default(500)`），第一次 press 消费输入并
+提示「再按一次 Esc 停止」，第二次才 `cancel → stopLive()`。
+输入在浏览器处理前先 `ScrollFollow.interrupt()`，与 dsh 的
+「输入中断原生动画」一致。
+
+### ⑤ 操作性收口
+
+`data-chat-motion` 作用域挂在会话滚动区；拖拽期间关轨道过渡；
+rAF 节流扫描（control-row-layout.ts 口径）；退场 clone 带 `inert`；
+reduced-motion / reduced-transparency 全链遵守。另外修了一处真实的
+操作性错位：dsh `ReasoningRow.root` 是 column，Tuan 的 `.flow-row` 是
+行向 flex，展开正文原被挤到标题行**右侧**；现按 dsh 列式展开让
+`.flow-think-body` / `.flow-cmd-body` 换行到标题下方并铺满宽度
+（`flex-wrap:wrap` + `flex:0 0 100%` + 缩进保留）。实测 body 落在
+标题行下方、不溢出列宽，帧时钟目标高度随之从 168 变为 174。
+
+### 验证
+
+`verify_motion.py` 端到端断言：双层结构 + `steps(48)` + 1.5s/.3s、
+FLIP 退场 clone 100ms fade、帧时钟逐帧 height/opacity 与收起标记、
+单 Esc 不停止且提示 / 双 Esc 停止 / 超 500ms 失效、reduced 下装饰隐藏
+且折叠即时。9 套离线回归 + 4 套 live/服用回归 + 本轮共 14 套全通过，
+`node --check` 通过，JS 错误 0。顺带把 `verify_ops.py` 同步成双 Esc，
+放宽 `verify_live_panels.py` 的 done 刷新轮询窗口（产品代码未动）。
+设计令牌、服用层 105 份样式、`#C8161D` 与 `--r-brand:3px` 全部不动。
