@@ -970,3 +970,48 @@ Esc 停止后 Stopped marker、hold、队列保留、无多余 `/api/chat`；
 顺带修了 `mock_backend.py` 的两处验证时序脆弱性：diff/context 覆盖改为
 持续生效（由验证脚本末尾清理），`done` 后刷新断言给 2s 轮询窗口——
 `refreshAll()` 在 busy 窗口内跳过是设计内行为，不是回归。
+
+## 第十六轮 · 收官: 服用 dsh master 工作台样式全集, Tuan 融入
+
+用户要求「直接服用 dsh 最新版本的 web 工作台样式的所有代码, 把 tuan 做完
+融入的即可」, 不再逐轮抽局部映射。本轮从 dsh master (2026-12-29 pushed)
+把 web 工作台样式**整包服用**, 前十五轮的 Tuan 业务/品牌/功能层反过来作为
+覆盖与融入层, 完成收官。
+
+### 服用范围（105 份样式表, 425 KB 原文, 服用层 689 KB）
+
+| 层 | 来源 | 处理 |
+|---|---|---|
+| ① 全局设计平台（9 份 + 品牌字体） | `ui-theme/src/styles/`: base、corner-shape、design-platform、focus、onboarding、scrollbar、gradient-shadow-text、shiki、brand-font | 按 `src/client/styles.ts` 的 import 顺序**逐字节原样**服用；3 个 Montserrat woff2 转 data URI 内嵌，保持自包含单文件 |
+| ② AppFrame 骨架（1 份） | `ui-layout/src/client/AppFrame.module.css` | `:global()` 解包、局部类名映射到 Tuan 真实 DOM（frame→app、sidebarCol→sidebar、centerCol→center、rightbarCol→dock、bottomRow→bottom-row、overlayLayer→scrim、handle→frame-handle 等） |
+| ③ 组件样式席位（95 份） | ui-conversation / ui-sidebar / ui-sidebar-right / ui-chat / ui-trajectory / ui-primitives 的全部 CSS Modules | 全部原样服用在 `@scope ([data-dsh-surface])` 席位；局部类名属 dsh 组件 DOM，默认不激活以免 scope proximity 反压 Tuan 融入层，需要时 `enableSurface()` 即整包生效 |
+
+服用层放在 `<style>` 最前，原有 Tuan 样式层在其后覆盖：**dsh 代码是基座，
+Tuan 是融入**。设计令牌两块（`:root` 与 `html[data-scheme="dark"]`）
+仍逐字节未动，中国红 `#C8161D` 两处、`--r-brand:3px` 原样。
+
+### Tuan 融入层（v31, 只补四件小事）
+
+1. `.app` 挂 `data-dsh-frame` → AppFrame 骨架规则生效；
+2. `installThemeStyles.ts` 等效：`--dsh-hairline-width` DPR 感知发丝宽度；
+3. `theme-presenter.ts` 的 `THEME_SOURCE_ATTRIBUTE`：root
+   `data-ds-theme-source` 与 resolved scheme 同步（v21+ 已有的
+   `data-ds-dark-theme` / 字号字体 / theme-color meta / styleObserver 天然对齐）；
+4. 把 Tuan 品牌注入 dsh 设计平台：`--dsw-alias-brand-primary`、
+   `--dsw-alias-state-business-primary`、`--dsw-focus-ring-color` 发布为
+   中国红，服用层里引用 dsh 品牌令牌的规则显示 Tuan 品牌色。
+
+### 效果与验证
+
+`verify_adopt.py`：105 份样式表逐份原文指纹零缺失；CSSOM 中
+`CSSFontFaceRule` 3 / `CSSPropertyRule` 3 / `CSSScopeRule` 1（1863 条内规则）
+/ 顶层 1110 条规则；`--dsw-radius-xs = calc(3px * 1.3889)`（corner-shape
+superellipse 生效）、`--dsh-hairline-width = 1px`、`data-ds-theme-source` 与
+暗色联动（dsh `--dsw-alias-label-primary` 由 `rgb(15,17,21)` 切到
+`rgb(249,250,251)`，同时 Tuan 底色仍是 `rgb(20,22,16)`、theme-color 跟随）；
+骨架命中 `.app`（box-sizing / 三列 280px 820px 340px 不变）；
+`enableSurface()` 可启用组件席位；`__OPS__/__FLOW__/__PANELS__` 全部在位。
+
+九套离线回归 + 三套 live 回归（v28 实时接入、v29 执行链、v30 排队）+
+本轮服用验证全通过，`node --check` 通过，JS 错误 0。顺带把三套 live
+回归的收尾断言改成轮询等待，消除 mock SSE 的偶发串扰（产品代码未动）。
