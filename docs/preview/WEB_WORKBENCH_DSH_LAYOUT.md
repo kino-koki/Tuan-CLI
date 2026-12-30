@@ -302,3 +302,110 @@ track 分支。配套把 `computeColumns` 原样移植（含 `centeredSidebar` �
 4 个看板切换、`/diff /sandbox /stats`、暗色主题、状态行折叠、
 `node --check` 全回归通过，JS 错误 0。
 设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
+
+## 第六轮 · 剩余契约收口与两种呈现形态
+
+再读 `ui-layout/README.zh.md` 全文、`theme-presenter.ts` 全文、
+`ui-sidebar-right/README.zh.md` §形态、`HeroShell.module.css`、
+`control-row-layout.ts`，把前五轮**还没接的契约**补齐。
+
+### ① Mod+B 的模态/终端守卫
+
+README：「桌面 Mod+B 通过与控件共用的布局操作切换左侧栏。此快捷键在
+导航抽屉内仍可用，在其他模态弹窗打开时不可用；终端输入优先。」
+工作台原有 `mod+b → toggleNav()`，本轮在捕获阶段补守卫：
+`modal-open` / `palette-open` / `hk-open` 或 `shell-mode`／终端焦点时
+只切断传播、把键留给模态或终端本身；`drawer-open` 不在排除表内，
+抽屉内仍可切换（与 README 一致）。
+
+### ② ThemePresenter 完整写入（`theme-presenter.ts`）
+
+v21 的 lite 版只写了 `color-scheme`、主题源与 `theme-color`。本轮补齐：
+`body[data-ds-dark-theme]`（`DARK_ATTRIBUTE`）、三个角色字号变量
+`--dsh-content-font-size` / `--dsh-code-font-size` / `--dsh-terminal-font-size`、
+三个字体列表变量 `--dsh-font-family-{text,code,terminal}`（空则
+`removeProperty`）、`appliedTokens` 回缩集，以及 `start()` 的
+`styleObserver` —— 观察 `document.head` 里 STYLE 的安装/替换/移除后
+刷新 `theme-color`。工作台没有 resolved theme snapshot，故从 computed
+style 派生等价快照（text 13.5px、code/terminal 11px、三个字体列表取自
+`--font-ui` / `--font-mono`）；令牌样式表仍是颜色权威，只新增 `--dsh-*`
+变量，不覆盖任何既有变量。
+
+**修掉一处真实 bug**：v21 与 v23 各自新建了一个
+`<meta name="theme-color">`，head 里有两个节点，`querySelector` 命中的
+是不会被 styleObserver 刷新的旧节点（实测插入样式后 `theme-color` 仍停在
+`rgb(244,240,228)`，body 背景已是 `rgb(18,52,86)`）。改为复用已有节点，
+与 `theme-presenter.ts`「持有单个元数据节点」一致。安装/替换/移除三态
+刷新现已逐项验证。
+
+### ③ DocumentTitle（`AppFrame.tsx`）
+
+`productTitle = DSH_CLIENT_TITLE ?? t('brand.localBuild')`，会话界面可见时
+用所选会话标题、否则用产品标题回退。工作台补一个轻量版：观察 `.topbar`
+子树与标题编辑输入框，`document.title = <会话标题> · TUAN · Web Workbench`。
+新建会话、双击重命名（含输入中的 `input.title-edit`）、回车提交三态通过。
+
+### ④ 收起侧栏丢弃宽度偏好（README 明确）
+
+「收起侧栏会丢弃其宽度，因此再次打开时为 280px」；`stores.ts` 的宽屏
+`toggleSidebar` 是 `sidebar = sidebar===0 ? DEFAULT : 0`，
+`saveLayoutWidths` 保存 `{sidebar:0}`，`restoreWidths` 把 `<=0` 恢复默认。
+前几轮的"展开态回落拖拽宽度"其实对应的是**窄屏** `toggleSidebar` 翻
+`narrowExpanded`、宽度偏好不动，不是宽屏语义。本轮改为宽屏收起时清掉
+inline `--frame-sidebar` 并把 `sidebar:0` 写入偏好，展开后 CSS 默认
+280px 自动生效（v22 的 `state()` 读 computed 值，无需额外写回）。
+
+**又修掉一处真实冲突**：v21 的 `pointerup` 契约把 `0` 当成待 clamp 的
+非法值，`clamp(0,264,420)=264` 会写回 `{sidebar:264}`，把"丢弃"变成
+"收成下限"。改为只对 `>0` 的值 clamp，与 `restoreWidths` 同义。
+实测：拖到 330px → 收起 `{sidebar:0}` + 56px rail → 展开 280px →
+刷新 `{}` + 280px。
+
+### ⑤ foldedLandscape 姿态 feature-detect
+
+README：「当浏览器报告设备处于横屏半折叠状态，且框架宽度不低于 768px
+时，展开的侧边栏占据一半宽度……不支持 `device-posture` 媒体特性的
+浏览器继续使用常规布局」。`AppFrame.tsx` 由 root 注册的
+`useFoldedLandscape` hook 订阅媒体查询；工作台等价订阅
+`(device-posture: folded) and (orientation: landscape)`，结果发布成
+`body[data-folded-landscape]`，v22 控制器据此把 `centeredSidebar` 传给
+`computeColumns`（该参数上一轮已移植）。普通浏览器恒为 false，与 README
+的「继续使用常规布局」一致；这一分支无法在标准 Chromium 实渲验证，
+如实标注为代码层兼容。
+
+### ⑥ 右栏 push / fullscreen 两种呈现
+
+`ui-sidebar-right` README §形态：「普通与全屏共用同一棵面板内容树，切换
+不会重挂载 Tab。普通面板贴靠右栏；全屏面板覆盖窗口并保留宽屏底层列宽。
+窗口低于 768px 时打开右栏自动全屏；窄屏退出全屏会收起右栏……全屏打开
+时底层列宽保持不变……退场期间底层不播放宽度动画。」并明确「它的两个
+控件——形态切换与折叠按钮——搭在套件 chrome 席位上，位于右上格 tab
+条的最末端」。
+
+据此时 `#dockTabs` 末端现在是**形态切换 + 折叠**两个控件；新增
+`body.dock-fullscreen` 形态，v22 把它读成 `rightbarFullscreen` 并写入
+`data-rightbar-fullscreen`（同时隐藏外层 resize handle）。全屏用
+`position:fixed; inset:0; width:100vw` 覆盖窗口，**底层三列的
+`gridTemplateColumns` 公式与 computed 列宽逐字符不变**；切换期间挂
+`data-rightbar-instant` 关掉宽度动画，退场后恢复常规过渡。
+窄屏打开右栏自动全屏、退出全屏收起右栏。
+
+期间修掉窄屏判据：工作台窄屏 `dock-closed` 是常驻标记，真正的开态看
+`dock-open`；最初按 `!dock-closed` 判断导致 390px 打开右栏不进入全屏，
+改判后 390px 得 `dock-fullscreen` + 390×844 覆盖，退出后 `dock-open` 清除。
+
+### 第六轮验证与仍存的差异
+
+ThemePresenter 明暗两套、styleObserver 三态、DocumentTitle 三态、Mod+B
+四态（普通/模态/终端/抽屉）、宽度丢弃四态、形态切换（push↔fullscreen、
+tab 不重挂载、底层公式不变、窄屏自动全屏与退出收起）全过；
+v22 契约、面板极简化两套历史回归重跑通过；`node --check` 通过，JS 错误 0。
+
+如实保留的差异：工作台抽屉的 UI 辅助断点仍是 820px（`isMobile()` /
+`.hamb` 显示 / 字号规则），frame 契约按 dsh 的 768px 输出，768~820px
+中间带由 `#hamb` 的抽屉入口接管；工作台右栏默认显示且有 340px 既定偏好，
+不套用 dsh「首次打开 45% 视口」的停靠套件偏好；`device-posture`
+半折叠分支只有代码层兼容；`HeroShell` 的标题/工作区/输入卡堆叠几何与
+`InputBar` 属会话内容层，工作台保留自身的 hero 与 composer 视觉。
+
+设计令牌仍逐字节不动：`#C8161D` 两处、`--r-brand:3px`、`web_tokens.py` 原样。
