@@ -155,7 +155,7 @@ class TestScopeDocumentation:
     def test_attribution_declares_tui_only(self):
         t = (SVG / "ATTRIBUTION.md").read_text(encoding="utf-8")
         assert "适用范围：仅 TUI，Web UI 不展现" in t
-        assert "/assets/" in t and "primary/plan/warning/success" in t
+        assert "/assets/" in t and "iconoutput/iconthinking/icontool/iconsearch" in t
 
     def test_docs_declare_tui_only(self):
         for rel in ("docs/TUI_ICONS_LINE.md", "docs/TUI_ICONS_LIVE.md",

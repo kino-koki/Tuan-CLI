@@ -463,6 +463,37 @@ GIF 时长以 10ms 为单位，125ms 会被量化成 120ms 破坏闭合，故采
 12s 精确闭合、GIF 对照行、单一来源、fallback 自检、Web 隔离不退化。
 round16/17 周期断言同步从 4.8s 改 12s。
 
+### 新增 · 四类图标全部换为 TUI 图标层低饱和和谐色
+
+用户要求「不要鲜艳的颜色，和谐即可」。原先四类直接取 TUI 的**高饱和强调**亮色
+`primary #63A8F8` / `plan #E879F9` / `warning #E3B341` / `success #7ED492`，
+放在常驻活动指示行上过于抢眼。新增 `common.py::_mute_icon()`：按
+`0.35×语义色 + 0.65×正文灰 #D4D4D4` 逐通道混合，作为 `_STYLE_DICT` 的
+`iconoutput/iconthinking/icontool/iconsearch` 键：
+
+| 类别 | 派生色 | 感官 |
+|---|---|---|
+| 输出 | 雾蓝 `#ACC5E1` | 由 primary 降饱和 |
+| 思考 | 灰紫 `#DBB4E1` | 由 plan 降饱和 |
+| 工具 | 米沙 `#D9C8A1` | 由 warning 降饱和 |
+| 联网 | 灰绿 `#B6D4BD` | 由 success 降饱和 |
+
+明度都落在 0.74–0.79、色度 <0.22（旧强调色约 0.5），彼此和谐；输入仍是 TUI
+自己的语义色与正文色、定义仍在 TUI 的 `common.py`，换主题自动跟随。
+`palette.py` 依旧是唯一读取点：`STYLE_CLASS_FOR_KIND` 与 `_FALLBACK` 改指
+`icon*` 键，`ICON_SPECS[kind].style` 同步；SVG stroke、`live.py::PALETTE`
+的 ANSI 序列、GIF 演示因此全部自动同源，无需逐个改色值。
+
+**16 色档统一降级到默认浅灰前景 `37`**：ANSI 基本色里没有低饱和色，原先映射
+cyan/magenta/yellow/green 会重新变鲜艳；靠标签与帧相位区分类别，256 色及以上
+仍由 `_xterm256()` 取柔和近似。GIF 卡片标签改成「雾蓝/灰紫/米沙/灰绿」。
+
+`fallback_matches_theme()` 继续锁住回退常量不漂移；DeepSeek 点阵环、12s 闭合、
+终端 Braille 帧、Web UI 隔离与前 18 轮修复链均不退化。
+新增 `tests/test_round19_regressions.py`（11 项）：派生公式、明度/色度和谐性、
+生效资产无旧高饱和 hex、四处消费者单一来源、16 色统一浅灰、truecolor/256 口径、
+四类别独立性与 Web 隔离。ATTRIBUTION / 三份设计文档 / README 同步口径。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

@@ -11,15 +11,16 @@
 `tuan_cli/tui/icons/svg/LICENSE-feather.txt`，选取理由与修改清单在
 `ATTRIBUTION.md`。MIT 要求的版权与许可声明因此完整保留。
 
-| 类别 | Feather 文件 | 选取理由 | TUI 语义纯色 |
+| 类别 | Feather 文件 | 选取理由 | TUI 图标层柔和色 |
 |---|---|---|---|
-| output | `message-square.svg` | 圆角对话气泡 + 尾巴 = 模型输出 | primary `#63A8F8` |
-| thinking | `cpu.svg` | 芯片 + 引脚 = 推理/计算 | plan `#E879F9` |
-| tool | `tool.svg` | 现成扳手轮廓 = 调用工具 | warning `#E3B341` |
-| search | `globe.svg` | 地球经纬 = 联网 | success `#7ED492` |
+| output | `message-square.svg` | 圆角对话气泡 + 尾巴 = 模型输出 | 雾蓝 `#ACC5E1` |
+| thinking | `cpu.svg` | 芯片 + 引脚 = 推理/计算 | 灰紫 `#DBB4E1` |
+| tool | `tool.svg` | 现成扳手轮廓 = 调用工具 | 米沙 `#D9C8A1` |
+| search | `globe.svg` | 地球经纬 = 联网 | 灰绿 `#B6D4BD` |
 
 原始 `<path>/<rect>/<line>/<circle>` 几何**逐字保留**；只把
-`stroke="currentColor"` 换成 TUI 语义纯色（`icons/palette.py` 单一来源，
+`stroke="currentColor"` 换成 **TUI 图标层低饱和和谐色**
+（`common.py::_mute_icon()` 把语义色与正文灰混合，`icons/palette.py` 单一来源，
 `fill="none"`、线宽 2、圆角端点不变），
 补 `<title>/<desc>/role/aria-label`，再加动画与少量同色辅助线条。
 
@@ -57,6 +58,17 @@ GIF 时长以 10ms 为单位，125ms 会被量化成 120ms 破坏闭合，故采
 100ms（SMIL 侧仍保留官方 125ms/格规格）。因此 GIF 里看到的四类动效，
 就是 SVG 在浏览器里的动效。
 
+## 2.0 配色：TUI 图标层低饱和和谐色
+
+四类**不再用高饱和强调亮色**。`common.py::_mute_icon()` 按
+`0.35×语义色 + 0.65×正文灰 #D4D4D4` 混合出明度接近（0.74–0.79）、
+彼此和谐的雾蓝 `#ACC5E1` / 灰紫 `#DBB4E1` / 米沙 `#D9C8A1` /
+灰绿 `#B6D4BD`，作为 `_STYLE_DICT` 的 `icon*` 键；`palette.py` 是唯一读取点，
+SVG stroke、`live.py::PALETTE`、GIF 演示因此自动同源。输入仍是 TUI 自己的
+语义色与正文色，改 TUI 主题时无需改图标。`fallback_matches_theme()` 自检
+回退常量不漂移。16 色档统一降级到默认浅灰前景（ANSI 基本色里没有低饱和色，
+强行取 cyan/magenta/yellow/green 会重新变鲜艳），靠标签与帧相位区分类别。
+
 ## 2.1 思考动效：参考 DeepSeek 官方点阵环
 
 参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`（state=ongoing）：
@@ -73,7 +85,8 @@ ASCII 降级档也改为 8 相位接力点。`icons/palette.py` 新增
 
 ## 3.1 TUI 专属，Web UI 不展现
 
-线稿只服务于 TUI：色值来自 `common.py::_STYLE_DICT`（深底蓝/洋红/琥珀/绿），
+线稿只服务于 TUI：色值来自 `common.py::_STYLE_DICT` 的图标层键
+（`iconoutput`/`iconthinking`/`icontool`/`iconsearch`，由深底语义色降饱和派生），
 GIF 也换成 TUI 深底 `#1E1E1E` 呈现；Web 工作台、graph/phone 前端不引用这些
 SVG，`web/server.py` 的 `/assets/` 显式拒绝 `.svg`，静态目录只有 logo PNG。
 回归测试同时断言前端无引用、`/assets/*.svg` 返回 404。

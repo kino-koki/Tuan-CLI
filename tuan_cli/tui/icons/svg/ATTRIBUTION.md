@@ -8,21 +8,22 @@
 
 ## 选取（四类各自最合适的现成线条图标）
 
-| TUAN 类别 | Feather 文件 | 为什么是它 | TUI 语义纯色 |
+| TUAN 类别 | Feather 文件 | 为什么是它 | TUI 图标层柔和色 |
 |---|---|---|---|
-| output 输出 | `message-square.svg` | 圆角对话气泡 + 尾巴，正是「模型输出」的通用语汇 | primary `#63A8F8` |
-| thinking 思考 | `cpu.svg` | 芯片 + 引脚，比"灯泡/问号"更贴推理/计算过程 | plan `#E879F9` |
-| tool 工具 | `tool.svg` | 现成扳手轮廓，直接对应「调用工具」 | warning `#E3B341` |
-| search 联网搜索 | `globe.svg` | 地球经纬 = 联网，比放大镜更贴"出网"语义 | success `#7ED492` |
+| output 输出 | `message-square.svg` | 圆角对话气泡 + 尾巴，正是「模型输出」的通用语汇 | 雾蓝 `#ACC5E1` |
+| thinking 思考 | `cpu.svg` | 芯片 + 引脚，比"灯泡/问号"更贴推理/计算过程 | 灰紫 `#DBB4E1` |
+| tool 工具 | `tool.svg` | 现成扳手轮廓，直接对应「调用工具」 | 米沙 `#D9C8A1` |
+| search 联网搜索 | `globe.svg` | 地球经纬 = 联网，比放大镜更贴"出网"语义 | 灰绿 `#B6D4BD` |
 
 ## 做了哪些修改
 
 原始几何（`<path>` / `<rect>` / `<line>` / `<circle>` 的 `d`/坐标）**逐字保留**，
 只做以下装配：
 
-- `stroke="currentColor"` → **TUI 自己的语义纯色**（`primary/plan/warning/success`，
-  来自 `tuan_cli/tui/common.py` 的 `_STYLE_DICT`，经 `icons/palette.py` 单一来源
-  取值）；`fill="none"`，
+- `stroke="currentColor"` → **TUI 图标层低饱和和谐色**
+  （`iconoutput/iconthinking/icontool/iconsearch`，由 `common.py::_mute_icon()`
+  把 TUI 语义色与正文灰 `#D4D4D4` 混合降饱和得到，经 `icons/palette.py`
+  单一来源取值）；`fill="none"`，
   `stroke-width=2`、圆角端点/连接保持不变（仍是纯线条样式，无渐变/无多色）。
 - 补 `<title>` / `<desc>` / `role` / `aria-label`。
 - **自配一套 SMIL 动画**（TUAN 原创，非 Feather 内容）：
@@ -60,11 +61,22 @@ Braille 8 点位顺时针 3 点弧（Braille 天然 8 点位，终端无 opacity
 
 这四张线稿**是为 TUI 设计的**，不是 Web 工作台资产：
 
-- 颜色取 TUI 深底语义色板，不取 Web 工作台的橄榄/苔绿暖纸色系；
+- 颜色取 TUI 主题内派生的低饱和图标层（明度接近、彼此和谐），
+  既不取 Web 工作台的橄榄/苔绿暖纸色系，也不取高饱和强调亮色；
 - 工作台页面、graph/phone 前端均不引用 `tuan_cli/tui/icons/svg/`；
 - `tuan_cli/web/server.py` 的 `/assets/` 路由显式拒绝所有 `.svg` 请求，
   且其静态目录只有 `tuan-logo-mask.png`，线稿没有进入浏览器的路径；
 - GIF 是给使用者查看动效的演示产物（TUI 深底），也不是 Web UI 资源。
+
+## 为什么换成柔和色
+
+原先四类直接取 `primary #63A8F8` / `plan #E879F9` / `warning #E3B341` /
+`success #7ED492`，这些是**强调**用的高饱和亮色，放在常驻活动指示行上过于
+鲜艳。现在由 `common.py::_mute_icon()` 按 `0.35×语义色 + 0.65×正文灰` 逐通道
+混合，得到明度都落在 0.74–0.79 的一组雾色：雾蓝 / 灰紫 / 米沙 / 灰绿。
+输入仍是 TUI 自己的语义色与正文色、定义仍在 TUI 的 `common.py`，换主题会
+自动跟随；只是把对比从「抢眼」降到「和谐」。16 色终端没有低饱和色，统一
+降级到默认浅灰前景，靠标签与帧相位区分，不重新引入鲜艳的 ANSI 基本色。
 
 终端侧（`terminal.py` 的 Braille 帧、`live.py` 的独立 ANSI 渲染器）沿用
 TUAN 自有的四套相位与同一套 TUI 色板，与 Feather 几何无关，不受本署名影响。

@@ -15,19 +15,23 @@
 矢量表达；所以「精美纯色 SVG / 终端 Braille 帧 / 独立 live 动画」三者是同一个
 图标的三种呈现，而不是三套东西。
 
-## 2. 配色：TUI 语义纯色（不在 Web UI 展现）
+## 2. 配色：TUI 图标层低饱和和谐色（不在 Web UI 展现）
 
-线稿**仅给 TUI 设计，Web UI 不展现**，因此也不套 Web 工作台的暖纸/橄榄/苔绿色板。四类颜色取
-`tuan_cli/tui/common.py` 的 `_STYLE_DICT`，经 `icons/palette.py` 单一来源解析
-（`ICON_SPECS[kind].style` 的 `class:xxx`），与终端帧、`live.py` 的 ANSI 序列、
-GIF 演示完全同源：
+线稿**仅给 TUI 设计，Web UI 不展现**，因此也不套 Web 工作台的暖纸/橄榄/苔绿色板，
+也不用高饱和强调亮色。四类颜色取 `tuan_cli/tui/common.py::_STYLE_DICT` 的
+图标层键（`common.py::_mute_icon()` 把语义色与正文灰混合降饱和），经
+`icons/palette.py` 单一来源解析（`ICON_SPECS[kind].style` 的 `class:icon*`），
+与终端帧、`live.py` 的 ANSI 序列、GIF 演示完全同源：
 
-| 类别 | TUI class | 纯色 | 连贯动效 (SMIL) |
+| 类别 | TUI class | 柔和色 | 连贯动效 (SMIL) |
 |---|---|---|---|
-| 输出 | primary | `#63A8F8` | 气泡描边流动 + 三条文字行依次长出 |
-| 思考 | plan | `#E879F9` | 芯片外框流动 + DeepSeek 官方 8 格点阵环 |
-| 工具 | warning | `#E3B341` | 扳手描边流动 + spline 缓动摆动 |
-| 联网 | success | `#7ED492` | 地球外圈流动 + 经线扫动 + 纬线扫描线 |
+| 输出 | iconoutput | 雾蓝 `#ACC5E1` | 气泡描边流动 + 三条文字行依次长出 |
+| 思考 | iconthinking | 灰紫 `#DBB4E1` | 芯片外框流动 + DeepSeek 官方 8 格点阵环 |
+| 工具 | icontool | 米沙 `#D9C8A1` | 扳手描边流动 + spline 缓动摆动 |
+| 联网 | iconsearch | 灰绿 `#B6D4BD` | 地球外圈流动 + 经线扫动 + 纬线扫描线 |
+
+16 色档统一降级到默认浅灰前景（ANSI 基本色没有低饱和色，强行映射会重新
+变鲜艳）；256 色及以上由 `_xterm256()` 取柔和近似。
 
 `'纯色'` 的检验是机器可断言的：每个 SVG 的 `stroke` 只允许一个色值且
 `fill="none"`；工作台/graph/phone 前端不引用它们，`/assets/` 拒绝 `.svg`

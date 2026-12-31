@@ -1,4 +1,4 @@
-"""TUI 语义纯色 / 线条 SVG + 跨平台独立动态终端渲染 (live.py)。
+"""TUI 图标层低饱和和谐色 / 线条 SVG + 跨平台独立动态终端渲染 (live.py)。
 
 用户要求: 更精美的纯色 (参照 web 工作台), 且真正能在 PowerShell / Linux
 Shell / macOS 终端以动态连贯形式运行。终端不渲染 SVG, 故:
@@ -40,10 +40,10 @@ class TestPureColorSvg:
 
     def test_palette_matches_tui_semantic_colors(self):
         # tuan_cli/tui/common.py 的 _STYLE_DICT (经 icons/palette.py 单一来源)
-        assert L.PALETTE["output"] == (0x63, 0xA8, 0xF8)    # primary
-        assert L.PALETTE["thinking"] == (0xE8, 0x79, 0xF9)  # plan
-        assert L.PALETTE["tool"] == (0xE3, 0xB3, 0x41)      # warning
-        assert L.PALETTE["search"] == (0x7E, 0xD4, 0x92)    # success
+        assert L.PALETTE["output"] == (0xAC, 0xC5, 0xE1)    # 雾蓝 ← primary
+        assert L.PALETTE["thinking"] == (0xDB, 0xB4, 0xE1)  # 灰紫 ← plan
+        assert L.PALETTE["tool"] == (0xD9, 0xC8, 0xA1)      # 米沙 ← warning
+        assert L.PALETTE["search"] == (0xB6, 0xD4, 0xBD)    # 灰绿 ← success
 
     def test_each_svg_is_smoothly_animated(self):
         for kind in T.ICON_KINDS:
@@ -121,11 +121,11 @@ class TestCapabilities:
             if mode == "none":
                 assert "\x1b[" not in s
             elif mode == "truecolor":
-                assert "\x1b[38;2;99;168;248m" in s
+                assert "\x1b[38;2;172;197;225m" in s
             elif mode == "256":
                 assert "\x1b[38;5;" in s
             else:
-                assert "\x1b[36m" in s
+                assert "\x1b[37m" in s
 
     def test_xterm256_range(self):
         for rgb in L.PALETTE.values():

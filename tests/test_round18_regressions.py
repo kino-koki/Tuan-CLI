@@ -89,7 +89,7 @@ class TestDeepSeekDotRingSpec:
                                         ROOT / "scripts/icons-animated-gif.py"]:
             if p.is_file():
                 assert "#5686FE" not in p.read_text(encoding="utf-8").upper(), p
-        assert ET.parse(SVG / "thinking.svg").getroot().get("stroke") == "#E879F9"
+        assert ET.parse(SVG / "thinking.svg").getroot().get("stroke") == "#DBB4E1"
 
 
 class TestTerminalFramesFollowDotRing:

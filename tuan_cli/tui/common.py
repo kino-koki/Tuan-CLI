@@ -254,6 +254,23 @@ _SPLASH_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇",
 _MOON_FRAMES = ["◐", "◓", "◑", "◒", "●", "◒", "◑", "◓"]
 _MOON_INTERVAL = 0.09
 
+# ---- 图标层低饱和色 (TUI 主题内派生, 不是另一套色板) ----
+# 四类语义色 (_PRIMARY/_STYLE_DICT["plan"]/... ) 是"强调"用的高饱和亮色,
+# 放在常驻活动指示行上会过于鲜艳。图标层把它们与正文灰 _TEXT 混合降饱和,
+# 得到明度接近、彼此和谐的一组雾色 —— 仍是 TUI 自己的配色: 输入是 TUI 的
+# 语义色与正文色, 定义落在 TUI 的 common.py, 换主题时自动跟随。
+def _mute_icon(hex_color: str, weight: float = 0.35) -> str:
+    """语义色 * weight + 正文灰 * (1-weight), 逐通道 round 成 hex。"""
+    h = hex_color.lstrip("#")
+    base = [_TEXT.lstrip("#")[i:i + 2] for i in (0, 2, 4)]
+    sem = [h[i:i + 2] for i in (0, 2, 4)]
+    out = []
+    for a, b in zip(sem, base):
+        v = round(int(a, 16) * weight + int(b, 16) * (1 - weight))
+        out.append(f"{v:02X}")
+    return "#" + "".join(out)
+
+
 # ---- 输出溢出防护 (规范化: 单条/流式缓冲/思考全文都有界, 防止巨文本拖垮渲染) ----
 _MAX_LOG_LEN = 2000      # 单条日志/审计行最大字符, 超出截断并标注
 _MAX_STREAM_BUF = 20000  # 流式缓冲上限, 超出将前段固化为日志
@@ -425,9 +442,19 @@ def _fuzzy_rank(name: str, query: str) -> int:
 
 # prompt_toolkit 缺失时 (仅 import 本模块) 也要能安全导入:
 # STYLE 降级为 None, 真正使用 TUI 时自会因缺少 pt 而报清晰错误。
+#: 活动图标专用样式类: 由 TUI 语义色降饱和派生 (供 palette.py 单一来源读取)
+_ICON_TONES = {
+    "iconoutput": _mute_icon(_PRIMARY),        # ← primary
+    "iconthinking": _mute_icon("#E879F9"),     # ← plan
+    "icontool": _mute_icon(_WARNING),          # ← warning
+    "iconsearch": _mute_icon(_SUCCESS),        # ← success
+}
+
 _STYLE_DICT = {
     # 终端整体深灰底 (Codex CLI) —— 根样式兜底, 使未着色区域也是深灰而非白
     "": "bg:#1E1E1E",
+    # ---- 活动图标层: 语义色与正文灰混合出的低饱和和谐色 (TUI 专属) ----
+    **_ICON_TONES,
     # 盒子 (吉祥物 / 模型 / 目录) 主强调亮蓝
     "title": _PRIMARY,
     "boxsub": _BLUE_DIM,

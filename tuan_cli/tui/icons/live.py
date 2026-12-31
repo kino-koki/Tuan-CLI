@@ -60,16 +60,18 @@ CURSOR_SHOW = ESC + "[?25h"
 RESET = ESC + "[0m"
 CLEAR_LINE = ESC + "[2K"
 
-#: TUI 语义色板 (单一来源 palette.py, 与 svg/ 下四类线条 SVG 的 stroke 同源)。
-#: 不是 Web 工作台的 olive/moss 色系 —— 这套线稿只给 TUI 设计。
+#: TUI 图标层低饱和色板 (单一来源 palette.py, 与 svg/ 四张线稿的 stroke 同源)。
+#: 不是 Web 工作台的 olive/moss 色系, 也不是高饱和强调色 —— 只给 TUI 设计。
 from .palette import TUI_RGB as PALETTE  # noqa: E402  (置于常量区便于集中查阅)
 
-#: 16 色档的近似 (TUI 语义色 → ANSI 基本色), 老 conhost 也能显示
+#: 16 色档: ANSI 基本色里没有低饱和色, 强行挑 cyan/magenta/yellow/green
+#: 会重新变鲜艳。统一降级到默认浅灰前景 (37), 靠标签与帧相位区分类别,
+#: 与「不要鲜艳、和谐即可」一致; 256 色及以上才用 _xterm256 取柔和近似。
 _BASIC: Dict[str, int] = {
-    "output": 36,       # cyan  ← primary 亮蓝 #63A8F8
-    "thinking": 35,     # magenta ← plan #E879F9
-    "tool": 33,         # yellow ← warning #E3B341
-    "search": 32,       # green ← success #7ED492
+    "output": 37,
+    "thinking": 37,
+    "tool": 37,
+    "search": 37,
 }
 
 #: ASCII 降级帧 (Braille 字体缺失时), 与 Braille 同为 8 相位、连贯可辨

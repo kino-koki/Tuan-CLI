@@ -561,7 +561,8 @@ width-safe Braille frames from the same phases (terminals do not render SVG).
 Use `/icons status` or `c-y` to inspect/switch modes; see
 `docs/TUI_ICONS_AND_LAYOUT.md`.
 The four SMIL SVGs are line-style: Feather (MIT) geometry in a single **TUI**
-semantic stroke color (primary/plan/warning/success, dark-background theme),
+icon-layer muted stroke color (fog blue / grey violet / sand / sage; derived
+from TUI semantic colors mixed with body grey, low-saturation and harmonious),
 with TUAN-authored flow/sway/scan animation; the thinking indicator follows
 the DeepSeek official 8-cell dot-ring spec (1s, 125ms/cell). They are **TUI-only**:
 no Web UI frontend references them and `/assets/` rejects `.svg`

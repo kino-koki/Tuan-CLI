@@ -48,8 +48,8 @@ INK = TUI_TEXT
 CARD = TUI_CARD
 KINDS = ("output", "thinking", "tool", "search")
 COLORS = dict(TUI_HEX)
-LABELS = {"output": "输出 · primary", "thinking": "思考 · plan",
-          "tool": "工具 · warning", "search": "联网 · success"}
+LABELS = {"output": "输出 · 雾蓝", "thinking": "思考 · 灰紫",
+          "tool": "工具 · 米沙", "search": "联网 · 灰绿"}
 GEOM = {
     "output": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     "thinking": ('<rect x="4" y="4" width="16" height="16" rx="2" ry="2"/>'

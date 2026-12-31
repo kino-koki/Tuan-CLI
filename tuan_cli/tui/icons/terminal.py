@@ -55,20 +55,20 @@ class IconSpec:
 
 ICON_SPECS: Dict[str, IconSpec] = {
     "output": IconSpec(
-        "output", "输出", "class:primary", "output.svg",
+        "output", "输出", "class:iconoutput", "output.svg",
         ("⠒", "⠤", "⠖", "⠲", "⠓", "⠦", "⠴", "⠢")),
     # thinking 帧 = DeepSeek 官方 8 格点阵环的 Braille 等价物:
     # Braille 天然 8 点位 (顺时针 dot1,4,5,6,8,7,3,2), 每帧亮连续 3 点
     # (主点 + 2 点渐隐尾迹), 8 帧绕行一圈 —— 与 SVG 的 8 格 x 125ms /
     # 1s 周期 / 1-.6-.35-.15 四档亮度同一语义; 终端无 opacity 故用点数表达。
     "thinking": IconSpec(
-        "thinking", "思考", "class:plan", "thinking.svg",
+        "thinking", "思考", "class:iconthinking", "thinking.svg",
         ("⠇", "⠋", "⠙", "⠸", "⢰", "⣠", "⣄", "⡆")),
     "tool": IconSpec(
-        "tool", "工具", "class:warning", "tool.svg",
+        "tool", "工具", "class:icontool", "tool.svg",
         ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧")),
     "search": IconSpec(
-        "search", "联网", "class:success", "search.svg",
+        "search", "联网", "class:iconsearch", "search.svg",
         ("⠇", "⠏", "⠋", "⠙", "⠹", "⠸", "⠼", "⠴"), SEARCH_KEYWORDS),
 }
 

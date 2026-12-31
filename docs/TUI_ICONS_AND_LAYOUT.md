@@ -86,11 +86,18 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 ## 5.2 再演进（线条样式 / Feather MIT）
 
 四个 SVG 已换成从 MIT 仓库 `feathericons/feather` 下载的现成线条图标，
-并改用 TUI 语义纯色（primary/plan/warning/success），不进 Web UI
+并改用 TUI 图标层低饱和和谐色（icon* 键），不进 Web UI
 （message-square / cpu / tool / globe），原始几何逐字保留，改单色 stroke
 并自配一套 SMIL 流动/脉冲/摆动/扫描动画；许可全文与署名见
 `tuan_cli/tui/icons/svg/ATTRIBUTION.md`。演示 GIF 由
 `scripts/icons-animated-gif.py` 生成（与 SMIL 同源相位）。详见
+`docs/TUI_ICONS_LINE.md`。
+
+## 5.4 配色再演进（低饱和和谐色）
+
+四类从高饱和强调亮色换成 `common.py::_mute_icon()` 派生的 TUI 图标层：
+雾蓝 / 灰紫 / 米沙 / 灰绿，明度接近、彼此和谐；`palette.py` 单一来源，
+SVG / 终端 ANSI / GIF 自动同源，16 色档统一浅灰降级。详见
 `docs/TUI_ICONS_LINE.md`。
 
 ## 5.3 思考动效再演进（DeepSeek 官方点阵环）
