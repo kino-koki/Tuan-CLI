@@ -58,19 +58,18 @@ class TestDeepSeekDotRingSpec:
             assert BUILDER.ds_dot(i, 0) == BUILDER.ds_dot(i, 12.0)
             assert 0.15 <= BUILDER.ds_dot(i, 0.037) <= 1.0
 
-    def test_svg_is_visible_dsh_motion(self):
-        # 可见动效: DSH 1.5s 旋转圆弧 (12→24→12 dash, 偏移首尾为 0)
+    def test_svg_is_minimal_micro_breath(self):
+        # 极简口径: 四张 SVG 各只有一个微呼吸 animate, 无离散点阵/流动/摆动
         for kind in ("output", "thinking", "tool", "search"):
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             anims = [e for e in r.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) == 7, kind
-            by = {a.get("attributeName"): a for a in anims}
-            assert by["opacity"].get("values") == "0.97;0.99;1;0.99;0.97"
-            assert by["stroke-dasharray"].get("values") == "12 60;24 48;12 60"
-            assert by["stroke-dashoffset"].get("values") == "0;-6;0"
-            assert all(a.get("repeatCount") == "indefinite" for a in anims)
-            assert any(a.get("type") == "rotate" for a in anims)
+            assert len(anims) == 1, kind
+            a = anims[0]
+            assert a.get("attributeName") == "opacity"
+            assert a.get("values") == "0.97;0.99;1;0.99;0.97"
+            assert a.get("dur") == "2.88s"
+            assert a.get("repeatCount") == "indefinite"
         # ds_dot / DS_LEVELS 仍作为设计源相位复现工具保留 (不进入 SVG)
         assert BUILDER.DS_LEVELS == (1, .6, .35, .15, .15, .15, .15, .15)
 
@@ -128,9 +127,9 @@ class TestGifContract:
     def test_generator_shows_terminal_frame_counterpart(self):
         # 极简口径: 演示 GIF 不再带终端帧对照行 / 2x2 卡片
         src = (ROOT / "scripts/icons-animated-gif.py").read_text(encoding="utf-8")
-        assert "visible_frame_svg" in src and "_bar" not in src[src.index("def main()"):]
+        assert "minimal_frame_svg" in src and "_bar" not in src[src.index("def main()"):]
 
-    def test_generator_runs_visible_twelve_frames(self, tmp_path):
+    def test_generator_runs_minimal_four_frames(self, tmp_path):
         out = tmp_path / "x.gif"
         p = __import__("subprocess").run(
             [sys.executable, str(ROOT / "scripts/icons-animated-gif.py"),
@@ -139,7 +138,7 @@ class TestGifContract:
         assert p.returncode == 0, p.stderr
         from PIL import Image
         im = Image.open(out)
-        assert im.n_frames == 4 and im.info["duration"] == 100
+        assert im.n_frames == 4 and im.info["duration"] == 800
         assert im.size[1] < 200        # 单行四格, 无卡片/对照行
         assert im.size[0] > 400
 

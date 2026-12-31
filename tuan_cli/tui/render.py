@@ -1539,7 +1539,6 @@ class RenderMixin:
                 int(getattr(self, "_moon_frame", 0)),
                 with_label=with_label,
                 profile=_p.animation_profile(), mode=_p.activity_icons(),
-                preset=_p.motion_preset(),
             )
         except Exception as exc:  # noqa: BLE001 - 偏好不可用时按默认档
             log.debug("RenderMixin._icon_frag(): 非致命异常已忽略: %s", exc)

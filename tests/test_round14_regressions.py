@@ -233,7 +233,7 @@ class TestLayout:
         t._running = ["web_search"]
         parts = t._working_status_line()
         assert parts[0][0] == "class:iconsearch0"       # 联网搜索语义色
-        assert parts[0][1] == T.motion_glyph("search", 0) + " "
+        assert parts[0][1] == T.glyph("search", 0) + " "
         assert any("Working" in seg for _c, seg in parts)
 
     def test_working_line_falls_back_to_moon_when_off(self, tmp_path):
@@ -249,8 +249,8 @@ class TestLayout:
         t._busy = True
         t._running = ["read_file"]
         text = "".join(seg for _c, seg in t._render_footer())
-        assert T.motion_glyph("tool", 0) in text
-        assert "sync " + T.motion_glyph("tool", 0) in text  # 与模式徽标分开
+        assert T.glyph("tool", 0) in text
+        assert "sync " + T.glyph("tool", 0) in text  # 与模式徽标分开
 
     def test_streaming_screen_has_activity_line(self, tmp_path):
         t = _tui(tmp_path)
@@ -267,13 +267,13 @@ class TestLayout:
         screen = t._scrolled_lines()
         lines = [line for line in screen if isinstance(line, list)]
         assert any(line and line[0][0] == "class:iconsearch0"
-                   and line[0][1] == T.motion_glyph("search", 0) + " " for line in lines)
+                   and line[0][1] == T.glyph("search", 0) + " " for line in lines)
 
     def test_thinking_audit_title_has_icon(self, tmp_path):
         t = _tui(tmp_path)
         t._reason_full = "思考内容"
         t.end_stream()
-        assert any("思考 (本轮)" in str(x[1]) and T.motion_glyph("thinking", 0) in str(x[1])
+        assert any("思考 (本轮)" in str(x[1]) and T.glyph("thinking", 0) in str(x[1])
                    for x in t._audit_log if isinstance(x, tuple))
 
     def test_help_panel_mentions_c_y(self):
@@ -290,7 +290,7 @@ class TestAnimationAndAssets:
 
     def test_off_animation_freezes_icon(self):
         assert T.icon_frame(7, "off") == 0
-        assert T.icon_fragment("tool", 7, profile="off")[0][1] == T.motion_glyph("tool", 0) + " "
+        assert T.icon_fragment("tool", 7, profile="off")[0][1] == T.glyph("tool", 0) + " "
 
     def test_previous_round_assets_untouched(self):
         from tuan_cli.tui.keybindings import ACTION_SPECS

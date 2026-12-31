@@ -23,12 +23,12 @@
 `icons/palette.py` 单一来源解析（`ICON_SPECS[kind].style` 的 `class:icon*`），
 与终端帧、`live.py` 的 ANSI 序列、GIF 演示完全同源：
 
-| 类别 | TUI class | 柔和色 | 可见动效（默认 `dsh`） |
+| 类别 | TUI class | 柔和色 | 极简动效 |
 |---|---|---|---|
-| 输出 | iconoutput | 雾蓝 `#ACC5E1` | 8 相位 3 点弧 + 4 级亮度呼吸 |
-| 思考 | iconthinking | 灰紫 `#DBB4E1` | 8 相位 3 点弧（错位）+ 4 级亮度呼吸 |
-| 工具 | icontool | 米沙 `#D9C8A1` | 8 相位 3 点弧（错位）+ 4 级亮度呼吸 |
-| 联网 | iconsearch | 灰绿 `#B6D4BD` | 8 相位 3 点弧（错位）+ 4 级亮度呼吸 |
+| 输出 | iconoutput | 雾蓝 `#ACC5E1` | 4 级亮度微呼吸（字形恒定） |
+| 思考 | iconthinking | 灰紫 `#DBB4E1` | 4 级亮度微呼吸（字形恒定） |
+| 工具 | icontool | 米沙 `#D9C8A1` | 4 级亮度微呼吸（字形恒定） |
+| 联网 | iconsearch | 灰绿 `#B6D4BD` | 4 级亮度微呼吸（字形恒定） |
 
 16 色档统一降级到默认浅灰前景（ANSI 基本色没有低饱和色，强行映射会重新
 变鲜艳）；256 色及以上由 `_xterm256()` 取柔和近似。
@@ -99,17 +99,14 @@ python -m tuan_cli.tui.icons.live --interval 0.09 --kind search
 - `tests/test_round15_regressions.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
   帧序列、连贯时钟、包装脚本与资产不退化。
 
-## 6.1 线条样式、TUI 专属配色与可见动画预设
+## 6.1 线条样式、TUI 专属配色与极简微呼吸
 
 四个 SVG 的**设计源**已换成 MIT 仓库 Feather 的现成线条几何（见
 `icons/svg/ATTRIBUTION.md`），并自配 SMIL 动画；本文件关于 `live.py`
 跨平台渲染、`PALETTE` 四色、帧相位与 ANSI 原地重绘的描述继续成立 ——
-`live.py` 不读 SVG 文件。动效由 `--preset` / `TUAN_TUI_MOTION` 选择
-`icons/motion.py` 的六套预设（默认 `dsh`），字形按帧序列**明显推进**；
-`claude`/`codex` 额外对状态文字做 3 字亮带 shimmer（同色向白提亮），
-`claude`/`hermes` 行尾显示 `⏱ Ns` 已用时间。无活动条，帧内容不变时
-才跳过重绘。`--caps` 会打印生效预设。演示 GIF 12 帧 × 100ms 单行四格。
-详见 `docs/TUI_MOTION_PRESETS.md`。
+`live.py` 不读 SVG 文件。动效已收敛为**极简微呼吸**：字形恒定、无活动条，
+只有 `class:icon*0..3` 在 ±3% 内切亮度级（2.88s 一轮），且亮度不变时
+跳过重绘；演示 GIF 仅 4 帧单行四格。详见 `docs/TUI_ICONS_LINE.md`。
 
 ## 7. 不做清单
 

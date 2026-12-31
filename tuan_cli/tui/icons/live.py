@@ -51,7 +51,6 @@ else:
 __all__ = [
     "Capability", "detect_capabilities", "enable_windows_vt", "colorize",
     "render_frame", "AnimationLoop", "main", "PALETTE", "ASCII_FRAMES",
-    "shimmer_label", "MOTION_PRESET_NAMES",
     "ESC", "CURSOR_HIDE", "CURSOR_SHOW", "RESET",
 ]
 
@@ -64,8 +63,7 @@ CLEAR_LINE = ESC + "[2K"
 #: TUI 图标层低饱和色板 (单一来源 palette.py, 与 svg/ 四张线稿的 stroke 同源)。
 #: 不是 Web 工作台的 olive/moss 色系, 也不是高饱和强调色 —— 只给 TUI 设计。
 from .palette import TUI_BREATH_RGB, TUI_RGB as PALETTE  # noqa: E402
-from . import motion as _motion  # noqa: E402  (可见动画预设单一来源)
-from .terminal import ICON_SPECS, breath_step, motion_preset  # noqa: E402
+from .terminal import breath_step  # noqa: E402  (与 TUI 心跳同一亮度级)
 
 #: 16 色档: ANSI 基本色里没有低饱和色, 强行挑 cyan/magenta/yellow/green
 #: 会重新变鲜艳。统一降级到默认浅灰前景 (37), 靠标签与帧相位区分类别,
@@ -75,17 +73,6 @@ _BASIC: Dict[str, int] = {
     "thinking": 37,
     "tool": 37,
     "search": 37,
-}
-
-#: 可见动画预设名 (与 prefs.MOTION_PRESETS / motion.PRESET_NAMES 同源)
-MOTION_PRESET_NAMES: Tuple[str, ...] = _motion.PRESET_NAMES
-
-#: 极简微动的 ASCII 降级 (单点在相邻两格间挪动, 与 MICRO_FRAMES 同相位)
-ASCII_MICRO: Dict[str, Tuple[str, ...]] = {
-    "output": ("'", ","),      # 左列上下
-    "thinking": ("`", "."),    # 右列上下
-    "tool": ("-", "_"),        # 横向
-    "search": (".", "-"),      # 底行横向
 }
 
 #: ASCII 降级帧 (Braille 字体缺失时), 与 Braille 同为 8 相位、连贯可辨
@@ -222,62 +209,11 @@ def enable_windows_vt() -> bool:
     return ok
 
 
-def _glyph(kind: str, frame: int, cap: Capability,
-           preset: Optional[str] = None) -> str:
-    """可见动画字形: 按预设帧序列推进, 与 TUI 的 motion_step 同源。"""
-    name = _motion.get_preset(preset or motion_preset()).name
-    step = _motion.step_at(frame, name, heartbeat_ms=90)
+def _glyph(kind: str, frame: int, cap: Capability) -> str:
     if cap.glyphs == "ascii":
-        seq = _motion.ascii_frames_for(kind, name)
-    else:
-        seq = _motion.frames_for(kind, name)
-    return seq[step % len(seq)]
-
-
-def _brighten(rgbv: Tuple[int, int, int], factor: float = 1.30) -> Tuple[int, int, int]:
-    """同一色相向白提亮 (不引入新色, 不破坏 TUI 柔和配色)。"""
-    return tuple(min(255, round(c + (255 - c) * (factor - 1) / factor))
-                 for c in rgbv)
-
-
-def shimmer_label(label: str, kind: str, frame: int, cap: Capability,
-                  preset: Optional[str] = None) -> str:
-    """Claude Code 式 3 字亮带 / Codex 式 cosine 扫动的文字 shimmer。
-
-    无 shimmer 的预设返回按类别色上色的原文字; 16 色 / 无颜色档走
-    Codex 的 `•`/`◦` 交替降级, 不假装渐变。
-    """
-    return _shimmer_text(label, kind, frame, cap, preset)
-
-
-def _color_rgb(text: str, rgbv: Tuple[int, int, int], cap: Capability) -> str:
-    """按能力档给单个片段上 RGB 色 (colorize 的内部原语)。"""
-    if cap.color == "none":
-        return text
-    if cap.color == "256":
-        return f"{ESC}[38;5;{_xterm256(rgbv)}m{text}{RESET}"
-    r, g, b = rgbv
-    return f"{ESC}[38;2;{r};{g};{b}m{text}{RESET}"
-
-
-def _shimmer_text(label: str, kind: str, frame: int, cap: Capability,
-                  preset: Optional[str] = None) -> str:
-    """带类别色的 shimmer 亮带 (Claude Code 3 字 / Codex cosine 扫动)。"""
-    name = _motion.get_preset(preset or motion_preset()).name
-    p = _motion.get_preset(name)
-    if not p.shimmer:
-        return colorize(label, kind, cap, _motion.step_at(frame, name) % 4)
-    if cap.color in ("16", "none"):
-        dot = _motion.CODEX_FALLBACK[_motion.step_at(frame, name) % 2]
-        return f"{ESC}[{_BASIC.get(kind, 37)}m{dot} {label}{RESET}"
-    band = _motion.shimmer_band(frame, len(label), name)
-    base = TUI_BREATH_RGB[kind][_motion.step_at(frame, name) % 4]
-    if band is None:
-        return _color_rgb(label, base, cap)
-    lo, hi = band
-    return "".join(
-        _color_rgb(ch, _brighten(base, 1.30) if lo <= i <= hi else base, cap)
-        for i, ch in enumerate(label))
+        seq = ASCII_FRAMES[kind]
+        return seq[frame % len(seq)]
+    return glyph(kind, frame)
 
 
 def _bar(frame: int, kind: str, width: int = 18) -> str:
@@ -297,8 +233,7 @@ def _bar(frame: int, kind: str, width: int = 18) -> str:
 
 
 def render_frame(frame: int, cap: Capability, kinds: Sequence[str] = ICON_KINDS,
-                 *, first: bool = False, stream: Optional[TextIO] = None,
-                 preset: Optional[str] = None, elapsed: float = 0.0) -> str:
+                 *, first: bool = False, stream: Optional[TextIO] = None) -> str:
     """生成一帧完整输出 (纯函数: 返回字符串, 不写终端; stream 仅用于兼容)。
 
     - 首帧: 隐藏光标 + 预留 N 行;
@@ -313,15 +248,10 @@ def render_frame(frame: int, cap: Capability, kinds: Sequence[str] = ICON_KINDS,
         out.append(f"{ESC}[{rows}A")
     for i, kind in enumerate(kinds):
         spec = ICON_SPECS[kind]
-        # 可见动画: 预设帧序列 + 亮度级微呼吸 + 文字亮带/已用时间; 无活动条
-        name = _motion.get_preset(preset or motion_preset()).name
-        pp = _motion.get_preset(name)
-        ch = _glyph(kind, frame, cap, name)
+        # 极简: 字形恒定 (首帧), 无活动条; 唯一变化是亮度级
+        ch = _glyph(kind, 0, cap)
         step = breath_step(frame)
-        tail = f"  {_motion.format_elapsed(elapsed)}" if pp.elapsed else ""
-        left = (colorize(f"  {ch}  ", kind, cap, step)
-                + _shimmer_text(f"{spec.label:<4s} ", kind, frame, cap, name)
-                + (colorize(tail, kind, cap, step) if tail else ""))
+        left = colorize(f"  {ch}  {spec.label:<4s} ", kind, cap, step)
         out.append(CLEAR_LINE + left)
         if i < rows - 1:
             out.append("\n")
@@ -333,8 +263,7 @@ class AnimationLoop:
 
     def __init__(self, cap: Capability, *, interval: float = 0.09,
                  kinds: Sequence[str] = ICON_KINDS, out: Optional[TextIO] = None,
-                 clock=time.monotonic, sleep=time.sleep,
-                 preset: Optional[str] = None):
+                 clock=time.monotonic, sleep=time.sleep):
         self.cap = cap
         self.interval = max(0.01, float(interval))
         self.kinds = tuple(kinds)
@@ -342,13 +271,11 @@ class AnimationLoop:
         self.clock = clock
         self.sleep = sleep
         self.frames_written = 0
-        self.preset = preset
         self._last_text: Optional[str] = None
 
-    def write_frame(self, frame: int, elapsed: float = 0.0) -> None:
+    def write_frame(self, frame: int) -> None:
         text = render_frame(frame, self.cap, self.kinds,
-                            first=self.frames_written == 0,
-                            preset=self.preset, elapsed=elapsed)
+                            first=self.frames_written == 0)
         # 极简: 亮度级不变就不重绘 (心跳仍走, 但终端几乎什么都不做)
         if text != self._last_text:
             # 一次性写入 + flush: 三种终端都不会撕裂半帧
@@ -364,8 +291,8 @@ class AnimationLoop:
 
     def run(self, max_frames: Optional[int] = None) -> int:
         """运行到 Ctrl+C / 帧数用尽; 返回实际写入帧数。"""
+        self.write_frame(0)
         t0 = self.clock()
-        self.write_frame(0, 0.0)
         try:
             while max_frames is None or self.frames_written < max_frames:
                 target = t0 + self.frames_written * self.interval
@@ -373,9 +300,8 @@ class AnimationLoop:
                 if delay > 0:
                     self.sleep(delay)
                 # 帧号由单一单调时钟推导: 慢帧不会累积漂移, 快帧自动追上
-                now = self.clock()
-                frame = int((now - t0) / self.interval)
-                self.write_frame(frame, now - t0)
+                frame = int((self.clock() - t0) / self.interval)
+                self.write_frame(frame)
         except (KeyboardInterrupt, EOFError):
             pass
         finally:
@@ -396,26 +322,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--color", default=None,
                     choices=["truecolor", "256", "16", "none"])
     ap.add_argument("--caps", action="store_true", help="只打印探测到的终端能力并退出")
-    ap.add_argument("--preset", default=None,
-                    choices=list(_motion.PRESET_NAMES),
-                    help="可见动画预设 (默认读 TUAN_TUI_MOTION / ui.motion_preset, 再回退 dsh)")
     args = ap.parse_args(argv)
 
     if args.ascii:
         os.environ["TUAN_ICON_GLYPHS"] = "ascii"
     if args.color:
         os.environ["TUAN_ICON_COLOR"] = args.color
-    if args.preset:
-        os.environ["TUAN_TUI_MOTION"] = args.preset
     enable_windows_vt()
     cap = detect_capabilities()
     if args.caps:
         print(f"color={cap.color} glyphs={cap.glyphs} "
-              f"windows={cap.is_windows} tty={cap.is_tty} "
-              f"preset={motion_preset(args.preset)}")
+              f"windows={cap.is_windows} tty={cap.is_tty}")
         return 0
     kinds = ICON_KINDS if args.kind == "all" else (args.kind,)
-    loop = AnimationLoop(cap, interval=args.interval, kinds=kinds, preset=args.preset)
+    loop = AnimationLoop(cap, interval=args.interval, kinds=kinds)
     loop.run(max_frames=args.frames)
     return 0
 

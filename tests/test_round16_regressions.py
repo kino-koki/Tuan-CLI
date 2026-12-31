@@ -72,26 +72,24 @@ class TestLineStyleSvg:
             assert r.get("stroke-width") == "2"
             assert r.get("stroke-linecap") == "round" and r.get("stroke-linejoin") == "round"
 
-    def test_smil_animations_indefinite_and_visible(self):
+    def test_smil_animations_indefinite_and_minimal(self):
         for kind in BUILDER.FEATHER:
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             anims = [e for e in r.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) == 7, kind        # DSH 圆弧 + CC 呼吸 + 亮度波
+            assert len(anims) == 1, kind
             assert all(a.get("repeatCount") == "indefinite" for a in anims)
 
-    def test_svg_has_dsh_arc_not_old_flow(self):
-        """可见动效: DSH 旋转圆弧回归; 旧的流动描边/摆动/扫描仍下线。"""
+    def test_svg_has_no_moving_geometry(self):
+        """极简口径: 流动描边/摆动/扫描全部下线, 只剩 opacity 微呼吸。"""
         for kind, (a, b, span) in GIFMAKER.FLOWS.items():
             assert span == a + b, (kind, span, a + b)
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             flows = [e for e in r.iter()
                      if e.get("attributeName") == "stroke-dashoffset"
-                     and (e.get("values") or "").startswith("0;-")
-                     and e.get("dur") != "1.5s"]  # 1.5s 是 DSH 圆弧, 非旧流动描边
+                     and (e.get("values") or "").startswith("0;-")]
             assert not flows, f"{kind} 仍含已下线的流动描边"
-            dash = [e for e in r.iter() if e.get("stroke-dasharray")]
-            assert len(dash) == 1 and dash[0].get("stroke-dasharray") == "12 60", kind
+            assert not any(e.get("stroke-dasharray") for e in r.iter()), kind
 
     def test_periods_close_at_12s(self):
         # 流动/摆动/扫描 2.4s, DeepSeek 官方点阵环 1s; lcm(2.4, 1) = 12
@@ -146,7 +144,7 @@ class TestGifGenerator:
         from PIL import Image
         im = Image.open(out)
         assert im.format == "GIF" and im.n_frames == 6
-        assert im.info.get("loop") == 0 and im.info.get("duration") == 100
+        assert im.info.get("loop") == 0 and im.info.get("duration") == 800
 
 
 class TestAssets:

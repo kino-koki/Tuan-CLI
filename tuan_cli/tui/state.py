@@ -950,13 +950,11 @@ class StateMixin:
             self._stream_buf = ""
         # 本轮思考收尾进审计面板: 折叠后首行是标题, 展开看全文
         if self._reason_full:
-            # 思考类独立图标 (与对话区活动行同一可见动画预设): 审计面板里也能一眼区分
+            # 思考类独立图标 (与对话区活动行同源): 审计面板里也能一眼区分
             # "思考"与"工具/联网/输出", 不再全靠 ▸ 三角形。
             try:
-                from .icons import terminal as _icons
-                from ..ui import prefs as _p
-                _think = _icons.motion_glyph(
-                    "thinking", 0, name=_p.motion_preset()) + " "
+                from .icons import glyph as _icon_glyph
+                _think = _icon_glyph("thinking", 0) + " "
             except Exception as exc:  # noqa: BLE001 - 图标模块不可用不阻断落库
                 log.debug("StateMixin.end_stream(): 思考图标降级: %s", exc)
                 _think = ""

@@ -26,43 +26,30 @@
   单一来源取值）；`fill="none"`，
   `stroke-width=2`、圆角端点/连接保持不变（仍是纯线条样式，无渐变/无多色）。
 - 补 `<title>` / `<desc>` / `role` / `aria-label`。
-- **自配 SMIL 动画：DSH 旋转圆弧 + Claude Code 呼吸**（TUAN 原创，非 Feather 内容）：
-  25% 完整圆环上叠一条 `1.5s` 匀速旋转的灰色圆弧，`stroke-dasharray`
-  `12 60;24 48;12 60`（DSH 新版 `StateDot` 12→24→12 规格），
-  `stroke-dashoffset 0;-6;0`（**首尾都为零**，循环边界不重置）；再叠
-  `1.44s` 的 scale 呼吸 `1 1;1.06 1.06;1 1`（Claude Code `SpinnerGlyph`
-  正反镜像的等价表达）与 `2.88s` 的 4 级亮度三角波。共 7 个 SMIL 动画，
-  全部 `repeatCount="indefinite"`，**明显在动**。旧流动描边 / 点阵引脚 /
-  大幅摆动 / 扫描线保持下线。
+- **自配 SMIL 动画：极简微呼吸**（TUAN 原创，非 Feather 内容）：
+  整组 `opacity` 走一个 4 级三角波 `0.97;0.99;1;0.99;0.97`，`2.88s` 一轮、
+  `repeatCount="indefinite"`。几何一字不动，无流动描边、无点阵环、无摆动、
+  无扫描线、无旋转 —— **几乎没变化，但实际有变化**。
 
 装配可复现：`python scripts/icons-animate-svg.py`；演示 GIF 由
-`python scripts/icons-animated-gif.py --preset dsh` 生成：**单行四张图标、
-12 帧 × 100ms = 1.2s 精确闭合**，圆弧每帧转 30°、dash 12→24→12、
-图标呼吸 1→1.06→1；统一调色板，相邻帧平均像素差 2.4–6.8/255。
-无 2×2 卡片、无活动条、无终端帧对照行、无文字。
+`python scripts/icons-animated-gif.py` 生成：**单行四张图标、4 帧 × 800ms
+= 3.2s 一轮**，只有亮度起伏，无 2×2 卡片、无活动条、无终端帧对照行。
+相邻帧平均像素差 < 2/255，文件约 15KB（此前 120 帧总览版 2.7MB）。
 
-## 动效演进：为什么现在是可见动画
+## 动效收敛：为什么下线了点阵环与流动描边
 
-曾参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`
-（8 格 × 125ms、1s 一圈、四档渐隐）做过 thinking 点阵环，并给四张 SVG
-各配流动描边 / 摆动 / 扫描，再加 2×2 总览 GIF 与终端活动条；因观感
-**太复杂、太繁杂**全部收起。随后又收敛到「几乎看不出来的微呼吸 / 单点微动」，
-用户再次纠偏：要的是 DSH 那样**明显在动**的动画，并参照 Claude Code 与
-其他优秀开源 Agent TUI。
+上一轮曾参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`
+（8 格 × 125ms、1s 一圈、四档渐隐）做 thinking 动效，并给四张 SVG 各配
+流动描边 / 摆动 / 扫描，再加 2×2 总览 GIF 与终端活动条。实测观感是
+**表演式动效，太复杂、太繁杂**，不适合常驻 TUI 指示行。现已全部收起：
 
-现落地为 `icons/motion.py` 的**六套可切换预设**（默认 `dsh`）：
-
-- `dsh`：8 格追逐 → Braille 8 点位顺时针 3 点弧，每类起始相位互异；
-- `claude`：6 字符正反镜像呼吸 + 3 字亮带 shimmer + `⏱` 已用时间；
-- `codex`：cosine 波文字 shimmer（基本终端 `•`/`◦` 降级）；
-- `hermes`：思考/工具不同 Braille 帧集 + `⏱` 已用时间；
-- `opencode`：block pulsing bar；
-- `minimal`：此前的单点微动，保留给偏好静止的用户。
-
-`/icons motion <名称>` 切换，环境变量 `TUAN_TUI_MOTION` 覆盖，配置落在
-`ui.motion_preset`。完整来源、规格与不做什么见 `docs/TUI_MOTION_PRESETS.md`。
-`ds_dot` / `DS_LEVELS` / `frame_svg` / `flow` / `sway` 等相位函数保留为
-*设计源复现工具*（回归与可复现性），不再进入 SVG 或演示 GIF。
+- SVG 每类只剩 1 个 `opacity` 微呼吸 `<animate>`；
+- `terminal.py::icon_fragment` 上屏字符恒为首帧，`class:icon*0..3`
+  只切亮度级（±3%，2.88s 一轮）；
+- `live.py` 不再输出活动条，且亮度级不变时**跳过重绘**；
+- `ds_dot` / `DS_LEVELS` / `frame_svg` / `_bar` 等相位函数保留为
+  *设计源复现工具*（回归与可复现性），不再进入 SVG 或演示 GIF；
+- DeepSeek 官方规格与 Feather 几何的署名/来源说明依然有效。
 
 ## 适用范围：仅 TUI，Web UI 不展现
 

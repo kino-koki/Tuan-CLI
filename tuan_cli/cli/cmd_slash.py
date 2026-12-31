@@ -1495,34 +1495,9 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
             from ..tui.icons import describe_icons
             from ..ui import prefs as _ip
             cur = _ip.activity_icons()
-            motion = _ip.motion_preset()
-            if sub.startswith("motion"):
-                # /icons motion [dsh|claude|codex|hermes|opencode|minimal|cycle|status]
-                parts = sub.split()
-                want = parts[1].strip().lower() if len(parts) > 1 else "status"
-                if want in ("", "status", "list"):
-                    ui.info(f"当前可见动画预设: {motion}")
-                    ui.info("  " + " | ".join(_ip.MOTION_PRESETS))
-                    ui.info("  来源: DSH StateDot / Claude Code SpinnerGlyph / "
-                            "Codex shimmer / OpenCode work_spinner / Hermes braille")
-                    ui.info("  /icons motion <预设名> 或 /icons motion cycle")
-                elif want == "cycle":
-                    got = _ip.cycle_motion_preset()
-                    ui.info(f"可见动画预设已循环为: {got}")
-                elif want not in _ip.MOTION_PRESETS:
-                    ui.info(f"无效预设: {want} (可用 " + "|".join(_ip.MOTION_PRESETS) + "|cycle)")
-                else:
-                    got = _ip.set_motion_preset(want)
-                    ui.info(f"可见动画预设已切换为: {got}")
-                    if hasattr(config, "set_user"):
-                        try:
-                            config.set_user("ui.motion_preset", got)
-                        except Exception as exc:  # noqa: BLE001 - 落盘失败仅本次会话生效
-                            log.warning("_handle_slash(/icons motion): 配置持久化失败: %s", exc)
-            elif sub in ("", "status", "list"):
+            if sub in ("", "status", "list"):
                 ui.info(f"当前活动图标: {cur} (dynamic/static/off; /icons toggle 循环)")
-                ui.info(f"当前可见动画预设: {motion} (/icons motion <名称> 切换)")
-                for line in describe_icons(cur, motion):
+                for line in describe_icons(cur):
                     ui.info(f"  {line}")
                 ui.info("SVG 设计源: tuan_cli/tui/icons/svg/ (四类 SMIL 动态图标)")
                 ui.info("独立动态预览 (PowerShell/Linux/macOS): "
@@ -1531,7 +1506,7 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
             else:
                 want = _ip.cycle_activity_icons() if sub == "toggle" else sub.strip().lower()
                 if sub != "toggle" and want not in ("dynamic", "static", "off"):
-                    ui.info(f"无效档位: {sub} (可用 dynamic|static|off|toggle|motion)")
+                    ui.info(f"无效档位: {sub} (可用 dynamic|static|off|toggle)")
                 else:
                     got = _ip.set_activity_icons(want) if sub != "toggle" else want
                     ui.info(f"活动图标已切换为: {got}")
