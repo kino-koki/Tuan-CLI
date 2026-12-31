@@ -235,6 +235,34 @@ event 不跨帧/心跳忽略; reason 转发与降级; gzip/deflate 流式解码�
 无 index 工具增量聚合/混合 index/字符串 index/跨 chunk 参数累积/多 choice 不串台/
 选中 choice 的 finish_reason/推理模型参数口径); 合并回归集合 956 passed。
 
+### 修复 · 继续完善 (重试策略三处静默失效)
+
+回到"模型调用总是失败/一直转圈"的**韧性层**, 此前每轮都在修传输与解析,
+`core/retry.py` 自身还没被深挖过:
+
+- **`agent.max_retries=0` 时模型一次都不调用**: `call()` 用
+  `range(1, max_retries + 1)` 循环, 0 时循环体为空, `fn()` 从未执行, 末尾
+  `raise RuntimeError(f"...共尝试 {attempt} 次")` 引用未绑定变量 →
+  `UnboundLocalError`。而 `tuan resilience config` 明确允许并展示 0。现
+  clamp 到 >=1, 语义为"只调用一次、不重试"。
+- **传输层超时异常被判成 `other`, 超时收敛分支形同虚设**:
+  `classify_error` 只在异常有 `status_code` 或模块名含 "openai" 时才委托给
+  adapter, 而 `tuan_cli._http.ReadTimeout` / `ConnectTimeout` 两者都不满足,
+  直接返回 `("other", None)` —— 于是 `max_timeout_retries` 的
+  `kind == "timeout"` 判定永远不成立。单次读超时动辄数百秒, 满额重试把
+  "等不到"放大成十几分钟静默卡死。现委托条件覆盖 `tuan_cli._http` 模块异常,
+  adapter 的 `TimeoutException` isinstance 与 `"timeout" in msg` 判定才真正生效。
+  顺带澄清 `max_timeout_retries` 注释 (2 = 最多 2 次尝试, 不是 3 次)。
+- **Retry-After 的 HTTP-date 形式被丢弃**: RFC 7231 允许秒数或
+  `Wed, 21 Oct 2015 07:28:00 GMT`, 旧实现只 `float(ra)`, 日期形式一律
+  退化成指数退避 —— 服务端给了明确等待时间却退避不足, 更容易连续 429。
+  现用 `email.utils.parsedate_to_datetime` 解析, 过去时间归零, 负数秒归零;
+  `MAX_BACKOFF_WAIT` 封顶不变。
+
+新增 `tests/test_round11_regressions.py` (22 项: 0/负重试、from_config、
+超时分类与收敛实际触发、Retry-After 秒/日期/过去/非法/封顶、
+StreamInterrupted 与 ConfigError 快速失败不回退); 合并回归集合 978 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

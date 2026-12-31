@@ -12,6 +12,7 @@ devloop、nudge 收尾等任何调用方都应共享同一套退避语义。
 """
 from __future__ import annotations
 
+import email.utils
 import logging
 import random
 import threading
@@ -38,13 +39,24 @@ class StreamInterrupted(RuntimeError):
 # ------------------------------------------------------------ 错误分类 / Retry-After
 
 def classify_error(exc: Exception) -> tuple:
-    """错误分类 -> (kind, status)。委托给 OpenAI 兼容适配器, 未知类型视为 other。"""
+    """错误分类 -> (kind, status)。委托给 OpenAI 兼容适配器, 未知类型视为 other。
+
+    委托条件必须覆盖自研传输层 ``tuan_cli._http`` 的异常: 它们没有
+    ``status_code`` 属性, 模块名也不含 "openai", 旧实现会直接返回
+    ``("other", None)`` —— 于是 ``_http.ReadTimeout`` / ``ConnectTimeout``
+    既拿不到 adapter 里的 ``TimeoutException`` isinstance 判定, 也拿不到
+    ``"timeout" in msg`` 判定, ``RetryPolicy.call`` 的 ``max_timeout_retries``
+    超时收敛分支形同虚设。单次读超时动辄数百秒, 满额重试会把"等不到"放大
+    成十几分钟静默卡死 —— 正是"模型调用总是失败/一直转圈"的观感。
+    """
     try:
         from ..models.openai_compat import OpenAICompatAdapter
     except Exception as _fb_exc:  # pragma: no cover
         log.debug("classify_error(): 非致命异常已忽略(设计内降级, 不改控制流): %s", _fb_exc)
         return "other", None
-    if hasattr(exc, "status_code") or "openai" in type(exc).__module__.lower():
+    module = type(exc).__module__.lower()
+    if (hasattr(exc, "status_code") or "openai" in module
+            or module.startswith("tuan_cli._http")):
         return OpenAICompatAdapter.classify_error(exc)
     return "other", None
 
@@ -84,15 +96,31 @@ def is_fatal_error(exc: Exception) -> bool:
 
 
 def retry_after_seconds(exc: Exception) -> Optional[float]:
-    """从异常的响应头里解析 Retry-After (秒); 无或非法返回 None。"""
+    """从异常的响应头里解析 Retry-After (秒数或 HTTP-date); 无或非法返回 None。
+
+    RFC 7231 允许两种形式: 延迟秒数, 或 HTTP-date (如
+    ``Wed, 21 Oct 2015 07:28:00 GMT``)。旧实现只认秒数, 日期形式一律
+    ``float()`` 失败退化成指数退避 —— 服务端明明给了明确等待时间, 却在
+    退避不足时立刻重打, 更容易连续 429。
+    """
     resp = getattr(exc, "response", None)
     headers = getattr(resp, "headers", None)
     if headers:
         ra = headers.get("retry-after") or headers.get("Retry-After")
         if ra:
             try:
-                return float(ra)
+                return max(0.0, float(ra))
             except (TypeError, ValueError):
+                pass
+            try:
+                when = email.utils.parsedate_to_datetime(str(ra))
+                if when is not None:
+                    # HTTP-date 一律 GMT; naive 时按 UTC 处理。
+                    import datetime as _dt
+                    if when.tzinfo is None:
+                        when = when.replace(tzinfo=_dt.timezone.utc)
+                    return max(0.0, (when - _dt.datetime.now(_dt.timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
                 pass
     return None
 
@@ -121,13 +149,18 @@ class RetryPolicy:
         rng: Optional[Callable[[float, float], float]] = None,
         max_timeout_retries: int = 2,
     ) -> None:
-        self.max_retries = int(max_retries)
+        # max_retries 在本实现里是「最大尝试次数」(日志/emit 均如此标注)。
+        # 配置允许 0 (`tuan resilience config` 会把 0 原样显示), 0 的语义应是
+        # "只调用一次、不重试"; 旧实现 range(1, 1) 一次都不执行, fn() 从未
+        # 被调用, 且末尾引用未绑定的 attempt 抛 UnboundLocalError。
+        self.max_retries = max(1, int(max_retries))
         self.backoff = float(backoff)
         self.jitter = float(jitter)
         self.retry_on = set(retry_on)
         self._sleep = sleep or _default_sleep
         self._rng = rng or _default_rng
-        #: 超时类错误的独立重试上限 (默认 2 次 = 总共最多 3 次尝试中的后 2 次重试)。
+        #: 超时类错误的独立上限 (默认 2 = 最多 2 次尝试, 即 1 次重试)。
+        #: 判定在 attempt >= 本值处 break, attempt 从 1 起算。
         #: 超时单次代价远高于其它瞬时错误, 不单独收敛会把等待放大到十几分钟。
         self.max_timeout_retries = max(1, int(max_timeout_retries))
 

@@ -546,7 +546,8 @@ drops optional fields (bounded to 3 retries), never `model` or `messages`.
 In-stream `event: error` frames surface the server's reason instead of
 silently ending with no output; reasoning tokens go to the audit panel.
 Finish-only chunks, tool deltas without `index`, and `n>1` choices are
-handled without crashing or mixing content across choices.
+handled without crashing or mixing content across choices. Read timeouts
+honour `max_timeout_retries`; `Retry-After` accepts both seconds and HTTP-date.
 
 ## Watch videos, reach the web, approve with intent
 
