@@ -13,6 +13,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 再次迭代：静态编译视图与抑制快照（三件套清零）
+
+- 新模块 `tuan_cli/ext/safety_pattern_view.py`: 全仓唯一有界编译缓存 (2048 + Lock)
+  取代 redline/score 两份 622 条 Pattern; `compiled_view` 按模式库内容指纹缓存
+  `(compiled, key, label)` 三元组 (32); `suppression_snapshot()` 每次现取,
+  `suppressed_label_set` / `active_view` 按 (指纹, 快照, 硬红线 label 集) 缓存 (64/64)。
+  抑制状态动态性完整保留, 硬红线 label 永不可抑制 (P1-18)。
+- `_match_any` / `_match_patterns_multi` 改用动态抑制感知的静态有效视图;
+  `can_skip` 判据内联, 稳态三件套调用由 5024 降到 0, `can_skip` 保留作语义封装。
+- 等价性: `--deep` 2796 条真实载荷完整 score 返回字典逐位一致 (72.88 s);
+  热路径门禁扩到 8 项 (新增 view_semantics), 调度门禁扩到 29 项。
+- 结构性证据: 函数调用 575411→245296 (-57%), cProfile 0.531→0.299 s (-44%),
+  tracemalloc 峰值 61.5→24.9 KB (-59%), `re.Pattern.search` 14670 次不减
+  (语义所需)。本机 3 次中位数: 加速比 2.18× (1.96–2.331), 每命令 2.318 ms,
+  线程化 4 workers 反慢 1.144× (GIL-bound 仍不接线)。
+- 完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.3 与 `ENGINEERING_RECORD.md` 第 13 节。
+
+
 ### 变更 · 稳态热点深挖（保守必需字面量预筛 / 重复文本去重）
 
 - 新模块 `tuan_cli/ext/safety_literal_index.py`: 从 `re._parser` 顶层 AND 序列

@@ -514,29 +514,20 @@ def has_rsync_delete_target(text: str) -> bool:
 # 这些模式仅作正则补充, 供 score() 与 is_redline 共用, 保证「单一来源」口径一致。
 
 
-_PATTERN_CACHE: dict[str, re.Pattern] = {}
-_PATTERN_CACHE_LOCK = threading.Lock()
+# 全仓唯一的编译缓存与静态视图 (见 safety_pattern_view 模块头)。
+# 别名保留给既有调用方 / 门禁读取; 原先 redline 与 score 各持一份 622 条
+# Pattern 对象, 合并后 RAM 省掉一整份。
+from .safety_pattern_view import (  # noqa: E402
+    _COMPILED as _PATTERN_CACHE,
+    _COMPILED_LOCK as _PATTERN_CACHE_LOCK,
+    compiled_pattern,
+    view as pattern_view,
+)
+
 
 def _compiled(pattern: str) -> re.Pattern:
-    """按字符串缓存编译后的正则。
-
-    性能修复: ``_match_any`` 每条命令要跑 ~160 个模式, 每条命令又被调用十几次。
-    原先直接 ``re.search(pattern_string, ...)`` 每次都用字符串字面量重编译,
-    cProfile 实测 250 条命令产生 48 万次 ``re._compile`` (占 ~1.6s)。
-    这里编译一次后复用, 语义完全不变。
-
-    线程安全: 模块级 ``_PATTERN_CACHE`` 可能被多线程 (shell 工具并行执行/
-    Web 并发请求) 同时访问, 首次编译同一 pattern 存在竞态重复编译。
-    加锁保证缓存读写原子, 避免重复编译与字典并发写。
-    """
-    pat = _PATTERN_CACHE.get(pattern)
-    if pat is None:
-        pat = re.compile(pattern, re.IGNORECASE)
-        with _PATTERN_CACHE_LOCK:
-            # 双重检查: 另一线程可能已编译, 优先复用避免重复分配
-            pat = _PATTERN_CACHE.get(pattern) or pat
-            _PATTERN_CACHE[pattern] = pat
-    return pat
+    """转发到全仓唯一的有界编译缓存 (线程安全, 语义与旧实现一致)。"""
+    return compiled_pattern(pattern)
 
 
 _suppressed_fn: object = None
@@ -609,19 +600,15 @@ def _match_any(text: str, patterns: Any) -> bool:
     单行最多 8 个窗 × 最慢嵌套模式在 512 上 <0.01s, 合计仍远低于 DoS 线;
     而任意位置的危险 token (头/中/尾) 都必然落在某个窗内, 不再可绕。
     """
-    # 深度优化 (2026-12-31): 抑制判定/编译查表/必需字面量**只与 label / pattern
-    # 有关**, 与 chunk 无关。旧实现把前两件放在「每 chunk × 每 pattern」最内层,
-    # 长命令滑窗 (最多 8 窗) 会把 600+ 条模式重复判定 8 遍。
-    # 提到外层一次性构建有效模式列表 (pattern, required_literal):
+    # 深度优化 (2026-12-31 二次迭代): 三件套 (_label_suppressed / _compiled /
+    # required_literal) 只由**模式库内容 + 抑制状态**决定, 与 chunk 无关;
+    # 而模式库是模块级常量、抑制状态变化极稀疏。
+    # ``pattern_view`` 用 (内容指纹, 抑制快照, 硬红线 label 集) 命中预编译的
+    # 有效模式三元组, 抑制快照每次现取 → suppress()/release() 动态性完整保留。
     #   - 正则搜索仍逐行、逐窗、按模式库顺序, 首个命中即 True;
-    #   - 新增保守预筛: 文本不含该模式的必需字面量时, 正则**必定**不匹配,
-    #     用一次 ``str in`` 换掉一次 ``Pattern.search`` (见 safety_literal_index)。
-    #     解析失败/非 ASCII/无字面量 → key 为空, 必跑正则, 判定逐位不变。
-    # 不做跨调用缓存 —— 抑制状态可被 suppress()/release() 改变, 每次调用重读。
-    from .safety_literal_index import can_skip, required_literal
-    active = tuple((_compiled(pattern), required_literal(pattern))
-                   for pattern, label in patterns
-                   if not _label_suppressed(label))
+    #   - 保守预筛: 文本不含必需字面量时正则**必定**不匹配, 用一次 ``str in``
+    #     换掉一次 ``Pattern.search``; 空 key 必跑正则, 判定逐位不变。
+    active = pattern_view(patterns, _CRITICAL_LABELS)
     if not active:
         return False
     lines = text.split("\n") if "\n" in text else (text,)
@@ -634,8 +621,10 @@ def _match_any(text: str, patterns: Any) -> bool:
             chunks = [line]
         for chunk in chunks:
             lower = chunk.lower()
-            for p, key in active:
-                if can_skip(key, lower):
+            for p, key, _label in active:
+                # 与 safety_literal_index.can_skip 同义, 内联省掉每次评分
+                # 数万次函数帧; 空 key 必跑正则 (退化路径, 判定逐位不变)。
+                if key and key not in lower:
                     continue
                 if p.search(chunk):
                     return True

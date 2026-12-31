@@ -30,20 +30,19 @@ from .safety_redline import (
 
 log = logging.getLogger(__name__)
 
-# 模式编译缓存: 513 条 CRITICAL 超过 re 的 512 条内部缓存上限, 不显式缓存
-# 就会每条命令把整个模式库重新编译数遍 (实测 ~350ms/命令)。
-_PATTERN_CACHE: dict[Any, Any] = {}
+# 全仓唯一的编译缓存 (safety_pattern_view): 513 条 CRITICAL 超过 re 的 512
+# 条内部缓存上限, 不显式缓存就会每条命令把整个模式库重新编译数遍。
+# 别名保留给基准 / 门禁读取; 与 redline 共用同一份, 不再各持 622 条对象。
+from .safety_pattern_view import (  # noqa: E402
+    _COMPILED as _PATTERN_CACHE,
+    compiled_pattern,
+    view as pattern_view,
+)
 
 
 def _compiled(pattern: Any) -> Any:
-    """取编译后的正则 (带 IGNORECASE), 兼容传入已是 Pattern 的情况。"""
-    if hasattr(pattern, "search"):
-        return pattern
-    p = _PATTERN_CACHE.get(pattern)
-    if p is None:
-        p = re.compile(pattern, re.IGNORECASE)
-        _PATTERN_CACHE[pattern] = p
-    return p
+    """转发到全仓唯一的有界编译缓存, 兼容传入已是 Pattern 的情况。"""
+    return compiled_pattern(pattern)
 
 
 def _match_patterns_multi(texts: Any, patterns: Any) -> list[list[str]]:
@@ -68,19 +67,18 @@ def _match_patterns_multi(texts: Any, patterns: Any) -> list[list[str]]:
     由 ``scripts/check_perf_hotpath.py`` 用 2497 条绕过矩阵 + 290 条红队载荷
     对逐文本参考路径做逐位断言。
     """
-    from .safety_literal_index import can_skip, required_literal
+    from .safety_redline import _CRITICAL_LABELS
 
     texts = tuple(texts)
     unique = tuple(dict.fromkeys(texts))  # 去重但保持稳定顺序
     seen: dict[str, list[str]] = {t: [] for t in unique}
     lowers = {t: t.lower() for t in unique}
-    for pattern, label in patterns:
-        if _label_suppressed(label):
-            continue
-        p = _compiled(pattern)
-        key = required_literal(pattern)
+    # 静态编译 + 动态抑制快照的有效视图: 三件套查表由每条命令数万次降到
+    # 一次视图命中; 顺序与 label 逐位不变 (见 safety_pattern_view 模块头)。
+    for p, key, label in pattern_view(patterns, _CRITICAL_LABELS):
         for text in unique:  # 唯一文本只算一次
-            if can_skip(key, lowers[text]):
+            # 与 can_skip 同义, 内联省掉数万次函数帧
+            if key and key not in lowers[text]:
                 continue
             if p.search(text):
                 seen[text].append(label)

@@ -116,31 +116,92 @@ def real_payloads(sample: int = 160) -> dict:
 
 
 def overhead() -> dict:
-    """长命令上抑制判定的调用次数: 优化路径必须显著低于逐窗参考路径。"""
+    """长命令上「三件套」调用计数: 静态视图路径 vs 逐窗参考路径。
+
+    三件套 = 编译查表 + 抑制判定 + 必需字面量查表。优化后它们只在视图
+    首次构建时发生, 稳态调用应趋近 0; 参考路径则是「每窗 × 每模式」全量。
+    """
+    from tuan_cli.ext import safety_pattern_view as pv
+
     long_cmd = "echo " + "A" * 1000 + "; rm -rf /"
     patterns = current._CRITICAL_PATTERNS + current._HIGH_PATTERNS + current._MEDIUM_PATTERNS
-    orig = redline._label_suppressed
-    counts = {"optimized": 0, "reference": 0}
+    redline._match_any(long_cmd, patterns)  # 预热视图缓存, 只量稳态
 
-    def count_optimized(label):
-        counts["optimized"] += 1
-        return orig(label)
+    orig_cp, orig_sc, orig_ls = pv.compiled_pattern, current._compiled, redline._label_suppressed
+    d = {"opt_compiled": 0, "opt_suppressed": 0,
+         "ref_compiled": 0, "ref_suppressed": 0}
 
-    def count_reference(label):
-        counts["reference"] += 1
-        return orig(label)
+    def cp(*a, **k):
+        d["opt_compiled"] += 1
+        return orig_cp(*a, **k)
+
+    def ls(*a, **k):
+        d["opt_suppressed"] += 1
+        return orig_ls(*a, **k)
+
+    def sc(*a, **k):
+        d["ref_compiled"] += 1
+        return orig_sc(*a, **k)
+
+    def ls2(*a, **k):
+        d["ref_suppressed"] += 1
+        return orig_ls(*a, **k)
 
     try:
-        redline._label_suppressed = count_optimized
+        pv.compiled_pattern, redline._label_suppressed = cp, ls
         a = redline._match_any(long_cmd, patterns)
-        redline._label_suppressed = count_reference
+    finally:
+        pv.compiled_pattern, redline._label_suppressed = orig_cp, orig_ls
+    try:
+        current._compiled, redline._label_suppressed = sc, ls2
         b = match_any_reference(long_cmd, patterns)
     finally:
-        redline._label_suppressed = orig
-    ratio = round(counts["reference"] / counts["optimized"], 2) if counts["optimized"] else 0
-    return {"ok": a == b and counts["optimized"] > 0 and counts["optimized"] < counts["reference"],
-            "optimized_calls": counts["optimized"], "reference_calls": counts["reference"],
-            "reduction": ratio, "same_result": a == b}
+        current._compiled, redline._label_suppressed = orig_sc, orig_ls
+
+    opt = d["opt_compiled"] + d["opt_suppressed"]
+    ref = d["ref_compiled"] + d["ref_suppressed"]
+    return {"ok": a == b and opt < ref,
+            "optimized_calls": opt, "reference_calls": ref,
+            "reduction": round(ref / opt, 2) if opt else None,
+            "same_result": a == b, "detail": d}
+
+
+def view_semantics() -> dict:
+    """静态视图的硬约束: 单份编译缓存 / 缓存有界 / 抑制状态动态感知。"""
+    from tuan_cli.ext import safety_pattern_view as pv
+    from tuan_cli.core import blacklist_override as bo
+
+    problems = []
+    if current._PATTERN_CACHE is not redline._PATTERN_CACHE:
+        problems.append("编译缓存未收敛为全仓唯一一份")
+    ci = pv.cache_info()
+    for name, info in ci.items():
+        cap = info.get("maxsize", info.get("entries"))
+        cur = info.get("currsize", info.get("entries", 0))
+        if cur > cap:
+            problems.append(f"{name} 缓存越界 {cur}/{cap}")
+
+    # 用完整风险库: 硬红线 label 占多数, 但仍有可被本地减负的非硬红线 label,
+    # ``truncate`` 能真实命中其中 2 个 (与 is_suppressed 的逐字规则一致)。
+    fp = tuple(current._CRITICAL_PATTERNS + current._HIGH_PATTERNS
+               + current._MEDIUM_PATTERNS)
+    orig = bo._load_suppressed
+    try:
+        bo._load_suppressed = lambda: set()  # 不写用户文件, 只替换内存读取
+        before = pv.active_view(fp, pv.suppression_snapshot(), redline._CRITICAL_LABELS)
+        bo._load_suppressed = lambda: {"truncate"}  # 模拟用户本地抑制
+        after = pv.active_view(fp, pv.suppression_snapshot(), redline._CRITICAL_LABELS)
+    finally:
+        bo._load_suppressed = orig
+    if len(after) >= len(before):
+        problems.append("抑制快照变化后有效视图未收敛 (动态性丢失)")
+    # 硬红线 label 永不被抑制 (P1-18 审计口径)
+    crit = redline._CRITICAL_LABELS
+    if any(lbl in crit for lbl in pv.suppressed_label_set(("drop", "force"), crit)):
+        problems.append("硬红线 label 被抑制")
+    return {"ok": not problems, "single_cache": current._PATTERN_CACHE is redline._PATTERN_CACHE,
+            "cache": ci, "view_before": len(before), "view_after": len(after),
+            "failures": problems}
 
 
 def check() -> dict:
@@ -150,6 +211,7 @@ def check() -> dict:
     ov = overhead()
     li = literal_index()
     rp = real_payloads()
+    vs = view_semantics()
     cache = cache_snapshot()
     parts = {
         "batch_equivalence": eq["ok"],
@@ -158,6 +220,7 @@ def check() -> dict:
         "overhead_reduction": ov["ok"],
         "literal_index": li["ok"],
         "real_payloads": rp["ok"],
+        "view_semantics": vs["ok"],
         "cache_bounded": cache["bounded"] and li["cache"]["currsize"] <= 2048,
     }
     return {
@@ -165,7 +228,7 @@ def check() -> dict:
         "batch": {"checked": eq["checked"], "failures": eq["failures"]},
         "match_any": {"checked": eq_any["checked"], "failures": eq_any["failures"]},
         "decisions": dec, "overhead": ov, "literal_index": li,
-        "real_payloads": rp, "cache": cache,
+        "real_payloads": rp, "view_semantics": vs, "cache": cache,
         "note": "确定性断言：等价性 / 语义 / 计数 / 缓存；计时观察见 bench/perf_hotpath.py",
     }
 
@@ -187,8 +250,13 @@ def main() -> int:
     if v["match_any"]["failures"]:
         print("  ", *v["match_any"]["failures"][:3], sep="\n   ")
     print(f"  冻结决策 {v['decisions']['checked']} 条 · 失败 {len(v['decisions']['failures'])}")
-    print(f"  抑制判定调用 {v['overhead']['optimized_calls']} vs 参考 {v['overhead']['reference_calls']}"
-          f" · 降 {v['overhead']['reduction']}× · 结果一致 {v['overhead']['same_result']}")
+    ov = v["overhead"]
+    print(f"  三件套调用(稳态) {ov['optimized_calls']} vs 参考 {ov['reference_calls']}"
+          f" · 降 {ov['reduction']}× · 结果一致 {ov['same_result']}")
+    vs = v["view_semantics"]
+    print(f"  视图语义: 单份编译缓存 {vs['single_cache']} · "
+          f"抑制前/后有效模式 {vs['view_before']}/{vs['view_after']}"
+          + (f" · FAIL {vs['failures']}" if vs["failures"] else ""))
     li = v["literal_index"]
     print(f"  必需字面量: {li['covered']}/{li['patterns']} ({li['coverage']:.1%}) · "
           f"索引缓存 {li['cache']['currsize']}/{li['cache']['maxsize']}"

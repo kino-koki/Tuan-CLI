@@ -283,14 +283,21 @@ def deep_equivalence(baseline_path: str = "") -> dict:
 def cache_snapshot() -> dict:
     n = _normalize_cached.cache_info()
     v = current.SafetyEngine._var_ref_pattern.cache_info()
+    from tuan_cli.ext import safety_pattern_view as pv
+    from tuan_cli.ext import safety_redline as redline
+    vi = pv.cache_info()
     return {
         "normalize_cache": {"maxsize": n.maxsize, "currsize": n.currsize,
                             "hits": n.hits, "misses": n.misses},
         "var_ref_cache": {"maxsize": v.maxsize, "currsize": v.currsize},
         "pattern_cache": {"entries": len(current._PATTERN_CACHE),
-                          "critical_patterns": len(current._CRITICAL_PATTERNS)},
-        "bounded": n.maxsize == 4096 and v.maxsize == 256
-                   and len(current._PATTERN_CACHE) <= 2048,
+                          "critical_patterns": len(current._CRITICAL_PATTERNS),
+                          "single_shared": current._PATTERN_CACHE is redline._PATTERN_CACHE},
+        "view_cache": vi,
+        "bounded": (n.maxsize == 4096 and v.maxsize == 256
+                    and len(current._PATTERN_CACHE) <= 2048
+                    and all(x.get("currsize", x.get("entries", 0))
+                            <= x.get("maxsize", 10 ** 9) for x in vi.values())),
     }
 
 
@@ -369,7 +376,12 @@ def main() -> int:
           f"当前 {mem['current_kb']} KB) · {mem['commands']} 命令")
     c = result["cache"]
     print(f"  RAM 有界: normalize {c['normalize_cache']} · var_ref {c['var_ref_cache']}"
-          f" · pattern {c['pattern_cache']['entries']} 条 · bounded={c['bounded']}")
+          f" · pattern {c['pattern_cache']['entries']} 条 (全仓唯一 {c['pattern_cache']['single_shared']})"
+          f" · bounded={c['bounded']}")
+    vc = c["view_cache"]
+    print(f"  静态视图缓存: compiled_view {vc['compiled_view']['currsize']}/{vc['compiled_view']['maxsize']}"
+          f" · suppressed {vc['suppressed_label_set']['currsize']}/{vc['suppressed_label_set']['maxsize']}"
+          f" · active {vc['active_view']['currsize']}/{vc['active_view']['maxsize']}")
     return 0 if eq["ok"] and eq_any["ok"] and eq_score["ok"] and c["bounded"] else 1
 
 
