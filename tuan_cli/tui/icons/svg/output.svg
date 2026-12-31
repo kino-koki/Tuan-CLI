@@ -1,35 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
      role="img" aria-label="output · 模型输出">
-  <title>Output / 模型输出（动态）</title>
-  <desc>Tuan TUI activity icon. Terminal counterpart: Braille frames ⠒⠤⠖⠲… (see icons/terminal.py).</desc>
-  <rect x="1" y="3" width="22" height="16" rx="4"
-        fill="none" stroke="#4EA1FF" stroke-width="1.8"/>
-  <path d="M6 19 L6 22 L11 19" fill="none" stroke="#4EA1FF" stroke-width="1.8"
-        stroke-linejoin="round"/>
-  <!-- 三行文字依次亮起：文字流出 -->
-  <g fill="#4EA1FF">
-    <rect x="5" y="8" width="9" height="1.8" rx="0.9" opacity="0.25">
-      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.2s"
-               begin="0s" repeatCount="indefinite"/>
-      <animate attributeName="width" values="4;14;4" dur="1.2s"
-               begin="0s" repeatCount="indefinite"/>
-    </rect>
-    <rect x="5" y="11.5" width="9" height="1.8" rx="0.9" opacity="0.25">
-      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.2s"
-               begin="0.2s" repeatCount="indefinite"/>
-      <animate attributeName="width" values="4;12;4" dur="1.2s"
-               begin="0.2s" repeatCount="indefinite"/>
-    </rect>
-    <rect x="5" y="15" width="9" height="1.8" rx="0.9" opacity="0.25">
-      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.2s"
-               begin="0.4s" repeatCount="indefinite"/>
-      <animate attributeName="width" values="4;8;4" dur="1.2s"
-               begin="0.4s" repeatCount="indefinite"/>
-    </rect>
-  </g>
-  <!-- 右下角游标脉冲 -->
-  <circle cx="18" cy="15.9" r="1.3" fill="#8FD0FF">
-    <animate attributeName="opacity" values="0;1;0" dur="0.6s"
+  <title>Output / 模型输出 · 纯色动态</title>
+  <desc>TUAN Web Workbench 风格: 单色实心 + 负空间 + 柔和圆角。
+        Terminal counterpart: Braille 相位 ⠒⠤⠖⠲… (icons/terminal.py, live.py).</desc>
+  <!-- 单一实色: 工作台 olive #5F6B43; 文字条为挖空负空间, 非第二颜色 -->
+  <defs>
+    <mask id="out-neg">
+      <rect x="0" y="0" width="24" height="24" fill="white"/>
+      <rect x="6" y="7.4" width="9" height="1.9" rx="0.95" fill="black">
+        <animate attributeName="width" values="3;12;3" dur="1.6s"
+                 begin="0s" repeatCount="indefinite" calcMode="spline"
+                 keySplines="0.16 1 0.3 1;0.16 1 0.3 1" keyTimes="0;0.5;1"/>
+      </rect>
+      <rect x="6" y="11" width="9" height="1.9" rx="0.95" fill="black">
+        <animate attributeName="width" values="3;10;3" dur="1.6s"
+                 begin="0.18s" repeatCount="indefinite" calcMode="spline"
+                 keySplines="0.16 1 0.3 1;0.16 1 0.3 1" keyTimes="0;0.5;1"/>
+      </rect>
+      <rect x="6" y="14.6" width="9" height="1.9" rx="0.95" fill="black">
+        <animate attributeName="width" values="3;7;3" dur="1.6s"
+                 begin="0.36s" repeatCount="indefinite" calcMode="spline"
+                 keySplines="0.16 1 0.3 1;0.16 1 0.3 1" keyTimes="0;0.5;1"/>
+      </rect>
+    </mask>
+  </defs>
+  <!-- 圆角卡片 + 小尾巴, 与工作台气泡同几何语言 -->
+  <path d="M4 3.5h16a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1-2.5 2.5h-8.2L7.5 22.5v-2.5H4A2.5 2.5 0 0 1 1.5 17V6A2.5 2.5 0 0 1 4 3.5z"
+        fill="#5F6B43" mask="url(#out-neg)"/>
+  <!-- 游标: 同色实心点, 呼吸而非换色 -->
+  <circle cx="17.6" cy="16.4" r="1.15" fill="#5F6B43">
+    <animate attributeName="opacity" values="0.25;1;0.25" dur="0.8s"
              repeatCount="indefinite"/>
   </circle>
 </svg>

@@ -1,37 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
      role="img" aria-label="thinking · 思考/推理">
-  <title>Thinking / 思考（动态）</title>
-  <desc>Tuan TUI activity icon. Terminal counterpart: rotating single Braille dot (see icons/terminal.py).</desc>
+  <title>Thinking / 思考 · 纯色动态</title>
+  <desc>TUAN Web Workbench 风格: 单色实心 + 负空间月相扫动。
+        Terminal counterpart: Braille 相位 ⠁⠂⠄⠈… (icons/terminal.py, live.py).</desc>
+  <!-- 单一实色: 工作台 info #5A7A8C -->
   <defs>
-    <clipPath id="moon-mask"><circle cx="12" cy="12" r="7"/></clipPath>
+    <mask id="think-neg">
+      <rect x="0" y="0" width="24" height="24" fill="white"/>
+      <!-- 静态缺口圆 + 平移扫动: 首帧即有确定的月牙形状 (不依赖 SMIL 属性动画) -->
+      <g>
+        <circle cx="15.4" cy="12" r="6.6" fill="black"/>
+        <animateTransform attributeName="transform" type="translate"
+                          values="0 0;-9.6 0;0 0" dur="2.8s"
+                          repeatCount="indefinite" calcMode="spline"
+                          keySplines="0.45 0 0.55 1;0.45 0 0.55 1" keyTimes="0;0.5;1"/>
+      </g>
+    </mask>
   </defs>
-  <circle cx="12" cy="12" r="7" fill="none" stroke="#B18CFF" stroke-width="1.8"/>
-  <!-- 相位掩膜左右扫动 = 月相变化 -->
-  <g clip-path="url(#moon-mask)">
-    <rect x="-2" y="4" width="14" height="16" fill="#B18CFF" opacity="0.55">
-      <animate attributeName="x" values="-8;12;-8" dur="2.4s"
-               repeatCount="indefinite"/>
-    </rect>
-  </g>
-  <!-- 外环单点公转 -->
+  <circle cx="11" cy="12" r="7.6" fill="#5A7A8C" mask="url(#think-neg)"/>
+  <!-- 同色公转点: 匀速旋转 -->
   <g>
-    <circle cx="12" cy="2.6" r="1.5" fill="#E0CCFF">
-      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.6s"
-               repeatCount="indefinite"/>
-    </circle>
+    <circle cx="11" cy="2.6" r="1.65" fill="#5A7A8C"/>
     <animateTransform attributeName="transform" type="rotate"
-                      from="0 12 12" to="360 12 12" dur="1.6s"
+                      from="0 11 12" to="360 11 12" dur="2.8s"
                       repeatCount="indefinite"/>
   </g>
-  <!-- 思考小点：由下往上依次浮现 -->
-  <g fill="#B18CFF">
-    <circle cx="4.5" cy="6" r="1">
-      <animate attributeName="opacity" values="0.2;0.9;0.2" dur="1.6s"
-               begin="0s" repeatCount="indefinite"/>
-    </circle>
-    <circle cx="2.8" cy="10" r="0.8">
-      <animate attributeName="opacity" values="0.2;0.9;0.2" dur="1.6s"
-               begin="0.3s" repeatCount="indefinite"/>
-    </circle>
-  </g>
+  <!-- 两组同色思考点, 依次浮现 (仅透明度, 保持纯色) -->
+  <circle cx="20.6" cy="7.2" r="1.25" fill="#5A7A8C">
+    <animate attributeName="opacity" values="0.2;1;0.2" dur="1.4s"
+             begin="0s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="22.1" cy="10.2" r="0.95" fill="#5A7A8C">
+    <animate attributeName="opacity" values="0.2;1;0.2" dur="1.4s"
+             begin="0.28s" repeatCount="indefinite"/>
+  </circle>
 </svg>

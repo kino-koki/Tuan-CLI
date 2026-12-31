@@ -346,6 +346,36 @@ sticky 普通失败仍降级/failover 中断优先上抛/failover 普通失败�
 新增 `tests/test_round14_regressions.py` (31 项) 与
 `docs/TUI_ICONS_AND_LAYOUT.md`; 合并回归集合 1351 passed。
 
+### 新增 · 纯色 Web Workbench 图标 + 跨平台独立动态终端渲染
+
+四个 SVG 按 `web/_frontend_preview.py` 设计令牌重做为**单一实色 + 负空间**
+(无描边主导 / 无渐变 / 无多色): output=olive `#5F6B43` 圆角气泡 + 挖空文字条
+依次生长; thinking=info `#5A7A8C` 实心圆盘 + 扫动月相缺口 + 同色点公转;
+tool=warn `#A87A2C` evenodd 实心齿轮 + 挖空轴孔匀速旋转;
+search=moss `#7E8C56` 实心地球 + 镂空经纬自转 + 放大镜扫描线。SMIL 用
+`calcMode=spline` / `animateTransform` 保证缓动连贯而非跳帧。
+
+新增 `tuan_cli/tui/icons/live.py`: **不依赖 TUI / prompt_toolkit / 第三方库**的
+独立终端动画, 只用标准库 + ANSI/VT 转义序列, 在 PowerShell / Linux Shell /
+macOS Terminal 真正跑起来:
+- `enable_windows_vt()` 用 `SetConsoleMode(ENABLE_VIRTUAL_TERMINAL_PROCESSING)`
+  与 `SetConsoleCP(65001)` 抹平 conhost 与 Windows Terminal 的差异;
+  `detect_capabilities()` 纯函数按 `WT_SESSION` / `TERM_PROGRAM` / `COLORTERM`
+  / `TERM` 推断 truecolor|256|16 与 braille|ascii, 老 conhost 自动 ASCII 降级
+  防豆腐块; `_xterm256()` + `colorize()` 负责各颜色档。
+- 固定 4 行输出区原地重绘: 首帧 `ESC[?25l`, 之后 `ESC[4A` + 逐行 `ESC[2K`
+  重写, 整帧一次 write+flush 不撕裂; 帧号由单一 `time.monotonic()` 推导,
+  慢帧不累积漂移; `_bar()` 三角波 + 每类相位偏移使四类同屏而节奏独立;
+  Ctrl+C / EOF / `--frames` 用尽均恢复 `ESC[0m` + `ESC[?25h` 并换行。
+- 三端入口: `scripts/icons-live.ps1` (设 UTF8Encoding / chcp 65001 / VT)、
+  `scripts/icons-live.sh` (LANG/TERM 兜底), 以及三端一致的
+  `python -m tuan_cli.tui.icons.live [--caps|--frames|--ascii|--color|--kind]`。
+  `/icons status` 增一行独立动态预览提示。
+
+验证: 伪终端 (pty) 实跑 8 帧 (7 次 `ESC[4A`、32 次 `ESC[2K`、四标签齐全、
+olive truecolor 正确、退出恢复光标); 六档能力矩阵; ASCII 档无 U+2800。
+新增 `tests/test_round15_regressions.py` (27 项) 与 `docs/TUI_ICONS_LIVE.md`。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

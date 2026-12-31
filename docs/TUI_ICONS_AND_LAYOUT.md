@@ -74,6 +74,15 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 动画档都冻结在首帧，`off` 图标档则完全不显示。全部折算由纯函数
 `icon_frame(frame, profile, mode)` 完成并加断言。
 
+## 5.1 后续演进（本轮之后）
+
+四个 SVG 已按 Web Workbench 设计令牌重做为**单一实色 + 负空间**的更精美版本
+(olive / info / warn / moss 各一色, SMIL 缓动连贯), 并新增
+`tui/icons/live.py` —— 不依赖 TUI 的独立跨平台动态渲染器, 让同一套相位真正
+在 PowerShell / Linux Shell / macOS 终端里原地连贯重绘。详见
+`docs/TUI_ICONS_LIVE.md`。本文件其余关于帧宽度、类别判定、布局分区与档位
+的描述继续成立。
+
 ## 6. 不做清单
 
 不引入图形协议栅格化、不把 SVG 塞进终端输出流、不动备用屏、不改

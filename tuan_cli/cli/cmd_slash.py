@@ -1500,6 +1500,9 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                 for line in describe_icons(cur):
                     ui.info(f"  {line}")
                 ui.info("SVG 设计源: tuan_cli/tui/icons/svg/ (四类 SMIL 动态图标)")
+                ui.info("独立动态预览 (PowerShell/Linux/macOS): "
+                        "python -m tuan_cli.tui.icons.live "
+                        "· scripts/icons-live.ps1 · scripts/icons-live.sh")
             else:
                 want = _ip.cycle_activity_icons() if sub == "toggle" else sub.strip().lower()
                 if sub != "toggle" and want not in ("dynamic", "static", "off"):
