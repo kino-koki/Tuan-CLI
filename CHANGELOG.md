@@ -130,6 +130,34 @@ proxy/TLS/Accept/timeout/asyncio.run 之外**的根因:
 NO_PROXY 优先/socks 跳过/CONNECT 头/407 报错/诊断脱敏), 同步
 `test_transport_diag.py` 的返回结构断言; 合并回归集合 899 passed。
 
+### 修复 · 继续完善 (http 代理误用 CONNECT / 双 Host 头)
+
+本轮在"模型调用总是失败, 无论什么供应商都不行"上又补了两条**独立根因**,
+用 mock socket 逐字节复现过实际发往代理的请求行与头:
+
+- **http 正向代理被当成 CONNECT 隧道**: `_connect_socket` 的 `scheme` 形参
+  传进去了却从未使用, `if proxy is not None` 无条件发 CONNECT。于是
+  `http://127.0.0.1:11434/v1/chat` (Ollama / vLLM / LM Studio / 自建内网网关)
+  一旦经代理就先建 HTTPS 隧道再发明文请求 —— 代理 405/403 或直接丢弃,
+  且请求行仍是 origin-form (`POST /v1/chat`), 不是正向代理要求的
+  absolute-form。现按 scheme 分三路: https+proxy → CONNECT 隧道;
+  http+proxy → 直连代理 + absolute-form 请求行 + 普通 `Proxy-Authorization`
+  请求头; 无代理 → 直连目标。fragment 不再进入请求行。
+- **每个请求都带双 Host / 双 Accept-Encoding**: `HTTPConnection.putrequest()`
+  默认会自行注入 `Host` 与 `Accept-Encoding: identity`, 代码下面又各加一次。
+  复现结果: 单个请求里 `Host: ...` 出现两次、`Accept-Encoding` 两次。严格
+  网关与 CDN 会直接 `400 duplicate Host header`, 而这与供应商、代理、TLS
+  全都无关 —— 正好解释"换哪家都不行"。现用 `skip_host=True,
+  skip_accept_encoding=True` 关掉隐式注入, 保留显式那一份。
+- https 隧道路径的认证仍在 CONNECT 头里, 普通请求头不再重复加; V-11
+  跨源重定向凭据剥离逻辑保持不变并补了回归断言。
+- 同步 `test_safety_gaps_round5.py` 的 `_FakeConn.putrequest` 签名至真实
+  `http.client` (加两个关键字形参), 属测试基建对齐, 不改断言意图。
+
+新增 `tests/test_round7_regressions.py` (11 项: absolute-form / CONNECT 判定 /
+认证头位置 / 单 Host / 非标端口 / fragment / 跨源剥离 / 303 转 GET 丢 body);
+合并回归集合 910 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

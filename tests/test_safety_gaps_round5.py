@@ -130,7 +130,10 @@ class _FakeConn:
         self.path = None
         self.body = None
 
-    def putrequest(self, method, path):
+    def putrequest(self, method, path, *, skip_host=False,
+                   skip_accept_encoding=False):
+        # 与 http.client.HTTPConnection.putrequest 的真实签名对齐;
+        # _open 用 skip_host/skip_accept_encoding 关掉隐式头注入。
         self.method = method
         self.path = path
 

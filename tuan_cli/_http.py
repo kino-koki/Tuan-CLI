@@ -314,11 +314,16 @@ def _connect_socket(
     read_timeout: float,
     proxy: Optional[tuple[str, int]],
 ) -> socket.socket:
-    """建立到目标 (可能经代理隧道) 的明文 socket, 并设置读写超时。
+    """建立到目标 (可能经代理) 的明文 socket, 并设置读写超时。
 
+    https + proxy → CONNECT 隧道; http + proxy → 直连代理 (不发 CONNECT,
+    由 _open 用绝对 URI 请求); 无代理 → 直连目标。
     connect 超时只作用于建连; read 超时作用于后续所有 recv。
     """
-    if proxy is not None:
+    if proxy is not None and scheme == "https":
+        # CONNECT 隧道只属于 https 目标。http:// 端点 (Ollama / vLLM / LM Studio
+        # / 自建内网网关等) 经正向代理时应连代理后直接发绝对 URI 请求, 不能
+        # 先建隧道 —— 代理会回 405/403 或把后续明文请求当隧道数据丢弃。
         sock = socket.create_connection((proxy[0], proxy[1]), timeout=connect_timeout)
         host_header = host if host.startswith("[") else f"{host}:{port}"
         auth_line = ""
@@ -339,6 +344,9 @@ def _connect_socket(
         first_line = buf.split(b"\r\n", 1)[0].decode("ascii", "replace")
         if " 200" not in first_line:
             raise ConnectError(f"代理隧道失败: {first_line[:120]}")
+    elif proxy is not None:
+        # http 正向代理: 只连代理, 隧道/认证由 _open 在请求行与头里表达。
+        sock = socket.create_connection((proxy[0], proxy[1]), timeout=connect_timeout)
     else:
         sock = socket.create_connection((host, port), timeout=connect_timeout)
 
@@ -418,6 +426,13 @@ def _open(
             proxy=pxy,
         )
         target_host_header = f"{host}:{port}" if port not in (80, 443) else host
+        # 正向 HTTP 代理要求 absolute-form 请求行 (RFC 7230 §5.3.2):
+        #   POST http://host:port/path HTTP/1.1
+        # 隧道/直连则仍是 origin-form。带 fragment 的 path 一并去掉 (# 不上传)。
+        if scheme == "http" and pxy is not None:
+            request_target = f"http://{target_host_header}{path.split('#', 1)[0]}"
+        else:
+            request_target = path.split("#", 1)[0]
 
         if scheme == "https" and verify is not False:
             if isinstance(verify, str):
@@ -439,7 +454,13 @@ def _open(
         conn = http.client.HTTPConnection(host, port, timeout=None)
         conn.sock = sock  # 复用我们控制超时的 socket, 不调用 conn.connect()
         try:
-            conn.putrequest(method, path)
+            # skip_host/skip_accept_encoding: HTTPConnection.putrequest() 默认
+            # 会自行注入 Host 与 Accept-Encoding: identity, 而下面又各加一次,
+            # 于是**每个请求都带双 Host / 双 Accept-Encoding**。严格网关与 CDN
+            # 会直接 400 (duplicate Host header), 且这与供应商/代理都无关 ——
+            # 是"无论什么供应商都不行"的又一条独立根因。
+            conn.putrequest(method, request_target,
+                            skip_host=True, skip_accept_encoding=True)
             lower_keys = {k.lower() for k in req_headers}
             for k, v in req_headers.items():
                 lk = k.lower()
@@ -447,6 +468,11 @@ def _open(
                     continue
                 conn.putheader(k, str(v))
             conn.putheader("Host", target_host_header)
+            # http 正向代理的认证走普通请求头 (不是 CONNECT 头); https 隧道
+            # 的认证已在 _connect_socket 里下发, 这里不能重复加。
+            if (scheme == "http" and pxy is not None
+                    and len(pxy) > 2 and pxy[2]):
+                conn.putheader("Proxy-Authorization", pxy[2])
             if "accept" not in lower_keys:
                 conn.putheader("Accept", "*/*")
             if "accept-encoding" not in lower_keys:

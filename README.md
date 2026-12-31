@@ -538,6 +538,8 @@ flooding the full-screen UI. The trace uses its own logger, so `_http`
 WARNING-level errors (TLS / connect failures) still reach the TUI.
 Authenticated proxies (`http://user:pass@proxy:8080`) are supported;
 the trace only shows `host:port (proxy-auth)`, never credentials.
+`http://` endpoints (Ollama / vLLM / local gateways) go through a forward
+proxy in absolute-form, not a CONNECT tunnel; only one `Host` header is sent.
 
 ## Watch videos, reach the web, approve with intent
 

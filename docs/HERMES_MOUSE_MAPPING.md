@@ -103,7 +103,9 @@ attach 时 `_animate` 首帧能再发 DECSET。
 `propagate=False`），**不改动** `tuan_cli._http` 的 level / propagate / handlers。
 这样 INFO 诊断只进文件，而 `_http` 模块自身的 WARNING 报错（TLS 校验失败、连接错误）
 仍能经 `attach_ui()` 的桥接进 TUI 渲染层——两者互不干扰。诊断里的代理
-只显示 `host:port (proxy-auth)`，不写 Basic 值或明文口令。
+只显示 `host:port (proxy-auth)`，不写 Basic 值或明文口令。代理路径按
+scheme 分路：https 走 CONNECT 隧道（认证在 CONNECT 头），http 走正向代理
+absolute-form 请求行（认证在普通请求头）。
 
 ## 同轮修复的其它问题
 
@@ -119,3 +121,5 @@ attach 时 `_animate` 首帧能再发 DECSET。
 | 1015 残留 / 重进 TUI 滚轮失效 | reset 序列补 `1015l`；`detach_ui` 复位 `_mouse_tracking_applied` |
 | 速度旋钮一格翻出整个历史 | `mult` 改相对倍率、行数只乘一次 `base`；两条加速路径口径统一 |
 | 认证代理下全供应商失败 | `_proxy_for` 改用 `urlsplit` 支持 `user:pass@proxy`，CONNECT 下发 `Proxy-Authorization`（含百分号解码、诊断脱敏） |
+| http 端点经代理全挂 | `_connect_socket` 按 scheme 分路，CONNECT 仅用于 https；http 正向代理改用 absolute-form 请求行 |
+| 严格网关 400 duplicate Host | `putrequest(skip_host=True, skip_accept_encoding=True)` 关掉 `http.client` 的隐式头注入 |
