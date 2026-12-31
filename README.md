@@ -548,6 +548,8 @@ silently ending with no output; reasoning tokens go to the audit panel.
 Finish-only chunks, tool deltas without `index`, and `n>1` choices are
 handled without crashing or mixing content across choices. Read timeouts
 honour `max_timeout_retries`; `Retry-After` accepts both seconds and HTTP-date.
+Failover and sticky backup calls share the streaming-interruption guard, so a
+partial answer never gets replayed or mixed with the primary model's output.
 
 ## Watch videos, reach the web, approve with intent
 

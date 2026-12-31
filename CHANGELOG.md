@@ -263,6 +263,32 @@ event 不跨帧/心跳忽略; reason 转发与降级; gzip/deflate 流式解码�
 超时分类与收敛实际触发、Retry-After 秒/日期/过去/非法/封顶、
 StreamInterrupted 与 ConfigError 快速失败不回退); 合并回归集合 978 passed。
 
+### 修复 · 继续完善 (备用/sticky 路径的 StreamInterrupted 守卫缺失)
+
+`core/resilience.py` 的主路径早有 `_guarded`: 已流出 token 后失败转成
+`StreamInterrupted`, `RetryPolicy` 见即停止重试, 避免"半截回答 + 重跑完整
+回答"在 TUI 上叠加。但 `_call_fallback` 和 sticky 分支传的是**裸回调**,
+守卫完全没覆盖到, 直接命中"输出重复/乱码"的原始诉求:
+
+- **备用模型吐了半截再失败 → `_fallback_retry` 再打一次**: `_call_fallback`
+  把 `adapter.chat` 直接喂给 `RetryPolicy.call`, 无 `tokens_emitted` 判定。
+  现加同款 `_fb_guarded` (on_token / on_reason 任一触发后把异常转成
+  `StreamInterrupted`), 并接受外层传入的 `tokens_emitted` 共享状态。
+- **sticky 窗口内备用中断 → 异常被吞、清 sticky 回主路径**: 旧实现
+  `except Exception` 一律降级回主模型, 主模型的完整回答会叠在半截备用
+  回答上 (第三份输出)。现 `except StreamInterrupted: raise`, 且不清 sticky;
+  无输出的普通失败仍保持原降级语义。
+- **`_failover` 把备用中断包成主异常**: `raise primary_exc from exc` 会让
+  上层误以为"尚未输出任何内容", 可能再发起一轮调用。现
+  `StreamInterrupted` 优先原样上抛, 普通失败仍抛主异常贴近根因。
+- `_should_failover` 显式排除 `StreamInterrupted` (外层
+  `not tokens_emitted[0]` 守卫之外的第二道防线)。
+
+新增 `tests/test_round12_regressions.py` (12 项: 备用已输出不重试/
+思考分片同样标记/无输出仍重试/成功路径不变/sticky 中断不回主路径/
+sticky 普通失败仍降级/failover 中断优先上抛/failover 普通失败仍抛主异常/
+外层共享守卫/分类不变); 合并回归集合 1032 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

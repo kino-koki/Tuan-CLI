@@ -102,7 +102,9 @@ attach 时 `_animate` 首帧能再发 DECSET。
 `RetryPolicy.call` 的 `max_retries` 是最大尝试次数，0 归一为 1（仍调用一次）。
 `core.retry.classify_error` 把 `tuan_cli._http` 的异常一并委托给适配器，超时
 才能被 `max_timeout_retries` 收敛；`Retry-After` 同时接受秒数与 HTTP-date。
-已流出 token 后的失败由 `StreamInterrupted` 原样上抛，不重试也不做故障转移。
+已流出 token 后的失败由 `StreamInterrupted` 原样上抛，不重试也不做故障转移；
+主路径、备用路径与 sticky 窗口共享同一 `tokens_emitted` 状态，sticky 中断
+不会被当成普通失败降级回主模型（那会叠加第三份输出）。
 
 ## 流式 chunk 的三种形态
 
@@ -162,3 +164,4 @@ absolute-form 请求行（认证在普通请求头）。
 | `max_retries=0` 完全不调用模型 | `RetryPolicy.max_retries` clamp 到 >=1，0 表示只调用一次不重试 |
 | 读超时满额重试十几分钟 | `classify_error` 委托条件覆盖 `tuan_cli._http` 异常，`max_timeout_retries` 生效 |
 | 429 退避不足 | `retry_after_seconds` 支持 RFC 7231 HTTP-date 形式 |
+| 备用/sticky 路径重复输出 | `_call_fallback` 补 `StreamInterrupted` 守卫，sticky 中断不回主路径，`_failover` 优先上抛中断 |

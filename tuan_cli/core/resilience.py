@@ -273,17 +273,46 @@ class AgentResilience:
         on_token: Optional[Callable],
         on_reason: Optional[Callable],
         label: str,
+        tokens_emitted: Optional[list] = None,
     ) -> Any:
-        """调用备用供应商 (限流 + 至多 1 次重试, 不套主模型熔断器)。"""
+        """调用备用供应商 (限流 + 至多 1 次重试, 不套主模型熔断器)。
+
+        与主路径同款守卫: 备用模型已流出部分 token 后再失败, 必须转成
+        ``StreamInterrupted`` 让 ``RetryPolicy`` 停止重试 —— 否则半截回答 +
+        重跑的完整回答会在 TUI 上叠加成重复/乱码输出。旧实现只在主路径
+        ``_guarded`` 里做了这件事, 备用与 sticky 路径完全裸露。
+        ``tokens_emitted`` 由 ``chat_with_retry`` 传入, 使外层在 sticky 路径
+        也能感知"已输出", 不再误判为可再次转移。
+        """
         adapter = fb["adapter"]
         fb_label = f"{label}→备用({fb['provider']}/{fb['model']})"
+        emitted = tokens_emitted if tokens_emitted is not None else [False]
+
+        def _wrapped_token(t: str) -> None:
+            emitted[0] = True
+            if on_token is not None:
+                on_token(t)
+
+        def _wrapped_reason(t: str) -> None:
+            emitted[0] = True
+            if on_reason is not None:
+                on_reason(t)
+
+        def _fb_guarded() -> Any:
+            try:
+                return adapter.chat(
+                    messages, tools=tools, stream=stream,
+                    on_token=_wrapped_token, on_reason=_wrapped_reason,
+                )
+            except Exception as exc:  # noqa: BLE001
+                if emitted[0]:
+                    raise StreamInterrupted(str(exc)) from exc
+                raise
+
         self._rate_limiter.acquire()
         try:
             return self._fallback_retry.call(
-                lambda: adapter.chat(
-                    messages, tools=tools, stream=stream,
-                    on_token=on_token, on_reason=on_reason,
-                ),
+                _fb_guarded,
                 label=fb_label,
                 emit=self.kernel.emit,
                 on_rate_limit_notice=on_reason,
@@ -300,6 +329,10 @@ class AgentResilience:
         {config, model, auth}) 表达; 同时兜底匹配文案, 应对尚未迁移的旧抛出点。
         """
         if not self.failover_enabled:
+            return False
+        # 已流出内容的中断一律不转移: 换供应商重跑会把半截回答与完整回答
+        # 叠在一起。外层 chat_with_retry 已有 tokens_emitted 守卫, 这里是第二道。
+        if isinstance(exc, StreamInterrupted):
             return False
         # 业务错误体系: 重试/转移都无意义, 直接上抛
         from .errors import TuanCliError
@@ -326,13 +359,20 @@ class AgentResilience:
         on_reason: Optional[Callable],
         label: str,
         primary_exc: Exception,
+        tokens_emitted: Optional[list] = None,
     ) -> Any:
         """主模型失败 → 切备用供应商完成本轮调用; 失败则抛出主异常 (贴近根因)。"""
         fb = self._build_fallback_adapter(primary)
         if fb is None:
             raise primary_exc
         try:
-            result = self._call_fallback(fb, messages, tools, stream, on_token, on_reason, label)
+            result = self._call_fallback(fb, messages, tools, stream, on_token,
+                                         on_reason, label,
+                                         tokens_emitted=tokens_emitted)
+        except StreamInterrupted:
+            # 备用已吐出半截内容: 原样上抛, 不能回退成主异常 (上层可能据此
+            # 再发起一轮调用, 造成第三份重复输出)。
+            raise
         except Exception as exc:  # noqa: BLE001
             log.error("模型故障转移失败 (主 %s/%s 故障, 备用 %s/%s 也失败): %s",
                       self.config.get("model.provider"), self.config.get("model.model"),
@@ -429,7 +469,12 @@ class AgentResilience:
         if sticky is not None and sticky.get("until", 0.0) > time.monotonic():
             try:
                 return self._call_fallback(sticky, messages, tools, stream,
-                                           on_token, on_reason, label)
+                                           on_token, on_reason, label,
+                                           tokens_emitted=tokens_emitted)
+            except StreamInterrupted:
+                # 备用已输出半截后中断: 旧实现吞掉异常清 sticky 再回主路径,
+                # 主模型完整回答会与半截备用回答叠加成重复输出。
+                raise
             except Exception:  # noqa: BLE001
                 self._sticky = None  # 备用也挂了 → 回到主路径 (主模型可能已恢复)
                 log.debug("备用供应商调用失败, 回到主模型路径: %s", label)
@@ -446,7 +491,8 @@ class AgentResilience:
         except Exception as exc:  # noqa: BLE001
             if (fallback and not tokens_emitted[0] and self._should_failover(exc)):
                 return self._failover(model, messages, tools, stream,
-                                      on_token, on_reason, label, exc)
+                                      on_token, on_reason, label, exc,
+                                      tokens_emitted=tokens_emitted)
             raise
 
     def status(self) -> dict[str, Any]:
