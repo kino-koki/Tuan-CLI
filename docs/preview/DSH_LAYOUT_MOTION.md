@@ -94,3 +94,11 @@ Tuan v3 把二者绑成同一个 `--tm3-slot-gap`, CSS 关键帧与 WAAPI 帧都
 保留: 冻结令牌(`:root{` 仍 7 处)、logo、四看板、会话三能力、CUA 面板、
 CLI 接线。v3 的 CSS/JS 中 `/api/`、外链、`__DSH_` 出现次数均为 0;
 `prefers-reduced-motion` 与 `data-tm3-motion="0"` 双重降级。
+
+
+## 六、v4 续作与栅格修复
+
+`.app` 栅格行高需 `minmax(0,1fr)` + `overflow:hidden`, 否则长会话撑破视口、
+滚动失效(v4 已修, 实测 clientHeight 798 / scrollHeight 2393)。v4 另补
+TurnNavigator 滚动联动虚拟轨、FloatLayer 拖拽帧时钟、8 条新关键帧与慢放时间轴,
+检视台扩到 22 条。详见 `DSH_MOTION_DEPTH.md`。

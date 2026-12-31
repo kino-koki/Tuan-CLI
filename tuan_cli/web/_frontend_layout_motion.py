@@ -82,8 +82,10 @@ html{
 /* AppFrame: 内容 1fr + 底栏 auto; ConversationRoot: 侧栏 auto + 主区 1fr */
 html[data-tm3-layout="1"] .app{
   display:grid;grid-template-columns:auto minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);
+  overflow:hidden;
 }
-html[data-tm3-layout="1"] .main{min-width:0}
+html[data-tm3-layout="1"] .main{min-width:0;min-height:0}
 html[data-tm3-layout="1"] .center{
   display:grid;
   grid-template-rows:auto minmax(0,1fr) auto;
