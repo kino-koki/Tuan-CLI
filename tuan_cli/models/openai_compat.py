@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 # 网关常带 "openai/" 之类前缀 (如 OpenRouter 的 openai/gpt-5.6-sol), 判定前先剥离。
 _OPENAI_REASONING_RE = re.compile(r"^(?:o[1-9]|gpt-5|codex-mini)(?:$|[-._])")
 
+# 无 index 的流式 tool delta 汇聚到此槽 (协议 index 恒为非负, 负数不冲突)。
+_IMPLICIT_TOOL_INDEX = -1
+
 
 def _is_openai_reasoning_model(model: Optional[str]) -> bool:
     """按模型名判定是否需要使用推理模型的参数口径。"""
@@ -254,6 +257,38 @@ class OpenAICompatAdapter(ModelAdapter):
 
     # ------------------------------------------------------------------ 内部
 
+    @staticmethod
+    def _stream_choice(chunk: Any) -> Any:
+        """从多 choice 的 chunk 里稳定选中 index==0 的那一路。
+
+        旧实现恒取 ``chunk.choices[0]``: n>1 响应里各分片 choice 顺序未必固定,
+        会把不同 choice 的 delta 串进同一段回复。按 index 选定, 缺失 index 时
+        退化为列表首项。
+        """
+        choices = chunk.choices
+        for ch in choices:
+            if getattr(ch, "index", None) == 0:
+                return ch
+        return choices[0]
+
+    @staticmethod
+    def _tool_slot_index(index: Any) -> int:
+        """把 tool delta 的 index 归一为 int; 缺失/非法返回专用隐式槽。
+
+        部分兼容网关的流式 tool_calls 不带 ``index`` (或给字符串), 旧实现直接
+        ``tool_acc.setdefault(tc.index, ...)`` 再 ``sorted(tool_acc)``:
+        None 与 int 混排会抛 ``TypeError: '<' not supported between instances
+        of 'int' and 'NoneType'`` —— 一轮工具调用直接崩掉。隐式槽用负数,
+        不会与协议里的非负 index 冲突, 且同批无 index 的增量稳定聚合到一处。
+        """
+        if isinstance(index, bool):
+            return _IMPLICIT_TOOL_INDEX
+        if isinstance(index, int) and index >= 0:
+            return index
+        if isinstance(index, str) and index.strip().isdigit():
+            return int(index.strip())
+        return _IMPLICIT_TOOL_INDEX
+
     def _chat_stream(self, kwargs: dict[str, Any], on_token: Any, on_reason: Any) -> ModelResponse:
         kwargs["stream"] = True
         kwargs["stream_options"] = {"include_usage": True}
@@ -267,10 +302,16 @@ class OpenAICompatAdapter(ModelAdapter):
             if getattr(chunk, "usage", None):
                 usage = _extract_usage(chunk.usage)
             if not chunk.choices:
+                continue  # usage-only 帧
+            choice = self._stream_choice(chunk)
+            if choice.finish_reason:
+                finish_reason = choice.finish_reason
+            # 收尾帧可能只有 finish_reason 而无 delta 键 (_Choice 会把 delta
+            # 置 None、改填 message); 旧实现随即 delta.content -> AttributeError。
+            # 顺带兼容用 message 而非 delta 承载增量的网关。
+            delta = choice.delta if choice.delta is not None else choice.message
+            if delta is None:
                 continue
-            delta = chunk.choices[0].delta
-            if chunk.choices[0].finish_reason:
-                finish_reason = chunk.choices[0].finish_reason
             if getattr(delta, "reasoning_content", None):
                 reasoning_parts.append(delta.reasoning_content)
                 if on_reason:
@@ -281,7 +322,8 @@ class OpenAICompatAdapter(ModelAdapter):
                     on_token(delta.content)
             if delta.tool_calls:
                 for tc in delta.tool_calls:
-                    slot = tool_acc.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+                    idx = self._tool_slot_index(getattr(tc, "index", None))
+                    slot = tool_acc.setdefault(idx, {"id": "", "name": "", "arguments": ""})
                     if tc.id:
                         slot["id"] += tc.id
                     if tc.function and tc.function.name:
@@ -292,7 +334,8 @@ class OpenAICompatAdapter(ModelAdapter):
         return ModelResponse(
             content="".join(content_parts),
             reasoning="".join(reasoning_parts),
-            tool_calls=[ToolCall(**tool_acc[i]) for i in sorted(tool_acc)],
+            tool_calls=[ToolCall(**tool_acc[i])
+                        for i in sorted(tool_acc, key=lambda i: (i < 0, i))],
             finish_reason=finish_reason,
             usage=usage,
         )

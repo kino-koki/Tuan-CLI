@@ -210,6 +210,31 @@ SSE 2 字节分片 / 半行+半字符组合 / 残缺尾冲刷 / CRLF 不变 / �
 event 不跨帧/心跳忽略; reason 转发与降级; gzip/deflate 流式解码与自愈串联);
 合并回归集合 942 passed。
 
+### 修复 · 继续完善 (流式收尾帧崩溃 / tool index 混排 / 多 choice 串台)
+
+三条都在 `OpenAICompatAdapter._chat_stream` 里, 此前**没有任何测试覆盖**,
+且都表现为"模型调用失败", 与供应商强相关:
+
+- **只有 `finish_reason` 的收尾帧直接 AttributeError**: `_Choice` 在无
+  `delta` 键时把 `self.delta` 置 None、改填 `message`, 而 `_chat_stream` 随即
+  `delta.content`。不少兼容网关的最后一帧正是
+  `{"choices":[{"index":0,"finish_reason":"stop"}]}` —— 一轮回复在收尾时崩掉。
+  现先取 `choice.delta or choice.message`, 为 None 则跳过 (finish_reason 已先
+  记下); 顺带兼容用 `message` 而非 `delta` 承载增量的网关。
+- **无 index 的 tool delta 与带 index 混排 → `sorted()` TypeError**: 旧实现
+  `tool_acc.setdefault(tc.index, ...)` 再 `sorted(tool_acc)`, index 缺失为
+  `None` 时抛 `'<' not supported between instances of 'int' and 'NoneType'`。
+  现 `_tool_slot_index()` 归一为 int (数字字符串也兼容), 缺失/非法进专用隐式槽
+  `_IMPLICIT_TOOL_INDEX = -1` (协议 index 恒非负, 不冲突), 排序键
+  `(i < 0, i)` 保证确定性。
+- **n>1 响应串台**: 旧实现恒取 `chunk.choices[0]`, 各分片 choice 顺序未必固定,
+  会把不同 choice 的 delta 串进同一段回复。现 `_stream_choice()` 稳定选
+  `index==0` 那一路, 缺失 index 时退化为首项。
+
+新增 `tests/test_round10_regressions.py` (14 项: 收尾帧/usage-only/message 形态/
+无 index 工具增量聚合/混合 index/字符串 index/跨 chunk 参数累积/多 choice 不串台/
+选中 choice 的 finish_reason/推理模型参数口径); 合并回归集合 956 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

@@ -97,6 +97,13 @@ base=20 到 400 / 2400 行。现在由 `test_round5_regressions.py` 捕获 `_scr
 污染宿主终端。`detach_ui()` 会复位 `_mouse_tracking_applied`，保证同一实例重新
 attach 时 `_animate` 首帧能再发 DECSET。
 
+## 流式 chunk 的三种形态
+
+`_chat_stream` 先记 `finish_reason`，再取 `choice.delta or choice.message`：
+收尾帧可能只有 `finish_reason`（无 `delta` 时 SDK 替身把 `delta` 置 None），
+部分网关则用 `message` 承载增量；usage-only 帧直接跳过。多 choice 时稳定选
+`index==0` 一路，工具增量按归一化 index 聚合，缺失 index 进专用隐式槽。
+
 ## SSE 帧与推理分片
 
 `_iter_sse_completions` 跟踪 `event:` 字段，error 类事件或带 `error` 且无
@@ -143,3 +150,5 @@ absolute-form 请求行（认证在普通请求头）。
 | 流中间报错却无输出无报错 | SSE 解析器跟踪 `event:`，`event: error` 或带 `error` 无 `choices` 的帧抛 `OpenAIError` 透出原因 |
 | 思考分片刷屏且缺字 | `TuiUI.reason` 转发 `tui.stream_reason`，不再逐 token `append_log` 被去重吞掉 |
 | gzip 错误正文自愈失效 | 流式 `Response.content` 补 `_maybe_decode`，与非流式形态口径统一 |
+| 收尾帧崩溃 / 工具调用崩 | `_chat_stream` 容忍无 `delta` 帧；`_tool_slot_index` 归一 index 并用专用隐式槽 |
+| n>1 响应内容串台 | `_stream_choice()` 稳定选 `index==0` 的 choice，不依赖分片顺序 |
