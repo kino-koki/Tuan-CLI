@@ -86,3 +86,31 @@ fork 真发并新增 `fork03`、归档不发 DELETE 且可恢复、删除确认�
 暗色停止态 `rgb(58,28,30)`、触屏抽屉内 `···` 可点并归档。
 `verify_revert.py` 与 `verify_live_panels.py` 全通过，`node --check` 通过，
 JS 错误 0。设计令牌与自有形态不变。
+
+## 再一轮 · 会话能力收口（正确性 / 可访问性 / 边界）
+
+菜单项仍保持三项不变，这轮只修交互里会骗人的地方：
+
+**① 归档项漏进搜索面板（真 bug）**。`renderSessions` 原先先算 `paletteData`
+再调 `__SESS__.apply()` 复筛，于是刚归档的会话还留在搜索数据里，⌘K
+仍能搜到并点开。现在顺序调成「先复筛暂存标记、再抓搜索数据」，且
+`paletteData` 只取 `.sess-wrap:not([data-stashed]) .sess`。实测归档后
+搜索面板只剩「真会话甲」。
+
+**② 暂存与服务端真值对账**。「暂存 · 可恢复」在服务端会话已被别处删除时
+是一句假话。现在复用 `__PANELS__` 每 3s 轮询到的冻结面 `/api/sessions`
+真值（不新增任何请求），`reconcile()` 每 3.2s 比对一次，仅状态变化才重绘：
+失效项改成「服务端已移除 · 可清理」、`↩` 变 `×`，点 `×` 只清本地存档、
+**不发任何请求**。离线预览不做对账，避免拿空真值误判。实测外部移除后
+4.2s 内标记出现，清理后暂存区收起且零请求增量。
+
+**③ 菜单可访问性**。`#pop` 加 `role="menu"`，项加 `role="menuitem"`；
+`···` 加 `aria-haspopup="menu"` / `aria-expanded`（打开 true、关闭 false）；
+打开时首项聚焦，↑/↓ 在项间走焦点、Enter 走原生按钮；`hidePop` 关闭时
+把焦点还给触发控件（判据同时覆盖焦点在 body 与在浮层内），键盘用户不再
+掉回 body。删除确认层同样有 menuitem 语义与首项聚焦。
+
+`verify_session_polish.py` 断言：菜单语义与焦点链路、Esc 归还到 `s1`、
+搜索面板不漏归档、服务端移除→失效标记→清理零请求、fork 与二次确认
+真删不回归。三套历史回归（session_powers / revert / live_panels）
+与 `node --check` 全通过，JS 错误 0。设计令牌与自有形态不变。
