@@ -124,8 +124,9 @@ html[data-tm3-layout="1"] .msg:not(.msg-user) > .agent-body{grid-column:2;min-wi
 html[data-tm3-layout="1"] .msg:not(.msg-user) > .tm3-mark{grid-column:1;width:10px;height:2px;
   margin-top:14px;background:var(--line-2);border-radius:2px}
 
-/* HeroShell: 360px 卡与 308px 标签 */
-html[data-tm3-layout="1"] #welcome{width:var(--tm3-hero-card-width)}
+/* HeroShell 的 308px 标签与 360px 卡宽只作为读数保留, 不套到 #welcome:
+   TUAN 原版粒子画布必须占满 .convo-inner 内容宽, 否则 canvas 位图与
+   welcomeEl.clientWidth 不一致, frame() 的 clearRect 只清左半, 字形糊成黑刺。 */
 html[data-tm3-layout="1"] .hero{gap:12px}
 html[data-tm3-layout="1"] .starter-inline{gap:7px}
 

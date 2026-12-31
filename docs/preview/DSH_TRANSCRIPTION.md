@@ -58,6 +58,7 @@ _frontend_preview.PREVIEW_FRONTEND_HTML
   → apply_layout_motion()    (v3: 布局与动画重点层)
   → apply_motion_depth()     (v4: 滚动联动 / 拖拽 / 时间轴)
   → apply_choreography()     (v5: 布局编排与视图切换)
+  → apply_particle_guard()    (v6: 原版粒子守护, 非 DSH 转写)
   → _inject_panel(CUA_PANEL_HTML)
   → frontend.FRONTEND_HTML   (server.py GET / 下发)
 ```
@@ -93,3 +94,9 @@ CUA 面板、任何 `/api/*` 端点。v2 的 CSS 与 JS 里 `/api/`、外链 URL
 - `tests/test_web_workbench_iteration_v2.py` 静态契约守护（含常数、边界、降级）。
 - 真实 Chromium `file://` 离线态实测控制器清单、`pageerror` 0、转写层可查询。
 - 既有守护基线（v1 23 项 + 其余套件）改动前后一致，无回归。
+
+**v6 修复(非 DSH 转写)**: 用户要的是 Tuan 原版粒子, 不是 DSH 的
+PixelWhale。v3 的 360px 卡宽在主脚本建好粒子位图之后才压窄 `#welcome`,
+使 `clearRect` 只清半张画布、字形糊成黑刺。v6 撤掉该约束、恢复
+`width:100%`, 并用 ResizeObserver 守护容器/位图一致性; 粒子算法逐字未动。
+详见 `TUAN_PARTICLE_GUARD.md`。

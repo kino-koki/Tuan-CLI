@@ -35,7 +35,7 @@ Tuan v3 把二者绑成同一个 `--tm3-slot-gap`, CSS 关键帧与 WAAPI 帧都
 | `ui-chat/MessageItem.module.css` | `10px minmax(0,1fr) auto` / gap 10px / `2px 0 20px` / `margin: 0 8px` | agent 消息行栅格(用户气泡不动) | — |
 | `ui-chat/ChatGroupSeat.module.css` | `height: min(400px,50vh)` | 折叠组上限 | — |
 | `ui-chat/TurnNavigator.module.css` | `width: max(0px, calc((100% - content-width)/2))` / 300px 预览 | 右侧轨绝对定位, 宽度由 JS 反推并随 resize 更新 | **88px** |
-| `ui-conversation/HeroShell.module.css` | `min(100%,360px)` 卡 / 308px 标签 / gap 12·7 | `#welcome` 与 `.hero` | 360px |
+| `ui-conversation/HeroShell.module.css` | `min(100%,360px)` 卡 / 308px 标签 / gap 12·7 | 卡宽仅作几何读数; `.hero` gap | 360px(读数) |
 | `ui-conversation/InputBar.module.css` | composer max-width / gap 12·8 / `padding: 0 20px 0 8px` | `.composer` / `.cbox` | 820px |
 | `ui-dockkit/dockkit.module.css` | 层 `10 / 60 / 70`、条两端渐隐 | `.dock` z-index + 页签条 mask | z 10 |
 
@@ -102,3 +102,9 @@ CLI 接线。v3 的 CSS/JS 中 `/api/`、外链、`__DSH_` 出现次数均为 0;
 滚动失效(v4 已修, 实测 clientHeight 798 / scrollHeight 2393)。v4 另补
 TurnNavigator 滚动联动虚拟轨、FloatLayer 拖拽帧时钟、8 条新关键帧与慢放时间轴,
 检视台扩到 22 条。详见 `DSH_MOTION_DEPTH.md`。
+
+
+**v6 更正**: HeroShell 的 360px 卡宽曾套到 `#welcome`, 在主脚本建立
+粒子位图之后才把容器压到 360px, 造成 canvas 756×268 与容器不一致、
+`clearRect` 只清左半、字形糊成黑刺。v6 已撤掉该约束, 欢迎屏恢复为
+`width:100%`(实测 748×268), 并加尺寸一致性守护。详见 `TUAN_PARTICLE_GUARD.md`。

@@ -25,6 +25,7 @@ from ._frontend_iteration_v2 import apply_iteration_v2
 from ._frontend_layout_motion import apply_layout_motion
 from ._frontend_motion_depth import apply_motion_depth
 from ._frontend_choreography import apply_choreography
+from ._frontend_particle_guard import apply_particle_guard
 
 
 def _inject_panel(html: str) -> str:
@@ -39,11 +40,12 @@ def _inject_panel(html: str) -> str:
 
 # 迭代层先落到桌面页, 再注入 CUA 面板: 后者仍是最后一个裸 <script> 块。
 # 竖屏页 (_frontend_phone.py) 是另一套同源页面, 本轮不注入, 避免破坏既有适配。
-# v2 交互转写、v3 布局与动画、v4 动效深度、v5 布局编排依次接在 v1 之后、
-# CUA 面板之前; 六者都保持幂等与单一真源, CUA 面板仍是最后一个裸 <script> 块。
-FRONTEND_HTML = _inject_panel(apply_choreography(apply_motion_depth(apply_layout_motion(
-    apply_iteration_v2(apply_iteration(
-        str(globals().get("_DESKTOP") or DESKTOP_FRONTEND_HTML)))))))
+# v2 交互转写、v3 布局与动画、v4 动效深度、v5 布局编排、v6 原版粒子守护
+# 依次接在 v1 之后、CUA 面板之前; 七者都保持幂等与单一真源,
+# CUA 面板仍是最后一个裸 <script> 块。
+FRONTEND_HTML = _inject_panel(apply_particle_guard(apply_choreography(
+    apply_motion_depth(apply_layout_motion(apply_iteration_v2(apply_iteration(
+        str(globals().get("_DESKTOP") or DESKTOP_FRONTEND_HTML))))))))
 DESKTOP_FRONTEND_HTML = FRONTEND_HTML
 PHONE_FRONTEND_HTML = _inject_panel(_PHONE)
 
