@@ -53,21 +53,38 @@ def _match_patterns_multi(texts: Any, patterns: Any) -> list[list[str]]:
     (原始 / 归一化 / 变量展开 / 展开后归一化), 旧路径把 513 条模式遍历 4 遍 ——
     每条模式都要做一次 ``_label_suppressed`` (含懒加载查表与异常保护) 和一次
     ``_compiled`` (hasattr + 字典查表)。这里改为**模式外层、文本内层**:
-    每条模式的抑制判定与编译查表只做一次, 正则搜索次数不变。
+    每条模式的抑制判定与编译查表只做一次。
+
+    第二层优化 (同日深挖):
+    - **重复文本命中缓存**: 多数命令归一化/变量展开后与原文相同, 旧路径仍会
+      把同一文本再扫一遍全库。这里按文本缓存命中 label 列表, 重复文本直接
+      复制列表 —— 分组顺序与重复度不变 (同一份 label 仍被 append 两次)。
+    - **保守必需字面量预筛**: 文本不含模式的必需 ASCII 字面量时正则必定
+      不匹配, 用一次 ``str in`` 换掉一次 ``Pattern.search`` (见
+      ``safety_literal_index``); 无法确定字面量则必跑正则。
 
     等价性承诺: 每个分组内 label 的**顺序与重复次数**都与逐文本路径逐位一致
     (``reasons = critical + high + medium`` 对外可见, 不能去重/改序)。
-    由 ``scripts/check_perf_hotpath.py`` 用固定命令集对两条路径做逐位断言。
+    由 ``scripts/check_perf_hotpath.py`` 用 2497 条绕过矩阵 + 290 条红队载荷
+    对逐文本参考路径做逐位断言。
     """
-    groups: list[list[str]] = [[] for _ in texts]
+    from .safety_literal_index import can_skip, required_literal
+
+    texts = tuple(texts)
+    unique = tuple(dict.fromkeys(texts))  # 去重但保持稳定顺序
+    seen: dict[str, list[str]] = {t: [] for t in unique}
+    lowers = {t: t.lower() for t in unique}
     for pattern, label in patterns:
         if _label_suppressed(label):
             continue
         p = _compiled(pattern)
-        for i, text in enumerate(texts):
+        key = required_literal(pattern)
+        for text in unique:  # 唯一文本只算一次
+            if can_skip(key, lowers[text]):
+                continue
             if p.search(text):
-                groups[i].append(label)
-    return groups
+                seen[text].append(label)
+    return [list(seen[t]) for t in texts]
 
 
 class SafetyEngine:

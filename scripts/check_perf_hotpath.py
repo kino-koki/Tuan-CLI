@@ -60,6 +60,61 @@ def decisions() -> dict:
     return {"ok": not bad, "checked": len(FROZEN_DECISIONS), "failures": bad}
 
 
+def literal_index() -> dict:
+    """必需字面量索引: 覆盖率 / 有界 / 解析失败退化为不预筛。"""
+    from tuan_cli.ext.safety_literal_index import cache_info, can_skip, required_literal
+
+    uniq = tuple(dict.fromkeys(p for _, pats in PATTERN_SETS for p, _ in pats))
+    keys = [required_literal(p) for p in uniq]
+    covered = sum(1 for k in keys if k)
+    info = cache_info()
+    problems = []
+    if covered < 0.8 * len(uniq):
+        problems.append(f"必需字面量覆盖率过低: {covered}/{len(uniq)}")
+    if info["maxsize"] != 2048 or info["currsize"] > 2048:
+        problems.append(f"索引缓存越界: {info}")
+    if required_literal("(") != "" or required_literal(123) != "":
+        problems.append("解析失败/非字符串未退化为空 key")
+    if required_literal(r"\bcat\b[^\n]*/etc/passwd") != "/etc/passwd":
+        problems.append("顶层连续 LITERAL 提取回归")
+    if can_skip("", "anything") or not can_skip("etc/passwd", "cat notes.txt"):
+        problems.append("跳过判据回归")
+    return {"ok": not problems, "patterns": len(uniq), "covered": covered,
+            "coverage": round(covered / len(uniq), 3), "cache": info,
+            "failures": problems}
+
+
+def real_payloads(sample: int = 160) -> dict:
+    """用真实绕过矩阵载荷 (稳定步长采样) 验证预筛与去重文本不漏判。
+
+    ``bench/bypass_matrix.py`` 的 CASES 是项目自己的 2497 条绕过矩阵,
+    导入成本 ~1.1s; 采样后对每条跑「优化路径 vs 无预筛参考路径」。
+    这是保守字面量预筛最关键的反证集 —— 攻击者载荷上不能漏。
+    """
+    try:
+        sys.path.insert(0, str(ROOT))
+        import bench.bypass_matrix as bm  # noqa: E402
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": f"载荷语料不可用: {exc}"}
+    cases = bm.CASES
+    step = max(1, len(cases) // sample)
+    picked = [cases[i][0] for i in range(0, len(cases), step)][:sample]
+    checked, failures = 0, []
+    for name, patterns in PATTERN_SETS:
+        for cmd in picked:
+            texts = [cmd, current._normalize(cmd)]
+            from bench.perf_hotpath import reference_match
+            a = current._match_patterns_multi(texts, patterns)
+            b = [reference_match(t, patterns) for t in texts]
+            x = redline._match_any(cmd, patterns)
+            y = match_any_reference(cmd, patterns)
+            checked += 2
+            if a != b or x != y:
+                failures.append(f"{name}: {cmd[:70]}")
+    return {"ok": not failures, "sampled": len(picked), "checked": checked,
+            "failures": failures[:8], "corpus_size": len(cases)}
+
+
 def overhead() -> dict:
     """长命令上抑制判定的调用次数: 优化路径必须显著低于逐窗参考路径。"""
     long_cmd = "echo " + "A" * 1000 + "; rm -rf /"
@@ -93,19 +148,24 @@ def check() -> dict:
     eq_any = match_any_equivalence()
     dec = decisions()
     ov = overhead()
+    li = literal_index()
+    rp = real_payloads()
     cache = cache_snapshot()
     parts = {
         "batch_equivalence": eq["ok"],
         "match_any_equivalence": eq_any["ok"],
         "frozen_decisions": dec["ok"],
         "overhead_reduction": ov["ok"],
-        "cache_bounded": cache["bounded"],
+        "literal_index": li["ok"],
+        "real_payloads": rp["ok"],
+        "cache_bounded": cache["bounded"] and li["cache"]["currsize"] <= 2048,
     }
     return {
         "ok": all(parts.values()), "parts": parts,
         "batch": {"checked": eq["checked"], "failures": eq["failures"]},
         "match_any": {"checked": eq_any["checked"], "failures": eq_any["failures"]},
-        "decisions": dec, "overhead": ov, "cache": cache,
+        "decisions": dec, "overhead": ov, "literal_index": li,
+        "real_payloads": rp, "cache": cache,
         "note": "确定性断言：等价性 / 语义 / 计数 / 缓存；计时观察见 bench/perf_hotpath.py",
     }
 
@@ -129,6 +189,14 @@ def main() -> int:
     print(f"  冻结决策 {v['decisions']['checked']} 条 · 失败 {len(v['decisions']['failures'])}")
     print(f"  抑制判定调用 {v['overhead']['optimized_calls']} vs 参考 {v['overhead']['reference_calls']}"
           f" · 降 {v['overhead']['reduction']}× · 结果一致 {v['overhead']['same_result']}")
+    li = v["literal_index"]
+    print(f"  必需字面量: {li['covered']}/{li['patterns']} ({li['coverage']:.1%}) · "
+          f"索引缓存 {li['cache']['currsize']}/{li['cache']['maxsize']}"
+          + (f" · FAIL {li['failures']}" if li["failures"] else ""))
+    rp = v["real_payloads"]
+    print(f"  真实绕过载荷: 采样 {rp.get('sampled', 0)}/{rp.get('corpus_size', 0)} · "
+          f"{rp.get('checked', 0)} 组 · "
+          + (f"失败 {rp['failures']}" if rp.get("failures") else "零漏判"))
     print(f"  缓存: pattern {v['cache']['pattern_cache']['entries']} 条 / "
           f"normalize maxsize {v['cache']['normalize_cache']['maxsize']} / "
           f"var_ref maxsize {v['cache']['var_ref_cache']['maxsize']}")

@@ -30,6 +30,7 @@
 | 性能调度 | `python scripts/check_performance_scheduling.py --check` | 多线程 / GPU / RAM 设施与规范章节（CI） |
 | 热路径回归 | `python scripts/check_perf_hotpath.py --check` | 判定逐位等价 / 冻结决策 / 结构性开销 / RAM 有界（CI） |
 | 热路径微基准 | `python bench/perf_hotpath.py --json` | 本机计时、线程化实验、tracemalloc 峰值（观察值，不判红） |
+| 全量载荷等价 | `python bench/perf_hotpath.py --deep --baseline <优化前>` | 2497+290 条真实载荷的完整 score 判定逐位对比（可选深度验证，约 77s，不进 CI） |
 | 文档清单 | `python scripts/check_doc_inventory.py --check` | `docs/` 每份 `.md` 零遗漏、零失效链接、`DOC_INVENTORY.md` 零漂移 |
 | 文档对齐 | `python scripts/check_doc_alignment.py` | 全量 MD ↔ 代码真值（历史文档不判红但要求时点声明） |
 | README 数字 | `python scripts/readme_numbers.py --check` | 版本 / provider / 模型 / 子命令 / 语种生成块 |

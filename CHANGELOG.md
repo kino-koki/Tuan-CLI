@@ -13,6 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 稳态热点深挖（保守必需字面量预筛 / 重复文本去重）
+
+- 新模块 `tuan_cli/ext/safety_literal_index.py`: 从 `re._parser` 顶层 AND 序列
+  保守提取「任何匹配必然包含的连续 ASCII 字面量」, 最长者作预筛键;
+  不确定 op / 非 ASCII / 解析失败一律退化为空 key 必跑正则; `lru_cache(2048)` 有界。
+- `_match_any` 逐窗预筛、`_match_patterns_multi` 模式外层预筛: 88.9% (553/622)
+  模式可被 `str in` 换掉正则搜索; 滑窗 512/256 保证必需串不被窗边界切断。
+- `_match_patterns_multi` 按文本去重, 归一化/变量展开后与原文相同的文本只扫一次;
+  label 顺序与重复度不变。
+- 等价性: `bench/perf_hotpath.py --deep` 对 2796 条真实载荷 (2497 绕过矩阵 +
+  290 红队 + 9 良性) 比对完整 score 返回字典, 逐位一致; 门禁扩到 7 项,
+  含 160 条真实载荷采样 1280 组零漏判; 调度门禁扩到 24 项。
+- 本机实测 3 次中位数: 加速比 2.141× (2.081–2.188), 最慢命令 25.95 ms,
+  tracemalloc 峰值 61.5 KB, 线程化 4 workers 反慢 1.054× (GIL-bound 仍不接线)。
+- 完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.2 与 `ENGINEERING_RECORD.md` 第 12 节。
+
+
 ### 变更 · 安全评分热路径深度优化（判定逐位等价）
 
 - `_match_patterns_multi`: 模式外层/文本内层批量匹配, 513 条 CRITICAL 库对

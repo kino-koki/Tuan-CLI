@@ -34,7 +34,7 @@ DEVICE_FACES = [
     "def soft_empty_cache", 'sys.modules.get("torch")',
 ]
 # 规范文档必须覆盖的章节锚点
-DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地"]
+DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地", "字面量预筛"]
 
 
 def _text(rel: str) -> str:
@@ -83,9 +83,15 @@ def check() -> dict:
     checks["deep:batch_match"] = "def _match_patterns_multi" in sc
     checks["deep:score_reuses_benign"] = "if not critical and benign:" in sc
     checks["deep:var_ref_cache"] = "def _var_ref_pattern" in sc
-    checks["deep:match_any_prefilter"] = "active = tuple(_compiled(pattern)" in rl
+    checks["deep:match_any_prefilter"] = "active = tuple((_compiled(pattern), required_literal(pattern))" in rl
     checks["deep:hotpath_gate"] = (ROOT / "scripts" / "check_perf_hotpath.py").is_file()
     checks["deep:hotpath_bench"] = (ROOT / "bench" / "perf_hotpath.py").is_file()
+    checks["deep:literal_index"] = (ROOT / "tuan_cli" / "ext" / "safety_literal_index.py").is_file()
+    checks["deep:prefilter_wired"] = ("active = tuple((_compiled(pattern), required_literal(pattern))" in rl
+                                     and "can_skip(key, lowers[text])" in sc)
+    checks["deep:dedup_texts"] = "unique = tuple(dict.fromkeys(texts))" in sc
+    checks["deep:payload_bench"] = "--deep" in _text("bench/perf_hotpath.py")
+    checks["deep:payload_gate"] = "def real_payloads" in _text("scripts/check_perf_hotpath.py")
 
     doc = _text("docs/PERFORMANCE_SCHEDULING.md")
     checks["doc:exists"] = bool(doc)

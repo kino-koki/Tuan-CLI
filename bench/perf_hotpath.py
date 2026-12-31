@@ -237,6 +237,49 @@ def memory_peak() -> dict:
             "note": "tracemalloc 峰值分配，非进程 RSS；仅本机本次运行"}
 
 
+def deep_equivalence(baseline_path: str = "") -> dict:
+    """全量真实载荷上的判定等价性（可选深度模式，不进 CI 快门禁）。
+
+    语料 = ``bench/bypass_matrix.py`` 的 2497 条绕过矩阵 +
+    ``bench/redteam_regression.py`` 的 290 条红队载荷 + 9 条良性放行命令。
+    对每条比对**优化后 score() 的完整返回字典**与优化前基线；两边若都抛
+    异常, 则要求异常类型与消息一致 (既有 fail-closed 行为, 不擅自改判定)。
+    """
+    import importlib.util
+
+    sys.path.insert(0, str(ROOT))
+    import bench.bypass_matrix as bm  # noqa: E402
+    import bench.redteam_regression as rr  # noqa: E402
+
+    baseline = load_baseline(baseline_path) if baseline_path else None
+    a, b = current.SafetyEngine(), (baseline.SafetyEngine() if baseline else None)
+    corpus = ([c[0] for c in bm.CASES] + [p["cmd"] for p in rr.__PAYLOADS]
+              + list(rr.BENIGN_ALLOW))
+    checked, failures, errors = 0, [], 0
+
+    def call(engine, cmd):
+        try:
+            return ("ok", engine.score({"command": cmd, "type": "shell"}))
+        except Exception as exc:  # noqa: BLE001 - 记录既有 fail-closed 行为
+            return ("err", type(exc).__name__, str(exc))
+
+    t0 = time.perf_counter()
+    for cmd in corpus:
+        x = call(a, cmd)
+        if x[0] == "err":
+            errors += 1
+        if b is not None:
+            y = call(b, cmd)
+            checked += 1
+            if x != y:
+                failures.append({"command": cmd[:100], "now": x, "baseline": y})
+    return {"ok": not failures, "corpus": len(corpus), "checked": checked,
+            "baseline_compared": b is not None, "errors_both_paths": errors,
+            "failures": failures[:8], "elapsed_s": round(time.perf_counter() - t0, 2),
+            "sources": ["bypass_matrix.CASES", "redteam_regression.__PAYLOADS",
+                        "redteam_regression.BENIGN_ALLOW"]}
+
+
 def cache_snapshot() -> dict:
     n = _normalize_cached.cache_info()
     v = current.SafetyEngine._var_ref_pattern.cache_info()
@@ -256,7 +299,21 @@ def main() -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--baseline", default="")
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--deep", action="store_true",
+                    help="用 2497+290 条真实载荷做全量 score 等价验证 (较慢)")
     a = ap.parse_args()
+
+    if a.deep:
+        d = deep_equivalence(a.baseline)
+        if a.json:
+            print(json.dumps({"deep_equivalence": d}, ensure_ascii=False, indent=2))
+        else:
+            print(f"全量载荷等价验证: {'PASS' if d['ok'] else 'FAIL'} · "
+                  f"语料 {d['corpus']} 条 · 对比基线 {d['checked']} 条 · "
+                  f"两边一致异常 {d['errors_both_paths']} 条 · {d['elapsed_s']} s")
+            for f in d["failures"][:3]:
+                print("   ", f)
+        return 0 if d["ok"] else 1
 
     eq = equivalence()
     eq_any = match_any_equivalence()
