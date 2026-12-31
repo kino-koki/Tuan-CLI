@@ -35,6 +35,20 @@ _UNRECOGNIZED_FIELD_RE = re.compile(
 )
 _SENTINEL = object()  # 标记字段不存在，区别于 pop 出来的真实 None 值
 
+# 400 自愈只允许剔除「可选扩展字段」。旧实现直接 ``body.pop(field)`` 且
+# ``while True`` 无上限: 网关若把 ``Unrecognized request argument: model``
+# 之类的文本回在 400 里, 核心字段会被逐个剔掉再重发残缺请求, 甚至反复循环。
+# 白名单之外一律不重试、直接抛原始错误 (信息比静默猜字段更可信)。
+_DROPPABLE_FIELDS = frozenset({
+    "stream_options", "include_usage", "response_format", "seed",
+    "temperature", "top_p", "top_k", "max_tokens", "max_completion_tokens",
+    "presence_penalty", "frequency_penalty", "logit_bias", "logprobs",
+    "top_logprobs", "stop", "n", "user", "tools", "tool_choice",
+    "reasoning_effort", "thinking", "enable_thinking", "repetition_penalty",
+    "min_p", "metadata", "service_tier", "parallel_tool_calls",
+})
+_MAX_FIELD_RETRIES = 3
+
 
 def _resp_error_text(resp: _http.Response) -> str:
     """尽力从 400 响应中取出错误正文，用于字段名提取。"""
@@ -178,6 +192,7 @@ class _Completions:
     def _stream(self, kwargs: dict[str, Any]) -> Iterator[_Completion]:
         body = dict(kwargs)
         body["stream"] = True
+        retries = 0
         while True:
             with self._client._http.stream(
                 "POST", self._client._endpoint("/chat/completions"),
@@ -190,12 +205,18 @@ class _Completions:
                 # 自愈式重试：严格网关可能不认 stream_options 等扩展字段，返回
                 # 400 Unrecognized request argument: xxx。提取被拒字段名，剔除后重试一次。
                 rejected = _UNRECOGNIZED_FIELD_RE.search(_resp_error_text(resp))
-                if rejected and resp.status_code == 400:
+                if (rejected and resp.status_code == 400
+                        and retries < _MAX_FIELD_RETRIES):
                     field = rejected.group(1)
-                    removed = body.pop(field, _SENTINEL)
-                    if removed is not _SENTINEL:
-                        log.info("剔除被拒字段 %r 后重试 (端点不支持该扩展)", field)
-                        continue
+                    if field in _DROPPABLE_FIELDS:
+                        removed = body.pop(field, _SENTINEL)
+                        if removed is not _SENTINEL:
+                            retries += 1
+                            log.info("剔除被拒字段 %r 后重试 (端点不支持该扩展, %d/%d)",
+                                     field, retries, _MAX_FIELD_RETRIES)
+                            continue
+                    else:
+                        log.debug("400 提到的字段 %r 不在可剔除白名单, 不重试", field)
                 raise _status_error(resp)
 
 

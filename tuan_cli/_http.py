@@ -63,6 +63,7 @@ from typing import (
 )
 
 import base64
+import codecs
 import logging
 from typing import NamedTuple
 log = logging.getLogger(__name__)
@@ -604,8 +605,8 @@ class Response:
     def iter_lines(self) -> Generator[str, None, None]:
         """逐行迭代 SSE / 换行分隔正文, 去掉行尾的 ``\\r``。
 
-        用文本缓冲 + ``split("\\n")`` 处理跨 chunk 的半行, 保证 chunked 解码
-        边界不会把一行切成两半。
+        用增量 UTF-8 解码器 + 文本缓冲 + ``split("\\n")``, 同时保证字节
+        chunk 边界既不切断多字节字符, 也不切断一行。
         """
         if self._stream is None:
             for line in (self._body or b"").decode("utf-8", "replace").splitlines():
@@ -613,6 +614,11 @@ class Response:
             return
         stream = self._stream
         text_buf = ""
+        # SSE 规范固定 UTF-8, 但**必须跨 chunk 增量解码**: 旧实现每个 4096
+        # 字节 chunk 各自 ``decode("utf-8", "replace")``, 一个中文/emoji 的
+        # 多字节序列只要落在 chunk 边界就被截成两半并各自替换成 U+FFFD ——
+        # 模型输出中文时 TUI 里随机出现乱码方块, 且概率随流式分片变化。
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         while True:
             try:
                 chunk = stream.read(4096)
@@ -621,11 +627,12 @@ class Response:
             except Exception as exc:  # noqa: BLE001 - 统一归一为传输层错误
                 raise RequestError(f"流式读取失败: {exc}") from exc
             if not chunk:
+                text_buf += decoder.decode(b"", final=True)
                 if text_buf:
                     yield text_buf.rstrip("\r")
                     text_buf = ""
                 break
-            text_buf += chunk.decode("utf-8", "replace")
+            text_buf += decoder.decode(chunk)
             parts = text_buf.split("\n")
             text_buf = parts.pop()  # 最后一段可能是不完整的半行
             for line in parts:

@@ -158,6 +158,30 @@ NO_PROXY 优先/socks 跳过/CONNECT 头/407 报错/诊断脱敏), 同步
 认证头位置 / 单 Host / 非标端口 / fragment / 跨源剥离 / 303 转 GET 丢 body);
 合并回归集合 910 passed。
 
+### 修复 · 继续完善 (流式中文乱码 / 400 自愈重试失控)
+
+两条都直接命中最初的体验问题, 且此前**没有任何测试覆盖**:
+
+- **`iter_lines` 按 4096 字节 chunk 各自 `decode("utf-8", "replace")`**:
+  中文 3 字节 / emoji 4 字节只要落在 chunk 边界就被截成两半, 各自替换成
+  `U+FFFD` —— 模型输出中文时 TUI 里随机出现乱码方块, 概率随流式分片变化,
+  是"模型输出不反 TUI"里最隐蔽的一条。复现: 4095 个 `a` + `中` + `😀`
+  得到 `'aa\ufffd\ufffd\ufffdbbbb'`。现改用
+  `codecs.getincrementaldecoder("utf-8")(errors="replace")` 跨 chunk 累积解码,
+  并在 EOF 用 `decoder.decode(b"", final=True)` 冲刷残留; 文本缓冲 + `split("\n")`
+  的跨 chunk 半行处理保持不变。
+- **`_Completions._stream` 的 400 自愈无白名单、无重试上限**: 旧实现从 400
+  正文正则提一个字段名就 `body.pop(field)` 再 `continue`, `while True` 没有
+  次数上限。网关若回 `Unrecognized request argument: model` 这类文本, 核心
+  字段 (`model` / `messages` / `stream`) 会被逐个剔掉重发残缺请求, 甚至反复
+  循环 —— 是"模型调用总是失败"里一个隐蔽的失控点。现加
+  `_DROPPABLE_FIELDS` (仅可选扩展字段) 与 `_MAX_FIELD_RETRIES = 3`, 白名单
+  外或超限时直接抛原始错误, 不再静默猜字段。
+
+新增 `tests/test_round8_regressions.py` (14 项: 4 个 chunk 边界位置 / 逐 token
+SSE 2 字节分片 / 半行+半字符组合 / 残缺尾冲刷 / CRLF 不变 / 白名单剔除 /
+核心字段不剔 / 重试上限 / 非 400 不重试); 合并回归集合 924 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

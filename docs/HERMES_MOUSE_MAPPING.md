@@ -97,6 +97,12 @@ base=20 到 400 / 2400 行。现在由 `test_round5_regressions.py` 捕获 `_scr
 污染宿主终端。`detach_ui()` 会复位 `_mouse_tracking_applied`，保证同一实例重新
 attach 时 `_animate` 首帧能再发 DECSET。
 
+## 流式文本的解码边界
+
+`Response.iter_lines()` 用 `codecs.getincrementaldecoder("utf-8")` 跨 4096
+字节 chunk 累积解码，SSE 规范固定 UTF-8。早期每个 chunk 独立解码，中文与
+emoji 落在 chunk 边界会变成 `U+FFFD`，TUI 里表现为随机乱码方块。
+
 ## 零模型诊断的日志边界
 
 `TUAN_HTTP_TRACE=1` 走独立子 logger `tuan_cli._http.trace`（文件 handler +
@@ -123,3 +129,5 @@ absolute-form 请求行（认证在普通请求头）。
 | 认证代理下全供应商失败 | `_proxy_for` 改用 `urlsplit` 支持 `user:pass@proxy`，CONNECT 下发 `Proxy-Authorization`（含百分号解码、诊断脱敏） |
 | http 端点经代理全挂 | `_connect_socket` 按 scheme 分路，CONNECT 仅用于 https；http 正向代理改用 absolute-form 请求行 |
 | 严格网关 400 duplicate Host | `putrequest(skip_host=True, skip_accept_encoding=True)` 关掉 `http.client` 的隐式头注入 |
+| 流式中文/emoji 随机乱码 | `iter_lines` 改用增量 UTF-8 解码器跨 chunk 累积，EOF 用 `final=True` 冲刷 |
+| 400 自愈剔掉核心字段 | `_DROPPABLE_FIELDS` 白名单 + `_MAX_FIELD_RETRIES=3`，白名单外直接抛原始错误 |

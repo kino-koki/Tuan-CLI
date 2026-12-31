@@ -540,6 +540,9 @@ Authenticated proxies (`http://user:pass@proxy:8080`) are supported;
 the trace only shows `host:port (proxy-auth)`, never credentials.
 `http://` endpoints (Ollama / vLLM / local gateways) go through a forward
 proxy in absolute-form, not a CONNECT tunnel; only one `Host` header is sent.
+Streaming SSE uses an incremental UTF-8 decoder, so CJK text and emoji never
+split into replacement characters at chunk boundaries. 400 self-healing only
+drops optional fields (bounded to 3 retries), never `model` or `messages`.
 
 ## Watch videos, reach the web, approve with intent
 
