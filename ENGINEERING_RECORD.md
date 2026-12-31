@@ -230,3 +230,58 @@ scripts/check_performance_scheduling.py
    回传结果，随后吊销凭证。
 
 每次推送只推已有的最好那份，不推中间态、不推过程稿。
+
+## 11. 续篇 · 深度性能优化（基于 `d8edba25`，仍为本地执行 / 未推送）
+
+用户要求「继续深入优化性能」。本轮不再写规范，而是改**运行时热路径代码**
+并用纯 stdlib 微基准与回归门禁给出可复现证据。
+
+### 11.1 定位到的真实热点
+
+`SafetyEngine.score()` 是每条 shell 命令安全评分的必经入口：
+- 对 513 条 CRITICAL 模式最多扫 4 份文本（原始 / 归一化 / 变量展开 /
+  展开后归一化），每条模式都做一次抑制判定 + 编译缓存查表；
+- 末段 `if not critical and is_benign_dev_command(text)` 与开头重复调用
+  同一纯函数，而该函数内部又跑一遍全量模式库；
+- `_match_any` 把抑制判定/编译查表放在「每窗 × 每模式」最内层，
+  长命令滑窗时重复 8 遍；
+- `_expand_var_defs` 每轮对变量名重新拼接正则。
+
+### 11.2 四项落地优化
+
+| 文件 | 改动 |
+|---|---|
+| `tuan_cli/ext/safety_score.py` | 新增 `_match_patterns_multi`（模式外层/文本内层，分组回填）；`score()` 批量化并复用 `benign`；新增有界 `_var_ref_pattern` 缓存 |
+| `tuan_cli/ext/safety_redline.py` | `_match_any` 单次调用内预筛有效编译模式，不做跨调用缓存（抑制状态可动态变化） |
+| `bench/perf_hotpath.py` | 微基准：等价性、计时分解、线程化实验、tracemalloc 峰值、缓存快照 |
+| `scripts/check_perf_hotpath.py` | 确定性回归门禁（等价 / 冻结决策 / 开销下降 / RAM 有界） |
+| `.github/workflows/ci.yml` | 接入 `Gate - perf hotpath` |
+
+红线未破：`reasons` 的 label 顺序与重复度不变；不做必需字面量预筛之类
+可能漏判的"优化"；所有加速路径不引入新依赖、不改缺省判定。
+
+### 11.3 本机实测（3 次独立运行取中位数）
+
+| 读数 | 值 |
+|---|---|
+| 加速比 | **1.249×**（范围 1.054–1.311） |
+| 等价性 | 批量 216 组 / `_match_any` 84 组 / score vs 优化前 36 组，全 PASS |
+| 抑制判定调用 | 628 vs 参考 2512（降 4.0×） |
+| 线程化实验 | 4 workers 比串行慢 1.116×（GIL-bound），结果逐位一致 |
+| RAM 峰值分配 | 23.5 KB（tracemalloc，18 条命令；非进程 RSS） |
+| 缓存 | 归一化 4096/21、变量引用 256/3、模式编译 622 条，全部有界 |
+
+**多线程 / GPU / RAM 三条需求的实测结论**：该 CPU-bound 正则热点线程化反而退化，
+故不接线（既有 4 处线程池都在 I/O 面，位置正确）；安全评分无张量算子、
+GPU 无适用面，不为"支持 GPU"造假接线；新增缓存全部有界并由门禁守护容量。
+完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 第 6.1 节。
+
+### 11.4 诚实边界
+
+- 沙盒无 torch / onnxruntime / CUDA / pytest-xdist / pytest 全套依赖，
+  本轮**未做 GPU 真机计时、进程 RSS 曲线、pytest 全量回归**；
+- 加速比等数字仅描述本机本次运行（Python 3.12.12 / Linux x86_64 容器），
+  抖动主要来自超长滑窗命令，故不设 CI 绝对耗时红线；
+- `--baseline` 用的优化前快照是 `/data/workspace` 下的本地过程产物，
+  **不进仓库**；等价性由门禁内置逐位参考实现独立守护；
+- 门禁全部确定性断言：等价性、冻结决策、结构性调用次数、缓存容量。

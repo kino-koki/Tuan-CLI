@@ -34,7 +34,7 @@ DEVICE_FACES = [
     "def soft_empty_cache", 'sys.modules.get("torch")',
 ]
 # 规范文档必须覆盖的章节锚点
-DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界"]
+DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地"]
 
 
 def _text(rel: str) -> str:
@@ -76,6 +76,16 @@ def check() -> dict:
     heavy = [x for x in ("torch", "onnxruntime", "numpy", "cryptography")
              if re.search(rf'["\']\s*{re.escape(x)}', core, re.I)]
     checks["core:no_heavy_runtime"] = not heavy
+
+    # 深度优化落地资产（2026-12-31）: 批量匹配、预筛、等价门禁与微基准
+    sc = _text("tuan_cli/ext/safety_score.py")
+    rl = _text("tuan_cli/ext/safety_redline.py")
+    checks["deep:batch_match"] = "def _match_patterns_multi" in sc
+    checks["deep:score_reuses_benign"] = "if not critical and benign:" in sc
+    checks["deep:var_ref_cache"] = "def _var_ref_pattern" in sc
+    checks["deep:match_any_prefilter"] = "active = tuple(_compiled(pattern)" in rl
+    checks["deep:hotpath_gate"] = (ROOT / "scripts" / "check_perf_hotpath.py").is_file()
+    checks["deep:hotpath_bench"] = (ROOT / "bench" / "perf_hotpath.py").is_file()
 
     doc = _text("docs/PERFORMANCE_SCHEDULING.md")
     checks["doc:exists"] = bool(doc)

@@ -46,6 +46,10 @@ jobs:
       - name: Gate - performance scheduling
         run: python scripts/check_performance_scheduling.py --check
 
+      # 安全评分热路径: 判定逐位等价 / 冻结决策 / 结构性开销 / RAM 有界
+      - name: Gate - perf hotpath
+        run: python scripts/check_perf_hotpath.py --check
+
       - name: Gate - doc inventory
         run: python scripts/check_doc_inventory.py --check
 

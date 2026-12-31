@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 安全评分热路径深度优化（判定逐位等价）
+
+- `_match_patterns_multi`: 模式外层/文本内层批量匹配, 513 条 CRITICAL 库对
+  4 份文本的抑制判定与编译查表由 4 遍降到 1 遍, label 顺序/重复度不变。
+- `score()` 复用首次 `benign` 判定, 消除末段一次全量模式库重复扫描;
+  `_var_ref_pattern` 有界缓存变量引用正则 (256)。
+- `_match_any` 单次调用内预筛有效编译模式, 长命令滑窗不再逐窗重复判定;
+  不做跨调用缓存以保留抑制状态动态性。
+- 新增 `bench/perf_hotpath.py` 微基准与 `scripts/check_perf_hotpath.py` 回归门禁,
+  CI 接入 `Gate - perf hotpath`; `check_performance_scheduling` 扩到 19 项守护。
+- 本机实测 (3 次中位数): 加速比 1.249× (1.054–1.311), 等价 216/84/36 组全 PASS,
+  抑制判定调用降 4.0×, 线程化 4 workers 反慢 1.116× (GIL-bound 不接线),
+  tracemalloc 峰值 23.5 KB, 缓存全部有界。口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.1
+  与 `ENGINEERING_RECORD.md` 第 11 节。
+
+
 ### 变更 · 结构收敛 / 命名规范 / 可维护性 / 性能需求调度（本地工程执行）
 
 - **命名收敛**: 138 个「字母+数字」迭代名改为语义名、3 个一次性修复脚本从工作树移除、

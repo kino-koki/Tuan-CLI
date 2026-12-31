@@ -609,6 +609,16 @@ def _match_any(text: str, patterns: Any) -> bool:
     单行最多 8 个窗 × 最慢嵌套模式在 512 上 <0.01s, 合计仍远低于 DoS 线;
     而任意位置的危险 token (头/中/尾) 都必然落在某个窗内, 不再可绕。
     """
+    # 深度优化 (2026-12-31): 抑制判定与编译查表**只与 label / pattern 有关**,
+    # 与 chunk 无关。旧实现把这两件事放在「每 chunk × 每 pattern」的最内层,
+    # 长命令滑窗 (最多 8 窗) 或多行文本会把 600+ 条模式重复判定 8 遍。
+    # 提到外层一次性构建有效模式列表: 正则搜索次数与顺序完全不变 (仍是逐行、
+    # 逐窗、按模式库顺序, 首个命中即 True), 只去掉冗余的 Python 层开销。
+    # 不做跨调用缓存 —— 抑制状态可被 suppress()/release() 改变, 每次调用重读。
+    active = tuple(_compiled(pattern) for pattern, label in patterns
+                   if not _label_suppressed(label))
+    if not active:
+        return False
     lines = text.split("\n") if "\n" in text else (text,)
     for line in lines:
         if len(line) > _MATCH_LINE_MAX:
@@ -618,10 +628,8 @@ def _match_any(text: str, patterns: Any) -> bool:
         else:
             chunks = [line]
         for chunk in chunks:
-            for pattern, label in patterns:
-                if _label_suppressed(label):
-                    continue
-                if _compiled(pattern).search(chunk):
+            for p in active:
+                if p.search(chunk):
                     return True
     return False
 

@@ -7,6 +7,7 @@ import json
 import re
 import shlex
 import sys
+from functools import lru_cache
 from typing import Any
 
 from .safety_normalize import (
@@ -43,6 +44,30 @@ def _compiled(pattern: Any) -> Any:
         p = re.compile(pattern, re.IGNORECASE)
         _PATTERN_CACHE[pattern] = p
     return p
+
+
+def _match_patterns_multi(texts: Any, patterns: Any) -> list[list[str]]:
+    """对多个文本跑同一模式库, 结果与逐文本调用 ``_match_patterns`` 完全一致。
+
+    深度优化 (2026-12-31): ``score()`` 对 CRITICAL 库最多扫 4 份文本
+    (原始 / 归一化 / 变量展开 / 展开后归一化), 旧路径把 513 条模式遍历 4 遍 ——
+    每条模式都要做一次 ``_label_suppressed`` (含懒加载查表与异常保护) 和一次
+    ``_compiled`` (hasattr + 字典查表)。这里改为**模式外层、文本内层**:
+    每条模式的抑制判定与编译查表只做一次, 正则搜索次数不变。
+
+    等价性承诺: 每个分组内 label 的**顺序与重复次数**都与逐文本路径逐位一致
+    (``reasons = critical + high + medium`` 对外可见, 不能去重/改序)。
+    由 ``scripts/check_perf_hotpath.py`` 用固定命令集对两条路径做逐位断言。
+    """
+    groups: list[list[str]] = [[] for _ in texts]
+    for pattern, label in patterns:
+        if _label_suppressed(label):
+            continue
+        p = _compiled(pattern)
+        for i, text in enumerate(texts):
+            if p.search(text):
+                groups[i].append(label)
+    return groups
 
 
 class SafetyEngine:
@@ -126,6 +151,17 @@ class SafetyEngine:
     _PARAM_DEFAULT = re.compile(
         r"\$\{([A-Za-z_]\w*):?([-=])([^}]*)\}")
 
+    @staticmethod
+    @lru_cache(maxsize=256)
+    def _var_ref_pattern(name: str) -> Any:
+        """变量名 → 编译后的引用替换正则 (有界缓存, 纯函数)。
+
+        旧路径每轮对每个变量都做 ``"$\\{?" + re.escape(n) + ...`` 的字符串
+        拼接 + ``re.subn`` 隐式编译查表; 变量名在迭代中稳定, 缓存后省掉
+        重复拼接/转义/缓存查表, 且缓存容量有界 (RAM 预算口径)。
+        """
+        return re.compile(r"\$\{?" + re.escape(name) + r"(?:\}|(?![A-Za-z0-9_]))")
+
     @classmethod
     def _decode_ansi_c(cls, s: str) -> str:
         def rep(m: "re.Match[str]") -> str:
@@ -162,7 +198,7 @@ class SafetyEngine:
                 defs.setdefault(name, val)
             new = out
             for n, v in defs.items():
-                new, count = re.subn(r"\$\{?" + re.escape(n) + r"(?:\}|(?![A-Za-z0-9_]))", v, new)
+                new, count = cls._var_ref_pattern(n).subn(v, new)
                 total_substitutions += count
                 # 累计替换总预算: 防止变量间相互引用 (A=$B, B=$A) 或指数级膨胀
                 # 在 max_rounds 内反复替换导致 O(2^n) 级文本增长。
@@ -214,33 +250,44 @@ class SafetyEngine:
         # 良性降级只用于消除 high/medium 的误打扰, **永不削弱 critical 与硬红线**。
         benign = is_benign_dev_command(text)
 
-        critical = self._match_patterns(text, self.CRITICAL_PATTERNS)
-        high = [] if benign else self._match_patterns(text, self.HIGH_PATTERNS)
-        medium = [] if benign else self._match_patterns(text, self.MEDIUM_PATTERNS)
-
-        # 与 is_redline 口径一致: 编码/间接混淆 (PowerShell -EncodedCommand Base64、
-        # ANSI-C 转义、嵌套命令替换、全角/组合 Unicode 等) 只有经过 _normalize 解码后才
-        # 浮现真实命令名。若只在原始文本上匹配会漏判 (如 PS EncodedCommand 删除得 none)。
-        # 归一化后的明文同样跑一遍模式库。
+        # ---- 深度优化: 批量模式匹配 (判定逐位等价, 见 _match_patterns_multi) ----
+        # 先把需要扫描的文本全部备齐: 原始 / 归一化 / 变量展开 / 展开后归一化。
+        # 旧路径把 513 条 CRITICAL 模式对每份文本各遍历一遍 (最多 4 遍),
+        # 且 benign 时在 L326 又重复跑一次 is_benign_dev_command(text)。
+        # 现改为: 模式库只遍历一遍 (每条模式的抑制判定/编译查表只做一次),
+        # 各文本命中分组按原顺序拼回, label 顺序与重复度完全不变。
         norm_text = _normalize(text)
-        critical += self._match_patterns(norm_text, self.CRITICAL_PATTERNS)
-        # V-07: 变量定义展开后再扫一遍 (覆盖 `X=$'rm\x20-rf'; $X /` 形态)
         expanded = self._expand_var_defs(text)
-        if expanded != text:
-            exp_norm = _normalize(expanded)
-            critical += self._match_patterns(expanded, self.CRITICAL_PATTERNS)
-            critical += self._match_patterns(exp_norm, self.CRITICAL_PATTERNS)
-            # 展开后同样跑 token 化与硬红线判定 (rm -rf / 由 has_recursive_rm/is_hard_redline
-            # 而非纯正则判定, 只跑模式库会漏)
+        has_expansion = expanded != text
+        exp_norm = _normalize(expanded) if has_expansion else ""
+
+        crit_texts = [text, norm_text]
+        high_texts: list[str] = [text]
+        medium_texts: list[str] = [text]
+        if has_expansion:
+            crit_texts += [expanded, exp_norm]
+            high_texts.append(expanded)
+        high_texts.append(norm_text)
+        medium_texts.append(norm_text)
+
+        critical = [m for g in _match_patterns_multi(crit_texts, self.CRITICAL_PATTERNS)
+                    for m in g]
+        if benign:
+            high: list[str] = []
+            medium: list[str] = []
+        else:
+            high = [m for g in _match_patterns_multi(high_texts, self.HIGH_PATTERNS)
+                    for m in g]
+            medium = [m for g in _match_patterns_multi(medium_texts, self.MEDIUM_PATTERNS)
+                      for m in g]
+
+        # 展开后同样跑 token 化与硬红线判定 (rm -rf / 由 has_recursive_rm/is_hard_redline
+        # 而非纯正则判定, 只跑模式库会漏) —— 顺序仍在 critical 模式库拼接之后。
+        if has_expansion:
             if has_dangerous_recursive_rm(expanded):
                 critical.append("recursive force delete (递归强制删除危险目标, 变量展开后)")
             if is_hard_redline(expanded):
                 critical.append("hard redline (硬红线, 变量展开后)")
-            if not benign:
-                high += self._match_patterns(expanded, self.HIGH_PATTERNS)
-        if not benign:
-            high += self._match_patterns(norm_text, self.HIGH_PATTERNS)
-            medium += self._match_patterns(norm_text, self.MEDIUM_PATTERNS)
 
         # token 化补充检测: 覆盖正则易绕过的变体 (rm -r -f / git push -f / del /s 等)
         # rm 递归强删按**目标危险度**分档: 灾难级目标 (/, ~, /etc, *) -> critical;
@@ -323,7 +370,7 @@ class SafetyEngine:
         # 消除「良性白名单短路优先于危险判定」的架构缺口。此处 is_benign_dev_command()
         # 仍保留其内部的 fail-closed 检查 (命中 critical/high/medium 模式即返回 False),
         # 双重保障: 即使未来新增规则未在此入口同步, 降级也不会吞掉危险判定。
-        if not critical and is_benign_dev_command(text):
+        if not critical and benign:
             return {
                 "risk": "none",
                 "score": 0,
