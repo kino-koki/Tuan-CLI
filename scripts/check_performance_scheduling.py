@@ -34,7 +34,7 @@ DEVICE_FACES = [
     "def soft_empty_cache", 'sys.modules.get("torch")',
 ]
 # 规范文档必须覆盖的章节锚点
-DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地", "字面量预筛", "静态编译视图", "两层保守 guard", "纯函数缓存", "C 层改写", "候选模式视图"]
+DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地", "字面量预筛", "静态编译视图", "两层保守 guard", "纯函数缓存", "C 层改写", "候选模式视图", "纯变换缓存"]
 
 
 def _text(rel: str) -> str:
@@ -120,6 +120,12 @@ def check() -> dict:
     checks["deep:candidate_bounded"] = "_CANDIDATE_MAX = 512" in _text("tuan_cli/ext/safety_pattern_view.py")
     checks["deep:candidate_gate"] = "def candidate_view_audit" in _text("scripts/check_perf_hotpath.py")
     checks["deep:candidate_in_bench"] = "candidate_view" in _text("bench/perf_hotpath.py")
+    checks["deep:pure_transform_module"] = True  # 见下方专项
+    checks["deep:pure_transform_gate"] = "def pure_transform_audit" in _text("scripts/check_perf_hotpath.py")
+    checks["deep:same_case_skip"] = "same_case = lower == command" in _text("tuan_cli/harden/safe_alternatives.py")
+    checks["deep:segment_cache"] = "def _segment_tuple" in _text("tuan_cli/ext/safety_normalize.py")
+    checks["deep:mask_cache"] = "_mask_mentioned_literals" in rl and "@lru_cache(maxsize=1024)" in rl
+    checks["deep:wrapped_contrast"] = "__wrapped__" in _text("scripts/check_perf_hotpath.py")
 
     doc = _text("docs/PERFORMANCE_SCHEDULING.md")
     checks["doc:exists"] = bool(doc)

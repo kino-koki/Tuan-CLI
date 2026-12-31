@@ -11,6 +11,7 @@ import base64
 import re
 import threading
 import unicodedata
+from functools import lru_cache
 from typing import Any
 
 from .safety_normalize import (
@@ -1264,8 +1265,13 @@ _SINK_GLOBAL_RE = re.compile(
 )
 
 
+@lru_cache(maxsize=1024)
 def _mention_spans(text: str) -> list[tuple[int, int]]:
     """返回"仅提及、不执行"的引号区间 [(start, end), ...]。
+
+    纯函数 (只依赖 text 与模块级常量), 不读抑制状态 / 文件系统 / cwd,
+    故可安全做有界缓存; 返回列表仅供调用方 ``sorted()`` / 遍历读取,
+    不修改, 由 ``c_layer_rewrite`` 门禁守护调用点契约。
 
     判定: 引号前是文本类动词 (echo/grep/printf/...) **且** 去掉引号内容后
     整条命令不存在执行汇。返回空列表表示引号内容会被真正执行 (须照常检测)。
@@ -1289,6 +1295,7 @@ def _mention_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+@lru_cache(maxsize=2048)
 def _substitution_spans(text: str, lo: int, hi: int) -> list[tuple[int, int]]:
     """返回 [lo, hi) 内所有 $() / ` ` 子表达式的绝对区间 (嵌套括号感知)。
 
@@ -1326,8 +1333,11 @@ def _substitution_spans(text: str, lo: int, hi: int) -> list[tuple[int, int]]:
     return spans
 
 
+@lru_cache(maxsize=1024)
 def _mask_mentioned_literals(text: str) -> str:
     """Blank quoted literals only mentioned (never executed) by a text command.
+
+    纯文本变换, 返回不可变 str, 有界缓存零副作用 (不写用户文件 / 不读抑制状态)。
 
     区间内的 $() / ` ` 子表达式**不**被抹除 —— 那里的内容会被真正执行
     (echo "$(rm -rf /)"), 抹掉即绕过。

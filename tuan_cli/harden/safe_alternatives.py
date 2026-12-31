@@ -121,12 +121,17 @@ def suggest_safe_alternatives(command: str, reasons: list[str] | None = None) ->
         [{category, why, replacement}] 按类别去重; 无命中时返回空列表。
     """
     lower = command.lower()
+    # 规则是大小写敏感的 (re.compile 无 IGNORECASE), 故原实现搜两遍:
+    # 原文一遍 + 小写一遍作大小写容错。当文本本来就是小写 (lower == command)
+    # 时第二遍搜的是**同一个字符串**, 第一遍已未命中 ⇒ 必然同样未命中,
+    # 严格冗余。跳过它不改变任何命中结果 (等价变换, 由门禁逐位反证)。
+    same_case = lower == command
     hits: list[dict[str, str]] = []
     seen: set[str] = set()
     for pattern, cat, why, repl in _RULES:
         if cat in seen:
             continue
-        if pattern.search(command) or pattern.search(lower):
+        if pattern.search(command) or (not same_case and pattern.search(lower)):
             hits.append({"category": cat, "why": why, "replacement": repl})
             seen.add(cat)
     return hits

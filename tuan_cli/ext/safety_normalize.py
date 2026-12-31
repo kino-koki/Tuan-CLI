@@ -24,9 +24,24 @@ log = logging.getLogger(__name__)
 _SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||[;|&\n]")
 
 
+@lru_cache(maxsize=2048)
+def _segment_tuple(text: str) -> tuple[str, ...]:
+    """``_segments`` 的不可变缓存层: 切段结果只由 text 决定 (纯函数)。
+
+    稳态 2550 次调用里绝大多数文本重复 (一次评分内 ``_scan_variants`` /
+    多个 token 化判定对同一文本反复切段), 缓存省掉重复的 split 与 strip。
+    """
+    return tuple(s for s in _SEGMENT_SPLIT_RE.split(text) if s.strip())
+
+
 def _segments(text: str) -> list[str]:
-    """按命令分隔符切段 (; && || | 及换行), 每段独立分析。"""
-    return [s for s in _SEGMENT_SPLIT_RE.split(text) if s.strip()]
+    """按命令分隔符切段 (; && || | 及换行), 每段独立分析。
+
+    对外仍返回**list** (调用方有 ``segs = _segments(text) or [text]`` 与
+    独立可写列表的语义预期), 故缓存不可变 tuple 后做一次浅拷贝;
+    split + strip 的成本已省, 浅拷贝只分配一个列表骨架。
+    """
+    return list(_segment_tuple(text))
 
 
 def _strip_sudo(parts: list[str]) -> list[str]:

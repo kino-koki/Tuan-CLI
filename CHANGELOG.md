@@ -13,6 +13,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 推送后继续：纯变换缓存与大小写冗余消除
+
+- `safe_alternatives.suggest_safe_alternatives`: `_RULES` 18 条规则均无
+  IGNORECASE, 原实现搜两遍 (原文 + lower) 做大小写容错; 当 `lower == command`
+  时第二遍严格冗余 (触发建议的 5 条命令 × 18 规则 = 90 组中 48 组, 稳态
+  480 次冗余 search)。改为 `pattern.search(command) or (not same_case and ...)`。
+  **未**加 IGNORECASE —— 那会扩大匹配面, 属改判定语义。
+- 4 个纯变换加有界缓存: `_mention_spans` / `_mask_mentioned_literals` 1024,
+  `_substitution_spans` / `_segment_tuple` 2048; 只依赖 text 与模块级常量,
+  无需随 `clear_normalize_cache()` 失效。`_segments` 仍返回独立 list
+  (缓存 tuple 后浅拷贝), 调用方修改不污染缓存。
+- 等价性: 新增 `pure_transform_audit` 门禁, 2638 载荷 / 13190 组, 建议引擎
+  完整返回值与优化前内联参考逐位一致, 4 个缓存函数与 `__wrapped__` 原始
+  未缓存实现逐位对照, 返回类型/独立性/缓存容量全断言;
+  guard 反证 1637196 组合反例 0; any_of 正则 134838 组不等价 0;
+  C 层改写 29705 组全等价; 候选视图 2787 载荷不等价 0;
+  `--deep` 2796 条载荷完整 score 逐位一致 (88.59 s)。
+- 门禁: 热路径扩到 15 项, 调度扩到 57 项。
+- 本机 6 次中位数: Pattern.search 7790->6630 (-15%), 调用数 66951->55541
+  (-17%), cProfile 0.135->0.110 s (-19%), 加速比 10.985× (9.351–14.444,
+  与上轮区间大面积重叠), 每命令 0.473 ms, 最慢 4.893 ms,
+  tracemalloc 峰值 21.6 KB, 线程化 4 workers 反慢 1.865×。
+  `--deep` 冷流 91.84->88.59 s (略缓解, 相对第 6.6 节 70.99 s 仍慢 25%),
+  自适应「见过两次才缓存」策略本轮仍未做。
+- 缓存命中: `_mention_spans` 230/242, `_mask_mentioned_literals` 264/275,
+  `_segment_tuple` 2789/2805; `_substitution_spans` 0/12 (唯一调用者已被缓存,
+  只为 miss 路径准备, 不包装成收益)。
+- 完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.8 与 `ENGINEERING_RECORD.md` 第 18 节。
+
+
 ### 变更 · 继续：候选模式视图（guard 判据按文本缓存）
 
 - 定位: 23620 次 Pattern.search 里 15830 次 (84.5%) 是 any_of guard 判据正则

@@ -17,7 +17,8 @@
   7. any_of alternation 正则与逐项 any 判据严格等价;
   8. C 层改写 (startswith 元组 / 字符类 / 预编译正则 / 文本外层) 逐位反证;
   9. 候选视图与逐项 guard 判据全量逐位反证, 且缓存有界、抑制动态性保留;
-  10. RAM 有界: 归一化 / 纯函数 / 变量引用 / 编译 / 视图缓存容量与现场量。
+  10. 纯变换缓存与 __wrapped__ 原始实现逐位对照、建议引擎大小写冗余反证;
+  11. RAM 有界: 归一化 / 纯函数 / 变量引用 / 编译 / 视图缓存容量与现场量。
 
 **不判红计时**: 绝对耗时随机器抖动, 观察值由 ``bench/perf_hotpath.py`` 报告,
 本门禁只用确定性的等价性、语义与计数断言。
@@ -304,6 +305,100 @@ def c_layer_rewrite() -> dict:
             "checked": checked, "failures": problems[:8]}
 
 
+def pure_transform_audit() -> dict:
+    """本轮改写逐位反证: 缓存函数 __wrapped__ 对照 + 大小写冗余 + 缓存有界。
+
+    1. ``suggest_safe_alternatives`` 的 ``lower == command`` 跳过第二遍
+       vs 优化前「原文一遍 + 小写一遍」内联参考, 全量语料逐位比对返回值;
+    2. 4 个新缓存函数 (``_mention_spans`` / ``_substitution_spans`` /
+       ``_mask_mentioned_literals`` / ``_segment_tuple``) 的缓存调用与
+       ``__wrapped__`` 原始实现在真实载荷 + 构造文本上逐位一致;
+    3. ``_segments`` 仍返回独立可写 list (缓存不污染调用方);
+    4. 全部缓存容量与现场量在预算内。
+    """
+    import importlib.util
+    from tuan_cli.ext import safety_normalize as sn
+    from tuan_cli.ext import safety_redline as rl
+    from tuan_cli.harden import safe_alternatives as sa
+
+    problems, checked = [], 0
+    try:
+        sys.path.insert(0, str(ROOT))
+        import bench.bypass_matrix as bm  # noqa: E402
+        import bench.redteam_regression as rr  # noqa: E402
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": f"载荷语料不可用: {exc}"}
+    corpus = [c[0] for c in bm.CASES] + [p["cmd"] for p in rr.__PAYLOADS]
+    corpus += ["echo 'rm -rf /' && echo \"$(id)\"", "rm`echo ' -rf /'`",
+               "cat /etc/shadow # DROP TABLE", "git push --force origin main"]
+    corpus = list(dict.fromkeys(corpus))
+
+    # 1) 大小写冗余优化: 内联优化前参考实现
+    def reference_alternatives(command: str):
+        lower = command.lower()
+        hits, seen = [], set()
+        for pattern, cat, why, repl in sa._RULES:
+            if cat in seen:
+                continue
+            if pattern.search(command) or pattern.search(lower):
+                hits.append({"category": cat, "why": why, "replacement": repl})
+                seen.add(cat)
+        return hits
+
+    for text in corpus:
+        checked += 1
+        if sa.suggest_safe_alternatives(text) != reference_alternatives(text):
+            problems.append(f"建议引擎不等价: {text[:50]}")
+            break
+
+    # 2) 缓存函数 vs __wrapped__ 原始实现
+    transforms = [rl._mention_spans, rl._mask_mentioned_literals]
+    for f in transforms:
+        for text in corpus:
+            checked += 1
+            if f(text) != f.__wrapped__(text):
+                problems.append(f"{f.__name__} 缓存结果偏离原始实现: {text[:50]}")
+                break
+    for text in corpus:
+        checked += 1
+        hi = len(text)
+        if (rl._substitution_spans(text, 0, hi)
+                != rl._substitution_spans.__wrapped__(text, 0, hi)):
+            problems.append(f"_substitution_spans 缓存结果偏离: {text[:50]}")
+            break
+        checked += 1
+        if sn._segment_tuple(text) != tuple(
+                s for s in sn._SEGMENT_SPLIT_RE.split(text) if s.strip()):
+            problems.append(f"_segment_tuple 不等价于切段参考: {text[:50]}")
+            break
+
+    # 3) _segments 返回独立 list, 修改不污染后续调用
+    probe = "echo ok && rm -rf /"
+    a = sn._segments(probe)
+    if not isinstance(a, list):
+        problems.append("_segments 返回类型被改为非 list")
+    else:
+        a.append("INJECTED")
+        if sn._segments(probe) == a:
+            problems.append("_segments 返回列表与缓存共享, 调用方可污染缓存")
+
+    # 4) 缓存全部有界
+    caps = {"_mention_spans": 1024, "_substitution_spans": 2048,
+            "_mask_mentioned_literals": 1024, "_segment_tuple": 2048}
+    caches = {}
+    for n, cap in caps.items():
+        f = getattr(rl, n, None) or getattr(sn, n)
+        i = f.cache_info()
+        caches[n] = {"maxsize": i.maxsize, "currsize": i.currsize,
+                     "hits": i.hits, "misses": i.misses}
+        if i.maxsize != cap or i.currsize > cap:
+            problems.append(f"{n} 缓存越界 {i.currsize}/{i.maxsize}")
+        if not hasattr(f, "__wrapped__"):
+            problems.append(f"{n} 缺少 __wrapped__ (无法做原始实现对照)")
+    return {"ok": not problems, "corpus": len(corpus), "checked": checked,
+            "caches": caches, "failures": problems[:8]}
+
+
 def candidate_view_audit() -> dict:
     """候选视图 vs 逐项 guard 判据: 全量语料逐位反证 + 缓存有界 + 抑制动态性。
 
@@ -541,6 +636,7 @@ def check() -> dict:
     pc = pure_caches()
     cl = c_layer_rewrite()
     cv = candidate_view_audit()
+    pt = pure_transform_audit()
     gr = guard_rules()
     vs = view_semantics()
     cache = cache_snapshot()
@@ -556,6 +652,7 @@ def check() -> dict:
         "pure_caches": pc["ok"],
         "c_layer_rewrite": cl["ok"],
         "candidate_view": cv["ok"],
+        "pure_transform": pt["ok"],
         "guard_rules": gr["ok"],
         "view_semantics": vs["ok"],
         "cache_bounded": cache["bounded"] and li["cache"]["currsize"] <= 2048,
@@ -567,7 +664,7 @@ def check() -> dict:
         "decisions": dec, "overhead": ov, "literal_index": li,
         "real_payloads": rp, "guard_audit": ga, "any_of_regex": ar,
         "pure_caches": pc, "c_layer_rewrite": cl, "candidate_view": cv,
-        "guard_rules": gr,
+        "pure_transform": pt, "guard_rules": gr,
         "view_semantics": vs, "cache": cache,
         "note": "确定性断言：等价性 / 语义 / 计数 / 缓存；计时观察见 bench/perf_hotpath.py",
     }
@@ -594,7 +691,8 @@ def main() -> int:
     print(f"  三件套调用(稳态) {ov['optimized_calls']} vs 参考 {ov['reference_calls']}"
           f" · 降 {ov['reduction']}× · 结果一致 {ov['same_result']}")
     ga, ar, gr = v["guard_audit"], v["any_of_regex"], v["guard_rules"]
-    pc, cl, cv = v["pure_caches"], v["c_layer_rewrite"], v["candidate_view"]
+    pc, cl, cv, pt = (v["pure_caches"], v["c_layer_rewrite"],
+                       v["candidate_view"], v["pure_transform"])
     print(f"  guard 反证: {ga['corpus']} 条载荷 × {ga['active_patterns']} 模式 · "
           f"{ga['combos']} 组合 · 跳过 {ga['skipped']} "
           f"(str {ga['str_skips']} / any_of {ga['any_skips']}) · "
@@ -612,6 +710,8 @@ def main() -> int:
           f"缓存 {cv['cache']['currsize']}/{cv['cache']['maxsize']} · "
           f"抑制动态性 {cv['before']}->{cv['after']} · {cv['elapsed_s']} s"
           + (f" · FAIL {cv['failures']}" if cv["failures"] else ""))
+    print(f"  纯变换反证: {pt['corpus']} 载荷 · {pt['checked']} 组 · "
+          + ("全等价 / 缓存全有界" if pt["ok"] else f"FAIL {pt['failures']}"))
     print(f"  保守规则断言: {gr['checks']} 项 · "
           + ("全 OK" if gr["ok"] else f"FAIL {gr['failures']}"))
     vs = v["view_semantics"]
