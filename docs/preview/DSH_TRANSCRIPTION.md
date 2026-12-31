@@ -57,6 +57,7 @@ _frontend_preview.PREVIEW_FRONTEND_HTML
   → apply_iteration_v2()     (v2: 本轮 DSH 转写层)
   → apply_layout_motion()    (v3: 布局与动画重点层)
   → apply_motion_depth()     (v4: 滚动联动 / 拖拽 / 时间轴)
+  → apply_choreography()     (v5: 布局编排与视图切换)
   → _inject_panel(CUA_PANEL_HTML)
   → frontend.FRONTEND_HTML   (server.py GET / 下发)
 ```
@@ -71,6 +72,11 @@ _frontend_preview.PREVIEW_FRONTEND_HTML
 **v4 补强**: 修正 `.app` 栅格行高导致的长会话滚动失效, 补上
 `TurnNavigator` 滚动联动虚拟轨、`FloatLayer` 拖拽帧时钟与 8 条新关键帧,
 并把检视台扩到 22 条动效 + 0.25×/0.5× 慢放。详见 `DSH_MOTION_DEPTH.md`。
+
+**v5 补强**: 把布局从静态几何升级为可编排、有过渡的形态切换 ——
+Sidebar wide/rail/hidden 三态(260ms 宽度过渡 + 三条入场关键帧)、
+Dock 三档、SessionPanel 8px 进出、SidebarRight 交替奇偶闪烁、Trajectory
+三套栅格与 180ms 游标; 编排器置顶于统一控制台。详见 `DSH_CHOREOGRAPHY.md`。
 
 v2 用 `data-tm2="iteration"` 属性标签，不进入既有守护测试的裸
 `<style>`/`<script>` 切片与 `rfind("<script>")` 约定；CUA 面板仍是最后一个裸脚本块。

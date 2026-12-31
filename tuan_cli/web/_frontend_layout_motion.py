@@ -548,7 +548,7 @@ LAYOUT_MOTION_JS = r'''
   lab.className='tm3-lab'; lab.hidden=true;
   lab.setAttribute('aria-label','DSH 动效与布局检视台');
   var head=document.createElement('div'); head.className='tm3-lab-head';
-  var title=document.createElement('b'); title.textContent='DSH 动效与布局 · v3';
+  var title=document.createElement('b'); title.textContent='DSH 动效与布局控制台 · v3—v5';
   var x=document.createElement('button'); x.className='tm3-lab-x'; x.type='button'; x.textContent='×';
   head.appendChild(title); head.appendChild(x); lab.appendChild(head);
   var bodyEl=document.createElement('div'); bodyEl.className='tm3-lab-body'; lab.appendChild(bodyEl);
