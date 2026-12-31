@@ -139,6 +139,27 @@ def guard_info(pattern: Any) -> tuple[str, tuple[str, ...]]:
         return ("", ())
 
 
+@lru_cache(maxsize=_CACHE_SIZE)
+def any_of_regex(any_keys: Any) -> Any:
+    """``any_of`` 必要条件 → 单个预编译 alternation 正则 (或 None)。
+
+    ``any(k in lower for k in any_keys)`` 与
+    ``any_of_regex(any_keys).search(lower) is not None`` **严格等价**:
+    guard 都是小写 ASCII 字面量, ``re.escape`` 后 alternation 的每一支
+    是纯字面子串匹配; 文本已 ``lower()``, 大小写折叠不再介入。
+
+    收益在调用结构而非单次比较: 旧判据每次要创建生成式帧并走
+    ``builtins.any`` (稳态 7.5 万个生成式 + 1.6 万次 any), 现由 C 层
+    一次正则搜索完成, 消除全部 Python 帧。缓存按 any_keys 元组有界。
+    """
+    if not any_keys:
+        return None
+    try:
+        return re.compile("(?:" + "|".join(re.escape(k) for k in any_keys) + ")")
+    except Exception:  # noqa: BLE001 - 编译失败由调用方退化为逐项 any
+        return None
+
+
 def required_literal(pattern: Any) -> str:
     """最长保守必需字面量；兼容旧接口（现由递归 guard 提供，覆盖更广）。"""
     return guard_info(pattern)[0]

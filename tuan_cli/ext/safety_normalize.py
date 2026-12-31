@@ -44,8 +44,15 @@ _DANGEROUS_CMDS_IN_ARGS = frozenset({
 })
 
 
+@lru_cache(maxsize=4096)
 def _cmd_name(tok: str) -> str:
     """把命令 token 规范化为命令名, 对抗路径 / 引号 / 转义 / 大小写混淆。
+
+    纯函数 (只依赖 token 字符串, 不读文件系统 / 全局状态), 故可安全做有界
+    缓存: 稳态 cProfile 显示它被调 4070 次 / 0.066s cumulative, 而 shell
+    命令里的 token 重复度极高 (rm / git / echo / 路径片段)。
+    容量 4096 与归一化缓存同量级 (入口命令已 clamp 到 <= 2048 字符);
+    文件系统状态变化不影响本函数, 无需随 ``clear_normalize_cache()`` 失效。
 
     覆盖: ``/bin/rm`` · ``/usr/bin/rm`` · ``./rm`` · ``../bin/rm`` · ``\\rm``
     (绕过 alias) · ``'rm'`` · ``"rm"`` · ``rm''`` · ``r''m`` · ``rm.exe`` · ``RM``。
@@ -139,8 +146,12 @@ def _glob_command_name(tok: str) -> str | None:
     return None
 
 
+@lru_cache(maxsize=4096)
 def _cmd_name_glob(tok: str) -> str:
     """命令名规范化 + glob 通配命令名识别 (报告 P1-1)。
+
+    同样只依赖 token 与两个模块级 frozenset 常量 (纯函数), 有界缓存与
+    ``_cmd_name`` 同口径; 避免每次评分重复走 fnmatch 分支。
 
     ``/bin/r?`` / ``/bin/p?*`` / ``/bin/{r,c}m`` 等命令名被通配符/花括号隐藏时,
     静态识别出真实危险命令名, 供 token 化判定把通配命令当具名命令处理。
@@ -167,6 +178,7 @@ def _detect_passthrough_danger(args: list[str]) -> bool:
     return False
 
 
+@lru_cache(maxsize=1024)
 def _unescape_win(text: str) -> str:
     """剥掉 Windows 平台转义字符 (cmd.exe 的 ``^``、PowerShell 的 `````), 供判定使用。
 
@@ -978,6 +990,7 @@ _VARIATION_SELECTORS_RE = re.compile(r'[\ufe00-\ufe0f\U000e0100-\U000e01ef]')
 _CMD_SUB_ANY_RE = re.compile(r"\$\(|`")
 
 
+@lru_cache(maxsize=1024)
 def _unicode_clean(text: str) -> str:
     """剥掉不可见/合成类 Unicode 字符 (零宽、变体选择符、组合变音、控制符)。
 
@@ -995,7 +1008,13 @@ def _unicode_clean(text: str) -> str:
 # `# 谨慎: rm -rf /`(整行注释) 与 `rm -rf / # 说明`(行尾注释) 在 shell 里都是注释,
 # 不是要执行的命令。旧实现未剥离, `# 谨慎: rm -rf /` 被 is_redline 误判为执行。
 # 剥离必须在 token 化/变量展开之前, 且不能破坏引号内的 `#` (如 echo '# rm -rf /')。
+@lru_cache(maxsize=1024)
 def _strip_shell_comments(text: str) -> str:
+    """纯字符串变换 (只依赖 text), 有界缓存避免逐字符扫描重复执行。
+
+    与 ``_cmd_name`` / ``_unescape_win`` / ``_unicode_clean`` 同口径:
+    不读文件系统、不依赖 cwd, 故无需随 ``clear_normalize_cache()`` 失效。
+    """
     out_lines: list[str] = []
     for line in text.split('\n'):
         # 逐字符扫描: 引号内 / 转义字符的 # 不算注释开始

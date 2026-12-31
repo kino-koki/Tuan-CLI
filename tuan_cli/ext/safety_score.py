@@ -75,11 +75,15 @@ def _match_patterns_multi(texts: Any, patterns: Any) -> list[list[str]]:
     lowers = {t: t.lower() for t in unique}
     # 静态编译 + 动态抑制快照的有效视图: 三件套查表由每条命令数万次降到
     # 一次视图命中; 顺序与 label 逐位不变 (见 safety_pattern_view 模块头)。
-    for p, str_key, any_keys, label in pattern_view(patterns, _CRITICAL_LABELS):
+    for p, str_key, any_keys, label, any_re in pattern_view(patterns, _CRITICAL_LABELS):
         # 两层保守 guard (见 safety_pattern_view / safety_literal_index),
         # 内联省掉数万次函数帧; 两者皆空时必跑正则, 判定逐位不变。
+        # any_re 为 None 时退回逐项 any (等价退化路径)。
         if str_key:
             candidates = [t for t in unique if str_key in lowers[t]]
+        elif any_re is not None:
+            candidates = [t for t in unique
+                          if any_re.search(lowers[t]) is not None]
         elif any_keys:
             candidates = [t for t in unique
                           if any(k in lowers[t] for k in any_keys)]

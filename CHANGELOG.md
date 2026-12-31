@@ -13,6 +13,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 继续迭代：纯函数缓存与 any_of 正则化
+
+- `safety_literal_index.any_of_regex` 按 any_keys 元组 `lru_cache(2048)` 预编译
+  alternation 正则; `compiled_view` 扩为 5 元组
+  `(compiled, str_key, any_keys, label, any_re)`; 两处热路径优先用 `any_re`,
+  编译失败退回逐项 any, 判定不变。消除稳态 75330 个生成式帧 + 16360 次 any。
+- 5 个不依赖文件系统/cwd 的纯函数加有界缓存: `_cmd_name` / `_cmd_name_glob` 4096,
+  `_unescape_win` / `_unicode_clean` / `_strip_shell_comments` 1024。
+- 等价性: `any_of_regex_audit` 2497 条载荷 × 54 组 = 134838 组逐位反证不等价 0;
+  guard 逐窗反证 1,637,196 组合反例 0; `--deep` 2796 条载荷完整 score 逐位一致
+  (66.74 s); 热路径门禁扩到 12 项, 调度门禁扩到 40 项。
+- 诚实代价: Pattern.search 10640→23620 (any_of 判据也走正则), 但 Python 调用数
+  383041→119861 (-69%), 净稳态 0.311→0.160 s (-49%)。
+- 本机 6 次中位数: 加速比 **5.90×** (4.939–6.656, 与上轮区间重叠), 每命令 0.83 ms,
+  最慢 5.66 ms, tracemalloc 峰值 21.6 KB, 线程化 4 workers 反慢 1.364× (仍不接线)。
+- 完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.5 与 `ENGINEERING_RECORD.md` 第 15 节。
+
+
 ### 变更 · 继续迭代：两层保守 guard（剩余 95% 搜索消除）
 
 - `safety_literal_index` 升级为递归 guard: `guard_info -> (str_key, any_keys)`,

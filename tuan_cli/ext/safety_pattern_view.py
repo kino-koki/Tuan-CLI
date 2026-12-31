@@ -42,7 +42,7 @@ import threading
 from functools import lru_cache
 from typing import Any
 
-from .safety_literal_index import guard_info
+from .safety_literal_index import any_of_regex, guard_info
 
 # ---- 全仓唯一的编译正则缓存（替代原先 redline / score 各持一份） ----
 _COMPILED: dict[str, "re.Pattern[str]"] = {}
@@ -77,14 +77,16 @@ def compiled_pattern(pattern: Any) -> Any:
 
 @lru_cache(maxsize=_VIEW_MAX)
 def compiled_view(fp: Any) -> Any:
-    """模式库内容指纹 → ``((compiled, str_key, any_keys, label), ...)``。
+    """模式库内容指纹 → ``((compiled, str_key, any_keys, label, any_re), ...)``。
 
-    保持库内顺序；两层 guard 见 ``safety_literal_index.guard_info``。
+    保持库内顺序；两层 guard 见 ``safety_literal_index.guard_info``，
+    ``any_re`` 是 ``any_keys`` 的等价预编译 alternation 正则 (无则 None)。
     """
     out = []
     for pattern, label in fp:
         str_key, any_keys = guard_info(pattern)
-        out.append((compiled_pattern(pattern), str_key, any_keys, label))
+        out.append((compiled_pattern(pattern), str_key, any_keys, label,
+                    any_of_regex(any_keys)))
     return tuple(out)
 
 

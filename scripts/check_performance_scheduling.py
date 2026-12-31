@@ -34,7 +34,7 @@ DEVICE_FACES = [
     "def soft_empty_cache", 'sys.modules.get("torch")',
 ]
 # 规范文档必须覆盖的章节锚点
-DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地", "字面量预筛", "静态编译视图", "两层保守 guard"]
+DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地", "字面量预筛", "静态编译视图", "两层保守 guard", "纯函数缓存"]
 
 
 def _text(rel: str) -> str:
@@ -103,9 +103,15 @@ def check() -> dict:
     checks["deep:two_layer_guard"] = "def guard_info" in _text("tuan_cli/ext/safety_literal_index.py")
     checks["deep:any_of_guard"] = ("any(k in lower for k in any_keys)" in rl
                                    and "any(k in lowers[t] for k in any_keys)" in sc)
-    checks["deep:view_4tuple"] = "out.append((compiled_pattern(pattern), str_key, any_keys, label))" in _text("tuan_cli/ext/safety_pattern_view.py")
+    checks["deep:view_4tuple"] = "any_of_regex(any_keys)" in _text("tuan_cli/ext/safety_pattern_view.py")
     checks["deep:guard_audit_gate"] = "def guard_audit" in _text("scripts/check_perf_hotpath.py")
     checks["deep:guard_rules_gate"] = "def guard_rules" in _text("scripts/check_perf_hotpath.py")
+    checks["deep:any_of_regex"] = "def any_of_regex" in _text("tuan_cli/ext/safety_literal_index.py")
+    checks["deep:any_of_wired"] = ("any_re.search(lower)" in rl and "any_re.search(lowers[t])" in sc)
+    checks["deep:view_5tuple"] = "any_of_regex(any_keys)" in _text("tuan_cli/ext/safety_pattern_view.py")
+    checks["deep:pure_cache_gate"] = "def pure_caches" in _text("scripts/check_perf_hotpath.py")
+    checks["deep:pure_caches"] = _text("tuan_cli/ext/safety_normalize.py").count("@lru_cache") >= 5
+    checks["deep:regex_audit_gate"] = "def any_of_regex_audit" in _text("scripts/check_perf_hotpath.py")
 
     doc = _text("docs/PERFORMANCE_SCHEDULING.md")
     checks["doc:exists"] = bool(doc)

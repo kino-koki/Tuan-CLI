@@ -288,6 +288,11 @@ def cache_snapshot() -> dict:
     from tuan_cli.ext import safety_literal_index as li
     vi = pv.cache_info()
     gi = li.cache_info()
+    from tuan_cli.ext import safety_normalize as sn
+    pc = {n: {"currsize": getattr(sn, n).cache_info().currsize,
+              "maxsize": getattr(sn, n).cache_info().maxsize}
+          for n in ("_cmd_name", "_cmd_name_glob", "_unescape_win",
+                    "_unicode_clean", "_strip_shell_comments")}
     fp = tuple(current._CRITICAL_PATTERNS + current._HIGH_PATTERNS
                + current._MEDIUM_PATTERNS)
     active = pv.view(fp, redline._CRITICAL_LABELS)
@@ -304,11 +309,13 @@ def cache_snapshot() -> dict:
                           "single_shared": current._PATTERN_CACHE is redline._PATTERN_CACHE},
         "view_cache": vi,
         "guard_cache": gi,
+        "pure_caches": pc,
         "guard_coverage": guard_cov,
         "bounded": (n.maxsize == 4096 and v.maxsize == 256
                     and len(current._PATTERN_CACHE) <= 2048
                     and all(x.get("currsize", x.get("entries", 0))
-                            <= x.get("maxsize", 10 ** 9) for x in vi.values())),
+                            <= x.get("maxsize", 10 ** 9) for x in vi.values())
+                    and all(x["currsize"] <= x["maxsize"] for x in pc.values())),
     }
 
 
@@ -394,6 +401,8 @@ def main() -> int:
     print(f"  guard 覆盖: str_key {g['str_key']} / any_of {g['any_of']} / "
           f"无 guard {g['unguarded']} (共 {g['active']}) · "
           f"缓存 {c['guard_cache']['currsize']}/{c['guard_cache']['maxsize']}")
+    print("  纯函数缓存: " + " / ".join(
+        f"{n.split('_', 1)[-1]} {i['currsize']}/{i['maxsize']}" for n, i in c["pure_caches"].items()))
     print(f"  静态视图缓存: compiled_view {vc['compiled_view']['currsize']}/{vc['compiled_view']['maxsize']}"
           f" · suppressed {vc['suppressed_label_set']['currsize']}/{vc['suppressed_label_set']['maxsize']}"
           f" · active {vc['active_view']['currsize']}/{vc['active_view']['maxsize']}")

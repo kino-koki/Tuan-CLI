@@ -14,7 +14,8 @@
   5. 字面量 guard: 覆盖率、退化性、保守规则单元断言, 并在全量 2497 条
      绕过矩阵上逐 (模式 × 窗口) 反证「被跳过 ⇒ 正则必定不命中」;
   6. 视图语义: 单份编译缓存 / 抑制状态动态性 / 硬红线 label 不可抑制;
-  7. RAM 有界: 归一化 / 变量引用 / 编译 / 视图缓存容量与现场量在预算内。
+  7. any_of alternation 正则与逐项 any 判据严格等价;
+  8. RAM 有界: 归一化 / 纯函数 / 变量引用 / 编译 / 视图缓存容量与现场量。
 
 **不判红计时**: 绝对耗时随机器抖动, 观察值由 ``bench/perf_hotpath.py`` 报告,
 本门禁只用确定性的等价性、语义与计数断言。
@@ -150,7 +151,7 @@ def guard_audit() -> dict:
                 cs = [line]
             for chunk in cs:
                 low = chunk.lower()
-                for p, str_key, any_keys, _lbl in v:
+                for p, str_key, any_keys, _lbl, _any_re in v:
                     combos += 1
                     if str_key:
                         skip = str_key not in low
@@ -173,6 +174,63 @@ def guard_audit() -> dict:
             "str_skips": str_skips, "any_skips": any_skips,
             "false_skips": false_skips,
             "elapsed_s": round(time.perf_counter() - t0, 2)}
+
+
+def any_of_regex_audit() -> dict:
+    """``any_of_regex`` 与逐项 ``any()`` 判据在真实语料上严格等价。
+
+    alternation 正则把 Python 层生成式帧换成 C 层搜索, 必须逐字证明
+    ``regex.search(lower) is not None`` ⇔ ``any(k in lower for k in keys)``。
+    """
+    from tuan_cli.ext import safety_pattern_view as pv
+    from tuan_cli.ext.safety_literal_index import any_of_regex
+
+    try:
+        sys.path.insert(0, str(ROOT))
+        import bench.bypass_matrix as bm  # noqa: E402
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": f"载荷语料不可用: {exc}"}
+
+    fp = tuple(current._CRITICAL_PATTERNS + current._HIGH_PATTERNS
+               + current._MEDIUM_PATTERNS)
+    v = pv.view(fp, redline._CRITICAL_LABELS)
+    guards = [(x[2], x[4]) for x in v if x[2]]
+    t0 = time.perf_counter()
+    combos = mismatches = compiled = 0
+    for cmd in (c[0] for c in bm.CASES):
+        low = cmd.lower()
+        for keys, rgx in guards:
+            combos += 1
+            if rgx is not None:
+                compiled += 1
+                if (rgx.search(low) is not None) != any(k in low for k in keys):
+                    mismatches += 1
+            elif any(k in low for k in keys) is False and keys:
+                mismatches += 1  # 编译失败时调用方退化, 这里只登记
+    return {"ok": mismatches == 0 and combos > 0,
+            "guard_groups": len(guards), "compiled": compiled,
+            "corpus": len(bm.CASES), "combos": combos,
+            "mismatches": mismatches,
+            "elapsed_s": round(time.perf_counter() - t0, 2)}
+
+
+def pure_caches() -> dict:
+    """归一化纯函数缓存: 全部有界、现场量在预算内、命中率非零。"""
+    from tuan_cli.ext import safety_normalize as sn
+    names = ("_cmd_name", "_cmd_name_glob", "_unescape_win",
+             "_unicode_clean", "_strip_shell_comments")
+    caps = {"_cmd_name": 4096, "_cmd_name_glob": 4096,
+            "_unescape_win": 1024, "_unicode_clean": 1024,
+            "_strip_shell_comments": 1024}
+    info, problems = {}, []
+    for n in names:
+        f = getattr(sn, n)
+        i = f.cache_info()
+        info[n] = {"maxsize": i.maxsize, "currsize": i.currsize,
+                   "hits": i.hits, "misses": i.misses}
+        if i.maxsize != caps[n] or i.currsize > caps[n]:
+            problems.append(f"{n} 越界 {i.currsize}/{i.maxsize} (期望上限 {caps[n]})")
+    return {"ok": not problems, "caches": info, "failures": problems}
 
 
 def guard_rules() -> dict:
@@ -311,6 +369,8 @@ def check() -> dict:
     li = literal_index()
     rp = real_payloads()
     ga = guard_audit()
+    ar = any_of_regex_audit()
+    pc = pure_caches()
     gr = guard_rules()
     vs = view_semantics()
     cache = cache_snapshot()
@@ -322,6 +382,8 @@ def check() -> dict:
         "literal_index": li["ok"],
         "real_payloads": rp["ok"],
         "guard_audit": ga["ok"],
+        "any_of_regex": ar["ok"],
+        "pure_caches": pc["ok"],
         "guard_rules": gr["ok"],
         "view_semantics": vs["ok"],
         "cache_bounded": cache["bounded"] and li["cache"]["currsize"] <= 2048,
@@ -331,7 +393,8 @@ def check() -> dict:
         "batch": {"checked": eq["checked"], "failures": eq["failures"]},
         "match_any": {"checked": eq_any["checked"], "failures": eq_any["failures"]},
         "decisions": dec, "overhead": ov, "literal_index": li,
-        "real_payloads": rp, "guard_audit": ga, "guard_rules": gr,
+        "real_payloads": rp, "guard_audit": ga, "any_of_regex": ar,
+        "pure_caches": pc, "guard_rules": gr,
         "view_semantics": vs, "cache": cache,
         "note": "确定性断言：等价性 / 语义 / 计数 / 缓存；计时观察见 bench/perf_hotpath.py",
     }
@@ -357,11 +420,18 @@ def main() -> int:
     ov = v["overhead"]
     print(f"  三件套调用(稳态) {ov['optimized_calls']} vs 参考 {ov['reference_calls']}"
           f" · 降 {ov['reduction']}× · 结果一致 {ov['same_result']}")
-    ga, gr = v["guard_audit"], v["guard_rules"]
+    ga, ar, gr = v["guard_audit"], v["any_of_regex"], v["guard_rules"]
+    pc = v["pure_caches"]
     print(f"  guard 反证: {ga['corpus']} 条载荷 × {ga['active_patterns']} 模式 · "
           f"{ga['combos']} 组合 · 跳过 {ga['skipped']} "
           f"(str {ga['str_skips']} / any_of {ga['any_skips']}) · "
           f"反例 {ga['false_skips']} · {ga['elapsed_s']} s")
+    print(f"  any_of 正则等价: {ar['guard_groups']} 组 × {ar['corpus']} 条 · "
+          f"{ar['combos']} 组合 · 不等价 {ar['mismatches']} · {ar['elapsed_s']} s")
+    print(f"  纯函数缓存: " + " / ".join(
+        f"{n.split('_', 1)[-1]} {i['currsize']}/{i['maxsize']}"
+        for n, i in pc["caches"].items())
+        + (f" · FAIL {pc['failures']}" if pc["failures"] else ""))
     print(f"  保守规则断言: {gr['checks']} 项 · "
           + ("全 OK" if gr["ok"] else f"FAIL {gr['failures']}"))
     vs = v["view_semantics"]
