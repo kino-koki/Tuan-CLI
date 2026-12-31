@@ -1,4 +1,5 @@
 # Changelog
+> 已发布条目是各版本时点的历史记录；当前值以 `README.md` 生成块与 `docs/DOC_ALIGNMENT.md` 为准。
 
 All notable changes to this project will be documented in this file.
 

@@ -1,4 +1,5 @@
 # CUA 升级层 v22–v24 完善记录
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 ## 核心缺陷：`HandleResult.commands` 是半空的
 `HandleResult.commands` 是给上层（MCP/ACP/回放/影响半径）看的"本次动作命令列表"。

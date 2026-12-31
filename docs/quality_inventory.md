@@ -1,4 +1,5 @@
 # 生产代码占位与质量信号清单
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 > 由 `python scripts/quality_inventory.py` 生成 (审计 #32)。口径: 扫描
 > `tuan_cli/**.py` (排除 `resources/` 与缓存目录), 正则计数, 可复现。

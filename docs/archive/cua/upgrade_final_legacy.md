@@ -1,4 +1,5 @@
 # Tuan-CLI CUA 升级层 v4：遗留项全部落地
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 > v3 交付时明示了几个「false」：native_audio_token、continuous_video_model、
 > internal_activation_probe，以及 Xvfb 无窗口管理器带来的 native_ax=false、

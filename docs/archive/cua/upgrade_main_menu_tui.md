@@ -1,4 +1,5 @@
 # v42: Tuan 分模块一级菜单接进 TUI 交互
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 v40/v41 交付了 `tuan_cli/tui/main_menu.py`（9 模块 × 10 语言的渲染层）与 `--menu` CLI 出口，
 但它只是**渲染函数**，TUI 内没有触发入口——用户在交互界面里按不到这个菜单。v42 把它接成真交互。

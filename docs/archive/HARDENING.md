@@ -1,4 +1,5 @@
 # 青小团安全加固指南 (Hardening)
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 本文档说明 `tuan_cli.harden` 安全加固工具集，以及如何在运行时真正启用它们。
 

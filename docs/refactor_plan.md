@@ -53,8 +53,12 @@
 
 ## 3. 单一真源同步 (#28)
 
-现状: 根 `tuan_cli/` 与 `Tuan-App/engine/tuan_cli/` 双份人工同步, CI 用
+现状（2026-10 时点）: 根 `tuan_cli/` 与 `Tuan-App/engine/tuan_cli/` 双份人工同步, CI 用
 `scripts/sync_engine.py --check` 门禁防漂移 (本轮已修复一次 +5 新文件 / ~30 处漂移)。
+
+当前（2027-01-01 核对）: `Tuan-App/engine/` 整目录已于 2026-10-25 移除, 根 `tuan_cli/`
+已是唯一真源; `scripts/sync_engine.py --check` 在该目录不存在时打印 `engine bundle N/A`
+并跳过漂移检查 (见 `ENGINEERING_RECORD.md`), 本节目标态第 1 项与验收第 4 项已达成。
 
 目标态: **根 `tuan_cli/` 是唯一真源**, engine 目录变成构建产物:
 

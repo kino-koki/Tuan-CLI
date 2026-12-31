@@ -1,4 +1,5 @@
 # B3 XVI 备份分支重放评估（已核实 · 结论：无需移植）
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 > 状态：**评估完成**。初版曾把 `permission_fusion.py` / `egress_allowlist.py`
 > 误判为「未移植候选」—— 分类脚本对 `m == b`（main 自基线未动）与

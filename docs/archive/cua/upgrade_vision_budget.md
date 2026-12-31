@@ -1,4 +1,5 @@
 # CUA 升级层 v16–v18 完善记录
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 ## 核心修正：v9 的 `vision_tool` 是假接线
 运行时策略会为视觉必需任务给出 `vision_tool` 决策，v10 的主链接线此前

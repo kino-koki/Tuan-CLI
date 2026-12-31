@@ -1,4 +1,5 @@
 # v48: 主 CLI /cua 真接线 + 后台常规任务 fail-closed + 契约基线形状校验
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 ## 1. 最大的假接线：主 `tuan` 命令够不着 CUA
 

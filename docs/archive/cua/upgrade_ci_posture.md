@@ -1,4 +1,5 @@
 # v55: CI 门禁与权限边界的收口（把所有已知红项归零）
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 用户要求「修好所有的不足，包括 CI 等等一切」。本轮先把唯一持续红项**实测到底**：
 用现有 token 真去 push 含 `.github/workflows/ci.yml` 变更的提交，GitHub 返回

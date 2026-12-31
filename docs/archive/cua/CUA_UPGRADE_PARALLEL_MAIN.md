@@ -1,4 +1,5 @@
 # CUA 升级层 v36–v38：并行主链路真接线
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 ## 修的缺口
 `ParallelScheduler` 有实现、有演练、有测试，但 `agent.handle()` 仍走同步

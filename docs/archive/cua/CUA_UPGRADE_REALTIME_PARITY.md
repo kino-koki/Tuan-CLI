@@ -1,4 +1,5 @@
 # CUA 升级层 v25–v27 完善记录（实时链路与对标口径）
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 ## 最后一处假接线：音频栈从未被消费
 `EnergyVAD`、`AudioTokenStream`、`AudioVideoAligner`、`InputHooks` 四个模块

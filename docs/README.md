@@ -250,3 +250,12 @@ slogan 映射、`.baseline_failures.txt` / `.final.txt` 等）。它们记录的
 | [upgrade_ci_posture.md](archive/cua/upgrade_ci_posture.md) | CUA 升级层 v55：CI 门禁与 workflow scope 权限边界收口 |
 | [upgrade_working_memory_sdk_wiring.md](archive/cua/upgrade_working_memory_sdk_wiring.md) | CUA 升级层 v56：短期记忆主链路真接线 + 三方合并后 SDK 断裂修复 |
 | [upgrade_mitnc_relicense.md](archive/cua/upgrade_mitnc_relicense.md) | CUA 升级层 v57：换证 MITNC-1.0 + 权威正文哈希门禁 + 旗下仓库统一 |
+---
+
+## 当前仓库状态（2027-01-01 核对）
+
+- 版本 `0.5.6`；`main` HEAD `ddf15e5`；分支 6 个。
+- `attic/recovered/` 存有 23 份从 git 历史恢复的优质模块（职责化命名，不进 `testpaths`）。
+- 数量口径真值见 `README.md` 生成数字块与 `docs/DOC_ALIGNMENT.md`；基准数字见
+  `bench/README.md` 与 `bench/security-bench.json`。
+- 归档区文档均为历史时点快照，描述当时状态，不作当前基线。

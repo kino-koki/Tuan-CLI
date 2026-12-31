@@ -2,13 +2,14 @@
 
 > 目标：将 Tuan-CLI 所有功能完善并开发至 Claude Code 最新版本（v2.1.289，2026-10-03）同等能力。
 > 本文件是三分类差距分析：**A 真实可补缺口** / **B 平台特定不适用** / **C 已有需对齐增强**。
+> 历史快照：对照表是 2026-11-15 复核时点状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md`。
 
 ## 对照基线
 
-| 维度 | Claude Code v2.1.289 | Tuan-CLI（当前 0.5.5） | 结论 |
+| 维度 | Claude Code v2.1.289 | Tuan-CLI（复核时点 0.5.5；当前 0.5.6） | 结论 |
 |---|---|---|---|
-| Slash 命令 | ~80+（含 `/workflow` `/goal` `/design` `/code-review` 等） | 95 个（由 `scripts/count_slash_commands.py` 从 `SLASH_COMMAND_NAMES` 实测） | **已对齐** |
-| CLI 子命令 | `claude ...` 全量 | 95 核心（`build_parser()` 实测） | 部分对齐 |
+| Slash 命令 | ~80+（含 `/workflow` `/goal` `/design` `/code-review` 等） | 95 个（复核时点实测；当前 101，由 `scripts/count_slash_commands.py` 从 `SLASH_COMMAND_NAMES` 复现） | **已对齐** |
+| CLI 子命令 | `claude ...` 全量 | 95 核心（复核时点实测；当前 99，`build_parser()` 复现） | 部分对齐 |
 | Subagent | 可递归 spawn（链深上限 5） | 链深已实现（`subagent_tool` 链深限制） | **已对齐** |
 | Dynamic Workflow | 数十~数百 subagent 后台编排 | `dynamic_workflow` 已存在 | 已具备，可增强 |
 | `/goal` | 跨 turn 持续工作 | 已有 `_cmd_goal` | 已具备 |

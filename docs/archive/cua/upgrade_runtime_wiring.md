@@ -1,4 +1,5 @@
 # CUA 升级层 v7–v9 完善记录
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 ## v7 探针稳定性防抖
 - 新增 `probe_stability.py`：连续 N 轮（默认 2，可配 `vision_probe_rounds`）严格命中校准图全部特征才升级 vision；任一轮失败立即归零并回 text_only。

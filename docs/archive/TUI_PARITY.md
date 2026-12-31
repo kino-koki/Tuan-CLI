@@ -1,4 +1,5 @@
 # TUI 与 OpenAI Codex CLI 的对齐矩阵
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 > 目标：**TUI 与 Codex 完全相同，但保留 Tuan 自己的本地化。**
 > 本文把这句话拆成可核验、可度量、可增量推进的条目，而不是一句口号。

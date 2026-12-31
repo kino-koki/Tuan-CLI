@@ -1,4 +1,5 @@
 # 青小团 × Claude Code 对齐文档 (已迁移)
+> 历史快照：本文记录当时状态，不是当前基线；当前真值见 `docs/DOC_ALIGNMENT.md` 与 `README.md` 生成块。
 
 本文档的正本在 [`docs/parity/CLAUDE_PARITY.md`](docs/parity/CLAUDE_PARITY.md)
 (内容更全: 含 `effort_ultrathink` / `self_hosted_runner` 等条目与 §8 边界章节)。
