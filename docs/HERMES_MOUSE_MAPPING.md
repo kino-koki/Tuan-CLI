@@ -102,7 +102,8 @@ attach 时 `_animate` 首帧能再发 DECSET。
 `TUAN_HTTP_TRACE=1` 走独立子 logger `tuan_cli._http.trace`（文件 handler +
 `propagate=False`），**不改动** `tuan_cli._http` 的 level / propagate / handlers。
 这样 INFO 诊断只进文件，而 `_http` 模块自身的 WARNING 报错（TLS 校验失败、连接错误）
-仍能经 `attach_ui()` 的桥接进 TUI 渲染层——两者互不干扰。
+仍能经 `attach_ui()` 的桥接进 TUI 渲染层——两者互不干扰。诊断里的代理
+只显示 `host:port (proxy-auth)`，不写 Basic 值或明文口令。
 
 ## 同轮修复的其它问题
 
@@ -117,3 +118,4 @@ attach 时 `_animate` 首帧能再发 DECSET。
 | 释放修饰键后滚轮锁死慢速 | `PrecisionWheel` 的 sticky 起点改为最后一次带修饰键事件，80ms 后回到加速路径 |
 | 1015 残留 / 重进 TUI 滚轮失效 | reset 序列补 `1015l`；`detach_ui` 复位 `_mouse_tracking_applied` |
 | 速度旋钮一格翻出整个历史 | `mult` 改相对倍率、行数只乘一次 `base`；两条加速路径口径统一 |
+| 认证代理下全供应商失败 | `_proxy_for` 改用 `urlsplit` 支持 `user:pass@proxy`，CONNECT 下发 `Proxy-Authorization`（含百分号解码、诊断脱敏） |

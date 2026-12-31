@@ -62,7 +62,9 @@ from typing import (
     Union,
 )
 
+import base64
 import logging
+from typing import NamedTuple
 log = logging.getLogger(__name__)
 
 __all__ = [
@@ -190,7 +192,14 @@ class Headers:
 # --------------------------------------------------------------------------- #
 # 底层: socket + ssl 建连, 支持 CONNECT 代理隧道
 # --------------------------------------------------------------------------- #
-_PROXY_HOST_RE = re.compile(r"^(?:(?:https?|socks5)?://)?([^/@:]+)(?::(\d+))?$")
+# 代理目标: host / port / 可选 Basic 认证头值。
+# 旧正则 ``[^/@:]+`` 明确排除 @ 与额外冒号, 导致企业/校园网常见的
+# ``http://user:pass@proxy.corp:8080`` 候选被直接跳过 (静默退回直连或一个
+# 错误的 ALL_PROXY), 表现为"无论什么供应商都不行"。
+class _ProxyInfo(NamedTuple):
+    host: str
+    port: int
+    auth: Optional[str] = None   # "Basic xxx", 不落地明文口令
 
 
 
@@ -232,8 +241,13 @@ def _trace_logger() -> Any:
     return lg
 
 
-def _proxy_for(url: str, explicit: Optional[str]) -> Optional[tuple[str, int]]:
-    """解析代理地址。explicit 优先, 其次环境变量。返回 (host, port) 或 None。"""
+def _proxy_for(url: str, explicit: Optional[str]) -> Optional[_ProxyInfo]:
+    """解析代理地址。explicit 优先, 其次环境变量。
+
+    返回 ``_ProxyInfo(host, port, auth)``; auth 为 ``"Basic xxx"`` 或 None。
+    支持带认证的代理 URL (``http://user:pass@proxy:8080``), 凭据只以
+    Basic 头值的形式留在进程内, 不写日志/不落盘。
+    """
     parts = urllib.parse.urlsplit(url)
     scheme = parts.scheme or "http"
     candidates = []
@@ -264,16 +278,30 @@ def _proxy_for(url: str, explicit: Optional[str]) -> Optional[tuple[str, int]]:
             ):
                 return None
     for cand in candidates:
-        if not cand or cand.startswith("socks"):  # socks 需要额外库, 明确跳过
+        if not cand or cand.strip().lower().startswith("socks"):
+            continue  # socks 需要额外库, 明确跳过
+        raw = cand.strip()
+        try:
+            # 无 scheme 的 "host:port" 补 // 让 urlsplit 正确切分 hostname/port
+            pq = urllib.parse.urlsplit(raw if "://" in raw else "//" + raw)
+        except ValueError:
             continue
-        m = _PROXY_HOST_RE.match(cand.strip())
-        if not m:
+        phost = pq.hostname
+        if not phost:
             continue
-        port = int(m.group(2)) if m.group(2) else (
-            443 if scheme == "https" and "://" in cand else
-            443 if "https://" in cand else 8080
-        )
-        return m.group(1), port
+        try:
+            pport = pq.port or (443 if pq.scheme == "https" else 8080)
+        except ValueError:
+            continue
+        auth: Optional[str] = None
+        if pq.username is not None:
+            # SplitResult.username/password 是**原始**串, 不会百分号解码;
+            # 企业代理常把 @ / : 编码成 %40 / %3A, 不解码会得到错误的 Basic 凭据 → 407。
+            user = urllib.parse.unquote(pq.username)
+            pwd = urllib.parse.unquote(pq.password or "")
+            cred = f"{user}:{pwd}"
+            auth = "Basic " + base64.b64encode(cred.encode("utf-8")).decode("ascii")
+        return _ProxyInfo(phost, pport, auth)
     return None
 
 
@@ -293,7 +321,11 @@ def _connect_socket(
     if proxy is not None:
         sock = socket.create_connection((proxy[0], proxy[1]), timeout=connect_timeout)
         host_header = host if host.startswith("[") else f"{host}:{port}"
-        connect_req = f"CONNECT {host_header} HTTP/1.1\r\nHost: {host_header}\r\n\r\n"
+        auth_line = ""
+        if len(proxy) > 2 and proxy[2]:
+            auth_line = f"Proxy-Authorization: {proxy[2]}\r\n"
+        connect_req = (f"CONNECT {host_header} HTTP/1.1\r\n"
+                       f"Host: {host_header}\r\n{auth_line}\r\n")
         sock.sendall(connect_req.encode("ascii"))
         sock.settimeout(connect_timeout)
         buf = b""
@@ -369,8 +401,13 @@ def _open(
         pxy = _proxy_for(current_url, proxy) if scheme in ("http", "https") else None
         # 零模型诊断探针: 开 TUAN_HTTP_TRACE=1 可看到实际生效的端点/代理/
         # 三段超时/TLS 校验, 不必先猜是哪一家供应商的问题。
+        _proxy_desc = "direct"
+        if pxy is not None:
+            _proxy_desc = f"{pxy[0]}:{pxy[1]}"
+            if len(pxy) > 2 and pxy[2]:
+                _proxy_desc += " (proxy-auth)"   # 只标记存在认证, 不打印 Basic 值
         _diag = ("HTTP %s %s | proxy=%s | connect=%ss read=%ss | tls_verify=%s",
-                 method, current_url, pxy or "direct", t.connect, t.read, verify)
+                 method, current_url, _proxy_desc, t.connect, t.read, verify)
         if os.environ.get("TUAN_HTTP_TRACE"):
             _trace_logger().info(*_diag)
         else:

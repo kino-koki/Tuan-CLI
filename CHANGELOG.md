@@ -107,6 +107,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 新增 `tests/test_round5_regressions.py` (8 项, 用捕获 `_scroll_log` delta 精确
 锁定"旋钮只生效一次"与两路径一致性); 合并回归集合 879 passed。
 
+### 修复 · 继续完善 (带认证代理 URL 失配 / CONNECT 407)
+
+回到最初的"模型调用总是失败, 无论什么供应商都不行", 本轮补上一条**独立于
+proxy/TLS/Accept/timeout/asyncio.run 之外**的根因:
+
+- **`_PROXY_HOST_RE = [^/@:]+` 明确排除 `@` 与额外冒号**: 企业/校园网常见的
+  `http://user:pass@proxy.corp:8080` 候选被直接失配并 `continue` 跳过, 静默
+  退回直连或另一个无认证的 `ALL_PROXY` —— 挂了认证代理的机器上, 所有 https
+  供应商端点都不可达。现改用 `urlsplit` 解析候选 (无 scheme 的 `host:port`
+  补 `//`), 凭据转成进程内的 `Basic` 头值, 返回 `_ProxyInfo(host, port, auth)`。
+- **CONNECT 请求不带 `Proxy-Authorization`**: 即便解析成功, 认证代理也会回
+  `407 Proxy Authentication Required`, `_connect_socket` 抛隧道失败。现按
+  选中候选的 auth 下发该头; 无认证时请求与旧版逐字节一致。
+- **凭据百分号解码**: `SplitResult.username/password` 是原始串, 不做 unquote;
+  `user%40corp:pa%3Ass@proxy` 这类编码凭据会生成错误的 Basic 值 → 407。
+- **诊断脱敏**: `TUAN_HTTP_TRACE` 只打印 `host:port (proxy-auth)`, 绝不写
+  Basic 值或明文口令; `_open` 的 V-11 跨源剥离表原本就列着
+  `proxy-authorization`, 现在这个头才真正存在, 逻辑自洽。
+
+新增 `tests/test_round6_regressions.py` (11 项: 解析/默认端口/百分号解码/
+NO_PROXY 优先/socks 跳过/CONNECT 头/407 报错/诊断脱敏), 同步
+`test_transport_diag.py` 的返回结构断言; 合并回归集合 899 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

@@ -536,6 +536,8 @@ endpoint / proxy / connect & read timeouts / TLS-verify decision to
 `~/.tuan/http-trace.log` (override with `TUAN_HTTP_TRACE_FILE`), without
 flooding the full-screen UI. The trace uses its own logger, so `_http`
 WARNING-level errors (TLS / connect failures) still reach the TUI.
+Authenticated proxies (`http://user:pass@proxy:8080`) are supported;
+the trace only shows `host:port (proxy-auth)`, never credentials.
 
 ## Watch videos, reach the web, approve with intent
 

@@ -102,7 +102,7 @@ def test_no_proxy_leading_dot_and_lowercase(monkeypatch):
     monkeypatch.setenv("NO_PROXY", ".openai.com,localhost")
     monkeypatch.setenv("https_proxy", "http://127.0.0.1:7890")
     assert _http._proxy_for("https://api.openai.com/v1", None) is None
-    assert _http._proxy_for("https://api.deepseek.com/v1", None) == ("127.0.0.1", 7890)
+    assert _http._proxy_for("https://api.deepseek.com/v1", None) == ("127.0.0.1", 7890, None)
     monkeypatch.setenv("NO_PROXY", "*")
     assert _http._proxy_for("https://api.deepseek.com/v1", None) is None
     monkeypatch.delenv("NO_PROXY")
