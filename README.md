@@ -563,8 +563,8 @@ Use `/icons status` or `c-y` to inspect/switch modes; see
 The four SMIL SVGs are line-style: Feather (MIT) geometry in a single **TUI**
 icon-layer muted stroke color (fog blue / grey violet / sand / sage; derived
 from TUI semantic colors mixed with body grey, low-saturation and harmonious),
-with a single minimal micro-breath animation (4-level ±3% brightness wave,
-2.88s; geometry never moves). They are **TUI-only**:
+with a minimal micro-motion animation (4-level ±3% brightness wave plus a
+0.35-unit sway, 2.88s; geometry shifts less than one stroke width). They are **TUI-only**:
 no Web UI frontend references them and `/assets/` rejects `.svg`
 (see `tuan_cli/tui/icons/svg/ATTRIBUTION.md`). To see them animate in a real terminal — PowerShell,
 Linux shell, or macOS Terminal — run `python -m tuan_cli.tui.icons.live`

@@ -94,6 +94,14 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 `scripts/icons-animated-gif.py` 生成（与 SMIL 同源相位）。详见
 `docs/TUI_ICONS_LINE.md`。
 
+## 5.6 轻微会动（放开一格，仍不表演）
+
+只有亮度起伏太静，按用户要求加回**单点微动**：终端上屏字形只在 2 个
+近邻 Braille 相位间挪一个点（1.44s 一格、2.88s 来回），SVG 加 0.35 单位
+渐进位移，GIF 改 8 帧 × 360ms 且位移分摊到每帧消除单帧跳变。四类基线
+互不相同，顺带修掉 thinking 与 search 上屏同为 `⠇` 的问题。详见
+`docs/TUI_ICONS_LINE.md`。
+
 ## 5.5 动效收敛（极简微呼吸）
 
 用户纠偏：TUI 常驻指示行不要表演式动效。流动描边 / DeepSeek 点阵环 /

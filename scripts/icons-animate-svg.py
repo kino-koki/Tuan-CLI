@@ -5,7 +5,7 @@
 原始几何逐字保留; 只做以下修改:
   - stroke="currentColor" → TUI 语义色板单一纯色 (保持 fill="none" 线条样式)
   - 加 <title>/<desc>/role/aria-label
-  - 加自配 SMIL 动画: **极简微呼吸** (整图 opacity 在 ±3% 内极缓起伏)
+  - 加自配 SMIL 动画: **极简微动** (opacity ±3% 起伏 + 0.35 单位位移)
   - 少量同色辅助线条 (文字行、动态经线、扫描线) 用于承载动画
 
 用法: python scripts/icons-animate-svg.py [--out DIR]
@@ -51,8 +51,9 @@ HEAD = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
         '  <title>TUAN {kind} · 线条动态 (base: Feather / MIT)</title>\n'
         '  <desc>Base geometry from Feather icons (MIT, Cole Bemis), '
         'https://github.com/feathericons/feather. Animation authored by TUAN: '
-        'SMIL micro-breath: a single opacity triangle wave (0.97/0.99/1/0.99, '
-        '2.88s) on the whole group; geometry never moves. '
+        'SMIL micro-motion: an opacity triangle wave (0.97/0.99/1/0.99) plus '
+        'a 0.35-unit translate sway (2.88s), both on the whole group; geometry '
+        'shifts less than one stroke width. '
         'Single muted TUI stroke color, fill=none. '
         'Terminal counterpart: {kind} Braille frames in icons/terminal.py.</desc>\n')
 
@@ -60,8 +61,9 @@ HEAD = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
 # 流动描边: dasharray 取 "1.25L 0.25L" (L≈路径长度), dashoffset 线性
 # 0 → -1.5L 循环。首帧整条实线; 之后仅一段 0.25L 的缺口沿路径匀速行进,
 # 轮廓始终 80% 以上可见 —— 既连贯流动又不出现"残缺半截图标"。
-# 极简口径: 字形与几何完全恒定, 只有一组 4 级亮度三角波 (2.88s 一轮),
-# 无流动描边 / 点阵环 / 摆动 / 扫描 / 活动条 —— 几乎没变化, 实际有变化。
+# 极简口径: 几何只做 0.35 单位极轻位移 (viewBox 24 的 1.5%, 小于线宽 2),
+# 加一组 4 级亮度三角波; 同为 2.88s 一轮。无流动描边 / 点阵环 / 摆动 /
+# 扫描 / 活动条 —— 轻微地会动, 但不表演。
 
 # ---- DeepSeek 官方「运行中」点阵环规格 (参考 @deepseek-ai/dsh-client-ui-primitives) ----
 # 官方 StateDot 在 state=ongoing 时是 10x10 点阵: 8 个 2x2 方块围成一圈,
@@ -114,6 +116,9 @@ def ds_pin_groups() -> str:
 # 只包一层 <g> 做 opacity 三角波; Feather 几何逐字放在里面, 不做任何变换。
 BREATH_VALUES = "0.97;0.99;1;0.99;0.97"
 BREATH_DUR = "2.88s"
+#: 极轻位移: 0.35/24 ≈ 1.5% 图标尺寸, 小于线宽 2; 2 相位与终端单点微动同节奏
+MICRO_SHIFT = "0.35"
+SWAY_VALUES = f"0 0;{MICRO_SHIFT} 0;0 0"
 
 
 def breath_anim(geom: str) -> str:
@@ -121,6 +126,11 @@ def breath_anim(geom: str) -> str:
         f'  <g opacity="0.97">\n'
         f'    <animate attributeName="opacity" values="{BREATH_VALUES}"\n'
         f'             dur="{BREATH_DUR}" repeatCount="indefinite"/>\n'
+        f'    <animateTransform attributeName="transform" type="translate"\n'
+        f'                      values="{SWAY_VALUES}" dur="{BREATH_DUR}"\n'
+        f'                      calcMode="spline"\n'
+        f'                      keySplines="0.45 0 0.55 1;0.45 0 0.55 1"\n'
+        f'                      repeatCount="indefinite"/>\n'
         f'    {geom}\n'
         f'  </g>')
 

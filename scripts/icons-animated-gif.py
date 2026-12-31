@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""四类图标的**极简微呼吸**演示 GIF。
+"""四类图标的**极简微动**演示 GIF。
 
-TUI 里要的是「几乎没变化, 但实际有变化」: 字形、几何、布局全部恒定,
-只有亮度在 ±3% 内极缓起伏。因此 GIF 也不再做 2x2 总览 / 活动条 /
-终端帧对照行, 而是单行四张线条图标并排深底, 逐帧只改 opacity。
+TUI 里要的是「轻微地会动, 但不表演」: 布局恒定, 几何只做 0.35 单位位移
+(viewBox 24 的 1.5%, 小于线宽), 同时亮度在 ±3% 内起伏。因此 GIF 也不再做
+2x2 总览 / 活动条 / 终端帧对照行, 而是单行四张线条图标并排深底,
+逐帧只改一点点。
 
     python scripts/icons-animated-gif.py --out tuan-icons-minimal.gif
 
 配色仍是 TUI 图标层低饱和和谐色 (palette.py 单一来源), 深底 #1E1E1E。
+8 帧 × 360ms = 2.88s 精确闭合 (与 TUI 的 4 级亮度 × 2 相位单点微动同轮次),
+相邻帧只变一样: 要么亮度换一级, 要么几何挪 0.35 单位。
 ``frame_svg`` 及 ``flow`` / ``sway`` / ``ds_dot`` 等相位函数保留为
 **设计源相位复现工具** (回归与可复现性), 不再用于这张演示 GIF。
 """
@@ -131,14 +134,20 @@ def frame_svg(kind: str, t: float) -> str:
             + circle + stat + dyn + "</svg>")
 
 
-def minimal_frame_svg(kind: str, step: int) -> str:
-    """极简帧: 几何一字不动, 只有整组 opacity 与 TUI 的 4 级亮度对应。"""
+#: 8 帧序列: 4 级亮度三角波 + 0.35 单位位移的渐进三角波 (每帧只挪 ~0.09 单位)。
+#: 位移分摊到每一帧, 避免某一帧突然"动一下"; 首尾 0.09→0 也闭合。
+BREATH_SEQ = (0, 1, 2, 3, 3, 2, 1, 0)
+MICRO_SHIFT_SEQ = (0.0, 0.09, 0.18, 0.26, 0.35, 0.26, 0.18, 0.09)
+
+
+def minimal_frame_svg(kind: str, step: int, shift: float = 0.0) -> str:
+    """极简帧: 4 级亮度 + 渐进微位移, 几何本身一字不动。"""
     from tuan_cli.tui.icons.palette import TUI_BREATH_HEX
     c = TUI_BREATH_HEX[kind][step % len(TUI_BREATH_HEX[kind])]
     head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
             f'width="24" height="24" fill="none" stroke="{c}" stroke-width="2" '
             f'stroke-linecap="round" stroke-linejoin="round">')
-    return head + GEOM[kind] + "</svg>"
+    return head + f'<g transform="translate({shift:g} 0)">' + GEOM[kind] + "</g></svg>"
 
 
 def font(size: int):
@@ -162,10 +171,10 @@ def braille_font(size: int):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "tuan-icons-minimal.gif"))
-    ap.add_argument("--frames", type=int, default=4,
-                    help="帧数 (默认 4 = 一个完整亮度三角波, 无重复帧)")
-    ap.add_argument("--duration", type=int, default=800,
-                    help="帧间隔 ms (默认 800ms/级, 4 帧 = 3.2s 一轮)")
+    ap.add_argument("--frames", type=int, default=8,
+                    help="帧数 (默认 8 = 4 级亮度 × 2 相位微动, 无重复帧)")
+    ap.add_argument("--duration", type=int, default=360,
+                    help="帧间隔 ms (默认 360ms, 8 帧 = 2.88s 一轮)")
     ap.add_argument("--cell", type=int, default=96)
     a = ap.parse_args()
     cell, pad = a.cell, 12
@@ -173,11 +182,12 @@ def main() -> None:
     H = cell + pad * 2
     frames = []
     for i in range(a.frames):
-        step = i % 4                # 与 TUI BREATH_STEPS 一致的 4 级三角波
+        step = BREATH_SEQ[i % 8]    # 与 TUI BREATH_STEPS 一致的 4 级三角波
+        shift = MICRO_SHIFT_SEQ[i % 8]   # 0.35 单位位移分摊到每帧, 不跳变
         canvas = Image.new("RGB", (W, H), BG)
         for idx, kind in enumerate(KINDS):
             png = cairosvg.svg2png(
-                bytestring=minimal_frame_svg(kind, step).encode(),
+                bytestring=minimal_frame_svg(kind, step, shift).encode(),
                 output_width=cell - 16, output_height=cell - 16)
             im = Image.open(io.BytesIO(png)).convert("RGBA")
             bg = Image.new("RGBA", im.size, BG)

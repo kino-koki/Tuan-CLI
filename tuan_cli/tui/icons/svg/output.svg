@@ -1,9 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#ACC5E1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="output · 模型输出">
   <title>TUAN output · 线条动态 (base: Feather / MIT)</title>
-  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL micro-breath: a single opacity triangle wave (0.97/0.99/1/0.99, 2.88s) on the whole group; geometry never moves. Single muted TUI stroke color, fill=none. Terminal counterpart: output Braille frames in icons/terminal.py.</desc>
+  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL micro-motion: an opacity triangle wave (0.97/0.99/1/0.99) plus a 0.35-unit translate sway (2.88s), both on the whole group; geometry shifts less than one stroke width. Single muted TUI stroke color, fill=none. Terminal counterpart: output Braille frames in icons/terminal.py.</desc>
   <g opacity="0.97">
     <animate attributeName="opacity" values="0.97;0.99;1;0.99;0.97"
              dur="2.88s" repeatCount="indefinite"/>
+    <animateTransform attributeName="transform" type="translate"
+                      values="0 0;0.35 0;0 0" dur="2.88s"
+                      calcMode="spline"
+                      keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
+                      repeatCount="indefinite"/>
     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
   </g>
 </svg>

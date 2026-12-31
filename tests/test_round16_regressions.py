@@ -77,7 +77,7 @@ class TestLineStyleSvg:
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             anims = [e for e in r.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) == 1, kind
+            assert len(anims) == 2, kind        # opacity 微呼吸 + 极轻位移
             assert all(a.get("repeatCount") == "indefinite" for a in anims)
 
     def test_svg_has_no_moving_geometry(self):
@@ -144,7 +144,7 @@ class TestGifGenerator:
         from PIL import Image
         im = Image.open(out)
         assert im.format == "GIF" and im.n_frames == 6
-        assert im.info.get("loop") == 0 and im.info.get("duration") == 800
+        assert im.info.get("loop") == 0 and im.info.get("duration") == 360
 
 
 class TestAssets:

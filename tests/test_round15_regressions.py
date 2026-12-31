@@ -46,17 +46,18 @@ class TestPureColorSvg:
         assert L.PALETTE["search"] == (0xB6, 0xD4, 0xBD)    # 灰绿 ← success
 
     def test_each_svg_is_minimally_animated(self):
-        # 极简口径: 每张只有一个微呼吸 animate, 几何不动
+        # 轻微会动: 每张 1 个 opacity 微呼吸 + 1 个 0.35 单位位移, 几何不重组
         for kind in T.ICON_KINDS:
             root = ET.parse(T.svg_path(kind)).getroot()
             anims = [e for e in root.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) == 1, f"{kind} 不是极简微呼吸"
-            assert anims[0].get("attributeName") == "opacity"
+            assert len(anims) == 2, f"{kind} 不是极简微动"
+            by = {a.get("attributeName"): a for a in anims}
+            assert set(by) == {"opacity", "transform"}
             assert all("indefinite" in (a.get("repeatCount") or "") for a in anims)
-            # 连贯 = 三角波亮度首尾相接 (0.97 → ... → 0.97), 不跳帧
-            v = (anims[0].get("values") or "").split(";")
+            v = (by["opacity"].get("values") or "").split(";")
             assert len(v) == 5 and v[0] == v[-1] and v[2] == "1", kind
+            assert by["transform"].get("values") == "0 0;0.35 0;0 0"
 
     def test_svgs_are_stroke_based_line_icons(self):
         for kind in T.ICON_KINDS:

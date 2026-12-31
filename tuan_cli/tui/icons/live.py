@@ -63,7 +63,8 @@ CLEAR_LINE = ESC + "[2K"
 #: TUI 图标层低饱和色板 (单一来源 palette.py, 与 svg/ 四张线稿的 stroke 同源)。
 #: 不是 Web 工作台的 olive/moss 色系, 也不是高饱和强调色 —— 只给 TUI 设计。
 from .palette import TUI_BREATH_RGB, TUI_RGB as PALETTE  # noqa: E402
-from .terminal import breath_step  # noqa: E402  (与 TUI 心跳同一亮度级)
+from .terminal import (  # noqa: E402  (与 TUI 心跳同一套相位)
+    MICRO_FRAMES, breath_step, micro_step)
 
 #: 16 色档: ANSI 基本色里没有低饱和色, 强行挑 cyan/magenta/yellow/green
 #: 会重新变鲜艳。统一降级到默认浅灰前景 (37), 靠标签与帧相位区分类别,
@@ -73,6 +74,14 @@ _BASIC: Dict[str, int] = {
     "thinking": 37,
     "tool": 37,
     "search": 37,
+}
+
+#: 极简微动的 ASCII 降级 (单点在相邻两格间挪动, 与 MICRO_FRAMES 同相位)
+ASCII_MICRO: Dict[str, Tuple[str, ...]] = {
+    "output": ("'", ","),      # 左列上下
+    "thinking": ("`", "."),    # 右列上下
+    "tool": ("-", "_"),        # 横向
+    "search": (".", "-"),      # 底行横向
 }
 
 #: ASCII 降级帧 (Braille 字体缺失时), 与 Braille 同为 8 相位、连贯可辨
@@ -210,10 +219,13 @@ def enable_windows_vt() -> bool:
 
 
 def _glyph(kind: str, frame: int, cap: Capability) -> str:
+    """单点微动字形: 2 相位极缓来回, 与 TUI 的 micro_step 同源。"""
+    step = micro_step(frame)
     if cap.glyphs == "ascii":
-        seq = ASCII_FRAMES[kind]
-        return seq[frame % len(seq)]
-    return glyph(kind, frame)
+        seq = ASCII_MICRO.get(kind) or ASCII_MICRO["output"]
+        return seq[step % len(seq)]
+    seq = MICRO_FRAMES.get(kind) or MICRO_FRAMES["output"]
+    return seq[step % len(seq)]
 
 
 def _bar(frame: int, kind: str, width: int = 18) -> str:
@@ -248,8 +260,8 @@ def render_frame(frame: int, cap: Capability, kinds: Sequence[str] = ICON_KINDS,
         out.append(f"{ESC}[{rows}A")
     for i, kind in enumerate(kinds):
         spec = ICON_SPECS[kind]
-        # 极简: 字形恒定 (首帧), 无活动条; 唯一变化是亮度级
-        ch = _glyph(kind, 0, cap)
+        # 轻微会动: 单点 2 相位极缓来回 + 亮度级微呼吸; 无活动条
+        ch = _glyph(kind, frame, cap)
         step = breath_step(frame)
         left = colorize(f"  {ch}  {spec.label:<4s} ", kind, cap, step)
         out.append(CLEAR_LINE + left)

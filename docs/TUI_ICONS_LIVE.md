@@ -25,10 +25,10 @@
 
 | 类别 | TUI class | 柔和色 | 极简动效 |
 |---|---|---|---|
-| 输出 | iconoutput | 雾蓝 `#ACC5E1` | 4 级亮度微呼吸（字形恒定） |
-| 思考 | iconthinking | 灰紫 `#DBB4E1` | 4 级亮度微呼吸（字形恒定） |
-| 工具 | icontool | 米沙 `#D9C8A1` | 4 级亮度微呼吸（字形恒定） |
-| 联网 | iconsearch | 灰绿 `#B6D4BD` | 4 级亮度微呼吸（字形恒定） |
+| 输出 | iconoutput | 雾蓝 `#ACC5E1` | 单点微动 + 4 级亮度呼吸 |
+| 思考 | iconthinking | 灰紫 `#DBB4E1` | 单点微动 + 4 级亮度呼吸 |
+| 工具 | icontool | 米沙 `#D9C8A1` | 单点微动 + 4 级亮度呼吸 |
+| 联网 | iconsearch | 灰绿 `#B6D4BD` | 单点微动 + 4 级亮度呼吸 |
 
 16 色档统一降级到默认浅灰前景（ANSI 基本色没有低饱和色，强行映射会重新
 变鲜艳）；256 色及以上由 `_xterm256()` 取柔和近似。
@@ -99,14 +99,15 @@ python -m tuan_cli.tui.icons.live --interval 0.09 --kind search
 - `tests/test_round15_regressions.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
   帧序列、连贯时钟、包装脚本与资产不退化。
 
-## 6.1 线条样式、TUI 专属配色与极简微呼吸
+## 6.1 线条样式、TUI 专属配色与轻微会动
 
 四个 SVG 的**设计源**已换成 MIT 仓库 Feather 的现成线条几何（见
 `icons/svg/ATTRIBUTION.md`），并自配 SMIL 动画；本文件关于 `live.py`
 跨平台渲染、`PALETTE` 四色、帧相位与 ANSI 原地重绘的描述继续成立 ——
-`live.py` 不读 SVG 文件。动效已收敛为**极简微呼吸**：字形恒定、无活动条，
-只有 `class:icon*0..3` 在 ±3% 内切亮度级（2.88s 一轮），且亮度不变时
-跳过重绘；演示 GIF 仅 4 帧单行四格。详见 `docs/TUI_ICONS_LINE.md`。
+`live.py` 不读 SVG 文件。动效为**轻微会动**：字形是一个 Braille 点在相邻
+两格间极缓来回（`MICRO_FRAMES` 2 相位、1.44s 挪一格），同时
+`class:icon*0..3` 在 ±3% 内切亮度级（2.88s 一轮）；无活动条，两样都不变时
+跳过重绘。演示 GIF 8 帧 × 360ms 单行四格。详见 `docs/TUI_ICONS_LINE.md`。
 
 ## 7. 不做清单
 
