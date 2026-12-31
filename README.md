@@ -543,6 +543,8 @@ proxy in absolute-form, not a CONNECT tunnel; only one `Host` header is sent.
 Streaming SSE uses an incremental UTF-8 decoder, so CJK text and emoji never
 split into replacement characters at chunk boundaries. 400 self-healing only
 drops optional fields (bounded to 3 retries), never `model` or `messages`.
+In-stream `event: error` frames surface the server's reason instead of
+silently ending with no output; reasoning tokens go to the audit panel.
 
 ## Watch videos, reach the web, approve with intent
 

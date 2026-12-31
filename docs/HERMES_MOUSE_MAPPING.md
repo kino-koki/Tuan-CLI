@@ -97,6 +97,15 @@ base=20 到 400 / 2400 行。现在由 `test_round5_regressions.py` 捕获 `_scr
 污染宿主终端。`detach_ui()` 会复位 `_mouse_tracking_applied`，保证同一实例重新
 attach 时 `_animate` 首帧能再发 DECSET。
 
+## SSE 帧与推理分片
+
+`_iter_sse_completions` 跟踪 `event:` 字段，error 类事件或带 `error` 且无
+`choices` 的数据帧会抛 `OpenAIError` 并透出服务端原因，不再静默 yield 空
+chunk。`id` / `retry` / `:` 心跳按规范忽略，事件类型不跨空帧留存。
+
+推理分片统一走 `tui.stream_reason` 累积进审计面板：`TuiUI.reason` 早期逐
+token `append_log`，既刷屏又被 `_is_duplicate_event` 把连续相同 token 丢掉。
+
 ## 流式文本的解码边界
 
 `Response.iter_lines()` 用 `codecs.getincrementaldecoder("utf-8")` 跨 4096
@@ -131,3 +140,6 @@ absolute-form 请求行（认证在普通请求头）。
 | 严格网关 400 duplicate Host | `putrequest(skip_host=True, skip_accept_encoding=True)` 关掉 `http.client` 的隐式头注入 |
 | 流式中文/emoji 随机乱码 | `iter_lines` 改用增量 UTF-8 解码器跨 chunk 累积，EOF 用 `final=True` 冲刷 |
 | 400 自愈剔掉核心字段 | `_DROPPABLE_FIELDS` 白名单 + `_MAX_FIELD_RETRIES=3`，白名单外直接抛原始错误 |
+| 流中间报错却无输出无报错 | SSE 解析器跟踪 `event:`，`event: error` 或带 `error` 无 `choices` 的帧抛 `OpenAIError` 透出原因 |
+| 思考分片刷屏且缺字 | `TuiUI.reason` 转发 `tui.stream_reason`，不再逐 token `append_log` 被去重吞掉 |
+| gzip 错误正文自愈失效 | 流式 `Response.content` 补 `_maybe_decode`，与非流式形态口径统一 |

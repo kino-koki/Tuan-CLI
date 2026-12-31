@@ -95,7 +95,20 @@ class TuiUI:
             self._tui.append_log(text, cls="class:textdim")
 
     def reason(self, text: str) -> None:
-        self._tui.append_log(f"  ? {text}", cls="class:textdim")
+        """推理分片累积进审计面板, 与 submit_in_tui 的 stream_reason 同路径。
+
+        旧实现逐 token ``append_log("  ? ...")``: 思考文本被拆成成百上千条
+        独立日志行刷屏, 且 append_log 的 _is_duplicate_event 只比对最近一条,
+        连续两个相同 token (中文极常见) 第二条会被当重复丢掉 —— 思考内容
+        静默缺字。TUI 有 stream_reason 时一律走它, 无此钩子才降级。
+        """
+        if not text:
+            return
+        fn = getattr(self._tui, "stream_reason", None)
+        if fn is not None:
+            fn(str(text))
+        else:
+            self._tui.append_log(f"  ? {text}", cls="class:textdim")
 
     def tool_call(self, name: str, args: dict) -> None:
         self._tui.append_log(f"  tool {name} {str(args)[:120]}", cls="class:warning")

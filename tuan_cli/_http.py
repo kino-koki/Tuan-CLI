@@ -572,7 +572,12 @@ class Response:
             return self._body
         if self._stream is not None:
             try:
-                self._body = self._stream.read() or b""
+                # 非流式路径在 __init__ 里已按 Content-Encoding 解码;
+                # 流式形态 (如 400 错误响应被 _status_error 读 .text) 走这里,
+                # 旧实现直接返回压缩字节, gzip 响应会变成乱码, 400 自愈的
+                # 字段名正则因此永远匹配不上。两条形态口径统一。
+                self._body = _maybe_decode(self._stream.read() or b"",
+                                           self.headers)
             finally:
                 self.close()
             return self._body

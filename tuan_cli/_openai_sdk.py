@@ -254,33 +254,85 @@ def _status_error(resp: _http.Response) -> OpenAIError:
     )
 
 
+def _sse_error_message(payload: str) -> str:
+    """从流中错误帧里尽力取出可读原因 (常见 error.message / message / detail)。"""
+    try:
+        body = json.loads(payload)
+    except json.JSONDecodeError:
+        return payload.strip()[:400] or "未知流式错误"
+    if not isinstance(body, dict):
+        return str(body)[:400]
+    err = body.get("error")
+    if isinstance(err, dict):
+        return str(err.get("message") or err.get("code") or err)[:400]
+    if isinstance(err, str) and err:
+        return err[:400]
+    for k in ("message", "detail", "msg"):
+        if isinstance(body.get(k), str) and body[k]:
+            return body[k][:400]
+    return payload.strip()[:400]
+
+
+def _completion_from_frame(payload: str, event_type: str) -> Optional[_Completion]:
+    """把一帧 SSE data 解析为 _Completion; 流中错误帧直接抛 OpenAIError。
+
+    返回 None 表示 [DONE] / 非 JSON 心跳, 调用方应结束或跳过。
+    旧实现完全忽略 ``event:`` 行, 也不检查 data 里的 error 字段: 不少兼容
+    网关用 ``event: error`` + ``data: {"error":...}`` 在**流中间**报错, 这里会
+    yield 一个无 choices 的空 _Completion, 上层什么也不做 —— 表现为"模型
+    输出突然没了、也没有任何报错", 正是最难排查的那类失败。
+    """
+    if payload.strip() == "[DONE]":
+        return None
+    try:
+        body = json.loads(payload)
+    except json.JSONDecodeError:
+        if event_type in ("error", "error_event"):
+            raise OpenAIError(f"流式响应错误 (SSE event: {event_type}): "
+                              f"{_sse_error_message(payload)}")
+        return None
+    if event_type in ("error", "error_event") or (
+            isinstance(body, dict) and body.get("error") and not body.get("choices")):
+        raise OpenAIError(f"流式响应错误: {_sse_error_message(payload)}")
+    return _Completion(body)
+
+
 def _iter_sse_completions(lines: Iterator[str]) -> Iterator[_Completion]:
-    """按 SSE 帧解析: 累积 data: 行, 空行结束一帧; ``data: [DONE]`` 结束流。"""
+    """按 SSE 帧解析: 累积 data: 行, 空行结束一帧; ``data: [DONE]`` 结束流。
+
+    同时跟踪 ``event:`` 字段: error 类事件或带 error 且无 choices 的数据帧
+    会抛 OpenAIError 把服务端原因透出, 不再静默吞成空 chunk。
+    """
     data_lines: list[str] = []
+    event_type = ""
     for raw in lines:
         line = raw.rstrip("\r")
         if not line:
             if data_lines:
                 payload = "\n".join(data_lines)
                 data_lines = []
+                etype, event_type = event_type, ""
                 if payload.strip() == "[DONE]":
                     return
-                try:
-                    yield _Completion(json.loads(payload))
-                except json.JSONDecodeError:
-                    continue
+                chunk = _completion_from_frame(payload, etype)
+                if chunk is not None:
+                    yield chunk
+            else:
+                event_type = ""   # 空帧: 事件类型不跨帧留存
             continue
         if line.startswith(":"):  # SSE 注释 / 心跳
             continue
+        if line.startswith("event:"):
+            event_type = line[6:].strip().lower()
+            continue
         if line.startswith("data:"):
             data_lines.append(line[5:].lstrip())
+        # 其余 SSE 字段 (id / retry 等): 按规范忽略
     if data_lines:  # 服务端未以空行结尾的最后一帧
         payload = "\n".join(data_lines)
-        if payload.strip() != "[DONE]":
-            try:
-                yield _Completion(json.loads(payload))
-            except json.JSONDecodeError:
-                pass
+        chunk = _completion_from_frame(payload, event_type)
+        if chunk is not None:
+            yield chunk
 
 
 class OpenAI:

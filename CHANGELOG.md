@@ -182,6 +182,34 @@ NO_PROXY 优先/socks 跳过/CONNECT 头/407 报错/诊断脱敏), 同步
 SSE 2 字节分片 / 半行+半字符组合 / 残缺尾冲刷 / CRLF 不变 / 白名单剔除 /
 核心字段不剔 / 重试上限 / 非 400 不重试); 合并回归集合 924 passed。
 
+### 修复 · 继续完善 (SSE 流中错误 / 思考分片吞字 / 流式错误正文解码)
+
+三条都是"最难排查"的那类失败: 没报错、没输出、也没线索。
+
+- **`_iter_sse_completions` 完全忽略 `event:` 行、也不检查 data 里的
+  `error` 字段**: 不少兼容网关用 `event: error` + `data: {"error":...}` 在
+  **流中间**报错, 旧实现会 yield 一个无 `choices` 的空 `_Completion`, 上层
+  什么也不做 —— 表现为"模型输出突然没了、也没有任何报错"。现跟踪 SSE
+  `event:` 类型, error 类事件或带 `error` 且无 `choices` 的数据帧一律抛
+  `OpenAIError` 并透出服务端原因 (`error.message` / `message` / `detail`);
+  `id` / `retry` / `:` 心跳仍按规范忽略, `event:` 类型不跨空帧留存,
+  最后一帧未以空行结尾时同样判定。
+- **`TuiUI.reason` 逐 token 刷屏且吞字**: 通用 `_run_turn` 路径的
+  `on_reason` 走 `ui.reason` → 桥接里 `append_log("  ? ...")`; 思考文本被拆成
+  成百上千条独立日志行, 且 `append_log` 的 `_is_duplicate_event` 只比对最近
+  一条, **连续两个相同 token (中文极常见) 第二条被当重复丢掉**。现转发到
+  `tui.stream_reason` 累积进审计面板, 与 `submit_in_tui` 同路径; 无该钩子时
+  才降级 append_log。
+- **流式 `Response.content` 不按 `Content-Encoding` 解码**: 非流式形态在
+  `__init__` 里已过 `_maybe_decode`, 但流式形态 (400 错误响应被
+  `_status_error` 读 `.text`) 直接返回压缩字节 —— gzip 错误正文变成乱码,
+  400 自愈的字段名正则永远匹配不上。现两种形态口径统一, 解码失败退化为原文。
+
+新增 `tests/test_round9_regressions.py` (18 项: SSE error 事件/无 event 行/
+原因提取变体/未收尾帧/非 JSON 错误/正常 event 不误判/[DONE]/多行 data/
+event 不跨帧/心跳忽略; reason 转发与降级; gzip/deflate 流式解码与自愈串联);
+合并回归集合 942 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:
