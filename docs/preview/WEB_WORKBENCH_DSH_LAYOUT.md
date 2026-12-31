@@ -152,3 +152,57 @@ id/标题的转义与菜单、浮层互斥、Tab 限域、窄视口右下角定�
 **⑤ `···` 菜单右对齐到按钮**。原先 `r.left-40` 让 190px 宽的菜单跨出
 264px 侧栏、压到中栏上；改成 `r.right-190` 后实测 `left=53 / right=243`，
 完全落在侧栏内，仍由 `placePop` 做视口兜底。
+
+## 收官轮 · 真正接入真实系统（不是只改设计稿）
+
+**先厘清真实下发链**：`tuan_cli/web/frontend.py` 把
+`_frontend_preview.PREVIEW_FRONTEND_HTML` 作为 `DESKTOP_FRONTEND_HTML`，
+经 `_inject_panel(CUA_PANEL_HTML)` 注入后台 CUA 面板后导出
+`FRONTEND_HTML`；`server.py` 的 `WebServer._page_html` 取它，`GET /`
+由 `_serve_page()` 下发并附 `Set-Cookie: tuan_api=...; HttpOnly; SameSite=Lax`。
+因此前面各轮改的 `_frontend_preview.py` 本就在这条链上；本轮把
+**真实 `WebServer` 起起来**（`WebServer(None, repo, host=127.0.0.1, port=8099)`）
+逐项验证并修掉真值呈现的偏差，不再只靠 mock。
+
+### 真实系统暴露并修掉的四处
+
+1. **版本号短暂显示旧值**：`/api/meta` 是探测时最先拿到的真值，但徽标原先
+   只在 `/api/info` 的批量 `Promise.all` 完成后由 `applyInfo` 更新。后端启动
+   预热期间实测 3s 仍是静态 `v0.5.5`。现在抽 `setVersion()`，拿到 meta
+   立即写 `v0.5.6`，`applyInfo` 保持幂等。实测启动 0.5s 即为 `v0.5.6`。
+2. **非 git 工作区把 git 用法文本铺满改动看板**：真实 `/api/diff` 在
+   非仓库下返回 `warning: Not a git repository` + `usage: git diff ...`，
+   `parseDiff` 把前 300 字当 stat 展示、空态再重复一次。现在分类成
+   「工作区不是 git 仓库」/「git diff 未产出差异（后端返回提示文本）」，
+   不铺原文、不重复。
+3. **基准存档铺半截 JSON**：真实 `/api/security` 的 `benchmark` 是嵌套
+   大对象，原先把 `JSON.stringify(v).slice(0,60)` 直接显示。新增
+   `benchLine()` 只取 `total / passed / failed / seconds / seed` 可复核计数，
+   实测显示 `total 10000 · seconds 416.76 · seed 20260906`；
+   `generated_at` 的长 ISO 串只取日期 `2026-12-24`，不再撑宽右栏。
+4. **偶发 `/favicon.ico` 404 与暗色手机状态栏**：head 加
+   `<link rel="icon" href="data:,">`（零外链）抑制 404；补
+   `<meta name="theme-color">` 并由 `setScheme` 在明暗间同步
+   `#F4F0E4` / `#141610`。实测暗色切换后 meta 跟到 `#141610`，
+   console 零 404、JS 错误 0。
+
+### 守护测试（随仓库交付）
+
+`tests/test_web_workbench_real_integration.py`，10 项纯静态契约核对：
+默认下发页 = 注入 CUA 面板后的桌面页；前端消费的 `/api/*` 端点必须落在
+`server.py` 冻结面（未注册的预览扩展面必须匹配 `PREVIEW_EXT` 且带
+「未注册进」标注）；会话三能力与四看板端点真值；`q.put`/`_sse` 的
+SSE 事件集合全部被前端 `case` 覆盖；版本号源 `tuan_cli/version.py`
+不带 v 前缀且前端有去重；diff 分类与基准摘要在位；无演示 toast、
+无 mock/dsh 对齐残留。
+
+### 真实系统端到端验证
+
+`verify_real_integration.py` 在真服务（非 mock）上跑：
+HttpOnly cookie（JS 读不到但 LIVE 连上）、CUA 面板注入、4 看板实时真值、
+`/api/chat` 真实建会话 → `···` 菜单 → 真 `POST /api/sessions/fork`
+（后端出现 `forked_from` 与「· 分支」）、归档只改本地且后端会话仍在、
+恢复、二次确认后真 `DELETE /api/sessions`、真实 SSE `error`/`done`
+被消费、停止态计算值 `rgb(247,230,228)`、暗色 `theme-color`。
+五套历史回归（scope / polish / powers / revert / live_panels）与
+`node --check` 全通过，设计令牌、中国红、自有形态不变。
