@@ -34,6 +34,7 @@ _statusline_padding: Optional[int] = None
 _statusline_refresh: Optional[int] = None
 _animation: Optional[str] = None
 _activity_icons: Optional[str] = None
+_motion_preset: Optional[str] = None
 _listeners: list[Any] = []
 
 # Claude Code TUI 融入: 动画/无障碍档位。CC 为屏幕阅读器/tmux -CC/Windows SSH
@@ -50,6 +51,16 @@ _ANIMATION_ENV = "TUAN_TUI_ANIMATION"
 #   off     = 不显示图标 (窄屏/纯文本)
 ICON_MODES: tuple = ("dynamic", "static", "off")
 _ICON_ENV = "TUAN_TUI_ICONS"
+
+# 可见动画预设 (借鉴 DSH / Claude Code / Codex / OpenCode / Hermes):
+#   dsh      = 默认, DSH StateDot 8 格追逐的 Braille 等价 (约 1s 一圈)
+#   claude   = 6 字符正反镜像呼吸 + 3 字亮带 + 已用时间
+#   codex    = cosine 波 shimmer 扫过状态文字
+#   hermes   = Braille 忙碌动画, 思考/工具不同帧集 + 已用时间
+#   opencode = block pulsing bar
+#   minimal  = 极简单点微动 (此前的低动画档)
+MOTION_PRESETS: tuple = ("dsh", "claude", "codex", "hermes", "opencode", "minimal")
+_MOTION_ENV = "TUAN_TUI_MOTION"
 
 
 def _read_ui_section() -> dict[str, Any]:
@@ -318,6 +329,48 @@ def cycle_activity_icons() -> str:
     """三态循环 dynamic → static → off → dynamic (供键位与 /icons 复用)。"""
     cur = activity_icons()
     return set_activity_icons(ICON_MODES[(ICON_MODES.index(cur) + 1) % len(ICON_MODES)])
+
+
+def motion_preset() -> str:
+    """当前可见动画预设名, 非法值回退 dsh。
+
+    优先级: ``TUAN_TUI_MOTION`` > ``config.yaml`` 的 ``ui.motion_preset`` >
+    默认 dsh。与 activity_icons 同为锁外读配置 (避免 _lock 重入)。
+    """
+    global _motion_preset
+    with _lock:
+        if _motion_preset is not None:
+            return _motion_preset
+    env = (os.environ.get(_MOTION_ENV) or "").strip().lower()
+    cand = env or _ui_get("motion_preset", "dsh")
+    try:
+        value = str(cand).strip().lower()
+    except Exception:  # noqa: BLE001
+        value = "dsh"
+    norm = value if value in MOTION_PRESETS else "dsh"
+    with _lock:
+        if _motion_preset is None:
+            _motion_preset = norm
+        return _motion_preset
+
+
+def set_motion_preset(name: str, *, persist: bool = False) -> str:
+    """切换可见动画预设, 返回生效值; 可选写入 config.yaml。"""
+    global _motion_preset
+    value = str(name or "").strip().lower()
+    if value not in MOTION_PRESETS:
+        value = "dsh"
+    with _lock:
+        _motion_preset = value
+    if persist:
+        _write_ui_section({"motion_preset": value})
+    return value
+
+
+def cycle_motion_preset() -> str:
+    """按预设表循环 (供 /icons motion 复用)。"""
+    cur = motion_preset()
+    return set_motion_preset(MOTION_PRESETS[(MOTION_PRESETS.index(cur) + 1) % len(MOTION_PRESETS)])
 
 
 def add_listener(fn: Callable[[bool], None]) -> None:

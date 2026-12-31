@@ -18,14 +18,17 @@
 的 ``<desc>`` 与 ``ATTRIBUTION.md``)。
 四种类别彼此独立: 不同图案、不同标签、不同语义色、不同 SVG。
 
-**极简微动**: TUI 里布局恒定, 不旋转、不流动、不加活动条。字形只是
-**一个单点在相邻两格之间极缓来回** (2 相位, 1.44s 挪一格, 2.88s 一个来回),
-同时颜色亮度在 ±3% 内起伏 (4 级三角波) —— 轻微地会动, 但不表演。
-``ICON_SPECS[kind].frames`` 仍保留完整 8 帧供设计源/GIF 相位复现与诊断,
-``icon_fragment`` 只取 ``MICRO_FRAMES`` 的 2 个近邻帧。
+**可见动画预设**: TUI 里布局恒定, 但字形按 ``icons/motion.py`` 的预设
+帧序列**明显地动** —— 默认 ``dsh`` (DSH StateDot 8 格追逐的 Braille 等价,
+约 1s 一圈), 另可切 ``claude`` (6 字符正反镜像呼吸 + 文字亮带)、
+``codex`` (cosine shimmer)、``hermes`` (思考/工具不同 Braille 集 + 已用时间)、
+``opencode`` (block pulsing bar)、``minimal`` (此前的单点微动)。
+颜色亮度仍在 ±3% 内起伏 (4 级三角波), 不抢眼但看得出在动。
+``ICON_SPECS[kind].frames`` 保留完整 8 帧供设计源/GIF 相位复现与诊断。
 
-宽度安全: 帧全部取自 U+2800 Braille 块 (East Asian Width = N, 恒占 1 列),
-不用 emoji / 几何图形 (ambiguous 宽度在中文 locale 会占 2 列导致布局错位)。
+宽度安全: 默认帧取自 U+2800 Braille 块 (East Asian Width = N, 恒占 1 列);
+``claude`` 预设原文字符是 ambiguous 宽度, 中文/日文/韩文 locale 自动走
+``CC_NARROW`` 等价 Braille 集, 不会撑歪底栏。
 """
 from __future__ import annotations
 
@@ -40,6 +43,8 @@ __all__ = [
     "breath_step", "BREATH_STEPS", "BREATH_FRAMES_PER_STEP",
     "micro_step", "micro_glyph", "MICRO_FRAMES", "MICRO_STEPS",
     "MICRO_FRAMES_PER_STEP",
+    "motion_preset", "motion_glyph", "motion_step", "motion_frames",
+    "MOTION_PRESET_NAMES", "DEFAULT_MOTION_PRESET",
 ]
 
 ICON_KINDS: Tuple[str, ...] = ("output", "thinking", "tool", "search")
@@ -105,6 +110,46 @@ ICON_SPECS: Dict[str, IconSpec] = {
 # 档位: dynamic=按心跳帧动 / static=首帧静态 / off=完全不显示
 ICON_MODES: Tuple[str, ...] = ("dynamic", "static", "off")
 
+# ---- 可见动画预设 (单一来源: icons/motion.py) ----
+from . import motion as _motion  # noqa: E402  (置于常量区下方便于集中查阅)
+
+MOTION_PRESET_NAMES: Tuple[str, ...] = _motion.PRESET_NAMES
+DEFAULT_MOTION_PRESET: str = _motion.DEFAULT_PRESET
+
+
+def motion_preset(name: Optional[str] = None) -> str:
+    """当前动画预设名 (未指定时读 ui.motion_preset / 环境变量)。"""
+    if name:
+        return _motion.get_preset(name).name
+    try:
+        from ..ui import prefs as _p
+        return _motion.get_preset(_p.motion_preset()).name
+    except Exception:  # noqa: BLE001 - 偏好不可用时用默认档
+        return DEFAULT_MOTION_PRESET
+
+
+def motion_frames(kind: str, name: Optional[str] = None,
+                  *, narrow: bool = False) -> Tuple[str, ...]:
+    return _motion.frames_for(kind, name, narrow=narrow)
+
+
+def motion_step(frame: int, name: Optional[str] = None,
+                profile: str = "full", mode: str = "dynamic") -> int:
+    """心跳帧 → 预设帧序号; static / off / profile=off 恒定首帧。"""
+    if mode == "static" or mode == "off" or profile == "off":
+        return 0
+    return _motion.step_at(frame, name,
+                           heartbeat_ms=360 if profile == "reduced" else 90,
+                           profile=profile)
+
+
+def motion_glyph(kind: str, frame: int = 0, *, name: Optional[str] = None,
+                 narrow: bool = False, profile: str = "full",
+                 mode: str = "dynamic") -> str:
+    """取某类别在当前预设/心跳下的**可见**动画字符。"""
+    seq = motion_frames(kind, name, narrow=narrow)
+    return seq[motion_step(frame, name, profile, mode) % len(seq)]
+
 
 def glyph(kind: str, frame: int = 0) -> str:
     """取某类别某一帧的单字符图标; 未知类别回退 output 首帧 (fail-safe)。"""
@@ -130,7 +175,8 @@ def icon_frame(frame: int, profile: str = "full",
 
 
 def icon_fragment(kind: str, frame: int = 0, *, with_label: bool = False,
-                  profile: str = "full", mode: str = "dynamic") -> List[Tuple[str, str]]:
+                  profile: str = "full", mode: str = "dynamic",
+                  preset: Optional[str] = None) -> List[Tuple[str, str]]:
     """返回可直接送进 prompt_toolkit ``FormattedTextControl`` 的 fragment 对。
 
     未知类别 → output; ``mode=off`` → 空列表 (绝不抛给渲染帧)。
@@ -138,8 +184,8 @@ def icon_fragment(kind: str, frame: int = 0, *, with_label: bool = False,
     if mode == "off":
         return []
     spec = ICON_SPECS.get(kind) or ICON_SPECS["output"]
-    # 轻微会动: 单点在相邻两格间极缓来回; 同时亮度级微呼吸
-    ch = micro_glyph(kind, micro_step(frame, profile, mode))
+    # 可见动画: 按预设帧序列推进; 亮度级微呼吸仍作为次级变化
+    ch = motion_glyph(kind, frame, name=preset, profile=profile, mode=mode)
     step = breath_step(frame, profile, mode)
     out: List[Tuple[str, str]] = [(f"{spec.style}{step}", ch + " ")]
     if with_label:
@@ -155,7 +201,7 @@ def breath_step(frame: int, profile: str = "full",
     - ``reduced`` 心跳已降频 4 倍, 每 2 帧换一级, 保持 2.88s 轮次;
     - 其余每 8 帧换一级, 4 级三角波走完约 2.88s。
 
-    返回的是**亮度级**, 不是字形帧: TUI 上屏永远同一个字符。
+    返回的是**亮度级**, 不是字形帧 (字形由 motion_step 独立推进)。
     """
     if mode == "static" or mode == "off" or profile == "off":
         return 0
@@ -214,15 +260,17 @@ def svg_path(kind: str) -> str:
     return str(Path(__file__).parent / "svg" / spec.svg)
 
 
-def describe_icons(mode: str = "dynamic") -> List[str]:
+def describe_icons(mode: str = "dynamic",
+                   preset: Optional[str] = None) -> List[str]:
     """终端里可查询/可显示的四类图标清单 (供 ``/icons`` 与诊断)。
 
-    每行带一个真实可在终端显示的字符 (静态首帧), 证明不是"豆腐块"。
+    每行带一个真实可在终端显示的字符 (当前预设首帧), 证明不是"豆腐块"。
     """
+    name = motion_preset(preset)
     out: List[str] = []
     for kind in ICON_KINDS:
         spec = ICON_SPECS[kind]
-        shown = "隐藏" if mode == "off" else micro_glyph(kind, 0)
-        phase = "微动" if mode == "dynamic" else "静态"
+        shown = "隐藏" if mode == "off" else motion_glyph(kind, 0, name=name)
+        phase = _motion.get_preset(name).name if mode == "dynamic" else "静态"
         out.append(f"{shown}  {kind:9s} {spec.label:4s} {phase}  svg/{spec.svg}")
     return out

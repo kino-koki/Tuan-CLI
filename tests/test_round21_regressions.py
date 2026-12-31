@@ -65,31 +65,35 @@ class TestSingleDotMicroMotion:
         assert [micro_step(f, "reduced") for f in range(8)] == [0] * 4 + [1] * 4
         assert 8 * 0.36 == 2.88
 
-    def test_micro_is_slower_than_brightness(self):
-        """每 8 心跳变亮度、每 16 心跳才动一次点, 一轮最多 4 个组合。"""
+    def test_visible_preset_moves_more_than_brightness(self):
+        """可见动画: 字形推进比 4 级亮度更频繁, 组合画面明显更多。"""
         from tuan_cli.tui.icons.terminal import (
-            ICON_KINDS, breath_step, icon_fragment, micro_step)
-        assert all(micro_step(f) == f // 16 % 2 and breath_step(f) == f // 8 % 4
-                   for f in range(64))
+            ICON_KINDS, breath_step, icon_fragment, motion_step)
+        assert all(breath_step(f) == f // 8 % 4 for f in range(64))
         for k in ICON_KINDS:
+            assert motion_step(20) > 4
             states = {(icon_fragment(k, f)[0][1], icon_fragment(k, f)[0][0])
                       for f in range(64)}
-            assert len(states) == 4, k
+            assert len(states) >= 8, k
 
-    def test_status_shows_micro_baseline(self):
-        from tuan_cli.tui.icons.terminal import ICON_KINDS, describe_icons, micro_glyph
+    def test_status_shows_preset_name(self):
+        from tuan_cli.tui.icons.terminal import ICON_KINDS, describe_icons, motion_glyph
+        from tuan_cli.ui import prefs
+        name = prefs.motion_preset()
         lines = describe_icons("dynamic")
         for k, line in zip(ICON_KINDS, lines):
-            assert line.startswith(micro_glyph(k, 0)) and "微动" in line
+            assert line.startswith(motion_glyph(k, 0)) and name in line
 
 
 class TestRendererMovesGently:
-    def test_glyph_uses_micro_not_design_frames(self):
+    def test_glyph_uses_visible_preset_frames(self):
         from tuan_cli.tui.icons.live import _glyph, detect_capabilities
-        from tuan_cli.tui.icons.terminal import ICON_KINDS, MICRO_FRAMES
+        from tuan_cli.tui.icons.terminal import ICON_KINDS, motion_frames
+        from tuan_cli.ui import prefs
         cap = detect_capabilities(env={"TUAN_ICON_COLOR": "truecolor"}, is_tty=True)
+        name = prefs.motion_preset()
         for k in ICON_KINDS:
-            assert {_glyph(k, f, cap) for f in range(64)} == set(MICRO_FRAMES[k])
+            assert {_glyph(k, f, cap) for f in range(64)} == set(motion_frames(k, name))
 
     def test_ascii_micro_is_two_phase_and_pure_ascii(self):
         from tuan_cli.tui.icons.live import ASCII_MICRO
@@ -97,82 +101,91 @@ class TestRendererMovesGently:
         for seq in ASCII_MICRO.values():
             assert len(seq) == 2 and all(ord(c) < 128 for c in seq)
 
-    def test_few_distinct_frames_and_no_bar(self):
+    def test_many_distinct_frames_and_no_bar(self):
         from tuan_cli.tui.icons.live import detect_capabilities, render_frame
         cap = detect_capabilities(env={"TUAN_ICON_COLOR": "truecolor"}, is_tty=True)
         frames = {render_frame(f, cap, first=(f == 0)) for f in range(64)}
-        assert len(frames) <= 5
+        assert len(frames) >= 12
         assert all("###" not in s and "#---" not in s for s in frames)
         assert all(s.count("\x1b[2K") == 4 for s in frames)
 
-    def test_loop_skips_identical_frames(self):
+    def test_loop_writes_every_visible_frame(self):
         from tuan_cli.tui.icons.live import AnimationLoop, detect_capabilities
         cap = detect_capabilities(env={"TUAN_ICON_COLOR": "truecolor"}, is_tty=True)
         out = io.StringIO()
-        loop = AnimationLoop(cap, out=out, clock=lambda: 0.0, sleep=lambda _d: None)
+        t = [0.0]
+        def clock():
+            t[0] += 0.09
+            return t[0]
+        loop = AnimationLoop(cap, out=out, clock=clock, sleep=lambda _d: None)
         assert loop.run(max_frames=6) == 6
         s = out.getvalue()
-        assert s.count("\x1b[4A") <= 2
+        assert s.count("\x1b[4A") >= 4   # 可见动画几乎每帧都变
         assert s.endswith("\x1b[0m\x1b[?25h\n")
 
-    def test_16_color_still_has_gentle_motion(self):
-        """16 色档颜色静止, 但字形仍轻微会动。"""
+    def test_16_color_still_has_visible_motion(self):
+        """16 色档颜色静止, 但预设字形仍明显在动。"""
         from tuan_cli.tui.icons.live import _BASIC, colorize, detect_capabilities
         assert set(_BASIC.values()) == {37}
         cap = detect_capabilities(env={"TUAN_ICON_COLOR": "16"}, is_tty=True)
         assert len({colorize("X", "output", cap, s) for s in range(4)}) == 1
         frames = {__import__("tuan_cli.tui.icons.live", fromlist=["x"]).render_frame(
             f, cap, first=(f == 0)) for f in range(64)}
-        assert len(frames) == 3     # 2 个字形相位 + 首帧光标隐藏
+        assert len(frames) >= 8
 
 
 class TestSvgTinySway:
-    def test_two_animations_opacity_and_subpixel_sway(self):
+    def test_visible_dsh_arc_and_cc_breath(self):
         for kind in ("output", "thinking", "tool", "search"):
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             anims = [e for e in r.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) == 2, kind
+            assert len(anims) == 7, kind
             by = {a.get("attributeName"): a for a in anims}
             assert by["opacity"].get("values") == BUILDER.BREATH_VALUES
-            assert by["transform"].get("values") == BUILDER.SWAY_VALUES == "0 0;0.35 0;0 0"
-            assert by["transform"].get("type") == "translate"
-            assert all(a.get("dur") == "2.88s" for a in anims)
+            assert by["stroke-dasharray"].get("values") == BUILDER.DSH_DASH_VALUES
+            assert {a.get("dur") for a in anims} == {"2.88s", "1.5s", "1.44s"}
 
-    def test_shift_is_smaller_than_stroke_width(self):
-        # viewBox 24, 线宽 2; 0.35 位移 ≈ 1.5% 图标尺寸
-        assert 0.35 / 24 < 0.02 and 0.35 < 2
-        assert BUILDER.MICRO_SHIFT == "0.35"
+    def test_arc_is_clearly_visible(self):
+        # 圆弧 r=11、dash 12→24 / 周长 ≈ 69: 每帧转动 30°, 明显可见
+        assert BUILDER.DSH_ARC_DUR == "1.5s"
+        assert 12 / (2 * 3.14159 * 11) > 0.15
+        assert BUILDER.CC_BREATH_DUR == "1.44s"
 
-    def test_no_complex_motion_came_back(self):
+    def test_no_old_complex_motion_came_back(self):
         for kind in BUILDER.FEATHER:
             assert BUILDER.build(kind) == (SVG / f"{kind}.svg").read_text(encoding="utf-8")
             r = ET.parse(SVG / f"{kind}.svg").getroot()
-            assert not any(e.get("stroke-dasharray") or e.get("stroke-dashoffset")
-                           for e in r.iter())
+            # 旧的流动描边 (dashoffset 0;-) / 离散点阵 / 扫描线不回归
+            assert not any((e.get("values") or "").startswith("0;-")
+                           and e.get("dur") != "1.5s"
+                           for e in r.iter() if e.get("attributeName") == "stroke-dashoffset")
             assert not any(a.get("calcMode") == "discrete"
                            for a in r.iter() if a.tag.endswith("}animate"))
-            assert (SVG / f"{kind}.svg").stat().st_size < 1700
+            assert (SVG / f"{kind}.svg").stat().st_size < 3500
 
 
 class TestGifGentleLoop:
-    def test_eight_frames_close_at_2_88s(self):
-        assert GIFMAKER.BREATH_SEQ == (0, 1, 2, 3, 3, 2, 1, 0)
-        assert len(GIFMAKER.MICRO_SHIFT_SEQ) == 8
-        assert GIFMAKER.MICRO_SHIFT_SEQ[0] == 0.0
-        assert GIFMAKER.MICRO_SHIFT_SEQ[4] == 0.35
-        assert 8 * 360 == 2880
+    def test_twelve_frames_close_at_1_2s(self):
+        assert GIFMAKER.VISIBLE_FRAMES == 12
+        assert 12 * 100 == 1200
+        a = GIFMAKER.visible_frame_svg("output", 0, "dsh")
+        b = GIFMAKER.visible_frame_svg("output", 12, "dsh")
+        assert a == b  # 一圈精确闭合
 
-    def test_shift_is_gradual_no_single_jump(self):
-        seq = GIFMAKER.MICRO_SHIFT_SEQ
-        diffs = [abs(seq[(i + 1) % 8] - seq[i]) for i in range(8)]
-        assert max(diffs) <= 0.1, diffs            # 每帧只挪 ~0.09 单位
-        assert max(diffs) / min(diffs) < 1.5, diffs  # 均匀, 不突然动一下
+    def test_arc_angle_is_uniform(self):
+        import re
+        angles = []
+        for i in range(12):
+            svg = GIFMAKER.visible_frame_svg("output", i, "dsh")
+            angles.append(float(re.search(r"rotate\(([\d.]+) 12 12\)", svg).group(1)))
+        diffs = [(angles[(i + 1) % 12] - angles[i]) % 360 for i in range(12)]
+        assert all(abs(d - 30) < 0.2 for d in diffs), diffs  # 每帧 30° 匀速
 
-    def test_adjacent_pixel_differences_are_uniformly_tiny(self):
+    def test_adjacent_pixel_differences_are_visible(self):
         from PIL import Image
-        im = Image.open("/data/workspace/tuan-icons-micro.gif")
-        assert im.n_frames == 8 and im.info["duration"] == 360
+        im = Image.open("/data/workspace/tuan-icons-motion.gif")
+        assert im.n_frames == 12 and im.info["duration"] == 100
         prev, diffs = None, []
         for i in range(im.n_frames):
             im.seek(i)
@@ -181,8 +194,8 @@ class TestGifGentleLoop:
                 diffs.append(sum(abs(a - b) for a, b in zip(cur.tobytes(), prev.tobytes()))
                              / len(cur.tobytes()))
             prev = cur
-        assert len(diffs) == 7 and all(0.5 < d < 2 for d in diffs), diffs
-        assert max(diffs) / min(diffs) < 2, diffs
+        assert len(diffs) == 11 and all(2 < d < 10 for d in diffs), diffs
+        assert max(diffs) / min(diffs) < 3, diffs
 
     def test_minimal_frame_svg_geometry_identical(self):
         for kind in GIFMAKER.KINDS:
@@ -207,4 +220,4 @@ class TestNoRegressions:
 
     def test_audit_title_uses_micro_baseline(self):
         src = (ROOT / "tuan_cli/tui/state.py").read_text(encoding="utf-8")
-        assert "micro_glyph(\"thinking\", 0)" in src
+        assert "motion_glyph" in src and "motion_preset()" in src

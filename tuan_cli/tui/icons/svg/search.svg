@@ -1,14 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#B6D4BD" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="search · 联网搜索">
   <title>TUAN search · 线条动态 (base: Feather / MIT)</title>
-  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL micro-motion: an opacity triangle wave (0.97/0.99/1/0.99) plus a 0.35-unit translate sway (2.88s), both on the whole group; geometry shifts less than one stroke width. Single muted TUI stroke color, fill=none. Terminal counterpart: search Braille frames in icons/terminal.py.</desc>
+  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL visible motion: a DSH StateDot-style rotating arc (1.5s, 12/24/12 dash over a 25% ring, offset zero at both ends) plus a Claude Code-style 1.44s breathing scale and 4-level opacity wave. Single muted TUI stroke color, fill=none. Terminal counterpart: search Braille frames in icons/terminal.py.</desc>
   <g opacity="0.97">
     <animate attributeName="opacity" values="0.97;0.99;1;0.99;0.97"
              dur="2.88s" repeatCount="indefinite"/>
-    <animateTransform attributeName="transform" type="translate"
-                      values="0 0;0.35 0;0 0" dur="2.88s"
-                      calcMode="spline"
-                      keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
-                      repeatCount="indefinite"/>
-    <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+    <!-- DSH StateDot(ongoing): 25% 完整圆环 + 旋转圆弧 -->
+    <circle cx="12" cy="12" r="11" stroke-width="1" opacity="0.25"/>
+    <g>
+      <animateTransform attributeName="transform" type="rotate"
+                        values="0 12 12;360 12 12" dur="1.5s"
+                        repeatCount="indefinite"/>
+      <circle cx="12" cy="12" r="11" stroke-width="2"
+              stroke-dasharray="12 60" stroke-dashoffset="0">
+        <animate attributeName="stroke-dasharray"
+                 values="12 60;24 48;12 60" dur="1.5s"
+                 calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
+                 repeatCount="indefinite"/>
+        <animate attributeName="stroke-dashoffset"
+                 values="0;-6;0" dur="1.5s"
+                 calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
+                 repeatCount="indefinite"/>
+      </circle>
+    </g>
+    <!-- Claude Code SpinnerGlyph 呼吸: 1.44s 正反镜像等价 -->
+    <g>
+      <animateTransform attributeName="transform" type="translate"
+                        values="12 12" dur="1.44s"
+                        repeatCount="indefinite"/>
+      <animateTransform attributeName="transform" type="scale"
+                        additive="sum" values="1 1;1.06 1.06;1 1"
+                        dur="1.44s" calcMode="spline"
+                        keySplines="0.45 0 0.55 1;0.45 0 0.55 1" repeatCount="indefinite"/>
+      <animateTransform attributeName="transform" type="translate"
+                        additive="sum" values="-12 -12"
+                        dur="1.44s" repeatCount="indefinite"/>
+      <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+    </g>
   </g>
 </svg>

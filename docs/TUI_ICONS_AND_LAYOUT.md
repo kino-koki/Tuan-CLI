@@ -94,6 +94,16 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 `scripts/icons-animated-gif.py` 生成（与 SMIL 同源相位）。详见
 `docs/TUI_ICONS_LINE.md`。
 
+## 5.7 可见动画预设（DSH / Claude Code / Codex / OpenCode / Hermes）
+
+用户纠偏：微呼吸 / 单点微动「几乎看不出来」，要的是 DSH 那样明显在动的
+动画，并参照 Claude Code 与其他优秀开源 Agent TUI。新增
+`icons/motion.py` 六套可切换预设（默认 `dsh`），`/icons motion <名称>`
+切换、`TUAN_TUI_MOTION` 覆盖、`ui.motion_preset` 落盘。TUI 上屏字形、
+独立三端渲染器（含 shimmer 亮带与 `⏱` 已用时间）、SVG 设计源（DSH 1.5s
+旋转圆弧 + Claude Code 1.44s 呼吸）、GIF 演示（12 帧 × 100ms）同源。
+完整规格、来源与不做什么见 `docs/TUI_MOTION_PRESETS.md`。
+
 ## 5.6 轻微会动（放开一格，仍不表演）
 
 只有亮度起伏太静，按用户要求加回**单点微动**：终端上屏字形只在 2 个

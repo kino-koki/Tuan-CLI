@@ -45,19 +45,19 @@ class TestPureColorSvg:
         assert L.PALETTE["tool"] == (0xD9, 0xC8, 0xA1)      # 米沙 ← warning
         assert L.PALETTE["search"] == (0xB6, 0xD4, 0xBD)    # 灰绿 ← success
 
-    def test_each_svg_is_minimally_animated(self):
-        # 轻微会动: 每张 1 个 opacity 微呼吸 + 1 个 0.35 单位位移, 几何不重组
+    def test_each_svg_is_visibly_animated(self):
+        # 可见动效: DSH 旋转圆弧 + Claude Code 呼吸 scale + 亮度三角波
         for kind in T.ICON_KINDS:
             root = ET.parse(T.svg_path(kind)).getroot()
             anims = [e for e in root.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) == 2, f"{kind} 不是极简微动"
-            by = {a.get("attributeName"): a for a in anims}
-            assert set(by) == {"opacity", "transform"}
+            assert len(anims) == 7, f"{kind} 不是可见动效"
             assert all("indefinite" in (a.get("repeatCount") or "") for a in anims)
-            v = (by["opacity"].get("values") or "").split(";")
-            assert len(v) == 5 and v[0] == v[-1] and v[2] == "1", kind
-            assert by["transform"].get("values") == "0 0;0.35 0;0 0"
+            attrs = [a.get("attributeName") for a in anims]
+            assert attrs.count("opacity") == 1
+            assert "stroke-dasharray" in attrs and "stroke-dashoffset" in attrs
+            types = [a.get("type") for a in anims if a.tag.endswith("}animateTransform")]
+            assert "rotate" in types and "scale" in types
 
     def test_svgs_are_stroke_based_line_icons(self):
         for kind in T.ICON_KINDS:
@@ -177,7 +177,13 @@ class TestLoop:
     def _run(self, **kw):
         out = io.StringIO()
         cap = L.Capability("truecolor", "braille", False, True)
-        clock = kw.pop("clock", time.monotonic)
+        # 可控阶梯时钟: 真实 monotonic 在不 sleep 的测试里几乎不前进,
+        # 会让所有帧号都算成 0, 测不出可见动画的逐帧推进。
+        def default_clock():
+            default_clock.t += 0.09
+            return default_clock.t
+        default_clock.t = 0.0
+        clock = kw.pop("clock", default_clock)
         loop = L.AnimationLoop(cap, out=out, clock=clock,
                                sleep=lambda _d: None, **kw)
         n = loop.run(max_frames=6)
@@ -186,9 +192,9 @@ class TestLoop:
     def test_six_frames_no_stacking(self):
         n, s = self._run()
         assert n == 6
-        # 极简: 心跳照走, 但亮度级不变就不重绘; 6 帧最多 2 次上移
-        assert 1 <= s.count("\x1b[4A") <= 2
-        assert s.count(L.CLEAR_LINE) == 8         # 只有 2 次重绘 × 4 行
+        # 可见动画: 每帧都在动, 6 帧最多 6 次重绘 (跳过完全相同帧)
+        assert 4 <= s.count("\x1b[4A") <= 5
+        assert s.count(L.CLEAR_LINE) == 4 * (s.count("\x1b[4A") + 1)
         assert s.count(L.CURSOR_HIDE) == 1
         assert s.endswith(L.RESET + L.CURSOR_SHOW + "\n")
 
@@ -202,8 +208,8 @@ class TestLoop:
 
         n, s = self._run(clock=clock, interval=0.09)
         assert n == 6
-        # 阶梯时钟下仍是单一时钟推导帧号, 且只重绘变化过的亮度级
-        assert 1 <= s.count("\x1b[4A") <= 2
+        # 阶梯时钟下仍是单一时钟推导帧号 (可见动画几乎每帧都不同)
+        assert s.count("\x1b[4A") >= 4
 
     def test_keyboard_interrupt_restores_cursor(self):
         out = io.StringIO()
@@ -212,8 +218,8 @@ class TestLoop:
                                sleep=lambda _d: None)
         original = loop.write_frame
 
-        def boom(frame):
-            original(frame)
+        def boom(frame, elapsed=0.0):
+            original(frame, elapsed)
             if frame > 0:
                 raise KeyboardInterrupt
         loop.write_frame = boom
@@ -249,8 +255,8 @@ class TestEntryPoints:
              "--frames", "3", "--ascii", "--color", "16"],
             cwd=str(ROOT), capture_output=True, text=True, timeout=30)
         assert p.returncode == 0
-        # 16 色档无亮度级 → 完全静止, 最多一次上移
-        assert p.stdout.count("\x1b[4A") <= 1
+        # 16 色档无亮度级, 但预设字形仍在明显推进 (3 帧 = 2 次上移)
+        assert p.stdout.count("\x1b[4A") == 2
         assert "\x1b[?25h" in p.stdout
         assert not any(0x2800 <= ord(c) <= 0x28FF for c in p.stdout)
 

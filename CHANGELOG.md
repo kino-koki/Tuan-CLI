@@ -546,6 +546,46 @@ Feather 几何逐字保留、MIT 署名、Web UI 隔离、Hermes 键鼠与前 20
 位移与无复杂动效回归、GIF 8 帧闭合与相邻帧差异均匀、审计标题同源。
 round14–20 契约断言同步；ATTRIBUTION / 三份设计文档 / README 改写。
 
+### 新增 · 可见动画预设（DSH / Claude Code / Codex / OpenCode / Hermes）
+
+用户纠偏：前几轮「微呼吸 / 单点微动」**几乎看不出来**，要的是 DSH 那样
+明显在动的动画，并参照 Claude Code 与其他优秀开源 Agent TUI。新增
+`tuan_cli/tui/icons/motion.py` 作为预设单一来源，六套可切换、**默认 `dsh`**：
+
+| 预设 | 帧 | 附加 | 借鉴 |
+|---|---|---|---|
+| `dsh` | 8 相位 Braille 3 点弧（120ms/格，≈960ms 一圈） | 四类起始相位互异 | DSH `StateDot` 8 格追逐 `1/.6/.35/.15`、`(i-8)*125ms` |
+| `claude` | 10 帧 `· ✢ ✳ ✶ ✻ ✽` 正反镜像（120ms/帧） | 3 字亮带 shimmer + `⏱` | Claude Code `SpinnerGlyph` / `GlimmerMessage` / 50ms 主时钟 |
+| `codex` | `•`/`◦`（100ms） | cosine 波文字 shimmer | Codex CLI TrueColor 逐字符向背景混合，基本终端 bullet 降级 |
+| `hermes` | 10 帧 Braille（100ms） | 思考/工具不同帧集 + `⏱` | Hermes Agent 状态栏符号表 |
+| `opencode` | 14 帧 block pulsing bar（100ms） | 四类相位偏移 | OpenCode `mini.work_spinner` block 系 |
+| `minimal` | 2 相位单点微动（1440ms） | — | 保留前几轮低动画口径 |
+
+**落地层**：`prefs.motion_preset()`（`TUAN_TUI_MOTION` > `ui.motion_preset` >
+默认 `dsh`，非法值 fail-safe）；`terminal.py::motion_glyph/motion_step` 让
+`icon_fragment` 按预设帧序列推进，`render.py::_icon_frag` 传 `preset`；
+`state.py::end_stream` 思考审计标题改用同一基线；`live.py` 三端渲染器加
+`--preset`/`--caps`、3 字亮带 shimmer（同色向白提亮，不引入新色）与
+`⏱ Ns` 已用时间；`/icons motion [名称|cycle|status]` 切换并落盘。
+`step_at()` 用累积真实毫秒而非整除心跳，120ms 预设在 90ms 心跳下仍
+保持官方 1s 节奏；`reduced` 传 360ms 心跳保持同样真实时间。
+
+**SVG/GIF**：四张 SVG 改为 DSH 新版 `StateDot` 1.5s 旋转圆弧
+（25% 完整圆环 + `12 60;24 48;12 60` dash、`0;-6;0` 偏移首尾为零）
++ Claude Code 1.44s scale 呼吸 + 2.88s 亮度波，共 7 个 SMIL；
+GIF 改 12 帧 × 100ms = 1.2s 闭合、圆弧每帧 30°、统一调色板消除局部色表
+漂移，相邻帧平均像素差 2.4–6.8/255（微动版仅 1.2–1.7/255）。
+
+**宽度安全**：`claude` 原文 6 字符是 ambiguous 宽度，中文/日文/韩文 locale
+自动走 `CC_NARROW`（`.` + Braille）；ASCII 降级表按预设同相位提供。
+旧流动描边 / 离散点阵引脚 / 大幅摆动 / 扫描线 / 活动条 / 2×2 总览 GIF
+保持下线；`palette.py` 单一色源、Feather 几何逐字保留、MIT 署名、
+Web UI 隔离、`_moon_frame` 唯一时钟、Hermes 键鼠与前 21 轮修复链不退化。
+
+新增 `docs/TUI_MOTION_PRESETS.md`（来源规格、预设表、切换方式、不做什么）、
+`tests/test_round22_regressions.py`（29 项）；round14–21 契约断言同步到
+可见动画口径；ATTRIBUTION / 三份设计文档 / README 改写。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

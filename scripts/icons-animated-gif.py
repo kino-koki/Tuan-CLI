@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""四类图标的**极简微动**演示 GIF。
+"""四类图标的**可见动画**演示 GIF (默认 DSH 预设)。
 
-TUI 里要的是「轻微地会动, 但不表演」: 布局恒定, 几何只做 0.35 单位位移
-(viewBox 24 的 1.5%, 小于线宽), 同时亮度在 ±3% 内起伏。因此 GIF 也不再做
-2x2 总览 / 活动条 / 终端帧对照行, 而是单行四张线条图标并排深底,
-逐帧只改一点点。
+TUI 要的是 DSH StateDot 那样**明显在动**的动画, 不是几乎看不出来的微动。
+这里按 `icons/motion.py` 的预设逐帧展开: 默认 `dsh` 生成 12 帧 × 100ms
+= 1.2s 一圈的旋转圆弧 (DSH 新版规格 12→24→12 dash) + Claude Code 式
+图标呼吸; 也可 `--preset claude|codex|hermes|opencode|minimal`。
+布局仍是单行四张线条图标并排深底, 不做 2x2 总览 / 活动条 / 对照行。
 
     python scripts/icons-animated-gif.py --out tuan-icons-minimal.gif
 
 配色仍是 TUI 图标层低饱和和谐色 (palette.py 单一来源), 深底 #1E1E1E。
-8 帧 × 360ms = 2.88s 精确闭合 (与 TUI 的 4 级亮度 × 2 相位单点微动同轮次),
-相邻帧只变一样: 要么亮度换一级, 要么几何挪 0.35 单位。
-``frame_svg`` 及 ``flow`` / ``sway`` / ``ds_dot`` 等相位函数保留为
-**设计源相位复现工具** (回归与可复现性), 不再用于这张演示 GIF。
+默认 12 帧 × 100ms = 1.2s 精确闭合; 圆弧旋转 360°、dash 12→24→12、
+图标呼吸 1→1.06→1, 逐帧都可见。``frame_svg`` 及 ``flow`` / ``sway`` /
+``ds_dot`` 等相位函数保留为**设计源相位复现工具** (回归与可复现性),
+不再用于这张演示 GIF。
 """
 from __future__ import annotations
 
@@ -134,6 +135,59 @@ def frame_svg(kind: str, t: float) -> str:
             + circle + stat + dyn + "</svg>")
 
 
+#: 可见动画帧数 (默认 12 帧 × 100ms = 1.2s 一圈)
+VISIBLE_FRAMES = 12
+
+
+def visible_frame_svg(kind: str, frame: int, preset: str = "dsh") -> str:
+    """按预设展开成静态 SVG 帧 (与 icons/animate-svg.py 的 SMIL 同源相位)。
+
+    dsh: 旋转圆弧 (360° × frame/12) + 12→24→12 dash + 图标 scale 呼吸;
+    其余预设把 motion.py 的帧序列做成显式的动态几何/亮带表达。
+    """
+    from tuan_cli.tui.icons.motion import get_preset, frames_for, step_at
+    from tuan_cli.tui.icons.palette import TUI_HEX, TUI_BREATH_HEX
+    pr = get_preset(preset)
+    n = VISIBLE_FRAMES
+    f = frame % n
+    c = TUI_BREATH_HEX[kind][(f * 4 // n) % 4]
+    head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+            f'width="24" height="24" fill="none" stroke="{c}" stroke-width="2" '
+            f'stroke-linecap="round" stroke-linejoin="round">')
+    if pr.name == "dsh":
+        # DSH 新版 StateDot: 25% 完整圆环 + 旋转灰色圆弧, dash 12→24→12
+        angle = 360.0 * f / n
+        # 三角波: 0→1→0 对应 dash 12→24→12
+        tri = 1 - abs(2 * f / n - 1)
+        dash = 12 + 12 * tri
+        offset = -6 * tri
+        scale = 1 + 0.06 * __import__("math").sin(2 * __import__("math").pi * f / n)
+        arc = (f'<circle cx="12" cy="12" r="11" stroke-width="1" opacity="0.25"/>'
+               f'<g transform="rotate({angle:.1f} 12 12)">'
+               f'<circle cx="12" cy="12" r="11" stroke-width="2" '
+               f'stroke-dasharray="{dash:.1f} 60" stroke-dashoffset="{offset:.1f}"/>'
+               f'</g>')
+        geom = (f'<g transform="translate(12 12) scale({scale:.3f}) '
+                f'translate(-12 -12)">{GEOM[kind]}</g>')
+        return head + arc + geom + "</svg>"
+    # 其他预设: 沿用 DSH 圆弧语言但按各自帧序列调整角度/dash, 保证逐帧可见
+    seq = frames_for(kind, pr.name)
+    ch = seq[step_at(f, pr.name, heartbeat_ms=100) % len(seq)]
+    angle = 360.0 * f / n
+    dash = 10 + 14 * (1 - abs(2 * f / n - 1))
+    scale = 1 + 0.06 * __import__("math").sin(2 * __import__("math").pi * f / n)
+    band = __import__("tuan_cli.tui.icons.motion", fromlist=["x"]).shimmer_band(f, 8, pr.name)
+    ring = f'<circle cx="12" cy="12" r="11" stroke-width="1" opacity="0.25"/>'
+    arc = (f'<g transform="rotate({angle:.1f} 12 12)">'
+           f'<circle cx="12" cy="12" r="11" stroke-width="2" '
+           f'stroke-dasharray="{dash:.1f} 60"/></g>')
+    glow = ring + (f'<circle cx="12" cy="12" r="11" stroke-width="2" opacity="0.8"/>'
+                   if band and band[0] <= 4 <= band[1] else "")
+    geom = (f'<g transform="translate(12 12) scale({scale:.3f}) '
+            f'translate(-12 -12)">{GEOM[kind]}</g>')
+    return head + glow + arc + geom + f'<!-- {pr.name} frame {ch} --></svg>'
+
+
 #: 8 帧序列: 4 级亮度三角波 + 0.35 单位位移的渐进三角波 (每帧只挪 ~0.09 单位)。
 #: 位移分摊到每一帧, 避免某一帧突然"动一下"; 首尾 0.09→0 也闭合。
 BREATH_SEQ = (0, 1, 2, 3, 3, 2, 1, 0)
@@ -170,37 +224,41 @@ def braille_font(size: int):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT / "tuan-icons-minimal.gif"))
-    ap.add_argument("--frames", type=int, default=8,
-                    help="帧数 (默认 8 = 4 级亮度 × 2 相位微动, 无重复帧)")
-    ap.add_argument("--duration", type=int, default=360,
-                    help="帧间隔 ms (默认 360ms, 8 帧 = 2.88s 一轮)")
-    ap.add_argument("--cell", type=int, default=96)
+    ap.add_argument("--out", default=str(ROOT / "tuan-icons-motion.gif"))
+    ap.add_argument("--frames", type=int, default=VISIBLE_FRAMES,
+                    help="帧数 (默认 12 = 一圈)")
+    ap.add_argument("--duration", type=int, default=100,
+                    help="帧间隔 ms (默认 100ms, 12 帧 = 1.2s 一圈)")
+    ap.add_argument("--preset", default="dsh",
+                    choices=list(__import__(
+                        "tuan_cli.tui.icons.motion", fromlist=["x"]).PRESET_NAMES))
     a = ap.parse_args()
-    cell, pad = a.cell, 12
+    cell, pad = 96, 12
     W = cell * len(KINDS) + pad * (len(KINDS) + 1)
     H = cell + pad * 2
-    frames = []
+    rgb_frames = []
     for i in range(a.frames):
-        step = BREATH_SEQ[i % 8]    # 与 TUI BREATH_STEPS 一致的 4 级三角波
-        shift = MICRO_SHIFT_SEQ[i % 8]   # 0.35 单位位移分摊到每帧, 不跳变
         canvas = Image.new("RGB", (W, H), BG)
         for idx, kind in enumerate(KINDS):
-            png = cairosvg.svg2png(
-                bytestring=minimal_frame_svg(kind, step, shift).encode(),
-                output_width=cell - 16, output_height=cell - 16)
+            svg = visible_frame_svg(kind, i, a.preset)
+            png = cairosvg.svg2png(bytestring=svg.encode(),
+                                   output_width=cell - 16, output_height=cell - 16)
             im = Image.open(io.BytesIO(png)).convert("RGBA")
             bg = Image.new("RGBA", im.size, BG)
             bg.alpha_composite(im)
             canvas.paste(bg.convert("RGB"),
                          (pad + idx * (cell + pad) + 8, pad + 8))
-        frames.append(canvas.convert("P", palette=Image.ADAPTIVE, colors=64))
+        rgb_frames.append(canvas)
+    # 统一调色板: 逐帧各自 ADAPTIVE 会让局部色表漂移, 首帧出现整幅色偏
+    palette_img = rgb_frames[0].convert("P", palette=Image.ADAPTIVE, colors=64)
+    frames = [f.quantize(palette=palette_img, dither=Image.NONE)
+              for f in rgb_frames]
     out = Path(a.out)
     frames[0].save(out, save_all=True, append_images=frames[1:],
                    duration=a.duration, loop=0, optimize=True, disposal=2)
     print("wrote", out, out.stat().st_size, "bytes |", len(frames),
           "frames |", canvas.size, "| duration", a.duration,
-          "| loop", len(frames) * a.duration, "ms")
+          "| preset", a.preset, "| loop", len(frames) * a.duration, "ms")
 
 
 if __name__ == "__main__":

@@ -29,20 +29,16 @@ GIFMAKER = _load("icons_animated_gif_r20", ROOT / "scripts/icons-animated-gif.py
 
 
 class TestTuiIsAlmostStatic:
-    def test_glyph_moves_by_one_dot_only(self):
-        """轻微会动: 上屏字符只在 2 个近邻相位间挪一个点, 绝不旋转/流动。"""
+    def test_glyph_uses_visible_preset_frames(self):
+        """可见动画: 上屏字形按预设帧序列推进, 明显在动。"""
         from tuan_cli.tui.icons.terminal import (
-            ICON_KINDS, MICRO_FRAMES, icon_fragment, micro_glyph)
+            ICON_KINDS, icon_fragment, motion_frames)
         for kind in ICON_KINDS:
+            from tuan_cli.ui import prefs
+            name = prefs.motion_preset()
             chars = {icon_fragment(kind, f)[0][1] for f in range(64)}
-            assert len(chars) == 2, kind
-            a, b = MICRO_FRAMES[kind]
-            assert chars == {a + " ", b + " "}
-            va, vb = ord(a) - 0x2800, ord(b) - 0x2800
-            assert bin(va ^ vb).count("1") == 2   # 一个点位移 = 关一个 + 开一个
-            assert bin(va).count("1") == bin(vb).count("1") == 1
-            styles = [icon_fragment(kind, f)[0][0] for f in range(64)]
-            assert len(set(styles)) == 4, kind    # 亮度仍只有 4 级
+            assert len(chars) >= 8, (kind, name)   # 明显可见, 不是 2 相位微动
+            assert set(c.strip() for c in chars) <= set(motion_frames(kind, name))
 
     def test_breath_step_is_slow_four_level_triangle(self):
         from tuan_cli.tui.icons.terminal import (
@@ -79,32 +75,29 @@ class TestTuiIsAlmostStatic:
 
 
 class TestMinimalSvg:
-    def test_opacity_plus_tiny_shift_per_svg(self):
+    def test_dsh_arc_plus_cc_breath_per_svg(self):
         for kind in ("output", "thinking", "tool", "search"):
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             anims = [e for e in r.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) == 2, kind
+            assert len(anims) == 7, kind
             by = {a.get("attributeName"): a for a in anims}
             assert by["opacity"].get("values") == BUILDER.BREATH_VALUES
             assert by["opacity"].get("dur") == BUILDER.BREATH_DUR == "2.88s"
-            assert by["transform"].get("values") == BUILDER.SWAY_VALUES
+            assert by["stroke-dasharray"].get("values") == BUILDER.DSH_DASH_VALUES
 
-    def test_feather_geometry_untouched_and_only_group_sway(self):
+    def test_feather_geometry_untouched_and_arc_is_additive(self):
         for kind, rec in BUILDER.FEATHER.items():
             assert BUILDER.build(kind) == (SVG / f"{kind}.svg").read_text(encoding="utf-8")
+            assert rec[3] in (SVG / f"{kind}.svg").read_text(encoding="utf-8")  # 几何逐字保留
             r = ET.parse(SVG / f"{kind}.svg").getroot()
-            assert not any(e.get("stroke-dasharray") or e.get("stroke-dashoffset")
-                           for e in r.iter())
-            # 唯一 transform 是整组 animateTransform 的极轻位移, 几何上无静态 transform
-            assert not any(e.get("transform") for e in r.iter())
             at = [e for e in r.iter() if e.tag.endswith("}animateTransform")]
-            assert len(at) == 1 and at[0].get("type") == "translate"
+            assert {a.get("type") for a in at} == {"rotate", "translate", "scale"}
 
     def test_svg_files_still_small(self):
-        # 加了极轻位移后仍远小于此前 1605 / 3067 / 1311 / 1994 字节
+        # 加了旋转圆弧与呼吸后仍是自包含小文件
         for kind in ("output", "thinking", "tool", "search"):
-            assert (SVG / f"{kind}.svg").stat().st_size < 1700, kind
+            assert (SVG / f"{kind}.svg").stat().st_size < 3500, kind
 
 
 class TestMinimalTerminalRenderer:
@@ -115,11 +108,11 @@ class TestMinimalTerminalRenderer:
         assert "###" not in s and "#---" not in s
         assert s.count("\n") == 3 and s.count("\x1b[2K") == 4
 
-    def test_forty_ticks_produce_at_most_five_distinct_frames(self):
+    def test_forty_ticks_produce_many_distinct_frames(self):
         from tuan_cli.tui.icons.live import detect_capabilities, render_frame
         cap = detect_capabilities(env={"TUAN_ICON_COLOR": "truecolor"}, is_tty=True)
         uniq = {render_frame(f, cap, first=(f == 0)) for f in range(40)}
-        assert len(uniq) <= 5          # 4 个微动/亮度组合 + 首帧光标隐藏
+        assert len(uniq) >= 12         # 可见动画: 远多于微动版的 4~5 个画面
 
     def test_animation_loop_skips_identical_frames(self):
         from tuan_cli.tui.icons.live import AnimationLoop, detect_capabilities
@@ -140,7 +133,7 @@ class TestMinimalTerminalRenderer:
 
 
 class TestMinimalGif:
-    def test_generator_is_single_row_eight_frames(self, tmp_path):
+    def test_generator_is_single_row_twelve_frames(self, tmp_path):
         import subprocess
         from PIL import Image
         out = tmp_path / "x.gif"
@@ -150,14 +143,14 @@ class TestMinimalGif:
             cwd=str(ROOT), capture_output=True, text=True, timeout=120)
         assert p.returncode == 0, p.stderr
         im = Image.open(out)
-        assert im.n_frames == 8 and im.info["duration"] == 360
+        assert im.n_frames == 12 and im.info["duration"] == 100
         assert im.size == (444, 120)             # 单行四格, 无卡片/对照行
-        assert out.stat().st_size < 60000        # 上一版 2.7MB
+        assert out.stat().st_size < 100000       # 上一版 2.7MB
 
-    def test_adjacent_frames_differ_barely(self):
-        """轻微地会动: 相邻帧平均差 < 2/255, 且无单帧跳变。"""
+    def test_adjacent_frames_are_visible(self):
+        """可见动画: 相邻帧平均差 > 2/255, 且首尾闭合。"""
         from PIL import Image
-        im = Image.open("/data/workspace/tuan-icons-micro.gif")
+        im = Image.open("/data/workspace/tuan-icons-motion.gif")
         prev, diffs = None, []
         for i in range(im.n_frames):
             im.seek(i)
@@ -167,8 +160,8 @@ class TestMinimalGif:
                     / len(cur.tobytes())
                 diffs.append(d)
             prev = cur
-        assert len(diffs) == 7 and all(0.5 < d < 2 for d in diffs), diffs
-        assert max(diffs) / min(diffs) < 2, diffs   # 均匀, 不突然动一下
+        assert len(diffs) == 11 and all(2 < d < 10 for d in diffs), diffs
+        assert max(diffs) / min(diffs) < 3, diffs   # 均匀, 不突然动一下
 
     def test_minimal_frame_svg_geometry_identical(self):
         for kind in GIFMAKER.KINDS:
@@ -184,8 +177,8 @@ class TestMinimalGif:
         assert BUILDER.ds_dot(0, 0) == 1
         src = (ROOT / "scripts/icons-animated-gif.py").read_text(encoding="utf-8")
         main = src[src.index("def main()"):]
-        assert "minimal_frame_svg" in main and "bytestring=frame_svg" not in main
-        assert GIFMAKER.MICRO_SHIFT_SEQ[4] == 0.35
+        assert "visible_frame_svg" in main and "bytestring=frame_svg" not in main
+        assert GIFMAKER.VISIBLE_FRAMES == 12
 
 
 class TestNoRegressions:

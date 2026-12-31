@@ -24,42 +24,41 @@
 `fill="none"`、线宽 2、圆角端点不变），
 补 `<title>/<desc>/role/aria-label`，再加动画与少量同色辅助线条。
 
-## 2. 轻微会动（轻微，但不表演）
+## 2. 可见动画（DSH 式，不是几乎看不出来）
 
-TUI 是常驻界面，不需要表演式动效；但只有亮度起伏又太静。流动描边、8 格
-点阵环、大幅摆动、扫描线、活动条、2×2 总览 GIF 保持下线，**布局恒定**，
-现在只剩两样极轻的变化叠加：
+用户纠偏：微呼吸 / 单点微动太静，要的是 DSH 那样**明显在动**的动画，
+并参照 Claude Code 与其他优秀开源 Agent TUI。现由
+`icons/motion.py` 提供六套可切换预设（默认 `dsh`），完整来源与规格见
+`docs/TUI_MOTION_PRESETS.md`。
 
 | 项 | 值 |
 |---|---|
-| 亮度 | `0.97;0.99;1;0.99;0.97`（4 级三角波，±3%） |
-| 字形 | 一个 Braille 点在相邻两格间挪动（2 相位，1.44s 一格） |
-| SVG | `opacity` 微呼吸 + `translate 0 0;0.35 0;0 0` spline 位移（1.5% 尺寸） |
-| 周期 | `2.88s`（心跳 90ms × 8 帧/亮度级 × 4 级） |
-| GIF | 单行四格、8 帧 × 360ms = 2.88s 精确闭合 |
+| 预设 | `dsh` / `claude` / `codex` / `hermes` / `opencode` / `minimal` |
+| 默认 `dsh` | 8 相位 Braille 3 点弧（DSH 8 格追逐等价），120ms/格，一圈 ≈960ms |
+| SVG | DSH 1.5s 旋转圆弧（12→24→12 dash、偏移首尾为 0）+ Claude Code 1.44s scale 呼吸 + 2.88s 亮度波，共 7 个 SMIL |
+| GIF | 单行四格、12 帧 × 100ms = 1.2s 闭合，圆弧每帧 30° |
+| 附加 | `claude`/`codex` 文字亮带 shimmer；`claude`/`hermes` `⏱` 已用时间 |
 
-`terminal.py` 的 `MICRO_FRAMES` 给每类一个独立点位对，两个字符**只差 1 个
-Braille 点位**（popcount 都是 1 = 点在移动，不是忽明忽暗）；
-`micro_step()` 每 16 心跳（1.44s）挪一格，比 `breath_step()` 的每 8 心跳
-慢一倍，所以一轮 32 心跳里只有 4 个画面、每次只变一样。四类基线互不相同，
-顺带修掉极简收敛后 thinking 与 search 上屏同为 `⠇` 无法区分的问题；
-思考审计标题也改用同一 `micro_glyph` 基线。
+`terminal.py` 的 `motion_glyph` / `motion_step` 按预设帧序列推进，
+`render.py` 把 `preset=_p.motion_preset()` 传入 `icon_fragment`；
+`step_at()` 用累积真实毫秒而非整除心跳，所以 120ms 的预设在 90ms
+心跳下得到 `0,0,1,2,3,3,…` 的节奏，一圈仍贴合 DSH 官方 1s。
+`reduced` 档传 360ms 心跳保持同样真实时间节奏，`static`/`off` 冻结首帧。
 
-`common.py` 的 `BREATH_STEPS` / `BREATH_MULTIPLIERS` 生成 `_ICON_BREATH`
-（`iconoutput0..3` 等 16 个键）；`palette.py::TUI_BREATH_HEX` 是唯一读取点，
-`live.py::colorize(..., step)`、`terminal.py::breath_step()`、GIF 演示同源。
-16 色档没有低饱和亮度级，颜色保持统一浅灰，但**字形仍轻微会动**。
-`live.py` 依旧亮度/字形都不变时跳过重绘，无活动条。
+四类每类有独立帧集（起始相位不同），一眼能分辨在做什么；思考审计标题
+（`state.py::end_stream`）也改用同一 `motion_glyph` 基线。
+`palette.py` 仍是唯一色源，shimmer 只是同色向白提亮，不引入新色；
+16 色档颜色统一浅灰，但字形仍明显在动。
 
 ```sh
-python scripts/icons-animate-svg.py            # 重新生成四个微动 SVG
-python scripts/icons-animated-gif.py --out tuan-icons-micro.gif
+python scripts/icons-animate-svg.py            # 重新生成四个可见动效 SVG
+python scripts/icons-animated-gif.py --preset dsh --out tuan-icons-motion.gif
+/icons motion claude                          # 会话内切换
 ```
 
-演示 GIF 的 8 帧把 0.35 单位位移**分摊到每帧约 0.09 单位**，避免某一帧
-突然"动一下"：相邻帧平均像素差 1.2–1.7/255 且彼此接近，首尾也闭合；
-无重复帧、无卡片、无对照行、无文字，约 30KB。`frame_svg` / `flow` /
-`sway` / `ds_dot` 等相位函数保留为**设计源复现工具**（回归与可复现性），
+演示 GIF 用统一调色板避免局部色表漂移，相邻帧平均像素差 2.4–6.8/255
+（微动版仅 1.2–1.7/255），约 65KB，明显看得出圆弧在转。
+`frame_svg` / `flow` / `sway` / `ds_dot` 保留为**设计源复现工具**，
 不再用于这张 GIF。
 
 ## 2.1 配色：TUI 图标层低饱和和谐色
