@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import cast
 
 from .common import *  # noqa: F401,F403
+from .footer_zones import describe_zones, extension_prefix, safety_badge
 
 import logging
 log = logging.getLogger(__name__)
@@ -808,14 +809,16 @@ class RenderMixin:
             ("@", "Mention files"),
             ("!", "Shell command"),
             ("shift+enter", "New line"),
+            ("\\+enter", "New line (CC style)"),
+            ("ctrl+s", "Stash / restore draft"),
             ("ctrl+v", "Paste image"),
             ("ctrl+g", "External editor"),
-            ("ctrl+r", "Search history"),
+            ("ctrl+r", "Session picker"),
             ("esc", "Edit last message"),
         ]),
         ("Session", [
             ("tab", "Send message"),
-            ("alt+shift+tab", "Change mode"),
+            ("shift+tab", "Cycle approval mode"),
             ("alt+,", "Less reasoning"),
             ("alt+.", "More reasoning"),
             ("alt+left / alt+right", "Subagents (empty prompt)"),
@@ -823,7 +826,9 @@ class RenderMixin:
             ("ctrl+c", "Quit"),
         ]),
         ("Transcript (open first)", [
-            ("ctrl+t", "Open transcript"),
+            ("ctrl+t", "Open task browser"),
+            ("c", "Copy raw Markdown"),
+            (">", "Export transcript"),
             ("f3", "Todo board"),
             ("pgup / pgdn", "Scroll"),
             ("ctrl+space", "Start selection"),
@@ -1486,6 +1491,10 @@ class RenderMixin:
         # header 也是 height=1 的单行控件: 内容过长会顶破顶部一行, 按显示宽度硬裁。
         return self._clip_parts(parts)
 
+    def _footer_zones(self) -> List[str]:
+        """底栏分区清单 (模块化分区的可查询面, 供 /status 与诊断)。"""
+        return describe_zones()
+
     def _render_footer(self) -> Any:
         """单行底部状态栏 (Codex CLI 两端布局)。
 
@@ -1518,6 +1527,9 @@ class RenderMixin:
                 and not self._commands):
             left.append(("class:textstrong", "?"))
             left.append(("class:textdim", " for shortcuts"))
+            # Claude Code TUI 融入: 模式不再只在忙碌态出现 —— 空闲态以 muted
+            # 常驻显示当前审批档位, 配合 Shift+Tab 循环的可见性语义。
+            left.append(("class:textmuted", f" [{self._mode or 'sync'}]"))
             # 简洁但信息: 空闲时底栏不再大片空白 —— 以次要色常驻「会话定位」
             # (模型 · 目录 · 分支)。忙碌态会以语义色显示同一组信息, 空闲态用
             # 低视觉权重的 muted 灰, 既保持克制又让用户随时知道自己在哪个上下文。
@@ -1534,6 +1546,9 @@ class RenderMixin:
         else:
             # 模式徽标 (五模式 ID + plan 只读态) —— codex 对 Plan mode 用 magenta。
             left.append(self._mode_badge())
+            # 分区: Tuan 自有常驻徽章 (沙箱滤网 + 账本影响半径)。用户
+            # /statusline 脚本只能在独立 extension 槽追加, 不能取代这一区。
+            left.append(("class:textdim", f" {safety_badge()}"))
 
             # C-5.2 离线横幅: 消费 CLI 核心分片新建的 core/network_check.is_offline()。
             # 该模块由并行分片提供; 未落地时 try/import 静默降级, 横幅不激活也不报错,
@@ -1608,7 +1623,8 @@ class RenderMixin:
                     _sl_pad_n = int(_sl_prefs.statusline_padding() or 0)
                 except Exception:  # noqa: BLE001 - 偏好不可用时按无 padding
                     _sl_pad_n = 0
-                left.append(("class:textdim", f" | {_sl_pad_segment(_sl_seg, _sl_pad_n)}"))
+                left.append(("class:textdim",
+                             f" | {extension_prefix()} {_sl_pad_segment(_sl_seg, _sl_pad_n)}"))
 
             # Super-Agent 活动提示: 绑定引擎有存活 Worker 或待人工处理项时,
             # 在底栏左端追加轻量徽标 (让"后台自主任务"对用户可见, 而非隐藏)。

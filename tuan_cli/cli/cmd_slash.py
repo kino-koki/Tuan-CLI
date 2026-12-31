@@ -1488,7 +1488,9 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                     ui.info(f"请求档位: {sub} — {desc}; 但配置落盘失败, 重启后不会保留")
     elif head == "/keybindings":
         # 用户可编辑键位与和弦序列 (Claude Code 同款): 列出当前生效键位表。
-        # 编辑方式: 直接改 ~/.tuan/keybindings.json (动作 → 键序列), 重启生效。
+        # 编辑 ~/.tuan/keybindings.json 后由动画心跳热加载, 无需重启;
+        # 支持旧格式 (动作 → 键序列) 与上下文化格式
+        # {"bindings": {...}, "contexts": {动作: Chat/Transcript/...}}。
         try:
             from ..tui.keybindings import format_bindings, load_user_bindings
             user = load_user_bindings()

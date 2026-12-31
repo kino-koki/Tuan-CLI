@@ -8,7 +8,8 @@
 from __future__ import annotations
 
 from .common import *  # noqa: F401,F403
-from .keybindings import load_user_bindings, parse_chord, user_keys
+from .keybindings import (bindings_mtime, load_user_bindings, load_user_contexts,
+                          parse_chord, user_keys)
 from .inputkit.hermes_mouse import (
     PrecisionWheel, compute_wheel_step, has_precision_modifier,
     init_wheel_accel_for_host, normalize_mouse_tracking, page_step,
@@ -64,6 +65,9 @@ class InteractMixin:
     _scroll_log: Callable[..., Any]
     _scroll_to_bottom: Callable[..., Any]
     _scroll_to_top: Callable[..., Any]
+    _draft: Any
+    _bindings_mtime: Any
+    _cycle_permission_mode: Callable[..., Any]
     _session_picker_open: Callable[..., Any]
     _slash_index: int
     _slash_items: Any
@@ -125,6 +129,7 @@ class InteractMixin:
             self._set_clipboard(event, self._last_user_text, "输入")
 
     def _build_keys(self) -> KeyBindings:
+            from prompt_toolkit.filters import Condition as _Cond
             kb = KeyBindings()
 
             # ---- 用户可编辑键位 (Claude Code 同款 keybindings_chords) ----
@@ -132,9 +137,21 @@ class InteractMixin:
             # 为用户指定键序列 (含和弦)。覆盖只改键序列, handler 不变。
             user_bindings = load_user_bindings()
 
+            user_contexts = load_user_contexts()
+
             def _bind(action: str, default: str, **kw: Any) -> Any:
                 keys = user_keys(action, user_bindings, default)
                 seq = parse_chord(keys)
+                # Claude Code 同款上下文分组: context= 的绑定带 Condition,
+                # 只在当前 UI 上下文匹配时生效; 同键时后注册者胜出
+                # (prompt_toolkit matches[-1]), 不匹配则落回全局/默认绑定。
+                ctx = kw.pop("context", None)
+                if ctx:
+                    cond = _Cond(lambda c=ctx: (
+                        c == "Global" or self._current_key_context() == c))
+                    # Filter.__bool__ 会主动抛 ValueError (真值有歧义), 必须
+                    # 用 is not None 判存在, 不能 if kw.get("filter")。
+                    kw["filter"] = (kw["filter"] & cond) if kw.get("filter") is not None else cond
                 return kb.add(*seq, **kw)
 
             @_bind("exit", "c-c")
@@ -545,7 +562,132 @@ class InteractMixin:
                     self._toggle_help()
                     event.app.invalidate()
 
+            # ================= Claude Code TUI 融入: 输入层语义 =============
+            # 全部为新增动作/绑定, 不改动上方任何既有键位与 handler。
+            # 注册在末尾: 同键时上下文绑定优先, 不匹配时 filter 为假自动落回。
+
+            @_bind("cycle_mode", "s-tab", context="Global")
+            def _(event: Any) -> None:
+                """Shift+Tab 循环 Tuan 自有审批档位 (CC 模式循环的可见性语义)。
+
+                循环限定 chat/sync/auto/plan 四档, **不含 yolo** —— 避免一个
+                误触把会话切进最高权限档; 裁决逻辑与红线完全不动。
+                """
+                self._cycle_permission_mode()
+                event.app.invalidate()
+
+            def _transcript_ctx() -> Any:
+                """Transcript 上下文且输入框为空: 让 c / > 成为面板单键。
+
+                输入框有内容时不劫持可打印字符 (CC 的 context 栈语义: 有焦点
+                的输入字段优先接收字符), 避免审计面板开着就打不出 c 开头的消息。
+                """
+                return _Cond(lambda: self._current_key_context() == "Transcript"
+                             and not self._input.text.strip())
+
+            @_bind("draft_stash", "c-s", context="Chat")
+            def _(event: Any) -> None:
+                """Ctrl+S 暂存/恢复草稿 (CC 同键双义: 有内容暂存, 空输入恢复)。"""
+                buf = self._input.buffer
+                if buf.text:
+                    self._draft = (buf.text, buf.cursor_position)
+                    buf.reset()
+                    self._toast = "草稿已暂存 (Ctrl+S 恢复)"
+                    self._toast_until = time.monotonic() + 2.0
+                elif getattr(self, "_draft", None):
+                    text, pos = self._draft
+                    buf.text = text
+                    buf.cursor_position = min(pos, len(text))
+                    self._draft = None
+                    self._toast = "草稿已恢复"
+                    self._toast_until = time.monotonic() + 2.0
+                event.app.invalidate()
+
+            @_bind("copy_raw_markdown", "c", context="Transcript",
+                   filter=_transcript_ctx())
+            def _(event: Any) -> None:
+                """c: 复制上一条回复的**原始 Markdown** (避开渲染硬换行)。"""
+                self._copy_last_answer(event)
+
+            @_bind("export_transcript", ">", context="Transcript",
+                   filter=_transcript_ctx())
+            def _(event: Any) -> None:
+                """>: 把当前转写刷进终端原生 scrollback (CC 同款导出通道)。"""
+                self._export_transcript(event)
+
+            # 供动画心跳轮询: 首帧记录基线 mtime, 之后文件变更才触发重建。
+            self._bindings_mtime = bindings_mtime()
             return kb
+
+    def _current_key_context(self) -> str:
+        """当前 UI 所处的键位上下文 (Claude Code context 栈语义的 Tuan 映射)。
+
+        判定顺序与 Esc 逐层关闭一致: 确认态 > 帮助 > 任务/会话面板 >
+        转写/审计面板 > 补全面板 > 普通聊天输入。任何异常一律回 Global
+        (fail-safe, 不让上下文判定把整个键位系统卡死)。
+        """
+        try:
+            # 覆盖层优先: 帮助浮层在最上, 其后才是确认态 (与 Esc 逐层关闭
+            # 的层次一致; CC 的 context 栈同样由最上层覆盖层决定匹配)。
+            if self._help_open:
+                return "Help"
+            if self._trust_pending or self._confirm_pending or self._ask_pending:
+                return "Confirmation"
+            if self._sp_panel or self._tb_panel:
+                return "Task"
+            if (self._mcp_visible or getattr(self, "_tool_detail", False)
+                    or getattr(self, "_diff_visible", False)):
+                return "Transcript"
+            if self._slash_open or getattr(self, "_mention_open", False)                     or getattr(self, "_mm_open", False):
+                return "Autocomplete"
+            return "Chat"
+        except Exception as exc:  # noqa: BLE001
+            log.debug("InteractMixin._current_key_context(): 非致命异常已忽略: %s", exc)
+            return "Global"
+
+    def _transcript_lines(self) -> List[str]:
+        """从事件日志提取可导出的纯文本行 (rich/list 事件不参与)。"""
+        out: List[str] = []
+        try:
+            events = list(self._events)[-5000:]
+        except Exception as exc:  # noqa: BLE001
+            log.debug("InteractMixin._transcript_lines(): 非致命异常已忽略: %s", exc)
+            return out
+        for ev in events:
+            if isinstance(ev, str):
+                text = ev
+            elif isinstance(ev, tuple) and len(ev) == 2:
+                text = str(ev[1])
+            else:
+                continue
+            # 每条事件压成一行, 避免终端 scrollback 里出现硬换行污染搜索。
+            text = text.replace("\r", " ").replace("\n", " ")
+            if text.strip():
+                out.append(text.rstrip())
+        return out
+
+    def _export_transcript(self, event: Any) -> None:
+        """转写导出: 落临时文件 + 同步剪贴板 (CC ``>`` 的可搜索语义)。
+
+        不临时退出备用屏 —— pt 的 ``Renderer.reset()`` 会连带禁用 bracketed
+        paste, 且与自管 DECSET/DECRST 的 Hermes 鼠标契约冲突。副作用集中在
+        ``transcript_export.export_transcript``, 失败只给 toast。
+        """
+        from .transcript_export import export_transcript
+        try:
+            result = export_transcript(self._transcript_lines(),
+                                       clipboard=getattr(event.app, "clipboard", None))
+            if result.get("ok"):
+                extra = " · 已复制到剪贴板" if result.get("copied") else ""
+                self._toast = f"已导出 {result['lines']} 行 → {result['path']}{extra}"
+            else:
+                self._toast = f"转写导出失败: {result.get('reason', '未知')}"
+            self._toast_until = time.monotonic() + 2.0
+        except Exception as exc:  # noqa: BLE001
+            log.warning("InteractMixin._export_transcript(): 非致命异常已忽略: %s", exc)
+            self._toast = "转写导出失败"
+            self._toast_until = time.monotonic() + 2.0
+        event.app.invalidate()
 
     def _apply_vim_mode(self) -> None:
         """按偏好设置输入框编辑模式 (vim NORMAL/INSERT 状态机由 prompt_toolkit 驱动)。
@@ -585,6 +727,27 @@ class InteractMixin:
         self._set_editing_mode(bool(enabled))
 
     def _handle_enter(self, event: Any) -> None:
+            # Claude Code 同款 ``\``+Enter 换行: 行尾反斜杠 (奇数个) 表示续行,
+            # 去掉该反斜杠并插入换行, 不提交。仅限无面板/确认态的纯输入场景,
+            # 与 Alt+Enter / Ctrl+J 并列, 是跨平台最可达的多行入口。
+            if (not self._ask_pending and not self._trust_pending
+                    and not self._confirm_pending and not self._sp_panel
+                    and not self._tb_panel and not self._slash_open
+                    and not getattr(self, "_mention_open", False)):
+                try:
+                    raw = self._input.text
+                    trailing = len(raw) - len(raw.rstrip("\\"))
+                    if trailing and trailing % 2 == 1 and self._input.buffer.cursor_position == len(raw):
+                        self._input.buffer.delete_before_cursor(1)
+                        # 不用 Buffer.newline(): pt 3.0.53 的 insert_text 默认
+                        # fire_event=True 会触发异步 auto-suggest, headless /
+                        # 启动早期 (无运行中事件循环) 会抛 RuntimeError。
+                        # 纯聊天输入态无补全面板, fire_event=False 语义等价。
+                        self._input.buffer.insert_text("\n", fire_event=False)
+                        event.app.invalidate()
+                        return
+                except Exception as exc:  # noqa: BLE001 - 输入框未就绪不阻断提交
+                    log.debug("InteractMixin._handle_enter(): 反斜杠续行降级: %s", exc)
             # 模型提问态优先级最高: 模型在等用户拍板, 输入框此刻就是选项答复通道
             # (↑↓ 已由键位路由到 _ask_move; Enter 取高亮项 / 编号 / 自由文本)。
             # 必须排在 slash 面板与 trust 之前, 否则提问会被当成普通输入吞掉。

@@ -593,6 +593,11 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
         self._mode = "sync"
         self._plan_mode = False
         self._permission_mode = "default"
+        # Claude Code TUI 融入: Shift+Tab 循环的自有档位 (不含 yolo),
+        # 草稿暂存与键位热加载指纹 (与 state.StateMixin 的初始化保持一致)。
+        self._mode_cycle = ("chat", "sync", "auto", "plan")
+        self._draft = None
+        self._bindings_mtime = 0.0
         self._no_key = False
         self._no_key_env = ""
 
@@ -1102,14 +1107,16 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             ("@", "Mention files"),
             ("!", "Shell command"),
             ("shift+enter", "New line"),
+            ("\\+enter", "New line (CC style)"),
+            ("ctrl+s", "Stash / restore draft"),
             ("ctrl+v", "Paste image"),
             ("ctrl+g", "External editor"),
-            ("ctrl+r", "Search history"),
+            ("ctrl+r", "Session picker"),
             ("esc", "Edit last message"),
         ]),
         ("Session", [
             ("tab", "Send message"),
-            ("alt+shift+tab", "Change mode"),
+            ("shift+tab", "Cycle approval mode"),
             ("alt+,", "Less reasoning"),
             ("alt+.", "More reasoning"),
             ("alt+left / alt+right", "Subagents (empty prompt)"),
@@ -1117,7 +1124,9 @@ class QxtTUI(StateMixin, RenderMixin, LayoutMixin, InteractMixin,
             ("ctrl+c", "Quit"),
         ]),
         ("Transcript (open first)", [
-            ("ctrl+t", "Open transcript"),
+            ("ctrl+t", "Open task browser"),
+            ("c", "Copy raw Markdown"),
+            (">", "Export transcript"),
             ("f3", "Todo board"),
             ("pgup / pgdn", "Scroll"),
             ("ctrl+space", "Start selection"),

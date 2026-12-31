@@ -15,11 +15,18 @@ Tuan 的等价物:
 - 纯数据层, 不 import prompt_toolkit (键名解析延迟到 interact.py, 便于单测);
 - 所有函数对坏数据 fail-safe (返回默认/空), 不抛异常 —— 键位文件坏掉不应
   让整个 TUI 起不来。
+
+Claude Code TUI 融入轮新增: ``ACTION_CONTEXTS`` / ``CONTEXTS`` 把动作登记到
+上下文 (Global/Chat/Transcript/Confirmation/Task/Help/...), ``load_user_contexts``
+读同名文件的 ``contexts`` 段, ``bindings_mtime`` 供动画心跳做热加载探测。
+键位文件同时支持旧格式 (顶层 动作→键序列) 与上下文化格式
+(``{"bindings": {...}, "contexts": {...}}``), 两者都 fail-safe。
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -52,6 +59,45 @@ ACTION_SPECS: Dict[str, Tuple[str, str]] = {
     "panel_up": ("up", "面板内向上移动"),
     "panel_accept": ("c-i", "面板确认填入 (Tab)"),
     "panel_close": ("escape", "面板关闭 (Esc)"),
+    # ---- Claude Code TUI 融入 (P0 输入层语义, 全部为新增键位/动作) ----
+    "cycle_mode": ("s-tab", "循环 Tuan 审批档位 (Shift+Tab, 同 CC 模式循环)"),
+    "draft_stash": ("c-s", "暂存/恢复输入草稿 (Ctrl+S)"),
+    "copy_raw_markdown": ("c", "复制上一条回复的原始 Markdown (Transcript 上下文)"),
+    "export_transcript": (">", "导出当前转写到终端 scrollback (Transcript 上下文)"),
+}
+
+
+# Claude Code 的 keybindings.json 按 context 分组绑定 (Global / Chat /
+# Autocomplete / Confirmation / Transcript / HistorySearch / Task / Help ...),
+# 输入框处先按上下文匹配, 只有无任何绑定接受该键时才把可打印键输入字符 [3]。
+# 这里把同一心智落成纯数据层: 动作注册到上下文, interact.py 的 _bind 把
+# context 转成 prompt_toolkit Condition, 后注册的上下文绑定在同键时胜出
+# (pt 的 matches[-1] 语义), 不匹配时自动落回全局/默认绑定。
+CONTEXTS: Tuple[str, ...] = (
+    "Global", "Chat", "Autocomplete", "Confirmation",
+    "Transcript", "HistorySearch", "Task", "Help", "Footer",
+)
+DEFAULT_CONTEXT = "Global"
+
+# 动作 → 默认上下文。未登记的一律 Global (保持既有绑定行为逐字不变)。
+ACTION_CONTEXTS: Dict[str, str] = {
+    # 面板/确认态相关的既有动作标注上下文, 供 /keybindings 与热加载展示;
+    # 实际 filter 只作用于新增的 context= 绑定, 既有绑定仍为全局。
+    "panel_down": "Autocomplete",
+    "panel_up": "Autocomplete",
+    "panel_accept": "Autocomplete",
+    "panel_close": "Autocomplete",
+    "toggle_audit": "Transcript",
+    "toggle_diff": "Transcript",
+    "toggle_mcp_status": "Transcript",
+    "toggle_todo": "Task",
+    "open_task_browser": "Task",
+    "open_session_picker": "HistorySearch",
+    "toggle_help": "Help",
+    "cycle_mode": "Global",
+    "draft_stash": "Chat",
+    "copy_raw_markdown": "Transcript",
+    "export_transcript": "Transcript",
 }
 
 
@@ -82,6 +128,10 @@ def load_user_bindings() -> Dict[str, str]:
     if not isinstance(raw, dict):
         log.warning("keybindings.load_user_bindings(): 键位文件顶层必须是对象, 已忽略")
         return {}
+    # 上下文化格式: {"bindings": {动作: 键序列}, "contexts": {动作: 上下文}}
+    # 旧格式 (顶层直接是 动作→键序列) 继续原样支持, 不破坏既有覆盖文件。
+    if "bindings" in raw and isinstance(raw["bindings"], dict):
+        raw = raw["bindings"]
     out: Dict[str, str] = {}
     for action, keys in raw.items():
         if action not in ACTION_SPECS:
@@ -92,6 +142,59 @@ def load_user_bindings() -> Dict[str, str]:
             continue
         out[action] = keys.strip()
     return out
+
+
+def load_user_contexts() -> Dict[str, str]:
+    """读取上下文化键位文件里的 ``contexts`` 段 (动作 → 上下文)。
+
+    旧格式文件没有该段 → 返回空; 非法上下文名静默跳过 (fail-safe)。
+    """
+    path = _bindings_path()
+    try:
+        if not path.exists():
+            return {}
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("keybindings.load_user_contexts(): 键位文件读取失败, 已忽略: %s", exc)
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    section = raw.get("contexts")
+    if not isinstance(section, dict):
+        return {}
+    out: Dict[str, str] = {}
+    for action, ctx in section.items():
+        if action not in ACTION_SPECS or not isinstance(ctx, str):
+            continue
+        if ctx not in CONTEXTS:
+            log.warning("keybindings.load_user_contexts(): 未知上下文 %r 已跳过", ctx)
+            continue
+        out[action] = ctx
+    return out
+
+
+def effective_context(action: str,
+                      contexts: Optional[Dict[str, str]] = None) -> str:
+    """动作生效上下文: 用户覆盖优先, 否则注册表默认, 未登记为 Global。"""
+    user = contexts if contexts is not None else load_user_contexts()
+    return user.get(action) or ACTION_CONTEXTS.get(action, DEFAULT_CONTEXT)
+
+
+def bindings_mtime() -> float:
+    """键位文件 mtime (供动画心跳轮询热加载); 不存在/异常返回 0.0。
+
+    用 mtime + size 组合成简单指纹, 避免某些文件系统 mtime 精度不足导致
+    同秒内的连续编辑被漏掉。
+    """
+    try:
+        path = _bindings_path()
+        if not path.exists():
+            return 0.0
+        st = path.stat()
+        return float(st.st_mtime) + float(st.st_size) * 1e-9
+    except Exception as exc:  # noqa: BLE001
+        log.debug("keybindings.bindings_mtime(): 非致命异常已忽略: %s", exc)
+        return 0.0
 
 
 def user_keys(action: str, bindings: Optional[Dict[str, str]] = None,
@@ -136,10 +239,12 @@ def format_bindings(bindings: Optional[Dict[str, str]] = None) -> List[str]:
     返回 ``["动作  键序列  描述", ...]``, 用户覆盖标记为 ``(user)``。
     """
     user = bindings if bindings is not None else load_user_bindings()
+    contexts = load_user_contexts()
     out: List[str] = []
     for action in sorted(ACTION_SPECS):
         default, desc = ACTION_SPECS[action]
         keys = user_keys(action, user, default)
         tag = " (user)" if action in user else ""
-        out.append(f"{action:24s} {keys:24s} {desc}{tag}")
+        ctx = effective_context(action, contexts)
+        out.append(f"{action:24s} {keys:24s} [{ctx}] {desc}{tag}")
     return out

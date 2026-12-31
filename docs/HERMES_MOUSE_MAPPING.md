@@ -97,6 +97,14 @@ base=20 到 400 / 2400 行。现在由 `test_round5_regressions.py` 捕获 `_scr
 污染宿主终端。`detach_ui()` 会复位 `_mouse_tracking_applied`，保证同一实例重新
 attach 时 `_animate` 首帧能再发 DECSET。
 
+## 融入轮的不退化声明
+
+Claude Code TUI 融入轮（键位上下文 / 动画档位 / 底栏分区）**未修改本文件描述的
+任何鼠标契约**：`/mouse` 四态、加速状态机、precision sticky、三通道解码、
+`_wheel_owner`、DECSET/DECRST 序列与 1015 撤销全部保持原样。动画档位只在
+`_animate` 心跳上降频，不调用 `Renderer.reset()`、不临时退出备用屏（那会连带
+禁用 bracketed paste 并干扰自管终端序列）。详见 `CLAUDE_TUI_INTEGRATION.md`。
+
 ## 韧性层与超时收敛
 
 `RetryPolicy.call` 的 `max_retries` 是最大尝试次数，0 归一为 1（仍调用一次）。

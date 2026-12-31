@@ -550,6 +550,11 @@ handled without crashing or mixing content across choices. Read timeouts
 honour `max_timeout_retries`; `Retry-After` accepts both seconds and HTTP-date.
 Failover and sticky backup calls share the streaming-interruption guard, so a
 partial answer never gets replayed or mixed with the primary model's output.
+The Claude Code TUI integration brings context-scoped keybindings with hot reload,
+`Shift+Tab` approval-mode cycling, `Ctrl+S` drafts, `\`+Enter continuation,
+transcript export, animation profiles (`TUAN_TUI_ANIMATION=full|reduced|off`),
+and a four-zone footer. See `docs/CLAUDE_TUI_INTEGRATION.md`; the Hermes mouse
+contract and the safety/ledger semantics are untouched.
 
 ## Watch videos, reach the web, approve with intent
 

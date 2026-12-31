@@ -148,6 +148,11 @@ class StateMixin:
         self._mode = "sync"
         self._plan_mode = False
         self._permission_mode = "default"
+        # Claude Code TUI 融入: Shift+Tab 循环的自有档位 (不含 yolo, 防误触
+        # 进入最高权限档); 草稿暂存与键位热加载指纹。
+        self._mode_cycle = ("chat", "sync", "auto", "plan")
+        self._draft = None
+        self._bindings_mtime = 0.0
         self._no_key = False
         self._no_key_env = ""
 
@@ -1028,6 +1033,27 @@ class StateMixin:
                 self._mode = "sync"
         if self._app and self._app.is_running:
             self._app.invalidate()
+
+    def _cycle_permission_mode(self) -> str:
+        """Shift+Tab: 在 Tuan 自有审批档位间循环 (CC 模式可见性语义)。
+
+        只借 Claude Code「一个键看清并切换当前模式」的交互呈现, 不引入
+        auto 分类器 / bypassPermissions / dontAsk, 也不循环进 yolo (红线档)。
+        返回切换后的档位 ID, 供状态栏徽标与测试断言。
+        """
+        cur = self._mode or "sync"
+        try:
+            idx = self._mode_cycle.index(cur)  # type: ignore[attr-defined]
+        except (AttributeError, ValueError):
+            idx = 1  # 未知档位 (如 yolo) → 从 sync 的下一档继续
+        nxt = self._mode_cycle[(idx + 1) % len(self._mode_cycle)]  # type: ignore[attr-defined]
+        self.set_mode(nxt)
+        try:
+            self._toast = f"模式: {nxt} (Shift+Tab 循环)"
+            self._toast_until = time.monotonic() + 2.0
+        except Exception as exc:  # noqa: BLE001 - toast 不应阻断模式切换
+            log.debug("StateMixin._cycle_permission_mode(): 非致命异常已忽略: %s", exc)
+        return nxt
 
     def set_plan_mode(self, enabled: bool) -> None:
         self._plan_mode = bool(enabled)

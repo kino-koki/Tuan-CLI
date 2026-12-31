@@ -289,6 +289,34 @@ StreamInterrupted 与 ConfigError 快速失败不回退); 合并回归集合 978
 sticky 普通失败仍降级/failover 中断优先上抛/failover 普通失败仍抛主异常/
 外层共享守卫/分类不变); 合并回归集合 1032 passed。
 
+### 新增 · Claude Code TUI 融入轮 (操作逻辑 / 动画档位 / 模块化分区)
+
+依据 `docs/CLAUDE_TUI_INTEGRATION.md`, 只取收益/破坏面比最高的增量,
+**不改渲染基座、不换备用屏、不动 Hermes 键鼠契约与安全裁决语义**:
+
+- **操作逻辑**: `keybindings.py` 新增 `CONTEXTS` / `ACTION_CONTEXTS`, 键位文件
+  兼容上下文化格式 `{"bindings":…, "contexts":…}` (旧格式不变); `_bind` 的
+  `context=` 转成 prompt_toolkit `Condition`, 后注册者胜出、不匹配落回全局绑定;
+  动画心跳轮询 `bindings_mtime()` 做键位热加载 (`app.key_bindings` 替换)。
+  新增四个动作: `s-tab` 模式循环 (chat/sync/auto/plan, 不含 yolo)、`c-s` 草稿
+  暂存/恢复 (含光标位置)、Transcript 上下文且输入框为空时的 `c` 原始 Markdown
+  复制与 `>` 转写导出; `\`+Enter 续行 (奇数反斜杠, `insert_text(fire_event=False)`
+  避开 headless 下 auto-suggest 依赖事件循环的 RuntimeError)。`?` 帮助两份
+  `_HELP_GROUPS` 与实际绑定同步, 修掉 ctrl+r / alt+shift+tab 等漂移标注。
+- **动画**: `prefs.animation_profile()` 三档 `full|reduced|off` (环境变量
+  `TUAN_TUI_ANIMATION` > `ui.animation`), `_animate` 在心跳上降频; off 档不推进
+  帧但保留 600ms invalidate 让 toast/徽标过期。**不临时退出备用屏** —— pt 的
+  `Renderer.reset()` 会连带禁用 bracketed paste 且与自管 DECSET/DECRST 冲突。
+- **模块化分区**: 新 `tui/footer_zones.py` 把底栏拆成 builtin / safety /
+  extension / right 四区 (纯数据可查询); 忙碌态常驻 `[sandbox·ledger]` Tuan
+  自有安全徽章, `/statusline` 扩展槽标 `[CC]` 来源, 空闲态 muted 常驻模式徽标。
+  新 `tui/transcript_export.py` 把 `>` 落成临时 .txt + 剪贴板 + toast, 是 CC
+  scrollback 导出的**语义等价**实现 (不照搬备用屏切换)。
+
+新增 `tests/test_round13_regressions.py` (35 项);
+`docs/CLAUDE_TUI_INTEGRATION.md` 记录范围、对应关系与不做清单。
+合并回归集合 1320 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

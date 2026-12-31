@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import weakref
 from typing import Any, Callable, Dict, List, Optional
@@ -31,7 +32,16 @@ _vim_mode: Optional[bool] = None
 _statusline: Optional[str] = None
 _statusline_padding: Optional[int] = None
 _statusline_refresh: Optional[int] = None
+_animation: Optional[str] = None
 _listeners: list[Any] = []
+
+# Claude Code TUI 融入: 动画/无障碍档位。CC 为屏幕阅读器/tmux -CC/Windows SSH
+# 等场景回退经典渲染器, Tuan 不换渲染基座, 改为在既有心跳上做档位降级:
+#   full    = 90ms 月亮帧 + 120ms 心跳 (既有行为)
+#   reduced = 帧推进与 invalidate 降频 (低动画档, 供长会话/无障碍)
+#   off     = 不推进动画帧, 仅低频刷新状态 (toast / 徽标仍可达)
+ANIMATION_PROFILES: tuple = ("full", "reduced", "off")
+_ANIMATION_ENV = "TUAN_TUI_ANIMATION"
 
 
 def _read_ui_section() -> dict[str, Any]:
@@ -213,6 +223,55 @@ def set_statusline_refresh(n: int) -> None:
         _write_ui_section({"statusline_refresh": val})
 
 
+def animation_profile() -> str:
+    """当前动画档位 (full/reduced/off), 非法值一律回退 full。
+
+    优先级: ``TUAN_TUI_ANIMATION`` 环境变量 > ``config.yaml`` 的
+    ``ui.animation`` > 默认 full。首次读取后缓存, 与 vim/statusline 同款。
+    """
+    global _animation
+    with _lock:
+        if _animation is not None:
+            return _animation
+    # _ui_get 自己也要取 _lock (非 RLock), 必须在锁外读配置。
+    env = (os.environ.get(_ANIMATION_ENV) or "").strip().lower()
+    cand = env or _ui_get("animation", "full")
+    try:
+        value = str(cand).strip().lower()
+    except Exception:  # noqa: BLE001
+        value = "full"
+    norm = value if value in ANIMATION_PROFILES else "full"
+    with _lock:
+        if _animation is None:
+            _animation = norm
+        return _animation
+
+
+def set_animation_profile(profile: str) -> str:
+    """会话内切换动画档位 (不写盘), 返回生效值。"""
+    global _animation
+    value = str(profile or "").strip().lower()
+    if value not in ANIMATION_PROFILES:
+        value = "full"
+    with _lock:
+        _animation = value
+    return value
+
+
+def animation_interval(profile: str, active: bool,
+                       base: float = 0.09) -> float:
+    """给定档位与是否活跃, 返回本帧心跳间隔 (纯函数, 便于断言)。
+
+    full 保持既有 90ms/300ms 两档; reduced 分别 x4; off 不推进帧,
+    但保留 600ms 低频 invalidate 让 toast / 状态徽标仍会过期与刷新。
+    """
+    if profile == "off":
+        return 0.6
+    if active:
+        return base * (4 if profile == "reduced" else 1)
+    return 0.3 * (4 if profile == "reduced" else 1)
+
+
 def add_listener(fn: Callable[[bool], None]) -> None:
     """注册 vim 模式变更回调 (弱引用, 绑定方法被回收后自动清理)。"""
     try:
@@ -226,11 +285,12 @@ def add_listener(fn: Callable[[bool], None]) -> None:
 
 def reset_for_tests() -> None:
     """清空运行时状态与监听器 (供测试隔离)。"""
-    global _ui_cache, _vim_mode, _statusline, _statusline_padding, _statusline_refresh
+    global _ui_cache, _vim_mode, _statusline, _statusline_padding, _statusline_refresh, _animation
     with _lock:
         _ui_cache = None
         _vim_mode = None
         _statusline = None
         _statusline_padding = None
         _statusline_refresh = None
+        _animation = None
         _listeners.clear()
