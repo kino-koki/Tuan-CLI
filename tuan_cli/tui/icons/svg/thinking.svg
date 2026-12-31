@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#5A7A8C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="thinking · 思考/推理">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#E879F9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="thinking · 思考/推理">
   <title>TUAN thinking · 线条动态 (base: Feather / MIT)</title>
   <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL stroke-dashoffset draw-on, opacity pulses, rotate sway and clipped scan lines. Single stroke color, fill=none. Terminal counterpart: thinking Braille frames in icons/terminal.py.</desc>
   <g>

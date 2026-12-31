@@ -3,7 +3,7 @@
 
 来源: https://github.com/feathericons/feather (MIT, Cole Bemis)
 原始几何逐字保留; 只做以下修改:
-  - stroke="currentColor" → 工作台色板单一实色 (保持 fill="none" 线条样式)
+  - stroke="currentColor" → TUI 语义色板单一纯色 (保持 fill="none" 线条样式)
   - 加 <title>/<desc>/role/aria-label
   - 加自配 SMIL 动画 (描边绘制 / 呼吸 / 摆动 / 扫描 / 逐行输出)
   - 少量同色辅助线条 (文字行、动态经线、扫描线) 用于承载动画
@@ -13,18 +13,22 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tuan_cli.tui.icons.palette import TUI_HEX  # noqa: E402  (TUI 单一色源)
 OUT = ROOT / "tuan_cli/tui/icons/svg"
 
-# (类别, Feather 文件名, 工作台纯色, 标签, 原始几何)
+# (类别, Feather 文件名, TUI 语义纯色, 标签, 原始几何)
 FEATHER = {
     "output": (
-        "message-square", "#5F6B43", "output · 模型输出",
+        "message-square", TUI_HEX["output"], "output · 模型输出",
         '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
     "thinking": (
-        "cpu", "#5A7A8C", "thinking · 思考/推理",
+        "cpu", TUI_HEX["thinking"], "thinking · 思考/推理",
         '<rect x="4" y="4" width="16" height="16" rx="2" ry="2"/>'
         '<rect x="9" y="9" width="6" height="6"/>'
         '<line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>'
@@ -32,10 +36,10 @@ FEATHER = {
         '<line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>'
         '<line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>'),
     "tool": (
-        "tool", "#A87A2C", "tool · 调用工具",
+        "tool", TUI_HEX["tool"], "tool · 调用工具",
         '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
     "search": (
-        "globe", "#7E8C56", "search · 联网搜索",
+        "globe", TUI_HEX["search"], "search · 联网搜索",
         '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>'
         '<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'),
 }

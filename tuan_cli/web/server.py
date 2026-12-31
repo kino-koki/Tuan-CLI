@@ -522,8 +522,17 @@ class _WebHandler(BaseHTTPRequestHandler):
 
     # ---------------- routes ----------------
     def _serve_asset(self, name: str) -> None:
-        """静态资源 (品牌 LOGO mask 等)。读一次缓存, 断网可用。"""
+        """静态资源 (品牌 LOGO mask 等)。读一次缓存, 断网可用。
+
+        TUI 专属边界: ``tuan_cli/tui/icons/svg/`` 下的四类线稿是为 TUI 设计的,
+        **不得在 Web UI 展现**。工作台页面与 graph/phone 前端都不引用它们;
+        这里再显式拒绝一切 ``.svg`` 请求, 即便日后有人把 SVG 放进 web/assets
+        也不会被 /assets/ 路由送进浏览器 (fail-closed)。
+        """
         if "/" in name or "\\" in name or ".." in name:
+            self._text(404, "not found", "text/plain; charset=utf-8")
+            return
+        if name.lower().endswith(".svg"):
             self._text(404, "not found", "text/plain; charset=utf-8")
             return
         cached = _ASSET_CACHE.get(name)

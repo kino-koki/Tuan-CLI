@@ -402,6 +402,33 @@ olive truecolor 正确、退出恢复光标); 六档能力矩阵; ASCII 档无 U
 Hermes 键鼠契约与前 15 轮修复链均不退化。既有 round15 断言改为线条样式口径。
 新增 `tests/test_round16_regressions.py` (14 项) 与 `docs/TUI_ICONS_LINE.md`。
 
+### 新增 · 线稿改为 TUI 语义纯色，并明确不进入 Web UI
+
+四张 Feather/MIT 线稿**只给 TUI 设计**：颜色从 Web 工作台色板
+(olive/info/warn/moss) 换成 TUI 自己在深底上用的语义纯色 —— primary
+`#63A8F8` / plan `#E879F9` / warning `#E3B341` / success `#7ED492`，
+与 `ICON_SPECS[kind].style` 的 `class:xxx` 一一对应。
+
+新增 `tuan_cli/tui/icons/palette.py` 作为**单一色源**：从
+`tuan_cli/tui/common.py::_STYLE_DICT` 解析色值 (import 失败回退内置常量),
+SVG 的 `stroke`、`live.py::PALETTE` (ANSI truecolor/256 序列)、
+`scripts/icons-animated-gif.py` 的配色与深底 `#1E1E1E` 全部改从这里取值。
+GIF 演示同步换成 TUI 深底 + 语义色卡片，不再用暖纸色板。
+16 色档映射改为 cyan/magenta/yellow/green 近似 TUI 四色。
+
+**Web UI 隔离 (fail-closed)**：
+- 工作台 / graph / phone 前端一律不引用 `tuan_cli/tui/icons/svg/`；
+- `web/server.py::_serve_asset` 显式拒绝所有 `.svg` (404)，且静态目录只有
+  `tuan-logo-mask.png`，线稿没有被送进浏览器的路径；
+- `ATTRIBUTION.md` 增加「适用范围：仅 TUI，Web UI 不展现」，
+  `docs/TUI_ICONS_LINE.md` / `TUI_ICONS_LIVE.md` / `TUI_ICONS_AND_LAYOUT.md`
+  与 README 全部改成 TUI 专属口径，删掉「网页资产 / 工作台色板」表述。
+
+新增 `tests/test_round17_regressions.py` (15 项)：单一色源一致性、
+四处消费者同源、SVG 单色 stroke、图标目录内无旧工作台 hex、前端零引用、
+真实 HTTP 请求 `/assets/{output,thinking,tool,search}.svg` 与路径逃逸均 404、
+logo PNG 仍 200、范围声明存在、SMIL 相位契约不退化。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

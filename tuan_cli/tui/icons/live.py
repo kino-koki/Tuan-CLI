@@ -60,20 +60,16 @@ CURSOR_SHOW = ESC + "[?25h"
 RESET = ESC + "[0m"
 CLEAR_LINE = ESC + "[2K"
 
-#: 工作台色板的纯色 (与 svg/ 下四类线条 SVG 的单一 stroke 逐字对应)
-PALETTE: Dict[str, Tuple[int, int, int]] = {
-    "output": (0x5F, 0x6B, 0x43),    # olive
-    "thinking": (0x5A, 0x7A, 0x8C),  # info
-    "tool": (0xA8, 0x7A, 0x2C),      # warn
-    "search": (0x7E, 0x8C, 0x56),    # moss
-}
+#: TUI 语义色板 (单一来源 palette.py, 与 svg/ 下四类线条 SVG 的 stroke 同源)。
+#: 不是 Web 工作台的 olive/moss 色系 —— 这套线稿只给 TUI 设计。
+from .palette import TUI_RGB as PALETTE  # noqa: E402  (置于常量区便于集中查阅)
 
-#: 16 色档的近似 (工作台纯色 → ANSI 基本色), 老 conhost 也能显示
+#: 16 色档的近似 (TUI 语义色 → ANSI 基本色), 老 conhost 也能显示
 _BASIC: Dict[str, int] = {
-    "output": 32,       # green
-    "thinking": 36,     # cyan
-    "tool": 33,         # yellow
-    "search": 32,       # green
+    "output": 36,       # cyan  ← primary 亮蓝 #63A8F8
+    "thinking": 35,     # magenta ← plan #E879F9
+    "tool": 33,         # yellow ← warning #E3B341
+    "search": 32,       # green ← success #7ED492
 }
 
 #: ASCII 降级帧 (Braille 字体缺失时), 与 Braille 同为 8 相位、连贯可辨

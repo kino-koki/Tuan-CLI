@@ -15,21 +15,24 @@
 矢量表达；所以「精美纯色 SVG / 终端 Braille 帧 / 独立 live 动画」三者是同一个
 图标的三种呈现，而不是三套东西。
 
-## 2. 纯色重设计（Web Workbench 风格）
+## 2. 配色：TUI 语义纯色（不在 Web UI 展现）
 
-参照 `web/_frontend_preview.py` 的设计令牌：暖纸画布、墨色、柔和圆角、低对比
-分层、沉静排版。四个 SVG 全部改成**单一实色填充 + 负空间镂空**（无描边主导、
-无渐变、无多色），各取色板一色：
+线稿**仅给 TUI 设计，Web UI 不展现**，因此也不套 Web 工作台的暖纸/橄榄/苔绿色板。四类颜色取
+`tuan_cli/tui/common.py` 的 `_STYLE_DICT`，经 `icons/palette.py` 单一来源解析
+（`ICON_SPECS[kind].style` 的 `class:xxx`），与终端帧、`live.py` 的 ANSI 序列、
+GIF 演示完全同源：
 
-| 类别 | 纯色 | 形状 | 连贯动效 (SMIL) |
+| 类别 | TUI class | 纯色 | 连贯动效 (SMIL) |
 |---|---|---|---|
-| 输出 | `#5F6B43` olive | 圆角气泡卡片 + 挖空文字条 | 三条文字条以 `spline` 缓动依次生长 |
-| 思考 | `#5A7A8C` info | 实心圆盘 + 挖空月相缺口 | 缺口圆匀速扫动 + 同色点公转 |
-| 工具 | `#A87A2C` warn | `evenodd` 实心齿轮 + 挖空轴孔 | 整圈匀速旋转 4.8s + 轴心呼吸 |
-| 联网 | `#7E8C56` moss | 实心地球 + 镂空经纬 + 放大镜 | 经纬平移自转 + 镜面扫描线上下扫 |
+| 输出 | primary | `#63A8F8` | 气泡描边流动 + 三条文字行依次长出 |
+| 思考 | plan | `#E879F9` | 芯片外框流动 + 核心呼吸 + 引脚四相位脉冲 |
+| 工具 | warning | `#E3B341` | 扳手描边流动 + spline 缓动摆动 |
+| 联网 | success | `#7ED492` | 地球外圈流动 + 经线扫动 + 纬线扫描线 |
 
-`'纯色'` 的检验是机器可断言的：每个 SVG 的 `fill` 属性只允许一个色值，
-`mask`/`clipPath` 里的 `white`/`black` 是负空间工具色，不算设计色。
+`'纯色'` 的检验是机器可断言的：每个 SVG 的 `stroke` 只允许一个色值且
+`fill="none"`；工作台/graph/phone 前端不引用它们，`/assets/` 拒绝 `.svg`
+（见 `docs/TUI_ICONS_LINE.md` 的适用范围一节）。历史上的实心填充版本与
+Web Workbench 配色已被这版线条样式取代。
 
 ## 3. 三端启动
 
@@ -92,7 +95,7 @@ python -m tuan_cli.tui.icons.live --interval 0.09 --kind search
 - `tests/test_round15_regressions.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
   帧序列、连贯时钟、包装脚本与资产不退化。
 
-## 6.1 线条样式再演进
+## 6.1 线条样式与 TUI 专属配色
 
 四个 SVG 的**设计源**已换成 MIT 仓库 Feather 的现成线条几何（见
 `icons/svg/ATTRIBUTION.md`），并自配 SMIL 动画；本文件关于 `live.py`

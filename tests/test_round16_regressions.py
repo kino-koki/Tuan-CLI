@@ -150,7 +150,7 @@ class TestAssets:
         assert T.ICON_KINDS == GIFMAKER.KINDS
         assert len({T.ICON_SPECS[k].frames for k in T.ICON_KINDS}) == 4
         assert len(set(L.PALETTE.values())) == 4
-        assert L.PALETTE["output"] == (0x5F, 0x6B, 0x43)
+        assert L.PALETTE["output"] == (0x63, 0xA8, 0xF8)
 
     def test_docs_and_scripts_present(self):
         assert (ROOT / "scripts/icons-animate-svg.py").exists()

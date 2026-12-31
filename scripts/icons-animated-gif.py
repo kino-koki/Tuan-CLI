@@ -7,6 +7,7 @@
     python scripts/icons-animated-gif.py --out tuan-line-icons.gif
 
 周期 4.8s = 2.4s (流动描边/摆动/扫描) 与 1.6s (脉冲) 的最小公倍数;
+配色来自 TUI 语义色板 (palette.py), 深底为 TUI 的 #1E1E1E;
 48 帧 × 100ms 恰好闭合, 循环无跳帧。
 """
 from __future__ import annotations
@@ -14,20 +15,27 @@ from __future__ import annotations
 import argparse
 import io
 import math
+import sys
 from pathlib import Path
 
 import cairosvg
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-BG = "#FBF8F0"
-LINE = "#DFD8C4"
-INK = "#23241B"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tuan_cli.tui.icons.palette import (  # noqa: E402  (TUI 单一色源)
+    TUI_BG, TUI_BORDER, TUI_CARD, TUI_HEX, TUI_TEXT)
+
+# 线稿是 TUI 专属设计: GIF 也用 TUI 深底/语义色呈现, 不套 Web 工作台暖纸色板。
+BG = TUI_BG
+LINE = TUI_BORDER
+INK = TUI_TEXT
+CARD = TUI_CARD
 KINDS = ("output", "thinking", "tool", "search")
-COLORS = {"output": "#5F6B43", "thinking": "#5A7A8C",
-          "tool": "#A87A2C", "search": "#7E8C56"}
-LABELS = {"output": "输出 · olive", "thinking": "思考 · info",
-          "tool": "工具 · warn", "search": "联网 · moss"}
+COLORS = dict(TUI_HEX)
+LABELS = {"output": "输出 · primary", "thinking": "思考 · plan",
+          "tool": "工具 · warning", "search": "联网 · success"}
 GEOM = {
     "output": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     "thinking": ('<rect x="4" y="4" width="16" height="16" rx="2" ry="2"/>'
@@ -150,7 +158,7 @@ def main() -> None:
             x = pad + (idx % 2) * (cell + pad)
             y = pad + (idx // 2) * (cell + head + pad)
             d.rounded_rectangle([x, y, x + cell, y + cell + head], radius=14,
-                                fill="#FFFFFF", outline=LINE, width=2)
+                                fill=CARD, outline=LINE, width=2)
             d.text((x + 14, y + 7), LABELS[kind], font=fnt, fill=INK)
             png = cairosvg.svg2png(bytestring=frame_svg(kind, t).encode(),
                                    output_width=cell - 24, output_height=cell - 24)

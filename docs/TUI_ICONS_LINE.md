@@ -2,6 +2,7 @@
 
 > 承接 `TUI_ICONS_LIVE.md`。本轮把四个 SVG 的**设计源**换成从 MIT 开源仓库
 > 直接下载的现成线条图标，并自配一套连贯动画；同时产出可直接查看的 GIF。
+> **适用范围仅 TUI**：颜色是 TUI 语义纯色，线稿不进入 Web UI。
 
 ## 1. 来源与合规
 
@@ -10,15 +11,16 @@
 `tuan_cli/tui/icons/svg/LICENSE-feather.txt`，选取理由与修改清单在
 `ATTRIBUTION.md`。MIT 要求的版权与许可声明因此完整保留。
 
-| 类别 | Feather 文件 | 选取理由 | 工作台色 |
+| 类别 | Feather 文件 | 选取理由 | TUI 语义纯色 |
 |---|---|---|---|
-| output | `message-square.svg` | 圆角对话气泡 + 尾巴 = 模型输出 | olive `#5F6B43` |
-| thinking | `cpu.svg` | 芯片 + 引脚 = 推理/计算 | info `#5A7A8C` |
-| tool | `tool.svg` | 现成扳手轮廓 = 调用工具 | warn `#A87A2C` |
-| search | `globe.svg` | 地球经纬 = 联网 | moss `#7E8C56` |
+| output | `message-square.svg` | 圆角对话气泡 + 尾巴 = 模型输出 | primary `#63A8F8` |
+| thinking | `cpu.svg` | 芯片 + 引脚 = 推理/计算 | plan `#E879F9` |
+| tool | `tool.svg` | 现成扳手轮廓 = 调用工具 | warning `#E3B341` |
+| search | `globe.svg` | 地球经纬 = 联网 | success `#7ED492` |
 
 原始 `<path>/<rect>/<line>/<circle>` 几何**逐字保留**；只把
-`stroke="currentColor"` 换成单一工作台色（`fill="none"`、线宽 2、圆角端点不变），
+`stroke="currentColor"` 换成 TUI 语义纯色（`icons/palette.py` 单一来源，
+`fill="none"`、线宽 2、圆角端点不变），
 补 `<title>/<desc>/role/aria-label`，再加动画与少量同色辅助线条。
 
 ## 2. 自配的一套动画（TUAN 原创，非 Feather 内容）
@@ -50,6 +52,13 @@ GIF 生成器不是"录屏"：它把与 SMIL **同源相位**的状态逐帧展�
 （`flow` / `sway` / `pulse` 与 SMIL 的 `values`/`dur`/`keySplines` 对应），
 CairoSVG 栅格化后由 Pillow 拼成 2×2 总览，48 帧 × 100ms = 4.8s 闭合周期、
 无限循环、`disposal=2`。因此 GIF 里看到的四类动效，就是 SVG 在浏览器里的动效。
+
+## 3.1 TUI 专属，Web UI 不展现
+
+线稿只服务于 TUI：色值来自 `common.py::_STYLE_DICT`（深底蓝/洋红/琥珀/绿），
+GIF 也换成 TUI 深底 `#1E1E1E` 呈现；Web 工作台、graph/phone 前端不引用这些
+SVG，`web/server.py` 的 `/assets/` 显式拒绝 `.svg`，静态目录只有 logo PNG。
+回归测试同时断言前端无引用、`/assets/*.svg` 返回 404。
 
 ## 4. 与终端侧的关系（不变）
 

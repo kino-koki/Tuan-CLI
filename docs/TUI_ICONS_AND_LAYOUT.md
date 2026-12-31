@@ -14,7 +14,7 @@
 | 把动画**相位**映射为等宽字符帧，由既有心跳驱动 | 与现有渲染管线同构，任何终端可显示，宽度可精确控制 |
 
 本轮取第二条，并**同时交付 SVG**：`tuan_cli/tui/icons/svg/` 下四类各一个自包含
-SMIL 动态 SVG，作为设计源、文档/网页资产；`icons/terminal.py` 是同一套图标的
+SMIL 动态 SVG，作为 **TUI 专属**设计源（不进 Web UI）；`icons/terminal.py` 是同一套图标的
 终端形态。两者一一对应，不是"用字符假装 SVG"，而是同一图标的两种呈现。
 
 ## 2. 四类独立图标
@@ -85,7 +85,8 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 
 ## 5.2 再演进（线条样式 / Feather MIT）
 
-四个 SVG 已换成从 MIT 仓库 `feathericons/feather` 下载的现成线条图标
+四个 SVG 已换成从 MIT 仓库 `feathericons/feather` 下载的现成线条图标，
+并改用 TUI 语义纯色（primary/plan/warning/success），不进 Web UI
 （message-square / cpu / tool / globe），原始几何逐字保留，改单色 stroke
 并自配一套 SMIL 流动/脉冲/摆动/扫描动画；许可全文与署名见
 `tuan_cli/tui/icons/svg/ATTRIBUTION.md`。演示 GIF 由
