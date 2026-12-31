@@ -108,8 +108,10 @@ class TestLowColorCapabilityFallback:
     def test_truecolor_uses_derived_rgb(self):
         from tuan_cli.tui.icons.live import colorize, detect_capabilities
         cap = detect_capabilities(env={"TUAN_ICON_COLOR": "truecolor"}, is_tty=True)
-        assert colorize("X", "output", cap) == "\x1b[38;2;172;197;225mX\x1b[0m"
-        assert colorize("X", "tool", cap) == "\x1b[38;2;217;200;161mX\x1b[0m"
+        # 微呼吸 step 0 (最暗一级), 与 palette.TUI_BREATH_RGB 同源
+        assert colorize("X", "output", cap) == "\x1b[38;2;167;191;218mX\x1b[0m"
+        assert colorize("X", "tool", cap) == "\x1b[38;2;210;194;156mX\x1b[0m"
+        assert colorize("X", "output", cap, 2) == "\x1b[38;2;172;197;225mX\x1b[0m"
 
     def test_256_color_stays_muted(self):
         from tuan_cli.tui.icons.live import _xterm256

@@ -1,23 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#ACC5E1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="output · 模型输出">
   <title>TUAN output · 线条动态 (base: Feather / MIT)</title>
-  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL stroke-dashoffset flow, DeepSeek-style 8-cell dot-ring (1s, 125ms/cell, opacity 1/.6/.35/.15), rotate sway and clipped scan lines. Single stroke color, fill=none. Terminal counterpart: output Braille frames in icons/terminal.py.</desc>
-  <g>
-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-          stroke-dasharray="120 24" stroke-dashoffset="0">
-      <animate attributeName="stroke-dashoffset" values="0;-144"
-               dur="2.4s" repeatCount="indefinite"/>
-    </path>
-    <line x1="7" y1="8.5" x2="16" y2="8.5" stroke-dasharray="12 3" stroke-dashoffset="0">
-      <animate attributeName="stroke-dashoffset" values="0;-15"
-               dur="2.4s" repeatCount="indefinite"/>
-    </line>
-    <line x1="7" y1="12" x2="14" y2="12" stroke-dasharray="9 2" stroke-dashoffset="-2">
-      <animate attributeName="stroke-dashoffset" values="-2;-13"
-               dur="2.4s" repeatCount="indefinite"/>
-    </line>
-    <line x1="7" y1="15.5" x2="12" y2="15.5" stroke-dasharray="7 2" stroke-dashoffset="-5">
-      <animate attributeName="stroke-dashoffset" values="-5;-14"
-               dur="2.4s" repeatCount="indefinite"/>
-    </line>
+  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL micro-breath: a single opacity triangle wave (0.97/0.99/1/0.99, 2.88s) on the whole group; geometry never moves. Single muted TUI stroke color, fill=none. Terminal counterpart: output Braille frames in icons/terminal.py.</desc>
+  <g opacity="0.97">
+    <animate attributeName="opacity" values="0.97;0.99;1;0.99;0.97"
+             dur="2.88s" repeatCount="indefinite"/>
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
   </g>
 </svg>

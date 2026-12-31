@@ -24,41 +24,36 @@
 `fill="none"`、线宽 2、圆角端点不变），
 补 `<title>/<desc>/role/aria-label`，再加动画与少量同色辅助线条。
 
-## 2. 自配的一套动画（TUAN 原创，非 Feather 内容）
+## 2. 极简微呼吸（几乎没变化，但实际有变化）
 
-**流动描边**是共性骨架：`stroke-dasharray="1.25L 0.25L"`（L≈路径长度），
-`stroke-dashoffset` 线性 `0 → -1.5L`、2.4s 无限循环。首帧是完整线条轮廓，
-之后只留一段 0.25L 的缺口沿路径匀速行进 —— 轮廓始终 80% 以上可见，
-既连贯流动又不会变成"残缺半截图标"（早期用 `L L` 的版本会擦掉大半图形）。
+TUI 是常驻界面，不需要表演式动效。流动描边、8 格点阵环、摆动、扫描线、
+活动条、2×2 总览 GIF 已全部下线；**字形、几何、布局恒定**，唯一变化是整组
+亮度在 ±3% 内极缓起伏：
 
-四类各自的独立动效：
+| 项 | 值 |
+|---|---|
+| SMIL | 每类仅 1 个 `<animate attributeName="opacity">` |
+| 亮度级 | `0.97;0.99;1;0.99;0.97`（4 级三角波） |
+| 周期 | `2.88s`（TUI 心跳 90ms × 8 帧/级 × 4 级） |
+| 终端 | `class:icon*0..3` 切亮度，字符恒为首帧 |
+| GIF | 单行四格、4 帧 × 800ms = 3.2s 一轮 |
 
-- **输出**：气泡描边流动 + 三条文字行按不同相位依次长出（逐行输出）。
-- **思考**：芯片外框流动 + **DeepSeek 官方点阵环**（8 格 × 125ms、1s 一圈、
-  四档渐隐尾迹，详见下节）；核心静态。
-- **工具**：扳手描边流动 + 整体 `-7° → 7° → -7°` spline 缓动摆动（拧动）。
-- **联网**：地球外圈流动 + 动态经线左右扫动 + 纬线扫描线上下扫，均在圆形 `clipPath` 内。
-
-周期 2.4s（流动/摆动/扫描）与 1s（点阵环）在 **12s** 处闭合
-（2.4×5 = 1×12 = 12），循环无跳帧。全部是 SMIL，浏览器/设计工具打开 SVG 即自动播放，零 JS、零外部依赖。
-
-## 3. 可复现装配与 GIF
+`common.py` 的 `BREATH_STEPS` / `BREATH_MULTIPLIERS` 生成 `_ICON_BREATH`
+（`iconoutput0..3` 等 16 个键）；`palette.py::TUI_BREATH_HEX` 是唯一读取点，
+`live.py::colorize(..., step)`、`terminal.py::breath_step()`、GIF 演示同源。
+16 色档没有低饱和亮度级，保持统一浅灰、完全静止（等价降级）。
 
 ```sh
-python scripts/icons-animate-svg.py            # 重新生成四个带 SMIL 的 SVG
-python scripts/icons-animated-gif.py --out tuan-line-icons.gif
+python scripts/icons-animate-svg.py            # 重新生成四个微呼吸 SVG
+python scripts/icons-animated-gif.py --out tuan-icons-minimal.gif
 ```
 
-GIF 生成器不是"录屏"：它把与 SMIL **同源相位**的状态逐帧展开成静态 SVG
-（`flow` / `sway` / `ds_dot` 与 SMIL 的 `values`/`dur`/`keySplines`/负 `begin`
- 对应；`ds_dot` 与 SVG 装配脚本共用同一套常量，不是复制），
-CairoSVG 栅格化后由 Pillow 拼成 2×2 总览，120 帧 × 100ms = 12s 闭合周期、
-无限循环、`disposal=2`；每张卡片底部展示当前相位的终端 Braille 帧。
-GIF 时长以 10ms 为单位，125ms 会被量化成 120ms 破坏闭合，故采样步长取
-100ms（SMIL 侧仍保留官方 125ms/格规格）。因此 GIF 里看到的四类动效，
-就是 SVG 在浏览器里的动效。
+演示 GIF 只有 4 个不同画面（无重复帧、无卡片、无对照行、无文字），
+相邻帧平均像素差 < 2/255，约 15KB。`frame_svg` / `flow` / `sway` /
+`ds_dot` 等相位函数保留为**设计源复现工具**，供回归与可复现性使用，
+不再用于这张 GIF。
 
-## 2.0 配色：TUI 图标层低饱和和谐色
+## 2.1 配色：TUI 图标层低饱和和谐色
 
 四类**不再用高饱和强调亮色**。`common.py::_mute_icon()` 按
 `0.35×语义色 + 0.65×正文灰 #D4D4D4` 混合出明度接近（0.74–0.79）、
@@ -67,21 +62,14 @@ GIF 时长以 10ms 为单位，125ms 会被量化成 120ms 破坏闭合，故采
 SVG stroke、`live.py::PALETTE`、GIF 演示因此自动同源。输入仍是 TUI 自己的
 语义色与正文色，改 TUI 主题时无需改图标。`fallback_matches_theme()` 自检
 回退常量不漂移。16 色档统一降级到默认浅灰前景（ANSI 基本色里没有低饱和色，
-强行取 cyan/magenta/yellow/green 会重新变鲜艳），靠标签与帧相位区分类别。
+强行取 cyan/magenta/yellow/green 会重新变鲜艳），靠标签与字形区分类别。
 
-## 2.1 思考动效：参考 DeepSeek 官方点阵环
+## 2.2 已收起的参考：DeepSeek 官方点阵环
 
-参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`（state=ongoing）：
-10×10 点阵、8 个 2×2 方块围成一圈，每格 `animation-delay = (i-8)*125ms`、
-周期 1s（8 格一圈），静止 `opacity .15`，关键帧 `1/.6/.35/.15`（每档
-12.5% = 125ms）。TUAN 把 `cpu.svg` 的 8 条引脚按顺时针映射成这 8 格，
-用 SMIL `calcMode="discrete"` 8 档 + 负 `begin` 复刻「亮点带渐隐尾巴绕行」。
-
-**只借动画规格，不借品牌色**：颜色仍是 TUI plan 语义纯色；终端侧
-`terminal.py` 的 thinking 帧同步换成 Braille 8 点位顺时针 3 点弧
-（Braille 天然 8 点位，无 opacity 故用连续 3 点表达尾迹），`live.py` 的
-ASCII 降级档也改为 8 相位接力点。`icons/palette.py` 新增
-`fallback_matches_theme()` 自检（回退常量与 TUI 主题不漂移），由 round18 锁住。
+上一轮参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`
+（10×10 点阵、8 格 × 125ms、1s 一圈、四档渐隐）实现过 thinking 点阵环，
+因观感过于繁杂已下线；`ds_dot` / `DS_LEVELS` 作为复现工具保留。
+只借过动画规格、从未借品牌色，颜色始终取自 TUI 图标层。
 
 ## 3.1 TUI 专属，Web UI 不展现
 

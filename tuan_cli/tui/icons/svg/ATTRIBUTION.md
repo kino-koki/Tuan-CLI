@@ -26,36 +26,30 @@
   单一来源取值）；`fill="none"`，
   `stroke-width=2`、圆角端点/连接保持不变（仍是纯线条样式，无渐变/无多色）。
 - 补 `<title>` / `<desc>` / `role` / `aria-label`。
-- **自配一套 SMIL 动画**（TUAN 原创，非 Feather 内容）：
-  - 流动描边：`stroke-dasharray="1.25L 0.25L"` + `stroke-dashoffset` 线性
-    `0 → -1.5L`、2.4s 循环，轮廓始终 80% 以上可见，缺口沿路径匀速行进；
-  - 输出：三条文字行以不同相位依次长出；
-  - 思考：**参考 DeepSeek 官方「运行中」点阵环规格**（见下节），
-    8 条引脚 = 8 格，125ms/格、1s 一圈、四档渐隐尾迹；
-  - 工具：整体 `-7° → 7° → -7°` 缓动摆动（拧动）；
-  - 联网：经线左右扫动 + 纬线扫描线上下扫，均在圆形 `clipPath` 内。
-  - 周期 2.4s（流动/摆动/扫描）与 1s（点阵环）在 12s 处闭合，循环无跳帧。
-- 少量同色辅助线条（文字行、动态经线、扫描线）用于承载动画。
+- **自配 SMIL 动画：极简微呼吸**（TUAN 原创，非 Feather 内容）：
+  整组 `opacity` 走一个 4 级三角波 `0.97;0.99;1;0.99;0.97`，`2.88s` 一轮、
+  `repeatCount="indefinite"`。几何一字不动，无流动描边、无点阵环、无摆动、
+  无扫描线、无旋转 —— **几乎没变化，但实际有变化**。
 
-装配可复现：`python scripts/icons-animate-svg.py`；动画演示 GIF 由
-`python scripts/icons-animated-gif.py` 生成（逐帧展开与 SMIL 同源相位，
-120 帧 × 100ms = 12s 闭合周期；每张卡片底部同时显示终端 Braille 帧）。
+装配可复现：`python scripts/icons-animate-svg.py`；演示 GIF 由
+`python scripts/icons-animated-gif.py` 生成：**单行四张图标、4 帧 × 800ms
+= 3.2s 一轮**，只有亮度起伏，无 2×2 卡片、无活动条、无终端帧对照行。
+相邻帧平均像素差 < 2/255，文件约 15KB（此前 120 帧总览版 2.7MB）。
 
-## 思考动效的参考来源：DeepSeek 官方点阵环
+## 动效收敛：为什么下线了点阵环与流动描边
 
-参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`（state=ongoing）
-产物规格：10×10 点阵、8 个 2×2 方块围成一圈
-`[[0,0],[4,0],[8,0],[8,4],[8,8],[4,8],[0,8],[0,4]]`；
-每格 `animation-delay = (i - 8) * 125ms`，周期 1s（8 格一圈）；
-静止 `opacity .15`，关键帧 `1 / .6 / .35 / .15`（每档 12.5% = 125ms）。
+上一轮曾参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`
+（8 格 × 125ms、1s 一圈、四档渐隐）做 thinking 动效，并给四张 SVG 各配
+流动描边 / 摆动 / 扫描，再加 2×2 总览 GIF 与终端活动条。实测观感是
+**表演式动效，太复杂、太繁杂**，不适合常驻 TUI 指示行。现已全部收起：
 
-TUAN 把 Feather `cpu.svg` 的 **8 条引脚**按顺时针映射成这 8 格（几何逐字
-保留），用 `calcMode="discrete"` 的 8 档 `values` + 负 `begin` 精确复刻
-「一圈亮点带渐隐尾巴绕行」；芯片核心改为静态，外框仍用共性流动描边。
-**只借动画规格，不借品牌色** —— 颜色始终是 TUI 的 plan 语义纯色，
-没有引入 DeepSeek 品牌蓝。终端侧 `terminal.py` 的 thinking 帧同步换成
-Braille 8 点位顺时针 3 点弧（Braille 天然 8 点位，终端无 opacity，
-用连续 3 点表达尾迹），与 SVG 的 8 格 / 1s 一圈同语义。
+- SVG 每类只剩 1 个 `opacity` 微呼吸 `<animate>`；
+- `terminal.py::icon_fragment` 上屏字符恒为首帧，`class:icon*0..3`
+  只切亮度级（±3%，2.88s 一轮）；
+- `live.py` 不再输出活动条，且亮度级不变时**跳过重绘**；
+- `ds_dot` / `DS_LEVELS` / `frame_svg` / `_bar` 等相位函数保留为
+  *设计源复现工具*（回归与可复现性），不再进入 SVG 或演示 GIF；
+- DeepSeek 官方规格与 Feather 几何的署名/来源说明依然有效。
 
 ## 适用范围：仅 TUI，Web UI 不展现
 

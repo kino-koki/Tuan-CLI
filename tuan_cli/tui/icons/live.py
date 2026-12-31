@@ -62,7 +62,8 @@ CLEAR_LINE = ESC + "[2K"
 
 #: TUI 图标层低饱和色板 (单一来源 palette.py, 与 svg/ 四张线稿的 stroke 同源)。
 #: 不是 Web 工作台的 olive/moss 色系, 也不是高饱和强调色 —— 只给 TUI 设计。
-from .palette import TUI_RGB as PALETTE  # noqa: E402  (置于常量区便于集中查阅)
+from .palette import TUI_BREATH_RGB, TUI_RGB as PALETTE  # noqa: E402
+from .terminal import breath_step  # noqa: E402  (与 TUI 心跳同一亮度级)
 
 #: 16 色档: ANSI 基本色里没有低饱和色, 强行挑 cyan/magenta/yellow/green
 #: 会重新变鲜艳。统一降级到默认浅灰前景 (37), 靠标签与帧相位区分类别,
@@ -156,15 +157,20 @@ def _xterm256(rgb: Tuple[int, int, int]) -> int:
     return 16 + 36 * cr + 6 * cg + cb
 
 
-def colorize(text: str, kind: str, cap: Capability) -> str:
-    """按能力档给一段纯色文本上色 (纯函数, 不写终端)。"""
+def colorize(text: str, kind: str, cap: Capability, step: int = 0) -> str:
+    """按能力档给一段纯色文本上色 (纯函数, 不写终端)。
+
+    ``step`` 是微呼吸亮度级: 只让 RGB 在 ±3% 内起伏, 字形/布局不变。
+    16 色档没有低饱和亮度级, 保持统一默认浅灰 (完全静止的等价降级)。
+    """
     if cap.color == "none":
         return text
     if cap.color == "16":
         return f"{ESC}[{_BASIC.get(kind, 37)}m{text}{RESET}"
+    rgbv = TUI_BREATH_RGB[kind][step % len(TUI_BREATH_RGB[kind])]
     if cap.color == "256":
-        return f"{ESC}[38;5;{_xterm256(PALETTE[kind])}m{text}{RESET}"
-    r, g, b = PALETTE[kind]
+        return f"{ESC}[38;5;{_xterm256(rgbv)}m{text}{RESET}"
+    r, g, b = rgbv
     return f"{ESC}[38;2;{r};{g};{b}m{text}{RESET}"
 
 
@@ -211,7 +217,10 @@ def _glyph(kind: str, frame: int, cap: Capability) -> str:
 
 
 def _bar(frame: int, kind: str, width: int = 18) -> str:
-    """连续流动的活动条: 三角波推进, 首尾相接不跳帧。
+    """[已下线] 连续流动的活动条 —— 极简口径下不再输出到终端。
+
+    保留纯函数仅为兼容既有调用与回归断言; ``render_frame`` 不再使用它。
+    三角波推进, 首尾相接不跳帧。
 
     每类相位偏移 2 格, 四类同屏但节奏独立; 用整数运算保证跨平台一致。
     """
@@ -239,13 +248,11 @@ def render_frame(frame: int, cap: Capability, kinds: Sequence[str] = ICON_KINDS,
         out.append(f"{ESC}[{rows}A")
     for i, kind in enumerate(kinds):
         spec = ICON_SPECS[kind]
-        ch = _glyph(kind, frame, cap)
-        label = spec.label
-        bar = _bar(frame, kind)
-        left = colorize(f"  {ch}  {label:<4s} ", kind, cap)
-        # 活动条用同色但弱化: 不改颜色值, 只把未填充段保持为字符 '-'
-        body = colorize(bar, kind, cap)
-        out.append(CLEAR_LINE + left + body + "  ")
+        # 极简: 字形恒定 (首帧), 无活动条; 唯一变化是亮度级
+        ch = _glyph(kind, 0, cap)
+        step = breath_step(frame)
+        left = colorize(f"  {ch}  {spec.label:<4s} ", kind, cap, step)
+        out.append(CLEAR_LINE + left)
         if i < rows - 1:
             out.append("\n")
     return "".join(out)
@@ -264,13 +271,17 @@ class AnimationLoop:
         self.clock = clock
         self.sleep = sleep
         self.frames_written = 0
+        self._last_text: Optional[str] = None
 
     def write_frame(self, frame: int) -> None:
         text = render_frame(frame, self.cap, self.kinds,
                             first=self.frames_written == 0)
-        # 一次性写入 + flush: 三种终端都不会撕裂半帧
-        self.out.write(text)
-        self.out.flush()
+        # 极简: 亮度级不变就不重绘 (心跳仍走, 但终端几乎什么都不做)
+        if text != self._last_text:
+            # 一次性写入 + flush: 三种终端都不会撕裂半帧
+            self.out.write(text)
+            self.out.flush()
+            self._last_text = text
         self.frames_written += 1
 
     def finish(self) -> None:

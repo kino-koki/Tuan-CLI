@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""把四类线条图标的自配 SMIL 动画渲染成一张总览 GIF。
+"""四类图标的**极简微呼吸**演示 GIF。
 
-终端/浏览器之外的演示产物: 逐帧把与 ``icons-animate-svg.py`` 中 SMIL **同源
-相位**的状态展开成静态 SVG → CairoSVG 栅格化 → Pillow 拼 2x2 → GIF。
+TUI 里要的是「几乎没变化, 但实际有变化」: 字形、几何、布局全部恒定,
+只有亮度在 ±3% 内极缓起伏。因此 GIF 也不再做 2x2 总览 / 活动条 /
+终端帧对照行, 而是单行四张线条图标并排深底, 逐帧只改 opacity。
 
-    python scripts/icons-animated-gif.py --out tuan-line-icons.gif
+    python scripts/icons-animated-gif.py --out tuan-icons-minimal.gif
 
-周期 12s = 2.4s (流动描边/摆动/扫描) 与 1s (DeepSeek 官方点阵环)
-的最小公倍数; 120 帧 × 100ms 恰好闭合 (GIF 时长以 10ms 为单位,
-125ms 会被量化成 120ms 导致 12s 闭合失败, 故采样步长取 100ms,
-SMIL 侧仍保留官方 125ms/格规格)。
-配色来自 TUI 语义色板 (palette.py), 深底为 TUI 的 #1E1E1E;
-每张卡片底部同时展示当前相位的终端 Braille 帧, 证明两端同源。
+配色仍是 TUI 图标层低饱和和谐色 (palette.py 单一来源), 深底 #1E1E1E。
+``frame_svg`` 及 ``flow`` / ``sway`` / ``ds_dot`` 等相位函数保留为
+**设计源相位复现工具** (回归与可复现性), 不再用于这张演示 GIF。
 """
 from __future__ import annotations
 
@@ -133,6 +131,16 @@ def frame_svg(kind: str, t: float) -> str:
             + circle + stat + dyn + "</svg>")
 
 
+def minimal_frame_svg(kind: str, step: int) -> str:
+    """极简帧: 几何一字不动, 只有整组 opacity 与 TUI 的 4 级亮度对应。"""
+    from tuan_cli.tui.icons.palette import TUI_BREATH_HEX
+    c = TUI_BREATH_HEX[kind][step % len(TUI_BREATH_HEX[kind])]
+    head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+            f'width="24" height="24" fill="none" stroke="{c}" stroke-width="2" '
+            f'stroke-linecap="round" stroke-linejoin="round">')
+    return head + GEOM[kind] + "</svg>"
+
+
 def font(size: int):
     for p in ("/usr/share/fonts/truetype/alibaba-puhuiti/AlibabaPuHuiTi-2-75-SemiBold.ttf",
               "/usr/share/fonts/truetype/noto-serif/NotoSerifSC-VF.ttf",
@@ -153,46 +161,36 @@ def braille_font(size: int):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT / "tuan-line-icons.gif"))
-    ap.add_argument("--frames", type=int, default=120)
-    ap.add_argument("--duration", type=int, default=100,
-                    help="帧间隔 ms (GIF 以 10ms 为单位, 默认 100ms)")
-    ap.add_argument("--cell", type=int, default=220)
+    ap.add_argument("--out", default=str(ROOT / "tuan-icons-minimal.gif"))
+    ap.add_argument("--frames", type=int, default=4,
+                    help="帧数 (默认 4 = 一个完整亮度三角波, 无重复帧)")
+    ap.add_argument("--duration", type=int, default=800,
+                    help="帧间隔 ms (默认 800ms/级, 4 帧 = 3.2s 一轮)")
+    ap.add_argument("--cell", type=int, default=96)
     a = ap.parse_args()
-    cell, pad, head, tail = a.cell, 18, 34, 30
-    W = cell * 2 + pad * 3
-    H = (cell + head + tail) * 2 + pad * 3
-    fnt = font(17)
-    bfnt = braille_font(20)
+    cell, pad = a.cell, 12
+    W = cell * len(KINDS) + pad * (len(KINDS) + 1)
+    H = cell + pad * 2
     frames = []
-    step = a.duration / 1000.0
     for i in range(a.frames):
-        t = i * step   # 120 × 100ms = 12s 闭合周期
+        step = i % 4                # 与 TUI BREATH_STEPS 一致的 4 级三角波
         canvas = Image.new("RGB", (W, H), BG)
-        d = ImageDraw.Draw(canvas)
         for idx, kind in enumerate(KINDS):
-            x = pad + (idx % 2) * (cell + pad)
-            y = pad + (idx // 2) * (cell + head + pad)
-            d.rounded_rectangle([x, y, x + cell, y + cell + head + tail], radius=14,
-                                fill=CARD, outline=LINE, width=2)
-            d.text((x + 14, y + 7), LABELS[kind], font=fnt, fill=INK)
-            png = cairosvg.svg2png(bytestring=frame_svg(kind, t).encode(),
-                                   output_width=cell - 24, output_height=cell - 24)
+            png = cairosvg.svg2png(
+                bytestring=minimal_frame_svg(kind, step).encode(),
+                output_width=cell - 16, output_height=cell - 16)
             im = Image.open(io.BytesIO(png)).convert("RGBA")
             bg = Image.new("RGBA", im.size, BG)
             bg.alpha_composite(im)
-            canvas.paste(bg.convert("RGB"), (x + 12, y + head))
-            # 终端帧对照行: 当前相位对应的 Braille 帧 (与 icons/terminal.py 同源)
-            tf = int(t / 0.09) % 8   # TUI 心跳 90ms/帧
-            ch = ICON_SPECS[kind].frames[tf]
-            d.text((x + 14, y + head + cell - 18), f"TUI {ch}",
-                   font=bfnt, fill=COLORS[kind])
-        frames.append(canvas.convert("P", palette=Image.ADAPTIVE, colors=96))
+            canvas.paste(bg.convert("RGB"),
+                         (pad + idx * (cell + pad) + 8, pad + 8))
+        frames.append(canvas.convert("P", palette=Image.ADAPTIVE, colors=64))
     out = Path(a.out)
     frames[0].save(out, save_all=True, append_images=frames[1:],
                    duration=a.duration, loop=0, optimize=True, disposal=2)
     print("wrote", out, out.stat().st_size, "bytes |", len(frames),
-          "frames |", canvas.size, "| duration", a.duration)
+          "frames |", canvas.size, "| duration", a.duration,
+          "| loop", len(frames) * a.duration, "ms")
 
 
 if __name__ == "__main__":

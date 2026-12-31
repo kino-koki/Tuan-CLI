@@ -23,12 +23,12 @@
 `icons/palette.py` 单一来源解析（`ICON_SPECS[kind].style` 的 `class:icon*`），
 与终端帧、`live.py` 的 ANSI 序列、GIF 演示完全同源：
 
-| 类别 | TUI class | 柔和色 | 连贯动效 (SMIL) |
+| 类别 | TUI class | 柔和色 | 极简动效 |
 |---|---|---|---|
-| 输出 | iconoutput | 雾蓝 `#ACC5E1` | 气泡描边流动 + 三条文字行依次长出 |
-| 思考 | iconthinking | 灰紫 `#DBB4E1` | 芯片外框流动 + DeepSeek 官方 8 格点阵环 |
-| 工具 | icontool | 米沙 `#D9C8A1` | 扳手描边流动 + spline 缓动摆动 |
-| 联网 | iconsearch | 灰绿 `#B6D4BD` | 地球外圈流动 + 经线扫动 + 纬线扫描线 |
+| 输出 | iconoutput | 雾蓝 `#ACC5E1` | 4 级亮度微呼吸（字形恒定） |
+| 思考 | iconthinking | 灰紫 `#DBB4E1` | 4 级亮度微呼吸（字形恒定） |
+| 工具 | icontool | 米沙 `#D9C8A1` | 4 级亮度微呼吸（字形恒定） |
+| 联网 | iconsearch | 灰绿 `#B6D4BD` | 4 级亮度微呼吸（字形恒定） |
 
 16 色档统一降级到默认浅灰前景（ANSI 基本色没有低饱和色，强行映射会重新
 变鲜艳）；256 色及以上由 `_xterm256()` 取柔和近似。
@@ -99,15 +99,14 @@ python -m tuan_cli.tui.icons.live --interval 0.09 --kind search
 - `tests/test_round15_regressions.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
   帧序列、连贯时钟、包装脚本与资产不退化。
 
-## 6.1 线条样式、TUI 专属配色与思考动效换版
+## 6.1 线条样式、TUI 专属配色与极简微呼吸
 
 四个 SVG 的**设计源**已换成 MIT 仓库 Feather 的现成线条几何（见
 `icons/svg/ATTRIBUTION.md`），并自配 SMIL 动画；本文件关于 `live.py`
 跨平台渲染、`PALETTE` 四色、帧相位与 ANSI 原地重绘的描述继续成立 ——
-`live.py` 不读 SVG 文件，终端帧是 TUAN 自有资产。thinking 的动效已换成
-参考 DeepSeek 官方点阵环（8 格 × 125ms / 1s 一圈），`terminal.py` 的
-Braille 帧同步改为 8 点位顺时针 3 点弧，周期闭合改为 12s。详见
-`docs/TUI_ICONS_LINE.md`。
+`live.py` 不读 SVG 文件。动效已收敛为**极简微呼吸**：字形恒定、无活动条，
+只有 `class:icon*0..3` 在 ±3% 内切亮度级（2.88s 一轮），且亮度不变时
+跳过重绘；演示 GIF 仅 4 帧单行四格。详见 `docs/TUI_ICONS_LINE.md`。
 
 ## 7. 不做清单
 

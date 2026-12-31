@@ -45,23 +45,18 @@ class TestPureColorSvg:
         assert L.PALETTE["tool"] == (0xD9, 0xC8, 0xA1)      # 米沙 ← warning
         assert L.PALETTE["search"] == (0xB6, 0xD4, 0xBD)    # 灰绿 ← success
 
-    def test_each_svg_is_smoothly_animated(self):
+    def test_each_svg_is_minimally_animated(self):
+        # 极简口径: 每张只有一个微呼吸 animate, 几何不动
         for kind in T.ICON_KINDS:
             root = ET.parse(T.svg_path(kind)).getroot()
             anims = [e for e in root.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) >= 2, f"{kind} 动效不足"
+            assert len(anims) == 1, f"{kind} 不是极简微呼吸"
+            assert anims[0].get("attributeName") == "opacity"
             assert all("indefinite" in (a.get("repeatCount") or "") for a in anims)
-            # 连贯 = spline 缓动 / 连续变换 / 线性流动描边 (首尾视觉等价)
-            def smooth(a):
-                if a.get("calcMode") == "spline" or a.tag.endswith("}animateTransform"):
-                    return True
-                v = (a.get("values") or "").split(";")
-                return (a.get("attributeName") == "stroke-dashoffset"
-                        and len(v) == 2 and v[0].strip() in ("0", "-2", "-5", "-7")
-                        and v[1].strip().startswith("-"))
-            assert any(smooth(a) for a in anims), \
-                f"{kind} 缺少缓动/连续变换 (会跳帧)"
+            # 连贯 = 三角波亮度首尾相接 (0.97 → ... → 0.97), 不跳帧
+            v = (anims[0].get("values") or "").split(";")
+            assert len(v) == 5 and v[0] == v[-1] and v[2] == "1", kind
 
     def test_svgs_are_stroke_based_line_icons(self):
         for kind in T.ICON_KINDS:
@@ -121,7 +116,7 @@ class TestCapabilities:
             if mode == "none":
                 assert "\x1b[" not in s
             elif mode == "truecolor":
-                assert "\x1b[38;2;172;197;225m" in s
+                assert "\x1b[38;2;167;191;218m" in s
             elif mode == "256":
                 assert "\x1b[38;5;" in s
             else:
@@ -190,8 +185,9 @@ class TestLoop:
     def test_six_frames_no_stacking(self):
         n, s = self._run()
         assert n == 6
-        assert s.count("\x1b[4A") == 5            # 首帧不回退
-        assert s.count(L.CLEAR_LINE) == 24        # 6 × 4 行
+        # 极简: 心跳照走, 但亮度级不变就不重绘; 6 帧最多 2 次上移
+        assert 1 <= s.count("\x1b[4A") <= 2
+        assert s.count(L.CLEAR_LINE) == 8         # 只有 2 次重绘 × 4 行
         assert s.count(L.CURSOR_HIDE) == 1
         assert s.endswith(L.RESET + L.CURSOR_SHOW + "\n")
 
@@ -205,7 +201,8 @@ class TestLoop:
 
         n, s = self._run(clock=clock, interval=0.09)
         assert n == 6
-        assert s.count("\x1b[4A") == 5
+        # 阶梯时钟下仍是单一时钟推导帧号, 且只重绘变化过的亮度级
+        assert 1 <= s.count("\x1b[4A") <= 2
 
     def test_keyboard_interrupt_restores_cursor(self):
         out = io.StringIO()
@@ -251,7 +248,8 @@ class TestEntryPoints:
              "--frames", "3", "--ascii", "--color", "16"],
             cwd=str(ROOT), capture_output=True, text=True, timeout=30)
         assert p.returncode == 0
-        assert p.stdout.count("\x1b[4A") == 2
+        # 16 色档无亮度级 → 完全静止, 最多一次上移
+        assert p.stdout.count("\x1b[4A") <= 1
         assert "\x1b[?25h" in p.stdout
         assert not any(0x2800 <= ord(c) <= 0x28FF for c in p.stdout)
 

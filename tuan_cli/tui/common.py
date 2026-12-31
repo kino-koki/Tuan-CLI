@@ -450,11 +450,33 @@ _ICON_TONES = {
     "iconsearch": _mute_icon(_SUCCESS),        # ← success
 }
 
+#: 极简微呼吸: 字形与布局恒定, 只有亮度在 ±3% 内极缓起伏。
+#: 4 级乘子走一个 2.88s 的三角波 (0.97 → 0.99 → 1 → 0.99), 无旋转、无
+#: 流动描边、无点阵环、无活动条 —— "几乎没变化, 但实际有变化"。
+BREATH_STEPS = 4
+BREATH_MULTIPLIERS = (0.97, 0.99, 1.00, 0.99)
+
+
+def _breath_tone(hex_color: str, m: float) -> str:
+    h = hex_color.lstrip("#")
+    return "#" + "".join(
+        f"{min(255, round(int(h[i:i + 2], 16) * m)):02X}" for i in (0, 2, 4))
+
+
+#: 每个图标层键派生 4 个亮度级: iconoutput0 .. iconsearch3
+_ICON_BREATH = {
+    f"{name}{i}": _breath_tone(color, m)
+    for name, color in _ICON_TONES.items()
+    for i, m in enumerate(BREATH_MULTIPLIERS)
+}
+
 _STYLE_DICT = {
     # 终端整体深灰底 (Codex CLI) —— 根样式兜底, 使未着色区域也是深灰而非白
     "": "bg:#1E1E1E",
     # ---- 活动图标层: 语义色与正文灰混合出的低饱和和谐色 (TUI 专属) ----
+    # 4 级微呼吸亮度 (字形恒定, 仅亮度 ±3% 极缓起伏), 见 BREATH_MULTIPLIERS
     **_ICON_TONES,
+    **_ICON_BREATH,
     # 盒子 (吉祥物 / 模型 / 目录) 主强调亮蓝
     "title": _PRIMARY,
     "boxsub": _BLUE_DIM,

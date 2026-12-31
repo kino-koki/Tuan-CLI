@@ -72,26 +72,24 @@ class TestLineStyleSvg:
             assert r.get("stroke-width") == "2"
             assert r.get("stroke-linecap") == "round" and r.get("stroke-linejoin") == "round"
 
-    def test_smil_animations_indefinite_and_plural(self):
+    def test_smil_animations_indefinite_and_minimal(self):
         for kind in BUILDER.FEATHER:
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             anims = [e for e in r.iter()
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
-            assert len(anims) >= 2, kind
+            assert len(anims) == 1, kind
             assert all(a.get("repeatCount") == "indefinite" for a in anims)
 
-    def test_flow_dasharray_span_is_closed_loop(self):
-        """dashoffset 0 → -span, span == dasharray 周期 ⇒ 首尾视觉等价不跳帧。"""
+    def test_svg_has_no_moving_geometry(self):
+        """极简口径: 流动描边/摆动/扫描全部下线, 只剩 opacity 微呼吸。"""
         for kind, (a, b, span) in GIFMAKER.FLOWS.items():
             assert span == a + b, (kind, span, a + b)
-            assert a >= 4 * b, "缺口不应擦掉大半轮廓"
             r = ET.parse(SVG / f"{kind}.svg").getroot()
             flows = [e for e in r.iter()
                      if e.get("attributeName") == "stroke-dashoffset"
                      and (e.get("values") or "").startswith("0;-")]
-            assert flows, f"{kind} 缺少流动描边"
-            assert any(e.get("values") == f"0;-{span}" for e in flows), kind
-            assert any(e.get("stroke-dasharray") == f"{a} {b}" for e in r.iter()), kind
+            assert not flows, f"{kind} 仍含已下线的流动描边"
+            assert not any(e.get("stroke-dasharray") for e in r.iter()), kind
 
     def test_periods_close_at_12s(self):
         # 流动/摆动/扫描 2.4s, DeepSeek 官方点阵环 1s; lcm(2.4, 1) = 12
@@ -146,7 +144,7 @@ class TestGifGenerator:
         from PIL import Image
         im = Image.open(out)
         assert im.format == "GIF" and im.n_frames == 6
-        assert im.info.get("loop") == 0 and im.info.get("duration") == 100
+        assert im.info.get("loop") == 0 and im.info.get("duration") == 800
 
 
 class TestAssets:

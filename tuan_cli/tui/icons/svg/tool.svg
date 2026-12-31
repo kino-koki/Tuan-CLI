@@ -1,16 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#D9C8A1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="tool · 调用工具">
   <title>TUAN tool · 线条动态 (base: Feather / MIT)</title>
-  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL stroke-dashoffset flow, DeepSeek-style 8-cell dot-ring (1s, 125ms/cell, opacity 1/.6/.35/.15), rotate sway and clipped scan lines. Single stroke color, fill=none. Terminal counterpart: tool Braille frames in icons/terminal.py.</desc>
-  <g>
-    <animateTransform attributeName="transform" type="rotate"
-                      values="-7 12 12;7 12 12;-7 12 12" dur="2.4s"
-                      calcMode="spline"
-                      keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
-                      repeatCount="indefinite"/>
-    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"
-          stroke-dasharray="75 15" stroke-dashoffset="0">
-      <animate attributeName="stroke-dashoffset" values="0;-90"
-               dur="2.4s" repeatCount="indefinite"/>
-    </path>
+  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL micro-breath: a single opacity triangle wave (0.97/0.99/1/0.99, 2.88s) on the whole group; geometry never moves. Single muted TUI stroke color, fill=none. Terminal counterpart: tool Braille frames in icons/terminal.py.</desc>
+  <g opacity="0.97">
+    <animate attributeName="opacity" values="0.97;0.99;1;0.99;0.97"
+             dur="2.88s" repeatCount="indefinite"/>
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
   </g>
 </svg>

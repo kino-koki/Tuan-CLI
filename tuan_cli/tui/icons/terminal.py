@@ -18,6 +18,11 @@
 的 ``<desc>`` 与 ``ATTRIBUTION.md``)。
 四种类别彼此独立: 不同图案、不同标签、不同语义色、不同 SVG。
 
+**极简微呼吸**: TUI 里字形与布局恒定, 不旋转、不流动、不加活动条, 只有
+颜色亮度在 ±3% 内极缓起伏 (4 级三角波, 2.88s 一轮) —— 几乎没变化,
+但实际有变化。``ICON_SPECS[kind].frames`` 仍保留完整 8 帧供 SVG/GIF 设计源
+与诊断使用, ``icon_fragment`` 恒取首帧。
+
 宽度安全: 帧全部取自 U+2800 Braille 块 (East Asian Width = N, 恒占 1 列),
 不用 emoji / 几何图形 (ambiguous 宽度在中文 locale 会占 2 列导致布局错位)。
 """
@@ -31,10 +36,19 @@ __all__ = [
     "ICON_KINDS", "ICON_SPECS", "FRAME_COUNT", "IconSpec",
     "glyph", "icon_frame", "icon_fragment", "detect_activity",
     "svg_path", "describe_icons", "SEARCH_KEYWORDS",
+    "breath_step", "BREATH_STEPS", "BREATH_FRAMES_PER_STEP",
 ]
 
 ICON_KINDS: Tuple[str, ...] = ("output", "thinking", "tool", "search")
-FRAME_COUNT = 8  # 与 _MOON_FRAMES 长度一致, 直接复用心跳帧索引
+FRAME_COUNT = 8  # 设计源/GIF 仍用 8 相位; TUI 上屏只用首帧
+
+# 微呼吸: 心跳 90ms, 每 8 个心跳换一级 → 720ms/级, 4 级 = 2.88s 一轮。
+# reduced 档心跳已放大 4 倍到 360ms, 故每 2 个心跳换一级, 轮次不变。
+BREATH_FRAMES_PER_STEP = 8
+try:
+    from ..common import BREATH_STEPS  # TUI 主题内的亮度级数 (单一来源)
+except Exception:  # noqa: BLE001 - common 不可导入时用同一默认值
+    BREATH_STEPS = 4  # 与 _MOON_FRAMES 长度一致, 直接复用心跳帧索引
 
 #: 工具名命中这些关键词 → 归类为"联网搜索"而非普通"调用工具"
 SEARCH_KEYWORDS: Tuple[str, ...] = (
@@ -108,11 +122,29 @@ def icon_fragment(kind: str, frame: int = 0, *, with_label: bool = False,
     if mode == "off":
         return []
     spec = ICON_SPECS.get(kind) or ICON_SPECS["output"]
-    ch = glyph(kind, icon_frame(frame, profile, mode))
-    out: List[Tuple[str, str]] = [(spec.style, ch + " ")]
+    # 字形恒定 (首帧), 唯一变化是 style 的亮度级别 —— 极简微呼吸
+    ch = glyph(kind, 0)
+    step = breath_step(frame, profile, mode)
+    out: List[Tuple[str, str]] = [(f"{spec.style}{step}", ch + " ")]
     if with_label:
         out.append(("class:textdim", spec.label + " "))
     return out
+
+
+def breath_step(frame: int, profile: str = "full",
+                mode: str = "dynamic") -> int:
+    """把心跳帧折算成微呼吸亮度级 (纯函数, 便于断言)。
+
+    - ``static`` / ``off`` / ``profile=off`` → 恒 0 (完全静止);
+    - ``reduced`` 心跳已降频 4 倍, 每 2 帧换一级, 保持 2.88s 轮次;
+    - 其余每 8 帧换一级, 4 级三角波走完约 2.88s。
+
+    返回的是**亮度级**, 不是字形帧: TUI 上屏永远同一个字符。
+    """
+    if mode == "static" or mode == "off" or profile == "off":
+        return 0
+    per = 2 if profile == "reduced" else BREATH_FRAMES_PER_STEP
+    return (int(frame) // per) % BREATH_STEPS
 
 
 def detect_activity(*, streaming: bool = False, thinking: bool = False,
@@ -152,6 +184,6 @@ def describe_icons(mode: str = "dynamic") -> List[str]:
     for kind in ICON_KINDS:
         spec = ICON_SPECS[kind]
         shown = "隐藏" if mode == "off" else glyph(kind, 0)
-        phase = "动态" if mode == "dynamic" and spec.frames != (spec.frames[0],) * len(spec.frames) else "静态"
+        phase = "微动" if mode == "dynamic" else "静态"
         out.append(f"{shown}  {kind:9s} {spec.label:4s} {phase}  svg/{spec.svg}")
     return out

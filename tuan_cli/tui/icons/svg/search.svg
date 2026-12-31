@@ -1,32 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#B6D4BD" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="search · 联网搜索">
   <title>TUAN search · 线条动态 (base: Feather / MIT)</title>
-  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL stroke-dashoffset flow, DeepSeek-style 8-cell dot-ring (1s, 125ms/cell, opacity 1/.6/.35/.15), rotate sway and clipped scan lines. Single stroke color, fill=none. Terminal counterpart: search Braille frames in icons/terminal.py.</desc>
-  <defs>
-    <clipPath id="globe-line-clip"><circle cx="12" cy="12" r="10"/></clipPath>
-  </defs>
-  <circle cx="12" cy="12" r="10" stroke-dasharray="79 16" stroke-dashoffset="0">
-    <animate attributeName="stroke-dashoffset" values="0;-95"
-             dur="2.4s" repeatCount="indefinite"/>
-  </circle>
-  <line x1="2" y1="12" x2="22" y2="12"/>
-  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-  <g clip-path="url(#globe-line-clip)" opacity="0.75">
-    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10">
-      <animateTransform attributeName="transform" type="translate"
-                        values="-3.5 0;3.5 0;-3.5 0" dur="2.4s"
-                        calcMode="spline"
-                        keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
-                        repeatCount="indefinite"/>
-    </path>
-    <line x1="2" y1="4" x2="22" y2="4" opacity="0.5">
-      <animate attributeName="y1" values="4;20;4" dur="2.4s"
-               calcMode="spline"
-               keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
-               repeatCount="indefinite"/>
-      <animate attributeName="y2" values="4;20;4" dur="2.4s"
-               calcMode="spline"
-               keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
-               repeatCount="indefinite"/>
-    </line>
+  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL micro-breath: a single opacity triangle wave (0.97/0.99/1/0.99, 2.88s) on the whole group; geometry never moves. Single muted TUI stroke color, fill=none. Terminal counterpart: search Braille frames in icons/terminal.py.</desc>
+  <g opacity="0.97">
+    <animate attributeName="opacity" values="0.97;0.99;1;0.99;0.97"
+             dur="2.88s" repeatCount="indefinite"/>
+    <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
   </g>
 </svg>

@@ -58,22 +58,20 @@ class TestDeepSeekDotRingSpec:
             assert BUILDER.ds_dot(i, 0) == BUILDER.ds_dot(i, 12.0)
             assert 0.15 <= BUILDER.ds_dot(i, 0.037) <= 1.0
 
-    def test_svg_uses_discrete_animate_with_official_delays(self):
-        r = ET.parse(SVG / "thinking.svg").getroot()
-        anims = [e for e in r.iter() if e.tag.endswith("}animate")]
-        disc = [a for a in anims if a.get("calcMode") == "discrete"]
-        assert len(disc) == 8
-        assert {a.get("dur") for a in disc} == {"1s"}
-        assert {a.get("values") for a in disc} == {
-            ";".join(str(x) for x in BUILDER.DS_LEVELS)}
-        assert [a.get("begin") for a in disc] == [
-            f"-{(8 - i) * 0.125:g}s" for i in range(8)]
-        assert all(a.get("repeatCount") == "indefinite" for a in disc)
-        # 每组初始静止 opacity .15
-        groups = [e for e in r.iter() if e.tag.endswith("}g")
-                  and [c for c in e if c.tag.endswith("}animate")]]
-        assert len(groups) == 8
-        assert all(g.get("opacity") == "0.15" for g in groups)
+    def test_svg_is_minimal_micro_breath(self):
+        # 极简口径: 四张 SVG 各只有一个微呼吸 animate, 无离散点阵/流动/摆动
+        for kind in ("output", "thinking", "tool", "search"):
+            r = ET.parse(SVG / f"{kind}.svg").getroot()
+            anims = [e for e in r.iter()
+                     if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
+            assert len(anims) == 1, kind
+            a = anims[0]
+            assert a.get("attributeName") == "opacity"
+            assert a.get("values") == "0.97;0.99;1;0.99;0.97"
+            assert a.get("dur") == "2.88s"
+            assert a.get("repeatCount") == "indefinite"
+        # ds_dot / DS_LEVELS 仍作为设计源相位复现工具保留 (不进入 SVG)
+        assert BUILDER.DS_LEVELS == (1, .6, .35, .15, .15, .15, .15, .15)
 
     def test_feather_geometry_still_verbatim(self):
         r = ET.parse(SVG / "thinking.svg").getroot()
@@ -127,10 +125,11 @@ class TestGifContract:
         assert not [e for e in ET.fromstring(s).iter() if e.tag.endswith("}animate")]
 
     def test_generator_shows_terminal_frame_counterpart(self):
+        # 极简口径: 演示 GIF 不再带终端帧对照行 / 2x2 卡片
         src = (ROOT / "scripts/icons-animated-gif.py").read_text(encoding="utf-8")
-        assert "ICON_SPECS" in src and "braille_font" in src and 'f"TUI {ch}"' in src
+        assert "minimal_frame_svg" in src and "_bar" not in src[src.index("def main()"):]
 
-    def test_generator_runs_120_frames(self, tmp_path):
+    def test_generator_runs_minimal_four_frames(self, tmp_path):
         out = tmp_path / "x.gif"
         p = __import__("subprocess").run(
             [sys.executable, str(ROOT / "scripts/icons-animated-gif.py"),
@@ -139,8 +138,9 @@ class TestGifContract:
         assert p.returncode == 0, p.stderr
         from PIL import Image
         im = Image.open(out)
-        assert im.n_frames == 4 and im.info["duration"] == 100
-        assert im.size[1] > 600        # 含终端帧对照行的卡片高度
+        assert im.n_frames == 4 and im.info["duration"] == 800
+        assert im.size[1] < 200        # 单行四格, 无卡片/对照行
+        assert im.size[0] > 400
 
 
 class TestPolishAndNoRegressions:

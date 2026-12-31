@@ -4,8 +4,9 @@
 而是 TUI 主题内派生的**低饱和图标层** (语义色与正文灰混合, 明度接近、
 彼此和谐): ``ICON_SPECS[kind].style`` 是 ``class:iconoutput`` /
 ``class:iconthinking`` / ``class:icontool`` / ``class:iconsearch``,
-这里把它们解析成真实 hex 与 RGB,
-供三处消费且只允许这一处定义:
+这里把它们解析成真实 hex 与 RGB, 并派生 4 级微呼吸亮度级
+(``_STYLE_DICT`` 的 ``icon*0..3`` 键, 由 TUI 主题生成), 供三处消费且只允许
+这一处定义:
 
   - ``svg/*.svg`` 的单一 ``stroke`` (线条设计源, TUI 专属);
   - ``live.py`` 的 ``PALETTE`` (独立终端动画的 truecolor/256 序列);
@@ -22,6 +23,7 @@ from typing import Dict, Tuple
 __all__ = [
     "TUI_HEX", "TUI_RGB", "TUI_BG", "TUI_CARD", "TUI_TEXT", "TUI_BORDER",
     "STYLE_CLASS_FOR_KIND", "hex_for_style", "rgb", "fallback_matches_theme",
+    "TUI_BREATH_HEX", "TUI_BREATH_RGB", "BREATH_STEPS",
 ]
 
 #: 深底 (ROOT STYLE 的 ``""`` 项), TUI 的整体观感底色
@@ -89,3 +91,23 @@ def fallback_matches_theme() -> bool:
     if not style:
         return True      # 无法导入时无从比对, 不算漂移
     return all(style.get(cls) == color for cls, color in _FALLBACK.items())
+
+
+try:
+    from ..common import BREATH_STEPS  # TUI 主题内的亮度级数
+except Exception:  # noqa: BLE001
+    BREATH_STEPS = 4
+
+_STYLE = _style_dict()
+
+#: 微呼吸亮度级 (单一来源: 直接读 _STYLE_DICT 的 icon* 派生键)。
+#: TUI 上屏字形恒定, 只有这些 RGB 在 ±3% 内极缓起伏。
+TUI_BREATH_HEX: Dict[str, Tuple[str, ...]] = {
+    kind: tuple(_STYLE.get(f"{cls}{i}") or TUI_HEX[kind]
+                for i in range(BREATH_STEPS))
+    for kind, cls in STYLE_CLASS_FOR_KIND.items()
+}
+TUI_BREATH_RGB: Dict[str, Tuple[Tuple[int, int, int], ...]] = {
+    kind: tuple(rgb(h) for h in hs)
+    for kind, hs in TUI_BREATH_HEX.items()
+}

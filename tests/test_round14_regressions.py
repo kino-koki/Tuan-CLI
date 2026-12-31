@@ -115,7 +115,7 @@ class TestTerminalFrames:
     def test_icon_fragment_off_is_empty(self):
         assert T.icon_fragment("tool", 3, mode="off") == []
         frag = T.icon_fragment("search", 3, with_label=True)
-        assert frag[0][0] == "class:iconsearch" and frag[1][1] == "联网 "
+        assert frag[0][0] == "class:iconsearch0" and frag[1][1] == "联网 "
 
     def test_detect_activity_priority(self):
         assert T.detect_activity(running=["web_search"]) == "search"
@@ -223,7 +223,7 @@ class TestLayout:
         t._streaming = True
         t._stream_buf = "hi"
         line = t._activity_line()
-        assert line and line[0][0] == "class:iconoutput" and line[1][1] == "输出 "
+        assert line and line[0][0] == "class:iconoutput0" and line[1][1] == "输出 "
         prefs.set_activity_icons("off")
         assert t._activity_line() is None
 
@@ -232,7 +232,7 @@ class TestLayout:
         t._busy = True
         t._running = ["web_search"]
         parts = t._working_status_line()
-        assert parts[0][0] == "class:iconsearch"       # 联网搜索语义色
+        assert parts[0][0] == "class:iconsearch0"       # 联网搜索语义色
         assert parts[0][1] == T.glyph("search", 0) + " "
         assert any("Working" in seg for _c, seg in parts)
 
@@ -266,7 +266,7 @@ class TestLayout:
         t._tool_start_times["web_search"] = __import__("time").monotonic()
         screen = t._scrolled_lines()
         lines = [line for line in screen if isinstance(line, list)]
-        assert any(line and line[0][0] == "class:iconsearch"
+        assert any(line and line[0][0] == "class:iconsearch0"
                    and line[0][1] == T.glyph("search", 0) + " " for line in lines)
 
     def test_thinking_audit_title_has_icon(self, tmp_path):

@@ -494,6 +494,33 @@ cyan/magenta/yellow/green 会重新变鲜艳；靠标签与帧相位区分类别
 生效资产无旧高饱和 hex、四处消费者单一来源、16 色统一浅灰、truecolor/256 口径、
 四类别独立性与 Web 隔离。ATTRIBUTION / 三份设计文档 / README 同步口径。
 
+### 新增 · 动效收敛为极简微呼吸（几乎没变化，但实际有变化）
+
+用户纠偏：TUI 常驻指示行不需要表演式动效，流动描边 / DeepSeek 点阵环 /
+摆动 / 扫描线 / 活动条 / 2×2 总览 GIF 太复杂、太繁杂。现全部收起，**字形、
+几何、布局恒定**，只有亮度在 ±3% 内极缓起伏。
+
+| 层 | 落地 |
+|---|---|
+| TUI 主题 | `common.py` 加 `BREATH_STEPS=4` / `BREATH_MULTIPLIERS=(.97,.99,1,.99)`，`_ICON_BREATH` 派生 `icon*0..3` 共 16 个亮度键 |
+| 上屏 | `terminal.py::breath_step()`（心跳 90ms × 8 帧/级 × 4 级 = 2.88s；reduced 档每 2 帧换一级保持同样时钟）；`icon_fragment` 字符恒首帧，仅切 `class:icon*N` |
+| 独立渲染 | `live.py` 去掉活动条输出、`colorize(..., step)` 用 `TUI_BREATH_RGB`、`AnimationLoop.write_frame` 亮度不变则跳过重绘（6 个心跳最多 2 次重绘） |
+| SVG | 四张各只剩 1 个 `<animate attributeName="opacity" values="0.97;0.99;1;0.99;0.97" dur="2.88s">`；`stroke-dasharray` / `transform` / `animateTransform` 全部移除；文件从 1605/3067/1311/1994 降到 886/1212/971/985 字节 |
+| GIF | 单行四格、4 帧 × 800ms = 3.2s 一轮、无重复帧/卡片/文字/对照行；444×120、约 15KB（此前 120 帧 2.7MB）；相邻帧平均像素差 < 2/255 |
+
+`palette.py::TUI_BREATH_HEX` / `TUI_BREATH_RGB` 是唯一读取点，
+`terminal.py` / `live.py` / GIF 演示同源。16 色档没有低饱和亮度级，保持统一
+浅灰、完全静止（等价降级）。`ds_dot` / `DS_LEVELS` / `frame_svg` / `_bar` /
+`flow` / `sway` 保留为**设计源复现工具**（回归与可复现性），不再进入 SVG
+或演示 GIF；Feather 几何逐字保留、MIT 署名与 Web UI 隔离继续成立。
+`/icons status` 的相位文案由「动态」改「微动」。
+
+新增 `tests/test_round20_regressions.py`（18 项）：字形恒定、4 级三角波、
+2.88s 轮次、亮度差 ≤7/255、单 animate 契约、几何无运动属性、40 心跳 ≤4
+种帧、循环跳过重复帧、16 色全静止、GIF 单行 4 帧与相邻帧差异 <2/255。
+round14–19 相关契约断言同步到极简口径；ATTRIBUTION / 三份设计文档 /
+README 全部改写，删去已下线的点阵环/流动描边/12s/120 帧表述。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:
