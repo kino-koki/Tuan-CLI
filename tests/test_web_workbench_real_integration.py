@@ -114,3 +114,37 @@ class TestLiveContract:
         """真实 /api/meta 的 server_version 来自 __version__, 不带 v。"""
         m = re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', VERSION)
         assert m and not m.group(1).startswith("v")
+
+
+# ---------------------------------------------------------------- P0 契约
+class TestP0Contracts:
+    """Claude Code 桌面端调研落地后的静态契约守护 (不碰后端/令牌/布局)。"""
+
+    def test_aria_and_live_regions(self):
+        assert 'id="convo" role="log"' in HTML
+        assert 'aria-live="polite"' in HTML
+        assert 'class="cfoot" role="status"' in HTML
+        assert 'aria-keyshortcuts="Escape"' in HTML
+        assert 'aria-current="' in HTML
+        assert 'aria-label="会话列表"' in HTML
+
+    def test_global_reduced_motion(self):
+        assert '@media (prefers-reduced-motion: reduce)' in HTML
+        assert 'animation-iteration-count:1!important' in HTML
+        assert 'scroll-behavior:auto!important' in HTML
+
+    def test_transcript_density_is_view_only(self):
+        assert "DENSITY=['normal','verbose','summary']" in HTML
+        assert "tuan-web.transcript-density" in HTML
+        assert 'function applyDensity(' in HTML and 'function setDensity(' in HTML
+        assert "dataset.transcript='tool'" in HTML
+        assert "dataset.transcript='reason'" in HTML
+        # 占位与轨迹分流: delta 不再吞掉思考轨迹
+        assert ".thinking:not([data-transcript])" in HTML
+        # 不引入官方 Ctrl/Cmd+O, 避免宿主快捷键冲突
+        assert 'aria-keyshortcuts="Control+O"' not in HTML
+
+    def test_approval_comment_is_optional(self):
+        assert 'data-ap-comment=' in HTML and 'data-live-comment' in HTML
+        assert 'if(cm)body.comment=cm' in HTML
+        assert '/api/approve' in HTML

@@ -206,3 +206,54 @@ HttpOnly cookie（JS 读不到但 LIVE 连上）、CUA 面板注入、4 看板�
 被消费、停止态计算值 `rgb(247,230,228)`、暗色 `theme-color`。
 五套历史回归（scope / polish / powers / revert / live_panels）与
 `node --check` 全通过，设计令牌、中国红、自有形态不变。
+
+## P0 落地 · Claude Code 桌面端调研后的契约补齐
+
+依据 `ClaudeCode桌面端体验调研与Tuan工作台融入方案.md` 的 P0 阶段，
+只动前端单文件，不新增后端端点、不动设计令牌、不重构布局。
+
+**① 全局无障碍降级**：`@media (prefers-reduced-motion: reduce)` 统一把
+animation / transition / scroll-behavior 压到近零（`!important`），不动任何
+静态视觉令牌。实测开启减少动态效果后过渡时长 `1e-06s`。
+
+**② aria 契约**：`#convo` 为 `role=log aria-live=polite`、`.cfoot` 为
+`role=status aria-live=polite`、审批看板为 `role=region aria-live=polite`；
+动态审批项与静态卡补 `role=group`；`#send` 补
+`aria-keyshortcuts="Escape"`（与既有 `LINK.busy` 时的 Esc 停止一致）；
+会话列用 `role=navigation aria-label=会话列表` + `.sess` 的
+`aria-current` 表达当前会话。
+
+> 与报告的一处工程偏差：方案写的是 `listbox`/`aria-selected`，落地改用
+> `navigation` + `aria-current`。会话项本来就是 `<button>`，套
+> `role=option` 会丢掉按钮语义并需要另写方向键导航契约；`aria-current`
+> 与现有 `.sess.active` 一一对应，读屏可达且不新增键盘负担。
+
+**③ 转录密度三态**（对应官方 Normal / Verbose / Summary）：输入栏控制行
+新增 `#densityPill`，循环 正常 → 详细 → 摘要，档位存
+`tuan-web.transcript-density`；`liveTool` / `liveReason` 给每行挂
+`data-transcript` 与 `.transcript-full` 全文块，`applyDensity()` 纯本地
+切换显隐。实测 verbose 展开工具参数与思考全文、summary 收起全部轨迹、
+切三次档位期间**请求增量为 0**、`__PANELS__` state 引用不变，刷新后档位恢复。
+顺手修了一个真问题：`liveText()` 原本每次 delta 都 `$('.thinking').remove()`，
+思考行一闪而过；现在只清 `liveAgent` 的「生成中 · Esc 停止」占位
+（`.thinking:not([data-transcript])`），`endLive` 同口径，思考轨迹才真正可见。
+
+**④ 审批注释（可选）**：审批看板每项加 `data-ap-comment` 输入框，
+非空时并入现有 `/api/approve` 请求体的 `comment` 字段；不填时请求体与
+之前完全一致。实测请求体
+`{id, decision:allow, comment:'请限定在 build 目录'}`。
+
+> 如实边界：真实 `server.py` 的 `/api/approve` 目前只读 `id`/`decision`，
+> 注释**会被后端忽略**，本轮不宣称「注释回灌给 Agent」；要做回灌是
+> 报告里的 P2 产品决策。对话流的 `liveApproval` 也同步加了同名字段，
+> 但 `onEvent` 对 `approval`/`ask` 提前交给看板处理，它是兼容保留的
+> 死路径，验证里明确不实测。另：未引入官方 `Ctrl/Cmd+O` 循环键位，
+> 避免与 Tuan 既有键位和宿主快捷键冲突，档位只由按钮切换。
+
+**守护与验证**：`tests/test_web_workbench_real_integration.py` 新增
+`TestP0Contracts` 4 项静态契约（aria / reduced-motion / 密度视图态 /
+审批注释可选），共 14 项；`verify_claude_p0.py` 在 mock 上端到端验证
+aria、降级计算值、三态显隐与请求增量为 0、刷新恢复、注释请求体、
+暗色与 390dp 手机。P0 验证 + 五套历史回归 + 真系统端到端 +
+`node --check` 全通过，JS 错误 0。设计令牌、中国红、自有形态与四项
+看板真值不变；P1/P2 未动工。
