@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
+     role="img" aria-label="output · 模型输出">
+  <title>Output / 模型输出（动态）</title>
+  <desc>Tuan TUI activity icon. Terminal counterpart: Braille frames ⠒⠤⠖⠲… (see icons/terminal.py).</desc>
+  <rect x="1" y="3" width="22" height="16" rx="4"
+        fill="none" stroke="#4EA1FF" stroke-width="1.8"/>
+  <path d="M6 19 L6 22 L11 19" fill="none" stroke="#4EA1FF" stroke-width="1.8"
+        stroke-linejoin="round"/>
+  <!-- 三行文字依次亮起：文字流出 -->
+  <g fill="#4EA1FF">
+    <rect x="5" y="8" width="9" height="1.8" rx="0.9" opacity="0.25">
+      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.2s"
+               begin="0s" repeatCount="indefinite"/>
+      <animate attributeName="width" values="4;14;4" dur="1.2s"
+               begin="0s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="5" y="11.5" width="9" height="1.8" rx="0.9" opacity="0.25">
+      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.2s"
+               begin="0.2s" repeatCount="indefinite"/>
+      <animate attributeName="width" values="4;12;4" dur="1.2s"
+               begin="0.2s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="5" y="15" width="9" height="1.8" rx="0.9" opacity="0.25">
+      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.2s"
+               begin="0.4s" repeatCount="indefinite"/>
+      <animate attributeName="width" values="4;8;4" dur="1.2s"
+               begin="0.4s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+  <!-- 右下角游标脉冲 -->
+  <circle cx="18" cy="15.9" r="1.3" fill="#8FD0FF">
+    <animate attributeName="opacity" values="0;1;0" dur="0.6s"
+             repeatCount="indefinite"/>
+  </circle>
+</svg>

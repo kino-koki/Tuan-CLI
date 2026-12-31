@@ -64,6 +64,7 @@ ACTION_SPECS: Dict[str, Tuple[str, str]] = {
     "draft_stash": ("c-s", "暂存/恢复输入草稿 (Ctrl+S)"),
     "copy_raw_markdown": ("c", "复制上一条回复的原始 Markdown (Transcript 上下文)"),
     "export_transcript": (">", "导出当前转写到终端 scrollback (Transcript 上下文)"),
+    "cycle_icons": ("c-y", "循环活动图标档位 (动态/静态/关闭)"),
 }
 
 
@@ -98,6 +99,7 @@ ACTION_CONTEXTS: Dict[str, str] = {
     "draft_stash": "Chat",
     "copy_raw_markdown": "Transcript",
     "export_transcript": "Transcript",
+    "cycle_icons": "Global",
 }
 
 

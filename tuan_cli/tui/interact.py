@@ -566,6 +566,18 @@ class InteractMixin:
             # 全部为新增动作/绑定, 不改动上方任何既有键位与 handler。
             # 注册在末尾: 同键时上下文绑定优先, 不匹配时 filter 为假自动落回。
 
+            @_bind("cycle_icons", "c-y", context="Global")
+            def _(event: Any) -> None:
+                """c-y: 循环活动图标档位 (dynamic → static → off)。"""
+                try:
+                    from ..ui import prefs as _p
+                    mode = _p.cycle_activity_icons()
+                    self._toast = f"活动图标: {mode} (c-y 循环)"
+                    self._toast_until = time.monotonic() + 2.0
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("InteractMixin.cycle_icons(): 非致命异常已忽略: %s", exc)
+                event.app.invalidate()
+
             @_bind("cycle_mode", "s-tab", context="Global")
             def _(event: Any) -> None:
                 """Shift+Tab 循环 Tuan 自有审批档位 (CC 模式循环的可见性语义)。

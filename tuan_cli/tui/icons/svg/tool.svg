@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
+     role="img" aria-label="tool · 调用工具">
+  <title>Tool / 调用工具（动态）</title>
+  <desc>Tuan TUI activity icon. Terminal counterpart: classic Braille spinner ⠋⠙⠹⠸… (see icons/terminal.py).</desc>
+  <!-- 齿轮：匀速旋转 -->
+  <g>
+    <g fill="none" stroke="#E8B15A" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M10.2 2.5h3.6l.5 2.3 1.9.8 2-1.2 2.5 2.5-1.2 2 .8 1.9 2.3.5v3.6l-2.3.5-.8 1.9 1.2 2-2.5 2.5-2-1.2-1.9.8-.5 2.3h-3.6l-.5-2.3-1.9-.8-2 1.2-2.5-2.5 1.2-2-.8-1.9-2.3-.5v-3.6l2.3-.5.8-1.9-1.2-2 2.5-2.5 2 1.2 1.9-.8z"/>
+    </g>
+    <circle cx="12" cy="12" r="3.1" fill="none" stroke="#E8B15A" stroke-width="1.8">
+      <animate attributeName="r" values="3.1;3.6;3.1" dur="1.1s"
+               repeatCount="indefinite"/>
+    </circle>
+    <animateTransform attributeName="transform" type="rotate"
+                      from="0 12 12" to="360 12 12" dur="3.2s"
+                      repeatCount="indefinite"/>
+  </g>
+  <!-- 中心脉冲：工具执行 heartbeat -->
+  <circle cx="12" cy="12" r="1.2" fill="#FFD89B">
+    <animate attributeName="opacity" values="0.25;1;0.25" dur="0.8s"
+             repeatCount="indefinite"/>
+  </circle>
+</svg>

@@ -317,6 +317,35 @@ sticky 普通失败仍降级/failover 中断优先上抛/failover 普通失败�
 `docs/CLAUDE_TUI_INTEGRATION.md` 记录范围、对应关系与不做清单。
 合并回归集合 1320 passed。
 
+### 新增 · TUI 迭代轮 (四类独立动态图标 / 布局 / 操作逻辑 / 动画联动)
+
+**终端不渲染 SVG**: 没有通用终端协议会解析矢量图; Sixel / iTerm2 / Kitty 图形
+协议需栅格化并会与 prompt_toolkit 双缓冲 diff、自管 DECSET/DECRST、tmux/SSH
+冲突。因此交付**同源两种形态**: `tuan_cli/tui/icons/svg/` 下四类自包含 SMIL
+动态 SVG (设计源/文档/网页资产) + `tuan_cli/tui/icons/terminal.py` 里相位等价
+的 Braille 帧序列 (任意终端可正常显示、由既有心跳驱动)。详见
+`docs/TUI_ICONS_AND_LAYOUT.md`。
+
+- **四类独立图标**: output (文字行依次亮起 / `⠒⠤⠖⠲…` / primary · 输出)、
+  thinking (月相扫动 / 单点环 / plan · 思考)、tool (齿轮旋转 / 经典 spinner /
+  warning · 工具)、search (地球自转 + 放大镜扫描 / success · 联网)。帧全部取自
+  U+2800 (East Asian Width=N, 恒 1 列), 不用 emoji 或 ambiguous 宽度几何字符
+  撑歪中文 locale 下的底栏。`detect_activity` 按在途工具名关键词区分
+  联网搜索与普通工具, 工具 > 思考 > 流式输出 > 无活动。
+- **布局**: 流式/思考期新增独立活动指示行 (不干扰 markdown 行结构);
+  `Working` 状态行固定 moon 帧换成类别动态图标 (off 档回退 moon);
+  在途工具行按工具名带自己的图标; 底栏 builtin 区忙碌态常驻类别图标;
+  思考审计标题前置 thinking 图标; `/icons status` 在终端列出四类真实字符。
+- **操作逻辑**: 新动作 `cycle_icons` (`c-y`, Global) 与新命令
+  `/icons [dynamic|static|off|toggle|status]` (专家层, 已进命令清单/描述/层级表),
+  档位优先 `TUAN_TUI_ICONS` > `ui.activity_icons` > dynamic; `?` 帮助同步。
+- **动画**: 图标帧复用 `_moon_frame`, 不新增线程/心跳; `reduced` 档只靠心跳
+  降频 (早期对图标帧再 //4 会变成 16 倍慢像卡死), `off` 动画档冻结首帧,
+  `off` 图标档完全隐藏; `icon_frame()` 为纯函数并加断言。
+
+新增 `tests/test_round14_regressions.py` (31 项) 与
+`docs/TUI_ICONS_AND_LAYOUT.md`; 合并回归集合 1351 passed。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

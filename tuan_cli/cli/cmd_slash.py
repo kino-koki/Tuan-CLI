@@ -176,7 +176,7 @@ SLASH_COMMAND_NAMES: tuple = (
     "/effort", "/exit", "/export", "/fork", "/gh-borrow", "/goal",
     "/help", "/hooks", "/image", "/init", "/images", "/impact", "/import", "/log",
     "/loop", "/drive", "/mcp", "/mcp-tools", "/memory", "/mode", "/auto-mode-setup", "/model", "/more", "/offline", "/permissions", "/plan", "/provider", "/quit", "/resume", "/review", "/code-review", "/route", "/sandbox", "/security-review", "/session", "/simplify", "/skills", "/stats",
-    "/keybindings", "/statusline", "/output-style", "/vim", "/mouse",
+    "/keybindings", "/statusline", "/output-style", "/vim", "/mouse", "/icons",
     "/status", "/subagent", "/superagent", "/swarm", "/tasks", "/theme", "/tools", "/undo", "/usage", "/verify",
     "/rewind", "/handoff", "/worktree",
     "/web", "/webphone", "/workflow", "/workflow-authoring", "/deep-research", "/code",
@@ -228,6 +228,7 @@ _CMD_META: dict[str, str] = {
     "/help": "显示帮助",
     "/keybindings": "查看/编辑键位与和弦序列 (~/.tuan/keybindings.json)",
     "/mouse": "鼠标跟踪分级切换 (off|wheel|buttons|all, 对齐 Hermes /mouse)",
+    "/icons": "活动图标档位 (dynamic|static|off|toggle; 输出/思考/工具/联网)",
     "/statusline": "设置自定义底栏命令 (/statusline <命令>; off 清除)",
     "/output-style": "切换输出风格 (default/concise/explanatory/learning 或自定义文件)",
     "/vim": "切换 vi 编辑模式 (/vim on|off; NORMAL/INSERT 双态, Esc/i/hjkl/% 等)",
@@ -1486,6 +1487,33 @@ def _handle_slash(cmd: str, agent: Any, config: Any, workspace: str) -> bool:
                     ui.info(f"已写入配置: {sub} (当前非 TUI 会话, 下次启动 TUI 生效) — {desc}")
                 else:
                     ui.info(f"请求档位: {sub} — {desc}; 但配置落盘失败, 重启后不会保留")
+    elif head == "/icons":
+        # 活动图标档位 (output/thinking/tool/search 四类独立动态图标)。
+        # 终端显示的是与 svg/ 同源的 Braille 帧序列 (终端不渲染 SVG)。
+        sub = arg.strip().lower()
+        try:
+            from ..tui.icons import describe_icons
+            from ..ui import prefs as _ip
+            cur = _ip.activity_icons()
+            if sub in ("", "status", "list"):
+                ui.info(f"当前活动图标: {cur} (dynamic/static/off; /icons toggle 循环)")
+                for line in describe_icons(cur):
+                    ui.info(f"  {line}")
+                ui.info("SVG 设计源: tuan_cli/tui/icons/svg/ (四类 SMIL 动态图标)")
+            else:
+                want = _ip.cycle_activity_icons() if sub == "toggle" else sub.strip().lower()
+                if sub != "toggle" and want not in ("dynamic", "static", "off"):
+                    ui.info(f"无效档位: {sub} (可用 dynamic|static|off|toggle)")
+                else:
+                    got = _ip.set_activity_icons(want) if sub != "toggle" else want
+                    ui.info(f"活动图标已切换为: {got}")
+                    if hasattr(config, "set_user"):
+                        try:
+                            config.set_user("ui.activity_icons", got)
+                        except Exception as exc:  # noqa: BLE001 - 落盘失败仅本次会话生效
+                            log.warning("_handle_slash(/icons): 配置持久化失败: %s", exc)
+        except Exception as exc:  # noqa: BLE001 - 图标模块异常不阻断命令
+            ui.info(f"图标档位读取失败: {exc}")
     elif head == "/keybindings":
         # 用户可编辑键位与和弦序列 (Claude Code 同款): 列出当前生效键位表。
         # 编辑 ~/.tuan/keybindings.json 后由动画心跳热加载, 无需重启;

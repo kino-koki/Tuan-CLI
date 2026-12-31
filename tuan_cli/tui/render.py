@@ -11,6 +11,7 @@ from typing import cast
 
 from .common import *  # noqa: F401,F403
 from .footer_zones import describe_zones, extension_prefix, safety_badge
+from .icons import detect_activity, icon_fragment
 
 import logging
 log = logging.getLogger(__name__)
@@ -811,6 +812,7 @@ class RenderMixin:
             ("shift+enter", "New line"),
             ("\\+enter", "New line (CC style)"),
             ("ctrl+s", "Stash / restore draft"),
+            ("c-y", "Cycle activity icons"),
             ("ctrl+v", "Paste image"),
             ("ctrl+g", "External editor"),
             ("ctrl+r", "Session picker"),
@@ -1066,8 +1068,15 @@ class RenderMixin:
         前缀改为**旋转 moon 动画帧** (由心跳线程每 90ms 推进 _moon_frame),
         模拟 Codex CLI 的思考指示器 (生成中/工具运行时转动, 不再静态 "•")。
         """
-        frame = _MOON_FRAMES[self._moon_frame % len(_MOON_FRAMES)]  # type: ignore[attr-defined]
-        parts: List[Tuple[str, str]] = [("class:textdim", frame + " ")]
+        # 布局迭代: 固定 moon 帧换成当前活动类别的独立动态图标 (output /
+        # thinking / tool / search 各自图案与语义色); 图标档 off 时回退 moon,
+        # 保证 Working 行永远有一个不会错宽的前缀。
+        frag = self._icon_frag(self._activity_kind() or "thinking", with_label=False)
+        if frag:
+            parts: List[Tuple[str, str]] = frag
+        else:
+            frame = _MOON_FRAMES[self._moon_frame % len(_MOON_FRAMES)]  # type: ignore[attr-defined]
+            parts = [("class:textdim", frame + " ")]
         parts.append(("class:textstrong", "Working"))
         elapsed = self._elapsed_since_turn()
         parts.append(("class:textdim", f" ({elapsed} • esc to interrupt)"))
@@ -1343,6 +1352,11 @@ class RenderMixin:
         # 性能: _render_markdown_message 每帧重跑, 但节流器 (_throttled_invalidate)
         #   已限刷新至 ~20fps, 60 行 markdown 的解析成本 ~1ms, 在预算内。
         if self._streaming and self._stream_buf:
+            # 独立活动指示行: 输出/思考期间类别图标先于正文出现, 与下方
+            # markdown 正文分行, 不干扰 _render_markdown_message 的行结构。
+            _act = self._activity_line()
+            if _act:
+                screen.append(_act)
             buf = STATUS_BULLET + self._stream_buf.lstrip("\n")
             md_lines = self._render_markdown_message(buf)
             log_w = self._log_width()
@@ -1359,8 +1373,15 @@ class RenderMixin:
         for name in self._running:
             elapsed = self._tool_start_times.get(name)
             elapsed_str = f" ({time.monotonic() - elapsed:.1f}s)" if elapsed else ""
-            screen.append([("class:textdim", self._fit(
-                t("tui.tool_run", name=name, time=elapsed_str)))])
+            line: List[Tuple[str, str]] = []
+            # 按工具名区分"调用工具"与"联网搜索" —— 两类独立图标/语义色。
+            try:
+                line.extend(self._icon_frag(detect_activity(running=[name])))
+            except Exception as exc:  # noqa: BLE001
+                log.debug("RenderMixin._render_screen(): 工具图标降级: %s", exc)
+            line.append(("class:textdim", self._fit(
+                t("tui.tool_run", name=name, time=elapsed_str))))
+            screen.append(line)
 
         if not screen:
             screen.append([("class:textdim", t("tui.ready_empty"))])
@@ -1491,6 +1512,49 @@ class RenderMixin:
         # header 也是 height=1 的单行控件: 内容过长会顶破顶部一行, 按显示宽度硬裁。
         return self._clip_parts(parts)
 
+    def _activity_kind(self) -> Optional[str]:
+        """当前活动类别 (output/thinking/tool/search), 无活动返回 None。
+
+        纯状态推断, 不触发渲染; 交给 ``icons.detect_activity`` 的纯函数判定,
+        便于单测直接构造状态而不依赖 TUI 实例。
+        """
+        try:
+            return detect_activity(
+                streaming=bool(getattr(self, "_streaming", False)),
+                thinking=bool(getattr(self, "_reason_full", "")
+                              or getattr(self, "_reason_buf", [])),
+                running=list(getattr(self, "_running", []) or []),
+            )
+        except Exception as exc:  # noqa: BLE001 - 状态判定失败不阻断渲染
+            log.debug("RenderMixin._activity_kind(): 非致命异常已忽略: %s", exc)
+            return None
+
+    def _icon_frag(self, kind: Optional[str] = None,
+                   with_label: bool = False) -> List[Tuple[str, str]]:
+        """按动画档位 + 图标档位取当前帧的 fragment 对 (可空)。"""
+        try:
+            from ..ui import prefs as _p
+            return icon_fragment(
+                kind or self._activity_kind() or "output",
+                int(getattr(self, "_moon_frame", 0)),
+                with_label=with_label,
+                profile=_p.animation_profile(), mode=_p.activity_icons(),
+            )
+        except Exception as exc:  # noqa: BLE001 - 偏好不可用时按默认档
+            log.debug("RenderMixin._icon_frag(): 非致命异常已忽略: %s", exc)
+            return icon_fragment(kind or "output", 0, with_label=with_label)
+
+    def _activity_line(self, trailing: Optional[str] = None) -> Optional[List[Tuple[str, str]]]:
+        """独立活动指示行 (图标 + 类别标签 + 可选尾注); 隐藏档返回 None。"""
+        kind = self._activity_kind()
+        frag = self._icon_frag(kind, with_label=True)
+        if not frag:
+            return None
+        parts = list(frag)
+        if trailing:
+            parts.append(("class:textdim", trailing))
+        return parts
+
     def _footer_zones(self) -> List[str]:
         """底栏分区清单 (模块化分区的可查询面, 供 /status 与诊断)。"""
         return describe_zones()
@@ -1546,6 +1610,15 @@ class RenderMixin:
         else:
             # 模式徽标 (五模式 ID + plan 只读态) —— codex 对 Plan mode 用 magenta。
             left.append(self._mode_badge())
+            # 分区 builtin: 活动类别图标 (与对话区同源同帧), 底栏也能一眼
+            # 看出当前是输出/思考/工具/联网, 不新增分区、不侵占扩展槽。
+            try:
+                _af = self._icon_frag(with_label=False)
+                if _af:
+                    left.append(("", " "))   # 与模式徽标分开, 图标自身带尾空格
+                    left.extend(_af)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("RenderMixin._render_footer(): 活动图标降级: %s", exc)
             # 分区: Tuan 自有常驻徽章 (沙箱滤网 + 账本影响半径)。用户
             # /statusline 脚本只能在独立 extension 槽追加, 不能取代这一区。
             left.append(("class:textdim", f" {safety_badge()}"))

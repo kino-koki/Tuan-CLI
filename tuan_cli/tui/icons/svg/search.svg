@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
+     role="img" aria-label="search · 联网搜索">
+  <title>Search / 联网搜索（动态）</title>
+  <desc>Tuan TUI activity icon. Terminal counterpart: scanning Braille frames (see icons/terminal.py).</desc>
+  <defs>
+    <clipPath id="globe"><circle cx="10" cy="10" r="7"/></clipPath>
+  </defs>
+  <!-- 地球经纬：网格自转 -->
+  <circle cx="10" cy="10" r="7" fill="none" stroke="#5FD6A8" stroke-width="1.6"/>
+  <g clip-path="url(#globe)" fill="none" stroke="#5FD6A8" stroke-width="1.1" opacity="0.8">
+    <ellipse cx="10" cy="10" rx="3" ry="7"/>
+    <line x1="3" y1="10" x2="17" y2="10"/>
+    <path d="M3.8 6.5h12.4M3.8 13.5h12.4"/>
+    <animateTransform attributeName="transform" type="translate"
+                      values="0 0;6 0;0 0" dur="2.6s" repeatCount="indefinite"/>
+  </g>
+  <!-- 放大镜：轻微摆动 + 镜面扫描线 -->
+  <g>
+    <circle cx="16.5" cy="16.5" r="4.2" fill="none" stroke="#8FF0C6" stroke-width="1.8"/>
+    <line x1="19.6" y1="19.6" x2="22.6" y2="22.6" stroke="#8FF0C6"
+          stroke-width="2" stroke-linecap="round"/>
+    <line x1="13.4" y1="15.2" x2="19.6" y2="15.2" stroke="#8FF0C6"
+          stroke-width="1" opacity="0.85">
+      <animate attributeName="y1" values="14;18;14" dur="1.1s"
+               repeatCount="indefinite"/>
+      <animate attributeName="y2" values="14;18;14" dur="1.1s"
+               repeatCount="indefinite"/>
+    </line>
+    <animateTransform attributeName="transform" type="rotate"
+                      values="-6 16.5 16.5;6 16.5 16.5;-6 16.5 16.5"
+                      dur="1.8s" repeatCount="indefinite"/>
+  </g>
+</svg>

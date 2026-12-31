@@ -73,7 +73,7 @@ The core idea: **the model does the thinking; the harness makes that thinking ru
 | The thing | Details |
 |---|---|
 | 🛡️ **Safety-first** | Four gates: static risk scoring, blast-radius scoring floor, YOLO-redline floor, transactional snapshot ledger with `/undo`, plus a regret pill that also rolls back executed shell commands' file-side effects |
-| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 100 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
+| 🎯 **Developer experience** | Benign dev commands pass with zero confirmation, `/undo` has your back, 101 slash commands, `tuan safe allow` for explicit opt-outs, YOLO to skip repeat prompts |
 | 🔌 **Model-agnostic** | 63 providers + local Ollama + runtime hot-swap + automatic routing (`router.*`) |
 | 🧠 **Three main loops** | ReAct / Planner-Execute / DevLoop — pluggable; one kernel, different "thinking rhythms" |
 | 🖥️ **Computer use (CUA layer)** | Model-agnostic desktop control: auto vision/text routing, numbered text-only observation, streaming preemption, audio+video token timeline, epoch-guarded actions — [details below](#computer-use-the-cua-upgrade-layer) |
@@ -486,7 +486,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 ---
 
-## The command surface: 99 core subcommands + 100 slash commands
+## The command surface: 99 core subcommands + 101 slash commands
 
 | Command | What it's for |
 |---|---|
@@ -503,7 +503,7 @@ tuan --print run "Hi, describe yourself in one sentence."
 
 Slash commands you'll live in: `/plan` · `/model` · `/undo`·`/impact` · `/swarm` · `/watch`·`/reach`·`/approvals` · `/log`·`/stats`·`/cost`·`/budget`·`/goal`·`/sandbox`·`/offline`·`/verify`·`/audit`·`/more`·`/help`·`/cua` — full list via `Ctrl-G` in the TUI.
 
-> The "100 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 100 commands, 21 core + 41 expert tier + 38 additional.
+> The "101 slash commands" figure is reproducible, not folklore: `python scripts/count_slash_commands.py` derives it from the authoritative list `SLASH_COMMAND_NAMES` in `tuan_cli/cli/cmd_slash.py` (which mirrors the `_handle_slash` dispatch branches 1:1) — currently 101 commands, 21 core + 42 expert tier + 38 additional.
 
 ---
 
@@ -555,6 +555,11 @@ The Claude Code TUI integration brings context-scoped keybindings with hot reloa
 transcript export, animation profiles (`TUAN_TUI_ANIMATION=full|reduced|off`),
 and a four-zone footer. See `docs/CLAUDE_TUI_INTEGRATION.md`; the Hermes mouse
 contract and the safety/ledger semantics are untouched.
+Output/thinking/tool/web-search each have an independent animated icon:
+`tuan_cli/tui/icons/svg/` holds the SMIL SVG sources, while the terminal renders
+width-safe Braille frames from the same phases (terminals do not render SVG).
+Use `/icons status` or `c-y` to inspect/switch modes; see
+`docs/TUI_ICONS_AND_LAYOUT.md`.
 
 ## Watch videos, reach the web, approve with intent
 

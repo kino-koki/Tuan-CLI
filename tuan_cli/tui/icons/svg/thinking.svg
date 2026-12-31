@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
+     role="img" aria-label="thinking · 思考/推理">
+  <title>Thinking / 思考（动态）</title>
+  <desc>Tuan TUI activity icon. Terminal counterpart: rotating single Braille dot (see icons/terminal.py).</desc>
+  <defs>
+    <clipPath id="moon-mask"><circle cx="12" cy="12" r="7"/></clipPath>
+  </defs>
+  <circle cx="12" cy="12" r="7" fill="none" stroke="#B18CFF" stroke-width="1.8"/>
+  <!-- 相位掩膜左右扫动 = 月相变化 -->
+  <g clip-path="url(#moon-mask)">
+    <rect x="-2" y="4" width="14" height="16" fill="#B18CFF" opacity="0.55">
+      <animate attributeName="x" values="-8;12;-8" dur="2.4s"
+               repeatCount="indefinite"/>
+    </rect>
+  </g>
+  <!-- 外环单点公转 -->
+  <g>
+    <circle cx="12" cy="2.6" r="1.5" fill="#E0CCFF">
+      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.6s"
+               repeatCount="indefinite"/>
+    </circle>
+    <animateTransform attributeName="transform" type="rotate"
+                      from="0 12 12" to="360 12 12" dur="1.6s"
+                      repeatCount="indefinite"/>
+  </g>
+  <!-- 思考小点：由下往上依次浮现 -->
+  <g fill="#B18CFF">
+    <circle cx="4.5" cy="6" r="1">
+      <animate attributeName="opacity" values="0.2;0.9;0.2" dur="1.6s"
+               begin="0s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="2.8" cy="10" r="0.8">
+      <animate attributeName="opacity" values="0.2;0.9;0.2" dur="1.6s"
+               begin="0.3s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>

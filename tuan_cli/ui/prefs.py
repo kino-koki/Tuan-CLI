@@ -33,6 +33,7 @@ _statusline: Optional[str] = None
 _statusline_padding: Optional[int] = None
 _statusline_refresh: Optional[int] = None
 _animation: Optional[str] = None
+_activity_icons: Optional[str] = None
 _listeners: list[Any] = []
 
 # Claude Code TUI 融入: 动画/无障碍档位。CC 为屏幕阅读器/tmux -CC/Windows SSH
@@ -42,6 +43,13 @@ _listeners: list[Any] = []
 #   off     = 不推进动画帧, 仅低频刷新状态 (toast / 徽标仍可达)
 ANIMATION_PROFILES: tuple = ("full", "reduced", "off")
 _ANIMATION_ENV = "TUAN_TUI_ANIMATION"
+
+# 活动图标档位 (output/thinking/tool/search 四类独立动态图标):
+#   dynamic = 按心跳帧推进 (默认, 与 animation_profile 联动)
+#   static  = 只显示首帧 (无障碍/低动画偏好)
+#   off     = 不显示图标 (窄屏/纯文本)
+ICON_MODES: tuple = ("dynamic", "static", "off")
+_ICON_ENV = "TUAN_TUI_ICONS"
 
 
 def _read_ui_section() -> dict[str, Any]:
@@ -272,6 +280,46 @@ def animation_interval(profile: str, active: bool,
     return 0.3 * (4 if profile == "reduced" else 1)
 
 
+def activity_icons() -> str:
+    """当前活动图标档位 (dynamic/static/off), 非法值回退 dynamic。
+
+    优先级: ``TUAN_TUI_ICONS`` > ``config.yaml`` 的 ``ui.activity_icons`` >
+    默认 dynamic。与 animation_profile 同为锁外读配置 (避免 _lock 重入)。
+    """
+    global _activity_icons
+    with _lock:
+        if _activity_icons is not None:
+            return _activity_icons
+    env = (os.environ.get(_ICON_ENV) or "").strip().lower()
+    cand = env or _ui_get("activity_icons", "dynamic")
+    try:
+        value = str(cand).strip().lower()
+    except Exception:  # noqa: BLE001
+        value = "dynamic"
+    norm = value if value in ICON_MODES else "dynamic"
+    with _lock:
+        if _activity_icons is None:
+            _activity_icons = norm
+        return _activity_icons
+
+
+def set_activity_icons(mode: str) -> str:
+    """会话内切换图标档位 (不写盘), 非法值回退 dynamic, 返回生效值。"""
+    global _activity_icons
+    value = str(mode or "").strip().lower()
+    if value not in ICON_MODES:
+        value = "dynamic"
+    with _lock:
+        _activity_icons = value
+    return value
+
+
+def cycle_activity_icons() -> str:
+    """三态循环 dynamic → static → off → dynamic (供键位与 /icons 复用)。"""
+    cur = activity_icons()
+    return set_activity_icons(ICON_MODES[(ICON_MODES.index(cur) + 1) % len(ICON_MODES)])
+
+
 def add_listener(fn: Callable[[bool], None]) -> None:
     """注册 vim 模式变更回调 (弱引用, 绑定方法被回收后自动清理)。"""
     try:
@@ -285,7 +333,7 @@ def add_listener(fn: Callable[[bool], None]) -> None:
 
 def reset_for_tests() -> None:
     """清空运行时状态与监听器 (供测试隔离)。"""
-    global _ui_cache, _vim_mode, _statusline, _statusline_padding, _statusline_refresh, _animation
+    global _ui_cache, _vim_mode, _statusline, _statusline_padding, _statusline_refresh, _animation, _activity_icons
     with _lock:
         _ui_cache = None
         _vim_mode = None
@@ -293,4 +341,5 @@ def reset_for_tests() -> None:
         _statusline_padding = None
         _statusline_refresh = None
         _animation = None
+        _activity_icons = None
         _listeners.clear()
