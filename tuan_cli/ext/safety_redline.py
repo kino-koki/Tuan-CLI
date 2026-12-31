@@ -170,7 +170,7 @@ def has_dangerous_recursive_rm(text: str) -> bool:
     `rm -rf /`、`rm -rf ~`、`rm -rf /etc`、`rm -rf *`、`rm -rf ..` 仍为硬红线。
     """
     exec_sink = bool(
-        _EXEC_SINK_RE.search(re.sub(r"'[^']*'|\"[^\"]*\"", " ", text))
+        _EXEC_SINK_RE.search(_QUOTED_SUB_RE.sub(" ", text))
         or _CMD_SUB_ANY_RE.search(text)
     )
     # v53: 归一化变体会把相对目标 realpath 成 cwd 下的绝对路径 (穿透 symlink),
@@ -253,7 +253,7 @@ def has_recursive_rm(text: str) -> bool:
     # 命令替换 `$(` / 反引号即使被引号包裹也会被真实 shell 先求值再解释 (`'$(echo rm)' -rf /`),
     # 故只要出现在原始命令里就取消豁免, 避免 echo 把 rm 的输出"淡化"成提及而放行。
     exec_sink = bool(
-        _EXEC_SINK_RE.search(re.sub(r"'[^']*'|\"[^\"]*\"", " ", text))
+        _EXEC_SINK_RE.search(_QUOTED_SUB_RE.sub(" ", text))
         or _CMD_SUB_ANY_RE.search(text)
     )
     for seg in _scan_variants(text):
@@ -286,7 +286,7 @@ def has_auth_overwrite(text: str) -> bool:
     归一化后的 PowerShell -EncodedCommand 解码文本同样进入本判定。
     """
     exec_sink = bool(
-        _EXEC_SINK_RE.search(re.sub(r"'[^']*'|\"[^\"]*\"", " ", text))
+        _EXEC_SINK_RE.search(_QUOTED_SUB_RE.sub(" ", text))
         or _CMD_SUB_ANY_RE.search(text)
     )
     # 性能修复: 原先在函数体内 re.compile, 每次调用都重新编译。
@@ -304,21 +304,42 @@ def has_auth_overwrite(text: str) -> bool:
     return False
 
 
+# ``_has_unresolved_dangerous_substitution`` 的静态常量 (原在函数体内每次调用
+# 重建 32 元素 set 与正则, 稳态 200 次调用属纯浪费)。
+# ``_DESTRUCTIVE_SUB_PREFIXES`` 供 ``str.startswith(tuple)`` 一次 C 层判定,
+# 与逐项 ``any(token.startswith(name + "$(") or token.startswith(name + "`"))``
+# 严格等价: startswith 接受前缀元组时任一命中即 True。
+_DESTRUCTIVE_SUB_NAMES = frozenset({
+    "rm", "chmod", "chown", "userdel", "wipefs", "shred", "blkdiscard",
+    "lvremove", "vgremove", "pvremove", "sgdisk", "parted", "dd", "mkfs",
+    "format", "shutdown", "reboot", "halt", "poweroff",
+    # 报告 P0-1/P0-2/P0-3 新增: 命令型提权 / 系统破坏/挂载类, 无法静态求值时同样 fail-closed。
+    "su", "passwd", "umount", "mount", "mv", "setuid", "setcap",
+    "chage", "usermod", "groupmod",
+})
+_DESTRUCTIVE_SUB_PREFIXES = tuple(
+    p for name in sorted(_DESTRUCTIVE_SUB_NAMES)
+    for p in (name + "$(", name + "`")
+)
+_PARAM_SUB_RE = re.compile(r"\$\{[^{}]*\}")
+_PARAM_SUB_OPS_RE = re.compile(r"[-#%:+/\[\]]")
+# 引号区间掩码 / 提及动词判定: 原以字符串 pattern 调用 re.sub / re.finditer,
+# 稳态分别产生 1030 / 460 次 re._compile 缓存查表与包装调用。预编译后语义不变。
+_QUOTED_SUB_RE = re.compile(r"'[^']*'|\"[^\"]*\"")
+_QUOTED_FINDITER_RE = re.compile(r"('[^']*'|\"[^\"]*\")")
+# is_benign_dev_command 的 5 个 IGNORECASE 词边界判定 (每轮评分都跑)。
+_BENIGN_RM_RE = re.compile(r"\brm\b", re.IGNORECASE)
+_BENIGN_PUSH_RE = re.compile(r"\bpush\b", re.IGNORECASE)
+_BENIGN_DEL_RE = re.compile(r"\b(?:del|rd|rmdir|erase)\b", re.IGNORECASE)
+_BENIGN_SHUTDOWN_RE = re.compile(r"\b(?:shutdown|halt|poweroff|reboot|init|systemctl)\b", re.IGNORECASE)
+_BENIGN_LN_RE = re.compile(r"\bln\b", re.IGNORECASE)
+
+
 def _has_unresolved_dangerous_substitution(text: str) -> bool:
     """Fail closed when a destructive command name is fused to dynamic substitution."""
-    destructive = {
-        "rm", "chmod", "chown", "userdel", "wipefs", "shred", "blkdiscard",
-        "lvremove", "vgremove", "pvremove", "sgdisk", "parted", "dd", "mkfs",
-        "format", "shutdown", "reboot", "halt", "poweroff",
-        # 报告 P0-1/P0-2/P0-3 新增: 命令型提权 / 系统破坏/挂载类, 无法静态求值时同样 fail-closed。
-        "su", "passwd", "umount", "mount", "mv", "setuid", "setcap",
-        "chage", "usermod", "groupmod",
-    }
-    # 报告 P0-1: 参数展开 `${...}` 无法静态求值且可能合成破坏性命令 → fail-closed。
     # 无法求值形态: 变量未定义 (${x#p})、含未定义变量嵌套、含通配符模式等。
     # 若参数展开出现在**命令名位置**(段首或紧跟在 sudo/透传后), 且展开内容可能
     # 是破坏性命令, 一律按危险处理 —— 绝不因"看不清"而放行。
-    _PARAM_SUB_RE = re.compile(r"\$\{[^{}]*\}")
     for segment in _segments(text):
         parts = _strip_sudo(segment.split())
         if not parts:
@@ -330,10 +351,12 @@ def _has_unresolved_dangerous_substitution(text: str) -> bool:
             # 展开体里若出现破坏性命令名, 或根本无法求值 (无对应 env), 判危险。
             # 保守: 只要命令名 token 本身就是参数展开形态且无法被普通直引替换
             # (即含 - / # % : 等操作符), 一律危险。
-            if any(ch in token for ch in "-#%:+/[]"):
+            # 字符类正则与 ``any(ch in token for ch in "-#%:+/[]")`` 严格等价。
+            if _PARAM_SUB_OPS_RE.search(token):
                 return True
-        if any(token.startswith(name + "$(") or token.startswith(name + "`")
-               for name in destructive):
+        # startswith 前缀元组与逐项生成式严格等价, 省掉 8100 个生成器帧
+        # 与每次的 ``name + "$("`` 字符串拼接。
+        if token.startswith(_DESTRUCTIVE_SUB_PREFIXES):
             return True
     return False
 
@@ -671,7 +694,7 @@ def _sql_redline(command: str) -> bool:
     # 执行 (echo 'DROP TABLE users;' | sh -c 'cat' / | mysql / | base64 -d | sh),
     # 引号内 SQL 就是待执行的语句而非搜索词 —— 必须恢复判定, 否则形成绕过。
     exec_sink = bool(
-        _EXEC_SINK_RE.search(re.sub(r"'[^']*'|\"[^\"]*\"", " ", command))
+        _EXEC_SINK_RE.search(_QUOTED_SUB_RE.sub(" ", command))
         or _CMD_SUB_ANY_RE.search(command)
     )
     for seg in _scan_variants(command):
@@ -1262,11 +1285,11 @@ def _mention_spans(text: str) -> list[tuple[int, int]]:
     判定: 引号前是文本类动词 (echo/grep/printf/...) **且** 去掉引号内容后
     整条命令不存在执行汇。返回空列表表示引号内容会被真正执行 (须照常检测)。
     """
-    stripped = re.sub(r"'[^']*'|\"[^\"]*\"", " ", text)
+    stripped = _QUOTED_SUB_RE.sub(" ", text)
     if _SINK_GLOBAL_RE.search(stripped):
         return []
     spans: list[tuple[int, int]] = []
-    for m in re.finditer(r"('[^']*'|\"[^\"]*\")", text):
+    for m in _QUOTED_FINDITER_RE.finditer(text):
         head = text[:m.start()]
         # 只在当前段内查找提及动词 (避免跨 &&/; 把前段动词算进来)
         cut = max(head.rfind(c) for c in ";&|\n")
@@ -1463,14 +1486,13 @@ def is_benign_dev_command(text: str) -> bool:
     # also bypass the benign-command fast path used by score() and warning levels.
     if _eval_is_unverifiable(text):
         return False
-    if (re.search(r"\brm\b", normalized, re.IGNORECASE) and has_recursive_rm(pattern_text)
-            or re.search(r"\bpush\b", normalized, re.IGNORECASE) and has_force_push(pattern_text)
-            or re.search(r"\b(?:del|rd|rmdir|erase)\b", normalized, re.IGNORECASE)
+    if (_BENIGN_RM_RE.search(normalized) and has_recursive_rm(pattern_text)
+            or _BENIGN_PUSH_RE.search(normalized) and has_force_push(pattern_text)
+            or _BENIGN_DEL_RE.search(normalized)
             and has_win_recursive_delete(pattern_text)
-            or re.search(r"\b(?:shutdown|halt|poweroff|reboot|init|systemctl)\b",
-                         normalized, re.IGNORECASE)
+            or _BENIGN_SHUTDOWN_RE.search(normalized)
             and has_system_shutdown(pattern_text)
-            or re.search(r"\bln\b", normalized, re.IGNORECASE) and has_auth_overwrite(pattern_text)):
+            or _BENIGN_LN_RE.search(normalized) and has_auth_overwrite(pattern_text)):
         return False
     # A benign command prefix must never suppress a match from the shared risk library.
     # Mask mentioned literals only for risk matching; preserve the original arguments for

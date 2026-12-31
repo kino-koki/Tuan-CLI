@@ -74,24 +74,31 @@ def _match_patterns_multi(texts: Any, patterns: Any) -> list[list[str]]:
     seen: dict[str, list[str]] = {t: [] for t in unique}
     lowers = {t: t.lower() for t in unique}
     # 静态编译 + 动态抑制快照的有效视图: 三件套查表由每条命令数万次降到
-    # 一次视图命中; 顺序与 label 逐位不变 (见 safety_pattern_view 模块头)。
-    for p, str_key, any_keys, label, any_re in pattern_view(patterns, _CRITICAL_LABELS):
-        # 两层保守 guard (见 safety_pattern_view / safety_literal_index),
-        # 内联省掉数万次函数帧; 两者皆空时必跑正则, 判定逐位不变。
-        # any_re 为 None 时退回逐项 any (等价退化路径)。
-        if str_key:
-            candidates = [t for t in unique if str_key in lowers[t]]
-        elif any_re is not None:
-            candidates = [t for t in unique
-                          if any_re.search(lowers[t]) is not None]
-        elif any_keys:
-            candidates = [t for t in unique
-                          if any(k in lowers[t] for k in any_keys)]
-        else:
-            candidates = unique
-        for text in candidates:  # 唯一文本只算一次
+    # 一次视图命中 (见 safety_pattern_view 模块头)。
+    #
+    # 文本外层重构 (再迭代): 既然视图已是预编译元组, 不再需要「模式外层」来
+    # 复用查表结果, 改回文本外层反而更省 —— 旧版每个模式都要建一个
+    # ``candidates`` 中间列表并对 unique 做 dict 查询 (200 次评分 × 628 模式
+    # = 12.56 万个短列表 + 数十万次 lowers[...] 查表)。新版把 ``low`` 提为
+    # 局部变量, 每个文本只遍历一次视图, guard 判据与 ``p.search`` 次数、
+    # label 追加顺序完全不变 → 逐位等价。
+    active = pattern_view(patterns, _CRITICAL_LABELS)
+    for text in unique:  # 唯一文本只算一次
+        low = lowers[text]
+        labels = seen[text]
+        for p, str_key, any_keys, label, any_re in active:
+            # 两层保守 guard, 内联省函数帧; 两者皆空时必跑正则。
+            # any_re 为 None 时退回逐项 any (等价退化路径)。
+            if str_key:
+                if str_key not in low:
+                    continue
+            elif any_re is not None:
+                if any_re.search(low) is None:
+                    continue
+            elif any_keys and not any(k in low for k in any_keys):
+                continue
             if p.search(text):
-                seen[text].append(label)
+                labels.append(label)
     return [list(seen[t]) for t in texts]
 
 

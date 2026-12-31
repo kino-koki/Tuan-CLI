@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 继续：C 层改写与文本外层重构
+
+- `_match_patterns_multi` 改回文本外层: 视图已预编译, 不再需模式外层复用查表;
+  `low` 提为局部变量, 消除 200x628 ≈ 12.56 万个 candidates 中间列表与 dict 查询。
+  guard 判据 / search 次数 / label 顺序不变, 逐位等价。
+- `_has_unresolved_dangerous_substitution`: 32 元素集合与 `_PARAM_SUB_RE` 提为
+  模块级常量; 两个生成式改为 `token.startswith(_DESTRUCTIVE_SUB_PREFIXES)` 与
+  `_PARAM_SUB_OPS_RE.search(token)`, 分别由 startswith 前缀元组语义与字符类正则
+  保证严格等价, 省掉 8100 生成式帧 + 18840 次 startswith。
+- 热路径字符串正则预编译: `_SEGMENT_SPLIT_RE` / `_QUOTED_SUB_RE` /
+  `_QUOTED_FINDITER_RE` / 5 个 `_BENIGN_*_RE`, flags 与 pattern 逐字不变,
+  省掉 4530 次 `re._compile` 缓存查表与包装调用。
+- 等价性: 新增 `c_layer_rewrite` 门禁, 2787 载荷 + 2311 token / 29705 组逐项反证
+  全等价; guard 反证 1637196 组合反例 0; any_of 正则 134838 组不等价 0;
+  `--deep` 2796 条载荷完整 score 逐位一致 (70.99 s)。
+- 门禁: 热路径扩到 13 项, 调度扩到 47 项。
+- 结构收益: 函数调用 119861→82331 (-31%), cProfile 0.174→0.151 s (-13%),
+  `_match_patterns_multi` tottime -25%, 生成式帧与 `re._compile` 清零。
+  本机 6 次中位数加速比 6.93× (5.989–7.559), 但区间与上轮重叠、最慢命令
+  反而略差, 容器负载抖动已盖过绝对耗时差异 —— 不把该数字当稳定提升。
+  Pattern.search 仍 23620 次 0.062 s (语义下限), 线程化 4 workers 反慢 1.397×。
+- 完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.6 与 `ENGINEERING_RECORD.md` 第 16 节。
+
+
 ### 变更 · 继续迭代：纯函数缓存与 any_of 正则化
 
 - `safety_literal_index.any_of_regex` 按 any_keys 元组 `lru_cache(2048)` 预编译

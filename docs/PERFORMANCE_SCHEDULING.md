@@ -468,6 +468,75 @@ RAM -15%。剩余大头是 23620 次语义必需的 ``Pattern.search``（0.056s
   （134838 组逐位反证）与 ``pure_caches``（5 个缓存容量与现场量）。
 - ``check_performance_scheduling`` 扩到 **40 项**。
 
+## 6.6 C 层改写与文本外层重构（继续迭代，调用数再降 31%）
+
+第 6.5 节后稳态 cProfile：``Pattern.search`` 23620 次 0.061s（35%，语义
+下限）、``_match_patterns_multi`` 0.062s cumulative、``_match_any`` 0.021s、
+``safety_redline.py:335`` 生成式 8100 次 0.010s、``str.startswith`` 18840 次、
+``re._compile`` 4730 次、``_segments`` / ``_scan_variants`` / ``_mention_spans``
+各 0.014 / 0.014 / 0.010s cumulative。本轮针对**可证明等价的 Python 帧**。
+
+### 6.6.1 三项改写
+
+**批量匹配改回文本外层**：视图已是预编译元组，不再需要「模式外层」复用
+查表结果。旧版每个模式建一个 ``candidates`` 中间列表并对 unique 做
+``lowers[t]`` 字典查询（200 次评分 × 628 模式 ≈ 12.56 万个短列表）；
+新版 ``for text in unique`` 把 ``low`` 提为局部变量，每个文本只遍历一次
+视图。**guard 判据、``p.search`` 次数、label 追加顺序全部不变**，故逐位等价。
+
+**``_has_unresolved_dangerous_substitution`` 静态化与 C 层化**：
+32 元素 ``destructive`` 集合与 ``_PARAM_SUB_RE`` 原在函数体内每次调用重建；
+现提为模块级常量。两处生成式改写：
+
+| 原判据 | 新判据 | 等价依据 |
+|---|---|---|
+| ``any(token.startswith(name + "$(") or ... for name in destructive)`` | ``token.startswith(_DESTRUCTIVE_SUB_PREFIXES)`` | ``str.startswith`` 接受前缀元组时任一命中即 True，严格等价 |
+| ``any(ch in token for ch in "-#%:+/[]")`` | ``_PARAM_SUB_OPS_RE.search(token)`` | 字符类正则匹配任一字符即命中 |
+
+**热路径字符串正则预编译**：``_SEGMENT_SPLIT_RE``（``_segments`` 的
+``re.split``，2550 次）、``_QUOTED_SUB_RE`` / ``_QUOTED_FINDITER_RE``
+（1030 / 460 次）、``is_benign_dev_command`` 的 5 个 IGNORECASE 词边界
+判定，全部提到模块级 ``re.compile``。省掉 ``re._compile`` 缓存查表与
+``re.split`` / ``re.sub`` / ``re.search`` 的包装调用，flags 与 pattern 逐字不变。
+
+### 6.6.2 等价性证据
+
+- ``c_layer_rewrite`` 门禁（本轮新增）：**2787 条真实载荷 + 2311 个构造
+  token、29705 组**逐项反证 —— startswith 前缀元组、字符类正则、预编译
+  split / sub / finditer / 5 个 IGNORECASE search 与优化前字符串版**全等价**；
+  另守护文本外层结构与接线不被回退。
+- ``guard_audit`` 1,637,196 组合反例 0；``any_of_regex_audit`` 134838 组不等价 0；
+  真实载荷采样 160×1280 组零漏判；冻结决策 10 条。
+- ``--deep``：**2796 条真实载荷**完整 ``score()`` 返回字典逐位一致，
+  70.99 s（含 1 条既有 fail-closed 异常两边一致）。
+
+### 6.6.3 本机实测（6 次独立运行取中位数）
+
+| 读数 | 6.5 后 | 6.6 后 |
+|---|---|---|
+| 函数调用总数 | 119861 | **82331（-31%）** |
+| cProfile 稳态耗时 | 0.174 s | **0.151 s（-13%）** |
+| ``_match_patterns_multi`` tottime | 0.020 s | **0.015 s（-25%）** |
+| 8100 生成式帧 / 18840 startswith / 4530 ``re._compile`` | 存在 | **消失 / 消失 / 退出 top14** |
+| 加速比 vs 最初基线 | 5.90× | **6.93×**（5.989–7.559） |
+| 每命令 | 0.83 ms | **0.77 ms** |
+| 最慢命令 | 5.66 ms | **6.61 ms**（反而略差） |
+| RAM 峰值分配 | 21.6 KB | **21.4 KB**（基本不变） |
+| 线程化 4 workers | 慢 1.364× | 慢 **1.397×** |
+
+**如实结论**：加速比区间与上轮重叠、最慢命令中位数反而略差、线程化比值
+最高跑到 2.204× —— 容器负载抖动已经明显盖过微基准的绝对耗时差异，
+**不应把 6.93× 当作稳定提升来宣传**。本轮可复现的收益是结构性的：
+调用数 -31%、稳态 -13%、匹配函数 tottime -25%、``re._compile`` 与生成式帧清零。
+``Pattern.search`` 仍 23620 次 0.062s（41%），是语义必需下限；多线程 / GPU /
+RAM 三条口径不变（GIL-bound 不接线、无张量面、缓存全有界）。
+
+### 6.6.4 守护
+
+``check_perf_hotpath`` 扩到 **13 项**（新增 ``c_layer_rewrite``）；
+``check_performance_scheduling`` 扩到 **47 项**，守护文本外层结构、
+startswith 前缀元组、字符类正则、预编译常量与门禁接线。
+
 ## 7. 诚实边界
 
 - 本规范是**需求与调度契约**，本轮只做静态设施核对，

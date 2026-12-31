@@ -524,3 +524,57 @@ guard 全在有界缓存（RAM 只多 ~0.5 KB）。剩余 5320 次 ``Pattern.sea
   与全仓唯一编译缓存标记，``bounded`` 断言覆盖全部。
 - 边界同第 11.4 / 12.5 / 14.4 节；所有数字均为本机本次运行
   （Python 3.12.12 / Linux x86_64 容器），CI 只跑确定性断言。
+
+## 16. 续篇六 · 继续：C 层改写与文本外层重构（基于 `46ccaec6`，仍未推送）
+
+第 15 节后稳态：``Pattern.search`` 23620 次 0.061s（35%，语义下限）、
+``_match_patterns_multi`` 0.062s cumulative、``_match_any`` 0.021s、
+``safety_redline.py:335`` 生成式 8100 次 0.010s、
+``str.startswith`` 18840 次、``re._compile`` 4730 次。本轮针对**可证明等价的
+Python 帧**，不再触碰判定语义。
+
+### 16.1 三项改写
+
+| 项 | 做法 |
+|---|---|
+| 批量匹配文本外层 | 视图已是预编译元组, 不再需「模式外层」复用查表; 改 ``for text in unique`` 并把 ``low`` 提为局部变量, 消除 200×628 ≈ 12.56 万个 ``candidates`` 中间列表与 ``lowers[t]`` 字典查询。guard 判据 / search 次数 / label 顺序不变 |
+| ``_has_unresolved_dangerous_substitution`` | 32 元素集合与 ``_PARAM_SUB_RE`` 提为模块级常量; ``any(token.startswith(name + "$(") or ...)`` → ``token.startswith(_DESTRUCTIVE_SUB_PREFIXES)``（前缀元组语义严格等价）; ``any(ch in token ...)`` → ``_PARAM_SUB_OPS_RE.search(token)``（字符类正则等价） |
+| 热路径正则预编译 | ``_SEGMENT_SPLIT_RE``（2550 次 split）、``_QUOTED_SUB_RE`` / ``_QUOTED_FINDITER_RE``（1030 / 460 次）、``is_benign_dev_command`` 的 5 个 IGNORECASE 词边界判定提到模块级 ``re.compile``；flags 与 pattern 逐字不变 |
+
+### 16.2 等价性证据
+
+- 新增 ``c_layer_rewrite`` 门禁：**2787 条真实载荷 + 2311 个构造 token、
+  29705 组**逐项反证上述全部改写与优化前字符串版全等价，并守护文本外层
+  结构与接线不被回退。
+- ``guard_audit`` 1,637,196 组合反例 0；``any_of_regex_audit`` 134838 组
+  不等价 0；真实载荷采样 160×1280 组零漏判；冻结决策 10 条。
+- ``--deep``：**2796 条真实载荷**完整 ``score()`` 返回字典逐位一致，
+  70.99 s（含 1 条既有 fail-closed 异常两边一致）。
+
+### 16.3 本机实测（6 次独立运行取中位数）
+
+| 读数 | 第 15 节后 | 本轮 |
+|---|---|---|
+| 函数调用总数 | 119861 | **82331（-31%）** |
+| cProfile 稳态耗时 | 0.174 s | **0.151 s（-13%）** |
+| ``_match_patterns_multi`` tottime | 0.020 s | **0.015 s（-25%）** |
+| 8100 生成式 / 18840 startswith / 4530 ``re._compile`` | 存在 | **清零 / 清零 / 退出 top14** |
+| 加速比 vs 最初基线 | 5.90× | **6.93×**（5.989–7.559） |
+| 每命令 | 0.83 ms | **0.77 ms** |
+| 最慢命令 | 5.66 ms | **6.61 ms**（反而略差） |
+| RAM 峰值分配 | 21.6 KB | **21.4 KB** |
+| 线程化 4 workers | 慢 1.364× | 慢 1.397× |
+
+**如实结论**：加速比区间与上轮重叠、最慢命令中位数反而略差、线程化比值
+最高跑到 2.204× —— 容器负载抖动已盖过微基准的绝对耗时差异，
+**不把 6.93× 当稳定提升宣传**。可复现收益是结构性的：调用数 -31%、
+稳态 -13%、匹配函数 tottime -25%、生成式帧与 ``re._compile`` 清零。
+``Pattern.search`` 仍 23620 次 0.062s（41%）为语义必需下限；
+多线程 / GPU / RAM 口径不变。
+
+### 16.4 守护与边界
+
+``check_perf_hotpath`` 扩到 **13 项**；``check_performance_scheduling``
+扩到 **47 项**（文本外层结构、前缀元组、字符类、预编译常量、门禁接线）。
+边界同第 11.4 / 12.5 / 14.4 / 15.4 节；所有实测数字均为本机本次运行
+（Python 3.12.12 / Linux x86_64 容器），CI 只跑确定性断言。

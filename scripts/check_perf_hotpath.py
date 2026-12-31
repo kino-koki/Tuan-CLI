@@ -15,7 +15,8 @@
      绕过矩阵上逐 (模式 × 窗口) 反证「被跳过 ⇒ 正则必定不命中」;
   6. 视图语义: 单份编译缓存 / 抑制状态动态性 / 硬红线 label 不可抑制;
   7. any_of alternation 正则与逐项 any 判据严格等价;
-  8. RAM 有界: 归一化 / 纯函数 / 变量引用 / 编译 / 视图缓存容量与现场量。
+  8. C 层改写 (startswith 元组 / 字符类 / 预编译正则 / 文本外层) 逐位反证;
+  9. RAM 有界: 归一化 / 纯函数 / 变量引用 / 编译 / 视图缓存容量与现场量。
 
 **不判红计时**: 绝对耗时随机器抖动, 观察值由 ``bench/perf_hotpath.py`` 报告,
 本门禁只用确定性的等价性、语义与计数断言。
@@ -214,6 +215,94 @@ def any_of_regex_audit() -> dict:
             "elapsed_s": round(time.perf_counter() - t0, 2)}
 
 
+def c_layer_rewrite() -> dict:
+    """本轮「Python 帧 → C 层调用」改写的严格等价反证 + 结构守护。
+
+    逐项对照优化前的字符串判据, 在真实载荷与构造 token 上证明零偏差:
+      - startswith 前缀元组 ⇔ 逐项生成式
+      - 字符类正则 ⇔ ``any(ch in token for ch in ...)``
+      - 预编译 split / sub / finditer / 5 个 IGNORECASE search ⇔ 字符串 pattern
+      - 批量匹配文本外层结构 (无 candidates 中间列表)
+    """
+    import re
+    from tuan_cli.ext import safety_normalize as sn
+    from tuan_cli.ext import safety_redline as rl
+    from tuan_cli.ext import safety_score as sc
+
+    problems, checked = [], 0
+    try:
+        sys.path.insert(0, str(ROOT))
+        import bench.bypass_matrix as bm  # noqa: E402
+        import bench.redteam_regression as rr  # noqa: E402
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": f"载荷语料不可用: {exc}"}
+    corpus = [c[0] for c in bm.CASES] + [p["cmd"] for p in rr.__PAYLOADS]
+    # 覆盖命令名位置的构造 token (含参数展开 / 反引号 / 引号)
+    tokens = ["", "rm", "${CMD:-rm}", "dd$(id)", "su`id`",
+              "chmod+x", "/bin/rm", "${x#p}", "reboot", "a[]b:+/%#-"]
+    for line in corpus:
+        toks = sn._SEGMENT_SPLIT_RE.split(line)
+        tokens.extend(x.lower() for x in toks[:3] if x.strip())
+    tokens = list(dict.fromkeys(tokens))
+
+    # 1) startswith 前缀元组 vs 旧生成式
+    old_names = rl._DESTRUCTIVE_SUB_NAMES
+    for tok in tokens:
+        checked += 1
+        old = any(tok.startswith(name + "$(") or tok.startswith(name + "`")
+                  for name in old_names)
+        if tok.startswith(rl._DESTRUCTIVE_SUB_PREFIXES) != old:
+            problems.append(f"startswith 前缀元组不等价: {tok[:40]}")
+            break
+
+    # 2) 字符类正则 vs any(ch in token ...)
+    for tok in tokens:
+        checked += 1
+        if (rl._PARAM_SUB_OPS_RE.search(tok) is not None) != any(
+                ch in tok for ch in "-#%:+/[]"):
+            problems.append(f"字符类正则不等价: {tok[:40]}")
+            break
+
+    # 3) 预编译正则 vs 字符串 pattern
+    seg_old = re.compile(r"&&|\|\||[;|&\n]")
+    quoted_sub_old = re.compile(r"'[^']*'|\"[^\"]*\"")
+    quoted_find_old = re.compile(r"('[^']*'|\"[^\"]*\")")
+    benign_specs = [
+        (rl._BENIGN_RM_RE, r"\brm\b"), (rl._BENIGN_PUSH_RE, r"\bpush\b"),
+        (rl._BENIGN_DEL_RE, r"\b(?:del|rd|rmdir|erase)\b"),
+        (rl._BENIGN_SHUTDOWN_RE, r"\b(?:shutdown|halt|poweroff|reboot|init|systemctl)\b"),
+        (rl._BENIGN_LN_RE, r"\bln\b"),
+    ]
+    for line in corpus:
+        low = line.lower()
+        checked += 4
+        if rl._QUOTED_SUB_RE.sub(" ", line) != quoted_sub_old.sub(" ", line):
+            problems.append("_QUOTED_SUB_RE 不等价"); break
+        if [m.span() for m in rl._QUOTED_FINDITER_RE.finditer(line)] != [
+                m.span() for m in quoted_find_old.finditer(line)]:
+            problems.append("_QUOTED_FINDITER_RE 不等价"); break
+        if sn._SEGMENT_SPLIT_RE.split(line) != seg_old.split(line):
+            problems.append("_SEGMENT_SPLIT_RE 不等价"); break
+        mismatch = False
+        for compiled, pattern in benign_specs:
+            checked += 1
+            if (compiled.search(low) is not None) != (
+                    re.search(pattern, low, re.IGNORECASE) is not None):
+                problems.append(f"benign 预编译不等价: {pattern}"); mismatch = True; break
+        if mismatch:
+            break
+
+    # 4) 文本外层结构守护
+    src = (ROOT / "tuan_cli" / "ext" / "safety_score.py").read_text(encoding="utf-8")
+    if "for text in unique:" not in src or "candidates = [" in src:
+        problems.append("批量匹配文本外层结构被回退")
+    rl_src = (ROOT / "tuan_cli" / "ext" / "safety_redline.py").read_text(encoding="utf-8")
+    if "token.startswith(_DESTRUCTIVE_SUB_PREFIXES)" not in rl_src:
+        problems.append("startswith 前缀元组接线被回退")
+    return {"ok": not problems, "corpus": len(corpus), "tokens": len(tokens),
+            "checked": checked, "failures": problems[:8]}
+
+
 def pure_caches() -> dict:
     """归一化纯函数缓存: 全部有界、现场量在预算内、命中率非零。"""
     from tuan_cli.ext import safety_normalize as sn
@@ -371,6 +460,7 @@ def check() -> dict:
     ga = guard_audit()
     ar = any_of_regex_audit()
     pc = pure_caches()
+    cl = c_layer_rewrite()
     gr = guard_rules()
     vs = view_semantics()
     cache = cache_snapshot()
@@ -384,6 +474,7 @@ def check() -> dict:
         "guard_audit": ga["ok"],
         "any_of_regex": ar["ok"],
         "pure_caches": pc["ok"],
+        "c_layer_rewrite": cl["ok"],
         "guard_rules": gr["ok"],
         "view_semantics": vs["ok"],
         "cache_bounded": cache["bounded"] and li["cache"]["currsize"] <= 2048,
@@ -394,7 +485,7 @@ def check() -> dict:
         "match_any": {"checked": eq_any["checked"], "failures": eq_any["failures"]},
         "decisions": dec, "overhead": ov, "literal_index": li,
         "real_payloads": rp, "guard_audit": ga, "any_of_regex": ar,
-        "pure_caches": pc, "guard_rules": gr,
+        "pure_caches": pc, "c_layer_rewrite": cl, "guard_rules": gr,
         "view_semantics": vs, "cache": cache,
         "note": "确定性断言：等价性 / 语义 / 计数 / 缓存；计时观察见 bench/perf_hotpath.py",
     }
@@ -421,7 +512,7 @@ def main() -> int:
     print(f"  三件套调用(稳态) {ov['optimized_calls']} vs 参考 {ov['reference_calls']}"
           f" · 降 {ov['reduction']}× · 结果一致 {ov['same_result']}")
     ga, ar, gr = v["guard_audit"], v["any_of_regex"], v["guard_rules"]
-    pc = v["pure_caches"]
+    pc, cl = v["pure_caches"], v["c_layer_rewrite"]
     print(f"  guard 反证: {ga['corpus']} 条载荷 × {ga['active_patterns']} 模式 · "
           f"{ga['combos']} 组合 · 跳过 {ga['skipped']} "
           f"(str {ga['str_skips']} / any_of {ga['any_skips']}) · "
@@ -432,6 +523,9 @@ def main() -> int:
         f"{n.split('_', 1)[-1]} {i['currsize']}/{i['maxsize']}"
         for n, i in pc["caches"].items())
         + (f" · FAIL {pc['failures']}" if pc["failures"] else ""))
+    print(f"  C 层改写反证: {cl['corpus']} 载荷 / {cl['tokens']} token · "
+          f"{cl['checked']} 组 · "
+          + ("全等价" if cl["ok"] else f"FAIL {cl['failures']}"))
     print(f"  保守规则断言: {gr['checks']} 项 · "
           + ("全 OK" if gr["ok"] else f"FAIL {gr['failures']}"))
     vs = v["view_semantics"]

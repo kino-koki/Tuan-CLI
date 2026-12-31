@@ -19,9 +19,14 @@ log = logging.getLogger(__name__)
 # 正则容易被旗标顺序/写法变体绕过 (rm -r -f / git push -f / del /s /q),
 # 这里用分词 + 旗标归一的方式判定, 供引擎与各工具共用。
 
+# 预编译热路径正则: ``re.split(str_pattern, ...)`` 每次都要走 ``re._compile``
+# 的缓存查表与包装调用 (稳态 2550 次), 提到模块级后语义完全不变。
+_SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||[;|&\n]")
+
+
 def _segments(text: str) -> list[str]:
     """按命令分隔符切段 (; && || | 及换行), 每段独立分析。"""
-    return [s for s in re.split(r"&&|\|\||[;|&\n]", text) if s.strip()]
+    return [s for s in _SEGMENT_SPLIT_RE.split(text) if s.strip()]
 
 
 def _strip_sudo(parts: list[str]) -> list[str]:
