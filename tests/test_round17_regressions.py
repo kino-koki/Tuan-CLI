@@ -172,7 +172,7 @@ class TestScopeDocumentation:
 class TestNoRegressions:
     def test_smil_and_phase_contract_unchanged(self):
         for kind in GIFMAKER.KINDS:
-            assert GIFMAKER.frame_svg(kind, 0.0) == GIFMAKER.frame_svg(kind, 4.8)
+            assert GIFMAKER.frame_svg(kind, 0.0) == GIFMAKER.frame_svg(kind, 12.0)
             assert BUILDER.build(kind) == (SVG / f"{kind}.svg").read_text(encoding="utf-8")
 
     def test_terminal_frames_and_hermes_assets_untouched(self):

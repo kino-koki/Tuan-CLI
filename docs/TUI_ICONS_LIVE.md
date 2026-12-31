@@ -25,7 +25,7 @@ GIF 演示完全同源：
 | 类别 | TUI class | 纯色 | 连贯动效 (SMIL) |
 |---|---|---|---|
 | 输出 | primary | `#63A8F8` | 气泡描边流动 + 三条文字行依次长出 |
-| 思考 | plan | `#E879F9` | 芯片外框流动 + 核心呼吸 + 引脚四相位脉冲 |
+| 思考 | plan | `#E879F9` | 芯片外框流动 + DeepSeek 官方 8 格点阵环 |
 | 工具 | warning | `#E3B341` | 扳手描边流动 + spline 缓动摆动 |
 | 联网 | success | `#7ED492` | 地球外圈流动 + 经线扫动 + 纬线扫描线 |
 
@@ -95,12 +95,14 @@ python -m tuan_cli.tui.icons.live --interval 0.09 --kind search
 - `tests/test_round15_regressions.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
   帧序列、连贯时钟、包装脚本与资产不退化。
 
-## 6.1 线条样式与 TUI 专属配色
+## 6.1 线条样式、TUI 专属配色与思考动效换版
 
 四个 SVG 的**设计源**已换成 MIT 仓库 Feather 的现成线条几何（见
 `icons/svg/ATTRIBUTION.md`），并自配 SMIL 动画；本文件关于 `live.py`
 跨平台渲染、`PALETTE` 四色、帧相位与 ANSI 原地重绘的描述继续成立 ——
-`live.py` 不读 SVG 文件，终端帧是 TUAN 自有资产。详见
+`live.py` 不读 SVG 文件，终端帧是 TUAN 自有资产。thinking 的动效已换成
+参考 DeepSeek 官方点阵环（8 格 × 125ms / 1s 一圈），`terminal.py` 的
+Braille 帧同步改为 8 点位顺时针 3 点弧，周期闭合改为 12s。详见
 `docs/TUI_ICONS_LINE.md`。
 
 ## 7. 不做清单

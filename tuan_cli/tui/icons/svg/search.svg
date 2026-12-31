@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#7ED492" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="search · 联网搜索">
   <title>TUAN search · 线条动态 (base: Feather / MIT)</title>
-  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL stroke-dashoffset draw-on, opacity pulses, rotate sway and clipped scan lines. Single stroke color, fill=none. Terminal counterpart: search Braille frames in icons/terminal.py.</desc>
+  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL stroke-dashoffset flow, DeepSeek-style 8-cell dot-ring (1s, 125ms/cell, opacity 1/.6/.35/.15), rotate sway and clipped scan lines. Single stroke color, fill=none. Terminal counterpart: search Braille frames in icons/terminal.py.</desc>
   <defs>
     <clipPath id="globe-line-clip"><circle cx="12" cy="12" r="10"/></clipPath>
   </defs>

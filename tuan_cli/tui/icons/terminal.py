@@ -14,7 +14,8 @@
 
 本模块取 (2), 并把 SVG 保留为**设计源与文档/网页资产**: ``svg/`` 下四类各一个
 自包含 SMIL 动态 SVG (Feather/MIT 线条几何 + TUAN 自配动画), 终端帧是
-它们的相位等价物 (见每个 SVG 的 ``<desc>`` 与 ``ATTRIBUTION.md``)。
+它们的相位等价物 (thinking 参考 DeepSeek 官方 8 格点阵环规格; 见每个 SVG
+的 ``<desc>`` 与 ``ATTRIBUTION.md``)。
 四种类别彼此独立: 不同图案、不同标签、不同语义色、不同 SVG。
 
 宽度安全: 帧全部取自 U+2800 Braille 块 (East Asian Width = N, 恒占 1 列),
@@ -56,9 +57,13 @@ ICON_SPECS: Dict[str, IconSpec] = {
     "output": IconSpec(
         "output", "输出", "class:primary", "output.svg",
         ("⠒", "⠤", "⠖", "⠲", "⠓", "⠦", "⠴", "⠢")),
+    # thinking 帧 = DeepSeek 官方 8 格点阵环的 Braille 等价物:
+    # Braille 天然 8 点位 (顺时针 dot1,4,5,6,8,7,3,2), 每帧亮连续 3 点
+    # (主点 + 2 点渐隐尾迹), 8 帧绕行一圈 —— 与 SVG 的 8 格 x 125ms /
+    # 1s 周期 / 1-.6-.35-.15 四档亮度同一语义; 终端无 opacity 故用点数表达。
     "thinking": IconSpec(
         "thinking", "思考", "class:plan", "thinking.svg",
-        ("⠁", "⠂", "⠄", "⠈", "⠐", "⠠", "⠄", "⠂")),
+        ("⠇", "⠋", "⠙", "⠸", "⢰", "⣠", "⣄", "⡆")),
     "tool": IconSpec(
         "tool", "工具", "class:warning", "tool.svg",
         ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧")),

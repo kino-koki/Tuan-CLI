@@ -19,7 +19,7 @@ from typing import Dict, Tuple
 
 __all__ = [
     "TUI_HEX", "TUI_RGB", "TUI_BG", "TUI_CARD", "TUI_TEXT", "TUI_BORDER",
-    "STYLE_CLASS_FOR_KIND", "hex_for_style", "rgb",
+    "STYLE_CLASS_FOR_KIND", "hex_for_style", "rgb", "fallback_matches_theme",
 ]
 
 #: 深底 (ROOT STYLE 的 ``""`` 项), TUI 的整体观感底色
@@ -72,3 +72,16 @@ TUI_HEX: Dict[str, str] = {
 TUI_RGB: Dict[str, Tuple[int, int, int]] = {
     kind: rgb(c) for kind, c in TUI_HEX.items()
 }
+
+
+def fallback_matches_theme() -> bool:
+    """自检: 回退常量是否与 TUI 主题 _STYLE_DICT 完全一致。
+
+    独立拷贝脚本 / common.py 暂不可导入时会用 _FALLBACK; 若主题换色而
+    回退没跟上, 终端动画与 SVG 会出现两套颜色。供 CI 与诊断显式调用,
+    不在 import 时执行 (零启动开销、不改变降级行为)。
+    """
+    style = _style_dict()
+    if not style:
+        return True      # 无法导入时无从比对, 不算漂移
+    return all(style.get(cls) == color for cls, color in _FALLBACK.items())

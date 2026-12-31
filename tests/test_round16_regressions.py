@@ -93,11 +93,13 @@ class TestLineStyleSvg:
             assert any(e.get("values") == f"0;-{span}" for e in flows), kind
             assert any(e.get("stroke-dasharray") == f"{a} {b}" for e in r.iter()), kind
 
-    def test_periods_close_at_4_8s(self):
-        periods = (2.4, 1.6)   # 流动/摆动/扫描 2.4s, 脉冲 1.6s
-        assert math.isclose(math.lcm(24, 16) / 10, 4.8)
+    def test_periods_close_at_12s(self):
+        # 流动/摆动/扫描 2.4s, DeepSeek 官方点阵环 1s; lcm(2.4, 1) = 12
+        periods = (2.4, 1.0)
+        assert math.isclose(math.lcm(24, 10) / 10, 12.0)
         assert GIFMAKER.KINDS == ("output", "thinking", "tool", "search")
-        assert all(math.isclose(4.8 / p, round(4.8 / p)) for p in periods)
+        assert all(math.isclose(12.0 / p, round(12.0 / p)) for p in periods)
+        assert GIFMAKER.ds_dot(0, 12.0) == GIFMAKER.ds_dot(0, 0.0)
 
     def test_aria_and_source_declared(self):
         for kind in BUILDER.FEATHER:
@@ -118,7 +120,7 @@ class TestGifGenerator:
 
     def test_phase_closes_and_actually_moves(self):
         for kind in GIFMAKER.KINDS:
-            assert GIFMAKER.frame_svg(kind, 0.0) == GIFMAKER.frame_svg(kind, 4.8)
+            assert GIFMAKER.frame_svg(kind, 0.0) == GIFMAKER.frame_svg(kind, 12.0)
             assert GIFMAKER.frame_svg(kind, 0.0) != GIFMAKER.frame_svg(kind, 1.2)
 
     def test_helpers_are_continuous(self):
@@ -126,8 +128,12 @@ class TestGifGenerator:
         assert math.isclose(GIFMAKER.flow("tool", 2.4), 0)
         assert math.isclose(GIFMAKER.sway(0, 2.4, -7, 7), -7)
         assert math.isclose(GIFMAKER.sway(1.2, 2.4, -7, 7), 7)
-        assert math.isclose(GIFMAKER.pulse(0.8, 0.0), 1.0)
-        assert all(0.35 <= GIFMAKER.pulse(i * 0.1, 0.4) <= 1.0 for i in range(50))
+        # DeepSeek 官方 8 格点阵: 每 125ms 亮点前进一格, 1s 一圈
+        assert math.isclose(GIFMAKER.ds_dot(0, 0.0), 1.0)
+        assert math.isclose(GIFMAKER.ds_dot(1, 0.125), 1.0)
+        assert math.isclose(GIFMAKER.ds_dot(2, 0.250), 1.0)
+        assert all(0.15 <= GIFMAKER.ds_dot(i, j * 0.1) <= 1.0
+                   for i in range(8) for j in range(120))
 
     def test_generator_runs(self, tmp_path):
         out = tmp_path / "x.gif"

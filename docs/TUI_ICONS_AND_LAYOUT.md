@@ -93,6 +93,13 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 `scripts/icons-animated-gif.py` 生成（与 SMIL 同源相位）。详见
 `docs/TUI_ICONS_LINE.md`。
 
+## 5.3 思考动效再演进（DeepSeek 官方点阵环）
+
+thinking 从「核心呼吸 + 四相位引脚脉冲」换成参考 DeepSeek 官方 `StateDot`
+的 8 格点阵环：8 条引脚 = 8 格、125ms/格、1s 一圈、四档渐隐尾迹；
+终端 Braille 帧同步换成 8 点位顺时针 3 点弧，GIF 闭合周期改 12s
+（120 帧 × 100ms）。详见 `docs/TUI_ICONS_LINE.md`。
+
 ## 6. 不做清单
 
 不引入图形协议栅格化、不把 SVG 塞进终端输出流、不动备用屏、不改

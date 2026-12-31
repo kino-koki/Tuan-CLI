@@ -33,13 +33,13 @@
 四类各自的独立动效：
 
 - **输出**：气泡描边流动 + 三条文字行按不同相位依次长出（逐行输出）。
-- **思考**：芯片外框流动 + 核心呼吸 + 8 条引脚按四相位负 `begin` 错开脉冲（信号流）。
+- **思考**：芯片外框流动 + **DeepSeek 官方点阵环**（8 格 × 125ms、1s 一圈、
+  四档渐隐尾迹，详见下节）；核心静态。
 - **工具**：扳手描边流动 + 整体 `-7° → 7° → -7°` spline 缓动摆动（拧动）。
 - **联网**：地球外圈流动 + 动态经线左右扫动 + 纬线扫描线上下扫，均在圆形 `clipPath` 内。
 
-周期 2.4s（流动/摆动/扫描）与 1.6s（脉冲）在 **4.8s** 处闭合
-（2.4×2 = 1.6×3 = 4.8），
-循环无跳帧。全部是 SMIL，浏览器/设计工具打开 SVG 即自动播放，零 JS、零外部依赖。
+周期 2.4s（流动/摆动/扫描）与 1s（点阵环）在 **12s** 处闭合
+（2.4×5 = 1×12 = 12），循环无跳帧。全部是 SMIL，浏览器/设计工具打开 SVG 即自动播放，零 JS、零外部依赖。
 
 ## 3. 可复现装配与 GIF
 
@@ -49,9 +49,27 @@ python scripts/icons-animated-gif.py --out tuan-line-icons.gif
 ```
 
 GIF 生成器不是"录屏"：它把与 SMIL **同源相位**的状态逐帧展开成静态 SVG
-（`flow` / `sway` / `pulse` 与 SMIL 的 `values`/`dur`/`keySplines` 对应），
-CairoSVG 栅格化后由 Pillow 拼成 2×2 总览，48 帧 × 100ms = 4.8s 闭合周期、
-无限循环、`disposal=2`。因此 GIF 里看到的四类动效，就是 SVG 在浏览器里的动效。
+（`flow` / `sway` / `ds_dot` 与 SMIL 的 `values`/`dur`/`keySplines`/负 `begin`
+ 对应；`ds_dot` 与 SVG 装配脚本共用同一套常量，不是复制），
+CairoSVG 栅格化后由 Pillow 拼成 2×2 总览，120 帧 × 100ms = 12s 闭合周期、
+无限循环、`disposal=2`；每张卡片底部展示当前相位的终端 Braille 帧。
+GIF 时长以 10ms 为单位，125ms 会被量化成 120ms 破坏闭合，故采样步长取
+100ms（SMIL 侧仍保留官方 125ms/格规格）。因此 GIF 里看到的四类动效，
+就是 SVG 在浏览器里的动效。
+
+## 2.1 思考动效：参考 DeepSeek 官方点阵环
+
+参考 `@deepseek-ai/dsh-client-ui-primitives` 的 `StateDot`（state=ongoing）：
+10×10 点阵、8 个 2×2 方块围成一圈，每格 `animation-delay = (i-8)*125ms`、
+周期 1s（8 格一圈），静止 `opacity .15`，关键帧 `1/.6/.35/.15`（每档
+12.5% = 125ms）。TUAN 把 `cpu.svg` 的 8 条引脚按顺时针映射成这 8 格，
+用 SMIL `calcMode="discrete"` 8 档 + 负 `begin` 复刻「亮点带渐隐尾巴绕行」。
+
+**只借动画规格，不借品牌色**：颜色仍是 TUI plan 语义纯色；终端侧
+`terminal.py` 的 thinking 帧同步换成 Braille 8 点位顺时针 3 点弧
+（Braille 天然 8 点位，无 opacity 故用连续 3 点表达尾迹），`live.py` 的
+ASCII 降级档也改为 8 相位接力点。`icons/palette.py` 新增
+`fallback_matches_theme()` 自检（回退常量与 TUI 主题不漂移），由 round18 锁住。
 
 ## 3.1 TUI 专属，Web UI 不展现
 

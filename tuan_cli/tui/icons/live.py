@@ -75,6 +75,7 @@ _BASIC: Dict[str, int] = {
 #: ASCII 降级帧 (Braille 字体缺失时), 与 Braille 同为 8 相位、连贯可辨
 ASCII_FRAMES: Dict[str, Tuple[str, ...]] = {
     "output": ("-", "\\", "|", "/", "-", "\\", "|", "/"),
+    # 8 相位接力点 (对齐 DeepSeek 点阵环: 8 格一圈, 亮度起伏代替 opacity)
     "thinking": (".", "o", "O", "o", ".", "o", "O", "o"),
     "tool": ("|", "/", "-", "\\", "|", "/", "-", "\\"),
     "search": ("+", "x", "*", "x", "+", "x", "*", "x"),

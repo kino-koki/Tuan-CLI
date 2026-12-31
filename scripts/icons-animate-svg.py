@@ -5,7 +5,7 @@
 原始几何逐字保留; 只做以下修改:
   - stroke="currentColor" → TUI 语义色板单一纯色 (保持 fill="none" 线条样式)
   - 加 <title>/<desc>/role/aria-label
-  - 加自配 SMIL 动画 (描边绘制 / 呼吸 / 摆动 / 扫描 / 逐行输出)
+  - 加自配 SMIL 动画 (描边流动 / DeepSeek 点阵环 / 摆动 / 扫描 / 逐行输出)
   - 少量同色辅助线条 (文字行、动态经线、扫描线) 用于承载动画
 
 用法: python scripts/icons-animate-svg.py [--out DIR]
@@ -51,15 +51,64 @@ HEAD = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
         '  <title>TUAN {kind} · 线条动态 (base: Feather / MIT)</title>\n'
         '  <desc>Base geometry from Feather icons (MIT, Cole Bemis), '
         'https://github.com/feathericons/feather. Animation authored by TUAN: '
-        'SMIL stroke-dashoffset draw-on, opacity pulses, rotate sway and clipped '
-        'scan lines. Single stroke color, fill=none. '
+        'SMIL stroke-dashoffset flow, DeepSeek-style 8-cell dot-ring (1s, '
+        '125ms/cell, opacity 1/.6/.35/.15), rotate sway and clipped scan lines. '
+        'Single stroke color, fill=none. '
         'Terminal counterpart: {kind} Braille frames in icons/terminal.py.</desc>\n')
 
 # ---- 自配动画 (与 scripts/icons-animated-gif.py 同源相位) ----
 # 流动描边: dasharray 取 "1.25L 0.25L" (L≈路径长度), dashoffset 线性
 # 0 → -1.5L 循环。首帧整条实线; 之后仅一段 0.25L 的缺口沿路径匀速行进,
 # 轮廓始终 80% 以上可见 —— 既连贯流动又不出现"残缺半截图标"。
-# 周期 2.4s, 与 1.6s / 2.4s 的相位在 4.8s 处闭合 (2.4x2 = 1.6x3 = 4.8)。
+# 周期 2.4s; thinking 另用 DeepSeek 官方点阵环 1s 周期 (8 格 x 125ms),
+# 二者在 12s 处闭合 (2.4x5 = 1x12 = 12), GIF 用 96 帧 x 125ms 表达。
+
+# ---- DeepSeek 官方「运行中」点阵环规格 (参考 @deepseek-ai/dsh-client-ui-primitives) ----
+# 官方 StateDot 在 state=ongoing 时是 10x10 点阵: 8 个 2x2 方块围成一圈,
+#   坐标 [[0,0],[4,0],[8,0],[8,4],[8,8],[4,8],[0,8],[0,4]];
+#   每格 animation-delay = (i - 8) * 125ms, 周期 1s (8 格刚好一圈);
+#   静止 opacity .15, 关键帧 1 / .6 / .35 / .15 (每档 12.5% = 125ms)。
+# 这里把 Feather cpu.svg 的 8 条引脚按顺时针映射成这 8 格 (几何逐字保留),
+# 用 SMIL calcMode=discrete + 负 begin 精确复刻「一圈亮点带渐隐尾巴绕行」。
+# 颜色仍用 TUI 语义纯色 (plan), 不引入 DeepSeek 品牌蓝 —— 线稿只给 TUI 设计。
+DS_LEVELS = (1, .6, .35, .15, .15, .15, .15, .15)
+DS_PINS = (
+    '<line x1="9" y1="1" x2="9" y2="4"/>',    # 0 上左
+    '<line x1="15" y1="1" x2="15" y2="4"/>',  # 1 上右
+    '<line x1="20" y1="9" x2="23" y2="9"/>',  # 2 右上
+    '<line x1="20" y1="14" x2="23" y2="14"/>',# 3 右下
+    '<line x1="15" y1="20" x2="15" y2="23"/>',# 4 下右
+    '<line x1="9" y1="20" x2="9" y2="23"/>',  # 5 下左
+    '<line x1="1" y1="14" x2="4" y2="14"/>',  # 6 左下
+    '<line x1="1" y1="9" x2="4" y2="9"/>',    # 7 左上
+)
+
+
+def ds_dot(i: int, t: float) -> float:
+    """官方规格在时刻 t 的格 i 亮度 (与 GIF 生成器同源)。
+
+    格 i 已运行 (8-i)*125ms; 周期 1000ms 分 8 档、每档 125ms。
+    按 1ms 整数单位取模, 避免循环边界浮点误差。
+    """
+    step = (round(t * 1000 + (8 - i) * 125) // 125) % 8
+    return DS_LEVELS[step]
+
+
+def ds_pin_groups() -> str:
+    """生成 8 个带 SMIL 的引脚分组 (确定性字符串, 供 build() 复现)。"""
+    levels = ";".join(str(x) for x in DS_LEVELS)
+    out = []
+    for i, line in enumerate(DS_PINS):
+        begin = f"-{(8 - i) * 0.125:g}s"
+        out.append(
+            f'    <g opacity="0.15">\n'
+            f'      <animate attributeName="opacity" calcMode="discrete"\n'
+            f'               values="{levels}" dur="1s" begin="{begin}"\n'
+            f'               repeatCount="indefinite"/>\n'
+            f'      {line}\n'
+            f'    </g>')
+    return "\n".join(out)
+
 
 ANIM = {
     # 输出: 气泡描边循环绘制 + 三条文字行依次长出 (逐行输出)
@@ -84,38 +133,16 @@ ANIM = {
     </line>
   </g>''',
 
-    # 思考: CPU 外框描边 + 核心呼吸 + 8 条引脚按四相位错开脉冲 (信号流)
-    "thinking": '''
+    # 思考: DeepSeek 官方点阵环 (8 格 x 125ms, 1s 一圈) + CPU 外框流动描边
+    "thinking": f'''
   <g>
     <rect x="4" y="4" width="16" height="16" rx="2" ry="2"
           stroke-dasharray="80 16" stroke-dashoffset="0">
       <animate attributeName="stroke-dashoffset" values="0;-96"
                dur="2.4s" repeatCount="indefinite"/>
     </rect>
-    <rect x="9" y="9" width="6" height="6">
-      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
-               repeatCount="indefinite"/>
-    </rect>
-    <g opacity="0.4">
-      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
-               repeatCount="indefinite"/>
-      <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
-    </g>
-    <g opacity="0.4">
-      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
-               begin="-0.4s" repeatCount="indefinite"/>
-      <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
-    </g>
-    <g opacity="0.4">
-      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
-               begin="-0.8s" repeatCount="indefinite"/>
-      <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
-    </g>
-    <g opacity="0.4">
-      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
-               begin="-1.2s" repeatCount="indefinite"/>
-      <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
-    </g>
+    <rect x="9" y="9" width="6" height="6"/>
+{ds_pin_groups()}
   </g>''',
 
     # 工具: 扳手描边绘制 + 缓动左右摆动 (拧动)

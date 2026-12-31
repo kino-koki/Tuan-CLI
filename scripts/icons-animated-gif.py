@@ -6,13 +6,17 @@
 
     python scripts/icons-animated-gif.py --out tuan-line-icons.gif
 
-周期 4.8s = 2.4s (流动描边/摆动/扫描) 与 1.6s (脉冲) 的最小公倍数;
+周期 12s = 2.4s (流动描边/摆动/扫描) 与 1s (DeepSeek 官方点阵环)
+的最小公倍数; 120 帧 × 100ms 恰好闭合 (GIF 时长以 10ms 为单位,
+125ms 会被量化成 120ms 导致 12s 闭合失败, 故采样步长取 100ms,
+SMIL 侧仍保留官方 125ms/格规格)。
 配色来自 TUI 语义色板 (palette.py), 深底为 TUI 的 #1E1E1E;
-48 帧 × 100ms 恰好闭合, 循环无跳帧。
+每张卡片底部同时展示当前相位的终端 Braille 帧, 证明两端同源。
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import io
 import math
 import sys
@@ -26,6 +30,16 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tuan_cli.tui.icons.palette import (  # noqa: E402  (TUI 单一色源)
     TUI_BG, TUI_BORDER, TUI_CARD, TUI_HEX, TUI_TEXT)
+from tuan_cli.tui.icons.terminal import ICON_SPECS  # noqa: E402  (终端帧同源)
+
+# 与 SVG 装配脚本共用同一套 DeepSeek 点阵规格 (单一来源, 不复制常量)
+_spec = importlib.util.spec_from_file_location(
+    "tuan_icons_animate_svg", ROOT / "scripts/icons-animate-svg.py")
+_builder = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_builder)
+ds_dot = _builder.ds_dot
+DS_LEVELS = _builder.DS_LEVELS
+DS_PINS = _builder.DS_PINS
 
 # 线稿是 TUI 专属设计: GIF 也用 TUI 深底/语义色呈现, 不套 Web 工作台暖纸色板。
 BG = TUI_BG
@@ -44,12 +58,6 @@ GEOM = {
     "search": ('<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>'
                '<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'),
 }
-PINS = [
-    ('<line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>', 0.0),
-    ('<line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>', 0.4),
-    ('<line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>', 0.8),
-    ('<line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>', 1.2),
-]
 
 
 def ease(u: float) -> float:
@@ -77,14 +85,6 @@ def sway(t: float, dur: float, lo: float, hi: float) -> float:
     return lo + (hi - lo) * w
 
 
-def pulse(t: float, phase: float) -> float:
-    """0.35;1;0.35 线性脉冲, 周期 1.6s, phase 对应负 begin。
-
-    相位按 10ms 整数单位取模 (帧步长 0.1s), 避免 4.8s 循环边界上的
-    浮点误差让同一相位渲染出 0.67 / 0.68 两个值。
-    """
-    u = (round((t + phase) * 100) % 160) / 160
-    return 0.35 + 0.65 * (1 - abs(2 * u - 1))
 
 
 def frame_svg(kind: str, t: float) -> str:
@@ -105,8 +105,11 @@ def frame_svg(kind: str, t: float) -> str:
         g, rest = GEOM[kind].split('<rect x="9"', 1)
         a, b, _sp = FLOWS[kind]
         box = g.replace('/>', f' stroke-dasharray="{a} {b}" stroke-dashoffset="{flow(kind,t):.2f}"/>')
-        core = (f'<rect x="9" y="9" width="6" height="6" opacity="{pulse(t,0):.2f}"/>')
-        pins = "".join(f'<g opacity="{pulse(t,ph):.2f}">{p}</g>' for p, ph in PINS)
+        core = '<rect x="9" y="9" width="6" height="6"/>'
+        # DeepSeek 官方 StateDot: 8 格 x 125ms, 1s 一圈, 四档渐隐尾迹
+        pins = "".join(
+            f'<g opacity="{ds_dot(i, t):g}">{line}</g>'
+            for i, line in enumerate(DS_PINS))
         return head + box + core + pins + "</svg>"
     if kind == "tool":
         rot = sway(t, 2.4, -7, 7)
@@ -139,25 +142,38 @@ def font(size: int):
     return ImageFont.load_default()
 
 
+def braille_font(size: int):
+    """终端帧对照行用含 U+2800 的字体 (中文字体通常缺 Braille)。"""
+    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "/usr/share/fonts/truetype/freefont/FreeSans.ttf"):
+        if Path(p).exists():
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "tuan-line-icons.gif"))
-    ap.add_argument("--frames", type=int, default=48)
+    ap.add_argument("--frames", type=int, default=120)
+    ap.add_argument("--duration", type=int, default=100,
+                    help="帧间隔 ms (GIF 以 10ms 为单位, 默认 100ms)")
     ap.add_argument("--cell", type=int, default=220)
     a = ap.parse_args()
-    cell, pad, head = a.cell, 18, 34
+    cell, pad, head, tail = a.cell, 18, 34, 30
     W = cell * 2 + pad * 3
-    H = (cell + head) * 2 + pad * 3
+    H = (cell + head + tail) * 2 + pad * 3
     fnt = font(17)
+    bfnt = braille_font(20)
     frames = []
+    step = a.duration / 1000.0
     for i in range(a.frames):
-        t = i * 0.1   # 48 × 100ms = 4.8s 闭合周期
+        t = i * step   # 120 × 100ms = 12s 闭合周期
         canvas = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(canvas)
         for idx, kind in enumerate(KINDS):
             x = pad + (idx % 2) * (cell + pad)
             y = pad + (idx // 2) * (cell + head + pad)
-            d.rounded_rectangle([x, y, x + cell, y + cell + head], radius=14,
+            d.rounded_rectangle([x, y, x + cell, y + cell + head + tail], radius=14,
                                 fill=CARD, outline=LINE, width=2)
             d.text((x + 14, y + 7), LABELS[kind], font=fnt, fill=INK)
             png = cairosvg.svg2png(bytestring=frame_svg(kind, t).encode(),
@@ -166,11 +182,17 @@ def main() -> None:
             bg = Image.new("RGBA", im.size, BG)
             bg.alpha_composite(im)
             canvas.paste(bg.convert("RGB"), (x + 12, y + head))
+            # 终端帧对照行: 当前相位对应的 Braille 帧 (与 icons/terminal.py 同源)
+            tf = int(t / 0.09) % 8   # TUI 心跳 90ms/帧
+            ch = ICON_SPECS[kind].frames[tf]
+            d.text((x + 14, y + head + cell - 18), f"TUI {ch}",
+                   font=bfnt, fill=COLORS[kind])
         frames.append(canvas.convert("P", palette=Image.ADAPTIVE, colors=96))
     out = Path(a.out)
     frames[0].save(out, save_all=True, append_images=frames[1:],
-                   duration=100, loop=0, optimize=True, disposal=2)
-    print("wrote", out, out.stat().st_size, "bytes |", len(frames), "frames |", canvas.size)
+                   duration=a.duration, loop=0, optimize=True, disposal=2)
+    print("wrote", out, out.stat().st_size, "bytes |", len(frames),
+          "frames |", canvas.size, "| duration", a.duration)
 
 
 if __name__ == "__main__":

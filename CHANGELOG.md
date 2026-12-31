@@ -429,6 +429,40 @@ GIF 演示同步换成 TUI 深底 + 语义色卡片，不再用暖纸色板。
 真实 HTTP 请求 `/assets/{output,thinking,tool,search}.svg` 与路径逃逸均 404、
 logo PNG 仍 200、范围声明存在、SMIL 相位契约不退化。
 
+### 新增 · 思考动效换成 DeepSeek 官方点阵环规格 + 一轮完善
+
+**thinking 动画换版**，参考 `@deepseek-ai/dsh-client-ui-primitives` 的
+`StateDot`（state=ongoing）产物规格：10×10 点阵、8 个 2×2 方块围成一圈，
+每格 `animation-delay = (i-8)*125ms`、周期 1s（8 格一圈），静止 `opacity .15`、
+关键帧 `1/.6/.35/.15`（每档 12.5% = 125ms）。TUAN 把 Feather `cpu.svg` 的
+**8 条引脚按顺时针映射成这 8 格**（几何逐字保留），用 SMIL
+`calcMode="discrete"` 8 档 `values` + 负 `begin` 精确复刻「一圈亮点带渐隐
+尾巴绕行」；芯片核心改静态，外框仍是共性流动描边。**只借动画规格、不借
+品牌色**：颜色始终是 TUI plan 语义纯色，无 DeepSeek 蓝。
+
+三处同步到同一语义：
+- `terminal.py` 的 thinking Braille 帧换成 **8 点位顺时针 3 点弧**
+  （Braille 天然 8 点位；终端无 opacity，用连续 3 点表达渐隐尾迹）；
+- `live.py` 的 ASCII 降级档改 8 相位接力点；
+- `scripts/icons-animated-gif.py` 与装配脚本共用同一套 `ds_dot`/`DS_PINS`/
+  `DS_LEVELS`（importlib 单一来源，不复制常量），thinking 帧按格计算 opacity。
+
+**周期闭合改 12s**：2.4s（流动/摆动/扫描）与 1s（点阵环）的最小公倍数；
+GIF 时长以 10ms 为单位，125ms 会被量化成 120ms 破坏闭合，故采样取
+**120 帧 × 100ms = 12s**（SMIL 侧仍保留官方 125ms/格）。GIF 每张卡片底部
+新增当前相位的终端 Braille 帧对照行（DejaVu Sans 字体，中文/宋体缺 U+2800），
+设计源与终端帧同屏可验。
+
+**其余完善**：`icons/palette.py` 新增 `fallback_matches_theme()` 自检
+（回退常量与 TUI 主题 `_STYLE_DICT` 不漂移，不在 import 时执行、零启动开销）；
+`--duration` 参数化；ATTRIBUTION / 三份设计文档 / README 同步到 DeepSeek
+点阵环口径并写明「只借规格不借色」、Web UI 隔离继续成立。
+
+新增 `tests/test_round18_regressions.py`（17 项）：官方 8 格/125ms/1s 规格、
+离散动画与负 begin、Feather 几何逐字保留、无品牌蓝、Braille 8 点弧、
+12s 精确闭合、GIF 对照行、单一来源、fallback 自检、Web 隔离不退化。
+round16/17 周期断言同步从 4.8s 改 12s。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

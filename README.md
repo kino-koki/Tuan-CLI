@@ -562,7 +562,8 @@ Use `/icons status` or `c-y` to inspect/switch modes; see
 `docs/TUI_ICONS_AND_LAYOUT.md`.
 The four SMIL SVGs are line-style: Feather (MIT) geometry in a single **TUI**
 semantic stroke color (primary/plan/warning/success, dark-background theme),
-with TUAN-authored flow/pulse/sway/scan animation. They are **TUI-only**:
+with TUAN-authored flow/sway/scan animation; the thinking indicator follows
+the DeepSeek official 8-cell dot-ring spec (1s, 125ms/cell). They are **TUI-only**:
 no Web UI frontend references them and `/assets/` rejects `.svg`
 (see `tuan_cli/tui/icons/svg/ATTRIBUTION.md`). To see them animate in a real terminal — PowerShell,
 Linux shell, or macOS Terminal — run `python -m tuan_cli.tui.icons.live`
