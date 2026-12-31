@@ -32,8 +32,15 @@
   ``label`` 随三元组保留，``reasons`` 的顺序与重复度不变。
 - 任何读取 / 解析异常 → 空快照 / 空抑制集 → **全部模式生效**（fail-closed 方向）。
 
+3. ``candidate_view(fp, snapshot, critical_labels, text)``：按**文本**缓存
+   「通过两层 guard 的 (compiled, label) 元组」。稳态 cProfile 显示剩余
+   正则搜索里 84.5% 是 any_of guard 判据本身，而同一文本在一次评分内及
+   重复评分间命中率极高（实测 610 次文本调用只有 96 个唯一组合）。
+   guard 决策只由这四项决定，纯函数 → 缓存安全，顺序保持库内顺序。
+
 RAM 口径：编译缓存 2048 上限、编译视图 32 上限、抑制集 64 上限、
-有效视图 64 上限，全部 ``lru_cache`` / 显式有界字典，不随输入增长。
+有效视图 64 上限、候选视图 512 上限，全部 ``lru_cache`` / 显式有界字典，
+不随输入增长；候选元组只持有对共享编译对象的引用，不复制正则。
 """
 from __future__ import annotations
 
@@ -136,6 +143,50 @@ def view(patterns: Any, critical_labels: Any) -> Any:
     return active_view(tuple(patterns), suppression_snapshot(), critical_labels)
 
 
+# ---------------------------------------------------------------------------
+# 候选模式视图: 把「每文本 × 每模式」的 guard 判定收敛为按文本缓存的纯函数
+# ---------------------------------------------------------------------------
+_CANDIDATE_MAX = 512
+
+
+@lru_cache(maxsize=_CANDIDATE_MAX)
+def candidate_view(fp: Any, snapshot: Any, critical_labels: Any, text: str) -> Any:
+    """(模式库指纹, 抑制快照, 硬红线集, 文本) → 通过 guard 的 ``(compiled, label)``。
+
+    guard 决策只由这四个参数决定 (``low = text.lower()`` 是纯函数),
+    故可安全缓存; 抑制状态一变, ``snapshot`` 换键立即失效。
+
+    顺序 = 原模式库顺序 (逐条过滤), 因此:
+      - ``_match_patterns_multi`` 的 label 追加顺序与重复度不变;
+      - ``_match_any`` 的「首个命中即 True」语义不变。
+    缓存内的 ``compiled`` 是对全仓唯一编译缓存里对象的**引用**, 不复制正则,
+    且容量 512 有界, 不随输入增长。
+    """
+    low = text.lower()
+    out: list[Any] = []
+    for v in active_view(fp, snapshot, critical_labels):
+        # 两层保守 guard 内联: 冷路径 (缓存 miss) 也要避免每模式一次
+        # Python 函数帧 / 生成器帧, 与热路径原内联判据逐字同义。
+        str_key, any_keys, any_re = v[1], v[2], v[4]
+        if str_key:
+            ok = str_key in low
+        elif any_re is not None:
+            ok = any_re.search(low) is not None
+        elif any_keys:
+            ok = any(k in low for k in any_keys)
+        else:
+            ok = True
+        if ok:
+            out.append((v[0], v[3]))
+    return tuple(out)
+
+
+def candidates_for(patterns: Any, critical_labels: Any, text: str) -> Any:
+    """调用方入口: 现取抑制快照 + 命中候选视图缓存。"""
+    return candidate_view(tuple(patterns), suppression_snapshot(),
+                          critical_labels, text)
+
+
 def cache_info() -> dict[str, Any]:
     """供 RAM 有界性门禁读取。"""
     def info(f: Any) -> dict[str, int]:
@@ -145,4 +196,5 @@ def cache_info() -> dict[str, Any]:
     return {"compiled": {"entries": len(_COMPILED), "maxsize": _COMPILED_MAX},
             "compiled_view": info(compiled_view),
             "suppressed_label_set": info(suppressed_label_set),
-            "active_view": info(active_view)}
+            "active_view": info(active_view),
+            "candidate_view": info(candidate_view)}

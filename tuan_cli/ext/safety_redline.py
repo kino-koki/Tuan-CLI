@@ -543,6 +543,7 @@ def has_rsync_delete_target(text: str) -> bool:
 from .safety_pattern_view import (  # noqa: E402
     _COMPILED as _PATTERN_CACHE,
     _COMPILED_LOCK as _PATTERN_CACHE_LOCK,
+    candidates_for,
     compiled_pattern,
     view as pattern_view,
 )
@@ -631,9 +632,8 @@ def _match_any(text: str, patterns: Any) -> bool:
     #   - 正则搜索仍逐行、逐窗、按模式库顺序, 首个命中即 True;
     #   - 保守预筛: 文本不含必需字面量时正则**必定**不匹配, 用一次 ``str in``
     #     换掉一次 ``Pattern.search``; 空 key 必跑正则, 判定逐位不变。
-    active = pattern_view(patterns, _CRITICAL_LABELS)
-    if not active:
-        return False
+    # 候选视图 (见 safety_pattern_view): guard 决策按 (模式库, 抑制快照,
+    # chunk 文本) 缓存, 顺序仍等于库内顺序 → 首个命中即 True 语义不变。
     lines = text.split("\n") if "\n" in text else (text,)
     for line in lines:
         if len(line) > _MATCH_LINE_MAX:
@@ -643,22 +643,7 @@ def _match_any(text: str, patterns: Any) -> bool:
         else:
             chunks = [line]
         for chunk in chunks:
-            lower = chunk.lower()
-            for p, str_key, any_keys, _label, any_re in active:
-                # 两层保守 guard, 与 can_skip_guard 同义并内联省函数帧:
-                #   str_key: 任何匹配必含该串;
-                #   any_keys: BRANCH 各分支必需字面量并集, 必含其一 (无 str 时用);
-                #   两者皆空 → 必跑正则 (退化路径, 判定逐位不变)。
-                # any_re 是 any_keys 的等价 alternation 正则; 编译失败时
-                # any_re 为 None, 退回逐项 any (判定仍逐位不变)。
-                if str_key:
-                    if str_key not in lower:
-                        continue
-                elif any_re is not None:
-                    if any_re.search(lower) is None:
-                        continue
-                elif any_keys and not any(k in lower for k in any_keys):
-                    continue
+            for p, _label in candidates_for(patterns, _CRITICAL_LABELS, chunk):
                 if p.search(chunk):
                     return True
     return False

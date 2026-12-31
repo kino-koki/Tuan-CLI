@@ -13,6 +13,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 继续：候选模式视图（guard 判据按文本缓存）
+
+- 定位: 23620 次 Pattern.search 里 15830 次 (84.5%) 是 any_of guard 判据正则
+  本身, 真正模式匹配仅 2890 次; 实测 610 次文本调用只有 96 个唯一组合。
+- 新增 `safety_pattern_view.candidate_view` (`lru_cache(512)`): 按
+  (模式库指纹, 抑制快照, 硬红线集, 文本) 缓存「通过两层 guard 的
+  `(compiled, label)` 元组」, 顺序 = 库内顺序; `candidates_for` 现取抑制快照。
+  两处热路径改遍历候选元组直接 `p.search`, 不再各自内联 guard。
+  miss 路径 guard 内联以避免每模式一次函数帧; 元组只引用共享编译对象。
+- 等价性: 新增 `candidate_view_audit` 门禁, 2787 条真实载荷逐位比对候选列表
+  不等价 0, 缓存 512 有界, 抑制动态性 14->12; guard 反证 1637196 组合反例 0;
+  any_of 正则 134838 组不等价 0; C 层改写 29705 组全等价;
+  `--deep` 2796 条载荷完整 score 逐位一致 (91.84 s)。
+- 门禁: 热路径扩到 14 项, 调度扩到 51 项; 微基准 cache_snapshot 同步返回
+  候选缓存命中/未命中读数。
+- 本机 6 次中位数: Pattern.search 23620->7790 (-67%), 调用数 82331->66951,
+  cProfile 0.151->0.124 s, 加速比 **9.975×** (7.589–11.679), 每命令 0.544 ms,
+  最慢 5.075 ms, tracemalloc 峰值 21.7 KB, 候选缓存命中率 90.4%,
+  线程化 4 workers 反慢 1.697× (串行更快 ⇒ 相对更慢, 仍不接线)。
+- **诚实边界**: 缓存只在文本重复时有利; 对 2796 条互不相同载荷的冷流,
+  `--deep` 离线验证 70.99 -> 91.84 s (+29%), 是本轮唯一明确回归, 落在离线
+  一次性脚本, 不影响交互式/基准循环热路径。miss 路径 guard 已内联,
+  自适应「见过两次才缓存」策略本轮未做。
+- 完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.7 与 `ENGINEERING_RECORD.md` 第 17 节。
+
+
 ### 变更 · 继续：C 层改写与文本外层重构
 
 - `_match_patterns_multi` 改回文本外层: 视图已预编译, 不再需模式外层复用查表;

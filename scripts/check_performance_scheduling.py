@@ -34,7 +34,7 @@ DEVICE_FACES = [
     "def soft_empty_cache", 'sys.modules.get("torch")',
 ]
 # 规范文档必须覆盖的章节锚点
-DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地", "字面量预筛", "静态编译视图", "两层保守 guard", "纯函数缓存", "C 层改写"]
+DOC_SECTIONS = ["多线程", "GPU", "RAM", "降级", "验收", "诚实边界", "深度优化落地", "字面量预筛", "静态编译视图", "两层保守 guard", "纯函数缓存", "C 层改写", "候选模式视图"]
 
 
 def _text(rel: str) -> str:
@@ -83,31 +83,28 @@ def check() -> dict:
     checks["deep:batch_match"] = "def _match_patterns_multi" in sc
     checks["deep:score_reuses_benign"] = "if not critical and benign:" in sc
     checks["deep:var_ref_cache"] = "def _var_ref_pattern" in sc
-    checks["deep:match_any_prefilter"] = "active = pattern_view(patterns, _CRITICAL_LABELS)" in rl
+    checks["deep:match_any_prefilter"] = "candidates_for(patterns, _CRITICAL_LABELS, chunk)" in rl
     checks["deep:hotpath_gate"] = (ROOT / "scripts" / "check_perf_hotpath.py").is_file()
     checks["deep:hotpath_bench"] = (ROOT / "bench" / "perf_hotpath.py").is_file()
     checks["deep:literal_index"] = (ROOT / "tuan_cli" / "ext" / "safety_literal_index.py").is_file()
-    checks["deep:prefilter_wired"] = ("str_key not in lower" in rl
-                                     and "str_key not in low" in sc)
+    checks["deep:prefilter_wired"] = ("candidates_for(patterns, _CRITICAL_LABELS, chunk)" in rl
+                                     and "candidates_for(patterns, _CRITICAL_LABELS, text)" in sc)
     checks["deep:dedup_texts"] = "unique = tuple(dict.fromkeys(texts))" in sc
     checks["deep:payload_bench"] = "--deep" in _text("bench/perf_hotpath.py")
     checks["deep:payload_gate"] = "def real_payloads" in _text("scripts/check_perf_hotpath.py")
     checks["deep:pattern_view_module"] = (ROOT / "tuan_cli" / "ext" / "safety_pattern_view.py").is_file()
-    checks["deep:view_wired"] = ("pattern_view(patterns, _CRITICAL_LABELS)" in rl
-                                and "pattern_view(patterns, _CRITICAL_LABELS)" in sc)
+    checks["deep:view_wired"] = ("candidates_for" in rl and "candidates_for" in sc)
     checks["deep:single_compile_cache"] = ("_COMPILED as _PATTERN_CACHE" in sc
                                             and "_COMPILED as _PATTERN_CACHE" in rl)
-    checks["deep:inline_can_skip"] = ("if str_key:" in rl
-                                      and "if str_key:" in sc)
+    checks["deep:inline_can_skip"] = "if str_key:" in _text("tuan_cli/ext/safety_pattern_view.py")
     checks["deep:view_gate"] = "def view_semantics" in _text("scripts/check_perf_hotpath.py")
     checks["deep:two_layer_guard"] = "def guard_info" in _text("tuan_cli/ext/safety_literal_index.py")
-    checks["deep:any_of_guard"] = ("any(k in lower for k in any_keys)" in rl
-                                   and "any(k in low for k in any_keys)" in sc)
+    checks["deep:any_of_guard"] = "any(k in low for k in any_keys)" in _text("tuan_cli/ext/safety_pattern_view.py")
     checks["deep:view_4tuple"] = "any_of_regex(any_keys)" in _text("tuan_cli/ext/safety_pattern_view.py")
     checks["deep:guard_audit_gate"] = "def guard_audit" in _text("scripts/check_perf_hotpath.py")
     checks["deep:guard_rules_gate"] = "def guard_rules" in _text("scripts/check_perf_hotpath.py")
     checks["deep:any_of_regex"] = "def any_of_regex" in _text("tuan_cli/ext/safety_literal_index.py")
-    checks["deep:any_of_wired"] = ("any_re.search(lower)" in rl and "any_re.search(low)" in sc)
+    checks["deep:any_of_wired"] = "any_re.search(low)" in _text("tuan_cli/ext/safety_pattern_view.py")
     checks["deep:view_5tuple"] = "any_of_regex(any_keys)" in _text("tuan_cli/ext/safety_pattern_view.py")
     checks["deep:pure_cache_gate"] = "def pure_caches" in _text("scripts/check_perf_hotpath.py")
     checks["deep:pure_caches"] = _text("tuan_cli/ext/safety_normalize.py").count("@lru_cache") >= 5
@@ -119,6 +116,10 @@ def check() -> dict:
     checks["deep:compiled_quoted"] = ("_QUOTED_SUB_RE" in rl and "_QUOTED_FINDITER_RE" in rl)
     checks["deep:compiled_benign"] = "_BENIGN_RM_RE" in rl and "_BENIGN_LN_RE" in rl
     checks["deep:c_layer_gate"] = "def c_layer_rewrite" in _text("scripts/check_perf_hotpath.py")
+    checks["deep:candidate_view"] = "def candidate_view" in _text("tuan_cli/ext/safety_pattern_view.py")
+    checks["deep:candidate_bounded"] = "_CANDIDATE_MAX = 512" in _text("tuan_cli/ext/safety_pattern_view.py")
+    checks["deep:candidate_gate"] = "def candidate_view_audit" in _text("scripts/check_perf_hotpath.py")
+    checks["deep:candidate_in_bench"] = "candidate_view" in _text("bench/perf_hotpath.py")
 
     doc = _text("docs/PERFORMANCE_SCHEDULING.md")
     checks["doc:exists"] = bool(doc)

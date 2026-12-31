@@ -16,7 +16,8 @@
   6. 视图语义: 单份编译缓存 / 抑制状态动态性 / 硬红线 label 不可抑制;
   7. any_of alternation 正则与逐项 any 判据严格等价;
   8. C 层改写 (startswith 元组 / 字符类 / 预编译正则 / 文本外层) 逐位反证;
-  9. RAM 有界: 归一化 / 纯函数 / 变量引用 / 编译 / 视图缓存容量与现场量。
+  9. 候选视图与逐项 guard 判据全量逐位反证, 且缓存有界、抑制动态性保留;
+  10. RAM 有界: 归一化 / 纯函数 / 变量引用 / 编译 / 视图缓存容量与现场量。
 
 **不判红计时**: 绝对耗时随机器抖动, 观察值由 ``bench/perf_hotpath.py`` 报告,
 本门禁只用确定性的等价性、语义与计数断言。
@@ -303,6 +304,84 @@ def c_layer_rewrite() -> dict:
             "checked": checked, "failures": problems[:8]}
 
 
+def candidate_view_audit() -> dict:
+    """候选视图 vs 逐项 guard 判据: 全量语料逐位反证 + 缓存有界 + 抑制动态性。
+
+    ``candidates_for`` 把 guard 决策按 (模式库, 抑制快照, 文本) 缓存成
+    ``(compiled, label)`` 元组; 必须与旧内联判据「每条模式逐项判定」给出
+    完全一致的候选列表 (顺序、内容、长度), 否则会漏跑本该 search 的模式
+    造成漏判, 或多跑改变 label 顺序。
+    """
+    from tuan_cli.ext import safety_pattern_view as pv
+    from tuan_cli.core import blacklist_override as bo
+
+    try:
+        sys.path.insert(0, str(ROOT))
+        import bench.bypass_matrix as bm  # noqa: E402
+        import bench.redteam_regression as rr  # noqa: E402
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": f"载荷语料不可用: {exc}"}
+
+    fp = tuple(current._CRITICAL_PATTERNS + current._HIGH_PATTERNS
+               + current._MEDIUM_PATTERNS)
+    crit = redline._CRITICAL_LABELS
+    corpus = [c[0] for c in bm.CASES] + [p["cmd"] for p in rr.__PAYLOADS]
+    t0 = time.perf_counter()
+    mismatches = 0
+    checked = 0
+    for text in corpus:
+        snap = pv.suppression_snapshot()
+        active = pv.active_view(fp, snap, crit)
+        low = text.lower()
+        reference = []
+        for v in active:
+            str_key, any_keys, any_re = v[1], v[2], v[4]
+            if str_key:
+                ok = str_key in low
+            elif any_re is not None:
+                ok = any_re.search(low) is not None
+            elif any_keys:
+                ok = any(k in low for k in any_keys)
+            else:
+                ok = True
+            if ok:
+                reference.append((v[0], v[3]))
+        got = pv.candidates_for(fp, crit, text)
+        checked += 1
+        if list(got) != reference:
+            mismatches += 1
+
+    # 缓存有界 + 冷流不越界
+    ci = pv.cache_info()["candidate_view"]
+    bounded = ci["maxsize"] == 512 and ci["currsize"] <= 512
+
+    # 抑制快照变化 → 候选列表必须随之收敛 (动态性, 不写用户文件)
+    orig = bo._load_suppressed
+    # 探针需含 "truncate" 字面量, 相关模式的 guard 才会通过, 抑制后才能
+    # 观察到候选数收敛 (corpus[0] 是 "git status", 候选里没有可抑制模式)。
+    probe = "truncate"
+    try:
+        bo._load_suppressed = lambda: set()
+        before = pv.candidates_for(fp, crit, probe)
+        bo._load_suppressed = lambda: {"truncate"}
+        after = pv.candidates_for(fp, crit, probe)
+    finally:
+        bo._load_suppressed = orig
+    dynamic = len(after) < len(before)
+
+    problems = []
+    if mismatches:
+        problems.append(f"候选列表不等价 {mismatches} 处")
+    if not bounded:
+        problems.append(f"候选缓存越界 {ci}")
+    if not dynamic:
+        problems.append("抑制快照变化时候选视图未收敛 (动态性丢失)")
+    return {"ok": not problems, "corpus": len(corpus), "checked": checked,
+            "mismatches": mismatches, "cache": ci,
+            "dynamic": dynamic, "before": len(before), "after": len(after),
+            "failures": problems, "elapsed_s": round(time.perf_counter() - t0, 2)}
+
+
 def pure_caches() -> dict:
     """归一化纯函数缓存: 全部有界、现场量在预算内、命中率非零。"""
     from tuan_cli.ext import safety_normalize as sn
@@ -461,6 +540,7 @@ def check() -> dict:
     ar = any_of_regex_audit()
     pc = pure_caches()
     cl = c_layer_rewrite()
+    cv = candidate_view_audit()
     gr = guard_rules()
     vs = view_semantics()
     cache = cache_snapshot()
@@ -475,6 +555,7 @@ def check() -> dict:
         "any_of_regex": ar["ok"],
         "pure_caches": pc["ok"],
         "c_layer_rewrite": cl["ok"],
+        "candidate_view": cv["ok"],
         "guard_rules": gr["ok"],
         "view_semantics": vs["ok"],
         "cache_bounded": cache["bounded"] and li["cache"]["currsize"] <= 2048,
@@ -485,7 +566,8 @@ def check() -> dict:
         "match_any": {"checked": eq_any["checked"], "failures": eq_any["failures"]},
         "decisions": dec, "overhead": ov, "literal_index": li,
         "real_payloads": rp, "guard_audit": ga, "any_of_regex": ar,
-        "pure_caches": pc, "c_layer_rewrite": cl, "guard_rules": gr,
+        "pure_caches": pc, "c_layer_rewrite": cl, "candidate_view": cv,
+        "guard_rules": gr,
         "view_semantics": vs, "cache": cache,
         "note": "确定性断言：等价性 / 语义 / 计数 / 缓存；计时观察见 bench/perf_hotpath.py",
     }
@@ -512,7 +594,7 @@ def main() -> int:
     print(f"  三件套调用(稳态) {ov['optimized_calls']} vs 参考 {ov['reference_calls']}"
           f" · 降 {ov['reduction']}× · 结果一致 {ov['same_result']}")
     ga, ar, gr = v["guard_audit"], v["any_of_regex"], v["guard_rules"]
-    pc, cl = v["pure_caches"], v["c_layer_rewrite"]
+    pc, cl, cv = v["pure_caches"], v["c_layer_rewrite"], v["candidate_view"]
     print(f"  guard 反证: {ga['corpus']} 条载荷 × {ga['active_patterns']} 模式 · "
           f"{ga['combos']} 组合 · 跳过 {ga['skipped']} "
           f"(str {ga['str_skips']} / any_of {ga['any_skips']}) · "
@@ -526,6 +608,10 @@ def main() -> int:
     print(f"  C 层改写反证: {cl['corpus']} 载荷 / {cl['tokens']} token · "
           f"{cl['checked']} 组 · "
           + ("全等价" if cl["ok"] else f"FAIL {cl['failures']}"))
+    print(f"  候选视图反证: {cv['corpus']} 载荷 · 不等价 {cv['mismatches']} · "
+          f"缓存 {cv['cache']['currsize']}/{cv['cache']['maxsize']} · "
+          f"抑制动态性 {cv['before']}->{cv['after']} · {cv['elapsed_s']} s"
+          + (f" · FAIL {cv['failures']}" if cv["failures"] else ""))
     print(f"  保守规则断言: {gr['checks']} 项 · "
           + ("全 OK" if gr["ok"] else f"FAIL {gr['failures']}"))
     vs = v["view_semantics"]

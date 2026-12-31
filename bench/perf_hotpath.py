@@ -287,6 +287,7 @@ def cache_snapshot() -> dict:
     from tuan_cli.ext import safety_redline as redline
     from tuan_cli.ext import safety_literal_index as li
     vi = pv.cache_info()
+    cv = vi["candidate_view"]
     gi = li.cache_info()
     from tuan_cli.ext import safety_normalize as sn
     pc = {n: {"currsize": getattr(sn, n).cache_info().currsize,
@@ -308,6 +309,7 @@ def cache_snapshot() -> dict:
                           "critical_patterns": len(current._CRITICAL_PATTERNS),
                           "single_shared": current._PATTERN_CACHE is redline._PATTERN_CACHE},
         "view_cache": vi,
+        "candidate_cache": cv,
         "guard_cache": gi,
         "pure_caches": pc,
         "guard_coverage": guard_cov,
@@ -403,6 +405,9 @@ def main() -> int:
           f"缓存 {c['guard_cache']['currsize']}/{c['guard_cache']['maxsize']}")
     print("  纯函数缓存: " + " / ".join(
         f"{n.split('_', 1)[-1]} {i['currsize']}/{i['maxsize']}" for n, i in c["pure_caches"].items()))
+    cv = c["candidate_cache"]
+    print(f"  候选视图缓存: {cv['currsize']}/{cv['maxsize']} · "
+          f"hits {cv['hits']} / misses {cv['misses']}")
     print(f"  静态视图缓存: compiled_view {vc['compiled_view']['currsize']}/{vc['compiled_view']['maxsize']}"
           f" · suppressed {vc['suppressed_label_set']['currsize']}/{vc['suppressed_label_set']['maxsize']}"
           f" · active {vc['active_view']['currsize']}/{vc['active_view']['maxsize']}")

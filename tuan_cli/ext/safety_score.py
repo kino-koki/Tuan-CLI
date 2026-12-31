@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 # 别名保留给基准 / 门禁读取; 与 redline 共用同一份, 不再各持 622 条对象。
 from .safety_pattern_view import (  # noqa: E402
     _COMPILED as _PATTERN_CACHE,
+    candidates_for,
     compiled_pattern,
     view as pattern_view,
 )
@@ -82,21 +83,13 @@ def _match_patterns_multi(texts: Any, patterns: Any) -> list[list[str]]:
     # = 12.56 万个短列表 + 数十万次 lowers[...] 查表)。新版把 ``low`` 提为
     # 局部变量, 每个文本只遍历一次视图, guard 判据与 ``p.search`` 次数、
     # label 追加顺序完全不变 → 逐位等价。
-    active = pattern_view(patterns, _CRITICAL_LABELS)
+    # 候选视图 (再迭代): guard 决策只由 (模式库, 抑制快照, 文本) 决定,
+    # 已按文本缓存为「通过 guard 的 (compiled, label)」元组, 顺序仍等于
+    # 原模式库顺序 → label 追加顺序与重复度逐位不变。稳态里 84.5% 的
+    # 正则搜索本就来自 any_of guard 判据, 现在同一文本只算一次。
     for text in unique:  # 唯一文本只算一次
-        low = lowers[text]
         labels = seen[text]
-        for p, str_key, any_keys, label, any_re in active:
-            # 两层保守 guard, 内联省函数帧; 两者皆空时必跑正则。
-            # any_re 为 None 时退回逐项 any (等价退化路径)。
-            if str_key:
-                if str_key not in low:
-                    continue
-            elif any_re is not None:
-                if any_re.search(low) is None:
-                    continue
-            elif any_keys and not any(k in low for k in any_keys):
-                continue
+        for p, label in candidates_for(patterns, _CRITICAL_LABELS, text):
             if p.search(text):
                 labels.append(label)
     return [list(seen[t]) for t in texts]
