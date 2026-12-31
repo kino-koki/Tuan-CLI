@@ -89,7 +89,7 @@ python -m tuan_cli.tui.icons.live --interval 0.09 --kind search
 - 能力矩阵断言：Windows Terminal / 老 conhost / iTerm2 / Apple Terminal /
   Linux xterm / Linux 控制台六档。
 - ASCII 档断言输出中**不含**任何 U+2800 字符（豆腐块防护）。
-- `tests/test_round15_regressions.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
+- `tests/test_regressions_web_svg.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
   帧序列、连贯时钟、包装脚本与资产不退化。
 
 ## 7. 不做清单

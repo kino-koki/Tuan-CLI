@@ -159,6 +159,9 @@ WHITELIST: list[tuple[str, int, str, str]] = [
     ("freehand/bash_tool.py", 198,
      "subprocess.Popen(command, shell=True, cwd=self.workspace, env=env,", "USER_INPUT"),
     ("office/autotasks.py", 180, "无 shell=True", "REGEX_CONST"),
+    # tools/mcp/sandbox.py: docstring 上方叙述「过去是裸 shell=True」的注释,
+    # 属文字描述不是调用点 (COMMENT); 真实调用点由 web_gate 统一加固路径覆盖。
+    ("tools/mcp/sandbox.py", 124, "_execute_local 是裸 shell=True", "COMMENT"),
     # INTERNAL_PARAM: 传给本包内部函数的布尔参数, 不是 subprocess 调用点。
     ("child_guard.py", 361, "wrap_argv(cmd, shell=True)", "INTERNAL_PARAM"),
 ]

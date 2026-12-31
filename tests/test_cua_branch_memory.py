@@ -1,6 +1,6 @@
 """v54 回归: 对话分支真接线 + 短期/长期记忆分层。
 
-与 scripts/cua_v54_branch_memory_drill.py 同口径, 但拆成独立用例:
+与 scripts/cua_branch_memory_drill.py 同口径, 但拆成独立用例:
 - 短期层不落盘 / TTL / 定容 / 脱敏 / promote 到真实长期库
 - recall_context 短期优先且旧调用方 (working=None) 行为不变
 - ConversationHistory 经 session_branch 注册为 kernel 服务、主链路可记录

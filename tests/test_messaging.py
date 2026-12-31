@@ -1,6 +1,6 @@
 """Cross-Session Messaging 专项测试 —— 弃用版 core.messaging。
 
-注意: 此模块标注 [已弃用] 指向 core.message_bus, 但代码仍被 test_new_features_v2.py
+注意: 此模块标注 [已弃用] 指向 core.message_bus, 但代码仍被 test_write_storm_trust.py
 的向后兼容测试引用, 故需要覆盖其关键路径。
 
 覆盖 tuan_cli.core.messaging:

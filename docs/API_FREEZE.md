@@ -244,7 +244,7 @@ ROADMAP §2 曾把以下三项标为「0.x 内仍可调整」，评审清单 D �
 
 ## 模式库维护约定
 
-- 新增模式请同步补 `tests/` 回归用例（参考 `tests/test_safety_redteam_round4.py`）。
+- 新增模式请同步补 `tests/` 回归用例（参考 `tests/test_safety_redteam_scoring.py`）。
 - `label` 是用户本地黑名单减负 (`tuan safe reduce <label>`) 的匹配键，
   改动 label 会影响既有用户的减负声明，谨慎处理。
 - 正则需考虑 ReDoS：避免嵌套 `[^\n]*` 等灾难回溯形态；超长输入由

@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 结构收敛 / 命名规范 / 可维护性 / 性能需求调度（本地工程执行）
+
+- **命名收敛**: 138 个「字母+数字」迭代名改为语义名、3 个一次性修复脚本从工作树移除、
+  6 项按领域语义数字/上游技能约定精确豁免；旧名残留引用 0。
+  逐条映射见 `docs/NAMING_MIGRATION.md`，规范见 `NAMING_POLICY.md`。
+- **结构优化**: 47 份 CUA 史料收进 `docs/archive/cua/` 单一归档区；
+  根级散落基准脚本收进 `bench/`；路径与引用全仓同步。
+- **门禁**: 新增 `scripts/check_naming.py`（全仓硬扫描 + 新增文件闸门）与
+  `scripts/check_performance_scheduling.py`（多线程 / GPU / RAM 设施静态守护），
+  连同 `check_doc_inventory.py --check` 一并接入 CI；文档索引补齐 7 份遗漏并重生成清单。
+- **可维护性**: 新增 `docs/MAINTENANCE.md`（目录职责 / 门禁矩阵 / 新增文件流程）、
+  `docs/PERFORMANCE_SCHEDULING.md`（负载分层、调度契约、RAM 预算与 OOM 降级、
+  验收命令、诚实边界）；`CONTRIBUTING.md` 补工程纪律章节。
+- **完整执行档案**: `ENGINEERING_RECORD.md`。
+
+
 ### 变更 · TUI 键鼠映射替换为 Hermes 风格 + 模型调用/输出/斜杠命令回归修复
 
 - **键鼠映射整体替换**: 新增 `tuan_cli/tui/inputkit/hermes_mouse.py` (行为契约
@@ -55,7 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`/mouse` 提示诚实性**: REPL / `--print` 无渲染层时旧提示"已切换为"属误导;
   现区分"已切换为" / "已写入配置 (下次启动 TUI 生效)" / "落盘失败, 重启不保留"。
 
-新增 `tests/test_round3_regressions.py` (6 项) 并重写 `test_transport_diag.py`
+新增 `tests/test_regressions_input_and_stream.py` (6 项) 并重写 `test_transport_diag.py`
 的 trace 断言以覆盖 WARNING 传播; 合并回归集合 863 passed。
 
 ### 修复 · 继续完善 (precision sticky 语义 / 旋钮单一来源 / 1015 撤销 / detach 复位)
@@ -80,7 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`config.schema.json` 显式登记 `ui.mouse_tracking`** (enum off/wheel/buttons/all,
   default all), 不再只靠 `additionalProperties: true` 静默放行。
 
-新增 `tests/test_round4_regressions.py` (8 项, 含可控时钟下的 momentum 端到端
+新增 `tests/test_regressions_scroll_precision.py` (8 项, 含可控时钟下的 momentum 端到端
 断言), 同步 `test_hermes_mouse.py` 的 reset 序列断言; 合并回归集合 871 passed。
 
 ### 修复 · 继续完善 (速度旋钮双重缩放 / 加速路径行数口径统一)
@@ -102,9 +118,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **precision 单独按旋钮换算**: 精度模式返回 1 步, 乘 `base` 得一个
   wheelStep (受旋钮影响但不参与加速), 不再随加速状态机放大。
 - 同步 `test_hermes_mouse.py` 的 `st.mult == 3` 混淆断言为 `mult == 1.0`,
-  补强 `test_round4_regressions.py` 的 `moved >= 3` 为 `moved == 3`。
+  补强 `test_regressions_scroll_precision.py` 的 `moved >= 3` 为 `moved == 3`。
 
-新增 `tests/test_round5_regressions.py` (8 项, 用捕获 `_scroll_log` delta 精确
+新增 `tests/test_regressions_speed_knob.py` (8 项, 用捕获 `_scroll_log` delta 精确
 锁定"旋钮只生效一次"与两路径一致性); 合并回归集合 879 passed。
 
 ### 修复 · 继续完善 (带认证代理 URL 失配 / CONNECT 407)
@@ -126,7 +142,7 @@ proxy/TLS/Accept/timeout/asyncio.run 之外**的根因:
   Basic 值或明文口令; `_open` 的 V-11 跨源剥离表原本就列着
   `proxy-authorization`, 现在这个头才真正存在, 逻辑自洽。
 
-新增 `tests/test_round6_regressions.py` (11 项: 解析/默认端口/百分号解码/
+新增 `tests/test_regressions_proxy_auth.py` (11 项: 解析/默认端口/百分号解码/
 NO_PROXY 优先/socks 跳过/CONNECT 头/407 报错/诊断脱敏), 同步
 `test_transport_diag.py` 的返回结构断言; 合并回归集合 899 passed。
 
@@ -151,10 +167,10 @@ NO_PROXY 优先/socks 跳过/CONNECT 头/407 报错/诊断脱敏), 同步
   skip_accept_encoding=True` 关掉隐式注入, 保留显式那一份。
 - https 隧道路径的认证仍在 CONNECT 头里, 普通请求头不再重复加; V-11
   跨源重定向凭据剥离逻辑保持不变并补了回归断言。
-- 同步 `test_safety_gaps_round5.py` 的 `_FakeConn.putrequest` 签名至真实
+- 同步 `test_safety_gaps_process_substitution.py` 的 `_FakeConn.putrequest` 签名至真实
   `http.client` (加两个关键字形参), 属测试基建对齐, 不改断言意图。
 
-新增 `tests/test_round7_regressions.py` (11 项: absolute-form / CONNECT 判定 /
+新增 `tests/test_regressions_proxy_http.py` (11 项: absolute-form / CONNECT 判定 /
 认证头位置 / 单 Host / 非标端口 / fragment / 跨源剥离 / 303 转 GET 丢 body);
 合并回归集合 910 passed。
 
@@ -178,7 +194,7 @@ NO_PROXY 优先/socks 跳过/CONNECT 头/407 报错/诊断脱敏), 同步
   `_DROPPABLE_FIELDS` (仅可选扩展字段) 与 `_MAX_FIELD_RETRIES = 3`, 白名单
   外或超限时直接抛原始错误, 不再静默猜字段。
 
-新增 `tests/test_round8_regressions.py` (14 项: 4 个 chunk 边界位置 / 逐 token
+新增 `tests/test_regressions_utf8_stream.py` (14 项: 4 个 chunk 边界位置 / 逐 token
 SSE 2 字节分片 / 半行+半字符组合 / 残缺尾冲刷 / CRLF 不变 / 白名单剔除 /
 核心字段不剔 / 重试上限 / 非 400 不重试); 合并回归集合 924 passed。
 
@@ -205,7 +221,7 @@ SSE 2 字节分片 / 半行+半字符组合 / 残缺尾冲刷 / CRLF 不变 / �
   `_status_error` 读 `.text`) 直接返回压缩字节 —— gzip 错误正文变成乱码,
   400 自愈的字段名正则永远匹配不上。现两种形态口径统一, 解码失败退化为原文。
 
-新增 `tests/test_round9_regressions.py` (18 项: SSE error 事件/无 event 行/
+新增 `tests/test_regressions_sse_errors.py` (18 项: SSE error 事件/无 event 行/
 原因提取变体/未收尾帧/非 JSON 错误/正常 event 不误判/[DONE]/多行 data/
 event 不跨帧/心跳忽略; reason 转发与降级; gzip/deflate 流式解码与自愈串联);
 合并回归集合 942 passed。
@@ -231,7 +247,7 @@ event 不跨帧/心跳忽略; reason 转发与降级; gzip/deflate 流式解码�
   会把不同 choice 的 delta 串进同一段回复。现 `_stream_choice()` 稳定选
   `index==0` 那一路, 缺失 index 时退化为首项。
 
-新增 `tests/test_round10_regressions.py` (14 项: 收尾帧/usage-only/message 形态/
+新增 `tests/test_regressions_stream_frames.py` (14 项: 收尾帧/usage-only/message 形态/
 无 index 工具增量聚合/混合 index/字符串 index/跨 chunk 参数累积/多 choice 不串台/
 选中 choice 的 finish_reason/推理模型参数口径); 合并回归集合 956 passed。
 
@@ -259,7 +275,7 @@ event 不跨帧/心跳忽略; reason 转发与降级; gzip/deflate 流式解码�
   现用 `email.utils.parsedate_to_datetime` 解析, 过去时间归零, 负数秒归零;
   `MAX_BACKOFF_WAIT` 封顶不变。
 
-新增 `tests/test_round11_regressions.py` (22 项: 0/负重试、from_config、
+新增 `tests/test_regressions_retry_policy.py` (22 项: 0/负重试、from_config、
 超时分类与收敛实际触发、Retry-After 秒/日期/过去/非法/封顶、
 StreamInterrupted 与 ConfigError 快速失败不回退); 合并回归集合 978 passed。
 
@@ -284,7 +300,7 @@ StreamInterrupted 与 ConfigError 快速失败不回退); 合并回归集合 978
 - `_should_failover` 显式排除 `StreamInterrupted` (外层
   `not tokens_emitted[0]` 守卫之外的第二道防线)。
 
-新增 `tests/test_round12_regressions.py` (12 项: 备用已输出不重试/
+新增 `tests/test_regressions_fallback_resilience.py` (12 项: 备用已输出不重试/
 思考分片同样标记/无输出仍重试/成功路径不变/sticky 中断不回主路径/
 sticky 普通失败仍降级/failover 中断优先上抛/failover 普通失败仍抛主异常/
 外层共享守卫/分类不变); 合并回归集合 1032 passed。
@@ -313,7 +329,7 @@ sticky 普通失败仍降级/failover 中断优先上抛/failover 普通失败�
   新 `tui/transcript_export.py` 把 `>` 落成临时 .txt + 剪贴板 + toast, 是 CC
   scrollback 导出的**语义等价**实现 (不照搬备用屏切换)。
 
-新增 `tests/test_round13_regressions.py` (35 项);
+新增 `tests/test_regressions_tui_keys.py` (35 项);
 `docs/CLAUDE_TUI_INTEGRATION.md` 记录范围、对应关系与不做清单。
 合并回归集合 1320 passed。
 
@@ -343,7 +359,7 @@ sticky 普通失败仍降级/failover 中断优先上抛/failover 普通失败�
   降频 (早期对图标帧再 //4 会变成 16 倍慢像卡死), `off` 动画档冻结首帧,
   `off` 图标档完全隐藏; `icon_frame()` 为纯函数并加断言。
 
-新增 `tests/test_round14_regressions.py` (31 项) 与
+新增 `tests/test_regressions_tui_icons.py` (31 项) 与
 `docs/TUI_ICONS_AND_LAYOUT.md`; 合并回归集合 1351 passed。
 
 ### 新增 · 纯色 Web Workbench 图标 + 跨平台独立动态终端渲染
@@ -374,7 +390,7 @@ macOS Terminal 真正跑起来:
 
 验证: 伪终端 (pty) 实跑 8 帧 (7 次 `ESC[4A`、32 次 `ESC[2K`、四标签齐全、
 olive truecolor 正确、退出恢复光标); 六档能力矩阵; ASCII 档无 U+2800。
-新增 `tests/test_round15_regressions.py` (27 项) 与 `docs/TUI_ICONS_LIVE.md`。
+新增 `tests/test_regressions_web_svg.py` (27 项) 与 `docs/TUI_ICONS_LIVE.md`。
 
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
@@ -417,7 +433,7 @@ reason "恢复审批锚失效" 让人去查审批凭证, 真实根因却是
 路径仍有决策锚; 外部真值多一条 `curl` 仍判 `ungranted_dispatch`。
 接线: `check_execution_gate` 新增 `v104_deny_anchor` 真跑组 +
 8 项防回退; `check_agent_novelty` posture 组新增 3 项;
-`tests/test_core_v104_deny_anchor.py` (10 项); `day1_verify` 2 项;
+`tests/test_core_deny_anchor.py` (10 项); `day1_verify` 2 项;
 docs/execution-gate.md / 双语 README / CHANGELOG 同步。
 
 **边界**: 只补这一条 deny 路径; v93/v94 证据 sink 硬拦分支在
@@ -490,7 +506,7 @@ v102 让 v3 封条用 `chain_verdicts` 逐条声明 **10 条链**"封存时
 skipped、v95 lost 链、合法再审批均不误伤。接线:
 `check_execution_gate.py` 新增 `v103_chain_health` 真跑组 +
 probe_wiring 八项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v103_chain_health.py` (10 项); `day1_verify`
+3 项; `tests/test_core_chain_health.py` (10 项); `day1_verify`
 execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
 CHANGELOG 同步; AG 规则 5->6 口径全量对齐 (v101/v102 门禁、
 novelty 与回归断言)。CI workflow 与权威补丁无需改动。
@@ -553,7 +569,7 @@ v101 补登记了两条新链, 但 `seal_gate` 的坏链复核字典还是**硬�
 全判红; v1/v2 legacy 仍可复核; 合法再审批不误伤。接线:
 `check_execution_gate.py` 新增 `v102_chain_verdicts` 真跑组 +
 probe_wiring 八项防回退; `check_agent_novelty` posture 组新增 3 项;
-`tests/test_core_v102_chain_verdicts.py` (10 项); `day1_verify`
+`tests/test_core_chain_verdicts.py` (10 项); `day1_verify`
 execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
 CHANGELOG 同步; AG 规则 3->5、v3 字段集合、legacy 构造与门禁口径
 全量对齐。合并云端第十九轮 (grant-dispatch deny 逐条一次性消费)
@@ -613,7 +629,7 @@ v91 v2 manifest 从注册表汇总, 封条不含它们; v90 并发守恒同样�
 v99 clearance 豁免与合法再审批均不误伤。接线:
 `check_execution_gate.py` 新增 `v101_authority_guard` 真跑组 +
 `probe_wiring` 八项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v101_authority_guard.py` (11 项);
+3 项; `tests/test_core_authority_guard.py` (11 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步; 注册项 6->8 / manifest 7->9 口径
 全量对齐 (含 v89/v91/v93/v95 门禁与 novelty 断言)。CI workflow
@@ -675,7 +691,7 @@ capability / 伪造 grant / 空 reviewer -> 审批入口拒绝; 删审批
 -> RF16 红 + verify_claim 红; v99 clearance 豁免生效。接线:
 `check_execution_gate.py` 新增 `v100_recovery_authority` 真跑组 +
 `probe_wiring` 八项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v100_recovery_authority.py` (10 项);
+3 项; `tests/test_core_recovery_authority.py` (10 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步; v99 口径 15 -> 16 全量对齐
 (含 v96/v97/v98/v99 门禁与回归的 pass/skipped 断言), 6 处旧
@@ -725,7 +741,7 @@ benign 照常放行 —— **解除是唯一没有决策锚的高特权动作**�
 重复签发仍 SC06 红; 审批写入不改变 window_nonce。接线:
 `check_execution_gate.py` 新增 `v99_clearance_authority` 真跑组 +
 `probe_wiring` 八项防回退; `check_agent_novelty` posture 组
-新增 3 项; `tests/test_core_v99_clearance_authority.py` (11 项);
+新增 3 项; `tests/test_core_clearance_authority.py` (11 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步; v98 口径 14 -> 15 全量对齐
 (含 v96/v97/v98 门禁与回归测试的 pass/skipped 断言)。
@@ -785,7 +801,7 @@ RF14/RF02 红且守卫拦 benign; 跨进程不继承 "已解除"; 结论篡改
 判红; 写回执后 `window_nonce` 稳定。接线:
 `check_execution_gate.py` 新增 `v98_sink_clearance` 真跑组 +
 `probe_wiring` 八项防回退; `check_agent_novelty` posture 组
-新增 3 项; `tests/test_core_v98_sink_clearance.py` (11 项);
+新增 3 项; `tests/test_core_sink_clearance.py` (11 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步; v97 口径 13 -> 14 全量对齐。
 CI workflow 与权威补丁无需改动。
@@ -833,7 +849,7 @@ RF12/RF13 红; 同一违规连续 3 轮每轮都拦; 健康会话不误伤;
 结论篡改判红。接线: `check_execution_gate.py` 新增
 `v97_fidelity_guard` 真跑组 + `probe_wiring` 六项防回退;
 `check_agent_novelty` posture 组新增 3 项;
-`tests/test_core_v97_fidelity_guard.py` (7 项); `day1_verify`
+`tests/test_core_fidelity_guard.py` (7 项); `day1_verify`
 execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
 CHANGELOG 同步; v96 口径 11 -> 13 全量对齐。CI workflow 与
 权威补丁无需改动。
@@ -884,7 +900,7 @@ final workflow 仍受 `workflow` scope 限制待落地。
 10 项如实 skipped。接线: `check_execution_gate.py` 新增
 `v96_restore_fidelity` 真跑组 + `probe_wiring` 七项防回退;
 `check_agent_novelty` posture 组新增 3 项;
-`tests/test_core_v96_restore_fidelity.py` (11 项); `day1_verify`
+`tests/test_core_restore_fidelity.py` (11 项); `day1_verify`
 execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
 CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -934,7 +950,7 @@ digest/created_at/posture, **根本没对应字段或接口**。
 重签 head 交叉判红; 新进程 restore 后 read_file 真被拦; healthy
 v3 不误伤; v1/v2 legacy; 重放守卫与 resume 锚定)
 + `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v95_sink_state_seal.py` (10 项);
+3 项; `tests/test_core_sink_state_seal.py` (10 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -978,7 +994,7 @@ kind / 跨会话 / 时间倒填是**返回 None 静默丢弃** (不抛异常); v
 
 接线: `check_execution_gate.py` 新增 `v94_sink_fail_closed` 真跑组
 + `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v94_sink_fail_closed.py` (9 项);
+3 项; `tests/test_core_sink_fail_closed.py` (9 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -1040,7 +1056,7 @@ dispatch (凭证层改变时序后稳定复现)。改为查找+落定同锁原�
 其它链如实全绿; 元账本失败同轮 fail-closed; 40 并发消费原子;
 append-only 篡改/状态机负例/verify_claim; 坏凭证链拒绝封存)
 + `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v93_evidence_receipts.py` (11 项);
+3 项; `tests/test_core_evidence_receipts.py` (11 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -1082,7 +1098,7 @@ v92 各层证据; final workflow 仍受 `workflow` scope 限制待落地。
 
 接线: `check_execution_gate.py` 新增 `v92_seal_monotonic` 真跑组
 + `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v92_seal_monotonic.py` (12 项);
+3 项; `tests/test_core_seal_monotonic.py` (12 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -1135,7 +1151,7 @@ adjudication 等账本并全部登记进 LedgerRegistry, 这些新账本的终�
 (真跑 ToolExecutor -> seal v2 -> 篡改负例 -> v1 兼容 -> 清单对账 ->
 全新会话首纪元锚 enforce A/B) + `probe_wiring` 四项防回退;
 `check_agent_novelty` posture 组新增 3 项;
-`tests/test_core_v91_seal_manifest.py` (12 项); `day1_verify`
+`tests/test_core_seal_manifest.py` (12 项); `day1_verify`
 execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
 CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -1194,7 +1210,7 @@ ThreadPoolExecutor 路径。v90 桩已修正并断言
 (40 并行调用: 6 链全绿/零假失血/守恒 40-40-120-40; 归因四分类
 A/B、claim 篡改判红、守恒负例、无锁交织负例重复 8 轮 + 确定性
 归因断言、有锁对照组全绿) + `probe_wiring` 五项防回退;
-`tests/test_core_v90_concurrency.py` (12 项); `day1_verify`
+`tests/test_core_concurrency.py` (12 项); `day1_verify`
 execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
 CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -1252,7 +1268,7 @@ degraded_at 对齐)。
 
 接线: `check_execution_gate.py` 新增 `v89_binding_epochs` 真跑组
 + `probe_wiring` 五项防回退; `check_agent_novelty` posture 组新增
-3 项; `tests/test_core_v89_binding_epochs.py` (12 项);
+3 项; `tests/test_core_binding_epochs.py` (12 项);
 `day1_verify` execgate 组新增 2 项; docs/execution-gate.md /
 双语 README / CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -1316,7 +1332,7 @@ degraded_at 对齐, 单次即收紧不空转)。
 (真构造 ToolExecutor 主链 + 可控 wall/mono 双读数, 含"注入跳级
 阶段 → 姿态收紧 → registry.dispatch 真的被拦"与"回拨/前跳不改
 单调基准、水位去重不刷屏") + `probe_wiring` 五项防回退;
-`tests/test_core_v88_clock_stages.py` (12 项); `day1_verify`
+`tests/test_core_clock_stages.py` (12 项); `day1_verify`
 execgate 组新增 2 项; docs/execution-gate.md / 双语 README /
 CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 
@@ -1377,7 +1393,7 @@ CHANGELOG 同步。CI workflow 与权威补丁无需改动。
 (真构造 ToolExecutor + session_append 收集器做外部真值 A/B,
 含"真重启延续且 registry.dispatch 真的被拦");
 `check_agent_novelty` posture 组新增 3 项;
-`tests/test_core_v87_seal_grant.py` (12 项); `day1_verify` 新增
+`tests/test_core_seal_grant.py` (12 项); `day1_verify` 新增
 3 项; `probe_wiring` 新增 v87 模块/测试/文档/CHANGELOG/day1 五项
 防回退; docs/execution-gate.md / 双语 README / CHANGELOG 同步。
 CI workflow 与权威补丁无需改动。
@@ -1446,7 +1462,7 @@ guard 证据来源。`recover()` 改用 `attest_recovery`，链里记
 
 接线: `check_agent_novelty` 的 posture 组新增 3 项真跑判定
 （探针 spoof 拒绝 / 防重放与链 / 主链真接线）；
-`tests/test_core_v86_recovery_hardening.py`（12 项）；
+`tests/test_core_recovery_hardening.py`（12 项）；
 day1 experience 组新增一项；docs / 双语 README / CHANGELOG
 追加 v86 条目。CI workflow 与权威补丁无需改动。
 
@@ -1506,7 +1522,7 @@ v84 forecast 是发出前的静态预演，v82 taxonomy 是单轮裁决。中间
 
 接线: `check_cua_experience.py` 扩到 26 组 (remedy 真跑 A/B +
 变异探针, invariants 组新增 I22 变异并更新到 22 条口径);
-`tests/test_cua_v85_remedy_receipt.py`; day1 experience 组新增两项;
+`tests/test_cua_remedy_receipt.py`; day1 experience 组新增两项;
 docs / 双语 README / CHANGELOG 追加 v85 条目。CI workflow 与权威
 补丁无需改动。
 
@@ -1563,7 +1579,7 @@ I03/I04/I16 互补：那些管 suspect/stale/scope 维度，I21 管传感器
 接线: `check_cua_experience.py` 扩到 25 组 (perception_health /
 advice_forecast 真跑 A/B + 变异探针, invariants 组新增 2 条变异并
 更新到 21 条口径, taxonomy 11 条 / 手册 18 条口径同步);
-`tests/test_cua_v84_health_forecast.py`; day1 experience 组新增两项;
+`tests/test_cua_health_forecast.py`; day1 experience 组新增两项;
 docs / 双语 README / CHANGELOG 追加 v84 条目。CI workflow 与权威
 补丁无需改动。
 
@@ -1617,7 +1633,7 @@ I19（签名三方一致，`verify_package` 离线重算）。与 I17 互补：I
 
 接线: `check_cua_experience.py` 扩到 23 组 (advice_executability /
 attestation 真跑 A/B + 变异探针, invariants 组新增 2 条变异并更新到
-19 条口径); `tests/test_cua_v83_advice_attestation.py`; day1 experience
+19 条口径); `tests/test_cua_advice_attestation.py`; day1 experience
 组新增两项; docs / 双语 README / CHANGELOG 追加 v83 条目。
 CI workflow 与权威补丁无需改动。
 
@@ -1679,7 +1695,7 @@ I16（scope_mismatch 记录不得 confirmed）、I17（根因摘要可离线重�
 
 接线: `check_cua_experience.py` 扩到 21 组 (taxonomy / scope 真跑 A/B +
 变异探针, invariants 组新增 3 条语义变异并更新到 17 条口径);
-`tests/test_cua_v82_taxonomy_scope.py`; day1 experience 组新增两项;
+`tests/test_cua_taxonomy_scope.py`; day1 experience 组新增两项;
 docs / 双语 README / CHANGELOG 追加 v82 条目。CI workflow 与权威补丁
 无需改动。
 
@@ -1731,7 +1747,7 @@ v75 检查点 + advisory 续跑正确但漏了**恢复时对账**：override / �
 由 `resume_consistent` 承担，不混淆两种成功）。
 
 接线: `check_cua_experience.py` 扩到 19 组 (invariants / resume_integrity
-真跑 A/B + 语义变异探针); `tests/test_cua_v81_invariants_resume.py`;
+真跑 A/B + 语义变异探针); `tests/test_cua_invariants_resume.py`;
 day1 experience 组新增两项; docs / 双语 README / CHANGELOG 追加 v81
 条目。CI workflow 与权威补丁无需改动。
 
@@ -1774,7 +1790,7 @@ final workflow 仍受 `workflow` scope 限制待落地。
 接线: `CuaAgent.enable_freshness/preflight/freshness` 与
 `handle(preflight=True)`; `check_cua_experience.py` 扩到 17 组
 (preflight/freshness/safety_linkage 真跑 A/B + 变异探针);
-`tests/test_cua_v80_preflight_freshness.py`; day1 experience 组新增三项;
+`tests/test_cua_preflight_freshness.py`; day1 experience 组新增三项;
 `handoff.py` 收 freshness 裁决与能力对账进移交包; docs / 双语 README /
 CHANGELOG 追加 v80 条目。CI workflow 与权威补丁无需改动。
 
@@ -1827,7 +1843,7 @@ final workflow 仍受 `workflow` scope 限制待落地。
 接线: `CuaAgent.enable_fusion/handoff/effort`;
 `check_cua_experience.py` 扩到 14 组 (fusion / effort / handoff 真跑
 A/B + 变异探针, handoff 还实跑离线 CLI 子进程);
-`tests/test_cua_v79_fusion_effort.py`; day1 experience 组新增三项;
+`tests/test_cua_fusion_effort.py`; day1 experience 组新增三项;
 `docs/cua-experience.md` 追加章节; CHANGELOG / 双语 README 追加
 v79 条目。CI workflow 与权威补丁无需改动。
 
@@ -1871,7 +1887,7 @@ v79 条目。CI workflow 与权威补丁无需改动。
   ["playbook"]`、`render_detail` 的 `[只读先验]` 前缀。
 
 接线: `check_cua_experience.py` 扩到 11 组 (drift / playbook 真跑 A/B +
-变异探针); `tests/test_cua_v78_drift_playbook.py`; day1 experience 组
+变异探针); `tests/test_cua_drift_playbook.py`; day1 experience 组
 新增两项; `docs/cua-experience.md` 追加章节; CHANGELOG / 双语 README
 追加 v78 条目。CI workflow 与权威补丁无需改动。
 
@@ -1911,7 +1927,7 @@ v76 仍要求调用方手写 `Criterion` —— 用户说"看到导出成功", �
   `compile_and_set` 统一喂入, `status()["experience"]["timeline"]` 出口。
 
 接线: `check_cua_experience.py` 扩到 9 组 (新增 compilation / timeline
-真跑 A/B + 变异探针); `tests/test_cua_v77_autocontract.py`; day1
+真跑 A/B + 变异探针); `tests/test_cua_autocontract.py`; day1
 experience 组新增两项; `docs/cua-experience.md` 追加章节;
 CHANGELOG / 双语 README 追加 v77 条目。CI workflow 与权威补丁无需改动。
 
@@ -1954,7 +1970,7 @@ type、弹窗被挡, 命令全 ok 而屏幕毫无变化。本轮补两件事:
   权限后端 / 换控件树编号定位与 config 调整), `source=advice_escalation`。
 
 接线: `CuaAgent.set_contract()`; `check_cua_experience.py` 新增 contract /
-adoption 两组真跑 A/B + 变异探针; `tests/test_cua_v76_contract.py` 回归;
+adoption 两组真跑 A/B + 变异探针; `tests/test_cua_contract.py` 回归;
 `day1_verify` experience 组新增两项; `docs/cua-experience.md` 追加章节;
 CHANGELOG / 双语 README 追加 v76 条目。CI workflow 无需改动
 (仍接同一门禁脚本), 权威补丁保持新鲜。
@@ -2001,7 +2017,7 @@ CHANGELOG / 双语 README 追加 v76 条目。CI workflow 无需改动
 
 **接线**: `status()["experience"]` 统一出口; 新门禁
 `scripts/check_cua_experience.py` (4 方向真跑 A/B + 变异 + 接线完整性,
-兼容终态/补丁等效态); `tests/test_cua_v75_experience.py` 回归;
+兼容终态/补丁等效态); `tests/test_cua_experience.py` 回归;
 `day1_verify` 新 `experience` 组; `cua_ci.sh` / `ci-final.yml` 新步骤;
 `docs/cua-experience.md` + 索引。
 
@@ -2033,7 +2049,7 @@ CHANGELOG / 双语 README 追加 v76 条目。CI workflow 无需改动
   `office/room` / `backends/api` / `backends/__init__` / `code_intel` /
   `cua/hybrid_runtime` 等一批 `no-any-return` 用局部注解写实契约。
   `audio_token` 真跑确认 prompt 文本 / 统计文本 / 图片三项顺序内容不变。
-- **新增 `tests/test_v74_contract_honesty.py` 5 项回归**: confirm 缺
+- **新增 `tests/test_contract_honesty.py` 5 项回归**: confirm 缺
   artifact 判红而非崩、patch 非 preview 仍判红、抽象 run 签名含
   str|list、`_resolve_output(None)` 真跑、audio_token 三项顺序。
 
@@ -2085,7 +2101,7 @@ workflow 受 `workflow` scope 限制待落地, 云端 job 日志端点 403 拿�
   `is_visual_action` (keypress) 用 `and values` / `and keys` 短路, 空 list 时
   **返回 `[]` 本身**而非 False, 让声明为 bool 的校验函数返回 list。改
   `bool(values)` / `bool(keys)`, 短路语义不变契约诚实。
-- 新增 `tests/test_v73_runtime_contracts.py` 7 项回归: TextLocator.signature
+- 新增 `tests/test_runtime_contracts.py` 7 项回归: TextLocator.signature
   不抛且与 TextualObservation 同指纹、两个 VAE handler 真跑返回单元素 tuple、
   4 个浏览器校验分支空/非空时严格 `is False/True`。真跑 72 项相关 pytest 全绿。
 
@@ -2637,7 +2653,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   `cua_ci.sh` 31→32 步, 第 32 步真跑门禁并断言, README 数字块重算。
 - **旗下仓库**: 通过 GitHub contents API 逐个 PUT 根目录 `LICENSE`
   (已有带 sha 更新 / 无则新建), 不改其他文件与历史; 详见
-  [docs/CUA_UPGRADE_V57_MITNC_RELICENSE.md](docs/CUA_UPGRADE_V57_MITNC_RELICENSE.md)。
+  [docs/docs/archive/cua/upgrade_mitnc_relicense.md](docs/docs/archive/cua/upgrade_mitnc_relicense.md)。
   边界: 根目录换证不构成对第三方材料权利的法律判断。
 - **Apache-2.0 上游权重清理**: 用户明确「可以直接删掉, 那些不需要」。用 Git Data
   API 原子提交 (`base_tree` + `sha:null` → commit → update ref) 从 4 个权重仓库
@@ -2672,7 +2688,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
 - 门禁复核全绿 (契约 1.21 / API 契约 721 项 / 文档零漂移 / BLE001 1803 /
   README 数字块 / 对外姿态 / CI 补丁等效); BLE001 计数因 `client.py` 只用
   具体异常类型而不变。
-- 详见 [docs/CUA_UPGRADE_V56_WORKING_MEMORY_SDK_WIRING.md](docs/CUA_UPGRADE_V56_WORKING_MEMORY_SDK_WIRING.md)。
+- 详见 [docs/docs/archive/cua/upgrade_working_memory_sdk_wiring.md](docs/docs/archive/cua/upgrade_working_memory_sdk_wiring.md)。
 
 ### 新增 · CI 门禁与权限边界收口 (v55)
 - 实测确认 GH013: 现有 token 缺 `workflow` scope, 含 ci.yml 变更的 push 被
@@ -2702,7 +2718,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   未授权 0、`ab=PROOF`, 守卫文档由真值重算。
 - 云端两次 merge (`d11284c` / `302a34a`) 的三方叠加基线已对齐; 文档数字
   (99 子命令 / 201 份文档) 与 BLE001 基线由真值重算。
-- 详见 [docs/CUA_UPGRADE_V55_CI_POSTURE.md](docs/CUA_UPGRADE_V55_CI_POSTURE.md)。
+- 详见 [docs/docs/archive/cua/upgrade_ci_posture.md](docs/docs/archive/cua/upgrade_ci_posture.md)。
 
 
 ### 2026-12-13 · 集成修复：--max-cost NameError + API 契约/文档数字重算
@@ -3185,7 +3201,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
 - 六能力面 29 → 30 项；`check_video_workbench.py` 的 `nonlinear` 组增 6 项
   容器判据，`tests/test_video_workbench.py` 增 3 项（往返无损/有损、三条
   入口真进 DAG、规格互斥校验），`docs/VIDEO_WORKBENCH.md` 补回读段与证据表。
-- 顺带修两处**硬编码旧真值**：`tests/test_mediaengine_v8.py` 断言
+- 顺带修两处**硬编码旧真值**：`tests/test_mediaengine_template_bridge.py` 断言
   `端点总数: **115**` 而契约快照 `web_api` 面现场是 124，改为读
   `bench/api-contract.json` 真值比对；`README.md` 特性表格行仍写
   `best-effort snapshot ledger`，改为事务化账本 + 后悔药，并把该旧串纳入
@@ -3619,7 +3635,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   `verify_history` 只读 4 个字段所以照样 ok=true; 现恢复 17 个平级版本并
   加 `shape_ok` 结构校验 (拒绝嵌套/缺字段/非整数)。
 - 契约升 `cua-api-1.17` (能力键 58→60), CI 23→24 步, 新增
-  `scripts/cua_entry_check.py` 与 12 项 `test_cua_v48_entry.py` 回归;
+  `scripts/cua_entry_check.py` 与 12 项 `test_cua_entry.py` 回归;
   README 生成数字块由真值重算, `bench/api-contract.json` 基线推进。
 
 ### 新增 · 全仓上游降级回归修复 + CLI 命令面一致性 (v49)
@@ -3645,7 +3661,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   README 98→99 slash commands, `bench/api-contract.json` 基线推进。
 - **防再犯**: 新增 `scripts/cli_surface_check.py` 15 项门禁 (含 4 个关键
   文件的降级哨兵), CI 24→25 步第 25 步接入;
-  `tests/test_cua_v49_upstream.py` 11 项回归; README CUA 数字块由真值重算。
+  `tests/test_cua_upstream.py` 11 项回归; README CUA 数字块由真值重算。
 
 ### 新增 · CI 显示栈自洽 + 真机演练环境无关 (v50)
 - **修掉 25 步 CI 的第 23 步假红**: 清空显示栈后 CI 自起裸 Xvfb(无 xfwm4),
@@ -3660,7 +3676,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   实测都真关窗 (25→5 / 5→0)、指针不动且精确还原。
 - 契约升 `cua-api-1.18` (能力键 60→62), CI 25→26 步并新增
   `scripts/cua_drill_portability_check.py` 8 项静态哨兵;
-  `tests/test_cua_v50_drill_portability.py` 8 项回归 (含带 WM 装饰角诱饵的
+  `tests/test_cua_drill_portability.py` 8 项回归 (含带 WM 装饰角诱饵的
   两种窗口树形态); README 生成数字块由真值重算。
 
 ### 新增 · 对话分支与长期/短期记忆真接线 (v54)
@@ -3676,8 +3692,8 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   `working_memory` / `conversation_history` 服务, `recall_context(working=)`
   短期优先注入且旧调用方行为不变, `/memory short ...` 全套子命令。
 - 契约 `cua-api-1.20` (能力键 65)、CI 28 步、README 生成数字块重算;
-  演练 `scripts/cua_v54_branch_memory_drill.py` 给出完整证据链。
-- 详见 [docs/CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md](docs/CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md)。
+  演练 `scripts/cua_branch_memory_drill.py` 给出完整证据链。
+- 详见 [docs/docs/archive/cua/upgrade_session_branch_memory.md](docs/docs/archive/cua/upgrade_session_branch_memory.md)。
 
 ### 新增 · 剩余失败清单清扫 (v53)
 - **4 个真缺陷**: 知识图谱 imports 边被 `add_edge` 按 rglob 顺序静默丢弃 ->
@@ -3689,7 +3705,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   showcase 节点数改单调下限; tool_consolidation 改 `full >= 2x standard`
   守精简语义; tool_dispatch 以 `ADAPTERS` 为真源; tui_markdown /
   web_settings 的退役名 `deepseek-chat` 改取 `RETIRED_MODELS` 替代名。
-- 详见 [docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md](docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md)。
+- 详见 [docs/docs/archive/cua/upgrade_remaining_sweep.md](docs/docs/archive/cua/upgrade_remaining_sweep.md)。
 
 ### 新增 · 全仓失败清单逐项清扫 (v52)
 - **真缺陷**: `tuan sandbox policy --json` 的 `fusion` 恒空、文本显示未启用,
@@ -3705,7 +3721,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   主 README 补 docs/NAMING.md 权威映射链接。
 - **门禁基线**: ble001 预算由 `--emit` 按真值重算 (1641->1676), 语义不变
   (只许降不许升); `test_ble001_baseline_matches_live_count` 恢复绿。
-- 详见 [docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md](docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md)。
+- 详见 [docs/docs/archive/cua/upgrade_truth_sweep.md](docs/docs/archive/cua/upgrade_truth_sweep.md)。
 
 ### 新增 · 全仓体检收口 + Web 后台策略服务端强制确认 (v51)
 - `cua_ci.sh` 第 3 步前加依赖预检 (pytest/rich/openai 不齐即明确退出)，
@@ -3734,7 +3750,7 @@ v58 的「边界」段记录的最后一步目标是把 final 版推上 `main`�
   `test_numbered_strict_never_grabs_mouse` 改为环境无关安全语义。
 - 契约升 `cua-api-1.19` (能力键 62→63), CI 26→27 步并新增
   `scripts/cua_web_safety_check.py` 9 项哨兵与
-  `tests/test_cua_v51_web_guard.py` 10 项回归; README 块由真值重算。
+  `tests/test_cua_web_guard.py` 10 项回归; README 块由真值重算。
 
 ## [0.5.6] - 2026-12-21 (补丁 · CI 修复配套 / 检测层平台纯净 / 发布配套)
 

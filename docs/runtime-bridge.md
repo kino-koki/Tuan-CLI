@@ -183,7 +183,7 @@ v71 三个真运行时隐患: `cua_bridge` restorative 注入的 None 坐标、
 混合值 result / 变量复用 / 延迟注入槽 / 25 项 no-any-return 局部注解收窄。
 v73 三个真运行时 Bug: `TextLocator.signature()` 的 `self.nodes`、
 VAE handler 的裸 Latent (引擎 `tuple(out)` 会崩)、浏览器校验的 `and values`
-短路返回 `[]`; 新增 `tests/test_v73_runtime_contracts.py` 7 项回归。
+短路返回 `[]`; 新增 `tests/test_runtime_contracts.py` 7 项回归。
 **边界不变**: 裸 mypy 仍 62 项存量, final workflow 受 `workflow` scope
 限制待落地。详见 `CHANGELOG.md` v72/v73 条目。
 

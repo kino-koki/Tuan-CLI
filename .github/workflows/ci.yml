@@ -39,6 +39,16 @@ jobs:
       - name: Version policy gate
         run: python scripts/check_version_policy.py
 
+      # 命名规范 / 性能调度 / 文档清单: 结构与可维护性的三道前置闸门
+      - name: Gate - naming policy
+        run: python scripts/check_naming.py --check
+
+      - name: Gate - performance scheduling
+        run: python scripts/check_performance_scheduling.py --check
+
+      - name: Gate - doc inventory
+        run: python scripts/check_doc_inventory.py --check
+
       - name: Type check (mypy)
         run: python -m mypy tuan_cli
 
@@ -109,4 +119,4 @@ jobs:
 
       - name: Portable test subset
         shell: pwsh
-        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_round4.py tests/test_security_v2.py tests/test_security_hardening.py -q --timeout=120
+        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120

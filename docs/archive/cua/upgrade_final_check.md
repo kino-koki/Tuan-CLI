@@ -98,7 +98,7 @@ utterance → input 队列 → EventBus(input.utterance)
 - `tuan_cli/tools/__init__.py` —— `CuaUpgradePlugin()` 接线（10 个 `cua_*` 工具）
 - `tests/test_cua_{upgrade,v2,v3}.py`、`test_real_backend.py`
 - `docs/CUA_UPGRADE*.md`、`CUA_MATRIX*.md`
-- `bench_cua.py`、`bench_v2.py`、`cua-ci.yml`
+- `bench_cua.py`、`bench/cua_harness.py`、`cua-ci.yml`
 - `standalone/` —— 不依赖仓库其余模块的独立可运行版本
 
 独立运行：`cd standalone && python -m cua.cli --eval`

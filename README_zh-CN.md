@@ -116,7 +116,7 @@ README 里的 CUA 数字块由 `scripts/readme_cua_numbers.py` 从代码现场�
 
 **边界如实说**：这是 harness 实现，不是模型。`model_native_video` / `model_native_audio` / `internal_activation_access` 仍为 `false`；"视觉"路线不等于 Skydive 那种连续视频跨帧理解。对标基准里所有 `comparisons` 项都标 `comparable=False` —— 公开参照数字来自真实桌面 + 真实鼠标事件 + 云端模型，我方是 dry-run 调度开销，**不构成排名**。能确认的超越只在可控性：纯文本路线零图像出口、完全离线、模型热切换、历史有界、动作全程可审计。真机验证使用无 auth 的 Xvfb X11 协议栈，非物理桌面；`.github/workflows/cua-ci.yml` 仍受 workflow scope 限制，由 `scripts/cua_ci.sh` 等效落地。
 
-完整英文说明见 [README.md](README.md#computer-use-the-cua-upgrade-layer)，设计与演练记录见 [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md)、[docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md)、[docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md)。
+完整英文说明见 [README.md](README.md#computer-use-the-cua-upgrade-layer)，设计与演练记录见 [docs/archive/cua/CUA_UPGRADE_REALTIME_PARITY.md](docs/archive/cua/CUA_UPGRADE_REALTIME_PARITY.md)、[docs/archive/cua/CUA_UPGRADE_ACTION_LEDGER.md](docs/archive/cua/CUA_UPGRADE_ACTION_LEDGER.md)、[docs/archive/cua/CUA_CAPABILITY_MATRIX.md](docs/archive/cua/CUA_CAPABILITY_MATRIX.md)。
 
 ---
 

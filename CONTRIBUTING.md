@@ -84,3 +84,19 @@ tuan_cli/
 ## 行为准则
 
 见 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。我们对所有参与者一视同仁，零容忍骚扰与歧视。
+
+## 工程纪律（提交前必读）
+
+- **命名**：根目录 [`NAMING_POLICY.md`](NAMING_POLICY.md) 禁止「字母+数字」迭代文件名；
+  名字说职责、不说轮次。新增文件闸门由 `scripts/check_naming.py --check` 守护，
+  存量映射见 [`docs/NAMING_MIGRATION.md`](docs/NAMING_MIGRATION.md)。
+- **归位与索引**：目录职责见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)；
+  新增 `docs/*.md` 必须补 `docs/README.md` 链接，并
+  `python scripts/check_doc_inventory.py --emit` 重生成清单。
+- **门禁**：至少跑 `check_naming`、`check_doc_inventory`、
+  `check_performance_scheduling`、`readme_numbers --check`、`api_contract --check`；
+  涉及代码再跑 mypy / ruff / pytest。
+- **性能**：多线程、GPU 加速与 RAM 优化的需求与调度契约见
+  [`docs/PERFORMANCE_SCHEDULING.md`](docs/PERFORMANCE_SCHEDULING.md)；
+  加速路径一律默认关闭 / 可选 extra / 懒导入，不得放宽安全判据。
+- **署名**：git 署名恒为 `kino-koki`；本地迭代随意，推送只推已有的最好那份。

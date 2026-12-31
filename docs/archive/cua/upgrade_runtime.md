@@ -20,7 +20,7 @@
 | 安全规则散在几个正则里 | 四级风险策略引擎 + 提示注入标记 + 安全替代方案 | `policy.py` |
 | `/undo` 没接 | 事务账本：before 快照、reverse_transform、checkpoint、200 条淘汰、按 turn 回滚 | `ledger.py` |
 | `ToolContext.confirm` 只写注释 | 插件 `bind()` 真接确认回调；YOLO 只跳确认不放宽硬红线 | `plugin.py` |
-| 基准只有 4 个玩具数字 | 四层评测（20 任务形状）+ 并发/吞吐基准 + 串行对照 | `eval_harness.py`、`bench_v2.py` |
+| 基准只有 4 个玩具数字 | 四层评测（20 任务形状）+ 并发/吞吐基准 + 串行对照 | `eval_harness.py`、`bench/cua_harness.py` |
 
 ## 二、实际数据路径（不是示意图）
 
@@ -58,7 +58,7 @@ utterance
 3488 条被 REJECT 背压拒绝（口径分开计）；像素帧差约 1807 帧/秒；
 1000 次抢占均值 0.017ms。
 
-**测试**：`tests/test_cua_upgrade.py` 33 项 + `tests/test_cua_v2.py` 84 项 = 117 项全通过。
+**测试**：`tests/test_cua_upgrade.py` 33 项 + `tests/test_cua_runtime_full.py` 84 项 = 117 项全通过。
 
 ## 四、Tuan-CLI 接线
 

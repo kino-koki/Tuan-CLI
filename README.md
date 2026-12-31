@@ -248,8 +248,8 @@ working, and tasks run on a separate thread so the chat loop never blocks.
 Screen thumbnails are for the human operator only — `image_to_model` stays
 `false`. Verified on a real Xvfb X11 stack (native window tree + real captured
 frame) and via the HTTP API end to end; see
-[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md).
-[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md).
+[docs/docs/archive/cua/upgrade_web_background.md](docs/docs/archive/cua/upgrade_web_background.md).
+[docs/docs/archive/cua/upgrade_web_background.md](docs/docs/archive/cua/upgrade_web_background.md).
 
 **Numbered clicks are a real route, and background clicks never grab your mouse.**
 Clicking an observation item in the panel dispatches `#N`; the bridge resolves it
@@ -265,8 +265,8 @@ contract/capability state (model-side abilities stay `false`), and events append
 to `.tuan/cua_events.jsonl`. A pointer-monitor degraded state, `job_id`
 collisions and a pre-existing `__all__` ghost-export crash in the TUI were fixed
 along the way. See
-[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
-[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md).
+[docs/docs/archive/cua/upgrade_web_cua_routing.md](docs/docs/archive/cua/upgrade_web_cua_routing.md).
+[docs/docs/archive/cua/upgrade_web_cua_routing.md](docs/docs/archive/cua/upgrade_web_cua_routing.md).
 
 **The panel is now actually clickable without disturbing you.** The default
 `window_click` policy sends window-scoped XSendEvent button/wheel/text/hotkey
@@ -281,8 +281,8 @@ executor) and the panel can export it. All `/api/cua/*` endpoints are registered
 in the frozen contract baseline and `docs/API_ENDPOINTS.md`; the CUA package's
 implicit `sys.path` dependency was removed so `build_agent()` works in a normal
 wheel install, not just a source checkout. See
-[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md).
-[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md).
+[docs/docs/archive/cua/upgrade_web_cua_clickable.md](docs/docs/archive/cua/upgrade_web_cua_clickable.md).
+[docs/docs/archive/cua/upgrade_web_cua_clickable.md](docs/docs/archive/cua/upgrade_web_cua_clickable.md).
 
 **Full 22-step CI is green again, and two real-desktop defects were fixed at the root.**
 A complete `scripts/cua_ci.sh` run exposed 11 failing unit tests and 2 failing
@@ -295,8 +295,8 @@ decoration corners and `text_only_eval` picks the nearest numbered node instead
 of the first within 30px — both had selected a decoration corner instead of the
 real xmessage button once a WM was present. With those fixes: 1288 unit tests,
 15 real-X11 tests, desktop eval 4/4, text-only eval 4/4, all 22 CI steps. See
-[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md).
-[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md).
+[docs/docs/archive/cua/upgrade_ci_green.md](docs/docs/archive/cua/upgrade_ci_green.md).
+[docs/docs/archive/cua/upgrade_ci_green.md](docs/docs/archive/cua/upgrade_ci_green.md).
 
 **Background clicks no longer quietly move your mouse, and real side effects are
 possible with explicit consent.** A real-X11 check showed `xdotool mousemove
@@ -310,8 +310,8 @@ the pointer and focus immediately; the drill verifies xmessage really closes
 focus-restore result is reported honestly. The panel's numbered observation now
 filters window-manager decoration windows using the `parent` chain (20 excluded
 in the drill), so clicking a number reaches the real button. See
-[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md).
-[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md).
+[docs/docs/archive/cua/upgrade_pointer_safe_background.md](docs/docs/archive/cua/upgrade_pointer_safe_background.md).
+[docs/docs/archive/cua/upgrade_pointer_safe_background.md](docs/docs/archive/cua/upgrade_pointer_safe_background.md).
 
 **The `tuan` CLI can finally reach the CUA layer.** A new `/cua
 [status|caps|contract|check|menu|drills]` slash command exposes the upgrade
@@ -326,8 +326,8 @@ user's keyboard. They now go through a window-scoped hook or are refused
 fail-closed, and refusals are visible in the job state and audit trail instead
 of being reported as `done`. A contract-history shape check now catches
 malformed baselines (1.15/1.16 had been accidentally nested inside 1.14). See
-[docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md).
-[docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md).
+[docs/docs/archive/cua/upgrade_main_cli_entry.md](docs/docs/archive/cua/upgrade_main_cli_entry.md).
+[docs/docs/archive/cua/upgrade_main_cli_entry.md](docs/docs/archive/cua/upgrade_main_cli_entry.md).
 
 **A full-repository check found a regression the CUA-only CI could not see.**
 An integrated push had silently replaced `cli/parser.py`,
@@ -343,8 +343,8 @@ so commands like `/watch`, `/reach`, `/approvals`, `/cua` and `/internet` are
 actually discoverable. A new `scripts/cli_surface_check.py` gate checks all six
 command-surface lists plus downgrade sentinels on the four critical files, and
 runs as CI step 25. See
-[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md).
-[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md).
+[docs/docs/archive/cua/upgrade_upstream_regression.md](docs/docs/archive/cua/upgrade_upstream_regression.md).
+[docs/docs/archive/cua/upgrade_upstream_regression.md](docs/docs/archive/cua/upgrade_upstream_regression.md).
 
 **The real-machine drill no longer depends on one window manager.** Clearing the
 display stack exposed that CI self-started a bare Xvfb while the pointer/
@@ -358,8 +358,8 @@ evidence when no button can be located. Verified on both Xvfb+xfwm4
 bare Xvfb (button (324,327), 0 decorations, 5→0) — pointer unchanged and
 restored in both. A portability gate (CI step 26) keeps these assumptions from
 drifting again. See
-[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md).
-[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md).
+[docs/docs/archive/cua/upgrade_drill_portability.md](docs/docs/archive/cua/upgrade_drill_portability.md).
+[docs/docs/archive/cua/upgrade_drill_portability.md](docs/docs/archive/cua/upgrade_drill_portability.md).
 
 **The full repository test suite was finally run, and one security boundary was
 moved server-side.** A complete `pytest tests/` pass (12,663 cases) exposed a
@@ -374,21 +374,21 @@ only by a browser `confirm()` — any script could `POST /api/cua/policy` to
 bypass it. The server now requires an explicit `allow_injection=true`, records
 refusals in the audit, and both HTTP implementations plus the front end and the
 real-machine drill agree. A 9-check gate runs as CI step 27. See
-[docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md).
+[docs/docs/archive/cua/upgrade_full_repo_hardening.md](docs/docs/archive/cua/upgrade_full_repo_hardening.md).
 
-Design notes and drill records: [docs/CUA_UPGRADE_REALTIME_PARITY.md](docs/CUA_UPGRADE_REALTIME_PARITY.md),
-[docs/CUA_UPGRADE_ACTION_LEDGER.md](docs/CUA_UPGRADE_ACTION_LEDGER.md),
-[docs/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/CUA_UPGRADE_VIEW_CONSISTENCY.md),
-[docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md](docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md),
-[docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md](docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md),
-[docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md](docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md),
-[docs/CUA_UPGRADE_V46_CI_GREEN.md](docs/CUA_UPGRADE_V46_CI_GREEN.md),
-[docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md](docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md),
-[docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md](docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md),
-[docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md](docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md),
-[docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md](docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md),
-[docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md](docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md),
-[docs/CUA_CAPABILITY_MATRIX.md](docs/CUA_CAPABILITY_MATRIX.md).
+Design notes and drill records: [docs/archive/cua/CUA_UPGRADE_REALTIME_PARITY.md](docs/archive/cua/CUA_UPGRADE_REALTIME_PARITY.md),
+[docs/archive/cua/CUA_UPGRADE_ACTION_LEDGER.md](docs/archive/cua/CUA_UPGRADE_ACTION_LEDGER.md),
+[docs/archive/cua/CUA_UPGRADE_VIEW_CONSISTENCY.md](docs/archive/cua/CUA_UPGRADE_VIEW_CONSISTENCY.md),
+[docs/docs/archive/cua/upgrade_web_background.md](docs/docs/archive/cua/upgrade_web_background.md),
+[docs/docs/archive/cua/upgrade_web_cua_routing.md](docs/docs/archive/cua/upgrade_web_cua_routing.md),
+[docs/docs/archive/cua/upgrade_web_cua_clickable.md](docs/docs/archive/cua/upgrade_web_cua_clickable.md),
+[docs/docs/archive/cua/upgrade_ci_green.md](docs/docs/archive/cua/upgrade_ci_green.md),
+[docs/docs/archive/cua/upgrade_pointer_safe_background.md](docs/docs/archive/cua/upgrade_pointer_safe_background.md),
+[docs/docs/archive/cua/upgrade_main_cli_entry.md](docs/docs/archive/cua/upgrade_main_cli_entry.md),
+[docs/docs/archive/cua/upgrade_upstream_regression.md](docs/docs/archive/cua/upgrade_upstream_regression.md),
+[docs/docs/archive/cua/upgrade_drill_portability.md](docs/docs/archive/cua/upgrade_drill_portability.md),
+[docs/docs/archive/cua/upgrade_full_repo_hardening.md](docs/docs/archive/cua/upgrade_full_repo_hardening.md),
+[docs/archive/cua/CUA_CAPABILITY_MATRIX.md](docs/archive/cua/CUA_CAPABILITY_MATRIX.md).
 
 ---
 

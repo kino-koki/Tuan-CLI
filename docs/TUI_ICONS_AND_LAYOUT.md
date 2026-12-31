@@ -91,6 +91,6 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 
 ## 7. 验收
 
-`tests/test_round14_regressions.py`（31 项）：SVG 可解析/含 SMIL 动画/独立、
+`tests/test_regressions_tui_icons.py`（31 项）：SVG 可解析/含 SMIL 动画/独立、
 Braille 帧宽度恒 1 列与四类互异、类别判定优先级、档位与命令/键位操作、
 布局各处的图标落点、动画联动、前几轮资产不退化。

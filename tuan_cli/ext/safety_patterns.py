@@ -7,7 +7,7 @@
 - 每条为 ``(regex, label)``; label 双语 (英文便于测试/日志, 中文便于展示)。
 - label 是用户本地黑名单减负 (`tuan safe reduce <label关键字>`) 的匹配键, 改动 label
   会影响既有用户的减负声明, 请谨慎。
-- 新增模式请同步补 tests/ 下的回归用例 (见 test_safety_redteam_round4.py)。
+- 新增模式请同步补 tests/ 下的回归用例 (见 test_safety_redteam_scoring.py)。
 
 单一真源 (2026-11-21 起)
 ------------------------

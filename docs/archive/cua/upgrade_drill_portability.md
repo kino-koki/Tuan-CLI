@@ -59,7 +59,7 @@ nodes "5→5"  detail 仍是上一次 window_click 的残留
   无硬编码坐标、有诚实 skipped 分支、报告 button_center、
   装饰排除只作报告。
 - `scripts/cua_ci.sh` 25→26 步，第 26 步跑该门禁。
-- `tests/test_cua_v50_drill_portability.py` 8 项回归：显示栈标记、演练
+- `tests/test_cua_drill_portability.py` 8 项回归：显示栈标记、演练
   可移植性、门禁自跑、两种窗口树形态下 `_button_center` 都定位到真按钮
   （含带 WM 装饰角诱饵）、契约 1.18 与能力键。
 - 契约 `cua-api-1.17 → 1.18`，新增 `ci_display_wm`、

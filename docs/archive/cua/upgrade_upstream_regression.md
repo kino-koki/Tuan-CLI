@@ -76,7 +76,7 @@ README 数字同步 `98 → 99`（21 core + 40 expert + 38 additional），
   **降级哨兵** —— 4 个关键文件必须含上游基线标记与 v39-v41 新增标记，
   文件再被换成旧版立即红。
 - `scripts/cua_ci.sh` 24→25 步，第 25 步跑该门禁。
-- `tests/test_cua_v49_upstream.py` 11 项 unittest 回归（命令面、哨兵、
+- `tests/test_cua_upstream.py` 11 项 unittest 回归（命令面、哨兵、
   `build_parser` 解析、manager gate 收紧与执行审计），由第 3 步
   `test_cua_*.py` discover 自动纳入。
 - README CUA 生成数字块由真值重算（test_files 57、CI steps 25）。

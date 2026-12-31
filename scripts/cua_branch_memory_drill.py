@@ -5,7 +5,7 @@
 与历次演练同口径: 输出单行 JSON 给 CI 断言, 证据来自真实文件/真实调用,
 不 mock 掉被测链路, 不把「对象存在」当成「接线成功」。
 
-    python scripts/cua_v54_branch_memory_drill.py
+    python scripts/cua_branch_memory_drill.py
 """
 from __future__ import annotations
 

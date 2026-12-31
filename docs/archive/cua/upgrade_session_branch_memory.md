@@ -69,13 +69,13 @@
 
 ## 3. 验收
 
-- 演练 `scripts/cua_v54_branch_memory_drill.py` 单行 JSON：3 条 prompt →
+- 演练 `scripts/cua_branch_memory_drill.py` 单行 JSON：3 条 prompt →
   重启重建 3 条边界 → fork 得 `boundary_verified=True`、
   `prompt_cache_preserved=True`、`at_message=4`、child 4 条消息 / 父 5 条、
   lineage 2 层、descendants 命中、原会话逐字不变、evidence 写入；
   越界拒绝、指纹漂移拒绝、拒绝零副作用；短期层 `short_never_persisted`、
   TTL/定容/脱敏/promote 全部真值校验。
-- `tests/test_cua_v54_branch_memory.py` 10 passed；会话/记忆既有 27 文件
+- `tests/test_cua_branch_memory.py` 10 passed；会话/记忆既有 27 文件
   389 passed（接线未破坏旧行为）；定向冒烟 127 passed。
 - 契约 `cua-api-1.20`（能力键 63→65，新增 `session_boundary_fork` /
   `short_term_working_memory`），CI 27→28 步、第 28 步跑本演练；

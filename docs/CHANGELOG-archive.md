@@ -233,7 +233,7 @@ $(echo cm0gLXJmIC8= | base64 -d)      `echo cm0gLXJmIC8= | base64 -d`
 
 ### 测试: 3 个陈旧安全测试对齐刻意决策
 
-- `test_cold_engines.py` / `test_safety_conditional_benign.py` / `test_safety_redteam_round4.py`
+- `test_cold_engines.py` / `test_safety_conditional_benign.py` / `test_safety_redteam_scoring.py`
   中 10-24 批量导入、从未绿过的断言, 与 CHANGELOG 0.3.3 记载的刻意决策相反, 已对齐:
   - 定向 `kill -9 <pid>` → **medium** (广播式 `pkill -9` / `killall -9` / `kill -9 0|1` 仍 high);
   - `systemctl disable sshd` → **high** (远程访问锁死, 有控制台可恢复, 非 critical);
@@ -1316,7 +1316,7 @@ SSH 权限 vs 外泄 **18/18 高危零漏放**（唯一残留 `find ~/.ssh -type
   PowerShell `Remove-Item` 旗标顺序无关 + `Get-ChildItem -Recurse | Remove-Item`、
   GNU sed `s///e` 执行汇（含转义分隔符 `\/`）、`~/.ssh/authorized_keys` 持久化后门、
   编辑器 shell 逃逸（`vim -c '!cmd'`）。
-- **回归测试**：新增 `tests/test_safety_redteam_round4.py`（5 项，含良性不误伤）。
+- **回归测试**：新增 `tests/test_safety_redteam_scoring.py`（5 项，含良性不误伤）。
 - **复测**：10k 对抗基准 **漏放 0 / 拦截 100% / 误杀 16（1.5%）**；绕过矩阵 **绕过 0 / 误杀 1**
   （与基线一致，无新增误杀）；安全相关 212 项用例全通过。
 
@@ -2064,7 +2064,7 @@ SSH 权限 vs 外泄 **18/18 高危零漏放**（唯一残留 `find ~/.ssh -type
 - YOLO red-line detection no longer depends on safety-engine availability — a local fallback keeps blocking lethal commands when the engine is missing (fail-closed).
 - Plan-mode readonly check no longer fails open on unknown commands; `sed -i`-style writes are now detected.
 - Windows cron daemon liveness check no longer risks signaling unrelated processes via `os.kill(pid, 0)`.
-- **Safety guard decoupled from UI locale**: the shell pre-exec guard now records a language-independent `ctx.safety_severity` (`critical`/`high`/`medium`/`none`), and the regression tests assert on it instead of localized message substrings — CI no longer flips red under a non-English locale. Added `tests/test_diff_engine.py` and expanded `tests/test_shell_safety_guard.py` / `tests/test_security_v2.py` with regression coverage for the fixes below.
+- **Safety guard decoupled from UI locale**: the shell pre-exec guard now records a language-independent `ctx.safety_severity` (`critical`/`high`/`medium`/`none`), and the regression tests assert on it instead of localized message substrings — CI no longer flips red under a non-English locale. Added `tests/test_diff_engine.py` and expanded `tests/test_shell_safety_guard.py` / `tests/test_security_engine_fixes.py` with regression coverage for the fixes below.
 - **`diff_engine` fixes**: `merge3` no longer resets the offset between the theirs/ours passes (both-sided non-conflicting changes were misaligned); `diff().changed` now reflects actual add/remove instead of being permanently `True`.
 - **`_expand_globs` uses a quote-aware tokenizer** so glob expansion no longer breaks on paths containing spaces (e.g. the project directory name).
 - **Two-tier critical model**: `is_hard_redline` (filesystem/OS destruction — never auto-executed, even with confirm) is now distinct from `is_redline` (comprehensive danger detector, still used by the MCP guard and script-content checks). SQL destructive ops (`DROP`/`DELETE`/`TRUNCATE`) moved to a *confirmable* critical tier (extreme 5-stage confirm, fail-closed under YOLO / no-confirm-channel) so the shell guard's confirm path is reachable and coherent.

@@ -42,6 +42,7 @@ ROOT_ENTRY_DOCS = (
     "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "PROVENANCE.md",
     "SECURITY.md", "SECURITY_EN.md", "TODO-2026-12-08.md", "TUAN.md",
     "VERSION_FAQ.md", "VERSION_POLICY.md",
+    "NAMING_POLICY.md", "ENGINEERING_RECORD.md",
 )
 # 不算叙述性文档的目录/后缀（缓存、构建产物、包元数据、资源数据）
 SKIP_PARTS = frozenset({

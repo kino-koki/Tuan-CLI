@@ -61,7 +61,7 @@ def probe_wiring() -> dict[str, Any]:
         "changelog": "v62" in _read("CHANGELOG.md"),
         "v87_modules": all((ROOT / "tuan_cli/core" / n).is_file() for n in (
             "session_seal.py", "grant_dispatch.py")),
-        "v87_tests": (ROOT / "tests/test_core_v87_seal_grant.py").is_file(),
+        "v87_tests": (ROOT / "tests/test_core_seal_grant.py").is_file(),
         "v87_docs": ("会话终态封存" in _read("docs/execution-gate.md")
                      and "授权—执行因果对账" in _read("docs/execution-gate.md")),
         "v87_changelog": "v87" in _read("CHANGELOG.md"),
@@ -69,42 +69,42 @@ def probe_wiring() -> dict[str, Any]:
             "scripts/day1_verify.py"),
         "v88_modules": all((ROOT / "tuan_cli/core" / n).is_file() for n in (
             "clock_guard.py", "adjudication_ledger.py")),
-        "v88_tests": (ROOT / "tests/test_core_v88_clock_stages.py").is_file(),
+        "v88_tests": (ROOT / "tests/test_core_clock_stages.py").is_file(),
         "v88_docs": ("时钟异常守卫" in _read("docs/execution-gate.md")
                      and "多级闸门裁决账" in _read("docs/execution-gate.md")),
         "v88_changelog": "v88" in _read("CHANGELOG.md"),
         "v88_day1": "时钟异常守卫" in _read("scripts/day1_verify.py"),
         "v89_modules": all((ROOT / "tuan_cli/core" / n).is_file() for n in (
             "argument_binding.py", "ledger_registry.py")),
-        "v89_tests": (ROOT / "tests/test_core_v89_binding_epochs.py").is_file(),
+        "v89_tests": (ROOT / "tests/test_core_binding_epochs.py").is_file(),
         "v89_docs": ("裁决—实参绑定" in _read("docs/execution-gate.md")
                      and "账本注册表" in _read("docs/execution-gate.md")),
         "v89_changelog": "v89" in _read("CHANGELOG.md"),
         "v89_day1": "裁决-实参绑定" in _read("scripts/day1_verify.py"),
         "v90_modules": (ROOT / "tuan_cli/core/chain_atomicity.py").is_file(),
-        "v90_tests": (ROOT / "tests/test_core_v90_concurrency.py").is_file(),
+        "v90_tests": (ROOT / "tests/test_core_concurrency.py").is_file(),
         "v90_docs": ("链原子性与并发归因" in _read("docs/execution-gate.md")
                      or "chain_atomicity" in _read("docs/execution-gate.md")),
         "v90_changelog": "v90" in _read("CHANGELOG.md"),
         "v90_day1": "并发链原子性" in _read("scripts/day1_verify.py"),
-        "v91_tests": (ROOT / "tests/test_core_v91_seal_manifest.py").is_file(),
+        "v91_tests": (ROOT / "tests/test_core_seal_manifest.py").is_file(),
         "v91_docs": ("全账本清单" in _read("docs/execution-gate.md")
                      or "ledger_manifest" in _read("docs/execution-gate.md")),
         "v91_changelog": "v91" in _read("CHANGELOG.md"),
         "v91_day1": "封条全账本清单" in _read("scripts/day1_verify.py"),
         "v92_modules": (ROOT / "tuan_cli/core/seal_sequence.py").is_file(),
-        "v92_tests": (ROOT / "tests/test_core_v92_seal_monotonic.py").is_file(),
+        "v92_tests": (ROOT / "tests/test_core_seal_monotonic.py").is_file(),
         "v92_docs": ("封条单调守卫" in _read("docs/execution-gate.md")
                      or "seal_sequence" in _read("docs/execution-gate.md")),
         "v92_changelog": "v92" in _read("CHANGELOG.md"),
         "v92_day1": "封条单调守卫" in _read("scripts/day1_verify.py"),
         "v93_modules": (ROOT / "tuan_cli/core/evidence_write_receipt.py").is_file(),
-        "v93_tests": (ROOT / "tests/test_core_v93_evidence_receipts.py").is_file(),
+        "v93_tests": (ROOT / "tests/test_core_evidence_receipts.py").is_file(),
         "v93_docs": ("证据写入回执" in _read("docs/execution-gate.md")
                      or "evidence_write_receipt" in _read("docs/execution-gate.md")),
         "v93_changelog": "v93" in _read("CHANGELOG.md"),
         "v93_day1": "证据写入回执" in _read("scripts/day1_verify.py"),
-        "v94_tests": (ROOT / "tests/test_core_v94_sink_fail_closed.py").is_file(),
+        "v94_tests": (ROOT / "tests/test_core_sink_fail_closed.py").is_file(),
         "v94_docs": ("静默丢弃" in _read("docs/execution-gate.md")
                      or "sink_failure_active" in _read("docs/execution-gate.md")),
         "v94_changelog": "v94" in _read("CHANGELOG.md"),
@@ -112,7 +112,7 @@ def probe_wiring() -> dict[str, Any]:
         "v94_gate": "_evidence_sink_failed" in _read(
             "tuan_cli/core/execution_gate.py"),
         "v96_module": (ROOT / "tuan_cli/core/restore_fidelity.py").is_file(),
-        "v96_tests": (ROOT / "tests/test_core_v96_restore_fidelity.py").is_file(),
+        "v96_tests": (ROOT / "tests/test_core_restore_fidelity.py").is_file(),
         "v96_docs": "恢复落地保真" in _read("docs/execution-gate.md"),
         "v96_changelog": "v96" in _read("CHANGELOG.md"),
         "v96_day1": "恢复落地保真" in _read("scripts/day1_verify.py"),
@@ -120,7 +120,7 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/evidence_write_receipt.py"),
         "v96_seal": "materialize" in _read(
             "tuan_cli/core/session_seal.py"),
-        "v97_tests": (ROOT / "tests/test_core_v97_fidelity_guard.py").is_file(),
+        "v97_tests": (ROOT / "tests/test_core_fidelity_guard.py").is_file(),
         "v97_docs": "持续守卫" in _read("docs/execution-gate.md"),
         "v97_changelog": "v97" in _read("CHANGELOG.md"),
         "v97_day1": "持续保真守卫" in _read("scripts/day1_verify.py"),
@@ -129,7 +129,7 @@ def probe_wiring() -> dict[str, Any]:
         "v97_invariants": "RF12" in _read(
             "tuan_cli/core/restore_fidelity.py"),
         "v98_module": (ROOT / "tuan_cli/core/sink_clearance.py").is_file(),
-        "v98_tests": (ROOT / "tests/test_core_v98_sink_clearance.py").is_file(),
+        "v98_tests": (ROOT / "tests/test_core_sink_clearance.py").is_file(),
         "v98_docs": "解除凭证" in _read("docs/execution-gate.md"),
         "v98_changelog": "v98" in _read("CHANGELOG.md"),
         "v98_day1": "合规出口" in _read("scripts/day1_verify.py"),
@@ -140,7 +140,7 @@ def probe_wiring() -> dict[str, Any]:
         "v98_fidelity": "RF14" in _read(
             "tuan_cli/core/restore_fidelity.py"),
         "v99_module": (ROOT / "tuan_cli/core/clearance_authority.py").is_file(),
-        "v99_tests": (ROOT / "tests/test_core_v99_clearance_authority.py").is_file(),
+        "v99_tests": (ROOT / "tests/test_core_clearance_authority.py").is_file(),
         "v99_docs": "审批决策锚" in _read("docs/execution-gate.md"),
         "v99_changelog": "v99" in _read("CHANGELOG.md"),
         "v99_day1": "审批决策锚" in _read("scripts/day1_verify.py"),
@@ -151,7 +151,7 @@ def probe_wiring() -> dict[str, Any]:
         "v99_clearance": "SC07" in _read(
             "tuan_cli/core/sink_clearance.py"),
         "v100_module": (ROOT / "tuan_cli/core/recovery_authority.py").is_file(),
-        "v100_tests": (ROOT / "tests/test_core_v100_recovery_authority.py").is_file(),
+        "v100_tests": (ROOT / "tests/test_core_recovery_authority.py").is_file(),
         "v100_docs": "整窗姿态恢复" in _read("docs/execution-gate.md"),
         "v100_changelog": "v100" in _read("CHANGELOG.md"),
         "v100_day1": "恢复审批决策锚" in _read("scripts/day1_verify.py"),
@@ -162,7 +162,7 @@ def probe_wiring() -> dict[str, Any]:
         "v100_fidelity": "RF16" in _read(
             "tuan_cli/core/restore_fidelity.py"),
         "v101_module": (ROOT / "tuan_cli/core/authority_guard.py").is_file(),
-        "v101_tests": (ROOT / "tests/test_core_v101_authority_guard.py").is_file(),
+        "v101_tests": (ROOT / "tests/test_core_authority_guard.py").is_file(),
         "v101_docs": "运行时审批锚守卫" in _read("docs/execution-gate.md"),
         "v101_changelog": "v101" in _read("CHANGELOG.md"),
         "v101_day1": "运行时审批锚" in _read("scripts/day1_verify.py"),
@@ -174,7 +174,7 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/posture_budget.py"),
         "v102_module": "chain_verdicts" in _read(
             "tuan_cli/core/session_seal.py"),
-        "v102_tests": (ROOT / "tests/test_core_v102_chain_verdicts.py").is_file(),
+        "v102_tests": (ROOT / "tests/test_core_chain_verdicts.py").is_file(),
         "v102_docs": "封条链健康声明" in _read("docs/execution-gate.md"),
         "v102_changelog": "v102" in _read("CHANGELOG.md"),
         "v102_day1": "封条链健康声明" in _read("scripts/day1_verify.py"),
@@ -186,7 +186,7 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/session_seal.py"),
         "v103_module": "def chain_health(" in _read(
             "tuan_cli/core/session_seal.py"),
-        "v103_tests": (ROOT / "tests/test_core_v103_chain_health.py").is_file(),
+        "v103_tests": (ROOT / "tests/test_core_chain_health.py").is_file(),
         "v103_docs": "声明全集与运行时守卫同源" in _read(
             "docs/execution-gate.md"),
         "v103_changelog": "v103" in _read("CHANGELOG.md"),
@@ -197,7 +197,7 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/posture_budget.py"),
         "v104_module": '"guard": "authority_guard"' in _read(
             "tuan_cli/core/execution_gate.py"),
-        "v104_tests": (ROOT / "tests/test_core_v104_deny_anchor.py").is_file(),
+        "v104_tests": (ROOT / "tests/test_core_deny_anchor.py").is_file(),
         "v104_docs": "拒绝路径的决策锚" in _read(
             "docs/execution-gate.md"),
         "v104_changelog": "v104" in _read("CHANGELOG.md"),
@@ -206,7 +206,7 @@ def probe_wiring() -> dict[str, Any]:
             "tuan_cli/core/execution_gate.py"),
         "v104_novelty": "v104_deny_anchor" in _read(
             "scripts/check_agent_novelty.py"),
-        "v95_tests": (ROOT / "tests/test_core_v95_sink_state_seal.py").is_file(),
+        "v95_tests": (ROOT / "tests/test_core_sink_state_seal.py").is_file(),
         "v95_docs": ("v3 封条" in _read("docs/execution-gate.md")
                      or "chain_ok" in _read("docs/execution-gate.md")),
         "v95_changelog": "v95" in _read("CHANGELOG.md"),

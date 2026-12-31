@@ -78,7 +78,7 @@ diff 交互。这正是报告 6.2「只能借语义、不能照搬实现」的�
 
 ## 3. 验收
 
-`tests/test_round13_regressions.py`（35 项）：键位上下文与新格式、热加载 mtime、
+`tests/test_regressions_tui_keys.py`（35 项）：键位上下文与新格式、热加载 mtime、
 绑定与 filter 语义、反斜杠续行（奇/偶）、草稿往返、模式循环不含 yolo、转写导出、
 动画档位与间隔、底栏分区与来源标记、帮助一致性。
 

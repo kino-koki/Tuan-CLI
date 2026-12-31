@@ -1,0 +1,232 @@
+# 工程执行档案
+
+> 本文件是 `Tuan-CLI` 本地结构治理的**完整工程执行档案**：目标、基线、逐项执行、
+> 门禁证据、变更清单与诚实边界。不是设计提案，不是营销文档。
+> 配套：[`NAMING_POLICY.md`](NAMING_POLICY.md) ·
+> [`docs/NAMING_MIGRATION.md`](docs/NAMING_MIGRATION.md) ·
+> [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md) ·
+> [`docs/PERFORMANCE_SCHEDULING.md`](docs/PERFORMANCE_SCHEDULING.md)。
+
+## 0. 档案属性
+
+| 项 | 值 |
+|---|---|
+| 执行范围 | 本地工作区 `/data/workspace/Tuan-CLI`（完整 clone 后断开远端） |
+| 基准提交 | `d5f1c9f8`（`feat(icons): 纯色 Web Workbench SVG + 跨平台独立动态终端渲染`） |
+| 执行日期 | 2026-12-31（Asia/Shanghai） |
+| git 署名 | `kino-koki` / `281671685+kino-koki@users.noreply.github.com`（全局 + 仓库级双层） |
+| 云端状态 | 无 remote、无 fetch/pull/push；**未推送**，等待明确推送指令 |
+| 历史政策 | 不改写历史（无 amend / rebase 改写既有提交）；全部为新增本地变更 |
+| 迭代政策 | 所有迭代在本地进行；过程脚本留在工作区外，不进仓库 |
+
+## 1. 目标与硬约束
+
+用户下达的四项任务，逐项对应本档案章节：
+
+1. 优化结构 → 第 4 节；
+2. 治理「字母+数字」明显工程化迭代文件名 → 第 3 节；
+3. 写成完整严格工程执行档案 → 本文件；
+4. 完善可维护性 + 性能需求调度（深度优化算法支持多线程与 GPU 加速、
+   深度优化 RAM 需求）→ 第 5、6 节。
+
+会话级硬约束（全程未破）：git 署名恒为 `kino-koki`；不改写历史；
+token 不落盘；本地迭代、让你推再推；推送只留一份；名字说职责不说轮次。
+
+## 2. 基线盘点（执行前现场读数）
+
+| 面 | 基线值 |
+|---|---|
+| 提交数 / tracked 文件 | 838 / 3431 |
+| 工作树体积 | 48M（不含 `.git`） |
+| 叙述性文档 | 208 份（旧 `DOC_INVENTORY.md` 口径，且已漂移） |
+| `docs/` 顶层文件 | 80 个（含 33 个带 `Vxx` 的 CUA 史料、14 个无编号 CUA 史料） |
+| `tests/` 文件 | 807 个 |
+| `scripts/` 文件 | 95 个（含 3 个 `_fix_silent_except_r*` 一次性脚本） |
+| 命名命中 | **147** 处明显的「字母+数字」迭代名（自写启发式全量扫描） |
+| 命中分布 | `tests` 102、`docs` 33、`scripts` 5、`tuan_cli/resources` 5、`bench` 1、根级 1 |
+| CI | 3 条 workflow；`ci.yml` 3.11/3.12/3.13 + Windows portable 子集 |
+| 既有基线漂移 | `check_doc_inventory --check` 已红：7 份文档未索引、8 份清单漂移；`shell-true` 1 处未授权假红 |
+
+**性能设施基线**（第 6 节的依据，非本轮新增）：4 处 `ThreadPoolExecutor`
+（`MAX_PARALLEL_WORKERS = 4`、`_MAX_WORKERS = 2`、`max_concurrency`、`_max_workers`）、
+`pytest-xdist` 并行调度、`CUDAExecutionProvider` / `default_device()` /
+`memory_info()` / `soft_empty_cache()`（全部懒导入）、`MemoryPolicy`、
+核心依赖仅 3 项。
+
+## 3. 命名收敛（第 2 项任务）
+
+### 3.1 判断口径
+
+沿用 SimplCore 口径并写入 `NAMING_POLICY.md`：**出现递增序号、去掉序号后仍指向
+同一职责**即违规；版本号、参数量、样本量、流程阶段、日期/Gap-id 属领域语义或
+史料标识，不在其列。
+
+### 3.2 处置结果
+
+| 处置 | 数量 | 说明 |
+|---|---:|---|
+| 语义化改名 | 138 | 名字取自 docstring / 用途描述里的职责词（如 `test_round11_regressions.py` → `test_regressions_retry_policy.py`） |
+| 工作树移除 | 3 | `_fix_silent_except_r3/r4/r5.py` 一次性修复脚本，git 历史可完整取回 |
+| 精确豁免 | 6 | `bench/safety_bench_10k.py`（样本量语义）+ 5 个技能资源 `phase-N-*.md`（流程阶段、上游约定） |
+| 合计 | 147 | 逐条记录见 `docs/NAMING_MIGRATION.md`（147 行映射表） |
+
+分布收敛：`tests/` 102 → 0、`docs/` 33 → 0、`scripts/` 5 → 0（3 移除 2 语义化）、
+根级 1 → 0（`bench_v2.py` → `bench/cua_harness.py`）、`bench/` 与资源目录 6 项按口径豁免。
+
+### 3.3 引用同步
+
+一次性遍历全仓 3430 个文本文件，按「长路径 → 索引链接 → 裸 basename」优先级替换，
+命中并改写 **36 个文件**（含 `.github/workflows/ci.yml`、`scripts/check_execution_gate.py`
+里 20 个硬编码测试路径、`docs/README.md` 索引、`README.md`、`SECURITY.md`、
+`CHANGELOG.md` 等）；二次归档再同步 4 个文件。
+**收敛后全仓旧名路径/链接引用残留：0 文件、0 处**；旧名只在三份收敛档案中作为史料
+元信息刻意保留（映射表 141 处、规范 4 处、本档案 4 处），不参与路径扫描。
+
+### 3.4 历史轮次号的归属
+
+轮次号从「文件名」移到「档案元信息」：`docs/NAMING_MIGRATION.md` 保留全部旧名与
+命名依据；现行资产名只说职责。`docs/archive/cua/` 内的史料**只读保留、不改写正文、
+不新增同类**；撤销按 `CHANGELOG.md` 登记，不靠新建文件表达。
+
+## 4. 结构优化（第 1 项任务）
+
+| 动作 | 结果 |
+|---|---|
+| 唯一归档区 | 33 份带编号 CUA 史料（语义化后）+ 14 份无编号 CUA 史料 → `docs/archive/cua/`（47 份）；新增 `docs/archive/cua/README.md` 说明纪律 |
+| 根级瘦身 | 散落基准脚本 `bench_v2.py` → `bench/cua_harness.py`；`scripts/verify_phase11.py` → `scripts/verify_anim_nodes.py`；`scripts/cua_v54_branch_memory_drill.py` → `scripts/cua_branch_memory_drill.py` |
+| 一次性脚本 | 3 个「只差一个数字」的修复脚本从工作树移除，不留在仓库 |
+| 索引与清单 | `docs/README.md` 补 7 份此前未索引文档 + 5 份新文档 + 归档区说明；`scripts/check_doc_inventory.py` 的 `ROOT_ENTRY_DOCS` 加入 2 份根级文档；`DOC_INVENTORY.md` 由 `--emit` 重生成 |
+| 门禁修复 | `scripts/check_shell_true.py` 白名单补 1 条 `COMMENT` 类条目（`tools/mcp/sandbox.py` 注释假红），`--doc` 公开说明同源 |
+| CI | `ci.yml` 新增 3 道前置闸门：命名规范、性能调度、文档清单 |
+
+`docs/` 顶层从 80 个文件降到 66 个，史料集中于单一归档区；目录职责表见
+`docs/MAINTENANCE.md` 第 1 节。
+
+## 5. 可维护性设施（第 4 项任务前半）
+
+新增 `docs/MAINTENANCE.md`，把「改一行之前该跑哪条门禁」写成固定流程：
+
+- **目录职责单一真源** + `MANIFEST.in` prune 口径；
+- **门禁矩阵** 14 条，逐条给出命令与守护面；
+- **新增文件七步流程**：起名 → 归位 → 补索引 → 重生成清单 → 跑门禁 →
+  CHANGELOG 登记 → 本地 commit（署名 `kino-koki`）；
+- **文档维护口径**：生成物清单、史料 `HISTORICAL` 前缀、十语种 locale；
+- **门禁失败速查表** 与推送闸门。
+
+新增 `scripts/check_naming.py`：**全仓硬扫描（基线 0 命中）+ 新增文件闸门**
+（已暂存新增 + 未跟踪文件命中迭代名一律判红），`EXEMPT` 为 6 条精确路径清单，
+只豁免既有资产、不豁免新增文件；`--json` 供机器读取。
+
+新增 `scripts/check_performance_scheduling.py`：13 项静态检查，守护 4 处并发后端、
+GPU/显存设施、`MemoryPolicy`、xdist 调度、核心依赖不增重、规范章节齐备。
+
+`CONTRIBUTING.md` 补「工程纪律（提交前必读）」章节；`CHANGELOG.md` 的
+`[Unreleased]` 登记本次全部变更。
+
+## 6. 性能需求与调度（第 4 项任务后半）
+
+新增 `docs/PERFORMANCE_SCHEDULING.md`，确立**需求 + 调度契约 + 验收口径**：
+
+- **负载分层**：I/O 密集（线程池 / P95 延迟）、计算密集（GPU → CPU 向量化 → 串行 / 吞吐）、
+  内存受限（峰值 RSS / 显存 / OOM 率）；
+- **多线程**：`min(任务数, MAX_PARALLEL_WORKERS)` 上限、只并发连续只读工具、
+  禁止 CPU-bound 进线程池（GIL）、异常统一收口、并行结果显式排序/按键聚合；
+- **GPU 加速**：固定后端选择链「GPU 显式启用 → CPU 向量化 → CPU 串行」，单向降级、
+  每次降级留审计事件；`available_providers()` 现场判定，懒导入，
+  启用前 `memory_info(full=True)` 读 `cuda_free`，结束 `soft_empty_cache()`；
+  四种失败分别可解释；GPU/CPU 对偶误差超出声明阈值即降级；
+- **RAM 深度优化**：进程基线 / 单任务 / 缓存 / 显存四层预算；
+  惰性加载 → 分块与流式 → 缓存有界（键含全部影响判据的输入，防安全判定被污染）→
+  释放与回收 → 并行度按 `floor(可用内存 / 单 worker 峰值 RSS)` 反算 →
+  OOM 降级顺序「降批 → 降 worker → 关 GPU → 回串行」，每步留审计；
+- **深度优化算法清单**：安全模式匹配 / 归一化缓存、流式 HTTP/SSE、只读工具批、
+  本地 ONNX 推理、媒体容器与画布、测试套件调度，逐项写明并行适用性、RAM 约束、验收命令；
+- **红线**：优化不得把危险命令判为 benign、不得跳过审批、不得让 `/undo` 账本缺项，
+  性能回归不得靠放宽安全门禁修绿；
+- **验收命令**：`check_performance_scheduling --check`、`tuan safe bench`、
+  `bench_cold_start.py`、`pytest -n auto -q` 等。
+
+静态守护：13/13 项通过（见第 7 节）。
+
+## 7. 验证证据
+
+以下为收敛完成后，在本地一次性跑出的门禁结果（命令可复现，退出码如实记录）：
+
+| 门禁 | 命令 | 退出码 | 关键读数 |
+|---|---|---:|---|
+| naming | `python scripts/check_naming.py --check` | 0 | 命名门禁: 全仓命中 0 · 新增文件检查 8 · 精确豁免 6；PASS: 零迭代名、零新增违规。 |
+| perf-scheduling | `python scripts/check_performance_scheduling.py --check` | 0 | 性能调度门禁: 13/13 项通过；PASS: 多线程 / GPU / RAM 设施与规范章节齐备，核心依赖未增重。 |
+| doc-inventory | `python scripts/check_doc_inventory.py --check` | 0 | 文档清单: 221 份 · docs/ md 142 份 · 索引链接 168 个；OK: 全仓文档零漂移 (索引零遗漏 / 链接零失效 / 清单一致) |
+| doc-alignment | `python scripts/check_doc_alignment.py` | 0 | OK: 全量 MD ↔ 代码真值零漂移（史料按 HISTORICAL 前缀按当时状态读，不判红） |
+| readme-numbers | `python scripts/readme_numbers.py --check` | 0 | OK: README 数字块与代码真值一致 (v0.5.6 / 63 providers / 99 core subcommands / 10 languages) |
+| verify-doc-numbers | `python scripts/verify_doc_numbers.py` | 0 | 真值: 供应商 63 家, 模型条目 1587 条, 子命令 99 个 (含嵌套共 493), 扫描到 51 条断言；基准真值 (bench/security-bench.json): 绕过矩阵 2497 条, 对抗误杀 |
+| locales | `python scripts/check_locales.py` | 0 | OK: 10 个 locale / 每个 227 个 key / 零缺失、零空值、零占位符漂移 |
+| api-contract | `python scripts/api_contract.py --check` | 0 | 基线: bench/api-contract.json | schema v1 | API v1；未变条目: 724 | 新增: 0 | 按弃用窗口移除: 0 | 弃用登记: 0 条；[green]契约门禁通过[/gre |
+| version-policy | `python scripts/check_version_policy.py` | 0 | 基线版本 : 0.5.6；[OK] 版本政策合规 |
+| shell-true | `python scripts/check_shell_true.py` | 0 | shell=True gate: scanned 41 hit(s), authorized 41, unauthorized 0, unused whitelist 0 |
+| engine-sync | `python scripts/sync_engine.py --check` | 0 | engine bundle N/A: Tuan-App/engine/ not present in this repo; skip drift check (set TUAN_ENGINE_STRICT=1 in th |
+| syntax-ast | `纯内存 ast.parse（utf-8-sig）` | 0 | 2217 个 .py，语法错误 0 |
+
+**通过 12/12**（11 道门禁 + 全量语法检查）；`docs/DOC_INVENTORY.md` 由 `--emit` 重生成，索引与现场零漂移。
+
+补充证据：全仓旧名路径/链接残留 **0 文件 / 0 处**（史料元信息除外）；命名门禁检查新增文件 8 个（全部合规）；性能调度 13/13 项通过；十语种 227 key 零漂移；`shell=True` 41 命中 / 41 授权 / 0 未授权。
+
+## 8. 变更清单
+
+| 类别 | 数量 |
+|---|---:|
+| `??` | 8 |
+| `D` | 3 |
+| `M` | 30 |
+| `R` | 142 |
+| `RM` | 10 |
+
+合计 **193** 条 git 状态记录（含 138 次语义化重命名、14 次史料归档、3 次移除、8 个新增交付文件、门禁与索引同步修改）。
+
+新增交付文件（语义名，无轮次号）：
+
+```
+NAMING_POLICY.md
+ENGINEERING_RECORD.md
+docs/NAMING_MIGRATION.md
+docs/MAINTENANCE.md
+docs/PERFORMANCE_SCHEDULING.md
+docs/archive/cua/README.md
+scripts/check_naming.py
+scripts/check_performance_scheduling.py
+```
+
+生成物：`docs/DOC_INVENTORY.md`（`--emit`）、`docs/shell_true_whitelist.md`（`--doc`）同源更新。
+
+## 9. 诚实边界与未执行项
+
+- 本轮**未推送**云端：无 remote、无 fetch/pull/push，云端版本不参与本轮开发；
+- **未做 GPU 真机计时、RSS 曲线采集、xdist 加速比实测**：当前沙盒无
+  torch / onnxruntime / CUDA / pytest-xdist；性能文档是需求与调度契约，
+  表内 ~19min→~4min、2.65s→0.33s 属项目既有历史记录，不作为本轮声明；
+- **未跑 pytest 全套**：本地环境缺 pytest 及 `rich` 等 dev 依赖（后补装 `rich`），
+  全量测试仍需 CI 或装齐 `.[dev,mcp]` 后执行；本轮以静态门禁 + 语法检查 +
+  引用零残留为验证面；
+- `compileall` 因沙盒文件系统写 `.pyc` 极慢而中止，改用纯内存 `ast.parse`
+  全量语法检查（见第 7 节），两者等价覆盖语法错误面；
+- 13 个测试文件带 UTF-8 BOM（基线既有），`ast.parse` 需用 `utf-8-sig` 剥离，
+  未改动这些文件以免无谓 churn；
+- 门禁脚本内的诊断键名（如 `v87_tests`）是内部标识、不是产物文件名，按规范仅约束
+  交付文件名，未做重命名；
+- 史料文档正文逐字保留，仅改文件名与路径；索引与清单为人工维护入口，门禁保证零漂移。
+
+## 10. 推送闸门与后续动作
+
+当前状态：本地工作区已就绪，**等明确说出「推 / 推送 / push」才执行**。
+
+推送前必做（届时按 `docs/MAINTENANCE.md` 第 3 节复跑）：
+
+1. `python scripts/check_naming.py --check`（零迭代名、零新增违规）；
+2. `python scripts/check_performance_scheduling.py --check`；
+3. `python scripts/check_doc_inventory.py --check`（索引零遗漏、清单零漂移）；
+4. 其余 CI 门禁（readme numbers / API 契约 / 版本政策 / locales / shell-true / mypy / ruff /
+   pytest，装齐 dev 依赖后）；
+5. 一次性注入 remote（token 不落盘）→ 按 `kino-koki` 署名提交 → 推送 →
+   回传结果，随后吊销凭证。
+
+每次推送只推已有的最好那份，不推中间态、不推过程稿。

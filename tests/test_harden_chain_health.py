@@ -12,7 +12,7 @@ v97 持续守卫绑定 `_fidelity_seal` 只在续跑会话跑。实测把 ``argu
 `audit_chain_verdicts` 早已判红 —— 独立真源只在封条侧。
 
 上游 v103 以 `session_seal.chain_health()` + AG06 修掉了同一缺口
-(官方 `test_core_v103_chain_health.py` 覆盖 clock/arguments/write_receipts
+(官方 `test_core_chain_health.py` 覆盖 clock/arguments/write_receipts
 三条追加记录形态)。本门禁补齐上游未覆盖的 **dossier / posture 链尾摘要
 篡改** 与同源接线负对照, 不复制官方矩阵, 不落第二套实现。
 

@@ -93,7 +93,7 @@
 pytest tests/test_e2e_mock_server.py tests/test_safety_benign.py -q
 
 # 3) 跑安全护栏既有回归
-pytest tests/test_shell_safety_guard.py tests/test_security_v2.py -q
+pytest tests/test_shell_safety_guard.py tests/test_security_engine_fixes.py -q
 
 # 4) 实跑某 Provider (需自带 Key): 连通性测试 + 对话
 tuan setup            # 选择 Provider 并填入 API Key

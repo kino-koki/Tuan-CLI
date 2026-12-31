@@ -542,7 +542,7 @@ localized 57 / n/a 63 / **pending 10**，宽口径 93.9%、严格 55.8%、
 `test_permission_rules.py` / `test_security_integration.py` / `test_security_integration_tool_executor.py`
 `test_security_hardening.py` / `test_security_auditor_provider.py` / `test_harden_network_policy.py`
 
-> 注：`test_security_v2.py::TestSymlinkResolution` 为 Windows 环境相关、与安全逻辑无关的既有用例，不作为回归门槛。
+> 注：`test_security_engine_fixes.py::TestSymlinkResolution` 为 Windows 环境相关、与安全逻辑无关的既有用例，不作为回归门槛。
 
 ---
 

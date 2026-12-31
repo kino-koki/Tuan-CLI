@@ -147,7 +147,7 @@ echo "[27/36] Web 后台策略服务端强制 + 双实现等价门禁"
 python3 scripts/cua_web_safety_check.py | python3 -c \
   'import sys,json; d=json.load(sys.stdin); assert d["ok"], d; assert d["checks"]["bridge_refuses_without_flag"] and d["checks"]["dual_impl_same_endpoints"], d; print("web-safety ok")'
 echo "[28/36] 对话分支 / 短期长期记忆分层真接线演练"
-python3 scripts/cua_v54_branch_memory_drill.py | python3 -c \
+python3 scripts/cua_branch_memory_drill.py | python3 -c \
   'import sys,json; d=json.load(sys.stdin); b=d["branch"]; m=d["memory"]; assert d["ok"], d; assert b["boundary_verified"] and b["evidence_written"] and b["original_unchanged"], b; assert b["drift_denied"] and b["deny_has_no_side_effect"] and b["descendants_found"], b; assert m["short_never_persisted"] and m["recall_short_label"] and m["secret_redacted"], m; print("branch+memory ok, lineage=%d child=%d" % (b["lineage_len"], b["child_messages"]))'
 echo "[29/36] 对外姿态声明门禁 (出厂默认 / 十语种 / CHANGELOG / /undo 口径)"
 python3 scripts/check_public_posture.py | python3 -c \

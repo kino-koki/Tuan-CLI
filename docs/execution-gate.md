@@ -157,7 +157,7 @@ r["ok"], r["ungranted_dispatch"], r["after_unobserved"], r["digest"]
 `ToolExecutor` + `session_append` 收集器做外部真值 A/B：干净 /
 未授权 / 回执缺失 / 正常 deny 不误伤 / 篡改封条 / 真重启延续且
 `registry.dispatch` 真的被拦）；`check_agent_novelty` posture 组
-新增 3 项；`tests/test_core_v87_seal_grant.py`（12 项）；
+新增 3 项；`tests/test_core_seal_grant.py`（12 项）；
 `day1_verify` 新增 3 项。CI workflow 与权威补丁无需改动。
 
 ## v88 后续: 时钟异常守卫 + 多级闸门裁决账
@@ -1645,7 +1645,7 @@ deny 决策，根因裁决被污染成"发生了未授权 dispatch"。
 
 接线：`check_execution_gate` 新增 `v104_deny_anchor` 真跑组 + 8 项
 防回退；`check_agent_novelty` posture 组新增 3 项；
-`tests/test_core_v104_deny_anchor.py` 10 项；`day1_verify` 2 项。
+`tests/test_core_deny_anchor.py` 10 项；`day1_verify` 2 项。
 
 ### 边界
 

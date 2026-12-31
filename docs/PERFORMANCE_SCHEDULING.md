@@ -1,0 +1,151 @@
+# 性能需求与调度规范
+
+> 本文件定义**需求、调度契约与验收口径**，不宣称任何本轮实测加速比。
+> 静态设施由 `scripts/check_performance_scheduling.py --check` 守护；
+> 可复现数字由 `bench/`、`scripts/bench_cold_start.py` 与安全基准归档负责。
+> 与 [`MAINTENANCE.md`](MAINTENANCE.md)、[`../NAMING_POLICY.md`](../NAMING_POLICY.md) 同级配套。
+
+## 1. 定位
+
+项目是纯 Python、模型无关、安全优先的 Agent harness。性能需求不是「越快越好」，
+而是三条同时成立的约束：
+
+1. **安全语义不因优化退化** —— 并发不得绕过硬红线、审批、审计与 `/undo` 账本；
+2. **缺省行为不变** —— 所有加速路径**默认关闭 / 可选 extra / 懒导入**，
+   不装 GPU 栈时逐位可用；
+3. **可复现、可降级** —— 任何加速声明都要有本地一条命令复现，且失败能退回 CPU 串行。
+
+## 2. 设施现状（本规范所依据的代码真值）
+
+| 面 | 现场事实 |
+|---|---|
+| 多线程 | `ThreadPoolExecutor` 共 4 处：`core/tool_executor.py`（`MAX_PARALLEL_WORKERS = 4`，`execute_batch` 对**连续的只读工具**并发）、`arch/orchestration.py`（`max_concurrency` + `FIRST_EXCEPTION`）、`mediaengine/engine.py`（`_max_workers`）、`web/media_queue.py`（`_MAX_WORKERS = 2`） |
+| 测试调度 | `pyproject.toml` dev extra 含 `pytest-xdist>=3.5`，注释记录 `-n auto` 把整套件从 ~19min 压到 ~4min（既有历史记录，非本轮实测）；`timeout=120`、`timeout_method="thread"` |
+| GPU | `local/model_management.py` 暴露 `CUDAExecutionProvider`、`default_device()`、`available_providers()`、`memory_info(full=True)`、`soft_empty_cache()`；torch / onnxruntime / numpy / Pillow 全部懒导入，`sys.modules.get("torch")` 避免状态接口被重型导入拖慢；`local` extra 为可选增强 |
+| RAM | `mediaengine/backends.py` 的 `MemoryPolicy`；`memory_info()` 默认不导入 torch；`soft_empty_cache()` 做 gc + CUDA cache 释放；`docs/perf-cold-start.md` 记录 2.65s→0.33s（`--version`）的导入链优化（既有历史记录）；`MANIFEST.in` prune 让发行包不含测试/文档/脚本 |
+| 依赖姿态 | 核心运行依赖仅 `rich`、`prompt_toolkit`（+ py<3.11 的 `tomli`），重依赖全部收在 extra |
+
+## 3. 负载分层与需求指标
+
+| 负载 | 典型工作面 | 首要指标 | 允许的调度后端 |
+|---|---|---|---|
+| I/O 密集 | 工具调用、模型 HTTP/SSE、文件读写、Web 媒体队列 | P95 延迟、吞吐 | 线程池（默认） |
+| 计算密集 | 安全模式匹配 / 归一化、基准生成、ONNX 推理、媒体容器与画布 | 吞吐、单任务墙钟 | GPU（可选）→ CPU 向量化 → CPU 串行 |
+| 内存受限 | 长会话上下文、大文件、批量基准、多 worker 测试 | 峰值 RSS / 显存、OOM 率 | 分块 / 流式 / 缓存有界 |
+
+指标一律以**可复现命令 + 归档 JSON** 表达；禁止在 README 里写无法第三方复现的绝对承诺。
+
+## 4. 调度契约
+
+### 4.1 后端选择链（固定顺序，单向降级）
+
+```
+GPU 可用且显式启用 → ORT ExecutionProvider / CUDA
+        ↓ 不可用 / 显式关闭 / 显存不足
+CPU 向量化批量路径（可选）
+        ↓ 不满足批条件
+CPU 串行（缺省行为，逐位不变）
+```
+
+- 「显式启用」必须是配置或环境变量，不允许靠 `import torch` 成功与否隐式切换；
+- 每次降级写一条可审计事件（原因、时间、目标后端），不静默吞；
+- 降级后**安全判据不变**：硬红线、审批、账本、fail-closed 全部保持。
+
+### 4.2 多线程口径
+
+- **worker 上限**：`min(任务数, MAX_PARALLEL_WORKERS)`；媒体队列独立 `_MAX_WORKERS = 2`；
+  编排层 `max_concurrency` 由调用方给，不得无界。
+- **只并发只读**：`ToolExecutor.execute_batch` 按「连续只读工具」分批，
+  写类工具强制串行；白名单见 `tuan_cli/core/tool_executor.py` 的 `READ_ONLY_TOOLS` 口径。
+- **禁止 CPU-bound 进线程池**：GIL 下的数值循环、大数组变换应走 GPU / 向量化 / 进程池
+  （进程池需显式批准并附带 IPC 与内存预算说明），不得用线程池伪装并行。
+- **异常语义**：并发批内任一异常不得静默丢弃；`FIRST_EXCEPTION` / `as_completed`
+  收口到统一决策面，与串行路径给出同样的决策证据。
+- **可复现性**：并行输出顺序不确定，凡对外可见结果必须显式排序或按键聚合；
+  数值对偶验收要求与串行路径一致（逐位或声明误差上限）。
+
+### 4.3 GPU 加速口径
+
+- **懒导入**：`require_onnxruntime()` / `sys.modules.get("torch")` /
+  `default_device()` 是唯一入口；状态类接口（`/api/local/status`）刻意不导入 torch/transformers。
+- **Provider 顺序**：`CUDAExecutionProvider` 仅在设备与显存检查通过后置于首位，
+  否则 `CPUExecutionProvider`；`available_providers()` 返回实际可用集合，不猜。
+- **显存守卫**：启用前 `memory_info(full=True)` 读 `cuda_free` / `cuda_total`，
+  低于预算阈值直接降级并给出原因；任务结束 `soft_empty_cache()` 释放 cache + gc。
+- **失败可解释**：缺 extra、设备不可用、provider 不支持、显存不足，
+  四种情况分别给出诊断文案，不允许「对象存在即算接线成功」。
+- **数值一致性**：GPU 路径与 CPU 路径的对偶误差必须落在声明阈值内
+  （项目既有流式/并行核对口径为 1e-14 量级逐位对偶），超出即判失败、自动降级。
+
+### 4.4 RAM 深度优化口径
+
+**预算分层**（所有优化以「峰值不越层」为硬约束）：
+
+| 层 | 内容 | 约束 |
+|---|---|---|
+| 进程基线 | 导入链、命令注册表、模型目录 | 冷启动门禁守护，禁止把重依赖拉进模块级 import |
+| 单任务 | 一次工具/推理/媒体作业的中间对象 | 大对象必须分块或流式，不得整份驻留 |
+| 缓存 | 归一化缓存、快照 ledger、会话暂存 | 有界容量 + 明确淘汰策略（既有命令记录 500 条即此口径） |
+| 显存 | 模型权重、算子 workspace | `cuda_free` 阈值 + `soft_empty_cache()` |
+
+**手段与顺序**：
+
+1. **惰性加载**：模块级只放轻量对象；重依赖、大模型、大词表按需导入/映射；
+2. **分块与流式**：SSE/UTF-8 跨 chunk 解码、文件读写走分块、长文本处理增量聚合，
+   避免 `read()` 整文件 + `json.loads()` 全量驻留；
+3. **缓存有界**：容量 + TTL + 淘汰可解释；归一化缓存只缓存纯函数结果，
+   键里必须含影响判据的全部输入，防止安全判定被缓存污染；
+4. **释放与回收**：长任务结束、批量作业间隙调用 `soft_empty_cache()`；
+   禁止在热路径每轮 `gc.collect()`；
+5. **并行度反算内存**：pytest `-n` 的 worker 数按
+   `floor(可用内存 / 单 worker 实测峰值 RSS)` 取，且不超过 CPU 核数；
+   并发工具批同理按单工具峰值估算，超限即降低 `max_workers`；
+6. **OOM 降级顺序**：降批大小 → 降 worker 数 → 关 GPU 路径 → 回 CPU 串行，
+   每步留审计事件；任何一级都不允许放宽安全判据。
+
+## 5. 深度优化算法清单（真实热点）
+
+| 热点 | 并行/加速适用性 | RAM 约束 | 验收 |
+|---|---|---|---|
+| 安全模式匹配 / 归一化（10k 对抗 + 5k PowerShell + 2,497 绕过载荷） | 样本间独立 → 可批；纯 Python 归一化缓存；**判定结果不得跨样本复用** | 样本流式喂入，归档只留聚合数字 | `tuan safe bench` + `bench/security-bench.json` 数值门禁 |
+| 流式 HTTP/SSE 解析 | I/O 线程池；解析本身顺序敏感不并行 | 逐 chunk 解码，禁止缓冲整条流 | `tests/test_regressions_utf8_stream.py` 等回归 |
+| 只读工具批 | `execute_batch` 连续只读并发 | 批大小 × 单工具峰值受预算反算 | 与串行路径决策等价 |
+| 本地 ONNX 推理 / 算子图 | GPU provider → CPU 向量化 | 显存阈值、workspace 有界 | `available_providers()` + CPU/GPU 对偶误差 |
+| 媒体容器 / 画布 / 帧 | 线程池（2 worker）、模板双向桥 | `MemoryPolicy` 分块策略 | `tests/test_mediaengine_*` |
+| 测试套件调度 | xdist worksteal 并行 | worker 数按 RSS 预算反算 | `pytest -n auto -q` 与串行同结论 |
+
+**红线**：以上任何优化都不得把「危险命令」判为 benign、不得跳过审批、
+不得让 `/undo` 账本缺项；性能回归不得用放宽安全门禁的方式修绿。
+
+## 6. 验收命令
+
+```bash
+# 静态设施门禁（CI 已接入）
+python scripts/check_performance_scheduling.py --check
+
+# 命名 / 文档 / 契约 / 版本门禁
+python scripts/check_naming.py --check
+python scripts/check_doc_inventory.py --check
+python scripts/api_contract.py --check
+
+# 可复现性能与安全数字（本地，无网络无模型）
+python -m tuan_cli safe bench
+python scripts/bench_cold_start.py
+
+# 测试并行调度（需 dev extra）
+pytest -n auto -q
+```
+
+验收判据：门禁零判红；并行/串行结论一致；降级链每一步可审计；
+峰值内存不越第 4.4 节分层预算。
+
+## 7. 诚实边界
+
+- 本规范是**需求与调度契约**，本轮只做静态设施核对，
+  **未在本地环境进行 GPU 真机计时、RSS 曲线采集或 xdist 加速比实测**；
+  （当前沙盒无 torch / onnxruntime / CUDA 设备 / pytest-xdist）
+- 表内 ~19min→~4min、2.65s→0.33s 等数字来自项目既有注释与文档的历史记录，
+  按当时状态读，不作为本轮声明；
+- GPU 路径的「可用」以 `available_providers()` 现场返回为准，
+  不把 `import` 成功当作设备可用；
+- 所有加速默认关闭；未显式启用时，行为与 CPU 串行逐位一致。

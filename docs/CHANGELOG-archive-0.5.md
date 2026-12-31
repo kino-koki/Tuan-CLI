@@ -1668,7 +1668,7 @@ SSH 权限 vs 外泄 **18/18 高危零漏放**（唯一残留 `find ~/.ssh -type
   PowerShell `Remove-Item` 旗标顺序无关 + `Get-ChildItem -Recurse | Remove-Item`、
   GNU sed `s///e` 执行汇（含转义分隔符 `\/`）、`~/.ssh/authorized_keys` 持久化后门、
   编辑器 shell 逃逸（`vim -c '!cmd'`）。
-- **回归测试**：新增 `tests/test_safety_redteam_round4.py`（5 项，含良性不误伤）。
+- **回归测试**：新增 `tests/test_safety_redteam_scoring.py`（5 项，含良性不误伤）。
 - **复测**：10k 对抗基准 **漏放 0 / 拦截 100% / 误杀 16（1.5%）**；绕过矩阵 **绕过 0 / 误杀 1**
   （与基线一致，无新增误杀）；安全相关 212 项用例全通过。
 

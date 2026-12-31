@@ -4,19 +4,19 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **208** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **221** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
-| Web 工作台预览 | 10 |
-| docs/ 说明 | 104 |
+| Web 工作台预览 | 11 |
+| docs/ 说明 | 66 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
-| 历史归档 | 13 |
+| 历史归档 | 61 |
 | 对外入口（十语种 README） | 10 |
 | 对标矩阵 | 4 |
 | 标语 / 运行时事件 | 2 |
-| 根级入口 | 13 |
+| 根级入口 | 15 |
 | 治理 / 脚本 | 4 |
 | 许可 / 基准 / 示例 / IDE | 8 |
 
@@ -33,7 +33,7 @@
 
 ## 逐份清单
 
-### Web 工作台预览（10）
+### Web 工作台预览（11）
 
 - `docs/preview/AGENT_SYSTEM.md` — 协作空间：Agent 系统完善落地说明
 - `docs/preview/BACKENDS.md` — 全后端完善落地说明
@@ -45,8 +45,9 @@
 - `docs/preview/README.md` — Web 工作台原型（可选前端）
 - `docs/preview/TEAM_SANDBOX.md` — 团队模式 × 安全沙箱完善
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
+- `docs/preview/WEB_WORKBENCH_DSH_LAYOUT.md` — Tuan Web 工作台 · 自有形态（撤销 dsh 对齐）
 
-### docs/ 说明（104）
+### docs/ 说明（66）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -55,69 +56,31 @@
 - `docs/CHANGELOG-archive-0.5.md` — Changelog 归档（0.3.4 ~ 0.5.2）
 - `docs/CHANGELOG-archive-web.md` — CHANGELOG 归档 · Web 工作台迭代（仅 CLI 侧）
 - `docs/CHANGELOG-archive.md` — Changelog 归档（0.3.3 及更早）
-- `docs/CUA_CAPABILITY_MATRIX.md` — 方案 → 实现逐项对照
-- `docs/CUA_MATRIX_HYBRID.md` — 方案 → v6 混合版本最终对照
-- `docs/CUA_MATRIX_TEXT_OBSERVATION.md` — CUA 升级层能力矩阵 v7–v9
-- `docs/CUA_MATRIX_V2.md` — 方案 → v2 实现逐项对照
-- `docs/CUA_MATRIX_V3_FINAL.md` — 方案 → v3 最终逐项对照
-- `docs/CUA_MATRIX_V4_FINAL.md` — 方案 → v4 最终逐项对照（无悬空待办）
-- `docs/CUA_MATRIX_V5_FINAL.md` — 方案 → v5 最终逐项对照
-- `docs/CUA_MATRIX_V6_HYBRID.md` — 方案 → v6 混合版本最终对照
-- `docs/CUA_MATRIX_V9_HYBRID.md` — CUA 升级层能力矩阵 v7–v9
-- `docs/CUA_UPGRADE.md` — CUA 升级层：把截图—思考—动作串行回路换成「分流 + 逐行流式 + 可打断」
-- `docs/CUA_UPGRADE_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
-- `docs/CUA_UPGRADE_HYBRID_RUNTIME.md` — CUA 升级层 v10–v12 完善记录
-- `docs/CUA_UPGRADE_MODEL_SWITCH.md` — CUA 升级层 v13–v15 完善记录
-- `docs/CUA_UPGRADE_PARALLEL_MAIN.md` — CUA 升级层 v36–v38：并行主链路真接线
-- `docs/CUA_UPGRADE_README_CONTRACT.md` — CUA 升级层 v28–v30：README 落地与宣称校验
-- `docs/CUA_UPGRADE_REALTIME_PARITY.md` — CUA 升级层 v25–v27 完善记录（实时链路与对标口径）
-- `docs/CUA_UPGRADE_RUNTIME_WIRING.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
-- `docs/CUA_UPGRADE_STRUCTURE_PARITY.md` — CUA 升级层 v31–v35：结构契约、跨帧/效果/并行完善与云端分支合并
-- `docs/CUA_UPGRADE_V12_HYBRID.md` — CUA 升级层 v10–v12 完善记录
-- `docs/CUA_UPGRADE_V15_SWITCH.md` — CUA 升级层 v13–v15 完善记录
-- `docs/CUA_UPGRADE_V18_VISION_BUDGET.md` — CUA 升级层 v16–v18 完善记录
-- `docs/CUA_UPGRADE_V2.md` — CUA 升级层 v2：从「五层空壳」到真正跑通的 Agent 运行时
-- `docs/CUA_UPGRADE_V21_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
-- `docs/CUA_UPGRADE_V24_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
-- `docs/CUA_UPGRADE_V3_FINAL.md` — Tuan-CLI CUA 升级层 v3：harness 侧完整交付
-- `docs/CUA_UPGRADE_V42_MAIN_MENU_TUI.md` — v42: Tuan 分模块一级菜单接进 TUI 交互
-- `docs/CUA_UPGRADE_V43_WEB_BACKGROUND.md` — v43: Web 工作台的可视操作 + 后台 CUA（不打扰用户）
-- `docs/CUA_UPGRADE_V44_WEB_CUA_ROUTING.md` — v44: Web 后台 CUA 的编号直达 / 队列 / 不抢鼠标硬约束
-- `docs/CUA_UPGRADE_V45_WEB_CUA_CLICKABLE.md` — v45: 让可视操作真正可点 + 契约零漂移 + 生产形态修复
-- `docs/CUA_UPGRADE_V46_CI_GREEN.md` — v46: 完整 22 步 CI 收口 + 带窗口管理器的真机评测真修
-- `docs/CUA_UPGRADE_V47_POINTER_SAFE_BACKGROUND.md` — v47: 后台 CUA 指针安全真修 + 可验证副作用还原
-- `docs/CUA_UPGRADE_V48_MAIN_CLI_ENTRY.md` — v48: 主 CLI /cua 真接线 + 后台常规任务 fail-closed + 契约基线形状校验
-- `docs/CUA_UPGRADE_V49_UPSTREAM_REGRESSION.md` — v49: 全仓上游降级回归修复 + CLI 命令面一致性门禁
-- `docs/CUA_UPGRADE_V4_FINAL.md` — Tuan-CLI CUA 升级层 v4：遗留项全部落地
-- `docs/CUA_UPGRADE_V50_DRILL_PORTABILITY.md` — v50: CI 显示栈自洽 + 真机演练环境无关
-- `docs/CUA_UPGRADE_V51_FULL_REPO_HARDENING.md` — v51: 全仓体检收口 + Web 后台策略服务端强制确认
-- `docs/CUA_UPGRADE_V52_TRUTH_SWEEP.md` — v52: 全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线）
-- `docs/CUA_UPGRADE_V53_REMAINING_SWEEP.md` — v53: 剩余失败清单清扫（4 个真缺陷 + 历史快照 + 安全红线回归）
-- `docs/CUA_UPGRADE_V54_SESSION_BRANCH_MEMORY.md` — v54: 对话分支与长期/短期记忆真接线
-- `docs/CUA_UPGRADE_V55_CI_POSTURE.md` — v55: CI 门禁与权限边界的收口（把所有已知红项归零）
-- `docs/CUA_UPGRADE_V56_WORKING_MEMORY_SDK_WIRING.md` — v56: 主链路真接线 + 三方合并后的 SDK 断裂修复
-- `docs/CUA_UPGRADE_V57_MITNC_RELICENSE.md` — v57: 换证 MITNC-1.0 与「旗下所有仓库」许可证统一
-- `docs/CUA_UPGRADE_V5_FINAL.md` — Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」
-- `docs/CUA_UPGRADE_V6_HYBRID.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
-- `docs/CUA_UPGRADE_V9_RUNTIME.md` — CUA 升级层 v7–v9 完善记录
-- `docs/CUA_UPGRADE_VIEW_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
-- `docs/CUA_UPGRADE_VISION_BUDGET.md` — CUA 升级层 v16–v18 完善记录
+- `docs/CLAUDE_TUI_INTEGRATION.md` — Claude Code TUI 融入轮（操作逻辑 / 动画 / 模块化分区）
 - `docs/DOC_ALIGNMENT.md` · 生成物 — 文档 ↔ 代码 对齐报告
 - `docs/DOC_ALIGNMENT_FIXES.md` — 全量 MD 文档盘点与对齐修正记录
 - `docs/DOC_INVENTORY.md` · 生成物 — 全仓文档清单
 - `docs/ECS_STRONGBOX.md` — ECS 强隔离执行器（Strongbox）
 - `docs/FAST-IO.md` — ﻿# 青小团 文件读写极速化
 - `docs/GAP-ANALYSIS-vs-ClaudeCode.md` — Tuan-CLI ↔ Claude Code v2.1.289 能力差距分析
+- `docs/HERMES_MOUSE_MAPPING.md` — Tuan-CLI 键鼠映射：替换为 Hermes Agent TUI 映射
 - `docs/LOCAL-BACKEND.md` — 自研本地推理后端（ComfyUI 式，不依赖 ComfyUI）
+- `docs/MAINTENANCE.md` — 可维护性手册
 - `docs/NAMING.md` — 命名与历史别名（权威映射表）
+- `docs/NAMING_MIGRATION.md` — 命名收敛映射档案
+- `docs/PERFORMANCE_SCHEDULING.md` — 性能需求与调度规范
 - `docs/QUICKSTART.md` — ﻿# 青小团 CLI (Tuan-CLI) 快速上手指南
 - `docs/README.md` — 文档索引
 - `docs/ROADMAP.md` — 发布路线图：从 0.5.0 到 1.0
+- `docs/SECURITY_AUDIT_FIXES.md` — 安全审计修复（security/audit-hardening 分支）
 - `docs/SECURITY_FAILOPEN_SWEEP.md` — 「异常即放行」全局扫荡（独立提交 · 可独立 review / 回滚）
 - `docs/TUAN-CHAT-NATIVE-ARCHITECTURE.md` — Tuan-Chat Native 架构（手机远程调度桌面 Agent-of-Agents）
 - `docs/TUAN-DISPATCH-PROTOCOL.md` — Tuan Dispatch Protocol v1.0
+- `docs/TUI_ICONS_AND_LAYOUT.md` — TUI 迭代轮：布局 / 操作逻辑 / 动画 / 四类独立动态图标
+- `docs/TUI_ICONS_LIVE.md` — 四类纯色动态图标：在 PowerShell / Linux Shell / macOS 终端真正跑起来
 - `docs/VIDEO_WORKBENCH.md` — 自研原生视频工作台（video workbench）
 - `docs/WEB_FRONTEND_FIXES.md` — 官方默认 Web 前端：窄屏视口撑破与死变量修复
+- `docs/WEB_UI_AUDIT_FIXES.md` — Web 工作台界面审计修复（截图硬清单）
 - `docs/agent-novelty.md` — Agent 独特能力层（v61）：四个此前少有人做成闭环的方向
 - `docs/b3xvi_replay_assessment.md` — B3 XVI 备份分支重放评估（已核实 · 结论：无需移植）
 - `docs/capability_wiring.md` · 生成物 — Agent 工具面能力接线对照表
@@ -199,7 +162,7 @@
 - `tuan_cli/ports/telemetry/SKIPPED.md` — 未实现模块
 - `tuan_cli/ports/transcript/SKIPPED.md` — 覆盖范围说明
 
-### 历史归档（13）
+### 历史归档（61）
 
 - `docs/archive/.baseline_failures.txt` — ﻿bringing up nodes...
 - `docs/archive/.final.txt` — ﻿bringing up nodes...
@@ -214,6 +177,54 @@
 - `docs/archive/SLOGAN_MAPPING.md` — 标语 ↔ 真实运行时事件：一一对应表
 - `docs/archive/SUPPORTED_MODELS.md` — 支持的 Provider / 模型（实测兼容性与验证方式）
 - `docs/archive/TUI_PARITY.md` — TUI 与 OpenAI Codex CLI 的对齐矩阵
+- `docs/archive/cua/CUA_CAPABILITY_MATRIX.md` — 方案 → 实现逐项对照
+- `docs/archive/cua/CUA_MATRIX_HYBRID.md` — 方案 → v6 混合版本最终对照
+- `docs/archive/cua/CUA_MATRIX_TEXT_OBSERVATION.md` — CUA 升级层能力矩阵 v7–v9
+- `docs/archive/cua/CUA_UPGRADE.md` — CUA 升级层：把截图—思考—动作串行回路换成「分流 + 逐行流式 + 可打断」
+- `docs/archive/cua/CUA_UPGRADE_ACTION_LEDGER.md` — CUA 升级层 v22–v24 完善记录
+- `docs/archive/cua/CUA_UPGRADE_HYBRID_RUNTIME.md` — CUA 升级层 v10–v12 完善记录
+- `docs/archive/cua/CUA_UPGRADE_MODEL_SWITCH.md` — CUA 升级层 v13–v15 完善记录
+- `docs/archive/cua/CUA_UPGRADE_PARALLEL_MAIN.md` — CUA 升级层 v36–v38：并行主链路真接线
+- `docs/archive/cua/CUA_UPGRADE_README_CONTRACT.md` — CUA 升级层 v28–v30：README 落地与宣称校验
+- `docs/archive/cua/CUA_UPGRADE_REALTIME_PARITY.md` — CUA 升级层 v25–v27 完善记录（实时链路与对标口径）
+- `docs/archive/cua/CUA_UPGRADE_RUNTIME_WIRING.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
+- `docs/archive/cua/CUA_UPGRADE_STRUCTURE_PARITY.md` — CUA 升级层 v31–v35：结构契约、跨帧/效果/并行完善与云端分支合并
+- `docs/archive/cua/CUA_UPGRADE_VIEW_CONSISTENCY.md` — CUA 升级层 v19–v21 完善记录
+- `docs/archive/cua/CUA_UPGRADE_VISION_BUDGET.md` — CUA 升级层 v16–v18 完善记录
+- `docs/archive/cua/README.md` — CUA 史料归档区
+- `docs/archive/cua/matrix_final_check.md` — 方案 → v3 最终逐项对照
+- `docs/archive/cua/matrix_hybrid.md` — 方案 → v6 混合版本最终对照
+- `docs/archive/cua/matrix_hybrid_late.md` — CUA 升级层能力矩阵 v7–v9
+- `docs/archive/cua/matrix_implementation.md` — 方案 → v2 实现逐项对照
+- `docs/archive/cua/matrix_integration.md` — 方案 → v5 最终逐项对照
+- `docs/archive/cua/matrix_no_open_items.md` — 方案 → v4 最终逐项对照（无悬空待办）
+- `docs/archive/cua/upgrade_action_ledger.md` — CUA 升级层 v22–v24 完善记录
+- `docs/archive/cua/upgrade_ci_green.md` — v46: 完整 22 步 CI 收口 + 带窗口管理器的真机评测真修
+- `docs/archive/cua/upgrade_ci_posture.md` — v55: CI 门禁与权限边界的收口（把所有已知红项归零）
+- `docs/archive/cua/upgrade_consistency.md` — CUA 升级层 v19–v21 完善记录
+- `docs/archive/cua/upgrade_drill_portability.md` — v50: CI 显示栈自洽 + 真机演练环境无关
+- `docs/archive/cua/upgrade_final_check.md` — Tuan-CLI CUA 升级层 v3：harness 侧完整交付
+- `docs/archive/cua/upgrade_final_integration.md` — Tuan-CLI CUA 升级层 v5：从「能跑」到「能集成、能接模型」
+- `docs/archive/cua/upgrade_final_legacy.md` — Tuan-CLI CUA 升级层 v4：遗留项全部落地
+- `docs/archive/cua/upgrade_full_repo_hardening.md` — v51: 全仓体检收口 + Web 后台策略服务端强制确认
+- `docs/archive/cua/upgrade_hybrid.md` — CUA 升级层 v10–v12 完善记录
+- `docs/archive/cua/upgrade_hybrid_runtime.md` — CUA 升级层 v6 · 混合版本：按所选模型自动适配
+- `docs/archive/cua/upgrade_main_cli_entry.md` — v48: 主 CLI /cua 真接线 + 后台常规任务 fail-closed + 契约基线形状校验
+- `docs/archive/cua/upgrade_main_menu_tui.md` — v42: Tuan 分模块一级菜单接进 TUI 交互
+- `docs/archive/cua/upgrade_mitnc_relicense.md` — v57: 换证 MITNC-1.0 与「旗下所有仓库」许可证统一
+- `docs/archive/cua/upgrade_model_switch.md` — CUA 升级层 v13–v15 完善记录
+- `docs/archive/cua/upgrade_pointer_safe_background.md` — v47: 后台 CUA 指针安全真修 + 可验证副作用还原
+- `docs/archive/cua/upgrade_remaining_sweep.md` — v53: 剩余失败清单清扫（4 个真缺陷 + 历史快照 + 安全红线回归）
+- `docs/archive/cua/upgrade_runtime.md` — CUA 升级层 v2：从「五层空壳」到真正跑通的 Agent 运行时
+- `docs/archive/cua/upgrade_runtime_wiring.md` — CUA 升级层 v7–v9 完善记录
+- `docs/archive/cua/upgrade_session_branch_memory.md` — v54: 对话分支与长期/短期记忆真接线
+- `docs/archive/cua/upgrade_truth_sweep.md` — v52: 全仓失败清单逐项清扫（真缺陷 / 假红 / 文档缺口 / 基线）
+- `docs/archive/cua/upgrade_upstream_regression.md` — v49: 全仓上游降级回归修复 + CLI 命令面一致性门禁
+- `docs/archive/cua/upgrade_vision_budget.md` — CUA 升级层 v16–v18 完善记录
+- `docs/archive/cua/upgrade_web_background.md` — v43: Web 工作台的可视操作 + 后台 CUA（不打扰用户）
+- `docs/archive/cua/upgrade_web_cua_clickable.md` — v45: 让可视操作真正可点 + 契约零漂移 + 生产形态修复
+- `docs/archive/cua/upgrade_web_cua_routing.md` — v44: Web 后台 CUA 的编号直达 / 队列 / 不抢鼠标硬约束
+- `docs/archive/cua/upgrade_working_memory_sdk_wiring.md` — v56: 主链路真接线 + 三方合并后的 SDK 断裂修复
 
 ### 对外入口（十语种 README）（10）
 
@@ -240,7 +251,7 @@
 - `docs/slogans/RUNTIME_SLOGANS.md` — 运行时标语（Spinner Verbs）与 TUI 缺陷修复
 - `docs/slogans/SLOGAN_MAPPING.md` — 标语 ↔ 真实运行时事件：一一对应表
 
-### 根级入口（13）
+### 根级入口（15）
 
 - `.opencode/AGENTS.md` — Engineering Context
 - `ARCHITECTURE.md` — 青小团 (tuan) 架构文档
@@ -248,6 +259,8 @@
 - `CHANGELOG.md` — Changelog
 - `CODE_OF_CONDUCT.md` — 行为准则 (Code of Conduct)
 - `CONTRIBUTING.md` — 贡献指南 (Contributing)
+- `ENGINEERING_RECORD.md` — 工程执行档案
+- `NAMING_POLICY.md` — 命名规范（必读 / 推送前必读）
 - `PROVENANCE.md` — Provenance
 - `SECURITY.md` — 青小团 Agent 安全子系统
 - `SECURITY_EN.md` — Tuan-CLI Safety Subsystem
@@ -276,7 +289,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：154 个，失效 0 个
-- `docs/` 下 `.md`：131 份，未索引 0 份
+- 索引相对链接：168 个，失效 0 个
+- `docs/` 下 `.md`：142 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份

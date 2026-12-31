@@ -76,7 +76,7 @@ SGR 1006 / X10 / Windows 三通道解码（`_decode_mouse_data`）、卡片态�
 
 早期实现把 `mult` 从 `base` 起步（与 native 的绝对 cap 6 冲突，base>6 时旋钮反而
 失效），调用方又乘一次 `base`：base=3 时 native 滚 9 行、xterm.js 滚 54 行，
-base=20 到 400 / 2400 行。现在由 `test_round5_regressions.py` 捕获 `_scroll_log`
+base=20 到 400 / 2400 行。现在由 `test_regressions_speed_knob.py` 捕获 `_scroll_log`
 的 delta 精确锁定。
 
 ## precision sticky 的窗口起点

@@ -103,7 +103,7 @@ print(a.resume())                  # advisory, replayed=0
 
 - `python scripts/check_cua_experience.py --check` —— 统一门禁：4 个方向
   真跑 A/B + 变异探针 + 接线完整性（CI / cua_ci / day1 / docs / 双语 README）
-- `python -m pytest tests/test_cua_v75_experience.py -q` —— 回归测试
+- `python -m pytest tests/test_cua_experience.py -q` —— 回归测试
 - `python scripts/day1_verify.py --only experience` —— 统一验收分组
 
 门禁判据不放宽：正例必须绿、负例必须红；结论必须真消费 trace / 效果
@@ -170,7 +170,7 @@ print(verify_chain(led.chain))         # 离线复核证据链
 ### 验证与边界
 
 `check_cua_experience.py` 新增 contract / adoption 两组 (真跑 A/B +
-变异探针), `tests/test_cua_v76_contract.py` 回归, `day1_verify`
+变异探针), `tests/test_cua_contract.py` 回归, `day1_verify`
 experience 组新增两项。契约与采纳层**只观测/判定/建议**, 不改命令轨迹
 与闸门; `safe` 仍只表示建议本身无副作用; 云端 final workflow 仍受
 `workflow` scope 限制待落地。
@@ -231,7 +231,7 @@ print(tl.verify().to_dict(), tl.export())
 ### 验证与边界
 
 `check_cua_experience.py` 扩到 **9 组** (新增 compilation / timeline 真跑
-A/B + 变异探针), `tests/test_cua_v77_autocontract.py` 回归,
+A/B + 变异探针), `tests/test_cua_autocontract.py` 回归,
 `day1_verify` experience 组新增两项。CI workflow 与权威补丁无需改动。
 两层都只观测/判定/建议, 不改命令轨迹与闸门; 云端 final workflow 仍受
 `workflow` scope 限制待落地。
@@ -299,7 +299,7 @@ a.confirm_viewport()                            # 显式重置漂移基线
 ### 验证与边界
 
 `check_cua_experience.py` 扩到 **11 组** (新增 drift / playbook 真跑 A/B
-+ 变异探针), `tests/test_cua_v78_drift_playbook.py` 回归,
++ 变异探针), `tests/test_cua_drift_playbook.py` 回归,
 `day1_verify` experience 组新增两项。CI workflow 与权威补丁无需改动。
 两层都只观测/判定/建议, 不改命令轨迹与闸门; 云端 final workflow 仍受
 `workflow` scope 限制待落地。
@@ -387,7 +387,7 @@ print(handoff.restore_readonly(pkg)["card"])
 
 `check_cua_experience.py` 扩到 **14 组**（fusion / effort / handoff
 真跑 A/B + 变异探针；handoff 还实跑离线 CLI 子进程），
-`tests/test_cua_v79_fusion_effort.py` 回归，`day1_verify` experience
+`tests/test_cua_fusion_effort.py` 回归，`day1_verify` experience
 组新增三项。CI workflow 与权威补丁无需改动。三层都只观测/判定/建议，
 不改命令轨迹与闸门；融合不是语义理解，努力账本不证明反事实，
 移交包只读不重放；云端 final workflow 仍受 `workflow` scope 限制待落地。
@@ -473,7 +473,7 @@ gate 实例**证明闭环：CUA 主链证据过期 → `cua_stale_evidence` 自�
 
 `check_cua_experience.py` 扩到 **17 组**（preflight / freshness /
 safety_linkage 真跑 A/B + 变异探针），
-`tests/test_cua_v80_preflight_freshness.py` 回归，`day1_verify`
+`tests/test_cua_preflight_freshness.py` 回归，`day1_verify`
 experience 组新增三项；`handoff.py` 把 freshness 裁决与能力对账
 收进移交包。CI workflow 与权威补丁无需改动。三层都只观测/判定/建议，
 不改命令轨迹与闸门；云端 final workflow 仍受 `workflow` scope 限制
@@ -555,7 +555,7 @@ print(r["resume_consistent"], r["integrity"]["mismatches"], r["advisory"])
 ### 验证与边界
 
 `check_cua_experience.py` 扩到 **19 组**（invariants / resume_integrity
-真跑 A/B + 语义变异探针），`tests/test_cua_v81_invariants_resume.py`
+真跑 A/B + 语义变异探针），`tests/test_cua_invariants_resume.py`
 回归，`day1_verify` experience 组新增两项。CI workflow 与权威补丁
 无需改动。两层都只观测/判定/建议，不改命令轨迹与闸门；不变量是工程
 约束而非形式化证明，指纹不声称覆盖运行时全部状态；云端 final
@@ -639,7 +639,7 @@ print(a.experience.check_scope("改成点取消"))  # mismatch + remedy
 
 `check_cua_experience.py` 扩到 **21 组**（taxonomy / scope 真跑 A/B +
 变异探针，invariants 组新增 3 条语义变异），
-`tests/test_cua_v82_taxonomy_scope.py` 回归，`day1_verify` 新增两项。
+`tests/test_cua_taxonomy_scope.py` 回归，`day1_verify` 新增两项。
 CI workflow 与权威补丁无需改动。两层都只观测/判定/建议，优先级是
 工程约定而非形式化因果证明，指纹不声称语义等价；云端 final workflow
 仍受 `workflow` scope 限制待落地。
@@ -714,7 +714,7 @@ print(verify_package(a.handoff()))   # ok / mismatches / digests
 
 `check_cua_experience.py` 扩到 **23 组**（advice_executability /
 attestation 真跑 A/B + 变异探针，invariants 组新增 2 条变异），
-`tests/test_cua_v83_advice_attestation.py`，`day1_verify` 新增两项。
+`tests/test_cua_advice_attestation.py`，`day1_verify` 新增两项。
 CI workflow 与权威补丁无需改动。不执行命令、不改闸门；云端 final
 workflow 仍受 `workflow` scope 限制待落地。
 
@@ -780,7 +780,7 @@ print(f.status, f.blocked_by, f.remedy, f.digest)
 
 `check_cua_experience.py` 扩到 **25 组**（perception_health /
 advice_forecast 真跑 A/B + 变异探针，invariants 组新增 2 条变异），
-`tests/test_cua_v84_health_forecast.py`，`day1_verify` 新增两项。
+`tests/test_cua_health_forecast.py`，`day1_verify` 新增两项。
 CI workflow 与权威补丁无需改动。两层都只观测/判定/建议；预演不保证
 采纳后成功；云端 final workflow 仍受 `workflow` scope 限制待落地。
 
@@ -840,7 +840,7 @@ v.granted, v.receipt.digest
 
 `check_cua_experience.py` 扩到 **26 组**（remedy 真跑 A/B + 变异
 探针，invariants 组新增 I22 变异），
-`tests/test_cua_v85_remedy_receipt.py`，`check_agent_novelty` 新增
+`tests/test_cua_remedy_receipt.py`，`check_agent_novelty` 新增
 3 项安全侧判定，`day1_verify` 新增两项。CI workflow 与权威补丁
 无需改动。维度只来自已声明的结构化字段，`resolved` 不等于系统已
 修好；凭证只校验调用方提供的证据结构，不代替真实探测；云端
@@ -901,7 +901,7 @@ sha256 链，`verify()` 离线复核。新窗口允许新凭证，不是永久�
 ### 验证与边界
 
 `check_agent_novelty` posture 组新增 3 项真跑判定，
-`tests/test_core_v86_recovery_hardening.py`（12 项），
+`tests/test_core_recovery_hardening.py`（12 项），
 `day1_verify` 新增一项。探针只观测、不改配置/不联网/不落盘；
 凭证链进程内；`granted` 不等于子系统已修好；云端 final workflow
 仍受 `workflow` scope 限制待落地。

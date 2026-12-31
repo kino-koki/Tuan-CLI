@@ -673,7 +673,7 @@ Core safety regression files (must be all green after changes):
 `test_permission_rules.py` / `test_security_integration.py` / `test_security_integration_tool_executor.py`
 `test_security_hardening.py` / `test_security_auditor_provider.py` / `test_harden_network_policy.py`
 
-> Note: `test_security_v2.py::TestSymlinkResolution` is Windows-environment-related and unrelated to safety logic; not a regression gate.
+> Note: `test_security_engine_fixes.py::TestSymlinkResolution` is Windows-environment-related and unrelated to safety logic; not a regression gate.
 
 
 ---

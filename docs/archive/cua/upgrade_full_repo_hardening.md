@@ -44,7 +44,7 @@ v49/v50 已说明：此前 CI 只跑 `test_cua_*.py`，全仓 **683 个测试文
   审计、双实现端点集合等价（9 个 `/api/cua/*`）、前端确认后携带标志、
   演练不绕过；
 - `scripts/cua_ci.sh` 26→27 步，第 27 步跑该门禁；
-- `tests/test_cua_v51_web_guard.py` 10 项回归（服务端强制、双实现、
+- `tests/test_cua_web_guard.py` 10 项回归（服务端强制、双实现、
   前端、演练、门禁、契约）。
 - `scripts/cua_ci.sh` 第 3 步前加**依赖预检**：`python3 -c 'import pytest,
   rich, openai'` 不齐就直接给明确信号并退出，避免再出现「依赖被回收 →

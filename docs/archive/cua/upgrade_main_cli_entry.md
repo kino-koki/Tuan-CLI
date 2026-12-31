@@ -74,7 +74,7 @@ else:
 - `scripts/cua_ci.sh` 23→24 步，新增 `scripts/cua_entry_check.py` 门禁：
   权威清单/dispatch/meta/tier/菜单/基线形状/Executor fail-closed/钩子/
   Web 接线 13 项全断言。
-- `tests/test_cua_v48_entry.py` 12 项回归（含真机常规任务指针不动）。
+- `tests/test_cua_entry.py` 12 项回归（含真机常规任务指针不动）。
 - 验收：`bash scripts/cua_ci.sh` 24/24 全通 `CUA_CI_OK`（1300 单测 + 15 真机）；
   `scripts/api_contract.py --check` 绿（717 项）；
   `pytest tests/test_api_contract*.py` 48 passed；web/桥接回归 26 OK。
