@@ -560,8 +560,9 @@ Output/thinking/tool/web-search each have an independent animated icon:
 width-safe Braille frames from the same phases (terminals do not render SVG).
 Use `/icons status` or `c-y` to inspect/switch modes; see
 `docs/TUI_ICONS_AND_LAYOUT.md`.
-The four SMIL SVGs are solid-color Web Workbench style (single fill +
-negative space). To see them animate in a real terminal — PowerShell,
+The four SMIL SVGs are line-style: Feather (MIT) geometry in a single
+Workbench stroke color, with TUAN-authored flow/pulse/sway/scan animation
+(see `tuan_cli/tui/icons/svg/ATTRIBUTION.md`). To see them animate in a real terminal — PowerShell,
 Linux shell, or macOS Terminal — run `python -m tuan_cli.tui.icons.live`
 (or `scripts/icons-live.ps1` / `scripts/icons-live.sh`): a dependency-free
 ANSI/VT renderer that repaints in place, enables Windows VT mode, and

@@ -1,8 +1,8 @@
-"""纯色 Web Workbench 风格 SVG + 跨平台独立动态终端渲染 (live.py)。
+"""线条/纯色 Web Workbench 风格 SVG + 跨平台独立动态终端渲染 (live.py)。
 
 用户要求: 更精美的纯色 (参照 web 工作台), 且真正能在 PowerShell / Linux
 Shell / macOS 终端以动态连贯形式运行。终端不渲染 SVG, 故:
-  - svg/: 单一实色 + 负空间 + SMIL 连贯动效 (设计源);
+  - svg/: 单一 stroke 线条 + 自配 SMIL 连贯动效 (设计源, 几何来自 Feather/MIT);
   - live.py: 标准库 + ANSI/VT 原地重绘的独立动画, 三端能力自适应。
 """
 from __future__ import annotations
@@ -27,15 +27,16 @@ SVG_DIR = ROOT / "tuan_cli/tui/icons/svg"
 
 # ============================================================ 1) 纯色 SVG
 class TestPureColorSvg:
-    def test_four_svgs_parse_with_single_solid_fill(self):
+    def test_four_svgs_parse_with_single_stroke_color(self):
+        """线条样式: 单一 stroke 色 + fill=none (不再是实心 fill 图标)。"""
         for kind in T.ICON_KINDS:
             root = ET.parse(T.svg_path(kind)).getroot()
-            fills = {e.get("fill") for e in root.iter()
-                     if e.get("fill") and e.get("fill") not in
-                     ("white", "black", "none")}
-            assert len(fills) == 1, f"{kind} 不是纯色: {fills}"
-            assert fills.pop() == "#%02X%02X%02X" % L.PALETTE[kind], \
-                f"{kind} SVG 色与 PALETTE 不一致"
+            assert root.get("fill") == "none", f"{kind} 不是线条样式"
+            strokes = {e.get("stroke") for e in root.iter()
+                       if e.get("stroke") and e.get("stroke") not in ("none",)}
+            assert len(strokes) == 1, f"{kind} 不是单色线条: {strokes}"
+            assert strokes.pop() == "#%02X%02X%02X" % L.PALETTE[kind], \
+                f"{kind} SVG stroke 与 PALETTE 不一致"
 
     def test_palette_matches_workbench_tokens(self):
         # web/_frontend_preview.py 的设计令牌
@@ -51,17 +52,26 @@ class TestPureColorSvg:
                      if e.tag.endswith("}animate") or e.tag.endswith("}animateTransform")]
             assert len(anims) >= 2, f"{kind} 动效不足"
             assert all("indefinite" in (a.get("repeatCount") or "") for a in anims)
-            assert any(a.get("calcMode") == "spline" or
-                       a.tag.endswith("}animateTransform") for a in anims), \
+            # 连贯 = spline 缓动 / 连续变换 / 线性流动描边 (首尾视觉等价)
+            def smooth(a):
+                if a.get("calcMode") == "spline" or a.tag.endswith("}animateTransform"):
+                    return True
+                v = (a.get("values") or "").split(";")
+                return (a.get("attributeName") == "stroke-dashoffset"
+                        and len(v) == 2 and v[0].strip() in ("0", "-2", "-5", "-7")
+                        and v[1].strip().startswith("-"))
+            assert any(smooth(a) for a in anims), \
                 f"{kind} 缺少缓动/连续变换 (会跳帧)"
 
-    def test_svgs_use_masks_or_evenodd_for_negative_space(self):
+    def test_svgs_are_stroke_based_line_icons(self):
         for kind in T.ICON_KINDS:
             root = ET.parse(T.svg_path(kind)).getroot()
-            masks = [e for e in root.iter() if e.tag.endswith("}mask")]
-            evenodd = [e for e in root.iter() if e.get("fill-rule") == "evenodd"]
-            clips = [e for e in root.iter() if e.tag.endswith("}clipPath")]
-            assert masks or evenodd or clips, f"{kind} 未用负空间"
+            assert root.get("stroke-width") == "2"
+            assert root.get("stroke-linecap") == "round"
+            geoms = [e for e in root.iter()
+                     if e.tag.split("}")[-1] in
+                     ("path", "rect", "line", "circle", "ellipse")]
+            assert geoms, f"{kind} 缺少线条几何"
 
     def test_viewbox_and_accessibility(self):
         for kind in T.ICON_KINDS:

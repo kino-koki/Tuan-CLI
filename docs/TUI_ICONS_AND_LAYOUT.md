@@ -83,6 +83,15 @@ browse/http/.../联网/搜索` → `search`，否则 `tool`；无工具而有思
 `docs/TUI_ICONS_LIVE.md`。本文件其余关于帧宽度、类别判定、布局分区与档位
 的描述继续成立。
 
+## 5.2 再演进（线条样式 / Feather MIT）
+
+四个 SVG 已换成从 MIT 仓库 `feathericons/feather` 下载的现成线条图标
+（message-square / cpu / tool / globe），原始几何逐字保留，改单色 stroke
+并自配一套 SMIL 流动/脉冲/摆动/扫描动画；许可全文与署名见
+`tuan_cli/tui/icons/svg/ATTRIBUTION.md`。演示 GIF 由
+`scripts/icons-animated-gif.py` 生成（与 SMIL 同源相位）。详见
+`docs/TUI_ICONS_LINE.md`。
+
 ## 6. 不做清单
 
 不引入图形协议栅格化、不把 SVG 塞进终端输出流、不动备用屏、不改

@@ -60,7 +60,7 @@ CURSOR_SHOW = ESC + "[?25h"
 RESET = ESC + "[0m"
 CLEAR_LINE = ESC + "[2K"
 
-#: 工作台色板的纯色 (与 svg/ 下四类 SVG 的单一 fill 逐字对应)
+#: 工作台色板的纯色 (与 svg/ 下四类线条 SVG 的单一 stroke 逐字对应)
 PALETTE: Dict[str, Tuple[int, int, int]] = {
     "output": (0x5F, 0x6B, 0x43),    # olive
     "thinking": (0x5A, 0x7A, 0x8C),  # info

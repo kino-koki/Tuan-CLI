@@ -92,6 +92,14 @@ python -m tuan_cli.tui.icons.live --interval 0.09 --kind search
 - `tests/test_round15_regressions.py` 覆盖 SVG 单色与 SMIL、能力探测、颜色档、
   帧序列、连贯时钟、包装脚本与资产不退化。
 
+## 6.1 线条样式再演进
+
+四个 SVG 的**设计源**已换成 MIT 仓库 Feather 的现成线条几何（见
+`icons/svg/ATTRIBUTION.md`），并自配 SMIL 动画；本文件关于 `live.py`
+跨平台渲染、`PALETTE` 四色、帧相位与 ANSI 原地重绘的描述继续成立 ——
+`live.py` 不读 SVG 文件，终端帧是 TUAN 自有资产。详见
+`docs/TUI_ICONS_LINE.md`。
+
 ## 7. 不做清单
 
 不改 TUI 渲染基座、不动 Hermes 键鼠契约、不用 Sixel/iTerm2/Kitty 图形协议

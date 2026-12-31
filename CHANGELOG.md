@@ -376,6 +376,32 @@ macOS Terminal 真正跑起来:
 olive truecolor 正确、退出恢复光标); 六档能力矩阵; ASCII 档无 U+2800。
 新增 `tests/test_round15_regressions.py` (27 项) 与 `docs/TUI_ICONS_LIVE.md`。
 
+### 新增 · 线条样式 SVG (Feather/MIT) + 自配 SMIL 动画 + 可复现 GIF
+
+四个 SVG 的设计源换成从 MIT 仓库 `feathericons/feather` 直接下载的现成线条
+图标 (message-square / cpu / tool / globe), 原始几何逐字保留; MIT 许可全文与
+署名清单放在 `tuan_cli/tui/icons/svg/LICENSE-feather.txt` / `ATTRIBUTION.md`。
+只把 `stroke=currentColor` 换成工作台单色 (olive / info / warn / moss), 保持
+`fill=none`、线宽 2、圆角端点, 补 title/desc/aria, 再加 TUAN 自配 SMIL 动画:
+
+- **流动描边** (共性骨架): `dasharray="1.25L 0.25L"` + `dashoffset 0→-1.5L`
+  2.4s 线性循环; 首帧完整轮廓, 之后仅一段 0.25L 缺口沿路径行进, 轮廓始终
+  80% 以上可见 (早期 `L L` 版会擦掉大半图形)。
+- 输出: 三条文字行按不同相位依次长出; 思考: 核心呼吸 + 8 条引脚四相位
+  负 `begin` 错开脉冲; 工具: `-7°→7°→-7°` spline 缓动摆动;
+  联网: 经线左右扫动 + 纬线扫描线上下扫 (圆形 clipPath 内)。
+- 周期 2.4s (流动/摆动/扫描) 与 1.6s (脉冲) 在 **4.8s** 闭合, 循环无跳帧
+  (早期 3.2s 流动与 4.8s 不闭合, 已修正)。
+
+可复现: `scripts/icons-animate-svg.py` 装配 SVG;
+`scripts/icons-animated-gif.py` 把与 SMIL 同源相位的状态逐帧展开
+(CairoSVG + Pillow, 48 帧 × 100ms = 4.8s 闭合, 无限循环) 生成 2×2 总览 GIF,
+已作为本轮交付物发送。相位按 10ms 整数单位取模, 消除循环边界浮点误差。
+
+`terminal.py` / `live.py` 不读 SVG 文件, 终端侧 Braille 帧、跨平台 ANSI 动画、
+Hermes 键鼠契约与前 15 轮修复链均不退化。既有 round15 断言改为线条样式口径。
+新增 `tests/test_round16_regressions.py` (14 项) 与 `docs/TUI_ICONS_LINE.md`。
+
 ### 新增 · 拒绝路径的决策锚与根因诊断 (v104, 安全系统强化)
 
 **真实缺口 (实测复现, "一次合法拦截被对账判成绕过闸门")**:

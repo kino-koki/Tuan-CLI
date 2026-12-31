@@ -1,37 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
-     role="img" aria-label="thinking · 思考/推理">
-  <title>Thinking / 思考 · 纯色动态</title>
-  <desc>TUAN Web Workbench 风格: 单色实心 + 负空间月相扫动。
-        Terminal counterpart: Braille 相位 ⠁⠂⠄⠈… (icons/terminal.py, live.py).</desc>
-  <!-- 单一实色: 工作台 info #5A7A8C -->
-  <defs>
-    <mask id="think-neg">
-      <rect x="0" y="0" width="24" height="24" fill="white"/>
-      <!-- 静态缺口圆 + 平移扫动: 首帧即有确定的月牙形状 (不依赖 SMIL 属性动画) -->
-      <g>
-        <circle cx="15.4" cy="12" r="6.6" fill="black"/>
-        <animateTransform attributeName="transform" type="translate"
-                          values="0 0;-9.6 0;0 0" dur="2.8s"
-                          repeatCount="indefinite" calcMode="spline"
-                          keySplines="0.45 0 0.55 1;0.45 0 0.55 1" keyTimes="0;0.5;1"/>
-      </g>
-    </mask>
-  </defs>
-  <circle cx="11" cy="12" r="7.6" fill="#5A7A8C" mask="url(#think-neg)"/>
-  <!-- 同色公转点: 匀速旋转 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#5A7A8C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="thinking · 思考/推理">
+  <title>TUAN thinking · 线条动态 (base: Feather / MIT)</title>
+  <desc>Base geometry from Feather icons (MIT, Cole Bemis), https://github.com/feathericons/feather. Animation authored by TUAN: SMIL stroke-dashoffset draw-on, opacity pulses, rotate sway and clipped scan lines. Single stroke color, fill=none. Terminal counterpart: thinking Braille frames in icons/terminal.py.</desc>
   <g>
-    <circle cx="11" cy="2.6" r="1.65" fill="#5A7A8C"/>
-    <animateTransform attributeName="transform" type="rotate"
-                      from="0 11 12" to="360 11 12" dur="2.8s"
-                      repeatCount="indefinite"/>
+    <rect x="4" y="4" width="16" height="16" rx="2" ry="2"
+          stroke-dasharray="80 16" stroke-dashoffset="0">
+      <animate attributeName="stroke-dashoffset" values="0;-96"
+               dur="2.4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="9" y="9" width="6" height="6">
+      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
+               repeatCount="indefinite"/>
+    </rect>
+    <g opacity="0.4">
+      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
+               repeatCount="indefinite"/>
+      <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
+    </g>
+    <g opacity="0.4">
+      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
+               begin="-0.4s" repeatCount="indefinite"/>
+      <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
+    </g>
+    <g opacity="0.4">
+      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
+               begin="-0.8s" repeatCount="indefinite"/>
+      <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+    </g>
+    <g opacity="0.4">
+      <animate attributeName="opacity" values="0.35;1;0.35" dur="1.6s"
+               begin="-1.2s" repeatCount="indefinite"/>
+      <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
+    </g>
   </g>
-  <!-- 两组同色思考点, 依次浮现 (仅透明度, 保持纯色) -->
-  <circle cx="20.6" cy="7.2" r="1.25" fill="#5A7A8C">
-    <animate attributeName="opacity" values="0.2;1;0.2" dur="1.4s"
-             begin="0s" repeatCount="indefinite"/>
-  </circle>
-  <circle cx="22.1" cy="10.2" r="0.95" fill="#5A7A8C">
-    <animate attributeName="opacity" values="0.2;1;0.2" dur="1.4s"
-             begin="0.28s" repeatCount="indefinite"/>
-  </circle>
 </svg>
