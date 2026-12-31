@@ -20,6 +20,7 @@ from ._frontend_preview import PREVIEW_FRONTEND_HTML as FRONTEND_HTML
 from ._frontend_preview import PREVIEW_FRONTEND_HTML as DESKTOP_FRONTEND_HTML
 from ._frontend_phone import PHONE_FRONTEND_HTML as _PHONE
 from ._frontend_cua import CUA_PANEL_HTML
+from ._frontend_iteration import apply_iteration
 
 
 def _inject_panel(html: str) -> str:
@@ -32,7 +33,9 @@ def _inject_panel(html: str) -> str:
     return html + CUA_PANEL_HTML
 
 
-FRONTEND_HTML = _inject_panel(str(globals().get("_DESKTOP") or DESKTOP_FRONTEND_HTML))
+# 迭代层先落到桌面页, 再注入 CUA 面板: 后者仍是最后一个裸 <script> 块。
+# 竖屏页 (_frontend_phone.py) 是另一套同源页面, 本轮不注入, 避免破坏既有适配。
+FRONTEND_HTML = _inject_panel(apply_iteration(str(globals().get("_DESKTOP") or DESKTOP_FRONTEND_HTML)))
 DESKTOP_FRONTEND_HTML = FRONTEND_HTML
 PHONE_FRONTEND_HTML = _inject_panel(_PHONE)
 
