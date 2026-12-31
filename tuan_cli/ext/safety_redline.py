@@ -621,10 +621,15 @@ def _match_any(text: str, patterns: Any) -> bool:
             chunks = [line]
         for chunk in chunks:
             lower = chunk.lower()
-            for p, key, _label in active:
-                # 与 safety_literal_index.can_skip 同义, 内联省掉每次评分
-                # 数万次函数帧; 空 key 必跑正则 (退化路径, 判定逐位不变)。
-                if key and key not in lower:
+            for p, str_key, any_keys, _label in active:
+                # 两层保守 guard, 与 can_skip_guard 同义并内联省函数帧:
+                #   str_key: 任何匹配必含该串;
+                #   any_keys: BRANCH 各分支必需字面量并集, 必含其一 (无 str 时用);
+                #   两者皆空 → 必跑正则 (退化路径, 判定逐位不变)。
+                if str_key:
+                    if str_key not in lower:
+                        continue
+                elif any_keys and not any(k in lower for k in any_keys):
                     continue
                 if p.search(chunk):
                     return True

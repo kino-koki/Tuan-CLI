@@ -285,7 +285,16 @@ def cache_snapshot() -> dict:
     v = current.SafetyEngine._var_ref_pattern.cache_info()
     from tuan_cli.ext import safety_pattern_view as pv
     from tuan_cli.ext import safety_redline as redline
+    from tuan_cli.ext import safety_literal_index as li
     vi = pv.cache_info()
+    gi = li.cache_info()
+    fp = tuple(current._CRITICAL_PATTERNS + current._HIGH_PATTERNS
+               + current._MEDIUM_PATTERNS)
+    active = pv.view(fp, redline._CRITICAL_LABELS)
+    guard_cov = {"active": len(active),
+                 "str_key": sum(1 for x in active if x[1]),
+                 "any_of": sum(1 for x in active if not x[1] and x[2]),
+                 "unguarded": sum(1 for x in active if not x[1] and not x[2])}
     return {
         "normalize_cache": {"maxsize": n.maxsize, "currsize": n.currsize,
                             "hits": n.hits, "misses": n.misses},
@@ -294,6 +303,8 @@ def cache_snapshot() -> dict:
                           "critical_patterns": len(current._CRITICAL_PATTERNS),
                           "single_shared": current._PATTERN_CACHE is redline._PATTERN_CACHE},
         "view_cache": vi,
+        "guard_cache": gi,
+        "guard_coverage": guard_cov,
         "bounded": (n.maxsize == 4096 and v.maxsize == 256
                     and len(current._PATTERN_CACHE) <= 2048
                     and all(x.get("currsize", x.get("entries", 0))
@@ -379,6 +390,10 @@ def main() -> int:
           f" · pattern {c['pattern_cache']['entries']} 条 (全仓唯一 {c['pattern_cache']['single_shared']})"
           f" · bounded={c['bounded']}")
     vc = c["view_cache"]
+    g = c["guard_coverage"]
+    print(f"  guard 覆盖: str_key {g['str_key']} / any_of {g['any_of']} / "
+          f"无 guard {g['unguarded']} (共 {g['active']}) · "
+          f"缓存 {c['guard_cache']['currsize']}/{c['guard_cache']['maxsize']}")
     print(f"  静态视图缓存: compiled_view {vc['compiled_view']['currsize']}/{vc['compiled_view']['maxsize']}"
           f" · suppressed {vc['suppressed_label_set']['currsize']}/{vc['suppressed_label_set']['maxsize']}"
           f" · active {vc['active_view']['currsize']}/{vc['active_view']['maxsize']}")

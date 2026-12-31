@@ -42,7 +42,7 @@ import threading
 from functools import lru_cache
 from typing import Any
 
-from .safety_literal_index import required_literal
+from .safety_literal_index import guard_info
 
 # ---- 全仓唯一的编译正则缓存（替代原先 redline / score 各持一份） ----
 _COMPILED: dict[str, "re.Pattern[str]"] = {}
@@ -77,9 +77,15 @@ def compiled_pattern(pattern: Any) -> Any:
 
 @lru_cache(maxsize=_VIEW_MAX)
 def compiled_view(fp: Any) -> Any:
-    """模式库内容指纹 → ``((compiled, key, label), ...)``，保持库内顺序。"""
-    return tuple((compiled_pattern(pattern), required_literal(pattern), label)
-                 for pattern, label in fp)
+    """模式库内容指纹 → ``((compiled, str_key, any_keys, label), ...)``。
+
+    保持库内顺序；两层 guard 见 ``safety_literal_index.guard_info``。
+    """
+    out = []
+    for pattern, label in fp:
+        str_key, any_keys = guard_info(pattern)
+        out.append((compiled_pattern(pattern), str_key, any_keys, label))
+    return tuple(out)
 
 
 def suppression_snapshot() -> tuple[str, ...]:
@@ -120,7 +126,7 @@ def suppressed_label_set(snapshot: Any, critical_labels: Any) -> "frozenset[str]
 def active_view(fp: Any, snapshot: Any, critical_labels: Any) -> Any:
     """(模式库指纹, 抑制快照, 硬红线 label 集) → 有效 (compiled, key, label) 元组。"""
     suppressed = suppressed_label_set(snapshot, critical_labels)
-    return tuple(v for v in compiled_view(fp) if v[2] not in suppressed)
+    return tuple(v for v in compiled_view(fp) if v[3] not in suppressed)
 
 
 def view(patterns: Any, critical_labels: Any) -> Any:

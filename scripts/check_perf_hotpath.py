@@ -10,8 +10,11 @@
   1. 批量模式匹配 vs 逐文本参考: 逐位等价 (label 顺序/重复度不变);
   2. _match_any 预筛 vs 优化前参考: 逐位等价;
   3. 冻结风险级: 10 条关键命令的 risk/block 必须与安全语义一致 (硬红线不退化);
-  4. 结构性开销: 长命令上 _label_suppressed 调用次数必须显著低于参考路径;
-  5. RAM 有界: 归一化 / 变量引用 / 模式编译缓存容量与现场量在预算内。
+  4. 结构性开销: 稳态三件套调用必须低于逐窗参考路径;
+  5. 字面量 guard: 覆盖率、退化性、保守规则单元断言, 并在全量 2497 条
+     绕过矩阵上逐 (模式 × 窗口) 反证「被跳过 ⇒ 正则必定不命中」;
+  6. 视图语义: 单份编译缓存 / 抑制状态动态性 / 硬红线 label 不可抑制;
+  7. RAM 有界: 归一化 / 变量引用 / 编译 / 视图缓存容量与现场量在预算内。
 
 **不判红计时**: 绝对耗时随机器抖动, 观察值由 ``bench/perf_hotpath.py`` 报告,
 本门禁只用确定性的等价性、语义与计数断言。
@@ -21,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -113,6 +117,101 @@ def real_payloads(sample: int = 160) -> dict:
                 failures.append(f"{name}: {cmd[:70]}")
     return {"ok": not failures, "sampled": len(picked), "checked": checked,
             "failures": failures[:8], "corpus_size": len(cases)}
+
+
+def guard_audit() -> dict:
+    """全量绕过矩阵上的**直接反证**: 被 guard 跳过的组合, 正则必定不命中。
+
+    这是保守必要性的最强本地证据 —— 不只比对最终结果, 而是逐
+    (模式 × 窗口) 检查 ``skip ⇒ not pattern.search(chunk)``。
+    语料复用项目自己的 2497 条 ``bypass_matrix.CASES``。
+    """
+    from tuan_cli.ext import safety_pattern_view as pv
+
+    try:
+        sys.path.insert(0, str(ROOT))
+        import bench.bypass_matrix as bm  # noqa: E402
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "reason": f"载荷语料不可用: {exc}"}
+
+    fp = tuple(current._CRITICAL_PATTERNS + current._HIGH_PATTERNS
+               + current._MEDIUM_PATTERNS)
+    v = pv.view(fp, redline._CRITICAL_LABELS)
+    chunk_max = redline._MATCH_LINE_MAX
+    t0 = time.perf_counter()
+    combos = skips = str_skips = any_skips = false_skips = 0
+    for cmd in (c[0] for c in bm.CASES):
+        lines = cmd.split("\n") if "\n" in cmd else (cmd,)
+        for line in lines:
+            if len(line) > chunk_max:
+                step = chunk_max // 2
+                cs = [line[s:s + chunk_max] for s in range(0, len(line), step)]
+            else:
+                cs = [line]
+            for chunk in cs:
+                low = chunk.lower()
+                for p, str_key, any_keys, _lbl in v:
+                    combos += 1
+                    if str_key:
+                        skip = str_key not in low
+                    elif any_keys:
+                        skip = not any(k in low for k in any_keys)
+                    else:
+                        skip = False
+                    if not skip:
+                        continue
+                    skips += 1
+                    if str_key:
+                        str_skips += 1
+                    else:
+                        any_skips += 1
+                    if p.search(chunk):  # 反例: guard 漏放了真实命中
+                        false_skips += 1
+    return {"ok": false_skips == 0 and combos > 0,
+            "corpus": len(bm.CASES), "active_patterns": len(v),
+            "combos": combos, "skipped": skips,
+            "str_skips": str_skips, "any_skips": any_skips,
+            "false_skips": false_skips,
+            "elapsed_s": round(time.perf_counter() - t0, 2)}
+
+
+def guard_rules() -> dict:
+    """保守规则的单元断言: 负向断言 / 可选重复 / BRANCH 缺分支 / 长度上限。"""
+    from tuan_cli.ext.safety_literal_index import (
+        can_skip_guard, guard_info, required_any_of, required_literal,
+    )
+    problems = []
+    # 负向断言里的字面量不是必要条件
+    if "bar" in required_literal(r"\bfoo\b(?!\s*bar\b)"):
+        problems.append("ASSERT_NOT 内部字面量被当作 str guard")
+    if "bar" in required_any_of(r"\bfoo\b(?!\s*bar\b)"):
+        problems.append("ASSERT_NOT 内部字面量进入 any_of")
+    # 可选重复 (min=0) 内的字面量不是必要条件
+    if "opt" in required_literal(r"\bfoo\b(?:\s*opt)?"):
+        problems.append("MAX_REPEAT(min=0) 内部字面量被当作 guard")
+    # BRANCH 缺一个分支的 guard → 整个 any_of 放弃
+    if required_any_of(r"(?:alpha|beta|\d+)"):
+        problems.append("BRANCH 有分支无 guard 时未保守放弃")
+    # 正向断言 / min>=1 重复 / 分组内的字面量是必要条件
+    if "must" not in required_literal(r"(?=[^\n]*\bmust\b)\bfoo\b"):
+        problems.append("ASSERT 内的 str guard 未提取")
+    # required_literal 只返回最长 guard, 故用长于 "foo" 的字面量作探针
+    if "required" not in required_literal(r"\bfoo\b(?:\s+required)+"):
+        problems.append("MAX_REPEAT(min>=1) 内的 str guard 未提取")
+    # 长度上限 (滑窗 512/256 安全性)
+    uniq = tuple(dict.fromkeys(p for _, pats in PATTERN_SETS for p, _ in pats))
+    too_long = [p[:60] for p in uniq
+                if len(guard_info(p)[0]) > 256 or any(len(k) > 256 for k in guard_info(p)[1])]
+    if too_long:
+        problems.append(f"guard 超过 256 字符滑窗上限: {too_long[:2]}")
+    # 判据语义
+    if can_skip_guard("", (), "x") or not can_skip_guard("cat", (), "git status"):
+        problems.append("str guard 判据回归")
+    if can_skip_guard("", ("halt", "reboot"), "shutdown -h now") is not True:
+        problems.append("any_of 判据(应跳过)回归")
+    if can_skip_guard("", ("halt", "reboot"), "halt now") is not False:
+        problems.append("any_of 判据(应不跳过)回归")
+    return {"ok": not problems, "checks": 9, "failures": problems}
 
 
 def overhead() -> dict:
@@ -211,6 +310,8 @@ def check() -> dict:
     ov = overhead()
     li = literal_index()
     rp = real_payloads()
+    ga = guard_audit()
+    gr = guard_rules()
     vs = view_semantics()
     cache = cache_snapshot()
     parts = {
@@ -220,6 +321,8 @@ def check() -> dict:
         "overhead_reduction": ov["ok"],
         "literal_index": li["ok"],
         "real_payloads": rp["ok"],
+        "guard_audit": ga["ok"],
+        "guard_rules": gr["ok"],
         "view_semantics": vs["ok"],
         "cache_bounded": cache["bounded"] and li["cache"]["currsize"] <= 2048,
     }
@@ -228,7 +331,8 @@ def check() -> dict:
         "batch": {"checked": eq["checked"], "failures": eq["failures"]},
         "match_any": {"checked": eq_any["checked"], "failures": eq_any["failures"]},
         "decisions": dec, "overhead": ov, "literal_index": li,
-        "real_payloads": rp, "view_semantics": vs, "cache": cache,
+        "real_payloads": rp, "guard_audit": ga, "guard_rules": gr,
+        "view_semantics": vs, "cache": cache,
         "note": "确定性断言：等价性 / 语义 / 计数 / 缓存；计时观察见 bench/perf_hotpath.py",
     }
 
@@ -253,6 +357,13 @@ def main() -> int:
     ov = v["overhead"]
     print(f"  三件套调用(稳态) {ov['optimized_calls']} vs 参考 {ov['reference_calls']}"
           f" · 降 {ov['reduction']}× · 结果一致 {ov['same_result']}")
+    ga, gr = v["guard_audit"], v["guard_rules"]
+    print(f"  guard 反证: {ga['corpus']} 条载荷 × {ga['active_patterns']} 模式 · "
+          f"{ga['combos']} 组合 · 跳过 {ga['skipped']} "
+          f"(str {ga['str_skips']} / any_of {ga['any_skips']}) · "
+          f"反例 {ga['false_skips']} · {ga['elapsed_s']} s")
+    print(f"  保守规则断言: {gr['checks']} 项 · "
+          + ("全 OK" if gr["ok"] else f"FAIL {gr['failures']}"))
     vs = v["view_semantics"]
     print(f"  视图语义: 单份编译缓存 {vs['single_cache']} · "
           f"抑制前/后有效模式 {vs['view_before']}/{vs['view_after']}"

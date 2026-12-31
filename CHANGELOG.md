@@ -13,6 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 变更 · 继续迭代：两层保守 guard（剩余 95% 搜索消除）
+
+- `safety_literal_index` 升级为递归 guard: `guard_info -> (str_key, any_keys)`,
+  穿过 SUBPATTERN / ASSERT / MAX_REPEAT(min>=1); 负向断言与 min=0 重复跳过;
+  BRANCH 每分支都有 guard 时并集作 any_of 必要条件, 缺一支即整条放弃。
+  guard 只来自 LITERAL ⇒ 保守必要条件, skip ⇒ 正则必定不匹配。长度 <=256
+  与滑窗 512/256 配合; 解析异常/内部 API 变化 → 空 guard 必跑正则。
+- `compiled_view` 扩为 `(compiled, str_key, any_keys, label)`; 两处热路径内联
+  两层判据, `can_skip_guard` 保留作语义封装。
+- 关键事实: 之前每条命令 215.9 次搜索里 206.3 次 (95.5%) 来自 69 条空 key 模式。
+- 反证: 2497 条绕过矩阵 × 628 模式 × 窗口 = 1,637,196 组合, 跳过 1,606,736
+  (str 1,471,670 / any_of 135,066), **反例 0** (1.13 s, 已进 CI);
+  另加 9 项保守规则单元断言; `--deep` 2796 条载荷完整 score 逐位一致 (74.14 s)。
+- 门禁: 热路径扩到 10 项, 调度扩到 34 项。
+- 本机 3 次中位数: 搜索/命令 215.9→28.9 (-87%), cProfile 0.255→0.163 s,
+  加速比 **5.246×** (5.082–5.338), 每命令 0.96 ms, 最慢 6.04 ms,
+  tracemalloc 峰值 25.4 KB, 线程化 4 workers 反慢 1.232× (GIL-bound 仍不接线)。
+- 完整口径见 `docs/PERFORMANCE_SCHEDULING.md` 6.4 与 `ENGINEERING_RECORD.md` 第 14 节。
+
+
 ### 变更 · 再次迭代：静态编译视图与抑制快照（三件套清零）
 
 - 新模块 `tuan_cli/ext/safety_pattern_view.py`: 全仓唯一有界编译缓存 (2048 + Lock)
