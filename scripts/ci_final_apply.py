@@ -17,10 +17,11 @@
   方式 C (有 workflow scope 的凭据 + 本地 git):
     python scripts/ci_final_apply.py --apply-local && git add .github/workflows/ && git commit && git push
 
-v64 诚实边界: 当前凭据只有 ``repo`` scope, final 版**尚未**落地云端 main
-(GH013), 本地留有就绪提交与权威补丁。``--verify`` 双口径: 若 workflow 已是
+终态说明: 带 ``workflow`` scope 的凭据已把两份 final 版落到云端 main;
+``scripts/fixes/`` 下的补丁保留作历史归档。``--verify`` 双口径: 若 workflow 已是
 final 终态则直接核对逐字相同; 否则核对补丁相对云端版可干净应用且应用后与
-final 一致。云端被回退成旧版时同样按补丁口径校验。
+final 一致。云端被回退成旧版时同样按补丁口径校验。``cloud()`` 以 Contents API
+为实时真值 (raw CDN 会缓存旧版, 曾造成已落地却报 PENDING 的误判)。
 本脚本不绕过平台鉴权: `--verify` 只读不写, `--apply-local` 只改本地工作树,
 `--apply-remote` 先校验 token 确实带 workflow scope, 缺则明确拒绝且不写任何文件。
 """
@@ -66,21 +67,25 @@ def _req(url: str, method: str = "GET", payload=None, token: str | None = None):
 
 
 def cloud(name: str) -> str | None:
-    """读云端 workflow: raw 三次重试, 仍失败则回退 Contents API (可带只读 token)。"""
+    """读云端 workflow: 以 Contents API 为真值, raw 仅作兜底。
+
+    raw.githubusercontent.com 的 CDN 会缓存旧版 workflow, 曾导致 final 版
+    明明已落地却仍被 --verify 报成 PENDING; API 返回的是当前 main 的实时内容。
+    """
+    try:
+        st, _, d = _req(API + "/contents/.github/workflows/" + name + "?ref=main",
+                        token=_token())
+        return base64.b64decode(d["content"]).decode("utf-8")
+    except Exception as exc:
+        print(f"  [WARN] API 读取 {name} 失败 ({exc}); 改用 raw")
     for attempt in range(3):
         try:
             with urllib.request.urlopen(RAW + name, timeout=30) as r:
                 return r.read().decode("utf-8")
         except Exception as exc:
             if attempt == 2:
-                print(f"  [WARN] raw 三次均超时 ({exc}); 改用 API")
-    try:
-        st, _, d = _req(API + "/contents/.github/workflows/" + name + "?ref=main",
-                        token=_token())
-        return base64.b64decode(d["content"]).decode("utf-8")
-    except Exception as exc:
-        print(f"  [WARN] API 回退也失败: {exc}")
-        return None
+                print(f"  [WARN] raw 三次均失败 ({exc})")
+    return None
 
 
 def verify() -> int:
