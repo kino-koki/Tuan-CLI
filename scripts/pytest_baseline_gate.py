@@ -144,6 +144,14 @@ def main(argv: list[str] | None = None) -> int:
     if not ok:
         print("PYTEST_GATE_FAIL: 新增/增加失败 %s" % json.dumps(new, ensure_ascii=False)[:800])
         return 1
+    # 收敛过程必须在 CI 日志里可见: 逐项列出可用 --update 推进的文件,
+    # 而不是只在 OK 行给一个数量。基线 diff + 这份日志共同构成审计轨迹。
+    for i in range(0, len(dropped), 15):
+        chunk = dropped[i:i + 15]
+        print("::notice::PYTEST_CONVERGED python=%s batch=%d | %s"
+              % (PY_VER, i // 15, "; ".join(
+                  "%s %d->%d" % (f, int(base[f]), int(counts.get(f, 0)))
+                  for f in chunk)))
     print("PYTEST_GATE_OK: python=%s %d 项历史存量, 0 新增 (减少 %d 项可用 --update 推进)"
           % (PY_VER, summary, len(dropped)))
     return 0

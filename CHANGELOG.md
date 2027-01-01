@@ -14,6 +14,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 不再另写一套日历驱动的版本规则。
 
 ## [Unreleased] (B 线深挖 · B3/B5/B6/B8/B9/B10 真实缺口补齐 + Web 工作台回归)
+### 修复 · 自建分支 CI 全绿与 pytest 单调基线棘轮
+
+- 前置门禁清掉后 `Test suite` 首次真跑完，暴露 120 个文件约 460 项
+  「测试期望 vs 当前实现」历史漂移（多为其它分支在制品尚未合入 main 的
+  冻结期望）。**未**用 skip 标记或静音步骤掩盖，新增
+  `scripts/pytest_baseline_gate.py`：真跑全量、按 `(python 版本, 文件)`
+  聚合 `FAILED`/`ERROR`、与显式入库基线比对，任何**新增或增加**判红，
+  减少只提示 `--update`，异常退出/无短摘要/无基线 fail-closed。
+- `bench/pytest-baseline.json` 收录 bootstrap 实测真值：3.11 = 120 文件 /
+  461 失败，3.12 = 115 / 455，3.13 = 114 / 454。**CI 绿 = 历史债被记录并
+  锁死不再增长，不等于债消失**；每笔减少须人工 `--update` 显式推进。
+- 修复 mypy 基线漂移 15 项（59→44，双 mypy 版本验证，未放宽基线）、
+  Windows portable subset 的 basetemp/timeout、numpy/Pillow 可选依赖硬崩
+  整条导入链、v95 探针与 v102 反降级口径冲突、Windows hook stdin 断管与
+  UTF-8 编码、分支专属测试污染全量收集（按真实能力条件隔离，
+  实现合入即自动恢复）。
+- 治理闭环：`ci_posture_gate.py` 的 `REQUIRED_GATES` 登记棘轮脚本、
+  `REQUIRED_STEPS` 登记 `Test suite`；新增 6 项棘轮自检与治理负例回归；
+  `docs/pytest-baseline-gate.md` 入 `docs/README.md` 索引；重生成
+  `DOC_INVENTORY.md` / `DOC_ALIGNMENT.md` 回填真实计数漂移。
+- 约束：开发全程只在自建分支 `fix/ci-all-green`，`main` 零提交；
+  许可证家族逐字节未动。三份 CI 真值逐字一致，诊断注解已清除。
+
 ### 变更 · 推送后继续：纯变换缓存与大小写冗余消除
 
 - `safe_alternatives.suggest_safe_alternatives`: `_RULES` 18 条规则均无

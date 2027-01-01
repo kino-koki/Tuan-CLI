@@ -22,7 +22,7 @@
 | `tool_protocol` | 282 | `faces.tool_protocol` |
 | `py_files` | 1275 | `tuan_cli/**/*.py` |
 | `py_lines` | 380068 | `目录现场统计` |
-| `test_files` | 802 | `tests/test_*.py` |
+| `test_files` | 803 | `tests/test_*.py` |
 
 ## 校验覆盖
 
