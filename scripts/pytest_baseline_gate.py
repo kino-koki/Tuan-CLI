@@ -103,6 +103,18 @@ def load_base() -> dict[str, dict[str, int]]:
             for k, v in d.get("python", {}).items()}
 
 
+def failure_annotation(py_ver: str, new: dict[str, int], structural: bool,
+                       rc: int) -> str:
+    """判红时给出可诊断的 annotation, 不必去翻可能被策略拦截的 job 日志。
+
+    ``--check`` 的结构化 JSON 只落在 step 输出里; CI 面板默认只显示
+    "Process completed with exit code 1", 维护者看不到到底哪个文件新增了失败。
+    """
+    body = "; ".join("%s +%d" % (f, n) for f, n in sorted(new.items())) or "none"
+    return ("::error::PYTEST_RATCHET python=%s new=%s structural=%s rc=%s"
+            % (py_ver, body[:1800], structural, rc))
+
+
 def bootstrap_notices(counts: collections.Counter) -> None:
     """无基线时把完整分布分 9 条 notice 输出, 供 CI 侧收集成基线。"""
     items = sorted(counts.items())
@@ -163,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.json or a.check:
         print(json.dumps(out, ensure_ascii=False, indent=2))
     if not ok:
+        print(failure_annotation(PY_VER, new, structural, rc))
         print("PYTEST_GATE_FAIL: 新增/增加失败 %s" % json.dumps(new, ensure_ascii=False)[:800])
         return 1
     # 收敛过程必须在 CI 日志里可见: 逐项列出可用 --update 推进的文件,

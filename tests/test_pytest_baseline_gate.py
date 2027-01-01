@@ -114,3 +114,12 @@ def test_bootstrap_version_can_create_first_baseline():
     assert ok is True and new == {}
     # bootstrap 时 pytest 没跑完 -> 不许把残缺分布写成基线
     assert g.update_allowed(None, collections.Counter(), True)[0] is False
+
+def test_failure_annotation_exposes_diagnostics():
+    """判红必须自带诊断, 否则 CI 面板只有 'exit code 1' 无法定位。"""
+    a = g.failure_annotation("3.13", {"tests/x.py": 2, "tests/y.py": 1}, False, 1)
+    assert a.startswith("::error::PYTEST_RATCHET")
+    assert "python=3.13" in a and "tests/x.py +2" in a and "tests/y.py +1" in a
+    assert "structural=False" in a and "rc=1" in a
+    b = g.failure_annotation("3.12", {}, True, 2)
+    assert "new=none" in b and "structural=True" in b
