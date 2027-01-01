@@ -156,8 +156,14 @@ def main(argv: list[str] | None = None) -> int:
         BASELINE.parent.mkdir(parents=True, exist_ok=True)
         BASELINE.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                             encoding="utf-8")
-        print("PYTEST_BASELINE_UPDATED python=%s files=%d failed=%d rc=%d"
-              % (PY_VER, len(counts), summary, rc))
+        # 推进数字必须可审计: 旧失败数 -> 新失败数, 以及本次收敛掉多少项。
+        old_failed = sum(int(v) for v in (base or {}).values())
+        converged = sum(1 for f, n in (base or {}).items()
+                        if int(counts.get(f, 0)) < int(n))
+        print("PYTEST_BASELINE_UPDATED python=%s files=%d failed=%d "
+              "baseline=%d->%d converged=%d rc=%d"
+              % (PY_VER, len(counts), summary, old_failed, summary,
+                 converged, rc))
         return 0
     if base is None:
         bootstrap_notices(counts)

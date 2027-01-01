@@ -27,8 +27,9 @@
 5. 错误行单独计数，因此短摘要的 `failed` 数不与 `FAILED/ERROR` 行数做硬相等，
    只用于证明 pytest 真的跑完了全程。
 
-`--json` 输出结构化结果；`--update` 在人工确认后重算并写回基线，**且只允许
-收敛** —— 新增或增加的失败、以及 pytest 未跑完的结构异常一律拒绝写入，
+`--json` 输出结构化结果；`--update` 在人工确认后重算并写回基线，日志带
+`baseline=旧->新 converged=收敛项数` 使每次推进数字可审计，保留其它 python
+版本的基线，**且只允许收敛** —— 新增或增加的失败、以及 pytest 未跑完的结构异常一律拒绝写入，
 `--update` 不是棘轮的旁路；收敛项同时以 `PYTEST_CONVERGED` notice 逐项列出
 `旧值->新值`，使推进过程在 CI 日志里可审计；
 无基线时进入 bootstrap 模式，分 8 条 notice 输出完整分布，供从 CI 注解采集。
@@ -51,8 +52,11 @@
 - 其它分支实现合入 `main` 后，`tests/conftest.py` 对缺失
   `tuan_cli.core.command_risk` 的条件隔离会自动失效、恢复收集；
   若新实现与冻结期望有差异，棘轮会如实判红而不是静默放过；
-- 自检测试 `tests/test_pytest_baseline_gate.py` 钉住解析、比对、
-  分批与基线结构，保证门禁自身可回归。
+- 三层自检共 23 项：`tests/test_pytest_baseline_gate.py` 钉住解析、比对、
+  分批、基线结构与 annotation；`tests/test_pytest_baseline_gate_main.py`
+  端到端跑 `main()` 各分支（含「拒绝时基线逐字节不变」「推进时保留其它
+  版本」），防止纯函数全对但主流程没接上；`tests/test_ci_ratchet_governance.py`
+  钉住棘轮与 CI 终态治理的接线和摘除负例。
 
 ## 三份 CI 真值
 
