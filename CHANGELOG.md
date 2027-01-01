@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DOC_INVENTORY.md` / `DOC_ALIGNMENT.md` 回填真实计数漂移。
 - 约束：开发全程只在自建分支 `fix/ci-all-green`，`main` 零提交；
   许可证家族逐字节未动。三份 CI 真值逐字一致，诊断注解已清除。
+- 棘轮如实抓到一次 flaky：`tests/test_subagent_parallel.py` 在 3.11 上
+  偶发 +1 失败，重跑转绿。根因是绝对墙钟断言 `elapsed < 2.5` 受 CI 负载
+  抖动影响；改为**同进程内实测串行基准**的比值判据 `parallel_ok`，共同负载
+  放大不误判、并行组退化成串行仍判红（6 项自检证明检出能力未放宽）。
 
 ### 变更 · 推送后继续：纯变换缓存与大小写冗余消除
 
