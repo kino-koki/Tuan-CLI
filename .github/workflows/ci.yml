@@ -96,15 +96,13 @@ jobs:
           import json
           try:
               d = json.load(open('/tmp/cua.json'))
-              print("::error::CUA_DIAG ok=%s missing=%s" % (d['ok'], d['missing']))
+              print("::notice::CUA_DIAG ok=%s missing=%s" % (d['ok'], d['missing']))
               for k, v in d.items():
                   if isinstance(v, dict) and not v.get('ok'):
-                      print("::error::CUA_DIAG group=%s bad=%s" % (k, [x for x, y in v.items() if y is False]))
+                      print("::notice::CUA_DIAG group=%s bad=%s" % (k, [x for x, y in v.items() if y is False]))
           except Exception as e:
-              print("::error::CUA_DIAG parse=%s stderr=%s" % (e, open('/tmp/cua.err', errors='replace').read()[:1200]))
+              print("::notice::CUA_DIAG parse=%s stderr=%s" % (e, open('/tmp/cua.err', errors='replace').read()[:1200]))
           PY
-          python -c "import sys; sys.path.insert(0,'.'); from tuan_cli.hooks import HookManager; m=HookManager({'hooks':{'UserPromptSubmit':[{'matcher':'*','command':[sys.executable,'-c','print(chr(67)+chr(84)+chr(88)+chr(45)+chr(65))']}]}}); print('HOOKDIAG',repr(m.run_user_prompt_submit('hi')),m.failures())" > "$env:RUNNER_TEMP/hookdiag.out" 2>&1
-          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::error::HOOK_DIAG ' + s[-1200:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/hookdiag.out"
           exit $rc
       - name: Gate - execution gate (posture brake / lease / dossier)
         run: python scripts/check_execution_gate.py --check
@@ -159,5 +157,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120 --basetemp="${{ runner.temp }}/pytest" --timeout-method=thread > "$env:RUNNER_TEMP/pytest.out" 2>&1; $rc=$LASTEXITCODE
-          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::error::WIN_DIAG ' + s[-1800:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/pytest.out"
+          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::notice::WIN_DIAG ' + s[-1800:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/pytest.out"
+          python -c "import sys; sys.path.insert(0,'.'); from tuan_cli.hooks import HookManager; m=HookManager({'hooks':{'UserPromptSubmit':[{'matcher':'*','command':[sys.executable,'-c','print(chr(67)+chr(84)+chr(88)+chr(45)+chr(65))']}]}}); print('HOOKDIAG',repr(m.run_user_prompt_submit('hi')),m.failures())" > "$env:RUNNER_TEMP/hookdiag.out" 2>&1
+          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::notice::HOOK_DIAG ' + s[-1200:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/hookdiag.out"
           exit $rc
