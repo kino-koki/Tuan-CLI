@@ -17,8 +17,12 @@ import time
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
-import numpy as np
-from PIL import Image
+try:  # 可选 local/video extra; 未装时诚实降级, 不让整个 tools 包 import 硬崩
+    import numpy as np
+    from PIL import Image
+except ImportError:  # pragma: no cover - 缺可选依赖
+    np = None  # type: ignore[assignment]
+    Image = None  # type: ignore[assignment]
 
 from .perception import Frame
 from .protocol import Command
@@ -26,6 +30,8 @@ from .protocol import Command
 PATCH = 28
 
 def _gray(frame: Frame) -> Optional[np.ndarray]:
+    if np is None or Image is None:
+        return None
     try:
         d = frame.data
         if isinstance(d, np.ndarray):

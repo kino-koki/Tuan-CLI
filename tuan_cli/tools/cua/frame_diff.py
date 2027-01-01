@@ -14,8 +14,12 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-import numpy as np
-from PIL import Image
+try:  # 可选 local/video extra; 未装时诚实降级, 不让整个 tools 包 import 硬崩
+    import numpy as np
+    from PIL import Image
+except ImportError:  # pragma: no cover - 缺可选依赖
+    np = None  # type: ignore[assignment]
+    Image = None  # type: ignore[assignment]
 
 @dataclass
 class DiffResult:
@@ -28,6 +32,8 @@ class DiffResult:
 
 def _to_array(data: Any, width: int, height: int) -> Optional[np.ndarray]:
     """从 bytes / 路径 / ndarray 得到 RGB 灰度数组。"""
+    if np is None or Image is None:
+        return None
     try:
         if isinstance(data, np.ndarray):
             a = data
@@ -143,7 +149,7 @@ class FrameDifferencer:
 
     def crop_changed(self, data: Any, r: DiffResult) -> Optional[bytes]:
         """只把变化区域编码成 PNG，减少上传体积。"""
-        if r.bbox is None:
+        if r.bbox is None or Image is None:
             return None
         try:
             im = Image.open(io.BytesIO(bytes(data))).convert("RGB") if isinstance(data, (bytes, bytearray)) else None

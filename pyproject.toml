@@ -133,6 +133,10 @@ dev = [
     "openai>=1.40",
     "httpx>=0.27",
     "PyYAML>=6.0",
+    # 测试对照与 CUA 视觉用例真跑需要 numpy / Pillow (属 local/video 可选
+    # extra 的重型库); 只进 dev extra, 核心运行期依赖不增重。
+    "numpy>=1.24",
+    "Pillow>=10.0",
 ]
 
 # 第三方 stub 隔离: Pillow (可选 extra) 的源码间接 import numpy 2.x stub,

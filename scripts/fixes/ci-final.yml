@@ -90,7 +90,8 @@ jobs:
         run: python scripts/check_agent_novelty.py --check
       - name: Gate - CUA experience loop (outcome / recovery / stall / resume)
         run: |
-          python scripts/check_cua_experience.py --check > /tmp/cua.json 2> /tmp/cua.err; rc=$?
+          rc=0
+          python scripts/check_cua_experience.py --check > /tmp/cua.json 2> /tmp/cua.err || rc=$?
           python - <<'PY'
           import json
           try:
