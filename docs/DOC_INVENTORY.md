@@ -4,12 +4,12 @@
 > 门禁 `scripts/check_doc_inventory.py --check` 校验清单与现场一致、
 > `docs/README.md` 索引对 `docs/` 下每份 `.md` 零遗漏、零失效链接。
 
-现场共 **221** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
+现场共 **222** 份叙述性文档（`tuan_cli/resources/` 技能数据、缓存与包元数据按历史盘点口径不计入）。
 
 | 分区 | 份数 |
 |---|---:|
 | Web 工作台预览 | 11 |
-| docs/ 说明 | 66 |
+| docs/ 说明 | 67 |
 | wiki 概念百科 | 33 |
 | 包内说明 | 7 |
 | 历史归档 | 61 |
@@ -47,7 +47,7 @@
 - `docs/preview/UI_REVIEW.md` — Web 工作台评审：回退记录与保留项
 - `docs/preview/WEB_WORKBENCH_DSH_LAYOUT.md` — Tuan Web 工作台 · 自有形态（撤销 dsh 对齐）
 
-### docs/ 说明（66）
+### docs/ 说明（67）
 
 - `docs/AGENT-EVOLUTION-ROADMAP.md` — 青小团 Tuan-CLI —— 最强多理念融合 Agent 系统完善路线图
 - `docs/API_ENDPOINTS.md` — Web API 端点清单 (冻结候选面)
@@ -103,6 +103,7 @@
 - `docs/parity-sandbox.md` — OS 沙箱对标矩阵与剩余差距
 - `docs/perf-cold-start.md` — 冷启动 / 加载性能：从 2.7s 到 0.6s
 - `docs/public-posture.md` · 生成物 — 对外姿态声明门禁
+- `docs/pytest-baseline-gate.md` — pytest 单调基线门禁
 - `docs/quality_inventory.md` — 生产代码占位与质量信号清单
 - `docs/refactor_plan.md` — 巨型文件拆分与单一真源同步 — 重构方案 (审计 #29 / #28)
 - `docs/regret-pill.md` — 后悔药 (RegretPill)：比 git 更轻量的命令级还原
@@ -289,7 +290,7 @@
 
 ## 零漂移自检
 
-- 索引相对链接：168 个，失效 0 个
-- `docs/` 下 `.md`：142 份，未索引 0 份
+- 索引相对链接：169 个，失效 0 个
+- `docs/` 下 `.md`：143 份，未索引 0 份
 - 十语种 README 入口遗漏：0 份
 - 根级对外文档遗漏：0 份
