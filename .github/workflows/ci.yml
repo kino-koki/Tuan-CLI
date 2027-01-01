@@ -141,7 +141,16 @@ jobs:
         run: |
           rc=0
           python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest" > /tmp/testsuite.out 2>&1 || rc=$?
-          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::notice::SUITE_DIAG ' + s[-2500:].replace('%','%25').replace('\r','').replace('\n','%0A'))" /tmp/testsuite.out
+          python - <<'PY'
+          import collections
+          s = open('/tmp/testsuite.out', encoding='utf-8', errors='replace').read()
+          fails = [l for l in s.splitlines() if l.startswith('FAILED ')]
+          c = collections.Counter(l.split('::')[0].replace('FAILED ', '') for l in fails)
+          for f, n in c.most_common(60):
+              print('::notice::SUITE_STATS %s = %d' % (f, n))
+          print('::notice::SUITE_STATS total_files=%d total_failed=%d' % (len(c), len(fails)))
+          print('::notice::SUITE_TAIL ' + s[-1200:].replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
+          PY
           exit $rc
 
       # MCP 子系统定向子集: mcp extra 现在真实安装 (见 pyproject.toml),
