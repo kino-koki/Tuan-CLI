@@ -66,6 +66,7 @@ class InteractMixin:
     _scroll_to_bottom: Callable[..., Any]
     _scroll_to_top: Callable[..., Any]
     _draft: Any
+    _events: Any  # 跨 mixin 共享事件日志 (纯声明, 运行期不赋值)
     _bindings_mtime: Any
     _cycle_permission_mode: Callable[..., Any]
     _session_picker_open: Callable[..., Any]
@@ -147,7 +148,7 @@ class InteractMixin:
                 # (prompt_toolkit matches[-1]), 不匹配则落回全局/默认绑定。
                 ctx = kw.pop("context", None)
                 if ctx:
-                    cond = _Cond(lambda c=ctx: (
+                    cond = _Cond(lambda c=ctx: (  # type: ignore[misc]
                         c == "Global" or self._current_key_context() == c))
                     # Filter.__bool__ 会主动抛 ValueError (真值有歧义), 必须
                     # 用 is not None 判存在, 不能 if kw.get("filter")。

@@ -28,7 +28,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Iterable, Optional
 
 # --------------------------------------------------------------------------- #
 # 常量 (逐值对齐 wheelAccel.ts / useInputHandlers.ts)
@@ -275,7 +275,7 @@ class PrecisionWheel:
         return None
 
 
-def has_precision_modifier(modifiers: Optional[object]) -> bool:
+def has_precision_modifier(modifiers: Optional[Iterable[Any]]) -> bool:
     """SGR/X10 只携带 shift/meta/ctrl 位; Shift 保留给选择扩展, 不进精度模式。"""
     if not modifiers:
         return False

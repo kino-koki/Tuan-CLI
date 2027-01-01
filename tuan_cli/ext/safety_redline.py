@@ -12,7 +12,7 @@ import re
 import threading
 import unicodedata
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from .safety_normalize import (
     _CMD_SUB_ANY_RE,
@@ -552,7 +552,7 @@ from .safety_pattern_view import (  # noqa: E402
 
 def _compiled(pattern: str) -> re.Pattern:
     """转发到全仓唯一的有界编译缓存 (线程安全, 语义与旧实现一致)。"""
-    return compiled_pattern(pattern)
+    return cast("re.Pattern", compiled_pattern(pattern))
 
 
 _suppressed_fn: object = None
