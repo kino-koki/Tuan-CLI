@@ -103,6 +103,8 @@ jobs:
           except Exception as e:
               print("::error::CUA_DIAG parse=%s stderr=%s" % (e, open('/tmp/cua.err', errors='replace').read()[:1200]))
           PY
+          python -c "import sys; sys.path.insert(0,'.'); from tuan_cli.hooks import HookManager; m=HookManager({'hooks':{'UserPromptSubmit':[{'matcher':'*','command':[sys.executable,'-c','print(chr(67)+chr(84)+chr(88)+chr(45)+chr(65))']}]}}); print('HOOKDIAG',repr(m.run_user_prompt_submit('hi')),m.failures())" > "$env:RUNNER_TEMP/hookdiag.out" 2>&1
+          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::error::HOOK_DIAG ' + s[-1200:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/hookdiag.out"
           exit $rc
       - name: Gate - execution gate (posture brake / lease / dossier)
         run: python scripts/check_execution_gate.py --check

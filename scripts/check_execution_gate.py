@@ -1879,7 +1879,10 @@ def probe_v95_sink_state_seal() -> dict[str, Any]:
                   and not f2._evidence_sink_failed  # noqa: SLF001
                   and f2.before_tool("probe", {}, ctx2).allowed)
 
-    # E: v1/v2 legacy 如实标 legacy_no_sink_state, 仍可复核/restore
+    # E: v1/v2 legacy 如实标 legacy_no_sink_state, 仍可复核/restore。
+    # v102 真值口径: 从**失败态 v3** 裁出的 v2 带着 sink 失败 bleed 事件,
+    # 是版本降级, 落地层必须保持 fail-closed; 只有真正的老 v2 (由健康 v3
+    # 裁出、无 sink bleed) 才按 legacy 放行。两组都真跑, 负例必须红。
     v2 = copy.deepcopy(s)
     v2["version"] = 2
     for k in ("evidence_sink_failed", "sink_failures",
@@ -1890,14 +1893,35 @@ def probe_v95_sink_state_seal() -> dict[str, Any]:
     c2 = verify_seal(v2)
     f3 = ExecutionGate("legacy-v2", workspace="")
     r3 = f3.restore_from_seal(v2)
-    v1 = copy.deepcopy(v2)
+    ctx3 = types.SimpleNamespace(session_id="legacy-v2", workspace="",
+                                 diagnostic=False)
+    downgrade_ok = (c2.ok and c2.legacy_no_sink_state
+                    and r3["restored"] and r3.get("sink_state_downgrade")
+                    and f3._evidence_sink_failed  # noqa: SLF001
+                    and not f3.before_tool("read_file", {}, ctx3).allowed)
+    v2_clean = copy.deepcopy(hs)
+    v2_clean["version"] = 2
+    for k in ("evidence_sink_failed", "sink_failures",
+              "write_receipt_lost", "write_receipt_head",
+              "write_receipt_chain_ok", "chain_verdicts"):
+        v2_clean.pop(k, None)
+    rehash(v2_clean)
+    c2c = verify_seal(v2_clean)
+    f4 = ExecutionGate("legacy-clean-v2", workspace="")
+    r4 = f4.restore_from_seal(v2_clean)
+    ctx4 = types.SimpleNamespace(session_id="legacy-clean-v2", workspace="",
+                                 diagnostic=False)
+    clean_legacy_ok = (c2c.ok and c2c.legacy_no_sink_state
+                       and r4["restored"] and r4.get("legacy_no_sink_state")
+                       and not r4.get("sink_state_downgrade")
+                       and not f4._evidence_sink_failed  # noqa: SLF001
+                       and f4.before_tool("probe", {}, ctx4).allowed)
+    v1 = copy.deepcopy(v2_clean)
     v1["version"] = 1
     v1.pop("ledger_manifest")
     rehash(v1)
     c1 = verify_seal(v1)
-    legacy_ok = (c2.ok and c2.legacy_no_sink_state
-                 and r3["restored"] and r3.get("legacy_no_sink_state")
-                 and not f3._evidence_sink_failed  # noqa: SLF001
+    legacy_ok = (downgrade_ok and clean_legacy_ok
                  and c1.ok and c1.legacy_no_manifest
                  and c1.legacy_no_sink_state
                  and c1.manifest_chains == 0)
