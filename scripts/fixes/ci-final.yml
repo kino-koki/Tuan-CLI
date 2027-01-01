@@ -146,10 +146,10 @@ jobs:
           s = open('/tmp/testsuite.out', encoding='utf-8', errors='replace').read()
           fails = [l for l in s.splitlines() if l.startswith('FAILED ')]
           c = collections.Counter(l.split('::')[0].replace('FAILED ', '') for l in fails)
-          for f, n in c.most_common(60):
-              print('::notice::SUITE_STATS %s = %d' % (f, n))
-          print('::notice::SUITE_STATS total_files=%d total_failed=%d' % (len(c), len(fails)))
-          print('::notice::SUITE_TAIL ' + s[-1200:].replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
+          summary = '; '.join('%s=%d' % (f, n) for f, n in c.most_common())
+          msg = ('SUITE_STATS files=%d failed=%d | %s | %s'
+                 % (len(c), len(fails), summary, s[-300:])).replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+          print('::notice::' + msg[:60000])
           PY
           exit $rc
 
