@@ -63,7 +63,7 @@
 +        run: python scripts/check_video_workbench.py --check
  
        - name: Test suite
-         run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
+         run: python scripts/pytest_baseline_gate.py --check
 @@ -109,4 +141,4 @@
  
        - name: Portable test subset

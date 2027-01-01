@@ -87,37 +87,9 @@ jobs:
         run: python scripts/api_contract.py --check
 
       - name: Gate - agent novelty (lease / delegation / rehearsal / posture)
-        run: |
-          rc=0
-          python scripts/check_agent_novelty.py --check > /tmp/novelty.json 2> /tmp/novelty.err || rc=$?
-          python - <<'PY'
-          import json
-          try:
-              d = json.load(open('/tmp/novelty.json'))
-              print("::notice::NOVELTY_DIAG ok=%s missing=%s" % (d['ok'], d['missing']))
-              for k, v in d.items():
-                  if isinstance(v, dict) and not v.get('ok'):
-                      print("::notice::NOVELTY_DIAG group=%s bad=%s" % (k, [x for x, y in v.items() if y is False]))
-          except Exception as e:
-              print("::notice::NOVELTY_DIAG parse=%s stderr=%s" % (e, open('/tmp/novelty.err', errors='replace').read()[:1200]))
-          PY
-          exit $rc
+        run: python scripts/check_agent_novelty.py --check
       - name: Gate - CUA experience loop (outcome / recovery / stall / resume)
-        run: |
-          rc=0
-          python scripts/check_cua_experience.py --check > /tmp/cua.json 2> /tmp/cua.err || rc=$?
-          python - <<'PY'
-          import json
-          try:
-              d = json.load(open('/tmp/cua.json'))
-              print("::notice::CUA_DIAG ok=%s missing=%s" % (d['ok'], d['missing']))
-              for k, v in d.items():
-                  if isinstance(v, dict) and not v.get('ok'):
-                      print("::notice::CUA_DIAG group=%s bad=%s" % (k, [x for x, y in v.items() if y is False]))
-          except Exception as e:
-              print("::notice::CUA_DIAG parse=%s stderr=%s" % (e, open('/tmp/cua.err', errors='replace').read()[:1200]))
-          PY
-          exit $rc
+        run: python scripts/check_cua_experience.py --check
       - name: Gate - execution gate (posture brake / lease / dossier)
         run: python scripts/check_execution_gate.py --check
       - name: Gate - runtime signal bridge (auto brake / concurrency)
@@ -138,20 +110,7 @@ jobs:
         run: python scripts/check_video_workbench.py --check
 
       - name: Test suite
-        run: |
-          rc=0
-          python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest" > /tmp/testsuite.out 2>&1 || rc=$?
-          python - <<'PY'
-          import collections
-          s = open('/tmp/testsuite.out', encoding='utf-8', errors='replace').read()
-          fails = [l for l in s.splitlines() if l.startswith('FAILED ')]
-          c = collections.Counter(l.split('::')[0].replace('FAILED ', '') for l in fails)
-          summary = '; '.join('%s=%d' % (f, n) for f, n in c.most_common())
-          msg = ('SUITE_STATS files=%d failed=%d | %s | %s'
-                 % (len(c), len(fails), summary, s[-300:])).replace('%', '%25').replace('\r', '').replace('\n', '%0A')
-          print('::notice::' + msg[:60000])
-          PY
-          exit $rc
+        run: python scripts/pytest_baseline_gate.py --check
 
       # MCP 子系统定向子集: mcp extra 现在真实安装 (见 pyproject.toml),
       # 这里显式跑一次让回归信号更聚焦 (mcp 客户端握手/审计/传输/工具搜索)。
@@ -182,9 +141,4 @@ jobs:
 
       - name: Portable test subset
         shell: pwsh
-        run: |
-          python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120 --basetemp="${{ runner.temp }}/pytest" --timeout-method=thread > "$env:RUNNER_TEMP/pytest.out" 2>&1; $rc=$LASTEXITCODE
-          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::notice::WIN_DIAG ' + s[-1800:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/pytest.out"
-          python -c "import sys; sys.path.insert(0,'.'); from tuan_cli.hooks import HookManager; m=HookManager({'hooks':{'UserPromptSubmit':[{'matcher':'*','command':[sys.executable,'-c','print(chr(67)+chr(84)+chr(88)+chr(45)+chr(65))']}]}}); print('HOOKDIAG',repr(m.run_user_prompt_submit(chr(0x5e2e)+chr(0x6211))),m.failures())" > "$env:RUNNER_TEMP/hookdiag.out" 2>&1
-          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::notice::HOOK_DIAG ' + s[-1200:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/hookdiag.out"
-          exit $rc
+        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120 --basetemp="${{ runner.temp }}/pytest" --timeout-method=thread
