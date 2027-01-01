@@ -1117,6 +1117,8 @@ class HookManager:
                 stderr=subprocess.PIPE,
                 cwd=self.workspace,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 start_new_session=(os.name != "nt"),  # POSIX 独立会话: 强杀不波及父进程组
             )
         except FileNotFoundError:
