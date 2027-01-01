@@ -89,7 +89,20 @@ jobs:
       - name: Gate - agent novelty (lease / delegation / rehearsal / posture)
         run: python scripts/check_agent_novelty.py --check
       - name: Gate - CUA experience loop (outcome / recovery / stall / resume)
-        run: python scripts/check_cua_experience.py --check
+        run: |
+          python scripts/check_cua_experience.py --check > /tmp/cua.json 2> /tmp/cua.err; rc=$?
+          python - <<'PY'
+          import json
+          try:
+              d = json.load(open('/tmp/cua.json'))
+              print("::error::CUA_DIAG ok=%s missing=%s" % (d['ok'], d['missing']))
+              for k, v in d.items():
+                  if isinstance(v, dict) and not v.get('ok'):
+                      print("::error::CUA_DIAG group=%s bad=%s" % (k, [x for x, y in v.items() if y is False]))
+          except Exception as e:
+              print("::error::CUA_DIAG parse=%s stderr=%s" % (e, open('/tmp/cua.err', errors='replace').read()[:1200]))
+          PY
+          exit $rc
       - name: Gate - execution gate (posture brake / lease / dossier)
         run: python scripts/check_execution_gate.py --check
       - name: Gate - runtime signal bridge (auto brake / concurrency)
@@ -141,4 +154,7 @@ jobs:
 
       - name: Portable test subset
         shell: pwsh
-        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120 --basetemp="${{ runner.temp }}/pytest" --timeout-method=thread
+        run: |
+          python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120 --basetemp="${{ runner.temp }}/pytest" --timeout-method=thread > "$env:RUNNER_TEMP/pytest.out" 2>&1; $rc=$LASTEXITCODE
+          python -c "import sys; s=open(sys.argv[1],encoding='utf-8',errors='replace').read(); print('::error::WIN_DIAG ' + s[-1800:].replace('%','%25').replace('\r','').replace('\n','%0A'))" "$env:RUNNER_TEMP/pytest.out"
+          exit $rc
