@@ -15,6 +15,7 @@
 | [effects.md](effects.md) | 按后果判定的效应层 |
 | [DOC_ALIGNMENT.md](DOC_ALIGNMENT.md) | **文档 ↔ 代码对齐报告**（由 `scripts/check_doc_alignment.py --emit` 生成） |
 | [pytest-baseline-gate.md](pytest-baseline-gate.md) | **pytest 单调基线门禁**：棘轮判据、历史债真值与「绿≠零债」边界 |
+| [wallclock-assertion-inventory.md](wallclock-assertion-inventory.md) | **绝对墙钟断言清单**：AST 登记、flaky 风险分类与同机比值判据准则（由脚本生成，勿手改） |
 | [DOC_ALIGNMENT_FIXES.md](DOC_ALIGNMENT_FIXES.md) | 全量 MD 文档盘点与对齐修正记录（史料，含旧值，不判红） |
 | [DOC_INVENTORY.md](DOC_INVENTORY.md) | **全仓文档清单**（由 `scripts/check_doc_inventory.py --emit` 生成，勿手改） |
 | [WEB_FRONTEND_FIXES.md](WEB_FRONTEND_FIXES.md) | 官方默认 Web 前端窄屏视口撑破与未定义变量修复（与预览原型分开） |

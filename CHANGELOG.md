@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   偶发 +1 失败，重跑转绿。根因是绝对墙钟断言 `elapsed < 2.5` 受 CI 负载
   抖动影响；改为**同进程内实测串行基准**的比值判据 `parallel_ok`，共同负载
   放大不误判、并行组退化成串行仍判红（6 项自检证明检出能力未放宽）。
+- 把「修一个 flaky」升级为「登记一整类风险面」：新增
+  `scripts/wallclock_inventory.py`，用 AST 扫描 `tests/` 中 `< 数字常量`
+  且左侧为时间量的断言，分 `wallclock`（28 项真实耗时测量）与
+  `data`（4 项字段/容差），逐项入库 `bench/wallclock-inventory.json`，
+  生成 `docs/wallclock-assertion-inventory.md` 并附判据准则。
+  **不擅自改写任何测试的判定语义**，只做显式登记 + 棘轮：新增未登记项
+  由 `verify_doc_numbers.check_wallclock_inventory()`（CI 已有步骤）判红，
+  要求 `--update` 入库并评审；相对性证明应改用同机比值判据。6 项自检
+  （含塞入新绝对断言的负例）通过。
 
 ### 变更 · 推送后继续：纯变换缓存与大小写冗余消除
 

@@ -57,6 +57,7 @@ GENERATED = {
     "docs/subprocess_guard.md": "scripts/check_subprocess_guard.py --doc",
     "docs/capability_wiring.md": "scripts/check_capability_wiring.py --emit",
     "docs/DOC_INVENTORY.md": "scripts/check_doc_inventory.py --emit",
+    "docs/wallclock-assertion-inventory.md": "scripts/wallclock_inventory.py --emit",
 }
 SUFFIXES = (".md", ".mdx", ".txt", ".rst")
 

@@ -491,6 +491,29 @@ def check_api_contract_gate() -> List[str]:
     return problems
 
 
+def check_wallclock_inventory() -> List[str]:
+    """绝对墙钟断言必须显式登记 (棘轮), 防止同批次的 flaky 隐患无声增长。
+
+    挂在 ``verify_doc_numbers`` 里是因为云端 CI 已有这一步, 不必再改
+    workflow 或三份 CI 真值。不改写任何测试的判定语义, 只要求新增项
+    ``wallclock_inventory.py --update`` 入库并接受评审。
+    """
+    try:
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        import wallclock_inventory
+        d = wallclock_inventory.drift()
+    except Exception as exc:  # noqa: BLE001
+        return [f"无法读取墙钟断言登记门禁: {exc}"]
+    problems = []
+    for x in d["new"]:
+        problems.append(
+            "墙钟断言未登记: %s:%d `%s` < %s (请 --update 登记, 或改为同机比值判据)"
+            % (x["file"], x["line"], x["expr"], x["threshold"]))
+    if not d["ok"] and not problems:
+        problems.append("墙钟断言登记门禁判红: %r" % d)
+    return problems
+
+
 def check_readme_numbers_block() -> List[str]:
     """README 的脚本生成数字块必须与代码真值逐字段一致。"""
     try:
@@ -556,6 +579,7 @@ def main(argv: List[str] | None = None) -> int:
     problems.extend(check_learning_docs_consistency())
     problems.extend(check_api_contract_gate())
     problems.extend(check_readme_numbers_block())
+    problems.extend(check_wallclock_inventory())
     problems.extend(check_locales_drift())
     if bench:
         problems.extend(check_benchmark_consistency(bench))
