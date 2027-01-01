@@ -71,6 +71,21 @@ def parse(raw: str) -> tuple[collections.Counter, int]:
     return counts, summary
 
 
+def update_allowed(base: dict[str, int] | None, counts: collections.Counter,
+                   structural: bool) -> tuple[bool, dict[str, int]]:
+    """``--update`` 只允许收敛, 不许把新增/增加的失败写进基线。
+
+    没有这道闸, ``--update`` 就是棘轮的旁路: 任何新增失败跑一次 update
+    都会被合法化进基线, 与 ``--check`` 的判据自相矛盾。
+    """
+    if base is None:
+        # bootstrap: 首次为该版本建基线; 但 pytest 没跑完时不许把残缺分布写成基线
+        return (not structural), {}
+    new = {f: c - int(base.get(f, 0)) for f, c in counts.items()
+           if c > int(base.get(f, 0))}
+    return (not structural and not new), new
+
+
 def collect() -> tuple[collections.Counter, int, int, str]:
     """真跑 pytest, 返回 (计数, 摘要 failed 数, 进程 rc, 原始输出)。"""
     r = subprocess.run(pytest_cmd(), cwd=str(ROOT), capture_output=True,
@@ -114,6 +129,12 @@ def main(argv: list[str] | None = None) -> int:
                   or bool(counts) and not SUMMARY.search(raw[-3000:]))
     base = load_base().get(PY_VER)
     if a.update:
+        allowed, new = update_allowed(base, counts, structural)
+        if not allowed:
+            print("PYTEST_BASELINE_UPDATE_REFUSED python=%s new=%s structural=%s"
+                  % (PY_VER, json.dumps(new, ensure_ascii=False)[:800], structural))
+            print("::error::--update 只允许收敛; 新增/增加的失败不得写入基线")
+            return 1
         full = load_base()
         full[PY_VER] = dict(sorted(counts.items()))
         payload = {

@@ -90,3 +90,27 @@ def test_pytest_cmd_really_runs_the_whole_suite():
     cmd = g.pytest_cmd()
     assert "-m" in cmd and "pytest" in cmd and "tests/" in cmd
     assert "--timeout=120" in cmd and any(x.startswith("--basetemp=") for x in cmd)
+
+def test_update_only_allows_convergence():
+    """--update 不得成为棘轮旁路: 新增/增加/结构异常一律拒绝。"""
+    base = {"tests/a.py": 2, "tests/b.py": 1}
+    same, _ = g.parse(SAMPLE)
+    ok, new = g.update_allowed(base, same, False)
+    assert ok is True and new == {}
+    # 减少 -> 允许, 且 new 为空
+    better = collections.Counter({"tests/a.py": 1, "tests/b.py": 1})
+    assert g.update_allowed(base, better, False)[0] is True
+    # 增加 1 项 + 新出现 1 个文件 -> 拒绝, 并如实报出增量
+    worse = collections.Counter({"tests/a.py": 3, "tests/b.py": 1,
+                                 "tests/c.py": 1})
+    ok, new = g.update_allowed(base, worse, False)
+    assert ok is False and new == {"tests/a.py": 1, "tests/c.py": 1}
+    # 结构异常 (pytest 没跑完) 即使计数减少也不许写入
+    assert g.update_allowed(base, better, True)[0] is False
+
+
+def test_bootstrap_version_can_create_first_baseline():
+    ok, new = g.update_allowed(None, collections.Counter({"tests/a.py": 3}), False)
+    assert ok is True and new == {}
+    # bootstrap 时 pytest 没跑完 -> 不许把残缺分布写成基线
+    assert g.update_allowed(None, collections.Counter(), True)[0] is False
