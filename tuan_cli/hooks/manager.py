@@ -1117,6 +1117,8 @@ class HookManager:
                 stderr=subprocess.PIPE,
                 cwd=self.workspace,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 start_new_session=(os.name != "nt"),  # POSIX 独立会话: 强杀不波及父进程组
             )
         except FileNotFoundError:
@@ -1152,7 +1154,25 @@ class HookManager:
         watcher = threading.Thread(target=_watchdog, daemon=True)
         watcher.start()
         try:
-            out, err = proc.communicate(input=json.dumps(payload, ensure_ascii=False))
+            # stdin 由这里显式写并关, 不用 communicate(input=...):
+            # 子进程不读 stdin 时 (如 ``python -c "print(...)"``), Windows
+            # 会在写端直接抛 OSError/BrokenPipe, 旧路径把整条 communicate
+            # 作废, 合法的 hook stdout 被静默丢掉 (云端 Windows portable
+            # subset 两项失败实测复现)。关掉写端后 communicate() 仍并发读
+            # stdout/stderr, 不把 "不消费 stdin" 误判成 hook 故障。
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.write(json.dumps(payload, ensure_ascii=False))
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                if proc.stdin is not None:
+                    try:
+                        proc.stdin.close()
+                    except (BrokenPipeError, OSError):
+                        pass
+                    proc.stdin = None
+            out, err = proc.communicate()
         except Exception as exc:  # noqa: BLE001
             self._kill_tree(proc)
             d = f"{type(exc).__name__}: {exc}"

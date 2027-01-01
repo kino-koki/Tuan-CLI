@@ -145,6 +145,12 @@ class SandboxExecResult:
     applied_files: list[str] = field(default_factory=list)
     diff_preview: Optional[dict[str, Any]] = None
     confirm_reason: str = ""
+    # ECS StrongBox 可观测字段: 运行时按需挂载, 显式声明并带默认值,
+    # 既有构造与 asdict() 之外的行为均不变。
+    strongbox_guards: list[Any] = field(default_factory=list)
+    strongbox_unavailable: list[Any] = field(default_factory=list)
+    strongbox_observed: list[Any] = field(default_factory=list)
+    strongbox_evidence: dict[str, Any] = field(default_factory=dict)
 
     def as_shell_text(self) -> str:
         parts = []

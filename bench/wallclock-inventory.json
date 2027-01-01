@@ -1,0 +1,229 @@
+{
+  "note": "绝对墙钟/耗时字段断言登记; 新增未登记判红, 减少需显式 --update 推进",
+  "items": [
+    {
+      "file": "tests/test_b3xv_nonprocess_semantics.py",
+      "line": 201,
+      "expr": "elapsed",
+      "threshold": 1.5,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_b3xv_nonprocess_semantics.py",
+      "line": 232,
+      "expr": "time.monotonic() - t0",
+      "threshold": 1.5,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_b6_mcp_capabilities.py",
+      "line": 174,
+      "expr": "time.time() - t0",
+      "threshold": 0.15,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_code_anim_render.py",
+      "line": 760,
+      "expr": "abs(s[\"nodes\"][\"bg\"][\"avg_ms\"] - 1.0)",
+      "threshold": 1e-06,
+      "kind": "data"
+    },
+    {
+      "file": "tests/test_config_error_fastfail.py",
+      "line": 43,
+      "expr": "elapsed",
+      "threshold": 1.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_config_error_fastfail.py",
+      "line": 105,
+      "expr": "elapsed",
+      "threshold": 3.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_cron_panel.py",
+      "line": 58,
+      "expr": "elapsed",
+      "threshold": 1.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_cron_runner.py",
+      "line": 198,
+      "expr": "elapsed",
+      "threshold": 3.5,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_cron_schedule_jump.py",
+      "line": 66,
+      "expr": "elapsed",
+      "threshold": 0.1,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_cron_schedule_jump.py",
+      "line": 73,
+      "expr": "time.monotonic() - t0",
+      "threshold": 1.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_external_engines.py",
+      "line": 272,
+      "expr": "elapsed",
+      "threshold": 10,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_fast_io_tools.py",
+      "line": 75,
+      "expr": "wall_parallel",
+      "threshold": 0.45,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_git_context_perf.py",
+      "line": 111,
+      "expr": "elapsed",
+      "threshold": 0.5,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_git_context_perf.py",
+      "line": 137,
+      "expr": "elapsed",
+      "threshold": 5.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_intent_router.py",
+      "line": 278,
+      "expr": "elapsed_ms",
+      "threshold": 5.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_intent_router.py",
+      "line": 288,
+      "expr": "elapsed_ms",
+      "threshold": 3000,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_ipc_client_robustness.py",
+      "line": 49,
+      "expr": "elapsed",
+      "threshold": 10,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_ipc_client_robustness.py",
+      "line": 74,
+      "expr": "elapsed",
+      "threshold": 20,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_ipc_client_robustness.py",
+      "line": 91,
+      "expr": "elapsed",
+      "threshold": 10,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_mediaengine_polish.py",
+      "line": 99,
+      "expr": "abs(a.duration - 0.05)",
+      "threshold": 1e-09,
+      "kind": "data"
+    },
+    {
+      "file": "tests/test_mediaengine_polish.py",
+      "line": 147,
+      "expr": "j2.result[\"assets\"][0][\"metadata\"][\"duration\"]",
+      "threshold": 0.021,
+      "kind": "data"
+    },
+    {
+      "file": "tests/test_offline_detection.py",
+      "line": 36,
+      "expr": "elapsed",
+      "threshold": 2.5,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_safety_confirm_and_alert.py",
+      "line": 195,
+      "expr": "elapsed",
+      "threshold": 1.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_safety_score_cache.py",
+      "line": 45,
+      "expr": "elapsed",
+      "threshold": 3.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_sandbox.py",
+      "line": 92,
+      "expr": "elapsed",
+      "threshold": 12.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_slogan_mapping.py",
+      "line": 569,
+      "expr": "elapsed",
+      "threshold": 300,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_slogan_mapping.py",
+      "line": 593,
+      "expr": "elapsed",
+      "threshold": 80,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_subagent_isolation.py",
+      "line": 111,
+      "expr": "elapsed",
+      "threshold": 2.5,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_subagents_bg.py",
+      "line": 126,
+      "expr": "elapsed",
+      "threshold": 4.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_subagents_bg.py",
+      "line": 222,
+      "expr": "time.time() - start",
+      "threshold": 3.0,
+      "kind": "wallclock"
+    },
+    {
+      "file": "tests/test_superagent.py",
+      "line": 1294,
+      "expr": "row[\"elapsed\"]",
+      "threshold": 0.5,
+      "kind": "data"
+    },
+    {
+      "file": "tests/test_tui_statusline.py",
+      "line": 129,
+      "expr": "t._sl_next - time.monotonic()",
+      "threshold": 3.5,
+      "kind": "wallclock"
+    }
+  ]
+}

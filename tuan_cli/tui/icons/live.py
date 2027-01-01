@@ -198,7 +198,7 @@ def enable_windows_vt() -> bool:
     except Exception:  # noqa: BLE001 - 非真控制台/无权限时静默
         return False
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined, union-attr]
     except Exception:  # noqa: BLE001
         pass
     return ok

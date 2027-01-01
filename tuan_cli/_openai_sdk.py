@@ -268,8 +268,9 @@ def _sse_error_message(payload: str) -> str:
     if isinstance(err, str) and err:
         return err[:400]
     for k in ("message", "detail", "msg"):
-        if isinstance(body.get(k), str) and body[k]:
-            return body[k][:400]
+        val = body.get(k)
+        if isinstance(val, str) and val:
+            return val[:400]
     return payload.strip()[:400]
 
 

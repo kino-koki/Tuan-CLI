@@ -47,7 +47,7 @@ from __future__ import annotations
 import re
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from .safety_literal_index import any_of_regex, guard_info
 
@@ -114,7 +114,7 @@ def _label_catalog() -> tuple[str, ...]:
         pats = (sr._CRITICAL_PATTERNS + sr._HIGH_PATTERNS + sr._MEDIUM_PATTERNS
                 + sr._REDLINE_PATTERNS + sr._EXTREME_PATTERNS)
         _LABEL_CATALOG = tuple(dict.fromkeys(label for _, label in pats))
-    return _LABEL_CATALOG
+    return cast("tuple[str, ...]", _LABEL_CATALOG)
 
 
 @lru_cache(maxsize=_SUPPRESSED_MAX)

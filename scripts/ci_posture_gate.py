@@ -14,7 +14,8 @@ GitHub 以 GH013 拒绝; 权威 final 版因此先落在 ``scripts/fixes/ci-fina
 3. ``final_matches_patch``: ``ci-final.yml`` 必须与落地结果一致, 防两份真值漂移;
 4. ``effective_ci_ok``: 落地文本不再含旧口径 ``0.0.001``, 写明「不设数值上限」,
    含 final 锚点 ``mypy_gate.py --check``;
-5. ``gates_in_effective_ci``: final 版关键门禁步骤逐个到位, 且对应脚本真实存在;
+5. ``gates_in_effective_ci``: final 版关键门禁步骤逐个到位 (含 Test suite
+   的 pytest 棘轮), 且对应脚本真实存在;
 6. ``remote_apply_required``: 终态为 False; 若 ci.yml 回退成旧版则如实标 True。
 
 纯 stdlib, 不 import 项目包, 不写文件, 不联网; ``--json`` 结构化输出。
@@ -48,6 +49,7 @@ REQUIRED_GATES = (
     ("check_agent_novelty.py", ROOT / "scripts" / "check_agent_novelty.py"),
     ("check_execution_gate.py", ROOT / "scripts" / "check_execution_gate.py"),
     ("check_runtime_bridge.py", ROOT / "scripts" / "check_runtime_bridge.py"),
+    ("pytest_baseline_gate.py", ROOT / "scripts" / "pytest_baseline_gate.py"),
 )
 REQUIRED_STEPS = (
     "Gate - public posture declarations",
@@ -56,6 +58,7 @@ REQUIRED_STEPS = (
     "Gate - agent novelty (lease / delegation / rehearsal / posture)",
     "Gate - execution gate (posture brake / lease / dossier)",
     "Gate - runtime signal bridge (auto brake / concurrency)",
+    "Test suite",
 )
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")

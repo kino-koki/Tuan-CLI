@@ -83,8 +83,8 @@ class LayoutMixin:
             return 1
         rows = self._visible_terminal_rows()
         # 输入框最多占终端高度的 40% (且不超过 10), 留 60%+ 给对话区/底栏
-        cap = max(1, min(10, int(rows * 0.4)))
-        return max(1, min(cap, text.count("\n") + 1))
+        cap: int = max(1, min(10, int(rows * 0.4)))
+        return int(max(1, min(cap, text.count("\n") + 1)))
 
     def _visible_terminal_rows(self) -> int:
         """终端总行数 (探测失败回退 shutil/24)。"""

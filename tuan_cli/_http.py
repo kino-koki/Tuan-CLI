@@ -313,7 +313,7 @@ def _connect_socket(
     *,
     connect_timeout: float,
     read_timeout: float,
-    proxy: Optional[tuple[str, int]],
+    proxy: Optional[_ProxyInfo],
 ) -> socket.socket:
     """建立到目标 (可能经代理) 的明文 socket, 并设置读写超时。
 

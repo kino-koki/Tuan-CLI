@@ -525,7 +525,7 @@ class SkillManager:
             default_prompt=meta.get("default_prompt", ""),
             allow_implicit=allow_implicit,
             allowed_tools=allowed_tools,
-            signature=cast("dict[str, str]", signature),
+            signature=cast("dict[str, str]", signature),  # type: ignore[redundant-cast]
             origin=origin,
         )
         # B4 完整性校验 (只读, 不写盘): 任何加载路径都能看到校验结果。

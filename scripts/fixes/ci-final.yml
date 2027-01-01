@@ -110,7 +110,7 @@ jobs:
         run: python scripts/check_video_workbench.py --check
 
       - name: Test suite
-        run: python -m pytest tests/ -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
+        run: python scripts/pytest_baseline_gate.py --check
 
       # MCP 子系统定向子集: mcp extra 现在真实安装 (见 pyproject.toml),
       # 这里显式跑一次让回归信号更聚焦 (mcp 客户端握手/审计/传输/工具搜索)。
@@ -141,4 +141,4 @@ jobs:
 
       - name: Portable test subset
         shell: pwsh
-        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120 --basetemp="$RUNNER_TEMP/pytest"
+        run: python -m pytest tests/test_tui_boot.py tests/test_tui_trust_dialog.py tests/test_config.py tests/test_config_schema.py tests/test_difficulty.py tests/test_router.py tests/test_hooks.py tests/test_hooks_events.py tests/test_kernel.py tests/test_kernel_emit_isolation.py tests/test_ports_telemetry.py tests/test_telemetry.py tests/test_safety_benign.py tests/test_safety_bypass_vectors.py tests/test_safety_confirm_and_alert.py tests/test_safety_redline_bypass.py tests/test_safety_redline_fix.py tests/test_safety_redteam_scoring.py tests/test_security_engine_fixes.py tests/test_security_hardening.py -q --timeout=120 --basetemp="${{ runner.temp }}/pytest" --timeout-method=thread

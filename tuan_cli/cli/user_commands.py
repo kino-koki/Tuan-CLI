@@ -269,7 +269,7 @@ def install_user_commands(agent: Any, config: Any, workspace: str = "") -> int:
 
         _patched._tuan_orig = orig          # type: ignore[attr-defined]
         _patched._tuan_wrapped = True       # type: ignore[attr-defined]
-        _slash_mod._handle_slash = _patched
+        _slash_mod._handle_slash = _patched  # type: ignore[assignment]
         import tuan_cli.cli.commands as _cmds
         _cmds._handle_slash = _patched
 

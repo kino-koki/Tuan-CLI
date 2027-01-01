@@ -1373,15 +1373,15 @@ class RenderMixin:
         for name in self._running:
             elapsed = self._tool_start_times.get(name)
             elapsed_str = f" ({time.monotonic() - elapsed:.1f}s)" if elapsed else ""
-            line: List[Tuple[str, str]] = []
+            tool_line: List[Tuple[str, str]] = []
             # 按工具名区分"调用工具"与"联网搜索" —— 两类独立图标/语义色。
             try:
-                line.extend(self._icon_frag(detect_activity(running=[name])))
+                tool_line.extend(self._icon_frag(detect_activity(running=[name])))
             except Exception as exc:  # noqa: BLE001
                 log.debug("RenderMixin._render_screen(): 工具图标降级: %s", exc)
-            line.append(("class:textdim", self._fit(
+            tool_line.append(("class:textdim", self._fit(
                 t("tui.tool_run", name=name, time=elapsed_str))))
-            screen.append(line)
+            screen.append(tool_line)
 
         if not screen:
             screen.append([("class:textdim", t("tui.ready_empty"))])

@@ -52,7 +52,7 @@ from functools import lru_cache
 from typing import Any
 
 try:  # Python 3.11+: 内部实现收敛到 re._parser
-    from re import _parser as _sre
+    from re import _parser as _sre  # type: ignore[attr-defined]
 except ImportError:  # pragma: no cover - 老版本兜底
     try:
         import sre_parse as _sre  # type: ignore[no-redef]
