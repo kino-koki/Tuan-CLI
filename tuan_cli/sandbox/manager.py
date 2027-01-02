@@ -163,15 +163,30 @@ class SandboxExecResult:
             parts.append(self.stdout.rstrip())
         if self.stderr:
             parts.append(self.stderr.rstrip())
-        # §5.5: 让"域隔离已生效, 但域内出网路径未接线"在终端可见,
-        # 而不是只躺在 evidence 里没人读. 仅在证据确实存在时追加.
+        # §5.5 / §6.6: 让"域隔离已生效, 但发布级 L2 与域内出网路径均未
+        # 证实"在终端可见, 而不是只躺在 evidence 里没人读 (第二十五处
+        # 结构性假绿: l2_verified 整包传到了这里, 却没有任何消费者).
+        # 仅在 evidence 存在且至少一项未证实时追加; 不拒绝执行、不改
+        # enforced、不把 L2 变绿 —— 只是如实标注作用域.
         ev = self.evidence or {}
-        if "egress_enforced" in ev and ev.get("egress_enforced") is not True:
-            parts.append(
-                "[nanogate] 域隔离已生效 (enforced=True), 但域内出网路径未接线: "
-                "enforced 不等于命令出网经过代理"
-                + (("; 阻断: " + ", ".join(map(str, ev["egress_path_blockers"])))
-                   if ev.get("egress_path_blockers") else ""))
+        egress_unproven = ("egress_enforced" in ev and
+                           ev.get("egress_enforced") is not True)
+        l2_unproven = ("l2_verified" in ev and
+                       ev.get("l2_verified") is not True)
+        if egress_unproven or l2_unproven:
+            notes = []
+            if l2_unproven:
+                notes.append(
+                    "发布级 L2 内核门禁尚未验证 (L2_VERIFIED=False): "
+                    "enforced 不等于 verifier/attach/E01-E26 通过")
+            if egress_unproven:
+                note = "域内出网路径未接线: enforced 不等于命令出网经过代理"
+                if ev.get("egress_path_blockers"):
+                    note += "; 阻断: " + ", ".join(
+                        map(str, ev["egress_path_blockers"]))
+                notes.append(note)
+            parts.append("[nanogate] 域隔离已生效 (enforced=True), 但 " +
+                         " | ".join(notes))
         return "\n".join(parts)
 
 
