@@ -33,6 +33,8 @@ tuan doctor --compact                     # 看 isolation backend 一行
 
 `os_boundary` / `egress_plan` 已把 `nanogate` 归入强后端。`egress_plan` 目前无法核验 NGPROXY1 的域名级握手，因此遇逐命令域名声明时按 `MODE_UNPROVABLE` **断网**（fail-closed），不放行。
 
+插件侧另有 `NGEGRESS1` 证据契约：`_run_provider()` 传下来的 `profile.network=False` 或 `profile.allowed_domains` 必须在启动域**之前**由真实代理 harness 的证据文件证明（断网需 `NET_DENIED`、域名需逐项匹配且绑定 `NG_SESSION_TOKEN`）。缺证据、域名不符或陈旧 token → `enforced=False` 且命令不启动，不会把 Tuan 的出网约束静默丢弃后宣称隔离成功。证据格式见 NANOGATE 仓 `integrations/tuan-cli/tuan_nanogate/egress.py`。
+
 ## 诚实边界
 
 NANOGATE 的 L2 发布门禁（verifier / 17 hook attach / 19 `BPF_PROG_RUN` 分支 / E01–E26 / 内核侧性能预算）仍在 `[self-hosted, linux, bpf-lsm]` runner 上排队。插件 `L2_VERIFIED` 恒为 `False`：`doctor().available` 只表示**域可启动**，不表示沙箱已经内核验证过。在此之前，选择该后端只会得到 fail-closed 拒绝，这是设计如此。
