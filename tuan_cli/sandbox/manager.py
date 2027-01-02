@@ -149,6 +149,11 @@ class SandboxExecResult:
     applied_files: list[str] = field(default_factory=list)
     diff_preview: Optional[dict[str, Any]] = None
     confirm_reason: str = ""
+    # §5.5: 强后端的作用域证据 (全部有默认值, 不破坏既有构造).
+    # _run_provider 此前只拷 stdout/stderr/rc/enforced/error, 把 provider
+    # 的 evidence 整包丢掉 —— 插件里分开报告的 egress_enforced 到这一层
+    # 就消失了, 上层无从得知 enforced=True 并不等于"出网经过代理".
+    evidence: dict[str, Any] = field(default_factory=dict)
 
     def as_shell_text(self) -> str:
         parts = []
@@ -158,6 +163,15 @@ class SandboxExecResult:
             parts.append(self.stdout.rstrip())
         if self.stderr:
             parts.append(self.stderr.rstrip())
+        # §5.5: 让"域隔离已生效, 但域内出网路径未接线"在终端可见,
+        # 而不是只躺在 evidence 里没人读. 仅在证据确实存在时追加.
+        ev = self.evidence or {}
+        if "egress_enforced" in ev and ev.get("egress_enforced") is not True:
+            parts.append(
+                "[nanogate] 域隔离已生效 (enforced=True), 但域内出网路径未接线: "
+                "enforced 不等于命令出网经过代理"
+                + (("; 阻断: " + ", ".join(map(str, ev["egress_path_blockers"])))
+                   if ev.get("egress_path_blockers") else ""))
         return "\n".join(parts)
 
 
@@ -844,15 +858,19 @@ class SandboxManager:
                 result.stderr = (result.stderr or "") + ("\n" if result.stderr else "") + note
             # P0-98: provider 自报 enforced=False (docker 未装 / seatbelt 仅
             # macOS / token-acl 无内核保证) 时不得把 rc=0 的裸跑结果当成功。
+            # §5.5: 整包传递 provider evidence (含 egress_enforced /
+            # egress_path_blockers), 失败分支也保留诊断, 不再丢弃.
+            ev = dict(result.evidence or {})
             if not bool(result.enforced):
                 return SandboxExecResult(returncode=-1, backend=backend,
                                          enforced=False, terminal_refusal=True,
                                          error=f"强后端 {backend} 未逐层证实内核强制层: "
-                                               f"{str(result.error or '')[:200]}")
+                                               f"{str(result.error or '')[:200]}",
+                                         evidence=ev)
             return SandboxExecResult(stdout=result.stdout, stderr=result.stderr,
                                      returncode=result.returncode,
                                      backend=backend, enforced=result.enforced,
-                                     error=result.error)
+                                     error=result.error, evidence=ev)
         except Exception as exc:
             log.debug("安全路径 fallback 降级: %s", _safe_exc(exc))
             return SandboxExecResult(returncode=-1, backend=backend,
