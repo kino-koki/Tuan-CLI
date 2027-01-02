@@ -33,7 +33,7 @@ tuan doctor --compact                     # 看 isolation backend 一行
 
 `os_boundary` / `egress_plan` 已把 `nanogate` 归入强后端。`egress_plan` 目前无法核验 NGPROXY1 的域名级握手，因此遇逐命令域名声明时按 `MODE_UNPROVABLE` **断网**（fail-closed），不放行。
 
-插件侧另有 `NGEGRESS1` 证据契约：`_run_provider()` 传下来的 `profile.network=False` 或 `profile.allowed_domains` 必须在启动域**之前**由真实代理 harness 的证据文件证明（断网需 `NET_DENIED`、域名需逐项匹配且绑定 `NG_SESSION_TOKEN`）。缺证据、域名不符或陈旧 token → `enforced=False` 且命令不启动，不会把 Tuan 的出网约束静默丢弃后宣称隔离成功。证据格式见 NANOGATE 仓 `integrations/tuan-cli/tuan_nanogate/egress.py`。
+插件侧另有 `NGEGRESS1` 证据契约：`_run_provider()` 传下来的 `profile.network=False` 或 `profile.allowed_domains` 必须在启动域**之前**由真实代理 harness 的证据文件证明（断网需 `NET_DENIED`、域名需逐项匹配且绑定 `NG_SESSION_TOKEN`）。缺证据、域名不符或陈旧 token → `enforced=False` 且命令不启动，不会把 Tuan 的出网约束静默丢弃后宣称隔离成功。证据格式见 NANOGATE 仓 `integrations/tuan-cli/tuan_nanogate/egress.py`。`PROXY_READY` 不是自报 flag：同仓的 `tuan_nanogate/harness.py` 会真启动 `nanogate-proxy.py`、真发 4 个 NGPROXY1 TCP 帧、真写审计 JSONL，`egress.verify_audit()` 在插件启动域之前复核这条链（session 绑定、坏 token / 未声明域名拒绝探针、无越界 allow、无陈旧日志）。这只证明用户态代理，仍不等于内核 L2 已通过。
 
 ## 诚实边界
 
