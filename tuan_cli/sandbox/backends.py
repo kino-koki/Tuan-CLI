@@ -114,6 +114,20 @@ def _token_acl_available() -> bool:
     return False
 
 
+def _nanogate_available() -> bool:
+    """官方可选插件 tuan-nanogate: 只认插件 doctor() 的真实能力自检。
+
+    插件未安装 / lsm=bpf 缺失 / pinned links 不全 / 构建产物缺失, 一律不可用。
+    绝不因为 "pip 装上了" 就宣称强后端可用 —— 与 _hardened_available 同口径。
+    """
+    try:
+        import tuan_nanogate  # noqa: WPS433  (optional, discovered at runtime)
+        return bool(tuan_nanogate.doctor().get("available"))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("NANOGATE 可选插件探测异常 (设计内不可用): %s", exc)
+        return False
+
+
 # 强度降序
 _BACKENDS: list[tuple[str, Callable[[], bool]]] = [
     ("microvm", _microvm_available),        # 可选最强档; 本机无能力则如实不可用
@@ -123,6 +137,12 @@ _BACKENDS: list[tuple[str, Callable[[], bool]]] = [
     ("seatbelt", _seatbelt_available),
     ("token-acl", _token_acl_available),
     ("jobobject", _jobobject_available),
+]
+
+# 可选插件后端: 仅在调用方显式指定时参与选择, 不进入 auto 强度降序,
+# 因此安装插件不会改变任何现有用户的默认隔离层级 ("可选" 的准确语义)。
+_OPTIONAL_BACKENDS: list[tuple[str, Callable[[], bool]]] = [
+    ("nanogate", _nanogate_available),
 ]
 
 _ALIASES: dict[str, str] = {"landlock": "bwrap-hardened"}
@@ -137,7 +157,7 @@ def detect_backends() -> list[dict[str, object]]:
     if _DETECTED is not None:
         return list(_DETECTED)
     out: list[dict[str, object]] = []
-    for name, probe in _BACKENDS:
+    for name, probe in (*_BACKENDS, *_OPTIONAL_BACKENDS):
         ok = _probe_cached(name, probe)
         out.append({"name": name, "available": ok,
                     "detail": _probe_detail(name, ok)})
@@ -167,6 +187,8 @@ def _probe_detail(name: str, ok: bool) -> str:
         "seatbelt": "macOS sandbox-exec (deny-default)",
         "token-acl": "Windows 受限令牌 (无可核验强制, 不宣称可用)",
         "jobobject": "Windows Job Object(资源/进程隔离)",
+        "nanogate": "官方可选插件 tuan-nanogate (BPF LSM + seccomp + 代理 + 审计环; "
+                    "需 doctor() 全项自检通过)",
     }.get(name, "")
     base = f"{hint} {'可用' if ok else '不可用'}"
     if name == "microvm":
@@ -192,7 +214,7 @@ def pick_backend(prefer: str = "auto") -> tuple[str, bool]:
 
     if prefer and prefer != "auto":
         canonical = _ALIASES.get(prefer, prefer)
-        probe = dict(_BACKENDS).get(canonical)
+        probe = dict((*_BACKENDS, *_OPTIONAL_BACKENDS)).get(canonical)
         if probe is not None and _probe_cached(canonical, probe):
             # 返回调用方指定的名字, 便于 manager / provider 按原名路由
             return prefer, True

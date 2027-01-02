@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 VALID_MODES = ("auto", "required", "off")
 STRONG_BACKENDS = frozenset({
     "microvm", "bwrap-hardened", "docker", "landlock", "seatbelt", "jobobject",
+    "nanogate",   # 官方可选插件; 只有 doctor() 全项通过才可能被选中
 })
 Probe = Callable[[str], Tuple[str, bool]]
 

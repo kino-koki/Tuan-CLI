@@ -20,7 +20,10 @@ import os
 log = logging.getLogger(__name__)
 
 _BACKENDS = ("auto", "bwrap-hardened", "local", "docker", "landlock",
-             "seatbelt", "jobobject", "token-acl")
+             "seatbelt", "jobobject", "token-acl",
+             # 官方可选插件 tuan-nanogate: 未安装/能力自检不过时后端不可用,
+             # 由 pick_backend 与 manager 的 fail-closed 路径处理 (不回落 local)。
+             "nanogate")
 _CODEX_FS_MODES = ("read-only", "workspace-write", "danger-full-access")
 _CLAUDE_MODES = ("default", "acceptEdits", "plan", "bypassPermissions")
 # 未知 syscall 名会被 names_to_numbers 静默过滤 —— 配错等于没配, 必须提前拦住

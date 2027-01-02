@@ -103,6 +103,10 @@ _PROVIDER_BACKENDS = frozenset({
     # 集合里 —— os_boundary 宣称 enforced, 执行却掉进 local 裸跑 (res.enforced=False)。
     # 真接线: 让 OS 边界裁决真的走 HardenedBwrapSandbox 的 namespace/seccomp 强制层。
     "bwrap-hardened", "landlock", "docker", "seatbelt", "token-acl",
+    # 官方可选插件: 必须在此接住, 否则 manager 的 "非 local 且无执行分支"
+    # 保护会把它 fail-closed 拒绝 (安全但接不上); provider 内部仍有 doctor
+    # 全项自检 + enforced=False 收敛, 不会因为注册就宣称隔离生效。
+    "nanogate",
 })
 
 # 工具名 → 方法类别 (供信任/计划模式滤网判断"只读")

@@ -128,6 +128,7 @@ class SandboxProvider(abc.ABC):
             "seatbelt": SeatbeltSandbox,
             "token-acl": WindowsTokenAclSandbox,
             "strongbox": StrongboxSandbox,
+            "nanogate": NanogateSandbox,   # 官方可选插件, 自检不过即不可用
         }
         cls = registry.get(backend)
         if cls is None:
@@ -138,7 +139,7 @@ class SandboxProvider(abc.ABC):
     def available_backends() -> list[str]:
         """返回所有可用后端名称列表。"""
         all_names = ["local", "bwrap-hardened", "landlock", "docker",
-                     "seatbelt", "token-acl", "strongbox"]
+                     "seatbelt", "token-acl", "strongbox", "nanogate"]
         return [n for n in all_names if SandboxProvider.create(n).is_available()]
 
     # ---------------------------------------------------------- 工具方法
@@ -814,6 +815,53 @@ class WindowsTokenAclSandbox(SandboxProvider):
     def healthcheck(self) -> dict[str, Any]:
         return {"available": False,
                 "detail": "受限令牌后端未实现可核验强制 (不宣称可用)"}
+
+
+# ================================================================ NanogateSandbox
+class NanogateSandbox(SandboxProvider):
+    """官方可选插件 tuan-nanogate 的薄适配器 (Tuan 侧零硬依赖)。
+
+    真实实现全部在插件包内; 这里只做 lazy import + 结果类型转换。
+    插件未安装或 doctor() 自检不过时 healthcheck 如实 available=False,
+    run() 返回 enforced=False —— manager._run_provider 会把它收敛成
+    terminal_refusal=True, 绝不回落裸跑。
+    """
+
+    name = "nanogate"
+    description = ("NANOGATE 系统级沙箱 (官方可选插件 tuan-nanogate); "
+                   "未安装/未自检通过则 fail-closed")
+
+    @staticmethod
+    def _plugin():
+        from tuan_nanogate.provider import NanogateSandboxProvider  # noqa: WPS433
+        return NanogateSandboxProvider()
+
+    def run(self, command: Any, workspace: Any, *, profile: Any = None,
+            env: Any = None, timeout: Any = 120.0) -> SandboxResult:
+        try:
+            r = self._plugin().run(command, workspace, profile=profile,
+                                   env=env, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001
+            return SandboxResult(ok=False, enforced=False,
+                                 error="NANOGATE 插件不可用 (fail-closed): %s"
+                                       % type(exc).__name__,
+                                 sandbox_backend=self.name)
+        return SandboxResult(ok=bool(r.ok), stdout=r.stdout or "",
+                             stderr=r.stderr or "", returncode=r.returncode,
+                             error=r.error or "", sandbox_backend=self.name,
+                             enforced=bool(r.enforced),
+                             evidence=dict(r.evidence or {}))
+
+    def healthcheck(self) -> dict[str, Any]:
+        try:
+            d = self._plugin().healthcheck()
+        except Exception as exc:  # noqa: BLE001
+            return {"available": False,
+                    "detail": "tuan-nanogate 未安装/导入失败 (%s); "
+                              "pip install -e integrations/tuan-cli" % type(exc).__name__}
+        return {"available": bool(d.get("available")),
+                "detail": str(d.get("detail", "")),
+                "l2_verified": bool(d.get("l2_verified", False))}
 
 
 # 历史名兼容: 旧版 LandlockSandbox 是"名字叫 landlock、实际只是 bwrap"的空壳,

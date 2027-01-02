@@ -1,0 +1,40 @@
+# 可选隔离后端：NANOGATE 官方插件
+
+`tuan-nanogate` 是 Tuan-CLI 的**官方可选**系统级隔离后端，对应配置 `sandbox.backend=nanogate`。它与 `bwrap-hardened` / `docker` / `seatbelt` / `jobobject` 并列，**不替代** Tuan 的爆炸半径预览、硬红线、多阶段确认、`/undo` ledger 与 posture budget。
+
+## 分层
+
+| 层 | 归属 |
+|---|---|
+| L3 决策（预览 / 红线 / 审批 / 撤销 / posture budget） | Tuan-CLI |
+| L0–L2 强制（BPF LSM 17 hooks、seccomp A1、netns/mount、NGPROXY1 代理、审计环） | NANOGATE（插件驱动） |
+
+Tuan 仓只保留 6 个注册点，真实实现在 NANOGATE 仓 `integrations/tuan-cli/`；两个仓库互不硬依赖：不装插件时后端如实不可用。
+
+## 启用
+
+```bash
+pip install -e /path/to/NANOGATE/integrations/tuan-cli
+python -m tuan_nanogate doctor            # 7 项真实只读能力探测
+sudo -E make -C /path/to/NANOGATE load   # 需要 lsm=...,bpf 的主机 + CAP_BPF
+tuan config set sandbox.backend nanogate
+tuan doctor --compact                     # 看 isolation backend 一行
+```
+
+`doctor()` 检查 `linux` / `lsm_bpf` / `bpftool` / `build_files` / `pin_dir` / `pins` / `pins_readable`，全部通过才 `available=true`。
+
+## 可选 ≠ 默认
+
+`nanogate` 在 `sandbox/backends.py` 的 `_OPTIONAL_BACKENDS` 中，**不进入 `auto` 强度降序**：安装插件不改变任何现有用户的默认隔离层级。只有显式 `sandbox.backend=nanogate` 才会选择它，且自检不过时 `pick_backend` 返回 `(name, False)` 并**不回落**到其它后端，交由上层 fail-closed 裁决。
+
+## 失败即关闭
+
+`core/sandbox_provider.py::NanogateSandbox` 是薄适配器；插件 `doctor()` 不全绿时 `healthcheck().available=False`、`run()` 返回 `enforced=False`，`manager._run_provider()` 收敛成 `terminal_refusal=True`。能力齐备时走 `BPF_OBJ_GET` 重开 pinned 对象 → `nanogate-supervisor --init-only` 起域与 consumer → `pass_fds` 交给 `nanogate-exec` 的 S0/S2 边界，**无裸跑回落**。
+
+`os_boundary` / `egress_plan` 已把 `nanogate` 归入强后端。`egress_plan` 目前无法核验 NGPROXY1 的域名级握手，因此遇逐命令域名声明时按 `MODE_UNPROVABLE` **断网**（fail-closed），不放行。
+
+## 诚实边界
+
+NANOGATE 的 L2 发布门禁（verifier / 17 hook attach / 19 `BPF_PROG_RUN` 分支 / E01–E26 / 内核侧性能预算）仍在 `[self-hosted, linux, bpf-lsm]` runner 上排队。插件 `L2_VERIFIED` 恒为 `False`：`doctor().available` 只表示**域可启动**，不表示沙箱已经内核验证过。在此之前，选择该后端只会得到 fail-closed 拒绝，这是设计如此。
+
+详见 NANOGATE 仓 `integrations/tuan-cli/README.md` 与 `docs/DEPLOYMENT.md` §6.5。

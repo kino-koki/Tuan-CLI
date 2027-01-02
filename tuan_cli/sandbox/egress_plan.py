@@ -68,6 +68,10 @@ STRONG_BACKENDS = frozenset({
     "syscall", "sandbox-exec", "windows-job-object",
     # ECS Strongbox: 有 netns/seccomp 内核级出网隔离, 同样没有域名级过滤
     "strongbox",
+    # 官方可选插件: 有 netns/seccomp 内核级出网隔离; 注: NANOGATE 另有
+    # NGPROXY1 域名级代理, 但 Tuan 的 egress_plan 尚无法核验该握手证据,
+    # 因此仍归入 STRONG (逐命令域名声明时 MODE_UNPROVABLE 断网, fail-closed)。
+    "nanogate",
 })
 # 本地裸跑后端：唯一能可靠连到宿主机回环代理的路径。
 LOCAL_BACKENDS = frozenset({"local", "", "auto", "fallback", "none"})
